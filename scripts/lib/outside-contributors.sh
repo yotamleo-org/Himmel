@@ -2,24 +2,42 @@
 # scripts/lib/outside-contributors.sh — sourced by ready-check item 16.
 #
 # outside_contributor_allowed <login> <node-id>
-#   rc 0 only when $HOME/.himmel/outside-contributors.json is a JSON array
-#   holding one object whose "login" AND "id" both equal the arguments (other
-#   keys are ignored). A missing, malformed or empty list, or an empty argument,
-#   is rc 1: missing data never lists anyone.
-#
-# outside_audit_passed <pr> <head> <branch>
-#   rc 0 only when the CR ledger (under `git rev-parse --git-common-dir`) holds
-#   no `security-audit` row with verdict fail for <pr> at <head> (any branch),
-#   and the newest status-ok row for <pr>, <head> and <branch> has verdict pass
-#   or flagged, a perspective_sha256 equal to the sha256 of the anchor's
-#   scripts/cr/perspectives/outside-security.md, and a report file whose sha256
-#   equals its report_sha256. Every unreadable input is rc 1.
-#
-# The anchor is the repo root two directories above this file. No environment
-# variable overrides the list, the ledger or the anchor.
 
 _oc_sha256() {
   if command -v sha256sum >/dev/null 2>&1; then sha256sum < "$1"; else shasum -a 256 < "$1"; fi 2>/dev/null | cut -d' ' -f1
+}
+
+outside_origin_matches() {
+  local LC_ALL=C url slug host='[A-Za-z0-9._-]+' user='([A-Za-z0-9._-]+@)?' prefix
+  local value count=0
+  url=""
+  while IFS= read -r -d '' value; do
+    count=$((count + 1))
+    url="$value"
+  done < <(git config -z --get-all remote.origin.url)
+  if [ "$count" -gt 1 ]; then
+    echo "the target's origin has $count URLs; exactly one is required" >&2
+    return 1
+  fi
+  prefix="(https://$host/|ssh://$user$host(:[0-9]+)?/|$user$host:)"
+  if [[ "$url" =~ ^${prefix}[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]]; then
+    slug="${url#"${BASH_REMATCH[1]}"}"
+    slug="${slug%.git}"
+    if [[ "$1" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] && LC_ALL=C grep -Fxi -- "$1" <<< "$slug" >/dev/null; then
+      return 0
+    fi
+  elif [[ "$url" == *@* || "$url" == *[[:cntrl:]]* ]]; then
+    url="invalid URL"
+  fi
+  echo "the target's origin ($url) is not $1, the repository gh resolves" >&2
+  return 1
+}
+
+outside_approvals_apply() {
+  local target_dir anchor_dir
+  target_dir=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1
+  anchor_dir=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1
+  [ -n "$target_dir" ] && [ "$target_dir" = "$anchor_dir" ]
 }
 
 outside_contributor_allowed() {
@@ -54,22 +72,6 @@ outside_audit_passed() {
   [ "$(_oc_sha256 "$report")" = "$rsha" ]
 }
 
-# outside_pr_authorize <pr> <head> <full-rounds-used>
-#   rc 0 and prints `allowlist` or `approval:<message_id>` when an outside PR may
-#   be reviewed from its diff at <head>; else rc 1 and prints nothing. The author
-#   login, node id, head branch and head sha are read here, from ONE bounded
-#   `timeout -k 5 20 gh pr view`; the caller cannot name any of them. A timeout, a
-#   non-zero exit, junk output, a missing id or a forge head that differs from
-#   <head> is rc 1. Allowed when the author is listed and used < 3, or when
-#   $HOME/.himmel/outside-pr-approvals.jsonl holds a row naming <pr> and exactly
-#   <head> with stage "review" and, for an unlisted author, an audit pass at <head>.
-# outside_pr_merge_base <pr> <baseRefName>
-#   fetches origin's base branch (no FETCH_HEAD written) and prints its merge
-#   base with refs/himmel/outside/<pr>; any failure is rc 1 and prints nothing.
-# outside_branch_collides <name>
-#   rc 0 when a local branch's name equals <name> under ASCII case-folding
-#   (both sides folded), rc 1 when none does, rc 2 when git cannot list them.
-
 outside_pr_authorize() {
   local pr="${1:-}" head="${2:-}" used="${3:-}" anchor f login id branch oid mid ap="$HOME/.himmel/outside-pr-approvals.jsonl"
   local -a ghc
@@ -88,6 +90,7 @@ outside_pr_authorize() {
     echo allowlist
     return 0
   fi
+  outside_approvals_apply "$anchor" || return 1
   [ -r "$ap" ] || return 1
   mid=$(jq -nRr --argjson pr "$pr" --arg h "$head" '
       [inputs | fromjson? | select(type == "object" and .pr == $pr and .head == $h and .stage == "review")]
@@ -123,12 +126,6 @@ outside_branch_collides() {
   return 1
 }
 
-# author_class and outside_pr_of: the item 16 predicate, shared by ready-check.sh and
-# scripts/cr/pr-check-outside.sh. Both need ticket-id-internal.sh beside this file.
-
-# author_class <login>: prints ticket_id_author_class's rc (0 external, 1 internal,
-# 2 unknown) against this checkout's own list; the TICKET_ID_INTERNAL_AUTHORS_FILE
-# override is never honoured, and a missing lib reads 2.
 author_class() {
     (
         unset TICKET_ID_INTERNAL_AUTHORS_FILE
@@ -139,10 +136,6 @@ author_class() {
     echo "$?"
 }
 
-# outside_pr_of <snapshot>: prints yes for a fork, a deleted author, or a non-Bot
-# author whose class is not internal; no for a same-repo Bot (by type, never by
-# login text) or an internal author. rc 2 when the snapshot cannot say. Reads no
-# body, title, branch name or label.
 outside_pr_of() {
     local f fork bot login
     f=$(printf '%s' "$1" | jq -er '.[0] | select((.isCrossRepository | type) == "boolean" and (.authorIsBot | type) == "boolean")

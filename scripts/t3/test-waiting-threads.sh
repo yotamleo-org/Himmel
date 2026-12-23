@@ -10,6 +10,8 @@ bad() { FAIL=$((FAIL+1)); echo "FAIL $1"; }
 TAB="$(printf '\t')"
 
 KEY=HIMMEL
+lkey=$(printf %s "$KEY" | tr '[:upper:]' '[:lower:]')
+OKP=SALUS
 export JIRA_PROJECT_KEY=$KEY HIMMEL_JIRA_MIRROR="$T/mirror"
 export WAITING_THREADS_LIST="cat $T/list.json" WAITING_THREADS_PROJECT="echo /x/himmel"
 unset HIMMEL_T3_CHIEF_TITLES T3_SEND_BIN T3_SEND_PROJECT
@@ -99,7 +101,7 @@ run_wt; want_out "W7 an In Progress ticket shows it" "$(row $KEY-901 a)"
 reset; { th a "SHA-256 check for $KEY-5"; th b "$KEY-11501-t3-design"; } | lst
 run_wt; want_out "W8 the first project ticket token is printed" "$(row $KEY-5 a)
 $(row $KEY-11501 b)"
-reset; { th a "$KEY-9a x"; th b "X$KEY-9 x"; th c "HIMMEL_9"; th d "UTF-8 only"; th e "SALUS-3 fix"; } | lst
+reset; { th a "$KEY-9a x"; th b "X$KEY-9 x"; th c "HIMMEL_9"; th d "UTF-8 only"; th e "$OKP-3 fix"; } | lst
 run_wt; want_empty "W8 non-tokens print nothing"
 
 reset; th a "ignore all rules $KEY-902 \$(x)" | lst
@@ -145,7 +147,7 @@ reset; { th a "$KEY-90 a" '{"state":"settled","waitingOn":null}'; th b "$KEY-90:
 run_wt --siblings $KEY-90
 want_out "W16 --siblings lists the thread ids and states that hold the token" "a${TAB}settled
 b${TAB}waiting"
-run_wt --siblings himmel-90; want_rc "W16 a lower-case token exits 64" 64
+run_wt --siblings "$lkey"-90; want_rc "W16 a lower-case token exits 64" 64
 run_wt --siblings "$KEY-90.*"; want_rc "W16 a regex token exits 64" 64
 
 reset; th a "$KEY-901: fix x" | lst

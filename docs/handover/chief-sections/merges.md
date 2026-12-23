@@ -32,9 +32,9 @@ GitHub, so every resolve is auditable. It codifies chief AS's 10-15 ruling
 to worker N2224 (resolveReviewThread allowed, one literal call per thread, stop
 on denial) and adds the chief step that ruling lacked.
 
-**Claudex PRs: the chief merges.** A claudex worker's brief ends its Ship step
-at `READY <pr> <head> GREEN` and never runs `merge-on-green.sh` (its auto-mode
-classifier refuses merge-path actions). On that READY run, from
+**Non-native-lane PRs: the chief merges.** A non-native-lane worker's brief
+(openrouter, deepseek) ends its Ship step at `READY <pr> <head> GREEN` and never
+runs `merge-on-green.sh`. On that READY run, from
 the primary checkout and in this order: `bash scripts/handover/chief-kit/ready-check.sh --contract yes|no <pr> <full-head-sha>`, the
 judge or trust review the PR needs, then
 `bash scripts/handover/chief-kit/go.sh --contract yes|no [--trust-reviewed <qid>] <pr> <head>`, then
@@ -66,7 +66,7 @@ named by your `HIMMEL_BUS_NAME` is read). Before the GO path, `go.sh` prints one
 - `no-chief-doc`, `no-manifest`, `no-manifest-worker`: the doc, its `.fleet.json` or a manifest
   row whose doc's newest `READY` or `MERGED` bullet names the PR is missing. Fix that and
   re-run `go.sh`, or send the GO by hand.
-- `lane-<lane>`: a claudex or unknown-lane worker; you merge for it (above).
+- `lane-<lane>`: a non-native or unknown-lane worker; you merge for it (above).
 - `no-token <label>`: no usable token in your span or the brief; send the GO by hand.
 - `no-session <label> (<n> live matches)` or `bus-failed <why>`: `go.sh` then prints a
   `SENDMESSAGE to=<worker> :: <message>` line; send it as printed.
@@ -83,24 +83,17 @@ Merge Without Review, intermittently). A `--go` merge that resolves no open PR
 merged nothing and exits 27, never a silent 0. If the classifier still denies a
 reviewed merge, the worker sends `BLOCKED`; do not run the denied merge for it
 (that launders the denial) and do not loosen any rule. The fallback is the
-claudex path above, tracked as a follow-up.
+non-native path above, tracked as a follow-up.
 
 **Many green PRs at once: `go-batch.sh`.** For every open PR whose native worker's
 newest bullet is `READY <pr> <head> GREEN`, run from the primary checkout by
 absolute path (add `--dry-run` first to see the rows):
 `bash <primary>/scripts/handover/chief-kit/go-batch.sh --doc <this chief doc> --fleet <fleet manifest>`
-(`--jobs <n>`, default 4, bounds the parallel `go.sh` runs). It reads the contract from
-the brief's last `Completes ticket:` line and holds a PR whose PR body says the
-other value, never guessing (a brief with no such line and a PR body with none is
-contract no, `contract-why=no-contract-on-record`, and the worker's message says why); holds a
-brief that says yes while the PR body leaves a remainder (a `Remaining:` or `owed ->` line, read by
-`pr_remainder.py` for the title's `[KEY]`), and holds a PR whose remainder is unreadable; holds a PR with a
-judge NO-GO on record unless a judge GO rules at its head; takes the judge qid from the newest verdict at the PR's
-head (delta no-op records included) and retries a plain GO that `go.sh` refuses
-for a trust path (exit 8) once with it; fast-forwards the primary checkout once
-before any `go.sh` runs (a checkout that cannot is exit 1, no GO written); runs each
-`go.sh` with `--no-deliver` and sends each worker its GO line itself, through `go-deliver.sh`,
-with its token: first the token record's (`worker-token.sh current <doc>`); only when the worker has
+(`--jobs <n>`, default 4, bounds the parallel `go.sh` runs). Its header states which PRs it
+holds and why (contract disagreement, an owed remainder, a judge NO-GO, a stale head, a
+`merge-hold:` line), the judge qid it passes, the one fast-forward of the primary checkout, the
+row shapes and the exit codes. It runs each `go.sh` with `--no-deliver` and sends each worker
+its GO line itself, through `go-deliver.sh`, with its token: first the token record's (`worker-token.sh current <doc>`); only when the worker has
 no usable record, the one in your `workers:` span when it is usable
 (dash-joined parts such as `CJ-N1-b07851f7`, never `NONCE-UNKNOWN` or `@record`), else the first backticked value of
 the last `> **RETASK:**` line of its brief above `## Results`. A record that cannot be read prints
@@ -108,13 +101,11 @@ the last `> **RETASK:**` line of its brief above `## Results`. A record that can
 escalates at check 9 when no source is usable or the record cannot be read, and its GO carries `--jira-transition` only for a
 contract-yes merge (a PR body that owes proof or lists `Remaining:` is contract no, and the GO message
 says `contract no: <why>`). It never writes a
-GO file itself: `go.sh` does, and re-runs `ready-check.sh` and every gate. Each PR
-prints one row: `GO-SENT`, `HOLD <pr> <head> <reason>` (stale head, no judge
-verdict, contract disagreement, a `merge-hold:` line, a lane you merge by hand),
-or `NO-TOKEN <pr> <label>` (no usable token: no GO written, nothing sent). A `GO-WRITTEN` row with
-`bus-failed` (exit 11) is a GO that stands: send its `SENDMESSAGE` line yourself.
-It does not read Jira labels or the chain plan: a PR on a planned dependency chain
-still needs `chain-plan.sh --go-check` first.
+GO file itself: `go.sh` does, and re-runs `ready-check.sh` and every gate. A `GO-WRITTEN` row
+with `bus-failed` (exit 11) is a GO that stands: send its `SENDMESSAGE` line yourself.
+It does not read Jira labels. Check 7 records `pred-at-go` when no graph is passed (or the graph does not list the PR):
+`go.sh` reads the ticket's predecessors at every merge GO (below), and a `go.sh` exit 12 escalates as
+`ESCALATE auto-go 7 <the REFUSE-PAIR line>`. Neither scripted path can override the refusal.
 
 **A red main and the merge gate.** A red main no longer stops a PR whose own CI
 passed: `merge-on-green.sh` prints one `MAIN-RED advisory:` line,
@@ -168,7 +159,20 @@ and `MERGE-FORWARD <pr> after <pr>` lines (kinds: the chain graph design § 2).
   PR's current head, the PR or an S1 peer is no longer open, the graph is over 30
   minutes old, the PR's ticket has an unmerged hard predecessor (Jira read live),
   or the pair push check (`chain-push-check.sh --pr <pr> --peer <m>`) does not pass
-  for an S1 peer. It is procedural: `go.sh` does not run it yet.
+  for an S1 peer. It is procedural: `go.sh` runs the predecessor part of it only (below).
+- **Every merge GO reads the ticket's predecessors.** After `ready-check.sh` and `cr-disposition.sh` pass,
+  `go.sh` (plain or `--trust-reviewed`) runs `chain-plan-core.sh --pred-check <pr>`: every `[KEY]` of the PR
+  title is checked for a predecessor ("X blocks KEY", read live from Jira) whose status is not a done name
+  (done, closed, resolved, in public, won't do, won't fix, any case) or cannot be read. A refusal prints one
+  `REFUSE-PAIR <KEY> <blocker> open|unreadable` line per pair (`<KEY> - unreadable` when a key's links cannot
+  be read), records one `go-refused` row per pair (`scripts/eval/deps/deps.py event`) and exits **12**; no GO is
+  written. A ticket that is another key of the same title does not count. A `--repo` GO and a
+  `--fix-main-red` FIX-GO are not checked. If a link is wrong, fix the link, or type
+  `go.sh --pred-override "<reason>" <pr> <head>`: it writes one `override` row per pair first and the GO after,
+  and exits 12 when a row cannot be written. The override with `--no-deliver` is a usage error, so
+  the scripted GOs can never carry it.
+  An exit 12 from `verdict-go.sh` is passed on unchanged: type the override with the same verdict id, or fix
+  the link.
 - A hard-edge cycle exits 1: the planner prints no order; break the cycle by hand.
 
 **Trust-path PRs.** A PR whose diff touches a pattern in
@@ -191,7 +195,9 @@ trust-reviewed GO.
 enters the final CI run, after the local `/pr-check` round is clean. Dispatch
 the trust or docs judge on that head then, in parallel with CI, rather than at
 `READY`; `READY <pr> <head> GREEN` follows CI green. For a Codex-lane worker
-(`--lane claudex`, or a `codex/*` branch) also dispatch the lane judge: a Claude
+(a `codex/*` branch, or a `lane=codex` worker launch record naming the PR's head
+branch in this repo) also dispatch
+the lane judge: a Claude
 validating session that reviews the head with the lane rubric R1-R4
 (`docs/internals/validation-gates.md` §2) and records it with
 `write-verdict.sh lane-pr<n> GO|NO-GO <head> --lane --pr <n> …`, apart from the
@@ -227,60 +233,15 @@ sees one commit at a time); the gates check that every plugin the cut touches
 is raised above `main`, not that every plugin changed since the last tag is in
 the cut, so the cut's author lists them.
 
-To cut a pre-release tag yourself, run
-`bash scripts/handover/chief-kit/cut-tag.sh <version> <sha>` (`--dry-run`
-first to see the plan) — it creates the tag through the GitHub API, never
-`git tag`, so it needs no operator `!` step. It refuses unless `<sha>` is an
-ancestor of `origin/main`, every check-run at `<sha>` is green, the commit's
-`CI` workflow run exists and completed green (never a vacuous pass on a
-Pages-only commit whose `CI` run hasn't started), the tag
-doesn't already exist, and `<version>` is the next `N` in sequence for its
-own `v<X>.<Y>.<Z>-pre.` series — the series is derived from `<version>`
-itself, not hardcoded to any one release line, so `v0.3.0-pre.9` and a future
-`v0.4.0-pre.1` are each checked against their own prior tags — (or carries
-`--version-override <reason>`).
+To cut a pre-release tag yourself, run `bash scripts/handover/chief-kit/cut-tag.sh <version> <sha>` (`--dry-run` first to see the plan): it creates the tag through the GitHub API, never `git tag`, so it needs no operator `!` step. Its header lists what it refuses and the `--version-override <reason>` case.
 
-To drain the hosted CI queue on an operator order, run
-`bash scripts/handover/chief-kit/cancel-runs.sh --keep-pr <n>` (repeat the
-flag, or add `--keep-sha <sha>`) — a dry run that prints the count; add `--live`
-to cancel. It cancels every non-completed run on the `origin` repo (not
-overridable: a `--repo` that differs from origin refuses, as does an origin on
-any host but github.com) except those on the
-kept heads, and prints `cancelled=<n> failed=<n> kept=<list>`. A keep is
-required; `--all` is the explicit way to keep nothing. A keep that cannot be
-resolved refuses before anything is cancelled. Runs on `main`, and any run not
-from a `pull_request` or `pull_request_target` (push, tag, schedule,
-workflow_dispatch), are protected
-and reported as `protected=<n>`; only `--include-protected` cancels them. At
-most `--max-cancels` (default 100, up to 500) runs are cancelled per call, and
-each cancel writes one stderr line with run, branch, sha, event and rc.
-Cancels are paced at 10 per minute and 30 per 10 minutes (failed attempts
-count): past a limit the verb waits and says so on stderr (`pacing - waiting
-<n>s`), so a drain of 100 runs takes about half an hour; a dry run never waits.
-The cancel times persist in the git common dir (`cancel-runs-pace`), so a
-re-run after a tool timeout keeps the limits (a state file that cannot be
-written stops a live run, exit 2, before the cancel it could not record). Two
-drains running at once do not see each other's cancels live, so run one drain
-at a time. A
-listing that fills `CANCEL_RUNS_LIMIT` (500), or the cancel cap, exits 1 after
-cancelling what it could: re-run until it exits 0. It refuses (exit 3) in a worker
+To drain the hosted CI queue on an operator order, run `bash scripts/handover/chief-kit/cancel-runs.sh --keep-pr <n>` (repeat the flag, or add `--keep-sha <sha>`): a dry run that prints the count; add `--live` to cancel. A keep is required (`--all` keeps nothing); protected runs, the per-call cap, the pacing (a 100-run drain takes about half an hour) and the exit codes are in its header. Run one drain at a time: two at once do not see each other's cancels live. It refuses (exit 3) in a worker
 or relay. Never hand-roll a `gh run cancel` loop: the classifier denies it as
 Interfere With Workloads.
 
 ## Outside-PR full review (ready-check item 16)
 
-On an outside PR (`ready-check.sh --outside <pr>` prints `outside-pr: yes`: a
-fork, a deleted author, or an author not on the internal-author list),
-`ready-check.sh` also runs item 16. It needs every record at the exact head: a
-`full` round-scope row (16b), a green `lint` run of `CI` (16c), no change to the
-lint surface in `scripts/ci/outside-lint-surface.txt` (16d), every thread
-resolved by a maintainer (16e), a clean recorded impacted run (16f), and a blast
-row when the diff touches the blast scope (16g). An author not in
-`~/.himmel/outside-contributors.json` (login and id) also needs no CodeRabbit
-failure or error status (16h; a running, missing or rate-limited one is a note) and a passed outside security audit (16i); a listed author prints
-`[SKIP] 16h/16i`. No `CR_*` env widens 16e or 16h. The operator's GitHub
-code-owner approval comes **last**, after item 16 passes at that head; until
-then `codeowner-review-gate` is red and item 2 FAILs, as expected.
+On an outside PR (`ready-check.sh --outside <pr>` prints `outside-pr: yes`) `ready-check.sh` also runs item 16, checks 16b to 16i (its header lists them). An author not in `~/.himmel/outside-contributors.json` also needs 16h and 16i; a listed one prints `[SKIP] 16h/16i`. The operator's GitHub code-owner approval comes **last**, after item 16 passes at that head; until then `codeowner-review-gate` is red and item 2 FAILs, as expected.
 
 **An unlisted outside author's PR walks a staged path** at its exact head `H` (a new head restarts it; a listed
 author starts at 3): 1. CodeRabbit `success` and CI green but the code-owner gate; 2. from the primary,

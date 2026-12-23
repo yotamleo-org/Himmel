@@ -41,6 +41,8 @@ scratch="/tmp/claude-$(id -u)"
 evd="$(mktemp -d "$scratch/grant-round-test.XXXXXX")" || { echo "FAIL: mktemp -d in $scratch failed" >&2; rm -rf "$tmp"; exit 1; }
 trap 'rm -rf "$tmp" "$evd"' EXIT
 tmp="$(cd "$tmp" && pwd -P)"
+. "$REPO/scripts/lib/fixture-tempdir.sh" && fixture_nonprimary_tree "$REPO" "$tmp/np" || { echo "FAIL: non-primary copy" >&2; exit 1; }
+SCRIPT="$tmp/np/scripts/handover/chief-kit/grant-round.sh"
 export HIMMEL_CEILINGS_LEDGER="$tmp/no-ceilings-ledger.tsv"
 case "${HIMMEL_CEILINGS_LEDGER:-}" in "$tmp"/*) ;; *) echo "FAIL: the ceilings ledger is not pinned inside the temp dir"; exit 1 ;; esac
 root="$tmp/root"
@@ -59,14 +61,12 @@ fails=0
 check()    { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); }; }
 contains() { case "$2" in *"$3"*) echo "ok - $1" ;; *) echo "FAIL - $1: output does not contain [$3]"; fails=$((fails+1)) ;; esac; }
 
-# The repo whose common dir holds the review-round state.
 prim="$tmp/prim"
 git init -q "$prim" || exit 1
 common="$(git -C "$prim" rev-parse --path-format=absolute --git-common-dir)"
 state="$common/cr-review-rounds"
 mkdir -p "$state" || exit 1
 
-# gh stub: prints the JSON in $GH_JSON.
 cat > "$tmp/gh" <<'EOF'
 #!/usr/bin/env bash
 n=0
@@ -85,8 +85,6 @@ if [ -n "${GH_STEAL_OWNER:-}" ] && [ "$n" -ge 2 ]; then printf '{"pid":1,"lane":
 if [ -n "${GH_JSON2:-}" ] && [ "$n" -ge 2 ]; then cat "$GH_JSON2"; else cat "$GH_JSON"; fi
 EOF
 chmod +x "$tmp/gh"
-# A lock-library wrapper that drops owner.json after a real acquire-wait of the
-# lock named in $OWNERLESS_FLAG, as when the owner.json write failed.
 cat > "$tmp/locklib" <<'EOF'
 #!/usr/bin/env bash
 bash "$REAL_LOCK" "$@"; rc=$?
@@ -98,13 +96,12 @@ exit "$rc"
 EOF
 chmod +x "$tmp/locklib"
 export REAL_LOCK="$REPO/scripts/lib/shared-branch-lock.sh"
-gh_json() { # <head> [cross] [state]
+gh_json() {
     printf '{"headRefName":"%s","headRefOid":"%s","isCrossRepository":%s,"state":"%s"}\n' \
         "$BRANCH" "$1" "${2:-false}" "${3:-OPEN}" > "$tmp/pr.json"
 }
 export GH_JSON="$tmp/pr.json"
 
-# Run the grant with the given extra env words, args in GR_ARGS.
 unset HIMMEL_CONSOLE_JUDGE_NOVERDICT
 run() { env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_JUDGE -u HIMMEL_CONSOLE_RELAY \
     HANDOVER_DIR="$root" CLAUDE_CODE_SESSION_ID=sess-5058 \
@@ -123,7 +120,7 @@ scope=$(
 ) || { echo "FAIL: cannot resolve the verdict scope"; exit 1; }
 vdir="$root/$scope/verdicts"
 
-reset_state() { # <round>
+reset_state() {
     mkdir -p "$state/feat"
     rm -f "$state"/feat/* "$state/grant-round.audit"
     printf '%s\n' "$1" > "$state/$BRANCH.round"
@@ -139,10 +136,8 @@ snap_state() {
 
 gh_json "$SHA_A"
 reset_state 3
-# state files live at $state/feat/x-grant.* (branch has a slash)
 before="$(snap_state)"
 
-# --- 1. refusals on the record ---------------------------------------------
 GR_ARGS=(501 "$SHA_A" qnone)
 rc=0; out=$(run 2>&1) || rc=$?
 check "no record refuses" "$rc" 4
@@ -172,11 +167,9 @@ rc=0; out=$(run 2>&1) || rc=$?
 check "record naming another branch refuses" "$rc" 4
 check "bad records change nothing" "$(snap_state)" "$before"
 
-# --- valid records for the rest ---------------------------------------------
 wv qgood NO-GO "$SHA_A" --pr 501 --branch "$BRANCH" --evidence-file "$evd/ev.md" >/dev/null 2>&1 || { echo "FAIL: cannot write qgood"; fails=$((fails+1)); }
 GR_ARGS=(501 "$SHA_A" qgood)
 
-# --- 2. worker / relay callers --------------------------------------------------
 rc=0; out=$(run HIMMEL_CONSOLE_LEG=1 2>&1) || rc=$?
 check "worker caller refuses" "$rc" 3
 contains "worker refusal says why" "$out" "worker"
@@ -190,7 +183,6 @@ rc=0; out=$(run HIMMEL_CONSOLE_RELAY=1 2>&1) || rc=$?
 check "relay caller refuses" "$rc" 3
 check "worker/relay change nothing" "$(snap_state)" "$before"
 
-# --- 3. PR shape --------------------------------------------------------------
 gh_json "$SHA_B"
 rc=0; out=$(run 2>&1) || rc=$?
 check "PR head not NEW_HEAD refuses" "$rc" 15
@@ -203,7 +195,6 @@ check "closed PR refuses" "$rc" 12
 check "PR-shape refusals change nothing" "$(snap_state)" "$before"
 gh_json "$SHA_A"
 
-# --- 4. counter state ---------------------------------------------------------
 reset_state 2
 b2="$(snap_state)"
 rc=0; out=$(run 2>&1) || rc=$?
@@ -215,7 +206,6 @@ rc=0; out=$(run 2>&1) || rc=$?
 check "missing .head refuses" "$rc" 12
 reset_state 3
 
-# --- 4b. a race and two failures inside the grant ---------------------------
 b3="$(snap_state)"
 printf '{"headRefName":"%s","headRefOid":"%s","isCrossRepository":false,"state":"OPEN"}\n' "$BRANCH" "$SHA_B" > "$tmp/pr2.json"
 rm -f "$tmp/ghc"
@@ -237,8 +227,6 @@ for which in _grant-round-qid-scan "$BRANCH"; do
     check "owner-less $which refusal changes nothing" "$(snap_state)" "$b3"
 done
 rm -f "$tmp/ownerless.flag"
-# A lock reclaimed by a waiter while the in-lock gh read stalled: the grant must
-# notice before its renames, refuse 5 and change nothing.
 for which in feat-x-grant _grant-round-qid-scan; do
     reset_state 3
     rm -f "$tmp/ghc"
@@ -249,7 +237,6 @@ for which in feat-x-grant _grant-round-qid-scan; do
     check "lost $which lock changes nothing" "$(snap_state)" "$b3"
     check "lost $which lock leaves the counter at 3" "$(cat "$state/$BRANCH.round")" 3
     check "lost $which lock consumes no qid" "$([ -e "$state/$BRANCH.verdicts" ] && echo present || echo absent)" absent
-    # the thief's lock is not ours to release; clear it so the next row starts free
     rm -f "$ldir/owner.json"; rmdir "$ldir" 2>/dev/null
     for l in "$common"/himmel-cr-review-round/*.lock; do
         [ -d "$l" ] || continue
@@ -258,7 +245,6 @@ for which in feat-x-grant _grant-round-qid-scan; do
 done
 reset_state 3
 
-# --- 5. a valid record grants exactly one round ------------------------------
 rc=0; out=$(run 2>&1) || rc=$?
 check "valid record grants rc 0" "$rc" 0
 check "round drops to 2 (one round left before the cap)" "$(cat "$state/$BRANCH.round")" 2
@@ -269,7 +255,6 @@ check "one audit line" "$(wc -l < "$state/grant-round.audit" | tr -d ' ')" 1
 contains "audit names pr, head and record" "$(cat "$state/grant-round.audit")" "pr=501"
 contains "audit names the record" "$(cat "$state/grant-round.audit")" "qgood/judge"
 
-# --- 6. one record buys one round --------------------------------------------
 after="$(snap_state)"
 printf '3\n' > "$state/$BRANCH.round"
 rc=0; out=$(run 2>&1) || rc=$?
@@ -299,16 +284,15 @@ checko "6b control, no read token: the grant exits 0" "$rc" 0
 check "6b control: both PR reads log tok=main" "$(ttn '^tok=main argv=pr view 501 --json headRefName,headRefOid,isCrossRepository,state$')" 2
 check "6b control: no call logs tok=read" "$(ttn '^tok=read ')" 0
 
-# --- 7. the round-4 policy ------------------------------------------------------
 scores_f="$common/cr-critic-scores.jsonl"
-frow() { # <head> <severity> <verdict> [model]
+frow() {
     printf '{"kind":"finding","branch":"%s","head":"%s","model":"%s","finding_id":"c-1","severity":"%s","verdict":"%s","artifact":"diff","perspective":"off"}\n' \
         "$BRANCH" "$1" "${4:-codex}" "$2" "$3" >> "$scores_f"
 }
-arow() { # the critic reviewed <head> and raised nothing
+arow() {
     printf '{"kind":"avail","branch":"%s","head":"%s","model":"codex","status":"ok"}\n' "$BRANCH" "$1" > "$scores_f"
 }
-policy() { # <label> <qid> <GO|NO-GO> <name> <expected rc>
+policy() {
     reset_state 3
     wv "$2" "$3" "$SHA_A" --pr 501 --branch "$BRANCH" --judge "$4" --evidence-file "$evd/ev.md" >/dev/null 2>&1 || { echo "FAIL: cannot write $2"; fails=$((fails+1)); }
     GR_ARGS=(501 "$SHA_A" "$2")
@@ -341,7 +325,6 @@ arow "$SHA_B"
 policy "operator record grants after a clean head" qpolop2 GO operator 0
 rm -f "$scores_f"
 
-# --- 8. an adopter PR's record lives in the adopter's bucket -----
 reset_state 3
 wv qadopt NO-GO "$SHA_A" --pr 501 --branch "$BRANCH" --repo o/other-repo --evidence-file "$evd/ev.md" >/dev/null 2>&1 || { echo "FAIL: cannot write qadopt"; fails=$((fails+1)); }
 GR_ARGS=(501 "$SHA_A" qadopt)
@@ -361,7 +344,6 @@ GR_ARGS=(501 "$SHA_A" qadoptbr --repo o/other-repo)
 rc=0; out=$(run 2>&1) || rc=$?
 check "adopter record naming another branch refuses" "$rc" 4
 check "the branch refusal changes nothing" "$(cat "$state/$BRANCH.round")" 3
-# the PR itself is read from the adopter repo, not the checkout the script runs in
 reset_state 3
 ghlog="$tmp/gh-args.log"; : > "$ghlog"
 GR_ARGS=(501 "$SHA_A" qadopt --repo o/other-repo)
@@ -420,6 +402,44 @@ check "10578 grant-keeps-free: the grant exits 0" "$rc" 0
 check "10578 grant-keeps-free: the grant lowers .round to 2" "$(cat "$state/$BRANCH.round")" 2
 check "10578 grant-keeps-free: .free is as it was" "$(cat "$state/$BRANCH.free")" "$free_before"
 
+rb_arm() { reset_state "${1:-1}"; printf '100 %s\n' "$SHA_B" > "$state/$BRANCH.size0"; }
+gh_json "$SHA_A"
+rb_arm 1
+wv qrb1 GO "$SHA_A" --pr 501 --branch "$BRANCH" --evidence-file "$evd/ev.md" >/dev/null 2>&1 || { echo "FAIL: cannot write qrb1"; fails=$((fails+1)); }
+GR_ARGS=(--rebaseline 501 "$SHA_A" qrb1)
+rc=0; out=$(run 2>&1) || rc=$?
+check "R1 --rebaseline with a signed GO for the live head exits 0 at round 1" "$rc" 0
+check "R1 .size0 names the granted head and record" "$(cat "$state/$BRANCH.size0")" "rebase $SHA_A qrb1/judge"
+check "R1 .round is unchanged" "$(cat "$state/$BRANCH.round")" 1
+check "R1 the consumption line has the all-zero first field" "$(cat "$state/$BRANCH.verdicts")" "0000000000000000000000000000000000000000 $SHA_A qrb1/judge"
+check "R1 .head is unchanged" "$(cat "$state/$BRANCH.head")" "$SHA_B"
+check "R1 no .round backup is taken" "$(ls "$state"/feat/x-grant.round.bak-* 2>/dev/null | wc -l | tr -d ' ')" 0
+contains "R1 the audit line names the size baseline move" "$(cat "$state/grant-round.audit")" "record=qrb1/judge rebaseline size0=100->$SHA_A"
+printf '100 %s\n' "$SHA_B" > "$state/$BRANCH.size0"
+rc=0; out=$(run 2>&1) || rc=$?
+check "R2 the same qid again exits 14" "$rc" 14
+check "R2 the consumed qid adds no consumption line" "$(wc -l < "$state/$BRANCH.verdicts" | tr -d ' ')" 1
+reset_state 1
+wv qrb3 GO "$SHA_A" --pr 501 --branch "$BRANCH" --evidence-file "$evd/ev.md" >/dev/null 2>&1 || { echo "FAIL: cannot write qrb3"; fails=$((fails+1)); }
+GR_ARGS=(--rebaseline 501 "$SHA_A" qrb3)
+rb3_before="$(snap_state)"
+rc=0; out=$(run 2>&1) || rc=$?
+check "R3 no .size0 exits 12" "$rc" 12
+check "R3 the refusal changes nothing" "$(snap_state)" "$rb3_before"
+rb_arm 1
+wv qrb4 NO-GO "$SHA_A" --pr 501 --branch "$BRANCH" --evidence-file "$evd/ev.md" >/dev/null 2>&1 || { echo "FAIL: cannot write qrb4"; fails=$((fails+1)); }
+GR_ARGS=(--rebaseline 501 "$SHA_A" qrb4)
+rb4_before="$(snap_state)"
+rc=0; out=$(run 2>&1) || rc=$?
+check "R4 a NO-GO record exits 4" "$rc" 4
+check "R4 the refusal changes nothing" "$(snap_state)" "$rb4_before"
+rb_arm 1
+wv qrb6 GO "$SHA_A" --pr 501 --branch "$BRANCH" --evidence-file "$evd/ev.md" >/dev/null 2>&1 || { echo "FAIL: cannot write qrb6"; fails=$((fails+1)); }
+GR_ARGS=(--rebaseline 501 "$SHA_A" qrb6)
+rc=0; out=$(run HIMMEL_CONSOLE_LEG=1 2>&1) || rc=$?
+check "R1 a worker caller refuses --rebaseline too" "$rc" 3
+reset_state 3
+
 . "$REPO/scripts/lib/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""
 if [ -z "$_TIMEOUT_BIN" ]; then
     echo "SKIP - 11 branch form: no GNU timeout on PATH, and the --branch form refuses without one"
@@ -440,8 +460,11 @@ rem="$tmp/remote.git"; rem_old="$tmp/remote-old.git"; rem_none="$tmp/remote-none
 git init -q --bare "$rem" && git init -q --bare "$rem_old" && git init -q --bare "$rem_none" || { echo "FAIL: section 11 bare remotes"; exit 1; }
 git -C "$prim" push -q "$rem" "$NB" || { echo "FAIL: section 11 push"; exit 1; }
 git -C "$prim" push -q "$rem_old" "$nb_prev:refs/heads/$NB" || { echo "FAIL: section 11 old push"; exit 1; }
+nb_side="$(git -C "$prim" commit-tree -p "$nb_prev" -m side "$nb_prev^{tree}")" || { echo "FAIL: section 11 side commit"; exit 1; }
+rem_div="$tmp/remote-div.git"
+git init -q --bare "$rem_div" && git -C "$prim" push -q "$rem_div" "$nb_side:refs/heads/$NB" || { echo "FAIL: section 11 diverged push"; exit 1; }
 rem_suffix="$tmp/remote-suffix.git"
-git init -q --bare "$rem_suffix" && git -C "$prim" push -q "$rem_suffix" "$nb_tip:refs/heads/zz/refs/heads/$NB" || { echo "FAIL: section 11 suffix push"; exit 1; }
+git init -q --bare "$rem_suffix" && git -C "$prim" push -q "$rem_suffix" "$nb_side:refs/heads/zz/refs/heads/$NB" || { echo "FAIL: section 11 suffix push"; exit 1; }
 BRANCH=$NB
 nbrun() { run GRANT_ROUND_REMOTE="$rem" "$@"; }
 reset_state 3
@@ -461,7 +484,7 @@ wv qbbr GO "$nb_tip" --branch other/branch --judge operator --evidence-file "$ev
 GR_ARGS=(--branch "$NB" "$nb_tip" qbbr)
 rc=0; out=$(nbrun 2>&1) || rc=$?
 check "11 branch form: a record naming another branch refuses" "$rc" 4
-wvb qbpr "$nb_tip" operator --pr 501
+PATH="$tmp:$PATH" wvb qbpr "$nb_tip" operator --pr 501
 GR_ARGS=(--branch "$NB" "$nb_tip" qbpr)
 rc=0; out=$(nbrun 2>&1) || rc=$?
 check "11 branch form: a PR record refuses" "$rc" 4
@@ -477,12 +500,16 @@ rc=0; out=$(nbrun HIMMEL_CONSOLE_LEG=1 2>&1) || rc=$?
 check "11 branch form: a worker caller refuses" "$rc" 3
 rc=0; out=$(nbrun HIMMEL_CONSOLE_RELAY=1 2>&1) || rc=$?
 check "11 branch form: a relay caller refuses" "$rc" 3
+rc=0; out=$(run GRANT_ROUND_REMOTE="$rem_div" 2>&1) || rc=$?
+check "11 branch form: a pushed tip the head does not descend from refuses" "$rc" 15
+GR_ARGS=(--branch "$NB" "$nb_tip" qbnone)
 rc=0; out=$(run GRANT_ROUND_REMOTE="$rem_old" 2>&1) || rc=$?
-check "11 branch form: a pushed tip that is not the head refuses" "$rc" 15
+check "13148 branch form: a local tip on top of its pushed tip passes the tip check (no record: 4)" "$rc" 4
 rc=0; out=$(run GRANT_ROUND_REMOTE="$rem_none" 2>&1) || rc=$?
-check "11 branch form: a branch that is not pushed refuses" "$rc" 15
+check "13148 branch form: a branch not pushed yet passes the tip check at its local tip (no record: 4)" "$rc" 4
 rc=0; out=$(run GRANT_ROUND_REMOTE="$rem_suffix" 2>&1) || rc=$?
-check "11 branch form: another ref that only ends in the branch's ref name refuses" "$rc" 15
+check "11 branch form: a diverged ref that only ends in the branch's ref name is not its pushed tip (no record: 4)" "$rc" 4
+GR_ARGS=(--branch "$NB" "$nb_tip" qbok)
 wvb qbtip "$nb_prev" operator
 GR_ARGS=(--branch "$NB" "$nb_prev" qbtip)
 rc=0; out=$(run GRANT_ROUND_REMOTE="$rem_old" 2>&1) || rc=$?
@@ -490,9 +517,9 @@ check "11 branch form: a local tip that is not the head refuses" "$rc" 15
 GR_ARGS=(--branch "$NB" "$nb_tip" qbok)
 check "11 branch form: refusals change nothing" "$(snap_state)" "$before_nb"
 rem_race="$tmp/remote-race.git"
-git init -q --bare "$rem_race" && git -C "$prim" push -q "$rem_race" "$NB" || { echo "FAIL: section 11 race remote"; exit 1; }
+git init -q --bare "$rem_race" && git -C "$prim" push -q "$rem_race" "$NB" "$nb_side:refs/tags/side" || { echo "FAIL: section 11 race remote"; exit 1; }
 # shellcheck disable=SC2016  # the generated script's own expansions
-printf '#!/usr/bin/env bash\nn=$(cat "%s/race.count" 2>/dev/null || echo 0); n=$((n+1)); echo "$n" > "%s/race.count"\n[ "$n" -ge 2 ] && git -C "%s" update-ref "refs/heads/%s" "%s"\nexec git-upload-pack "$@"\n' "$tmp" "$tmp" "$rem_race" "$NB" "$nb_prev" > "$tmp/race-upload-pack"
+printf '#!/usr/bin/env bash\nn=$(cat "%s/race.count" 2>/dev/null || echo 0); n=$((n+1)); echo "$n" > "%s/race.count"\n[ "$n" -ge 2 ] && git -C "%s" update-ref "refs/heads/%s" "%s"\nexec git-upload-pack "$@"\n' "$tmp" "$tmp" "$rem_race" "$NB" "$nb_side" > "$tmp/race-upload-pack"
 chmod +x "$tmp/race-upload-pack"
 git -C "$prim" remote add racer "$rem_race" && git -C "$prim" config remote.racer.uploadpack "$tmp/race-upload-pack" || { echo "FAIL: section 11 race remote config"; exit 1; }
 rm -f "$tmp/race.count"
@@ -569,6 +596,75 @@ check "11 branch form: no second consumption line" "$(wc -l < "$state/$BRANCH.ve
 GR_ARGS=(--branch "$NB" "$nb_tip" qbok --repo o/r)
 rc=0; out=$(nbrun 2>&1) || rc=$?
 check "11 branch form: --repo is refused" "$rc" 1
+
+reset_state 3
+printf '100 %s\n' "$SHA_B" > "$state/$BRANCH.size0"
+wvb qrb5 "$nb_tip" judge
+GR_ARGS=(--rebaseline --branch "$NB" "$nb_tip" qrb5)
+rc=0; out=$(nbrun 2>&1) || rc=$?
+check "R5 --rebaseline --branch with a GO bound to the branch exits 0" "$rc" 0
+check "R5 .size0 names the granted head and record" "$(cat "$state/$BRANCH.size0")" "rebase $nb_tip qrb5/judge"
+check "R5 .round is unchanged" "$(cat "$state/$BRANCH.round")" 3
+check "R5 the consumption line has the all-zero first field" "$(tail -n 1 "$state/$BRANCH.verdicts")" "0000000000000000000000000000000000000000 $nb_tip qrb5/judge"
+contains "R5 the audit line carries pr=none" "$(tail -n 1 "$state/grant-round.audit")" "pr=none branch=$NB head=$nb_tip record=qrb5/judge rebaseline"
+
+(cd "$prim" && echo nopr3 >> g.txt && git commit -q -am nopr3) || { echo "FAIL: 13148 fixture commit"; exit 1; }
+nb_tip2="$(git -C "$prim" rev-parse HEAD)"
+wvb qrb7 "$nb_tip2" judge
+GR_ARGS=(--rebaseline --branch "$NB" "$nb_tip2" qrb7)
+rc=0; out=$(run GRANT_ROUND_REMOTE="$rem_div" 2>&1) || rc=$?
+check "13148 R6 a local tip that does not descend from the pushed tip refuses" "$rc" 15
+check "13148 R6 the refusal leaves the unconsumed re-baseline" "$(cat "$state/$BRANCH.size0")" "rebase $nb_tip qrb5/judge"
+rc=0; out=$(nbrun 2>&1) || rc=$?
+check "13148 R6 --rebaseline --branch at the unpushed local tip over an unconsumed re-baseline exits 0" "$rc" 0
+check "13148 R6 .size0 names the local tip" "$(cat "$state/$BRANCH.size0")" "rebase $nb_tip2 qrb7/judge"
+contains "13148 R6 the audit names the overwritten re-baseline" "$(tail -n 1 "$state/grant-round.audit")" "rebaseline size0=rebase:$nb_tip->$nb_tip2"
+printf 'rebase %s\n' "$nb_tip2" > "$state/$BRANCH.size0"
+wvb qrb8 "$nb_tip2" judge
+GR_ARGS=(--rebaseline --branch "$NB" "$nb_tip2" qrb8)
+rc=0; out=$(nbrun 2>&1) || rc=$?
+check "13148 R6 a rebase line without its record is not armed (12)" "$rc" 12
+printf '3\n' > "$state/$BRANCH.round"
+wvb qbok2 "$nb_tip2" operator
+GR_ARGS=(--branch "$NB" "$nb_tip2" qbok2)
+rc=0; out=$(run GRANT_ROUND_REMOTE="$rem_none" 2>&1) || rc=$?
+check "13148 branch form: an operator record grants a round on a branch never pushed" "$rc" 0
+check "13148 branch form: the never-pushed grant lowers .round to 2" "$(cat "$state/$BRANCH.round")" 2
+
+gh_json "$nb_tip"
+printf '100 %s\n' "$SHA_B" > "$state/$BRANCH.size0"
+PATH="$tmp:$PATH" wv qp1 GO "$nb_tip2" --pr 502 --branch "$NB" --evidence-file "$evd/ev.md" >/dev/null 2>"$tmp/wv.err" || { echo "FAIL: cannot write qp1: $(cat "$tmp/wv.err")"; fails=$((fails+1)); }
+GR_ARGS=(--rebaseline 502 "$nb_tip2" qp1)
+gh_json "$nb_side"
+rc=0; out=$(run 2>&1) || rc=$?
+check "13148 PR form: a live head the local tip does not descend from refuses" "$rc" 15
+gh_json "$nb_tip" false CLOSED
+rc=0; out=$(run 2>&1) || rc=$?
+check "13148 PR form: a closed PR refuses at the local tip" "$rc" 12
+gh_json "$nb_tip" true
+rc=0; out=$(run 2>&1) || rc=$?
+check "13148 PR form: a fork PR refuses at the local tip" "$rc" 12
+printf '{"headRefName":"%s","headRefOid":"%s","isCrossRepository":false,"state":"OPEN"}\n' "$NB" "$nb_side" > "$tmp/pr2.json"
+gh_json "$nb_tip"
+rm -f "$tmp/ghc"
+rc=0; out=$(run GH_COUNT="$tmp/ghc" GH_JSON2="$tmp/pr2.json" 2>&1) || rc=$?
+check "13148 PR form: a live head that moves off the local tip's line under the lock refuses" "$rc" 15
+check "13148 PR form: the refusals leave .size0 armed" "$(cat "$state/$BRANCH.size0")" "100 $SHA_B"
+rc=0; out=$(run 2>&1) || rc=$?
+check "13148 PR form: --rebaseline at the unpushed local tip on top of the live head exits 0" "$rc" 0
+check "13148 PR form: .size0 names the local tip" "$(cat "$state/$BRANCH.size0")" "rebase $nb_tip2 qp1/judge"
+PATH="$tmp:$PATH" wv qp2 GO "$nb_tip" --pr 502 --branch "$NB" --evidence-file "$evd/ev.md" >/dev/null 2>"$tmp/wv.err" || { echo "FAIL: cannot write qp2: $(cat "$tmp/wv.err")"; fails=$((fails+1)); }
+gh_json "$nb_prev"
+GR_ARGS=(--rebaseline 502 "$nb_tip" qp2)
+rc=0; out=$(run 2>&1) || rc=$?
+check "13148 PR form: a descendant of the live head that is not the local tip refuses" "$rc" 15
+printf '3\n' > "$state/$BRANCH.round"
+PATH="$tmp:$PATH" wv qp3 NO-GO "$nb_tip2" --pr 502 --branch "$NB" --evidence-file "$evd/ev.md" >/dev/null 2>"$tmp/wv.err" || { echo "FAIL: cannot write qp3: $(cat "$tmp/wv.err")"; fails=$((fails+1)); }
+gh_json "$nb_tip"
+GR_ARGS=(502 "$nb_tip2" qp3)
+rc=0; out=$(run 2>&1) || rc=$?
+check "13148 PR form: a NO-GO record at the unpushed local tip grants a round" "$rc" 0
+check "13148 PR form: the local-tip grant lowers .round to 2" "$(cat "$state/$BRANCH.round")" 2
 
 echo "---"
 if [ "$fails" -eq 0 ]; then echo "PASS"; exit 0; fi

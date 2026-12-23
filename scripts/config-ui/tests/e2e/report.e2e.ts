@@ -15,10 +15,10 @@ const report = (n: number, bar: string) => [
   "# 🌅 Morning Report", "", `> The tiles, Completed and Chiefs cover ${bar}. Spend per shift covers each shift over its own [opened, closed).`, "> Day starts: local midnight on the station · change on Configure.", "",
   "## ✅ What shipped", "", `**${n}** PRs merged to main · **5** commits · **2** Done (cross-ref'd). Detail: Completed, below.`, "",
   "## ⏳ What waits on you", "", "- **2** open PR(s) to review/merge", "- **1** worker(s) awaiting your GO", "- **0** worker question(s)", "",
-  "## 💸 What it spent", "", "- Claude usage of the shift (last 24h): weekly bank **+4.5** points", "",
+  "## 💸 What it spent", "", "- Claude usage of the shift (last 24h): weekly usage **+4.5** points", "",
   "## ▶️ What runs next", "", "- **2** In-Progress ticket(s) in flight.", "",
   "## 👥 Chiefs", "", "| Chief | Span | PRs merged | Shift |", "|---|---|---|---|", "| IH | 01:00 to 07:00 | 2 | night 20:00 to 08:00 |", "",
-  "## 💸 Spend per shift", "", "| Shift | Span | PRs merged | Chiefs | Claude bank | Codex tokens | Codex bank | API $ | OpenRouter $ |", "|---|---|---|---|---|---|---|---|---|",
+  "## 💸 Spend per shift", "", "| Shift | Span | PRs merged | Chiefs | Claude usage | Codex tokens | Codex usage | API $ | OpenRouter $ |", "|---|---|---|---|---|---|---|---|---|",
   "| night | 20:00 to 08:00 | 2 | 1 | 41% (cadence log) | 3400 tokens (codex rollouts) | not available | $2.50 (local-priced) | not available |", "",
 ].join("\n");
 
@@ -84,7 +84,7 @@ test("the four settings show on Configure, save, and land in the himmel config",
   await page.goto(h.url);
   await page.locator("#h-configure").waitFor();
   await page.locator('button.tile[data-tile="scope"]').click();
-  await page.locator('details[data-cat="machine"] > summary').click(); // the scope tile folds into categories; only the first is open
+  await page.locator('details[data-cat="machine"] > summary').click();
   await expect(page.locator("#reports")).toBeVisible();
   await expect(page.locator('input[data-rs="report_day"][value="local"]')).toBeChecked();
   await expect(page.locator('[data-rs="idle"]')).toHaveValue("60");

@@ -1,15 +1,5 @@
 #!/usr/bin/env bash
 # rollup-cadence.sh — the weekly roll-up job.
-#
-#   rollup-cadence.sh run   [--repo <path>]                       one pass (what cron fires)
-#   rollup-cadence.sh arm   [--day 0-6] [--time HH:MM] [--force] [--dry-run]
-#   rollup-cadence.sh status
-#   rollup-cadence.sh disarm [--dry-run]
-#
-# Exit: 0 ok. 1 usage or a bad argument, or status could not read the crontab. 2 arm cannot run here (no
-# crontab binary, no primary checkout). 3 arm found it already armed (--force replaces). 4 a crontab or runner
-# write or read failed (arm, disarm). 77 test-run-guard refused a real crontab write from a test. `run` exits
-# with weekly-rollup.py's own code when it fails.
 set -uo pipefail
 
 TASK_NAME="HIMMEL-WeeklyRollup"
@@ -49,8 +39,6 @@ cmd_run() {
     bash "$ROOT/scripts/luna/cadence-alert.sh" clear rollup
 }
 
-# "no crontab for <user>" is an empty table; any other read failure is an error
-# (installing over it would drop the operator's other jobs).
 cron_read() {
     local err
     CRON_TAB=""
@@ -97,7 +85,6 @@ cmd_arm() {
         fi
     fi
     runner="$RUNNER_DIR/rollup-cadence.sh"
-    # cron reads an unescaped % as a newline, even inside quotes.
     entry="${time#*:} ${time%:*} * * $day \"${runner//%/\\%}\" # $TASK_NAME"
     ARM_FORCE="$force"; ARM_ENTRY="$entry"
     if [ "$dry" -eq 1 ]; then

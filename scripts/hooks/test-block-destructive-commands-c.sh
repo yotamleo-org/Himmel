@@ -12,13 +12,8 @@ set -uo pipefail
 # shellcheck source=lib-test-block-destructive.sh
 . "$(cd "$(dirname "$0")" && pwd)/lib-test-block-destructive.sh"
 
-# The macOS runner runs these guards 2-5x slower (same work, bash 3.2); the linear-time
-# budgets scale there so a quadratic regression (20s+) still fails.
 BX=1; [ "$(uname -s)" = Darwin ] && BX=8 # prim-ok: Darwin scale for the timing budgets
 
-# The find-family deletes the parity_guard.py twin denies too.
-# A launcher that runs its argument as a command (busybox, command, eval, a
-# shell's -c) keeps find at command position.
 assert_rc 'busybox find -delete'         2 "$(run_case "$(j_bash 'busybox find d -delete')")"
 assert_rc '/bin/busybox find -delete'    2 "$(run_case "$(j_bash '/bin/busybox find d -delete')")"
 assert_rc 'command find -delete'         2 "$(run_case "$(j_bash 'command find d -delete')")"
@@ -59,7 +54,6 @@ assert_rc 'xargs -I {} rm {}'            2 "$(run_case "$(j_bash 'ls | xargs -I 
 assert_rc 'xargs --null rm'              2 "$(run_case "$(j_bash 'ls | xargs --null rm')")"
 assert_rc 'xargs -0 /bin/rm'             2 "$(run_case "$(j_bash 'ls | xargs -0 /bin/rm')")"
 assert_rc 'xargs < list rm'              2 "$(run_case "$(j_bash 'xargs rm < list')")"
-# The same forms behind the wrappers CMDPOS already models.
 assert_rc 'sudo busybox find -delete'    2 "$(run_case "$(j_bash 'sudo busybox find d -delete')")"
 assert_rc 'env busybox find -delete'     2 "$(run_case "$(j_bash 'env busybox find d -delete')")"
 assert_rc 'nice command find -delete'    2 "$(run_case "$(j_bash 'nice command find d -delete')")"
@@ -86,8 +80,6 @@ assert_rc 'xargs nice rm'                2 "$(run_case "$(j_bash 'ls | xargs nic
 assert_rc 'xargs busybox rm'             2 "$(run_case "$(j_bash 'ls | xargs busybox rm')")"
 assert_rc "xargs sh -c 'rm'"             2 "$(run_case "$(j_bash "ls | xargs sh -c 'rm \"\$@\"' _")")"
 assert_rc "bash -c 'ls | xargs rm'"      2 "$(run_case "$(j_bash "bash -c 'ls | xargs rm'")")"
-# PR 1799 CR (codex-1): every head word the mass-delete patterns match takes
-# an optional .exe and a path prefix, xargs included.
 assert_rc 'ls | xargs.exe rm' 2 "$(run_case "$(j_bash 'ls | xargs.exe rm')")"
 assert_rc 'ls | /usr/bin/xargs rm' 2 "$(run_case "$(j_bash 'ls | /usr/bin/xargs rm')")"
 assert_rc 'ls | /usr/bin/xargs.exe -0 rm' 2 "$(run_case "$(j_bash 'ls | /usr/bin/xargs.exe -0 rm')")"
@@ -108,7 +100,6 @@ assert_rc 'find d -exec rm.exe {} +' 2 "$(run_case "$(j_bash 'find d -exec rm.ex
 assert_rc 'ls | xargs.exe rmdir' 0 "$(run_case "$(j_bash 'ls | xargs.exe rmdir')")"
 assert_rc 'ls | xargs.exe grep rm' 0 "$(run_case "$(j_bash 'ls | xargs.exe grep rm')")"
 assert_rc 'echo xargs.exe rm' 0 "$(run_case "$(j_bash 'echo xargs.exe rm')")"
-# Lookalikes stay allowed: no find/xargs at command position, no rm word.
 assert_rc 'echo busybox find -delete ok' 0 "$(run_case "$(j_bash 'echo busybox find d -delete')")"
 assert_rc 'commit "bash -c find" ok'     0 "$(run_case "$(j_bash "git commit -m \"use bash -c 'find d -delete'\"")")"
 assert_rc 'command -v find ok'           0 "$(run_case "$(j_bash 'command -v find')")"
@@ -122,44 +113,29 @@ assert_rc 'xargs rmdir ok'               0 "$(run_case "$(j_bash 'ls | xargs rmd
 assert_rc 'xargs grep rm ok'             0 "$(run_case "$(j_bash 'ls | xargs grep rm')")"
 assert_rc 'echo x -exec rm y ok'         0 "$(run_case "$(j_bash 'echo x -exec rm y')")"
 assert_rc 'commit "a xargs rm b" ok'     0 "$(run_case "$(j_bash 'git commit -m "a xargs rm b"')")"
-# The find -delete scan is linear. 12,500 `find` anchors with no
-# -delete (100 KB) took 21.8s at base (26s under suite load), quadratic;
-# then a late shutdown. Head: 0.7-0.8s under suite load, so the budget is 4s.
-# The pad is built before the clock starts (a concat loop takes 3s itself).
 # shellcheck disable=SC2046 # one word per repeat is the point
 printf -v pad '; find x%.0s' $(seq 1 12500)
 t0=$SECONDS
 assert_rc 'find anchors x12500 then shutdown (linear)' 2 "$(run_case "$(j_bash "echo hi$pad; shutdown now")")"
 if [ $((SECONDS - t0)) -gt $((4 * BX)) ]; then
     echo "FAIL find anchors x12500 took $((SECONDS - t0))s (budget $((4 * BX))s)"; FAILED=$((FAILED + 1)); fi
-# The CMDPOS path prefix stops at `(`, so a 10 KB run of open parens is
-# scanned once per anchor, not to the run's end from every one (quadratic: ~20s at
-# base). Budget 4s; the pad is built before the clock starts.
 # shellcheck disable=SC2046 # one word per repeat is the point
 printf -v pad '(%.0s' $(seq 1 10000)
 t0=$SECONDS
 assert_rc 'open-paren run x10000 then shutdown (linear)' 2 "$(run_case "$(j_bash "echo hi$pad; shutdown now")")"
 if [ $((SECONDS - t0)) -gt $((4 * BX)) ]; then
     echo "FAIL open-paren run x10000 took $((SECONDS - t0))s (budget $((4 * BX))s)"; FAILED=$((FAILED + 1)); fi
-# A `()` pair run was the other quadratic shape (`)` then a consumed `(`).
 pad=$(awk 'BEGIN{for(i=0;i<5000;i++) printf "()"}')
 t0=$SECONDS
 assert_rc 'paren-pair run x5000 then shutdown (linear)' 2 "$(run_case "$(j_bash "echo hi$pad; shutdown now")")"
 if [ $((SECONDS - t0)) -gt $((4 * BX)) ]; then
     echo "FAIL paren-pair run x5000 took $((SECONDS - t0))s (budget $((4 * BX))s)"; FAILED=$((FAILED + 1)); fi
-# A `(` or `)` inside a path prefix must not hide the program name
-# (the first EXEPFX cut consumed the `/` terminator after a `)`).
 assert_rc 'quoted path with (b) then shutdown'   2 "$(run_case "$(j_bash '"/tmp/a(b)/shutdown" now')")"
 assert_rc 'path with (b) then shutdown'          2 "$(run_case "$(j_bash '/tmp/a(b)/shutdown now')")"
 assert_rc 'quoted path with ) then shutdown'     2 "$(run_case "$(j_bash '"/tmp/a)/shutdown" now')")"
 assert_rc 'path with ) then shutdown'            2 "$(run_case "$(j_bash '/tmp/a)/shutdown now')")"
 assert_rc 'path with )) then shutdown'           2 "$(run_case "$(j_bash '/tmp/a))/shutdown now')")"
 assert_rc 'path with )/b/ then shutdown'         2 "$(run_case "$(j_bash '/tmp/a)/b/shutdown now')")"
-# The stop-at-paren EXEPFX is sound only behind a `(` or `){` CMDPOS
-# anchor. Four prefixes have none behind them and keep the class that crosses
-# `(` and `){` inside a program path (CMDPOS_PFX_X): the -exec/-x flag of
-# _rmpos_flag, FIND_RM_PAT, the tail of XARGS_RM_PAT, and the launcher tail of
-# MASS_CMDPOS. One group of rows per consumer; each was rc 0 behind the shared stop.
 assert_rc '_rmpos_flag: watch -x path with ){ rm'   2 "$(run_case "$(j_bash 'watch -x /tmp/a){/rm -rf d')")"
 assert_rc '_rmpos_flag: watch -x path with (b) rm'  2 "$(run_case "$(j_bash 'watch -x /tmp/a(b)/rm -rf d')")"
 assert_rc '_rmpos_flag: watch -x quoted ){ rm'      2 "$(run_case "$(j_bash 'watch -x "/tmp/a){/rm" -rf d')")"
@@ -184,8 +160,6 @@ assert_rc 'XARGS_RM_PAT: xargs -0 c:/p(x86)/rm'     2 "$(run_case "$(j_bash 'ls 
 assert_rc 'MASS_CMDPOS tail: busybox (b) find -delete' 2 "$(run_case "$(j_bash 'busybox /tmp/a(b)/find . -delete')")"
 assert_rc 'MASS_CMDPOS tail: busybox ){ find -delete'  2 "$(run_case "$(j_bash 'busybox /tmp/a){/find . -delete')")"
 assert_rc 'MASS_CMDPOS tail: busybox (b) xargs rm'     2 "$(run_case "$(j_bash 'ls | busybox /tmp/a(b)/xargs rm')")"
-# Each of those prefixes stays linear on a 10 KB run of `(` and of `){` in the
-# program path (budget 4s, pad built before the clock starts).
 # shellcheck disable=SC2046 # one word per repeat is the point
 printf -v pad_o '(%.0s' $(seq 1 10000)
 pad_b=$(awk 'BEGIN{for(i=0;i<5000;i++) printf "){"}')
@@ -200,8 +174,6 @@ for pad_name in o b; do
             echo "FAIL $label pad_$pad_name took $((SECONDS - t0))s (budget $((4 * BX))s)"; FAILED=$((FAILED + 1)); fi
     done
 done
-# A value word may be built from quoted ('…', "…", $'…'),
-# escaped and bare segments; a flag word may carry a quoted value too.
 assert_rc "sudo -u 'a b'c rm -rf"        2 "$(run_case "$(j_bash "sudo -u 'a b'c rm -rf /x")")"
 assert_rc "sudo -u a' b' rm -rf"         2 "$(run_case "$(j_bash "sudo -u a' b' rm -rf /x")")"
 assert_rc "exec -a 'a b'c shutdown"      2 "$(run_case "$(j_bash "exec -a 'a b'c shutdown")")"
@@ -225,7 +197,6 @@ assert_rc 'echo "x" -exec rm denied'     2 "$(run_case "$(j_bash 'echo "x" -exec
 # shellcheck disable=SC2016  # literal $(...) is the point of this case
 assert_rc 'echo $(x -exec rm) denied'    2 "$(run_case "$(j_bash 'echo $(watch -x rm -rf d)')")"
 assert_rc 'echo x && strace -x rm denied' 2 "$(run_case "$(j_bash 'echo x && strace -x rm -rf d')")"
-# A wrapper CMDPOS does not model still runs the rm (J1675 reproducers).
 assert_rc 'watch -x rm -rf'              2 "$(run_case "$(j_bash 'watch -x rm -rf d')")"
 assert_rc 'watch --exec rm -rf'          2 "$(run_case "$(j_bash 'watch --exec rm -rf d')")"
 assert_rc 'watch -exec rm -rf'           2 "$(run_case "$(j_bash 'watch -exec rm -rf d')")"
@@ -242,7 +213,6 @@ assert_rc 'command watch -x rm -rf'      2 "$(run_case "$(j_bash 'command watch 
 assert_rc 'stdbuf -o0 -ok rm -rf'        2 "$(run_case "$(j_bash 'stdbuf -o0 -ok rm -rf d')")"
 assert_rc 'strace -x rm -rf'             2 "$(run_case "$(j_bash 'strace -x rm -rf d')")"
 assert_rc 'setsid -x rm -rf'             2 "$(run_case "$(j_bash 'setsid -x rm -rf d')")"
-# A real find/fd launch still denies, behind wrappers too.
 assert_rc 'command find -exec rm -rf'    2 "$(run_case "$(j_bash 'command find . -exec rm -rf {} +')")"
 assert_rc 'sudo find -exec rm -rf'       2 "$(run_case "$(j_bash 'sudo find . -exec rm -rf {} +')")"
 assert_rc 'nohup find -exec rm -rf'      2 "$(run_case "$(j_bash 'nohup find . -exec rm -rf {} +')")"
@@ -260,12 +230,8 @@ assert_rc 'bash -exec rm (-e -x -e -c)'  2 "$(run_case "$(j_bash 'bash -exec rm 
 assert_rc 'sh -x rm script on PATH'      2 "$(run_case "$(j_bash 'sh -x rm -rf d')")"
 assert_rc 'parallel -X rm -rf'           2 "$(run_case "$(j_bash 'parallel -X rm -rf ::: d')")"
 assert_rc 'xargs -x rm -rf'              2 "$(run_case "$(j_bash 'ls | xargs -x rm -rf')")"
-# The quote-normalised scan strips the quote that keeps the flag live.
 assert_rc "echo 'a -ok rm \\-r d"        2 "$(run_case "$(j_bash "echo 'a -ok rm \\-r d")")"
 assert_rc 'commit "x -exec rm -"r" d'    2 "$(run_case "$(j_bash 'git commit -m "x -exec rm -"r" d')")"
-# Quoted text that documents the hook: pinned as main decides it. A quoted
-# `;` reads as a separator (deny); a quoted rm with no separator before it
-# is text (allow), so the ticket's quoted-rm over-deny is not present on main.
 assert_rc 'commit "rm -rf is blocked" allowed' 0 "$(run_case "$(j_bash 'git commit -m "doc: rm -rf is blocked"')")"
 assert_rc 'commit "guard; then rm -rf" denied' 2 "$(run_case "$(j_bash 'git commit -m "fix: guard; then rm -rf is denied"')")"
 assert_rc 'commit "x; then shutdown" denied' 2 "$(run_case "$(j_bash 'git commit -m "x; then shutdown later"')")"
@@ -287,11 +253,9 @@ assert_rc 'curl -d {"format"} allowed'   0 "$(run_case "$(j_bash 'curl -d '\''{"
 assert_rc 'command -v shutdown allowed'  0 "$(run_case "$(j_bash 'command -v shutdown')")"
 assert_rc 'commit -m "nohup rm -r" allowed' 0 "$(run_case "$(j_bash 'git commit -m "nohup rm -r d"')")"
 
-# --- BYPASS case ---
 assert_rc "DESTRUCTIVE_OK bypass"       0 "$(run_case "$(j_bash 'rm -rf /tmp/x')" "DESTRUCTIVE_OK=1")"
 
 
-# --- The forms the shell runs, not the text it was given ---
 assert_rc "4438 quote-split g'i't reset --hard" 2 "$(run_case "$(j_bash "g'i't reset --hard")")"
 assert_rc "4438 quoted \"rm\" -rf"            2 "$(run_case "$(j_bash '"rm" -rf /tmp/x')")"
 assert_rc "4438 backslash r\\m -rf"           2 "$(run_case "$(j_bash 'r\m -rf /tmp/x')")"
@@ -303,10 +267,6 @@ assert_rc "4438 env with a quoted assignment" 2 "$(run_case "$(j_bash "env 'FOO=
 assert_rc "4438 exec -a name rm -rf"          2 "$(run_case "$(j_bash "exec -a 'x' rm -rf /tmp/x")")"
 assert_rc "4438 allow: bash -c 'ls -la'"      0 "$(run_case "$(j_bash "bash -c 'ls -la'")")"
 assert_rc "4438 allow: echo 'rm -rf /tmp/x'"  0 "$(run_case "$(j_bash "echo 'rm -rf /tmp/x'")")"
-# Guard-corpus gen rows (seeds = this suite's own rows
-# rm $'\x2dr' d and xargs rm < list) that base allowed.
-# The decode needs bash 4.4+ in the hook's PATH; an older one keeps the raw
-# body, as before.
 # shellcheck disable=SC2016 # the hook's bash expands it, not this shell
 if [ "$(bash -c 'echo $((BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1]))')" -ge 404 ]; then
     assert_rc "4576 r'm' \$'\\x2dr' d"             2 "$(run_case "$(j_bash "r'm' \$'\\x2dr' d")")"
@@ -321,9 +281,6 @@ cp "$HOOK" "$nolib/block-destructive-commands.sh"
 assert_rc "4438 missing guard-unwrap lib denies" 2 "$(printf '%s' "$(j_bash 'ls')" | bash "$(cd "$(dirname "$HOOK")/../lib" && pwd)/sandbox-run.sh" --read-only "$nolib" -- bash "$nolib/block-destructive-commands.sh" >/dev/null 2>&1; echo $?)"
 rm -rf "$nolib"
 
-# Bash <= 4.3 treats an empty "${arr[@]}" as unbound under set -u, so a
-# plain `git push` was denied. Needs a real 4.3 binary (BASH43, never installed on the
-# station); skipped when absent.
 BASH43="${BASH43:-$HOME/.cache/himmel/verdicts/J1946/oldbash/src/bash-4.3.30/bash}"
 if [ -x "$BASH43" ]; then
     for c in "git push" "git push origin feat/x"; do
@@ -336,8 +293,6 @@ else
     echo "SKIP 4626 bash4.3 cases (no binary at $BASH43)"
 fi
 
-# Git global options between `git` and the subcommand must not
-# hide push --force, reset --hard, clean -f or filter-branch.
 for c in \
     'git -C x push --force' \
     'git -C x push -f origin main' \

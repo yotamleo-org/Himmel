@@ -1,20 +1,7 @@
 #!/usr/bin/env bash
-# salus posture-A EGRESS FLOOR (PreToolUse, all tools).
-#
-# This repo holds medical PHI. The trusted in-session processors of operator
-# decision 1259 (Claude, Codex, Google Antigravity) may read the content; nothing
-# may carry it off the machine. This hook is the STRUCTURAL floor for Claude
-# sessions: it hard-DENIES (exit 2) any tool call that could move PHI to a web or
-# cloud service, plus any network/push/remote command. Antigravity sessions get
-# the same floor from himmel's block-agy-salus-egress.sh through the user-scope
-# backstop; _CLAUDE.salus-floors.md says which floor loads for which harness.
-#
-# Posture: default-ALLOW with a specific DENYLIST (failing closed on every tool
-# would break the local pipeline). On its own parse error it allows — but the
-# denylist patterns are literal substrings of well-known tool names, so a real
-# egress call cannot be missed by a parse slip.
-#
-# Exit: 0 allow · 2 BLOCK (stderr shown to the model).
+# salus posture-A egress floor (PreToolUse, all tools): hard-DENY (exit 2) any call that could move PHI to a web, cloud or network service.
+# Default-allow with a denylist of literal tool names; a parse error allows. Antigravity gets the same floor from himmel's block-agy-salus-egress.sh.
+# Exit: 0 allow, 2 block (stderr shown to the model).
 set -euo pipefail
 
 payload="$(cat 2>/dev/null || true)"
@@ -25,15 +12,10 @@ deny() { echo "posture-A FLOOR: '$1' blocked — medical PHI must not leave the 
 case "$tn" in
   WebSearch|WebFetch|gemini-subagent) deny "$tn" ;;
   Skill)
-    # Block research/social/cloud skills that egress to Perplexity/Grok/NotebookLM/etc.
     sk="$(printf '%s' "$payload" | grep -oE '"(skill|command|name)"[[:space:]]*:[[:space:]]*"[^"]*"' | head -1 | sed -E 's/.*"([^"]*)"$/\1/' || true)"
     case "$sk" in
       research|research-deep|x-read|x-pulse|notebooklm|youtube|deep-research|autoresearch) deny "Skill:$sk" ;;
     esac ;;
-  # LOCAL MCPs are allowed (operator-authorized): obsidian-vault = localhost Obsidian REST
-  # API (127.0.0.1), qmd = local on-disk index + local GGUF embeddings. Neither egresses
-  # PHI off-machine, so both are consistent with Posture A. All OTHER mcp__* (cloud:
-  # Gmail/Drive/Calendar/Atlassian/Telegram/context7/playwright/etc.) stay HARD-DENIED.
   mcp__obsidian-vault__*|mcp__plugin_qmd_qmd__*) ;;
   mcp__*) deny "$tn (cloud MCP disabled in the medical-PHI session; only localhost obsidian-vault + local qmd are allowed)" ;;
   Bash)

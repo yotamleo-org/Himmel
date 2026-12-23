@@ -12,10 +12,6 @@ fails=0
 pass() { echo "  ok: $1"; }
 fail() { echo "  FAIL: $1" >&2; fails=$((fails + 1)); }
 
-# _TIMEOUT_BIN -- GNU `timeout` is absent on a stock macOS (homebrew coreutils
-# installs `gtimeout`). Resolve once, same pattern as
-# scripts/himmelctl/test/test-wizard-save-profile.sh: the bound below is a safety
-# net for the hang, so without either binary run unbounded and say so.
 _TIMEOUT_BIN=""
 if command -v timeout >/dev/null 2>&1; then _TIMEOUT_BIN="timeout"
 elif command -v gtimeout >/dev/null 2>&1; then _TIMEOUT_BIN="gtimeout"
@@ -25,9 +21,6 @@ fi
 # shellcheck source=scripts/codex/reap-mcp-fleet.sh
 . "$SCRIPT_DIR/reap-mcp-fleet.sh"
 
-# --- Test 1: codex-exec CLI sandbox fleet (dead registered root) found via --
-# the descendant walk; a live-claude MCP fleet (same table, same process
-# shapes) is spared because it is not a descendant of the dead root.
 TABLE_SANDBOX="500 1 100
 501 500 110
 502 501 111
@@ -35,9 +28,6 @@ TABLE_SANDBOX="500 1 100
 700 1 50
 701 700 200
 702 700 201"
-# pid 500 (the dead codex-exec root) is deliberately ABSENT from the table -
-# only its still-live descendants (501/502/503) appear, exactly like the
-# real incident: codex.exe already exited, its MCP-fleet children did not.
 
 got="$(_reap_descendants "$TABLE_SANDBOX" 500 | sort -n | tr '\n' ',')"
 want="501,502,503,"
@@ -60,11 +50,8 @@ case ",$got" in
   *) pass "dead root pid 500 itself not returned" ;;
 esac
 
-# --- Test 2: pid-reuse guard (started-at >= table's start-epoch column) -----
 TABLE_REUSE="510 1 100
 511 510 50"
-# pid 511's own start-epoch (50) predates the job's started-at (200) - it
-# belongs to whatever unrelated process reused pid 510's slot, not our job.
 guarded="$(_reap_descendants "$TABLE_REUSE" 510 200 | tr '\n' ',')"
 if [ -z "$guarded" ]; then
   pass "pid-reuse guard excludes a descendant that predates started-at"
@@ -78,7 +65,6 @@ else
   fail "unguarded walk mismatch: got=$unguarded want=511,"
 fi
 
-# --- Test 3: empty/absent-root inputs do not error -------------------------
 empty_out="$(_reap_descendants "" 999 || true)"
 if [ -z "$empty_out" ]; then
   pass "empty proc table -> no descendants"
@@ -92,12 +78,6 @@ else
   fail "no-children root produced output: $none_out"
 fi
 
-# --- Test 4: malformed argv - missing option value fails fast, no hang ------
-# (`shift 2` under `set -u` without `-e` was a no-op when
-# only one arg remained, spinning the option-parsing `while` loop forever -
-# confirmed rc=124 under `timeout` before the fix. Invokes the real script as
-# a subprocess, wrapped in `timeout`, so a regression here would show up as
-# rc=124 rather than hanging the whole test run.)
 out="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 5} bash "$SCRIPT_DIR/reap-mcp-fleet.sh" --root-pid 2>&1)"
 rc=$?
 if [ "$rc" -ne 0 ] && [ "$rc" -ne 124 ]; then

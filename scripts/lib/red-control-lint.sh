@@ -2,81 +2,11 @@
 # scripts/lib/red-control-lint.sh -- advisory lint for vacuous mutation
 # controls (item 2; contract).
 #
-# WHAT IT DETECTS
-# A mutation control proves a test assertion is non-vacuous. The silent failure
-# mode the contract in scripts/lib/red-control.sh names: a control written as an
-# inequality/absence check ("the mutant's value differs from the correct one")
-# is SATISFIED by a mutant that crashed, exited early or emitted nothing,
-# because the empty string differs from everything. Such a control prints
-# "RED confirmed" while proving nothing. This lint reports the shape: a
-# "RED confirmed" line whose enclosing conditional tests ONLY an inequality
-# (`!=`) or a bare file-existence test (`-e`/`-f`), with the mutant's exit
-# status never compared anywhere in that block.
-#
-# WHY IT IS ADVISORY AND NEVER A GATE
-# It exits 0 ALWAYS -- with hits, without hits, and on internal error. That is
-# deliberate and load-bearing: a nonzero exit is all anybody needs to wire a
-# heuristic text-matcher into a pre-commit hook or CI job by accident, and this
-# matcher is a heuristic. It reads source and writes only two mktemp files (a
-# stderr capture and the directory listing, both removed on exit). Run it on
-# demand;
-# read the hits; decide. Its hit list is empty on main by construction, so any
-# line it prints is new -- but that is an invariant maintained at REVIEW time,
-# deliberately not enforced by any suite or CI job. Its own smoke test scans the
-# real tree and REPORTS; it does not fail on hits.
-#
-# KNOWN LIMITS -- real gaps, stated rather than papered over:
-#   * It anchors on the literal convention string "RED confirmed". A mutation
-#     control that does not print that phrase is INVISIBLE to this lint. That is
-#     the biggest gap and it is structural: there is no other reliable marker.
-#   * It reads the nearest preceding `if`/`elif` line only, so a condition split
-#     across a line continuation, or a control whose real guard is a `case` or a
-#     `&&` chain on a bare command, is not classified.
-#   * A test mixing any other comparison (`-eq`, `-z`, ` = `, `=~`, ...) into the
-#     conditional is left alone, so the report skews to FALSE NEGATIVES. For an
-#     advisory tool that is the right direction: every printed line should be
-#     worth a human's minute.
-#   * For a seed inside NO conditional the compliance scan falls back to a flat
-#     40-line window, so a nearby `red_control_*` call can still suppress it.
-#     That path only reaches controls this lint could not classify anyway.
-#   * A seed in the ELSE branch of a conditional is classified against that
-#     conditional's test, which the else branch actually NEGATES. The verdict
-#     can therefore be wrong in either direction for that shape.
-#   * It is a LINE-BASED TEXT MATCHER and cannot reliably tell executable shell
-#     from text. The echo/printf rule closes the common diagnostic family -- a
-#     control's own error message crediting it with a check it never made -- but
-#     not the general problem: a comparison hidden in a command substitution, a
-#     heredoc, an `eval`, or a message built by some other command is out of
-#     reach. The detector is not sound and does not claim to be.
-#   * The exit-status rules are heuristics, not proof. A `$?` comparison ON the
-#     conditional line is credited, but `$?` refers to whatever ran last and
-#     this lint cannot prove that was the mutant. The captured-variable shape
-#     (`rc=$?` recorded, compared later, which red_control_run enforces) is the
-#     only reliable one; `$?` is credited as a courtesy to hand-rolled controls.
-#
-# Platform guard: POSIX bash 3.2+. Pure shell plus grep/awk; the
-# only thing it reads is the repo's shell test suites.
-#
-# Usage: bash scripts/lib/red-control-lint.sh [PATH...]
-#   PATH may be a file or a directory; directories are walked for *.sh.
-#   With no PATH, the repo's scripts/ directory is scanned, resolved from this
-#   script's own location (never from $PWD, so the default root does not depend
-#   on where it is invoked from).
-# Output: one `<file>:<line> <reason>` line per hit on stdout, nothing else.
-#   Zero hits prints nothing on stdout; a one-line summary goes to stderr.
 set -uo pipefail
 
-# The only two files this tool writes: a capture of find's / awk's stderr, and
-# the directory listing itself. Both exist so a FAILED step can be REPORTED
-# rather than silently read as clean. Pinned ONCE here, before the trap that
-# consumes them, and never repointed. If the stderr capture cannot
-# be created the scan still runs -- the exit-status checks below are what detect
-# a failure; the capture only supplies the detail.
 ERRF="$(mktemp "${TMPDIR:-/tmp}/red-control-lint.XXXXXX" 2>/dev/null)" || ERRF=""
 FINDF="$(mktemp "${TMPDIR:-/tmp}/red-control-lint-list.XXXXXX" 2>/dev/null)" || FINDF=""
 
-# Report-only, enforced structurally: whatever happens below -- a hit, a `set -u`
-# violation, a missing awk -- the process exits 0. See "WHY IT IS ADVISORY".
 trap 'rm -f ${ERRF:+"$ERRF"} ${FINDF:+"$FINDF"}; exit 0' EXIT
 
 usage() {
@@ -109,12 +39,8 @@ else
     roots=("$DEFAULT_ROOT")
 fi
 
-# How far above a "RED confirmed" line the enclosing conditional may sit, and
-# the same window used to spot the contract helper's own machinery.
 WINDOW=40
 
-# The detector. One awk pass per candidate file; the file is buffered so the
-# walk can go both up (to the conditional) and down (to the matching `fi`).
 IFS= read -r -d '' AWK_PROG <<'AWK' || true
 # nif/nfi -- crude `if`/`fi` counting, enough to find the end of the block that
 # a given `if` opens. `elif` is deliberately not counted as an opener.
@@ -325,16 +251,6 @@ for r in "${roots[@]}"; do
     if [ -f "$r" ]; then
         files+=("$r")
     elif [ -d "$r" ]; then
-        # this is the awk hole ONE LAYER UP. The
-        # listing used to be read through `$(find ... | sort)` inside a heredoc,
-        # which discards find's exit status entirely -- so a find that cannot
-        # traverse a subtree (permissions, a vanished directory, a broken mount)
-        # printed what it reached, exited nonzero, and the run reported a clean
-        # scan over a PARTIAL file list. Same incomplete-scan class, same fix:
-        # keep find OUT of a pipeline so its own status survives, write the
-        # listing to the pinned scratch file, and count a failure into the same
-        # tally the summary reports. Sorting happens afterwards, in place, so it
-        # can never stand between find and its exit status.
         if [ -z "$FINDF" ]; then
             failed=$((failed + 1))
             printf 'red-control-lint: FAILED to enumerate %s (no writable scratch file for the listing)\n' "$r" >&2
@@ -354,10 +270,6 @@ for r in "${roots[@]}"; do
             [ -n "$f" ] && files+=("$f")
         done < "$FINDF"
     else
-        # same incomplete-scan family as the awk, find and
-        # enumeration holes. A mistyped or vanished root used to print a notice
-        # and still reach the CLEAN-scan summary -- "0 suspect controls" for a
-        # root that was never looked at.
         failed=$((failed + 1))
         printf 'red-control-lint: FAILED to scan %s (not a file or directory)\n' "$r" >&2
     fi
@@ -365,14 +277,9 @@ done
 
 for f in ${files[@]+"${files[@]}"}; do
     scanned=$((scanned + 1))
-    # The contract helper itself is compliant by construction: it is the code
-    # that PRINTS the convention string. Only this one path is special-cased --
-    # every other file earns its pass from the detector above.
     case "$f" in
         */lib/red-control.sh) continue ;;
     esac
-    # grep exits 1 for "no match" (fine) but >=1 above that for a real error --
-    # an unreadable file, a missing grep. Only the first is a clean skip.
     grep -q 'RED confirmed' "$f" 2>/dev/null
     grc=$?
     if [ "$grc" -gt 1 ]; then
@@ -381,12 +288,6 @@ for f in ${files[@]+"${files[@]}"}; do
         continue
     fi
     [ "$grc" -eq 0 ] || continue
-    # awk's exit status and stderr used to be discarded,
-    # so a broken, missing or failing awk produced empty output for every file
-    # and the run printed a summary byte-identical to a genuinely clean scan --
-    # a vacuous green inside the vacuous-green detector, which is precisely the
-    # shape this detector exists to refuse. Both are now captured, and a run with
-    # any failed scan can no longer report a bare "0 suspect controls".
     if [ -n "$ERRF" ]; then
         out=$(awk -v F="$f" -v WINDOW="$WINDOW" "$AWK_PROG" "$f" 2>"$ERRF")
         arc=$?
@@ -406,10 +307,6 @@ for f in ${files[@]+"${files[@]}"}; do
     hits=$((hits + $(printf '%s\n' "$out" | wc -l)))
 done
 
-# A run with any failed scan must never be able to print the clean-scan line:
-# "0 suspect controls" would then mean "found nothing" and "looked at nothing"
-# indistinguishably. The exit status stays 0 either way --
-# the fix is to stop the summary lying, not to start gating.
 if [ "$failed" -gt 0 ]; then
     printf 'red-control-lint: %s suspect control(s) in %s files scanned (%s file(s) FAILED to scan - the result is incomplete; advisory, exit status is always 0)\n' \
         "$hits" "$scanned" "$failed" >&2

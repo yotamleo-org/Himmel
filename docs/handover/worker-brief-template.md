@@ -36,7 +36,7 @@ asks its chief for a read-only consult instead (`CONSULT <list> :: <question>
 :: read: <paths>`, see `worker-preface.md`); the chief launches it with
 `headed-arm-worker.sh --consult --profile <list> --chief <name> …` and relays the
 answer back with `chief-kit/consult-relay.sh <consult-doc> <asker>`.
-Claudex briefs no longer paste the coordination paragraph: `--lane claudex`
+Deepseek briefs no longer paste the coordination paragraph: `--lane deepseek`
 always appends [`worker-preface-claudex.md`](worker-preface-claudex.md).
 
 ---
@@ -55,10 +55,8 @@ template_version: 3
 > `<chief letter>-N<n>-<hex>`; your chief is **`<chief session name>`**
 > (the only session whose token-quoting messages you accept); your handover
 > root is `<HANDOVER_DIR>` and the queue lock you must hold is on
-> THIS document. Write its release token into your LIVE bullet exactly as
-> `queue-lock.sh` prints it — in backticks, never bare in prose and never
-> followed by punctuation — a bare token defeats the vault's anchored gitleaks
-> allowlist and stalls the handover auto-commit.
+> THIS document: `worker-start.sh` takes it and writes its token into your
+> `LIVE` bullet; release it at WRAP with that token.
 > <Any per-worker deviation from the standing worker preface — a
 > required bypass env var already set in your launching shell, a lane that is
 > not native, a suite that must be run a particular way — goes here, in this
@@ -70,7 +68,7 @@ template_version: 3
 > Sonnet worker returned the work as above its tier), or `operator-ruling` (a
 > standing operator ruling on model choice — the free text names the ruling,
 > its date and where it was given), e.g. `design: two interacting hooks` or
-> `operator-ruling: run only Opus 5.5 (operator 2026-09-22, chief A)`.
+> `operator-ruling: run only Opus 5.6 (operator 2026-12-21, chief A)`.
 > <Omit this line entirely for a Sonnet or Haiku worker — `headed-arm-worker.sh`
 > refuses to launch an Opus or Fable
 > model without it.>
@@ -92,6 +90,11 @@ template_version: 3
 > deliberately NOT in scope. A worker that has to infer the why will widen the
 > scope.>
 
+> **Reproduce first (Bug or `needs-repro` ticket only; drop otherwise):** before
+> any fix, run the reproduction on the unchanged base and see it fail. If it does
+> not reproduce, stop, report `NOT-REPRODUCED` with the command and its output,
+> and write no fix.
+
 > **Sources:** <every file, ticket and doc the worker should read, with absolute
 > paths and what to take from each. Name what is private and must never reach
 > the tree.>
@@ -102,7 +105,7 @@ template_version: 3
 > `bash scripts/graphify/worker-graph.sh explain "<symbol>"` when code structure matters. If the search found nothing,
 > write `none found (<the query you ran>)`; a bare `none`, an empty line or this
 > placeholder is refused at arming by `brief-lint.sh`.>
-> Before you design, run `bash <primary checkout>/scripts/lib/qmd-bounded.sh query -c jira-himmel "<topic>"` (tickets and PRs) and `bash <primary checkout>/scripts/lib/qmd-bounded.sh query -c luna "<topic>"` (specs, audits and decisions), and `bash scripts/graphify/worker-graph.sh explain "<symbol>"`, and cite what each returned, or write none found with the query you ran. Send each search as its own tool call, with no other call in the same response: a call sent beside one that a hook rewrites is refused unrun. Run the wrapper as the whole command: no `cd`, pipe, redirect or chained command (it already caps its output). Your Results carry a `graph-qmd: <what each returned and whether used>` bullet, or `graph-qmd: n/a, shipping` on a resume that only ships. Put the notes query and the graph symbol for THIS ticket where the two quoted placeholders stand (plain words and paths only: no quote, backtick, backslash, dollar sign or exclamation mark, since the worker runs them inside double quotes), and keep the rest as written. A salus-marked repo (a `.salus` marker or a phi-roots entry) searches nothing: replace the commands with the sentence the lint's refusal quotes for a salus-marked repo, and put `graph-qmd: n/a, salus-marked repo` in Results; those words count only where true, judged from the brief's `resume_cwd`. `brief-lint.sh` refuses a worker brief without this line or with either placeholder left in, whatever the Prior art line above cites.
+> Before you design, run `bash <primary checkout>/scripts/lib/qmd-bounded.sh query -c jira-himmel "<topic>"` (tickets and PRs) and `bash <primary checkout>/scripts/lib/qmd-bounded.sh query -c luna "<topic>"` (specs, audits and decisions), and `bash scripts/graphify/worker-graph.sh explain "<symbol>"`, and cite what each returned, or write none found with the query you ran. Batch independent searches and reads into one response. Run the wrapper as the whole command: no `cd`, pipe, redirect or chained command (it already caps its output). Your Results carry a `graph-qmd: <what each returned and whether used>` bullet, or `graph-qmd: n/a, shipping` on a resume that only ships. Put the notes query and the graph symbol for THIS ticket where the two quoted placeholders stand (plain words and paths only: no quote, backtick, backslash, dollar sign or exclamation mark, since the worker runs them inside double quotes), and keep the rest as written. A salus-marked repo (a `.salus` marker or a phi-roots entry) searches nothing: replace the commands with the sentence the lint's refusal quotes for a salus-marked repo, and put `graph-qmd: n/a, salus-marked repo` in Results; those words count only where true, judged from the brief's `resume_cwd`. `brief-lint.sh` refuses a worker brief without this line or with either placeholder left in, whatever the Prior art line above cites.
 
 > **Exemplar (optional):** <one in-repo path — a gate, a suite, a script — that
 > shows the paved path for this change, and what to copy from it. Omit the line
@@ -121,6 +124,8 @@ template_version: 3
 > merge, or a token-quoting message. Drop the line if no question is predictable.
 
 > **Guard escape tests (guard/hook tickets only; drop otherwise):**
+> **Defensive tests only:** this checks that our own guard denies a class of escape; it never
+> builds, runs or improves a bypass, and the worker writes no payload of its own.
 > the worker's escape and variant rows come only from route 1:
 > `scripts/eval/guard-corpus/gen` over the DENY rows the hook's suite already
 > carries, judged by `diff` as PreToolUse JSON. A non-Bash row is a copy of the
@@ -175,10 +180,11 @@ template_version: 3
 > :12-25).
 
 > **Contract:**
-> 1. Acquire the lock with
->    `bash /absolute/repo/scripts/handover/queue-lock.sh acquire /absolute/handover.md`.
->    LIVE; paste `git log -1 --format=%H` and the base-ancestor check. Write
->    the bullet with
+> 1. Run
+>    `bash /absolute/repo/scripts/handover/worker-start.sh /absolute/handover.md <base sha> effort=<level> model=<id>`
+>    (the last two words come from your `Worker launch:` line; it takes the
+>    lock and writes `LIVE`; skip it if your doc already has a `LIVE` bullet).
+>    Write every later bullet with
 >    `bash /absolute/repo/scripts/handover/chief-kit/append-results.sh /absolute/handover.md "LIVE ..."`
 >    (worker-preface.md), never the Edit tool. The chief replaces the example
 >    paths with the himmel checkout's script path and this doc's literal absolute
@@ -229,21 +235,19 @@ template_version: 3
 >    `<anchor>` the primary checkout's absolute path (the spelling the worker's
 >    rendered allow rule matches; the relative one is retired) (on an adapter
 >    repo not confirmed PRIVATE the worker stops at READY and the chief merges with
->    `merge-fork-pr.sh`) as one bare command from the directory the worker is in, never after `cd` or joined with `&&`, followed by `--go <GO file>`: the chief's `GO` message
+>    `merge-fork-pr.sh`) as one bare command from the directory the worker is in, never after `cd` or joined with `&&`, run with `run_in_background` and then wait for its completion notification (a foreground run holds the turn for minutes and misses messages; it prints at most 15 lines and the path of its full log), followed by `--go <GO file>`: the chief's `GO` message
 >    names the file (`<handover root>/.locks/go/<pr>.<head>`), a chief-launched worker's
 >    merge is refused (exit 17) without it or with the file of another PR or
 >    head, and the verified GO evidence is printed so the merge command shows
 >    the review it relies on. Even on a branch behind main: the `$HIMMEL_REPO` spelling's
 >    rule carries an expansion the matcher does not resolve and the absolute
 >    spelling matches no rule, so both are left to the auto-mode classifier,
->    which allows and denies them run to run. **A `lane: claudex` worker never
->    runs that merge:** its auto-mode classifier refuses merge-path actions
->    (a review-evidence append was refused as Instruction Poisoning and the
->    worker sat BLOCKED for an hour), so `gen-briefs.py` ends its
+>    which allows and denies them run to run. **A worker on a non-native lane
+>    never runs that merge:** `gen-briefs.py` ends its
 >    Ship step at `READY <pr> <head> GREEN`. The chief merges
 >    (`chief-sections/merges.md`) and sends `MERGED #<pr> → <sha>`; the worker
 >    then `cd`s out and wraps. `completes-ticket:` still decides the chief's
->    `--jira-transition`. A hand-written claudex brief says the same.
+>    `--jira-transition`. A hand-written non-native-lane brief says the same.
 >    **A PR that fixes a Bug carries one bug-origin line** in its body, at
 >    column one and outside any code fence, saying how the bug got in:
 >    `bug-origin: <#pr|sha|unknown> <class> — <reason>`
@@ -280,6 +284,8 @@ template_version: 3
 >    `--days` window; every other class is only counted there.
 >    A slice that does not itself fix the bug writes
 >    `bug-origin: unknown unknown — slice, origin on <KEY>`.
+>    **The PR body opens with a `## User summary`**: plain sentences on who notices the change and what is different
+>    for them, no file paths; the open and `ready-check.sh --only 7` refuse a body without it.
 >    **The PR body carries a `## Ticket coverage` section**: one list line per ask of each cited ticket, each ending
 >    `done` or `deferred → HIMMEL-<n>` (`->` also accepted), e.g.
 >    `- ask one: done` / `- ask two: deferred → HIMMEL-<n>`. A deferred key
@@ -306,11 +312,16 @@ template_version: 3
 >    list from you: the docs judge takes it from `docs_remarks.py scope` at the
 >    `JUDGE-REQUEST` head. Do not run the `docs-reviewer` skill yourself: the
 >    judge runs it once at your `JUDGE-REQUEST` head, and a BLOCKING finding comes back
->    as a NO-GO line to fix.
->    **When main has moved and your PR conflicts, merge forward** (`git fetch origin main`
->    then `git merge origin/main`; never rebase, never force-push). Resolve each file,
->    run the impacted suites again, push, and add one line per conflicted file under
->    `## Conflicts resolved` in the PR body: `- <path> vs #<other pr>: <what you kept and why>`.
+>    as a NO-GO line to fix. Write the page in plain language (decision 2065):
+>    no verification history, no ticket keys or internal check codes, one fact
+>    per short sentence, and every step says what to run and what to expect.
+>    Put the verification history in the PR body. Add a cleaned page to
+>    `scripts/docs/plain-language-pages.txt`.
+>    **When main has moved and your PR conflicts, merge forward** (run
+>    `bash scripts/handover/merge-forward.sh`; never rebase, never force-push). Resolve
+>    what it lists under `LEFT`, run the impacted suites again, push, and paste its printed
+>    lines under `## Conflicts resolved` in the PR body, with one line per file you resolved:
+>    `- <path> vs #<other pr>: <what you kept and why>`.
 >    ready-check item 20 finds conflicted merges from git and refuses READY until each
 >    file has its line; merge-on-green records them in the ledger and in your chief's doc.
 >    **A review round past the cap** (`chief-route.ts round-status` says a writer round
@@ -326,6 +337,11 @@ template_version: 3
 >    `scripts/handover/chief-kit/billed-bypass-req.sh` and the operator answers one go code
 >    (`docs/internals/bypass-launch-route.md`). A refused API-lane call without that flag may already
 >    have a phone card pending: tell your chief and file no second ask.
+>    **Nothing is filed on a repo we do not own before a duplicate search.** Run
+>    `bash scripts/lib/outside-issue-search.sh --repo <owner/repo> --ticket <KEY> --query "<title keywords>"`,
+>    read the hits and record the chosen action (`new`, `comment` or `link`) with `--action`; a match gets a
+>    comment or a link, not a new issue. The guard `guard-outside-issue-create.sh` refuses an outside create
+>    unless a fresh record chose `new` and its query shares a keyword with the literal title.
 >    <Anything else unusual: a PR body that must carry other
 >    specific numbers, a public-CI wait, a second ticket to comment on but
 >    leave open.>
@@ -335,7 +351,7 @@ template_version: 3
 > **Writes note:** <context, prior art, stay-off paths and narrowing notes go
 > here, never on Writes. This field is never read for paths. Writes holds no repo file: it
 > drives the `Overlaps:` line gen-briefs writes after it (each open PR and each
-> other worker of the wave that shares a path, with "merge forward if they land
+> other worker of the parallel wave that shares a path, with "merge forward if they land
 > first"), and a Writes path outside the repo is still refused at launch while
 > another worker holds it. brief-lint refuses
 > an empty Writes line, parentheses or non-path words: the chief fills the
@@ -372,7 +388,7 @@ template_version: 3
 
 ## Proof leg (kind proof)
 
-A ticket whose next step writes nothing (a proof the chief would otherwise run by hand) is dispatched to a **proof leg**:
+A ticket whose next step writes nothing (a proof the chief would otherwise run by hand) is dispatched to a **proof worker**:
 a worker entry with `"kind": "proof"` in `gen-briefs.py`. The generated brief is the fenced brief above with four blocks replaced,
 and every other block (front matter, head lines, Why, Prior art, the Writes line and note, RETASK) unchanged:
 
@@ -383,7 +399,7 @@ and every other block (front matter, head lines, Why, Prior art, the Writes line
 - a Scope / do not block whose "your Writes:" is the bucket evidence path and whose Overlaps line has no merge-forward sentence.
 
 Writes must name at least one absolute `.md` path directly in a `specs/audits/` directory under the handover root, and nothing else:
-`gen-briefs.py` refuses any other token before it writes a file. A proof leg refuses `grants`, `inherited`, `series` and `hook`, and a
+`gen-briefs.py` refuses any other token before it writes a file. A proof worker refuses `grants`, `inherited`, `series` and `hook`, and a
 scope that states `completes-ticket: yes`. Nothing in code stops a repo edit before a PR would open; the barriers are that refusal,
 the brief's text and the three empty reads of step 5. The chief validates their evidence before any close; proof workers never receive transition authority.
 
@@ -393,7 +409,8 @@ Edit both together.
 
 <!-- proof-contract-start -->
 > **Contract:**
-> 1. LIVE; paste `git log -1 --format=%H` and the base-ancestor check via `append-results.sh` (never `>` in a bullet); then `git fetch origin main` and `git merge --ff-only origin/main` (never a commit; a refused fast-forward is BLOCKED), and paste `main=<git rev-parse HEAD>` and `station=<git -C <primary checkout> rev-parse HEAD>` into the LIVE bullet.
+> 1. Run `{start}` (the last two words come from your `Worker launch:` line; it takes the lock and writes `LIVE`; if your doc already has a `LIVE` bullet, skip this command).
+> 1b. `git fetch origin main` and `git merge --ff-only origin/main` (never a commit; a refused fast-forward is BLOCKED), and write `main=<git rev-parse HEAD>` and `station=<git -C <primary checkout> rev-parse HEAD>` in a second `LIVE` bullet via `append-results.sh` (never `>` in a bullet).
 > 2. Read the ticket(s) and their comments. Run each Proof step and each DoD row as written, read-only. Suites run as `bash scripts/quiet-run.sh suite -- bash <test-*.sh>`; reads are commands, `git grep`, `git log`, read-only `gh` and `jira` reads and station reads. Never edit a repo file, commit, open a PR, merge, or run a Jira write other than the one `comment` of step 4. A step that needs a write, a paid model call, a live API write, the operator, a VM outside the VM queue, or another ticket's work is OWED: write the exact command and why, and do not attempt it. {extra}{envline}
 > 3. Write the evidence file(s) named on Writes, under these rules:
 >    - one row per DoD and Proof line: `MET` / `NOT MET` / `OWED`, the sha it ran at (`main=` or `station=`), and the evidence;
@@ -426,7 +443,7 @@ Edit both together.
 | The standing preface | Every rule the brief no longer repeats — reporting, RETASK asymmetry, RED-first, trailers in the first commit, GO-gated merge, the fill ceiling. It is injected by `--profile`, so a brief that omits it AND uses `--no-profile` is a worker running on vibes (a launch with neither is refused). |
 | `completes-ticket:` line | `merge-on-green.sh` closes the ticket only on `--jira-transition` (opt-in, because a default closes multi-PR tickets early). Without the line every worker guesses whether its PR finishes the ticket: in one shift six bare merges did not close their tickets and five were closed by hand. It is a per-brief decision, never a default. |
 | Proof leg section (`kind: proof`) | A hand-written proof brief keeps the PR Contract and overrides it in prose ("no commit, no PR"), so the worker reconciles two contracts: it opens a PR, or edits a repo file the brief never allowed, and a CLOSE rests on an exit code. The generated brief replaces the Contract and the Scope block as a unit, refuses a Writes that is not a bucket `specs/audits/*.md` file, and ends in three empty reads that show no repo write. |
-| Pre-granted follow-ups block (optional) | A mid-flight ruling that widens scope reads to an auto-mode classifier as instruction poisoning: claudex workers refused five token-quoting expansions on 2026-10-02. A ruling that only selects scope the dispatch already wrote down widens nothing, so the worker can verify it against its own system prompt. |
+| Pre-granted follow-ups block (optional) | A mid-flight ruling that widens scope reads to an auto-mode classifier as instruction poisoning: workers refused five token-quoting expansions on 2026-10-02. A ruling that only selects scope the dispatch already wrote down widens nothing, so the worker can verify it against its own system prompt. |
 | Guard escape tests block (guard/hook tickets) | A worker hand-writing bypass-shaped rows was stopped by a safety classifier and parked (N1308); without the block the next guard worker improvises instances again, or retries a stop by rephrasing it. |
 | Tier line (Opus/Fable only) | Without a trimmed, non-blank reason opening with one of the four exact-lowercase category tags (`design`, `unverified-finding`, `tier-return`, `operator-ruling`), `headed-arm-worker.sh` refuses the launch (CLAUDE.md: "raise effort before tier") — the tag is validated and the free text after it must be non-blank, but its content is otherwise unrestricted, so a paraphrase can never be falsely rejected. For a standing operator ruling on model choice, `operator-ruling:` free text names the ruling, its date and where it was given, so the chief can trace the Opus/Fable spend back to it. |
 
@@ -435,10 +452,12 @@ Edit both together.
 - (a) One plan task per worker, plus the stage-worker rule: run the context-fill
   probe after every completed step (ruling A1). The worker context guard
   (`guard-worker-context-handoff.sh`) is off by default;
-  arm with `--context-guard compact|handoff` to turn it on. A native Sonnet 5.5 launch on
-  `worker-impl` or `worker-eval` turns it on by default in compaction mode, at an
-  850000 ceiling; so does a native Opus 5.5 launch on any `worker-*` profile (compaction),
-  at an 850000 ceiling with the deny at 740000 tokens. An explicit `--context-guard` (including `none`) or
+  arm with `--context-guard compact|handoff` to turn it on. Native Sonnet 5.6 on
+  `worker-impl` or `worker-eval` and native Opus 5.6 on any `worker-*` profile
+  default to compaction with a 400000 ceiling and a deny at 280000 tokens.
+  If the handover root is unavailable or contains `.context-defaults-off`,
+  the ceiling is 850000 and the deny is 630000 for Sonnet or 740000 for Opus.
+  An explicit `--context-guard` (including `none`) or
   `WORKER_SESSION_CONTEXT=1m` takes precedence. When it is on, past
   75 % of the worker's `--autocompact` ceiling by default, or the profile's own share (15 %
   fill for an opus worker pinned at 200000 on its 1M window) it blocks ordinary work until the worker acts on its
@@ -470,7 +489,9 @@ Edit both together.
   child, effort raised before tier): `codex-exec` is dormant in
   `scripts/lanes/lanes.json` and runs only on a dispatch that opts in with
   `CODEX_EXEC_LANE_OK`. Put the routing in the brief's Contract so the worker
-  does not have to infer it; the limits of an opted-in codex-exec dispatch live in
+  does not have to infer it, and point it at
+  [`worker-sections/subagents.md`](worker-sections/subagents.md) for the call shape (a `model`, a
+  `ROUTE:` line); the limits of an opted-in codex-exec dispatch live in
   [`../internals/lane-calibration.md`](../internals/lane-calibration.md#bank-scarcity-routing-rule).
 - (g) **Surface tickets route through minerva.** Before briefing a
   worker on a ticket that adds or aggregates a status, report, doctor, health,
@@ -482,7 +503,7 @@ Edit both together.
   computed it. Limit: brief-template prose is the first layer; on its first
   drift, escalate to a structural check in `headed-arm-worker.sh` that refuses a
   surface ticket's launch without a lint-clean spec path.
-- (h) **A design leg's brief names the signing checks.** In a spec round it runs
+- (h) **A design worker's brief names the signing checks.** In a spec round it runs
   `bun <himmel>/scripts/telegram/chief-route.ts sign-shape <spec> --lint`, in a
   plan round `sign-shape <spec> --plan <plan> --lint`, before every critic
   dispatch, and fixes what it refuses in the same writer round; a seal refused on

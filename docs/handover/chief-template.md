@@ -28,7 +28,7 @@ Run these, in order, and write the result as the first bullet under
    it takes a `free` lock and prints the token (never a held one).
    Steps 2–7 and 8 are that call's verdict lines: never re-run their commands.
    Relays and quote-backs (step 9), the waiter (step 10) and LIVE stay yours.
-2. **Steps 2 to 7** are the verdict lines (of the block, or of the call): locks at the root, head and remote, usage, worker processes and C29, host load. The kit (step 7) is `{{KIT}}`. A line that says `not ok` or `unavailable`, or a bank verdict other than `PROCEED`: `chief-sections/action-zero.md`.
+2. **Steps 2 to 7** are the verdict lines (of the block, or of the call): locks at the root, head and remote, usage, worker processes and C29, host load. The kit (step 7) is `{{KIT}}`. A line that says `not ok` or `unavailable`, or a usage verdict other than `PROCEED`: `chief-sections/action-zero.md`.
 8. **The queue lock on THIS document.** Its release token is:
 
    ```text
@@ -43,16 +43,15 @@ Run these, in order, and write the result as the first bullet under
    take it over.
 9. **Re-brief every inherited worker BEFORE you announce yourself**: each worker's brief
    names the predecessor (the one it last accepted). Ask the predecessor to re-brief each
-   **from its own socket**, naming your session name (`--fresh <label>` adds a token; rotation is not a precondition); gone: `worker-token.sh current <doc>` plus
-   `rotate <doc> --to <itself>` (no record: mint by hand).
-   A worker's quote-back is its `SUCCESSION accepted` Results bullet. **Arm step 10's
+   **from its own socket**, naming yourself (`--fresh <label>` adds a token; rotation is not a precondition); gone: `worker-token.sh current <doc>`, `rotate <doc> --to <itself>`, `sent` on delivery (no record: mint by hand; bad relay: `reissue`).
+   A worker's quote-back is its `SUCCESSION accepted` Results bullet. **Start step 10's
    waiter with `--succession {{SESSION_NAME}}` BEFORE you wait**; the predecessor wraps right after its
    `RELAYED <n> of <m>`: send it no LIVE. The wakes, the token chain and closing its window:
    `chief-sections/successor-start.md`.
 10. **Start the approved waiter mode now.** Stream mode (Monitor, `timeout_ms: 1800000`) stays paused until the
     parent accepts the native Claude Monitor proof:
     `bash scripts/handover/chief-kit/chief-wait.sh "{{INBOX}}" --stream --since prev-arm --doc "<this file>" --token <your token> --workers-from "{{FLEET_MANIFEST}}" [--succession {{SESSION_NAME}}]`
-    Until then the one-shot Bash arm (`run_in_background: true`, `timeout: 7200000`), re-armed per wake: the line minus `--stream --since prev-arm`.
+    Until then the one-shot Bash start (`run_in_background: true`, `timeout: 7200000`), restarted per wake: the line minus `--stream --since prev-arm`.
     A WAKE may add an `absorbed since last wake:` line; `cat "<inbox>.wait"` is the heartbeat, and its task id goes in your first bullet.
     Modes, `REARM`, `STOPPED`, `worker-silent`: `chief-sections/waiter.md`. **Your manifest:** `{{FLEET_MANIFEST}}` — {{FLEET_MANIFEST_NOTE}}.
 11. **Open your Telegram inbox.** Operator writes `/chief {{SESSION_NAME}} <text>`; the waiter makes the

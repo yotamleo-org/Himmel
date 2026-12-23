@@ -18,7 +18,6 @@ const CADENCE_ALERT = resolve(import.meta.dir, "../luna/cadence-alert.sh");
 
 type Ran = { code: number | null; stdout: string; timedOut: boolean };
 
-// One bounded child run: stdout is the answer, a kill at the bound is reported as timedOut.
 function run(cli: string, args: string[], env: Env, timeoutMs: number, input = ""): Promise<Ran> {
   const clean: Record<string, string> = {};
   for (const [k, v] of Object.entries(env)) if (v !== undefined) clean[k] = v;
@@ -28,7 +27,7 @@ function run(cli: string, args: string[], env: Env, timeoutMs: number, input = "
     const finish = (code: number | null) => { if (settled) return; settled = true; clearTimeout(timer); done({ code, stdout: out, timedOut }); };
     const timer = setTimeout(() => { timedOut = true; child.kill("SIGKILL"); }, timeoutMs);
     child.stdout.on("data", (d) => { out += d; });
-    child.stdin.on("error", () => {}); // a child that exits before reading its stdin
+    child.stdin.on("error", () => {});
     child.on("error", () => finish(null));
     child.on("close", (code) => finish(code));
     child.stdin.end(input);
@@ -38,8 +37,6 @@ function run(cli: string, args: string[], env: Env, timeoutMs: number, input = "
 const parse = (text: string): any => { try { return JSON.parse(text); } catch { return undefined; } };
 const unknownRows = (reason: string) => ACCOUNTS.map((account: string) => ({ account, configured: null, cap_usd: null, tag: "unknown", reason }));
 
-// GET: the map state with ROLES (check) and one row per account (accounts). A slow or failed accounts read gives unknown rows,
-// never an error: the map and the editor still show.
 export async function readRoles(env: Env, opts: RolesOpts = {}): Promise<RolesResult> {
   const bound = opts.timeoutMs ?? ACCOUNTS_TIMEOUT_MS;
   const [check, accounts] = await Promise.all([
@@ -73,7 +70,6 @@ function clearGraphKey(letter: string, env: Env, timeoutMs: number): Promise<voi
   });
 }
 
-// POST: the CLI validates and writes (atomic, mode 600); its exit 3 is the page's 422 carrying its errors.
 export async function saveRoles(draft: Record<string, unknown>, env: Env, opts: RolesOpts = {}): Promise<RolesResult> {
   const rolesCli = opts.rolesCli ?? ROLES_CLI;
   const bound = opts.timeoutMs ?? WRITE_TIMEOUT_MS;

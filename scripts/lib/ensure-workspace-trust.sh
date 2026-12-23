@@ -1,51 +1,7 @@
 #!/usr/bin/env bash
 # ensure-workspace-trust.sh <dir>
 #
-# Pre-trust <dir> in Claude Code's config (~/.claude.json) so an autonomous
-# `claude` launch with that dir as cwd does NOT stall on the interactive
-# workspace-trust prompt ("Is this a project you created or one you trust?").
-# Autonomous arms (handover resume via arm-resume.sh, clip-pipeline cadence
-# via pipeline-cadence.sh) have no human to answer it and their stdin is
-# absent or /dev/null, so an untrusted cwd silently wastes the whole run.
-#
-# Sets projects[<key>].hasTrustDialogAccepted = true via an atomic
-# read-modify-write. <key> matches how Claude stores it (observed as of
-# writing): on Windows the `cygpath -m` mixed form (C:/Users/...),
-# elsewhere the absolute path from `cd "$dir" && pwd`.
-#
-# Config path: $WORKSPACE_TRUST_CONFIG, else $HOME/.claude.json.
-#
-# Concurrency: the read-modify-write commits via write-to-temp +
-# atomic rename, so a coincident reader/writer never sees a half-written file.
-# It is a compare-and-retry: after writing the temp file the helper re-reads
-# the config and renames only if it still holds exactly the bytes it read;
-# otherwise it drops the temp file and starts again from the read (up to 10
-# attempts). So a parallel helper's trust entry, or a change Claude Code made
-# meanwhile, is merged rather than overwritten. No lock is taken: Claude Code
-# writes ~/.claude.json without one of ours, so only the compare protects its
-# changes. A small randomized jitter (TRUST_WRITE_JITTER_MS, default 500,
-# 0 disables) runs before the read to de-synchronize two launches that fire
-# within ~1s, so fewer attempts are spent on retries.
-#
-# Test seam: TRUST_WRITE_PAUSE_MARKER=<path> (inert when unset) makes the
-# helper create <path>.reached.<n> after the read of attempt <n> and wait for
-# <path>.go.<n> before it writes, so a test can force the lost-update
-# interleaving on any attempt.
-#
-# Exit codes:
-#   0  flag is set (already-true is a no-op that also exits 0)
-#   2  bad usage / dir does not exist / node missing
-#   3  config exists but is unreadable, not parseable JSON, or not a JSON
-#      object — REFUSES to overwrite (never clobber Claude's state on a
-#      transient read or parse error)
-#   4  the temp write, the re-read before the rename or the atomic rename
-#      failed, or the config changed under every attempt — warns, leaves
-#      any existing config untouched (rename never happened), and orphans no
-#      temp file
-#
-# Callers MUST treat a non-zero exit as NON-FATAL (warn, then continue): a
-# trust pre-seed problem must never block an arm. The exit codes exist so
-# the test harness can assert behaviour, not so callers can abort on them.
+# Tries to pre-trust <dir> in ~/.claude.json ahead of an unattended launch.
 set -uo pipefail
 
 dir="${1:-}"
@@ -62,34 +18,25 @@ if ! command -v node >/dev/null 2>&1; then
     exit 2
 fi
 
-# Absolute path, then normalize to the key form Claude persists.
 abs=$(cd "$dir" && pwd)
 if [ -z "$abs" ]; then
-    # cd succeeded the -d check but pwd came back empty (dir vanished mid-run);
-    # never write an empty trust key.
     echo "ensure-workspace-trust: could not resolve absolute path for: $dir" >&2
     exit 2
 fi
 if command -v cygpath >/dev/null 2>&1; then
-    key=$(cygpath -m "$abs")   # /c/Users/... -> C:/Users/...
+    key=$(cygpath -m "$abs")
 else
     key="$abs"
 fi
 
 config="${WORKSPACE_TRUST_CONFIG:-$HOME/.claude.json}"
 
-# Jitter the read-modify-write so two launches within ~1s rarely read the same
-# old file (the compare-and-retry below handles it when they do, at the cost of
-# an attempt). Default 500ms cap; 0 disables (test seam).
 jitter_ms="${TRUST_WRITE_JITTER_MS:-500}"
 if [ "$jitter_ms" -gt 0 ] 2>/dev/null; then
-    ms=$(( RANDOM % (jitter_ms + 1) ))          # 0..jitter_ms milliseconds
+    ms=$(( RANDOM % (jitter_ms + 1) ))
     sleep "$(printf '%d.%03d' "$(( ms / 1000 ))" "$(( ms % 1000 ))")" 2>/dev/null || true
 fi
 
-# node does the read-modify-write: tolerant of a missing file (fresh create),
-# strict on a present-but-unparseable file (refuse to clobber), atomic via
-# write-to-temp + rename. Key/config passed by env to avoid all shell quoting.
 WT_KEY="$key" WT_CONFIG="$config" node -e '
 const fs = require("fs");
 const p = process.env.WT_CONFIG, key = process.env.WT_KEY;

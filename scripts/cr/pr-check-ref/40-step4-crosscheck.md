@@ -33,33 +33,14 @@
        to the operator.
      - `unaddressed` (no verdict line at all, or ANY verdict is
        `unaddressed`) → append to the Critical count, fail-closed.
+   - **Scope-creep candidates do not block.** A candidate that asks for new abstraction, configurability, generality, or a contrived edge case outside the PR's stated scope is `disproved` (`scope-creep: no concrete fault`) or `deferred -> <TICKET>` per the Scope-Creep Refusal Rule in step 3.2 (`31-step3-adjudicate.md`); it is excluded here like any other `disproved`/`deferred` verdict and is never implemented on this branch.
    - **Suggestions never enter blocking counts, but they are NOT exempt from adjudication.** `scripts/cr/clear-review-marker.sh` gate 4b refuses with `reason=unadjudicated-findings` on ANY finding recorded with an empty verdict — `sev=sug` included, no carve-out. Every finding this run records, Suggestions included, needs a real disposition (fixed / deferred with a ticket / disproved) before the marker clears; only their COUNT is excluded from the Critical/Important blocking tally above. **The default disposition for a Suggestion is defer:** a Suggestions-only round of a change that touches no CI trust path closes at round 1 through step 4.9's `review-round.sh defer` (step 6), and a Suggestion is fixed in this PR only inside a commit the round already needs for a Critical or Important.
 
    **Structural orphan-check (added round 4; made programmatic round 5): every panel/codex candidate phase A adjudicated must appear in the aggregate.** This used to be prose only ("every forwarded candidate must have a VERDICT line") — instructional, and prose does not enforce. Round 4 added a fence, but it only PRINTED the phase-A candidate IDs and left the actual reconciliation to the session's eye — still instructional (emitting a set is not reconciling it). Round 5 makes the comparison itself programmatic. The obstacle is that the step-3.5 aggregate is markdown the session produces, not a file — so the fence had nothing to diff against. Solve that the same way phase A did: persist the aggregate VERDICT lines to a known path, then mechanically diff the two ID sets and count any phase-A candidate with no aggregate VERDICT line as a fail-closed orphan.
 
    First, persist YOUR aggregate VERDICT lines — every `VERDICT [<id>] = <v>` you emitted in step 3.2 (panel `[<slug>-N]`) — to the branch-scoped aggregate file, via the same `scripts/cr/write-verdicts.sh` helper phase A uses (same `<branch>` scope as phase A's prior-blocking file):
    ```bash
-   # --branch takes step 0's printed `branch=` LITERAL (same rule
-   # as phase A); branch-scoped because git-common-dir is SHARED across
-   # worktrees (round 1b). write-verdicts.sh is the classifier-sanctioned
-   # write path — it REPLACES the file contents every run, and
-   # step 0 pre-truncates it, so a stale aggregate from a prior run can never
-   # mask an orphan. Pass an EMPTY scratch file (zero verdict lines) when no
-   # cross-model source produced any verdict — phase A wrote nothing either,
-   # so there is nothing to reconcile (fail-open). Do NOT feed placeholder
-   # `VERDICT [<id>] = <v>` lines; feed the REAL verdicts you emitted, or
-   # nothing.
-   #   Same spelling rule as phase A above.
-   # `guard-pr-check-literal.sh` denies a pipe into this writer, and
-   # denies every heredoc and
-   # `< <file>` redirect shape outright — same cut as phase A above. The
-   # sanctioned shape is `--from-file <path>`, same accepted shape as phase A.
-   #   Example — write one VERDICT line per verdict you emitted in 3.2 to a
-   #   scratch file (e.g. via the Write tool), then:
-   #     bash "<himmel_dir>/scripts/cr/write-verdicts.sh" aggregate --branch '<branch>' --from-file <scratch-path>
-   #   with <scratch-path> containing:
-   #     VERDICT [codex-1] = disproved
-   #     VERDICT [codex-3] = unaddressed
+   # --branch takes step 0's printed `branch=` LITERAL, single-quoted, the same value phase A used. The write REPLACES the file's contents (step 0 pre-truncated it). Pass an EMPTY scratch file when no cross-model source produced a verdict, and never placeholder lines, only the REAL verdicts you emitted in 3.2. Same --from-file shape and himmel-lane spelling as phase A: scripts/cr/write-verdicts.sh:5-34,88-91.
    bash "<himmel_dir>/scripts/cr/write-verdicts.sh" aggregate --branch '<branch>' --from-file <scratch-path>
    ```
    When the same write also owes `SWEEP` lines (the aggregate write prints a `SWEEP [<id>@<head>] ...` hint for every agreed finding that still owes one), record them in the same call with `batch`: a `@sweep` section first, then the `@aggregate` section, so the hint stays silent. The file format and the all-or-nothing check are in step 3.2 (`31-step3-adjudicate.md`):

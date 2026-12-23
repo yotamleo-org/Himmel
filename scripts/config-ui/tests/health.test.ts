@@ -47,13 +47,12 @@ test("renderHealth escapes every feed, ledger and alert string", () => {
   expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;</span>');
 });
 
-// Frame 9: with no feed yet the strip says No data and every tile names the source it waits for; no panel opens.
 test("renderHealth with no feed and no health still renders the strip, the tiles and the trends", () => {
   const html = renderHealth(null, null);
   expect([...html.matchAll(/<h2 [^>]*>([^<]*)</g)].map((m) => m[1])).toEqual(["Trends"]);
   expect([...html.matchAll(/data-act="health-tile"/g)].length).toBe(4);
   expect(html).toContain("waiting for the doctor feed");
-  expect(html).not.toContain('id="workers"'); // the worker list lives on Fleet (Q2)
+  expect(html).not.toContain('id="workers"');
   expect(html).toContain("No data");
 });
 
@@ -69,7 +68,6 @@ test("the Trends section says whether the weekly roll-up job is off, on or unrea
   expect(unknown).not.toContain("job is on");
 });
 
-// a responding exporter makes monitoring.state "ok", which must not hide a failing Prometheus.
 test("each monitoring source's failure is rendered on its own, even when the other is ok", () => {
   const gone = { state: "absent" };
   const mon = (prometheus: object, exporter: object) => ({ bank: gone, monitoring: { state: "ok", prometheus, exporter } });
@@ -83,7 +81,6 @@ test("each monitoring source's failure is rendered on its own, even when the oth
   expect(bothOk).not.toContain("unreachable");
 });
 
-// Q4: Health is per project through the picker; the Project mode facts card stays on Configure ▸ Tracker.
 test("the Health page draws no Project mode card", () => {
   const gone = { state: "absent" };
   const html = renderHealth(null, { bank: gone, monitoring: gone, mode: { state: "ok", tracker: "local", forge: "local-git", idRequired: "1" } });
@@ -91,7 +88,6 @@ test("the Health page draws no Project mode card", () => {
   expect(html).not.toContain("tracker=local");
 });
 
-// the fail/warn/ok pills in a Health row share one width and centre their text, so the ids line up.
 test("the Health row status pills have one width and centred text", async () => {
   const css = await Bun.file(new URL("../public/app.css", import.meta.url)).text();
   const rule = /(?:^|\n)\.hrow \.st,\.alert \.st\{([^}]*)\}/.exec(css);
@@ -101,15 +97,12 @@ test("the Health row status pills have one width and centred text", async () => 
   expect(rule![1]).toContain("text-align:center");
 });
 
-// The approved v2 mockup has no heading over the strip; the section keeps an accessible name.
 test("the verdict strip has no visible heading, only an accessible name", () => {
   const html = renderHealth(null, null);
   expect(html).not.toContain("Is this project working right now?</h2>");
   expect(html).toMatch(/<section id="verdict" class="sec" aria-label="Is this project working right now\?">/);
 });
 
-// The Health picker sits in the page bar: one line on desktop; at phone width the bar folds behind "Filters (n on)"
-// and the picker takes a full line of its own when it is open. Nothing about it is styled under the rail (.pages).
 test("the page bar project picker folds at phone width and is not styled in the rail", async () => {
   const css = await Bun.file(new URL("../public/app.css", import.meta.url)).text();
   const phone = /@media \(max-width:760px\)\{([^@]*?\.pagebar \.picker\{[^}]*flex:1 0 100%[^}]*\})/.exec(css);
@@ -147,7 +140,6 @@ test("every failing row has exactly one fix action, first match winning", () => 
   expect(html).toContain('href="#/config?tile=secrets"');
 });
 
-// Q1 build note: "chief is on it" needs a live chief; with none it reads "for the chief · none running", never a button.
 test("a chief row says whether a chief is running, and never carries a button", () => {
   const f = feed(own("h", "warn"));
   const row = (chief: unknown) => { const html = renderHealth(f, null, { chief }); return html.slice(html.indexOf('<div class="hrow br"')); };
@@ -159,16 +151,14 @@ test("a chief row says whether a chief is running, and never carries a button", 
   for (const c of [true, false, undefined]) expect(row(c)).not.toMatch(/Open in Configure|Copy command/);
 });
 
-// Q1: alerts use the same three answers; a firing alert is the chief's, with no button.
 test("a firing alert carries one who-fixes-it answer, the chief's", () => {
   const health = { bank: { state: "absent" }, monitoring: { state: "ok", prometheus: { state: "ok", alerts: [{ alertname: "HostDown", severity: "warn", summary: "box off" }] }, exporter: { state: "ok" } } };
-  const html = renderHealth(feed(own("a", "ok")), health, { himmelChief: true }); // an alert watches the machine: the himmel chief's
+  const html = renderHealth(feed(own("a", "ok")), health, { himmelChief: true });
   const alert = html.slice(html.indexOf('<div class="alert"'));
   expect([...alert.matchAll(/class="fixact[ "]/g)].length).toBe(1);
   expect(alert).toContain("himmel chief is on it");
 });
 
-// Frames 1, 4, 5, 8: four tiles, one panel open at a time; Checks opens by itself only when something is wrong (Q5).
 test("one tile panel is open at a time, and Checks opens by itself only on a problem", () => {
   const h2s = (html: string) => [...html.matchAll(/<h2 [^>]*>([^<]*)</g)].map((m) => m[1]);
   const bad = feed(own("a", "fail"), r("cadence:qmd", "ok", { source: "cadence", scope: "shared" }), r("qmd-index", "ok", { bundle: "search", scope: "shared" }));
@@ -251,7 +241,7 @@ test("a shared failure shows once under Shared and is in neither project's own c
   expect(html).toContain("Health · all my projects");
   const shd = html.slice(html.indexOf('id="shared"'), html.indexOf('class="box prj"'));
   expect(shd).toContain("doctor:C12-gh-auth");
-  expect(html.indexOf('data-project="himmel"')).toBeLessThan(html.indexOf('data-project="luna"')); // worst first
+  expect(html.indexOf('data-project="himmel"')).toBeLessThan(html.indexOf('data-project="luna"'));
   expect(html).toContain("not checked");
   expect(html).toContain('href="#/health?project=luna"');
 });
@@ -262,7 +252,6 @@ test("the Usage panel points the worker list at Fleet", () => {
   expect(html).toContain('href="/agui/?t=x"');
 });
 
-// The probes declare their scope; the page reads it.
 const cached = (rows: object[]) => ({ body: JSON.stringify({ rows }), at: "2026-11-05T01:00:00Z" });
 const proj = (name: string) => ({ name, path: `/tmp/${name}` });
 
@@ -286,9 +275,9 @@ test("a C40 backlog shows under Shared and as a non-counting note on the affecte
   const line = html.slice(html.indexOf('data-project="himmel"'));
   expect(line).toContain('class="pnote"');
   expect(line).toContain("doctor:C40-qmd-vec");
-  expect(line).toContain("All clear"); // noted, never counted
+  expect(line).toContain("All clear");
   expect(line).not.toContain('class="hrow br"');
-  expect(summarize(proj("himmel"), true, cached([shared("doctor:C12-gh-auth", "fail")])).notes).toEqual([]); // a machine row that is no index row is no note
+  expect(summarize(proj("himmel"), true, cached([shared("doctor:C12-gh-auth", "fail")])).notes).toEqual([]);
 });
 
 test("a feed saved under a non-himmel project carries no C33 or C70 rows", () => {
@@ -304,7 +293,7 @@ test("a feed saved under a non-himmel project carries no C33 or C70 rows", () =>
   expect(ids("luna")).toEqual(["mine", "doctor:C12-gh-auth"]);
   saveFeed(env, "himmel", body);
   expect(ids("himmel")).toHaveLength(4);
-  saveFeed(env, "himmel.ab12cd", body); // an unregistered himmel checkout is himmel's
+  saveFeed(env, "himmel.ab12cd", body);
   expect(ids("himmel.ab12cd")).toHaveLength(4);
 });
 
@@ -312,7 +301,6 @@ test("shared rows and alerts name the himmel chief and read on it only while tha
   const f = feed(shared("doctor:C12-gh-auth", "fail"), own("mine", "warn"));
   const health = { bank: { state: "absent" }, monitoring: { state: "ok", prometheus: { state: "ok", alerts: [{ alertname: "HostDown", severity: "warn", summary: "box off" }] }, exporter: { state: "ok" } } };
   const cell = (html: string, id: string) => html.slice(html.indexOf(`data-id="${id}"`)).split("</div>")[0];
-  // another project's chief is live, the himmel chief is not: shared rows and alerts say none running, the project's own row keeps its chief
   const html = renderHealth(f, health, { chief: true, himmelChief: false });
   expect(cell(html, "doctor:C12-gh-auth")).toContain("for the himmel chief · none running");
   expect(cell(html, "doctor:C12-gh-auth")).not.toContain("chief is on it");
@@ -329,19 +317,17 @@ test("shared rows and alerts name the himmel chief and read on it only while tha
 test("chiefLiveFor counts only a live console whose name starts with the project key", () => {
   const sess = (name: string, extra: object = {}) => ({ role: "console", name, live: true, state: "running", lock: "held", ...extra });
   const data = (...sessions: object[]) => ({ census: "ok", sessions });
-  expect(chiefLiveFor(data(sess("LUNA-nextleg-2026-11-05-roadmap-chief")), "HIMMEL")).toBe(false); // another project's chief does not count
+  expect(chiefLiveFor(data(sess("LUNA-nextleg-2026-11-05-roadmap-chief")), "HIMMEL")).toBe(false);
   expect(chiefLiveFor(data(sess("HIMMEL-nextleg-2026-11-05-roadmap-chief")), "HIMMEL")).toBe(true);
-  expect(chiefLiveFor(data(sess("HIMMELX-chief")), "HIMMEL")).toBe(false); // the dash ends the key
+  expect(chiefLiveFor(data(sess("HIMMELX-chief")), "HIMMEL")).toBe(false);
   expect(chiefLiveFor(data(sess("HIMMEL-a-chief", { live: false }), sess("HIMMEL-b-chief", { state: "wrapped" }), sess("HIMMEL-c-chief", { lock: "released" })), "HIMMEL")).toBe(false);
   expect(chiefLiveFor(data(sess("HIMMEL-w-9073", { role: "worker" })), "HIMMEL")).toBe(false);
   expect(chiefLiveFor({ census: "unavailable", sessions: [] }, "HIMMEL")).toBeUndefined();
   expect(chiefLiveFor(null, "HIMMEL")).toBeUndefined();
-  expect(chiefLiveFor(data(sess("HIMMEL-a-chief")), "himmel.ab12cd")).toBe(true); // an unregistered checkout keys on its repo
+  expect(chiefLiveFor(data(sess("HIMMEL-a-chief")), "himmel.ab12cd")).toBe(true);
   expect(chiefLiveFor(data(sess("HIMMEL-a-chief")), "luna.ab12cd")).toBe(false);
 });
 
-// One check detail can be a ~5 KB line (the graph-freshness paths, comma-separated, no break inside a path).
-// It must wrap inside its row, bundle table cell and alert, never widen the page, and stay readable whole.
 const longDetail = Array.from({ length: 60 }, (_, i) => `scripts/semantic/refresh/stuck/area-${i}/an-unbroken-file-name-${i}.md`).join(",");
 const count = (html: string, s: string) => html.split(s).length - 1;
 const cssRule = async (selector: string) => {
@@ -357,29 +343,24 @@ test("a long detail is rendered whole in every Health path: row, jobs, search, b
   for (const x of f.rows as any[]) x.installed = { state: "present", detail: longDetail };
   const health = { bank: { state: "absent" }, monitoring: { state: "ok", prometheus: { state: "ok", alerts: [{ alertname: "A", severity: "warn", summary: longDetail }] }, exporter: { state: "ok" } } };
   const det = `<span class="det">${longDetail}</span>`;
-  expect(count(renderHealth(f, health, { tile: "checks", tab: "broken" }), det)).toBe(2); // the row and the alert
+  expect(count(renderHealth(f, health, { tile: "checks", tab: "broken" }), det)).toBe(2);
   expect(count(renderHealth(f, health, { tile: "jobs" }), det)).toBe(1);
   expect(count(renderHealth(f, health, { tile: "search" }), det)).toBe(1);
   expect(renderHealth(f, health, { tile: "checks", tab: "all" })).toContain(`${longDetail}</td>`);
 });
 
-// The nowrap + ellipsis .det made a row's min-content width the whole line, so the page grew sideways; the row and
-// the alert now wrap it anywhere. One rule covers both, so no render path is left out.
 test("a detail in a Health row or an alert wraps anywhere instead of staying on one line", async () => {
   const rule = await cssRule(".hrow .det,.alert .det");
   expect(rule).toContain("white-space:normal");
   expect(rule).toContain("overflow-wrap:anywhere");
 });
 
-// Short details render as before: the same span, the same text, inside the same row.
 test("a short detail renders as before", () => {
   const html = renderHealth(feed(own("a", "fail")), null, { tile: "checks" });
   expect(html).toContain('<span class="det">d-a</span>');
   expect(html).toContain('<div class="hrow br" data-id="a">');
 });
 
-// The bundle table: a 5 KB detail column took all the width, so check and kind squeezed to one letter. The check id and
-// the kind keep a word whole (no wrapping inside them); only the detail column wraps, with a floor.
 test("the bundle table keeps the check and kind columns whole and lets only the detail wrap", async () => {
   const f = feed(r("doctor:C70-graph-freshness", "warn", { scope: "project", installed: { state: "present", detail: longDetail } }));
   const html = renderHealth(f, null, { tab: "all" });
@@ -394,8 +375,6 @@ test("the bundle table keeps the check and kind columns whole and lets only the 
   expect(wrap).toMatch(/min-width:\d+ch/);
 });
 
-// The tab panels are grid items of .p; a grid item's min width is its content, so a wide table grew the track (the page
-// overflowed at 390px) instead of scrolling inside .scroll. The panels may shrink below their content.
 test("the Health tab panels can shrink below their content so the table scrolls inside its box", async () => {
   const html = renderHealth(feed(own("a", "fail")), null, { tile: "checks", tab: "all" });
   expect(html).toContain('role="tabpanel" id="tab-all"');

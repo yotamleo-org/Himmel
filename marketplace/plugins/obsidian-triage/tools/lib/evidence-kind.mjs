@@ -55,37 +55,30 @@ export function inferEvidenceKind(clip) {
   const url  = (clip && clip.url)  ? String(clip.url).toLowerCase()         : "";
   const tags = Array.isArray(clip && clip.tags) ? clip.tags : [];
 
-  // Normalise tags: lowercase + trim whitespace
   const normTags = tags.map(t => String(t).trim().toLowerCase());
 
   const matched = new Set();
 
-  // tools: github.com URL or tag intersection
   if (url.includes("github.com") || normTags.some(t => TOOLS_TAGS.has(t))) {
     matched.add("tools");
   }
 
-  // concepts: type in set or tag intersection
   if (CONCEPTS_TYPES.has(type) || normTags.some(t => CONCEPTS_TAGS.has(t))) {
     matched.add("concepts");
   }
 
-  // authors: tweet type or tag intersection
   if (type === "tweet" || normTags.some(t => AUTHORS_TAGS.has(t))) {
     matched.add("authors");
   }
 
-  // questions: tag intersection
   if (normTags.some(t => QUESTIONS_TAGS.has(t))) {
     matched.add("questions");
   }
 
-  // patterns: tag intersection
   if (normTags.some(t => PATTERNS_TAGS.has(t))) {
     matched.add("patterns");
   }
 
-  // misc: fallback ONLY when nothing else matched
   if (matched.size === 0) {
     matched.add("misc");
   }
@@ -93,14 +86,6 @@ export function inferEvidenceKind(clip) {
   return Array.from(matched).sort();
 }
 
-// ── CLI entry point ───────────────────────────────────────────────────────────
-// Runs ONLY when this module is the Node.js entry point:
-//   node tools/lib/evidence-kind.mjs --type research --url <url> --tags a,b
-// Importers (`import { inferEvidenceKind } from '...'`) are NOT affected.
-//
-// Run-as-main detection: compare the basename of process.argv[1] to this
-// file's own basename extracted from import.meta.url. Works cross-platform
-// (Linux/macOS/Git-Bash/Windows) without fileURLToPath or any imports.
 const _selfBasename = import.meta.url.split('/').pop();
 if (process.argv[1] && process.argv[1].split(/[/\\]/).pop() === _selfBasename) {
   const args = process.argv.slice(2);

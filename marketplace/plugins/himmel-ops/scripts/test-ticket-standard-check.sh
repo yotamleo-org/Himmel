@@ -15,7 +15,6 @@ check(){ [ "$2" = "$3" ] && ok "$1" || bad "$1: [$2]!=[$3]"; }
 has(){ case "$2" in *"$3"*) ok "$1";; *) bad "$1: [$3] not in [$2]";; esac; }
 hasnt(){ case "$2" in *"$3"*) bad "$1: [$3] found in [$2]";; *) ok "$1";; esac; }
 
-# mkdraft <file> [skip-section ...] — a complete draft minus the named sections
 mkdraft(){
   local f="$1"; shift
   local s body out=""
@@ -36,21 +35,19 @@ mkdraft(){
   printf '%s' "$out" >"$f"
 }
 qcount(){ find "$1" -type f 2>/dev/null | wc -l | tr -d ' '; }
-# run <type> <draft> <queue> [extra flags] -> sets rc, out
 run(){
   local t="$1" d="$2" q="$3"; shift 3
   out="$(TICKET_STANDARD_QUEUE_DIR="$q" bash "$tool" --type "$t" --draft "$d" "$@" 2>&1)"; rc=$?
 }
 
-# These rows catch a rewrite that loses facts or bypasses the ticket shape check.
 # shellcheck disable=SC2016 # Backticks in Markdown fixtures are literal data.
 humanizer_rows(){
   local facts="$here/humanizer-facts.py" original="$td/original.md" rewrite="$td/rewrite.md"
-  printf 'HIMMEL-6967 checks 42 rows in scripts/check.sh using `bash scripts/check.sh --count 42`.\n' >"$original"
-  printf 'Using `bash scripts/check.sh --count 42`, scripts/check.sh checks 42 rows for HIMMEL-6967.\n' >"$rewrite"
+  printf 'ACME-6967 checks 42 rows in scripts/check.sh using `bash scripts/check.sh --count 42`.\n' >"$original"
+  printf 'Using `bash scripts/check.sh --count 42`, scripts/check.sh checks 42 rows for ACME-6967.\n' >"$rewrite"
   out="$(python3 -I "$facts" "$original" "$rewrite" 2>&1)"; rc=$?
   check "faithful rewrite passes" "$rc" 0
-  for pair in 'HIMMEL-6967 HIMMEL-6968' '42 43' 'scripts/check.sh scripts/other.sh' '--count --total'; do
+  for pair in 'ACME-6967 ACME-6968' '42 43' 'scripts/check.sh scripts/other.sh' '--count --total'; do
     from="${pair% *}"; to="${pair#* }"
     sed "s|$from|$to|g" "$original" >"$rewrite"
     out="$(python3 -I "$facts" "$original" "$rewrite" 2>&1)"; rc=$?
@@ -63,7 +60,7 @@ humanizer_rows(){
   sed 's/bash scripts\/check.sh/sh scripts\/check.sh/g' "$original" >"$rewrite"
   out="$(python3 -I "$facts" "$original" "$rewrite" 2>&1)"; rc=$?
   check "changed fenced command refused" "$rc" 1
-  for removed in HIMMEL-6967 42; do
+  for removed in ACME-6967 42; do
     sed "s/$removed//g" "$original" >"$rewrite"
     out="$(python3 -I "$facts" "$original" "$rewrite" 2>&1)"; rc=$?
     check "dropped $removed refused" "$rc" 1
@@ -76,8 +73,8 @@ humanizer_rows(){
   printf 'bash scripts/check.sh --total 42\n' >"$rewrite"
   out="$(python3 -I "$facts" "$td/command.md" "$rewrite" 2>&1)"; rc=$?
   check "changed bare command refused" "$rc" 1
-  printf 'HIMMEL-6967 took 42 seconds.\n' >"$td/number.md"
-  printf 'HIMMEL-6967 took 142 seconds.\n' >"$rewrite"
+  printf 'ACME-6967 took 42 seconds.\n' >"$td/number.md"
+  printf 'ACME-6967 took 142 seconds.\n' >"$rewrite"
   out="$(python3 -I "$facts" "$td/number.md" "$rewrite" 2>&1)"; rc=$?
   check "number substring is not preservation" "$rc" 1
   printf 'Use v1.2 before filing.\n' >"$td/version.md"
@@ -125,7 +122,7 @@ humanizer_rows(){
   out="$(python3 -I "$facts" "$td/indented.md" "$rewrite" 2>&1)"; rc=$?
   check "faithful indented block passes" "$rc" 0
   mkdraft "$td/ticket-original.md"
-  printf 'HIMMEL-6967 covers 42 rows.\n' >>"$td/ticket-original.md"
+  printf 'ACME-6967 covers 42 rows.\n' >>"$td/ticket-original.md"
   sed 's/42/43/' "$td/ticket-original.md" >"$rewrite"
   run Task "$td/ticket-original.md" "$td/q-humanizer" --sector X --rewrite "$rewrite"
   check "unsafe rewrite never blocks original ticket" "$rc" 0
@@ -141,16 +138,16 @@ humanizer_rows(){
   run Task "$td/ticket-original.md" "$td/q-humanizer" --sector X --rewrite "$td/absent.md"
   check "missing rewrite never blocks original" "$rc" 0
   mkdraft "$rewrite" Proof
-  printf 'HIMMEL-6967 covers 42 rows.\n' >>"$rewrite"
+  printf 'ACME-6967 covers 42 rows.\n' >>"$rewrite"
   run Task "$td/ticket-original.md" "$td/q-humanizer" --sector X --rewrite "$rewrite"
   check "accepted facts cannot bypass missing Proof" "$rc" 1
 
   cat >"$original" <<'NORMALIZE'
-**Proof** — HIMMEL-6967 checks 42 rows in scripts/check.sh.
+**Proof** — ACME-6967 checks 42 rows in scripts/check.sh.
 - `check` – “Ready” and ‘done’.
 Additionally — review the robust result.
 NORMALIZE
-  printf '**Proof:** HIMMEL-6967 checks 42 rows in scripts/check.sh.\n- `check`: "Ready" and '\''done'\''.\nAdditionally, review the robust result.\n' >"$td/expected.md"
+  printf '**Proof:** ACME-6967 checks 42 rows in scripts/check.sh.\n- `check`: "Ready" and '\''done'\''.\nAdditionally, review the robust result.\n' >"$td/expected.md"
   before="$(cksum <"$original")"
   out="$(python3 -I "$facts" --normalize "$original" "$rewrite" 2>&1)"; rc=$?
   check "deterministic normalization succeeds" "$rc" 0
@@ -178,7 +175,6 @@ if [ "${1:-}" = --humanizer-only ]; then
 fi
 humanizer_rows
 
-# --- Task missing DoD: refused, parked, original untouched ---
 q="$td/q1"; mkdraft "$td/t1.md" DoD; before="$(cksum <"$td/t1.md")"
 run Task "$td/t1.md" "$q" --sector "Planning & tracking"
 check "Task missing DoD exits 1" "$rc" 1
@@ -189,12 +185,10 @@ check "original unchanged" "$(cksum <"$td/t1.md")" "$before"
 qf="$(find "$q" -type f | head -1)"
 check "queue copy equals draft" "$(cksum <"$qf")" "$before"
 
-# --- second refusal writes a second file ---
 run Task "$td/t1.md" "$q" --sector X
 check "second refusal exits 1" "$rc" 1
 check "two queue files, none overwritten" "$(qcount "$q")" 2
 
-# --- each missing section refused ---
 for s in Impact What Why Plan Proof "Agent detail"; do
   q="$td/q-$s"; mkdraft "$td/d.md" "$s"
   run Task "$td/d.md" "$q" --sector X
@@ -202,13 +196,11 @@ for s in Impact What Why Plan Proof "Agent detail"; do
   has "Task missing $s named" "$out" "$s"
 done
 
-# --- placeholder-only Proof ---
 q="$td/q-ph"; mkdraft "$td/ph.md" Proof; printf '## Proof\nTBD\n' >>"$td/ph.md"
 run Task "$td/ph.md" "$q" --sector X
 check "placeholder Proof exits 1" "$rc" 1
 has "placeholder Proof named" "$out" "Proof"
 
-# --- empty Proof followed by an unrelated heading must not borrow its lines ---
 q="$td/q-notes"; mkdraft "$td/notes.md" Proof "Agent detail"
 printf '## Proof\n\n## Notes\nsome unrelated line\n\n## Agent detail\nfiles\n' >>"$td/notes.md"
 run Task "$td/notes.md" "$q" --sector X
@@ -235,7 +227,6 @@ q="$td/q-boldph"; mkdraft "$td/boldph.md" Proof; printf '## Proof\n**TBD**\n' >>
 run Task "$td/boldph.md" "$q" --sector X
 check "bold-wrapped TBD Proof exits 1" "$rc" 1
 
-# --- indented heading ends a section; closing hashes still name the section ---
 q="$td/q-indent"; mkdraft "$td/indent.md" Proof "Agent detail"
 printf '## Proof\n\n  ## Notes\nsome unrelated line\n\n## Agent detail\nfiles\n' >>"$td/indent.md"
 run Task "$td/indent.md" "$q" --sector X
@@ -253,20 +244,17 @@ mkdraft "$td/okn.md"
 out="$(PATH="$td/fakebin:$PATH" TICKET_STANDARD_QUEUE_DIR="$td/q-awk" bash "$tool" --type Task --draft "$td/okn.md" --sector X 2>&1)"; rc=$?
 check "a complete draft with a failing node still exits 2, never 0" "$rc" 2
 
-# --- complete Task passes, queue empty ---
 q="$td/q-ok"; mkdraft "$td/ok.md"
 run Task "$td/ok.md" "$q" --sector X
 check "complete Task exits 0" "$rc" 0
 check "complete Task parks nothing" "$(qcount "$q")" 0
 
-# --- Story and Bug follow the Task rule ---
 for t in Story Bug; do
   q="$td/q-$t"; run "$t" "$td/t1.md" "$q" --sector X
   check "$t missing DoD exits 1" "$rc" 1
   check "$t parked" "$(qcount "$q")" 1
 done
 
-# --- Epic and Subtask warn only ---
 printf '## Impact\nSomething\n' >"$td/bare.md"
 for t in Epic Subtask; do
   q="$td/q-$t"; run "$t" "$td/bare.md" "$q" --sector X
@@ -275,7 +263,6 @@ for t in Epic Subtask; do
   check "$t parks nothing" "$(qcount "$q")" 0
 done
 
-# --- Sector: missing warns, flag or draft line satisfies ---
 q="$td/q-sec"
 run Task "$td/ok.md" "$q"
 check "no Sector still exits 0" "$rc" 0
@@ -285,7 +272,6 @@ run Task "$td/sec.md" "$q"
 check "Sector line in draft exits 0" "$rc" 0
 hasnt "Sector line in draft: no Sector warning" "$out" "Sector"
 
-# --- unusable queue dir fails loudly ---
 mkdir "$td/ro"; chmod 500 "$td/ro"
 run Task "$td/t1.md" "$td/ro/sub" --sector X
 if [ "$(id -u)" -eq 0 ]; then ok "skip read-only dir check as root"
@@ -293,17 +279,14 @@ else [ "$rc" -ne 0 ] && ok "unusable queue dir does not exit 0 (rc=$rc)" || bad 
 printf 'x' >"$td/file"; run Task "$td/t1.md" "$td/file" --sector X
 [ "$rc" -ne 0 ] && ok "queue path that is a file does not exit 0" || bad "queue path file exit 0"
 
-# --- usage errors exit 2 ---
 run Nope "$td/ok.md" "$td/q-u"; check "bad --type exits 2" "$rc" 2
 run Task "$td/missing.md" "$td/q-u"; check "missing draft exits 2" "$rc" 2
 
-# --- negative control: empty Proof flips 0 -> 1 ---
 q="$td/q-nc"; mkdraft "$td/nc.md"
 run Task "$td/nc.md" "$q" --sector X; check "control complete exits 0" "$rc" 0
 mkdraft "$td/nc2.md" Proof; printf '## Proof\n\n' >>"$td/nc2.md"
 run Task "$td/nc2.md" "$q" --sector X; check "control emptied Proof exits 1" "$rc" 1
 
-# --- code inside a section: heading-shaped lines in a fence or indented code are content ---
 q="$td/q-fence"; fn=$'\x60\x60\x60'
 mkdraft "$td/f1.md" Proof "Agent detail"; printf '## Proof\n%sbash\n# run the checker\nbash tool.sh --type Task\n%s\n\n## Agent detail\nx\n' "$fn" "$fn" >>"$td/f1.md"
 run Task "$td/f1.md" "$q" --sector X; check "fenced Proof with # comment exits 0" "$rc" 0
@@ -325,7 +308,6 @@ mkdraft "$td/f6.md" Plan Proof; printf '## Proof\n%s\ncmd\n%s\n## Plan\n\n' "$fn
 run Task "$td/f6.md" "$q" --sector X; check "empty Plan after fence still ends Proof, exits 1" "$rc" 1
 has "empty Plan named" "$out" "Plan"
 
-# --- stability metric rule: a CI/guard/stability ticket names the scorecard metric it moves ---
 q="$td/q-metric"
 mkdraft "$td/m1.md"; printf 'Labels: audit-6022, ci-red\n' >>"$td/m1.md"
 run Task "$td/m1.md" "$q" --sector X
@@ -352,64 +334,55 @@ run Task "$td/m9.md" "$q" --sector X; check "upper-case METRIC: is accepted" "$r
 mkdraft "$td/m10.md"; printf 'Labels: ci\n- **metric:** TBD\n' >>"$td/m10.md"
 run Task "$td/m10.md" "$q" --sector X; check "bulleted bold placeholder Metric exits 1" "$rc" 1
 
-# --- edges rule: a Plan naming two or more ticket keys needs an Edges: line ---
 q="$td/q-edges"
 edraft(){ mkdraft "$1" Plan; printf '## Plan\n%s\n' "$2" >>"$1"; }
-edraft "$td/e1.md" '1. Land HIMMEL-100 first.
-2. Then HIMMEL-101.'
+edraft "$td/e1.md" '1. Land ACME-100 first.
+2. Then ACME-101.'
 run Task "$td/e1.md" "$q" --sector X
 check "multi-ticket Plan with no Edges line exits 1" "$rc" 1
 has "refusal names the Edges line" "$out" "Edges:"
 check "edge-less multi-ticket draft is parked" "$(qcount "$q")" 1
-cp "$td/e1.md" "$td/e2.md"; printf 'Edges: HIMMEL-100 blocks HIMMEL-101 (hard)\n' >>"$td/e2.md"
+cp "$td/e1.md" "$td/e2.md"; printf 'Edges: ACME-100 blocks ACME-101 (hard)\n' >>"$td/e2.md"
 run Task "$td/e2.md" "$q" --sector X; check "multi-ticket Plan with an Edges line exits 0" "$rc" 0
 cp "$td/e1.md" "$td/e3.md"; printf 'Edges: none\n' >>"$td/e3.md"
 run Task "$td/e3.md" "$q" --sector X; check "multi-ticket Plan with Edges: none exits 0" "$rc" 0
-cp "$td/e1.md" "$td/e4.md"; printf '%s\n' '- **Edges:** HIMMEL-101 soft-blocked by HIMMEL-100' >>"$td/e4.md"
+cp "$td/e1.md" "$td/e4.md"; printf '%s\n' '- **Edges:** ACME-101 soft-blocked by ACME-100' >>"$td/e4.md"
 run Task "$td/e4.md" "$q" --sector X; check "bulleted bold Edges line exits 0" "$rc" 0
 cp "$td/e1.md" "$td/e5.md"; printf 'Edges: TBD\n' >>"$td/e5.md"
 run Task "$td/e5.md" "$q" --sector X; check "placeholder Edges line exits 1" "$rc" 1
-edraft "$td/e6.md" '1. Fix HIMMEL-100 and add a row for it.
-2. Re-run HIMMEL-100 afterwards.'
+edraft "$td/e6.md" '1. Fix ACME-100 and add a row for it.
+2. Re-run ACME-100 afterwards.'
 run Task "$td/e6.md" "$q" --sector X; check "single-ticket Plan needs no Edges line" "$rc" 0
 edraft "$td/e7.md" '1. Read the UTF-8 notes, then run it.'
 run Task "$td/e7.md" "$q" --sector X; check "Plan with no ticket key needs no Edges line" "$rc" 0
-mkdraft "$td/e8.md"; printf 'HIMMEL-100 and HIMMEL-101 are named outside the Plan.\n' >>"$td/e8.md"
+mkdraft "$td/e8.md"; printf 'ACME-100 and ACME-101 are named outside the Plan.\n' >>"$td/e8.md"
 run Task "$td/e8.md" "$q" --sector X; check "keys outside the Plan need no Edges line" "$rc" 0
-edraft "$td/e9.md" '1. Land HIMMEL-100 first.
-### Follow-up
-2. Then HIMMEL-101.'
+edraft "$td/e9.md" $'1. Land ACME-100 first.\n### Follow-up\n2. Then ACME-101.'
 run Task "$td/e9.md" "$q" --sector X; check "keys under Plan subheadings still need Edges" "$rc" 1
-printf '%s\n' 'Edges: HIMMEL-100 blocks HIMMEL-101 (hard)' >>"$td/e9.md"
+printf '%s\n' 'Edges: ACME-100 blocks ACME-101 (hard)' >>"$td/e9.md"
 run Task "$td/e9.md" "$q" --sector X; check "subheaded multi-ticket Plan with Edges exits 0" "$rc" 0
 cp "$td/e1.md" "$td/e10.md"; printf '%s\n' '```text' 'Edges: none' '```' >>"$td/e10.md"
 run Task "$td/e10.md" "$q" --sector X; check "Edges: none inside a fenced example does not count" "$rc" 1
-printf '%s\n' 'Edges: HIMMEL-100 blocks HIMMEL-101 (hard)' >>"$td/e10.md"
+printf '%s\n' 'Edges: ACME-100 blocks ACME-101 (hard)' >>"$td/e10.md"
 run Task "$td/e10.md" "$q" --sector X; check "real Edges line after a fenced example counts" "$rc" 0
 cp "$td/e1.md" "$td/e11.md"; printf '%s\n' '````text' '```' 'Edges: none' '```' '````' >>"$td/e11.md"
 run Task "$td/e11.md" "$q" --sector X; check "Edges: none inside a longer fence holding a shorter one does not count" "$rc" 1
-edraft "$td/e12.md" '### Step one
-1. Land HIMMEL-100 first.
-### Step two
-2. Then HIMMEL-101.'
-printf '%s\n' 'Edges: HIMMEL-100 blocks HIMMEL-101 (hard)' >>"$td/e12.md"
+edraft "$td/e12.md" $'### Step one\n1. Land ACME-100 first.\n### Step two\n2. Then ACME-101.'
+printf '%s\n' 'Edges: ACME-100 blocks ACME-101 (hard)' >>"$td/e12.md"
 run Task "$td/e12.md" "$q" --sector X; check "Plan whose whole body sits under subheadings passes with Edges" "$rc" 0
-edraft "$td/e13.md" '### First, ABC-100
-1. Land this one first.
-### Then, ABC-101
-2. Then this one.'
+edraft "$td/e13.md" $'### First, ABC-100\n1. Land this one first.\n### Then, ABC-101\n2. Then this one.'
 run Task "$td/e13.md" "$q" --sector X; check "ticket keys in Plan subheadings count" "$rc" 1
 printf '%s\n' 'Edges: none' >>"$td/e13.md"
 run Task "$td/e13.md" "$q" --sector X; check "keyed Plan subheadings pass with Edges" "$rc" 0
 run Epic "$td/e1.md" "$q" --sector X; check "Epic without Edges only warns" "$rc" 0
 has "Epic warns about Edges" "$out" "Edges:"
-edraft "$td/e14.md" '1. Land HIMMEL-100 first.
+edraft "$td/e14.md" '1. Land ACME-100 first.
 **Step two**
-2. Then HIMMEL-101.'
+2. Then ACME-101.'
 run Task "$td/e14.md" "$q" --sector X; check "a bold pseudo-subheading keeps Plan scope, so its keys still need Edges" "$rc" 1
-cp "$td/e1.md" "$td/e15.md"; printf '## Edges\nHIMMEL-100 blocks HIMMEL-101 (soft)\n' >>"$td/e15.md"
+cp "$td/e1.md" "$td/e15.md"; printf '## Edges\nACME-100 blocks ACME-101 (soft)\n' >>"$td/e15.md"
 run Task "$td/e15.md" "$q" --sector X; check "a heading-style Edges with a real value exits 0" "$rc" 0
-cp "$td/e1.md" "$td/e16.md"; printf 'Edges:\nHIMMEL-100 blocks HIMMEL-101 (hard)\n' >>"$td/e16.md"
+cp "$td/e1.md" "$td/e16.md"; printf 'Edges:\nACME-100 blocks ACME-101 (hard)\n' >>"$td/e16.md"
 run Task "$td/e16.md" "$q" --sector X; check "an Edges value on the next line exits 0" "$rc" 0
 cp "$td/e1.md" "$td/e17.md"; printf 'Edges: \342\200\246\n' >>"$td/e17.md"
 run Task "$td/e17.md" "$q" --sector X; check "a Unicode ellipsis Edges value exits 1" "$rc" 1

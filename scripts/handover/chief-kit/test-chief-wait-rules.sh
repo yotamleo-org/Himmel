@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Table/wake integration uses the same offline process fixture as the stream.
 set -uo pipefail
+touch_at() { local e=$1; shift; touch -d "@$e" "$@" 2>/dev/null || touch -t "$(date -r "$e" +%Y%m%d%H%M.%S)" "$@"; }
 HERE="$(cd "$(dirname "$0")" && pwd)"
-W="$(mktemp -d "${TMPDIR:-/tmp}/chief-wait-rules-test.XXXXXX")" || exit 1
+W="$(mktemp -d "$(cd "${TMPDIR:-$HOME/himmel_tmp}" && pwd -P)/chief-wait-rules-test.XXXXXX")" || exit 1
 trap 'rm -rf "$W"' EXIT
 fails=0
 pass() { printf 'ok - %s\n' "$1"; }
@@ -85,8 +86,8 @@ check 'W4: a fresh inbox holds while the newest PR is young' '1 ' "$(wr d4 'TICK
 check 'W4: the same set wakes once it has settled' '0 WAKE dependabot #3201,#3202,#3203 oldest=12m' "$(wr d4 'TICK dependabot=3:12m:6m:#3201,#3202,#3203')"
 dep_marker="$W/d5.wait.rule-dependabot"
 check 'W5 control: the set wakes' '0 WAKE dependabot #3101,#3102 oldest=12m' "$(wr d5 "$dep_two")"
-dep_state() { printf '%s %s' "$(stat -c %Y "$W/$1.wait.rule-dependabot")" "$(cat "$W/$1.wait.rule-dependabot")"; }  # gnu-ok: Linux-only kit
-touch -d '1 hour ago' "$dep_marker"
+dep_state() { printf '%s %s' "$(stat -c %Y "$W/$1.wait.rule-dependabot" 2>/dev/null || stat -f %m "$W/$1.wait.rule-dependabot")" "$(cat "$W/$1.wait.rule-dependabot")"; }
+touch_at "$(( $(date +%s) - 3600 ))" "$dep_marker"
 dep_before="$(dep_state d5)"
 for dep_bad in '?' skip garbled '2:12m:#3101'; do
     check "W5: dependabot=$dep_bad does not wake" '1 ' "$(wr d5 "TICK dependabot=$dep_bad")"
@@ -96,19 +97,19 @@ check 'W5: an absent field does not wake' '1 ' "$(wr d5 'TICK workers=0')"
 check 'W5: an absent field clears the marker' gone "$([ -e "$dep_marker" ] && echo there || echo gone)"
 check 'W5: the next settled sight wakes' '0 WAKE dependabot #3101,#3102 oldest=12m' "$(wr d5 "$dep_two")"
 check 'W6 control: the set wakes' '0 WAKE dependabot #3101,#3102 oldest=12m' "$(wr d6 "$dep_two" CHIEF_WAIT_DEPENDABOT_REWAKE_MIN=1)"
-touch -d '2 minutes ago' "$W/d6.wait.rule-dependabot"
+touch_at "$(( $(date +%s) - 120 ))" "$W/d6.wait.rule-dependabot"
 check 'W6: past the reminder the same set wakes again' '0 WAKE dependabot #3101,#3102 oldest=12m' "$(wr d6 "$dep_two" CHIEF_WAIT_DEPENDABOT_REWAKE_MIN=1)"
-touch -d '2 minutes ago' "$W/d6.wait.rule-dependabot"
+touch_at "$(( $(date +%s) - 120 ))" "$W/d6.wait.rule-dependabot"
 dep_one='TICK dependabot=1:12m:12m:#3102'
 check 'W7: past the reminder a smaller set wakes' '0 WAKE dependabot #3102 oldest=12m' "$(wr d6 "$dep_one" CHIEF_WAIT_DEPENDABOT_REWAKE_MIN=1)"
 check 'W7: and only once' '1 ' "$(wr d6 "$dep_one" CHIEF_WAIT_DEPENDABOT_REWAKE_MIN=1)"
 dep_marker="$W/d8.wait.rule-dependabot"
 check 'W8 control: the set wakes' '0 WAKE dependabot #3101,#3102 oldest=12m' "$(wr d8 "$dep_two" CHIEF_WAIT_DEPENDABOT_REWAKE_MIN=3)"
-touch -d '2 minutes ago' "$dep_marker"
-dep_mtime="$(stat -c %Y "$dep_marker")"  # gnu-ok: Linux-only kit
+touch_at "$(( $(date +%s) - 120 ))" "$dep_marker"
+dep_mtime="$(stat -c %Y "$dep_marker" 2>/dev/null || stat -f %m "$dep_marker")"
 check 'W8: a smaller set inside the reminder does not wake' '1 ' "$(wr d8 "$dep_one" CHIEF_WAIT_DEPENDABOT_REWAKE_MIN=3)"
 check 'W8: the shrink keeps the reminder clock and records the smaller set' "$dep_mtime #3102" "$(dep_state d8)"
-touch -d '4 minutes ago' "$dep_marker"
+touch_at "$(( $(date +%s) - 240 ))" "$dep_marker"
 check 'W8: past the reminder the smaller set wakes' '0 WAKE dependabot #3102 oldest=12m' "$(wr d8 "$dep_one" CHIEF_WAIT_DEPENDABOT_REWAKE_MIN=3)"
 check 'W8: and only once' '1 ' "$(wr d8 "$dep_one" CHIEF_WAIT_DEPENDABOT_REWAKE_MIN=3)"
 
@@ -167,11 +168,11 @@ wt_lacks() { case "$3" in *"$2"*) fail "$1 ('$2' in '$3')" ;; *) pass "$1" ;; es
 wt_after() {
     if printf '%s\n' "$4" | awk -v h="$2" -v l="$3" '$0 == h { seen = 1; next } seen && index($0, l) == 1 { ok = 1 } END { exit !ok }'; then pass "$1"; else fail "$1 ('$3' not after the line '$2' in '$4')"; fi
 }
-DIGEST_ROW=$'HIMMEL-1\tR1-1\tno operator needed\t0\t\t'
-ASK_ROW=$'HIMMEL-2\tR1-2\toperator must decide\t1\tground\tremedy'
-DIGEST_LINE='rm-refused-digest 1 new: HIMMEL-1@R1-1'
+DIGEST_ROW=$'ACME-1\tR1-1\tno operator needed\t0\t\t'
+ASK_ROW=$'ACME-2\tR1-2\toperator must decide\t1\tground\tremedy'
+DIGEST_LINE='rm-refused-digest 1 new: ACME-1@R1-1'
 
-wt_reset; printf '%s\n' "$DIGEST_ROW" > "$WT/state/rm-refused-chief.tsv"; printf '%s rm-refused=1:HIMMEL-1\n' "$WT_BASE" > "$WT/tick.line"
+wt_reset; printf '%s\n' "$DIGEST_ROW" > "$WT/state/rm-refused-chief.tsv"; printf '%s rm-refused=1:ACME-1\n' "$WT_BASE" > "$WT/tick.line"
 wt_start; wt_settle || fail 'RR1: the first pass did not end'
 check 'RR1 a digest-only refusal does not wake the waiter' yes "$(wt_alive)"
 wt_has 'RR1 the digest line is in the ride buffer' "$DIGEST_LINE" "$(cat "$WTI.wait.housekeeping" 2>/dev/null)"
@@ -181,22 +182,22 @@ if wt_finish; then
     wt_lacks 'RR2 no WAKE rm-refused-digest line of its own' 'WAKE rm-refused-digest' "$WT_OUT"
 else fail 'RR2: no wake after the telegram line'; fi
 
-wt_reset; printf '%s\n%s\n' "$ASK_ROW" "$DIGEST_ROW" > "$WT/state/rm-refused-chief.tsv"; printf '%s rm-refused=2:HIMMEL-2,HIMMEL-1\n' "$WT_BASE" > "$WT/tick.line"
+wt_reset; printf '%s\n%s\n' "$ASK_ROW" "$DIGEST_ROW" > "$WT/state/rm-refused-chief.tsv"; printf '%s rm-refused=2:ACME-2,ACME-1\n' "$WT_BASE" > "$WT/tick.line"
 wt_start
 if wt_finish; then
-    wt_has 'RR3 control: an operator-asked refusal still wakes at once' 'WAKE rm-refused HIMMEL-2@R1-2' "$WT_OUT"
+    wt_has 'RR3 control: an operator-asked refusal still wakes at once' 'WAKE rm-refused ACME-2@R1-2' "$WT_OUT"
     wt_after 'RR3 control: the digest rides that wake under the look-only header' 'look-only since last wake:' "$DIGEST_LINE" "$WT_OUT"
     wt_lacks 'RR3 control: the digest has no wake line of its own' 'WAKE rm-refused-digest' "$WT_OUT"
 else fail 'RR3 control: no wake for an operator-asked refusal'; fi
 
-wt_reset; printf '%s\n' "$DIGEST_ROW" > "$WT/state/rm-refused-chief.tsv"; printf '%s rm-refused=1:HIMMEL-1\n' "$WT_BASE" > "$WT/tick.line"
+wt_reset; printf '%s\n' "$DIGEST_ROW" > "$WT/state/rm-refused-chief.tsv"; printf '%s rm-refused=1:ACME-1\n' "$WT_BASE" > "$WT/tick.line"
 mkdir "$WTI.wait.housekeeping"
 wt_start
-if wt_finish; then wt_has 'RR5 an unwritable ride buffer wakes with the digest line, never loses it' 'WAKE rm-refused-digest 1 new: HIMMEL-1@R1-1' "$WT_OUT"
+if wt_finish; then wt_has 'RR5 an unwritable ride buffer wakes with the digest line, never loses it' 'WAKE rm-refused-digest 1 new: ACME-1@R1-1' "$WT_OUT"
 else fail 'RR5: an unwritable ride buffer did not wake'; fi
 rmdir "$WTI.wait.housekeeping"
 
-JL=HIMMEL-9999-PIN-2026-12-02
+JL=ACME-9999-PIN-2026-12-02
 printf '# worker\n\n## Results\n- 19:00 LIVE — started\n' > "$WT/$JL.md"
 wt_reset; printf '{"schema":1,"workers":[{"doc":"%s","label":"%s"}]}\n' "$WT/$JL.md" "$JL" > "$WT/fleet.json"
 printf '%s\n' "$WT_BASE" | sed "s/ tails=N1:?/ tails=$JL:LIVE/" > "$WT/tick.line"
@@ -204,6 +205,43 @@ wt_start; wt_settle || fail 'RR4: the baseline pass did not end'
 printf -- '- 19:10 LIVE JUDGE-REQUEST PR 1 :: judge this head\n' >> "$WT/$JL.md"
 if wt_finish; then wt_has 'RR4 a JUDGE-REQUEST worker-request wakes the chief at once' "WAKE worker-request $JL" "$WT_OUT"
 else fail 'RR4: a JUDGE-REQUEST did not wake the chief'; fi
+
+check 'VO0: the table names vmorphan as a names enter key row' \
+    "vmorphan	names	enter	0	key	absent" "$(awk -F'\t' '$1 == "vmorphan"' "$TABLE")"
+wt_ticks() {
+    local i=0
+    while [ "$i" -lt 300 ]; do
+        if [ "$(cat "$WT/ticks" 2>/dev/null || echo 0)" -ge "$1" ] && ! grep -q 'state=sampling' "$WTI.wait" 2>/dev/null; then return 0; fi
+        kill -0 "$wp" 2>/dev/null || return 0
+        sleep 0.1; i=$((i + 1))
+    done
+    return 1
+}
+wt_reset; printf '%s vms=ubuntu_new:N1:3m\n' "$WT_BASE" > "$WT/tick.line"
+wt_start; wt_settle || fail 'VO1: the baseline pass did not end'
+printf '%s vms=ubuntu_new:N1:3m vmorphan=himmel-gui-1:nolease:90m\n' "$WT_BASE" > "$WT/tick.line"
+if wt_finish; then wt_has 'VO1 an orphan entering vmorphan= wakes the chief' 'WAKE tick changed=vmorphan' "$WT_OUT"
+else fail 'VO1: an orphan entering vmorphan= did not wake'; fi
+
+wt_reset; printf '%s\n' "$WT_BASE" > "$WT/tick.line"
+wt_start; wt_settle || fail 'VO2: the baseline pass did not end'
+printf '%s vmorphan=?\n' "$WT_BASE" > "$WT/tick.line"
+if wt_finish; then wt_has 'VO2 vmorphan=? (the VMs could not be read) wakes the chief' 'WAKE tick changed=vmorphan' "$WT_OUT"
+else fail 'VO2: vmorphan=? did not wake'; fi
+
+wt_reset; printf '%s vms=ubuntu_new:N1:3m vmorphan=himmel-gui-1:nolease:90m\n' "$WT_BASE" > "$WT/tick.line"
+wt_start; wt_settle || fail 'VO3: the baseline pass did not end'
+n0="$(cat "$WT/ticks")"
+printf '%s vms=ubuntu_new:N1:9m vmorphan=himmel-gui-1:nolease:96m\n' "$WT_BASE" > "$WT/tick.line"
+wt_ticks "$((n0 + 1))" || fail 'VO3: the next pass did not end'
+wt_ticks "$((n0 + 2))" || fail 'VO3: the second pass did not end'
+check 'VO3 the same orphan, older, does not wake again' yes "$(wt_alive)"
+n0="$(cat "$WT/ticks")"
+printf '%s vms=ubuntu_new:N2:1m,himmel-gui-2:N3:4m vmorphan=himmel-gui-1:nolease:97m\n' "$WT_BASE" > "$WT/tick.line"
+wt_ticks "$((n0 + 1))" || fail 'VO4: the next pass did not end'
+wt_ticks "$((n0 + 2))" || fail 'VO4: the second pass did not end'
+check 'VO4 a vms= change alone does not wake' yes "$(wt_alive)"
+kill "$wp" 2>/dev/null; wait "$wp" 2>/dev/null
 
 if [ "$fails" -eq 0 ]; then
     printf '%s\n' 'PASS - test-chief-wait-rules.sh'

@@ -74,24 +74,24 @@ by `qmd update` immediately — no restart or watch needed. Stop the daemon with
 acceptable for a read-only index (a connect failure is loud in `/mcp`, not a
 silent empty index).
 
-A hung **vector** query is the one failure that is not loud: on 2026-09-16 every
-`vec` sub-query timed out while `lex` kept working, so an agent's semantic
-sweep silently degraded to keyword-only. The MCP client only sees
+A hung **vector** query is the one failure that is not loud: every
+`vec` sub-query can time out while `lex` keeps working, so an agent's semantic
+sweep silently degrades to keyword-only. The MCP client only sees
 a timeout, so himmel detects it instead: `bash scripts/himmel-doctor.sh`
 check `C40-qmd-vec` probes the server with one bounded `vec` query and names
 the reason (timed out / tool error / no vector index / foreign listener on
-8181 / empty or dropped reply — a refused connection is an INFO skip, since qmd is
-optional). `HIMMEL_DOCTOR_QMD_VEC_TIMEOUT` (seconds) must be a positive integer; `0`
+8181 / empty or dropped reply). A refused connection is a WARN when qmd is set up
+on the machine and an INFO skip when it is not, since qmd is optional. `HIMMEL_DOCTOR_QMD_VEC_TIMEOUT` (seconds) must be a positive integer; `0`
 or a non-number falls back to 30 with an INFO, because curl treats `-m 0` as "no
 timeout". If a `vec` call times out, run that check — do not retry-loop the query, and
 treat a lex-only result as incomplete coverage, not a miss.
 
-The daemon's native memory grows over hours (6.8 GB RSS after ~4.5 h, with vec
-queries timing out), so the SessionStart hook also bounds it. On the
+The daemon's native memory grows over hours and vec queries degrade as it does,
+so the SessionStart hook also bounds it. On the
 healthy path it reads the daemon's RSS with ONE `ps` call (no network) and, over
 `QMD_RSS_CEILING_MB` (default `4096`; `0` disables), recycles it: a DETACHED
-child SIGTERMs the daemon, waits for it to exit, and starts a fresh one, so the
-session that noticed is never held for the ~15 s unwind. A lock
+child SIGTERMs the daemon, waits up to 30 s for it to exit (then SIGKILL), and
+starts a fresh one, so the session that noticed is never held for the unwind. A lock
 (`~/.cache/qmd/recycle.lock`) lets exactly one of many concurrently starting
 sessions recycle, and a stamp blocks another recycle for
 `QMD_RECYCLE_COOLDOWN_MIN` minutes (default `30`). The recycler logs to

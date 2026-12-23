@@ -48,7 +48,7 @@ node_suites     (^|/)package(-lock)?\.json$
 
 # bun-suites, claude-startup and lint are UNGATED too (trust judge j2543g, third
 # reader-allowlist NO-GO): `bun test scripts/telegram` runs extensionless
-# scripts/claude-codex, main's shellcheck sweep reaches executable .sh.ref
+# scripts, main's shellcheck sweep reaches executable .sh.ref
 # fixtures, and the claude-startup hook chain runs scripts outside any group. Their
 # former lines stay as `benign` so the paths still map to a group. Only path-pure
 # jobs remain gated (node_suites, jira_cli_smoke, guardrail_matrices,
@@ -79,7 +79,7 @@ benign          ^\.bun-version$
 # group enumerates. It runs on every PR, so these paths are harmless to the
 # gates (same reasoning as the benign block at the end of this file).
 benign          ^scripts/(lanes|trust|where-are-we|lessons|observability|hooks|lib)/
-benign          ^scripts/(op-env-parity|test-claude-codex)
+benign          ^scripts/op-env-parity
 benign          ^scripts/(cr|eval|git|guardrails|handover|himmelctl|setup|telegram|upstreams)/
 benign          ^scripts/[^/]+\.(sh|bash|mjs|js|ts|py)$
 benign          ^marketplace/plugins/obsidian-triage/tools/

@@ -1,24 +1,7 @@
 #!/usr/bin/env bash
-# test-dry-run-restore.sh — hermetic coverage for scripts/vm/dry-run-restore.sh
-# Never touches a real VM: the same stateful fake
-# VBoxManage pattern as test-after-report.sh, plus a real (throwaway) TCP
-# listener standing in for the guest's sshd banner.
-#
-# The RED control (T1) is the point of this file: a prior live run of this
-# script printed its ERROR line and STILL exited 0 — the exact vacuous-rc
-# trap that has bitten this station before (an apt install failing under a
-# dpkg lock also reported 0, masked by a pipeline). T1 asserts the NON-ZERO
-# exit status directly (a plain `$(...)` capture, no pipe into the assertion
-# itself — the failure mode this guards against is specifically a lost exit
-# code, so the check must read it the one way that cannot itself lose it),
-# not merely the presence of the ERROR/DRY-RUN FAILED text.
-#
-# Platform guard (linux-only): a bash test harness driving a FAKE
-# VBoxManage plus a real loopback TCP listener, never a real VM.
-# Bash-only because the script it covers,
-# dry-run-restore.sh, is itself linux-only.
-#
-# Usage: bash scripts/vm/test-dry-run-restore.sh
+# test-dry-run-restore.sh — hermetic coverage for dry-run-restore.sh with a stateful fake VBoxManage and a loopback TCP listener.
+# T1 is the RED control: it asserts the NON-ZERO exit status directly, since an ERROR line once still exited 0.
+# Platform guard (linux-only): a bash test harness, never a real VM. Usage: bash scripts/vm/test-dry-run-restore.sh
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -34,12 +17,6 @@ fail_case() { echo "FAIL $1"; FAILED=$((FAILED + 1)); }
 
 PYTHON_BIN=$(command -v python3)
 if [ -z "$PYTHON_BIN" ]; then
-    # every case in this file needs python3 (vbox.py) —
-    # printing "ALL PASS" and exiting 0 here would be a run that verified
-    # ZERO cases reading identically to one where every case genuinely
-    # passed, to any caller checking only the exit code (this suite's own
-    # runner, scripts/ci/run-shell-tests.sh, included). Fail the
-    # prerequisite instead: a distinct nonzero exit, never "ALL PASS".
     echo "SKIP: no python3 on PATH — this suite needs it for scripts/lib/vbox.py; NO cases ran, this is UNVERIFIED, not a pass" >&2
     exit 2
 fi
@@ -132,14 +109,6 @@ exit 0
 VBOXEOF
 chmod +x "$FAKE_VBOXMANAGE"
 
-# scripts/lib/vbox.py runs VBoxManage through python's
-# subprocess. A native-Windows CPython (Git Bash on a runner) cannot exec the
-# fake's `#!` script (WinError 193 "not a valid Win32 application"), so every
-# case that reaches VBoxManage fails on the fixture, not on dry-run-restore.sh.
-# Probe the exact call vbox.py makes; SKIP the suite loudly when it cannot run.
-# (macOS: the vm-lock.sh `declare -A` that broke T1-T8 there was removed,
-# so no probe is needed for it, and adding one would SKIP a suite
-# that now runs.)
 if ! env FAKE_VBOX_STATE="$WORK/probe-state" "$PYTHON_BIN" -c \
     'import subprocess, sys; subprocess.run([sys.argv[1], "list", "vms"], capture_output=True, check=True)' \
     "$FAKE_VBOXMANAGE" >/dev/null 2>&1; then
@@ -149,9 +118,6 @@ if ! env FAKE_VBOX_STATE="$WORK/probe-state" "$PYTHON_BIN" -c \
     exit 0
 fi
 
-# start_ssh_banner_listener <port> — same trick as test-after-report.sh:
-# redirect stdout/stderr on the backgrounded listener itself, or the
-# `$(...)` capturing its pid never sees EOF and hangs forever.
 start_ssh_banner_listener() {
     local port="$1"
     "$PYTHON_BIN" -c "
@@ -171,6 +137,59 @@ while True:
     echo $!
 }
 
+start_silent_listener() {
+    local port="$1"
+    "$PYTHON_BIN" -c "
+import socket
+s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.bind(('127.0.0.1', $port))
+s.listen(5)
+held = []
+while True:
+    conn, _ = s.accept()
+    held.append(conn)
+" >/dev/null 2>&1 &
+    echo $!
+}
+
+port_is_held_silently() {
+    "$PYTHON_BIN" -c '
+import socket, sys
+try:
+    s = socket.create_connection(("127.0.0.1", int(sys.argv[1])), 2)
+    s.settimeout(1.5)
+    try:
+        banner = s.recv(16)
+    except socket.timeout:
+        banner = b""
+except OSError:
+    sys.exit(1)
+sys.exit(1 if banner.startswith(b"SSH-") else 0)
+' "$1" >/dev/null 2>&1
+}
+
+pick_free_port() {
+    "$PYTHON_BIN" -c '
+import socket
+s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+s.bind(("127.0.0.1", 0))
+print(s.getsockname()[1])
+'
+}
+
+listener_is_bound() {
+    local port="$1" pid="$2"
+    for _ in $(seq 1 50); do
+        kill -0 "$pid" 2>/dev/null || return 1
+        if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
+            return 0
+        fi
+        sleep 0.1
+    done
+    return 1
+}
+
 seed_vm() {
     local state="$1" vm="$2" port="$3" snap="$4" key
     key=$(printf '%s' "$vm" | cksum | awk '{print $1}')
@@ -181,11 +200,6 @@ seed_vm() {
     [ -n "$snap" ] && echo "$snap" > "$state/$key.snapshots"
 }
 
-# =====================================================================
-# T1 (RED control): ssh never answers -> non-zero exit, asserted directly
-# (no pipe into the assertion) -- this is the exact class of bug reported
-# live against a previous version of this script.
-# =====================================================================
 STATE_T1="$WORK/vbox-t1"
 seed_vm "$STATE_T1" himmel-ar-x 2281 "suite-ready-v3"
 t1_out=$(env VBOXMANAGE_PATH="$FAKE_VBOXMANAGE" HIMMEL_VM_PYTHON="$PYTHON_BIN" \
@@ -202,22 +216,6 @@ else
     printf '%s\n' "$t1_out" | sed 's/^/    /'
 fi
 
-# --- T1b: the SAME failure, this time invoked through a pipe (as the live
-# incident's dpkg-lock/apt-install case was), to actually DEMONSTRATE that a
-# pipe loses the raw exit status downstream of this process when the
-# CALLER's shell does not have pipefail on (the realistic case — an
-# operator's plain shell piped into `tee`, not this test's own shell).
-#
-# this test's OWN shell has `set -o pipefail` (see the
-# top of this file), so a bare `... | cat` HERE does NOT actually lose the
-# exit status — pipefail makes the pipeline report dry-run-restore.sh's own
-# nonzero rc regardless of cat's 0, so the previous version of this test
-# only CLAIMED the failure mode in a comment without ever forcing pipefail
-# OFF to reproduce it, and never asserted the captured status at all. This
-# explicitly disables pipefail inside the very subshell that runs the pipe
-# (never touching this file's OWN pipefail setting, which stays on outside
-# that subshell) and asserts the resulting exit code IS wrongly 0 — proving
-# the failure mode, not just asserting the marker survives it. ------------
 STATE_T1B="$WORK/vbox-t1b"
 seed_vm "$STATE_T1B" himmel-ar-x 2282 "suite-ready-v3"
 t1b_combined=$(
@@ -236,21 +234,29 @@ else
     fail_case "T1b — pipe_rc=$t1b_pipe_rc (want 0, proving the loss) marker_present=$(grep -q '^DRY-RUN FAILED:' <<< "$t1b_piped_text" && echo yes || echo no)"
 fi
 
-# =====================================================================
-# T2 (positive control): a full success path -> exit 0, DRY-RUN OK marker,
-# proving T1 isn't just "the script always fails."
-# =====================================================================
+foreign_pid=$(start_silent_listener 2283)
+listener_is_bound 2283 "$foreign_pid" || true
+if ! port_is_held_silently 2283; then
+    fail_case "T2 setup — nothing silent holds 127.0.0.1:2283 (free, or held by an ssh banner), so the foreign-listener control did not run"
+fi
+
 STATE_T2="$WORK/vbox-t2"
-seed_vm "$STATE_T2" himmel-ar-y 2283 "suite-ready-v3"
-listener_pid=$(start_ssh_banner_listener 2283)
-sleep 0.3
-t2_out=$(env VBOXMANAGE_PATH="$FAKE_VBOXMANAGE" HIMMEL_VM_PYTHON="$PYTHON_BIN" \
-    HIMMEL_VM_LOCK_DIR="$WORK/vmlock-t2" FAKE_VBOX_STATE="$STATE_T2" \
-    HIMMEL_VM_AR_SSH_WAIT=5 \
-    bash "$SCRIPT" himmel-ar-y suite-ready-v3 2>&1)
-t2_rc=$?
+t2_port=$(pick_free_port)
+seed_vm "$STATE_T2" himmel-ar-y "$t2_port" "suite-ready-v3"
+listener_pid=$(start_ssh_banner_listener "$t2_port")
+t2_rc=1
+t2_out="T2 setup: the stand-in ssh listener never bound 127.0.0.1:$t2_port, so the script under test was not run"
+if listener_is_bound "$t2_port" "$listener_pid"; then
+    t2_out=$(env VBOXMANAGE_PATH="$FAKE_VBOXMANAGE" HIMMEL_VM_PYTHON="$PYTHON_BIN" \
+        HIMMEL_VM_LOCK_DIR="$WORK/vmlock-t2" FAKE_VBOX_STATE="$STATE_T2" \
+        HIMMEL_VM_AR_SSH_WAIT=5 \
+        bash "$SCRIPT" himmel-ar-y suite-ready-v3 2>&1)
+    t2_rc=$?
+fi
 kill "$listener_pid" 2>/dev/null || true
 wait "$listener_pid" 2>/dev/null || true
+kill "$foreign_pid" 2>/dev/null || true
+wait "$foreign_pid" 2>/dev/null || true
 if [ "$t2_rc" -eq 0 ] && grep -q "^DRY-RUN OK:" <<< "$t2_out"; then
     pass "T2 positive control: a clean restore/boot/ssh cycle exits 0 with the DRY-RUN OK marker"
 else
@@ -258,13 +264,8 @@ else
     printf '%s\n' "$t2_out" | sed 's/^/    /'
 fi
 
-# =====================================================================
-# T3: the referenced snapshot name must actually exist on the VM — a
-# renamed/missing baseline (suite-ready -> suite-ready-v3 already happened
-# once) fails with a specific message, before touching anything.
-# =====================================================================
 STATE_T3="$WORK/vbox-t3"
-seed_vm "$STATE_T3" himmel-ar-z 2284 "suite-ready"   # only the OLD name exists
+seed_vm "$STATE_T3" himmel-ar-z 2284 "suite-ready"
 t3_out=$(env VBOXMANAGE_PATH="$FAKE_VBOXMANAGE" HIMMEL_VM_PYTHON="$PYTHON_BIN" \
     HIMMEL_VM_LOCK_DIR="$WORK/vmlock-t3" FAKE_VBOX_STATE="$STATE_T3" \
     bash "$SCRIPT" himmel-ar-z suite-ready-v3 2>&1)
@@ -276,16 +277,7 @@ else
     printf '%s\n' "$t3_out" | sed 's/^/    /'
 fi
 
-# =====================================================================
-# T4/T5: a VM/snapshot name is interpolated straight
-# into argv now, never into python SOURCE text — an apostrophe must not
-# break execution, and a crafted value must not EXECUTE. Both names are
-# registered in the fake VBoxManage state (a real VirtualBox would refuse
-# such a name at creation time, but the argv-safety this proves must not
-# depend on upstream naming rules as the only defense).
-# =====================================================================
 if [ -n "$PYTHON_BIN" ]; then
-    # --- T4: a plain apostrophe must not break python execution at all ---
     APOSTROPHE_VM="cant'stop"
     STATE_T4="$WORK/vbox-t4"
     seed_vm "$STATE_T4" "$APOSTROPHE_VM" 2285 "suite-ready-v3"
@@ -305,10 +297,6 @@ if [ -n "$PYTHON_BIN" ]; then
         printf '%s\n' "$t4_out" | sed 's/^/    /'
     fi
 
-    # --- T5: a name CRAFTED to break out of the old single-quoted python
-    # literal and execute code must be handled as inert DATA — no
-    # injected command may run, proven the same way the pre-fix
-    # vulnerability was proven (a marker file the payload would create). ---
     PWNED_MARKER="$WORK/PWNED_T5"
     rm -f "$PWNED_MARKER"
     INJECT_VM="x'); import os; os.system('touch $PWNED_MARKER'); a=('x"
@@ -333,18 +321,6 @@ else
     echo "SKIP T4/T5: no python3 on PATH"
 fi
 
-# =====================================================================
-# T6: vbox_py()
-# still interpolated $REPO_ROOT straight into the python SOURCE text even
-# after argv-ifying VM/snapshot names. A worktree path derives from a
-# branch name (.claude/worktrees/feat+...), which may legally carry an
-# apostrophe — the coordinator reproduced "SyntaxError: unterminated string
-# literal" against a repo root containing one. This runs dry-run-restore.sh
-# (plus vm-lock.sh/port-alloc.sh/vbox.py) from a COPY of the tree placed
-# under a directory whose name contains an apostrophe, so $REPO_ROOT itself
-# carries one for real, and proves the fixed vbox_py (argv.pop(1) for the
-# repo root) still boots and completes cleanly.
-# =====================================================================
 if [ -n "$PYTHON_BIN" ]; then
     APOSTROPHE_REPO_ROOT="$WORK/repo's copy"
     mkdir -p "$APOSTROPHE_REPO_ROOT/scripts/vm" "$APOSTROPHE_REPO_ROOT/scripts/lib"
@@ -377,22 +353,10 @@ else
     echo "SKIP T6: no python3 on PATH"
 fi
 
-# =====================================================================
-# T7 : a preflight refusal must touch NOTHING.
-# `trap cleanup EXIT` used to be installed before the snapshot-existence
-# check, and cleanup() unconditionally powered off the VM — so a refusal
-# on a bad snapshot name against an ALREADY-RUNNING VM (the realistic
-# case: the operator's real himmel-ar-1 mid-suite) powered it off while
-# claiming a preflight-only refusal. Seeds the VM as already `running`
-# with NO recorded snapshot at all, so the snapshot-existence check fails
-# before restore_snapshot (and therefore before BOOTED is ever set), and
-# asserts the VM's own state file is UNTOUCHED (still "running") after the
-# refusal — not merely that the process exited nonzero.
-# =====================================================================
 STATE_T7="$WORK/vbox-t7"
 seed_vm "$STATE_T7" himmel-ar-w 2288 ""
 KEY_T7=$(printf '%s' himmel-ar-w | cksum | awk '{print $1}')
-echo running > "$STATE_T7/$KEY_T7.state"   # simulate an already-running VM
+echo running > "$STATE_T7/$KEY_T7.state"
 t7_out=$(env VBOXMANAGE_PATH="$FAKE_VBOXMANAGE" HIMMEL_VM_PYTHON="$PYTHON_BIN" \
     HIMMEL_VM_LOCK_DIR="$WORK/vmlock-t7" FAKE_VBOX_STATE="$STATE_T7" \
     bash "$SCRIPT" himmel-ar-w suite-ready-v3 2>&1)
@@ -405,19 +369,6 @@ else
     printf '%s\n' "$t7_out" | sed 's/^/    /'
 fi
 
-# =====================================================================
-# T8: a boot that STARTS the VM but then still reports
-# failure must still get powered off by cleanup(). Before this fix,
-# BOOTED was armed only once ensure_running CONFIRMED success — so a
-# startvm that changed the VM's state to running and THEN reported
-# failure (a realistic VBoxManage race: a timeout/late-warning on the CLI
-# call itself, independent of whether the VM actually came up) left
-# BOOTED at 0, and cleanup skipped the power-off, releasing the lock with
-# the guest left running. FAKE_VBOX_STARTVM_FAIL makes the fake
-# VBoxManage set state=running (the real side effect) AND exit nonzero
-# (the reported failure) from the SAME startvm call, so ensure_running
-# fails while the VM is genuinely up.
-# =====================================================================
 STATE_T8="$WORK/vbox-t8"
 seed_vm "$STATE_T8" himmel-ar-boot-fail 2289 "suite-ready-v3"
 KEY_T8=$(printf '%s' himmel-ar-boot-fail | cksum | awk '{print $1}')
@@ -430,7 +381,7 @@ t8_state=$(cat "$STATE_T8/$KEY_T8.state" 2>/dev/null || echo MISSING)
 if [ "$t8_rc" -ne 0 ] && grep -q "^DRY-RUN FAILED:" <<< "$t8_out" \
    && grep -q "could not power on" <<< "$t8_out" \
    && [ "$t8_state" = "poweroff" ]; then
-    pass "T8 (HIMMEL-2675) a boot that starts the VM then fails still gets powered off by cleanup"
+    pass "T8 a boot that starts the VM then fails still gets powered off by cleanup"
 else
     fail_case "T8 — rc=$t8_rc state=$t8_state out:"
     printf '%s\n' "$t8_out" | sed 's/^/    /'

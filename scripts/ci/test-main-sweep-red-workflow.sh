@@ -32,7 +32,6 @@ fi
 s="$(sed -e '/^[[:space:]]*#/d' -e 's/[[:space:]][[:space:]]*#.*$//' "$WF")"
 has() { grep -Eq -- "$1" <<< "$s"; }
 
-# The trigger names ci.yml's workflow by its actual `name:`.
 ci_name="$(sed -n 's/^name:[[:space:]]*//p' "$CI_YML" | head -n 1)"
 if has "^[[:space:]]+workflows: \[$ci_name\]"; then
   ok "triggers on workflow_run of '$ci_name' (ci.yml's own name)"
@@ -42,7 +41,6 @@ fi
 if has '^[[:space:]]+types: \[completed\]'; then ok "fires on completed runs only"; else bad "types must be [completed]"; fi
 if has '^[[:space:]]+branches: \[main\]'; then ok "limited to runs on main"; else bad "branches must be [main]"; fi
 
-# Only the cron / dispatch sweep is main's health.
 if has "github.event.workflow_run.event == 'schedule'" \
    && has "github.event.workflow_run.event == 'workflow_dispatch'" \
    && ! has "workflow_run.event == 'push'" \
@@ -52,7 +50,6 @@ else
   bad "job must be gated on workflow_run.event schedule / workflow_dispatch only"
 fi
 
-# Least privilege: issues:write to file the issue, read-only everything else.
 perms="$(awk '/^permissions:/ {f=1; next} f && /^[a-z]/ {f=0} f' <<< "$s")"
 if grep -Eq 'issues: write' <<< "$perms" && grep -Eq 'contents: read' <<< "$perms" \
    && grep -Eq 'actions: read' <<< "$perms" \
@@ -62,21 +59,18 @@ else
   bad "permissions must be exactly issues:write + contents:read + actions:read"
 fi
 
-# The checkout is the default branch: no `ref:` and no swept-sha checkout.
 if has '^[[:space:]]+ref:' || has 'workflow_run\.head_(sha|branch)'; then
   bad "checkout must not pin the swept commit (default-branch code holds issues: write)"
 else
   ok "checkout is the default branch, not the swept commit"
 fi
 
-# Serialised, never cancelled.
 if has '^[[:space:]]+group: main-sweep-red$' && has '^[[:space:]]+cancel-in-progress: false$'; then
   ok "concurrency: one main-sweep-red group, cancel-in-progress false"
 else
   bad "concurrency must be group main-sweep-red with cancel-in-progress false"
 fi
 
-# The script is run with the swept run's id.
 if has 'bash scripts/ci/main-sweep-red-issue\.sh "\$\{\{ github\.event\.workflow_run\.id \}\}"'; then
   ok "runs main-sweep-red-issue.sh with the swept run id"
 else
@@ -84,16 +78,12 @@ else
 fi
 if has 'GH_TOKEN: \$\{\{ github\.token \}\}'; then ok "authenticates gh with the workflow token"; else bad "GH_TOKEN must be github.token"; fi
 
-# It must not add a required context to any PR: no pull_request trigger.
 if has '^[[:space:]]+pull_request(_target)?:'; then
   bad "reporter must not trigger on pull_request (it would add a PR context)"
 else
   ok "no pull_request trigger"
 fi
 
-# RED control: the checks above must FAIL on a workflow that breaks the rules
-# (cancelling, wrong event, extra write permission, PR trigger). Without this a
-# broken has() would pass vacuously. SELF_CONTROL stops the recursion.
 if [ -z "${SELF_CONTROL:-}" ]; then
   mut="$(mktemp "${TMPDIR:-/tmp}/main-sweep-red-mut.XXXXXX")"
   sed -e 's/cancel-in-progress: false/cancel-in-progress: true/' \

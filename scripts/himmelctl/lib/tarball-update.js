@@ -1,47 +1,20 @@
 'use strict';
-// tarball-update.js: the release tarball's versioned layout and its update
-// (design -linux-packaging.md §1.4).
-//
-// Layout: every release is extracted into <base>/<version>/ and
-// <base>/current is a relative symlink to the live one. Wiring (env.HIMMEL_REPO,
-// hook commands, the PATH launcher) names <base>/current, so an update is one
-// atomic link swap: a file the new release deleted cannot survive, rollback is
-// repointing the link, and removal is one directory.
-//
-// Update: release lookup (scripts/lib/release-check.sh, the same fixed URL,
-// grammar check and version compare the session nudge uses) -> download the
-// tarball + .sha256 into a staging dir under <base> -> verify the sha256 (and,
-// when `gh` is present and authenticated, the build attestation) -> extract ->
-// check the top dir is himmel-<version>/ -> rename into <base>/<version> ->
-// swap <base>/current. Any failure before the swap leaves current untouched and
-// removes the staging dir; nothing is extracted into <base> until the verify
-// has passed. A git clone never reaches this file: versionedLayout() is null
-// for any root with a .git.
-//
 
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { spawnSync } = require('child_process');
 
-// Fixed, never read from the environment (release-check.sh's integrity note).
 const RELEASE_DOWNLOAD_BASE = 'https://github.com/yotamleo/Himmel/releases/download';
 const RELEASE_REPO = 'yotamleo/Himmel';
-// release-check.sh release_tag_parts' grammar, without the leading v.
 const VERSION_RE = /^[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}(-pre\.[0-9]{1,9})?$/;
 
-// { base, current, dir } when <root> is a release tree in the versioned layout
-// (no .git, and <root>/../current is a symlink to the same directory), else
-// null. Accepts either spelling of the root: the versioned dir (Node realpaths
-// a main module's __dirname) or the current link itself.
 function versionedLayout(root) {
   if (fs.existsSync(path.join(root, '.git'))) return null;
   const base = path.dirname(root);
   const current = path.join(base, 'current');
   try {
     if (!fs.lstatSync(current).isSymbolicLink()) return null;
-    // bigint: a Number inode loses precision above 2**53, so two distinct
-    // directories could compare equal.
     const a = fs.statSync(current, { bigint: true });
     const b = fs.statSync(root, { bigint: true });
     if (a.dev !== b.dev || a.ino !== b.ino) return null;
@@ -51,8 +24,6 @@ function versionedLayout(root) {
   }
 }
 
-// The live version: the name of the dir current points at (the release tag's
-// version: a -pre.N tarball's VERSION file carries only X.Y.Z), else VERSION.
 function installedVersion(layout) {
   const name = path.basename(layout.dir);
   if (VERSION_RE.test(name)) return name;
@@ -64,8 +35,6 @@ function installedVersion(layout) {
   }
 }
 
-// One release lookup + compare through release-check.sh. Returns
-// { state: 'newer'|'current'|'none'|'failed', tag, reason }.
 function lookupLatest(bash, releaseCheck, installed) {
   const script = [
     '. "$1" || exit 9',
@@ -88,15 +57,12 @@ function lookupLatest(bash, releaseCheck, installed) {
 }
 
 function download(url, dest) {
-  // -q first: no ~/.curlrc (release-check.sh). https pinned across redirects.
   const r = spawnSync('curl', ['-q', '-fsSL', '--proto', '=https', '--proto-redir', '=https',
     '--max-redirs', '5', '--max-time', '600', '-o', dest, url], { stdio: ['ignore', 'ignore', 'inherit'] });
   if (r.error) throw new Error(`curl: ${r.error.code === 'ENOENT' ? 'not installed' : r.error.message}`);
   if (r.status !== 0) throw new Error(`download of ${url} failed (curl exit ${r.status})`);
 }
 
-// Throws unless <tarball> matches the one sha256sum-format line in <shaFile>
-// naming <name>.
 function verifySha256(tarball, shaFile, name) {
   const m = /^([0-9a-f]{64}) [ *](\S+)\s*$/.exec(fs.readFileSync(shaFile, 'utf8').split('\n')[0]);
   if (!m || m[2] !== name) throw new Error(`checksum file does not name ${name}`);
@@ -104,7 +70,6 @@ function verifySha256(tarball, shaFile, name) {
   if (actual !== m[1]) throw new Error(`checksum mismatch for ${name}: published ${m[1]}, downloaded ${actual}`);
 }
 
-// 'verified' | 'skipped (<why>)'; throws when gh ran the check and it failed.
 function verifyAttestation(tarball) {
   const auth = spawnSync('gh', ['auth', 'status'], { stdio: 'ignore' });
   if (auth.error) return 'skipped (gh not installed)';
@@ -114,8 +79,6 @@ function verifyAttestation(tarball) {
   return 'verified';
 }
 
-// Download, verify, extract and swap. <opts>: { bash, releaseCheck, log, err }.
-// Returns the exit code.
 function updateVersioned(layout, opts) {
   const { log, err } = opts;
   const installed = installedVersion(layout);
@@ -144,7 +107,6 @@ function updateVersioned(layout, opts) {
   log(`update:   ${installed} -> ${version}`);
   let stage;
   try {
-    // Staged under <base> so the final rename stays on one filesystem.
     stage = fs.mkdtempSync(path.join(layout.base, '.update-'));
     const tarball = path.join(stage, name);
     download(url, tarball);
@@ -186,16 +148,14 @@ function isSymlink(p) {
   try { return fs.lstatSync(p).isSymbolicLink(); } catch (_e) { return false; }
 }
 
-// Atomic repoint: a new relative link beside current, renamed over it
-// (rename(2) replaces a symlink atomically).
 function swapCurrent(layout, version) {
   const tmp = path.join(layout.base, `.current.${process.pid}.tmp`);
-  try { fs.unlinkSync(tmp); } catch (_e) { /* absent */ }
+  try { fs.unlinkSync(tmp); } catch (_e) { }
   fs.symlinkSync(version, tmp);
   try {
     fs.renameSync(tmp, layout.current);
   } catch (e) {
-    try { fs.unlinkSync(tmp); } catch (_e) { /* best-effort */ }
+    try { fs.unlinkSync(tmp); } catch (_e) { }
     throw e;
   }
 }

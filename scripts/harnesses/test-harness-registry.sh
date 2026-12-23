@@ -39,8 +39,10 @@ q() { jq -e "$1" <<<"$REG" >/dev/null 2>&1; }
 check "the shipped registry loads" '[ "$REG" != "[]" ]'
 check "the schema lists the five harnesses" \
     '[ "$(jq -r ".\"x-listed-harnesses\" | sort | join(\" \")" "$HERE/harness.schema.json")" = "antigravity claude codex cursor grok" ]'
-check "claude, codex and antigravity are launchable with a pending quota source" \
-    'q "[.[] | select(.launchable and .quota_source == \"pending\") | .id] | sort == [\"antigravity\",\"claude\",\"codex\"]"'
+check "claude and codex are launchable with a pending quota source" \
+    'q "[.[] | select(.launchable and .quota_source == \"pending\") | .id] | sort == [\"claude\",\"codex\"]"'
+check "antigravity is launchable with agy-usage as its quota source" \
+    'q "[.[] | select(.id == \"antigravity\") | select(.launchable and .quota_source == \"agy-usage\")] | length == 1"'
 check "grok and cursor ship incomplete" \
     'q "[.[] | select(.launchable | not) | .id] | sort == [\"cursor\",\"grok\"]"'
 check "every complete descriptor names an egress matrix row" 'out="$(egress_check "$HERE")" && [ -z "$out" ]'
@@ -103,6 +105,25 @@ broken b10 "a missing schema" "names no harness list" 'rm harness.schema.json'
 broken b11 "an incomplete descriptor with a numeric adapter" "grok.json is malformed" 'jq ".adapter = 7" grok.json > x && mv x grok.json'
 broken b12 "a numeric mcp_prefix" "codex.json is malformed" 'jq ".tool_map.mcp_prefix = 7" codex.json > x && mv x codex.json'
 broken b13 "an event map that is not strings" "codex.json is malformed" 'jq ".event_map = [\"PreToolUse\"]" codex.json > x && mv x codex.json'
+
+broken b14 "an unknown plugins value" "codex.json is malformed" 'jq ".plugins.pstack = \"vendored\"" codex.json > x && mv x codex.json'
+broken b15 "an empty native pin" "codex.json is malformed" 'jq ".plugins.superpowers = \"native @ \"" codex.json > x && mv x codex.json'
+broken b16 "a per-skill object with no himmel_copy list" "cursor.json is malformed" 'jq "del(.plugins.pstack.himmel_copy)" cursor.json > x && mv x cursor.json'
+broken b17 "a per-skill object with an empty himmel_copy list" "cursor.json is malformed" 'jq ".plugins.pstack.himmel_copy = []" cursor.json > x && mv x cursor.json'
+broken b18 "a per-skill object with a wrong mode" "cursor.json is malformed" 'jq ".plugins.pstack.mode = \"all\"" cursor.json > x && mv x cursor.json'
+broken b19 "a descriptor with no plugins map" "codex.json is malformed" 'jq "del(.plugins)" codex.json > x && mv x codex.json'
+broken b20 "a plugins map that is not an object" "codex.json is malformed" 'jq ".plugins = [\"himmel copy\"]" codex.json > x && mv x codex.json'
+broken b21 "a per-skill object with an extra key" "cursor.json is malformed" 'jq ".plugins.pstack.extra = 1" cursor.json > x && mv x cursor.json'
+
+AUDITED="$(jq -r '."x-audited-plugins" // [] | sort | join(" ")' "$HERE/harness.schema.json")"
+check "the schema names the audited plugin items" '[ -n "$AUDITED" ]'
+check "every listed descriptor records every audited plugin item" \
+    'jq -e --slurpfile s "$HERE/harness.schema.json" "all(.[]; (.plugins | keys) as \$k | \$s[0][\"x-audited-plugins\"] | all(.[]; . as \$i | \$k | index(\$i) != null))" <<<"$REG" >/dev/null'
+check "cursor records pstack per-skill: native 0.15.48, himmel copy for statechart and blast-radius" \
+    'q ".[] | select(.id == \"cursor\") | .plugins.pstack | .mode == \"per-skill\" and .native == \"0.15.48\" and (.himmel_copy | index(\"statechart\") != null and index(\"blast-radius\") != null)"'
+check "cursor records superpowers as native @ 7.0.2" 'q ".[] | select(.id == \"cursor\") | .plugins.superpowers == \"native @ 7.0.2\""'
+check "grok reads pstack via the .claude path and has no claude-hud" \
+    'q ".[] | select(.id == \"grok\") | .plugins.pstack == \"via .claude path\" and .plugins[\"claude-hud\"] == \"unavailable\""'
 
 printf '\n%d cases, %d failed\n' "$N" "$FAIL"
 [ "$FAIL" -eq 0 ]

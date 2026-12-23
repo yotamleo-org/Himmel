@@ -1,20 +1,5 @@
 #!/usr/bin/env bash
 # sandbox.sh -- the per-session bwrap namespace for one V, S or Q answer session (design §2).
-#
-#   sandbox.sh --arm V|S|Q --home DIR --himmel DIR --luna DIR --claude BIN --settings FILE
-#              [--env K=V]... [S/Q: --tools DIR --binding FILE --socket SOCK --index FILE
-#              --qmd-pkg DIR --qmd-config DIR --graph DIR --manifests DIR]
-#              [S: --key FILE] [Q: --models DIR] [--print] -- <argv>...
-#
-# Every arm: a clean environment (only --env pairs), its own PID/IPC/UTS namespaces, read-only
-# /usr and the pinned Claude binary, the two read-only exports at /work/himmel and /work/luna,
-# a fresh writable home at /session, a private /tmp, cwd /work. Nothing else of the host:
-# no live repo, index or config, no private task/scorer/ledger, no other session, no station
-# credential root. S and Q add the SAME retrieval mounts at the same paths (wrappers, binding,
-# broker socket, disposable index, pinned qmd, its locked config, frozen graph, manifests); S
-# alone gets the dedicated key file; Q alone gets the read-only pinned weights and the GPU
-# device nodes (its qmd child runs under its own network namespace, see the binding). V gets
-# no retrieval mount at all. --print prints the bwrap argv, one word per line, and runs nothing.
 set -uo pipefail
 arm='' home='' himmel='' luna='' claude='' settings='' tools='' binding='' sock='' index='' qpkg='' qcfg='' graph=''
 manifests='' key='' models='' print=0 envs=()

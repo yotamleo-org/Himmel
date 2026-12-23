@@ -1,0 +1,8 @@
+# himmel Codex floor. Codex reads this from /etc/codex/requirements.toml
+# and no flag, -c override, profile or config.toml value can widen past it.
+# Install and verify with scripts/codex/install-codex-floor.sh.
+allowed_approval_policies = ["on-request", "untrusted"]
+allowed_sandbox_modes = ["read-only", "workspace-write"]
+
+[features]
+hooks = true

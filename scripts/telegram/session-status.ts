@@ -81,8 +81,6 @@ export async function runNotificationStatus(opts: {
   return delivered ? "sent" : "undelivered";
 }
 
-// ── real I/O (main-only; never exercised by tests) ──────────────────────────
-
 export function refusedHere(env: Record<string, string | undefined>, root: string, monitorChat?: string): string | null {
   if (env.HIMMEL_SESSION_STATUS === "0") return "HIMMEL_SESSION_STATUS=0";
   if (env.TELEGRAM_GROUP_CHAT_ID === "") return "TELEGRAM_GROUP_CHAT_ID is set empty";

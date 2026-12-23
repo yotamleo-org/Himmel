@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash extended-analysis=false
 # scripts/cr/test-panel-first-pass.sh -- smoke test for panel-first-pass.sh
 # Bash 3.2 safe.
 #
@@ -36,14 +37,12 @@ fail=0
 ok()  { echo "ok - $1"; }
 bad() { echo "FAIL - $1"; fail=1; }
 
-# assert_has <haystack> <needle> <label>
 assert_has() {
     case "$1" in
         *"$2"*) ok "$3" ;;
         *) bad "$3 (missing '$2'; got: $1)" ;;
     esac
 }
-# assert_lacks <haystack> <needle> <label>
 assert_lacks() {
     case "$1" in
         *"$2"*) bad "$3 (unexpectedly contains '$2'; got: $1)" ;;
@@ -51,11 +50,6 @@ assert_lacks() {
     esac
 }
 
-# _list_panel_avail_tmp -- portable (Git Bash / BSD / GNU) replacement for
-# `find "${TMPDIR:-/tmp}" -maxdepth 1 -name 'cr-panel-avail.*'` (and the
-# cr-pfp-ctx.* context file): -maxdepth is
-# GNU-only. A subshell-scoped nullglob keeps the glob from leaking the
-# literal pattern when nothing matches, without touching the caller's shopts.
 _list_panel_avail_tmp() {
     (
         shopt -s nullglob
@@ -65,7 +59,6 @@ _list_panel_avail_tmp() {
     ) | sort
 }
 
-# --- keep the suite hermetic: drop a real rtk off PATH if present -----------
 _rtk_bin="$(command -v rtk 2>/dev/null || true)"
 if [ -n "$_rtk_bin" ]; then
     _rtk_dir="$(dirname "$_rtk_bin")"
@@ -80,11 +73,8 @@ if [ -n "$_rtk_bin" ]; then
     PATH="$_newpath"; export PATH
 fi
 
-# Native rows below expect a real fetch: a suite run from inside a claudex
-# session must not inherit that lane (T22-T24 set it themselves).
 unset HIMMEL_SESSION_LANE
 
-# --- fixture "scripts" tree --------------------------------------------------
 fx="$tmp/fx"
 mkdir -p "$fx/scripts/cr" "$fx/scripts/guardrails" "$fx/scripts/lib"
 cp "$HERE/panel-first-pass.sh" "$fx/scripts/cr/panel-first-pass.sh"
@@ -96,11 +86,15 @@ cp "$HERE/ledger-amend-auth.js" "$fx/scripts/cr/ledger-amend-auth.js"
 cp "$HERE/known-findings.sh" "$HERE/known-findings.json" "$HERE/ledger-append.sh" "$HERE/critic-pre-existing-tag.py" "$fx/scripts/cr/"
 cp "$HERE/../guardrails/lib.sh" "$fx/scripts/guardrails/lib.sh"
 cp "$HERE/../lib/load-dotenv.sh" "$fx/scripts/lib/load-dotenv.sh"
+cp "$HERE/../lib/station-id.cjs" "$HERE/../lib/policy-home.cjs" "$HERE/../lib/config-seam-gate.sh" "$HERE/../lib/chokepoint-seam-guard.sh" "$fx/scripts/lib/"
 cp "$HERE/../lib/shared-branch-lock.sh" "$fx/scripts/lib/shared-branch-lock.sh"
+cp "$HERE/critic-context-pack.sh" "$fx/scripts/cr/critic-context-pack.sh"
+cp "$HERE/../lib/prim.sh" "$HERE/../lib/git-clean.sh" "$fx/scripts/lib/"
 chmod +x "$fx/scripts/cr/panel-first-pass.sh"
 mkdir -p "$fx/scripts/ledger"
 cp "$HERE/../ledger/ceiling-lookup.sh" "$HERE/../ledger/ledger-lib.sh" "$fx/scripts/ledger/"
 cp "$HERE/../lib/session-lane.sh" "$fx/scripts/lib/session-lane.sh"
+cp "$HERE/../lib/timeout-bin.sh" "$fx/scripts/lib/timeout-bin.sh"
 export HIMMEL_REPO="$fx" HIMMEL_CEILINGS_LEDGER="$tmp/no-ceilings-ledger.tsv"
 case "$HIMMEL_CEILINGS_LEDGER" in "$tmp"/*) ok "the ceilings ledger is pinned inside the fixture" ;; *) bad "the ceilings ledger escapes the fixture"; exit 1 ;; esac
 assert_no_ceilings() { assert_lacks "$1" "CEILINGS:" "$2 prints no CEILINGS header"; }
@@ -108,8 +102,6 @@ ceilings_count() { printf '%s\n' "$1" | grep -c '^CEILINGS:' | tr -d ' '; }
 
 CALL_LOG="$tmp/panel-calls.log"
 export CALL_LOG
-# ARGS_LOG records the stub's argv so a test can assert WHICH base literal the
-# panel actually received (capture-once, T12).
 ARGS_LOG="$tmp/panel-args.log"
 export ARGS_LOG
 cat > "$fx/scripts/cr/critic-panel.sh" <<'STUBEOF'
@@ -156,10 +148,6 @@ STUBEOF
 chmod +x "$fx/scripts/cr/critic-panel.sh"
 SCRIPT="$fx/scripts/cr/panel-first-pass.sh"
 
-# review-round.sh verifies --base-sha against the remote through
-# `gh api repos/<o>/<r>/compare/<sha>...<branch>`. This fixture has no GitHub
-# remote, so a PATH-side gh stub answers that one call (review-round.sh keeps
-# calling the real gh from PATH; there is no env seam that skips the check).
 mkdir -p "$tmp/ghbin"
 cat > "$tmp/ghbin/gh" <<'GHEOF'
 #!/usr/bin/env bash
@@ -190,7 +178,6 @@ GHEOF
 chmod +x "$tmp/ghbin/gh"
 PATH="$tmp/ghbin:$PATH"; export PATH
 
-# --- fixture git repo: main + a real-diff branch + a no-diff branch --------
 repo="$tmp/repo"
 mkdir -p "$repo"
 (
@@ -212,14 +199,8 @@ main_sha="$(git -C "$repo" rev-parse main)"
 feature_sha="$(git -C "$repo" rev-parse feature)"
 empty_sha="$(git -C "$repo" rev-parse feature-empty)"
 
-# Snapshot the shared system temp dir's cr-panel-avail.* files BEFORE running
-# anything -- other processes on this machine (including concurrent
-# workers running the real critic-panel.sh) may already have some sitting
-# there, so "no leaked scratch files" must be a pre/post DIFF, not a bare
-# absence check.
 _pre_tmp="$(_list_panel_avail_tmp)"
 
-# =============================================================================
 rm -f "$CALL_LOG" "$tmp/err"
 out="$( (cd "$repo" && bash "$SCRIPT" --branch feature) 2>"$tmp/err" )"; rc=$?
 err="$(cat "$tmp/err")"
@@ -230,7 +211,6 @@ assert_no_ceilings "$err" "T1 exit 2"
 if [ -f "$CALL_LOG" ]; then bad "T1 panel invoked on a usage error"; else ok "T1 panel never invoked"; fi
 if grep -qF '"kind":"preflight"' "$repo/.git/cr-critic-scores.jsonl" 2>/dev/null; then bad "T1 H6 a preflight row was written"; else ok "T1 H6 no preflight row"; fi
 
-# T2: missing --branch -> exit 2, no panel call.
 rm -f "$CALL_LOG" "$tmp/err"
 out="$( (cd "$repo" && bash "$SCRIPT" --head "$feature_sha") 2>"$tmp/err" )"; rc=$?
 err="$(cat "$tmp/err")"
@@ -238,7 +218,6 @@ if [ "$rc" -eq 2 ]; then ok "T2 missing --branch exits 2"; else bad "T2 missing 
 assert_has "$err" "--branch is required" "T2 diagnostic on stderr"
 if [ -f "$CALL_LOG" ]; then bad "T2 panel invoked on a usage error"; else ok "T2 panel never invoked"; fi
 
-# T3: CR_PROFILE=none -> skip, exit 0, no panel call.
 rm -f "$CALL_LOG" "$tmp/err"
 out="$( (cd "$repo" && CR_PROFILE=none bash "$SCRIPT" --head "$feature_sha" --branch feature) 2>"$tmp/err" )"; rc=$?
 if [ "$rc" -eq 0 ]; then ok "T3 CR_PROFILE=none exits 0"; else bad "T3 CR_PROFILE=none exit (got $rc)"; fi
@@ -246,21 +225,16 @@ assert_has "$out" "claude-only review (CR_PROFILE=none)" "T3 skip note on stdout
 assert_has "$out" "captured diff base: main ($main_sha)" "T3 captured-base line"
 if [ -f "$CALL_LOG" ]; then bad "T3 panel invoked despite CR_PROFILE=none"; else ok "T3 panel never invoked"; fi
 
-# T4: empty diff -> skip, exit 0, no panel call (feature-empty == main).
 rm -f "$CALL_LOG" "$tmp/err"
-# panel-first-pass only runs for the branch checked out in cwd.
 git -C "$repo" worktree add -q "$tmp/wt-empty" feature-empty
 out="$( (cd "$tmp/wt-empty" && bash "$SCRIPT" --head "$empty_sha" --branch feature-empty) 2>"$tmp/err" )"; rc=$?
 if [ "$rc" -eq 0 ]; then ok "T4 empty diff exits 0"; else bad "T4 empty diff exit (got $rc)"; fi
 assert_has "$out" "empty diff - critic panel skipped" "T4 skip note on stdout"
 assert_has "$out" "captured diff base: main ($main_sha)" "T4 captured-base line"
 if [ -f "$CALL_LOG" ]; then bad "T4 panel invoked on an empty diff"; else ok "T4 panel never invoked"; fi
-# The elapsed tell is scoped to an INVOKED panel: a skip path legitimately
-# returns instantly and must not be labelled as a suspicious empty round.
 err="$(cat "$tmp/err")"
 assert_lacks "$err" "panel-elapsed:" "T4 no elapsed tell on a skip path (panel never invoked)"
 
-# T5: stubbed panel exit 7 -> ABORT, propagates as exit 7, no fallback.
 rm -f "$CALL_LOG" "$tmp/err"
 out="$( (cd "$repo" && FAKE_RC=7 FAKE_OUT='SENTINEL-EXIT7-FINDINGS' \
     FAKE_ERR='panel-availability: codex unavailable (rc=7)' \
@@ -276,8 +250,6 @@ else
     bad "T5 unexpected panel call count"
 fi
 
-# T6: stubbed panel exit 1 -> fail-open, loud message, empty findings.
-# T1.64: a claude-only fallback (panel rc 1, 2 or 6) writes no round-scope row.
 t164_count() { grep -cF '"kind":"round-scope"' "$repo/.git/cr-critic-scores.jsonl" 2>/dev/null | tr -d ' '; }
 t164_before="$(t164_count)"
 rm -f "$CALL_LOG" "$tmp/err"
@@ -289,8 +261,6 @@ if [ "$rc" -eq 0 ]; then ok "T6 panel exit 1 degrades to exit 0"; else bad "T6 p
 assert_has "$err" "critic panel unavailable (all critics failed) - claude-only review" "T6 fail-open message on stderr"
 assert_has "$err" "panel-availability: codex unavailable (rc=1)" "T6 availability line surfaced on stderr"
 assert_lacks "$out" "PHANTOM-FINDING-MUST-NOT-SURVIVE" "T6 findings reset to empty on fail-open"
-# elapsed tell: the panel WAS invoked and came back with nothing,
-# which is exactly when a reader needs to see how long that took.
 assert_has "$err" "panel-elapsed:" "T6 elapsed tell printed for an invoked panel with an empty findings block"
 if [ -f "$CALL_LOG" ] && [ "$(wc -l < "$CALL_LOG" | tr -d ' ')" = "1" ]; then
     ok "T6 panel called exactly once (rtk excluded from PATH)"
@@ -298,8 +268,6 @@ else
     bad "T6 unexpected panel call count"
 fi
 
-# T6b: stubbed panel exit 6 (refused to certify) -> still fails
-# open to claude-only, but the note says REFUSED, never "all critics failed".
 rm -f "$CALL_LOG" "$tmp/err"
 out="$( (cd "$repo" && FAKE_RC=6 FAKE_OUT='PHANTOM-FINDING-MUST-NOT-SURVIVE' \
     bash "$SCRIPT" --head "$feature_sha" --branch feature) 2>"$tmp/err" )"; rc=$?
@@ -308,8 +276,19 @@ if [ "$rc" -eq 0 ]; then ok "T6b panel exit 6 degrades to exit 0"; else bad "T6b
 assert_has "$err" "critic panel REFUSED to certify this run (exit 6" "T6b refusal note on stderr"
 assert_lacks "$err" "all critics failed" "T6b exit 6 is not described as all critics failed"
 assert_lacks "$out" "PHANTOM-FINDING-MUST-NOT-SURVIVE" "T6b findings reset to empty"
-# T6e: panel exit 2 from a mktemp failure names it, never "all critics
-# failed"; a usage-error exit 2 does not claim mktemp.
+rm -rf "$repo/.git/cr-review-rounds"
+rm -f "$CALL_LOG" "$tmp/err"
+out="$( (cd "$repo" && FAKE_RC=5 FAKE_OUT='[codex-1] f.txt:1 unsaved finding' \
+    FAKE_ERR=$'panel-availability: codex ok\ncritic-panel.sh: CR-ledger append failed; this run is NOT certified' \
+    bash "$SCRIPT" --head "$feature_sha" --branch feature) 2>"$tmp/err" )"; rc=$?
+err="$(cat "$tmp/err")"
+if [ "$rc" -eq 5 ]; then ok "T6f panel exit 5 aborts at exit 5"; else bad "T6f panel exit 5 (got $rc)"; fi
+assert_has "$out" "[codex-1] f.txt:1 unsaved finding" "T6f findings stay visible"
+assert_has "$err" "ABORT - critic-panel.sh exit 5" "T6f names the abort"
+assert_has "$err" "critic-panel.sh: CR-ledger append failed" "T6f keeps the panel's cause"
+assert_lacks "$err" "panel-availability:" "T6f emits no availability row"
+if [ ! -e "$repo/.git/cr-review-rounds/feature.start.bak" ]; then ok "T6f the round is settled"; else bad "T6f exit 5 left the round snapshot"; fi
+if [ "$(cat "$repo/.git/cr-review-rounds/feature.round" 2>/dev/null)" = 1 ]; then ok "T6f the round stays counted"; else bad "T6f .round after exit 5"; fi
 rm -rf "$repo/.git/cr-review-rounds"
 rm -f "$CALL_LOG" "$tmp/err"
 out="$( (cd "$repo" && FAKE_RC=2 FAKE_ERR='critic-panel: mktemp failed' \
@@ -326,12 +305,8 @@ err="$(cat "$tmp/err")"
 assert_has "$err" "critic panel unavailable (exit 2: usage error: usage: critic-panel.sh [--worktree <path>]) - claude-only review" "T6e usage cause named on stderr"
 assert_lacks "$err" "mktemp" "T6e usage-error exit 2 does not claim mktemp"
 if [ "$(t164_count)" = "$t164_before" ]; then ok "T1.64 panel rc 1, 6 and 2 write no round-scope row"; else bad "T1.64 a claude-only fallback wrote a round-scope row ($t164_before before, $(t164_count) after)"; fi
-# Every panel run advances the branch's 3-round counter; T6b is an extra run
-# the later cases were not budgeted for, so give them a fresh counter.
 rm -rf "$repo/.git/cr-review-rounds"
 
-# T6c: exit 6 whose ledger row could NOT be written leaves nothing
-# for clear-review-marker.sh to hold, so the fence must ABORT (exit 7), not degrade.
 rm -f "$CALL_LOG" "$tmp/err"
 out="$( (cd "$repo" && FAKE_RC=6 FAKE_ERR='critic-panel.sh: could not record certify-refused on the CR ledger' \
     bash "$SCRIPT" --head "$feature_sha" --branch feature) 2>"$tmp/err" )"; rc=$?
@@ -342,8 +317,6 @@ if [ ! -e "$repo/.git/cr-review-rounds/feature.round" ]; then ok "T6c the unreco
 if [ ! -e "$repo/.git/cr-review-rounds/feature.head" ]; then ok "T6c the unrecorded refusal leaves no unreviewed .head"; else bad "T6c .head after the unrecorded refusal still names $(cat "$repo/.git/cr-review-rounds/feature.head")"; fi
 rm -rf "$repo/.git/cr-review-rounds"
 
-# T6d: an exit-6 refusal is never retried through rtk;
-# a retry that returned 1 would overwrite rc and fail open past the exit-7 abort.
 mkdir -p "$tmp/rtkbin"
 printf '#!/usr/bin/env bash\necho "diff --git a/f.txt b/f.txt"\n' > "$tmp/rtkbin/rtk"
 chmod +x "$tmp/rtkbin/rtk"
@@ -355,8 +328,6 @@ if [ "$rc" -eq 7 ]; then ok "T6d exit 6 with rtk on PATH still aborts at exit 7"
 if [ "$(wc -l < "$CALL_LOG")" -eq 1 ]; then ok "T6d exit 6 is not retried"; else bad "T6d panel calls (want 1)"; fi
 rm -rf "$repo/.git/cr-review-rounds"
 
-# T7: stubbed panel exit 0 -> findings on stdout, availability on stderr,
-# streams never merged; captured diff base line present.
 rm -f "$CALL_LOG" "$tmp/err"
 out="$( (cd "$repo" && FAKE_RC=0 FAKE_OUT='[codex-1] f.txt:1 critical bug here' \
     FAKE_ERR='panel-availability: codex ok' \
@@ -370,14 +341,7 @@ assert_lacks "$err" "[codex-1] f.txt:1 critical bug here" "T7 findings NOT leake
 assert_has "$out" "captured diff base: main ($main_sha)" "T7 captured-base line"
 assert_lacks "$err" "panel-elapsed:" "T7 no elapsed tell when the panel returned findings"
 
-# =============================================================================
-# T8: a --head that names NO commit in this repo is an input-pin
-# failure, not a critic outage. Pre-fix this exited 0 with "critic panel
-# unavailable - claude-only review (git diff failed rc=128)" in under a second,
-# so a caller that trusted rc=0 recorded a claude-only round and cleared the
-# marker having reviewed nothing. It must ABORT at exit 7, name the ARGUMENT,
-# and never invoke the panel.
-BOGUS_SHA="0000000000000000000000000000000000000000"   # well-formed, resolves to nothing
+BOGUS_SHA="0000000000000000000000000000000000000000"
 rm -f "$CALL_LOG" "$tmp/err"
 out="$( (cd "$repo" && FAKE_RC=0 FAKE_OUT='MUST-NOT-REVIEW' \
     bash "$SCRIPT" --head "$BOGUS_SHA" --branch feature) 2>"$tmp/err" )"; rc=$?
@@ -391,15 +355,6 @@ assert_no_ceilings "$err" "T8 a pre-round exit 7"
 assert_lacks "$out" "MUST-NOT-REVIEW" "T8 no findings from a run that never reviewed"
 if [ -f "$CALL_LOG" ]; then bad "T8 panel invoked on an unresolvable pin"; else ok "T8 panel never invoked"; fi
 
-# T9: NEGATIVE CONTROL for T8. A mutant with the
-# T8 guard deleted must RUN, PRODUCE a value, and produce the SPECIFIC wrong
-# value the ticket reported - rc=0 plus the "critic panel unavailable" line.
-# A mutant that merely "differs" (e.g. crashed on a syntax error) proves
-# nothing, so each of those three properties is asserted with its own message.
-# The mutant lives INSIDE the fixture tree: panel-first-pass.sh resolves
-# critic-panel.sh from its own SCRIPT_DIR/../.., so a mutant written anywhere
-# else would resolve HIMMEL_ROOT outside the fixture and could reach the REAL,
-# paid critic panel.
 mutant="$fx/scripts/cr/panel-first-pass.mutant.sh"
 awk '
     index($0, "git rev-parse --verify --quiet") && index($0, "HEAD_SHA") { drop = 1 }
@@ -418,23 +373,11 @@ else
     rm -f "$CALL_LOG" "$tmp/err"
     out="$( (cd "$repo" && bash "$mutant" --head "$BOGUS_SHA" --branch feature) 2>"$tmp/err" )"; rc=$?
     err="$(cat "$tmp/err")"
-    # (a) it RAN and produced a value: the captured-base line is printed after
-    # arg parsing and before the diff, so its presence means execution reached
-    # the code the guard was removed from.
     assert_has "$out" "captured diff base: main ($main_sha)" "T9 control RAN (produced the captured-base line)"
-    # (b) the SPECIFIC wrong value, not merely "different from 7".
     if [ "$rc" -eq 0 ]; then ok "T9 control reproduces the exact defect (exit 0 on an unresolvable pin)"; else bad "T9 control did not reproduce the defect: exit $rc, want the pre-fix 0"; fi
     assert_has "$err" "critic panel unavailable" "T9 control reproduces the misleading outage message"
 fi
 
-# =============================================================================
-# T10: a SECOND fixture with a
-# bare upstream + repo2 whose LOCAL main has been rewound one commit behind
-# origin/main -- exactly the "unpulled primary checkout" state that made
-# panel-first-pass.sh review other people's already-merged commits as if they
-# were this branch's own (cost a paid critic call + a misattributed finding
-# in an earlier review). The diff base must resolve refs/remotes/origin/main,
-# never the stale local ref.
 up="$tmp/upstream.git"
 mkdir -p "$up"
 git init -q --bare "$up"
@@ -458,8 +401,8 @@ mkdir -p "$repo2"
     echo C >> f.txt
     git commit -q -am C
     stale_main="$(git rev-parse main~1)"
-    git update-ref refs/heads/main "$stale_main"                 # local main -> A
-    git update-ref refs/remotes/origin/main "$stale_main"       # cached origin/main -> A; upstream stays at B
+    git update-ref refs/heads/main "$stale_main"
+    git update-ref refs/remotes/origin/main "$stale_main"
 ) || { echo "FAIL: T10 fixture setup failed" >&2; exit 1; }
 
 r2_local_main="$(git -C "$repo2" rev-parse refs/heads/main)"
@@ -467,8 +410,6 @@ r2_stale_origin_main="$(git -C "$repo2" rev-parse refs/remotes/origin/main)"
 r2_upstream_main="$(git --git-dir="$up" rev-parse refs/heads/main)"
 r2_feature="$(git -C "$repo2" rev-parse feature)"
 
-# The row proves a real fetch, not merely remote-ref preference: BOTH cached
-# refs start stale, while the bare upstream already carries the newer base.
 if [ "$r2_local_main" = "$r2_stale_origin_main" ] && [ "$r2_stale_origin_main" != "$r2_upstream_main" ]; then
     ok "T10 fixture starts stale: local/main and cached origin/main are $r2_local_main; upstream main is $r2_upstream_main"
 else
@@ -489,13 +430,6 @@ else
     bad "T10 fetch did not refresh origin/main (got $r2_fetched_origin_main, want $r2_upstream_main)"
 fi
 
-# T12: CONTROL, capture-once. Reads $ARGS_LOG from the T10 run
-# above -- checked here, BEFORE T11 below invokes the panel again and would
-# append a second line to it, so "exactly one --base-sha handoff" stays a
-# clean read of T10's run alone. The panel must receive the SAME base literal
-# stdout printed -- never re-derive it live in a later step -- so the two
-# review lanes (stdout ledger + panel argv) can never re-resolve it minutes
-# apart and disagree.
 if [ -f "$ARGS_LOG" ]; then
     args="$(cat "$ARGS_LOG")"
     assert_has "$args" "--base-sha $r2_upstream_main" "T12 panel received the fetched origin base sha"
@@ -510,21 +444,11 @@ else
     bad "T12 ARGS_LOG missing from the T10 run"
 fi
 
-# T11: CONTROL, no remote -> resolves the LOCAL branch. Reuses the EXISTING
-# $repo fixture (it has no origin remote). T3/T4/T7 already exercise this
-# line incidentally; this row names it explicitly as the documented
-# fallback control (no origin/$db to prefer, so $db itself must still work).
-# Runs AFTER the T12 read above so its panel invocation can't add a second
-# line to $ARGS_LOG before T12 counts it.
 rm -f "$CALL_LOG" "$tmp/err"
 out="$( (cd "$repo" && FAKE_RC=0 FAKE_OUT='[codex-1] f.txt:1 finding' \
     bash "$SCRIPT" --head "$feature_sha" --branch feature) 2>"$tmp/err" )"; rc=$?
 assert_has "$out" "captured diff base: main ($main_sha)" "T11 no-remote control resolves the local branch"
 
-# T13: RED CONTROL by REVERTING THE REAL FIX (never a stub), following T9's
-# mutant contract exactly. The mutant lives INSIDE the fixture tree ($fx/...)
-# so it can never resolve HIMMEL_ROOT outside the fixture and reach the real,
-# paid critic panel.
 mutant2="$fx/scripts/cr/panel-first-pass.mutant2.sh"
 # shellcheck disable=SC2016  # single-quoted sed programs match literal shell syntax in $SCRIPT
 sed -e 's|! cr_fetch_base "$review_root" "$db"|! true|' \
@@ -548,12 +472,6 @@ else
     assert_lacks "$out" "main ($r2_upstream_main)" "T13 control does not carry the correct fetched origin sha"
 fi
 
-# T14: a repo whose refs/heads carries
-# a branch literally named "origin/main" that SHADOWS refs/remotes/origin/main
-# in git's ambiguous-ref precedence (refs/heads/<name> is checked before
-# refs/remotes/<name>). cr_resolve_base_ref must return the fully-qualified
-# refs/remotes/origin/main, not the short "origin/main" that a bare
-# `git rev-parse` would resolve to the shadowing branch instead.
 repo3="$tmp/repo3"
 mkdir -p "$repo3"
 (
@@ -569,8 +487,6 @@ mkdir -p "$repo3"
     git init -q --bare "$up3"
     git remote add origin "$up3"
     git push -q origin main
-    # Shadow branch: refs/heads/origin/main, pointing at a DIFFERENT commit
-    # than the real refs/remotes/origin/main.
     echo SHADOW > shadow.txt
     git add shadow.txt
     git commit -q -m shadow
@@ -596,10 +512,6 @@ else
     bad "T14 resolved ref rev-parsed to $r3_rev, want the tracking commit $r3_tracking_main (got shadow $r3_shadow_main?)"
 fi
 
-# T15: the base verification refuses end to end. The stub says the
-# captured base is not on the remote default branch, so review-round.sh exits 8
-# at intake and the panel is never invoked; the passing rows above prove the
-# same fixture reaches the panel when the stub answers "ahead".
 rm -rf "$repo/.git/cr-review-rounds"
 rm -f "$CALL_LOG" "$tmp/err"
 out="$( (cd "$repo" && GH_COMPARE_STATUS=diverged FAKE_RC=0 FAKE_OUT='MUST-NOT-REVIEW' \
@@ -611,9 +523,6 @@ assert_lacks "$out" "MUST-NOT-REVIEW" "T15 no findings from a refused run"
 if [ -f "$CALL_LOG" ]; then bad "T15 panel invoked past a refused base"; else ok "T15 panel never invoked"; fi
 rm -rf "$repo/.git/cr-review-rounds"
 
-# T16: a fresh branch with no preflight row reaches the panel. The
-# known-findings preflight runs first and records its row before the panel is
-# invoked (the stub probes the ledger at call time).
 ledger="$repo/.git/cr-critic-scores.jsonl"
 probe="$tmp/probe-out"
 rm -f "$ledger" "$probe" "$CALL_LOG" "$tmp/err"
@@ -629,7 +538,6 @@ assert_has "$(cat "$ledger" 2>/dev/null)" "$feature_sha" "T16 preflight row stam
 assert_has "$out" "[codex-1] f.txt:1 finding" "T16 panel findings still reach stdout"
 assert_has "$err" "preflight:" "T16 preflight summary line shown"
 
-# T17: a branch that already has a preflight row is not re-run (no second row).
 rm -f "$CALL_LOG" "$tmp/err"
 rm -rf "$repo/.git/cr-review-rounds"
 out="$( (cd "$repo" && FAKE_RC=0 bash "$SCRIPT" --head "$feature_sha" --branch feature) 2>"$tmp/err" )"; rc=$?
@@ -637,8 +545,6 @@ if [ "$rc" -eq 0 ]; then ok "T17 second run exits 0"; else bad "T17 second run e
 n_pre="$(grep -cF '"kind":"preflight"' "$ledger" 2>/dev/null)"
 if [ "$n_pre" = 1 ]; then ok "T17 an existing preflight row is not duplicated"; else bad "T17 preflight rows after a second run (got $n_pre, want 1)"; fi
 
-# T18: a diff that hits a known class leaves hits open: exit 3, the panel never
-# runs, no preflight row is written, and the message names both commands.
 git -C "$repo" worktree add -q -b feature-hit "$tmp/wt-hit" main
 (
     cd "$tmp/wt-hit" || exit 1
@@ -663,8 +569,6 @@ if compgen -G "$repo/.git/cr-review-rounds/*" >/dev/null; then bad "T18 a review
 git -C "$repo" worktree remove --force "$tmp/wt-hit" 2>/dev/null
 rm -rf "$repo/.git/cr-review-rounds"
 
-# T19: a known-findings.sh that cannot run (corrupt catalog) is not a clean
-# pass: exit 9, no preflight row, the panel never invoked, no review round.
 kf_json="$fx/scripts/cr/known-findings.json"
 cp "$kf_json" "$tmp/known-findings.json.orig"
 printf '{ not json' > "$kf_json"
@@ -691,8 +595,6 @@ if compgen -G "$repo/.git/cr-review-rounds/*" >/dev/null; then bad "T19 a review
 assert_has "$err" "known-findings.sh" "T19 message names known-findings.sh"
 rm -rf "$repo/.git/cr-review-rounds"
 
-# T20: a ledger-append.sh that refuses to record the pass is not a clean pass
-# either: the same four properties.
 la="$fx/scripts/cr/ledger-append.sh"
 cp "$la" "$tmp/ledger-append.sh.orig"
 printf '#!/usr/bin/env bash\necho "ledger-append: refused" >&2\nexit 1\n' > "$la"
@@ -718,8 +620,6 @@ if compgen -G "$repo/.git/cr-review-rounds/*" >/dev/null; then bad "T20 a review
 assert_has "$err" "ledger-append.sh" "T20 message names ledger-append.sh"
 rm -rf "$repo/.git/cr-review-rounds"
 
-# T21: an ambient CR_LEDGER cannot split the preflight lookup from its write:
-# the row lands on the git-common ledger the marker gate reads.
 amb="$tmp/ambient-ledger.jsonl"
 kf_sh="$fx/scripts/cr/known-findings.sh"
 cp "$kf_sh" "$tmp/known-findings.sh.orig"
@@ -746,10 +646,6 @@ if [ -n "$amb_rows" ]; then ok "T21 preflight row recorded on the git-common led
 if [ -e "$amb" ]; then bad "T21 the ambient CR_LEDGER file was written"; else ok "T21 the ambient CR_LEDGER file is untouched"; fi
 rm -rf "$repo/.git/cr-review-rounds"
 
-# T22-T24: the claudex lane cannot fetch (no network, and the sandbox cannot
-# write the shared ref store), so a first pass that always fetched aborted exit 7
-# and no fresh review round could run once the branch fell behind main. repo4
-# has an origin that no longer answers and a cached origin/main.
 up4="$tmp/upstream4.git"
 git init -q --bare "$up4"
 repo4="$tmp/repo4"
@@ -770,23 +666,8 @@ mkdir -p "$repo4"
     git commit -q -am C
     git remote set-url origin "$tmp/no-such-remote.git"
 ) || { echo "FAIL: T22 fixture setup failed" >&2; exit 1; }
-r4_cached_origin_main="$(git -C "$repo4" rev-parse refs/remotes/origin/main)"
 r4_feature="$(git -C "$repo4" rev-parse feature)"
 
-# T22: with the fetch refused, the claudex first pass completes against the
-# local origin base ref, says so, and leaves the cached ref alone.
-rm -f "$CALL_LOG" "$ARGS_LOG" "$tmp/err"
-rm -rf "$repo4/.git/cr-review-rounds"
-out="$( (cd "$repo4" && HIMMEL_SESSION_LANE=claudex FAKE_RC=0 FAKE_OUT='[codex-1] f.txt:1 finding' \
-    bash "$SCRIPT" --head "$r4_feature" --branch feature) 2>"$tmp/err" )"; rc=$?
-err="$(cat "$tmp/err")"
-if [ "$rc" -eq 0 ]; then ok "T22 claudex first pass completes without a fetch"; else bad "T22 claudex first pass exit (got $rc; err: $err)"; fi
-assert_has "$out" "captured diff base: main ($r4_cached_origin_main)" "T22 base is the local origin ref"
-assert_has "$err" "claudex lane cannot fetch" "T22 says the fetch was skipped"
-if [ -f "$CALL_LOG" ]; then ok "T22 panel ran"; else bad "T22 panel never ran"; fi
-assert_has "$(git -C "$repo4" rev-parse refs/remotes/origin/main)" "$r4_cached_origin_main" "T22 cached origin ref untouched"
-
-# T23: CONTROL. The same fixture on the native lane still insists on the fetch.
 rm -f "$CALL_LOG" "$tmp/err"
 rm -rf "$repo4/.git/cr-review-rounds"
 out="$( (cd "$repo4" && FAKE_RC=0 FAKE_OUT='MUST-NOT-REVIEW' \
@@ -797,47 +678,39 @@ assert_has "$err" "could not fetch origin/main" "T23 names the failed fetch"
 assert_lacks "$out" "MUST-NOT-REVIEW" "T23 no findings from a run that never reviewed"
 if [ -f "$CALL_LOG" ]; then bad "T23 panel invoked past a failed fetch"; else ok "T23 panel never invoked"; fi
 
-# T24: CONTROL. A claudex lane with no local origin base ref has nothing to
-# pin: it aborts exit 7 instead of certifying a local branch.
-git -C "$repo4" update-ref -d refs/remotes/origin/main
-rm -f "$CALL_LOG" "$tmp/err"
-rm -rf "$repo4/.git/cr-review-rounds"
-out="$( (cd "$repo4" && HIMMEL_SESSION_LANE=claudex FAKE_RC=0 FAKE_OUT='MUST-NOT-REVIEW' \
-    bash "$SCRIPT" --head "$r4_feature" --branch feature) 2>"$tmp/err" )"; rc=$?
-err="$(cat "$tmp/err")"
-git -C "$repo4" update-ref refs/remotes/origin/main "$r4_cached_origin_main"
-if [ "$rc" -eq 7 ]; then ok "T24 claudex lane with no origin base ref aborts exit 7"; else bad "T24 claudex no-ref exit (got $rc, want 7)"; fi
-assert_has "$err" "no local refs/remotes/origin/main" "T24 names the missing ref"
-assert_lacks "$out" "MUST-NOT-REVIEW" "T24 no findings from a run that never reviewed"
-if [ -f "$CALL_LOG" ]; then bad "T24 panel invoked without a base ref"; else ok "T24 panel never invoked"; fi
-rm -rf "$repo4/.git/cr-review-rounds"
+git -C "$repo4" remote set-url origin "$up4"
 
-# T25: --context-file reaches the panel; an unreadable one exits 2
-# before the panel runs.
 printf '{"range":["f.txt",1,1]}\n\nA\n' > "$tmp/ctx.txt"
 rm -f "$CALL_LOG" "$ARGS_LOG" "$tmp/err"
-out="$( (cd "$repo4" && HIMMEL_SESSION_LANE=claudex FAKE_RC=0 FAKE_OUT='[codex-1] f.txt:1 finding' \
+out="$( (cd "$repo4" && FAKE_RC=0 FAKE_OUT='[codex-1] f.txt:1 finding' \
     bash "$SCRIPT" --head "$r4_feature" --branch feature --context-file "$tmp/ctx.txt") 2>"$tmp/err" )"; rc=$?
 if [ "$rc" -eq 0 ]; then ok "T25 a context file run exits 0"; else bad "T25 exit (got $rc; err: $(cat "$tmp/err"))"; fi
 assert_has "$(cat "$ARGS_LOG" 2>/dev/null)" "--context-file $tmp/ctx.txt" "T25 the panel receives the context file"
 rm -rf "$repo4/.git/cr-review-rounds"
+rm -f "$CALL_LOG" "$ARGS_LOG" "$tmp/err" "$tmp/pack-copy"
+printf 'PACK-INTENT-LINE\n' > "$tmp/pack-intent.txt"
+out="$( (cd "$repo4" && FAKE_RC=0 FAKE_OUT='[codex-1] f.txt:1 finding' CTX_COPY="$tmp/pack-copy" \
+    CR_CONTEXT_PACK=1 CR_CONTEXT_INTENT_FILE="$tmp/pack-intent.txt" \
+    bash "$SCRIPT" --head "$r4_feature" --branch feature) 2>"$tmp/err" )"; rc=$?
+if [ "$rc" -eq 0 ]; then ok "CP the context pack run exits 0"; else bad "CP exit (got $rc; err: $(cat "$tmp/err"))"; fi
+assert_has "$(cat "$ARGS_LOG" 2>/dev/null)" "--context-file /" "CP the panel receives the pack as its context file"
+assert_has "$(cat "$tmp/pack-copy" 2>/dev/null)" "PACK-INTENT-LINE" "CP the pack carries the ticket intent"
+rm -rf "$repo4/.git/cr-review-rounds"
 rm -f "$CALL_LOG" "$tmp/err"
-out="$( (cd "$repo4" && HIMMEL_SESSION_LANE=claudex FAKE_RC=0 \
+out="$( (cd "$repo4" && FAKE_RC=0 \
     bash "$SCRIPT" --head "$r4_feature" --branch feature --context-file "$tmp/no-such-ctx") 2>"$tmp/err" )"; rc=$?
 if [ "$rc" -eq 2 ]; then ok "T25 an unreadable context file exits 2"; else bad "T25 unreadable exit (got $rc, want 2)"; fi
 if [ -f "$CALL_LOG" ]; then bad "T25 panel invoked with an unreadable context file"; else ok "T25 panel never invoked"; fi
 rm -rf "$repo4/.git/cr-review-rounds"
-# A directory is readable but not a file: it exits 2 before a round is spent.
 mkdir -p "$tmp/ctx-dir"
 rm -f "$CALL_LOG" "$tmp/err"
-out="$( (cd "$repo4" && HIMMEL_SESSION_LANE=claudex FAKE_RC=0 \
+out="$( (cd "$repo4" && FAKE_RC=0 \
     bash "$SCRIPT" --head "$r4_feature" --branch feature --context-file "$tmp/ctx-dir") 2>"$tmp/err" )"; rc=$?
 if [ "$rc" -eq 2 ]; then ok "T25 a directory context file exits 2"; else bad "T25 directory exit (got $rc, want 2)"; fi
 if [ -f "$CALL_LOG" ]; then bad "T25 panel invoked with a directory context file"; else ok "T25 panel never invoked for a directory"; fi
 if [ -e "$repo4/.git/cr-review-rounds/feature.round" ]; then bad "T25 a directory context file spent a round"; else ok "T25 a directory context file spends no round"; fi
 rm -rf "$repo4/.git/cr-review-rounds"
 
-# change to f.txt); r5_round runs one first pass and keeps what the panel got.
 r5_new() {
     mkdir -p "$1"
     (
@@ -866,7 +739,6 @@ r5_round() {
     r5_ctx="$(cat "$tmp/ctx-copy" 2>/dev/null)"
 }
 
-# A: the first round reviews the whole branch; the second reviews H1..H2 with the PR as context.
 r5a="$tmp/repo5a"; r5_new "$r5a"
 r5a_h1="$(git -C "$r5a" rev-parse HEAD)"
 r5_round "$r5a" "$r5a_h1"
@@ -888,7 +760,6 @@ assert_has "$r5_ctx" '{"range":["g.txt",1,1]}' "T26 context ranges cover the del
 assert_has "$r5_ctx" "+change" "T26 context text holds the whole PR"
 assert_has "$r5_err" "round 2 reviews" "T26 round 2 says which range it reviewed"
 
-# B: no reviewed head before the second round (no avail row at H1): nothing to start from.
 r5b="$tmp/repo5b"; r5_new "$r5b"
 r5b_h1="$(git -C "$r5b" rev-parse HEAD)"
 r5_round "$r5b" "$r5b_h1"
@@ -1092,6 +963,24 @@ p_eq "$(p_calls settle)" 1 "P.rc1-norow: settle is called"
 p_eq "$(p_f "$pa" round)" 3 "P.rc1-norow: .round 3"
 if [ ! -e "$pa/.git/cr-review-rounds/feature.start.bak" ]; then ok "P.rc1-norow: no snapshot left"; else bad "P.rc1-norow: a snapshot is left"; fi
 
+pa="$tmp/p-f1-nodispatch"; p_seed "$pa"
+P_ENV=(STUB_ROWS="codex:unavailable:same-family-skipped" FAKE_RC=9 PATH="$tmp/rtkbin:$PATH"); p_run "$pa" "$p_h2"
+p_eq "$p_rc" 0 "F1 no-dispatch: the run exits 0 (claude-only)"
+p_eq "$(wc -l < "$CALL_LOG" | tr -d ' ')" 1 "F1 no-dispatch: the panel is called once (no rtk re-run)"
+assert_has "$p_err" "critic panel found no cross-family critic (exit 9" "F1 no-dispatch: stderr names exit 9"
+assert_lacks "$p_err" "all critics failed" "F1 no-dispatch: not described as all critics failed"
+p_eq "$(p_calls "abort --branch feature --head $p_h2")" 1 "F1 no-dispatch: the give-back is requested (review-round.sh abort)"
+p_eq "$(p_f "$pa" round)" 2 "F1 no-dispatch: the round is given back"
+p_eq "$(p_calls 'abort --unanswered')" 0 "F1 no-dispatch: not through the unanswered give-back"
+pa="$tmp/p-f1-failed"; p_seed "$pa"
+P_ENV=(STUB_ROWS="codex:unavailable:timeout" FAKE_RC=9); p_run "$pa" "$p_h2"
+p_eq "$(p_f "$pa" round)" 2 "F1 none answered: the round is given back"
+pa="$tmp/p-f1-answered"; p_seed "$pa"
+P_ENV=(STUB_ROWS="codex:unavailable:not-accepted" FAKE_RC=9); p_run "$pa" "$p_h2"
+p_eq "$(p_f "$pa" round)" 3 "F1 answered, not accepted: the round counts"
+assert_lacks "$p_err" "given back" "F1 answered, not accepted: no given-back line"
+if [ ! -e "$pa/.git/cr-review-rounds/feature.start.bak" ]; then ok "F1 answered, not accepted: no snapshot left"; else bad "F1 answered, not accepted: a snapshot is left"; fi
+
 pa="$tmp/p-rc5"; r5_new "$pa"
 p_h0="$(git -C "$pa" rev-parse HEAD)"
 P_ENV=(STUB_ROWS="$P_ANS" FAKE_RC=0); p_run "$pa" "$p_h0"
@@ -1185,8 +1074,6 @@ p_eq "$(p_lines "$pa")" 0 "P.skipped-beside-direct: no .outage"
 assert_lacks "$p_err" "given back" "P.skipped-beside-direct: no given-back line"
 P_ENV=()
 
-# T27: rounds 2 and 3 tag an Important finding on code older than the PR and
-# set the ledger field `review-round.sh defer` reads; the first round tags nothing.
 r6="$tmp/repo5g"; r5_new "$r6"
 r6_h1="$(git -C "$r6" rev-parse HEAD)"
 R5_FAKE_OUT='## Important Issues (1 found)
@@ -1196,7 +1083,6 @@ assert_has "$r5_out" "- [codex-1]: the old line is wrong [f.txt:1]" "T27 round 1
 assert_lacks "$r5_out" "[pre-existing]" "T27 round 1 tags nothing"
 r5_avail "$r6" "$r6_h1"
 r6_h2="$(r5_commit "$r6" g.txt second)"
-# The panel writes its own finding rows before the tagger runs; stand in for it.
 ( cd "$r6" && CR_LEDGER="$r6/.git/cr-critic-scores.jsonl" bash "$fx/scripts/cr/ledger-append.sh" finding \
     --branch feature --head "$r6_h2" --model codex --id codex-1 --severity imp --file f.txt --line 1 --verdict "" >/dev/null 2>&1 ) \
     || bad "T27 fixture finding row"
@@ -1205,13 +1091,10 @@ assert_has "$r5_out" "- [codex-1]: the old line is wrong [pre-existing] [f.txt:1
 assert_has "$(cat "$r6/.git/cr-critic-scores.jsonl")" '"pre_existing":true' "T27 round 2 sets the pre_existing ledger field"
 R5_FAKE_OUT=""
 
-# T1.30-T1.38: one round-scope row per run whose panel ran, its scope read from
-# the final diff range; --full skips the since-last-round scoping and refuses past the cap.
 rs_rows() { grep -F '"kind":"round-scope"' "$1/.git/cr-critic-scores.jsonl" 2>/dev/null; }
 rs_last() { rs_rows "$1" | tail -n 1; }
 rs_count() { rs_rows "$1" | grep -c . | tr -d ' '; }
 
-# T1.30: the first run writes full.
 rs1="$tmp/repo-rs1"; r5_new "$rs1"
 rs1_main="$(git -C "$rs1" rev-parse main)"; rs1_h1="$(git -C "$rs1" rev-parse HEAD)"
 r5_round "$rs1" "$rs1_h1"
@@ -1226,7 +1109,6 @@ assert_has "$row" '"pr":null' "T1.30 the checkout route has no pr"
 assert_has "$row" '"branch":"feature"' "T1.30 the row carries the branch"
 if [ "$(rs_count "$rs1")" = 1 ]; then ok "T1.30 exactly one row"; else bad "T1.30 row count (got $(rs_count "$rs1"))"; fi
 
-# T1.31: a round-2 scoped run writes delta with from.
 r5_avail "$rs1" "$rs1_h1"
 rs1_h2="$(r5_commit "$rs1" g.txt second)"
 r5_round "$rs1" "$rs1_h2"
@@ -1239,7 +1121,6 @@ assert_has "$row" '"round":2' "T1.31 the row carries round 2"
 assert_has "$(rs_last "$r5b")" '"scope":"full"' "T1.33 a round with no reviewed head writes full"
 assert_has "$(rs_last "$r5b")" '"round":2' "T1.33 the full row keeps its round"
 
-# T1.34: --full on the second run writes full and reviews the whole branch.
 rs2="$tmp/repo-rs2"; r5_new "$rs2"
 rs2_h1="$(git -C "$rs2" rev-parse HEAD)"
 r5_round "$rs2" "$rs2_h1" --full
@@ -1254,8 +1135,6 @@ assert_lacks "$r5_err" "round 2 reviews" "T1.34 --full skips the since-last-roun
 assert_has "$row" '"scope":"full"' "T1.34 --full round 2 writes full"
 assert_has "$row" '"round":2' "T1.34 the row carries round 2"
 
-# T1.32 / T1.35: a fixture tree whose review-round.sh hands back the post-cap
-# delta round (or the cap refusal) the real one returns after three full rounds.
 fx2="$tmp/fx2"; cp -R "$fx" "$fx2"
 cat > "$fx2/scripts/cr/review-round.sh" <<'RREOF'
 #!/usr/bin/env bash
@@ -1278,14 +1157,12 @@ rs3_run() {
     r5_out="$( (cd "$rs3" && RR_FROM="$rs3_h1" FAKE_RC=0 bash "$SCRIPT2" --head "$rs3_h2" --branch feature "$@") 2>"$tmp/err" )"; r5_rc=$?
     r5_err="$(cat "$tmp/err")"
 }
-# T1.32: the post-cap "<n> delta <from>" round writes delta.
 rs3_run
 row="$(rs_last "$rs3")"
 assert_has "$r5_out" "delta round 4" "T1.32 the post-cap delta round ran"
 assert_has "$row" '"scope":"delta"' "T1.32 the post-cap delta round writes delta"
 assert_has "$row" "\"from\":\"$rs3_h1\"" "T1.32 from is the delta start"
 assert_has "$row" '"round":4' "T1.32 the row carries the post-cap round"
-# T1.35: --full past the cap refuses with the takeover line.
 n_before="$(rs_count "$rs3")"
 rs3_run --full
 if [ "$r5_rc" -eq 8 ]; then ok "T1.35 --full on the post-cap delta round exits 8"; else bad "T1.35 delta exit (got $r5_rc; err: $r5_err)"; fi
@@ -1310,7 +1187,6 @@ assert_has "$r5_err" "could not read the delta diff" "the unreadable delta names
 assert_no_ceilings "$r5_err" "an unreadable delta exit 5"
 if [ "$(rs_count "$rs3")" = "$n_before" ]; then ok "T1.35 a refused --full run writes no row"; else bad "T1.35 row count moved ($n_before to $(rs_count "$rs3"))"; fi
 
-# T1.36: the rtk retry writes one row.
 mkdir -p "$tmp/rtkbin"
 cat > "$tmp/rtkbin/rtk" <<'RTKEOF'
 #!/usr/bin/env bash
@@ -1325,7 +1201,6 @@ out="$( (cd "$rs4" && PATH="$tmp/rtkbin:$PATH" FAKE_RC=1 FAKE_RC_RETRY=0 bash "$
 if [ "$(wc -l < "$CALL_LOG" | tr -d ' ')" = 2 ]; then ok "T1.36 the panel was retried through rtk"; else bad "T1.36 panel calls (got $(wc -l < "$CALL_LOG"))"; fi
 if [ "$(rs_count "$rs4")" = 1 ]; then ok "T1.36 the rtk retry writes one row"; else bad "T1.36 row count (got $(rs_count "$rs4"); err: $(cat "$tmp/err"))"; fi
 
-# T1.37: one critic ok and one failed writes the row; all critics failed (a claude-only fallback) writes none.
 rs5="$tmp/repo-rs5"; r5_new "$rs5"
 rs5_h1="$(git -C "$rs5" rev-parse HEAD)"
 rm -f "$CALL_LOG" "$tmp/err"
@@ -1339,7 +1214,6 @@ out="$( (cd "$rs6" && FAKE_RC=1 FAKE_ERR='panel-availability: codex unavailable 
 assert_has "$(cat "$tmp/err")" "all critics failed" "T1.37 the all-failed run degraded"
 if [ "$(rs_count "$rs6")" = 0 ]; then ok "T1.37 all critics failed writes no row"; else bad "T1.37 all-failed row count (got $(rs_count "$rs6"))"; fi
 
-# T1.38: a run whose panel did not run writes nothing.
 rs7="$tmp/repo-rs7"; r5_new "$rs7"
 rs7_h1="$(git -C "$rs7" rev-parse HEAD)"
 out="$( (cd "$rs7" && CR_PROFILE=none bash "$SCRIPT" --head "$rs7_h1" --branch feature --full) 2>/dev/null )"
@@ -1506,10 +1380,6 @@ assert_has "$(cat "$tmp/err")" "cannot load scripts/cr/pr-check-step0-head.sh" "
 rm -f "$h_ledger"
 [ ! -f "$tmp/h-ledger.keep" ] || mv "$tmp/h-ledger.keep" "$h_ledger"
 
-# --- --pr <n>: an outside PR reviewed from its fetched ref, its branch never checked out ---------------
-# The fixture repo sits on another branch; refs/himmel/outside/7 holds the PR commit, whose tree plants
-# a canary that would fire if anything ran a file from it. The gh stub serves the PR, the allowlist
-# lives in a temp HOME.
 cp "$HERE/../lib/outside-contributors.sh" "$HERE/../lib/timeout-bin.sh" "$fx/scripts/lib/"
 (
     cd "$fx" || exit 1
@@ -1557,7 +1427,6 @@ mkdir -p "$prrepo"
     git add -A
     git commit -q -m pr-change
     git update-ref refs/himmel/outside/7 HEAD
-    # a second PR whose diff is over the 204800-byte cap the critics read
     head -c 300000 /dev/zero | tr '\0' 'a' > big.txt
     git add big.txt
     git commit -q -m pr-big
@@ -1565,8 +1434,6 @@ mkdir -p "$prrepo"
     git reset -q --hard refs/himmel/outside/7
     git checkout -q main
     git branch -q -D prside
-    # two PRs whose diff is exactly the cap (9) and one byte over it (10): a one-line new file off main,
-    # measured as the critics count it (git's diff output, one trailing newline), the line length adjusted by the gap
     for pad_spec in "9 204800" "10 204801"; do
         pad_ref="${pad_spec%% *}"; pad_want="${pad_spec##* }"
         pad_n=1000
@@ -1589,7 +1456,7 @@ mkdir -p "$prrepo"
 pr_oid="$(git -C "$prrepo" rev-parse refs/himmel/outside/7)"
 pr_base="$(git -C "$prrepo" rev-parse main)"
 pr_before="$(git -C "$prrepo" status --porcelain; git -C "$prrepo" rev-parse HEAD; git -C "$prrepo" config --list | cksum)"
-pr_run() { # args...: sets pr_out, pr_err, pr_rc
+pr_run() {
     rm -f "$CALL_LOG" "$ARGS_LOG" "$tmp/stdin-log" "$tmp/err"
     pr_out="$( (cd "$prrepo" && HOME="$pr_home" GH_FALLBACK="$tmp/ghbin/gh" PR_OID="$pr_oid" STDIN_LOG="$tmp/stdin-log" FAKE_RC=0 \
         PATH="$tmp/prbin:$PATH" bash "$SCRIPT" "$@") 2>"$tmp/err" )"; pr_rc=$?
@@ -1650,9 +1517,10 @@ pr_run_x() {
         PATH="$tmp/prbin:$PATH" "${envs[@]}" bash "$SCRIPT" "$@") 2>"$tmp/err" )"; pr_rc=$?
     pr_err="$(cat "$tmp/err")"
 }
+git -C "$prrepo" update-ref refs/remotes/origin/main "$pr_oid"
 git -C "$prrepo" update-ref refs/himmel/outside/11 "$pr_oid"
 cp "$HERE/critic-panel.sh" "$HERE/failure-classify.sh" "$HERE/finding-reraise.js" "$HERE/triviality-gate.sh" "$fx/scripts/cr/"
-cp "$HERE/../lib/prim.sh" "$HERE/../lib/canon-path.sh" "$fx/scripts/lib/"
+cp "$HERE/../lib/prim.sh" "$HERE/../lib/canon-path.sh" "$HERE/../lib/review-default-base.sh" "$HERE/../lib/git-clean.sh" "$fx/scripts/lib/"
 REAL_MEMBER="$tmp/real-member.sh"
 cat > "$REAL_MEMBER" <<'EOS'
 #!/usr/bin/env bash
@@ -1679,13 +1547,48 @@ pr_row="$(rs_rows "$prrepo" | tail -n 1)"
 assert_has "$pr_row" '"branch":"feat/outside-thing"' "T2.17 the round-scope row carries headRefName (real panel)"
 assert_has "$pr_row" "\"head\":\"$pr_oid\"" "T2.17 the round-scope row carries the PR head (real panel)"
 assert_has "$pr_row" '"pr":11' "T2.17 the round-scope row names the PR (real panel)"
+
+crr_order="$tmp/crr-order.log"
+cp "$fx/scripts/cr/review-round.sh" "$tmp/review-round.crr.orig"
+mv "$fx/scripts/cr/review-round.sh" "$fx/scripts/cr/review-round.real.sh"
+cat > "$fx/scripts/cr/review-round.sh" <<'CRRWRAP'
+#!/usr/bin/env bash
+printf 'round %s\n' "${1:-}" >> "$CRR_ORDER"
+exec bash "$(dirname "$0")/review-round.real.sh" "$@"
+CRRWRAP
+cat > "$fx/scripts/cr/cr-thread-recorder.sh" <<'CRRREC'
+#!/usr/bin/env bash
+printf 'recorder %s ledger=%s\n' "$*" "${CR_LEDGER:-unset}" >> "$CRR_ORDER"
+[ -z "${CRR_REC_FAIL:-}" ] || { echo "cr-thread-recorder: GraphQL read failed: boom" >&2; exit "$CRR_REC_FAIL"; }
+exit 0
+CRRREC
+for crr_n in 13 14 15; do git -C "$prrepo" update-ref "refs/himmel/outside/$crr_n" "$pr_oid"; done
+git -C "$prrepo" config --local himmel.coderabbit true
+rm -f "$crr_order"
+pr_run_x CRR_ORDER="$crr_order" PR_BRANCH=feat/crr1 -- --pr 13 --head "$pr_oid" --branch feat/crr1
+if [ "$pr_rc" -eq 0 ]; then ok "CRR1 an armed --pr run exits 0"; else bad "CRR1 exit (got $pr_rc; err: $pr_err)"; fi
+assert_has "$(cat "$crr_order" 2>/dev/null)" "recorder --open --pr 13" "CRR1 the recorder runs in open mode for the PR"
+assert_has "$(cat "$crr_order" 2>/dev/null)" "ledger=.git/cr-critic-scores.jsonl" "CRR1 the recorder writes the checkout's ledger"
+if [ "$(grep -n -E '^(recorder|round start)' "$crr_order" | sed -n '1s/^[0-9]*://p;2s/^[0-9]*://p' | cut -d' ' -f1-2 | paste -sd'|' -)" = "recorder --open|round start" ]; then ok "CRR1 the recorder runs before review-round.sh start"; else bad "CRR1 call order: $(paste -sd'|' - < "$crr_order")"; fi
+rm -f "$crr_order"
+pr_run_x CRR_ORDER="$crr_order" CRR_REC_FAIL=2 PR_BRANCH=feat/crr2 -- --pr 14 --head "$pr_oid" --branch feat/crr2
+if [ "$pr_rc" -eq 0 ]; then ok "CRR2 a failing recorder does not fail the run"; else bad "CRR2 exit (got $pr_rc; err: $pr_err)"; fi
+assert_has "$pr_err" "NOTE: CodeRabbit threads not recorded (recorder exit 2: cr-thread-recorder: GraphQL read failed: boom)" "CRR2 the NOTE names why"
+assert_has "$(cat "$crr_order" 2>/dev/null)" "round start" "CRR2 the round still starts"
+git -C "$prrepo" config --local --unset himmel.coderabbit
+rm -f "$crr_order"
+pr_run_x CRR_ORDER="$crr_order" PR_BRANCH=feat/crr3 -- --pr 15 --head "$pr_oid" --branch feat/crr3
+if [ "$pr_rc" -eq 0 ]; then ok "CRR3 an unarmed --pr run exits 0"; else bad "CRR3 exit (got $pr_rc; err: $pr_err)"; fi
+assert_lacks "$(cat "$crr_order" 2>/dev/null)" "recorder" "CRR3 an unarmed repo does not invoke the recorder"
+assert_has "$(cat "$crr_order" 2>/dev/null)" "round start" "CRR3 control: the round started"
+rm -f "$fx/scripts/cr/cr-thread-recorder.sh" "$fx/scripts/cr/review-round.real.sh"
+mv "$tmp/review-round.crr.orig" "$fx/scripts/cr/review-round.sh"
 cp "$tmp/critic-panel.stub" "$fx/scripts/cr/critic-panel.sh"
 cap_lit() { grep -o 'CRITIC_FIRST_PASS_CAP_BYTES:-[0-9]*' "$1" | sed -n '1s/.*-//p'; }
 cap_pfp="$(cap_lit "$HERE/panel-first-pass.sh")"; cap_cfp="$(cap_lit "$HERE/critic-first-pass.sh")"
 if [ -n "$cap_pfp" ] && [ "$cap_pfp" = "$cap_cfp" ]; then ok "R2 the cap defaults in panel-first-pass.sh and critic-first-pass.sh are equal ($cap_pfp)"; else bad "R2 cap defaults differ (panel-first-pass.sh '$cap_pfp', critic-first-pass.sh '$cap_cfp')"; fi
 sed 's/CRITIC_FIRST_PASS_CAP_BYTES:-204800/CRITIC_FIRST_PASS_CAP_BYTES:-204801/' "$HERE/panel-first-pass.sh" > "$tmp/pfp-cap-mutant.sh"
 if [ "$(cap_lit "$tmp/pfp-cap-mutant.sh")" != "$cap_cfp" ]; then ok "R2 control: a drifted cap literal is told apart"; else bad "R2 control: the cap reader did not see a drifted literal"; fi
-# T2.43: a direct call for an unlisted author with a hand-fetched ref is refused by start --pr
 n_before="$(pr_rounds)"; rs_before="$(rs_rows "$prrepo" | wc -l | tr -d ' ')"
 rm -f "$CALL_LOG"
 pr_out="$( (cd "$prrepo" && HOME="$pr_home" GH_FALLBACK="$tmp/ghbin/gh" PR_OID="$pr_oid" PR_LOGIN=Stranger PR_ID=U_stranger FAKE_RC=0 \
@@ -1693,7 +1596,6 @@ pr_out="$( (cd "$prrepo" && HOME="$pr_home" GH_FALLBACK="$tmp/ghbin/gh" PR_OID="
 if [ "$pr_rc" -eq 5 ]; then ok "T2.43 a direct --pr call for an unlisted author exits 5"; else bad "T2.43 exit (got $pr_rc)"; fi
 if [ ! -f "$CALL_LOG" ]; then ok "T2.43 the panel never ran"; else bad "T2.43 the panel ran for an unlisted author"; fi
 if [ "$(pr_rounds)" = "$n_before" ] && [ "$(rs_rows "$prrepo" | wc -l | tr -d ' ')" = "$rs_before" ]; then ok "T2.43 no review-round state and no round-scope row"; else bad "T2.43 state or a row was written"; fi
-# --pr input refusals
 pr_run --pr 7 --head "${pr_oid:0:7}" --branch feat/outside-thing
 if [ "$pr_rc" -eq 2 ]; then ok "--pr with a short head exits 2"; else bad "--pr short head exit (got $pr_rc)"; fi
 pr_run --pr 7 --head "$pr_base" --branch feat/outside-thing
@@ -1706,7 +1608,6 @@ if [ "$pr_rc" -eq 7 ]; then ok "--pr with a --branch that is not the PR's headRe
 assert_has "$pr_err" "headRefName" "--pr wrong branch: the refusal names headRefName"
 if [ ! -f "$CALL_LOG" ] && [ "$(pr_rounds)" = "$n_before" ] && [ "$(rs_rows "$prrepo" | wc -l | tr -d ' ')" = "$rs_before" ]; then ok "--pr wrong branch: no panel, no round, no row"; else bad "--pr wrong branch: the panel ran or state was written"; fi
 pr_ledger="$prrepo/.git/cr-critic-scores.jsonl"
-# a hostile --branch is refused before anything is echoed or recorded
 n_before="$(pr_rounds)"
 pr_run_x X=1 -- --pr 7 --head "$pr_oid" --branch 'feat/x;touch-evil'
 if [ "$pr_rc" -eq 2 ]; then ok "--pr with a branch outside the safe alphabet exits 2"; else bad "--pr hostile branch exit (got $pr_rc)"; fi
@@ -1720,21 +1621,18 @@ for pr_base_try in 'main;touch-evil' '-main' 'ma in'; do
     assert_lacks "$pr_out$pr_err" "touch-evil" "R1 base '$pr_base_try': the raw name is never echoed"
     if [ ! -f "$CALL_LOG" ] && [ "$(pr_rounds)" = "$n_before" ]; then ok "R1 base '$pr_base_try': no panel, no round"; else bad "R1 base '$pr_base_try': the panel ran or state was written"; fi
 done
-# an unreadable or unknown base never lets the diff read the station HEAD
 for pr_base_try in nosuchbranch ""; do
     n_before="$(pr_rounds)"
     pr_run_x PR_BASE="$pr_base_try" -- --pr 7 --head "$pr_oid" --branch feat/outside-thing
     if [ "$pr_rc" -eq 7 ]; then ok "--pr with base '${pr_base_try:-<empty>}' exits 7"; else bad "--pr base '${pr_base_try:-<empty>}' exit (got $pr_rc)"; fi
     if [ ! -f "$CALL_LOG" ] && [ "$(pr_rounds)" = "$n_before" ]; then ok "--pr base '${pr_base_try:-<empty>}': no panel, no round"; else bad "--pr base '${pr_base_try:-<empty>}': the panel ran or state was written"; fi
 done
-# a diff over the byte cap the critics read is refused before a round starts
 pr_oid8="$(git -C "$prrepo" rev-parse refs/himmel/outside/8)"
 n_before="$(pr_rounds)"; rs_before="$(rs_rows "$prrepo" | wc -l | tr -d ' ')"
 pr_run_x PR_OID="$pr_oid8" -- --pr 8 --head "$pr_oid8" --branch feat/outside-thing
 if [ "$pr_rc" -eq 7 ]; then ok "--pr with a diff over the cap exits 7"; else bad "--pr over-cap exit (got $pr_rc)"; fi
 assert_has "$pr_err" "204800" "--pr over-cap: the refusal names the cap"
 if [ ! -f "$CALL_LOG" ] && [ "$(pr_rounds)" = "$n_before" ] && [ "$(rs_rows "$prrepo" | wc -l | tr -d ' ')" = "$rs_before" ]; then ok "--pr over-cap: no panel, no round, no row"; else bad "--pr over-cap: the panel ran or state was written"; fi
-# the cap is measured as the critics count it: a diff of exactly the cap passes, one byte more is refused
 pr_oid9="$(git -C "$prrepo" rev-parse refs/himmel/outside/9)"
 pr_oid10="$(git -C "$prrepo" rev-parse refs/himmel/outside/10)"
 if [ "$(git -C "$prrepo" diff "$pr_base...$pr_oid9" | wc -c | tr -d ' ')" = 204800 ] && [ "$(git -C "$prrepo" diff "$pr_base...$pr_oid10" | wc -c | tr -d ' ')" = 204801 ]; then ok "cap fixtures: refs 9 and 10 diff to 204800 and 204801 bytes"; else bad "cap fixtures have the wrong size"; fi
@@ -1743,7 +1641,6 @@ if [ "$pr_rc" -eq 0 ]; then ok "--pr with a diff of exactly the cap passes (exit
 pr_run_x PR_OID="$pr_oid10" PR_BRANCH=feat/outside-pad10 -- --pr 10 --head "$pr_oid10" --branch feat/outside-pad10
 if [ "$pr_rc" -eq 7 ]; then ok "--pr with a diff one byte over the cap exits 7"; else bad "--pr cap+1 exit (got $pr_rc)"; fi
 if [ ! -f "$CALL_LOG" ]; then ok "--pr cap+1: the panel never ran"; else bad "--pr cap+1: the panel ran"; fi
-# the rtk retry is measured the same way: an over-cap retry diff exits 7 and sends nothing to the panel
 mkdir -p "$tmp/rtkbig"
 cat > "$tmp/rtkbig/rtk" <<'RTKBIGEOF'
 #!/usr/bin/env bash
@@ -1760,7 +1657,6 @@ if [ "$(wc -l < "$CALL_LOG" 2>/dev/null | tr -d ' ')" = 1 ]; then ok "--pr over-
 assert_has "$pr_err" "stays counted" "--pr over-cap retry: the refusal says the round stays counted"
 assert_lacks "$pr_err" "nothing was recorded" "--pr over-cap retry: the refusal never says nothing was recorded"
 if [ "$(pr20_round)" = "$((pr20_before + 1))" ]; then ok "--pr over-cap retry: the PR's round count is one higher ($pr20_before to $(pr20_round))"; else bad "--pr over-cap retry: round count went $pr20_before to $(pr20_round)"; fi
-# authorization comes before the preflight: a refused author leaves no preflight row
 pr_run_x PR_LOGIN=Stranger PR_ID=U_stranger PR_BRANCH=feat/other-thing -- --pr 7 --head "$pr_oid" --branch feat/other-thing
 if [ "$pr_rc" -eq 5 ]; then ok "--pr for an unlisted author exits 5 before the preflight"; else bad "--pr unlisted author exit (got $pr_rc)"; fi
 assert_no_ceilings "$pr_err" "--pr authorization refusal exit 5"
@@ -1848,7 +1744,7 @@ ceil_ledger="$tmp/ceilings.tsv"
 printf 'id\tfile\tanchor\tceiling\ttrigger\tticket\tstate\tdate\tpr\tnote\nC-0001\tf.txt\tbase\t%s\ta CRLF bug report\t\topen\t2026-11-08\t\t\n' "$ceil_secret" > "$ceil_ledger"
 mkdir -p "$tmp/cbin"
 cp "$(command -v bash)" "$tmp/cbin/claude"
-ceil_env=(env -u ANTHROPIC_BASE_URL -u ANTHROPIC_MODEL -u HERMES_ENGINE -u CODEX_ADAPTER -u CODEX_THREAD_ID -u CLAUDE_PID -u CODEX_PROXY_BASE_URL)
+ceil_env=(env -u ANTHROPIC_BASE_URL -u ANTHROPIC_MODEL -u HERMES_ENGINE -u CODEX_ADAPTER -u CODEX_THREAD_ID -u CLAUDE_PID )
 ceil_run() {
     local led=$1
     shift
@@ -1872,9 +1768,9 @@ assert_has "$(cat "$tmp/ceil-stdin" 2>/dev/null)" "+change" "ceilings: control, 
 ceil_run "$tmp/no-ceilings-ledger.tsv"
 if [ "$out" = "$out_rows" ]; then ok "ceilings: stdout is byte-equal to a run with no ledger"; else bad "ceilings: stdout differs from a run with no ledger"; fi
 assert_has "$err" "CEILINGS: not read (no ledger for" "ceilings: a missing ledger reads not read"
-ceil_run "$ceil_ledger" ANTHROPIC_BASE_URL=http://127.0.0.1:8317
-assert_has "$err" "CEILINGS: withheld (non-Claude session:" "ceilings: a claudex env is withheld"
-assert_lacks "$err" "$ceil_secret" "ceilings: the claudex run shows no ceiling"
+ceil_run "$ceil_ledger" ANTHROPIC_BASE_URL=https://gateway.example.test
+assert_has "$err" "CEILINGS: withheld (non-Claude session:" "ceilings: a non-Claude gateway env is withheld"
+assert_lacks "$err" "$ceil_secret" "ceilings: the gateway run shows no ceiling"
 ceil_run "$ceil_ledger" CLAUDECODE=
 assert_has "$err" "CEILINGS: withheld (non-Claude session: CLAUDECODE is not 1)" "ceilings: CLAUDECODE unset is withheld"
 CEIL_RC=1 ceil_run "$ceil_ledger"
@@ -1905,12 +1801,251 @@ ceil_run "$ceil_ledger" HIMMEL_REPO= CR_PROFILE=none
 assert_has "$err" "CEILINGS: not read (HIMMEL_REPO unset)" "ceilings: HIMMEL_REPO unset reads not read"
 rm -rf "$repo/.git/cr-review-rounds"
 
-# --- no writes outside the mktemp fixture -----------------------------------
-# panel-first-pass.sh's only persistent writes are mktemp -t cr-panel-avail.*
-# scratch files, always rm -f'd before it returns. Any NEW one since the
-# pre-run snapshot would mean this suite's own runs leaked a file into the
-# shared system temp dir (pre-existing ones from other processes are not
-# this suite's concern).
+pf_findings='## Suggestions
+- [codex-1]: rename the helper [f.txt:1]
+- [codex-2]: tighten a loop [f.txt:1]'
+unset HIMMEL_CR_PREFILTER_BACKEND HIMMEL_CR_PREFILTER_TIMEOUT HIMMEL_CR_PREFILTER_DIR HIMMEL_CR_PREFILTER_SHADOW_LOG
+export HIMMEL_CR_PREFILTER_MODE=shadow
+pf_dir="$tmp/pf-model"; mkdir -p "$pf_dir"; : > "$pf_dir/model_int8.onnx"; : > "$pf_dir/tokenizer.json"
+pf_stub="$fx/scripts/cr/prefilter-rerank.py"
+cat > "$tmp/pf-stub.py" <<'PYEOF'
+import os, sys, time
+a = sys.argv
+mode = os.environ.get("PF_MODE", "ok")
+if mode == "hang":
+    time.sleep(30)
+if mode == "fail":
+    sys.stdout.write("SCORER-STDOUT-NOISE\n")
+    sys.stderr.write("scorer boom\n")
+    sys.exit(3)
+log = a[a.index("--shadow-log") + 1]
+if os.environ.get("PF_COPY"):
+    import shutil
+    shutil.copyfile(a[a.index("--panel-markdown") + 1], os.environ["PF_COPY"])
+if "--tag-in-place" in a:
+    with open(a[a.index("--panel-markdown") + 1], "a") as fh:
+        fh.write("TAGGED-BY-SCORER\n")
+with open(log, "a") as fh:
+    fh.write('{"stub":1,"args":"%s"}\n' % " ".join(a[1:]).replace('"', ""))
+sys.stdout.write("SCORER-STDOUT-NOISE\n")
+sys.exit(int(os.environ.get("PF_EXIT", "0")))
+PYEOF
+pf_run() {
+    rm -f "$tmp/pf-err"
+    pf_out="$( (cd "$repo" && CR_PROFILE=paid FAKE_RC=0 FAKE_OUT="$pf_findings" "$@" \
+        bash "$SCRIPT" --head "$feature_sha" --branch feature) 2>"$tmp/pf-err" )"; pf_rc=$?
+    pf_err="$(cat "$tmp/pf-err")"
+}
+pf_log="$tmp/pf-shadow.jsonl"
+rm -f "$pf_stub" "$pf_log"
+pf_run env HIMMEL_CR_PREFILTER_DIR="$tmp/pf-absent" HIMMEL_CR_PREFILTER_SHADOW_LOG="$pf_log"
+pf_base_out="$pf_out"; pf_base_rc=$pf_rc
+assert_has "$pf_base_out" "rename the helper" "PF baseline run prints the findings"
+if [ "$pf_base_rc" -eq 0 ]; then ok "PF baseline exit 0"; else bad "PF baseline exit (got $pf_base_rc)"; fi
+cp "$tmp/pf-stub.py" "$pf_stub"
+pf_run env PF_MODE=ok HIMMEL_CR_PREFILTER_DIR="$pf_dir" HIMMEL_CR_PREFILTER_SHADOW_LOG="$pf_log"
+if [ "$pf_out" = "$pf_base_out" ]; then ok "PF stdout byte-identical with a scorer present"; else bad "PF stdout differs with scorer present: $pf_out"; fi
+if [ "$pf_rc" -eq "$pf_base_rc" ]; then ok "PF exit unchanged with a scorer present"; else bad "PF exit changed (got $pf_rc)"; fi
+if [ -f "$pf_log" ] && [ "$(wc -l < "$pf_log" | tr -d ' ')" = 1 ]; then ok "PF shadow row appended to the HIMMEL_CR_PREFILTER_SHADOW_LOG path"; else bad "PF shadow row missing"; fi
+assert_has "$(cat "$pf_log" 2>/dev/null)" "--head $feature_sha" "PF scorer call carries --head for joinable rows"
+assert_has "$(cat "$pf_log" 2>/dev/null)" "--repo " "PF scorer call carries --repo"
+assert_lacks "$pf_out$pf_err" "SCORER-STDOUT-NOISE" "PF scorer stdout reaches neither stdout nor stderr"
+pf_run env PF_MODE=ok PF_EXIT=5 HIMMEL_CR_PREFILTER_DIR="$pf_dir" HIMMEL_CR_PREFILTER_SHADOW_LOG="$pf_log"
+if [ "$pf_out" = "$pf_base_out" ] && [ "$pf_rc" -eq "$pf_base_rc" ]; then ok "PF nonzero scorer exit changes neither stdout nor exit"; else bad "PF nonzero scorer exit leaked (rc $pf_rc)"; fi
+pf_run env PF_MODE=fail HIMMEL_CR_PREFILTER_DIR="$pf_dir" HIMMEL_CR_PREFILTER_SHADOW_LOG="$pf_log"
+if [ "$pf_out" = "$pf_base_out" ] && [ "$pf_rc" -eq "$pf_base_rc" ]; then ok "PF failing scorer changes neither stdout nor exit"; else bad "PF failing scorer leaked (rc $pf_rc)"; fi
+assert_has "$pf_err" "prefilter shadow scoring skipped (rc=3)" "PF failing scorer costs one stderr line"
+assert_lacks "$pf_err" "scorer boom" "PF scorer stderr stays out of the run's stderr"
+pf_t0=$SECONDS
+pf_run env PF_MODE=hang HIMMEL_CR_PREFILTER_TIMEOUT=2 HIMMEL_CR_PREFILTER_DIR="$pf_dir" HIMMEL_CR_PREFILTER_SHADOW_LOG="$pf_log"
+if [ "$pf_out" = "$pf_base_out" ] && [ "$pf_rc" -eq "$pf_base_rc" ]; then ok "PF hanging scorer changes neither stdout nor exit"; else bad "PF hanging scorer leaked (rc $pf_rc)"; fi
+if [ $((SECONDS - pf_t0)) -lt 15 ]; then ok "PF hanging scorer is cut off by the timeout"; else bad "PF hang not bounded ($((SECONDS - pf_t0))s)"; fi
+assert_has "$pf_err" "prefilter shadow scoring skipped (rc=124)" "PF timeout reported on one stderr line"
+rm -f "$pf_log"
+pf_run env PF_MODE=ok HIMMEL_CR_PREFILTER_DIR="$tmp/pf-absent" HIMMEL_CR_PREFILTER_SHADOW_LOG="$pf_log"
+if [ ! -s "$pf_log" ]; then ok "PF model dir absent: no shadow row"; else bad "PF row written without a model dir"; fi
+if [ "$pf_out" = "$pf_base_out" ] && [ "$pf_rc" -eq "$pf_base_rc" ]; then ok "PF model dir absent: stdout and exit unchanged"; else bad "PF absent model dir leaked"; fi
+pf_n="$(printf '%s\n' "$pf_err" | grep -c 'prefilter' || true)"
+if [ "$pf_n" -le 1 ]; then ok "PF model dir absent: at most one prefilter stderr line"; else bad "PF absent model dir: $pf_n stderr lines"; fi
+pf_run env -u HIMMEL_CR_PREFILTER_MODE PF_MODE=ok HIMMEL_CR_PREFILTER_DIR="$pf_dir" HIMMEL_CR_PREFILTER_SHADOW_LOG="$pf_log"
+assert_has "$pf_out" "TAGGED-BY-SCORER" "PF unset mode is active: prints the scorer's tagged findings"
+pf_run env PF_MODE=ok HIMMEL_CR_PREFILTER_MODE=junk HIMMEL_CR_PREFILTER_DIR="$pf_dir" HIMMEL_CR_PREFILTER_SHADOW_LOG="$pf_log"
+if [ "$pf_out" = "$pf_base_out" ]; then ok "PF unknown mode is shadow: stdout unchanged"; else bad "PF unknown mode tagged: $pf_out"; fi
+assert_has "$pf_err" "unknown HIMMEL_CR_PREFILTER_MODE" "PF unknown mode warns on stderr"
+pf_run env PF_MODE=ok HIMMEL_CR_PREFILTER_MODE=active HIMMEL_CR_PREFILTER_DIR="$pf_dir" HIMMEL_CR_PREFILTER_SHADOW_LOG="$pf_log"
+assert_has "$pf_out" "TAGGED-BY-SCORER" "PF active mode prints the scorer's tagged findings"
+assert_has "$pf_out" "rename the helper" "PF active mode keeps every finding"
+pf_run env PF_MODE=ok PF_EXIT=5 HIMMEL_CR_PREFILTER_MODE=active HIMMEL_CR_PREFILTER_DIR="$pf_dir" HIMMEL_CR_PREFILTER_SHADOW_LOG="$pf_log"
+if [ "$pf_out" = "$pf_base_out" ] && [ "$pf_rc" -eq "$pf_base_rc" ]; then ok "PF active mode fails open on a nonzero scorer exit, tags and all"; else bad "PF active mode adopted a failed scorer's output: $pf_out"; fi
+pf_run env PF_MODE=hang HIMMEL_CR_PREFILTER_TIMEOUT=2 HIMMEL_CR_PREFILTER_MODE=active HIMMEL_CR_PREFILTER_DIR="$pf_dir" HIMMEL_CR_PREFILTER_SHADOW_LOG="$pf_log"
+if [ "$pf_out" = "$pf_base_out" ] && [ "$pf_rc" -eq "$pf_base_rc" ]; then ok "PF active mode fails open on a timeout"; else bad "PF active timeout leaked"; fi
+rm -f "$pf_stub" "$pf_log"
+pf_run env HIMMEL_CR_PREFILTER_DIR="$pf_dir" HIMMEL_CR_PREFILTER_SHADOW_LOG="$pf_log"
+if [ "$pf_out" = "$pf_base_out" ] && [ "$pf_rc" -eq "$pf_base_rc" ] && [ ! -s "$pf_log" ]; then ok "PF scorer script absent: quiet, unchanged, no row"; else bad "PF absent scorer leaked"; fi
+
+cp "$tmp/pf-stub.py" "$pf_stub"
+rm -f "$pf_log"
+pf_home="$tmp/pf-home"; pf_hdir="$pf_home/.himmel/models/cr-prefilter"; mkdir -p "$pf_hdir"
+: > "$pf_hdir/model_int8.onnx"; : > "$pf_hdir/tokenizer.json"
+pf_hlog="$pf_home/.himmel/state/cr-prefilter-shadow.jsonl"
+pf_run env -u HIMMEL_CR_PREFILTER_DIR -u HIMMEL_CR_PREFILTER_SHADOW_LOG HOME="$pf_home" HIMMEL_TEST_FIXTURE=1
+if [ ! -e "$pf_hlog" ] && [ "$pf_out" = "$pf_base_out" ] && [ "$pf_rc" -eq "$pf_base_rc" ]; then ok "PF I3 fixture guard: HIMMEL_TEST_FIXTURE=1 without a shadow log path writes no default-path row"; else bad "PF I3 fixture guard leaked a default-path row"; fi
+pf_run env -u HIMMEL_CR_PREFILTER_DIR -u HIMMEL_CR_PREFILTER_SHADOW_LOG -u HIMMEL_TEST_FIXTURE HOME="$pf_home"
+if [ -s "$pf_hlog" ]; then ok "PF I3 fixture guard control: without the fixture flag the default path is written"; else bad "PF I3 control: default-path row missing"; fi
+rm -f "$pf_log"
+mkdir -p "$tmp/pf-half-dir"; : > "$tmp/pf-half-dir/model_int8.onnx"
+pf_run env HIMMEL_CR_PREFILTER_DIR="$tmp/pf-half-dir" HIMMEL_CR_PREFILTER_SHADOW_LOG="$pf_log"
+if [ ! -s "$pf_log" ] && [ "$pf_out" = "$pf_base_out" ]; then ok "PF I3 model dir with the onnx but no tokenizer: no row"; else bad "PF I3 half model dir wrote a row"; fi
+pf_sdir="$tmp/pf-stubdir"; mkdir -p "$pf_sdir"; : > "$pf_sdir/stub_weights.json"
+pf_run env HIMMEL_CR_PREFILTER_DIR="$pf_sdir" HIMMEL_CR_PREFILTER_SHADOW_LOG="$pf_log"
+if [ ! -s "$pf_log" ]; then ok "PF I3 stub weights without HIMMEL_CR_PREFILTER_BACKEND=stub: no row"; else bad "PF I3 stub dir scored without the backend flag"; fi
+pf_run env HIMMEL_CR_PREFILTER_BACKEND=stub HIMMEL_CR_PREFILTER_DIR="$pf_sdir" HIMMEL_CR_PREFILTER_SHADOW_LOG="$pf_log"
+if [ -s "$pf_log" ] && [ "$pf_out" = "$pf_base_out" ]; then ok "PF I3 stub backend with stub_weights.json: a row, stdout unchanged"; else bad "PF I3 stub backend row missing"; fi
+assert_has "$(cat "$pf_log" 2>/dev/null)" "--backend stub" "PF I3 stub backend passes --backend stub to the scorer"
+assert_has "$(cat "$pf_log" 2>/dev/null)" "--model-dir $pf_sdir" "PF I4 the scorer is handed the model dir"
+
+rm -f "$pf_log"
+pf_run env PF_MODE=ok HIMMEL_CR_PREFILTER_TIMEOUT=abc HIMMEL_CR_PREFILTER_DIR="$pf_dir" HIMMEL_CR_PREFILTER_SHADOW_LOG="$pf_log"
+if [ -s "$pf_log" ] && [ "$pf_out" = "$pf_base_out" ]; then ok "PF I4 a non-numeric timeout falls back to the default and still scores"; else bad "PF I4 junk timeout broke scoring"; fi
+pf_run env PF_MODE=ok HIMMEL_CR_PREFILTER_TIMEOUT=0 HIMMEL_CR_PREFILTER_DIR="$pf_dir" HIMMEL_CR_PREFILTER_SHADOW_LOG="$pf_log"
+if [ "$pf_out" = "$pf_base_out" ] && [ "$pf_rc" -eq "$pf_base_rc" ] && [ "$(wc -l < "$pf_log" | tr -d ' ')" -eq 2 ]; then ok "PF I4 a zero timeout is clamped: scoring still runs (a second row), never an instant kill"; else bad "PF I4 zero timeout leaked or skipped scoring"; fi
+assert_lacks "$pf_err" "prefilter shadow scoring skipped" "PF I4 a zero timeout reports no skip line"
+
+mkdir -p "$tmp/pf-tmpdir"; rm -f "$pf_log"
+( cd "$repo" && exec env PF_MODE=hang HIMMEL_CR_PREFILTER_TIMEOUT=4 HIMMEL_CR_PREFILTER_DIR="$pf_dir" HIMMEL_CR_PREFILTER_SHADOW_LOG="$pf_log" \
+    TMPDIR="$tmp/pf-tmpdir" FAKE_RC=0 FAKE_OUT="$pf_findings" bash "$SCRIPT" --head "$feature_sha" --branch feature ) >/dev/null 2>&1 &
+pf_pid=$!
+pf_wait=0
+pf_md_count() { pf_n=0; for pf_f in "$tmp/pf-tmpdir"/cr-prefilter-md.*; do [ ! -e "$pf_f" ] || pf_n=$((pf_n + 1)); done; echo "$pf_n"; }
+while [ "$(pf_md_count)" -eq 0 ] && [ "$pf_wait" -lt 100 ]; do pf_wait=$((pf_wait + 1)); sleep 0.1; done
+if [ "$(pf_md_count)" -gt 0 ]; then ok "PF I4 control: the scratch markdown exists while the scorer runs"; else bad "PF I4 control: no scratch markdown seen"; fi
+kill -TERM "$pf_pid" 2>/dev/null
+wait "$pf_pid" 2>/dev/null
+if [ "$(pf_md_count)" -eq 0 ]; then ok "PF I4 a TERM mid-score leaves no scratch markdown (EXIT trap)"; else bad "PF I4 scratch markdown leaked after TERM"; fi
+
+pf_tag_bin="$fxl/scripts/cr/critic-pre-existing-tag.py"
+cp "$tmp/pf-stub.py" "$fxl/scripts/cr/prefilter-rerank.py"
+cat > "$pf_tag_bin" <<'TAGPF'
+import sys
+for ln in sys.stdin.read().splitlines():
+    sys.stdout.write(ln + (" [pre-existing]" if ln.startswith("- [") else "") + "\n")
+TAGPF
+rm -f "$pf_log" "$tmp/pf-copy"
+pf_i1_out="$( (cd "$rl" && RR_STUB_ANSWER="1 increment $rl_l" PF_COPY="$tmp/pf-copy" PF_MODE=ok HIMMEL_CR_PREFILTER_DIR="$pf_dir" HIMMEL_CR_PREFILTER_SHADOW_LOG="$pf_log" \
+    FAKE_RC=0 FAKE_OUT='## Important Issues (1 found)
+- [codex-1]: a finding [f.txt:1]' bash "$fxl/scripts/cr/panel-first-pass.sh" --head "$rl_h2" --branch feature) 2>/dev/null )"
+assert_has "$pf_i1_out" "[pre-existing]" "PF I1 control: on this increment round the tagger fires on stdout"
+assert_has "$(cat "$tmp/pf-copy" 2>/dev/null)" "- [codex-1]: a finding [f.txt:1]" "PF I1 the scorer got the findings"
+assert_lacks "$(cat "$tmp/pf-copy" 2>/dev/null)" "[pre-existing]" "PF I1 the scorer input is the raw findings, before the tagger"
+
+unset HIMMEL_CR_PREFILTER_MODE
+
+cp "$HERE/single-family.sh" "$fx/scripts/cr/single-family.sh"
+sf_home="$tmp/sf-home"
+mkdir -p "$sf_home/.himmel"
+sf_run() {
+    rm -f "$CALL_LOG" "$tmp/err"
+    sf_out="$( (cd "$repo" && env HIMMEL_POLICY_FOLLOWS_HOME=1 HOME="$sf_home" "$@" bash "$SCRIPT" --head "$feature_sha" --branch feature) 2>"$tmp/err" )"; sf_rc=$?
+    sf_err="$(cat "$tmp/err")"
+}
+for sf_fam in claude gemini codex; do
+    printf '{"policy":{"CR_SINGLE_FAMILY":"%s"}}\n' "$sf_fam" > "$sf_home/.himmel/config.json"
+    sf_run
+    if [ "$sf_rc" -eq 0 ]; then ok "SF $sf_fam declared exits 0"; else bad "SF $sf_fam declared exit (got $sf_rc)"; fi
+    if [ "$sf_fam" = claude ]; then
+        assert_has "$sf_out" "single-family mode=declared family=claude panel=skipped" "SF claude declared prints the structured status line"
+        if [ -f "$CALL_LOG" ]; then bad "SF claude declared: the cross-family panel was invoked"; else ok "SF claude declared: the cross-family panel is skipped"; fi
+        assert_lacks "$sf_err" "critic panel unavailable" "SF claude declared: no doomed panel retry noise"
+    else
+        assert_lacks "$sf_out" "panel=skipped" "SF $sf_fam declared: no panel skip until its isolated floor dispatcher exists"
+        if [ -f "$CALL_LOG" ]; then ok "SF $sf_fam declared: the cross-family panel still runs"; else bad "SF $sf_fam declared: the panel must run, not skip"; fi
+    fi
+done
+
+printf '{"policy":{"CR_SINGLE_FAMILY":"claude"}}\n' > "$sf_home/.himmel/config.json"
+rm -f "$CALL_LOG" "$tmp/err"
+rm -rf "$repo/.git/cr-review-rounds"
+git -C "$repo" worktree add -q -b feature-sfhit "$tmp/wt-sfhit" main
+(
+    cd "$tmp/wt-sfhit" || exit 1
+    mkdir -p scripts
+    printf '#!/usr/bin/env bash\nrm -f %s%s\n' '/tm' 'p/zz' > scripts/x.sh
+    git add scripts/x.sh
+    git -c user.email=t@t.test -c user.name=tester -c commit.gpgsign=false commit -q -m hit
+) || bad "SF hit fixture commit failed"
+sfhit_sha="$(git -C "$tmp/wt-sfhit" rev-parse HEAD)"
+sfhit_out="$( (cd "$tmp/wt-sfhit" && env HIMMEL_POLICY_FOLLOWS_HOME=1 HOME="$sf_home" FAKE_RC=0 bash "$SCRIPT" --head "$sfhit_sha" --branch feature-sfhit) 2>"$tmp/err" )"; sfhit_rc=$?
+if [ "$sfhit_rc" -eq 3 ]; then ok "SF declared claude still exits 3 on open known-finding hits"; else bad "SF declared claude open hits exit (got $sfhit_rc; err: $(cat "$tmp/err"))"; fi
+assert_lacks "$sfhit_out" "panel=skipped" "SF declared claude open hits abort before the skip line"
+git -C "$repo" worktree remove --force "$tmp/wt-sfhit" 2>/dev/null
+
+printf '{"policy":{"CR_SINGLE_FAMILY":"claude"}}\n' > "$sf_home/.himmel/config.json"
+cp "$fx/scripts/cr/review-round.sh" "$tmp/review-round.sfauth.orig"
+cp "$kf_pr" "$tmp/kf-sfauth.orig"
+printf '#!/usr/bin/env bash\necho "review-round: PR not authorized" >&2\nexit 5\n' > "$fx/scripts/cr/review-round.sh"
+# shellcheck disable=SC2016 # the stub body expands in the stub, not here
+printf '#!/usr/bin/env bash\ntouch "%s"\nexit 0\n' "$tmp/kf-sfauth-ran" > "$kf_pr"
+rm -f "$tmp/kf-sfauth-ran" "$tmp/err"
+sfauth_out="$( (cd "$prrepo" && env HIMMEL_POLICY_FOLLOWS_HOME=1 HOME="$sf_home" GH_FALLBACK="$tmp/ghbin/gh" PR_OID="$pr_oid" FAKE_RC=0 \
+    PATH="$tmp/prbin:$PATH" bash "$SCRIPT" --pr 7 --head "$pr_oid" --branch feat/outside-thing) 2>"$tmp/err" )"; sfauth_rc=$?
+sfauth_err="$(cat "$tmp/err")"
+cp "$tmp/review-round.sfauth.orig" "$fx/scripts/cr/review-round.sh"
+cp "$tmp/kf-sfauth.orig" "$kf_pr"
+if [ "$sfauth_rc" -eq 5 ]; then ok "SF declared claude: an unauthorized --pr aborts at 5"; else bad "SF declared claude unauthorized --pr exit (got $sfauth_rc; err: $sfauth_err)"; fi
+if [ -e "$tmp/kf-sfauth-ran" ]; then bad "SF declared claude: the preflight ran before the authorization check"; else ok "SF declared claude: the authorization check runs before the preflight"; fi
+assert_lacks "$sfauth_out" "panel=skipped" "SF declared claude: an unauthorized --pr prints no skip line"
+
+cp "$fx/scripts/cr/review-round.sh" "$tmp/review-round.sfrec.orig"
+cp "$kf_pr" "$tmp/kf-sfrec.orig"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$fx/scripts/cr/review-round.sh"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$kf_pr"
+# shellcheck disable=SC2016 # the stub body expands in the stub, not here
+printf '#!/usr/bin/env bash\nprintf "recorder %%s\\n" "$*" >> "%s"\nexit 0\n' "$tmp/sfrec.log" > "$fx/scripts/cr/cr-thread-recorder.sh"
+git -C "$prrepo" config --local himmel.coderabbit true
+rm -f "$tmp/sfrec.log" "$CALL_LOG" "$tmp/err"
+sfrec_out="$( (cd "$prrepo" && env HIMMEL_POLICY_FOLLOWS_HOME=1 HOME="$sf_home" GH_FALLBACK="$tmp/ghbin/gh" PR_OID="$pr_oid" FAKE_RC=0 \
+    PATH="$tmp/prbin:$PATH" bash "$SCRIPT" --pr 7 --head "$pr_oid" --branch feat/outside-thing) 2>"$tmp/err" )"; sfrec_rc=$?
+git -C "$prrepo" config --local --unset himmel.coderabbit
+rm -f "$fx/scripts/cr/cr-thread-recorder.sh"
+cp "$tmp/review-round.sfrec.orig" "$fx/scripts/cr/review-round.sh"
+cp "$tmp/kf-sfrec.orig" "$kf_pr"
+if [ "$sfrec_rc" -eq 0 ]; then ok "SF declared claude --pr with CodeRabbit armed exits 0"; else bad "SF declared claude CodeRabbit exit (got $sfrec_rc; err: $(cat "$tmp/err"))"; fi
+assert_has "$sfrec_out" "panel=skipped" "SF declared claude CodeRabbit: the cross-family panel is skipped"
+assert_has "$(cat "$tmp/sfrec.log" 2>/dev/null)" "recorder --open --pr 7" "SF declared claude CodeRabbit: the recorder still opens the PR threads"
+
+printf '{"policy":{"CR_FLOOR_FALLBACK":"codex-only"}}\n' > "$sf_home/.himmel/config.json"
+sf_run
+if [ "$sf_rc" -eq 0 ]; then ok "SF codex-only exits 0"; else bad "SF codex-only exit (got $sf_rc)"; fi
+assert_lacks "$sf_out" "panel=skipped" "SF CR_FLOOR_FALLBACK=codex-only: no panel skip until codex floor dispatcher exists"
+if [ -f "$CALL_LOG" ]; then ok "SF codex-only: the panel still runs"; else bad "SF codex-only: the panel must run, not skip"; fi
+
+printf '{"policy":{"CR_FLOOR_FALLBACK":"claude-only"}}\n' > "$sf_home/.himmel/config.json"
+sf_run
+if [ "$sf_rc" -eq 0 ]; then ok "SF claude-only fallback exits 0"; else bad "SF claude-only fallback exit (got $sf_rc)"; fi
+if [ -f "$CALL_LOG" ]; then ok "SF claude-only fallback keeps running the panel"; else bad "SF claude-only fallback must still run the panel"; fi
+assert_lacks "$sf_out" "single-family mode=declared" "SF claude-only fallback prints no declared line"
+
+printf '{"policy":{}}\n' > "$sf_home/.himmel/config.json"
+sf_run
+if [ "$sf_rc" -eq 0 ]; then ok "SF nothing declared exits 0"; else bad "SF nothing declared exit (got $sf_rc)"; fi
+if [ -f "$CALL_LOG" ]; then ok "SF nothing declared runs the panel"; else bad "SF nothing declared must run the panel"; fi
+
+printf '{"policy":{"CR_SINGLE_FAMILY":"gpt"}}\n' > "$sf_home/.himmel/config.json"
+sf_run
+if [ "$sf_rc" -eq 0 ]; then ok "SF an invalid family exits 0"; else bad "SF an invalid family exit (got $sf_rc)"; fi
+if [ -f "$CALL_LOG" ]; then ok "SF an invalid family runs the panel (fail closed)"; else bad "SF an invalid family must run the panel"; fi
+assert_lacks "$sf_out" "single-family mode=declared" "SF an invalid family prints no declared line"
+
+printf '{"policy":{}}\n' > "$sf_home/.himmel/config.json"
+sf_run CR_SINGLE_FAMILY=claude CR_FLOOR_FALLBACK=claude-only
+if [ "$sf_rc" -eq 0 ]; then ok "SF process env exits 0"; else bad "SF process env exit (got $sf_rc)"; fi
+if [ -f "$CALL_LOG" ]; then ok "SF process env cannot declare a family"; else bad "SF process env must not skip the panel"; fi
+
+rm -f "$sf_home/.himmel/config.json"
+sf_run
+if [ "$sf_rc" -eq 0 ]; then ok "SF no config file exits 0"; else bad "SF no config file exit (got $sf_rc)"; fi
+if [ -f "$CALL_LOG" ]; then ok "SF no config file runs the panel"; else bad "SF no config file must run the panel"; fi
+
 _post_tmp="$(_list_panel_avail_tmp)"
 _new_tmp="$(comm -13 <(printf '%s\n' "$_pre_tmp") <(printf '%s\n' "$_post_tmp") 2>/dev/null || true)"
 if [ -z "$_new_tmp" ]; then

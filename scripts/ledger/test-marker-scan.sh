@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
-# test-marker-scan.sh - tests for scripts/one-shot/no-markers.sh on a throwaway
-# repo. The marker token is built at runtime ($TOK), so this file carries none.
-#   the scan passes when only a fixture path carries a marker, fails naming each
-#   other file, and skips a path listed in scripts/ledger/held-paths.txt;
-#   --removed passes when the net count equals the draft rows and fails otherwise.
+# test-marker-scan.sh - tests for scripts/one-shot/no-markers.sh on a throwaway repo (the marker token is built at runtime).
+# The scan passes when only a fixture path carries a marker, fails naming each other file, skips held-paths.txt entries;
+# --removed passes when the net count equals the draft rows and fails otherwise.
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 TOOL="$HERE/../one-shot/no-markers.sh"
@@ -19,15 +17,19 @@ R="$W/repo"
 mkdir -p "$R/scripts/lint" "$R/scripts/one-shot" "$R/scripts/ledger" "$R/scripts/fixtures"
 git -C "$R" init -q; git -C "$R" config user.email t@t; git -C "$R" config user.name t; git -C "$R" config commit.gpgsign false
 cp "$HERE/../lint/ticket-refs.awk" "$HERE/../lint/ticket-ref-allow.tsv" "$R/scripts/lint/"
+printf 'K2\t^scripts/fixtures/\t\tinput a test reads verbatim\n' >> "$R/scripts/lint/ticket-ref-allow.tsv"
+printf 'vendor\t^scripts/vendored/\t\tinput a test reads verbatim\n' >> "$R/scripts/lint/ticket-ref-allow.tsv"
+mkdir -p "$R/scripts/vendored"
 cp "$TOOL" "$R/scripts/one-shot/"
 printf 'echo a\n' > "$R/scripts/a.sh"
 printf '# %s fixture input\n' "$TOK" > "$R/scripts/fixtures/x.sh"
+printf '# %s vendor input\n' "$TOK" > "$R/scripts/vendored/y.sh"
 git -C "$R" add -A; git -C "$R" commit -q --no-verify -m base
 run() { OUT="$(cd "$R" && bash scripts/one-shot/no-markers.sh "$@" 2>&1)"; RC=$?; }
 has() { case "$OUT" in *"$1"*) return 0 ;; *) return 1 ;; esac; }
 
 run
-if [ "$RC" -eq 0 ]; then pass "the scan passes when only a fixture carries a marker"; else fail "clean -> rc=$RC: $OUT"; fi
+if [ "$RC" -eq 0 ]; then pass "the scan passes when only a fixture and a vendor tree carry a marker"; else fail "clean -> rc=$RC: $OUT"; fi
 printf 'echo a\n# %s a ceiling, upgrade later\n# %s another, upgrade later\n' "$TOK" "$(printf '%s' "$TOK" | tr '[:lower:]' '[:upper:]')" > "$R/scripts/a.sh"
 printf 'echo b # %s held\n' "$TOK" > "$R/scripts/b.sh"
 git -C "$R" add -A; git -C "$R" commit -q --no-verify -m markers

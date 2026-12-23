@@ -37,12 +37,6 @@ MERGE_REF=0
 if [ "${1:-}" = "--merge-ref" ]; then MERGE_REF=1; shift; fi
 
 BASE="${1:-${COMMIT_RANGE_BASE:-}}"
-# --merge-ref: CI lints refs/pull/N/merge, the merge of the CURRENT
-# base tip and the PR head. pull_request.base.sha is the tip when the PR was
-# OPENED, so <base.sha>..HEAD also holds every commit main gained since (a bot's
-# ticketless bump), none of them the PR's. The merge commit's first parent is
-# the base tip it was merged onto: <HEAD^1>..HEAD is exactly the PR's own
-# commits. A non-merge HEAD keeps the given base (never narrower than before).
 if [ "$MERGE_REF" -eq 1 ] && git rev-parse --verify --quiet 'HEAD^2' >/dev/null 2>&1; then
   BASE="$(git rev-parse 'HEAD^1')"
 fi
@@ -57,16 +51,6 @@ if ! git rev-parse --verify --quiet "$BASE" >/dev/null 2>&1; then
   exit 2
 fi
 
-# Fail CLOSED if the range can't be walked. `rev-parse --verify` above accepts a
-# well-formed-but-nonexistent full SHA on some git versions, so a bad base would
-# otherwise reach here and `rev-list` would error — DON'T swallow it to an empty
-# "nothing to lint" pass. A genuinely empty range (base == HEAD) exits rev-list 0
-# with no output and is handled below.
-# --no-merges: the hook's merge exemption is live-MERGE_HEAD
-# only, so a HISTORICAL merge commit in the range would be validated as an
-# ordinary message and fail. Parent count is the unfakeable merge signal — a
-# message SHAPED like a merge still has one parent and is still validated —
-# so skipping real merges here keeps the r2 anti-spoof hardening intact.
 if ! commits="$(git rev-list --no-merges "$BASE..HEAD" 2>/dev/null)"; then
   echo "ERR commit-range: cannot walk range $BASE..HEAD (unresolvable base?)" >&2
   exit 2
@@ -76,11 +60,6 @@ if [ -z "$commits" ]; then
   exit 0
 fi
 
-# HIMMEL is a private Jira, so only internal committers (the
-# allowlist in scripts/ci/ticket-id-internal-authors.txt) must cite an ID. An
-# external PR author skips ONLY the ticket-ID requirement (--ticket-optional
-# makes check-commit-msg.sh return after the conventional-shape check); an empty
-# or unlisted-data login keeps it required.
 # shellcheck source=scripts/lib/ticket-id-internal.sh
 . "$SCRIPT_DIR/../lib/ticket-id-internal.sh"
 ticket_args=()

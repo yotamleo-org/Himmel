@@ -1,8 +1,6 @@
 // scripts/telegram/flow-run-ledger.test.ts
 // Flow-run ledger tests. Hermetic: temp dirs only, no real HOME.
 import { afterEach, beforeEach, expect, test } from "bun:test";
-// BASH_BIN, never a bare "bash": on Windows the spawning process resolves it
-// through PATH straight to the System32 WSL stub.
 import { BASH_BIN } from "./run";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -27,11 +25,6 @@ let tmp: string;
 beforeEach(() => { tmp = mkdtempSync(join(tmpdir(), "flow-run-ledger-")); });
 afterEach(() => { rmSync(tmp, { recursive: true, force: true }); });
 
-// Prerequisite for every BASH_LIB shell-out below: can BASH_BIN run at all? A
-// genuinely missing/broken bash (e.g. the Windows System32 WSL stub)
-// is a bun SKIP, never a silent pass, checked separately
-// from each shell-out it gates so a real bash-side failure still fails loudly
-// instead of being swallowed into a no-op.
 const BASH_RUNS = Bun.spawnSync([BASH_BIN, "-c", "exit 0"], { stdout: "pipe", stderr: "pipe" }).exitCode === 0;
 if (!BASH_RUNS) {
   console.warn(`[flow-run-ledger.test] SKIP all bash-shell-out cases: BASH_BIN=${BASH_BIN} cannot even run "-c exit 0" — not a Git-Bash-compatible shell on this machine.`);
@@ -116,8 +109,6 @@ test.skipIf(!BASH_RUNS)("byte-identical bash<->TS start serialization, including
   for (const { args, row } of cases) {
     const tsLine = serializeFlowRunStart(row);
     const r = Bun.spawnSync([BASH_BIN, BASH_LIB, "--emit-start", ...args], { stdout: "pipe", stderr: "pipe" });
-    // BASH_RUNS already proved this bash can execute; a nonzero --emit-start
-    // here is a real serializer failure, not an environment gap. Fail it.
     expect(r.exitCode, `bash --emit-start rc=${r.exitCode} (stderr=${r.stderr.toString().trim()})`).toBe(0);
     expect(r.stdout.toString().trimEnd()).toBe(tsLine);
   }
@@ -147,8 +138,6 @@ test.skipIf(!BASH_RUNS)("byte-identical bash<->TS end serialization, including u
   for (const { args, row } of cases) {
     const tsLine = serializeFlowRunEnd(row);
     const r = Bun.spawnSync([BASH_BIN, BASH_LIB, "--emit-end", ...args], { stdout: "pipe", stderr: "pipe" });
-    // BASH_RUNS already proved this bash can execute; a nonzero --emit-end
-    // here is a real serializer failure, not an environment gap. Fail it.
     expect(r.exitCode, `bash --emit-end rc=${r.exitCode} (stderr=${r.stderr.toString().trim()})`).toBe(0);
     expect(r.stdout.toString().trimEnd()).toBe(tsLine);
   }
@@ -160,22 +149,14 @@ test.skipIf(!BASH_RUNS)("bash --append-start: run_id is minutes-compact and host
     [BASH_BIN, BASH_LIB, "--append-start", "pipeline-harvest", "2026-07-11T03:00:04+03:00", "", "claude", "opus", "", "", "4821"],
     { stdout: "pipe", stderr: "pipe", env: { ...process.env, HIMMEL_FLOW_RUNS_LEDGER: ledger } },
   );
-  // BASH_RUNS already proved this bash can execute; a nonzero --append-start
-  // here is a real failure, not an environment gap. Fail it.
   expect(r.exitCode, `bash --append-start rc=${r.exitCode} (stderr=${r.stderr.toString().trim()})`).toBe(0);
-  // run_id grain is MINUTES (design §1.2: <flow>-YYYYMMDDTHHMM-<pid>).
   expect(r.stdout.toString().trimEnd()).toBe("pipeline-harvest-20260711T0300-4821");
   const row = JSON.parse(readFileSync(ledger, "utf8").trimEnd());
   expect(row.run_id).toBe("pipeline-harvest-20260711T0300-4821");
-  // The append CLI defaults an empty host (so runner emitters never bake a
-  // fire-time hostname subshell into generated runner text).
   expect(typeof row.host).toBe("string");
   expect(row.host!.length).toBeGreaterThan(0);
 });
 
-// appendFlowRun quarantines a write that would reach the
-// PRODUCTION ledger from inside a shell-suite run with no explicit redirect.
-// Mirrors the bash twin's cases in scripts/lib/test-flow-run-ledger-path.sh.
 function withEnv<T>(patch: Record<string, string | undefined>, fn: () => T): T {
   const saved: Record<string, string | undefined> = {};
   for (const k of Object.keys(patch)) {
@@ -266,14 +247,10 @@ test("classifier: required marker absent (blocked/parked worker, rc 0) -> parked
   const p = join(tmp, "run.log");
   writeFileSync(p, "[fired]\n**Cadence worker blocked:** needs permission approval\n");
   expect(classifyOutcome(0, p, undefined, "PIPELINE-WORKER-DONE")).toBe("parked");
-  // A mention of the marker inside prose is NOT the bare terminal line.
   writeFileSync(p, "I would print PIPELINE-WORKER-DONE if it were complete\n");
   expect(classifyOutcome(0, p, undefined, "PIPELINE-WORKER-DONE")).toBe("parked");
-  // Missing log + required marker -> no evidence of completion -> parked.
   expect(classifyOutcome(0, join(tmp, "missing.log"), undefined, "PIPELINE-WORKER-DONE")).toBe("parked");
-  // An invalid extra regex must not short-circuit the marker check (coderabbit #1762).
   expect(classifyOutcome(0, p, "[", "PIPELINE-WORKER-DONE")).toBe("parked");
-  // Non-zero rc still wins as error; no marker requirement -> unchanged complete.
   expect(classifyOutcome(1, p, undefined, "PIPELINE-WORKER-DONE")).toBe("error");
   expect(classifyOutcome(0, p)).toBe("complete");
 });
@@ -282,8 +259,6 @@ test.skipIf(!BASH_RUNS)("bash classifier mirrors the required-marker cases", () 
   const p = join(tmp, "run.log").replaceAll("\\", "/");
   writeFileSync(p, "[fired]\nblocked on a prompt\n");
   const parked = Bun.spawnSync([BASH_BIN, BASH_LIB, "--classify", "0", p, "", "PIPELINE-WORKER-DONE"], { stdout: "pipe", stderr: "pipe" });
-  // BASH_RUNS already proved this bash can execute; a nonzero --classify
-  // here is a real classifier failure, not an environment gap. Fail it.
   expect(parked.exitCode, `bash --classify rc=${parked.exitCode}`).toBe(0);
   expect(parked.stdout.toString().trim()).toBe("parked");
   writeFileSync(p, "done\r\nPIPELINE-WORKER-DONE\r\n");
@@ -296,8 +271,6 @@ test.skipIf(!BASH_RUNS)("bash classifier mirrors TS classifier cases", () => {
   const p = join(tmp, "run.log").replaceAll("\\", "/");
   writeFileSync(p, "ok\nBackground tasks still running: terminating\n");
   const r = Bun.spawnSync([BASH_BIN, BASH_LIB, "--classify", "0", p], { stdout: "pipe", stderr: "pipe" });
-  // BASH_RUNS already proved this bash can execute; a nonzero --classify
-  // here is a real classifier failure, not an environment gap. Fail it.
   expect(r.exitCode, `bash --classify rc=${r.exitCode} (stderr=${r.stderr.toString().trim()})`).toBe(0);
   expect(r.stdout.toString().trim()).toBe("truncated");
 });

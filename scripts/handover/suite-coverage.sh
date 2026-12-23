@@ -36,9 +36,6 @@ if [ $# -gt 0 ] || [ ! -r "$runner" ] || [ "${#suites[@]}" -eq 0 ]; then
   exit 2
 fi
 
-# table <VAR> — the body of the runner's `VAR="…"` block, entries one per line.
-# Exit 1 when the block opens but never closes: an unterminated table swallows
-# the rest of the runner, so it is unparseable, not merely long.
 table() { awk -v v="$1" '$0 == v "=\"" {on=1; next} on && $0 == "\"" {closed=1; exit} on; END {exit on && !closed}' "$runner"; }
 if ! skip_list="$(table SKIP_LIST)" || ! tier_list="$(table SUITE_TIER_DEFAULT)"; then
   echo "suite-coverage.sh: $runner has an unterminated SKIP_LIST / SUITE_TIER_DEFAULT table — not a run-shell-tests.sh this helper understands" >&2
@@ -50,18 +47,6 @@ if [ -z "$skip_list" ] || [ -z "$tier_list" ]; then
   exit 2
 fi
 
-# cap <suite> — the runner's per-suite timeout, READ AS DATA: the
-# runner's shell is never sourced or eval'd. cap_arms holds "<glob-list><TAB><N>"
-# per arm of the function's Linux `case "${1#./}"`; the `*)` arm is the default.
-# The reader is a closed grammar: inside the case, a comment or blank line is
-# skipped and every other line must be a header `    <glob>[|<glob>]...)`
-# (4 spaces, no quote, paren, space or comment) followed by exactly one
-# 6-space body line ending in `;;`: `printf 'N' ;;`, the `*` arm's
-# `printf '%s' "$SUITE_TIMEOUT" ;;` (the default), or
-# `if [ "${V:-d}" = lit ] || ...; then printf 'A'; else printf 'B'; fi ;;`, which
-# is evaluated as data against the unset environment (a test is true when its
-# default equals its literal). Any other line makes the table unreadable (exit 2),
-# never a guessed cap.
 cap_arms="$(awk '
   function fail(m) { print "!ERR\t" NR ": " m; bad = 1; exit }
   function done_arm(v) { print pat "\t" v; if (pat == "*") star = 1; arm = 0 }
@@ -108,10 +93,11 @@ if [ -z "$cap_arms" ] || [ -z "$default_cap" ] || [[ "$cap_arms" == *'!ERR'* ]];
 fi
 cap() {
   local line pats n pat rest s="${1#./}"
+  REPLY=""
   while IFS= read -r line; do
     pats="${line%%$'\t'*}"; n="${line##*$'\t'}"
     if [ "$pats" = '*' ]; then
-      if [ "$n" = D ]; then printf '%s' "$default_cap"; else printf '%s' "$n"; fi
+      if [ "$n" = D ]; then REPLY="$default_cap"; else REPLY="$n"; fi
       return 0
     fi
     rest="$pats|"
@@ -120,42 +106,71 @@ cap() {
       # shellcheck disable=SC2053 # $pat is a glob on purpose; [[ == ]] matches it without evaluating anything
       if [[ "$s" == $pat ]]; then
         case "$n" in ''|*[!0-9]*) return 1 ;; esac
-        printf '%s' "$n"; return 0
+        REPLY="$n"; return 0
       fi
     done
   done <<< "$cap_arms"
   return 1
 }
 
-# entry_for <table> <suite> — the table line designating the suite (full-path
-# match on a "/" boundary, same as the runner's suite_entry_matches).
 entry_for() {
   local line path
   while IFS= read -r line; do
     [ -n "$line" ] || continue
-    path="${line%%#*}"; path="$(printf '%s' "$path" | awk '{print $1}')"
-    case "$2" in "$path"|*"/$path") printf '%s\n' "$line"; return 0 ;; esac
+    read -r path _ <<< "${line%%#*}"
+    case "$2" in "$path"|*"/$path") REPLY="$line"; return 0 ;; esac
   done <<< "$1"
+  REPLY=""
   return 1
 }
 
+case "$runner" in */*) runner_dir="${runner%/*}" ;; *) runner_dir="." ;; esac
+tsv_rows=""
+if [ -r "$runner_dir/suite-reasons.tsv" ]; then
+  while IFS= read -r line || [ -n "$line" ]; do tsv_rows="$tsv_rows$line"$'\n'; done < "$runner_dir/suite-reasons.tsv"
+fi
+tsv_skip_reason() {
+  local line rest
+  REPLY=""
+  while IFS= read -r line; do
+    [ "${line%%$'\t'*}" = skip ] || continue
+    case "$line" in *$'\t'*) rest="${line#*$'\t'}" ;; *) continue ;; esac
+    [ "${rest%%$'\t'*}" = "$1" ] || continue
+    case "$rest" in *$'\t'*) rest="${rest#*$'\t'}"; REPLY="${rest%%$'\t'*}" ;; esac
+    return 0
+  done <<< "$tsv_rows"
+  return 1
+}
+
+wrapper_re='test-[A-Za-z0-9._-]*\.sh'
 rc=0
 for s in "${suites[@]}"; do
   s="${s#./}"
-  if line="$(entry_for "$skip_list" "$s")"; then
+  if entry_for "$skip_list" "$s"; then
+    line="$REPLY"
     reason="${line#*#}"
-    entry_path="$(printf '%s' "${line%%#*}" | awk '{print $1}')"
+    read -r entry_path _ <<< "${line%%#*}"
+    if tsv_skip_reason "$entry_path"; then
+      reason=" $REPLY"
+    fi
     if [[ "$entry_path" == scripts/testing/* ]]; then
       echo "$s: runs in PR CI (ci-quick claude-startup group)"
-    elif grep -q 'superseded by' <<< "$reason"; then
-      wrappers="$(grep -o 'test-[A-Za-z0-9._-]*\.sh' <<< "$reason" | grep -vxF "$(basename "$s")" | awk '!seen[$0]++' | paste -sd, - | sed 's/,/, /g')"
-      # a wrapper carries the coverage only if it exists next to the monolith and is not itself skipped
-      lost=""
-      for w in $(tr -d ',' <<< "$wrappers"); do
-        wp="$(dirname "$s")/$w"
-        if [ ! -f "$root/$wp" ]; then lost="${lost:+$lost, }$w (missing)"
-        elif entry_for "$skip_list" "$wp" >/dev/null; then lost="${lost:+$lost, }$w (in SKIP_LIST)"; fi
+    elif [[ "$reason" == *'superseded by'* ]]; then
+      case "$s" in */*) wdir="${s%/*}" ;; *) wdir="." ;; esac
+      wrappers=""; seen=$'\n'; rest="$reason"
+      while [[ "$rest" =~ $wrapper_re ]]; do
+        w="${BASH_REMATCH[0]}"; rest="${rest#*"$w"}"
+        [ "$w" = "${s##*/}" ] && continue
+        case "$seen" in *$'\n'"$w"$'\n'*) continue ;; esac
+        seen="$seen$w"$'\n'; wrappers="${wrappers:+$wrappers, }$w"
       done
+      lost=""
+      while IFS= read -r w; do
+        [ -n "$w" ] || continue
+        wp="$wdir/$w"
+        if [ ! -f "$root/$wp" ]; then lost="${lost:+$lost, }$w (missing)"
+        elif entry_for "$skip_list" "$wp"; then lost="${lost:+$lost, }$w (in SKIP_LIST)"; fi
+      done <<< "$seen"
       if [ -z "$wrappers" ]; then
         echo "$s: not run in CI (SKIP_LIST) — uncovered; its reason names no wrapper, so none can be confirmed — never write \"CI verifies\" for it"
       elif [ -n "$lost" ]; then
@@ -166,13 +181,15 @@ for s in "${suites[@]}"; do
     else
       echo "$s: not run in CI (SKIP_LIST) — uncovered; never write \"CI verifies\" for it —${reason}"
     fi
-  elif [ "$default_runner" -eq 1 ] && { [ ! -f "$root/$s" ] || [[ "$(basename "$s")" != test-*.sh ]]; }; then
+  elif [ "$default_runner" -eq 1 ] && { [ ! -f "$root/$s" ] || [[ "${s##*/}" != test-*.sh ]]; }; then
     echo "$s: unknown — not an existing test-*.sh suite in this repo; coverage cannot be stated"
     rc=3
   else
-    c="$(cap "$s")"
+    cap "$s"; c="$REPLY"
     case "$c" in ''|*[!0-9]*) echo "suite-coverage.sh: could not evaluate the runner's cap for $s" >&2; exit 2 ;; esac
-    if line="$(entry_for "$tier_list" "$s")" && [ "$(awk '{print $2}' <<< "$line")" = extended ]; then
+    tier=""
+    if entry_for "$tier_list" "$s"; then read -r _ tier _ <<< "$REPLY"; fi
+    if [ "$tier" = extended ]; then
       echo "$s: nightly only (extended tier, cap ${c}s) — not in per-PR CI"
     else
       echo "$s: runs in PR CI (cap ${c}s)"

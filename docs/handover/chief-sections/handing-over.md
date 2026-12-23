@@ -5,7 +5,7 @@ Read on demand from the chief doc's `## On demand`, once the hand-over threshold
 ## Handing over
 
 1. The `/chief next --arm --doc "<your doc>" --bucket <bucket> --prefix <prefix> --model '<model>'` line in the doc
-   writes the successor stub and this chief's `-HANDOFF.md` skeleton and arms
+   writes the successor stub and this chief's `-HANDOFF.md` skeleton and launches
    the successor. **Name your own document, bucket, prefix and model** (continue on
    your own model).
 2. `next` seeds `## Live state` into the successor doc. Fill the HANDOFF by hand:
@@ -26,6 +26,10 @@ Read on demand from the chief doc's `## On demand`, once the hand-over threshold
    `RELAYED <n> of <m>` naming any still unrelayed: your last relay (the
    successor sends those the token-chain form; this list beats the block's
    `AFTER RELAYED` line).
+   **Register your successor** for the merge timer once its thread exists, with a
+   new chief id, its thread and its doc (`chief-sections/merge-go.md`):
+   `bash scripts/handover/chief-kit/chief-target.sh register --chief <id> --nwo <owner/name> --mode t3 --thread <threadId> --doc <successor doc> --primary`.
+   A chief that ended without handing over needs the operator to register the next one.
 5. **Wrap at once**, then stop: **one** command (writes `WRAPPED`, releases the lock):
    `bash scripts/handover/chief/chief.sh wrap "<your doc>" <release-token> '<one line>'`.
    Exit 4 means a subagent of yours runs: persist its verdict with

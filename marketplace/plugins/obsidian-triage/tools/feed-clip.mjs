@@ -49,6 +49,7 @@ import http from "node:http";
 import https from "node:https";
 import { BlockList, isIP } from "node:net";
 import { classifyMessage, slugify } from "./lib/telegram-clip.mjs";
+import { queueClipNote } from "./lib/clip-queue.mjs";
 
 const TODAY = process.env.FEED_CLIP_TODAY || new Date().toISOString().slice(0, 10);
 const TIMEOUT_MS = Number(process.env.FEED_CLIP_TIMEOUT_MS) || 20000;
@@ -59,8 +60,6 @@ const MAX_BODY_CHARS = 6000;
 const MAX_HTML_CHARS = 200000;
 const FEEDS_FILE = ".feed-clip-feeds";
 const SEEN_FILE = ".feed-clip-seen.jsonl";
-// Login-walled hosts (scripts/web/walled-hosts.conf): a plain fetch gets a wall,
-// not a feed. They are fetched with scripts/web/fetch-url.sh, never here.
 const WALLED_HOSTS = ["x.com", "twitter.com", "mobile.twitter.com", "instagram.com", "reddit.com", "redd.it"];
 
 const USAGE = "Usage: node feed-clip.mjs [--vault <path>] [--feeds <file>] [--cap <n>] [--dry-run]";
@@ -149,7 +148,6 @@ function loadSeen(path) {
       const r = JSON.parse(line);
       if (r && r.feed && r.id) seen.add(seenKey(r.feed, r.id));
     } catch {
-      /* a truncated line is not a record */
     }
   }
   return { seen, needsNewline: text !== "" && !text.endsWith("\n") };
@@ -317,7 +315,7 @@ function linkOf(block) {
 }
 
 function cleanLink(raw, base) {
-  if (!raw.trim()) return ""; // an empty href would resolve to the feed URL itself
+  if (!raw.trim()) return "";
   try {
     const u = new URL(raw.trim(), base);
     return u.protocol === "http:" || u.protocol === "https:" ? u.href : "";
@@ -501,6 +499,7 @@ async function main() {
       }
       seen.add(seenKey(feed.url, entry.id));
       if (wrote) {
+        queueClipNote(join(clippings, fname));
         clipped++;
         process.stdout.write(`  + Clippings/${fname} (type=${type})\n`);
       } else {

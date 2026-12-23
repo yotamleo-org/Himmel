@@ -1,75 +1,5 @@
 #!/usr/bin/env bash
 # scripts/eval/ci-metrics.sh - CI baseline from GitHub Actions data.
-#
-# Read-only against the GitHub API for one repo: the REST runs list (6 h slices,
-# the list caps at 1000 per query) plus GraphQL WorkflowRun -> checkSuite ->
-# checkRuns for the jobs, 100 runs per query. Prints a markdown baseline: queue
-# wait and run time per workflow / trigger / job name, the conclusion mix,
-# runner-minutes burned by cancelled runs split by inferred cause, jobs per PR
-# push, and the PEAK concurrent in_progress jobs per hour reconstructed from job
-# start/end intervals.
-#
-# Usage: ci-metrics.sh [--days N | --hours N] [--repo OWNER/NAME] [--top N] [--hourly]
-#                      [--cap-check] [--keep DIR] [--cache DIR] [--data-dir DIR] [--now ISO8601]
-#   --days N      window length in days, fractions allowed (default 7)
-#   --hours N     window length in hours instead (fractions allowed)
-#   --cap-check   instead of the baseline, print the per-minute running count and queued
-#                 jobs over the window and a PASS / FAIL / INCONCLUSIVE verdict on the
-#                 runner ceiling (plan section 1.2): PASS = some minute runs
-#                 more than 60 jobs and no 10-minute stretch has jobs queued while running <= 60;
-#                 FAIL = running sits flat at exactly 20, 40 or 60 for 10 minutes while jobs
-#                 are queued and never exceeds 60; INCONCLUSIVE = anything else (usually demand
-#                 never reached 60: re-run after the next busy window, never create load).
-#                 Queued counts only jobs whose own created_at was read from REST (runs holding
-#                 a cancelled job) and jobs still waiting at the window end: a lower bound.
-#   --top N       rows in the per-job-name table (default 30)
-#   --hourly      print every hour of the peak table, not the top 10
-#   --keep DIR    save the fetched runs.json + jobs.json there
-#   --cache DIR   reuse/store each GraphQL chunk there, so a re-run never re-fetches
-#                 (a cached chunk keeps the state it had when fetched)
-#   --data-dir D  analyse a saved/recorded dataset instead of calling the API
-#   --now ISO     fixed clock (tests); still-running jobs end at this instant
-# Exit: 0 ok, 1 --cap-check verdict FAIL, 2 usage, 3 API/rate-limit problem.
-#
-# Pacing: calls run one at a time, 1 s apart, and back off 60 s on a 403/429 (the
-# account shares one secondary rate limit with every other session). That makes a
-# cold 7-day run far slower than 5 minutes; --cache makes a re-run free, and a
-# 3-day window is the practical snapshot.
-#
-# Why GraphQL for jobs: REST needs one /runs/{id}/jobs call per run, ~7000 a week
-# here against a 5000/hour quota shared with every other session; GraphQL is
-# ~70 calls. GraphQL cannot give a job's steps (HTTP 502 even at 10 runs per
-# query), and a job cancelled while queued reports started_at = created_at with
-# no steps, so for each run holding a cancelled job one REST /runs/{id}/jobs call
-# reads every job's step count and created_at. A cancelled job never ran if it has 0
-# steps or (without a REST answer) started_at equals created_at within 1 s; it gets
-# no runner time, queue wait or concurrency interval. A skipped job is never queued
-# either. A run whose REST call fails is warned about and judged by the started_at
-# rule alone; the baseline counts those jobs (a gated job cancelled while queued can look
-# like it ran there, since GraphQL gives only the run's created_at).
-# The price of GraphQL: a job's created_at is not exposed, so queue wait is
-# measured from the RUN's creation unless REST gave the job's own created_at (runs
-# holding a cancelled job). That is exact for jobs with no `needs` and
-# overstates a job gated behind others (its wait includes the upstream jobs'
-# run time). Only the latest attempt of a re-run is visible.
-#
-# Merge-forward rounds per merged PR: one more paginated GraphQL search (25 PRs a page, paced
-# and cached like the rest) lists the PRs merged in the window with their first 100 commits;
-# a round = a commit with more than one parent on the PR branch (an update-branch or a merge of
-# the base into it). Saved as prs.json beside runs.json / jobs.json; a --data-dir without one
-# prints "Not measured" for that section. A failed fetch only warns. The count is read-only
-# evidence: nothing here gates or enforces update-branch.
-#
-# Guardrail rates (plan section 1.3) come from the runs list: runs per hour and per
-# rolling 24 h, cancels per rolling 10 min (by updated_at), reruns per hour (attempt
-# above 1, by run_started_at), runs per branch per day. Only the concurrent jobs now
-# (500 or more running + queued in the window's last minute) read OVER (operator decision
-# 850); the run-count rows and the count of startup_failure runs print "info".
-#
-# Cancel cause is INFERRED, not read: the API does not say who cancelled a run.
-# "superseded" = a newer run of the same workflow + branch + trigger was created
-# between this run's creation and 2 minutes after its last update (the
-# concurrency cancel-in-progress signature); anything else is "no newer run
 set -u
 
 SELF="${BASH_SOURCE[0]}"
@@ -80,13 +10,40 @@ PACE="${CI_METRICS_PACE:-1}"
 
 die() { echo "ci-metrics: $2" >&2; exit "$1"; }
 
-# Hidden workers (run one at a time, PACE s apart: the account shares one secondary
-# rate limit with every other session). Each retries 3x, backing off 60 s on a rate limit.
-# --slice <repo> <out> <idx> <from> <to>: the runs created in one 6 h slice.
+# shellcheck source=../lib/gh-read.sh
+. "$(cd "$(dirname "$SELF")" && pwd)/../lib/gh-read.sh"
+# shellcheck source=../lib/gh-quota.sh
+. "$(cd "$(dirname "$SELF")" && pwd)/../lib/gh-quota.sh"
+
+pool_wait() {
+  local b="$1" now t r best="" secs=60
+  now=$(date +%s)
+  for t in main read read2; do
+    ghq_read "$t" "$b" || continue
+    ghq_low "$b" || continue
+    r="$GHQ_RESET"
+    ghb_reset_sane "$r" && [ "$r" -gt "$now" ] || continue
+    if [ -z "$best" ] || [ "$r" -lt "$best" ]; then best="$r"; fi
+  done
+  [ -z "$best" ] || secs=$((best - now + 2))
+  echo "ci-metrics: GitHub read quota exhausted; waiting ${secs}s for the reset" >&2
+  "${CI_METRICS_SLEEP:-sleep}" "$secs"
+}
+
+gh_pool() {
+  local rc waits=0
+  while :; do
+    gh_read "$@"; rc=$?
+    [ "$rc" -eq 75 ] && [ "$waits" -lt 3 ] || return "$rc"
+    waits=$((waits + 1))
+    pool_wait core
+  done
+}
+
 if [ "${1:-}" = "--slice" ]; then
   repo="$2"; out="$3"; idx="$4"; a="$5"; b="$6"
   for _try in 1 2 3; do
-    if gh api "repos/$repo/actions/runs?created=$a..$b&per_page=100" --paginate --slurp 2>/dev/null \
+    if gh_pool api "repos/$repo/actions/runs?created=$a..$b&per_page=100" --paginate --slurp 2>/dev/null \
       | jq -c '[.[].workflow_runs[]]' > "$out/slice.$idx.tmp" && [ -s "$out/slice.$idx.tmp" ]; then
       mv "$out/slice.$idx.tmp" "$out/slice.$idx.json"; sleep "$PACE"; exit 0
     fi
@@ -94,27 +51,23 @@ if [ "${1:-}" = "--slice" ]; then
   done
   echo "ci-metrics: runs fetch failed for $a..$b" >&2; exit 1
 fi
-# --runjobs <repo> <run id> <out>: REST jobs of one run, reduced to each job's step count and created_at.
 if [ "${1:-}" = "--runjobs" ]; then
   repo="$2"; rid="$3"; out="$4"
   if [ -n "${CI_METRICS_CACHE:-}" ] && [ -f "$CI_METRICS_CACHE/rj.$rid.ndjson" ]; then
     cp "$CI_METRICS_CACHE/rj.$rid.ndjson" "$out.ndjson"; exit 0
   fi
   for _try in 1 2 3; do
-    if gh api "repos/$repo/actions/runs/$rid/jobs?per_page=100" 2> "$out.err" > "$out.raw" \
+    if gh_pool api "repos/$repo/actions/runs/$rid/jobs?per_page=100" 2> "$out.err" > "$out.raw" \
       && jq -c --argjson r "$rid" '.jobs[] | {run_id: $r, name, created_at, steps: (.steps | length)}' "$out.raw" > "$out.tmp"; then
       mv "$out.tmp" "$out.ndjson"
       if [ -n "${CI_METRICS_CACHE:-}" ]; then cp "$out.ndjson" "$CI_METRICS_CACHE/rj.$rid.ndjson"; fi
       sleep "$PACE"; exit 0
     fi
-    if grep -qiE 'rate limit|HTTP 403|HTTP 429' "$out.err" "$out.raw" 2>/dev/null; then sleep 60; else sleep 10; fi
+    if grep -qiE 'rate limit|HTTP 403|HTTP 429' "$out.err" "$out.raw" 2>/dev/null; then pool_wait core; else sleep 10; fi
   done
-  # One run that will not answer must not sink the dataset: its cancelled jobs fall back to the started_at rule.
   echo "ci-metrics: WARN run jobs fetch failed for run $rid ($(head -c 100 "$out.err")); its cancelled jobs are judged by started_at alone" >&2
   : > "$out.ndjson"; exit 0
 fi
-# --prs <repo> <since ISO> <upto ISO> <out>: the PRs merged in since..upto, one {number, merged_at, commits, rounds, truncated} per line in <out>.ndjson.
-# Bounded at both ends so a historical --now is not crowded out of the 1000-result search cap by newer merges.
 if [ "${1:-}" = "--prs" ]; then
   repo="$2"; since="$3"; upto="$4"; out="$5"; after=""; : > "$out.all"
   # shellcheck disable=SC2016  # GraphQL text, $ is not shell
@@ -135,19 +88,18 @@ if [ "${1:-}" = "--prs" ]; then
       for _try in 1 2 3; do
         set -- -f "query=$q" -f "s=is:pr is:merged repo:$repo merged:$since..$upto"
         if [ -n "$after" ]; then set -- "$@" -f "after=$after"; fi
-        if gh api graphql "$@" 2> "$out.err" > "$out.raw" \
+        if gh_pool api graphql "$@" 2> "$out.err" > "$out.raw" \
           && jq -e '.errors == null and .data.search != null' "$out.raw" >/dev/null \
           && jq -c "$f" "$out.raw" > "$out.page"; then
           got=1; break
         fi
-        if grep -qiE 'rate limit|HTTP 403|HTTP 429' "$out.err" "$out.raw" 2>/dev/null; then sleep 60; else sleep 10; fi
+        if grep -qiE 'rate limit|HTTP 403|HTTP 429' "$out.err" "$out.raw" 2>/dev/null; then pool_wait graphql; else sleep 10; fi
       done
       [ "$got" -eq 1 ] || { echo "ci-metrics: merged PRs fetch failed: $(head -c 300 "$out.err") $(head -c 300 "$out.raw")" >&2; exit 1; }
       if [ -n "${CI_METRICS_CACHE:-}" ]; then cp "$out.page" "$CI_METRICS_CACHE/$key.json"; fi
       sleep "$PACE"
     fi
     jq -c '.rows[]' "$out.page" >> "$out.all"
-    # GitHub search returns at most 1000 results, so a larger window is cut short.
     if [ -z "$after" ] && jq -e '.issues >= 1000' "$out.page" >/dev/null; then
       echo "ci-metrics: WARN merged PRs search returned 1000 results (API cap): the merge-forward window is truncated" >&2
     fi
@@ -157,7 +109,6 @@ if [ "${1:-}" = "--prs" ]; then
   done
   mv "$out.all" "$out.ndjson"; exit 0
 fi
-# --gql jobs <ids-file> <out>: the jobs of <=100 runs.
 if [ "${1:-}" = "--gql" ]; then
   mode="$2"; idsf="$3"; out="$4"
   key="$mode.$(md5sum < "$idsf" | cut -c1-32)"
@@ -173,15 +124,14 @@ if [ "${1:-}" = "--gql" ]; then
      | .nodes[] | {run_id: $r.databaseId, name, status: (.status | ascii_downcase), conclusion: (if .conclusion == null then null else (.conclusion | ascii_downcase) end),
                    created_at: $r.createdAt, started_at: .startedAt, completed_at: .completedAt}'
   for _try in 1 2 3; do
-    # A null node = a run GraphQL could not resolve: the dataset would silently lose its jobs.
-    if gh api graphql -f query="$q" "$@" 2> "$out.err" > "$out.raw" \
+    if gh_pool api graphql -f query="$q" "$@" 2> "$out.err" > "$out.raw" \
       && jq -e '.errors == null and (.data.nodes | all(. != null))' "$out.raw" >/dev/null \
       && jq -c "$f" "$out.raw" > "$out.tmp"; then
       mv "$out.tmp" "$out.ndjson"
       if [ -n "${CI_METRICS_CACHE:-}" ]; then cp "$out.ndjson" "$CI_METRICS_CACHE/$key.ndjson"; fi
       sleep "$PACE"; exit 0
     fi
-    if grep -qiE 'rate limit|HTTP 403|HTTP 429' "$out.err" "$out.raw" 2>/dev/null; then sleep 60; else sleep 10; fi
+    if grep -qiE 'rate limit|HTTP 403|HTTP 429' "$out.err" "$out.raw" 2>/dev/null; then pool_wait graphql; else sleep 10; fi
   done
   echo "ci-metrics: graphql $mode fetch failed for $idsf: $(head -c 300 "$out.err") $(head -c 300 "$out.raw")" >&2; exit 1
 fi
@@ -205,7 +155,6 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -z "$DAYS" ] || [ -z "$HOURS" ] || die 2 "--days and --hours are exclusive"
-# num <flag> <value>: a positive decimal in canonical form (.5 -> 0.5, 08 -> 8), safe for jq --argjson on any jq.
 num() {
   case "$2" in ''|*[!0-9.]*|.|*.*.*) die 2 "$1 must be a positive number, got '$2'";; esac
   awk -v d="$2" 'BEGIN { exit !(d + 0 > 0 && d + 0 < 1e9) }' || die 2 "$1 must be positive and below 1e9, got '$2'"
@@ -236,7 +185,6 @@ fi
 . "$(cd "$(dirname "$SELF")" && pwd)/../lib/prim.sh" || die 3 "cannot load scripts/lib/prim.sh"
 WORK="$(tmpdir)" || die 3 "could not create a scratch directory"
 trap 'rm -rf "$WORK"' EXIT
-# PRS = merged PRs with their merge-forward rounds; this null file means "not measured".
 echo 'null' > "$WORK/none.json"; PRS="$WORK/none.json"
 
 if [ -n "$DATA" ]; then
@@ -248,7 +196,6 @@ else
   RUNS="$WORK/runs.json"; JOBS="$WORK/jobs.json"
   mkdir -p "$WORK/slices" "$WORK/jobs" "$WORK/steps"
   if [ -n "$CACHE" ]; then mkdir -p "$CACHE" || die 3 "cannot create cache dir"; export CI_METRICS_CACHE="$CACHE"; fi
-  # created=a..b is capped at 1000 results per query, hence the 6 h slices.
   s=$START_EPOCH; idx=0
   while [ "$s" -lt "$NOW_EPOCH" ]; do
     e=$((s + SLICE_SECS)); [ "$e" -gt "$NOW_EPOCH" ] && e=$NOW_EPOCH
@@ -264,7 +211,6 @@ else
     "$WORK"/slices/slice.*.json > "$RUNS" || die 3 "could not assemble runs"
   jq -r '.[].node_id' "$RUNS" > "$WORK/nodes.txt"
   split -l "$JOBS_CHUNK" "$WORK/nodes.txt" "$WORK/jobs/c."
-  # An empty window leaves no chunk file, and the glob would stay literal.
   if [ -s "$WORK/nodes.txt" ]; then
     for c in "$WORK"/jobs/c.??; do echo "$c"; done \
       | xargs -P "$PAR" -I{} bash "$SELF" --gql jobs {} {}.out || die 3 "graphql jobs fetch failed"
@@ -272,11 +218,6 @@ else
   else
     echo '[]' > "$JOBS"
   fi
-  # A job cancelled while still queued reports started_at = created_at and a later
-  # completed_at, i.e. fake runner time. Only a cancelled job can look like that, so
-  # step counts (0 = never ran on a runner) and each job's own created_at come from one
-  # REST jobs call per run holding one (GraphQL steps{} times out with 502 at any useful
-  # batch size). A job found there is marked rest: true.
   jq -r '[.[] | select(.conclusion == "cancelled") | .run_id] | unique | .[]' "$JOBS" > "$WORK/cids.txt"
   if [ -s "$WORK/cids.txt" ]; then
     xargs -P "$PAR" -I{} bash "$SELF" --runjobs "$REPO" {} "$WORK/steps/r.{}" < "$WORK/cids.txt" || die 3 "run jobs fetch failed"
@@ -288,8 +229,6 @@ else
                  + (if $j.conclusion == "cancelled" then {ran: ($x.steps > 0)} else {} end) end)' "$JOBS" > "$WORK/jobs2.json" || die 3 "could not merge step counts"
     mv "$WORK/jobs2.json" "$JOBS" || die 3 "could not merge step counts"
   fi
-  # Merged PRs and their merge-forward rounds; a failed fetch leaves PRS at the "not measured" null.
-  # The cap check never renders them, so only a --keep run (which saves prs.json) fetches them.
   if [ "$CAPCHECK" -eq 1 ] && [ -z "$KEEP" ]; then
     :
   elif bash "$SELF" --prs "$REPO" "$(jq -rn --argjson x "$START_EPOCH" '$x|todate')" "$(jq -rn --argjson x "$NOW_EPOCH" '$x|todate')" "$WORK/prs"; then
@@ -299,7 +238,6 @@ else
   fi
   if [ -n "$KEEP" ]; then
     mkdir -p "$KEEP" && cp "$RUNS" "$KEEP/runs.json" && cp "$JOBS" "$KEEP/jobs.json"
-    # A reused --keep dir must not replay an older prs.json beside the fresh runs/jobs.
     if [ "$PRS" != "$WORK/none.json" ]; then cp "$PRS" "$KEEP/prs.json"; else rm -f "$KEEP/prs.json"; fi
   fi
 fi
@@ -313,12 +251,9 @@ def pct($p): if length == 0 then null else sort | .[((($p * length) | ceil) - 1)
 def sec: if . == null then "-" else tostring end;
 def esc: gsub("\\|"; "\\|");
 def share($a; $b): if $b == 0 then "0.0%" else (($a * 1000 / $b + 0.5) | floor) as $x | "\($x / 10 | floor).\($x % 10)%" end;
-# Largest number of sorted epoch times $a inside any rolling window of $w seconds (two pointers).
 def maxwin($a; $w):
   reduce range(0; $a | length) as $i ({lo: 0, n: 0}; .lo = (.lo | until(. >= $i or $a[.] > $a[$i] - $w; . + 1)) | .n = ([.n, $i - .lo + 1] | max)) | .n;
-# Per-hour counts of sorted epoch times: the busiest {h, n}.
 def busiest: group_by(. / 3600 | floor) | map({h: (.[0] / 3600 | floor), n: length}) | max_by(.n) // {h: 0, n: 0};
-# Longest run of equal non-null keys in an array.
 def streak: reduce .[] as $k ({cur: 0, prev: null, best: 0};
     if $k == null then .cur = 0 | .prev = null
     else (if $k == .prev then .cur += 1 else .cur = 1 end) | .prev = $k | .best = ([.best, .cur] | max) end) | .best;
@@ -329,11 +264,9 @@ def gr($metric; $v; $line): "| \($metric) | \($v) | \($line) |";
 | ($jobs[0] | map(
     . as $j | $RI[$j.run_id | tostring] as $r
     | ($j.started_at != null) as $hs
-    # never ran: REST said 0 steps, or (no REST answer) started_at == created_at within 1 s
     | (($j.conclusion == "cancelled")
         and (if $j.ran != null then $j.ran == false
              else ($hs | not) or (((($j.started_at | t) - ($j.created_at | t)) | fabs) <= 1) end)) as $never
-    # a skipped job carries its skip time as started_at, not a runner pick-up
     | ($hs and ($j.status == "completed" or $j.status == "in_progress") and ($never | not)
         and $j.conclusion != "skipped" and (($j.started_at | t) <= $now)) as $began
     | (if $began then ([(($j.completed_at // ($now | todate)) | t), $now] | min) else null end) as $e
@@ -345,7 +278,6 @@ def gr($metric; $v; $line): "| \($metric) | \($v) | \($line) |";
         rs: (if $began then ([0, ($e - ($j.started_at | t))] | max) else 0 end)
       })) as $J
 
-# ---- cancel cause per cancelled run (inferred, see header) ----
 | ($R | group_by([.name, .head_branch, .event])
     | map(. as $g | $g[] | select(.conclusion == "cancelled") as $c
         | {id: $c.id, wf: $c.name, cause:
@@ -354,7 +286,6 @@ def gr($metric; $v; $line): "| \($metric) | \($v) | \($line) |";
 | ($J | group_by(.run_id) | map({key: (.[0].run_id | tostring), value: (map(.rs) | add)}) | from_entries) as $RS
 | ($C | map(. + {rs: ($RS[.id | tostring] // 0)})) as $CR
 
-# ---- generic job stats ----
 | def stats: {
     jobs: length,
     ok: (map(select(.conclusion == "success")) | length),
@@ -371,7 +302,6 @@ def gr($metric; $v; $line): "| \($metric) | \($v) | \($line) |";
   def byrun(rk; jk): ($J | group_by(jk) | map({key: (.[0] | jk | tostring), value: .}) | from_entries) as $G
     | ($R | group_by(rk) | map({k: (.[0] | rk), n: length, jobs: ($G[.[0] | rk | tostring] // [])})) | sort_by(-(.jobs | map(.rs) | add // 0));
 
-# ---- peak concurrency ----
 ($J | map(select(.started) | {s: (.started_at | t), e: .e} | select(.e > .s))) as $iv
 | ([$iv[] | {t: .s, d: 1}, {t: .e, d: -1}] | sort_by([.t, .d]) | group_by(.t / 3600 | floor)) as $ev
 | (if ($ev | length) == 0 then [] else
@@ -380,7 +310,6 @@ def gr($metric; $v; $line): "| \($metric) | \($v) | \($line) |";
     | reduce range($h0; $h1 + 1) as $h ({cur: 0, out: []};
         (.cur) as $carry
         | ($EH[$h | tostring] // []) as $he
-        # jobs ending exactly on the hour boundary are not running in this hour
         | ($he | map(select(.t == $h * 3600 and .d == -1))) as $bend
         | ($carry - ($bend | length)) as $p0
         | (reduce ($he - $bend)[] as $e ({c: $p0, p: $p0}; .c += $e.d | .p = ([.p, .c] | max))) as $x
@@ -388,7 +317,6 @@ def gr($metric; $v; $line): "| \($metric) | \($v) | \($line) |";
     | .out end) as $PK
 | ($PK | map(.n) | max // 0) as $peak
 
-# ---- jobs per PR push ----
 | ($J | map(select(.ev == "pull_request")) | group_by(.sha) | map({key: .[0].sha, value: length}) | from_entries) as $JS
 | ($J | map(select(.ev == "pull_request" and .started)) | group_by(.sha) | map({key: .[0].sha, value: length}) | from_entries) as $JSR
 | ($R | map(select(.event == "pull_request")) | group_by(.head_sha)
@@ -396,13 +324,11 @@ def gr($metric; $v; $line): "| \($metric) | \($v) | \($line) |";
 | ($PUSH | map(.jobs) | sort) as $PJ
 | ($PUSH | map(.ran) | sort) as $PJR
 
-# ---- queue backlog ----
 | ($J | map(select(.status == "queued" or .status == "waiting" or .status == "pending" or .status == "requested"))) as $wait
 | ($J | map(select(.never)) | length) as $preran
 | ($J | map(select(.conclusion == "cancelled" and .rest != true)) | length) as $norest
 | ($R | map(select(.status == "queued" or .status == "pending" or .status == "waiting")) | length) as $openruns
 
-# ---- guardrail rates (plan section 1.3) ----
 | ($R | map(.created_at | t) | sort) as $RT
 | ($RT | busiest) as $RHM
 | ($RT | group_by(. / 3600 | floor) | map({key: (.[0] / 3600 | floor | tostring), value: length}) | from_entries) as $RHC
@@ -414,7 +340,6 @@ def gr($metric; $v; $line): "| \($metric) | \($v) | \($line) |";
 | ($R | group_by([.head_branch, (.created_at | t / 86400 | floor)])
     | map({b: .[0].head_branch, d: (.[0].created_at | t / 86400 | floor | . * 86400 | todate | .[:10]), n: length})) as $BD
 | ($BD | max_by(.n) // {b: "-", d: "-", n: 0}) as $BDM
-# ---- merge-forward rounds per merged PR (prs.json; null = not measured) ----
 | ($prs[0]) as $P0
 | (($P0 // []) | map(select((.merged_at | t) >= $start and (.merged_at | t) <= $now))) as $PM
 | ($PM | map(.rounds) | sort) as $PRD
@@ -442,7 +367,6 @@ def gr($metric; $v; $line): "| \($metric) | \($v) | \($line) |";
     ]
   end) as $MF
 
-# ---- cap check (plan section 1.2): per-minute running and queued against the 60-runner ceiling ----
 | ((($now - $start) / 60) | floor) as $nm
 | def mi($x): ((($x - $start) / 60) | ceil) | if . < 0 then 0 elif . > $nm then $nm else . end;
   def perminute($iv): (reduce $iv[] as $x ([range(0; $nm + 1) | 0]; mi($x.s) as $a | mi($x.e) as $b | if $a < $b then .[$a] += 1 | .[$b] -= 1 else . end))

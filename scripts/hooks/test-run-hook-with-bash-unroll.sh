@@ -35,16 +35,12 @@ fail() { echo "FAIL $1"; FAILED=$((FAILED + 1)); }
 SANDBOX=$(mktemp -d "${TMPDIR:-/tmp}/hook-unroll.XXXXXX") || { echo "FAIL fixture: mktemp"; exit 1; }
 trap 'rm -rf "$SANDBOX"' EXIT
 mkdir -p "$SANDBOX/home" "$SANDBOX/slow" "$SANDBOX/broken"
-# A shfmt that takes a second per call: three calls overrun the unroll budget.
 printf '#!/bin/sh\nsleep 1\nexec %s "$@"\n' "$(command -v shfmt)" > "$SANDBOX/slow/shfmt"
 chmod +x "$SANDBOX/slow/shfmt"
-# A shfmt whose tree makes the unroller throw. Only the runner spells its
-# parse `--to-json -ln bash`; the guards' `-ln bash --to-json` gets the real one.
 printf '#!/bin/sh\nif [ "$1" = --to-json ]; then echo %s; exit 0; fi\nexec %s "$@"\n' \
     "'{\"Stmts\":[null]}'" "$(command -v shfmt)" > "$SANDBOX/broken/shfmt"
 chmod +x "$SANDBOX/broken/shfmt"
 
-# unrolled <command> [ENV=val ...] -> GOT (the unrolled text, or NULL)
 unrolled() {
     local cmd=$1; shift
     GOT=$(printf '%s' "$cmd" | env -i PATH="$PATH" "$@" node -e '
@@ -52,12 +48,12 @@ unrolled() {
         const out = unrollCommand(require("fs").readFileSync(0, "utf8"));
         process.stdout.write(out === null ? "NULL" : out);' "$RUNNER")
 }
-unit() {  # unit <label> <expected> <command> [ENV=val ...]
+unit() {
     local label=$1 want=$2; shift 2
     unrolled "$@"
     if [ "$GOT" = "$want" ]; then pass "unit: $label"; else fail "unit: $label - want [$want] got [$GOT]"; fi
 }
-keep() {  # keep <label> <command> [ENV=val ...] -- the loop is not unrolled
+keep() {
     local label=$1; shift
     unit "$label" NULL "$@"
 }
@@ -134,7 +130,6 @@ while IFS= read -r m; do MEMBERS+=("$ROOT/$m"); done < <(
         | grep -o -E 'scripts/hooks/[A-Za-z0-9_-]+\.sh' | awk '!seen[$0]++')
 [ "${#MEMBERS[@]}" -gt 0 ] || { echo "FAIL fixture: no Bash PreToolUse members in $SETTINGS"; exit 1; }
 
-# chain <command> [PATH] -> RC and DECISION (deny when the chain exits 2 or says deny)
 chain() {
     jq -n --arg c "$1" --arg cwd "$SANDBOX" \
         '{hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: {command: $c}, cwd: $cwd, session_id: "hook-unroll"}' \
@@ -145,11 +140,11 @@ chain() {
     DECISION=$(printf '%s' "$OUT" | jq -r '.hookSpecificOutput.permissionDecision // empty' 2>/dev/null)
     [ "$RC" = 2 ] && DECISION=deny
 }
-denied() {  # denied <label> <command> [PATH]
+denied() {
     chain "$2" "${3:-}"
     if [ "$DECISION" = deny ]; then pass "chain denies: $1"; else fail "chain denies: $1 - rc=$RC out=$OUT"; fi
 }
-allowed() {  # allowed <label> <command>
+allowed() {
     chain "$2"
     if [ "$RC" = 0 ] && [ "$DECISION" != deny ]; then pass "chain allows: $1"; else fail "chain allows: $1 - rc=$RC out=$OUT"; fi
 }

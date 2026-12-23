@@ -287,6 +287,21 @@ expect_eq "L8 --check exits 1 when NEEDS-APPROVAL skill exists" "$HL_RC" 1
 run_c123
 expect_has "L8 doctor C123 WARNs naming NEEDS-APPROVAL" "NEEDS-APPROVAL" "$DOC_OUT"
 
+echo "== L8-agents: an agentsOnlySkills name is never linked into ~/.claude/skills and never NEEDS-APPROVAL =="
+fresh_sandbox
+mkdir -p "$HOME/.claude" "$HOME/.gemini"
+mkskill "$HOME/.agents/skills/synced"
+mkskill "$HOME/.agents/skills/deep-research"
+run_hl --apply
+expect_eq "L8-agents --apply exits 0" "$HL_RC" 0
+expect_eq "L8-agents --apply reports no NEEDS-APPROVAL" "$(grep -c 'NEEDS-APPROVAL' <<< "$HL_OUT")" "0"
+expect_eq "L8-agents claude still links the approved shared skill" "$(readlink "$HOME/.claude/skills/synced" 2>/dev/null || echo none)" "$HOME/.agents/skills/synced"
+expect_eq "L8-agents deep-research is not linked into ~/.claude/skills" "$([ -e "$HOME/.claude/skills/deep-research" ] || [ -L "$HOME/.claude/skills/deep-research" ] && echo present || echo absent)" "absent"
+expect_eq "L8-agents antigravity still reaches it through ~/.agents/skills" "$(readlink "$HOME/.gemini/config/skills" 2>/dev/null || echo none)" "$HOME/.agents/skills"
+run_hl --check
+expect_eq "L8-agents --check exits 0" "$HL_RC" 0
+expect_eq "L8-agents --check names no unapproved skill" "$(grep -c 'deep-research' <<< "$HL_OUT")" "0"
+
 echo "== L8b: ten skills with SPARE=8 -> no link, WARN, own link removed, foreign link KEPT =="
 fresh_sandbox
 mkdir -p "$HOME/.gemini"
@@ -465,6 +480,11 @@ printf '%s\n%s\n' '{"skills":["synced"]}' '{"skills":["extra"]}' > "$T/stream-sc
 R1S_RC=0
 PATH="$CLEANBIN" HIMMEL_PRIMARY_ROOT="$T/primary" T3_HL_APPROVED_SCOPE="$T/stream-scope.json" bash "$T/primary/scripts/t3/harness-links.sh" --check >/dev/null 2>&1 || R1S_RC=$?
 expect_eq "R1-13 multi-object JSON stream in approved scope refused rc 2" "$R1S_RC" 2
+printf '%s\n' '{"skills":["synced"],"agentsOnlySkills":false}' > "$T/false-scope.json" || exit 1
+R1F_RC=0
+PATH="$CLEANBIN" HIMMEL_PRIMARY_ROOT="$T/primary" T3_HL_APPROVED_SCOPE="$T/false-scope.json" bash "$T/primary/scripts/t3/harness-links.sh" --check >/dev/null 2>"$T/r1f.err" || R1F_RC=$?
+expect_eq "R1-13 agentsOnlySkills false (not an array) refused rc 2" "$R1F_RC" 2
+expect_has "R1-13 agentsOnlySkills false is refused as a malformed scope file" "malformed approved user scope file" "$(cat "$T/r1f.err")"
 
 fresh_sandbox
 printf 'SPARE=99999999999999999999\n' > "$T/huge-manifest.sh"
@@ -600,7 +620,7 @@ cat > "$T/jqfailbin/jq" <<SHIM
 #!/usr/bin/env bash
 n=\$(( \$("$CLEANBIN/cat" "$T/jqf-count") + 1 ))
 printf '%s\n' "\$n" > "$T/jqf-count"
-if [ "\$n" -eq 5 ]; then
+if [ "\$n" -eq 6 ]; then
     exit 5
 fi
 exec "$CLEANBIN/jq" "\$@"
@@ -608,7 +628,7 @@ SHIM
 chmod +x "$T/jqfailbin/jq"
 R3C_RC=0
 PATH="$T/jqfailbin" HIMMEL_PRIMARY_ROOT="$T/primary" T3_HL_REGISTRY="$T/reg-tab.json" bash "$T/primary/scripts/t3/harness-links.sh" --check >/dev/null 2>"$T/r3c.err" || R3C_RC=$?
-expect_eq "R3-3 shim reached pair-extraction jq call" "$(cat "$T/jqf-count")" "5"
+expect_eq "R3-3 shim reached pair-extraction jq call" "$(cat "$T/jqf-count")" "6"
 expect_eq "R3-3 failed jq pair extraction aborts with rc 2 instead of spoofing OK" "$R3C_RC" 2
 expect_has "R3-3 stderr names cannot read skill pairs" "cannot read skill pairs" "$(cat "$T/r3c.err")"
 
@@ -666,6 +686,17 @@ printf '%s\n' '{"skills":["synced\n"]}' > "$T/lf-scope.json"
 R5B_RC=0
 PATH="$CLEANBIN" HIMMEL_PRIMARY_ROOT="$T/primary" T3_HL_APPROVED_SCOPE="$T/lf-scope.json" bash "$T/primary/scripts/t3/harness-links.sh" --check >/dev/null 2>"$T/r5b.err" || R5B_RC=$?
 expect_eq "R5-2 trailing LF in approved skill name refused rc 2" "$R5B_RC" 2
+
+echo "== R6-agents: a claude registry row naming an agentsOnlySkills name is neither linked nor reported =="
+fresh_sandbox
+mkdir -p "$HOME/.claude/skills" "$T/primary/reg-skills"
+mkskill "$T/primary/reg-skills/deep-research"
+printf '%s\n' "{\"version\":1,\"harnesses\":[{\"id\":\"claude\",\"home\":\"~/.claude\",\"rulesHome\":\"~/.claude\",\"skills\":[{\"link\":\"~/.claude/skills/deep-research\",\"target\":\"$T/primary/reg-skills/deep-research\"}],\"mcp\":[]}]}" > "$T/reg-agents-only.json" || exit 1
+R6A_RC=0
+R6A_OUT="$(PATH="$CLEANBIN" HIMMEL_PRIMARY_ROOT="$T/primary" T3_HL_REGISTRY="$T/reg-agents-only.json" bash "$T/primary/scripts/t3/harness-links.sh" --apply 2>&1)" || R6A_RC=$?
+expect_eq "R6-agents --apply exits 0" "$R6A_RC" 0
+expect_eq "R6-agents registry row is not linked" "$([ -e "$HOME/.claude/skills/deep-research" ] || [ -L "$HOME/.claude/skills/deep-research" ] && echo linked || echo absent)" "absent"
+expect_eq "R6-agents registry row is not NEEDS-APPROVAL" "$(grep -c 'NEEDS-APPROVAL' <<< "$R6A_OUT")" "0"
 
 echo "== R6 regressions: registry-target own links and missing targets on --apply, --check and C123 =="
 fresh_sandbox
@@ -764,6 +795,173 @@ R63E_RC=0
 R63E_OUT="$(PATH="$CLEANBIN" HIMMEL_PRIMARY_ROOT="$T/primary" T3_HL_REGISTRY="$T/reg-missing-tgt.json" bash "$T/primary/scripts/t3/harness-links.sh" --check 2>&1)" || R63E_RC=$?
 expect_eq "R6-3d other harness --check exits 1 on missing registry target" "$R63E_RC" 1
 expect_has "R6-3d other harness --check WARNs on missing registry target" "WARN grok-build:" "$R63E_OUT"
+
+echo "== R7 regressions: a leaf swapped between the owned-link check and its removal survives =="
+cat > "$T/swap-hook.js" <<'JS'
+const fs = require("fs");
+if (process.env.HL_SWAP_NO_PROC === "1") {
+    const ex = fs.existsSync;
+    fs.existsSync = (p) => (p === "/proc/self/fd" ? false : ex(p));
+}
+const want = process.env.HL_SWAP_LEAF || "";
+if (want) {
+    const rl = fs.readlinkSync;
+    let done = false;
+    fs.readlinkSync = function (p, ...rest) {
+        const r = rl.call(fs, p, ...rest);
+        if (!done && String(p).endsWith("/" + want)) {
+            done = true;
+            fs.unlinkSync(p);
+            if (process.env.HL_SWAP_KIND === "dir") {
+                fs.mkdirSync(p);
+                fs.writeFileSync(p + "/keep", "operator\n");
+            } else {
+                fs.writeFileSync(p, "operator\n");
+            }
+        }
+        return r;
+    };
+}
+const thirdKind = process.env.HL_SWAP_THIRD || "0";
+if (want && thirdKind !== "0") {
+    const ls = fs.lstatSync;
+    let third = false;
+    fs.lstatSync = function (p, ...rest) {
+        const r = ls.call(fs, p, ...rest);
+        const s = String(p);
+        if (!third && s.includes("/.himmel-unlink-")) {
+            third = true;
+            const leafPath = s.slice(0, s.lastIndexOf("/") + 1) + want;
+            if (thirdKind === "dir") fs.mkdirSync(leafPath);
+            else fs.writeFileSync(leafPath, "third\n");
+        }
+        return r;
+    };
+}
+JS
+mkdir -p "$T/pyhook"
+cat > "$T/pyhook/sitecustomize.py" <<'PY'
+import os
+_want = os.environ.get("HL_SWAP_LEAF", "")
+if _want:
+    _rl = os.readlink
+    _done = [False]
+    def _readlink(path, *a, **k):
+        r = _rl(path, *a, **k)
+        if not _done[0] and (path == _want or str(path).endswith("/" + _want)):
+            _done[0] = True
+            dfd = k.get("dir_fd")
+            os.unlink(path, dir_fd=dfd)
+            name = path
+            if os.environ.get("HL_SWAP_KIND") == "dir":
+                os.mkdir(path, dir_fd=dfd)
+                dfd = os.open(path, os.O_RDONLY | os.O_DIRECTORY, dir_fd=dfd)
+                name = "keep"
+            fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644, dir_fd=dfd)
+            os.write(fd, b"operator\n")
+            os.close(fd)
+            if name == "keep":
+                os.close(dfd)
+        return r
+    os.readlink = _readlink
+_third_kind = os.environ.get("HL_SWAP_THIRD", "0")
+if _want and _third_kind != "0":
+    _ls = os.lstat
+    _third = [False]
+    def _lstat(path, *a, **k):
+        r = _ls(path, *a, **k)
+        if not _third[0] and str(path).startswith(".himmel-unlink-"):
+            _third[0] = True
+            if _third_kind == "dir":
+                os.mkdir(_want, dir_fd=k.get("dir_fd"))
+                return r
+            fd = os.open(_want, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644, dir_fd=k.get("dir_fd"))
+            os.write(fd, b"third\n")
+            os.close(fd)
+        return r
+    os.lstat = _lstat
+PY
+run_swap() {
+    HL_OUT=""
+    HL_RC=0
+    HL_OUT="$(PATH="$CLEANBIN" NODE_OPTIONS="--require=$T/swap-hook.js" PYTHONPATH="$T/pyhook" HL_SWAP_LEAF="$1" HL_SWAP_KIND="$2" HL_SWAP_NO_PROC="$3" HL_SWAP_THIRD="${4:-0}" bash "$HL" --apply 2>&1)" || HL_RC=$?
+}
+spare_sandbox_with_own_link() {
+    fresh_sandbox
+    mkdir -p "$HOME/.gemini/config"
+    for i in 1 2 3 4 5 6 7 8 9 10; do
+        mkskill "$HOME/.agents/skills/skill-$i"
+    done
+    ln -s "$HOME/.agents/skills" "$HOME/.gemini/config/skills"
+}
+quarantine_left() {
+    local n=0 f
+    for f in "$HOME/.gemini/config"/.himmel-unlink-*; do
+        if [ -e "$f" ] || [ -L "$f" ]; then n=$((n + 1)); fi
+    done
+    echo "$n"
+}
+quarantine_content() {
+    local f
+    for f in "$HOME/.gemini/config"/.himmel-unlink-*; do
+        if [ -f "$f" ] && [ ! -L "$f" ]; then cat "$f"; fi
+    done
+}
+third_writer_rows() {
+    local tag="$1" no_proc="$2"
+    spare_sandbox_with_own_link
+    run_swap skills file "$no_proc" 1
+    expect_eq "$tag: --apply exits 0 when a third writer re-creates the leaf during restore" "$HL_RC" 0
+    expect_eq "$tag: the third writer's file at the leaf is not replaced" "$(cat "$HOME/.gemini/config/skills" 2>/dev/null || echo removed)" "third"
+    expect_eq "$tag: the swapped operator file is kept under the quarantine name" "$(quarantine_content)" "operator"
+    expect_has "$tag: the kept quarantine name is reported on stderr" "changed during removal; it is kept as .himmel-unlink-" "$HL_OUT"
+}
+third_writer_dir_rows() {
+    local tag="$1" no_proc="$2" f kept=""
+    spare_sandbox_with_own_link
+    run_swap skills dir "$no_proc" dir
+    expect_eq "$tag: --apply exits 0 when a third writer makes an empty directory at the leaf during restore" "$HL_RC" 0
+    expect_eq "$tag: the third writer's empty directory is not replaced" "$([ -d "$HOME/.gemini/config/skills" ] && [ ! -e "$HOME/.gemini/config/skills/keep" ] && echo empty-dir || echo replaced)" "empty-dir"
+    for f in "$HOME/.gemini/config"/.himmel-unlink-*; do
+        if [ -f "$f/keep" ]; then kept="$(cat "$f/keep")"; fi
+    done
+    expect_eq "$tag: the swapped operator directory is kept under the quarantine name" "$kept" "operator"
+    expect_has "$tag: the kept quarantine name is reported on stderr" "changed during removal; it is kept as .himmel-unlink-" "$HL_OUT"
+}
+
+spare_sandbox_with_own_link
+run_swap skills file 0
+expect_eq "R7-1 node: --apply exits 0 when the leaf is swapped after the check" "$HL_RC" 0
+expect_eq "R7-1 node: the operator file swapped in after the check survives" "$(cat "$HOME/.gemini/config/skills" 2>/dev/null || echo removed)" "operator"
+expect_has "R7-1 node: the swapped leaf is reported KEPT" "KEPT ~/.gemini/config/skills" "$HL_OUT"
+expect_eq "R7-1 node: no quarantine name is left behind" "$(quarantine_left)" 0
+
+spare_sandbox_with_own_link
+run_swap skills dir 0
+expect_eq "R7-2 node: --apply exits 0 when the leaf is swapped for a directory" "$HL_RC" 0
+expect_eq "R7-2 node: the operator directory swapped in after the check survives" "$(cat "$HOME/.gemini/config/skills/keep" 2>/dev/null || echo removed)" "operator"
+expect_eq "R7-2 node: no quarantine name is left behind" "$(quarantine_left)" 0
+
+third_writer_rows "R7-5 node" 0
+third_writer_dir_rows "R7-7 node" 0
+
+if command -v python3 >/dev/null 2>&1; then
+    spare_sandbox_with_own_link
+    run_swap skills file 1
+    expect_eq "R7-3 python: --apply exits 0 when the leaf is swapped after the check" "$HL_RC" 0
+    expect_eq "R7-3 python: the operator file swapped in after the check survives" "$(cat "$HOME/.gemini/config/skills" 2>/dev/null || echo removed)" "operator"
+    expect_has "R7-3 python: the swapped leaf is reported KEPT" "KEPT ~/.gemini/config/skills" "$HL_OUT"
+    expect_eq "R7-3 python: no quarantine name is left behind" "$(quarantine_left)" 0
+
+    spare_sandbox_with_own_link
+    run_swap "" file 1
+    expect_eq "R7-4 python: --apply removes the own link with no swap" "$HL_RC|$([ -e "$HOME/.gemini/config/skills" ] || [ -L "$HOME/.gemini/config/skills" ] && echo present || echo absent)" "0|absent"
+    expect_has "R7-4 python: the removal is reported" "REMOVED own link" "$HL_OUT"
+    expect_eq "R7-4 python: no quarantine name is left behind" "$(quarantine_left)" 0
+
+    third_writer_rows "R7-6 python" 1
+    third_writer_dir_rows "R7-8 python" 1
+fi
 
 echo "== S-LIST and S-GATE: chokepoint seams for harness-links.sh =="
 CHOKEPOINTS="$REPO_ROOT/scripts/chokepoints.json"

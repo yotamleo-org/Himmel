@@ -14,6 +14,7 @@
 # scripts/handover/test-arm-resume-tier.sh (do not invent a new hermetic
 # pattern).
 set -uo pipefail
+export HEADED_ARM_CPUSLICE=off
 
 ARM="$(cd "$(dirname "$0")" && pwd)/arm-resume.sh"
 [ -x "$ARM" ] || chmod +x "$ARM"
@@ -24,9 +25,6 @@ TMP=$(mktemp -d "${TMPDIR:-/tmp}/arm-resume-base.XXXXXX") || {
 }
 trap 'rm -rf "$TMP"' EXIT
 
-# ---------------------------------------------------------------------------
-# Hermetic shields — copied verbatim from test-arm-resume-tier.sh.
-# ---------------------------------------------------------------------------
 export SKILL_TELEMETRY_DIR="$TMP/telemetry-default"
 unset SKILL_TELEMETRY_DISABLE 2>/dev/null || true
 unset ARM_NAME_TEMPLATE 2>/dev/null || true
@@ -36,15 +34,11 @@ export WORKER_BRIDGE_ROOT="$TMP/worker-bridge-shield"
 export WORKSPACE_TRUST_CONFIG="$TMP/claude-trust.json"
 export HIMMEL_FLOW_RUNS_LEDGER="$TMP/flow-runs.jsonl"
 export ARM_TEMP_CWD_OK=1
-# keep the real bank-preflight's usage-cache refresh off the live cache.
 export CADENCE_USAGE_CACHE="$TMP/bank-cache.json" CLAUDE_USAGE_CACHE="$TMP/bank-cache.json"
 export ARM_RESUME_DOTENV_ROOT="$TMP/dotenv-shield"
 mkdir -p "$ARM_RESUME_DOTENV_ROOT"
 unset ARMAUTOMERGE CR_MERGE_GATE_OK 2>/dev/null || true
 
-# ---------------------------------------------------------------------------
-# Helpers — same idiom as test-arm-resume-tier.sh
-# ---------------------------------------------------------------------------
 assert_rc() {
     local label="$1" expected="$2" actual="$3"
     if [ "$actual" = "$expected" ]; then
@@ -71,9 +65,6 @@ assert_not_contains() {
 
 FAILED=0
 
-# ---------------------------------------------------------------------------
-# Fixtures
-# ---------------------------------------------------------------------------
 WORK_REPO="$TMP/work-repo"
 mkdir -p "$WORK_REPO"
 git init -q "$WORK_REPO"
@@ -96,8 +87,6 @@ future_time() {
     printf '%s' "$_value"
 }
 
-# make_handover [fence-line] — a minimal valid handover; fence-line, if
-# given, is written verbatim as a 'fence: ...' frontmatter key.
 make_handover() {
     local fence="${1:-}"
     local path="$HANDOVER_DIR/handover-$RANDOM.md"
@@ -112,9 +101,6 @@ make_handover() {
     printf '%s' "$path"
 }
 
-# ---------------------------------------------------------------------------
-# Scheduler stub — identical to test-arm-resume-tier.sh's SCHED_STUB_T17.
-# ---------------------------------------------------------------------------
 SCHED_STUB="$TMP/sched-stub"
 mkdir -p "$SCHED_STUB"
 cat > "$SCHED_STUB/schtasks" <<EOF
@@ -158,23 +144,12 @@ cat > "$SCHED_STUB/powershell" <<'EOF'
 #!/usr/bin/env bash
 exit 1
 EOF
-# macOS routes to _crontab_schedule and Windows to the .bat
-# branch; both REFUSE (rc=2) when `claude` does not resolve on PATH at arm
-# time, and the nightly macOS/Windows runners have no claude installed. A stub
-# keeps every dry-run arm below independent of the host's claude.
 cat > "$SCHED_STUB/claude" <<'EOF'
 #!/usr/bin/env bash
 exit 0
 EOF
 chmod +x "$SCHED_STUB/schtasks" "$SCHED_STUB/atq" "$SCHED_STUB/at" "$SCHED_STUB/claude" "$SCHED_STUB/powershell"
 
-# ---------------------------------------------------------------------------
-# gh stub — base-status.sh (the REAL production script, called by
-# arm-resume.sh's SCRIPT_DIR-relative path) honors GH_CMD, so this drives it
-# without copying arm-resume.sh or base-status.sh anywhere.
-# ---------------------------------------------------------------------------
-# gh_stub <default-branch> <merged-prs-json> <comments-json-by-pr...>
-# comments args are "NUM:json" pairs, e.g. "77:{\"comments\":[...]}"
 make_gh_stub() {
     local path="$1" default_branch="$2" prs_json="$3"; shift 3
     {
@@ -199,11 +174,6 @@ run_arm() {
     SCHTASKS_CMD="$SCHED_STUB/schtasks" PATH="$SCHED_STUB:$PATH" bash "$ARM" "$@"
 }
 
-# ---------------------------------------------------------------------------
-# (a) no fence: key at all -> base-status.sh never invoked (a gh call would
-#     hit the "unhandled" stub and exit 99, which would surface as a WARN,
-#     not a silent pass — so a clean rc=0 here IS the proof it was skipped).
-# ---------------------------------------------------------------------------
 GH_NOFENCE="$GH_STUB_DIR/gh-nofence"
 cat > "$GH_NOFENCE" <<'EOF'
 #!/usr/bin/env bash
@@ -217,10 +187,6 @@ rc=$?
 assert_rc "a: no fence: key -> arm proceeds, base-status never called" 0 "$rc"
 assert_not_contains "a: no WARN about base-status" "base-status.sh" "$out"
 
-# ---------------------------------------------------------------------------
-# (b) fence declared, merged PR touching it, NO after-report comment yet
-#     -> PENDING -> refused, rc=21.
-# ---------------------------------------------------------------------------
 GH_PENDING="$GH_STUB_DIR/gh-pending"
 make_gh_stub "$GH_PENDING" main \
     '[{"number":501,"headRefOid":"sha501","files":[{"path":"scripts/hooks/foo.sh"}]}]' \
@@ -235,9 +201,6 @@ assert_contains "b: refusal names the escape hatch" "--provisional-base-ok" "$ou
 assert_contains "b: refusal states the rule" "a worker is not armed on a fence whose merged PRs have a pending or red after-report" "$out"
 assert_not_contains "b: refusal cites no ruling number" "ruling" "$out"
 
-# ---------------------------------------------------------------------------
-# (c) same fixture, --provisional-base-ok -> WARNS, arms anyway (rc=0).
-# ---------------------------------------------------------------------------
 HO_C=$(make_handover "scripts/hooks")
 out=$(GH_CMD="$GH_PENDING" run_arm --time "$(future_time)" --handover "$HO_C" --dry-run --provisional-base-ok 2>&1)
 rc=$?
@@ -247,10 +210,6 @@ assert_contains "c: warning tells the worker to hold fence conclusions" "hold fe
 assert_not_contains "c: warning cites no ruling number" "ruling" "$out"
 assert_contains "c: warning shows the PENDING line" "PENDING PR 501" "$out"
 
-# ---------------------------------------------------------------------------
-# (d) a RED after-report (FAIL > 0) -> refused, rc=21, without
-#     --provisional-base-ok.
-# ---------------------------------------------------------------------------
 GH_RED="$GH_STUB_DIR/gh-red"
 make_gh_stub "$GH_RED" main \
     '[{"number":502,"headRefOid":"sha502","files":[{"path":"scripts/hooks/bar.sh"}]}]' \
@@ -261,9 +220,6 @@ rc=$?
 assert_rc "d: red after-report -> refused" 21 "$rc"
 assert_contains "d: refusal shows the RED line" "RED PR 502" "$out"
 
-# ---------------------------------------------------------------------------
-# (e) a CLEAN after-report (no pending/red PRs) -> arm proceeds silently.
-# ---------------------------------------------------------------------------
 GH_CLEAN="$GH_STUB_DIR/gh-clean"
 make_gh_stub "$GH_CLEAN" main \
     '[{"number":503,"headRefOid":"sha503","files":[{"path":"scripts/hooks/baz.sh"}]}]' \
@@ -275,12 +231,6 @@ assert_rc "e: clean fence -> arm proceeds" 0 "$rc"
 assert_not_contains "e: no refusal text" "refusing to arm" "$out"
 assert_not_contains "e: no provisional warning" "PROVISIONAL base" "$out"
 
-# ---------------------------------------------------------------------------
-# (f) when base-status.sh ITSELF cannot
-#     certify the fence (a gh query error — not a clean/pending/red read),
-#     that refuses exactly like a certified-dirty fence, never a silent
-#     unchecked proceed. --provisional-base-ok covers this case too.
-# ---------------------------------------------------------------------------
 GH_QUERYFAIL="$GH_STUB_DIR/gh-queryfail"
 cat > "$GH_QUERYFAIL" <<'EOF'
 #!/usr/bin/env bash
@@ -302,12 +252,6 @@ rc=$?
 assert_rc "g: --provisional-base-ok also covers a query error" 0 "$rc"
 assert_contains "g: warns loudly on the query error" "WARN arm-resume: arming on a PROVISIONAL base" "$out"
 
-# ---------------------------------------------------------------------------
-# (h) base-status.sh must run FROM
-#     the resolved work repo (RESUME_CWD / resume_cwd:), not the launching
-#     session's own cwd — a cross-repo handover would otherwise certify the
-#     WRONG repo's fence. The gh stub itself asserts its cwd.
-# ---------------------------------------------------------------------------
 GH_CWDCHECK="$GH_STUB_DIR/gh-cwdcheck"
 WORK_REPO_NORM=$(cd "$WORK_REPO" && pwd -P)
 cat > "$GH_CWDCHECK" <<EOF
@@ -328,6 +272,114 @@ out=$(GH_CMD="$GH_CWDCHECK" run_arm --time "$(future_time)" --handover "$HO_H" -
 rc=$?
 assert_rc "h: base-status.sh runs from the resolved work repo, not the launch cwd" 0 "$rc"
 assert_not_contains "h: gh stub never saw the wrong-cwd refusal" "invoked from wrong cwd" "$out"
+
+CS_BASH=""
+for _b in /usr/bin/bash /bin/bash; do [ -x "$_b" ] && { CS_BASH="$_b"; break; }; done
+CS="$TMP/cs"
+mkdir -p "$CS/cg/user.slice/user-$UID.slice/user@$UID.service"
+printf '%s\n' "cpuset cpu io memory pids" > "$CS/cg/user.slice/user-$UID.slice/user@$UID.service/cgroup.controllers"
+printf '#!%s\nprintf "%%s\\n" "$*" >> "%s/busctl-calls"\nexit 0\n' "$CS_BASH" "$CS" > "$CS/busctl"
+# shellcheck disable=SC2016  # the stub's $ expands when the stub runs
+printf '#!%s\nprintf "x\\n" >> "%s/timeout-calls"\nwhile [ "${1:-}" = -k ]; do shift 3; done\nexec "$@"\n' "$CS_BASH" "$CS" > "$CS/timeout"
+chmod 755 "$CS/busctl" "$CS/timeout"
+CS_SD="$(cd -P "$(dirname "$ARM")" && pwd -P)"
+CS_WRAP="$CS_SD/fleet-slice-exec.sh"
+cs_tree() {
+    local t="$1" e b
+    mkdir -p "$t/scripts/handover"
+    for e in "$CS_SD/../.."/* "$CS_SD/../.."/.[!.]*; do b="${e##*/}"; [ "$b" = scripts ] || [ -e "$t/$b" ] || ln -s "$e" "$t/$b"; done
+    for e in "$CS_SD/.."/*; do b="${e##*/}"; [ "$b" = handover ] || ln -s "$e" "$t/scripts/$b"; done
+    for e in "$CS_SD"/*; do
+        b="${e##*/}"
+        case "$b" in arm-resume.sh|headed-arm.sh|fleet-slice-exec.sh) ;; *) ln -s "$e" "$t/scripts/handover/$b" ;; esac
+    done
+    cp "$CS_SD/arm-resume.sh" "$CS_SD/headed-arm.sh" "$t/scripts/handover/"
+    [ "${2:-}" = nowrapper ] || [ ! -e "$CS_WRAP" ] || cp "$CS_WRAP" "$t/scripts/handover/"
+    return 0
+}
+
+cs_eq() {
+    local e a
+    e=$(printf '%s\n' "$2" | sed 's/session\.[A-Za-z0-9]*/session.X/g'); a=$(printf '%s\n' "$3" | sed 's/session\.[A-Za-z0-9]*/session.X/g')
+    if [ "$a" = "$e" ]; then echo "PASS $1"; else echo "FAIL $1 -- expected [$2], got [$3]"; FAILED=$((FAILED + 1)); fi
+}
+cs_arm() {
+    local arm="$1"; shift
+    local -a kv=()
+    while [ "$#" -gt 0 ] && [ "$1" != -- ]; do kv+=("$1"); shift; done
+    shift
+    env -u HEADED_ARM_CPUSLICE HEADED_ARM_BUSCTL="$CS/busctl" HEADED_ARM_TIMEOUT="$CS/timeout" HEADED_ARM_CGROUP_ROOT="$CS/cg" \
+        ${kv[@]+"${kv[@]}"} PATH="$SCHED_STUB:$PATH" OSTYPE=linux-gnu bash "$arm" --time "$(future_time)" --handover "$HO_CS" --dry-run "$@"
+}
+HO_CS=$(make_handover)
+
+cs_tree "$TMP/cs-consult-tree"
+rm -f "$CS/busctl-calls" "$CS/timeout-calls"
+out=$(cs_arm "$TMP/cs-consult-tree/scripts/handover/arm-resume.sh" WORKER_SESSION_PROFILE_NO_SETTING_SOURCES=1 FLEET_SLICE_PROC_CGROUP="$CS/x" -- 2>&1)
+rc=$?
+assert_rc "CS-consult a consult with the four seams set still exits 2" 2 "$rc"
+assert_contains "CS-consult the existing refusal text" "refusing to arm from inside a consult" "$out"
+cs_eq "CS-consult no seam binary ran (the recorder logs are empty)" "none" "$([ -s "$CS/busctl-calls" ] || [ -s "$CS/timeout-calls" ] && echo ran || echo none)"
+
+out=$(cs_arm "$ARM" HEADED_ARM_CGROUP_ROOT="$TMP/cs-no-cg" -- 2>"$TMP/cs-noted.err")
+rc=$?
+assert_rc "CS-noted a noted off still arms (dry run)" 0 "$rc"
+assert_contains "CS-noted the WARN is on stderr, in D5's words" "arm-resume: WARN CPU slice NOT applied for " "$(cat "$TMP/cs-noted.err")"
+assert_contains "CS-noted the WARN names the reason" "(cpu not delegated) - launching unthrottled" "$(cat "$TMP/cs-noted.err")"
+assert_not_contains "CS-noted the body has no wrapper" "fleet-slice-exec.sh" "$out"
+assert_contains "CS-noted the body still launches claude" "--autocompact" "$out"
+
+mac_out=$(env -u HEADED_ARM_CPUSLICE HEADED_ARM_BUSCTL="$CS/busctl" HEADED_ARM_TIMEOUT="$CS/timeout" HEADED_ARM_CGROUP_ROOT="$CS/cg" \
+    PATH="$SCHED_STUB:$PATH" OSTYPE=darwin23 ARM_TERMINAL_APP=Terminal bash "$ARM" --time "$(future_time)" --handover "$HO_CS" --dry-run 2>&1)
+mac_off=$(env HEADED_ARM_CPUSLICE=off HEADED_ARM_BUSCTL="$CS/busctl" HEADED_ARM_TIMEOUT="$CS/timeout" HEADED_ARM_CGROUP_ROOT="$CS/cg" \
+    PATH="$SCHED_STUB:$PATH" OSTYPE=darwin23 ARM_TERMINAL_APP=Terminal bash "$ARM" --time "$(future_time)" --handover "$HO_CS" --dry-run 2>&1)
+cs_eq "CS-control macOS open -a gives the runner body of the off decision, byte for byte" "$mac_off" "$mac_out"
+assert_not_contains "CS-control macOS output has no wrapper, WARN or cpuslice text" "CPU slice" "$mac_out"
+lin_on=$(cs_arm "$ARM" -- 2>&1)
+lin_off=$(env HEADED_ARM_CPUSLICE=off PATH="$SCHED_STUB:$PATH" OSTYPE=linux-gnu bash "$ARM" --time "$(future_time)" --handover "$HO_CS" --dry-run 2>&1)
+assert_not_contains "CS-control the off decision's body has no wrapper" "fleet-slice-exec.sh" "$lin_off"
+assert_contains "CS-control the on decision's body has the wrapper (the CONTROL row differs from it)" "fleet-slice-exec.sh" "$lin_on"
+
+CS_LIST="$(sed -n 's/^CPUSLICE_SEAMS="\(.*\)"$/\1/p' "$CS_SD/headed-arm.sh" | head -n 1)"
+CS_ENTRY="$(jq -r '.["scripts/handover/arm-resume.sh"].seam_env_vars[]' "$CS_SD/../chokepoints.json" 2>/dev/null | sort | tr '\n' ' ')"
+# shellcheck disable=SC2086  # the list is words by design
+cs_eq "CS-list headed-arm.sh names D4 rule 2's four seams in one list" "4" "$(printf '%s\n' $CS_LIST | grep -c .)"
+cs_miss=""
+for _s in $CS_LIST; do case " $CS_ENTRY" in *" $_s "*) ;; *) cs_miss="$cs_miss $_s" ;; esac; done
+cs_eq "CS-list the arm-resume.sh registry entry holds all four names" "" "$cs_miss"
+cs_eq "CS-list BC6: no headed-arm.sh registry entry" "false" "$(jq -r 'has("scripts/handover/headed-arm.sh")' "$CS_SD/../chokepoints.json" 2>/dev/null)"
+cs_eq "CS-list BC6: the headed-arm-worker.sh entry carries none of the new seams" "0" "$(jq -r '[.["scripts/handover/chief-kit/headed-arm-worker.sh"].seam_env_vars[] | select(test("BUSCTL|CGROUP_ROOT|FLEET_SLICE|HEADED_ARM_TIMEOUT"))] | length' "$CS_SD/../chokepoints.json" 2>/dev/null)"
+
+mkdir -p "$TMP/cs-par/proc" "$TMP/cs-par/repo"
+printf '#!/bin/sh\nexit 0\n' > "$TMP/cs-par/konsole"; printf '#!/bin/sh\nexit 1\n' > "$TMP/cs-par/pgrep"
+chmod 755 "$TMP/cs-par/konsole" "$TMP/cs-par/pgrep"
+cs_tree "$TMP/cs-par-nowrap" nowrapper
+cs_fx_env() {
+    case "$1" in
+        nobusctl) echo "HEADED_ARM_BUSCTL=$TMP/cs-missing" ;;
+        notimeout) echo "HEADED_ARM_TIMEOUT=$TMP/cs-missing" ;;
+        nocpu) echo "HEADED_ARM_CGROUP_ROOT=$TMP/cs-no-cg" ;;
+        *) echo "CS_NOOP=1" ;;
+    esac
+}
+for fx in "nobusctl:no busctl" "notimeout:no timeout" "nowrapper:no wrapper" "nocpu:cpu not delegated" "on:on"; do
+    name="${fx%%:*}"; want="${fx#*:}"
+    ha="$CS_SD/headed-arm.sh"; ar="$ARM"
+    if [ "$name" = nowrapper ]; then ha="$TMP/cs-par-nowrap/scripts/handover/headed-arm.sh"; ar="$TMP/cs-par-nowrap/scripts/handover/arm-resume.sh"; fi
+    ha_out=$(env -u HEADED_ARM_CPUSLICE HEADED_ARM_BUSCTL="$CS/busctl" HEADED_ARM_TIMEOUT="$CS/timeout" HEADED_ARM_CGROUP_ROOT="$CS/cg" "$(cs_fx_env "$name")" \
+        HEADED_ARM_UNAME=Linux UNGUARDED_LAUNCH_OK=1 KONSOLE_CMD="$TMP/cs-par/konsole" PGREP_CMD="$TMP/cs-par/pgrep" HEADED_ARM_REPO="$TMP/cs-par/repo" HEADED_ARM_PROC="$TMP/cs-par/proc" \
+        bash "$ha" --dry-run "HIMMEL-cs-par-$name" "$HO_CS" "$TMP/cs-par/signal" 9999999999 "$TMP/cs-par/log" 2>&1)
+    ar_out=$(cs_arm "$ar" "$(cs_fx_env "$name")" -- 2>"$TMP/cs-par/ar.err")
+    ar_err=$(cat "$TMP/cs-par/ar.err")
+    assert_contains "CS-parity $name: headed-arm.sh reached its decision (cpuslice=$want)" "headed-arm: cpuslice=$([ "$want" = on ] && echo on || echo "off:$want")" "$ha_out"
+    if [ "$want" = on ]; then
+        assert_contains "CS-parity $name: arm-resume.sh renders the wrapper prefix" "$CS_BASH -p " "$ar_out"
+        assert_not_contains "CS-parity $name: arm-resume.sh writes no WARN" "CPU slice NOT applied" "$ar_err"
+    else
+        assert_contains "CS-parity $name: arm-resume.sh reached its decision (WARN reason $want)" "($want) - launching unthrottled" "$ar_err"
+        assert_not_contains "CS-parity $name: arm-resume.sh renders no wrapper" "fleet-slice-exec.sh" "$ar_out"
+    fi
+done
 
 echo "---"
 if [ "$FAILED" -gt 0 ]; then

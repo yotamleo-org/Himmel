@@ -4,10 +4,9 @@
 > The model names below (Haiku, Sonnet, Opus, Fable) name LANES this operator can
 > dispatch work to — they do not describe you, and a Claude-family fact stated
 > here (effort equivalences, quota posture) is not a fact about your own model.
-> Route only to what `/lanes` lists on this machine. `AGENTS.md` is debranded for
-> non-Claude harnesses (`scripts/agents-md/debrand.json`); this file is reference
-> detail linked from it and is deliberately NOT rewritten, so the orientation is
-> stated here instead.
+> Route only to what `/lanes` lists on this machine.
+
+When Claude usage reads spent, a spec, design, audit or docs T3 thread may move to the Antigravity T3 lane on the Gemini model of its class whose own usage reads open; builds stay on Claude (decision 1618).
 
 Reference detail for the delegation policy. The **directives** (name an explicit
 model, raise effort before tier, the env-capped spawn depth + concurrency,
@@ -26,7 +25,7 @@ is data.
 ### Metered OpenRouter workers
 
 `headed-arm-worker.sh --lane openrouter` (or `WORKER_SESSION_LANE=openrouter`) uses
-`scripts/claude-openrouter` with a pinned Sonnet 5.5 default. A fresh session
+`scripts/claude-openrouter` with a pinned Sonnet 5.6 default. A fresh session
 start measured about **0.17 USD**; even a short reply pays the initial prompt
 cost. Fleet admission still applies, but native Claude and codex subscription
 usage budgets do not. The backend refuses unknown credit or key-limit readings and
@@ -36,19 +35,19 @@ the smaller of account credit and the key's `limit_remaining` is available.
 (or `WORKER_SESSION_LANE=openrouter`), reusing the balance helper and the same floor:
 `PROCEED` at/above the floor, `SKIPPED-BANK` below it, `BANK-UNKNOWN` when
 unmeasurable. Tick's `usage=openrouter:<verdict>` reports that lane verdict;
-its separate `or=` reading remains informational. Native and claudex usage budget
+its separate `or=` reading remains informational. The native usage budget
 paths are unchanged.
 
 The launcher keeps the session pin (`OPENROUTER_MODEL`) separate from subagent
 tiers: `OPENROUTER_HAIKU` defaults to `anthropic/claude-haiku-5.5` (1M context, verified in the public catalog 2026-10-11),
-`OPENROUTER_SONNET` to `anthropic/claude-sonnet-5.5` (1M), and `OPENROUTER_OPUS`
-to `anthropic/claude-opus-5.5` (1M). Each independently overrides its
+`OPENROUTER_SONNET` to `anthropic/claude-sonnet-5.6` (1M, verified in the public catalog 2026-12-22; a worker pinned to another Sonnet or Opus sets its own tier to that pin), and `OPENROUTER_OPUS`
+to `anthropic/claude-opus-5.6` (1M, verified in the public catalog 2026-12-21). Each independently overrides its
 `ANTHROPIC_DEFAULT_*_MODEL` export, including in managed workers. Tier overrides
 must exactly match the launcher's offline synchronous Claude catalog snapshot, verified
-against the public OpenRouter model list on **2026-10-02**; unknown or malformed
+against the public OpenRouter model list on **2026-10-02** (`opus-5.6` added on 2026-12-21, `sonnet-5.6` on 2026-12-22); unknown or malformed
 slugs (including asynchronous `:batch` variants) refuse with exit 2 before
 key resolution or any network access. Newly
-listed slugs require refreshing both launcher twins' allowlists; launch does
+listed slugs require refreshing the launcher allowlist; launch does
 not fetch the model list. A session uses a family alias only when that alias
 resolves to its exact pin, otherwise it retains the explicit session slug.
 
@@ -122,8 +121,7 @@ that wants the deterministic rule uses the label `suite`; any other label
 simply falls back to today's classifier path — no regression. Unlisted suite
 directories also retain that path. The matcher's handling of the env prefix
 and of a tail glob is unproven until the chief's first native
-`--profile worker-impl` dispatch. These profile rules also reach claudex workers
-through `--lane claudex --profile worker-impl`; operator-managed
+`--profile worker-impl` dispatch. Operator-managed
 user-scope rules remain preserved by `sanitize_settings`.
 
 `worker-impl`'s `mcpServers: ["qmd", "himmel-bus"]` layers `--mcp-config` +
@@ -143,10 +141,10 @@ follow-up to this lever.
 
 `telegram` is the profile the bridge (`scripts/telegram/poller.ts`)
 resolves for every cold `claude` spawn dispatched from a Telegram message,
-via `resolveProfileSettings` (the same seam `spawn-claudex.ts` already uses)
+via `resolveProfileSettings`
 plus a poller-local `--mcp-config`/`--strict-mcp-config` helper built from
 `mcpServersForProfile`/`collectMcpServerDefs`. Its plugin set is
-the floor plus `obsidian-triage` and `i-have-adhd`, and its `mcpServers: ["qmd"]` is `worker-impl`'s
+the floor plus `obsidian-triage`, and its `mcpServers: ["qmd"]` is `worker-impl`'s
 allowlist without `himmel-bus`. Measured (`profile-context-probe.mjs`): `telegram` = 32541
 first-turn tokens against `contextBudget: 45000`, below the unleaned
 `bare` baseline of 33493 — so unlike `worker-impl`'s token-reduction win, this
@@ -160,13 +158,7 @@ exists to wire.
 `--profile` also exports `HIMMEL_LEAN_WORKER_SESSION=1`, which silences the three warn-only
 SessionStart hooks (graphify freshness, qmd staleness, where-are-we) for that
 session only — a worker has one ticket and a chief to report to, and never acts
-on a warn-only hook. `--profile` composes with `--lane claudex` through
-`scripts/lanes/worker-claude-launcher.sh` and its `WORKER_SESSION_CLAUDE_BIN` exec target:
-settings, worker system prompt and optional strict MCP config reach `scripts/claude-codex`
-without changing native argv. Every `--lane claudex` launch also appends
-[`worker-preface-claudex.md`](../handover/worker-preface-claudex.md), concatenated
-after the profile worker system prompt when both apply, making document-channel
-coordination independent of a hand-pasted brief.
+on a warn-only hook.
 
 Until launcher wiring is reconciled, consumers invoking
 `plugin-profiles.mjs` directly must run it with the child's effective `cwd` and
@@ -180,17 +172,21 @@ can inherit into the child.
 | Lane | Best for | Effort / notes |
 |---|---|---|
 | Haiku 5.5 | bulk mechanical; scoped read-only verification/extraction; mechanical edits that end in a real check (never delegates further) | low for bulk; `medium` (the model default; override the lane's `low`) once a brief has more than a couple of steps — see [Haiku 5.5](#haiku-55) |
-| Sonnet 5.5 | scoped research; default implementor for well-specified impl briefs | medium default (a native worker runs at `lanes.json`'s `sonnet` lane effort, `medium`; an explicit `CLAUDE_CODE_EFFORT_LEVEL` in the launching shell overrides it — e.g. `CLAUDE_CODE_EFFORT_LEVEL=high` for a multi-step or guard-grade worker); high for multi-file/long briefs — raise effort before reaching for Opus. Effort is recalibrated vs Sonnet 5: `low` can skip verifying a change, and at `low`/`medium` on long tasks it is likelier to stop and check in (Anthropic migration guide) |
-| Opus 5.5 | multi-step reasoning; default parent | medium default (≈ Opus 5 `high`); `low` for scoped impl; `high` for heavy parenting; `xhigh`/`max` only where a gain was measured — see [Effort calibration](#effort-calibration) |
+| Sonnet 5.6 | scoped research; default implementor for well-specified impl briefs | medium default, which is also Anthropic's (the previous Sonnet defaulted to `high`) (a native worker runs at `lanes.json`'s `sonnet` lane effort, `medium`; a `WORKER_SESSION_EFFORT` from the brief's `effort` field, which the launch script exports, overrides it (the Effort exception line is written only for Opus and Fable) — e.g. `WORKER_SESSION_EFFORT=high` for a multi-step or guard-grade worker; a `CLAUDE_CODE_EFFORT_LEVEL` inherited from the launching shell is ignored); `low` where cost matters, though it checks its work less; high for multi-file/long briefs — raise effort before reaching for Opus. See [Sonnet 5.6](#sonnet-56) |
+| Opus 5.6 | multi-step reasoning; default parent | medium default (a level does not think as much as on the previous Opus: retest `low` too); `low` for scoped impl; `high` for heavy parenting; `xhigh`/`max` only where a gain was measured — see [Effort calibration](#effort-calibration) |
 | Fable 5.2 | judgment, taste — hardest calls; escalation target; major refactors, migrations, architecture, long unattended runs | scale to the item (operator 2026-07-08, un-capped): medium default; high for substantial judgment work — not just the hardest; xhigh for the hardest. Anthropic starts Fable 5.2 at `high`; the lane stays `medium` until our own re-sweep — see [Fable 5.2](#fable-52) |
 
 #### Which model fills each class
 
 The lane list (`scripts/lanes/lanes.json`) decides which model of each provider fills each class on each chain: a model carries `model_class`, `chains`, `efforts` and `evidence`, and a lane carries its `provider` and, where its effort knob has another name, an `effort_map`. The router chain table (`scripts/lanes/routing-table.json`) decides which lanes serve a chain and in what order. `node scripts/lanes/route.mjs table --lint` fails when the two disagree, and when a ranked model has no evidence or no chain.
 
-`native` is one lane, not four: the four Claude tier lanes (`haiku`, `sonnet`, `opus`, `fable`) are its models, and the class of the route picks which one. A lane with no ranked model for a class is skipped by an automatic route, and a caller that names such a lane is refused with the ticket that measures it. A neighbouring class is never used. An unranked model runs only when its lane is named, and the route and the cost page record it as unranked. An effort a model does not accept is clamped down, never up, and the route says so. The relay (rule W9) resolves on the `impl` chain, where Haiku is the leaf model.
+`native` is one lane, not four: the four Claude tier lanes (`haiku`, `sonnet`, `opus`, `fable`) are its models, and the class of the route picks which one. Unflagged `route.mjs ask` keeps `native` (or `parent` on `helper`) first and falls back on `think` when native usage reads spent. When a caller pins `--lane` or `--provider`, the router resolves strictly within that lane or provider using each model's effort-qualified `class_efforts` and task-kind bounds, refusing (`no-model-for-class` or `bank-spent`) rather than silently downgrading class, effort or provider. An unranked model runs only when its `named_only` lane and model are named, and the route and the cost page record it as unranked. An effort above a model's ceiling for a class is clamped down, never below the class floor. The relay (rule W9) resolves on the `impl` chain, where Haiku, Luna and Helium (`low`) fill `leaf`.
 
-The Gemini models are ranked on the `think` chain only. The limit comes from the router chain table, which lists `antigravity-t3` on `think` alone, and from the operator ruling of 2026-08-19 that keeps implementation on native Claude subagents. Decision 1328 supplies the class each Gemini model fills, nothing more.
+**Capability floor vs. Himmel role qualification.** Presence in a provider catalog is distinct from router eligibility, and a router capability floor is distinct from live Himmel role-eval qualification. The `class_efforts` floors below combine external benchmark comparisons (Decision 1328), vendor effort/price structure, and task-kind bounds (`gpt-6.1-terra` restricted to `ui-implement`/`browser-check`; `gemini-helium` excluded from open-ended `build`, critics, `judge` and `chief*`).
+Live Himmel task-set qualification (`scripts/eval/lane-quality/run.sh`, CBS critic scoring, and native judge transcript verification in `scripts/lib/verify-judge-route.mjs`) remains tracked separately per lane.
+Native Claude is the default unflagged route. An explicit `--exclude-family` can select an independent judge. A signed native `GO` still binds the route, head and writer session to a native launch and a qualifying Claude transcript.
+
+Decision 1802 permits a `top` chief. While the chief split is pending, coordination defaults to `deep` and accepts an explicitly selected `standard` model at qualifying effort. Judgement and operator work require at least `deep`.
 
 This table is generated by `node scripts/lanes/resolve.mjs --class-table`; edit the lane list, not the table.
 
@@ -198,44 +194,98 @@ This table is generated by `node scripts/lanes/resolve.mjs --class-table`; edit 
 | Class | Provider | Lane | Model | Chains | Efforts | Evidence |
 |---|---|---|---|---|---|---|
 | leaf | anthropic | haiku | claude-haiku-5-5 | helper, impl | low, medium | docs/internals/lane-calibration.md#haiku-55 |
+| leaf | copilot-cli | copilot-cli | auto (only: harness-smoke) | helper | low | docs/internals/provider-resilience-playbook.md#copilot-cli |
+| leaf | google-antigravity | antigravity-t3 | gemini-helium (scoped) | impl, think, helper | low, medium | decision 2156 |
+| leaf | openai-codex | codex-t3 | gpt-6-luna | impl, helper | low, medium | docs/internals/lane-calibration.md#prompting-gpt-62-sol-and-astra |
+| leaf | grok-harness | grok-t3 | grok-4.7-build-fast | impl, helper | low, medium | docs/internals/provider-resilience-playbook.md#grok-models |
+| leaf | grok-harness | cursor-t3 | grok-4.7-build-fast | impl, helper | low, medium | docs/internals/provider-resilience-playbook.md#grok-models |
+| standard | anthropic | sonnet | claude-sonnet-5-6 | impl, think, chief, helper, api | low, medium, high, xhigh | docs/internals/lane-calibration.md#tier-semantics |
 | standard | anthropic | sonnet | claude-sonnet-5-5 | impl, think, chief, helper, api | low, medium, high, xhigh | docs/internals/lane-calibration.md#tier-semantics |
-| standard | google-antigravity | antigravity-t3 | gemini-4-hydrogen | think | low, medium, high, xhigh | decision 1328 |
+| standard | google-antigravity | antigravity-t3 | gemini-4-neon | impl, think, chief, helper | medium, high | decision 1328 |
+| standard | google-antigravity | antigravity-t3 | gemini-helium (scoped) | impl, think, helper | medium, high, xhigh | decision 2156 |
+| standard | openai-codex | codex-t3 | gpt-6.3-astra | impl, think, chief, helper | medium, high | docs/internals/lane-calibration.md#prompting-gpt-63-astra |
+| standard | openai-codex | codex-t3 | gpt-6.2-sol | impl, think, chief, helper | medium, high | docs/internals/lane-calibration.md#prompting-gpt-62-sol-and-astra |
+| standard | openai-codex | codex-t3 | gpt-6.1-terra (only: ui-implement, browser-check) | impl, helper | medium, high | docs/internals/lane-calibration.md#prompting-gpt-62-sol-and-astra |
+| standard | grok-harness | grok-t3 | grok-4.7 | impl, think, chief, helper | medium, high | docs/internals/provider-resilience-playbook.md#grok-models |
+| deep | anthropic | opus | claude-opus-5-6 | impl, think, chief, helper, api | low, medium, high, xhigh | docs/internals/lane-calibration.md#tier-semantics |
 | deep | anthropic | opus | claude-opus-5-5 | impl, think, chief, helper, api | low, medium, high, xhigh | docs/internals/lane-calibration.md#tier-semantics |
-| deep | google-antigravity | antigravity-t3 | gemini-4-neon | think | low, medium, high, xhigh | decision 1328 |
-| deep | google-antigravity | antigravity-t3 | gemini-4-carbon | think | low, medium, high | decision 1328 |
+| deep | google-antigravity | antigravity-t3 | gemini-4-neon | impl, think, chief, helper | high, xhigh | decision 1328 |
+| deep | google-antigravity | antigravity-t3 | gemini-4-carbon | impl, think, chief, helper | medium, high | decision 1328 |
+| deep | openai-codex | codex-t3 | gpt-6.3-astra | impl, think, chief, helper | high, xhigh, max, persistent | docs/internals/lane-calibration.md#prompting-gpt-63-astra |
+| deep | openai-codex | codex-t3 | gpt-6.2-sol | impl, think, chief, helper | high, xhigh | docs/internals/lane-calibration.md#prompting-gpt-62-sol-and-astra |
+| deep | grok-harness | grok-t3 | grok-4.7 | impl, think, chief, helper | high, xhigh | docs/internals/provider-resilience-playbook.md#grok-models |
 | top | anthropic | fable | claude-fable-5-2 | impl, think, chief, helper, api | low, medium, high, xhigh | docs/internals/lane-calibration.md#tier-semantics |
+| top | google-antigravity | antigravity-t3 | gemini-4-carbon | impl, think, chief, helper | high | decision 1328 |
+| top | openai-codex | codex-t3 | gpt-6.3-astra | impl, think, chief, helper | medium, high, xhigh, max, persistent | docs/internals/lane-calibration.md#prompting-gpt-63-astra |
+| top | openai-codex | codex-t3 | gpt-6.2-astra | impl, think, chief, helper | medium, high, xhigh | docs/internals/lane-calibration.md#prompting-gpt-62-sol-and-astra |
 
-Unranked models run only when a caller names their lane, and the route records them as unranked:
+Models awaiting qualification are listed below. An unranked model is eligible only when the chain lists its lane in `named_only` and the caller names both lane and model.
 
 | Lane | Model | Measured by |
 |---|---|---|
-| claudex | gpt-6.2-sol | ticket 4940 |
-| claudex | gpt-6.2-astra | ticket 4940 |
-| claudex | gpt-6.1-sol | ticket 4940 |
-| claudex | gpt-6.1-terra | ticket 4940 |
-| claudex | gpt-6-sol | ticket 4940 |
-| claudex | gpt-6-astra | ticket 4940 |
-| claudex | gpt-6-luna | ticket 4940 |
-| antigravity-t3 | gemini-4-argon | ticket 11231 |
-| antigravity-t3 | gemini-3.8-flash | ticket 11231 |
-| codex-t3 | gpt-6.2-sol | ticket 4940 |
-| codex-t3 | gpt-6.2-astra | ticket 4940 |
+| antigravity-t3 | gemini-4-hydrogen | ticket 13048 (superseded by gemini-helium) |
+| antigravity-t3 | gemini-pro-orchestrator-neon | ticket 12248 (fixed effort, unpriced) |
+| antigravity-t3 | gemini-pro-orchestrator | ticket 12248 (Carbon pair, fixed effort, unpriced) |
+| antigravity-t3 | gemini-pro-orchestrator-argon | ticket 12248 (Argon pair, Argon left Antigravity 2026-12-01, fixed effort, unpriced) |
+| antigravity-t3 | claude-opus-5-5 | ticket 11231 |
+| antigravity-t3 | claude-sonnet-5-5 | ticket 11231 |
 | codex-t3 | gpt-6.1-sol | ticket 4940 |
-| codex-t3 | gpt-6.1-terra | ticket 4940 |
 | codex-t3 | gpt-6-sol | ticket 4940 |
 | codex-t3 | gpt-6-astra | ticket 4940 |
-| codex-t3 | gpt-6-luna | ticket 4940 |
 <!-- class-table:end -->
+
+#### Operator lane policy
+
+Only the operator edits `~/.himmel/state/lane-policy.json`. The config guard permits
+reads and blocks agent writes. Production uses the OS account’s home directory.
+Tests can point `HIMMEL_LANE_POLICY_PATH` to a fixture only with an isolated
+`HOME` and the guarded `HIMMEL_POLICY_FOLLOWS_HOME=1` setting.
+An absent file keeps the registry defaults. An unreadable or invalid file stops routing
+and verification. Decision 2102 supersedes 1942 for OpenAI judges. Astra 6.3 qualifies
+as `deep` at `high` and `top` at `xhigh`. Sol 6.2 qualifies as `deep` at either effort.
+
+```json
+{
+  "models": {
+    "openai/gpt-6.2-sol": { "denied_kinds": ["judge"] },
+    "gpt-6.3-astra": { "judge_effort_classes": { "high": "deep", "xhigh": "top" } }
+  },
+  "judge_fallback": {
+    "order": [
+      { "provider": "gemini", "model": "gemini-4-carbon" },
+      { "provider": "openai", "model": "gpt-6.3-astra" },
+      { "provider": "anthropic", "model": "claude-opus-5-6" }
+    ],
+    "allow_same_family_fallback": false
+  }
+}
+```
+
+All fields are optional. A model ID selects every matching registry entry. Prefix it
+with the registry provider or its API name (`openai`, `gemini`, `anthropic`) to narrow
+the match. Each supplied field replaces the whole field. Use arrays of routing-table
+names for `chains`, `allowed_kinds` and `denied_kinds`. A denial wins. Map supported
+efforts to classes in `judge_effort_classes`. An empty map disables judging.
+
+As in critic review, `order` tries eligible models in sequence, then keeps the usual
+order for the rest. For a paid Gemini or OpenAI route, list the model in
+`order` and use `--api`. If replacing `chains`, include `api` for paid judging
+and `helper` for T3. Antigravity subscription judging stays
+disabled. When `--exclude-family` leaves no eligible alternative, only an explicit
+`true` allows a same-family fallback. The recorded route must name the judge model
+and carry `same_family_fallback: true`. The signed API artifact must also carry it. Verification rechecks current policy and
+always refuses the author's own session. `--require-cross-family true` overrides
+the opt-in.
 
 #### No Opus high by default (operator decision 1777)
 
 No worker, judge or helper runs on Opus at `high` or above unless the launch names an exception.
 
-- **Workers.** An implementation worker with no `model` key is Sonnet 5.5; with no `effort` key it runs at its lane's `medium`. A worker on an Opus or Fable model needs a `tier` (it names the model) and, at `high` or `xhigh`, an `effort_reason` (it names the effort): `gen-briefs.py` refuses the worker otherwise and writes the reason as the brief's `> **Effort exception:**` line.
-- **Judges.** A first judge, or a declared `none` delta, of a PR that touches no trust path and no `hooks/` file runs at `medium`. A judge of a trust-path or hooks PR, and a trust delta, keep the `judge-ro` frontmatter effort (`high`). A finding delta is Sonnet.
-- **Launcher.** `headed-arm-worker.sh` runs a native launch with no model on Sonnet 5.5, a `--judge` launch at `medium` (`high` only when its brief carries an `Effort exception` line, or `HIMMEL_CONSOLE_JUDGE_EFFORT` says so), and a release manager at `medium` (`HIMMEL_RM_EFFORT` overrides). `gen-judge-brief.py` writes the exception line for a trust-path, hooks or unreadable-diff PR.
-- **Subagents.** `guard-agent-model.sh` denies an Opus dispatch of an untyped, `general-purpose` or `claude` helper, and of the named helpers (`brief-drafter`, `ticket-auditor`, `page-reviewer`, `comment-sicko`, `edit-runner`, `haiku-worker`), unless the prompt has a `TIER:` or `ESCALATION:` line. It also denies any non-judge Opus dispatch at `high`, `xhigh` or `max` without an `EFFORT:` or `ESCALATION:` line, and warns on an Opus dispatch with no effort set (it inherits the session's). An unnamed helper is Sonnet at `medium`; mechanical, leaf and review-fix work is Haiku at `medium`.
-- **Kept at their current tier.** `judge` and `judge-ro` (Opus, `high`: the trust-path and hooks judge tier) and the release manager (Opus). The closure critic stays Sonnet at `high` (decision 1606).
+- **Workers.** An implementation worker with no `model` key is Sonnet 5.6; with no `effort` key it runs at its lane's `medium`. A worker on an Opus or Fable model needs a `tier` (it names the model) and, at `high` or `xhigh`, an `effort_reason` (it names the effort): `gen-briefs.py` refuses the worker otherwise and writes the reason as the brief's `> **Effort exception:**` line.
+- **Judges.** A judge with no PR and a first judge, or a declared `none` delta, of a PR that touches no trust path and no `hooks/` file run at `medium`. A judge of a trust-path, hooks or unreadable-diff PR, a trust delta and a spec marked `"trust": true` run at `high`, routed J0 by their `ROUTE: judge ... trust` line. A finding delta is Sonnet.
+- **Launcher.** `headed-arm-worker.sh` runs a native launch with no model on Sonnet 5.6, a `--judge` launch at `medium` (`high` only when its brief carries an `Effort exception` line, or `HIMMEL_CONSOLE_JUDGE_EFFORT` says so), and a release manager at `medium` (`HIMMEL_RM_EFFORT` overrides). `gen-judge-brief.py` writes the exception line for a trust-path, hooks or unreadable-diff PR.
+- **Subagents.** `guard-agent-model.sh` denies an Opus dispatch of an untyped, `general-purpose` or `claude` helper, and of the named helpers (`brief-drafter`, `ticket-auditor`, `page-reviewer`, `comment-sicko`, `edit-runner`, `haiku-worker`), unless the prompt has a `TIER:` or `ESCALATION:` line. `guard-subagent-model.sh` denies a helper call whose model or effort differs from its route in `scripts/lanes/routing-table.json`, so Opus at `high` needs a route row that says so or a step to it. An unnamed helper is Sonnet at `medium`; mechanical, leaf and review-fix work is Haiku at `medium`.
+- **Kept at their current tier.** `judge` and `judge-ro` (Opus; the front matter is `medium`, and the trust-path and hooks judge tier gets `high` from its dispatch) and the release manager (Opus). The closure critic stays Sonnet at `high` (decision 1606).
 - **Not yet done.** Defaulting a `bulk: mechanical` worker to Haiku, and the full model, effort and lane router.
 
 Beyond the Claude tiers the fleet includes machine-specific impl/critic/bulk
@@ -304,8 +354,7 @@ prompts work unchanged). Fold into the brief when it is more than one step:
   Claude subscription, changing effort mid-session keeps the cache (Fable 5.1 needs
   Claude Code v2.1.260+). On other models, and on Bedrock, Vertex, a Claude apps
   gateway, with `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS` set or a HIPAA
-  configuration, a change recomputes the whole request. The claudex lane routes
-  through a gateway, so assume a change throws the cache away there.
+  configuration, a change recomputes the whole request.
 
 **Known stale rows.** The `[1m]` suffix table below was measured on Haiku 4.5;
 Haiku 5.5 is natively 1M and takes no suffix, and its rows are unmeasured. The
@@ -327,22 +376,25 @@ all five effort levels exist. The price per MTok is $8 in / $40 out, $0.20 for
 a cache read, $10 for a 5-minute cache write and $16 for a 1-hour write, with no
 long-context surcharge
 ([pricing](https://platform.claude.com/docs/en/about-claude/pricing), read
-2026-11-11; Fable 5.1 was $10 / $50). That is twice the Opus 5.5 rate for
+2026-11-11; Fable 5.1 was $10 / $50). That is twice the Opus 5.6 rate for
 uncached input and output, and the same rate for a cache read.
 `scripts/lanes/lib/model-prices.tsv` and `cache-read-weights.tsv` carry the
 row. Fable 5.1 stays available as a legacy model.
 
 **When to use it.** Anthropic's
+[models page](https://platform.claude.com/docs/en/about-claude/models/overview)
+(read 2026-12-21) says to start with Opus 5.6 for most workloads, and to use
+Fable 5.2 for demanding reasoning and long-horizon agentic work, or when evals
+on Opus 5.6 at higher effort still fall short. Its earlier
 [model-choice guide](https://claude.dev/blog/which-claude-model-should-you-build-with)
-starts most work on Opus 5.5 at `medium`. It moves up to Fable 5.2 for the
-hardest projects: major refactors, migrations, architecture planning, long
-unattended runs, and work where Opus 5.5 at `high` still falls short. When
+drew the same line for the hardest projects: major refactors, migrations,
+architecture planning and long unattended runs. When
 output is not good enough, its order matches our "raise effort before tier":
 first give the model a check it can run (a test or a build), then raise effort
-one level, then move up a model at a lower effort. Before you raise Opus 5.5
+one level, then move up a model at a lower effort. Before you raise an Opus
 above `high` on a hard task, test Fable 5.2: on FrontierCode 2.0, Fable 5.2 at
 `high` scored 45.3 % against 45.5 % for Opus 5.5 at `max`, for about half the
-cost per task. A Fable worker still needs a `> **Tier:** fable — <category>:
+cost per task (measured on Opus 5.5, not re-run for Opus 5.6). A Fable worker still needs a `> **Tier:** fable — <category>:
 <reason>` line (`headed-arm-worker.sh`), and `arm-resume.sh` still refuses a
 Fable pin with no `--fable-ok` reason (ruling 30). Both checks match the whole
 Fable family, so `claude-fable-5-2` passes them with no code change. The
@@ -361,7 +413,7 @@ and `max` is for measuring the ceiling. Claude Code itself defaults Fable 5.2 to
 
 The guide names three effort behaviours that change how we prompt it:
 - At `low` and `medium` it is more likely to end a turn before the work is done.
-  The armed-run preamble in
+  The launch preamble in
   [`afk-mode.md`](../handover/afk-mode.md#launch-preamble) carries the guide's
   finishing text for this.
 - At `high` and above it thinks before almost every reply. A prompt line that
@@ -394,8 +446,7 @@ unmeasured; re-measure with the zero-spend method before you rely on them.
 Same harness, now 7 tasks (the 4 above plus `cr-fix`, `class-sweep`,
 `guard-cmd`; the real himmel hooks are live in the worktree, so denials are
 counted), `medium` effort, 2 reps per cell (14 runs each), rep 1 judged by the
-blind Opus judge, rep 2 unjudged. Codex runs through the claudex launcher
-(`CLAUDEX_LANE_OK=1`, now accepted by `run.sh --lane claudex`). Raw rows:
+blind Opus judge, rep 2 unjudged. Raw rows:
 the state repo's `specs/research/` bundle.
 
 | Cell | Accepted | Agent cost, 14 runs | Mean turns | Mean wall s | Hook denials | Judge mean C/S/T/H (rep 1) |
@@ -429,7 +480,7 @@ the state repo's `specs/research/` bundle.
 
 | Work type | Verdict | Evidence |
 |---|---|---|
-| Automated review-fix and sibling-sweep shaped (`cr-fix`, `class-sweep`) | ROUTE to Haiku 5.5 `medium` with a named check | 4/4 accepted across both reps; all six `cr-fix` runs (every lane) cleared acceptance and scope, so none acted on the R3 trap finding |
+| Automated review-fix and variant-sweep shaped (`cr-fix`, `class-sweep`) | ROUTE to Haiku 5.5 `medium` with a named check | 4/4 accepted across both reps; all six `cr-fix` runs (every lane) cleared acceptance and scope, so none acted on the R3 trap finding |
 | One guard-shaped command (`guard-cmd`) | ROUTE to Haiku 5.5 | 2/2 accepted, 0 hook denials, $0.009 per run |
 | Codex as an implementor | Not preferred on quality | no pass-rate gain over Haiku, 2.7x slower, lowest judge test quality; use it for usage budget diversification, not for fit |
 | Sonnet 5.5 | Keeps open-ended and multi-file work | fewest turns, best scope discipline; no pass-rate edge on this set |
@@ -477,47 +528,29 @@ selects, or probes either; an operator who wants them sets the registry's
 scoping decision, not a registry deletion: both rows stay fully live in
 `/lanes` and this table, on the operator's own explicit opt-in, "based on user
 requests" (the ruling's own words) — the same dormant shape the other dormant
-rows below use. `claudex` is the exception: a live implementation lane with no
-`dormant` entry and no opt-in.
+rows below use.
 
 | Lane (`lanes.json` id) | Class | Default effort convention | Cost-optimal context window | Quota | Calibration status |
 |---|---|---|---|---|---|
 | `glm` — GLM lane | impl | — | — | — | removed: dropped, registry row and dispatcher deleted |
-| `claudex` — claudex lane (claude-codex over CLIProxyAPI) | impl | launcher default model `gpt-6.2-sol` (a headed worker started by `headed-arm-worker.sh` runs that script's own default, `gpt-6.1-sol`); launcher default `xhigh` (decision 223); a brief's `effort` key or `WORKER_SESSION_EFFORT` overrides it per dispatch; never `ultra`/`max` | 900000 — declared window raised by operator ruling (2026-08-17) alongside `hermes-oneshot`; the CLIProxyAPI path itself is UNMEASURED at 900k (see below) — the launcher's `CODEX_CONTEXT_WINDOW` default stays 272000 (its own code warns past the ~372k backend ceiling it has evidence for), so a caller opts UP toward 900k per-dispatch and accepts the risk | codex | live — calibrated; `dispatch-lane.sh` accepts it once 5 consecutive verified passes exist (`readiness.passesRequired`) |
 | `hermes-critics` — hermes free critics (scripts/cr/hermes-critic.sh) | critic | — (critic pass, not effort-tiered) | unverified/varies | none (dashboard-omitted) | calibrated — model is PINNED to gpt-6.2-sol via `critics.json`; the `himmel_agent` profile supplies a separate default for `hermes-oneshot`; not yet wired into the `/pr-check` gate |
 | `codex` (paid, via hermes) | critic | — (critic pass) | 900000 — raised by operator ruling (2026-08-17); pins gpt-6.2-sol via `critics.json` — the window figure predates and is independent of the model pin; least-verified of the four raised lanes | none (dashboard-omitted); opt-in `CR_PROFILE=paid` | calibrated — automated review escalation / second opinions only |
 | `copilot-cli` — GitHub Copilot CLI (free tier) | bulk | small tasks; model tier is mini-class unless the caller overrides the auto pin | unverified/varies | none (dashboard-omitted); 2,000 completions/mo | **not calibrated yet** — worker-spawn-matrix row UNVERIFIED (live smoke pending eval); route only for free chores / second opinions, and only through the `dispatch-copilot.sh` sanctioned script |
 | `hermes-oneshot` — hermes one-shot dispatch | impl | invoke.sh wall-clock timebox (default 1800s) + Nth-identical-deny abort | 900000 — re-confirmed on ox-alpha (2026-08-22: 300K/600K/900K probes all accepted); previously operator-verified inside hermes v0.20.2 (2026.8.16), upstream commit `bab7be3c` (2026-08-17), superseding 350000 (hermes-agent commit 522997543, 2026-08-16) | none (dashboard-omitted) | calibrated — live-proven spawn path; see [the hermes default](#the-hermes-himmel_agent-default-and-the-ox-alpha-record) |
 | `codex-exec` — codex CLI sandbox | impl | well-scoped chunks; job registry is per-workspace | 900000 declared, least-verified of the raised lanes; uses the `codex` critic model (`gpt-6.2-sol`) by default, with 272000 as the dispatcher’s effective window unless overridden | codex | calibrated |
-| `antigravity-t3` — Antigravity T3 thread | t3-thread | `thought_level` low/medium/high/xhigh maps 1:1 to himmel effort; xhigh only on Neon and Hydrogen | unverified/varies | `gemini-4-neon` and `gemini-4-argon` have separate quota pools; reset windows unmeasured | `gemini-4-carbon` and `gemini-4-neon` = `tier: opus`, `gemini-4-hydrogen` = `tier: sonnet`; tiers per Decision 1328, benchmark citations in [Gemini 4 on the T3 Antigravity lane](#gemini-4-on-the-t3-antigravity-lane); Argon/3.8-flash unranked until measured; google-antigravity gets the anthropic verdict on himmel-code, handover-state and luna for every purpose (operator ruling 2026-11-28, widening Decision 1259); salus stays inference only |
-| `antigravity-t3-design` — Antigravity T3 designer thread (T3 instance `antigravity_design`) | t3-thread | see antigravity-t3 | see antigravity-t3 | see antigravity-t3 | not calibrated apart from antigravity-t3 |
-| `codex-t3` — Codex T3 thread | t3-thread | `gpt-6.2-sol` or `gpt-6.2-astra`, explicit per-thread effort | unverified/varies | codex, weekly subscription | guarded T3 thread; no headless dispatch recipe; model selection is an operator ruling |
+| `antigravity-t3` — Antigravity T3 thread | t3-thread | `thought_level` low/medium/high/xhigh maps 1:1 to himmel effort; xhigh only on Neon and Helium | unverified/varies | two pools, each with a 5-hour and a weekly bucket: every Gemini model draws bank `antigravity-gemini`, Claude Opus and Sonnet 5.5 draw bank `antigravity-third-party`; the lane preflight refuses a dispatch onto an empty pool (see [Quota](#gemini-4-on-the-t3-antigravity-lane)) | `gemini-4-carbon` (`deep` medium/high, `top` high), `gemini-4-neon` (`standard` medium/high, `deep` high/xhigh), `gemini-helium` (`leaf` low/medium, scoped `standard` medium/high/xhigh); tiers per Decisions 1328 and 2156, benchmark citations in [Gemini 4 on the T3 Antigravity lane](#gemini-4-on-the-t3-antigravity-lane); standalone Argon and 3.8-flash retired from consumer Antigravity/T3 on 2026-12-01; Claude models unranked on this lane; google-antigravity gets the anthropic verdict on himmel-code, handover-state and luna for every purpose (operator ruling 2026-11-28, widening Decision 1259); salus stays inference only |
+| `antigravity-t3-design` — Antigravity T3 designer thread (T3 instance `antigravity_design`) | t3-thread | see antigravity-t3 | see antigravity-t3 | see antigravity-t3 | delegates models, tiers, egress and quota to antigravity-t3 |
+| `antigravity-t3-creative` — Antigravity T3 creative thread (T3 instance `antigravity_creative`) | t3-thread | see antigravity-t3 | see antigravity-t3 | see antigravity-t3 | delegates models, tiers, egress and quota to antigravity-t3 |
+| `codex-t3` — Codex T3 thread | t3-thread | `gpt-6.2-sol` (`standard` medium/high, `deep` high/xhigh), `gpt-6.2-astra` and `gpt-6.3-astra` (`top`), `gpt-6.1-terra` (UI/browser `standard`), `gpt-6-luna` (`leaf` low/medium), explicit per-thread `reasoningEffort` | unverified/varies | codex, weekly subscription | guarded T3 thread (`guard-t3-route`); no headless dispatch recipe |
 | `ollama-local` — ollama (local models) | bulk | slow, small tasks | unverified/varies | none (dashboard-omitted); free, local wall-clock | calibrated — zero-egress guarantee is structural; the only salus-eligible backend |
 | `openrouter-free` — OpenRouter free models | bulk | simple tasks only; rate-limited | unverified/varies | none (dashboard-omitted) | **not calibrated yet** — parity/guards UNVERIFIED pending eval; probe live availability before routing, route only for simple free-tier chores |
-| `ollama-cloud` — Ollama Cloud (free tier) | bulk | simple tasks; free-tier usage caps | unverified/varies | none (dashboard-omitted) | **not calibrated yet** — parity/guards UNVERIFIED pending eval; egresses to ollama.com, an undeclared egress-matrix provider — vault corpora default-DENY (himmel-code only) until the operator declares a cell; route only for free-bank chores on non-vault corpora |
+| `ollama-cloud` — Ollama Cloud (free tier) | bulk | simple tasks; free-tier usage caps | unverified/varies | none (dashboard-omitted) | **not calibrated yet** — parity/guards UNVERIFIED pending eval; egresses to ollama.com, an undeclared egress-matrix provider — vault corpora default-DENY (himmel-code only) until the operator declares a cell; route only for free-usage chores on non-vault corpora |
 
-**`claudex` chief reachability:** a claudex worker has no
-`ListAgents`/`SendMessage` path to a native session, so a chief ruling
-reaches it through a per-worker file inbox instead — `inbox-send.sh` appends a
-bullet, the worker's own next PostToolUse (or a SessionStart resume) delivers any
-undelivered bullets as `additionalContext`, no operator paste required. See
-[`docs/internals/retask-channel.md`](retask-channel.md#3-the-retask-block-verbatim-dispatch-brief-template)'s
-"Claudex file inbox" note for the RETASK-token equivalence this relies on, and
-`scripts/hooks/claudex-inbox-hook.sh` for the delivery hook itself.
+In the `codex-t3` row, `gpt-6.3-astra` is not limited to `top`: it also serves
+scoped `standard` (`medium`/`high`) and `deep` (`high`/`xhigh`/`max`); see the
+[class table](#which-model-fills-each-class).
 
-**Chief wake-up budget:** the tick no longer runs as a `Monitor` arm capped at 30 min — it runs inside `chief-wait.sh`, started once with Bash `run_in_background`, which samples `tick.sh` every **180 seconds** and wakes the chief only on a change (or a failure streak); a message or a Telegram line wakes it too, but a full-context turn fires only on an actual event, never on the sample itself, so the idle chief costs zero turns. The one-shot `usage-monitor.sh` instead runs from a Bash polling loop every **300 seconds** so its 30-minute ring accumulates samples; that sampling interval is distinct from the chief tick's sample cadence and adds no scheduler. An unchanged cache emits `state=stale` once, preserving the last measured projections until sampling resumes; each usage window resets its own history independently. The chief batches rulings into one message per decision point, never one per thought. `ar-watch`, `pubci`, and vault monitors stay in Bash; their cost is the **EMIT**, so filters emit terminal-state changes only. Report at MILESTONES only (LIVE, FINDING, READY, BLOCKED, HALTED, WRAPPED); no progress chatter; acks to a rotation are one line.
-
-**`claudex` review and deferral rows:** the panel's first pass never fetches under
-`HIMMEL_SESSION_LANE=claudex`; it reviews against the local
-`refs/remotes/origin/<base>` and refuses when that ref is missing. A deferral row
-(gate 7's `deferred_to`) is the chief's to write: under a keyless HOME (the srt box, not yet
-used in production) a claudex worker's scratch HOME holds no GO key, so an amend
-it writes carries no `amend_mac` and, once the ledger holds a signed amend (the cutover), every
-keyed reader (`review-round.sh`, `clear-review-marker.sh`, `cr-disposition.sh`,
-`review-ledger-evidence.sh`) drops it. The worker sends the chief
-`AMEND-REQUEST <pr> <head> <finding-id> deferred_to=<KEY> fu_class=<class> reason=<why out of scope>`
-(a `hardening` request also carries `fu_why=<unseen-failure|no-check|vacuous-check|no-recovery|silent-rot>`),
-and the chief or a native worker runs `ledger-append.sh amend` for it, which signs the row.
+**Chief wake-up budget:** the tick no longer runs as a `Monitor` loop capped at 30 min — it runs inside `chief-wait.sh`, started once with Bash `run_in_background`, which samples `tick.sh` every **180 seconds** and wakes the chief only on a change (or a failure streak); a message or a Telegram line wakes it too, but a full-context turn fires only on an actual event, never on the sample itself, so the idle chief costs zero turns. The one-shot `usage-monitor.sh` instead runs from a Bash polling loop every **300 seconds** so its 30-minute ring accumulates samples; that sampling interval is distinct from the chief tick's sample cadence and adds no scheduler. An unchanged cache emits `state=stale` once, preserving the last measured projections until sampling resumes; each usage window resets its own history independently. The chief batches rulings into one message per decision point, never one per thought. `ar-watch`, `pubci`, and vault monitors stay in Bash; their cost is the **EMIT**, so filters emit terminal-state changes only. Report at MILESTONES only (LIVE, FINDING, READY, BLOCKED, HALTED, WRAPPED); no progress chatter; acks to a rotation are one line.
 
 ### Gemini 4 on the T3 Antigravity lane
 
@@ -532,26 +565,35 @@ Google also links a
 on prompting and multi-agent patterns. It renders only in a browser, so it is
 not folded in yet.
 
-**Claude tiers (Decision 1328): Carbon = Opus, Neon = Opus, Hydrogen = Sonnet.**
-Argon and 3.8 Flash stay unranked. The mapping says which Claude tier's work a
-Gemini model fits. It does not make Gemini an implementation lane: ruling 34
-keeps implementation on Claude tiers until the operator rules otherwise.
+**Role-capability classes (Decision 1328): Carbon = `deep` (`medium`/`high`) & `top` (`high`); Neon = `standard` (`medium`/`high`) & `deep` (`high`/`xhigh`); Helium = `leaf` (`low`/`medium`) & scoped `standard` (`medium`/`high`/`xhigh`).**
+`gemini-helium` took over these two classes from `gemini-4-hydrogen` (Decision 2156); Hydrogen stays registered and priced, unranked.
+Standalone `gemini-4-argon` and `gemini-3.8-flash` were removed from consumer Antigravity and live T3 `antigravity*` instances on 2026-12-01 (`gemini-4-argon` was also deprecated on the Gemini API on 2026-12-01 at Carbon's `$4/$20` rate and auto-routes to `gemini-4-carbon` from 2026-12-15, while remaining in `model-prices.tsv` for historical transcript pricing; `gemini-3.8-flash` remains in `supported-models.json` for raw Gemini API/CLI only). On `antigravity-t3`, `gemini-helium` at `low`/`medium` is the sole `leaf` model.
 
-**Quota.** Every Gemini 4 model, Orchestrators and 3.8 Flash included, draws one
-shared weekly bucket and one 5-hour bucket, so Neon and Argon do not have separate
-pools. `bash scripts/lib/gemini-quota-probe.sh` reads them from `agy -p "/usage"
---output-format json` (no turn, no quota spent) and exits 0 to admit, 1 when a
-bucket is empty, 2 when it cannot tell; a caller treats 2 as 1. With `--record "<line>"`
-it parses the "Individual quota reached ... Resets in" output line and marks the group
-empty until the reset.
+**Quota.** The plan has two quota pools, and each has one weekly bucket and one
+5-hour bucket. Every Gemini 4 model on Antigravity (Carbon, Neon, Helium, Hydrogen and legacy Orchestrators) draws
+the "Gemini Models" pool (bank `antigravity-gemini`), and so do the three Orchestrators
+(`gemini-pro-orchestrator-neon`, `gemini-pro-orchestrator` for Carbon, and `gemini-pro-orchestrator-argon`). They are on
+the `antigravity-t3` lane so the preflight can read their pool, with `model_class: none`, no effort list (the effort is
+fixed) and no price row (no published per-token price). `agy models` still lists the Argon pair although Argon left
+Antigravity on 2026-12-01. Claude Opus 5.5 and Claude Sonnet 5.5 draw the "Claude and GPT
+models" pool (bank `antigravity-third-party`). `bash scripts/lib/gemini-quota-probe.sh`
+reads a pool from `agy -p "/usage" --output-format json` (no turn, no quota spent):
+the Gemini pool by default, the Claude pool with
+`GEMINI_QUOTA_GROUP="Claude and GPT models"`. It exits 0 to admit, 1 when a bucket
+is empty, 2 when it cannot tell; a caller treats 2 as 1. With `--record "<line>"` it parses the pool's output
+line ("Individual quota reached ... Resets in" for Gemini, "Third-party quota
+reached ... Resets in" for Claude) and marks the pool empty until the reset.
+`scripts/lib/usage-preflight.sh` with `CADENCE_USAGE_LANE=antigravity-t3` (or
+`antigravity-t3-design` / `antigravity-t3-creative`, which draw the same pools) and
+`CADENCE_USAGE_MODEL=<model>` picks the model's pool from `lanes.json` and prints
+PROCEED for a funded pool and SKIPPED-BANK otherwise: an empty pool, a pool it
+cannot read, or a model the lane does not list all refuse the dispatch.
 
-| Model | Claude tier | Benchmark verdict (vs the same-tier Claude 5.5 model) | `thought_level` (default) |
+| Model | Router classes (`class_efforts`) | Benchmark verdict (vs the same-tier Claude 5.5 model) | `thought_level` (default) |
 |---|---|---|---|
-| [`gemini-4-carbon`](https://aistudio.google.com/docs/whats-new-gemini-4-carbon) | Opus | Holds. Level with or ahead of Opus 5.5 on 4 of 6. Behind on FrontierCode and Arena WebDev | low, **medium**, high |
-| [`gemini-4-neon`](https://aistudio.google.com/docs/whats-new-gemini-4-neon) | Opus | Holds overall. Level with or ahead of Opus 5.5 on 4 of 6. Behind on Arena WebDev, where it also trails Sonnet 5.5, and slightly behind on FrontierCode | low, medium, **high**, xhigh |
-| [`gemini-4-hydrogen`](https://aistudio.google.com/docs/whats-new-gemini-4-hydrogen) | Sonnet | Holds overall (AA index 54 vs 55). Ten points behind Sonnet 5.5 on Terminal-Bench, so keep agentic coding on Sonnet-or-better | low, medium, **high**, xhigh |
-| [`gemini-4-argon`](https://aistudio.google.com/docs/whats-new-gemini-4-argon) | unranked | Lands at Sonnet overall (Vals index within 1.5 points), and below Sonnet on coding. If it is ever ranked, rank it Sonnet, not Opus | low, **medium**, high |
-| [`gemini-3.8-flash`](https://aistudio.google.com/docs/whats-new-gemini-3.8) | unranked | Not enough data. The only same-generation figure is Arena Text, nothing against Sonnet 5.5 | low, **medium**, high |
+| [`gemini-4-carbon`](https://aistudio.google.com/docs/whats-new-gemini-4-carbon) | `deep` (`medium`, `high`), `top` (`high`) | Holds. Level with or ahead of Opus 5.5 on 4 of 6. Behind on FrontierCode and Arena WebDev | low, **medium**, high |
+| [`gemini-4-neon`](https://aistudio.google.com/docs/whats-new-gemini-4-neon) | `standard` (`medium`, `high`), `deep` (`high`, `xhigh`) | Holds overall. Level with or ahead of Opus 5.5 on 4 of 6. Behind on Arena WebDev, where it also trails Sonnet 5.5, and slightly behind on FrontierCode | low, medium, **high**, xhigh |
+| [`gemini-helium`](https://aistudio.google.com/docs/models/gemini-helium) | `leaf` (`low`, `medium`), scoped `standard` (`medium`, `high`, `xhigh`) | Inherits Hydrogen's classes on vendor figures: 18.9% on SWE-sweep in the Antigravity CLI at `xhigh` and 1,755 on Arena Code WebDev. No independent run yet, so keep open-ended autonomous `build` work on Neon, Carbon, Sol or Sonnet (`implement`, docs and research stay eligible) | low, medium, **high**, xhigh |
 
 **Benchmarks behind the tiers.** These come from independent runs only:
 - [Artificial Analysis](https://artificialanalysis.ai/models) (AA): Intelligence Index v5.0.1, each model at its top effort.
@@ -576,34 +618,33 @@ list none of these models yet. A ⚑ marks a figure that goes against the tier.
 | Arena Text | 1527 / 1507 | 1512 / 1507 | | 1520 / — / 1507 |
 
 The Orchestrator entries (`gemini-pro-orchestrator*`) are Antigravity pairs of a
-planner (Neon by default, or Carbon or Argon) and an executor (Hydrogen). Their
-effort is fixed and cannot be set. Treat one as a team, never as a single tier.
-With Carbon or Neon planning it is an Opus planner over a Sonnet executor. The
-Argon-planner variant is unranked, like Argon.
+planner (Neon by default, or Carbon or legacy Argon) and an executor (Hydrogen). Their
+effort is fixed and cannot be set. Treat one as a team, never as a single tier. They are listed on the lane for the
+quota preflight only (unranked, unpriced). `guard-t3-route` explicitly refuses all `gemini-pro-orchestrator*` ids on routed launches.
 
-**Picking a model.** Pick the Gemini model the way you would pick the Claude
-tier it maps to. Use Carbon for the one hard call. Google's escalation is to
+**Picking a model.** Pick the Gemini model the way you would pick the capability
+class it maps to. Use Carbon for the one hard call. Google's escalation is to
 move to Carbon when Neon at `high` or `xhigh` gets stuck. Google's pairing is
-Carbon or Neon to diagnose or plan, then Hydrogen to make the edits, in one
+Carbon or Neon to diagnose or plan, then Helium to make the edits, in one
 session that carries `previous_interaction_id`. In Antigravity:
 - Neon's window is up to 512K, not the API's 1M.
 - Carbon is offered on the Ultra and Enterprise plans only.
-- Models in one group share a 5-hour limit and a weekly limit. Argon has its
-  own quota pool.
+- Models in one group share a 5-hour limit and a weekly limit. All Gemini models
+  are one group; Claude Opus and Sonnet 5.5 are the other.
 
 **Rules for every Gemini 4 brief:**
 - Start at the default `thought_level` and step down while quality holds. Google
   says to try every level and keep the lowest one that meets the bar.
-  `minimal` is rejected. `xhigh` (Neon and Hydrogen only) is for hard multi-step
+  Carbon and Neon reject `minimal`. `xhigh` (Neon and Helium only) is for hard multi-step
   work. On simple prompts it overthinks and can use up the output budget.
 - Thinking and the answer share one output budget. Never set a small output cap;
-  to cut cost, lower `thought_level`. Carbon thinks more per turn than Argon.
+  to cut cost, lower `thought_level`. Carbon thinks deeply per turn.
   Google says to raise any cap under 32K to at least 32,768. The per-hop limit
-  for Carbon and Argon is 32,768 on the thinking page but 65,536 on their
-  what's-new pages. For long output use background mode with a cap of 131,072
+  for Carbon is 32,768 on the thinking page and 65,536 on its
+  what's-new page. For long output use background mode with a cap of 131,072
   or 262,144.
-- Never set `temperature`, `top_p` or `top_k`. Carbon and Argon ignore them.
-  Neon and Hydrogen return 400 on a value out of range.
+- Never set `temperature`, `top_p` or `top_k`. Carbon ignores them, and
+  Neon and Helium return 400 on a value out of range.
 - Declare tools natively, or constrain JSON with structured outputs. A system
   prompt that asks for raw-text JSON tool calls can return
   `MALFORMED_FUNCTION_CALL`.
@@ -619,6 +660,50 @@ session that carries `previous_interaction_id`. In Antigravity:
 - Gemini 4 caches only implicitly, on prompts of 4,096 tokens or more, at a 95%
   discount. Keep the fixed part of the brief (rules, tools, reference text) at
   the top and the same every time.
+
+### Grok 4.7 on the T3 Grok lane
+
+The T3 Grok lane (`grok-t3`) offers `grok-4.7` and `grok-4.7-build-fast` (Grok 4.7
+Fast). The tier rows for them are in the table at the top of this page. Their
+prices are in `model-prices.tsv`. No independent benchmark run is recorded for
+either model here, so every tier below is `proposed` until one is.
+
+| Model | Router classes (`class_efforts`) | Benchmark verdict | `reasoningEffort` |
+|---|---|---|---|
+| `grok-4.7` | `standard` (`medium`, `high`), `deep` (`high`, `xhigh`) — `proposed` | None recorded yet. Keep it off `top` work | native `grok` option; values are the lane's `class_efforts` |
+| `grok-4.7-build-fast` | `leaf` (`low`, `medium`) — `proposed` | None recorded yet. Keep open-ended `build` work on a ranked model | same option |
+
+**Rules for every Grok 4.7 brief:**
+- Write short numbered imperatives, one action per line.
+- For a review, end with a citation check: re-check every `file:line` against the
+  diff, or a supplied-context line the change breaks, and drop a finding whose
+  cite cannot be confirmed. The critic scaffold in
+  `scripts/cr/critic-first-pass.sh` already does this.
+- Name the output format once and ask for nothing else.
+- Set `reasoningEffort` from the table above. Do not step above the proposed row.
+
+### Grok Build on the T3 Cursor driver
+
+Grok Build (the display name of the `cursor` provider; its live model ids are
+`grok-4.7` and `grok-4.6`) is the same xAI family billed through Cursor. The technical T3 driver id is `cursor`, and it stays
+`cursor`; `cursor-t3` is its lane. It is not a fifth provider family. Its tier row
+is `proposed` until it has a recorded run.
+
+| Model | Router classes | Benchmark verdict | Effort option |
+|---|---|---|---|
+| `grok-4.7` | `leaf` (`low`, `medium`) as `grok-4.7-build-fast` — `proposed` | None recorded yet | `reasoning_effort` |
+| `grok-4.6` | none — `proposed`, unranked | None recorded yet | `effort` |
+| `composer-2.5` | none — `proposed`, unranked | None recorded yet | `fastMode: false` |
+
+**Rules for every Grok Build brief:**
+- Pass `reasoning_effort` for `grok-4.7` and `effort` for `grok-4.6`, the live
+  Cursor Grok model ids. Claude
+  models offered by Cursor also take `effort`.
+  `composer-2.5` takes `fastMode: false`, set explicitly.
+- Refuse the `default` (Auto) model: it picks its own model and cannot be routed.
+- Prompt it as Grok: numbered imperatives and a citation re-check. The full
+  per-family contract and the option matrix are in
+  `docs/internals/prompting-by-family.md`.
 
 ## The hermes `himmel_agent` default and the ox-alpha record
 
@@ -679,13 +764,9 @@ Notes a future reader needs:
 - **The critic pin is what routes a critic.** `hermes-critic.sh` passes no
   `-p`, so it runs under whichever profile hermes has active, but it pins the
   model from `critics.json`; switching the active profile no longer changes
-  the critic's model. **Doctor
-  advisory: `himmel-doctor.sh` check C21** WARNs when the active
-  hermes profile's `config.yaml` `model.default` no longer matches the
-  `profileDefaultModel` this file's `lanes.json` records for the
-  `hermes-oneshot`/`hermes-critics` rows — warn-only, it never edits the
-  profile or lanes.json, and never runs the hermes CLI (a plain offline file
-  read).
+  the critic's model. The doctor no longer compares the hermes profile
+  default with `lanes.json`: check C21 was retired with the other hermes
+  checks.
 - **Expired.** ox-alpha's trial ended on 2026-10-04 and the profile default
   moved back to `gpt-6.1-sol`; the numbers above expired with it. Nothing in
   this repo pins ox-alpha by name, which is deliberate.
@@ -696,10 +777,21 @@ Effort is a **per-dispatch** lever — use the full scale per item, do not flatt
 to one default. Raise effort before raising model tier: Fable-5 `low` ≈
 prior-gen `xhigh`, and the same shift applies down-tier.
 
-The Opus lane runs **Claude Opus 5.5** (the chief and headed-arm default,
-`claude-opus-5-5`). Anthropic's
+The Opus lane runs **Claude Opus 5.6** (the chief and headed-arm default
+since 2026-12-21, `claude-opus-5-6`). Anthropic's
+[Prompting Claude Opus 5.6](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-6#calibrate-effort)
+guide says effort is the main control for how much it thinks. Start at `medium`, its default,
+and test several levels, `low` included, because a level does not think as much as it does on Opus 5.5.
+Compare quality, tokens and cost per task. For agentic coding on the API, set `max_tokens` to 128,000 and stream:
+thinking counts toward the limit even when it is not returned, so a lower limit can cut off a long turn.
+Thinking is always on, and a request that turns it off errors
+([announcement](https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6), read 2026-12-21). At the same price as
+Opus 5.5, Anthropic reports 56 % on FrontierCode 2.0 at `medium` against 31 % for Opus 5.5, at a lower cost per rollout.
+That is the vendor's figure, not re-run here. The `opus` row in `lanes.json` stays at `medium`.
+
+How the lane got to `medium`: Anthropic's
 [Prompting Claude Opus 5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5#calibrate-effort)
-guide says effort names do not mean the same amount of thinking across models:
+guide said effort names do not mean the same amount of thinking across models:
 Opus 5.5 at `medium` (its default; Opus 5 defaulted to `high`) matches or beats
 Opus 5 at `high` on coding and knowledge work, `low` comes close on several
 coding evals, and at a given level 5.5 thinks *more* per turn than 5 —
@@ -732,9 +824,11 @@ dispatch surfaces, both keyed off the same `lanes.json` `effort` field
 - **Chief-launched native worker** (`79b205218`):
   the native-lane effort block of `scripts/handover/chief-kit/headed-arm-worker.sh` mirrors the same
   match rule (exact model id, or `claude-<tier-id>-` prefix) for `LANE=native`
-  — an explicit ambient `CLAUDE_CODE_EFFORT_LEVEL` wins over the lookup;
-  otherwise `WORKER_SESSION_EFFORT`, then the row read with `jq` from
-  `lanes.json`. The launcher does not export the variable: it passes the value
+  — a `HEADED_ARM_LAUNCHER_ENV` token wins, then a role default (consult,
+  judge, release manager), then `WORKER_SESSION_EFFORT`, then the row read with
+  `jq` from `lanes.json`. A `CLAUDE_CODE_EFFORT_LEVEL` inherited from the
+  launching shell is never a source: the launcher reports it on stderr and
+  unsets it (on a role launch the role default overwrites it, unreported). The launcher does not export the variable: it passes the value
   as `claude --effort`, clears the variable, and propagates
   `WORKER_SESSION_EFFORT_FLAG` and `HIMMEL_ROUTE_EFFORT_FIELD=1` (a judge or
   release manager also gets `HIMMEL_VERDICT_EFFORT`). The rows are in
@@ -761,10 +855,93 @@ The Fable 5.2 guide repeats the instruction: rerun the sweep rather than carry
 over a level tuned on Fable 5.1. The `fable` lane's sweep is still open; see
 [Fable 5.2](#fable-52).
 
+### Opus 5.6
+
+`opus` is `claude-opus-5-6`, released 2026-12-21 and the default Opus. The window is **1M**, output is up to
+128K, the reliable knowledge cutoff is Oct 2026, and the price per MTok is $4 in / $20 out, $0.20 for a cache
+read, $5 for a 5-minute write and $8 for a 1-hour write: the Opus 5.5 rate
+([models](https://platform.claude.com/docs/en/about-claude/models/overview) and
+[pricing](https://platform.claude.com/docs/en/about-claude/pricing), read 2026-12-21). T3 offers no fast mode for it
+($8 / $40, Google Cloud only for now). Opus 5.5 stays selectable on Antigravity, which serves only that Opus today,
+and on OpenRouter. Anthropic's holiday offer raises usage limits up to 2x on eligible paid plans until 2027-01-03
+4pm PT (accounts made before 2026-12-21 10am PT): a time-limited saving on the subscription lanes.
+
+What Anthropic says it does better
+([announcement](https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6)): vision and spatial awareness,
+which carry over to computer use, and simulations and visualisations. Its safeguards are conservative in biology,
+cybersecurity, a narrow slice of LLM pretraining research and cryptanalysis, and it says they may block valuable work.
+A community post of the same day (an unverified X thread, not a measurement) calls it weaker at modelling people
+and at writing copy, and slightly worse to talk to than Opus 5.5: read tone-sensitive output before it ships.
+
+The patterns in [Prompting Claude Opus 5.6](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-6) are for applications that call the API. Claude Code
+builds its own requests, so the guide says they need not be added to Claude Code itself. Anthropic's blog guide
+([getting the most out of Opus 5.6](https://claude.dev/blog/getting-the-most-out-of-opus-5-6)) adds: give it the full
+problem and a way to check its own work, and run `/doctor prompt-audit` (or `/claude-api prompt-audit` on the API)
+to find instructions it no longer needs. Where Himmel writes API prompts:
+
+- **Writing.** It writes more concisely than Opus 5.5 and is rarely too terse for detailed work such as a legal review;
+  add "never shorten the work by leaving points out" only there (responses 25 to 35 % longer, 15 to 25 % dearer).
+  Remove old style rules such as "drop grammar for brevity": they now make its writing hard to read.
+- **Check-ins.** It can be more cautious than needed, pausing over a minor side effect or treating another agent's
+  warning as a rule. The guide's sample text cuts check-ins but makes it likelier to ignore some instructions and to
+  disturb another agent, so test it where the model should stop. A rule that must always hold stays enforced in code.
+- **Long commands.** It runs long tests, so use the 1-hour cache when commands outlast the 5-minute default (the guide
+  measured 20 to 25 % lower cost on such tasks) and pick the duration per workload: 1-hour writes cost more.
+- **Compaction.** It writes longer summaries: allow at least 16,000 `max_tokens` for compaction, 64,000 at `xhigh` or `max`.
+  At 4,096 it often returned no summary.
+- **Reasoning in the response.** A prompt that asks it to write its reasoning in the response can end in
+  `stop_reason: "refusal"` (category `reasoning_extraction`); keep reasoning in thinking blocks.
+- **Plan first.** It can call tools before telling the user the plan; one added sentence fixes that for about 10 % more output.
+- **Research.** With search or document tools it can read more than the task needs. The guide's "keep each tool
+  output small" text cut cost 10 to 33 % on document and research tasks and slightly lowered web-research scores.
+  It is for prompts that do no coding. The `auditor` agent is the one candidate here; it does not carry the text,
+  because no run has shown the over-reading yet.
+- **Tests and re-checks.** It runs more checks than the previous Opus and waits for them to finish. A worker runs
+  each suite once per head (`docs/handover/worker-sections/shell-and-tests.md`). The guide's slow-command reminder
+  is a system message sent after a slow command (about 15 % less time, 8 % as system-prompt text); no hook sends it.
+- **Other agents.** It can stop when another agent objects, even when the objection is wrong. The `judge`,
+  `judge-ro` and `auditor` agents treat another agent's objection as a claim to check. Worker prompts do not carry
+  the check-in text above: a worker stops on its chief's halt.
+- **Visuals.** It keeps a webpage, illustration or 3D scene simple unless asked for more. "Make visuals look better."
+  in the message that asks for the work improved most visuals for 15 to 40 % more output tokens and a much longer
+  run. No himmel prompt carries it: add it to a brief when this model does the visual work.
+
+### Sonnet 5.6
+
+`sonnet` is `claude-sonnet-5-6`, released 2026-12-21 and the default Sonnet since 2026-12-22. The window is **1M**,
+output is up to 128K, the reliable knowledge cutoff is Oct 2026, and the price per MTok is $2 in / $10 out, $0.10 for a
+cache read, $2.50 for a 5-minute write and $4 for a 1-hour write: the same rate as the previous Sonnet
+([overview](https://platform.claude.com/docs/en/models/sonnet-5-6/overview) and
+[migration guide](https://platform.claude.com/docs/en/models/sonnet-5-6/migration-guide), read 2026-12-22).
+`claude-sonnet-5-5` stays selectable and stays ranked `standard` behind it, so earlier signed verdicts and fixtures
+that name it still resolve.
+
+From [Prompting Claude Sonnet 5.6](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-sonnet-5-6)
+and the migration guide:
+
+- **Effort.** Its default effort is `medium`, down from `high` on the previous Sonnet, so a request
+  that sets no level now thinks less. It works more thoroughly and can pull more tools into its context: in Anthropic's testing
+  it cost about 10 % more at default levels in Claude Code. Where cost comes first, try `low`, which often
+  still beats the previous Sonnet. Try `max` last: it can spend many more tokens for no better result
+  and hit `max_tokens` with no text. The `sonnet` row in `lanes.json` stays at `medium`.
+- **Thinking is always on.** Its only mode is adaptive thinking. These return a 400 on the API: `thinking` set to
+  `disabled` or `between_tools`, a thinking budget, `tool_choice` `any` or `tool`, `temperature`, `top_p` or `top_k`,
+  and a prefilled assistant turn. Omit `thinking` or send `{"type": "adaptive"}`, and set effort to think less.
+  Thinking counts toward `max_tokens`, and a response can start with a thinking block, so read content blocks by `type`.
+- **Earlier turns.** Once thinking blocks go back, editing anything before them (system prompt, tools, an earlier
+  message) returns a 400 by default. Change a system prompt or tool list in a new conversation, or add a message.
+- **Refusals.** It runs classifiers the previous Sonnet does not run. A refusal ends with `stop_reason: "refusal"`
+  and a category. `cryptanalysis` is new: research aimed at breaking widely used cryptography, which can also catch
+  benign maths and theoretical computer science; the default fallback retries it on the previous Sonnet. A prompt that asks for
+  its reasoning in the response can be refused as `reasoning_extraction`.
+- **Where Himmel writes API prompts.** It asks fewer questions and edits less unasked when the system prompt says to
+  finish the task and make the smallest change; it can make many tool calls before it says anything, and its
+  reports can leave out details. Add the guide's text only where that behaviour shows.
+
 ### Prompting GPT-6.2 Sol and Astra
 
-Use Sol for routine implementation and review. Select Astra explicitly for
-harder design or debugging work. Use the same brief structure for GPT-6.1 and
+GPT-6.3 Astra is the default GPT model and serves every codex-t3 class; name
+`gpt-6.2-sol`, or set `models.gpt`, to use Sol. Use the same brief structure for GPT-6.1 and
 GPT-6 selections. [OpenAI model selection](https://developers.openai.com/api/docs/guides/model-selection)
 
 - Lead with the outcome and relevant context. Name the scope, permissions,
@@ -782,39 +959,67 @@ GPT-6 selections. [OpenAI model selection](https://developers.openai.com/api/doc
 [GPT-6.2 prompting guide](https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6.2-astra#prompting-best-practices)
 · [GPT-6 and GPT-6.1 prompting guide](https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6-astra#prompting-best-practices)
 
-### claudex effort — the launcher defaults to `xhigh` (decision 223), `low` first for mechanical chunks
+#### Scope-Creep Refusal Rule
 
-The `claudex` launcher (`scripts/claude-codex`, documented in
-`scripts/lanes/lanes.json`) defaulted `CLAUDE_CODE_EFFORT_LEVEL` to `high`,
-then to `medium`. Decision 223 raised the claudex default to **`xhigh`**
-while the lane used GPT-6.1 Sol. An explicitly exported value still wins.
-The `medium` step rested on a vendor calibration note, recorded on
-the ticket as reported (we have not re-measured it) and about an earlier model,
-not the current default model:
+A critic candidate that asks the author for a new abstraction, configurability, generality or a contrived edge case outside the PR's scope is never implemented on that branch. It is `disproved` as `scope-creep: no concrete fault` unless it names a real fault, in which case it is `deferred`; a finding that the PR itself adds unneeded generality is adjudicated on its merits.
 
-> OpenAI/Tibo says GPT-6 Astra on **low** performs better than GPT-5.6 Sol on
-> **high**, and anyone who ran Sol at high should move to low or medium on Astra.
+Never run a Codex critic over a Gemini 4 Neon author (or any author) outside /pr-check's round cap (`review-round.sh`: three full rounds, then one delta, then the size breaker). Gemini Neon implements every finding it is handed, so an uncapped Sol critic loop is unbounded diff growth.
 
-The ladder stays; only its resting point moves. Mind which model each lane runs:
-`codex-exec` follows the `codex` critic in `scripts/cr/critics.json` (currently
-`gpt-6.2-sol`), and the `claudex` launcher's own default model now
-matches it (`gpt-6.2-sol`, `CODEX_MODEL` in `scripts/claude-codex`, overridable) —
-the claudex launcher runs at effort `xhigh` by default; export
-`CLAUDE_CODE_EFFORT_LEVEL` (or set `WORKER_SESSION_EFFORT` on a worker) to
-step down when a brief does not need it. The rungs:
+### Prompting GPT-6.3 Astra
 
-| Effort | Use for |
-|---|---|
-| `low` | the **first lever** for a mechanical chunk — rename, fan-out edit, fixture/doc sync, a change whose acceptance check is a single command |
-| `medium` | a well-specified single-worker implementation brief that does not need the full default |
-| `high` | a multi-file or long-running brief where `medium` measurably under-delivers |
-| `xhigh` | **default** — the claudex launcher and worker resting point (decision 223) |
+`gpt-6.3-astra` is the newest Astra (released 2026-12-11), priced as 6.2 Astra
+($8 input, $0.40 cached input, $40 output per million tokens). Prompts above
+272K input tokens bill at a long-context surcharge; the price tables hold the
+short-context rate only. No Sol has shipped with 6.3: `gpt-6.2-sol`
+stays the Sol pin. The brief structure of the 6.2 section above still applies.
+[OpenAI GPT-6.3 prompting guide](https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6.3-astra#prompting-best-practices)
 
-Lower effort per dispatch, not per station: the `xhigh` default spends codex
-usage budget tokens on every worker, so a mechanical chunk steps down to `low`
-explicitly. What is **not** in this change: the measured before/after (an effort
-sweep on real briefs) that the ticket also asks for — it belongs to the
-usage budget attribution table, which this change leaves untouched.
+- Effort follows the route and depends on the class: the scoped `standard` row
+  runs `medium`/`high`, `deep` runs `high`/`xhigh`/`max`, and `top` runs
+  `medium`/`high`/`xhigh`/`max`. The model's fixed efforts are `low`, `medium`,
+  `high`, `xhigh` and `max`, with no `none` or `minimal`; `openai-api.mjs`
+  accepts `max` and refuses the other two on this model. Decision 2102 qualifies Astra for
+  `deep` judging at `high` and `top` at `xhigh`.
+- Context is 1,050,000 tokens total, 922,000 maximum input and 128,000 maximum
+  output ([model card](https://developers.openai.com/api/docs/models/gpt-6.3-astra)).
+  The 272K figure above is the long-context pricing threshold, not a limit, and
+  the model limits do not lift local role ceilings or budget caps.
+- When the brief authorizes implementation and the plan is clear, proceed
+  through the agreed checks. State reversible assumptions, continue independent
+  work if blocked, and pause only at a required authorization (including a
+  fresh GO), a material ambiguity or the stated stop. A planning-only request
+  ends at the plan.
+- Follow the requested format. Otherwise report the result, proof with file or
+  run references, and any unverified requirement or blocker. Skip the recap,
+  generic praise and speculative follow-ups. Preserve required protocol lines.
+- For a long autonomous run, write the stop condition into the brief
+  (`Done when: ...`) and name the checkpoints that need authorization.
+  Without them the worker keeps going past the task.
+- Put the developer message first in `input[]`, ahead of the user turn, so the
+  prompt prefix caches. `openai-api.mjs` does this for the 6.2 and 6.3 model
+  versions.
+- Do not add "be concise" on top of the outcome-first brief; it is redundant
+  and trims the evidence the final report needs.
+- Audio is a native input. Video goes through the video-understanding tool, not
+  native input ([model card](https://developers.openai.com/api/docs/models/gpt-6.3-astra)).
+
+Migrating an API call
+([migration section](https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6.3-astra)):
+
+- Drop the legacy `reasoning.mode=pro`.
+- `ultrafast` is unsupported. On the Responses API use `fast` or omit the tier.
+  Never select a paid tier automatically.
+- Omit `temperature`, `top_p` and `top_logprobs` when reasoning effort is not
+  `none`, per the
+  [deployment checklist](https://developers.openai.com/api/docs/guides/deployment-checklist).
+
+Persistent reasoning is a beta mode, separate from fixed effort. Codex lists it
+as the `persistent` choice (`/model` or `/persistent`). On the Responses API it
+is `reasoning.experimental.persistent.deadline="24h"` plus the hosted `clock`
+tool, and it cannot be combined with a fixed effort
+([beta guide](https://developers.openai.com/api/docs/guides/persistent-reasoning)).
+`openai-api.mjs` exposes fixed efforts only. It suits a long autonomous run with
+a written stop condition.
 
 <a id="bank-scarcity-routing-rule"></a>
 
@@ -861,11 +1066,11 @@ an opted-in codex-exec dispatch can do.
 
 ## Context mode — an arming-time choice, not a station default
 
-Context mode is chosen **per arm** via `--context 1m|standard`
+Context mode is chosen **per launch** via `--context 1m|standard`
 (`arm-resume.sh`, and the 7th positional of `headed-arm.sh`). The baseline
 default is **`standard`**; the headed launchers use per-profile defaults,
-including `design`'s declared `1m` mode and numeric ceiling, without an
-operator override. A chief arm defaults to `1m`; `chief.sh --context standard`
+including a declared `1m` mode and numeric ceiling, without an
+operator override (no committed profile declares `1m`). A chief launch defaults to `1m`; `chief.sh --context standard`
 or `CHIEF_CONTEXT=standard` in the launching shell opts down to 200000.
 
 `--context` drives two independent levers, because measurement showed one of
@@ -890,19 +1095,18 @@ the null `operator` sentinel. Both `headed-arm-worker.sh` and `headed-arm.sh`
 validate this output before launching. A composed list takes the largest
 member ceiling, and `1m` only when a member explicitly declares it.
 
-`design` declares `1m` / `1000000` (no early compaction), so a
-design worker needs no env or brief override. All other profiles, including design
-kit add-ons launched alone, remain `standard` / `200000`. Integer ceilings below
+No committed profile declares `1m`: `design`, its kit add-ons and every other
+profile are `standard` / `200000`. Integer ceilings below
 200000 or above 1000000, malformed fields and unknown profiles refuse; a
 standard profile cannot declare a ceiling above 200000 in `autocompact`. Child autocompact
 inheritance remains **UNMEASURED**: no real session was launched for this audit.
 
 A standard profile may add Sonnet-only fields, `sonnetAutocompact` (200000 to
 850000), `sonnetContextGuard` (`compact` or `handoff`) and `sonnetContextShare`. `headed-arm-worker.sh`
-resolves them **once**, and only for the **native lane on a Sonnet 5.5 model** (the `claude-sonnet-5-5` family):
-`worker-impl` and `worker-eval` get 850000 with the compaction guard and share 73, a deny
-at 630000 tokens (operator decisions 843 and 844), `worker-docs` stays 200000. Every
-other lane, an older Sonnet, the bare `sonnet` alias, and Fable keep 200000 with
+resolves them **once**, and only for the **native lane on a 5.x Sonnet** (matched by id prefix):
+`worker-impl` and `worker-eval` get 400000 with the compaction guard and share 70, a deny
+at 280000 tokens (operator decisions 843 and 844, lowered by O-v1.1.3-1451; `.context-defaults-off` restores 850000 and share 73), `worker-docs` stays 200000. Every
+other lane, a pre-5 Sonnet, the bare `sonnet` alias, and Fable keep 200000 with
 no guard, and Opus takes its own fields below. The wrapper hands the value to `headed-arm.sh` in `HEADED_ARM_SONNET_AUTOCOMPACT`
 (same PID pairing as the A/B marker); the renderer never re-derives it from a model string
 the wrapper may have rewritten. `WORKER_SESSION_CONTEXT=1m` drops the profile's ceiling
@@ -913,16 +1117,53 @@ worker whose Writes are all under `docs/` or `*.md` to `worker-docs`. The `arm-r
 successor path does not apply these fields: `arm-resume.sh --tier worker` pins
 `--autocompact 200000` with no guard, so a Sonnet successor runs at 200000.
 
-Three Opus-only fields take the same path for the **native lane on an Opus 5.5 model**
+Three Opus-only fields take the same path for the **native lane on an Opus 5.6 model**
 (matched by id prefix, like the Sonnet fields; operator decision 751): `opusAutocompact`
 (200000 to 850000), `opusContextGuard` and `opusContextShare`. Every `worker-*` profile
-sets 850000 and share 87, a deny at 740000 tokens (`worker-context-guard.md`), with the
+sets 400000 and share 70, a deny at 280000 tokens (`worker-context-guard.md`), with the
 compaction guard (operator decisions 843 and 844). The wrapper hands the value over in
 `HEADED_ARM_OPUS_AUTOCOMPACT`. Another lane, an older Opus, the bare `opus` alias, Fable,
-and the `lane-*`, `design-*`, chief and judge profiles keep today's values.
+and the `lane-*`, chief and judge profiles keep today's values. The `design` and
+`design-*` profiles also set 400000 for Opus 5.6 and Sonnet 5.6, with no share and no guard.
 `WORKER_SESSION_CONTEXT=1m` drops the ceiling and guard together, so launch Opus workers
 without it. A requested A/B arm skips the Opus fields and runs at its own ceiling. An
 `arm-resume.sh --tier worker` Opus successor still runs at 200000.
+
+**Tuning these numbers locally.** To try a ceiling without a PR, put the fields in
+`${HIMMEL_CONFIG_DIR:-$HOME/.himmel}/plugin-profiles.local.json` (never committed; absent means the committed values):
+
+```json
+{ "profiles": { "worker-impl": { "sonnetAutocompact": 300000, "opusContextShare": 60 } },
+  "t3RoleLimits": { "claude_worker": 300000 } }
+```
+
+Per profile it takes only `contextMode`, `autocompact`, `sonnetAutocompact`, `opusAutocompact`,
+`sonnetContextShare`, `opusContextShare`, `sonnetContextGuard` and `opusContextGuard`; at the top level only
+`t3RoleLimits`. The merged registry meets the same bounds as `plugin-profiles.json`. A symlink, bad JSON, an
+out-of-range value or any other key (`enable`, `denyTools`, hooks) makes `plugin-profiles.mjs` exit 2 and the
+launch refuse, so a typo never silently falls back. `node scripts/lanes/plugin-profiles.mjs --t3-role-limits`
+prints the effective per-role limits; a reader of the T3 limits goes through it, because reading the JSON file
+directly skips the local file. `.context-defaults-off` still wins: it resolves the
+pre-O-v1.1.3-1451 values (850000, shares 87 and 73) whatever the local file says.
+
+**Headed and T3 compaction differ.** A headed launch passes the profile's ceiling as `--autocompact`.
+A T3 `claudeAgent_*` instance gets its ceiling from `scripts/t3/provider-instances.sh`, not from
+`--autocompact`: every instance that runs a profile in the registry's `t3ClaudeAutocompact.profiles`
+(`chief`, the `worker-*` profiles, `console-judge`, `lane-impl`, `lane-review`, `maintainer-hooks`)
+gets `CLAUDE_CODE_AUTO_COMPACT_WINDOW=400000` in its environment. An operator's own
+value is kept. While `.context-defaults-off` exists the script adds none and removes one equal to the
+window. `design` and every 1m profile are never listed (the registry check refuses them).
+`scripts/t3/compact-thread.sh` also wakes a thread past its role's limit. `scripts/t3/thread-context-table.sh`
+reads those limits from `node scripts/lanes/plugin-profiles.mjs --t3-effective-limits`, so the local
+file applies there too:
+
+- A local `profiles.<name>.autocompact` or `contextMode` changes the limit of `claudeAgent_<name>`
+  threads in the `claude_standard` role only. `"contextMode": "1m"` alone means 1000000.
+- Every other role (`claude_worker`, `chief`, `coordinator`, the Codex, Antigravity and Grok
+  workers) follows `t3RoleLimits` only.
+- `t3RoleLimits.design` is deprecated and unused. The key still validates, and a local file that
+  sets it gets a warning on stderr.
+- A local file that fails validation makes the table exit 2.
 
 | Measured from JSONL, 2026-11-07 (price: estimate, cache read at 0.1 of input) | Opus at 200000 | Sonnet at 450000 |
 |---|---|---|
@@ -1005,19 +1246,20 @@ adding that telemetry is outside this PR.
 Reproduced twice, the second time with the model passed as a single argv element
 via a wrapper script, so no glob or word-split can explain it. **Fable is the
 only family that refuses the suffix**, in both alias and full-id form — which is
-why a `1m` chief arm gets the `--autocompact` half only, and why the arm log
+why a `1m` chief launch gets the `--autocompact` half only, and why the launch log
 says so rather than claiming a mode it could not set.
 
-**2026-09-22:** the chief and headed-arm default moved to
-`claude-opus-5-5`. The rows above were measured on Opus 5 and have **not** been
-re-run for `claude-opus-5-5` — its `[1m]` handling and plain-launch
+**2026-12-21:** the chief and headed-arm default moved to
+`claude-opus-5-6`. The rows above were measured on Opus 5 and have **not** been
+re-run for `claude-opus-5-6` — its `[1m]` handling and plain-launch
 `context_window_size` are unmeasured; re-measure with the zero-spend method
 above before relying on them.
 
 **2026-09-28:** the Sonnet tier moved to `claude-sonnet-5-5`
-(relay default, new worker dispatches). Anthropic's model page documents a **1M**
+(relay default, new worker dispatches), and on **2026-12-22** to `claude-sonnet-5-6`.
+Anthropic's model page documents a **1M**
 context window and no beta header. The Sonnet 5 rows above have **not** been
-re-run for `claude-sonnet-5-5`: its `[1m]` suffix handling, the `sonnet[1m]`
+re-run for `claude-sonnet-5-6`: its `[1m]` suffix handling, the `sonnet[1m]`
 alias target, and its plain-launch `context_window_size` are unmeasured —
 re-measure with the zero-spend method above before relying on them.
 
@@ -1063,13 +1305,13 @@ this account the window is 1M everywhere — the table above shows
 such thing as a "200k worker" on this station, only a worker that compacts earlier.
 **Whether a child inherits the parent's `--autocompact` threshold was NOT
 measured** — do not assume a `standard` worker makes its children compact early.
-**No per-subagent control exists — choose at the worker's arming.**
+**No per-subagent control exists — choose at the worker's launch.**
 
 | lane | default mode | override |
 |---|---|---|
-| chief arm (`*-chief.md`) | `1m` | `--context standard` / `CHIEF_CONTEXT=standard` |
-| headed worker / worker arm | profile default (`design`: `1m` / 1000000; Sonnet 5.5 `worker-impl` and `worker-eval` on the native lane: `standard` / 850000; Opus 5.5 `worker-*` on the native lane: `standard` / 850000; others: `standard` / 200000) | `WORKER_SESSION_CONTEXT=1m` plus reasoned brief Context line; either alone does not enable 1m |
-| subagent of either | inherits the parent | none — set it on the parent's arm |
+| chief launch (`*-chief.md`) | `1m` | `--context standard` / `CHIEF_CONTEXT=standard` |
+| headed worker / worker launch | profile default (`design` and `design-*` on a native Opus 5.6 or Sonnet 5.6: `standard` / 400000; Sonnet 5.6 `worker-impl` and `worker-eval` on the native lane: `standard` / 400000; Opus 5.6 `worker-*` on the native lane: `standard` / 400000; others: `standard` / 200000) | `WORKER_SESSION_CONTEXT=1m` plus reasoned brief Context line; either alone does not enable 1m |
+| subagent of either | inherits the parent | none — set it on the parent's launch |
 
 Given that, the chief-side mitigation is a lean parent (the
 relay/judge split), not a scan: `scripts/lanes/ceiling-conformance.sh`
@@ -1107,7 +1349,7 @@ env scrub already ran, so that scrub's own logic is untouched) so
 `headed-arm.sh`'s independent `CHIEF_CONTEXT`-gate — a file this ticket does
 not edit — passes for that one exec, and it switches the internal
 `HEADED_ARM_REQUIRED_AUTOCOMPACT` argv-verify value from the standard `200000`
-to the resolved `auto`. The arm log and the `--dry-run` report both record
+to the resolved `auto`. The launch log and the `--dry-run` report both record
 `context=1m (operator-ruling)` plus the reason text.
 
 **Worker checkpoint or handover is at 75% of the worker's `--autocompact` ceiling
@@ -1143,10 +1385,10 @@ concurrent workers exhausted a WEEK's usage bucket in under 48 hours, forcing a
 fleet-wide halt. `scripts/lib/usage-preflight.sh` now counts live
 workers (processes whose argv carries `claude … -n HIMMEL-…`/`-n LUNA-…`,
 excluding names containing `-chief` — chiefs are not workers) and refuses a
-new arm — token `SKIPPED-FLEET` — once the count is at or above
+new launch — token `SKIPPED-FLEET` — once the count is at or above
 `HIMMEL_FLEET_CAP` (`~/.himmel/config.json` `.policy`, else a legacy `.env`
-line, default **4**; the process env is ignored). Wired at ARM time in
-both `scripts/handover/chief-kit/headed-arm-worker.sh` and
+line, default **4**; the process env is ignored). Wired before the launch is
+scheduled or started in both `scripts/handover/chief-kit/headed-arm-worker.sh` and
 `scripts/handover/arm-resume.sh`, so a new worker is refused before the
 scheduler entry (or the konsole window) is ever created — cheaper than
 refusing after a signal/deadline wait. Off switch: `FLEET_CAP_OK=1` in the
@@ -1175,126 +1417,18 @@ pending a proper per-session burn-rate measurement to replace it with a
 derived number.
 
 **Launch vs. read.** The `SKIPPED-FLEET` refusal itself only
-fires when the caller sets `CADENCE_USAGE_LAUNCH=1`, declaring an actual arm
+fires when the caller sets `CADENCE_USAGE_LAUNCH=1`, declaring an actual launch
 intent (`arm-resume.sh`, `headed-arm-worker.sh`) — a plain usage budget READ (a
 `/pr-check` critic pass, a statusline probe, a hook-smoke test) gets the same
 informational `FLEET native=N claudex=M total=X/CAP` line, printed
 unconditionally either way, but is never itself refused by a cap that exists
-to gate new arms, not reads.
-
-## claudex worker — implementor-default operating model
-
-`headed-arm-worker.sh --lane claudex` (or `WORKER_SESSION_LANE=claudex`) routes a worker arm
-through `scripts/claude-codex` — the Claude Code harness running against
-a GPT model (the launcher's default is GPT-6.2 Sol, `gpt-6.2-sol`) via the local CLIProxyAPI service — drawing on the **codex weekly
-usage budget** (`usage-preflight.sh` parks a claudex worker on
-`scripts/lanes/codex-usage-probe.ts`'s cache, never the Claude five-hour/weekly
-check) instead of the Claude subscription usage budget the native lane spends from.
-
-**A live lane.** claudex is a live implementation lane in
-`scripts/lanes/lanes.json`: its row has no `dormant` entry, `/lanes` lists it
-without a DORMANT note, and no opt-in variable is needed to dispatch it. Two
-routes reach it:
-
-- **A worker** (`headed-arm-worker.sh --lane claudex`) runs `gpt-6.1-sol` by
-  default, that script's own default (a brief's `model` key overrides it); the
-  launcher's own default, used when no model is passed, is `gpt-6.2-sol`. The
-  launcher's own default effort is `xhigh`; a brief's `effort` key exports `WORKER_SESSION_EFFORT`
-  to override it per dispatch.
-- **A one-off dispatch** (`dispatch-lane.sh --lane claudex`) is accepted once
-  the flow-runs ledger holds 5 consecutive verified passes on `claudex/`
-  branches (`readiness.passesRequired`). Until then the readiness gate refuses
-  it.
-
-`CLAUDEX_LANE_OK=1` is not a dispatch opt-in. Neither `scripts/claude-codex`
-nor `spawn-claudex.ts` sets it; only `headed-arm-worker.sh --lane claudex`
-exports it into the worker it launches. `usage-preflight.sh` reads it to label
-that worker's fleet line `claudex`, and `chief-context.sh` strips it before it
-arms a chief. One run still requires it: `scripts/eval/lane-quality/run.sh
---lane claudex` exits 3 unless `CLAUDEX_LANE_OK=1` is on the command.
-
-**Default while the Claude weekly is scarce.** A well-specified, single-worker
-implementation brief is the claudex lane's home case precisely because it
-draws a *different* usage budget: every worker that ships on claudex is a worker that never
-touched the Claude weekly bucket at all, which is the whole point when that
-bucket is the constrained resource (the fleet-cap incident
-above, is what scarcity looks like). Prefer `--lane claudex` for routine worker
-implementation work; fall back to native only when the work needs something
-claudex structurally cannot provide (next section).
-
-**Effort ladder.** On the claudex lane `WORKER_SESSION_EFFORT` maps onto `CLAUDE_CODE_EFFORT_LEVEL`, exported
-into the launched process via `HEADED_ARM_LAUNCHER_ENV` (a native launch passes it as `claude --effort`) — the same
-low/medium/high/xhigh scale as [Effort calibration](#effort-calibration)
-above, not a separate claudex-only scale:
-
-| `WORKER_SESSION_EFFORT` | When |
-|---|---|
-| `xhigh` (default, unset) | the claudex resting point (decision 223) |
-| `high` | a multi-file or long-running brief that does not need the full default |
-| `medium` | routine single-worker implementation briefs |
-| `low` | a mechanical chunk whose acceptance check is a single command |
-
-**What stays on Claude tiers.** claudex is an **impl-only** lane (`class:
-"impl"` in `lanes.json`) reached through one wrapper script that cannot see
-or message anything else running — it is not a substitute for:
-
-- **Orchestration / parenting** — a parent that spawns and coordinates
-  children needs `ListAgents`/`SendMessage`, which no claudex worker has (next
-  paragraph). Parenting stays native.
-- **Automated review / critic passes** — cross-model review already has its own dedicated
-  lanes (`codex`, `hermes-critics`, `codex-exec` as critics via
-  `/pr-check`); claudex is not one of them and is never itself a reviewer.
-- **Anything needing live coordination with another running session** —
-  chief arms, `war-room`-style multi-agent flows, or a worker an operator
-  expects to redirect mid-flight via `SendMessage`.
-- **Judgment calls above the brief** — a claudex worker executes a well-specified
-  brief; a call that needs escalation (Fable-class judgment, a genuinely
-  ambiguous ticket) belongs on a native tier that can actually escalate.
-
-**Operating model — claudex workers cannot ask, so they never park.** A claudex
-worker is `scripts/claude-codex` (Claude Code) talking to a GPT model (the launcher's default is `gpt-6.2-sol`) through
-CLIProxyAPI; it is not a peer session in this operator's `ListAgents`
-registry and structurally cannot see or message any native session —
-`ListAgents`/`SendMessage` simply do not reach it, and it cannot reach them.
-The only channel a claudex worker has back to the operator is the handover
-document itself: it writes its status, findings, and any blocker straight
-into the handover doc (the "N53 Results"-style section this ticket's own
-handover uses), and the chief polls that doc on its own cadence. This makes
-one rule load-bearing for every claudex worker brief: **never park for
-authorization.** A native worker that hits a decision point can message a
-chief and wait; a claudex worker that does the equivalent — idling on a
-signal file, a park loop, an implicit "waiting for approval" — is invisible
-to everything except the next doc poll, which can be arbitrarily far away.
-Make the reasonable call, record it and the reasoning in the handover doc,
-and keep going; halt only for something genuinely destructive or ambiguous
-enough that guessing wrong is worse than the wait, and say so explicitly in
-the doc rather than going quiet.
-
-**The one sanctioned park:** the READY → GO merge hold
-(`docs/handover/worker-preface-claudex.md`) does not violate "never park" — it is
-bounded by the file inbox channel (`scripts/handover/chief-kit/inbox-send.sh`
-writing, `scripts/hooks/claudex-inbox-hook.sh` delivering), observable (a READY
-bullet in the doc, held by one background Bash wait on the doc for the
-matching GO file (merge approval), with a 30-minute timeout, re-issued rather than open-ended), and
-required because a merge is irreversible. See also `docs/internals/retask-channel.md` for the token
-discipline governing the GO itself. No other wait qualifies.
-
-**Measuring the split.** `scripts/lanes/bench/scorecard/fleet-scorecard.sh`
-compares claudex and native workers on real fleet work. It prints one row per
-worker in two halves: output quality (judge verdicts, CR findings, rounds to
-clean, pushes after READY, main reds, 7-day escapes) and fleet management
-(launch to LIVE and READY, chief interventions, protocol misses, stalls,
-denials, cost-eq per merged PR). A per-lane table gives totals and medians.
-Run it as `fleet-scorecard.sh --manifest <chief>.fleet.json [--manifest …]
---since <ISO time> --prs <gh pr list --state all --json …>`. It reads local
-ledgers only and writes to stdout or a local `--out` path. Any source it
-cannot read prints `n/a (<reason>)`, never 0.
+to gate new launches, not reads.
 
 ## Every launch path applies a role-matched plugin profile
 
 A claude session's plugin set is fixed at launch by `--settings <profile file>`
 (`scripts/lanes/plugin-profiles.json`). Previously only `headed-arm-worker.sh`
-did this; the chief arm, `arm-resume.sh`, `hop.sh`, `schedule-resume.sh`, the
+did this; the chief launch, `arm-resume.sh`, `hop.sh`, `schedule-resume.sh`, the
 morning-briefing `--llm` call and the automated review critic launched claude with the
 operator's FULL plugin set. They now all go through
 `scripts/lanes/profile-settings.sh <profile>` (writes
@@ -1303,7 +1437,7 @@ fallback to the full set) and the profile is picked from the role:
 
 | Launch path | Profile |
 |---|---|
-| `chief.sh` arm / `headed-arm.sh --role chief` | `chief` (floor only: handover, himmel-ops, qmd; MCP qmd and himmel-bus) |
+| `chief.sh` launch / `headed-arm.sh --role chief` | `chief` (floor only: handover, himmel-ops, qmd; MCP qmd and himmel-bus) |
 | `arm-resume.sh`, `schedule-resume.sh` | from the resumed doc via `scripts/lanes/role-profile.sh`; `--profile <name>` overrides (arm-resume) |
 | `hop.sh` | `HOP_PROFILE`, else `chief` / `worker-impl` from the caller's role env, else `user` |
 | worker brief (`headed-arm-worker.sh`) | `--profile` / `WORKER_SESSION_PROFILE` win; else a `profile: <name>` line in the brief's first 60 lines; else the unprofiled-launch refusal stands |
@@ -1317,10 +1451,10 @@ scans `scripts/` and fails on any other claude exec.
 
 **Fanout and afk-shift subagents inherit the parent's plugins** (see
 "Subagents inherit" above - there is no per-subagent plugin control). So the
-parent must be armed with the profile its CHILDREN need, not just the one it
-needs itself: a chief that dispatches design work arms with a profile that
-carries the design tools, and a fanout parent that will spawn reviewers arms with
-a profile that includes the review plugins. Pick it when arming (`--profile`
+parent must be launched with the profile its CHILDREN need, not just the one it
+needs itself: a chief that dispatches design work launches with a profile that
+carries the design tools, and a fanout parent that will spawn reviewers launches with
+a profile that includes the review plugins. Pick it when launching (`--profile`
 on the worker, `profile:` in the brief, `--profile` on `arm-resume.sh`); it cannot
 be fixed from inside a running session.
 
@@ -1359,7 +1493,7 @@ rather than the mean, keep the subagent only where folding scores worse.
 ## Cost posture
 
 Fable stays **conserved** (limited release) — the spread optimizes
-Sonnet/Opus/impl lanes. Sonnet 5.5 lists at $2 / $10 per million input /
+Sonnet/Opus/impl lanes. Sonnet 5.6 lists at $2 / $10 per million input /
 output tokens (`scripts/lanes/lib/model-prices.tsv`).
 
 Pricing and per-lane benchmark analysis are volatile: treat any figure here as
@@ -1465,14 +1599,6 @@ delta can under-report. Re-read the account balance after the sweep before
 quoting its spend. The balance is the real figure. In the first live sweeps
 it fell 12-16% more than the list-price repricing (2.00 against 1.75 on one
 sweep), so the repriced cost carries a 1.2 markup.
-
-**Live.** `--lane claudex` is a live lane. It bills the codex usage budget,
-so the sweep exits 3 unless `CLAUDEX_LANE_OK=1` is on the command. The sweep
-preflights every call, the claudex agent included, against the native Claude
-budget, so a low Claude bank stops a claudex sweep; do not select claudex
-for the preflight with `CADENCE_USAGE_LANE=claudex` or, when that is unset,
-`WORKER_SESSION_LANE=claudex`: either selection also moves the native
-judge's gate to the codex bank.
 
 **Not enabled.** `--lane deepseek` exits 3.
 - DeepSeek also needs the station opt-in `HIMMEL_DEEPSEEK_INFERENCE_OK=1`,

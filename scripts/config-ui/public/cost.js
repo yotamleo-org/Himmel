@@ -13,7 +13,7 @@ const MARK = {
 const mark = (m) => `<span class="mk ${esc(m)}" title="${esc(MARK[m][1])}">${esc(MARK[m][0])}</span>`;
 const usd = (n) => (n == null ? "—" : `$${n.toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}`);
 const pct = (n) => (n == null ? "—" : `${n.toFixed(1)}%`);
-const bar = (w) => `<span class="bar" style="width:${Math.max(0, Math.min(100, Number(w) || 0)).toFixed(1)}%"></span>`;
+const bar = (w) => `<span class="bar" data-w="${Math.max(0, Math.min(100, Number(w) || 0)).toFixed(1)}"></span>`;
 
 const partRow = (p) =>
   `<tr class="part" id="${esc(p.id)}"><td>${esc(p.name)}</td><td class="n">${usd(p.usd)}</td><td class="n">${pct(p.share)}</td>` +
@@ -49,7 +49,63 @@ function renderT3(t3) {
   const more = t3.moreThreads ? `<p class="foot">${esc(tok(t3.moreThreads))} smaller threads are not listed.</p>` : "";
   return `<section class="card t3">${head}<span class="big">${usd(t3.usd)} ${mark(t3.mark)}</span></div>` +
     `<p class="sub">${esc(tok(t3.turns))} turns</p><p class="sub basis">${esc(t3.basis)}</p>` +
-    t3Table("By provider", "Provider", t3.providers) + t3Table("By thread", "Thread", t3.threads) + more + `</section>`;
+    t3Table("By provider", "Provider", t3.providers) + t3Table("By vendor", "Vendor", t3.vendors || []) + t3Table("By model and plan", "Model · plan", t3.models) + t3Table("By thread", "Thread", t3.threads) + more + `</section>`;
+}
+
+const driftCell = (l) =>
+  l.drift > 0 ? `<td class="n">${esc(tok(l.drift))}</td>` : l.unknown > 0 ? `<td class="n unk">unknown</td>` : l.asked === "not asked" ? `<td class="n mute">not asked</td>` : `<td class="n mute">no drift</td>`;
+const pinCell = (l) =>
+  l.pinDrift > 0 ? `<td class="n">${esc(tok(l.pinDrift))}</td>` : l.pinUnknown > 0 ? `<td class="n unk">unknown</td>` : l.pinned > 0 ? `<td class="n mute">no pin drift</td>` : `<td class="n mute">no pin</td>`;
+const ruleRow = (l) =>
+  `<tr><td>${esc(l.name)}${l.baseline ? ` <span class="mk nocount" title="launched before the route ledger's first row">baseline</span>` : ""}</td>` +
+  `<td class="n">${esc(tok(l.launches))}</td><td>${esc(l.asked)}</td><td>${esc(l.effective)}</td>${driftCell(l)}${pinCell(l)}<td class="n">${esc(tok(l.unknown))}</td></tr>`;
+const stepRow = (s) => `<tr><td>${esc(s.authority)}</td><td class="n">${esc(tok(s.steps))}</td><td class="n">${esc(tok(s.chiefs))}</td></tr>`;
+
+function renderRouteTables(r) {
+  if (!r || r.state !== "ok") return "";
+  const lines = r.lines || [];
+  const steps = r.steps || [];
+  const noRoute = r.noRoute > 0 ? `<p class="sub">${esc(tok(r.noRoute))} launch${r.noRoute === 1 ? "" : "es"} with no route</p>` : "";
+  if (!lines.length && !steps.length) return noRoute;
+  const rules = lines.length
+    ? `<h3>Asked against effective · ${esc(r.day)}</h3><div class="tw"><table class="tbl" aria-label="Asked against effective, by rule"><thead><tr><th>Rule</th>` +
+      `<th class="n">launches</th><th>asked</th><th>effective</th><th class="n">drift</th><th class="n">pin drift</th><th class="n">unknown</th></tr></thead><tbody>${lines.map(ruleRow).join("")}</tbody></table></div>`
+    : "";
+  const stepTable = steps.length
+    ? `<h3>Steps by authority</h3><div class="tw"><table class="tbl" aria-label="Steps by authority"><thead><tr><th>Authority</th><th class="n">steps</th><th class="n">chiefs</th></tr></thead>` +
+      `<tbody>${steps.map(stepRow).join("")}</tbody></table></div>`
+    : "";
+  const notRecorded = (r.notRecorded || []).length ? `<p class="sub">${esc(r.notRecorded.join("; "))}: not recorded</p>` : "";
+  return rules + stepTable + noRoute + notRecorded + (r.basis ? `<p class="sub basis">${esc(r.basis)}</p>` : "");
+}
+
+const hoursFrom = (iso, sign) => {
+  const t = Date.parse(iso);
+  return Number.isNaN(t) ? null : Math.max(0, Math.round(sign * (t - Date.now()) / 3_600_000));
+};
+const used = (n) => (n == null ? "—" : `${n}%`);
+const loginRow = (l) => {
+  const reset = hoursFrom(l.reset_at, 1), seen = hoursFrom(l.seen_at, -1);
+  return `<tr><td>${esc(String(l.account).slice(0, 8))}</td><td class="n">${used(l.fable_used)}</td><td class="n">${used(l.weekly_used)}</td>` +
+    `<td>${reset == null ? "—" : `resets in ${reset}h`}</td><td class="mute">${seen == null ? "—" : `${seen}h ago`}</td></tr>`;
+};
+const fableWeekRow = (r) =>
+  `<tr><td>${esc(String(r.account).slice(0, 8))}</td><td>${esc(r.week ? r.week.slice(0, 10) : "—")}</td><td class="n">${usd(r.fable_usd)}</td><td class="n">${used(r.used_at_reset)}</td>` +
+  `<td class="n">${esc(tok(r.spare_runs))} / ${esc(tok(r.routed_runs))} / ${esc(tok(r.unrouted_runs))}</td></tr>`;
+
+function renderFable(fable) {
+  if (!fable || fable.state === "nostore") return "";
+  const logins = fable.logins || [], rows = fable.rows || [];
+  if (!logins.length && !rows.length) return "";
+  const current = logins.length
+    ? `<h3>Current week</h3><div class="tw"><table class="tbl" aria-label="Fable by login, current week"><thead><tr><th>Login</th><th class="n">Fable used</th>` +
+      `<th class="n">weekly used</th><th>reset</th><th>last seen</th></tr></thead><tbody>${logins.map(loginRow).join("")}</tbody></table></div>`
+    : "";
+  const weeks = rows.length
+    ? `<h3>Past weeks</h3><div class="tw"><table class="tbl" aria-label="Fable by login and week"><thead><tr><th>Login</th><th>Week ends</th><th class="n">Fable $</th>` +
+      `<th class="n">used at reset</th><th class="n">spare / routed / unrouted runs</th></tr></thead><tbody>${rows.map(fableWeekRow).join("")}</tbody></table></div>`
+    : "";
+  return `<section class="card"><h2>Fable by login</h2>${current}${weeks}<p class="sub basis">${esc(fable.basis)}</p></section>`;
 }
 
 export function renderCost(model, view = {}) {
@@ -59,12 +115,27 @@ export function renderCost(model, view = {}) {
   const missLine = miss?.asks > 0
     ? `<p class="sub">Haiku misses: ${esc(tok(miss.stepped))} of ${esc(tok(miss.asks))} Haiku ask${miss.asks === 1 ? "" : "s"} stepped up to a higher class (${pct(miss.rate * 100)})</p>`
     : "";
-  const routes = unrankedLine || missLine ? `<section class="card"><h2>Routing</h2>${unrankedLine}${missLine}</section>` : "";
-  return renderCostPhases(model, view) + routes + (model ? renderT3(model.t3) : "");
+  const t3Opus = model?.route?.t3Opus || [];
+  const t3NoRoute = model?.route?.t3NoRoute || 0;
+  const t3NoRouteLine = t3NoRoute > 0 ? `<p class="sub">${esc(tok(t3NoRoute))} T3 launch${t3NoRoute === 1 ? "" : "es"} with no route</p>` : "";
+  const t3OpusTable = t3Opus.length
+    ? `<h3>Opus T3 threads</h3><div class="tw"><table class="tbl" aria-label="Opus T3 threads by stated kind and launching session"><thead><tr><th>Kind</th><th>Launched by</th><th class="n">threads</th></tr></thead><tbody>` +
+      t3Opus.map((l) => `<tr><td>${esc(l.kind)}</td><td>${esc(l.session)}</td><td class="n">${esc(tok(l.threads))}</td></tr>`).join("") + `</tbody></table></div>`
+    : "";
+  const routeBody = renderRouteTables(model?.route) + unrankedLine + missLine + t3NoRouteLine + t3OpusTable;
+  const routes = routeBody ? `<section class="card"><h2>Routing</h2>${routeBody}</section>` : "";
+  return renderCostPhases(model, view) + routes + (model ? renderT3(model.t3) : "") + renderFable(model?.fable) + gapNote(model);
+}
+
+function gapNote(model) {
+  const gaps = model && model.telemetry ? [model.t3, model.route].map((s) => s && s.reason).filter(Boolean) : [];
+  return gaps.length ? `<section class="card">${gaps.map((g) => `<p class="sub" data-note="gap">${esc(g)}.</p>`).join("")}</section>` : "";
 }
 
 function renderCostPhases(model, view) {
   if (!model) return view.err ? "" : `<section class="card"><div class="card-h"><h2>Cost</h2></div><p class="sub">loading…</p></section>`;
+  if (model.state === "nostore" && model.telemetry)
+    return `<section class="card"><div class="card-h"><h2>Cost</h2></div><p class="sub">no rows to show from the telemetry store</p>${basisNote(model)}</section>`;
   if (model.state === "nostore")
     return `<section class="card"><div class="card-h"><h2>Cost</h2></div><p class="sub">the usage store has not been built yet: run ` +
       `<code>bash scripts/usage/usage-compute.sh</code>, and again until it says no window remains</p>${basisNote(model)}</section>`;
@@ -86,10 +157,13 @@ function renderCostPhases(model, view) {
     `the split between phases is derived.</p></section>`;
 }
 
-// Draws the page into `root` and keeps the open phases; one click on a phase row opens or closes it.
+export function sizeBars(root) {
+  for (const el of root.querySelectorAll(".bar[data-w]")) el.style.setProperty("width", `${el.dataset.w}%`);
+}
+
 export function mountCost(root, model) {
   const view = { open: [] };
-  const paint = () => { root.innerHTML = renderCost(model, view); };
+  const paint = () => { root.innerHTML = renderCost(model, view); sizeBars(root); };
   root.addEventListener("click", (e) => {
     const b = e.target && e.target.closest && e.target.closest("button.dr");
     const id = b && b.getAttribute("data-phase");

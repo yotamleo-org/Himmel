@@ -71,8 +71,6 @@ out="$(TMPDIR="$tmp/no/such/dir" scan clean.diff 2>/dev/null)"; rc=$?
 check "allocation failure: advisory remains exit 0" "$rc" "0"
 check "allocation failure: no misleading findings" "$out" ""
 
-# A partial installation must skip this advisory, not abort the calling shell
-# or report a clean scan without having run it. Keep the other dependency real.
 mkdir -p "$tmp/checkout/scripts/cr" "$tmp/checkout/scripts/lib" || exit 1
 cp "$SCAN" "$tmp/checkout/scripts/cr/" || exit 1
 cp "$HERE/../lib/git-clean.sh" "$tmp/checkout/scripts/lib/" || exit 1

@@ -18,7 +18,6 @@ fails=0
 ok()  { echo "ok - $1"; }
 bad() { echo "FAIL - $1" >&2; fails=$((fails + 1)); }
 
-# slug_of <rel> -- mirrors slugOf() in site/src/plugins/remark-docs.mjs.
 slug_of() {
     case "$1" in
         README.md) echo docs-map ;;
@@ -26,7 +25,6 @@ slug_of() {
     esac
 }
 
-# check <config> <allowlist> -- print one line per sidebar slug with no built page.
 check() {
     local cfg="$1" allow="$2" rel built slug
     built=$'\nindex'
@@ -48,15 +46,12 @@ if [ -z "$got" ]; then ok "every sidebar slug resolves to a built page"; else ba
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/sidebar-slugs.XXXXXX") || exit 1; trap 'rm -rf "$tmp"' EXIT
 
-# control: a fake slug is detected
 sed -e "s/slug: ['\"]credits['\"]/slug: 'no-such-page'/" "$CFG" > "$tmp/fake.mjs"
 if grep -qx 'sidebar-slug-not-built:no-such-page' <<< "$(check "$tmp/fake.mjs" "$ALLOW")"; then ok "control: fake slug detected"; else bad "control: fake slug NOT detected"; fi
 
-# control: a double-quoted fake slug is detected
 sed -e "s/slug: ['\"]credits['\"]/slug: \"no-such-page\"/" "$CFG" > "$tmp/fake2.mjs"
 if grep -qx 'sidebar-slug-not-built:no-such-page' <<< "$(check "$tmp/fake2.mjs" "$ALLOW")"; then ok "control: double-quoted fake slug detected"; else bad "control: double-quoted fake slug NOT detected"; fi
 
-# control: a slug whose allowlist line is dropped is detected
 grep -vxF 'credits.md' "$ALLOW" > "$tmp/allow.txt"
 if grep -qx 'sidebar-slug-not-built:credits' <<< "$(check "$CFG" "$tmp/allow.txt")"; then ok "control: dropped allowlist entry detected"; else bad "control: dropped allowlist entry NOT detected"; fi
 

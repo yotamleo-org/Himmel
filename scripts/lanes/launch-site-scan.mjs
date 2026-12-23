@@ -15,7 +15,6 @@ const root = args.find((a) => !a.startsWith("--")) || process.cwd();
 const SITE = new RegExp(
   String.raw`(?<![\w./-])(claude|"?\$\{?[A-Za-z_]*(CLAUDE|LAUNCHER)[A-Za-z_]*\}?"?)\s+(-p\b|--print|--bg|--settings|--model|--dangerously|--permission|--append|-n\b|--name)` +
     String.raw`|spawn(Sync)?\(\s*["']claude["']` +
-    // emitted command lines: a resume prompt / cron entry built around a bare claude
     String.raw`|(?<![\w./-])claude\s+("\$|\$\{?q_)|\}claude\s`,
 );
 const COVER = /--settings|WORKER_SESSION_PROFILE_SETTINGS|profile-settings\.sh|launch-profile-ok:/;
@@ -47,7 +46,7 @@ if (GUARD) {
       if (t.startsWith("#") || t.startsWith("//")) return;
       const m = SITE.exec(l);
       if (!m) return;
-      if (/`claude|claude --model (for|pin)|quota_gauge_row claude/.test(l)) return; // prose / usage text / gauge row, not a launch
+      if (/`claude|claude --model (for|pin)|quota_gauge_row claude/.test(l)) return;
       const stmt = l.slice(m.index).split(/;|&&|\|\|?/)[0];
       if (PRINT_FLAG.test(stmt)) return;
       const win = lines.slice(Math.max(0, i - 12), i + 4).join("\n");
@@ -66,7 +65,7 @@ for (const f of walk(join(root, "scripts"))) {
     const t = l.trim();
     if (t.startsWith("#") || t.startsWith("//")) return;
     if (!SITE.test(l)) return;
-    if (/`claude|claude --model (for|pin)|quota_gauge_row claude/.test(l)) return; // prose / usage text / gauge row, not a launch
+    if (/`claude|claude --model (for|pin)|quota_gauge_row claude/.test(l)) return;
     const win = lines.slice(Math.max(0, i - 12), i + 4).join("\n");
     if (COVER.test(win)) return;
     console.log(`${relative(root, f)}:${i + 1}: ${t.slice(0, 120)}`);

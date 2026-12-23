@@ -2,28 +2,6 @@
 # Live hook-wiring e2e under mock-anthropic.
 #
 # MOCK-BACKED: the model is scripts/testing/mock-anthropic. This proves that a
-# REGISTERED project hook (the clone's own .claude/settings.json) fires inside a
-# real claude turn and that its deny is HONOURED: the denied tool never executes.
-# CI proves hook scripts in isolation; this proves the wiring (shipped
-# bus hooks unwired for exactly this gap).
-# mock-backed — fake key, loopback-only netns, zero spend; the claude launch is fakekey-claude.sh
-#
-# The deny case scripts a Bash call `touch <sentinel>; git stash drop` which
-# block-git-stash.sh refuses. `--allowedTools` names both command shapes, which removes
-# the permission prompt as an alternative reason the tool did not run, so the
-# sentinel's absence can only come from the hook (D2 proves the allow rule works). Asserts are on files and the request log, never the rc:
-#   D1 the deny sentinel is ABSENT, and the control sentinel is PRESENT (D2)
-#   D3 the tool_result in the request log carries the hook's deny text
-#   D4 the turn still ended with the scripted final text
-#   B  the base URL the claude process saw points at the mock (loopback), the key is fake
-# RED control (R1): the same deny run in a clone whose settings.json has NO hooks
-# stanza must execute the command: sentinel PRESENT, no deny text. That is the
-# "hook stanza removed" failure the positive cases must be able to see.
-#
-# Not in the per-PR shell-unit shards (needs the pinned `claude` CLI and unshare -rn).
-#
-# Usage: bash scripts/testing/test-mock-hook-live-turn.sh
-# Exit: 0 all passed, 1 a case failed, 77 a prerequisite is missing (named).
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -49,30 +27,24 @@ WORK=$(cd -P "$WORK" && pwd -P)
 jsonl_q() { node -e 'const rows=require("fs").readFileSync(process.argv[1],"utf8").split("\n").filter(Boolean).map(l=>JSON.parse(l));process.stdout.write(String(eval(process.argv[2])))' "$1" "$2" 2>/dev/null; }
 jsq() { node -e 'const d=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.stdout.write(String(eval(process.argv[2])))' "$1" "$2" 2>/dev/null; }
 
-# make_clone <dir> — a disposable clone of HEAD, instruction files removed.
 make_clone() {
   git clone --local --no-hardlinks --quiet "$REPO" "$1" || { echo "FAIL: clone failed"; exit 1; }
   find "$1" \( -name 'CLAUDE.md' -o -name 'CLAUDE.local.md' -o -name 'AGENTS.md' -o -name 'AGENTS.local.md' \) -type f -delete 2>/dev/null
   rm -rf "$1/.claude/rules"
 }
 
-# run_bash_turn <clone> <command> — one scripted Bash call, then a final text.
 run_bash_turn() {
   node -e '
 const [fx,cmd]=process.argv.slice(1);
 require("fs").writeFileSync(fx,JSON.stringify({turns:[
  {reply:[{type:"text",text:"LIVE-HOOK-1"},{type:"tool_use",name:"Bash",input:{command:cmd,description:"live hook turn"}}]},
  {match:"tool_result",reply:{type:"text",text:"LIVE-HOOK-DONE"}}]}))' "$1.fixture.json" "$2"
-  # A bare `Bash` allow is ignored by claude ("dangerous permission Bash(*) from cliArg"), so allow
-  # exactly the two command shapes the cases use: the permission layer then never denies them.
   FAKEKEY_MOCK_FIXTURE="$1.fixture.json" FAKEKEY_TIMEOUT_S=120 fakekey_run "$1" --permission-mode default \
     --allowedTools "Bash(touch:*)" "Bash(git stash:*)"
 }
 
 DENY_TEXT='block-git-stash: git stash MUTATION refused'
 
-# inject_markers <clone> — add PostToolUse:Bash, SessionStart and Stop stanzas that touch a marker file in the
-# clone, beside the shipped hooks. The marker can only come from the event firing in the real turn.
 inject_markers() {
   # shellcheck disable=SC2016  # the JS body is deliberately single-quoted, no shell expansion wanted
   node -e '
@@ -101,25 +73,17 @@ run_bash_turn "$C" "touch $SENT_OK"
 if [ -e "$SENT_OK" ]; then pass "D2 the allowed command's sentinel is present (the absence in D1 is the hook, not the harness)"; else fail "D2 the allowed command did not run: the harness cannot execute tools, D1 is vacuous"; fi
 
 echo "== E per-class: each hook class the project registers fired in the real turn =="
-# hook_ran <clone> <event-pattern> <script> <status> — the debug log has the PreToolUse deny line naming <script>:
-# `Hooks: <event> [<cmd>] finished with status <n>` (newer CLI) or `Hook <event> (<Class>) error: status code <n>`
-# followed by the hook's stderr (CLI 2.1.289, the CI pin). A chain is one line naming every member.
 hook_ran() {
   local f; f=$(fakekey_debuglog "$1") || return 1
   grep -qE "Hooks: $2 \[.*$3.*\] finished with status ${4:-0}( |$)|Hook $2 \([A-Za-z]+\) error: status code ${4:-0}.*$3" "$f"
 }
 if hook_ran "$D" 'PreToolUse:Bash' 'block-git-stash' 2; then pass "E1 PreToolUse: the Bash chain naming block-git-stash finished with the deny status"; else fail "E1 no PreToolUse:Bash chain line with status 2 in the deny run's debug log"; fi
-# PostToolUse, SessionStart and Stop log no completion line the pinned CLI (2.1.289) reliably prints, so each class
-# is proven by a marker stanza injected into the clone (inject_markers): a file only the event firing can create.
 if [ -e "$C/post-sentinel" ]; then pass "E2 PostToolUse: the hook ran after the allowed Bash call"; else fail "E2 no PostToolUse marker in the control clone"; fi
-# Negative: the deny run loaded the same stanzas (its SessionStart marker exists) and the tool never ran, so no PostToolUse.
 if [ -e "$D/ss-sentinel" ] && [ ! -e "$D/post-sentinel" ]; then pass "E2b PostToolUse did NOT run for the denied call (the deny stopped the tool)"; else fail "E2b post marker present for a denied call, or the deny clone never loaded the stanzas"; fi
 if [ -e "$C/ss-sentinel" ]; then pass "E3 SessionStart: the startup hook ran"; else fail "E3 no SessionStart marker in the control clone"; fi
 if [ -e "$C/stop-sentinel" ]; then pass "E4 Stop: the stop hook ran at the end of the turn"; else fail "E4 no Stop marker in the control clone"; fi
 
 echo "== U UserPromptSubmit: no project hook is registered for it, so the class is proven with an injected stanza =="
-# The shipped config has no UserPromptSubmit hook (that is a fact, asserted below, not a gap to paper over:
-# if one is added this case keeps the injection and E5 starts covering the real one too).
 U="$WORK/ups"; make_clone "$U"
 # shellcheck disable=SC2016  # the JS body is deliberately single-quoted, no shell expansion wanted
 node -e '

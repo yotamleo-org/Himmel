@@ -20,9 +20,6 @@ esac; done
 if [ -z "$notes" ] || [ -z "$head" ] || [ -z "$id" ]; then
   echo "append-cr-findings.sh: --notes, --head, --id required" >&2; exit 2
 fi
-# Seed a minimal reviewer-notes.md if the item dir exists but the file does
-# not (older handover items predate the scaffolding). Refuse if the parent
-# dir is absent so a bad path never creates a stray file.
 if [ ! -f "$notes" ]; then
   ndir="$(dirname "$notes")"
   [ -d "$ndir" ] || { echo "append-cr-findings.sh: item dir not found ($ndir)" >&2; exit 2; }
@@ -43,7 +40,7 @@ EOF
 fi
 
 marker="cr:${head}:${id}"
-grep -qF "<!-- ${marker} -->" "$notes" 2>/dev/null && exit 9   # already recorded (anchored, so id prefixes don't collide)
+grep -qF "<!-- ${marker} -->" "$notes" 2>/dev/null && exit 9
 
 case "$severity" in
   crit) emoji="🔴"; label="Critical";;
@@ -57,9 +54,6 @@ hdr="### ${date} — HEAD ${head}"
 grep -qxF "## CR Findings" "$notes" 2>/dev/null || printf '\n## CR Findings\n' >> "$notes"
 
 if grep -qxF "$hdr" "$notes" 2>/dev/null; then
-  # Insert the bullet immediately after the existing header line. atomic_write
-  # publishes by a same-directory rename, so a crash never leaves a stray in the
-  # committed state dir. A failed awk/write must surface, not silently drop the finding.
   if ! { out="$(awk -v hdr="$hdr" -v b="$bullet" '{print} $0==hdr && !d {print b; d=1}' "$notes" && printf x)" && printf '%s' "${out%x}" | atomic_write "$notes"; }; then
     echo "append-cr-findings.sh: failed to write $notes" >&2; exit 2
   fi

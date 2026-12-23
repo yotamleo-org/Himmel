@@ -47,9 +47,6 @@ const TODAY = process.env.COMPONENT_SCAN_TODAY || new Date().toISOString().slice
 const NOW_ISO = process.env.COMPONENT_SCAN_NOW || new Date().toISOString();
 const DEFAULT_MAX = parseInt(process.env.COMPONENT_SCAN_MAX || "60", 10);
 
-// Most-cautious → least-cautious. Lower rank = more cautious. Unknown /
-// unrecognised tier strings sort as most-cautious (fail-safe), at the same
-// rank as the most-cautious *named* tier `unknown-risk`.
 const TRUST_TIER_RANK = {
   "unknown-risk": 0,
   "community-thin": 1,
@@ -75,7 +72,6 @@ function escalateTrustTier(a, b) {
   const ra = trustTierRank(a), rb = trustTierRank(b);
   if (rb < ra) return b;
   if (ra < rb) return a;
-  // tie: prefer the recognised label
   const aKnown = a in TRUST_TIER_RANK, bKnown = b in TRUST_TIER_RANK;
   if (bKnown && !aKnown) return b;
   return a;
@@ -153,13 +149,10 @@ function fetchFile(repo, branch, path) {
     ]);
   } catch (e) {
     const msg = String(e && e.message || e).split("\n")[0].trim();
-    // 404 / "Not Found" → file genuinely gone (a skip, not a hard failure).
     if (/\b404\b|not found/i.test(msg)) return { kind: "skip", reason: msg };
     return { kind: "fail", reason: msg };
   }
   const content = Buffer.from(b64.replace(/\n/g, ""), "base64").toString("utf-8");
-  // GitHub contents API returns empty `content` for blobs >1MB — that is a
-  // content-blind read, not a real empty component.
   if (content === "") return { kind: "fail", reason: "empty/>1MB" };
   return { kind: "ok", content };
 }
@@ -204,7 +197,6 @@ function scanRepo(repo, opts) {
  */
 function normalizeVaultPath(p) {
   if (process.platform !== "win32") return p;
-  // /c/... or /C/... → C:\...
   const m = String(p || "").match(/^\/([a-zA-Z])(\/.*)?$/);
   if (m) return `${m[1].toUpperCase()}:${(m[2] || "/").replace(/\//g, "\\")}`;
   return p;
@@ -273,9 +265,6 @@ function renderNote(record) {
  */
 async function loadYaml(opts) {
   if (opts && opts._yaml) return opts._yaml;
-  // Use the module namespace (named `load` export), not `.default`: js-yaml 5
-  // is ESM-only and dropped the default export. The namespace's `.load` works
-  // under both v4 and v5, matching every other caller in this dir.
   const mod = await import("js-yaml");
   if (opts) opts._yaml = mod;
   return mod;
@@ -297,7 +286,7 @@ function frontmatterBlock(text) {
  * writes-then-validates-then-reverts.
  */
 async function upsertComponentNote(record, opts) {
-  const target = notedPath(record, opts); // throws on traversal
+  const target = notedPath(record, opts);
   const seenPath = normalizeComponentPath(record.path);
   const seenFmEntry = `${record.repo}#${seenPath}`;
   const url = `https://github.com/${record.repo}`;
@@ -307,7 +296,6 @@ async function upsertComponentNote(record, opts) {
   if (!existsSync(target)) {
     if (opts.dryRun) return { ok: true, changed: true, message: "would create" };
     const rendered = renderNote(record);
-    // Validate BEFORE writing — a malformed fresh note must never land.
     try {
       yaml.load(frontmatterBlock(rendered));
     } catch (e) {
@@ -321,19 +309,10 @@ async function upsertComponentNote(record, opts) {
   const before = readFileSync(target, "utf-8");
   const seenExists = before.includes(`"${seenFmEntry}"`) || before.includes(seenListLine);
 
-  // Cross-repo risk escalation: a later repo sharing this
-  // component_key must escalate the note's risk to the most-cautious value
-  // across all contributing repos — first-create no longer owns the risk.
   const existingFm = parseFrontmatterFields(before);
   const existingFlag = existingFm.safety_flag || "";
   const incomingFlag = record.safety_flag || "";
-  // Keep whichever flag is non-blank; if both non-blank and differ, keep
-  // existing (first-flag-wins) — but never silently drop a flag.
   const newFlag = existingFlag || incomingFlag;
-  // Validate the tier parsed back off disk — a hand-edited or
-  // corrupted note may carry a non-canonical label; normalise it to the
-  // most-cautious tier (unknown-risk) rather than persisting garbage or
-  // letting it shadow a real tier during escalation.
   const rawExistingTier = existingFm.trust_tier || "";
   const existingTierOk = !rawExistingTier || CANONICAL_TRUST_TIERS.includes(rawExistingTier);
   if (!existingTierOk) {
@@ -341,9 +320,6 @@ async function upsertComponentNote(record, opts) {
   }
   const existingTier = existingTierOk ? rawExistingTier : "unknown-risk";
   const incomingTier = record.trust_tier || "";
-  // A newly-introduced flag forces unknown-risk; otherwise escalate to the
-  // most-cautious of {existing, incoming} tier. If either side is blank, the
-  // non-blank one stands (a missing tier carries no risk signal).
   const flagEscalated = !existingFlag && incomingFlag;
   let newTier;
   if (flagEscalated) newTier = "unknown-risk";
@@ -351,17 +327,12 @@ async function upsertComponentNote(record, opts) {
   else if (!incomingTier) newTier = existingTier;
   else newTier = escalateTrustTier(existingTier, incomingTier);
   const flagChanged = newFlag !== existingFlag;
-  // Compare against the RAW on-disk tier (not the normalised one) so a
-  // non-canonical label parsed back off disk is actually rewritten.
   const tierChanged = newTier !== rawExistingTier;
 
   if (seenExists && !flagChanged && !tierChanged) {
     return { ok: true, changed: false, message: "no-op (idempotent)" };
   }
 
-  // Insert the new seen_in fm entry after the `seen_in:` key (unless already
-  // present), the list line after the `## Seen in` header block, and rewrite
-  // the trust_tier / safety_flag frontmatter lines to the escalated values.
   const lines = before.replace(/\r\n/g, "\n").split("\n");
   const out = [];
   for (let i = 0; i < lines.length; i++) {
@@ -378,7 +349,6 @@ async function upsertComponentNote(record, opts) {
     if (!seenExists && /^## Seen in\s*$/.test(lines[i])) {
       out.push("");
       out.push(seenListLine);
-      // skip following blank line if present (avoid double-blank)
       if (lines[i + 1] === "") i++;
     }
   }
@@ -387,9 +357,6 @@ async function upsertComponentNote(record, opts) {
   if (opts.dryRun) return { ok: true, changed: true, message: "would update seen_in" };
 
   writeFileSync(target, after, "utf-8");
-  // YAML parse-validate the rewritten frontmatter; revert on failure. Scoped
-  // to yaml.load() only — js-yaml-not-installed was already caught in loadYaml,
-  // so a throw here unambiguously means this note's frontmatter is invalid.
   try {
     yaml.load(frontmatterBlock(after));
   } catch (e) {
@@ -405,22 +372,14 @@ async function mainEntryImpl(opts) {
   if (opts.vault && !existsSync(opts.vault)) {
     console.error(`vault not found: ${opts.vault}`); process.exit(2);
   }
-  // Hoist js-yaml resolution once: a missing dep is an env error (rc=2),
-  // distinct from a note's own invalid frontmatter (rc=4 via upsert revert).
-  // Only needed when we actually write notes.
   if (opts.vault) {
     try { await loadYaml(opts); }
     catch { console.error("js-yaml not installed; run `bun install` in tools/"); process.exit(2); }
   }
   let scan;
-  // Guards both the gh fetch AND extractComponent (which now throws on an
-  // unknown type); keep the label generic so a code/type bug is not
-  // mis-framed as a network failure.
   try { scan = scanRepo(opts.repo, opts); }
   catch (e) { console.error(`scan failed: ${e.message}`); process.exit(2); }
 
-  // Wholesale fetch failure (nothing succeeded) means the scan is
-  // untrustworthy (rate-limit/auth), not merely partial → rc=2, not rc=4.
   if (scan.failures > 0 && scan.failures === scan.scanned) {
     console.error(`scan untrustworthy: all ${scan.scanned} component fetches failed (rate-limit/auth?)`);
     process.exit(2);
@@ -438,11 +397,6 @@ async function mainEntryImpl(opts) {
   }
 
   if (opts.emit === "json") {
-    // JSON contract: {
-    //   repo: string, branch: string,
-    //   counts: { scanned, skipped, failures, writes, idempotent_skips, errors },
-    //   components: [{ name, type, key, path, description }],
-    // }  (no schema_version field — intentionally unversioned)
     process.stdout.write(JSON.stringify({
       repo: opts.repo, branch: scan.branch,
       counts: {

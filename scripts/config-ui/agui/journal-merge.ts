@@ -11,15 +11,11 @@
 import { readdir, readFile, realpath, stat } from "node:fs/promises";
 import { basename, dirname, join, resolve, sep } from "node:path";
 
-export const MAX_SUBAGENTS = 64; // files followed per session, beside the journal itself
+export const MAX_SUBAGENTS = 64;
 
 export type Line = { text: string; ts: number; order: number };
 const TS = /"timestamp"\s*:\s*"([^"]+)"/;
 
-// Stamps one file's complete lines with their time; `last` is that file's carried timestamp, updated. A line
-// older than the file's last one (the transcript's own clock going backwards) keeps the carried
-// time, so it stays in file order instead of sorting ahead of lines already released; `onRegress` is called
-// once per such line.
 export function stampLines(texts: string[], last: { ts: number }, next: () => number, onRegress?: () => void): Line[] {
   return texts.map((text) => {
     const ms = Date.parse(TS.exec(text)?.[1] ?? "");
@@ -35,7 +31,6 @@ export const byTime = (a: Line, b: Line) => a.ts - b.ts || a.order - b.order;
 
 const SUB_FILE = /^agent-[A-Za-z0-9_-]{1,64}\.jsonl$/;
 
-// The subagent transcripts of `journal` not yet in `known` (which holds the journal itself too), up to the cap.
 export async function subagentFiles(journal: string, known: Set<string>): Promise<string[]> {
   return (await listSubagents(journal, known)).files;
 }
@@ -58,14 +53,11 @@ async function listSubagents(journal: string, known: Set<string>): Promise<{ fil
   return { files: out, capped };
 }
 
-// The journal and its subagent transcripts, in merge order; capped when more subagent files exist than are followed.
 export async function sessionFiles(journal: string): Promise<{ paths: string[]; capped: boolean }> {
   const { files, capped } = await listSubagents(journal, new Set([journal]));
   return { paths: [journal, ...files], capped };
 }
 
-// Whole files → their non-blank lines in merge order. A final line with no newline is kept; a file that cannot be
-// read (gone since it was listed) is skipped and counted.
 export async function mergeJournalFiles(paths: string[]): Promise<{ lines: string[]; skipped: number }> {
   let order = 0;
   let skipped = 0;
@@ -73,7 +65,6 @@ export async function mergeJournalFiles(paths: string[]): Promise<{ lines: strin
   for (const p of paths) {
     let body: string;
     try { body = await readFile(p, "utf8"); } catch { skipped++; continue; }
-    // concat, not push(...spread): a long journal has more lines than a call takes arguments
     lines = lines.concat(stampLines(body.split("\n").filter((t) => t.trim()), { ts: -Infinity }, () => order++));
   }
   return { lines: lines.sort(byTime).map((l) => l.text), skipped };

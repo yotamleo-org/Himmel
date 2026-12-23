@@ -13,7 +13,7 @@ assert_eq() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1" "expected '$2',
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/file-clipper-tickets.XXXXXX")" || exit 1
 trap 'rm -rf "$TMP"' EXIT
 mkdir "$TMP/bin"
-printf '#!/usr/bin/env bash\necho called >>"%s/node.log"\necho LUNA-1\n' "$TMP" >"$TMP/bin/node"
+printf '#!/usr/bin/env bash\necho called >>"%s/node.log"\necho ACME-1\n' "$TMP" >"$TMP/bin/node"
 chmod +x "$TMP/bin/node"
 
 PATH="$TMP/bin:$PATH" bash "$SCRIPT" >/dev/null 2>"$TMP/err"

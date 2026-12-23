@@ -1,21 +1,22 @@
 // health-sources.ts — the read-only sources behind GET /api/health.
 // Each section is {state: ok|absent|error, reason?, ...data} and degrades alone (I3).
 // Nothing here computes a verdict or runs a probe: the bank row is read from the
-// ledger bank-preflight already wrote (I2), the workers from workers.sh, monitoring over loopback (I7).
+// ledger usage-preflight already wrote (I2), the workers from workers.sh, monitoring over loopback (I7).
 import { spawn } from "node:child_process";
-import { closeSync, fstatSync, openSync, readSync } from "node:fs";
+import { closeSync, fstatSync, openSync, readFileSync, readSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { readToolHealth as readToolHealthRollup } from "../eval/worker-digest/tool-health.mjs";
-import { readChainLogs } from "../eval/worker-digest/chain-incidents.mjs";
+import { chainWindow, readChainLogs, readChainLogsAsync } from "../eval/worker-digest/chain-incidents.mjs";
 import { rtkHistory } from "./rtk-history";
-// The page prices each profile's Skill listing from the installed plugins (an unbilled scan, never a claude run).
-// The Bash drill-in joins rtk's history.db by call id (read-only); a test passes its own join.
-// eligible: the tools each guard is wired to check ({hook name: [matchers]}, from the station scan); absent = no option-B rate.
-// repoRoot: the checkout whose hook-chain logs (its own and each worktree's) back the incident view; absent = only an override file is read.
-export const readToolHealth = (env: Env = process.env, query?: URLSearchParams, now?: number, { rtk, eligible, repoRoot }: { rtk?: unknown; eligible?: Record<string, string[]> | null; repoRoot?: string | null } = {}) =>
-  readToolHealthRollup(env, query, now, { estimateListing: true, rtk: rtk ?? rtkHistory(env), eligible, chain: readChainLogs(env, repoRoot ?? null) });
-// The one owner of tracker/forge; read here, never re-derived.
+import { readStationPressure } from "./station-pressure";
+type ToolHealthOpts = { rtk?: unknown; eligible?: Record<string, string[]> | null; repoRoot?: string | null; t3?: unknown[] | null };
+const rollToolHealth = (env: Env, query: URLSearchParams | undefined, now: number | undefined, { rtk, eligible, t3 }: ToolHealthOpts, chain: unknown) =>
+  readToolHealthRollup(env, query, now, { estimateListing: true, rtk: rtk ?? rtkHistory(env), eligible, chain, t3 });
+export const readToolHealth = (env: Env = process.env, query?: URLSearchParams, now = Date.now(), opts: ToolHealthOpts = {}) =>
+  rollToolHealth(env, query, now, opts, readChainLogs(env, opts.repoRoot ?? null, chainWindow(query, now)));
+export const readToolHealthAsync = async (env: Env, query: URLSearchParams, now: number, opts: ToolHealthOpts = {}) =>
+  rollToolHealth(env, query, now, opts, await readChainLogsAsync(env, opts.repoRoot ?? null, chainWindow(query, now)));
 // @ts-ignore plain ES module, no types
 import { projectModeTracker, projectModeForge, projectModeIdRequired } from "../lib/project-mode.mjs";
 
@@ -26,7 +27,6 @@ const TAIL_BYTES = 64 * 1024;
 const MONITOR_TIMEOUT_MS = 2000;
 const WORKERS_TIMEOUT_MS = 5000;
 
-// The newest ledger row that carries bank numbers, read from the file's last 64 KiB.
 export function readBank(env: Env): Section {
   const file = env.CADENCE_USAGE_LEDGER || join(env.HOME || homedir(), ".himmel", "cadence-ledger.jsonl");
   let text: string;
@@ -34,13 +34,13 @@ export function readBank(env: Env): Section {
     const fd = openSync(file, "r");
     try {
       const size = fstatSync(fd).size, start = Math.max(0, size - TAIL_BYTES);
-      const from = Math.max(0, start - 1); // one byte early: tells a window that begins on a line start from one cut mid-row
+      const from = Math.max(0, start - 1);
       const buf = Buffer.alloc(size - from);
       readSync(fd, buf, 0, buf.length, from);
       text = buf.toString("utf8");
-      if (start > 0) text = text.slice(text.indexOf("\n") + 1); // drops the cut row, or just the byte before a whole one
+      if (start > 0) text = text.slice(text.indexOf("\n") + 1);
     } finally { closeSync(fd); }
-  } catch { return { state: "absent", reason: "no bank-preflight ledger" }; }
+  } catch { return { state: "absent", reason: "no usage-preflight ledger" }; }
   const lines = text.split("\n");
   for (let i = lines.length - 1; i >= 0; i--) {
     let r: Record<string, unknown>;
@@ -49,10 +49,11 @@ export function readBank(env: Env): Section {
     const { ts, verdict, five_hour, seven_day, age, degraded } = r;
     return { state: "ok", row: { ts, verdict, five_hour, seven_day, age, degraded } };
   }
-  return { state: "absent", reason: "no bank-preflight ledger row with bank numbers" };
+  return { state: "absent", reason: "no usage-preflight ledger row with usage figures" };
 }
 
-// The resolver's tracker and forge for the checkout at cwd; its refusal (code 2) is an error section.
+export const readPressure = (env: Env): Section => readStationPressure(env);
+
 export function readMode(cwd: string, env: Env): Section {
   const o = { cwd, env };
   try {
@@ -62,14 +63,13 @@ export function readMode(cwd: string, env: Env): Section {
   }
 }
 
-// workers.sh in its own process group, so a hung child cannot hold the response past the budget.
 export function readLegs(script: string, env: Env, timeoutMs = WORKERS_TIMEOUT_MS): Promise<Section> {
   return new Promise((resolve) => {
     let out = "", done = false;
     const child = spawn("bash", [script], { env: env as NodeJS.ProcessEnv, detached: true, stdio: ["ignore", "pipe", "ignore"] });
     const finish = (s: Section) => { if (!done) { done = true; clearTimeout(timer); resolve(s); } };
     const timer = setTimeout(() => {
-      try { process.kill(-child.pid!, "SIGKILL"); } catch { /* already gone */ }
+      try { process.kill(-child.pid!, "SIGKILL"); } catch { }
       finish({ state: "error", reason: "workers view timed out" });
     }, timeoutMs);
     child.stdout.on("data", (d) => { out += d; });
@@ -91,7 +91,7 @@ const refused = (e: unknown) => { const c = (e as { code?: string })?.code; retu
 
 async function probe(url: string): Promise<{ res?: Response; section?: Section }> {
   try {
-    const res = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(MONITOR_TIMEOUT_MS) }); // a redirect could leave loopback
+    const res = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(MONITOR_TIMEOUT_MS) });
     if (!res.ok) return { section: { state: "error", reason: `HTTP ${res.status}` } };
     return { res };
   } catch (e) {
@@ -99,7 +99,6 @@ async function probe(url: string): Promise<{ res?: Response; section?: Section }
   }
 }
 
-// Prometheus firing alerts and the flow exporter, both loopback-only and both optional.
 export async function readMonitoring(env: Env): Promise<Section> {
   const base = env.HIMMEL_PROMETHEUS_URL || "http://127.0.0.1:9090";
   const port = env.HIMMEL_FLOW_EXPORTER_PORT || "9877";
@@ -124,4 +123,36 @@ export async function readMonitoring(env: Env): Promise<Section> {
   const exporter: Section = e.section ?? { state: "ok" };
   const state = prometheus.state === "ok" || exporter.state === "ok" ? "ok" : prometheus.state === "error" || exporter.state === "error" ? "error" : "absent";
   return { state, prometheus, exporter };
+}
+
+export type StateFinding = { severity: "CRITICAL" | "WARN"; id: string; reason: string };
+
+export function readStateHealth(repoRoot: string, env: Env, timeoutMs = WORKERS_TIMEOUT_MS): Promise<Section> {
+  const registry = env.HIMMEL_STATE_HEALTH_REGISTRY || join(repoRoot, "scripts", "lib", "state-health-registry.tsv");
+  const dir = env.HIMMEL_STATE_HEALTH_DIR || join(env.HOME || homedir(), ".himmel", "state", "health");
+  let rows: { id: string; class: string }[];
+  try {
+    rows = readFileSync(registry, "utf8").split("\n").filter((l) => l && !l.startsWith("#")).map((l) => l.split("\t")).map((c) => ({ id: c[0], class: c[1] }));
+  } catch { return Promise.resolve({ state: "absent", reason: "no state-health registry" }); }
+  return new Promise((resolve) => {
+    let out = "", done = false;
+    const child = spawn("bash", ["-c", '. "$1" && state_health_eval "$2" "$3"', "_", join(repoRoot, "scripts", "lib", "state-health.sh"), registry, dir],
+      { env: env as NodeJS.ProcessEnv, detached: true, stdio: ["ignore", "pipe", "ignore"] });
+    const finish = (s: Section) => { if (!done) { done = true; clearTimeout(timer); resolve(s); } };
+    const timer = setTimeout(() => {
+      try { process.kill(-child.pid!, "SIGKILL"); } catch { }
+      finish({ state: "error", reason: "state-health read timed out" });
+    }, timeoutMs);
+    child.stdout.on("data", (d) => { out += d; });
+    child.on("error", () => finish({ state: "error", reason: "state-health read failed to start" }));
+    child.on("close", (rc) => {
+      if (rc === 2) return finish({ state: "error", reason: "the state-health registry could not be read" });
+      if (rc !== 0) return finish({ state: "error", reason: `state-health read exited ${rc}` });
+      const findings: StateFinding[] = out.split("\n").flatMap((line) => {
+        const m = /^(CRITICAL|WARN) (\S+) (.*)$/.exec(line);
+        return m ? [{ severity: m[1] as StateFinding["severity"], id: m[2], reason: m[3] }] : [];
+      });
+      finish({ state: "ok", rows, findings });
+    });
+  });
 }

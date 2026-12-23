@@ -15,13 +15,12 @@ export type GateResult = { status: number; body: Record<string, unknown> };
 
 const RESOLVER = resolve(import.meta.dir, "../lib/critics-config.sh");
 const MODES: readonly string[] = ["hard", "best-effort", "advisory"];
-const EFFORTS: readonly string[] = ["low", "medium", "high", "xhigh", "max"]; // the values critic-first-pass.sh accepts
-// only the Claude critic reads an effort (critic-first-pass.sh); the codex reviewer is dispatched through hermes, which takes none yet.
+const EFFORTS: readonly string[] = ["low", "medium", "high", "xhigh", "max"];
 const EFFORT_PROVIDERS: readonly string[] = ["claude-api", "claude-subscription"];
 const MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._:\/@-]{0,99}$/;
 const RECOMMENDED: Readonly<Record<string, { mode: string; required: boolean; enabled: boolean }>> = {
   codex: { mode: "hard", required: true, enabled: true },
-  claude: { mode: "best-effort", required: false, enabled: false }, // the Claude API critic is off (decision 108)
+  claude: { mode: "best-effort", required: false, enabled: false },
   coderabbit: { mode: "best-effort", required: false, enabled: true },
 };
 export const RATE_LIMIT = "CodeRabbit on best-effort (the default): rate limited or absent is a note and continue, the gate never waits for it. A reviewer set to hard holds the merge when it is rate limited or unavailable. Heavy CI releases on a clean CodeRabbit or a clean critic at the head.";
@@ -49,14 +48,11 @@ function resolveGate(env: Env, overlay?: string): { ok: true; r: Resolved } | { 
   }
 }
 
-// where a write goes: the overlay the resolver already reads, else the per-machine cache the resolver looks in first.
 function overlayPath(env: Env, r: Resolved): string {
   if (env.CRITICS_LOCAL_JSON) return env.CRITICS_LOCAL_JSON;
   return r.files.local ?? join(env.HIMMELCTL_CACHE_DIR || join(env.HOME || homedir(), ".claude", "himmel"), "critics.local.json");
 }
 
-// the shared base alone, through the resolver with an empty overlay in place of the real one: the resolver knows where
-// the base lives (a file, or main's copy), so a dropped reviewer's shared settings are the ones the gate would use.
 function baseSettings(env: Env): Map<string, Shared> | null {
   const d = mkdtempSync(join(tmpdir(), "review-gate-base-"));
   try {
@@ -81,8 +77,7 @@ export function readGate(env: Env): GateResult {
   if (!g.ok) return { status: 422, body: { error: g.error } };
   const path = overlayPath(env, g.r);
   let dropped: string[] = [];
-  try { dropped = readOverlay(path).panel.filter((x) => x.drop === true && typeof x.slug === "string").map((x) => x.slug as string); } catch { /* an unreadable overlay shows as no drops; the resolver already named it */ }
-  // a dropped row is off the resolved panel, so its shared settings come from the base file: turning it back on restores them.
+  try { dropped = readOverlay(path).panel.filter((x) => x.drop === true && typeof x.slug === "string").map((x) => x.slug as string); } catch { }
   const droppedBase: Record<string, { mode: string; required: boolean }> = {};
   const base = dropped.length ? baseSettings(env) : null;
   for (const slug of dropped) { const s = base?.get(slug); if (s) droppedBase[slug] = { mode: s.mode, required: s.required }; }
@@ -107,7 +102,6 @@ export function readGate(env: Env): GateResult {
 
 const fail = (error: string): GateResult => ({ status: 400, body: { error } });
 
-// the optional model and effort of a row: "" follows the base. A reviewer that is a GitHub app is never dispatched, so it has neither.
 function extrasError(x: Record<string, unknown>, provider: string | undefined): string | null {
   for (const k of ["model", "effort"] as const) {
     const v = x[k];
@@ -121,7 +115,6 @@ function extrasError(x: Record<string, unknown>, provider: string | undefined): 
   return null;
 }
 
-// body: { reviewers: [{ slug, mode, required, enabled, model?, effort? }] }. Only those fields of a row are ever written.
 export function writeGate(env: Env, b: Record<string, unknown>): GateResult {
   if (env.CRITICS_JSON) return fail("CRITICS_JSON is set, so no overlay is read; unset it to edit the review gate here");
   const g = resolveGate(env);
@@ -149,7 +142,6 @@ export function writeGate(env: Env, b: Record<string, unknown>): GateResult {
       if (at < 0) panel.push(merged); else panel[at] = merged;
       continue;
     }
-    // only what differs from the base is written, so the rest keeps following the base; a row left with its slug alone goes.
     const merged: Record<string, unknown> = { ...panel[at], slug: x.slug };
     delete merged.drop;
     for (const [k, v] of [["mode", x.mode], ["required", x.required]] as const) {
@@ -157,7 +149,7 @@ export function writeGate(env: Env, b: Record<string, unknown>): GateResult {
     }
     for (const k of ["model", "effort"] as const) {
       const v = x[k];
-      if (v === undefined) continue; // not named: the overlay keeps what it had
+      if (v === undefined) continue;
       if (v === "" || shared?.[k] === v) delete merged[k]; else merged[k] = v;
     }
     if (shared && Object.keys(merged).length === 1) { if (at >= 0) panel.splice(at, 1); continue; }
@@ -167,8 +159,8 @@ export function writeGate(env: Env, b: Record<string, unknown>): GateResult {
   const tmp = `${path}.tmp-${process.pid}`;
   try {
     mkdirSync(dirname(path), { recursive: true });
-    try { unlinkSync(tmp); } catch { /* no stale file at the temporary name */ }
-    writeFileSync(tmp, text, { flag: "wx" }); // wx never follows a symlink planted at the name
+    try { unlinkSync(tmp); } catch { }
+    writeFileSync(tmp, text, { flag: "wx" });
     const c = resolveGate(env, tmp);
     if (!c.ok) return fail(c.error.replace(tmp, path));
     if (!c.r.review && !c.r.panel.some((r) => r.mode === "hard")) return fail("no hard reviewer would be left; keep at least one reviewer on hard");
@@ -176,7 +168,7 @@ export function writeGate(env: Env, b: Record<string, unknown>): GateResult {
   } catch (e) {
     return { status: 422, body: { error: (e as Error).message } };
   } finally {
-    try { unlinkSync(tmp); } catch { /* renamed into place, or never written */ }
+    try { unlinkSync(tmp); } catch { }
   }
   return readGate(env);
 }

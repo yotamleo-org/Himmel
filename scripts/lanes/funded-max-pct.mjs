@@ -1,6 +1,6 @@
 // scripts/lanes/funded-max-pct.mjs
 // The ONE refuse/funded threshold for the codex weekly bank, shared by
-// usage-status.ts (funded verdict) and spawn-claudex.ts (dispatch preflight).
+// usage-status.ts (funded verdict) and the dispatch preflight.
 // they used to default to 99 and 90, so at 90-98 % /lanes said
 // "funded" while the dispatcher refused. 90 is the dispatcher's refuse point
 // (the value that actually protects a worker from dying mid-run), so it wins.
@@ -14,10 +14,6 @@
 export const DEFAULT_FUNDED_MAX_PCT = 90;
 
 export function parseFundedMaxPct(raw, fallback = DEFAULT_FUNDED_MAX_PCT) {
-  // Full-string Number() conversion, not parseFloat: parseFloat("50%") is 50
-  // and parseFloat("0invalid") is 0, silently accepting junk a caller almost
-  // certainly mistyped. Number("") is 0, so blank
-  // input must fall to the default before conversion.
   const text = String(raw ?? "").trim();
   if (text === "") return fallback;
   const n = Number(text);

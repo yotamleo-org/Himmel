@@ -86,27 +86,9 @@ For work that will need mid-flight decisions or will outlive one context window,
 
 ## The 11 phases (+ step 0: queue lock)
 
-0. **Queue lock:** before Phase 1, run
-   `bash scripts/handover/queue-lock.sh acquire <handover-path>`. rc=0
-   (fresh acquire or an automatic stale takeover) proceeds straight to
-   Phase 1. **Capture the `release-token: <token>` line the acquire
-   prints and keep the token for Phase 11**: `release` (and `heartbeat`)
-   refuse without it, so a late or wrong-session release can never rm a
-   live lock. The token ALSO persists per session (under
-   `$XDG_RUNTIME_DIR/himmel-queue-lock/`, dir 0700 / file 0600), so a Phase
-   11 release with no token on argv reads it back and names the file on
-   stderr; an argv token still wins. **That persistence is conditional:**
-   it needs a per-session scope, which is `QUEUE_LOCK_SESSION_SCOPE` if you
-   set it, else `CLAUDE_CODE_SESSION_ID`. With neither set nothing is
-   written and nothing is recalled. That is deliberate, because the only
-   remaining candidate (the POSIX session id) is shared by every process in
-   one terminal and would let a sibling session recall your token. Under
-   Claude Code the scope is always present; outside it, set
-   `QUEUE_LOCK_SESSION_SCOPE` or expect no recovery file. Either way keep
-   capturing the printed token: the file is a safety net for a mid-run
-   autocompact eating the transcript line, not a replacement for carrying
+0. **Queue lock:** before Phase 1, run `bash scripts/handover/queue-lock.sh acquire <handover-path>`. rc=0 (fresh acquire or an automatic stale takeover) proceeds straight to Phase 1. **Capture the `release-token: <token>` line the acquire prints and keep the token for Phase 11**: `release` (and `heartbeat`) refuse without it, so a late or wrong-session release can never rm a live lock. The script also persists the token per session, but only under a per-session scope (`QUEUE_LOCK_SESSION_SCOPE`, else `CLAUDE_CODE_SESSION_ID`; never the POSIX session id, which every process in one terminal shares, so a sibling session could recall your token). The script header states the rest of the token contract; the persisted token file is a safety net for a mid-run autocompact, not a replacement for carrying
    the token forward. **rc=2** means the queue is owned by a LIVE session elsewhere
-   right now (the exact 2026-07-10 00:51 double-fire shape). Do NOT
+   right now (the double-fire shape). Do NOT
    proceed on this queue: load the coordination file, pick a different
    queue, or stop with a clear message to the operator. Do not set
    `QUEUE_LOCK_TAKEOVER=1` to push past a FRESH lock unless you have
@@ -114,28 +96,7 @@ For work that will need mid-flight decisions or will outlive one context window,
    or the machine it names is verifiably offline): a live double-acquire
    is the failure this step exists to prevent. Release the lock at wrap
    (Phase 11, with the captured token) or via `/stop`; an un-released lock
-   is covered by the TTL (default **6 h**, sized to cover the 3-4 h
-   overnight budget; `QUEUE_LOCK_TTL_SECONDS` tunes it — TTL sizing
-   is an open operator question on the queue-lock design) so a crashed
-   session never strands the queue. **A live worker does not have to remember
-   to heartbeat.** A worker acquires here and releases at Phase
-   11 and calls nothing in between, so after one TTL its lock used to go
-   silently STALE and takeable. The lock now self-heartbeats from a
-   PostToolUse hook (`queue-lock.sh self-heartbeat`) that refreshes the
-   locks THIS session acquired, throttled by
-   `QUEUE_LOCK_SELF_HEARTBEAT_SECONDS` (default 300), and records the
-   session's transcript path in the lock. Operator: wire the self-heartbeat
-   hook VM-first (`wire-session-telemetry-hooks.mjs` rewrites
-   `settings.json`; `--check` reports whether it is wired, `--off` removes
-   it); never from a worker. Even
-   un-refreshed, a lock whose holder's transcript on the SAME host was
-   written within the TTL is LIVE regardless of heartbeat age: `status`
-   reports FRESH and `acquire` refuses (`QUEUE_LOCK_TAKEOVER=1` still
-   forces). `heartbeat` and `release` now emit the same `AGING` warning
-   `status` always did (heartbeat age past half the TTL), so a worker that
-   outran its margin unseen finds out at its next refresh or at wrap.
-   Without the hook, a manual `queue-lock.sh heartbeat <handover-path>
-   <token>` on long sessions is still the lever.
+   is covered by the TTL (default **6 h**; `QUEUE_LOCK_TTL_SECONDS` tunes it — TTL sizing is an open operator question on the queue-lock design) so a crashed session never strands the queue. **A live worker does not have to remember to heartbeat:** a PostToolUse hook (`queue-lock.sh self-heartbeat`) refreshes the locks THIS session acquired. Operator: wire that hook VM-first (`wire-session-telemetry-hooks.mjs` rewrites `settings.json`; `--check` reports whether it is wired, `--off` removes it); never from a worker. Without the hook, a manual `queue-lock.sh heartbeat <handover-path> <token>` on long sessions is still the lever; the script header states the throttle, the liveness probe and the `AGING` warning.
 1. **Plan:** `lean-skills:writing-plans` on the active brief; commit to `<plans-root>/YYYY-MM-DD-<slug>.md` where `<plans-root>` resolves as:
    - `$HANDOVER_DIR/plans/` when `HANDOVER_DIR` is set (Mode B: plans live with handover state in `<state-repo>/handovers/plans/`).
    - `<repo>/docs/superpowers/plans/` otherwise (Mode A default, for backwards-compat;
@@ -145,7 +106,7 @@ For work that will need mid-flight decisions or will outlive one context window,
    The Mode B path collocates the plan with the per-ticket session notes (`<state-root>/<repo>/{epics,standalones}/<TICKET>/next-session-N.md`), so a reviewer auditing the work can grep one root for plan + decisions + outcomes. Mode A keeps plans inside the code repo for solo-operator no-env-var setups.
 2. **Worktree:** `/clean_garden feat/himmel-<N>-<slug>`.
 3. **Impl:** `lean-skills:subagent-driven-development`. Sequential per task: implementer subagent → spec-compliance reviewer → code-quality reviewer → fix-on-finding → next task. **Verifier cadence (periodic fresh-context check):** every 3 completed tasks, dispatch one fresh-context verifier subagent (`general-purpose` on `sonnet` at high effort, its prompt opening `ROUTE: review`) that re-checks the accumulated branch diff against the Phase-1 plan. Fresh-context verification beats self-critique, and the per-task reviewers see one task at a time; this is the layer that catches cross-task drift before Phase 4. **Stop-check:** before EACH subagent dispatch in this loop, run `bash scripts/afk/stop-marker.sh check` (silent; rc=0 = stop marker present, rc=1 = clear). When rc=0, finish the in-flight subagent if one is running, then halt the loop gracefully (write a `next-session-N.md` snapshot at the partial-completion point, file followup tickets for remaining tasks, and exit Phase 3). Operator-triggered via `/stop` (soft) or `/stop --hard` (also `TaskStop`s in-flight). `/stop --reset` clears the marker.
-4. **Final review:** one holistic pass over the full diff vs main, run as ONE `/pr-check`: the cross-model automated review matrix is the gate, not a hand-dispatched reviewer set. `/pr-check` runs the critic panel (default: the paid codex critic, as there is no free anchor; `CR_PROFILE=none` skips it) and **you, the orchestrating session, adjudicate its `[<slug>-N]` candidates inline** (`agreed|disproved|conflict|unaddressed`); no `pr-review-toolkit:*` Claude agents are dispatched. CodeRabbit is NOT part of the matrix: it is the GitHub App and reviews the PR once it exists (its threads are handled after the PR is open). **Optional, opt-in Claude pass:** only with `CR_CLAUDE_AGENTS=1` (launching shell / `.env`; default OFF) does `/pr-check` also dispatch the upstream `pr-review-toolkit:code-reviewer`. Keep that to ONE holistic `code-reviewer` for this phase; the full per-agent matrix is the same opt-in branch, never the default. **Never zero automated review (2026-06-13):** a docs-only diff still gets the **docs-audit lane**: `/pr-check` applies the docs charter inline (or via ONE `code-reviewer` under `CR_CLAUDE_AGENTS=1`), scoped to repo-claim accuracy (hooks/gates/flags/paths/commands vs actual code), dead links, stale file/flag/ticket refs, example correctness, internal consistency; NOT prose nitpicks (`CLAUDE.md` → `/claude-md-audit`). Review is never skipped outright. Full semantics: [`.claude/commands/pr-check.md`](../../.claude/commands/pr-check.md) (steps 2.5, 3.0, 3.5).
+4. **Final review:** one holistic pass over the full diff vs main, run as ONE `/pr-check`: the cross-model automated review matrix is the gate, not a hand-dispatched reviewer set. `/pr-check` runs the critic panel (default: the paid codex critic, as there is no free anchor; `CR_PROFILE=none` skips it) and **you, the orchestrating session, adjudicate its `[<slug>-N]` candidates inline** (`agreed|disproved|conflict|unaddressed`); no `pr-review-toolkit:*` Claude agents are dispatched. CodeRabbit is NOT part of the matrix: it is the GitHub App and reviews the PR once it exists (its threads are handled after the PR is open). **Optional, opt-in Claude pass:** only with `CR_CLAUDE_AGENTS=1` (launching shell / `.env`; default OFF) does `/pr-check` also dispatch the upstream `pr-review-toolkit:code-reviewer`. Keep that to ONE holistic `code-reviewer` for this phase; the full per-agent matrix is the same opt-in branch, never the default. **Never zero automated review:** a docs-only diff still gets the **docs-audit lane**: `/pr-check` applies the docs charter inline (or via ONE `code-reviewer` under `CR_CLAUDE_AGENTS=1`), scoped to repo-claim accuracy (hooks/gates/flags/paths/commands vs actual code), dead links, stale file/flag/ticket refs, example correctness, internal consistency; NOT prose nitpicks (`CLAUDE.md` → `/claude-md-audit`). Review is never skipped outright. Full semantics: [`.claude/commands/pr-check.md`](../../.claude/commands/pr-check.md) (steps 2.5, 3.0, 3.5).
 5. **Automated review gate (`/pr-check` clears the marker)** — aggregate the adjudicated findings into Critical/Important/Minor counts by file; `/pr-check` clears the pre-push review-owed marker only on a clean result, and without a clean run `gh pr create` is blocked by the PreToolUse hook. Cross-model floor behaviour (`CR_REQUIRE_CROSS_MODEL`, `CR_FLOOR_FALLBACK=claude-only`) and the park path when it is exhausted are in § Park protocol. **The parallel per-agent Claude heavy automated review is NOT the default** (it dispatched a Claude subagent per reviewer every round and was retired; an overnight run that followed the old text of this doc did exactly that). It exists only as the `CR_CLAUDE_AGENTS=1` branch of `/pr-check` step 3.5, where the applicable subset of `pr-review-toolkit` agents (`code-reviewer`, `pr-test-analyzer`, `comment-analyzer`, `silent-failure-hunter`, `type-design-analyzer`) runs in parallel and docs-only or test-free PRs skip the no-op reviewers. **`/code-review ultra` sits ABOVE the matrix (eval — ADOPT):** it is the MOST expensive lane — more than a default `/pr-check` run or the opt-in agent fan-out — so it is the top/last-resort escalation for the biggest/riskiest PRs, run AFTER `/pr-check` is clean, never as a cheaper first reach. It is operator-triggered + billed; the agent cannot launch it — record an `ultra` pass as a one-action operator step.
 6. **Fix batch:** dispatch fix subagent(s) for ALL Critical + Important findings. Run tests after each batch.
 7. **Automated re-review:** re-run `/pr-check` on the fixed head (same matrix; the Claude agents again only under `CR_CLAUDE_AGENTS=1`). Loop fix → re-review until 0 Critical remain.
@@ -155,13 +116,13 @@ For work that will need mid-flight decisions or will outlive one context window,
    Security reviewed: <pr-review-toolkit|manual|claude-code-security-review>   # only for non-docs code
    ```
    Then the push passes the `platforms-tested` / security-reviewed gates first-try with no amend. **Do NOT commit first, hit the gate, then `git commit --amend` to add the trailer**: the auto-mode classifier flags that reactive amend as security-gate circumvention and HARD-blocks it (uncleable, even with operator approval).
-9. **Merge** — by default a shift stops at a green, review-clean PR and leaves the merge to you, recorded as an operator step in the Phase 11 handover. It merges unattended only if you opted in with `ARMAUTOMERGE=1`, through `merge-on-green.sh` (end of this step). A merge run by hand in the session is `gh pr merge --squash` once automated review is clean. **Default to a PLAIN squash merge — do NOT add `--admin`**. `--admin` exists to bypass *branch protection*; this repo has none (the protection API returns 403 on a free private repo, and `reviewDecision` is empty), so `--admin` bypasses nothing useful yet it trips the auto-mode classifier's "bypassing the approval gate = destructive op outside the worktree" HARD-veto (see § Block-only criteria) — which is exactly what stalled an earlier run. Only reach for `--admin` if the repo *actually* has branch protection that blocks the plain merge, and then only with `GH_ADMIN_MERGE_OK=1` set in the launching shell (the `scripts/handover/pr-merge.sh` helper encodes this plain-first/admin-fallback logic). **If the merge is blocked for any reason, load the `himmel-ops:stuck-playbook` skill** (§ "a PR merge was blocked"), then — rather than guessing or routing around the block — record the merge as a one-action operator step in the Phase 11 handover. Retrying a blocked merge via a different command path is flagged as evasion and hardens the block. **Armed dependency chains that auto-merge on green:** a *self-run* merge worker is denied by the classifier ("Merge Without Review"), so an armed/overnight dependency chain stops at a green, review-clean PR by default. To let a dependency chain merge unattended — **a PRIVATE repo, or the configured public origin under branch protection** — the sanctioned path is `bash <anchor>/scripts/handover/merge-on-green.sh` (the anchor's literal path; the PROJECT and worker-profile relative `bash scripts/handover/merge-on-green.sh` standing allow-rules were retired — a user-scope settings rule may still admit the relative spelling on a given station, but the project and worker-profile registries no longer pre-approve it, so a station with no user-scope rule of its own loses the relative fallback and must type the anchor's literal path; in himmel sessions the guard refuses the HIMMEL_REPO variable spelling of this script, so a worker types the literal its profile allows, and the allow rule named later in this line retires with its other copies): it merges ONLY when `ARMAUTOMERGE=1` is opted in (launching shell), the PR's own repo is private (or is the configured public origin with at least one required status check, under classic protection with `enforce_admins` on or under rulesets that are all `active` with no bypass actor), `check-ci.sh` returns 0 (green + all threads resolved + no changes-requested), and the certified head SHA is still the PR head (`--match-head-commit`), logging every attempt (certified SHA + gate verdict). It is **not** a blanket `--dangerously-skip-permissions` (every other guard stays live). Activation is two **operator** steps (the agent cannot self-modify settings): add the specific standing allow-rule `Bash(bash "$HIMMEL_REPO/scripts/handover/merge-on-green.sh":*)` and launch/arm the dependency chain with `ARMAUTOMERGE=1`. Public propagation stays a separate one-go operator/bridge step.
+9. **Merge** — by default a shift stops at a green, review-clean PR and leaves the merge to you, recorded as an operator step in the Phase 11 handover. It merges unattended only if you opted in with `ARMAUTOMERGE=1`, through `merge-on-green.sh` (end of this step). A merge run by hand in the session is `gh pr merge --squash` once automated review is clean. **Default to a PLAIN squash merge — do NOT add `--admin`**. `--admin` exists to bypass *branch protection*; this repo has none (the protection API returns 403 on a free private repo, and `reviewDecision` is empty), so `--admin` bypasses nothing useful yet it trips the auto-mode classifier's "bypassing the approval gate = destructive op outside the worktree" HARD-veto (see § Block-only criteria) — which is exactly what stalled an earlier run. Only reach for `--admin` if the repo *actually* has branch protection that blocks the plain merge, and then only with `GH_ADMIN_MERGE_OK=1` set in the launching shell (the `scripts/handover/pr-merge.sh` helper encodes this plain-first/admin-fallback logic). **If the merge is blocked for any reason, load the `himmel-ops:stuck-playbook` skill** (§ "a PR merge was blocked"), then — rather than guessing or routing around the block — record the merge as a one-action operator step in the Phase 11 handover. Retrying a blocked merge via a different command path is flagged as evasion and hardens the block. **Scheduled dependency chains that auto-merge on green:** a *self-run* merge worker is denied by the classifier ("Merge Without Review"), so a scheduled/overnight dependency chain stops at a green, review-clean PR by default. To let a dependency chain merge unattended — **a PRIVATE repo, or the configured public origin under branch protection** — the sanctioned path is `bash <anchor>/scripts/handover/merge-on-green.sh` (the anchor's literal path; the PROJECT and worker-profile relative `bash scripts/handover/merge-on-green.sh` standing allow-rules were retired — a user-scope settings rule may still admit the relative spelling on a given station, but the project and worker-profile registries no longer pre-approve it, so a station with no user-scope rule of its own loses the relative fallback and must type the anchor's literal path; in himmel sessions the guard refuses the HIMMEL_REPO variable spelling of this script, so a worker types the literal its profile allows, and the allow rule named later in this line retires with its other copies): it merges ONLY when `ARMAUTOMERGE=1` is opted in (launching shell), the PR's own repo is private (or is the configured public origin with at least one required status check, under classic protection with `enforce_admins` on or under rulesets that are all `active` with no bypass actor), `check-ci.sh` returns 0 (green + all threads resolved + no changes-requested), and the certified head SHA is still the PR head (`--match-head-commit`), logging every attempt (certified SHA + gate verdict). It is **not** a blanket `--dangerously-skip-permissions` (every other guard stays live). Activation is two **operator** steps (the agent cannot self-modify settings): add the specific standing allow-rule `Bash(bash "$HIMMEL_REPO/scripts/handover/merge-on-green.sh":*)` and launch the dependency chain with `ARMAUTOMERGE=1`. Public propagation stays a separate one-go operator/bridge step.
 10. **Jira:** invoke the CLI by the absolute path of the primary checkout, `node <primary checkout>/scripts/jira/dist/index.js transition <KEY> "<state>"` (`dist/` is untracked in a worktree, so a relative path fails there; NOT the global `jira` shim; it points at an unrelated, often-broken `jira-cli` package). This runs autonomously **provided a specific standing allow-rule naming that CLI path is present** (`Bash(node <primary checkout>/scripts/jira/dist/index.js:*)`). A generic `Bash(node *)` is NOT enough to authorize an external write (see § Auto-mode classifier). If the rule is missing, a transition is classifier-blocked; do NOT retry via a different path (evasion); record it as an operator action in Phase 11 and have the operator add the rule once (it then works for all future runs).
 11. **Handover** — write `next-session-<N+1>.md` (or whichever increment) in the right dir, file followup tickets for non-blocking findings, record any classifier-blocked Jira transitions as explicit operator actions (a classifier-blocked review-thread resolve is never an operator action: it goes to the chief as `BLOCKED resolve <pr> <thread ids>`, which verifies it against the head and resolves it), update `status.md` + `roadmap.md`, commit + push (trailers in the first commit per Phase 8). **Release the step-0 queue lock** (`bash scripts/handover/queue-lock.sh release <handover-path> <release-token>` — the token captured from the step-0 acquire output; if the transcript line was lost to an autocompact, drop the token argument and the persisted per-session copy is used instead — it says `queue-lock: token read from <path>` on stderr, and it exists only when a session scope was resolvable at acquire time (`QUEUE_LOCK_SESSION_SCOPE` or `CLAUDE_CODE_SESSION_ID`; see Phase 0); only when that is gone too does `QUEUE_LOCK_FORCE_RELEASE=1 bash scripts/handover/queue-lock.sh release <handover-path>` force-release loudly and log the override — that log is the audit trail for genuine takeovers, so a routine wrap should never land in it) as part of this phase — the TTL is a safety net for a crashed session, not a substitute for releasing on a clean wrap.
 
 ## Launch preamble
 
-Any prompt that launches an overnight/armed run carries the standing
+Any prompt that launches an overnight/scheduled run carries the standing
 instructions below. Delivery paths: the
 `arm-resume.sh` / `schedule-resume.sh` relaunch prompt names this section
 explicitly; the next-session `## Overnight Mode Trigger` block points here;
@@ -172,13 +133,17 @@ previous 4-copy duplication silently drifted: the seeded `_templates/` hop
 dropped the preamble from essentially every autonomously emitted session
 for ~2 months). It is model-neutral by design: overnight
 impl runs on Sonnet (§ Budget), the parent session may be Fable 5.2 or
-Opus 5.5, and no reliable model-identity seam exists at
+Opus 5.6, and no reliable model-identity seam exists at
 launch time. Snippets are selected, not pasted, from the official
 [Fable-5.2](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5-2),
 [Opus-5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5)
 and
 [Fable-5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5)
-prompting guides:
+prompting guides. They were read against the
+[Opus-5.6](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-6)
+guide on 2026-12-22. That guide keeps a prompt that works on the previous Opus
+and changes it only where a behaviour it describes is seen, so the five
+snippets stay as they are:
 
 > When you have enough information to act, act. Do not re-derive facts
 > already established in the conversation, re-litigate a decision the
@@ -269,12 +234,12 @@ into a false comparison that reads exactly like "below threshold":
 if fill=$(bash scripts/context-fill.sh --percent); then
   [ "$fill" -ge 65 ] && echo "wrap: ${fill}% of the context window used"
 else
-  echo "fill is STALE or UNKNOWN — arm a successor on other evidence"
+  echo "fill is STALE or UNKNOWN — launch a successor on other evidence"
 fi
 ```
 
 <!-- mem:a8b40056813a -->
-A chief deciding whether to arm a successor for a worker should ask the worker
+A chief deciding whether to launch a successor for a worker should ask the worker
 for this number instead of an estimate. It measures context-window FILL, not
 the `<total_tokens>` spend budget, which is a different, much larger
 allowance and was routinely conflated with fill before this ticket.
@@ -304,11 +269,11 @@ well before the hours-scale TTL/aging thresholds fire. See
 [`environment-gotchas.md`](../internals/environment-gotchas.md) for the
 operator recovery.
 
-**A top-level armed session self-exits once its successor is armed
+**A top-level scheduled session self-exits once its successor is scheduled
 (macOS/Linux; `HIMMEL_ARMED_RELAUNCH=1` marks it).** A session launched by
 `arm-resume.sh`'s crontab or `at` body carries `HIMMEL_ARMED_RELAUNCH=1` in
 its environment. When such a session's work is done and, if the plan calls
-for one, a successor is armed, it runs `kill -TERM "$CLAUDE_PID"`. SIGTERM
+for one, a successor is scheduled, it runs `kill -TERM "$CLAUDE_PID"`. SIGTERM
 runs SessionEnd hooks, so this is the clean shutdown path; never `kill -9`.
 This does not apply to a subagent: only the top-level session carries the
 grant.
@@ -341,9 +306,9 @@ before being written down here.
 
 Why it has to be the default: `scripts/ci/run-shell-tests.sh` takes a
 machine-wide advisory lock keyed by **scan root**, so exactly
-one full-tree run happens at a time on the box. On the 2026-08-29 shift six
-concurrent workers each needed that run; the holder was measured at **2h20m and
-still going**: genuinely alive, just slow, because seven sessions were
+one full-tree run happens at a time on the box. On a shift where six
+concurrent workers each needed that run, the holder was still going after
+**more than two hours**: genuinely alive, just slow, because seven sessions were
 loading the machine. Six workers × a serialized 2h+ run is a wall the parallel
 dispatch pattern cannot cross.
 
@@ -419,24 +384,24 @@ holder pid + elapsed are right there: no `ps`, no reading
 is *parked*. That distinction is the point of the knob; a worker that hand-rolls
 its own sleep loop throws it away.
 
-**A worker that ends its turn with nothing armed sleeps.** No wake-up comes
+**A worker that ends its turn with nothing running sleeps.** No wake-up comes
 until the next relay, while the chief reads its silence as progress. The brief
 therefore **names the scoped suites** the worker runs (each under the 120 s
 budget or explicitly foreground), and a wait is one bounded
-`run_in_background` wait that returns within 50 minutes, re-armed on each
+`run_in_background` wait that returns within 50 minutes, restarted on each
 wake, whose completion notification wakes the worker
 ([`worker-sections/cache-keepalive.md`](worker-sections/cache-keepalive.md)).
 
-## Base verification — arming on a fence, and syncing across workers
+## Base verification — launching on a fence, and syncing across workers
 
 Chief ruling 66 (prompted by #2080 merging while its own after-report suite
-was still running, and a dependent worker arming minutes later on that
-unverified base): **arm a worker on a fence only once every merged PR that
+was still running, and a dependent worker launching minutes later on that
+unverified base): **launch a worker on a fence only once every merged PR that
 touched it carries its after-report SUMMARY.**
 `scripts/chief/base-status.sh <fence-path>...` lists the merged PRs on a
 fence that are still PENDING (no after-report comment yet) or RED (a red
 one); `arm-resume.sh` reads the handover's own `fence:` frontmatter key and
-calls it before arming, refusing (rc=21) on a non-clean fence, or when the
+calls it before scheduling the launch, refusing (rc=21) on a non-clean fence, or when the
 certification itself fails (missing script, `gh` query error, truncated
 merged-PR list), because "cannot verify" refuses exactly like "verified
 dirty", unless `--provisional-base-ok` is passed, which WARNS loudly and
@@ -480,16 +445,7 @@ This list grows as new mirrored artifacts appear; add a row when you create one.
 
 ## Morning review — one report, then drill into PRs
 
-A `/afk-shift` run ends by writing a **consolidated morning report**:
-one artifact, `overnight-report-YYYY-MM-DD.md`, generated by
-`scripts/afk/morning-report.sh` and placed under the handover root
-(resolved via `scripts/lib/handover-path.sh` / `handover_root_ensure`,
-which creates the Mode A inline dir on demand; a broken `HANDOVER_DIR`
-fails closed with exit 2 instead of falling back to a hardcoded
-`./handovers/`). One row per dispatched ticket (ticket, branch,
-PR link, status (`done` / `blocked` / `partial`), one-line outcome), with
-anything needing a human decision grouped in a "Decisions needed" block at
-the top and those tickets sorted first in the table.
+A `/afk-shift` run ends by writing a **consolidated morning report**: one artifact, `overnight-report-YYYY-MM-DD.md`, with one row per dispatched ticket and anything needing a human decision grouped first. `scripts/afk/morning-report.sh` states its row format, ordering, output path and exit codes in its header.
 
 The morning-review flow is therefore **read one report, then drill into
 PRs**, not per-ticket discovery across N branches/PRs/reports. Rationale
@@ -499,15 +455,7 @@ batched into a single entry point. Work the decisions block first, then
 review PRs in report order (`/pr-check`). Merging stays human; only the
 review *surface* is batched.
 
-**Standing operator actions.** The report is *regenerated* every
-run, so a one-off note elsewhere won't resurface. Durable manual actions,
-especially **single-session-only** ones (e.g. a history rewrite), go in
-`<handover-root>/operator-actions.md`; `morning-report.sh` appends them verbatim
-as a `## Standing operator actions` section to *every* report until you delete
-them. Use plain bullets (not headings, which would compete with the report's H2s);
-absent or blank ⇒ no section. The run-end command relies on the default path
-(`<dirname report>/operator-actions.md`), so no `--actions` flag is needed. With no
-overnight run, just read the file directly; it's plain markdown.
+**Standing operator actions.** Durable manual actions, especially **single-session-only** ones (e.g. a history rewrite), go in `<handover-root>/operator-actions.md` as plain bullets (not headings, which would compete with the report's H2s); `morning-report.sh` appends the file verbatim to *every* report from that default path, so the run-end command needs no `--actions` flag. With no overnight run, just read the file directly; it's plain markdown.
 
 ## Budget (informational)
 
@@ -530,7 +478,7 @@ Everything else proceeds without confirmation.
 
 ## Park protocol
 
-Every controllable hang class in an armed/overnight run resolves to one of
+Every controllable hang class in a scheduled/overnight run resolves to one of
 two policies: **fallback** (an opt-in knob lets the gate accept a weaker-but-
 verified floor and keep going) or **park** (the gate stays closed and the item
 is set aside). Park is never a retry-loop: a worker that hits a park-policy
@@ -553,7 +501,7 @@ gate does this, and only this:
    rest of the queue while independent work is ready to ship.
 3. **Never re-run the same blocked gate in a loop** hoping it resolves on its
    own. Park records the item once and moves on; it does not poll.
-4. **At wrap, the worker pends for cold restart**: a fresh arm/handover once the
+4. **At wrap, the worker pends for cold restart**: a fresh launch/handover once the
    blocking condition is confirmed cleared, not an in-worker retry.
 
 ### The five hang classes
@@ -563,12 +511,12 @@ gate does this, and only this:
 | 1 | Cross-model floor exhaustion: `CR_REQUIRE_CROSS_MODEL` set, every non-Claude critic down | `CR_FLOOR_FALLBACK=claude-only` (opt-in) when the exhaustion is VERIFIED quota/rate-limit; otherwise **park** the branch and continue |
 | 2 | Plugin-tool permission wall | Operator allow-rules close it; **park** the blocked item if hit |
 | 3 | CodeRabbit rate-limit vs. stale review | Neither blocks: CodeRabbit is best effort, so a rate-limited, absent or stale review is a NOTE from `check-ci.sh`, never a park. The gate that remains is CI green + zero unresolved threads + the panel; an unresolved CodeRabbit thread still blocks like any other reviewer's |
-| 4 | Live-worker rc=10 at arm | Wrap discipline (finish/reconcile the worker before arming) closes it in-worker; **park** if it cannot be resolved before the worker ends |
-| 5 | `ARMAUTOMERGE` unset | Pre-arm WARN only (`arm-resume.sh`); the run still deliberately stops at every green PR instead of merging; not itself a park |
+| 4 | Live-worker rc=10 at scheduling | Wrap discipline (finish/reconcile the worker before scheduling the launch) closes it in-worker; **park** if it cannot be resolved before the worker ends |
+| 5 | `ARMAUTOMERGE` unset | Pre-scheduling WARN only (`arm-resume.sh`); the run still deliberately stops at every green PR instead of merging; not itself a park |
 
 ## Telegram relaunch — always PLAIN, never `--channels`
 
-When an overnight/armed session is scheduled to relaunch (via the
+When an overnight/scheduled session is scheduled to relaunch (via the
 `handover-arm-resume` skill / `scripts/handover/arm-resume.sh`), the relaunch
 is **PLAIN, with no `--channels`**. The always-on bun Telegram bridge
 owns the single `getUpdates` slot and reaches Telegram
@@ -657,7 +605,6 @@ Non-obvious gotchas that surfaced during the proof-of-concept run; carry forward
 
 - Epic: jira-plugin-wrap
 - Task: runner + plugin
-- PR: #97 (squash `8c482b5`), merged 2026-05-23
-- 36 commits on feat branch, 113 tests at merge, 2 review rounds, ~30 distinct Critical/Important fixes
+- 2 review rounds, ~30 distinct Critical/Important fixes
 - HIMTEST Jira project created mid-flow as a **permanent** sandbox; do not delete it
 - Followups were filed as separate tickets

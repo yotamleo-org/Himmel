@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { loadPrices, priceTranscripts } from '../model-price.mjs';
 
 const ADAPTER = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'usage', 'phase-call-state.mjs');
+const KP = 'HIMMEL';
 const OPUS = 'claude-opus-5-5';
 const META = { session: 's1', parent: null, agent_type: '' };
 
@@ -20,7 +21,7 @@ const call = (id, ts, out, { model = OPUS, tool, req = `req_${id}` } = {}) => ({
 
 const serialize = (lines) => lines.map((l) => `${typeof l === 'string' ? l : JSON.stringify(l)}\n`).join('');
 
-function run(lines, { state = null, start = 0, meta = META, role, tz, env = {}, chunkText } = {}) {
+function run(lines, { state = null, start = 0, meta = META, role, tz, env = {}, chunkText, intervals } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'pcs-'));
   try {
     const text = chunkText ?? serialize(lines);
@@ -30,6 +31,7 @@ function run(lines, { state = null, start = 0, meta = META, role, tz, env = {}, 
     const args = [ADAPTER, '--chunk', chunk, '--start-offset', String(start), '--end-offset', String(start + Buffer.byteLength(text)), '--meta', join(dir, 'meta.json')];
     if (state) { writeFileSync(join(dir, 'state.json'), JSON.stringify(state)); args.push('--state', join(dir, 'state.json')); }
     if (role) args.push('--role', role);
+    if (intervals) { writeFileSync(join(dir, 'intervals.json'), JSON.stringify(intervals)); args.push('--intervals', join(dir, 'intervals.json')); }
     if (tz) args.push('--timezone', tz);
     const r = spawnSync(process.execPath, args, { encoding: 'utf8', env: { ...process.env, TZ: 'UTC', ...env } });
     return { status: r.status, stderr: r.stderr, stdout: r.stdout, state: r.status === 0 ? JSON.parse(r.stdout) : null, end: start + Buffer.byteLength(text) };
@@ -40,7 +42,7 @@ const only = (st) => Object.entries(st.agg);
 
 test('a fresh chunk writes a schema 2 state: agg by day and last-tool phase, the saved offset, the class words', () => {
   const r = run([
-    { type: 'custom-title', customTitle: 'HIMMEL-9001-N1-thing' },
+    { type: 'custom-title', customTitle: 'ACME-9001-N1-thing' },
     call('m1', '2026-11-04T10:00:00.000Z', 20),
     call('m1', '2026-11-04T10:00:01.000Z', 20, { tool: 'bash scripts/cr/pr-check-context.sh' }),
     call('m2', '2026-11-04T10:00:05.000Z', 30),
@@ -197,17 +199,17 @@ test('the state keeps the class words only: no title and no message text', () =>
 
 test('a title is a chief only by the chief launch shape or console; a worker id comes first', () => {
   const cases = [
-    ['HIMMEL-10913-N10913-chief-duty-sweep-2026-11-25', 'worker'],
-    ['HIMMEL-10483-N10483-size-override-chief-2026-11-24', 'worker'],
-    ['HIMMEL-9001-N12b-thing-chief', 'worker'],
-    ['HIMMEL-nextleg-chief', 'chief'],
-    ['HIMMEL-9992-chief', 'chief'],
-    ['HIMMEL-nextleg-2026-11-28FL-recovery-chief', 'chief'],
+    [`${KP}-10913-N10913-chief-duty-sweep-2026-11-25`, 'worker'],
+    [`${KP}-10483-N10483-size-override-chief-2026-11-24`, 'worker'],
+    [`${KP}-9001-N12b-thing-chief`, 'worker'],
+    [`${KP}-nextleg-chief`, 'chief'],
+    [`${KP}-9992-chief`, 'chief'],
+    [`${KP}-nextleg-2026-11-28FL-recovery-chief`, 'chief'],
     ['console', 'chief'],
     ['Design high - Chief review page', 'other'],
     ['Design high — six-page PA–Chief review HTML', 'other'],
-    ['HIMMEL-9001-N1-thing', 'worker'],
-    ['HIMMEL-9001-plain', 'worker'],
+    [`${KP}-9001-N1-thing`, 'worker'],
+    [`${KP}-9001-plain`, 'worker'],
     ['something else', 'other'],
   ];
   for (const [title, want] of cases) {
@@ -236,4 +238,24 @@ test('unusable input exits 2 and prints nothing', () => {
   }
   const missing = spawnSync(process.execPath, [ADAPTER, '--chunk', '/nonexistent/chunk', '--start-offset', '0', '--end-offset', '1', '--meta', '/nonexistent/meta'], { encoding: 'utf8' });
   assert.equal(missing.status, 2);
+});
+
+const ACCT_A = 'aaaaaaaaaaaaaaaa';
+const ACCT_B = 'bbbbbbbbbbbbbbbb';
+const at = (iso) => Date.parse(iso) / 1000;
+const SWITCH_LINES = [
+  call('m1', '2026-11-04T10:00:00.000Z', 20), call('m2', '2026-11-04T10:00:06.000Z', 20), call('m3', '2026-11-04T07:00:00.000Z', 20),
+];
+
+test('with intervals a call is keyed by the login of its own time, and unknown outside every interval', () => {
+  const r = run(SWITCH_LINES, { intervals: [[at('2026-11-04T09:00:00Z'), at('2026-11-04T10:00:04Z'), ACCT_A], [at('2026-11-04T10:00:04Z'), null, ACCT_B]] });
+  assert.deepEqual(only(r.state).map(([k, a]) => [k, a.calls]).sort(), [[`2026-11-04|boot|${ACCT_A}`, 1], [`2026-11-04|boot|${ACCT_B}`, 1], ['2026-11-04|boot|unknown', 1]]);
+});
+
+test('without intervals the state is the one the adapter always wrote', () => {
+  assert.deepEqual(only(run(SWITCH_LINES).state).map(([k]) => k), ['2026-11-04|boot']);
+});
+
+test('a malformed intervals file is refused', () => {
+  assert.equal(run(SWITCH_LINES, { intervals: [[1, 2, 'not-a-login']] }).status, 2);
 });

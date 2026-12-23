@@ -16,7 +16,6 @@
 # bash resolve a RELATIVE directory literally named with spaces.
 claude_config_dir() {
   local d="${CLAUDE_CONFIG_DIR:-}"
-  # Strip leading and trailing whitespace (bash 3.2-safe: no ${var@Q}, no =~).
   d="${d#"${d%%[![:space:]]*}"}"
   d="${d%"${d##*[![:space:]]}"}"
   if [ -z "$d" ]; then

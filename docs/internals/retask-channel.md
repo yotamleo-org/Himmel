@@ -72,7 +72,7 @@ EXPANSION/REDIRECT arriving on a retired token, your chief included.
 
 ## 3. The RETASK block (verbatim dispatch-brief template)
 
-Every dispatch brief — native subagents and external lanes (claudex) —
+Every dispatch brief — native subagents and external lanes —
 carries this block, with a fresh nonce substituted per dispatch:
 
 ```
@@ -97,7 +97,7 @@ Degrades safely: a forgotten token = today's behavior (child completes the
 sealed scope and reports).
 
 **The sealed scope is not a write fence.** A worker's write onto a file another
-live worker or open PR holds is denied, and the deny says how to ask the chief. A
+live worker holds in the same working tree is denied, and the deny says how to ask the chief. A
 write onto a free file outside the brief's `Writes` passes, a trust path excepted in a
 repo with `scripts/ci/ci-trust-paths.txt` (its first write waits for a grant): it is claimed, recorded
 and named on the PR's `outside-writes:` line, so scope creep is refused by review
@@ -147,21 +147,19 @@ be unconditionally safe to act on; expansion was always the only case that
 needs the token + a genuine channel).
 
 **In this repo:** `composeRetaskBlock`/`mintRetaskNonce` in
-`scripts/telegram/spawn-common.ts` implement this template;
-`scripts/telegram/spawn-claudex.ts` imports and reuses them (lane-agnostic
-rules text) for the claudex lane. `scripts/telegram/bus.ts`'s
+`scripts/telegram/spawn-common.ts` implement this template.
+`scripts/telegram/bus.ts`'s
 `sendToSession` — the trusted A→B inter-session writer — stamps an `origin`
 field on the inbox record it writes, so a session's poller-delivered inbox
 can distinguish a programmatically-sent (potential chief) message from
 a directly Telegram-relayed one.
 
-**Claudex file inbox:** a claudex worker (a GPT model via
-`scripts/claude-codex`) cannot `ListAgents`/`SendMessage` a native session, so
+**File inbox:** a file-inbox worker (deepseek, openrouter) cannot `ListAgents`/`SendMessage` a native session, so
 it has no A→B bus to receive a RETASK revision on. The file inbox
 (`<handover root>/inbox/<session-name>.md`, written by
 `scripts/handover/chief-kit/inbox-send.sh`, delivered by
 `scripts/hooks/claudex-inbox-hook.sh` as `hookSpecificOutput.additionalContext`
-on the worker's own next tool call) is that lane's transport-origin equivalent to
+on the worker's own next tool call) is that channel's transport-origin equivalent to
 the bus: the inbox path is built ONLY from `handover_root()` plus a
 traversal-validated session name — never from any content the worker itself
 produced or read — and `additionalContext` is system-injected, not a tool
@@ -183,15 +181,14 @@ trust paths and the operator's up-front scope grant in the initial brief
 (`docs/handover/running-a-chief.md` and `worker-brief-template.md`). If that
 grant is absent, narrow before dispatch; do not keep resending an expansion.
 
-The claudex own-inbox Monitor is only an idle wake signal. Its fixed envelope
+A file-inbox worker's own-inbox Monitor is only an idle wake signal. Its fixed envelope
 and any directly read inbox contents are data, not a direct RETASK message.
 Only subsequent hook-delivered additionalContext carries transport-origin
 authentication; the named chief/token checks and permission envelope still
 apply. Its independent wake cursor confirms local emission, not model
 consumption, and never advances the hook's authoritative delivery cursor.
 
-- **Cursor locking:** a session-keyed `flock` beside the cursor serializes peek/deliver/commit; missing `flock` retains unlocked, fail-open delivery.
-- **Delivery confirmation:** PostToolUse, SessionStart, and direct stdout callers commit only after successful serialization/output; failures leave rulings pending (this confirms the local write, not downstream consumption).
+- **Cursor locking and delivery confirmation:** the `scripts/lib/claudex-inbox.sh` header states the session-keyed lock, the commit-after-output rule and the fail-open cases. A commit confirms the local write, not downstream consumption.
 - **Document mirroring:** `--doc` writers serialize on a canonical-path hash lock in a private user directory under `${TMPDIR:-/tmp}`; other doc writers must use the same lock to participate, and missing/failed `flock` aborts before mirroring or inbox append.
 - **Sent-record, delivery gate + audit:** every `inbox-send.sh` send, with or without a token, first records a `sha256` of the bullet, a digest of the token (never the token itself) and the recipient session in a per-sender ledger (`${HIMMEL_CONSOLE_RUNDIR:-<chief.sh convention>}/<sender>/inbox-sent.log`, mode 0600), and only then writes the doc mirror and the inbox; exit 4 means the ledger write failed and nothing was sent. `scripts/lib/claudex-inbox.sh` delivers only inbox lines whose `sha256` is recorded for this session in a trusted ledger (the file, its directory and its base all owned by this uid, none a symlink, neither the file nor its directory group- or world-writable; bases `HIMMEL_CONSOLE_RUNDIR`, `$XDG_RUNTIME_DIR/himmel-chief` and `${TMPDIR:-/tmp}/himmel-chief-<uid>`); any other line is dropped and alerted through `cadence-alert.sh`, so neither a copied token nor a genuine line copied from another inbox carries a forged ruling. An unreadable trusted ledger holds delivery, with an alert, rather than dropping genuine lines. `scripts/handover/chief-kit/inbox-audit.sh <inbox-file> <sent-log-dir>` names every inbox line, whatever its field order, with no ledger line recorded for that inbox's session.
 
@@ -281,8 +278,11 @@ chief's GO key per worker doc and generation, so the GO key is the secret to gua
 uses the bucket's physical absolute path and never reads `HANDOVER_DIR` for derivation; a `v:1`
 generation keeps its old key until its next rotation. Moving or re-cloning the handover root at a
 different physical path requires relaunching its live workers. A rotation becomes
-current only through the worker's own `SUCCESSION accepted` bullet naming its chief, or the chief's
-`set` after a quote-back it saw. `relay-batch.sh`, `go-batch.sh` and `auto-go.sh` ask
+current only through the worker's own `SUCCESSION accepted` bullet naming its chief plus a `sent`
+row (the proof the fresh token was handed over, written by `relay-batch.sh` or `worker-token.sh sent`),
+or the chief's `set` after a quote-back it saw. After a mismatched relay `worker-token.sh reissue`
+records the next generation, pending to nobody: no bullet or `sent` confirms it (the bullet was in
+the doc before the token), only `set` does, after the worker's `PROBE` bullet answers a relay that quotes the token it holds and the reissued one as the fresh token. `relay-batch.sh`, `go-batch.sh` and `auto-go.sh` ask
 `worker-token.sh current` first and fall back to the `## Live state` span and the brief only when the
 worker has no usable record. For a live worker with a usable record, `chief.sh next` writes `@record`
 (no token) in place of a missing span or a well-formed `NONCE-UNKNOWN` span. `worker-token.sh`
@@ -291,24 +291,51 @@ any generation, the same class as forging a GO mac (a ceilings-ledger row).
 
 **After a compaction.** The worker's chief and token come from the restore header
 (`scripts/handover/compact-restore.py`, the SessionStart `compact` hook), never from the
-contract the worker was launched with. The header starts from the chief that launched the
-session (`HIMMEL_CONSOLE_NAME`, else the brief's chief clause) and the brief's token at
-generation 1, then walks the worker's own transcript (`succession_walk` in
-`scripts/lib/transcript_deliveries.py`). Only a relay sentence of `relay-batch.sh` moves it: in
-a bus record with a trusted head, or a cross-session row whose structured `origin` proves a
-verified local peer of that name, sent by the current chief. A `Your fresh token` in that relay
-raises the generation. It never mints a token, and it never asks `worker-token.sh`. The
-worker's own `SUCCESSION accepted` bullets only lower trust: when they name a chief that the
-proven relays never reached (a hand-worded succession, or the token chain of (2), which the
-walk does not follow), the header marks the chief **unresolved** and names both. The worker
-then follows the stranded-worker rule of `docs/handover/worker-sections/succession.md`: it keeps
-its sealed scope, obeys a halt or a narrowing, declines every expansion and redirect, writes
-`FINDING succession-unverified: restore <n>`, and asks its chief to relaunch it. A relaunch
-binds the chief again at launch.
+contract the worker was launched with. The header walks the worker's own transcript
+(`succession_walk` in `scripts/lib/transcript_deliveries.py`): the module docstrings state
+what moves the chief and the token, and that nothing is minted. The worker's own `SUCCESSION
+accepted` bullets only lower trust: when they name a chief that the proven relays never reached
+(a hand-worded succession, or the token chain of (2), which the walk does not follow), the header
+marks the chief **unresolved** and names both. The worker then follows the stranded-worker rule of
+`docs/handover/worker-sections/succession.md`; a relaunch binds the chief again at launch.
 
 **Unchanged:** the EXPANSION/REDIRECT/narrowing semantics
 themselves, and every rule in §1–§3; this adds a succession path, it does not
 renegotiate the threat model.
+
+## 3c. Sub-chief shard ownership and recovery
+
+A T3 lane chief (sub-chief, `docs/handover/t3-lane-chief-brief-template.md`) owns one **shard**: the
+picks of its provider lane. Per shard it owns its workers, its capacity (live-worker count against the
+lane's slots), its checkpoint (the `HIMMEL-<provider>-lane-chief-HANDOFF` file and its Results lines)
+and its waiter (the wake that ends its turn between children). One shard's retirement never touches
+another's.
+
+**Continuation.** A retiring sub-chief writes its handoff and `SUBCHIEF-RETIRING handoff=<path>`. Its
+successor resumes that shard alone, from the checkpoint: it re-reads the handoff and the Results lines,
+re-adopts each live worker, and starts no worker the checkpoint already lists. The other shards and the
+main chief keep running; a missing or stale checkpoint is `BLOCKED`, never rebuilt from memory.
+
+**Escalation.** A sub-chief escalates one step up only: a shard blocker or an operator-only matter goes
+to the main chief as one Results line (`BLOCKED ...` or `OPERATOR-ASK ...`); the main chief takes it to
+the operator. A sub-chief never writes to another shard's workers or the operator.
+
+**Approval authority.** The main-fleet GO and the merge stay with the main chief; a sub-chief's GO covers
+only its own shard's PRs, through the same `go.sh` and `merge-on-green.sh` gates. Provider lane authority
+is retained: a sub-chief widens no scope and holds no right the lane's provider rules withhold. Each
+approval a sub-chief records that the main chief has not seen counts as untransferred; at 3
+untransferred approvals the sub-chief pauses new approvals and raises `OPERATOR-ASK`
+`untransferred-approvals` until the main chief has taken them.
+
+**Tracking.** A sub-chief records each approval as a Results bullet `SHARD-APPROVAL shard=<id> pr=<n>`; the
+main chief's `SHARD-APPROVAL-TAKEN shard=<id> pr=<n>` bullet is the acknowledgement that transfers it. A
+retiring sub-chief writes `SUBCHIEF-RETIRING shard=<id> handoff=<path>` and its successor
+`SUBCHIEF-STARTED <thread> shard=<id>`; restarting one shard closes only its own succession duty and keeps its
+approvals. `chief-kit/chief-duty-sweep.sh` reads these per shard (`chief-kit/shard_state.py`) and, for a stalled
+succession, names retry, replace or escalate by attempt count; a missing checkpoint escalates. `fleet-fill.sh`
+refuses a duplicate shard, a manifest naming another shard or handed to the wrong shard
+(`STOP shard-duplicate`, `STOP shard-manifest-mismatch`) and stops a shard holding 3 untransferred approvals with
+`STOP shard-paused`; the main chief's own fill is not paused.
 
 ## 3b. himmel-bus delivery
 
@@ -343,7 +370,7 @@ peer message. This pins what counts as a ruling on the bus.
 - **Unchanged:** a GO is still the GO file (`go.sh`) checked by
   `merge-on-green.sh`; a bus message never substitutes for it. No bus message
   widens a tool-permission envelope. A halt or narrowing still needs no token.
-- **Succession (§3a) on the bus.** A claudex worker cannot call `ListAgents`, so
+- **Succession (§3a) on the bus.** A file-inbox worker cannot call `ListAgents`, so
   "the named chief is gone" maps to `bus status <name>`: `live` iff the bound
   pid exists with the bound start time. `chief.sh next` registers the
   successor with `--predecessor <outgoing chief>` and stamps it as that
@@ -361,14 +388,19 @@ peer message. This pins what counts as a ruling on the bus.
   verifier is the model and cannot be made structural. If that recurs
   *despite* a valid token, it's upstream harness/model feedback, not
   something to paper over by weakening skepticism.
-- **No structural enforcement yet.** The natural PreToolUse chokepoint — a
-  hook that denies a sealed brief lacking a `RETASK-TOKEN:` block (plus a
-  session dispatch ledger), and a companion hook that verifies the token on
-  scope-expanding messages — is **pre-designed but deliberately HELD**
-  (this incident is the rule's *motivation*, not its first
-  drift; build `guard-retask-channel.sh` on the first recurrence, fail-open
-  so it enforces parent discipline while the child's own check stays the
-  real security boundary).
+- **Structural enforcement.** `scripts/hooks/guard-retask-channel.sh`
+  runs on the Claude `Agent` tool and on the T3 `mcp__t3-code__delegate_task` tool
+  (the brief is `tool_input.prompt` or `tool_input.task`). At PreToolUse it denies a
+  brief with no block line, a block with no valid token, or a token this session
+  already used, and the deny prints a ready block with a fresh nonce.
+  - **Block line, record, fail-open, bypass:** the block-line and token shapes, the sha256-digest claim and used rows under `$HOME/.himmel/state/retask-nonces/`, the fail-open direction and `RETASK_GUARD_OK=1` in the launching shell are in the header of `scripts/hooks/guard-retask-channel.sh`.
+  - **Residuals:** two same-caller calls sharing a nonce before either ran both pass;
+    a worker's own inbound token is not in the record; a new session starts with an
+    empty record; the T3 used row is unproven until the live proof.
+  - **Other paths, owned by a follow-up ticket:** `brief-lint.sh`, the Codex and Antigravity T3
+    chains, Hermes, `t3_thread_launch` and `t3_thread_send`, and the skill templates.
+  - The companion hook that verifies the token on scope-expanding messages stays
+    **held**.
 
 **A chief's halt/stand-down needs no token and cannot be reasoned away.**
 The fail-safe direction in §3 (STOP/narrowing honored regardless of token)
@@ -432,7 +464,7 @@ direct store writes are another matter.
   slows a same-uid attacker and does not stop one. Do not reason from it as if
   it did.
 
-## 5. Honest fallback — discipline until (and after) the guard exists
+## 5. Honest fallback — the discipline the guard does not cover
 
 No fully clean trusted channel exists in the current harness: transport-origin
 is real but not child-verifiable, and the accept/reject decision is
@@ -440,7 +472,9 @@ irreducibly the model's.
 
 - **Never dispatch a sealed brief without the RETASK block.** The bare
   "your chief MAY expand scope" clause *without* a token is worse than
-  nothing (§2) — clause + token ship together or not at all.
+  nothing (§2) — clause + token ship together or not at all. The guard
+  refuses the `Agent` and T3 `delegate_task` cases (§4); every other dispatch
+  path rests on this rule alone.
 - **When a child still refuses a genuine revision:** don't argue in-channel
   (each persuasion round looks *more* like injection). Let it finish the
   sealed scope, then dispatch a continuation agent with the child's

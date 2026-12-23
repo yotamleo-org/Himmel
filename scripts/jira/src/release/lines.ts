@@ -1,3 +1,4 @@
+import { isBacklog } from './filing-rules.js';
 import type { Chain } from './ledger.js';
 import { effectOn, terminalOf, type KeyRecord } from './reducer.js';
 import { isSerious } from './operator-work.js';
@@ -14,6 +15,8 @@ export interface LinesDay {
   arrived_serious: number;
 }
 
+interface KeySplit { open: string[]; closed: string[] }
+
 export type VersionLines =
   | { status: 'UNKNOWN'; reason: string }
   | {
@@ -24,7 +27,9 @@ export type VersionLines =
     done_undated: number;
     open_by_priority: Record<string, number>;
     oldest_untouched: { key: string; since: string; days: number } | null;
-    unrecorded: { open: string[]; closed: string[] };
+    unrecorded: KeySplit;
+    jira: { synced: string; open: number; closed: number };
+    apart: { left_member: KeySplit; counted_not_member: KeySplit; admitted: KeySplit };
   };
 
 export interface LinesInput {
@@ -160,7 +165,7 @@ function oldestOf(openKeys: string[], cameDay: Map<string, string>, issues: Map<
   for (const k of openKeys) {
     const i = issues.get(k);
     const since = cameDay.get(k) as string;
-    if (!i || (i.statusCategory ?? i.status) !== 'To Do' || (oldest && oldest.since <= since)) continue;
+    if (!i || isBacklog(i.status, i.labels ?? []) || (i.statusCategory ?? i.status) !== 'To Do' || (oldest && oldest.since <= since)) continue;
     oldest = { key: k, since, days: Math.round((Date.parse(asOf) - Date.parse(since)) / DAY_MS) };
   }
   return oldest;
@@ -187,15 +192,34 @@ function versionLines(i: LinesInput, v: string, issues: Map<string, IssueSnap>, 
     const p = issues.get(k)?.priority || 'none';
     open_by_priority[p] = (open_by_priority[p] ?? 0) + 1;
   }
-  const unrecorded = { open: [] as string[], closed: [] as string[] };
+  const unrecorded: KeySplit = { open: [], closed: [] };
+  const members: IssueSnap[] = [];
   for (const snap of [...issues.values()].sort((x, y) => x.key.localeCompare(y.key))) {
-    if (!snap.fixVersions.includes(v) || cameDay.has(snap.key)) continue;
-    (terminalOf(snap) === null ? unrecorded.open : unrecorded.closed).push(snap.key);
+    if (!snap.fixVersions.includes(v)) continue;
+    members.push(snap);
+    if (!cameDay.has(snap.key)) (terminalOf(snap) === null ? unrecorded.open : unrecorded.closed).push(snap.key);
   }
+  const byKey = (keys: string[]) => [...keys].sort((x, y) => x.localeCompare(y));
+  const member = (k: string) => issues.get(k)?.fixVersions.includes(v) === true;
+  const leftHeld = byKey([...leftAt.keys()].filter(member));
+  const admitted = new Set(i.records.filter((r) => r.version === v && r.bookkeeping?.startsWith('admission:')).map((r) => r.key));
+  const apart = {
+    left_member: {
+      open: leftHeld.filter((k) => terminalOf(issues.get(k)) === null),
+      closed: leftHeld.filter((k) => terminalOf(issues.get(k)) !== null),
+    },
+    counted_not_member: { open: openKeys.filter((k) => !member(k)), closed: byKey([...doneAt.keys()].filter((k) => !member(k))) },
+    admitted: { open: unrecorded.open.filter((k) => admitted.has(k)), closed: unrecorded.closed.filter((k) => admitted.has(k)) },
+  };
+  const jira = {
+    synced: sync,
+    open: members.filter((m) => terminalOf(m) === null).length,
+    closed: members.filter((m) => terminalOf(m) !== null).length,
+  };
   return {
     status: 'OK', as_of: asOf, days,
     left: [...leftAt].map(([key, l]) => ({ key, ...l })).sort((x, y) => x.day.localeCompare(y.day) || x.key.localeCompare(y.key)),
-    done_undated: undated, open_by_priority, oldest_untouched: oldestOf(openKeys, cameDay, issues, asOf), unrecorded,
+    done_undated: undated, open_by_priority, oldest_untouched: oldestOf(openKeys, cameDay, issues, asOf), unrecorded, jira, apart,
   };
 }
 

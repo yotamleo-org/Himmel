@@ -32,12 +32,9 @@
 #
 # Platform guard: POSIX bash 3.2+, same as go.sh.
 set -u
-# a relative-entry copy that is not the anchor's hands off to it
-# (the same one-hop, fail-closed pattern go.sh uses).
 case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
 . "$_ah_d/../cr/anchor-handoff.sh" || exit 2
 case "${BASH_SOURCE[0]}" in */*) _csg_dir="${BASH_SOURCE[0]%/*}" ;; *) _csg_dir=. ;; esac
-# refuse a chokepoint seam that differs from the session's launch env.
 _csg_lib="$_csg_dir/../lib/chokepoint-seam-guard.sh"
 # shellcheck source=scripts/lib/chokepoint-seam-guard.sh
 # shellcheck disable=SC1091
@@ -68,7 +65,6 @@ esac
 [ "${#SHA}" -eq 40 ] || { usage; echo "merge-fork-pr: head sha must be the full 40-char lowercase hex sha (got '$SHA')" >&2; exit 2; }
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-# Fail closed: a broken shared lib must never read as "not a worker".
 # shellcheck source=scripts/lib/go-gate.sh
 # shellcheck disable=SC1091
 if ! . "$HERE/../lib/go-gate.sh" 2>/dev/null || ! declare -F chief_worker >/dev/null 2>&1 \
@@ -110,10 +106,8 @@ if ! REASON=$(go_trust_gate "$PR" "$SHA" "$ROOT" "$NWO"); then
     echo "merge-fork-pr: refusing $NWO PR #$PR at $SHA - $REASON (the chief writes it with go.sh --repo $NWO --trust-reviewed <judge-qid> $PR $SHA)" >&2
     exit 8
 fi
-QID=$REASON  # on success go_trust_gate prints the GO's signed trust-reviewed id, the judge's qid
+QID=$REASON
 
-# The live PR must still be what the GO certified; --match-head-commit below
-# pins the same head at merge time.
 VIEW=$("$GH_READ_BIN" pr view "$PR" --repo "$NWO" --json state,headRefOid,baseRefName 2>/dev/null) || VIEW=""
 LIVE=$(printf '%s' "$VIEW" | jq -r '"\(.state)|\(.headRefOid)|\(.baseRefName)"' 2>/dev/null) || LIVE=""
 if [ "$LIVE" != "OPEN|$SHA|$HBRANCH" ]; then
@@ -125,9 +119,6 @@ if ! REASON=$(go_fork_ready "$NWO" "$PR"); then  # gh-main-ok: permission-depend
     exit 7
 fi
 
-# Print what was just checked, before the merge line, so the transcript a reviewer (or the
-# auto-mode classifier) reads carries the review evidence. Read-only; a verdict
-# file that cannot be located is said so, never guessed.
 VFILE="(not located under the verdict scope)"
 if declare -F go_verdict_scope >/dev/null 2>&1 && declare -F go_verdict_line >/dev/null 2>&1 \
         && VSCOPE=$(go_verdict_scope "$ANCHOR" "$NWO"); then
@@ -149,9 +140,6 @@ if ! gh pr merge "$PR" --repo "$NWO" --squash --match-head-commit "$SHA"; then
     echo "merge-fork-pr: gh pr merge failed for $NWO PR #$PR at $SHA" >&2
     exit 7
 fi
-# gh can enqueue or arm auto-merge without merging, and a retarget between the
-# read above and the merge is not constrained by --match-head-commit: report
-# only what the fork now says happened.
 VIEW=$("$GH_READ_BIN" pr view "$PR" --repo "$NWO" --json state,baseRefName 2>/dev/null) || VIEW=""
 DONE=$(printf '%s' "$VIEW" | jq -r '"\(.state)|\(.baseRefName)"' 2>/dev/null) || DONE=""
 if [ "$DONE" != "MERGED|$HBRANCH" ]; then
@@ -160,10 +148,6 @@ if [ "$DONE" != "MERGED|$HBRANCH" ]; then
 fi
 echo "merge-fork-pr: merged $NWO PR #$PR at $SHA into $HBRANCH"
 
-# --jira-transition: the chief's per-merge opt-in (the brief's completes-ticket: yes), as
-# merge-on-green.sh's flag. Best-effort and last: the merge has landed, so no outcome here
-# changes the exit code. Same steps and CLI as merge-on-green.sh's _jira_close_on_merge:
-# an Epic is never touched, the comment goes first, the target status is reconcile-config's.
 [ "$JIRA_TRANSITION" -eq 1 ] || exit 0
 jira_result() { echo "merge-fork-pr: jira-transition=$*"; exit 0; }
 jira() { ( cd "$ANCHOR" && node scripts/jira/dist/index.js "$@" ); }
@@ -189,10 +173,8 @@ printf 'PR #%s (%s) merged @ %s. scripts/handover/merge-fork-pr.sh is attempting
     "$PR" "$NWO" "$SHA" "$TARGET" > "$CFILE"
 CRC=0; jira comment "$KEY" --comment-file "$CFILE" >/dev/null 2>&1 || CRC=$?
 rm -f "$CFILE"
-# No breadcrumb on the ticket, no silent close.
 [ "$CRC" -eq 0 ] || jira_result "skip=comment-failed key=$KEY rc=$CRC"
 TRC=0; TOUT=$(jira transition "$KEY" "$TARGET" 2>&1) || TRC=$?
-# Exit 3: the ticket closed, but the transition would not stamp a frozen version it was deferred out of.
 if [ "$TRC" -eq 0 ] || [ "$TRC" -eq 3 ]; then
     jira_result "ok key=$KEY status=$TARGET"
 fi

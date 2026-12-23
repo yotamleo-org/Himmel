@@ -38,7 +38,6 @@ class FakeRunner:
         return (0, "")
 
 
-# --- captured-style fixtures (representative of live guest output) ----------
 HOST_FP = "SHA256:HARNESShostkeyAAAAAAAAAAAAAAAAAAAAAAAAAAA"
 FOREIGN_FP = "SHA256:FOREIGNkeyBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
 KEYGEN_HOST_ONLY = f"256 {HOST_FP} harness@host (ED25519)\n"
@@ -66,7 +65,6 @@ IP_ADDR_ROUTABLE = (
     "2: enp0s3    inet 203.0.113.10/24 brd 203.0.113.255 scope global enp0s3\n"
 )
 
-# sudo fixtures: pty-merged prompt preamble MUST be present (D2/F2).
 SUDO_PROMPT = "[sudo] password for osboxes: "
 JOURNAL_LOCAL = SUDO_PROMPT + (
     "Jun 21 10:00:00 h sshd[1]: Accepted publickey for osboxes from 10.0.2.2 port 5 ssh2\n"  # leak-allow: private-lan-ip VirtualBox NAT host-side gateway fixture
@@ -93,7 +91,6 @@ SYSCTL_OFF_V6 = "net.ipv6.conf.all.forwarding = 0\n"
 SYSCTL_ON_V4 = "net.ipv4.ip_forward = 1\n"
 
 
-# --- Task 0: scaffold + CheckResult + FakeRunner ----------------------------
 class TestScaffold(unittest.TestCase):
     def test_checkresult_fields(self):
         r = vp.CheckResult(id="x", title="t", severity=vp.SEV_HIGH, status=vp.PASS, detail="d")
@@ -106,18 +103,17 @@ class TestScaffold(unittest.TestCase):
     def test_fakerunner_exact_and_substring(self):
         fr = FakeRunner({"echo hi": (0, "hi"), "ss": (0, "sock")})
         self.assertEqual(fr("echo hi"), (0, "hi"))
-        self.assertEqual(fr("ss -tlnH"), (0, "sock"))   # substring match
+        self.assertEqual(fr("ss -tlnH"), (0, "sock"))
         self.assertEqual(fr("unknown"), (0, ""))
 
 
-# --- Task 1: allowlist + read-only guard ------------------------------------
 class TestGuard(unittest.TestCase):
     def test_allowlisted_commands_pass(self):
         for cmd in ("ss -tlnH", "journalctl -u ssh --no-pager", "cat /etc/sudoers /etc/sudoers.d/*",
                     "ssh-keygen -lf ~/.ssh/authorized_keys", "ip -o addr",
                     "sysctl net.ipv4.ip_forward", "sudo -ln", "echo " + vp.SUDO_SENTINEL,
                     "getent passwd"):
-            vp._guard(cmd)  # must not raise
+            vp._guard(cmd)
 
     def test_non_allowlisted_verb_rejected(self):
         with self.assertRaises(vp.PostureError):
@@ -149,16 +145,15 @@ class TestGuard(unittest.TestCase):
             vp._guard("sudo rm -rf /")
 
 
-# --- Task 2: sudo sentinel probe --------------------------------------------
 class TestSudoSentinel(unittest.TestCase):
     def test_sentinel_present_true_ignoring_rc(self):
         fr = FakeRunner({"echo " + vp.SUDO_SENTINEL: (1, SUDO_PROMPT + vp.SUDO_SENTINEL + "\n")})
-        self.assertTrue(vp.sudo_available(fr))   # rc=1 but sentinel present
+        self.assertTrue(vp.sudo_available(fr))
 
     def test_sentinel_absent_false_ignoring_rc(self):
         fr = FakeRunner({"echo " + vp.SUDO_SENTINEL:
                          (1, SUDO_PROMPT + "\nSorry, try again.\n")})
-        self.assertFalse(vp.sudo_available(fr))  # rc=1 and no sentinel
+        self.assertFalse(vp.sudo_available(fr))
 
     def test_strip_sudo_prompt(self):
         stripped = vp._strip_sudo_prompt(SUDO_PROMPT + "real output\n")
@@ -166,12 +161,10 @@ class TestSudoSentinel(unittest.TestCase):
         self.assertIn("real output", stripped)
 
     def test_strip_sudo_prompt_inline_preserves_output(self):
-        # The pty can merge prompt + first output line; stripping must keep output.
         stripped = vp._strip_sudo_prompt("[sudo] password for osboxes: Accepted from 1.2.3.4")
         self.assertIn("Accepted from 1.2.3.4", stripped)
 
 
-# --- Task 3: authorized_keys audit ------------------------------------------
 class TestAuthorizedKeys(unittest.TestCase):
     def test_only_host_key_pass(self):
         fr = FakeRunner({"ssh-keygen -lf": (0, KEYGEN_HOST_ONLY)})
@@ -193,25 +186,22 @@ class TestAuthorizedKeys(unittest.TestCase):
         fr = FakeRunner({"ssh-keygen -lf " + vp._LOGIN_AUTHKEYS: (0, KEYGEN_HOST_ONLY),
                          "ssh-keygen -lf " + vp._ROOT_AUTHKEYS: (0, SUDO_PROMPT + KEYGEN_WITH_FOREIGN)})
         r = vp.check_authorized_keys(fr, {HOST_FP}, sudo_ok=True)
-        self.assertEqual(r.status, vp.FAIL)   # foreign key in root's file caught
-        # the ROOT-keys read specifically must have used sudo (not just "some call")
+        self.assertEqual(r.status, vp.FAIL)
         self.assertIn(("ssh-keygen -lf " + vp._ROOT_AUTHKEYS, True), fr.calls)
 
     def test_no_guest_keys_with_expected_pass(self):
-        # expected resolved, but the guest has zero authorized_keys -> PASS branch.
         fr = FakeRunner({"ssh-keygen -lf": (0, "")})
         r = vp.check_authorized_keys(fr, {HOST_FP}, sudo_ok=False)
         self.assertEqual(r.status, vp.PASS)
         self.assertIn("no authorized_keys", r.detail)
 
 
-# --- Task 4: listening sockets + NIC ----------------------------------------
 class TestListeningSockets(unittest.TestCase):
     def test_loopback_only_pass(self):
         fr = FakeRunner({"ss -tlnH": (0, SS_LOOPBACK_ONLY), "ip -o addr": (0, IP_ADDR)})
         r = vp.check_listening_sockets(fr)
         self.assertEqual(r.status, vp.PASS)
-        self.assertIn("10.0.2.15", r.detail)   # NIC in detail  # leak-allow: private-lan-ip VirtualBox NAT default guest IP assertion
+        self.assertIn("10.0.2.15", r.detail)   # leak-allow: private-lan-ip VirtualBox NAT default guest IP assertion
 
     def test_world_bound_unknown_port_fail(self):
         fr = FakeRunner({"ss -tlnH": (0, SS_WORLD_BAD), "ip -o addr": (0, IP_ADDR)})
@@ -225,7 +215,6 @@ class TestListeningSockets(unittest.TestCase):
         self.assertEqual(r.status, vp.PASS)
 
     def test_ipv6_world_bound_unknown_port_fail(self):
-        # bracket-strip on an IPv6 world-bound non-sshd listener must still FAIL.
         ss = "LISTEN 0 128 [::]:9999 [::]:*\n"
         fr = FakeRunner({"ss -tlnH": (0, ss), "ip -o addr": (0, IP_ADDR)})
         r = vp.check_listening_sockets(fr)
@@ -238,15 +227,12 @@ class TestListeningSockets(unittest.TestCase):
         self.assertEqual(r.status, vp.WARN)
 
     def test_loopback_with_zone_suffix_pass(self):
-        # Regression (live smoke): systemd-resolved binds 127.0.0.53%lo:53 — the
-        # %lo zone id must be stripped so the loopback classifies as non-routable.
         ss = "LISTEN 0 4096 127.0.0.53%lo:53 0.0.0.0:*\n"
         fr = FakeRunner({"ss -tlnH": (0, ss), "ip -o addr": (0, IP_ADDR)})
         r = vp.check_listening_sockets(fr)
         self.assertEqual(r.status, vp.PASS)
 
 
-# --- Task 5: auth.log non-local --------------------------------------------
 class TestAuthLog(unittest.TestCase):
     def test_local_only_pass(self):
         fr = FakeRunner({"journalctl": (0, JOURNAL_LOCAL)})
@@ -265,8 +251,6 @@ class TestAuthLog(unittest.TestCase):
         self.assertEqual(r.status, vp.WARN)
 
     def test_foreign_accepted_outranks_failed_burst(self):
-        # FAIL (foreign Accepted = real intrusion) must win over WARN (brute-force
-        # burst) — the single most security-relevant precedence in the file.
         combined = JOURNAL_FOREIGN + "".join(
             f"Jun 21 11:0{i}:00 h sshd[{i}]: Failed password for x from 1.2.3.4 port {i} ssh2\n"
             for i in range(6))
@@ -280,7 +264,6 @@ class TestAuthLog(unittest.TestCase):
         self.assertEqual(r.status, vp.SKIP)
 
 
-# --- Task 6: sudoers audit --------------------------------------------------
 class TestSudoers(unittest.TestCase):
     def test_only_492_dropin_pass(self):
         fr = FakeRunner({"cat /etc/sudoers": (0, SUDOERS_492_ONLY)})
@@ -294,7 +277,6 @@ class TestSudoers(unittest.TestCase):
         self.assertIn("baduser", r.detail)
 
     def test_no_nopasswd_grants_pass(self):
-        # sudo available, sudoers has zero NOPASSWD lines -> "no NOPASSWD" PASS branch.
         text = SUDO_PROMPT + "root ALL=(ALL:ALL) ALL\nosboxes ALL=(ALL) ALL\n"
         fr = FakeRunner({"cat /etc/sudoers": (0, text)})
         r = vp.check_sudoers(fr, user="osboxes", sudo_ok=True)
@@ -306,17 +288,14 @@ class TestSudoers(unittest.TestCase):
         self.assertEqual(r.status, vp.SKIP)
 
     def test_cat_command_survives_repr_bash_c_roundtrip(self):
-        # F7: the sudo cat command is quote/$/backtick-free, so it survives the
-        # vmsdk repr()+bash -c wrapper intact.
         cmd = "cat /etc/sudoers /etc/sudoers.d/*"
-        vp._guard(cmd)  # allowlisted + metachar-free
+        vp._guard(cmd)
         import shlex as _sh
         wrapped = f"bash -c {repr(cmd)}"
         parts = _sh.split(wrapped)
         self.assertEqual(parts, ["bash", "-c", cmd])
 
 
-# --- Task 7: ip forwarding --------------------------------------------------
 class TestIpForward(unittest.TestCase):
     def test_forwarding_off_pass(self):
         fr = FakeRunner({"sysctl net.ipv4.ip_forward": (0, SYSCTL_OFF_V4),
@@ -340,7 +319,6 @@ class TestIpForward(unittest.TestCase):
         self.assertIn("203.0.113.10", r.detail)
 
 
-# --- Task 8: report renderer + exit/JSON contract ---------------------------
 class TestRenderer(unittest.TestCase):
     def _mixed(self):
         return [
@@ -375,12 +353,10 @@ class TestRenderer(unittest.TestCase):
     def test_json_identical_regardless_of_exit(self):
         results = self._mixed()
         before = vp.render_json(results)
-        # exit code is derived, not stored — json content must not depend on it
         self.assertEqual(vp.exit_code(results), 1)
         self.assertEqual(vp.render_json(results), before)
 
 
-# --- Task 9: main CLI wiring + OS guard + reachability ----------------------
 class _AssertNoPowerVM:
     """Fake VM whose power/snapshot ops raise if called (no-mutation assertion)."""
     def __init__(self, os_="ubuntu", user="osboxes", run=None):
@@ -416,8 +392,6 @@ class TestMain(unittest.TestCase):
         self.assertEqual(vp.main(["win"], vm_factory=lambda n: vm), 4)
 
     def test_unreachable_raw_transport_exit_3(self):
-        # Real vmsdk surfaces a powered-off guest as a RAW transport error
-        # (OSError), NOT VMError — main must catch the broad set (plan-critic R1).
         def run(cmd, sudo=False, timeout=None):
             raise OSError("connection refused")
         vm = _AssertNoPowerVM(run=run)
@@ -439,10 +413,9 @@ class TestMain(unittest.TestCase):
         vm = _AssertNoPowerVM(run=fr)
         with mock.patch.object(vp, "host_pubkey_fingerprint", return_value={HOST_FP}):
             rc = vp.main(["ubuntu_new"], vm_factory=lambda n: vm)
-        self.assertEqual(rc, 0)  # all PASS -> exit 0, power ops never tripped
+        self.assertEqual(rc, 0)
 
     def test_allowlist_completeness_over_all_checks(self):
-        # Every command any check issues must be on the read-only allowlist.
         fr = FakeRunner({
             "echo " + vp.SUDO_SENTINEL: (0, SUDO_PROMPT + vp.SUDO_SENTINEL),
             "ssh-keygen -lf": (0, KEYGEN_HOST_ONLY),
@@ -460,10 +433,10 @@ class TestMain(unittest.TestCase):
         vp.check_sudoers(fr, "osboxes", sudo_ok)
         vp.check_ip_forward(fr)
         for cmd, _sudo in fr.calls:
-            vp._guard(cmd)  # raises if any issued command is off-allowlist
+            vp._guard(cmd)
 
     def test_json_flag_emits_json_stdout(self):
-        scripts = {"echo " + vp.SUDO_SENTINEL: (0, "no sentinel here"),  # sudo unavailable
+        scripts = {"echo " + vp.SUDO_SENTINEL: (0, "no sentinel here"),
                    "ssh-keygen -lf": (0, KEYGEN_HOST_ONLY),
                    "ss -tlnH": (0, SS_LOOPBACK_ONLY), "ip -o addr": (0, IP_ADDR),
                    "sysctl net.ipv4.ip_forward": (0, SYSCTL_OFF_V4),
@@ -474,7 +447,7 @@ class TestMain(unittest.TestCase):
         with mock.patch.object(vp, "host_pubkey_fingerprint", return_value={HOST_FP}):
             with mock.patch.object(sys, "stdout", buf):
                 rc = vp.main(["ubuntu_new", "--json"], vm_factory=lambda n: vm)
-        self.assertEqual(rc, 0)  # sudo SKIPs (3&4), no FAIL -> exit 0 (criterion #5)
+        self.assertEqual(rc, 0)
         data = json.loads(buf.getvalue())
         statuses = {d["id"]: d["status"] for d in data}
         self.assertEqual(statuses["auth_log"], vp.SKIP)

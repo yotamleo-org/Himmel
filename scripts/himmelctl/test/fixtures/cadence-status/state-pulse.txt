@@ -1,0 +1,4 @@
+ARMED      HIMMEL-StatePulse (*/15 * * * *)
+  mode       timer
+  run log    ~/.himmel/state/state-pulse.log (last write: 2026-12-10 11:45)
+             last line: [exit rc=0]

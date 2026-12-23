@@ -26,17 +26,12 @@ set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LIB_DIR="$SCRIPT_DIR/../lib"
 
-# Source session-transcript library
 _ST_LIB="$LIB_DIR/session-transcript.sh"
 # shellcheck source=/dev/null
 . "$_ST_LIB" || { printf 'session-analyzer: cannot source %s\n' "$_ST_LIB" >&2; exit 1; }
 
-# Required external command (jq drives all transcript parsing).
 command -v jq >/dev/null 2>&1 || { printf 'session-analyzer: jq not found (required)\n' >&2; exit 1; }
 
-# ---------------------------------------------------------------------------
-# Cross-platform HOME resolution (mirrors backfill-sessions.sh)
-# ---------------------------------------------------------------------------
 if [ -n "${HOME:-}" ]; then
     _HOME="$HOME"
 elif [ -n "${USERPROFILE:-}" ] && command -v cygpath >/dev/null 2>&1; then
@@ -45,16 +40,10 @@ else
     _HOME="${USERPROFILE:-/tmp}"
 fi
 
-# ---------------------------------------------------------------------------
-# Defaults
-# ---------------------------------------------------------------------------
 PROJECTS_DIR="$_HOME/.claude/projects"
 OUT_PATH=""
 SINCE_DATE=""
 
-# ---------------------------------------------------------------------------
-# Argument parsing
-# ---------------------------------------------------------------------------
 while [ $# -gt 0 ]; do
     case "$1" in
         --projects-dir)
@@ -67,7 +56,7 @@ while [ $# -gt 0 ]; do
             [ $# -ge 2 ] || { printf 'session-analyzer: --since requires a value\n' >&2; exit 1; }
             SINCE_DATE="$2"; shift 2 ;;
         --help|-h)
-            grep '^#' "$0" | grep -v '^#!/' | sed 's/^# *//'
+            sed -n '2,/^set /{/^#/p;}' "$0" | sed 's/^# *//'
             exit 0
             ;;
         *)
@@ -77,11 +66,6 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-# ---------------------------------------------------------------------------
-# Temp files
-# ---------------------------------------------------------------------------
-# Fallback names include $$ AND $RANDOM so they are not predictable on a shared
-# /tmp when mktemp is unavailable (mktemp is the primary path on all real systems).
 _rnd="${RANDOM:-0}$$"
 TMP_JSONL_ALL="$(mktemp 2>/dev/null)"  || TMP_JSONL_ALL="/tmp/sa-all-$_rnd"
 TMP_JSONL_SESS="$(mktemp 2>/dev/null)" || TMP_JSONL_SESS="/tmp/sa-sess-$_rnd"
@@ -101,22 +85,12 @@ _cleanup() {
 }
 trap _cleanup EXIT
 
-# ---------------------------------------------------------------------------
-# Step 1: Enumerate ALL JSONL files (2-level scan: top-level + subagent dirs)
-#
-# Claude Code project dirs contain:
-#   projects/<proj>/*.jsonl                    — main session transcripts
-#   projects/<proj>/<uuid>/subagents/*.jsonl   — subagent transcripts (depth 3)
-# We collect both for the total count; the session list excludes subagents.
-# ---------------------------------------------------------------------------
 if [ -d "$PROJECTS_DIR" ]; then
     for _d in "$PROJECTS_DIR"/*/; do
         [ -d "$_d" ] || continue
-        # Top-level JSONL files (main sessions + some subagents at depth 2)
         for _f in "$_d"*.jsonl; do
             [ -f "$_f" ] && printf '%s\n' "$_f"
         done
-        # Depth-3 JSONL files (subagents nested under UUID dirs)
         for _sd in "$_d"*/subagents/; do
             [ -d "$_sd" ] || continue
             for _f in "$_sd"*.jsonl; do
@@ -131,9 +105,6 @@ if [ -s "$TMP_JSONL_ALL" ]; then
     TOTAL_JSONL="$(wc -l < "$TMP_JSONL_ALL" | tr -d ' ')"
 fi
 
-# ---------------------------------------------------------------------------
-# Step 2: Filter to non-subagent sessions only
-# ---------------------------------------------------------------------------
 while IFS= read -r _f; do
     _norm="$(printf '%s' "$_f" | awk '{gsub(/\\/, "/"); print}')"
     case "$_norm" in
@@ -142,28 +113,7 @@ while IFS= read -r _f; do
     printf '%s\n' "$_f"
 done < "$TMP_JSONL_ALL" > "$TMP_JSONL_SESS"
 
-# ---------------------------------------------------------------------------
-# Step 3: Single bulk jq pass over all session files.
-#
-# Strategy: inject a FILE_SENTINEL line before each file's content, then pipe
-# all content through a SINGLE jq invocation.  The sentinel is a valid JSON
-# object with a special "_file" key that jq uses to track boundaries.
-#
-# Output format (one tab-separated line per session):
-#   <file_path> TAB <first_ts> TAB <last_ts> TAB <bash> TAB <edit> TAB <write> TAB <read> TAB <agent> TAB <skill>
-#
-# We build the sentinel-interleaved stream in awk and pipe to jq.
-# ---------------------------------------------------------------------------
-
-# Build the awk script that interleaves sentinels and emits records.
-# awk reads TMP_JSONL_SESS (list of paths), outputs sentinel+file content.
-# Then jq processes the merged stream.
-
 awk '
-    # For each path in the session list, print a sentinel then the file content.
-    # The sentinel embeds the path inside a JSON string, so backslashes and
-    # double-quotes MUST be escaped or jq drops the record (paths with special
-    # chars). Escape order: backslash first, then double-quote.
     {
         path = $0
         esc = path
@@ -177,9 +127,6 @@ awk '
     }
 ' "$TMP_JSONL_SESS" | \
 jq -r '
-    # Emit a FILE sentinel, then for every other row emit TS: and/or TOOL: lines.
-    # A single row can have both .timestamp AND tool_use in .message.content,
-    # so we always check both — no if/elif/else chaining.
     if .__FILE__ then
         "FILE:\(.__FILE__)"
     else
@@ -226,9 +173,6 @@ awk -F'\t' '
     }
 ' > "$TMP_JQ_ROWS"
 
-# ---------------------------------------------------------------------------
-# Step 4: Process jq rows — count sessions, accumulate metrics
-# ---------------------------------------------------------------------------
 SESSION_COUNT=0
 GLOBAL_MIN_TS=""
 GLOBAL_MAX_TS=""
@@ -246,7 +190,6 @@ while IFS='	' read -r jl first_ts last_ts cnt_bash cnt_edit cnt_write cnt_read c
     session_date="$(printf '%s' "$first_ts" | awk -F'T' '{print $1}')"
     session_month="$(printf '%s' "$session_date" | awk -F'-' '{printf "%s-%s", $1, $2}')"
 
-    # --since filter
     if [ -n "$SINCE_DATE" ] && [ "$session_date" \< "$SINCE_DATE" ]; then
         continue
     fi
@@ -273,11 +216,6 @@ while IFS='	' read -r jl first_ts last_ts cnt_bash cnt_edit cnt_write cnt_read c
 
 done < "$TMP_JQ_ROWS"
 
-# ---------------------------------------------------------------------------
-# Step 5: Friction detection — ONE grep per pattern across included sessions
-# ---------------------------------------------------------------------------
-
-# Friction patterns: "label|ERE_pattern"  (label has no spaces or |)
 FRICTION_DEFS="block-edit-on-main|block-edit-on-main
 block-read-secrets|block-read-secrets
 pre-commit-failure|pre-commit.*fail
@@ -287,12 +225,6 @@ platforms-tested-gate|Platforms tested
 security-reviewed-gate|Security reviewed
 classifier-prompt|classifier.*veto|blocked by classifier"
 
-# Genuine-block ERE for a friction label: the hook's actual BLOCK exit text or a
-# real non-zero gate result — NOT just the marker name. This is the precision gate
-# that separates a genuine block from a mention or a passing attestation trailer
-# (e.g. `Platforms tested:` appears in EVERY shell-PR trailer, but `⛔ platforms-check:`
-# only on a real block). permission-denied / classifier-prompt are already
-# error-string based, so their genuine pattern equals the mention pattern.
 _friction_block_pattern() {
     case "$1" in
         block-edit-on-main)     printf '%s' '⛔ block-edit-on-main: refusing' ;;
@@ -308,20 +240,11 @@ _friction_block_pattern() {
 }
 
 if [ -s "$TMP_SESSIONS" ]; then
-    # Read all included session paths into a variable (needed for xargs)
-    # Use while-loop + grep -l for each pattern (grep reads the file list via stdin)
     printf '%s' "$FRICTION_DEFS" | while IFS='|' read -r label pattern; do
         [ -z "$label" ] && continue
         frict_file="$TMP_FRICTION_DIR/$label"
-        # grep -l prints filenames with at least one match
-        # Pipe file list to xargs grep -l (portable, avoids ARG_MAX)
-        # Null-terminate for xargs -0. Use octal \000, not \0 — BSD/macOS tr
-        # treats \0 literally; \000 is the portable POSIX null escape.
-        # `--` ends grep options so a pattern beginning with `-` (e.g. the
-        # pre-commit `- exit code: N` block signature) is read as a regex, not a flag.
         tr '\n' '\000' < "$TMP_SESSIONS" | xargs -0 grep -lE -- "$pattern" 2>/dev/null \
             >> "$frict_file" || true
-        # Second pass with the genuine-block pattern → $frict_file.block.
         block_pattern="$(_friction_block_pattern "$label")"
         if [ -n "$block_pattern" ]; then
             tr '\n' '\000' < "$TMP_SESSIONS" | xargs -0 grep -lE -- "$block_pattern" 2>/dev/null \
@@ -330,10 +253,6 @@ if [ -s "$TMP_SESSIONS" ]; then
     done
 fi
 
-# ---------------------------------------------------------------------------
-# Step 6: Render report
-# ---------------------------------------------------------------------------
-# Prefer UTC; fall back to local time WITHOUT a false 'Z' suffix if -u is unsupported.
 GENERATED_AT="$(date -u '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null)"
 [ -n "$GENERATED_AT" ] || GENERATED_AT="$(date '+%Y-%m-%dT%H:%M:%S')"
 
@@ -424,9 +343,6 @@ GENERATED_AT="$(date -u '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null)"
 
 } > "$TMP_REPORT"
 
-# ---------------------------------------------------------------------------
-# Step 7: Output
-# ---------------------------------------------------------------------------
 if [ -n "$OUT_PATH" ]; then
     cp "$TMP_REPORT" "$OUT_PATH"
 else

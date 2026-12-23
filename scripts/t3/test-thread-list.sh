@@ -2,6 +2,9 @@
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 LIST="$HERE/thread-list.sh"
+# shellcheck source=../lib/timeout-bin.sh
+. "$HERE/../lib/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""
+unset T3_ACP_MCP_NODE T3_ACP_MCP_ENTRYPOINT
 T="$(mktemp -d "${TMPDIR:-/tmp}/t3list-test.XXXXXX")" || exit 1
 trap 'rm -rf "$T"' EXIT
 PASS=0; FAIL=0
@@ -14,7 +17,13 @@ cat > "$T/t3" <<'STUB'
 #!/usr/bin/env bash
 case "$1 $2" in
   "thread list") cat "$STUB_LIST" ;;
-  "thread show") cat "$STUB_DIR/show-$3.json" ;;
+  "thread show") [ -z "${STUB_SHOWLOG:-}" ] || echo "$3" >> "$STUB_SHOWLOG"
+                 [ ! -f "$STUB_DIR/hang-$3" ] || exec sleep 30
+                 if [ -n "${STUB_BUSY:-}" ]; then
+                     : > "$STUB_BUSY/$3"; set -- "$1" "$2" "$3" "$STUB_BUSY"/*
+                     echo $(($# - 3)) >> "$STUB_BUSY.peak"; sleep 0.3; rm -f "$STUB_BUSY/$3"
+                 fi
+                 cat "$STUB_DIR/show-$3.json" ;;
 esac
 STUB
 chmod +x "$T/t3"
@@ -65,6 +74,9 @@ expect_jq "the provider, its shell and the shell's child are owned; the server's
 expect_jq "a process whose cwd is a thread's worktree belongs to that thread" '[.owned[] | select(.pid == 202) | .thread]' '["t-run"]'
 expect_jq "a process in no thread's worktree is owned with no thread" '[.owned[] | select(.pid == 210) | .thread]' '[null]'
 expect_jq "a thread lists the pids it owns" '.threads[0].pids | sort' '[200,201,202]'
+expect_jq "S3-L1 an unsettled thread carries its worktree path" '.threads[0].worktreePath' '"/wt/run"'
+expect_jq "S3-L1 an unsettled thread whose show names no worktree carries null" '.threads[1] | [has("worktreePath"), .worktreePath]' '[true,null]'
+expect_jq "S3-L1 a settled thread carries no worktreePath" '.threads[4] | has("worktreePath")' 'false'
 
 jq -c '. + [{"threadId":"t-twin","title":"Same checkout","status":"idle","settled":false,"blockedOnThreadWait":false,"createdAt":.[0].createdAt,"updatedAt":.[0].updatedAt}]' "$T/list.json" > "$T/twin.json"
 echo '{"thread":{"threadId":"t-twin","worktreePath":"/wt/run"},"messages":[]}' > "$T/show-t-twin.json"
@@ -86,7 +98,7 @@ jq -c '.[0] += {latestRunId: "run:thread:t-run:ordinal:3", snoozed: true}' "$T/l
 STUB_LIST="$T/runs.json" bash "$LIST" > "$T/with-procs.json" 2>/dev/null
 STUB_LIST="$T/runs.json" expect_rc "L1 --no-procs on a fixture that owns a process exits 0" 0 bash "$LIST" --no-procs
 expect_jq "L1 --no-procs has no owned processes and no pids" '[.owned, ([.threads[].pids] | unique)]' '[[],[[]]]'
-got="$(jq -c '[.threads[] | del(.pids)]' "$T/out")"; want="$(jq -c '[.threads[] | del(.pids)]' "$T/with-procs.json")"
+got="$(jq -c '[.threads[] | del(.pids, .worktreePath)]' "$T/out")"; want="$(jq -c '[.threads[] | del(.pids, .worktreePath)]' "$T/with-procs.json")"
 if [ "$got" = "$want" ]; then ok "L1 every other field equals the run without the flag"; else bad "L1 other fields differ under --no-procs"; fi
 
 STUB_LIST="$T/runs.json" expect_rc "L2 a list with run ids exits 0" 0 bash "$LIST"
@@ -105,7 +117,205 @@ T3_SEND_BIN="$T/sentinel" T3_SEND_PROJECT=/x/himmel expect_rc "L4 --project exit
 if [ "$(cat "$T/out")" = "/x/himmel" ]; then ok "L4 --project prints the project path"; else bad "L4 --project printed: $(cat "$T/out")"; fi
 if [ ! -e "$T/sentinel-called" ]; then ok "L4 --project never calls the CLI"; else bad "L4 --project called the CLI"; fi
 expect_rc "an unknown argument exits 2" 2 bash "$LIST" --nope
-if grep -q 'usage: thread-list.sh \[--no-procs|--project\]' "$T/err"; then ok "an unknown argument prints the usage line"; else bad "no usage line: $(cat "$T/err")"; fi
+if grep -q 'usage: thread-list.sh \[--no-procs|--project|--census' "$T/err"; then ok "an unknown argument prints the usage line"; else bad "no usage line: $(cat "$T/err")"; fi
+
+touch "$T/hang-t-hang"
+echo '{"thread":{"threadId":"t-hang","worktreePath":"/wt/hang"},"messages":[]}' > "$T/show-t-hang.json"
+jq -c '. + [{"threadId":"t-hang","title":"Stuck show","status":"idle","settled":false,"blockedOnThreadWait":false,"createdAt":.[0].createdAt,"updatedAt":.[0].updatedAt}]' "$T/list.json" > "$T/hang.json"
+if [ -n "$_TIMEOUT_BIN" ]; then
+    SECONDS=0
+    STUB_LIST="$T/hang.json" T3_LIST_SHOW_TIMEOUT=1 expect_rc "H1 a hanging thread show still lists" 0 bash "$LIST"
+    if [ "$SECONDS" -lt 20 ]; then ok "H1 the hang is bounded per call (${SECONDS}s)"; else bad "H1 took ${SECONDS}s"; fi
+    expect_jq "H1 every thread is listed, the hanging one too" '[.threads[].threadId] | index("t-hang") != null and index("t-run") != null' 'true'
+    expect_jq "H1 the other threads keep their pids" '.threads[0].pids | sort' '[200,201,202]'
+else
+    ok "H1 skipped: no GNU timeout on this host"
+fi
+rm -f "$T/hang-t-hang"
+
+mkdir -p "$T/busy"
+STUB_BUSY="$T/busy" THREAD_LIST_SHOW_JOBS=2 expect_rc "J1 capped thread shows still list" 0 bash "$LIST"
+got="$(sort -n "$T/busy.peak" | tail -n 1)"
+if [ "$got" = 2 ]; then ok "J1 at most THREAD_LIST_SHOW_JOBS shows run at once"; else bad "J1 peak concurrent shows: $got"; fi
+
+mkproc 220 claude 100 /elsewhere
+mkproc 221 "bash -c (x)" 220 /elsewhere
+mkproc 222 claude 100 /elsewhere
+mkdir -p "$T/userdata2/provider-processes"
+cp "$T/userdata/provider-processes/a.json" "$T/userdata2/provider-processes/a.json"
+echo '{"version":1,"instanceId":"named","owner":{"pid":100,"startTime":"boot-1:100"},"processes":[{"pid":220,"startTime":"boot-1:220","pgid":220,"threadId":"t-reply"}]}' > "$T/userdata2/provider-processes/named.json"
+T3_USERDATA="$T/userdata2" expect_rc "P1 a registry record that names a thread with no worktree path lists" 0 bash "$LIST"
+expect_jq "P1 the named process and its child belong to that thread" '[.owned[] | select(.pid == 220 or .pid == 221) | .thread]' '["t-reply","t-reply"]'
+expect_jq "P1 the thread lists those pids" '.threads[2].pids | sort' '[220,221]'
+expect_jq "P1 an unnamed process with the same cwd keeps thread null" '[.owned[] | select(.pid == 222) | .thread]' '[]'
+expect_jq "P1 a worktree-matched thread keeps its own pids" '.threads[0].pids | sort' '[200,201,202]'
+T3_USERDATA="$T/userdata2" STUB_LIST="$T/twin.json" expect_rc "P2 a registry-named process in a shared worktree still lists" 0 bash "$LIST"
+expect_jq "P2 a process in a worktree two threads share, with no registry name, keeps thread null" '[.owned[] | select(.pid == 202) | .thread]' '[null]'
+
+SID="5e55a0a0-1111-4222-8333-444455556666"
+mkproc 230 claude 100 /elsewhere
+mkproc 231 "bash -c (x)" 230 /elsewhere
+mkproc 232 claude 100 /elsewhere
+mkproc 233 claude 100 /elsewhere
+printf 'claude\0--session-id=%s\0' "$SID" > "$T/proc/230/cmdline"
+printf 'claude\0--session-id=%s\0' "aaaaaaaa-0000-4000-8000-000000000000" > "$T/proc/233/cmdline"
+mkdir -p "$T/userdata3/provider-processes" "$T/userdata3/logs/provider"
+cp "$T/userdata/provider-processes/a.json" "$T/userdata3/provider-processes/a.json"
+echo '{"version":1,"instanceId":"sess","owner":{"pid":100,"startTime":"boot-1:100"},"processes":[{"pid":230,"startTime":"boot-1:230","pgid":230},{"pid":232,"startTime":"boot-1:232","pgid":232},{"pid":233,"startTime":"boot-1:233","pgid":233}]}' > "$T/userdata3/provider-processes/sess.json"
+printf '[2026-12-07T06:24:10.744Z] NTIVE: {"providerSessionId":"provider-session:provider-instance:claudeAgent:thread:thread%%3Adelegated-task%%3Ax:d713e2e6","event":{"payload":{"type":"query.open","options":{"sessionId":"%s"}}}}\n' "$SID" > "$T/userdata3/logs/provider/events.thread-delegated-task-x-0123456789abcdef.log"
+printf '[2026-12-07T06:24:10.744Z] NTIVE: {"providerSessionId":"provider-session:provider-instance:claudeAgent:thread:t-blk:0000","event":{"note":"started child %s"}}\n' "$SID" > "$T/userdata3/logs/provider/events.a-decoy.log"
+jq -c '. + [{"threadId":"thread:delegated-task:x","title":"Null worktree","status":"idle","settled":false,"blockedOnThreadWait":false,"createdAt":.[0].createdAt,"updatedAt":.[0].updatedAt}]' "$T/list.json" > "$T/sess.json"
+echo '{"thread":{"threadId":"thread:delegated-task:x","worktreePath":null},"messages":[]}' > "$T/show-thread:delegated-task:x.json"
+T3_USERDATA="$T/userdata3" STUB_LIST="$T/sess.json" expect_rc "Q1 a null-worktree thread named only by a process session id lists" 0 bash "$LIST"
+expect_jq "Q1 the process and its child belong to the thread its session id names" '[.owned[] | select(.pid == 230 or .pid == 231) | .thread]' '["thread:delegated-task:x","thread:delegated-task:x"]'
+expect_jq "Q1 the thread lists those pids" '.threads[-1].pids | sort' '[230,231]'
+expect_jq "Q1 a process with no session id, or one no log names, keeps thread null" '[.owned[] | select(.pid == 232 or .pid == 233) | .thread]' '[null,null]'
+expect_jq "Q1 a worktree-matched process keeps its own thread" '[.owned[] | select(.pid == 202) | .thread]' '["t-run"]'
+
+tok="ghp_$(printf 'q%.0s' $(seq 1 36))"
+jq -c --arg t "Fix $tok now" '.[0].title = $t' "$T/list.json" > "$T/secret.json"
+STUB_LIST="$T/secret.json" expect_rc "S1 a thread title holding a token lists" 0 bash "$LIST"
+if jq -e . "$T/out" >/dev/null 2>&1; then ok "S1 the output is still valid JSON"; else bad "S1 output is not valid JSON"; fi
+expect_jq "S1 the token is replaced inside the title" '.threads[0].title' '"Fix [REDACTED] now"'
+if grep -q "$tok" "$T/out"; then bad "S1 token still in the output"; else ok "S1 the token is gone from the output"; fi
+printf 'boom %s\n' "$tok" > "$T/boom.txt"
+printf '#!/usr/bin/env bash\ncat "%s"\nexit 1\n' "$T/boom.txt" > "$T/boomt3"; chmod +x "$T/boomt3"
+T3_SEND_BIN="$T/boomt3" expect_rc "S2 a failing list exits 2" 2 bash "$LIST"
+if grep -q "$tok" "$T/err"; then bad "S2 token leaked on stderr"; else ok "S2 the token is not on stderr"; fi
+
+cat > "$T/fakenode" <<'STUB'
+#!/usr/bin/env bash
+echo "ERN=${ELECTRON_RUN_AS_NODE:-} entry=$1 args=${*:2}" >> "$NODE_LOG"
+shift
+exec "$T3_REAL_STUB" "$@"
+STUB
+chmod +x "$T/fakenode"
+: > "$T/entry.js"
+mkdir -p "$T/home/.t3/bin"
+cat > "$T/home/.t3/bin/t3" <<'STUB'
+#!/usr/bin/env bash
+echo "$0 $*" >> "$NODE_LOG"
+cat "$STUB_LIST"
+STUB
+chmod +x "$T/home/.t3/bin/t3"
+export NODE_LOG="$T/nodelog" T3_REAL_STUB="$T/t3"
+: > "$NODE_LOG"
+env -u T3_SEND_BIN HOME="$T/home" T3_ACP_MCP_NODE="$T/fakenode" T3_ACP_MCP_ENTRYPOINT="$T/entry.js" bash "$LIST" --no-procs >"$T/out" 2>"$T/err"
+expect_jq "N1 an unset T3_SEND_BIN lists through the T3 node runtime" '.threads | length' '5'
+if grep -q "^ERN=1 entry=$T/entry.js args=thread list --json" "$NODE_LOG"; then ok "N1 the node runtime ran with ELECTRON_RUN_AS_NODE=1"; else bad "N1 node runtime not invoked as expected: $(cat "$NODE_LOG")"; fi
+: > "$NODE_LOG"
+expect_rc "N2 an explicit T3_SEND_BIN lists" 0 env T3_ACP_MCP_NODE="$T/fakenode" T3_ACP_MCP_ENTRYPOINT="$T/entry.js" bash "$LIST" --no-procs
+if [ ! -s "$NODE_LOG" ]; then ok "N2 an explicit T3_SEND_BIN wins over the node runtime"; else bad "N2 node runtime ran despite T3_SEND_BIN"; fi
+: > "$NODE_LOG"
+env -u T3_SEND_BIN HOME="$T/home" T3_ACP_MCP_NODE="$T/missing-node" T3_ACP_MCP_ENTRYPOINT="$T/entry.js" bash "$LIST" --no-procs >"$T/out" 2>"$T/err"
+if grep -q "^$T/home/.t3/bin/t3 thread list" "$NODE_LOG"; then ok "N3 an unusable node runtime falls back to ~/.t3/bin/t3"; else bad "N3 no fallback: $(cat "$NODE_LOG")"; fi
+
+cat > "$T/census-t3" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >> "$CENSUS_ARGS"
+case "$CENSUS_HOST" in
+  old) case "$*" in *--unsettled*) echo "Unrecognized flag: --unsettled in command t3 thread list"; exit 1 ;; esac ;;
+  no-also) case "$*" in *--also*) echo "Unrecognized flag: --also in command t3 thread list"; exit 1 ;; esac ;;
+esac
+cat "$STUB_LIST"
+STUB
+chmod +x "$T/census-t3"
+jq -c '. + [{"threadId":"t-kid","title":"helper","status":"queued","settled":false,"parentThreadId":"t-run","relationshipToParent":"subagent","latestRunId":"r","pendingBackgroundTasks":[{"taskId":"k","kind":"subagent","childThreadId":"t-kid2"}]}]' "$T/list.json" > "$T/census.json"
+export CENSUS_ARGS="$T/census.args"
+: > "$CENSUS_ARGS"
+CENSUS_HOST=new STUB_LIST="$T/census.json" T3_SEND_BIN="$T/census-t3" expect_rc "C1 census lists" 0 bash "$LIST" --census --also a,b
+if grep -q -- "--unsettled --include-subagents --also a,b" "$CENSUS_ARGS"; then ok "C1 census passes its flags"; else bad "C1 flags: $(cat "$CENSUS_ARGS")"; fi
+expect_jq "C1 census keeps the child fields" '.threads[-1] | [.parentThreadId, .relationshipToParent, .pendingBackgroundTasks[0].childThreadId]' '["t-run","subagent","t-kid2"]'
+expect_jq "C1 census calls a queued thread running" '.threads[-1].state' '"running"'
+STUB_LIST="$T/census.json" expect_rc "C2 a default list still lists" 0 bash "$LIST" --no-procs
+expect_jq "C2 a default list carries no census fields" '.threads[-1] | [has("relationshipToParent"), has("pendingBackgroundTasks"), .state]' '[false,false,"waiting"]'
+CENSUS_HOST=no-also T3_SEND_BIN="$T/census-t3" expect_rc "C3 a host without --also is refused, never asked without the bound ids" 4 bash "$LIST" --census --also a
+CENSUS_HOST=old T3_SEND_BIN="$T/census-t3" expect_rc "C4 a host without the census flags is refused" 4 bash "$LIST" --census --also a
+CENSUS_HOST=new T3_SEND_BIN="$T/census-t3" expect_rc "C5 --also without --census is a usage error" 2 bash "$LIST" --also a
+
+mkdir -p "$T/proj" "$T/db"
+cat > "$T/fixture.py" <<'PY'
+import json, sqlite3, sys
+root = sys.argv[2]
+c = sqlite3.connect(sys.argv[1])
+c.executescript("""
+CREATE TABLE projection_projects (project_id TEXT, workspace_root TEXT, deleted_at TEXT);
+CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, project_id TEXT, title TEXT, created_at TEXT, updated_at TEXT, archived_at TEXT, deleted_at TEXT, payload_json TEXT);
+CREATE TABLE orchestration_v2_projection_runs (run_id TEXT, thread_id TEXT, ordinal INTEGER, status TEXT, payload_json TEXT);
+CREATE TABLE orchestration_v2_projection_provider_threads (provider_thread_id TEXT, thread_id TEXT, payload_json TEXT);
+CREATE TABLE orchestration_v2_projection_turn_items (turn_item_id TEXT, thread_id TEXT, run_id TEXT, type TEXT, status TEXT, payload_json TEXT);
+""")
+c.execute("INSERT INTO projection_projects VALUES ('p', ?, NULL)", (root,))
+when = "2026-12-12T00:00:00.000Z"
+for t in json.load(sys.stdin):
+    tid = t["id"]
+    payload = {"settledOverride": "settled" if t.get("settled") else None, "modelSelection": {"instanceId": "i", "model": "m"},
+               "pullRequests": t.get("prs", []), "activeProviderThreadId": None,
+               "lineage": {"parentThreadId": t.get("sub"), "relationshipToParent": "subagent" if t.get("sub") else None}}
+    c.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?,?,?,?,?,?,?,?)",
+              (tid, t.get("project", "p"), t["title"], when, when, when if t.get("archived") else None,
+               when if t.get("deleted") else None, json.dumps(payload)))
+    for n, status in enumerate(t.get("runs", [])):
+        c.execute("INSERT INTO orchestration_v2_projection_runs VALUES (?,?,?,?,?)",
+                  ("run-%s-%d" % (tid, n), tid, n, status, json.dumps({"startedAt": when})))
+    for n, item in enumerate(t.get("items", [])):
+        c.execute("INSERT INTO orchestration_v2_projection_turn_items VALUES (?,?,?,?,?,?)",
+                  ("item-%s-%d" % (tid, n), tid, "run-%s-%d" % (tid, item.get("run", 0)), item["type"], item["status"], json.dumps(item)))
+    if t.get("providerTasks"):
+        c.execute("INSERT INTO orchestration_v2_projection_provider_threads VALUES (?,?,?)",
+                  ("pt-" + tid, tid, json.dumps({"pendingBackgroundTasks": t["providerTasks"]})))
+c.commit()
+PY
+python3 -I "$T/fixture.py" "$T/db/statev2.sqlite" "$T/proj" <<'JSON'
+[
+  {"id": "run", "title": "Running", "runs": ["completed", "running"], "prs": [{"snapshot": {"state": "open"}}, {"snapshot": {"state": "merged"}}]},
+  {"id": "par", "title": "Parent", "runs": ["completed"], "items": [{"type": "subagent", "status": "running", "childThreadId": "kid", "origin": "app_owned", "subagentId": "s1"}]},
+  {"id": "kid", "title": "helper", "sub": "par", "runs": ["queued"]},
+  {"id": "waits", "title": "Blocked on a peer", "runs": ["running"], "items": [{"type": "dynamic_tool", "status": "running", "toolName": "mcp__t3-code__t3_thread_wait"}]},
+  {"id": "bg", "title": "Native background", "runs": ["completed"], "providerTasks": [{"taskId": "b", "kind": "command"}]},
+  {"id": "boom", "title": "Failed", "runs": ["failed"]},
+  {"id": "new", "title": "Never ran"},
+  {"id": "set", "title": "Settled", "settled": true, "runs": ["completed"]},
+  {"id": "set-also", "title": "Settled and bound", "settled": true, "runs": ["completed"]},
+  {"id": "arch", "title": "Archived", "archived": true},
+  {"id": "gone", "title": "Deleted", "deleted": true},
+  {"id": "far", "title": "Other project", "project": "other"}
+]
+JSON
+db_census() { CENSUS_HOST=old T3_SEND_BIN="$T/census-t3" T3_SEND_PROJECT="${CP:-$T/proj}" T3_USERDATA="${CU:-$T/db}" bash "$LIST" --census "$@"; }
+before="$(cksum < "$T/db/statev2.sqlite")"
+expect_rc "D1 an older host is answered from the database" 0 db_census --also set-also
+expect_jq "D1 unsettled threads and subagents, plus the --also ones" '[.threads[].threadId] | sort' '["bg","boom","kid","new","par","run","set-also","waits"]'
+expect_jq "D1 states" '[.threads[] | {(.threadId): .state}] | add | [.run, .kid, .waits, .boom, .new, ."set-also", .par, .bg]' '["running","running","waiting","blocked","waiting","settled","waiting","waiting"]'
+expect_jq "D1 a thread wait waits on a thread" '.threads[] | select(.threadId == "waits") | .waitingOn' '"thread"'
+expect_jq "D1 a parent lists its delegate child" '.threads[] | select(.threadId == "par") | [.backgroundTasks, .pendingBackgroundTasks[0].childThreadId]' '[1,"kid"]'
+expect_jq "D1 a provider background task is counted" '.threads[] | select(.threadId == "bg") | .backgroundTasks' '1'
+expect_jq "D1 subagent lineage" '.threads[] | select(.threadId == "kid") | [.parentThreadId, .relationshipToParent]' '["par","subagent"]'
+expect_jq "D1 only open pull requests count" '.threads[] | select(.threadId == "run") | [.pullRequests, .latestRunId]' '[1,"run-run-1"]'
+expect_jq "D1 a thread with no run has no run id" '.threads[] | select(.threadId == "new") | .latestRunId' 'null'
+if [ "$(cksum < "$T/db/statev2.sqlite")" = "$before" ]; then ok "D1 the database is unchanged"; else bad "D1 the database changed"; fi
+CENSUS_HOST=new STUB_LIST="$T/census.json" T3_SEND_BIN="$T/census-t3" T3_USERDATA="$T/db" expect_rc "D2 a host with the flags lists natively" 0 bash "$LIST" --census
+expect_jq "D2 the native list wins over the database" '.threads[0].threadId' '"t-run"'
+CP="$T/nowhere" expect_rc "D3 a path in no project is refused" 4 db_census
+mkdir -p "$T/dbsym"; ln -s "$T/db/statev2.sqlite" "$T/dbsym/statev2.sqlite"
+CU="$T/dbsym" expect_rc "D4 a symlinked database is refused" 4 db_census
+CU="$T/nodb" expect_rc "D5 a missing database is refused" 4 db_census
+if [ ! -e "$T/nodb/statev2.sqlite" ]; then ok "D5 a missing database is not created"; else bad "D5 database was created"; fi
+python3 -I -c 'import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); c.execute("DROP TABLE orchestration_v2_projection_runs"); c.commit()' "$T/db/statev2.sqlite"
+expect_rc "D6 an incompatible schema is refused" 4 db_census
+
+python3 -I -c 'import sqlite3, sys, json
+c = sqlite3.connect(sys.argv[1]); c.execute("CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, payload_json TEXT)")
+for tid, wt in (("t-run", "/wt/run"), ("t-wait", None), ("t-reply", "/wt/reply")):
+    c.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?, ?)", (tid, json.dumps({"worktreePath": wt})))
+c.commit()' "$T/userdata/statev2.sqlite"
+rm -f "$T/showlog"
+STUB_SHOWLOG="$T/showlog" expect_rc "W1 a state database answers the worktree paths" 0 bash "$LIST"
+expect_jq "W1 the database path reaches the thread" '[.threads[0].worktreePath, .threads[2].worktreePath]' '["/wt/run","/wt/reply"]'
+expect_jq "W1 a database null stays null" '.threads[1].worktreePath' 'null'
+got="$(sort "$T/showlog" 2>/dev/null | tr '\n' ' ')"
+if [ "$got" = "t-blk " ]; then ok "W1 thread show runs only for the thread the database lacks"; else bad "W1 thread show calls: $got"; fi
+rm -f "$T/userdata/statev2.sqlite"
 
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

@@ -27,15 +27,11 @@
 # Platform guard: bash 3.2+; Linux CI is the only caller.
 set -uo pipefail
 
-# The lint and leak-classes jobs take ~11-12 min on a PR, so a shard finishing
-# inside 10 min does not lengthen the run.
-TARGET_S=600
+TARGET_S=90
 LANES=4
 
 n="${1:-}"
 case "$n" in ''|*[!0-9]*|0*) echo "usage: plan-shards.sh <n> [<root>] [-- <runner args>] (n is CI_MAX_SHARDS: a positive integer)" >&2; exit 2 ;; esac
-# A cap past MAX_SHARDS is clamped, not refused: a refusal sends the plan job to 8 workers.
-# 64 is a quarter of GitHub's 256-job limit for one matrix.
 MAX_SHARDS=64
 if [ "${#n}" -gt 3 ] || [ "$n" -gt "$MAX_SHARDS" ]; then
   echo "plan-shards.sh: CI_MAX_SHARDS=$n exceeds the cap of $MAX_SHARDS; planning at $MAX_SHARDS" >&2
@@ -54,8 +50,10 @@ trap 'rm -rf "$tmp"' EXIT
 ledger="${SUITE_DURATIONS:-$here/suite-durations.tsv}"
 [ -r "$ledger" ] || ledger=/dev/null
 total=""
+tier_line=""
 if bash "$here/run-shell-tests.sh" --list "$@" "$root" > "$tmp/list" 2>/dev/null \
    && grep -q '^== Summary ==$' "$tmp/list"; then
+  if grep -qx 'selection: tier pr' "$tmp/list"; then tier_line="tier_mode=pr"; fi
   sed -n 's/^\[RUN \] //p' "$tmp/list" > "$tmp/suites"
   : > "$tmp/alone"
   deny="${SUITE_PARALLEL_DENY:-$here/parallel-deny.txt}"
@@ -101,17 +99,18 @@ fi
 
 case "$total" in
   [1-9]*" "*)
-    # Stderr, not the GITHUB_OUTPUT lines: the plan step's log shows what the ledger predicts.
     echo "plan-shards.sh: predicted longest shard ${total#* }s at N=${total%% *} of $n" >&2
     total=${total%% *} ;;
 esac
 
 case "$total" in
-  0) printf 'shards=[]\nabsent_shards=1\nshard_total=1\n'; exit 0 ;;
+  0) printf 'shards=[]\nabsent_shards=1\nshard_total=1\n%s' "${tier_line:+$tier_line
+}"; exit 0 ;;
   [1-9]*)
     list="" k=1
     while [ "$k" -le "$total" ]; do list="${list:+$list,}$k"; k=$((k + 1)); done
-    printf 'shards=[%s]\nabsent_shards=\nshard_total=%s\n' "$list" "$total"
+    printf 'shards=[%s]\nabsent_shards=\nshard_total=%s\n%s' "$list" "$total" "${tier_line:+$tier_line
+}"
     exit 0 ;;
 esac
 

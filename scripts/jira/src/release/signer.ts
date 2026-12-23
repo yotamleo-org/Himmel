@@ -12,6 +12,19 @@ export interface SignerState {
 
 export type Effective = { signer: 'chief' | 'operator'; governing: OperatorRow | 'default' } | { unreadable: string };
 
+export type SignerPolicy =
+  | { value: 'chief-default' | 'explicit-only' | 'always-operator'; layer: string }
+  | { value: 'invalid'; layer: string; reason: string };
+
+export type PolicyEffective = Effective | { signer: 'operator'; governing: 'policy:always-operator' };
+
+export function policySigner(e: Effective, p: SignerPolicy): PolicyEffective {
+  if ('unreadable' in e) return e;
+  if (p.value === 'invalid') return { unreadable: 'policy.specSignerPolicy: ' + p.reason };
+  if (e.signer === 'chief' && p.value === 'always-operator') return { signer: 'operator', governing: 'policy:always-operator' };
+  return e;
+}
+
 export function parentOf(snap: IssueSnap | undefined): string | null {
   return snap && /^sub-?task$/i.test(snap.type) && snap.parent ? snap.parent : null;
 }

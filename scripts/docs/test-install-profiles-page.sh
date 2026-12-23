@@ -1,29 +1,5 @@
 #!/usr/bin/env bash
 # Suite for docs/setup/profiles/README.md, the Install profiles page.
-#
-# The page states what each install profile fills in and the commands that
-# move between profiles and scopes. Both drift when scripts/himmelctl/bin.js
-# moves, so every claim is pinned to the code:
-#
-#   1. PROFILES — the page's profile headings are exactly the keys of
-#                 PROFILE_HELP, which are exactly the keys of PROFILE_PRESETS.
-#   2. SEEDS    — each profile's "fills in" bullets carry the values its
-#                 PROFILE_PRESETS row seeds (vault, session notes, always-on,
-#                 scheduled jobs, Telegram bridge, voice-note model).
-#   3. CONTRIBUTE — bin.js offers operator only with --contribute, and the
-#                 page's operator section says so.
-#   4. COMMANDS — every himmelctl command on the page names a command, a
-#                 sub-command and flags that `himmelctl --help` lists.
-#   5. CACHE    — the answers file path on the page is cachePath()'s default.
-#   6. MOVE     — the "Change install profile" section names the starter to
-#                 luna move and no longer says it is "Not yet verified".
-#   7. CONTROL  — fixture pages with a missing profile, a wrong seed, an
-#                 unseeded scheduled job, an unknown command (indented in
-#                 a fence, after a leading flag) and the unverified move text
-#                 fail cases 1, 2, 4 and 6, so none passes vacuously.
-#
-# Usage: bash scripts/docs/test-install-profiles-page.sh [page.md]
-# Exit:  0 = every case passed, 1 = at least one failed (all are reported).
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -43,8 +19,6 @@ command -v node >/dev/null 2>&1 || { echo "FAIL: node required" >&2; exit 1; }
 fx=$(mktemp -d -t install-profiles-page.XXXXXX) || { bad "mktemp"; finish; }
 trap 'rm -rf "$fx"' EXIT
 
-# PROFILE_PRESETS, PROFILE_HELP and WHISPER_MODEL_FILENAMES as JSON, read from
-# the bin.js source (it exports none of them).
 if ! node -e '
 const src = require("fs").readFileSync(process.argv[1], "utf8");
 const out = {};
@@ -67,7 +41,6 @@ if ! node "$BIN" --help >"$fx/help.txt" 2>&1; then
   finish
 fi
 
-# check <case> <page>: prints one problem per line; nothing when the case holds.
 check() {
   python3 -I - "$1" "$2" "$fx/code.json" "$fx/help.txt" <<'PY' || echo "could not check $2"
 import json, re, sys
@@ -165,7 +138,7 @@ if [ ! -f "$PAGE" ]; then
   finish
 fi
 
-run_case() { # run_case <case> <label>
+run_case() {
   local problems
   problems=$(check "$1" "$PAGE")
   if [ -z "$problems" ]; then ok "$2"; else bad "$2" "$problems"; fi
@@ -176,7 +149,6 @@ run_case seeds "SEEDS: each profile's bullets carry its PROFILE_PRESETS defaults
 run_case contribute "CONTRIBUTE: operator is offered only with --contribute, and the page says so"
 run_case commands "COMMANDS: every himmelctl command on the page is in himmelctl --help"
 
-# 5. CACHE
 if ! grep -qF "path.join(os.homedir(), '.claude', 'himmel')" "$ROOT/scripts/himmelctl/lib/helpers.js"; then
   bad "CACHE: cacheDir() defaults to ~/.claude/himmel" "scripts/himmelctl/lib/helpers.js"
 elif ! grep -qF "path.join(cacheDir(), 'install-profile.json')" "$BIN"; then
@@ -187,9 +159,8 @@ else
   ok "CACHE: the page names the answers file at cachePath()"
 fi
 
-# 6. MOVE
 # shellcheck disable=SC2016  # the backticks in the python are markdown code spans
-move_problems() { # move_problems <page>
+move_problems() {
   python3 -I -c '
 import re, sys
 text = open(sys.argv[1], encoding="utf-8").read()
@@ -211,7 +182,6 @@ else:
 problems=$(move_problems "$PAGE")
 if [ -z "$problems" ]; then ok "MOVE: the Change install profile section states the starter to luna result"; else bad "MOVE: the Change install profile section states the starter to luna result" "$problems"; fi
 
-# 7. CONTROL
 # shellcheck disable=SC2016  # the backticks in the python are markdown code spans
 if ! { python3 -I -c '
 import re, sys

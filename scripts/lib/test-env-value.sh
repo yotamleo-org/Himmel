@@ -11,7 +11,7 @@ LIB="$(cd "$(dirname "$0")" && pwd)/env-value.sh"
 failures=0
 pass() { printf '  PASS  %s\n' "$1"; }
 fail() { printf '  FAIL  %s\n' "$1"; failures=$((failures+1)); }
-check() { # <name> <want> <got>
+check() {
     if [ "$2" = "$3" ]; then pass "$1"; else fail "$1: want '$2' got '$3'"; fi
 }
 

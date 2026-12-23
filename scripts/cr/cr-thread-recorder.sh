@@ -10,7 +10,7 @@
 # The rows go in through `ledger-append.sh finding --batch-file`, the only writer of
 # the ledger, never straight into the file:
 #   resolved after a later commit on the branch  -> verdict fixed
-#   resolved with no later commit (dismissed)    -> verdict disproved
+#   resolved, no later commit, no non-bot reply  -> unaddressed; a "Follow-up: KEY" reply -> deferred; else disproved
 #   still open at merge                          -> verdict unaddressed
 # Outside-diff findings parsed from the review body (the check-ci reader) become
 # model coderabbit-outside rows, verdict unaddressed (the body carries no outcome;
@@ -24,40 +24,50 @@
 # that matches a thread (same head+file+line, or the same file and a similar
 # title) counts as that thread and is neither duplicated nor rewritten.
 #
-# Rate limits: each GraphQL answer carries rateLimit{remaining,resetAt}. Under
-# CR_RECORDER_FLOOR (default 200) a token is parked until its reset and the next
-# one is used; with none left the run sleeps to the earliest reset, or exits 3 when
-# that is beyond CR_RECORDER_MAX_WAIT (default 3900 s). A re-run resumes cleanly.
+# Rate limits: each GraphQL answer carries rateLimit{remaining,resetAt}. Under ghq_floor graphql (gh-quota.sh)
+# a token is parked until its reset and the next one is used; with none left the run sleeps to the earliest
+# reset, or exits 3 when that is beyond CR_RECORDER_MAX_WAIT (default 3900 s). A re-run resumes cleanly.
 #
 # Env: CR_LEDGER (ledger path), GH_CMD (gh seam), CR_RECORDER_REPO (owner/name),
 #      CR_RECORDER_GH_TOKENS (extra read-only GitHub tokens, comma/space separated,
-#      tried after the ambient gh auth; never printed), CR_RECORDER_FLOOR,
-#      CR_RECORDER_MAX_WAIT, CR_RECORDER_LIST_CAP (search cap, default 1000, a test seam),
-#      CR_RECORDER_SLEEP_CMD (test seam, default sleep).
+#      tried after the ambient gh auth; never printed), CR_RECORDER_MAX_WAIT,
+#      CR_RECORDER_LIST_CAP (search cap, default 1000, a test seam), CR_RECORDER_SLEEP_CMD (test seam, default sleep).
 # Exit: 0 done, 1 usage, 2 cannot run, 3 stopped early (budget, or a PR unreadable).
 #
 set -uo pipefail
+CR_PARITY_SINCE="2026-12-08"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib/prim.sh
 . "$HERE/../lib/prim.sh" || exit 2
 # shellcheck source=scripts/lib/coderabbit-body-findings.sh
 . "$HERE/../lib/coderabbit-body-findings.sh" || exit 2
+# shellcheck source=scripts/lib/gh-quota.sh
+. "$HERE/../lib/gh-quota.sh" || exit 2
 
-CAP="${CR_RECORDER_LIST_CAP:-1000}"; PRS=""; SINCE=""; UNTIL=""; REPO="${CR_RECORDER_REPO:-}"
+CAP="${CR_RECORDER_LIST_CAP:-1000}"; PRS=""; SINCE=""; UNTIL=""; REPO="${CR_RECORDER_REPO:-}"; OPEN=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --since) [ $# -ge 2 ] || { echo "cr-thread-recorder: --since needs a date" >&2; exit 1; }; SINCE="$2"; shift 2 ;;
     --until) [ $# -ge 2 ] || { echo "cr-thread-recorder: --until needs a date" >&2; exit 1; }; UNTIL="$2"; shift 2 ;;
+    --parity-since) printf '%s\n' "$CR_PARITY_SINCE"; exit 0 ;;
+    --open) OPEN=1; shift ;;
+    --pr)
+      case "${2:-}" in ''|*[!0-9]*) echo "cr-thread-recorder: --pr needs a PR number" >&2; exit 1 ;; esac
+      PRS="$PRS $2"; shift 2 ;;
     --repo)  [ $# -ge 2 ] || { echo "cr-thread-recorder: --repo needs owner/name" >&2; exit 1; }; REPO="$2"; shift 2 ;;
     ''|*[!0-9]*) echo "cr-thread-recorder: unknown argument '$1'" >&2; exit 1 ;;
     *) PRS="$PRS $1"; shift ;;
   esac
 done
-[ -n "$PRS" ] || [ -n "$SINCE" ] || { echo "usage: cr-thread-recorder.sh <pr>... | --since <YYYY-MM-DD> [--until <YYYY-MM-DD>] [--repo owner/name]" >&2; exit 1; }
+[ -n "$PRS" ] || [ -n "$SINCE" ] || { echo "usage: cr-thread-recorder.sh <pr>... | --since <YYYY-MM-DD> [--until <YYYY-MM-DD>] [--repo owner/name] | --open --pr <n> | --parity-since" >&2; exit 1; }
+if [ "$OPEN" -eq 1 ]; then
+  read -ra _open_prs <<<"$PRS"
+  [ -z "$SINCE$UNTIL" ] && [ "${#_open_prs[@]}" -eq 1 ] || { echo "cr-thread-recorder: --open takes exactly one --pr <n> (no --since/--until)" >&2; exit 1; }
+fi
 for _t in jq node; do command -v "$_t" >/dev/null 2>&1 || { echo "cr-thread-recorder: $_t not found" >&2; exit 2; }; done
 
 GH="${GH_CMD:-gh}"
-FLOOR="${CR_RECORDER_FLOOR:-200}"; MAX_WAIT="${CR_RECORDER_MAX_WAIT:-3900}"
+FLOOR="$(ghq_floor graphql)"; MAX_WAIT="${CR_RECORDER_MAX_WAIT:-3900}"
 SLEEP_CMD="${CR_RECORDER_SLEEP_CMD:-sleep}"
 # git-env-ok: a read-only rev-parse of the caller's own repo to find the ledger
 if [ -n "${CR_LEDGER:-}" ]; then LEDGER="$CR_LEDGER"; else
@@ -68,7 +78,6 @@ touch "$LEDGER" || { echo "cr-thread-recorder: cannot write $LEDGER" >&2; exit 2
 WORK="$(mktemp -d -t cr-recorder.XXXXXX)" || exit 2 # prim-ok: standalone script, the template form is portable
 trap 'rm -rf "$WORK"' EXIT
 
-# slot 0 is the ambient gh auth; every further slot is one token from the env list.
 TOKS=(""); LOW=(0)
 set -f
 for _tok in $(printf '%s' "${CR_RECORDER_GH_TOKENS:-}" | tr ',' ' '); do TOKS+=("$_tok"); LOW+=(0); done
@@ -79,8 +88,6 @@ _gh() {
   if [ -n "${TOKS[$CUR]}" ]; then GH_TOKEN="${TOKS[$CUR]}" "$GH" "$@"; else "$GH" "$@"; fi
 }
 
-# _pick_slot — leave CUR on a slot that is not parked; sleep to the earliest reset
-# when every slot is. rc 1 = that reset is beyond MAX_WAIT.
 _pick_slot() {
   local now i best wait_s
   while :; do
@@ -99,7 +106,6 @@ _pick_slot() {
   done
 }
 
-# _park <reset-epoch> — park the current slot until then (60 s when unknown).
 _park() {
   local until_="${1:-}"
   case "$until_" in ''|*[!0-9]*) until_=$(( $(date +%s) + 60 )) ;; esac
@@ -115,7 +121,8 @@ QUERY='query($owner:String!,$name:String!,$num:Int!,$after:String){
   commits(last:100){nodes{commit{committedDate}}}
   reviewThreads(first:100,after:$after){ pageInfo{hasNextPage endCursor}
    nodes{ id isResolved isOutdated path line originalLine resolvedBy{login}
-    comments(first:1){nodes{author{login} body createdAt originalCommit{oid}}} } } } } }'
+    comments(first:1){nodes{author{login} body createdAt originalCommit{oid}}}
+    lastComments:comments(last:20){totalCount nodes{author{__typename login} body}} } } } } }'
 
 # shellcheck disable=SC2016  # jq program, not shell
 SHAPE='.data.repository.pullRequest as $p
@@ -124,9 +131,10 @@ SHAPE='.data.repository.pullRequest as $p
     threads:[$p.reviewThreads.nodes[] | select((.comments.nodes|length)>0)
       | {id,isResolved,path,line:(.line//.originalLine),resolvedBy:(.resolvedBy.login),
          author:.comments.nodes[0].author.login,createdAt:.comments.nodes[0].createdAt,
-         oid:.comments.nodes[0].originalCommit.oid,body:.comments.nodes[0].body}]}'
+         oid:.comments.nodes[0].originalCommit.oid,body:.comments.nodes[0].body,
+         replyTotal:(.lastComments.totalCount // null),
+         replies:(if (.lastComments.nodes | type) == "array" then [.lastComments.nodes[] | {login:(.author.login // ""),bot:((.author.__typename // "") == "Bot"),body}] else null end)}]}'
 
-# _fetch_pr <num> <out-file> — the PR with ALL its threads as one JSON document.
 _fetch_pr() {
   local num="$1" out="$2" after="" resp err page tries rem rst
   : > "$out"
@@ -162,8 +170,6 @@ _fetch_pr() {
   done
 }
 
-# _outside <num> <final-head> <out-tsv> — head<TAB>id<TAB>sev<TAB>file<TAB>line<TAB>title for the
-# outside-diff findings of every head whose review carries them. rc 1 = a read failed.
 # shellcheck disable=SC2030,SC2031  # GH_TOKEN is set in a subshell on purpose: it must not leak to later calls
 _outside() {
   local num="$1" fhead="$2" out="$3" heads h rows rc bad=0
@@ -198,13 +204,12 @@ if [ -n "$SINCE" ]; then
   PRS="$PRS $(printf '%s\n' "$listed" | sort -n | tr '\n' ' ')"
 fi
 
-# _record_pr — runs under the lock: read the ledger, write this PR's new rows to $bf, then hand them to
-# ledger-append.sh, the only writer of the CR ledger (its batch mode dedups again and refuses a bad row).
 # shellcheck disable=SC2329  # called through with_lock
 _record_pr() {
   # shellcheck disable=SC2016  # JS program, not shell
-  PRFILE="$pj" OUTFILE="$ot" LEDGER="$LEDGER" BATCHFILE="$bf" node -e '
-const fs = require("fs"), crypto = require("crypto"), e = process.env;
+  PRFILE="$pj" OUTFILE="$ot" LEDGER="$LEDGER" BATCHFILE="$bf" OPEN="$OPEN" PARITY="$CR_PARITY_SINCE" LEDGER_APPEND="$HERE/ledger-append.sh" node -e '
+const fs = require("fs"), crypto = require("crypto"), cp = require("child_process"), e = process.env;
+const open = e.OPEN === "1";
 const pr = JSON.parse(fs.readFileSync(e.PRFILE, "utf8"));
 const outside = fs.existsSync(e.OUTFILE) ? fs.readFileSync(e.OUTFILE, "utf8").split("\n").filter(Boolean).map(l => {
   const [head, id, sev, file, line, ...t] = l.split("\t"); return { head, id, sev, file, line, title: t.join("\t") }; }) : [];
@@ -234,21 +239,47 @@ const titleOf = b => { const m = String(b).match(/^\*\*((?:[^*\n]|\*(?!\*))+)\*\
 const rows = []; let matched = 0, dup = 0, inline = 0, out = 0;
 for (const t of pr.threads) {
   if (!/^coderabbitai(\[bot\])?$/.test(t.author || "")) continue;
+  if (open && !(String(t.createdAt || "") >= e.PARITY)) continue;
   inline++;
   if (seenThread.has(t.id)) { dup++; continue; }
   const title = titleOf(t.body), head = t.oid || pr.headOid;
-  const h = hand.find(c => !c.used && (
+  const h = open ? null : hand.find(c => !c.used && (
     (c.r.head === head && ((c.r.file === t.path && (String(c.r.line) === String(t.line) || overlap(c.r.text, title) >= 0.5)) || overlap(c.r.text, title) >= 0.8)) ||
     (c.r.file === t.path && overlap(c.r.text, title) >= 0.6)));
   if (h) { h.used = true; matched++; continue; }
-  let verdict, reason;
-  if (!t.isResolved) { verdict = "unaddressed"; reason = "thread still open at merge"; }
-  else if (pr.lastCommit && pr.lastCommit > t.createdAt) { verdict = "fixed"; reason = "thread resolved after a later commit on the branch"; }
-  else { verdict = "disproved"; reason = "thread resolved by " + (t.resolvedBy || "unknown") + " with no later commit"; }
-  rows.push({ kind: "finding", ts: t.createdAt, branch: pr.branch, head, model: "coderabbit",
-    id: "cr-thread-" + crypto.createHash("sha256").update(t.id).digest("hex").slice(0, 12),
-    severity: sevOf(t.body), file: t.path, line: t.line || 0, verdict, artifact: "diff", perspective: "off",
-    reason, text: clean(title), pr: pr.number, thread_id: t.id, source: "cr-thread-recorder" });
+  let verdict, reason, reasonCode, deferredTo;
+  const sev = sevOf(t.body), id = "cr-thread-" + crypto.createHash("sha256").update(t.id).digest("hex").slice(0, 12);
+  if (open) { verdict = ""; reason = ""; }
+  else if (!t.isResolved) { verdict = "unaddressed"; reason = "thread still open at merge"; }
+  else if (pr.lastCommit && pr.lastCommit > t.createdAt) {
+    verdict = "fixed"; reason = "thread resolved after a later commit on the branch";
+    const sc = cp.spawnSync("bash", [e.LEDGER_APPEND, "suggestion-check", "--branch", pr.branch, "--head", head, "--id", id,
+      "--severity", sev, "--file", t.path || ""], { env: Object.assign({}, process.env, { CR_LEDGER: e.LEDGER }), encoding: "utf8" });
+    if (sc.status === 3) { verdict = ""; reason = "resolved after a later commit, Suggestion alone"; }
+    else if (sc.status !== 0) { process.stderr.write("cr-thread-recorder: suggestion-check for " + id + " exited " + sc.status + ": " + String(sc.stderr || "").trim() + "\n"); process.exit(12); }
+  }
+  else {
+    const replies = Array.isArray(t.replies) ? t.replies : null;
+    const humanReplies = (replies || []).filter(r => !r.bot && r.login && !/^coderabbitai/.test(r.login) && !/\[bot\]$/.test(r.login));
+    let followup = null, fixedClaim = false, disposed = false;
+    for (const r of humanReplies) {
+      const b = String(r.body || "").trim(), m = /^Follow-up: ([A-Z][A-Z0-9]*-[0-9]+)\.?$/.exec(b);
+      if (m) { followup = m; fixedClaim = false; }
+      else if (/^(Rejected:|Fixed at )/.test(b)) { followup = null; disposed = true; fixedClaim = /^Fixed at /.test(b); }
+    }
+    const incomplete = replies === null || t.replyTotal == null || t.replyTotal > replies.length;
+    if (incomplete && !followup && !disposed) { verdict = ""; reason = "thread resolved with no later commit; the reply read was incomplete, so silence is not proven"; }
+    else if (!humanReplies.length) { verdict = "unaddressed"; reason = "thread resolved by " + (t.resolvedBy || "unknown") + " with no reply and no later commit (silent resolve)"; }
+    else if (followup) { verdict = "deferred"; deferredTo = followup[1]; reason = "thread resolved with a follow-up reply naming " + deferredTo; reasonCode = "scope-creep"; }
+    else { verdict = "disproved"; reason = "thread resolved by " + (t.resolvedBy || "unknown") + " with no later commit" + (fixedClaim ? "; a reply claims a fix that no later commit corroborates" : ""); reasonCode = "dismissed-unverified"; }
+  }
+  const row = { kind: "finding", ts: t.createdAt, branch: pr.branch, head, model: "coderabbit",
+    id, severity: sev, file: t.path, line: t.line || 0, verdict, artifact: "diff", perspective: "off",
+    text: clean(title), pr: pr.number, thread_id: t.id, source: "cr-thread-recorder" };
+  if (reason) row.reason = reason;
+  if (reasonCode) row.reason_code = reasonCode;
+  if (deferredTo) row.deferred_to = deferredTo;
+  rows.push(row);
 }
 for (const o of outside) {
   out++;
@@ -260,7 +291,7 @@ for (const o of outside) {
 }
 fs.writeFileSync(e.BATCHFILE, rows.map(r => JSON.stringify(r) + "\n").join(""));
 console.log("+" + rows.length + " row(s) (" + inline + " thread(s), " + out + " outside, " + matched + " matched a hand-written row, " + dup + " already recorded)");
-' || return 1
+' || { _rc=$?; [ "$_rc" -eq 12 ] && return 12; return 1; }
   [ -s "$bf" ] || return 0
   CR_LEDGER="$LEDGER" bash "$HERE/ledger-append.sh" finding --batch-file "$bf" 2>"$bf.err" >/dev/null || {
     cat "$bf.err" >&2; return 1; }
@@ -272,16 +303,18 @@ for num in $PRS; do
   _fetch_pr "$num" "$pj"; rc=$?
   if [ "$rc" -eq 3 ]; then rc_all=3; break; fi
   if [ "$rc" -ne 0 ]; then n_fail=$((n_fail + 1)); rc_all=3; continue; fi
-  if [ "$(jq -r '.state' "$pj")" != "MERGED" ]; then
+  if [ "$OPEN" -eq 0 ] && [ "$(jq -r '.state' "$pj")" != "MERGED" ]; then
     echo "cr-thread-recorder: PR #$num is not merged — skipped"; n_skip=$((n_skip + 1)); continue
   fi
-  if ! _outside "$num" "$(jq -r '.headOid' "$pj")" "$ot"; then
+  if [ "$OPEN" -eq 0 ] && ! _outside "$num" "$(jq -r '.headOid' "$pj")" "$ot"; then
     echo "cr-thread-recorder: PR #$num: outside-diff findings may be missing (a read failed or a review body no longer parses)" >&2
     rc_all=3
   fi
-  # The ledger read and the append share one lock, so two recorder runs cannot both miss a row and both add it.
   bf="$WORK/batch-$num.jsonl"
-  with_lock "$LEDGER.lock" _record_pr | sed "s/^/cr-thread-recorder: PR #$num: /" || {
+  with_lock "$LEDGER.lock" _record_pr | sed "s/^/cr-thread-recorder: PR #$num: /"
+  rec_rc=${PIPESTATUS[0]}
+  [ "$rec_rc" -ne 12 ] || { echo "cr-thread-recorder: PR #$num: the Suggestion check could not run - stopping" >&2; exit 2; }
+  [ "$rec_rc" -eq 0 ] || {
     echo "cr-thread-recorder: PR #$num: could not read or append the ledger — re-run to retry" >&2
     n_fail=$((n_fail + 1)); rc_all=3; continue; }
   n_pr=$((n_pr + 1))

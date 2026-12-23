@@ -2,6 +2,58 @@
 
 Review-gate scripts (review rounds, verdict ledger, CR marker).
 
+## Two-call code review
+
+`pr-check-collect.sh` and `pr-check-finish.sh` run the plumbing of `/pr-check` in
+two anchored calls, with your judgment between them:
+
+```bash
+bash "$HIMMEL_REPO/scripts/cr/pr-check-collect.sh"
+bash "$HIMMEL_REPO/scripts/cr/pr-check-finish.sh" --head <sha> --verdicts <file> --suites <file>
+```
+
+Collect prints one packet: the run context, the critic panel's first pass, the
+impacted suites and the thread snapshot. Write your verdicts and suite answers to
+files, then finish records them and clears the review marker only when nothing
+blocks (`--defer` closes a Suggestions-only round, `--defer-to <TICKET>` defers to a
+ticket). Both reject a dirty tree and require a pushed head unless you pass
+`--prepublish`. They run their helpers from the
+`himmel_dir` the `HIMMEL_REPO` anchor's context script chose, the same rule as the runbook.
+
+## Review before pushing
+
+Once the remote default branch contains `pr-check-prepublish.sh`, each full review
+needs a certificate for the branch and commit. Commit your changes and save the
+proposed title and body outside the worktree. Run the following from the repository root.
+
+```bash
+bash "$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh" check --title-file <title> --body-file <body>
+```
+
+Fix any failures. If evidence is required, the check runs the driver through
+`scripts/evidence/verify.py`. A driver the PR adds or edits carries
+`# verify: <class>` and `# mutate: <path>::<text>` (or `<path>:<line>`) header lines, naming a changed
+line whose removal breaks the claim; `--mutate` is retired and exits 2. When
+review is due, collect the findings on the local commit.
+
+```bash
+bash "$HIMMEL_REPO/scripts/cr/pr-check-collect.sh" --prepublish
+```
+
+Adjudicate the findings, write the verdict and suite files, and finish the review.
+
+```bash
+bash "$HIMMEL_REPO/scripts/cr/pr-check-finish.sh" --prepublish --head <sha> --verdicts <file> --suites <file>
+```
+
+Repeat `check` until it passes, then push and open the PR. A later commit needs
+a fresh check. The first run covers impacted suites and suites in each touched
+directory except the root and `scripts/`. Later runs reuse unaffected passes.
+Test-only edits of up to 40 lines can reduce the critic count if no file is
+deleted and the total line count does not shrink. They still require
+a response and the same checks. The push hook verifies the certificate and
+repeats the range and review gates locally.
+
 ## Live review-gate e2e
 
 `scripts/cr/live-gate-e2e.sh` drives one canned PR through the gate against a

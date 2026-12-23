@@ -79,7 +79,7 @@
       "id": "qmd-binary",
       "kind": "dep",
       "scopes": ["project", "user"],
-      "profiles": ["luna", "all"],
+      "profiles": ["core", "luna", "all"],
       "deps": [],
       "probe": { "type": "cmd:has_qmd", "resolver": "scripts/lib/qmd-bin.sh" },
       "install": { "type": "qmd" },
@@ -114,7 +114,7 @@
       "id": "qmd-daemon",
       "kind": "lane",
       "scopes": ["project", "user"],
-      "profiles": ["luna", "all"],
+      "profiles": ["core", "luna", "all"],
       "deps": ["qmd-binary"],
       "probe": { "type": "qmd-daemon" },
       "removable": "full-offboard-only",
@@ -127,7 +127,8 @@
       "profiles": ["luna", "all"],
       "deps": [],
       "probe": { "type": "mcp-registered", "server": "graphify" },
-      "removable": "full-offboard-only",
+      "unwire": { "type": "script", "cmds": ["graphify-bin.sh graphify_unregister_mcp user"] },
+      "removable": "per-item",
       "provenance": { "kinds": ["mcp"] }
     },
     {
@@ -149,7 +150,8 @@
       "deps": [],
       "probe": { "type": "settings-key", "file": ".claude/settings.json", "key": "enabledPlugins", "verifyPluginSet": true },
       "install": { "type": "plugins" },
-      "removable": "full-offboard-only",
+      "unwire": { "type": "settings-strip", "file": "~/.claude/settings.json", "keys": ["/enabledPlugins/lean-skills@himmel", "/enabledPlugins/pstack@himmel", "/enabledPlugins/qmd@himmel", "/enabledPlugins/handover@himmel", "/enabledPlugins/himmel-ops@himmel", "/enabledPlugins/find-docs@himmel", "/enabledPlugins/graphify@himmel", "/enabledPlugins/himmel-guard@himmel", "/extraKnownMarketplaces/himmel"] },
+      "removable": "per-item",
       "offboard": "advise"
     },
     {
@@ -160,8 +162,20 @@
       "deps": [],
       "probe": { "type": "settings-key", "file": ".claude/settings.json", "key": "enabledPlugins.himmel-ops@himmel", "expect": true },
       "install": { "type": "plugins" },
-      "removable": "full-offboard-only",
+      "unwire": { "type": "settings-strip", "file": "~/.claude/settings.json", "keys": ["/enabledPlugins/himmel-ops@himmel"] },
+      "removable": "per-item",
       "offboard": "advise"
+    },
+    {
+      "id": "station-env-keys",
+      "kind": "wiring",
+      "scopes": ["user"],
+      "profiles": ["core", "luna", "all"],
+      "deps": [],
+      "probe": { "type": "file-exists", "path": "scripts/lib/station-env.sh" },
+      "unwire": { "type": "script", "cmds": ["unwire-himmel-repo.sh {userSettings}", "unwire-luna-vault.sh {userSettings}", "unwire-handover-dir.sh {userSettings}"] },
+      "removable": "per-item",
+      "provenance": { "kinds": ["json-key"] }
     },
     {
       "id": "handover-wiring",
@@ -476,6 +490,7 @@
       "scopes": ["user"],
       "profiles": ["luna", "all"],
       "deps": [],
+      "install": { "type": "cadence" },
       "probe": {"type": "cadence-runs", "script": "scripts/luna/graphmap-cadence.sh", "tasks": [{"task": "HIMMEL-GraphMap-Luna", "intervalHours": 168, "okRcs": [0, 4]}, {"task": "HIMMEL-GraphMap-Himmel", "intervalHours": 168, "okRcs": [0, 4]}, {"task": "HIMMEL-GraphMapAst-Luna", "intervalHours": 24}, {"task": "HIMMEL-GraphMapAst-Himmel", "intervalHours": 1}, {"task": "HIMMEL-GraphPublish-Himmel", "intervalHours": 2}, {"task": "HIMMEL-GraphSemantic-Luna", "intervalHours": 2}]},
       "removable": "full-offboard-only",
       "offboard": "advise"
@@ -551,6 +566,16 @@
       "offboard": "advise"
     },
     {
+      "id": "cadence-runs-state-pulse",
+      "kind": "scheduler",
+      "scopes": ["user"],
+      "profiles": ["core", "all"],
+      "deps": [],
+      "probe": {"type": "cadence-runs", "script": "scripts/observability/station-state-pulse.sh", "tasks": [{"task": "HIMMEL-StatePulse", "intervalHours": 0.25}]},
+      "removable": "full-offboard-only",
+      "offboard": "advise"
+    },
+    {
       "id": "luna-sources",
       "kind": "vault",
       "scopes": ["user"],
@@ -621,16 +646,6 @@
       "profiles": ["core", "all"],
       "deps": ["telegram-bridge"],
       "probe": { "type": "distinct-tokens", "envFileA": ".claude/channels/telegram/.env", "tokenKeyA": "TELEGRAM_BOT_TOKEN", "envFileB": ".env", "tokenKeyB": "TELEGRAM_BOT_TOKEN" },
-      "removable": "full-offboard-only",
-      "offboard": "advise"
-    },
-    {
-      "id": "remote-peer",
-      "kind": "lane",
-      "scopes": ["user"],
-      "profiles": ["core", "luna", "all"],
-      "deps": [],
-      "probe": { "type": "remote-peer" },
       "removable": "full-offboard-only",
       "offboard": "advise"
     },

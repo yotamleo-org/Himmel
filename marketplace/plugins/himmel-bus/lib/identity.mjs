@@ -5,20 +5,15 @@ import { randomBytes } from 'node:crypto';
 import { openChainFile, withChainLock } from '../../../../scripts/telegram/bus.ts';
 import * as store from './store.mjs';
 import { canonRole } from './edges.mjs';
-import { legacyNamesOn } from '../../../../scripts/lib/env-alias.mjs';
 
 const NAME = store.SESSION_NAME;
 const ROLES = ['worker', 'chief', 'judge', 'consult'];
 
-// A role as stored or typed -> its current name, or a refusal. `console` is `chief`;
-// the pre-rename `leg` maps to `worker` while the legacy-names switch is on.
 function roleOf(value) {
   const role = canonRole(value);
   if (!ROLES.includes(role)) throw new Error(`invalid role: ${value} (one of ${ROLES.join('|')})`);
   return role;
 }
-// What a record stores for a role. A chief is still stored as `console` until the
-// fleet that reads records has turned over; the reader above accepts both spellings.
 const stored = role => (role === 'chief' ? 'console' : role);
 const UNBOUND = { error: 'identity unbound' };
 
@@ -26,8 +21,6 @@ function checkName(name) {
   if (!NAME.test(name)) throw new Error(`invalid session name: ${name}`);
 }
 
-// {ppid, start, comm} of a pid under an injectable /proc root, or null.
-// comm may contain spaces and parens, so split after the LAST ')'.
 export async function procStat(proc, pid) {
   let text;
   try { text = await readFile(join(proc, String(pid), 'stat'), 'utf8'); }
@@ -38,21 +31,64 @@ export async function procStat(proc, pid) {
   return { comm: text.slice(open + 1, close), ppid: Number(rest[1]), start: rest[19] };
 }
 
-async function isClaude(proc, pid, comm) {
-  if (comm === 'claude') return true;
-  try { return basename(await readlink(join(proc, String(pid), 'exe'))) === 'claude'; } catch { return false; }
+const AGY_CHIEF_HOME = '1a5045050284d6c5bb3f3e1d80827a0b8b7183357b6a28544549bb59804fdbae';
+const MAX_PROCS = 64;
+
+async function kindOf(proc, pid, comm) {
+  let exe = null;
+  try { exe = (await readlink(join(proc, String(pid), 'exe'))).replace(/ \(deleted\)$/, ''); } catch { }
+  const base = exe === null ? '' : basename(exe);
+  if (base === 'agy') return 'agy';
+  if (base === 'claude' || (exe !== null && /\/claude\/versions\//.test(exe))) return 'claude';
+  if (base === '' && comm === 'agy') return 'agy';
+  if (comm === 'claude') return 'claude';
+  return (base || comm) === 't3code' ? 't3code' : 'other';
 }
 
-// Nearest claude ancestor (inclusive) of `pid`: {pid, start}, or null. Nearest,
-// not outermost: the console is an ancestor of every worker it launches.
-export async function nearestClaude(proc, pid) {
-  for (let hops = 0; pid > 1 && hops < 128; hops++) {
-    const st = await procStat(proc, pid);
+async function zeroSplit(proc, pid, file) {
+  try { return (await readFile(join(proc, String(pid), file), 'latin1')).split('\0'); } catch { return null; }
+}
+
+export async function nearestAgent(proc, pid) {
+  const hops = [];
+  let exhausted = false;
+  for (let at = pid; ; ) {
+    const st = await procStat(proc, at);
     if (!st) return null;
-    if (await isClaude(proc, pid, st.comm)) return { pid, start: st.start };
-    pid = st.ppid;
+    hops.push({ pid: at, start: st.start, kind: await kindOf(proc, at, st.comm) });
+    if (at === 1 || st.ppid === 0) break;
+    if (hops.length >= MAX_PROCS) { exhausted = true; break; }
+    at = st.ppid;
   }
-  return null;
+  const claude = hops.find(h => h.kind === 'claude');
+  const o = hops.findLastIndex(h => h.kind === 'agy');
+  if (o < 0) return claude ? { pid: claude.pid, start: claude.start } : null;
+  if (exhausted || hops[o + 1]?.kind !== 't3code') return null;
+  if (hops.slice(o + 1).some(h => h.kind === 'agy' || h.kind === 'claude')) return null;
+  const argv = await zeroSplit(proc, hops[o].pid, 'cmdline');
+  if (!argv || !argv.some((tok, i) => argv[i - 1] === '--gemini-dir' && basename(tok) === AGY_CHIEF_HOME)) return null;
+  const agents = [];
+  for (const h of hops.slice(0, o + 1)) {
+    if (h.kind !== 'agy' && h.kind !== 'claude') continue;
+    const env = await zeroSplit(proc, h.pid, 'environ');
+    if (!env) return null;
+    agents.push({ ...h, marker: env.includes('HIMMEL_CONSOLE=1'), leg: env.some(kv => /^HIMMEL_CONSOLE_LEG=./.test(kv)) });
+  }
+  const outer = agents[agents.length - 1];
+  if (!outer.marker || outer.leg) return null;
+  const below = agents.slice(0, -1);
+  const legClaude = below.find(h => h.kind === 'claude' && h.leg);
+  if (legClaude) return { pid: legClaude.pid, start: legClaude.start };
+  if (below.some(h => h.leg)) return null;
+  return { pid: outer.pid, start: outer.start, harness: 'agy' };
+}
+
+async function refuseAgy(proc, pid, caller) {
+  const st = await procStat(proc, pid);
+  if (!st || await kindOf(proc, pid, st.comm) !== 'agy') return;
+  const found = caller === undefined ? null : await nearestAgent(proc, caller);
+  if (found?.harness === 'agy' && found.pid === pid) return;
+  throw new Error(`process ${pid} is an agy: it binds only from inside its own chief thread`);
 }
 
 const peersDir = root => join(root, 'peers');
@@ -70,7 +106,6 @@ async function readPeer(root, name) {
   } finally { await handle.close(); }
 }
 
-// Writes `data` to a private temp file and returns its path.
 async function temp(root, name, data) {
   const path = join(peersDir(root), `.${name}.${randomBytes(6).toString('hex')}.tmp`);
   const handle = await openChainFile(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL);
@@ -78,13 +113,17 @@ async function temp(root, name, data) {
   return path;
 }
 
+async function replace(root, name, next) {
+  const path = await temp(root, name, { ...next, role: stored(next.role) });
+  try { await rename(path, peerFile(root, name)); } catch (error) { await unlink(path).catch(() => {}); throw error; }
+}
+
 async function update(root, name, change) {
   return withChainLock(registryLock(root), async () => {
     const peer = await readPeer(root, name);
     if (!peer) throw new Error(`unknown session: ${name}`);
     const next = await change(peer);
-    const path = await temp(root, name, { ...next, role: stored(next.role) });
-    try { await rename(path, peerFile(root, name)); } catch (error) { await unlink(path).catch(() => {}); throw error; }
+    await replace(root, name, next);
     return next;
   });
 }
@@ -94,24 +133,15 @@ export async function loadPeers(root) {
   for (const file of await readdir(peersDir(root))) {
     const stem = file.endsWith('.json') ? file.slice(0, -'.json'.length) : '';
     if (!NAME.test(stem)) continue;
-    try { const peer = await readPeer(root, stem); if (peer) peers[stem] = peer; } catch { /* unreadable peer: no edges */ }
+    try { const peer = await readPeer(root, stem); if (peer) peers[stem] = peer; } catch { }
   }
   return peers;
 }
 
-// Names are single-use once bound: the exclusive link() fails if the name ever
-// existed. The one idempotent case is a re-arm after a refused launch
-// an entry that was registered but never bound, with the same
-// role, console, pair and predecessor, is adopted instead of refused - it has
-// no pid, so nothing can resolve to it and re-registering grants nothing new.
-// A bound non-chief entry whose pid is gone is reset to unbound the same way.
-// The chief a session belongs to is stored under `console` (the stored field is not renamed here).
-// `console` is the pre-rename spelling of `chief`: read while the legacy-names switch is on.
 export async function register(root, name, { role: given, chief, console: old, pair, predecessor, proc = '/proc' } = {}) {
   checkName(name);
-  if (old !== undefined && !legacyNamesOn()) throw new Error('--console was renamed to --chief');
-  if (old !== undefined && chief !== undefined && chief !== old) throw new Error('--console and --chief name different chiefs');
-  const owner = chief ?? old;
+  if (old !== undefined) throw new Error('--console was renamed to --chief');
+  const owner = chief;
   const role = roleOf(given);
   if (role !== 'chief' && !owner) throw new Error(`role ${role} needs --chief`);
   for (const other of [owner, pair, predecessor]) if (other !== undefined) checkName(other);
@@ -127,9 +157,6 @@ export async function register(root, name, { role: given, chief, console: old, p
     const kept = held && ['role', 'pair', 'predecessor'].every(key => held[key] === peer[key]);
     const sameChief = held?.console === peer.console;
     if (kept && sameChief && held.pid === undefined) return held;
-    // A relaunch of a non-chief name whose holder is gone takes the name back
-    // unbound, as `rebind` would let any new pid take it. The relaunching chief
-    // may be the stored one or one that succeeds it: a dead worker never adopts.
     if (kept && role !== 'chief' && (sameChief || await succeeds(root, peer.console, held.console))) {
       return reclaim(root, name, peer, proc);
     }
@@ -139,7 +166,6 @@ export async function register(root, name, { role: given, chief, console: old, p
   return peer;
 }
 
-// Under the registry lock: the holder must still be gone, else the name stays its.
 async function reclaim(root, name, peer, proc) {
   return update(root, name, async held => {
     if (held.pid !== undefined && await status(root, name, { proc }) === 'live') {
@@ -154,7 +180,6 @@ async function succeeds(root, next, old) {
   try { await chainTo(root, next, old); return true; } catch { return false; }
 }
 
-// Why a held name is refused, and the way out.
 async function refusal(root, name, held, peer, proc) {
   const head = `name already registered: ${name}`;
   if (!held) return head;
@@ -182,7 +207,6 @@ async function start(proc, pid) {
   return st.start;
 }
 
-// One process identity, one name: refuse a bind that another session already holds.
 async function unclaimed(root, name, pid, begun) {
   for (const [other, p] of Object.entries(await loadPeers(root))) {
     if (other !== name && p.pid === pid && p.start === begun) throw new Error(`process ${pid} is already bound to ${other}`);
@@ -197,8 +221,9 @@ export async function status(root, name, { proc = '/proc' } = {}) {
   return st && st.start === peer.start ? 'live' : 'gone';
 }
 
-export async function bind(root, name, pid, { proc = '/proc' } = {}) {
+export async function bind(root, name, pid, { proc = '/proc', caller } = {}) {
   const begun = await start(proc, pid);
+  await refuseAgy(proc, pid, caller);
   return update(root, name, async peer => {
     if (peer.pid !== undefined) throw new Error(`already bound: ${name}`);
     await unclaimed(root, name, pid, begun);
@@ -206,9 +231,9 @@ export async function bind(root, name, pid, { proc = '/proc' } = {}) {
   });
 }
 
-// A resumed session gets a new claude pid; only when the old one is gone.
-export async function rebind(root, name, pid, { proc = '/proc' } = {}) {
+export async function rebind(root, name, pid, { proc = '/proc', caller } = {}) {
   const begun = await start(proc, pid);
+  await refuseAgy(proc, pid, caller);
   return update(root, name, async peer => {
     if (peer.role === 'chief') throw new Error(`a chief name cannot be rebound: ${name}`);
     if (peer.pid === undefined) throw new Error(`not bound yet (use bind): ${name}`);
@@ -220,7 +245,6 @@ export async function rebind(root, name, pid, { proc = '/proc' } = {}) {
 
 const MAX_HOPS = 64;
 
-// The chief chain from `next` back to `old` through predecessor records, oldest hop first.
 async function chainTo(root, next, old) {
   const target = await readPeer(root, next);
   if (!target) throw new Error(`unknown session: ${next}`);
@@ -237,9 +261,6 @@ async function chainTo(root, next, old) {
   }
 }
 
-// Console X stamps its successor: `next` must be a registered
-// console whose predecessor is X. Stamped once; the same stamp again is a no-op.
-// The caller's identity (X) is proven by the CLI's process ancestry, not here.
 export async function succeed(root, name, next) {
   checkName(next);
   const target = await readPeer(root, next);
@@ -254,6 +275,38 @@ export async function succeed(root, name, next) {
   });
 }
 
+export async function registerAgyChief(root, name, { predecessor, proc = '/proc', pid = process.pid } = {}) {
+  checkName(name);
+  if (/register|bind/i.test(name)) throw new Error(`a chief name cannot hold register or bind: ${name}`);
+  const found = await nearestAgent(proc, pid);
+  if (found?.harness !== 'agy') throw new Error('agy-chief runs only from inside the Antigravity chief thread');
+  const peer = { n: name, role: 'chief', harness: 'agy', launched: new Date().toISOString(), pid: found.pid, start: found.start };
+  if (predecessor !== undefined) peer.predecessor = predecessor;
+  await withChainLock(registryLock(root), async () => {
+    await unclaimed(root, name, found.pid, found.start);
+    let old;
+    if (predecessor !== undefined) {
+      checkName(predecessor);
+      old = await readPeer(root, predecessor);
+      if (!old) throw new Error(`unknown session: ${predecessor}`);
+      if (old.role !== 'chief') throw new Error(`${predecessor} is not a chief`);
+      if (old.harness !== 'agy') throw new Error(`${predecessor} was not registered by agy-chief`);
+      if (old.successor) throw new Error(`${predecessor} already stamped ${old.successor}`);
+      if (await status(root, predecessor, { proc }) === 'live') throw new Error(`${predecessor} is still live`);
+    }
+    if (await readPeer(root, name)) throw new Error(`name already registered: ${name}`);
+    const path = await temp(root, name, { ...peer, role: stored(peer.role) });
+    try { await link(path, peerFile(root, name)); }
+    catch (error) { throw error.code === 'EEXIST' ? new Error(`name already registered: ${name}`) : error; }
+    finally { await unlink(path).catch(() => {}); }
+    if (old) {
+      try { await replace(root, predecessor, { ...old, successor: name }); }
+      catch (error) { await unlink(peerFile(root, name)).catch(() => {}); throw error; }
+    }
+  });
+  return peer;
+}
+
 export async function deliveryTarget(root, peers, from, to, { proc = '/proc' } = {}) {
   if (canonRole(peers[from]?.role) === 'chief' || canonRole(peers[to]?.role) !== 'chief') return to;
   let target = to;
@@ -266,12 +319,6 @@ export async function deliveryTarget(root, peers, from, to, { proc = '/proc' } =
   return target;
 }
 
-// Console succession (spec §8.6): `name` follows `next` only if its old console
-// stamped `next` as its successor (`succeed`), is gone, or sent a record naming
-// `next`. A worker that missed a succession walks `next`'s predecessor records back
-// to its old console: every console on that chain must have stamped its own
-// successor, or be gone or have sent the worker a record naming it; no unstamped
-// console but `next` may be live.
 export async function adopt(root, name, next, { proc = '/proc' } = {}) {
   checkName(next);
   return update(root, name, async peer => {
@@ -294,10 +341,9 @@ export async function adopt(root, name, next, { proc = '/proc' } = {}) {
   });
 }
 
-// Who is the session this process belongs to? {name} or {error}.
 export async function resolveIdentity(root, { proc = '/proc', pid = process.pid } = {}) {
-  const claude = await nearestClaude(proc, pid);
-  if (!claude) return UNBOUND;
-  const matches = Object.entries(await loadPeers(root)).filter(([, p]) => p.pid === claude.pid && p.start === claude.start);
+  const found = await nearestAgent(proc, pid);
+  if (!found) return UNBOUND;
+  const matches = Object.entries(await loadPeers(root)).filter(([, p]) => p.pid === found.pid && p.start === found.start);
   return matches.length === 1 ? { name: matches[0][0] } : UNBOUND;
 }

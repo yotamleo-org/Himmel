@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
-# Pre-commit hook: hand every staged PR-lane path, deletions and rename sources
-# included, to check-pr-lane-isolation.sh. pre-commit itself never passes a
-# deleted file to a hook, so a `files:` filter alone would let a commit on main
-# delete or move a PR-lane file unchecked.
+# Pre-commit hook: hand every staged PR-lane path, deletions and rename sources included, to check-pr-lane-isolation.sh.
+# pre-commit never passes a deleted file to a hook, so a `files:` filter alone would let a commit on main delete a lane file unchecked.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

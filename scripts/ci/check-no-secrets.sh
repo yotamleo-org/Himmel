@@ -23,18 +23,10 @@ if [ ! -d "$scan" ]; then
   exit 0
 fi
 
-# Match ${{ secrets.* }} interpolation only.
-# -r  recursive
-# -n  show line numbers
-# -E  extended regex
-# --include limits to workflow files
 matches=$(grep -rnE '\$\{\{[^}]*secrets\.' \
   --include='*.yml' --include='*.yaml' \
   "$scan" 2>/dev/null || true)
 
-# The allowed interpolations, one line text per file: the SNYK_TOKEN line of snyk-weekly.yml
-# and the SOCKET_DEV_API_KEY line of socket-scan.yml. Any other secret in those files, or
-# either line in any other file, still fails.
 # shellcheck disable=SC2016  # single quotes intentional: a literal interpolation
 allowed=(
   'snyk-weekly.yml|SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}'

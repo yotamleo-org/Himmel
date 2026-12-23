@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2059
 # test-chief-duty-sweep.sh — chief-duty-sweep.sh prints one DUTY line per owed chief
 # action and nothing for a clean fleet: a fixture row per class, a control per class,
 # and the two auto-run acts (the masked-CI rerun, the finding-delta judge spec).
@@ -7,7 +8,10 @@
 #
 # CHIEF_DUTY_SWEEP overrides the script under test.
 # Run: bash scripts/handover/chief-kit/test-chief-duty-sweep.sh
+KP=HIMMEL
+kp=$(printf '%s' "$KP" | tr '[:upper:]' '[:lower:]')
 set -u
+touch_at() { local e=$1; shift; touch -d "@$e" "$@" 2>/dev/null || touch -t "$(date -r "$e" +%Y%m%d%H%M.%S)" "$@"; }
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SWEEP="${CHIEF_DUTY_SWEEP:-$HERE/chief-duty-sweep.sh}"
 OWE="$HERE/owe.sh"
@@ -26,8 +30,10 @@ check() {
     if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (want '$2' got '$3')"; fi
 }
 
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/chief-duty-sweep-test.XXXXXX")" || { echo "mktemp -d failed" >&2; exit 1; }
+WORK="$(mktemp -d "$(cd "${TMPDIR:-$HOME/himmel_tmp}" && pwd -P)/chief-duty-sweep-test.XXXXXX")" || { echo "mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$WORK"' EXIT
+mkdir -p "$WORK/home"
+export HOME="$WORK/home" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH="$WORK/policy.json"
 
 NOW=1800000000
 H1=1111111111111111111111111111111111111111
@@ -49,19 +55,35 @@ cat > "$STUB/delta" <<'EOF'
 printf '%s\n' "$*" >> "$STUB/delta-calls"
 cat "$STUB/delta.out" 2>/dev/null || echo trust
 EOF
-chmod +x "$STUB/bin/gh" "$STUB/seam-gh" "$STUB/delta"
+cat > "$STUB/t3-list" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$STUB/t3-list-calls"
+cat "$STUB/t3-list.out" 2>/dev/null || echo '{"threads":[],"owned":[]}'
+[ ! -f "$STUB/t3-list.rc" ] || exit "$(cat "$STUB/t3-list.rc")"
+[ ! -f "$STUB/t3-list.sleep" ] || sleep 5
+EOF
+chmod +x "$STUB/bin/gh" "$STUB/seam-gh" "$STUB/delta" "$STUB/t3-list"
 export PATH="$STUB/bin:$PATH"
+unset T3_ACP_MCP_NODE T3_ACP_MCP_ENTRYPOINT
+cat > "$STUB/t3-canary" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$STUB/t3-canary-calls"
+exit 1
+EOF
+chmod +x "$STUB/t3-canary"
+: > "$STUB/t3-canary-calls"
+export T3_SEND_BIN="$STUB/t3-canary" CHIEF_DUTY_SWEEP_T3_LIST="$STUB/t3-list"
 
 world() {
     rm -rf "$WORK/w"; mkdir -p "$WORK/w/bucket/verdicts" "$WORK/w/go/.locks/go" "$WORK/w/state" "$WORK/w/mirror"
-    : > "$STUB/gh-calls"; : > "$STUB/delta-calls"; rm -f "$STUB/gh.rc" "$STUB/delta.out"
+    : > "$STUB/gh-calls"; : > "$STUB/delta-calls"; rm -f "$STUB/gh.rc" "$STUB/delta.out" "$STUB/t3-list.rc" "$STUB/t3-list.sleep" "$STUB/t3-list.out" "$STUB/t3-list-calls"
     B="$WORK/w/bucket"
     CHIEF="$B/2026-11-25XX-chief.md"
     printf '# chief\n' > "$CHIEF"
-    DOC1="$B/HIMMEL-9100-N1-thing-2026-11-25.md"
+    DOC1="$B/$KP-9100-N1-thing-2026-11-25.md"
     set_tail "- 10:00 LIVE — working"
     set_lane t3
-    printf '[{"number":101,"headRefName":"feat/himmel-9100-thing","headRefOid":"%s","isDraft":false,"isCrossRepository":false,"baseRefName":"main"}]\n' "$H1" > "$WORK/w/prs.json"
+    printf '[{"number":101,"headRefName":"feat/'"$kp"'-9100-thing","headRefOid":"%s","isDraft":false,"isCrossRepository":false,"baseRefName":"main"}]\n' "$H1" > "$WORK/w/prs.json"
     printf '[{"id":11,"name":"CI","event":"pull_request","status":"completed","conclusion":"success","created_at":"2026-11-25T09:00:00Z","head_sha":"%s","run_attempt":1}]\n' "$H1" > "$WORK/w/runs.json"
     printf '# source mirror_age_min=1\n' > "$WORK/w/dispositions.txt"
     notes_rows
@@ -69,16 +91,16 @@ world() {
 notes_rows() {
     { [ "$#" -eq 0 ] || printf '%s\n' "$@"; printf '# open-notes: complete n=%s unverified=0 merge_hidden=0 mirror_cursor_age_min=0\n' "$#"; } > "$WORK/w/notes.txt"
 }
-set_tail() { printf '# HIMMEL-9100 — worker N1\n\n## Results (newest at the bottom)\n%s\n' "$1" > "$DOC1"; }
-set_lane() { printf '{"schema":1,"legs":[{"doc":"%s","label":"N1","lane":"%s"}]}\n' "$DOC1" "$1" > "$WORK/w/fleet.json"; }
+set_tail() { printf '# '"$KP"'-9100 — worker N1\n\n## Results (newest at the bottom)\n%s\n' "$1" > "$DOC1"; }
+set_lane() { printf '{"schema":1,"workers":[{"doc":"%s","label":"N1","lane":"%s"}]}\n' "$DOC1" "$1" > "$WORK/w/fleet.json"; }
 
 sweep_env() {
     local rlog="${REFUSALS_AT:-$WORK/w/refusals.jsonl}"
     [ "$rlog" != default ] || rlog=""
-    HIMMEL_GUARD_REFUSALS_LOG="$rlog" CHIEF_DUTY_STALL_SECS="${STALL_SECS:-3600}" CHIEF_DUTY_SWEEP_NOW="${SWEEP_AT:-$NOW}" CHIEF_DUTY_SWEEP_PRS="$WORK/w/prs.json" CHIEF_DUTY_SWEEP_RUNS="$WORK/w/runs.json" \
+    USER_SLUG=u HIMMEL_GUARD_REFUSALS_LOG="$rlog" CHIEF_DUTY_STALL_SECS="${STALL_SECS:-3600}" CHIEF_DUTY_SWEEP_NOW="${SWEEP_AT:-$NOW}" CHIEF_DUTY_SWEEP_PRS="$WORK/w/prs.json" CHIEF_DUTY_SWEEP_RUNS="$WORK/w/runs.json" \
         CHIEF_DUTY_SWEEP_GO_ROOT="$WORK/w/go" CHIEF_DUTY_SWEEP_MIRROR="$WORK/w/mirror" \
         CHIEF_DUTY_SWEEP_DISPOSITIONS="$WORK/w/dispositions.txt" CHIEF_DUTY_SWEEP_RESUME_NOTES="$WORK/w/notes.txt" CHIEF_DUTY_SWEEP_GH="$STUB/seam-gh" \
-        CHIEF_DUTY_SWEEP_DELTA="$STUB/delta" TICK_STATE_DIR="$WORK/w/state" CANCEL_RUNS_PACE_STATE="$WORK/w/pace" \
+        CHIEF_DUTY_SWEEP_DELTA="$STUB/delta" CHIEF_DUTY_SWEEP_T3_LIST="$STUB/t3-list" TICK_STATE_DIR="$WORK/w/state" CANCEL_RUNS_PACE_STATE="$WORK/w/pace" \
         bash "$SWEEP" --doc "$CHIEF" --workers-from "$WORK/w/fleet.json" --bucket "$B"
 }
 sweep() {
@@ -108,14 +130,14 @@ sweep
 hasnt "go-owed: a READY at a head the PR no longer has is not listed" "go-owed" "$OUT"
 
 world; set_tail "- 10:05 READY 101 $H1 GREEN"
-touch -d "@$((NOW - 660))" "$WORK/w/go/.locks/go/101.$H1"
+touch_at "$((NOW - 660))" "$WORK/w/go/.locks/go/101.$H1"
 sweep
 has "merge-owed: t3 lane, GO file 11 min old" "DUTY merge-owed 101@$H7_1 :: " "$OUT"
 hasnt "merge-owed: and no go-owed beside it" "go-owed" "$OUT"
-touch -d "@$((NOW - 540))" "$WORK/w/go/.locks/go/101.$H1"
+touch_at "$((NOW - 540))" "$WORK/w/go/.locks/go/101.$H1"
 sweep
 hasnt "merge-owed: GO file 9 min old waits" "merge-owed" "$OUT"
-touch -d "@$((NOW - 660))" "$WORK/w/go/.locks/go/101.$H1"; set_lane native
+touch_at "$((NOW - 660))" "$WORK/w/go/.locks/go/101.$H1"; set_lane native
 sweep
 hasnt "merge-owed: a native worker merges itself" "merge-owed" "$OUT"
 
@@ -220,21 +242,21 @@ world; chmod 000 "$DOC1"
 sweep
 chmod 644 "$DOC1"
 if [ "$(id -u)" = 0 ]; then pass "an unreadable worker doc is named (skipped as root)"; else has "an unreadable worker doc is named" "DUTY? worker N1 unread" "$OUT"; fi
-world; printf '{"schema":1,"legs":[42]}\n' > "$WORK/w/fleet.json"
+world; printf '{"schema":1,"workers":[42]}\n' > "$WORK/w/fleet.json"
 sweep
 has "a leg that is not an object is named" "DUTY? fleet unread" "$OUT"
-world; printf '{"schema":1,"legs":[]}\n' > "$WORK/w/fleet.json"; printf '[]\n' > "$WORK/w/prs.json"
+world; printf '{"schema":1,"workers":[]}\n' > "$WORK/w/fleet.json"; printf '[]\n' > "$WORK/w/prs.json"
 sweep
 check "an empty legs array is a clean fleet" "" "$OUT"
 world; : > "$WORK/w/prs.json"
 sweep
 has "a zero-byte PR list is named" "DUTY? prs unread" "$OUT"
 world
-printf '# HIMMEL-9100 — worker N1\n\n## Notes\n- BLOCKED — an example quoted from the brief\n\n## Results (newest at the bottom)\n- 10:00 LIVE — working\n' > "$DOC1"
+printf '# '"$KP"'-9100 — worker N1\n\n## Notes\n- BLOCKED — an example quoted from the brief\n\n## Results (newest at the bottom)\n- 10:00 LIVE — working\n' > "$DOC1"
 sweep
 hasnt "a marker above the Results section is not read" "answer-owed" "$OUT"
 world; mkdir -p "$B/a b"; DOC1="$B/a b/doc.md"; set_tail "- 10:05 READY 101 $H1 GREEN"; set_lane t3
-touch -d "@$((NOW - 660))" "$WORK/w/go/.locks/go/101.$H1"
+touch_at "$((NOW - 660))" "$WORK/w/go/.locks/go/101.$H1"
 sweep
 has "a path with a space is quoted in the printed merge command" "--worker-doc $B/a\\ b/doc.md " "$OUT"
 world; masked_runs success cancelled 1
@@ -250,7 +272,7 @@ verdict() {
     printf '# VERDICT %s - judge\n\n## Verdict\n\n**%s** for head `%s`\n\npr: %s\n' "$1" "$4" "$3" "$2" > "$B/verdicts/$1/judge.md"
 }
 world; set_tail "- 10:05 READY 101 $H1 GREEN"
-printf '[{"number":101,"headRefName":"feat/himmel-9100-thing","headRefOid":"%s","isDraft":false,"isCrossRepository":false,"baseRefName":"main"}]\n' "$H1" > "$WORK/w/prs.json"
+printf '[{"number":101,"headRefName":"feat/'"$kp"'-9100-thing","headRefOid":"%s","isDraft":false,"isCrossRepository":false,"baseRefName":"main"}]\n' "$H1" > "$WORK/w/prs.json"
 verdict j101a 101 "$H2" GO
 printf 'finding\n' > "$STUB/delta.out"
 sweep
@@ -258,15 +280,38 @@ has "judge-owed: a verdict at an older head, delta finding" "DUTY judge-owed 101
 SPEC="$WORK/w/state/chief-duty-judge/101-$H7_1.json"
 if [ -s "$SPEC" ]; then pass "judge-owed: spec written"; else fail "judge-owed: spec written ($SPEC)"; fi
 has "judge-owed: the next names gen-judge-brief" "gen-judge-brief.py" "$OUT"
-GEN_JUDGE_BRIEF_GH=/bin/false HANDOVER_DIR="$WORK/w/handovers" USER_SLUG=u python3 -I "$JUDGE" "$SPEC" --chief test-chief --dispatch-json >"$WORK/w/spec.out" 2>"$WORK/w/spec.err"
+GEN_HD="$WORK/w/handovers"; mkdir -p "$GEN_HD"
+case "$GEN_HD" in "$WORK"/*) pass "sandbox: the handover root the generator gets lies under this suite's work dir" ;;
+    *) fail "sandbox: $GEN_HD escapes $WORK; a dispatch would mark the real bucket"; exit 1 ;; esac
+GEN_JUDGE_BRIEF_GH=/bin/false HANDOVER_DIR="$GEN_HD" USER_SLUG=u python3 -I "$JUDGE" "$SPEC" --chief test-chief --dispatch-json >"$WORK/w/spec.out" 2>"$WORK/w/spec.err"
 check "judge-owed: gen-judge-brief accepts the spec" 0 "$?"
-touch -d '2 hours ago' "$SPEC"
+touch_at "$(( $(date +%s) - 7200 ))" "$SPEC"
 sum1=$(sha256sum "$SPEC" | cut -d' ' -f1)
-mt1=$(stat -c %Y "$SPEC")  # gnu-ok: Linux-only kit
+mt1=$(stat -c %Y "$SPEC" 2>/dev/null || stat -f %m "$SPEC")
 sweep
 check "judge-owed: spec content never rewritten" "$sum1" "$(sha256sum "$SPEC" | cut -d' ' -f1)"
-check "judge-owed: spec file never replaced" "$mt1" "$(stat -c %Y "$SPEC")"  # gnu-ok: Linux-only kit
+check "judge-owed: spec file never replaced" "$mt1" "$(stat -c %Y "$SPEC" 2>/dev/null || stat -f %m "$SPEC")"
 has "judge-owed: the classifier reads the selected verdict file" "--verdict-file $B/verdicts/j101a/judge.md $H2 $H1" "$(cat "$STUB/delta-calls")"
+has "judge-owed: the finding item carries the router's J2 answer and its ROUTE line" "(router: J2 sonnet high, ROUTE: judge re-judge finding $H1)" "$OUT"
+printf 'trust\n' > "$STUB/delta.out"; rm -rf "$WORK/w/state/chief-duty-judge"
+sweep
+has "judge-owed: the trust item carries the router's J0 answer and its ROUTE line" "(router: J0 opus high, ROUTE: judge re-judge trust $H1)" "$OUT"
+RROOT="$(cd "$HERE/../../.." && pwd)"
+FK="$WORK/fk-router"
+mkdir -p "$FK/scripts/handover/chief-kit" "$FK/scripts/lanes"
+for f in "$RROOT"/scripts/*; do b="$(basename "$f")"; case "$b" in lanes | handover) ;; *) ln -s "$f" "$FK/scripts/$b" ;; esac; done
+for f in "$RROOT"/scripts/handover/*; do b="$(basename "$f")"; [ "$b" = chief-kit ] || ln -s "$f" "$FK/scripts/handover/$b"; done
+for f in "$RROOT"/scripts/handover/chief-kit/*; do ln -s "$f" "$FK/scripts/handover/chief-kit/$(basename "$f")"; done
+for f in "$RROOT"/scripts/lanes/*; do b="$(basename "$f")"; [ "$b" = route.mjs ] || ln -s "$f" "$FK/scripts/lanes/$b"; done
+for f in "$RROOT"/* "$RROOT"/.claude; do b="$(basename "$f")"; [ "$b" = scripts ] || [ -e "$FK/$b" ] || ln -s "$f" "$FK/$b"; done
+printf 'process.stderr.write("router down\\n"); process.exit(3);\n' > "$FK/scripts/lanes/route.mjs"
+rm -rf "$WORK/w/state/chief-duty-judge"
+SWEEP_REAL="$SWEEP"; SWEEP="$FK/scripts/handover/chief-kit/chief-duty-sweep.sh"
+sweep
+SWEEP="$SWEEP_REAL"
+has "judge-owed: a failing router leaves a judge-owed item that says the router refused" "the router refused the judge ask" "$OUT"
+hasnt "judge-owed: a failing router names no dispatch command" "gen-judge-brief.py" "$OUT"
+check "judge-owed: a failing router writes no spec" "" "$(ls "$WORK/w/state/chief-duty-judge" 2>/dev/null)"
 printf 'none\n' > "$STUB/delta.out"; rm -rf "$WORK/w/state/chief-duty-judge"
 sweep
 hasnt "judge-owed: delta none needs no judge" "judge-owed" "$OUT"
@@ -286,7 +331,7 @@ noop_record() {
 }
 world; set_tail "- 10:05 READY 101 $H1 GREEN"
 verdict j101a 101 "$H2" GO
-touch -d '2 hours ago' "$B/verdicts/j101a/judge.md"
+touch_at "$(( $(date +%s) - 7200 ))" "$B/verdicts/j101a/judge.md"
 noop_record j101n "$H2"
 printf 'finding\n' > "$STUB/delta.out"
 sweep
@@ -303,190 +348,228 @@ ticket() {
     printf -- '---\nkey: "%s"\nstatus: "%s"\nlabels: %s\nfixVersions: ["v1.1.3"]\n---\n# %s\n' "$1" "$3" "$2" "$1" > "$WORK/w/mirror/$1.md"
 }
 world
-ticket HIMMEL-9201 '["operator-directed","phase:sliced"]' "To Do"
-ticket HIMMEL-9202 '["operator-directed"]' "To Do"
-ticket HIMMEL-9203 '["phase:sliced"]' "To Do"
-ticket HIMMEL-9204 '["operator-directed"]' "In Progress"
-printf '# disposition HIMMEL-9201 listed LOCAL tier 2\n# disposition HIMMEL-9202 owned by N3\n# disposition HIMMEL-9203 listed LOCAL tier 3\n# disposition HIMMEL-9204 listed LOCAL tier 2\n' > "$WORK/w/dispositions.txt"
+ticket $KP-9201 '["operator-directed","phase:sliced"]' "To Do"
+ticket $KP-9202 '["operator-directed"]' "To Do"
+ticket $KP-9203 '["phase:sliced"]' "To Do"
+ticket $KP-9204 '["operator-directed"]' "In Progress"
+printf '# disposition '"$KP"'-9201 listed LOCAL tier 2\n# disposition '"$KP"'-9202 owned by N3\n# disposition '"$KP"'-9203 listed LOCAL tier 3\n# disposition '"$KP"'-9204 listed LOCAL tier 2\n' > "$WORK/w/dispositions.txt"
 sweep
-has "dispatch-owed: operator-directed To Do, listed" "DUTY dispatch-owed HIMMEL-9201 :: " "$OUT"
-hasnt "dispatch-owed: an owned ticket is not owed" "HIMMEL-9202" "$OUT"
-hasnt "dispatch-owed: no operator-directed label" "HIMMEL-9203" "$OUT"
-hasnt "dispatch-owed: not To Do" "HIMMEL-9204" "$OUT"
+has "dispatch-owed: operator-directed To Do, listed" "DUTY dispatch-owed $KP-9201 :: " "$OUT"
+hasnt "dispatch-owed: an owned ticket is not owed" "$KP-9202" "$OUT"
+hasnt "dispatch-owed: no operator-directed label" "$KP-9203" "$OUT"
+hasnt "dispatch-owed: not To Do" "$KP-9204" "$OUT"
 hasnt "dispatch-owed: a healthy read prints no pool-unread line" "pool unread" "$OUT"
-printf '# open PRs unknown (the PR list failed)\n# disposition HIMMEL-9201 listed LOCAL tier 2\n' > "$WORK/w/dispositions.txt"
+printf '# open PRs unknown (the PR list failed)\n# disposition '"$KP"'-9201 listed LOCAL tier 2\n' > "$WORK/w/dispositions.txt"
 sweep
 has "dispatch-owed: open PRs unknown reads as pool unread" "DUTY? pool unread" "$OUT"
 hasnt "dispatch-owed: open PRs unknown lists no ticket" "dispatch-owed" "$OUT"
-printf '# core-check failed: the classifier could not run\n# disposition HIMMEL-9201 listed LOCAL tier 2\n' > "$WORK/w/dispositions.txt"
+printf '# core-check failed: the classifier could not run\n# disposition '"$KP"'-9201 listed LOCAL tier 2\n' > "$WORK/w/dispositions.txt"
 sweep
 has "dispatch-owed: core-check failed reads as pool unread" "DUTY? pool unread" "$OUT"
 hasnt "dispatch-owed: core-check failed lists no ticket" "dispatch-owed" "$OUT"
-printf '# disposition HIMMEL-9201 listed LOCAL tier 2\n' > "$WORK/w/dispositions.txt"
-touch -d '31 minutes ago' "$WORK/w/dispositions.txt"
+printf '# disposition '"$KP"'-9201 listed LOCAL tier 2\n' > "$WORK/w/dispositions.txt"
+touch_at "$(( $(date +%s) - 1860 ))" "$WORK/w/dispositions.txt"
 sweep
 has "dispatch-owed: a copy older than 1800 s reads as pool unread" "DUTY? pool unread" "$OUT"
 hasnt "dispatch-owed: a stale copy lists no ticket" "dispatch-owed" "$OUT"
-touch -d '29 minutes ago' "$WORK/w/dispositions.txt"
+touch_at "$(( $(date +%s) - 1740 ))" "$WORK/w/dispositions.txt"
 sweep
-has "dispatch-owed: a copy under 1800 s is judged" "DUTY dispatch-owed HIMMEL-9201 :: " "$OUT"
+has "dispatch-owed: a copy under 1800 s is judged" "DUTY dispatch-owed $KP-9201 :: " "$OUT"
+
+t3_world() {
+    world
+    ticket $KP-9211 '["operator-directed"]' "To Do"
+    ticket $KP-9212 '["operator-directed"]' "To Do"
+    ticket $KP-9213 '["operator-directed"]' "To Do"
+    printf '# disposition '"$KP"'-9211 listed LOCAL tier 2\n# disposition '"$KP"'-9212 listed LOCAL tier 2\n# disposition '"$KP"'-9213 listed LOCAL tier 2\n' > "$WORK/w/dispositions.txt"
+    printf '{"schema":1,"workers":[{"doc":"%s/%s-9211-N5-t3-a-2026-11-25.md","label":"N5","lane":"t3","t3_thread":"live1"},{"doc":"%s/%s-9212-N6-t3-b-2026-11-25.md","label":"N6","lane":"t3","t3_thread":"dead1"}]}\n' "$B" "$KP" "$B" "$KP" > "$WORK/w/fleet.json"
+    printf '{"threads":[{"threadId":"live1","state":"waiting"},{"threadId":"dead1","state":"settled"}],"owned":[]}\n' > "$STUB/t3-list.out"
+}
+t3_world
+sweep
+hasnt "dispatch-owed: a key owned by a live T3 thread is not listed" "dispatch-owed $KP-9211" "$OUT"
+has "dispatch-owed: a key whose T3 owner settled is still listed" "DUTY dispatch-owed $KP-9212 :: " "$OUT"
+has "dispatch-owed: a key with no T3 row is still listed" "DUTY dispatch-owed $KP-9213 :: " "$OUT"
+check "dispatch-owed: the thread list is read without the process walk" "--no-procs" "$(cat "$STUB/t3-list-calls")"
+printf '{"threads":[{"threadId":"live1","state":"running"}],"owned":[]}\n' > "$STUB/t3-list.out"
+sweep
+has "dispatch-owed: a key whose T3 thread left the list is still listed" "DUTY dispatch-owed $KP-9212 :: " "$OUT"
+hasnt "dispatch-owed: a running T3 thread owns its key" "dispatch-owed $KP-9211" "$OUT"
+printf '{"threads":[{"threadId":"live1"}],"owned":[]}\n' > "$STUB/t3-list.out"
+sweep
+has "dispatch-owed: a thread with no state proves no owner, so the key is listed" "DUTY dispatch-owed $KP-9211 :: " "$OUT"
+printf '{"threads":[{"threadId":"live1","state":"waiting"}],"owned":[]}\n{bad\n' > "$STUB/t3-list.out"
+sweep
+has "dispatch-owed: a thread list that is partly unparseable proves no owner, so the key is listed" "DUTY dispatch-owed $KP-9211 :: " "$OUT"
+printf '{"threads":{"x":{"threadId":"live1","state":"waiting"}},"owned":[]}\n' > "$STUB/t3-list.out"
+sweep
+has "dispatch-owed: a thread list whose threads is not an array proves no owner, so the key is listed" "DUTY dispatch-owed $KP-9211 :: " "$OUT"
+printf '{"threads":[{"threadId":"live1","state":"waiting"}],"owned":[]}\n' > "$STUB/t3-list.out"
+printf '2\n' > "$STUB/t3-list.rc"
+sweep
+has "dispatch-owed: a failed thread list command proves no owner even when it printed a live owner, so the key is listed" "DUTY dispatch-owed $KP-9211 :: " "$OUT"
+t3_world
+printf '{"schema":1,"workers":[{"doc":"%s/%s-9211-N5-t3-a-2026-11-25.md","label":"N5","lane":"t3","t3_thread":"pending"}]}\n' "$B" "$KP" > "$WORK/w/fleet.json"
+sweep
+has "dispatch-owed: a pending T3 row owns nothing yet" "DUTY dispatch-owed $KP-9211 :: " "$OUT"
+check "dispatch-owed: no bound t3 row, no thread list call" "" "$(cat "$STUB/t3-list-calls" 2>/dev/null)"
 
 ru_world() {
     world
-    RN="$B/HIMMEL-9301-N9-thing-RESUME.md"; printf '# resume\n' > "$RN"
-    notes_rows "NOTE	HIMMEL-9301	$RN	2027-01-12T08:00:00Z	status=To Do	orig=-"
+    RN="$B/${KP}-9301-N9-thing-RESUME.md"; printf '# resume\n' > "$RN"
+    notes_rows "NOTE	${KP}-9301	$RN	2027-01-12T08:00:00Z	status=To Do	orig=-"
 }
 ru_live() { printf '# chief\n\n## Live state\n\n%s\n\n## Results\n' "$1" > "$CHIEF"; }
 ru_world
 sweep
-has "resume-unowned: a RESUME doc with no wake raises the duty, naming key, doc and age" "DUTY resume-unowned HIMMEL-9301 $RN 3d :: " "$OUT"
+has "resume-unowned: a RESUME doc with no wake raises the duty, naming key, doc and age" "DUTY resume-unowned ${KP}-9301 $RN 3d :: " "$OUT"
 has "resume-unowned: the row says no pool-disposition line carries a wake" "no pool-disposition line with a wake" "$OUT"
-ru_live "queue: HIMMEL-9301 HELD wake=pr:555 resume=$RN"
+ru_live "queue: ${KP}-9301 HELD wake=pr:555 resume=$RN"
 sweep
-has "resume-unowned: a wake only in the free-text queue line is not read" "DUTY resume-unowned HIMMEL-9301 " "$OUT"
-ru_live "pool-disposition: HIMMEL-9301 hold waits on PR 555 wake=pr:555"
+has "resume-unowned: a wake only in the free-text queue line is not read" "DUTY resume-unowned ${KP}-9301 " "$OUT"
+ru_live "pool-disposition: ${KP}-9301 hold waits on PR 555 wake=pr:555"
 sweep
 hasnt "resume-unowned: a pool-disposition line with wake=pr:<n> clears it" "resume-unowned" "$OUT"
-ru_live "pool-disposition: HIMMEL-9301 hold after HIMMEL-9400 wake=done:HIMMEL-9400"
+ru_live "pool-disposition: ${KP}-9301 hold after ${KP}-9400 wake=done:${KP}-9400"
 sweep
-has "resume-unowned: wake=done:<KEY> on a key with no live owner holds nothing" "wake=done:HIMMEL-9400 has no live owner" "$OUT"
-ru_live "pool-disposition: HIMMEL-9301 hold after HIMMEL-9100 wake=done:HIMMEL-9100"
+has "resume-unowned: wake=done:<KEY> on a key with no live owner holds nothing" "wake=done:${KP}-9400 has no live owner" "$OUT"
+ru_live "pool-disposition: ${KP}-9301 hold after ${KP}-9100 wake=done:${KP}-9100"
 printf '[]\n' > "$WORK/w/prs.json"
 sweep
 hasnt "resume-unowned: wake=done:<KEY> on a key a live worker holds clears it" "resume-unowned" "$OUT"
-ru_live "pool-disposition: HIMMEL-9301 hold after HIMMEL-9302 wake=done:HIMMEL-9302"
-printf '[{"number":102,"headRefName":"fix/himmel-9302-x","headRefOid":"%s","isDraft":false,"isCrossRepository":false,"baseRefName":"main"}]\n' "$H2" > "$WORK/w/prs.json"
+ru_live "pool-disposition: ${KP}-9301 hold after ${KP}-9302 wake=done:${KP}-9302"
+printf '[{"number":102,"headRefName":"fix/'"$kp"'-9302-x","headRefOid":"%s","isDraft":false,"isCrossRepository":false,"baseRefName":"main"}]\n' "$H2" > "$WORK/w/prs.json"
 sweep
 hasnt "resume-unowned: wake=done:<KEY> on a key an open PR holds clears it" "resume-unowned" "$OUT"
-ru_live "pool-disposition: HIMMEL-9301 hold until itself is done wake=done:HIMMEL-9301"
+ru_live "pool-disposition: ${KP}-9301 hold until itself is done wake=done:${KP}-9301"
 sweep
-has "resume-unowned: a wake on the ticket's own key still raises the duty" "DUTY resume-unowned HIMMEL-9301 " "$OUT"
-has "resume-unowned: a self-wait is named stale with its fix" "wake=done:HIMMEL-9301 is stale: it waits on its own ticket; name what it waits on, or use wake=chief:<what> when only the chief can act" "$OUT"
+has "resume-unowned: a wake on the ticket's own key still raises the duty" "DUTY resume-unowned $KP-9301 " "$OUT"
+has "resume-unowned: a self-wait is named stale with its fix" "wake=done:$KP-9301 is stale: it waits on its own ticket; name what it waits on, or use wake=chief:<what> when only the chief can act" "$OUT"
 hasnt "resume-unowned: a self-wait is not read as no live owner" "has no live owner" "$OUT"
-ru_live "pool-disposition: HIMMEL-9301 wake=pr:555"
+ru_live "pool-disposition: $KP-9301 wake=pr:555"
 sweep
 has "resume-unowned: a line with no disposition verb is not a wake" "has no slice|close|question|hold|park verb" "$OUT"
-ru_live "pool-disposition: HIMMEL-9301 hold until the worker ends wake=done:N92002"
+ru_live "pool-disposition: ${KP}-9301 hold until the worker ends wake=done:N92002"
 sweep
-has "resume-unowned: a wake on a worker in no manifest is reported stale" "DUTY resume-unowned HIMMEL-9301 " "$OUT"
+has "resume-unowned: a wake on a worker in no manifest is reported stale" "DUTY resume-unowned ${KP}-9301 " "$OUT"
 has "resume-unowned: the stale wake is named" "wake=done:N92002 is stale: no worker N92002 in the fleet manifest" "$OUT"
-ru_live "pool-disposition: HIMMEL-9301 hold until N1 ends wake=done:N1"
+ru_live "pool-disposition: ${KP}-9301 hold until N1 ends wake=done:N1"
 sweep
 has "resume-unowned: done: on a live worker label is not the grammar" "wake=done:N1 is not a wake: done: takes a ticket key" "$OUT"
-ru_live "pool-disposition: HIMMEL-9301 park until february wake=date:2027-02-01"
+ru_live "pool-disposition: ${KP}-9301 park until february wake=date:2027-02-01"
 sweep
 has "resume-unowned: a date wake holds nothing" "wake=date:2027-02-01 holds nothing" "$OUT"
-ru_live "pool-disposition: HIMMEL-9301 park waits on a file wake=file:/x/y"
+ru_live "pool-disposition: ${KP}-9301 park waits on a file wake=file:/x/y"
 sweep
-has "resume-unowned: a file wake still raises the duty" "DUTY resume-unowned HIMMEL-9301 " "$OUT"
+has "resume-unowned: a file wake still raises the duty" "DUTY resume-unowned ${KP}-9301 " "$OUT"
 has "resume-unowned: a file wake still holds nothing" "wake=file:/x/y holds nothing" "$OUT"
 hasnt "resume-unowned: a file wake prints no waits row" "NOTE resume-waits" "$OUT"
-ru_live "pool-disposition: HIMMEL-9301 hold finished, proof owed wake=proof:HIMMEL-9301"
+ru_live "pool-disposition: ${KP}-9301 hold finished, proof owed wake=proof:${KP}-9301"
 sweep
 hasnt "resume-unowned: wake=proof:<KEY> owns the note" "DUTY resume-unowned" "$OUT"
-has "resume-unowned: wake=proof:<KEY> prints its own non-blocking row" "NOTE resume-waits HIMMEL-9301 $RN 3d :: " "$OUT"
-has "resume-unowned: the proof row names the event" "waits on proof:HIMMEL-9301" "$OUT"
-ru_live "pool-disposition: HIMMEL-9301 hold finished, proof owed on another ticket wake=proof:HIMMEL-9500"
+has "resume-unowned: wake=proof:<KEY> prints its own non-blocking row" "NOTE resume-waits ${KP}-9301 $RN 3d :: " "$OUT"
+has "resume-unowned: the proof row names the event" "waits on proof:${KP}-9301" "$OUT"
+ru_live "pool-disposition: ${KP}-9301 hold finished, proof owed on another ticket wake=proof:${KP}-9500"
 sweep
 hasnt "resume-unowned: wake=proof:<KEY> on another key owns the note" "DUTY resume-unowned" "$OUT"
-has "resume-unowned: the proof row names the other key" "waits on proof:HIMMEL-9500" "$OUT"
-ru_live "pool-disposition: HIMMEL-9301 hold waits on the operator wake=operator"
+has "resume-unowned: the proof row names the other key" "waits on proof:${KP}-9500" "$OUT"
+ru_live "pool-disposition: ${KP}-9301 hold waits on the operator wake=operator"
 sweep
 hasnt "resume-unowned: wake=operator owns the note" "DUTY resume-unowned" "$OUT"
-has "resume-unowned: wake=operator prints its own non-blocking row" "NOTE resume-waits HIMMEL-9301 $RN 3d :: " "$OUT"
+has "resume-unowned: wake=operator prints its own non-blocking row" "NOTE resume-waits ${KP}-9301 $RN 3d :: " "$OUT"
 has "resume-unowned: the operator row names the event" "waits on operator" "$OUT"
-ru_live "pool-disposition: HIMMEL-9301 hold waits on a release wake=upstream:skillspector-release"
+ru_live "pool-disposition: ${KP}-9301 hold waits on a release wake=upstream:skillspector-release"
 sweep
 hasnt "resume-unowned: wake=upstream:<what> owns the note" "DUTY resume-unowned" "$OUT"
-has "resume-unowned: wake=upstream:<what> prints its own non-blocking row" "NOTE resume-waits HIMMEL-9301 $RN 3d :: " "$OUT"
+has "resume-unowned: wake=upstream:<what> prints its own non-blocking row" "NOTE resume-waits ${KP}-9301 $RN 3d :: " "$OUT"
 has "resume-unowned: the upstream row names the event" "waits on upstream:skillspector-release" "$OUT"
-ru_live "pool-disposition: HIMMEL-9301 hold the chief must rule wake=chief:rule-the-slice"
+ru_live "pool-disposition: $KP-9301 hold the chief must rule wake=chief:rule-the-slice"
 sweep
 hasnt "resume-unowned: wake=chief:<what> owns the note" "DUTY resume-unowned" "$OUT"
-has "resume-unowned: wake=chief:<what> prints its own non-blocking row" "NOTE resume-waits HIMMEL-9301 $RN 3d :: " "$OUT"
+has "resume-unowned: wake=chief:<what> prints its own non-blocking row" "NOTE resume-waits $KP-9301 $RN 3d :: " "$OUT"
 has "resume-unowned: the chief row names the chief action" "waits on chief:rule-the-slice" "$OUT"
 has "resume-unowned: the chief row says the chief acts" "the chief does it" "$OUT"
 check "resume-unowned: a chief wake prints one row" "1" "$(printf '%s\n' "$OUT" | grep -c '^NOTE resume-waits ')"
-ru_live "pool-disposition: HIMMEL-9301 hold the chief must rule wake=chief:rule-the-slice"
-notes_rows "NOTE	HIMMEL-9301	$RN	2027-01-12T08:00:00Z	status=To Do	orig=-"
+ru_live "pool-disposition: $KP-9301 hold the chief must rule wake=chief:rule-the-slice"
+notes_rows "NOTE	$KP-9301	$RN	2027-01-12T08:00:00Z	status=To Do	orig=-"
 RO_OUT="$(CHIEF_DUTY_SWEEP_NOW="$NOW" CHIEF_DUTY_SWEEP_PRS="$WORK/w/prs.json" TICK_STATE_DIR="$WORK/w/state" bash "$SWEEP" --resume-only --doc "$CHIEF" --workers-from "$WORK/w/fleet.json" --notes "$WORK/w/notes.txt" 2>&1)"; RO_RC=$?
 check "resume-unowned: --resume-only with a chief wake exits 0" 0 "$RO_RC"
 check "resume-unowned: --resume-only with a chief wake leaves chief.sh's filter no row" "0" "$(printf '%s\n' "$RO_OUT" | awk '/^DUTY resume-unowned /' | grep -c .)"
 check "resume-unowned: --resume-only with a chief wake still prints the waits row" "1" "$(printf '%s\n' "$RO_OUT" | grep -c '^NOTE resume-waits .*waits on chief:rule-the-slice')"
-ru_live "pool-disposition: HIMMEL-9301 hold waits on a release wake=upstream:chief:release"
+ru_live "pool-disposition: $KP-9301 hold waits on a release wake=upstream:chief:release"
 sweep
 hasnt "resume-unowned: an upstream word that contains chief: is not a chief action" "the chief does it" "$OUT"
 has "resume-unowned: and its row still names the upstream event" "waits on upstream:chief:release" "$OUT"
-ru_live "pool-disposition: HIMMEL-9301 hold waits wake=chief:"
+ru_live "pool-disposition: $KP-9301 hold waits wake=chief:"
 sweep
-has "resume-unowned: an empty chief event still raises the duty" "DUTY resume-unowned HIMMEL-9301 " "$OUT"
-ru_live "pool-disposition: HIMMEL-9301 hold waits wake=chief"
+has "resume-unowned: an empty chief event still raises the duty" "DUTY resume-unowned $KP-9301 " "$OUT"
+ru_live "pool-disposition: $KP-9301 hold waits wake=chief"
 sweep
-has "resume-unowned: a bare chief event still raises the duty" "DUTY resume-unowned HIMMEL-9301 " "$OUT"
-ru_live "pool-disposition: HIMMEL-9301 hold waits wake=date:2027-02-01,proof:HIMMEL-9301"
+has "resume-unowned: a bare chief event still raises the duty" "DUTY resume-unowned $KP-9301 " "$OUT"
+ru_live "pool-disposition: $KP-9301 hold waits wake=date:2027-02-01,proof:$KP-9301"
 sweep
 hasnt "resume-unowned: a proof event beside a date event owns the note" "DUTY resume-unowned" "$OUT"
-has "resume-unowned: the row names only the event that owns" "waits on proof:HIMMEL-9301 ::" "$OUT"
-ru_live "pool-disposition: HIMMEL-9301 hold waits wake=operator wake=upstream:x"
+has "resume-unowned: the row names only the event that owns" "waits on proof:${KP}-9301 ::" "$OUT"
+ru_live "pool-disposition: ${KP}-9301 hold waits wake=operator wake=upstream:x"
 sweep
 has "resume-unowned: two wake tokens print one row naming both events" "waits on operator, upstream:x ::" "$OUT"
 check "resume-unowned: two events print one row" "1" "$(printf '%s\n' "$OUT" | grep -c '^NOTE resume-waits ')"
-ru_live "pool-disposition: HIMMEL-9301 hold waits wake=proof:himmel-9301"
+ru_live "pool-disposition: ${KP}-9301 hold waits wake=proof:${kp}-9301"
 sweep
-has "resume-unowned: a proof event with a malformed key still raises the duty" "DUTY resume-unowned HIMMEL-9301 " "$OUT"
-has "resume-unowned: the malformed proof event is named" "wake=proof:himmel-9301 is not pr:<n>" "$OUT"
-ru_live "pool-disposition: HIMMEL-9301 hold waits wake=upstream:"
+has "resume-unowned: a proof event with a malformed key still raises the duty" "DUTY resume-unowned ${KP}-9301 " "$OUT"
+has "resume-unowned: the malformed proof event is named" "wake=proof:${kp}-9301 is not pr:<n>" "$OUT"
+ru_live "pool-disposition: ${KP}-9301 hold waits wake=upstream:"
 sweep
-has "resume-unowned: an empty upstream event still raises the duty" "DUTY resume-unowned HIMMEL-9301 " "$OUT"
-ru_live "pool-disposition: HIMMEL-9301 hold waits wake=operator:now"
+has "resume-unowned: an empty upstream event still raises the duty" "DUTY resume-unowned ${KP}-9301 " "$OUT"
+ru_live "pool-disposition: ${KP}-9301 hold waits wake=operator:now"
 sweep
-has "resume-unowned: operator with a suffix still raises the duty" "DUTY resume-unowned HIMMEL-9301 " "$OUT"
-ru_live "pool-disposition: HIMMEL-9301 wake=operator"
+has "resume-unowned: operator with a suffix still raises the duty" "DUTY resume-unowned ${KP}-9301 " "$OUT"
+ru_live "pool-disposition: ${KP}-9301 wake=operator"
 sweep
 has "resume-unowned: an owning event on a line with no verb still raises the duty" "has no slice|close|question|hold|park verb" "$OUT"
 hasnt "resume-unowned: and prints no waits row" "NOTE resume-waits" "$OUT"
-ru_live "pool-disposition: HIMMEL-9301 hold waits wake=operator"
-printf '[{"number":103,"headRefName":"fix/himmel-9301-x","headRefOid":"%s","isDraft":false,"isCrossRepository":false,"baseRefName":"main"}]\n' "$H2" > "$WORK/w/prs.json"
+ru_live "pool-disposition: ${KP}-9301 hold waits wake=operator"
+printf '[{"number":103,"headRefName":"fix/'"$kp"'-9301-x","headRefOid":"%s","isDraft":false,"isCrossRepository":false,"baseRefName":"main"}]\n' "$H2" > "$WORK/w/prs.json"
 sweep
 hasnt "resume-unowned: a note owned by an open PR prints no waits row" "NOTE resume-waits" "$OUT"
 printf '[]\n' > "$WORK/w/prs.json"
-ru_live "pool-disposition: HIMMEL-9301 hold waits wake=operator"
+ru_live "pool-disposition: ${KP}-9301 hold waits wake=operator"
 RO_OUT="$(CHIEF_DUTY_SWEEP_NOW="$NOW" CHIEF_DUTY_SWEEP_PRS="$WORK/w/prs.json" TICK_STATE_DIR="$WORK/w/state" bash "$SWEEP" --resume-only --doc "$CHIEF" --workers-from "$WORK/w/fleet.json" --notes "$WORK/w/notes.txt" 2>&1)"; RO_RC=$?
 check "resume-unowned: --resume-only with an operator wake exits 0" 0 "$RO_RC"
 check "resume-unowned: --resume-only with an operator wake leaves chief.sh's filter no row" "0" "$(printf '%s\n' "$RO_OUT" | awk '/^DUTY resume-unowned /' | grep -c .)"
 check "resume-unowned: --resume-only with an operator wake still prints the waits row" "1" "$(printf '%s\n' "$RO_OUT" | grep -c '^NOTE resume-waits ')"
-ru_live "queue: HIMMEL-9301 HELD wake=operator resume=$RN"
+ru_live "queue: ${KP}-9301 HELD wake=operator resume=$RN"
 RO_OUT="$(CHIEF_DUTY_SWEEP_NOW="$NOW" CHIEF_DUTY_SWEEP_PRS="$WORK/w/prs.json" TICK_STATE_DIR="$WORK/w/state" bash "$SWEEP" --resume-only --doc "$CHIEF" --workers-from "$WORK/w/fleet.json" --notes "$WORK/w/notes.txt" 2>&1)"
 check "resume-unowned: --resume-only with no pool-disposition line still raises the row chief.sh refuses on" "1" "$(printf '%s\n' "$RO_OUT" | awk '/^DUTY resume-unowned /' | grep -c .)"
-printf '# chief\n\n## Results\npool-disposition: HIMMEL-9301 hold waits on PR 555 wake=pr:555\n' > "$CHIEF"
+printf '# chief\n\n## Results\npool-disposition: '"$KP"'-9301 hold waits on PR 555 wake=pr:555\n' > "$CHIEF"
 sweep
-has "resume-unowned: a pool-disposition line outside the Live state is not read" "DUTY resume-unowned HIMMEL-9301 " "$OUT"
+has "resume-unowned: a pool-disposition line outside the Live state is not read" "DUTY resume-unowned ${KP}-9301 " "$OUT"
 ru_world
-notes_rows "NOTE	HIMMEL-9100	$RN	2027-01-15T06:00:00Z	status=To Do	orig=-"
+notes_rows "NOTE	${KP}-9100	$RN	2027-01-15T06:00:00Z	status=To Do	orig=-"
 printf '[]\n' > "$WORK/w/prs.json"
 sweep
 hasnt "resume-unowned: a ticket with a live worker is not owed" "resume-unowned" "$OUT"
 ru_world
 printf '# worker\n\n## Results\n- 10:00 LIVE — working\n' > "$B/worker-with-no-key.md"
-printf '{"schema":1,"legs":[{"doc":"%s","label":"HIMMEL-9301","lane":"t3"}]}\n' "$B/worker-with-no-key.md" > "$WORK/w/fleet.json"
+printf '{"schema":1,"workers":[{"doc":"%s","label":"'"$KP"'-9301","lane":"t3"}]}\n' "$B/worker-with-no-key.md" > "$WORK/w/fleet.json"
 sweep
-has "resume-unowned: a worker whose doc names no key owns nothing, whatever its label" "DUTY resume-unowned HIMMEL-9301 " "$OUT"
+has "resume-unowned: a worker whose doc names no key owns nothing, whatever its label" "DUTY resume-unowned ${KP}-9301 " "$OUT"
 ru_world
-notes_rows "NOTE	HIMMEL-9302	$RN	2027-01-15T06:00:00Z	status=To Do	orig=-"
-printf '[{"number":102,"headRefName":"fix/himmel-9302-x","headRefOid":"%s","isDraft":false,"isCrossRepository":false,"baseRefName":"main"}]\n' "$H2" > "$WORK/w/prs.json"
+notes_rows "NOTE	${KP}-9302	$RN	2027-01-15T06:00:00Z	status=To Do	orig=-"
+printf '[{"number":102,"headRefName":"fix/'"$kp"'-9302-x","headRefOid":"%s","isDraft":false,"isCrossRepository":false,"baseRefName":"main"}]\n' "$H2" > "$WORK/w/prs.json"
 sweep
 hasnt "resume-unowned: a ticket with an open PR is not owed" "resume-unowned" "$OUT"
 ru_world
-notes_rows "NOTE	HIMMEL-9303	$RN	2027-01-15T06:00:00Z	status=To Do	orig=-"
+notes_rows "NOTE	${KP}-9303	$RN	2027-01-15T06:00:00Z	status=To Do	orig=-"
 sweep
-has "resume-unowned: an age under two days reads in hours" "DUTY resume-unowned HIMMEL-9303 $RN 2h :: " "$OUT"
+has "resume-unowned: an age under two days reads in hours" "DUTY resume-unowned ${KP}-9303 $RN 2h :: " "$OUT"
 ru_world
-printf 'NOTE\tHIMMEL-9301\t%s\t2027-01-12T08:00:00Z\tstatus=To Do\torig=-\n# open-notes: incomplete locks-unknown n=1 unverified=0 merge_hidden=0 mirror_cursor_age_min=0\n' "$RN" > "$WORK/w/notes.txt"
+printf 'NOTE\t'"$KP"'-9301\t%s\t2027-01-12T08:00:00Z\tstatus=To Do\torig=-\n# open-notes: incomplete locks-unknown n=1 unverified=0 merge_hidden=0 mirror_cursor_age_min=0\n' "$RN" > "$WORK/w/notes.txt"
 sweep
 has "resume-unowned: an incomplete notes read is unread" "DUTY? resume-notes unread" "$OUT"
 hasnt "resume-unowned: and lists no ticket" "resume-unowned" "$OUT"
 ru_world
-touch -d '31 minutes ago' "$WORK/w/notes.txt"
+touch_at "$(( $(date +%s) - 1860 ))" "$WORK/w/notes.txt"
 sweep
 has "resume-unowned: a notes copy older than 1800 s is unread" "DUTY? resume-notes unread" "$OUT"
 ru_world
@@ -497,18 +580,42 @@ hasnt "resume-unowned: and lists no ticket" "resume-unowned" "$OUT"
 ru_world
 RO_OUT="$(CHIEF_DUTY_SWEEP_NOW="$NOW" CHIEF_DUTY_SWEEP_PRS="$WORK/w/prs.json" TICK_STATE_DIR="$WORK/w/state" bash "$SWEEP" --resume-only --doc "$CHIEF" --workers-from "$WORK/w/fleet.json" --notes "$WORK/w/notes.txt" 2>&1)"; RO_RC=$?
 check "resume-unowned: --resume-only exits 0" 0 "$RO_RC"
-check "resume-unowned: --resume-only prints the row and nothing else" "1/1" "$(printf '%s\n' "$RO_OUT" | grep -c '^DUTY resume-unowned HIMMEL-9301 ')/$(printf '%s\n' "$RO_OUT" | grep -c .)"
+check "resume-unowned: --resume-only prints the row and nothing else" "1/1" "$(printf '%s\n' "$RO_OUT" | grep -c '^DUTY resume-unowned '"$KP"'-9301 ')/$(printf '%s\n' "$RO_OUT" | grep -c .)"
 
 world
-id_old=$(OWE_NOW_EPOCH=$((NOW - 20000)) bash "$OWE" add --bucket "$B" --chief c --kind proof --text "quote the live wake" --key HIMMEL-9100)
-id_new=$(OWE_NOW_EPOCH=$((NOW - 600)) bash "$OWE" add --bucket "$B" --chief c --kind ticket --text "file the follow-up" --key HIMMEL-9100)
+id_old=$(OWE_NOW_EPOCH=$((NOW - 20000)) bash "$OWE" add --bucket "$B" --chief c --kind proof --text "quote the live wake" --key $KP-9100)
+id_new=$(OWE_NOW_EPOCH=$((NOW - 600)) bash "$OWE" add --bucket "$B" --chief c --kind ticket --text "file the follow-up" --key $KP-9100)
 check "owed-stale: setup made the old row" "o1" "$id_old"
 check "owed-stale: setup made the fresh row" "o2" "$id_new"
 sweep
 has "owed-stale: an old row" "DUTY owed-stale o1 :: " "$OUT"
 hasnt "owed-stale: a fresh row is not stale" "owed-stale o2" "$OUT"
+has "11532-owed-stale-proof-hint: a stale proof row's hint names the PROOF close" "--proof-result PASS|FAIL --proof-artifact" "$OUT"
+has "11532-owed-stale-proof-hint: and the rewake" "owe.sh rewake --bucket" "$OUT"
+hasnt "11532-owed-stale-proof-hint: and no bare-key close" "o1 --key <the ticket, sha or decision" "$OUT"
+id_tk=$(OWE_NOW_EPOCH=$((NOW - 20000)) bash "$OWE" add --bucket "$B" --chief c --kind ticket --text "file the old bug" --key ACME-9100)
+OWE_NOW_EPOCH=$((NOW - 20000)) bash "$OWE" add --bucket "$B" --chief c --kind proof --text "a proof with a hostile key" --key 'ACME-9;touch-x' >/dev/null
+sweep
+has "11532-owed-stale-proof-hint: a key with a shell metacharacter is quoted in the printed command" "--key ACME-9\\;touch-x" "$OUT"
+has "11532-owed-stale-proof-hint: a stale ticket row keeps the generic close hint" "$id_tk --key <the ticket, sha or decision" "$OUT"
+has "11532-owed-stale-proof-hint: the rewake hint names the five wake kinds" "merged:<KEY>|merges:<n>|run:<workflow file>|load:<n>" "$OUT"
+for pw_id in o1 o4; do
+    OWE_NOW_EPOCH=$((NOW - 600)) bash "$OWE" rewake --bucket "$B" --id "$pw_id" --wake merged:${KP}-9990 --reason "waits on an unmerged ticket" --since-sha dddddddddddddddddddddddddddddddddddddddd --since-ts 2026-12-01T10:00:00Z >/dev/null; pw_rc=$?
+    check "11532-proof-wake-duty-print-only: setup rewoke $pw_id on an unmerged ticket" "0" "$pw_rc"
+done
+sweep
+hasnt "11532-proof-wake-duty-print-only: nothing fired yet, so no proof-wake line" "DUTY proof-wake" "$OUT"
+id_pw=$(OWE_NOW_EPOCH=$((NOW - 600)) bash "$OWE" add --bucket "$B" --chief c --kind proof --text "run the woken check" --key $KP-9101)
+OWE_NOW_EPOCH=$((NOW - 600)) bash "$OWE" add --bucket "$B" --chief c --kind proof --text "run it on a fresh test VM" --key $KP-9102 >/dev/null; vm_rc=$?
+check "11532-proof-wake-duty-print-only: setup wrote the staged VM row" "0" "$vm_rc"
+sweep
+has "11532-proof-wake-duty-print-only: a woken row prints one DUTY proof-wake line naming the key and the id" "DUTY proof-wake $KP-9101 $id_pw :: " "$OUT"
+hasnt "11532-proof-wake-duty-print-only: a staged row is left out" "$KP-9102" "$OUT"
+has "11532-proof-wake-duty-print-only: the line carries the proof-launch.sh command to run by hand" "proof-launch.sh --bucket" "$OUT"
 
-FIX="$HERE/fixtures/chief-duty-sweep"
+. "$HERE/testlib-kp-fixtures.sh"
+FIX="$WORK/duty-fixtures"
+kp_materialize "$HERE/fixtures/chief-duty-sweep" "$FIX" "$KP"
 stall_pair() {
     SWEEP_AT=$((NOW - $1 * 60)) sweep
     SWEEP_AT="" sweep
@@ -531,7 +638,7 @@ SWEEP_AT="" sweep
 hasnt "stalled-pr: a new owner bullet restarts the clock" "stalled-pr" "$OUT"
 world
 SWEEP_AT=$((NOW - 3660)) sweep
-printf '[{"number":101,"headRefName":"feat/himmel-9100-thing","headRefOid":"%s","isDraft":false,"isCrossRepository":false,"baseRefName":"main"}]\n' "$H2" > "$WORK/w/prs.json"
+printf '[{"number":101,"headRefName":"feat/'"$kp"'-9100-thing","headRefOid":"%s","isDraft":false,"isCrossRepository":false,"baseRefName":"main"}]\n' "$H2" > "$WORK/w/prs.json"
 SWEEP_AT="" sweep
 hasnt "stalled-pr: a new head restarts the clock" "stalled-pr" "$OUT"
 world
@@ -549,7 +656,7 @@ hasnt "stalled-pr: and no longer a GO owed" "a GO owed" "$OUT"
 world; set_tail "- 10:05 BLOCKED — a permission prompt"
 stall_pair 61
 has "stalled-pr: an open BLOCKED names a ruling owed" "waiting on a ruling owed" "$OUT"
-world; printf '{"schema":1,"legs":[]}\n' > "$WORK/w/fleet.json"
+world; printf '{"schema":1,"workers":[]}\n' > "$WORK/w/fleet.json"
 stall_pair 61
 has "stalled-pr: no leg for the ticket reads as no owner" "owner none" "$OUT"
 has "stalled-pr: no owner is the blocker" "waiting on no owner" "$OUT"
@@ -562,14 +669,14 @@ mkdir -p "$B/bypass-queue"; printf 'cause=HEAD changed\n' > "$B/bypass-queue/.ho
 stall_pair 61
 has "stalled-pr: a parked owner with a STALE bypass hold names the launcher" "bypass launcher STALE hold" "$OUT"
 world
-printf '[{"number":101,"headRefName":"feat/himmel-9100-thing","headRefOid":"%s","isDraft":true,"isCrossRepository":false,"baseRefName":"main"}]\n' "$H1" > "$WORK/w/prs.json"
+printf '[{"number":101,"headRefName":"feat/'"$kp"'-9100-thing","headRefOid":"%s","isDraft":true,"isCrossRepository":false,"baseRefName":"main"}]\n' "$H1" > "$WORK/w/prs.json"
 stall_pair 61
 hasnt "stalled-pr: a draft is not listed" "stalled-pr" "$OUT"
 world; printf '{"schema":1,"workers":[{"doc":"%s","label":"N1","lane":"t3"}]}\n' "$DOC1" > "$WORK/w/fleet.json"
 stall_pair 61
 has "workers shape: the manifest's own owner is read" "owner N1" "$OUT"
 hasnt "workers shape: an owned PR is not a dead wake" "dead-wake" "$OUT"
-world; printf '{"schema":1,"legs":[42]}\n' > "$WORK/w/fleet.json"
+world; printf '{"schema":1,"workers":[42]}\n' > "$WORK/w/fleet.json"
 stall_pair 61
 has "unread fleet: named" "DUTY? fleet unread" "$OUT"
 hasnt "unread fleet: no PR is called ownerless" "dead-wake" "$OUT"
@@ -582,19 +689,19 @@ hasnt "a manifest with neither adds no ownerless PR" "dead-wake" "$OUT"
 world; CHIEF="$FIX/chief-dead-wake.md"
 sweep
 has "dead-wake: a hold with wake=done:KEY where KEY has no owner is listed" "DUTY dead-wake #5929 :: " "$OUT"
-has "dead-wake: names the key" "done:HIMMEL-11114" "$OUT"
+has "dead-wake: names the key" "done:$KP-11114" "$OUT"
 has "dead-wake: says to re-rule" "re-rule" "$OUT"
 world; CHIEF="$FIX/chief-dead-wake.md"; rm -rf "$WORK/w/mirror"
 sweep
 has "dead-wake: a missing mirror is named" "DUTY? mirror unread" "$OUT"
 hasnt "dead-wake: a missing mirror lists no hold as dead" "dead-wake #5929" "$OUT"
 world; CHIEF="$FIX/chief-dead-wake.md"
-printf -- '---\nkey: "HIMMEL-11114"\nstatus: "Done"\nstatusCategory: "Done"\n---\n' > "$WORK/w/mirror/HIMMEL-11114.md"
+printf -- '---\nkey: "'"$KP"'-11114"\nstatus: "Done"\nstatusCategory: "Done"\n---\n' > "$WORK/w/mirror/$KP-11114.md"
 sweep
 hasnt "dead-wake: a Done key's wake fires, so it is not dead" "dead-wake #5929" "$OUT"
-chmod 000 "$WORK/w/mirror/HIMMEL-11114.md"
+chmod 000 "$WORK/w/mirror/$KP-11114.md"
 sweep
-chmod 644 "$WORK/w/mirror/HIMMEL-11114.md"
+chmod 644 "$WORK/w/mirror/$KP-11114.md"
 if [ "$(id -u)" = 0 ]; then pass "dead-wake: an unreadable mirror record is not called dead (skipped as root)"; else hasnt "dead-wake: an unreadable mirror record is not called dead" "dead-wake #5929" "$OUT"; fi
 world; printf '{"schema":1,"workers":[{"doc":{"path":"x"},"label":"N1","lane":"t3"}]}\n' > "$WORK/w/fleet.json"
 stall_pair 61
@@ -604,14 +711,14 @@ world; CHIEF="$FIX/chief-live-wake.md"
 sweep
 hasnt "dead-wake: a key with a live worker is not dead" "dead-wake" "$OUT"
 world; CHIEF="$FIX/chief-dispatchable-wake.md"
-printf '# disposition HIMMEL-9300 listed LOCAL tier 2\n' > "$WORK/w/dispositions.txt"
+printf '# disposition '"$KP"'-9300 listed LOCAL tier 2\n' > "$WORK/w/dispositions.txt"
 sweep
 hasnt "dead-wake: a key with a dispatchable row is not dead" "dead-wake" "$OUT"
 world; CHIEF="$FIX/chief-live-wake.md"; set_tail "- 10:50 WRAPPED — done"
 sweep
 has "dead-wake: a wrapped worker no longer owns the key" "DUTY dead-wake #5929 :: " "$OUT"
 world
-printf '[{"number":101,"headRefName":"feat/himmel-9100-thing","headRefOid":"%s","isDraft":false,"isCrossRepository":false,"baseRefName":"main"},{"number":102,"headRefName":"feat/himmel-9999-other","headRefOid":"%s","isDraft":false,"isCrossRepository":false,"baseRefName":"main"}]\n' "$H1" "$H2" > "$WORK/w/prs.json"
+printf '[{"number":101,"headRefName":"feat/'"$kp"'-9100-thing","headRefOid":"%s","isDraft":false,"isCrossRepository":false,"baseRefName":"main"},{"number":102,"headRefName":"feat/'"$kp"'-9999-other","headRefOid":"%s","isDraft":false,"isCrossRepository":false,"baseRefName":"main"}]\n' "$H1" "$H2" > "$WORK/w/prs.json"
 sweep
 has "dead-wake: an open PR with no owner is listed" "DUTY dead-wake #102 :: " "$OUT"
 hasnt "dead-wake: an owned PR is not listed" "dead-wake #101" "$OUT"
@@ -628,7 +735,7 @@ refusal() {
     jq -cn --arg ts "$1" --arg rule "$2" --arg instance "$3" --arg title "${4:-}" \
         '{v:1, ts:$ts, host:"h", source:"guard-t3-thread-tools", kind:"refusal", guard:"guard-t3-thread-tools", rule:$rule, instance:$instance, title:$title}' >> "$WORK/w/refusals.jsonl"
 }
-at() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ; }
+at() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -r "$1" +%Y-%m-%dT%H:%M:%SZ; }
 rworld() { world; printf '[]\n' > "$WORK/w/prs.json"; }
 replay() {
     refusal "$(at $((NOW - 600)))" off-narrow antigravity "Orchestrator (Neon) sk-SETTINGSVALUE"
@@ -724,13 +831,13 @@ hasnt "ds-r4: a negated hold line clears the READY" "go-owed" "$OUT"
 world; set_tail "- **READY 101 $H1 GREEN**"
 sweep
 has "ds-r5: a bold READY is read" "DUTY go-owed 101@$H7_1" "$OUT"
-world; printf '[{"number":7,"headRefName":"feat/himmel-9100-thing","headRefOid":"%s","isDraft":false,"isCrossRepository":false,"baseRefName":"main"}]\n' "$H1" > "$WORK/w/prs.json"
+world; printf '[{"number":7,"headRefName":"feat/'"$kp"'-9100-thing","headRefOid":"%s","isDraft":false,"isCrossRepository":false,"baseRefName":"main"}]\n' "$H1" > "$WORK/w/prs.json"
 set_tail "- 10:05 READY 7 $H1"
 sweep
 hasnt "ds-r5: a one-digit READY id is dropped" "go-owed" "$OUT"
 world; set_tail "- 10:05 READY 101 $H1 GREEN"; mkdir -p "$WORK/w/hd/.locks/go"
-touch -d "@$((NOW - 660))" "$WORK/w/hd/.locks/go/101.$H1"
-OUT=$(HANDOVER_DIR="$WORK/w/hd" CHIEF_DUTY_SWEEP_NOW="$NOW" CHIEF_DUTY_SWEEP_PRS="$WORK/w/prs.json" CHIEF_DUTY_SWEEP_RUNS="$WORK/w/runs.json" \
+touch_at "$((NOW - 660))" "$WORK/w/hd/.locks/go/101.$H1"
+OUT=$(USER_SLUG=u HANDOVER_DIR="$WORK/w/hd" CHIEF_DUTY_SWEEP_NOW="$NOW" CHIEF_DUTY_SWEEP_PRS="$WORK/w/prs.json" CHIEF_DUTY_SWEEP_RUNS="$WORK/w/runs.json" \
     CHIEF_DUTY_SWEEP_MIRROR="$WORK/w/mirror" CHIEF_DUTY_SWEEP_DISPOSITIONS="$WORK/w/dispositions.txt" CHIEF_DUTY_SWEEP_GH="$STUB/seam-gh" \
     CHIEF_DUTY_SWEEP_DELTA="$STUB/delta" TICK_STATE_DIR="$WORK/w/state" CANCEL_RUNS_PACE_STATE="$WORK/w/pace" HIMMEL_GUARD_REFUSALS_LOG="$WORK/w/refusals.jsonl" \
     bash "$SWEEP" --doc "$CHIEF" --workers-from "$WORK/w/fleet.json" --bucket "$B" 2>"$WORK/w/err")
@@ -773,7 +880,7 @@ pworld() {
 for_project() { printf '# chief\n\nThe project this console is FOR is **`%s`**.\n' "$1" > "$CHIEF"; }
 set_origin() { git -C "$WORK/w/repoB" remote set-url origin "$1" || fail "origin setup failed for $1"; }
 psweep() {
-    OUT=$(GH_REPO=ambient/other GH_HOST=ambient.example.com HIMMEL_GUARD_REFUSALS_LOG="$WORK/w/refusals.jsonl" CHIEF_DUTY_SWEEP_NOW="$NOW" CHIEF_DUTY_SWEEP_RUNS="${RUNS_SEAM-$WORK/w/runs.json}" \
+    OUT=$(USER_SLUG=u GH_REPO=ambient/other GH_HOST=ambient.example.com HIMMEL_GUARD_REFUSALS_LOG="$WORK/w/refusals.jsonl" CHIEF_DUTY_SWEEP_NOW="$NOW" CHIEF_DUTY_SWEEP_RUNS="${RUNS_SEAM-$WORK/w/runs.json}" \
         CHIEF_DUTY_SWEEP_GO_ROOT="$WORK/w/go" CHIEF_DUTY_SWEEP_MIRROR="$WORK/w/mirror" \
         CHIEF_DUTY_SWEEP_DISPOSITIONS="$WORK/w/dispositions.txt" CHIEF_DUTY_SWEEP_GH="$STUB/proj-gh" \
         CHIEF_DUTY_SWEEP_DELTA="$STUB/delta" TICK_STATE_DIR="$WORK/w/state" CANCEL_RUNS_PACE_STATE="${PACE_SEAM-$WORK/w/pace}" \
@@ -923,9 +1030,237 @@ check "silent-owed: --silent-only prints nothing once the act is recorded" "0/" 
 SX_OUT="$(bash "$SWEEP" --silent-only --doc "$WORK/w/no-such-chief.md" 2>&1)"; SX_RC=$?
 check "silent-owed: --silent-only on an unreadable doc says unread and exits 0" "0/DUTY? chief-doc unread" "$SX_RC/$SX_OUT"
 
+SW_SCOPE="$(USER_SLUG=u bash -c '. "$1/scripts/lib/go-gate.sh" && go_verdict_scope "$1" ""' _ "$(cd "$HERE/../../.." && pwd)")"
+sweep_pending() {
+    local d="$WORK/w/go/$SW_SCOPE/judge-pending"
+    mkdir -p "$d"
+    printf 'qid: %s\npr: %s\nhead: %s\ndispatched-at: %s\ndispatched-epoch: %s\nspec: %s\n' \
+        "$1" "$2" "$3" "$(at "$4")" "$4" "$WORK/w/spec-$1.json" > "$d/$2.$3.$1"
+}
+sweep_vat() {
+    mkdir -p "$WORK/w/go/$SW_SCOPE/verdicts/$1"
+# shellcheck disable=SC2016  # the backticks are the verdict line's literal text
+    printf '# VERDICT %s - judge\nwritten-at: %s\n\n## Verdict\n\n**%s** for head `%s`.\n\npr: %s\n\nreason\n' "$1" "$5" "$4" "$3" "$2" > "$WORK/w/go/$SW_SCOPE/verdicts/$1/judge.md"
+}
+world; set_tail "- 10:05 READY 101 $H1 GREEN"; sweep_pending jp1 101 "$H1" "$((NOW - 3601))"
+sweep
+has "S1: an open marker 3601 s old is judge-stale" "DUTY judge-stale 101@$H7_1 :: judge jp1 was dispatched 60m ago and has no verdict at $H7_1; auto-go refuses this head until it has one :: next: " "$OUT"
+has "S1: judge-stale names the marker's spec" "$WORK/w/spec-jp1.json --chief <your session> --dispatch-json" "$OUT"
+hasnt "S1: no go-owed beside judge-stale" "go-owed" "$OUT"
+world; set_tail "- 10:05 READY 101 $H1 GREEN"; sweep_pending jp1 101 "$H1" "$((NOW - 3600))"
+sweep
+has "S1: exactly 3600 s old is judge-stale" "DUTY judge-stale 101@$H7_1 :: " "$OUT"
+hasnt "S1: and not judge-running" "judge-running" "$OUT"
+world; set_tail "- 10:05 READY 101 $H1 GREEN"; sweep_pending jp1 101 "$H1" "$((NOW - 3599))"
+sweep
+has "S2: 3599 s old is judge-running" "DUTY judge-running 101@$H7_1 :: judge jp1 was dispatched 59m ago :: next: wait for its verdict at this head" "$OUT"
+hasnt "S2: no go-owed beside judge-running" "go-owed" "$OUT"
+hasnt "S2: no judge-stale beside judge-running" "judge-stale" "$OUT"
+world; set_tail "- 10:05 READY 101 $H1 GREEN"; sweep_pending ja 101 "$H1" "$((NOW - 60))"; sweep_pending jz 101 "$H1" "$((NOW - 3601))"
+sweep
+has "S2: with two open markers the oldest one speaks" "DUTY judge-stale 101@$H7_1 :: judge jz was dispatched 60m ago" "$OUT"
+world; set_tail "- 10:05 READY 101 $H1 GREEN"; sweep_pending jp1 101 "$H1" "$((NOW - 120))"
+sweep_vat jp1 101 "$H1" GO "$(at "$((NOW - 60))")"
+sweep
+hasnt "S3: an answered marker prints no judge-running" "judge-running" "$OUT"
+hasnt "S3: nor judge-stale" "judge-stale" "$OUT"
+has "S3: and go-owed returns" "DUTY go-owed 101@$H7_1 :: " "$OUT"
+world; set_tail "- 10:05 READY 101 $H1 GREEN"; sweep_pending jp1 101 "$H2" "$((NOW - 3601))"; sweep_pending jp1 202 "$H1" "$((NOW - 3601))"
+sweep
+hasnt "S4: a marker at an old head or of a PR not open prints no judge-stale" "judge-stale" "$OUT"
+hasnt "S4: nor judge-running" "judge-running" "$OUT"
+has "S4: the READY head's go-owed stands" "DUTY go-owed 101@$H7_1 :: " "$OUT"
+world; set_tail "- 10:05 READY 101 $H1 GREEN"; sweep_pending jp1 101 "$H1" "$((NOW - 60))"
+grep -v '^spec: ' "$WORK/w/go/$SW_SCOPE/judge-pending/101.$H1.jp1" > "$WORK/w/cut"; mv "$WORK/w/cut" "$WORK/w/go/$SW_SCOPE/judge-pending/101.$H1.jp1"
+sweep
+check "S5: a malformed marker prints judge-pending unread once" "1" "$(printf '%s\n' "$OUT" | grep -c '^DUTY? judge-pending unread$')"
+has "S5: and still prints the PR's go-owed" "DUTY go-owed 101@$H7_1 :: " "$OUT"
+world; set_tail "- 10:05 READY 101 $H1 GREEN"; verdict j101a 101 "$H2" GO; printf 'finding\n' > "$STUB/delta.out"
+sweep_pending jp1 101 "$H1" "$((NOW - 60))"
+sweep
+has "S6: a judge-owed shape with an open marker prints judge-running" "DUTY judge-running 101@$H7_1 :: judge jp1 was dispatched 1m ago" "$OUT"
+hasnt "S6: and no judge-owed" "judge-owed" "$OUT"
+sweep_pending jp1 101 "$H1" "$((NOW - 3601))"
+sweep
+has "S6: at 3601 s it prints judge-stale" "DUTY judge-stale 101@$H7_1 :: " "$OUT"
+hasnt "S6: still no judge-owed" "judge-owed" "$OUT"
+rm -rf "$WORK/w/go/$SW_SCOPE/judge-pending"; mkdir -p "$WORK/w/state/chief-duty-judge"; : > "$WORK/w/state/chief-duty-judge/101-$H7_1.json.dispatched"
+sweep
+hasnt "S6: a receipt with no marker no longer prints judge-running" "judge-running" "$OUT"
+has "S6: it prints judge-owed" "DUTY judge-owed 101@$H7_1 :: " "$OUT"
+hasnt "S6: judge-owed's next no longer touches a receipt" ".dispatched" "$OUT"
+
+D1="$WORK/d1"; rm -rf "$D1"; mkdir -p "$D1/home/.config/himmel" "$D1/repo"
+printf '%064d\n' 1 > "$D1/home/.config/himmel/go-hmac.key"
+git -c init.defaultBranch=main init -q "$D1/repo"
+git -C "$D1/repo" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m base
+git -C "$D1/repo" worktree add -q -b feat/aaa "$D1/wt-a"
+git -C "$D1/repo" worktree add -q -b feat/bbb "$D1/wt-b"
+d1_ledger="$D1/repo/.git/cr-critic-scores.jsonl"
+d1_stamp() { HOME="$D1/home" bash "$HERE/../../cr/set-impl-family.sh" --model claude-opus-5-5 --source "t3:$1" --actor sweep --worktree "$2" >/dev/null 2>&1; }
+d1_stamp tb "$D1/wt-b"
+world
+printf '{"threads":[{"threadId":"ta","state":"waiting","worktreePath":"%s"},{"threadId":"tb","state":"running","worktreePath":"%s"},{"threadId":"ts","state":"settled"}],"owned":[]}\n' "$D1/wt-a" "$D1/wt-b" > "$STUB/t3-list.out"
+d1_before="$(cksum < "$d1_ledger")"
+OUT=$(HOME="$D1/home" sweep_env 2>/dev/null); RC=$?
+check "D1: exit 0" 0 "$RC"
+has "D1: an unstamped unsettled thread prints one DUTY unstamped line" "DUTY unstamped ta :: feat/aaa has no lineage :: next: bash scripts/t3/impl-family-sweep.sh" "$OUT"
+check "D1: exactly one unstamped line" 1 "$(printf '%s\n' "$OUT" | grep -c '^DUTY unstamped ')"
+hasnt "D1: a stamped thread prints none" "unstamped tb" "$OUT"
+hasnt "D1: a settled thread prints none" "unstamped ts" "$OUT"
+check "D1: the sweep wrote no ledger row" "$d1_before" "$(cksum < "$d1_ledger")"
+check "D1: the thread list is read without --no-procs" 0 "$(grep -c -e '--no-procs' "$STUB/t3-list-calls")"
+d1_stamp ta "$D1/wt-a"
+OUT=$(HOME="$D1/home" sweep_env 2>/dev/null); RC=$?
+check "D1: a fully stamped fleet exits 0" 0 "$RC"
+hasnt "D1: a fully stamped fleet prints no unstamped line" "DUTY unstamped" "$OUT"
+git -C "$D1/repo" worktree add -q --detach "$D1/wt-c"
+check "D1: the detached worktree was created" 0 "$?"
+printf '{"threads":[{"threadId":"tc","state":"waiting","worktreePath":"%s"},{"threadId":"td","state":"waiting","worktreePath":"%s"},{"threadId":"te","state":"waiting","worktreePath":"%s"}],"owned":[]}\n' "$D1/wt-c" "$D1/repo" "$D1/gone" > "$STUB/t3-list.out"
+OUT=$(HOME="$D1/home" sweep_env 2>/dev/null); RC=$?
+check "D1: the excluded worktrees exit 0" 0 "$RC"
+hasnt "D1: a detached, default-branch or missing worktree cannot be stamped and prints no unstamped line" "DUTY unstamped" "$OUT"
+: > "$STUB/t3-list.sleep"
+OUT=$(CHIEF_DUTY_SWEEP_T3_TIMEOUT=1 HOME="$D1/home" sweep_env 2>/dev/null); RC=$?
+rm -f "$STUB/t3-list.sleep"
+check "D1: a thread list that times out exits 0" 0 "$RC"
+has "D1: a thread list that times out prints one visible unstamped line" "DUTY unstamped ? :: the thread list timed out or was killed, so no thread was checked :: next: bash scripts/t3/impl-family-sweep.sh" "$OUT"
+
+SC_HANDOFF="$WORK/sc-handoff.md"; printf 'handoff\n' > "$SC_HANDOFF"; touch_at "$((NOW - 600))" "$SC_HANDOFF"
+SC_RETIRE="- 10:30 SUBCHIEF-RETIRING handoff=$SC_HANDOFF"
+sc_chief() { printf '# chief\n\n## Results (newest at the bottom)\n%s\n' "$1" > "$CHIEF"; }
+sc_thread() { printf '{"threads":[{"threadId":"%s","title":"%s","state":"%s","createdAt":"%s"}],"owned":[]}\n' "$1" "$2" "$3" "$4" > "$STUB/t3-list.out"; }
+world; sc_chief "$SC_RETIRE"
+sweep
+has "successor-owed: a retire line with no running successor raises the duty" "DUTY subchief-successor-owed " "$OUT"
+has "successor-owed: the row names the handoff and a next command" "handoff=$SC_HANDOFF" "$OUT"
+check "successor-owed: the row is one line" 1 "$(printf '%s\n' "$OUT" | grep -c '^DUTY subchief-successor-owed ')"
+world; sc_chief "$SC_RETIRE"; sc_thread s1 "chief-neon-subchief-v113-opus" running "2027-01-15T07:55:00.000Z"
+sweep
+hasnt "successor-owed: a running successor created after the handoff clears it" "subchief-successor-owed" "$OUT"
+world; sc_chief "$SC_RETIRE"; sc_thread s1 "chief-neon-subchief-v113-opus" waiting "2027-01-15T07:55:00.000Z"
+sweep
+hasnt "successor-owed: an idle successor (waiting on a reply) clears it" "subchief-successor-owed" "$OUT"
+world; sc_chief "$SC_RETIRE"; sc_thread s1 "chief-neon-subchief-v113-opus" settled "2027-01-15T07:55:00.000Z"
+sweep
+has "successor-owed: a settled thread is no successor" "DUTY subchief-successor-owed " "$OUT"
+world; sc_chief "$SC_RETIRE"; sc_thread s0 "chief-neon-subchief-v113-opus" running "2027-01-15T07:00:00.000Z"
+sweep
+has "successor-owed: the retiring thread itself, created before the handoff, is no successor" "DUTY subchief-successor-owed " "$OUT"
+world; sc_chief "$SC_RETIRE"; sc_thread w1 "fix-something-worker" running "2027-01-15T07:55:00.000Z"
+sweep
+has "successor-owed: a running thread without a sub-chief title is no successor" "DUTY subchief-successor-owed " "$OUT"
+world; sc_chief "$SC_RETIRE
+- 10:50 SUBCHIEF-STARTED s1"
+sweep
+hasnt "successor-owed: a later SUBCHIEF-STARTED bullet closes it" "subchief-successor-owed" "$OUT"
+world; sc_chief "- 10:30 SUBCHIEF-RETIRING handoff=$WORK/no-such-handoff.md"; sc_thread s0 "chief-neon-subchief-v113-opus" running "2027-01-15T07:55:00.000Z"
+sweep
+has "successor-owed: a missing handoff file keeps the duty raised, a running thread cannot clear it" "DUTY subchief-successor-owed " "$OUT"
+world; sc_chief "- 10:30 SUBCHIEF-RETIRING handoff=$WORK/no-such-handoff.md
+- 10:50 SUBCHIEF-STARTED s1"
+sweep
+hasnt "successor-owed: with a missing handoff file the STARTED bullet still clears it" "subchief-successor-owed" "$OUT"
+world; sc_chief "- 10:00 LIVE — working"
+sweep
+hasnt "successor-owed: no retire line raises nothing" "subchief-successor-owed" "$OUT"
+world; sc_chief "$SC_RETIRE"; : > "$STUB/t3-list.rc"; printf '2\n' > "$STUB/t3-list.rc"
+sweep
+hasnt "successor-owed: an unreadable thread list never raises the duty" "DUTY subchief-successor-owed" "$OUT"
+has "successor-owed: and says so" "DUTY? subchief-threads unread" "$OUT"
+
+SH_A="$WORK/sh-a-handoff.md"; SH_B="$WORK/sh-b-handoff.md"; printf 'h\n' > "$SH_A"; printf 'h\n' > "$SH_B"
+touch_at "$((NOW - 600))" "$SH_A"; touch_at "$((NOW - 600))" "$SH_B"
+sh_ret() { printf -- '- 10:30 SUBCHIEF-RETIRING shard=%s handoff=%s\n' "$1" "$2"; }
+sh_threads() { printf '{"threads":[%s],"owned":[]}\n' "$1" > "$STUB/t3-list.out"; }
+sh_thr() { printf '{"threadId":"%s","title":"%s","state":"running","createdAt":"2027-01-15T07:55:00.000Z"}' "$1" "$2"; }
+sh_rows() { printf '%s\n' "$OUT" | grep -c "^DUTY shard-succession-owed $1 "; }
+world; sc_chief "$(sh_ret a "$SH_A"; sh_ret b "$SH_B")"
+sweep
+check "shard: two retiring shards raise one succession row each" "1 1" "$(sh_rows a) $(sh_rows b)"
+has "shard: the row names the handoff" "handoff=$SH_A" "$OUT"
+world; sc_chief "$(sh_ret a "$SH_A"; sh_ret b "$SH_B")
+- 10:50 SUBCHIEF-STARTED s1 shard=a
+- 10:51 SHARD-APPROVAL shard=a pr=11"
+sh_threads "$(sh_thr s1 chief-a-subchief)"
+sweep
+check "shard: restarting shard a clears only a's succession duty" "0 1" "$(sh_rows a) $(sh_rows b)"
+has "shard: a's pending approval survives its restart" "DUTY shard-approvals-owed a " "$OUT"
+has "shard: the approval row counts it" "1 untransferred" "$OUT"
+world; sc_chief "$(sh_ret a "$SH_A"; sh_ret b "$SH_B")"
+sh_threads "$(sh_thr s1 chief-a-subchief),$(sh_thr s2 chief-b-subchief)"
+sweep
+hasnt "shard: healthy shards (a running successor each) raise nothing" "shard-succession-owed" "$OUT"
+world; sc_chief "$(sh_ret a "$SH_A"; sh_ret b "$SH_B")"
+sh_threads "$(sh_thr s2 chief-b-subchief)"
+sweep
+check "shard: a successor titled for shard b does not clear shard a" "1 0" "$(sh_rows a) $(sh_rows b)"
+world; sc_chief "$(sh_ret sc1 "$SH_A")"; sh_threads "$(sh_thr s9 chief-sc10-subchief)"; sweep
+check "shard: shard sc1 is not cleared by a thread titled for sc10" "1" "$(sh_rows sc1)"
+world; sc_chief "$(sh_ret sc1 "$SH_A"; sh_ret sc1-east "$SH_B")"; sh_threads "$(sh_thr s9 chief-sc1-east-subchief)"; sweep
+check "shard: a thread titled for sc1-east does not clear shard sc1" "1 0" "$(sh_rows sc1) $(sh_rows sc1-east)"
+world; sc_chief "$(sh_ret sc1 "$SH_A"; sh_ret sc1-east "$SH_B")"; sh_threads "$(sh_thr s8 chief-sc1-subchief),$(sh_thr s9 chief-sc1-east-subchief)"; sweep
+check "shard: a running successor for sc1 clears it beside sc1-east" "0 0" "$(sh_rows sc1) $(sh_rows sc1-east)"
+sc_reg() { printf '# chief\n\n## Live state\n\n%s\n\n## Results (newest at the bottom)\n%s\n' "$1" "$2" > "$CHIEF"; }
+SC_EAST="subchief: sc1-east slots=3 doc=$WORK/sc1-east.md"
+world; sc_reg "$SC_EAST" "$(sh_ret sc1 "$SH_A")"; sh_threads "$(sh_thr s9 chief-sc1-east-subchief)"; sweep
+check "shard: a thread for a registered sc1-east with no shard bullet yet does not clear shard sc1" "1" "$(sh_rows sc1)"
+world; sc_reg "$SC_EAST" "$(sh_ret sc1-east "$SH_B")"; sh_threads "$(sh_thr s9 chief-sc1-east-subchief)"; sweep
+check "shard: a registered sc1-east is still cleared by its own thread" "0" "$(sh_rows sc1-east)"
+world; sc_reg "$SC_EAST" "$(sh_ret sc1 "$SH_A")"; sh_threads "$(sh_thr s8 chief-sc1-subchief),$(sh_thr s9 chief-sc1-east-subchief)"; sweep
+check "shard: a running successor for sc1 clears it beside a registered sc1-east" "0" "$(sh_rows sc1)"
+SH_U="$WORK/frühdienst.md"; printf 'h\n' > "$SH_U"; touch_at "$((NOW - 600))" "$SH_U"
+world; sc_chief "$(sh_ret a "$SH_U")"; sweep
+check "shard: a handoff path with non-ASCII letters still raises the row" "1" "$(sh_rows a)"
+world; sc_chief "$(sh_ret a "$SH_A")
+## Notes
+- 10:50 SUBCHIEF-STARTED s1 shard=a"; sweep
+check "shard: a bullet under a later heading never closes the duty" "1" "$(sh_rows a)"
+world; sc_chief "$(sh_ret a "$WORK/no-such-handoff.md")"; printf '0\n' > "$STUB/t3-list.rc"; printf 'not json\n' > "$STUB/t3-list.out"; sweep
+has "shard: a missing checkpoint escalates when the thread list is malformed" ":: next: escalate" "$OUT"
+world; sc_chief "$(sh_ret a "$WORK/no-such-handoff.md")"; printf '2\n' > "$STUB/t3-list.rc"; sweep
+has "shard: a missing checkpoint still escalates when the thread list is unreadable" ":: next: escalate" "$OUT"
+world; sc_chief "$(sh_ret a "/x;touch\$IFS/y")"; sweep
+hasnt "shard: a handoff path with shell syntax raises no row" "shard-succession-owed" "$OUT"
+world; sc_chief "$(sh_ret a "$SH_A")"; sweep
+has "shard: first stall says retry" ":: next: retry" "$OUT"
+has "shard: retry says how to record a failed launch as another attempt" "run instead: bash" "$OUT"
+world; sc_chief "$(sh_ret a "$SH_A"; sh_ret a "$SH_A")"; sweep
+has "shard: second stall says replace" ":: next: replace" "$OUT"
+world; sc_chief "$(sh_ret a "$SH_A"; sh_ret a "$SH_A"; sh_ret a "$SH_A")"; sweep
+has "shard: third stall says escalate" ":: next: escalate" "$OUT"
+has "shard: escalate names a BLOCKED Results line" 'BLOCKED shard=a' "$OUT"
+world; sc_chief "$(sh_ret a "$WORK/no-such-handoff.md")"; sweep
+has "shard: a missing checkpoint escalates, never retries" ":: next: escalate" "$OUT"
+world; sc_chief "$(sh_ret a "$SH_A")
+- 10:51 SUBCHIEF-STARTED s1 shard=a
+$(sh_ret a "$SH_A")"; sweep
+has "shard: a STARTED bullet resets the attempt count" ":: next: retry" "$OUT"
+world; sc_chief "- 10:51 SHARD-APPROVAL shard=a pr=1
+- 10:52 SHARD-APPROVAL shard=a pr=2"; sweep
+hasnt "shard: 2 untransferred approvals do not pause" "PAUSED" "$OUT"
+world; sc_chief "- 10:51 SHARD-APPROVAL shard=a pr=1
+- 10:52 SHARD-APPROVAL shard=a pr=2
+- 10:53 SHARD-APPROVAL shard=a pr=3"; sweep
+has "shard: 3 untransferred approvals pause the shard" "PAUSED" "$OUT"
+has "shard: and name the operator ask" "OPERATOR-ASK untransferred-approvals" "$OUT"
+world; sc_chief "- 10:51 SHARD-APPROVAL shard=a pr=1
+- 10:52 SHARD-APPROVAL shard=a pr=2
+- 10:53 SHARD-APPROVAL shard=a pr=3
+- 10:54 SHARD-APPROVAL-TAKEN shard=a pr=2"; sweep
+hasnt "shard: a taken approval no longer counts toward the pause" "PAUSED" "$OUT"
+world; sc_chief "- 10:51 SHARD-APPROVAL shard=a pr=1
+- 10:52 SHARD-APPROVAL shard=b pr=2
+- 10:53 SHARD-APPROVAL shard=b pr=3"; sweep
+hasnt "shard: approvals are counted per shard, never summed across shards" "PAUSED" "$OUT"
+world; sc_chief "$SC_RETIRE
+- 10:50 SUBCHIEF-STARTED s1 shard=a"; sweep
+has "shard: a shard-tagged STARTED never closes the unsharded retire duty" "DUTY subchief-successor-owed " "$OUT"
+
 check "no gh call outside the seam" "" "$(cat "$STUB/path-gh-calls")"
 
 bash "$SWEEP" >/dev/null 2>&1; check "usage: no args exits 2" 2 "$?"
+check "no call reaches the live T3 CLI" "" "$(cat "$STUB/t3-canary-calls")"
 
 echo
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

@@ -4,13 +4,11 @@
 # Sets CLAUDE_LANE_CMD (array) to the command a site execs in place of `claude`:
 #   HIMMEL_CLAUDE_LANE unset / empty / native -> claude            (today's argv, unchanged)
 #   openrouter                                -> <repo>/scripts/claude-openrouter
-#   claudex                                   -> <repo>/scripts/claude-codex
 # Anything else refuses (rc 2) — never a silent fallback to native. The lane
 # launchers exec `claude "$@"`, so a site keeps its own flags, permission mode
 # and --output-format json parsing. claude_lane_resolve does NO egress check:
-# claude-codex runs only cwd-based guards (.salus walk, phi-roots, egress-denylist)
-# and claude-openrouter classifies the corpus by cwd, while the wired sites run
-# claude from a TMPDIR scratch cwd, so neither launcher sees the reviewed repo.
+# claude-openrouter classifies the corpus by cwd, while the wired sites run
+# claude from a TMPDIR scratch cwd, so the launcher does not see the reviewed repo.
 # A site that reviews a repo therefore calls claude_lane_egress <reviewed-repo>
 # after it: it classifies that repo and asks the egress matrix.
 # bash 3.2-safe.
@@ -20,35 +18,20 @@ claude_lane_resolve() {
   case "${HIMMEL_CLAUDE_LANE:-native}" in
     native)     CLAUDE_LANE_CMD=(claude) ;;
     openrouter) CLAUDE_LANE_CMD=("$root/scripts/claude-openrouter") ;;
-    claudex)    CLAUDE_LANE_CMD=("$root/scripts/claude-codex") ;;
     *)
-      echo "claude-lane: unknown HIMMEL_CLAUDE_LANE='${HIMMEL_CLAUDE_LANE}' (valid: native, openrouter, claudex) - refusing, no fallback" >&2
+      echo "claude-lane: unknown HIMMEL_CLAUDE_LANE='${HIMMEL_CLAUDE_LANE}' (valid: native, openrouter) - refusing, no fallback" >&2
       return 2 ;;
   esac
 }
 
 _CLAUDE_LANE_DIR="${BASH_SOURCE[0]%/*}"
 
-# claude_lane_egress <reviewed-repo-dir> -> rc 0 permitted (native; the matrix
-# allows the lane's provider for the repo's corpus), rc 3 refused with the reason on stderr. Corpus, most restrictive
-# first: a .salus/.salus-profile marker or a phi-roots/egress-denylist root ->
-# salus; the luna vault root or an .obsidian marker -> luna-personal
-# (luna-clippings under Clippings/); the handover root -> handover-state.
-# `conditional` counts as refused: no condition can be verified for a whole
-# review pack. For openrouter it also exports CLAUDE_OPENROUTER_CWD=<reviewed
-# repo> so the launcher classifies the repo, not the scratch cwd.
-# A repo in none of those corpora is himmel-code only when its git common dir equals
-# this checkout's (a worktree of it passes, a foreign repo nested inside it does not);
-# any other repo is unclassified and refused, since the matrix default for an
-# unclassified corpus is deny. A LUNA_VAULT/LUNA_VAULT_PATH/HANDOVER_DIR that is set
-# but does not resolve refuses too.
 claude_lane_egress() {
   local dir="${1:?claude_lane_egress: reviewed repo required}" lane="${HIMMEL_CLAUDE_LANE:-native}"
   local prov corpus="" d prev list line v lroot="" hroot hd out verdict root
   case "$lane" in
     native) return 0 ;;
     openrouter) prov=openrouter ;;
-    claudex) prov=openai-codex ;;
     *) echo "claude-lane: unknown HIMMEL_CLAUDE_LANE='$lane' - refusing" >&2; return 2 ;;
   esac
   dir="$(cd -P "$dir" 2>/dev/null && pwd -P)" || {
@@ -60,16 +43,20 @@ claude_lane_egress() {
     prev="$d"; d="${d%/*}"; [ -n "$d" ] || d=/
   done
   if [ "$corpus" != salus ]; then
+    # shellcheck source=../guardrails/phi-egress-lib.sh
+    . "$_CLAUDE_LANE_DIR/../guardrails/phi-egress-lib.sh" 2>/dev/null || {
+      echo "claude-lane: REFUSED - cannot load the PHI guard lib (fail closed)" >&2; return 3; }
     for list in phi-roots egress-denylist; do
       list="${CLAUDE_GLM_CONFIG_DIR:-$HOME/.config/claude-glm}/$list"
-      [ -e "$list" ] || continue
+      _guard_phi_dir_provable "${list%/*}" || {
+        echo "claude-lane: REFUSED - the folder of guard config $list cannot be proven (fail closed)" >&2; return 3; }
+      [ -e "$list" ] || [ -L "$list" ] || continue
       if ! { [ -f "$list" ] && [ -r "$list" ]; }; then
         echo "claude-lane: REFUSED - guard config $list is unreadable (fail closed)" >&2; return 3
       fi
       while IFS= read -r line || [ -n "$line" ]; do
         line="${line%$'\r'}"
         [ -n "$line" ] || continue
-        # an entry of only slashes is the filesystem root: it covers every repo
         if [ "$line" = "${line%%[!/]*}" ]; then corpus=salus; continue; fi
         line="${line%/}"
         case "$dir/" in "$line"/*) corpus=salus ;; esac
@@ -79,8 +66,6 @@ claude_lane_egress() {
     done
   fi
   if [ "$corpus" != salus ]; then
-    # every vault var that is set must resolve (a stale one would otherwise be
-    # read as "no vault"), and a resolvable one never masks the other.
     for v in "${LUNA_VAULT:-}" "${LUNA_VAULT_PATH:-}"; do
       [ -n "$v" ] || continue
       lroot="$(cd -P "$v" 2>/dev/null && pwd -P)" || {
@@ -90,10 +75,6 @@ claude_lane_egress() {
         "$lroot/"*) corpus=luna-personal ;;
       esac
     done
-    # handover_root reads only the live env, so a .env-only HANDOVER_DIR
-    # is loaded from himmel's own primary checkout (cwd = this lib, never the reviewed repo).
-    # A HANDOVER_DIR set from ANY source (live env or .env) that handover_root cannot
-    # resolve exits 4 in the subshell: refuse, never read it as "no handover root".
     hd="$(cd "$_CLAUDE_LANE_DIR" 2>/dev/null || exit 1; { . ./load-dotenv.sh && load_dotenv HANDOVER_DIR; } >/dev/null 2>&1; . ./handover-path.sh 2>/dev/null || exit 1
       if [ -n "${HANDOVER_DIR:-}" ]; then handover_root 2>/dev/null || exit 4; else handover_root 2>/dev/null || true; fi)" || {
       echo "claude-lane: REFUSED - the handover root cannot be resolved (HANDOVER_DIR set but not a usable directory, or the lib is unreadable; fail closed)" >&2; return 3; }
@@ -107,11 +88,7 @@ claude_lane_egress() {
     fi
   fi
   if [ -z "$corpus" ]; then
-    # positive himmel-code classification (as claude-openrouter does); anything else is
-    # unclassified, and the matrix default for an unclassified corpus is deny
     root="$(cd -P "$_CLAUDE_LANE_DIR/../.." 2>/dev/null && pwd -P)" || root=""
-    # bound to the git common dir, so a worktree of this checkout passes and a
-    # foreign repo nested inside it does not.
     if [ -n "$root" ] && . "$_CLAUDE_LANE_DIR/git-clean.sh" 2>/dev/null; then
       lroot="$(git_clean -C "$root" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || lroot=""
       hd="$(git_clean -C "$dir" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || hd=""
@@ -126,7 +103,7 @@ claude_lane_egress() {
     out="$(node "$_CLAUDE_LANE_DIR/../guardrails/egress-matrix-eval.mjs" "$corpus" "$prov" inference 2>/dev/null)" || out=""
     verdict="${out%%$'\t'*}"
     case "$verdict" in
-      allow) ;;  # allow+log needs a ledger line this seam does not write: fail closed
+      allow) ;;
       *) echo "claude-lane: REFUSED - the reviewed repo is corpus \"$corpus\" and the egress matrix says \"${verdict:-unevaluable}\" for provider \"$prov\" at purpose inference (${out#*$'\t'}) - the $lane lane would send the review pack there" >&2
          return 3 ;;
     esac

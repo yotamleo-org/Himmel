@@ -15,12 +15,9 @@ every request (about two minutes on the station, most of it the doctor).
   secrets). The steps are inferred from the report's spawns, in its fixed order.
   While it runs, a `202` carries `progress` and answers as soon as the step
   changes, and the page shows `probing <source> (i of N)` over a progress bar.
-- **Background loading.** `himmelctl ui` starts the report at launch, so it is
-  ready by the time you go from Fleet to Config. While the console is in use
-  (any authenticated request in the last 10 minutes) the server refreshes it
-  every 10 minutes; once you close it, nothing runs and the server still idles
-  out. The page asks again when you come back to Config or the tab becomes
-  visible, never on a timer.
+- **On demand.** The report runs only when a page asks for it: never at launch
+  and never on a timer. The page asks again when you come back to Config or the
+  tab becomes visible.
 - **Stale while revalidate.** Once one report has landed, `/api/feed` answers
   the newest one at once and refreshes it behind the scenes after 30 s. An
   action drops it: the next feed waits for a report started after the action.
@@ -46,26 +43,26 @@ Configure ▸ Tracker.
 | Is this project working right now? (the strip) | the doctor feed's fail/warn rows plus firing Prometheus alerts | feed still running → `No data`; no Prometheus → `alerts not checked` and `monitoring tier not running` (it never raises the verdict) |
 | Checks: What is broken · Every item checked | two tabs: feed rows with health `fail` or `warn`, worst first, plus firing alerts, each with ONE fix action (below); and all rows grouped by bundle with a result each, a bundle with a problem open | feed still running |
 | Scheduled jobs (shared) | feed rows with `source: cadence`; the tile reads `a of n armed` | no cadence rows declared |
-| Usage (shared) | the newest row with usage numbers in the last 64 KiB of `$CADENCE_USAGE_LEDGER` (default `~/.himmel/cadence-ledger.jsonl`), never a fresh `bank-preflight`; the tile reads `Claude X % of 5h · Y % of week`; the worker list moved to Fleet and Usage links to it | no ledger row with usage numbers |
+| Usage (shared) | the newest row with usage numbers in the last 64 KiB of `$CADENCE_USAGE_LEDGER` (default `~/.himmel/cadence-ledger.jsonl`), never a fresh `usage-preflight`; the tile reads `Claude X % of 5h · Y % of week`; the worker list moved to Fleet and Usage links to it | no ledger row with usage numbers |
 | Search & graph | feed rows with `bundle: search` (doctor owns qmd freshness) | doctor reports no search rows |
 
 **Project picker and Shared.** The page bar at the top of the Health page carries a picker (the rail holds the same links on every page; at 760 px the bar folds behind "Filters (n on)"): the project this UI runs in
 (the page opens on it), the other registered projects (`~/.claude/handover/registry.json`, `repos{name:{path}}`),
 and **All my projects** (`#/health?view=all`). Every feed row carries a `scope` (`shared` for the machine or
 himmel itself, `project` for the rest) and a `fix.by`. The probe declares the scope, `config-feed.js` `classifyRow`
-reads it: a doctor check emits `scope` in `himmel-doctor.sh --json` (C12 C19 C20 C22 C38 C40 C44 C45 C49 C50 C52 C56
-C69 C80 C83 C86 are `shared`, every other check is `project`), a manifest item may carry `healthScope` (else its
+reads it: a doctor check emits `scope` in `himmel-doctor.sh --json` (the ids in `DOCTOR_SHARED_CHECKS` in
+`scripts/himmel-doctor.sh` are `shared`, every other check is `project`), a manifest item may carry `healthScope` (else its
 kind decides). A row that judges one repo carries `repo`: the doctor's C33 and C70 and the manifest item
 `qmd-himmel-collection` are `project` rows with `repo: himmel`, and a feed saved under another project drops them,
 so they count only toward himmel. The `fix.by` is `configure` (a setting a Configure tile writes, `fix.tile` names it:
 **Open in Configure**), `operator` (only you can run it: **Copy command**) or `chief` (no button). A project's chief
-row reads **chief is on it** only while the Fleet read finds a live chief session of that project (a console session
+row reads **chief is on it** only while the Fleet read finds a live chief session of that project (a session
 named `<KEY>-…`, the key being the project's name uppercased), **for the chief · none running** when it finds none, and
 **for the chief** until the read lands or on another project's page. A shared row and a firing alert (`shared` tag)
 name the himmel chief the same way: **himmel chief is on it** only while a `HIMMEL-…` chief is live, **for the himmel
 chief · none running** when only another project's chief is. The all-projects view shows the
 Shared rows once, never counted in a project's own verdict, then each project worst first. A failing shared index
-row (the `search` bundle: a C40 backlog, a missing collection, a dead graphmap leg) is also named as a `shared, counted
+row (the `search` bundle: a C40 backlog, a missing collection, a dead graphmap part) is also named as a `shared, counted
 once under Shared` note on each project's line without entering its verdict. `GET /api/projects`
 answers each project from its own cached feed (`~/.himmel/state/config-ui/feeds/<name>.json`, written by the UI
 that ran in it) or `not checked`; it never runs a doctor. `GET /api/feed?project=<name>` answers one of them
@@ -87,7 +84,7 @@ shapes the Markdown: `##` and `###` headings become small headings, the H1 is dr
 list items, other lines become paragraphs, and a "Written <date>" footer is added.
 
 The **Usage windows** card is fed by `GET /api/bank` (token-gated,
-GET only), which reads the two caches `bank-preflight` reads and never spawns a
+GET only), which reads the two caches `usage-preflight` reads and never spawns a
 probe: the Claude usage cache (`$CADENCE_USAGE_CACHE`, else `$CLAUDE_USAGE_CACHE`,
 default `/tmp/claude/statusline-usage-cache.json`, stale after
 `$CADENCE_USAGE_MAX_AGE`, default 600 s) and the Codex usage cache
@@ -115,8 +112,7 @@ session view with tool-call ids. Deny-hook rates use Bash calls as their
 explicit denominator. The comparison table shows calls per 100 calls,
 error/denial/recovery rates per lane and deltas relative to native.
 A "Tools by launch profile" table lists, per profile, each tool's calls,
-failure rate, listing cost and a keep or move-to-on-demand suggestion
-(`docs/tool-adoption/per-profile-tool-evals.md`). Listing cost is an unbilled
+failure rate, listing cost and a keep or move-to-on-demand suggestion. Listing cost is an unbilled
 estimate computed in the route: the installed plugin skills (characters over 4)
 summed over each profile's enabled plugins, cached in memory for ten minutes,
 never a `claude` run. It covers the Skill listing only; MCP tool schemas read
@@ -135,7 +131,7 @@ a document fallback reads the assigned worker's title, not sibling mentions. Led
 
 ## Shift page (`#/shift`)
 
-First in the rail, with a badge counting the rows that wait on you. A shift is the whole fleet between cuts, never one
+First under Telemetry. A shift is the whole fleet between cuts, never one
 chief's run: every bucket (the voice chief too) counts. `GET /api/shift` (token-gated, GET only; `?id=<opened>` picks a
 closed shift) polls `shift.ts`, which is the one writer of `shifts.jsonl` (`$HANDOVER_DIR/shifts.jsonl`, or `SHIFTS_FILE`),
 under a lock and idempotent on the shift id. The page shows Chiefs (span and PR credit), Waiting on you (links out; nothing
@@ -161,7 +157,7 @@ redactor would otherwise read its 32+ letters and digits as a secret.
 
 ## Morning report page (`#/report`)
 
-Second in the rail. `GET /api/reports` lists the `morning-report-YYYY-MM-DD.md` files under `$HANDOVER_DIR` (newest first, the
+Second in the rail's Chief group. `GET /api/reports` lists the `morning-report-YYYY-MM-DD.md` files under `$HANDOVER_DIR` (newest first, the
 newest file's age, today's date, and the "so far" shifts closed today read from `shifts.jsonl`); `GET /api/report?day=` parses
 one into blocks (`reports.ts`; the day is validated as a date and joined to a fixed file name, never a path). The generator
 (`scripts/handover/generate-morning-briefing.sh`) is the one writer of the files. It first runs `shift-cli.ts` (one `tick`, so
@@ -340,9 +336,8 @@ once and retries, so no Fleet poll is needed first, also after a server restart.
 The census reads each session's launch environment from `/proc/<pid>/environ`, so
 where `/proc` has none (macOS) a custom-root run can still be `404`.
 A journal root is a Claude config directory
-whose `projects/` holds session journals. `resolveJournal` searches two
-built-in roots, `~/.claude` (native) and `~/.claude-codex` (claudex, the lane
-that runs Claude Code on Codex models), then every custom root registered so
+whose `projects/` holds session journals. `resolveJournal` searches one
+built-in root, `~/.claude` (native), then every custom root registered so
 far.
 
 - **Where custom roots come from.** Only the live census: `readFleet`
@@ -370,7 +365,7 @@ far.
 For example, a worker launched with `CLAUDE_CONFIG_DIR=/srv/claude-b` and a
 `/srv/claude-b/sessions/<pid>.json` naming session `<id>`: the fleet poll
 registers `/srv/claude-b` and reads that file for `<id>`, then
-`resolveJournal` searches `~/.claude/projects`, `~/.claude-codex/projects` and
+`resolveJournal` searches `~/.claude/projects` and
 `/srv/claude-b/projects` and serves `/srv/claude-b/projects/<slug>/<id>.jsonl`.
 Had `/srv/claude-b/projects` been a symlink to `/data/projects`,
 `registerConfigRoot` would have refused the root and its journal would not be
@@ -414,6 +409,15 @@ whose census is `fleet.sh`: `claude_sessions` plus each worker doc's last marker
 (`worker_tail_status`). A session whose journal has been quiet for an hour is left
 out.
 
+**Polling.** The fleet and chief-board routes send a weak `ETag` and answer `304`
+when nothing changed; the fleet is re-read when a session file, journal, T3 store,
+bus directory or worker doc moves, and at least every 30 s. The bus edges (one
+entry per from→to pair, most of the body on a busy station) are not in that
+answer: `GET /api/agui/fleet-edges` serves them with their own `ETag`, so a new edge
+alone never resends the fleet rows (a change to a row's own bus counts still does). A focused tab polls
+every 5 s, an unfocused or unused one every 30 s, and a hidden one only sends a
+heartbeat.
+
 **Cloud sessions.** A `claude --cloud` session has no local
 process, so its node comes from the chief buckets' `cloud-route.jsonl` (each
 ticket's newest routing across them; a CLOUD-OK from the last 72 hours) plus its
@@ -445,7 +449,7 @@ that poll and never holds up the page longer.
 - **Running** groups sessions per live chief.
 - **Finished** is closed by default.
 
-Cloud is a lane like native and claudex. A cloud session is never an orphan for
+Cloud is a lane like native. A cloud session is never an orphan for
 want of a shepherd.
 
 Each card is one line: its name links to the run page (a cloud session's to its
@@ -459,10 +463,27 @@ They are kept per viewer in the browser.
 A finished row links its PR to this checkout's GitHub origin
 (`CONFIG_UI_GITHUB_REPO=<owner>/<name>` overrides it).
 
-**One app.** The console and the AG-UI pages share one rail and one
-theme (`public/nav.js`, `public/theme.css`): Config, Health and Fleet, plus Run
-on a run page. Plain `himmelctl ui` prints ONE URL and lands on the fleet when
-`agui-web/dist` is built, on the console when it is not; `LANDING` in
+**One app.** The console and the AG-UI pages share one top bar, called the
+rail in this file, and one theme (`public/nav.js`, `public/theme.css`). The bar
+has three areas, and its second row lists the pages of the open one: **Status**
+(Status, Board), **Configuration** (Configure, Agent setup) and **Telemetry**
+(Shift, Morning report, Fleet, plus Run on a run page, Tool health, Workflow,
+Cost, Health). Shift, Morning report and Fleet are the Chief pages; Tool health,
+Workflow and Cost are the Maintainer pages. `GET /api/layers` (`layers.ts`) answers, for each
+Chief and Maintainer page, whether the files that page reads exist (it never
+reads them, so every page load gets an answer at once): Chief pages need
+`HANDOVER_DIR`, Tool health the eval-runs ledger or the T3 state store, Cost a
+usage store, Workflow status events or CR round markers; with
+`HIMMEL_UI_READ_MODEL=telemetry`, Tool health and Cost need the telemetry store.
+An entry shows only when present, so an adopter machine sees no Chief or
+Maintainer page; the page you are on stays on the
+rail while the answer is pending or failed. A `page=` landing on a hidden page
+opens Configure, unless you moved to another page before the answer came. Soaks & Rollouts is off the
+rail (`#/soaks` still answers until slice A10 deletes it). The theme is dark by
+default; the rail's "Light theme" toggle is kept per browser in `localStorage`
+(`himmel-theme`) and applied at load by both documents.
+Plain `himmelctl ui` prints ONE URL and lands on the fleet when
+`agui-web/dist` is built and `HANDOVER_DIR` is set, on the console otherwise; `LANDING` in
 `server.ts` is the one-line switch (`"config"` lands on the console). The token
 only ever travels in the URL fragment: the console reads `#t=<token>[&page=<id>]`
 and clears it from the address bar, the AG-UI page keeps `#t=<token>`, and
@@ -481,11 +502,12 @@ a symlink or a file that is not mode 600 is refused), never idles out, and rebui
 (the verb against a stub `systemctl`).
 
 **Login.** `/login` takes one operator user and password. Set them from your own terminal with
-`bun scripts/config-ui/server.ts --set-login <user>`, which reads the password from stdin: echo is off
-and it asks twice on a terminal, the minimum is 8 characters. The login is stored in the OS keyring as the item
-`HIMMEL_UI_LOGIN` (through `scripts/lib/himmel-secrets`, so it needs an unlocked Secret Service), as a scrypt hash,
+`bun scripts/config-ui/server.ts --set-login <user>`, which needs a terminal and refuses a pipe or an agent
+session. Saving the VM target, the graph choice or a Telegram group needs this login in every mode. Echo is off
+and it asks twice, the minimum is 8 characters. The login is stored in the OS keyring as the item
+`HIMMEL_UI_LOGIN` (through `scripts/lib/himmel-secrets`, so it needs an unlocked Secret Service, or on macOS an unlocked login Keychain), as a scrypt hash,
 never the password. The process env never overrides it, and a locked keyring, or a keyring lookup that fails, answers
-500, not 404. macOS has no resolver keyring backend, so `--set-login` fails there and the UI is token-only on macOS. A login file
+500, not 404. A login file
 from before the keyring, `~/.himmel/state/ui-login`, is read once with a deprecation notice, moved into the keyring
 and removed; a symlink or a file others can read is refused.
 `POST /api/login` (same-origin JSON) answers with an `HttpOnly; SameSite=Strict` session cookie that lasts one
@@ -520,8 +542,9 @@ imports, so its suite runs in CI without an install.
 
 - Unit and server suites: `bun test scripts/config-ui --dots` (CI-gated).
   `probe-progress.test.ts` drives the preload with a fake report;
-  `feed-background.test.ts` covers the progress `202`, the launch prewarm, the
-  in-use refresh and stale-while-revalidate.
+  `feed-background.test.ts` covers the progress `202`, on-demand loading and
+  stale-while-revalidate; `poll-etag.test.ts` and `agui-poll.test.ts` cover the
+  `304` polls.
 - Toggles end to end (`toggles.test.ts`, CI-gated, skipped on
   Windows): every console toggle through the real `himmelctl` and the real
   server routes (preview, run), checking that the setting is written, that its
@@ -583,7 +606,7 @@ imports, so its suite runs in CI without an install.
 - Docs link and tokens e2e (`docs-link.e2e.ts`, same opt-in suite): the rail
   ends with a Docs link to the public site in a new tab with
   `rel="noopener noreferrer"` and no session token, and the console reads the
-  shared tokens (`public/tokens.css`) in light and dark with system fonts.
+  shared tokens (`public/tokens.css`) in light and dark, and falls back to a system font when its own do not load.
 - Visual tokens e2e (`visual-tokens.e2e.ts`, same opt-in suite): every computed
   colour on every config-ui page, light and dark, is a tokens.css value or a mix
   of two; `E2E_BREAK=colour` plants an off-token colour and the suite must fail.
@@ -595,7 +618,7 @@ imports, so its suite runs in CI without an install.
   source names, Tool map (grid on a desktop, one card per source on a phone) and guard This week cards,
   read at 1280 and 390 px over the same stubbed responses, with a screenshot pair attached per view.
 - Chief board naming e2e (`chief-board-naming.e2e.ts`, same opt-in suite): with an orphan row on screen the
-  Fleet page text holds no "console", and its heading and the rail label read "Chief board".
+  Fleet page text holds no "console" and no "Chief board", and its heading and the rail label read "Fleet".
 - Tracker sources e2e (`tracker-sources.e2e.ts`, same opt-in suite): `boot()`
   takes a `tracker` option (`jira` seeds a one-ticket mirror and is the
   default, `github` a stub `gh` answering fake issues, `local` and `none` neither).
@@ -656,7 +679,7 @@ imports, so its suite runs in CI without an install.
   policy would otherwise report as a `script-src` eval violation.
 - Shell consistency e2e (`shell-consistency.e2e.ts`, same opt-in suite, needs `agui-web/dist`): Shift, Morning report,
   Fleet, a Fleet chief page and Health draw the same rail entries and position and the same identity header (version
-  line, Build details, host and scope line); a chief page has a "Back to Chief board" link and browser Back does the same. A
+  line, Build details, host and scope line); a chief page has a "Back to Fleet" link and browser Back does the same. A
   failed report or one with no himmel identity still draws the rail and an unknown-version header, and the console and
   the AG-UI page opened together share one report probe. `E2E_SHOTS=<dir>` saves `shell-<page>.png`.
 

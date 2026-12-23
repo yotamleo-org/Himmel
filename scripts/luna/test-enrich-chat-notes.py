@@ -21,9 +21,8 @@ _MOD_PATH = Path(__file__).resolve().parent / "enrich-chat-notes.py"
 _SPEC = importlib.util.spec_from_file_location("enrich_chat_notes", _MOD_PATH)
 mod = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(mod)
-os.environ["HIMMEL_BILLED_OK"] = "1"  # every network call here is a stub
+os.environ["HIMMEL_BILLED_OK"] = "1"
 
-# --- stub keyring: every row that reaches himmel-secrets runs over this ---
 import atexit
 import shutil
 
@@ -60,7 +59,6 @@ os.environ.update({"PATH": _KSTUB_DIR + os.pathsep + os.environ["PATH"],
                    "DBUS_SESSION_BUS_ADDRESS": "unix:path=" + _KSTUB_DIR + "/stub-bus"})
 os.environ.pop("CREDENTIALS_DIRECTORY", None)
 os.environ.pop("HIMMEL_SECRETS_KEYRING", None)
-# Suite guard: abort unless the stubs are what resolve, so no row reaches a real keyring.
 for _n in ("secret-tool", "busctl"):
     if not (shutil.which(_n) or "").startswith(_KSTUB_DIR):
         sys.exit(f"test-enrich-chat-notes: {_n} does not resolve to the stub keyring; aborting")
@@ -125,7 +123,7 @@ class TestFrontmatter(unittest.TestCase):
         self.assertEqual(mod.parse_flow_tags("[a, b]"), ["a", "b"])
         self.assertEqual(mod.parse_flow_tags("[]"), [])
         self.assertEqual(mod.parse_flow_tags('["x", \'y\']'), ["x", "y"])
-        self.assertIsNone(mod.parse_flow_tags("block"))  # block style
+        self.assertIsNone(mod.parse_flow_tags("block"))
 
 
 class TestScan(unittest.TestCase):
@@ -155,7 +153,6 @@ class TestScan(unittest.TestCase):
         self.assertEqual([p.name for p in got], ["a.md", "b.md"])
 
     def test_scan_skips_non_utf8(self):
-        # a binary / locked / non-UTF-8 .md under chats/ must not crash the scan
         (self.gpt / "bad.md").write_bytes(b"\xff\xfe\x00bad bytes")
         (self.gpt / "good.md").write_text(note("false"), encoding="utf-8")
         got = mod.scan_candidates(self.vault, None)
@@ -176,7 +173,7 @@ class TestPayload(unittest.TestCase):
         text = note(body_extra="x" * 20000)
         payload = mod.build_payload(text)
         self.assertNotIn("[truncated]", payload)
-        self.assertEqual(payload.count("x"), 20000)  # full body preserved
+        self.assertEqual(payload.count("x"), 20000)
         self.assertGreater(len(payload), 10000)
 
     def test_title_extraction(self):
@@ -206,7 +203,7 @@ class TestIndexAndRelated(unittest.TestCase):
     def test_vocab_and_index(self):
         vocab, index = mod.scan_vault_index(self.vault)
         self.assertIn("jira", vocab)
-        self.assertNotIn("hidden", vocab)  # .obsidian skipped
+        self.assertNotIn("hidden", vocab)
         self.assertIn(self.vault / "notes" / "jira-guide.md", index)
 
     def test_generic_tags(self):
@@ -217,14 +214,14 @@ class TestIndexAndRelated(unittest.TestCase):
         generic = mod.generic_tags(self.vault)
         got = mod.related_notes(self.chat, ["jira", "workflow", "chat-import", "gpt"],
                                 index, generic)
-        self.assertEqual(got, ["jira-guide"])  # 2 shared; poems has 0
+        self.assertEqual(got, ["jira-guide"])
 
     def test_related_self_excluded_and_threshold(self):
         _, index = mod.scan_vault_index(self.vault)
         generic = mod.generic_tags(self.vault)
         got = mod.related_notes(self.chat, ["chat-import", "gpt", "poetry"],
                                 index, generic)
-        self.assertEqual(got, [])  # generic ignored; 1 shared < 2
+        self.assertEqual(got, [])
 
     def test_related_cap_and_tiebreak(self):
         for i in range(7):
@@ -234,7 +231,7 @@ class TestIndexAndRelated(unittest.TestCase):
         got = mod.related_notes(self.chat, ["jira", "workflow"], index,
                                 mod.generic_tags(self.vault))
         self.assertEqual(len(got), mod.RELATED_MAX)
-        self.assertEqual(got, sorted(got))  # path tie-break = sorted stems here
+        self.assertEqual(got, sorted(got))
 
 
 class TestKeyAndRoot(unittest.TestCase):
@@ -260,7 +257,7 @@ class TestKeyAndRoot(unittest.TestCase):
 
     @unittest.skipIf(sys.platform == "darwin", "the resolver skips the keyring on Darwin")
     def test_s0_r6_keyring_only_key(self):
-        """HIMMEL-8370 S0b: a key only in the keyring, no env value, no .env line."""
+        """ACME-8370 S0b: a key only in the keyring, no env value, no .env line."""
         self.addCleanup(Path(_KSTUB_STORE).write_text, "")
         Path(_KSTUB_STORE).write_text("")
         Path(_KSTUB_LOG).write_text("")
@@ -275,7 +272,7 @@ class TestKeyAndRoot(unittest.TestCase):
                 mod.primary_root = orig
         log = Path(_KSTUB_LOG).read_text()
         self.assertIn("secret-tool lookup", log)
-        self.assertNotIn("sk-dummy-keyring", log)  # a lookup argv carries no value
+        self.assertNotIn("sk-dummy-keyring", log)
 
     @unittest.skipIf(sys.platform == "darwin", "the resolver skips the keyring on Darwin")
     def test_s0_r2_keyring_wins_over_dotenv(self):
@@ -327,8 +324,6 @@ class TestGateAndLedger(unittest.TestCase):
             ledger = Path(td) / "led.jsonl"
             os.environ["GRAPHIFY_LEDGER"] = str(ledger)
             try:
-                # ledger_append is a pure formatter — it never consults the
-                # matrix — so the egress id here only has to be a real one.
                 ok = mod.ledger_append(Path("/v/chats"), 7, 200, "openai-codex")
             finally:
                 del os.environ["GRAPHIFY_LEDGER"]
@@ -455,7 +450,7 @@ class TestWriteBack(unittest.TestCase):
                          '"He said: \\"shalom\\" \\\\o/"')
         self.assertIn("## Related Notes", body)
         self.assertIn("- [[jira-guide]]", body)
-        self.assertIn("# Test chat", body)  # body preserved
+        self.assertIn("# Test chat", body)
 
     def test_no_related_no_section(self):
         got, _ = mod.enrich_note_text(note(), "s.", [], [], "2026-07-10")
@@ -483,8 +478,6 @@ class TestWriteBack(unittest.TestCase):
                          (None, "no-enriched-key"))
 
     def test_no_tags_key_out_of_contract(self):
-        # frontmatter with NO tags: line is out of contract (fold always emits
-        # one) -> inferred tags must not be silently dropped; skip the note.
         text = ("---\ntype: chat-import\nenriched: false\n---\n# No tags key\n")
         self.assertEqual(mod.enrich_note_text(text, "s.", ["jira"], [], "2026-07-10"),
                          (None, "no-tags-key"))
@@ -594,7 +587,7 @@ class TestVaultClassification(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             vault = Path(td)
             (vault / "chats").mkdir()
-            os.environ["LUNA_VAULT_PATH"] = str(vault)  # would pass otherwise
+            os.environ["LUNA_VAULT_PATH"] = str(vault)
             self._cfg("phi-roots").write_text(str(vault) + "\n", encoding="utf-8")
             self._stub_throw()
             self.assertEqual(mod.main(["--vault", str(vault)]), 2)
@@ -613,7 +606,7 @@ class TestVaultClassification(unittest.TestCase):
             vault = Path(td)
             (vault / "chats").mkdir()
             os.environ["LUNA_VAULT_PATH"] = str(vault)
-            self._cfg("phi-roots").mkdir()  # not a readable file -> fail closed
+            self._cfg("phi-roots").mkdir()
             self._stub_throw()
             buf = io.StringIO()
             with contextlib.redirect_stderr(buf):
@@ -625,7 +618,6 @@ class TestVaultClassification(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             vault = Path(td)
             (vault / "chats").mkdir()
-            # LUNA_VAULT / LUNA_VAULT_PATH both unset (popped in setUp)
             self._stub_throw()
             self.assertEqual(mod.main(["--vault", str(vault)]), 2)
 
@@ -633,7 +625,7 @@ class TestVaultClassification(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td, tempfile.TemporaryDirectory() as sib:
             vault = Path(td)
             (vault / "chats").mkdir()
-            os.environ["LUNA_VAULT_PATH"] = sib  # a different root
+            os.environ["LUNA_VAULT_PATH"] = sib
             self._stub_throw()
             self.assertEqual(mod.main(["--vault", str(vault)]), 2)
 
@@ -652,14 +644,14 @@ class TestVaultClassification(unittest.TestCase):
             gpt = vault / "chats" / "gpt"
             gpt.mkdir(parents=True)
             (gpt / "a.md").write_text(note("false"), encoding="utf-8")
-            os.environ["LUNA_VAULT_PATH"] = sib  # vault not allowed
+            os.environ["LUNA_VAULT_PATH"] = sib
             self._stub_throw()
             before = (gpt / "a.md").read_text(encoding="utf-8")
             buf = io.StringIO()
             with contextlib.redirect_stderr(buf):
                 rc = mod.main(["--vault", str(vault), "--dry-run"])
             self.assertEqual(rc, 2)
-            self.assertNotIn("DRY RUN", buf.getvalue())  # no payload printing
+            self.assertNotIn("DRY RUN", buf.getvalue())
             self.assertEqual((gpt / "a.md").read_text(encoding="utf-8"), before)
 
     def test_happy_path_allowed_vault_enriches(self):
@@ -671,8 +663,6 @@ class TestVaultClassification(unittest.TestCase):
             mod.ledger_append = lambda root, n, v, provider: True
             mod.call_openai = lambda *a, **k: {"summary": "s.",
                                                  "tags": ["jira", "workflow"]}
-            # Pin the openai-api_style client under test (gate mocked above); the
-            # shipped default is now claude/anthropic-style.
             rc = mod.main(["--vault", str(vault), "--provider", "deepseek"])
             self.assertEqual(rc, 0)
             text = (vault / "chats" / "gpt" / "2025-08" / "a.md").read_text(encoding="utf-8")
@@ -708,9 +698,6 @@ class TestMain(unittest.TestCase):
         os.environ["CLAUDE_GLM_CONFIG_DIR"] = self._cfg_td.name
         self._orig = (mod.egress_gate, mod.resolve_api_key,
                       mod.call_openai, mod.ledger_append, mod.classify_vault)
-        # These tests cover the post-classification flow (gate/ledger/key/api),
-        # not classification itself — short-circuit it so the operator's real
-        # env/config is never consulted. TestVaultClassification owns classify.
         mod.classify_vault = lambda v: ("luna-personal", "")
 
     def tearDown(self):
@@ -742,10 +729,6 @@ class TestMain(unittest.TestCase):
             self.assertEqual(mod.main(["--vault", str(vault)]), 2)
 
     def test_non_permitted_verdict_refuses(self):
-        # Only `allow` / `allow+log` proceed (CR coderabbit: plain `allow` is
-        # now PERMITTED — the anthropic cell — see
-        # TestProviderEgressWiring.test_main_claude_honors_plain_allow_verdict).
-        # Every other verdict refuses before any egress.
         for bad in ("conditional", "error", "pending-operator"):
             with tempfile.TemporaryDirectory() as td:
                 vault = _mk_vault(td)
@@ -778,14 +761,12 @@ class TestMain(unittest.TestCase):
             mod.ledger_append = lambda root, n, v, provider: True
             mod.call_openai = lambda *a, **k: {"summary": "s.",
                                                  "tags": ["jira", "workflow"]}
-            # openai-api_style client under test; gate mocked.
             rc = mod.main(["--vault", str(vault), "--provider", "deepseek"])
             self.assertEqual(rc, 0)
             text = (vault / "chats" / "gpt" / "2025-08" / "a.md").read_text(encoding="utf-8")
             fm, body = mod.split_frontmatter(text)
             self.assertEqual(mod.fm_value(fm, "enriched"), "true")
             self.assertIn("- [[jira-guide]]", body)
-            # rerun: idempotent, nothing left to do
             self.assertEqual(mod.main(["--vault", str(vault)]), 0)
 
     def test_api_failure_skips_note_and_returns_1(self):
@@ -797,20 +778,12 @@ class TestMain(unittest.TestCase):
             def boom(*a, **k):
                 raise urllib.error.URLError("down")
             mod.call_openai = boom
-            # Pin the openai-api_style client under test so the mocked failure
-            # (not a real network call) drives the skip — the shipped default is
-            # now claude/anthropic-style, which would hit the real
-            # client here (non-hermetic).
             rc = mod.main(["--vault", str(vault), "--provider", "deepseek"])
-            self.assertEqual(rc, 1)  # candidates present, zero progress
+            self.assertEqual(rc, 1)
             text = (vault / "chats" / "gpt" / "2025-08" / "a.md").read_text(encoding="utf-8")
             self.assertIn("enriched: false", text)
 
     def test_default_provider_claude_happy_path(self):
-        # with NO --provider, the shipped default is claude
-        # (anthropic api_style) -> call_anthropic. Verify the default path
-        # enriches (gate/key/client mocked; hermetic — no real network call).
-        # call_anthropic is not in the setUp/tearDown tuple, so save+restore it.
         _orig_anthropic = mod.call_anthropic
         try:
             with tempfile.TemporaryDirectory() as td:
@@ -820,7 +793,7 @@ class TestMain(unittest.TestCase):
                 mod.ledger_append = lambda root, n, v, provider: True
                 mod.call_anthropic = lambda *a, **k: {"summary": "s.",
                                                        "tags": ["jira", "workflow"]}
-                rc = mod.main(["--vault", str(vault)])  # no --provider -> default claude
+                rc = mod.main(["--vault", str(vault)])
                 self.assertEqual(rc, 0)
                 text = (vault / "chats" / "gpt" / "2025-08" / "a.md").read_text(encoding="utf-8")
                 fm, _ = mod.split_frontmatter(text)
@@ -833,9 +806,6 @@ class TestMain(unittest.TestCase):
             self.assertEqual(mod.main(["--vault", td]), 2)
 
     def test_shape_exception_skips_with_diagnostic(self):
-        # a malformed 200 (e.g. empty choices) raises IndexError inside
-        # call_deepseek; it must be caught, the note skipped with a diagnostic,
-        # and the run continue (rc=1: candidate present, zero progress).
         with tempfile.TemporaryDirectory() as td:
             vault = _mk_vault(td)
             mod.egress_gate = lambda root, egress: ("allow+log", "ok")
@@ -847,7 +817,6 @@ class TestMain(unittest.TestCase):
             mod.call_openai = boom
             buf = io.StringIO()
             with contextlib.redirect_stderr(buf):
-                # openai-api_style client under test; gate mocked.
                 rc = mod.main(["--vault", str(vault), "--provider", "deepseek"])
             self.assertEqual(rc, 1)
             self.assertIn("IndexError", buf.getvalue())
@@ -856,8 +825,6 @@ class TestMain(unittest.TestCase):
             self.assertIn("enriched: false", text)
 
     def test_empty_surviving_tags_skips(self):
-        # every model tag fails the vocab filter -> validate_result returns
-        # None -> note stays enriched: false, rc=1 (candidate, zero progress).
         with tempfile.TemporaryDirectory() as td:
             vault = _mk_vault(td)
             mod.egress_gate = lambda root, egress: ("allow+log", "ok")
@@ -867,7 +834,6 @@ class TestMain(unittest.TestCase):
                                                  "tags": ["not-in-vocab"]}
             buf = io.StringIO()
             with contextlib.redirect_stderr(buf):
-                # openai-api_style client under test; gate mocked.
                 rc = mod.main(["--vault", str(vault), "--provider", "deepseek"])
             self.assertEqual(rc, 1)
             self.assertIn("invalid response shape", buf.getvalue())
@@ -886,7 +852,6 @@ class TestMain(unittest.TestCase):
                 mod.ledger_append = lambda root, n, v, provider: True
                 mod.call_openai = lambda *a, **k: {"summary": "s.",
                                                      "tags": ["jira"]}
-                # openai-api_style client under test; gate mocked.
                 mod.main(["--vault", str(vault), "--provider", "deepseek"])
                 text = (vault / "chats" / "gpt" / "2025-08" / "a.md").read_text(encoding="utf-8")
                 fm, _ = mod.split_frontmatter(text)
@@ -897,11 +862,9 @@ class TestMain(unittest.TestCase):
 
 class TestProviderRegistry(unittest.TestCase):
     """The 3 providers resolve to the right api_style/url/model/key_env/egress
-    (HIMMEL-1167). Anthropic-style providers also carry an auth scheme."""
+   . Anthropic-style providers also carry an auth scheme."""
     def test_all_providers_present_and_default(self):
         self.assertEqual(set(mod.PROVIDERS), {"deepseek", "codex", "claude"})
-        # DeepSeek de-listed; shipped default is Claude-only
-        # (anthropic is the always-allowed operating substrate on luna-personal).
         self.assertEqual(mod.DEFAULT_PROVIDER, "claude")
 
     def test_deepseek(self):
@@ -911,7 +874,7 @@ class TestProviderRegistry(unittest.TestCase):
         self.assertEqual(c["model"], mod.MODEL)
         self.assertEqual(c["key_env"], "DEEPSEEK_API_KEY")
         self.assertEqual(c["egress"], "deepseek")
-        self.assertNotIn("auth", c)  # auth is anthropic-path only
+        self.assertNotIn("auth", c)
 
     def test_codex(self):
         c = mod.PROVIDERS["codex"]
@@ -950,8 +913,6 @@ class TestAnthropicClient(unittest.TestCase):
                                  "T", "hello", ["jira", "poetry"], "bearer",
                                  post=fake_post)
         self.assertEqual(got, {"summary": "s.", "tags": ["jira"]})
-        # Messages API shape: system rides at top level, NO response_format,
-        # one user message carrying vocab + title + transcript.
         self.assertNotIn("response_format", seen["body"])
         self.assertEqual(seen["body"]["system"], mod.SYSTEM_PROMPT)
         self.assertEqual(seen["body"]["model"], "claude-haiku-5-5")
@@ -960,15 +921,11 @@ class TestAnthropicClient(unittest.TestCase):
         user = seen["body"]["messages"][0]["content"]
         self.assertIn("jira, poetry", user)
         self.assertIn("Title: T", user)
-        # bearer auth mode; common headers present
         self.assertEqual(seen["headers"]["Authorization"], "Bearer bearer-key")
         self.assertEqual(seen["headers"]["anthropic-version"], "2023-06-01")
         self.assertEqual(seen["headers"]["Content-Type"], "application/json")
 
     def test_thinking_budget_is_at_least_1024(self):
-        # CR codex-adv-2: thinking can be on by default and max_tokens bounds
-        # thinking + answer combined; a 500 budget can truncate the JSON answer.
-        # The anthropic path must send a >=1024 budget.
         seen = {}
         def fake_post(url, body, headers):
             seen["body"] = body
@@ -993,7 +950,6 @@ class TestAnthropicClient(unittest.TestCase):
         got = mod.call_anthropic(mod.PROVIDERS["claude"]["url"], "k", "claude-haiku-5-5", "T",
                                  "p", ["jira", "poetry"], "bearer",
                                  post=self._resp(fenced))
-        # same validate_result the openai client's output flows through
         self.assertEqual(mod.validate_result(got, ["jira", "poetry"]),
                          {"summary": "fenced summary", "tags": ["jira"]})
 
@@ -1020,10 +976,6 @@ class TestAnthropicClient(unittest.TestCase):
         self.assertEqual(calls["n"], 3)
 
     def test_thinking_block_first_is_skipped(self):
-        # A valid Messages response with thinking on
-        # leads with a thinking block (no `text` key) before the final text
-        # block. Blindly indexing content[0]["text"] KeyErrors and double-bills
-        # the note on retry; call_anthropic must pick the text block instead.
         def thinking_first(url, body, headers):
             return {"content": [
                 {"type": "thinking", "thinking": "let me summarize..."},
@@ -1034,7 +986,6 @@ class TestAnthropicClient(unittest.TestCase):
         self.assertEqual(got, {"summary": "s.", "tags": ["jira"]})
 
     def test_no_text_block_raises_valueerror(self):
-        # empty content list, or thinking-only, -> ValueError (caught set)
         def empty(url, body, headers):
             return {"content": []}
         with self.assertRaises(ValueError):
@@ -1049,7 +1000,7 @@ class TestAnthropicClient(unittest.TestCase):
 
 class TestProviderEgressWiring(unittest.TestCase):
     """The gate helper + ledger carry the CHOSEN provider's egress id, not a
-    hardcoded 'deepseek' (HIMMEL-1167)."""
+    hardcoded 'deepseek'."""
     def test_gate_eval_passes_provider_egress_id(self):
         seen = {}
         fake_proc = types.SimpleNamespace(returncode=0, stdout="allow+log\tok", stderr="")
@@ -1097,10 +1048,6 @@ class TestProviderEgressWiring(unittest.TestCase):
             self.assertEqual(rec["purpose"], "enrichment")
 
     def test_main_claude_honors_plain_allow_verdict(self):
-        # CR coderabbit: the anthropic egress cell returns plain `allow` (not
-        # `allow+log`); the gate must honor it, or --provider claude is
-        # permanently unusable. Proves plain `allow` proceeds to enrich +
-        # ledgers unconditionally (audit trail holds).
         with tempfile.TemporaryDirectory() as td:
             vault = _mk_vault(td)
             os.environ["LUNA_VAULT_PATH"] = str(vault)

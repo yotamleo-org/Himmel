@@ -163,10 +163,6 @@ if [ "$rc" -eq 0 ]; then ok "T8 --help exits 0"; else bad "T8 --help expected rc
 has "T8 prints the usage line" "$out" "Usage: bash scripts/lib/red-control-extraction-lint.sh"
 
 echo "[test-red-control-extraction-lint] T9 the repo-wide gate: the real scripts/ tree is clean"
-# Exclude this file itself: its own heredoc fixtures (T1/T2/T6 above) contain
-# lines shaped exactly like the pattern this lint flags, on purpose -- a
-# self-scan would self-flag them. Every OTHER test-*.sh under scripts/ is the
-# real gate surface.
 real_files=()
 while IFS= read -r f; do
     [ "$f" = "$SCRIPT_DIR/test-red-control-extraction-lint.sh" ] && continue

@@ -15,6 +15,8 @@ node_bin=$(command -v node)
 work=$(mktemp -d "${TMPDIR:-/tmp}/wizard-guardrail-retired.XXXXXX") || fail "mktemp -d failed"
 cleanup() { rm -rf "$work"; }
 trap cleanup EXIT
+mkdir -p "$work/home" || exit 1
+export HOME="$work/home" XDG_CACHE_HOME="$work/home/.cache" XDG_CONFIG_HOME="$work/home/.config" XDG_DATA_HOME="$work/home/.local/share" XDG_STATE_HOME="$work/home/.local/state"
 
 cache="$work/cache"; mkdir -p "$cache"
 cat > "$cache/install-profile.json" <<'JSON'

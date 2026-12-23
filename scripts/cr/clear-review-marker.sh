@@ -1,21 +1,12 @@
 #!/usr/bin/env bash
 # cr/clear-review-marker.sh — sanctioned review-marker clearing chokepoint.
 #
-# /pr-check step 5 used to clear its own marker with a bare `rm -f "$marker"`.
-# The auto-mode classifier reliably DENIES that as [CI Bypass]: a raw `rm` of
-# cr-pending/<branch> is byte-identical to the self-declare-clean pattern the
-# operator's gotcha flags, and the classifier cannot see that /pr-check really
-# ran. Structural, not a one-off — EVERY clean run hits it, and the marker then
-# blocks `gh pr create` on a branch whose CR was actually clean.
+# Local certification evaluates the full ledger gates at the checked-out SHA.
+# Only a confirmed unpublished branch can lose its unbound marker before push.
 #
-# This is the narrow, self-gating clear path — the same shape as the
-# merge-on-green.sh chokepoint. It does NOT take the session's
-# word that the review was clean: it re-derives that verdict from evidence
-# /pr-check recorded mechanically, and clears only on its OWN reading. That is
-# strictly STRONGER than the `rm` it replaces, which asserted nothing.
-#
-# Gates (ALL must hold):
-#   1. A marker exists for the branch (absent => nothing to do, exit 0).
+# Gates (ALL must hold). Gates 4 to 4f report every gap in one run (15 if a
+# finding blocks, else 14), writing no ledger row; the floors refuse at once.
+#   1. A marker exists, or --pre-push requests certification of the local tip without one.
 #   2. The marker binds a pushed remote, destination ref, push ENDPOINT URL and
 #      diff-base SHA; the endpoint ref's ACTUAL head (resolved via the endpoint,
 #      never the mutable alias) must equal the branch tip the ledger certifies.
@@ -54,15 +45,14 @@
 #      correction (wrong severity, wrong head) actually takes effect; a
 #      `deferred` verdict clears ONLY with a ticket key AND a reason, so a bare
 #      "deferred" is still blocking. Exception: when a signed judge GO at the
-#      tip stands in for the panel (review-round.sh judge-go), a crit|imp at
+#      tip stands in for the panel or a carry (review-round.sh judge-go), a crit|imp at
 #      the reviewed head whose verdict is exactly `fixed` is the delta that GO
 #      rules on and does not block; the clear is audited FIXED-UNDER-JUDGE-GO.
 #      A stand-in that was not taken is audited JUDGE-GO-NOT-TAKEN with the
 #      verb's refusal line; the clear never passes --open-threads-ok.
 #   4b. The ledger records NO finding at that SHA with an EMPTY/missing verdict
-#      — including `sug`, which gate 4 never blocks on. `amend`
-#      records are applied first, same as gate 4. A cleared head must carry a
-#      decision for every finding, not just crit|imp.
+#      — `sug` too, unless code-located with no fixed or agreed crit|imp beside
+#      it. `amend` records are applied first, same as gate 4.
 #   4e. A lane=full marker needs, on a branch with `score` rows, a
 #      `preflight` row (/pr-check step 2.8) stamped before the first `score`
 #      row at a commit this branch added. The docs-audit lane and a branch whose
@@ -75,17 +65,6 @@
 #      as blast=off on the CLEARED line). As in 4e, a branch with no `score`
 #      row, or whose first `score` row predates the gate, is exempt
 #      (reason=missing-blast-radius).
-#   4g. A lane=full marker whose diff adds a code comment needs a `comments`
-#      row (/pr-check step 3.7) stamped with this branch at the clearing head,
-#      or at an earlier head with no comment added since (counted from that head
-#      merged with the base point the tip merged, so a merge-forward's lines from
-#      the base are not the branch's); an `off` row audits as
-#      comments=off. The comments are counted by the HIMMEL_REPO anchor's
-#      scripts/lint/check-history-comments.sh, never the copy beside this script
-#      (an absolute-path run is the branch's own copy), so a branch cannot edit
-#      its counter; an unset or relative HIMMEL_REPO, or a counter or row that
-#      cannot be read, refuses closed. A marker minted before the gate day is exempt
-#      (reason=missing-comment-review).
 #   4d. Every finding stamped with this branch whose effective verdict is
 #      agreed or fixed, at ANY round head, has a variant-sweep record in
 #      <git-common-dir>/cr-class-sweeps/<branch> (written by
@@ -110,14 +89,11 @@
 #      deleted; without the lane check a marker reminted docs-audit mid-gate
 #      cleared under the stale-marker fallback with no docs-audit refusal.
 #
-# Usage: clear-review-marker.sh [<branch>] [--dry-run]
+# Usage: clear-review-marker.sh [<branch>] [--dry-run | --pre-push [--pr-files <title-file> <body-file>]]
 #        clear-review-marker.sh --check-findings --tip <full-sha> [--assume-go] <branch>
-#   branch     optional; defaults to the current branch
-#   --dry-run  run every gate that can be checked without writing, report the
-#              verdict, then STOP (never clears). Skips the
-#              branch-wide still-open check specifically: that check's own
-#              underlying command amends the shared ledger as a side effect
-#              of checking, which --dry-run must never do (see gate 4c).
+#   --pre-push verifies the checked-out tip. An older published head keeps its marker until a successful push and normal clear.
+#   --dry-run  run every gate without writing, report the verdict, then STOP
+#              (never clears). Gate 4c is read with `promote --check`.
 #   --check-findings  the GO-time read of gates 4, 4b and 4c, for
 #              ready-check.sh. It runs this script's own ledger verdict, the
 #              review-head rule above and the same blocking predicate, at <tip>,
@@ -130,7 +106,7 @@
 #              (gate 4), 14 (gate 4b, gate 4c, a malformed ledger, or the 3c
 #              family record), 10 usage, 12 the branch has a recorded round
 #              head but <tip> is not a commit in this repository. Gates 3,
-#              3b, 4d, 4e, 4f, 4g and 5 are not part of it.
+#              3b, 4d, 4e, 4f and 5 are not part of it.
 #   --assume-go  with --check-findings only: judge as the merge will once the
 #              chief's GO exists. The judge-go lookup counts as accepted, so
 #              the gates run at the recorded round head with `fixed` passing;
@@ -139,11 +115,11 @@
 #
 # Exit codes (--check-findings reads, never clears: 0, 10, 12, 14 and 15 mean what
 # its Usage entry above says, and 11 is the same missing tool as below):
-#   0   marker cleared (or --dry-run passed, or no marker — nothing to do)
-#   10  usage error
-#   11  required tool or component missing (git / node / the branch-lock lib)
-#   12  cannot resolve the branch, its tip, or the marker path, or the branch
-#       is not the one checked out in cwd — refused
+#   0   marker cleared, local tip certified (a published branch may retain its marker), dry run passed, or no marker
+#   10  usage error or invalid title/body supplied with --pr-files
+#   11  required tool or component missing (git / node / review-default-base / the branch-lock lib)
+#   12  cannot resolve the branch, its tip, the local origin default branch, or the marker path,
+#       or the branch is not the one checked out in cwd — refused
 #   13  the branch tip, the marker SHA/lane/remote binding changed while the
 #       gates ran, or a concurrent marker writer holds the branch lock —
 #       re-run /pr-check
@@ -166,14 +142,11 @@
 #       Also (4f): a guard or gate diff has no blast-radius row on this
 #       branch (reason=missing-blast-radius), or the diff or ledger could not
 #       be read (reason=blast-radius-unreadable).
-#       Also (4g): a diff adds a code comment and the branch has no usable
-#       comments row (reason=missing-comment-review), or the comment counter,
-#       the diff or a row could not be read (reason=comment-review-unreadable).
 #   15  blocking finding(s) recorded at that SHA — address them, re-run /pr-check
 #   16  the marker is unbound (no endpoint/base recorded — a legacy
 #       format), the marker-bound endpoint head is unreadable/different, a PR
 #       exists but its head is not the certified SHA, or its check-ci gate is
-#       not green
+#       not green; or the GraphQL budget is under its floor or its library fails
 #
 # GATE INTEGRITY (mirrors merge-on-green.sh): the ledger path, `check-ci.sh`,
 # and `gh` are NOT environment-overridable here. ledger-append.sh honors a
@@ -185,13 +158,9 @@
 # temp git repo (whose git-common-dir IS the temp repo) with a stub `gh` on
 # PATH — never via a caller-settable seam.
 set -uo pipefail
-# A relative-entry copy that is not the anchor's hands off to it.
 case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
 . "$_ah_d/anchor-handoff.sh" || exit 2
-# Parameter expansion, not dirname: a PATH-shadowed dirname must not pick
-# what is sourced before the seam guard.
 case "${BASH_SOURCE[0]}" in */*) _csg_dir="${BASH_SOURCE[0]%/*}" ;; *) _csg_dir=. ;; esac
-# Refuse a chokepoint seam that differs from the session's launch env.
 _csg_lib="$_csg_dir/../lib/chokepoint-seam-guard.sh"
 # shellcheck source=scripts/lib/chokepoint-seam-guard.sh
 # shellcheck disable=SC1091
@@ -200,25 +169,12 @@ if ! { [ -r "$_csg_lib" ] && . "$_csg_lib"; }; then
     exit 96
 fi
 chokepoint_seam_guard scripts/cr/clear-review-marker.sh || exit 96
-# NOT set -e: this script inspects sub-call exit codes explicitly and must fail
-# CLOSED with its own codes, never abort mid-gate.
-# Every git call below (ls-remote, ancestry/base checks) resolves
-# objects through the store, which honours refs/replace/* by default — a
-# `git replace <tip> <fake>` forgery would let this script re-derive its
-# clean verdict from the fake's content. Disable replacement so resolution
-# always uses the real object.
 export GIT_NO_REPLACE_OBJECTS=1
-# Grafts (.git/info/grafts or an exported GIT_GRAFT_FILE) rewrite parentage
-# the same way; point git at an always-empty file so none is ever read.
 export GIT_GRAFT_FILE=/dev/null
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CHECK_CI="$SCRIPT_DIR/../check-ci.sh"
 
-# Bounds the ls-remote network call below (resolve_marker_remote_head)
-# so an unresponsive push endpoint cannot wedge this gate. Not a security fence —
-# a missing lib/binary degrades to the same unbounded call as before, it does not
-# refuse the clear (mirrors scripts/hooks/check-cr-before-push.sh's own sourcing).
 # shellcheck source=../lib/timeout-bin.sh
 # shellcheck disable=SC1091
 if ! { [ -r "$SCRIPT_DIR/../lib/timeout-bin.sh" ] && . "$SCRIPT_DIR/../lib/timeout-bin.sh"; } 2>/dev/null; then
@@ -227,6 +183,8 @@ fi
 
 branch=""
 DRY_RUN=0
+pre_push=0
+pr_files=()
 check_sweeps=""
 check_findings=0
 check_tip=""
@@ -234,6 +192,10 @@ assume_go=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --dry-run) DRY_RUN=1; shift ;;
+        --pre-push) pre_push=1; shift ;;
+        --pr-files)
+            [ "$#" -ge 3 ] || { echo 'clear-cr-marker: --pr-files requires title and body files' >&2; exit 10; }
+            pr_files=("$2" "$3"); shift 3 ;;
         --check-sweeps)
             if [ $# -lt 2 ] || [ -z "$2" ]; then
                 echo "clear-cr-marker: --check-sweeps needs a file" >&2; exit 10
@@ -247,8 +209,6 @@ while [ $# -gt 0 ]; do
             fi
             check_tip="$2"; shift 2 ;;
         -h|--help)
-            # Anchored to the `set -uo pipefail` line, not a hardcoded count, so
-            # a header edit cannot silently truncate this reference.
             sed -n '2,/^set -uo pipefail/p' "${BASH_SOURCE[0]}" | sed '$d' | sed 's/^# \{0,1\}//'
             exit 0 ;;
         -*) echo "clear-cr-marker: unknown option: $1" >&2; exit 10 ;;
@@ -262,7 +222,17 @@ while [ $# -gt 0 ]; do
 done
 
 family_key=""
-if [ "$check_findings" -eq 1 ]; then
+if [ "$pre_push" -eq 1 ]; then
+    if [ "$DRY_RUN" -eq 1 ] || [ "$check_findings" -eq 1 ] || [ -n "$check_sweeps" ] || [ "$assume_go" -eq 1 ]; then
+        echo 'clear-cr-marker: --pre-push cannot be combined with another review mode' >&2
+        exit 10
+    fi
+    if [ "${pr_files[0]+set}" ]; then
+        bash "$SCRIPT_DIR/../ci/check-pr-body-local.sh" "${pr_files[@]}" || exit 10
+    fi
+elif [ "${pr_files[0]+set}" ]; then
+    echo 'clear-cr-marker: --pr-files requires --pre-push' >&2; exit 10
+elif [ "$check_findings" -eq 1 ]; then
     if [ -z "$check_tip" ] || [ "$DRY_RUN" -eq 1 ] || [ -n "$check_sweeps" ]; then
         echo "clear-cr-marker: --check-findings needs --tip <full commit sha> and cannot be combined with --dry-run or --check-sweeps" >&2
         exit 10
@@ -280,21 +250,9 @@ elif [ -n "$check_tip" ] || [ "$assume_go" -eq 1 ]; then
 fi
 
 command -v git >/dev/null 2>&1 || { echo "clear-cr-marker: required tool 'git' not on PATH" >&2; exit 11; }
-# `node` (ledger read) and `gh` (PR state) are checked LATER, each immediately
-# before the step that needs it — not here.
-# Demanding them up-front broke this script's own documented no-op: on a box
-# without them, even "no marker → nothing to do" exited 11 instead of 0, and
-# that path reads neither the ledger nor any PR state. Only `git` is needed to
-# get as far as the marker check.
 
-# Audit to stdout (the transcript) AND, best-effort, an append log. Unlike
-# merge-on-green, an unwritable log is NOT a hard refusal: clearing a marker is
-# reversible (the next push rewrites it) and gates only `gh pr create`, so the
-# transcript record is proportionate. The MERGE is where an unauditable action
-# must abort — that gate lives in merge-on-green.sh.
 audit() {
     local line ts logf
-    # --check-findings is a read: it leaves no audit line, so the merge's log stays the merge's.
     [ "$check_findings" -eq 0 ] || return 0
     ts=$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo '?')
     line="$ts clear-cr-marker $*"
@@ -305,9 +263,10 @@ audit() {
 }
 
 judge_go_refused() {
-    local why="not captured"
+    local why="not captured" gates_at="the tip"
     [ "$check_findings" -eq 0 ] && [ -z "$check_sweeps" ] || return 0
-    echo "clear-cr-marker: the judge-GO stand-in for ${tip:0:8} was not taken, the gates run at the tip (review-round.sh judge-go exit $_jg_rc; the clear passes no --open-threads-ok):" >&2
+    [ "$review_head" = "$tip" ] || gates_at="the reviewed head ${review_head:0:8}"
+    echo "clear-cr-marker: the judge-GO stand-in for ${tip:0:8} was not taken, the gates run at $gates_at (review-round.sh judge-go exit $_jg_rc; the clear passes no --open-threads-ok):" >&2
     if [ -n "$_jg_err" ]; then
         LC_ALL=C tr -d '\000-\010\013-\037\177' < "$_jg_err" | awk 1 >&2
         why=$(awk '/^review-round: WARNING/ { next } /^review-round: / { print; exit }' < "$_jg_err" | LC_ALL=C tr -d '[:cntrl:]' | cut -c1-300)
@@ -316,17 +275,6 @@ judge_go_refused() {
     audit "JUDGE-GO-NOT-TAKEN branch=$branch sha=$tip rc=$_jg_rc reason=$why"
 }
 
-# Tell the operator ONCE that a head cleared on the Claude-only floor
-# (decision 483: fall back to Claude "and alert"). Fail-open by
-# construction: it runs in a subshell, always returns 0, and only ever adds to
-# the verdict, so it can never change this gate's exit code or what it clears.
-# It reuses the merge-block-alert sender (the bridge reply path, 30 s bound,
-# MERGE_BLOCK_ALERT_CMD test seam, test-run-guard) with its own sentinel
-# directory, one file per (repo, branch, head), created atomically BEFORE the
-# send and removed again if the send fails, so a retry may alert and the
-# operator still hears at most once. A failure is written to the clear log.
-# The sender seam is deliberately NOT a registered chokepoint seam: it can
-# suppress or redirect the alert, never the verdict.
 floor_clear_alert() (
     _fca_lib="$SCRIPT_DIR/../lib/merge-block-alert.sh"
     # shellcheck source=/dev/null
@@ -341,7 +289,6 @@ floor_clear_alert() (
     _fca_dir="$git_dir/himmel-floor-clear-alert"
     _fca_key=$(printf '%s__%s__%s' "$_fca_repo" "$branch" "$tip" | tr -c 'A-Za-z0-9._-' '_')
     mkdir -p "$_fca_dir" 2>/dev/null || { audit "FLOOR-ALERT-FAILED branch=$branch sha=$tip reason=sentinel-dir"; return 0; }
-    # Atomic create: the loser of a race, or a repeat at this head, stays silent.
     ( set -o noclobber; : > "$_fca_dir/$_fca_key" ) 2>/dev/null || return 0
     _fca_chat=$(_mba_operator_chat) || _fca_chat=""
     if [ -z "$_fca_chat" ]; then
@@ -379,22 +326,12 @@ if [ -z "$branch" ]; then
 fi
 
 if [ "$check_findings" -eq 1 ]; then
-# --check-findings (ready-check.sh, at GO time): judge gates 4 and 4b at <tip> with the
-# code below, nothing else. No marker, remote-head, stale-marker, dotenv or PR gate and
-# nothing is written. The tip is the caller's PR head. A head this repository does not
-# hold cannot be compared with the branch's round head, so a branch that has round state
-# refuses it; with none, the ledger is read at the head by name, as the gates below do.
 tip="$check_tip"
 if ! git cat-file -e "$tip^{commit}" 2>/dev/null && { [ -e "$git_dir/cr-review-rounds/$branch.head" ] || [ -L "$git_dir/cr-review-rounds/$branch.head" ]; }; then
     echo "clear-cr-marker: --check-findings: $tip is not a commit in this repository and $branch has a recorded round head, so the review head cannot be chosen — fetch the head and re-run." >&2
     exit 12
 fi
 elif [ -n "$check_sweeps" ]; then
-# --check-sweeps (write-verdicts.sh sweep, at write time): judge the
-# candidate records with gate 4d's own checks and nothing else. No marker,
-# remote-head, stale-marker or dotenv gate; nothing is written or cleared. The
-# tip is the branch ref, else HEAD. The skipped gates sit in the else arm, closed
-# by the fi before the ledger read (not reindented, to keep the diff small).
 if [ ! -f "$check_sweeps" ] || [ -L "$check_sweeps" ]; then
     echo "clear-cr-marker: --check-sweeps file is missing or a symlink — refusing." >&2
     exit 10
@@ -406,16 +343,11 @@ if [ -z "$tip" ]; then
 fi
 else
 marker="$git_dir/cr-pending/$branch"
-if [ ! -f "$marker" ]; then
+if [ "$pre_push" -eq 0 ] && [ ! -f "$marker" ]; then
     echo "clear-cr-marker: no pending CR marker for $branch — nothing to do."
     exit 0
 fi
 
-# Clearing writes shared per-branch state (the marker, and the
-# ledger through review-round.sh promote, which refuses a foreign branch too),
-# and a relative run is auto-allowed from any worker's worktree - so only the
-# branch checked out in cwd may be cleared. Say so here rather than let the
-# promote refusal surface as a broken-ledger exit.
 current_branch=$(git branch --show-current 2>/dev/null || true)
 if [ "$current_branch" != "$branch" ]; then
     echo "clear-cr-marker: '$branch' is not the branch checked out in this directory ('${current_branch:-detached HEAD}') — run it from that branch's worktree." >&2
@@ -423,32 +355,15 @@ if [ "$current_branch" != "$branch" ]; then
     exit 12
 fi
 
-# The branch's OWN tip, read by its ref.
 tip=$(git rev-parse --verify "refs/heads/$branch" 2>/dev/null || true)
-if [ -z "$tip" ]; then
+if [ -z "$tip" ] || { [ -n "$check_tip" ] && [ "$tip" != "$check_tip" ]; }; then
     echo "clear-cr-marker: cannot resolve the tip of '$branch' — refusing." >&2
     audit "REFUSED reason=no-branch-tip branch=$branch"
     exit 12
 fi
-# The SHORT form of the tip, for the amend hint below. New ledger writes are
-# normalized to the full SHA by ledger-append.sh, but legacy rows may still carry
-# the short key that older /pr-check runs wrote. The helper accepts this
-# unambiguous abbreviation and normalizes it for new full-key rows, while still
-# letting old short-key rows be amended through their recorded spelling.
 tip_short=$(git rev-parse --short "$tip" 2>/dev/null || true)
 
-# Marker format (check-cr-before-push.sh — see its identity-contract header):
-# "<iso-ts> | <full-sha> | <lane> | <remote> | <remote-ref> | <endpoint> | <base-sha>".
-# <endpoint> is the credential-scrubbed URL git actually pushed to; clearance
-# resolves the remote head via IT, never via the alias in field 4 — the alias
-# is mutable (remote.<name>.url / pushurl can be repointed after the push, and
-# this repo's lane tooling does exactly that as a quarantine mechanism).
-# <base-sha> is the immutable diff base the lane classification used.
-# The WHOLE certificate, kept verbatim: the unlink at the bottom claims the
-# marker by rename and then deletes it only if these exact bytes are what it
-# claimed. The parsed fields below drive the specific
-# refusal reasons; this string is what makes the deletion provably the marker
-# this run certified.
+if [ -f "$marker" ]; then
 marker_content=$(cat "$marker" 2>/dev/null || true)
 marker_sha=$(awk -F' [|] ' '{gsub(/^[ \t]+|[ \t]+$/,"",$2); print $2; exit}' "$marker" 2>/dev/null)
 marker_lane=$(awk -F' [|] ' '{gsub(/^[ \t]+|[ \t]+$/,"",$3); print $3; exit}' "$marker" 2>/dev/null)
@@ -461,12 +376,16 @@ if [ -z "$marker_sha" ]; then
     audit "REFUSED reason=unreadable-marker branch=$branch"
     exit 12
 fi
-if [ -z "$marker_remote" ] || [ "$marker_remote_ref" != "refs/heads/$branch" ]; then
+else
+    marker_content="" marker_sha="" marker_lane="" marker_remote="" marker_remote_ref="" marker_endpoint="" marker_base=""
+fi
+if [ "$pre_push" -eq 0 ] && { [ -z "$marker_remote" ] || [ "$marker_remote_ref" != "refs/heads/$branch" ]; }; then
+    echo "clear-cr-marker: before pushing a reviewed local tip, run clear-review-marker.sh --pre-push." >&2
     echo "clear-cr-marker: marker has no valid pushed remote binding for '$branch' — refusing. Push the branch again to remint the marker before clearing it. KNOWN TRAP: if the branch is already up-to-date on the remote, an ordinary 'git push' reports nothing to push and reproduces this SAME unbound marker (check-cr-before-push.sh now reminds from the upstream tracking ref when it can — an updated hook install may already fix this). If a re-push does not clear it, force a real ref update instead — every commit needs a ticket ID, so use the branch's OWN ticket: 'git commit --allow-empty -m \"chore: [TICKET-ID] remint CR marker\" && git push', then re-run /pr-check." >&2
     audit "REFUSED reason=unbound-marker-remote branch=$branch marker_remote=${marker_remote:-none} marker_ref=${marker_remote_ref:-none}"
     exit 16
 fi
-if [ -z "$marker_endpoint" ] || [ -z "$marker_base" ]; then
+if [ "$pre_push" -eq 0 ] && { [ -z "$marker_endpoint" ] || [ -z "$marker_base" ]; }; then
     echo "clear-cr-marker: marker for '$branch' predates the endpoint+base binding (no pushed endpoint URL / diff-base SHA recorded) — refusing. Push the branch again to remint the marker before clearing it. KNOWN TRAP: if the branch is already up-to-date on the remote, an ordinary 'git push' reports nothing to push and reproduces this SAME unbound marker (check-cr-before-push.sh now reminds from the upstream tracking ref when it can — an updated hook install may already fix this). If a re-push does not clear it, force a real ref update instead — every commit needs a ticket ID, so use the branch's OWN ticket: 'git commit --allow-empty -m \"chore: [TICKET-ID] remint CR marker\" && git push', then re-run /pr-check." >&2
     audit "REFUSED reason=unbound-marker-endpoint branch=$branch marker_endpoint=${marker_endpoint:-none} marker_base=${marker_base:-none}"
     exit 16
@@ -474,23 +393,17 @@ fi
 
 resolve_marker_remote_head() {
     local lookup rc=0 remote_head remote_ref extra lsr_timeout
-    # Bound the network call so an unresponsive endpoint cannot
-    # wedge this gate. A timeout (rc 124 from GNU `timeout`) is reported via a
-    # DISTINCT return (2) from every other lookup failure (1) so callers can
-    # give a specific "the remote timed out" reason rather than folding it
-    # into the generic "unreadable" refusal (assert the reason).
     case "${CR_CLEAR_LSREMOTE_TIMEOUT_SECONDS:-}" in
         ''|0|*[!0-9]*) lsr_timeout=20 ;;
         *) lsr_timeout="$CR_CLEAR_LSREMOTE_TIMEOUT_SECONDS" ;;
     esac
-    # The ENDPOINT, never the alias: `git ls-remote <alias>` resolves through
-    # current fetch config, which can name a different repository than the one
-    # the push actually targeted (pushurl, or set-url after the push).
-    # `--` before the positionals: marker_endpoint is read back off
-    # the on-disk marker file, untrusted input this hook does not fully control —
-    # without the separator a value crafted to start with `-` would be parsed as
-    # an ls-remote OPTION instead of the repository argument.
     # shellcheck disable=SC2086  # intentional word-split: absent -> no extra token
+    if [ "$pre_push" -eq 1 ]; then
+        ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 "$lsr_timeout"} git ls-remote --exit-code --heads -- "$unpublished_endpoint" "refs/heads/$branch" >/dev/null 2>&1 || rc=$?
+        [ "$rc" -eq 2 ] || return 1
+        git rev-parse --verify "refs/heads/$branch"
+        return
+    fi
     lookup=$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 "$lsr_timeout"} git ls-remote --heads -- "$marker_endpoint" "$marker_remote_ref" 2>/dev/null) || rc=$?
     if [ "$rc" -eq 124 ]; then
         return 2
@@ -507,6 +420,27 @@ resolve_marker_remote_head() {
     printf '%s\n' "$remote_head"
 }
 
+if [ "$pre_push" -eq 1 ]; then
+    if ! { [ -r "$SCRIPT_DIR/../lib/review-default-base.sh" ] && . "$SCRIPT_DIR/../lib/review-default-base.sh"; }; then
+        echo "clear-cr-marker: default-base helper missing at $SCRIPT_DIR/../lib/review-default-base.sh — refusing." >&2
+        exit 11
+    fi
+    if ! local_base_ref=$(cr_default_base_ref) || ! local_base=$(git rev-parse --verify "$local_base_ref^{commit}" 2>/dev/null); then
+        echo 'clear-cr-marker: cannot resolve the local origin default branch' >&2; exit 12
+    fi
+    pending_lane=$marker_lane pending_base=$marker_base
+    local_check_only=1
+    if [ -n "$marker_content" ] && [ -z "$check_tip$marker_remote$marker_remote_ref$marker_endpoint" ] &&
+       [ "$(git remote)" = origin ] &&
+       unpublished_endpoint=$(git remote get-url --push --all origin) && [ -n "$unpublished_endpoint" ] &&
+       [[ "$unpublished_endpoint" != *$'\n'* ]] && [ "$(git remote get-url --all origin)" = "$unpublished_endpoint" ] &&
+       remote_head=$(resolve_marker_remote_head) && [ "$remote_head" = "$tip" ]; then
+        local_check_only=0
+    fi
+    marker_lane=full marker_base=$local_base stale_marker=0
+    review_marker_ts=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+else
+review_marker_ts=$(awk -F' [|] ' '{print $1; exit}' "$marker")
 remote_head=$(resolve_marker_remote_head); rmh_rc=$?
 if [ "$rmh_rc" -eq 2 ]; then
     echo "clear-cr-marker: timed out resolving the actual head of push endpoint '$marker_endpoint' ('$marker_remote') '$marker_remote_ref' — refusing. An unresponsive remote must not certify PR code; retry once it answers." >&2
@@ -523,22 +457,12 @@ if [ "$remote_head" != "$tip" ]; then
     exit 16
 fi
 
-# 2. A fresh marker is the normal certificate. A stale marker is not itself
-# sufficient, but the ledger gates below inspect the branch tip directly and are
-# stronger evidence that /pr-check covered the code currently proposed.
 stale_marker=0
 if [ "$marker_sha" != "$tip" ]; then
     stale_marker=1
     echo "clear-cr-marker: WARNING: marker certifies ${marker_sha:0:8} but '$branch' is now at ${tip:0:8}. The marker is stale; full/legacy lanes now depend entirely on clean ledger evidence at the current tip, while a docs-audit lane must be reminted. /pr-check records ledger evidence at this HEAD; it does not remint the marker." >&2
     audit "WARNING reason=stale-marker-ledger-fallback branch=$branch marker_sha=$marker_sha tip=$tip"
 
-    # The marker lane selected which review /pr-check ran BEFORE this gate. A
-    # docs-audit lane from the old SHA cannot certify the new tip: code may have
-    # been added since that marker was written, and avail ledger rows do not bind
-    # the lane. Refuse until the current branch is pushed again, which remints the
-    # marker SHA and reclassifies the lane from the current diff. Conservatively
-    # refusing every stale docs marker is smaller and safer than duplicating the
-    # hook's diff classifier here.
     if [ "$marker_lane" = "docs-audit" ]; then
         echo "clear-cr-marker: stale docs-audit marker cannot certify the current tip — refusing. Push '$branch' again to remint the marker and recompute its lane, then re-run /pr-check (code changes will take the full lane)." >&2
         audit "REFUSED reason=stale-docs-lane-untrusted branch=$branch marker_sha=$marker_sha tip=$tip"
@@ -546,45 +470,10 @@ if [ "$marker_sha" != "$tip" ]; then
     fi
 fi
 
-# Resolve the opt-in cross-model floor flag. Default unset => the
-# Claude self-review floor alone is a sufficient responder
-# (adopter-portable behaviour). When truthy (himmel's own .env), gate 3b below
-# additionally requires a NON-claude responder. Loaded from the primary
-# checkout's .env (process env wins) so the gate honours it even invoked
-# directly or from a worktree — mirrors how /pr-check bridges CR_PROFILE. This
-# flag can only make the gate STRICTER (fail-closed), so reading it from the
-# trusted local .env never weakens the gate; the GATE INTEGRITY seams (ledger,
-# check-ci, gh) stay non-overridable.
-# Both flags are gate policy: load_policy reads them from ~/.himmel/config.json
-# .policy (legacy .env fallback, with a deprecation notice) and IGNORES the
-# process env, so `CR_FLOOR_FALLBACK=claude-only bash clear-review-marker.sh` cannot
-# loosen gate 3b. Layer table: docs/internals/config-layers.md.
+fi
 if [ -f "$SCRIPT_DIR/../lib/load-dotenv.sh" ]; then
     # shellcheck disable=SC1091
     . "$SCRIPT_DIR/../lib/load-dotenv.sh"
-    # FAIL CLOSED if the opt-in flag cannot be loaded (coderabbit App, Major).
-    # load_dotenv returns 0 on a missing/unresolvable .env (load-dotenv.sh:58,60),
-    # so an adopter with no .env never trips this. A NON-zero return means .env
-    # EXISTS but could not be READ (permission/race) — ignoring it would let a
-    # genuine read failure silently fall through to require_cross_model=0 and
-    # clear the marker WITHOUT the configured cross-model evidence (a fail-OPEN in
-    # the wrong direction for a security-relevant opt-in). Refuse instead.
-    # FR6 — PIN the .env root to himmel, do not let cwd pick it.
-    # `_load_dotenv_root()` resolves with a bare `git rev-parse --git-common-dir`
-    # (process cwd, no -C). That was correct only by accident, because cwd was
-    # always inside himmel. This gate now runs with cwd = a FOREIGN repo (a
-    # bare /pr-check run from a session whose cwd IS an adopter clone with the
-    # gate installed, or that clone's own pre-push hook firing directly), and
-    # without the pin it would read the ADOPTER's .env for HIMMEL's policy — silently
-    # dropping a `CR_REQUIRE_CROSS_MODEL=true` the operator set to harden exactly
-    # these reviews. A fail-OPEN on a deliberately tightened gate.
-    # `_load_dotenv_primary_for` (not a bare `--root "$SCRIPT_DIR/../.."`):
-    # `--root <dir>` is a SILENT no-op when <dir>/.env is missing, and the
-    # gitignored .env lives only in the primary checkout — never in a linked
-    # worktree, where all feature work happens. Byte-identical to the idiom at
-    # critic-panel.sh:863 for this same variable.
-    # A lib without load_policy (a pre-split load-dotenv.sh) cannot honour the
-    # env-ignoring contract: refuse rather than read the flags from the env.
     if ! declare -F load_policy >/dev/null 2>&1 \
         || ! load_policy --root "$(_load_dotenv_primary_for "$SCRIPT_DIR/../..")" CR_REQUIRE_CROSS_MODEL CR_FLOOR_FALLBACK; then
         echo "clear-cr-marker: could not load CR_REQUIRE_CROSS_MODEL/CR_FLOOR_FALLBACK from ~/.himmel/config.json or .env (read failure) — refusing (cannot certify the configured cross-model policy)." >&2
@@ -598,33 +487,24 @@ if [ -f "$SCRIPT_DIR/../lib/load-dotenv.sh" ]; then
         exit 14
     fi
 fi
-# Truthy check, case-INSENSITIVE + whitespace-TRIMMED (1/true/on/yes). Lowercase
-# then strip leading/trailing whitespace so any casing works, the accept-list
-# can't drift (a hand-listed set of mixed-case variants omitted ON/True), and a
-# padded ' true ' from .env cannot silently disable an intended opt-in.
 case "$(printf '%s' "${CR_REQUIRE_CROSS_MODEL:-}" | tr '[:upper:]' '[:lower:]' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')" in
     1|true|on|yes) require_cross_model=1 ;;
     *) require_cross_model=0 ;;
 esac
 
-# CR_FLOOR_FALLBACK opt-in. Default unset => no fallback (today's
-# fail-safe: gate 3b below refuses outright on cross-model absence). The only
-# recognised value is "claude-only" (same trim+lowercase normalisation as
-# CR_REQUIRE_CROSS_MODEL above); anything else — unset, a typo — leaves the
-# fallback OFF, never silently on. This knob can only make gate 3b ACCEPT a
-# case it would otherwise refuse, so it is read from the same trusted-.env
-# bridge as CR_REQUIRE_CROSS_MODEL, never an env override at the GATE INTEGRITY
-# seams (ledger, check-ci, gh).
 cr_floor_fallback=$(printf '%s' "${CR_FLOOR_FALLBACK:-}" | tr '[:upper:]' '[:lower:]' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
 fi
 
-# 3+4. Ledger evidence at the certified SHA. Current writers normalize ledger
-# heads to full SHAs, but old rows may still carry the short sha /pr-check used
-# to pass. Both forms must resolve — but an abbreviation is matched by RESOLVING
-# it through git and requiring the full object to BE the tip, never by string
-# prefix (see atHead below; the prefix step there is a pre-filter
-# that only SKIPS heads git could never resolve to the tip, never an accept). FIXED path — no CR_LEDGER seam (see GATE INTEGRITY
-# above).
+sf_line="mode=none family=none"
+if [ -f "$SCRIPT_DIR/single-family.sh" ]; then
+    sf_line=$(bash "$SCRIPT_DIR/single-family.sh") || sf_line="mode=none family=none"
+fi
+sf_mode="${sf_line#mode=}"; sf_mode="${sf_mode%% *}"; sf_family="${sf_line##*family=}"
+case "$sf_mode:$sf_family" in
+    declared:claude|declared:gemini|declared:codex|fallback:claude|none:none|invalid:none) ;;
+    *) sf_mode=invalid; sf_family=none ;;
+esac
+
 command -v node >/dev/null 2>&1 || {
     echo "clear-cr-marker: required tool 'node' not on PATH (cannot read the CR ledger) — refusing." >&2
     audit "REFUSED reason=no-node branch=$branch sha=$tip"
@@ -635,22 +515,8 @@ family_default=""
 if [ -n "$family_key" ]; then
     family_default=$(BASH_ENV='' bash -c '. "$1" && default_branch "$2"' _ "$SCRIPT_DIR/../guardrails/lib.sh" "$PWD") || family_default=""
 fi
-# A pre-PR commit after the last allowed review round has no round
-# of its own to buy (a judge NO-GO binds only to an open PR, and gh pr create
-# waits on this marker), so it deadlocked. When the tip has no review row
-# and is a trivial descendant of the head the last counted round ran on, in
-# --tests-only mode (every changed path is a test path; the comment-only branch
-# of the tip check is NOT used here, because this clears with no critic review of the
-# delta and a comment-prefixed line in a non-test script still executes), every
-# ledger gate below is evaluated at that reviewed head instead. A tip a panel ran
-# on is judged on its own rows, and any other unreviewed delta keeps the
-# no-responders refusal.
 _merge_only_kinds='delegation|preflight|blast|comments'
 review_head="$tip"
-carry_merge_forward=0
-carry_row_written=0
-# Set only by the judge-go branch below: a `fixed` crit|imp at the reviewed head
-# is the delta the signed GO at the tip rules on, so gate 4 does not block on it.
 jg_fixed_ok=0
 _rr_head_file="$git_dir/cr-review-rounds/$branch.head"
 if [ -f "$_rr_head_file" ] && [ ! -L "$_rr_head_file" ]; then
@@ -661,25 +527,23 @@ if [ -f "$_rr_head_file" ] && [ ! -L "$_rr_head_file" ]; then
     if { [ "${#_rr_head}" -eq 40 ] || [ "${#_rr_head}" -eq 64 ]; } && [ "$_rr_head" != "$tip" ] \
         && git cat-file -e "$_rr_head^{commit}" 2>/dev/null \
         && ! grep -qE "\"(target_)?head\"[[:space:]]*:[[:space:]]*\"${tip:0:7}" <(grep -vE "\"kind\":\"(evidence|impacted|round-scope|security-audit|judge-go|$_merge_only_kinds)\"|\"kind\":\"amend\".*\"set\":\{\"disposition\":\"[^\"]*\"\}|\"kind\":\"avail\".*\"detail\":\"trivial-descendant of reviewed head [0-9a-f]+ \\(carried by clear-cr-marker\\)\"" "$ledger" 2>/dev/null) 2>/dev/null; then
-        if ! grep -qE "\"(target_)?head\"[[:space:]]*:[[:space:]]*\"${tip:0:7}" <(grep -E "\"kind\":\"($_merge_only_kinds)\"" "$ledger" 2>/dev/null) 2>/dev/null \
+        if [ "$pre_push" -eq 0 ] && ! grep -qE "\"(target_)?head\"[[:space:]]*:[[:space:]]*\"${tip:0:7}" <(grep -E "\"kind\":\"($_merge_only_kinds)\"" "$ledger" 2>/dev/null) 2>/dev/null \
             && bash "$SCRIPT_DIR/review-round.sh" trivial-descendant --tests-only "$_rr_head" "$tip" >/dev/null 2>&1; then
             review_head="$_rr_head"
             echo "clear-cr-marker: ${tip:0:8} has no review round of its own and only changes test paths since the reviewed head ${review_head:0:8} - gating on the reviewed head." >&2
             audit "TRIVIAL-DESCENDANT branch=$branch sha=$tip reviewed_head=$review_head"
-        elif [ -n "${marker_base:-}" ] && bash "$SCRIPT_DIR/review-round.sh" clean-merge-forward "$marker_base" "$_rr_head" "$tip" >/dev/null 2>&1; then
+        elif _cm_base="${marker_base:-${local_base:-}}" && [ -n "$_cm_base" ] && bash "$SCRIPT_DIR/review-round.sh" clean-merge-forward "$_cm_base" "$_rr_head" "$tip" >/dev/null 2>&1; then
             review_head="$_rr_head"
-            carry_merge_forward=1
-            echo "clear-cr-marker: ${tip:0:8} has no review round of its own and only merges ${marker_base:0:8} cleanly into the reviewed head ${review_head:0:8} - gating on the reviewed head." >&2
+            echo "clear-cr-marker: ${tip:0:8} has no review round of its own and only merges ${_cm_base:0:8} cleanly into the reviewed head ${review_head:0:8} - gating on the reviewed head." >&2
             audit "TRIVIAL-DESCENDANT branch=$branch sha=$tip reviewed_head=$review_head via=clean-merge-forward"
         fi
     fi
-    # A signed judge GO at the tip stands in for the panel on a post-cap delta
-    # review-round.sh judge-go re-verifies the record, the cap and
-    # the descent, so the gates below run at the head a critic did review.
-    # --assume-go (--check-findings only) counts the lookup as accepted: the chief's GO is not written yet.
     _jg_rc=1
     _jg_hit=""
-    if [ "$review_head" = "$tip" ] && [ "${#_rr_head}" -ge 40 ] && [ "$_rr_head" != "$tip" ] \
+    allow_carried_judge_go=0
+    [ "$review_head" = "$tip" ] || allow_carried_judge_go=1
+    if { [ "$review_head" = "$tip" ] || [ "$allow_carried_judge_go" -eq 1 ]; } \
+        && [ "${#_rr_head}" -ge 40 ] && [ "$_rr_head" != "$tip" ] \
         && git cat-file -e "$_rr_head^{commit}" 2>/dev/null; then
         if [ "$assume_go" -eq 1 ]; then
             _jg_hit="assumed-go"
@@ -699,16 +563,9 @@ if [ -f "$_rr_head_file" ] && [ ! -L "$_rr_head_file" ]; then
         audit "JUDGE-GO branch=$branch sha=$tip reviewed_head=$review_head source=judge:$_jg_hit"
     fi
 fi
-# Is the configured critic panel EMPTY? Read from the FIXED
-# sibling critics.json (no env seam, same as the ledger). Only a readable file
-# whose .panel is an empty array counts; missing/unreadable => 0 (not empty),
-# so an unknown roster never turns silence into an unlock.
 panel_empty=$(CRITICS="$SCRIPT_DIR/critics.json" node -e '
   try { const p = JSON.parse(require("fs").readFileSync(process.env.CRITICS, "utf8")).panel;
         console.log(String(Array.isArray(p) && p.length === 0 ? 1 : 0)); } catch (_) { console.log("0"); }' 2>/dev/null)
-# Gate 3c input: the implementer family recorded for this branch
-# (<git-common-dir>/cr-impl-family/<branch>, written by set-impl-family.sh).
-# No record = gate off. A record that cannot be read or is empty fails CLOSED.
 impl_family=""
 if [ -e "$git_dir/cr-impl-family/$branch" ] || [ -L "$git_dir/cr-impl-family/$branch" ]; then
     impl_family=$(tr -d '[:space:]' < "$git_dir/cr-impl-family/$branch" 2>/dev/null | tr '[:upper:]' '[:lower:]') # swallow-ok: an unreadable record leaves it empty and the next test refuses (fail-closed)
@@ -719,7 +576,7 @@ if [ -e "$git_dir/cr-impl-family/$branch" ] || [ -L "$git_dir/cr-impl-family/$br
     fi
 fi
 # shellcheck disable=SC2016  # $-refs below are JS inside a single-quoted node script, not shell
-verdict=$(JG_FIXED_OK="$jg_fixed_ok" IMPL_FAMILY="$impl_family" LEDGER="$ledger" AMEND_AUTH="$SCRIPT_DIR/ledger-amend-auth.js" SWEEPS="${check_sweeps:-$git_dir/cr-class-sweeps/$branch}" FULL_SHA="$review_head" TIP_SHA="$tip" PANEL_EMPTY="${panel_empty:-0}" BRANCH="$branch" \
+verdict=$(JG_FIXED_OK="$jg_fixed_ok" IMPL_FAMILY="$impl_family" LEDGER="$ledger" LEDGER_APPEND="$SCRIPT_DIR/ledger-append.sh" AMEND_AUTH="$SCRIPT_DIR/ledger-amend-auth.js" SWEEPS="${check_sweeps:-$git_dir/cr-class-sweeps/$branch}" FULL_SHA="$review_head" TIP_SHA="$tip" PANEL_EMPTY="${panel_empty:-0}" BRANCH="$branch" \
     FAMILY_KEY="$family_key" FAMILY_DEFAULT="$family_default" FAMILY_DIR="$SCRIPT_DIR" FAMILY_RECORD="$git_dir/cr-impl-family/$branch" node -e '
   const fs = require("fs"), e = process.env;
   const lines = fs.existsSync(e.LEDGER)
@@ -1005,7 +862,7 @@ verdict=$(JG_FIXED_OK="$jg_fixed_ok" IMPL_FAMILY="$impl_family" LEDGER="$ledger"
                   if (model === "claude-floor") floorOk = false;
               }
           }
-          if (model && model !== "claude" && model !== "claude-floor" && model !== "codex-adv") {
+          if (model && model !== "claude" && model !== "claude-floor" && model !== "gemini-floor" && model !== "codex-floor" && model !== "codex-adv") {
               availByModel.set(model, {
                   status: (typeof o.status === "string" ? o.status : "").trim().toLowerCase(),
                   reason: (typeof o.reason === "string" ? o.reason : "").trim().toLowerCase(),
@@ -1029,9 +886,9 @@ verdict=$(JG_FIXED_OK="$jg_fixed_ok" IMPL_FAMILY="$impl_family" LEDGER="$ledger"
               // "codex-adv" is a RETIRED lane (the adversarial pass
               // was removed); a legacy row of that name is not cross-model
               // evidence and not an exhaustion-tracked lane.
-              if (model && model !== "claude" && model !== "claude-floor" && model !== "codex-adv") { nonClaudeResponders++; tally.nc++; }
+              if (model && model !== "claude" && model !== "claude-floor" && model !== "gemini-floor" && model !== "codex-floor" && model !== "codex-adv") { nonClaudeResponders++; tally.nc++; }
               // Family = first token of the model slug (claude-floor is claude).
-              if (e.IMPL_FAMILY && model && model !== "codex-adv" && model.split(/[-:\/]/)[0] !== e.IMPL_FAMILY) { otherFamilyResponders++; tally.of++; }
+              if (e.IMPL_FAMILY && model && model !== "codex-adv" && model !== "claude-floor" && model !== "gemini-floor" && model !== "codex-floor" && model.split(/[-:\/]/)[0] !== e.IMPL_FAMILY) { otherFamilyResponders++; tally.of++; }
               if (model === "claude") claudeOk = true;
               if (model === "claude-floor") floorOk = true;
           }
@@ -1063,14 +920,23 @@ verdict=$(JG_FIXED_OK="$jg_fixed_ok" IMPL_FAMILY="$impl_family" LEDGER="$ledger"
           // String concat, not a template literal: a dollar-brace inside this
           // single-quoted node block trips shellcheck SC2016, and the quotes
           // must stay single so the shell never expands the JS.
-          blocking.push((o.finding_id || "?") + "(" + o.severity + "," +
-              (o.verdict || "no-verdict") + ")");
+          let vlabel = o.verdict || "no-verdict";
+          if (o.verdict === "pushback") {
+              vlabel = /[A-Za-z0-9_.\/-]+\.[A-Za-z0-9]+:[0-9]+|(?<![A-Za-z0-9_.-])(?:Makefile|Dockerfile|Justfile|Rakefile|Gemfile):[0-9]+|(?<![A-Za-z0-9_])cmd:\s*(?:\S*\/\S*|\S+\s+\S+)/.test(String(o.reason || "")) ? "pushback" : "pushback-no-evidence";
+          }
+          blocking.push((o.finding_id || "?") + "(" + o.severity + "," + vlabel + ")");
           blockingFiles.push({ id: o.finding_id || "?",
               file: typeof o.file === "string" ? o.file : "" });
       }
   }
   for (const v of unadjByKey.values()) {
       if (v.verdict === undefined || v.verdict === null || v.verdict === "") {
+          if (String(v.severity).toLowerCase() === "sug") {
+              const sc = cp.spawnSync("bash", [e.LEDGER_APPEND, "suggestion-check", "--branch", e.BRANCH,
+                  "--head", e.FULL_SHA, "--id", v.id, "--artifact", v.artifact, "--perspective", v.perspective],
+                  { env: Object.assign({}, e, { CR_LEDGER: e.LEDGER }), encoding: "utf8" });
+              if (sc.status === 3) continue;
+          }
           unadjudicated.push({ id: v.id, severity: v.severity, file: v.file, artifact: v.artifact, perspective: v.perspective });
       }
   }
@@ -1310,7 +1176,7 @@ verdict=$(JG_FIXED_OK="$jg_fixed_ok" IMPL_FAMILY="$impl_family" LEDGER="$ledger"
   if (emptyPanel) exhaustedLanes.push("empty-panel");
   const floorFallbackEligible = floorOk && (nonClaudeAvailModels.length > 0 || emptyPanel) &&
       nonExhaustedLanes.length === 0 && blocking.length === 0;
-  console.log(JSON.stringify({ responders, nonClaudeResponders, otherFamilyResponders, certifyRefused, blocking, blockingFiles, malformed, deferred, fixedUnderGo, applied, unadjudicated, missingSweep: sweepsUnreadable ? null : missingSweep, floorFallbackEligible, floorOk, exhaustedLanes, nonExhaustedLanes,
+  console.log(JSON.stringify({ responders, nonClaudeResponders, otherFamilyResponders, certifyRefused, blocking, blockingFiles, malformed, deferred, fixedUnderGo, applied, unadjudicated, missingSweep: sweepsUnreadable ? null : missingSweep, floorFallbackEligible, floorOk, floorOkModels: [...okTally.keys()].filter((m) => m.endsWith("-floor")), exhaustedLanes, nonExhaustedLanes,
       familyMode, familyError, familyAuthors: authorSet?.families.join(",") || "none",
       familyFloor: authorSet && familyOwner.floorEligible(authorSet.families),
       familyResponder: familyAnswers.values().next().value || "" }));
@@ -1321,9 +1187,6 @@ if [ -z "$verdict" ]; then
     exit 14
 fi
 if [ -n "$check_sweeps" ]; then
-    # An entry with a fault tail (<id>@<head>(<verdict>):<fault>) is a finding
-    # whose candidate record the gate would refuse; entries with no candidate
-    # record carry no tail and are not this mode's business.
     bad=$(printf '%s' "$verdict" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{for(const m of (JSON.parse(s).missingSweep||[]))if(m.indexOf("):")>=0)console.log(m)})' 2>/dev/null)
     if [ -n "$bad" ]; then
         echo "clear-cr-marker: --check-sweeps: the gate would refuse: $(printf '%s' "$bad" | tr '\n' ' ')" >&2
@@ -1333,7 +1196,7 @@ if [ -n "$check_sweeps" ]; then
 fi
 _cr_fields_verdict() {
     local _rec _n
-    for _n in responders non_claude_responders other_family_responders blocking malformed deferred fixed_under_go applied_amends unadjudicated_count missing_sweep certify_refused floor_fallback_eligible exhausted_lanes family_mode family_error family_authors family_floor family_responder; do
+    for _n in responders non_claude_responders other_family_responders blocking malformed deferred fixed_under_go applied_amends unadjudicated_count missing_sweep certify_refused floor_fallback_eligible exhausted_lanes floor_ok_models family_mode family_error family_authors family_floor family_responder; do
         printf -v "F_$_n" '%s' ''
     done
     while IFS= read -r -d '' _rec; do
@@ -1357,7 +1220,8 @@ family_error:()=>j.familyError,
 family_authors:()=>j.familyAuthors,
 family_floor:()=>String(j.familyFloor?1:0),
 family_responder:()=>j.familyResponder,
-exhausted_lanes:()=>(j.exhaustedLanes||[]).join(" ")};
+exhausted_lanes:()=>(j.exhaustedLanes||[]).join(" "),
+floor_ok_models:()=>(j.floorOkModels||[]).join(" ")};
 for(const k in f){try{process.stdout.write(k+"="+f[k]().replace(/\u0000/g,"").replace(/\n+$/,"")+"\u0000")}catch(e){}}})' 2>/dev/null)
 }
 # shellcheck disable=SC2154
@@ -1372,16 +1236,11 @@ deferred=$F_deferred
 fixed_under_go=$F_fixed_under_go
 applied_amends=$F_applied_amends
 unadjudicated_count=$F_unadjudicated_count
-# gate 4d. No `||[]` fallback: a verdict without the key is a
-# broken pass, and the node throw leaves this EMPTY, which gate 4d refuses.
 missing_sweep=$F_missing_sweep
-# A recorded panel certify refusal at this head.
-# Fail CLOSED like missing_sweep above. Only a boolean prints; a
-# node failure or a verdict without the key leaves this EMPTY, which gate 2b refuses.
 certify_refused=$F_certify_refused
-# CR_FLOOR_FALLBACK=claude-only eligibility (see gate 3b below).
 floor_fallback_eligible=$F_floor_fallback_eligible
 exhausted_lanes=$F_exhausted_lanes
+floor_ok_models=$F_floor_ok_models
 family_mode=$F_family_mode
 family_author_families=$F_family_authors
 family_floor_eligible=$F_family_floor
@@ -1392,31 +1251,26 @@ if [ -n "$F_family_error" ]; then
     exit 14
 fi
 }
-# Gate 4c, one reader for the merge and for the GO-time read: review-round.sh promote. <$1> is empty for the
-# merge (promote amends the ledger as it checks) or --check for the read (the same verdict, nothing written).
-# Exits 14 on a still-open finding or a promote error, returns on a pass.
-gate_4c_promote() {
-    local _promote_out _promote_rc _stillopen_count _pline _needs_decision
-    # --check only: a tip this repository does not hold cannot be compared with the branch's rounds; it is
-    # read in the ledger by name, as gates 4 and 4b do, and promote has no commit to resolve.
-    if [ -n "$1" ] && ! git cat-file -e "$tip^{commit}" 2>/dev/null; then
-        return 0
-    fi
-    _promote_out="$(mktemp 2>/dev/null || true)"
-    if [ -n "$_promote_out" ]; then
-        bash "$SCRIPT_DIR/review-round.sh" promote ${1:+"$1"} --branch "$branch" --head "$tip" >"$_promote_out" 2>&1
-        _promote_rc=$?
-    else
-        _promote_rc=1
-    fi
+gate_4c() {
+    local _promote_out _promote_rc _stillopen_count _pline _needs_decision _dup_count _so_id _so_head _rh_arg
+    _rh_arg=""
+    if [ "$review_head" != "$tip" ] && git merge-base --is-ancestor "$review_head" "$tip" 2>/dev/null; then _rh_arg="$review_head"; fi
+    _promote_out=$(bash "$SCRIPT_DIR/review-round.sh" promote "$@" --branch "$branch" --head "$tip" ${_rh_arg:+--review-head "$_rh_arg"} 2>&1)
+    _promote_rc=$?
     if [ "$_promote_rc" -eq 3 ]; then
-        echo "clear-cr-marker: review-round.sh promote found still-open finding(s) at an earlier round head on $branch — refusing. Every round's ledger rows must carry a decision before the branch can clear, not just the tip's." >&2
         _stillopen_count=0
+        _dup_count=0
         _needs_decision=0
-        if [ -n "$_promote_out" ] && [ -f "$_promote_out" ]; then
+        if [ -n "$_promote_out" ]; then
             while IFS= read -r _pline; do
                 case "$_pline" in
                     "still-open "*)
+                        _so_id=${_pline#still-open }; _so_id=${_so_id%% *}
+                        _so_head=${_so_id##*@}; _so_id=${_so_id%@*}
+                        case "$reported_ids" in *" $_so_id "*)
+                            case "$review_head" in "$_so_head"*) _dup_count=$((_dup_count + 1)); continue ;; esac ;;
+                        esac
+                        [ "$_stillopen_count" -gt 0 ] || echo "clear-cr-marker: review-round.sh promote found still-open finding(s) at an earlier round head on $branch — refusing. Every round's ledger rows must carry a decision before the branch can clear, not just the tip's." >&2
                         echo "  $_pline" >&2
                         _stillopen_count=$((_stillopen_count + 1))
                         case "$_pline" in
@@ -1427,29 +1281,26 @@ gate_4c_promote() {
                         esac
                         ;;
                 esac
-            done < "$_promote_out"
+            done < <(printf '%s\n' "$_promote_out")
         fi
         if [ "$_needs_decision" -eq 1 ]; then
             echo "  For each row without a defer command, resolve the finding and record its actual verdict at its own head:" >&2
-            printf '    scripts/cr/ledger-append.sh amend --head <finding-head> --branch %q --id <finding-id> --artifact <artifact> --perspective <perspective> --set verdict=<actual-verdict> --reason "<evidence>"\n' "$branch" >&2
+            printf '    scripts/cr/ledger-append.sh amend --head <finding-head> --branch %q --id <finding-id> --artifact <artifact> --perspective <perspective> --set verdict=<actual-verdict> [--set reason_code=<code> when the verdict is disproved or deferred] --reason "<evidence>"\n' "$branch" >&2
         fi
-        rm -f "$_promote_out"
+        if [ "$_stillopen_count" -eq 0 ] && [ "$_dup_count" -gt 0 ]; then return 0; fi
         audit "REFUSED reason=unadjudicated-earlier-round branch=$branch sha=$tip count=$_stillopen_count"
-        exit 14
+        return 14
     elif [ "$_promote_rc" -ne 0 ]; then
-        echo "clear-cr-marker: review-round.sh promote exited $_promote_rc (malformed ledger, bad head, or missing ledger) for $branch@${tip_short:-$tip} — refusing closed rather than clearing on a broken ledger." >&2
-        if [ -n "$_promote_out" ] && [ -f "$_promote_out" ]; then
-            cat "$_promote_out" >&2
+        echo "clear-cr-marker: review-round.sh promote exited $_promote_rc (malformed ledger, bad head, missing ledger, or an unclean round) for $branch@${tip_short:-$tip} — refusing closed rather than clearing on a broken ledger." >&2
+        if [ -n "$_promote_out" ]; then
+            printf '%s\n' "$_promote_out" >&2
         fi
-        rm -f "$_promote_out"
         audit "REFUSED reason=promote-error branch=$branch sha=$tip code=$_promote_rc"
-        exit 14
+        return 14
     fi
-    rm -f "$_promote_out"
+    return 0
 }
 if [ "$check_findings" -eq 1 ]; then
-    # The GO-time read of gates 4 and 4b, in the merge's own order: a malformed ledger, a blocking
-    # finding, an unadjudicated one. The fields are the ones the gates below read; nothing is written.
     if [ "${malformed:-0}" -gt 0 ]; then
         echo "clear-cr-marker: --check-findings: the CR ledger has ${malformed} unparseable record(s); the review verdict cannot be read (an unknown verdict is not a clean one)." >&2
         exit 14
@@ -1462,77 +1313,29 @@ if [ "$check_findings" -eq 1 ]; then
         echo "clear-cr-marker: --check-findings: ${unadjudicated_count} finding(s) at ${review_head:0:8} (gating ${tip:0:8}) have no recorded verdict." >&2
         exit 14
     fi
-    # Gate 4c: the branch-wide still-open verdict, read from the merge's own reader without its ledger writes.
-    gate_4c_promote --check
+    reported_ids=" "
+    if git cat-file -e "$tip^{commit}" 2>/dev/null; then
+        gate_4c --check || exit $?
+    fi
     exit 0
 fi
 
-# Provenance of the context-free floor review. claude-floor-review.sh
-# stamps <git-common-dir>/cr-floor/<full-head>.json with the head, the diff base,
-# a hash of the exact diff it reviewed, the headless session id and the
-# dispatch id of its claude-headless.sh registry row. Returns 0 only when that
-# artifact exists, names THIS tip, its diff hash matches the diff between its
-# base and this tip recomputed here - so a review of an older push or of some
-# other diff never unlocks the floor - AND its ed25519 stamp verifies against
-# the floor signing PUBLIC key (claude-floor.mjs verify), so a
-# hand-written artifact (correct hash, invented session id) is refused.
 floor_provenance_ok() {
-    local _art="$git_dir/cr-floor/$tip.json" _fields _base _want _got
-    [ -s "$_art" ] || { floor_provenance_why="no floor artifact at $_art"; return 1; }
-    _fields=$(ART="$_art" node -e '
-      try { const a = JSON.parse(require("fs").readFileSync(process.env.ART, "utf8"));
-            const ok = typeof a.head === "string" && typeof a.base === "string" &&
-                       typeof a.diff_hash === "string" && typeof a.session_id === "string" &&
-                       a.session_id.trim() !== "" && Array.isArray(a.findings);
-            console.log(ok ? [a.head, a.base, a.diff_hash].join(" ") : "");
-      } catch (_) { console.log(""); }' 2>/dev/null)
-    [ -n "$_fields" ] || { floor_provenance_why="floor artifact $_art is malformed (needs head, base, diff_hash, session_id, findings)"; return 1; }
-    read -r _got _base _want <<<"$_fields"
-    [ "$_got" = "$tip" ] || { floor_provenance_why="floor artifact names head $_got, not ${tip}"; return 1; }
-    # The hash binds the artifact to $_base...$tip, so $_base must be on the
-    # REMOTE default branch: a mid-branch base hashes a narrower range that
-    # reviewed only the newest slice of the branch, and a local main can hold
-    # mid-PR commits. One resolver, shared with claude-floor-review.sh.
-    case "$_base" in *[!0-9a-f]*|'') floor_provenance_why="floor artifact base '$_base' is not a commit sha"; return 1 ;; esac
-    local _ref
-    # shellcheck source=scripts/lib/review-default-base.sh
-    if ! { [ -f "$SCRIPT_DIR/../lib/review-default-base.sh" ] && . "$SCRIPT_DIR/../lib/review-default-base.sh" && _ref=$(cr_default_base_ref); }; then
-        floor_provenance_why="no remote default branch (origin/HEAD or origin/main) to bind the floor artifact base to"; return 1
-    fi
-    git merge-base --is-ancestor "$_base" "$_ref" 2>/dev/null ||
-        { floor_provenance_why="floor artifact base ${_base:0:8} is not on the default branch ($_ref) — the review did not cover the whole branch"; return 1; }
-    _got=$(git diff --no-color --no-ext-diff "$_base...$tip" 2>/dev/null | git hash-object --stdin 2>/dev/null)
-    if [ -z "$_got" ] || [ "$_got" != "$_want" ]; then
-        floor_provenance_why="floor artifact diff hash $_want does not match the diff $_base...${tip:0:8} ($_got)"; return 1
-    fi
-    # The stamp. Public key only; a missing key fails closed.
-    [ -f "$SCRIPT_DIR/claude-floor.mjs" ] || { floor_provenance_why="the stamp verifier $SCRIPT_DIR/claude-floor.mjs is missing"; return 1; }
-    if ! _got=$(node "$SCRIPT_DIR/claude-floor.mjs" verify "$_art" 2>&1); then
-        floor_provenance_why="${_got#claude-floor: }"; return 1
-    fi
-    return 0
+    floor_provenance_why=$(bash "$SCRIPT_DIR/floor-provenance.sh" --git-dir "$git_dir" --head "$tip" ${1:+--family "$1"}) && return 0
+    [ -n "$floor_provenance_why" ] || floor_provenance_why="floor-provenance.sh could not run"
+    return 1
 }
-# Say what was amended BEFORE reporting the verdict it produced. An amend can be
-# the reason the gate cleared (it can re-key a blocking finding off this SHA, or
-# lower its severity), so it must never be the one piece of decisive evidence
-# the transcript omits.
 if [ -n "$applied_amends" ]; then
     echo "clear-cr-marker: merged amend(s) while evaluating ${tip:0:8}: $applied_amends" >&2
     audit "AMENDS-MERGED branch=$branch sha=$tip merged=$applied_amends"
 fi
 
-# Malformed ledger lines => the verdict is UNKNOWN. Refuse (coderabbit).
 if [ "${malformed:-0}" -gt 0 ]; then
     echo "clear-cr-marker: the CR ledger has ${malformed} unparseable record(s) — the review verdict cannot be read reliably. Refusing (an unknown verdict is not a clean one). Inspect $ledger." >&2
     audit "REFUSED reason=ledger-malformed branch=$branch sha=$tip malformed=$malformed"
     exit 14
 fi
 
-# The panel refused to certify this SHA (critic-panel.sh exit 6:
-# it rejected blocking evidence and could not mint the citation-guard id, so
-# that evidence never reached the ledger). Another lane's avail ok must not
-# stand in for it. The hold is per SHA: fix the digest tooling and re-run the
-# panel at a new head (any commit).
 if [ "$certify_refused" != "0" ] && [ "$certify_refused" != "1" ]; then
     echo "clear-cr-marker: could not read the panel certify-refused flag from the ledger verdict — refusing (an unknown refusal state is not a clean one). Inspect $ledger." >&2
     audit "REFUSED reason=certify-refused-unreadable branch=$branch sha=$tip"
@@ -1544,40 +1347,37 @@ if [ "$certify_refused" = "1" ]; then
     exit 14
 fi
 
-# 3. A MISSING signal is not a clean one. Zero responders means no critic
-# actually reviewed this SHA (all failed / rate-limited / never ran) — the
-# CodeRabbit-CLI rate-limit shape that /pr-check fails OPEN on. Refuse.
 if [ "${responders:-0}" -lt 1 ]; then
     echo "clear-cr-marker: no critic responded at ${tip:0:8} (ledger records 0 'avail ... ok') — that is a MISSING review signal, not a clean one. Run /pr-check on this HEAD." >&2
     audit "REFUSED reason=no-responders branch=$branch sha=$tip"
     exit 14
 fi
 
-# How the marker ultimately cleared, appended to the CLEARED
-# audit line (same mechanism as carry_audit below). Empty on every refusal, so
-# a refusal never records a clearing basis.
 clear_basis=""
 cleared_via_floor=0
+declared_single=0
 
-# 3b. Cross-model floor (opt-in via CR_REQUIRE_CROSS_MODEL). Default
-# off => the Claude self-review floor alone satisfies gate 3
-# (adopter-portable behaviour). When set (himmel's own .env), a single-model
-# Claude review is NOT enough: require >=1 NON-claude 'avail ... ok' at this SHA.
-# A configured cross-model lane (codex/glm/CodeRabbit) that was absent OR
-# attempted-but-failed leaves no non-claude 'ok' row, so the gate stays CLOSED
-# rather than clearing on the floor. Structural — enforced HERE in the gate, not
-# by pr-check.md prose.
-if { [ "$family_mode" = family ] && [ -z "$family_responder" ]; } ||
+if [ "$sf_mode" = declared ]; then
+    floor_provenance_why=""
+    if ! floor_provenance_ok "$sf_family"; then
+        echo "clear-cr-marker: single review family '$sf_family' is declared, but the ${sf_family}-floor review has no valid provenance at ${tip:0:8}: $floor_provenance_why. Run the ${sf_family} floor review at this head." >&2
+        audit "REFUSED reason=floor-provenance family=$sf_family branch=$branch sha=$tip"
+        exit 14
+    fi
+    case " $floor_ok_models " in
+        *" ${sf_family}-floor "*) ;;
+        *)
+            echo "clear-cr-marker: single review family '$sf_family' is declared, but the ledger has no 'avail ... ok' row for ${sf_family}-floor at ${tip:0:8} (missing, or invalidated by record-failed): its findings did not reach the ledger. Run the ${sf_family} floor review at this head." >&2
+            audit "REFUSED reason=floor-ledger-missing family=$sf_family branch=$branch sha=$tip"
+            exit 14 ;;
+    esac
+    echo "clear-cr-marker: single review family '$sf_family' declared — accepting the context-free ${sf_family}-floor review at ${tip:0:8}. NOT cross-model review: the reviewer is the same model family as the author." >&2
+    audit "SINGLE-FAMILY branch=$branch sha=$tip family=$sf_family via=${sf_family}-floor same_model=1"
+    cleared_via_floor=1
+    declared_single=1
+    clear_basis=" via=${sf_family}-floor same_model=1"
+elif { [ "$family_mode" = family ] && [ -z "$family_responder" ]; } ||
    { [ "$family_mode" != family ] && [ "${require_cross_model:-0}" = "1" ] && [ "${non_claude_responders:-0}" -lt 1 ]; }; then
-    # CR_FLOOR_FALLBACK=claude-only escape. floor_fallback_eligible
-    # (computed above) is true only when EVERY non-Claude lane that recorded
-    # ANY avail row at this head is verified quota/rate-limit exhausted, a
-    # Claude avail-ok row exists, and zero blocking findings are recorded — a
-    # lane that never ran, timed out, or failed for an unclassified reason
-    # keeps this false, so the fallback never papers over our own broken
-    # config, only a genuinely exhausted bank. Exit codes are otherwise
-    # unchanged: when this does not fire, the refusal below is byte-identical
-    # to before this ticket.
     floor_provenance_why=""
     if [ "$family_mode" = family ]; then
         if [ "$cr_floor_fallback" != claude-only ] || [ "${floor_fallback_eligible:-0}" != 1 ]; then
@@ -1591,35 +1391,14 @@ if { [ "$family_mode" = family ] && [ -z "$family_responder" ]; } ||
             exit 14
         fi
     fi
-    if [ "$cr_floor_fallback" = "claude-only" ] && [ "${floor_fallback_eligible:-0}" = "1" ] && ! floor_provenance_ok; then
+    if [ "$cr_floor_fallback" = "claude-only" ] && [ "${floor_fallback_eligible:-0}" = "1" ] && ! floor_provenance_ok claude; then
         echo "clear-cr-marker: CR_FLOOR_FALLBACK=claude-only would accept the floor at ${tip:0:8}, but the claude-floor review has no valid provenance: $floor_provenance_why. Re-run scripts/cr/claude-floor-review.sh at this head." >&2
         audit "REFUSED reason=floor-provenance branch=$branch sha=$tip"
         exit 14
     fi
     if [ "$cr_floor_fallback" = "claude-only" ] && [ "${floor_fallback_eligible:-0}" = "1" ]; then
-        # Worded against what this gate ACTUALLY checks —
-        # every non-Claude lane that RECORDED an avail row at this head, not a
-        # roster of every lane the operator has configured (a lane configured
-        # but never even attempted leaves no row, and floor_fallback_eligible
-        # is false in that case — see the "silence != exhaustion" guard above).
-        # Roster-vs-recorded hardening for a multi-lane future is deliberately
-        # not implemented here.
-        # Say what the floor did and did NOT cover. The review ran
-        # in a fresh headless claude session with only the diff + a raw-blob snapshot of
-        # this head (no session transcript, no CLAUDE.md/memory/hooks), so it
-        # does not share the authoring session's context. It is still the SAME
-        # model family as the author: context-freshness removes the shared
-        # context, not the shared-model blind spot. This is not cross-model
-        # coverage and must never be reported as such.
         echo "clear-cr-marker: CR_FLOOR_FALLBACK=claude-only — accepting the context-free Claude floor review at ${tip:0:8}. Unlocked by: ${exhausted_lanes:-none} (every non-Claude lane recorded at this head is exhausted: quota/rate-limit, or a vacuous CodeRabbit pass; an empty panel is labelled empty-panel). COVERED: a fresh headless claude session reviewed only the diff and a snapshot of this head, with no session context. NOT COVERED: this is NOT cross-model review — the reviewer is the same model family as the author, so the shared-model blind spot remains. An auth/404/config/timeout failure on any lane still refuses — diagnose it instead of routing around it." >&2
         audit "FLOOR-FALLBACK branch=$branch sha=$tip reason=claude-only-floor-accepted exhausted=${exhausted_lanes:-none} responders=$responders same_model=1 context_free=1"
-        # Carry that identity through to the CLEARING outcome.
-        # The FLOOR-FALLBACK note above records that gate 3b took the floor
-        # path, but gates 4-5 can still refuse after it, so it is not a record
-        # of how the marker cleared — and the terminal CLEARED line was
-        # byte-identical whether a codex lane or a same-model floor certified
-        # the head. A reader of clear-cr-marker.log could not answer "was this
-        # SHA ever reviewed by a non-Claude lane?" from the clearing record.
         cleared_via_floor=1
         clear_basis=" via=claude-floor same_model=1 context_free=1 exhausted=${exhausted_lanes:-none}"
     else
@@ -1629,30 +1408,118 @@ if { [ "$family_mode" = family ] && [ -z "$family_responder" ]; } ||
     fi
 fi
 
-# 3c. Cross-family review: when an implementer family is recorded for the
-# branch, >=1 ok responder must be of ANOTHER family (a codex-only panel does
-# not satisfy codex-authored code). No record = no change.
 case "${other_family_responders:-}" in ''|*[!0-9]*) other_family_responders=0 ;; esac
-if [ "$family_mode" != family ] && [ -n "$impl_family" ] && [ "$other_family_responders" -lt 1 ]; then
+if [ "$declared_single" != 1 ] && [ "$family_mode" != family ] && [ -n "$impl_family" ] && [ "$other_family_responders" -lt 1 ]; then
     echo "clear-cr-marker: implementer family '$impl_family' is recorded for $branch but no 'avail ... ok' responder of another family exists at ${tip:0:8} — run a cross-family critic (hermes/codex work routes to a Claude critic), then re-run." >&2
     audit "REFUSED reason=no-cross-family branch=$branch sha=$tip impl_family=$impl_family responders=$responders"
     exit 14
 fi
 
-# The clearing basis, stated rather than inferred from the
-# ABSENCE of a floor tag (absence is exactly the silent-weakening shape this
-# ticket closes). Only under the CR_REQUIRE_CROSS_MODEL opt-in is there a
-# cross-model claim to qualify: with the knob unset the gate never claimed one,
-# so the CLEARED line stays byte-identical to the adopter-portable default.
 if [ "$family_mode" = family ]; then
     clear_basis="$clear_basis mode=family author=$family_author_families responder=${family_responder:-floor}"
 elif [ "${require_cross_model:-0}" = "1" ] && [ "${cleared_via_floor:-0}" != "1" ]; then
     clear_basis=" via=cross-model non_claude=${non_claude_responders:-0}"
 fi
 
-# Is <path> one of the NUL-delimited paths in <file>? String
-# equality on whole records — no globbing, no regex, and nothing a pathname
-# could contain changes the comparison.
+pair_advisory=0
+pair_scope_word=""
+pair_refused() {
+    local state="$1" why="$2"
+    case "$why" in
+        no-base|anchor-unavailable|pair-row-disabled|config-error)
+            echo "clear-cr-marker: reason=pair-missing scope=$pair_scope_word state=$state why=$why — diagnose $why; a re-run of the panel cannot clear it until it is repaired." >&2 ;;
+        floor-not-accepted)
+            echo "clear-cr-marker: reason=pair-missing scope=$pair_scope_word state=$state why=$why — a floor-only degrade clears only when the gate accepted the Claude floor at this head." >&2 ;;
+        *)
+            echo "clear-cr-marker: reason=pair-missing scope=$pair_scope_word state=$state why=$why — this head needs two reviewers from two families; re-run the panel (/pr-check step 3)." >&2 ;;
+    esac
+    audit "REFUSED reason=pair-missing scope=$pair_scope_word state=$state why=$why branch=$branch sha=$tip"
+    exit 14
+}
+pair_check() {
+    local anchor="" line="" root origin families slot_f ctx_f got
+    local scrub=(-u CRITICS_JSON -u CRITICS_BASE_JSON -u CRITICS_LOCAL_JSON -u HIMMELCTL_CACHE_DIR -u BASH_ENV)
+    if [ -n "${HIMMEL_REPO:-}" ]; then
+        case "$HIMMEL_REPO" in /*) [ -r "$HIMMEL_REPO/scripts/lib/pair-scope.sh" ] && anchor="$HIMMEL_REPO" ;; esac
+    elif [ -r "$SCRIPT_DIR/../lib/pair-scope.sh" ]; then
+        anchor="$SCRIPT_DIR/../.."
+    fi
+    root=$(git rev-parse --show-toplevel 2>/dev/null) || root="$PWD"
+    if [ -n "$anchor" ]; then
+        line=$(env "${scrub[@]}" bash "$anchor/scripts/lib/pair-scope.sh" --root "$root" --branch "$branch" --head "$tip" --default "$family_default" 2>/dev/null) || line=""
+        case "$line" in *$'\n'*) line="" ;; esac
+        grep -Eq '^(single off|single base=[0-9a-f]{40}|pair (blast|trust) base=[0-9a-f]{40} [^[:cntrl:]]+|pair refused base=([0-9a-f]{40}|none) [^[:cntrl:]]+)$' <<<"$line" || line=""
+    fi
+    case "$line" in
+        "single off"|"single base="*) return 0 ;;
+        "pair blast "*) pair_scope_word=blast ;;
+        "pair trust "*) pair_scope_word=trust ;;
+        "pair refused "*) pair_scope_word=refused ;;
+        *) pair_scope_word=refused; pair_refused missing anchor-unavailable ;;
+    esac
+    families="$family_author_families"
+    [ "$families" != none ] || families=""
+    origin=$(git config --get remote.origin.url 2>/dev/null) || origin=""
+    slot_f=$(mktemp 2>/dev/null) || slot_f=""
+    ctx_f=$(mktemp 2>/dev/null) || ctx_f=""
+    if [ -z "$slot_f" ] || [ -z "$ctx_f" ]; then pair_refused incomplete config-error; fi
+    got=""
+    if env "${scrub[@]}" bash -c ". \"\$1/scripts/lib/critics-config.sh\" && critics_config_resolve \"\$1/scripts/cr\"" _ "$anchor" > "$slot_f" 2>/dev/null \
+        && env "${scrub[@]}" node "$anchor/scripts/cr/critic-pair.cjs" context --root "$root" --branch "$branch" --head "$tip" \
+            --slot-json "$slot_f" --families "$families" --origin "$origin" --anchor "$anchor" > "$ctx_f" 2>/dev/null; then
+        got=$(env "${scrub[@]}" CR_LEDGER="$ledger" node "$anchor/scripts/cr/critic-pair.cjs" state --context "$ctx_f" --scope "$line" 2>/dev/null |
+            node -e 'const j = JSON.parse(require("fs").readFileSync(0, "utf8"));
+              const fam = (m) => (m && m.family) || "-";
+              process.stdout.write([j.state, j.why || "-", j.reason || "-", [fam(j.first), fam(j.second)].sort().join(",")].join(" "));' 2>/dev/null) || got=""
+    fi
+    rm -f "$slot_f" "$ctx_f"
+    [ -n "$got" ] || pair_refused incomplete config-error
+    local state why reason fams
+    read -r state why reason fams <<<"$got"
+    case "$state" in
+        met) clear_basis="$clear_basis pair=met:$fams" ;;
+        degraded)
+            [ "$pair_scope_word" != refused ] || pair_refused incomplete degrade-on-refused
+            [ "$reason" != floor-only ] || [ "$cleared_via_floor" = 1 ] || pair_refused degraded floor-not-accepted
+            clear_basis="$clear_basis pair=degraded:$reason" ;;
+        *) pair_refused "$state" "$why" ;;
+    esac
+    pair_advisory=1
+}
+[ "$family_mode" != family ] || pair_check
+
+print_pair_advisory() {
+    local side="$git_dir/cr-advisory/$branch.jsonl"
+    [ -s "$side" ] || return 0
+    SIDE="$side" TIP="$tip" node -e '
+      const fs = require("fs"), cp = require("child_process"), e = process.env;
+      const near = new Map();
+      const reaches = (h) => {
+          if (!near.has(h)) {
+              let ok = h === e.TIP;
+              if (!ok) { try { cp.execFileSync("git", ["merge-base", "--is-ancestor", h, e.TIP], { stdio: "ignore" }); ok = true; } catch (_) { ok = false; } }
+              near.set(h, ok);
+          }
+          return near.get(h);
+      };
+      const oneLine = (s) => String(s == null ? "" : s).replace(/[\x00-\x1f\x7f-\x9f]+/g, " ").trim();
+      const seen = new Set(), out = [];
+      for (const l of fs.readFileSync(e.SIDE, "utf8").split("\n")) {
+          let r;
+          try { r = JSON.parse(l); } catch (_) { continue; }
+          if (!r || typeof r.finding_id !== "string" || typeof r.key !== "string" || typeof r.text !== "string") continue;
+          if (!/^[0-9a-f]{40}$/.test(String(r.head)) || !reaches(r.head) || seen.has(r.key)) continue;
+          seen.add(r.key);
+          const where = oneLine(r.file) + ":" + oneLine(r.line);
+          let text = oneLine(r.text).replace(/^- \[[^\]]*\]:\s*/, "");
+          if (text.endsWith("[" + where + "]")) text = text.slice(0, -where.length - 2).trim();
+          out.push("- [" + oneLine(r.finding_id) + "]: " + text + " [" + where + "]");
+      }
+      if (out.length) console.log(["Withheld suggestions (advisory, after clear):", "## Suggestions (" + out.length + " found)", ...out].join("\n"));' ||
+        echo "clear-cr-marker: WARNING: the withheld-suggestion side file could not be printed ($side)." >&2
+    return 0
+}
+
 _path_in_diff() {
     local _p
     # read-sink-ok: $2 is this script's own mktemp of git diff --name-only -z
@@ -1660,28 +1527,20 @@ _path_in_diff() {
     return 1
 }
 
-# 4. Blocking findings recorded at this SHA.
+blocking_gap=0
+prereq_gap=0
 if [ -n "$blocking" ]; then
     echo "clear-cr-marker: blocking finding(s) recorded at ${tip:0:8}: $blocking — address them, resolve the threads, re-run /pr-check." >&2
-    # provenance. A ledger row can be stamped with a branch+head
-    # whose diff does not contain the file the finding is about (observed
-    # 2026-08-10: a docs-only branch wedged by an Important on
-    # merge-on-green.sh). The gate refuses correctly on the evidence it has,
-    # but the refusal read exactly like a legitimate one — only noticing the
-    # file was absent from the diff revealed it. So check the row against the
-    # head it is blocking and SAY so. Diagnostic only: the gate still refuses.
-    # Auto-ignoring an out-of-diff row would be a false-clean hole of exactly
-    # the kind this check closes. An unreadable/empty diff prints nothing —
-    # a wrong misattribution claim would push a real finding to be deferred.
-    #
-    # NUL-delimited end to end. Plain `git diff --name-only`
-    # QUOTES any path holding a control character or backslash ("a\tb" ->
-    # "a\\tb" in quotes) while the ledger carries it raw, and any in-band text
-    # delimiter splits a path that contains that character. Both turn a real,
-    # in-diff finding into a false PROVENANCE note — precisely the mirror
-    # failure the fail-quiet guard above exists to avoid. NUL is the one byte a
-    # pathname cannot contain, and it cannot survive in a shell variable, so
-    # both streams go through temp files.
+    case "$blocking" in
+        *,pushback-no-evidence\)*)
+            echo "  PUSHBACK without evidence: a pushback verdict needs concrete counter-proof in its reason (a file:line citation or cmd: followed by the command). Amend it with the evidence, or agree the finding and fix it." >&2
+            audit "REFUSED reason=pushback-no-evidence branch=$branch sha=$tip findings=$blocking" ;;
+    esac
+    case "$blocking" in
+        *,pushback\)*)
+            echo "  PUSHBACK on a crit|imp finding awaits a judge: the author's counter-evidence is recorded, and this is not non-compliance. A judge rules on that finding and this head; then amend the verdict to disproved (judge sides with the author) or agreed/fixed (judge sides with the finding). The judge's signed GO at this head is the ruling record (review-round.sh judge-go)." >&2
+            audit "PUSHBACK-AWAITS-JUDGE branch=$branch sha=$tip findings=$blocking" ;;
+    esac
     _difffile="$(mktemp 2>/dev/null || true)"
     _bffile="$(mktemp 2>/dev/null || true)"
     if [ -n "$_difffile" ] && [ -n "$_bffile" ] \
@@ -1689,8 +1548,6 @@ if [ -n "$blocking" ]; then
        && [ -s "$_difffile" ]; then
         printf '%s' "$verdict" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{for(const r of (JSON.parse(s).blockingFiles||[])) process.stdout.write(r.id+"\0"+r.file+"\0");})' > "$_bffile" 2>/dev/null
         _ood=""
-        # Two reads per record: the writer emits <id>NUL<file>NUL. `read -d ""`
-        # is bash 3.2 safe; GNU-only `grep -z` is not (macOS ships BSD grep).
         while IFS= read -r -d '' _fid && IFS= read -r -d '' _ffile; do
             [ -n "$_ffile" ] || continue
             _path_in_diff "$_ffile" "$_difffile" && continue
@@ -1703,36 +1560,19 @@ if [ -n "$blocking" ]; then
     fi
     rm -f "$_difffile" "$_bffile"
     echo "  If a finding is genuinely out-of-diff / pre-existing / out-of-scope, DEFER it to a ticket instead of downgrading or disproving it:" >&2
-    # `--set reason=` is NOT redundant with `--reason` (glm-3): the gate reads
-    # the FINDING's reason, while --reason documents why the RECORD was wrong.
-    # Omitting it leaves the deferral rejected for a missing reason, i.e. this
-    # very hint would send the reader into a dead end.
-    echo "    scripts/cr/ledger-append.sh amend --head ${tip_short:-$tip} --id <finding-id> --set verdict=deferred --set deferred_to=<TICKET> --set fu_class=<escape|hardening|polish> [--set fu_why=<unseen-failure|no-check|vacuous-check|no-recovery|silent-rot> when hardening] --set reason=\"<why it is out of scope here>\" --reason \"deferred after review\"" >&2
+    echo "    scripts/cr/ledger-append.sh amend --head ${tip_short:-$tip} --id <finding-id> --set verdict=deferred --set deferred_to=<TICKET> --set fu_class=<escape|hardening|polish> [--set fu_why=<unseen-failure|no-check|vacuous-check|no-recovery|silent-rot> when hardening] --set reason_code=<scope-creep|pre-existing|duplicate|polish|post-cap> --set reason=\"<why it is out of scope here>\" --reason \"deferred after review\"" >&2
     audit "REFUSED reason=blocking-findings branch=$branch sha=$tip findings=$blocking"
-    exit 15
+    blocking_gap=1
 fi
 if [ -n "$fixed_under_go" ]; then
     echo "clear-cr-marker: fixed finding(s) at the reviewed head ${review_head:0:8} (covered by the judge GO at ${tip:0:8}, not blocking): $fixed_under_go" >&2
     audit "FIXED-UNDER-JUDGE-GO branch=$branch sha=$tip reviewed_head=$review_head source=judge:${_jg_hit:-} findings=$fixed_under_go"
 fi
-# Deferrals are not silent: they cleared the gate, so say so and name the tickets.
 if [ -n "$deferred" ]; then
     echo "clear-cr-marker: deferred finding(s) at ${tip:0:8} (tracked, not blocking): $deferred" >&2
     audit "DEFERRED branch=$branch sha=$tip findings=$deferred"
 fi
 
-# 4b. Unadjudicated findings at this SHA. Gate 4 above only ever
-# blocks on crit|imp, so a `sug` finding could be left with verdict:"" forever
-# and the gate would still clear — under-counting cr-scores.sh and known-findings
-# mining, which cannot tell an unreviewed finding from a confirmed or disproved
-# one. A cleared head must carry a DECISION for every finding it recorded,
-# suggestions included — not just an escape from the crit|imp floor. Runs AFTER
-# the malformed-ledger refusal and the blocking-findings gate above, so a real
-# crit|imp blocker still reports with ITS message first; by the time this is
-# reached, any crit|imp finding with no verdict has already exited at gate 4
-# (verdict "" is not "disproved"), so what remains here is genuinely the
-# sug-shaped gap. No env bypass: the whole point is that every finding gets an
-# actual decision, not a workaround.
 if [ "${unadjudicated_count:-0}" -gt 0 ]; then
     echo "clear-cr-marker: ${unadjudicated_count} finding(s) at ${tip:0:8} have no recorded verdict — refusing. A cleared head must carry a decision for every finding, including suggestions." >&2
     _uafile="$(mktemp 2>/dev/null || true)"
@@ -1743,14 +1583,6 @@ if [ "${unadjudicated_count:-0}" -gt 0 ]; then
         done < "$_uafile"
         rm -f "$_uafile"
     fi
-    # CR round: a finding recorded with a non-default artifact or
-    # perspective amends onto a DIFFERENT ledger key (amendsMap is keyed on
-    # all four of head/id/artifact/perspective, same as ledger-append.sh's own
-    # amend target lookup) — so the recipe below MUST carry the exact
-    # --artifact/--perspective values printed on the line above whenever they
-    # are not the diff/off default, or the amend silently misses this finding
-    # and the marker stays wedged. The generic --id <finding-id> is still a
-    # placeholder; artifact/perspective are not.
     echo "  Record a decision for each, including suggestions, with the amend verb — a" >&2
     echo "  fresh 'finding' re-append dedups against the original row and refuses unless" >&2
     echo "  every other field is repeated byte-for-byte; amend does not have that trap." >&2
@@ -1758,25 +1590,13 @@ if [ "${unadjudicated_count:-0}" -gt 0 ]; then
     echo "  not the diff/off default shown there — omitting a non-default value targets" >&2
     echo "  the WRONG ledger key and leaves the marker wedged:" >&2
     echo "    scripts/cr/ledger-append.sh amend --head ${tip_short:-$tip} --id <finding-id> --artifact <artifact-from-above> --perspective <perspective-from-above> --set verdict=<agreed-or-disproved> --reason \"<one line>\"" >&2
+    echo "  A disproved verdict also needs --set reason_code=<scope-creep|by-design|pre-existing|wrong|duplicate>; the amend is refused without it." >&2
     echo "  For a suggestion that is real but out of scope here, defer it instead:" >&2
-    echo "    scripts/cr/ledger-append.sh amend --head ${tip_short:-$tip} --id <finding-id> --artifact <artifact-from-above> --perspective <perspective-from-above> --set verdict=deferred --set deferred_to=<TICKET> --set fu_class=<escape|hardening|polish> [--set fu_why=<unseen-failure|no-check|vacuous-check|no-recovery|silent-rot> when hardening] --reason \"<why>\"" >&2
+    echo "    scripts/cr/ledger-append.sh amend --head ${tip_short:-$tip} --id <finding-id> --artifact <artifact-from-above> --perspective <perspective-from-above> --set verdict=deferred --set deferred_to=<TICKET> --set fu_class=<escape|hardening|polish> [--set fu_why=<unseen-failure|no-check|vacuous-check|no-recovery|silent-rot> when hardening] --set reason_code=<scope-creep|pre-existing|duplicate|polish|post-cap> --reason \"<why>\"" >&2
     audit "REFUSED reason=unadjudicated-findings branch=$branch sha=$tip count=$unadjudicated_count"
-    exit 14
+    prereq_gap=1
 fi
 
-# 4d. Class sweep of every agreed-and-fixed finding. Fixing the
-# one cited line of an agreed finding left its sibling sites for the next
-# round to find. Every finding stamped with this branch, at any round head,
-# whose effective verdict is agreed or fixed needs a record of the sweep in
-# <git-common-dir>/cr-class-sweeps/<branch> (write-verdicts.sh sweep). A
-# deferred, disproved or unadjudicated finding needs none (gates 4/4b own
-# those), and a legacy row with no branch stamp is exempt: it cannot be tied
-# to this branch, and the same rule keeps review-round.sh promote off it. A
-# design-skill row (artifact exactly spec or plan, head not a commit hex) is
-# exempt too: it changes a document outside the tree, so it has no class to sweep.
-# A record is checked against the tree, not only its shape (see
-# the node pass); a finding whose records all fail lists why after its id.
-# Read-only, so it runs under --dry-run too.
 case "$missing_sweep" in
     ok|"ok ") ;;
     ok\ *)
@@ -1789,25 +1609,13 @@ case "$missing_sweep" in
         echo "  A tag after an id (e.g. search-option-refused:-A) names why that record failed; a search takes only -n -i -w -E -F -G -P -I -l -e, so otherwise list the files in the sites= form." >&2
         echo "  Write those lines to a file, then: bash scripts/cr/write-verdicts.sh sweep --branch '$branch' --from-file <path>" >&2
         audit "REFUSED reason=missing-variant-sweep branch=$branch sha=$tip findings=${missing_sweep#ok }"
-        exit 14 ;;
+        prereq_gap=1 ;;
     *)
-        # The record file exists but could not be read.
         echo "clear-cr-marker: could not read the variant-sweep records at $git_dir/cr-class-sweeps/$branch — refusing." >&2
         audit "REFUSED reason=variant-sweep-unreadable branch=$branch sha=$tip path=$git_dir/cr-class-sweeps/$branch"
-        exit 14 ;;
+        prereq_gap=1 ;;
 esac
 
-# 4e. Pre-round lessons pass (/pr-check step 2.8). A lane=full
-# marker on a branch whose ledger holds `score` rows (a panel round ran) needs
-# a `preflight` row stamped before its first `score` row, so known finding
-# classes are closed before a critic spends a round. The docs-audit lane owes
-# no pass. A branch whose first `score` row predates PREFLIGHT_GATE_SINCE (or
-# carries no ts) was in flight when this gate shipped and is exempt. Rows are
-# matched on the branch stamp, so a legacy unstamped row never counts either
-# way. Only a `score` row at a commit this branch added counts: a design-skill
-# panel row (head not a commit hex) and a row at the base or off the branch did
-# not review this branch's code. A merge-base or a commit-shaped head that
-# cannot be read never reports ok. Read-only, so it runs under --dry-run too.
 if [ "$marker_lane" = "full" ]; then
     preflight_verdict=$(LEDGER="$ledger" BRANCH="$branch" BASE="$marker_base" TIP="$tip" PREFLIGHT_GATE_SINCE="2026-10-22T00:00:00Z" node -e '
       const fs = require("fs"), cp = require("child_process"), e = process.env;
@@ -1853,30 +1661,19 @@ if [ "$marker_lane" = "full" ]; then
             echo "  Then record it: bash scripts/cr/ledger-append.sh preflight --head $tip --duration-secs <s> --hit <class>=fixed|checked|waived:<reason>   (a clean pass is the same call with no --hit)" >&2
             echo "  The row must be stamped BEFORE the branch's first score row. If a panel round already ran without it, a row recorded now does not satisfy this gate: ask the chief." >&2
             audit "REFUSED reason=missing-preflight branch=$branch sha=$tip"
-            exit 14 ;;
+            prereq_gap=1 ;;
         *)
             echo "clear-cr-marker: could not evaluate the pre-round lessons pass from $ledger (the ledger, the merge-base with ${marker_base:0:8} or a score row's head is unreadable) — refusing closed." >&2
             audit "REFUSED reason=preflight-unreadable branch=$branch sha=$tip"
-            exit 14 ;;
+            prereq_gap=1 ;;
     esac
 fi
 
-# 4f. Blast-radius pass on guard and gate diffs (/pr-check step 3.5). A
-# lane=full marker whose marker_base...tip diff changes a non-test guard or
-# gate file (a rename counts at both paths) needs a `blast` row stamped with
-# this branch, at any head: one pass per branch, and a row written late still
-# counts. An `off` row with a reason is the audited opt-out. The scope lives
-# only in blast-scope.cjs beside this script; the gate runs from the anchor, so
-# a branch cannot narrow the scope it is judged by. A marker minted before BLAST_GATE_SINCE is exempt,
-# and, as in 4e, so is a branch whose first `score` row predates it (or
-# carries no ts); a branch with no `score` row at all (a Claude-floor-only
-# review) is not. Read-only, so it runs under --dry-run too.
 if [ "$marker_lane" = "full" ]; then
     blast_verdict="error"
     _blastdiff="$(mktemp "${TMPDIR:-/tmp}/blast-diff.XXXXXX" 2>/dev/null || true)" # swallow-ok: an empty path keeps blast_verdict=error and gate 4f refuses (fail-closed)
     if [ -n "$_blastdiff" ] && git diff --no-renames --name-only -z --end-of-options "$marker_base...$tip" > "$_blastdiff" 2>/dev/null; then
-        _marker_ts=$(awk -F' [|] ' '{gsub(/^[ \t]+|[ \t]+$/,"",$1); print $1; exit}' "$marker" 2>/dev/null || true) # swallow-ok: an empty ts parses as NaN and earns no exemption (fail-closed)
-        blast_verdict=$(LEDGER="$ledger" BRANCH="$branch" DIFF="$_blastdiff" MARKER_TS="$_marker_ts" BLAST_GATE_SINCE="2026-10-26T00:00:00Z" BLAST_SCOPE="$SCRIPT_DIR/blast-scope.cjs" node -e '
+        blast_verdict=$(LEDGER="$ledger" BRANCH="$branch" DIFF="$_blastdiff" MARKER_TS="$review_marker_ts" BLAST_GATE_SINCE="2026-10-26T00:00:00Z" BLAST_SCOPE="$SCRIPT_DIR/blast-scope.cjs" node -e '
           const fs = require("fs"), e = process.env;
           // A missing or broken scope module throws, so the verdict is "error" and the gate refuses closed.
           const { inScope } = require(e.BLAST_SCOPE);
@@ -1907,174 +1704,52 @@ if [ "$marker_lane" = "full" ]; then
             echo "  Run the pass, then record it: bash scripts/cr/ledger-append.sh blast --head $tip --duration-secs <s>" >&2
             echo "  To skip it, record why: bash scripts/cr/ledger-append.sh blast --head $tip --status off --reason \"<why>\"" >&2
             audit "REFUSED reason=missing-blast-radius branch=$branch sha=$tip"
-            exit 14 ;;
+            prereq_gap=1 ;;
         *)
             echo "clear-cr-marker: could not evaluate the blast-radius gate (diff ${marker_base:0:8}...${tip:0:8} or $ledger unreadable) — refusing closed." >&2
             audit "REFUSED reason=blast-radius-unreadable branch=$branch sha=$tip"
-            exit 14 ;;
+            prereq_gap=1 ;;
     esac
 fi
 
-cmt_count() {
-    local _n _anchor="${HIMMEL_REPO:-}"
-    case "$_anchor" in /*) ;; *) return 1 ;; esac
-    _n=$(bash "$_anchor/scripts/lint/check-history-comments.sh" --range "$1" --tip "$tip" --count-comments) || return 1
-    case "$_n" in ''|*[!0-9]*) return 1 ;; esac
-    printf '%s' "$_n"
-}
-cmt_count_past_base() {
-    local _from
-    _from=$(git merge-tree --write-tree "$1" "$2") || _from="$1"
-    cmt_count "${_from:-$1}"
-}
-if [ "$marker_lane" = "full" ]; then
-    comments_verdict="error"
-    cmt_rows=$(LEDGER="$ledger" BRANCH="$branch" MARKER_TS="$(awk -F' [|] ' '{gsub(/^[ \t]+|[ \t]+$/,"",$1); print $1; exit}' "$marker")" COMMENTS_GATE_SINCE="2026-11-07T00:00:00Z" node -e '
-      const fs = require("fs"), e = process.env;
-      if (Date.parse(e.MARKER_TS) < Date.parse(e.COMMENTS_GATE_SINCE)) { console.log("exempt"); process.exit(0); }
-      console.log("gate");
-      const rows = fs.existsSync(e.LEDGER) ? fs.readFileSync(e.LEDGER, "utf8").split("\n").filter(Boolean) : [];
-      const out = [];
-      for (const l of rows) {
-          let r;
-          try { r = JSON.parse(l); } catch { continue; }
-          if (!r || r.kind !== "comments" || r.branch !== e.BRANCH) continue;
-          const usable = r.status === "ok" ? Number.isInteger(r.count) && r.count >= 0
-              : r.status === "off" && (r.reason === "codex-lane" || r.reason === "agent-not-loaded");
-          if (!usable) continue;
-          const clean = (s) => String(s || "-").replace(/\s+/g, "_").replace(/=/g, ":");
-          out.push(clean(r.head) + " " + r.status + " " + clean(r.reason));
-      }
-      console.log(out.reverse().join("\n"));') || cmt_rows="error"
-    cmt_basis=""
-    case "${cmt_rows%%$'\n'*}" in
-        exempt) comments_verdict="ok" ;;
-        gate)
-            cmt_tip_row="" cmt_earlier=""
-            while IFS=' ' read -r _ch _cs _cr; do
-                [ -n "$_ch" ] || continue
-                case "$_ch" in *[!0-9a-fA-F]*) continue ;; esac
-                if [ "${#_ch}" -ge 7 ] && [ "${tip#"$_ch"}" != "$tip" ]; then
-                    [ -n "$cmt_tip_row" ] || cmt_tip_row="$_cs $_cr"
-                else
-                    cmt_earlier="$cmt_earlier$_ch $_cs $_cr"$'\n'
-                fi
-            done <<< "${cmt_rows#*$'\n'}"
-            if [ -n "$cmt_tip_row" ]; then
-                comments_verdict="ok"
-                case "$cmt_tip_row" in
-                    off\ *) cmt_basis=" comments=off reason=${cmt_tip_row#off }" ;;
-                    *) cmt_basis=" comments=ok" ;;
-                esac
-            elif _cm_mb=$(git merge-base --end-of-options "$marker_base" "$tip") && _cm_n=$(cmt_count "$_cm_mb"); then
-                if [ "$_cm_n" -eq 0 ]; then
-                    comments_verdict="ok"
-                else
-                    comments_verdict="missing"
-                    while IFS=' ' read -r _ch _cs _cr; do
-                        [ -n "$_ch" ] || continue
-                        comments_verdict="error"
-                        _cm_full=$(git rev-parse --verify --quiet "$_ch^{commit}") || continue
-                        git merge-base --is-ancestor "$_cm_full" "$tip" 2>/dev/null || continue
-                        if _cm_n=$(cmt_count_past_base "$_cm_full" "$_cm_mb"); then
-                            if [ "$_cm_n" -eq 0 ]; then
-                                comments_verdict="ok"
-                                case "$_cs" in
-                                    off) cmt_basis=" comments=off reason=$_cr" ;;
-                                    *) cmt_basis=" comments=ok" ;;
-                                esac
-                            else
-                                comments_verdict="missing"
-                            fi
-                        fi
-                        break
-                    done <<< "$cmt_earlier"
-                fi
-            fi ;;
-    esac
-    case "$comments_verdict" in
-        ok) clear_basis="${clear_basis:-}$cmt_basis" ;;
-        missing)
-            echo "clear-cr-marker: $branch adds code comments but has no comment-review row for them — the /pr-check step 3.7 review (scripts/cr/pr-check-ref/34-step3-comments.md) did not run. Refusing." >&2
-            echo "  Run the review, then record it: bash scripts/cr/ledger-append.sh comments --head $tip --count <n> --status ok" >&2
-            echo "  To skip it, record why: bash scripts/cr/ledger-append.sh comments --head $tip --status off --reason codex-lane|agent-not-loaded" >&2
-            audit "REFUSED reason=missing-comment-review branch=$branch sha=$tip"
-            exit 14 ;;
-        *)
-            echo "clear-cr-marker: could not evaluate the comment-review gate (the HIMMEL_REPO anchor's comment counter, the diff ${marker_base:0:8}...${tip:0:8}, or a comments row in $ledger is unusable) — refusing closed." >&2
-            echo "  If the branch was rebased, earlier comments rows no longer resolve. Run the review, then record a row at the clearing head: bash scripts/cr/ledger-append.sh comments --head $tip --count <n> --status ok" >&2
-            audit "REFUSED reason=comment-review-unreadable branch=$branch sha=$tip"
-            exit 14 ;;
-    esac
-fi
+[ "$marker_lane" != "full" ] || clear_basis="${clear_basis:-} comments=retired"
 
-# 4c. Branch-wide still-open gate. Gate 4b above only sees the
-# TIP; a finding left unadjudicated (or un-re-raised after an `agreed`) at an
-# EARLIER round head on this branch is still unresolved CR business. Run the
-# SAME check the chief runs before promote/merge so the two verdicts can
-# never drift apart.
-#
-# `review-round.sh promote` itself WRITES: any `agreed`-disposed row it finds
-# is amended to verdict=fixed as part of computing still-open (coderabbitai,
-# PR #743) — fine on a real run (a real run's whole job is to converge the
-# ledger, and the chief's own pre-merge check makes this exact call), but
-# `--dry-run`'s contract is "run every gate, report the verdict, never write".
-# `review-round.sh promote --check` is the read-only form, used by --check-findings
-# (gate_4c_promote above); --dry-run still skips the mutating call and does not
-# preview this verdict, the ledger it amends being a single shared file other
-# branches/workers append to concurrently.
-if [ "$DRY_RUN" -eq 1 ]; then
-    echo "clear-cr-marker: [dry-run] skipping the branch-wide still-open check — scripts/cr/review-round.sh promote amends the shared ledger as a side effect of checking, and --dry-run must never write. Run without --dry-run, or run 'scripts/cr/review-round.sh promote --branch $branch --head $tip' directly, for the branch-wide verdict." >&2
-else
-    gate_4c_promote ""
-fi
+reported_ids=" $(printf '%s' "$verdict" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);process.stdout.write([...(j.blockingFiles||[]),...(j.unadjudicated||[])].map(r=>r.id).join(" "))})' 2>/dev/null) "
+gate_4c --check || prereq_gap=1
 
-# 5. Post-PR / pre-merge gate — when a PR already exists, the review threads and
-# CI are evaluable, so they MUST also be green (operator). Pre-PR
-# there is no PR to check: that is the marker's primary case, and gates 1-4 are
-# the whole verdict.
-# `gh` is REQUIRED from here on: without it we cannot tell "no PR yet"
-# from "a PR exists whose CI I cannot read", and the only safe reading of an
-# unknown PR state is a refusal. A missing tool must never silently downgrade
-# the gate. Checked HERE, at first use, so the gates above (and the no-marker
-# no-op) still work on a box without gh.
+[ "$blocking_gap" -eq 0 ] || exit 15
+[ "$prereq_gap" -eq 0 ] || exit 14
+
+if [ "$pre_push" -eq 1 ]; then
+    if [ "$(git rev-parse --verify "refs/heads/$branch")" != "$tip" ]; then
+        echo 'clear-cr-marker: branch moved during local review certification' >&2
+        exit 13
+    fi
+    if [ "$local_check_only" -eq 1 ]; then
+        echo "clear-cr-marker: certified local $branch at $tip. Clear any pending marker after a successful push."
+        exit 0
+    fi
+    marker_lane=$pending_lane marker_base=$pending_base
+fi
 command -v gh >/dev/null 2>&1 || {
     echo "clear-cr-marker: required tool 'gh' not on PATH (cannot determine PR state) — refusing." >&2
     audit "REFUSED reason=no-gh branch=$branch sha=$tip"
     exit 11
 }
-# Resolve the PR by an EXPLICIT head-branch query, never `gh pr view "$branch"`
-# (coderabbit): that form takes `<number> | <url> | <branch>` positionally, so a
-# branch literally named "42" resolves to PR #42 — a DIFFERENT PR, whose CI
-# would then certify this branch's gate. `--head` is unambiguous.
-#
-# Failure handling: an empty result from a SUCCESSFUL query is the
-# real "no PR yet" state; a non-zero rc is an unreadable state and must refuse.
-# Swallowing the error and reading empty as "no PR" would FAIL OPEN — a
-# transient gh outage would skip the post-PR CI gate and clear unverified.
-#
-# `headRefOid` rides along with the number (coderabbit, public #468): check-ci.sh
-# certifies the PR HEAD, but nothing here proved the PR head IS the SHA this
-# marker certifies. A green PR whose head differs from $tip would satisfy this
-# gate for a commit no critic reviewed. One extra --json field closes it.
 pr_num=""
 pr_head=""
 pr_rc=0
-# GraphQL budget preflight: this lookup is the first of the two
-# GraphQL-spending steps here (check-ci.sh, below, is the second and runs its own
-# preflight). When the shared budget is exhausted, wait for the reset — bounded
-# by CLEAR_REVIEW_MARKER_BUDGET_WAIT (default 300 s) and a plain `sleep` (no sleep
-# seam: the GATE INTEGRITY note above keeps this script's collaborators fixed) —
-# rather than let the lookup fail into `pr-lookup-failed`. A reset beyond the
-# bound refuses with the SAME exit 16 an unreadable PR state already gets, so
-# no exit code changes meaning.
 GHB_LIB="$SCRIPT_DIR/../lib/gh-graphql-budget.sh"
 if [ -f "$GHB_LIB" ]; then
     # shellcheck source=scripts/lib/gh-graphql-budget.sh
     # shellcheck disable=SC1091  # sourced at runtime; checked standalone by pre-commit
-    . "$GHB_LIB"
+    if ! . "$GHB_LIB"; then
+        echo "clear-cr-marker: cannot load $GHB_LIB — the GitHub GraphQL budget is unknown, so the PR state is not read; refusing." >&2
+        audit "REFUSED reason=graphql-budget-lib-unloadable branch=$branch sha=$tip"
+        exit 16
+    fi
     if ! ghb_wait_for_budget "${CLEAR_REVIEW_MARKER_BUDGET_WAIT:-300}" sleep; then
-        echo "clear-cr-marker: GitHub GraphQL budget exhausted beyond the ${CLEAR_REVIEW_MARKER_BUDGET_WAIT:-300}s bound — cannot read the PR state; refusing. Re-run after the reset." >&2
+        echo "clear-cr-marker: the GitHub GraphQL budget is under the floor of $(ghq_floor graphql) points where gates stop, and its reset is beyond the ${CLEAR_REVIEW_MARKER_BUDGET_WAIT:-300}s bound — cannot read the PR state; refusing. Re-run after the reset." >&2
         audit "REFUSED reason=graphql-budget-exhausted branch=$branch sha=$tip"
         exit 16
     fi
@@ -2086,11 +1761,6 @@ if [ "$pr_rc" -ne 0 ]; then
     audit "REFUSED reason=pr-lookup-failed branch=$branch gh_rc=$pr_rc"
     exit 16
 fi
-# A SUCCESSFUL call returning unexpected text must NOT be filtered down to
-# "no PR" (coderabbit): stripping non-matching lines would silently take the
-# pre-PR path and skip check-ci entirely. Empty output is the only valid no-PR
-# result; anything that is neither blank nor a `<number> <full-sha>` pair is an
-# unreadable state.
 invalid_pr_lookup=$(printf '%s\n' "$pr_lookup" | grep -Ev '^[[:space:]]*$|^[0-9]+ [0-9a-f]{40}$' || true)
 if [ -n "$invalid_pr_lookup" ]; then
     echo "clear-cr-marker: unexpected output from the PR lookup ($(printf '%s' "$invalid_pr_lookup" | head -1)) — refusing. An unreadable PR state must not skip the CI gate." >&2
@@ -2108,10 +1778,23 @@ if [ "${pr_count:-0}" -eq 1 ]; then
     pr_num="${pr_lookup%% *}"
     pr_head="${pr_lookup##* }"
 fi
+record_carry_row() {
+    if ! bash "$SCRIPT_DIR/ledger-append.sh" avail --branch "$branch" --head "$tip" --model claude --status ok \
+        --detail "trivial-descendant of reviewed head $review_head (carried by clear-cr-marker)"; then
+        echo "clear-cr-marker: could not record the carried review for $tip; keeping the marker. Repair the ledger and retry." >&2
+        audit "REFUSED reason=carry-row-write-failed branch=$branch sha=$tip"
+        return 1
+    fi
+}
+write_clear_rows() {
+    if [ "$pre_push" -eq 0 ]; then
+        gate_4c || return 1
+    fi
+    if [ "$review_head" != "$tip" ]; then
+        record_carry_row || return 1
+    fi
+}
 if [ -n "$pr_num" ]; then
-    # The certified SHA must be the code the PR actually proposes. check-ci.sh
-    # reads the PR head, so a mismatch here means its verdict would certify a
-    # commit this marker never covered.
     if [ "$pr_head" != "$tip" ]; then
         echo "clear-cr-marker: PR #$pr_num is at ${pr_head:0:8} but the marker certifies ${tip:0:8} — the PR does not propose the reviewed code. Push this HEAD (or re-run /pr-check on the PR head). Refusing." >&2
         audit "REFUSED reason=pr-head-mismatch branch=$branch pr=#$pr_num pr_head=$pr_head sha=$tip"
@@ -2122,22 +1805,12 @@ if [ -n "$pr_num" ]; then
         audit "REFUSED reason=no-check-ci branch=$branch pr=#$pr_num"
         exit 16
     fi
-    if [ "$carry_merge_forward" -eq 1 ] && [ "$DRY_RUN" -ne 1 ]; then
-        if bash "$SCRIPT_DIR/ledger-append.sh" avail --branch "$branch" --head "$tip" --model claude --status ok \
-            --detail "trivial-descendant of reviewed head $review_head (carried by clear-cr-marker)" >/dev/null 2>&1; then
-            carry_row_written=1
-        else
-            echo "clear-cr-marker: WARNING: could not record the carry row for ${tip:0:8} before check-ci; its CR-FIRST check may hold." >&2
-        fi
-    fi
     ci_rc=0
     ci_capture=$(mktemp 2>/dev/null || true)
     if [ -n "$ci_capture" ]; then
         bash "$CHECK_CI" "$pr_num" | tee "$ci_capture"
         ci_rc=${PIPESTATUS[0]}
     else
-        # Preserve the gate if capture setup fails; only the optional provenance
-        # annotation is unavailable on this exceptional path.
         bash "$CHECK_CI" "$pr_num" || ci_rc=$?
     fi
     if [ "$ci_rc" -ne 0 ]; then
@@ -2150,11 +1823,6 @@ if [ -n "$pr_num" ]; then
         carry_line=$(grep -F 'check-ci: FRESHNESS panel carry stale_anchor=' "$ci_capture" | tail -1 || true)
         rm -f "$ci_capture"
         if [ -n "$carry_line" ]; then
-            # Test each key is PRESENT before extracting it: `${line#*key=}`
-            # returns the WHOLE line when `key=` is absent, so a bare
-            # extract-then-test would read a missing field as a non-empty
-            # (garbage) value and write it into the durable audit line. The
-            # `case` guards make the -n test below mean what it says.
             carry_stale=""; carry_responders=""; carry_models=""
             case "$carry_line" in *stale_anchor=*)
                 carry_stale=${carry_line#*stale_anchor=}; carry_stale=${carry_stale%% *} ;;
@@ -2182,33 +1850,6 @@ if [ "$DRY_RUN" -eq 1 ]; then
     exit 0
 fi
 
-# ── The marker lock ───────────────────────────────────────────
-# Re-validate IMMEDIATELY before deleting, INSIDE a branch-scoped lock the
-# pre-push marker writer takes too. The gates above take real time — the gh
-# lookup, and post-PR a full check-ci watch — and check-cr-before-push.sh
-# rewrites this same branch-scoped file on every push. A push landing inside
-# that window replaces the marker with one certifying a NEWER, unreviewed SHA;
-# deleting that would open `gh pr create` for code no critic ever saw.
-#
-# Re-reading alone collapsed the window to the microseconds between the check
-# and the unlink but was NOT mutual exclusion — a push in that final sliver
-# still raced. The lock closes it: the writer cannot rewrite the marker between
-# this re-validation and the `rm` because it must hold the same lock to write.
-#
-# The lock is taken HERE, not around the whole gate run: the gates are minutes
-# long (check-ci watches CI), and blocking every push on this branch for that
-# long would be a worse failure than the race it prevents. The critical section
-# is read-validate-delete, which is sub-second plus one ls-remote.
-#
-# `flock` is absent on the Git Bash this repo targets, so the primitive is the
-# repo's existing mkdir-based lock lib under its own namespace (see its
-# NAMESPACE + TTL RECLAMATION headers).
-#
-# GATE INTEGRITY: REVIEW_MARKER_LOCK_WAIT_SECONDS tunes only how long this waits
-# before REFUSING. Both directions fail closed — a shorter wait refuses sooner,
-# a longer one waits longer — so unlike the ledger/check-ci/gh seams it cannot
-# make this gate clear anything it would otherwise refuse. The TTL is a
-# constant precisely because shortening IT would be the weakening direction.
 LOCK_LIB="$SCRIPT_DIR/../lib/shared-branch-lock.sh"
 MARKER_LOCK_TTL=300
 case "${REVIEW_MARKER_LOCK_WAIT_SECONDS:-}" in
@@ -2216,24 +1857,11 @@ case "${REVIEW_MARKER_LOCK_WAIT_SECONDS:-}" in
     *) marker_lock_wait="$REVIEW_MARKER_LOCK_WAIT_SECONDS" ;;
 esac
 marker_lock_held=0
-# Set once the lock is held (see the re-check before the unlink below).
 lock_owner=""
 # shellcheck disable=SC2329,SC2317  # invoked via the EXIT trap installed below
 release_marker_lock() {
     [ "$marker_lock_held" -eq 1 ] || return 0
     marker_lock_held=0
-    # Never release a lock that was RECLAIMED from us -- that would delete the
-    # current holder's lock and put two writers on the marker at once. The
-    # release must therefore be conditional on the holder record, and it must
-    # be so WITHOUT a check-then-release window of its own,
-    # which is what release-if-owner provides.
-    #
-    # An EMPTY holder record has NO unconditional fallback: a
-    # plain `release` is an rm, and with no record to compare there is no way
-    # to tell OUR lock from a replacement holder's -- so the fallback deleted a
-    # live lock exactly when the ownership evidence was missing. The acquire
-    # path below refuses instead, so this leaves the lock for the TTL (or the
-    # manual release it names) rather than guessing.
     [ -n "$lock_owner" ] || return 0
     _rml_rc=0
     SHARED_BRANCH_LOCK_NS=himmel-cr-marker bash "$LOCK_LIB" \
@@ -2245,57 +1873,24 @@ release_marker_lock() {
     fi
     return 0
 }
-# Set while the marker is claimed by rename (see the unlink below). The claim
-# empties the canonical path for the two syscalls between the rename and the
-# delete-or-restore; dying in that window would leave the marker orphaned at
-# the claim path and `gh pr create` silently OPEN for this branch forever.
-# The restore is idempotent and runs on the way out.
 marker_claim=""
 # shellcheck disable=SC2329,SC2317  # invoked via the traps installed below
 restore_marker_claim() {
     [ -n "$marker_claim" ] || return 0
     [ -e "$marker_claim" ] || return 0
-    # ATOMIC create-if-absent, never a check-then-act: `ln` fails when the path
-    # already exists, so a marker written while the path was free cannot be
-    # clobbered by the restore — and such a marker is NEWER than this one.
-    # The fallback for a filesystem without hard links is `set -C`, which makes
-    # the redirect O_EXCL and so fails on an existing path too — a test
-    # followed by `mv` was still check-then-act, and a marker created between
-    # the two got overwritten.
     if ! ln "$marker_claim" "$marker" 2>/dev/null; then
         ( set -C; cat "$marker_claim" > "$marker" ) 2>/dev/null || true
     fi
-    # Both atomic attempts can fail for two very different reasons, and the
-    # claim must NOT be deleted unconditionally: if they
-    # failed because the path is unwritable rather than occupied, the claim is
-    # the ONLY copy of the certificate, and removing it opens `gh pr create`
-    # on a REFUSAL path — the exact fail-open this ticket exists to close.
     if [ -e "$marker" ]; then
-        # Occupied: the attempts failed because a NEWER marker landed. Ours is
-        # stale, so dropping it is correct and the gate stays closed.
         rm -f "$marker_claim"
     elif mv "$marker_claim" "$marker" 2>/dev/null; then
-        # Still absent: a filesystem error, not a race. `mv` is a last resort
-        # and NOT create-if-absent, so it could in principle clobber a marker
-        # landing in this instant — accepted deliberately, because the only
-        # alternative here is no marker at all. A stale marker merely BLOCKS
-        # `gh pr create`, which is the fail-CLOSED direction.
         :
     else
-        # Even the last resort failed. Keep the claim: a certificate parked at
-        # an odd path is recoverable, a deleted one is not.
         echo "clear-cr-marker: WARNING: could not restore the CR marker for '$branch' — the certificate is still on disk at $marker_claim, but $marker is EMPTY, so \`gh pr create\` is UNGATED for this branch until you move it back." >&2
     fi
     marker_claim=""
     return 0
 }
-# Every refusal below this point exits, so the release rides on EXIT rather
-# than being repeated on each path (one of them would eventually be missed,
-# and a leaked lock blocks pushes until the TTL). The marker goes back BEFORE
-# the lock is released, so the writer this run excludes never observes the
-# empty path. The signal traps exist because bash does NOT run an EXIT trap
-# when it dies on an untrapped fatal signal, which is exactly the interruption
-# that would make the claim window permanent.
 trap 'restore_marker_claim; release_marker_lock' EXIT
 trap 'restore_marker_claim; release_marker_lock; exit 130' INT
 trap 'restore_marker_claim; release_marker_lock; exit 143' TERM
@@ -2316,22 +1911,7 @@ if [ "$lock_rc" -ne 0 ]; then
     exit 13
 fi
 marker_lock_held=1
-# Our own holder record, re-checked before the unlink below. The TTL that stops
-# a dead holder from wedging the branch forever cuts both ways: a critical
-# section that outruns the TTL (a hung ls-remote) can be RECLAIMED under us,
-# and then the writer we were excluding is running again. Comparing the holder
-# record turns that into a refusal instead of a silent loss of exclusion.
 lock_owner=$(SHARED_BRANCH_LOCK_NS=himmel-cr-marker bash "$LOCK_LIB" status "." "$branch" 2>/dev/null || true)
-# An EMPTY record here is NOT "no holder" — status prints a fixed sentinel for
-# an absent owner.json, so empty means the record itself could not be read: a
-# zero-byte owner.json (acquire creates it by redirect and keeps rc 0 when the
-# printf fails, e.g. ENOSPC), or a failed read. Accepting it would compare ""
-# against "" at the pre-unlink re-check, which PASSES for any holder, real or
-# replacement — the exclusion this lock provides would be asserted from no
-# evidence at all. Refuse instead. The lock is deliberately NOT
-# released on the way out: without a holder record a release cannot tell our
-# lock from a replacement holder's, and deleting a live one is the two-writer
-# failure this whole section exists to prevent.
 if [ -z "$lock_owner" ]; then
     echo "clear-cr-marker: the CR marker lock for '$branch' was acquired but its holder record is EMPTY (zero-byte or unreadable owner.json) — refusing, because this run cannot prove it still holds the lock before unlinking. The lock is left in place; if nothing else is running, clear it with: SHARED_BRANCH_LOCK_NS=himmel-cr-marker bash scripts/lib/shared-branch-lock.sh release . '$branch'" >&2
     audit "REFUSED reason=marker-lock-owner-unreadable branch=$branch sha=$tip"
@@ -2345,12 +1925,6 @@ now_marker_remote=$(awk -F' [|] ' '{gsub(/^[ \t]+|[ \t]+$/,"",$4); print $4; exi
 now_marker_remote_ref=$(awk -F' [|] ' '{gsub(/^[ \t]+|[ \t]+$/,"",$5); print $5; exit}' "$marker" 2>/dev/null || true)
 now_marker_endpoint=$(awk -F' [|] ' '{gsub(/^[ \t]+|[ \t]+$/,"",$6); print $6; exit}' "$marker" 2>/dev/null || true)
 now_marker_base=$(awk -F' [|] ' '{gsub(/^[ \t]+|[ \t]+$/,"",$7); print $7; exit}' "$marker" 2>/dev/null || true)
-# The LANE is part of the marker's identity, not decoration: it selected which
-# review /pr-check ran. A marker reminted as docs-audit while the gates ran is
-# a DIFFERENT obligation than the one this run certified, and the stale-marker
-# fallback above (which refuses a stale docs-audit lane) never sees it because
-# it read the lane before the gates. Checked FIRST so the lane change is what
-# the refusal names when a push changed both fields.
 if [ "$now_marker_lane" != "$marker_lane" ]; then
     echo "clear-cr-marker: the marker LANE changed while the gates ran ('$marker_lane' -> '${now_marker_lane:-none}') — refusing to clear a marker this run did not certify. The lane selects which review is owed; re-run /pr-check for the '${now_marker_lane:-none}' lane." >&2
     audit "REFUSED reason=raced-lane-changed branch=$branch validated_lane=$marker_lane now_lane=${now_marker_lane:-none} sha=$tip"
@@ -2379,7 +1953,6 @@ if [ "$now_remote_head" != "$tip" ]; then
     exit 13
 fi
 
-# Last thing before the unlink: are we still the holder? (See lock_owner above.)
 now_lock_owner=$(SHARED_BRANCH_LOCK_NS=himmel-cr-marker bash "$LOCK_LIB" status "." "$branch" 2>/dev/null || true)
 if [ "$now_lock_owner" != "$lock_owner" ]; then
     echo "clear-cr-marker: the CR marker lock changed hands while the gates ran — this run no longer holds it, so a concurrent push may be rewriting the marker right now. Refusing to unlink. Re-run /pr-check." >&2
@@ -2400,6 +1973,12 @@ fi
 # The window the claim opens — the canonical path is empty between the rename
 # and the delete-or-restore — is closed on the way out by restore_marker_claim
 # above, on every exit path AND on INT/TERM/HUP.
+if [ "$(cat "$marker" 2>/dev/null)" != "$marker_content" ]; then
+    echo "clear-cr-marker: the marker was rewritten while the gates ran — refusing (nothing was deleted). Re-run /pr-check on the new HEAD." >&2
+    audit "REFUSED reason=marker-content-changed branch=$branch sha=$tip"
+    exit 13
+fi
+write_clear_rows || exit 14
 _pending_claim="$marker.clearing.$$"
 rm -f "$_pending_claim"
 if ! mv "$marker" "$_pending_claim" 2>/dev/null; then
@@ -2407,9 +1986,6 @@ if ! mv "$marker" "$_pending_claim" 2>/dev/null; then
     audit "REFUSED reason=marker-claim-failed branch=$branch sha=$tip"
     exit 12
 fi
-# Armed only now: before the rename there is nothing to put back, and after it
-# every exit path — including the two refusals below and a fatal signal — must
-# put the marker back rather than leave the gate open.
 marker_claim="$_pending_claim"
 claimed_content=$(cat "$marker_claim" 2>/dev/null || true)
 if [ "$claimed_content" != "$marker_content" ]; then
@@ -2419,31 +1995,24 @@ if [ "$claimed_content" != "$marker_content" ]; then
     exit 13
 fi
 if ! rm -f "$marker_claim"; then
-    # The claim survives, so the trap restores it: a marker this run could not
-    # delete must stay pending, not vanish.
     echo "clear-cr-marker: failed to remove $marker_claim" >&2
     audit "REFUSED reason=rm-failed branch=$branch sha=$tip"
     exit 12
 fi
-# Deleted for real — disarm the restore.
 marker_claim=""
-if [ "$review_head" != "$tip" ] && [ "$carry_row_written" -ne 1 ]; then
-    bash "$SCRIPT_DIR/ledger-append.sh" avail --branch "$branch" --head "$tip" --model claude --status ok \
-        --detail "trivial-descendant of reviewed head $review_head (carried by clear-cr-marker)" >/dev/null 2>&1 \
-        || echo "clear-cr-marker: WARNING: could not record the status=ok ledger row for ${tip:0:8}; ready-check item 4 will read it as missing." >&2
-fi
 if [ "$stale_marker" -eq 1 ]; then
     echo "clear-cr-marker: WARNING: stale marker ${marker_sha:0:8} cleared only because the ledger gates certified the current tip ${tip:0:8}." >&2
     audit "CLEARED reason=stale-marker-superseded-by-ledger-at-tip branch=$branch marker_sha=$marker_sha tip=$tip responders=$responders${pr_num:+ pr=#$pr_num}${carry_audit:-}${clear_basis:-}"
 else
     audit "CLEARED branch=$branch sha=$tip responders=$responders${pr_num:+ pr=#$pr_num}${carry_audit:-}${clear_basis:-}"
 fi
-if [ "${cleared_via_floor:-0}" = "1" ]; then
+if [ "${declared_single:-0}" = "1" ]; then
+    echo "clear-cr-marker: CR clean — marker cleared for $branch (${tip:0:8}) ON THE DECLARED SINGLE-FAMILY FLOOR ($sf_family): a context-free ${sf_family} floor review cleared it, NOT a cross-model critic. Safe to gh pr create."
+elif [ "${cleared_via_floor:-0}" = "1" ]; then
     floor_clear_alert || true
-    # Same prefix as the ordinary line (pr-check.md step 5 reports it verbatim),
-    # then the part that differs: what actually certified this head.
     echo "clear-cr-marker: CR clean — marker cleared for $branch (${tip:0:8}) ON THE SAME-MODEL FLOOR: a context-free Claude floor review cleared it, NOT a cross-model critic (unlocked by ${exhausted_lanes:-none}). The shared-model blind spot is uncovered at this SHA — say so wherever this PR's review coverage is reported. Safe to gh pr create."
 else
     echo "clear-cr-marker: CR clean — marker cleared for $branch (${tip:0:8}). Safe to gh pr create."
 fi
+[ "$pair_advisory" -eq 0 ] || print_pair_advisory
 exit 0

@@ -47,27 +47,22 @@ json.dump({"directed": False, "multigraph": False, "graph": {}, "nodes": nodes, 
 PY
 seeds() { python3 -I "$ANCHOR" seeds "$G" "$1" | tr '\n' ' '; }
 
-# A1: a file name with a two-letter stem resolves to its file node.
 got="$(seeds "how does go.sh write a GO file")"
 if [ "$got" = "go_sh " ]; then pass "A1 go.sh resolves to its file node"
 else fail "A1 got='$got'"; fi
 
-# A2: a snake_case identifier resolves to the symbol, not to tail() or status().
 got="$(seeds "which file defines worker_tail_status")"
 if [ "$got" = "lts_fn " ]; then pass "A2 worker_tail_status resolves to its function"
 else fail "A2 got='$got'"; fi
 
-# A3: a kebab stem resolves to the file; a test copy loses to the real file.
 got="$(seeds "how does queue-lock release a stale lock")"
 if [ "$got" = "ql_sh " ]; then pass "A3 queue-lock resolves to the non-test file"
 else fail "A3 got='$got'"; fi
 
-# A4: plain words, and a name that matches nothing, give no seeds.
 got="$(seeds "how does a chief hand work to a worker") $(seeds "what does foo-bar do")"
 if [ "$got" = " " ]; then pass "A4 no name, or an unknown name, seeds nothing"
 else fail "A4 got='$got'"; fi
 
-# Stub graphify: logs each call's arguments and answers by mode, as the real printer does.
 cat > "$T/bin/graphify" <<STUB
 #!/bin/sh
 [ "\$1" = --help ] && { echo "  --rationale"; exit 0; }
@@ -93,8 +88,6 @@ STUB
 chmod +x "$T/bin/graphify"
 run() { rm -f "$T/calls"; (cd "$P" && PATH="$T/bin:$PATH" bash "$SCRIPT" "$@" 2>"$T/err"); }
 
-# A5: a named file runs a given-seed query and a keyword query on half the budget each, and
-# merges them: the named file first, no node twice, both start lists in the header.
 out="$(run query "how does go.sh write a GO file")"; rc=$?
 calls="$(cat "$T/calls")"
 order="$(grep '^NODE ' <<<"$out" | sed 's/^NODE //; s/ \[src=.*//' | tr '\n' '|')"
@@ -109,19 +102,16 @@ if grep -q 'TRUNCATED: showing' <<<"$out" && grep -q "worker-graph.sh query 'how
   pass "A5c a truncated half still gets a re-run line sized for both halves"
 else fail "A5c out='$out' err=$(cat "$T/err")"; fi
 
-# A6: a caller's own --seed is left alone: one call, no anchor seeds added.
 run query "how does go.sh write a GO file" --seed write_file >/dev/null; rc=$?
 calls="$(cat "$T/calls")"
 if [ "$rc" = 0 ] && [ "$calls" = "query how does go.sh write a GO file --rationale --seed write_file --budget 8000" ]; then pass "A6 an explicit --seed runs unchanged"
 else fail "A6 calls='$calls'"; fi
 
-# A7: a question naming nothing, and matching nothing semantically, runs exactly as before: one call, the caller's arguments.
 run query "how do planets orbit" >/dev/null; rc=$?
 calls="$(cat "$T/calls")"
 if [ "$rc" = 0 ] && [ "$calls" = "query how do planets orbit --rationale --budget 8000" ]; then pass "A7 no anchor, one unchanged call"
 else fail "A7 calls='$calls'"; fi
 
-# A9: a budget with a leading zero is decimal, not octal: both halves still run.
 run query "how does go.sh write a GO file" --budget 0800 >/dev/null; rc=$?
 calls="$(cat "$T/calls")"
 if [ "$rc" = 0 ] && grep -qx -- "query how does go.sh write a GO file --rationale --seed go_sh --seed deferred --budget 400" <<<"$calls" \
@@ -129,7 +119,6 @@ if [ "$rc" = 0 ] && grep -qx -- "query how does go.sh write a GO file --rational
   pass "A9 --budget 0800 halves to 400"
 else fail "A9 rc=$rc calls='$calls' err=$(cat "$T/err")"; fi
 
-# A10: --graph names the graph the anchors resolve against, not the primary's.
 python3 -I - "$T/other.json" <<'PY'
 import json, sys
 n = {"id": "other_go", "label": "go.sh", "norm_label": "go.sh", "file_type": "code",
@@ -142,9 +131,6 @@ if grep -q -- "--seed other_go " <<<"$calls" && ! grep -q -- "--seed go_sh " <<<
   pass "A10 anchors resolve in the --graph graph"
 else fail "A10 calls='$calls'"; fi
 
-# A11-A13: a file named in the other fleet vocabulary resolves through the rename registry
-# (headed-arm-worker.sh is headed-arm-leg.sh, console-relay.sh is chief-relay.sh), never onto a
-# lane-worker file the registry marks other-sense, and a name as written still wins.
 python3 -I - "$T/alias.json" <<'PY'
 import json, sys
 def node(i, label, src):
@@ -167,9 +153,6 @@ got="$(aseeds "how does stop-worker.sh stop a lane worker")"
 if [ "$got" = "stop_w " ]; then pass "A13 a lane-worker file named as written resolves"
 else fail "A13 got='$got'"; fi
 
-# A14-A15: a semantic pass titles a document node (id = slug of its path, label = a title), so the
-# label is not the file's basename. A query naming the path still anchors on that node; a file with
-# a similar slug is not picked, and a titled section node of another file is not a file node.
 python3 -I - "$T/titled.json" <<'PY'
 import json, sys
 def node(i, label, src):
@@ -191,8 +174,6 @@ got="$(tseeds "what does waiter-notes.md say")"
 if [ "$got" = "docs_handover_chief_sections_waiter_notes " ]; then pass "A15 a similar-slug file is not picked for waiter.md, and waiter-notes.md resolves to its own node"
 else fail "A15 got='$got'"; fi
 
-# A8: the real graphify on the fixture: the bare query never reaches go.sh's file, the wrapper
-# starts from it.
 if command -v graphify >/dev/null 2>&1 && graphify --help 2>&1 | grep -q -- '--rationale'; then
   rm -f "$T/bin/graphify"
   bare="$(GRAPHIFY_OUT="$P/graphify-out" graphify query "how does go.sh write a GO file" --budget 8000 | grep -m1 '^NODE ')"

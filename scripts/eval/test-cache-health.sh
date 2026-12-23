@@ -1,12 +1,5 @@
 #!/usr/bin/env bash
-# test-cache-health.sh - cache-health.py + cache-health-cadence.sh:
-# crossing, no-crossing, recovery, no-repeat, failed-send retry, session-low,
-# chief/Telegram delivery and the cron arm/disarm.
-# Hermetic: transcripts, state, bridge, crontab and senders are stubs in a mktemp
-# dir. The transcript line shape (usage / cache_creation / id / timestamp,
-# custom-title, compact_boundary) is copied from a real Claude Code session
-# file. Never arms anything on the real station and never calls a model.
-# Exit: 0 = all pass, 1 = a case failed.
+# test-cache-health.sh - suite for cache-health.py + cache-health-cadence.sh; hermetic, never arms anything on the real station or calls a model.
 # shellcheck disable=SC2015  # `A && pass || fail`: pass always succeeds
 set -uo pipefail
 
@@ -25,8 +18,6 @@ trap 'rm -rf "$W"' EXIT
 export HOME="$W/home"; mkdir -p "$HOME"
 NOW=1760000000
 
-# gen <dir> <worker-recent-read> <worker-recent-create>: baseline workers/chief steady at
-# 98 % hit; the worker role's RECENT turns carry the given read/create (per 1M turn).
 cat > "$W/gen.py" <<'PY'
 import json, os, sys, datetime
 _dump = json.dumps
@@ -54,9 +45,9 @@ base = [(now - 48 * H - k * H, 980000, 20000) for k in range(6)]
 steady = [(now - 2 * H - k * H, 980000, 20000) for k in range(6)]
 recent_worker = [] if extra == "legsilent" else [(now - 2 * H - k * H, rd, cr) for k in range(6)]
 session("c1", "HIMMEL-nextleg-chief", base + steady)
-session("l1", "HIMMEL-5-foo-N12", base + recent_worker, comps=[now - H] * (9 if extra == "compactions" else 1))
+session("l1", "ACME-5-foo-N12", base + recent_worker, comps=[now - H] * (9 if extra == "compactions" else 1))
 if extra == "lowsession":
-    session("l2", "HIMMEL-6-bar-N13", [(now - 3 * H - k * H, 850000, 150000) for k in range(2)])
+    session("l2", "ACME-6-bar-N13", [(now - 3 * H - k * H, 850000, 150000) for k in range(2)])
 PY
 R="$W/proj"
 STATE="$W/state"
@@ -70,7 +61,6 @@ chmod +x "$SEND"; export STUB_DIR="$W"
 run() { python3 -I "$PY" check --root "$R" --state-dir "$STATE" --now "$NOW" --notify-cmd "$SEND" "$@" >"$W/run.out" 2>&1; }
 sends() { grep -c '^--$' "$W/sent" 2>/dev/null || echo 0; }
 
-# ---- 1. no crossing: steady cache -> no message, metrics written -------------
 python3 -I "$W/gen.py" "$R" "$NOW" 980000 20000
 run; check "steady run exits 0" 0 $?
 check "no-crossing sends nothing" 0 "$(sends)"
@@ -83,7 +73,6 @@ ok = m["schema"]==1 and set(m["roles"])=={"console","worker","subagent","bridge"
 sys.exit(0 if ok else 1)' "$STATE/metrics.json" && pass "metrics schema + deduped per-role numbers" || fail "metrics.json content wrong"
 [ "$(( $(wc -l < "$STATE/history.jsonl") ))" = 1 ] && pass "history has one row" || fail "history rows"
 
-# ---- 2. crossing: workers fall to 90 % -> exactly one alert ---------------------
 rm -f "$W/sent"
 python3 -I "$W/gen.py" "$R" "$NOW" 900000 100000
 run; check "crossing run exits 0" 0 $?
@@ -92,20 +81,10 @@ has "alert names the role" "worker hit rate 90.0%" "$W/sent"
 has "alert names the baseline" "98.0% baseline" "$W/sent"
 has "active state holds the crossing" "role-drop:worker" "$STATE/alert-state.json"
 
-# ---- 3. no repeat: still crossed -> silent -----------------------------------
 rm -f "$W/sent"
 run
 check "still-crossed run sends nothing" 0 "$(sends)"
 
-# ---- 3b. an alert key persisted before the rename reads as the worker key ----
-printf '{"active":{"role-drop:leg":"old text"}}\n' > "$STATE/alert-state.json"
-rm -f "$W/sent"
-HIMMEL_LEGACY_NAMES=1 run
-check "an old role-drop:leg key is not re-alerted or recovered" 0 "$(sends)"
-has "the old key is carried as the worker key" "role-drop:worker" "$STATE/alert-state.json"
-hasnt "the old key is gone from the state" "role-drop:leg" "$STATE/alert-state.json"
-
-# ---- 4. recovery: back to steady -> one recovery message, then silence -------
 python3 -I "$W/gen.py" "$R" "$NOW" 980000 20000
 run
 check "recovery sends exactly one message" 1 "$(sends)"
@@ -114,15 +93,13 @@ rm -f "$W/sent"
 run
 check "after recovery nothing repeats" 0 "$(sends)"
 
-# ---- 5. hysteresis: 2.5 pts below baseline is inside the clear margin --------
 python3 -I "$W/gen.py" "$R" "$NOW" 900000 100000
 run; rm -f "$W/sent"
-python3 -I "$W/gen.py" "$R" "$NOW" 955000 45000   # 95.5 % = 2.5 below 98
+python3 -I "$W/gen.py" "$R" "$NOW" 955000 45000
 run
 check "inside the clear margin: no recovery yet" 0 "$(sends)"
 has "still active inside the margin" "role-drop:worker" "$STATE/alert-state.json"
 
-# ---- 6. failed send keeps the crossing pending (retry next run) --------------
 rm -rf "$STATE" "$W/sent"
 python3 -I "$W/gen.py" "$R" "$NOW" 900000 100000
 echo 1 > "$W/send.rc"
@@ -133,17 +110,15 @@ rm -f "$W/send.rc" "$W/sent"
 run
 check "retry after the failure delivers" 1 "$(sends)"
 
-# ---- 6b. a missing transcript root is an error, never "no data" --------------
 python3 -I "$PY" check --root "$W/no-such-root" --state-dir "$STATE" --now "$NOW" --notify-cmd "$SEND" >"$W/run.out" 2>&1
 check "missing root exits 2" 2 $?
 has "missing root names the path" "transcript root not found" "$W/run.out"
 has "missing root leaves the active alert alone" "role-drop:worker" "$STATE/alert-state.json"
 
-# ---- 6c. input and invocation guards ------------------------------------------
 python3 -I "$PY" check --root "$R" --state-dir "$STATE" --now "$NOW" >"$W/run.out" 2>&1
 check "check without --notify-cmd exits 2" 2 $?
 has "check without --notify-cmd says why" "needs --notify-cmd" "$W/run.out"
-chmod 000 "$R/l1.jsonl"
+echo '{}' >> "$R/l1.jsonl"; chmod 000 "$R/l1.jsonl"
 python3 -I "$PY" check --root "$R" --state-dir "$STATE" --now "$NOW" --notify-cmd "$SEND" >"$W/run.out" 2>&1
 rc=$?; chmod 644 "$R/l1.jsonl"
 if [ "$(id -u)" = 0 ]; then pass "unreadable transcript (skipped as root)"; else check "unreadable transcript exits 2" 2 "$rc"; fi
@@ -156,21 +131,75 @@ rm -rf "$W/dry-state"
 python3 -I "$PY" check --root "$R" --state-dir "$W/dry-state" --now "$NOW" --dry-run >"$W/run.out" 2>&1
 [ ! -e "$W/dry-state" ] && pass "dry run creates no state directory" || fail "dry run created the state directory"
 
-# ---- 6d. too little data keeps an active alert, never recovers it ------------
+C="$W/cproj"; CS="$W/cache-state"
+crun() { python3 -I "$PY" check --root "$C" --state-dir "$CS" --now "$NOW" --notify-cmd "$SEND" >"$W/run.out" 2>&1; }
+worker_tokens() { python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["roles"]["worker"]["tokens"])' "$CS/metrics.json"; }
+python3 -I "$W/gen.py" "$C" "$NOW" 980000 20000
+crun; cp "$CS/metrics.json" "$W/full.json"
+has "first run reads every transcript" "read 2 of 2 transcripts" "$W/run.out"
+chmod 000 "$C"/*.jsonl
+crun; check "second run on unchanged files exits 0 without opening them" 0 $?
+chmod 644 "$C"/*.jsonl
+has "second run reads nothing" "read 0 of 2 transcripts (0 bytes)" "$W/run.out"
+cmp -s "$W/full.json" "$CS/metrics.json" && pass "cached report equals the full-read report" || fail "cached report differs"
+cp "$CS/cache.json" "$W/cache.before"
+python3 -I "$PY" check --root "$C" --state-dir "$CS" --now "$NOW" --dry-run >"$W/run.out" 2>&1
+has "dry run uses the cache" "read 0 of 2 transcripts" "$W/run.out"
+cmp -s "$W/cache.before" "$CS/cache.json" && pass "dry run leaves the cache alone" || fail "dry run wrote the cache"
+echo 'not json{' > "$CS/cache.json"
+crun; check "corrupt cache exits 0" 0 $?
+has "corrupt cache means a full read" "read 2 of 2 transcripts" "$W/run.out"
+cmp -s "$W/full.json" "$CS/metrics.json" && pass "report after a corrupt cache is the same" || fail "report differs after a corrupt cache"
+python3 -I -c 'print("[" * 200000)' > "$CS/cache.json"
+crun; check "deeply nested cache exits 0" 0 $?
+has "deeply nested cache means a full read" "read 2 of 2 transcripts" "$W/run.out"
+grep '"usage"' "$C/l1.jsonl" | tail -n 1 | sed 's/msg_/new_/' > "$W/more"; cat "$W/more" >> "$C/l1.jsonl"; touch -d "@$NOW" "$C/l1.jsonl"
+crun
+has "only the appended file is re-read" "read 1 of 2 transcripts" "$W/run.out"
+check "the appended turn reaches the report" 7000014 "$(worker_tokens)"
+touch -d "@$((NOW + 1))" "$C/l1.jsonl"
+crun
+has "a new date alone re-reads the file" "read 1 of 2 transcripts" "$W/run.out"
+sed 's/980000/970000/g' "$C/l1.jsonl" > "$W/swap"; touch -r "$C/l1.jsonl" "$W/swap"; mv "$W/swap" "$C/l1.jsonl"
+crun
+has "a replaced file of the same size and date is re-read" "read 1 of 2 transcripts" "$W/run.out"
+check "the replacement reaches the report" 6930014 "$(worker_tokens)"
+cp "$CS/metrics.json" "$W/full.json"
+cat > "$W/spoil.py" <<'PY'
+import json, sys
+c = json.load(open(sys.argv[1]))
+for row in c["files"].values():
+    exec(sys.argv[2])
+json.dump(c, open(sys.argv[1], "w"))
+PY
+for bad in 'row[-4] = "bad\x00title"' 'row[-2][0][0] = 10**400' 'row[-2][0][1] = 10**400' 'row[-1] = [10**400]' 'row[-2] = None' 'row[-2] = [[1]]' 'row[-2][0][1] = "x"' 'row[-2][0][2] = float("inf")' 'row[-1] = None' 'row[-1] = ["x"]' 'row[-3] = "nobody"' 'row[-4] = 7'; do
+    python3 -I "$W/spoil.py" "$CS/cache.json" "$bad"
+    crun; check "malformed entry ($bad) exits 0" 0 $?
+    has "malformed entry ($bad) is read again" "read 2 of 2 transcripts" "$W/run.out"
+    cmp -s "$W/full.json" "$CS/metrics.json" && pass "malformed entry ($bad) keeps the report" || fail "report differs after '$bad'"
+done
+touch -d "@$((NOW - 40 * 86400))" "$C/c1.jsonl"; rm "$C/l1.jsonl"
+crun
+check "a deleted file leaves the report" 0 "$(worker_tokens)"
+hasnt "cache drops the deleted file" "l1.jsonl" "$CS/cache.json"
+hasnt "cache drops the file that left the window" "c1.jsonl" "$CS/cache.json"
+P="$W/pre1970"; python3 -I "$W/gen.py" "$P" "$NOW" 980000 20000
+grep '"usage"' "$P/l1.jsonl" | tail -n 1 | sed 's/"timestamp":"[^"]*"/"timestamp":"1969-12-31T23:59:59.000Z"/; s/msg_/old_/' > "$W/old"; cat "$W/old" >> "$P/l1.jsonl"; touch -d "@$NOW" "$P/l1.jsonl"
+C="$P" CS="$W/pre-state"; crun; crun
+has "a pre-1970 timestamp stays a cache hit" "read 0 of 2 transcripts" "$W/run.out"
+
 rm -f "$W/sent"
 python3 -I "$W/gen.py" "$R" "$NOW" 980000 20000 legsilent
 run
 check "thin data sends no recovery" 0 "$(sends)"
 has "thin data keeps the active alert" "role-drop:worker" "$STATE/alert-state.json"
 
-# ---- 6e. an unreadable directory is incomplete data: exit 2 ------------------
 mkdir -p "$R/locked"; cp "$R/c1.jsonl" "$R/locked/x.jsonl"; chmod 000 "$R/locked"
 python3 -I "$PY" check --root "$R" --state-dir "$STATE" --now "$NOW" --notify-cmd "$SEND" >"$W/run.out" 2>&1
 rc=$?; chmod 755 "$R/locked"
 if [ "$(id -u)" = 0 ]; then pass "unreadable directory (skipped as root)"; else check "unreadable directory exits 2" 2 "$rc"; fi
 rm -rf "$R/locked"
 
-# ---- 6f. a bridge greeting inside an array content block classifies as bridge -
 printf '%s\n' '{"type":"user","message":{"role":"user","content":[{"type":"text","text":"You are Telegram bridge session x"}]}}' > "$W/br.jsonl"
 cat > "$W/role.py" <<'PY'
 import importlib.util, sys
@@ -181,29 +210,25 @@ PY
 role="$(python3 -I "$W/role.py" "$PY" "$W/br.jsonl")"
 check "array-form bridge greeting classifies as bridge" bridge "$role"
 
-# ---- 7. session-low + compactions rules --------------------------------------
 rm -rf "$STATE" "$W/sent" "$R"
 python3 -I "$W/gen.py" "$R" "$NOW" 980000 20000 lowsession
 run
-has "session over 1M tokens under 90 % alerts" "session HIMMEL-6-bar-N13: 85.0% hit" "$W/sent"
+has "session over 1M tokens under 90 % alerts" "session ACME-6-bar-N13: 85.0% hit" "$W/sent"
 rm -rf "$STATE" "$W/sent" "$R"
 python3 -I "$W/gen.py" "$R" "$NOW" 980000 20000 compactions
 run
 has "workers above the compaction limit alert" "workers average 9.0 compactions" "$W/sent"
 
-# ---- 8. dry run prints, sends nothing, writes nothing ------------------------
 rm -rf "$STATE" "$W/sent" "$R"
 python3 -I "$W/gen.py" "$R" "$NOW" 900000 100000
 run --dry-run
 has "dry run prints the would-send" "DRY notify:" "$W/run.out"
 [ ! -e "$W/sent" ] && [ ! -e "$STATE/metrics.json" ] && pass "dry run sends and writes nothing" || fail "dry run had side effects"
 
-# ---- 9. cadence: Telegram + live chief inbox -------------------------------
 P="$W/primary"; mkdir -p "$P/scripts/eval" "$P/scripts/luna"
 git init -q "$P"
 cp "$DIR/cache-health-cadence.sh" "$DIR/cache-health.py" "$P/scripts/eval/"
 cp "$DIR/../luna/cadence-alert.sh" "$P/scripts/luna/"
-mkdir -p "$P/scripts/lib"; cp "$DIR/../lib/env_alias.py" "$P/scripts/lib/"
 git -C "$P" add -A; git -C "$P" -c user.name=t -c user.email=t@t commit -q -m fixture
 BR="$W/bridge"; mkdir -p "$BR/consoles"; : > "$BR/consoles/live-chief.md"
 printf '#!/bin/sh\nexit 0\n' > "$W/sweep.sh"; chmod +x "$W/sweep.sh"
@@ -230,7 +255,6 @@ has "newest live chief inbox got the alert line" "[cache-health] cache-health AL
 [ ! -e "$BR/consoles/old-chief.md" ] && pass "inbox is never created for another chief" || fail "created a stray inbox"
 check "inbox got one line" 1 "$(( $(wc -l < "$BR/consoles/live-chief.md") ))"
 rm -f "$W/tg"
-# a dry run never touches the shared failure alert, even when the check fails
 CACHE_HEALTH_ROOT="$W/no-such-root" bash "$P/scripts/eval/cache-health-cadence.sh" run --repo "$P" --dry-run >"$W/cadd.out" 2>&1
 check "dry run with a failing check still exits non-zero" 2 $?
 [ ! -e "$W/alerts.log" ] && pass "dry run raises no failure alert" || fail "dry run wrote an alert"
@@ -240,7 +264,6 @@ has "real run raises the shared failure alert" "cache-health" "$W/alerts.log"
 rm -f "$W/alerts.log"
 bash "$P/scripts/eval/cache-health-cadence.sh" run --repo "$P" >"$W/cad2.out" 2>&1
 [ ! -e "$W/tg" ] && pass "second cadence run is silent" || fail "cadence repeated the alert"
-# A send the test guard refused is no delivery: with no inbox either, notify reports undelivered. The row above is the control.
 if [ "$(uname -s)" = Linux ]; then
     mkdir -p "$W/stub-bin"
     printf '#!/bin/sh\necho "$*" >> "%s"\n' "$W/bun.log" > "$W/stub-bin/bun"
@@ -255,7 +278,6 @@ if [ "$(uname -s)" = Linux ]; then
     [ ! -e "$W/bun.log" ] && pass "a refused send never runs bun" || fail "a refused send ran bun"
 fi
 
-# ---- 10. arm / status / disarm (stub crontab) --------------------------------
 cat > "$W/crontab" <<'SH'
 #!/bin/sh
 f="$STUB_DIR/crontab.txt"

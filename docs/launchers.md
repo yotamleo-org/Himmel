@@ -8,14 +8,19 @@ or a low balance. Launchers live in `scripts/`; the delegation registry that
 decides which lane a task goes to is `scripts/lanes/lanes.json` (inspect it with
 `/lanes`).
 
-Egress is governed by one policy file, `scripts/guardrails/egress-matrix.json`.
-No launcher has a `--force` bypass around it.
+Egress is governed by one policy file, `scripts/guardrails/egress-matrix.json`,
+which `claude-openrouter` and `claude-deepseek` consult with no override.
+`--force` on `claude-openrouter` overrides only the launcher's refusal of a
+workspace on the egress denylist. The session still starts, but the read fence
+refuses its fenced tool calls into that workspace, and a PHI-marked workspace
+has no override.
+The Codex lane no longer has a launcher: run Codex through the Codex CLI or T3
+Code (decision 2033).
 
 ## Status at a glance
 
 | Launcher | Backend | Status |
 |---|---|---|
-| `scripts/claude-codex` | Codex subscription through a local CLIProxyAPI proxy | Supported; runs the live `claudex` lane |
 | `scripts/claude-openrouter` | OpenRouter, metered | Available, **not health-checked** |
 | `scripts/claude-deepseek` | DeepSeek's Anthropic-compatible endpoint, metered | Available, **not health-checked** |
 
@@ -30,7 +35,7 @@ The launchers share a convention:
 | Exit | Meaning |
 |---|---|
 | 2 | Missing API key, or `claude` / a required dependency not on `PATH` |
-| 3 | Egress or PHI-guard refusal (also: `node` missing, so the matrix cannot be consulted) |
+| 3 | Egress, PHI-marker or workspace-guard refusal (also: `node` missing, so the matrix cannot be consulted) |
 | 4 | Config-directory seed failed |
 | 5 | Remaining credit or balance below the floor, or unknown (OpenRouter, DeepSeek) |
 
@@ -87,38 +92,10 @@ one line per family: the family, the version the prompt was written for, and
 the newest guide it was checked against. The record's schema and how a guide
 change updates it are in `scripts/models/README.md`.
 
-## `claude-codex`
-
-Runs Claude Code on the Codex subscription through a local CLIProxyAPI proxy
-(default `http://127.0.0.1:8317`, override with `CODEX_PROXY_BASE_URL`).
-Per-host bring-up: [setup/cli-proxy-lane.md](setup/cli-proxy-lane.md); full
-reference: the `claude-codex` section of [tooling-catalog.md](tooling-catalog.md).
-
-`claude-codex` is the launcher behind `claudex`, a live implementation lane in
-`scripts/lanes/lanes.json`: no opt-in variable is needed to dispatch it. A
-worker reaches it with `headed-arm-worker.sh --lane claudex`; a one-off
-dispatch with `dispatch-lane.sh --lane claudex`, which accepts the lane once 5
-consecutive verified passes exist in the flow-runs ledger. Lane routing,
-effort, the readiness gate and the `CLAUDEX_LANE_OK` marker:
-[internals/lane-calibration.md](internals/lane-calibration.md#claudex-worker--implementor-default-operating-model).
-
-| Variable | Default | Effect |
-|---|---|---|
-| `CODEX_MODEL` | `gpt-6.2-sol` | Main model slug |
-| `CLAUDE_CODE_EFFORT_LEVEL` | `xhigh` | Effort sent to the Codex model; a per-dispatch export or `spawn-claudex --effort` overrides it |
-| `CODEX_HAIKU`, `CODEX_SUBAGENT_MODEL` | `CODEX_MODEL` | Small-model and subagent slugs |
-| `CODEX_CONTEXT_WINDOW` | `272000` | Compaction window. The launcher notes OpenAI’s API pricing threshold above 272k input and warns above about 372k based on earlier proxy measurements. `spawn-claudex --context-tier 272k\|353k\|900k` sets it per dispatch and always overrides an ambient value (unstated = 272k, the cheapest); `dispatch-codex-exec.sh` takes the same flag with the same rule, and `/lanes` shows the default and the enum on each of those lanes; the tier used is recorded as `context_tier` in the session `meta.json` |
-
-Select Astra for a direct launch with
-`CODEX_MODEL=gpt-6.2-astra bash scripts/claude-codex`. Set `CODEX_MODEL`
-to `gpt-6.1-sol` or another supported GPT-6 model to run an earlier version.
-For Telegram workers, pass the same model ID with `--model`.
-[Prompting GPT-6.2 Sol and Astra](internals/lane-calibration.md#prompting-gpt-62-sol-and-astra)
-
 ## `claude-openrouter`
 
 Runs Claude Code on OpenRouter's native Anthropic-compatible endpoint with a
-1M-context Claude tier. Two gates the other launchers do not have:
+1M-context Claude tier. Three gates the other launchers do not have:
 
 1. **Egress matrix.** It refuses until you declare an explicit `openrouter`
    provider and cell in `scripts/guardrails/egress-matrix.json`. Reaching a
@@ -127,7 +104,54 @@ Runs Claude Code on OpenRouter's native Anthropic-compatible endpoint with a
    (exit 5) below `OPENROUTER_MIN_CREDIT_USD` (default `3`) or when the balance
    is unknown. An unknown balance is reported loudly, never silently allowed.
 
+3. **Read fence.** Every launch seeds `scripts/guardrails/openrouter-read-fence.sh`
+   as a `PreToolUse` command in `~/.claude-openrouter/settings.json`. It refuses
+   reads and edits of `.salus` and PHI paths, egress-denylisted paths and a
+   private Luna vault (only `<vault>/handovers` is readable). A recursive `Grep`
+   or `Glob` is refused when its search root, or the cwd when no path is given,
+   would reach a `.salus` workspace, a vault known by its `.obsidian` marker or a
+   denylisted root. An `.obsidian` directory that git tracks directly under
+   `templates/<name>` or inside a `fixtures` or `vault-fixture` directory is not a
+   vault marker, in any git repository, as long as no untracked or ignored file and
+   no submodule sits beside it. The check skips
+   `.git` and `node_modules`, and refuses a tree it cannot scan in time: search a
+   narrower path. The seed lock is held across a
+   mirror reseed and the fence injection, so no launch sees a mirror without the
+   fence and concurrent launches do not overwrite each other's settings edits.
+
 Key: `OPENROUTER_API_KEY`.
+
+### Choosing a model
+
+`OPENROUTER_MODEL` (and the haiku, sonnet and opus tier variables) accept a
+`<vendor>/<slug>` listed in `scripts/models/supported-models.json`
+(`provider_slugs.openrouter`, with its `context_window`) or in the `openrouter.models`
+list of `~/.himmel/config.json` (`{ "slug": "...", "context_window": N }`).
+Anything else, and every `:batch` or other suffixed slug, is refused (exit 2).
+The auto-compact window is the smallest `context_window` among the chosen
+slugs. The thinking extra-body is sent only when every tier is an Anthropic
+model.
+
+### Blocking models for salus
+
+`egress.openrouter_salus_blocked` in `~/.himmel/config.json` lists the models
+that never see salus content through OpenRouter. It is empty by default. An entry
+is a vendor (`deepseek`, matching the part before the `/`) or a full model name
+(`qwen/qwen3-max`, which also covers its variants such as `qwen/qwen3-max:nitro`);
+case does not matter. While the list holds any entry, two kinds of name refuse for
+salus because the model behind them is not known: OpenRouter's own routers
+(`openrouter/auto`), and a floating alias (`~qwen/...`) of a vendor with a listed
+model.
+
+```sh
+himmelctl config set egress.openrouter_salus_blocked --json '["deepseek", "qwen/qwen3-max"]'
+```
+
+The launcher, the qmd gate (embed, rerank and query expansion) and the Hermes
+gate read the list for salus content only: other collections, and models that run
+on this machine, are not affected. A list that cannot be read or that holds a
+malformed entry refuses. The list only narrows: whether salus may use OpenRouter
+at all is still decided by the egress matrix, which denies it today.
 
 ## `claude-deepseek`
 

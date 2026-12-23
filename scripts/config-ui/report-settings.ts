@@ -14,7 +14,6 @@ export const REPORT_DEFAULTS: Reports = { report_day: "local", shift_idle_min: D
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const CUT = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
 
-// A stored value that does not validate falls back to its default: a hand-edited file never breaks the page.
 export function normalise(raw: unknown): Reports {
   const r = isObject(raw) ? raw : {};
   const d = REPORT_DEFAULTS;
@@ -34,7 +33,6 @@ export function readReports(): ReportsResult {
   try { return { status: 200, body: normalise(inspect().doc.reports) }; } catch (e) { return { status: 422, body: { error: (e as Error).message } }; }
 }
 
-// Strict on the way in: a value that is not valid is named, never coerced.
 export function validate(b: Record<string, unknown>): { errors: string[]; value: Reports } {
   const errors: string[] = [];
   if (b.report_day !== "local" && b.report_day !== "utc") errors.push("report_day must be local or utc");

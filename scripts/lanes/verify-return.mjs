@@ -58,56 +58,31 @@ const CHECKS = [
   },
   {
     slug: 'no-test-receipt',
-    // %B + line-anchored grep, NOT %(trailers:only): the house key
-    // "Platforms tested:" has a space, which git's trailer parser cannot
-    // represent, and the repo's own gate (check-platforms-tested.sh) greps
-    // the full message — matching its semantics keeps this verifier from
-    // rejecting commits the gate accepts.
     run: (b, exec) => /^(Platforms tested|Tests):/m.test(exec('git', ['log', '-1', '--format=%B', b])),
   },
 ];
 
-// Ticket derivation: an explicit --ticket wins; else the first PROJECT-N token
-// in the branch name (abc-1234 -> ABC-1234); else "-" so the one-line
-// output keeps its field count for downstream parsers. The explicit value is
-// whitespace-collapsed so a stray newline cannot break the one-line contract.
 export function deriveTicket(branch, explicit) {
   if (explicit) return explicit.replace(/\s+/g, ' ').trim();
   const m = /([a-z]+-\d+)/i.exec(branch || '');
   return m ? m[1].toUpperCase() : '-';
 }
 
-// the no-upstream failure has two very different causes — a
-// branch that plain doesn't exist, and a branch that exists WITH commits but
-// was never pushed. The GLM lane's structural push-block
-// (block-worker-write-fence.sh) makes the second shape common and
-// non-obvious: a worker cannot push by design, so "no upstream" here often
-// just means the parent hasn't finished the push yet, not that the work is
-// missing. Best-effort: any exec failure (branch genuinely absent, no
-// commits ahead, a git error) yields no hint, never a thrown error — this
-// must never change the verdict, only optionally annotate it.
 function computeNoUpstreamHint(branch, exec) {
   try {
     exec('git', ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`]);
   } catch {
-    return undefined; // branch doesn't exist locally — the plain no-upstream case
+    return undefined;
   }
   try {
     const n = parseInt(exec('git', ['rev-list', '--count', `origin/main..${branch}`]).trim(), 10);
-    if (!Number.isFinite(n) || n <= 0) return undefined; // nothing to push either
+    if (!Number.isFinite(n) || n <= 0) return undefined;
   } catch {
     return undefined;
   }
   return 'branch has local commits but no upstream — GLM lane push-block? the parent must push before verifying';
 }
 
-// Pure core. `exec(cmd, args)` returns stdout or throws — injected by tests.
-// Returns { verdict: 'PASS'|'FAILED', failedCheck: slug|null, line, hint? }.
-// `hint` is set ONLY for a no-upstream failure whose branch has local
-// commits ahead of origin/main — the caller prints it to
-// STDERR, never folding it into the one-line stdout contract.
-// Throws on an exec error: the caller maps that to exit 2 (cannot evaluate),
-// which is a DIFFERENT outcome from a FAILED verdict.
 export function verifyReturn(branch, { exec, ticket } = {}) {
   const t = deriveTicket(branch, ticket);
   for (const check of CHECKS) {
@@ -123,8 +98,6 @@ export function verifyReturn(branch, { exec, ticket } = {}) {
   return { verdict: 'PASS', failedCheck: null, line: `PASS ${t} ${branch}` };
 }
 
-// Ledger row — matches scripts/lib/flow-run-ledger.sh's end-row grammar
-// (v:1, ev:end; run_id at MINUTES grain + pid disambiguator).
 const jsonStr = (s) => JSON.stringify(String(s));
 export function ledgerRow(result, { now = new Date(), pid = process.pid } = {}) {
   const iso = now.toISOString().replace(/\.\d{3}Z$/, 'Z');
@@ -136,8 +109,6 @@ export function ledgerRow(result, { now = new Date(), pid = process.pid } = {}) 
     `"items_processed":null,"note":${jsonStr(result.line)}}`;
 }
 
-// Same resolution as scripts/lib/flow-run-ledger-path.sh: explicit override,
-// else the single-file default under $HOME.
 export function ledgerPath(env = process.env) {
   if (env.HIMMEL_FLOW_RUNS_LEDGER) return env.HIMMEL_FLOW_RUNS_LEDGER;
   return join(env.HOME || env.USERPROFILE || '.', '.himmel', 'flow-runs.jsonl');
@@ -153,9 +124,6 @@ function appendLedger(result) {
   }
 }
 
-// process.exitCode + return, never process.exit(): exit() can truncate a
-// pending stdout/stderr write — including the one verdict line this tool
-// exists to emit (CR round, PR #1608).
 function main() {
   const args = process.argv.slice(2);
   let branch = '', ticket = '', ledger = true;
@@ -185,15 +153,11 @@ function main() {
   try {
     result = verifyReturn(branch, { exec, ticket });
   } catch (e) {
-    // git/gh errored — cannot evaluate. Never a verdict, never a ledger row
-    // (an unevaluable run is not a counted dispatch outcome).
     process.stderr.write(`verify-return: cannot evaluate ${branch}: ${e.message}\n`);
     process.exitCode = 2; return;
   }
   if (ledger) appendLedger(result);
   process.stdout.write(result.line + '\n');
-  // the hint is STDERR-only — the one-line stdout contract above
-  // is load-bearing for callers that parse it.
   if (result.hint) process.stderr.write(`verify-return: ${result.hint}\n`);
   process.exitCode = result.verdict === 'PASS' ? 0 : 1;
 }

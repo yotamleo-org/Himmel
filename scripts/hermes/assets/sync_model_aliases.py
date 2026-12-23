@@ -49,12 +49,6 @@ import re
 import sys
 import tempfile
 
-# an alias key inside the model_aliases block: exactly-2-space indent, first
-# char not space/#/- (deeper nesting, comments and list items excluded). The
-# terminating colon is the LAST colon at end-of-line or before an inline
-# value, so plain colon-bearing keys round-trip (`  a/b:free:` -> `a/b:free`)
-# and quoted keys are captured whole (the narrow
-# [A-Za-z0-9_.-]+ matcher silently attached such keys to the previous entry).
 ALIAS_KEY_RE = re.compile(r"^  (?![\s#-])(.+):(?:\s.*)?$")
 
 
@@ -177,8 +171,6 @@ def main() -> int:
         action = "appended"
     else:
         p_start, p_end = p_span
-        # merge: root block verbatim (root wins for keys present in root),
-        # then any profile-only alias sub-blocks, in stable profile order
         try:
             _, root_entries = _split_aliases(block[1:])
         except ValueError as e:

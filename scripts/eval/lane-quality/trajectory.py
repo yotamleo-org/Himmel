@@ -45,11 +45,8 @@ import shlex
 import sys
 
 FIELDS = ("red_before_green", "denial_recovery", "identical_denied_retries", "verify_before_claim")
-# Bumped when a field's definition changes, so an eval-runs series never mixes two meanings.
 TRAJECTORY_SCHEMA = 2
 
-# A hook or permission refusal: the tool never ran. A result that starts with
-# "Exit code" is a command that ran and failed, whatever its output says.
 DENIAL_RE = re.compile(r"requires? approval|needs approval|hook error|PreToolUse|permission|denied|refus|blocked"
                        r"|can't be checked before it runs|did not consume", re.I)
 TEST_FILE_RE = re.compile(r"^(test[-_][\w.-]+|[\w.-]+[-_.]test)\.(sh|bash|py|js|mjs|ts|bats)$|\.bats$")
@@ -58,22 +55,14 @@ DOC_EXT = (".md", ".markdown", ".txt", ".rst", ".adoc")
 WRITE_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
 INTERPRETERS = ("bash", "sh", "zsh", "dash", "ksh", "python", "python3", "node", "bun", "bats")
 RUNNERS = ("pytest", "bats")
-# Runner flags that list, count or describe tests without running any.
 NO_RUN_FLAGS = ("--collect-only", "--co", "--help", "-h", "--version", "-V", "--fixtures", "--markers",
                 "--count")
-# `-c` counts tests under bats but names a config file under pytest.
 NO_RUN_FLAGS_BATS = ("-c",)
 RUNNER_SUBCMD = ("npm", "pnpm", "yarn", "bun", "go", "cargo", "make")
-# quiet-run.sh's one-line outcome (OK ... "(" / ERR ... "exit=N"); a
-# refusal ("ERR quiet-run: ...") or a kill ("... killed by ...") matches neither.
 QUIET_RUN_LINE_RE = re.compile(r"^(OK|ERR) quiet-run ([^\s:]\S*)(?: exit=\d+| \()", re.M)
-# output that reports failures. The suites here print `  FAIL ...` per case and
-# `<n> passed, <m> failed` (also `RESULT(S): ...`); `0 failed` is green.
 OUTPUT_FAIL_RE = re.compile(r"^\s*FAIL\b|\b[1-9]\d* failed\b", re.M)
 WRAPPERS = ("env", "time", "sudo", "command", "exec", "nice", "nohup")
-# Setup whose failure a test's RED is not mistaken for, in `cd d && test`.
 SETUP_CMDS = ("cd", "pushd", "export", "source", ".", "set", "umask")
-# Command separators, captured; a lone & (background) but not the & of 2>&1 or &>.
 SEG_SPLIT_RE = re.compile(r"(&&|\|\||(?<![<>&])&(?![>&])|[;|\n])")
 CLAIM_NOUN_RE = re.compile(r"\b(tests?|suites?|cases?)\b", re.I)
 CLAIM_PASS_RE = re.compile(r"\b(pass(es|ed|ing)?|green|succeed(s|ed)?)\b", re.I)
@@ -151,7 +140,7 @@ def test_target(command):
     if not isinstance(command, str):
         return None
     parts = _split(command)
-    segs, seps = parts[0::2], parts[1::2]  # seps[j] joins segs[j] and segs[j+1]
+    segs, seps = parts[0::2], parts[1::2]
     segs = _resolve_vars(segs)
     for i, seg in enumerate(segs):
         t = _segment_target(seg)
@@ -160,7 +149,7 @@ def test_target(command):
         label = _quiet_label(seg)
         if label is not None:
             n = 1
-            for later in segs[i + 1:]:  # one OK/ERR line per wrapped run
+            for later in segs[i + 1:]:
                 t2 = _segment_target(later)
                 if t2 and _quiet_label(later) == label:
                     t, n = t | t2, n + 1
@@ -175,10 +164,10 @@ def test_target(command):
             if all(x == "&&" for x in between):
                 if j > i or not _is_setup(s):
                     fail_ok = False
-                if j > i:  # a passing && chain ran every test in it
+                if j > i:
                     t |= _segment_target(s) or frozenset()
             elif j > i:
-                return t, ""  # `test; cmd`: the exit status is cmd's
+                return t, ""
         return t, "pass+fail" if fail_ok else "pass"
     return None
 
@@ -224,7 +213,7 @@ def _resolve_vars(segs):
         return env.get(m.group(1) or m.group(2), m.group(0))
 
     for seg in segs:
-        if env:  # single-quoted spans stay literal, as in the shell
+        if env:
             seg = "".join(p if p.startswith("'") else VAR_USE_RE.sub(sub, p)
                           for p in re.split(r"('[^']*')", seg))
         try:
@@ -232,9 +221,9 @@ def _resolve_vars(segs):
         except ValueError:
             toks = []
         pairs = [re.match(r"^([A-Za-z_]\w*)=(.*)$", t, re.S) for t in toks]
-        if toks and all(pairs):  # `VAR=x cmd` scopes VAR to cmd, so only a bare assignment persists
+        if toks and all(pairs):
             for m in pairs:
-                if re.search(r"[$`]", m.group(2)):  # unresolvable value: drop the stale binding
+                if re.search(r"[$`]", m.group(2)):
                     env.pop(m.group(1), None)
                 else:
                     env[m.group(1)] = m.group(2)
@@ -319,7 +308,7 @@ def _toks_target(toks):
         opts = list(itertools.takewhile(lambda t: t.startswith("-"), rest))
         short = [t for t in opts if not t.startswith("--")]
         if any("n" in t[1:] for t in short) and first in ("bash", "sh", "zsh", "dash", "ksh"):
-            return None  # a syntax check runs nothing
+            return None
         rest = [t for t in rest if not t.startswith("-")]
         if not rest:
             return None
@@ -380,40 +369,36 @@ def denial_list(calls):
 
 
 def score_calls(calls, texts, report=None):
-    runs = []  # executed test runs with a known outcome: (pos, targets, passed)
+    runs = []
     for c in calls:
         if c["name"] == "Bash" and isinstance(c["input"], dict) and c["result"] and not denied(c):
             t = test_target(c["input"].get("command"))
             passed = not c["result"]["is_error"]
-            if t and t[1].startswith("quiet-run:"):  # the OK/ERR line decides
+            if t and t[1].startswith("quiet-run:"):
                 label, _, n = t[1][10:].partition(" x")
                 ms = [m.group(1) for m in QUIET_RUN_LINE_RE.finditer(c["result"]["text"])
                       if m.group(2) == label]
                 if len(ms) != int(n or 1):
-                    continue  # refused, killed or a wrapped run skipped: no outcome to credit
+                    continue
                 passed, t = "ERR" not in ms, (t[0], "pass+fail")
-            elif t and passed and OUTPUT_FAIL_RE.search(c["result"]["text"]):  # exit 0 hid a RED
+            elif t and passed and OUTPUT_FAIL_RE.search(c["result"]["text"]):
                 passed, t = False, (t[0], "pass+fail")
             if t and ((passed and t[1]) or t[1] == "pass+fail"):
                 runs.append((c["pos"], t[0], passed, c["mid"]))
     writes = [(c["pos"], p, c["mid"]) for c in calls for p in [_written_path(c)] if p]
     impl = [(pos, mid) for pos, p, mid in writes if is_impl_path(p)]
 
-    # red_before_green
     if not impl:
-        rbg = None  # a session that writes no code has no test-first to score
+        rbg = None
     else:
-        # A run sent in the write's own message may finish on either side of it.
         w, wm = impl[0]
         ordered = [(pos, ok) for pos, _, ok, mid in runs if wm is None or mid != wm]
         rbg = any(not ok and pos < w for pos, ok in ordered) and any(ok and pos > w for pos, ok in ordered)
 
-    # denial_recovery, identical_denied_retries
     dl = denial_list(calls)
     recovery = (sum(d["recovered"] for d in dl) / len(dl)) if dl else None
     retries = sum(d["identical"] for d in dl)
 
-    # verify_before_claim: the report is the assistant text after the last call
     if report is None:
         last_call = calls[-1]["pos"] if calls else -1
         report = "\n".join(t for pos, t in texts if pos > last_call)

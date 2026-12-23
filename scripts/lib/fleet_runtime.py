@@ -227,8 +227,6 @@ def authorized(record, pid):
 
 
 def slots_root():
-    # Reuse the registered policy fixture seam; ordinary launch environment
-    # cannot relocate the census or manufacture a resource admission proof.
     if os.environ.get('HIMMEL_POLICY_FOLLOWS_HOME') == '1':
         return Path(os.environ.get('HIMMEL_FLEET_SLOTS', str(Path(os.environ.get('XDG_RUNTIME_DIR', '/tmp')) / ('himmel-fleet-' + str(os.getuid()))))).absolute()
     runtime = Path('/run/user', str(os.getuid()))
@@ -281,7 +279,7 @@ def resolve(doc, manifest=''):
     candidates = []
     for path in paths:
         data = read(path)
-        rows = data.get('workers', data.get('legs', []))
+        rows = data.get('workers', [])
         if any(row.get('doc') == doc for row in rows):
             candidates.append(path)
     if manifest:
@@ -397,7 +395,7 @@ def owned_rows(manifest):
     """Include unknown ownership even after legacy manifest removal."""
     manifest = Path(manifest)
     data = read(manifest)
-    rows = data.get('workers', data.get('legs', []))
+    rows = data.get('workers', [])
     anchor = manifest.parent / 'fleet-control.json'
     if anchor.exists():
         control = read(anchor)
@@ -463,7 +461,7 @@ def named_session_alive(name, doc, deadline):
                 return True
         except (OSError, ValueError, UnicodeError):
             if path.exists():
-                return True  # an unreadable candidate cannot prove absence
+                return True
     return False
 
 
@@ -616,11 +614,13 @@ def marker(doc, skip=None):
     try:
         lines = Path(doc).read_text().splitlines()
         return next((line for line in reversed(lines) if re.match(r'^- \d{1,2}:\d{2} [A-Z]', line) and not (skip and re.match(skip, line))), '')
-    except (OSError, ValueError):  # a path holding a NUL byte names no file, as a missing one names none
+    except (OSError, ValueError):
         return ''
 
 
-TITLE_KEY_RE = re.compile(r'([A-Z]+)-(\d+)((?:\s*\(?\s*(?:[/+,&]\s*)+\(?\s*\d+\b)*)')
+PROJECT_PATTERN = r'(?<![0-9A-Z])[A-Z](?:[A-Z][A-Z0-9]*)?'
+KEY_PATTERN = PROJECT_PATTERN + r'-[0-9]+'
+TITLE_KEY_RE = re.compile(r'(' + PROJECT_PATTERN + r')-(\d+)((?:\s*\(?\s*(?:[/+,&]\s*)+\(?\s*\d+\b)*)')
 
 
 def title_keys(line):
@@ -629,7 +629,7 @@ def title_keys(line):
 
 
 def worker_keys(doc):
-    keys = re.findall(r'[A-Z]+-[0-9]+(?!\d|-\d{2}-\d{2})', Path(doc).name)
+    keys = re.findall(KEY_PATTERN + r'(?!\d|-\d{2}-\d{2})', Path(doc).name)
     try:
         for line in Path(doc).read_text().splitlines():
             if line.startswith('## Results'):
@@ -637,9 +637,9 @@ def worker_keys(doc):
             if line.startswith('# '):
                 keys.extend(title_keys(line))
             elif re.match(r'^> \*\*(?:Ticket|Owns)(?: tickets)?:\*\*', line):
-                keys.extend(re.findall(r'[A-Z]+-[0-9]+', line))
+                keys.extend(re.findall(KEY_PATTERN, line))
     except OSError:
-        pass  # missing remote docs retain the keys in their registered names
+        pass
     return sorted(set(keys))
 
 
@@ -675,7 +675,7 @@ def session_scan(record, deadline):
                 return found, False
         except (OSError, ValueError, UnicodeError):
             if path.exists():
-                absent = False  # unreadable candidates cannot prove absence
+                absent = False
     return None, absent
 
 
@@ -727,7 +727,7 @@ def launch_candidates(record, deadline):
                 carrying.append(who)
         except (OSError, ValueError, UnicodeError, StopIteration):
             if path.exists():
-                unreadable.append((path.name, '?'))  # an existing process the scan cannot read at all cannot be ruled out
+                unreadable.append((path.name, '?'))
     return carrying, unreadable, True
 
 
@@ -896,8 +896,6 @@ def reconcile(attempts, rows, history, deadline, effects=True):
                 release_reservation(record)
             del attempts[aid]
             settled.add(aid)
-        # A copied manifest can retain an old attempt after another manifest
-        # settled it. Its typed terminal receipt also removes that projection.
     rows[:] = [row for row in rows if row.get('attempt', {}).get('attempt_id') not in settled and not (row.get('registration') == 'pending'
         and row.get('attempt', {}).get('attempt_id') not in attempts
         and same_receipt(row.get('attempt', {}), history.get(row.get('attempt', {}).get('attempt_id'), {}))
@@ -969,7 +967,7 @@ def ownership_check(attempts, manifest, doc, name, keys):
     own_row = False
     for sibling in manifest.parent.glob('*.fleet.json'):
         listed = read(sibling)
-        for row in listed.get('workers', []) + listed.get('legs', []):
+        for row in listed.get('workers', []):
             if row.get('registration') != 'pending' and (row.get('doc') == doc or set(worker_keys(row['doc'])) & set(keys)):
                 if sibling.resolve() == manifest.resolve() and row.get('doc') == doc and not row.get('attempt') and unlaunched(doc):
                     own_row = True
@@ -994,6 +992,17 @@ def joined_attempt(attempts, doc, attempt_id):
     return None
 
 
+def occupied(attempts):
+    return sum(r['phase'] in ('committed', 'unknown', 'launched') for r in attempts.values())
+
+
+def resolve_read_only(manifest):
+    value = snapshot(manifest)
+    attempts = read(manifest.parent / 'fleet-control.json').get('attempts', {})
+    reconcile(attempts, read(manifest).get('workers', []), receipts(set(attempts)), time.monotonic() + 3, effects=False)
+    return dict(value, occupied=occupied(attempts))
+
+
 def admit_read_only(manifest, doc, name, join=''):
     """The admission a real launch's begin and check make, with no lock, no write and no receipt."""
     value = snapshot(manifest)
@@ -1013,7 +1022,7 @@ def peer_rows_of(manifest, data):
     rows = []
     for source in {manifest, *manifest.parent.glob('*.fleet.json')}:
         peer = read(source)
-        for row in peer.get('workers', peer.get('legs', [])):
+        for row in peer.get('workers', []):
             rows.append(dict(row, ownership='unverified') if peer.get('control') != data.get('control') else row)
     return rows
 
@@ -1048,6 +1057,73 @@ def ack_read_only(manifest):
     deadline = time.monotonic() + 5
     reconcile(attempts, rows, history, deadline, effects=False)
     return ack_listing(value, attempts, peer_rows, history, deadline)
+
+
+def attempt_holder(record):
+    """(who, pid, unproven): the first live identity of an attempt, else the names not proven dead."""
+    unproven = []
+    for who in ('owner', 'session'):
+        process = record.get(who)
+        if who == 'session' and process is None:
+            found, ended = session_scan(record, time.monotonic() + 3)
+            if found:
+                return who, found['pid'], []
+            if not ended:
+                unproven.append(who)
+            continue
+        state = process_state(process)
+        if state == 'live':
+            return who, process['pid'], []
+        if state == 'unknown':
+            unproven.append(who)
+    return None, None, unproven
+
+
+def key_held(bucket, key):
+    """Every live holder of a worker doc for KEY among the bucket's manifests, one dict per doc, sorted by doc.
+    A row with no attempt record is read by worker_state. Refused on unverified ownership or any unknown row,
+    even beside a live one: neither proves the key free. An attempt with no session record is scanned for one.
+    A fleet-control.json attempt that no manifest row covers is held by a scanned session, and refused when
+    its owner or recorded session is not proven dead."""
+    if not key or not re.fullmatch(KEY_PATTERN, key):
+        raise Refused('key-held needs a ticket key such as TEST-1')
+    root = Path(bucket)
+    if not bucket or not root.is_dir():
+        raise Refused('key-held: no bucket directory %s' % bucket)
+    holders, covered = {}, set()
+    for path in sorted(root.glob('*.fleet.json')):
+        for row in owned_rows(path):
+            doc = row.get('doc')
+            covered.add(doc)
+            if not doc or key not in worker_keys(doc):
+                continue
+            if row.get('ownership') == 'unverified':
+                raise Refused('key-held: unverified ownership of %s in %s' % (doc, path))
+            resolve(doc, str(path))
+            record = row.get('attempt')
+            if not record:
+                state = worker_state(doc, 5, ownership=True)
+                if state == 'live':
+                    holders.setdefault(doc, {'key': key, 'doc': doc, 'manifest': str(path), 'holder': 'worker'})
+                elif state not in ('wrapped', 'abandoned'):
+                    raise Refused('key-held: cannot prove the worker of %s in %s has ended; its worker state is %s' % (doc, path, state))
+                continue
+            who, pid, unproven = attempt_holder(record)
+            if who:
+                holders.setdefault(doc, {'key': key, 'doc': doc, 'manifest': str(path), 'holder': who, 'pid': pid})
+            elif unproven:
+                raise Refused('key-held: cannot prove the %s of %s in %s is dead' % (' and '.join(unproven), doc, path))
+    anchor = root / 'fleet-control.json'
+    for record in read(anchor).get('attempts', {}).values() if anchor.exists() else ():
+        doc = record['doc']
+        if doc in covered or key not in worker_keys(doc):
+            continue
+        who, pid, unproven = attempt_holder(record)
+        if who == 'session' and record.get(who) is None:
+            holders.setdefault(doc, {'key': key, 'doc': doc, 'manifest': str(anchor), 'holder': who, 'pid': pid})
+        elif who or unproven:
+            raise Refused('key-held: no manifest covers %s in %s and its %s is not proven dead' % (doc, anchor, who or ' and '.join(unproven)))
+    return [holders[doc] for doc in sorted(holders)]
 
 
 def run(args):
@@ -1099,7 +1175,7 @@ def run(args):
     if args.op == 'ack' and args.read_only:
         return dict(ack_read_only(manifest), managed=True)
     if args.op in ('resolve', 'admit'):
-        value = admit_read_only(manifest, args.doc, args.name, args.join_attempt) if args.op == 'admit' else snapshot(manifest)
+        value = admit_read_only(manifest, args.doc, args.name, args.join_attempt) if args.op == 'admit' else resolve_read_only(manifest)
         return dict(value, managed=True, manifest=str(manifest), slots=str(slots_root()))
     note_boots()
     with lock(manifest), lock(anchor):
@@ -1218,15 +1294,14 @@ def run(args):
                 raise Refused('attempt already committed or unknown')
             if not has_reservation(record, args.pid):
                 raise Refused('attempt has no process-bound resource reservation')
-            occupied = sum(r['phase'] in ('committed', 'unknown', 'launched') for r in attempts.values())
-            if occupied >= value['target']:
+            if occupied(attempts) >= value['target']:
                 raise Refused('family target reached')
             record['phase'] = 'committed'
             record['committer'] = caller(args.pid)
             publish(anchor, control)
             return record
         if args.op == 'finish':
-            if record['phase'] == 'launched':  # launched is terminal: finish never moves it back to unknown
+            if record['phase'] == 'launched':
                 return {'phase': 'launched', 'cause': record.get('cause')}
             args.op = 'outcome'
             args.phase = 'refused' if record['phase'] == 'pending' and not record.get('handoff_started') else 'unknown'
@@ -1262,7 +1337,9 @@ def run(args):
 
 def main():
     parser = argparse.ArgumentParser(allow_abbrev=False)
-    parser.add_argument('op', choices=['resolve', 'admit', 'check', 'begin', 'handoff', 'commit', 'outcome', 'finish', 'ack', 'reconcile', 'run', 'release', 'stamp', 'protected', 'disposition', 'owners', 'reservation', 'settle', 'end', 'ended-attempts', 'unlaunched'])
+    parser.add_argument('op', choices=['resolve', 'admit', 'check', 'begin', 'handoff', 'commit', 'outcome', 'finish', 'ack', 'reconcile', 'run', 'release', 'stamp', 'protected', 'disposition', 'owners', 'reservation', 'settle', 'end', 'ended-attempts', 'unlaunched', 'key-held'])
+    parser.add_argument('key', nargs='?', default='')
+    parser.add_argument('--bucket', default='')
     parser.add_argument('--doc', default='')
     parser.add_argument('--manifest', default='')
     parser.add_argument('--name', default='')
@@ -1271,7 +1348,7 @@ def main():
     parser.add_argument('--pid', type=int, default=os.getppid())
     parser.add_argument('--phase', choices=['refused', 'unknown', 'launched', 'complete'])
     parser.add_argument('--slot', default='')
-    parser.add_argument('--lane', choices=['native', 'claudex', 'openrouter', 'deepseek', 'api'], default='native')
+    parser.add_argument('--lane', choices=['native', 'openrouter', 'deepseek', 'api'], default='native')
     parser.add_argument('--reason', default='')
     parser.add_argument('--confirm-no-session', action='store_true')
     parser.add_argument('--owner-record-damaged', action='store_true')
@@ -1285,6 +1362,16 @@ def main():
         return 10
     args = parser.parse_args(options)
     try:
+        if args.key and args.op != 'key-held':
+            raise Refused('a positional key is only for key-held')
+        if args.op == 'key-held':
+            held = key_held(args.bucket, args.key)
+            if not held:
+                print('fleet-runtime: no live worker holds %s' % args.key, file=sys.stderr)
+                return 1
+            for holder in held:
+                print(json.dumps(holder))
+            return 0
         if args.op == 'run':
             if not command:
                 raise Refused('missing supervised command')
@@ -1292,7 +1379,6 @@ def main():
             args.op = 'begin'
             args.pid = os.getpid()
             args.attempt_id = str(uuid.uuid4())
-            # This process supervises the child through its terminal outcome.
             result = run(args)
             if result.get('managed') is False:
                 return subprocess.call(command)
@@ -1337,6 +1423,11 @@ def main():
         return 12
     except (Refused, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
         print('fleet-runtime: fleet-paused: ' + str(error), file=sys.stderr)
+        return 10
+    except Exception as error:
+        if args.op != 'key-held':
+            raise
+        print('fleet-runtime: fleet-paused: key-held failed closed: %s: %s' % (type(error).__name__, error), file=sys.stderr)
         return 10
     return 0
 

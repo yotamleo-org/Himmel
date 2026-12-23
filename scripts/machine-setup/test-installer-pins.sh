@@ -1,14 +1,6 @@
 #!/usr/bin/env bash
-# test-installer-pins.sh. What our own installers pull onto a
-# machine must be an exact version whose bytes are checked against a pinned
-# sha256: no `curl | sh`, no `releases/latest`, no mutable `rtk_amd64.deb`
-# alias, no `npm@latest` / `bun upgrade` in the updater, certifi at a release
-# that dropped the eMudhra (emSign) compromised intermediates.
-#
-# The FIXTURE_* rows below are copied verbatim from the upstream artifacts as
-# fetched on a credential-free VM on 2026-10-22 (SHASUMS256.txt, .sha256,
-# checksums.txt, the claude manifest, the node binary), not hand-written. The
-# pin file must agree with them byte for byte.
+# test-installer-pins.sh — what our installers pull must be an exact version checked against a pinned sha256 (no pipe-to-shell, releases/latest, mutable aliases, npm@latest).
+# The FIXTURE_* rows are verbatim upstream artifacts fetched 2026-10-22; the pin file must agree byte for byte.
 set -uo pipefail
 
 repo_root=$(git rev-parse --show-toplevel)
@@ -24,13 +16,12 @@ check() { if "${@:2}"; then ok "$1"; else bad "$1"; fi; }
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/installer-pins.XXXXXX") || exit 1; trap 'rm -rf "$work"' EXIT
 
-# ── Upstream fixtures (real) ────────────────────────────────────────────────
 FIXTURE_BUN_SHASUMS='94559b3b528995a49452f9f2404cec74f2efd7d06e0a000a8cd214b02c3666eb  bun-linux-x64.zip'
-FIXTURE_UV_SHA256='bf65ac1a0af10f92c522d91ac096c7c0a39657647b155577e7836c2cbbb4526c  uv-x86_64-unknown-linux-gnu.tar.gz'
-FIXTURE_RTK_CHECKSUMS='0a56f0481565a23922662a8f05a354cc6ae7d0b16b8f7e12a39faf71e8e1694a  rtk_1.2.1-1_amd64.deb'
-FIXTURE_NODE_TARBALL='5c063e46bab0fbc1c17cc445d7ff129cbdcd0471be6ed83b6ab864f8143bc864  node-v26.13.1-linux-x64.tar.xz'
-FIXTURE_NODE_BIN='d931c649850ffa7155b8ceffb400dc916ef325866e509cc52ae36e33e8fbb9a9  node-v26.13.1-linux-x64/bin/node'
-FIXTURE_CLAUDE_MANIFEST_LINUX_X64='f390eaa0814e6a1bff74cbb47acb74cb9c89d30ced809fe0af5af00c7bfe8ebb'
+FIXTURE_UV_SHA256='f5721ccf97321af0b405ca7d615a830a332848e3dfb293bcd93e95c829ab37a9  uv-x86_64-unknown-linux-gnu.tar.gz'
+FIXTURE_RTK_CHECKSUMS='76d354e8ba3761d07d426122ea3561613419e8554dd72c426e791fcff1cc3864  rtk_1.3.0-1_amd64.deb'
+FIXTURE_NODE_TARBALL='9d71dc178e15eb59247e7acfc863b1ad501d0c8feffbec81ff775d43cfb0e8f1  node-v26.14.0-linux-x64.tar.xz'
+FIXTURE_NODE_BIN='60d8c15fd5297c82b93afb606a1031a05abff9d2b7d00dc7db1a280198a774bb  node-v26.14.0-linux-x64/bin/node'
+FIXTURE_CLAUDE_MANIFEST_LINUX_X64='e102f5752019657477a0f39f9c8eed2bab7bf99e6adbbe4be10f939a8990e282'
 FIXTURE_NVM_INSTALL='045932fe05f0d4247c946f2ec0ec4026dbfd8ce88a5f67ea28d8ea833227f48b  install.sh'
 FIXTURE_NVM_TAG_COMMIT='4e8758a801eea9479b32a904f31093e410ddaba4'
 FIXTURE_CERTIFI_WHEEL='7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f'
@@ -59,7 +50,7 @@ if [ -f "$pins" ]; then
   # shellcheck disable=SC1090
   . "$pins"
   check "uv sha256"            test "${UV_SHA256:-}  uv-x86_64-unknown-linux-gnu.tar.gz" = "$FIXTURE_UV_SHA256"
-  check "uv version 0.13.10"   test "${UV_VERSION:-}" = "0.13.10"
+  check "uv version 0.13.13"   test "${UV_VERSION:-}" = "0.13.13"
   check "bun sha256 (1.4.5)"   test "$(bun_sha256 1.4.5 2>/dev/null):  bun-linux-x64.zip" = "${FIXTURE_BUN_SHASUMS%%  *}:  bun-linux-x64.zip"
   check "rtk deb sha256"       test "${RTK_DEB_SHA256:-}  rtk_${RTK_VERSION:-}-1_amd64.deb" = "$FIXTURE_RTK_CHECKSUMS"
   check "node tarball sha256"  test "${NODE_TARBALL_SHA256:-}  node-v${NODE_VERSION:-}-linux-x64.tar.xz" = "$FIXTURE_NODE_TARBALL"
@@ -116,8 +107,6 @@ check "$f pins certifi==2026.11.20"      grep -q '^certifi==2026\.11\.20 ' "$p"
 check "$f no longer pins certifi 2026.7.22" no_match '^certifi==2026\.7\.22' "$p"
 check "$f carries the wheel hash"        grep -q "sha256:$FIXTURE_CERTIFI_WHEEL" "$p"
 check "$f carries the sdist hash"        grep -q "sha256:$FIXTURE_CERTIFI_SDIST" "$p"
-# huggingface-hub 2.x replaced httpx (and its certifi dependency) with httpx2, which
-# resolves CAs through truststore, so the whisper closure carries no certifi at all.
 p="$repo_root/marketplace/plugins/obsidian-triage/tools/requirements-whisper.txt"
 check "requirements-whisper.txt carries no certifi (httpx2 uses truststore)" no_match '^certifi==' "$p"
 

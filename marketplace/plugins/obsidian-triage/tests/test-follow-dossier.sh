@@ -26,13 +26,8 @@ assert() {
 node --check "$LIB" 2>/dev/null && s=ok || s=fail
 assert "follow-dossier.mjs parses" ok "$s"
 
-# NB: vault paths go through env vars (not embedded literally in the .mjs
-# source) — MSYS/Git-Bash auto-converts POSIX paths in argv/env when
-# invoking a native Windows node.exe, but NOT plain text written into a
-# heredoc-generated file (see Task 1's report for the full gotcha).
 lib_url="$(node -e 'console.log(require("url").pathToFileURL(process.argv[1]).href)' "$LIB")"
 
-# -- Test 1: buildCorpusEvidence ---------------------------------------------
 echo "Test 1: buildCorpusEvidence"
 
 vault="$tmpdir/vault"
@@ -68,7 +63,6 @@ tweet_stats: { likes: 10 }
 Second captured tweet text for handle x, definitely not a placeholder.
 EOF
 
-# unrelated clip (different handle) must not be counted
 cat > "$vault/Clippings/clip-other.md" <<'EOF'
 ---
 title: "clip other"
@@ -99,7 +93,6 @@ grep -q 'CRYPTO_TAGGED=true' <<<"$out1" && r=yes || r=no; assert "crypto_tagged=
 grep -q 'CADENCE_DAYS=10' <<<"$out1" && r=yes || r=no; assert "cadence_days==10 (median gap, 2026-06-01 to 2026-06-11)" yes "$r"
 grep -q 'STATS_LIKES=10' <<<"$out1" && r=yes || r=no; assert "sample_tweets[0].stats.likes==10" yes "$r"
 
-# -- Test 2: emptyDossier / writeDossier / readDossier round-trip -----------
 echo "Test 2: write/read round-trip"
 
 vault2="$tmpdir/vault2"
@@ -124,7 +117,6 @@ grep -q 'HANDLE_MATCH=true' <<<"$out2" && r=yes || r=no; assert "readDossier rou
 grep -q 'CORPUS_CLIP_COUNT_MATCH=true' <<<"$out2" && r=yes || r=no; assert "readDossier round-trips corpus.clip_count" yes "$r"
 grep -q 'MISSING_HANDLE=true' <<<"$out2" && r=yes || r=no; assert "readDossier returns null for absent handle" yes "$r"
 
-# -- Test 3: extractShortLinks -----------------------------------------------
 echo "Test 3: extractShortLinks"
 
 cat > "$tmpdir/shortlinks.mjs" <<EOF
@@ -144,7 +136,6 @@ grep -q 'HAS_SECOND=true' <<<"$out3" && r=yes || r=no; assert "extractShortLinks
 grep -q 'NONE_ON_PLAIN=true' <<<"$out3" && r=yes || r=no; assert "extractShortLinks: no t.co -> empty array" yes "$r"
 grep -q 'EMPTY_SAFE=true' <<<"$out3" && r=yes || r=no; assert "extractShortLinks: empty/null input -> empty array" yes "$r"
 
-# -- Results summary -----------------------------------------------------
 total=$((pass + fail))
 echo ""
 echo "Results: $pass / $total passed, $fail failed."

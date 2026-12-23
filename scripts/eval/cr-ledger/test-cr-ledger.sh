@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# scripts/eval/cr-ledger/test-cr-ledger.sh - suite for the CR-ledger eval
-# covers the amend fold, the cutoff, the critic join, re-raise and
-# deferral-class counts, the seeded sample and the coded-sample check, all on
-# a fixture ledger. No model call, never the live ledger.
+# scripts/eval/cr-ledger/test-cr-ledger.sh - suite for the CR-ledger eval on a fixture ledger; no model call, never the live ledger.
 set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -10,7 +7,6 @@ EVAL="$HERE/cr_ledger_eval.py"
 FIX="$HERE/fixtures/ledger.jsonl"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/cr-ledger-test.XXXXXX")" || { echo "test-cr-ledger: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
-# Never the live ledger, whatever a case forgets to pass.
 export CR_LEDGER="$TMP/never.jsonl"
 
 PASS=0; FAIL=0
@@ -22,7 +18,6 @@ has() { case "$2" in *"$3"*) pass "$1";; *) fail "$1: '$3' not in '$2'";; esac; 
 command -v python3 >/dev/null 2>&1 || { echo "SKIP test-cr-ledger: python3 not on PATH"; exit 0; }
 
 CUT=2026-09-10T00:00:00Z
-# jget <json-file> <a/b/c> - one value from the --json output.
 jget() { python3 -c 'import json,sys
 v=json.load(open(sys.argv[1]))
 for k in sys.argv[2].split("/"): v=v.get(k) if isinstance(v,dict) else None
@@ -86,7 +81,6 @@ has "coded: the duplicate is named" "$(cat "$TMP/err4")" "duplicate"
 python3 "$EVAL" --ledger "$FIX" --until "$CUT" --sample -1 >/dev/null 2>&1; rc=$?
 eq "sample: a negative N is refused" "$rc" "2"
 
-# A fractional-second ts sorts before the whole second as a string, not as a time.
 printf '%s\n' '{"kind":"finding","ts":"2026-10-06T20:00:00.500Z","branch":"feat/c","head":"h5","model":"codex","finding_id":"codex-1","severity":"imp","verdict":"","text":"late"}' > "$TMP/frac.jsonl"
 python3 "$EVAL" --ledger "$TMP/frac.jsonl" --until 2026-10-06T20:00:00Z --json > "$TMP/frac.json" 2>/dev/null
 eq "cutoff: a fractional second after the cut is a time, not a string" "$(jget "$TMP/frac.json" findings)" "0"

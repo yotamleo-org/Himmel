@@ -29,8 +29,8 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../../lib/git-clean.sh
 . "$HERE/../../lib/git-clean.sh" && git_env_scrub
-# shellcheck source=../../lib/prim.sh
-. "$HERE/../../lib/prim.sh"
+# shellcheck source=../../lib/flock.sh
+. "$HERE/../../lib/flock.sh" || exit 2
 repo="${RED_MAIN_REPO:-}"
 while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -56,13 +56,14 @@ max_commits=$((10#$max_commits))
 mkdir -p "$(dirname "$state")" 2>/dev/null || exit 0  # swallow-ok: an unwritable state dir would repeat lines every tick, so report nothing
 touch "$state" 2>/dev/null || exit 0  # swallow-ok: as above
 exec 9> "$state.lock" || exit 0  # swallow-ok: as above
-flock -n 9 || exit 0  # prim-ok: nonblocking, a second probe reports nothing this tick; gnu-ok: chief kit is Linux-only; swallow-ok: a held lock means another probe is reporting
+himmel_flock -n 9 || exit 0  # prim-ok: nonblocking, a second probe reports nothing this tick; gnu-ok: chief kit is Linux-only; swallow-ok: a held lock means another probe is reporting
 
 runs="$(cd "$repo" 2>/dev/null && "$gh_bin" run list --branch main --workflow ci.yml --status completed --limit 30 --json databaseId,headSha,conclusion,event --jq '.[] | select(.event != "pull_request") | [.databaseId, .headSha, .conclusion] | @tsv' 2>/dev/null)" || exit 0  # swallow-ok: an unreadable run list reports nothing this tick
 [ -n "$runs" ] || exit 0
 
-work="$(tmpdir)" || exit 0  # swallow-ok: no scratch dir, no postmortem this tick
-trap 'rm -rf "$work"' EXIT
+work="$state.work"
+{ [ ! -L "$work" ] || rm -f "$work"; } && rm -rf "$work/runs" "$work"/dl-* && { [ -d "$work" ] || mkdir -m 700 "$work" 2>/dev/null; } || exit 0  # swallow-ok: no scratch dir, no postmortem this tick
+trap 'rm -rf "$work/runs" "$work"/dl-*; rmdir "$work" 2>/dev/null' EXIT  # swallow-ok: a folder holding a file the probe did not write stays
 printf '%s\n' "$runs" > "$work/runs"
 
 ids=(); shas=(); concs=()

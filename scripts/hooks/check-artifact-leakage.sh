@@ -21,7 +21,6 @@
 # discipline. bash 3.2-safe (no mapfile/associative arrays).
 set -euo pipefail
 
-# Newly-added staged paths (NUL-safe for paths with spaces).
 bad=""
 while IFS= read -r -d '' f; do
     base=$(basename "$f")
@@ -37,8 +36,6 @@ while IFS= read -r -d '' f; do
         *.tsbuildinfo)
             bad="${bad}  $f  [TS build artifact — never commit]"$'\n'; continue ;;
     esac
-    # Wrong-package-manager lockfile: an npm/yarn/pnpm lock staged inside a dir
-    # that already has a bun lockfile (so the dir is a bun package).
     case "$base" in
         package-lock.json|yarn.lock|pnpm-lock.yaml)
             if [ -f "$dir/bun.lock" ] || [ -f "$dir/bun.lockb" ]; then

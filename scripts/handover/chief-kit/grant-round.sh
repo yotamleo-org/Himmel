@@ -6,6 +6,8 @@
 #
 # Usage: grant-round.sh <pr> <new-head> <qid> [--repo <owner/repo>]
 #        grant-round.sh --branch <branch> <new-head> <qid>
+#        grant-round.sh --rebaseline <pr> <new-head> <qid> [--repo <owner/repo>]
+#        grant-round.sh --rebaseline --branch <branch> <new-head> <qid>
 # --repo reads the signed record from that adopted repo's bucket (where
 # write-verdict.sh --repo writes it); without it, the harness bucket.
 #
@@ -18,7 +20,7 @@
 #       when it carries one), and every record in the qid parses;
 #   (b) the PR is an OPEN same-repo type/slug branch that has reached the cap
 #       (.round >= 3) and has .head state, i.e. there is a round to grant;
-#   (c) <new-head> is the PR's live head, re-read under the counter lock;
+#   (c) <new-head> is the PR's live head, or its branch's local tip on top of it, re-read under the lock;
 #   (d) the qid is unconsumed: no *.verdicts file names it, so one record buys
 #       one round across every branch (the judge_nogo_record / judge_scope_record
 #       rule).
@@ -48,13 +50,26 @@
 # PR form in four places:
 #   (a) the record is a signed GO written with --branch and no --pr (no `pr:` line;
 #       its `branch:` line must name <branch>);
-#   (b) the branch's local tip and its pushed tip (GRANT_ROUND_REMOTE, default
-#       origin) must both equal <new-head>, read again under the lock; a mismatch
-#       is exit 15, as for a PR whose live head moved;
+#   (b) the branch's local tip must equal <new-head>, and its pushed tip (GRANT_ROUND_REMOTE,
+#       default origin) must equal it, be an ancestor of it or be absent, read again under
+#       the lock; a mismatch is exit 15, as for a PR whose live head moved;
 #   (c) the branch has no open PR (listed with a GRANT_ROUND_NET_TIMEOUT bound, again
 #       under the lock): an open PR is exit 12, a failed lookup exit 13; the form
 #       needs GNU timeout or gtimeout for that bound and is exit 5 without one;
 #   (d) the audit line carries pr=none.
+#
+# --rebaseline lifts review-round.sh's diff-growth breaker for <new-head> instead of
+# granting a round. Record check (a), the live-head checks (c), the qid rule (d), both
+# locks and the worker and relay refusals are as above, and the record must be a
+# signed GO in both forms. The .round/.head and standing-finding checks (exit 16) do
+# not apply, and the cap condition becomes: <branch>.size0 holds an armed `<S0> <head>`
+# line or an unconsumed `rebase` line (overwritten; size0= then reads rebase:<head>), else exit 12. It appends `0000000000000000000000000000000000000000 <new-head> <qid>/<name>`
+# to <branch>.verdicts (an all-zero first field keeps the 3-field grammar and never
+# names a real head, so the head's judge NO-GO unlock stays whole), and rewrites
+# .size0 to `rebase <new-head> <qid>/<name>`: the next start at <new-head> re-arms it at
+# the new size. Both renames are undone together; .round, .head, .delta and .free are
+# untouched and no .round backup is taken. The audit line reads
+# `<ts> pr=<pr|none> branch=<b> head=<h> record=<qid>/<name> rebaseline size0=<S0>-><new-head> by=<session>`.
 #
 # Refused from a chief worker (HIMMEL_CONSOLE_LEG) and a chief relay
 # (HIMMEL_CONSOLE_RELAY), as write-verdict.sh refuses them: a worker must not buy
@@ -64,21 +79,33 @@
 # unresolved / 4 no qualifying signed record / 5 lock or state error (--branch: or no timeout binary) / 12 not
 # grantable (fork, not OPEN, below the cap, no .head state, or a --branch name that
 # is not a type/slug branch or has an open PR) / 13 gh failed / 14 qid already consumed / 15 NEW_HEAD
-# is not the live PR head (--branch form: not the local and pushed tip, or the remote read failed) / 16 policy: a
+# is neither the live PR head nor the local tip on top of it (--branch form: see (b), or the remote read failed) / 16: a
 # judge GO record with no standing Critical/Important finding on the previous head.
 # Seams: GRANT_ROUND_GH (gh), GRANT_ROUND_REMOTE (the remote the pushed tip is read from), GRANT_ROUND_PRIMARY (the checkout whose git common
 # dir holds the state; default this script's own repo), GRANT_ROUND_LOCK_LIB.
 # Platform guard: POSIX bash 3.2+.
 set -uo pipefail
-# a relative-entry copy that is not the anchor's hands off to it.
 case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
 . "$_ah_d/../../cr/anchor-handoff.sh" || exit 2
+case "${BASH_SOURCE[0]}" in */*) _csg_dir="${BASH_SOURCE[0]%/*}" ;; *) _csg_dir=. ;; esac
+_csg_lib="$_csg_dir/../../lib/chokepoint-seam-guard.sh"
+# shellcheck source=scripts/lib/chokepoint-seam-guard.sh
+# shellcheck disable=SC1091
+if ! { [ -r "$_csg_lib" ] && . "$_csg_lib"; }; then
+    echo "grant-round: cannot load $_csg_lib - refusing" >&2
+    exit 96
+fi
+chokepoint_seam_guard scripts/handover/chief-kit/grant-round.sh || exit 96
 
 usage() {
     echo "usage: grant-round.sh <pr> <new-head> <qid> [--repo <owner/repo>]" >&2
     echo "       grant-round.sh --branch <branch> <new-head> <qid>   (a capped branch with no PR yet; no --repo)" >&2
+    echo "       grant-round.sh --rebaseline <pr> <new-head> <qid> [--repo <owner/repo>]   (lift the diff-growth breaker for <new-head>)" >&2
+    echo "       grant-round.sh --rebaseline --branch <branch> <new-head> <qid>" >&2
     exit 1
 }
+REBASELINE=0
+if [ "${1:-}" = --rebaseline ]; then REBASELINE=1; shift; fi
 BRANCH_FORM=0
 if [ "${1:-}" = --branch ]; then
     [ "$#" -eq 4 ] && [ -n "$2" ] || usage
@@ -131,15 +158,19 @@ case "$NET_TIMEOUT" in ''|*[!0-9]*) NET_TIMEOUT=20 ;; esac
 { [ -r "$LIB/timeout-bin.sh" ] && . "$LIB/timeout-bin.sh"; } 2>/dev/null || _TIMEOUT_BIN=""
 LOCK_LIB="${GRANT_ROUND_LOCK_LIB:-$LIB/shared-branch-lock.sh}"
 
-# --- the PR ----------------------------------------------------------------
 pr_json() { (cd "$PRIMARY" && "$GH" pr view "$PR" ${VREPO:+--repo "$VREPO"} --json headRefName,headRefOid,isCrossRepository,state 2>/dev/null); }
+local_descendant() {
+    [ "$(git -C "$PRIMARY" rev-parse --verify -q "refs/heads/$branch^{commit}")" = "$HEAD_SHA" ] || return 1
+    [ -z "$1" ] || { [ "$1" != "$HEAD_SHA" ] && git -C "$PRIMARY" merge-base --is-ancestor "$1" "$HEAD_SHA" 2>/dev/null; }
+}
+live_ok() { [ -n "$1" ] && { [ "$1" = "$HEAD_SHA" ] || local_descendant "$1"; }; }
 tip_ok() {
     local_tip="$(git -C "$PRIMARY" rev-parse --verify -q "refs/heads/$branch^{commit}")"
     [ "$local_tip" = "$HEAD_SHA" ] || return 1
     lsr="$("$_TIMEOUT_BIN" -k 5 "$NET_TIMEOUT" git -C "$PRIMARY" ls-remote --heads "$REMOTE" "refs/heads/$branch")" || return 1
     pushed_tip="$(printf '%s\n' "$lsr" | awk -v ref="refs/heads/$branch" '$2 == ref {print $1}')"
     local_tip="$(git -C "$PRIMARY" rev-parse --verify -q "refs/heads/$branch^{commit}")"
-    [ "$local_tip" = "$HEAD_SHA" ] && [ "$pushed_tip" = "$HEAD_SHA" ]
+    [ "$local_tip" = "$HEAD_SHA" ] && { [ "$pushed_tip" = "$HEAD_SHA" ] || local_descendant "$pushed_tip"; }
 }
 pr_exists() {
     open_prs="$(cd "$PRIMARY" && "$_TIMEOUT_BIN" -k 5 "$NET_TIMEOUT" "$GH" pr list --head "$branch" --state open --limit 200 --json number,isCrossRepository --jq '[.[] | select(.isCrossRepository | not)] | length')" || return 2
@@ -152,7 +183,7 @@ if [ "$BRANCH_FORM" = 1 ]; then
         echo "grant-round: '$branch' is not a type/slug branch" >&2
         exit 12
     fi
-    tip_ok || { echo "grant-round: $HEAD_SHA is not the local and pushed tip of $branch (local ${local_tip:-none}, pushed ${pushed_tip:-none}); a record for another head grants nothing" >&2; exit 15; }
+    tip_ok || { echo "grant-round: $HEAD_SHA is not the local tip of $branch with a pushed tip equal to it, behind it or absent (local ${local_tip:-none}, pushed ${pushed_tip:-none}); a record for another head grants nothing" >&2; exit 15; }
     pr_exists; pr_rc=$?
     [ "$pr_rc" -ne 0 ] || { echo "grant-round: $branch already has an open PR; grant it with the PR form" >&2; exit 12; }
     [ "$pr_rc" -eq 1 ] || { echo "grant-round: cannot list the open PRs of $branch; refusing" >&2; exit 13; }
@@ -166,13 +197,12 @@ else
         echo "grant-round: PR $PR head branch '$branch' is not a type/slug branch" >&2
         exit 12
     fi
-    if [ "$live_head" != "$HEAD_SHA" ]; then
-        echo "grant-round: $HEAD_SHA is not PR $PR's live head ($live_head); a record for an older head grants nothing" >&2
+    if ! live_ok "$live_head"; then
+        echo "grant-round: $HEAD_SHA is neither PR $PR's live head ($live_head) nor the local tip of $branch on top of it; a record for another head grants nothing" >&2
         exit 15
     fi
 fi
 
-# --- (a) the signed record ---------------------------------------------------
 ROOT="$(go_resolve_root "$ANCHOR")" && [ -n "$ROOT" ] || { echo "grant-round: cannot resolve the handover root" >&2; exit 3; }
 SCOPE="$(go_verdict_scope "$ANCHOR" "$VREPO")" && [ -n "$SCOPE" ] || { echo "grant-round: cannot resolve this repo's verdict scope" >&2; exit 3; }
 vdir="$ROOT"
@@ -219,7 +249,7 @@ EOF_SNAP
         [ "$l10" = "branch: $branch" ] && [ "${word%% *}" = GO ] || continue
     else
         [ "$l10" = "pr: $PR" ] || continue
-        # an adopted repo's record carries a repo: line before the branch: line
+        [ "$REBASELINE" != 1 ] || [ "${word%% *}" = GO ] || continue
         lbr=$l11
         case "$l11" in 'repo: '*) lbr=$l12 ;; esac
         case "$lbr" in 'branch: '*) [ "${lbr#branch: }" = "$branch" ] || continue ;; esac
@@ -232,7 +262,6 @@ if [ -z "$record" ]; then
     exit 4
 fi
 
-# --- state, under the review-counter lock ------------------------------------
 common="$(git -C "$PRIMARY" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" \
     || { echo "grant-round: cannot resolve the git common dir" >&2; exit 5; }
 dir="$common/cr-review-rounds"
@@ -248,15 +277,12 @@ owner="$(cd "$PRIMARY" && SHARED_BRANCH_LOCK_NS=himmel-cr-review-round bash "$LO
 case "$owner" in
     '{"pid":'*) ;;
     *)
-        # We just acquired it, so a plain release is ours to make: release-if-owner
-        # needs an owner and an owner-less lock is never TTL-reclaimed.
         (cd "$PRIMARY" && SHARED_BRANCH_LOCK_NS=himmel-cr-review-round \
             bash "$LOCK_LIB" release "." "$branch" >/dev/null 2>&1) || true
         echo "grant-round: counter lock holder state for $branch is missing or unreadable; refusing" >&2
         exit 5
         ;;
 esac
-# A qid is consumed across branches, so the consumed-qid scan needs one lock all grants share.
 glock="_grant-round-qid-scan"
 if ! (cd "$PRIMARY" && SHARED_BRANCH_LOCK_NS=himmel-cr-review-round SHARED_BRANCH_LOCK_HOLDER_PID=$$ \
         bash "$LOCK_LIB" acquire-wait "." "$glock" "grant-round" 10 60 >/dev/null 2>&1); then
@@ -269,7 +295,6 @@ gowner="$(cd "$PRIMARY" && SHARED_BRANCH_LOCK_NS=himmel-cr-review-round bash "$L
 case "$gowner" in
     '{"pid":'*) ;;
     *)
-        # Same as the branch lock above: release both plainly, never scan unowned.
         (cd "$PRIMARY" && SHARED_BRANCH_LOCK_NS=himmel-cr-review-round \
             bash "$LOCK_LIB" release "." "$glock" >/dev/null 2>&1) || true
         (cd "$PRIMARY" && SHARED_BRANCH_LOCK_NS=himmel-cr-review-round \
@@ -286,47 +311,58 @@ release() {
 }
 fail() { release; echo "grant-round: $2" >&2; exit "$1"; }
 
-# (d) consumed: any *.verdicts naming the qid. Only rc 1 means "not consumed".
 scan=0
 grep -rqsF --include='*.verdicts' " $QID/" "$dir" 2>/dev/null || scan=$?
 [ "$scan" -ne 0 ] || fail 14 "qid $QID is already consumed (a *.verdicts file names it); one record buys one round"
 [ "$scan" -eq 1 ] || [ ! -d "$dir" ] || fail 5 "cannot scan $dir for a consumed $QID (grep rc $scan)"
 
-# (b) a round to grant.
-[ -f "$round_f" ] && [ ! -L "$round_f" ] && [ -f "$head_f" ] && [ ! -L "$head_f" ] \
-    || fail 12 "no review-round .round/.head state for $branch; nothing to grant"
-round="$(cat "$round_f" 2>/dev/null)"
-case "$round" in ''|*[!0-9]*) fail 5 "invalid counter state in $round_f - refusing to rewrite it" ;; esac
-[ "$round" -ge 3 ] || fail 12 "$branch is at round $round, below the cap of 3; there is no round to grant"
-{ [ ! -e "$verd_f" ] || { [ -f "$verd_f" ] && [ ! -L "$verd_f" ]; }; } || fail 5 "$verd_f is not a plain file"
+if [ "$REBASELINE" = 1 ]; then
+    size0_f="$dir/$branch.size0"
+    size0_line=""
+    if [ -f "$size0_f" ] && [ ! -L "$size0_f" ]; then size0_line="$(cat "$size0_f")"; fi
+    size0_re="^([0-9]+) [0-9a-f]{40}([0-9a-f]{24})?\$"
+    size0_rebase_re="^rebase ([0-9a-f]{40}([0-9a-f]{24})?) [A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*\$"
+    if [[ $size0_line =~ $size0_re ]]; then
+        size0_old="${BASH_REMATCH[1]}"
+    elif [[ $size0_line =~ $size0_rebase_re ]]; then
+        size0_old="rebase:${BASH_REMATCH[1]}"
+    else
+        fail 12 "no armed size baseline (.size0) for $branch; there is nothing to re-baseline"
+    fi
+    { [ ! -e "$verd_f" ] || { [ -f "$verd_f" ] && [ ! -L "$verd_f" ]; }; } || fail 5 "$verd_f is not a plain file"
+else
+    [ -f "$round_f" ] && [ ! -L "$round_f" ] && [ -f "$head_f" ] && [ ! -L "$head_f" ] \
+        || fail 12 "no review-round .round/.head state for $branch; nothing to grant"
+    round="$(cat "$round_f" 2>/dev/null)"
+    case "$round" in ''|*[!0-9]*) fail 5 "invalid counter state in $round_f - refusing to rewrite it" ;; esac
+    [ "$round" -ge 3 ] || fail 12 "$branch is at round $round, below the cap of 3; there is no round to grant"
+    { [ ! -e "$verd_f" ] || { [ -f "$verd_f" ] && [ ! -L "$verd_f" ]; }; } || fail 5 "$verd_f is not a plain file"
 
-# (e) the round-past-3 policy: a recorded operator ruling (a record named `operator`),
-# or an automatic condition - a judge NO-GO, or a standing Critical/Important critic
-# finding on the previous reviewed head (.head). Never after a clean or suggestions-only head.
-if [ "${record#*/}" != operator ] && [ "$rword" != NO-GO ]; then
-    prev="$(cat "$head_f")"
-    standing="$(LEDGER="$common/cr-critic-scores.jsonl" BRANCH="$branch" PREV="$prev" node -e '
-const fs = require("fs"), e = process.env;
-let lines = [];
-try { lines = fs.readFileSync(e.LEDGER, "utf8").split("\n").filter(Boolean); } catch { process.exit(0); }
-const at = (h) => { h = String(h || "").toLowerCase(); return h.length >= 7 && e.PREV.startsWith(h); };
-const critic = (m) => m !== "claude" && m !== "claude-floor" && m !== "codex-adv";
-const keyOf = (o) => [String(o.finding_id), o.artifact || "diff", o.perspective || "off"].join("\u001f");
-const sev = new Map(), verdict = new Map();
-for (const line of lines) {
-  let o;
-  try { o = JSON.parse(line); } catch { continue; }
-  if (!o || o.branch !== e.BRANCH) continue;
-  if (o.kind === "finding" && critic(o.model) && at(o.head)) { sev.set(keyOf(o), String(o.severity || "")); verdict.set(keyOf(o), String(o.verdict || "")); }
-  if (o.kind === "amend" && at(o.target_head) && verdict.has(keyOf(o)) && o.set && typeof o.set.verdict === "string") verdict.set(keyOf(o), o.set.verdict);
-}
-const big = new Set(["crit", "critical", "imp", "important"]);
-if ([...sev].some(([k, s]) => big.has(s) && verdict.get(k) !== "deferred" && verdict.get(k) !== "disproved")) process.stdout.write("standing");
-' 2>/dev/null)"  # swallow-ok: a failed ledger read leaves standing empty, which refuses (16)
-    [ "$standing" = standing ] || fail 16 "a judge GO record buys no round past 3 unless the previous head ${prev:-?} has a standing Critical or Important finding (a clean or suggestions-only head gets none); a judge NO-GO record or a recorded operator ruling (a record named 'operator') does"
+    if [ "${record#*/}" != operator ] && [ "$rword" != NO-GO ]; then
+        prev="$(cat "$head_f")"
+        standing="$(LEDGER="$common/cr-critic-scores.jsonl" BRANCH="$branch" PREV="$prev" node -e '
+    const fs = require("fs"), e = process.env;
+    let lines = [];
+    try { lines = fs.readFileSync(e.LEDGER, "utf8").split("\n").filter(Boolean); } catch { process.exit(0); }
+    const at = (h) => { h = String(h || "").toLowerCase(); return h.length >= 7 && e.PREV.startsWith(h); };
+    const critic = (m) => m !== "claude" && m !== "claude-floor" && m !== "codex-adv";
+    const keyOf = (o) => [String(o.finding_id), o.artifact || "diff", o.perspective || "off"].join("\u001f");
+    const sev = new Map(), verdict = new Map();
+    for (const line of lines) {
+      let o;
+      try { o = JSON.parse(line); } catch { continue; }
+      if (!o || o.branch !== e.BRANCH) continue;
+      if (o.kind === "finding" && critic(o.model) && at(o.head)) { sev.set(keyOf(o), String(o.severity || "")); verdict.set(keyOf(o), String(o.verdict || "")); }
+      if (o.kind === "amend" && at(o.target_head) && verdict.has(keyOf(o)) && o.set && typeof o.set.verdict === "string") verdict.set(keyOf(o), o.set.verdict);
+    }
+    const big = new Set(["crit", "critical", "imp", "important"]);
+    if ([...sev].some(([k, s]) => big.has(s) && verdict.get(k) !== "deferred" && verdict.get(k) !== "disproved")) process.stdout.write("standing");
+    ' 2>/dev/null)"  # swallow-ok: a failed ledger read leaves standing empty, which refuses (16)
+        [ "$standing" = standing ] || fail 16 "a judge GO record buys no round past 3 unless the previous head ${prev:-?} has a standing Critical or Important finding (a clean or suggestions-only head gets none); a judge NO-GO record or a recorded operator ruling (a record named 'operator') does"
+    fi
+
 fi
 
-# (c) the head again, under the lock: do not mutate against an outdated PR head.
 if [ "$BRANCH_FORM" = 1 ]; then
     pr_exists; pr_rc=$?
     [ "$pr_rc" -ne 0 ] || fail 12 "$branch gained an open PR while the lock was taken; grant it with the PR form"
@@ -334,7 +370,7 @@ if [ "$BRANCH_FORM" = 1 ]; then
     tip_ok || fail 15 "$branch tip moved while the lock was taken"
 else
     view2="$(pr_json)" || fail 13 "gh pr view $PR failed"
-    [ "$(printf '%s' "$view2" | jq -r '.headRefOid // empty')" = "$HEAD_SHA" ] \
+    live_ok "$(printf '%s' "$view2" | jq -r '.headRefOid // empty')" \
         && [ "$(printf '%s' "$view2" | jq -r '.headRefName // empty')" = "$branch" ] \
         || fail 15 "PR $PR head moved while the lock was taken"
     [ "$(printf '%s' "$view2" | jq -r '.state // empty')" = "OPEN" ] \
@@ -343,44 +379,61 @@ else
 fi
 
 ts="$(date +%Y%m%dT%H%M%S)-$$"
-cp -p "$round_f" "$round_f.bak-$ts" || fail 5 "could not back up $round_f"
 tmp_verd="$verd_f.tmp.$$"
 pre_verd="$verd_f.pre.$$"
-if [ -e "$verd_f" ]; then cp -p "$verd_f" "$pre_verd" || fail 5 "could not back up $verd_f"; fi
-tmp_round="$round_f.tmp.$$"
-# Both new files are fully written before either is renamed, so the only window
-# left is the two renames. A SIGKILL inside it leaves the qid spent with no round
-# granted (fail-closed: no extra round); the .round backup and cr-reset recover it.
-if ! { cat "$verd_f" 2>/dev/null || [ ! -e "$verd_f" ]; } > "$tmp_verd" \
-    || ! printf '%s %s %s\n' "$HEAD_SHA" "$HEAD_SHA" "$record" >> "$tmp_verd" \
-    || ! printf '2\n' > "$tmp_round"; then
-    rm -f "$tmp_verd" "$tmp_round" "$pre_verd"
-    fail 5 "cannot stage the grant for $branch"
+if [ "$REBASELINE" = 1 ]; then
+    size0_new="rebase $HEAD_SHA $record"
+    tmp_size0="$size0_f.tmp.$$"
+    pre_size0="$size0_f.pre.$$"
+    cp -p "$size0_f" "$pre_size0" || fail 5 "could not back up $size0_f"
+    if [ -e "$verd_f" ]; then cp -p "$verd_f" "$pre_verd" || { rm -f "$pre_size0"; fail 5 "could not back up $verd_f"; }; fi
+    if ! { cat "$verd_f" 2>/dev/null || [ ! -e "$verd_f" ]; } > "$tmp_verd" \
+        || ! printf '0000000000000000000000000000000000000000 %s %s\n' "$HEAD_SHA" "$record" >> "$tmp_verd" \
+        || ! printf '%s\n' "$size0_new" > "$tmp_size0"; then
+        rm -f "$tmp_verd" "$tmp_size0" "$pre_verd" "$pre_size0"
+        fail 5 "cannot stage the re-baseline for $branch"
+    fi
+    audit_tail="pr=${PR:-none} branch=$branch head=$HEAD_SHA record=$record rebaseline size0=$size0_old->$HEAD_SHA"
+    audit_line="$(date -u +%Y-%m-%dT%H:%M:%SZ) $audit_tail by=${CLAUDE_CODE_SESSION_ID:-unknown}"
+    scratch_files=("$tmp_verd" "$tmp_size0" "$pre_verd" "$pre_size0")
+    granted_p() { [ -f "$size0_f" ] && [ "$(cat "$size0_f")" = "$size0_new" ]; }
+    restore_files() {
+        if [ -e "$pre_verd" ]; then mv "$pre_verd" "$verd_f"; else rm -f "$verd_f"; fi
+        mv "$pre_size0" "$size0_f"
+        rm -f "$tmp_size0"
+    }
+else
+    cp -p "$round_f" "$round_f.bak-$ts" || fail 5 "could not back up $round_f"
+    if [ -e "$verd_f" ]; then cp -p "$verd_f" "$pre_verd" || fail 5 "could not back up $verd_f"; fi
+    tmp_round="$round_f.tmp.$$"
+    if ! { cat "$verd_f" 2>/dev/null || [ ! -e "$verd_f" ]; } > "$tmp_verd" \
+        || ! printf '%s %s %s\n' "$HEAD_SHA" "$HEAD_SHA" "$record" >> "$tmp_verd" \
+        || ! printf '2\n' > "$tmp_round"; then
+        rm -f "$tmp_verd" "$tmp_round" "$pre_verd"
+        fail 5 "cannot stage the grant for $branch"
+    fi
+    audit_tail="pr=${PR:-none} branch=$branch head=$HEAD_SHA record=$record"
+    audit_line="$(date -u +%Y-%m-%dT%H:%M:%SZ) $audit_tail round=$round->2 by=${CLAUDE_CODE_SESSION_ID:-unknown}"
+    scratch_files=("$tmp_verd" "$tmp_round" "$pre_verd")
+    granted_p() { [ -f "$round_f" ] && [ "$(cat "$round_f")" = 2 ]; }
+    restore_files() {
+        if [ -e "$pre_verd" ]; then mv "$pre_verd" "$verd_f"; else rm -f "$verd_f"; fi
+        rm -f "$tmp_round"
+    }
 fi
-# The audit line goes in before either rename: a failed append then changes nothing.
-audit_tail="pr=${PR:-none} branch=$branch head=$HEAD_SHA record=$record"
-if ! printf '%s %s round=%s->2 by=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$audit_tail" "$round" \
-        "${CLAUDE_CODE_SESSION_ID:-unknown}" >> "$audit_f"; then
-    rm -f "$tmp_verd" "$tmp_round" "$pre_verd"
+if ! printf '%s\n' "$audit_line" >> "$audit_f"; then
+    rm -f "${scratch_files[@]}"
     fail 5 "cannot append the audit line to $audit_f; nothing was granted"
 fi
-# The qid must not stay spent on a round that was never granted; the audit line then says so.
-# A signal after the .round rename must keep the grant: .round was >= 3 under the lock, so 2 means it landed.
 undo() {
-    [ "$(cat "$round_f" 2>/dev/null)" = 2 ] && return 0
-    if [ -e "$pre_verd" ]; then mv "$pre_verd" "$verd_f"; else rm -f "$verd_f"; fi
-    rm -f "$tmp_round"
+    granted_p && return 0
+    restore_files
     printf '%s ROLLED-BACK %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$audit_tail" >> "$audit_f" 2>/dev/null || true
 }
-# Both locks carry a 60 s TTL and the gh read above can stall past it, so a waiter
-# may have reclaimed one; shared-branch-lock.sh requires a holder to re-verify it
-# still owns the lock immediately before its decisive action. Nothing is renamed
-# yet, so a lost lock refuses with the state untouched (release-if-owner leaves
-# the new holder's lock alone).
 now_owner="$(cd "$PRIMARY" && SHARED_BRANCH_LOCK_NS=himmel-cr-review-round bash "$LOCK_LIB" status "." "$branch" 2>/dev/null)"
 now_gowner="$(cd "$PRIMARY" && SHARED_BRANCH_LOCK_NS=himmel-cr-review-round bash "$LOCK_LIB" status "." "$glock" 2>/dev/null)"
 if [ "$now_owner" != "$owner" ] || [ "$now_gowner" != "$gowner" ]; then
-    rm -f "$tmp_verd" "$tmp_round" "$pre_verd" "$round_f.bak-$ts"
+    rm -f "${scratch_files[@]}" "$round_f.bak-$ts"
     printf '%s ROLLED-BACK lock-lost %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$audit_tail" >> "$audit_f" 2>/dev/null || true
     fail 5 "lost the review-counter or qid lock before the renames; nothing was granted"
 fi
@@ -391,13 +444,18 @@ if ! mv "$tmp_verd" "$verd_f"; then
     undo
     fail 5 "cannot record the judge record $record as consumed for $branch"
 fi
+if [ "$REBASELINE" = 1 ]; then second_tmp="$tmp_size0" second_dst="$size0_f" grant_kind=re-baseline; else second_tmp="$tmp_round" second_dst="$round_f" grant_kind=round; fi
 # prim-ok: the second rename of the staged pair; see the verdict rename above
-if ! mv "$tmp_round" "$round_f"; then
+if ! mv "$second_tmp" "$second_dst"; then
     undo
-    fail 5 "cannot persist the granted round for $branch"
+    fail 5 "cannot persist the granted $grant_kind for $branch"
 fi
 trap - INT TERM HUP
-rm -f "$pre_verd"
+rm -f "$pre_verd" "${pre_size0:-}"
 release
-echo "granted one review round on $branch ($WHAT): round $round -> 2, $record consumed, backup .round.bak-$ts"
+if [ "$REBASELINE" = 1 ]; then
+    echo "re-baselined $branch ($WHAT): size0 $size0_old -> rebase at ${HEAD_SHA:0:12}, $record consumed"
+else
+    echo "granted one review round on $branch ($WHAT): round $round -> 2, $record consumed, backup .round.bak-$ts"
+fi
 exit 0

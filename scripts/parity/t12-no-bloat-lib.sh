@@ -1,26 +1,6 @@
 #!/usr/bin/env bash
-# scripts/parity/t12-no-bloat-lib.sh -- shared net-growth verdict for T12
-# (scripts/parity/test-ws5-invariants.sh) and its control
-# (scripts/parity/test-t12-no-bloat-lib.sh).
-#
-# T12 changed 2026-09-06 from a symmetric per-side churn cap (add<=1 AND
-# del<=1) to a net-growth cap (add-del<=1). The per-side form rejected every
-# ordinary rewording (two one-line rewordings, numstat add=2 del=2) -- and
-# even a pure deletion of 5+ lines, none of which is the "root CLAUDE.md gains
-# a rule block" bloat the check exists to catch.
-#
-# t12_verdict <add> <del> -- prints the PASS/FAIL line T12 emits (PASS on
-# stdout, FAIL on stderr, matching the caller's own convention) and returns
-# 0 on PASS, 1 on FAIL. Callers must pass already-sanitized non-negative
-# integers (test-ws5-invariants.sh sanitizes before calling; this function
-# does not re-validate).
-#
-# Deliberately does NOT call `set` itself: sourced into callers running
-# under their own shell options.
-#
+# t12-no-bloat-lib.sh: t12_verdict <add> <del> prints the T12 PASS/FAIL line (net growth <=1) and returns 0 or 1; sourced, sets no shell options.
 # Platform guard: any POSIX bash 3.2+.
-# Pure `$(( ))` integer arithmetic and `echo`; the
-# only consumers are shell test suites.
 t12_verdict() {
     local add="$1" del="$2" net
     net=$((add - del))

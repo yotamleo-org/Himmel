@@ -23,8 +23,6 @@ _qg_self_dir=$(cd "$(dirname "$_qg_src")" 2>/dev/null && pwd) || _qg_self_dir="$
 # shellcheck disable=SC1091
 . "$_qg_self_dir/quota-gauge-ledger-path.sh"
 
-# Minimal JSON string escape (matches TS jsonStr): backslash, dquote,
-# CR/LF/TAB. bash 3.2-safe parameter expansion.
 _qg_json_str() {
     local s="$1"
     s=${s//\\/\\\\}
@@ -35,8 +33,6 @@ _qg_json_str() {
     printf '"%s"' "$s"
 }
 
-# $1=lane $2=source $3=used_pct(''=null) $4=window(''=null) $5=reset_at(''=null)
-# $6=note(''=null) $7=ts(optional, default now UTC)
 quota_gauge_row() {
     local lane="${1:-}" source="${2:-}" used_pct="${3:-}" window="${4:-}" reset_at="${5:-}" note="${6:-}" ts="${7:-}"
     [ -n "$ts" ] || ts=$(date -u +%Y-%m-%dT%H:%M:%SZ)
@@ -50,7 +46,6 @@ quota_gauge_row() {
         "$j_used" "$j_window" "$j_reset" "$j_note"
 }
 
-# $1=json-line. Appends to quota_gauge_ledger_path (atomic single-line O_APPEND).
 quota_gauge_append() {
     local line="${1:-}" path dir
     path=$(quota_gauge_ledger_path)
@@ -59,7 +54,6 @@ quota_gauge_append() {
     printf '%s\n' "$line" >> "$path"
 }
 
-# CLI entry — only when EXECUTED (not sourced), with --emit.
 _qg_is_main=0
 [ "${BASH_SOURCE[0]:-}" = "${0:-}" ] && _qg_is_main=1
 if [ "$_qg_is_main" = "1" ] && [ "${1:-}" = "--emit" ]; then

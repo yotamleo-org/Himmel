@@ -22,13 +22,11 @@ export MORNINGREPORT_CRONTAB="$W/crontab"
 export MORNINGREPORT_GENERATOR="$W/gen.sh"
 TAB="$W/tab"; : > "$TAB"
 export TAB
-# stub crontab: -l prints the table, - replaces it from stdin
 cat > "$W/crontab" <<'SH'
 #!/usr/bin/env bash
 if [ "${1:-}" = "-l" ]; then cat "$TAB"; else cat > "$TAB"; fi
 SH
 chmod +x "$W/crontab"
-# stub generator: writes the report into HANDOVER_DIR like the real one
 cat > "$W/gen.sh" <<'SH'
 #!/usr/bin/env bash
 : > "$HANDOVER_DIR/morning-report-2026-11-04.md"
@@ -37,7 +35,6 @@ printf '0 1 * * * /other/job # HIMMEL-Other\n' > "$TAB"
 
 n_entries() { grep -c '# HIMMEL-MorningReport' "$TAB"; }
 
-# arm
 bash "$CAD" arm --dry-run >/dev/null; check "arm --dry-run writes nothing" 0 "$(n_entries)"
 bash "$CAD" arm >/dev/null; check "arm writes one entry" 1 "$(n_entries)"
 check "arm keeps the other cron line" 1 "$(grep -c 'HIMMEL-Other' "$TAB")"
@@ -50,10 +47,8 @@ bash "$CAD" arm --force --time 08:00 >/dev/null; check "arm --force replaces, no
 st="$(bash "$CAD" arm --auto)"; grep -q 'already armed' <<< "$st" && pass "arm --auto is a no-op when armed" || fail "arm --auto is a no-op when armed"
 check "arm --auto adds no entry" 1 "$(n_entries)"
 
-# status
 st="$(bash "$CAD" status)"; grep -q '^ARMED' <<< "$st" && pass "status says ARMED" || fail "status says ARMED"
 
-# run
 bash "$CAD" run; check "run rc 0 with the stub generator" 0 "$?"
 [ -f "$HANDOVER_DIR/morning-report-2026-11-04.md" ] && pass "run wrote the report into the temp root" || fail "run wrote the report into the temp root"
 st="$(bash "$CAD" status)"; grep -q 'morning-report-2026-11-04.md' <<< "$st" && pass "status names the newest report" || fail "status names the newest report"
@@ -61,7 +56,6 @@ rm -f "$HANDOVER_DIR"/morning-report-*.md
 (unset HANDOVER_DIR; bash "$CAD" run >/dev/null 2>&1); check "run with no root fails loud (rc 2)" 2 "$?"
 ls "$HANDOVER_DIR"/morning-report-*.md >/dev/null 2>&1 && fail "run with no root wrote nothing" || pass "run with no root wrote nothing"
 
-# disarm and the operator's choice
 bash "$CAD" disarm --dry-run >/dev/null; check "disarm --dry-run keeps the entry" 1 "$(n_entries)"
 bash "$CAD" disarm >/dev/null; check "disarm removes only its entry" 0 "$(n_entries)"
 check "disarm leaves the other cron line" 1 "$(grep -c 'HIMMEL-Other' "$TAB")"
@@ -83,7 +77,6 @@ bash "$CAD" disarm >/dev/null 2>&1; rc=$?
 chmod 700 "$W/runner"
 if [ "$(id -u)" -eq 0 ]; then pass "unwritable marker dir (skipped as root)"; else check "disarm fails loud (rc 4) when the marker cannot be written" 4 "$rc"; fi
 
-# two cadences arming at the same moment both land, with the unrelated job
 export W
 cat > "$W/slowcron" <<'SH'
 #!/usr/bin/env bash

@@ -48,10 +48,7 @@ exit 0
 EOF
 chmod +x "$STUB_DIR/bun"
 
-# ---- case builder -----------------------------------------------------------
-# Globals set by build_case: CASE_REPO, CASE_PAYLOAD
 build_case() {
-    # args: <repo_name>
     local name="$1"
     CASE_REPO="$(mktemp -d "$ROOT_TMP/${name}.XXXXXX")" || return 1
     git -C "$CASE_REPO" init -q
@@ -70,7 +67,6 @@ build_case() {
     CASE_PAYLOAD="$(printf '{"cwd":"%s","transcript_path":"%s","reason":"other"}' "$CASE_REPO" "$tx")"
 }
 
-# ---- run helper --------------------------------------------------------------
 run_hook() {
     local mode="$1"
     rm -f "$BUN_LOG" "$BUN_ARGS"
@@ -106,7 +102,6 @@ printf 'TELEGRAM_GROUP_CHAT_ID=-1009999\n' > "$CASE_REPO/.env"
 run_hook ""
 if grep -q '^TELEGRAM_GROUP_CHAT_ID=$' "$BUN_ARGS" 2>/dev/null; then pass "no chat id reaches the relay"; else fail "no chat id reaches the relay (got: $(cat "$BUN_ARGS" 2>/dev/null))"; fi
 
-# 2. Bun invoked with sessionend + composed env.
 build_case "himmel"
 run_hook ""
 if [ -f "$BUN_LOG" ] && [ "$(grep -c . "$BUN_LOG")" = "1" ]; then pass "bun invoked exactly once"; else fail "bun invoked exactly once"; fi
@@ -122,9 +117,6 @@ else
     fail "TG_LAST_ASSISTANT extracted from the transcript (got: $(cat "$BUN_ARGS" 2>/dev/null))"
 fi
 
-# 3. Salus-named repo -> TG_LAST_ASSISTANT stays empty (never reads transcript
-#    content), but the status still relays (redaction happens downstream, not
-#    by silently dropping the whole session-end status).
 build_case "salus-vault"
 run_hook ""
 if [ -f "$BUN_LOG" ]; then pass "salus repo: bun still invoked (status still relays, redacted downstream)"; else fail "salus repo: bun still invoked"; fi

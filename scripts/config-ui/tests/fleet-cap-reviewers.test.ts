@@ -41,7 +41,7 @@ beforeEach(() => {
 afterEach(() => {
   stop?.(); stop = null;
   rmSync(dir, { recursive: true, force: true });
-  expect(sha(REAL_BASE)).toBe(realBaseSha); // the committed base is read only, whatever a test did
+  expect(sha(REAL_BASE)).toBe(realBaseSha);
 });
 
 function boot(overrides: Record<string, string> = {}) {
@@ -102,7 +102,7 @@ test("a config.json cap that is an array shows 4, as load_policy refuses the sha
   expect(await (await get(boot(), "/api/fleet-cap")).json()).toMatchObject({ cap: 4, source: "default" });
 });
 
-test.skipIf(process.platform === "win32" || process.getuid?.() === 0)("a config.json that exists but cannot be opened shows 4, not the .env value", async () => {
+test.skipIf(process.getuid?.() === 0)("a config.json that exists but cannot be opened shows 4, not the .env value", async () => {
   writeFileSync(envFile, "HIMMEL_FLEET_CAP=3\n");
   writeFileSync(configFile, '{"policy":{"HIMMEL_FLEET_CAP":7}}\n');
   chmodSync(configFile, 0o000);
@@ -189,7 +189,7 @@ test("an invalid effort or model is refused, and a github-app reviewer takes nei
   const bad = [
     row("claude", { effort: "extreme" }),
     row("claude", { effort: 3 }),
-    row("codex", { effort: "high" }), // nothing reads an effort for the codex reviewer yet
+    row("codex", { effort: "high" }),
     row("codex", { model: "bad model; rm" }),
     row("codex", { model: "--flag" }),
     row("codex", { model: 7 }),

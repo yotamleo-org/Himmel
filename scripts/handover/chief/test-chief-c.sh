@@ -166,7 +166,7 @@ HANDOVER_DIR="$root" bash "$QL" release "$root/tester/p97none/DEMO-nextleg-${tod
 
 owe="$fixture_repo/scripts/handover/chief-kit/owe.sh"
 export OWED_SHIFT_SECS=21600
-ow_add() { OWE_NOW_EPOCH="$(( $(date +%s) - $2 ))" bash "$owe" add --bucket "$root/tester/$1" --chief ZZ --kind "$3" --text "$4" >/dev/null; }
+ow_add() { local meta='{}'; [ "$3" != proof ] || meta='{"due":"2099-01-01"}'; OWE_NOW_EPOCH="$(( $(date +%s) - $2 ))" bash "$owe" add --bucket "$root/tester/$1" --chief ZZ --kind "$3" --text "$4" --metadata "$meta" >/dev/null; }
 ow_handoff() { printf '%s' "$root/tester/$1/DEMO-nextleg-${today}B-chief-HANDOFF.md"; }
 ow_plain1=' || (XA 02:1xZ; MERGED 5001) 5051 echo foxtrot'
 ow_owed=' || (XB 03:1xZ; MERGED 5002) 5052 the lost proof ticket is owed'
@@ -618,7 +618,7 @@ cfg11266="$tmp/cfg11266"; mkdir -p "$cfg11266/projects/p"
     printf '{"type":"user","timestamp":"2026-01-01T00:10:00Z","message":{"role":"user","content":"<task-notification>waiter woke</task-notification>"}}\n'
     printf '{"type":"assistant","timestamp":"2026-01-01T00:10:30Z","message":{"id":"m2","usage":{"input_tokens":10,"cache_read_input_tokens":149990,"cache_creation_input_tokens":0},"content":[{"type":"text","text":"ok"}]}}\n'
     printf '{"type":"user","timestamp":"2026-01-01T00:20:00Z","message":{"role":"user","content":"<cross-session-message from=\\"N1\\" from-mode=\\"worker\\">JUDGE-REQUEST 4242 abc</cross-session-message>"}}\n'
-    printf '{"type":"assistant","timestamp":"2026-01-01T00:26:00Z","message":{"id":"m3","usage":{"input_tokens":10,"cache_read_input_tokens":199990,"cache_creation_input_tokens":0},"content":[{"type":"tool_use","id":"t3","name":"Agent","input":{"subagent_type":"judge-ro","description":"Judge q1 on HIMMEL-1"}}]}}\n'
+    printf '{"type":"assistant","timestamp":"2026-01-01T00:26:00Z","message":{"id":"m3","usage":{"input_tokens":10,"cache_read_input_tokens":199990,"cache_creation_input_tokens":0},"content":[{"type":"tool_use","id":"t3","name":"Agent","input":{"subagent_type":"judge-ro","description":"Judge q1 on ACME-1"}}]}}\n'
     printf '{"type":"user","timestamp":"2026-01-01T00:30:00Z","message":{"role":"user","content":"status?"}}\n'
     printf '{"type":"assistant","timestamp":"2026-01-01T00:31:00Z","message":{"id":"m4","usage":{"input_tokens":10,"cache_read_input_tokens":249990,"cache_creation_input_tokens":0},"content":[{"type":"text","text":"ok"}]}}\n'
     printf '{"type":"assistant","timestamp":"2026-01-01T02:00:00Z","message":{"id":"m5","usage":{"input_tokens":10,"cache_read_input_tokens":299990,"cache_creation_input_tokens":0},"content":[{"type":"text","text":"handing over"}]}}\n'
@@ -714,7 +714,7 @@ G10728="$root/tester/again10728dst/DEMO-nextleg-${today}B-chief.md"
 mkdir -p "$(dirname "$G10728")"
 printf '{"schema":1,"carried_from":"%s","workers":[{"doc":"/x/DEMO-60-N60.md","label":"N60"}]}\n' "${A10877%.md}.fleet.json" > "${G10728%.md}.fleet.json"
 printf '{"schema":1,"workers":[{"doc":"/x/DEMO-60-N60.md","label":"N60"}]}\n' > "${A10877%.md}.fleet.moved.json"
-printf '{"schema":1,"legs":[{"doc":"%s","label":"N1"}]}\n' "$W10877/DEMO-1-N1-worker.md" > "${A10877%.md}.fleet.json"
+printf '{"schema":1,"workers":[{"doc":"%s","label":"N1"}]}\n' "$W10877/DEMO-1-N1-worker.md" > "${A10877%.md}.fleet.json"
 CHIEF_SEED_TEST_DROP='' chief next --bucket again10728dst --doc "$A10877" >/dev/null 2>"$tmp/again10728.err"
 check "10728 a second hand-over into the same successor keeps the rows of both, from a legs manifest too" "$(jq -r '[.workers[].label] | sort | join(",")' "${G10728%.md}.fleet.json" 2>/dev/null)" "N1,N60"
 check "10728 a second hand-over keeps the earlier moved rows" "$(jq -r '[.workers[].label] | sort | join(",")' "${A10877%.md}.fleet.moved.json" 2>/dev/null)" "N1,N60"
@@ -1093,6 +1093,7 @@ check "11407 TR1c a worker with no row stays NONCE-UNKNOWN" "$(shape11277 "$S112
 check "11407 TR1c a usable span with a record is kept byte for byte" "$(spans11277 "$S11277" N119)" '`N119:CJ-N119-feedbeef:lock-119:119`'
 check "11407 TR1 the span keeps its session fields" "$(spans11277 "$S11277" N101)" "\`N101:@record:lock-101:101\`"
 ROT11407="$(wt11407 rotate "$D11277/DEMO-101-N101-worker.md" --to Y-chief)"
+wt11407 sent "$D11277/DEMO-101-N101-worker.md" --to Y-chief
 printf '%s\n' '- 11:00 SUCCESSION accepted: Y-chief replaces X-chief' >> "$D11277/DEMO-101-N101-worker.md"
 gd11407() ( HANDOVER_DIR="$root"; export HANDOVER_DIR; . "$fixture_repo/scripts/handover/chief-kit/go-deliver.sh" || exit 9; gd_worker_token "$S11277" "$1" "$D11277/DEMO-${1#N}-$1-worker.md" )
 check "11407 TR2 a rotated and confirmed worker: the successor's GO reader quotes its gen-2 token" "$(gd11407 N101)|$([ -n "$ROT11407" ] && [ "$ROT11407" != "${R11407[101]}" ] && echo fresh)" "$ROT11407|fresh"
@@ -1113,4 +1114,35 @@ check "11407 TR3 fixture: the replaced record reads bad" "$(wt11407 gen "$N9doc1
 nx11277 tr3bad-11407 "$A11277" tr3baddst-11407
 check "11407 TR3 state=bad: NONCE-UNKNOWN as today" "$RC11277 $(shape11277 "$S11277" N9)" "0 N9:NONCE-UNKNOWN"
 rel11277
+os_stub="$tmp/orphan-scan-stub.sh"
+# shellcheck disable=SC2016  # the stub's own $vars expand when it runs, not here
+printf '%s\n' '#!/usr/bin/env bash' 'echo "$*" >> "$OS_ARGS"' '[ -z "$OS_OUT" ] || printf "%s\n" "$OS_OUT"' 'exit "${OS_RC:-0}"' > "$os_stub"
+chmod +x "$os_stub"
+export OS_ARGS="$tmp/orphan-scan.args"
+os_a='# orphan session DEMO-2-N2-beta-2026-01-01 not in the fleet list'
+os_b='# orphan pr 12 no listed worker holds DEMO-3'
+os_run() {
+    mkq "$1" "$q_new"
+    [ "${2:-}" = nomanifest ] || printf '{"schema":1,"workers":[]}\n' > "$root/tester/$1/DEMO-nextleg-${today}B-chief.fleet.json"
+    : > "$OS_ARGS"
+    CHIEF_ORPHAN_SCAN="$os_stub" run91 "$1"
+}
+OS_OUT="$os_a
+$os_b" OS_RC=0 os_run os11087a
+check "11087 a scan with two orphan lines: next exits 0" "$rc91" "0"
+check "11087 the HANDOFF has one Untracked section" "$(grep -c '^## Untracked sessions and PRs$' "$(ow_handoff os11087a)")" "1"
+check "11087 the HANDOFF carries both orphan lines of that run" "$(grep -cxF -e "- $os_a" -e "- $os_b" "$(ow_handoff os11087a)")" "2"
+check "11087 the scan got the manifest beside the doc and the predecessor session as --self" "$(cat "$OS_ARGS")" "--fleet $root/tester/os11087a/DEMO-nextleg-${today}B-chief.fleet.json --self DEMO-nextleg-${today}B-chief --repo $fixture_repo"
+check "11087 a complete scan writes no incomplete note" "$(grep -c 'did not complete' "$(ow_handoff os11087a)")" "0"
+OS_OUT="$os_a" OS_RC=3 os_run os11087b
+check "11087 a partial scan (exit 3) still hands over" "$rc91" "0"
+check "11087 a partial scan keeps its lines in the HANDOFF" "$(grep -cxF -e "- $os_a" "$(ow_handoff os11087b)")" "1"
+check "11087 and says the scan did not complete" "$(grep -c 'The scan did not complete (exit 3)' "$(ow_handoff os11087b)")" "1"
+OS_OUT="" OS_RC=3 os_run os11087c
+check "11087 a partial scan with no line says it found nothing" "$(grep -c 'orphan scan did not complete (exit 3) and found nothing' "$(ow_handoff os11087c)")" "1"
+OS_OUT="" OS_RC=0 os_run os11087d
+check "11087 a clean scan writes no Untracked section" "$(grep -c '^## Untracked' "$(ow_handoff os11087d)")" "0"
+OS_OUT="$os_a" OS_RC=0 os_run os11087e nomanifest
+check "11087 no manifest beside the doc: the scan is not run" "$(wc -c < "$OS_ARGS" | tr -d ' ')/$(grep -c '^## Untracked' "$(ow_handoff os11087e)")" "0/0"
+
 [ "$fails" -eq 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }

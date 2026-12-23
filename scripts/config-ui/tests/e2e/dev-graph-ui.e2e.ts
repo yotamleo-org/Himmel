@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { request } from "node:http";
 import { join, resolve } from "node:path";
 import { boot, type Harness } from "./fixtures";
+import { openPage } from "./nav-helper";
 
 const GRAPH = JSON.parse(readFileSync(resolve(__dirname, "../../../../docs/guide/dev-graph/graph.json"), "utf8"));
 const w1 = GRAPH.walkthroughs.find((x: { id: string }) => x.id === "w1");
@@ -23,12 +24,11 @@ async function open(page: Page, hash = "") {
   });
   h = await boot();
   await page.goto(h.url);
-  await page.locator("#pages a", { hasText: "Workflow" }).click();
+  await openPage(page, "workflow");
   if (hash) await page.evaluate((x) => { location.hash = x; }, hash);
   await page.locator(".wf-map").waitFor({ state: "attached" });
 }
 
-// A raw request keeps the path as written; fetch and page.request normalise "..".
 function rawGet(path: string): Promise<{ status: number; type: string; body: string }> {
   const u = new URL(origin());
   return new Promise((ok, fail) => {
@@ -46,7 +46,7 @@ test("J-DG2. the rail shows Workflow, and the page draws the 7 phases and every 
   h = await boot();
   const loaded = page.waitForResponse((r) => new URL(r.url()).pathname === "/dev-graph/graph.json");
   await page.goto(h.url);
-  await page.locator("#pages a", { hasText: "Workflow" }).click();
+  await openPage(page, "workflow");
   expect((await loaded).status()).toBe(200);
   await expect(page.locator("ol.wf-map > li.wf-ph")).toHaveCount(GRAPH.stages.length);
   await expect(page.locator(".wf-step")).toHaveCount(GRAPH.nodes.length);
@@ -99,9 +99,9 @@ test("J-DG2. a deep link to another walkthrough step restores it", async ({ page
 
 test("J-DG2. leaving the page and coming back does not stack a second story map", async ({ page }) => {
   await open(page);
-  await page.locator('#pages a[href="#/config"]').click();
+  await openPage(page, "config");
   await expect(page.locator(".wf-map")).toHaveCount(0);
-  await page.locator("#pages a", { hasText: "Workflow" }).click();
+  await openPage(page, "workflow");
   await page.locator(".wf-map").waitFor({ state: "attached" });
   await expect(page.locator(".wf-map")).toHaveCount(1);
 });
@@ -114,7 +114,6 @@ test("J-DG2. /dev-graph/ serves its files read-only and nothing outside the dire
     expect(r.type, file).toContain(type);
     expect(r.body, file).toBe(readFileSync(join(__dirname, "../../../../docs/guide/dev-graph", file), "utf8"));
   }
-  // the encoded ones reach the handler as written: a .js file that exists outside the directory is stopped by the realpath guard alone.
   const out = "..%2f..%2f..%2fscripts%2fconfig-ui";
   for (const path of ["/dev-graph/../server.ts", `/dev-graph/${out}%2fserver.ts`, `/dev-graph/${out}%2fpublic%2fnav.js`, `/dev-graph/%2e%2e%2f..%2f..%2fCLAUDE.md`, "/dev-graph/", "/dev-graph/nope.json"]) {
     expect((await rawGet(path)).status, path).toBe(404);

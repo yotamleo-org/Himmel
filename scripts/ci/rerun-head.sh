@@ -60,7 +60,6 @@ fi
 printf '%s' "$REPO" | grep -Eq '^[^/[:space:]]+/[^/[:space:]]+$' || die "cannot read an owner/repo slug from '${GH_REPO:-origin}'"
 export GH_REPO="$REPO"
 
-# Open PRs as a JSON array; extra args (--head <b>) narrow the listing.
 read_prs() {
   local out
   out="$(gh pr list -R "$REPO" --state open --json number,headRefName,headRefOid,isCrossRepository --limit "$PR_LIMIT" "$@")" || return 1
@@ -68,8 +67,6 @@ read_prs() {
   printf '%s' "$out"
 }
 
-# The newest pull_request CI run at exactly sha $1 on branch $2 (two open PRs can
-# share a commit; the branch keeps each to its own run), or {} when there is none.
 head_run() {
   local runs
   runs="$(gh run list -R "$REPO" --workflow "$WORKFLOW" --commit "$1" --limit "$RUN_LIMIT" --json "$RUN_FIELDS")" || return 1
@@ -78,7 +75,6 @@ head_run() {
     'map(select(.headSha == $sha and .headBranch == $b and .event == "pull_request")) | sort_by(.databaseId) | last // {}'
 }
 
-# "rerun<TAB>conclusion" or "noop<TAB>reason" for a head run.
 decide() {
   printf '%s' "$1" | jq -r '
     if .databaseId == null then "noop\tno CI run at the head"
@@ -90,7 +86,6 @@ decide() {
 }
 
 PLAN=()
-# plan_pr <number> <headRefOid> <headRefName>: read the head run, queue a rerun or say why not.
 plan_pr() {
   local run verdict action why
   run="$(head_run "$2" "$3")" || die "gh run list failed or unparseable for PR #$1"
@@ -103,8 +98,6 @@ plan_pr() {
   fi
 }
 
-# Rerun each planned run whose PR head has not moved, re-reading the PR heads
-# right before every rerun.
 apply() {
   local fresh entry pr oid id branch why now desc run verdict action again rc=0
   for entry in ${PLAN[@]+"${PLAN[@]}"}; do
@@ -117,7 +110,6 @@ apply() {
     now="$(printf '%s' "$fresh" | jq -r --argjson n "$pr" 'map(select(.number == $n)) | .[0].headRefOid // ""')" || { echo "rerun-failed $desc: jq failed on the re-read" >&2; rc=1; continue; }
     if [ "$now" != "$oid" ]; then
       echo "skip PR #$pr: head moved to ${now:0:8} since the reads, run $id is now stale"
-      # an explicit <pr> / --run asked for this rerun; a fleet pass just moves on
       [ "$MODE" = fleet ] || rc=1
       continue
     fi

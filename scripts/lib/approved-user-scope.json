@@ -19,12 +19,36 @@
     "Bash(bash <himmel-path>/scripts/lib/qmd-bounded.sh get:*)",
     "Bash(bash <himmel-path>/scripts/lib/qmd-bounded.sh multi-get:*)",
     "Bash(bash <himmel-path>/scripts/lib/qmd-bounded.sh ls:*)",
-    "Bash(bash <himmel-path>/scripts/lib/qmd-bounded.sh status:*)"
+    "Bash(bash <himmel-path>/scripts/lib/qmd-bounded.sh status:*)",
+    "Bash(bash <himmel-path>/scripts/cr/cr-scores.sh:*)",
+    "Bash(bash <himmel-path>/scripts/cr/doc-freshness-advisory.sh:*)",
+    "Bash(bash <himmel-path>/scripts/cr/known-findings.sh:*)",
+    "Bash(bash <himmel-path>/scripts/cr/ledger-append.sh:*)",
+    "Bash(bash <himmel-path>/scripts/cr/orphan-check.sh:*)",
+    "Bash(bash <himmel-path>/scripts/cr/panel-first-pass.sh:*)",
+    "Bash(bash <himmel-path>/scripts/cr/pr-check-context.sh:*)",
+    "Bash(bash <himmel-path>/scripts/cr/pr-check-env.sh:*)",
+    "Bash(bash <himmel-path>/scripts/cr/write-verdicts.sh:*)",
+    "Bash(bash <himmel-path>/scripts/cr/pr-check-step0.sh)",
+    "Bash(bash <himmel-path>/scripts/handover/arm-resume.sh:*)",
+    "Bash(bash <himmel-path>/scripts/hermes/dispatch-trusted.sh:*)",
+    "Bash(node <himmel-path>/plugins/himmel-gh/lib/thread-resolve-action-cli.mjs:*)",
+    "Edit(/<himmel-path>/.claude/worktrees/**)",
+    "Edit(/<handover-root>/**)",
+    "ListAgents",
+    "SendMessage",
+    "mcp__plugin_qmd_qmd__get",
+    "mcp__plugin_qmd_qmd__multi_get",
+    "mcp__plugin_qmd_qmd__query",
+    "mcp__plugin_qmd_qmd__status"
   ],
   "forbiddenEnv": [
     "ARMAUTOMERGE"
   ],
   "skills": [
     "synced"
+  ],
+  "agentsOnlySkills": [
+    "deep-research"
   ]
 }

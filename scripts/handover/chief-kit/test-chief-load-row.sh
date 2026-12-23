@@ -5,6 +5,7 @@ REPO_REAL="$(cd "$HERE/../../.." && pwd)"
 W="$HERE/chief-load-row.sh"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/chief-load-row.XXXXXX")" || exit 1
 trap 'rm -rf "$tmp"' EXIT
+KP=HIMMEL
 fails=0
 check() { if [ "$2" = "$3" ]; then echo "ok - $1"; else echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); fi; }
 unset CLAUDE_CODE_SESSION_ID
@@ -89,13 +90,13 @@ fx() {
     asst 00:00:10 a2 Bash '{"command":"bash /k/chief-wait.sh --doc d"}' tw1
     nf 00:01:00 b1 tw1
     asst 00:01:05 a3 Bash '{"command":"tail -n 5 /tmp/x/tasks/b1.output"}' r1
-    res 00:01:06 r1 $'1:WAKE tick changed=tasks\nDUTY go-owed HIMMEL-1 pr 5'
+    res 00:01:06 r1 $'1:WAKE tick changed=tasks\nDUTY go-owed '"$KP"$'-1 pr 5'
     asst 00:01:10 a4 Bash '{"command":"grep -n WAKE /tmp/x/tasks/b1.output"}' r2
     res 00:01:11 r2 '1:WAKE tick changed=tasks'
     usr 00:02:00 "$(jq -Rs . <<<'<task-notification><task-id>m1</task-id><summary>Monitor event: "waiter"</summary><event>WAKE tick changed=usage</event></task-notification>')"
     nf 00:03:00 b2 tw1
     asst 00:03:05 a5 Bash '{"command":"grep -n WAKE /tmp/x/tasks/b2.output"}' r3
-    res 00:03:06 r3 $'1:WAKE chief-duty dispatch-owed\n2:DUTY go-owed HIMMEL-2 pr 6'
+    res 00:03:06 r3 $'1:WAKE chief-duty dispatch-owed\n2:DUTY go-owed '"$KP"$'-2 pr 6'
     peer 00:04:00 "READY 100 $sha GREEN"
     asst 00:04:30 a6 SendMessage "{\"to\":\"w\",\"message\":\"GO 100 $sha token\"}"
     peer 00:06:00 "MERGED #100 → abc"
@@ -285,6 +286,307 @@ check "--transcript without --backfill is a usage error" "$rc" "2"
 printf '{"type":"assistant","timestamp":"2026-01-01T00:00:00Z","message":{"id":"x","content":[]}}\n' > "$tmp/untitled.jsonl"
 rc=0; bash "$W" --bucket "$NF" --backfill --transcript "$tmp/untitled.jsonl" >/dev/null 2>&1 || rc=$?
 check "a transcript with no custom title is not backfilled (exit 1, no row)" "$rc $(wc -l < "$bf" | tr -d ' ')" "1 2"
+
+sidr=11754aaa-0000-4000-8000-00000000000b; sid=$sidr
+{
+    printf '{"type":"custom-title","customTitle":"S-R1","sessionId":"%s"}\n' "$sid"
+    asst 00:00:00 r1 Bash '{"command":"bash /k/chief-wait.sh"}'
+    peer 00:00:30 "READY 1 $sha GREEN"
+    peer 00:00:40 "MERGED #1 done"
+    peer 00:00:50 "CHECKPOINT at 10"
+    peer 00:01:00 "FINDING the sky"
+    peer 00:01:10 "BLOCKED on x"
+    peer 00:01:20 "CONSULT y"
+    peer 00:01:30 "MAIN-RED ci"
+    peer 00:01:40 "ORPHAN pr 3"
+    peer 00:01:50 "READYX not a marker"
+    peer 00:02:00 "LIVE-x not a refused marker"
+} > "$N/projects/p/$sidr.jsonl"
+NR="$tmp/bucket-r"; mkdir -p "$NR"
+nw $sidr --bucket "$NR" --shift S-R1 --next-shift S-R2 --workers-end 1 --rulings 0 --spans-unknown 0
+check "refused_milestone_msgs counts READY, MERGED and CHECKPOINT, never FINDING, BLOCKED, CONSULT, MAIN-RED, ORPHAN or a word that only starts like a marker" "$(jq -c '.refused_milestone_msgs' "$NR/chief-load.jsonl")" "3"
+check "milestone_msgs keeps its own list and count beside it" "$(jq -c '.milestone_msgs' "$NR/chief-load.jsonl")" "8"
+check "the new key is the last of the row, so the earlier keys keep their place" "$(jq -r 'keys_unsorted | last' "$NR/chief-load.jsonl")" "refused_milestone_msgs"
+sidq=11754aaa-0000-4000-8000-00000000000c; sid=$sidq
+{
+    printf '{"type":"custom-title","customTitle":"S-R3","sessionId":"%s"}\n' "$sid"
+    asst 00:00:00 q1 Bash '{"command":"bash /k/chief-wait.sh"}'
+    peer 00:01:00 "FINDING the sky"
+    peer 00:01:10 "BLOCKED on x"
+} > "$N/projects/p/$sidq.jsonl"
+nw $sidq --bucket "$NR" --shift S-R3 --next-shift S-R4 --workers-end 1 --rulings 0 --spans-unknown 0
+check "a transcript with only FINDING and BLOCKED is a measured zero, milestone_msgs 2" "$(tail -n 1 "$NR/chief-load.jsonl" | jq -c '[.refused_milestone_msgs, .milestone_msgs]')" "[0,2]"
+nw $sidq --bucket "$NR" --shift S-R5 --next-shift S-R6 --workers-end 1 --rulings 0 --spans-unknown 0
+check "a row with no readable transcript has refused_milestone_msgs null, not 0" "$(tail -n 1 "$NR/chief-load.jsonl" | jq -c '[.shift, .refused_milestone_msgs]')" '["S-R5",null]'
+printf '{"schema":2,"shift":"S-OLD","hours":1,"workers_mean":2,"ctx_start":1000,"ctx_end":5000,"reason":"fill"}\n' > "$NR/old.jsonl"
+cat "$NR/old.jsonl" "$NR/chief-load.jsonl" > "$NR/mixed.jsonl"
+check "an old row without the key is excluded by select(.refused_milestone_msgs != null), not counted as 0" "$(jq -c 'select(.refused_milestone_msgs != null) | .shift' "$NR/mixed.jsonl" | tr '\n' ' ')" '"S-R1" "S-R3" '
+rout="$(python3 "$HERE/chief-load-report.py" "$NR/mixed.jsonl" 2>&1)"
+check "the report counts the field over the rows that carry it and names the rows without it as null" "$(printf '%s\n' "$rout" | grep '^refused milestone messages')" "refused milestone messages: 3 over 2 shifts that carry the field, 2 shifts null (no field)"
+check "a record whose rows all lack the field reports null, not 0" "$(python3 "$HERE/chief-load-report.py" "$NR/old.jsonl" 2>&1 | grep '^refused milestone messages')" "refused milestone messages: null (no shift carries the field)"
+
+LB="$tmp/bucket-live"; mkdir -p "$LB"; : > "$LB/chief-zeta.md"
+LC="$tmp/cfg-live"; mkdir -p "$LC/projects/p"
+T3DB="$tmp/t3/statev2.sqlite"; mkdir -p "$tmp/t3"
+python3 -I - "$T3DB" <<'PYT3'
+import datetime, sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+db.executescript("""
+CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, title TEXT NOT NULL,
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL, archived_at TEXT, deleted_at TEXT);
+CREATE TABLE orchestration_v2_projection_runs (run_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL);
+CREATE TABLE orchestration_v2_projection_messages (message_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, role TEXT NOT NULL);
+""")
+now = datetime.datetime.now(datetime.timezone.utc)
+f = lambda h: (now - datetime.timedelta(hours=h)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+rows = [("t-alpha", "chief-alpha", 5, 0.1, None), ("t-zeta", "Zeta lane (chief-zeta)", 4, 0.2, None),
+        ("t-old", "chief-old", 90, 80, None), ("t-arch", "chief-arch", 9, 0.1, f(1)),
+        ("t-work", "build a thing", 3, 0.1, None), ("t-cap", "Chief-kit skip rows", 3, 0.1, None)]
+for tid, title, c, u, arch in rows:
+    db.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?,?,?,?,?,?,NULL)", (tid, "p", title, f(c), f(u), arch))
+db.execute("INSERT INTO orchestration_v2_projection_runs VALUES ('r1','t-alpha'),('r2','t-alpha')")
+db.execute("INSERT INTO orchestration_v2_projection_messages VALUES ('m1','t-alpha','user'),('m2','t-alpha','assistant'),('m3','t-alpha','assistant')")
+db.commit()
+PYT3
+sidl=11754aaa-0000-4000-8000-00000000000d
+{
+    printf '{"type":"custom-title","customTitle":"chief-live","sessionId":"%s"}\n' "$sidl"
+    asst 00:00:00 l1 Bash '{"command":"bash /k/chief-wait.sh"}'
+    peer 00:01:00 "READY 5 $sha GREEN"
+    peer 00:02:00 "FINDING x"
+} > "$LC/projects/p/$sidl.jsonl"
+sidm=11754aaa-0000-4000-8000-00000000000e
+{
+    printf '{"type":"custom-title","customTitle":"a-worker","sessionId":"%s"}\n' "$sidm"
+    asst 00:00:00 w1 Bash '{"command":"ls"}'
+} > "$LC/projects/p/$sidm.jsonl"
+db_sum="$(cksum < "$T3DB")"
+live() { CLAUDE_CONFIG_DIR="$LC" bash "$W" --bucket "$LB" --live-checkpoint --t3-db "$T3DB"; }
+rc=0; live >/dev/null 2>&1 || rc=$?
+check "--live-checkpoint writes chief-load-live.json (exit 0)" "$rc $(test -f "$LB/chief-load-live.json" && echo file || echo none)" "0 file"
+check "the T3 chief threads are the open ones titled chief-* or named by a bucket chief-*.md, never a worker, an archived or a stale thread, or a title that only starts with a capital Chief-" "$(jq -r '[.sessions[] | select(.source=="t3") | .title] | sort | join("|")' "$LB/chief-load-live.json")" "Zeta lane (chief-zeta)|chief-alpha"
+check "a T3 session carries its run and message counts, never a text" "$(jq -c '.sessions[] | select(.title=="chief-alpha") | [.runs, .messages, (keys | index("text"))]' "$LB/chief-load-live.json")" "[2,3,null]"
+check "the Claude chief transcript is listed beside the T3 threads, a transcript of another title is not" "$(jq -r '[.sessions[] | select(.source=="claude") | .title] | join("|")' "$LB/chief-load-live.json")" "chief-live"
+check "the checkpoint's own counts: refused and milestone messages of the Claude session" "$(jq -c '.sessions[] | select(.source=="claude") | [.refused_milestone_msgs, .milestone_msgs]' "$LB/chief-load-live.json")" "[1,2]"
+check "the first checkpoint closes nothing: no chief-load.jsonl row" "$(test -e "$LB/chief-load.jsonl" && echo present || echo absent)" "absent"
+check "the T3 database is read-only: bytes unchanged and no journal or wal beside it" "$(cksum < "$T3DB") $(find "$tmp/t3" -type f | wc -l | tr -d ' ')" "$db_sum 1"
+rc=0; CLAUDE_CONFIG_DIR="$LC" bash "$W" --bucket "$LB" --live-checkpoint --t3-db "$tmp/t3/absent.sqlite" >/dev/null 2>&1 || rc=$?
+check "a missing T3 database leaves the Claude half written, says so, keeps the T3 sessions it last saw and closes none (exit 0, no row)" "$rc $(jq -c '[.t3.available, ([.sessions[] | .source] | unique)]' "$LB/chief-load-live.json") $(test -e "$LB/chief-load.jsonl" && echo present || echo absent)" '0 [false,["claude","t3"]] absent'
+live >/dev/null 2>&1
+python3 -I - "$T3DB" <<'PYT3'
+import sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+db.execute("UPDATE orchestration_v2_projection_threads SET archived_at='2026-12-09T00:00:00.000Z' WHERE thread_id='t-alpha'")
+db.commit()
+PYT3
+python3 -I -c 'import os, sys, time; t = time.time() - 172800; os.utime(sys.argv[1], (t, t))' "$LC/projects/p/$sidl.jsonl"
+rc=0; live >/dev/null 2>&1 || rc=$?
+check "a thread archived since the last checkpoint gets a shift row, a Claude chief gone quiet gets none (chief.sh next owns its row) (exit 0, one row)" "$rc $(wc -l < "$LB/chief-load.jsonl" | tr -d ' ')" "0 1"
+check "the T3 close row is keyed t3:<thread id>@<its last activity>, its transcript fields null, never 0" "$(jq -c 'select(.shift | startswith("t3:t-alpha@")) | [.transcript, .ctx_end, .workers_end, .refused_milestone_msgs, .milestone_msgs]' "$LB/chief-load.jsonl")" '["unavailable",null,null,null,null]'
+check "the closed or quiet sessions are no longer listed" "$(jq -r '[.sessions[] | .title] | join("|")' "$LB/chief-load-live.json")" "Zeta lane (chief-zeta)"
+rc=0; live >/dev/null 2>&1 || rc=$?
+check "a further checkpoint appends nothing (exit 0, still one row)" "$rc $(wc -l < "$LB/chief-load.jsonl" | tr -d ' ')" "0 1"
+python3 -I - "$T3DB" <<'PYT3'
+import datetime, sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+back = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(minutes=5)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+db.execute("UPDATE orchestration_v2_projection_threads SET archived_at=NULL, updated_at=? WHERE thread_id='t-alpha'", (back,))
+db.commit()
+PYT3
+live >/dev/null 2>&1
+python3 -I - "$T3DB" <<'PYT3'
+import sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+db.execute("UPDATE orchestration_v2_projection_threads SET archived_at='2026-12-09T00:00:00.000Z' WHERE thread_id='t-alpha'")
+db.commit()
+PYT3
+rc=0; live >/dev/null 2>&1 || rc=$?
+check "a thread that resumed and closed again gets a second row of its own, hours null as a thread's span is no shift's hours (exit 0, two rows)" "$rc $(jq -r 'select(.shift | startswith("t3:t-alpha@")) | .shift' "$LB/chief-load.jsonl" | sort -u | wc -l | tr -d ' ') $(jq -c 'select(.shift | startswith("t3:t-alpha@")) | .hours' "$LB/chief-load.jsonl" | sort -u | tr '\n' ' ')" "0 2 null "
+LF="$tmp/bucket-fail"; mkdir -p "$LF"; : > "$LF/chief-zeta.md"
+livef() { CLAUDE_CONFIG_DIR="$LC" bash "$W" --bucket "$LF" --live-checkpoint --t3-db "$T3DB"; }
+livef >/dev/null 2>&1
+python3 -I - "$T3DB" <<'PYT3'
+import sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+db.execute("UPDATE orchestration_v2_projection_threads SET archived_at='2026-12-09T00:00:00.000Z' WHERE thread_id='t-zeta'")
+db.commit()
+PYT3
+: > "$tmp/elsewhere2"; ln -s "$tmp/elsewhere2" "$LF/chief-load.jsonl"
+rc=0; livef >/dev/null 2>&1 || rc=$?
+check "a close row that cannot be written exits 1, appends nothing and keeps the session listed" "$rc $(wc -c < "$tmp/elsewhere2" | tr -d ' ') $(jq -r '[.sessions[] | .title] | join("|")' "$LF/chief-load-live.json")" "1 0 Zeta lane (chief-zeta)"
+rm "$LF/chief-load.jsonl"
+rc=0; livef >/dev/null 2>&1 || rc=$?
+check "the next checkpoint writes that close row once and drops the session (exit 0)" "$rc $(wc -l < "$LF/chief-load.jsonl" | tr -d ' ') $(jq -c '.sessions | length' "$LF/chief-load-live.json")" "0 1 0"
+rc=0; livef >/dev/null 2>&1 || rc=$?
+check "and one more checkpoint adds no second one" "$rc $(wc -l < "$LF/chief-load.jsonl" | tr -d ' ')" "0 1"
+if [ -z "$to" ]; then
+    echo "skip - a close row whose write fails releases the record lock: neither timeout nor gtimeout exists on this host"
+else
+LG="$tmp/bucket-full"; mkdir -p "$LG"; : > "$LG/chief-g1.md"; : > "$LG/chief-g2.md"
+python3 -I - "$T3DB" <<'PYT3'
+import datetime, sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+for tid in ("t-g1", "t-g2"):
+    db.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?,?,?,?,?,NULL,NULL)", (tid, "p", "lane " + tid.replace("t-", "chief-"), now, now))
+db.commit()
+PYT3
+liveg() { CLAUDE_CONFIG_DIR="$LC" "$to" 30 bash "$W" --bucket "$LG" --live-checkpoint --t3-db "$T3DB"; }
+liveg >/dev/null 2>&1
+python3 -I - "$T3DB" <<'PYT3'
+import sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+db.execute("UPDATE orchestration_v2_projection_threads SET archived_at='2026-12-09T00:00:00.000Z' WHERE thread_id IN ('t-g1','t-g2')")
+db.commit()
+PYT3
+printf '{"pad":"%s"}\n' "$(head -c 2100 /dev/zero | tr '\0' x)" > "$LG/chief-load.jsonl"
+rc=0; (ulimit -f 2; liveg >/dev/null 2>&1) || rc=$?
+check "a close row whose write fails does not hold the record lock: the next close is tried, both sessions stay listed (exit 1, not a hang)" "$rc $(jq -c '.sessions | length' "$LG/chief-load-live.json")" "1 2"
+fi
+rc=0; bash "$W" --bucket "$LB" --live-checkpoint --shift S-X >/dev/null 2>&1 || rc=$?
+check "--live-checkpoint with a shift argument is a usage error" "$rc" "2"
+
+NP="$tmp/bucket-prefix"; mkdir -p "$NP"
+n=15
+while IFS='|' read -r label body want; do
+    sidp2="11754aaa-0000-4000-8000-0000000000$(printf '%02x' "$n")"; n=$((n+1)); sid=$sidp2
+    {
+        printf '{"type":"custom-title","customTitle":"S-%s","sessionId":"%s"}\n' "$label" "$sid"
+        asst 00:00:00 p1 Bash '{"command":"bash /k/chief-wait.sh"}'
+        peer 00:01:00 "$body"
+    } > "$N/projects/p/$sidp2.jsonl"
+    nw "$sidp2" --bucket "$NP" --shift "S-$label" --next-shift "S-$label-next" --workers-end 1 --rulings 0 --spans-unknown 0
+    check "refused_milestone_msgs of the message [$body] is $want" "$(jq -r --arg s "S-$label" 'select(.shift == $s) | .refused_milestone_msgs' "$NP/chief-load.jsonl")" "$want"
+done <<'ROWS'
+TS|12:30 READY 7188|1
+DASH|- MERGED 7187|1
+EMD|— WRAPPED pr 7|1
+COLON|: CHECKPOINT at 10|1
+TSFIND|12:30 FINDING x|0
+DASHBLK|- BLOCKED y|0
+TSREADYX|12:30 READYX z|0
+ROWS
+
+LN="$tmp/cfg-nextleg"; mkdir -p "$LN/projects/p"; LH="$tmp/bucket-nextleg"; mkdir -p "$LH"
+n=32
+for title in HIMMEL-nextleg-2026-12-10a-roadmap-chief mychiefs Chief-roadmap; do
+    sidn2="11754aaa-0000-4000-8000-0000000000$(printf '%02x' "$n")"; n=$((n+1))
+    {
+        printf '{"type":"custom-title","customTitle":"%s","sessionId":"%s"}\n' "$title" "$sidn2"
+        asst 00:00:00 n1 Bash '{"command":"ls"}'
+    } > "$LN/projects/p/$sidn2.jsonl"
+done
+CLAUDE_CONFIG_DIR="$LN" bash "$W" --bucket "$LH" --live-checkpoint --t3-db "$tmp/t3/absent.sqlite" >/dev/null 2>&1
+check "a Claude chief session named <prefix>-...-chief is listed, a title that only contains or capitalises the word is not" "$(jq -r '[.sessions[] | .title] | join("|")' "$LH/chief-load-live.json")" "HIMMEL-nextleg-2026-12-10a-roadmap-chief"
+
+TDB="$tmp/t3ctx/statev2.sqlite"; mkdir -p "$tmp/t3ctx"
+python3 -I - "$TDB" <<'PYT3'
+import datetime, sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+db.executescript("""
+CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, project_id TEXT, title TEXT, active_provider_thread_id TEXT,
+  created_at TEXT, updated_at TEXT, archived_at TEXT, deleted_at TEXT, payload_json TEXT);
+CREATE TABLE orchestration_v2_projection_provider_threads (provider_thread_id TEXT PRIMARY KEY, provider TEXT, driver TEXT, provider_instance_id TEXT, payload_json TEXT);
+CREATE TABLE orchestration_v2_projection_provider_turns (provider_turn_id TEXT PRIMARY KEY, provider_thread_id TEXT, ordinal INTEGER, payload_json TEXT);
+CREATE TABLE orchestration_v2_projection_runs (run_id TEXT PRIMARY KEY, thread_id TEXT, provider_thread_id TEXT, status TEXT, payload_json TEXT);
+CREATE TABLE orchestration_v2_projection_turn_items (turn_item_id TEXT PRIMARY KEY, run_id TEXT, provider_thread_id TEXT, type TEXT, status TEXT);
+CREATE TABLE orchestration_v2_projection_messages (message_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, role TEXT NOT NULL);
+""")
+now = datetime.datetime.now(datetime.timezone.utc)
+f = lambda h: (now - datetime.timedelta(hours=h)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+for tid, title, pid, driver in (("sc-a", "sub-chief a", "pa", "claudeAgent"), ("ch-x", "chief-x", "px", "claudeAgent"),
+                                ("sc-n", "sub-chief n", "pn", "grok")):
+    db.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?,?,?,?,?,?,NULL,NULL,'{}')", (tid, "p", title, pid, f(9), f(0.1)))
+    db.execute("INSERT INTO orchestration_v2_projection_provider_threads VALUES (?,?,?,NULL,'{}')", (pid, driver, driver))
+db.execute("""INSERT INTO orchestration_v2_projection_provider_turns VALUES ('x1','px',1,'{"tokenUsage":{"usedTokens":99000}}'),
+              ('n1','pn',1,'{"turnTokenUsage":{"usageStatus":"unavailable"}}')""")
+db.commit()
+PYT3
+addturn() {
+    python3 -I -c 'import sqlite3, sys; db = sqlite3.connect(sys.argv[1]); db.execute("INSERT INTO orchestration_v2_projection_provider_turns VALUES (?,?,?,?)", (sys.argv[2] + sys.argv[3], sys.argv[2], int(sys.argv[3]), "{\"tokenUsage\":{\"usedTokens\":%s}}" % sys.argv[4])); db.commit()' "$TDB" "$@"
+}
+TB="$tmp/bucket-t3ctx"; mkdir -p "$TB"; : > "$TB/chief-x.md"
+gs=$(( $(date +%s) - 3600 ))
+turn() { bash "$W" --bucket "$TB" --live-checkpoint --t3-db "$TDB" --thread "$1" --gen "$2" --gen-start "$3" --role subchief --slots 10 --workers "$4" "${@:5}"; }
+sclive="$TB/chief-load-live.sc-a.json"
+addturn pa 1 40000
+check "a per-turn call prints the thread's figure" "$(turn sc-a 1 "$gs" 10 2>/dev/null)" "ctx=40000 known=1 turns=1"
+addturn pa 2 55000; turn sc-a 1 "$gs" 10 >/dev/null 2>&1
+addturn pa 3 70000
+check "the figure rises turn by turn" "$(turn sc-a 1 "$gs" 10 2>/dev/null)" "ctx=70000 known=1 turns=3"
+check "a per-turn call rewrites only that thread's live file: no record row, no bucket-wide or other thread's live file" "$(find "$TB" -mindepth 1 -exec basename {} \; | sort | tr '\n' ' ')" "chief-load-live.sc-a.json chief-x.md "
+check "the live file holds the generation key, its start figure and its peak, never another chief thread's figure" "$(jq -c '[.key, .ctx_start, .ctx_peak, .ctx_end]' "$sclive")" '["t3:sc-a#gen1",40000,70000,70000]'
+rc=0; turn sc-a 1 "$gs" 10 --close >/dev/null 2>&1 || rc=$?
+check "--close appends one row and deletes the live file (exit 0)" "$rc $(wc -l < "$TB/chief-load.jsonl" | tr -d ' ') $(test -e "$sclive" && echo kept || echo gone)" "0 1 gone"
+check "the close row is schema 3, keyed t3:<id>#gen<g>, with every Design 8 field" "$(jq -c '[.schema, .shift, .role, .slots, .gen, .runs, .ctx_start, .ctx_end, .ctx_peak, .context_known, .workers_end, (.workers_mean == 10), .provider, .closed_by]' "$TB/chief-load.jsonl")" '[3,"t3:sc-a#gen1","subchief",10,1,3,40000,70000,70000,1,10,true,"claudeAgent","close"]'
+check "hours run from --gen-start, not the thread's creation 9 hours back" "$(jq -r '.hours >= 0.99 and .hours <= 1.05' "$TB/chief-load.jsonl")" "true"
+check "the started_at of the row is --gen-start" "$(jq -r '.started_at' "$TB/chief-load.jsonl")" "$(date -u -d "@$gs" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || python3 -I -c 'import datetime, sys; print(datetime.datetime.fromtimestamp(int(sys.argv[1]), datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))' "$gs")"
+check "the schema 3 keys come after every schema 2 key" "$(jq -r 'keys_unsorted | (index("refused_milestone_msgs") < index("role")) and (index("role") < index("closed_by"))' "$TB/chief-load.jsonl")" "true"
+rc=0; turn sc-a 1 "$gs" 10 --close >/dev/null 2>&1 || rc=$?
+check "a second --close appends nothing and leaves no live file (exit 0)" "$rc $(wc -l < "$TB/chief-load.jsonl" | tr -d ' ') $(test -e "$sclive" && echo kept || echo gone)" "0 1 gone"
+gs2=$(( $(date +%s) - 3600 ))
+addturn pa 4 20000
+turn sc-a 2 "$gs2" 2 >/dev/null 2>&1
+addturn pa 5 35000
+turn sc-a 2 "$gs2" 8 >/dev/null 2>&1
+jq --argjson g "$gs2" '.last_call = $g + 1200 | .worker_seconds = 2400' "$sclive" > "$tmp/l.json" && mv "$tmp/l.json" "$sclive"
+rc=0; turn sc-a 2 "$gs2" 8 --close >/dev/null 2>&1 || rc=$?
+check "generation 2 of the same thread gets its own row (exit 0, two rows)" "$rc $(jq -r '.shift' "$TB/chief-load.jsonl" | tr '\n' ' ')" "0 t3:sc-a#gen1 t3:sc-a#gen2 "
+check "untimed turns on the same provider count from generation 2's first checkpoint" \
+    "$(jq -c 'select(.gen == 2) | [.ctx_start, .ctx_end, .runs]' "$TB/chief-load.jsonl")" '[20000,35000,2]'
+check "workers_mean is time-weighted: 2 for 20 minutes, then 8 for 40, is 6, not the mean of the ends" "$(jq -r 'select(.gen == 2) | (.workers_mean >= 5.95 and .workers_mean <= 6.05) and .workers_start == 2 and .workers_peak == 8 and .workers_end == 8' "$TB/chief-load.jsonl")" "true"
+check "a provider with no figure prints ctx=- known=0" "$(turn sc-n 1 "$gs" 3 2>/dev/null)" "ctx=- known=0 turns=1"
+turn sc-n 1 "$gs" 3 --close >/dev/null 2>&1
+check "its close row has null context, never 0, and real hours, runs and workers" "$(jq -c 'select(.shift == "t3:sc-n#gen1") | [.context_known, .ctx_start, .ctx_end, .ctx_peak, .runs, (.workers_mean == 3), (.hours > 0.9)]' "$TB/chief-load.jsonl")" '[0,null,null,null,1,true,true]'
+gs3=$(( $(date +%s) - 10800 ))
+addturn pa 6 70000
+turn sc-a 3 "$gs3" 4 >/dev/null 2>&1
+rows_before="$(wc -l < "$TB/chief-load.jsonl" | tr -d ' ')"
+rc=0; bash "$W" --bucket "$TB" --live-checkpoint --t3-db "$TDB" >/dev/null 2>&1 || rc=$?
+check "the bucket-wide checkpoint leaves a fresh per-thread live file alone (exit 0, no row)" "$rc $(test -e "$sclive" && echo kept || echo gone) $(wc -l < "$TB/chief-load.jsonl" | tr -d ' ')" "0 kept $rows_before"
+stale=$(( $(date +%s) - 7300 ))
+jq --argjson t "$stale" '.last_call = $t | .worker_seconds = ($t - .gen_start) * .workers_end' "$sclive" > "$tmp/l.json" && mv "$tmp/l.json" "$sclive"
+rc=0; bash "$W" --bucket "$TB" --live-checkpoint --t3-db "$TDB" >/dev/null 2>&1 || rc=$?
+check "the bucket-wide checkpoint closes a per-thread live file 2 hours stale, closed_by pulse, ended at its last call (exit 0)" "$rc $(test -e "$sclive" && echo kept || echo gone) $(jq -c 'select(.shift == "t3:sc-a#gen3") | [.closed_by, (.hours > 0.9 and .hours < 1.0)]' "$TB/chief-load.jsonl")" '0 gone ["pulse",true]'
+check "the bucket-wide checkpoint still writes its own live file" "$(test -f "$TB/chief-load-live.json" && echo file || echo none)" "file"
+addturn pa 7 60000
+sqlite3 "$TDB" "UPDATE orchestration_v2_projection_provider_turns
+    SET payload_json = json_set(payload_json, '$.startedAt', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    WHERE provider_turn_id = 'pa7';"
+check "a timestamped turn resumes the pulse-closed generation after an untimed turn" "$(turn sc-a 3 "$gs3" 2 2>/dev/null)" "ctx=60000 known=1 turns=2"
+rc=0
+turn sc-a 3 "$gs3" 2 --close >/dev/null 2>&1 || rc=$?
+turn sc-a 3 "$gs3" 2 --close >/dev/null 2>&1 || rc=$?
+check "the resumed close and retry succeed and leave no live file" "$rc $(test -e "$sclive" && echo kept || echo gone)" "0 gone"
+check "a resumed close and retry preserve the earlier peak and all turns exactly once" \
+    "$(jq -sc '[.[] | select(.gen == 3) | [.closed_by, .runs, .ctx_start, .ctx_end, .ctx_peak, .workers_start, .workers_end]]' "$TB/chief-load.jsonl")" \
+    '[["pulse",1,70000,70000,70000,4,4],["close",2,70000,60000,70000,4,2]]'
+check "the last worker count carries through the idle interval" \
+    "$(jq -r 'select(.gen == 3 and .closed_by == "close") | .workers_mean > 3.99 and .workers_mean <= 4' "$TB/chief-load.jsonl")" "true"
+check "the report counts only the resumed close for generation 3" \
+    "$(python3 "$HERE/chief-load-report.py" "$TB" | grep '^shift t3:sc-a#gen3' | awk '{print $10}')" "60000"
+sqlite3 "$TDB" "UPDATE orchestration_v2_projection_provider_turns
+    SET payload_json = json_set(payload_json, '$.startedAt', datetime($gs - 1, 'unixepoch'))
+    WHERE provider_thread_id = 'px';"
+check "a new generation with no turns does not inherit context" "$(turn ch-x 2 "$gs" 2 2>/dev/null)" "ctx=- known=0 turns=0"
+addturn px 2 22000
+addturn px 3 33000
+sqlite3 "$TDB" "UPDATE orchestration_v2_projection_provider_turns
+    SET payload_json = json_set(payload_json, '$.startedAt', strftime('%Y-%m-%dT%H:%M:%fZ', $gs + ordinal - 2, 'unixepoch'))
+    WHERE provider_thread_id = 'px' AND ordinal >= 2;"
+turn ch-x 2 "$gs" 2 --close >/dev/null 2>&1
+check "the generation includes the turn at its start and later turns, even between checkpoints" \
+    "$(jq -c 'select(.shift == "t3:ch-x#gen2") | [.ctx_start, .ctx_end, .runs]' "$TB/chief-load.jsonl")" '[22000,33000,2]'
+rc=0; turn sc-a 4 "$(( $(date +%s) + 3600 ))" 2 >/dev/null 2>&1 || rc=$?
+check "a future generation start is rejected without creating live state" "$rc $(test -e "$sclive" && echo kept || echo gone)" "2 gone"
+for bad in "--workers 3" "--close" "--thread sc-a --gen 1 --gen-start $gs --role boss --slots 1 --workers 1" \
+           "--thread sc-a --gen-start $gs --role chief --slots 1 --workers 1" "--thread a/b --gen 1 --gen-start $gs --role chief --slots 1 --workers 1" \
+           "--thread sc-a --gen 1 --gen-start $gs --role chief --slots 1 --workers 1 --workers-end 2"; do
+    rc=0; read -r -a bad_args <<< "$bad"; bash "$W" --bucket "$TB" --live-checkpoint --t3-db "$TDB" "${bad_args[@]}" >/dev/null 2>&1 || rc=$?
+    check "--live-checkpoint $bad is a usage error" "$rc" "2"
+done
+rc=0; bash "$W" --bucket "$TB" --shift S-1 --next-shift S-2 --workers-end 1 --rulings 0 --spans-unknown 0 --thread sc-a >/dev/null 2>&1 || rc=$?
+check "--thread outside --live-checkpoint is a usage error" "$rc" "2"
 
 check "every live writer call of the new fixtures exits 0" "${bad_writes# }" ""
 writers="$(git -C "$REPO_REAL" grep -l -F 'chief-load.jsonl' -- scripts marketplace ':!*.md' ':!*/test-*.sh' | sort | tr '\n' ' ')"

@@ -1,34 +1,7 @@
 #!/usr/bin/env bash
-# auto-action.sh <op> <arg> <time>. Privileged remote auto-action executor (B2).
-#
-# The TRUSTED Telegram bridge invokes this DIRECTLY (argv array) after parsing a
-# structured `/arm` command; the spawned `claude` agent is never in the trust path.
-# This script owns the privileged half: resolve a ticket|path to a resume handover,
-# then shell arm-resume.sh. It runs in the real himmel shell environment (.env,
-# handover-path.sh, py-armor), "inherit the system".
-#
-# Exit-code namespace (kept DISTINCT from arm-resume's own rc space so a dedup/
-# already-armed result doesn't collide with a resolution failure):
-#   0  armed
-#   1  bad input (missing args / bad time)
-#   2  unknown op (closed op allow-list, defense-in-depth)
-#   3  no resume handover / bad path / path outside handover_root
-#   4  ambiguous (>1 genuine handover, never silently pick)
-#   5  already armed (arm-resume dedup rc=3)
-#   6  arm-resume failed (any other non-zero)
-#
-# merge-public is a SEPARATE flow below the op allow-list check:
-# it does NOT share arm-resume's rc space above. This script instead RELAYS
-# merge-public-on-green.sh's own exit code verbatim (0 merged / 1 bad usage /
-# 10-19 refusal codes; see that script's header) after validating PR/SHA shape
-# here (bad shape -> 1, reusing arm-resume's "bad input" code since the two
-# ops' rc spaces never co-occur within one invocation).
-#
-# Args ALWAYS land as the VALUE of `arm-resume --handover`, never a bare positional
-# (so a path like `--force` can't be misread as a flag). Test seams:
-# AUTO_ACTION_ARM_CMD overrides the arm command (default the real arm-resume.sh);
-# AUTO_ACTION_MERGE_PUBLIC_CMD overrides the merge command (default the real
-# merge-public-on-green.sh).
+# auto-action.sh <op> <arg> <time>. Privileged remote auto-action executor (B2): the trusted bridge invokes it directly after parsing a structured `/arm` command; the spawned claude agent is never in the trust path.
+# Resolves a ticket|path to a resume handover and shells arm-resume.sh. Exit: 0 armed, 1 bad input, 2 unknown op, 3 no handover or path outside handover_root, 4 ambiguous, 5 already armed, 6 arm-resume failed.
+# merge-public is a separate flow that relays merge-public-on-green.sh's own exit code (0 merged / 1 bad usage / 10-19 refusals). Seams: AUTO_ACTION_ARM_CMD, AUTO_ACTION_MERGE_PUBLIC_CMD.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -42,34 +15,20 @@ if [ -z "$OP" ] || [ -z "$ARG" ] || [ -z "$TIME" ]; then
     exit 1
 fi
 
-# Closed op allow-list (defense-in-depth vs the bridge parse layer).
 case "$OP" in
     arm-resume|merge-public|launch-bypass-worker|cr-grant-delta) ;;
     station-status|revert-main|repin-hooks|launch-worker|cr-reset|close-wrapped|relaunch-chief|restart-bridge|allow-rule)
-        # Break-glass ops: one executor owns them and their rc space.
-        # The bot token and own-poller flag stay out of every child it starts.
         TELEGRAM_BOT_TOKEN="" TELEGRAM_OWN_POLLER="" bash "$SCRIPT_DIR/break-glass.sh" "$OP" "$ARG" "$TIME"
         exit $?
         ;;
     *) echo "ERR auto-action: unknown op: $OP" >&2; exit 2 ;;
 esac
 
-# merge-public: ARG carries the PR number, TIME carries the
-# operator-approved head SHA. The `<op> <arg> <time>` shape is reused
-# verbatim from arm-resume (see router.ts's MERGEPUB comment for why). Branch
-# out to the merge chokepoint BEFORE any arm-resume-specific validation below:
-# the HH:MM/smart/auto time check would reject a SHA outright, and a merge
-# needs no handover_root resolution at all.
 if [ "$OP" = "merge-public" ]; then
     PR="$ARG"; SHA="$TIME"
     case "$PR" in
         ''|*[!0-9]*) echo "ERR auto-action: bad PR number: '$PR'" >&2; exit 1 ;;
     esac
-    # 12-hex floor (was 7): a 7-hex prefix is 28 bits and grindable by an agent
-    # that can push public fix-commits. Anchored
-    # `case`, NOT `grep -Eq '^…$'`, which passes if ANY line of a multi-line
-    # value matches (audit-log line-injection vector). case matches the WHOLE
-    # string, so an embedded newline lands a non-hex char and is rejected.
     case "$SHA" in
         *[!0-9a-f]*) echo "ERR auto-action: bad SHA (non-hex or multi-line): '$SHA'" >&2; exit 1 ;;
     esac
@@ -78,18 +37,6 @@ if [ "$OP" = "merge-public" ]; then
         exit 1
     fi
     MERGE_CMD="${AUTO_ACTION_MERGE_PUBLIC_CMD:-bash $SCRIPT_DIR/../merge-public-on-green.sh}"
-    # Strip the bot token (+ TELEGRAM_OWN_POLLER) from the child env, same as
-    # the arm-resume path below. This chokepoint doesn't need them either.
-    # DELIBERATELY do NOT strip CLAUDECODE: it MUST
-    # propagate to the chokepoint's gate 0. This script is itself reachable by an
-    # agent (through the classifier, since the broad
-    # `Bash(bash scripts/*)` allow-rule is gone), so the ONLY thing
-    # stopping an agent from laundering `auto-action.sh merge-public …` into a real
-    # merge is CLAUDECODE reaching gate 0 and self-refusing there. The legitimate
-    # bridge runs WITHOUT CLAUDECODE (it is not a Claude session), so it is
-    # unaffected; a bridge accidentally launched inside a Claude session correctly
-    # fails closed rather than merging. Unsetting it here would open that bypass.
-    # MERGE_CMD is an intentional command+args split, word-splitting wanted.
     # shellcheck disable=SC2086
     out=$(TELEGRAM_BOT_TOKEN="" TELEGRAM_OWN_POLLER="" $MERGE_CMD "$PR" "$SHA" 2>&1)
     rc=$?
@@ -97,15 +44,11 @@ if [ "$OP" = "merge-public" ]; then
     exit "$rc"
 fi
 
-# A Telegram line never authorizes a hook-bypass launch, even when explicitly
-# enabled and invoked without an agent marker.
 if [ "$OP" = "launch-bypass-worker" ]; then
     echo "ERR auto-action: Telegram hook-bypass launch refused; start hook workers at the station" >&2
     exit 19
 fi
 
-# Operator-only post-cap fix grant. Never reset the full-round counter or
-# consumed judge verdicts; the next review-round reads this .head + absent .delta.
 if [ "$OP" = "cr-grant-delta" ]; then
     case "$ARG" in ''|*[!0-9]*) echo "ERR auto-action: bad PR number" >&2; exit 1 ;; esac
     case "$TIME" in ''|*[!0-9a-f]*) echo "ERR auto-action: bad reviewed SHA" >&2; exit 1 ;; esac
@@ -121,7 +64,13 @@ if [ "$OP" = "cr-grant-delta" ]; then
     git check-ref-format --branch "$BRANCH" >/dev/null 2>&1 || exit 1
     case "$PR_HEAD" in ''|*[!0-9a-f]*) exit 13 ;; esac
     [ "${#PR_HEAD}" -eq 40 ] || exit 13
-    if [ "$TIME" = "$PR_HEAD" ] || ! git merge-base --is-ancestor "$TIME" "$PR_HEAD" 2>/dev/null; then
+    if [ "$TIME" = "$PR_HEAD" ]; then
+        LOCAL_TIP=$(git rev-parse --verify -q "refs/heads/$BRANCH^{commit}" 2>/dev/null) || LOCAL_TIP=""
+        if [ -z "$LOCAL_TIP" ] || [ "$LOCAL_TIP" = "$TIME" ] || ! git merge-base --is-ancestor "$TIME" "$LOCAL_TIP" 2>/dev/null; then
+            echo "ERR auto-action: reviewed SHA is the PR head and no unpushed local tip of $BRANCH descends from it" >&2
+            exit 15
+        fi
+    elif ! git merge-base --is-ancestor "$TIME" "$PR_HEAD" 2>/dev/null; then
         echo "ERR auto-action: reviewed SHA is not a prior ancestor of the PR head" >&2
         exit 15
     fi
@@ -138,7 +87,6 @@ if [ "$OP" = "cr-grant-delta" ]; then
         SHARED_BRANCH_LOCK_NS=himmel-cr-review-round bash "$LOCK_LIB" release-if-owner . "$BRANCH" "$LOCK_OWNER" >/dev/null 2>&1
     }
     trap release_grant_lock EXIT
-    # Validate under the same lock as review-round, not before a waiting acquire.
     for SUFFIX in round head delta; do
         FILE="$STATE.$SUFFIX"
         if [ -e "$FILE" ] || [ -L "$FILE" ]; then
@@ -148,9 +96,6 @@ if [ "$OP" = "cr-grant-delta" ]; then
             exit 3
         fi
     done
-    # Same branch/head/model and finding identity semantics as review-round's
-    # ledger_query; here only a FIXED, never deferred/disproved, critic finding
-    # authorizes the operator's narrower grant. An avail row is also required.
     if ! node - "$COMMON/cr-critic-scores.jsonl" "$BRANCH" "$TIME" "$STATE.delta" <<'NODE'
 const fs = require("fs");
 const [file, branch, head, deltaFile] = process.argv.slice(2);
@@ -190,7 +135,6 @@ NODE
         echo "ERR auto-action: no critic-reviewed head with a fixed finding on this branch" >&2
         exit 4
     fi
-    # Re-query under the counter lock: do not mutate against an outdated PR head.
     FRESH=$(gh pr view "$ARG" --json headRefOid,headRefName,isCrossRepository 2>/dev/null) || exit 13
     [ "$FRESH" = "$PR_JSON" ] || { echo "ERR auto-action: PR head moved" >&2; exit 15; }
     STAMP="$(date +%Y%m%dT%H%M%S).$$"
@@ -210,9 +154,6 @@ NODE
     exit 0
 fi
 
-# --- arm-resume path (below) ---
-# Validate time FIRST (identical regex to arm-resume's HH:MM, so the early reject
-# can't diverge from the real validator).
 case "$TIME" in
     smart|auto) ;;
     *)
@@ -223,11 +164,8 @@ case "$TIME" in
         ;;
 esac
 
-# Handover_root reads only the live env; feed it the .env HANDOVER_DIR first.
 # shellcheck disable=SC1091
 if . "$SCRIPT_DIR/../lib/load-dotenv.sh" 2>/dev/null; then load_dotenv HANDOVER_DIR 2>/dev/null || true; fi
-# Resolve the handover root via the shared resolver (subtree hard rule: never
-# hardcode ./handovers/, source handover-path.sh + call handover_root).
 # shellcheck source=../lib/handover-path.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/../lib/handover-path.sh"
@@ -239,9 +177,6 @@ ROOT=$(canon_path "$ROOT" 2>/dev/null) || ROOT=$(cd "$ROOT" && pwd)
 
 RESOLVED=""
 if printf '%s' "$ARG" | grep -Eq '^[A-Z][A-Z0-9]+-[0-9]+$'; then
-    # Ticket: case-insensitive match (files are lowercase, the arg is upper),
-    # EXCLUDE anything under a specs/ path (design/plan docs are not resume
-    # targets), then PREFER files carrying `type: handover` frontmatter.
     _matches=()
     while IFS= read -r _f; do
         [ -n "$_f" ] && _matches+=("$_f")
@@ -259,7 +194,6 @@ if printf '%s' "$ARG" | grep -Eq '^[A-Z][A-Z0-9]+-[0-9]+$'; then
     _pool=("${_matches[@]}")
     [ "${#_preferred[@]}" -gt 0 ] && _pool=("${_preferred[@]}")
     if [ "${#_pool[@]}" -gt 1 ]; then
-        # Never silently pick among genuine handovers, list basenames and refuse.
         _list=""
         for _f in "${_pool[@]}"; do _list="${_list:+$_list, }$(basename "$_f")"; done
         echo "$_list" >&2
@@ -267,10 +201,6 @@ if printf '%s' "$ARG" | grep -Eq '^[A-Z][A-Z0-9]+-[0-9]+$'; then
     fi
     RESOLVED="${_pool[0]}"
 else
-    # Path: must exist AND canonicalize UNDER handover_root (containment, fix I3,
-    # blocks /etc/passwd and ../../x, which arm-resume would otherwise read
-    # resume_cwd/resume_worktree frontmatter from). Fail closed if realpath is
-    # unavailable (can't verify containment).
     if [ ! -e "$ARG" ]; then
         echo "ERR auto-action: path not found: $ARG" >&2
         exit 3
@@ -285,23 +215,13 @@ else
     esac
 fi
 
-# Machine-readable line the bridge parses for the audit + reply.
 echo "resolved=$(basename "$RESOLVED")"
 
-# Invoke arm-resume.sh with the resolved handover as the --handover VALUE. Strip the
-# bot token (and TELEGRAM_OWN_POLLER) from the child env (M3, arm doesn't need them).
-# Default per-handover dedup; no --force, no --dedup-any (remote arms can't force/clobber).
-# An explicit HH:MM rides --long-gap, a HUMAN typing a far time on
-# Telegram IS the explicit choice the long-gap guard exists to force (the guard
-# targets the ORCHESTRATOR silently defaulting to a far park, not a typed one).
-# smart/auto are system-computed sentinels the guard exempts by design, so they
-# keep the bare call shape.
 ARM_CMD="${AUTO_ACTION_ARM_CMD:-bash $SCRIPT_DIR/../handover/arm-resume.sh}"
 case "$TIME" in
     smart|auto) ARM_LONG_GAP="" ;;
     *)          ARM_LONG_GAP="--long-gap" ;;
 esac
-# ARM_CMD / ARM_LONG_GAP are an intentional command+args split, word-splitting wanted.
 # shellcheck disable=SC2086
 out=$(TELEGRAM_BOT_TOKEN="" TELEGRAM_OWN_POLLER="" $ARM_CMD --handover "$RESOLVED" --time "$TIME" $ARM_LONG_GAP 2>&1)
 arm_rc=$?
@@ -309,8 +229,6 @@ arm_rc=$?
 case "$arm_rc" in
     0) exit 0 ;;
     3) echo "ERR auto-action: already armed for $(basename "$RESOLVED")" >&2; exit 5 ;;
-    # rc=9 should not occur once --long-gap rides along on the HH:MM branch above,
-    # but keep the honest text if it ever does (mapped to the generic failure exit).
     9) echo "ERR auto-action: arm-resume refused the long gap (rc=9): $(printf '%s' "$out" | tail -1)" >&2; exit 6 ;;
     *) echo "ERR auto-action: arm-resume failed (rc=$arm_rc): $(printf '%s' "$out" | tail -1)" >&2; exit 6 ;;
 esac

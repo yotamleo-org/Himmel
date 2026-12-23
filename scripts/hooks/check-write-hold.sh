@@ -25,19 +25,20 @@ set -uo pipefail
 
 [ "${HIMMEL_CONSOLE_LEG:-0}" = "1" ] || exit 0
 
-exec 3>&2 2>/dev/null  # a crash stays silent; what this hook means to say goes to fd 3
+exec 3>&2 2>/dev/null
 scratch=""
 denied=0
-trap '[ -z "$scratch" ] || rm -f "$scratch"; [ "$denied" != 1 ] || exit 2; exit 0' EXIT  # exit 2 only from deny: a syntax error also exits 2
+trap '[ -z "$scratch" ] || rm -f "$scratch"; [ "$denied" != 1 ] || exit 2; exit 0' EXIT
 
 [ "${WRITE_HOLD_OK:-0}" != "1" ] || exit 0
 KEY="${HIMMEL_HOLD_KEY:-}"
 DOC="${HIMMEL_HOLD_DOC:-}"
 [ -n "$KEY" ] && [ -n "$DOC" ] || exit 0
 case "$DOC" in /*) ;; *) exit 0 ;; esac
-LC_ALL=C  # bytes: a name's length and every escape below are byte-wise, as holds.py measures them
+LC_ALL=C
 [[ "$KEY" =~ ^[A-Za-z][A-Za-z0-9]*-[0-9]+$ ]] || exit 0
 
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "check-write-hold.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 command -v jq >/dev/null 2>&1 || exit 0
 payload=$(jq -r '(.tool_input.file_path // .tool_input.notebook_path // "") as $p
     | if ($p | type) != "string" or ($p | test("\n")) then "" else $p end, (.cwd // "")' 2>/dev/null) || exit 0
@@ -57,7 +58,7 @@ ROOT="$HOME/.himmel/state/holds"
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_PREFIX \
     GIT_IMPLICIT_WORK_TREE GIT_GRAFT_FILE GIT_REPLACE_REF_BASE GIT_SHALLOW_FILE GIT_CONFIG GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
 
-deny() {  # deny <text>: the structured decision plus stderr, exit 2
+deny() {
     local reason
     reason=$(printf '%s' "$1" | jq -Rs . 2>/dev/null) || reason='"write-hold: this file is held by another worker"' # swallow-ok: the deny still names the refusal, stderr carries the full text
     printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":%s}}\n' "$reason"
@@ -66,7 +67,7 @@ deny() {  # deny <text>: the structured decision plus stderr, exit 2
     exit 2
 }
 
-holds_real() {  # the hook's own primary checkout's holds.py, shell-quoted: a chief pastes it, and a worktree's copy is its worker's to edit
+holds_real() {
     local home real
     home=$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || home=""  # swallow-ok: no git answer falls back to the hook's sibling below
     real="${home%/.git}/scripts/handover/chief-kit/holds.py"
@@ -74,20 +75,20 @@ holds_real() {  # the hook's own primary checkout's holds.py, shell-quoted: a ch
     printf '%q' "$real"
 }
 
-clean() { local s=${1//$'\t'/ }; s=${s//$'\r'/ }; printf '%s' "${s//$'\n'/ }"; }  # as holds.py clean does
+clean() { local s=${1//$'\t'/ }; s=${s//$'\r'/ }; printf '%s' "${s//$'\n'/ }"; }
 
-event() {  # event <event> <path> <holder>: one events.log line, as holds.py log_event writes it
-    mkdir -p "$ROOT" && printf '%s\t%s\t%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" "$(clean "$2")" "$KEY" "$3" >> "$ROOT/events.log"
+event() {
+    mkdir -p "$ROOT" && printf '%s\t%s\t%s\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" "$(clean "$2")" "$KEY" "$3${4:+$'\t'$4}" >> "$ROOT/events.log"
 }
 
-warn_once() {  # the register itself is the fault: one line per session, keyed by the worker
+warn_once() {
     local marker="${TMPDIR:-/tmp}/himmel-hold-warned-$KEY"
     [ ! -e "$marker" ] || return 0
     : > "$marker"
     printf 'check-write-hold: cannot write the holds register at %s; this write passes unheld\n' "$ROOT" >&3
 }
 
-bounded() {  # bounded <seconds> <stdout file> <stderr file> <command...>: its rc, or 124 once the bound fires
+bounded() {
     local ticks=$(($1 * 10)) out=$2 err=$3 pid
     shift 3
     "$@" > "$out" 2> "$err" < /dev/null &
@@ -104,8 +105,6 @@ bounded() {  # bounded <seconds> <stdout file> <stderr file> <command...>: its r
     wait "$pid"
 }
 
-# Physical spelling of the path, with no realpath fork: cd -P each directory that exists; what does not exist yet stays
-# as text, and a ".." there pops that text. A symlinked last component is followed by readlink, a few hops at most.
 case "$path" in /*) ;; *) path="${cwd:-$PWD}/$path" ;; esac
 hops=0
 last=""
@@ -130,7 +129,7 @@ while :; do
             *)
                 if [ -z "$rest" ]; then
                     last=$part
-                elif [ -z "$missing" ] && cd -P "./$part" 2>/dev/null; then  # ./ so no CDPATH, and no dash option or OLDPWD
+                elif [ -z "$missing" ] && cd -P "./$part" 2>/dev/null; then
                     :
                 else
                     missing="${missing:+$missing/}$part"
@@ -138,7 +137,7 @@ while :; do
                 ;;
         esac
     done
-    [ -n "$last" ] || exit 0  # the path ended on a directory spelling: a tree never holds
+    [ -n "$last" ] || exit 0
     [ -z "$missing" ] && [ -L "./$last" ] || break
     hops=$((hops + 1))
     [ "$hops" -le 8 ] || exit 0
@@ -160,7 +159,6 @@ case "$target/" in
         ;;
 esac
 
-# One repo identity, however the worker reached the file: git-common-dir minus /.git, as holds.py primary_of derives it.
 ids=$(git rev-parse --path-format=absolute --show-toplevel --git-common-dir 2>/dev/null) || exit 0 # swallow-ok: outside a repo or git fault, the hook fails open by design
 top=${ids%%$'\n'*}
 common=${ids#*$'\n'}
@@ -182,13 +180,18 @@ slug=${slug//\//%2F}
 name=${rel//\%/%25}
 name=${name//\//%2F}
 dir="$ROOT/$slug"
-row="$dir/$name"
+base="$dir/$name"
+tag=""
+if [ "$top" != "$primary" ]; then
+    tree=$(printf '%s' "$top" | git -C / hash-object --stdin) && tag="%T${tree:0:12}"
+fi
+[ "$((${#name} + ${#tag}))" -le 255 ] || tag=""
+row="$base$tag"
 
 if [ "${#name}" -gt 255 ]; then
     event fault "$rel" 'path name over 255 bytes'
     exit 0
 fi
-# A row by this name would read as a grant sibling of another path, a false grant: holds.py claim_one refuses it too.
 if [[ "$name" =~ \.grant\.[A-Za-z][A-Za-z0-9]*-[0-9]+$ ]]; then
     event fault "$rel" 'path name looks like a grant sibling'
     exit 0
@@ -202,23 +205,34 @@ free_route=""
 free_deny() {
     case "$1" in
         chief)
-            deny "$rel is a trust path outside your brief Writes, held by no one: a trust path needs a grant before your first write. Keep working on other files. This deny is logged: your chief sees it on its tick (hreg=) and can stamp a grant with: python3 -I $(holds_real) grant --key $KEY --repo $q_repo --chief-doc CHIEF_DOC $q_rel . Otherwise the operator launches with WRITE_HOLD_OK=1"
+            deny "$rel is a trust path outside your brief Writes, held by $holder: a trust path needs a grant before your first write. Keep working on other files. This deny is logged: your chief sees it on its tick (hreg=) and can stamp a grant with: python3 -I $(holds_real) grant --key $KEY --repo $q_repo --chief-doc CHIEF_DOC $q_rel . Otherwise the operator launches with WRITE_HOLD_OK=1"
             ;;
         operator)
-            deny "$rel is a settings or CI-workflow path outside your brief Writes, held by no one. Keep working on other files. This deny is logged: your chief sees it on its tick (hreg=), and only the operator grants it, in a real terminal. Otherwise the operator launches with WRITE_HOLD_OK=1"
+            deny "$rel is a settings or CI-workflow path outside your brief Writes, held by $holder. Keep working on other files. This deny is logged: your chief sees it on its tick (hreg=), and only the operator grants it, in a real terminal. Otherwise the operator launches with WRITE_HOLD_OK=1"
             ;;
     esac
 }
 
-if [ ! -e "$row" ]; then
-    if [ ! -e "$row.grant.$KEY" ] && [ -n "$free_route" ] && scratch=$(mktemp "${TMPDIR:-/tmp}/himmel-hold.XXXXXX"); then
+seeded=""
+[ "$row" = "$base" ] || IFS= read -r seeded < "$base" || seeded=""
+[[ "$seeded" != "$KEY"$'\t'* ]] || free_route=""
+
+holder="no one"
+[ -z "${seeded:-}" ] || [[ "$seeded" == "$KEY"$'\t'* ]] || holder="no one in this worktree (${seeded%%$'\t'*} holds it in the primary register)"
+
+any_tree=""
+claim_row=$'^[^\t]+\t[^\t]*\t[^\t]*\tclaim\t'
+[[ "$seeded" == "$KEY"$'\t'* ]] || [ -e "$base.grant.$KEY" ] || [[ ! "$seeded" =~ $claim_row ]] || any_tree=1
+
+if [ ! -e "$row" ] && [ -z "$any_tree" ]; then
+    if [ ! -e "$base.grant.$KEY" ] && [ -n "$free_route" ] && scratch=$(mktemp "${TMPDIR:-$HOME}/himmel-hold.XXXXXX"); then
         route=any
         if bounded 2 "$scratch" /dev/null python3 -I "$HOLDS" grant-route --repo "$primary" -- "$rel"; then
             IFS= read -r route < "$scratch" || route=any
         fi
         case "$route" in
             chief|operator)
-                event deny "$rel" nobody
+                event deny "$rel" nobody "$tag"
                 free_deny "$route"
                 ;;
         esac
@@ -237,20 +251,19 @@ if [ ! -e "$row" ]; then
         warn_once
         exit 0
     fi
-    # a rival linked it between the test and the ln: answer as for any contested row
 fi
 
 held=""
 if IFS= read -r held < "$row"; then
     case "$held" in "$KEY"$'\t'*) exit 0 ;; esac
 fi
-[ ! -e "$row.grant.$KEY" ] || exit 0
+[ ! -e "$base.grant.$KEY" ] || exit 0
 
 if [ -z "$scratch" ] && ! scratch=$(mktemp "${TMPDIR:-/tmp}/himmel-hold.XXXXXX"); then
     event fault "$rel" 'mktemp failed'
     exit 0
 fi
-bounded 10 /dev/null "$scratch" python3 -I "$HOLDS" claim --key "$KEY" --label "${HIMMEL_HOLD_LABEL:-}" --doc "$DOC" --repo "$primary" --source claim ${free_route:+"$free_route"} -- "$rel"
+bounded 10 /dev/null "$scratch" python3 -I "$HOLDS" claim --key "$KEY" --label "${HIMMEL_HOLD_LABEL:-}" --doc "$DOC" --repo "$primary" --tree "$top" --source claim ${free_route:+"$free_route"} -- "$rel"
 rc=$?
 if [ "$rc" -eq 124 ]; then
     event fault "$rel" 'holds.py over the bound'
@@ -275,8 +288,8 @@ if [ "$refused" != 1 ]; then
     exit 0
 fi
 
-# A positive answer. holds.py already logged the deny event; re-read the row, which a takeover race may have changed.
 IFS= read -r now < "$row" && held=$now
+[ -n "$held" ] || held=$seeded
 h_key=${held%%$'\t'*}
 h_rest=${held#*$'\t'}
 h_label=${h_rest%%$'\t'*}

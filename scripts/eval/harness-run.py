@@ -73,7 +73,6 @@ def parse(argv):
         return None
     if deadline is None or not cmd:
         return None
-    # nan / inf would silently disable the deadline.
     if not (math.isfinite(deadline) and math.isfinite(kill_after)):
         return None
     if deadline <= 0 or kill_after < 0:
@@ -91,8 +90,7 @@ def descendants(root):
             with open("/proc/%s/stat" % name) as f:
                 text = f.read()
         except OSError:
-            continue  # exited between listdir and open
-        # `pid (comm) state ppid ...` -- comm may hold spaces or parens.
+            continue
         fields = text[text.rfind(")") + 2 :].split()
         if fields[0] != "Z":
             kids.setdefault(int(fields[1]), []).append(int(name))
@@ -153,11 +151,9 @@ def wait_child(child, timeout):
     subreaper while it waits; otherwise each one stays a zombie (holding a pid)
     until the final sweep. Raises subprocess.TimeoutExpired like child.wait."""
     end = time.monotonic() + timeout
-    # A pidfd turns the child's own exit into an immediate wakeup; orphans are
-    # still reaped on the 50 ms cadence. Without pidfd_open it is a plain poll.
     try:
         pidfd = os.pidfd_open(child.pid)
-        poller = select.poll()  # poll, not select: no FD_SETSIZE ceiling
+        poller = select.poll()
         poller.register(pidfd, select.POLLIN)
     except (AttributeError, OSError):
         pidfd = None
@@ -170,8 +166,6 @@ def wait_child(child, timeout):
             if pid == child.pid:
                 child.returncode = os.waitstatus_to_exitcode(status)
                 break
-            # Checked on every poll: a steady stream of exiting orphans must
-            # not starve the deadline.
             remaining = end - time.monotonic()
             if remaining <= 0:
                 raise subprocess.TimeoutExpired(child.args, timeout)
@@ -240,8 +234,6 @@ def main(argv):
         rc = 127
     finally:
         ignore_signals()
-        # Sweep even when Popen never returned a child: a signal can land after
-        # the fork, and the /proc walk finds that child without its pid.
         left = sweep(box[0].pid if box else None)
     if left:
         print("harness-run: %d descendant(s) survived SIGKILL: %s"

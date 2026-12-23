@@ -35,8 +35,6 @@ export const defaults = (env = process.env) => ({
   windowH: num(env.CLOUD_LIVENESS_WINDOW_H, 48),
 });
 
-// TSV rows: `<local ISO time>\t<ticket>\t<session id>\t<launch line>`. The latest row per
-// ticket wins (a relaunch supersedes), and only rows inside the window are live.
 export function parseSessions(text) {
   const byTicket = new Map();
   for (const line of text.split('\n')) {
@@ -54,10 +52,7 @@ const slugOf = (key) => key.toLowerCase();
 const literal = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const DONE = /^\s*CLOUD-(DONE|BLOCKED)\b/;
 
-// Which PRs are this session's: the brief's `cloud-pilot: <KEY>` body line, a CLOUD-DONE /
-// CLOUD-BLOCKED comment carrying the session id, or a claude/ branch named for the ticket.
 function attributed(pr, s) {
-  // A PR created before this session launched belongs to an earlier launch of the ticket.
   const made = Date.parse(pr.createdAt ?? '');
   if (!Number.isNaN(made) && made < s.launched) return false;
   const body = pr.body ?? '';
@@ -66,8 +61,6 @@ function attributed(pr, s) {
   return /^claude\//.test(pr.headRefName ?? '') && new RegExp(`${literal(slugOf(s.ticket))}(?!\\d)`, 'i').test(pr.headRefName);
 }
 
-// evaluate({sessions, prs, heads, legDocs, now, cfg}) -> [{ticket, session, launched, state, stall, pr?, detail}]
-// prs = gh pr list rows; heads = branch names (null when unreadable); legDocs = [{wrapped, text}].
 export function evaluate({ sessions, prs, heads, legDocs = [], now, cfg = defaults() }) {
   const out = [];
   for (const s of sessions) {
@@ -110,9 +103,6 @@ export const summarize = (states) => {
   return stalled.length ? `STALL:${stalled.join(',')}` : 'ok';
 };
 
-// ---- I/O ----
-// Live worker docs: the bucket's `<TICKET>-...md` files touched inside the window whose last
-// `- ` bullet is not WRAPPED (the same "last bullet decides" rule the tick's tails= uses).
 function readLegDocs(bucket, sinceMs) {
   const out = [];
   for (const name of readdirSync(bucket)) {
@@ -123,7 +113,7 @@ function readLegDocs(bucket, sinceMs) {
       const text = readFileSync(file, 'utf8');
       const last = text.split('\n').filter((l) => l.startsWith('- ')).pop() ?? '';
       out.push({ wrapped: /^-\s+(?:\d{2}:\d{2}\s+)?WRAPPED\b/.test(last), text });
-    } catch { /* unreadable doc: not evidence of a live worker */ }
+    } catch { }
   }
   return out;
 }
@@ -142,8 +132,6 @@ export function collect({ bucket, repo, env = process.env, now = Date.now() }) {
   try {
     prs = JSON.parse(execFileSync(env.CLOUD_LIVENESS_GH_CMD || GH_READ, ['pr', 'list', '--state', 'all', '--limit', String(LIMIT), '--json', 'number,title,body,state,headRefName,createdAt,mergedAt,closedAt,comments,commits'], { cwd: repo, encoding: 'utf8', timeout: 40000, stdio: ['ignore', 'pipe', 'ignore'], env: { ...env, GH_READ_QUIET: '1', GH_READ_NO_MAIN_FALLBACK: '1' } }));
     if (!Array.isArray(prs)) return { skip: true };
-    // A full page whose oldest PR is newer than the oldest live session may have cut that
-    // session's PR off: unknown, not clean.
     if (prs.length >= LIMIT) {
       const oldest = Math.min(...prs.map((p) => Date.parse(p.createdAt)).filter((x) => !Number.isNaN(x)));
       if (oldest > Math.min(...sessions.map((s) => s.launched))) return { skip: true };
@@ -153,7 +141,7 @@ export function collect({ bucket, repo, env = process.env, now = Date.now() }) {
   try {
     heads = execFileSync(env.CLOUD_LIVENESS_GIT_CMD || 'git', ['-C', repo, 'ls-remote', '--heads', 'origin'], { encoding: 'utf8', timeout: 20000, stdio: ['ignore', 'pipe', 'ignore'] })
       .split('\n').map((l) => l.split('\trefs/heads/')[1]).filter(Boolean);
-  } catch { /* unreadable: a missing branch is then unknown, not a stall */ }
+  } catch { }
   return { states: evaluate({ sessions, prs, heads, legDocs: readLegDocs(bucket, now - cfg.windowH * 3600e3), now, cfg }), cfg };
 }
 

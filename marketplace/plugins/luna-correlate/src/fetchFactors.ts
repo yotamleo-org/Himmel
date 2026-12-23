@@ -1,30 +1,16 @@
 import { join } from "path";
 import { parseOpenMeteoHourly, type DailyAgg } from "./openMeteo";
 
-// Region-grid fetcher (M2) — the ONLY network path for location factors, and the
-// real Posture-A boundary test. Given a region bbox it fetches a coarse country-
-// level GRID of cells from Open-Meteo; the request reveals only country extent and
-// NEVER the operator's coordinates. Everything is cached locally; the offline
-// proximity index (proximity.ts) is the only place the operator's location meets
-// this data. Mirrors fetchKp.ts (gated + logged + fail-loud on empty).
-
 export type BBox = { latMin: number; lonMin: number; latMax: number; lonMax: number };
 export type GridCell = { lat: number; lon: number };
 export type DateRange = { start: string; end: string };
 export type CachedCell = { lat: number; lon: number; daily: DailyAgg[] };
-// Derived from DailyAgg so the metric set can't drift from the available daily
-// aggregates (adding/removing a DailyAgg field updates this in lockstep).
 export type AggMetric = keyof Omit<DailyAgg, "date">;
 export type FactorCache = {
   factor: string; field: string; unit: string; metric: AggMetric; label: string;
   bbox: BBox; dateRange: DateRange; cells: CachedCell[];
 };
 
-// Factor → Open-Meteo endpoint config. `pressure` is the M2 primary (archive API,
-// long history). `pollen`/`aq` ride the same code path via the air-quality API
-// (which serves only a recent rolling window). Each names the daily metric that carries the
-// signal: barometric migraine trigger = daily-MIN (front-passage pressure drop);
-// pollen/AQ exposure = daily MEAN.
 export const FACTOR_CONFIG: Record<
   string,
   { api: string; field: string; unit: string; metric: AggMetric; label: string }
@@ -89,8 +75,6 @@ export function gridCells(bbox: BBox, spacingDeg = 1): GridCell[] {
   return cells;
 }
 
-// Resolve the per-factor cache against this module's dir (not cwd), like KP_CACHE.
-// LUNA_CORRELATE_CACHE_DIR overrides the dir, same override as kp.ts.
 export function factorCachePath(factor: string): string {
   const dir = process.env.LUNA_CORRELATE_CACHE_DIR ?? join(import.meta.dir, "..", "cache");
   return join(dir, `${factor}.json`);

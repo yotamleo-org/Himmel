@@ -50,19 +50,21 @@ IDLE_STATUSES='["completed","interrupted","cancelled","idle"]'
 DEADLINE=24
 MAX_BINDS=3
 MAX_RESENDS=3
-ID_RE='^[A-Za-z0-9:_-]{1,64}$'
+ID_RE='^[A-Za-z0-9:_-]{1,128}$'
 
 die() { echo "relay-bind: $2" >&2; exit "$1"; }
 usage() { sed -n '3,8p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 # shellcheck source=../lib/prim.sh
 . "$ROOT/scripts/lib/prim.sh" || die 2 "cannot load scripts/lib/prim.sh"
+# shellcheck source=../lib/flock.sh
+. "$ROOT/scripts/lib/flock.sh" || exit 2
 # shellcheck source=../lib/worker-identity.sh
 . "$ROOT/scripts/lib/worker-identity.sh" || die 2 "cannot load worker-identity.sh"
 # shellcheck source=../lib/worker-tail-status.sh
 . "$ROOT/scripts/lib/worker-tail-status.sh" || die 2 "cannot load worker-tail-status.sh"
 command -v jq >/dev/null 2>&1 || die 2 "jq is required"
-command -v flock >/dev/null 2>&1 || die 2 "flock is required (the chief kit is Linux-only)"   # prim-ok: only checks that flock exists; the lock below is a 5 s bounded flock
+command -v himmel_flock >/dev/null 2>&1 || die 2 "flock is required (the chief kit is Linux-only)"   # prim-ok: only checks that flock exists; the lock below is a 5 s bounded flock
 
 run_clean() (
     local d f n
@@ -177,11 +179,11 @@ if [ "$verb" = prepare ]; then
 fi
 
 if [ "$verb" = attach ]; then
-    [[ $thread =~ $ID_RE ]] && [ "$thread" != pending ] || die 2 "--thread must be a threadId ([A-Za-z0-9:_-]{1,64})"
+    [[ $thread =~ $ID_RE ]] && [ "$thread" != pending ] || die 2 "--thread must be a threadId ([A-Za-z0-9:_-]{1,128})"
     [ -n "$doc" ] || usage
     fm list "$manifest" >/dev/null 2>&1 || die 2 "not a readable fleet manifest: $manifest"
     exec 8>>"$mdir/t3-relay.owner.lock" || die 2 "cannot open the owner lock"
-    flock -w 5 8 || die 2 "the t3 relay owner lock is held (waited 5 s)"   # prim-ok: the same 5 s bounded flock on fd 8 that scan holds for its pass; with_lock waits without limit
+    himmel_flock -w 5 8 || die 2 "the t3 relay owner lock is held (waited 5 s)"   # prim-ok: the same 5 s bounded flock on fd 8 that scan holds for its pass; with_lock waits without limit
     for f in "$mdir"/*.fleet.json; do
         [ -e "$f" ] || continue
         jq -e --arg id "$thread" --arg d "$doc" --arg own "$([ "$f" = "$manifest" ] && echo yes)" \
@@ -204,6 +206,13 @@ if [ "$verb" = attach ]; then
     printf -- '---\nresume_cwd: %s\n---\n# %s - attach gate\n\n%s\n' "$PROJECT" "$akey" "$wline" > "$GATE_DIR/gate.md" || die 2 "cannot write the gate copy"
     launch_gate "$GATE_DIR/gate.md" "$akey" || exit 3
     fm t3 set "$manifest" "$doc" --thread "$thread" || die 2 "fleet-manifest t3 set failed (is the doc listed?)"
+    (
+        # shellcheck source=../lib/ticket-status.sh
+        # shellcheck disable=SC1091
+        . "$ROOT/scripts/lib/ticket-status.sh" \
+            && ts_record_read "$akey" \
+            && ts_record_write "$akey" "$(jq -c --arg k "$akey" --arg t "$thread" '.key = $k | .t3_thread = $t' <<<"$TS_REC")"
+    ) || echo "relay-bind: WARN cannot record t3_thread $thread on the $akey worker record (ticket-hold --park-worker will need --thread)" >&2
     exit 0
 fi
 if [ "$verb" = unbind ]; then
@@ -218,7 +227,10 @@ mstem="${mbase%.fleet.json}"
 owner_file="$mdir/t3-relay.owner"
 SCRATCH="$(tmpdir)" || die 2 "mktemp failed"
 chmod 700 "$SCRATCH"
-trap 'rm -rf "$SCRATCH"' EXIT
+ASK_TMP=""
+trap 'rm -f "$ASK_TMP"; rm -rf "$SCRATCH"' EXIT
+trap 'exit 143' TERM
+trap 'exit 130' INT
 PRINTED=0
 FIELD_ERR=""
 emit() { PRINTED=1; printf '%s\n' "$*"; }
@@ -226,7 +238,7 @@ room() { [ $((SECONDS + $1)) -le "$DEADLINE" ]; }
 row_label() { jq -r --arg d "$1" '[.workers[] | select(.doc == $d) | .label][0] // ""' "$manifest"; }
 
 exec 8>>"$mdir/t3-relay.owner.lock" || die 2 "cannot open the owner lock"
-flock -w 5 8 || die 2 "the t3 relay owner lock is held (waited 5 s)"   # prim-ok: a 5 s bounded flock on fd 8 held for the whole pass; with_lock waits without limit
+himmel_flock -w 5 8 || die 2 "the t3 relay owner lock is held (waited 5 s)"   # prim-ok: a 5 s bounded flock on fd 8 held for the whole pass; with_lock waits without limit
 
 stem_of_doc_line() { sed -n '1s/^# .* successor to \([A-Za-z0-9._-][A-Za-z0-9._-]*\).*$/\1/p' "$1" 2>/dev/null; }
 descends_from() {
@@ -241,7 +253,16 @@ descends_from() {
     return 1
 }
 take_rows_from() {
-    local old="$1" d th kd nt line
+    local old="$1" d th kd nt line f taken
+    local others
+    others=()
+    for f in "$mdir"/*.fleet.json; do
+        [ -e "$f" ] && [ "$f" != "$old" ] && [ "$f" != "$manifest" ] && others+=("$f")
+    done
+    taken='[]'
+    if [ "${#others[@]}" -gt 0 ]; then
+        taken="$(jq -s -c '[.[] | ((.workers // .legs // [])[] | select((.t3_thread // "pending") != "pending") | .t3_thread), ((.t3_tombstones // [])[] | .thread)]' "${others[@]}")" || die 2 "cannot read a manifest of this bucket"
+    fi
     while IFS= read -r d; do
         [ -n "$d" ] || continue
         room 6 || return 1
@@ -249,6 +270,9 @@ take_rows_from() {
         th="$(jq -r --arg d "$d" '[.workers[] | select(.doc == $d) | .t3_thread // ""][0]' "$old")"
         kd="$(jq -r --arg d "$d" '[.workers[] | select(.doc == $d) | .t3_kind // ""][0]' "$old")"
         nt="$(jq -r --arg d "$d" '[.workers[] | select(.doc == $d) | .t3_notice // ""][0]' "$old")"
+        if [ -n "$th" ] && [ "$th" != pending ] && jq -ne --arg t "$th" --argjson taken "$taken" '$taken | index($t) != null' >/dev/null 2>&1; then
+            continue
+        fi
         if [ -n "$th" ] && [ "$th" != pending ] \
             && jq -e --arg d "$d" --arg t "$th" '((.t3_tombstones // []) | any(.thread == $t)) or any(.workers[]; .t3_thread == $t and .doc != $d)' "$manifest" >/dev/null 2>&1; then
             continue
@@ -356,9 +380,10 @@ bound_status() { awk -F'\t' -v id="$1" '$1 == "T" && $2 == id { print $3 }' "$SC
 pr_seen="$manifest.t3-pr-seen"
 pr_new="$SCRATCH/pr-seen.new"
 : > "$pr_new"
+upkeep_cut=0
 while IFS=$'\t' read -r id d; do
     [ -n "$id" ] || continue
-    room 6 || break
+    room 6 || { upkeep_cut=1; break; }
     lbl="$(row_label "$d")"
     line="$(awk -F'\t' -v id="$id" '$1 == "T" && $2 == id { print }' "$SCRATCH/rows" | head -n 1)"
     if [ -z "$line" ]; then
@@ -388,7 +413,7 @@ while IFS=$'\t' read -r id d; do
 done <<EOF3
 $(jq -r '.workers[] | select((.t3_thread // "pending") != "pending") | "\(.t3_thread)\t\(.doc)"' "$manifest")
 EOF3
-if [ -s "$pr_new" ] || [ -e "$pr_seen" ]; then atomic_write "$pr_seen" < "$pr_new" 2>/dev/null || true; fi
+if [ "$upkeep_cut" = 0 ] && { [ -s "$pr_new" ] || [ -e "$pr_seen" ]; }; then atomic_write "$pr_seen" < "$pr_new" 2>/dev/null || true; fi
 
 write_notice() {
     {
@@ -459,8 +484,9 @@ bind_one() {
 }
 bind_attempt() {
     local id="$1" inst="$2" short d dtmp ntmp g1 g2 lbl
-    short="$(printf '%s' "$id" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9' | cut -c1-8)"
+    short="$(printf '%s' "$id" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9')"
     [ -n "$short" ] || short=thread
+    case "$id" in *[!a-z0-9]*) short="$short-$(printf '%s' "$id" | cksum | cut -d' ' -f1)" ;; esac
     d="$mdir/T3ASK-$short-$today.md"
     dtmp="$(mktemp "$mdir/.t3ask.XXXXXX")" || return 0
     ASK_TMP="$dtmp"

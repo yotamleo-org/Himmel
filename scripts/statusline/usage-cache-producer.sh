@@ -1,60 +1,21 @@
 #!/usr/bin/env bash
-# usage-cache-producer.sh
-#
-# Single-writer producer for Claude usage state. Invoked ONCE per statusline
-# render (no daemon, no loop, no detached spawn). Reads the Claude Code
-# statusline stdin JSON and maintains TWO files:
-#
-#   A. consumer cache  ($CLAUDE_USAGE_CACHE, default /tmp/claude/statusline-usage-cache.json)
-#      himmel schema for cap-guards:
-#        {"five_hour":{"utilization":<num>,"resets_at":<str>},
-#         "seven_day":{...same...},"extra_usage":{...},"oauth_checked_at":<epoch>}
-#      five_hour/seven_day are ALWAYS JSON objects (resume-slot shape guard).
-#
-#   B. hud snapshot    ($HUD_USAGE_SNAPSHOT, default /tmp/claude/hud-usage-snapshot.json)
-#      claude-hud externalUsagePath schema:
-#        {"updated_at":<iso>,
-#         "five_hour":{"used_percentage":<int 0-100>,"resets_at":<str>},
-#         "seven_day":{...same 2 keys...},"balance_label":<str, optional>}
-#      five_hour/seven_day carry EXACTLY 2 keys (hud write-throttle enforces it).
-#
-# Branches:
-#   * stdin HAS rate_limits -> mirror them into both files (free, no network).
-#   * stdin has NO rate_limits -> query the OAuth seam; fetched primary keys win,
-#     with existing five_hour/seven_day fields as fallback for absent keys
-#     (so a thin fetch keeps prior reset times and other omitted fields).
-#
-# Throttle (dual TTL, env-tunable):
-#   USAGE_CACHE_TTL (300s) — a fresher consumer cache short-circuits the rates
-#                            rewrite (no work when nothing changed).
-#   USAGE_OAUTH_TTL (3540s) — the OAuth query is skipped when the cache's
-#                             extra_usage (oauth_checked_at) is fresher.
-#
-# Force-refresh lever: USAGE_FORCE_REFRESH=1 bypasses
-# BOTH throttles above for this one invocation, re-deriving now and stamping
-# a fresh derived_at. Idempotent (a second forced run just re-derives again)
-# and safe to run concurrently with a live statusline — it is the SAME
-# single-writer path (same account-pinning gate, same atomic write), just
-# with the "nothing changed, skip" shortcuts disabled for one call:
-#   USAGE_FORCE_REFRESH=1 bash scripts/statusline/usage-cache-producer.sh <<< '{}'
-#
-# Parsing idioms (token resolution, curl headers, atomic tmp+mv, stat mtime,
-# object-shape guard) are lifted from scripts/statusline/bin/statusline.sh
-# (lines 288-427). Statusline must NEVER break: any failure keeps the previous
-# cache intact, emits a stderr WARN, and exits 0.
+# usage-cache-producer.sh — single-writer producer for Claude usage state, invoked once per statusline render. Reads the statusline stdin JSON; maintains the consumer cache ($CLAUDE_USAGE_CACHE: five_hour/seven_day ALWAYS JSON objects {utilization, resets_at}, plus extra_usage, oauth_checked_at; read by resume-slot's shape guard) and the claude-hud snapshot ($HUD_USAGE_SNAPSHOT: updated_at, five_hour/seven_day with EXACTLY the two keys used_percentage 0-100 and resets_at, optional balance_label; hud's write-throttle enforces it).
+# stdin HAS rate_limits: mirror them into both files (no network); NO rate_limits: query the OAuth seam, fetched primary keys win and existing five_hour/seven_day fields fill absent keys; a failed query falls back to the limits T3 Code last read for this login, stamped with T3 Code's read time. Throttles: USAGE_CACHE_TTL (300s) skips an unchanged rewrite, USAGE_OAUTH_TTL (3540s) skips the OAuth query while extra_usage is fresher; USAGE_FORCE_REFRESH=1 bypasses both for one idempotent, concurrency-safe run (same single-writer path, fresh derived_at).
+# The statusline must NEVER break: any failure keeps the previous cache intact, emits a stderr WARN and exits 0.
 set -u
 
 CACHE_FILE="${CLAUDE_USAGE_CACHE:-/tmp/claude/statusline-usage-cache.json}"
 HUD_FILE="${HUD_USAGE_SNAPSHOT:-/tmp/claude/hud-usage-snapshot.json}"
 CACHE_TTL="${USAGE_CACHE_TTL:-300}"
 OAUTH_TTL="${USAGE_OAUTH_TTL:-3540}"
+PROBE_BACKOFF="${USAGE_PROBE_BACKOFF:-300}"
+PROBE_BACKOFF_FILE="${CACHE_FILE}.probe-failed"
 
 command -v jq >/dev/null 2>&1 || { echo "WARN usage-cache-producer: jq not found" >&2; exit 0; }
 
-# shared account-identity helper (current_account_hash). A
-# missing/unreadable lib degrades to an empty hash — the same UNKNOWN that a
-# consumer sees for any other undeterminable identity, never a script exit.
 IDLIB="$(cd "$(dirname "$0")" && pwd)/../lib/usage-cache-identity.sh"
+# shellcheck source=../lib/flock.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/flock.sh" || exit 2
 if ! { [ -r "$IDLIB" ] && . "$IDLIB"; } 2>/dev/null; then
   current_account_hash() { :; }
 fi
@@ -64,11 +25,8 @@ iso_now=$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null)
 
 input=$(cat)
 
-# stat mtime: GNU then BSD (statusline.sh:288 idiom).
 file_mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || echo 0; }
 
-# Atomic write: temp file + mv, so a reader never sees a torn file
-# (statusline.sh:334-342 idiom). Returns non-zero on any write failure.
 write_atomic() {
   local target="$1" content="$2" dir tmp
   dir=$(dirname "$target")
@@ -96,10 +54,114 @@ write_keys_out() {
   return 0
 }
 
-# Build the hud snapshot from a consumer-cache JSON object ($1). five_hour /
-# seven_day carry EXACTLY {used_percentage, resets_at}; used_percentage is the
-# clamped, rounded integer of utilization (or used_percentage). balance_label
-# is added ONLY when extra_usage has data.
+probe_usage() {
+  node - <<'NODE'
+const { spawn } = require("node:child_process");
+const { tmpdir } = require("node:os");
+const { createInterface } = require("node:readline");
+const bin = process.env.CLAUDE_USAGE_PROBE_BIN || process.env.CLAUDE_BIN || "claude";
+const timeoutMs = Number(process.env.CLAUDE_USAGE_PROBE_TIMEOUT_MS) > 0 ? Number(process.env.CLAUDE_USAGE_PROBE_TIMEOUT_MS) : 8000;
+const args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--no-session-persistence", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--settings", '{"disableAllHooks":true}'];
+const childEnv = Object.assign({}, process.env, { ENABLE_CLAUDEAI_MCP_SERVERS: "false", CLAUDE_CODE_AUTO_CONNECT_IDE: "0", CLAUDE_CODE_IDE_SKIP_AUTO_INSTALL: "1" });
+const ignore = () => {};
+let child;
+let finished = false;
+const finish = (code, out, reason) => {
+  if (finished) return;
+  finished = true;
+  clearTimeout(deadline);
+  if (reason) process.stderr.write("claude-usage-probe: " + reason + "\n");
+  if (out) process.stdout.write(out + "\n");
+  if (child && child.exitCode === null && child.signalCode === null) {
+    try { child.stdin.end(); } catch (e) { ignore(e); }
+    try { child.kill("SIGTERM"); } catch (e) { ignore(e); }
+    const killTimer = setTimeout(() => {
+      try { child.kill("SIGKILL"); } catch (e) { ignore(e); }
+      process.exit(code);
+    }, 1000);
+    child.once("exit", () => { clearTimeout(killTimer); process.exit(code); });
+  } else {
+    process.exit(code);
+  }
+};
+const deadline = setTimeout(() => finish(2, "", "timed out after " + timeoutMs + "ms"), timeoutMs);
+const toLimits = (rl) => {
+  const out = {};
+  if (rl.five_hour !== undefined) out.five_hour = rl.five_hour;
+  if (rl.seven_day !== undefined) out.seven_day = rl.seven_day;
+  if (Array.isArray(rl.model_scoped)) out.model_scoped = rl.model_scoped.filter((e) => e && typeof e === "object" && typeof e.display_name === "string");
+  if (rl.extra_usage && typeof rl.extra_usage === "object") out.extra_usage = rl.extra_usage;
+  if (rl.spend && typeof rl.spend === "object") out.spend = rl.spend;
+  return out;
+};
+try {
+  child = spawn(bin, args, { stdio: ["pipe", "pipe", "ignore"], cwd: tmpdir(), env: childEnv });
+} catch (e) {
+  finish(2, "", "spawn failed: " + (e.code || e.message));
+}
+child.on("error", (e) => finish(2, "", "spawn failed: " + (e.code || e.message)));
+child.on("exit", (code, sig) => finish(2, "", "cli exited early (" + (sig || code) + ")"));
+child.stdin.on("error", ignore);
+const send = (id, request) => child.stdin.write(JSON.stringify({ type: "control_request", request_id: id, request }) + "\n");
+createInterface({ input: child.stdout }).on("line", (line) => {
+  let msg;
+  try { msg = JSON.parse(line); } catch (e) { return ignore(e); }
+  if (msg.type !== "control_response" || !msg.response) return;
+  const r = msg.response;
+  if (r.request_id === "init") {
+    if (r.subtype !== "success") return finish(2, "", "initialize refused");
+    send("usage", { subtype: "get_usage", skip_behaviors: true });
+  } else if (r.request_id === "usage") {
+    if (r.subtype !== "success") return finish(2, "", "get_usage refused");
+    const body = r.response || {};
+    if (body.rate_limits_available !== true || !body.rate_limits || typeof body.rate_limits !== "object") {
+      return finish(3, "", body.rate_limits_available === true ? "CLI has no rate limits to report right now" : "rate limits unavailable for this account");
+    }
+    const limits = toLimits(body.rate_limits);
+    const readable = (w) => Boolean(w) && typeof w.utilization === "number";
+    if (!readable(limits.five_hour) && !readable(limits.seven_day)) return finish(3, "", "rate limits carried no five_hour/seven_day reading");
+    finish(0, JSON.stringify(limits));
+  }
+});
+send("init", { subtype: "initialize" });
+NODE
+}
+
+t3_majority_reading() {
+  local config="${CLAUDE_ACCOUNT_CONFIG:-${HOME:-}/.claude.json}"
+  [ -n "$account_hash" ] || return 0
+  jq -cn --slurpfile config "$config" --argjson prev "$prev" --arg acct "$account_hash" --argjson now "$(date +%s)" '
+    def epoch: tostring | if test("^[0-9]+$") then tonumber
+      else try (sub("\\.[0-9]+"; "") | sub("\\+00:00$"; "Z") | fromdateiso8601) catch null end;
+    def reading: {utilization: .usedPercent, resets_at: (.resetsAt | if type == "string" then sub("\\.[0-9]+Z$"; "+00:00") else null end)};
+    ($config[0].oauthAccount | {email: (.emailAddress | strings | ascii_downcase), org: (.organizationUuid | strings)}) as $login
+    | (if ($prev.account? // "") == $acct then $prev else {} end) as $prev
+    | ($prev.primaries_refreshed_at // 0) as $prev_at
+    | [inputs
+        | select(.driver == "claudeAgent" and .enabled == true and .auth.status == "authenticated"
+            and ((.auth.email // "") | ascii_downcase) == $login.email and .auth.workspaceId == $login.org)
+        | .usageLimits | objects
+        | (.checkedAt | epoch) as $at
+        | {windows, at: (if $at != null and $at <= $now and .unavailable == null and .needsUsageAccess == null
+              and any(.windows[]; .id == "seven_day")
+              and all(.windows[]; .usedPercent | type == "number" and . >= 0 and . <= 100)
+            then $at else 0 end)}]
+    | sort_by(-.at) as $entries
+    | ($entries[($entries | length) / 2 | floor].at // 0) as $majority_at
+    | select(($entries | length) >= 2 and $majority_at > $prev_at)
+    | [$entries[] | .at as $at | select($at > 0) | .windows[]
+        | select($at >= $majority_at or ((.resetsAt // "" | epoch) // 0) > $now)] | group_by(.id) | map(max_by(.usedPercent)) as $worst
+    | ($worst | map({key: .id, value: reading}) | from_entries) as $by_id
+    | ($prev.five_hour? // {}) as $held
+    | (($held.resets_at // "" | epoch) // ($prev_at + 18000)) as $held_until
+    | {at: $majority_at, limits: {
+        five_hour: ($by_id.five_hour // (if ($held.utilization | type) == "number" and $held_until > $now
+          then $held + {resets_at: ($held_until | todateiso8601 | sub("Z$"; "+00:00"))} else null end)),
+        seven_day: $by_id.seven_day,
+        model_scoped: [$worst[] | select(.id | startswith("seven_day_")) | {display_name: .label} + reading]}}
+  ' "${HOME:-}"/.t3/caches/claudeAgent*.json 2>/dev/null || true
+}
+
 build_hud() {
   local cache="$1" bl="" used limit ex_present
   ex_present=$(printf '%s' "$cache" | jq -r 'if ((.extra_usage // {}) | type=="object") and (((.extra_usage // {}) | length) > 0) then "1" else "" end' 2>/dev/null)
@@ -128,15 +190,6 @@ build_hud() {
   ' 2>/dev/null
 }
 
-# the account a WRITE stamps must describe whose numbers they
-# are, not whatever ~/.claude.json says right now — an old session, still
-# authenticated as A, must keep stamping A even after the operator switches
-# the disk identity to B mid-session (a live re-read on every write would
-# mislabel A's stale numbers as B's and hide the mismatch). Key it by the
-# statusline stdin's session_id: first render of a session snapshots the
-# CURRENT identity into a sidecar map; every later render by that session
-# replays the snapshot. No account field exists on stdin itself to shortcut
-# this (checked: only session_id is present).
 session_id=$(printf '%s' "$input" | jq -r '.session_id // empty' 2>/dev/null)
 SESSION_MAP_FILE="${CACHE_FILE}.sessions.json"
 account_for_session() {
@@ -145,25 +198,10 @@ account_for_session() {
     current_account_hash
     return
   fi
-  # the read-modify-write below races
-  # across concurrent sessions writing this shared sidecar — one session's
-  # snapshot can be lost, forcing a later re-snapshot to adopt whatever
-  # identity is on disk THEN instead of what it was at first render. Hold a
-  # session_id-independent lock across the whole read-modify-write (same
-  # fail-open convention as scripts/lib/claudex-inbox.sh's inbox_with_lock:
-  # missing flock keeps this unlocked rather than erroring).
   lockfile="${SESSION_MAP_FILE}.lock"
-  if command -v flock >/dev/null 2>&1; then
-    exec 9>"$lockfile" 2>/dev/null && flock -x 9 2>/dev/null
+  if command -v himmel_flock >/dev/null 2>&1; then
+    exec 9>"$lockfile" 2>/dev/null && himmel_flock -x 9 2>/dev/null
   fi
-  # a first render that finds NO
-  # identity (hash empty) used to skip the snapshot entirely, so a later
-  # render by the SAME session fell through to a live current_account_hash()
-  # call and could adopt whatever identity is on disk BY THEN — exactly the
-  # live-re-read hazard the session-keyed design exists to avoid. Snapshot
-  # every first render, hash empty or not, keyed on whether the sid is
-  # PRESENT in the map (an empty snapshotted value is a pinned "unknown",
-  # distinct from "never rendered").
   if [ -f "$SESSION_MAP_FILE" ] && jq -e --arg sid "$sid" 'has($sid)' "$SESSION_MAP_FILE" >/dev/null 2>&1; then
     mapped=$(jq -r --arg sid "$sid" '.[$sid]' "$SESSION_MAP_FILE" 2>/dev/null)
     printf '%s' "$mapped"
@@ -181,46 +219,35 @@ account_for_session() {
   exec 9>&- 2>/dev/null
   printf '%s' "$hash"
 }
-account_hash=$(account_for_session "$session_id")
-# produced_by is "<caller>:<pid>", not the bare pid -- a pid that has
-# already exited attributed nothing when a session-less writer stamped the shared
-# cache with a fixture identity. A caller names itself via USAGE_PRODUCER_CALLER;
-# the value is scrubbed to a filename-safe alphabet and capped, since it lands in
-# a file every consumer reads.
 producer_caller=$(printf '%s' "${USAGE_PRODUCER_CALLER:-unknown}" | tr -c 'A-Za-z0-9._/-' '_' | cut -c1-48)
 produced_by="${producer_caller:-unknown}:$$"
 
-# Load the previous consumer cache as a JSON object, or "null". Requires an
-# object (statusline.sh:368-374 shape guard) — a bare string/number would make
-# the merge a type error.
-prev="null"
-if [ -f "$CACHE_FILE" ]; then
-  prevraw=$(cat "$CACHE_FILE" 2>/dev/null)
-  if [ -n "$prevraw" ] && printf '%s' "$prevraw" | jq -e 'type=="object"' >/dev/null 2>&1; then
-    prev="$prevraw"
+load_prev() {
+  local prevraw
+  prev="null"
+  if [ -f "$CACHE_FILE" ]; then
+    prevraw=$(cat "$CACHE_FILE" 2>/dev/null)
+    if [ -n "$prevraw" ] && printf '%s' "$prevraw" | jq -e 'type=="object"' >/dev/null 2>&1; then
+      prev="$prevraw"
+    fi
   fi
-fi
+}
+load_prev
 
-# stdin rate_limits (utilization, falling back to used_percentage).
-# A value that is not a JSON number is passed on as "malformed", never as its text:
-# jq -r would flatten the string "43" to 43 and let it stamp.
 stdin_five=$(printf '%s' "$input" | jq -r '(.rate_limits.five_hour.utilization // .rate_limits.five_hour.used_percentage // empty) | if type == "number" then tostring else "malformed" end' 2>/dev/null)
 stdin_five_reset=$(printf '%s' "$input" | jq -r '.rate_limits.five_hour.resets_at // empty' 2>/dev/null)
 stdin_seven=$(printf '%s' "$input" | jq -r '(.rate_limits.seven_day.utilization // .rate_limits.seven_day.used_percentage // empty) | if type == "number" then tostring else "malformed" end' 2>/dev/null)
 stdin_seven_reset=$(printf '%s' "$input" | jq -r '.rate_limits.seven_day.resets_at // empty' 2>/dev/null)
-# A five_hour that is ABSENT from rate_limits, null, or an object with no
-# utilization is the source saying "no active 5-hour window" (an account with
-# no 5-hour window at all never sends one). It is read from the raw JSON: a
-# false/string value is malformed, not empty.
 stdin_five_present=$(printf '%s' "$input" | jq -r 'if ((.rate_limits | type) == "object") and (.rate_limits.five_hour | if type == "null" then true elif type == "object" then (.utilization == null and .used_percentage == null) else false end) then "1" else "" end' 2>/dev/null)
 
-# ── Branch A: stdin carries rate_limits — mirror into both files ─────────────
-# Either window qualifies (CR codex-1: a seven_day-only payload must still be
-# mirrored, not dropped to the OAuth branch).
+account_hash=""
+if [ "${USAGE_FORCE_REFRESH:-}" = "1" ] && [ -z "$stdin_five$stdin_seven" ]; then
+  account_hash=$(current_account_hash)
+fi
+[ -n "$account_hash" ] || account_hash=$(account_for_session "$session_id")
+
 if [ -n "$stdin_five" ] || [ -n "$stdin_seven" ]; then
   write_keys_out ""
-  # Throttle: a fresh-enough consumer cache short-circuits the rewrite.
-  # Bypassed by USAGE_FORCE_REFRESH=1 (item 4).
   if [ -f "$CACHE_FILE" ] && [ "${USAGE_FORCE_REFRESH:-}" != "1" ]; then
     age=$(( now_epoch - $(file_mtime "$CACHE_FILE") ))
     if [ "$age" -ge 0 ] && [ "$age" -lt "$CACHE_TTL" ]; then
@@ -228,9 +255,6 @@ if [ -n "$stdin_five" ] || [ -n "$stdin_seven" ]; then
     fi
   fi
 
-  # overwrite policy is newest-write-wins (operator
-  # ruling) -- consumers already treat an account mismatch as UNKNOWN, so an
-  # unconditional overwrite is safe; this WARN is visibility only.
   prev_account=$(printf '%s' "$prev" | jq -r '.account // empty' 2>/dev/null)
   if [ -n "$prev_account" ] && [ -n "$account_hash" ] && [ "$prev_account" != "$account_hash" ]; then
     echo "WARN usage-cache-producer: overwriting a cache stamped by a different account (prev=$prev_account new=$account_hash)" >&2
@@ -241,22 +265,11 @@ if [ -n "$stdin_five" ] || [ -n "$stdin_seven" ]; then
     --arg sh "$stdin_seven" --arg shr "$stdin_seven_reset" --arg fhp "$stdin_five_present" \
     --arg acct "$account_hash" --arg pby "$produced_by" '
     ($prev // {}) as $p |
-    # a
-    # carried-forward window must not inherit the NEW account stamp unless
-    # the previous cache already carried that SAME known identity -- that
-    # covers both a confirmed mismatch between two known identities and a
-    # legacy/unstamped cache (no account at all) being freshly relabeled
-    # under a known one. When the CURRENT identity is undeterminable the
-    # merged cache is stamped null anyway (never a false positive match),
-    # so carry-forward is safe to keep in that case (existing behaviour).
     (($p.account // "") != $acct and $acct != "") as $mismatch |
     (if $mismatch then {} else $p end) as $carry |
     (if $fh == "" then null else ($fh | tonumber? // null) end) as $fhn |
     (if $sh == "" then null else ($sh | tonumber? // null) end) as $shn |
     def okpct: type == "number" and . >= 0 and . <= 100;
-    # "valid" is a number in 0..100 (string/negative/over 100 is
-    # malformed and never stamps); "empty" is a five_hour the source sent
-    # carrying no number.
     (($fhn != null and ($fhn | okpct)) or ($fh == "" and $fhp == "1")) as $fhGood |
     (($shn != null and ($shn | okpct)) and $fhGood) as $stamp |
     {
@@ -268,6 +281,7 @@ if [ -n "$stdin_five" ] || [ -n "$stdin_seven" ]; then
                   else { utilization: $shn,
                          resets_at: (if $shr == "" then null else $shr end) } end),
       extra_usage: ($carry.extra_usage // {}),
+      model_scoped: ($carry.model_scoped // []),
       oauth_checked_at: ($carry.oauth_checked_at // null),
       account: (if $acct == "" then null else $acct end),
       derived_at: $ts,
@@ -292,10 +306,7 @@ if [ -n "$stdin_five" ] || [ -n "$stdin_seven" ]; then
   exit 0
 fi
 
-# ── Branch B: no stdin rate_limits — query the OAuth seam for extra_usage ────
-# Throttle: skip the network entirely while the cached extra_usage is fresh.
 oauth_at=$(printf '%s' "$prev" | jq -r '.oauth_checked_at // empty' 2>/dev/null)
-# Bypassed by USAGE_FORCE_REFRESH=1 (item 4).
 if [ "${USAGE_FORCE_REFRESH:-}" != "1" ] && printf '%s' "$oauth_at" | grep -Eq '^[0-9]+$'; then
   oage=$(( now_epoch - oauth_at ))
   if [ "$oage" -ge 0 ] && [ "$oage" -lt "$OAUTH_TTL" ]; then
@@ -303,18 +314,8 @@ if [ "${USAGE_FORCE_REFRESH:-}" != "1" ] && printf '%s' "$oauth_at" | grep -Eq '
   fi
 fi
 
-# the fetch below reads LIVE
-# credentials (env or ~/.claude/.credentials.json), not this session's pinned
-# $account_hash snapshot. If the disk identity flipped since first render, a
-# fetch here would pull the NEW account's numbers but stamp them under the
-# session's stale identity -- exactly the mislabeling the pinned-stamp design
-# exists to prevent. Skip the fetch (keep the previous cache) whenever a live
-# re-check of the identity disagrees with the pinned one.
 if [ -n "$account_hash" ]; then
   live_account_hash=$(current_account_hash)
-  # an unreadable live identity is
-  # just as unattributable as a changed one -- skip either way rather than
-  # only when the live identity is known AND different.
   if [ "$live_account_hash" != "$account_hash" ]; then
     echo "WARN usage-cache-producer: on-disk account identity changed since this session's first render; skipping OAuth fetch to avoid mislabeling" >&2
     exit 0
@@ -322,42 +323,55 @@ if [ -n "$account_hash" ]; then
 fi
 
 fetched=""
+probe_reason=""
+failure=""
+if [ "${USAGE_FORCE_REFRESH:-}" != "1" ] && [ -z "${USAGE_OAUTH_CMD:-}" ] && [ -f "$PROBE_BACKOFF_FILE" ]; then
+  bage=$(( now_epoch - $(file_mtime "$PROBE_BACKOFF_FILE") ))
+  if [ "$bage" -ge 0 ] && [ "$bage" -lt "$PROBE_BACKOFF" ]; then
+    probe_reason=$(head -n 1 "$PROBE_BACKOFF_FILE" 2>/dev/null | tr -cd '[:print:]' | cut -c1-160)
+    failure="usage probe failed ${bage}s ago${probe_reason:+ ($probe_reason)}; backing off ${PROBE_BACKOFF}s"
+  fi
+fi
 if [ -n "${USAGE_OAUTH_CMD:-}" ]; then
-  # Seam: a PATH to an executable (fixture stub in tests). Executed directly —
-  # never eval'd — so shell metacharacters in the env value cannot inject
-  # commands into the statusline render path (CR qwen3coder-1/codex-11).
-  # No arguments supported: the value is a single argv[0]; wrap args in a
-  # script. A non-executable/missing path fails into the WARN-keep-cache path.
   fetched=$("$USAGE_OAUTH_CMD" 2>/dev/null)
-else
-  # Real default: OAuth Bearer (env, else credentials file) against the usage
-  # endpoint (statusline.sh:299-329 idiom).
-  token="${CLAUDE_CODE_OAUTH_TOKEN:-}"
-  if [ -z "$token" ] || [ "$token" = "null" ]; then
-    creds="$HOME/.claude/.credentials.json"
-    [ -f "$creds" ] && token=$(jq -r '.claudeAiOauth.accessToken // empty' "$creds" 2>/dev/null)
+elif [ -z "$failure" ] && command -v node >/dev/null 2>&1; then
+  probe_err_file=""
+  [ -n "${TMPDIR:-}" ] && { probe_err_file=$(mktemp "${TMPDIR%/}/usage-probe-err.XXXXXX" 2>/dev/null) || probe_err_file=""; }
+  if [ -n "$probe_err_file" ]; then
+    fetched=$(probe_usage 2>"$probe_err_file")
+    probe_reason=$(grep -m1 '^claude-usage-probe: ' "$probe_err_file" 2>/dev/null | tr -cd '[:print:]' | cut -c1-160)
+    rm -f "$probe_err_file" 2>/dev/null
+  else
+    fetched=$(probe_usage 2>/dev/null)
   fi
-  if [ -n "$token" ] && [ "$token" != "null" ]; then
-    fetched=$(curl -sf --max-time 5 \
-      -H "Accept: application/json" \
-      -H "Content-Type: application/json" \
-      -H "Authorization: Bearer $token" \
-      -H "anthropic-beta: oauth-2025-04-20" \
-      "https://api.anthropic.com/api/oauth/usage" 2>/dev/null)
+  if [ -n "$fetched" ]; then
+    rm -f "$PROBE_BACKOFF_FILE" 2>/dev/null
+  else
+    printf '%s\n' "$probe_reason" > "$PROBE_BACKOFF_FILE" 2>/dev/null
   fi
 fi
 
+primaries_at="$now_epoch"
+oauth_checked_at="$now_epoch"
 if [ -z "$fetched" ] || ! printf '%s' "$fetched" | jq -e 'type=="object"' >/dev/null 2>&1; then
-  echo "WARN usage-cache-producer: usage fetch failed; keeping previous cache" >&2
-  exit 0
+  [ -n "$failure" ] || failure="usage fetch failed${probe_reason:+ ($probe_reason)}"
+  t3=""
+  if [ -z "${USAGE_OAUTH_CMD:-}" ]; then
+    load_prev
+    t3=$(t3_majority_reading)
+  fi
+  if [ -z "$t3" ]; then
+    echo "WARN usage-cache-producer: $failure; keeping previous cache" >&2
+    exit 0
+  fi
+  fetched=$(printf '%s' "$t3" | jq -c .limits)
+  primaries_at=$(printf '%s' "$t3" | jq -r .at)
+  oauth_checked_at=null
+  echo "WARN usage-cache-producer: $failure; using the T3 Code reading of $(( now_epoch - primaries_at ))s ago" >&2
+else
+  write_keys_out "$fetched"
 fi
 
-write_keys_out "$fetched"
-
-# The pre-fetch guard
-# above leaves a window -- the identity can flip DURING the fetch. Re-check
-# with the same rule (changed or unreadable both skip) right before the write
-# and discard the fetched numbers rather than stamp them under $account_hash.
 if [ -n "$account_hash" ]; then
   live_account_hash=$(current_account_hash)
   if [ "$live_account_hash" != "$account_hash" ]; then
@@ -366,36 +380,20 @@ if [ -n "$account_hash" ]; then
   fi
 fi
 
-# same newest-write-wins policy as the rates path
-# (operator ruling) -- visibility-only WARN, no behavior change.
 prev_account=$(printf '%s' "$prev" | jq -r '.account // empty' 2>/dev/null)
 if [ -n "$prev_account" ] && [ -n "$account_hash" ] && [ "$prev_account" != "$account_hash" ]; then
   echo "WARN usage-cache-producer: overwriting a cache stamped by a different account (prev=$prev_account new=$account_hash)" >&2
 fi
 
 new_cache=$(jq -n --argjson prev "$prev" --argjson f "$fetched" --argjson ts "$now_epoch" \
-  --arg acct "$account_hash" --arg pby "$produced_by" '
+  --argjson primaries_at "$primaries_at" --argjson oauth_checked_at "$oauth_checked_at" --arg acct "$account_hash" --arg pby "$produced_by" '
   ($prev // {}) as $p |
-  # same account-gated
-  # carry-forward as Branch A -- a partial fetch must not silently reuse a
-  # value under the new account stamp unless the previous cache already
-  # carried that SAME known identity (covers both a confirmed mismatch and
-  # a legacy/unstamped cache being freshly relabeled).
   (($p.account // "") != $acct and $acct != "") as $mismatch |
   (if $mismatch then {} else $p end) as $carry |
   ($f // {}) as $ff |
-  # Only primaries with utilization qualify. Fetched keys win (including
-  # explicit null); absent keys fall back to the same-account prior window.
-  # A window whose utilization is not a JSON number (a string, a boolean) is
-  # dropped here, so the merge below carries the cached window instead of
-  # overwriting it under the carried stamp. Out-of-range numbers still mirror
-  # and never stamp; the preflight reads over 100 as spent and refuses a negative.
   (if (($ff.five_hour.utilization | type) == "number") then $ff.five_hour else null end) as $fh |
   (if (($ff.seven_day.utilization | type) == "number") then $ff.seven_day else null end) as $sd |
   def okpct: type == "number" and . >= 0 and . <= 100;
-  # The API answers "no active 5-hour window" with a five_hour that is absent,
-  # null or carries no utilization. That is an empty window, not a malformed
-  # one (string / negative / over 100).
   ($ff | (.five_hour | if type == "null" then true elif type == "object" then (.utilization == null and .used_percentage == null) else false end)) as $fhEmpty |
   (($sd != null and ($sd.utilization | okpct)) and (($fh != null and ($fh.utilization | okpct)) or $fhEmpty)) as $stamp |
   {
@@ -403,12 +401,13 @@ new_cache=$(jq -n --argjson prev "$prev" --argjson f "$fetched" --argjson ts "$n
                   else ((if ($carry.five_hour | type) == "object" then $carry.five_hour else {} end) + ($fh // {})) end),
     seven_day:   ((if ($carry.seven_day | type) == "object" then $carry.seven_day else {} end) + ($sd // {})),
     extra_usage: ($ff.extra_usage // $carry.extra_usage // {}),
-    oauth_checked_at: $ts,
+    model_scoped: ($ff.model_scoped // $carry.model_scoped // []),
+    oauth_checked_at: ($oauth_checked_at // $carry.oauth_checked_at // null),
     account: (if $acct == "" then null else $acct end),
     derived_at: $ts,
     produced_by: $pby
   }
-  + (if $stamp then {primaries_refreshed_at: $ts}
+  + (if $stamp then {primaries_refreshed_at: $primaries_at}
      elif ($carry.primaries_refreshed_at != null) then {primaries_refreshed_at: $carry.primaries_refreshed_at}
      else {} end)
   ' 2>/dev/null)

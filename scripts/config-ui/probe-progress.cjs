@@ -1,14 +1,10 @@
 'use strict';
-// preloaded (`node --require`) into the `himmelctl report --json` the config UI runs for its feed.
-// It writes one stderr line per probe step, `himmel-probe {"i":2,"n":9,"source":"doctor checks"}`, so the page can
-// say which source is being probed, n of N. The report itself is untouched: the hook only watches config-feed.js
-// load (the report starting) and the children it spawns (spawnSync), in composeFeed's fixed order.
 const cp = require('child_process');
 const Module = require('module');
 const path = require('path');
 
 const PREFIX = 'himmel-probe ';
-let steps = null; // set once config-feed.js loads
+let steps = null;
 let cur = -1;
 let cadences = [];
 
@@ -17,7 +13,6 @@ function emit(k) {
   process.stderr.write(PREFIX + JSON.stringify({ i: k + 1, n: steps.length, source: steps[k] }) + '\n');
 }
 
-// config-feed.js is required by cmdReport right before buildFeed: the report starts here.
 function begin(feed) {
   cadences = feed.CADENCES.map((c) => c.name);
   steps = ['install items', 'doctor checks', ...cadences.map((c) => `${c} cadence`), 'plugin profile', 'lanes, initiative steps, flags and secrets'];
@@ -31,8 +26,6 @@ Module._load = function (...a) {
   return m;
 };
 
-// The step a spawn starts, or -1. The status engine may run a cadence's `status` itself before the doctor,
-// so a cadence or the plugin list counts only once the doctor has started (steps only move forward).
 function stepOf(args) {
   if (!Array.isArray(args) || args.length < 2) return -1;
   const base = path.basename(String(args[0]));
@@ -50,6 +43,6 @@ cp.spawnSync = function (file, args, ...rest) {
     if (k > cur && (k === 1 || cur >= 1)) emit(k);
   }
   const r = spawnSync.call(this, file, args, ...rest);
-  if (steps && cur === steps.length - 2) emit(steps.length - 1); // the plugin list is the last spawn; the rest is in-process
+  if (steps && cur === steps.length - 2) emit(steps.length - 1);
   return r;
 };

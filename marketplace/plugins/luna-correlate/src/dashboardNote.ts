@@ -5,21 +5,14 @@ const DISCLAIMER =
   "review by the operator and clinicians. Correlation does not imply causation; " +
   "confounders are uncontrolled. `[inferred]`";
 
-// Max signals drawn on the lag-profile chart — survivors first, then the
-// strongest remaining by |r|. Past a handful the line chart turns to spaghetti.
 const LAG_CHART_MAX = 4;
 
 function fmt(n: number | null): string {
   return n === null ? "n/a" : (Math.round(n * 1000) / 1000).toString();
 }
 
-// p-values can be far below the table's 3-decimal resolution; rounding them to
-// "0" reads as "exactly zero" (impossible) and hides the strongest signals. Show
-// "<0.001" instead so a tiny p is legible without faking precision.
 function fmtP(p: number | null): string {
   if (p === null) return "n/a";
-  // p >= 0 (not > 0) so an exact 0 — which pearsonPValue returns at r = ±1 — also
-  // renders "<0.001" rather than the misleading "0".
   if (p >= 0 && p < 0.001) return "<0.001";
   return (Math.round(p * 1000) / 1000).toString();
 }
@@ -30,8 +23,6 @@ function row(r: DashboardRow): string {
     `${fmt(r.correlation)} | ${fmtP(r.pValue)} | ${mark} | ${fmt(r.rateRatio)} |`;
 }
 
-// JSON-quote a chart label/title so commas, parentheses, and "×" stay one token
-// inside the YAML flow sequence the Charts plugin parses.
 function q(s: string): string {
   return JSON.stringify(s);
 }

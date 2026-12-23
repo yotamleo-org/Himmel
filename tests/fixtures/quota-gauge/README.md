@@ -1,7 +1,7 @@
 # WS9 quota-gauge fixtures — atomicity gate provenance (AC0/T0)
 
 `atomicity-probe.sh` is the BLOCKING first gate of the WS9 cross-lane
-quota-gauge ledger (HIMMEL-654). The single-file ledger design (spec D2
+quota-gauge ledger. The single-file ledger design (spec D2
 primary) rests SOLELY on atomic single-line `O_APPEND`: the GLM lane has
 multiple concurrent producers (a 3+ worker spawn-glm fleet), so a torn
 write would corrupt the reader. POSIX guarantees atomicity for a single

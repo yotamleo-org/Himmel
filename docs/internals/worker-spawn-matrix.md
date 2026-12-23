@@ -74,7 +74,7 @@ launcher: Claude Code, Hermes one-shot, or Codex/companion.
 It has OS/process-level isolation, its own logs/transcripts/outbox, and often a
 dedicated git worktree/branch. The parent/operator inspects artifacts and merges
 or pushes later. Guard coverage is lane-specific: Claude hooks for Claude Code,
-`scripts/claude-codex` checks `.salus`, `phi-roots` and `egress-denylist` before a claudex run, `parity_guard.py` for Hermes,
+`scripts/lib/claude-lane.sh` (`claude_lane_egress`) checks `.salus`, `phi-roots` and `egress-denylist` before an openrouter-lane run, `parity_guard.py` for Hermes,
 and Codex hook adapters / health probes for Codex.
 
 This distinction matters because "spawn a worker" can mean either an in-process

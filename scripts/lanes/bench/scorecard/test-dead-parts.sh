@@ -46,7 +46,6 @@ git -C "$TMPREPO" add -A || { echo "FAIL - git add"; exit 1; }
 git -C "$TMPREPO" -c user.email=fixture@test -c user.name=fixture commit -q -m fixture \
     || { echo "FAIL - git commit"; exit 1; }
 
-# --- basic: one entry per class, plus the precedence rule -------------------
 export SCORECARD_PROJECTS_DIR="$HERE/fixtures/dead-parts/basic-transcripts"
 OUT=$("$SCRIPT" --since 2026-09-15T00:00:00Z --repo-root "$TMPREPO" 2>/dev/null)
 rc=$?
@@ -111,10 +110,6 @@ check_contains "basic: precedence - a script referenced by BOTH a test file and 
 check_contains "basic: a script referenced only from a .spec.* file lands TEST-ONLY (codex-3 .spec.* naming fix)" \
     "$OUT" $'script\tspec-testonly\tscripts/spec-testonly.sh\tTEST-ONLY'
 dead_section=$(printf '%s\n' "$OUT" | sed -n '/^--- DEAD /,/^--- DOC-ONLY /p')
-# A `grep -q` miss on an EMPTY $dead_section (e.g. the
-# `--- DEAD ` header text drifted, breaking the sed range extraction) is
-# indistinguishable from a genuine absence - guard that the section was
-# actually extracted before trusting the negative assertion below.
 if ! printf '%s\n' "$dead_section" | grep -q 'qux-deadd'; then
     echo "FAIL - precedence: DEAD section extraction is broken (missing known DEAD entry qux-deadd) - the precedence-test absence check below would be vacuous"
     fails=$((fails + 1))
@@ -125,7 +120,6 @@ if printf '%s\n' "$dead_section" | grep -q 'precedence-test'; then
 else
     echo "ok - precedence: precedence-test.sh absent from DEAD"
 fi
-# it must appear exactly once in the classified table (as TEST-ONLY), never twice
 occurrences=$(printf '%s\n' "$OUT" | grep -c 'precedence-test')
 if [ "$occurrences" -eq 1 ]; then
     echo "ok - precedence: precedence-test.sh classified exactly once"
@@ -134,8 +128,6 @@ else
     fails=$((fails + 1))
 fi
 
-# --- out-of-window: a Bash call before --since must not count as USED, and
-# must not leak into the DEAD verdict for an otherwise-unreferenced script ---
 export SCORECARD_PROJECTS_DIR="$HERE/fixtures/dead-parts/out-of-window-transcripts"
 OUT2=$("$SCRIPT" --since 2026-09-15T00:00:00Z --repo-root "$TMPREPO" 2>/dev/null)
 rc2=$?
@@ -151,10 +143,6 @@ check_contains "out-of-window: the pre-window transcript is discovered but skipp
 check_contains "out-of-window: a Bash call before --since does not count as USED - the script stays DEAD" \
     "$OUT2" $'script\tout-of-window\tscripts/out-of-window.sh\tDEAD'
 
-# --- non-chronological: a transcript whose PHYSICAL first and last records are
-# both out-of-window must not skip an in-window record sitting between them -
-# the window check must scan every record's timestamp, not just head/tail
-# (round-6 codex-1) ------------------------------------------------------------
 export SCORECARD_PROJECTS_DIR="$HERE/fixtures/dead-parts/non-chronological-transcripts"
 OUT5=$("$SCRIPT" --since 2026-09-15T00:00:00Z --repo-root "$TMPREPO" 2>/dev/null)
 rc5=$?
@@ -167,10 +155,6 @@ fi
 check_contains "non-chronological: an in-window Bash call is not discarded because the file's first and last physical records are both out-of-window (round-6 codex-1 fix)" \
     "$OUT5" $'script\tqux-deadd\tscripts/qux-deadd.sh\tUSED'
 
-# --- linked worktree: --repo-root pointing at a worktree whose .git is a
-# FILE (`gitdir: ...`), not a directory - every worker runs from exactly this
-# shape, and a `[ -d "$REPO_ROOT/.git" ]` check (the pre-fix code) rejects it
-# outright even though the repo is perfectly valid ---------------------------
 git -C "$TMPREPO" worktree add -q -b test-dead-parts-wt "$WTPATH" >/dev/null 2>&1 \
     || { echo "FAIL - git worktree add"; fails=$((fails + 1)); }
 if [ -f "$WTPATH/.git" ]; then
@@ -191,11 +175,6 @@ fi
 check_contains "linked worktree: still reports the classification table" \
     "$OUT3" "--- entry-point classification"
 
-# --- broken repo lookup: --repo-root's `.git` exists (passes the earlier
-# `[ -e "$REPO_ROOT/.git" ]` guard) but is corrupt, so `git ls-files` itself
-# fails - the report must abort loudly, never fall through to an empty
-# discovery file and a "successful" table claiming every entry point is
-# missing (round-8 codex-3) --------------------------------------------------
 BROKENREPO=$(mktemp -d "${TMPDIR:-/tmp}/test-dead-parts-broken.XXXXXX") || { echo "FAIL - mktemp broken repo"; exit 1; }
 mkdir -p "$BROKENREPO/scripts"
 printf 'not a real gitfile\n' > "$BROKENREPO/.git"
@@ -211,8 +190,6 @@ fi
 check_contains "broken repo: the abort names the failing git ls-files call, not a silent empty report" \
     "$OUT4" "dead-parts: git ls-files failed for --repo-root"
 
-# --- TS-ESM wiring: a .ts entry imported only via its compiled .js specifier
-# (PR #1170's documented caveat) must classify WIRED, not DEAD -------------
 TSREPO=$(mktemp -d "${TMPDIR:-/tmp}/test-dead-parts-ts.XXXXXX") || { echo "FAIL - mktemp ts repo"; exit 1; }
 mkdir -p "$TSREPO/scripts"
 printf 'export function actExec() {}\n' > "$TSREPO/scripts/act-exec.ts"
@@ -233,10 +210,6 @@ fi
 check_contains "ts-wiring: a .ts entry referenced only via its .js import specifier lands WIRED, not DEAD (PR #1170 caveat fix)" \
     "$OUTTS" $'script\tact-exec\tscripts/act-exec.ts\tWIRED'
 
-# --- TS extensionless wiring: a .ts entry imported only via an extensionless
-# specifier (`from "./foo"`, common with bundler-resolved TS) must also
-# classify WIRED, not DEAD - the .js-suffixed union above (PR #1170) covers
-# the compiled-extension form but not this one --------------------------------
 TSREPO2=$(mktemp -d "${TMPDIR:-/tmp}/test-dead-parts-tsext.XXXXXX") || { echo "FAIL - mktemp ts-ext repo"; exit 1; }
 mkdir -p "$TSREPO2/scripts"
 printf 'export function extlessFn() {}\n' > "$TSREPO2/scripts/extless-src.ts"
@@ -257,11 +230,6 @@ fi
 check_contains "ts-extensionless: a .ts entry referenced only via an extensionless import specifier lands WIRED, not DEAD" \
     "$OUTTSEXT" $'script\textless-src\tscripts/extless-src.ts\tWIRED'
 
-# --- malformed edge timestamps: a transcript whose sorted-first (head) or
-# sorted-last (tail) extracted timestamp matches the extraction charset but
-# fails to parse must not skip the WHOLE file - fall back to the nearest
-# timestamp that does parse instead, so an in-window Bash call elsewhere in
-# the same file still counts as USED ----------------------------------------
 MALREPO=$(mktemp -d "${TMPDIR:-/tmp}/test-dead-parts-mal.XXXXXX") || { echo "FAIL - mktemp mal repo"; exit 1; }
 mkdir -p "$MALREPO/scripts"
 printf '#!/usr/bin/env bash\necho head\n' > "$MALREPO/scripts/malformed-head.sh"
@@ -286,12 +254,6 @@ check_contains "malformed-edge: a transcript with a malformed TAIL timestamp sti
 check_contains "malformed-edge: the WARNING names the fallback, not a silent skip" \
     "$OUTMAL" "dead-parts: WARNING: 2 transcript(s) had a malformed head/tail timestamp - fell back to the nearest valid one instead of skipping the file"
 
-# --- malformed timestamp mid-scan: a valid in-window record followed later
-# in FILE order (not sorted order) by a record with a malformed timestamp
-# must not lose the valid record - jq's per-record fromdateiso8601 throws on
-# the malformed one, which aborted the whole `jq` invocation (nonzero exit)
-# and discarded every record it had already emitted via the JQ_FAILS/continue
-# branch, even though the valid Bash call was already in jq's stdout ------
 JQORDERREPO=$(mktemp -d "${TMPDIR:-/tmp}/test-dead-parts-jqorder.XXXXXX") || { echo "FAIL - mktemp jqorder repo"; exit 1; }
 mkdir -p "$JQORDERREPO/scripts"
 printf '#!/usr/bin/env bash\necho jqorder\n' > "$JQORDERREPO/scripts/malformed-jq-order.sh"
@@ -304,9 +266,6 @@ OUTJQORDER=$("$SCRIPT" --since 2026-09-15T00:00:00Z --repo-root "$JQORDERREPO" 2
 check_contains "malformed-jq-order: a valid in-window Bash record emitted before a later malformed-timestamp record still counts as USED" \
     "$OUTJQORDER" $'script\tmalformed-jq-order\tscripts/malformed-jq-order.sh\tUSED'
 
-# --- malformed BOTH edges: when the sorted-first AND sorted-last timestamp
-# are both malformed, the fallback runs twice for the SAME transcript - the
-# WARNING count must still name it once, not twice ---------------------------
 BOTHEDGESREPO=$(mktemp -d "${TMPDIR:-/tmp}/test-dead-parts-bothedges.XXXXXX") || { echo "FAIL - mktemp bothedges repo"; exit 1; }
 mkdir -p "$BOTHEDGESREPO/scripts"
 printf '#!/usr/bin/env bash\necho bothedges\n' > "$BOTHEDGESREPO/scripts/malformed-both-edges.sh"
@@ -323,15 +282,6 @@ check_contains "malformed-both-edges: WARNING counts the transcript ONCE, not tw
 check_not_contains "malformed-both-edges: WARNING must not double-count" \
     "$OUTBOTHEDGES" "dead-parts: WARNING: 2 transcript(s) had a malformed head/tail timestamp"
 
-# --- pathological scale: many timestamps in one transcript file must not
-# block the report - the whole report used to be buffered until a per-line
-# `date -d` fork ran once for every extracted timestamp, so a large real
-# transcript (thousands of tool_use records) made the tool look silently
-# hung. A bounded `timeout` proves the fix. Measured on this machine: the
-# pre-fix per-line fork loop takes ~3.8s per 4000 timestamps (linear), so
-# 4000 alone finishes inside any reasonable timeout and proves nothing -
-# 20000 is chosen because the pre-fix loop reliably exceeds 10s on it while
-# the fixed sort-based gate finishes in well under 1s. ----------------------
 BIGTS=$(mktemp -d "${TMPDIR:-/tmp}/test-dead-parts-bigts.XXXXXX") || { echo "FAIL - mktemp bigts"; exit 1; }
 BIGFILE="$BIGTS/session.jsonl"
 : > "$BIGFILE"

@@ -11,6 +11,7 @@ here=${BASH_SOURCE[0]%/*}
 [ "$here" != "${BASH_SOURCE[0]}" ] || here=.
 repo=$(cd -P "$here/../.." 2>/dev/null && pwd -P) || repo="<primary checkout>"  # swallow-ok: an unresolved checkout is a placeholder in the deny text; the deny still happens
 
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "guard-decision-number.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 deny() {
     local msg="guard-decision-number: $1" reason
     if command -v jq >/dev/null 2>&1 && reason=$(printf '%s' "$msg" | jq -Rs . 2>/dev/null); then  # swallow-ok: a failed encode falls to the fixed deny text below; the deny still happens

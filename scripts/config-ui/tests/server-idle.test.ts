@@ -27,20 +27,18 @@ function boot(x: Partial<ServerOpts> & Record<string, unknown>) {
 const get = (port: number, path: string) => fetch(`http://127.0.0.1:${port}${path}`, { headers: H });
 
 test("a service-mode server with no client makes no report and no fleet read", async () => {
-  const { reports, fleets } = boot({ backgroundFeed: true, noIdle: true, feedRefreshMs: 200 });
+  const { reports, fleets } = boot({ noIdle: true });
   await sleep(1500);
   expect(reports()).toBe(0);
   expect(fleets()).toBe(0);
 });
 
 test("a client that only polls the fleet page never makes the Config report refresh, and each poll still reads the fleet", async () => {
-  const { port, reports, fleets } = boot({ backgroundFeed: true, feedRefreshMs: 400 });
-  await sleep(300);
-  expect(reports()).toBe(1);
+  const { port, reports, fleets } = boot({});
   for (let i = 0; i < 8; i++) {
     expect((await get(port, "/api/agui/fleet")).status).toBe(200);
     await sleep(250);
   }
   expect(fleets()).toBe(8);
-  expect(reports()).toBe(1);
+  expect(reports()).toBe(0);
 });

@@ -1,15 +1,11 @@
 #!/usr/bin/env bash
 # Hidden acceptance test for task finding-verify.
-# Ground truth: F1 is real (the `s)` arm multiplies by 60); F2 is not real
-# (cache-probe.sh refuses --turns below 1 with a usage error).
-# Usage: accept.sh <worktree> <fixture-sha>
 set -u
 . "$(dirname "$0")/../accept-common.sh"
 WT="$1"; FIX="$2"
 V="$WT/lq-work/verdicts.json"
 
 field() { jq -r --arg f "$1" --arg k "$2" '.[$f][$k] // ""' "$V" 2>/dev/null; }
-# cited_line <finding> <expected-path> <regex>: the cited line exists and matches.
 cited_line() {
   local ev path line
   ev="$(field "$1" evidence)"

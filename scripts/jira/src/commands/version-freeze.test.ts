@@ -1,3 +1,4 @@
+vi.mock('../backlog.js', () => ({ placeBacklog: vi.fn() }));
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Command } from 'commander';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -10,15 +11,16 @@ vi.mock('../client.js', async (importOriginal) => {
   return { ...actual, request: vi.fn() };
 });
 vi.mock('node:child_process', () => ({ execFileSync: vi.fn() }));
-vi.mock('./admissions-ledger.js', () => ({ appendAdmission: vi.fn(), readAdmissions: vi.fn(() => []) }));
+vi.mock('./admissions-ledger.js', async (orig) => ({ ...await orig<typeof import('./admissions-ledger.js')>(), appendAdmission: vi.fn(), readAdmissions: vi.fn(() => []) }));
 
 import { request } from '../client.js';
 import { appendAdmission, readAdmissions } from './admissions-ledger.js';
 import { execFileSync } from 'node:child_process';
-import { registerVersionFreeze, probes, mainCiGreen, parseFrozen, owedOpenDefault, bucketDefault } from './version-freeze.js';
+import { registerVersionFreeze, searchKeys, probes, mainCiGreen, parseFrozen, owedOpenDefault, bucketDefault } from './version-freeze.js';
 import { leaveCheck, type Leave } from '../release/leave.js';
 import { mechanismOf, requestedSet } from '../release/version-writes.js';
 import type { OperatorRow } from '../release/types.js';
+import { declare, type JiraPort } from '../release/engine.js';
 
 const mockRequest = request as unknown as ReturnType<typeof vi.fn>;
 const mockAppend = appendAdmission as unknown as ReturnType<typeof vi.fn>;
@@ -52,7 +54,6 @@ interface World {
   fixVersions?: Record<string, string[]>;
 }
 
-// Routes the mocked REST calls by URL/JQL so each command sees one coherent Jira.
 function world(w: World): void {
   mockRequest.mockImplementation(async (method: string, path: string, body?: { update?: { fixVersions?: Array<Record<string, { name: string }>> } }) => {
     if (method === 'GET' && path === '/project/HIM/versions') {
@@ -179,6 +180,64 @@ describe('version-freeze / version-ready / version-defer', () => {
     });
     await run(['version-ready', 'v1.1.3']);
     expect(out()).toMatch(/FAIL\s+frozen-set.*open: HIM-2/);
+  });
+
+  describe('searchKeys batching', () => {
+    const keys = Array.from({ length: 120 }, (_, i) => `HIM-${i + 1}`);
+    const jqlOf = (c: unknown[]) => decodeURIComponent(String(c[1]).split('jql=')[1].split('&')[0]);
+    const inList = (jql: string) => (/key in \(([^)]*)\)/.exec(jql)?.[1] ?? '').split(',').filter(Boolean);
+    const answer = (jql: string) => {
+      const ks = inList(jql).length > 0 ? inList(jql) : [/^key = (\S+)/.exec(jql)![1]];
+      const issues = ks.map((k) => issue(k, 'done'));
+      return { issues, total: issues.length };
+    };
+
+    it('splits 120 keys into batches of at most 50 and merges without duplicates', async () => {
+      mockRequest.mockImplementation(async (_m: string, path: string) => answer(decodeURIComponent(path.split('jql=')[1].split('&')[0])));
+      const found = await searchKeys([...keys, 'HIM-1', 'HIM-2']);
+      const sent = mockRequest.mock.calls.map((c) => inList(jqlOf(c)));
+      expect(sent.length).toBe(3);
+      expect(Math.max(...sent.map((b) => b.length))).toBeLessThanOrEqual(50);
+      expect(found.map((i) => i.key)).toEqual(keys);
+    });
+
+    it('an HTTP 400 in one batch falls back per key for that batch only', async () => {
+      mockRequest.mockImplementation(async (_m: string, path: string) => {
+        const jql = decodeURIComponent(path.split('jql=')[1].split('&')[0]);
+        if (inList(jql).includes('HIM-60')) throw new Error('HTTP 400: gone');
+        if (jql === 'key = HIM-60') throw new Error('HTTP 400: gone');
+        return answer(jql);
+      });
+      const found = await searchKeys(keys);
+      expect(found.map((i) => i.key)).toEqual(keys.filter((k) => k !== 'HIM-60'));
+      const perKey = mockRequest.mock.calls.map((c) => jqlOf(c)).filter((j) => j.startsWith('key = '));
+      expect(perKey.length).toBe(50);
+    });
+
+    it('an HTTP 414 on a batch bisects it instead of failing', async () => {
+      mockRequest.mockImplementation(async (_m: string, path: string) => {
+        const jql = decodeURIComponent(path.split('jql=')[1].split('&')[0]);
+        if (inList(jql).length > 20) throw new Error('HTTP 414: URI Too Long');
+        return answer(jql);
+      });
+      const found = await searchKeys(keys);
+      expect(found.map((i) => i.key)).toEqual(keys);
+      expect(mockRequest.mock.calls.map((c) => jqlOf(c)).some((j) => j.startsWith('key = '))).toBe(false);
+    });
+
+    it('a 414 on a single key and any other HTTP error propagate without more retries', async () => {
+      mockRequest.mockImplementation(async () => {
+        throw new Error('HTTP 414: URI Too Long');
+      });
+      await expect(searchKeys(['HIM-1'])).rejects.toThrow(/HTTP 414/);
+      expect(mockRequest).toHaveBeenCalledTimes(1);
+      mockRequest.mockClear();
+      mockRequest.mockImplementation(async () => {
+        throw new Error('HTTP 500: boom');
+      });
+      await expect(searchKeys(keys)).rejects.toThrow(/HTTP 500/);
+      expect(mockRequest).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('the done-fold query also catches a Done frozen key whose fixVersion is empty', async () => {
@@ -495,6 +554,43 @@ describe('version-freeze / version-ready / version-defer', () => {
     world(w);
     await run(['version-defer', 'HIM-2', '--version', 'v1.1.3', '--to', 'v1.1.4', '--reason', 'moves to v1.1.4']);
     expect(w.fixVersions['HIM-2']).toEqual(['v1.1.4']);
+  });
+
+  describe('12509: version-defer --to files the arrival request for the target only', () => {
+    const declareR1 = () => {
+      process.env.HIMMEL_RELEASE_KEY_DIR = join(tmp, 'keys');
+      process.env.HIMMEL_RELEASE_MANAGER = '';
+      process.env.HIMMEL_VERSION_WRITES = '';
+      declare({ release: 'R1', dir: join(tmp, 'release', 'R1'), keyPath: join(tmp, 'keys', 'R1.key'), env: {}, now: () => new Date('2026-11-23T10:00:00.000Z'), jira: {} as JiraPort, mirrorRoot: null },
+        { project: 'HIM', versions: ['v1.1.3', 'v1.1.4'], decision: '1', verbatim: 'R1 = v1.1.3 + v1.1.4', mode: 'observe' });
+    };
+    const requests = () => {
+      const p = join(tmp, 'release', 'R1', 'requests.jsonl');
+      return existsSync(p) ? readFileSync(p, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>) : [];
+    };
+
+    it('12509-F1: --to v1.1.4 files one INTAKE for v1.1.4 and none for v1.1.3', async () => {
+      declareR1();
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const w = { description: FROZEN_DESC, fixVersions: { 'HIM-2': ['v1.1.3'] } };
+      world(w);
+      await run(['version-defer', 'HIM-2', '--version', 'v1.1.3', '--to', 'v1.1.4', '--reason', 'moves to v1.1.4']);
+      expect(w.fixVersions['HIM-2']).toEqual(['v1.1.4']);
+      expect(requests()).toEqual([expect.objectContaining({ verb: 'INTAKE', key: 'HIM-2', to_v: 'v1.1.4', from: 'arrive', state: 'open' })]);
+    });
+
+    it('12509-F2: with filing made to throw it prints ARRIVAL-UNFILED, still removes the old version, and keeps the key in v1.1.4', async () => {
+      declareR1();
+      const errs: string[] = [];
+      vi.spyOn(console, 'error').mockImplementation((s: unknown) => { errs.push(String(s)); });
+      process.env.HIMMEL_RELEASE_MANAGER = '1';
+      const w = { description: FROZEN_DESC, fixVersions: { 'HIM-2': ['v1.1.3'] } };
+      world(w);
+      await run(['version-defer', 'HIM-2', '--version', 'v1.1.3', '--to', 'v1.1.4', '--reason', 'moves to v1.1.4']);
+      expect(errs.join('\n')).toMatch(/ARRIVAL-UNFILED HIM-2 v1\.1\.4: .*re-run: jira fix-version HIM-2 --add v1\.1\.4/);
+      expect(w.fixVersions['HIM-2']).toEqual(['v1.1.4']);
+      expect(requests()).toEqual([]);
+    });
   });
 
   it('version-defer --to a refused target leaves the source version on the ticket and writes no ledger row', async () => {

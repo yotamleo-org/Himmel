@@ -13,7 +13,6 @@ if [ "${1:-}" = "--strict" ]; then
   STRICT=1
 fi
 
-# Locate UPSTREAM.json relative to this script (works regardless of cwd).
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 UPSTREAM_JSON="$SCRIPT_DIR/UPSTREAM.json"
 
@@ -44,7 +43,6 @@ if [ ! -d "$CO" ]; then
   exit 0
 fi
 
-# Use the installed himmel version, or the last legacy version in glob order.
 SKILL_PATH=""
 AGENT_PATH=""
 for vdir in "$CO"/*/; do
@@ -80,7 +78,6 @@ AGENT_DRIFT=0
 if [ "$GOT_SKILL" != "$WANT_SKILL" ]; then DRIFT=1; SKILL_DRIFT=1; fi
 if [ "$GOT_AGENT" != "$WANT_AGENT" ]; then DRIFT=1; AGENT_DRIFT=1; fi
 if [ "$DRIFT" -eq 1 ]; then
-  # Single banner regardless of how many files drifted; per-file detail follows.
   echo "vault-lint: upstream wiki-lint changed since fork — review for new checks" >&2
   if [ "$SKILL_DRIFT" -eq 1 ]; then
     echo "  skills/wiki-lint/SKILL.md: want=$WANT_SKILL got=$GOT_SKILL" >&2

@@ -2,10 +2,6 @@ import { describe, it, expect } from 'vitest';
 import { Command } from 'commander';
 import { registerPr } from './pr.js';
 
-// Command-layer smoke for the review-thread verbs (spec §5.3): assert they are
-// registered under `pr` with the expected required arguments. Inspecting the
-// commander tree (vs spawning the built CLI) keeps this independent of cwd, the
-// dist build, network, and auth. Exit-code coverage lives in exit-codes tests.
 function prCommand(): Command {
   const program = new Command();
   registerPr(program);
@@ -31,7 +27,6 @@ describe('bitbucket pr review-thread subcommands', () => {
   it('pr reply declares two required args (<id> <parentId>)', () => {
     const reply = prCommand().commands.find((c) => c.name() === 'reply');
     expect(reply).toBeDefined();
-    // commander exposes registered positional args; reply takes <id> <parentId>.
     expect(reply?.registeredArguments).toHaveLength(2);
     expect(reply?.registeredArguments.every((a) => a.required)).toBe(true);
   });

@@ -15,7 +15,7 @@ function authoritative(field, source, kind) {
     case 'status': case 'pr': case 'branch':
       if (kind === 'ticket') return source === 'jira';
       if (kind === 'pr') return source === 'pr' || source === 'git';
-      return true; // handover-item
+      return true;
     case 'next_action': case 'blockers':
       return source === 'handover';
     case 'lock': case 'awaiting_operator':
@@ -28,10 +28,9 @@ function authoritative(field, source, kind) {
 export function fold(records) {
   const items = {};
   const sources = {};
-  // Sort stably by ts; equal-ts → last-in-input wins (stable sort preserves input order)
   const sorted = [...records].sort((a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0));
   for (const r of sorted) {
-    if (!validateRecord(r).ok) continue;        // skip malformed (validateRecord wired in here)
+    if (!validateRecord(r).ok) continue;
     if (r.kind === 'collection') {
       const previous = sources[r.source] ?? {};
       const errors = r.errors ?? [];
@@ -41,15 +40,15 @@ export function fold(records) {
       continue;
     }
     const it = items[r.key] || (items[r.key] = { key: r.key, kind: r.kind });
-    it.kind = r.kind; // kind is stable; last wins harmlessly
+    it.kind = r.kind;
     if (r.source === 'jira' && r.kind === 'ticket' && hasField(r, 'status')) {
-      delete it.status_category; // category belongs to this observation, never an older status
+      delete it.status_category;
     }
     for (const f of MERGEABLE) {
-      if (!hasField(r, f)) continue;            // omitted = no-op
+      if (!hasField(r, f)) continue;
       if (!authoritative(f, r.source, it.kind)) continue;
-      if (isClear(r, f)) { delete it[f]; continue; } // explicit-empty clears
-      it[f] = r[f];                              // newest-replace
+      if (isClear(r, f)) { delete it[f]; continue; }
+      it[f] = r[f];
     }
   }
   const awaiting_operator = Object.values(items)

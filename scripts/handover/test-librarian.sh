@@ -7,7 +7,7 @@ REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 SUT="$REPO/scripts/handover/librarian.sh"
 QL="$REPO/scripts/handover/queue-lock.sh"
 PASS=0; FAIL=0
-W="$(mktemp -d -t librarian.XXXXXX)" || exit 1; trap 'rm -rf "$W"' EXIT
+W="$(mktemp -d "${TMPDIR:-$HOME/himmel_tmp}/librarian.XXXXXX")" || exit 1; trap 'rm -rf "$W"' EXIT
 
 check() { if [ "$2" = "$3" ]; then PASS=$((PASS+1)); echo "ok - $1";
   else FAIL=$((FAIL+1)); echo "FAIL - $1: expected '$2' got '$3'"; fi; }
@@ -32,7 +32,7 @@ git -C "$HIM" init -q . && git -C "$HIM" add -A && git -C "$HIM" -c user.email=t
 mirror() { printf -- '---\nkey: "%s"\nstatus: "%s"\nstatusCategory: "%s"\n---\n' "$1" "$2" "$3" > "$MIR/$1.md"; }
 mirror PROJ-1 Done Done; mirror PROJ-2 Done Done; mirror PROJ-3 Done Done
 mirror PROJ-4 Done Done; mirror PROJ-5 "In Progress" "In Progress"; mirror PROJ-6 "Won't Do" Done
-worker() {  # worker <file> <tail marker> <age days>
+worker() {
   printf '# t\n\n## Results\n\n- 10:00 LIVE — x\n- 10:05 %s — y\n' "$2" > "$B/$1"; age "$3" "$B/$1"
 }
 
@@ -72,7 +72,6 @@ M60="$(ym 60)"; M30="$(ym 30)"; A="$B/archive/$M60"
 
 [ -f "$SUT" ] || { check "RED: librarian.sh exists" yes no; echo "pass=$PASS fail=$FAIL"; exit 1; }
 
-# --- dry run is the default and changes nothing -------------------------------
 out="$(run 2>&1)"; check "default run exits 0" 0 "$?"
 check "default run is a dry run" yes "$(grep -q 'dry-run' <<< "$out" && echo yes || echo no)"
 check "dry run lists the wrapped doc as a move" yes "$(grep -q '^MOVE .*PROJ-1-old-wrapped' <<< "$out" && echo yes || echo no)"
@@ -82,7 +81,6 @@ check "dry run leaves the tree clean" "" "$(git -C "$R" status --porcelain)"
 check "dry run creates no archive dir" no "$(here "$B/archive")"
 out2="$(run --dry-run 2>&1)"; check "explicit --dry-run matches the default" "$out" "$out2"
 
-# --- apply --------------------------------------------------------------------
 run --apply >/dev/null 2>&1; check "apply exits 0" 0 "$?"
 check "wrapped old doc moved" yes "$(here "$A/PROJ-1-old-wrapped-2026-01-01.md")"
 check "wrapped old doc left the bucket root" no "$(here "$B/PROJ-1-old-wrapped-2026-01-01.md")"
@@ -115,7 +113,6 @@ check "index line carries the ticket" yes "$(grep -q 'PROJ-4' "$IDX" && echo yes
 check "unfinished doc's index reason is unfinished" yes "$(grep -q 'PROJ-5-open-no-wrapped-2026-01-01.md | PROJ-5 | .* | unfinished | from ' "$IDX" && echo yes || echo no)"
 check "chief doc's index reason is chief" yes "$(grep -q 'HIMMEL-nextleg-2026-01-01-chief.md | .* | chief | from ' "$IDX" && echo yes || echo no)"
 
-# --- git mv, not rm -----------------------------------------------------------
 check "moves are staged renames (9 bucket + 1 auto-arm)" 10 "$(git -C "$R" status --porcelain | grep -c '^R')"
 check "no deletion" 0 "$(git -C "$R" status --porcelain | grep -c '^ \?D')"
 check "session move is a staged rename" 1 "$(git -C "$SES" status --porcelain | grep -c '^R')"
@@ -126,7 +123,6 @@ check "web link left alone" yes "$(grep -q '](https://x.test/a.md)' "$A/PROJ-1-o
 check "a staying doc that links to a moved doc is not rewritten" yes "$(grep -q '](PROJ-1-old-wrapped-2026-01-01.md)' "$B/PROJ-9-live-2026-10-22.md" && echo yes || echo no)"
 check "and its query-and-fragment link is not rewritten either" yes "$(grep -q '](PROJ-1-old-wrapped-2026-01-01.md?plain=1#top)' "$B/PROJ-9-live-2026-10-22.md" && echo yes || echo no)"
 
-# --- idempotence --------------------------------------------------------------
 before="$(git -C "$R" status --porcelain | sort | tr '\n' ' ')"
 out3="$(run --apply 2>&1)"; check "second apply exits 0" 0 "$?"
 check "second apply moves nothing" "$before" "$(git -C "$R" status --porcelain | sort | tr '\n' ' ')"
@@ -140,8 +136,7 @@ check "the destination is never overwritten" keep "$(head -1 "$A/PROJ-1-clash-20
 check "the source left the bucket" no "$(here "$B/PROJ-1-clash-2026-01-01.md")"
 check "and its index row has reason duplicate" yes "$(grep -q 'PROJ-1-clash-2026-01-01.md.dup-1 | .* | duplicate | from ' "$IDX" && echo yes || echo no)"
 
-# --- a failed move leaves every link pointing where the doc still is ----------
-NOROOT=0; [ "$(id -u)" -ne 0 ] && NOROOT=1   # root ignores directory permission bits, so the chmod cases need a normal user
+NOROOT=0; [ "$(id -u)" -ne 0 ] && NOROOT=1
 if [ "$NOROOT" = 1 ]; then
 worker PROJ-1-failmv-2026-01-01.md WRAPPED 60
 printf 'see [f](PROJ-1-failmv-2026-01-01.md)\n' >> "$B/PROJ-9-live-2026-10-22.md"
@@ -152,14 +147,12 @@ check "failed move: doc stayed" yes "$(here "$B/PROJ-1-failmv-2026-01-01.md")"
 check "failed move: referrer link untouched" yes "$(grep -q '](PROJ-1-failmv-2026-01-01.md)' "$B/PROJ-9-live-2026-10-22.md" && echo yes || echo no)"
 fi
 
-# --- a held lock also protects an aged auto-arm-status note --------------------
 printf '# s\n' > "$R/auto-arm-status-held.md"; age 30 "$R/auto-arm-status-held.md"
 mkdir -p "$R/.locks/queue/auto-arm-status-held.lock"; git -C "$R" add -A
 out5="$(run --apply 2>&1)"
 check "a locked auto-arm-status note stayed" yes "$(here "$R/auto-arm-status-held.md")"
 check "and was reported as locked" yes "$(grep -q '^SKIP locked .*auto-arm-status-held' <<< "$out5" && echo yes || echo no)"
 
-# --- a failed move of one member puts the group's earlier members back ---------
 worker PROJ-1-grp-2026-01-01.md WRAPPED 60
 printf '# r\n' > "$B/PROJ-1-grp-2026-01-01-RESUME.md"; age 60 "$B/PROJ-1-grp-2026-01-01-RESUME.md"
 git -C "$R" add -A
@@ -173,7 +166,7 @@ check "nothing of the group sits in the archive or the index" 0 "$(grep -rc 'PRO
 check "and git shows no rename for the group" 0 "$(git -C "$R" status --porcelain | grep -c 'grp.*->')"
 run --apply >/dev/null 2>&1; check "the next clean run moves the group whole" 2 "$(find "$A" -name 'PROJ-1-grp*' | wc -l | tr -d ' ')"
 
-A100="$B/archive/$(ym 100)"; printf 'not a dir\n' > "$A100"   # a file where the month directory belongs: mkdir fails for any user
+A100="$B/archive/$(ym 100)"; printf 'not a dir\n' > "$A100"
 worker PROJ-1-lnkB-2026-01-01.md WRAPPED 60
 worker PROJ-1-lnkA-2026-01-01.md WRAPPED 100
 printf 'see [b](PROJ-1-lnkB-2026-01-01.md)\n' >> "$B/PROJ-1-lnkA-2026-01-01.md"; age 100 "$B/PROJ-1-lnkA-2026-01-01.md"
@@ -198,7 +191,6 @@ check "the doc moved" yes "$(here "$A/PROJ-1-cref-2026-01-01.md")"
 check "a percent-encoded link in a staying doc is not rewritten" yes \
   "$(grep -q '](PROJ-1-sp%20ace-2026-01-01.md)' "$B/PROJ-9-live-2026-10-22.md" && echo yes || echo no)"
 
-# --- a lock taken after planning is honoured at move time ----------------------
 worker PROJ-1-race1-2026-01-01.md WRAPPED 60
 worker PROJ-1-race2-2026-01-01.md WRAPPED 60
 git -C "$R" add -A
@@ -216,7 +208,6 @@ check "an ignored side file moved with it" yes "$(here "$A/PROJ-1-untracked-2026
 check "the untracked move is a plain rename, not a staged one" 0 "$(git -C "$R" status --porcelain | grep -c 'PROJ-1-untracked.*->')"
 check "and the index row says untracked" yes "$(grep -c 'PROJ-1-untracked-2026-01-01.md | .*untracked' "$IDX" | sed 's/[1-9][0-9]*/yes/;s/^0$/no/')"
 
-# --- the opt-in cited-key gate --------------------------------------------------
 worker PROJ-31-cited-2026-01-01.md WRAPPED 60
 worker PROJ-32-uncited-2026-01-01.md WRAPPED 60
 worker PROJ-33-nearmiss-2026-01-01.md WRAPPED 60
@@ -248,7 +239,6 @@ check "a near-miss key still stays" yes "$(here "$B/PROJ-33-nearmiss-2026-01-01.
 bash "$SUT" --root "$R" --bucket "$B" --sessions-dir "$SES" --mirror "$MIR" --require-cited "$W/no-such-dir" >/dev/null 2>&1
 check "a missing --require-cited dir exits 2" 2 "$?"
 
-# --- usage --------------------------------------------------------------------
 bash "$SUT" --root "$W/nope" --bucket "$B" >/dev/null 2>&1; check "missing root exits 2" 2 "$?"
 bash "$SUT" --bogus >/dev/null 2>&1; check "unknown flag exits 2" 2 "$?"
 
@@ -658,6 +648,78 @@ check "a 3,000-file seeded bucket with 2,000 movable groups applies within 10 mi
 echo "timing: apply of 3,000 files took $((T1 - T0))s"
 check "and the timed apply exits 0" 0 "$APPLY_RC"
 check "and the bucket top level shrank" yes "$([ "$(count_top "$FB")" -lt 10 ] && echo yes || echo no)"
+
+fresh
+SX="$W/sx"; mkdir -p "$SX/2026/10" "$SX/2026/09" "$SX/2026/_hold" "$SX/_archive/2026/10" "$SX/outside" "$SX/2026/1x"
+M60="$(ym 60)"; mkdir -p "$SX/_archive/$M60"
+sx() { printf '# s\n' > "$SX/$1"; age "$2" "$SX/$1"; }
+sx top-old.md 60; sx 2026/10/nested-old.md 60; sx 2026/09/other-old.md 61; sx 2026/10/nested-young.md 5
+sx 2026/10/_skip.md 60; sx 2026/_hold/held.md 60; sx 2026/1x/bad.md 60; sx 2026/10/notes.txt 60
+sx _archive/2026/10/archived.md 400; sx 2026/10/clash.md 60; sx "_archive/$M60/clash.md" 60
+sx 2026/10/untracked.md 60; sx outside/escaped.md 60
+sx 2026/10/locked.md 60; sx "2026/10/lock ed é.md" 60
+mkdir -p "$SX/2026/08" "$SX/2026/07"; sx 2026/08/closed.md 60; sx 2026/07/halfopen.md 60; sx 2026/09/dup.md 60; sx 2026/10/dup.md 60
+for lp in "$SX/2026/10/locked.md" "$SX/2026/10/lock ed é.md"; do
+  mkdir -p "$FR/.locks/queue/$(bash "$QL" slugs "$FR" "$lp" | cut -f1).lock"
+done
+ln -s "$SX/outside" "$SX/2026/11"; ln -s "$SX/outside/escaped.md" "$SX/2026/10/link.md"
+git -C "$SX" init -q . && git -C "$SX" add -A && git -C "$SX" reset -q -- 2026/10/untracked.md
+git -C "$SX" -c user.email=t@t -c user.name=t commit -q -m seed
+seal
+sx_run() { LIBRARIAN_TEST_MODE=1 LIBRARIAN_HIMMEL_DIR="$HIM" LIBRARIAN_PROC_DIR="$FP" bash "${LH_SUT:-$SUT}" --root "$FR" --bucket "$FB" --sessions-dir "$SX" --mirror "$MIR" "$@"; }
+slib() { sx_run "$@" 2>&1; }
+tree_sum() {
+  python3 -I -c '
+import hashlib, os, sys
+def fail(e):
+    raise e
+h = hashlib.sha256()
+for dp, dn, fn in os.walk(sys.argv[1], onerror=fail):
+    dn[:] = sorted(d for d in dn if d != ".git")
+    for n in sorted(dn + fn):
+        p = os.path.join(dp, n)
+        st = os.lstat(p)
+        h.update(("%s %o %d\n" % (p, st.st_mode, st.st_mtime_ns)).encode())
+print(h.hexdigest())' "$SX" 2>/dev/null || echo snapshot-failed
+}
+T_BEFORE="$(tree_sum)"; check "session scan: the tree snapshot works" yes "$([ "$T_BEFORE" != snapshot-failed ] && echo yes || echo no)"; G_BEFORE="$(git -C "$SX" status --porcelain)"
+chmod 000 "$SX/2026/08"; chmod 400 "$SX/2026/07"
+out="$(slib)"; SX_RC=$?
+chmod 755 "$SX/2026/08" "$SX/2026/07"
+check "session scan: a dry run exits 0" 0 "$SX_RC"
+check "session scan: an unreadable month folder is skipped and named" yes "$(grep -q "^SKIP unreadable $SX/2026/08" <<< "$out" && echo yes || echo no)"
+check "session scan: a month folder that lists but cannot be searched skips its note and goes on" yes "$(grep -q "^SKIP unreadable $SX/2026/07/halfopen.md" <<< "$out" && echo yes || echo no)"
+check "session scan: two notes with one name bound for one archive month: the first moves, the second clashes" 1 "$(grep -c "^SKIP clash .*/dup.md" <<< "$out")"
+check "session scan: and the one that moves is listed once" 1 "$(grep -c "^MOVE .*/dup.md " <<< "$out")"
+check "session scan: a dry run lists a note in a month folder" yes "$(grep -q "^MOVE $SX/2026/10/nested-old.md -> .* reason=session-aged" <<< "$out" && echo yes || echo no)"
+check "session scan: a dry run lists a note in another month folder" yes "$(grep -q "^MOVE $SX/2026/09/other-old.md " <<< "$out" && echo yes || echo no)"
+check "session scan: a dry run still lists the top-level note" yes "$(grep -q "^MOVE $SX/top-old.md " <<< "$out" && echo yes || echo no)"
+check "session scan: a young nested note is not listed" 0 "$(grep -c 'nested-young' <<< "$out")"
+check "session scan: _archive is not walked" 0 "$(grep -c 'archived.md' <<< "$out")"
+check "session scan: an underscore folder is not walked" 0 "$(grep -c '_hold' <<< "$out")"
+check "session scan: an underscore file is not listed" 0 "$(grep -c '_skip' <<< "$out")"
+check "session scan: a folder that is not a two-digit month is not walked" 0 "$(grep -c '2026/1x' <<< "$out")"
+check "session scan: a symlinked month folder is not followed" 0 "$(grep -c 'escaped' <<< "$out")"
+check "session scan: a symlinked note is not listed" 0 "$(grep -c 'link.md' <<< "$out")"
+check "session scan: a non-markdown file is not listed" 0 "$(grep -c 'notes.txt' <<< "$out")"
+check "session scan: an untracked nested note is skipped" yes "$(grep -q "^SKIP untracked $SX/2026/10/untracked.md" <<< "$out" && echo yes || echo no)"
+check "session scan: a note whose name is taken in the destination is a clash" yes "$(grep -q "^SKIP clash $SX/2026/10/clash.md" <<< "$out" && echo yes || echo no)"
+check "session scan: a locked nested note is kept" 2 "$(grep -c "^SKIP locked $SX/2026/10/lock" <<< "$out")"
+check "session scan: the summary counts session notes apart from handover files" yes "$(grep -q '^librarian: dry-run would-move=0 session-notes=4 ' <<< "$out" && echo yes || echo no)"
+check "session scan: a dry run writes nothing" "$T_BEFORE" "$(tree_sum)"
+check "session scan: a dry run leaves the index alone" "$G_BEFORE" "$(git -C "$SX" status --porcelain)"
+SX_ERR="$(sx_run 2>&1 >/dev/null)"
+check "session scan: the folder count is on stderr" yes "$(grep -q '^sessions: scanning 5 folders' <<< "$SX_ERR" && echo yes || echo no)"
+check "session scan: and not on stdout" 0 "$(sx_run 2>/dev/null | grep -c '^sessions: scanning')"
+slib --apply >/dev/null; SX_RC=$?
+check "session scan apply: exits 0" 0 "$SX_RC"
+check "session scan apply: a nested note moved to the archive month" yes "$(here "$SX/_archive/$M60/nested-old.md")"
+check "session scan apply: it left its month folder" no "$(here "$SX/2026/10/nested-old.md")"
+check "session scan apply: the clashing note stayed" yes "$(here "$SX/2026/10/clash.md")"
+check "session scan apply: the symlinked month's note stayed" yes "$(here "$SX/outside/escaped.md")"
+out="$(slib --apply)"; SX_RC=$?
+check "session scan apply: a second apply exits 0" 0 "$SX_RC"
+check "session scan apply: a second apply moves no session note" yes "$(grep -q '^librarian: apply moved=0 session-notes=0 ' <<< "$out" && echo yes || echo no)"
 
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" -eq 0 ]

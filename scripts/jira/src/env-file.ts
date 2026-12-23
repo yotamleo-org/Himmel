@@ -3,15 +3,8 @@ import { existsSync, readFileSync, readlinkSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// A test never loads the station's himmel.conf, project .env or keyring on its own: under vitest or
-// bun (NODE_ENV=test) the automatic load is skipped, whatever the cwd or config, and a test that
-// wants a file calls loadEnvFile(path) itself. A real CLI or MCP run still loads at import.
 export const underTest = (env: NodeJS.ProcessEnv = process.env): boolean => !!env.VITEST || env.NODE_ENV === 'test';
 
-// The .env is found from this file's own install path, never the cwd: a run
-// from another repo must still reach the credentials. A worktree install has
-// no .env of its own, so the primary checkout (git's common dir, asked from the
-// script's directory) and then HIMMEL_REPO are tried in turn.
 export function envFilePath(): string {
   const here = dirname(fileURLToPath(import.meta.url));
   const own = join(here, '..', '..', '..', '.env');
@@ -25,7 +18,6 @@ export function envFilePath(): string {
     ).trim();
     candidates.push(join(dirname(common), '.env'));
   } catch {
-    // not inside a git checkout: HIMMEL_REPO is the only other anchor
   }
   if (process.env.HIMMEL_REPO) candidates.push(join(process.env.HIMMEL_REPO, '.env'));
   return candidates.find((c) => existsSync(c)) ?? own;
@@ -60,15 +52,10 @@ export function readEnvFile(envPath: string, keys: ReadonlySet<string>, env: Nod
     if (!trimmed || trimmed.startsWith('#') || !trimmed.includes('=')) continue;
     const [key, ...rest] = trimmed.split('=');
     if (!keys.has(key.trim())) continue;
-    // An exported-but-empty value is not usable (baseUrl() rejects it), so it
-    // must not shadow the file: `||=`, not `??=`.
     env[key.trim()] ||= stripInlineComment(rest.join('=')).trim();
   }
 }
 
-// Match the shell loader's station profile selection; project config cannot
-// choose the Jira destination. A plain (unlinked) himmel.conf has no profiles.
-// With profileFromEnv the process HIMMEL_PROFILE wins over himmel.conf.local's line.
 function profileFilePath(confDir: string, profileFromEnv: boolean): string | undefined {
   const env = { HIMMEL_PROFILE: profileFromEnv ? process.env.HIMMEL_PROFILE : undefined };
   readEnvFile(join(confDir, 'himmel.conf.local'), new Set(['HIMMEL_PROFILE']), env);
@@ -78,7 +65,7 @@ function profileFilePath(confDir: string, profileFromEnv: boolean): string | und
     const target = resolve(confDir, readlinkSync(join(confDir, 'himmel.conf')));
     return join(dirname(target), 'profiles', `${name}.conf`);
   } catch {
-    return; // Not a link: there is no station profile directory.
+    return;
   }
 }
 

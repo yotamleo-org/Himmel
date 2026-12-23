@@ -6,8 +6,6 @@
 # Pattern follows scripts/test-clean-prune-strays.sh.
 set -uo pipefail
 
-# grepq <text> [grep-args...] — `grep -q` against <text> with NO pipeline
-#  (pipefail + early-exit grep = false negatives).
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -30,13 +28,10 @@ trap cleanup EXIT
 
 pass() { echo "  PASS: $1"; PASS=$((PASS+1)); }
 fail() { echo "  FAIL: $1"; if [ $# -ge 2 ]; then printf '    %s\n' "$2"; fi; FAIL=$((FAIL+1)); }
-# expect <label> <output> <command...> — pass when the command succeeds.
 expect() {
     local label="$1" out="$2"; shift 2
     if "$@"; then pass "$label"; else fail "$label" "$out"; fi
 }
-# expect_not <label> <output> <command...> — pass when the command reports
-# absence (status 1); any other non-zero status is an execution error, a fail.
 expect_not() {
     local label="$1" out="$2" rc=0; shift 2
     "$@" || rc=$?
@@ -47,18 +42,19 @@ is_gone() { [ ! -d "$1" ]; }
 rc_is() { [ "$(rc_of "$1")" = "$2" ]; }
 rc_nonzero() { [ "$(rc_of "$1")" != "0" ]; }
 has_branch() { git -C "$REPO" rev-parse --verify -q "refs/heads/$1" >/dev/null; }
+has_branch_in3() { git -C "$REPO3" rev-parse --verify -q "refs/heads/$1" >/dev/null; }
 
-# ── shared setup ─────────────────────────────────────────────────────────────
 TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/himmel-clean-only.XXXXXX")
 # shellcheck source=scripts/lib/canon-path.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/lib/canon-path.sh"
+# shellcheck source=scripts/lib/testlib-fixture-root-guard.sh
+# shellcheck disable=SC1091
+. "$SCRIPT_DIR/lib/testlib-fixture-root-guard.sh"
 CANON_ROOT=$(canon_path "$TMP_ROOT") || { echo "setup: canon_path failed" >&2; exit 1; }
 TMP_ROOT="$CANON_ROOT"
 TMP_ROOT_UNIX="$TMP_ROOT"
-if command -v cygpath >/dev/null 2>&1; then
-    TMP_ROOT=$(cygpath -m "$TMP_ROOT")
-fi
+cd "$TMP_ROOT_UNIX" || exit 1
 
 REPO="$TMP_ROOT/repo"
 git init -q --initial-branch=main "$REPO" 2>/dev/null || {
@@ -76,17 +72,10 @@ printf 'base\n' > "$REPO/README"
 git -C "$REPO" add README
 git -C "$REPO" commit -q -m "base"
 git -C "$REPO" branch -m main 2>/dev/null || true
-# A real local bare repo as origin (not a fake https URL) so the
-# only-allow-unmerged "head is on the remote" check can do a
-# genuine `git ls-remote origin` — gh (stubbed below) still answers the PR
-# cache/NWO lookups, independent of this URL.
 ORIGIN_BARE="$TMP_ROOT_UNIX/origin.git"
 git init -q --bare "$ORIGIN_BARE"
 git -C "$REPO" remote add origin "$ORIGIN_BARE"
 
-# Stub gh: every feat/* branch is a merged PR at its current tip; open/* and
-# closed/* branches get a PR row in that state; any
-# other branch has no PR row at all ("none").
 STUB_DIR="$TMP_ROOT_UNIX/bin"
 mkdir -p "$STUB_DIR"
 cat > "$STUB_DIR/gh" <<'STUB'
@@ -112,9 +101,6 @@ exit 0
 STUB
 chmod +x "$STUB_DIR/gh"
 
-# A second stub whose PR-cache fetch fails outright (models an
-# unresolvable PR_STATE — gh/cache failure — which must stay fail-closed
-# even under --only-allow-unmerged).
 STUB_DIR_FAIL="$TMP_ROOT_UNIX/bin-fail"
 mkdir -p "$STUB_DIR_FAIL"
 cat > "$STUB_DIR_FAIL/gh" <<'STUB'
@@ -135,11 +121,9 @@ mk_wt() {
     echo "$TMP_ROOT/$name"
 }
 
-# run_clean <script> <args...> — runs from inside the fixture repo; prints
-# combined output then a final "rc=<n>" line. Honors RUN_CLEAN_STUB_DIR to
-# swap in the failing-gh stub for one call.
 run_clean() {
     local script="$1"; shift
+    frg_check "$TMP_ROOT" "${RUN_CLEAN_REPO:-$REPO}" || return 1
     (
         cd "${RUN_CLEAN_REPO:-$REPO}" || exit 1
         set +e
@@ -150,36 +134,32 @@ run_clean() {
 }
 rc_of() { printf '%s\n' "$1" | sed -n 's/^rc=//p' | tail -1; }
 
-WT_A=$(mk_wt wt-a feat/a)          # the --only target (path form)
-WT_B=$(mk_wt wt-b feat/b)          # merged sibling — must SURVIVE an --only run
-WT_C=$(mk_wt wt-c feat/c)          # --only target (branch form)
-WT_D=$(mk_wt wt-d feat/d)          # merged sibling — must survive
-WT_OPEN=$(mk_wt wt-open wip/open)  # no merged PR — --only must refuse
+WT_A=$(mk_wt wt-a feat/a)
+WT_B=$(mk_wt wt-b feat/b)
+WT_C=$(mk_wt wt-c feat/c)
+WT_D=$(mk_wt wt-d feat/d)
+WT_OPEN=$(mk_wt wt-open wip/open)
 WT_DIRTY=$(mk_wt wt-dirty feat/dirty)
-printf 'changed\n' >> "$WT_DIRTY/README"   # tracked change — --only must refuse
-WT_HELD=$(mk_wt wt-held feat/held) # a live process's cwd — --only must refuse
+printf 'changed\n' >> "$WT_DIRTY/README"
+WT_HELD=$(mk_wt wt-held feat/held)
 WT_DRY=$(mk_wt wt-dry feat/dry)
 
-# ── case 1: --only <path> prunes that worktree ONLY ──────────────────────────
 echo "CASE 1: --only <path>"
 out=$(run_clean "$CLEAN_GARDEN" prune --only "$WT_A")
 expect "1: rc=0" "$out" rc_is "$out" 0
 expect "1: target worktree pruned" "$out" is_gone "$WT_A"
-# RED core: a fleet-wide sweep would have taken every merged sibling.
 expect "1: merged sibling wt-b survived" "$out" is_dir "$WT_B"
 expect "1: merged sibling wt-d survived" "$out" is_dir "$WT_D"
 expect "1: merged sibling wt-held survived" "$out" is_dir "$WT_HELD"
 expect "1: sibling branch feat/b kept" "$out" has_branch feat/b
 expect_not "1: target branch feat/a deleted with its worktree" "$out" has_branch feat/a
 
-# ── case 2: --only <branch> ──────────────────────────────────────────────────
 echo "CASE 2: --only <branch>"
 out=$(run_clean "$CLEAN_GARDEN" prune --only feat/c)
 expect "2: rc=0" "$out" rc_is "$out" 0
 expect "2: target worktree pruned by branch name" "$out" is_gone "$WT_C"
 expect "2: siblings survived" "$out" is_dir "$WT_B"
 
-# ── case 3: refuses a non-candidate, non-zero, worktree kept ─────────────────
 echo "CASE 3: refusals"
 out=$(run_clean "$CLEAN_GARDEN" prune --only "$WT_OPEN")
 expect "3a: un-merged target refused non-zero" "$out" rc_nonzero "$out"
@@ -199,11 +179,7 @@ out=$(run_clean "$CLEAN_GARDEN" prune --only feat/no-such-branch)
 expect "3d: unknown target refused non-zero" "$out" rc_nonzero "$out"
 expect "3d: message names the refusal" "$out" grepq "$out" "not a registered worktree"
 
-# ── case 4: a live process's cwd still blocks --only (worktree_in_use) ───────
 echo "CASE 4: live cwd holder"
-# PLATFORM GUARD: worktree-inuse detects a live cwd holder by scanning /proc; hosts
-# without it (macOS) fall back to a rename probe that cannot see a holder
-# so the refusal cannot be provoked there and is skipped.
 if [ -d /proc/self ]; then
 ( cd "$WT_HELD" && exec sleep 60 ) &
 HOLDER_PID=$!
@@ -221,7 +197,6 @@ fi
 out=$(run_clean "$CLEAN_GARDEN" prune --only "$WT_HELD")
 expect "4 control: same target with no holder is pruned" "$out" is_gone "$WT_HELD"
 
-# ── case 5: --dry-run under --only mutates nothing ───────────────────────────
 echo "CASE 5: --only --dry-run"
 out=$(run_clean "$CLEAN_GARDEN" prune --only "$WT_DRY" --dry-run)
 expect "5: rc=0" "$out" rc_is "$out" 0
@@ -229,7 +204,6 @@ expect "5: dry-run names the target" "$out" grepq "$out" "would prune feat/dry"
 expect_not "5: dry-run plans no sibling" "$out" grepq "$out" "would prune feat/b"
 expect "5: dry-run removed nothing" "$out" is_dir "$WT_DRY"
 
-# ── case 6: flag hygiene ─────────────────────────────────────────────────────
 echo "CASE 6: flag hygiene"
 out=$(run_clean "$CLEAN_GARDEN" prune --only)
 expect "6a: --only with no value refused" "$out" rc_nonzero "$out"
@@ -241,25 +215,22 @@ out=$(run_clean "$CLEAN_GARDEN" prune --only feat/b --no-prune)
 expect "6c: --only with --no-prune refused" "$out" rc_nonzero "$out"
 expect "6c: nothing pruned" "$out" is_dir "$WT_B"
 
-# ── case 7: clean.sh forwards --only ─────────────────────────────────────────
 echo "CASE 7: clean.sh passthrough"
 out=$(run_clean "$CLEAN_SH" --only feat/d)
 expect "7: rc=0" "$out" rc_is "$out" 0
 expect "7: clean.sh --only pruned the target" "$out" is_gone "$WT_D"
 expect "7: sibling feat/b survived" "$out" is_dir "$WT_B"
 
-# ── case 8: an ambiguous target (path of one worktree, branch of another) ────
 echo "CASE 8: ambiguous target"
 mkdir -p "$REPO/feat"
 git -C "$REPO" worktree add -q "$REPO/feat/amb" -b feat/amb-holder >/dev/null 2>&1
-WT_AMB_BR=$(mk_wt wt-amb-br feat/amb)   # branch feat/amb; the other one's PATH is repo/feat/amb
+WT_AMB_BR=$(mk_wt wt-amb-br feat/amb)
 out=$(run_clean "$CLEAN_GARDEN" prune --only feat/amb)
 expect "8: ambiguous target refused non-zero" "$out" rc_nonzero "$out"
 expect "8: message names the ambiguity" "$out" grepq "$out" "matches 2 worktrees"
 expect "8: path-matched worktree kept" "$out" is_dir "$REPO/feat/amb"
 expect "8: branch-matched worktree kept" "$out" is_dir "$WT_AMB_BR"
 
-# ── case 9: --only-allow-unmerged ──────────────────────────────
 echo "CASE 9: --only-allow-unmerged"
 
 WT_UA_NONE=$(mk_wt wt-ua-none none/case)
@@ -292,9 +263,6 @@ git -C "$REPO" push -q origin "none/pushed:refs/heads/none/pushed"
 out=$(run_clean "$CLEAN_GARDEN" prune --only "$WT_UA_PUSHED" --only-allow-unmerged)
 expect "9e: ahead-of-main but head pushed to origin pruned WITH the flag" "$out" is_gone "$WT_UA_PUSHED"
 
-# 9g: a never-merged branch's worker scratch may be its only copy,
-# so the root-scratch arms do NOT apply under --only-allow-unmerged; only tool
-# churn (package-lock.json) stays discardable.
 WT_UA_SCRATCH=$(mk_wt wt-ua-scratch none/scratch)
 printf 'x\n' > "$WT_UA_SCRATCH/.pr-body.txt"
 mkdir -p "$WT_UA_SCRATCH/.scratch"; printf 'x\n' > "$WT_UA_SCRATCH/.scratch/a.txt"
@@ -306,9 +274,6 @@ printf 'lock\n' > "$WT_UA_CHURN/package-lock.json"
 out=$(run_clean "$CLEAN_GARDEN" prune --only "$WT_UA_CHURN" --only-allow-unmerged)
 expect "9g control: tool churn alone still pruned WITH the flag" "$out" is_gone "$WT_UA_CHURN"
 
-# 9g2: the REAL repo .gitignore must not hide
-# .himmel-scratch/ from the stray scan, or `git worktree remove` would delete a
-# never-merged branch's only scratch. Branch pushed so the ahead check passes.
 WT_UA_REAL=$(mk_wt wt-ua-real none/realignore)
 cp "$SCRIPT_DIR/../.gitignore" "$WT_UA_REAL/.gitignore"
 git -C "$WT_UA_REAL" add .gitignore
@@ -440,6 +405,7 @@ run_pc() {
         RUN_CLEAN_STUB_DIR="$STUB_DIR_PC" RUN_CLEAN_REPO="$REPO3" run_clean "$CLEAN_GARDEN" "$@"
 }
 run_verb() {
+    frg_check "$TMP_ROOT" "$REPO3" || return 1
     (
         cd "$REPO3" || exit 1
         set +e
@@ -556,13 +522,17 @@ WT_PC_LOCKED=$(mk_wt3 wt-pc-locked feat/pc-locked)
 git -C "$REPO3" worktree lock "$WT_PC_LOCKED"
 PC_LOCKED_TIP=$(git -C "$WT_PC_LOCKED" rev-parse HEAD)
 printf '# nwo=owner/repo\n# scope=branch feat/pc-locked\nowner/repo\tfeat/pc-locked\tmerged\t%s\n# complete rows=1\n' "$PC_LOCKED_TIP" > "$PCF/locked.txt"
+printf '# nwo=owner/repo\n# scope=branch feat/pc-locked\nowner/repo\tfeat/pc-locked\tmerged\t%s\n# complete rows=1\n' "0000000000000000000000000000000000000001" > "$PCF/locked-stale.txt"
+out=$(run_pc prune --only "$WT_PC_LOCKED" --pr-cache "$PCF/locked-stale.txt")
+expect "11 R9 locked with a cache file at another head: refused" "$out" rc_nonzero "$out"
+expect "11 R9 locked with a cache file at another head: kept" "$out" is_dir "$WT_PC_LOCKED"
+expect "11 R9 locked with a cache file at another head: says locked" "$out" grepq "$out" "is locked"
 out=$(run_pc prune --only "$WT_PC_LOCKED" --pr-cache "$PCF/locked.txt")
-expect "11 R9 locked with a cache file: refused" "$out" rc_nonzero "$out"
-expect "11 R9 locked with a cache file: kept" "$out" is_dir "$WT_PC_LOCKED"
-expect "11 R9 locked with a cache file: says locked" "$out" grepq "$out" "is locked"
-git -C "$REPO3" worktree unlock "$WT_PC_LOCKED"
-out=$(run_pc prune --only "$WT_PC_LOCKED" --pr-cache "$PCF/locked.txt")
-expect "11 R9 locked control (unlocked prunes with the same file)" "$out" is_gone "$WT_PC_LOCKED"
+if [ "$(uname -s)" = Darwin ]; then
+    expect "11 R9 locked at the exact merged head: kept on macOS" "$out" is_dir "$WT_PC_LOCKED"
+else
+    expect "11 R9 locked at the exact merged head: unlocked and pruned" "$out" is_gone "$WT_PC_LOCKED"
+fi
 if [ -d /proc/self ]; then
     WT_PC_HELD=$(mk_wt3 wt-pc-held feat/pc-held)
     PC_HELD_TIP=$(git -C "$WT_PC_HELD" rev-parse HEAD)
@@ -712,7 +682,82 @@ git -C "$REPO" config --unset status.showUntrackedFiles
 expect "12h: a file written just before the remove keeps the worktree under status.showUntrackedFiles=no" "$out" rc_nonzero "$out"
 expect "12h: the late file is still there" "$out" test -f "$WT_S_LATE/late.txt"
 
-# ── control: the plain (fleet-wide) run still prunes every merged sibling ────
+echo "CASE 13: a wrapped worker's tree is reclaimed on a big PR list, checkpoint first"
+big_cache() {
+    local f="$1" rows="$2" n
+    n=$(grep -c -v -e '^#' -e '^$' "$f")
+    grep -v '^# complete rows=' "$f" > "$f.t"
+    awk -v r="$rows" 'BEGIN { for (i = 0; i < r; i++) printf "owner/repo\tpad/b%d\tmerged\t%040d\n", i, i }' >> "$f.t"
+    printf '# complete rows=%d\n' "$((n + rows))" >> "$f.t"
+    mv "$f.t" "$f"
+}
+R1_HEADS="$TMP_ROOT_UNIX/r1-heads"
+: > "$R1_HEADS"
+REAL_GIT_R1=$(command -v git)
+SHIM_R1="$TMP_ROOT_UNIX/bin-r1"
+mkdir -p "$SHIM_R1"
+cat > "$SHIM_R1/git" <<SHIM
+#!/usr/bin/env bash
+case " \$* " in
+    *" ls-remote "*)
+        for last in "\$@"; do :; done
+        b="\${last#refs/heads/}"
+        while read -r hb hsha; do
+            [ "\$hb" != "\$b" ] || printf '%s\trefs/heads/%s\n' "\$hsha" "\$hb"
+        done < "$R1_HEADS"
+        exit 0 ;;
+esac
+if [ -n "\${RACE_REF:-}" ] && [ ! -e "\$RACE_DONE" ] && [[ " \$* " == *" update-ref \$RACE_REF "* ]]; then
+    : > "\$RACE_DONE"
+    "$REAL_GIT_R1" update-ref "\$RACE_REF" "\$RACE_TARGET" >/dev/null 2>&1
+fi
+exec "$REAL_GIT_R1" "\$@"
+SHIM
+chmod +x "$SHIM_R1/git"
+R1_MAIN=$(git -C "$REPO3" rev-parse main)
+mk_r1() {
+    local name="$1" branch="$2" wt
+    wt=$(mk_wt3 "$name" "$branch")
+    printf 'work\n' > "$wt/work.txt"
+    git -C "$wt" add work.txt
+    git -C "$wt" commit -q -m "wrapped worker's last commit"
+    printf '%s\n' "$wt"
+}
+r1_cache() {
+    printf '# nwo=owner/repo\n# scope=all\nowner/repo\t%s\tclosed\t%s\n# complete rows=1\n' "$1" "$2" > "$PCF/r1.txt"
+    big_cache "$PCF/r1.txt" 3000
+}
+run_r1() { PATH="$SHIM_R1:$PATH" run_pc "$@"; }
+
+WT_R1=$(mk_r1 wt-r1 fix/r1)
+R1_TIP=$(git -C "$WT_R1" rev-parse HEAD)
+printf '%s %s\n' fix/r1 "$R1_TIP" >> "$R1_HEADS"
+mkdir -p "$WT_R1/.claude/logs"; printf 'x\n' > "$WT_R1/.claude/logs/x"
+mkdir -p "$(git -C "$REPO3" rev-parse --absolute-git-dir)/info" && printf '.claude/logs/\n' >> "$(git -C "$REPO3" rev-parse --absolute-git-dir)/info/exclude"
+r1_cache fix/r1 "$R1_TIP"
+out=$(run_r1 prune --only "$WT_R1" --only-allow-unmerged --pr-cache "$PCF/r1.txt")
+expect "11433a R1: a closed-PR pushed tree on a 3000-row cache: rc 0" "$out" rc_is "$out" 0
+expect "11433a R1: the tree is gone" "$out" is_gone "$WT_R1"
+expect "11433a R1: the -reclaim checkpoint's first parent is the tip" "$out" eq "$(git -C "$REPO3" rev-parse --verify -q refs/checkpoints/wt-r1-reclaim^1)" "$R1_TIP"
+
+WT_R14=$(mk_r1 wt-r14 fix/r14)
+R14_TIP=$(git -C "$WT_R14" rev-parse HEAD)
+printf '%s %s\n' fix/r14 "$R14_TIP" >> "$R1_HEADS"
+r1_cache fix/r14 "$R14_TIP"
+out=$(RACE_REF=refs/checkpoints/wt-r14-reclaim RACE_TARGET="$R1_MAIN" RACE_DONE="$TMP_ROOT_UNIX/r14-done" run_r1 prune --only "$WT_R14" --only-allow-unmerged --pr-cache "$PCF/r1.txt")
+expect "11433o2 R14b: the race fired" "$out" test -e "$TMP_ROOT_UNIX/r14-done"
+expect "11433o2 R14b: a checkpoint write that loses the race: exit 1" "$out" rc_is "$out" 1
+expect "11433o2 R14b: the tree is kept" "$out" is_dir "$WT_R14"
+expect "11433o2 R14b: the branch is not deleted" "$out" has_branch_in3 fix/r14
+
+WT_C6=$(mk_r1 wt-c6 fix/c6)
+C6_TIP=$(git -C "$WT_C6" rev-parse HEAD)
+r1_cache fix/c6 "$C6_TIP"
+out=$(run_r1 prune --only "$WT_C6" --only-allow-unmerged --pr-cache "$PCF/r1.txt")
+expect "C6: a head not on origin with commits beyond main is refused" "$out" rc_nonzero "$out"
+expect "C6: the tree is kept" "$out" is_dir "$WT_C6"
+expect_not "C6: no -reclaim checkpoint was written" "$out" git -C "$REPO3" rev-parse --verify -q refs/checkpoints/wt-c6-reclaim
+
 echo "CONTROL: plain --prune-only"
 out=$(run_clean "$CLEAN_GARDEN" prune --prune-only)
 expect "control: plain prune still takes the merged sibling feat/b" "$out" is_gone "$WT_B"

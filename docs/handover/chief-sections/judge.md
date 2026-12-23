@@ -58,11 +58,13 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   and depth >= 2 files to ICE with no fixVersion. Pass `--residual-of <PR ticket key>`
   (to `write-verdict.sh` or `verdict-go.sh`) on EVERY verdict whose residual lines
   cite tickets; an unlabelled parent is depth 0, so its residuals stamp depth 1.
-- **Lock/succession model-check evidence is optional, never a replacement judge**:
-  before judging a PR touching `queue-lock.sh` or
-  `chief-kit/succession-tracker.sh`, the chief assigns an isolated worker or
+- **Model-check evidence is optional, never a replacement judge**:
+  before judging a PR touching a source of a model in
+  `scripts/qa/model-registry.json`, the chief assigns an isolated worker or
   subagent to run
-  `bash scripts/handover/chief-kit/model-check-report.sh <pr> <queue-lock|succession-tracker> <absolute-model.tla> <absolute-view.mjs>`.
+  `bash scripts/handover/chief-kit/model-check-report.sh <pr> <model-id> <absolute-model.tla> <absolute-view.mjs>`.
+  A model id also replays on the real code, which runs PR suites (sandboxed only where `bwrap` works); `queue-lock` and `succession-tracker` still report without a replay.
+  `MODEL-ONLY`, `INCONCLUSIVE` and `NOT-RUN` in its replay section are not a product failure and not a pass.
   Never run statechart inside the chief: the chief and judge read the report,
   chart and retained `inputs/` (model, config, view and source snapshot) as
   needed for fidelity review, not the compiler execution transcript. Keep
@@ -93,10 +95,14 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   `git diff origin/main...<sha>` and `git show <sha>:<path>`; never FETCH_HEAD.
 - **Start an ordinary first or trust judge at Opus**: Sonnet is only for the
   re-judge of a later push whose delta classifies `finding` (below). The generator sets the
-  effort too: an Opus first judge of a PR whose diff from its merge base with origin/main touches
-  no path of origin/main's trust list and no file under a hooks/ directory runs at effort medium
-  (operator ruling, 2026-11-28); a trust-path or hooks judge, a delta judge and any judge whose
-  diff cannot be read keep high. Escalate only
+  effort too, and the dispatch object always carries it: a judge with no PR and no head under review runs at medium, and so does
+  an Opus first judge of a PR whose diff from its merge base with origin/main touches
+  no path of origin/main's trust list and no file under a hooks/ directory (operator ruling, 2026-11-28).
+  A trust-path or hooks judge, a trust delta, a judge whose diff cannot be read, a finding delta and a spec
+  carrying `"trust": true` (an optional boolean for a no-PR question you mark trust-grade, such as a hook
+  design question) run at high. A high Opus judge opens its prompt with `ROUTE: judge first trust [<head>]`
+  or `ROUTE: judge re-judge trust <head>`, which routes row J0; a hand-written `judge` or `judge-ro` call at
+  high with no such line is denied by `guard-subagent-model.sh`. Escalate only
   when a judge returns above-my-tier
   (`bash scripts/handover/chief-kit/judge-ladder.sh next-tier <tier>`; Fable's next
   rung is the operator). Spend each convening with `judge-ladder.sh convene <seat>
@@ -106,7 +112,7 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   `guard-no-fire` or `invariant-regression` skips the ladder and the budget:
   `judge-ladder.sh breakglass <class>` routes it to the operator at once.
 - **A per-page docs review is a helper, not a judge**: it goes to `sonnet` per the
-  helper table in [`running-a-chief.md`](../running-a-chief.md#dispatching-workers).
+  helper table in [`running-a-chief.md`](../running-a-chief.md#helper-subagents).
 - **A later push needs a judge only when its delta does**: after a judge's GO,
   `bash scripts/handover/chief-kit/delta-class.sh --qid <qid> <judged head> <new head>`,
   run in the checkout holding both commits, prints one word and always exits 0:
@@ -140,10 +146,12 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   classifier whenever a head's only GO is a no-op and refuses (exit 10) unless it still prints
   `none`, so a trust-path delta cannot merge on a no-op.
   **A delta judge may run on Sonnet**: the re-judge of a LATER push whose
-  `delta-class.sh` prints `finding` puts one line of its own in the judge's prompt,
-  `DELTA-JUDGE: <the head sha it judges, 7 to 40 lowercase hex>`, and `guard-agent-model.sh`
-  then allows `model: sonnet` on a `judge` or `judge-ro` dispatch with no `ESCALATION:` line
-  (it echoes `agent-model-delta-judge: …` on stderr). The marker rescues Sonnet only: haiku and
+  `delta-class.sh` prints `finding` opens its prompt, as the first line, with
+  `ROUTE: judge re-judge finding <the head sha it judges, 7 to 40 lowercase hex>` (row J2), and
+  `guard-agent-model.sh` then allows `model: sonnet` on a `judge` or `judge-ro` dispatch with no
+  `REASON:` line (it echoes `agent-model-delta-judge: …` on stderr). The old `DELTA-JUDGE:` and
+  `ESCALATION:` lines are retired: neither counts, and a call that carries only one is denied with
+  the ROUTE form named. The line rescues Sonnet only: haiku and
   fable stay denied. The first full judge of a PR keeps Opus, and so does a delta that prints
   `trust`: the guard only reads the declaration and cannot check the class, so the chief does.
   **Do not pick the model by hand**: `gen-judge-brief.py` classifies a re-judge itself. For a spec
@@ -151,7 +159,7 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   bucket (no-op and chief-go records skipped) and runs
   `delta-class.sh --qid <its qid> <that head> <head>` in the current checkout, so run it in the
   checkout that holds both commits. Leave `delta_class` out: `finding` runs on Sonnet with the
-  `DELTA-JUDGE: <head>` line (takes no `tier`, refuses another model), `trust` keeps Opus, and
+  `ROUTE: judge re-judge finding <head>` first line (takes no `tier`, refuses another model), `trust` keeps Opus, and
   `none` is refused with the `--delta-noop` line to run instead. A delta after a NO-GO that prints
   `none` counts as `finding`, since a NO-GO head cannot carry a no-op. A declared
   `"delta_class": "finding"` that the classifier prints as `trust` is refused.
@@ -174,34 +182,46 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   `write-verdict.sh` line (`--supersedes <qid>/<name>:<sha256>`); never hash or type that line by
   hand. Rules: `docs/internals/validation-gates.md` ("A judge GO over a NO-GO at the same head").
 - **A worker's `JUDGE-REQUEST <pr> <head>` is prepared in ONE call**:
-  `bash scripts/handover/chief-kit/judge-request-prep.sh <pr> <head> --chief <your session>`
-  reads the worker's request bullet from the worker documents your fleet manifests name, checks
-  the PR is still at `<head>`, writes the spec (first free qid `j<pr><letter>`, ticket from the PR
-  title), runs `gen-judge-brief.py --dispatch-json` (which classifies the delta) and prints one
+  `bash scripts/handover/chief-kit/judge-request-prep.sh <pr> [<head>] --chief <your session>`
+  (`<head>` may be a short sha of 7 to 39 hex characters, which must be a prefix of the PR's live
+  head, or left out to judge the live head; `--letter <L>` prefixes the qid; a re-judge takes
+  `--supersedes <qid>` (repeatable), `--ruling <id>`, `--delta-class <class>` and
+  `--rejudge-reason <text>`, which the generator judges)
+  reads the worker's request bullet from the worker documents your fleet manifests name (with no
+  bullet, a T3 worker or a PR outside the manifests, it judges the live head and says so on
+  stderr), checks the PR is still at `<head>`, writes the spec (first free qid `[<L>]j<pr><letter>`,
+  ticket from the PR title), runs `gen-judge-brief.py --dispatch-json` (which classifies the delta) and prints one
   block: `class:` (`first`, `trust` or `finding`), `brief:` (the judge's prompt as a file) and
   `agent-input:` (the Agent object). Pass the `agent-input` object unchanged as the Agent call;
-  do not run `delta-class.sh` or the generator first. A moved head, a PR with no request, a title
-  with no ticket key or a delta that classifies `none` exits non-zero with ONE reason line (for
+  do not run `delta-class.sh` or the generator first. A moved head or a short head that does not match it, a title
+  with no ticket key, a same-head NO-GO with no re-judge flag or a delta that classifies `none` exits non-zero with ONE reason line (for
   `none` the generator's line names the `--delta-noop` write to run); fix that, never hand-build
   the spec around it. It reads no judge-desk file and writes none, so the desk's shadow record is
   not touched. The generator paragraph below is what it runs.
 - **Dispatch an in-process judge from the generator's object, never by hand**:
   `python3 scripts/handover/chief-kit/gen-judge-brief.py <spec.json> --chief <you> --dispatch-json`
   prints ONE Agent input object (`description`, `subagent_type: "judge-ro"`, `model`, `prompt`,
-  `run_in_background: false`; diagnostics on stderr). Pass that object unchanged as the Agent
+  `run_in_background: false`; diagnostics on stderr). A branch with no PR yet (past the review-round cap) takes
+  `branch` + `head` in the spec instead of `pr`: the judge's write line is a branch GO (`--branch`, no `--pr`).
+  Pass that object unchanged as the Agent
   call: do not rebuild the model or copy marker lines yourself. Its `model` is the alias
   `opus`, `sonnet` (finding delta) or `fable`; Fable needs an `escalation_reason` in the spec
   that passes `scripts/guardrails/agent-model-policy.json` and is rendered as the
-  `ESCALATION:` line, Haiku is refused, and any other id is refused rather than guessed.
-  Dispatch mode writes nothing (no bucket document, queue lock or RESUME file), so a rerun for
-  the same qid is safe. The prompt carries a fresh RETASK nonce with the direct-parent rule and
+  `REASON:` line, Haiku is refused, and any other id is refused rather than guessed.
+  Dispatch mode writes no bucket document, queue lock or RESUME file, so a rerun for the same
+  qid is safe; for a spec with `pr` and `head` (and without `--no-persist`) it writes one file,
+  the judge's pending marker `judge-pending/<pr>.<head>.<qid>` in the GO scope dir, before it
+  prints the object, and a rerun re-marks the head, which holds it until the rerun's own
+  verdict. When the marker cannot be written it prints nothing and exits 1. A pending judge
+  holds the automatic GO at its head (`ESCALATE auto-go 5 judge-pending`); its verdict at that
+  head clears it, and one still open at 60 min is `DUTY judge-stale`. The prompt carries a fresh RETASK nonce with the direct-parent rule and
   a distinct `JUDGE-BRIEF: <nonce>` line: declared generator provenance, not proof the generator
   ran. `guard-agent-model.sh` only warns (additionalContext) on a judge call without it, and the
   digest counts marked and unmarked judge calls. Without `--dispatch-json` the generator writes
   the headed-session RESUME brief as before (its last stdout field is `model=<id>`).
 - **Never leave the model out of a judge call**: after an `agent-model-deny`, re-dispatch with
-  the explicit model the deny names (`opus` for a judge, `sonnet` only with a `DELTA-JUDGE:`
-  line). `guard-subagent-model.sh` denies a dispatch with no model, so omitting it is not a
+  the explicit model the deny names (`opus` for a judge, `sonnet` only with a
+  `ROUTE: judge re-judge finding <head>` first line). `guard-subagent-model.sh` denies a dispatch with no model, so omitting it is not a
   remedy.
 - **A deferred Critical or Important finding needs a disposition before GO**:
   past the round cap such a finding is never dropped. `go.sh` runs

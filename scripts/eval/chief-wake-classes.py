@@ -18,7 +18,7 @@ Output: `consoles=<n> <letters>`, then one `CLASS <name> wakes= pct_wakes= reqs=
 `KIND <kind> wakes= reqs= eq= escalate= relay_eq= mech_eq=` row per wake kind, largest eq first. eq is the raw
 input-equivalent token count (divide by 1e6 for the plan's tables).
 
-Exit: 0 ok, 2 usage error, unreadable dir or no matching console.
+Exit: 0 ok, 2 usage error, unreadable dir or no matching chief.
 """
 
 import argparse
@@ -149,11 +149,11 @@ def main(argv=None):
             continue
         rows.append((m.group(1), episodes(path)))
     if not rows:
-        print("chief-wake-classes: no consoles for %s in %s" % (a.date, d), file=sys.stderr)
+        print("chief-wake-classes: no chiefs for %s in %s" % (a.date, d), file=sys.stderr)
         return 2
 
-    tot = collections.defaultdict(lambda: [0, 0, 0.0])            # class -> wakes, reqs, eq
-    kinds = collections.defaultdict(lambda: [0, 0, 0.0, 0, 0.0])  # kind -> wakes, reqs, eq, escalate, relay eq
+    tot = collections.defaultdict(lambda: [0, 0, 0.0])
+    kinds = collections.defaultdict(lambda: [0, 0, 0.0, 0, 0.0])
     mech = collections.Counter()
     for _, eps in rows:
         for e in eps:

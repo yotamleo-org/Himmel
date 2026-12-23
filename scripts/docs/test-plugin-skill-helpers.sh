@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
 # Platform guard (posix-bash): pure POSIX bash 3.2+ plus awk/sed/grep.
-# Usage: bash scripts/docs/test-plugin-skill-helpers.sh
-# Prints one `FAIL <skill>: (<rule>) <detail>` line per violation, then
-# `scanned=<n> compared=<m> blocks=<k>`; `ok` and exit 0 when no FAIL.
-# Exit:  0 = every rule held, 1 = at least one FAIL (all are reported).
+# Usage: bash scripts/docs/test-plugin-skill-helpers.sh — one `FAIL <skill>: (<rule>) <detail>` line per violation, else `ok`.
+# Exit: 0 = every rule held, 1 = at least one FAIL.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -11,6 +9,11 @@ PLUGINS="himmel-gh himmel-jira"
 
 fails=0
 fail() { echo "FAIL $1: ($2) $3"; fails=$((fails + 1)); }
+
+GEN_ROWS=$(node -e 'const m=require(process.argv[1]);console.log(m.rows.filter(r=>r.share==="generated").map(r=>r.name).join("\n"))' "$ROOT/scripts/agents-md/skills-manifest.json") || {
+    fail all g "cannot read the generated rows of scripts/agents-md/skills-manifest.json"
+    GEN_ROWS=""
+}
 
 S_HIMMEL=$(cat <<'EOF'
 `<himmel>` is the absolute path of the himmel primary checkout: the value of `printenv HIMMEL_REPO`, or, when that prints nothing, the parent folder of `git rev-parse --path-format=absolute --git-common-dir`. Type the path itself into the command, in double quotes. If the first file the block names under `<himmel>` does not exist there, stop and say `HIMMEL_REPO` must name the himmel checkout.
@@ -20,10 +23,11 @@ S_RUN=$(cat <<'EOF'
 `himmel-run` only shortens the output; when it is not on PATH, run the part after `--` alone.
 EOF
 )
-S_POS=$(cat <<'EOF'
+s_pos_text() { cat <<'EOF'
 Replace the whole token, its quotes included, with the value in single quotes, writing a `'` inside it as `'\''`; drop a whole `${n:+…}` group when its value is absent; for a long body, use the command's `--body-file` or `--desc-file`.
 EOF
-)
+}
+S_POS=$(s_pos_text)
 S_ROOT=$(cat <<'EOF'
 Run this from the himmel repository root; if `scripts/guardrails/guard-gh.sh` is not there, stop.
 EOF
@@ -36,10 +40,11 @@ V_COMMENTS=$(cat <<'EOF'
 Variables the block reads and does not set: `owner` and `name` (set by the `eval` line).
 EOF
 )
-V_PR=$(cat <<'EOF'
+v_pr_text() { cat <<'EOF'
 Variables the block reads and does not set: `owner` and `name` (set by the `eval` line); `pr_n` (ask in plain text for the PR number if it is not known, and put `pr_n=<number>` as the block's first line).
 EOF
-)
+}
+V_PR=$(v_pr_text)
 S_INIT_KEYS=$(cat <<'EOF'
 Set `JIRA_EMAIL`, `JIRA_API_TOKEN` and `JIRA_BASE_URL` yourself, in the keyring or in `.env`.
 EOF
@@ -82,9 +87,13 @@ for p in $PLUGINS; do
 
         while IFS= read -r named; do
             [ -n "$named" ] || continue
-            case "$named" in
-                gh-pr-comments|gh-pr-reply) ;;
-                *) fail "$name" g "names the $named skill, which is not stubbed" ;;
+            case "
+$GEN_ROWS
+" in
+                *"
+$named
+"*) ;;
+                *) fail "$name" g "names the $named skill, which is not a generated row of the manifest" ;;
             esac
         done < <(grep -oE 'the (gh|jira)-[a-z0-9-]+ skill' "$skill_file" | awk '{print $2}' | sort -u)
 

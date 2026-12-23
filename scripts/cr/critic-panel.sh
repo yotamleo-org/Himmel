@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash extended-analysis=false
 # scripts/cr/critic-panel.sh — run the free-cloud critic panel over a diff.
 # Reads a unified diff on stdin, or computes main...HEAD itself with
 # --worktree <path>, then runs each registry critic in the CRITIC_PANEL_TIERS set
@@ -18,6 +19,9 @@
 #     the ref), or the --pin-ref ref is missing or is not at --head — run
 #     REFUSED, no review emitted, no ledger rows appended, so a stamp can never
 #     certify a SHA nobody reviewed, nor a diff nobody computed.
+# 9 = review-family mode (CR_IMPL_FAMILY_SINCE set): no cross-family critic was
+#     accepted and the Claude floor did not answer, or the mode or the author
+#     lineage is not ready (nothing dispatched, the reason on stderr).
 # Bash 3.2-safe.
 # Env: CR_PROFILE — the operator's opt-in critic profile (from repo-root .env,
 #      exported by /pr-check). AUTHORITATIVE when set: the panel
@@ -43,39 +47,8 @@
 #          Output is byte-identical to sequential: results merged in registry order.
 set -uo pipefail
 
-# LIVENESS BEACON — the FIRST thing this script does, before any
-# sourcing, subshell, mktemp, cygpath or dotenv read, and before LC_ALL export.
-# Nothing above this line can block.
-#
-# WHY IT IS THE FIRST LINE: an armed session lost 3h13m to a backgrounded panel
-# that produced 0 bytes and ~0.1 CPU-seconds with NO child process. A 0-byte
-# output is otherwise ambiguous — "the panel is thinking" and "the shell never
-# reached its first echo" look identical from outside, and the session waited
-# on the first reading when the second was true. This beacon disambiguates them
-# permanently:
-#
-#   beacon ABSENT  -> the wedge is BEFORE the panel: the `bash -c -l` login-shell
-#                     wrapper, profile init under a detached/no-tty handle, or
-#                     the caller's own redirect. critic-panel.sh never ran. Do
-#                     not debug the panel.
-#   beacon PRESENT -> the panel started; whatever follows (or does not) is the
-#                     panel's own doing and its phase lines below localise it.
-#
-# Unbuffered by construction: one printf to stderr, no pipeline, no subshell.
 printf 'critic-panel.sh: START pid=%s (liveness beacon)\n' "$$" >&2
 
-# Start the total-panel clock HERE, next to the beacon — not down at the
-# timeout-config block. Everything between the two (registry read, local-overlay
-# merge, triviality gate, tier resolution) is real wall clock the caller is
-# waiting through, and a budget that excludes setup is not the budget the caller
-# reasons about (CR).
-#
-# CRITIC_PANEL_STARTED_AT is a TEST SEAM (epoch seconds). The launch-side
-# deadline check cannot be reached otherwise: launches are near-instant, so no
-# real budget expires *during* the loop, and 0 means "disabled" rather than
-# "already spent". Backdating the start is the only deterministic way to put the
-# panel past its deadline at a chosen point — and it keeps the suite from
-# sleeping through real budgets to get there.
 _PANEL_STARTED_AT="${CRITIC_PANEL_STARTED_AT:-$(date +%s 2>/dev/null || echo 0)}"
 
 LC_ALL=C
@@ -86,6 +59,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 . "$SCRIPT_DIR/../lib/prim.sh" || exit 2
 CFP="${CRITIC_FIRST_PASS:-$SCRIPT_DIR/critic-first-pass.sh}"
 INVOKE="${CRITIC_INVOKE:-$SCRIPT_DIR/../hermes/invoke.sh}"
+CODEX_DISPATCH="${CRITIC_CODEX_DISPATCH:-$SCRIPT_DIR/../codex/dispatch-codex-exec.sh}"
 LEDGER_APPEND="${CRITIC_LEDGER_APPEND:-$SCRIPT_DIR/ledger-append.sh}"
 # shellcheck source=scripts/cr/base-resolver.sh
 # shellcheck disable=SC1091
@@ -131,15 +105,11 @@ exit 7: --head/--branch/--base-sha/--pin-ref pin mismatch - the checkout moved
         since capture, the --base-sha pin is not on the base's history (--pin-ref:
         not its merge base with the ref), or the --pin-ref ref is missing or not
         at --head (review refused)
+exit 9: review-family mode: no cross-family critic answered for the branch's
+        author, or its lineage is not ready (family-review spec D6)
 USAGE
 }
 
-# Shape check shared by the two SHA pins (--head, --base-sha). Hex-only, 7..64
-# chars: a permissive alphanumeric class also accepts
-# `HEAD` or a branch name, which git resolves DYNAMICALLY — a "pin" that follows
-# the checkout is not a pin. Only an immutable object name is accepted. Upper
-# bound 64, not 40: a SHA-256 git repository names commits with 64 hex chars
-# $1 = flag name (for the diagnostic), $2 = the supplied value.
 _require_sha_pin() {
     case "$2" in
         *[!0-9a-fA-F]*)
@@ -153,14 +123,6 @@ _require_sha_pin() {
     fi
 }
 
-# failure-classify.sh: sole owner of the quota-exhaustion
-# signature table (is_quota_exhaustion)
-# and of classify_failure, used below to append a reason= to every
-# panel-availability unavailable line. Sourcing only defines functions (no
-# side effect; failure-classify.sh runs without `-e`, so it does not leak
-# errexit into this script the way triviality-gate.sh does). Fail-open on a
-# missing file: a should-never-happen case degrades to no reason capture and
-# an always-false exhaustion check, rather than breaking the panel.
 if [ -r "$SCRIPT_DIR/failure-classify.sh" ]; then
     # shellcheck source=scripts/cr/failure-classify.sh
     # shellcheck disable=SC1091
@@ -171,31 +133,17 @@ else
     classify_failure() { echo "generic-rc-${1:-1}"; }
 fi
 
-# Registry resolution. CRITICS_JSON env (tests/CI) wins outright. Otherwise
-# critics.json is the BASE and critics.local.json (gitignored per-operator
-# overlay — ACCOUNT state like exhausted free quotas / upgraded models) is
-# merged FIELD-WISE per slug on top by scripts/lib/critics-config.sh, the one
-# resolver review-merge-gate.sh also reads, so who runs and who must pass cannot
-# disagree. A local row overrides fields of, or appends, a slug; "drop":true
-# removes it. The overlay is found in the himmelctl cache dir, then the
-# PRIMARY checkout (so a linked worktree resolves it too). Test hooks:
-# CRITICS_BASE_JSON / CRITICS_LOCAL_JSON override the two merge inputs.
 _MERGED_REG=""
 _REG_BASE="${CRITICS_BASE_JSON:-$SCRIPT_DIR/critics.json}"
 if [ -n "${CRITICS_JSON:-}" ]; then
     REG="$CRITICS_JSON"
 elif [ -r "$SCRIPT_DIR/../lib/critics-config.sh" ] && . "$SCRIPT_DIR/../lib/critics-config.sh" \
     && _MERGED_REG="$(mktemp -t critics-merged.XXXXXX)"; then
-    # Early EXIT trap so the validation / arg-parse error exits below can't leak the
-    # merged temp file. The --check and main traps RE-INCLUDE this rm because a
-    # later `trap ... EXIT` REPLACES (not extends) an earlier one.
     trap 'rm -f "$_MERGED_REG"' EXIT
     if _reg_err=$(critics_config_resolve "$SCRIPT_DIR" 2>&1 >"$_MERGED_REG"); then
         REG="$_MERGED_REG"
         grep -q '"local":null' "$REG" || echo "critic-panel.sh: merged critics.local.json over critics.json" >&2
     else
-        # Fail-open to the base: a broken overlay must not stop the panel.
-        # review-merge-gate.sh reports the same error as a config error.
         echo "critic-panel.sh: critics config error (${_reg_err}) — using $_REG_BASE" >&2
         rm -f "$_MERGED_REG"; _MERGED_REG=""; REG="$_REG_BASE"
     fi
@@ -203,47 +151,6 @@ else
     REG="$_REG_BASE"
 fi
 
-# Load the codex critic credential from the primary checkout's .env, but ONLY
-# when the resolved registry actually contains a codex critic. load_dotenv forks
-# a subshell per .env line (about 1.5s on Git Bash over a large .env), so gating
-# on need keeps that cost off every codex-less panel run. load_dotenv sets a key
-# ONLY when currently UNSET (a live env value wins) and never sources/logs the
-# .env: it extracts only the requested KEY= lines (block-read-secrets safe).
-# Deliberately NOT loaded at the hermes chokepoint (invoke.sh stays
-# auth-agnostic). load_dotenv exports each key it sets, so the child
-# critic-first-pass.sh -> invoke.sh processes inherit it.
-# CLIPROXY_API_KEY is the codex critic's auth credential. The codex
-# member runs via critic-first-pass.sh -> hermes/invoke.sh, whose openai-codex
-# provider defers auth to the INHERITED env (invoke.sh loads no dotenv itself),
-# so it must be exported here. Without this load a worktree run (no .env of its
-# own) leaves it unset, the codex critic dies rc=2, critic-first-pass.sh fails
-# OPEN, and the panel prints a 0/0/0 "clean" review. The probe reads the FULL
-# registry (set before tier filtering), so it fires whenever a codex critic is
-# present at all.
-_CRED_KEYS=""
-if grep -Eq '"(openai-codex|codex)"' "$REG" 2>/dev/null; then
-    _CRED_KEYS="$_CRED_KEYS CLIPROXY_API_KEY"
-fi
-if [ -n "$_CRED_KEYS" ]; then
-    # shellcheck source=../lib/load-dotenv.sh
-    # shellcheck disable=SC1091
-    . "$SCRIPT_DIR/../lib/load-dotenv.sh" 2>/dev/null || true
-    if command -v load_dotenv >/dev/null 2>&1; then
-        # pin to SCRIPT-ROOT resolution so a panel run from an
-        # unrelated git repo still reads himmel's .env, not THAT repo's.
-        # Unquoted on purpose — $_CRED_KEYS is a word-split list of KEY names.
-        # shellcheck disable=SC2086
-        load_dotenv --root "$(_load_dotenv_primary_for "$SCRIPT_DIR/../..")" $_CRED_KEYS 2>/dev/null || true
-    fi
-fi
-
-# Effective tier resolution. CR_PROFILE is AUTHORITATIVE when set —
-# it is the operator's opt-in profile (loaded from .env, exported by /pr-check).
-# This closes the drift where an agent hand-executing the /pr-check runbook
-# scoped the panel to free-only (dropping the paid codex critic) by hardcoding
-# CRITIC_PANEL_TIERS. The runbook no longer computes a tier; the panel does,
-# straight from CR_PROFILE, so free-only scoping is no longer reachable by hand.
-# `none` is handled upstream (runbook skips the panel) → falls to the else path.
 if [ -n "${CR_PROFILE:-}" ] && [ "${CR_PROFILE}" != "none" ]; then
     case "$CR_PROFILE" in
         thorough) TIER_FILTER="free,thorough" ;;
@@ -256,64 +163,25 @@ fi
 
 ANCHOR_SLUG="codex"
 ANCHOR_MODEL="gpt-6.2-sol"
-# codex routes via the openai-codex provider (the hermes OAuth chokepoint), not
-# OpenRouter — the fallback rows carry it as the panel's --provider so a
-# registry-missing recovery routes the anchor to the right backend. (The free
-# laguna anchor was dropped for low-quality output; codex is the fallback anchor
-# when configured — adopters without codex infra still degrade to claude-only.)
 ANCHOR_PROVIDER="openai-codex"
 
-# Per-member timeout: validate CRITIC_TIMEOUT_SECS (Bash 3.2 safe via expr).
 CRITIC_TIMEOUT_SECS="${CRITIC_TIMEOUT_SECS:-240}"
 if expr "$CRITIC_TIMEOUT_SECS" : '^[0-9][0-9]*$' > /dev/null 2>&1 && [ "$CRITIC_TIMEOUT_SECS" -gt 0 ]; then
-    # Normalize to base 10 (public-PR CR). The regex accepts a LEADING ZERO, and
-    # `$(( ))` reads a leading zero as OCTAL — so `0900` validates here and then
-    # dies later with "value too great for base" (9 is not an octal digit). See
-    # the sibling block below for the failure this produces.
     CRITIC_TIMEOUT_SECS=$((10#$CRITIC_TIMEOUT_SECS))
 else
     echo "critic-panel.sh: CRITIC_TIMEOUT_SECS=$CRITIC_TIMEOUT_SECS invalid, using 240" >&2
     CRITIC_TIMEOUT_SECS="240"
 fi
 
-# SIGKILL grace handed to every `timeout -k` below.
-# A member that ignores SIGTERM lives this many seconds PAST its nominal
-# timeout, so the nominal timeout is not the member's real wall-clock cost —
-# nominal + grace is. Named once here because the clamp below has to subtract
-# exactly what the runners pass: a literal that drifts from the clamp silently
-# re-opens the overrun this constant closes.
 CRITIC_KILL_GRACE_SECS=5
 
-# TOTAL-panel wall clock. CRITIC_TIMEOUT_SECS bounds ONE member;
-# nothing bounded the panel as a whole, so N members each clipping their own
-# budget could still hold a caller for N*CRITIC_TIMEOUT_SECS with no ceiling
-# the caller can reason about. Default 900s = comfortably above a healthy
-# 2-member run (~2min) and above the worst legitimate case, so it fires only on
-# a genuine pile-up. 0 disables the cap.
 CRITIC_PANEL_TOTAL_TIMEOUT_SECS="${CRITIC_PANEL_TOTAL_TIMEOUT_SECS:-900}"
 if expr "$CRITIC_PANEL_TOTAL_TIMEOUT_SECS" : '^[0-9][0-9]*$' > /dev/null 2>&1; then
-    # Normalize to base 10 (public-PR CR) — valid, including 0 = disabled.
-    #
-    # The regex accepts a LEADING ZERO. `[ "0900" -gt 0 ]` then PASSES (test's
-    # integer comparison is decimal), so both guards in _panel_remaining are
-    # satisfied — and the failure lands one line later, in `$(( ))`, which reads
-    # a leading zero as OCTAL: "0900: value too great for base". Measured, the
-    # whole function then returns rc 1 with empty output, which is its
-    # documented "no usable budget" path — so a fat-fingered CRITIC_PANEL_TOTAL_
-    # TIMEOUT_SECS=0900 SILENTLY DISABLES the total-panel cap and leaks a shell
-    # error to stderr on every call, while looking configured.
-    #
-    # That is the same shape this PR keeps fixing: a value that passes its own
-    # validation and then fails open somewhere the validation cannot see.
     CRITIC_PANEL_TOTAL_TIMEOUT_SECS=$((10#$CRITIC_PANEL_TOTAL_TIMEOUT_SECS))
 else
     echo "critic-panel.sh: CRITIC_PANEL_TOTAL_TIMEOUT_SECS=$CRITIC_PANEL_TOTAL_TIMEOUT_SECS invalid, using 900" >&2
     CRITIC_PANEL_TOTAL_TIMEOUT_SECS="900"
 fi
-# _panel_remaining — seconds left in the total budget, or "" when there is no
-# usable budget (cap disabled, or an unusable clock). Fail-OPEN by design: a
-# broken deadline check must never shorten or abort a panel that is working —
-# the per-member timeouts still bound the run.
 _panel_remaining() {
     [ "$CRITIC_PANEL_TOTAL_TIMEOUT_SECS" -gt 0 ] 2>/dev/null || return 1
     [ "$_PANEL_STARTED_AT" -gt 0 ] 2>/dev/null || return 1
@@ -324,37 +192,12 @@ _panel_remaining() {
     printf '%s\n' "$_left"
 }
 
-# True once the total budget is spent.
 _panel_deadline_passed() {
     local _left
     _left="$(_panel_remaining)" || return 1
     [ "$_left" -le 0 ]
 }
 
-# _clamp_to_panel_budget <member_timeout>
-# Echo the member timeout capped by whatever is LEFT of the total budget.
-# Without this the total cap only stops NEW members starting: one member with a
-# 240s budget begun at T-1 second still runs to T+239, so the "total" bound is
-# really total + one member. Clamping makes the ceiling the caller was told
-# about the ceiling they actually get. Never returns <1 (the deadline check
-# above has already broken the loop by then).
-#
-# The cap RESERVES the `timeout -k` grace: the
-# runners spend nominal + CRITIC_KILL_GRACE_SECS on a member that ignores
-# SIGTERM, so clamping to the bare remainder still let the panel finish
-# CRITIC_KILL_GRACE_SECS past the total deadline. Clamping to
-# (remaining - grace) makes nominal + grace fit INSIDE what is left. Only the
-# floor case can still overrun, and by then the budget is within a grace of
-# zero anyway.
-#
-# The overrun is ONE grace, not grace * n_members (the public-CR report said
-# the latter; panel round said otherwise and was right). _panel_remaining
-# recomputes from wall clock on every call, so an earlier member's grace
-# overrun is already absorbed into the next member's remaining before it
-# launches — only the LAST member to be clamped can end past the deadline.
-# Parallel mode is the same bound for a different reason: members overlap, so
-# their graces do not sum. One grace is still an overrun of a bound the caller
-# was promised, which is why this reserves it.
 _clamp_to_panel_budget() {
     local _member="$1" _left
     _left="$(_panel_remaining)" || { printf '%s\n' "$_member"; return 0; }
@@ -363,12 +206,6 @@ _clamp_to_panel_budget() {
     if [ "$_left" -lt "$_member" ]; then printf '%s\n' "$_left"; else printf '%s\n' "$_member"; fi
 }
 
-# _resolve_member_timeout <slug> <raw_timeout_secs>
-# Echoes the effective per-member timeout: the row's OPT-IN timeout_secs when
-# it is a positive integer (Bash 3.2 safe via expr, same check as
-# CRITIC_TIMEOUT_SECS above), else the shared CRITIC_TIMEOUT_SECS default —
-# with a stderr note when a present value was invalid, so a typo'd registry
-# row degrades instead of failing closed.
 _resolve_member_timeout() {
     _rmt_slug="$1"
     _rmt_raw="$2"
@@ -382,14 +219,674 @@ _resolve_member_timeout() {
     echo "$CRITIC_TIMEOUT_SECS"
 }
 
-# Validate CRITIC_PARALLEL
+_PAIR=0
+_PM_REC=""
+_PM_ATT=1
+_PM_DISP=""
+_PM_RUN=""
+_PM_XARGS=()
+
+_pair_resolve_anchor() {
+    _pair_anchor_ok=0
+    _pair_own="$(cd "$SCRIPT_DIR/../.." && pwd -P)"
+    _pair_anchor=""
+    if [ -n "${HIMMEL_REPO:-}" ]; then
+        case "$HIMMEL_REPO" in
+            /*)
+                if [ -f "$HIMMEL_REPO/scripts/lib/pair-scope.sh" ]; then
+                    _pair_anchor="$HIMMEL_REPO"
+                    _pair_anchor_ok=1
+                fi
+                ;;
+        esac
+    elif [ -f "$SCRIPT_DIR/../lib/pair-scope.sh" ]; then
+        _pair_anchor="$_pair_own"
+        _pair_anchor_ok=1
+    fi
+    [ -n "$_pair_anchor" ] || _pair_anchor="$_pair_own"
+    _PAIR_PY="$_pair_anchor/scripts/cr/critic-pair.cjs"
+}
+
+_pair_sha256() {
+    local _ps_d
+    _ps_d="$(sha256sum "$1" 2>/dev/null | awk '{print $1}')"  # swallow-ok: an empty digest is rejected by the caller
+    grep -qE '^[0-9a-f]{64}$' <<< "$_ps_d" || _ps_d="$(shasum -a 256 "$1" 2>/dev/null | awk '{print $1}')"  # swallow-ok: an empty digest is rejected by the caller
+    printf '%s' "$_ps_d"
+}
+IFS= read -r -d '' _PAIR_JS <<'PAIRJS'
+const fs = require("fs"), path = require("path"), crypto = require("crypto"), cp = require("child_process");
+const e = process.env;
+const verb = process.argv[1];
+const readJson = (f) => JSON.parse(fs.readFileSync(f, "utf8"));
+const readRows = (f) => {
+  try {
+    return fs.readFileSync(f, "utf8").split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l); } catch (err) { return null; } }).filter(Boolean);
+  } catch (err) { return []; }
+};
+const sha = (t) => crypto.createHash("sha256").update(t, "utf8").digest("hex");
+const out = (v) => process.stdout.write(typeof v === "string" ? v : JSON.stringify(v) + "\n");
+const ws = (s) => String(s == null ? "" : s).replace(/\s+/g, " ").trim();
+const gitEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")));
+const gitShow = (root, head, file) => {
+  try {
+    return cp.execFileSync("git", ["-C", root, "show", head + ":" + file], { encoding: "utf8", env: gitEnv(), stdio: ["ignore", "pipe", "ignore"] });
+  } catch (err) { return null; }
+};
+const lineNo = (f) => {
+  const n = typeof f.line === "number" ? f.line : /^[0-9]+$/.test(String(f.line == null ? "" : f.line)) ? Number(f.line) : NaN;
+  return Number.isInteger(n) && n > 0 ? n : null;
+};
+const verbs = {
+  slotdig() {
+    const ctx = readJson(e.CTX);
+    out(ctx.base_all.map((s) => {
+      const r = ctx.base_rows.find((x) => x.slug === s);
+      const eq = !ctx.slots[s] || ctx.slots[s].base_equal !== false;
+      return s + "\t" + (r && eq ? r.dispatch.sha256 : "-");
+    }).join("\n") + "\n");
+  },
+  rec() {
+    const r = readJson(e.REC), a = r.attempts;
+    out([a[0].model, a[0].provider, a.length > 1 ? a.slice(1).map((x) => x.model).join(",") : "-", a.length > 1 ? a[1].provider : "-",
+      r.fallback_trigger || "-", r.sha256].join("\t") + "\n");
+  },
+  rowinfo() {
+    const P = require(e.PY), b = P.baseRegistry(e.ANCHOR);
+    const row = (Array.isArray(b.panel) ? b.panel : []).concat(Array.isArray(b.standby) ? b.standby : []).find((r) => r && r.slug === e.SLUG) || {};
+    out([row.perspective || "-", row.timeout_secs || "-"].join("\t") + "\n");
+  },
+  candslugs() {
+    const j = JSON.parse(fs.readFileSync(0, "utf8"));
+    out(j.candidates.map((c) => c.slug).join("\n") + "\n");
+  },
+  decide() {
+    const P = require(e.PY);
+    const MF = require(path.join(path.dirname(e.PY), "..", "lib", "model-family.cjs"));
+    const ctx = readJson(e.CTX), rows = readRows(e.LEDGER), A = JSON.parse(e.A || "[]");
+    const floor = e.FLOOR ? JSON.parse(e.FLOOR) : null;
+    const member = (m) => (m ? { slug: m.slug, responding_model: m.responding_model, family: MF.familyOf(m.responding_model) } : null);
+    let cands;
+    try { cands = P.candidates(ctx, A); } catch (err) {
+      out({ result: "incomplete", reason: /disabled by the overlay/.test(err.message) ? "pair-row-disabled" : "config-error", why: [err.message],
+        first: member(A[0]), second: member(A[1]), floor, candidates: [], paid: {} });
+      return;
+    }
+    const outs = cands.map((c) => {
+      const o = P.outcome(c.slug, e.RUN, rows, ctx);
+      return { slug: c.slug, family: c.family, dispatch_sha256: c.dispatch_sha256, outcome: o.class, attempts: o.attempts };
+    });
+    const lasting = outs.every((o) => o.outcome === "lasting");
+    let result, reason;
+    if (A.length >= 2) { result = "met"; reason = ""; }
+    else if (A.length === 1) {
+      if (cands.length === 0) { result = "degraded"; reason = "one-family"; }
+      else if (lasting) { result = "degraded"; reason = "members-failed"; }
+      else { result = "incomplete"; reason = "unfinished"; }
+    } else if (floor) {
+      if (lasting) { result = "degraded"; reason = "floor-only"; } else { result = "incomplete"; reason = "unfinished"; }
+    } else { result = "incomplete"; reason = "none-accepted"; }
+    if (e.KIND === "refused" && result === "degraded") { result = "incomplete"; reason = "unfinished"; }
+    const paid = {};
+    const slugs = new Set(A.map((m) => m.slug).concat(cands.map((c) => c.slug)));
+    for (const s of slugs) {
+      let rec;
+      try { rec = P.dispatch(ctx, s); } catch (err) { continue; }
+      let review = 0, refusals = 0;
+      for (const o of rows) {
+        if (o.kind !== "attempt" || o.status === "stopped" || o.run !== e.RUN || o.model !== s || o.dispatch !== rec.sha256) continue;
+        const a = rec.attempts[(Number(o.attempt) || 1) - 1];
+        if (a && a.provider === "gemini-api") { review++; if (o.reason === "pair-reserve") refusals++; }
+      }
+      if (review) paid[s] = { review, verify: 0, refusals };
+    }
+    out({ result, reason, why: outs.map((o) => o.slug + "=" + o.outcome), first: member(A[0]), second: member(A[1]), floor, candidates: outs, paid });
+  },
+  splitwrite() {
+    const P = require(e.PY);
+    const FP = require(path.join(path.dirname(e.PY), "finding-fingerprint.js"));
+    const catalog = readJson(e.CATALOG);
+    const enriched = readRows(e.ENRICHED);
+    const findings = enriched.map((r) => Object.assign({}, r, { slug: r.model, dispositioned: r.verdict !== undefined && r.verdict !== "" }));
+    const sp = P.split(findings, e.ACCEPTED.split(",").filter(Boolean), P.escapeClasses(readRows(e.LEDGER), catalog), catalog);
+    fs.writeFileSync(e.SPLITOUT, JSON.stringify(sp));
+    const lines = sp.advisory.map((f) => JSON.stringify({
+      id: sha([e.BRANCH, e.HEAD, f.slug, f.id].join("\u0001")), branch: e.BRANCH, head: e.HEAD, run: e.RUN, slug: f.slug, finding_id: f.id,
+      severity: f.severity, file: f.file, line: lineNo(f) === null ? f.line : lineNo(f), text: f.text,
+      key: FP.normalizeFileAnchor(f.file) + "\u001f" + FP.normalizeClaim(f.text), class: null }));
+    if (lines.length === 0) { out({ withheld: 0, wrote: true }); return; }
+    try {
+      fs.mkdirSync(path.dirname(e.SIDE), { recursive: true });
+      fs.writeFileSync(e.SIDE, lines.join("\n") + "\n", { flag: "a" });
+    } catch (err) { out({ withheld: 0, wrote: false, error: String(err.message) }); return; }
+    const drop = new Set(sp.advisory.map((f) => f.slug + "\u0001" + f.id));
+    const keep = enriched.filter((r) => !drop.has(r.model + "\u0001" + r.id));
+    fs.writeFileSync(e.WITHHELD, sp.advisory.map((f) => f.id).join("\n") + "\n");
+    fs.writeFileSync(e.ENRICHED + ".new", keep.length ? keep.map((r) => JSON.stringify(r)).join("\n") + "\n" : "");
+    fs.renameSync(e.ENRICHED + ".new", e.ENRICHED);
+    out({ withheld: sp.advisory.length, wrote: true });
+  },
+  vprep() {
+    const sp = readJson(e.SPLITOUT);
+    const members = [e.FIRST, e.SECOND];
+    const lines = [];
+    for (const raiser of members) {
+      const verifier = members.find((m) => m !== raiser);
+      const mine = sp.singletons.filter((f) => f.slug === raiser);
+      if (mine.length === 0) continue;
+      const items = [];
+      for (const f of mine) {
+        const n = lineNo(f);
+        if (typeof f.file !== "string" || f.file === "" || n === null) continue;
+        const text = gitShow(e.ROOT, e.HEAD, f.file);
+        if (text === null) continue;
+        const all = text.split("\n");
+        const start = Math.max(1, n - 40), end = Math.min(all.length, n + 40);
+        items.push({ id: f.id, file: f.file, line: n, severity: f.severity, text: f.text, excerpt: all.slice(start - 1, end).join("\n"), excerpt_start: start });
+      }
+      let file = "", digest = "";
+      if (items.length) {
+        file = path.join(e.DIR, "verify-" + raiser.replace(/[^A-Za-z0-9._-]/g, "_") + ".json");
+        fs.writeFileSync(file, JSON.stringify({ findings: items }));
+        digest = sha(fs.readFileSync(file, "utf8"));
+      }
+      lines.push([raiser, verifier, mine.length, items.length, file || "-", digest || "-", items.map((i) => i.id).join(",") || "-"].join("\t"));
+    }
+    out(lines.length ? lines.join("\n") + "\n" : "");
+  },
+  vparse() {
+    const P = require(e.PY);
+    const MF = require(path.join(path.dirname(e.PY), "..", "lib", "model-family.cjs"));
+    const sp = readJson(e.SPLITOUT);
+    const ids = e.IDS.split(",").filter(Boolean);
+    const fam = MF.familyOf(e.RESP);
+    const authors = e.AUTHORS.split(",").filter(Boolean);
+    if (!fam || authors.includes(fam) || fam === e.RAISER_FAMILY) { out(""); return; }
+    const text = fs.existsSync(e.VOUT) ? fs.readFileSync(e.VOUT, "utf8") : "";
+    const verdicts = P.parseVerdicts(text, ids);
+    const refuted = [];
+    for (const id of ids) {
+      const v = verdicts[id];
+      if (!v || v.verdict !== "refute") continue;
+      const f = sp.singletons.find((x) => x.id === id);
+      if (!f) continue;
+      const headText = gitShow(e.ROOT, e.HEAD, String(v.file).replace(/^\.\//, ""));
+      const q = P.quoteOk(headText, f, v), r = P.reasonOk(f, v);
+      if (!q.ok || !r.ok) continue;
+      refuted.push({ id, reason: ws("pair-verifier run=" + e.RUN + " " + e.VERIFIER + " (" + e.RESP + "): " + v.file + ":" + v.line +
+        " sha256=" + sha(ws(v.quote)) + ": " + v.reason) });
+    }
+    out(refuted.length ? refuted.map((r) => r.id + "\t" + r.reason).join("\n") + "\n" : "");
+  },
+  jget() {
+    const j = readJson(e.FILE);
+    const v = e.KEY.split(".").reduce((o, k) => (o === null || o === undefined ? undefined : o[k]), j);
+    if (v === undefined || v === null) return;
+    out(typeof v === "string" ? v : JSON.stringify(v));
+  },
+  vfinal() {
+    const sides = readRows(e.VSIDES);
+    const failed = new Set(fs.existsSync(e.AMENDFAIL) ? fs.readFileSync(e.AMENDFAIL, "utf8").split("\n").filter(Boolean) : []);
+    const verify = sides.map((s) => {
+      const failedHere = s.refuted_ids.filter((i) => failed.has(i)).length;
+      const o = { verifier_slug: s.verifier_slug, responding_model: s.responding_model, input_sha256: s.input_sha256, sent: s.sent,
+        refuted: s.refuted_ids.length, kept: s.total - (s.refuted_ids.length - failedHere), amend_failed: failedHere };
+      if (s.reason) o.reason = s.reason;
+      return o;
+    });
+    const paid = JSON.parse(e.PAID || "{}");
+    for (const s of sides) {
+      if (!s.paid) continue;
+      const p = paid[s.verifier_slug] || { review: 0, verify: 0, refusals: 0 };
+      p.verify += s.paid_calls || 0;
+      p.refusals += s.refused ? 1 : 0;
+      paid[s.verifier_slug] = p;
+    }
+    out({ verify, paid });
+  },
+};
+if (!verbs[verb]) { process.stderr.write("critic-panel.sh: unknown pair helper " + verb + "\n"); process.exit(2); }
+verbs[verb]();
+PAIRJS
+
+_NL=$'\n'
+_TAB=$'\t'
+_PAIR_A=""
+_PAIR_TRIED=""
+_PAIR_CFG=""
+_PAIR_CFG_WHY=""
+_PAIR_INPUTS_BAD=0
+_PAIR_SNAP=0
+_PAIR_BASE=""
+_PAIR_KIND=""
+_PAIR_HIT=""
+_PAIR_RUN=""
+_PAIR_CTX=""
+_PAIR_DIFF_SHA=""
+_PAIR_CTX_SHA=""
+_PAIR_WITHHELD=0
+_PAIR_MET=0
+_PAIR_FLOOR=""
+_PAIR_SPLIT=0
+
+_pair_js() {
+    node -e "$_PAIR_JS" "$@"
+}
+
+_pair_jget() {
+    FILE="$1" KEY="$2" _pair_js jget
+}
+
+_pair_a_count() {
+    printf '%s' "$_PAIR_A" | grep -c .
+}
+
+_pair_a_add() {
+    _PAIR_A="${_PAIR_A:+$_PAIR_A$_NL}$1$_TAB$2"
+}
+
+_pair_a_arg() {
+    printf '%s\n' "$_PAIR_A" | awk -F '\t' 'NF { printf "%s%s=%s", (n++ ? "," : ""), $1, $2 }'
+}
+
+_pair_a_json() {
+    printf '%s\n' "$_PAIR_A" | tr -d '\\"' | awk -F '\t' 'BEGIN { printf "[" } NF { printf "%s{\"slug\":\"%s\",\"responding_model\":\"%s\"}", (n++ ? "," : ""), $1, $2 } END { printf "]" }'
+}
+
+_pair_a_model() {
+    printf '%s\n' "$_PAIR_A" | awk -F '\t' -v s="$1" '$1 == s { print $2; exit }'
+}
+
+_pair_family_of() {
+    node "$SCRIPT_DIR/../lib/model-family.cjs" family "$1" 2>/dev/null
+}
+
+_pair_excluded() {
+    local _pe_f="$1" _pe_a _pe_m
+    if grep -qxF -- "$_pe_f" <<< "$(printf '%s\n' "$_fm_families" | tr ',' '\n')"; then return 0; fi
+    while IFS="$_TAB" read -r _pe_a _pe_m; do
+        [ -n "$_pe_a" ] || continue
+        [ "$(_pair_family_of "$_pe_m")" = "$_pe_f" ] && return 0
+    done <<< "$_PAIR_A"
+    return 1
+}
+
+_pair_slot_digest() {
+    awk -F '\t' -v s="$1" '$1 == s && $2 != "-" { print $2; exit }' "$PANEL_SPOOL_DIR/slotdig.tsv" 2>/dev/null
+}
+
+_pair_in_base() {
+    awk -F '\t' -v s="$1" '$1 == s { f = 1 } END { exit f ? 0 : 1 }' "$PANEL_SPOOL_DIR/slotdig.tsv" 2>/dev/null
+}
+
+_pair_tried_add() {
+    _PAIR_TRIED="${_PAIR_TRIED:+$_PAIR_TRIED$_NL}$1"
+}
+
+_pair_inputs_ok() {
+    local _pi_d _pi_c
+    [ "$_PAIR_SNAP" = 1 ] || return 0
+    _pi_d="$(_pair_sha256 "$PANEL_SPOOL_DIR/input.diff")"
+    _pi_c="$(_pair_sha256 "$PANEL_SPOOL_DIR/input.context")"
+    grep -qE '^[0-9a-f]{64}$' <<< "$_pi_d" && grep -qE '^[0-9a-f]{64}$' <<< "$_pi_c" \
+        && [ "$_pi_d" = "$_PAIR_DIFF_SHA" ] && [ "$_pi_c" = "$_PAIR_CTX_SHA" ]
+}
+
+_pair_setup() {
+    local _ps_line="" _ps_rest _ps_ctx_src _ps_origin
+    _PAIR=0
+    _pair_resolve_anchor
+    if [ "$_pair_anchor_ok" = 1 ]; then
+        _ps_line="$(bash "$_pair_anchor/scripts/lib/pair-scope.sh" --root "$REVIEW_ROOT" --branch "$REVIEW_BRANCH" \
+            --head "$REVIEW_HEAD" --default "$_fm_default" 2>/dev/null)" || _ps_line=""
+        case "$_ps_line" in *"$_NL"*) _ps_line="" ;; esac
+        grep -Eq '^(single off|single base=[0-9a-f]{40}|pair (blast|trust) base=[0-9a-f]{40} [^[:cntrl:]]+|pair refused base=([0-9a-f]{40}|none) [^[:cntrl:]]+)$' <<< "$_ps_line" || _ps_line=""
+    fi
+    [ -n "$_ps_line" ] || _ps_line="pair refused base=none anchor-unavailable"
+    case "$_ps_line" in
+        "single off"|"single base="*) return 0 ;;
+        "pair refused base="*)
+            _PAIR_KIND=refused
+            _ps_rest="${_ps_line#pair refused base=}"
+            ;;
+        "pair blast base="*) _PAIR_KIND=blast; _ps_rest="${_ps_line#pair blast base=}" ;;
+        "pair trust base="*) _PAIR_KIND=trust; _ps_rest="${_ps_line#pair trust base=}" ;;
+        *) return 0 ;;
+    esac
+    _PAIR_BASE="${_ps_rest%% *}"
+    _PAIR_HIT="${_ps_rest#* }"
+    [ "$_PAIR_BASE" != none ] || _PAIR_BASE=""
+    _PAIR=1
+    _PAIR_RUN="$(od -An -N16 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n')"  # swallow-ok: a short run id falls back to a hash
+    grep -qE '^[0-9a-f]{32}$' <<< "$_PAIR_RUN" || _PAIR_RUN="$(printf '%s%s' "$$" "$(date +%s)" | sha256sum | cut -c1-32)"
+    _PM_RUN="$_PAIR_RUN"
+
+    _ps_ctx_src="${CTX_ARGS[1]:-}"
+    if [ -n "$_PAIR_BASE" ]; then
+        if git -C "$REVIEW_ROOT" diff --no-color --no-ext-diff --no-textconv --no-renames --full-index \
+            "$_PAIR_BASE" "$REVIEW_HEAD" > "$PANEL_SPOOL_DIR/input.diff" 2>/dev/null && [ -s "$PANEL_SPOOL_DIR/input.diff" ]; then
+            if [ -n "$_ps_ctx_src" ]; then
+                cp "$_ps_ctx_src" "$PANEL_SPOOL_DIR/input.context" 2>/dev/null || { _PAIR_CFG="config-error"; _PAIR_CFG_WHY="the context file could not be copied"; rm -f "$PANEL_SPOOL_DIR/input.context"; }
+            else
+                : > "$PANEL_SPOOL_DIR/input.context"
+            fi
+            _PAIR_DIFF_SHA="$(_pair_sha256 "$PANEL_SPOOL_DIR/input.diff")"
+            _PAIR_CTX_SHA="$(_pair_sha256 "$PANEL_SPOOL_DIR/input.context")"
+            if [ -z "$_PAIR_CFG" ] && { ! grep -qE '^[0-9a-f]{64}$' <<< "$_PAIR_DIFF_SHA" || ! grep -qE '^[0-9a-f]{64}$' <<< "$_PAIR_CTX_SHA"; }; then
+                _PAIR_CFG="config-error"
+                _PAIR_CFG_WHY="the review input digest could not be computed"
+            fi
+            [ -n "$_PAIR_CFG" ] || _PAIR_SNAP=1
+            _tmp_orig="$tmp"
+            tmp="$PANEL_SPOOL_DIR/input.diff"
+            CTX_ARGS=()
+            if [ -s "$PANEL_SPOOL_DIR/input.context" ]; then
+                CTX_ARGS=(--context-file "$PANEL_SPOOL_DIR/input.context")
+            fi
+        else
+            _PAIR_CFG="config-error"
+            _PAIR_CFG_WHY="the pinned review input could not be built"
+        fi
+    fi
+
+    _PAIR_CTX="$PANEL_SPOOL_DIR/ctx.json"
+    declare -F critics_config_resolve >/dev/null 2>&1 || . "$SCRIPT_DIR/../lib/critics-config.sh" 2>/dev/null
+    _ps_origin="$(git -C "$REVIEW_ROOT" config --get remote.origin.url 2>/dev/null)" || _ps_origin=""  # swallow-ok: an empty origin fails the context verb closed
+    if [ -z "$_PAIR_CFG" ]; then
+        if critics_config_resolve "$SCRIPT_DIR" > "$PANEL_SPOOL_DIR/slot.json" 2>/dev/null \
+            && node "$_PAIR_PY" context --root "$REVIEW_ROOT" --branch "$REVIEW_BRANCH" --head "$REVIEW_HEAD" \
+                --slot-json "$PANEL_SPOOL_DIR/slot.json" --families "$_fm_families" --origin "$_ps_origin" \
+                --anchor "$_pair_anchor" > "$_PAIR_CTX" 2> "$PANEL_SPOOL_DIR/ctx.err"; then
+            CTX="$_PAIR_CTX" _pair_js slotdig > "$PANEL_SPOOL_DIR/slotdig.tsv" 2>/dev/null || : > "$PANEL_SPOOL_DIR/slotdig.tsv"
+        else
+            _PAIR_CFG="config-error"
+            _PAIR_CFG_WHY="$(head -n 1 "$PANEL_SPOOL_DIR/ctx.err" 2>/dev/null)"  # swallow-ok: the diagnostic is optional detail
+        fi
+    fi
+    return 0
+}
+
+_pair_seed() {
+    [ "$_PAIR" = 1 ] && [ -z "$_PAIR_CFG" ] || return 0
+    _pair_in_base "$1" || return 0
+    _pair_a_add "$1" "$2"
+}
+
+_pair_loop() {
+    local _pl_list _pl_next _pl_s _pl_untried _pl_acc _pl_rec _pl_info _pl_model _pl_prov _pl_chain _pl_fbprov _pl_trig _pl_disp
+    local _pl_persp _pl_rtimeout _pl_mt _pl_secs _pl_start _pl_rc _pl_row _pl_status _pl_resp _pl_fam _pl_detail _pl_spool _pl_to
+    [ "$_PAIR" = 1 ] && [ -z "$_PAIR_CFG" ] || return 0
+    while [ "$(_pair_a_count)" -lt 2 ]; do
+        if ! _pair_inputs_ok; then
+            _PAIR_INPUTS_BAD=1
+            echo "critic-panel.sh: the pinned review input changed during the run; no further pair dispatch" >&2
+            break
+        fi
+        _pl_acc="$(_pair_a_arg)"
+        if ! _pl_list="$(node "$_PAIR_PY" candidates --context "$_PAIR_CTX" --accepted "$_pl_acc" 2> "$PANEL_SPOOL_DIR/cand.err" | _pair_js candslugs)" \
+            || [ -s "$PANEL_SPOOL_DIR/cand.err" ]; then
+            _PAIR_CFG_WHY="$(head -n 1 "$PANEL_SPOOL_DIR/cand.err" 2>/dev/null)"  # swallow-ok: the diagnostic is optional detail
+            case "$_PAIR_CFG_WHY" in
+                *"disabled by the overlay"*) _PAIR_CFG="pair-row-disabled" ;;
+                *) _PAIR_CFG="config-error" ;;
+            esac
+            echo "critic-panel.sh: $_PAIR_CFG: ${_PAIR_CFG_WHY:-the pair candidates could not be computed}" >&2
+            break
+        fi
+        _pl_next=""
+        _pl_untried=0
+        while IFS= read -r _pl_s; do
+            [ -n "$_pl_s" ] || continue
+            if ! grep -qxF -- "$_pl_s" <<< "$_PAIR_TRIED"; then
+                [ -n "$_pl_next" ] || _pl_next="$_pl_s"
+                _pl_untried=$((_pl_untried + 1))
+            fi
+        done <<< "$_pl_list"
+        [ -n "$_pl_next" ] || break
+        _pair_tried_add "$_pl_next"
+        _pl_rec="$PANEL_SPOOL_DIR/rec-${_pl_next//\//_}.json"
+        if ! node "$_PAIR_PY" dispatch --context "$_PAIR_CTX" --slug "$_pl_next" > "$_pl_rec" 2> "$PANEL_SPOOL_DIR/disp.err"; then
+            _PAIR_CFG="config-error"
+            _PAIR_CFG_WHY="$(head -n 1 "$PANEL_SPOOL_DIR/disp.err" 2>/dev/null)"  # swallow-ok: the diagnostic is optional detail
+            echo "critic-panel.sh: config-error: ${_PAIR_CFG_WHY:-no dispatch record for $_pl_next}" >&2
+            break
+        fi
+        IFS="$_TAB" read -r _pl_model _pl_prov _pl_chain _pl_fbprov _pl_trig _pl_disp <<< "$(REC="$_pl_rec" _pair_js rec)"
+        IFS="$_TAB" read -r _pl_persp _pl_rtimeout <<< "$(PY="$_PAIR_PY" ANCHOR="$_pair_anchor" SLUG="$_pl_next" _pair_js rowinfo 2>/dev/null)"  # swallow-ok: empty row info keeps the defaults
+        [ "$_pl_chain" = "-" ] && _pl_chain=""
+        [ "$_pl_fbprov" = "-" ] && _pl_fbprov=""
+        [ "$_pl_trig" = "-" ] && _pl_trig=""
+        [ "$_pl_persp" = "-" ] && _pl_persp=""
+        [ "$_pl_rtimeout" = "-" ] && _pl_rtimeout=""
+        _pl_mt="$(_resolve_member_timeout "$_pl_next" "$_pl_rtimeout")"
+        _pl_secs=$(( $(_clamp_to_panel_budget "$((_pl_mt * _pl_untried))") / _pl_untried ))
+        if _panel_deadline_passed || { [ "$_pl_secs" -lt "$_pl_mt" ] && [ "$_pl_secs" -lt "$SLOT_MIN_SECS" ]; }; then
+            _fm_skip "$_pl_next" standby-skipped deadline
+            continue
+        fi
+        total=$((total + 1))
+        rm -f "$PANEL_SPOOL_DIR/avail.${_pl_next//\//_}"
+        _pl_start="$(date +%s)"
+        _pl_to=()
+        [ -z "$_TIMEOUT_BIN" ] || _pl_to=("$_TIMEOUT_BIN" -k "$CRITIC_KILL_GRACE_SECS" "$_pl_secs")
+        _pl_out="$(mktemp -t critic-panel-pair.XXXXXX)" || { echo "critic-panel: mktemp failed" >&2; exit 2; }
+        _pl_err="$(mktemp -t critic-panel-pair-err.XXXXXX)" || { rm -f "$_pl_out"; echo "critic-panel: mktemp failed" >&2; exit 2; }
+        if [ -n "$_pl_persp" ]; then
+            CRITIC_MEMBER_BUDGET_SECS="$_pl_secs" ${_pl_to[@]+"${_pl_to[@]}"} bash "$CFP" --model "$_pl_model" --provider "$_pl_prov" --slug "$_pl_next" \
+                --dispatch-file "$_pl_rec" --attempt 1 --perspective-file "$SCRIPT_DIR/$_pl_persp" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} < "$tmp" > "$_pl_out" 2> "$_pl_err"
+            _pl_rc=$?
+        else
+            CRITIC_MEMBER_BUDGET_SECS="$_pl_secs" ${_pl_to[@]+"${_pl_to[@]}"} bash "$CFP" --model "$_pl_model" --provider "$_pl_prov" --slug "$_pl_next" \
+                --dispatch-file "$_pl_rec" --attempt 1 ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} < "$tmp" > "$_pl_out" 2> "$_pl_err"
+            _pl_rc=$?
+        fi
+        _PM_REC="$_pl_rec"
+        _PM_DISP="$_pl_disp"
+        process_member "$_pl_next" "$_pl_out" "$_pl_rc" "$_pl_err" "$_pl_chain" "$_pl_persp" "$_pl_model" "$_pl_fbprov" "$_pl_trig" "$_pl_secs" "$(( $(date +%s) - _pl_start ))"
+        _PM_REC=""
+        _PM_DISP=""
+        rm -f "$_pl_out" "$_pl_err"
+        _pl_spool="$PANEL_SPOOL_DIR/avail.${_pl_next//\//_}"
+        _pl_row="$(tail -n 1 "$_pl_spool" 2>/dev/null)"  # swallow-ok: an empty row reads as not ok
+        _pl_status="$(printf '%s' "$_pl_row" | awk -F '\034' '{print $2}')"
+        [ "$_pl_status" = ok ] || continue
+        _pl_resp="$(printf '%s' "$_pl_row" | awk -F '\034' '{print $3}')"
+        _pl_fam="$(_pair_family_of "$_pl_resp")"
+        if [ -n "$_pl_fam" ] && ! _pair_excluded "$_pl_fam"; then
+            _pair_a_add "$_pl_next" "$_pl_resp"
+            [ -n "$_fm_accepted" ] || _fm_accepted="$_pl_next"
+            continue
+        fi
+        if [ -n "$_pl_fam" ]; then _pl_detail="excluded-family:$_pl_fam"; else _pl_detail="unknown-family"; fi
+        echo "panel-availability: $_pl_next unavailable reason=not-accepted ($_pl_detail)" >&2
+        grep -vF -- "$_pl_row" "$_pl_spool" > "$_pl_spool.tmp" 2>/dev/null
+        mv -f "$_pl_spool.tmp" "$_pl_spool"
+        _queue_avail "$_pl_next" unavailable "" not-accepted "$_pl_detail"
+        responded=$((responded - 1))
+        total=$((total - 1))
+    done
+}
+
+_pair_floor_capture() {
+    local _fc_row _fc_resp
+    _PAIR_FLOOR=""
+    [ "$_PAIR" = 1 ] && [ -n "${_fl_why:-}" ] || return 0
+    _fc_row="$(tail -n 1 "$PANEL_SPOOL_DIR/avail.${_fl_slug//\//_}" 2>/dev/null)"  # swallow-ok: an empty row reads as not ok
+    [ "$(printf '%s' "$_fc_row" | awk -F '\034' '{print $2}')" = ok ] || return 0
+    _fc_resp="$(printf '%s' "$_fc_row" | awk -F '\034' '{print $3}' | tr -d '\\"')"
+    _PAIR_FLOOR="{\"slug\":\"$_fl_slug\",\"responding_model\":\"$_fc_resp\"}"
+}
+
+_pair_verify() {
+    local _pv_tsv _pv_raiser _pv_ver _pv_total _pv_sent _pv_file _pv_dig _pv_ids
+    local _pv_reason _pv_rec _pv_model _pv_prov _pv_paid _pv_refused _pv_calls _pv_left _pv_secs _pv_to _pv_rc _pv_rfam _pv_rmodel _pv_refuted _pv_idj _pv_out
+    : > "$PANEL_SPOOL_DIR/vsides.jsonl"
+    : > "$PANEL_SPOOL_DIR/amends.tsv"
+    _pv_tsv="$(ROOT="$REVIEW_ROOT" HEAD="$REVIEW_HEAD" SPLITOUT="$PANEL_SPOOL_DIR/split.json" FIRST="$_PAIR_FIRST" SECOND="$_PAIR_SECOND" \
+        DIR="$PANEL_SPOOL_DIR" _pair_js vprep 2>/dev/null)" || return 0
+    while IFS="$_TAB" read -r _pv_raiser _pv_ver _pv_total _pv_sent _pv_file _pv_dig _pv_ids; do
+        [ -n "$_pv_raiser" ] || continue
+        _pv_reason=""; _pv_model=""; _pv_prov=""; _pv_paid=0; _pv_refused=0; _pv_calls=0; _pv_refuted=""
+        _pv_rec="$PANEL_SPOOL_DIR/vrec-${_pv_ver//\//_}.json"
+        if ! node "$_PAIR_PY" dispatch --context "$_PAIR_CTX" --slug "$_pv_ver" > "$_pv_rec" 2>/dev/null; then
+            _pv_reason="no-dispatch"
+            _pv_sent=0
+        else
+            IFS="$_TAB" read -r _pv_model _pv_prov _ <<< "$(REC="$_pv_rec" _pair_js rec)"
+            [ "$_pv_prov" != gemini-api ] || _pv_paid=1
+        fi
+        if [ -z "$_pv_reason" ] && [ "$_pv_sent" -eq 0 ]; then
+            _pv_reason="no-location"
+        fi
+        if [ -z "$_pv_reason" ]; then
+            _pv_left="$(_panel_remaining)" || _pv_left=""
+            if [ -n "$_pv_left" ] && [ "$_pv_left" -lt "$SLOT_MIN_SECS" ]; then
+                _pv_reason="panel-deadline"
+            fi
+        fi
+        if [ -z "$_pv_reason" ]; then
+            _pv_secs="$(_clamp_to_panel_budget "$CRITIC_TIMEOUT_SECS")"
+            _pv_to=()
+            [ -z "$_TIMEOUT_BIN" ] || _pv_to=("$_TIMEOUT_BIN" -k "$CRITIC_KILL_GRACE_SECS" "$_pv_secs")
+            _pv_out="$PANEL_SPOOL_DIR/vout-${_pv_ver//\//_}.txt"
+            CRITIC_MEMBER_BUDGET_SECS="$_pv_secs" ${_pv_to[@]+"${_pv_to[@]}"} bash "$CFP" --verify-file "$_pv_file" --dispatch-file "$_pv_rec" --attempt 1 \
+                --model "$_pv_model" --provider "$_pv_prov" --slug "$_pv_ver" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} \
+                < /dev/null > "$_pv_out" 2> "$PANEL_SPOOL_DIR/verr-${_pv_ver//\//_}.txt"
+            _pv_rc=$?
+            [ "$_pv_paid" = 0 ] || _pv_calls=1
+            if [ "$_pv_rc" -eq 12 ]; then
+                _pv_reason="pair-reserve"
+                _pv_refused=1
+            elif [ "$_pv_rc" -ne 0 ]; then
+                _pv_reason="call-failed"
+            else
+                _pv_rmodel="$(_pair_a_model "$_pv_raiser")"
+                _pv_rfam="$(_pair_family_of "$_pv_rmodel")"
+                _pv_refuted="$(PY="$_PAIR_PY" ROOT="$REVIEW_ROOT" HEAD="$REVIEW_HEAD" SPLITOUT="$PANEL_SPOOL_DIR/split.json" IDS="$_pv_ids" \
+                    VOUT="$_pv_out" RUN="$_PAIR_RUN" VERIFIER="$_pv_ver" RESP="$_pv_model" RAISER_FAMILY="$_pv_rfam" AUTHORS="$_fm_families" \
+                    _pair_js vparse 2>/dev/null)"
+                [ -z "$_pv_refuted" ] || printf '%s\n' "$_pv_refuted" >> "$PANEL_SPOOL_DIR/amends.tsv"
+            fi
+        fi
+        _pv_idj="$(printf '%s\n' "$_pv_refuted" | awk -F '\t' 'BEGIN { printf "[" } NF { printf "%s\"%s\"", (n++ ? "," : ""), $1 } END { printf "]" }')"
+        printf '{"verifier_slug":"%s","responding_model":"%s","input_sha256":"%s","sent":%s,"total":%s,"refuted_ids":%s,"reason":"%s","paid":%s,"paid_calls":%s,"refused":%s}\n' \
+            "$_pv_ver" "$_pv_model" "$([ "$_pv_dig" = - ] && echo '' || echo "$_pv_dig")" "$_pv_sent" "$_pv_total" "$_pv_idj" "$_pv_reason" \
+            "$([ "$_pv_paid" = 1 ] && echo true || echo false)" "$_pv_calls" "$([ "$_pv_refused" = 1 ] && echo true || echo false)" \
+            >> "$PANEL_SPOOL_DIR/vsides.jsonl"
+    done <<< "$_pv_tsv"
+}
+
+_pair_split_stage() {
+    local _ss_sum _ss_wrote _ss_n _ss_id _ss_common
+    _PAIR_MET=0
+    [ "$_PAIR" = 1 ] && [ -z "$_PAIR_CFG" ] && [ -n "$_PAIR_BASE" ] && [ "$_PAIR_INPUTS_BAD" = 0 ] && [ "$(_pair_a_count)" -ge 2 ] || return 0
+    _pair_inputs_ok || { _PAIR_INPUTS_BAD=1; return 0; }
+    _PAIR_MET=1
+    [ -s "$PANEL_SPOOL_DIR/.finding-enriched.jsonl" ] || return 0
+    _PAIR_FIRST="$(printf '%s\n' "$_PAIR_A" | awk -F '\t' 'NF { print $1; exit }')"
+    _PAIR_SECOND="$(printf '%s\n' "$_PAIR_A" | awk -F '\t' 'NF { n++; if (n == 2) { print $1; exit } }')"
+    _ss_common="$(git -C "$REVIEW_ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || _ss_common=""  # swallow-ok: an empty common dir skips the advisory file
+    [ -n "$_ss_common" ] || return 0
+    if ! _ss_sum="$(PY="$_PAIR_PY" ENRICHED="$PANEL_SPOOL_DIR/.finding-enriched.jsonl" LEDGER="$PANEL_LEDGER" \
+        CATALOG="$_pair_anchor/scripts/cr/known-findings.json" ACCEPTED="$_PAIR_FIRST,$_PAIR_SECOND" \
+        SIDE="$_ss_common/cr-advisory/$REVIEW_BRANCH.jsonl" BRANCH="$REVIEW_BRANCH" HEAD="$REVIEW_HEAD" RUN="$_PAIR_RUN" \
+        SPLITOUT="$PANEL_SPOOL_DIR/split.json" WITHHELD="$PANEL_SPOOL_DIR/withheld.ids" _pair_js splitwrite 2>/dev/null)"; then
+        echo "critic-panel.sh: the pair consensus filter could not run; every finding stays on the ledger" >&2
+        return 0
+    fi
+    _PAIR_SPLIT=1
+    _ss_wrote="$(printf '%s' "$_ss_sum" | node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(0, "utf8")).wrote))' 2>/dev/null)"  # swallow-ok: an unparsed summary reads as zero
+    if [ "$_ss_wrote" != true ]; then
+        echo "critic-panel.sh: the advisory side file could not be written; suggestions stay on the ledger as findings" >&2
+    else
+        _ss_n="$(printf '%s' "$_ss_sum" | node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(0, "utf8")).withheld))' 2>/dev/null)"  # swallow-ok: an unparsed summary reads as zero
+        _PAIR_WITHHELD="${_ss_n:-0}"
+        if [ -s "$PANEL_SPOOL_DIR/withheld.ids" ]; then
+            while IFS= read -r _ss_id; do
+                [ -n "$_ss_id" ] || continue
+                agg_sug="$(printf '%s\n' "$agg_sug" | grep -vF -- "- [$_ss_id]:")"
+            done < "$PANEL_SPOOL_DIR/withheld.ids"
+        fi
+    fi
+    _pair_verify
+}
+
+_pair_amends() {
+    local _am_id _am_reason
+    : > "$PANEL_SPOOL_DIR/amend-fail.ids"
+    [ -s "$PANEL_SPOOL_DIR/amends.tsv" ] || return 0
+    while IFS="$_TAB" read -r _am_id _am_reason; do
+        [ -n "$_am_id" ] || continue
+        CR_LEDGER="$PANEL_LEDGER" bash "$LEDGER_APPEND" amend --branch "$REVIEW_BRANCH" --head "$REVIEW_HEAD" --id "$_am_id" \
+            --set verdict=disproved --set reason_code=wrong --reason "$_am_reason" </dev/null >/dev/null || printf '%s\n' "$_am_id" >> "$PANEL_SPOOL_DIR/amend-fail.ids"
+    done < "$PANEL_SPOOL_DIR/amends.tsv"
+}
+
+_pair_finish() {
+    local _pf_result="" _pf_reason="" _pf_why="" _pf_dec="$PANEL_SPOOL_DIR/decide.json" _pf_fin="$PANEL_SPOOL_DIR/final.json"
+    local _pf_verify="[]" _pf_paid="{}" _pf_first _pf_second _pf_floor _pf_cands
+    [ "$_PAIR" = 1 ] || return 0
+    _pair_amends
+    if [ -z "$_PAIR_BASE" ]; then
+        _pf_result=incomplete; _pf_reason=no-base
+    elif [ -n "$_PAIR_CFG" ]; then
+        _pf_result=incomplete; _pf_reason="$_PAIR_CFG"; _pf_why="$_PAIR_CFG_WHY"
+    else
+        PY="$_PAIR_PY" CTX="$_PAIR_CTX" LEDGER="$PANEL_LEDGER" RUN="$_PAIR_RUN" A="$(_pair_a_json)" FLOOR="$_PAIR_FLOOR" KIND="$_PAIR_KIND" \
+            _pair_js decide > "$_pf_dec" 2>/dev/null || { _pf_result=incomplete; _pf_reason=config-error; }
+        if [ -z "$_pf_result" ]; then
+            _pf_result="$(_pair_jget "$_pf_dec" result)"
+            _pf_reason="$(_pair_jget "$_pf_dec" reason)"
+            _pf_why="$(_pair_jget "$_pf_dec" why)"
+            if [ "$_PAIR_INPUTS_BAD" = 1 ] || ! _pair_inputs_ok; then
+                _pf_result=incomplete; _pf_reason=inputs-changed; _pf_why=""
+            fi
+            if [ -s "$PANEL_SPOOL_DIR/vsides.jsonl" ] || [ -s "$_pf_dec" ]; then
+                VSIDES="$PANEL_SPOOL_DIR/vsides.jsonl" AMENDFAIL="$PANEL_SPOOL_DIR/amend-fail.ids" PAID="$(_pair_jget "$_pf_dec" paid)" \
+                    _pair_js vfinal > "$_pf_fin" 2>/dev/null && {
+                    _pf_verify="$(_pair_jget "$_pf_fin" verify)"
+                    _pf_paid="$(_pair_jget "$_pf_fin" paid)"
+                }
+            fi
+        fi
+    fi
+    set -- pair --branch "$REVIEW_BRANCH" --head "$REVIEW_HEAD" --run "$_PAIR_RUN" --scope "$_PAIR_KIND" --result "$_pf_result"
+    [ -z "$_pf_reason" ] || set -- "$@" --reason "$_pf_reason"
+    if [ "$_pf_reason" != no-base ]; then
+        [ -z "$_PAIR_HIT" ] || set -- "$@" --hit "$_PAIR_HIT"
+        [ -z "$_PAIR_BASE" ] || set -- "$@" --base "$_PAIR_BASE"
+        if [ "$_PAIR_SNAP" = 1 ]; then
+            set -- "$@" --diff-sha256 "$_PAIR_DIFF_SHA" --context-sha256 "$_PAIR_CTX_SHA"
+        fi
+        if [ -s "$_PAIR_CTX" ]; then
+            set -- "$@" --slot-sha256 "$(_pair_jget "$_PAIR_CTX" slot_sha256)" --authors "$_fm_families"
+        fi
+        if [ -s "$_pf_dec" ] && [ "$_pf_reason" != config-error ] && [ "$_pf_reason" != pair-row-disabled ]; then
+            _pf_first="$(_pair_jget "$_pf_dec" first)"
+            _pf_second="$(_pair_jget "$_pf_dec" second)"
+            _pf_floor="$(_pair_jget "$_pf_dec" floor)"
+            _pf_cands="$(_pair_jget "$_pf_dec" candidates)"
+            [ -z "$_pf_first" ] || set -- "$@" --first "$_pf_first"
+            [ -z "$_pf_second" ] || set -- "$@" --second "$_pf_second"
+            [ -z "$_pf_floor" ] || [ "$_pf_reason" != floor-only ] || set -- "$@" --floor "$_pf_floor"
+            [ -z "$_pf_cands" ] || set -- "$@" --candidates "$_pf_cands"
+            set -- "$@" --verify "$_pf_verify" --paid-calls "$_pf_paid"
+        fi
+    fi
+    if [ "$_pf_result" = incomplete ]; then
+        echo "critic-panel.sh: k=2 pair incomplete (${_pf_reason}${_pf_why:+: $_pf_why}); re-run the panel" >&2
+    fi
+    if ! CR_LEDGER="$PANEL_LEDGER" bash "$LEDGER_APPEND" "$@" </dev/null; then
+        echo "critic-panel.sh: CR-ledger pair append failed; this run is NOT certified" >&2
+        exit 5
+    fi
+}
+
 CRITIC_PARALLEL="${CRITIC_PARALLEL:-0}"
 if [ "$CRITIC_PARALLEL" != "0" ] && [ "$CRITIC_PARALLEL" != "1" ]; then
     echo "critic-panel.sh: CRITIC_PARALLEL=$CRITIC_PARALLEL invalid, using 0" >&2
     CRITIC_PARALLEL="0"
 fi
 
-# Detect timeout binary once (before the loop).
 _TIMEOUT_BIN="$(command -v timeout 2>/dev/null)" || _TIMEOUT_BIN=""
 if [ -z "$_TIMEOUT_BIN" ]; then
     echo "critic-panel.sh: 'timeout' not found — per-member hang protection disabled" >&2
@@ -417,12 +914,6 @@ while [ $# -gt 0 ]; do
             shift 2
             ;;
         --base)
-            # The caller's captured base REF NAME. Without
-            # it --base-sha was verified against a base this script resolved on
-            # its OWN — CR_BASE_BRANCH is read here but NOT by /pr-check's
-            # default_branch capture, so an operator with that env var set would
-            # get a false refusal on a base that never moved. The two lanes now
-            # take the same pair: --base <ref> --base-sha <sha>.
             if [ $# -lt 2 ] || [ -z "$2" ]; then
                 echo "critic-panel.sh: --base requires a branch name" >&2
                 usage
@@ -438,14 +929,6 @@ while [ $# -gt 0 ]; do
             shift 2
             ;;
         --base-sha)
-            # Diff-BASE half of the pin. --head froze the tip; the
-            # base was still resolved LIVE at review time, so the OTHER end of
-            # the reviewed range could differ from the one the caller computed
-            # while the head pin kept passing. A plain fast-forward of the base
-            # leaves a three-dot merge-base alone, but a REWRITTEN base (rebase,
-            # force-push, reset) moves it — and the CodeRabbit lane of the same
-            # /pr-check run diffs against the base TIP it fetches, so the two
-            # lanes can review different ranges of the same head.
             if [ $# -lt 2 ] || [ -z "$2" ]; then
                 echo "critic-panel.sh: --base-sha requires a commit SHA" >&2
                 usage
@@ -456,11 +939,6 @@ while [ $# -gt 0 ]; do
             shift 2
             ;;
         --branch)
-            # Branch-identity half of the pin. A SHA pin alone
-            # passes a switch to a DIFFERENT branch sitting at the same commit —
-            # the exact stale-input case the ticket names — and the panel would
-            # then stamp its ledger rows with that other branch's name while the
-            # caller certifies the captured one.
             if [ $# -lt 2 ] || [ -z "$2" ]; then
                 echo "critic-panel.sh: --branch requires a branch name" >&2
                 usage
@@ -508,8 +986,6 @@ while [ $# -gt 0 ]; do
             shift 2
             ;;
         --context-file)
-            # Empty = no context (panel-first-pass.sh forwards it always). A
-            # given file reaches every member as an absolute path.
             if [ $# -lt 2 ]; then
                 echo "critic-panel.sh: --context-file requires a file" >&2
                 usage
@@ -545,8 +1021,6 @@ if [ "$CHECK_MODE" = "1" ] && [ -n "$WORKTREE" ]; then
 fi
 
 if [ "$CHECK_MODE" = "1" ]; then
-    # Parse registry for a health probe: emit "slug<TAB>model<TAB>tier" for every row.
-    # Falls back to anchor on missing/invalid/empty registry.
     check_rows="$(REG="$REG" node -e '
   const fs = require("fs");
   const reg = process.env.REG;
@@ -581,8 +1055,15 @@ if [ "$CHECK_MODE" = "1" ]; then
             echo "row $slug: skipped (paid)"
             continue
         fi
-        "$INVOKE" --model "$model" --provider "$row_provider" --prompt-file "$check_prompt" >/dev/null 2>&1
-        rc=$?
+        if [ "$row_provider" = openai-codex ]; then
+            _ck_ws="$(tmpdir)" || { echo "critic-panel: mktemp failed" >&2; exit 2; }
+            CODEX_EXEC_TIMEOUT=120 bash "$CODEX_DISPATCH" --review-scratch "$_ck_ws" --model "$model" "$(cat "$check_prompt")" </dev/null >/dev/null 2>&1
+            rc=$?
+            rm -rf "$_ck_ws"
+        else
+            "$INVOKE" --model "$model" --provider "$row_provider" --prompt-file "$check_prompt" >/dev/null 2>&1
+            rc=$?
+        fi
         if [ "$rc" -eq 0 ]; then
             echo "row $slug: ok"
         else
@@ -593,11 +1074,6 @@ if [ "$CHECK_MODE" = "1" ]; then
 $check_rows
 CHECKROWSEOF
 
-    # The effective reviewer set the merge gate holds this repo to: every row
-    # with its mode, required flag and state. A row that cannot run on this
-    # machine (the claude API lane off, the CodeRabbit app not armed) is
-    # absent and leaves the set, unless it is required, which makes it
-    # unavailable and keeps it in.
     [ -r "$SCRIPT_DIR/../lib/coderabbit-available.sh" ] && . "$SCRIPT_DIR/../lib/coderabbit-available.sh"
     _eff=""
     while IFS="	" read -r slug mode required provider; do
@@ -631,23 +1107,13 @@ REVIEWERSEOF
     echo "effective reviewers:$_eff"
 
     rm -f "$check_prompt"
-    [ -n "$_MERGED_REG" ] && rm -f "$_MERGED_REG"   # normal --check path (trap is disarmed next)
+    [ -n "$_MERGED_REG" ] && rm -f "$_MERGED_REG"
     trap - EXIT
     [ "$check_failed" -eq 0 ] || exit 1
     exit 0
 fi
 
-# --head input pinning. /pr-check captures branch+HEAD up front
-# and stamps the ledger with that SHA, but this panel resolved its own head (and,
-# in --worktree mode, its own diff) from LIVE state. A checkout that moved between
-# capture and review — the same-SHA branch switch clear-review-marker.sh's exit 13/16
-# gates cannot catch — therefore reviewed one tree and certified another. With
-# --head the run REFUSES rather than reviewing live state. Called BEFORE the diff
-# and before any critic runs, so a stale-input run costs nothing and stamps
-# nothing. Both sides go through rev-parse so a short pin compares equal to a
-# full head.
 _verify_head_pin() {
-    # $1 = resolved repository root ("" when there is none), $2 = resolved head
     if [ -n "$BRANCH_PIN" ] && [ -z "$PIN_REF" ]; then
         if [ -z "$1" ]; then
             echo "critic-panel.sh: REFUSING --branch $BRANCH_PIN — no git worktree here to verify the pin against" >&2
@@ -687,11 +1153,6 @@ _resolve_pin_ref_head() {
     _head="$(git -C "$1" rev-parse --verify --quiet "$PIN_REF^{commit}")" || { echo "critic-panel.sh: REFUSING --pin-ref $PIN_REF — not a commit in $1" >&2; exit 7; }
 }
 
-# Resolve the operator-visible base name, then hand ref precedence to the one
-# shared resolver used by panel-first-pass.sh. Explicit --base
-# still wins over CR_BASE_BRANCH; origin/HEAD remains the direct-call default;
-# only the LOCAL-vs-REMOTE choice changed: origin/<name> now always wins when it
-# exists, with a local fallback only for repositories without that tracking ref.
 _resolve_base_ref() {
     _rb="${BASE_REF:-${CR_BASE_BRANCH:-}}"
     if [ -z "$_rb" ]; then
@@ -729,14 +1190,6 @@ _verify_base_pin() {
     fi
 }
 
-# _fork_upstream_base <root> <base> <head> — on one of our forks
-# (origin is a scripts/guardrails/himmel-adapters.json row with an upstream)
-# the panel reviews only our authored delta, never upstream code. When the
-# head sits on upstream commits the base lacks, print the merge-base of head
-# with the upstream default branch (`refs/remotes/<upstream>/HEAD`; it must
-# descend from the base merge-base) and announce how many upstream-authored
-# commits it excludes. Prints nothing — the normal base...head review — on
-# anything else, including a missing jq, registry or upstream HEAD ref.
 _fork_upstream_base() {
     command -v jq >/dev/null 2>&1 || return 0
     _fk_reg="${HIMMEL_REPO:-$SCRIPT_DIR/../..}/scripts/guardrails/himmel-adapters.json"
@@ -755,8 +1208,6 @@ _fork_upstream_base() {
     done
     [ -n "$_fk_remote" ] || return 0
     _fk_bmb="$(git -C "$1" merge-base "$2" "$3" 2>/dev/null)" || return 0  # swallow-ok: fork detection is best effort; a failure keeps the normal base...head review
-    # Only upstream's default branch counts as upstream code: an unmerged
-    # upstream branch may hold our own commits.
     _ref="$(git -C "$1" symbolic-ref -q "refs/remotes/$_fk_remote/HEAD")" || return 0  # swallow-ok: no upstream default known keeps the normal base...head review
     _mb="$(git -C "$1" merge-base "$_ref" "$3" 2>/dev/null)" || return 0  # swallow-ok: fork detection is best effort; a failure keeps the normal base...head review
     [ "$_mb" != "$_fk_bmb" ] || return 0
@@ -766,10 +1217,6 @@ _fork_upstream_base() {
     printf '%s\n' "$_mb"
 }
 
-# Resolve the reviewed repository + exact head before running any critic. The
-# --worktree path owns both the diff and the ledger location, so a stale caller
-# cwd cannot silently review/stamp a different checkout. Stdin mode deliberately
-# keeps its historical cwd-based repository context for back-compat.
 if [ -n "$WORKTREE" ]; then
     _inside="$(git -C "$WORKTREE" rev-parse --is-inside-work-tree 2>/dev/null)" || _inside=""
     if [ "$_inside" != "true" ]; then
@@ -782,12 +1229,6 @@ if [ -n "$WORKTREE" ]; then
         exit 3
     fi
     _base="$(_resolve_base_ref "$REVIEW_ROOT")"
-    # Capture the reviewed head ONCE and reuse it for BOTH the
-    # diff and the ledger stamp: a separate `git rev-parse HEAD` at stamp time
-    # could resolve a different commit if a concurrent commit lands between the
-    # two invocations, certifying a head that does not match the reviewed diff.
-    # The diagnostics still read "<base>...HEAD" (the operator-visible intent);
-    # $_head is that same HEAD, snapshotted here.
     if [ -n "$PIN_REF" ]; then
         _resolve_pin_ref_head "$REVIEW_ROOT"
     else
@@ -795,10 +1236,6 @@ if [ -n "$WORKTREE" ]; then
     fi
     _verify_head_pin "$REVIEW_ROOT" "$_head"
     _verify_base_pin "$REVIEW_ROOT"
-    # A verified pin is the base the diff uses, for the same
-    # capture-once reason $_head is a snapshot: re-reading the ref here would
-    # reopen the window _verify_base_pin just closed. Diagnostics keep naming
-    # $_base — the operator-visible intent.
     _range="${BASE_PIN:-$_base}...$_head"
     _fork_mb="$(_fork_upstream_base "$REVIEW_ROOT" "${BASE_PIN:-$_base}" "$_head")"
     _range_label="$_base...HEAD"
@@ -819,35 +1256,19 @@ if [ -n "$WORKTREE" ]; then
 else
     diff_in="$(cat)"
     if [ -z "$diff_in" ]; then
-        # A null/tty stdin with nothing piped in is always caller error
-        # — forwarding it to members produced 11 false
-        # "codex unavailable reason=http-4xx" reports (rc=2 usage text
-        # misread as a transport failure downstream). Refuse the same way
-        # the --worktree path refuses an empty diff.
         echo "critic-panel.sh: REFUSING empty stdin diff (no diff was piped in)" >&2
         exit 4
     fi
     REVIEW_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || REVIEW_ROOT=""
-    # Capture the head once for stamping coherence: the stdin
-    # diff is not HEAD-derived, but REVIEW_HEAD must still name the exact commit
-    # under review, snapshotted here rather than re-resolved at stamp time.
     _head=""
     if [ -n "$PIN_REF" ]; then
         _resolve_pin_ref_head "$REVIEW_ROOT"
     elif [ -n "$REVIEW_ROOT" ]; then
         _head="$(git -C "$REVIEW_ROOT" rev-parse HEAD 2>/dev/null)" || _head=""
     fi
-    # The stdin diff is the CALLER's; the pin still guards the stamp — and, for
-    # /pr-check, the fact that the caller computed that diff against this same
-    # SHA. A pin with no worktree to verify against refuses.
     _verify_head_pin "$REVIEW_ROOT" "$_head"
     _verify_base_pin "$REVIEW_ROOT"
     if [ -z "$REVIEW_ROOT" ]; then
-        # Back-compat: the stdin path used to work anywhere; it
-        # only needs a worktree to STAMP ledger rows. Run the review anyway,
-        # skip the self-append, and warn loudly. Review output and the exit code
-        # behave exactly as pre-change. _SKIP_LEDGER gates every ledger step
-        # below (head/branch resolution, ledger path, the final append).
         echo "critic-panel.sh: stdin review outside a git worktree — CR-ledger self-append skipped" >&2
         _SKIP_LEDGER=1
         REVIEW_HEAD=""
@@ -855,15 +1276,8 @@ else
     fi
 fi
 
-# Ledger stamping needs a worktree; the stdin-outside-worktree path skips all
-# of it. REVIEW_HEAD/REVIEW_BRANCH/PANEL_LEDGER stay unset and the
-# final _append_panel_ledger call is gated on the same flag below.
 if [ "${_SKIP_LEDGER:-0}" != "1" ]; then
     REVIEW_HEAD="$_head"
-    # A pinned run stamps the PINNED branch, not a fresh resolution (panel r4,
-    # codex-2): _verify_head_pin proved the two were equal, and re-resolving
-    # here would reopen the window between that check and this line — the same
-    # capture-once reasoning that made $_head a snapshot.
     if [ -n "$BRANCH_PIN" ]; then
         REVIEW_BRANCH="$BRANCH_PIN"
     else
@@ -890,28 +1304,15 @@ if [ "${_SKIP_LEDGER:-0}" != "1" ]; then
         echo "critic-panel.sh: ledger append helper is not readable: $LEDGER_APPEND" >&2
         exit 5
     fi
-    # each member's critic-first-pass.sh keeps its raw response and
-    # writes a `score` row keyed on the head the panel reviewed. Hand it the
-    # panel's own head/branch/ledger — this cwd need not be the review root.
     export CR_TARGET_HEAD="$REVIEW_HEAD" CR_TARGET_BRANCH="$REVIEW_BRANCH" CR_LEDGER="$PANEL_LEDGER"
-    # the reviewed branch's open PR keys the critic's launch record; none yet leaves it empty.
     if [ -z "${CR_TARGET_PR:-}" ]; then
         CR_TARGET_PR="$(gh pr list --state open --head "$REVIEW_BRANCH" --json number --jq '.[0].number' 2>/dev/null || true)"  # swallow-ok: no PR (or no gh) leaves the key empty
     fi
     export CR_TARGET_PR
 fi
 
-# Triviality gate: a diff classified 'trivial' skips the PAID tier
-# to save codex spend. Only fires when 'paid' is in the effective tier filter
-# (the common free-only path never sources the gate). --check mode exits above,
-# so it never reaches here. The gate honors CR_TRIVIALITY_OVERRIDE itself
-# (full -> nontrivial), so no override handling is duplicated here.
 case ",$TIER_FILTER," in
     *,paid,*)
-        # triviality-gate.sh's CLI body is BASH_SOURCE-guarded, so sourcing only
-        # defines functions. Its top-level 'set -euo pipefail' leaks errexit into
-        # this script, which deliberately runs WITHOUT -e (it captures member rc
-        # by hand) -- undo just the -e immediately after sourcing.
         _tg_verdict="nontrivial"; _tg_reason="gate-unavailable"
         if [ -r "$SCRIPT_DIR/triviality-gate.sh" ]; then
             # shellcheck source=scripts/cr/triviality-gate.sh
@@ -924,16 +1325,12 @@ case ",$TIER_FILTER," in
                 _tg_verdict="${_tg_result%%$'\t'*}"
                 _tg_reason="${_tg_result#*$'\t'}"
             else
-                # Fail-safe: a broken gate must never narrow the panel silently
-                # - keep the requested tiers and say so.
                 echo "critic-panel.sh: triviality gate failed (rc=$_tg_rc) - paid tier kept" >&2
             fi
         else
             echo "critic-panel.sh: triviality-gate.sh not readable at $SCRIPT_DIR - gate skipped, paid tier kept" >&2
         fi
         if [ "$_tg_verdict" = "trivial" ]; then
-            # Strip 'paid' from the effective tier filter (the node parse below
-            # filters by TIER_FILTER, so dropping it here drops the paid rows).
             _new_filter=""
             _tg_ifs="$IFS"; IFS=','
             for _t in $TIER_FILTER; do
@@ -942,23 +1339,6 @@ case ",$TIER_FILTER," in
             done
             IFS="$_tg_ifs"
             if [ -z "$_new_filter" ]; then
-                # Paid was the ONLY requested tier (CR round Critical): do NOT
-                # silently substitute the registry default 'free' - honor the
-                # operator's profile.
-                #
-                # Degrading to claude-only here DEADLOCKS a trivial diff: the
-                # claude-only path writes no `avail ok` row, so clear-cr-marker
-                # refuses no-responders (exit 14) and claude-floor-review.sh is
-                # not eligible when CR_REQUIRE_CROSS_MODEL is unset. With the
-                # cross-model floor required it is the gate 3b refusal instead.
-                # Either way the trivial path is unshippable and only an
-                # operator CR_TRIVIALITY_OVERRIDE=full relaunch recovers.
-                #
-                # So keep exactly ONE external critic rather than zero (the first
-                # registry row, enforced below on the resolved rows): a trivial
-                # delta still gets one real review row and the floor is not
-                # weakened. A gate that saves a call by making the branch
-                # unshippable saves nothing.
                 _tg_keep_one=1
                 echo "critic-panel.sh: triviality-gate verdict=trivial ($_tg_reason) would have stripped the ONLY requested tier (paid), and a claude-only run leaves clear-cr-marker no responder row - keeping exactly ONE external critic so a trivial diff stays shippable. One cheap call by design; CR_TRIVIALITY_OVERRIDE=full runs the whole panel." >&2
             else
@@ -969,8 +1349,6 @@ case ",$TIER_FILTER," in
         ;;
 esac
 
-# Parse registry: emit "slug<TAB>model<TAB>perspective" lines for matching tiers.
-# Falls back to anchor on missing/invalid/empty registry.
 rows="$(REG="$REG" TIER_FILTER="$TIER_FILTER" node -e '
   const fs = require("fs");
   const reg  = process.env.REG;
@@ -1037,15 +1415,6 @@ rows="$(REG="$REG" TIER_FILTER="$TIER_FILTER" node -e '
   }
 ' 2>/dev/null)" || rows_rc=$?
 
-# Capture every USABLE non-Claude
-# registry row this run's tier filter EXCLUDED (present in critics.json /
-# critics.local.json, tier valid, just not in $TIER_FILTER) -- but only on
-# the path where at least one OTHER row DID match ($rows non-empty here).
-# The zero-match case handled below (rc 7/8) escalates the WHOLE registry to
-# the paid anchor instead, a different and already-logged scenario; with
-# today's single-critic registry that is the ONLY case that can occur, so
-# this stays inert until a second non-Claude row exists to be excluded while
-# others run. Fail-open on a read/parse error: no exclusion list.
 _tier_excluded_raw=""
 if [ -n "${rows:-}" ]; then
     _tier_excluded_raw="$(REG="$REG" TIER_FILTER="$TIER_FILTER" node -e '
@@ -1065,16 +1434,6 @@ if [ -n "${rows:-}" ]; then
 fi
 
 if [ -z "${rows:-}" ]; then
-    # rc=8: registry present and VALID, but zero rows match the
-    # requested tier — the anchor fallback below then escalates to a PAID
-    # critic. Say so: this path is how an unset CR_PROFILE (tier filter
-    # "free", zero free rows registered) silently spends the OpenAI bank, and
-    # it also bypasses the triviality gate, which only fires when
-    # "paid" is IN the tier filter.
-    # Each rc gets its OWN diagnostic: an `else` that swallows 7 together with
-    # every unexpected rc (a node crash, an empty-stdout-at-rc-0) would report
-    # "missing/invalid/empty" for a registry that is nothing of the sort — the
-    # same over-broad message this split set out to kill.
     case "${rows_rc:-0}" in
         8)
             echo "critic-panel.sh: no critics in $REG match tier(s) '$TIER_FILTER' — falling back to the PAID anchor ($ANCHOR_SLUG/$ANCHOR_MODEL), which SPENDS the OpenAI bank (CR_PROFILE=none for claude-only)" >&2
@@ -1089,27 +1448,126 @@ if [ -z "${rows:-}" ]; then
     rows="${ANCHOR_SLUG}	${ANCHOR_MODEL}	-	-	${ANCHOR_PROVIDER}	-	-	-"
 fi
 
-# "keep exactly ONE external critic" is enforced HERE, on the
-# resolved rows, not by editing the tier filter above -- the filter selects a
-# TIER and a tier may hold several members, which on a trivial diff would spend
-# more than the gate was trying to save. First row wins: the registry is an
-# ordered list and its head is the anchor-most critic (the registry carries no
-# cost field, so "cheapest" is positional by construction, not inferred).
+_FM=0
+_fm_plan=""
+_fm_slot_rows=""
+_fm_families=""
+if [ "${_SKIP_LEDGER:-0}" != "1" ]; then
+    _fm_key="$(
+        exec 2>/dev/null
+        . "$SCRIPT_DIR/../lib/load-dotenv.sh" || exit 3
+        declare -F load_policy >/dev/null 2>&1 || exit 3
+        load_policy --root "$(_load_dotenv_primary_for "$SCRIPT_DIR/../..")" CR_IMPL_FAMILY_SINCE 2>/dev/null || exit 4
+        if [ "${CR_IMPL_FAMILY_SINCE+set}" = set ]; then printf '%s.' "$CR_IMPL_FAMILY_SINCE"; fi
+    )"
+    case "$?" in
+        0) ;;
+        4) echo "critic-panel.sh: could not load CR_IMPL_FAMILY_SINCE (~/.himmel/config.json or .env unreadable) - dispatching nothing (exit 9)" >&2; exit 9 ;;
+        *) _fm_key="" ;;
+    esac
+    if [ -n "$_fm_key" ]; then
+        _fm_default="$(BASH_ENV='' bash -c '. "$1" && default_branch "$2"' _ "$SCRIPT_DIR/../guardrails/lib.sh" "$REVIEW_ROOT")" || _fm_default=""
+        _fm_state="$(cd "$REVIEW_ROOT" && FM_LIB="$SCRIPT_DIR/../lib/model-family.cjs" FM_KEY="$_fm_key" FM_DEFAULT="$_fm_default" \
+            FM_TIP="$REVIEW_HEAD" FM_BRANCH="$REVIEW_BRANCH" FM_LEDGER="$PANEL_LEDGER" \
+            FM_RECORD="$(git -C "$REVIEW_ROOT" rev-parse --path-format=absolute --git-common-dir)/cr-impl-family/$REVIEW_BRANCH" node -e '
+          const fs = require("fs"), e = process.env;
+          try {
+            const mf = require(e.FM_LIB);
+            let txt = "";
+            try { txt = fs.readFileSync(e.FM_LEDGER, "utf8"); } catch (err) { if (err.code !== "ENOENT") throw err; }
+            const rows = txt.split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } });
+            const cut = mf.mode({ key: e.FM_KEY.slice(0, -1), defaultBranch: e.FM_DEFAULT, tip: e.FM_TIP, branch: e.FM_BRANCH, rows });
+            if (cut.mode === "legacy") { console.log("legacy"); process.exit(0); }
+            if (cut.mode !== "family") { console.log("refuse\t" + cut.reason); process.exit(0); }
+            const a = mf.authors(rows, e.FM_BRANCH, e.FM_RECORD);
+            if (a.unverified) console.log("refuse\timpl-family-unverified");
+            else if (a.unknown.length) console.log("refuse\timpl-family-unknown source=" + a.unknown[0]);
+            else if (!a.ready) console.log("refuse\tno-impl-family");
+            else console.log("family\t" + a.families.join(","));
+          } catch (err) { console.log("refuse\tfamily-module"); }' 2>/dev/null)" || _fm_state="refuse	family-module"
+        case "$_fm_state" in
+            legacy) ;;
+            family*)
+                _fm_families="${_fm_state#family	}"
+                declare -F critics_config_slot >/dev/null 2>&1 || . "$SCRIPT_DIR/../lib/critics-config.sh" 2>/dev/null
+                if ! _fm_slot="$(critics_config_slot "$SCRIPT_DIR")"; then
+                    echo "critic-panel.sh: review-family mode for $REVIEW_BRANCH: reason=slot-unreadable (critics_config_slot failed) - dispatching nothing (exit 9)" >&2
+                    exit 9
+                fi
+                _pair_resolve_anchor
+                _fm_plan="$(FM_LIB="$SCRIPT_DIR/../lib/model-family.cjs" FM_REG="$REG" FM_SLOT="$_fm_slot" FM_LEDGER="$PANEL_LEDGER" \
+                    FM_PAIR="$_PAIR_PY" FM_ANCHOR="$_pair_anchor" FM_BRANCH="$REVIEW_BRANCH" FM_FAMILIES="$_fm_families" node -e '
+                  const fs = require("fs"), e = process.env, mf = require(e.FM_LIB);
+                  const pairOnly = new Set();
+                  try {
+                    const P = require(e.FM_PAIR), b = P.baseRegistry(e.FM_ANCHOR);
+                    for (const r of (Array.isArray(b.standby) ? b.standby : [])) {
+                      if (r && typeof r.slug === "string" && !P.roles(r, b).includes("standby")) pairOnly.add(r.slug);
+                    }
+                  } catch (err) { pairOnly.clear(); }
+                  const reg = JSON.parse(fs.readFileSync(e.FM_REG, "utf8"));
+                  const list = (k) => (Array.isArray(reg[k]) ? reg[k] : []);
+                  const fams = e.FM_FAMILIES.split(",").filter(Boolean);
+                  const slot = e.FM_SLOT.split("\n").filter(Boolean).map((l) => l.split("\t"));
+                  const slugs = slot.map((s) => s[0]);
+                  let sticky = "";
+                  try {
+                    for (const l of fs.readFileSync(e.FM_LEDGER, "utf8").split("\n")) {
+                      let r; try { r = JSON.parse(l); } catch { continue; }
+                      if (r && r.branch === e.FM_BRANCH && mf.accepted(r, fams, slugs)) sticky = r.model;
+                    }
+                  } catch (err) { if (err.code !== "ENOENT") throw err; }
+                  const d = (v) => (v === undefined || v === null || v === "" ? "-" : String(v));
+                  const out = [];
+                  for (const tier of ["hard", "standby"]) {
+                    const names = slot.filter((s) => s[1] === tier).map((s) => s[0]);
+                    const order = names.includes(sticky) ? [sticky].concat(names.filter((n) => n !== sticky)) : names;
+                    for (const slug of order) {
+                      if (tier === "standby" && pairOnly.has(slug)) continue;
+                      const r = list(tier === "hard" ? "panel" : "standby").find((x) => x && x.slug === slug) || {};
+                      const chain = (Array.isArray(r.fallback_models) ? r.fallback_models : (r.fallback_model ? [r.fallback_model] : []))
+                        .filter((m) => typeof m === "string" && m.length);
+                      const fam = mf.familyOf(r.model);
+                      out.push([slug, tier, d(r.model), d(r.perspective), chain.length ? chain.join(",") : "-", d(r.route_provider),
+                        d(r.fallback_trigger), d(r.fallback_provider), d(r.timeout_secs), d(r.origin_nwo),
+                        fam !== null && fams.includes(fam) ? fam : "-"].join("\t"));
+                    }
+                  }
+                  process.stdout.write(out.join("\n"));' 2>/dev/null)" || {
+                    echo "critic-panel.sh: review-family mode for $REVIEW_BRANCH: reason=slot-unreadable (the slot rows could not be read from $REG) - dispatching nothing (exit 9)" >&2
+                    exit 9
+                }
+                _FM=1
+                _fm_slugs="$(printf '%s\n' "$_fm_plan" | cut -f1)"
+                _fm_slot_rows="$(printf '%s\n' "$_fm_plan" | awk -F '\t' 'NF { print $1 "\t" $3 "\t" $4 "\t" $5 "\t" $6 "\t" $7 "\t" $8 "\t" $9 }')"
+                _fm_strip() {
+                    while IFS= read -r _fs_l; do
+                        [ -n "$_fs_l" ] || continue
+                        grep -qxF -- "${_fs_l%%	*}" <<< "$_fm_slugs" || printf '%s\n' "$_fs_l"
+                    done
+                }
+                rows="$(printf '%s\n' "$rows" | _fm_strip)"
+                _tier_excluded_raw="$(printf '%s\n' "$_tier_excluded_raw" | _fm_strip)"
+                echo "critic-panel.sh: review-family mode for $REVIEW_BRANCH: author $_fm_families; slot $(printf '%s\n' "$_fm_plan" | awk -F '\t' 'NF { printf "%s%s(%s)", (n++ ? " " : ""), $1, $2 }')" >&2
+                ;;
+            *)
+                echo "critic-panel.sh: no cross-family review for $REVIEW_BRANCH: reason=${_fm_state#refuse	} - dispatching nothing (exit 9)" >&2
+                exit 9
+                ;;
+        esac
+    fi
+fi
+
 if [ "${_tg_keep_one:-0}" = "1" ]; then
     _tg_all_rows="$rows"
     rows="$(printf '%s\n' "$rows" | head -1)"
     _tg_dropped=$(( $(printf '%s\n' "$_tg_all_rows" | grep -c .) - 1 ))
     if [ "${_tg_dropped:-0}" -gt 0 ]; then
         echo "critic-panel.sh: trivial-diff cheap path - panel capped to 1 critic (${_tg_dropped} other paid member(s) skipped)" >&2
-        # the skipped member(s) are configured AND available --
-        # just not consulted, to save cost on a trivial diff -- so they must
-        # not look like silence to clear-cr-marker's CR_FLOOR_FALLBACK=claude-
-        # only exhaustion check (see the tier-exclusion capture above).
         _keepone_dropped_raw="$(printf '%s\n' "$_tg_all_rows" | tail -n +2)"
     fi
 fi
 
-# Write diff to a temp file so each member can read it via stdin redirect
 tmp="$(mktemp -t critic-panel.XXXXXX)" || {
     echo "critic-panel: mktemp failed" >&2
     exit 2
@@ -1117,88 +1575,43 @@ tmp="$(mktemp -t critic-panel.XXXXXX)" || {
 _seq_out=""
 _seq_err=""
 outdir=""
-# Ledger evidence spool (per-member): subshell-safe
-# replacement for the old parent-scope STRING accumulators. The parallel path
-# runs each member's critic in a background subshell; if process_member is ever
-# moved into that subshell, parent-scope string accumulation would be silently
-# lost (a subshell forks a copy-on-write snapshot of the vars). Appending to
-# FILES instead survives the member boundary in BOTH sequential and parallel
-# modes, and _append_panel_ledger reads them at the end.
-# r4: ONE spool file PER MEMBER (avail.<slug> / finding.<slug>), not a single
-# shared file, so no two members ever append to the same file.
-# Each member writes only its own file (a member is processed once, so its own
-# file is never written concurrently); _append_panel_ledger globs them all, and
-# bash sorts pathname expansion so the read order is deterministic.
-# an empty spool dir would send avail./finding. rows to /. The
-# EXIT trap below is not installed yet, so drop $tmp here before exiting.
 PANEL_SPOOL_DIR="$(tmpdir)" || {
     rm -f "$tmp"
     echo "critic-panel: mktemp failed" >&2
     exit 2
 }
-trap 'rm -f "$tmp"; [ -n "$_seq_out" ] && rm -f "$_seq_out"; [ -n "${_seq_err:-}" ] && rm -f "$_seq_err"; [ -n "$outdir" ] && rm -rf "$outdir"; [ -n "${PANEL_SPOOL_DIR:-}" ] && rm -rf "$PANEL_SPOOL_DIR"; [ -n "$_MERGED_REG" ] && rm -f "$_MERGED_REG"' EXIT
+trap 'rm -f "$tmp"; [ -n "${_tmp_orig:-}" ] && rm -f "$_tmp_orig"; [ -n "$_seq_out" ] && rm -f "$_seq_out"; [ -n "${_seq_err:-}" ] && rm -f "$_seq_err"; [ -n "$outdir" ] && rm -rf "$outdir"; [ -n "${PANEL_SPOOL_DIR:-}" ] && rm -rf "$PANEL_SPOOL_DIR"; [ -n "$_MERGED_REG" ] && rm -f "$_MERGED_REG"' EXIT
 printf '%s' "$diff_in" > "$tmp"
+_tmp_orig=""
+if [ "$_FM" = 1 ]; then _pair_setup; fi
 
-# Run each panel member; collect per-member output and renumber globally.
-# No associative arrays (Bash 3.2 safe); use positional temp files.
 total=0
 responded=0
 global_id=0
 
-# Section accumulators: newline-separated bullets
 agg_crit=""
 agg_imp=""
 agg_sug=""
 agg_reraise=""
 agg_drop=""
 agg_drop_blocking=""
-# member_parsed record separator: \034, matching the
-# spool files above. NOT tab — tab is IFS *whitespace*, so `read` collapses
-# consecutive tabs and an EMPTY interior field (file/line of a citation-less
-# finding) would swallow its neighbours. \034 is non-whitespace: empty fields
-# survive, and payload bytes stay harmless because the payload always rides
-# LAST as a byte-exact remainder (position-structural records — no payload
-# byte is ever scanned for a delimiter).
 _PFS=$'\034'
 
-# Ledger accumulators live in per-member spool files under PANEL_SPOOL_DIR
-# (created above with $tmp — subshell-safe file spools; one file
-# per member). Keep availability and findings structured rather than reparsing
-# stderr/stdout: availability has intermediate fallback-failed diagnostics that
-# are NOT terminal member outcomes, while findings must preserve the exact
-# reviewed head even if the orchestrator later commits a fix before judging them.
-
 _queue_avail() {
-    # Subshell-safe + per-member: append the row to THIS
-    # member's own avail spool file, not a parent-scope string or a shared file.
-    # A file append persists across a background-subshell member boundary (a
-    # string mutation would not); per-member files mean no shared-file concurrent
-    # append. $1 is the member slug — the registry accepts ANY non-empty value
-    # (overlay slugs like "openai/gpt"), so the BUCKET filename sanitizes "/"
-    # (an un-sanitized slash would make the append target a
-    # nonexistent subdir and silently lose the row under set +e). The row
-    # CONTENT keeps the exact slug; buckets are only accumulation files that
-    # _append_panel_ledger globs wholesale, so a name collision (a/b vs a_b)
-    # merges buckets without corrupting rows.
-    printf '%s\034%s\034%s\034%s\034%s\n' "$1" "$2" "${3:-}" "${4:-}" "${5:-}" \
+    printf '%s\034%s\034%s\034%s\034%s\034%s\n' "$1" "$2" "${3:-}" "${4:-}" "${5:-}" "${6:-}" \
         >> "$PANEL_SPOOL_DIR/avail.${1//\//_}"
 }
 
-# Emit a non-exhaustion avail row for
-# every configured non-Claude critic THIS RUN deselected -- tier filter
-# exclusion or the trivial-diff keep-one cap -- captured above as
-# $_tier_excluded_raw / $_keepone_dropped_raw. clear-review-marker.sh's
-# CR_FLOOR_FALLBACK=claude-only check only accepts the claude-only floor when
-# EVERY non-Claude lane that RECORDED an avail row is verified quota/rate-
-# limit exhausted; a deselected-but-available lane previously left NO row at
-# all, which looked exactly like "never configured" (silence) rather than
-# "chose not to consult" -- the gap this ticket closes. reason=tier-excluded
-# and reason=keep-one-skipped are both outside clear-review-marker.sh's
-# EXHAUSTION_REASONS set (quota/quota-5h/quota-long/rate-limit), so a row here
-# correctly REFUSES the claude-only floor instead of silently clearing it.
-# Deliberately NOT routed through process_member: these members never ran, so
-# they must never increment total/responded (the zero-responder exit and the
-# trivial-diff cost saving stay exactly what they were before this ticket).
+_member_effort() {
+    SLUG="$1" REG="$REG" node -e '
+      try {
+        const j = JSON.parse(require("fs").readFileSync(process.env.REG, "utf8"));
+        const levels = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"];
+        const r = (Array.isArray(j.panel) ? j.panel : []).find(x => x && x.slug === process.env.SLUG);
+        if (r && levels.includes(r.effort)) process.stdout.write(r.effort);
+      } catch (e) {}' 2>/dev/null
+}
+
 if [ -n "$_tier_excluded_raw" ]; then
     printf '%s\n' "$_tier_excluded_raw" | while IFS=$'\t' read -r _te_slug _te_tier; do
         [ -n "$_te_slug" ] || continue
@@ -1215,43 +1628,26 @@ if [ -n "${_keepone_dropped_raw:-}" ]; then
 fi
 
 _queue_finding() {
-    # Subshell-safe + per-member + symmetric set -u safety:
-    # see _queue_avail. The ${n:-} defaults mirror _queue_avail so a bare
-    # positional under set -u can never abort the append.
-    # $6 (optional): the panel's own rendered bullet line for
-    # this finding, LAST so it may contain any byte including \034 — mirrors
-    # the finding-batch record separator contract below (bullet payload rides
-    # last as a byte-exact remainder, never scanned for a delimiter).
     printf '%s\034%s\034%s\034%s\034%s\034%s\n' "$1" "$2" "${3:-}" "${4:-}" "${5:-}" "${6:-}" \
         >> "$PANEL_SPOOL_DIR/finding.${1//\//_}"
 }
 
-# _queue_attempt <slug> <responding_model> <attempt_num> <outcome> <duration_secs> [<detail>]
-# one row per invocation ATTEMPT (the primary try + every
-# fallback candidate), so a retried member (e.g. glm's self-retry chain)
-# leaves its FULL timing history on the ledger instead of only
-# the final avail verdict — the signal needed to correlate GLM
-# one-shot timeouts against the suspected z.ai peak-usage window. Appended to
-# a PER-MEMBER spool file (same subshell-safety rationale as _queue_avail):
-# unlike avail.$1 (one authoritative row), attempt.$1 can and does grow past
-# one line per member when a fallback chain runs.
 _queue_attempt() {
-    printf '%s\034%s\034%s\034%s\034%s\034%s\n' "$1" "$2" "$3" "$4" "$5" "${6:-}" \
+    printf '%s\034%s\034%s\034%s\034%s\034%s\034%s\034%s\034%s\n' "$1" "$2" "$3" "$4" "$5" "${6:-}" "${7:-}" "${8:-}" "${9:-}" \
         >> "$PANEL_SPOOL_DIR/attempt.${1//\//_}"
+}
+
+_pm_attempt() {
+    if [ "$_PAIR" = 1 ]; then
+        _queue_attempt "$_pm_slug" "$1" "$2" "$3" "$4" "$5" "$_PM_RUN" "$_PM_DISP" "$6"
+    else
+        _queue_attempt "$_pm_slug" "$1" "$2" "$3" "$4" "$5"
+    fi
 }
 
 _append_panel_ledger() {
     _apl_failed=0
     _apl_findings_failed=0
-    # one ledger-append.sh --batch-file call for ALL finding rows
-    # instead of one `bash ledger-append.sh finding` invocation per row. Each
-    # invocation used to re-read + re-parse the whole ledger and re-resolve
-    # every legacy head from scratch; a 14-finding panel run could blow a 120s
-    # tool budget (measured baseline: tens of seconds PER ROW against the live
-    # ledger). Building the batch JSONL via node (not bash printf) keeps the
-    # same "safe JSON + escaping" posture ledger-append.sh itself uses -
-    # spool fields (file paths, severities) flow through JSON.stringify rather
-    # than hand-built quoting.
     _apl_have_findings=0
     [ -s "$PANEL_SPOOL_DIR/.finding-enriched.jsonl" ] && _apl_have_findings=1
     for _apl_spool in "$PANEL_SPOOL_DIR"/finding.*; do
@@ -1263,8 +1659,6 @@ _append_panel_ledger() {
         if [ -s "$PANEL_SPOOL_DIR/.finding-enriched.jsonl" ]; then
             cp "$PANEL_SPOOL_DIR/.finding-enriched.jsonl" "$_apl_batch_file" || { _apl_failed=1; _apl_findings_failed=1; }
         fi
-        # Hand node the spool CONTENT on stdin and take the JSONL back on
-        # stdout, keeping paths out of the environment.
         if { for _apl_spool in "$PANEL_SPOOL_DIR"/finding.*; do
                  if [ -f "$_apl_spool" ]; then cat "$_apl_spool"; fi
              done; } | REVIEW_BRANCH="$REVIEW_BRANCH" REVIEW_HEAD="$REVIEW_HEAD" CR_REVIEW_ROUND="${CR_REVIEW_ROUND:-}" node -e '
@@ -1296,14 +1690,9 @@ _append_panel_ledger() {
         fi
     fi
 
-    # Glob the per-member spool files: bash sorts pathname
-    # expansion, so the read order is deterministic. [ -f ] guards the no-match
-    # case (a finding.* glob with no findings would otherwise be a literal
-    # pattern). set -- inside the loop reassigns positionals; the for-loop
-    # iterates a named var, so it is unaffected.
     for _apl_spool in "$PANEL_SPOOL_DIR"/avail.*; do
         [ -f "$_apl_spool" ] || continue
-        while IFS=$'\034' read -r _apl_model _apl_status _apl_responding _apl_reason _apl_detail; do
+        while IFS=$'\034' read -r _apl_model _apl_status _apl_responding _apl_reason _apl_detail _apl_effort; do
             [ -n "$_apl_model" ] || continue
             if [ "$_apl_findings_failed" -eq 1 ] && [ "$_apl_status" = "ok" ]; then
                 _apl_status="unavailable"; _apl_responding=""
@@ -1315,16 +1704,14 @@ _append_panel_ledger() {
             [ -n "$_apl_responding" ] && set -- "$@" --responding-model "$_apl_responding"
             [ -n "$_apl_reason" ] && set -- "$@" --reason "$_apl_reason"
             [ -n "$_apl_detail" ] && set -- "$@" --detail "$_apl_detail"
+            [ -n "$_apl_effort" ] && set -- "$@" --effort "$_apl_effort"
             CR_LEDGER="$PANEL_LEDGER" bash "$LEDGER_APPEND" "$@" </dev/null || _apl_failed=1
         done < "$_apl_spool"
     done
 
-    # attempt.* rows are NEVER deduped by ledger-append.sh (each
-    # try — primary + every fallback candidate — gets its own line), unlike
-    # avail.* above (one authoritative row per member).
     for _apl_spool in "$PANEL_SPOOL_DIR"/attempt.*; do
         [ -f "$_apl_spool" ] || continue
-        while IFS=$'\034' read -r _apl_model _apl_responding _apl_attempt _apl_outcome _apl_duration _apl_detail; do
+        while IFS=$'\034' read -r _apl_model _apl_responding _apl_attempt _apl_outcome _apl_duration _apl_detail _apl_run _apl_disp _apl_reason; do
             [ -n "$_apl_model" ] || continue
             set -- attempt --branch "$REVIEW_BRANCH" --head "$REVIEW_HEAD" \
                 --model "$_apl_model" --status "$_apl_outcome"
@@ -1332,6 +1719,9 @@ _append_panel_ledger() {
             [ -n "$_apl_attempt" ] && set -- "$@" --attempt "$_apl_attempt"
             [ -n "$_apl_duration" ] && set -- "$@" --duration-secs "$_apl_duration"
             [ -n "$_apl_detail" ] && set -- "$@" --detail "$_apl_detail"
+            [ -n "$_apl_run" ] && set -- "$@" --run "$_apl_run"
+            [ -n "$_apl_disp" ] && set -- "$@" --dispatch "$_apl_disp"
+            [ -n "$_apl_reason" ] && set -- "$@" --reason "$_apl_reason"
             CR_LEDGER="$PANEL_LEDGER" bash "$LEDGER_APPEND" "$@" </dev/null || _apl_failed=1
         done < "$_apl_spool"
     done
@@ -1339,11 +1729,6 @@ _append_panel_ledger() {
     [ "$_apl_failed" -eq 0 ]
 }
 
-# emit the per-critic unavailability list for the zero-responder
-# fail-closed block. Reads the SAME per-member avail spool _append_panel_ledger
-# globs (one terminal record per member: slug, status, responding-model, reason,
-# detail), so the stdout block and the ledger rows agree. Bash 3.2 safe (no
-# arrays / mapfile).
 _emit_unavailable_critics() {
     _uc_spool=""
     for _uc_spool in "$PANEL_SPOOL_DIR"/avail.*; do
@@ -1359,121 +1744,42 @@ _emit_unavailable_critics() {
     done
 }
 
-# ---------------------------------------------------------------------------
-# _is_quota_exhaustion <out_file> <err_file>
-# Return 0 (true) if the member's captured stdout OR stderr matches a
-# quota-exhaustion signature. Used to decide whether to fall a failed member
-# back to its OpenRouter fallback_model. A plain timeout (rc 124/137) never
-# reaches here: process_member short-circuits timeouts BEFORE this check, so a
-# timeout is never mistaken for exhaustion.
-# Thin wrapper: the signature table itself now lives in
-# scripts/cr/failure-classify.sh's is_quota_exhaustion, the SOLE owner, so
-# critic-panel.sh's fallback trigger and classify_failure's quota-5h bucket
-# never drift against two copies of the same table.
-# ---------------------------------------------------------------------------
 _is_quota_exhaustion() {
     is_quota_exhaustion "$@"
 }
 
-# ---------------------------------------------------------------------------
-# _run_cfp_member <model> <slug> <perspective> <out_file> <err_file>
-# Re-run a member through the SAME invocation path the primary run uses
-# (critic-first-pass.sh, optional timeout wrap, optional --perspective-file),
-# with the model swapped to the fallback. Writes stdout -> out_file, stderr ->
-# err_file, and sets the global _rm_rc to the member exit code. Called from
-# process_member's quota-exhaustion fallback branch, once PER CHAIN MEMBER
-# (the chain is iterated in order, each model attempted at most once).
-# ---------------------------------------------------------------------------
 _run_cfp_member() {
     _rm_model="$1"; _rm_slug="$2"; _rm_persp="${3:-}"; _rm_out="$4"; _rm_err="${5:-/dev/null}"; _rm_provider="${6:-}"
-    # Per-attempt timeout override (seat budget): the fallback loop
-    # passes the REMAINING seat budget so a chain of hung candidates cannot
-    # stack N full member timeouts. Unset -> the normal per-member timeout.
     _rm_to="${_RM_TIMEOUT_SECS:-$CRITIC_TIMEOUT_SECS}"
     if [ -n "$_rm_persp" ]; then
         if [ -n "$_TIMEOUT_BIN" ]; then
-            "$_TIMEOUT_BIN" -k "$CRITIC_KILL_GRACE_SECS" "$_rm_to" bash "$CFP" \
-                --model "$_rm_model" --provider "$_rm_provider" --slug "$_rm_slug" \
+            CRITIC_MEMBER_BUDGET_SECS="$_rm_to" "$_TIMEOUT_BIN" -k "$CRITIC_KILL_GRACE_SECS" "$_rm_to" bash "$CFP" \
+                --model "$_rm_model" --provider "$_rm_provider" --slug "$_rm_slug" ${_PM_XARGS[@]+"${_PM_XARGS[@]}"} \
                 --perspective-file "$SCRIPT_DIR/$_rm_persp" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} \
                 < "$tmp" > "$_rm_out" 2>"$_rm_err"
             _rm_rc=$?
         else
-            bash "$CFP" --model "$_rm_model" --provider "$_rm_provider" --slug "$_rm_slug" \
+            CRITIC_MEMBER_BUDGET_SECS="$_rm_to" bash "$CFP" --model "$_rm_model" --provider "$_rm_provider" --slug "$_rm_slug" ${_PM_XARGS[@]+"${_PM_XARGS[@]}"} \
                 --perspective-file "$SCRIPT_DIR/$_rm_persp" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} \
                 < "$tmp" > "$_rm_out" 2>"$_rm_err"
             _rm_rc=$?
         fi
     else
         if [ -n "$_TIMEOUT_BIN" ]; then
-            "$_TIMEOUT_BIN" -k "$CRITIC_KILL_GRACE_SECS" "$_rm_to" bash "$CFP" \
-                --model "$_rm_model" --provider "$_rm_provider" --slug "$_rm_slug" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} \
+            CRITIC_MEMBER_BUDGET_SECS="$_rm_to" "$_TIMEOUT_BIN" -k "$CRITIC_KILL_GRACE_SECS" "$_rm_to" bash "$CFP" \
+                --model "$_rm_model" --provider "$_rm_provider" --slug "$_rm_slug" ${_PM_XARGS[@]+"${_PM_XARGS[@]}"} ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} \
                 < "$tmp" > "$_rm_out" 2>"$_rm_err"
             _rm_rc=$?
         else
-            bash "$CFP" --model "$_rm_model" --provider "$_rm_provider" --slug "$_rm_slug" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} \
+            CRITIC_MEMBER_BUDGET_SECS="$_rm_to" bash "$CFP" --model "$_rm_model" --provider "$_rm_provider" --slug "$_rm_slug" ${_PM_XARGS[@]+"${_PM_XARGS[@]}"} ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} \
                 < "$tmp" > "$_rm_out" 2>"$_rm_err"
             _rm_rc=$?
         fi
     fi
 }
 
-# ---------------------------------------------------------------------------
-# process_member: shared per-member logic called from both sequential and
-# parallel result loops. Runs in the MAIN shell so it can update global_id,
-# responded, agg_crit, agg_imp, agg_sug directly.
-#
-# $1 = slug
-# $2 = path to member stdout file
-# $3 = rc value (integer string)
-# $4 = path to member stderr file (optional; pass "" to skip)
-# $5 = fallback CHAIN for this slug: comma-separated, ordered models
-#      ("" = no quota-exhaustion fallback). Iterated in order, each at most once.
-# $6 = perspective for this slug (optional; "" = no --perspective-file), threaded
-#      into the fallback re-run so it uses the SAME invocation path as the primary
-# $7 = primary model for this slug (used only for availability metadata)
-# $8 = fallback PROVIDER for this slug's chain (opt-in): explicit
-#      --provider for every fallback attempt ("" = chain members stay
-#      name-routed — hermes aliases, possibly cross-provider).
-# $9 = fallback trigger mode for this slug: "any" widens the
-#      retry condition below to ANY non-zero rc (incl. timeout) instead of
-#      requiring a quota-exhaustion signature match. Opt-in per row so the
-#      "don't mask a dead primary lane" contract stays the DEFAULT
-#      for rows that don't set it ("" = exhaustion-signature-only, unchanged).
-# $10 = the RESOLVED per-member timeout in seconds for this slug:
-#      the row's timeout_secs when valid, else the shared CRITIC_TIMEOUT_SECS
-#      default — already resolved by _resolve_member_timeout at the call site,
-#      so this is used here only for accurate "unavailable (timeout Ns)"
-#      reporting and the fallback-chain seat budget. Unset -> CRITIC_TIMEOUT_SECS.
-# $11 = the MEASURED wall-clock duration (seconds) of the PRIMARY attempt
-#      timed by the caller around the invocation it already
-#      makes. "" -> no attempt record is queued for the primary (keeps every
-#      pre-existing caller, incl. every test stub, working unmodified).
-# ---------------------------------------------------------------------------
-# rc 4 from critic-first-pass.sh = COMPLETED response whose blocking findings
-# were ALL dropped by citation validation: valid,
-# evidence-bearing output — never an error. ONE definition, shared by the
-# primary path and the fallback chain: a second, divergent copy of this
-# decision (accepting only rc 0, recording 4 as an error, deleting the Dropped
-# Citations evidence and consulting further candidates) would let a later clean
-# response clear the panel with the guard never fired. Any future rc site MUST
-# route through this helper.
 _rc_completed() { [ "$1" -eq 0 ] || [ "$1" -eq 4 ]; }
 
-# _pm_redact_detail <text>: shared control-char strip + secret
-# redaction + bound for any lane stderr text this file puts into the CR
-# ledger's --detail field (avail rows below, and the attempt rows a fallback
-# chain queues). ledger-append.sh applies its OWN scrub_secrets() + 200-char
-# cap downstream — this is belt-and-suspenders so the stderr
-# line this file echoes to the chief, and the argv it hands to
-# ledger-append.sh, are already safe and short, never multi-KB of raw
-# provider text. 160 chars leaves room for a "reason=...: " prefix a caller
-# prepends before ledger-append.sh's own cap lands.
-# _pm_err_line <err_file>: the ONE stderr line a ledger detail
-# should show — the FIRST line carrying a provider-failure signature
-# (failure-classify.sh's first_signal_line), else the LAST line (the
-# default, for a failure with no recognizable signature). The
-# last line alone recorded a body's trailing prose ("Contact support if this
-# persists.") over the provider's own "HTTP 429: ..." line above it.
 _pm_err_line() {
     _pel_line=""
     if [ -n "${1:-}" ] && type first_signal_line >/dev/null 2>&1; then
@@ -1493,6 +1799,21 @@ _pm_redact_detail() {
         | cut -c1-160
 }
 
+_pm_attempt_reason_of() {
+    local _ar_out="$1" _ar_rc="$2" _ar_of="$3" _ar_ef="$4" _ar_why=""
+    case "$_ar_out" in
+        timeout) printf '%s' timeout ;;
+        error)
+            if [ -n "$_PM_REC" ] && [ "$_ar_rc" -eq 12 ]; then
+                printf '%s' pair-reserve
+            else
+                _ar_why="$(classify_failure "$_ar_rc" "$_ar_of" "$_ar_ef" 2>/dev/null)"  # swallow-ok: an empty class falls back to generic-rc
+                printf '%s' "${_ar_why:-generic-rc-$_ar_rc}"
+            fi
+            ;;
+    esac
+}
+
 process_member() {
     _pm_slug="$1"
     _pm_out_file="$2"
@@ -1501,27 +1822,10 @@ process_member() {
     _pm_fallback="${5:-}"
     _pm_perspective="${6:-}"
     _pm_model="${7:-}"
-    # $8 = fallback_provider (OPT-IN): explicit provider for the
-    # fallback CHAIN. Unset -> chain members stay name-routed (hermes aliases,
-    # possibly cross-provider) per the registry contract.
     _pm_fb_provider="${8:-}"
     _pm_trigger="${9:-}"
     _pm_timeout="${10:-$CRITIC_TIMEOUT_SECS}"
     _pm_duration="${11:-}"
-    # cfp exit 4 =
-    # structurally VALID review whose blocking findings were ALL dropped by
-    # citation validation. That is a RESPONSE, not unavailability — the
-    # member's stdout carries the surviving non-blocking sections plus the
-    # ## Dropped Citations evidence the panel citation guard blocks on.
-    # Without this remap the generic failure branch below marked the member
-    # unavailable and returned BEFORE parsing, so for the exact all-dropped
-    # case this ticket exists for the guard never fired and no positive
-    # blocking row reached the ledger. Map to the success path: the member is
-    # counted responded (avail ok — truthful, it answered), zero validated
-    # findings are queued, the drops flow to agg_drop/agg_drop_blocking, and
-    # the guard mints its blocking ledger row. No fallback chain runs — the
-    # model answered fine; re-asking another critic is the wrong response to
-    # rejected citations.
     if _rc_completed "$_pm_rc"; then _pm_rc=0; fi
     if [ -n "$_pm_model" ]; then
         _pm_avail="panel-availability: $_pm_slug ok responding-model($_pm_model)"
@@ -1532,15 +1836,12 @@ process_member() {
     _fb_out=""
     _fb_err=""
 
-    # cfp exit 5 = SKIPPED, a clean no-op (api lane off, no key, bank not
-    # PROCEED): not a failure, so no attempt error row and no fallback chain.
-    # Its attempt row is status skipped with no duration (no latency to report).
     if [ "$_pm_rc" -eq 5 ]; then
         _pm_detail="$(_pm_redact_detail "$(_pm_err_line "$_pm_err_file")")"
         [ -n "$_pm_detail" ] || _pm_detail="critic SKIPPED (rc=5, no stderr captured)"
         echo "panel-availability: $_pm_slug unavailable (rc=5) reason=critic-skipped${_pm_detail:+: $_pm_detail}" >&2
         _queue_avail "$_pm_slug" unavailable "" critic-skipped "$_pm_detail"
-        _queue_attempt "$_pm_slug" "$_pm_model" 1 skipped "" "rc=5: $_pm_detail"
+        _pm_attempt "$_pm_model" 1 skipped "" "rc=5: $_pm_detail" critic-skipped
         return
     fi
 
@@ -1549,40 +1850,22 @@ process_member() {
         _pm_is_timeout=1
     fi
 
-    # record the PRIMARY attempt's timing unconditionally (ok,
-    # timeout, or error) — the instrumentation this ticket exists for. Only
-    # skipped when the caller passed no duration (older/hermetic callers that
-    # don't measure it), so every existing test stub stays byte-for-byte
-    # unaffected.
     if [ -n "$_pm_duration" ]; then
         _pm_attempt_outcome="error"
         [ "$_pm_rc" -eq 0 ] && _pm_attempt_outcome="ok"
         [ "$_pm_is_timeout" -eq 1 ] && _pm_attempt_outcome="timeout"
-        # "rc=$_pm_rc" alone lost the member's real error text —
-        # the ledger's ONLY per-attempt record then read "rc=1" with no clue
-        # whether that was auth, quota, or a transport blip. TAIL the captured
-        # stderr (not head): critic-first-pass.sh's own diagnostics precede
-        # its raw-tail excerpt in this file, so the provider's own
-        # decisive line is what ends up last.
         _pm_attempt_detail="rc=$_pm_rc"
         if [ "$_pm_rc" -ne 0 ] && [ -n "$_pm_err_file" ] && [ -s "$_pm_err_file" ]; then
             _pm_attempt_snip="$(_pm_redact_detail "$(_pm_err_line "$_pm_err_file")")"
             [ -n "$_pm_attempt_snip" ] && _pm_attempt_detail="rc=$_pm_rc: $_pm_attempt_snip"
         fi
-        _queue_attempt "$_pm_slug" "$_pm_model" 1 "$_pm_attempt_outcome" "$_pm_duration" "$_pm_attempt_detail"
+        _pm_attempt_reason=""
+        if [ "$_PAIR" = 1 ]; then
+            _pm_attempt_reason="$(_pm_attempt_reason_of "$_pm_attempt_outcome" "$_pm_rc" "$_pm_out_file" "$_pm_err_file")"
+        fi
+        _pm_attempt "$_pm_model" 1 "$_pm_attempt_outcome" "$_pm_duration" "$_pm_attempt_detail" "$_pm_attempt_reason"
     fi
 
-    # Decide up front whether this rc should attempt the fallback chain.
-    # Default (unset trigger): only a quota-exhaustion signature on a
-    # non-timeout failure retries — a bare timeout or a generic failure never
-    # did (still the contract for any OTHER row). trigger=any
-    # widens this to ANY non-zero rc, timeout included — for a
-    # row whose whole chain is same-tier candidates (e.g. all OpenRouter free
-    # models), a plain rate-limit/outage on one candidate is exactly the
-    # signal to try the next, not evidence the lane itself is broken.
-    # Track WHY the chain fires separately from THAT it fires, so the WARN
-    # line below can keep saying "quota-exhausted" only when it is true
-    # (an "any"-triggered generic failure gets its own honest wording).
     _pm_exhaustion_match=0
     if [ -n "$_pm_fallback" ] && [ "$_pm_rc" -ne 0 ] && [ "$_pm_is_timeout" -eq 0 ] && _is_quota_exhaustion "$_pm_out_file" "$_pm_err_file"; then
         _pm_exhaustion_match=1
@@ -1593,14 +1876,9 @@ process_member() {
             _pm_do_fallback=1
         fi
     fi
+    if [ -n "$_PM_REC" ] && [ "$_pm_rc" -eq 12 ]; then _pm_do_fallback=0; fi
 
     if [ "$_pm_is_timeout" -eq 1 ] && [ "$_pm_do_fallback" -eq 0 ]; then
-        # The MEASURED duration (not just the
-        # configured budget) rides on the avail detail, so a reader — incl.
-        # the "unavailable critics" note now surfaced in the merged review
-        # output below even on a PARTIAL degrade, not only the zero-responder
-        # block — sees an honest "timed out after Ns" instead of a bare
-        # config echo.
         _pm_timeout_detail=""
         [ -n "$_pm_duration" ] && _pm_timeout_detail="timed out after ${_pm_duration}s"
         echo "panel-availability: $_pm_slug unavailable (timeout ${_pm_timeout}s) reason=timeout" >&2
@@ -1608,43 +1886,24 @@ process_member() {
         return
     fi
     if [ "$_pm_rc" -ne 0 ]; then
-        # Quota-exhaustion (or, with trigger=any, ANY-failure) fallback CHAIN
-        # re-run the member through the same
-        # critic-first-pass path with each fallback model IN ORDER, each
-        # attempted AT MOST ONCE. First success wins; a failed attempt logs
-        # fallback-failed and advances; all exhausted -> member unavailable.
         if [ "$_pm_do_fallback" -eq 1 ]; then
             _fb_success=0
-            # Iterate the comma-separated chain in order. IFS=',' splits it at the
-            # for-header; the body uses only quoted expansions, so ',' is harmless
-            # there. Restored after the loop.
             _fb_old_ifs="$IFS"; IFS=','
-            # Seat budget: the WHOLE chain shares one
-            # extra member-timeout of wall-clock — N hung candidates must not
-            # stack N full timeouts (observed 240s hangs on free tiers would
-            # otherwise block a seat ~4x240s in sequential mode). Each attempt
-            # gets the REMAINING budget via the _run_cfp_member override.
             _fb_deadline=$((SECONDS + _pm_timeout))
-            # attempt 1 is the primary (already queued above);
-            # each fallback candidate below is attempt 2, 3, ...
             _fb_attempt_num=1
             _fb_last_duration=""
             for _fb_model in $_pm_fallback; do
                 [ -n "$_fb_model" ] || continue
                 _fb_attempt_num=$((_fb_attempt_num + 1))
-                # The TOTAL-panel budget outranks the chain's own seat budget. The total-panel clamp bounded the
-                # PRIMARY attempt only; a trigger=any primary that times out
-                # then entered this chain with a FRESH deadline built from the
-                # full per-member timeout, so a run could exceed the total the
-                # caller was promised. Refuse to start a candidate once the
-                # panel budget is spent, and cap each one by what is left.
                 if _panel_deadline_passed; then
                     echo "panel-availability: $_pm_slug fallback-chain stopped — total panel deadline reached reason=panel-deadline" >&2
+                    [ "$_PAIR" != 1 ] || _pm_attempt "$_fb_model" "$_fb_attempt_num" stopped "" "fallback chain stopped before this attempt" panel-deadline
                     break
                 fi
                 _fb_remaining=$((_fb_deadline - SECONDS))
                 if [ "$_fb_remaining" -le 0 ]; then
                     echo "panel-availability: $_pm_slug fallback-chain budget exhausted (${_pm_timeout}s) — remaining candidates skipped" >&2
+                    [ "$_PAIR" != 1 ] || _pm_attempt "$_fb_model" "$_fb_attempt_num" stopped "" "fallback chain stopped before this attempt" fallback-budget
                     break
                 fi
                 _fb_remaining="$(_clamp_to_panel_budget "$_fb_remaining")"
@@ -1659,29 +1918,24 @@ process_member() {
                     exit 2
                 }
                 _fb_start="$(date +%s)"
+                if [ -n "$_PM_REC" ]; then _PM_XARGS=(--dispatch-file "$_PM_REC" --attempt "$_fb_attempt_num"); fi
                 _run_cfp_member "$_fb_model" "$_pm_slug" "$_pm_perspective" "$_fb_out" "$_fb_err" "$_pm_fb_provider"
+                _PM_XARGS=()
                 _fb_rc=$_rm_rc
                 _fb_last_duration="$(( $(date +%s) - _fb_start ))"
-                # this fallback candidate's own timing, same
-                # outcome classification as the primary attempt above.
                 _fb_attempt_outcome="error"
                 _rc_completed "$_fb_rc" && _fb_attempt_outcome="ok"
                 { [ "$_fb_rc" -eq 124 ] || [ "$_fb_rc" -eq 137 ]; } && _fb_attempt_outcome="timeout"
-                # same real-detail fix as the primary attempt row
-                # above, applied to each fallback candidate.
                 _fb_attempt_detail="rc=$_fb_rc"
                 if ! _rc_completed "$_fb_rc" && [ -s "$_fb_err" ]; then
                     _fb_attempt_snip="$(_pm_redact_detail "$(_pm_err_line "$_fb_err")")"
                     [ -n "$_fb_attempt_snip" ] && _fb_attempt_detail="rc=$_fb_rc: $_fb_attempt_snip"
                 fi
-                _queue_attempt "$_pm_slug" "$_fb_model" "$_fb_attempt_num" "$_fb_attempt_outcome" "$_fb_last_duration" "$_fb_attempt_detail"
-                # _rc_completed, not -eq 0: a fallback returning the
-                # documented rc 4 has ANSWERED — an all-dropped review whose
-                # stdout carries the Dropped Citations evidence the citation
-                # guard blocks on. Accept it, keep its output, STOP the chain
-                # (re-asking another critic is the wrong response to rejected
-                # citations, same as the primary path); the shared success path
-                # below then parses the drops and the guard mints its row.
+                _fb_attempt_reason=""
+                if [ "$_PAIR" = 1 ]; then
+                    _fb_attempt_reason="$(_pm_attempt_reason_of "$_fb_attempt_outcome" "$_fb_rc" "$_fb_out" "$_fb_err")"
+                fi
+                _pm_attempt "$_fb_model" "$_fb_attempt_num" "$_fb_attempt_outcome" "$_fb_last_duration" "$_fb_attempt_detail" "$_fb_attempt_reason"
                 if _rc_completed "$_fb_rc"; then
                     if [ "$_pm_exhaustion_match" -eq 1 ]; then
                         echo "WARN critic-panel: $_pm_slug quota-exhausted - fell back to $_fb_model" >&2
@@ -1694,10 +1948,6 @@ process_member() {
                     _fb_success=1
                     break
                 fi
-                # Surface a bounded excerpt of the failed attempt's stderr
-                # before deleting it (a bare rc collapses rate-limit
-                # vs auth vs outage into the same line). Tail, not
-                # head — same reasoning as _pm_detail above.
                 _fb_snip="$(_pm_redact_detail "$(_pm_err_line "$_fb_err")")"
                 echo "panel-availability: $_pm_slug fallback-failed($_fb_model) (rc=$_fb_rc)${_fb_snip:+: $_fb_snip}" >&2
                 rm -f "$_fb_out" "$_fb_err"
@@ -1705,17 +1955,8 @@ process_member() {
             IFS="$_fb_old_ifs"
             unset _RM_TIMEOUT_SECS
             if [ "$_fb_success" -ne 1 ]; then
-                # Reason capture: classify off the PRIMARY
-                # attempt's captured files — $_pm_out_file/$_pm_err_file are
-                # still the primary's (they are reassigned only on fallback
-                # SUCCESS, above), so an exhausted chain keeps the primary's
-                # reason, not the last fallback candidate's.
                 _pm_reason="$(classify_failure "$_pm_rc" "$_pm_out_file" "$_pm_err_file" 2>/dev/null)"
                 [ -n "$_pm_reason" ] || _pm_reason="generic-rc-$_pm_rc"
-                # fold the last candidate's MEASURED duration into
-                # the exhausted-chain detail so the ledger row (and the
-                # unavailable-critics note surfaced below on a partial degrade)
-                # carries actual elapsed time, not just the configured budget.
                 _pm_exhausted_detail="fallback-chain exhausted"
                 [ -n "$_fb_last_duration" ] && _pm_exhausted_detail="$_pm_exhausted_detail (last attempt ${_fb_last_duration}s)"
                 _pm_exhausted_snip="$(_pm_redact_detail "$(_pm_err_line "$_pm_err_file")")"
@@ -1731,18 +1972,7 @@ process_member() {
         else
             _pm_reason="$(classify_failure "$_pm_rc" "$_pm_out_file" "$_pm_err_file" 2>/dev/null)"
             [ -n "$_pm_reason" ] || _pm_reason="generic-rc-$_pm_rc"
-            # one line of the member's own stderr, turned into
-            # ground truth ("reason=<class>" stops being a guess — the NOW-19
-            # phantom http-4xx hunt would have ended on sight of this).
-            # TAIL, not head — critic-first-pass.sh writes its own
-            # diagnostic preamble first and its raw-tail excerpt (the actual
-            # provider text classify_failure matched against, above) last, so
-            # the LAST line is the informative one; a head-n-1 here used to
-            # print CFP's own preamble instead of the reason. Redaction +
-            # bound now shared via _pm_redact_detail (same anchored secret
-            # patterns ledger-append.sh's --detail scrub uses —
-            # this line reaches the stderr console BEFORE that scrub would
-            # ever see it).
+            if [ -n "$_PM_REC" ] && [ "$_pm_rc" -eq 12 ]; then _pm_reason="pair-reserve"; fi
             _pm_detail="$(_pm_redact_detail "$(_pm_err_line "$_pm_err_file")")"
             echo "panel-availability: $_pm_slug unavailable (rc=$_pm_rc) reason=$_pm_reason${_pm_detail:+: $_pm_detail}" >&2
             _queue_avail "$_pm_slug" unavailable "" "$_pm_reason" "$_pm_detail"
@@ -1750,29 +1980,12 @@ process_member() {
         fi
     fi
     echo "$_pm_avail" >&2
-    _queue_avail "$_pm_slug" ok "$_pm_responding_model" "" ""
+    _pm_effort=""
+    [ "$_pm_responding_model" = "$_pm_model" ] && _pm_effort="$(_member_effort "$_pm_slug")"
+    _queue_avail "$_pm_slug" ok "$_pm_responding_model" "" "" "$_pm_effort"
     responded=$((responded + 1))
 
-    # Parse the member output sections and renumber bullets globally.
-    # The member output format from critic-first-pass.sh:
-    #   # <slug> First-Pass Review
-    #
-    #   ## Critical Issues (N found)
-    #   - [<slug>-K]: ...
-    #   ...
-    #   ## Important Issues (N found)
-    #   ...
-    #   ## Suggestions (N found)
-    #   ...
-    #
-    # We parse with awk, passing the current global_id base, and collect
-    # section bullets. Records are \034-separated ($_PFS — see its comment),
-    # bullet payload ALWAYS last as a byte-exact remainder:
-    #   sections 1-3: "S\034id\034file\034line\034bullet"
-    #   section 4:    "4\034blk\034rendered-drop-line"  (blk: 1=blocking)
     _pm_member_out="$(cat "$_pm_out_file")"
-    # Fallback re-run temp files: content now captured -> free them.
-    # _fb_out/_fb_err stay "" on the primary-success path (no fallback ran).
     [ -n "$_fb_out" ] && rm -f "$_fb_out" "$_fb_err"
     member_parsed="$(printf '%s\n' "$_pm_member_out" | awk -v base="$global_id" -v slug="$_pm_slug" '
         BEGIN { sec = 0; max_id = base }
@@ -1781,18 +1994,9 @@ process_member() {
         /^## Suggestions \([0-9]+ found\)/ { sec = 3; next }
         /^## Dropped Citations \([0-9]+ dropped\)/ { sec = 4; next }
         /^- / {
-            # Bullets are RAW critic-model bytes, so
-            # the records are POSITION-structural: every head field is
-            # machine-derived and separator-free, and the bullet payload rides
-            # LAST as an unencoded byte-exact remainder. No payload byte is
-            # ever scanned for a delimiter, so nothing a model emits can
-            # shift, truncate, or merge fields — and no normalization touches
-            # the evidence (normalizing tab->space would collapse
-            # tab-vs-space-distinct evidence to one guard digest).
             if (sec >= 1 && sec <= 3) {
                 max_id++
                 b = $0
-                # Renumber: replace the ID with slug-max_id
                 id = slug "-" max_id
                 if (b ~ /^- \[[^]]*\]:/) {
                     sub(/^- \[[^]]*\]:/, "- [" id "]:", b)
@@ -1802,13 +2006,6 @@ process_member() {
                 loc = b
                 sub(/^.*\[/, "", loc)
                 sub(/\]$/, "", loc)
-                # A finding citation is a TRAILING "[file:line]" (the merged
-                # output bullet contract). When none is present the last bracket
-                # is the ID "[slug-K]" (no colon, and the bullet does not end
-                # with "]"), so loc carries finding text, not a path:line token.
-                # Emit empty file/line then: the ledger absent-
-                # value convention (file:""/line:""), not the malformed values
-                # the old unguarded parse produced from the ID bracket.
                 file = ""
                 line = ""
                 if (b ~ /\]$/ && loc ~ /:[0-9]+$/) {
@@ -1817,30 +2014,9 @@ process_member() {
                     line = loc
                     sub(/^.*:/, "", line)
                 }
-                # Head fields are separator-free by construction: sec/id are
-                # machine-built; line is digits; file came from a citation the
-                # validator matched against real diff paths (git quotes paths
-                # with control bytes, so they never enter the ranges). gsub
-                # guards file anyway — head fields feed the LEDGER row, not
-                # the digest, so this cannot collapse evidence.
                 gsub("\034", " ", file)
-                # Record: sec \034 id \034 file \034 line \034 bullet-remainder.
                 print sec "\034" id "\034" file "\034" line "\034" b
             } else if (sec == 4) {
-                # Rejected-citation evidence is recoverable review content, not a
-                # validated model finding. Keep it out of global IDs and the
-                # accuracy ledger; the panel adds its own blocking guard.
-                # Classify blocking-ness HERE, once, using
-                # the KNOWN slug as a literal index() prefix match — never by
-                # re-parsing the rendered "- slug / Section: " text downstream,
-                # where a slug containing "/" (the registry accepts any
-                # non-empty value, incl. overlay slugs like "openai/gpt") broke
-                # the regex parse: the drop raised nd but fell out of
-                # drop_blocking, and the guard silently never fired. Only the
-                # Suggestions prefix demotes to non-blocking; Critical,
-                # Important, and any UNRECOGNIZED shape stay blocking
-                # (fail-closed: corrupted evidence holds the gate until a
-                # human looks). Record: 4 \034 blk \034 rendered-line-remainder.
                 blk = 1
                 if (index($0, "- " slug " / Suggestions: ") == 1) blk = 0
                 print sec "\034" blk "\034" $0
@@ -1849,8 +2025,6 @@ process_member() {
         }
     ')"
 
-    # Update the global id counter: find the max id used. The id field is
-    # "slug-N"; strip through the LAST dash (slug may contain dashes).
     max_used="$(printf '%s\n' "$member_parsed" | awk -F "$_PFS" '
         $1 ~ /^[123]$/ { n=$2; sub(/^.*-/,"",n); n=n+0; if (n>mx) mx=n }
         END { if (mx>0) print mx }' 2>/dev/null)"
@@ -1858,13 +2032,6 @@ process_member() {
         global_id=$max_used
     fi
 
-    # _pf_bullet is LAST so bash read hands it the remainder (a bullet may
-    # contain any byte). Also queued as the finding's `text`
-    # — the ledger row's one-line prose claim, so an unadjudicated finding is
-    # still legible once the panel transcript is gone. Sec-4 records put blk
-    # where _pf_id sits; the case below discards them. $_PFS is non-
-    # whitespace, so read preserves EMPTY interior fields (a citation-less
-    # finding has file="" line="").
     while IFS="$_PFS" read -r _pf_sec _pf_id _pf_file _pf_line _pf_bullet; do
         [ -n "$_pf_id" ] || continue
         case "$_pf_sec" in
@@ -1878,13 +2045,6 @@ process_member() {
 $member_parsed
 PARSEDFINDINGSEOF
 
-    # Accumulate by section. The payload is recovered as the BYTE-EXACT
-    # remainder after the fixed head fields — substr by head length, never a
-    # field reference: model bytes may contain the separator, and a
-    # field-based read would truncate at the first one.
-    # Offsets: sections 1-3 skip 4 head fields + 4 separators; section
-    # 4 skips 2 + 2. awk field-splitting on the head is safe because head
-    # fields are separator-free by construction (see the encode comment).
     crit_bullets="$(printf '%s\n' "$member_parsed" | awk -F "$_PFS" '$1=="1"{print substr($0, length($1)+length($2)+length($3)+length($4)+5)}')"
     imp_bullets="$(printf '%s\n' "$member_parsed" | awk -F "$_PFS" '$1=="2"{print substr($0, length($1)+length($2)+length($3)+length($4)+5)}')"
     sug_bullets="$(printf '%s\n' "$member_parsed" | awk -F "$_PFS" '$1=="3"{print substr($0, length($1)+length($2)+length($3)+length($4)+5)}')"
@@ -1928,11 +2088,6 @@ PARSEDFINDINGSEOF
     fi
 }
 
-# Lane off means absent at dispatch too, the --check rule above: a row reached
-# through the Claude API lane (route_provider or provider claude-api, or its alias api) is never
-# launched while HIMMEL_API_LANE is not on. It leaves the reviewer set (not
-# counted in total), and its avail row carries the phrase critics_skip_class
-# reads as absent.
 if [ "${HIMMEL_API_LANE:-}" != on ] && [ -n "$rows" ]; then
     _lane_off_slugs="$(REG="$REG" node -e '
       try { const p = JSON.parse(require("fs").readFileSync(process.env.REG, "utf8")).panel || [];
@@ -1957,13 +2112,133 @@ LANEOFFROWSEOF
     fi
 fi
 
-# ---------------------------------------------------------------------------
-# Sequential path (CRITIC_PARALLEL=0, default)
-# ---------------------------------------------------------------------------
+_avail_reason_class() {
+    case "$1" in
+        keep-one-skipped|tier-excluded|same-family-skipped|standby-skipped|not-accepted) echo skip ;;
+        timeout|rate-limit|panel-deadline) echo transient ;;
+        *) echo lasting ;;
+    esac
+}
+
+_fm_origin_ok() {
+    local _fo_url _fo_nwo
+    _fo_url="$(git -C "${WORKTREE:-.}" config --get remote.origin.url)" || return 1
+    _fo_nwo="$(FO_URL="$_fo_url" node -e '
+      const m = /^(?:https:\/\/(?:[^\/@]+@)?|ssh:\/\/git@|git@)github\.com[:\/]([^\/]+\/[^\/]+?)(?:\.git)?\/?$/.exec(process.env.FO_URL || "");
+      if (!m) process.exit(1);
+      process.stdout.write(m[1].toLowerCase());' 2>/dev/null)" || return 1
+    [ -n "$_fo_nwo" ] && [ "$_fo_nwo" = "$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')" ]
+}
+
+_fm_skip() {
+    echo "panel-availability: $1 unavailable (not started) reason=$2${3:+ detail=$3}" >&2
+    _queue_avail "$1" unavailable "" "$2" "${3:-}"
+}
+
+_fm_accepted=""
+_fm_transient=""
+_fm_origin_refused=0
+_fm_total=0
+SLOT_MIN_SECS=30
+if [ "$_FM" = 1 ]; then
+    _fm_out="$(mktemp -t critic-panel-slot.XXXXXX)" || { echo "critic-panel: mktemp failed" >&2; exit 2; }
+    _fm_err="$(mktemp -t critic-panel-slot-err.XXXXXX)" || { rm -f "$_fm_out"; echo "critic-panel: mktemp failed" >&2; exit 2; }
+    _fm_left_hard="$(printf '%s\n' "$_fm_plan" | awk -F '\t' '$2 == "hard" && $11 == "-"' | grep -c .)"
+    _fm_left_standby="$(printf '%s\n' "$_fm_plan" | awk -F '\t' '$2 == "standby" && $11 == "-"' | grep -c .)"
+    _fm_hard_transient=0
+    while IFS="	" read -r slug tier model perspective fallback_chain row_provider fallback_trigger fb_provider row_timeout origin_nwo same_fam; do
+        [ -n "$slug" ] || continue
+        if [ -n "$_fm_accepted" ]; then
+            _fm_skip "$slug" standby-skipped
+            continue
+        fi
+        if [ "$same_fam" != "-" ]; then
+            _fm_skip "$slug" same-family-skipped "model $model is $same_fam, in the author set"
+            continue
+        fi
+        if [ "$tier" = hard ]; then _fm_n="$_fm_left_hard"; _fm_left_hard=$((_fm_left_hard - 1))
+        else _fm_n="$_fm_left_standby"; _fm_left_standby=$((_fm_left_standby - 1)); fi
+        if [ "$tier" = standby ] && [ "$_fm_hard_transient" = 1 ]; then
+            _fm_skip "$slug" standby-skipped
+            continue
+        fi
+        if [ "$tier" = standby ] && [ "$origin_nwo" != "-" ] && ! _fm_origin_ok "$origin_nwo"; then
+            _fm_skip "$slug" standby-skipped origin
+            _fm_origin_refused=1
+            continue
+        fi
+        [ "$model" = "-" ] && model=""
+        [ "$perspective" = "-" ] && perspective=""
+        [ "$fallback_chain" = "-" ] && fallback_chain=""
+        [ "$row_provider" = "-" ] && row_provider=""
+        [ "$fallback_trigger" = "-" ] && fallback_trigger=""
+        [ "$fb_provider" = "-" ] && fb_provider=""
+        [ "$row_timeout" = "-" ] && row_timeout=""
+        member_timeout="$(_resolve_member_timeout "$slug" "$row_timeout")"
+        [ "$_fm_n" -ge 1 ] || _fm_n=1
+        _fm_secs=$(( $(_clamp_to_panel_budget "$((member_timeout * _fm_n))") / _fm_n ))
+        if _panel_deadline_passed || { [ "$_fm_secs" -lt "$member_timeout" ] && [ "$_fm_secs" -lt "$SLOT_MIN_SECS" ]; }; then
+            _fm_skip "$slug" standby-skipped deadline
+            _fm_transient="${_fm_transient:+$_fm_transient, }$slug deadline"
+            [ "$tier" = hard ] && _fm_hard_transient=1
+            continue
+        fi
+        _fm_total=$((_fm_total + 1))
+        _fm_start="$(date +%s)"
+        if [ -n "$perspective" ]; then
+            if [ -n "$_TIMEOUT_BIN" ]; then
+                CRITIC_MEMBER_BUDGET_SECS="$_fm_secs" "$_TIMEOUT_BIN" -k "$CRITIC_KILL_GRACE_SECS" "$_fm_secs" bash "$CFP" --model "$model" --provider "$row_provider" --slug "$slug" --perspective-file "$SCRIPT_DIR/$perspective" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} < "$tmp" > "$_fm_out" 2>"$_fm_err"
+                rc=$?
+            else
+                CRITIC_MEMBER_BUDGET_SECS="$_fm_secs" bash "$CFP" --model "$model" --provider "$row_provider" --slug "$slug" --perspective-file "$SCRIPT_DIR/$perspective" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} < "$tmp" > "$_fm_out" 2>"$_fm_err"
+                rc=$?
+            fi
+        else
+            if [ -n "$_TIMEOUT_BIN" ]; then
+                CRITIC_MEMBER_BUDGET_SECS="$_fm_secs" "$_TIMEOUT_BIN" -k "$CRITIC_KILL_GRACE_SECS" "$_fm_secs" bash "$CFP" --model "$model" --provider "$row_provider" --slug "$slug" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} < "$tmp" > "$_fm_out" 2>"$_fm_err"
+                rc=$?
+            else
+                CRITIC_MEMBER_BUDGET_SECS="$_fm_secs" bash "$CFP" --model "$model" --provider "$row_provider" --slug "$slug" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} < "$tmp" > "$_fm_out" 2>"$_fm_err"
+                rc=$?
+            fi
+        fi
+        if [ "$_PAIR" = 1 ]; then _PM_DISP="$(_pair_slot_digest "$slug")"; fi
+        process_member "$slug" "$_fm_out" "$rc" "$_fm_err" "$fallback_chain" "$perspective" "$model" "$fb_provider" "$fallback_trigger" "$_fm_secs" "$(( $(date +%s) - _fm_start ))"
+        if [ -n "$_PM_DISP" ]; then _pair_tried_add "$slug"; fi
+        _PM_DISP=""
+        _fm_spool="$PANEL_SPOOL_DIR/avail.${slug//\//_}"
+        _fm_row="$(tail -n 1 "$_fm_spool")"
+        _fm_status="$(printf '%s' "$_fm_row" | awk -F '\034' '{print $2}')"
+        _fm_reason="$(printf '%s' "$_fm_row" | awk -F '\034' '{print $4}')"
+        if [ "$_fm_status" = ok ]; then
+            _fm_resp="$(printf '%s' "$_fm_row" | awk -F '\034' '{print $3}')"
+            _fm_resp_fam="$(node "$SCRIPT_DIR/../lib/model-family.cjs" family "$_fm_resp")" || _fm_resp_fam=""
+            if [ -n "$_fm_resp_fam" ] && ! grep -qxF -- "$_fm_resp_fam" <<< "$(printf '%s\n' "$_fm_families" | tr ',' '\n')"; then
+                _fm_accepted="$slug"
+                _pair_seed "$slug" "$_fm_resp"
+                continue
+            fi
+            _fm_detail="responding model ${_fm_resp:-unknown} is ${_fm_resp_fam:-of no known family}"
+            [ -z "$_fm_resp_fam" ] || _fm_detail="$_fm_detail, in the author set"
+            echo "panel-availability: $slug unavailable reason=not-accepted ($_fm_detail)" >&2
+            grep -vF -- "$_fm_row" "$_fm_spool" > "$_fm_spool.tmp" 2>/dev/null
+            mv -f "$_fm_spool.tmp" "$_fm_spool"
+            _queue_avail "$slug" unavailable "" not-accepted "$_fm_detail"
+            responded=$((responded - 1))
+            _fm_total=$((_fm_total - 1))
+            continue
+        fi
+        if [ "$(_avail_reason_class "$_fm_reason")" = transient ]; then
+            _fm_transient="${_fm_transient:+$_fm_transient, }$slug $_fm_reason"
+            [ "$tier" = hard ] && _fm_hard_transient=1
+        fi
+    done << FMPLANEOF
+$_fm_plan
+FMPLANEOF
+    rm -f "$_fm_out" "$_fm_err"
+fi
+
 if [ "$CRITIC_PARALLEL" = "0" ]; then
-    # Use a temp file per member so process_member can read from a path.
-    # _seq_err captures each member's stderr so the quota-exhaustion signature
-    # can be detected in sequential mode too (previously discarded).
     _seq_out="$(mktemp -t critic-panel-seq.XXXXXX)" || {
         echo "critic-panel: mktemp failed" >&2
         exit 2
@@ -1975,13 +2250,6 @@ if [ "$CRITIC_PARALLEL" = "0" ]; then
 
     while IFS="	" read -r slug model perspective fallback_chain row_provider fallback_trigger fb_provider row_timeout; do
         [ -n "$slug" ] || continue
-        # TOTAL-PANEL DEADLINE. CRITIC_TIMEOUT_SECS bounds ONE
-        # member; nothing bounded the panel as a whole, so N members each
-        # clipping their own budget could still hold a caller for N*240s.
-        # Checked BETWEEN members — no signals, no self-kill: an in-flight
-        # member is already bounded by its own timeout. Remaining members are
-        # reported unavailable so the caller's
-        # ledger records a MISSING signal rather than silently fewer critics.
         if _panel_deadline_passed; then
             echo "critic-panel.sh: TOTAL panel deadline ${CRITIC_PANEL_TOTAL_TIMEOUT_SECS}s exceeded after ${total} member(s) — skipping the rest (raise CRITIC_PANEL_TOTAL_TIMEOUT_SECS)" >&2
             echo "panel-availability: $slug unavailable (panel-deadline) reason=panel-deadline" >&2
@@ -1993,8 +2261,6 @@ if [ "$CRITIC_PARALLEL" = "0" ]; then
             done
             break
         fi
-        # Map the "-" empty-field placeholder back to "" (see the registry
-        # emission above — plain empty fields collapse under tab-IFS).
         [ "$perspective" = "-" ] && perspective=""
         [ "$fallback_chain" = "-" ] && fallback_chain=""
         [ "$row_provider" = "-" ] && row_provider=""
@@ -2003,34 +2269,24 @@ if [ "$CRITIC_PARALLEL" = "0" ]; then
         [ "$row_timeout" = "-" ] && row_timeout=""
         total=$((total + 1))
 
-        # Per-member timeout override: the row's timeout_secs
-        # when valid, else the shared CRITIC_TIMEOUT_SECS default.
         member_timeout="$(_resolve_member_timeout "$slug" "$row_timeout")"
-        # Cap by what is LEFT of the total budget: otherwise the
-        # total bound is really total + one member.
         member_timeout="$(_clamp_to_panel_budget "$member_timeout")"
 
-        # Run this member (with per-member timeout if available). --provider ""
-        # is a no-op in critic-first-pass.sh, so it is passed unconditionally.
-        # wall-clock the invocation so process_member can queue
-        # an `attempt` timing record — this is the instrumentation the ticket
-        # asks for, measured here (the ONE place that actually invokes the
-        # member) rather than trusted from the configured timeout.
         _seq_start="$(date +%s)"
         if [ -n "$perspective" ]; then
             if [ -n "$_TIMEOUT_BIN" ]; then
-                "$_TIMEOUT_BIN" -k "$CRITIC_KILL_GRACE_SECS" "$member_timeout" bash "$CFP" --model "$model" --provider "$row_provider" --slug "$slug" --perspective-file "$SCRIPT_DIR/$perspective" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} < "$tmp" > "$_seq_out" 2>"$_seq_err"
+                CRITIC_MEMBER_BUDGET_SECS="$member_timeout" "$_TIMEOUT_BIN" -k "$CRITIC_KILL_GRACE_SECS" "$member_timeout" bash "$CFP" --model "$model" --provider "$row_provider" --slug "$slug" --perspective-file "$SCRIPT_DIR/$perspective" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} < "$tmp" > "$_seq_out" 2>"$_seq_err"
                 rc=$?
             else
-                bash "$CFP" --model "$model" --provider "$row_provider" --slug "$slug" --perspective-file "$SCRIPT_DIR/$perspective" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} < "$tmp" > "$_seq_out" 2>"$_seq_err"
+                CRITIC_MEMBER_BUDGET_SECS="$member_timeout" bash "$CFP" --model "$model" --provider "$row_provider" --slug "$slug" --perspective-file "$SCRIPT_DIR/$perspective" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} < "$tmp" > "$_seq_out" 2>"$_seq_err"
                 rc=$?
             fi
         else
             if [ -n "$_TIMEOUT_BIN" ]; then
-                "$_TIMEOUT_BIN" -k "$CRITIC_KILL_GRACE_SECS" "$member_timeout" bash "$CFP" --model "$model" --provider "$row_provider" --slug "$slug" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} < "$tmp" > "$_seq_out" 2>"$_seq_err"
+                CRITIC_MEMBER_BUDGET_SECS="$member_timeout" "$_TIMEOUT_BIN" -k "$CRITIC_KILL_GRACE_SECS" "$member_timeout" bash "$CFP" --model "$model" --provider "$row_provider" --slug "$slug" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} < "$tmp" > "$_seq_out" 2>"$_seq_err"
                 rc=$?
             else
-                bash "$CFP" --model "$model" --provider "$row_provider" --slug "$slug" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} < "$tmp" > "$_seq_out" 2>"$_seq_err"
+                CRITIC_MEMBER_BUDGET_SECS="$member_timeout" bash "$CFP" --model "$model" --provider "$row_provider" --slug "$slug" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} < "$tmp" > "$_seq_out" 2>"$_seq_err"
                 rc=$?
             fi
         fi
@@ -2042,26 +2298,15 @@ if [ "$CRITIC_PARALLEL" = "0" ]; then
 $rows
 ROWSEOF
 
-# ---------------------------------------------------------------------------
-# Parallel path (CRITIC_PARALLEL=1)
-# ---------------------------------------------------------------------------
 else
     outdir="$(tmpdir)" || {
         echo "critic-panel: mktemp failed" >&2
         exit 2
     }
 
-    # Launch each member indexed by position i (i=0,1,2,...)
     i=0
     while IFS="	" read -r slug model perspective fallback_chain row_provider fallback_trigger fb_provider row_timeout; do
         [ -n "$slug" ] || continue
-        # TOTAL-PANEL DEADLINE, launch side. The
-        # sequential path had this; the parallel path did not, so with
-        # CRITIC_PARALLEL=1 a member could still be LAUNCHED after the deadline
-        # — the clamp alone only shortens it, it does not stop it starting.
-        # Launches are near-instant here (each member is backgrounded), so this
-        # normally only fires when setup itself blew the budget; it matters
-        # exactly then, which is the case this ticket is about.
         if _panel_deadline_passed; then
             echo "critic-panel.sh: TOTAL panel deadline ${CRITIC_PANEL_TOTAL_TIMEOUT_SECS}s exceeded after launching ${i} member(s) — not launching the rest (raise CRITIC_PANEL_TOTAL_TIMEOUT_SECS)" >&2
             echo "panel-availability: $slug unavailable (panel-deadline) reason=panel-deadline" >&2
@@ -2073,8 +2318,6 @@ else
             done
             break
         fi
-        # Map the "-" empty-field placeholder back to "" (see the registry
-        # emission above — plain empty fields collapse under tab-IFS).
         [ "$perspective" = "-" ] && perspective=""
         [ "$fallback_chain" = "-" ] && fallback_chain=""
         [ "$row_provider" = "-" ] && row_provider=""
@@ -2082,45 +2325,31 @@ else
         [ "$fb_provider" = "-" ] && fb_provider=""
         [ "$row_timeout" = "-" ] && row_timeout=""
         total=$((total + 1))
-        # Per-member timeout override: the row's timeout_secs
-        # when valid, else the shared CRITIC_TIMEOUT_SECS default.
         member_timeout="$(_resolve_member_timeout "$slug" "$row_timeout")"
-        # Cap by what is LEFT of the total budget: otherwise the
-        # total bound is really total + one member.
         member_timeout="$(_clamp_to_panel_budget "$member_timeout")"
-        # Write slug and model so the result loop can recover them
         printf '%s' "$slug"  > "$outdir/$i.slug"
         printf '%s' "$model" > "$outdir/$i.model"
-        # Per-row perspective + fallback chain (+ trigger mode) so
-        # the result loop can replay them into process_member (quota-exhaustion
-        # fallback chain).
         printf '%s' "$perspective"     > "$outdir/$i.persp"
         printf '%s' "$fallback_chain"  > "$outdir/$i.fb"
         printf '%s' "$fallback_trigger" > "$outdir/$i.trigger"
         printf '%s' "$fb_provider"      > "$outdir/$i.fbprov"
         printf '%s' "$member_timeout"   > "$outdir/$i.timeout"
-        # start/end epoch written across the subshell boundary
-        # (same file-handoff pattern as .rc above) so the post-`wait` result
-        # loop can compute this member's MEASURED duration for the `attempt`
-        # ledger record. start is written in the PARENT (launches are
-        # sequential even though bodies background), end in the subshell
-        # itself right after the invocation.
         date +%s > "$outdir/$i.start"
         (
             if [ -n "$perspective" ]; then
                 if [ -n "$_TIMEOUT_BIN" ]; then
-                    "$_TIMEOUT_BIN" -k "$CRITIC_KILL_GRACE_SECS" "$member_timeout" bash "$CFP" --model "$model" --provider "$row_provider" --slug "$slug" --perspective-file "$SCRIPT_DIR/$perspective" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} < "$tmp" > "$outdir/$i.out" 2>"$outdir/$i.err"
+                    CRITIC_MEMBER_BUDGET_SECS="$member_timeout" "$_TIMEOUT_BIN" -k "$CRITIC_KILL_GRACE_SECS" "$member_timeout" bash "$CFP" --model "$model" --provider "$row_provider" --slug "$slug" --perspective-file "$SCRIPT_DIR/$perspective" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} < "$tmp" > "$outdir/$i.out" 2>"$outdir/$i.err"
                     echo $? > "$outdir/$i.rc"
                 else
-                    bash "$CFP" --model "$model" --provider "$row_provider" --slug "$slug" --perspective-file "$SCRIPT_DIR/$perspective" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} < "$tmp" > "$outdir/$i.out" 2>"$outdir/$i.err"
+                    CRITIC_MEMBER_BUDGET_SECS="$member_timeout" bash "$CFP" --model "$model" --provider "$row_provider" --slug "$slug" --perspective-file "$SCRIPT_DIR/$perspective" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} < "$tmp" > "$outdir/$i.out" 2>"$outdir/$i.err"
                     echo $? > "$outdir/$i.rc"
                 fi
             else
                 if [ -n "$_TIMEOUT_BIN" ]; then
-                    "$_TIMEOUT_BIN" -k "$CRITIC_KILL_GRACE_SECS" "$member_timeout" bash "$CFP" --model "$model" --provider "$row_provider" --slug "$slug" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} < "$tmp" > "$outdir/$i.out" 2>"$outdir/$i.err"
+                    CRITIC_MEMBER_BUDGET_SECS="$member_timeout" "$_TIMEOUT_BIN" -k "$CRITIC_KILL_GRACE_SECS" "$member_timeout" bash "$CFP" --model "$model" --provider "$row_provider" --slug "$slug" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} < "$tmp" > "$outdir/$i.out" 2>"$outdir/$i.err"
                     echo $? > "$outdir/$i.rc"
                 else
-                    bash "$CFP" --model "$model" --provider "$row_provider" --slug "$slug" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} < "$tmp" > "$outdir/$i.out" 2>"$outdir/$i.err"
+                    CRITIC_MEMBER_BUDGET_SECS="$member_timeout" bash "$CFP" --model "$model" --provider "$row_provider" --slug "$slug" ${CTX_ARGS[@]+"${CTX_ARGS[@]}"} < "$tmp" > "$outdir/$i.out" 2>"$outdir/$i.err"
                     echo $? > "$outdir/$i.rc"
                 fi
             fi
@@ -2131,9 +2360,8 @@ else
 $rows
 ROWSEOF
 
-    wait  # Bash 3.2 plain wait — waits for ALL background jobs
+    wait
 
-    # Process results in registry order (i=0, 1, 2, ..., total-1)
     i=0
     while [ "$i" -lt "$total" ]; do
         slug=""
@@ -2150,18 +2378,8 @@ ROWSEOF
         read -r fbprov_val < "$outdir/$i.fbprov" 2>/dev/null || true
         timeout_val=""
         read -r timeout_val < "$outdir/$i.timeout" 2>/dev/null || true
-        # Note: if .rc is absent (subshell received a signal during the .out write,
-        # e.g. outer timeout SIGKILLs mid-run before the echo $? line runs),
-        # rc_val stays at its initialized 1 → process_member treats the member as
-        # unavailable (safe). The benign case (rc=0, .out empty) is also handled:
-        # process_member sees zero findings and counts the member as responded.
         model_val=""
         read -r model_val < "$outdir/$i.model" 2>/dev/null || true
-        # MEASURED duration from the .start/.end epoch pair
-        # written around the launch above. Either file can be absent on the
-        # same signal-during-run edge case noted for .rc — "" -> process_member
-        # simply skips the attempt record for this member (safe, matches the
-        # opt-in $11 contract), never an arithmetic error under set -u.
         start_val=""
         read -r start_val < "$outdir/$i.start" 2>/dev/null || true
         end_val=""
@@ -2174,17 +2392,8 @@ ROWSEOF
         i=$((i + 1))
     done
 fi
+total=$((total + _fm_total))
 
-# The Claude floor (decisions 1084 and 1085): the registry's top-level
-# claude_floor field, never a panel member, runs ONE Claude critic only when a
-# codex member ran out (its avail reason is quota-5h or quota-long), or when no
-# non-Claude member answered and one failed for a lasting reason (not
-# installed, auth; a timeout or rate limit is transient and never fires it),
-# and sends one loud alert to Telegram and the chief every time. It never runs when the merged registry already has a claude
-# row, even one absent this run (an adopter's overlay row is their own design). The merged registry keeps no
-# top-level field, so the floor is read from CRITICS_JSON or the base file; a
-# top-level claude_floor in the critics.local.json overlay replaces it, and null
-# turns it off. A drop:true row for slug claude removes a panel row, never the floor.
 _floor_local=""
 if [ -z "${CRITICS_JSON:-}" ] && command -v _ccfg_local_path >/dev/null 2>&1; then
     _floor_local="$(_ccfg_local_path "$SCRIPT_DIR" 2>/dev/null)" || _floor_local=""  # swallow-ok: no overlay path leaves the base floor
@@ -2217,21 +2426,16 @@ if [ -n "$_floor" ]; then
         _cx_reason="$(printf '%s' "$_cx_row" | awk -F '\034' '{print $4}')"
         _cx_line="$_cx_slug reason=${_cx_reason:-none}: $(printf '%s' "$_cx_row" | awk -F '\034' '{print $5}')"
         _nc_out="${_nc_out:+$_nc_out; }$_cx_line"
-        case "$_cx_reason" in
-            timeout|rate-limit|panel-deadline|keep-one-skipped|tier-excluded) ;;
-            *) _nc_hard=1 ;;
-        esac
+        [ "$(_avail_reason_class "$_cx_reason")" != lasting ] || _nc_hard=1
         { [ "$_cx_slug" = codex ] || [ "$_cx_route" = openai-codex ]; } || continue
         case "$_cx_reason" in
             quota-5h|quota-long) [ -n "$_codex_out" ] || _codex_out="$_cx_line" ;;
         esac
     done << FLOORROWSEOF
 $rows
+$_fm_slot_rows
 FLOORROWSEOF
 fi
-# A codex quota run-out fires the floor; so does a run where no non-Claude
-# member answered and one failed for a lasting reason (not installed, auth).
-# A timeout or rate limit is transient: the next round retries, no floor.
 _fl_why=""
 if [ -n "$_codex_out" ]; then
     _fl_why="codex ran out"
@@ -2239,6 +2443,19 @@ if [ -n "$_codex_out" ]; then
 elif [ -n "$_floor" ] && [ "$_nc_ok" -eq 0 ] && { [ "$_nc_hard" -eq 1 ] || [ -z "$_nc_out" ]; }; then
     _fl_why="no non-Claude critic answered"
     _fl_detail="${_nc_out:-no non-Claude member in the panel}"
+fi
+if [ "$_FM" = 1 ] && { [ -n "$_fm_accepted" ] || [ "$_fm_families" != anthropic ]; }; then
+    _fl_why=""
+fi
+_fl_class=critics-unavailable
+[ "$_fl_why" != "codex ran out" ] || _fl_class=codex-exhausted
+if [ -n "$_fl_why" ]; then
+    _sf_line="$(bash "$SCRIPT_DIR/single-family.sh" 2>/dev/null)" || _sf_line=""  # swallow-ok: an unreadable resolver declares no family, so the existing floor logic runs
+    case "$_sf_line" in
+        "mode=declared "*family=claude)
+            echo "critic-panel.sh: single review family ${_sf_line##*family=} is declared - the unsigned panel floor is skipped; floor-review.sh runs the signed floor review" >&2
+            _fl_why="" ;;
+    esac
 fi
 if [ -n "$_fl_why" ]; then
     _fl_slug="${_floor%%	*}"; _fl_rest="${_floor#*	}"
@@ -2271,20 +2488,52 @@ if [ -n "$_fl_why" ]; then
     _fl_line="$_fl_why on $_fl_where ($_fl_detail); the Claude floor $_fl_model on $_fl_provider $_fl_result${_fl_key:+
 $_fl_key}"
     if ! command -v critic_loud_alert >/dev/null 2>&1; then
-        echo "CRITIC-ALERT (codex-exhausted): critic-alert.sh unreadable — $_fl_why on $_fl_where ($_fl_detail); the Claude floor $_fl_result" >&2
+        echo "CRITIC-ALERT ($_fl_class): critic-alert.sh unreadable — $_fl_why on $_fl_where ($_fl_detail); the Claude floor $_fl_result" >&2
     elif [ "$_fl_result" = "ran rc=0" ]; then
-        critic_loud_alert codex-exhausted critic-floor-only "$_fl_subject reviewed by Claude only: $_fl_line"
+        critic_loud_alert "$_fl_class" critic-floor-only "$_fl_subject reviewed by Claude only: $_fl_line"
     else
-        critic_loud_alert codex-exhausted critic-no-review "$_fl_subject got no review: $_fl_line
+        critic_loud_alert "$_fl_class" critic-no-review "$_fl_subject got no review: $_fl_line
 Blocks: the merge of $_fl_subject. Do: rerun the critic panel once a non-Claude critic answers, or review it by hand"
     fi
 fi
 
-# Match current findings against the latest durable disposition for the same
-# branch + fingerprint + artifact + perspective. On success the helper writes
-# one enriched JSONL batch for persistence and active/reraise render spools. If
-# lookup fails, leave the original aggregates and raw finding spools untouched:
-# findings remain active and visible rather than being silently suppressed.
+if [ "$_PAIR" = 1 ]; then
+    _pair_loop
+    _pair_floor_capture
+fi
+
+_fm_exit9=0
+if [ "$_FM" = 1 ] && [ -z "$_fm_accepted" ]; then
+    _fm_floor_ok=0
+    if [ -n "$_fl_why" ] && [ -f "$PANEL_SPOOL_DIR/avail.${_fl_slug//\//_}" ] \
+        && [ "$(tail -n 1 "$PANEL_SPOOL_DIR/avail.${_fl_slug//\//_}" | awk -F '\034' '{print $2}')" = ok ]; then
+        _fm_floor_ok=1
+    fi
+    if [ "$_fm_floor_ok" = 0 ]; then
+        _fm_exit9=1
+        if [ -n "$_fm_transient" ]; then
+            _fm_text="no cross-family critic answered (transient: $_fm_transient); retry"
+        elif [ "$_fm_origin_refused" = 1 ]; then
+            _fm_text="no cross-family critic for author $_fm_families: the Gemini standby reviews only the himmel repo"
+        else
+            _fm_text="no cross-family critic for author $_fm_families: add a standby row of another family"
+        fi
+        echo "critic-panel.sh: $_fm_text (exit 9)" >&2
+        if [ -z "$_fl_why" ]; then
+            [ -r "$SCRIPT_DIR/critic-alert.sh" ] && . "$SCRIPT_DIR/critic-alert.sh"
+            _fm_subject="${CR_TARGET_PR:+PR $CR_TARGET_PR}"
+            _fm_subject="${_fm_subject:-the branch ${REVIEW_BRANCH:-?}}"
+            _fm_where="${REVIEW_BRANCH:-?}@${REVIEW_HEAD:0:12}"
+            if command -v critic_loud_alert >/dev/null 2>&1; then
+                critic_loud_alert no-cross-family critic-no-review "$_fm_subject got no cross-family review on $_fm_where: $_fm_text
+Blocks: the merge of $_fm_subject."
+            else
+                echo "CRITIC-ALERT (no-cross-family): critic-alert.sh unreadable — $_fm_subject on $_fm_where: $_fm_text" >&2
+            fi
+        fi
+    fi
+fi
+
 _have_panel_findings=0
 for _rf_spool in "$PANEL_SPOOL_DIR"/finding.*; do
     [ -f "$_rf_spool" ] && _have_panel_findings=1
@@ -2309,7 +2558,8 @@ if [ "$_have_panel_findings" -eq 1 ] && [ "${_SKIP_LEDGER:-0}" != "1" ]; then
     fi
 fi
 
-# Count bullets per section
+if [ "$_PAIR" = 1 ]; then _pair_split_stage; fi
+
 nc=0; ni=0; ns=0; nr=0; nd=0
 [ -n "$agg_crit" ] && nc="$(printf '%s\n' "$agg_crit" | grep -c '^- ')" || nc=0
 [ -n "$agg_imp"  ] && ni="$(printf '%s\n' "$agg_imp"  | grep -c '^- ')" || ni=0
@@ -2317,91 +2567,23 @@ nc=0; ni=0; ns=0; nr=0; nd=0
 [ -n "$agg_reraise" ] && nr="$(printf '%s\n' "$agg_reraise" | grep -c '^- ')" || nr=0
 [ -n "$agg_drop" ] && nd="$(printf '%s\n' "$agg_drop" | grep -c '^- ')" || nd=0
 
-# Rejected blocking citations are a completed response, not member unavailability:
-# keep the panel's rc=0 availability contract, but add one PANEL-level Critical
-# blocker. Existing callers already gate on Critical/Important counts, so this
-# blocks structurally without sending the member through fallback or recording
-# rejected bullets as model-accuracy findings. The rejected content is emitted
-# separately.
-#
-# Both the trigger and the identity of the guard derive
-# from the rejected evidence itself, never from the surrounding review's state:
-#
-#   Trigger: any rejected BLOCKING bullet (its original section, carried in the
-#   drop line, was Critical/Important) fires the guard — even when other valid
-#   blockers survived, so a dropped Important can no longer vanish behind a
-#   surviving Critical that later gets disproved. Rejected Suggestions stay
-#   readable under Dropped Citations but never block.
-#
-#   Identity: the finding id is a SHA-256 digest of the rejected blocking bullets.
-#   ledger-append.sh dedups findings on (head, finding_id): with a CONSTANT id,
-#   a same-head rerun whose citations were rejected for different reasons
-#   deduped into the original guard row and inherited its disproved/deferred
-#   amendment — adjudicated-by-inheritance, evidence never seen. A digest id
-#   keeps an identical rerun idempotent (same evidence, same row, quiet dedup —
-#   its adjudication legitimately carries) while different rejected evidence at
-#   the same head mints a NEW verdict-less row that must be adjudicated itself.
-#
-# The blocker must ALSO reach the LEDGER, not just stdout. clear-review-marker.sh
-# derives clearance from the ledger alone (>=1 `avail ... ok` and no blocking
-# finding), so a stdout-only blocker leaves a direct panel run + the sanctioned
-# clear path able to clear the marker on an all-dropped review — the very
-# false-clean this guard exists to stop, just moved one layer down. Queue it
-# under a PANEL-level pseudo-slug so it is distinct from the rejected model
-# findings: the member's bullets stay out of its accuracy score (they were
-# never validated), while the guard itself blocks gate 4. The empty verdict is
-# what makes it blocking — `crit` with a verdict that is neither `disproved`
-# nor a tracked deferral is the gate's blocking definition.
-# Blocking classification is decided at DECODE time in
-# process_member — the blk flag carried as data on the member_parsed channel —
-# never by re-parsing the rendered "- slug / Section: " prefix here. The old
-# regex reparse broke for any slug containing "/" (legal registry value): the
-# drop raised nd but fell out of drop_blocking, ndb stayed 0, and the guard
-# silently never fired — false clean. It also required grep to scan raw model
-# bytes (the round-5 binary-heuristic concern); no code path greps model text
-# for classification any more. The evidence below is BYTE-EXACT — no
-# normalization — so distinct rejected evidence is a distinct digest input.
 drop_blocking="$agg_drop_blocking"
 ndb=0
 [ -n "$drop_blocking" ] && ndb="$(printf '%s\n' "$drop_blocking" | grep -c '^- ')" || ndb=0
 citation_guard_id=""
 if [ "$ndb" -gt 0 ]; then
     nc=$((nc + 1))
-    # SHA-256: this id is the ledger dedup key for
-    # (head, finding_id), so any digest weakness adjudicates NEW evidence by
-    # inheriting an old row's verdict. The digest must be validated
-    # by SHAPE, not by tool presence — a present-but-FAILING sha256sum left
-    # the digest empty and printf %.16s minted the CONSTANT id
-    # "citation-guard-", the exact round-4 bug back. Shape-validate after each
-    # attempt (sha256sum, then shasum -a 256 — Git Bash + Linux ship the
-    # former, stock macOS only the latter; a missing/failing tool just yields
-    # a non-matching value and falls through). If NO attempt produces 64 hex
-    # chars, REFUSE the run (exit 6, fail-closed): no review body, no ledger
-    # rows — an uncertifiable run must leave nothing a later run could dedup
-    # against or a clear path could trust. The old cksum arm is REMOVED: a
-    # 32-bit linear id silently weakening a gate identity is worse than a loud
-    # refusal, and the no-tool box now lands on this same refusal path.
-    # First 16 hex chars = 64 bits: legible in ledger rows.
     _guard_digest="$(printf '%s\n' "$drop_blocking" | sha256sum 2>/dev/null | awk '{print $1}')"
     if ! printf '%s' "$_guard_digest" | grep -qE '^[0-9a-f]{64}$'; then
         _guard_digest="$(printf '%s\n' "$drop_blocking" | shasum -a 256 2>/dev/null | awk '{print $1}')"
     fi
     if ! printf '%s' "$_guard_digest" | grep -qE '^[0-9a-f]{64}$'; then
         echo "critic-panel.sh: FATAL cannot compute the citation-guard SHA-256 id (sha256sum/shasum missing or failing) — refusing to certify this run (exit 6). Blocking findings were rejected by the citation validator; fix the digest tooling and re-run." >&2
-        # leave the refusal on the ledger so clear-review-marker.sh
-        # can hold the gate closed at this head. It is an avail row, never a
-        # finding or a score: nothing can inherit or dedup against it, so the
-        # no-rows guarantee above still holds for every finding. Best-effort:
-        # a failed append only costs the visibility, the exit stays 6.
         if [ "${_SKIP_LEDGER:-0}" != "1" ]; then
             CR_LEDGER="$PANEL_LEDGER" bash "$LEDGER_APPEND" avail --branch "$REVIEW_BRANCH" --head "$REVIEW_HEAD" \
                 --model critic-panel --status unavailable --reason certify-refused \
                 --detail "citation-guard digest unavailable (sha256sum/shasum); run refused, exit 6" >/dev/null \
                 || echo "critic-panel.sh: could not record certify-refused on the CR ledger" >&2
-            # clear-review-marker.sh reads only the FIXED
-            # <git-common-dir> ledger. When CR_LEDGER pointed this run
-            # elsewhere the row above never reaches the gate, so record the
-            # refusal on the fixed ledger too. A refusal row only ever tightens.
             _fixed_common="$(git -C "$REVIEW_ROOT" rev-parse --git-common-dir 2>/dev/null)" || _fixed_common=""
             if [ -n "$_fixed_common" ]; then
                 case "$_fixed_common" in
@@ -2419,38 +2601,15 @@ if [ "$ndb" -gt 0 ]; then
         exit 6
     fi
     citation_guard_id="citation-guard-$(printf '%.16s' "$_guard_digest")"
-    # carry the dropped evidence as the row's text so the ledger
-    # (and handover-bridge.sh's mirror of it) records WHAT was dropped, not
-    # just THAT something was. The same drop_blocking the id is digested from;
-    # the digest above already ran on the byte-exact multi-line value, so this
-    # newline flatten (the spool is one record per line) cannot move the id.
-    # Secret-scrub + the 500-char cap are ledger-append.sh's batch path, the
-    # same one every ordinary finding row takes. CRLF collapses to ONE space
-    # (before lone LF/CR): the scrubber matches exactly one space after
-    # `Bearer`, and a per-character flatten turns `Bearer\r\n<token>` into two.
     _guard_text="${drop_blocking//$'\r\n'/ }"
     _guard_text="${_guard_text//$'\n'/ }"
     _guard_text="${_guard_text//$'\r'/ }"
     _queue_finding citation-guard "$citation_guard_id" crit "" "" "$_guard_text"
 fi
 
-# Emit merged block in heading contract format
-# intentional: the zero-responder block below words its count "0 of N critics responded", not "N/M"; tests assert each format on its own line
 printf '# Critic Panel Review (%d/%d critics responded)\n' "$responded" "$total"
 printf '\n'
 if [ "$responded" -ge 1 ]; then
-    # A PARTIAL degrade (some, not all, critics
-    # unavailable) used to be invisible in this branch's own output — only the
-    # "(N/M critics responded)" header hinted at it, and only stderr's
-    # panel-availability lines said WHO or WHY. A caller reading just the
-    # merged stdout (a PR comment, a gate log) saw what looked like a clean
-    # review from the critics that DID answer, with no record that e.g. GLM
-    # was dropped after timing out. That is the "reports success while doing
-    # nothing" failure class this ticket exists to close: the panel must
-    # never let a partial degrade pass as if nothing were missing. Reuses
-    # _emit_unavailable_critics (the SAME spool the zero-responder block below
-    # and the ledger both read), so this note, the ledger's avail rows, and
-    # the zero-responder block always agree.
     if [ "$responded" -lt "$total" ]; then
         printf '## Note: %d of %d critics did not respond (review proceeds on the rest)\n' \
             "$((total - responded))" "$total"
@@ -2469,6 +2628,9 @@ if [ "$responded" -ge 1 ]; then
     printf '\n'
     printf '## Suggestions (%d found)\n' "$ns"
     [ -n "$agg_sug" ] && printf '%s\n' "$agg_sug"
+    if [ "$_PAIR_WITHHELD" -gt 0 ]; then
+        printf '%s suggestions withheld until the review clears (advisory)\n' "$_PAIR_WITHHELD"
+    fi
     if [ "$nr" -gt 0 ]; then
         printf '\n'
         printf '## Already Dispositioned Re-raises (%d found)\n' "$nr"
@@ -2480,15 +2642,6 @@ if [ "$responded" -ge 1 ]; then
         printf '%s\n' "$agg_drop"
     fi
 else
-    # fail CLOSED on zero responders. The three "(0 found)"
-    # sections are byte-identical to a genuinely clean review, so a
-    # stdout-capturing caller (or a human reading a log) could conclude the PR
-    # passed. Emit NO findings section; print an unmistakable unavailability
-    # block naming which critics were unreachable and why, reusing the tracked
-    # avail reasons (_emit_unavailable_critics reads the same spool as the
-    # ledger). The ledger append + non-zero exit below STILL run — the
-    # unavailable rows are what cr-scores.sh reports on, and the exit code is
-    # the hard fail-closed signal.
     printf '## REVIEW NOT PERFORMED (0 of %d critics responded)\n' "$total"
     printf '\n'
     printf 'This is NOT a clean review. The panel reached no critic, so no\n'
@@ -2500,15 +2653,14 @@ else
     printf 'Resolve the unavailability above and re-run the review.\n'
 fi
 
-# The stdin-outside-worktree path skips certification: the review
-# was emitted, but with no worktree there is nothing to stamp, so a failed (or
-# skipped) append never overrides the review's own exit code.
 if [ "${_SKIP_LEDGER:-0}" != "1" ]; then
     if ! _append_panel_ledger; then
         echo "critic-panel.sh: CR-ledger append failed; review output was emitted but this run is NOT certified" >&2
         exit 5
     fi
+    _pair_finish
 fi
 
+[ "$_fm_exit9" = 0 ] || exit 9
 [ "$responded" -ge 1 ] || exit 1
 exit 0

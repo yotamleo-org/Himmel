@@ -55,7 +55,7 @@ in every injected non-operator profile, excluding the operator sentinel because
 operator resolves to null and is not injected. Preserve the existing floor
 plugin list and rationale.
 - Around line 493-497: Update the catalog description in the tooling catalog
-documentation to remove the stale-catalog claim and its HIMMEL-819 caveat.
+documentation to remove the stale-catalog claim and its ACME-819 caveat.
 Document that the resolver incorporates runtime plugin IDs from
 opts.installed/readEnabledPluginIds into the complete false baseline, so newly
 discovered plugins absent from the static catalog are still disabled.

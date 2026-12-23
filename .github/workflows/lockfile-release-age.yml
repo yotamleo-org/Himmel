@@ -42,7 +42,7 @@ jobs:
           # a dispatch run needs the history back to the merge-base with the default branch.
           fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 0 }}
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '26.13.1'
       - name: Refuse a lockfile entry younger than 3 days

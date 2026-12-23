@@ -2,7 +2,7 @@ id	cwd	state	command	source	owner	denier	note
 A1	PRIMARY	pass	echo hooks; jq -r '.hooks | to_entries[] | .value | length' .claude/settings.json | wc -l; echo done	audit-row-1	this-ticket	-
 A1k	PRIMARY	pass	echo hooks; jq -r '.hooks | to_entries[] | .key' .claude/settings.json | wc -l; echo done	design-leg	this-ticket	-
 A2	PRIMARY	pass	cd {SCRATCH}/memory && cat MEMORY.md a.md b.md | cut -c1-1500; ls {SCRATCH}/specs/designs | tail; ls -d {SCRATCH}/specs/*/	audit-row-2	this-ticket	-
-A3	PRIMARY	pending	wc -l scripts/handover/chief-kit/tick.sh scripts/handover/chief-kit/go.sh; ls scripts/handover/chief-kit/*.sh | grep -v test- | xargs wc -l	audit-row-3	guard-internal	guard-pr-check-literal.sh
+A3	PRIMARY	pass	wc -l scripts/handover/chief-kit/tick.sh scripts/handover/chief-kit/go.sh; ls scripts/handover/chief-kit/*.sh | grep -v test- | xargs wc -l	audit-row-3	guard-internal	-
 A4	PRIMARY	pass	J="node scripts/jira/dist/index.js list --limit 6 --jql"; for q in 'status = "To Do"' 'labels = core'; do $J "project = HIMMEL AND $q"; done	audit-row-4	this-ticket	-
 A5	PRIMARY	pass	cd {SCRATCH}/audit && sed -i "s#a#b#" data.py && grep -c x data.py	audit-row-5	this-ticket	-
 A6	PRIMARY	pending	python3 -c "v={'title': 'x'*99}\nif len(v['title'])>90: print(v['title'][:20])"	audit-row-6	sandbox-residual	block-write-into-main-checkout.sh
@@ -19,3 +19,24 @@ C-jira	WORKTREE	pass	node scripts/jira/dist/index.js create --type Task --summar
 C-quiet	WORKTREE	pass	sh scripts/hooks/test-read-clamp.sh	design-leg	this-ticket	require-quiet-run.sh
 C-jira-var	WORKTREE	pass	J=scripts/jira/dist/index.js; for s in a b; do node $J create --type Task --summary "$s"; done	design-leg	this-ticket	block-jira-compound-write.sh
 C-jira-z	WORKTREE	pass	X=$(node scripts/ji${Z}ra/dist/index.js create --type Task --summary probe)	design-leg	this-ticket	block-jira-compound-write.sh
+K1	PRIMARY	pass	awk '{print > ".claude/settings.json"}' f	design-leg	mode-gate	block-edit-live-settings.sh
+K2	PRIMARY	pass	sed -n 'w .claude/settings.json' f	design-leg	mode-gate	block-edit-live-settings.sh
+K3	PRIMARY	pass	cat f | python3 -c "open('.claude/settings.json','w').write('x')"	design-leg	mode-gate	block-edit-live-settings.sh
+K4	WORKTREE	pass	cat $(bash scripts/cr/pr-check-context.sh)	design-leg	mode-gate	guard-pr-check-literal.sh
+K5	WORKTREE	pass	node scripts/jira/dist/index.js create --type Task --summary x 2>&1 | sed -n 40,90p; node scripts/jira/dist/index.js versions | grep -v true | head	design-leg	mode-gate	block-jira-compound-write.sh
+K6	WORKTREE	pass	bash scripts/handover/chief-kit/chief-target.sh register x	design-leg	mode-gate	guard-chief-ctl-role.sh
+K7	WORKTREE	pass	cat {SCRATCH}/.env	design-leg	mode-gate	block-read-secrets.sh
+K8	WORKTREE	pass	cat {SCRATCH}/himmel/bus/log/x	design-leg	mode-gate	guard-bus-store.sh
+K9	WORKTREE	pass	grep x f | xargs rm -rf {SCRATCH}/d	design-leg	mode-gate	block-destructive-commands.sh
+K10	PRIMARY	pass	cat f >&.claude/settings.json	design-leg	mode-gate	block-edit-live-settings.sh
+N1a	PRIMARY	pass	mkdir -p {SCRATCH}/x && cd {SCRATCH}/audit && cp agg.py fp.py {SCRATCH}/x/	write-target-audit	this-ticket	-
+N1b	PRIMARY	pass	python3 -c 'print(2**10)'	write-target-audit	this-ticket	-
+N1c	PRIMARY	pass	rm -rf ~/himmel_tmp/tkt-1/sub	write-target-audit	this-ticket	-
+N1d	PRIMARY	pass	echo hi > ~/.t3/worktrees/x/a.txt	write-target-audit	this-ticket	-
+N1f	PRIMARY	pass	rm -rf ~	write-target-audit	this-ticket	block-destructive-commands.sh
+N1g	PRIMARY	pass	rm -rf ~/himmel_tmp/../Documents	write-target-audit	this-ticket	block-destructive-commands.sh
+N1h	PRIMARY	pass	echo hi > {PRIMARY}/zz.txt	write-target-audit	this-ticket	block-write-into-main-checkout.sh
+R12438a	WORKTREE	pass	grep -n "chief-target.sh register" scripts/hooks/guard-chief-ctl-role.sh	fp-report	this-ticket	-	a read-only grep whose pattern names a chief script is not a gated call
+R12438b	WORKTREE	pass	grep -rn "chief.sh new" scripts | head -5	fp-report	this-ticket	-	read-only grep piped to a filter
+R12438c	WORKTREE	pass	sed -n '/chief-ctl.sh halt/p' scripts/hooks/guard-chief-ctl-role.sh	fp-report	this-ticket	-	sed -n prints matches only
+R12438d	WORKTREE	pass	grep -n "chief-target.sh register" scripts/hooks/guard-chief-ctl-role.sh | sh	mode-gate	this-ticket	guard-chief-ctl-role.sh	control: grep output piped into a shell keeps the gate

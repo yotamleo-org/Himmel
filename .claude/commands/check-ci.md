@@ -42,7 +42,7 @@ resolved (any author, CodeRabbit included), no review requesting changes, no
 outside-diff-range CodeRabbit body finding left undispositioned.
 
 Watch the current branch's PR merge gate without an agent poll loop. All the
-waiting happens inside ONE `gh pr checks --watch --fail-fast` process (plus a
+waiting happens inside one `gh pr checks --watch --fail-fast` process (plus a
 settle re-watch for late-registering check runs and a review-thread query);
 the session spends tokens only on launching the script and reading its exit
 code. Green means: every check passed, every PR review thread resolved, no
@@ -60,21 +60,21 @@ bash scripts/check-ci.sh $ARGUMENTS
 ```
 
 (Bash tool with `run_in_background: true`; the completion notification
-carries the exit code. Run the script BARE — never pipe it (`| tail`, `| grep`):
-a pipeline's exit code is the LAST command's, so a piped run reads as exit 0
+carries the exit code. Run the script bare — never pipe it (`| tail`, `| grep`):
+a pipeline's exit code is the last command's, so a piped run reads as exit 0
 even when the gate blocked. As a backstop, every post-parse run also prints an
 un-maskable final `check-ci: verdict exit=N` line on stdout
 (only `--help` stays clean) — trust that line over a
 pipeline's exit code. With no argument it watches the
 PR for the current branch; pass a PR number, branch, or URL when watching
 from elsewhere.
-`--settle <sec>` is the pause after the first green verdict before ONE
+`--settle <sec>` is the pause after the first green verdict before one
 re-watch — it catches check runs that register late, so the first green
 can't certify an incomplete check set (default 30, `--settle 0` disables,
 e.g. `bash scripts/check-ci.sh 1150 --settle 60`). `--threads-only` runs
 just the review-thread gate — that's how `/pr-check` step 4.8 reuses this
 implementation. `--max-wait <sec>` (default 900, `CHECK_CI_MAX_WAIT` env,
-0 = unbounded) bounds the WHOLE run's waiting with one deadline (watch rounds,
+0 = unbounded) bounds the whole run's waiting with one deadline (watch rounds,
 the one-time extension and the `--settle` wait share it; a deadline
 hit with checks still pending and nothing failed exits 2 with a
 `DEADLINE-PENDING` line — not an error, re-invoke) — CodeRabbit's own
@@ -94,11 +94,10 @@ Act on the exit code:
   review. The success line prints the certified head SHA (`… @ <sha>`). When
   CodeRabbit is armed, any status other than success prints as an advisory
   `check-ci: NOTE — CodeRabbit <state> …` line — it does not change this exit
-  code. In an INTERACTIVE session with merge-on-green agreed: merge pinned to
-  that exact commit — `gh pr merge <N> --squash --admin --match-head-commit <sha>`
-  — so a push landing after certification aborts the merge instead of shipping
-  unchecked code (this repo has no branch protection by design; the red-merge
-  gate is the local pre-push hook). `--match-head-commit` pins the certified
+  code. In an interactive session with merge-on-green agreed: merge pinned to
+  that exact commit — `gh pr merge <N> --squash --match-head-commit <sha>`, never
+  `--admin` — so a push landing after certification aborts the merge instead of
+  shipping unchecked code. `--match-head-commit` pins the certified
   commit only — it is not a review-state gate; if meaningful time passed since
   exit 0, re-run /check-ci before merging (the block-unresolved-cr-merge hook
   independently blocks `gh pr merge` while review threads are
@@ -110,7 +109,7 @@ Act on the exit code:
   than the code — check the run annotations first. Read bulky CI failure
   logs in a subagent, not the parent context.
 - `5` — GitHub will block this merge: a check the base branch
-  REQUIRES (rulesets via `rules/branches`, unioned with classic protection) never
+  requires (rulesets via `rules/branches`, unioned with classic protection) never
   reported within `--grace`, or the required set could not be read (never treated
   as empty). Fail-fast: it is not waited on, prints one `MERGE-BLOCKED` line and
   sends one operator DM per (repo, PR, head). A required check that reports
@@ -118,7 +117,7 @@ Act on the exit code:
 - `64` — usage error (sysexits `EX_USAGE`): an unknown flag, a flag
   missing its value, a non-numeric `--grace`/`--settle`/`--max-wait`, or two PR
   selectors. **No gate ran** — do not record it as a gate result. The PR number
-  is POSITIONAL (`check-ci.sh 1003`, not `--pr 1003`); the watcher bound is
+  is positional (`check-ci.sh 1003`, not `--pr 1003`); the watcher bound is
   `--max-wait`, there is no `--watch`. The `check-ci: verdict exit=64` line still
   prints; only `--help` (exit 0) stays clean.
 - `2` — cannot evaluate: no PR for this branch, checks never registered
@@ -144,7 +143,7 @@ Act on the exit code:
   the exact head the finding was posted at (the recipe names it)
   — the exit-3 message prints the `ledger-append.sh finding …
   --model coderabbit-outside` recipe — `--verdict deferred` needs a tracked
-  `--deferred-to <TICKET>`, `--fu-class <escape|hardening|polish>` AND
+  `--deferred-to <TICKET>`, `--fu-class <escape|hardening|polish>` and
   `--reason`, `--verdict disproved` needs
   `--reason`; any severity. It never carries to a new head. A header count the
   parser cannot match to findings is exit `2` (check the PR body manually).
@@ -161,7 +160,7 @@ adopter who does not use CodeRabbit should not be told about a product they do
 not have). One exception carves out the single state where silence would be a
 lie: `git config --local himmel.coderabbit` set to a value git cannot parse as
 a boolean. `git config --bool` errors on it, the error is swallowed, and the
-repo reads as unarmed — so a clone that genuinely HAS CodeRabbit silently loses
+repo reads as unarmed — so a clone that genuinely has CodeRabbit silently loses
 the signal gate and every subsequent green certifies a review nobody checked
 for. That state, and only that state, prints a WARNING naming the fix. It does
 not block: exit 0 is unchanged, because a typo in a config value must not wedge

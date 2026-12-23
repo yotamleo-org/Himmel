@@ -20,7 +20,6 @@ import {
   install, remove, statusOf, writeAtomic,
 } from './wire-session-telemetry-hooks.mjs';
 
-// The wiring subprocesses never read the operator's real home or config roots.
 const SANDBOX_HOME = makeTmpDir('wire-session-telemetry-home-');
 Object.assign(process.env, { HOME: SANDBOX_HOME, XDG_CONFIG_HOME: path.join(SANDBOX_HOME, '.config'), HIMMEL_CONFIG_DIR: path.join(SANDBOX_HOME, '.himmel'), CLAUDE_CONFIG_DIR: path.join(SANDBOX_HOME, '.claude'), CLAUDE_USER_SETTINGS: path.join(SANDBOX_HOME, '.claude', 'settings.json'), GIT_CONFIG_GLOBAL: path.join(SANDBOX_HOME, '.gitconfig') });
 
@@ -31,12 +30,8 @@ const REAL_QUEUE_LOCK = path.join(HERE, '..', 'handover', 'queue-lock.sh');
 
 let TMP;
 before(() => { TMP = makeTmpDir('wire-session-telemetry-'); });
-after(() => { try { fs.rmSync(TMP, { recursive: true, force: true }); } catch { /* best effort */ } });
+after(() => { try { fs.rmSync(TMP, { recursive: true, force: true }); } catch { } });
 
-// A settings file shaped like the real one: existing PreToolUse/PostToolUse/
-// SessionStart hooks belonging to OTHER writers (wire-hook-bash-shaped and
-// trust-ledger-shaped), including the PostToolUse "Agent" matcher group this
-// script must append into, never replace.
 const BASE = {
   permissions: {
     allow: ['Bash(git status)'],
@@ -59,15 +54,12 @@ const BASE = {
 
 const serialize = (o) => `${JSON.stringify(o, null, 2)}\n`;
 
-// A fixture is a whole fake PROJECT: the hooks resolve the writer relative to
-// the settings file's project root, and install refuses when it is absent.
 function fixture(name, obj = BASE, { withWriter = true } = {}) {
   const root = path.join(TMP, name);
   fs.mkdirSync(path.join(root, '.claude'), { recursive: true });
   if (withWriter) {
     fs.mkdirSync(path.join(root, 'scripts', 'observability'), { recursive: true });
     fs.copyFileSync(REAL_WRITER, path.join(root, 'scripts', 'observability', 'session-run-hook.ts'));
-    // The fifth entry's script must exist too, or install refuses.
     fs.mkdirSync(path.join(root, 'scripts', 'handover'), { recursive: true });
     fs.copyFileSync(REAL_QUEUE_LOCK, path.join(root, 'scripts', 'handover', 'queue-lock.sh'));
   }
@@ -118,9 +110,6 @@ describe('reversibility — install then remove round-trips byte for byte', () =
   });
 
   test('--off leaves a pre-existing empty owned-event array as [] (it deletes only what it filled)', () => {
-    // The other four specs are fully wired, so --off performs a real write
-    // (changed > 0); SessionEnd is a pre-existing [] this script never filled.
-    // The deletion guard must keep it as [] rather than dropping the key.
     const wired = install(BASE).settings;
     wired.hooks.SessionEnd = [];
     const f = fixture('empty-restore', wired);
@@ -153,7 +142,6 @@ describe('coexistence — the PostToolUse "Agent" group is shared, not replaced'
     assert.equal(agentGroups.length, 1);
     assert.equal(agentGroups[0].hooks.length, 1);
     assert.match(agentGroups[0].hooks[0].command, /subagent-start/);
-    // The two pre-existing PreToolUse groups (foreign, trust-ledger) survive.
     assert.deepEqual(settings.hooks.PreToolUse[0], BASE.hooks.PreToolUse[0]);
     assert.deepEqual(settings.hooks.PreToolUse[1], BASE.hooks.PreToolUse[1]);
   });
@@ -169,12 +157,6 @@ describe('coexistence — the PostToolUse "Agent" group is shared, not replaced'
 });
 
 describe('near-variant recognition — ownership is by writer+verb, not exact command', () => {
-  // Near-variants of the writer invocation: each is recognisably ours (same
-  // writer, same verb) but NOT the canonical string. Old isOurs used exact
-  // equality, so it did not recognise any of them — install appended a SECOND
-  // hook beside the variant (both fired, every event twice), --off stranded
-  // the variant, and status reported 0 duplicates over a double-count. The
-  // three shapes the L65-68 comment names as paste mistakes:
   const VARIANTS = [
     'bun $CLAUDE_PROJECT_DIR/scripts/observability/session-run-hook.ts session-start',
     'bun run "$CLAUDE_PROJECT_DIR/scripts/observability/session-run-hook.ts" session-start',
@@ -399,8 +381,6 @@ describe('the queue-lock self-heartbeat entry', () => {
 });
 
 describe('the stop-queue-wrapped session-end is a canonical variant', () => {
-  // The tracked .claude/settings.json runs session-end through the durable
-  // stop-queue; a plain install must not read that as drift and rewrite it.
   const WRAPPED = {
     type: 'command',
     command: 'node "$CLAUDE_PROJECT_DIR/scripts/hooks/stop-queue.mjs" enqueue --key session-run-end -- bun "$CLAUDE_PROJECT_DIR/scripts/observability/session-run-hook.ts" session-end',
@@ -446,8 +426,6 @@ describe('--check writes nothing', () => {
   });
 
   test('it reports a DUPLICATE when one spec has two owned hooks', () => {
-    // Two canonical session-start hooks under SessionStart: both are ours, so
-    // --check must flag the duplicate (each would fire the writer twice).
     const canonical = (verb) => ({
       type: 'command',
       command: `bun "$CLAUDE_PROJECT_DIR/scripts/observability/session-run-hook.ts" ${verb}`,
@@ -518,8 +496,6 @@ describe('the write is atomic and concurrency-checked', () => {
 describe('it refuses rather than guessing', () => {
   test('a CRLF-formatted settings file is refused with the CRLF hint', () => {
     const f = fixture('crlf');
-    // Rewrite the fixture with CRLF line endings: serialize() emits LF, so the
-    // round-trip guard refuses — --off could not restore a CRLF file byte-for-byte.
     fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace(/\n/g, '\r\n'), 'utf8');
     const original = fs.readFileSync(f, 'utf8');
     const r = run([], f);

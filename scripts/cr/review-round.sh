@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash extended-analysis=false
 # Branch-scoped /pr-check review-round state and round-4 cap.
 # The first round and a start --full review the whole PR; every later one reviews the
 # increment from the reviewed head R (increment_of) and its class decides the
@@ -74,6 +75,8 @@
 # of the branch may start at or after rp_p. --apply writes .round, then .head, then
 # the two .outage lines; I2 with exactly those lines is "already repaired". Exit 0 done
 # or a dry run; 8 refused, naming the first mismatch; 5 a lock or write error.
+# defer also exits 6, writing nothing, when --defer-to names the PR's own ticket (the
+# first key of the one open PR's title), which ready-check item 7 refuses.
 # defer exits 6 when automatic residual filing cannot resolve the parent from
 # the open PR title (or, before round four, the branch's commit subjects) or
 # cannot create a ticket; supply --defer-to to recover
@@ -82,19 +85,16 @@
 # of unseen-failure|no-check|vacuous-check|no-recovery|silent-rot.
 # Decisions 746, 762: a polish Suggestion/nit files no ticket. With no
 # --defer-to, defer amends its row verdict=deferred, fu_class=polish with no
-# deferred_to, and the marker still clears. The record of that note depends on
-# the tracker (project-mode.sh, after the .env is loaded): on a Jira repo it is a
-# polish-noted comment on the PR's own ticket, posted by note-polish.sh before
-# anything is commented, filed or amended (no PR ticket, or a failed comment,
-# exits 6 with nothing written; an unresolvable tracker exits 6 too); on a local
-# or none repo it is the note in the PR body. A Suggestion keeps its ledger class:
-# escape blocks (exit 4) and hardening takes the hardening road on a Jira repo.
+# deferred_to, and the marker still clears; defer makes no tracker call for it. An
+# unresolvable tracker setting exits 6.
+# A Suggestion keeps its ledger class: escape blocks (exit 4) and hardening takes
+# the hardening road on a Jira repo.
 # A finding raised Critical or Important and amended lower is routed by the
-# severity it was raised with, so defer never notes it as polish (exit 4). A
+# severity it was raised with, so defer never drops it as polish (exit 4). A
 # hardening finding is filed only with --fu-override <judge verdict id|decision-N>;
 # without one defer exits 6 naming the flag. A pre-existing Important classed polish
-# cannot be noted: reclassify it or supply --defer-to <plain ticket>.
-# Defer also notes unadjudicated polish Suggestions/nits from ancestor
+# cannot be dropped: reclassify it or supply --defer-to <plain ticket>.
+# Defer also drops unadjudicated polish Suggestions/nits from ancestor
 # rounds on this branch. It exits 4 if unresolved earlier findings remain
 # without eligible work, and propagates the final clearance result after writing.
 # A Suggestions-only round below the cap closes early on a change that touches
@@ -118,31 +118,36 @@
 # on. It does not give the round back: the files stay as a hand kill leaves them, and
 # the next start settles them. When ps cannot confirm the caller, start does not split
 # and runs unbounded, with one stderr line saying so.
+# start --branch with --head and --base-sha also sizes the PR (added plus deleted lines since the merge-base with --base-sha, test and fixture paths left out) and keeps its round-1 size in <branch>.size0.
+# A later start at 1.5x that size and 100 lines more exits 8 (SCOPE-GROWTH BREAKER), writing only a loop-stop row; a branch with no .size0 is seeded at its current size. start --pr and a start without --base-sha are not sized. A start exits 10 (REPEAT-STOP) when one file or known class was flagged Critical or Important at 3 reviewed heads, lifted per head by judge-go.
+# The chief lifts the breaker for one head with chief-kit/grant-round.sh --rebaseline (a signed judge GO), and the next start at that head re-arms .size0.
+# cr-reset.sh moves .size0 aside with the rest of the loop state, and abort restores it from the snapshot.
 # Bash 3.2-safe.
 # Platform guard: requires POSIX Bash 3.2+; on Windows, run under Git Bash.
 set -uo pipefail
-# A relative-entry copy that is not the anchor's hands off to it.
 case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
 . "$_ah_d/anchor-handoff.sh" || exit 2
-# Classify the real commit trees, never refs/replace substitutes.
 export GIT_NO_REPLACE_OBJECTS=1
 unset GIT_CONFIG
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 HIMMEL_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
-# every read-only GitHub call below rides the second, read-only token
-# (scripts/lib/gh-read.sh) so a spent main token does not stop a review round; a
-# refused or missing read token falls back to the main one inside the router. The
-# executed form, not the function: these calls sit behind `timeout`, which cannot
-# run a shell function. A copy without the lib (a fixture) keeps plain gh. Writes
-# never go through here.
 if [ -f "$HIMMEL_ROOT/scripts/lib/gh-read.sh" ]; then _RR_GH=(bash "$HIMMEL_ROOT/scripts/lib/gh-read.sh"); else _RR_GH=(gh); fi
+# shellcheck source=scripts/lib/t3-thread-id.sh
+# shellcheck disable=SC1091
+. "$HIMMEL_ROOT/scripts/lib/t3-thread-id.sh" 2>/dev/null || t3_thread_id_ok() { return 1; }
+writer_session_line_ok() {
+    local LC_ALL=C v
+    case "$1" in "writer-session: "*) v="${1#writer-session: }" ;; *) return 1 ;; esac
+    case "$v" in t3:*) t3_thread_id_ok "${v#t3:}" ;; *) [[ $v =~ ^[A-Za-z0-9-]+$ ]] ;; esac
+}
 
 usage() {
-    echo "usage: review-round.sh start --branch <name> [--head <sha> [--base-sha <sha>]] [--full]   (prints <round>, <round> increment <L>, <round> delta <L> or <round> carried <R>; --full reviews the whole PR and is never classified)" >&2
+    echo "usage: review-round.sh start --branch <name> [--head <sha> [--base-sha <sha>]] [--full]   (prints <round>, <round> increment <L>, <round> delta <L> or <round> carried <R>; --full reviews the whole PR and is never classified; exits 10 REPEAT-STOP when a file or class was flagged at 3 reviewed heads)" >&2
     echo "       review-round.sh defer --branch <name> --head <sha> [--defer-to <ticket>] [--fu-why <code>] [--fu-override <id>]   (includes earlier polish, exits 4 for unresolved earlier findings when no eligible work remains, and propagates clearance after writing)" >&2
-    echo "       review-round.sh promote [--check] --branch <name> --head <sha>   (--check: the same verdict, read only, nothing written)" >&2
-    echo "       review-round.sh judge-go --branch <name> --head <sha> [--open-threads-ok <reason>]   (after the cap: a signed judge GO at <sha> stands in for the review; refused while the PR has an unresolved review thread unless the chief names the override)" >&2
+    echo "       review-round.sh promote [--check] --branch <name> --head <sha> [--review-head <sha>]   (a writing run exits 4 unless the review head, default --head, has a usable critic row and no open Critical or Important; --check: the same per-finding verdict, read only, nothing written)" >&2
+    echo "       review-round.sh judge-go --branch <name> --head <sha> [--open-threads-ok <reason>]   (after the cap: a signed judge GO at <sha> stands in for the review; after a REPEAT-STOP it needs a repeat-ruling: (simplify|cut|defer) <why> line, at any round; refused while the PR has an unresolved review thread unless the chief names the override)" >&2
+    echo "       review-round.sh judge-go --cross-family --pr <n> --branch <name> --head <sha> --verdict <path>   (a validated independent signed T3 judge GO for the exact open PR; zero unresolved review threads required)" >&2
     echo "       review-round.sh evidence --branch <name> --head <sha>   (ledger ok row for a tests-only head after a reviewed head; spends no round)" >&2
     echo "       review-round.sh abort --branch <name> --head <sha>   (give back the round started at <sha> when its panel reviewed nothing)" >&2
     echo "       review-round.sh abort --unanswered --branch <name> --head <sha> [--evidence <slug>:<reason>]...   (give back the round started at <sha> when no external critic answered there and one failed in this round; branch path only)" >&2
@@ -341,8 +346,6 @@ rr_start_outer() {
     fi
 }
 
-# test_path_p <path>: the test-path rule of the scope record.
-# Filename patterns match the basename only: * crosses / in case.
 test_path_p() {
     case "$1" in
         */tests/*|tests/*|*/test/*|test/*|*/__tests__/*) return 0 ;;
@@ -353,9 +356,6 @@ test_path_p() {
     return 1
 }
 
-# plugin_json_path <path>: a marketplace plugin's manifest. plugin_version,
-# semver_gt and version_bump_only sit up here because the trivial-descendant
-# verb below runs before the rest of the file is defined.
 plugin_json_path() {
     case "$1" in
         marketplace/plugins/*/.claude-plugin/plugin.json) ;;
@@ -366,69 +366,23 @@ plugin_json_path() {
     case "$_pj_name" in ''|*/*) return 1 ;; esac
     return 0
 }
-# plugin_version <file>: prints the one "version" value, which must sit alone
-# on its line as plain X.Y.Z; fails on any other shape or a second version key.
-# The key must also be the file's top-level one, not nested.
-# shellcheck disable=SC2016  # JavaScript source is literal here
-plugin_version() {
-    [ "$(awk '/"version"[[:space:]]*:/ { n++ } END { print n + 0 }' "$1")" = "1" ] || return 1
-    _pv_v="$(sed -n -E 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"([0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9})"[[:space:]]*,?[[:space:]]*$/\1/p' "$1")"
-    [ -n "$_pv_v" ] || return 1
-    PV_FILE="$1" PV_WANT="$_pv_v" node -e '
-const fs = require("fs"), e = process.env;
-const o = JSON.parse(fs.readFileSync(e.PV_FILE, "utf8"));
-process.exit(o && typeof o === "object" && !Array.isArray(o) && o.version === e.PV_WANT ? 0 : 1);
-' 2>/dev/null || return 1
-    printf '%s\n' "$_pv_v"
-}
-# semver_gt <a> <b>: a > b for two plain X.Y.Z values.
-semver_gt() {
-    _sg_a="$1"; _sg_b="$2"
-    for _sg_i in 1 2 3; do
-        _sg_x="${_sg_a%%.*}"; _sg_y="${_sg_b%%.*}"
-        _sg_a="${_sg_a#*.}"; _sg_b="${_sg_b#*.}"
-        [ "$((10#$_sg_x))" -gt "$((10#$_sg_y))" ] && return 0
-        [ "$((10#$_sg_x))" -lt "$((10#$_sg_y))" ] && return 1
-    done
-    return 1
-}
-# version_bump_only <from> <to> <path> succeeds when <path> is a plain-file
-# plugin.json in both commits whose only difference is a strictly higher
-# "version" value: the bump plugin-version-bump-required forces on a plugin PR.
-version_bump_only() {
-    _vb_tmp="$(mktemp -d "${TMPDIR:-/tmp}/review-round.XXXXXX")" || return 1  # prim-ok: the same idiom version_only_merge uses; this script does not source prim.sh
-    _vb_ok=1
-    for _vb_side in "$1:old" "$2:new"; do
-        _vb_c="${_vb_side%:*}"; _vb_n="${_vb_side##*:}"
-        if [ "$(git ls-tree "$_vb_c" -- "$3" 2>/dev/null | cut -c1-6)" != "100644" ] \
-            || ! git cat-file blob "$_vb_c:$3" > "$_vb_tmp/$_vb_n" 2>/dev/null \
-            || ! plugin_version "$_vb_tmp/$_vb_n" > "$_vb_tmp/$_vb_n.v" \
-            || ! sed -E 's/^([[:space:]]*"version"[[:space:]]*:[[:space:]]*")[0-9.]*"/\1"/' \
-                "$_vb_tmp/$_vb_n" > "$_vb_tmp/$_vb_n.n"; then
-            _vb_ok=0; break
-        fi
-    done
-    if [ "$_vb_ok" -eq 1 ]; then
-        semver_gt "$(cat "$_vb_tmp/new.v")" "$(cat "$_vb_tmp/old.v")" \
-            && cmp -s "$_vb_tmp/old.n" "$_vb_tmp/new.n" || _vb_ok=0
-    fi
-    rm -rf "$_vb_tmp"
-    [ "$_vb_ok" -eq 1 ]
+_version_lib() {
+    _vl_f="$SCRIPT_DIR/../lib/version-bump-only.sh"
+    [ -f "$_vl_f" ] || { echo "review-round: the version rules library $_vl_f is missing - refusing" >&2; exit 2; }
+    # shellcheck source=scripts/lib/version-bump-only.sh
+    # shellcheck disable=SC1091
+    . "$_vl_f" || exit 2
 }
 
-# trivial_descendant <from> <to> succeeds when <to> is a strict
-# descendant of <from> and <from>..<to> changes only test paths (the
-# judge_scope_record rule, plus a version-only plugin.json bump beside at
-# least one test path) or only comment lines. A judge often reviews a head
-# after such a commit, which never got its own panel round. Also the one
-# classifier chief-kit/write-verdict.sh --bind-reviewed asks, through the
-# `trivial-descendant` verb below, so the writer and the gate cannot disagree.
 trivial_descendant() {
     [ "$1" != "$2" ] || return 1
     git merge-base --is-ancestor "$1" "$2" 2>/dev/null || return 1
+    _td_tree="$(git rev-parse --verify --quiet "$1^{tree}" 2>/dev/null)"
+    if [ -n "$_td_tree" ] && [ "$_td_tree" = "$(git rev-parse --verify --quiet "$2^{tree}" 2>/dev/null)" ] \
+        && _td_merges="$(git rev-list --merges "$1..$2" 2>/dev/null)" && [ -z "$_td_merges" ]; then
+        return 0
+    fi
     tests_only_paths "$1" "$2" && return 0
-    # --tests-only drops the comment branch for the clear-cr-marker
-    # fallback, which clears with no critic review of from..to.
     [ "${_td_tests_only:-0}" -eq 0 ] || return 1
     comment_only_diff "$1" "$2"
 }
@@ -440,7 +394,7 @@ tests_only_paths() {
     _td_tests=0
     while IFS= read -r _td_p; do
         if plugin_json_path "$_td_p"; then
-            # A manifest is never a test path, even under a plugin named tests.
+            _version_lib
             version_bump_only "$1" "$2" "$_td_p" || { _td_ok=0; break; }
         elif test_path_p "$_td_p"; then
             _td_tests=1
@@ -450,36 +404,23 @@ tests_only_paths() {
     done <<EOF
 $_td_paths
 EOF
-    # A hook-forced plugin version bump rides along with tests, never alone.
     [ "$_td_ok" -eq 1 ] && [ "$_td_tests" -eq 1 ]
 }
 
 comment_only_diff() {
-    # Binary edits and mode/create/delete changes carry no +/- text line, so a
-    # text-only scan would miss them: refuse any of them outright.
     _td_bin="$(git diff --no-renames --numstat "$1" "$2" 2>/dev/null | grep -E '^-' || true)"
     [ -z "$_td_bin" ] || return 1
     _td_sum="$(git diff --no-renames --summary "$1" "$2" 2>/dev/null)" || return 1
     [ -z "$_td_sum" ] || return 1
-    # Every added or removed line must be a comment or blank.
     _td_lines="$(git diff --no-renames --no-color -U0 "$1" "$2" 2>/dev/null | sed -n -e '/^+++ /d' -e '/^--- /d' -e '/^[-+]/p')" || return 1
     [ -n "$_td_lines" ] || return 1
     _td_bad="$(printf '%s\n' "$_td_lines" | grep -vE '^[-+][[:space:]]*($|#([[:space:]#]|$)|//)' || true)"
     [ -z "$_td_bad" ] || return 1
-    # Directive words, encoding declarations (coding: / coding=) and C
-    # preprocessor lines change meaning although they start with #.
-    # Build constraints, type/format/lint pragmas and editor modelines too.
     _td_dir="$(printf '%s\n' "$_td_lines" | grep -iE '^[-+][[:space:]]*((#|//).*(shellcheck|disable|noqa|nolint|eslint|pragma|gitleaks|-ok:|coding[:=]|go:|\+build|@ts-|type:|fmt:|isort|pylint|mypy|pyright|yapf|-\*-|vim?:|<reference|sourceMappingURL)|#[[:space:]]*(define|include|undef|ifn?def|if|else|elif|endif|line|error|import)([^[:alnum:]_]|$))' || true)"
     [ -z "$_td_dir" ] || return 1
     return 0
 }
 
-# merge_forward_shape <from> <to> succeeds when <to> merges the
-# captured base into <from> and nothing else: at least one merge, every
-# non-merge commit it brought already on the base, and every merge a plain
-# two-parent merge whose first parent descends from <from> (not on the base)
-# and whose second parent is a point on the base newer than the base point
-# <from> had.
 merge_forward_shape() {
     [ -n "$base_sha" ] || return 1
     [ -n "$(git rev-list --merges "$1..$2" "^$base_sha" 2>/dev/null)" ] || return 1
@@ -500,11 +441,6 @@ EOF
     done
     [ -n "$(git merge-base "$2" "$base_sha" 2>/dev/null)" ]
 }
-# increment_of <R> <H>: L is R, or with a merge of the base in R..H a fixed-identity
-# commit wrapping T, the pinned merge-tree of R with B (the base point H holds),
-# so git diff L H never holds the base's merged content. Sets inc_l, inc_b,
-# inc_t, inc_merge, inc_mt_out, inc_mt_rc, inc_empty and inc_size (empty when
-# unknown); fails when there is no increment. .delta and .free record R, not L.
 increment_of() {
     rr_phase increment
     inc_l="" inc_b="" inc_t="" inc_merge=0 inc_mt_out="" inc_mt_rc=0 inc_empty=0 inc_size=""
@@ -515,10 +451,6 @@ increment_of() {
     fi
     if [ "$inc_merge" -eq 1 ]; then
         inc_b="$(git merge-base "$2" "$base_sha" 2>/dev/null)" && [ -n "$inc_b" ] || return 1
-        # The merge reads no gitattributes (merge drivers, marker sizes): an
-        # empty attribute tree, no global or system file. info/attributes has no
-        # off switch, so with a non-empty one there is no trusted increment base
-        # and no increment: the caller reviews the whole PR or refuses.
         _io_empty="$(git hash-object -t tree /dev/null 2>&1)" || { printf 'review-round: empty tree hash failed: %s\n' "$_io_empty" >&2; return 1; }
         case "$_io_empty" in ''|*[!0-9a-f]*) printf 'review-round: empty tree hash unreadable: %s\n' "$_io_empty" >&2; return 1 ;; esac
         _io_info="$(git rev-parse --git-path info/attributes 2>&1)" || { printf 'review-round: info/attributes path failed: %s\n' "$_io_info" >&2; return 1; }
@@ -551,6 +483,36 @@ increment_of() {
     case "$_io_rc" in 0) inc_empty=1 ;; 1) ;; *) return 1 ;; esac
     _io_num="$(git diff --numstat --no-renames "$inc_l" "$2" 2>/dev/null)" || return 1
     inc_size="$(printf '%s\n' "$_io_num" | awk '$1 == "-" || $2 == "-" { bad = 1 } NF { n += $1 + $2 } END { if (!bad) print n + 0 }')"
+}
+
+growth_excluded_p() {
+    test_path_p "$1" && return 0
+    case "$1" in
+        fixtures/*|*/fixtures/*|testdata/*|*/testdata/*) return 0 ;;
+    esac
+    return 1
+}
+nontest_size() {
+    _ns_mb="$(git merge-base "$1" "$base_sha" 2>/dev/null)" && [ -n "$_ns_mb" ] || return 1
+    _ns_f="$(mktemp -t cr-numstat.XXXXXX)" || return 1
+    if ! git diff -z --numstat --no-renames "$_ns_mb" "$1" >"$_ns_f" 2>/dev/null; then
+        rm -f "$_ns_f"
+        return 1
+    fi
+    _ns_tab="$(printf '\t')"
+    _ns_total=0
+    while IFS= read -r -d '' _ns_rec; do
+        _ns_a="${_ns_rec%%"$_ns_tab"*}"
+        _ns_r="${_ns_rec#*"$_ns_tab"}"
+        _ns_d="${_ns_r%%"$_ns_tab"*}"
+        _ns_p="${_ns_r#*"$_ns_tab"}"
+        [ -n "$_ns_p" ] || continue
+        growth_excluded_p "$_ns_p" && continue
+        case "$_ns_a$_ns_d" in *[!0-9]*) continue ;; esac
+        _ns_total=$((_ns_total + _ns_a + _ns_d))
+    done <"$_ns_f"
+    rm -f "$_ns_f"
+    printf '%s\n' "$_ns_total"
 }
 
 inc_no_markers() {
@@ -606,6 +568,8 @@ EOF
 
 free_cap=5
 free_size_cap=80
+growth_ratio=1.5
+growth_floor=100
 finding_heads() {
     printf '%s\n' "$1"
     { [ -f "$free_state" ] && [ ! -L "$free_state" ]; } || return 0
@@ -652,9 +616,6 @@ $_fx_paths
 EOF
     [ "$_fx_cited" -eq 1 ]
 }
-# increment_class <R> <H>: sets inc_class to carried, tests, comments, merge-resolution, fix or
-# work; a free class needs a non-empty increment of known size at most
-# free_size_cap and fewer than free_cap free rounds (free_count).
 increment_class() {
     if [ "$inc_merge" -eq 1 ] && [ "$inc_empty" -eq 1 ] && inc_no_markers; then
         inc_class=carried
@@ -668,7 +629,7 @@ increment_class() {
     elif comment_only_diff "$inc_l" "$2"; then
         inc_class=comments
     elif [ "$inc_merge" -eq 1 ] && merge_forward_shape "$1" "$2" \
-        && { inc_resolution_only "$2" || version_only_merge "$1" "$inc_b" "$2" "$inc_mt_out" "$inc_mt_rc"; }; then
+        && { inc_resolution_only "$2" || { _version_lib; version_only_merge "$1" "$inc_b" "$2" "$inc_mt_out" "$inc_mt_rc"; }; }; then
         inc_class=merge-resolution
     elif increment_touches_only_open_finding_files "$1" "$2"; then
         inc_class=fix
@@ -685,8 +646,6 @@ verb="${1:-}"
 [ -n "$verb" ] || usage
 shift
 rr_args=("$@")
-# read-only, writes no state, so it needs no --branch: the answer
-# is a pure function of the two commits in cwd's repository.
 if [ "$verb" = "trivial-descendant" ]; then
     _td_tests_only=0
     if [ "${1:-}" = "--tests-only" ]; then _td_tests_only=1; shift; fi
@@ -714,6 +673,9 @@ full_arg=0
 unanswered=0
 evidence_args=()
 apply_arg=0
+cross_family=0
+verdict_arg=""
+review_head_arg=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --check) check_only=1; shift ;;
@@ -721,10 +683,13 @@ while [ $# -gt 0 ]; do
         --unanswered) unanswered=1; shift ;;
         --evidence) [ $# -ge 2 ] && [ -n "$2" ] || usage; evidence_args+=("$2"); shift 2 ;;
         --apply) apply_arg=1; shift ;;
+        --cross-family) cross_family=1; shift ;;
+        --verdict) [ $# -ge 2 ] && [ -n "$2" ] || usage; verdict_arg="$2"; shift 2 ;;
         --open-threads-ok) [ $# -ge 2 ] && [ -n "$2" ] || usage; threads_ok="$2"; shift 2 ;;
         --branch) [ $# -ge 2 ] || usage; branch="$2"; shift 2 ;;
         --pr) [ $# -ge 2 ] || usage; pr="$2"; shift 2 ;;
         --head) [ $# -ge 2 ] || usage; head_sha="$2"; shift 2 ;;
+        --review-head) [ $# -ge 2 ] && [ -n "$2" ] || usage; review_head_arg="$2"; shift 2 ;;
         --base-sha) [ $# -ge 2 ] || usage; base_sha="$2"; shift 2 ;;
         --defer-to) [ $# -ge 2 ] || usage; defer_to="$2"; shift 2 ;;
         --fu-why) [ $# -ge 2 ] || usage; fu_why_arg="$2"; shift 2 ;;
@@ -735,13 +700,16 @@ done
 [ "$unanswered" -eq 0 ] || { [ "$verb" = abort ] && [ -z "$pr" ]; } || usage
 [ "${#evidence_args[@]}" -eq 0 ] || [ "$unanswered" -eq 1 ] || usage
 [ "$apply_arg" -eq 0 ] || [ "$verb" = repair-11815 ] || usage
+[ "$cross_family" -eq 0 ] || [ "$verb" = "judge-go" ] || usage
+[ -z "$verdict_arg" ] || [ "$cross_family" -eq 1 ] || usage
 if [ "$verb" = repair-11815 ]; then
     [ -z "$branch$pr$head_sha$base_sha" ] && [ "$check_only$full_arg" = 00 ] || usage
     branch="$rp_branch"
 fi
-# --pr keys the state on outside-<n>, so it never takes --branch, and only start, check
-# (read only) and abort accept it. Its head is a full sha, and the PR number a plain integer.
-if [ -n "$pr" ]; then
+if [ "$verb" = "judge-go" ] && [ "$cross_family" -eq 1 ]; then
+    [ -n "$pr" ] && [ -n "$branch" ] && [ -n "$verdict_arg" ] && [ "$check_only" -eq 0 ] && [ -z "$threads_ok" ] || usage
+    [[ "$pr" =~ ^[1-9][0-9]{0,8}$ ]] && [[ "$head_sha" =~ ^[0-9a-f]{40}$ ]] || usage
+elif [ -n "$pr" ]; then
     [ -z "$branch" ] && [ "$check_only" -eq 0 ] || usage
     case "$verb" in start|check|abort) ;; *) usage ;; esac
     [[ "$pr" =~ ^[1-9][0-9]{0,8}$ ]] && [[ "$head_sha" =~ ^[0-9a-f]{40}$ ]] || usage
@@ -749,6 +717,7 @@ if [ -n "$pr" ]; then
 fi
 [ -n "$branch" ] || usage
 [ "$check_only" -eq 0 ] || [ "$verb" = "promote" ] || usage
+[ -z "$review_head_arg" ] || [ "$verb" = "promote" ] || usage
 [ -z "$threads_ok" ] || [ "$verb" = "judge-go" ] || usage
 [ "$full_arg" -eq 0 ] || { [ "$verb" = "start" ] && [ -z "$pr" ]; } || usage
 case "$verb" in
@@ -785,33 +754,21 @@ if ! git check-ref-format --branch "$branch" >/dev/null 2>&1; then
     echo "review-round: invalid branch name '$branch'" >&2
     exit 2
 fi
-# Every verb writes shared per-branch state (round counter,
-# ledger amends, marker clearance), and a relative run is auto-allowed from any
-# worker's worktree - so only the branch checked out in cwd may be written. A
-# detached HEAD has no branch and is refused too.
 current_branch="$(git branch --show-current 2>/dev/null)" || current_branch=""
-# promote --check writes nothing, so it may read a branch this directory does not hold.
 if [ "$check_only" -eq 0 ] && [ -z "$pr" ] && [ "$verb" != repair-11815 ] && { [ -z "$current_branch" ] || [ "$current_branch" != "$branch" ]; }; then
     echo "review-round: --branch '$branch' is not the branch checked out in this directory ('${current_branch:-detached HEAD}') - run it from that branch's worktree" >&2
     exit 2
 fi
 
-# --base-sha is caller input and every merge-forward and CI-red
-# measure below trusts it, so it is verified once, here, before any consumer
-# reads it. No local ref names or vouches for the base: the default branch name
-# is read from the remote (gh api repos/{owner}/{repo}) and the remote compare
-# <sha>...<default> must report identical or ahead. The value must be a full
-# 40-hex sha and, once verified, base_sha is reassigned to the resolved commit so
-# no consumer re-resolves the caller string. Offline, no gh, an unreadable
-# answer or any other status refuses EVERY --base-sha round (exit 8, fail closed).
+rr_offline_stop() {
+    echo "review-round: OFFLINE-STOP reason=github-unreachable step=$1 exit=8 recovery='restore the network or gh auth, then re-run the same start command; a base commit GitHub does not have reads the same, so then re-run with a base already on the default branch'" >&2
+}
+
 if [ -n "$base_sha" ]; then
     rr_phase verify-base
     # shellcheck source=scripts/lib/timeout-bin.sh
     # shellcheck disable=SC1091
     . "$HIMMEL_ROOT/scripts/lib/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""
-    # Only a full sha is a stable name: a ref or short sha would be re-resolved
-    # by every consumer below, and a racing update-ref could retarget them after
-    # this check passed.
     case "$base_sha" in
         *[!0-9a-f]*|'')
             echo "review-round: --base-sha '$base_sha' must be exactly 40 lowercase hex chars - refused" >&2
@@ -828,6 +785,7 @@ if [ -n "$base_sha" ]; then
     esac
     if [ -z "$_vb_got" ] || [ -z "$_vb_def" ] || ! git check-ref-format --branch "$_vb_def" >/dev/null 2>&1; then
         echo "review-round: --base-sha '$base_sha' cannot be verified (unresolvable commit or unreadable remote default branch) - refused" >&2
+        [ -z "$_vb_got" ] || rr_offline_stop base-sha-verify
         exit 8
     fi
     _vb_status="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 30} "${_RR_GH[@]}" api "repos/{owner}/{repo}/compare/$_vb_got...$_vb_def" --jq .status 2>/dev/null)" || _vb_status=""
@@ -835,6 +793,7 @@ if [ -n "$base_sha" ]; then
         identical|ahead) base_sha="$_vb_got" ;;
         *)
             echo "review-round: --base-sha $_vb_got is not on the remote $_vb_def history (gh compare says '${_vb_status:-unreadable}') - refused" >&2
+            [ -n "$_vb_status" ] || rr_offline_stop base-sha-verify
             exit 8 ;;
     esac
 fi
@@ -845,23 +804,16 @@ if [ -z "$git_dir" ]; then
     exit 5
 fi
 state="$git_dir/cr-review-rounds/$branch.round"
-# "<from> <to> <trigger>" of the one delta round, once it ran.
 delta_state="$git_dir/cr-review-rounds/$branch.delta"
-# The pid of the caller of the last counted round's start.
 delta_run="$git_dir/cr-review-rounds/$branch.delta.run"
-# "<from> <to> <qid>/<name>", one line per judge-triggered round.
 verdict_state="$git_dir/cr-review-rounds/$branch.verdicts"
-# The head the last counted round ran on (start --head).
 head_state="$git_dir/cr-review-rounds/$branch.head"
-# The last critic-reviewed head start replaced in .head.
 prev_state="$git_dir/cr-review-rounds/$branch.head.prev"
-# "<from> <to> <failing check names>" once the CI-red unlock was used.
 cired_state="$git_dir/cr-review-rounds/$branch.cired"
-# One line: the key of the branch's batch residual, filed by the first early
-# close and reused by every later one. It lives as long as the round count.
 deferred_to_state="$git_dir/cr-review-rounds/$branch.deferred-to"
 free_state="$git_dir/cr-review-rounds/$branch.free"
 scope_state="$git_dir/cr-review-rounds/$branch.scope"
+size0_state="$git_dir/cr-review-rounds/$branch.size0"
 snap_state="$git_dir/cr-review-rounds/$branch.start.bak"
 outage_state="$git_dir/cr-review-rounds/$branch.outage"
 ledger_file="$git_dir/cr-critic-scores.jsonl"
@@ -886,23 +838,23 @@ read_round() {
     return 0
 }
 
-# ledger_query <avail|finding|findfiles|allfixed|row|seen> <full sha> reads only critic-panel
-# rows on this branch at that sha (full or >=7-char prefix); claude,
-# claude-floor and codex-adv rows are the session's own and never count (the
-# clear-cr-marker gate 3b exclusion). "avail" prints "ok" when a critic
-# reviewed the sha. "finding" prints "finding" when a critic finding there
-# still asks for a fix: its verdict after amends is agreed, fixed or unset,
-# and no row ever deferred or disproved it. "row" prints "row"
-# when any critic finding row exists there, whatever its verdict. "seen"
-# prints "seen" when any avail or finding row of any model exists there.
 ledger_query() {
-    LEDGER="$git_dir/cr-critic-scores.jsonl" BRANCH="$branch" MATCH_ANY_BRANCH="${pr:+1}" MODE="$1" FROM="$2" AMEND_AUTH="$SCRIPT_DIR/ledger-amend-auth.js" node -e '
+    _lq_floor=""
+    case "$1" in
+        avail|seen) ;;
+        *)
+            _lq_line="$(bash "$SCRIPT_DIR/single-family.sh" 2>/dev/null)" || _lq_line=""
+            case "$_lq_line" in "mode=declared "*) _lq_floor="${_lq_line##*family=}-floor" ;; esac ;;
+    esac
+    SF_FLOOR="$_lq_floor" LEDGER="$git_dir/cr-critic-scores.jsonl" BRANCH="$branch" MATCH_ANY_BRANCH="${pr:+1}" MODE="$1" FROM="$2" AMEND_AUTH="$SCRIPT_DIR/ledger-amend-auth.js" node -e '
 const fs = require("fs"), e = process.env;
 let lines = [];
 try { lines = fs.readFileSync(e.LEDGER, "utf8").split("\n").filter(Boolean); } catch (err) { process.exit(err.code === "ENOENT" ? 0 : 2); }
 const at = (h) => { h = String(h || "").toLowerCase(); return h.length >= 7 && e.FROM.startsWith(h); };
-const critic = (m) => m !== "claude" && m !== "claude-floor" && m !== "codex-adv";
-let reviewed = false, rowed = false, seen = false;
+const critic = (m) => !["claude", "claude-floor", "gemini-floor", "codex-floor", "codex-adv"].includes(m);
+const findCritic = (m) => critic(m) || (e.SF_FLOOR !== "" && m === e.SF_FLOOR);
+let reviewed = false, rowed = false, seen = false, floorLive = false;
+const notDispatchedSkipReasons = new Set(["same-family-skipped", "standby-skipped", "tier-excluded", "keep-one-skipped"]);
 const verdicts = new Map(), settled = new Set(), files = new Map(), severities = new Map();
 // One finding is id + artifact + perspective, as the defer
 // analysis and clear-cr-marker key it; a bare id merges distinct findings.
@@ -916,15 +868,20 @@ for (const line of require(e.AMEND_AUTH).filterLines(lines)) {
   let o;
   try { o = JSON.parse(line); } catch { continue; }
   if (!o || (e.MATCH_ANY_BRANCH !== "1" && o.branch !== e.BRANCH)) continue;
-  if ((o.kind === "avail" || o.kind === "finding") && at(o.head)) seen = true;
+  if ((o.kind === "avail" || o.kind === "finding") && at(o.head) && !(o.kind === "avail" && o.status === "unavailable" && notDispatchedSkipReasons.has(String(o.reason || "")))) seen = true;
   if (o.kind === "avail" && o.status === "ok" && critic(o.model) && at(o.head)) reviewed = true;
-  if (o.kind === "finding" && critic(o.model) && at(o.head)) { rowed = true; note(keyOf(o), String(o.verdict || "")); files.set(keyOf(o), String(o.file || "")); severities.set(keyOf(o), String(o.severity || "")); }
+  if (o.kind === "avail" && e.SF_FLOOR !== "" && o.model === e.SF_FLOOR && at(o.head)) {
+    if (o.status === "ok") floorLive = true;
+    else if (o.status === "unavailable" && o.reason === "record-failed") floorLive = false;
+  }
+  if (o.kind === "finding" && findCritic(o.model) && at(o.head)) { rowed = true; note(keyOf(o), String(o.verdict || "")); files.set(keyOf(o), String(o.file || "")); severities.set(keyOf(o), String(o.severity || "")); }
   if (o.kind === "amend" && at(o.target_head) && verdicts.has(keyOf(o)) && o.set) {
     if (typeof o.set.verdict === "string") note(keyOf(o), o.set.verdict);
     if (typeof o.set.severity === "string") severities.set(keyOf(o), o.set.severity);
   }
 }
 if (e.MODE === "avail") { if (reviewed) process.stdout.write("ok"); }
+else if (e.MODE === "floorok") { if (floorLive) process.stdout.write("ok"); }
 else if (e.MODE === "row") { if (rowed) process.stdout.write("row"); }
 else if (e.MODE === "seen") { if (seen) process.stdout.write("seen"); }
 else if (e.MODE === "open-blocking") { if ([...verdicts].some(([id, v]) => (v === "" || v === "agreed") && ["crit", "imp"].includes(severities.get(id)))) process.stdout.write("open"); }
@@ -934,8 +891,55 @@ else if ([...verdicts].some(([id, v]) => !settled.has(id) && (v === "" || v === 
 '
 }
 
-# state_sha <file>: the commit a plain start-written state file names as a
-# full sha on its first line, or nothing.
+repeat_keys() {
+    _rk_floor=""
+    _rk_line="$(bash "$SCRIPT_DIR/single-family.sh" 2>/dev/null)" || _rk_line=""
+    case "$_rk_line" in "mode=declared "*) _rk_floor="${_rk_line##*family=}-floor" ;; esac
+    SF_FLOOR="$_rk_floor" LEDGER="$ledger_file" BRANCH="$1" KNOWN="$SCRIPT_DIR/known-findings.json" AMEND_AUTH="$SCRIPT_DIR/ledger-amend-auth.js" node -e '
+const fs = require("fs"), e = process.env;
+let lines = [];
+try { lines = fs.readFileSync(e.LEDGER, "utf8").split("\n").filter(Boolean); } catch (err) { process.exit(err.code === "ENOENT" ? 0 : 2); }
+const rows = [];
+for (const line of require(e.AMEND_AUTH).filterLines(lines)) {
+  try { const o = JSON.parse(line); if (o && (o.branch === e.BRANCH || (o.kind === "amend" && !o.branch))) rows.push(o); } catch {}
+}
+const critic = (m) => !["claude", "claude-floor", "gemini-floor", "codex-floor", "codex-adv"].includes(m) || (e.SF_FLOOR !== "" && m === e.SF_FLOOR);
+const lc = (h) => String(h || "").toLowerCase();
+const reviewed = rows.filter((o) => o.kind === "avail" && o.status === "ok" && critic(o.model) && lc(o.head).length >= 7).map((o) => lc(o.head));
+const reviewedAt = (h) => { h = lc(h); return h.length >= 7 ? reviewed.find((r) => r.startsWith(h) || h.startsWith(r)) : undefined; };
+const keyOf = (o, head) => [lc(head), String(o.finding_id), o.artifact || "diff", o.perspective || "off"].join("\u001f");
+const sets = new Map();
+const amends = rows.filter((o) => o.kind === "amend" && o.set && typeof o.set === "object");
+for (const o of amends.filter((a) => !a.branch).concat(amends.filter((a) => a.branch))) {
+  const k = keyOf(o, o.target_head);
+  sets.set(k, Object.assign({}, sets.get(k) || {}, o.set));
+}
+const blocking = (v) => ["crit", "critical", "imp", "important"].includes(String(v || "").trim().toLowerCase());
+const files = new Map(), classes = new Map();
+const flag = (map, key, head) => { if (!map.has(key)) map.set(key, new Set()); map.get(key).add(head); };
+for (const o of rows) {
+  if (o.kind !== "finding") continue;
+  const head = reviewedAt(o.head);
+  if (!head) continue;
+  const eff = Object.assign({}, o, sets.get(keyOf(o, o.head)) || {});
+  if (eff.pre_existing === true || !(blocking(o.severity) || blocking(eff.severity))) continue;
+  const file = String(o.file || "").trim(), cls = String(eff.class || "").trim();
+  if (file && !/^\(.*\)$/.test(file)) flag(files, file, head);
+  if (cls && cls !== "unattributed" && !cls.startsWith("new:")) flag(classes, cls, head);
+}
+const out = [];
+const emit = (kind, map, keep) => {
+  for (const [key, heads] of map) if (heads.size >= 3 && keep(key)) out.push(kind + ":" + key + " " + [...heads].join(","));
+};
+emit("file", files, () => true);
+if ([...classes.values()].some((h) => h.size >= 3)) {
+  const known = new Set(JSON.parse(fs.readFileSync(e.KNOWN, "utf8")).classes.map((c) => c.id));
+  emit("class", classes, (id) => known.has(id));
+}
+process.stdout.write(out.join("\n"));
+'
+}
+
 state_sha() {
     { [ -f "$1" ] && [ ! -L "$1" ]; } || return 1
     _ss="$(sed -n '1p' "$1")" || return 1
@@ -944,12 +948,6 @@ state_sha() {
     git rev-parse --verify --quiet "$_ss^{commit}" 2>/dev/null
 }
 
-# reviewed_head prints the newest critic-reviewed head start persisted: .head
-# when a critic reviewed it; else, when the round on .head reviewed nothing
-# (aborted, or no critic answered), the reviewed head that round's delta
-# scoped from, else the last reviewed head start replaced (.head.prev). Only
-# start-written records name a candidate, never a ledger row the session could
-# append itself, and a missing .head stays fail-closed.
 reviewed_head() {
     rr_phase reviewed-head
     _rh_head="$(state_sha "$head_state")" || return 1
@@ -965,7 +963,7 @@ reviewed_head() {
 anchor_of() {
     _ao_head="$1" _ao_delta="$2" _ao_prev="$3"
     [ -n "$_ao_head" ] || return 1
-    if [ "$(ledger_query avail "$_ao_head")" = "ok" ]; then
+    if head_reviewed "$_ao_head"; then
         printf '%s\n' "$_ao_head"
         return 0
     fi
@@ -975,17 +973,24 @@ $_ao_delta
 EOF
     if [ -n "$_ao_from" ] && [ "$_ao_to" = "$_ao_head" ] \
         && _ao_from="$(git rev-parse --verify --quiet "$_ao_from^{commit}")" \
-        && [ "$(ledger_query avail "$_ao_from")" = "ok" ]; then
+        && head_reviewed "$_ao_from"; then
         printf '%s\n' "$_ao_from"
         return 0
     fi
     [ -n "$_ao_prev" ] || return 1
-    [ "$(ledger_query avail "$_ao_prev")" = "ok" ] || return 1
+    head_reviewed "$_ao_prev" || return 1
     printf '%s\n' "$_ao_prev"
 }
 
-# counter_lock takes the review-counter lock start and abort write under and
-# sets lock_owner; on failure it says why and returns 5.
+head_reviewed() {
+    [ "$(ledger_query avail "$1")" = "ok" ] && return 0
+    _hr_line="$(bash "$SCRIPT_DIR/single-family.sh" 2>/dev/null)" || return 1
+    _hr_mode="${_hr_line#mode=}"; _hr_mode="${_hr_mode%% *}"
+    [ "$_hr_mode" = declared ] || return 1
+    bash "$SCRIPT_DIR/floor-provenance.sh" --git-dir "$git_dir" --head "$1" --family "${_hr_line##*family=}" >/dev/null 2>&1 || return 1
+    [ "$(ledger_query floorok "$1")" = "ok" ]
+}
+
 counter_lock() {
     lock_lib="$HIMMEL_ROOT/scripts/lib/shared-branch-lock.sh"
     if [ ! -f "$lock_lib" ]; then
@@ -1002,9 +1007,6 @@ counter_lock() {
     fi
     lock_owner=$(SHARED_BRANCH_LOCK_NS=himmel-cr-review-round \
         bash "$lock_lib" status "." "$branch" 2>/dev/null || true)
-    # lock_owner is a single small JSON status line (well under the pipe
-    # buffer), so printf's write completes atomically before grep could
-    # exit early and SIGPIPE it.
     if ! printf '%s' "$lock_owner" | grep -q '^{"pid":'; then  # pipefail-ok: bounded small input, see comment above
         echo "review-round: counter lock holder state for $branch is missing or unreadable — refusing" >&2
         return 5
@@ -1012,7 +1014,7 @@ counter_lock() {
     return 0
 }
 
-snap_list=(round "$state" free "$free_state" scope "$scope_state" head "$head_state" prev "$prev_state" delta "$delta_state" cired "$cired_state" verdicts "$verdict_state")
+snap_list=(round "$state" free "$free_state" scope "$scope_state" head "$head_state" prev "$prev_state" delta "$delta_state" cired "$cired_state" verdicts "$verdict_state" size0 "$size0_state")
 snap_node() {
     node -e '
 const fs = require("fs"), crypto = require("crypto");
@@ -1188,9 +1190,10 @@ try { buf = fs.readFileSync(e.LEDGER); } catch (err) { if (err.code !== "ENOENT"
 try { lines = fs.readFileSync(e.OUTAGE, "utf8").split("\n").filter(Boolean).map((l) => l.split(" ")); } catch (err) { if (err.code !== "ENOENT") process.exit(2); }
 const L0 = buf.length, K = Number(e.K);
 const FAIL = new Set(["timeout", "quota-5h", "quota-long", "rate-limit", "auth", "http-4xx", "http-5xx", "upstream-error",
-  "hermes-gateway-down", "empty-response", "malformed-output", "panel-deadline", "record-failed"]);
+  "hermes-gateway-down", "empty-response", "malformed-output", "panel-deadline", "record-failed",
+  "codex-dispatch-refused"]);
 const failing = (r) => FAIL.has(r) || /^generic-rc-[0-9]+$/.test(r);
-const critic = (m) => !["claude", "claude-floor", "codex-adv", "critic-panel"].includes(m);
+const critic = (m) => !["claude", "claude-floor", "gemini-floor", "codex-floor", "codex-adv", "critic-panel"].includes(m);
 const isAnswer = (o) => critic(o.model) && ((o.kind === "avail" && o.status === "ok") || o.kind === "finding");
 const head = String(e.HEAD_).toLowerCase();
 const at = (h) => { h = String(h || "").toLowerCase(); return h.length >= 7 && head.startsWith(h); };
@@ -1299,61 +1302,6 @@ charged_refuse() {
     return 0
 }
 
-# plugin-version-bump-required makes a plugin PR bump its
-# plugin.json version inside its merge of the base, so that merge never equals
-# a clean merge tree. version_only_merge <ours> <theirs> <new> <mt-out> <mt-rc> succeeds only
-# when every path where <new>'s tree differs from the merge of <ours> and
-# <theirs>, and every path that merge conflicts on, is a
-# marketplace/plugins/<p>/.claude-plugin/plugin.json whose "version" in <new>
-# is strictly above the version in both <ours> and <theirs>, and whose other
-# bytes are exactly the clean three-way merge once the version values are set
-# aside. Anything else fails, so the caller keeps refusing it.
-version_only_merge() {
-    _vo_out="$4" _vo_rc="$5"
-    [ "$_vo_rc" -eq 0 ] || [ "$_vo_rc" -eq 1 ] || return 1
-    _vo_tree="$(printf '%s\n' "$_vo_out" | sed -n '1p')"
-    _vo_new_tree="$(git rev-parse --verify --quiet "$3^{tree}" 2>/dev/null)" || return 1
-    _vo_changed="$(git diff-tree -r --name-only --no-renames "$_vo_tree" "$_vo_new_tree" 2>/dev/null)" || return 1
-    _vo_paths="$( { printf '%s\n' "$_vo_out" | sed '1d'; printf '%s\n' "$_vo_changed"; } | sed '/^$/d' | sort -u)"
-    [ -n "$_vo_paths" ] || return 1
-    _vo_mb="$(git merge-base --all "$1" "$2" 2>/dev/null)" || return 1
-    case "$_vo_mb" in ''|*"
-"*) return 1 ;; esac
-    _vo_tmp="$(mktemp -d "${TMPDIR:-/tmp}/review-round.XXXXXX")" || return 1  # prim-ok: test-pr-check-rounds and test-panel-first-pass run fixture copies of this script with no scripts/lib
-    _vo_ok=0
-    while IFS= read -r _vo_p; do
-        _vo_ok=1
-        plugin_json_path "$_vo_p" || { _vo_ok=0; break; }
-        for _vo_side in "$_vo_mb:base" "$1:ours" "$2:theirs" "$3:new"; do
-            _vo_c="${_vo_side%:*}"
-            if [ "${_vo_side##*:}" != base ] \
-                && [ "$(git ls-tree "$_vo_c" -- "$_vo_p" 2>/dev/null | cut -c1-6)" != "100644" ]; then
-                _vo_ok=0; break
-            fi
-            git cat-file blob "$_vo_c:$_vo_p" > "$_vo_tmp/${_vo_side##*:}" 2>/dev/null || { _vo_ok=0; break; }
-            plugin_version "$_vo_tmp/${_vo_side##*:}" > "$_vo_tmp/${_vo_side##*:}.v" || { _vo_ok=0; break; }
-            sed -E 's/^([[:space:]]*"version"[[:space:]]*:[[:space:]]*")[0-9.]*"/\1"/' \
-                "$_vo_tmp/${_vo_side##*:}" > "$_vo_tmp/${_vo_side##*:}.n" || { _vo_ok=0; break; }
-        done
-        [ "$_vo_ok" -eq 1 ] || break
-        _vo_vn="$(cat "$_vo_tmp/new.v")"
-        if ! semver_gt "$_vo_vn" "$(cat "$_vo_tmp/ours.v")" \
-            || ! semver_gt "$_vo_vn" "$(cat "$_vo_tmp/theirs.v")" \
-            || ! git merge-file -p "$_vo_tmp/ours.n" "$_vo_tmp/base.n" "$_vo_tmp/theirs.n" > "$_vo_tmp/merged.n" 2>/dev/null \
-            || ! cmp -s "$_vo_tmp/merged.n" "$_vo_tmp/new.n"; then
-            _vo_ok=0; break
-        fi
-    done <<EOF
-$_vo_paths
-EOF
-    rm -rf "$_vo_tmp"
-    [ "$_vo_ok" -eq 1 ]
-}
-
-# A branch is one PR. Its consumed qids plus the candidate
-# qid are its verdict history, not every other PR in the verdict scope.
-# Legacy classless records contribute no classes. A decision in the current
-# candidate evidence is the explicit way out of a repeated-class stop.
 # shellcheck disable=SC2016  # JavaScript template fields are literal here
 judge_class_check() {
     VERDICT_DIR="$5" HISTORY="$verdict_state" CANDIDATE="$1" WANT="$2" SIGNED="$3" ALT="${4:-}" NEW="${6:-}" node -e '
@@ -1364,6 +1312,12 @@ const fs = require("fs"), path = require("path"), cp = require("child_process"),
 const signed = new Set((e.SIGNED || "").split(" ").filter(Boolean));
 const allowed = new Set(["option-parsing", "cwd-indirection", "shell-parsing", "tool-defaults", "reader-allowlist", "other"]);
 const seg = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+const writerOk = (line) => {
+  const m = /^writer-session: (t3:)?([^]*)$/.exec(line || "");
+  if (!m) return false;
+  if (!m[1]) return /^[A-Za-z0-9-]+$/.test(m[2]);
+  return m[2].length <= 256 && !/\.\.|%2[ef]|%5c|%00/i.test(m[2]) && /^[A-Za-z0-9](?:[A-Za-z0-9._:-]|%[0-9A-Fa-f]{2})*$/.test(m[2]);
+};
 const candidates = e.CANDIDATE.split(" ").map(r => r.split("/")[0]);
 const records = (qid) => {
   const dir = path.join(e.VERDICT_DIR, qid);
@@ -1376,7 +1330,7 @@ const records = (qid) => {
     const lines = bytes.toString("utf8").split("\n");
     const isSigned = signed.has(`${qid}/${name}:${crypto.createHash("sha256").update(bytes).digest("hex")}`);
     if (!seg.test(name) || lines[0] !== `# VERDICT ${qid} - ${name}` || lines[1] || lines[4] || lines[6]
-        || !/^writer-session: [A-Za-z0-9-]+$/.test(lines[2])
+        || !writerOk(lines[2])
         || !/^written-at: \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(lines[3]) || lines[5] !== "## Verdict") throw Error("invalid history record " + file);
     const verdict = /^\*\*(GO|NO-GO)\*\* for head `([0-9a-f]{40})`\.?$/.exec(lines[7]);
     if (!verdict) throw Error("invalid history verdict " + file);
@@ -1409,6 +1363,7 @@ try {
   for (const line of history.split("\n").filter(Boolean)) {
     const [head, , record] = line.split(" ");
     if (!record || !/^[0-9a-f]{40}$/.test(head)) throw Error("invalid consumed verdict history");
+    if (record.startsWith("round-grant/")) continue;
     if (head !== e.WANT) prior.push(...records(record.split("/")[0]).filter(r => r.nogo && r.head === head));
   }
   for (const r of candidateRecords) {
@@ -1434,20 +1389,6 @@ try {
 '
 }
 
-# record_binds <l9> <l10> <l11> [prepr] - shared with the scope
-# path. A record binds to this branch's PR: its `pr:` line (line 10,
-# write-verdict.sh's fixed place) must name the PR gh resolves for the branch,
-# and a `branch:` line (line 11, optional) must name the branch. No pr: line, or
-# no resolvable PR, binds nothing. The binding only picks which records BUY the
-# round: every NO-GO for the head still feeds the class veto, and an
-# unresolvable PR (pr_want="-") refuses (exit 8) in the caller. The PR is
-# resolved by --head, never `gh pr view <branch>` (a branch named 42 would
-# resolve to PR 42), and bounded: this runs under the counter lock. pr_want
-# caches it for the calling subshell, which must set it to "" first.
-# With a fourth argument `prepr` (judge-go only) a record with no pr: line whose
-# line 10 is `branch: <this branch>` also binds, but only while gh answers that
-# the branch has no open PR (pr_none=1); a failed lookup or an open PR refuses
-# it, so it never stands in for a PR-bound record.
 record_binds() {
     [ -z "$1" ] || return 1
     _rb_branch_form=0
@@ -1484,13 +1425,6 @@ record_binds() {
     [ "${2#pr: }" = "$pr_want" ]
 }
 
-# pr_repo_nwo prints the owner/name of the origin remote of the current
-# directory, taken as the repo the branch's PR lives in, when that is not the
-# harness's own repo (HIMMEL_ROOT's origin), so go_verdict_scope reads an
-# adopter's bucket (write-verdict.sh --repo writes it). gh does not always
-# resolve the PR against origin (a gh default repo, an upstream remote); this
-# does not follow it. Prints nothing for the harness's own repo or an origin it
-# cannot read as owner/name: that is today's one-argument scope.
 pr_repo_nwo() {
     local LC_ALL=C pr_nwo own_nwo
     pr_nwo="$(_origin_nwo .)" && [ -n "$pr_nwo" ] || return 0
@@ -1520,11 +1454,11 @@ for (const q of top) {
   if (q.startsWith(".")) continue;
   const qdir = path.join(e.VS_DIR, q);
   let names;
+  const plain = seg.test(q);
   try {
     if (!fs.statSync(qdir).isDirectory()) continue;
     names = fs.readdirSync(qdir);
-  } catch (_) { continue; }
-  const plain = seg.test(q);
+  } catch (_) { if (plain) out.push("S " + q); continue; }
   let named = false;
   for (const n of names) {
     if (n.startsWith(".") || !n.endsWith(".md")) continue;
@@ -1535,7 +1469,7 @@ for (const q of top) {
       buf = fs.readFileSync(f);
     } catch (_) { named = true; continue; }
     if (buf.length === 0 || buf.includes(0)) { named = true; continue; }
-    if (buf.includes(want)) named = true;
+    if (buf.includes(want) || (buf.includes(13) && buf.toString("latin1").replace(/\r/g, "").includes(e.VS_WANT))) named = true;
     if (e.VS_MODE === "nogo" && plain) {
       const l8 = buf.toString("latin1").split("\n")[7];
       const m = l8 === undefined ? null : nogo.exec(l8.replace(/\r/g, ""));
@@ -1549,6 +1483,12 @@ for (const h of heads) out.push("H " + h);
 if (probe) out.push("P " + probe);
 if (out.length) process.stdout.write(out.join("\n") + "\n");
 '
+}
+
+verdict_skip() {
+    case "$1" in [ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789]*) ;; *) return 1 ;; esac
+    case "$1" in *[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-]*) return 1 ;; esac
+    case " $2 " in *" $1 "*) return 1 ;; esac
 }
 
 verdict_sel_read() {
@@ -1586,12 +1526,6 @@ $2
 EOF
 }
 
-# Print space-separated "<qid>/<name>" records ruling NO-GO for
-# head $1 (one per qid), in chief-kit/write-verdict.sh format, under this repo's
-# verdict scope; rc 1 when there is none. A qid counts only when every record
-# in it parses, so a hand-written or edited file disqualifies its qid.
-# A consumed qid buys no other round. A qid
-# consumed on this branch still contributes current-head class vetoes.
 # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
 judge_nogo_record() (
     rr_phase judge-nogo
@@ -1600,7 +1534,6 @@ judge_nogo_record() (
     # shellcheck source=scripts/lib/handover-path.sh
     # shellcheck disable=SC1091
     . "$lib/handover-path.sh" 2>/dev/null || exit 1
-    # Not followed: its function locals (head_sha) read as subshell writes (SC2031).
     # shellcheck source=/dev/null
     # shellcheck disable=SC1091
     . "$lib/go-gate.sh" 2>/dev/null || exit 1
@@ -1643,7 +1576,6 @@ judge_nogo_record() (
         exit 8
     fi
     pr_want=""
-    re_session='^writer-session: [A-Za-z0-9-]+$'
     re_written='^written-at: [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'
     hits="" check_hits="" signed="" alt="" go_signed="" go_pend=""
     go_tab="$(printf '\t')"
@@ -1652,17 +1584,7 @@ judge_nogo_record() (
         qid="${qdir##*/}"
         if [ ! -d "$qdir" ] || [ -L "$qdir" ]; then continue; fi
         case "$qid" in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*) continue ;; esac
-        case "$qid" in
-            [ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789]*)
-                case "$qid" in
-                    *[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-]*) ;;
-                    *) case " $sel " in *" $qid "*) ;; *) continue ;; esac ;;
-                esac ;;
-        esac
-        # A qid consumed on any branch buys no other round, so
-        # two branches sharing a last reviewed head cannot each spend it.
-        # A scan that fails (rc 2) refuses the record - only rc 1
-        # means "not consumed".
+        if verdict_skip "$qid" "$sel"; then continue; fi
         consumed=0 bound=""
         if [ -d "$git_dir/cr-review-rounds" ]; then
             scan=0
@@ -1674,7 +1596,6 @@ judge_nogo_record() (
                     local_scan=0
                     grep -qsF " $qid/" "$verdict_state" 2>/dev/null || local_scan=$?
                 fi
-                # intentional: class history is scoped to this branch's consumed qids plus current candidates; a qid consumed elsewhere and absent from verdict_state is skipped
                 [ "$local_scan" -ne 1 ] || continue
                 if [ "$local_scan" -ne 0 ]; then
                     echo "review-round: cannot read $verdict_state for class history - delta round refused" >&2
@@ -1691,9 +1612,6 @@ judge_nogo_record() (
             if [ -L "$f" ] || [ ! -f "$f" ]; then bad=1; break; fi
             name="${f##*/}"; name="${name%.md}"
             case "$name" in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*) bad=1; break ;; esac
-            # One read; the mac and every field come from this copy.
-            # A record that cannot be read whole may be a NO-GO: its qid stays in
-            # the class history (the class check then fails closed on it).
             if ! go_verdict_snapshot "$f"; then snapfail=1; bad=1; break; fi
             snap=$GO_VERDICT_SNAP
             l1="" l2="" l3="" l4="" l5="" l6="" l7="" l8="" l9="" l10="" l11=""
@@ -1703,24 +1621,17 @@ judge_nogo_record() (
 $snap
 EOF_SNAP
             if [ "$l1" != "# VERDICT $qid - $name" ] || [ -n "$l2$l5$l7" ] || [ "$l6" != "## Verdict" ] \
-                || ! [[ $l3 =~ $re_session ]] || ! [[ $l4 =~ $re_written ]]; then
+                || ! writer_session_line_ok "$l3" || ! [[ $l4 =~ $re_written ]]; then
                 bad=1; break
             fi
             word="$(printf '%s\n' "$l8" | sed -nE 's/^\*\*(GO|NO-GO)\*\* for head `([0-9a-f]{40})`\.?$/\1 \2/p')"
             [ -n "$word" ] || { bad=1; break; }
-            # A record buys a round only when write-verdict.sh signed
-            # it; one hand-written or edited withholds the round from its qid, but
-            # its NO-GO still feeds the class veto (a NO-GO only narrows).
             mac_ok=0
             if go_verdict_mac_ok_text "$snap" "$scope" "$qid" "$name"; then mac_ok=1; else macbad=1; fi
-            # A NO-GO on a test- or comment-only descendant of the
-            # reviewed head is bound to it; the judged head joins the class check.
             judged=""
             case "$word" in
                 "NO-GO "[0-9a-f]*)
                     judged="${word#NO-GO }"
-                    # The delta's own new head never binds: a NO-GO there is
-                    # a finding on the head under review, not on the reviewed one.
                     if [ "$judged" != "$want" ] && [ "$judged" != "${2:-}" ] && trivial_descendant "$want" "$judged"; then
                         case " $alt " in *" $judged "*) ;; *) alt="${alt:+$alt }$judged" ;; esac
                     else
@@ -1729,8 +1640,6 @@ EOF_SNAP
             esac
             if [ "$word" = "NO-GO $want" ] || { [ -n "$judged" ] && [ "$word" = "NO-GO $judged" ]; }; then
                 [ -n "$hit" ] || hit="$qid/$name"
-                # A layer-decision is honoured only from a signed record bound to
-                # this branch's PR; one written for another PR does not lift the stop.
                 if record_binds "$l9" "$l10" "$l11"; then
                     [ -n "$bound" ] || bound="$qid/$name"
                     if [ "$mac_ok" -eq 1 ]; then
@@ -1776,7 +1685,7 @@ EOF_GO
             done <<EOF_GS
 $go_vs
 EOF_GS
-            if go_hn="$(head_nogo_scan "$dir" "$2" "$go_sel")"; then
+            if go_hn="$(head_nogo_scan "$dir" "$2" "$go_sel" "$scope")"; then
                 case "$go_hn" in
                     "unreadable "*) echo "review-round: ${go_hn#unreadable } cannot be read whole - a GO layer-decision at $2 is not honoured" >&2 ;;
                     *) echo "review-round: ${go_hn#nogo } rules NO-GO for $2 - a GO layer-decision there is not honoured" >&2 ;;
@@ -1794,18 +1703,89 @@ EOF_GS
     printf '%s\n' "$hits"
 )
 
+round_grant_record() (
+    rr_phase round-grant
+    g_from="$1" g_to="$2"
+    lib="$HIMMEL_ROOT/scripts/lib"
+    # shellcheck source=scripts/lib/handover-path.sh
+    # shellcheck disable=SC1091
+    . "$lib/handover-path.sh" 2>/dev/null || exit 1
+    # shellcheck source=/dev/null
+    # shellcheck disable=SC1091
+    . "$lib/go-gate.sh" 2>/dev/null || exit 1
+    g_root="$(go_resolve_root "$HIMMEL_ROOT")" && [ -n "$g_root" ] || exit 1
+    g_scope="$(go_verdict_scope "$HIMMEL_ROOT" "$(pr_repo_nwo)")" && [ -n "$g_scope" ] || exit 1
+    g_dir="$g_root/${g_scope%%/*}/${g_scope#*/}/round-grants"
+    [ -d "$g_dir" ] && [ ! -L "$g_dir" ] || exit 1
+    g_re_written='^written-at: [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'
+    g_re_pr='^pr: [1-9][0-9]*$'
+    g_re_reason='^reason: [^[:space:]]'
+    g_re_mac='^mac: [0-9a-f]{64}$'
+    for g_f in "$g_dir"/*-"${g_from:0:12}"-"${g_to:0:12}".md; do
+        [ -f "$g_f" ] && [ ! -L "$g_f" ] || continue
+        g_name="${g_f##*/}"; g_name="${g_name%.md}"
+        case "$g_name" in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*) continue ;; esac
+        go_verdict_snapshot "$g_f" || continue
+        g_snap=$GO_VERDICT_SNAP
+        g1="" g2="" g3="" g4="" g5="" g6="" g7="" g8="" g9=""
+        { IFS= read -r g1; IFS= read -r g2; IFS= read -r g3; IFS= read -r g4
+          IFS= read -r g5; IFS= read -r g6; IFS= read -r g7; IFS= read -r g8
+          IFS= read -r g9; } <<EOF_GRANT 2>/dev/null
+$g_snap
+EOF_GRANT
+        [ "$g1" = "# ROUND-GRANT $g_name" ] && writer_session_line_ok "$g2" && [[ $g3 =~ $g_re_written ]] \
+            && [[ $g4 =~ $g_re_pr ]] && [ "$g5" = "branch: $branch" ] \
+            && [ "$g6" = "from: $g_from" ] && [ "$g7" = "to: $g_to" ] \
+            && [[ $g8 =~ $g_re_reason ]] && [[ $g9 =~ $g_re_mac ]] || continue
+        g_hash="$(printf '%s' "$g_snap" | sed '$d' | _go_sha256)" || continue
+        g_want="$(go_msg_mac himmel-round-grant-v1 "$g_scope|$g_name|$g_hash")" || continue
+        [ "${g9#mac: }" = "$g_want" ] || { echo "review-round: round grant $g_name has a bad signature - ignored" >&2; continue; }
+        if [ -e "$verdict_state" ] || [ -L "$verdict_state" ]; then
+            g_scan=0
+            grep -qsF " round-grant/$g_name" "$verdict_state" 2>/dev/null || g_scan=$?
+            [ "$g_scan" -eq 1 ] || continue
+        fi
+        printf 'round-grant/%s\n' "$g_name"
+        exit 0
+    done
+    exit 1
+)
+
+nogo_superseded_by_go() {
+    local dir="$1" want="$2" scope="$3" nf="$4" sel="$5" rel nq nn npr gd gq nr gf gn sset out
+    NSG_SET="" NSG_GO=""
+    rel="${nf#"$dir"/}"; nq="${rel%%/*}"; nn="${rel#*/}"; nn="${nn%.md}"
+    go_verdict_snapshot "$nf" || return 1
+    npr="$(printf '%s\n' "${GO_VERDICT_SNAP//$'\r'/}" | go_header_lines /dev/stdin | sed -nE 's/^pr: ([1-9][0-9]*)$/\1/p' | head -n 1)"
+    [ -n "$npr" ] || return 1
+    for gd in "$dir"/*/; do
+        gq="${gd%/}"; gq="${gq##*/}"
+        case "$gq" in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*|go-pr-*|lane-pr*) continue ;; esac
+        [ ! -L "${gd%/}" ] || continue
+        if verdict_skip "$gq" "$sel"; then continue; fi
+        nr="$(go_newest_real_go "${gd%/}" "$want" "$scope" "$npr")" || continue
+        [ -n "$nr" ] && [ "${nr##* }" = single ] || continue
+        gf="${nr#* }"; gf="${gf% *}"
+        go_verdict_snapshot "$gf" || continue
+        sset="$(go_supersede_from_snap "$GO_VERDICT_SNAP" "$gf")" || continue
+        [ -n "$sset" ] || continue
+        gn="${gf##*/}"; gn="${gn%.md}"
+        out="$(go_nogo_after "$dir" "$npr" "$PWD" "$want" "$sset" "$scope")" || continue
+        case $'\n'"$out" in
+            *$'\n'"superseded $nq $nn $want "*)
+                NSG_SET="$sset" NSG_GO="$gq/$gn"
+                return 0 ;;
+        esac
+    done
+    return 1
+}
+
 head_nogo_scan() {
-    local dir="$1" want="$2" sel="$3" nf qid nl8
+    local dir="$1" want="$2" sel="$3" scope="${4:-}" nf qid nl8
     for nf in "$dir"/*/*.md; do
         if [ ! -f "$nf" ] || [ -L "$nf" ]; then continue; fi
         qid="${nf#"$dir"/}"; qid="${qid%%/*}"
-        case "$qid" in
-            [ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789]*)
-                case "$qid" in
-                    *[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-]*) ;;
-                    *) case " $sel " in *" $qid "*) ;; *) continue ;; esac ;;
-                esac ;;
-        esac
+        if verdict_skip "$qid" "$sel"; then continue; fi
         if ! go_verdict_snapshot "$nf"; then
             printf 'unreadable %s\n' "${nf#"$dir"/}"
             return 0
@@ -1813,6 +1793,7 @@ head_nogo_scan() {
         nl8=$(printf '%s' "$GO_VERDICT_SNAP" | sed -n '8p' | tr -d '\r')
         case "$nl8" in
             "**NO-GO** for head \`$want\`"|"**NO-GO** for head \`$want\`.")
+                if [ -n "$scope" ] && nogo_superseded_by_go "$dir" "$want" "$scope" "$nf" "$sel"; then continue; fi
                 printf 'nogo %s\n' "${nf#"$dir"/}"
                 return 0 ;;
         esac
@@ -1820,13 +1801,6 @@ head_nogo_scan() {
     return 1
 }
 
-# Print "<qid>/<name> <scope>" for a judge GO on head $2 (the
-# delta's new head) written by chief-kit/write-verdict.sh, whose evidence
-# carries exactly one `delta-scope: test-only|lint-only` and one
-# `delta-from: $1` line; rc 1 when there is none, rc 8 when a record is
-# refused. A test-only record also needs every changed path to be a test path,
-# checked here and not taken from the record. A qid already consumed on any
-# branch is skipped, so one record buys one round.
 # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
 judge_scope_record() (
     rr_phase judge-scope
@@ -1846,7 +1820,6 @@ judge_scope_record() (
         dir="$dir/$seg"
         [ -d "$dir" ] && [ ! -L "$dir" ] || exit 1
     done
-    re_session='^writer-session: [A-Za-z0-9-]+$'
     re_written='^written-at: [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'
     pr_want=""
     vs_out="$(verdict_select "$dir" "$want" scope)"; vs_rc=$?
@@ -1867,10 +1840,7 @@ judge_scope_record() (
         echo "review-round: $vs_probe cannot be read whole (unreadable, empty or NUL) - the scope round is refused" >&2
         exit 8
     fi
-    # Any NO-GO for the new head, in any qid (consumed or not, signed
-    # or not - a NO-GO only narrows), blocks the scope round: a GO beside it is
-    # not the judges' last word.
-    if hn_out="$(head_nogo_scan "$dir" "$want" "$sel")"; then
+    if hn_out="$(head_nogo_scan "$dir" "$want" "$sel" "$scope")"; then
         case "$hn_out" in
             "unreadable "*) echo "review-round: ${hn_out#unreadable } cannot be read whole (unreadable, empty or NUL) - the scope round is refused" >&2 ;;
             *) echo "review-round: ${hn_out#nogo } rules NO-GO for $want - the scope round is refused" >&2 ;;
@@ -1882,13 +1852,7 @@ judge_scope_record() (
         qid="${qdir##*/}"
         if [ ! -d "$qdir" ] || [ -L "$qdir" ]; then continue; fi
         case "$qid" in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*) continue ;; esac
-        case "$qid" in
-            [ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789]*)
-                case "$qid" in
-                    *[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-]*) ;;
-                    *) case " $sel " in *" $qid "*) ;; *) continue ;; esac ;;
-                esac ;;
-        esac
+        if verdict_skip "$qid" "$sel"; then continue; fi
         if [ -d "$git_dir/cr-review-rounds" ]; then
             scan=0
             grep -rqsF --include='*.verdicts' " $qid/" "$git_dir/cr-review-rounds" 2>/dev/null || scan=$?
@@ -1904,7 +1868,6 @@ judge_scope_record() (
             if [ -L "$f" ] || [ ! -f "$f" ]; then bad=1; break; fi
             name="${f##*/}"; name="${name%.md}"
             case "$name" in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*) bad=1; break ;; esac
-            # One read; the mac and every field come from this copy.
             if ! go_verdict_snapshot "$f"; then
                 echo "review-round: ${f#"$dir"/} cannot be read whole (unreadable, empty or NUL) - the scope round is refused" >&2
                 exit 8
@@ -1917,22 +1880,17 @@ judge_scope_record() (
 $snap
 EOF_SNAP
             if [ "$l1" != "# VERDICT $qid - $name" ] || [ -n "$l2$l5$l7" ] || [ "$l6" != "## Verdict" ] \
-                || ! [[ $l3 =~ $re_session ]] || ! [[ $l4 =~ $re_written ]]; then
+                || ! writer_session_line_ok "$l3" || ! [[ $l4 =~ $re_written ]]; then
                 bad=1; break
             fi
             word="$(printf '%s\n' "$l8" | sed -nE 's/^\*\*(GO|NO-GO)\*\* for head `([0-9a-f]{40})`\.?$/\1 \2/p')"
             [ -n "$word" ] || { bad=1; break; }
-            # The same bytes the GO is judged on also veto, so a
-            # NO-GO that lands after the veto scan above still blocks the round.
             if [ "$word" = "NO-GO $want" ]; then
                 echo "review-round: ${f#"$dir"/} rules NO-GO for $want - the scope round is refused" >&2
                 exit 8
             fi
-            # Signed by write-verdict.sh, or the qid is disqualified.
             go_verdict_mac_ok_text "$snap" "$scope" "$qid" "$name" || { bad=1; break; }
             if [ -n "$hit" ] || [ "$word" != "GO $want" ]; then continue; fi
-            # The record names this branch's PR (and branch, when it
-            # carries one); a record for another PR or branch is refused.
             if ! record_binds "" "$l10" "$l11"; then
                 [ "$pr_want" != "-" ] || exit 8
                 continue
@@ -1949,7 +1907,6 @@ EOF_SNAP
         if [ "$bad" -ne 0 ] || [ -z "$hit" ]; then continue; fi
         if [ "${hit#* }" = "test-only" ]; then
             while IFS= read -r changed; do
-                # filename patterns match the basename only: * crosses / in case
                 if ! test_path_p "$changed"; then
                     echo "review-round: scope record ${hit%% *} is test-only but $from..$want changes non-test path $changed - delta round refused" >&2
                     exit 8
@@ -1968,14 +1925,9 @@ EOF
     exit 1
 )
 
-# Print "<qid>/<name>" for a signed judge GO on head $1, written
-# by chief-kit/write-verdict.sh and bound to this branch's PR; rc 1 when there
-# is none, rc 8 when a NO-GO for the head or an unresolvable PR refuses it.
-# Unlike a scope record it carries no delta-from, is not consumed (it is bound
-# to one head) and buys no round: it stands in for the panel review.
 # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
 judge_go_record() (
-    want="$1"
+    want="$1" need_ruling="${2:-}" ruled=""
     lib="$HIMMEL_ROOT/scripts/lib"
     # shellcheck source=scripts/lib/handover-path.sh
     # shellcheck disable=SC1091
@@ -1991,13 +1943,23 @@ judge_go_record() (
         dir="$dir/$seg"
         [ -d "$dir" ] && [ ! -L "$dir" ] || exit 1
     done
-    re_session='^writer-session: [A-Za-z0-9-]+$'
     re_written='^written-at: [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'
+    vs_out="$(verdict_select "$dir" "$want" scope)"; vs_rc=$?
+    if [ "$vs_rc" -ne 0 ]; then
+        echo "review-round: verdict selection failed (rc $vs_rc) - the judge GO is refused" >&2
+        exit 8
+    fi
+    verdict_sel_read "$vs_out"
+    if [ -n "$vs_probe" ] && ! go_verdict_snapshot "$dir/$vs_probe"; then
+        echo "review-round: $vs_probe cannot be read whole - the judge GO is refused" >&2
+        exit 8
+    fi
     pr_want="" pr_none=""
-    hit=""
+    hit="" gos="" sup_hit="" sup_set=""
     for f in "$dir"/*/*.md; do
         if [ ! -f "$f" ] || [ -L "$f" ]; then continue; fi
         qid="${f#"$dir"/}"; qid="${qid%%/*}"
+        if verdict_skip "$qid" "$sel"; then continue; fi
         name="${f##*/}"; name="${name%.md}"
         case "$qid" in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*) continue ;; esac
         case "$name" in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*) continue ;; esac
@@ -2012,17 +1974,17 @@ judge_go_record() (
           IFS= read -r l9; IFS= read -r l10; IFS= read -r l11; } <<EOF_SNAP 2>/dev/null
 $snap
 EOF_SNAP
-        # Any NO-GO for the head, signed or not, is the judges' last word.
         case "$(printf '%s' "$l8" | tr -d '\r')" in
             "**NO-GO** for head \`$want\`"|"**NO-GO** for head \`$want\`.")
-                echo "review-round: ${f#"$dir"/} rules NO-GO for $want - the judge GO is refused" >&2
-                exit 8 ;;
+                if ! nogo_superseded_by_go "$dir" "$want" "$scope" "$f" "$sel"; then
+                    echo "review-round: ${f#"$dir"/} rules NO-GO for $want - the judge GO is refused" >&2
+                    exit 8
+                fi
+                sup_hit="$NSG_GO" sup_set="$NSG_SET" ;;
         esac
-        # A symlinked qid dir can only narrow: it never supplies a GO.
         if [ -L "$dir/$qid" ]; then continue; fi
-        [ -z "$hit" ] || continue
         if [ "$l1" != "# VERDICT $qid - $name" ] || [ -n "$l2$l5$l7" ] || [ "$l6" != "## Verdict" ] \
-            || ! [[ $l3 =~ $re_session ]] || ! [[ $l4 =~ $re_written ]]; then
+            || ! writer_session_line_ok "$l3" || ! [[ $l4 =~ $re_written ]]; then
             continue
         fi
         [ "$l8" = "**GO** for head \`$want\`." ] || [ "$l8" = "**GO** for head \`$want\`" ] || continue
@@ -2031,16 +1993,30 @@ EOF_SNAP
             [ "$pr_want" != "-" ] || [ -n "$pr_none" ] || exit 8
             continue
         fi
-        hit="$qid/$name"
+        gos="$gos$qid/$name"$'\n'
+        if [ -n "$need_ruling" ]; then
+            printf '%s\n' "$snap" | tr -d '\r' | sed -n '9,$p' \
+                | grep -E '^repeat-ruling: (simplify|cut|defer) +[^ ]' >/dev/null || continue
+            ruled="$ruled$qid/$name"$'\n'
+        fi
+        [ -n "$hit" ] || hit="$qid/$name"
     done
+    if [ -n "$sup_hit" ]; then
+        case $'\n'"$gos" in *$'\n'"$sup_hit"$'\n'*) hit="$sup_hit" ;; *) echo "review-round: the GO $sup_hit superseding a NO-GO for $want is not a judge GO bound to $branch - the judge GO is refused" >&2; exit 8 ;; esac
+    fi
     [ -n "$hit" ] || exit 1
+    if [ -n "$need_ruling" ]; then
+        case $'\n'"$ruled" in *$'\n'"$hit"$'\n'*) ;; *) exit 1 ;; esac
+    fi
+    case "$pr_want" in ''|0*|*[!0-9]*) ;; *)
+        if ! go_nogo_after "$dir" "$pr_want" "$PWD" "$want" "$sup_set" "$scope" >/dev/null 2>&1; then
+            echo "review-round: a NO-GO for PR $pr_want at or after $want is not superseded by a signed GO - the judge GO is refused" >&2
+            exit 8
+        fi ;;
+    esac
     printf '%s\n' "$hit"
 )
 
-# judge_go_threads prints the unresolved review threads of the branch's one open
-# PR in open_review_threads' shape (a count line, then one line per thread); no
-# open PR prints 0. rc 1 = not read (no lib, a failed or ambiguous PR lookup, a
-# failed thread query).
 judge_go_threads() {
     local jt_lib="$HIMMEL_ROOT/scripts/lib/open-review-threads.sh" jt_pr
     [ -f "$jt_lib" ] || return 1
@@ -2057,11 +2033,6 @@ judge_go_threads() {
     open_review_threads '{owner}' '{repo}' "$jt_pr" ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 30} "${_RR_GH[@]}"
 }
 
-# ci_red_unlock <from> <to> succeeds when <from>, the last reviewed
-# head, is CI-red and <from>..<to> is within the line cap. Red means a COMPLETED
-# check-run with conclusion failure read from the API for <from>, and no
-# check-run there still running. Sets ci_red_names. The caller has already
-# established that .cired is absent and the delta state is readable.
 ci_red_cap=40
 ci_red_unlock() {
     # shellcheck source=scripts/lib/timeout-bin.sh
@@ -2101,11 +2072,6 @@ EOF
     return 0
 }
 
-# Record the unlock: one ledger row naming the failing checks, then
-# the once-per-PR marker staged as $cired_tmp. The caller moves it into place
-# only after the .delta round is recorded, so a failed state write never
-# consumes the unlock. Readers key on kind, so the row is ignored by every
-# gate and scorecard reader.
 ci_red_record() {
     CR_LEDGER="$git_dir/cr-critic-scores.jsonl" bash "$SCRIPT_DIR/ledger-append.sh" ci-red-unlock \
         --branch "$branch" --head "$delta_from" --reason "$ci_red_names" \
@@ -2113,10 +2079,15 @@ ci_red_record() {
     printf '%s %s %s\n' "$delta_from" "$delta_to" "$ci_red_names" > "$cired_tmp" || return 1
 }
 
-# Decide whether a round past the cap may run. Sets delta_from (R), delta_to,
-# delta_class and the increment descriptor; a work round also sets
-# delta_trigger. Says why not and returns 8 (2 for an unresolvable --head). A
-# judge NO-GO on the last reviewed head is a trigger; it sets delta_verdict.
+rethink_prompt() {
+    {
+        echo "review-round: RETHINK - $branch has used 3 full review rounds; stop patching the same assumption. Answer before any further fix:"
+        echo "review-round: RETHINK 1. What assumption did the last 2+ fixes share?"
+        echo "review-round: RETHINK 2. What concrete evidence would disprove that assumption?"
+        echo "review-round: RETHINK 3. Should this change be simplified, re-cut, or pushed back on with evidence?"
+    } >&2
+}
+
 delta_check() {
     full_note="a 4th full round is refused"
     delta_reuse=0
@@ -2125,20 +2096,16 @@ delta_check() {
     delta_verdict=""
     if [ "$full_arg" -eq 1 ]; then
         echo "review-round: $branch already ran 3 full rounds - a --full round past the cap is refused; a round past the cap reviews the increment" >&2
+        rethink_prompt
         return 8
     fi
     if [ -f "$delta_state" ]; then
-        # A delta round whose panel produced no critic rows is
-        # still pending, so the SAME <from> <to> pair may start again. Any
-        # other pair, or a head a critic already reviewed, has used it up.
         read -r pend_from pend_to pend_trigger < "$delta_state" 2>/dev/null || pend_from=""
         if [ -n "$head_sha" ] && [ -n "$pend_from" ] && [ -n "$pend_to" ] \
             && cur_to="$(git rev-parse --verify --quiet "$head_sha^{commit}" 2>/dev/null)" \
             && [ "$cur_to" = "$pend_to" ] \
             && [ "$(ledger_query avail "$pend_to")" != "ok" ] \
             && [ "$(ledger_query row "$pend_to")" != "row" ]; then
-            # The first start's caller is still alive, so its
-            # panel may be running; a second panel would only burn the bank.
             run_pid=""
             [ ! -f "$delta_run" ] || read -r run_pid < "$delta_run" || run_pid=""
             case "$run_pid" in
@@ -2172,30 +2139,23 @@ delta_check() {
         echo "review-round: --head $head_sha does not resolve to a commit" >&2
         return 2
     fi
-    # The scope starts at the head the last counted round ran on, as start
-    # persisted it - never at a ledger row the session could append itself.
     last_reviewed="$(cat "$head_state" 2>/dev/null)" || last_reviewed=""
     delta_from=""
     if [ -n "$last_reviewed" ]; then
         delta_from="$(git rev-parse --verify --quiet "$last_reviewed^{commit}" 2>/dev/null)" || delta_from=""
     fi
-    # Start persists .head before the panel runs, so a delta round
-    # whose panel left no critic rows (unavailable, claude-only) leaves .head on
-    # an unreviewed head. The used pair's <from> is then the latest
-    # critic-reviewed head, so scope from it: the judge record and the
-    # one-round-per-reviewed-head check stay keyed on a head a critic reviewed.
-    if [ -n "$delta_from" ] && [ "$(ledger_query avail "$delta_from")" != "ok" ] \
+    if [ -n "$delta_from" ] && ! head_reviewed "$delta_from" \
         && [ "$delta_used" != "unreadable" ] && [ -n "$delta_used" ]; then
         read -r used_from used_to _ <<EOF
 $delta_used
 EOF
         if [ -n "$used_from" ] && [ "$used_to" = "$delta_from" ] \
             && used_base="$(git rev-parse --verify --quiet "$used_from^{commit}" 2>/dev/null)" \
-            && [ "$(ledger_query avail "$used_base")" = "ok" ]; then
+            && head_reviewed "$used_base"; then
             delta_from="$used_base"
         fi
     fi
-    if [ -z "$delta_from" ] || [ "$(ledger_query avail "$delta_from")" != "ok" ]; then
+    if [ -z "$delta_from" ] || ! head_reviewed "$delta_from"; then
         delta_refuse "review-round: no critic-reviewed head of the last counted round on $branch to scope a delta round from (${last_reviewed:-none} has no critic avail row) - $full_note"
         return 8
     fi
@@ -2230,8 +2190,6 @@ EOF
             return 0
         fi
     fi
-    # One judge-triggered round per last reviewed head.
-    # An unreadable .verdicts refuses, never reads as unconsumed.
     head_scan=1
     if [ -e "$verdict_state" ] || [ -L "$verdict_state" ]; then
         head_scan=0
@@ -2240,14 +2198,6 @@ EOF
             echo "review-round: cannot read $verdict_state (grep rc $head_scan) - no judge NO-GO is honoured for $delta_from" >&2
         fi
     fi
-    # The delta round ran on <delta_from>, critic findings were
-    # raised there and every one is recorded fixed at that head: one more delta
-    # round, from it, with no judge record. Consumed once: the .delta pair then
-    # carries the trigger, so a post-cap round never chains into another, and a
-    # head a judge record already bought a round from is not eligible. Any
-    # finding not fixed (deferred, disproved, agreed, open), no critic finding,
-    # or a fixed verdict recorded against another head refuses (ledger_query
-    # reads only critic rows and amends at <delta_from>).
     if [ -n "$delta_used" ] && [ "$delta_used" != "unreadable" ] && [ "$head_scan" -eq 1 ]; then
         read -r used_from used_to used_trigger <<EOF
 $delta_used
@@ -2266,7 +2216,6 @@ EOF
         delta_trigger="verdict:${first_verdict%%/*}"
         return 0
     fi
-    # A judge-signed test- or lint-only record for the new head.
     scope_hit="$(judge_scope_record "$delta_from" "$delta_to")"
     scope_rc=$?
     rr_phase delta-check
@@ -2277,38 +2226,40 @@ EOF
         delta_trigger="scope:${scope_hit%%/*}"
         return 0
     fi
+    if grant_hit="$(round_grant_record "$delta_from" "$delta_to")" && [ -n "$grant_hit" ]; then
+        delta_verdict="$grant_hit"
+        delta_trigger="grant:${grant_hit#round-grant/}"
+        return 0
+    fi
     delta_verdict=""
-    # The last reviewed head is CI-red: one bounded round, once per PR, no
-    # judge record needed - whether or not the delta round was spent.
     if [ "$delta_used" != "unreadable" ] \
         && [ ! -e "$cired_state" ] && [ ! -L "$cired_state" ] \
         && ci_red_unlock "$delta_from" "$delta_to"; then
         delta_trigger="postcap-ci-red"
         return 0
     fi
-    delta_refuse "review-round: new product work after three rounds: split the PR or narrow the change; or ask the chief for a judge NO-GO or a grant. $delta_to neither answers a round-3 finding nor only merges the base into $delta_from, and no judge NO-GO for $delta_from is recorded (chief-kit/write-verdict.sh) - $full_note; new work after the cap goes to the chief"
+    delta_refuse "review-round: new product work after three rounds: split the PR or narrow the change; or ask the chief for a judge NO-GO or a grant. $delta_to neither answers a round-3 finding nor only merges the base into $delta_from, and no judge NO-GO for $delta_from is recorded (chief-kit/write-verdict.sh) - $full_note; new work after the cap goes to the chief, who can grant one more round with chief-kit/grant-delta.sh <pr> $delta_from $delta_to --reason <why> (a signed grant, no verdict)"
     return 8
 }
 
-# Once the delta was used every refusal keeps naming it; otherwise print $1.
 delta_refuse() {
     if [ -n "$delta_used" ]; then
-        # Name the check that fired; the used-delta note follows it.
         [ -z "$1" ] || echo "$1" >&2
-        echo "review-round: the one delta round was already used on $branch ($delta_used) - a second delta round is refused, and $full_note; only a judge NO-GO on the last reviewed head (chief-kit/write-verdict.sh) buys another; ask the chief" >&2
+        echo "review-round: the one delta round was already used on $branch ($delta_used) - a second delta round is refused, and $full_note; only a judge NO-GO on the last reviewed head (chief-kit/write-verdict.sh) or a chief grant (chief-kit/grant-delta.sh) buys another; ask the chief" >&2
     else
         echo "$1" >&2
     fi
+    rethink_prompt
 }
 
-# judge-go: after the round cap, a signed judge GO at --head stands in for the
-# panel review of the delta since the last critic-reviewed head.
+# Legacy judge-go replaces the capped panel's delta review; --cross-family
+# admits an independently routed signed GO for an exact live PR.
 # Exit 0 = accepted: prints <qid>/<name> and records one ledger row with
-# source=judge:<qid>/<name>. The row is audit-only: its kind is not one
-# ledger-append.sh writes, and every gate reader keys on kind and ignores it.
-# 1 = no GO record, or a round is still available;
-# 8 = refused (NO-GO at the head, head not a descendant of a reviewed head, or an
-# unresolved review thread on the branch's open PR).
+# source=judge:<qid>/<name>. The legacy row audits the delta; a cross-family
+# row also binds the open PR, branch, head and independent signed verdict.
+# 1 = no legacy GO record or a legacy round remains; 2 = invalid arguments;
+# 5 = state or ledger write failed; 8 = refused (NO-GO, invalid reviewed head,
+# unresolved review threads, or failed cross-family PR/verdict/route validation).
 if [ "$verb" = "judge-go" ]; then
     # swallow-ok: an unresolvable head is refused on the next line (exit 2)
     if ! jg_head="$(git rev-parse --verify --quiet "$head_sha^{commit}" 2>/dev/null)" || [ -z "$jg_head" ]; then
@@ -2325,6 +2276,188 @@ if [ "$verb" = "judge-go" ]; then
             echo "review-round: the --open-threads-ok reason cannot be written into a ledger row (no quote, backslash or control character) - the judge GO is refused" >&2
             exit 2 ;;
     esac
+    if [ "$cross_family" -eq 1 ]; then
+        if [ -L "$verdict_arg" ] || [ ! -f "$verdict_arg" ] || [ ! -r "$verdict_arg" ]; then
+            echo "review-round: --verdict $verdict_arg is missing, unreadable or a symlink - cross-family judge-go refused" >&2
+            exit 8
+        fi
+        # shellcheck source=scripts/lib/open-review-threads.sh
+        # shellcheck disable=SC1091
+        . "$HIMMEL_ROOT/scripts/lib/open-review-threads.sh" || { echo "review-round: cannot load open-review-threads.sh - cross-family judge-go refused" >&2; exit 8; }
+        # shellcheck source=scripts/lib/timeout-bin.sh
+        # shellcheck disable=SC1091
+        . "$HIMMEL_ROOT/scripts/lib/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""  # swallow-ok: timeout binary is optional
+        # shellcheck source=scripts/lib/go-gate.sh
+        # shellcheck disable=SC1091
+        . "$HIMMEL_ROOT/scripts/lib/go-gate.sh" || { echo "review-round: cannot load go-gate.sh - cross-family judge-go refused" >&2; exit 8; }
+        # shellcheck source=scripts/lib/handover-path.sh
+        # shellcheck disable=SC1091
+        . "$HIMMEL_ROOT/scripts/lib/handover-path.sh" || { echo "review-round: cannot load handover-path.sh - cross-family judge-go refused" >&2; exit 8; }
+        cf_pr_json="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 30} "${_RR_GH[@]}" pr view "$pr" --json state,headRefName,headRefOid,url 2>/dev/null)" || cf_pr_json=""  # swallow-ok: empty json fails closed on the next line
+        if [ -z "$cf_pr_json" ]; then
+            echo "review-round: cannot query open PR #$pr via gh - cross-family judge-go refused" >&2
+            exit 8
+        fi
+        cf_state="$(printf '%s' "$cf_pr_json" | jq -r '.state // empty' 2>/dev/null)"
+        cf_head_br="$(printf '%s' "$cf_pr_json" | jq -r '.headRefName // empty' 2>/dev/null)"
+        cf_head_oid="$(printf '%s' "$cf_pr_json" | jq -r '.headRefOid // empty' 2>/dev/null)"
+        cf_url="$(printf '%s' "$cf_pr_json" | jq -r '.url // empty' 2>/dev/null)"
+        if [ "$cf_state" != "OPEN" ] || [ "$cf_head_br" != "$branch" ] || [ "$cf_head_oid" != "$jg_head" ]; then
+            echo "review-round: PR #$pr state/branch/head ($cf_state/$cf_head_br/$cf_head_oid) does not match open PR on $branch at $jg_head - cross-family judge-go refused" >&2
+            exit 8
+        fi
+        cf_repo="$(printf '%s' "$cf_url" | sed -nE 's#^https?://[^/]+/([^/]+/[^/]+)/pull/.*$#\1#p' | LC_ALL=C tr '[:upper:]' '[:lower:]')"
+        if [ -z "$cf_repo" ]; then
+            cf_repo="$(git remote get-url origin 2>/dev/null | sed -E 's#^(https?://[^/]+/|git@[^:]+:|ssh://git@[^/]+/)##; s#\.git$##' | LC_ALL=C tr '[:upper:]' '[:lower:]')"  # swallow-ok: empty repo fails closed below
+        fi
+        [ -n "$cf_repo" ] || { echo "review-round: cannot resolve repo for PR #$pr - cross-family judge-go refused" >&2; exit 8; }
+        if ! cf_th="$(open_review_threads '{owner}' '{repo}' "$pr" ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 30} "${_RR_GH[@]}" 2>/dev/null)"; then  # swallow-ok: failed thread query fails closed right here
+            echo "review-round: cannot read unresolved review threads for PR #$pr - cross-family judge-go refused" >&2
+            exit 8
+        fi
+        if [ "${cf_th%%$'\n'*}" != "0" ]; then
+            echo "review-round: PR #$pr has ${cf_th%%$'\n'*} unresolved review thread(s) - cross-family judge-go refused" >&2
+            exit 8
+        fi
+        cf_root="$(go_resolve_root "$HIMMEL_ROOT")" || { echo "review-round: cannot resolve handover root - cross-family judge-go refused" >&2; exit 8; }
+        cf_scope="$(go_verdict_scope "$HIMMEL_ROOT" "")" || { echo "review-round: cannot resolve verdict scope - cross-family judge-go refused" >&2; exit 8; }
+        cf_vreal="$(cd "$(dirname "$verdict_arg")" 2>/dev/null && pwd -P)/$(basename "$verdict_arg")"
+        cf_vdir="$cf_root/$cf_scope/verdicts"
+        cf_vdir_real="$(cd "$cf_vdir" 2>/dev/null && pwd -P)" || { echo "review-round: verdicts directory $cf_vdir missing - cross-family judge-go refused" >&2; exit 8; }
+        case "$cf_vreal" in
+            "$cf_vdir_real"/*/*.md) ;;
+            *) echo "review-round: --verdict $verdict_arg is not under $cf_vdir/<qid>/<name>.md - cross-family judge-go refused" >&2; exit 8 ;;
+        esac
+        cf_rel="${cf_vreal#"$cf_vdir_real"/}"
+        cf_qid="${cf_rel%%/*}"
+        cf_name="${cf_rel#*/}"; cf_name="${cf_name%.md}"
+        case "$cf_qid" in
+            go-pr-*|lane-pr*)
+                echo "review-round: reserved verdict namespace $cf_qid cannot be admitted as cross-family judge-go" >&2
+                exit 8 ;;
+        esac
+        go_verdict_snapshot "$cf_vreal" || { echo "review-round: cannot read verdict snapshot - cross-family judge-go refused" >&2; exit 8; }
+        cf_snap="$GO_VERDICT_SNAP"
+        cf_vline="$(printf '%s' "$cf_snap" | go_verdict_line /dev/stdin)"
+        # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
+        case "$cf_vline" in
+            '**GO** for head `'"$jg_head"'`'|'**GO** for head `'"$jg_head"'`.') ;;
+            *) echo "review-round: selected verdict $verdict_arg is not **GO** for head $jg_head - cross-family judge-go refused" >&2; exit 8 ;;
+        esac
+        if ! go_verdict_mac_ok_text "$cf_snap" "$cf_scope" "$cf_qid" "$cf_name"; then
+            echo "review-round: selected verdict $verdict_arg carries no valid mac - cross-family judge-go refused" >&2
+            exit 8
+        fi
+        if grep -qE '^delta-(scope|from): ' <<< "$cf_snap"; then
+            echo "review-round: selected verdict $verdict_arg is a delta-scope record - cross-family judge-go refused" >&2
+            exit 8
+        fi
+        cf_hdr="$(printf '%s' "$cf_snap" | go_header_lines /dev/stdin)"
+        if grep -qx 'delta: no-op' <<< "$cf_hdr"; then
+            if [ "$cf_name" != "delta-noop-$jg_head" ]; then
+                echo "review-round: no-op name does not match head: $cf_name is not delta-noop-$jg_head - cross-family judge-go refused" >&2
+                exit 8
+            fi
+            if ! cf_proof="$(go_cf_noop_root "$cf_root" "$cf_qid" "$pr" "$branch" "$PWD" "$jg_head" "$HIMMEL_ROOT" 2>&1)"; then
+                printf 'review-round: cross-family no-op judge-go refused: %s\n' "$cf_proof" >&2
+                exit 8
+            fi
+            read -r _ cf_n_sha cf_r_name cf_r_sha cf_r_head cf_m_sha <<< "$cf_proof"
+            cf_source_sha=$(printf '%s' "$cf_snap" | go_record_sha256) || { echo "review-round: cannot digest the signed verdict snapshot" >&2; exit 5; }
+            if [ "$cf_n_sha" != "$cf_source_sha" ]; then
+                echo "review-round: no-op digest differs from the proof - cross-family judge-go refused" >&2
+                exit 8
+            fi
+            if ! cf_nogo="$(go_nogo_after "$cf_vdir" "$pr" "$PWD" "$jg_head" "" "$cf_scope" 2>&1)"; then
+                printf 'review-round: cross-family judge-go vetoed by judge NO-GO: %s\n' "$cf_nogo" >&2
+                exit 8
+            fi
+            if ! go_verdict_snapshot "$cf_vdir/$cf_qid/$cf_r_name.md" || [ "$(printf '%s' "$GO_VERDICT_SNAP" | go_record_sha256)" != "$cf_r_sha" ]; then
+                echo "review-round: the root record changed after the proof - cross-family judge-go refused" >&2
+                exit 8
+            fi
+            cf_rhdr="$(printf '%s' "$GO_VERDICT_SNAP" | go_header_lines /dev/stdin)"
+            cf_model="$(printf '%s\n' "$cf_rhdr" | sed -n 's/^model: //p' | head -n 1)"
+            cf_provider="$(printf '%s\n' "$cf_rhdr" | sed -n 's/^provider: //p' | head -n 1)"
+            if ! cf_family="$(node -e 'const mf = require(process.argv[1]); process.stdout.write(mf.familyOf(process.argv[2]) || "");' "$HIMMEL_ROOT/scripts/lib/model-family.cjs" "$cf_model")"; then
+                cf_family=""
+            fi
+            if [ -z "$cf_provider" ] || [ -z "$cf_family" ]; then
+                echo "review-round: the no-op root verdict lacks a signed provider or a recognized model family - cross-family judge-go refused" >&2
+                exit 8
+            fi
+            jg_hit="$cf_qid/$cf_name"
+            jg_ledger="$git_dir/cr-critic-scores.jsonl"
+            cf_row="$(jq -cn --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg repo "$cf_repo" --argjson pr "$pr" \
+                --arg branch "$branch" --arg head "$jg_head" --arg source "judge:$jg_hit" --arg source_sha "$cf_source_sha" \
+                --arg jp "$cf_provider" --arg jm "$cf_model" --arg jf "$cf_family" \
+                --arg rh "$cf_r_head" --arg rs "judge:$cf_qid/$cf_r_name" --arg rsh "$cf_r_sha" --arg msh "$cf_m_sha" \
+                '{kind:"judge-go",cross_family:true,ts:$ts,repo:$repo,pr:$pr,branch:$branch,head:$head,status:"ok",source:$source,source_sha256:$source_sha,judge_provider:$jp,judge_model:$jm,judge_family:$jf,delta:"no-op",root_head:$rh,root_source:$rs,root_source_sha256:$rsh,manifest_sha256:$msh}')" || exit 5
+            printf '%s\n' "$cf_row" >> "$jg_ledger" || exit 5
+            printf '%s\n' "$jg_hit"
+            exit 0
+        fi
+        cf_vpr="$(printf '%s\n' "$cf_hdr" | sed -nE 's/^pr: ([1-9][0-9]*)$/\1/p' | head -n 1)"
+        if [ "$cf_vpr" != "$pr" ]; then
+            echo "review-round: selected verdict PR ($cf_vpr) does not match PR #$pr - cross-family judge-go refused" >&2
+            exit 8
+        fi
+        cf_vbr="$(printf '%s\n' "$cf_hdr" | sed -n 's/^branch: //p' | head -n 1)"
+        if [ -z "$cf_vbr" ] || [ "$cf_vbr" != "$branch" ]; then
+            echo "review-round: selected verdict branch ($cf_vbr) does not match PR branch $branch - cross-family judge-go refused" >&2
+            exit 8
+        fi
+        cf_sess="$(printf '%s' "$cf_snap" | awk '/^## Verdict[[:space:]]*$/ { exit } /^writer-session: / { print substr($0, 17); exit }')"
+        if grep -q '^bound-from: ' <<< "$cf_hdr"; then
+            cf_sess="$(printf '%s\n' "$cf_hdr" | sed -n 's/^route-session: //p' | head -n 1)"
+        fi
+        case "$cf_sess" in
+            t3:*) ;;
+            *) echo "review-round: cross-family judge-go requires a T3 cross-family verdict (got session ${cf_sess:-<none>})" >&2; exit 8 ;;
+        esac
+        cf_route="$(go_verdict_route_id "$cf_snap")" || cf_route="none"
+        if [ "$cf_route" = "none" ]; then
+            echo "review-round: cross-family judge-go requires a non-none route_id" >&2
+            exit 8
+        fi
+        if ! cf_why="$(go_check_verdict_route "$cf_snap" "$HIMMEL_ROOT" "$jg_head" "$cf_qid" cross-family "$PWD")"; then
+            printf 'review-round: cross-family judge-go route check refused: %s\n' "$cf_why" >&2
+            exit 8
+        fi
+        if ! cf_why="$(go_trust_verdict "$cf_root" "$cf_qid" "$jg_head" "$HIMMEL_ROOT" "$pr" "" "$PWD")"; then
+            printf 'review-round: cross-family judge-go refused: %s\n' "$cf_why" >&2
+            exit 8
+        fi
+        if ! declare -F go_nogo_after >/dev/null 2>&1 || ! declare -F go_supersede_from_snap >/dev/null 2>&1; then
+            echo "review-round: go_nogo_after/go_supersede_from_snap missing from go-gate.sh - cross-family judge-go refused" >&2
+            exit 8
+        fi
+        cf_sup=""
+        if ! cf_sup="$(go_supersede_from_snap "$cf_snap" "$cf_vreal")"; then
+            printf 'review-round: cross-family judge-go cannot read supersession metadata: %s\n' "$cf_sup" >&2
+            exit 8
+        fi
+        cf_nogo=""
+        if ! cf_nogo="$(go_nogo_after "$cf_vdir" "$pr" "$PWD" "$jg_head" "$cf_sup" "$cf_scope" 2>&1)"; then
+            printf 'review-round: cross-family judge-go vetoed by judge NO-GO: %s\n' "$cf_nogo" >&2
+            exit 8
+        fi
+        cf_model="$(printf '%s\n' "$cf_hdr" | sed -n 's/^model: //p' | head -n 1)"
+        cf_provider="$(printf '%s\n' "$cf_hdr" | sed -n 's/^provider: //p' | head -n 1)"
+        [ -n "$cf_provider" ] || { echo "review-round: cross-family verdict missing signed provider: header" >&2; exit 8; }
+        cf_family="$(node -e 'const mf = require(process.argv[1]); process.stdout.write(mf.familyOf(process.argv[2]) || "");' "$HIMMEL_ROOT/scripts/lib/model-family.cjs" "$cf_model" 2>/dev/null)" || cf_family=""  # swallow-ok: empty family fails closed below
+        [ -n "$cf_family" ] || { echo "review-round: verdict model $cf_model has no recognized model family - cross-family judge-go refused" >&2; exit 8; }
+        cf_source_sha=$(printf '%s' "$cf_snap" | go_record_sha256) || { echo "review-round: cannot digest the signed verdict snapshot" >&2; exit 5; }
+        jg_hit="$cf_qid/$cf_name"
+        jg_ledger="$git_dir/cr-critic-scores.jsonl"
+        cf_row="$(jq -cn --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg repo "$cf_repo" --argjson pr "$pr" \
+            --arg branch "$branch" --arg head "$jg_head" --arg source "judge:$jg_hit" --arg source_sha "$cf_source_sha" \
+            --arg jp "$cf_provider" --arg jm "$cf_model" --arg jf "$cf_family" \
+            '{kind:"judge-go",cross_family:true,ts:$ts,repo:$repo,pr:$pr,branch:$branch,head:$head,status:"ok",source:$source,source_sha256:$source_sha,judge_provider:$jp,judge_model:$jm,judge_family:$jf}')" || exit 5
+        printf '%s\n' "$cf_row" >> "$jg_ledger" || exit 5
+        printf '%s\n' "$jg_hit"
+        exit 0
+    fi
     jg_note=""
     # swallow-ok: an unread thread list is named on the next lines and the GO goes on
     if ! jg_th="$(judge_go_threads)"; then
@@ -2340,7 +2473,11 @@ if [ "$verb" = "judge-go" ]; then
         jg_note=",\"open_threads_ok\":\"${jg_th%%$'\n'*} open, $threads_ok\""
     fi
     read_round || exit 5
-    if [ "$round" -lt 3 ]; then
+    if ! jg_repeat="$(repeat_keys "$branch")"; then
+        echo "review-round: cannot read the panel ledger $ledger_file for the repeat check - the judge GO is refused" >&2
+        exit 5
+    fi
+    if [ -z "$jg_repeat" ] && [ "$round" -lt 3 ]; then
         echo "review-round: $branch has run $round of 3 full rounds - run /pr-check, a judge GO does not replace an available round" >&2
         exit 1
     fi
@@ -2350,9 +2487,12 @@ if [ "$verb" = "judge-go" ]; then
         echo "review-round: $jg_head does not descend from a critic-reviewed head of $branch - the judge GO is refused" >&2
         exit 8
     fi
-    jg_hit="$(judge_go_record "$jg_head")"
+    jg_hit="$(judge_go_record "$jg_head" "$jg_repeat")"
     jg_rc=$?
-    if [ "$jg_rc" -eq 1 ]; then
+    if [ -n "$jg_repeat" ] && [ "$jg_rc" -eq 1 ]; then jg_rc=8; fi
+    if [ -n "$jg_repeat" ] && [ "$jg_rc" -eq 8 ]; then
+        echo "review-round: $branch is repeat-stopped (${jg_repeat%% *}) - the signed judge GO at $jg_head must carry a line 'repeat-ruling: (simplify|cut|defer) <why>'" >&2
+    elif [ "$jg_rc" -eq 1 ]; then
         echo "review-round: no signed judge GO at $jg_head is bound to $branch (a record naming its open PR, or the branch while it has no PR yet) - the judge GO is refused" >&2
     fi
     [ "$jg_rc" -eq 0 ] && [ -n "$jg_hit" ] || exit "$jg_rc"
@@ -2365,10 +2505,6 @@ if [ "$verb" = "judge-go" ]; then
     exit 0
 fi
 
-# evidence: a ledger row for a head that only changes test paths after the
-# critic-reviewed head, so ready-check's CR row exists without spending a round.
-# Exit 0 = recorded (or already there); 8 = refused (not a descendant of a
-# reviewed head, or the diff changes non-test paths).
 if [ "$verb" = "evidence" ]; then
     # swallow-ok: an unresolvable head is refused on the next line (exit 2)
     if ! ev_head="$(git rev-parse --verify --quiet "$head_sha^{commit}" 2>/dev/null)" || [ -z "$ev_head" ]; then
@@ -2382,8 +2518,6 @@ if [ "$verb" = "evidence" ]; then
     esac
     # swallow-ok: no critic-reviewed head in the start records leaves ev_from empty, which is refused (exit 8)
     ev_from="$(reviewed_head)" || ev_from=""
-    # tests-only: evidence clears with no critic review of from..to, so the
-    # comment branch (a code line that looks like a comment) is not admitted.
     if [ -z "$ev_from" ] \
         || [ "$(ledger_query finding "$ev_from")" = "finding" ] \
         || ! ( _td_tests_only=1; trivial_descendant "$ev_from" "$ev_head" ); then
@@ -2419,16 +2553,6 @@ if [ "$verb" = "settle" ]; then
     exit "$st_rc"
 fi
 
-# abort: a round whose panel aborted after start reviewed nothing, so it spends
-# nothing. With no avail or finding row at --head (on .head) and a starter that
-# is the caller or has ended, the start's snapshot is restored: every round file,
-# so a delta round also gets back its slot, CI-red unlock and judge record. A
-# starter not the caller, or a continued round, waits two hours from the start.
-# No snapshot: .head goes back to the last reviewed head, the round is uncounted
-# (a pending delta round keeps its count).
-# Exit 0 = given back (prints "<round> <head .head names, or none>"); 1 = --head
-# is not on .head; 8 = refused (rows, unreadable ledger or snapshot, a running or
-# unrecorded starter, under two hours, a file another writer changed); 5 = error.
 if [ "$verb" = "abort" ] && [ "$unanswered" -eq 1 ]; then
     # swallow-ok: an unresolvable head is refused on the next line (exit 2)
     if ! ab_head="$(git rev-parse --verify --quiet "$head_sha^{commit}" 2>/dev/null)" || [ -z "$ab_head" ]; then
@@ -2585,8 +2709,6 @@ if [ "$verb" = "abort" ]; then
         fi
         ab_round="$round"
         [ "$ab_to" = "$ab_head" ] || [ "$round" -eq 0 ] || ab_round=$((round - 1))
-        # .head first: a failed counter write after it leaves the round spent,
-        # never a free one.
         tmp_head="$head_state.tmp.$$"
         tmp_state="$state.tmp.$$"
         if [ -n "$ab_back" ]; then
@@ -2679,7 +2801,7 @@ out(["state " + stage, "L0 " + L0, "fp " + fpL0]);
     [ "$apply_arg" -eq 0 ] || rp_verb="gave back"
     rp_rc=0
     if [ "$apply_arg" -eq 1 ]; then
-        rp_write() { # file content
+        rp_write() {
             { printf '%s' "$2" > "$1.tmp.$$" && mv "$1.tmp.$$" "$1"; } && return 0  # prim-ok: tmp-then-mv under the counter lock; fixture copies of this script have no scripts/lib
             rm -f "$1.tmp.$$"
             return 5
@@ -2701,14 +2823,6 @@ $(rp_get L0) $(rp_get fp) repair-11815:2 2 $rp_h2 $rp_h1
     exit 0
 fi
 
-# start|check --pr <n> --head <H>: an outside PR reviewed from its diff, its
-# branch never checked out. State is keyed outside-<n>. This is the one owner of the cap
-# for such a PR: outside_pr_authorize reads the author and the head from the forge itself
-# and is told how many full rounds were used, so a listed author gets three, and a fourth
-# (or any round for an unlisted author) needs a recorded review approval for exactly this
-# head. There is no delta round here: past the cap the answer is exit 5. `check` is the
-# same decision with nothing written. Exit 0 prints the round number; 5 = not authorized,
-# or a state or lock error.
 if [ -n "$pr" ]; then
     # shellcheck source=scripts/lib/outside-contributors.sh
     # shellcheck disable=SC1091
@@ -2722,8 +2836,6 @@ if [ -n "$pr" ]; then
     }
     if [ "$verb" = "start" ]; then rr_phase lock; counter_lock || exit 5; fi
     read_round || { pr_unlock; exit 5; }
-    # A start at the head the counted round already ran on is bookkeeping: it reuses that
-    # round, and that round does not count against the cap when it is authorized.
     pr_used="$round"
     pr_reuse=0
     # swallow-ok: a missing or unreadable .head is "a new head"
@@ -2789,6 +2901,35 @@ if [ "$verb" = "start" ]; then
         # swallow-ok: an unresolvable head takes today's path and writes no snapshot
         start_head="$(git rev-parse --verify --quiet "$head_sha^{commit}" 2>/dev/null)" || start_head=""
     fi
+    rr_phase repeat-keys
+    if ! start_repeat="$(repeat_keys "$branch")"; then
+        start_unlock
+        echo "review-round: cannot read the panel ledger $ledger_file for the repeat check - refusing" >&2
+        exit 5
+    fi
+    if [ -n "$start_repeat" ]; then
+        if [ "$full_arg" -eq 0 ] && [ "$round" -ge 1 ] && [ -n "$start_head" ] \
+            && start_r="$(reviewed_head)" && increment_of "$start_r" "$start_head" \
+            && [ "$inc_merge" -eq 1 ] && [ "$inc_empty" -eq 1 ] && inc_no_markers; then
+            start_unlock
+            printf '%s carried %s\n' "$round" "$start_r"
+            exit 0
+        fi
+        rs_line="${start_repeat%%$'\n'*}"
+        rs_key="${rs_line% *}"
+        rs_heads="${rs_line##* }"
+        IFS=, read -r -a rs_list <<< "$rs_heads"
+        rs_shown=""
+        for rs_h in "${rs_list[@]}"; do rs_shown="$rs_shown${rs_shown:+ }${rs_h:0:12}"; done
+        rs_head="${start_head:-$(git rev-parse HEAD 2>/dev/null)}"
+        CR_LEDGER="$ledger_file" bash "$SCRIPT_DIR/ledger-append.sh" loop-stop --branch "$branch" --head "$rs_head" \
+            --stop repeat --key "$rs_key" --heads "$rs_heads" >/dev/null \
+            || echo "review-round: NOTE: loop-stop row not recorded" >&2
+        start_unlock
+        printf 'review-round: REPEAT-STOP - %s was flagged at %s reviewed heads (%s). Escalate to a judge: simplify, cut or defer. No further panel round runs on this branch.\n' \
+            "$rs_key" "${#rs_list[@]}" "$rs_shown" >&2
+        exit 10
+    fi
     snap_wrote=0
     snap_rc=1
     rr_phase snapshot
@@ -2846,8 +2987,6 @@ if [ "$verb" = "start" ]; then
             exit 5
         fi
     fi
-    # A start at the head the counted round already ran on is bookkeeping, not
-    # a new round: reuse it. From the cap on, the same head stays refused below.
     if [ "$round" -ge 1 ] && [ "$round" -lt 3 ] && [ -n "$head_sha" ]; then
         # swallow-ok: an unresolvable or unrecorded head just takes the normal count
         same_cur="$(git rev-parse --verify --quiet "$head_sha^{commit}" 2>/dev/null)" || same_cur=""
@@ -2908,6 +3047,58 @@ EOF_R8
         printf '%s carried %s\n' "$round" "$start_r"
         exit 0
     fi
+    size0_write=0
+    size0_seed=0
+    start_size=""
+    if [ -n "$start_head" ] && [ -n "$base_sha" ]; then
+        rr_phase size
+        if ! start_size="$(nontest_size "$start_head")" || [ -z "$start_size" ]; then
+            start_unlock
+            echo "review-round: cannot size the diff of $branch at $start_head against $base_sha" >&2
+            exit 5
+        fi
+        if [ "$round" -eq 0 ]; then
+            size0_write=1
+        elif [ -L "$size0_state" ] || { [ -e "$size0_state" ] && [ ! -f "$size0_state" ]; }; then
+            start_unlock
+            echo "review-round: cannot read the size baseline $size0_state - refusing (cr-reset.sh moves it aside)" >&2
+            exit 5
+        elif [ ! -e "$size0_state" ]; then
+            size0_write=1
+            size0_seed=1
+        else
+            size0_line="$(cat "$size0_state" 2>/dev/null)" || size0_line=""
+            size0_re_hex='[0-9a-f]{40}([0-9a-f]{24})?'
+            size0_re_armed="^([0-9]+) ($size0_re_hex)\$"
+            size0_re_rebase="^rebase ($size0_re_hex) [A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*\$"
+            if [[ $size0_line =~ $size0_re_armed ]]; then
+                size0_s0="$((10#${BASH_REMATCH[1]}))"
+                size0_h0="${BASH_REMATCH[2]}"
+                if [ $((2 * start_size)) -ge $((3 * size0_s0)) ] && [ $((start_size - size0_s0)) -ge "$growth_floor" ]; then
+                    CR_LEDGER="$ledger_file" bash "$SCRIPT_DIR/ledger-append.sh" loop-stop --branch "$branch" --head "$start_head" \
+                        --stop growth --size0 "$size0_s0" --size "$start_size" --ratio "$growth_ratio" --floor "$growth_floor" >/dev/null \
+                        || echo "review-round: NOTE: loop-stop row not recorded" >&2
+                    start_unlock
+                    printf 'review-round: SCOPE-GROWTH BREAKER - %s diff is %s lines (tests and fixtures excluded), %s at round 1 (%s); the limit is %sx and +%s.\n' \
+                        "$branch" "$start_size" "$size0_s0" "${size0_h0:0:12}" "$growth_ratio" "$growth_floor" >&2
+                    echo "Revert the out-of-scope additions or split the PR. If a judge rules the growth in scope, the chief re-baselines with grant-round.sh --rebaseline." >&2
+                    exit 8
+                fi
+            elif [[ $size0_line =~ $size0_re_rebase ]]; then
+                if [ "${BASH_REMATCH[1]}" = "$start_head" ]; then
+                    size0_write=1
+                else
+                    start_unlock
+                    echo "review-round: the size re-baseline for $branch was granted for ${BASH_REMATCH[1]:0:12}, not ${start_head:0:12}" >&2
+                    exit 8
+                fi
+            else
+                start_unlock
+                echo "review-round: cannot parse the size baseline $size0_state - refusing (cr-reset.sh moves it aside)" >&2
+                exit 5
+            fi
+        fi
+    fi
     snap_start() {
         [ -n "$start_head" ] || return 0
         rr_phase snapshot-write
@@ -2926,11 +3117,6 @@ EOF_R8
         delta_rc=0
         if [ "$start_class" = work ] && [ "${delta_reuse:-0}" -eq 0 ]; then
             rr_phase delta-write
-            # The delta round is recorded first and the judge
-            # record consumed after it; a failed consume restores the prior
-            # .delta, so a record is never spent on a round that never started.
-            # Once both land, a failed counter write below is the
-            # pending pair, which restarts without the record.
             tmp_delta="$delta_state.tmp.$$"
             cired_tmp="$cired_state.tmp.$$"
             bak_delta="$delta_state.bak.$$"
@@ -2947,8 +3133,6 @@ EOF_R8
                 || ! printf '%s %s %s\n' "$delta_from" "$delta_to" "$delta_trigger" > "$tmp_delta" \
                 || ! mv "$tmp_delta" "$delta_state" || # prim-ok: the delta and CI-red files are one rolled-back record, and test-pr-check-rounds copies this script without scripts/lib
                 ! { [ "$delta_trigger" != "postcap-ci-red" ] || mv "$cired_tmp" "$cired_state"; }; then
-                # A CI-red round that did not fully land puts the
-                # spent .delta back, so the unlock is not half-consumed.
                 if [ "$delta_trigger" = "postcap-ci-red" ] && [ -f "$bak_delta" ]; then
                     mv -f "$bak_delta" "$delta_state" 2>/dev/null || true
                 elif [ "$delta_trigger" = "postcap-ci-red" ] && [ "$had_delta" -eq 0 ]; then
@@ -2966,7 +3150,6 @@ EOF_R8
                     || ! mv "$tmp_verdicts" "$verdict_state"; then  # prim-ok: tmp-then-mv under the counter lock with a restore of .delta; fixture copies of this script have no scripts/lib
                     rm -f "$tmp_verdicts"
                     if [ "$had_delta" -eq 1 ]; then
-                        # A failed restore keeps the new pair: still "used".
                         mv -f "$bak_delta" "$delta_state" 2>/dev/null || true
                     else
                         rm -f "$delta_state"
@@ -2987,15 +3170,24 @@ EOF_R8
     rr_phase persist
     counted=1
     case "$start_class" in tests|comments|merge-resolution|fix) counted=0 ;; esac
-    # A reused pending delta round keeps the counter it already took.
     [ "${delta_reuse:-0}" -eq 1 ] || [ "$counted" -eq 0 ] || round=$((round + 1))
-    # The first round opens a new loop, which never reuses the last loop's
-    # batch residual.
     if [ "$round" -eq 1 ] && [ "$counted" -eq 1 ] && ! rm -f "$deferred_to_state"; then
         snap_drop
         start_unlock
         echo "review-round: cannot remove $deferred_to_state for a new round 1" >&2
         exit 5
+    fi
+    if [ "$size0_write" -eq 1 ]; then
+        tmp_size0="$size0_state.tmp.$$"
+        if ! printf '%s %s\n' "$start_size" "$start_head" > "$tmp_size0" \
+            || ! mv "$tmp_size0" "$size0_state"; then  # prim-ok: tmp-then-mv under the counter lock; fixture copies of this script have no scripts/lib
+            rm -f "$tmp_size0"
+            snap_drop
+            start_unlock
+            echo "review-round: cannot record the size baseline $size0_state for $branch" >&2
+            exit 5
+        fi
+        [ "$size0_seed" -eq 0 ] || echo "review-round: no size baseline for $branch; seeded at $start_size lines" >&2
     fi
     current_owner=$(SHARED_BRANCH_LOCK_NS=himmel-cr-review-round \
         bash "$lock_lib" status "." "$branch" 2>/dev/null || true)
@@ -3023,19 +3215,14 @@ EOF_R8
             exit 5
         fi
     fi
-    # Record the head this round runs on, the next increment's start. Without
-    # --head, or on a failed write, no head is kept, so a later round fails
-    # closed instead of scoping from an older round.
     round_head=""
     if [ -n "$head_sha" ]; then
         round_head="$(git rev-parse --verify --quiet "$head_sha^{commit}" 2>/dev/null)" || round_head=""
     fi
-    # A reviewed head this round replaces is kept in .head.prev, so a round
-    # that reviews nothing can fall back to it; a first round has none.
     tmp_prev="$prev_state.tmp.$$"
     if [ "$round" -eq 1 ] && [ "$counted" -eq 1 ]; then
         rm -f "$prev_state"
-    elif old_head="$(state_sha "$head_state")" && [ "$(ledger_query avail "$old_head")" = "ok" ]; then
+    elif old_head="$(state_sha "$head_state")" && head_reviewed "$old_head"; then
         { printf '%s\n' "$old_head" > "$tmp_prev" && mv "$tmp_prev" "$prev_state"; } || rm -f "$tmp_prev" "$prev_state"  # prim-ok: start's tmp-then-mv idiom under the counter lock; this script does not source prim.sh
     fi
     tmp_head="$head_state.tmp.$$"
@@ -3050,9 +3237,6 @@ EOF_R8
         || ! mv "$tmp_scope" "$scope_state"; then  # prim-ok: start's tmp-then-mv idiom under the counter lock; this script does not source prim.sh
         rm -f "$tmp_scope" "$scope_state"
     fi
-    # Written under the counter lock, so the pid checks in delta_check and
-    # abort and this claim cannot interleave between two starts.
-    # Best effort - a failed write only loses the guard.
     printf '%s\n' "$rr_caller" > "$delta_run" 2>/dev/null || rm -f "$delta_run" 2>/dev/null
     if [ "$postcap" -eq 1 ]; then
         start_answer="$round delta $inc_l"
@@ -3077,54 +3261,6 @@ EOF_R8
     exit 0
 fi
 
-# promote: the /pr-check flow writes verdict=agreed as a worker-agrees
-# intermediate (write-verdicts.sh + step 4.5's ledger-append.sh amend) and
-# nothing ever promotes it to a terminal verdict — until now it was only ever
-# hand-amended to `fixed`. Given a CLEAN round at --head (the caller asserts
-# this — promote does not itself re-check the panel, same posture as `defer`
-# not re-running it), every `finding` row on --branch whose LATEST amend
-# (joined on target_head + finding_id + artifact + perspective — NOT branch,
-# since older rows can carry branch:"") is `agreed` is promoted to
-# `fixed` UNLESS (a) its OWN row is recorded exactly at --head — a finding
-# raised and agreed in the very round being certified clean has had no later
-# commit that could have fixed it, so it is left agreed rather than stamped
-# resolved on zero evidence — or (b) it is
-# re-raised at --head: a DIFFERENT finding row on the same branch, at --head,
-# sharing the same stored `fingerprint` (ledger-append.sh already computes
-# this at write time — promote reads it, never recomputes it) whose OWN
-# effective verdict is still live (empty/agreed/conflict/unaddressed/deferred,
-# never fixed/disproved — a matching
-# occurrence that is itself already fixed/disproved is not an open re-raise;
-# `deferred` stays live — it means the issue
-# is REAL and tracked, so it must not let an older occurrence be stamped
-# fixed) — or (c) --head is not actually a git descendant of that finding own
-# head (an unrelated or divergent --head
-# never reviewed past that commit, so its absence there is not evidence of
-# anything). Terminal rows (fixed/disproved/deferred) are left untouched;
-# conflict/unaddressed were never agreed and are only WARNed. A finding whose
-# stored fingerprint is empty (pre-fingerprint row, or no --text was ever
-# supplied) cannot be safely checked for re-raise, so it is conservatively
-# left agreed (counted as still-open) rather than guessed at. Idempotent: a
-# second run sees the fixed amend via the same effective-state merge and
-# skip-terminals it, writing nothing.
-# A row whose effective verdict is EMPTY (no amend at all) is also still-open,
-# tagged `(unadjudicated)`: nobody looked, so the round cannot be certified
-# clean over it either — never counted as WARN (that means a human already
-# disagreed) and never silently skipped.
-# Exit 0 = no still-open findings; exit 3 = one or more rows are still-open
-# (the caller's round was not actually clean for that finding, whether it was
-# left agreed or never adjudicated at all); exit 1 = a malformed ledger row
-# or a ledger write failure, or a finding row with a BLANK head and no later row
-# that looks like its retry (same branch, finding id, model, severity, file,
-# artifact and perspective, at a head that names a commit here). With such a row the blank
-# one is skipped and counted and that row decides; the match is a heuristic and
-# can pass a blank row that was not a retry; exit 2 = --head does not resolve to a commit;
-# exit 5 = the CR ledger file itself is missing.
-# `promote --check` is the same verdict as a read: every decision above is made from the ledger as it
-# stands, then the amends are skipped (a promotable row prints `would-promote` and counts as promoted,
-# as it will once the real verb runs), so it exits 0, 3, 1, 2 or 5 exactly as the real verb would on
-# that ledger and writes nothing. The branch need not be the one checked out in cwd. Callers: the
-# marker's --check-findings (the GO-time read of gate 4c), through which ready-check.sh item 18 reads it.
 ledger_reader_js='
 const fs = require("fs"), cp = require("child_process"), e = process.env;
 const lines = fs.readFileSync(e.LEDGER, "utf8").split("\n").filter(Boolean);
@@ -3234,7 +3370,7 @@ function earlierPolishRefusal(row, effective) {
 
 _cr_fields_decision() {
     local _rec _n
-    for _n in action id row_head row_branch row_artifact row_perspective row_verdict row_polish; do
+    for _n in action id row_head row_branch row_artifact row_perspective row_verdict row_polish row_blocking; do
         printf -v "F_$_n" '%s' ''
     done
     while IFS= read -r -d '' _rec; do
@@ -3249,7 +3385,8 @@ row_branch:()=>w(j.branch),
 row_artifact:()=>w(j.artifact),
 row_perspective:()=>w(j.perspective),
 row_verdict:()=>w(j.verdict),
-row_polish:()=>j.earlierPolish?" [earlier polish]":""};
+row_polish:()=>j.earlierPolish?" [earlier polish]":"",
+row_blocking:()=>j.blocking?"1":""};
 for(const k in f){try{process.stdout.write(k+"="+f[k]().replace(/\u0000/g,"").replace(/\n+$/,"")+"\u0000")}catch(e){}}})' 2>/dev/null)
 }
 
@@ -3258,13 +3395,24 @@ if [ "$verb" = "promote" ]; then
         echo "review-round: --head $head_sha does not resolve to a commit" >&2
         exit 2
     fi
+    full_review="$full_head"
+    if [ -n "$review_head_arg" ]; then
+        if ! full_review="$(git rev-parse --verify --quiet "$review_head_arg^{commit}" 2>/dev/null)" || [ -z "$full_review" ]; then
+            echo "review-round: --review-head $review_head_arg does not resolve to a commit" >&2
+            exit 2
+        fi
+        if [ "$full_review" != "$full_head" ] && ! git merge-base --is-ancestor "$full_review" "$full_head" 2>/dev/null; then
+            echo "review-round: --review-head $review_head_arg is not --head or an ancestor of it" >&2
+            exit 2
+        fi
+    fi
     ledger="$git_dir/cr-critic-scores.jsonl"
     if [ ! -f "$ledger" ]; then
         echo "review-round: CR ledger is missing at $ledger" >&2
         exit 5
     fi
     decisions_tmp="$(mktemp -t cr-promote-decisions.XXXXXX)" || { echo "review-round: cannot create scratch state" >&2; exit 1; }
-    analysis="$(FULL_HEAD="$full_head" LEDGER="$ledger" BRANCH="$branch" DECISIONS_FILE="$decisions_tmp" AMEND_AUTH="$SCRIPT_DIR/ledger-amend-auth.js" node -e "$ledger_reader_js"'
+    analysis="$(FULL_HEAD="$full_head" REVIEW_HEAD="$full_review" CHECK_ONLY="$check_only" LEDGER="$ledger" BRANCH="$branch" DECISIONS_FILE="$decisions_tmp" AMEND_AUTH="$SCRIPT_DIR/ledger-amend-auth.js" node -e "$ledger_reader_js"'
 const atHead = findingRows.filter((o) => resolvesToHead(o.head));
 // Only a LIVE occurrence at --head is a genuine re-raise: a matching finding at --head that is itself already
 // fixed/disproved is a DISPOSITIONED instance, not an open one, and must not
@@ -3273,7 +3421,7 @@ const atHead = findingRows.filter((o) => resolvesToHead(o.head));
 // deferred means the issue is REAL and tracked, never fixed, so a deferred
 // reappearance must not let an older agreed occurrence of the SAME issue be
 // promoted to fixed — that would be a false claim the code changed.
-const liveVerdicts = new Set(["", "agreed", "conflict", "unaddressed", "deferred"]);
+const liveVerdicts = new Set(["", "agreed", "conflict", "unaddressed", "deferred", "pushback"]);
 const fpAtHead = new Map();
 for (const o of atHead) {
   if (!o.fingerprint) continue;
@@ -3308,10 +3456,12 @@ for (let ri = 0; ri < findingRows.length; ri++) {
   const idKey = [row.head, row.finding_id, row.artifact || "diff", row.perspective || "off"].join(SEP);
   const effective = effectiveFinding(row);
   const verdict = String(effective.verdict || "").trim();
+  const isBlocking = [row.severity, effective.severity].some((s) => /^(crit|critical|imp|important)$/i.test(String(s || "").trim()));
   let action;
   if (verdict === "fixed" || verdict === "disproved" || verdict === "deferred") action = "skip-terminal";
   else if (verdict === "conflict" || verdict === "unaddressed") action = "warn-unadjudicated";
   else if (verdict === "") action = "still-open-unadjudicated";
+  else if (verdict === "pushback") action = isBlocking ? "still-open-pushback" : "skip-terminal";
   else if (verdict !== "agreed") continue;
   else if ((row.artifact === "spec" || row.artifact === "plan") && effective.head && !/^[0-9a-f]{7,64}$/i.test(String(effective.head))) {
     // A design-skill finding (artifact exactly spec or plan, head not a commit
@@ -3344,10 +3494,34 @@ for (let ri = 0; ri < findingRows.length; ri++) {
     artifact: row.artifact || "diff", perspective: row.perspective || "off", verdict,
     earlierPolish: action === "still-open-unadjudicated" &&
       !resolvesToHead(row.head) && !earlierPolishRefusal(row, effective),
+    blocking: isBlocking,
   }));
 }
 fs.writeFileSync(e.DECISIONS_FILE, outLines.length ? outLines.join("\n") + "\n" : "");
-process.stdout.write(JSON.stringify({malformed: 0, blank: blankRefused.join(", ")}));
+let refuse = "", blockers = [];
+if (e.CHECK_ONLY !== "1") {
+  const criticModels = new Set();
+  let certifyRefused = false;
+  for (const o of rows) {
+    if (o.kind !== "avail" || resolveCommit(o.head) !== e.REVIEW_HEAD) continue;
+    const model = String(o.model || "").trim().toLowerCase();
+    const reason = String(o.reason || "").trim().toLowerCase();
+    if (o.status === "ok") criticModels.add(model);
+    else if (o.status === "unavailable" && reason === "record-failed") criticModels.delete(model);
+    else if (o.status === "unavailable" && reason === "certify-refused") certifyRefused = true;
+  }
+  const criticOk = !certifyRefused && criticModels.size > 0;
+  const blockingVerdicts = new Set(["", "agreed", "conflict", "unaddressed", "pushback"]);
+  for (const row of findingRows) {
+    const eff = effectiveFinding(row);
+    if (resolveCommit(eff.head) !== e.REVIEW_HEAD) continue;
+    if (eff.severity !== "crit" && eff.severity !== "imp") continue;
+    if (!blockingVerdicts.has(String(eff.verdict || "").trim())) continue;
+    blockers.push(String(row.finding_id || "(no id)").trim());
+  }
+  refuse = criticOk ? (blockers.length ? "blockers" : "") : "critic";
+}
+process.stdout.write(JSON.stringify({malformed: 0, blank: blankRefused.join(", "), refuse, count: blockers.length, blockers: blockers.join(", ")}));
 ' 2>/dev/null)"
     node_rc=$?
     malformed="$(printf '%s' "$analysis" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(String(JSON.parse(s).malformed)))' 2>/dev/null)" || malformed=""
@@ -3360,6 +3534,23 @@ process.stdout.write(JSON.stringify({malformed: 0, blank: blankRefused.join(", "
         rm -f "$decisions_tmp"
         echo "review-round: malformed CR ledger row(s) — refusing automatic promotion" >&2
         exit 1
+    fi
+    if ! refusal="$(printf '%s' "$analysis" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const a=JSON.parse(s);process.stdout.write([a.refuse||"",a.count||0,a.blockers||""].join("|"))})')"; then
+        rm -f "$decisions_tmp"
+        echo "review-round: could not evaluate the ledger for promotion" >&2
+        exit 1
+    fi
+    IFS="|" read -r refuse_kind refuse_count refuse_ids <<<"$refusal"
+    review8="$(printf '%s' "$full_review" | cut -c1-8)"
+    if [ "$refuse_kind" = "critic" ]; then
+        rm -f "$decisions_tmp"
+        echo "review-round: promote refused: no critic row at $review8 - the ledger has no usable availability-ok row at $full_review (a record-failed row cancels its model, a certify-refused row cancels all); run the review round at this head first. Nothing was promoted." >&2
+        exit 4
+    fi
+    if [ "$refuse_kind" = "blockers" ]; then
+        rm -f "$decisions_tmp"
+        echo "review-round: promote refused: $refuse_count open blocker(s) at $review8: $refuse_ids - fix, defer or disprove each (a pushback needs a judge ruling), then re-run. Nothing was promoted." >&2
+        exit 4
     fi
     if ! blank_refused="$(printf '%s' "$analysis" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(String(JSON.parse(s).blank||"")))')"; then
         rm -f "$decisions_tmp"
@@ -3396,6 +3587,19 @@ process.stdout.write(JSON.stringify({malformed: 0, blank: blankRefused.join(", "
         row_head8="$(printf '%s' "$row_head" | cut -c1-8)"
         case "$action" in
             promote)
+                sc_rc=0
+                [ -n "$F_row_blocking" ] || CR_LEDGER="$ledger" bash "$SCRIPT_DIR/ledger-append.sh" suggestion-check \
+                    --branch "$row_branch" --head "$row_head" --id "$id" \
+                    --artifact "$row_artifact" --perspective "$row_perspective" >/dev/null 2>&1 || sc_rc=$?
+                if [ "$sc_rc" -eq 3 ]; then
+                    echo "not-promoted (Suggestion) ${id}@${row_head8}"
+                    continue
+                fi
+                if [ "$sc_rc" -ne 0 ]; then
+                    echo "review-round: suggestion-check failed (exit $sc_rc) for ${id}@${row_head8} - promotion stopped" >&2
+                    write_fail=5
+                    break
+                fi
                 if [ "$check_only" -eq 1 ]; then
                     echo "would-promote ${id}@${row_head8}"
                     promoted=$((promoted + 1))
@@ -3421,6 +3625,10 @@ process.stdout.write(JSON.stringify({malformed: 0, blank: blankRefused.join(", "
                 echo "still-open ${id}@${row_head8} (unadjudicated)$row_polish"
                 still_open=$((still_open + 1))
                 ;;
+            still-open-pushback)
+                echo "still-open ${id}@${row_head8} (pushback awaits a judge ruling)"
+                still_open=$((still_open + 1))
+                ;;
             skip-terminal)
                 echo "skip-terminal ${id}@${row_head8} (verdict=${row_verdict})"
                 skip_terminal=$((skip_terminal + 1))
@@ -3432,6 +3640,7 @@ process.stdout.write(JSON.stringify({malformed: 0, blank: blankRefused.join(", "
         esac
     done < "$decisions_tmp"
     rm -f "$decisions_tmp"
+    [ "$write_fail" -ne 5 ] || exit 5
     if [ "$write_fail" -ne 0 ]; then
         echo "review-round: ledger write failed during promotion" >&2
         exit 1
@@ -3472,13 +3681,6 @@ elif [ "$round" -ge 4 ] && [ -f "$delta_state" ]; then
 fi
 early_close=0
 if [ "$round" -lt 4 ] && [ "$delta_mode" -eq 0 ]; then early_close=1; fi
-# Rounds 1 to 3 close early only when the change at --head matches no pattern
-# in the default branch's ci-trust-paths.txt (trust_path_check, the question
-# merge-on-green asks). The change is the branch's one open PR, headed at
-# --head; any other gh answer (no PR, several, or a gh failure) asks the
-# local-git mode about br-<branch> instead, whose <default>...<head> diff holds
-# every file a PR diff would. Any answer but none, a refusal included, leaves
-# the round-4 cap in force.
 if [ "$early_close" -eq 1 ]; then
     early_refuse() {
         echo "review-round: $branch is at round $round; an early close needs $1 - automatic deferral starts at round 4" >&2
@@ -3528,12 +3730,7 @@ fi
 cap_reason='Suggestion deferred after the three-round /pr-check cap.'
 delta_reason='Finding deferred in the one delta round after the three-round /pr-check cap.'
 early_reason='Suggestion deferred: a Suggestions-only round 2 or later closes the review loop on a PR that touches no CI trust path.'
-# An Important deferred in the second or third round because its ledger row
-# carries the structured pre_existing field (an amend row critic-pre-existing-tag.py
-# wrote after git blame placed the cited line before the PR). Never read from text.
 pre_reason='Important finding deferred: the cited code is older than this PR (tagged pre-existing).'
-# A polish Suggestion/nit files no ticket: its row is amended
-# verdict=deferred, fu_class=polish with no deferred_to, and this reason.
 note_reason='Polish finding noted in the PR body: no ticket filed (decisions 746, 762).'
 earlier_note_prefix="$note_reason Reviewed through "
 earlier_note_reason="$earlier_note_prefix$full_head"
@@ -3570,7 +3767,19 @@ tracker_jira=0
 if [ "$defer_tracker" = jira ]; then tracker_jira=1; fi
 explicit_defer=0
 if [[ $defer_to =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]]; then explicit_defer=1; fi
-analysis="$(FULL_HEAD="$full_head" LEDGER="$ledger" BRANCH="$branch" DELTA="$delta_mode" PRE_OK="$pre_ok" PRE_REASON="$pre_reason" CAP_REASON="$cap_reason" DEFER_REASON="$defer_reason" DELTA_REASON="$delta_reason" NOTE_REASON="$note_reason" EARLIER_NOTE_PREFIX="$earlier_note_prefix" EARLIER_NOTE_REASON="$earlier_note_reason" TRACKER_JIRA="$tracker_jira" EXPLICIT_DEFER="$explicit_defer" AMEND_AUTH="$SCRIPT_DIR/ledger-amend-auth.js" node -e "$ledger_reader_js"'
+if [ "$explicit_defer" -eq 1 ]; then
+    # shellcheck source=scripts/lib/timeout-bin.sh
+    # shellcheck disable=SC1091
+    . "$HIMMEL_ROOT/scripts/lib/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""
+    own_title="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 30} "${_RR_GH[@]}" pr list --head "$branch" --state open \
+        --json title -q 'if length == 1 then .[0].title else "" end' 2>/dev/null)" || own_title=""
+    own_ticket="$(printf '%s\n' "$own_title" | grep -oE '[A-Z][A-Z0-9]*-[0-9]+' | sed -n '1p')" || own_ticket=""
+    if [ -n "$own_ticket" ] && [ "$own_ticket" = "$defer_to" ]; then
+        echo "review-round: --defer-to $defer_to is the PR's own ticket; ready-check item 7 refuses a coverage line that defers to the PR's own ticket. Name a separate follow-up ticket; marker remains pending, nothing amended" >&2
+        exit 6
+    fi
+fi
+analysis="$(FULL_HEAD="$full_head" LEDGER="$ledger" BRANCH="$branch" DELTA="$delta_mode" PRE_OK="$pre_ok" PRE_REASON="$pre_reason" CAP_REASON="$cap_reason" DEFER_REASON="$defer_reason" DELTA_REASON="$delta_reason" NOTE_REASON="$note_reason" EARLIER_NOTE_PREFIX="$earlier_note_prefix" EARLIER_NOTE_REASON="$earlier_note_reason" TRACKER_JIRA="$tracker_jira" EXPLICIT_DEFER="$explicit_defer" CR_LEDGER="$ledger" LEDGER_APPEND="$SCRIPT_DIR/ledger-append.sh" AMEND_AUTH="$SCRIPT_DIR/ledger-amend-auth.js" node -e "$ledger_reader_js"'
 const findings = new Map(), origSeverities = new Map();
 const pending = [], capDeferred = [], blocking = [], unclassified = [], otherOpen = [];
 let earlierBlocking = false;
@@ -3579,6 +3788,14 @@ const RANK = {nit: 0, sug: 1, imp: 2, crit: 3};
 const rankOf = (s) => (s in RANK ? RANK[s] : -1);
 const severityRaisedWithWhenLowered = (raisedAs, effective) =>
   (raisedAs === "crit" || raisedAs === "imp") && rankOf(effective) < rankOf(raisedAs) ? raisedAs : effective;
+function suggestionAlone(row) {
+  const r = require("child_process").spawnSync("bash", [e.LEDGER_APPEND, "suggestion-check",
+    "--branch", row.branch, "--head", row.head, "--id", String(row.finding_id),
+    "--artifact", row.artifact || "diff", "--perspective", row.perspective || "off"], {stdio: "ignore"});
+  if (r.status === 3) return true;
+  if (r.status === 0) return false;
+  process.exit(2);
+}
 function sugClass(fuClass) {
   if (fuClass === "escape") return {fu_class: "escape", class_source: "ledger"};
   if (fuClass === "hardening") return e.TRACKER_JIRA === "1" ? {fu_class: "hardening", class_source: "ledger"} : {fu_class: "polish", class_source: "default"};
@@ -3613,7 +3830,9 @@ for (const row of findingRows) {
     continue;
   }
   if (!row.head || resolvesToHead(row.head)) continue;
-  const verdict = String(o.verdict || "").trim();
+  let verdict = String(o.verdict || "").trim();
+  if (verdict === "agreed" && Math.max(rankOf(row.severity), rankOf(o.severity)) === RANK.sug && !earlierPolishRefusal(row, o)
+      && suggestionAlone(row)) verdict = "";
   const alreadyNoted = verdict === "deferred" && o.reason === e.EARLIER_NOTE_REASON && o.fu_class === "polish";
   if (verdict && !alreadyNoted) continue;
   const refusal = earlierPolishRefusal(row, o);
@@ -3741,9 +3960,6 @@ if [ "$pending_count" -eq 0 ] && [ "$cap_deferred_count" -eq 0 ]; then
     exit 0
 fi
 
-# Every pending hardening finding needs a valid reason of its own or the
-# supplied --fu-why, checked once before anything is commented, filed or
-# amended, so a refused run leaves nothing behind for a retry to repeat.
 hardening_unreasoned="$(printf '%s' "$analysis" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const ok=/^(unseen-failure|no-check|vacuous-check|no-recovery|silent-rot)$/;process.stdout.write(JSON.parse(s).pending.filter(f=>f.fu_class==="hardening"&&!ok.test(f.fu_why||"")).map(f=>f.id).join(" "))})')" || exit 5
 if [ -n "$hardening_unreasoned" ]; then
     case "$fu_why_arg" in
@@ -3756,11 +3972,6 @@ if [ -n "$hardening_unreasoned" ]; then
     esac
 fi
 
-# Decisions 746, 762: with no ticket the worker named, a polish
-# Suggestion/nit files nothing (its row is amended below with no deferred_to), and
-# a hardening finding is filed only with a named --fu-override. Both are checked
-# here, once, before anything is commented, filed or amended, so a refused run
-# leaves nothing behind for a retry to repeat.
 ticketed_analysis="$analysis"
 ticketed_count="$pending_count"
 if [ "$pending_count" -gt 0 ]; then
@@ -3780,11 +3991,6 @@ if [ "$explicit_defer" -eq 0 ] && [ "$ticketed_count" -gt 0 ]; then
         exit 6
     fi
 fi
-# defer_to is a single small ticket-key string (well under the pipe
-# buffer), so printf's write completes atomically before grep could exit
-# early and SIGPIPE it.
-# An early close with no --defer-to reuses the branch's batch residual. An
-# unreadable or malformed key is not reused: a new batch replaces it.
 batch_reused=0
 if [ "$early_close" -eq 1 ] && ! [[ $defer_to =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]]; then
     # swallow-ok: an unreadable key is not reused; a new batch residual is filed instead
@@ -3794,7 +4000,6 @@ if [ "$early_close" -eq 1 ] && ! [[ $defer_to =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]]; the
         batch_reused=1
     fi
 fi
-# The numbered finding list of a batch body or a reuse comment.
 pending_list_js='let s="";process.stdin.on("data",d=>s+=d).on("end",()=>JSON.parse(s).pending.forEach((f,i)=>process.stdout.write((i+1)+". "+f.id+" (class: "+(f.class||"unclassified")+")\n"+(f.text?"   "+f.text+"\n":""))))'
 primary_root="$HIMMEL_ROOT"
 if [ "$pending_count" -gt 0 ]; then
@@ -3808,37 +4013,6 @@ if [ "$pending_count" -gt 0 ]; then
         [ -n "$resolved_primary" ] && primary_root="$resolved_primary"
     fi
 fi
-noted_heads=""
-if [ "$tracker_jira" -eq 1 ]; then
-    noted_heads="$(printf '%s' "$analysis" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write([...new Set(JSON.parse(s).pending.filter(f=>f.noted).map(f=>f.note_head))].join("\n")))')" || exit 5
-fi
-if [ -n "$noted_heads" ]; then
-    noted_list="$(mktemp -t cr-noted-list.XXXXXX)" || exit 5
-    while IFS= read -r noted_head; do
-        if ! printf '%s' "$analysis" | NOTE_HEAD="$noted_head" node -e '
-let s="";
-process.stdin.on("data",d=>s+=d).on("end",()=>{
-  for (const f of JSON.parse(s).pending) {
-    if (f.noted && f.note_head === process.env.NOTE_HEAD) process.stdout.write(JSON.stringify(f)+"\n");
-  }
-})' > "$noted_list"; then
-            rm -f "$noted_list"
-            exit 5
-        fi
-        note_rc=0
-        JIRA_CMD="node $primary_root/scripts/jira/dist/index.js" bash "$SCRIPT_DIR/note-polish.sh" \
-            --branch "$branch" --head "$noted_head" --list-file "$noted_list" || note_rc=$?
-        if [ "$note_rc" -ne 0 ]; then
-            rm -f "$noted_list"
-            echo "review-round: could not record the polish finding(s) noted with no ticket on the PR ticket; marker remains pending" >&2
-            echo "review-round: put the PR's ticket key in its title as [KEY-n] (or in the branch name), then rerun the same command" >&2
-            exit 6
-        fi
-    done <<< "$noted_heads"
-    rm -f "$noted_list"
-fi
-# A reused batch ticket gets this round's findings as a comment, before any
-# ledger row points at it, so a failed comment leaves nothing to undo.
 if [ "$batch_reused" -eq 1 ] && [ "$ticketed_count" -gt 0 ]; then
     batch_comment="$(mktemp -t cr-batch-comment.XXXXXX)" || exit 5
     if ! { printf 'Findings deferred on %s at %s:\n' "$branch" "$full_head" \
@@ -3865,8 +4039,6 @@ if [ "$ticketed_count" -gt 0 ] && ! printf '%s' "$defer_to" | grep -qE '^[A-Z][A
     pr_title="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 30} "${_RR_GH[@]}" pr list --head "$branch" --state open \
         --json title -q 'if length == 1 then .[0].title else "" end' 2>/dev/null)" || pr_title=""
     residual_parent="$(printf '%s\n' "$pr_title" | grep -oE '[A-Z][A-Z0-9]*-[0-9]+' | sed -n '1p')" || residual_parent=""
-    # An early close usually has no PR yet: the conventional-commit hook puts
-    # a [KEY-n] in every subject, and the oldest one names the parent.
     if [ -z "$residual_parent" ] && [ "$early_close" -eq 1 ]; then
         residual_parent="$(git log --reverse --format=%s "refs/heads/$early_default..$full_head" 2>/dev/null \
             | grep -oE '\[[A-Z][A-Z0-9]*-[0-9]+\]' | sed -n '1{s/^\[//;s/\]$//;p;}')" || residual_parent=""
@@ -3876,8 +4048,6 @@ if [ "$ticketed_count" -gt 0 ] && ! printf '%s' "$defer_to" | grep -qE '^[A-Z][A
         exit 6
     fi
 fi
-# An early close files ONE batch residual for the whole round and remembers
-# its key, so the loop below amends every finding to it and files nothing more.
 if [ "$auto_defer" -eq 1 ] && [ "$early_close" -eq 1 ]; then
     batch_body="$(mktemp -t cr-batch-body.XXXXXX)" || exit 5
     if ! { cat "$HIMMEL_ROOT/scripts/cr/deferred-ticket-body.md" \
@@ -3886,10 +4056,6 @@ if [ "$auto_defer" -eq 1 ] && [ "$early_close" -eq 1 ]; then
         rm -f "$batch_body"
         exit 5
     fi
-    # The batch takes the most severe class it holds. Suggestions and nits are
-    # polish; a pre-existing Important may be hardening (escape never reaches a
-    # deferral), and a hardening batch needs a valid reason, taken from its first
-    # hardening finding or from --fu-why.
     if ! batch_why="$(printf '%s' "$analysis" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const h=JSON.parse(s).pending.filter(f=>f.fu_class==="hardening");const ok=h.map(f=>f.fu_why).find(w=>/^(unseen-failure|no-check|vacuous-check|no-recovery|silent-rot)$/.test(w));process.stdout.write(h.length?(ok||"invalid"):"")})')"; then
         rm -f "$batch_body"
         exit 5
@@ -3973,8 +4139,6 @@ while IFS= read -r finding_identity || [ -n "$finding_identity" ]; do
     artifact=$F_artifact
     perspective=$F_perspective
     fu_class=$F_fu_class
-    # A finding may carry its own deferral reason (a pre-existing Important);
-    # the rest take the round's.
     finding_reason=$F_finding_reason
     if [ -z "$finding_id" ] || [ -z "$artifact" ] || [ -z "$perspective" ] || [ -z "$fu_class" ]; then
         amend_rc=5
@@ -3992,7 +4156,7 @@ while IFS= read -r finding_identity || [ -n "$finding_identity" ]; do
         if ! bash "$SCRIPT_DIR/ledger-append.sh" amend \
             --branch "$branch" --head "$finding_head" --id "$finding_id" \
             --artifact "$artifact" --perspective "$perspective" \
-            --set verdict=deferred --set fu_class=polish \
+            --set verdict=deferred --set fu_class=polish --set reason_code=polish \
             --set class=unattributed --set "reason=$finding_note_reason" \
             --reason "$amend_why"; then
             amend_rc=5
@@ -4068,11 +4232,18 @@ while IFS= read -r finding_identity || [ -n "$finding_identity" ]; do
             break
         fi
     fi
+    defer_why="${finding_reason:-$defer_reason}"
+    case "$defer_why" in
+        "$pre_reason") defer_code='pre-existing' ;;
+        "$early_reason") defer_code='polish' ;;
+        *) defer_code='post-cap' ;;
+    esac
     if ! bash "$SCRIPT_DIR/ledger-append.sh" amend \
         --branch "$branch" --head "$full_head" --id "$finding_id" \
         --artifact "$artifact" --perspective "$perspective" \
         --set verdict=deferred --set "deferred_to=$defer_to" --set "fu_class=$fu_class" ${fu_why:+--set "fu_why=$fu_why"} \
-        --set class=unattributed --set "reason=${finding_reason:-$defer_reason}" \
+        --set "reason_code=$defer_code" \
+        --set class=unattributed --set "reason=$defer_why" \
         --reason "$amend_why"; then
         amend_rc=5
         break

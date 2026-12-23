@@ -54,16 +54,12 @@ if ! COMMIT_MSG=$(cat "${COMMIT_MSG_FILE}" 2>/dev/null); then
 fi
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-# Load ticket configuration from the primary checkout's .env. Live env wins.
 # shellcheck source=../lib/load-dotenv.sh
 # shellcheck disable=SC1091
 if . "$SCRIPT_DIR/../lib/load-dotenv.sh" 2>/dev/null; then
   load_dotenv TICKET_ID_REQUIRED TICKET_ID_PATTERN TICKET_ID_EXEMPT_AUTHORS JIRA_PROJECT_KEY TRACKER || true
 fi
 
-# WARN-only negative-existence claim linter. Never blocks (exit
-# code is untouched) and fails open on any error inside it — a broken regex
-# or a garbled line must degrade to silence, not to a crash or a false deny.
 warn_negative_existence_claims() {
   local msg="$1"
   local neg_re="we don't have|doesn't exist|isn't implemented|no [A-Za-z0-9_./-]+( [A-Za-z0-9_./-]+){0,3} found"
@@ -134,7 +130,6 @@ warn_nonconforming_attestation_trailers() {
 }
 warn_nonconforming_attestation_trailers "${COMMIT_MSG}" || true
 
-# Skip real merge commits. MERGE_HEAD exists while Git is composing the commit.
 if git rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1; then
   exit 0
 fi
@@ -153,15 +148,6 @@ fi
 
 FIRST_LINE=$(printf '%s\n' "${COMMIT_MSG}" | head -1)
 
-# Git-generated revert commits are exempt from both checks. fixup/squash retain
-# their generated shape, but strict mode still requires the referenced ticket.
-# The reverted hash must resolve to a real commit object
-# (git cat-file -e <hash>^{commit}); a revert-shaped MESSAGE alone is not
-# enough, or a hand-typed revert with a fabricated hash bypasses both the
-# conventional-format and the strict ticket check. On resolution failure fall
-# through to normal validation — never hard-reject on resolution alone (a
-# genuine revert under shallow history still deserves a verdict, not an opaque
-# deny).
 if printf '%s\n' "${FIRST_LINE}" | grep -Eq '^Revert ".+"$'; then
   REVERT_LINE=$(printf '%s\n' "${COMMIT_MSG}" | grep -E '^This reverts commit ([0-9a-fA-F]{40}|[0-9a-fA-F]{64})\.$' | head -1)
   if [ -n "${REVERT_LINE}" ]; then
@@ -177,14 +163,60 @@ case "${FIRST_LINE}" in
   *) SKIP_CONVENTIONAL=0 ;;
 esac
 
-# Skip empty or comment-only messages
 STRIPPED=$(printf '%s\n' "${COMMIT_MSG}" | sed '/^#/d' | sed '/^[[:space:]]*$/d')
 if [ -z "${STRIPPED}" ]; then
   exit 0
 fi
 
-# Pattern: type[(scope)][!]: message
-# type: feat|fix|chore|docs|refactor|test|style|perf|ci|build|revert
+SCRIPTED_COMMITTERS=("scripts/graphify/graph-publish.sh=graphify-out/")
+
+scripted_committer_ok() {
+  local gen entry staged p
+  gen=$(printf '%s\n' "${COMMIT_MSG}" | sed -n 's/^Generated-by:[[:space:]]*\(.*[^[:space:]]\)[[:space:]]*$/\1/p' | head -1)
+  [ -n "$gen" ] || return 1
+  for entry in "${SCRIPTED_COMMITTERS[@]}"; do
+    [ "$gen" = "${entry%%=*}" ] || continue
+    staged=$(git diff --cached --name-only --no-renames) || return 1
+    [ -n "$staged" ] || return 1
+    while IFS= read -r p; do
+      case "$p" in
+        "${entry#*=}"*) ;;
+        *) return 1 ;;
+      esac
+    done <<EOF
+$staged
+EOF
+    return 0
+  done
+  return 1
+}
+
+agent_session() {
+  local v
+  for v in CLAUDECODE HERMES_ENGINE CODEX_ADAPTER CODEX_THREAD_ID ANTIGRAVITY_AGENT T3_THREAD_ID T3_ACP_MCP_NODE; do
+    [ -z "${!v:-}" ] || return 0
+  done
+  case "${ANTHROPIC_BASE_URL:-}" in
+    https://api.z.ai|https://api.z.ai/*) return 0 ;;
+  esac
+  return 1
+}
+
+if [ "${SKIP_CONVENTIONAL}" -eq 0 ]; then
+  if agent_session; then
+    MODEL_TRAILER_RE='^[[:space:]]*Co-Authored-By:.*(claude|opus|sonnet|haiku|fable|gpt|codex|gemini|glm)'
+    MODEL_TRAILER_HIT=$(printf '%s\n' "${COMMIT_MSG}" | sed 's/<[^>]*>//g' | grep -Ei "${MODEL_TRAILER_RE}")
+    if [ -z "${MODEL_TRAILER_HIT}" ] && ! scripted_committer_ok; then
+      if [ "$ATTEST_REFUSE" -eq 1 ]; then
+        echo "COMMIT REJECTED: this commit comes from an agent session and its message has no 'Co-Authored-By:' trailer naming a model." >&2
+        echo "  Fix: Co-Authored-By: <model name> <noreply@anthropic.com>" >&2
+        exit 1
+      fi
+      echo "WARN check-commit-msg: agent-session commit without a 'Co-Authored-By:' trailer naming a model." >&2
+    fi
+  fi
+fi
+
 CONVENTIONAL_RE='^(feat|fix|chore|docs|refactor|test|style|perf|ci|build|revert)(\([^)]+\))?!?:[[:space:]]+[^[:space:]].+'
 
 if [ "${SKIP_CONVENTIONAL}" -eq 0 ] && ! printf '%s\n' "${FIRST_LINE}" | grep -Eq "${CONVENTIONAL_RE}"; then
@@ -206,10 +238,6 @@ if [ "${SKIP_CONVENTIONAL}" -eq 0 ] && ! printf '%s\n' "${FIRST_LINE}" | grep -E
   exit 1
 fi
 
-# The tracker, and from it the ticket requirement and pattern,
-# come from scripts/lib/project-mode.sh — the one owner of that decision. A
-# missing resolver fails CLOSED: an env-only fallback would quietly gate a
-# repo on rules nobody chose. adopt.sh ships the resolver beside this hook.
 PROJECT_MODE_LIB="$SCRIPT_DIR/../lib/project-mode.sh"
 # shellcheck source=../lib/project-mode.sh
 # shellcheck disable=SC1091
@@ -229,12 +257,6 @@ PM_TRACKER="${PM_TRACKER#TRACKER=}"
 PM_REQUIRED="${PM_REQUIRED#TICKET_ID_REQUIRED=}"
 PM_PATTERN="${PM_PATTERN#TICKET_ID_PATTERN=}"
 
-# Default ON. An adopter with no .env at all is gated; the explicit opt-out is
-# TICKET_ID_REQUIRED=0 (or TRACKER=none, which the resolver turns into 0;
-# forcing it back on is refused below).
-#
-# Case is normalized rather than enumerated, so every spelling of the value
-# (`false`, `False`, `FALSE`) means the same thing.
 if [ "${TICKET_OPTIONAL}" = 1 ]; then
   exit 0
 fi
@@ -249,15 +271,11 @@ case "${TICKET_REQUIRED}" in
     ;;
 esac
 
-# Tracker none has no ticket pattern, so a forced requirement
-# would pass every message. Refuse the contradiction instead (rc 2, a config
-# error like the resolver's own refusals). An explicit TICKET_ID_PATTERN still
-# gives the gate something to match, so only the patternless case is refused.
 if [ "${PM_TRACKER}" = none ] && [ -z "${PM_PATTERN}" ]; then
   echo "COMMIT REJECTED: TICKET_ID_REQUIRED=${TICKET_REQUIRED_RAW} with TRACKER=none is contradictory: tracker none has no ticket pattern, so nothing could be required." >&2
   echo "  Fix one: set TICKET_ID_REQUIRED=0 (or unset it; tracker none then defaults to 0)," >&2
   echo "  or choose a tracker (TRACKER=jira with JIRA_PROJECT_KEY, or TRACKER=local), or set TICKET_ID_PATTERN." >&2
-  echo "  In CI, edit the workflow's TICKET_ID_REQUIRED line (.github/workflows/ci.yml, pr-title-lint.yml)." >&2
+  echo "  In CI, edit the TICKET_ID_REQUIRED line of each workflow that runs this hook." >&2
   exit 2
 fi
 
@@ -271,10 +289,6 @@ AUTHOR_EXEMPT=0
 TRUSTED_AUTHOR_EXEMPT=0
 OLD_IFS=$IFS
 IFS=','
-# The unquoted expansion below is deliberate (field split on
-# IFS) but must not ALSO pathname-expand — `dependabot[bot]` is a glob, and a
-# file like `dependabotb` in the repo root would replace it and silently break
-# the exemption. Globbing off for the split, restored right after.
 set -f
 for EXEMPT_AUTHOR in $EXEMPT_AUTHORS; do
   EXEMPT_AUTHOR=$(printf '%s' "$EXEMPT_AUTHOR" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
@@ -291,11 +305,6 @@ if [ "$AUTHOR_EXEMPT" -eq 1 ] && { [ -z "${TICKET_ID_TRUSTED_AUTHOR+x}" ] || [ "
   exit 0
 fi
 
-# The resolver's pattern: TICKET_ID_PATTERN, else the escaped JIRA_PROJECT_KEY
-# (tracker jira), else `#N` or <himmel.trackerPrefix>-N (tracker local), else
-# none. The `#N` boundaries are character classes rather than `\b` so the
-# same regex works under GNU and BSD `grep -E`. It is
-# never empty here: tracker none with no pattern was refused above.
 TICKET_PATTERN="${PM_PATTERN}"
 
 printf '%s\n' "${COMMIT_MSG}" | grep -Eq "${TICKET_PATTERN}"

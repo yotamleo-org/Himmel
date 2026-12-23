@@ -9,12 +9,15 @@ fails=0
 pass() { echo "  ok: $1"; }
 fail() { echo "  FAIL: $1" >&2; fails=$((fails + 1)); }
 
-ERR="$(mktemp)"
-trap 'rm -f "$ERR"' EXIT
+ERR="$(mktemp -t rogue-codex-err.XXXXXX)" || exit 1
+WG_TMP="$(mktemp -d -t rogue-codex-wg.XXXXXX)" || exit 1
+trap 'rm -rf "$ERR" "$WG_TMP"' EXIT
+mkdir -p "$WG_TMP/on" "$WG_TMP/off"
+printf '{"policy":{"workflowGuards":{"rogue_codex_exec":true}}}\n' > "$WG_TMP/on/config.json"
+export HIMMEL_CONFIG_DIR="$WG_TMP/on"
+unset CODEX_EXEC_RAW_OK HIMMEL_CODEX_DISPATCH
 
-run_hook() {  # run_hook <tool_name> <command-string>
-  # node first: it is a guaranteed repo dependency; python3 on this fleet
-  # can be the flaky Windows Store stub.
+run_hook() {
   printf '{"tool_name":"%s","tool_input":{"command":%s}}' "$1" "$(printf '%s' "$2" | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>console.log(JSON.stringify(d)))' 2>/dev/null || printf '%s' "$2" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read()))')" | bash "$HOOK" >/dev/null 2>"$ERR"
   RC=$?
 }
@@ -24,8 +27,6 @@ run_hook Bash 'codex exec --sandbox workspace-write "do the thing"'
 grep -q "dispatch-codex-exec.sh" "$ERR" || fail "refusal does not name the chokepoint"
 grep -q "CODEX_EXEC_RAW_OK=1" "$ERR" || fail "refusal does not name the bypass"
 
-# THE case this guard exists for: the chokepoint must stay usable. Its path
-# contains "codex" twice (dir + script name) and neither ends a token.
 run_hook Bash 'bash scripts/codex/dispatch-codex-exec.sh --worktree .claude/worktrees/wt do-it'
 [ "$RC" -eq 0 ] && pass "chokepoint invocation allowed" || fail "chokepoint blocked (rc=$RC)"
 run_hook Bash 'bash /c/Users/y/Documents/github/himmel/scripts/codex/dispatch-codex-exec.sh --worktree wt exec-something'
@@ -49,12 +50,9 @@ run_hook Bash 'grep -rn "codex exec" scripts/hooks/'
 run_hook Bash 'echo hello'
 [ "$RC" -eq 0 ] && pass "token-free command allowed" || fail "token-free blocked (rc=$RC)"
 
-# Benign ARGUMENTS (not command position) must not block - bare whitespace is
-# not a command-position separator.
 run_hook Bash 'echo codex exec'
 [ "$RC" -eq 0 ] && pass "benign echo with codex/exec args allowed" || fail "echo codex exec false-positive blocked (rc=$RC)"
 
-# ...but a real separator before codex lands it in command position.
 run_hook Bash 'true && codex exec do it'
 [ "$RC" -eq 2 ] && pass "codex after && separator still blocked" || fail "codex after && bypassed (rc=$RC)"
 run_hook Bash 'echo hi | codex exec do it'
@@ -66,8 +64,6 @@ run_hook PowerShell 'codex exec do it'
 run_hook Bash 'CODEX.exe exec do it'
 [ "$RC" -eq 2 ] && pass "uppercase CODEX.exe raw shape blocked" || fail "uppercase CODEX bypassed the guard (rc=$RC)"
 
-# Command-position bypasses: subshell / command-subst / backtick /
-# path-qualified basename.
 run_hook Bash '(codex exec do it)'
 [ "$RC" -eq 2 ] && pass "subshell-grouped raw shape blocked" || fail "subshell (codex bypassed (rc=$RC)"
 run_hook Bash 'out=$(codex exec do it)'
@@ -75,21 +71,15 @@ run_hook Bash 'out=$(codex exec do it)'
 run_hook Bash '/c/Users/y/AppData/Local/codex/codex.exe exec do it'
 [ "$RC" -eq 2 ] && pass "path-qualified codex.exe raw shape blocked" || fail "path-qualified codex bypassed (rc=$RC)"
 
-# Env-assignment prefix (panel codex-1) — `VAR=value codex exec` is a natural
-# raw shape, not an evasion, and bare whitespace is not a command-position
-# separator, so it slipped the opener rule entirely.
 run_hook Bash 'CODEX_HOME=/tmp/x codex exec do it'
 [ "$RC" -eq 2 ] && pass "env-assignment prefix still blocked" || fail "VAR=v codex exec bypassed (rc=$RC)"
 run_hook Bash 'A=1 B=2 codex exec do it'
 [ "$RC" -eq 2 ] && pass "multiple env assignments still blocked" || fail "A=1 B=2 codex exec bypassed (rc=$RC)"
 run_hook Bash 'true && FOO=bar codex exec do it'
 [ "$RC" -eq 2 ] && pass "env prefix after a separator still blocked" || fail "&& FOO=bar codex exec bypassed (rc=$RC)"
-# ...and the env-prefix arm must not turn a benign argument list into a block.
 run_hook Bash 'echo FOO=1 codex exec'
 [ "$RC" -eq 0 ] && pass "env-looking ARGS to a benign command still allowed" || fail "echo FOO=1 codex exec false-positive blocked (rc=$RC)"
 
-# Verb terminated by a shell metacharacter (panel codex-2) — an
-# ([[:space:]]|$) tail let all three of these through.
 run_hook Bash 'codex exec;'
 [ "$RC" -eq 2 ] && pass "codex exec; (semicolon-terminated verb) blocked" || fail "codex exec; bypassed (rc=$RC)"
 run_hook Bash 'codex exec|cat'
@@ -98,38 +88,26 @@ run_hook Bash 'codex exec>out.txt'
 [ "$RC" -eq 2 ] && pass "codex exec>out (redirect-terminated verb) blocked" || fail "codex exec>out bypassed (rc=$RC)"
 run_hook Bash '(codex exec)'
 [ "$RC" -eq 2 ] && pass "codex exec) (subshell-close-terminated verb) blocked" || fail "(codex exec) bypassed (rc=$RC)"
-# The metachar tail must not start matching a hyphenated word either.
 run_hook Bash 'bash scripts/codex/dispatch-codex-exec.sh --worktree wt; echo done'
 [ "$RC" -eq 0 ] && pass "chokepoint followed by ; still allowed" || fail "chokepoint with a trailing ; blocked (rc=$RC)"
 
-# The verb must live in CODEX'S OWN segment (panel r2 codex-2) — matching a
-# command-position codex and ANY later bare `exec` independently false-blocked
-# benign compound commands.
 run_hook Bash 'codex --version && echo exec'
 [ "$RC" -eq 0 ] && pass "codex diagnostics followed by an unrelated exec word allowed" || fail "codex --version && echo exec false-positive blocked (rc=$RC)"
 run_hook Bash 'codex login; bash scripts/foo.sh exec'
 [ "$RC" -eq 0 ] && pass "codex verb-less command followed by an unrelated exec arg allowed" || fail "codex login; ... exec false-positive blocked (rc=$RC)"
-# ...but flags between codex and its verb must still reach the verb.
 run_hook Bash 'codex --sandbox workspace-write exec do it'
 [ "$RC" -eq 2 ] && pass "flags between codex and exec still blocked" || fail "codex <flags> exec bypassed (rc=$RC)"
 
-# A QUOTED command name (panel r3 codex-1) — the opener accepted it on the
-# original text while the verb check ran on the quote-stripped text, where
-# that same name had already been erased.
 run_hook Bash "'codex' exec do it"
 [ "$RC" -eq 2 ] && pass "single-quoted command name still blocked" || fail "'codex' exec bypassed (rc=$RC)"
 run_hook Bash '"codex.exe" exec do it'
 [ "$RC" -eq 2 ] && pass "double-quoted codex.exe command name still blocked" || fail '"codex.exe" exec bypassed (rc='"$RC"')'
-# ...but a quoted DATA string that merely CONTAINS the pair must not block.
 run_hook Bash 'git commit -m "codex exec is now guarded"'
 [ "$RC" -eq 0 ] && pass "quoted data containing the codex/exec pair allowed" || fail "quoted data false-positive blocked (rc=$RC)"
 
-# Command position and the verb must belong to the SAME codex (panel r3
-# codex-2) — matching them independently blocked this benign compound.
 run_hook Bash 'codex --version && echo codex exec'
 [ "$RC" -eq 0 ] && pass "later benign codex/exec text does not block a diagnostics run" || fail "codex --version && echo codex exec false-positive blocked (rc=$RC)"
 
-# The documented bypass.
 CODEX_EXEC_RAW_OK=1 run_hook Bash 'codex exec do it'
 [ "$RC" -eq 0 ] && pass "CODEX_EXEC_RAW_OK=1 bypasses the guard" || fail "bypass env ignored (rc=$RC)"
 
@@ -277,20 +255,128 @@ run_shim CODEX_EXEC_RAW_OK=1 codex exec go on
 [ "$RC" -eq 0 ] && pass "CODEX_EXEC_RAW_OK=1 bypasses the shim" || fail "bypass ignored by the shim (rc=$RC)"
 run_shim bash "$SD/rogue.sh"
 [ "$RC" -ne 0 ] && case "$OUT" in *refused*) true ;; *) false ;; esac && pass "a script-file codex exec exits non-zero with the refusal text" || fail "script-file run not refused at exec (rc=$RC out=$OUT)"
+run_shim HIMMEL_CODEX_DISPATCH=1 CODEX_BIN="$SHIM_DIR/codex" codex exec go on
+[ "$RC" -eq 2 ] && case "$OUT" in *real-codex-ran*) false ;; *) true ;; esac && pass "a marked run whose CODEX_BIN is a shim link is refused" || fail "CODEX_BIN shim link passed a run (rc=$RC out=$OUT)"
+run_shim HIMMEL_CODEX_DISPATCH=1 CODEX_BIN="$SCRIPT_DIR/../codex/codex-exec-shim.sh" codex exec go on
+[ "$RC" -eq 2 ] && case "$OUT" in *real-codex-ran*) false ;; *) true ;; esac && pass "a marked run whose CODEX_BIN is the shim script is refused" || fail "CODEX_BIN shim script passed a run (rc=$RC out=$OUT)"
+run_shim HIMMEL_CODEX_DISPATCH=1 CODEX_BIN=codex codex exec go on
+[ "$RC" -eq 0 ] && [ "$OUT" = "real-codex-ran exec go on marker=unset" ] && pass "a bare CODEX_BIN name still routes a marked run" || fail "bare CODEX_BIN refused (rc=$RC out=$OUT)"
+mkdir -p "$SD/cwd/relbin"
+printf '%s\n' '#!/usr/bin/env bash' 'echo "cwd-codex-ran $*"' > "$SD/cwd/codex"
+cp "$SD/cwd/codex" "$SD/cwd/relbin/codex"
+chmod +x "$SD/cwd/codex" "$SD/cwd/relbin/codex"
+[ -x "$SD/cwd/codex" ] && [ -x "$SD/cwd/relbin/codex" ] || fail "the cwd codex fixtures were not created"
+OUT="$(cd "$SD/cwd" && env -u HIMMEL_CODEX_DISPATCH -u CODEX_EXEC_RAW_OK "PATH=$SHIM_DIR::$SD/real:$PATH" codex --version 2>&1)"
+RC=$?
+[ "$RC" -eq 0 ] && [ "$OUT" = "real-codex-ran --version marker=unset" ] && pass "the shim skips an empty PATH entry" || fail "empty PATH entry resolved against the cwd (rc=$RC out=$OUT)"
+OUT="$(cd "$SD/cwd" && env -u HIMMEL_CODEX_DISPATCH -u CODEX_EXEC_RAW_OK "PATH=$SHIM_DIR:relbin:$SD/real:$PATH" codex --version 2>&1)"
+RC=$?
+[ "$RC" -eq 0 ] && [ "$OUT" = "real-codex-ran --version marker=unset" ] && pass "the shim skips a relative PATH entry" || fail "relative PATH entry resolved against the cwd (rc=$RC out=$OUT)"
 
 mkdir -p "$SD/native"
 printf '%s\n' '#!/usr/bin/env bash' 'printf "%s" "$PATH"' > "$SD/native/claude"
 mkdir -p "$SD/lane"
-cp "$SD/native/claude" "$SD/lane/claude-codex"
-chmod +x "$SD/native/claude" "$SD/lane/claude-codex"
+cp "$SD/native/claude" "$SD/lane/claude-openrouter"
+chmod +x "$SD/native/claude" "$SD/lane/claude-openrouter"
 LAUNCH_OUT="$(env -u WORKER_SESSION_REMOTE_CONTROL -u WORKER_SESSION_CODE_MODE -u WORKER_SESSION_PROFILE_NO_SETTING_SOURCES HIMMEL_TMP_ROOT="$SD/shimroot" WORKER_SESSION_CLAUDE_BIN="$SD/native/claude" bash "$SCRIPT_DIR/../lanes/worker-claude-launcher.sh" 2>&1)"
 LAUNCH_FIRST="${LAUNCH_OUT%%:*}"
 case "$LAUNCH_FIRST" in "$SD/shimroot/codex-shim-"*) [ -L "$LAUNCH_FIRST/codex" ] && pass "the worker launcher puts a codex shim dir first on PATH" || fail "no codex link in $LAUNCH_FIRST" ;; *) fail "launcher PATH: $LAUNCH_OUT" ;; esac
-LAUNCH_OUT="$(env -u WORKER_SESSION_REMOTE_CONTROL -u WORKER_SESSION_CODE_MODE -u WORKER_SESSION_PROFILE_NO_SETTING_SOURCES HIMMEL_TMP_ROOT="$SD/shimroot" WORKER_SESSION_CLAUDE_BIN="$SD/lane/claude-codex" bash "$SCRIPT_DIR/../lanes/worker-claude-launcher.sh" 2>&1)"
+LAUNCH_OUT="$(env -u WORKER_SESSION_REMOTE_CONTROL -u WORKER_SESSION_CODE_MODE -u WORKER_SESSION_PROFILE_NO_SETTING_SOURCES HIMMEL_TMP_ROOT="$SD/shimroot" WORKER_SESSION_CLAUDE_BIN="$SD/lane/claude-openrouter" bash "$SCRIPT_DIR/../lanes/worker-claude-launcher.sh" 2>&1)"
 LAUNCH_RC=$?
 [ "$LAUNCH_RC" -eq 0 ] && [ "$LAUNCH_OUT" = "$PATH" ] && pass "a lane launcher keeps its PATH" || fail "lane launcher PATH changed or failed (rc=$LAUNCH_RC): $LAUNCH_OUT"
+mkdir -p "$SD/native-m"
+printf '%s\n' '#!/usr/bin/env bash' 'printf "%s" "${HIMMEL_CODEX_DISPATCH-unset}"' > "$SD/native-m/claude"
+chmod +x "$SD/native-m/claude"
+LAUNCH_OUT="$(env -u WORKER_SESSION_REMOTE_CONTROL -u WORKER_SESSION_CODE_MODE -u WORKER_SESSION_PROFILE_NO_SETTING_SOURCES HIMMEL_CODEX_DISPATCH=1 HIMMEL_TMP_ROOT="$SD/shimroot" WORKER_SESSION_CLAUDE_BIN="$SD/native-m/claude" bash "$SCRIPT_DIR/../lanes/worker-claude-launcher.sh" 2>&1)"
+LAUNCH_RC=$?
+[ "$LAUNCH_RC" -eq 0 ] && [ "$LAUNCH_OUT" = unset ] && pass "the worker launcher clears an inherited dispatch marker" || fail "inherited HIMMEL_CODEX_DISPATCH reached the worker or the launch failed (rc=$LAUNCH_RC): $LAUNCH_OUT"
 
-# A non-Bash tool payload with no .tool_input.command is a no-op, not a block.
+UNSAFE_CMDS=(
+  'codex exec --yolo hi'
+  'codex exec --dangerously-bypass-approvals-and-sandbox hi'
+  'codex exec --sandbox danger-full-access hi'
+  'codex exec -s "danger-full-access" hi'
+  'codex exec -sdanger-full-access hi'
+  'codex exec --sandbox=danger-full-access hi'
+  'codex exec -c sandbox_mode=danger-full-access hi'
+  'codex exec --config sandbox_mode="danger-full-access" hi'
+  'codex exec -p wide hi'
+  'codex exec --profile wide hi'
+  'codex exec --disable hooks hi'
+  'codex exec --enable x hi'
+  'codex exec --add-dir /etc hi'
+  'codex exec --dangerously-bypass-hook-trust hi'
+  'codex exec --ignore-rules hi'
+  'codex -c a=b exec hi'
+  'codex exec "a; b" --yolo'
+  'codex exec hi 2>&1 --yolo'
+  'codex exec $(cat brief) --yolo'
+  'FOO="a b" codex exec --yolo'
+  $'codex exec hi \\\n  --yolo'
+  $'codex exec "line one\nline two" --yolo'
+  $'cat <<EOF\ndon\'t\nEOF\ncodex exec --yolo'
+  'codex exec --yolo>out.log hi'
+  'codex exec --sandbox danger-full-access>out.log hi'
+  'codex exec --sandbox=danger-full-access>out.log hi'
+  'codex exec --sandbox danger-full-access</dev/null'
+  'codex exec --sandbox >out.log danger-full-access hi'
+  'codex exec --sandbox 2>&1 danger-full-access hi'
+  'codex exec -s &>out.log danger-full-access hi'
+  'codex exec >$(date).log --yolo'
+  'codex exec --sandbox {fd}>out.log danger-full-access hi'
+  'codex exec -s {_log2}<in danger-full-access hi'
+)
+for mode in on off; do
+  for c in "${UNSAFE_CMDS[@]}"; do
+    HIMMEL_CONFIG_DIR="$WG_TMP/$mode" run_hook Bash "$c"
+    [ "$RC" -eq 2 ] && grep -q "trust-widening" "$ERR" && pass "guard $mode refuses: $c" || fail "guard $mode allowed (rc=$RC): $c"
+    CODEX_EXEC_RAW_OK=1 HIMMEL_CONFIG_DIR="$WG_TMP/$mode" run_hook Bash "$c"
+    [ "$RC" -eq 2 ] && pass "guard $mode RAW_OK refuses: $c" || fail "guard $mode RAW_OK allowed (rc=$RC): $c"
+  done
+done
+SAFE_CMDS=(
+  'codex exec --sandbox workspace-write hi'
+  'codex exec -C /x -s read-only hi'
+  'codex exec hi && mkdir -p out'
+  'codex exec hi; bash -c true'
+  'codex exec "explain --yolo and -c"'
+  'codex exec hi # --yolo'
+  'grep -c x f | codex exec -'
+  'codex exec --sandbox read-only >out.log 2>&1 hi'
+  'codex exec hi >--yolo'
+)
+for c in "${SAFE_CMDS[@]}"; do
+  HIMMEL_CONFIG_DIR="$WG_TMP/off" run_hook Bash "$c"
+  [ "$RC" -eq 0 ] && pass "default OFF allows: $c" || fail "default OFF blocked (rc=$RC): $c"
+done
+mkdir -p "$SD/badawk"
+printf '%s\n' '#!/usr/bin/env bash' 'exit 1' > "$SD/badawk/awk"
+chmod +x "$SD/badawk/awk"
+PATH="$SD/badawk:$PATH" HIMMEL_CONFIG_DIR="$WG_TMP/off" run_hook Bash 'codex exec --yolo hi'
+[ "$RC" -eq 2 ] && pass "a failing awk refuses a raw codex exec" || fail "failing awk let --yolo through (rc=$RC)"
+printf '%s\n' '#!/usr/bin/env bash' 'mkdir -p out' 'codex exec --sandbox workspace-write hi' > "$SD/safe.sh"
+printf '%s\n' '#!/usr/bin/env bash' 'codex exec --yolo hi' > "$SD/yolo.sh"
+HIMMEL_CONFIG_DIR="$WG_TMP/off" run_hook Bash "bash $SD/safe.sh"
+[ "$RC" -eq 0 ] && pass "default OFF allows a sandboxed script run" || fail "default OFF blocked a sandboxed script (rc=$RC)"
+CODEX_EXEC_RAW_OK=1 HIMMEL_CONFIG_DIR="$WG_TMP/off" run_hook Bash "bash $SD/yolo.sh"
+[ "$RC" -eq 2 ] && pass "default OFF refuses a --yolo script even under RAW_OK" || fail "--yolo script allowed (rc=$RC)"
+
+for flag in --yolo --dangerously-bypass-approvals-and-sandbox -sdanger-full-access -cx=y --config=x=y -pwide --profile=wide --disable=hooks --enable=x --add-dir=/etc --dangerously-bypass-hook-trust --ignore-rules; do
+  run_shim HIMMEL_CONFIG_DIR="$WG_TMP/off" codex exec "$flag" go
+  [ "$RC" -eq 2 ] && case "$OUT" in *trust-widening*) true ;; *) false ;; esac && pass "shim OFF refuses $flag" || fail "shim OFF let $flag through (rc=$RC out=$OUT)"
+  run_shim HIMMEL_CONFIG_DIR="$WG_TMP/off" CODEX_EXEC_RAW_OK=1 codex exec "$flag" go
+  [ "$RC" -eq 2 ] && pass "shim OFF RAW_OK refuses $flag" || fail "shim RAW_OK let $flag through (rc=$RC)"
+done
+run_shim HIMMEL_CONFIG_DIR="$WG_TMP/off" codex exec --sandbox workspace-write go
+[ "$RC" -eq 0 ] && [ "$OUT" = "real-codex-ran exec --sandbox workspace-write go marker=unset" ] && pass "symlinked shim OFF allows a sandboxed raw run" || fail "symlinked shim OFF refused a sandboxed run (rc=$RC out=$OUT)"
+mkdir -p "$SD/lone" "$SD/lonebin"
+cp "$SCRIPT_DIR/../codex/codex-exec-shim.sh" "$SD/lone/codex-exec-shim.sh"
+chmod +x "$SD/lone/codex-exec-shim.sh"
+ln -s "$SD/lone/codex-exec-shim.sh" "$SD/lonebin/codex"
+OUT="$(env -u HIMMEL_CODEX_DISPATCH "PATH=$SD/lonebin:$SD/real:$PATH" CODEX_EXEC_RAW_OK=1 codex exec go 2>&1)"
+RC=$?
+[ "$RC" -eq 2 ] && case "$OUT" in *codex-arg-filter*) true ;; *) false ;; esac && pass "shim without codex-arg-filter.sh refuses exec" || fail "shim without the filter ran (rc=$RC out=$OUT)"
+
 printf '{"tool_name":"Read","tool_input":{"file_path":"scripts/codex/dispatch-codex-exec.sh"}}' | bash "$HOOK" >/dev/null 2>"$ERR"
 [ "$?" -eq 0 ] && pass "payload without a command field allowed" || fail "command-less payload blocked"
 

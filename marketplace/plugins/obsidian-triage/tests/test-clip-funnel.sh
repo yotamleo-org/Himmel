@@ -191,6 +191,13 @@ before_r="$(snap "$R")"
 node "$TOOL" --vault "$R" --as-of "$D" >/dev/null 2>&1
 assert "archived: the vault is byte for byte unchanged after a run" "$before_r" "$(snap "$R")"
 
+echo "Group 12: a .transcript.md artifact in _evidence is not a clip"
+R="$tmp/transcript"; bash "$BUILD" "$R"
+printf -- '---\ntype: transcript\nprocessed: true\n---\n\n# Transcript\n\nhello\n' > "$R/Clippings/_evidence/e1.transcript.md"
+outr="$(node "$TOOL" --vault "$R" --as-of "$D" 2>&1)"
+assert "intake: the artifact is not counted" "$(jget intake.clips "$out")" "$(jget intake.clips "$outr")"
+assert "the funnel is the same with and without it" "$out" "$outr"
+
 echo
 echo "test-clip-funnel: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

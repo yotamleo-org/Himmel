@@ -11,12 +11,6 @@ VM SDK — an easy-to-use class over scripts/lib/vbox.py for driving
 the cross-OS test VMs: power, snapshots (so we don't re-provision), shallow
 clone, and provision + e2e delegation.
 
-Also covers physical SSH "stations" (registry `kind: "station"`) —
-reached via an SSH alias + key auth resolved through ~/.ssh/config instead of
-loopback port-forward + password env. Stations share the SSH-generic surface
-(run/ssh/trigger_claude/sync_repo/drive_claude) but have no VirtualBox
-lifecycle; up/down/snapshot/provision/e2e raise StationLifecycleError.
-
 Stdlib + paramiko + python-dotenv (already deps of the *-vm-setup.py scripts;
 invoke via `uv run scripts/lib/vmsdk.py`, which reads the bounded PEP 723
 block above). Loopback-only for VM entries. Reads SSH creds from the PRIMARY
@@ -36,11 +30,14 @@ import functools
 import io
 import json
 import os
+import platform
 import re
 import shlex
+import shutil
 import socket
 import subprocess
 import sys
+import time
 import uuid
 from pathlib import Path
 
@@ -49,37 +46,23 @@ import vbox
 
 HOST = "127.0.0.1"
 OWNER_REPO = "yotamleo-org/Himmel"  # leak-allow: hostname the actual private repo this SDK clones from  # env-literal-ok: the VM SDK clones this one repo, a fixed identity
-# First present wins; either key is a valid clone credential.
 PAT_ENVS = ("himmel_github_token_vm", "himmel_github_token_vm2")
 _REGISTRY = Path(__file__).resolve().parent / "vms.json"
-# the guest statusline's usage cache (the file scripts/lib/usage-preflight.sh reads on the
-# station) and how old its primaries stamp may be before the figure is not trusted
+_LEASE_SH = Path(__file__).resolve().parent.parent / "vm" / "vm-lease.sh"
+_LEASE_BOUND = 15
+_LEASE_TAKEN = set()
 GUEST_USAGE_CACHE = "/tmp/claude/statusline-usage-cache.json"
 GUEST_USAGE_MAX_AGE = 600
 
-# basename globs that must never cross host->guest (the
-# gitignored-but-present secret set). One boundary with two spellings — keep in
-# step with VM_GUEST_SECRET_GLOBS in scripts/lib/vm-guest-excludes.sh (the
-# parity test in test-vmsdk.py pins them together).
 SECRET_EXCLUDES = (".env", ".env.*", "*.local.json")
-# Snapshot scan surface: the home dir plus the fixed staging dirs the tracked VM
-# scripts use (REMOTE_DIR in test-install-symmetry-vm.sh / test-luna-upgrade-vm.sh).
-# Not all of /tmp: find exits non-zero on root-owned 0700 dirs (systemd-private-*),
-# which would refuse every clean running guest.
 _SNAPSHOT_HOME_ROOT = "~"
 _SNAPSHOT_STAGING_ROOTS = ("/tmp/himmel-symmetry-vm", "/tmp/himmel-luna-upgrade-vm")
 _SCAN_PROFILES = {
-    # full: a tree staged from the host — nothing in the set may exist there.
     "full": SECRET_EXCLUDES,
-    # env: a guest IMAGE — the guest legitimately grows its own *.local.json
-    # (claude writes .claude/settings.local.json), but a .env is the carrier.
     "env": (".env", ".env.*"),
 }
 
 
-# the scan follows nested DIRECTORY symlinks (a checkout linked into
-# the home dir from outside the scanned roots), bounded. One POSIX-sh function; the two spellings must stay
-# byte-identical (test_scan_command_parity_with_the_bash_helper).
 _SCAN_SKIPPED_PREFIX = "scan-skipped: "
 _SCAN_SYSTEM_TREES = ("//|/proc/*|/sys/*|/dev/*|/run/*|/usr/*|/bin/*|/sbin/*|/lib/*|"
                       "/lib32/*|/lib64/*|/libx32/*|/etc/*|/boot/*|/snap/*|/var/*")
@@ -148,7 +131,7 @@ def _inert_lanes_test():
     for secrets). Runs inside `sh -c '...'`, so the JSON quotes are \\" there.
     Byte-identical to _vm_guest_inert_lanes_test in vm-guest-excludes.sh."""
     q = '\\"'
-    s = " *"  # structural whitespace only; tr maps \n \t \r to spaces first, so a space INSIDE a quoted string can never match
+    s = " *"
     lane = "(codex-exec|hermes-oneshot)"
     ids = f"({q}{lane}{q}({s},{s}{q}{lane}{q})*)?"
     entry = (f"\\{{{s}{q}id{q}{s}:{s}{q}{lane}{q}{s},{s}{q}probe{q}{s}:{s}"
@@ -169,29 +152,13 @@ def secret_scan_cmd(root, profile="full"):
         raise VMError(f"unknown secret-scan profile {profile!r} (full|env)")
     names = " -o ".join(f"-name '{g}'" for g in _SCAN_PROFILES[profile])
     if profile == "full":
-        # The one content exemption to the *.local.json name.
         names = names.replace(
             "-name '*.local.json'",
             f"\\( -name '*.local.json' ! \\( {_inert_lanes_test()} \\) \\)")
-    # ! -type d: a directory named .env is a virtualenv convention, not a secret.
-    # -H follows a symlinked root; nested directory symlinks are followed by the
-    # `_s` recursion; -xdev limit: see vm-guest-excludes.sh.
     return f"{_SCAN_FN_HEAD}{names}{_SCAN_FN_TAIL}_s {q}"
 
 
 class VMError(RuntimeError):
-    pass
-
-
-class StationLifecycleError(VMError):
-    """A VM-lifecycle/provisioning op was invoked on a station entry.
-
-    Stations are physical SSH hosts — they have no VirtualBox
-    power/snapshot/provision surface, only the SSH-generic exec/trigger surface.
-    Subclasses VMError so the CLI's ``except VMError`` handler still reports it
-    cleanly instead of dumping a traceback. The message names the entry as a
-    station and the op as VM-only.
-    """
     pass
 
 
@@ -260,7 +227,6 @@ def resolve_secrets(root, names):
         )
     except (OSError, subprocess.SubprocessError):
         return out
-    # exit 1 = nothing served; the stdout of a partial hit is still usable.
     for line in r.stdout.split("\n"):
         name, sep, value = line.partition("=")
         if sep and name in names:
@@ -289,23 +255,6 @@ def _load_dotenv_into_env(keys):
 def _load_registry(path=None):
     p = Path(path) if path else _REGISTRY
     return json.loads(p.read_text())
-
-
-def _read_ssh_config_text():
-    """Return ``~/.ssh/config`` text, or '' if absent/unreadable.
-
-    paramiko does NOT consult ssh_config on connect (the OS ``ssh`` binary
-    does), so a station's registry ``host`` is an alias whose real
-    HostName/Port/User/IdentityFile live in the operator's ssh_config. This is
-    the single read seam — mocked in tests so station ssh() never touches the
-    real operator config (hermetic).
-    """
-    cfg_path = os.path.expanduser("~/.ssh/config")
-    try:
-        with open(cfg_path) as f:
-            return f.read()
-    except OSError:
-        return ""
 
 
 def _repo_root():
@@ -343,23 +292,29 @@ def _live_test_value():
     return value
 
 
-_AR_CLONE = re.compile(r"himmel-ar-([1-9][0-9]*)")
+_AR_CLONE = re.compile(r"himmel-(ar|bvl)-([1-9][0-9]*)")
+_CLONE_MAX_ENV = {"ar": "HIMMEL_VM_AR_MAX", "bvl": "HIMMEL_VM_BVL_MAX"}
+_CLONE_CREATOR = {"ar": "scripts/vm/after-report.sh", "bvl": "scripts/vm/builder-vm-loop.sh"}
 
 
 def _ar_clone_spec(name, reg):
-    """Registry-shaped spec for an after-report clone (himmel-ar-1..HIMMEL_VM_AR_MAX), else None.
+    """Registry-shaped spec for a clone of ubuntu_new, else None.
 
-    The clones are created by scripts/vm/after-report.sh with a loopback NAT rule
-    to guest port 22 on an allocated port, so the port is read back from the
-    registered VM; user and password come from the ubuntu_new entry.
+    himmel-ar-1..HIMMEL_VM_AR_MAX come from scripts/vm/after-report.sh and
+    himmel-bvl-1..HIMMEL_VM_BVL_MAX from scripts/vm/builder-vm-loop.sh. Both get
+    a loopback NAT rule to guest port 22 on an allocated port, so the port is
+    read back from the registered VM; user and password come from the
+    ubuntu_new entry.
     """
     m = _AR_CLONE.fullmatch(name)
     if not m or "ubuntu_new" not in reg:
         return None
-    ar_max = os.environ.get("HIMMEL_VM_AR_MAX", "2")
-    if not ar_max.isdigit() or int(ar_max) < 1:
-        raise VMError(f"HIMMEL_VM_AR_MAX must be a positive integer, got {ar_max!r}")
-    if int(m.group(1)) > int(ar_max):
+    kind = m.group(1)
+    max_env = _CLONE_MAX_ENV[kind]
+    clone_max = os.environ.get(max_env, "2")
+    if not clone_max.isdigit() or int(clone_max) < 1:
+        raise VMError(f"{max_env} must be a positive integer, got {clone_max!r}")
+    if int(m.group(2)) > int(clone_max):
         return None
     try:
         forwards = vbox.get_forwards(name)
@@ -369,7 +324,7 @@ def _ar_clone_spec(name, reg):
              if f[1].lower() == "tcp" and f[2] in ("", "127.0.0.1") and f[5] == "22"]
     if not ports:
         raise VMError(f"{name} has no loopback NAT rule to guest port 22; "
-                      f"re-run scripts/vm/after-report.sh to create it")
+                      f"re-run {_CLONE_CREATOR[kind]} to create it")
     spec = {k: v for k, v in reg["ubuntu_new"].items() if k != "ssh_port"}
     spec["ssh_port"] = ports[0]
     return spec
@@ -383,37 +338,12 @@ class VM:
             raise VMError(f"unknown VM {name!r}; known: {', '.join(sorted(reg))}")
         self.name = name
         self.os = spec["os"]
-        self.kind = spec.get("kind", "vm")   # "vm" (default, back-compat) | "station"
-        self.auth = spec.get("auth", "key" if self.kind == "station" else "password")
         self._client = None
-        if self.kind == "station":
-            # Physical SSH host: reached by alias + key auth via
-            # ~/.ssh/config. No VirtualBox lifecycle, no loopback port-forward,
-            # no password env. host/port/identity are resolved at connect time.
-            if "host" not in spec:
-                raise VMError(f"station {name!r} requires a 'host' (SSH alias)")
-            self.host = spec["host"]
-            self.port = None
-            self.user = spec.get("user")   # ssh_config may also supply it
-            self.password = None
-            repo_path = spec.get("repo_path")
-            self.repo_path = os.path.expanduser(repo_path) if repo_path else None
-        else:
-            self.port = spec["ssh_port"]
-            self.host = HOST
-            _load_dotenv_into_env([spec["pass_env"]] + ([] if spec.get("user") else [spec["user_env"]]))
-            # A literal 'user' in the registry entry wins over 'user_env'
-            # Before this fix a VM-kind spec's 'user' key was
-            # never even read here (only the station branch above consulted
-            # it), so a stale .env value could never be overridden short of
-            # editing .env itself. Surfaced when ubuntu_new's real guest user
-            # (himmel) diverged from .env's ubuntu_vm_user (still the retired
-            # VM's osboxes) and every VM() consumer failed both password AND
-            # key auth — not a dead lane, a wrong username for both attempts.
-            # user_env stays the fallback for any entry that sets no literal.
-            self.user = spec.get("user") or self._req_env(spec["user_env"])
-            self.password = self._req_env(spec["pass_env"])
-            self.repo_path = None
+        self.port = spec["ssh_port"]
+        self.host = HOST
+        _load_dotenv_into_env([spec["pass_env"]] + ([] if spec.get("user") else [spec["user_env"]]))
+        self.user = spec.get("user") or self._req_env(spec["user_env"])
+        self.password = self._req_env(spec["pass_env"])
 
     @staticmethod
     def _req_env(key):
@@ -422,24 +352,15 @@ class VM:
             raise VMError(f"required env key {key!r} not set (check primary .env)")
         return val
 
-    def _require_vm(self, op):
-        """Guard a VirtualBox/VM-lifecycle op: stations have no such surface."""
-        if self.kind == "station":
-            raise StationLifecycleError(
-                f"{self.name!r} is a station (physical SSH host), not a "
-                f"VirtualBox guest — {op!r} is a VM-only operation")
-
-    # --- lifecycle ---
     def up(self):
-        self._require_vm("up")
         vbox.ensure_running(self.name)
         banner = vbox.wait_for_ssh(self.host, self.port)
         if self.name not in _running_vms():
             raise VMError(f"up readback: {self.name} is not in `list runningvms`")
+        self._lease("take")
         return banner
 
     def ensure_up(self):
-        self._require_vm("ensure_up")
         try:
             with socket.create_connection((self.host, self.port), timeout=3):
                 return None
@@ -447,18 +368,30 @@ class VM:
             return self.up()
 
     def down(self, graceful=True):
-        self._require_vm("down")
         vbox.power_off(self.name, graceful=graceful)
         self._invalidate()
         if self.name in _running_vms():
             raise VMError(f"down readback: {self.name} is still in `list runningvms`")
+        self._lease("drop")
+
+    def _lease(self, verb):
+        try:
+            r = subprocess.run(["bash", str(_LEASE_SH), verb, self.name], stdin=subprocess.DEVNULL,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
+                               timeout=_LEASE_BOUND)
+        except (OSError, subprocess.SubprocessError) as e:
+            print(f"vm-lease: {verb} {self.name}: {e}", file=sys.stderr)
+            return
+        if r.returncode not in (0, 5):
+            why = (r.stderr or "").strip().splitlines()
+            why = why[0].removeprefix("vm-lease: ") if why else f"exit {r.returncode}"
+            print(f"vm-lease: {verb} {self.name}: {why}", file=sys.stderr)
 
     def _known_hosts_file(self):
         """This VM's own known_hosts, apart from the station's ~/.ssh/known_hosts:
         a snapshot restore regenerates the guest host key, so restore() resets it."""
         return Path(os.path.expanduser("~/.himmel/vm/known_hosts")) / self.name
 
-    # --- ssh / exec ---
     def _invalidate(self):
         if self._client is not None:
             try:
@@ -476,38 +409,10 @@ class VM:
             raise VMError("missing dependency paramiko: " + _DEPS_HINT) from None
         client = paramiko.SSHClient()
         client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-        if self.kind == "station":
-            # Key-auth via the SSH alias: paramiko does not read ssh_config on
-            # connect, so the alias's real HostName/Port/User/IdentityFile are
-            # resolved here (the single ssh_config read seam).
-            cfg = paramiko.SSHConfig()
-            cfg.parse(io.StringIO(_read_ssh_config_text()))
-            resolved = cfg.lookup(self.host)
-            hostname = resolved.get("hostname", self.host)
-            port = int(resolved.get("port", 22))
-            user = resolved.get("user") or self.user
-            if not user:
-                raise VMError(
-                    f"station {self.name!r} (alias {self.host!r}) has no SSH user "
-                    f"— set 'user' in the vms.json registry entry or 'User' in the "
-                    f"~/.ssh/config Host block for {self.host!r}")
-            identityfiles = resolved.get("identityfile")
-            key_filename = os.path.expanduser(identityfiles[0]) if identityfiles else None
-            try:
-                client.connect(hostname=hostname, port=port, username=user,
-                               key_filename=key_filename, timeout=10)
-            except Exception as e:
-                raise VMError(
-                    f"ssh to station {self.name} (alias {self.host!r}) failed: {e}") from e
-            self._client = client
-            return client
         try:
             client.connect(hostname=self.host, port=self.port,
                            username=self.user, password=self.password, timeout=10)
         except paramiko.AuthenticationException as pw_err:
-            # Password rejected (e.g. password auth disabled) → try key auth.
-            # Non-auth failures (timeout, refused) propagate — a key retry
-            # would not fix them and would hide the real cause.
             key = os.path.expanduser("~/.ssh/id_ed25519")
             try:
                 client.connect(hostname=self.host, port=self.port,
@@ -517,6 +422,9 @@ class VM:
                     f"ssh to {self.name} failed: password auth ({pw_err}); "
                     f"key auth ({key_err})") from key_err
         self._client = client
+        if self.name not in _LEASE_TAKEN:
+            _LEASE_TAKEN.add(self.name)
+            self._lease("take")
         return client
 
     def _live_test_cmd(self, cmd):
@@ -574,12 +482,11 @@ class VM:
     def _assert_test_vm(self):
         """Prove this entry is a himmel test VM before a command reaches it.
 
-        Refused unless it is an ubuntu VirtualBox guest (never a station), is in
+        Refused unless it is an ubuntu VirtualBox guest, is in
         `list runningvms`, and VirtualBox itself forwards the registry port on
         the loopback to guest port 22. A port that belongs to something else on
         the station (its own sshd, another service) therefore never passes.
         """
-        self._require_vm("guest-exec")
         if self.os != "ubuntu":
             raise VMError(f"{self.name!r} is a {self.os} guest; guest-exec drives ubuntu test VMs only")
         if self.name not in _running_vms():
@@ -612,7 +519,6 @@ class VM:
                    "kind": "guest-exec", "vm": self.name, "sudo": int(sudo),
                    "status": status, "cmd": logged}
             log.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-            # command lines can carry credentials: owner-only, even for a pre-existing log
             with os.fdopen(os.open(log, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600), "a") as f:
                 os.fchmod(f.fileno(), 0o600)
                 f.write(json.dumps(row) + "\n")
@@ -640,9 +546,7 @@ class VM:
     def __exit__(self, *exc):
         self.close()
 
-    # --- snapshots ---
     def snapshots(self):
-        self._require_vm("snapshots")
         return vbox.list_snapshots(self.name)
 
     def assert_guest_clean(self, root="~", profile="env"):
@@ -661,8 +565,6 @@ class VM:
                 f"REFUSING: could not scan {self.name}:{root} for secrets "
                 f"(find rc {rc}): {out.strip()[-200:]}")
         lines = [ln for ln in out.splitlines() if ln.strip()]
-        # `scan-skipped:` notes are read-only (a nested link the scan did not
-        # follow); they are never hits, but a skip must not be silent.
         skipped = [ln for ln in lines if ln.startswith(_SCAN_SKIPPED_PREFIX)]
         hits = [ln for ln in lines if not ln.startswith(_SCAN_SKIPPED_PREFIX)]
         if skipped:
@@ -679,11 +581,7 @@ class VM:
         """The snapshot scan surface: ~ (env profile) plus any staged tree (full)."""
         self.assert_guest_clean(_SNAPSHOT_HOME_ROOT, "env")
         for root in _SNAPSHOT_STAGING_ROOTS:
-            # `test -d` rc 1 = nothing staged there. Any other rc (e.g. an
-            # ssh failure) is not "absent" — let the scan itself refuse.
             rc, _ = self.run(f"test -d {root}")
-            # A staged tree carries the whole secret set (the copy excludes
-            # *.local.json); only ~ is scanned with the narrower env profile.
             if rc != 1:
                 self.assert_guest_clean(root, "full")
 
@@ -692,13 +590,11 @@ class VM:
 
         Raises VMError (REFUSING) on a hit or an unscannable guest. The audit
         restores over the VM's current state, so run it on a VM you can spare."""
-        self._require_vm("audit-base")
         self.restore(name)
         try:
             self.up()
             self._assert_image_clean()
         except VMError:
-            # The refusal is the result; a failed power-off must not replace it.
             try:
                 self.down()
             except VMError:
@@ -712,7 +608,6 @@ class VM:
         A powered-off guest cannot be scanned and is refused; bring it up first.
         `skip_secret_scan=True` (CLI: --no-secret-scan) is the explicit, loud
         escape for an image the operator has verified another way."""
-        self._require_vm("snapshot")
         if skip_secret_scan:
             print(f"WARNING: snapshot {name!r} of {self.name} taken WITHOUT the "
                   "secret scan (--no-secret-scan)", file=sys.stderr)
@@ -738,7 +633,6 @@ class VM:
         """Scan the RUNNING guest for host secrets, power it off, then snapshot it.
 
         A hit or an unscannable guest raises before power off and before any snapshot."""
-        self._require_vm("scan-down-snapshot")
         if not vbox.is_running(self.name):
             raise VMError(
                 f"refusing to scan {self.name}: it is not running, so it cannot "
@@ -748,7 +642,6 @@ class VM:
         self._take_snapshot_checked(name)
 
     def restore(self, name):
-        self._require_vm("restore")
         vbox.restore_snapshot(self.name, name)
         self._invalidate()
         current = _current_snapshot(self.name)
@@ -760,7 +653,6 @@ class VM:
         self._known_hosts_file().unlink(missing_ok=True)
 
     def baseline(self, snap="clean"):
-        self._require_vm("baseline")
         if snap in self.snapshots():
             self.restore(snap)
             self.up()
@@ -770,7 +662,6 @@ class VM:
         self.snapshot(snap)
         return "provisioned"
 
-    # --- shallow clone ---
     _ASKPASS = (b'#!/bin/sh\n'
                 b'case "$1" in Username*) echo x-access-token;; '
                 b'*) cat "$(dirname "$0")/token";; esac\n')
@@ -848,7 +739,6 @@ class VM:
         if rc != 0 or out.strip():
             raise VMError(f"clone dest {dest} on {self.name} has local changes; "
                           f"refusing to move it to {ref}")
-        # The tokenless URL is fetched directly, so nothing is written to .git/config.
         rc, out = self._git_with_token(f"git -C {dest} fetch --depth 1 {url} {ref}", token)
         if rc != 0:
             raise VMError(f"git fetch failed on {self.name} (rc {rc}): "
@@ -857,9 +747,7 @@ class VM:
         if rc != 0:
             raise VMError(f"git checkout failed on {self.name} (rc {rc}): {out.strip()[-200:]}")
 
-    # --- per-OS handlers (delegation) ---
     def provision(self):
-        self._require_vm("provision")
         if self.os != "ubuntu":
             raise VMError(f"provision on {self.os} guest {self.name} is unsupported: "
                           "provisioning supports only ubuntu guests")
@@ -880,38 +768,18 @@ class VM:
         """
         bash = "bash"
         local_fwd = str(local_root).replace("\\", "/")
-        # shlex.quote: an unquoted --exclude=*.local.json can be glob-expanded by
-        # the pipe's own bash before tar sees it, silently dropping the exclusion.
-        # The secret set is mandatory: a caller-supplied tuple extends the
-        # defaults, it can never replace them.
         excludes = tuple(excludes) + tuple(e for e in SECRET_EXCLUDES if e not in excludes)
         exclude_flags = " ".join(shlex.quote(f"--exclude={e}") for e in excludes)
-        if self.kind == "station":
-            # Alias-only: hostname/port/identity come from ~/.ssh/config, same
-            # as ssh()'s resolution — no password, no -p/-i. When
-            # the registry supplies a user, pin it explicitly so this path
-            # can't silently auth as a different user than ssh()'s resolved
-            # user (registry user vs. ssh_config User could otherwise diverge).
-            target = f"{self.user}@{self.host}" if self.user else self.host
-            ssh_target = (f"-o BatchMode=yes -o StrictHostKeyChecking=accept-new "
-                          f"{target}")
-        else:
-            key = os.path.expanduser("~/.ssh/id_ed25519").replace("\\", "/")
-            known_hosts = self._known_hosts_file()
-            known_hosts.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-            # ssh would create the file under the umask (0644): make it 0600
-            # first, and tighten one a previous run left loose.
-            os.close(os.open(known_hosts, os.O_CREAT | os.O_WRONLY, 0o600))
-            os.chmod(known_hosts, 0o600)
-            # ssh splits a UserKnownHostsFile value on spaces: the double quotes
-            # are ssh's own, the shlex.quote around them is the pipe shell's.
-            kh_opt = shlex.quote(f'UserKnownHostsFile="{known_hosts.as_posix()}"')
-            ssh_target = (f"-p {self.port} -i {shlex.quote(key)} "
-                          f"-o BatchMode=yes -o StrictHostKeyChecking=accept-new "
-                          f"-o {kh_opt} "
-                          f"{self.user}@127.0.0.1")
-        # refuse a dest the post-copy scan could not check BEFORE
-        # any file crosses, and quote it (a spaced dest) for the guest shell.
+        key = os.path.expanduser("~/.ssh/id_ed25519").replace("\\", "/")
+        known_hosts = self._known_hosts_file()
+        known_hosts.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        os.close(os.open(known_hosts, os.O_CREAT | os.O_WRONLY, 0o600))
+        os.chmod(known_hosts, 0o600)
+        kh_opt = shlex.quote(f'UserKnownHostsFile="{known_hosts.as_posix()}"')
+        ssh_target = (f"-p {self.port} -i {shlex.quote(key)} "
+                      f"-o BatchMode=yes -o StrictHostKeyChecking=accept-new "
+                      f"-o {kh_opt} "
+                      f"{self.user}@127.0.0.1")
         try:
             secret_scan_cmd(dest, "full")
             guest_dest = _guest_path(dest)
@@ -928,8 +796,6 @@ class VM:
             stderr = r.stderr.decode(errors="replace") if isinstance(r.stderr, bytes) else str(r.stderr)
             raise EnvironmentError(
                 f"sync_repo failed (rc {r.returncode}): {stderr.strip()[-200:]}")
-        # Belt and braces: whatever `excludes` was passed, the
-        # staged tree must hold no secret-bearing file.
         try:
             self.assert_guest_clean(dest, "full")
         except VMError as e:
@@ -948,24 +814,20 @@ class VM:
 
         Returns None on success. Raises EnvironmentError on any failure.
         """
-        # Step 1: resolve the marketplace name from its marketplace.json
         rc, out = self.run(f"cat {marketplace_dir}/.claude-plugin/marketplace.json")
         if rc != 0:
             raise EnvironmentError(
                 f"failed to read marketplace.json from {marketplace_dir} (rc {rc}): {out.strip()[-200:]}")
         name = json.loads(out)["name"]
 
-        # Step 2: register the marketplace (login shell so ~/.local/bin is on PATH)
         rc, out = self.run(f"bash -lc 'claude plugin marketplace add {marketplace_dir}'")
         if rc != 0:
             raise EnvironmentError(
                 f"claude plugin marketplace add failed (rc {rc}): {out.strip()[-200:]}")
 
-        # Step 3: install (tolerate nonzero — already-installed exits nonzero)
         spec = f"{plugin}@{name}"
         self.run(f"bash -lc 'claude plugin install {spec} --scope user'")
 
-        # Step 4: verify presence (login shell so ~/.local/bin is on PATH)
         rc, out = self.run("bash -lc 'claude plugin list'")
         if rc != 0 or spec not in out:
             raise EnvironmentError(
@@ -986,34 +848,20 @@ class VM:
         Positional prompt (not -p/--print) keeps the invocation non-headless
         and billing-safe.
         """
-        # Step 1: locate claude (login shell so ~/.local/bin is on PATH)
         rc, claude_path = self.run("bash -lc 'command -v claude'")
         if rc != 0 or not claude_path.strip():
             raise EnvironmentError(
                 "claude not found on guest (command -v claude failed or returned empty)")
         claude_bin = claude_path.strip()
 
-        # Step 2: resolve cwd to absolute guest path
         rc, abscwd = self.run(f"cd {cwd} && pwd")
         if rc != 0:
             raise EnvironmentError(
                 f"could not resolve cwd {cwd!r} on guest (rc {rc}): {abscwd.strip()[-200:]}")
         abscwd = abscwd.strip()
 
-        # Step 3: pre-seed workspace trust (non-fatal)
         self.run(f"bash ~/github/himmel/scripts/lib/ensure-workspace-trust.sh {abscwd}")
 
-        # Step 4: build and run the drive command.
-        # --dangerously-skip-permissions policy: this is the VM
-        # driver, and a VM is throwaway + isolated + carries no operator data, so
-        # a non-interactive drive (`< /dev/null`, no human to answer a tool-use
-        # prompt) skips permissions wholesale — the blast radius is the disposable
-        # guest. This is DELIBERATELY different from the *user-facing* unattended
-        # path (the pipeline-cadence runner), which must NOT skip permissions: it
-        # runs on the operator's real machine and instead injects a curated
-        # allowlist+guardrail (`claude --settings <fragment>` wiring the
-        # grant-only auto-approve-safe-bash hook). Rule of thumb: VM = run wild;
-        # real machine = allowlist.
         inner = f"cd {abscwd} && {claude_bin} {shlex.quote(prompt)} --dangerously-skip-permissions < /dev/null"
         outer = f"timeout --signal=KILL {timeout} bash -lc {shlex.quote(inner)}"
         return self.run(outer)
@@ -1146,40 +994,16 @@ class VM:
           the caller believes is in effect.
         """
         locate_cwd = cwd if cwd is not None else "~/Documents/github/himmel"  # leak-allow: hostname default guest working dir for the private repo checkout
-        # long_gap only modifies a SCHEDULED arm (when is set): it forwards
-        # arm-resume.sh's --long-gap past the long-gap guard. It is
-        # meaningless for an immediate drive (when=None -> drive_claude), so
-        # reject the combination loudly instead of silently no-op'ing a flag the
-        # caller thinks is in effect.
         if long_gap and when is None:
             raise VMError(
                 "trigger_claude: long_gap=True requires a scheduled arm (when=...)")
         self._safe_guest_path(locate_cwd, "trigger_claude: cwd")
         src = Path(handover).resolve()
-        # Path(...).resolve() does not require existence — check explicitly so
-        # a missing handover raises a clean VMError here instead of a raw
-        # FileNotFoundError from the read_bytes() below (which would also make
-        # push_file's own is_file() check unreachable).
         if not src.is_file():
             raise VMError(f"trigger: handover file not found: {handover}")
         data = src.read_bytes()
-        # Immutable, collision-resistant inbox name (codex-adv CR rounds 1+2):
-        # handovers are commonly named next-session-N.md across buckets, so a
-        # flat basename lets a later trigger overwrite an earlier delivery; and
-        # a path-only tag still lets a RETRY of the same source mutate the file
-        # an already-armed job points at, before arm-resume's dedup rejects the
-        # re-arm. Tagging with source path + CONTENT digest makes the delivered
-        # file immutable by construction: same content -> byte-identical
-        # overwrite (harmless idempotent retry); edited content -> a NEW guest
-        # path, so a queued job's file is never mutated.
         tag = hashlib.sha1(str(src).encode()).hexdigest()[:8]
         digest = hashlib.sha1(data).hexdigest()[:8]
-        # data=data (not re-read from disk) closes the digest/upload TOCTOU: an
-        # edit to `handover` between the read above and the upload must not
-        # desync the uploaded bytes from the digest tag. skip_if_exists=True:
-        # the digest-addressed path already encodes content, so an existing
-        # final path is skipped rather than rewritten (an armed job may be
-        # reading it).
         guest_handover = self.push_file(
             handover, f"{inbox}/{tag}-{digest}-{src.name}",
             data=data, skip_if_exists=True)
@@ -1187,17 +1011,9 @@ class VM:
             prompt = (f"Resume from handover: load {guest_handover} and "
                       f"execute its cold-start instructions.")
             return self.drive_claude(prompt, cwd=locate_cwd, timeout=timeout)
-        # No --force: arm-resume's own dedup/collision checks must stay live so
-        # a re-trigger cannot silently replace another pending scheduled job
-        # (its dedup keys on the handover path, which the hash tag makes
-        # per-source; a genuine re-arm of the SAME source is the one case its
-        # same-handover dedup rejects — that refusal surfaces as a loud
-        # VMError below, operator decides).
         arm = (f"cd {locate_cwd} && bash scripts/handover/arm-resume.sh"
                f" --time {shlex.quote(when)}"
                f" --handover {shlex.quote(guest_handover)}"
-               # the digest in guest_handover changes when the
-               # source is edited, so key the dedup on the host-path tag.
                f" --source-key {tag}")
         if cwd is not None:
             arm += f" --cwd {cwd}"
@@ -1213,18 +1029,10 @@ class VM:
         return rc, out
 
     def run_e2e(self):
-        self._require_vm("e2e")
         if self.os != "ubuntu":
             raise NotImplementedError(
                 "run_e2e is Ubuntu-only today")
-        # Run the e2e script that ships in THIS checkout. The script resolves the
-        # repo it copies to the VM via its own BASH_SOURCE, so invoking the
-        # colocated copy tests the SDK's own tree (the worktree/branch), matching
-        # the design's "run_e2e tests THIS worktree". (Provision uses the primary
-        # checkout because its provisioner needs the gitignored .env, which lives
-        # only there; the e2e script uses key auth and needs no .env.)
         root = Path(__file__).resolve().parents[2]
-        # Pass the script as a RELATIVE posix path via cwd=root.
         ident = os.path.expanduser("~/.ssh/id_ed25519").replace("\\", "/")
         argv = ["bash", "scripts/test-install-symmetry-vm.sh",
                 f"{self.user}@localhost", str(self.port), ident]
@@ -1232,8 +1040,221 @@ class VM:
         return r.returncode
 
 
+_TART_GUESTS = {
+    "mac_tahoe": {"os": "macos", "image": "tahoe-dev-base-v2"},
+}
+_TART_CAP_CPU, _TART_CAP_MEM_MB = 4, 8192
+_TART_MAX_MACOS_RUNNING = 2
+_TART_SNAP_SEP = "--snap-"
+_TART_SNAP_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+
+
+def _tart_guests():
+    guests = dict(_TART_GUESTS)
+    f = Path(os.environ.get("HIMMEL_TART_GUESTS")
+             or os.path.expanduser("~/.himmel/vm/tart.json"))
+    try:
+        extra = json.loads(f.read_text())
+    except FileNotFoundError:
+        return guests
+    except ValueError as e:
+        raise VMError(f"{f}: not valid JSON: {e}") from e
+    if not isinstance(extra, dict) or not all(
+            isinstance(v, dict) and v.get("os") and v.get("image") for v in extra.values()):
+        raise VMError(f"{f}: want {{name: {{os, image}}}} entries")
+    for name, spec in extra.items():
+        if platform.system() == "Darwin" or name not in _load_registry():
+            guests[name] = spec
+    return guests
+
+
+class TartVM(VM):
+    def __init__(self, name, spec):
+        self.name = name
+        self.os = spec["os"]
+        self.image = spec["image"]
+        self.vm = os.environ.get("HIMMEL_TART_PREFIX", "himmel-") + name
+        if self.vm == self.image:
+            raise VMError(f"working VM {self.vm!r} is the golden image {self.image!r}; "
+                          "set HIMMEL_TART_PREFIX so the two differ")
+        self.host = None
+        self.port = None
+        self.user = spec.get("user", "admin")
+        self.password = None
+        self._client = None
+
+    @staticmethod
+    def _exe():
+        exe = shutil.which("tart") or (
+            "/opt/homebrew/bin/tart" if os.access("/opt/homebrew/bin/tart", os.X_OK) else None)
+        if exe is None:
+            raise VMError("tart not found: install it on the Mac "
+                          "(brew trust --formula openai/tools/softnet && brew install openai/tools/tart)")
+        return exe
+
+    def _tart(self, *args, timeout=600):
+        try:
+            r = subprocess.run([self._exe(), *args], stdin=subprocess.DEVNULL,
+                               capture_output=True, text=True, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            raise VMError(f"tart {args[0]} timed out after {timeout}s") from None
+        if r.returncode != 0:
+            raise VMError(f"tart {' '.join(args[:2])} rc {r.returncode}: {r.stderr.strip()[-300:]}")
+        return r.stdout
+
+    def _list(self):
+        try:
+            rows = json.loads(self._tart("list", "--source", "local", "--format", "json"))
+            return {r["Name"]: bool(r.get("Running")) for r in rows}
+        except (ValueError, KeyError, TypeError) as e:
+            raise VMError(f"readback failed: tart list printed no VM list: {e}") from e
+
+    def _running(self):
+        return self._list().get(self.vm, False)
+
+    def _snap_vm(self, name):
+        if not _TART_SNAP_RE.fullmatch(name):
+            raise VMError(f"snapshot name {name!r}: letters, digits, . _ - only")
+        return self.vm + _TART_SNAP_SEP + name
+
+    def _ip(self, wait=0):
+        out = self._tart("ip", self.vm, "--wait", str(wait), timeout=wait + 60).strip()
+        if not re.fullmatch(r"(?:[0-9]{1,3}\.){3}[0-9]{1,3}", out):
+            raise VMError(f"tart ip {self.vm} printed no IPv4 address: {out[-80:]!r}")
+        return out
+
+    def _wait_ssh(self, boot):
+        deadline = time.monotonic() + boot
+        ip = self._ip(wait=boot)
+        while time.monotonic() <= deadline:
+            try:
+                with socket.create_connection((ip, 22), timeout=5) as s:
+                    s.settimeout(5)
+                    banner = s.recv(128).decode(errors="replace").strip()
+                if banner.startswith("SSH-"):
+                    return banner
+            except OSError:
+                pass
+            time.sleep(2)
+        raise VMError(f"{self.vm} ({ip}) did not answer ssh within {boot}s")
+
+    def _lease(self, verb):
+        return None
+
+    def up(self):
+        listed = self._list()
+        if not listed.get(self.vm):
+            if self.os == "macos" and sum(listed.values()) >= _TART_MAX_MACOS_RUNNING:
+                raise VMError(f"refusing to start {self.vm}: {sum(listed.values())} VMs already "
+                              f"run (Apple's licence allows {_TART_MAX_MACOS_RUNNING} macOS VMs per Mac)")
+            if self.vm not in listed:
+                if self.image not in listed:
+                    raise VMError(f"golden image {self.image!r} is not a local tart image; "
+                                  "build it first (docs/setup/vms.md, Mac VMs)")
+                self._tart("clone", self.image, self.vm, timeout=1800)
+            self._tart("set", self.vm, "--cpu", str(_TART_CAP_CPU),
+                       "--memory", str(_TART_CAP_MEM_MB))
+            self._proc = subprocess.Popen([self._exe(), "run", "--no-graphics", "--no-audio", "--no-clipboard", self.vm],
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, start_new_session=True)
+        banner = self._wait_ssh(int(os.environ.get("HIMMEL_TART_BOOT_TIMEOUT", "300")))
+        if not self._running():
+            raise VMError(f"up readback: {self.vm} is not running")
+        return banner
+
+    def ensure_up(self):
+        return None if self._running() else self.up()
+
+    def down(self, graceful=True):
+        self._invalidate()
+        if self._running():
+            self._tart("stop", self.vm, "--timeout", "60", timeout=180)
+        if self._running():
+            raise VMError(f"down readback: {self.vm} is still running")
+
+    def snapshots(self):
+        pre = self.vm + _TART_SNAP_SEP
+        return sorted(n[len(pre):] for n in self._list() if n.startswith(pre))
+
+    def snapshot(self, name, skip_secret_scan=False):
+        snap = self._snap_vm(name)
+        if snap in self._list():
+            raise VMError(f"snapshot {name!r} of {self.vm} already exists; remove it with "
+                          f"`tart delete {snap}` first")
+        was_running = self._running()
+        if skip_secret_scan:
+            print(f"WARNING: snapshot {name!r} of {self.name} taken WITHOUT the "
+                  "secret scan (--no-secret-scan)", file=sys.stderr)
+        elif not was_running:
+            raise VMError(
+                f"refusing to snapshot {self.vm}: it is not running, so it cannot be scanned "
+                "for host secrets (.env). Bring it up first, or pass --no-secret-scan.")
+        else:
+            self._assert_image_clean()
+        self.down()
+        self._tart("clone", self.vm, snap, timeout=1800)
+        if snap not in self._list():
+            raise VMError(f"snapshot readback: {snap} was NOT created")
+        if was_running:
+            self.up()
+
+    def restore(self, name):
+        snap = self._snap_vm(name)
+        if snap not in self._list():
+            raise VMError(f"no snapshot {name!r} of {self.vm}; have: {', '.join(self.snapshots()) or 'none'}")
+        self.down()
+        if self.vm in self._list():
+            self._tart("delete", self.vm, timeout=300)
+        self._tart("clone", snap, self.vm, timeout=1800)
+        listed = self._list()
+        if self.vm not in listed or listed[self.vm]:
+            raise VMError(f"restore readback: {self.vm} is missing or running; do not trust its state")
+        self._known_hosts_file().unlink(missing_ok=True)
+
+    revert = restore
+
+    def ssh(self):
+        if self._client is not None:
+            return self._client
+        try:
+            import paramiko
+        except ImportError:
+            raise VMError("missing dependency paramiko: " + _DEPS_HINT) from None
+        key = os.path.expanduser(os.environ.get("HIMMEL_TART_KEY") or "~/.ssh/tart_vm_ed25519")
+        client = paramiko.SSHClient()
+        client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+        try:
+            client.connect(hostname=self._ip(), port=22, username=self.user,
+                           key_filename=key, timeout=10)
+        except Exception as e:
+            raise VMError(f"ssh to {self.vm} failed: {e}") from e
+        self._client = client
+        return client
+
+    def run(self, cmd, sudo=False, timeout=300):
+        if sudo:
+            cmd = f"sudo -n bash -c {shlex.quote(cmd)}"
+        return super().run(cmd, sudo=False, timeout=timeout)
+
+    def _assert_test_vm(self):
+        if not self._running():
+            raise VMError(f"{self.name!r} is not running; boot it with `vmsdk.py {self.name} up` "
+                          "or `restore` first")
+
+    def provision(self):
+        raise NotImplementedError("a tart golden image is built by hand (docs/setup/vms.md, Mac VMs)")
+
+    def run_e2e(self):
+        raise NotImplementedError("run_e2e is Ubuntu VirtualBox only today")
+
+
+def open_vm(name, registry_path=None):
+    spec = _tart_guests().get(name)
+    return TartVM(name, spec) if spec else VM(name, registry_path)
+
+
 _USAGE = ("usage: vmsdk.py <vm> "
-          "<up|down|snapshot NAME [--no-secret-scan]|scan-down-snapshot NAME|restore NAME|audit-base NAME|baseline NAME|clone [REF]|provision|e2e|"
+          "<up|down|snapshot NAME [--no-secret-scan]|scan-down-snapshot NAME|restore|revert NAME|audit-base NAME|baseline NAME|clone [REF]|provision|e2e|"
           "push FILE [DEST]|usage|"
           "exec [--sudo] [--timeout N] -- CMD...|"
           "trigger HANDOVER [--at TIME] [--cwd DIR] [--long-gap] [--timeout N]>")
@@ -1301,9 +1322,9 @@ def main(argv):
         return 2
     name, cmd, rest = argv[0], argv[1], argv[2:]
     try:
-        vm = VM(name)
+        vm = open_vm(name)
     except VMError as e:
-        if cmd == "usage":   # a caller branching on the answer treats a VM it cannot open as unknown
+        if cmd == "usage":
             print(e, file=sys.stderr)
             print("unknown")
             return 0
@@ -1319,14 +1340,13 @@ def main(argv):
             vm.snapshot(rest[0], skip_secret_scan="--no-secret-scan" in rest[1:])
         elif cmd == "scan-down-snapshot" and rest:
             vm.scan_down_snapshot(rest[0])
-        elif cmd == "restore" and rest:
+        elif cmd in ("restore", "revert") and rest:
             vm.restore(rest[0])
         elif cmd == "audit-base" and rest:
             vm.audit_base(rest[0])
         elif cmd == "baseline" and rest:
             print(vm.baseline(rest[0]))
         elif cmd == "clone":
-            # the transient PAT goes onto this guest: prove it is a running himmel test VM first
             vm._assert_test_vm()
             print(vm.clone_himmel(ref=rest[0] if rest else "main"))
         elif cmd == "provision":
@@ -1361,13 +1381,13 @@ def main(argv):
         else:
             print(_USAGE, file=sys.stderr)
             return 2
-    except NotImplementedError as e:   # windows e2e
+    except NotImplementedError as e:
         print(e, file=sys.stderr)
         return 4
-    except VMError as e:               # operational failure of any verb
+    except VMError as e:
         print(e, file=sys.stderr)
         return 1
-    except EnvironmentError as e:      # guest-env failure (claude/cwd missing)
+    except EnvironmentError as e:
         print(e, file=sys.stderr)
         return 1
     return 0

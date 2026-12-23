@@ -19,7 +19,7 @@ set -u
 PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 
 id=- check=0 user='' session='' chief='' doc='' repo=''
-say() { # result [name] detail
+say() {
     if [ $# -eq 3 ]; then printf 'op=chief-restart id=%s result=%s name=%s detail=%s\n' "$id" "$1" "$2" "$3"
     else printf 'op=chief-restart id=%s result=%s detail=%s\n' "$id" "$1" "$2"; fi
 }
@@ -58,8 +58,6 @@ if [ -z "${HIMMEL_OPS_ROOT:-}" ]; then
     [ -f "$repo/scripts/handover/arm-resume.sh" ] || die "no arm-resume.sh under $repo"
 fi
 
-# pids of this user's processes named claude (comm, as the census reads it) whose argv holds -n NAME or --name NAME
-# (never this script or its parents): a coincidental -n NAME on another program is not a chief
 find_pids() {
     local d pid prev arg
     for d in /proc/[0-9]*; do
@@ -74,7 +72,7 @@ find_pids() {
         done < "$d/cmdline" 2>/dev/null
     done
 }
-alive_pid() { # a zombie is a stopped session
+alive_pid() {
     local st
     st=$(sed -n 's/^[0-9]* (.*) \(.\) .*/\1/p' "/proc/$1/stat" 2>/dev/null)
     [ -n "$st" ] && [ "$st" != Z ]

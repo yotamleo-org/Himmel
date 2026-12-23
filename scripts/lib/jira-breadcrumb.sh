@@ -19,14 +19,13 @@ breadcrumb_sanitize() {
     printf '%s' "${1:-}" | sed 's/[^A-Za-z0-9._-]/-/g'
 }
 
-# breadcrumb_repo_key <cwd> → echo the repo key.
 breadcrumb_repo_key() {
     local cwd="$1" remote base top
     remote="$(git -C "$cwd" remote get-url origin 2>/dev/null)"
     if [ -n "$remote" ]; then
-        base="${remote%/}"          # strip a trailing slash
-        base="${base##*/}"          # basename (split on '/')
-        base="${base%.git}"         # strip trailing .git
+        base="${remote%/}"
+        base="${base##*/}"
+        base="${base%.git}"
     else
         top="$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null)"
         base="${top##*/}"
@@ -35,7 +34,6 @@ breadcrumb_repo_key() {
     printf '%s' "$base"
 }
 
-# breadcrumb_branch <cwd> → echo the current branch (or "detached").
 breadcrumb_branch() {
     local cwd="$1" b
     b="$(git -C "$cwd" branch --show-current 2>/dev/null)"
@@ -43,12 +41,10 @@ breadcrumb_branch() {
     printf '%s' "$b"
 }
 
-# breadcrumb_dir → echo the machine-global breadcrumb directory.
 breadcrumb_dir() {
     printf '%s' "${HOME}/.claude/jira-breadcrumbs"
 }
 
-# breadcrumb_file <cwd> → echo the full breadcrumb log path for that repo+branch.
 breadcrumb_file() {
     local cwd="$1" key branch
     key="$(breadcrumb_sanitize "$(breadcrumb_repo_key "$cwd")")"
@@ -56,9 +52,6 @@ breadcrumb_file() {
     printf '%s/%s__%s.log' "$(breadcrumb_dir)" "$key" "$branch"
 }
 
-# breadcrumb_mutated_since <cwd> <start_epoch> → rc 0 if the breadcrumb log has
-# any line with epoch >= start_epoch (i.e. a jira mutation happened this
-# session window); rc 1 otherwise. No output.
 breadcrumb_mutated_since() {
     local cwd="$1" start="$2" file ep _rest
     file="$(breadcrumb_file "$cwd")"

@@ -54,11 +54,6 @@ export function parseArgs(argv) {
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    // A trailing option (no next token) must not silently take an undefined
-    // value. --repo used to fall back to the local repo, --v1-keys used to
-    // silently skip the v1.0.0 step, both even under --apply. Nor may a
-    // value position silently swallow the NEXT option (e.g. `--repo --apply`
-    // taking "--apply" as the repo path and dropping the actual flag).
     const value = (name) => {
       const v = argv[++i];
       if (v === undefined || v.startsWith('--')) {
@@ -85,8 +80,6 @@ export function parseArgs(argv) {
   return opts;
 }
 
-// Every bracketed `[PROJECT-N]` in a PR title, once each, in order. Unbracketed
-// mentions are prose, not the ticket-ID convention the commit gate enforces.
 export function extractKeys(title, project) {
   const seen = new Set();
   const literal = project.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -94,7 +87,6 @@ export function extractKeys(title, project) {
   return [...seen];
 }
 
-// One Jira key per line; blank lines and `#` comments skipped; duplicates dropped.
 export function parseKeyFile(text) {
   const keys = [];
   for (const raw of text.split('\n')) {
@@ -119,9 +111,6 @@ export function versionSpec(release) {
   };
 }
 
-// tagOrder: tag names oldest-first. reachByTag: Map tag -> Set of commit shas
-// reachable from it (a tag absent from the map is skipped). Returns
-// Map sha -> the first tag in tagOrder whose reach set holds it.
 export function assignFirstTags(tagOrder, reachByTag) {
   const first = new Map();
   for (const tag of tagOrder) {
@@ -176,7 +165,6 @@ export function planSync({ project, releases, prs, shaToTag, jiraVersions, jiraK
   }
 
   if (v1) {
-    // v1.0.0 may also be a published GitHub tag: that create is already planned.
     if (!existing.has(v1.version) && !createVersions.some((c) => c.name === v1.version)) {
       createVersions.push({ name: v1.version, released: false, description: v1.description });
     }
@@ -211,15 +199,7 @@ export function planSync({ project, releases, prs, shaToTag, jiraVersions, jiraK
   };
 }
 
-// deps: { loadReleases, loadPrs, reach(tag) -> Set|null, isShallow() -> bool,
-// jira: {versions, keys, carriers(name), createVersion(spec),
-// releaseVersion(name, date), fixVersion(key, name)} }. Reads always run;
-// writes only under opts.apply.
 export async function runSync(opts, deps) {
-  // A shallow clone's tag refs exist but git rev-list from them may not reach
-  // the true root, so --apply can assign a later tag or skip tickets while
-  // passing the missingTags check below. Dry-run only warns (via the report)
-  // since it writes nothing either way.
   const shallow = deps.isShallow ? await deps.isShallow() : false;
   if (opts.apply && shallow) {
     throw new Error(
@@ -241,8 +221,6 @@ export async function runSync(opts, deps) {
     if (r) reachByTag.set(tag, r);
     else missingTags.push(tag);
   }
-  // A skipped tag hands its commits to the NEXT tag, and a wrong fixVersion is
-  // never removed by a later run, so a partial clone may report but not write.
   if (opts.apply && missingTags.length) {
     throw new Error(
       `tags not in the local clone (run \`git fetch --tags\`): ${missingTags.join(', ')} — refusing to write`,
@@ -325,14 +303,10 @@ export function formatReport(r) {
   return lines.join('\n');
 }
 
-// ---- I/O boundary (needs gh, git with the tags, and a built jira CLI) ----
-
 function sh(cmd, args, env) {
   return execFileSync(cmd, args, { encoding: 'utf8', maxBuffer: BUF, ...(env ? { env: { ...process.env, ...env } } : {}) });
 }
 
-// gh list --limit truncates silently; a result that fills the limit may be cut
-// off, and a cut-off release list hands old commits to a later tag.
 export function checkNotTruncated(rows, limit, what) {
   if (rows.length >= limit) {
     throw new Error(`${what}: got ${rows.length} rows, the --limit of ${limit} — the list may be truncated; raise the limit`);
@@ -340,8 +314,6 @@ export function checkNotTruncated(rows, limit, what) {
   return rows;
 }
 
-// The repo the local tags belong to: gh resolves it from this script's own
-// checkout, the same one gitReach reads, so the two cannot disagree.
 function defaultRepo() {
   return execFileSync('gh', ['repo', 'view', '--json', 'nameWithOwner', '-q', '.nameWithOwner'], {
     encoding: 'utf8',
@@ -417,7 +389,6 @@ export function makeJira(cli, project) {
       run(['version-release', name, '--project', project, '--date', date]);
     },
     fixVersion: async (key, name) => {
-      // The tag backfill names itself, over any inherited name, so the journal reads it as a machine write.
       run(['fix-version', key, '--add', name], { HIMMEL_VERSION_WRITER: 'sync-versions' });
     },
   };
@@ -428,8 +399,6 @@ async function main() {
   if (opts.v1KeysFile) opts.v1Keys = parseKeyFile(readFileSync(opts.v1KeysFile, 'utf8'));
   const localRepo = defaultRepo();
   const repo = opts.repo ?? localRepo;
-  // Reachability is read from THIS clone's tags; another repo's release names
-  // would silently resolve against the wrong history.
   if (repo.toLowerCase() !== localRepo.toLowerCase()) {
     throw new Error(`--repo ${repo} is not this checkout's repo (${localRepo}); run the sync from a clone of ${repo}`);
   }

@@ -2,74 +2,43 @@
 # vm-guest-excludes.sh — the ONE definition of what must not cross the host->guest
 # boundary, and the assertion that a guest is clean.
 #
-# Platform guard: POSIX bash 3.2+ (no mapfile/assoc arrays). The
-# only consumers are the VM-driving shell scripts and vmsdk.py.
-#
-# Why: the base builder once rsynced a host checkout into the guest and
-# excluded only .git/hooks; the gitignored-but-present .env (116 live keys) and
-# .claude/settings.local.json rode along into a durable snapshot. A hand-kept
-# denylist per copy site grows one incident at a time, so every tracked
-# host->guest copy (vmsdk.sync_repo, test-install-symmetry-vm.sh,
-# test-luna-upgrade-vm.sh) sources THIS file instead, and the untracked base
-# builder can call it as a CLI (see below).
-#
-# Secret set (basename globs, matched at ANY depth):
-#   .env   .env.*   *.local.json      (covers .claude/settings.local.json)
-# The ONE content exemption: himmelctl's own lane-profile persistence writes
-# scripts/lanes/lanes.local.json during an install, so a guest that has ever been
-# through one would fail every `full` scan of the clone on the NAME alone. The full
-# scan therefore lets a REGULAR file at */scripts/lanes/lanes.local.json through only
-# when it is <=1 KiB and its bytes (newline/tab/CR read as spaces; whitespace allowed
-# BETWEEN tokens only, never inside a quoted string) match an anchored ERE naming
-# exactly the keys lanes / profileAllowlist / profileAllowlistScope, with every string
-# value from a CLOSED vocabulary (the wizard-owned lane ids + the probe kinds
-# always|never). This is an allowlist of an inert shape, not a hunt for secrets: any
-# other key, any free-text value, any other path or a symlink is still a hit, and an
-# unreadable file (no tr/grep) is a hit. The vocabulary is pinned to
-# PROFILE_LANE_REGISTRY_IDS in scripts/himmelctl/lib/adopter-profile.js by test.
-#
-# .env.example is a public placeholder template, not a secret (the luna template
-# ships one as a template-owned file the upgrade engine overwrites): the scan
-# exempts it. rsync keeps it via a leading --include; tar cannot express an
-# exemption, so a tar caller that needs it copies that one literal file itself.
-#
-# Scan profiles:
-#   full — the whole set. For a tree STAGED from the host: nothing in the set
-#          may exist there, ever.
-#   env  — .env / .env.* only. For a guest IMAGE (~ before a snapshot): the guest
-#          legitimately grows its own *.local.json (claude writes
-#          .claude/settings.local.json on approval), but a .env is exactly the
-#          host-secret carrier this ticket is about.
-#
-# API (source this file):
-#   vm_guest_tar_excludes            one tar flag per line
-#   vm_guest_rsync_excludes          one rsync flag per line
-#   vm_guest_quote_root <root>       the root as ONE guest-shell word (spaces quoted)
-#   vm_guest_scan_cmd <root> <prof>  the portable scan command string
-#   vm_guest_scan <root> <prof>      run it locally; rc 0 = clean
-#   vm_guest_scan_hits <root> <out>  scan output minus `scan-skipped:` notes (count -> stderr)
-#   vm_guest_assert_clean <runner> <root> <prof>
-#       <runner> is a function taking ONE shell-command string and running it
-#       on the guest (e.g. `ssh_vm`). Returns non-zero and prints REFUSING on any
-#       hit OR if the guest cannot be scanned — fail closed: a guest that could
-#       not be verified is not a clean guest.
-# CLI (untracked builders): vm-guest-excludes.sh excludes tar|rsync
-#                           vm-guest-excludes.sh scan <root> [full|env]
-#
-#
-# bash 3.2-safe (sourced by scripts that run on macOS): no mapfile, no assoc arrays.
 
-# Keep in step with SECRET_EXCLUDES in scripts/lib/vmsdk.py (parity-tested).
 VM_GUEST_SECRET_GLOBS='.env .env.* *.local.json'
 
-# The inert-lanes-profile exemption (see the header): the find sub-expression that is
-# TRUE for a file the full scan may let through. It runs inside `sh -c '...'` on the
-# guest, so the ERE's JSON quotes are \" (that inner script's double quotes) and the
-# whole ERE is one word there. Byte-identical to _inert_lanes_test in vmsdk.py
-# (parity-tested); every vocabulary term is spelled out in both.
+VM_GUEST_LOOP_NAMES='.env .env.* .envrc .netrc .pypirc *.local.json *.pem *.key'
+VM_GUEST_LOOP_PATHS='*/.aws/credentials */.ssh/*'
+VM_GUEST_LOOP_NPMRC_ERE='(^|:)[[:space:]]*_(authToken|auth|password)[[:space:]]*=|//[^/#;]*:[^/@#;]*@'
+
+vm_guest_loop_refused_name() {
+  local base="${1##*/}" g
+  [ "$base" = .env.example ] && return 1
+  set -f
+  for g in $VM_GUEST_LOOP_NAMES; do
+    # shellcheck disable=SC2254  # the glob is the pattern on purpose
+    case "$base" in $g) set +f; return 0 ;; esac
+  done
+  for g in $VM_GUEST_LOOP_PATHS; do
+    # shellcheck disable=SC2254  # the glob is the pattern on purpose
+    case "/$1" in $g) set +f; return 0 ;; esac
+  done
+  set +f
+  return 1
+}
+
+vm_guest_loop_npmrc_credential() {
+  [ -f "$1" ] && [ ! -L "$1" ] && grep -Eq "$VM_GUEST_LOOP_NPMRC_ERE" "$1"
+}
+
+_vm_guest_loop_globs() {
+  local g out=""
+  set -f
+  for g in $VM_GUEST_LOOP_NAMES; do out="$out-name '$g' -o "; done
+  for g in $VM_GUEST_LOOP_PATHS; do out="$out-path '$g' -o "; done
+  set +f
+  printf "%s\\( -name '.npmrc' -exec grep -Eq '%s' {} \\; \\)" "$out" "$VM_GUEST_LOOP_NPMRC_ERE"
+}
+
 _vm_guest_inert_lanes_test() {
-  # S = structural whitespace only: tr maps \n \t \r to spaces first, so a space INSIDE a
-  # quoted string can never match (a closed-vocabulary value may not be padded).
   local Q='\"' S=' *' id ids entry ere sq="'"
   id='(codex-exec|hermes-oneshot)'
   ids="(${Q}${id}${Q}(${S},${S}${Q}${id}${Q})*)?"
@@ -82,8 +51,6 @@ _vm_guest_inert_lanes_test() {
 }
 
 vm_guest_tar_excludes() {
-  # Subshell: the noglob needed to split the unexpanded globs must not leak into
-  # (or clobber) the caller's own `set -f` state.
   (
     set -f
     for g in $VM_GUEST_SECRET_GLOBS; do printf '%s\n' "--exclude=$g"; done
@@ -91,15 +58,10 @@ vm_guest_tar_excludes() {
 }
 
 vm_guest_rsync_excludes() {
-  printf '%s\n' '--include=.env.example'   # first match wins in rsync
+  printf '%s\n' '--include=.env.example'
   vm_guest_tar_excludes
 }
 
-# A root as ONE guest-shell word: a space is allowed and single-quoted
-# (a leading '~/' stays outside the quotes so the guest shell still expands it).
-# Nothing that could end a word or start an option gets through: no leading '-' (it
-# would become a find expression), no quote, ';', '$', newline, ...
-# Byte-identical to _guest_path in vmsdk.py (parity-tested).
 vm_guest_quote_root() {
   local root="$1"
   case "$root" in
@@ -117,13 +79,6 @@ vm_guest_quote_root() {
   esac
 }
 
-# The scan is one POSIX-sh function: find the secret set under a dir,
-# then queue each nested DIRECTORY symlink's resolved target (a worklist, not
-# recursion). Bounds: a target already visited in this scan (loop or shared) or in a
-# system tree is skipped; every target is scanned by its own `find -xdev`; the root is
-# resolved with CDPATH cleared; any find/cd failure, or a link whose
-# target cannot be stat'ed, exits non-zero (fail closed).
-# Byte-identical to _SCAN_FN_HEAD/_SCAN_FN_TAIL in vmsdk.py (parity-tested).
 # shellcheck disable=SC2016  # literal guest-shell text: nothing may expand HERE
 VM_GUEST_SCAN_FN_HEAD='_s() ( n=$(printf "\n_"); n=${n%_}; q="$1$n"; v=$n; r=; while [ -n "$q" ]; do x=${q%%"$n"*}; q=${q#*"$n"}; d=$(CDPATH= cd -P -- "$x" && pwd -P) || exit 1; case "$v" in *"$n$d$n"*) continue;; esac; v="$v$d$n"; if [ -n "$r" ]; then case "$d/" in //|/proc/*|/sys/*|/dev/*|/run/*|/usr/*|/bin/*|/sbin/*|/lib/*|/lib32/*|/lib64/*|/libx32/*|/etc/*|/boot/*|/snap/*|/var/*) printf "scan-skipped: %s\n" "$d" >&2; continue;; esac; fi; r=1; find -H "$d" -xdev \( '
 # shellcheck disable=SC2016  # literal guest-shell text: nothing may expand HERE
@@ -135,19 +90,12 @@ vm_guest_scan_cmd() {
   case "$prof" in
     full) globs="-name '.env' -o -name '.env.*' -o \( -name '*.local.json' ! \( $(_vm_guest_inert_lanes_test) \) \)" ;;
     env)  globs="-name '.env' -o -name '.env.*'" ;;
-    *) echo "vm_guest_scan_cmd: unknown profile '$prof' (full|env)" >&2; return 2 ;;
+    loop) globs="$(_vm_guest_loop_globs)" ;;
+    *) echo "vm_guest_scan_cmd: unknown profile '$prof' (full|env|loop)" >&2; return 2 ;;
   esac
-  # ! -type d: a directory named .env is a virtualenv convention, not a secret file.
-  # -H: follow the ROOT if it is a symlink (find lists only the link otherwise, so a
-  # root linking to a tree holding a .env would scan clean); nested directory
-  # symlinks are followed by the `_s` recursion.
   printf '%s%s%s_s %s' "$VM_GUEST_SCAN_FN_HEAD" "$globs" "$VM_GUEST_SCAN_FN_TAIL" "$q"
 }
 
-# Split scan output into hits (stdout) and the read-only `scan-skipped:` notes the
-# command prints for a nested link it did not follow (stderr count: a skip is
-# visible, never a refusal). Find prints absolute paths, so a hit
-# cannot start with the note prefix.
 vm_guest_scan_hits() {
   local root="$1" out="$2" skipped
   skipped=$(printf '%s\n' "$out" | grep -c '^scan-skipped: ') || true
@@ -188,7 +136,6 @@ vm_guest_assert_clean() {
   return 0
 }
 
-# CLI mode (not when sourced).
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   case "${1:-}" in
     excludes)
@@ -198,8 +145,8 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
         *) echo "usage: vm-guest-excludes.sh excludes tar|rsync" >&2; exit 2 ;;
       esac ;;
     scan)
-      [ -n "${2:-}" ] || { echo "usage: vm-guest-excludes.sh scan <root> [full|env]" >&2; exit 2; }
+      [ -n "${2:-}" ] || { echo "usage: vm-guest-excludes.sh scan <root> [full|env|loop]" >&2; exit 2; }
       vm_guest_scan "$2" "${3:-full}" ;;
-    *) echo "usage: vm-guest-excludes.sh excludes tar|rsync | scan <root> [full|env]" >&2; exit 2 ;;
+    *) echo "usage: vm-guest-excludes.sh excludes tar|rsync | scan <root> [full|env|loop]" >&2; exit 2 ;;
   esac
 fi

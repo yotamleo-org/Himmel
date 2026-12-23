@@ -2,9 +2,6 @@
 # launch-profile-ok-file: experiment probe; it measures a specific headless claude config, so a role profile would change the measurement
 # Probe 3: does
 # `--bare --add-dir <packdir>` discover a skill living in <packdir>/.claude/skills/?
-# Runs under the fake-key harness (scripts/testing/fakekey-claude.sh): no login,
-# no model turn. Verified by ARTIFACT: the skill is listed in the stream-json
-# init event, which Claude emits before its first API call.
 # shellcheck source=./common.sh
 # shellcheck disable=SC1091
 . "$(dirname "${BASH_SOURCE[0]}")/common.sh"

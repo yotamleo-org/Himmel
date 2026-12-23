@@ -19,11 +19,6 @@ function runner(result: GitDivergenceResult) {
   return async () => result;
 }
 
-// A fully-healthy status.json reading (Task 8): fresh ts, fresh
-// last_clean_ts, no backlog, no alarm. Used as the sweeperStatus fixture for
-// the pre-existing (pre-sweeper-plan) tests below so their git-only assertions
-// are unaffected by the new sweeper dimension — a missing/red sweeper reading
-// would otherwise fall through to the send path and change their outcomes.
 function greenSweeperStatus(nowMs: number = NOW) {
   return {
     schema: 1,
@@ -72,10 +67,6 @@ test("clean tree does not alert and resets any prior alert state", async () => {
 });
 
 test("no upstream (null unpushed) is out of scope, does not alert, and PRESERVES prior alert state (does not reset the cooldown)", async () => {
-  // Null means "no upstream configured" (not a genuinely-
-  // clean 0-unpushed tree), so an in-progress alert window must survive — only
-  // a real clean reading resets it. Reproduces the silent-failure mode where a
-  // transient/ambiguous git read would wipe the rising-edge state.
   const sent: string[] = [];
   const prior = { lastAlertedAt: new Date(NOW - 1000).toISOString() };
   const { outcome, state } = await checkLunaSync({
@@ -150,9 +141,6 @@ test("a git runner error/timeout skips without throwing and never alerts", async
 });
 
 test("uncommitted files with zero unpushed commits still alerts (CR: codex-1)", async () => {
-  // The metric and alert text both cover uncommitted files, so the trigger must
-  // too — a dirty-but-fully-pushed tree (e.g. auto-commit blocked) is the same
-  // blocked-git-op silent failure and must not read as clean.
   const sent: string[] = [];
   const { outcome, state } = await checkLunaSync({
     vaultPath: "C:/vault",
@@ -184,9 +172,6 @@ test("uncommitted files with no upstream (null unpushed) still alerts — null m
 });
 
 test("an undelivered alert (no chat_id / Telegram drop) leaves state unchanged and does NOT enter cooldown (CR: codex-adv + coderabbit)", async () => {
-  // sendAlert resolves false when nothing was actually delivered. Advancing
-  // lastAlertedAt then would suppress retries for the whole cooldown window with
-  // the operator never notified — the exact silent failure this checker fights.
   const logs: string[] = [];
   const { outcome, state } = await checkLunaSync({
     vaultPath: "C:/vault",
@@ -201,7 +186,6 @@ test("an undelivered alert (no chat_id / Telegram drop) leaves state unchanged a
   expect(state.lastAlertedAt).toBeNull();
   expect(logs[0]).toContain("not delivered");
 
-  // A prior alert window is preserved (not wiped) on an undelivered retry.
   const prior = { lastAlertedAt: new Date(NOW - DEFAULT_COOLDOWN_MS - 1).toISOString() };
   const retry = await checkLunaSync({
     vaultPath: "C:/vault", nowMs: NOW,
@@ -246,48 +230,35 @@ test("sweeperStatusPath: default under HOME/.himmel/luna-sync; HIMMEL_LUNA_SWEEP
 });
 
 test("evaluateSweeperStatus: pure — RED reasons, YELLOW window, GREEN otherwise, reads no file", () => {
-  // missing/unparseable status
   expect(evaluateSweeperStatus(null, NOW)).toEqual({ level: "red", reason: "sweeper-dead" });
   expect(evaluateSweeperStatus("not an object", NOW)).toEqual({ level: "red", reason: "sweeper-dead" });
 
   const fresh = greenSweeperStatus(NOW);
   expect(evaluateSweeperStatus(fresh, NOW)).toEqual({ level: "green", reason: null });
 
-  // sweeper-dead: ts older than 30 min
   expect(evaluateSweeperStatus({ ...fresh, ts: new Date(NOW - 31 * 60 * 1000).toISOString() }, NOW))
     .toEqual({ level: "red", reason: "sweeper-dead" });
 
-  // stale: last_clean_ts older than 60 min
   expect(evaluateSweeperStatus({ ...fresh, last_clean_ts: new Date(NOW - 61 * 60 * 1000).toISOString() }, NOW))
     .toEqual({ level: "red", reason: "stale" });
 
-  // pull-backlog
   expect(evaluateSweeperStatus({ ...fresh, consecutive_pull_skips: 12 }, NOW))
     .toEqual({ level: "red", reason: "pull-backlog" });
 
-  // push-blocked
   expect(evaluateSweeperStatus({ ...fresh, consecutive_push_failures: 6 }, NOW))
     .toEqual({ level: "red", reason: "push-blocked" });
 
-  // alarm_class member
   expect(evaluateSweeperStatus({ ...fresh, alarm_class: "auth" }, NOW))
     .toEqual({ level: "red", reason: "auth" });
   expect(evaluateSweeperStatus({ ...fresh, alarm_class: "merge-conflict" }, NOW))
-    .toEqual({ level: "green", reason: null }); // not a RED-class alarm
+    .toEqual({ level: "green", reason: null });
 
-  // YELLOW: not red, last_alarm_ts within 24h
   expect(evaluateSweeperStatus({ ...fresh, last_alarm_ts: new Date(NOW - 2 * 60 * 60 * 1000).toISOString() }, NOW))
     .toEqual({ level: "yellow", reason: null });
 
-  // GREEN: last_alarm_ts older than 24h
   expect(evaluateSweeperStatus({ ...fresh, last_alarm_ts: new Date(NOW - 25 * 60 * 60 * 1000).toISOString() }, NOW))
     .toEqual({ level: "green", reason: null });
 });
-
-// ── Sweeper plan Task 8 fixtures A1-A7 ──────────────────────────────────────────
-// These exercise checkLunaSync's sweeper-status dimension end to end (not just
-// evaluateSweeperStatus in isolation) — the swallow regression lives in
-// checkLunaSync's control flow, not in the pure evaluator.
 
 test("A1 green: fresh status.json, clean tree => clean, no alert", async () => {
   const sent: string[] = [];
@@ -344,16 +315,13 @@ test("A3 red x5: one fixture per RED reason on an otherwise-clean tree => sent, 
 });
 
 test("A4 (the swallow regression): unpushed=0, uncommitted=0 (genuinely-clean L111) + RED sweeper => sent, no git clause", async () => {
-  // This is the exact case the pre-fold design swallowed: a sweeper RED
-  // arriving on a git-clean vault was returned as "clean" by the L111 early
-  // return before checkLunaSync ever looked at the sweeper.
   const sent: string[] = [];
   const { outcome, state } = await checkLunaSync({
     vaultPath: "C:/vault",
     nowMs: NOW,
     gitRunner: runner({ unpushed: 0, uncommittedFiles: 0 }),
     state: { lastAlertedAt: null },
-    sweeperStatus: { ...greenSweeperStatus(), last_clean_ts: new Date(NOW - 61 * 60 * 1000).toISOString() }, // stale
+    sweeperStatus: { ...greenSweeperStatus(), last_clean_ts: new Date(NOW - 61 * 60 * 1000).toISOString() },
     sendAlert: async (text) => { sent.push(text); return true; },
   });
   expect(outcome).toBe("sent");
@@ -369,9 +337,9 @@ test("A5 (reset-branch pair, no-upstream side): L100 no-upstream branch PRESERVE
   const { outcome, state } = await checkLunaSync({
     vaultPath: "C:/vault",
     nowMs: NOW,
-    gitRunner: runner({ unpushed: null, uncommittedFiles: 0 }), // L100: no upstream, nothing uncommitted
+    gitRunner: runner({ unpushed: null, uncommittedFiles: 0 }),
     state: prior,
-    sweeperStatus: greenSweeperStatus(), // not red
+    sweeperStatus: greenSweeperStatus(),
     sendAlert: async () => true,
   });
   expect(outcome).toBe("clean");
@@ -383,9 +351,9 @@ test("A6 (reset-branch pair, genuinely-clean side): L111 genuinely-clean branch 
   const { outcome, state } = await checkLunaSync({
     vaultPath: "C:/vault",
     nowMs: NOW,
-    gitRunner: runner({ unpushed: 0, uncommittedFiles: 0 }), // L111: genuinely clean
+    gitRunner: runner({ unpushed: 0, uncommittedFiles: 0 }),
     state: prior,
-    sweeperStatus: greenSweeperStatus(), // GREEN
+    sweeperStatus: greenSweeperStatus(),
     sendAlert: async () => true,
   });
   expect(outcome).toBe("clean");
@@ -399,7 +367,7 @@ test("A7: skip-no-vault + RED sweeper => sent, with '(vault path unset)' in the 
     nowMs: NOW,
     gitRunner: async () => { throw new Error("must not be called — vaultPath is falsy"); },
     state: { lastAlertedAt: null },
-    sweeperStatus: null, // missing status => RED sweeper-dead
+    sweeperStatus: null,
     sendAlert: async (text) => { sent.push(text); return true; },
   });
   expect(outcome).toBe("sent");

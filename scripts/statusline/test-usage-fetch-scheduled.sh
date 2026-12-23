@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
-# test-usage-fetch-scheduled.sh — GATE: prove the OAuth usage
-# fetch reaches the network and finds a credential from the UNATTENDED
-# scheduler context, not merely an operator shell (spec A5).
-# NETWORK + CREDENTIAL required -> SKIP_LIST on bare CI.
+# test-usage-fetch-scheduled.sh — GATE: prove the OAuth usage fetch reaches the network and finds a credential
+# from the UNATTENDED scheduler context (spec A5). NETWORK + CREDENTIAL required -> SKIP_LIST on bare CI.
 set -uo pipefail
 if ! command -v jq >/dev/null 2>&1; then
   echo "FAIL: jq is required to validate the unattended usage fetch" >&2
@@ -12,9 +10,6 @@ REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 PRODUCER="$REPO/scripts/statusline/usage-cache-producer.sh"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/usage-fetch-scheduled.XXXXXX")"; trap 'rm -rf "$WORK"' EXIT
 
-# BOTH overrides are required: without HUD_USAGE_SNAPSHOT the probe writes
-# the real HUD snapshot. The knob is CLAUDE_USAGE_CACHE (not USAGE_CACHE_FILE,
-# which does not exist).
 export CLAUDE_USAGE_CACHE="$WORK/cache.json"
 export HUD_USAGE_SNAPSHOT="$WORK/hud.json"
 export USAGE_OAUTH_TTL=0

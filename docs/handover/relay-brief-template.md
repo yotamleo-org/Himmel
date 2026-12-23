@@ -2,7 +2,7 @@
 
 The `>`-block a chief writes into a relay's brief. The relay is a worker kind
 serving the chief (see [`../glossary.md`](../glossary.md)) — launched via
-`headed-arm-worker.sh --relay` (Task 25, #752), Sonnet 5.5, effort low,
+`headed-arm-worker.sh --relay` (Task 25, #752), Sonnet 5.6, effort low,
 `chief-relay` profile. It is reference, not a spec — see spec §3.5 for the
 full shape.
 
@@ -34,7 +34,7 @@ full shape.
 >   forward nothing else that needs the chief until the chief replies.
 <!-- -->
 > **Delivery channels — relay → worker.** SendMessage for native workers;
-> `inbox-send.sh` **without** `--token` for claudex workers — running
+> `inbox-send.sh` **without** `--token` for file-inbox workers — running
 > `inbox-send.sh` is your only sanctioned inbox write, and Guard D denies
 > every direct write to the inbox dir, to any worker doc (`*-legN*-RESUME.md`),
 > and to the sent-record directory. You never run `inbox-send.sh --token`;
@@ -71,3 +71,15 @@ full shape.
 > `action-zero.sh --acquire`; never run those scripts directly. You report what
 > the script said; you never turn it into a ruling. Design:
 > [`../internals/chief-ops-lane.md`](../internals/chief-ops-lane.md).
+
+## Relay duties: delivery or judgment
+
+A pure-delivery duty carries the chief's text unchanged to a known session, so it starts no relay model call:
+
+| duty | delivered by |
+|---|---|
+| succession relay to each worker | `chief-kit/relay-batch.sh`, a himmel-bus record per worker |
+| GO | the chief's own `bus send`, verbatim |
+| ruling | the chief's own `bus send`, verbatim; over 1500 bytes it takes `--summary` |
+
+A duty that needs judgment stays with the relay session: classifying an event against the escalation-mandatory classes, forwarding an operator message, polling a worker doc, and a mechanical relaunch. Proof that the three delivery kinds arrive byte for byte through the real bus send, with a wrong delivery failing the check: `scripts/eval/relay-cost/test-real-bus-delivery.sh`.

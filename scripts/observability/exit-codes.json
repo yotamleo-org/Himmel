@@ -1,10 +1,13 @@
 {
   "version": 1,
-  "_doc": "script -> rc -> {class, meaning}. class: result (a state answer, not a failure), retry (try again later), refusal (a gate said no: counted as an error), error. The worker digest (scripts/eval/worker-digest) counts result/retry rcs apart from failures; an rc a script does not list here stays error. 'table': true = the script documents its rcs as '#   <n> - <meaning>' header rows and test-exit-codes.sh fails when a row is missing here; absent = documented in prose, seeded by hand. Basenames must be unique.",
+  "_doc": "script -> rc -> {class, meaning}. class: result (a state answer, not a failure), retry (try again later), refusal (a gate said no: counted as an error), error. The worker digest (scripts/eval/worker-digest) counts result/retry rcs apart from failures; an rc a script does not list here stays error. 'table': true = the script documents its rcs as '#   <n> - <meaning>' header rows and test-exit-codes.sh fails when a row is missing here; absent = documented in prose, seeded by hand. Basenames must be unique. 'markers' (optional): a stderr line prefix that names a class where the rc alone cannot (a wrapper's own refusal vs the wrapped command's same rc); such an rc stays out of 'codes'.",
   "scripts": {
     "scripts/quiet-run.sh": {
       "codes": {
         "75": { "class": "retry", "meaning": "suite budget busy: every slot is taken (SUITE_LOCK_WAIT=<n> waits instead); retry later" }
+      },
+      "markers": {
+        "ERR quiet-run-usage:": { "rc": 2, "class": "refusal", "meaning": "invocation mistake, nothing ran; the line names the command to run when one can be built. An exit 2 without this line is not this class: the wrapped command's own, or a wrapper refusal that keeps the plain 'ERR quiet-run:' line" }
       }
     },
     "scripts/check-ci.sh": {
@@ -29,6 +32,15 @@
         "2": { "class": "retry", "meaning": "usage, or cannot evaluate (gh/jq missing, repo or PR unreadable, a read GitHub refused or stalled, the READY_CHECK_DEADLINE cut): nothing was judged; a refused read prints the QUOTA-PAUSE or GH-STALL line and leaves a marker" }
       }
     },
+    "scripts/handover/chief-kit/current-base-interaction.sh": {
+      "codes": {
+        "1": { "class": "result", "meaning": "prove: a control-confirmed interaction red on the combined tree; status: a refusal (no proof, fail, or blocked); replay: a threshold or witness miss" },
+        "2": { "class": "retry", "meaning": "classification UNKNOWN or the proof is blocked-retry (a read stalled, main moved); re-run" },
+        "3": { "class": "refusal", "meaning": "caller refused: prove and replay are chief-only" },
+        "4": { "class": "error", "meaning": "blocked on the environment or the structure (no runner, anchor unreadable), or the floor is over budget (more than 10 suites or 120s estimated) and the PR falls back to a merge of main" },
+        "5": { "class": "result", "meaning": "CONFLICT: the PR does not merge cleanly onto the current base" }
+      }
+    },
     "scripts/handover/chief-kit/go.sh": {
       "codes": {
         "4": { "class": "result", "meaning": "ready-check did not PASS at this head: no GO written" },
@@ -43,7 +55,8 @@
         "17": { "class": "refusal", "meaning": "chief-GO gate: no GO file for this head, or go-gate lib missing" },
         "19": { "class": "refusal", "meaning": "anchor unreadable: fails closed" },
         "21": { "class": "result", "meaning": "trust-path gate: PR touches a trust path or cannot be proven not to; routed to the chief" },
-        "22": { "class": "refusal", "meaning": "main-red gate: main's CI state cannot be established (run list unreadable, a full window with no completed run, or a re-run whose previous attempt is unreadable); a red main alone no longer refuses a PR whose own CI passed" }
+        "22": { "class": "refusal", "meaning": "main-red gate: main's CI state cannot be established (run list unreadable, a full window with no completed run, or a re-run whose previous attempt is unreadable); a red main alone no longer refuses a PR whose own CI passed" },
+        "30": { "class": "refusal", "meaning": "interaction gate: an early, late, final or retry call or tip check refused the merge (or could not answer) under enforce, or the tip moved after the last gate result; nothing merged" }
       }
     },
     "scripts/handover/queue-lock.sh": {
@@ -55,12 +68,11 @@
     "scripts/cr/file-deferred-issues.sh": {
       "table": true,
       "codes": {
-        "0": { "class": "result", "meaning": "completed (including all-duplicates, dry-run, issues-disabled degrade)" },
+        "0": { "class": "result", "meaning": "completed (every finding is in the ledger, or --import recorded them)" },
         "1": { "class": "error", "meaning": "usage or input error" },
         "2": { "class": "error", "meaning": "required tool missing or environment unusable" },
-        "3": { "class": "error", "meaning": "issue creation failed for at least one finding" },
-        "4": { "class": "error", "meaning": "a dedupe check failed (fail-closed, nothing filed)" },
-        "5": { "class": "error", "meaning": "tracker=jira polish: the polish note could not be recorded on the PR ticket (note-polish.sh failed, or a detached HEAD); nothing filed" }
+        "3": { "class": "error", "meaning": "--import could not write a ledger row" },
+        "4": { "class": "refusal", "meaning": "a finding has no ledger row with a final verdict" }
       }
     },
     "scripts/ci/tmp-sweep.sh": {

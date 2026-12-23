@@ -1,4 +1,4 @@
-// Pre-fix reconstruction of HIMMEL-1776 instance 3
+// Pre-fix reconstruction of fail-open instance 3
 // (scripts/lanes/bench/bank-snapshot-core.mjs, evaluatePreflight). The
 // reading came back null when the lane was absent, flat-rate, or
 // unmeasurable — and `null >= 80` is false, so an UNKNOWN bank passed the

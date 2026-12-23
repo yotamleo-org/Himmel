@@ -2,8 +2,8 @@
 // Hermetic: no real network send (sendAlert is injected, same pattern as
 // luna-sync-alert.test.ts's checkLunaSync tests), no real token file read,
 // main()'s I/O path is never exercised here.
-import { expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { expect, test, afterAll } from "bun:test";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -15,18 +15,24 @@ import {
   refusedHere,
 } from "./session-status";
 
-// --- (a) status composition -------------------------------------------------
+const scratchDirs: string[] = [];
+afterAll(() => { for (const d of scratchDirs) rmSync(d, { recursive: true, force: true }); });
+const scratch = (prefix: string) => {
+  const d = mkdtempSync(join(tmpdir(), prefix));
+  scratchDirs.push(d);
+  return d;
+};
 
 test("composeSessionEndStatus: includes repo, branch, summary, and mergepub line", () => {
   const text = composeSessionEndStatus({
     repoName: "himmel",
-    branch: "feat/himmel-1250-telegram-status",
+    branch: "feat/acme-1250-telegram-status",
     reason: "other",
     lastAssistant: "Implemented the outbound status hooks.",
     mergepubLine: "/mergepub 1358 abc1234",
   });
   expect(text).toContain("himmel");
-  expect(text).toContain("feat/himmel-1250-telegram-status");
+  expect(text).toContain("feat/acme-1250-telegram-status");
   expect(text).toContain("Implemented the outbound status hooks.");
   expect(text).toContain("/mergepub 1358 abc1234");
 });
@@ -59,14 +65,14 @@ test("long content goes whole, with no cut mark: the monitor sender splits it in
 });
 
 test("refusedHere: the off switch and a fixture with no bridge root refuse; a set bridge root under a fixture goes on", () => {
-  const r = mkdtempSync(join(tmpdir(), "session-status-"));
+  const r = scratch("session-status-");
   expect(refusedHere({ HIMMEL_SESSION_STATUS: "0" }, r)).toBe("HIMMEL_SESSION_STATUS=0");
   expect(refusedHere({ HIMMEL_TEST_FIXTURE: "1" }, r)).toBe("a test fixture with no BRIDGE_ROOT");
   expect(refusedHere({ HIMMEL_TEST_FIXTURE: "1", BRIDGE_ROOT: r }, r)).toBeNull();
 });
 
 test("refusedHere: no monitoring chat, or a legacy TELEGRAM_GROUP_CHAT_ID set empty, refuses", () => {
-  const r = mkdtempSync(join(tmpdir(), "session-status-"));
+  const r = scratch("session-status-");
   const fx = { HIMMEL_TEST_FIXTURE: "1", BRIDGE_ROOT: r };
   expect(refusedHere(fx, r, "")).toContain("no monitoring chat");
   expect(refusedHere(fx, r, "-100")).toBeNull();
@@ -75,7 +81,7 @@ test("refusedHere: no monitoring chat, or a legacy TELEGRAM_GROUP_CHAT_ID set em
 });
 
 const runMain = (event: string, env: Record<string, string>) => {
-  const r = mkdtempSync(join(tmpdir(), "session-status-"));
+  const r = scratch("session-status-");
   const access = join(r, "access.json");
   writeFileSync(access, JSON.stringify({ allowFrom: ["7"] }));
   const bridgeEnv = join(r, "bridge.env");
@@ -110,7 +116,7 @@ test("main: HIMMEL_SESSION_STATUS=0 and a missing operator chat queue nothing", 
 });
 
 test("main: with no monitoring chat anywhere, or a legacy group id set empty, nothing is queued", () => {
-  const noEnvFile = join(mkdtempSync(join(tmpdir(), "session-status-")), "absent.env");
+  const noEnvFile = join(scratch("session-status-"), "absent.env");
   const unconfigured = runMain("sessionend", { TG_REPO_NAME: "himmel", TELEGRAM_ENV: noEnvFile });
   expect(unconfigured.spool).toEqual([]);
   expect(unconfigured.err).toContain("no monitoring chat");
@@ -171,8 +177,6 @@ test("runSessionEndStatus: sendAlert failure (Telegram drop) -> undelivered, nev
   });
   expect(outcome).toBe("undelivered");
 });
-
-// --- (c) PHI / salus exclusion ----------------------------------------------
 
 test("isSalusRepo: matches salus (any case, as a substring) and does not match unrelated names", () => {
   expect(isSalusRepo("salus")).toBe(true);

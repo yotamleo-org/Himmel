@@ -24,6 +24,7 @@
 # Usage: bash scripts/handover/test-arm-resume-proxy.sh
 # Exit:  0 = all pass, 1 = one or more failures.
 set -uo pipefail
+export HEADED_ARM_CPUSLICE=off
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ARM="$SCRIPT_DIR/arm-resume.sh"
@@ -31,19 +32,11 @@ LIB="$SCRIPT_DIR/../lib/headroom-proxy.sh"
 
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
-# every non-dry-run arm reserves a FLEET_CAP slot; redirect it off
-# the production dir the live fleet counts, and fail the suite if it could leak.
 . "$SCRIPT_DIR/../lib/fleet-slots-shield.sh"
 fleet_slots_shield "$TMP" || exit 1
-# real crontab arms create the arm log dir and probe the log
-# FILE for append; keep that under the suite's TMP, not the operator's
-# real ~/.himmel/arm-resume.
 export ARM_RESUME_LOG_DIR="$TMP/arm-logs"
-# keep the real bank-preflight's usage-cache refresh off the live cache.
 export CADENCE_USAGE_CACHE="$TMP/bank-cache.json" CLAUDE_USAGE_CACHE="$TMP/bank-cache.json"
 
-# Hermetic shields (same as test-arm-resume.sh / test-arm-resume-queue-lock.sh):
-# no real telemetry/trust writes, no operator-shell env bleed.
 export SKILL_TELEMETRY_DIR="$TMP/telemetry"
 export WORKSPACE_TRUST_CONFIG="$TMP/claude-trust.json"
 export HIMMEL_FLOW_RUNS_LEDGER="$TMP/flow-runs.jsonl"
@@ -76,27 +69,12 @@ assert_not_contains() {
     esac
 }
 
-# ---------------------------------------------------------------------------
-# Fixtures
-# ---------------------------------------------------------------------------
 WORK_REPO="$TMP/work-repo"
 mkdir -p "$WORK_REPO"
 git init -q "$WORK_REPO"
 HANDOVER_DIR="$TMP/statedocs/handovers"
 mkdir -p "$HANDOVER_DIR"
 git init -q "$TMP/statedocs"
-# A near future time keeps these proxy fixtures inside the
-# explicit-HH:MM long-gap limit.
-#
-# Recomputed PER CALL, not captured once: this suite can run
-# longer than the 30-minute offset, and past that point the target rolls to
-# TOMORROW, lands >60 min out, and the guard refuses rc=9 on cases that assert
-# rc=0 -- a wall-clock race in the fixture, not a behaviour under test
-# (observed at T6c/T7/T8/T9 on a loaded box, 2026-08-20; the same fragility
-# test-arm-resume-queue-lock.sh already avoids with a function). Nothing here
-# asserts that two calls picked the SAME minute, so a fresh value per call is
-# free. The long-gap guard keeps its dedicated coverage in
-# test-arm-resume-long-gap.sh.
 future_time() { python3 -c 'import datetime; print((datetime.datetime.now()+datetime.timedelta(minutes=30)).strftime("%H:%M"))'; }
 
 make_handover() {
@@ -111,9 +89,6 @@ make_handover() {
     printf '%s' "$path"
 }
 
-# Empty-scheduler stub (same pattern as test-arm-resume.sh SCHED_STUB_T17):
-# /query (and atq/at) return nothing, rc 0 -- reads as "no existing jobs" so
-# dedup/collision never interferes with these KEY-901-specific assertions.
 SCHED_STUB="$TMP/sched-stub"
 mkdir -p "$SCHED_STUB"
 cat > "$SCHED_STUB/schtasks" <<'EOF'
@@ -128,34 +103,16 @@ cat > "$SCHED_STUB/at" <<'EOF'
 #!/usr/bin/env bash
 exit 0
 EOF
-# arm-resume now tries a fast PowerShell wildcard listing before
-# `schtasks /query`, whenever SCHTASKS_CMD is left at its default -- exactly
-# the shape every call in this suite uses (no test here sets SCHTASKS_CMD).
-# Without this stub, `command -v powershell` would fall through this dir to
-# the REAL system powershell.exe, making these dry-run assertions depend on
-# whatever is ACTUALLY scheduled on the host. Same "unavailable" fail-open
-# stub the sibling suites (test-arm-resume.sh, -identity.sh, -long-gap.sh,
-# -queue-lock.sh) already use for this exact reason.
 cat > "$SCHED_STUB/powershell" <<'EOF'
 #!/usr/bin/env bash
 exit 1
 EOF
-# macOS routes to _crontab_schedule and Windows to the .bat
-# branch; both REFUSE (rc=2) when `claude` does not resolve on PATH at arm
-# time, and the nightly macOS/Windows runners have no claude installed. A stub
-# keeps every dry-run arm below independent of the host's claude.
 cat > "$SCHED_STUB/claude" <<'EOF'
 #!/usr/bin/env bash
 exit 0
 EOF
 chmod +x "$SCHED_STUB/schtasks" "$SCHED_STUB/atq" "$SCHED_STUB/at" "$SCHED_STUB/claude" "$SCHED_STUB/powershell"
 
-# ---------------------------------------------------------------------------
-# T1: flag OFF (env unset, no repo-root .env signal) -- Windows dry-run .bat
-#     content carries NO proxy lines. No-regression guard: this worktree's
-#     root has no .env (verified before writing this test), and
-#     HIMMEL_HEADROOM_PROXY/HEADROOM_BIN are explicitly unset above.
-# ---------------------------------------------------------------------------
 HO=$(make_handover)
 out=$(PATH="$SCHED_STUB:$PATH" bash "$ARM" --time "$(future_time)" --handover "$HO" --dry-run 2>&1)
 rc=$?
@@ -166,14 +123,6 @@ assert_not_contains "T1 no HEADROOM_OFFLINE" "HEADROOM_OFFLINE" "$out"
 assert_not_contains "T1 no mode marker" "mode=" "$out"
 assert_not_contains "T1 no detached proxy start" 'cmd /c "' "$out"
 
-# ---------------------------------------------------------------------------
-# T2: HIMMEL_HEADROOM_PROXY=1 in the process env -- the dry-run launcher
-#     carries the livez check (ABSOLUTE curl path -- CR round), the detached
-#     start, the env injection, the fail-open branch structure, and one
-#     mode-marker line per branch (proxied / bare-fallback).
-#     CMD-specific shapes are gated to Windows; the POSIX twin shapes are
-#     pinned by T5/T6 via the OSTYPE override.
-# ---------------------------------------------------------------------------
 HO=$(make_handover)
 out=$(HIMMEL_HEADROOM_PROXY=1 PATH="$SCHED_STUB:$PATH" bash "$ARM" --time "$(future_time)" --handover "$HO" --dry-run 2>&1)
 rc=$?
@@ -203,15 +152,6 @@ case "${OSTYPE:-$(uname -s 2>/dev/null)}" in
         ;;
 esac
 
-# ---------------------------------------------------------------------------
-# T3a: direct unit tests of the sourceable .env parser
-#      (_headroom_proxy_env_file_active in scripts/lib/headroom-proxy.sh).
-#      arm-resume.sh itself is NOT safely sourceable (parses "$@", calls
-#      exit unconditionally at the end), so the parser was split into this
-#      small lib specifically so it -- and only it -- can be sourced
-#      directly here without touching the real scheduler or exiting the
-#      test runner.
-# ---------------------------------------------------------------------------
 (
     # shellcheck source=../lib/headroom-proxy.sh
     # shellcheck disable=SC1090,SC1091
@@ -236,39 +176,27 @@ esac
 done
 [ -f "$TMP/t3a-failed" ] && FAILED=$((FAILED + 1))
 
-# ---------------------------------------------------------------------------
-# T3b/T3c: end-to-end .env fallback through the REAL arm-resume.sh, in an
-#     ISOLATED copy of the repo layout (same technique test-arm-resume.sh's
-#     T24 FAILOPEN block uses) so a controlled <root>/.env sits exactly
-#     where SCRIPT_DIR/../.. resolves it, without touching this worktree's
-#     real (absent) .env.
-# ---------------------------------------------------------------------------
 ENVROOT="$TMP/envfallback"
 mkdir -p "$ENVROOT/scripts/handover" "$ENVROOT/scripts/lib"
 cp "$ARM" "$ENVROOT/scripts/handover/arm-resume.sh"
 cp "$SCRIPT_DIR"/../lib/*.sh "$ENVROOT/scripts/lib/"
-cp "$SCRIPT_DIR"/../lib/*.mjs "$ENVROOT/scripts/lib/"
+cp "$SCRIPT_DIR"/../lib/*.mjs "$SCRIPT_DIR"/../lib/supported-models.cjs "$ENVROOT/scripts/lib/"
 cp "$LIB" "$ENVROOT/scripts/lib/headroom-proxy.sh"
-# arm-resume resolves its plugin profile through ../lanes (fail-closed).
 cp -R "$SCRIPT_DIR/../lanes" "$ENVROOT/scripts/lanes"
+ln -s "$(cd "$SCRIPT_DIR/../guardrails" && pwd)" "$ENVROOT/scripts/guardrails"
+ln -s "$(cd "$SCRIPT_DIR/../hooks" && pwd)" "$ENVROOT/scripts/hooks"
 cp "$SCRIPT_DIR/../chokepoints.json" "$ENVROOT/scripts/chokepoints.json"
 mkdir -p "$ENVROOT/scripts/models"
 cp "$SCRIPT_DIR/../models/prompt-targets.json" "$ENVROOT/scripts/models/prompt-targets.json"
 
-# T3b: process env UNSET, repo-root .env carries HIMMEL_HEADROOM_PROXY=1 ->
-#      falls back to the file -> proxy lines present.
 printf 'HIMMEL_HEADROOM_PROXY=1\n' > "$ENVROOT/.env"
 HO=$(make_handover)
 out=$(env -u HIMMEL_HEADROOM_PROXY PATH="$SCHED_STUB:$PATH" \
     bash "$ENVROOT/scripts/handover/arm-resume.sh" --time "$(future_time)" --handover "$HO" --dry-run 2>&1)
 rc=$?
 assert_rc "T3b .env fallback dry-run exits 0" 0 "$rc"
-assert_contains "T3b .env fallback activates the proxy lines" "-s -m 5 http://127.0.0.1:8787/livez" "$out"
+assert_contains "T3b .env fallback activates the proxy lines" "-s -m 5 http://127.0.0.1:8787/livez" "$(printf '%s' "$out" | tr -d '\134')"
 
-# T3c: process env EXPLICITLY set to a non-"1" value wins over a .env that
-#      says "1" -- proves (a) process env always wins over the file, and
-#      (b) only the exact value "1" activates (a set-but-wrong value is
-#      NOT the same as unset -- it does not fall through to the file).
 HO=$(make_handover)
 out=$(HIMMEL_HEADROOM_PROXY=0 PATH="$SCHED_STUB:$PATH" \
     bash "$ENVROOT/scripts/handover/arm-resume.sh" --time "$(future_time)" --handover "$HO" --dry-run 2>&1)
@@ -276,10 +204,6 @@ rc=$?
 assert_rc "T3c process-env=0 dry-run exits 0" 0 "$rc"
 assert_not_contains "T3c process-env=0 overrides a truthy .env (stays inactive)" "livez" "$out"
 
-# T3d (CR round): set-but-EMPTY process env counts as set-and-inactive and
-#     does NOT fall through to the truthy .env -- pins the ${VAR+x} set-test
-#     against a regression to [ -n "$VAR" ] (which would treat empty as
-#     unset and wrongly consult the file).
 HO=$(make_handover)
 out=$(HIMMEL_HEADROOM_PROXY='' PATH="$SCHED_STUB:$PATH" \
     bash "$ENVROOT/scripts/handover/arm-resume.sh" --time "$(future_time)" --handover "$HO" --dry-run 2>&1)
@@ -287,13 +211,6 @@ rc=$?
 assert_rc "T3d set-but-empty process env dry-run exits 0" 0 "$rc"
 assert_not_contains "T3d set-but-empty env does NOT fall through to .env" "livez" "$out"
 
-# ---------------------------------------------------------------------------
-# T4: HEADROOM_BIN override lands in the generated launcher (cygpath-
-#     converted + CMD-escaped on Windows; %q-quoted on POSIX). Uses a path
-#     WITH a space to prove the quoting survives it. The file deliberately
-#     does NOT exist -> also pins the arm-time existence WARN (CR round,
-#     non-blocking: rc stays 0).
-# ---------------------------------------------------------------------------
 CUSTOM_HB="$TMP/custom bin/headroom.exe"
 mkdir -p "$TMP/custom bin"
 case "${OSTYPE:-$(uname -s 2>/dev/null)}" in
@@ -309,12 +226,6 @@ assert_contains "T4 custom headroom bin path baked into launcher" "$EXPECTED_HB"
 assert_not_contains "T4 default headroom-venv path NOT used" "headroom-venv" "$out"
 assert_contains "T4 arm-time WARN for a missing/non-exec HEADROOM_BIN" "not found/executable" "$out"
 
-# ---------------------------------------------------------------------------
-# T4b (CR round): CMD-metachar escaping on the HEADROOM_BIN path actually
-#     bites -- a dir name carrying % and & must land in the .bat with % as
-#     %% and & as ^& (the _cmd_metachar_escape treatment; T4's space never
-#     exercised the substitutions). POSIX: the same path must land %q-quoted.
-# ---------------------------------------------------------------------------
 MBIN_DIR="$TMP/hea%dr&om"
 mkdir -p "$MBIN_DIR"
 MBIN="$MBIN_DIR/headroom.exe"
@@ -334,14 +245,7 @@ case "${OSTYPE:-$(uname -s 2>/dev/null)}" in
         ;;
 esac
 
-# ---------------------------------------------------------------------------
-# T5: macOS backend (crontab) -- OSTYPE override, same technique as
-#     test-arm-resume.sh's mac_env(). Verified empirically that a bash
-#     child process honors an inherited/exported OSTYPE.
-# ---------------------------------------------------------------------------
 MACBIN="$TMP/macbin"; mkdir -p "$MACBIN"
-# the crontab renderer resolves claude ABSOLUTELY at arm time and
-# refuses (rc 2) when it cannot -- CI has no claude, so the stub dir carries one.
 printf '#!/bin/sh\nexit 0\n' > "$MACBIN/claude"; chmod +x "$MACBIN/claude"
 printf '#!/bin/sh\necho "at MUST NOT be called on macOS" >&2; exit 1\n' > "$MACBIN/at"; chmod +x "$MACBIN/at"
 printf '#!/bin/sh\nexit 0\n' > "$MACBIN/atq"; chmod +x "$MACBIN/atq"
@@ -356,11 +260,8 @@ EOF
 chmod +x "$MACBIN/crontab"
 mac_env() { env PATH="$MACBIN:$PATH" OSTYPE="darwin23" "$@"; }
 
-# Expected POSIX curl reference for T5/T6 (CR round): the launchers bake the
-# %q-quoted absolute path resolved at arm time.
 EXPECTED_CURL_Q=$(printf '%q' "$(command -v curl)")
 
-# T5a: flag ON -- the one-line compound tail carries the proxy markers.
 HO=$(make_handover)
 out=$(mac_env env HIMMEL_HEADROOM_PROXY=1 bash "$ARM" --time "$(future_time)" --handover "$HO" --dry-run 2>&1)
 rc=$?
@@ -374,8 +275,6 @@ assert_contains "T5a mode=proxied marker baked in" "mode=proxied" "$out"
 assert_contains "T5a mode=bare-fallback marker baked in" "mode=bare-fallback" "$out"
 assert_contains "T5a marker timestamp is fire-time (literal date sub)" 'arm=HIMMEL-Resume-' "$out"
 
-# T5b: flag OFF -- no-regression guard on the crontab path (negative-marker
-# set aligned with T1/T6b, CR round).
 HO=$(make_handover)
 out=$(mac_env bash "$ARM" --time "$(future_time)" --handover "$HO" --dry-run 2>&1)
 rc=$?
@@ -385,16 +284,11 @@ assert_not_contains "T5b no livez check" "livez" "$out"
 assert_not_contains "T5b no HEADROOM_OFFLINE" "HEADROOM_OFFLINE" "$out"
 assert_not_contains "T5b no mode marker" "mode=" "$out"
 
-# ---------------------------------------------------------------------------
-# T6: linux backend (at) -- OSTYPE override with `at`/`atq` present so
-#     schedule_arm takes the `at` heredoc branch, not the crontab fallback.
-# ---------------------------------------------------------------------------
 LINBIN="$TMP/linbin"; mkdir -p "$LINBIN"
 printf '#!/bin/sh\nexit 0\n' > "$LINBIN/atq"; chmod +x "$LINBIN/atq"
 printf '#!/bin/sh\ncat >/dev/null\nexit 0\n' > "$LINBIN/at"; chmod +x "$LINBIN/at"
 lin_env() { env PATH="$LINBIN:$PATH" OSTYPE="linux-gnu" "$@"; }
 
-# T6a: flag ON -- the heredoc body carries the proxy markers.
 HO=$(make_handover)
 out=$(lin_env env HIMMEL_HEADROOM_PROXY=1 bash "$ARM" --time "$(future_time)" --handover "$HO" --dry-run 2>&1)
 rc=$?
@@ -408,8 +302,6 @@ assert_contains "T6a proxy started detached in background" "proxy --port 8787" "
 assert_contains "T6a mode=proxied marker baked in" "mode=proxied" "$out"
 assert_contains "T6a mode=bare-fallback marker baked in" "mode=bare-fallback" "$out"
 
-# T6b: flag OFF -- no-regression guard on the at path (negative-marker set
-# aligned with T1/T5b, CR round).
 HO=$(make_handover)
 out=$(lin_env bash "$ARM" --time "$(future_time)" --handover "$HO" --dry-run 2>&1)
 rc=$?
@@ -419,9 +311,6 @@ assert_not_contains "T6b no livez check" "livez" "$out"
 assert_not_contains "T6b no HEADROOM_OFFLINE" "HEADROOM_OFFLINE" "$out"
 assert_not_contains "T6b no mode marker" "mode=" "$out"
 
-# T6c (CR round): POSIX HEADROOM_BIN override with a metachar + space path
-# proves the %q quoting end-to-end on BOTH sh-variant launchers (at heredoc
-# via lin_env, crontab one-liner via mac_env).
 POSIX_HB="$TMP/head room/hea&droom"
 mkdir -p "$TMP/head room"
 EXPECTED_POSIX_HB=$(printf '%q' "$POSIX_HB")
@@ -438,26 +327,19 @@ rc=$?
 assert_rc "T6c macOS/crontab metachar HEADROOM_BIN dry-run exits 0" 0 "$rc"
 assert_contains "T6c crontab entry bakes the %q-quoted bin" "$EXPECTED_POSIX_HB proxy --port 8787" "$out"
 
-# ---------------------------------------------------------------------------
-# T7 (CR round): lib fail-open -- arm-resume must behave identically when
-#     scripts/lib/headroom-proxy.sh is ABSENT or syntactically BROKEN
-#     (mirrors test-arm-resume.sh T24's telemetry-lib pattern). The source
-#     failure now WARNs (Suggestion A) -- assert the WARN is present AND
-#     that the process-env flag still works without the lib.
-# ---------------------------------------------------------------------------
 LIBFAIL="$TMP/libfail"
 mkdir -p "$LIBFAIL/scripts/handover" "$LIBFAIL/scripts/lib"
 cp "$ARM" "$LIBFAIL/scripts/handover/arm-resume.sh"
 cp "$SCRIPT_DIR"/../lib/*.sh "$LIBFAIL/scripts/lib/"
-cp "$SCRIPT_DIR"/../lib/*.mjs "$LIBFAIL/scripts/lib/"
+cp "$SCRIPT_DIR"/../lib/*.mjs "$SCRIPT_DIR"/../lib/supported-models.cjs "$LIBFAIL/scripts/lib/"
 cp -R "$SCRIPT_DIR/../lanes" "$LIBFAIL/scripts/lanes"
+ln -s "$(cd "$SCRIPT_DIR/../guardrails" && pwd)" "$LIBFAIL/scripts/guardrails"
+ln -s "$(cd "$SCRIPT_DIR/../hooks" && pwd)" "$LIBFAIL/scripts/hooks"
 cp "$SCRIPT_DIR/../chokepoints.json" "$LIBFAIL/scripts/chokepoints.json"
 mkdir -p "$LIBFAIL/scripts/models"
 cp "$SCRIPT_DIR/../models/prompt-targets.json" "$LIBFAIL/scripts/models/prompt-targets.json"
 rm -f "$LIBFAIL/scripts/lib/headroom-proxy.sh"
 printf 'HIMMEL_HEADROOM_PROXY=1\n' > "$LIBFAIL/.env"
-# (a) lib ABSENT: arm works (rc 0), WARNs, and the truthy .env is IGNORED
-#     (fallback disabled without the parser).
 HO=$(make_handover)
 out=$(env -u HIMMEL_HEADROOM_PROXY PATH="$SCHED_STUB:$PATH" \
     bash "$LIBFAIL/scripts/handover/arm-resume.sh" --time "$(future_time)" --handover "$HO" --dry-run 2>&1)
@@ -465,15 +347,12 @@ rc=$?
 assert_rc "T7a absent lib: arm still works (rc 0)" 0 "$rc"
 assert_contains "T7a absent lib: source-failure WARN emitted" "headroom-proxy lib failed to load" "$out"
 assert_not_contains "T7a absent lib: truthy .env fallback disabled" "livez" "$out"
-# (b) lib ABSENT but process env =1: the flag still activates (env check
-#     does not depend on the lib).
 HO=$(make_handover)
 out=$(HIMMEL_HEADROOM_PROXY=1 PATH="$SCHED_STUB:$PATH" \
     bash "$LIBFAIL/scripts/handover/arm-resume.sh" --time "$(future_time)" --handover "$HO" --dry-run 2>&1)
 rc=$?
 assert_rc "T7b absent lib + process env: arm exits 0" 0 "$rc"
 assert_contains "T7b absent lib + process env: proxy lines present" "livez" "$out"
-# (c) lib BROKEN (bash syntax error): same invariants as (a).
 printf 'if [ broken\nthen (\n' > "$LIBFAIL/scripts/lib/headroom-proxy.sh"
 HO=$(make_handover)
 out=$(env -u HIMMEL_HEADROOM_PROXY PATH="$SCHED_STUB:$PATH" \
@@ -483,15 +362,6 @@ assert_rc "T7c broken lib: arm still works (rc 0)" 0 "$rc"
 assert_contains "T7c broken lib: source-failure WARN emitted" "headroom-proxy lib failed to load" "$out"
 assert_not_contains "T7c broken lib: truthy .env fallback disabled" "livez" "$out"
 
-# ---------------------------------------------------------------------------
-# T8 (CR round): cygpath failure on the headroom+curl conversion -> rc 4,
-#     ERR text, and no leftover temp .bat. The stub delegates the batched
-#     3-path call (-w + 3 args = $# 4) AND the single-path calls ($# 2:
-#     bash.exe -w, flow-run-ledger.sh -m) to the REAL cygpath
-#     and refuses the 2-path headroom+curl call ($# 3), so the failure lands
-#     exactly on the headroom conversion. Windows-only: the .bat branch is
-#     the only cygpath consumer (POSIX launchers never call it).
-# ---------------------------------------------------------------------------
 case "${OSTYPE:-$(uname -s 2>/dev/null)}" in
     msys*|cygwin*|win32*|MINGW*)
         REAL_CYGPATH=$(command -v cygpath)
@@ -524,20 +394,7 @@ case "${OSTYPE:-$(uname -s 2>/dev/null)}" in
         ;;
 esac
 
-# ---------------------------------------------------------------------------
-# T9 (CR round): curl missing at arm time -> one honest WARN, launcher
-#     emitted WITHOUT the proxy block (plain pre-901 launch), rc 0. curl is
-#     hidden by rebuilding PATH from /usr/bin (Git Bash and most Linux
-#     distros keep curl elsewhere) + the scheduler stub + python3's own dir
-#     (py-armor needs it for the time fields). Skip-guarded: if curl is
-#     still resolvable on the restricted PATH (e.g. a distro with
-#     /usr/bin/curl), the hermetic premise fails, so document and skip
-#     rather than assert on a broken fixture.
-# ---------------------------------------------------------------------------
 PY3BIN=$(command -v python3 2>/dev/null || true)
-# macOS ships curl in /usr/bin and bash in /bin (not /usr/bin): mirror the
-# system dirs minus curl into a symlink dir, and name bash by absolute path
-# (env cannot find it on the restricted PATH -> rc=127).
 NOCURL="$TMP/nocurl"; mkdir -p "$NOCURL"
 for _f in /usr/bin/* /bin/*; do
     [ "${_f##*/}" = curl ] || ln -sf "$_f" "$NOCURL/${_f##*/}" 2>/dev/null
@@ -545,8 +402,6 @@ done
 BASH_ABS=$(command -v bash)
 RESTRICTED_PATH="$SCHED_STUB:$NOCURL"
 [ -n "$PY3BIN" ] && [ ! -e "$NOCURL/python3" ] && RESTRICTED_PATH="$RESTRICTED_PATH:$(dirname "$PY3BIN")"
-# arm-resume resolves its plugin profile with node (fail-closed);
-# CI keeps node outside /usr/bin, so name its dir too.
 NODEBIN=$(command -v node 2>/dev/null || true)
 [ -n "$NODEBIN" ] && [ ! -e "$NOCURL/node" ] && RESTRICTED_PATH="$RESTRICTED_PATH:$(dirname "$NODEBIN")"
 if env PATH="$RESTRICTED_PATH" "$BASH_ABS" -c 'command -v curl' >/dev/null 2>&1; then
@@ -558,16 +413,43 @@ else
     rc=$?
     assert_rc "T9 curl-missing arm still exits 0" 0 "$rc"
     assert_contains "T9 arm-time WARN about missing curl" "curl not on PATH" "$out"
-    # Needle is the URL path "/livez" (with slash): the WARN itself says
-    # "proxy livez unverifiable", so a bare "livez" would false-positive
-    # on the very WARN this test requires.
     assert_not_contains "T9 launcher emitted WITHOUT the proxy block" "/livez" "$out"
     assert_not_contains "T9 no mode marker without the proxy block" "mode=" "$out"
 fi
 
-# ---------------------------------------------------------------------------
-# Summary
-# ---------------------------------------------------------------------------
+CS_BASH=""
+for _b in /usr/bin/bash /bin/bash; do [ -x "$_b" ] && { CS_BASH="$_b"; break; }; done
+CS="$TMP/cs"
+mkdir -p "$CS/cg/user.slice/user-$UID.slice/user@$UID.service"
+printf '%s\n' "cpuset cpu io memory pids" > "$CS/cg/user.slice/user-$UID.slice/user@$UID.service/cgroup.controllers"
+printf '#!%s\nprintf "%%s\\n" "$*" >> "%s/busctl-calls"\nexit 0\n' "$CS_BASH" "$CS" > "$CS/busctl"
+# shellcheck disable=SC2016  # the stub's $ expands when the stub runs
+printf '#!%s\nprintf "x\\n" >> "%s/timeout-calls"\nwhile [ "${1:-}" = -k ]; do shift 3; done\nexec "$@"\n' "$CS_BASH" "$CS" > "$CS/timeout"
+chmod 755 "$CS/busctl" "$CS/timeout"
+CS_SD="$(cd -P "$(dirname "$ARM")" && pwd -P)"
+CS_WRAP="$CS_SD/fleet-slice-exec.sh"
+
+NOAT="$TMP/noat"; mkdir -p "$NOAT"
+for _f in /usr/bin/* /bin/*; do
+    case "${_f##*/}" in at|atq|atrm|batch|crontab|claude) ;; *) ln -sf "$_f" "$NOAT/${_f##*/}" 2>/dev/null ;; esac
+done
+CS_LINBIN="$TMP/cs-linbin"; mkdir -p "$CS_LINBIN"
+cp "$MACBIN/claude" "$MACBIN/atq" "$MACBIN/crontab" "$CS_LINBIN/"
+ln -sf "$(command -v python3)" "$NOAT/python3"
+ln -sf "$(command -v node)" "$NOAT/node"
+ln -sf "$(command -v jq)" "$NOAT/jq"
+CS_CLAUDE_Q=$(printf '%q' "$CS_LINBIN/claude")
+HO=$(make_handover)
+out=$(env -u HEADED_ARM_CPUSLICE HEADED_ARM_BUSCTL="$CS/busctl" HEADED_ARM_TIMEOUT="$CS/timeout" HEADED_ARM_CGROUP_ROOT="$CS/cg" \
+    PATH="$CS_LINBIN:$NOAT" OSTYPE=linux-gnu HIMMEL_HEADROOM_PROXY=1 bash "$ARM" --time "$(future_time)" --handover "$HO" --dry-run --no-automerge 2>&1)
+rc=$?
+assert_rc "CS1 a Linux proxied crontab dry-run exits 0" 0 "$rc"
+assert_contains "CS1 the proxied tail opens with the _himmel_fleet definition" "_himmel_fleet() { if [ -r $CS_WRAP ]; then $CS_BASH -p $CS_WRAP $CS/busctl $CS/timeout " "$out"
+assert_contains "CS1 the proxied call goes through _himmel_fleet" "HEADROOM_OFFLINE=1 _himmel_fleet $CS_CLAUDE_Q " "$out"
+assert_eq() { if [ "$3" = "$2" ]; then echo "PASS $1"; else echo "FAIL $1 -- expected [$2], got [$3]"; FAILED=$((FAILED + 1)); fi; }
+assert_eq "CS1 both claude calls (proxied and bare fallback) go through _himmel_fleet" "2" "$(printf '%s\n' "$out" | grep -o "_himmel_fleet $CS_CLAUDE_Q" | grep -c .)"
+assert_not_contains "CS1 no claude call bypasses the function" "; $CS_CLAUDE_Q " "$out"
+
 if [ "$FAILED" -gt 0 ]; then
     echo "---"
     echo "FAIL $FAILED case(s)"

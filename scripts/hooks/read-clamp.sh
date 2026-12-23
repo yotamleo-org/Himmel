@@ -59,13 +59,8 @@ _rc_dir="${BASH_SOURCE[0]%/*}"
 # shellcheck disable=SC1091
 { [ -r "$_rc_dir/lib/read-clamp-state.sh" ] && . "$_rc_dir/lib/read-clamp-state.sh"; } 2>/dev/null || exit 0
 
-# 2000 = the Read tool's own page size: a file that fits one ordinary Read is not clamped.
 LIMIT_LINES="${HIMMEL_READ_CLAMP_LINES:-2000}"
 
-# SOH (not tab): bash's `read` treats tab as an IFS-whitespace class char and
-# COLLAPSES consecutive tab delimiters, silently shifting empty offset/limit
-# fields into the next column. block-read-secrets.sh hits the same hazard and
-# uses the same fix.
 SOH=$'\001'
 row=$(jq -r --arg sep "$SOH" '
     def chk: if contains($sep) then error("delimiter-collision") else . end;
@@ -82,17 +77,6 @@ row=$(jq -r --arg sep "$SOH" '
 ' <<<"$input" 2>/dev/null) || exit 0
 [ -n "$row" ] || exit 0
 
-# Split by parameter expansion, NOT `IFS="$SOH" read`: bash 3.2 (macOS
-# /bin/bash) never splits on \001 -- CTLESC is its internal quote byte -- so
-# `read` returned the whole row in $tool and every gate below silently allowed.
-# block-read-secrets.sh splits the same way.
-#
-# Under a UTF-8 locale each `%%`/`#` pattern match re-decodes the multibyte
-# command (688 ms at 45 KB). The delimiter is ASCII and a UTF-8
-# sequence never contains an ASCII byte, so the split runs byte-wise under a
-# function-local LC_ALL=C. The head comes from `%%` (a left
-# to right scan that stops at the first SOH) and the rest by offset: `#*SOH`
-# tries every prefix length and is quadratic in the head even under C.
 split_row() {
     local LC_ALL=C head
     head="${row%%"$SOH"*}"; tool=$head; row="${row:${#head}+1}"
@@ -107,18 +91,12 @@ split_row() {
 }
 split_row
 
-# file_line_count: prints a file's line count, or nothing (and fails) if the
-# file cannot be read -- callers must allow on failure, never deny on a guess.
 file_line_count() {
-    [ -f "$1" ] || return 1  # regular files only -- wc on a FIFO/device can block indefinitely
+    [ -f "$1" ] || return 1
     wc -l < "$1" 2>/dev/null  # fail-open-ok: an unreadable-but-regular file returns empty/rc!=0 here, and the caller's `|| exit 0` already treats that as allow -- documented fail-open (never deny on a guess)
 }
 
-# clamp_deny: the one deny message both the Read whole-file path and the Bash
-# shapes share. It names the exact offset/limit pages that cover the file (the
-# first 8, then the continuation step) so every lane retries in one step and
-# none treats the denial as a stop.
-clamp_deny() {  # $1 = path, $2 = line count
+clamp_deny() {
     local pages="" off=1 n=0
     while [ "$off" -le "$2" ] && [ "$n" -lt 8 ]; do
         pages="${pages:+$pages; }offset=$off limit=${LIMIT_LINES}"
@@ -130,10 +108,6 @@ clamp_deny() {  # $1 = path, $2 = line count
     exit 2
 }
 
-# strip_quotes: strips one matching pair of surrounding quotes from a captured
-# Bash target -- `cat "/path.txt"` otherwise checks a filename that literally
-# includes the quote characters, which never exists and silently bypasses the
-# clamp.
 strip_quotes() {
     local t="$1"
     case "$t" in

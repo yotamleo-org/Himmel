@@ -1,11 +1,11 @@
 ---
 name: gemini-prompting
-description: How to prompt and work as a Gemini model in an Antigravity (agy) thread: write short direct instructions, put long data first and the ask last, keep plans explicit, and pick a browser-safe video codec. Use before writing a long prompt, a brief for a sub-task, or a Higgsfield video for an HTML page.
+description: "Use when writing Gemini prompts, briefing Carbon, Neon or Helium, handling multimodal files, or choosing between Antigravity image generation and Higgsfield."
 ---
 
 # Gemini and Antigravity prompting
 
-Applies to every `antigravity_*` thread on a Gemini 4 model (Carbon, Neon, Hydrogen).
+Applies to every `antigravity_*` thread on Gemini 4 Carbon, Gemini 4 Neon or Gemini Helium.
 
 ## Writing a prompt
 
@@ -16,6 +16,8 @@ Applies to every `antigravity_*` thread on a Gemini 4 model (Carbon, Neon, Hydro
 - Gemini answers briefly by default. Ask for more detail only when you need it, and say how much.
 - Name what to avoid as a positive instruction ("two font families, body 13px or larger")
   rather than a list of bans.
+- Do not ask for step-by-step reasoning: Gemini 4 already thinks. On a hard problem, "think
+  very hard" still helps. Tell it to say when information is missing rather than guess.
 
 ## Long context
 
@@ -29,17 +31,31 @@ Applies to every `antigravity_*` thread on a Gemini 4 model (Carbon, Neon, Hydro
 - For a task with more than three steps, write the plan as a numbered list first, then do it,
   then check the result against the plan. For a small edit, just do it.
 - Match thinking effort to the task: raise effort before switching to a bigger model.
-  himmel maps `thought_level` low, medium and high to the same effort names.
+  Use low, medium or high on Carbon. Neon and Helium also support xhigh.
 - A failed check is a finding, not something to rephrase: say what failed, then fix it.
+- For agent work, keep going until the task is done and cap the retries of any one step.
+
+For per-model prompting styles (Carbon, Neon, Helium), effort defaults, multimodal files,
+sampling parameters, repeated prompt prefixes, and worked briefs, read
+[Gemini 4 prompt design](references/gemini-4.md).
+
+## Images (Antigravity `image-generator`)
+
+For stills, icons, UI assets, transparent PNGs, and conversational single-element edits, use
+Antigravity's native `image-generator` subagent before spending Higgsfield credits. Read
+[Antigravity image generation](references/antigravity-image-generator.md) for the prompt order,
+edit-locking pattern, the workspace guard note, and routing vs. Higgsfield.
 
 ## Skills and rules
 
 - Skills are small and single-purpose. A thread lists only a limited number of skills, so a
   profile carries the ones its role needs; do not ask for a skill that is not listed.
-- The always-on himmel rule is `.agents/rules/himmel-lane.md`. Read `AGENTS.md` for repository
-  policy; there is no `GEMINI.md`.
+- The always-on himmel rule is `GEMINI.md`. Read `AGENTS.md` for shared repository policy if absent from startup context.
 
 ## Video for a web page (Higgsfield)
+
+For model-specific Higgsfield prompt syntax (Seedance, Kling, MAGI-2, HappyWan/Wan, Cinema Studio/Soul,
+Nano Banana, Veo, Grok, FLUX, Seedream), read the `higgsfield-prompting` skill before generating.
 
 Linux Chromium cannot decode HEVC. A Higgsfield `seedance_2_5` clip is HEVC, so a `<video>` tag
 that points at it shows only its poster image.

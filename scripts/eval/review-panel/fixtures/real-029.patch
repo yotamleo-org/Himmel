@@ -120,13 +120,13 @@ index 2635f0fc2..fa15ba534 100755
 +cat "$STUB/okcap.line"
 +EOF
 +    export CHIEF_WAIT_TICK="$STUB/okcap-tick.sh" HOUSEKEEPING_DIGEST_SECS=30
-+    printf '# disposition HIMMEL-16 classification BLOCKED: needs slicing\n' > "$STUB/dispositions"
++    printf '# disposition ACME-16 classification BLOCKED: needs slicing\n' > "$STUB/dispositions"
 +    I="$(new_inbox poolhk)"
 +    timeout 8 bash "$WAIT" "$I" --doc "$WORK/digest-chief.md" --workers N1.md > "$WORK/poolhk1.out" 2>/dev/null; digest_rc=$?
 +    check '(8197) the first sight of an unresolved pool wakes at once' '0:1' "$digest_rc:$(grep -c '^WAKE pool-unresolved' "$WORK/poolhk1.out")"
 +    timeout 6 bash "$WAIT" "$I" --doc "$WORK/digest-chief.md" --workers N1.md > "$WORK/poolhk2.out" 2>/dev/null; digest_rc=$?
 +    check '(8197) an unchanged unresolved pool does not wake again, it joins the digest' '124:0:1' "$digest_rc:$(grep -c '^WAKE ' "$WORK/poolhk2.out"):$(grep -c '^pool-unresolved ' "$I.wait.housekeeping")"
-+    printf '# disposition HIMMEL-16 classification BLOCKED: needs slicing\n# disposition HIMMEL-17 classification BLOCKED: needs slicing\n' > "$STUB/dispositions"
++    printf '# disposition ACME-16 classification BLOCKED: needs slicing\n# disposition ACME-17 classification BLOCKED: needs slicing\n' > "$STUB/dispositions"
 +    timeout 8 bash "$WAIT" "$I" --doc "$WORK/digest-chief.md" --workers N1.md > "$WORK/poolhk3.out" 2>/dev/null; digest_rc=$?
 +    check '(8197) a changed unresolved set wakes at once' '0:1' "$digest_rc:$(grep -c '^WAKE pool-unresolved' "$WORK/poolhk3.out")"
 +    printf '%s\n' "$(( $(date +%s) - 31 ))" > "$I.wait.housekeeping.since"
@@ -154,8 +154,8 @@ index 2635f0fc2..fa15ba534 100755
  )
  if ! housekeeping_cases; then fails=$((fails + 1)); fi
 @@ -306,7 +345,7 @@ check '(replay) undispositioned tickets wake pool-unresolved' 1 "$(grep -c '^WAK
- check '(replay) BLOCKED keys are named by class' 1 "$(grep -c '^# pool-unresolved classification HIMMEL-16 ' "$WORK/replay1.out")"
- check '(replay) listed but undispatched keys remain unresolved' 1 "$(grep -c '^# pool-unresolved listed HIMMEL-35 ' "$WORK/replay1.out")"
+ check '(replay) BLOCKED keys are named by class' 1 "$(grep -c '^# pool-unresolved classification ACME-16 ' "$WORK/replay1.out")"
+ check '(replay) listed but undispatched keys remain unresolved' 1 "$(grep -c '^# pool-unresolved listed ACME-35 ' "$WORK/replay1.out")"
  arm "$I" "$WORK/replay2.out" 4
 -check '(replay) unresolved keys re-wake unchanged on the bounded cadence' 1 "$(grep -c '^WAKE pool-unresolved' "$WORK/replay2.out")"
 +check '(replay) an unchanged unresolved set joins the digest on the bounded cadence, no wake (8197)' 0:1 "$(grep -c '^WAKE ' "$WORK/replay2.out"):$(grep -c '^pool-unresolved ' "$I.wait.housekeeping")"

@@ -1,0 +1,12 @@
+{
+  "primary_evidence": ["stage1-run6 raw accept logs", "exact historical base and reference fix commit", "mine-tasks.py run_hidden and run.sh", "test-mine-tasks.sh"],
+  "methods": [
+    {"action":"Replay the same hidden suite on historical base and real reference","inputs":["exact historical base and reference fix commit","stage1-run6 raw accept logs"],"outputs":["paired hidden test logs","base and reference exit status"]},
+    {"action":"Capture bounded stdout, stderr and child exit status instead of discarding output","inputs":["mine-tasks.py run_hidden and run.sh"],"outputs":["failed acceptance diagnostics"]},
+    {"action":"Compare system and disk temporary roots","inputs":["exact historical base and reference fix commit","mine-tasks.py run_hidden and run.sh"],"outputs":["observed temp root difference","evidence-based recommendation"],"experiment":{"changed":"temporary root only","held_constant":"same commit, hidden test, inputs and environment apart from TMPDIR","decision":"Recommend the root that produces correct reference acceptance with recorded evidence"}},
+    {"action":"Verify invalid reference acceptance refuses the sweep before inference","inputs":["mine-tasks.py run_hidden and run.sh","test-mine-tasks.sh"],"outputs":["invalid reference zero-call log"]}
+  ],
+  "proof": {"base":"fail","reference":"pass","invalid_reference":"refuse-before-paid","evidence":["paired hidden test logs","invalid reference zero-call log"]},
+  "goal": "Diagnose why all 11 completed tasks failed using the original accept logs and exact historical base and reference fix; prevent another vacuous evaluation.",
+  "scope": {"new_model_comparison":false,"paid_before_green":false}
+}

@@ -42,7 +42,6 @@ const out = (s) => process.stdout.write(s + "\n");
 const err = (s) => process.stderr.write(s + "\n");
 function die(code, msg) { err(`${SELF}: ${msg}`); process.exit(code); }
 
-// ── args ─────────────────────────────────────────────────────────────────────
 const USAGE = "usage: synthesize-stubs.mjs <vault> [--dry-run|--apply|--revert <ledger>]";
 
 function valueOf(argv, i, flag) {
@@ -83,7 +82,6 @@ function digestPathFor(vault) {
   return path.join(vault, ".synthesize-stubs.telegram-digest.json");
 }
 
-// ── clip scan (flat _evidence/, excludes _rejected/) ─────────────────────────
 function clipIdOf(rel) {
   return rel.replace(/^Clippings\//, "").replace(/\.md$/, "");
 }
@@ -93,7 +91,7 @@ function scanEvidence(vault) {
   if (!fs.existsSync(dir)) return [];
   const clips = [];
   for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (!ent.isFile() || !ent.name.endsWith(".md")) continue; // dirs (e.g. _rejected/) skipped
+    if (!ent.isFile() || !ent.name.endsWith(".md")) continue;
     const abs = path.join(dir, ent.name);
     const content = fs.readFileSync(abs, "utf8");
     const { lines, bounds } = parse(content);
@@ -119,14 +117,9 @@ function scanEvidence(vault) {
   return clips;
 }
 
-// Bounded fuzzy matcher: scan existing subjects in
-// 30-Resources/{Concepts,Tech} + 60-Maps/*-MOC and match by NORMALISED name
-// (case/punct-insensitive, `-MOC` suffix stripped) OR a declared `aliases:`
-// entry. Bounded — exact normalised equality + operator aliases, never an
-// open-ended similarity guess. A match means DENSIFY; no match means CREATE.
 function buildSubjectIndex(vault) {
   const folders = ["30-Resources/Concepts", "30-Resources/Tech", "60-Maps"];
-  const byKey = new Map(); // normalised key -> { path }
+  const byKey = new Map();
   const byExactFileName = new Map();
   for (const folder of folders) {
     const dir = path.join(vault, folder);
@@ -135,7 +128,6 @@ function buildSubjectIndex(vault) {
       if (!ent.isFile() || !ent.name.endsWith(".md")) continue;
       const rel = `${folder}/${ent.name}`;
       let base = ent.name.replace(/\.md$/, "");
-      // 60-Maps MOC pages: drop the -MOC suffix so "Context-Windows-MOC" -> "Context Windows".
       if (folder === "60-Maps") base = base.replace(/-?MOC$/i, "");
       if (!byExactFileName.has(base)) byExactFileName.set(base, { path: rel });
       const keys = new Set([subjectKey(base)]);
@@ -154,10 +146,9 @@ function buildSubjectIndex(vault) {
 
 function fuzzyMatcher(vault) {
   const { byKey, byExactFileName } = buildSubjectIndex(vault);
-  return (subjectName /*, target */) => byKey.get(subjectKey(subjectName)) || byExactFileName.get(subjectName) || null;
+  return (subjectName ) => byKey.get(subjectKey(subjectName)) || byExactFileName.get(subjectName) || null;
 }
 
-// ── stub page rendering ──────────────────────────────────────────────────────
 function today() { return new Date().toISOString().slice(0, 10); }
 
 function renderStub(subjectName, target, contributors) {
@@ -207,11 +198,6 @@ function renderStub(subjectName, target, contributors) {
   return fm.join("\n") + "\n" + body.join("\n");
 }
 
-// Append the FRESH contributors (those not already wikilinked) to an existing
-// subject's `## Evidence` section — inside the section (before the next `## `
-// heading), or a new `## Evidence` section at EOF if none exists. Returns
-// { newContent, appended, fresh } or null when there is nothing new to add.
-// `appended` is the exact literal block written, so revert removes it verbatim.
 function densifyContent(content, contributors) {
   const fresh = contributors.filter((c) => !content.includes(`[[Clippings/${c.id}]]`));
   if (!fresh.length) return null;
@@ -226,7 +212,6 @@ function densifyContent(content, contributors) {
     const appended = `${sep}${eol}## Evidence${eol}${eol}${bullets}`;
     return { newContent: content + appended, appended, fresh };
   }
-  // Insert before the next `## ` heading after Evidence (keeps bullets in-section), else EOF.
   const afterEv = evIdx + "## Evidence".length;
   const nextRel = content.slice(afterEv).search(/\n## /);
   let insertPos = nextRel === -1 ? content.length : afterEv + nextRel + 1;
@@ -264,7 +249,6 @@ function yamlDouble(value) {
   return `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 }
 
-// ── apply ────────────────────────────────────────────────────────────────────
 function runApply(vault, ledgerPath, dryRun, limit) {
   const clips = scanEvidence(vault);
   const byRel = new Map(clips.map((c) => [c.rel, c]));
@@ -272,8 +256,6 @@ function runApply(vault, ledgerPath, dryRun, limit) {
 
   let created = 0, densified = 0, skipped = 0, unchanged = 0, pending = 0, refused = 0;
   const full = () => limit > 0 && created + densified >= limit;
-  // { subject, clipAbs } per contributor NEWLY stamped this run — fed to
-  // the telegram promotion digest (filtered to telegram-origin clips in main()).
   const promotions = [];
 
   for (const d of decisions) {
@@ -323,8 +305,6 @@ function runApply(vault, ledgerPath, dryRun, limit) {
         stamped,
       }) + "\n");
       out(`≈ ${subjectRel} — densified +${plan.fresh.length} evidence, concept '${d.conceptKey}'`);
-      // A github clip newly densified onto a Tech subject is also a
-      // promotion → claim its tail-skipped row (same event as the create path).
       if (d.target.kind === "tools") {
         const claimed = claimDeferredRows(vault, plan.fresh, `[[${subjectRel.replace(/\.md$/, "")}]]`, ledgerPath);
         if (claimed) out(`  ↳ claimed ${claimed} _deferred.md tail-skipped row(s) → ${subjectRel}`);
@@ -332,7 +312,6 @@ function runApply(vault, ledgerPath, dryRun, limit) {
       densified++;
       continue;
     }
-    // action === "create"
     const contributors = d.contributors.map((rel) => byRel.get(rel));
     const subjectRel = `${d.target.folder}/${d.subjectName}.md`;
     const subjectAbs = path.join(vault, d.target.folder, `${d.subjectName}.md`);
@@ -359,7 +338,6 @@ function runApply(vault, ledgerPath, dryRun, limit) {
       continue;
     }
 
-    // Stamp promoted_to on each contributor (skip if already stamped).
     const stamped = [];
     const createLink = `[[${d.target.folder}/${d.subjectName}]]`;
     const promotedValue = yamlDouble(createLink);
@@ -372,9 +350,6 @@ function runApply(vault, ledgerPath, dryRun, limit) {
       promotions.push({ subject: createLink, clipAbs: c.abs });
     }
 
-    // Append the ledger entry per-page (right after the page + stamps land), so
-    // a mid-run crash never leaves a created page without a ledger record —
-    // every page on disk is revertable.
     fs.appendFileSync(ledgerPath, JSON.stringify({
       ts: new Date().toISOString(),
       action: "stub-create",
@@ -388,8 +363,6 @@ function runApply(vault, ledgerPath, dryRun, limit) {
     out(`✓ ${subjectRel} — ${contributors.length} contributors, concept '${d.conceptKey}'`);
     created++;
 
-    // A github clip promoted to a Tech subject claims its tail-skipped
-    // _deferred.md backlog row (the one-hop crawl itself is /deepen-subject).
     if (d.target.kind === "tools") {
       const claimed = claimDeferredRows(vault, contributors, `[[${d.target.folder}/${d.subjectName}]]`, ledgerPath);
       if (claimed) out(`  ↳ claimed ${claimed} _deferred.md tail-skipped row(s) → ${subjectRel}`);
@@ -401,14 +374,6 @@ function runApply(vault, ledgerPath, dryRun, limit) {
   return promotions;
 }
 
-// Build the batched digest from THIS run's promotions and persist it to
-// <vault>/.synthesize-stubs.telegram-digest.json for the synthesize-stubs
-// runbook to send through the telegram bridge `reply` tool (ONE reply per
-// originating chat, the live send operator-gated per HARD GUARDRAIL #4). The
-// file is rewritten every apply: non-empty → the run's digest; empty (no
-// telegram-origin promotions, or a re-run that promoted nothing new) → removed,
-// so a stale digest is never re-sent. Suppressed entirely with
-// --no-telegram-digest (migration backfill).
 function emitTelegramDigest(vault, promotions, suppress) {
   const digestPath = digestPathFor(vault);
   const enriched = (promotions || []).map((p) => {
@@ -422,7 +387,7 @@ function emitTelegramDigest(vault, promotions, suppress) {
           telegram_chat_id: fmScalar(lines, bounds.close, "telegram_chat_id"),
         };
       }
-    } catch { /* unreadable clip → contributes nothing to the digest */ }
+    } catch { }
     return { subject: p.subject, clip };
   });
   const digest = buildPromotionDigest(enriched, { suppress });
@@ -431,12 +396,10 @@ function emitTelegramDigest(vault, promotions, suppress) {
     const total = digest.length;
     out(`${SELF}: telegram digest → ${total} repl${total === 1 ? "y" : "ies"} queued (${path.basename(digestPath)}); send via the bridge reply tool`);
   } else if (fs.existsSync(digestPath)) {
-    fs.rmSync(digestPath); // clear a stale digest so nothing is re-sent
+    fs.rmSync(digestPath);
   }
 }
 
-// Claim the open _deferred.md tail-skipped rows for each github
-// contributor, ledger each edit (reversible: oldLine/newLine recorded).
 function noteDeferredFileProblem(vault) {
   const problem = nonPlainFileLine(DEFERRED_REL, path.join(vault, "Clippings", "_deferred.md"));
   if (problem) noteOnce(problem);
@@ -470,12 +433,6 @@ function claimDeferredRows(vault, contributors, subjectLink, ledgerPath) {
   return count;
 }
 
-// ── revert (divergence-guarded) ──────────────────────────────────────────────
-// Undoes BOTH stub-create (delete the page) and densify (remove the appended
-// block) entries — newest-first, so a stub-create+later-densify on one page
-// reverts in the right order (densify restores the page to its stub bytes, then
-// the stub-create entry matches and deletes it). Any page whose hash diverged
-// from the recorded post-op hash is REFUSED — the operator touched it.
 function clearStamps(vault, stamped) {
   for (const rel of stamped || []) {
     const cAbs = path.join(vault, rel.split("/").join(path.sep));
@@ -495,9 +452,6 @@ function runRevert(vault, revertPath) {
   for (let i = entries.length - 1; i >= 0; i--) {
     const e = entries[i];
 
-    // deferred-claim: restore the original _deferred.md row by literal swap.
-    // No whole-file sha guard — _deferred.md is regenerated wholesale by
-    // /archive-clips, so we key on the exact claimed line still being present.
     if (e.action === "deferred-claim") {
       const fAbs = path.join(vault, e.file.split("/").join(path.sep));
       const problem = nonPlainFileLine(e.file, fAbs);
@@ -509,8 +463,6 @@ function runRevert(vault, revertPath) {
         gone++;
         continue;
       }
-      // Function replacement: oldLine is data — a literal `$` in a re-run hint
-      // must not be read as a `$&`/`$1` substitution pattern.
       fs.writeFileSync(fAbs, fc.replace(e.newLine, () => e.oldLine));
       out(`↩ ${e.file} — restored tail-skipped row for ${e.repo}`);
       reverted++;
@@ -530,7 +482,6 @@ function runRevert(vault, revertPath) {
       clearStamps(vault, e.stamped);
       out(`↩ ${e.subject} — stub reverted (page removed, ${(e.stamped || []).length} promoted_to cleared)`);
     } else {
-      // densify: remove the exact appended block (first literal occurrence).
       const restored = cur.replace(e.appended, "");
       fs.writeFileSync(abs, restored);
       clearStamps(vault, e.stamped);
@@ -541,7 +492,6 @@ function runRevert(vault, revertPath) {
   out(`${SELF}: ${reverted} reverted, ${refused} refused (diverged), ${gone} already-gone${notPlain ? `, ${notPlain} refused (not a plain file)` : ""}`);
 }
 
-// ── main ─────────────────────────────────────────────────────────────────────
 const a = parseArgs(process.argv.slice(2));
 if (!a.vault && a.mode !== "revert") die(2, USAGE);
 if (a.mode === "revert") {
@@ -554,7 +504,5 @@ if (a.mode === "revert") {
   }
   const dryRun = a.mode === "dry-run";
   const promotions = runApply(a.vault, ledgerPathFor(a.vault, a.ledger), dryRun, a.limit);
-  // Only a live --apply produces promotion feedback (a --dry-run stamps
-  // nothing). Suppress with --no-telegram-digest during migration backfill.
   if (!dryRun) emitTelegramDigest(a.vault, promotions, !a.telegramDigest);
 }

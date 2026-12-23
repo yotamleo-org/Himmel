@@ -21,6 +21,16 @@ function defaultBranchRef(dir) {
   return `origin/${name}`;
 }
 
+function localDefaultBranchRef(dir) {
+  const name = execFileSync(resolveBash(), ['-c', '. "$1" && default_branch "$2"', '_', GUARDRAILS_LIB, dir], QUIET).trim();
+  try {
+    execFileSync('git', ['-C', dir, 'rev-parse', '--verify', '--quiet', `refs/remotes/origin/${name}`], QUIET);
+  } catch (_e) {
+    throw new Error(`no local origin/${name} ref for ${dir}; the default branch was not read`);
+  }
+  return `origin/${name}`;
+}
+
 function worktrees(dir) {
   return execFileSync('git', ['-C', dir, 'worktree', 'list', '--porcelain', '-z'], QUIET)
     .split('\0')
@@ -28,7 +38,7 @@ function worktrees(dir) {
     .map((line) => line.slice('worktree '.length));
 }
 
-module.exports = { defaultBranchRef, worktrees };
+module.exports = { defaultBranchRef, localDefaultBranchRef, worktrees };
 
 if (require.main === module) {
   const [verb, dir] = process.argv.slice(2);

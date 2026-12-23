@@ -33,6 +33,7 @@ failed / reverted (used by --apply-digest and --flag-screen).
 import argparse
 import datetime
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -42,12 +43,11 @@ import sys
 import tempfile
 from pathlib import Path
 
-# every Instagram request spends the shared throttle budget.
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
 import ig_throttle  # noqa: E402
+import clip_queue  # noqa: E402
 
 if hasattr(sys.stdout, "reconfigure"):
-    # line_buffering: a caller that kills the run still sees every per-clip line.
     sys.stdout.reconfigure(encoding="utf-8", errors="replace", line_buffering=True)
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
@@ -56,11 +56,7 @@ RATE_LIMIT_S = 0 if os.environ.get("IG_MEDIA_NO_SLEEP") else 10
 DEFAULT_LIMIT = 10
 SLIDE_CAP = 20
 LONG_EDGE_MAX = 1600
-DEFAULT_WHISPER_MODEL = None  # None: transcribe.py picks the model for the device
-# an audio stream at or below this mean_volume (ffmpeg
-# volumedetect) is near-digital-silence - soundless in every way that
-# matters, so it takes the same screenshot fallback as a video
-# with no audio stream at all instead of a doomed transcription attempt.
+DEFAULT_WHISPER_MODEL = None
 SILENCE_DB_THRESHOLD = -60.0
 DOWNLOAD_TIMEOUT = 180
 MEDIA_MAX_BYTES = 500 * 1024 * 1024
@@ -70,23 +66,10 @@ SCRAPLING_HINT = (
     "install --require-hashes -r <plugin>/tools/requirements-scrapling.txt ; "
     "~/.himmel/scrapling-venv/bin/python -m patchright install chromium")
 FFMPEG_TIMEOUT = int(os.environ.get("IG_MEDIA_FFMPEG_TIMEOUT", "300"))
-# separate seam for the soundless-video frame-extract subprocess.
-# FFMPEG_TIMEOUT is GLOBAL - it also guards extract_wav, the audio probe, and
-# recompress_slide - so cranking it down (e.g. IG_MEDIA_FFMPEG_TIMEOUT=1 in Test
-# 42) to trace the frame-extract timeout races the faster probe/wav/recompress
-# calls under load and TimeoutExpired fires at the WRONG site (the probe times
-# out -> _has_audio_stream returns True -> the frame branch never runs -> the
-# frame-timeout trace never appears). FRAME_TIMEOUT defaults to FFMPEG_TIMEOUT
-# (behavior unchanged when unset) and seams ONLY soundless_video_frame's
-# frame-extract subprocess below; every other call site keeps FFMPEG_TIMEOUT.
 FRAME_TIMEOUT = int(os.environ.get("IG_MEDIA_FRAME_TIMEOUT", str(FFMPEG_TIMEOUT)))
 WHISPER_TIMEOUT = 1800
-# a wall-clock budget for the whole batch, so the run stops cleanly
-# and prints its summary inside the cadence agent's foreground window (its
-# command timeout is 540s). No clip starts once it is spent, and every
-# subprocess timeout is capped by what is left of it (see _t).
 DEFAULT_BUDGET_S = int(os.environ.get("IG_MEDIA_BUDGET_S", "420"))
-DEADLINE = None   # time.monotonic() deadline; None = unbounded
+DEADLINE = None
 
 
 def _t(timeout: float) -> float:
@@ -112,8 +95,6 @@ MEDIA_KEYS = ["media_enriched_at", "media_enrichment_status", "media_last_error"
               "ig_media_backend"]
 HARVEST_FLAG_KEYS = ["harvest_flag", "harvest_flag_detail"]
 
-
-# --- frontmatter (mirrors harvest-clip-body-batch.py) ----------------------
 def parse_frontmatter(text: str):
     if not text.startswith("---\n"):
         return None, "", text, False
@@ -147,6 +128,37 @@ def write_clip(path: Path, text: str, has_crlf: bool):
     """Write a clip, re-emitting CRLF when the original used it."""
     out = text.replace("\n", "\r\n") if has_crlf else text
     path.write_text(out, encoding="utf-8", newline="")
+
+
+
+def _visual_digest_lib():
+    spec = importlib.util.spec_from_file_location(
+        "visual_digest", Path(__file__).with_name("lib") / "visual-digest.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def emit_transcript_artifact(args, p, transcripts, source, method, expected=None):
+    try:
+        _visual_digest_lib().emit_transcripts(args.vault, p.stem, transcripts, source, method, expected)
+    except OSError as e:
+        print(f"~ transcript artifact not written for {p.name}: {e}", file=sys.stderr)
+
+
+def finish_enrichment(args, p, slug, videos, transcripts):
+    if not args.visual_digest:
+        return
+    try:
+        rep = _visual_digest_lib().finish_clip(p, slug, args.vault, [v for _, v in videos], bool(transcripts),
+                                               allow_fallback=args.digest_allow_fallback)
+        if rep and (rep.get("deferred") or rep.get("skipped")):
+            print(f"  visual digest deferred: {rep.get('error') or rep['skipped']}")
+        elif rep:
+            print(f"  visual digest: {rep['provider']}:{rep['model']} {rep['seconds']}s "
+                  f"({rep['frames']} frames, {rep['images_sent']} images)")
+    except Exception as e:
+        print(f"~ visual digest failed for {p.name}: {e}", file=sys.stderr)
 
 
 def clip_slug(path: Path) -> str:
@@ -377,6 +389,7 @@ def run_repair_summaries(args) -> int:
         if not args.apply:
             print(f"PLAN {rel} -- would rewrite the url-only summary from the {kind} [dry-run]")
         elif refresh_url_only_summary(p):
+            clip_queue.queue_note(p)
             print(f"FIX {rel} -- url-only summary rewritten from the {kind}")
             done += 1
         else:
@@ -388,8 +401,6 @@ def run_repair_summaries(args) -> int:
         print("  (DRY-RUN - no files modified; pass --apply to rewrite)")
     return 0
 
-
-# --- cache + preflight + download -----------------------------------------------
 def _emit_stderr_tail(label: str, stderr: str):
     """Emit a one-line, truncated (~200 char) tail of a failed subprocess'
     stderr to sys.stderr so a silent tool failure (bad ffmpeg args) is diagnosable instead of collapsing to a bare taxonomy token."""
@@ -399,7 +410,6 @@ def _emit_stderr_tail(label: str, stderr: str):
 
 
 def _home() -> Path:
-    # Use HOME env var if set (for tests); fallback to Path.home()
     home = os.environ.get("HOME")
     return Path(home) if home else Path.home()
 
@@ -496,9 +506,9 @@ def download_media_scrapling(ig: dict, py: str):
         out = {"status": "error", "detail": "unparseable helper output"}
     status = out.get("status")
     if status in ("ok", "removed", "no_media"):
-        ig_throttle.record(ok=True)                       # Instagram answered
+        ig_throttle.record(ok=True)
     else:
-        ig_throttle.record(ok=False, text=status or "")   # login wall / error
+        ig_throttle.record(ok=False, text=status or "")
     if status != "ok":
         if proc.returncode == 3:
             return None, "scrapling_missing", None
@@ -568,24 +578,17 @@ def write_markers(path: Path, text: str, fm_raw: str, body: str, has_crlf: bool,
         markers["ig_media_backend"] = backend
     new_fm_raw = upsert_media_markers(fm_raw, markers)
     if permanent:
-        # A permanent failure (removed/404) will never enrich; release the clip
-        # so it can park as caption-only evidence instead of stranding in the
-        # inbox. A retryable failure KEEPS the flag so the clip is retried.
         new_fm_raw = drop_ig_media_pending(new_fm_raw)
     new_text = f"---\n{new_fm_raw}\n---\n{body}"
     write_clip(path, new_text, has_crlf)
-    # Verify: body byte-identical to the pre-write body; frontmatter parses and
-    # carries every key we just wrote. Revert on any mismatch.
     disk_text, _ = read_clip(path)
     disk_fm, _, disk_body, disk_present = parse_frontmatter(disk_text)
     if not (disk_present and disk_body == body
             and all(k in disk_fm for k in markers)):
-        write_clip(path, text, has_crlf)   # revert outside-region drift
+        write_clip(path, text, has_crlf)
         return False
     return True
 
-
-# --- reel transcript (ffmpeg WAV + faster-whisper via uv) -------------------
 def extract_wav(video: Path, wav: Path) -> bool:
     """Transcode video -> mono 16kHz WAV. The WAV lives in a caller-owned temp
     dir; the video NEVER enters the vault. Resolve ffmpeg via shutil.which so a
@@ -668,7 +671,7 @@ def _probe_audio(video: Path):
     if p.returncode != 0:
         if "matches no streams" in stderr:
             return False, None
-        _emit_stderr_tail("ffmpeg(probe)", stderr)   # inconclusive - trace it
+        _emit_stderr_tail("ffmpeg(probe)", stderr)
         return True, None
     m = re.search(r"mean_volume:\s*(-?\d+(?:\.\d+)?)\s*dB", stderr)
     return True, (float(m.group(1)) if m else None)
@@ -721,7 +724,7 @@ def transcribe_videos(videos, model):
     failed = []
     for idx, video in videos:
         with tempfile.TemporaryDirectory() as td:
-            wav = Path(td) / "audio.wav"          # temp; never enters the vault
+            wav = Path(td) / "audio.wav"
             if not extract_wav(video, wav):
                 failed.append(idx)
                 continue
@@ -734,8 +737,6 @@ def transcribe_videos(videos, model):
                 failed.append(idx)
     return out, no_speech, failed
 
-
-# --- carousel slides (ffmpeg recompress -> vault _media/ copy) --------------
 def recompress_slide(src: Path, dst: Path) -> bool:
     """Recompress one carousel image to a <=LONG_EDGE_MAX-px long-edge JPEG at
     ~q80. The min() scale filter naturally skips enlarging an already-smaller
@@ -787,8 +788,6 @@ def render_slides(images, slug, vault):
         embeds.append(f"![[Clippings/_media/{slug}/slide-{out_n:02d}.jpg]]")
     return embeds, failed
 
-
-# --- ## Crawled content render + scoped-G-3 upsert --------------------------
 def render_crawled(transcripts, slide_embeds, caption):
     """Build a full ## Crawled content section body: an optional caption, one
     ### Transcript block per transcribed video (labeled by slide index when
@@ -798,11 +797,7 @@ def render_crawled(transcripts, slide_embeds, caption):
     if caption:
         lines += [caption, ""]
     for t in transcripts:
-        # Mixed carousels label each video block by its slide index.
         if slide_embeds:
-            # This full-carousel label is intentionally decoupled
-            # from render_slides' compact slide-XX filenames; unified numbering
-            # is deferred.
             lines += ["### Transcript", f"**Slide {t['index']} (video):**",
                       t["text"], ""]
         else:
@@ -927,12 +922,10 @@ def write_crawled(path: Path, text: str, fm_raw: str, body: str, section: str,
           and all(k in disk_fm for k in markers)
           and _strip_crawled(body) == _strip_crawled(disk_body))
     if not ok:
-        write_clip(path, text, has_crlf)   # revert outside-region drift
+        write_clip(path, text, has_crlf)
         return False
     return True
 
-
-# --- discovery / selection -------------------------------------------------
 def find_clips(vault: Path, include_evidence: bool):
     root = vault / "Clippings"
     if not root.is_dir():
@@ -940,12 +933,13 @@ def find_clips(vault: Path, include_evidence: bool):
     out = []
     for p in sorted(root.rglob("*.md")):
         parts = p.parts
-        if "_synthesis" in parts or "_done" in parts or p.name == "_deferred.md":
+        if "_synthesis" in parts or "_done" in parts or p.name == "_deferred.md" \
+                or p.name.endswith(".transcript.md"):
             continue
         if "_evidence" in parts:
             if not include_evidence:
                 continue
-            if "_rejected" in parts:      # never touch rejected evidence
+            if "_rejected" in parts:
                 continue
         out.append(p)
     return out
@@ -958,16 +952,9 @@ def is_selected(fm: dict, fm_raw: str, body: str):
         return None
     if already_media_enriched(fm_raw):
         return None
-    # A PARTIAL clip now has a ### Slides body (so _ig_body_thin reads rich) but
-    # is NOT fully enriched (no media_enriched_at); it must stay selectable so
-    # the withheld media is retried.
     media_status = fm.get("media_enrichment_status", "").strip().strip('"')
     if media_status == "partial":
         return ig
-    # The harvest layer parks clips with ig_media_pending: true; this rung
-    # drains them. A pending clip must never be unselectable, even when its
-    # body already reads rich (### Transcript present) and caption enrichment
-    # succeeded - it is still gated on IG source + no media_enriched_at above.
     pending = fm.get("ig_media_pending", "").strip().strip('"') == "true"
     if pending:
         return ig
@@ -984,6 +971,10 @@ def parse_args(argv):
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--include-evidence", action="store_true")
     ap.add_argument("--whisper-model", default=DEFAULT_WHISPER_MODEL)
+    ap.add_argument("--digest-allow-fallback", action="store_true",
+                    help="with --visual-digest, interactive runs only: Claude/Codex when local vision fails")
+    ap.add_argument("--visual-digest", action="store_true",
+                    help="after a clip is written: stage state, one vision call, ### Visual Digest")
     ap.add_argument("--apply-digest", type=Path, default=None, metavar="CLIP")
     ap.add_argument("--digest-file", type=Path, default=None, metavar="FILE")
     ap.add_argument("--flag-screen", type=Path, default=None, metavar="CLIP")
@@ -1023,7 +1014,7 @@ def enrich_batch(args, selected, matched_total, remaining):
     partial = 0
     failed = 0
     unstarted = 0
-    for n, (p, ig) in enumerate(selected):
+    for n, (p, ig) in enumerate(clip_queue.tracking(selected, lambda c: c[0])):
         relpath = p.relative_to(args.vault).as_posix()
         if DEADLINE is not None and time.monotonic() >= DEADLINE:
             unstarted = len(selected) - n
@@ -1031,22 +1022,17 @@ def enrich_batch(args, selected, matched_total, remaining):
                   f"{unstarted} clip(s) not started stay pending")
             break
         try:
-            # Rate limit before each download
             if RATE_LIMIT_S > 0:
                 time.sleep(RATE_LIMIT_S)
-            # Download media
             files, error, caption, backend = fetch_media(ig, scrapling)
             if error and error.startswith("throttled:"):
-                # budget spent or cooldown - the clip is NOT failed,
-                # it stays pending for the next run once the throttle lifts.
                 print(f"~ {relpath}: instagram throttle ({error.split(':', 1)[1]}) - "
                       f"stopping the batch; clips stay pending")
                 break
             if error:
                 text, has_crlf = read_clip(p)
                 fm, fm_raw, body, present = parse_frontmatter(text)
-                permanent = error == "removed"      # 404/removed is permanent
-                # A Scrapling miss is deferred (stays pending), naming the backend.
+                permanent = error == "removed"
                 status = "deferred" if error.startswith("scrapling:") else "failed"
                 if write_markers(p, text, fm_raw, body, has_crlf,
                                  status=status, error=error, permanent=permanent,
@@ -1057,8 +1043,6 @@ def enrich_batch(args, selected, matched_total, remaining):
                           f"{relpath}", file=sys.stderr)
                 failed += 1
                 continue
-            # Split media in carousel order: images -> vault slides; videos (any
-            # position, incl. mixed carousels) -> whisper, labeled by slide index.
             images = classify(files)["images"]
             screenshot_image_positions = set()
             videos = [(i, f) for i, f in enumerate(files, start=1)
@@ -1067,11 +1051,6 @@ def enrich_batch(args, selected, matched_total, remaining):
             transcripts, no_speech_videos, videos_failed = (
                 transcribe_videos(videos, args.whisper_model) if videos
                 else ([], [], []))
-            # Soundless-video screenshot fallback (widened to
-            # near-silent audio): a video that never yielded a
-            # transcript - whether it errored out or whisper legitimately
-            # heard nothing - becomes a slide screenshot in carousel order
-            # when its audio is absent or effectively silent.
             unresolved = ([(idx, "no_speech") for idx in no_speech_videos]
                           + [(idx, "error") for idx in videos_failed])
             if unresolved:
@@ -1099,10 +1078,6 @@ def enrich_batch(args, selected, matched_total, remaining):
                         elif f.suffix.lower() in IMAGE_EXTS:
                             rebuilt_images.append(f)
                     images = rebuilt_images
-            # A no-speech video with audible (non-silent) audio is a
-            # PERMANENT, per-video outcome: it never counts
-            # against expected_videos, whether or not other media survived -
-            # a carousel whose slides survive lands ok despite it.
             expected_videos -= len(no_speech_videos)
             slug = clip_slug(p)
             expected_images = len(images[:SLIDE_CAP])
@@ -1114,10 +1089,6 @@ def enrich_batch(args, selected, matched_total, remaining):
             video_frame_slides = sum(
                 1 for pos in screenshot_image_positions
                 if pos <= SLIDE_CAP and pos not in recompress_failed)
-            # Outcome-line qualifiers: "(M video-frame)" counts
-            # screenshot slides that actually rendered; "(K capped)" discloses
-            # SLIDE_CAP-trimmed items (log-only - cap != failure, the clip's
-            # ok/partial status is untouched).
             capped_out = len(images) - expected_images
             quals = []
             if video_frame_slides:
@@ -1131,13 +1102,10 @@ def enrich_batch(args, selected, matched_total, remaining):
                 print(f"x {relpath}: no frontmatter")
                 failed += 1
                 continue
+            if transcripts:
+                emit_transcript_artifact(args, p, transcripts, fm.get("source", "").strip('"'),
+                                         f"faster-whisper:{args.whisper_model or 'default'}", expected_videos)
             if not transcripts and not slide_embeds:
-                # Nothing survived transcode/recompress. A no-speech video with
-                # no genuinely-failed video and no failed-but-recoverable image
-                # is a PERMANENT outcome: whisper heard nothing
-                # and never will, so release the clip the same way as "removed"
-                # instead of stranding it. Any genuine failure (transcode/
-                # whisper/recompress error) stays retryable.
                 permanent = (bool(no_speech_videos) and not videos_failed
                              and not recompress_failed)
                 error = "no_speech" if permanent else "no_media_content"
@@ -1149,8 +1117,6 @@ def enrich_batch(args, selected, matched_total, remaining):
                 print(f"x {relpath}: no transcript/slides")
                 failed += 1
                 continue
-            # Caption: Scrapling's, unless the body already carries it (an
-            # ig-embed caption); the caption comes from the Scrapling helper (or None).
             if caption and caption.strip()[:60] in body:
                 caption = None
             section = render_crawled(transcripts, slide_embeds, caption)
@@ -1168,6 +1134,7 @@ def enrich_batch(args, selected, matched_total, remaining):
                           f"{qual_suffix}, "
                           f"{len(transcripts)}/{expected_videos} transcripts; "
                           f"{descriptor})")
+                    finish_enrichment(args, p, slug, videos, transcripts)
                     note_summary_refresh(p, relpath)
                     partial += 1
                 else:
@@ -1178,13 +1145,14 @@ def enrich_batch(args, selected, matched_total, remaining):
                                backend=backend):
                 print(f"v {relpath}: {len(slide_embeds)} slides{qual_suffix} + "
                       f"{len(transcripts)} transcript [{backend}]")
+                finish_enrichment(args, p, slug, videos, transcripts)
                 note_summary_refresh(p, relpath)
                 enriched += 1
             else:
                 _cleanup_orphan_media(media_dir, slide_embeds,
                                       media_pre_existed, relpath)
                 failed += 1
-        except Exception as e:            # per-clip isolation: one bad clip
+        except Exception as e:
             print(f"FAIL {relpath}: unexpected: {e}", file=sys.stderr)
             failed += 1
             continue
@@ -1234,7 +1202,7 @@ def run_apply_digest(clip: Path, digest_file: Path) -> int:
               "<existing file>", file=sys.stderr)
         return 1
     text, has_crlf = read_clip(clip)
-    baseline = _sha(text)   # normalized-text baseline (CRLF contract)
+    baseline = _sha(text)
     fm, fm_raw, body, present = parse_frontmatter(text)
     if not present:
         print("ig-media-fetch --apply-digest: no frontmatter", file=sys.stderr)
@@ -1245,17 +1213,11 @@ def run_apply_digest(clip: Path, digest_file: Path) -> int:
               "marker; found %d" % body.count(marker), file=sys.stderr)
         return 1
     digest = digest_file.read_text(encoding="utf-8").strip()
-    # Untrusted digest text must never carry the control marker: neutralize any
-    # smuggled literal occurrence to an inert ASCII form so it can't be mistaken
-    # for the clip's own single control marker.
     digest = digest.replace(marker, "[slides-pending-digest]")
     h3 = "### Slide digest\n" + digest + "\n"
-    # Insert the H3 immediately before the pending marker, then strip the marker.
     idx = body.index(marker)
     new_body = body[:idx] + h3 + "\n" + body[idx + len(marker):]
     new_body = new_body.replace(marker, "", 1) if marker in new_body else new_body
-    # Scoped-G-3: removing our exactly-one added H3 block and re-inserting the
-    # marker must reproduce the baseline body byte-for-byte.
     reconstructed = new_body.replace(h3 + "\n", marker, 1)
     if reconstructed != body:
         print("ig-media-fetch --apply-digest: scoped-G-3 reconstruction "
@@ -1265,12 +1227,9 @@ def run_apply_digest(clip: Path, digest_file: Path) -> int:
     write_clip(clip, new_text, has_crlf)
     disk, _ = read_clip(clip)
     dfm, dfm_raw, dbody, dpresent = parse_frontmatter(disk)
-    # FM immutability invariant: post-write fm_raw hash == pre-write fm_raw
-    # hash (the digest only ever touches the body). No YAML-validate step:
-    # under `uv run` without --with pyyaml it would be a permanent no-op.
     ok = dpresent and dbody == new_body and _sha(dfm_raw) == _sha(fm_raw)
     if not ok:
-        write_clip(clip, text, has_crlf)   # revert
+        write_clip(clip, text, has_crlf)
         if _sha(read_clip(clip)[0]) != baseline:
             print("ig-media-fetch --apply-digest: REVERT FAILED", file=sys.stderr)
         print("ig-media-fetch --apply-digest: post-write verify failed; "
@@ -1310,7 +1269,7 @@ def run_flag_screen(clip: Path, detail: str) -> int:
           and disk_fm.get("harvest_flag") == "injection-suspect"
           and disk_fm.get("harvest_flag_detail") == detail)
     if not ok:
-        write_clip(clip, text, has_crlf)   # revert outside-region drift
+        write_clip(clip, text, has_crlf)
         print("ig-media-fetch --flag-screen: post-write verify failed; "
               "reverted", file=sys.stderr)
         return 3
@@ -1322,9 +1281,9 @@ def run_flag_screen(clip: Path, detail: str) -> int:
 def main():
     args = parse_args(sys.argv[1:])
     if args.apply_digest is not None:
-        sys.exit(run_apply_digest(args.apply_digest, args.digest_file))   # Task 5
+        sys.exit(run_apply_digest(args.apply_digest, args.digest_file))
     if args.flag_screen is not None:
-        sys.exit(run_flag_screen(args.flag_screen, args.detail))   # Step 5 re-screen
+        sys.exit(run_flag_screen(args.flag_screen, args.detail))
     if args.vault is None or not args.vault.is_dir():
         print("ig-media-fetch: vault path required (or not a dir)", file=sys.stderr)
         sys.exit(1)
@@ -1360,14 +1319,11 @@ def main():
         sys.exit(0)
 
     if not selected:
-        # No-op run (no Clippings/ dir, or zero selectable clips): report the
-        # standard summary and exit 0 WITHOUT preflight - a run with nothing to
-        # do must not fail on missing ffmpeg/Scrapling.
         print(f"\nig-media-fetch: {len(selected)} selected, 0 enriched, "
               f"0 partial, 0 failed")
         sys.exit(0)
 
-    enrich_batch(args, selected, matched_total, remaining)   # Task 2+
+    enrich_batch(args, selected, matched_total, remaining)
 
 
 if __name__ == "__main__":

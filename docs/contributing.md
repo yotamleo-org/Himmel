@@ -13,13 +13,13 @@ conventions below keep that working at any team size.
 2. **Create a worktree per ticket / unit of work:**
 
    ```bash
-   bash scripts/worktree.sh feat/himmel-<N>-<slug>
+   bash scripts/worktree.sh new feat/himmel-<N>-<slug>
    # or
    /worktree feat/himmel-<N>-<slug>   # in Claude Code
    ```
 
    Branch names must be `<type>/<slug>` where
-   `type ∈ feat|fix|chore|docs|refactor|test`. `scripts/worktree.sh`
+   `type ∈ feat|fix|chore|docs|refactor|test`. `scripts/_new-worktree.sh`
    enforces this.
 
 3. **Commit format:** conventional commits with a required ticket key in this repo.
@@ -34,10 +34,8 @@ conventions below keep that working at any team size.
    ```
 
    `scripts/hooks/check-commit-msg.sh` validates the format on `commit-msg`;
-   CI rechecks every PR commit. A ticket reference is required by default: set
-   `JIRA_PROJECT_KEY` in `~/.himmel/himmel.conf` for `PROJECT-123`, or `TICKET_ID_PATTERN` for
-   another tracker; with neither, the gate accepts himmel's own `#N`
-   enumeration (`#123`). `TICKET_ID_REQUIRED=0` opts out.
+   CI rechecks every PR commit. A ticket reference is required by default;
+   [how to set the pattern or opt out](setup/install.md#adapting-himmel-to-a-repo-that-is-not-himmel).
 
    The `Co-Authored-By: Claude` trailer is emitted by Claude Code itself, not
    by any himmel script. To turn it off, set the `attribution` key in your
@@ -64,11 +62,8 @@ conventions below keep that working at any team size.
    a file avoids heredoc / shell-substitution surprises).
 
 6. **Merges are squash-only**, after CI is green and review threads are
-   resolved. Repo settings forbid merge-commits.
-
-   ```bash
-   gh pr merge <N> --squash --delete-branch
-   ```
+   resolved. Repo settings forbid merge-commits. The merge gates are listed in
+   [the daily loop](daily-loop.md#8-merge).
 
 ## Pre-commit / pre-push gates
 
@@ -85,8 +80,15 @@ of truth. Highlights:
 - **Platforms-tested:** shell / script changes must include a
   `Platforms tested: <platforms>` line in the body of a non-merge commit on
   the branch (a PR-description line counts at no gate).
+- **Fast-local record:** the pre-push gate reads the record that
+  `impacted-suites.sh --fast-local` writes for your head and warns when it is
+  missing, stale or failing. Run the steps under
+  [Run the impacted tests before you push](#run-the-impacted-tests-before-you-push).
 - **PR mergeable + no force-push:** pre-push refuses pushes when the PR is
   CONFLICTING or when a force-push targets `main`.
+- **Session-start budgets:** `budgets` refuses a commit that grows what every session loads past its row in `limits/soft.tsv`.
+  If the growth is wanted, raise that row's limit in the same commit and write why in its reason column; the reviewer sees both.
+  `node scripts/ci/budgets.mjs measure` prints today's values; `limits/protected.tsv` lists every other limit and where it lives.
 
 ## Cross-platform conventions
 
@@ -120,7 +122,52 @@ bash scripts/handover/test-auto-commit.sh
 # etc.
 ```
 
+### Run the impacted tests before you push
+
+Commit your work first (the runs need a clean head), then run these from the
+repo root. CI runs everything again, so a local skip only moves the failure
+to a slower round trip.
+
+1. **List and run the fast suites** your change touches:
+
+   ```bash
+   bash scripts/cr/impacted-suites.sh --fast-local origin/main..HEAD
+   ```
+
+   It exits 0 with no confirmed red, 1 for a red suite, and 2 when it refuses
+   to run. It records each outcome for your head under the git common dir.
+2. **List every impacted suite** (the slower ones run in CI) with
+   `bash scripts/cr/impacted-suites.sh origin/main..HEAD`, then run as many of
+   them locally as you can. Keep a noisy run out of your terminal:
+
+   ```bash
+   bash scripts/quiet-run.sh suite -- bash scripts/<area>/test-<thing>.sh
+   ```
+
+   It prints one OK or ERR line and the log path.
+3. **Run JS and TS suites the way CI does:**
+   `bash scripts/cr/impacted-suites.sh --run <suite-path>` installs the
+   owning package's dependencies when they are missing, then runs the suite.
+   A fresh worktree has none, so a raw run there shows a false failure.
+4. **Separate your failures from the base's.** The record marks a suite
+   `pre-existing-base-fail` when it also fails on the merge-base, which
+   isolates baseline noise such as a macOS-only red. Only a standing `pass`
+   counts as your proof; name any other outcome in the PR.
+5. **Check the PR policy locally.** `pr-policy-gate` rejects a bad title or a
+   body that does not open with a real `## User summary`:
+
+   ```bash
+   bash scripts/lib/check-pr-title.sh "<your PR title>"
+   python3 -I scripts/lib/pr_user_summary.py <body-file>
+   ```
+
+For a docs change, also run `bash scripts/docs/test-docs-dropped-terms.sh`.
+
 After editing any file a team card reads (the role definitions and shared sources named in the `ROLES` list of `scripts/docs/gen-team-page.sh`), run `bash scripts/docs/gen-team-page.sh` to rebuild the Meet the team page; `scripts/docs/test-team-page.sh` fails until you do.
+
+### A proof that needs your setup
+
+A proof that needs an environment we do not have, such as a Mac, is run by the outside contributor who has it. If your pull request needs one, expect a comment on it asking you to run the proof, or an ask over the bot-to-bot bridge once it exists. A ticket waiting on that proof names you and the ask.
 
 ## Where to find things
 

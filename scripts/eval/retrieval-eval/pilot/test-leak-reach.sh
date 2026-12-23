@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# test-leak-reach.sh -- B6 of the RAG pilot: the P12 leak scan (local reads only, never a search),
-# collection-coverage and reachability boundaries, and the free G3 runner with its separate G0
-# record (free-checks.sh). Fixture data only; no session, no model, no network, nothing billed.
-#
+# test-leak-reach.sh -- B6 of the RAG pilot: the P12 leak scan, reach boundaries and the free G3 runner. Fixture data only; nothing billed.
 # Platform guard: Linux bash (the reach rows SKIP loudly without an unprivileged bwrap).
 set -uo pipefail
 

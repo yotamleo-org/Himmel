@@ -1,19 +1,22 @@
 // scripts/lanes/tests/fanout-plan.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { makeTmpDir } from '../../lib/test-tmpdir.mjs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { buildFanoutPlan } from '../fanout-plan.mjs';
 
 const REG = JSON.parse(readFileSync(new URL('../lanes.json', import.meta.url), 'utf8'));
-const CLAUDEX = REG.lanes.find((l) => l.id === 'claudex');
 
 const LIVE = [
   { id: 'haiku', label: 'Haiku', class: 'claude-tier' },
   { id: 'sonnet', label: 'Sonnet 5', class: 'claude-tier' },
   { id: 'opus', label: 'Opus 4.8', class: 'claude-tier' },
   { id: 'fable', label: 'Fable 5', class: 'claude-tier' },
-  { id: CLAUDEX.id, label: CLAUDEX.label, class: CLAUDEX.class, ...(CLAUDEX.dormant ? { dormant: CLAUDEX.dormant } : {}) },
-  { id: 'hermes-oneshot', label: 'hermes one-shot', class: 'impl', dormant: { reason: 'impl routes to native Claude subagents only (operator ruling 2026-08-19, HIMMEL-1967); opt in per-dispatch', optInEnv: 'HERMES_ONESHOT_LANE_OK' } },
+  { id: 'impl-fixture', label: 'fixture impl lane', class: 'impl' },
+  { id: 'hermes-oneshot', label: 'hermes one-shot', class: 'impl', dormant: { reason: 'impl routes to native Claude subagents only (operator ruling 2026-08-19); opt in per-dispatch', optInEnv: 'HERMES_ONESHOT_LANE_OK' } },
   { id: 'hermes-critics', label: 'hermes critics', class: 'critic' },
   { id: 'hypothetical-impl', label: 'hypothetical impl lane', class: 'impl' },
 ];
@@ -54,12 +57,25 @@ test('destructive + judgement is allowed (the correct route)', () => {
   assert.equal(plan[0].lane, 'fable');
 });
 
-test('a judgement item with no authority the router can open is refused, not sent to Fable', () => {
-  const none = buildFanoutPlan([{ id: 'cleanup', type: 'judgement', destructive: true }], LIVE);
-  assert.deepEqual(none.plan, []);
-  assert.match(none.errors[0], /no-authority/);
-  const word = buildFanoutPlan([{ id: 'cleanup', type: 'judgement', authority: 'tier-line:because: i said so' }], LIVE);
-  assert.deepEqual(word.plan, []);
+test('judgement recommends H9 without authority and an off-route launch needs a reason', () => {
+  const item = { id: 'cleanup', type: 'judgement', destructive: true };
+  for (const authority of [undefined, 'tier-line:because: i said so', WHY]) {
+    const { plan, errors } = buildFanoutPlan([{ ...item, authority }], LIVE);
+    assert.deepEqual(errors, []);
+    assert.equal(plan[0].rule, 'H9');
+  }
+  const home = makeTmpDir('fanout-reason-');
+  const ledger = join(home, 'ledger');
+  const env = { ...process.env, HOME: home, HIMMEL_ROUTE_LEDGER: ledger, HIMMEL_PROVIDER_HEALTH: join(home, 'health'),
+    CLAUDE_USAGE_CACHE: join(home, 'claude'), CODEX_USAGE_CACHE: join(home, 'codex') };
+  writeFileSync(ledger, '{"event":"refusal","refusal":"mismatch"}\n');
+  const route = fileURLToPath(new URL('../route.mjs', import.meta.url));
+  const launch = (...extra) => spawnSync(process.execPath, [route, 'verify', '--helper', '--route-line', 'ROUTE: hard-call',
+    '--model', 'opus', '--effort', 'high', ...extra], { encoding: 'utf8', env });
+  assert.equal(JSON.parse(launch().stdout).no_reason, true);
+  assert.equal(JSON.parse(launch('--reason=' + WHY).stdout).deviation.reason, WHY);
+  assert.deepEqual(readFileSync(ledger, 'utf8').trim().split('\n').map((s) => JSON.parse(s)).map((r) => r.refusal ?? r.event),
+    ['mismatch', 'no-reason', 'deviation']);
 });
 
 test('the fan-out plan names the router rule per item', () => {
@@ -74,7 +90,7 @@ test('the fan-out plan names the router rule per item', () => {
   const { plan, errors } = buildFanoutPlan(items, LIVE);
   assert.deepEqual(errors, []);
   assert.deepEqual(plan.map((p) => p.rule), ['H9', 'H5', 'H3', 'H1', 'W2', 'H2']);
-  assert.deepEqual(plan.map((p) => p.effort), ['high', 'high', 'medium', 'medium', 'high', 'medium'], 'an item with no effort takes the router effort');
+  assert.deepEqual(plan.map((p) => p.effort), ['high', 'medium', 'medium', 'medium', 'medium', 'medium'], 'an item with no effort takes the router effort');
   assert.equal(buildFanoutPlan([{ id: 'G', type: 'research', effort: 'low' }], LIVE).plan[0].effort, 'low', 'a stated effort is kept');
 });
 
@@ -99,7 +115,7 @@ test('implementation lane must be class "claude-tier", not e.g. a critic lane', 
     LIVE,
   );
   assert.deepEqual(plan, []);
-  assert.match(errors[0], /only routes to claude-tier lanes/);
+  assert.match(errors[0], /add a `reason`/);
 });
 
 test('an impl-class lane is refused for implementation work even when NOT dormant', () => {
@@ -108,7 +124,7 @@ test('an impl-class lane is refused for implementation work even when NOT dorman
     LIVE,
   );
   assert.deepEqual(plan, []);
-  assert.match(errors[0], /only routes to claude-tier lanes/);
+  assert.match(errors[0], /add a `reason`/);
 });
 
 test('a dormant lane is refused even though it is present in the live roster', () => {
@@ -120,19 +136,41 @@ test('a dormant lane is refused even though it is present in the live roster', (
   assert.match(errors[0], /is dormant/);
 });
 
-test('the live claudex lane is refused as an impl-class lane, not as a dormant one', () => {
+test('a live impl lane is refused as an impl-class lane, not as a dormant one', () => {
   const { plan, errors } = buildFanoutPlan(
-    [{ id: 'x', type: 'implementation', lane: 'claudex' }],
+    [{ id: 'x', type: 'implementation', lane: 'impl-fixture' }],
     LIVE,
   );
   assert.deepEqual(plan, []);
-  assert.match(errors[0], /only routes to claude-tier lanes/);
+  assert.match(errors[0], /add a `reason`/);
 });
 
-test('bulk item requesting further spawning is refused — Haiku does not spawn', () => {
+test('G8c: a bulk item that asks to spawn plans — Haiku is not a leaf', () => {
   const { plan, errors } = buildFanoutPlan([{ id: 'x', type: 'bulk', spawnsChildren: true }], LIVE);
-  assert.deepEqual(plan, []);
-  assert.match(errors[0], /does NOT spawn/);
+  assert.deepEqual(errors, []);
+  assert.equal(plan[0].lane, 'haiku');
+});
+
+test('G8c: a destructive implementation item needs a valid reason, and then carries it', () => {
+  const item = { id: 'x', type: 'implementation', destructive: true };
+  for (const reason of [undefined, 'because', 'x x x x x x']) {
+    assert.deepEqual(buildFanoutPlan([{ ...item, reason }], LIVE).plan, [], String(reason));
+  }
+  const { plan, errors } = buildFanoutPlan([{ ...item, reason: WHY }], LIVE);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(plan[0].deviation, { reason: WHY });
+});
+
+test('G8c: a lane off claude-tier needs a reason, and KEEP still applies to it', () => {
+  const lanes = [...LIVE, { id: 'codex-t3', label: 'Codex T3', class: 'impl' }];
+  const item = { id: 'x', type: 'implementation', lane: 'codex-t3' };
+  assert.match(buildFanoutPlan([item], lanes).errors[0], /add a `reason`/);
+  const ok = buildFanoutPlan([{ ...item, reason: WHY }], lanes, undefined, () => null);
+  assert.deepEqual(ok.errors, []);
+  assert.deepEqual(ok.plan[0].deviation, { reason: WHY });
+  const kept = buildFanoutPlan([{ ...item, reason: WHY }], lanes, undefined, () => ({ route: { refusal: 'bank-spent', next: 'the bank is spent' } }));
+  assert.deepEqual(kept.plan, []);
+  assert.match(kept.errors[0], /bank-spent.*does not lift/);
 });
 
 test('implementation item marked mechanical defaults to Haiku; unmarked stays Sonnet', () => {
@@ -147,13 +185,10 @@ test('implementation item marked mechanical defaults to Haiku; unmarked stays So
   assert.deepEqual(plan.map((p) => p.lane), ['haiku', 'sonnet']);
 });
 
-test('mechanical never overrides a caller-named lane, and Haiku mechanical items cannot spawn', () => {
+test('mechanical never overrides a caller-named lane', () => {
   const named = buildFanoutPlan([{ id: 'hard', type: 'implementation', mechanical: true, lane: 'opus' }], LIVE);
   assert.deepEqual(named.errors, []);
   assert.equal(named.plan[0].lane, 'opus');
-  const spawn = buildFanoutPlan([{ id: 'm', type: 'implementation', mechanical: true, spawnsChildren: true }], LIVE);
-  assert.deepEqual(spawn.plan, []);
-  assert.match(spawn.errors[0], /Haiku does NOT spawn/);
 });
 
 test('a caller-named implementation lane is recorded as an override of the routed lane', () => {

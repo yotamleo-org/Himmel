@@ -1,27 +1,7 @@
 #!/usr/bin/env bash
-# detect-duplicate-notes.sh -- himmel-side detection: flag a
-# re-mint of graphify person-note duplicates (twins, and curated-vs-importer
-# overlaps) so a future graphify-out/vault refresh doesn't silently regrow
-# the mess already deduplicated in the luna vault.
-#
-# WHAT IT FLAGS (report-only, never mutates anything):
-#   1. TWIN: two files directly under --graph-dir whose basenames are
-#      identical once case-folded and a leading "@" stripped (the shape
-#      graphify mints per surface-string variant: "@cyrilXBT.md" vs
-#      "cyrilxbt.md" vs "CyrilXBT.md").
-#   2. OVERLAP: a --graph-dir file whose normalized basename matches a
-#      --curated-dir file's normalized basename (a hand-curated person note
-#      graphify independently re-minted as an importer stub).
-# `_COMMUNITY_*` files are graphify's own community-summary notes, not
-# per-entity extractions -- excluded from both checks (never a "twin" of
-# anything by design).
-#
-# Usage:
-#   detect-duplicate-notes.sh --graph-dir <dir> [--curated-dir <dir>]
-#
-# Exit: 0 clean; 1 findings printed (report-only -- the caller decides
-# whether that's a lint failure or just an advisory; this script never
-# blocks or mutates on its own); 2 usage/arg error.
+# detect-duplicate-notes.sh -- report-only: flag graphify person-note twins (names equal once case-folded and "@" stripped) and curated-vs-importer overlaps.
+# Usage: detect-duplicate-notes.sh --graph-dir <dir> [--curated-dir <dir>]; `_COMMUNITY_*` files are excluded from both checks.
+# Exit: 0 clean; 1 findings printed (advisory, never mutates); 2 usage error.
 set -euo pipefail
 
 GRAPH_DIR="" CURATED_DIR=""
@@ -29,11 +9,6 @@ usage() { echo "usage: detect-duplicate-notes.sh --graph-dir <dir> [--curated-di
 while [ $# -gt 0 ]; do
   case "$1" in
     --graph-dir|--curated-dir)
-      # A value-taking flag with no following argument must still hit
-      # usage() (rc=2), not an undocumented rc=1 -- `shift 2` with only one
-      # positional argument left is itself a FAILING command under
-      # `set -e`, and bash aborts on that failure before usage() ever runs
-      # (codex-1 CR finding). Check the count first.
       [ $# -ge 2 ] || usage
       [ "$1" = "--graph-dir" ] && GRAPH_DIR="$2" || CURATED_DIR="$2"
       shift 2 ;;

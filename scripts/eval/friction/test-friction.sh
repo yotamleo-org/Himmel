@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2030,SC2031
 # scripts/eval/friction/test-friction.sh - suite for friction.py.
 # Fixture clock: --now 2026-10-08T00:00:00Z, 7-day window. The 2026-01-01 row is outside it.
 set -u
@@ -6,9 +7,11 @@ set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../.." && pwd)"
 FRICTION="${FRICTION_PY:-$HERE/friction.py}"
-FIX="$HERE/fixtures"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/friction-test.XXXXXX")" || { echo "test-friction: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
+source "$HERE/../lib/testlib-kp-stage.sh"
+FIX="$TMP/fixtures"
+kp_stage "$HERE/fixtures" "$FIX" HIMMEL || exit 1
 export HIMMEL_USER_REPORTS="$TMP/no-user-reports.jsonl"
 
 PASS=0; FAIL=0
@@ -21,7 +24,6 @@ python3 -I "$FRICTION" --repo "$REPO" --now 2026-10-08T00:00:00Z --days 7 \
   --projects "$FIX/proj" --docs "$FIX/docs" --json "$OUT" --md "$TMP/out.md" >/dev/null 2>"$TMP/err"
 eq "runs clean" "$?" "0"
 
-# field <python expr over the loaded json d>
 field() { python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); print(eval(sys.argv[2]))' "$OUT" "$1"; }
 
 eq "window: tx rows (old row excluded)" "$(field 'd["meta"]["tx_rows"]')" "3"
@@ -67,7 +69,6 @@ eq "every refusal in a retry chain gets a recovery time" \
 python3 -I "$FRICTION" --repo "$REPO" --now notatime --projects "$FIX/proj2" --docs "$FIX/docs" >/dev/null 2>&1
 eq "an invalid --now is rejected" "$?" "2"
 
-# One fixture refusal per sampled sub-class lands in its named class and verdict.
 OUT3="$TMP/out3.json"
 python3 -I "$FRICTION" --repo "$REPO" --now 2026-10-08T00:00:00Z --days 7 \
   --projects "$FIX/proj3" --docs "$FIX/docs" --json "$OUT3" --md "$TMP/out3.md" >/dev/null 2>&1
@@ -115,6 +116,38 @@ python3 -I "$FRICTION" --repo "$REPO" --now 2026-10-08T00:00:00Z --days 7 --proj
 eq "future-window tool calls: record run exits 0" "$?" "0"
 eq "ledger row: tool calls exclude results after --now across transcripts" \
   "$(python3 -I -c 'import json,sys; print(json.loads(open(sys.argv[1]).readline())["metrics"].get("tool_calls"))' "$L6")" "4"
+
+FCF="$TMP/fconf"; mkdir -p "$FCF/root-only" "$FCF/both" "$FCF/empty" "$FCF/home" "$FCF/owned-empty"
+printf 'HANDOVER_DIR=/srv/froot   # note\n' >"$FCF/root-only/himmel.conf"
+printf 'HANDOVER_DIR=/srv/froot   # note\nUSER_SLUG=fslug   # note\n' >"$FCF/both/himmel.conf"
+FPY="$(command -v python3)"
+fdocs() {
+  ( cd "$FCF" && unset HANDOVER_DIR USER_SLUG; [ -z "${F_ENV_ROOT:-}" ] || export HANDOVER_DIR="$F_ENV_ROOT"
+    export HOME="$FCF/home" HIMMEL_CONFIG_DIR="$1"
+    "$FPY" -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import friction; print(friction.default_docs())' "$HERE" 2>/dev/null )
+}
+eq "default_docs: conf root and conf slug" "$(fdocs "$FCF/both")" "/srv/froot/fslug/himmel"
+eq "default_docs: a conf root with no slug keeps the yotamleo default" "$(fdocs "$FCF/root-only")" "/srv/froot/yotamleo/himmel"
+eq "default_docs: an env root wins over the conf" "$(F_ENV_ROOT=/srv/fenv fdocs "$FCF/both")" "/srv/fenv/fslug/himmel"
+eq "default_docs: neither set gives the old default" "$(fdocs "$FCF/empty")" "$FCF/home/Documents/luna/handovers/yotamleo/himmel"
+OUT7="$TMP/out7.json"
+( cd "$FCF" && unset HANDOVER_DIR USER_SLUG; export HIMMEL_CONFIG_DIR="$FCF/both"
+  python3 -I "$FRICTION" --repo "$REPO" --now 2026-10-08T00:00:00Z --days 7 --projects "$FIX/proj" --docs "$FIX/docs" --json "$OUT7" --md "$TMP/out7.md" >/dev/null 2>&1 )
+eq "an explicit --docs wins over the conf" "$(python3 -I -c 'import json,sys; print(sum(r["doc_blocks"] for r in json.load(open(sys.argv[1]))["doc_classes"]))' "$OUT7")" "2"
+( cd "$FCF" && unset HANDOVER_DIR USER_SLUG; env PATH="$FCF/owned-empty" HOME="$FCF/home" HIMMEL_CONFIG_DIR="$FCF/both" "$FPY" -I -c '
+import sys
+sys.path.insert(0, sys.argv[1])
+import friction
+sys.stderr.write("--\n")
+friction.default_docs()' "$HERE" 2>"$TMP/imp.err" )
+eq "import: friction.py written under a PATH without bash writes nothing to stderr" "$(sed -n '/^--$/q;p' "$TMP/imp.err")" ""
+eq "import: only the default_docs() call writes the station_conf line" "$(sed -n '/^--$/,$p' "$TMP/imp.err" | grep -c '^station_conf: could not read')" "2"
+
+cls() { python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import friction; r = friction.classify(sys.argv[2]); print(r[1] if r else None)' "$HERE" "$1" 2>/dev/null; }
+for prefix in quiet-run-usage quiet-run; do
+  eq "missing-suite refusal under 'ERR $prefix:' is classified" \
+    "$(cls "ERR $prefix: label 'suite' requires a tracked test-*.sh (or an untracked regular one inside the worktree)")" "suite-label-untracked-path"
+done
 
 echo "friction: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

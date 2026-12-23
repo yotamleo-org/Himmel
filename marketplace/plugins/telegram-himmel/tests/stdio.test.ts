@@ -1,7 +1,6 @@
 /**
- * HIMMEL-4865: stdio contract of the telegram-himmel MCP server across the
- * SDK v1 -> v2 migration. Handwritten JSON-RPC client (no SDK object crosses a
- * major). The server runs as a non-owner session (no TELEGRAM_OWN_POLLER) with
+ * The telegram-himmel MCP server's stdio contract, through a handwritten JSON-RPC
+ * client (no SDK object crosses a major SDK version). The server runs as a non-owner session (no TELEGRAM_OWN_POLLER) with
  * a dummy token, an empty temp state dir and proxy env aimed at a closed port,
  * so nothing here can reach Telegram.
  */
@@ -12,8 +11,15 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import pkg from '../package.json'
+import plugin from '../.claude-plugin/plugin.json'
+import market from '../../../.claude-plugin/marketplace.json'
 
-const serverPath = join(import.meta.dir, '..', 'server.ts')
+const pluginDir = join(import.meta.dir, '..')
+
+test('plugin and marketplace manifests carry the same version', () => {
+  const entry = market.plugins.find(p => p.name === plugin.name) as { version?: string } | undefined
+  expect(entry?.version).toBe(plugin.version)
+})
 
 test('server pins stable SDK v2 without the v1 monolith', () => {
   expect(pkg.dependencies['@modelcontextprotocol/server' as keyof typeof pkg.dependencies]).toBe('2.4.0')
@@ -24,7 +30,7 @@ test('stdio initialize, tools/list, call errors, notifications and EOF shutdown'
   const state = mkdtempSync(join(tmpdir(), 'telegram-himmel-stdio-'))
   writeFileSync(join(state, 'access.json'), JSON.stringify({ dmPolicy: 'allowlist', allowFrom: ['4242'] }))
   const proxy = 'http://127.0.0.1:9'
-  const child = Bun.spawn([process.execPath, serverPath], {
+  const child = Bun.spawn([process.execPath, 'run', '--cwd', pluginDir, '--shell=bun', '--silent', 'start'], {
     stdin: 'pipe', stdout: 'pipe', stderr: 'pipe',
     env: {
       ...process.env,
@@ -36,8 +42,6 @@ test('stdio initialize, tools/list, call errors, notifications and EOF shutdown'
       NO_PROXY: '', no_proxy: '',
     },
   })
-  // stderr is drained from spawn so the permission_request send failure, which
-  // is logged asynchronously, can be awaited instead of raced against shutdown.
   let stderr = ''
   const stderrDone = (async () => {
     for await (const chunk of child.stderr.pipeThrough(new TextDecoderStream())) stderr += chunk
@@ -92,7 +96,6 @@ test('stdio initialize, tools/list, call errors, notifications and EOF shutdown'
     expect(listed.result.tools.map((t: { name: string }) => t.name)).toEqual([
       'reply', 'react', 'download_attachment', 'edit_message',
     ])
-    // SDK v1 1.32.1 baseline: names, descriptions and JSON schemas.
     expect(createHash('sha256').update(JSON.stringify(listed.result.tools)).digest('hex')).toBe(
       '6a3d20e44858d18e3c5434d9cf57d506180f8a7b9f19096810acda5ed67eb550',
     )
@@ -104,9 +107,6 @@ test('stdio initialize, tools/list, call errors, notifications and EOF shutdown'
     expect(bad.result.isError).toBe(true)
     expect(bad.result.content[0].text).toMatch(/^react failed: /)
 
-    // A permission_request from the client reaches its handler: the allowlisted
-    // DM send is attempted (through the dead proxy, so it fails) and logged on
-    // stderr. The server stays up.
     await send({
       method: 'notifications/claude/channel/permission_request',
       params: { request_id: 'abcde', tool_name: 'Bash', description: 'd', input_preview: 'p' },

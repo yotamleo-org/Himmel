@@ -6,6 +6,11 @@
 #   doc_ready_head <doc> <pr>                  newest `READY <pr> <40-hex> GREEN` head
 #   doc_pr <doc>                               the PR of the newest READY or MERGED bullet
 #   merged_commit_of <repo> <pr>               the one first-parent commit on origin/main ending (#<pr>)
+#   is_pr_subject <subject> <pr>               rc 0 when the subject ends "(#<pr>)"
+#   pr_merged_commit <repo> <pr>               GitHub's "<merge sha> <merged-at> <head oid>" when merged, nothing when not, rc 1 unreadable
+#   doc_merged_prs <repo> <doc>                one "<pr> <sha> <merged-at>" line per merged READY PR of the doc, rc 1 unreadable
+#   doc_repo <doc>                             the repo that holds the doc's worktree, or its bucket's registry repo
+# pr_merged_commit and doc_merged_prs are the only functions here that call gh (bounded, CLOSE_FACTS_GH).
 #   merged_proof <repo> <doc> <branch> <tip>   one cache row when M1 to M4 all hold
 #   no_work_proof <repo> <doc> <branch> <tip>  a 0-row branch cache when the branch holds nothing to lose
 #   write_branch_cache <repo> <branch> [<row>] a branch-scoped `worktree.sh --pr-cache` file
@@ -64,23 +69,120 @@ doc_pr() {
     grep -E '^- ([0-9:]+ )?(\*\*)?(READY|MERGED)' "$1" | grep -oE '(READY|MERGED)[ #-]+(PR[ #]+)?[0-9]+' | tail -n 1 | grep -oE '[0-9]+$' || true
 }
 
+is_pr_subject() {
+    case "$1" in
+        *"(#$2)") return 0 ;;
+    esac
+    return 1
+}
+
 merged_commit_of() {
-    local hits count
-    hits=$(cf_git "$1" log --first-parent -2000 --format='%H%x09%s' refs/remotes/origin/main 2>/dev/null \
-        | awk -F'\t' -v pat="(#$2)" 'length($2) >= length(pat) && substr($2, length($2) - length(pat) + 1) == pat { print $1 }') || return 0
-    [ -n "$hits" ] || return 0
-    count=$(printf '%s\n' "$hits" | wc -l | tr -d ' ')
-    if [ "$count" = "1" ]; then printf '%s\n' "$hits"; fi
+    local hits="" sha subj n=0
+    while IFS=$'\t' read -r sha subj; do
+        is_pr_subject "$subj" "$2" || continue
+        hits="$sha"
+        n=$((n + 1))
+    done < <(cf_git "$1" log --first-parent -2000 --format='%H%x09%s' refs/remotes/origin/main 2>/dev/null)
+    if [ "$n" = "1" ]; then printf '%s\n' "$hits"; fi
     return 0
 }
 
-# merged_proof <repo> <doc> <branch> <tip>: one `<nwo>\t<branch>\tmerged\t<tip>`
-# row when all four hold, else nothing:
-#   M1 the doc's PR n has exactly one (#n) commit S on origin/main
-#   M2 the branch tip is the doc's newest READY head H for n
-#   M3 S changes exactly the files the PR changed
-#   M4 merging H into S adds nothing (git merge-tree --write-tree S H is clean
-#      and its tree is S's tree); an old git without --write-tree fails closed
+cf_bounded() {
+    local bound="${CLOSE_FACTS_GH_TIMEOUT:-30}"
+    bound="${bound%s}"
+    [[ $bound =~ ^[0-9]+(\.[0-9]+)?$ ]] && [[ ! $bound =~ ^0+(\.0+)?$ ]] || bound=30
+    if [ -z "${CLOSE_FACTS_NO_TIMEOUT:-}" ] && command -v timeout >/dev/null 2>&1; then
+        timeout -k 5 "$bound" "$@"
+        return
+    fi
+    python3 -c 'import os, signal, subprocess, sys
+p = subprocess.Popen(sys.argv[2:], start_new_session=True)
+try:
+    sys.exit(p.wait(timeout=float(sys.argv[1])))
+except subprocess.TimeoutExpired:
+    os.killpg(p.pid, signal.SIGKILL)
+    sys.exit(124)' "$bound" "$@"
+}
+
+pr_merged_commit() {
+    local repo="$1" pr="$2" gh nwo json parsed state sha ts head
+    gh="${CLOSE_FACTS_GH:-${CLOSE_WRAPPED_WORKER_GH:-$_CF_HERE/../../lib/gh-read.sh}}"
+    [ -e "$gh" ] || gh=gh
+    nwo=$(origin_nwo "$repo") || return 1
+    json=$(GH_READ_QUIET=1 cf_bounded "$gh" pr view "$pr" --repo "$nwo" --json state,mergeCommit,mergedAt,headRefOid) || return 1
+    parsed=$(printf '%s' "$json" | jq -r '[.state, (.mergeCommit.oid // ""), (.mergedAt // ""), (.headRefOid // "")] | join("\u001f")') || return 1
+    IFS=$'\037' read -r state sha ts head <<< "$parsed"
+    case "$state" in
+        MERGED) [ -n "$sha" ] && [ -n "$ts" ] || return 1
+                printf '%s %s %s\n' "$sha" "$ts" "$head" ;;
+        OPEN|CLOSED) ;;
+        *) return 1 ;;
+    esac
+    return 0
+}
+
+doc_ready_prs() {
+    local line rest seen=" "
+    [ -f "$1" ] || return 0
+    while IFS= read -r line; do
+        rest=$(printf '%s\n' "$line" | sed -E 's/^- ([0-9]{1,2}:[0-9]{2} )?(\*\*)?//')
+        if [[ $rest =~ ^READY[[:space:]]+#?([0-9]+)[[:space:]]+([0-9a-f]{40})[[:space:]]+GREEN([^A-Za-z0-9_]|$) ]]; then
+            case "$seen" in *" ${BASH_REMATCH[1]} "*) continue ;; esac
+            seen="$seen${BASH_REMATCH[1]} "
+            printf '%s\n' "${BASH_REMATCH[1]}"
+        fi
+    done < <(grep -E '^- ([0-9]{1,2}:[0-9]{2} )?(\*\*)?READY' "$1")
+    return 0
+}
+
+doc_merged_prs() {
+    local repo="$1" pr res sha ts head
+    while IFS= read -r pr; do
+        res=$(pr_merged_commit "$repo" "$pr") || return 1
+        [ -n "$res" ] || continue
+        read -r sha ts head <<< "$res"
+        printf '%s %s %s\n' "$pr" "$sha" "$ts"
+    done < <(doc_ready_prs "$2")
+    return 0
+}
+
+doc_repo() {
+    local doc="$1" cand common above="" abs rel bucket reg path hroot
+    [ -f "$doc" ] || return 0
+    while IFS= read -r cand; do
+        [ -n "$cand" ] && [ -d "$cand" ] || continue
+        common=$(cf_git "$cand" rev-parse --path-format=absolute --git-common-dir) || continue
+        case "$common" in
+            */.git) printf '%s\n' "${common%/.git}"; return 0 ;;
+        esac
+    done < <({
+        sed -n '1,20s/^resume_cwd:[[:space:]]*//p' "$doc" | head -n 1
+        grep -oE "/[^\` ]*/\.claude/worktrees/[^\`) ]+" "$doc" | sed 's/[.,;:]*$//' | awk '!seen[$0]++'
+        grep -oE "/[^\` ]*/\.t3/worktrees/[^\`) ]+" "$doc" | sed 's/[.,;:]*$//' | awk '!seen[$0]++'
+    })
+    cand=$(grep -oE "/[^\` ]*/\.claude/worktrees/[^\`) ]+" "$doc" | sed 's/[.,;:]*$//' | head -n 1)
+    if [ -n "$cand" ]; then
+        above="${cand%/.claude/worktrees/*}"
+        if [ -d "$above" ]; then printf '%s\n' "$above"; return 0; fi
+    fi
+    abs="$(cd "$(dirname "$doc")" && pwd)/$(basename "$doc")"
+    hroot="${HANDOVER_DIR:-}"
+    hroot="${hroot%/}"
+    if [ -n "$hroot" ] && [ "${abs#"$hroot"/}" != "$abs" ]; then
+        rel="${abs#"$hroot"/}"; rel="${rel#*/}"; bucket="${rel%%/*}"
+    else
+        case "$abs" in
+            */handovers/*) rel="${abs#*/handovers/}"; rel="${rel#*/}"; bucket="${rel%%/*}" ;;
+            *) return 0 ;;
+        esac
+    fi
+    reg="${HANDOVER_REGISTRY:-$HOME/.claude/handover/registry.json}"
+    [ -n "$bucket" ] && [ -f "$reg" ] || return 0
+    path=$(jq -r --arg b "$bucket" '[(.repos // {}) | to_entries[] | select((.value.bucket_name // .key) == $b) | (.value.path // "")][0] // ""' "$reg") || return 0
+    if [ -n "$path" ] && [ -d "$path" ]; then printf '%s\n' "$path"; fi
+    return 0
+}
+
 merged_proof() {
     local repo="$1" doc="$2" branch="$3" tip="$4" pr head nwo s files_s mb files_h mt st
     pr=$(doc_pr "$doc")
@@ -141,4 +243,77 @@ later_successor_live() {
 successor_live() {
     local doc="$1" predecessor="$2" named="$3"
     { [ "$predecessor" = "1" ] && ! bash "$_CF_HERE/../queue-lock.sh" status "$named" >/dev/null 2>&1; } || later_successor_live "$doc"
+}
+
+cf_unfulfilled_close() {
+    case "$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')" in
+        "wont do"|"won't do"|"wont fix"|"won't fix"|closed|cancelled|duplicate|rejected) return 0 ;;
+    esac
+    return 1
+}
+
+cf_ticket_status() {
+    sed -n 's/^status: "\(.*\)"$/\1/p' "$1" 2>/dev/null | head -n 1  # swallow-ok: an unreadable ticket has no status, so it counts as open
+}
+
+close_target_guard() {
+    local key="$1" status="$2" ledger="$3" mirror="$4" rehome="" waive="" have_waive=0 f src sstatus found=0 suffix="" rows="" hits="" grc
+    shift 4
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --rehome-to) [ "$#" -ge 2 ] || return 2; rehome="$2"; shift 2 ;;
+            --operator-waive) [ "$#" -ge 2 ] || return 2; waive="$2"; have_waive=1; shift 2 ;;
+            *) return 2 ;;
+        esac
+    done
+    [[ $key =~ ^[A-Za-z][A-Za-z0-9]*-[0-9]+$ ]] || return 2
+    if [ -n "$rehome" ] && [ "$have_waive" -eq 1 ]; then return 2; fi
+    if [ -n "$rehome" ]; then
+        [[ $rehome =~ ^[A-Za-z][A-Za-z0-9]*-[0-9]+$ ]] && [ "$(printf '%s' "$rehome" | tr '[:upper:]' '[:lower:]')" != "$(printf '%s' "$key" | tr '[:upper:]' '[:lower:]')" ] || return 2
+        suffix=" rehomed to $rehome"
+    fi
+    if [ "$have_waive" -eq 1 ]; then
+        [ -n "$waive" ] || return 2
+        suffix=" waived: $waive"
+    fi
+    cf_unfulfilled_close "$status" || return 0
+    if [ -s "$ledger" ]; then
+        if rows="$(jq -rs --arg key "$key" '([.[] | select(.op == "close") | .ref]) as $closed
+            | .[] | select(.op == "add" and (.key // "") == $key and (.id as $i | $closed | index($i) | not)
+                and ((.kind == "proof" and ((.action // "") == "")) or (.kind == "step" and .actor == "proof"))) | .id' "$ledger" 2>/dev/null)"; then
+            while IFS= read -r src; do
+                [ -n "$src" ] || continue
+                printf 'LOST-DEFERRAL %s -> %s (%s)%s\n' "$src" "$key" "$status" "$suffix"
+                found=1
+            done <<< "$rows"
+        else
+            printf 'LOST-DEFERRAL owed-ledger -> %s (%s)%s the owed ledger is unreadable, so open proof rows cannot be ruled out\n' "$key" "$status" "$suffix"
+            found=1
+        fi
+    fi
+    hits=""
+    if [ -d "$mirror" ]; then
+        if hits="$(grep -rlsEi --include='*.md' "deferred[[:space:]]*(->|→)[^A-Za-z0-9]*${key}([^A-Za-z0-9]|\$)" "$mirror")"; then
+            grc=0
+        else
+            grc=$?
+        fi
+        if [ "$grc" -gt 1 ]; then
+            printf 'LOST-DEFERRAL jira-mirror -> %s (%s)%s the mirror scan failed, so open deferrals cannot be ruled out\n' "$key" "$status" "$suffix"
+            found=1
+        fi
+        hits="$(printf '%s\n' "$hits" | sort)"
+    fi
+    while IFS= read -r f; do
+        [ -n "$f" ] || continue
+        src="$(basename "$f" .md)"
+        [ "$src" != "$key" ] || continue
+        sstatus="$(cf_ticket_status "$f")"
+        case "$(printf '%s' "$sstatus" | tr '[:upper:]' '[:lower:]')" in done|resolved|"in public") continue ;; esac
+        ! cf_unfulfilled_close "$sstatus" || continue
+        printf 'LOST-DEFERRAL %s -> %s (%s)%s\n' "$src" "$key" "$status" "$suffix"
+        found=1
+    done <<< "$hits"
+    if [ "$found" -eq 1 ] && [ -z "$suffix" ]; then return 1; fi
+    return 0
 }

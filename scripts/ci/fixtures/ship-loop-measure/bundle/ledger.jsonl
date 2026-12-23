@@ -1,13 +1,13 @@
-{"kind": "round-scope", "ts": "2026-11-26T10:00:00Z", "branch": "fix/himmel-9001-fixture", "head": "a100000000000000000000000000000000000000", "round": 1}
-{"kind": "attempt", "ts": "2026-11-26T10:00:10Z", "branch": "fix/himmel-9001-fixture", "head": "a100000000000000000000000000000000000000", "duration_secs": 60, "attempt": 1}
-{"kind": "attempt", "ts": "2026-11-26T10:00:20Z", "branch": "fix/himmel-9001-fixture", "head": "a100000000000000000000000000000000000000", "duration_secs": 12, "attempt": 1}
-{"kind": "finding", "ts": "2026-11-26T10:00:30Z", "branch": "fix/himmel-9001-fixture", "head": "a100000000000000000000000000000000000000", "finding_id": "x-1"}
-{"kind": "round-scope", "ts": "2026-11-26T10:30:00Z", "branch": "fix/himmel-9001-fixture", "head": "a200000000000000000000000000000000000000", "round": 2}
-{"kind": "attempt", "ts": "2026-11-26T10:30:10Z", "branch": "fix/himmel-9001-fixture", "head": "a200000000000000000000000000000000000000", "duration_secs": 30, "attempt": 1}
-{"kind": "round-scope", "ts": "2026-11-26T09:05:00Z", "branch": "fix/himmel-9002-fixture", "head": "b100000000000000000000000000000000000000", "round": 1}
-{"kind": "attempt", "ts": "2026-11-26T09:05:10Z", "branch": "fix/himmel-9002-fixture", "head": "b100000000000000000000000000000000000000", "duration_secs": 18, "attempt": 1}
-{"kind": "impacted", "ts": "2026-11-26T10:01:00Z", "branch": "fix/himmel-9001-fixture", "head": "a100000000000000000000000000000000000000", "impacted_n": 3, "rc": 1, "local_pass": ["scripts/t1.sh", "scripts/t2.sh"], "ruled_skip": []}
-{"kind": "impacted", "ts": "2026-11-26T10:31:00Z", "branch": "fix/himmel-9001-fixture", "head": "a200000000000000000000000000000000000000", "impacted_n": 2, "rc": 1, "local_pass": [], "ruled_skip": []}
-{"kind": "impacted", "ts": "2026-11-26T10:35:00Z", "branch": "fix/himmel-9001-fixture", "head": "a300000000000000000000000000000000000000", "impacted_n": 0, "rc": 0, "local_pass": [], "ruled_skip": []}
-{"kind": "impacted", "ts": "2026-11-26T09:06:00Z", "branch": "fix/himmel-9002-fixture", "head": "b100000000000000000000000000000000000000", "impacted_n": 4, "rc": 0, "local_pass": ["scripts/t3.sh"], "ruled_skip": []}
-{"kind": "impacted", "ts": "2026-11-26T12:41:00Z", "branch": "fix/himmel-9003-fixture", "head": "c200000000000000000000000000000000000000", "impacted_n": 2, "rc": 0, "local_pass": ["scripts/shared/test-shared.sh"], "ruled_skip": []}
+{"kind": "round-scope", "ts": "2026-11-26T10:00:00Z", "branch": "fix/acme-9001-fixture", "head": "a100000000000000000000000000000000000000", "round": 1}
+{"kind": "attempt", "ts": "2026-11-26T10:00:10Z", "branch": "fix/acme-9001-fixture", "head": "a100000000000000000000000000000000000000", "duration_secs": 60, "attempt": 1}
+{"kind": "attempt", "ts": "2026-11-26T10:00:20Z", "branch": "fix/acme-9001-fixture", "head": "a100000000000000000000000000000000000000", "duration_secs": 12, "attempt": 1}
+{"kind": "finding", "ts": "2026-11-26T10:00:30Z", "branch": "fix/acme-9001-fixture", "head": "a100000000000000000000000000000000000000", "finding_id": "x-1"}
+{"kind": "round-scope", "ts": "2026-11-26T10:30:00Z", "branch": "fix/acme-9001-fixture", "head": "a200000000000000000000000000000000000000", "round": 2}
+{"kind": "attempt", "ts": "2026-11-26T10:30:10Z", "branch": "fix/acme-9001-fixture", "head": "a200000000000000000000000000000000000000", "duration_secs": 30, "attempt": 1}
+{"kind": "round-scope", "ts": "2026-11-26T09:05:00Z", "branch": "fix/acme-9002-fixture", "head": "b100000000000000000000000000000000000000", "round": 1}
+{"kind": "attempt", "ts": "2026-11-26T09:05:10Z", "branch": "fix/acme-9002-fixture", "head": "b100000000000000000000000000000000000000", "duration_secs": 18, "attempt": 1}
+{"kind": "impacted", "ts": "2026-11-26T10:01:00Z", "branch": "fix/acme-9001-fixture", "head": "a100000000000000000000000000000000000000", "impacted_n": 3, "rc": 1, "local_pass": ["scripts/t1.sh", "scripts/t2.sh"], "ruled_skip": []}
+{"kind": "impacted", "ts": "2026-11-26T10:31:00Z", "branch": "fix/acme-9001-fixture", "head": "a200000000000000000000000000000000000000", "impacted_n": 2, "rc": 1, "local_pass": [], "ruled_skip": []}
+{"kind": "impacted", "ts": "2026-11-26T10:35:00Z", "branch": "fix/acme-9001-fixture", "head": "a300000000000000000000000000000000000000", "impacted_n": 0, "rc": 0, "local_pass": [], "ruled_skip": []}
+{"kind": "impacted", "ts": "2026-11-26T09:06:00Z", "branch": "fix/acme-9002-fixture", "head": "b100000000000000000000000000000000000000", "impacted_n": 4, "rc": 0, "local_pass": ["scripts/t3.sh"], "ruled_skip": []}
+{"kind": "impacted", "ts": "2026-11-26T12:41:00Z", "branch": "fix/acme-9003-fixture", "head": "c200000000000000000000000000000000000000", "impacted_n": 2, "rc": 0, "local_pass": ["scripts/shared/test-shared.sh"], "ruled_skip": []}

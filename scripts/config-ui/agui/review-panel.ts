@@ -65,7 +65,7 @@ export function parsePanelReport(text: string): ReviewState | null {
       continue;
     }
     if (line.startsWith("## ") || line.startsWith("# ")) {
-      severity = undefined; // Dropped Citations, re-raises and notes are not findings
+      severity = undefined;
       continue;
     }
     const bullet = severity && BULLET.exec(line);
@@ -83,31 +83,24 @@ export function parsePanelReport(text: string): ReviewState | null {
 }
 
 const VERDICT_LINE = /^\s*VERDICT \[([^\]]+)\] = (?:(agreed|disproved|conflict|unaddressed)|deferred -> ([A-Z][A-Z0-9]*-\d+))\s*$/;
-// A script run in command position: at the start of the command or after a
-// shell separator, optionally through bash/sh/exec and a (quoted) path. A
-// mention inside an echo or a quoted string is not a run.
 const scriptCall = (script: string) =>
   new RegExp(`(?:^|[;&|\\n(])\\s*(?:(?:bash|sh|exec)\\s+)?(?:"[^"\\n]*|'[^'\\n]*|[^\\s;&|'"]*)${script}["']?\\s+`);
 const WRITE_VERDICTS = scriptCall("write-verdicts\\.sh");
 const LEDGER_CALL = scriptCall("ledger-append\\.sh");
 const LEDGER_VERDICTS = new Set<Verdict>(["agreed", "disproved", "conflict", "unaddressed", "deferred", "fixed"]);
-const FLAG_VALUE = `[ =]+(?:'([^']*)'|"([^"]*)"|([^\\s;&|]+))`; // an unquoted value ends at a separator
+const FLAG_VALUE = `[ =]+(?:'([^']*)'|"([^"]*)"|([^\\s;&|]+))`;
 const SHA = /^[0-9a-f]{7,40}$/;
-// One shell command: everything up to the first separator outside quotes.
 const SHELL_COMMAND = /^(?:'[^']*'|"[^"]*"|[^;&|\n'"])*/;
 
-// The value after the first --flag, unquoted; undefined when the flag is absent.
 function flag(text: string, name: string): string | undefined {
   const m = new RegExp(`--${name}${FLAG_VALUE}`).exec(text);
   return m ? (m[1] ?? m[2] ?? m[3]) : undefined;
 }
 
-// Every value of a repeatable --flag, unquoted, in order.
 function flags(text: string, name: string): string[] {
   return [...text.matchAll(new RegExp(`--${name}${FLAG_VALUE}`, "g"))].map((m) => m[1] ?? m[2] ?? m[3]);
 }
 
-// The write-verdicts grammar, one verdict per line.
 export function extractVerdicts(text: string): VerdictUpdate[] {
   const out: VerdictUpdate[] = [];
   for (const line of text.split("\n")) {
@@ -117,17 +110,10 @@ export function extractVerdicts(text: string): VerdictUpdate[] {
   return out;
 }
 
-// Verdicts a command records in the CR ledger, one per ledger-append.sh
-// invocation: "finding ... --id <id> --verdict <v> [--deferred-to <T>]" or
-// "amend ... --id <id> --set verdict=<v> [--set deferred_to=<T>]". Each
-// invocation's flags are read only up to the end of its own shell command. A
-// row's --head rides along so the caller can skip a row recorded against
-// another review.
 export function extractLedgerVerdicts(command: string): VerdictUpdate[] {
   return extractLedgerRows(command).map(({ verb: _, ...v }) => v);
 }
 
-// The same rows with the ledger verb each came from, so a reader can match a row to its own confirmation line.
 export function extractLedgerRows(command: string): (VerdictUpdate & { verb: "finding" | "amend" })[] {
   const out: (VerdictUpdate & { verb: "finding" | "amend" })[] = [];
   for (const rest of command.split(LEDGER_CALL).slice(1)) {
@@ -151,9 +137,6 @@ export function extractLedgerRows(command: string): (VerdictUpdate & { verb: "fi
   return out;
 }
 
-// Verdicts a shell command records: write-verdicts.sh reads VERDICT lines from
-// its --from-file (looked up with readFile) or, without one, from the command
-// text itself (a heredoc); ledger-append.sh rows count wherever they appear.
 export function commandVerdicts(command: string, readFile: (path: string) => string | undefined): VerdictUpdate[] {
   const out: VerdictUpdate[] = [];
   const run = command.split(WRITE_VERDICTS)[1];
@@ -165,7 +148,6 @@ export function commandVerdicts(command: string, readFile: (path: string) => str
   return out;
 }
 
-// The --head sha a panel run was invoked with, if the call text names one.
 export function extractHead(text: string): string | undefined {
   const head = flag(text, "head");
   return head && SHA.test(head) ? head : undefined;

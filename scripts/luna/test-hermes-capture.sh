@@ -86,7 +86,7 @@ dry="$(bash "$backfill" --source hermes --all --dry-run "${common[@]}")" || fail
 [[ "$dry" == *'backfill[hermes]: new=1 already-in-ledger=1 '* && "$dry" == *'scope-skip=8'* ]] || fail
 [[ "$(find "$fixture/vault" -name '*.md' | wc -l)" -eq 1 ]] || fail
 real="$(bash "$backfill" --source hermes --all "${common[@]}")" || fail
-[[ "$dry" == "$(printf '%s\n' "$real" | head -n 2)" ]] || fail
+[[ "$dry" == "$(printf '%s\n' "$real" | head -n 3)" ]] || fail
 grep -rq -F 'Invented final reply two' "$fixture/vault/sessions" || fail
 again="$(bash "$backfill" --source hermes --all "${common[@]}")" || fail
 [[ "$again" == *'backfill[hermes]: new=0 already-in-ledger=2 '* ]] || fail

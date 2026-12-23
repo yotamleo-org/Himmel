@@ -12,11 +12,9 @@ import { spawn } from 'node:child_process';
 import { readRecords } from '../lib/ledger.mjs';
 import { makeTmpDir } from '../../lib/test-tmpdir.mjs';
 
-const N = 8;   // number of concurrent worker processes
-const K = 25;  // records per worker
+const N = 8;
+const K = 25;
 
-// Resolve the absolute path to lib/append.mjs and convert to a file:// URL
-// so ESM import works on Windows (raw C:\... paths fail ESM import).
 const __filename = fileURLToPath(import.meta.url);
 const appendMjsUrl = pathToFileURL(join(__filename, '..', '..', 'lib', 'append.mjs')).href;
 
@@ -44,7 +42,6 @@ for (let seq = 0; seq < k; seq++) {
     seq,
   });
 }
-// Append with a generous timeout in case of heavy contention
 const result = appendRecords(ledgerPath, records, { timeoutMs: 30000, backoffMs: 10 });
 if (result.dropped > 0) {
   process.stderr.write('worker ' + workerId + ' dropped ' + result.dropped + ' records\\n');
@@ -57,12 +54,9 @@ test('concurrent append: N*K records, no torn lines, no loss', { timeout: 120000
   const tmpDir = makeTmpDir('waw-conc-');
   const ledgerPath = join(tmpDir, 'ledger.jsonl');
 
-  // Write the worker source to a temp file so we can pass it via stdin
-  // (avoids shell escaping issues on Windows with --eval / -e).
   const workerFile = join(tmpDir, 'worker.mjs');
   writeFileSync(workerFile, workerSource(), 'utf8');
 
-  // Spawn N workers concurrently
   const workerPromises = [];
   for (let i = 0; i < N; i++) {
     workerPromises.push(new Promise((resolve, reject) => {
@@ -97,7 +91,6 @@ test('concurrent append: N*K records, no torn lines, no loss', { timeout: 120000
 
   const results = await Promise.all(workerPromises);
 
-  // Assert every worker exited cleanly
   for (const { code, stderr, workerId } of results) {
     assert.equal(
       code,
@@ -106,21 +99,14 @@ test('concurrent append: N*K records, no torn lines, no loss', { timeout: 120000
     );
   }
 
-  // Read the ledger and verify integrity
   const recs = readRecords(ledgerPath);
 
-  // 1. Total record count must be exactly N * K
   assert.equal(
     recs.length,
     N * K,
     `expected ${N * K} records, got ${recs.length}`
   );
 
-  // 2. Every non-empty line must have parsed (readRecords throws on bad JSON)
-  //    — already guaranteed by readRecords above; we re-verify the count.
-
-  // 3. Exact multiset of (w, seq) pairs — nothing lost, nothing duplicated
-  //    Build the expected set: {0..N-1} x {0..K-1}
   const expected = new Map();
   for (let w = 0; w < N; w++) {
     for (let seq = 0; seq < K; seq++) {

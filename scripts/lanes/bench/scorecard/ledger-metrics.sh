@@ -35,8 +35,6 @@ done
 LEDGER="${SCORECARD_LEDGER:-$HOME/Documents/github/himmel/.git/cr-critic-scores.jsonl}"
 [ -f "$LEDGER" ] || { echo "ledger-metrics: no ledger at $LEDGER" >&2; exit 2; }
 
-# GNU `date -d` first; BSD/macOS `date -j -f` fallback (same convention as
-# worker-burn.sh's backdate()/transcript_mtime GNU-first/BSD-fallback comment).
 to_epoch() {
     date -d "$1" +%s 2>/dev/null && return 0
     date -j -u -f '%Y-%m-%dT%H:%M:%SZ' "$(printf '%s' "$1" | sed 's/\.[0-9]*Z$/Z/')" +%s 2>/dev/null

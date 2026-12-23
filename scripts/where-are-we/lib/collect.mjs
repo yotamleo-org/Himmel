@@ -33,14 +33,11 @@ export function jiraRecords(rows, now) {
 
 const GREEN_CONCLUSIONS = new Set(['SUCCESS', 'NEUTRAL', 'SKIPPED']);
 
-// A rollup entry is green when it is a completed CheckRun with a passing
-// conclusion, or a StatusContext in SUCCESS. Anything pending/failed is not.
 function checkIsGreen(c) {
   if (c.state !== undefined) return c.state === 'SUCCESS';
   return c.status === 'COMPLETED' && GREEN_CONCLUSIONS.has(c.conclusion);
 }
 
-// Open, conflict-free, merge-state CLEAN, with at least one check and all green.
 function isGreenMergeable(pr) {
   return String(pr.state).toUpperCase() === 'OPEN'
     && pr.mergeable === 'MERGEABLE'
@@ -117,7 +114,6 @@ export function gitRecords(porcelain, now) {
 
     if (!isLocked) continue;
 
-    // Strip refs/heads/ prefix before calling branchToKey (it is ^-anchored)
     const branchName = branchLine
       ? branchLine.replace(/^refs\/heads\//, '')
       : null;
@@ -125,7 +121,6 @@ export function gitRecords(porcelain, now) {
     const key = branchName ? branchToKey(branchName) : null;
     if (!key) continue;
 
-    // Parse lock reason: 'locked' alone → fallback text; 'locked <reason>' → reason
     let lock;
     if (lockLine === 'locked') {
       lock = 'worktree locked';

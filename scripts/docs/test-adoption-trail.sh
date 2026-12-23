@@ -1,48 +1,6 @@
 #!/usr/bin/env bash
-# Suite for the three trail pages (docs/adoption-trail.html, the main page;
-# docs/adoption-trail-levels.html, the trail itself;
-# docs/adoption-trail-questions.html, questions and words), the level data file
-# they are built from, and the Pages docs that point at them.
-#
-# The trail is three static pages served by GitHub Pages, built by
-# site/src/trail/render.mjs from site/src/trail/levels.json and its templates. Nothing else loads
-# it in CI: a dead href, a component whose detail only a script shows, or a
-# claim that drifted from the tree ships silently. Every case is mechanical and
-# derives its expected value from the tree, not from a number typed into the
-# test: the cadence rows come from cadence-registry.json and the plugin ids
-# from plugin-profiles.json, so adding a registry row without touching the
-# data file fails here.
-#
-#   1. SYNC     — each page is exactly what render.mjs builds.
-#   3. LINKS    — every relative href/src resolves: a file under docs/, or a site
-#                 route whose page is in site/allowlist.txt; every #fragment is
-#                 an id on the page.
-#   4. PAGES    — no "once Pages is enabled" phrasing survives (Pages is live),
-#                 and docs/README.md documents how the site is served.
-#   5. CURRENCY — the cadences shown plus the ones left out are exactly the
-#                 registry rows, the page shows the shown ones and their count,
-#                 every plugin id is in the catalog, the manifest count matches,
-#                 and the claims that drifted before stay fixed.
-#   6. NO THIRD-PARTY REQUEST — the page loads nothing from another host.
-#   7. FIRST PROTECTED PROJECT — the install is committed before the first
-#                 worktree, the undo and the ticket opt-out are named, and no
-#                 first-run page promises an unmeasured time.
-#   8. WIDTH    — at 360 px the document does not scroll sideways (a headless
-#                 Chromium measurement when one is installed), and the CSS lets
-#                 only code scroll inside its own box.
-#   9. PANEL    — the side panel never hides the text a reader was reading.
-#  10. THREE PAGES — the main page answers what himmel is, what it installs and
-#                 where, and how to undo it, in that order on its first screen;
-#                 the other two pages exist, are linked, and the questions page
-#                 defines the ten newcomer terms.
-#
+# Suite for the three adoption-trail pages (docs/adoption-trail*.html), their level data file and the Pages docs that point at them.
 # Platform guard (posix-bash): POSIX bash 3.2+ plus grep/sed/jq/perl/python3
-# and node.
-#
-# Usage: bash scripts/docs/test-adoption-trail.sh [--registry <cadence-registry.json>]
-#        (--registry checks the data file against another registry, such as an
-#        edited copy, to show the CURRENCY case fails on a new row)
-# Exit:  0 = every case passed, 1 = at least one failed (all are reported).
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -70,12 +28,13 @@ ok() { pass=$((pass + 1)); printf 'ok   %s\n' "$1"; }
 bad() { fail=$((fail + 1)); printf 'FAIL %s\n' "$1"; [ -n "${2:-}" ] && printf '       %s\n' "$2"; }
 
 [ -f "$PAGE" ] || { echo "FAIL: $PAGE missing" >&2; exit 1; }
-# Every page that exists; a missing one is reported by case 10.
 all_pages=("$PAGE")
 for f in "$LEVELS" "$QUESTIONS"; do [ -f "$f" ] && all_pages+=("$f"); done
 command -v jq >/dev/null 2>&1 || { echo "FAIL: jq required" >&2; exit 1; }
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/adoption-trail.XXXXXX")" || exit 1
 trap 'rm -rf "$tmp"' EXIT
+mkdir -p "$tmp/home" || exit 1
+export HOME="$tmp/home" XDG_CACHE_HOME="$tmp/home/.cache" XDG_CONFIG_HOME="$tmp/home/.config" XDG_DATA_HOME="$tmp/home/.local/share" XDG_STATE_HOME="$tmp/home/.local/state"
 
 have_data=1
 if [ -f "$DATA" ] && jq -e '(.modules | length > 0) and (.tracks | length > 0)' "$DATA" >/dev/null 2>&1; then
@@ -85,15 +44,11 @@ else
   bad "site/src/trail/levels.json must exist and list the trail's tracks and modules"
 fi
 
-# --- 1. SYNC ------------------------------------------------------------------
-
 if [ "$have_data" = 1 ] && [ -f "$RENDER" ] && sync_out="$(node "$RENDER" --check 2>&1)"; then
   ok "the three trail pages are what render.mjs builds"
 else
   bad "a trail page differs from what render.mjs builds (run: node site/src/trail/render.mjs)" "${sync_out:-render.mjs or levels.json missing}"
 fi
-
-# --- 2. NOJS ------------------------------------------------------------------
 
 nojs_missing() {
   python3 -I - "$1" "$2" <<'PY' || echo "checker exited non-zero (rc=$?)"
@@ -131,8 +86,6 @@ if [ "$have_data" = 1 ]; then
   fi
 fi
 
-# --- 3. LINKS -----------------------------------------------------------------
-
 for pg in "${all_pages[@]}"; do
   dead=""
   while IFS= read -r ref; do
@@ -157,8 +110,6 @@ for pg in "${all_pages[@]}"; do
   if [ -z "$dead" ]; then ok "$(basename "$pg"): every relative href/src resolves to a docs file, a built site route or an id"; else bad "$(basename "$pg"): dead relative links" "$dead"; fi
 done
 
-# --- 4. PAGES -----------------------------------------------------------------
-
 stale_pages='once (GitHub )?Pages is enabled|until then, open it from your clone'
 for f in "${all_pages[@]}" "$DOCS_README"; do
   if grep -q -i -E "$stale_pages" "$f"; then
@@ -175,8 +126,6 @@ if grep -q -E 'http\.server' "$DOCS_README" && grep -q -E '\.nojekyll' "$DOCS_RE
 else
   bad "docs/README.md must name the Pages source (pages.yml on docs/**), .nojekyll and a local preview (http.server)"
 fi
-
-# --- 5. CURRENCY ----------------------------------------------------------------
 
 if [ "$have_data" = 1 ]; then
   reg_ids="$(jq -r '.cadences[].id' "$REGISTRY" | sort)"
@@ -247,8 +196,6 @@ else
   ok "Command a fleet uses the glossary's words for a work session"
 fi
 
-# adopt.sh's install_precommit_hooks runs for every profile, so the git gates
-# are not roadmap work.
 gates_roadmap='rm-gates|Gates for every profile|roadmap gates item|arrive with the developer setup'
 if grep -q -i -E "$gates_roadmap" "${all_pages[@]}"; then
   bad "the commit/push gates install for every profile (adopt.sh install_precommit_hooks); the page still lists them as roadmap" "$(grep -n -i -E "$gates_roadmap" "${all_pages[@]}" | head -3)"
@@ -256,8 +203,6 @@ else
   ok "the git gates are not listed as roadmap work"
 fi
 
-# No internal ticket key in reader-facing text. A comment or an attribute is
-# fine; strip both (non-greedy, whole file) before checking.
 reader_text="$(cat "${all_pages[@]}" | perl -0777 -pe 's/<!--.*?-->//gs; s/<script\b.*?<\/script>//gs; s/<style\b.*?<\/style>//gs' | sed -E 's/<[a-zA-Z][^>]*>//g')"
 ticket_hits="$(printf '%s' "$reader_text" | grep -o -E 'HIMMEL-[0-9]+' | sort -u | tr '\n' ' ')"
 if [ -z "$ticket_hits" ]; then
@@ -266,9 +211,6 @@ else
   bad "internal ticket key(s) in reader-facing text" "$ticket_hits"
 fi
 
-# What it changes and how to undo it are answered before the reader meets the
-# first command that installs: the main page has no install command, and the
-# levels page points back to that answer above its first one.
 install_cmd='adopt\.sh --profile|himmelctl/bin\.js install'
 ctl_line="$(grep -n -m1 -F 'href="adoption-trail.html#where"' "$LEVELS" 2>/dev/null | cut -d: -f1)"
 install_cmd_line="$(grep -n -m1 -E "$install_cmd" "$LEVELS" 2>/dev/null | cut -d: -f1)"
@@ -278,11 +220,6 @@ else
   bad "the main page must not install, and the levels page must link its answer above the first install command" "link=line ${ctl_line:-none}, first install command=line ${install_cmd_line:-none}"
 fi
 
-# --- 6. NO THIRD-PARTY REQUEST ---------------------------------------------------
-
-# Opening the page must not contact any other host: a stylesheet, script, font,
-# image, media or object on an external origin discloses the visit. Anchor hrefs
-# are navigation, not loads, so they are not checked.
 find_ext_loads() {
   perl -0777 -ne '
     while (/<([a-z][a-z0-9:-]*)\b((?:[^>"\x27]|"[^"]*"|\x27[^\x27]*\x27)*)>/gi) {
@@ -300,8 +237,6 @@ find_ext_loads() {
     print "$&\n" while /\burl\(\s*["\x27]?(?:https?:)?\/\/[^)]*\)|\@import\s+(?:url\()?["\x27]?(?:https?:)?\/\/[^;]*/gi;
   ' | cut -c1-120
 }
-# Positive controls: each attribute quoting form must be caught, so the scan
-# cannot go blind to a form the real page does not currently use.
 ctl_missed=""
 for ctl in '<link rel="stylesheet" href="https://x.example/a.css">' \
            "<script src='https://x.example/a.js'></script>" \
@@ -343,10 +278,6 @@ else
   bad "the page requests a third-party resource when opened (fonts.googleapis.com, gstatic, a CDN)" "$ext_loads"
 fi
 
-# --- 7. FIRST PROTECTED PROJECT ----------------------------------------------
-# The quickstart, the trial and the install guide are one sequence. On a clean
-# machine the install leaves its files untracked, so a worktree cut before the
-# install is committed lacks the hooks and the edit guard.
 GS="$ROOT/docs/getting-started.md"
 INST="$ROOT/docs/setup/install.md"
 
@@ -357,7 +288,6 @@ else
   bad "install.md profile counts drifted from scripts/install/manifest.json (core ${core_n}, all ${all_n})"
 fi
 
-# first line number of a pattern in a file, empty when absent
 line_of() { grep -n -E -m1 -e "$1" "$2" | cut -d: -f1; }
 k="$(line_of 'git commit -m "chore: install himmel' "$GS")"
 c="$(line_of 'git merge --ff-only' "$GS")"
@@ -407,9 +337,6 @@ else
   ok "no first-run page promises an unmeasured elapsed time"
 fi
 
-# --- 8. WIDTH -------------------------------------------------------------------
-# Only code may scroll sideways, inside its own box; the page must not hide a
-# too-wide document by clipping it either.
 css="$(perl -0777 -ne 'print $1 while /<style\b[^>]*>(.*?)<\/style>/gs' "$PAGE")"
 css="$(printf '%s' "$css" | tr '\n' ' ')"
 pre_scroll="$(printf '%s' "$css" | grep -E 'pre[^{]*\{[^}]*overflow-x:[[:space:]]*auto')"
@@ -429,9 +356,6 @@ if [ -z "$chrome" ]; then
 elif [ -z "$_TIMEOUT_BIN" ]; then
   echo "SKIP 360 px measurement: no timeout or gtimeout to bound Chromium (the CSS assertion above still ran)"
 else
-  # Chromium's headless window is never narrower than 500 px, so the page is
-  # measured inside a 360 px iframe. Every <details> is opened first, so a
-  # closed card cannot hide a too-wide line.
   printf '%s\n' '<!doctype html><html><body><iframe id="f" src="w.html" style="width:360px;height:800px;border:0"></iframe><script>' \
     'f.addEventListener("load",()=>{const d=f.contentDocument;for(const x of d.querySelectorAll("details"))x.open=true;document.body.setAttribute("data-sw",d.documentElement.scrollWidth+"/"+d.documentElement.clientWidth)})' \
     '</script></body></html>' > "$tmp/wrap.html"
@@ -455,25 +379,12 @@ else
   done
 fi
 
-# --- 9. PANEL -----------------------------------------------------------------
-# closePanel runs when the viewport narrows, so it must open the component's
-# native <details> first; otherwise the text the reader was reading vanishes.
-
 if python3 -I -c 'import re,sys; t=open(sys.argv[1],encoding="utf-8").read(); m=re.search(r"function closePanel\(\) \{(.*?)\n  \}", t, flags=re.S); b=m.group(1) if m else ""; a=b.find("parentElement.open = true"); h=b.find("panel.hidden = true"); sys.exit(0 if 0 <= a < h else 1)' "$LEVELS"; then
   ok "closePanel opens the component's native <details> before it hides the panel"
 else
   bad "closePanel must set the component's <details> open before hiding the panel (the text vanishes at narrow widths)"
 fi
 
-# --- 10. THREE PAGES ------------------------------------------------------------
-# The trail is three pages. The main page answers, on its first screen and in
-# this order, what himmel is, what it installs and where, and how to undo it;
-# the levels page is the trail itself; the questions page defines every term a
-# newcomer meets.
-
-# Prints why a page's first screen fails (empty = it answers all three). The
-# first screen is the first SCREEN characters of reader text after <main>; each
-# answer is an element with id what / where / undo, outside any <details>.
 SCREEN=1400
 first_screen_gaps() {
   python3 -I - "$1" "$SCREEN" <<'PY' || echo "checker exited non-zero (rc=$?)"

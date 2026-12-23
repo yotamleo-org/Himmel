@@ -1,23 +1,5 @@
 #!/usr/bin/env bash
 # stability-scorecard.sh — append one stability row per UTC day to the scorecard TSV.
-#
-#   stability-scorecard.sh run    [--date YYYY-MM-DD]
-#   stability-scorecard.sh arm    [--hour 0-23] [--minute 0-59] [--force] [--dry-run]
-#   stability-scorecard.sh status
-#   stability-scorecard.sh disarm [--dry-run]
-#
-# WHY: nobody can tell whether the CI and guard fixes make himmel more stable
-# without a daily before/after number. `run` measures the last 24 h from existing
-# sources (no LLM) and appends one row; a date already in the file is skipped, so a
-# cron retry is safe. A source that fails reads `unknown` (never 0) and the run exits 1.
-#
-# TSV: $SCORECARD_TSV, else <handover root>/<USER_SLUG>/himmel/specs/research/stability-scorecard.tsv
-# Columns: see HEADER below. stuck_playbook_hits is n/a (no ledger exists).
-# Seams (tests): SCORECARD_CI_METRICS_CMD (prints ci-metrics.sh markdown),
-# SCORECARD_RED_MAIN_CMD (prints a count), SCORECARD_JIRA_CMD (prints `jira list` rows),
-# SCORECARD_MAIN_KEYS_CMD (prints the HIMMEL keys in main squash subjects),
-# SCORECARD_DENIALS_FILE, SCORECARD_CRONTAB, SCORECARD_RUNNER_DIR, SCORECARD_VERSION.
-#
 set -uo pipefail
 
 TASK_NAME="HIMMEL-StabilityScorecard"
@@ -28,6 +10,36 @@ REPO="${SCORECARD_REPO:-yotamleo/Himmel}"
 VERSION="${SCORECARD_VERSION:-v1.1.3}"
 CRONTAB_BIN="${SCORECARD_CRONTAB:-crontab}"
 RUNNER_DIR="${SCORECARD_RUNNER_DIR:-${HOME:-}/.claude/stability-scorecard-cadence}"
+
+# shellcheck source=../lib/gh-read.sh
+. "$SCRIPT_DIR/../lib/gh-read.sh"
+# shellcheck source=../lib/gh-quota.sh
+. "$SCRIPT_DIR/../lib/gh-quota.sh"
+
+pool_wait() {
+  local now t r best="" secs=60
+  now=$(date +%s)
+  for t in main read read2; do
+    ghq_read "$t" core || continue
+    ghq_low core || continue
+    r="$GHQ_RESET"
+    ghb_reset_sane "$r" && [ "$r" -gt "$now" ] || continue
+    if [ -z "$best" ] || [ "$r" -lt "$best" ]; then best="$r"; fi
+  done
+  [ -z "$best" ] || secs=$((best - now + 2))
+  echo "scorecard: GitHub read quota exhausted; waiting ${secs}s for the reset" >&2
+  "${SCORECARD_SLEEP:-sleep}" "$secs"
+}
+
+gh_pool() {
+  local rc waits=0
+  while :; do
+    gh_read "$@"; rc=$?
+    [ "$rc" -eq 75 ] && [ "$waits" -lt 3 ] || return "$rc"
+    waits=$((waits + 1))
+    pool_wait
+  done
+}
 
 resolve_primary() {
     local common
@@ -45,8 +57,6 @@ tsv_path() {
     printf '%s/%s/himmel/specs/research/stability-scorecard.tsv' "$root" "${USER_SLUG:-${USER:-unknown}}"
 }
 
-# main_keys <primary>: HIMMEL keys in the squash subjects (`(#N)` suffix) of main over the last 30 days;
-# fails (cells read unknown) when origin/main cannot be refreshed, so a stale ref never undercounts.
 main_keys() {
     local subjects
     git -C "$1" fetch -q origin main 2>/dev/null || return 1
@@ -54,9 +64,7 @@ main_keys() {
     printf '%s\n' "$subjects" | grep -E '\(#[0-9]+\)$' | grep -oE 'HIMMEL-[0-9]+' | sort -u || true
 }
 
-# src <seam-var> <default command...>: run the seam command if set, else the default.
 src() { local v="$1"; shift; if [ -n "${!v:-}" ]; then bash -c "${!v} \"\$@\"" _ "$@"; else "$@"; fi; }
-# count_rows <seam-var> <cmd...>: rows the command prints; fails (cell reads unknown) when the command fails.
 count_rows() {
     local out n
     out="$(src "$@" 2>/dev/null)" || return 1
@@ -93,7 +101,7 @@ cmd_run() {
     pct=""
     [[ "$jobs" =~ ^[0-9]+$ && "$fail" =~ ^[0-9]+$ && "$jobs" -gt 0 ]] && pct="$(awk -v f="$fail" -v j="$jobs" 'BEGIN { printf "%.2f", f * 100 / j }')"
 
-    red="$(src SCORECARD_RED_MAIN_CMD gh run list --repo "$REPO" --branch main --workflow CI --status failure --created ">=$since" --limit 100 --json databaseId --jq length 2>/dev/null)" || red=""
+    red="$(src SCORECARD_RED_MAIN_CMD gh_pool run list --repo "$REPO" --branch main --workflow CI --status failure --created ">=$since" --limit 100 --json databaseId --jq length 2>/dev/null)" || red=""
     [[ "$red" =~ ^[0-9]+$ && "$red" -ge 100 ]] && red=""
 
     den=""
@@ -102,7 +110,6 @@ cmd_run() {
             && den="$(printf '%s' "$den" | grep -c . || true)" || den=""
     fi
 
-    # The jira CLI finds its .env through git from its cwd; cron starts in $HOME, so run it from the primary checkout.
     primary="$(resolve_primary)" || primary=""
     if [ -z "$primary" ]; then
         echo "ERR scorecard: cannot resolve the primary checkout, the Jira cells read unknown" >&2
@@ -114,7 +121,6 @@ cmd_run() {
             && esc="$(printf '%s\n' "$escrows" | grep -c . || true)" && [ "$esc" -lt 500 ] || { esc=""; escrows=""; }
     fi
 
-    # Escapes split per class-<id> label (unclassified when none) and per priority, carried in the note cell.
     escnote=""
     if [[ "$esc" =~ ^[0-9]+$ && "$esc" -gt 0 ]]; then
         bycls="$(printf '%s\n' "$escrows" | awk -F'\t' 'NF { n = split($5, l, ","); c = 0; for (i = 1; i <= n; i++) { gsub(/ /, "", l[i]); if (l[i] ~ /^class-/) { t[l[i]]++; c = 1 } } if (!c) t["unclassified"]++ }
@@ -125,7 +131,6 @@ cmd_run() {
             [ "$n" = 0 ] || byp="$byp${byp:+ }$p=$n"
             [ -z "$got" ] || got=$((got + n))
         done
-        # An escape with no priority matches none of the five queries.
         [[ -n "$got" && "$esc" -gt "$got" ]] && byp="$byp${byp:+ }unprioritized=$((esc - got))"
         escnote="; escapes by class: $bycls; by priority: $byp"
     fi
@@ -212,7 +217,6 @@ cmd_arm() {
         echo "DRY scorecard: would write $runner and install: $entry"
         return 0
     fi
-    # A test on the station never writes the real crontab or a runner under the real home; only exit 77 refuses.
     local guard_rc=0
     bash "$SCRIPT_DIR/../lib/test-run-guard" check --tool "${CRONTAB_BIN%% *}" stability-scorecard-arm "$RUNNER_DIR" || guard_rc=$?
     [ "$guard_rc" -ne 77 ] || return 77
@@ -245,7 +249,6 @@ cmd_disarm() {
     cron_read || return 4
     if [ -z "$(cron_entry)" ]; then echo "stability-scorecard: nothing armed — disarm is a no-op"; return 0; fi
     if [ "$dry" -eq 1 ]; then echo "DRY scorecard: would remove the $TASK_NAME crontab entry"; return 0; fi
-    # A test on the station never writes the real crontab or a runner under the real home; only exit 77 refuses.
     local guard_rc=0
     bash "$SCRIPT_DIR/../lib/test-run-guard" check --tool "${CRONTAB_BIN%% *}" stability-scorecard-disarm "$RUNNER_DIR" || guard_rc=$?
     [ "$guard_rc" -ne 77 ] || return 77

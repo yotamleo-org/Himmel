@@ -6,16 +6,8 @@ never invokes claude. (`node` is used for exactly one thing — the handover-reg
 lookup that resolves the report bucket — and is guarded with `command -v` like
 the others, so a missing interpreter refuses with its own message instead of
 misreporting as an unmatched registry entry. A planned follow-up replaces it
-with jq, restoring the pure bash+gh+jq contract.) Armed via `scripts/upstreams/upstream-watch-cadence.sh` (one
+with jq, restoring the pure bash+gh+jq contract.) Scheduled via `scripts/upstreams/upstream-watch-cadence.sh` (one
 daily scheduled task, default 06:00 local).
-
-Each run builds the inventory of open PRs/issues authored by the operator
-(across every tracked repo, excluding the operator's own), enriches every
-item (comments, reviews, CI conclusion at the current head SHA, mergeable
-state), diffs the result against the previous run's
-snapshot (`$STATE_DIR/last_seen.json`), and — only on a delta — writes a
-dated report and sends one Telegram line. A no-delta run touches nothing but
-the state file and costs zero tokens.
 
 ## Report location
 
@@ -55,17 +47,7 @@ with no report ever written for it.
 
 ## Exit codes
 
-- `0` — ran clean, no delta.
-- `10` — ran clean, delta found (report written + Telegram sent, best-effort).
-- `2` — instrument failure: `gh` auth/rate-limit/parse failure on any call,
-  the "0 items now vs >0 last-seen" positive-control refusal (never read that as
-  "everything closed" — presume the instrument broke), a required render
-  field (title/url) resolving null/empty, or a broken `handover_root` /
-  report-bucket resolution / report-write on a run that DOES have a delta to
-  report. In every one of the delta-but-failed cases, state is left
-  UNTOUCHED — the inventory itself was fine, only the reporting step failed,
-  and leaving state alone means the same delta is retried next run instead of
-  being permanently marked "seen" with no report ever written for it.
+See the header of `scripts/upstreams/upstream-watch.sh`.
 
 ## A single `jq` wrapper strips CR
 
@@ -84,16 +66,55 @@ even from a capture path the wrapper does not cover.
 
 ## Test seams
 
-Used by `scripts/upstreams/test-upstream-watch.sh` (a fake `gh` driven by a
-`world.json` fixture — see its header for the full harness):
+See the header of `scripts/upstreams/upstream-watch.sh` and `scripts/upstreams/test-upstream-watch.sh`.
 
-- `UPSTREAM_WATCH_GH` — `gh` binary override.
-- `UPSTREAM_WATCH_ME` — skip `gh api user`; use this login directly.
-- `UPSTREAM_WATCH_STATE_DIR` — overrides the whole `.himmel/upstream-watch`
-  dir.
-- `UPSTREAM_WATCH_HIMMEL_ROOT` — overrides the resolved primary checkout,
-  used for the Telegram `.env` lookup and as the path matched against the
-  handover registry.
-- `HANDOVER_DIR` / `HANDOVER_REGISTRY` — existing handover-system
-  conventions; see `scripts/lib/handover-path.sh` and
-  `scripts/handover/resolve-active-item.sh`.
+## Filing on an outside repo
+
+An issue we file on a repo we do not own is searched for first, so we stop filing duplicates
+(pingdotgg/t3code 46528 was closed as a duplicate of an older report). Before any filing path
+(`gh issue create -R`, `gh api repos/<o>/<r>/issues`, `/upstream-file`, a T3 or Codex thread
+brief), run the helper:
+
+```bash
+bash scripts/lib/outside-issue-search.sh --repo <owner/repo> --ticket <KEY> --query "<title keywords>" [--action new|comment|link]
+```
+
+It runs `gh search issues` and `gh search prs` (open and closed) for the query and its adjacent
+keyword pairs (a full-title query alone only finds a report that shares every word), then lists the
+merged hits, narrow queries weighing more. At most 8 queries run (the full query and up to 7
+pairs) and only the 15 top-scoring hits are shown and recorded, so a related report can still fall
+outside the list: read the hits, and search the repo by hand when the list looks off. With no hit
+it records `new`. With a hit it asks for `--action`: `comment` or `link` instead of a new issue is
+the intent, `new` is allowed when the hits are a different problem. The record lands at
+`${HIMMEL_STATE_DIR:-$HOME/.himmel/state}/outside-issue-search/<KEY>/<owner>__<repo>.json`
+(repo, ticket, query, hits, action, timestamp); the file name is lowercase. A search deletes the
+earlier record for its repo and ticket first, so a failed search leaves no stale `new`.
+`--check --repo <r> [--ticket <K>] [--max-age <s>] [--need-action <a> [--title <text>]]` exits 0 on
+a record no older than `--max-age` (default 86400 s). With `--need-action` it also needs that
+action, and with `--title` a query that shares a keyword with the title (a keyword is a lowercase
+run of three or more letters, digits or underscores that is not a stop word). It exits 4 when the
+fresh records hold no such action, 5 when none shares a keyword, 6 when the title has no keyword.
+
+The guard `scripts/hooks/guard-outside-issue-create.sh` runs before every Bash call in a himmel
+checkout, in Claude and Codex sessions, and refuses an outside create that has no fresh search
+record that chose `new` and shares a keyword with the literal title. It reads three forms:
+`gh issue create` (or `new`), `gh api repos/<o>/<r>/issues` with a POST, and an api create by
+repository id, also through `rtk`, `env`, `bash -c` and quote splitting. Our own owner (the owner
+of the himmel checkout's `origin`) passes with no record. Any other owner needs a literal
+`--repo <owner>/<repo>` on github.com and a literal `--title` (or `-f title=`) with a real keyword.
+It refuses with one of four messages:
+
+- no fresh record that chose `new` and matches this title: search first (the message prints the
+  helper command);
+- the fresh record chose `comment` or `link`: comment on or link the matching report, or record
+  `--action new` when the hits are a different problem;
+- the guard cannot check the create, with a reason: `repo not literal`, `title not literal`,
+  `title has no keyword`, `host is not github.com`, `unquoted substitution`,
+  `no --repo in a multi-remote or moved checkout`, `GH_REPO or GH_HOST in the command` (name the
+  repo as `github.com/<owner>/<repo>`) or `helper failed`;
+- the command mentions `gh` and `issue` but cannot be read: retry with the text in single quotes,
+  or pass the body from a file.
+
+The bypass is `OUTSIDE_ISSUE_SEARCH_OK=1`, set in the launching shell (an operator grant). Forms a
+text guard cannot see are not covered: a command word built at run time, `gh` inside a script, a
+GraphQL create and another HTTP client.

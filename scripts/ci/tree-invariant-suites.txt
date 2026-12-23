@@ -3,9 +3,22 @@
 # One row per suite: the suite path, a TAB, then one anchored extended regex
 # (grep -E) matched against every path a range changes, the new name and, for a
 # rename, the old one. A suite whose regex matches any changed path joins the
-# impacted-suites.sh selection. Blank lines and # comments are ignored.
+# impacted-suites.sh selection. A row may end in a third TAB field, `added`: its
+# regex is then matched only against the paths a range adds or deletes (a
+# rename is both), not the ones it modifies. Blank lines and # comments are ignored.
 
-scripts/observability/test-exit-codes.sh	^(scripts/observability/exit-codes\.json|scripts/(quiet-run|check-ci)\.sh|scripts/handover/(merge-on-green|queue-lock)\.sh|scripts/handover/chief-kit/(ready-check|go)\.sh|scripts/cr/file-deferred-issues\.sh|scripts/ci/tmp-sweep\.sh|scripts/guardrails/guard-gh\.sh|scripts/hooks/(check-hookspath|check-platforms-tested|check-security-reviewed)\.sh)$
+scripts/observability/test-exit-codes.sh	^(scripts/observability/exit-codes\.json|scripts/(quiet-run|check-ci)\.sh|scripts/handover/(merge-on-green|queue-lock)\.sh|scripts/handover/chief-kit/(ready-check|go|current-base-interaction)\.sh|scripts/cr/file-deferred-issues\.sh|scripts/ci/tmp-sweep\.sh|scripts/guardrails/guard-gh\.sh|scripts/hooks/(check-hookspath|check-platforms-tested|check-security-reviewed)\.sh)$
 scripts/handover/chief-kit/test-model-check-report.sh	^marketplace/plugins/pstack/skills/statechart/scripts/
 scripts/cr/test-impacted-suites.sh	^(scripts/observability/exit-codes\.json|marketplace/plugins/pstack/skills/statechart/scripts/)
 scripts/lanes/tests/pstack-plugin.test.mjs	^marketplace/plugins/pstack/(skills/|docs/|LICENSE$|vendor-hashes\.json$)
+scripts/parity/test-ws5-invariants.sh	^(CLAUDE\.md|\.claude/settings\.json|\.github/workflows/.*\.ya?ml|(.*/)?hooks\.json|.*\.(py|mts|tsx|service|timer|plist))$
+scripts/lint/test-check-rule-tags.sh	^(CLAUDE\.md|docs/handover/(worker-preface|chief-template)\.md|\.pre-commit-config\.yaml|scripts/lint/list-enforced-rules\.sh)$
+scripts/lint/test-check-swallowed-errors.sh	^(scripts/(hooks|cr|handover|ci)/.*\.sh|scripts/lint/swallowed-errors-baseline\.txt)$
+scripts/handover/chief-kit/test-gen-briefs.sh	^(docs/handover/|scripts/handover/chief-kit/)
+scripts/handover/chief-kit/test-next-dispatchable.sh	^scripts/handover/chief-kit/fixtures/queue-lines/
+scripts/hooks/bench-hook-stack.test.mjs	^scripts/hooks/[^/]+$	added
+scripts/hooks/test-hook-jq-no-user-library.sh	^scripts/hooks/[^/]+$	added
+scripts/install/test-optional-tools.sh	^(scripts/install/(optional-tools\.json$|staged-schema/)|scripts/telemetry/schema/00[1-4]-|scripts/lanes/plugin-profiles\.json$|scripts/codex/codex-profiles\.json$|scripts/t3/antigravity-profiles\.json$|marketplace/\.claude-plugin/marketplace\.json$|docs/setup/settings-template\.json$)
+scripts/ci/test-check-no-absent-search-tools.sh	^(\.claude/agents/[^/]+\.md|marketplace/plugins/[^/]+/(agents/[^/]+\.md|hooks/[^/]+\.sh)|scripts/hooks/[^/]+\.sh|\.claude/settings\.json)$
+scripts/lanes/tests/profile-matrix.test.mjs	^(scripts/lanes/(profile-matrix\.(mjs|json)|plugin-profiles\.json)|marketplace/plugins/[^/]+/\.claude-plugin/plugin\.json)$
+scripts/lint/test-check-state-db-writes.sh	^scripts/lint/check-state-db-writes\.sh$

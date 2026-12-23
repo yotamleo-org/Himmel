@@ -91,7 +91,6 @@ function buildReport(vault, date, content, eol) {
   for (const id of applied) seen.add(id);
   const sources = sourcesByDate.get(date);
   const today = parseItems(sectionLines(content, REPORT_HEADING));
-  // Only today's own suggestions; a resolved carried line stays under Carried over.
   const kept = today.filter((it) => it.since === date && isResolved(it.mark) && !applied.has(it.id));
   const actions = suggestActions(sources, mocs, { date, seen, kept });
   const marks = new Map(today.map((it) => [it.id, it.mark]));
@@ -127,7 +126,6 @@ function walkMd(dir, skipDirs) {
 /** Captured → inbox: clips anywhere in Clippings/ with `date_clipped: <date>`. */
 function countCaptured(vault, date) {
   const root = path.join(vault, "Clippings");
-  // _synthesis/ holds proposal pages (not clips); everything else is in scope.
   const files = walkMd(root, new Set(["_synthesis"]));
   let n = 0;
   for (const abs of files) {
@@ -144,7 +142,6 @@ function countReviewedByKind(vault, date) {
   let total = 0;
   const byKind = {};
   for (const e of entries) {
-    // Flat pool only — _rejected/ (and any subdir) is not "reviewed → evidence".
     if (!e.isFile() || !e.name.endsWith(".md")) continue;
     const abs = path.join(dir, e.name);
     let content;
@@ -192,11 +189,6 @@ function ledgerSubjects(vault, date) {
     try { e = JSON.parse(t); } catch { continue; }
     if (!e || typeof e.ts !== "string" || localDateOf(e.ts) !== date) continue;
     if (!e.subject) continue;
-    // Stay a pure recount of STATE: the ledger is append-only, but `--revert`
-    // deletes a reverted stub's page without truncating the ledger. Skip any
-    // subject whose page no longer exists on disk so a created-then-reverted
-    // stub never leaves a dangling [[subject]] backref / overstated count in the
-    // daily note (a densified page still exists, so it survives this guard).
     const subjectAbs = path.join(vault, String(e.subject).split("/").join(path.sep));
     if (!fs.existsSync(subjectAbs)) continue;
     const link = `[[${String(e.subject).replace(/\.md$/, "")}]]`;
@@ -206,7 +198,6 @@ function ledgerSubjects(vault, date) {
       if (!seenD.has(link)) { seenD.add(link); densified.push(link); }
     }
   }
-  // A subject created AND densified on the same day shows only under Promoted.
   return { promoted, densified: densified.filter((l) => !seenP.has(l)) };
 }
 

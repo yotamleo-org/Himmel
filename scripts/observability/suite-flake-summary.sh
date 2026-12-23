@@ -2,24 +2,6 @@
 # scripts/observability/suite-flake-summary.sh — read the suite-flake
 # ledger scripts/ci/run-shell-tests.sh appends to and summarise this
 # repo's FLAKE rows. Used by chief-kit tick.sh (flakes=) and board.mjs.
-#
-#   suite-flake-summary.sh [--since <epoch> | --days <n>] [--now <epoch>]
-#                          [--format tick|counts|detail]
-#
-#   tick    none | <rows>/<suites>@<top-suite>*<k>   (? when the ledger or jq is unreadable)
-#   counts  one "<n><TAB><suite>" per suite, most-flaked first (? when unreadable)
-#   detail  one "<suite><TAB><case><TAB><sha><TAB><run><TAB>x<n>" per row, newest
-#           first, <n> = that suite's rows in the window (the repeat count)
-#
-# Ledger path and repo id follow the writer: SUITE_FLAKE_LEDGER, else
-# $FAIL_LOG_DIR/flake-ledger.jsonl, else $HOME/.himmel/suite-flake-ledger.jsonl;
-# SUITE_FLAKE_REPO_ID, else cksum of the origin URL (never the URL), else cksum of
-# the checkout path. Only the last SUITE_FLAKE_TAIL_ROWS (default 2000) lines are
-# read. Rows of another repo, legacy rows with no repo id, non-flake rows and
-# malformed lines are skipped. Never fails: read problems print ?.
-#
-# The id functions come from scripts/lib/flake-repo-id.sh, the same file the
-# runner sources.
 set -uo pipefail
 
 format=tick since="" days=7 now=""
@@ -53,7 +35,6 @@ fi
 repo_id="${SUITE_FLAKE_REPO_ID:-}"
 if [ -z "$repo_id" ]; then
   here="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-  # The id functions are the runner's own: one lib, never a copy.
   # shellcheck source=scripts/lib/flake-repo-id.sh
   . "$here/scripts/lib/flake-repo-id.sh" 2>/dev/null || unreadable
   repo_id=$(_flake_repo_id "$here")
@@ -74,8 +55,6 @@ rows=$(tail -n "$tail_rows" "$ledger" 2>/dev/null \
       'fromjson? | select(type == "object" and .kind == "flake" and .repo == $repo
          and (.ts | type) == "number" and .ts >= $since and (.suite | type) == "string")' 2>/dev/null) || unreadable
 
-# One jq pass over the matching rows; control characters in text print as spaces
-# so a TICK line or a TSV stays one line.
 clean='gsub("[[:cntrl:]]"; " ")'
 case "$format" in
   tick)

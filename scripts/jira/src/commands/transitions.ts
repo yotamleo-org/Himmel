@@ -6,8 +6,6 @@ export function formatTransitions(transitions: JiraTransition[]): string {
   if (transitions.length === 0) {
     return 'No available transitions for this issue.';
   }
-  // id<TAB>name per line, mirroring the `list` / `get` table-of-tabs output
-  // style used elsewhere in the CLI. Lets operators pipe through awk/cut.
   return transitions.map((t) => `${t.id}\t${t.name}`).join('\n');
 }
 

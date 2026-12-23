@@ -18,12 +18,8 @@ set -uo pipefail
 
 _DHD_UNIVERSAL="auto-approve-safe-bash block-edit-on-main block-read-secrets inject-initiative"
 
-# Forward-slash + strip a trailing slash so the in-repo self-compare is robust to
-# backslash paths (Windows) without needing realpath on a maybe-absent file.
 _dhd_norm() { local s="${1//\\//}"; printf '%s' "${s%/}"; }
 
-# Echo "yes" when <settings> wires a hook whose command path contains
-# scripts/hooks/<basename>.sh anywhere (PreToolUse stanza or SessionStart array).
 _dhd_has_hook() {
   local settings="$1" base="$2" pat
   [ -f "$settings" ] || { echo no; return; }
@@ -39,7 +35,6 @@ _dhd_has_hook() {
 
 detect_hook_dup() {
   local user="$1" project="$2" himmel="$3"
-  # In-repo suppression: project settings IS himmel's own settings.json.
   if [ "$(_dhd_norm "$project")" = "$(_dhd_norm "$himmel/.claude/settings.json")" ]; then
     return 0
   fi

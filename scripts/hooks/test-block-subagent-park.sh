@@ -50,9 +50,13 @@ assert_contains() {
     fi
 }
 
-run_hook() {  # run_hook <name> <json> [env...] — writes out-<name>/err-<name>, echoes rc
+WG_ON_CFG="$TMP/wg-on"
+mkdir -p "$WG_ON_CFG"
+printf '{"policy":{"workflowGuards":{"subagent_park":true}}}\n' > "$WG_ON_CFG/config.json"
+
+run_hook() {
     local name="$1" json="$2"; shift 2
-    printf '%s' "$json" | env "$@" "$BASH_ABS" "$HOOK" \
+    printf '%s' "$json" | env HIMMEL_CONFIG_DIR="$WG_ON_CFG" "$@" "$BASH_ABS" "$HOOK" \
         >"$TMP/out-$name" 2>"$TMP/err-$name"
     echo "$?"
 }
@@ -64,7 +68,15 @@ SUBAGENT_MONITOR='{"agent_id":"sub-1","tool_name":"Monitor","tool_input":{}}'
 MAIN_BG='{"tool_name":"Bash","tool_input":{"command":"sleep 300","run_in_background":true}}'
 SUBAGENT_FG='{"agent_id":"sub-1","tool_name":"Bash","tool_input":{"command":"echo hi"}}'
 
-echo "=== DENY: subagent parking ==="
+echo "=== Default OFF (no config): subagent parking allowed by default ==="
+
+RC_DEF_BG=$(printf '%s' "$SUBAGENT_BG" | env HIMMEL_CONFIG_DIR="$TMP/none" "$BASH_ABS" "$HOOK" >"$TMP/out-def-bg" 2>"$TMP/err-def-bg"; echo $?)
+assert_rc "0a. default OFF allows subagent Bash run_in_background:true" 0 "$RC_DEF_BG"
+
+RC_DEF_MON=$(printf '%s' "$SUBAGENT_MONITOR" | env HIMMEL_CONFIG_DIR="$TMP/none" "$BASH_ABS" "$HOOK" >"$TMP/out-def-mon" 2>"$TMP/err-def-mon"; echo $?)
+assert_rc "0b. default OFF allows subagent Monitor" 0 "$RC_DEF_MON"
+
+echo "=== DENY: subagent parking (when .policy.workflowGuards.subagent_park=true) ==="
 
 RC1=$(run_hook subagent-bg-denied "$SUBAGENT_BG")
 assert_rc "1. subagent + Bash run_in_background:true -> DENIED" 2 "$RC1"
@@ -88,13 +100,6 @@ assert_contains "5b. message names the 600000 ms timeout ceiling" "600000 ms" "$
 assert_contains "5c. message names scripts/quiet-run.sh for genuinely long work" "scripts/quiet-run.sh" "$DENY_TEXT"
 assert_contains "5d. message says BOUNDED polls, never unbounded" "BOUNDED" "$DENY_TEXT"
 
-# a MALFORMED agent_id must ALLOW, not deny.
-# The documented contract is an identifier string; `true`/`123`/`{}`/"" are
-# contract violations, and this hook fails OPEN on anything it cannot read
-# (missing jq, empty stdin) -- a malformed payload belongs in that bucket.
-# These also pin the opposite trap: the original `.agent_id // empty`
-# extraction swallowed `false` as absent, and a naive "any present value"
-# fix would have made all of these DENY. Only a non-empty STRING denies.
 for bad in 'true' '123' '{}' '""'; do
     RC_BAD=$(run_hook "subagent-malformed-id"         "{\"agent_id\":$bad,\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"x\",\"run_in_background\":true}}")
     assert_rc "6. malformed agent_id ($bad) -> ALLOWED (fail-open, not a subagent signal)" 0 "$RC_BAD"
@@ -124,6 +129,15 @@ STUB_PATH_NO_JQ=$(printf '%s' "$PATH" | tr ':' '\n' | while IFS= read -r _d; do
 done | tr '\n' ':')
 RC_NOJQ=$(printf '%s' "$SUBAGENT_BG" | env PATH="$STUB_PATH_NO_JQ" "$BASH_ABS" "$HOOK" >"$TMP/out-nojq" 2>"$TMP/err-nojq"; echo $?)
 assert_rc "jq absent allows (fail-open)" 0 "$RC_NOJQ"
+
+echo "=== a missing workflow-guards.sh enforces ==="
+NOLIB="$TMP/nolib/scripts/hooks"
+mkdir -p "$NOLIB"
+cp "$HOOK" "$NOLIB/"
+cp -R "$(dirname "$HOOK")/lib" "$NOLIB/"
+NOLIB_HOOK="$NOLIB/$(basename "$HOOK")"
+RC_NOLIB=$(printf '%s' "$SUBAGENT_BG" | env HIMMEL_CONFIG_DIR="$TMP/none" "$BASH_ABS" "$NOLIB_HOOK" >"$TMP/out-nolib" 2>"$TMP/err-nolib"; echo $?)
+assert_rc "missing workflow-guards.sh still denies subagent parking" 2 "$RC_NOLIB"
 
 echo ""
 echo "$((pass + fail)) checks, $pass passed, $fail failed"

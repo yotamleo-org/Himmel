@@ -28,13 +28,14 @@ set -u
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=scripts/lib/qmd-bounded.sh
 . "$REPO/scripts/lib/qmd-bounded.sh" || { echo "bulk-call: cannot load qmd-bounded.sh" >&2; exit 2; }
+# shellcheck source=scripts/lib/flock.sh
+. "$REPO/scripts/lib/flock.sh" || exit 2
 # shellcheck source=scripts/lib/llm-backend.sh
 . "$REPO/scripts/lib/llm-backend.sh" || { echo "bulk-call: cannot load llm-backend.sh" >&2; exit 2; }
 
 usage() { echo "bulk-call: $*" >&2; exit 2; }
-seg_ok() { case "$1" in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*) return 1 ;; esac; }
+seg_ok() { case "$1" in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*|*.[Ll][Oo][Cc][Kk]) return 1 ;; esac; }
 
-# Read, Glob and Grep are the whole grant: no Agent/Task tool, so the child cannot spawn, and no write or shell
 BULK_TOOLS="Read,Glob,Grep"
 BUDGET_CEILING="0.05"
 CLASS_MAX=8192
@@ -42,7 +43,6 @@ PATHS_MAX=40
 . "$REPO/scripts/lib/himmel-tmp.sh" || { echo "bulk-call: cannot load himmel-tmp.sh" >&2; exit 2; }
 ROOT="$(himmel_judge_scratch_root)" || { echo "bulk-call: no disk temp root: scripts/lib/himmel-tmp.sh refused it (RAM-backed or unreadable-type filesystem, or a HIMMEL_TMP_ROOT that is not an absolute plain disk path); set HIMMEL_TMP_ROOT to a directory on disk and run again" >&2; exit 2; }
 
-# a pid and every descendant of it, deepest first, so a cancel reaches claude and anything it left running
 # shellcheck disable=SC2329 # called from kill_tree
 tree_pids() {
   local kid
@@ -50,39 +50,47 @@ tree_pids() {
   echo "$1"
 }
 
-# TERM the whole tree, wait (bounded) for the call to stop and settle its reservation, then KILL whatever
-# ignored it. A fixed short grace let the KILL land on claude-api.sh mid-settle on a loaded box.
 # shellcheck disable=SC2329 # invoked from the TERM trap string below
 kill_tree() {
   local pids p i=0 live=1
-  pids="$(tree_pids "$1")"
+  pids="$(exec 9>&-; tree_pids "$1")"
   for p in $pids; do kill -TERM "$p" 2>/dev/null; done
-  # the call's own pid is this shell's child and stays a zombie until the wait below, so it is not polled
   while [ "$live" -eq 1 ] && [ "$i" -lt 100 ]; do
     live=0
     for p in $pids; do [ "$p" = "$1" ] || ! kill -0 "$p" 2>/dev/null || live=1; done
-    [ "$live" -eq 0 ] || { sleep 0.1; i=$((i + 1)); }
+    [ "$live" -eq 0 ] || { sleep 0.1 9>&-; i=$((i + 1)); }
   done
   for p in $pids; do kill -KILL "$p" 2>/dev/null; done
 }
 
-# cancel is trusted dispatch too: a worker cannot stop a call its chief launched
+request_cancel() {
+  local req="$1/cancel.$2"
+  [ -d "$1" ] && [ ! -L "$1" ] && [ -O "$1" ] && [ ! -L "$req" ] || return 1
+  mkdir "$req" 2>/dev/null || { [ -d "$req" ] && [ ! -L "$req" ]; }
+}
+
+cancel_requested() { [ -d "$WORK/cancel.$RID" ] && [ ! -L "$WORK/cancel.$RID" ]; }
+
+run_id() { [ ! -f "$1/run.id" ] || [ -L "$1/run.id" ] || cat "$1/run.id" 2>/dev/null; }
+
 [ -z "${HIMMEL_CONSOLE_LEG:-}" ] && [ -z "${HIMMEL_CONSOLE_RELAY:-}" ] ||
   { echo "bulk-call: refusing - a chief worker or relay does not launch or cancel API calls on its own authority; ask your chief" >&2; exit 4; }
 
 if [ "${1:-}" = "--cancel" ]; then
   [ "$#" -eq 2 ] || usage "--cancel needs exactly one task id"
   seg_ok "$2" || usage "task id must be a path segment"
-  # the running bridge holds this lock for its whole life, so a free lock means no run and the pid file is stale
-  # (a reused pid is never signalled)
   if [ ! -f "$ROOT/bulk-$2.lock" ] || ! exec 9<"$ROOT/bulk-$2.lock"; then echo "bulk-call: no running task $2" >&2; exit 3; fi
   # prim-ok: a non-blocking probe (flock -n) of a lock another process holds for its whole life; with_lock blocks and scopes to one command
-  if flock -n 9; then echo "bulk-call: no running task $2" >&2; exit 3; fi
-  P="$(cat "$ROOT/bulk-$2/pid" 2>/dev/null)"
-  case "$P" in ''|*[!0-9]*) echo "bulk-call: task $2 has no pid yet" >&2; exit 3 ;; esac
-  # the pid file can lag a restart: only the process that really holds the lock (fd 9) is signalled
-  [ "$(readlink "/proc/$P/fd/9" 2>/dev/null)" = "$ROOT/bulk-$2.lock" ] || { echo "bulk-call: task $2 pid is not the lock holder" >&2; exit 3; }
-  kill -TERM "$P" || { echo "bulk-call: cannot signal task $2" >&2; exit 3; }
+  RID="$(run_id "$ROOT/bulk-$2")"
+  rc=0; himmel_flock -n 9 || rc=$?
+  case "$rc" in
+    0) echo "bulk-call: no running task $2" >&2; exit 3 ;;
+    1) ;;
+    *) echo "bulk-call: cannot probe lock for task $2 (rc=$rc)" >&2; exit 3 ;;
+  esac
+  seg_ok "$RID" || { echo "bulk-call: task $2 has no active run" >&2; exit 3; }
+  request_cancel "$ROOT/bulk-$2" "$RID" || { echo "bulk-call: cannot request cancel of task $2" >&2; exit 3; }
+  [ "$(run_id "$ROOT/bulk-$2")" = "$RID" ] || { echo "bulk-call: task $2 is already finishing" >&2; exit 3; }
   echo "bulk-call: cancel sent to task $2"
   exit 0
 fi
@@ -98,7 +106,7 @@ while [ "$#" -gt 0 ]; do
   shift 2
 done
 
-seg_ok "$TASK" || usage "--task-id must be a path segment ([A-Za-z0-9][A-Za-z0-9._-]*)"
+seg_ok "$TASK" || usage "--task-id must be a path segment ([A-Za-z0-9][A-Za-z0-9._-]*) not ending in .lock"
 PROVIDER="$(llm_backend_model_provider "$MODEL")" || PROVIDER=""
 case "$PROVIDER:$MODEL" in
   anthropic:claude-haiku-*|anthropic:haiku) ;;
@@ -136,25 +144,26 @@ while IFS= read -r p || [ -n "$p" ]; do
 done < "$PFILE"
 [ "$NPATHS" -gt 0 ] && [ "$NPATHS" -le "$PATHS_MAX" ] || usage "--paths-file must list 1 to $PATHS_MAX files"
 
-# one task id = one owned work dir; a live run on the same id is refused, a finished one is started clean
 WORK="$ROOT/bulk-$TASK"
 (umask 077; mkdir -p "$ROOT") 2>/dev/null
-# checked before the chmod, which would follow a planted symlink and change its target
 [ -d "$ROOT" ] && [ ! -L "$ROOT" ] && [ -O "$ROOT" ] || usage "$ROOT must be a real directory owned by this user"
 chmod 700 "$ROOT" || usage "cannot restrict $ROOT to this user"
-exec 9>"$ROOT/bulk-$TASK.lock" || usage "cannot open the task lock"
+lock="$ROOT/bulk-$TASK.lock"
+if [ -L "$lock" ] || { [ -e "$lock" ] && [ ! -f "$lock" ]; }; then usage "the lock path $lock must be a regular file"; fi
+exec 9>>"$lock" || usage "cannot open the task lock"
 # prim-ok: fail-fast (flock -n) and held on fd 9 until the process exits; with_lock blocks and scopes to one command
-flock -n 9 || usage "task $TASK is already running"
-rm -rf "$WORK"
-mkdir -p "$WORK/cwd" || usage "cannot create $WORK"
-chmod 700 "$WORK"
+himmel_flock -n 9 || usage "task $TASK is already running"
+rm -rf "$WORK" 9>&-
+mkdir -p "$WORK/cwd" 9>&- || usage "cannot create $WORK"
+chmod 700 "$WORK" 9>&-
+RID="$$-$(exec 9>&-; date +%s)-$RANDOM"
+trap 'rm -f "$WORK/run.id" 9>&-' EXIT
+(set -C;printf '%s\n' "$RID" >"$WORK/run.id") 9>&- || usage "cannot write the run id in $WORK"
 RAW="$WORK/raw.json" ERR="$WORK/err.txt" PARSED="$WORK/parsed.json" SITES="$WORK/sites.json"
 ART="$WORK/bulk-$TASK.json"
-JOB="bulk-$TASK-$(date +%s)-$$"
-case "$JOB" in *[!A-Za-z0-9._:-]*) JOB="bulk-$(date +%s)-$$" ;; esac
+JOB="bulk-$TASK-$(exec 9>&-; date +%s)-$$"
+case "$JOB" in *[!A-Za-z0-9._:-]*) JOB="bulk-$(exec 9>&-; date +%s)-$$" ;; esac
 
-# The fixed instruction goes first and is the same for every bulk call, so the prefix caches; the class text and
-# the paths come last.
 if [ "$PROVIDER" = anthropic ]; then
   TOOLS_LINE="You have Read, Glob and Grep only. Never run or change anything."
   READ_LINE="Read each listed file. Report a site only when you can point at the line; do not guess and do not read files that are not listed."
@@ -175,7 +184,7 @@ $(cat "$CFILE")
 --- FILES (absolute paths, one per line) ---
 $1"
 }
-PROMPT="$(make_prompt "$(cat "$PFILE")")"
+PROMPT="$(exec 9>&-; make_prompt "$(cat "$PFILE")")"
 
 EFFORT_ARGS=()
 [ -z "$EFFORT" ] || EFFORT_ARGS=(--effort "$EFFORT")
@@ -186,13 +195,11 @@ if [ "$KIND" = batch ]; then
   while IFS= read -r p || [ -n "$p" ]; do
     [ -n "$p" ] || continue
     n=$((n + 1))
-    node -e 'process.stdout.write(JSON.stringify({ key: process.argv[1], prompt: process.argv[2] }) + "\n")' "p$n" "$(make_prompt "$p")" \
+    node -e 'process.stdout.write(JSON.stringify({ key: process.argv[1], prompt: process.argv[2] }) + "\n")' "p$n" "$(exec 9>&-; make_prompt "$p")" 9>&- \
       >>"$WORK/requests.jsonl" || usage "cannot write the batch requests"
   done < "$PFILE"
 fi
 
-# claude-api.sh holds the reservation and settles or keeps it unknown; this bridge never touches the ledger, so a
-# killed call keeps its full reservation. cwd is an empty scratch dir (the sandbox leaves stubs in a call's cwd).
 CANCELLED=0 CALL=""
 trap 'CANCELLED=1; kill_tree "$CALL"' TERM INT
 RC=0
@@ -203,7 +210,9 @@ case "$PROVIDER" in
 esac
 [ "$KIND" != batch ] || LAUNCHER=gemini-batch.mjs
 (
+  exec 9>&-
   cd "$WORK/cwd" || exit 2
+  ! cancel_requested || exit 0
   if [ "$PROVIDER" = anthropic ]; then
     qmd_bounded "$TIMEOUT" env HIMMEL_API_TOOLS="$BULK_TOOLS" HIMMEL_API_KIND=bulk HIMMEL_API_JOB_ID="$JOB" \
       bash "$REPO/scripts/api-lane/claude-api.sh" -p "$PROMPT" --model "$MODEL" --permission-mode dontAsk \
@@ -219,14 +228,17 @@ esac
   fi
 ) &
 CALL=$!
-# published only once the TERM trap is installed, so a cancel can never hit a bridge that has no handler yet
 echo "$$" > "$WORK/pid"
+while kill -0 "$CALL" 2>/dev/null; do
+  ! cancel_requested || { CANCELLED=1; kill_tree "$CALL"; break; }
+  sleep 0.2 9>&-
+done
 wait "$CALL" || RC=$?
-# a trapped signal ends the first wait early; reap the killed call before reading its files
 [ "$CANCELLED" -eq 0 ] || wait "$CALL" 2>/dev/null
+! cancel_requested || CANCELLED=1
 
 if [ "$KIND" = batch ] && [ "$CANCELLED" -eq 0 ] && [ "$RC" -eq 0 ]; then
-  BCOST="$(sed -n -E 's/^gemini-batch: .* cost ([0-9]+\.[0-9]+) USD.*/\1/p' "$ERR" | tail -n 1)"
+  BCOST="$(exec 9>&-; sed -n -E 's/^gemini-batch: .* cost ([0-9]+\.[0-9]+) USD.*/\1/p' "$ERR" 9>&- | tail -n 1 9>&-)"
   # shellcheck disable=SC2016  # the ${...} in the script is JavaScript, not a shell expansion
   node -e '
     const fs = require("node:fs");
@@ -255,7 +267,7 @@ if [ "$KIND" = batch ] && [ "$CANCELLED" -eq 0 ] && [ "$RC" -eq 0 ]; then
       }
     }
     emit(false, JSON.stringify({ sites }));
-  ' "$WORK/batch.out" "$PFILE" "$BCOST" "$RAW" 2>/dev/null || RC=1
+  ' "$WORK/batch.out" "$PFILE" "$BCOST" "$RAW" 2>/dev/null 9>&- || RC=1
 fi
 
 STATUS="" REASON="" COST=""
@@ -264,20 +276,17 @@ if [ "$CANCELLED" -eq 1 ]; then
 elif [ "$RC" -eq 124 ]; then
   STATUS=TIMEOUT REASON="no result within ${TIMEOUT}s; the reservation stays held in the ledger"
 elif [ "$RC" -ne 0 ]; then
-  REFUSAL="$(sed -n -E 's/^(claude-api|openai-api|gemini-api|gemini-batch): refused: //p' "$ERR" | head -n 1)"
+  REFUSAL="$(exec 9>&-; sed -n -E 's/^(claude-api|openai-api|gemini-api|gemini-batch): refused: //p' "$ERR" 9>&- | head -n 1 9>&-)"
   if [ -n "$REFUSAL" ]; then STATUS=REFUSED REASON="$REFUSAL"
   else STATUS=ERROR REASON="$LAUNCHER exited $RC; the reservation stays held as unknown"; fi
 fi
 
-# A non-zero exit can still leave a JSON result (claude stopped on its own budget): its cost goes into the
-# artifact, but the status stays ERROR and no site is kept.
 if [ "$CANCELLED" -eq 0 ] && { [ "$RC" -eq 0 ] || { [ "$STATUS" = ERROR ] && [ -s "$RAW" ]; }; }; then
-  if node "$REPO/scripts/api-lane/bulk-result.mjs" parse "$RAW" "$PFILE" "$SITES" >"$PARSED" 2>/dev/null; then
-    # the parser's own fields, read back with node so no value is ever evaluated by the shell
+  if node "$REPO/scripts/api-lane/bulk-result.mjs" parse "$RAW" "$PFILE" "$SITES" >"$PARSED" 2>/dev/null 9>&-; then
     pf() { node -e 'const v=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"))[process.argv[2]];process.stdout.write(v==null?"":String(v))' "$PARSED" "$1"; }
-    PSTATUS="$(pf status)"; COST="$(pf cost_usd)"
-    if [ "$RC" -eq 0 ]; then STATUS=$PSTATUS REASON="$(pf reason)"
-    else REASON="$LAUNCHER exited $RC; $(pf reason)"; fi
+    PSTATUS="$(exec 9>&-; pf status)"; COST="$(exec 9>&-; pf cost_usd)"
+    if [ "$RC" -eq 0 ]; then STATUS=$PSTATUS REASON="$(exec 9>&-; pf reason)"
+    else REASON="$LAUNCHER exited $RC; $(exec 9>&-; pf reason)"; fi
     [ "$PROVIDER" = anthropic ] || [ "$STATUS" != OK ] ||
       REASON="$REASON; no file contents were attached to this non-Claude call, so its sites are unverified and an empty list means nothing was checked"
   else
@@ -285,12 +294,15 @@ if [ "$CANCELLED" -eq 0 ] && { [ "$RC" -eq 0 ] || { [ "$STATUS" = ERROR ] && [ -
   fi
 fi
 
+rm -f "$WORK/run.id" 9>&- || usage "cannot retire the run id in $WORK"
+! cancel_requested || [ "$STATUS" = CANCELLED ] ||
+  { STATUS=CANCELLED REASON="cancelled by the dispatcher; the call's result is discarded"; }
+
 node "$REPO/scripts/api-lane/bulk-result.mjs" artifact "$ART" "status=$STATUS" "reason=$REASON" "task_id=$TASK" \
-  "class=class-sweep" "model=$MODEL" "budget_usd=$BUDGET" "cost_usd=$COST" "job_id=$JOB" --sites "$SITES" ||
+  "class=class-sweep" "model=$MODEL" "budget_usd=$BUDGET" "cost_usd=$COST" "job_id=$JOB" --sites "$SITES" 9>&- ||
   usage "cannot write the artifact"
-rm -f "$WORK/pid"
-# the writer can downgrade OK to ERROR; the exit code follows the artifact, not the pre-write status
-STATUS="$(node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).status))' "$ART" 2>/dev/null)" || STATUS=ERROR
+rm -f "$WORK/pid" 9>&-
+STATUS="$(exec 9>&-; node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).status))' "$ART" 2>/dev/null 9>&-)" || STATUS=ERROR
 printf '%s\n' "$ART"
 [ "$STATUS" = OK ] || exit 3
 exit 0

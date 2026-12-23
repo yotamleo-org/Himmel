@@ -36,7 +36,11 @@ sr_counted() {
 sr_line() { head -c $(($1 - 1)) /dev/zero | tr '\0' t; echo; }
 mkdir -p "$SR_DOCS/probe/scripts/ci" "$SR_DOCS/probe/docs/handover" "$SR_DOCS/probe/.claude/commands" || sr_die "cannot create $SR_DOCS"
 cp "$SR_ROOT/scripts/ci/check-doc-byte-budgets.sh" "$SR_DOCS/probe/scripts/ci/" || sr_die "cannot copy the table script"
-for sr_f in docs/handover/worker-preface.md docs/handover/chief-template.md .claude/commands/pr-check.md; do printf 'x' > "$SR_DOCS/probe/$sr_f"; done
+if [ -f "$SR_ROOT/limits/soft.tsv" ]; then
+    mkdir -p "$SR_DOCS/probe/limits" || sr_die "cannot create the probe limits dir"
+    cp "$SR_ROOT/limits/soft.tsv" "$SR_DOCS/probe/limits/soft.tsv" || sr_die "cannot seed the probe soft file"
+fi
+for sr_f in docs/handover/worker-preface.md docs/handover/worker-preface-native.md docs/handover/worker-preface-claudex.md docs/handover/worker-preface-openrouter.md docs/handover/chief-template.md .claude/commands/pr-check.md; do printf 'x' > "$SR_DOCS/probe/$sr_f"; done
 SR_PREFACE_MAX=$(sr_probe_env bash "$SR_DOCS/probe/scripts/ci/check-doc-byte-budgets.sh" | sed -n 's|^doc-byte-budgets: ok docs/handover/worker-preface.md [0-9]* <= \([0-9]*\)$|\1|p')
 [ -n "$SR_PREFACE_MAX" ] || sr_die "the table script printed no ok line for the preface"
 head -c 1048576 /dev/zero | tr '\0' x > "$SR_DOCS/probe-big.md"
@@ -62,15 +66,6 @@ sr_cmd_size=$(sr_counted "$SR_DOCS/CLAUDE.md")
 printf 'x' > "$SR_DOCS/link-target"
 printf '#!/usr/bin/env bash\nexport CLAUDE_MD_MAX_BYTES=999999\n' > "$SR_DOCS/bashenv.sh"
 
-# sr_apply <anchor> <mode> — one side's change, left in the working tree.
-#   wire     adds the hook n-hook.sh and wires it in .claude/settings.json
-#   allow    adds the same hook and allowlists it (unwired) — green alone, a STALE
-#            allowlist entry once the other side wires it
-#   clean-a / clean-b  unrelated docs
-#   sink     a newly added `cat "$1"` host-file read
-#   lint     a script the pinned shellcheck rejects
-#   ledgers  trips the ledgers-registry stub
-#   conflict-x / conflict-y  the same file, differently
 sr_apply() {
     local a="$1"
     case "$2" in
@@ -90,6 +85,14 @@ sr_apply() {
         conflict-y) mkdir -p "$a/docs" && echo y > "$a/docs/c.txt" ;;
         pref-top) { sr_line 66; cat "$a/docs/handover/worker-preface.md"; } > "$a/s.tmp" && mv "$a/s.tmp" "$a/docs/handover/worker-preface.md" ;;
         pref-end) sr_line 77 >> "$a/docs/handover/worker-preface.md" ;;
+        doc-row-raised)
+            sr_line 100 >> "$a/docs/handover/worker-preface.md"; sr_line 100 >> "$a/docs/handover/worker-preface.md"
+            mkdir -p "$a/limits"
+            if [ -f "$a/limits/soft.tsv" ]; then
+                awk -F'\t' -v OFS='\t' -v n=$((SR_PREFACE_MAX + 1000)) '$1 == "doc.worker-preface" { $2 = n; $5 = "Raised in the same change." } 1' "$a/limits/soft.tsv" > "$a/s.tmp" && mv "$a/s.tmp" "$a/limits/soft.tsv"
+            else
+                printf 'doc.worker-preface\t%s\tbytes\tdoc:docs/handover/worker-preface.md\tRaised in the same change.\n' $((SR_PREFACE_MAX + 1000)) > "$a/limits/soft.tsv"
+            fi ;;
         cmd-top) awk -v l="$(sr_line 100)" '{ print } /^## Rules$/ { print l }' "$a/CLAUDE.md" > "$a/s.tmp" && mv "$a/s.tmp" "$a/CLAUDE.md" ;;
         cmd-end) sr_line 100 >> "$a/CLAUDE.md" ;;
         tmpl-gone) rm -f "$a/docs/handover/chief-template.md" ;;
@@ -101,25 +104,25 @@ sr_apply() {
     esac
 }
 
-# sr_setup <anchor> — base B0 on origin main (the four real checks, or stubs),
-# the PR head (SR_PR mode) at refs/pull/77/head, then the sibling (SR_SIB mode)
-# landing on main AFTER the PR branched. SR_NOPULL=1 leaves the PR ref off
-# origin; SR_MOVED=1 advances it past the certified head; SR_NOCHK=1 leaves the
-# ledgers check out of the base; SR_PINREV overrides the shellcheck pin.
 sr_setup() {
     local a="$1" b0 f
     mkdir -p "$a/docs/handover" "$a/scripts/hooks" "$a/scripts/testing" "$a/scripts/observability" "$a/scripts/ci" "$a/scripts/lint" "$a/.claude/commands" || return 1
     for f in scripts/testing/check-unwired-hooks.sh scripts/testing/test-unwired-hooks.sh scripts/ci/check-host-file-read-sinks.sh \
-             scripts/lint/shell-lint.sh scripts/lint/hook-parse-check.sh \
+             scripts/lint/shell-lint.sh scripts/lint/shell-lint-batch.py scripts/lint/shell-lint-batch.awk scripts/lint/hook-parse-check.sh \
              scripts/ci/check-doc-byte-budgets.sh scripts/ci/check-claude-md-budget.sh; do
         cp "$SR_ROOT/$f" "$a/$f" || return 1
     done
     cp "$SR_DOCS/worker-preface.md" "$a/docs/handover/worker-preface.md" \
+        && cp "$SR_DOCS/probe/docs/handover/worker-preface-native.md" "$a/docs/handover/worker-preface-native.md" \
+        && cp "$SR_DOCS/probe/docs/handover/worker-preface-claudex.md" "$a/docs/handover/worker-preface-claudex.md" \
+        && cp "$SR_DOCS/probe/docs/handover/worker-preface-openrouter.md" "$a/docs/handover/worker-preface-openrouter.md" \
         && cp "$SR_DOCS/chief-template.md" "$a/docs/handover/chief-template.md" \
         && cp "$SR_DOCS/pr-check.md" "$a/.claude/commands/pr-check.md" \
         && cp "$SR_DOCS/CLAUDE.md" "$a/CLAUDE.md" || return 1
     : > "$a/scripts/lint/shell-lint-baseline.tsv"
     : > "$a/docs/.keep"
+    mkdir -p "$a/limits" && : > "$a/limits/.keep" || return 1
+    if [ -f "$SR_ROOT/limits/soft.tsv" ]; then cp "$SR_ROOT/limits/soft.tsv" "$a/limits/soft.tsv" || return 1; fi
     printf '#!/usr/bin/env bash\n[ "$#" -eq 0 ] || { echo "FAIL: ledgers stub got arguments: $*"; exit 1; }\n[ ! -e docs/.fail-ledgers ] || { echo "FAIL: ledgers stub"; exit 1; }\necho "PASS ledgers stub"\n' > "$a/scripts/observability/test-ledgers-registry.sh"
     [ "${SR_NOCHK:-0}" != 1 ] || rm -f "$a/scripts/observability/test-ledgers-registry.sh"
     if [ -n "${SR_ABSENT:-}" ]; then
@@ -128,26 +131,34 @@ sr_setup() {
         for f in "${absent[@]}"; do rm -f "$a/$f"; done
     fi
     [ -z "${SR_DANGLE:-}" ] || { rm -f "$a/$SR_DANGLE" && ln -s /nonexistent-target "$a/$SR_DANGLE" || return 1; }
-    # check-commit-msg.sh is the hook mog_build_fixture already lays down.
     for f in bus-deliver-hook.sh bus-deliver-sessionstart.sh bus-deliver-run.js wired-hook.sh check-commit-msg.sh; do
         [ -e "$a/scripts/hooks/$f" ] || : > "$a/scripts/hooks/$f"
     done
-    printf 'bus-deliver-run.js|HIMMEL-5030 not wired yet\n' \
+    printf 'bus-deliver-run.js|ACME-5030 not wired yet\n' \
         > "$a/scripts/testing/unwired-hooks-allowlist.txt"
     echo '{"hooks":{"PreToolUse":[{"hooks":[{"command":"bash scripts/hooks/wired-hook.sh"},{"command":"bash scripts/hooks/check-commit-msg.sh"},{"command":"bash scripts/hooks/bus-deliver-hook.sh"},{"command":"bash scripts/hooks/bus-deliver-sessionstart.sh"}]}]}}' > "$a/.claude/settings.json"
     printf 'repos:\n  - repo: https://github.com/shellcheck-py/shellcheck-py\n    rev: %s\n    hooks:\n      - id: shellcheck\n' "${SR_PINREV:-$SR_PIN}" > "$a/.pre-commit-config.yaml"
-    $SR_G -C "$a" add -A -- scripts docs .claude .pre-commit-config.yaml CLAUDE.md && $SR_G -C "$a" commit -qm base && $SR_G -C "$a" push -q origin HEAD:main || return 1
+    $SR_G -C "$a" add -A -- scripts docs .claude limits .pre-commit-config.yaml CLAUDE.md && $SR_G -C "$a" commit -qm base && $SR_G -C "$a" push -q origin HEAD:main || return 1
     b0="$($SR_G -C "$a" rev-parse HEAD)"
     sr_apply "$a" "${SR_PR:-none}" || return 1
-    $SR_G -C "$a" add -A -- scripts docs .claude .pre-commit-config.yaml CLAUDE.md && $SR_G -C "$a" commit -q --allow-empty -m pr || return 1
+    $SR_G -C "$a" add -A -- scripts docs .claude limits .pre-commit-config.yaml CLAUDE.md && $SR_G -C "$a" commit -q --allow-empty -m pr || return 1
     MOG_SETUP_SHA="$($SR_G -C "$a" rev-parse HEAD)"
-    if [ "${SR_NOPULL:-0}" != 1 ]; then $SR_G -C "$a" push -q origin HEAD:refs/pull/77/head || return 1; fi
+    MOG_SETUP_BASE="$b0"
+    if [ "${SR_NOPULL:-0}" != 1 ]; then
+        if [ "${SR_STALE:-0}" = 1 ]; then $SR_G -C "$a" push -q origin "$b0:refs/pull/77/head" || return 1
+        else $SR_G -C "$a" push -q origin HEAD:refs/pull/77/head || return 1; fi
+    fi
+    case "${SR_BRANCH:-}" in
+        match) $SR_G -C "$a" push -q origin HEAD:refs/heads/feat/stub-head || return 1 ;;
+        other) $SR_G -C "$a" commit -q --allow-empty -m branch-ahead && $SR_G -C "$a" push -q origin HEAD:refs/heads/feat/stub-head \
+                   && $SR_G -C "$a" reset -q --hard "$MOG_SETUP_SHA" || return 1 ;;
+    esac
     if [ "${SR_MOVED:-0}" = 1 ]; then
         $SR_G -C "$a" commit -q --allow-empty -m moved && $SR_G -C "$a" push -q -f origin HEAD:refs/pull/77/head || return 1
     fi
     $SR_G -C "$a" checkout -q -b sibling "$b0" || return 1
     sr_apply "$a" "${SR_SIB:-none}" || return 1
-    $SR_G -C "$a" add -A -- scripts docs .claude .pre-commit-config.yaml CLAUDE.md && $SR_G -C "$a" commit -q --allow-empty -m sibling && $SR_G -C "$a" push -q origin HEAD:main || return 1
+    $SR_G -C "$a" add -A -- scripts docs .claude limits .pre-commit-config.yaml CLAUDE.md && $SR_G -C "$a" commit -q --allow-empty -m sibling && $SR_G -C "$a" push -q origin HEAD:main || return 1
     return 0
 }
 sr_run() {
@@ -156,39 +167,29 @@ sr_run() {
 
 echo "== merge-on-green static re-check =="
 
-# R0 (RED control) — with the gate off the pair merges, which is today's behaviour:
-# each member is green alone, nothing sees them together.
 MERGE_STATIC_RECHECK=0 SR_SIB=wire SR_PR=allow sr_run 0 "R0: gate off, the wire/allow pair merges (the defect)"
 assert_audit_has "R0: the off switch is audited" "STATIC-RECHECK off"
 
-# R1 (RED) — the sibling wired the hook on main, this PR allowlists it unwired:
-# green alone, red together → refused before any merge call.
 SR_SIB=wire SR_PR=allow sr_run 24 "R1: second of a wire/allow pair → exit 24"
 assert_audit_has "R1: audited as a static-recheck refusal" "REFUSED reason=static-recheck"
 assert_audit_has "R1: audit names the failing check" "failed=test-unwired-hooks"
 assert_err_has "R1: stderr names the failing check" "test-unwired-hooks"
 assert_clear_not_invoked "R1: nothing mutated before the refusal"
 no_merge_call "R1: no merge call"
-# R1b — the other order of the same pair.
 SR_SIB=allow SR_PR=wire sr_run 24 "R1b: second of an allow/wire pair → exit 24"
 no_merge_call "R1b: no merge call"
 
-# R2 — a clean pair still merges, and the cost is printed.
 SR_SIB=clean-a SR_PR=clean-b sr_run 0 "R2: a clean pair merges"
 assert_audit_has "R2: audited as a pass" "STATIC-RECHECK ok"
 assert_err_has "R2: the wall cost is printed" "static re-check passed"
-# R3 — the first member of the pair, alone, merges.
 SR_SIB=none SR_PR=allow sr_run 0 "R3: the lone first member merges"
 SR_SIB=none SR_PR=wire sr_run 0 "R3b: the lone wiring member merges"
 
-# R4 — the one off switch.
 MERGE_STATIC_RECHECK=0 SR_SIB=wire SR_PR=allow sr_run 0 "R4: MERGE_STATIC_RECHECK=0 → merged"
 
-# R5 — a textual conflict defers to the existing behind-main path.
 SR_SIB=conflict-x SR_PR=conflict-y sr_run 0 "R5: a conflicting pair defers, not refused here"
 assert_audit_has "R5: audited as skipped on a conflict" "STATIC-RECHECK skipped reason=conflict"
 
-# R6 — each of the other checks refuses with its own name.
 SR_SIB=none SR_PR=sink sr_run 24 "R6: a new host-file read sink → exit 24"
 assert_err_has "R6: stderr names the sinks check" "check-host-file-read-sinks"
 no_merge_call "R6: no merge call"
@@ -197,25 +198,83 @@ assert_err_has "R6b: stderr names the ledgers check" "test-ledgers-registry"
 if [ -n "$SR_SC_VER" ]; then
     SR_SIB=none SR_PR=lint sr_run 24 "R7: a shell-lint failure → exit 24"
     assert_err_has "R7: stderr names shell-lint" "shell-lint"
-    # R9 — a shellcheck that is not the pin skips shell-lint only, loudly.
     SR_PINREV=v0.0.1.1 SR_SIB=none SR_PR=lint sr_run 0 "R9: shellcheck not the pin → shell-lint skipped"
     assert_err_has "R9: the skip is loud" "shell-lint SKIPPED"
     assert_audit_has "R9: the skip is audited" "skipped=shell-lint"
 fi
 
-# R10 — fail closed: the PR ref cannot be fetched; R11 — the fetched head is
-# not the certified head; R13 — a check script missing from the merge result.
 SR_NOPULL=1 sr_run 24 "R10: PR head unfetchable → exit 24"
 no_merge_call "R10: no merge call"
 SR_MOVED=1 sr_run 24 "R11: fetched head differs from the certified head → exit 24"
 assert_audit_has "R11: audited as a head move" "phase=head-moved"
+
+sr_log_has() { if grep -qF -- "$2" "$LAST_TMP/git-fetch.log" 2>/dev/null; then pass; else fail "$1 (git fetch log lacks '$2')"; fi; }
+sr_log_lacks() { if grep -qF -- "$2" "$LAST_TMP/git-fetch.log" 2>/dev/null; then fail "$1 (git fetch log unexpectedly has '$2')"; else pass; fi; }
+sr_no_refs() { if [ -z "$(git -C "$LAST_TMP" for-each-ref refs/himmel-mog-static/)" ]; then pass; else fail "$1 (a refs/himmel-mog-static/ ref was left)"; fi; }
+
+MOG_GIT_FETCH_LOG=1 SR_BRANCH=other sr_run 0 "R12d: pull ref at the certified head, branch elsewhere → merged on the pull ref"
+sr_pv_d=$(grep -c '^pr view ' "$LAST_GH_LOG"); sr_gh_d=$(grep -c '' "$LAST_GH_LOG")
+assert_audit_has "R12d: audited head_ref=pull" "head_ref=pull"
+assert_audit_lacks "R12d: no pull= on the pull path" "pull="
+sr_log_has "R12d: the pull ref was fetched (the shim is live)" "+refs/pull/77/head:refs/himmel-mog-static/77/head"
+sr_log_lacks "R12d: the branch is never fetched when the pull ref matches" "+refs/heads/feat/stub-head:"
+
+MOG_GIT_FETCH_LOG=1 SR_STALE=1 SR_BRANCH=match sr_run 0 "R12a: stale pull ref, branch at the certified head → merged"
+assert_audit_has "R12a: audited head_ref=branch with the stale sha" "head_ref=branch pull=$MOG_SETUP_BASE"
+assert_err_has "R12a: stderr says the pull ref is stale" "is stale at"
+sr_log_has "R12a: the branch was fetched" "+refs/heads/feat/stub-head:refs/himmel-mog-static/77/head"
+assert_merge_has "R12a: the merge pins the certified head" "--match-head-commit $MOG_SETUP_SHA"
+sr_no_refs "R12a: no static ref left"
+if [ "$(grep -c '^pr view ' "$LAST_GH_LOG")" -eq "$sr_pv_d" ]; then pass; else fail "R12a: a pr view call was added"; fi
+if [ "$(grep -c '' "$LAST_GH_LOG")" -eq "$sr_gh_d" ]; then pass; else fail "R12a: the gh call count differs from the pull path"; fi
+
+SR_STALE=1 SR_BRANCH=other sr_run 24 "R12b: stale pull ref, branch elsewhere → exit 24"
+assert_audit_has "R12b: audited as a branch mismatch" "fallback=branch-mismatch"
+no_merge_call "R12b: no merge call"
+STUB_CROSS_REPO=true SR_STALE=1 SR_BRANCH=match sr_run 24 "R12c: cross-repository PR → exit 24"
+assert_audit_has "R12c: audited as cross-repo" "fallback=cross-repo"
+no_merge_call "R12c: no merge call"
+SR_STALE=1 sr_run 24 "R12e: stale pull ref, no branch → exit 24"
+assert_audit_has "R12e: audited as a failed fetch" "fallback=fetch-failed"
+no_merge_call "R12e: no merge call"
+STUB_HEAD_BRANCH='bad..name' SR_STALE=1 SR_BRANCH=match sr_run 24 "R12f: a rejected head branch name → exit 24"
+assert_audit_has "R12f: audited as a bad ref name" "fallback=bad-ref-name"
+no_merge_call "R12f: no merge call"
+STUB_HEAD_BRANCH='@{-1}' SR_STALE=1 SR_BRANCH=match sr_run 24 "R12g: a head branch that git rewrites (@{-1}) → exit 24"
+if sr_rw=$(git -C "$LAST_TMP" check-ref-format --branch '@{-1}' 2>/dev/null) && [ -n "$sr_rw" ] && [ "$sr_rw" != '@{-1}' ]; then pass; else fail "R12g: control: check-ref-format must rewrite @{-1} in the anchor"; fi
+assert_audit_has "R12g: audited as a bad ref name" "fallback=bad-ref-name"
+no_merge_call "R12g: no merge call"
+STUB_CROSS_REPO='' MOG_GIT_FETCH_LOG=1 SR_STALE=1 SR_BRANCH=match sr_run 13 "R12h: an empty isCrossRepository → exit 13"
+assert_audit_has "R12h: audited as malformed meta" "REFUSED reason=malformed-meta"
+sr_log_lacks "R12h: nothing is fetched" "+refs/heads/feat/stub-head:"
+no_merge_call "R12h: no merge call"
+STUB_BASE='main|false' STUB_CROSS_REPO=true MOG_GIT_FETCH_LOG=1 SR_STALE=1 SR_BRANCH=match sr_run 13 "R12m: a | in the base branch shifts the fields so a cross-repo PR reads same-repo → exit 13"
+assert_audit_has "R12m: audited as malformed meta" "REFUSED reason=malformed-meta"
+assert_audit_lacks "R12m: no fallback is attempted" "head_ref="
+sr_log_lacks "R12m: no branch is fetched" "+refs/heads/"
+no_merge_call "R12m: no merge call"
+STUB_HEAD_BRANCH='-o' SR_STALE=1 SR_BRANCH=match sr_run 24 "R12n: a head branch with a leading - → exit 24"
+assert_audit_has "R12n: audited as a bad ref name" "fallback=bad-ref-name"
+no_merge_call "R12n: no merge call"
+STUB_HEAD_BRANCH='a b' SR_STALE=1 SR_BRANCH=match sr_run 24 "R12o: a head branch with a space → exit 24"
+assert_audit_has "R12o: audited as a bad ref name" "fallback=bad-ref-name"
+no_merge_call "R12o: no merge call"
+SR_SIB=conflict-x SR_PR=conflict-y SR_STALE=1 SR_BRANCH=match sr_run 0 "R12i: stale pull ref, conflicting pair → deferred, not refused"
+assert_audit_has "R12i: the conflict skip is audited" "reason=conflict"
+assert_audit_has "R12i: the conflict skip names the stale sha" "head_ref=branch pull=$MOG_SETUP_BASE"
+MOG_ANCHOR_URL=git@github-work:owner/repo.git SR_STALE=1 SR_BRANCH=match sr_run 24 "R12j: an origin that cannot be parsed → exit 24"
+assert_audit_has "R12j: audited as another repo" "fallback=other-repo"
+no_merge_call "R12j: no merge call"
+SR_NOPULL=1 SR_BRANCH=match sr_run 24 "R12k: no pull ref, a matching branch → still exit 24"
+assert_audit_has "R12k: audited as a fetch failure" "phase=fetch"
+assert_audit_lacks "R12k: no fallback is attempted" "head_ref="
+no_merge_call "R12k: no merge call"
+SR_STALE=1 SR_BRANCH=match SR_SIB=wire SR_PR=allow sr_run 24 "R12l: the recheck judges the certified head, not the stale one"
+assert_audit_has "R12l: the PR content fails the checks" "failed=test-unwired-hooks"
+no_merge_call "R12l: no merge call"
 SR_NOCHK=1 sr_run 24 "R13: a missing check script fails closed → exit 24"
 assert_err_has "R13: stderr names the missing check" "missing from the merge result"
 
-# R13s — solo mode (an adopted project carries none of the harness's registries):
-# a check whose script is ABSENT from the merge result is skipped and audited per
-# check; one that is present still runs and still fails closed; outside solo a
-# missing script is still exit 24.
 SR_ALL3="scripts/testing/test-unwired-hooks.sh scripts/observability/test-ledgers-registry.sh scripts/ci/check-host-file-read-sinks.sh"
 sr_solo_setup() { git -C "$1" config --local himmel.mergeMode solo && sr_setup "$1"; }
 sr_solo_run() { MOG_ANCHOR_GIT=1 MOG_ANCHOR_SETUP=sr_solo_setup run_mog "$@"; }
@@ -235,18 +294,12 @@ SR_DANGLE="scripts/ci/check-host-file-read-sinks.sh" SR_PR=clean-b sr_solo_run 2
 assert_err_has "R13s-d: stderr names the missing check" "missing from the merge result"
 no_merge_call "R13s-d: no merge call"
 
-# R14 — a dry run reports the refusal and mutates nothing.
 SR_SIB=wire SR_PR=allow sr_run 24 "R14: --dry-run reports the refusal" --dry-run
 assert_clear_not_invoked "R14: nothing mutated"
 
-# R18 — a PR on a repo other than the anchor's (the supported not-adopted path)
-# is not judged by the harness registries: skipped and audited, never exit 24.
-# The wire/allow pair would refuse on the anchor's own repo, so a pass proves the skip.
 STUB_NWO=other/repo SR_SIB=wire SR_PR=allow sr_run 0 "R18: PR on another repo → merged, recheck skipped"
 assert_audit_has "R18: audited as skipped for another repo" "STATIC-RECHECK skipped reason=other-repo"
-# R18b — an origin that cannot prove another repo (SSH alias) still runs the recheck.
 MOG_ANCHOR_URL=git@gh-alias:owner/repo.git STUB_NWO=other/repo SR_SIB=wire SR_PR=allow sr_run 24 "R18b: unprovable origin → recheck runs, refuses"
-# R18c — the same repo with a different case is not "other".
 STUB_NWO=Owner/Repo SR_SIB=wire SR_PR=allow sr_run 24 "R18c: same repo, other case → recheck runs"
 
 SR_SIB=pref-top SR_PR=pref-end sr_run 24 "R19: a pair under the preface budget alone, over it together → exit 24"
@@ -265,6 +318,7 @@ SR_SIB=cmd-top SR_PR=clean-b sr_run 0 "R19c2: sibling-only CLAUDE.md growth → 
 SR_SIB=clean-a SR_PR=cmd-end sr_run 0 "R19c2b: PR-only CLAUDE.md growth → merged"
 CLAUDE_MD_MAX_BYTES=999999 SR_SIB=cmd-top SR_PR=cmd-end sr_run 24 "R19d: CLAUDE_MD_MAX_BYTES in the merging environment does not lift the budget"
 BASH_ENV="$SR_DOCS/bashenv.sh" SR_SIB=cmd-top SR_PR=cmd-end sr_run 24 "R19d2: a BASH_ENV file that sets CLAUDE_MD_MAX_BYTES does not lift the budget"
+SR_SIB=none SR_PR=doc-row-raised sr_run 0 "R19f: a PR that raises a doc row in its own limits/soft.tsv → merged"
 SR_SIB=none SR_PR=tmpl-gone sr_run 24 "R19e: a deleted budgeted doc → exit 24"
 assert_err_has "R19e: stderr names the table check" "doc-byte-budgets"
 SR_SIB=none SR_PR=cmd-nograph sr_run 24 "R19g: CLAUDE.md without its graphify heading → exit 24"
@@ -280,9 +334,6 @@ assert_audit_has "R19s: the CLAUDE.md skip is audited" "STATIC-RECHECK skipped c
 SR_ABSENT="scripts/ci/check-claude-md-budget.sh" SR_PR=cmd-link sr_solo_run 0 "R19s2: solo, the checker absent and CLAUDE.md a symlink → skipped, merged"
 assert_audit_has "R19s2: the skip is audited" "STATIC-RECHECK skipped check=claude-md-budget reason=solo-absent"
 
-# R15-R17 — the per-check ceiling needs a timeout tool: gtimeout stands in for
-# timeout, with neither the gate refuses, and the tool gets a kill-after grace.
-# sr_path_without <dir> — links every tool on PATH except timeout and gtimeout.
 sr_path_without() {
     local d="$1" p f IFS=:
     mkdir -p "$d" || return 1
@@ -295,7 +346,6 @@ sr_path_without() {
         done
     done
 }
-# sr_timeout_stub <dir> <name> — logs its ceiling arguments, then runs the command.
 sr_timeout_stub() {
     mkdir -p "$1" || return 1
     printf '#!/usr/bin/env bash\necho "$1 $2 $3" >> "$SR_TO_LOG"\nshift 3\nexec "$@"\n' > "$1/$2" && chmod +x "$1/$2"

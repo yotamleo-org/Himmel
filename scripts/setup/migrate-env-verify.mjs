@@ -15,11 +15,9 @@ import { pathToFileURL } from 'node:url';
 
 const [repo, dotenv, emptyHome, home, root, ...keys] = process.argv.slice(2);
 
-// A reader that throws proves nothing, so a throw never compares equal.
 const digest = (read) => {
   try { return `ok:${createHash('sha256').update(String(read() ?? '')).digest('hex')}`; } catch { return 'throw'; }
 };
-// A reader that is missing cannot be checked, so the move stops instead of skipping it.
 const load = async (path, missing) => {
   if (!existsSync(path)) {
     console.log(`verify: ${missing}`);
@@ -28,7 +26,6 @@ const load = async (path, missing) => {
   return import(pathToFileURL(path).href);
 };
 
-// The Jira readers find their checkout from their own path, not the cwd, so the scratch .env is passed by path.
 const repoEnv = join(repo, '.env');
 const readers = [];
 try {
@@ -39,8 +36,6 @@ try {
   if (keys.includes('HANDOVER_DIR')) {
     readers.push(['jira handover root', (env) => [['HANDOVER_DIR', digest(() => handoverRoot(env, repoEnv))]]]);
   }
-  // The release root is the handover root plus USER_SLUG and throws without
-  // the slug, so it checks USER_SLUG; HANDOVER_DIR is the handover root's.
   if (keys.includes('USER_SLUG')) {
     const { releaseRoot } = await load(join(jira, 'release/paths.js'), unbuilt);
     readers.push(['jira release state', (env) => [['USER_SLUG', digest(() => releaseRoot(env, repoEnv))]]]);

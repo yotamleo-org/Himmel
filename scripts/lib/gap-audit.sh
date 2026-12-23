@@ -1,27 +1,7 @@
 #!/usr/bin/env bash
 # gap-audit.sh — the read-only "gap audit" offer that himmel-update prints last.
 # Source it, then call gap_audit_offer. It PRINTS the checks that came back
-# non-green, each with a remedy, and offers the full audit; it never runs the
-# audit, never writes, never fails the caller (always returns 0).
-#
-# Checks (all cheap, all read-only):
-#   doctor rows  C50/C49/C56/C40 (qmd), C33/C8 (graphify) — reused, not redone
-#   qmd          needsEmbedding backlog; no successful reindex for > 3 days (the refresh
-#                stamp qmd-reindex.sh writes, else its reindex-state)
-#   graphify     semantic manifest missing or older than 14 days (the graph publisher
-#                only: graph-choices.js role; other stations pull this graph)
-#   tickets      in-work tickets with no session/PR (next-dispatchable.sh
-#                --resume-only); skipped when absent or Jira unset
-#   ceilings     open ceilings ledger rows (ceiling-lookup.sh --ids --all: ids,
-#                files and anchors, never row text) whose ticket is Done in the
-#                Jira mirror, whose file is gone or whose anchor no longer
-#                matches; silent with no lookup or no ledger file, reported as
-#                not checked when the lookup cannot read the ledger
-#
-# Test seams: GAP_AUDIT_ROOT, GAP_AUDIT_NOW (epoch), GAP_AUDIT_DOCTOR_CMD,
-# GAP_AUDIT_QMD_STATUS_FILE, GAP_AUDIT_QMD_STAMP, GAP_AUDIT_GRAPH_OUT, GAP_AUDIT_MIRROR,
-# GAP_AUDIT_RESUME_CMD (set-but-empty disables the check).
-# PLATFORM GUARD: bash-only, like himmel-update.sh.
+# non-green, each with a remedy, and offers the full audit; it never runs the audit or fails the caller.
 
 GAP_AUDIT_ROOT_DEFAULT="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/../.." 2>/dev/null && pwd)"
 _GA_GRAPH_CHOICES="$GAP_AUDIT_ROOT_DEFAULT/scripts/himmelctl/lib/graph-choices.js"
@@ -30,7 +10,7 @@ GAP_AUDIT_SKIPPED=""
 
 _ga_skip() { GAP_AUDIT_SKIPPED="${GAP_AUDIT_SKIPPED}${GAP_AUDIT_SKIPPED:+, }$1"; }
 
-_ga_add() { # _ga_add <area> <message> [remedy]
+_ga_add() {
     GAP_AUDIT_FINDINGS="${GAP_AUDIT_FINDINGS}      · $1: $2${3:+
           → $3}
 "
@@ -46,7 +26,6 @@ _ga_check_doctor() {
     else
         json="$(bash "$root/scripts/himmel-doctor.sh" --json --no-color --only C8,C33,C40,C49,C50,C56 2>/dev/null)"
     fi
-    # the doctor may exit non-zero precisely because it found WARN/FAIL rows: judge its output, not its rc
     [ -n "$json" ] || { _ga_skip "doctor rows (no output)"; return 0; }
     rows="$(printf '%s\n' "$json" | jq -r 'select(.sev == "WARN" or .sev == "FAIL") | "\(.id)\t\(.msg)\t\(.remedy)"' 2>/dev/null)" || { _ga_skip "doctor rows (unreadable output)"; return 0; }
     [ -n "$rows" ] || return 0
@@ -99,7 +78,7 @@ _ga_check_qmd() {
 
 _ga_check_semantic() {
     local out="${GAP_AUDIT_GRAPH_OUT:-$1/graphify-out}" now="$2" mt age role
-    [ -f "$out/graph.json" ] || return 0   # no graph on this machine: graphify is unused
+    [ -f "$out/graph.json" ] || return 0
     role="$(node "$_GA_GRAPH_CHOICES" role 2>/dev/null)" || role=""
     [ "$role" = publisher ] || return 0
     if [ ! -f "$out/semantic-manifest.json" ]; then

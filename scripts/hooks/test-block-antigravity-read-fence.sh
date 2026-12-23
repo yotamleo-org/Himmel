@@ -291,6 +291,162 @@ done
 assert_deny "run_command redirect into own mcp/ denied" "provider home" \
     "$(mk_bash "echo x > $OWN_MCP/playwright/browser_navigate.json")"
 
+echo "== 3d. Own ACP worktree: reads and commands allowed there, nothing wider =="
+WT_HEX="$(printf '%064d' 0 | tr 0 a)"
+WT_OTHER_HEX="$(printf '%064d' 0 | tr 0 b)"
+WT_CID="20f1ea03-906c-4a09-ac02-911ed0c18f68"
+WT_ACP="$PROV/$WT_HEX/antigravity-acp"
+WT_BRAIN="$WT_ACP/brain/66666666-6666-4666-8666-666666666666"
+WT_ROOT="$WT_ACP/worktrees/$WT_CID"
+WT_FOREIGN="$PROV/$WT_OTHER_HEX/antigravity-acp/worktrees/$WT_CID"
+WT_NOCID="$WT_ACP/worktrees/not-a-cid"
+WT_SHORT="$PROV/hash1/antigravity-acp/worktrees/$WT_CID"
+mkdir -p "$WT_BRAIN" "$WT_ROOT/src" "$WT_FOREIGN/src" "$WT_NOCID/src" "$WT_SHORT/src" "$WT_ACP/mcp"
+printf 'own\n' > "$WT_ROOT/src/a.txt"
+printf 'foreign\n' > "$WT_FOREIGN/src/a.txt"
+printf 'nocid\n' > "$WT_NOCID/src/a.txt"
+printf 'short\n' > "$WT_SHORT/src/a.txt"
+printf 'token\n' > "$WT_ACP/antigravity-oauth-token"
+printf '{}\n' > "$WT_ACP/mcp/x.json"
+ln -s "$HOME/.gemini/config/hooks.json" "$WT_ROOT/src/to_gemini.json"
+ln -s "$WT_ACP/antigravity-oauth-token" "$WT_ROOT/src/to_token"
+ln -s "$WT_ACP/mcp/x.json" "$WT_ROOT/src/to_mcp.json"
+mkdir -p "$WT_ROOT/sp ace"
+ln -s "$HOME/.gemini/config/hooks.json" "$WT_ROOT/sp ace/to_gemini.json"
+WT_ENV="HIMMEL_ANTIGRAVITY_ARTIFACT_DIR=$WT_BRAIN"
+
+assert_allow "W1 read_file in the own worktree allowed" "$(mk_read "$WT_ROOT/src/a.txt")" "$WT_ENV"
+assert_allow "W1 read_file of the own worktree root allowed" "$(mk_read "$WT_ROOT")" "$WT_ENV"
+assert_allow "W1 run_command git status from the own worktree cwd allowed" "$(mk_bash "git status" "$WT_ROOT")" "$WT_ENV"
+assert_allow "W1 run_command touch f from the own worktree cwd allowed" "$(mk_bash "touch f" "$WT_ROOT")" "$WT_ENV"
+assert_allow "W1 run_command naming an own worktree path allowed" "$(mk_bash "cat $WT_ROOT/src/a.txt")" "$WT_ENV"
+assert_allow "W1 run_command cd into the own worktree allowed" "$(mk_bash "cd $WT_ROOT && git status")" "$WT_ENV"
+assert_allow "W1 read_resource file:// in the own worktree allowed" "$(mk_res read_resource "file://$WT_ROOT/src/a.txt")" "$WT_ENV"
+assert_allow "W1 own worktree through a symlinked T3 home allowed" \
+    "$(mk_read "$TMP/t3link/userdata/providers/antigravity/$WT_HEX/antigravity-acp/worktrees/$WT_CID/src/a.txt")" \
+    T3CODE_HOME="$TMP/t3link" "$WT_ENV"
+
+assert_deny "D1 another home's worktree denied" "provider home" "$(mk_read "$WT_FOREIGN/src/a.txt")" "$WT_ENV"
+assert_deny "D1 another home's worktree as cwd denied" "provider home" "$(mk_bash "git status" "$WT_FOREIGN")" "$WT_ENV"
+assert_deny "D1 run_command naming another home's worktree denied" "provider home" "$(mk_bash "cat $WT_FOREIGN/src/a.txt")" "$WT_ENV"
+assert_deny "D1 the provider home root denied" "provider home" "$(mk_read "$PROV")" "$WT_ENV"
+assert_deny "D1 the worktrees dir itself denied" "provider home" "$(mk_read "$WT_ACP/worktrees")" "$WT_ENV"
+assert_deny "D1 a worktree whose name is not a cid denied" "provider home" "$(mk_read "$WT_NOCID/src/a.txt")" "$WT_ENV"
+assert_deny "D1 a cid with a suffix denied" "provider home" "$(mk_read "${WT_ROOT}0/src/a.txt")" "$WT_ENV"
+assert_deny "D1 a non-cid worktree as cwd denied" "provider home" "$(mk_bash "git status" "$WT_NOCID/src")" "$WT_ENV"
+assert_deny "D1 the own brain/../worktrees path denied" "provider home" \
+    "$(mk_read "$WT_BRAIN/../../worktrees/$WT_CID/src/a.txt")" "$WT_ENV"
+assert_deny "D1 a .. inside the own worktree path denied" "provider home" \
+    "$(mk_read "$WT_ROOT/../$WT_CID/src/a.txt")" "$WT_ENV"
+assert_deny "D1 a symlink in the worktree to ~/.gemini/config denied" ".gemini" \
+    "$(mk_read "$WT_ROOT/src/to_gemini.json")" "$WT_ENV"
+assert_deny "D1 a symlink in the worktree to the oauth token denied" "oauth-token" \
+    "$(mk_read "$WT_ROOT/src/to_token")" "$WT_ENV"
+assert_deny "D1 a symlink in the worktree to the provider mcp dir denied" "provider home" \
+    "$(mk_read "$WT_ROOT/src/to_mcp.json")" "$WT_ENV"
+assert_deny "D1 run_command naming the oauth token from the worktree denied" "oauth-token" \
+    "$(mk_bash "cat $WT_ACP/antigravity-oauth-token" "$WT_ROOT")" "$WT_ENV"
+assert_deny "D1 run_command with a relative path to the oauth token denied" "oauth-token" \
+    "$(mk_bash "cat ../../antigravity-oauth-token" "$WT_ROOT")" "$WT_ENV"
+assert_deny "D1 run_command listing the acp dir above the worktrees denied" "provider home" \
+    "$(mk_bash "ls $WT_ACP/" "$WT_ROOT")" "$WT_ENV"
+assert_deny "D1 run_command escaping the worktree with .. denied" "provider home" \
+    "$(mk_bash "cat $WT_ROOT/../../mcp/x.json" "$WT_ROOT")" "$WT_ENV"
+assert_deny "D1 run_command naming a non-cid worktree denied" "provider home" \
+    "$(mk_bash "cat $WT_NOCID/src/a.txt")" "$WT_ENV"
+assert_deny "D1 run_command with a relative path out of the worktree denied" "provider home" \
+    "$(mk_bash "cat ../../mcp/x.json" "$WT_ROOT")" "$WT_ENV"
+assert_deny "D1 run_command with a relative symlink to ~/.gemini/config denied" ".gemini" \
+    "$(mk_bash "cat src/to_gemini.json" "$WT_ROOT")" "$WT_ENV"
+assert_deny "D1 run_command cd .. out of the worktree denied" "provider home" \
+    "$(mk_bash "cd .. && ls" "$WT_ROOT")" "$WT_ENV"
+assert_deny "D3 cd into a subdir then cat a symlink to ~/.gemini/config denied" ".gemini" \
+    "$(mk_bash "cd src && cat to_gemini.json" "$WT_ROOT")" "$WT_ENV"
+assert_deny "D3 cd into a subdir then cat a symlink to the oauth token denied" "oauth-token" \
+    "$(mk_bash "cd src && cat to_token" "$WT_ROOT")" "$WT_ENV"
+assert_deny "D3 cd with ; then cat a symlink denied" ".gemini" \
+    "$(mk_bash "cd src; cat to_gemini.json" "$WT_ROOT")" "$WT_ENV"
+assert_deny "D3 a subshell (cd ...) then cat a symlink denied" ".gemini" \
+    "$(mk_bash "(cd src && cat to_gemini.json)" "$WT_ROOT")" "$WT_ENV"
+assert_deny "D3 pushd into a subdir then cat a symlink denied" ".gemini" \
+    "$(mk_bash "pushd src && cat to_gemini.json" "$WT_ROOT")" "$WT_ENV"
+assert_deny "D3 git -C a subdir naming a symlink denied" ".gemini" \
+    "$(mk_bash "git -C src diff --no-index /dev/null to_gemini.json" "$WT_ROOT")" "$WT_ENV"
+assert_deny "D3 two cds then cat a symlink denied" "oauth-token" \
+    "$(mk_bash "cd src && cd . && cat to_token" "$WT_ROOT")" "$WT_ENV"
+assert_deny "D3 cd -P into a subdir then cat a symlink denied" ".gemini" \
+    "$(mk_bash "cd -P src && cat to_gemini.json" "$WT_ROOT")" "$WT_ENV"
+assert_deny "D3 cd to HOME then a relative .gemini config path denied" ".gemini" \
+    "$(mk_bash "cd ~ && cat .gemini/config/hooks.json" "$WT_ROOT")" "$WT_ENV"
+assert_deny "D3 bare cd then a relative .gemini config path denied" ".gemini" \
+    "$(mk_bash "cd; cat .gemini/config/hooks.json" "$WT_ROOT")" "$WT_ENV"
+assert_deny "D3 cd - from an own worktree denied" "cd -" \
+    "$(mk_bash "cd - && cat x" "$WT_ROOT")" "$WT_ENV"
+# shellcheck disable=SC2016
+UNRESOLVED_CD='cd $SOMEWHERE && cat x'
+assert_deny "D3 cd to an unresolved variable denied" "directory change" \
+    "$(mk_bash "$UNRESOLVED_CD" "$WT_ROOT")" "$WT_ENV"
+assert_deny "D3 cd into a double-quoted dir with a space then cat a symlink denied" "space" \
+    "$(mk_bash 'cd "sp ace" && cat to_gemini.json' "$WT_ROOT")" "$WT_ENV"
+assert_deny "D3 cd into a single-quoted dir with a space then cat a symlink denied" "space" \
+    "$(mk_bash "cd 'sp ace' && cat to_gemini.json" "$WT_ROOT")" "$WT_ENV"
+assert_deny "D3 cd into a backslash-escaped dir with a space then cat a symlink denied" "space" \
+    "$(mk_bash 'cd sp\ ace && cat to_gemini.json' "$WT_ROOT")" "$WT_ENV"
+assert_deny "D3 git -C a quoted dir with a space then naming a symlink denied" "space" \
+    "$(mk_bash 'git -C "sp ace" diff --no-index /dev/null to_gemini.json' "$WT_ROOT")" "$WT_ENV"
+assert_deny "D3 cd into a partly quoted dir with a space then cat a symlink denied" "directory change" \
+    "$(mk_bash 'cd ./"sp ace" && cat to_gemini.json' "$WT_ROOT")" "$WT_ENV"
+assert_deny "D3 cd into a globbed dir then cat a symlink denied" "directory change" \
+    "$(mk_bash 'cd sr? && cat to_gemini.json' "$WT_ROOT")" "$WT_ENV"
+# shellcheck disable=SC2016
+BACKTICK_CD='cd `echo src` && cat to_gemini.json'
+assert_deny "D3 cd into a command substitution then cat a symlink denied" "directory change" \
+    "$(mk_bash "$BACKTICK_CD" "$WT_ROOT")" "$WT_ENV"
+assert_deny "D3 a backslash-spelled cd then cat a symlink denied" "directory change" \
+    "$(mk_bash '\cd src && cat to_gemini.json' "$WT_ROOT")" "$WT_ENV"
+assert_deny "D3 an attached -C operand then naming a symlink denied" ".gemini" \
+    "$(mk_bash "env -Csrc cat to_gemini.json" "$WT_ROOT")" "$WT_ENV"
+assert_deny "D3 a ~- directory shorthand denied" "directory change" \
+    "$(mk_bash "cd src; cd ..; cat ~-/to_gemini.json" "$WT_ROOT")" "$WT_ENV"
+assert_deny "D3 any quoting beside a directory change denied" "directory change" \
+    "$(mk_bash 'cd "src" && cat a.txt' "$WT_ROOT")" "$WT_ENV"
+assert_allow "D3 control: quoting with no directory change allowed" \
+    "$(mk_bash 'cat "src/a.txt"' "$WT_ROOT")" "$WT_ENV"
+assert_allow "D3 control: cd into a subdir then cat a plain file allowed" \
+    "$(mk_bash "cd src && cat a.txt" "$WT_ROOT")" "$WT_ENV"
+assert_allow "D3 control: git -C a subdir status allowed" \
+    "$(mk_bash "git -C src status" "$WT_ROOT")" "$WT_ENV"
+
+assert_deny "D2 an empty artifact dir allows no worktree read" "provider home" \
+    "$(mk_read "$WT_ROOT/src/a.txt")" HIMMEL_ANTIGRAVITY_ARTIFACT_DIR=
+assert_deny "D2 an empty artifact dir allows no worktree cwd" "provider home" \
+    "$(mk_bash "git status" "$WT_ROOT")" HIMMEL_ANTIGRAVITY_ARTIFACT_DIR=
+assert_deny "D2 an artifact dir with no conversation allows no worktree" "provider home" \
+    "$(mk_read "$WT_ROOT/src/a.txt")" HIMMEL_ANTIGRAVITY_ARTIFACT_DIR="$WT_ACP/brain"
+assert_deny "D2 a non-canonical artifact dir allows no worktree" "provider home" \
+    "$(mk_read "$WT_ROOT/src/a.txt")" HIMMEL_ANTIGRAVITY_ARTIFACT_DIR="$WT_ACP/brain/x/../66666666-6666-4666-8666-666666666666"
+assert_deny "D2 a home that is not 64-hex allows no worktree" "provider home" \
+    "$(mk_read "$WT_SHORT/src/a.txt")"
+assert_deny "D2 an artifact dir under another T3 root allows no worktree" "provider home" \
+    "$(mk_read "$WT_ROOT/src/a.txt")" HIMMEL_ANTIGRAVITY_ARTIFACT_DIR="$TMP/elsewhere/userdata/providers/antigravity/$WT_HEX/antigravity-acp/brain/c1"
+assert_deny "D2 a run_command naming the worktree with no artifact dir denied" "provider home" \
+    "$(mk_bash "cat $WT_ROOT/src/a.txt")" HIMMEL_ANTIGRAVITY_ARTIFACT_DIR=
+
+MUT_FENCE="$TMP/mutant-fence.sh"
+sed -e "s|^SCRIPT_DIR=.*|SCRIPT_DIR=\"$HOOKS\"|" -e "s|\${BASH_SOURCE\[0\]%/\*}|$HOOKS|g" "$FENCE" |
+    awk '$0 == "in_own_worktree() {" { print "in_own_worktree() { case \"$1\" in */worktrees/*) return 0 ;; esac; return 1; }"; print "in_own_worktree_unused() {"; next } { print }' > "$MUT_FENCE"
+if cmp -s "$FENCE" "$MUT_FENCE" || ! grep -q '\*/worktrees/\*) return 0' "$MUT_FENCE"; then
+    bad "C1 mutant fence was not built (in_own_worktree anchor missing)"
+else
+    mrc=0
+    mout="$(mk_read "$WT_FOREIGN/src/a.txt" | env HIMMEL_ANTIGRAVITY_ARTIFACT_DIR="$WT_BRAIN" bash "$MUT_FENCE" 2>&1)" || mrc=$?
+    if [ "$mrc" -eq 0 ]; then
+        ok "C1 a fence widened to any */worktrees/* lets the foreign worktree through, so the D1 row catches it"
+    else
+        bad "C1 the widened mutant still denied the foreign worktree (rc=$mrc out=$mout); the D1 row proves nothing"
+    fi
+fi
+
 echo "== 4. Fail-closed on malformed input and unreadable PHI list =="
 assert_deny "malformed JSON stdin denied" "malformed" "{bad-json"
 assert_deny "empty Read file_path denied" "empty" "$(mk_read "")"

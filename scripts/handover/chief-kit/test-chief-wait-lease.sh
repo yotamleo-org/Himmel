@@ -33,7 +33,8 @@ chief="$WORK/chief.md"
 rmdoc="$WORK/rm-run-doc.md"
 HOST="$(uname -n)"
 reset() { rm -f "$inbox".wait* "$rmdoc"; printf '%s\n' '# chief' 'release: v1.1.3' > "$chief"; echo 0 > "$STUB/state.rc"; }
-iso_ago() { date -u -d "$1 minutes ago" +%Y-%m-%dT%H:%M:%S.%3NZ; }  # gnu-ok: Linux-only kit
+touch_at() { local e=$1; shift; touch -d "@$e" "$@" 2>/dev/null || touch -t "$(date -r "$e" +%Y%m%d%H%M.%S)" "$@"; }
+iso_ago() { local e=$(( $(date +%s) - $1 * 60 )); date -u -d "@$e" +%Y-%m-%dT%H:%M:%S.000Z 2>/dev/null || date -u -r "$e" +%Y-%m-%dT%H:%M:%S.000Z; }
 state_json() {
     local epoch="$1" released="$2" doc="$3" minutes_ago="$4" pid=''
     [ -z "${5:-}" ] || pid=",\"owner_pid\":$5,\"owner_host\":\"$HOST\""
@@ -68,7 +69,7 @@ state_json 413 false "$rmdoc" 2
 if run_waiter "$WORK/l5.out" 30; then fail "a fresh lease woke: $(cat "$WORK/l5.out")"; else pass 'a fresh lease with a fresh run doc does not wake'; fi
 
 reset
-: > "$rmdoc"; touch -d '2 hours ago' "$rmdoc"  # gnu-ok: Linux-only kit
+: > "$rmdoc"; touch_at "$(( $(date +%s) - 7200 ))" "$rmdoc"
 state_json 414 false "$rmdoc" 130
 if run_waiter "$WORK/l6.out" 60; then pass 'a run doc older than the window with no pid wakes'; else fail 'an old run doc with no pid did not wake'; fi
 contains 'the old-doc wake names the epoch' "$(head -n 1 "$WORK/l6.out")" 'WAKE rm-lease-stale 414'

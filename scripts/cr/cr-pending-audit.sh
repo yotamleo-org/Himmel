@@ -82,19 +82,10 @@ ledger="$git_dir/cr-critic-scores.jsonl"
 needs_action=0
 orphans=0
 
-# branch_matches_ticket <branch> — boundary-guarded on BOTH sides (non-alnum,
-# hyphen allowed), case-insensitive: ticket 151 never matches a branch named
-# for ticket 1519, and a branch named for 1519abc is not a 1519 branch (a
-# digit-only trailing guard would let a letter suffix count).
 branch_matches_ticket() {
     printf '%s' "$1" | grep -qiE "(^|[^a-zA-Z0-9])${ticket}([^a-zA-Z0-9]|\$)"
 }
 
-# ledger_counts <full-tip> — echoes "<responders> <blocking>" for the tip.
-# Prefix head-match + skipped malformed lines are ADVISORY-SAFE here (header);
-# amends ARE applied so an already-corrected finding is not
-# re-reported as blocking. Requires node; without it, report unknown ("? ?")
-# and let the classifier fall back to the authoritative gate remedy.
 ledger_counts() {
     command -v node >/dev/null 2>&1 || { echo "? ?"; return 0; }
     LEDGER="$ledger" TIP="$1" node -e '
@@ -161,7 +152,6 @@ ledger_counts() {
     ' 2>/dev/null || echo "? ?"
 }
 
-# audit_branch <branch> — prints the classification line(s) for one branch.
 audit_branch() {
     local branch="$1" marker msha tip counts responders blocking
     marker="$pending_dir/$branch"
@@ -210,15 +200,12 @@ if [ "${#branches[@]}" -gt 0 ]; then
     for b in "${branches[@]}"; do audit_branch "$b"; done
 else
     if [ -d "$pending_dir" ]; then
-        # Branch names contain slashes, so markers nest (cr-pending/fix/slug).
-        # find + sort keeps the sweep deterministic; process substitution (not a
-        # pipe into while) so needs_action survives the loop (no subshell).
         while IFS= read -r f; do
             b="${f#"$pending_dir"/}"
             if [ -n "$ticket" ] && ! branch_matches_ticket "$b"; then continue; fi
             if ! git rev-parse --verify --quiet "refs/heads/$b" >/dev/null 2>&1; then
                 if [ -n "$ticket" ]; then
-                    audit_branch "$b"     # scoped mode: orphans reported individually
+                    audit_branch "$b"
                 else
                     orphans=$((orphans+1))
                 fi

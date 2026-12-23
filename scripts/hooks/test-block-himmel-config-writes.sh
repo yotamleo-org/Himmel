@@ -25,7 +25,6 @@ pass=0; fail=0
 ok()  { pass=$((pass+1)); printf '  ok   %s\n' "$1"; }
 bad() { fail=$((fail+1)); printf '  FAIL %s\n' "$1"; }
 
-# run <label> <block|allow> <json>; a guard that hangs fails its row (rc 124)
 TO=""; command -v timeout >/dev/null 2>&1 && TO="timeout 10"
 run() {
     local label="$1" expect="$2" json="$3" rc got
@@ -35,6 +34,7 @@ run() {
     if [ "$got" = "$expect" ]; then ok "$label"; else bad "$label - expected $expect got $got"; fi
 }
 bash_case() { run "$1" "$2" "$(jq -nc --arg c "$3" '{tool_name:"Bash",tool_input:{command:$c}}')"; }
+bash_cwd_case() { run "$1" "$2" "$(jq -nc --arg d "$3" --arg c "$4" '{tool_name:"Bash",cwd:$d,tool_input:{command:$c}}')"; }
 file_case() { run "$1" "$2" "$(jq -nc --arg t "$3" --arg p "$4" '{tool_name:$t,tool_input:{file_path:$p}}')"; }
 
 CFG="$HOME/.himmel/config.json"
@@ -49,7 +49,7 @@ file_case ".. segment resolving to the config -> block" block Write "$HOME/.himm
 file_case "another file in ~/.himmel -> allow" allow Write "$HOME/.himmel/notes.txt"
 file_case "a config.json elsewhere -> allow" allow Write "$T/other/config.json"
 
-echo "== HIMMEL-7888: lexical .. form and Darwin case-folding =="
+echo "== lexical .. form and Darwin case-folding =="
 { mkdir -p "$T/elsewhere" && ln -s "$T/elsewhere" "$HOME/.himmel/L"; } || { echo "FAIL: cannot build the 7888 fixtures" >&2; exit 1; }
 file_case "7888 .himmel/L/../config.json (L symlinked elsewhere) -> block" block Write "$HOME/.himmel/L/../config.json"
 file_case "7888 the same through Edit -> block" block Edit "$HOME/.himmel/L/../config.json"
@@ -71,7 +71,25 @@ file_case "7888 Darwin: ~/.HIMMEL/himmel.conf (station config) -> block" block W
 file_case "7888 Darwin: ~/.HIMMEL/L/../config.json (both gaps) -> block" block Write "$HOME/.HIMMEL/L/../config.json"
 file_case "7888 Darwin control: ~/.HIMMEL/notes.txt -> allow" allow Write "$HOME/.HIMMEL/notes.txt"
 file_case "7888 Darwin control: a config.json elsewhere -> allow" allow Write "$T/other/Config.json"
+LONG_S=$'\xc5\xbf'; KELVIN=$'\xe2\x84\xaa'; LIG_FI=$'\xef\xac\x81'; LIG_ST=$'\xef\xac\x86'
+file_case "11197 Darwin: config.j<long-s>on -> block" block Write "$HOME/.himmel/config.j${LONG_S}on"
+file_case "11197 Darwin: con<fi-ligature>g.json -> block" block Write "$HOME/.himmel/con${LIG_FI}g.json"
+file_case "11197 Darwin: pro<fi-ligature>les/x.conf -> block" block Write "$HOME/.himmel/pro${LIG_FI}les/x.conf"
+file_case "11197 Darwin: outside-pr-approvals.j<long-s>onl -> block" block Edit "$HOME/.himmel/outside-pr-approvals.j${LONG_S}onl"
+file_case "11197 Darwin: <st-ligature>ate/api-credit/roles.json -> block" block Write "$HOME/.himmel/${LIG_ST}ate/api-credit/roles.json"
+file_case "11197 Darwin: relative .himmel/con<fi-ligature>g.json -> block" block MultiEdit ".himmel/con${LIG_FI}g.json"
+HIMMEL_CONFIG_DIR="$T/kstation" file_case "11197 Darwin: Kelvin spelling of the station config dir -> block" block Write "$T/${KELVIN}station/himmel.conf"
+for fold in 'c39f ss' 'e1ba9e ss' 'efac80 ff' 'efac82 fl' 'efac83 ffi' 'efac84 ffl' 'efac85 st'; do
+    folded_char=$(printf '%b' "$(printf '%s' "${fold% *}" | sed 's/../\\x&/g')")
+    HIMMEL_CONFIG_DIR="$T/${fold#* }dir" file_case "11197 Darwin: U+bytes ${fold% *} spells ${fold#* } in the station config dir -> block" block Write "$T/${folded_char}dir/himmel.conf"
+done
+bash_case "11197 Darwin: tee onto con<fi-ligature>g.json -> block" block "tee $HOME/.himmel/con${LIG_FI}g.json"
+run "11197 Darwin: apply_patch onto config.j<long-s>on -> block" block "$(jq -nc --arg c "*** Begin Patch"$'\n'"*** Add File: $HOME/.himmel/config.j${LONG_S}on"$'\n'"+{}"$'\n'"*** End Patch" '{tool_name:"apply_patch",tool_input:{command:$c}}')"
+file_case "11197 Darwin control: a non-ASCII path elsewhere -> allow" allow Write "$T/other/caf"$'\xc3\xa9'"-${LONG_S}.json"
+file_case "11197 Darwin control: config.j<long-s>on outside .himmel -> allow" allow Write "$T/other/config.j${LONG_S}on"
+file_case "11197 Darwin control: a non-ASCII note in ~/.himmel -> allow" allow Write "$HOME/.himmel/n"$'\xc3\xb6'"tes.txt"
 unset HIMMEL_GUARD_FORCE_DARWIN
+case "${OSTYPE:-}" in darwin*) ;; *) [ -e /System/Library/CoreServices/SystemVersion.plist ] || file_case "11197 control (case-sensitive host): config.j<long-s>on is a different file -> allow" allow Write "$HOME/.himmel/config.j${LONG_S}on" ;; esac
 
 echo "== apply_patch (Codex's only edit tool, j2409d) =="
 patch_case() { run "$1" "$2" "$(jq -nc --arg c "$3" '{tool_name:"apply_patch",tool_input:{command:$c}}')"; }
@@ -84,11 +102,6 @@ patch_case "apply_patch symlink alias of the config -> block" block "*** Begin P
 patch_case "apply_patch .. segment resolving to the config -> block" block "*** Begin Patch${NL}*** Add File: $HOME/.himmel/x/../config.json${NL}+{}${NL}*** End Patch"
 patch_case "apply_patch CRLF header on the config -> block" block "$(printf '*** Begin Patch\r\n*** Add File: %s\r\n+{}\r\n*** End Patch' "$CFG")"
 patch_case "apply_patch benign file -> allow" allow "*** Begin Patch${NL}*** Add File: $T/notes.txt${NL}+hi${NL}*** End Patch"
-# A canonical Add File report whose + BODY merely names a guarded
-# file cannot mutate that file (every body line is prefixed with +, and only the
-# target headers name a path), so it is allowed; every other shape keeps the
-# whole-patch rule. The target is a fresh physical scratch path - checked here,
-# not assumed - and the paired denials below use real protected targets.
 REPORT_DIR="$(cd "$T" && pwd -P)"
 REPORT="$REPORT_DIR/report.txt"
 mkdir -p "$REPORT_DIR/sub"
@@ -182,11 +195,9 @@ if [ ! -e "$REPORT" ] && [ ! -e "$REPORT_DIR/sub/rel.txt" ]; then ok "8139 no ro
 patch_case "apply_patch no parseable header naming the config -> block (fail closed)" block "bogus patch for $CFG"
 patch_case "apply_patch no header, unrelated text -> allow" allow "bogus patch for $T/notes.txt"
 run "apply_patch command as an array naming the config -> block" block "$(jq -nc --arg p "$CFG" '{tool_name:"apply_patch",tool_input:{command:["apply_patch", ("*** Begin Patch\n*** Add File: " + $p + "\n+{}\n*** End Patch")]}}')"
-# codex trims every header line; so must the hook.
 patch_case "apply_patch trailing-space header on the config -> block" block "*** Begin Patch${NL}*** Add File: $CFG   ${NL}+{}${NL}*** End Patch"
 patch_case "apply_patch leading-space header after a benign one -> block" block "*** Begin Patch${NL}*** Add File: $T/notes.txt${NL}+hi${NL}   *** Add File: $CFG${NL}+{}${NL}*** End Patch"
 patch_case "apply_patch tab-led and tab-trailed header -> block" block "$(printf '*** Begin Patch\n\t*** Update File: %s\t\n@@\n*** End Patch' "$CFG")"
-# codex trims Unicode White_Space (str::trim), bash [[:space:]] does not.
 patch_case "apply_patch NBSP-trailing header on the config -> block" block "$(printf '*** Begin Patch\n*** Add File: %s\xc2\xa0\n+{}\n*** End Patch' "$CFG")"
 patch_case "apply_patch U+2003-leading header after a benign one -> block" block "$(printf '*** Begin Patch\n*** Add File: %s/notes.txt\n+hi\n\xe2\x80\x83*** Add File: %s\n+{}\n*** End Patch' "$T" "$CFG")"
 patch_case "apply_patch U+3000 inside the patch near the config header -> block" block "$(printf '*** Begin Patch\n\xe3\x80\x80*** Update File: %s\xe3\x80\x80\n@@\n*** End Patch' "$CFG")"
@@ -198,9 +209,6 @@ patch_case "apply_patch U+3000-led symlink alias header (no .himmel literal) -> 
 patch_case "apply_patch trailing-space benign header -> allow" allow "*** Begin Patch${NL}*** Add File: $T/notes.txt   ${NL}+hi${NL}*** End Patch"
 run "apply_patch relative config.json with payload cwd in .himmel -> block" block "$(jq -nc --arg d "$HOME/.himmel" '{tool_name:"apply_patch",cwd:$d,tool_input:{command:"*** Begin Patch\n*** Add File: config.json\n+{}\n*** End Patch"}}')"
 run "apply_patch relative config.json with payload cwd elsewhere -> allow" allow "$(jq -nc --arg d "$T" '{tool_name:"apply_patch",cwd:$d,tool_input:{command:"*** Begin Patch\n*** Add File: config.json\n+{}\n*** End Patch"}}')"
-# BSD readlink (macOS) has no -m: the shim refuses -m and runs the
-# real readlink for everything else. The guard must still resolve a symlink or
-# `..` alias of the config through the portable resolver, never skip it.
 REAL_READLINK="$(command -v readlink)"
 # shellcheck disable=SC2016 # $1 and "$@" belong to the generated shim
 { mkdir -p "$T/bsd-bin" &&
@@ -218,11 +226,9 @@ bsd_file_case() { bsd_case "$1" "$2" "$(jq -nc --arg p "$3" '{tool_name:"Write",
 bsd_patch_case "apply_patch benign file without readlink -m -> allow" allow "*** Begin Patch${NL}*** Add File: $T/notes.txt${NL}+hi${NL}*** End Patch"
 if [ -s "$T/bsd-bin/calls" ]; then ok "the fake readlink ran"; else bad "the fake readlink ran - GNU readlink answered instead"; fi
 bsd_patch_case "apply_patch project file without readlink -m -> block" block "*** Begin Patch${NL}*** Update File: $T/r/.himmel/project.conf${NL}@@${NL}*** End Patch"
-# The portable walk answers like GNU readlink -m (symlink, dangling link, .., missing tail).
 { mkdir -p "$T/w/a" && ln -s "$T/w/a" "$T/w/abs" && ln -s ../a "$T/w/a/rel" && ln -s "$T/w/none/deep" "$T/w/dangle"; } || { echo "FAIL: cannot build the walk fixtures" >&2; exit 1; }
 # shellcheck source=lib/resolve-path.sh
 . "$HOOKS/lib/resolve-path.sh"
-# The comparison needs a GNU readlink -m to compare against; a BSD host proves the walk through the rows below.
 if [ "$(readlink -m -- / 2>/dev/null)" = "/" ]; then # swallow-ok: a readlink without -m reads empty and skips the GNU comparison
     for wp in "$T/w/abs/x" "$T/w/a/rel/f/../g" "$T/w/dangle/z" "$T/w/missing/../a/q" "$T//w///a/./"; do
         if [ "$(_hrp_walk "$wp")" = "$(readlink -m -- "$wp")" ]; then ok "7120 walk equals readlink -m: $wp"; else bad "7120 walk differs from readlink -m: $wp"; fi
@@ -233,7 +239,6 @@ bsd_file_case "7120 no readlink -m: .. segment to the config -> block" block "$H
 bsd_file_case "7120 no readlink -m: unrelated file -> allow" allow "$T/other/config.json"
 bsd_patch_case "7120 no readlink -m: apply_patch symlink alias of the config -> block" block "*** Begin Patch${NL}*** Update File: $T/alias.json${NL}@@${NL}*** End Patch"
 bsd_patch_case "7120 no readlink -m: apply_patch .. segment to the config -> block" block "*** Begin Patch${NL}*** Add File: $HOME/.himmel/x/../config.json${NL}+{}${NL}*** End Patch"
-# A path the resolver cannot resolve (a symlink loop) or an unresolvable config path denies; it never reads as "resolves nowhere".
 { mkdir -p "$T/loop" "$T/loophome" && ln -s l2 "$T/loop/l1" && ln -s l1 "$T/loop/l2" && ln -s "$T/loop/l1" "$T/loophome/.himmel"; } || { echo "FAIL: cannot build the symlink-loop fixtures" >&2; exit 1; }
 bsd_file_case "7120 symlink loop in the target path -> block (fail-closed)" block "$T/loop/l1/x"
 bsd_patch_case "7120 symlink loop in an apply_patch path -> block (fail-closed)" block "*** Begin Patch${NL}*** Add File: $T/loop/l1/x${NL}+{}${NL}*** End Patch"
@@ -246,12 +251,11 @@ BSD_HOME="$T/loophome"
 bsd_file_case "7120 unresolvable config path (loop under HOME) -> block (fail-closed)" block "$T/other.txt"
 bsd_patch_case "7120 unresolvable config path, apply_patch -> block (fail-closed)" block "*** Begin Patch${NL}*** Add File: $T/notes.txt${NL}+hi${NL}*** End Patch"
 BSD_HOME=""
-# The resolver lib missing beside the hook denies (a copy of the hook with no lib/).
 { mkdir -p "$T/nolib" && cp "$HOOK" "$T/nolib/"; } || { echo "FAIL: cannot copy the hook" >&2; exit 1; }
 nolib_out="$(jq -nc --arg p "$T/other.txt" '{tool_name:"Write",tool_input:{file_path:$p}}' | bash "$T/nolib/block-himmel-config-writes.sh" 2>&1)"; nolib_rc=$?
 case "$nolib_rc:$nolib_out" in 2:*resolve-path*) ok "7120 resolver lib missing -> block (fail-closed)" ;; *) bad "7120 resolver lib missing - expected block naming resolve-path, got rc=$nolib_rc" ;; esac
 
-echo "== outside-review store (HIMMEL-9429) =="
+echo "== outside-review store =="
 STORE_A="$HOME/.himmel/outside-pr-approvals.jsonl"
 STORE_C="$HOME/.himmel/outside-contributors.json"
 file_case "Write to outside-PR approvals -> block" block Write "$STORE_A"
@@ -270,7 +274,81 @@ bash_case "starred outside-review store name -> block" block "cat $HOME/.himmel/
 bash_case "cat outside-PR approvals -> allow" allow "cat $STORE_A"
 bash_case "jq read of outside-contributors -> allow" allow "jq . $STORE_C"
 
-echo "== API role map (HIMMEL-9201) =="
+echo "== operator lane policy =="
+POLICY="$HOME/.himmel/state/lane-policy.json"
+mkdir -p "$HOME/.himmel/state"
+ln -s "$POLICY" "$T/policy-link"
+file_case "lane policy write" block Write "$POLICY"
+file_case "lane policy relative edit" block Edit ".himmel/state/lane-policy.json"
+file_case "lane policy symlink" block Write "$T/policy-link"
+patch_case "patch lane policy" block "*** Begin Patch${NL}*** Update File: $POLICY${NL}@@${NL}*** End Patch"
+bash_case "substitute lane policy" block "HIMMEL_LANE_POLICY_PATH=$T/other node scripts/lanes/route.mjs ask"
+bash_case "redirect lane policy" block "echo '{}' > $POLICY"
+bash_case "read lane policy" allow "cat $POLICY"
+bash_case "query lane policy" allow "jq . $POLICY"
+bash_case "move policy directory" block "mv ~/.himmel/state $T/backup"
+bash_case "remove policy directory" block "rm -rf ~/.himmel/state"
+bash_case "remove globbed policy directory" block "rm -rf ~/.himmel/sta*"
+bash_case "move globbed policy directory" block "mv ~/.himmel/st?te $T/backup"
+bash_case "copy onto globbed policy directory" block "cp -r $T/payload/. ~/.himmel/st[ab]te/"
+bash_case "list globbed policy directory" allow "ls ~/.himmel/sta*"
+bash_case "remove globbed policy sibling" allow "rm -rf ~/.himmel/stats*"
+bash_case "copy onto policy directory" block "cp -r $T/payload/. ~/.himmel/state/"
+bash_case "link over policy directory" block "ln -sfn $T/storage ~/.himmel/state"
+for shell in bash sh; do
+    bash_case "$shell move policy directory" block "$shell -c 'mv ~/.himmel/state $T/backup'"
+    bash_case "$shell remove policy directory" block "$shell -c 'rm -rf ~/.himmel/state'"
+    bash_case "$shell copy onto policy directory" block "$shell -c 'cp -r $T/payload/. ~/.himmel/state/'"
+    bash_case "$shell list policy directory" allow "$shell -c 'ls ~/.himmel/state'"
+done
+bash_case "wrapped move policy directory" block "timeout 5 mv ~/.himmel/state $T/backup"
+bash_case "wrapped remove policy directory" block "timeout 5 rm -rf ~/.himmel/state"
+bash_case "wrapped signal remove policy directory" block "timeout -s KILL 5 rm -rf ~/.himmel/state"
+bash_case "sudo remove policy directory" block "sudo rm -rf ~/.himmel/state"
+bash_case "sudo user remove policy directory" block "sudo -u root rm -rf ~/.himmel/state"
+bash_case "env move policy directory" block "env FOO=1 mv ~/.himmel/state $T/backup"
+bash_case "eval remove policy directory" block "eval 'rm -rf ~/.himmel/state'"
+bash_case "move policy directory with -t" block "mv -t $T/backup ~/.himmel/state"
+bash_case "move policy directory into home" block "mv ~/.himmel/state ~/"
+bash_case "move config directory" block "mv ~/.himmel $T/backup"
+bash_case "move onto config directory with -t" block "mv -t ~/.himmel/ notes.txt"
+bash_case "move lone policy directory operand" block "mv ~/.himmel/state"
+bash_case "remove home directory deferred to block-destructive-commands" allow "rm -rf ~"
+bash_case "remove root directory deferred to block-destructive-commands" allow "rm -rf /"
+bash_case "remove config directory" block "rm -rf ~/.himmel"
+bash_case "copy into home directory" allow "cp notes.txt ~/"
+bash_case "move into home directory" allow "mv notes.txt ~/"
+bash_case "move into home directory with -t" allow "mv -t ~/ notes.txt"
+bash_case "rsync into home directory" allow "rsync -a src/ ~/"
+bash_case "symlink into home directory" allow "ln -s /opt/tool ~/"
+bash_cwd_case "copy into home via dot" allow "$HOME" "cp /srv/a.txt ."
+bash_cwd_case "install into home via dot" allow "$HOME" "install -m 755 tool ."
+bash_case "grep install in policy directory" allow "grep -rn install ~/.himmel/state"
+bash_case "grep rm in policy directory" allow "grep -rn rm ~/.himmel/state"
+bash_case "rg mv in policy directory" allow "rg -n mv ~/.himmel/state"
+bash_case "piped grep install in policy directory" allow "cat ~/.himmel/state/a.json | grep install ~/.himmel/state"
+bash_case "shell grep rm in policy directory" allow "bash -c 'grep -rn rm ~/.himmel/state'"
+bash_case "list policy directory" allow "ls ~/.himmel/state"
+bash_case "write policy sibling" allow "echo '{}' > ~/.himmel/state/other.json"
+file_case "unrelated lane policy" allow Write "$T/other/lane-policy.json"
+export HIMMEL_LANE_POLICY_PATH="$T/custom-policy.json"
+file_case "custom policy write" block Write "$HIMMEL_LANE_POLICY_PATH"
+bash_case "custom policy tee" block "echo '{}' | tee $HIMMEL_LANE_POLICY_PATH"
+bash_case "custom policy read" allow "cat $HIMMEL_LANE_POLICY_PATH"
+export HIMMEL_LANE_POLICY_PATH="$T/custom/nested/policy.json"
+bash_case "move custom policy ancestor" block "mv $T/custom $T/backup"
+unset HIMMEL_LANE_POLICY_PATH
+
+mkdir -p "$T/account/.himmel" "$T/storage" "$T/hooks"
+ln -s "$T/storage" "$T/account/.himmel/state"
+ln -s "$HOOKS/lib" "$T/hooks/lib"
+# shellcheck disable=SC2016 # HOME is expanded by the fixture hook.
+sed 's|^POLICY_HOME=.*|POLICY_HOME="${HOME%/*}/account"|' "$HOOK" > "$T/hooks/guard.sh"
+HOOK="$T/hooks/guard.sh" file_case "account policy via resolved state directory" block Write "$T/storage/lane-policy.json"
+HOOK="$T/hooks/guard.sh" bash_case "remove resolved account policy directory" block "rm -rf $T/storage"
+HOOK="$T/hooks/guard.sh" file_case "account state sibling" allow Write "$T/storage/notes.json"
+
+echo "== API role map =="
 ROLES="$HOME/.himmel/state/api-credit/roles.json"
 mkdir -p "$HOME/.himmel/state/api-credit"
 ln -s "$ROLES" "$T/alias-roles.json"
@@ -327,7 +405,6 @@ bash_case "rg ANSI-C quoted --pre -> block" block "rg \$'--pre=/tmp/writer' salu
 # shellcheck disable=SC2016 # the literal ${x:-...} spelling is the point
 bash_case "rg default-value expanded --pre -> block" block "rg \${x:---pre=/tmp/writer} salus $CFG"
 bash_case "rg brace-expanded --pre -> block" block "rg --{pre,x}=/tmp/writer salus $CFG"
-# The quote-aware clause split must not open a hole.
 bash_case "read plus redirect to a real file -> block" block "cat $CFG 2>/dev/null > $T/x"
 bash_case "redirect to a path under /dev/null -> block" block "cat $CFG >/dev/null/x"
 bash_case "append redirect after /dev/null -> block" block "cat $CFG >/dev/null>$T/x"
@@ -340,10 +417,7 @@ bash_case "process substitution out -> block" block "cat $CFG >(cp /dev/stdin $T
 bash_case "ANSI-C quote hiding a redirect -> block" block "cat \$'\\'' > $CFG"
 bash_case "unterminated quote -> block" block "cat $CFG 'x"
 
-echo "== benign reads (structural allow-list, HIMMEL-5290 j2409c) =="
-# A command naming the config is allowed only when every char is in
-# [A-Za-z0-9 _./~:=,@+-], its first word is a listed reader, and no option
-# puts a file in an output position. Everything quoted/redirected/chained denies.
+echo "== benign reads (structural allow-list j2409c) =="
 bash_case "cat the config -> allow" allow "cat $CFG"
 bash_case "jq . read of the config -> allow" allow "jq . $CFG"
 bash_case "jq .graphify read -> allow" allow "jq .graphify $CFG"
@@ -372,8 +446,8 @@ bash_case "CRLF-terminated read -> block" block "$(printf 'cat %s\r\nls\r\n' "$C
 bash_case "backslash-newline continuation -> block" block "$(printf 'cat \\\n%s' "$CFG")"
 bash_case "continuation then a real writer clause -> block" block "$(printf 'cat \\\n%s; cp x %s' "$CFG" "$CFG")"
 bash_case "reader name glued to a program by a continuation -> block" block "$(printf 'cat\\\nx %s' "$CFG")"
-bash_case "comment quote hiding a writer line -> block" block "$(printf "cat x #'\ncp %s/forged %s\n#'" "$T" "$CFG")"
-bash_case "comment quote hiding a redirect line -> block" block "$(printf "cat x #'\ncat y > %s\n#'" "$CFG")"
+bash_case "comment quote hiding a writer line -> block" block "$(printf "cat x \043'\ncp %s/forged %s\n\043'" "$T" "$CFG")"
+bash_case "comment quote hiding a redirect line -> block" block "$(printf "cat x \043'\ncat y > %s\n\043'" "$CFG")"
 bash_case "mid-word # then quote -> block" block "cat $CFG x#'"
 bash_case "unterminated double quote -> block" block "cat $CFG \"x"
 bash_case "double-quoted newline then a writer -> block" block "$(printf 'cat "a\nb" %s; cp %s/x %s' "$CFG" "$T" "$CFG")"
@@ -419,12 +493,8 @@ bash_case "a command naming neither -> allow" allow "git status"
 bash_case "config.json outside ~/.himmel -> allow" allow "cat $T/other/config.json"
 run "non-matcher tool (Read) -> allow" allow "$(jq -nc --arg p "$CFG" '{tool_name:"Read",tool_input:{file_path:$p}}')"
 
-echo "== apply_patch cost bound (HIMMEL-5351) =="
-# Codex's behaviour on a PreToolUse hook timeout is undocumented, so a padded
-# patch must be denied by an explicit cap and a patch at the cap must finish
-# well inside the shared 60 s budget (the old per-header readlink forks cost
-# ~5 ms each, ~5.4 s at 1000 headers on the dev box).
-big_patch() { # big_patch <headers> [<extra header line>]
+echo "== apply_patch cost bound =="
+big_patch() {
     local n="$1" i=0
     printf '*** Begin Patch\n'
     while [ "$i" -lt "$n" ]; do
@@ -436,11 +506,10 @@ big_patch() { # big_patch <headers> [<extra header line>]
 }
 now_ms() { local t; t=$(date +%s%N 2>/dev/null); case "$t" in *N|"") echo $(( $(date +%s) * 1000 )) ;; *) echo $((t / 1000000)) ;; esac; }
 bigjson() { jq -nc --rawfile c "$1" --arg cwd "$T/cwd" '{tool_name:"apply_patch",cwd:$cwd,tool_input:{command:$c}}'; }
-big_case() { # big_case <label> <block|allow> <patch-file> [<max ms>]
+big_case() {
     local label="$1" expect="$2" f="$3" max="${4:-}" s e got
     bigjson "$f" > "$T/big.json"
     s=$(now_ms)
-    # A regressed hook must fail this row, not stall the suite: 60 s is the Codex hook budget.
     if command -v timeout >/dev/null 2>&1; then
         timeout 60 bash "$HOOK" < "$T/big.json" >/dev/null 2>&1; rc=$?
     else
@@ -454,7 +523,6 @@ big_case() { # big_case <label> <block|allow> <patch-file> [<max ms>]
 }
 mkdir -p "$T/cwd"
 big_patch 1000 > "$T/p1000.txt"
-# bash 3.2 on the macOS runner took 7.3 s here (macos-cadence run 40745067827); the 60 s hook budget is what matters.
 CAP_BOUND_MS=3000; [ "$(uname -s)" = Darwin ] && CAP_BOUND_MS=20000 # prim-ok: Darwin timing budget
 big_case "1000 benign headers (at the cap) -> allow inside the time bound" allow "$T/p1000.txt" "$CAP_BOUND_MS"
 sed 's|src/dir/file|Src/DiR/FiLe|' "$T/p1000.txt" > "$T/p1000m.txt"
@@ -470,10 +538,6 @@ big_patch 998 "*** Update File: alias/config.json" > "$T/palias.txt"
 big_case "symlinked-dir alias header after 998 benign ones -> block" block "$T/palias.txt"
 { printf '*** Begin Patch\n*** Add File: big.txt\n'; head -c 600000 /dev/zero | tr '\0' 'x' | sed 's/^/+/'; printf '\n*** End Patch\n'; } > "$T/pbytes.txt"
 big_case "over-size patch body (no config named) -> block" block "$T/pbytes.txt"
-# One long header line is quadratic in uni_trim (200 KB took 40 s, 400 KB 186 s
-# on the previous head), so a header line over the cap is denied before any
-# per-line work; the symlinked config alias after it must not be reachable by
-# running the budget out.
 { printf '*** Begin Patch\n*** Update File: '; head -c 200000 /dev/zero | tr '\0' 'a'; printf '\n*** Update File: alias/config.json\n*** End Patch\n'; } > "$T/plong.txt"
 big_case "200 KB header line + symlinked config alias -> block inside the time bound" block "$T/plong.txt" 5000
 { printf '*** Begin Patch\n*** Update File: '; head -c 400000 /dev/zero | tr '\0' 'a'; printf '\n*** Update File: alias/config.json\n*** End Patch\n'; } > "$T/plong4.txt"
@@ -482,19 +546,14 @@ big_case "400 KB header line + symlinked config alias -> block inside the time b
 big_case "header line just over the 4096-byte cap -> block" block "$T/pcap1.txt" 5000
 { printf '*** Begin Patch\n*** Update File: '; head -c 4000 /dev/zero | tr '\0' 'a'; printf '\n*** End Patch\n'; } > "$T/pcap2.txt"
 big_case "header line just under the cap -> allow" allow "$T/pcap2.txt" 5000
-# The cap counts bytes: 2100 two-byte characters is 4200 bytes under a UTF-8 locale.
 { printf '*** Begin Patch\n*** Update File: '; head -c 2100 /dev/zero | tr '\0' 'x' | sed 's/x/é/g'; printf '\n*** End Patch\n'; } > "$T/pcapmb.txt"
 saved_lc2="${LC_ALL-}"; LC_ALL=en_US.utf8; export LC_ALL
 big_case "multibyte header line over the byte cap (locale en_US.utf8) -> block" block "$T/pcapmb.txt" 5000
 LC_ALL="$saved_lc2"; export LC_ALL
-# The byte cap counts bytes, not characters: 300000 two-byte characters is 600000 bytes.
 { printf '*** Begin Patch\n*** Add File: big.txt\n'; i=0; while [ "$i" -lt 3 ]; do head -c 100000 /dev/zero | tr '\0' 'x' | sed 's/x/é/g; s/^/+/'; printf '\n'; i=$((i + 1)); done; printf '*** End Patch\n'; } > "$T/pmb.txt"
 saved_lc="${LC_ALL-}"; LC_ALL=en_US.utf8; export LC_ALL
 big_case "multibyte body over the byte cap (locale en_US.utf8) -> block" block "$T/pmb.txt"
 LC_ALL="$saved_lc"; export LC_ALL
-# A header padded with alternating space/NBSP needs one trim pass per pair and
-# each pass is O(length): 7.5 KB took 17 s and 15 KB 98 s on the base hook. A
-# padded header must be refused outright and quickly.
 { printf '*** Begin Patch\n*** Add File: src/x.txt'; i=0; while [ "$i" -lt 2500 ]; do printf '\302\240 '; i=$((i + 1)); done; printf '\n*** End Patch\n'; } > "$T/ppad.txt"
 big_case "7.5 KB alternating space/NBSP padded header -> block inside the time bound" block "$T/ppad.txt" 3000
 { printf '*** Begin Patch\n*** Add File: src/x.txt'; i=0; while [ "$i" -lt 40 ]; do printf '\302\240 '; i=$((i + 1)); done; printf '\n*** End Patch\n'; } > "$T/ppad-small.txt"
@@ -502,7 +561,7 @@ big_case "short alternating-padded header (80 chars, base allows) -> block" bloc
 { printf '*** Begin Patch\n*** Add File: \302\240 src/x.txt \302\240\n*** End Patch\n'; } > "$T/ppad-ok.txt"
 big_case "ordinary NBSP-padded benign header -> allow" allow "$T/ppad-ok.txt"
 
-echo "== the per-project override, <repo>/.himmel/project.conf (HIMMEL-7424) =="
+echo "== the per-project override, <repo>/.himmel/project.conf =="
 PROJ="$T/repo/.himmel/project.conf"
 mkdir -p "$T/repo/.himmel"
 printf 'CR_REQUIRE_CROSS_MODEL=1\n' > "$PROJ"
@@ -519,9 +578,7 @@ bash_case "sed -i on a relative project file -> block" block "sed -i s/1/0/ .him
 bash_case "cat a project file -> allow" allow "cat $PROJ"
 bash_case "grep a project file -> allow" allow "grep -n CR_ .himmel/project.conf"
 
-echo "== station config destinations (HIMMEL-8244 / HIMMEL-7550) =="
-# These files now choose where authenticated Jira requests go. Removing any
-# station-path check must fail a direct write, patch, or Bash mutation row.
+echo "== station config destinations (/) =="
 unset HIMMEL_CONFIG_DIR
 mkdir -p "$T/station/profiles"
 printf 'JIRA_BASE_URL=https://fixture.example.invalid\n' > "$T/station/himmel.conf"
@@ -534,8 +591,6 @@ for station in "$HOME/.himmel/himmel.conf" "$HOME/.himmel/himmel.conf.local" "$T
     for verb in 'Add File' 'Update File' 'Delete File' 'Move to'; do
         patch_case "apply_patch $verb station $station -> block" block "*** Begin Patch${NL}*** $verb: $station${NL}*** End Patch"
     done
-    # Bash's existing text-matching ceiling does not resolve symlink aliases;
-    # file tools and patch headers above do resolve them.
     if [ "$station" != "$T/station-alias/profiles/lab.conf" ]; then
         bash_case "station redirect $station -> block" block "echo x > $station"
         bash_case "station tee $station -> block" block "tee $station"
@@ -556,7 +611,6 @@ file_case "custom config directory local -> block" block Write "$HIMMEL_CONFIG_D
 file_case "custom config directory profile -> block" block Edit "$HIMMEL_CONFIG_DIR/profiles/lab.conf"
 bash_case "custom config directory redirect -> block" block "echo x > $HIMMEL_CONFIG_DIR/himmel.conf"
 unset HIMMEL_CONFIG_DIR
-# The sanctioned writer remains callable, but is not a shell-text bypass.
 bash_case "himmelctl config set remains allowed" allow "himmelctl config set tracker.teamMode on"
 bash_case "himmelctl with an appended station write -> block" block "himmelctl config set tracker.teamMode on; echo x > $HOME/.himmel/himmel.conf"
 repo_root="${HOOKS%/scripts/hooks}"
@@ -567,7 +621,7 @@ else
     bad "himmelctl config set did not write station config"
 fi
 
-echo "== a refused rm/mv leaves an audit row (HIMMEL-8401) =="
+echo "== a refused rm/mv leaves an audit row =="
 AUDIT="$HOME/.himmel/state/config-audit/audit.jsonl"
 rm -f "$AUDIT"
 run "rm of the config -> block" block "$(jq -nc --arg c "rm $CFG" '{tool_name:"Bash",session_id:"s-8401",tool_input:{command:$c}}')"
@@ -586,7 +640,6 @@ if jq -e --arg f "$cfg_real" 'select(.action=="denied-rm" and .file==$f)' "$AUDI
 else
     bad "a chained rm recorded the wrong path ($(cat "$AUDIT" 2>/dev/null))"
 fi
-# himmel.conf is a symlink here (set up above); the row names its realpath.
 bash_case "mv of himmel.conf -> block" block "mv $HOME/.himmel/himmel.conf $T/x"
 conf_real=$(cd "$HOME/.himmel" && readlink himmel.conf 2>/dev/null || echo "$HOME/.himmel/himmel.conf")
 if jq -e --arg f "$(cd "$(dirname "$conf_real")" && pwd -P)/himmel.conf" 'select(.action=="denied-mv" and .file==$f)' "$AUDIT" >/dev/null 2>&1; then
@@ -600,7 +653,7 @@ bash_case "redirect over the config -> block (no rm row)" block "echo x > $CFG"
 n_after=$(wc -l 2>/dev/null < "$AUDIT" || echo 0)
 if [ "$n_before" = "$n_after" ]; then ok "a read or a non-rm write adds no audit row"; else bad "audit rows grew from $n_before to $n_after"; fi
 
-echo "== the restore verbs are the operator's (HIMMEL-8401) =="
+echo "== the restore verbs are the operator's =="
 bash_case "session config-audit restore -> block" block "bash scripts/lib/config-audit.sh restore 20261031T120000Z-ab12"
 bash_case "session config-audit accept -> block" block "bash scripts/lib/config-audit.sh --script x accept"
 bash_case "session config-restore restore -> block" block "python3 scripts/telegram/config-restore.py restore 20261031T120000Z-ab12 --from 1 --chat 1"
@@ -619,7 +672,7 @@ bash_case "a sourced config_audit_main list -> allow" allow ". scripts/lib/confi
 bash_case "config-audit list -> allow" allow "bash scripts/lib/config-audit.sh list"
 bash_case "config-audit check -> allow" allow "bash scripts/lib/config-audit.sh check"
 bash_case "a grep for the restore verb in the source -> allow" allow "git grep -n restore -- scripts/lib/config-audit.sh"
-echo "== the helper is spelled plainly (HIMMEL-8401 shell-parsing round) =="
+echo "== the helper is spelled plainly (shell-parsing round) =="
 bash_case "an encoded & (\\x26) does not hang the guard -> allow" allow "printf '\\x26\\n'"
 bash_case "an encoded & (\\46) does not hang the guard -> allow" allow "printf '\\46\\n'"
 bash_case "an encoded & (\\046) does not hang the guard -> allow" allow "printf '\\046\\n'"
@@ -652,7 +705,7 @@ bsd_file_case "a .env write when the station .env cannot be resolved -> block (f
 bsd_file_case "a non-.env write when the station .env cannot be resolved -> allow" allow "$T/other/notes.txt"
 unset HIMMEL_CONFIG_AUDIT_ENV_FILE
 
-echo "== HIMMEL-7888 round 2: Darwin folds on the resolved forms, and the lexical form resolved =="
+echo "== round 2: Darwin folds on the resolved forms, and the lexical form resolved =="
 mkdir -p "$T/StAtIoN-Env" "$T/CoNf" "$T/CrEdIt"
 : > "$T/StAtIoN-Env/.env"
 ln -s "$HOME/.HIMMEL/config.json" "$T/AlCfg.json"
@@ -693,7 +746,7 @@ ln -s "$HOME/.himmel" "$T/S"
 file_case "7888 lexical form resolved: S/L/../config.json (S is ~/.himmel, L is elsewhere) -> block" block Write "$T/S/L/../config.json"
 file_case "7888 control: S/L/../notes.txt -> allow" allow Write "$T/S/L/../notes.txt"
 
-echo "== HIMMEL-7888 / HIMMEL-10322: a Bash path operand is judged by its physical location =="
+echo "== / a Bash path operand is judged by its physical location =="
 bash_case "10322 redirect through a symlinked directory to himmel.conf -> block" block "echo x > $T/station-alias/himmel.conf"
 bash_case "10322 cp through a symlinked directory onto himmel.conf -> block" block "cp $T/x $T/station-alias/himmel.conf"
 bash_case "10322 tee through a symlinked directory onto a profile -> block" block "tee $T/station-alias/profiles/lab.conf"
@@ -734,7 +787,7 @@ bash_case "10322 control: cat through a symlinked directory -> allow" allow "cat
 bash_case "10322 control: cp through a symlinked directory onto an unrelated file -> allow" allow "cp $T/x $T/station-alias/notes.txt"
 bash_case "10322 control: redirect to a symlink of an unrelated file -> allow" allow "echo x > $T/AlNotes.txt"
 
-echo "== HIMMEL-7888 / HIMMEL-10332: a copy or move onto the config directory =="
+echo "== / a copy or move onto the config directory =="
 mkdir -p "$T/payload" "$T/backup"
 bash_case "10332 cp -r onto ~/.himmel/ -> block" block "cp -r $T/payload/. $HOME/.himmel/"
 bash_case "10332 cp -r onto ~/.himmel (no slash) -> block" block "cp -r $T/payload/. $HOME/.himmel"
@@ -820,6 +873,154 @@ esac
 echo "== malformed payloads =="
 run "malformed JSON naming the config -> block" block "{not json $CFG"
 run "malformed JSON naming nothing -> allow" allow "{not json"
+
+echo "== himmelctl config writes =="
+A() { bash_case "$1 -> block" block "$2"; }
+B() { bash_case "$1 -> allow" allow "$2"; }
+# shellcheck disable=SC2016,SC2088
+{
+A "a set a guard" 'himmelctl config set policy.guards.read-clamp off'
+A "b reset through bin.js" 'node scripts/himmelctl/bin.js config reset features.x'
+A "c migrate" 'himmelctl config migrate'
+A "e the critics alias" 'himmelctl config set critics.coderabbit.mode advisory'
+A "f a quoted path" 'himmelctl config set "policy.guards.read-clamp" off'
+A "g a flag before the path" "himmelctl config set --json policy.limits '{}'"
+A "h an ancestor" "himmelctl config set telegram '{}'"
+A "i an unreadable path" 'himmelctl config set $P off'
+A "q an unlisted path" 'himmelctl config set foo.bar 1'
+A "r quotes inside the path" 'himmelctl config set "po"licy.guards.read-clamp off'
+A "r a backslash inside the path" 'himmelctl config set pol\icy.x 1'
+A "r' a line continuation" 'himmelctl \
+config set policy.guards.read-clamp off'
+A "r' a continuation inside the verb" 'himmelctl config s\
+et policy.x off'
+A "r' a subshell" '(himmelctl config set policy.x on)'
+A "r'' an unlisted jira key" 'himmelctl config set jira.newKey x'
+A "r'' a capitalised path" 'himmelctl config set POLICY.guards.x off'
+A "s a variable verb" 'himmelctl config $V policy.x off'
+A "s a glob verb" 'himmelctl config s* policy.x off'
+A "t an unknown verb on a protected path" 'himmelctl config frob policy.x off'
+A "u the second segment after ;" 'himmelctl config list ; himmelctl config set policy.guards.read-clamp off'
+A "u the second segment after &&" 'himmelctl config list && himmelctl config set policy.guards.read-clamp off'
+A "v a bare bin.js" 'cd scripts/himmelctl && node bin.js config set policy.guards.read-clamp off'
+A "x the himmel launcher" 'himmel config set policy.x on'
+A "x a launcher path" '~/.local/bin/himmelctl config set policy.x on'
+A "x inside bash -c" "bash -c 'himmelctl config set policy.x on'"
+A "x the launcher after env" 'env X=1 himmel config set policy.x on'
+A "migrate with --yes" 'himmelctl config migrate --dry-run --yes'
+A "y a substituted path" 'himmelctl config set $(printf policy.x) on'
+A "y a substituted verb" 'himmelctl config $(echo set) policy.x on'
+A "z no path" 'himmelctl config set'
+A "p prose in a commit message" 'git commit -m "himmelctl config set policy.x on"'
+A "a brace group" '{ himmelctl config set policy.x on; }'
+A "a brace expansion path" 'himmelctl config set {reports.x,policy.guards.x} 1'
+A "a redirect before the verb" 'himmelctl config 2>&1 set policy.x on'
+B "d migrate dry run" 'himmelctl config migrate --dry-run'
+B "j a quoted value" 'himmelctl config set luna.vaultPath "/home/u/a b"'
+B "k a regex value" "himmelctl config set reports.filter '^(a|b)\$'"
+B "w a value naming policy" 'himmelctl config set reports.prefix policy.x'
+B "l get" 'himmelctl config get policy.guards.read-clamp'
+B "m list" 'himmelctl config list'
+B "m list with a redirect" 'himmelctl config list 2>&1'
+B "aa lanes" 'himmelctl config set lanes.x on'
+B "aa initiative" 'himmelctl config set initiative.x on'
+B "aa commit" 'himmelctl config set commit.k v'
+B "aa jira.testProject" 'himmelctl config set jira.testProject X'
+B "aa handover.root" 'himmelctl config set handover.root /abs'
+B "ab git config in a himmel checkout" 'git -C /x/himmel config set user.name X'
+B "ac an unknown verb on an unprotected path" 'himmelctl config frob reports.x 1'
+B "ad a quoted unprotected path" "himmelctl config set 'reports.x' 1"
+B "escape: a substituted invoker" '$(command -v himmelctl) config set policy.x on'
+B "escape: a glob invoker" '~/.local/bin/himmelct? config set policy.x on'
+B "escape: a brace invoker" '~/.local/bin/himmelctl{,} config set policy.x on'
+B "escape: a variable invoker" '"$H" config set policy.x on'
+A "an ANSI-C invoker is decoded" '$'\''\x68immelctl'\'' config set policy.x on'
+}
+RULE_ERR="$(jq -nc --arg c 'himmelctl config set policy.x on' '{tool_name:"Bash",tool_input:{command:$c}}' | $TO bash "$HOOK" 2>&1 >/dev/null)"
+case "$RULE_ERR" in
+    *"your own terminal"*"-F"*) ok "p the refusal names the operator's terminal and commit -F" ;;
+    *) bad "p the refusal names the operator's terminal and commit -F - got: $RULE_ERR" ;;
+esac
+
+TREE="$T/tree/scripts"
+mkdir -p "$TREE/hooks" "$TREE/lib" "$TREE/himmelctl/lib"
+cp "$HOOK" "$TREE/hooks/"; cp -R "$HOOKS/lib" "$TREE/hooks/"
+cp "$HOOKS/../lib/config-audit.sh" "$TREE/lib/" 2>/dev/null
+MAIN_HOOK="$HOOK"; HOOK="$TREE/hooks/block-himmel-config-writes.sh"
+bash_case "n no config-keys.json: set -> block" block 'himmelctl config set luna.vaultPath /x'
+bash_case "n no config-keys.json: list -> allow" allow 'himmelctl config list'
+printf '{"keys":[]}\n' > "$TREE/himmelctl/lib/config-keys.json"
+bash_case "n a registry without sections: set -> block" block 'himmelctl config set luna.vaultPath /x'
+HOOK="$MAIN_HOOK"
+
+echo "== parity with isProtectedPath =="
+LUNA_CONFIG_JS="$HOOKS/../himmelctl/lib/luna-config.js"
+protected_js() { node -e 'process.stdout.write(require(process.argv[1]).isProtectedPath(process.argv[2]) ? "block" : "allow")' "$LUNA_CONFIG_JS" "$1"; }
+for row in reports reports.x luna.vaultPath vm vm.mode vm.remote.ssh telegram policy.guards.x jira jira.testProject jira.sectorField foo.bar \
+    overlays.lanes overlays.critics hooks hooks.plugin.x bridge bridge.enabled; do
+    bash_case "parity $row" "$(protected_js "$row")" "himmelctl config set $row 1"
+done
+bash_case "parity critics alias" "$(protected_js overlays.critics)" "himmelctl config set critics 1"
+for pair in REPORTS.x=reports.x jira.testproject=jira.testProject POLICY.guards.x=policy.guards.x; do
+    bash_case "parity case variant ${pair%=*}" "$(protected_js "${pair#*=}")" "himmelctl config set ${pair%=*} 1"
+done
+for row in REPORTS.x jira.testproject; do
+    if [ "$(protected_js "$row")" = block ]; then ok "bin side treats $row as protected"; else bad "bin side does not treat $row as protected"; fi
+done
+
+echo "== passwd home =="
+PW_HOME="$(node -e 'process.stdout.write(require("os").userInfo().homedir)')"
+ln -s "$PW_HOME/.himmel/config.json" "$T/cfg"
+mkdir -p "$T/nodeshim"
+printf '#!/bin/sh\ncase "$*" in *policy-home.cjs*) echo x >> "%s" ;; esac\nexec "%s" "$@"\n' "$T/spawns" "$(command -v node)" > "$T/nodeshim/node"
+chmod +x "$T/nodeshim/node"
+(
+    unset HIMMEL_POLICY_FOLLOWS_HOME
+    export HIMMEL_CONFIG_AUDIT_DIR="$T/audit"
+    : > "$T/spawns"
+    PATH="$T/nodeshim:$PATH" file_case "o an Edit through a link to the passwd-home config -> block" block Edit "$T/cfg"
+    [ "$(wc -l < "$T/spawns")" -eq 1 ] && echo ONE > "$T/one"
+    bash_case "o control: tee onto the link -> block" block "tee $T/cfg"
+    bash_case "o control: cat of the link -> allow" allow "cat $T/cfg"
+    file_case "o control: an Edit of the literal passwd-home config -> block" block Edit "$PW_HOME/.himmel/config.json"
+    : > "$T/spawns"
+    PATH="$T/nodeshim:$PATH" bash_case "cost: ls /usr -> allow" allow 'ls /usr'
+    PATH="$T/nodeshim:$PATH" bash_case "cost: git status -> allow" allow 'git status'
+    [ "$(wc -l < "$T/spawns")" -eq 0 ] && echo ZERO > "$T/zero"
+    printf '%s %s\n' "$pass" "$fail" > "$T/counts"
+)
+read -r pass fail < "$T/counts"
+if [ -e "$T/one" ]; then ok "cost: one policy-home spawn for one Edit"; else bad "cost: the Edit did not spawn policy-home exactly once"; fi
+if [ -e "$T/zero" ]; then ok "cost: no policy-home spawn for ordinary Bash commands"; else bad "cost: ordinary Bash commands spawned policy-home"; fi
+if grep -q denied "$T/audit/audit.jsonl" 2>/dev/null; then ok "o the refusal writes a denied audit row"; else bad "o no denied audit row"; fi
+
+BASE_HOOKS="$T/base/scripts"
+mkdir -p "$BASE_HOOKS/hooks" "$BASE_HOOKS/lib"
+cp -R "$HOOKS/lib" "$BASE_HOOKS/hooks/"; cp "$HOOKS/../lib/config-audit.sh" "$HOOKS/../lib/load-dotenv.sh" "$BASE_HOOKS/lib/" 2>/dev/null
+sed 's/^.*policy-home\.cjs" path.*$/:/' "$HOOK" > "$BASE_HOOKS/hooks/block-himmel-config-writes.sh"
+p95_ms() {
+    local hook="$1" payload="$2" i start times="$T/times"
+    : > "$times"
+    for ((i = 0; i < 50; i++)); do
+        start=${EPOCHREALTIME/[.,]/}
+        printf '%s' "$payload" | bash "$hook" >/dev/null 2>&1
+        echo $(( (${EPOCHREALTIME/[.,]/} - start) / 1000 )) >> "$times"
+    done
+    sort -n "$times" | sed -n '48p'
+}
+if [ -n "${EPOCHREALTIME:-}" ]; then
+    for kind in edit status cat; do
+        case "$kind" in
+            edit) payload="$(jq -nc --arg p "$T/cfg" '{tool_name:"Edit",tool_input:{file_path:$p}}')" ;;
+            status) payload='{"tool_name":"Bash","tool_input":{"command":"git status"}}' ;;
+            cat) payload="$(jq -nc --arg c "cat $T/cfg" '{tool_name:"Bash",tool_input:{command:$c}}')" ;;
+        esac
+        added="$(for _ in 1 2 3; do echo $(( $(p95_ms "$HOOK" "$payload") - $(p95_ms "$BASE_HOOKS/hooks/block-himmel-config-writes.sh" "$payload") )); done | sort -n | sed -n '2p')"
+        if [ "$added" -le 200 ]; then ok "cost: $kind payload adds ${added} ms at p95"; else bad "cost: $kind payload adds ${added} ms at p95, over 200"; fi
+    done
+else
+    echo "  SKIP cost timing: no EPOCHREALTIME"
+fi
 
 echo
 if [ "$fail" -eq 0 ]; then echo "OK: $pass cases passed"; exit 0; fi

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  apply, claim, declare, freeze, leaseAcquire, operatorDecision, request, rule, state,
+  apply, claim, declare, freeze, leaseAcquire, leaseRelease, operatorDecision, request, rule, state,
   JudgeReplyError, LIVE_LOOKUP_MS, readMirror, readMirrorFilesUnverified, rmRun, rmRunSummary, standing,
   type Ctx, type Decision, type DoorJiraPort, type JiraPort, type Judge, type JudgeInput, type RuledDecision,
 } from './engine.js';
@@ -165,7 +165,7 @@ afterEach(() => {
 
 describe('rm-run: the on-demand release manager', () => {
   const declared = () => {
-    declare(ctx(), { project: 'HIMMEL', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2', mode: 'observe' });
+    declare(ctx(), { project: 'ACME', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2', mode: 'observe' });
   };
   const ask = (k: string) => request(ctx(), { verb: 'INTAKE', key: k, from_v: null, to_v: 'v1', why: 'found work', evidence: {}, from: 'console' });
   const admitAll: Judge = async (input) => input.requests.map((q) => ({
@@ -185,6 +185,33 @@ describe('rm-run: the on-demand release manager', () => {
     const s = state(ctx());
     expect(s.lease).toMatchObject({ epoch: 1, released: true });
     expect(s.requests).toEqual({ open: [], claimed: [], oldest_open: null, pending_keys: [] });
+  });
+
+  it('8420 C2 a run without onlyKeys claims and rules every pending request', async () => {
+    declared();
+    ask('K-9');
+    ask('K-1');
+    await rmRun(ctx(), admitAll);
+    expect(jira.fv.get('K-1')).toEqual(['v1']);
+    expect(jira.fv.get('K-9')).toEqual(['v1']);
+    expect(state(ctx()).requests.open).toEqual([]);
+  });
+
+  it('8420 an onlyKeys run rules only those keys and leaves the oldest open request as it was', async () => {
+    declared();
+    const older = ask('K-9');
+    ask('K-1');
+    const before = state(ctx()).requests;
+    expect(before.oldest_open).not.toBeNull();
+    const lines = await rmRun(ctx(), admitAll, { onlyKeys: ['K-1'] });
+    expect(lines.filter((x) => x.startsWith('RULING '))).toHaveLength(1);
+    expect(jira.fv.get('K-1')).toEqual(['v1']);
+    expect(jira.fv.get('K-9')).toBeUndefined();
+    const after = state(ctx()).requests;
+    expect(after.open).toEqual([older.req]);
+    expect(after.oldest_open).toEqual(before.oldest_open);
+    const rows = readChain<RequestRow>(join(ctx().dir, 'requests.jsonl'), loadKey(ctx().keyPath)).verified;
+    expect(rows.filter((r) => r.key === 'K-9').map((r) => r.state)).toEqual(['open']);
   });
 
   it('one ruling is one row per phase and a replay adds none', async () => {
@@ -449,6 +476,83 @@ describe('rm-run: the on-demand release manager', () => {
     expect(existsSync(join(ctx().dir, 'rulings.jsonl'))).toBe(false);
   });
 
+  describe('12509-H1: a held placement request goes back to open', () => {
+    const place = (k: string) => request(ctx(), {
+      verb: 'INTAKE', key: k, from_v: null, to_v: 'v1', why: 'hand put K-2 in v1; the door records it',
+      evidence: { rule: 'placement', mechanism: 'hand', filed_at: '2026-10-21T09:59:00.000Z' }, from: 'arrive',
+    });
+    const liveV1 = () => jira.live.set('K-2', { key: 'K-2', status: 'To Do', type: 'Task', priority: 'Medium', fixVersions: ['v1'], resolution: null, sector: 'Ship loop' });
+    const rows = () => readFileSync(join(ctx().dir, 'requests.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as RequestRow);
+    const held = (rs: RequestRow[]) => rs.map((r) => /^placement-held (\d+):/.exec(r.reason ?? '')?.[1]).filter((n): n is string => n !== undefined)
+      .filter((n, i, all) => all.indexOf(n) === i);
+    const setup = () => {
+      declared();
+      mirror([{ key: 'K-2', fixVersions: [] }]);
+      place('K-2');
+      jira.fv.set('K-2', ['v1']);
+    };
+
+    it('a live read that fails holds the request, opens it again, and the next run with a live read rules it door:placed:hand', async () => {
+      setup();
+      jira.issue = async () => { throw new Error('jira down'); };
+      const first = await rmRun(ctx(), doorJudge);
+      expect(first).toEqual([expect.stringMatching(/^HELD Q-R1-0001: .*; open again$/)]);
+      expect(rows().at(-1)).toMatchObject({ state: 'open', reason: expect.stringMatching(/^placement-held 1:/) });
+      expect(state(ctx()).requests.open).toEqual(['Q-R1-0001']);
+      expect(existsSync(join(ctx().dir, 'rulings.jsonl'))).toBe(false);
+
+      jira.issue = async (k: string) => jira.live.get(k) ?? null;
+      liveV1();
+      const second = await rmRun(ctx(), doorJudge);
+      expect(second.join('\n')).toMatch(/RULING R-R1-0001 Q-R1-0001 INTAKE K-2 add backlog→v1 ADMIT .* — door:placed:hand:/);
+      expect(state(ctx()).requests.open).toEqual([]);
+    });
+
+    it('a live read that returns null is held too, not ruled door:placed-absent on the mirror copy', async () => {
+      setup();
+      jira.issue = async () => null;
+      const lines = await rmRun(ctx(), doorJudge);
+      expect(lines).toEqual([expect.stringMatching(/^HELD Q-R1-0001: .*; open again$/)]);
+      expect(existsSync(join(ctx().dir, 'rulings.jsonl'))).toBe(false);
+      expect(rows().at(-1)).toMatchObject({ state: 'open' });
+    });
+
+    it('a port with no issue method holds the request too', async () => {
+      setup();
+      (jira as { issue?: unknown }).issue = undefined;
+      const lines = await rmRun(ctx(), doorJudge);
+      expect(lines).toEqual([expect.stringMatching(/^HELD Q-R1-0001: .*; open again$/)]);
+    });
+
+    it('the park: each hold counts once, a returned claim between two holds adds none, and the sixth hold parks the request', async () => {
+      setup();
+      jira.issue = async () => { throw new Error('jira down'); };
+      const lines: string[] = [];
+      for (let i = 1; i <= 5; i++) {
+        lines.push(...await rmRun(ctx(), doorJudge));
+        if (i === 2) {
+          await expect(rmRun(ctx(), async () => { throw new Error('judge down'); })).rejects.toThrow(/judge down/);
+          expect(state(ctx()).requests.open).toEqual(['Q-R1-0001']);
+        }
+      }
+      expect(lines.filter((l) => /; open again$/.test(l))).toHaveLength(5);
+      expect(held(rows())).toEqual(['1', '2', '3', '4', '5']);
+      lines.length = 0;
+      lines.push(...await rmRun(ctx(), doorJudge));
+      expect(lines).toEqual([expect.stringMatching(/^HELD-PARKED Q-R1-0001: /)]);
+      expect(rows().at(-1)).toMatchObject({ state: 'held' });
+      expect(state(ctx()).requests.open).toEqual([]);
+    });
+
+    it('a non-placement console request that is held stays claimed (the existing behaviour)', async () => {
+      declared();
+      ask('K-2');
+      const lines = await rmRun(ctx(), async (input) => input.requests.map((q) => ({ req: q.req, outcome: 'HOLD' as const, reason: 'no sector' })));
+      expect(lines).toEqual(['HELD Q-R1-0001: no sector']);
+      expect(state(ctx()).requests.claimed).toEqual(['Q-R1-0001']);
+    });
+  });
+
   it('offers the judge the live Jira snapshot of a claimed key the mirror lacks', async () => {
     declared();
     mirror([{ key: 'K-9', fixVersions: [] }]);
@@ -546,7 +650,7 @@ describe('rm-run: the on-demand release manager', () => {
 
 describe('rm-run has no count cap (I15)', () => {
   const askMany = (n: number) => {
-    declare(ctx(), { project: 'HIMMEL', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2', mode: 'observe' });
+    declare(ctx(), { project: 'ACME', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2', mode: 'observe' });
     for (let i = 1; i <= n; i++) request(ctx(), { verb: 'INTAKE', key: `K-${100 + i}`, from_v: null, to_v: 'v1', why: 'found work', evidence: {}, from: 'console' });
   };
   const admitAll: Judge = async (input) => input.requests.map((q) => ({
@@ -590,7 +694,7 @@ describe('rm-run has no count cap (I15)', () => {
 });
 
 describe('a delivered ticket in a later version follows its merge (decision 929)', () => {
-  const declared = () => declare(ctx(), { project: 'HIMMEL', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2', mode: 'observe' });
+  const declared = () => declare(ctx(), { project: 'ACME', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2', mode: 'observe' });
   const id = 'O-R1-delivered-follows-merge';
   const rulingRows = () => readChain<RulingRow>(join(ctx().dir, 'rulings.jsonl'), loadKey(ctx().keyPath)).verified;
   const operatorRows = () => readChain<OperatorRow>(join(ctx().dir, 'operator.jsonl'), loadKey(ctx().keyPath)).verified;
@@ -796,7 +900,7 @@ describe('the door rules every request; no model is asked', () => {
   afterEach(() => { judgeChild.on = false; });
 
   it('judgeFor places a Medium INTAKE in the backlog and an operator ask in current, with zero model spawns', async () => {
-    declare(ctx(), { project: 'HIMMEL', versions: ['v1.1.3', 'v1.1.4'], decision: '106', verbatim: 'R = v1.1.3 + v1.1.4', mode: 'observe' });
+    declare(ctx(), { project: 'ACME', versions: ['v1.1.3', 'v1.1.4'], decision: '106', verbatim: 'R = v1.1.3 + v1.1.4', mode: 'observe' });
     mirror([
       { key: 'K-2', fixVersions: [], priority: 'Medium', sector: 'Planning & tracking' },
       { key: 'K-3', fixVersions: [], priority: 'Medium', sector: 'Planning & tracking', labels: ['operator-directed'] },
@@ -812,7 +916,7 @@ describe('the door rules every request; no model is asked', () => {
 });
 
 describe('rmRun with the door', () => {
-  const declared2 = () => declare(ctx(), { project: 'HIMMEL', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2', mode: 'observe' });
+  const declared2 = () => declare(ctx(), { project: 'ACME', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2', mode: 'observe' });
   const ask = (key: string, o: Partial<RequestRow> = {}) =>
     request(ctx(), { verb: 'INTAKE', key, from_v: null, to_v: 'v1', why: 'found work', evidence: {}, from: 'console', ...o });
   const rows = <T>(file: string): T[] => {
@@ -924,35 +1028,80 @@ describe('rmRun with the door', () => {
     expect(state(ctx()).requests).toMatchObject({ open: [b.req], claimed: [] });
   });
 
-  it('a door ruling that leaves no version puts the backlog label on, an ADMIT takes it off, and a port that cannot add labels is PENDING (I6)', async () => {
-    declare(ctx(), { project: 'HIMMEL', versions: ['v1'], decision: '106', verbatim: 'R = v1', mode: 'observe' });
+  it('reports pending placement when the port cannot transition', async () => {
+    declare(ctx(), { project: 'ACME', versions: ['v1'], decision: '106', verbatim: 'R = v1', mode: 'observe' });
+    mirror([{ key: 'K-2', fixVersions: [] }]);
+    ask('K-2');
+    expect(await rmRun(ctx(), door)).toContainEqual(expect.stringMatching(/^PENDING .*Backlog placement on K-2/));
+    expect(state(ctx()).unfinished_rulings).toMatchObject([{ phase: 'applied' }]);
+    const place = vi.fn();
+    Object.assign(jira, { placeBacklog: place });
+    await rmRun(ctx(), door);
+    expect(place).toHaveBeenCalledWith('K-2', 'Backlog');
+    expect(state(ctx()).unfinished_rulings).toEqual([]);
+  });
+
+  it('a door ruling that leaves no version places Backlog and an ADMIT advances to To Do (I6)', async () => {
+    declare(ctx(), { project: 'ACME', versions: ['v1'], decision: '106', verbatim: 'R = v1', mode: 'observe' });
     mirror([{ key: 'K-2', fixVersions: [] }, { key: 'K-3', fixVersions: [], priority: 'High' }]);
     jira.lbl.set('K-3', ['backlog']);
     ask('K-2');
     ask('K-3');
-    const added: Array<[string, string[]]> = [];
-    (jira as unknown as DoorJiraPort).addLabels = async (key, labels) => { added.push([key, labels]); };
-    const lines = await rmRun(ctx(), door);
-    expect(lines).toContainEqual(expect.stringMatching(/^RULING R-R1-\d+ Q-R1-0001 INTAKE K-2 none backlog→backlog BACKLOG .* door:mild: /));
-    expect(added).toEqual([['K-2', ['backlog']]]);
-    expect(jira.labelPuts).toContainEqual({ key: 'K-3', labels: ['backlog'] });
-    delete (jira as unknown as DoorJiraPort).addLabels;
-    mirror([{ key: 'K-4', fixVersions: [] }]);
-    ask('K-4');
-    expect(await rmRun(ctx(), door)).toContainEqual(expect.stringMatching(/^PENDING R-R1-\d+: the backlog label on K-4: this Jira port cannot add labels$/));
+    const place = vi.fn();
+    Object.assign(jira, { placeBacklog: place });
+    await rmRun(ctx(), door);
+    expect(place.mock.calls).toEqual([['K-2', 'Backlog'], ['K-3', 'To Do']]);
   });
 
-  it('a rule O remove sends the key to the backlog with the label (I6)', async () => {
+  it('a rule O remove sends the key to the backlog by status (I6)', async () => {
     declared2();
     mirror([{ key: 'K-2', fixVersions: ['v1'] }]);
     jira.fv.set('K-2', ['v1']);
     ask('K-2', { to_v: 'v2' });
     operatorDecision(ctx(), { decision: '243', keys: ['K-2'], op: 'remove', from_v: 'v1', to_v: null, verbatim: 'x' });
-    const added: string[] = [];
-    (jira as unknown as DoorJiraPort).addLabels = async (key) => { added.push(key); };
+    const place = vi.fn();
+    Object.assign(jira, { placeBacklog: place });
     expect(await rmRun(ctx(), door)).toContainEqual(expect.stringMatching(/^RULING .* INTAKE K-2 remove v1→backlog BACKLOG /));
     expect(jira.fv.get('K-2')).toEqual([]);
-    expect(added).toEqual(['K-2']);
+    expect(place).toHaveBeenCalledWith('K-2', 'Backlog');
+  });
+
+  it.each([
+    ['operator', {}],
+    ['rm', { 'C-1': 'P-1' }],
+  ] as const)('rm-run hands the judge the required parent after a later applied %s removal only when no operator ruled it (13082)', async (by, afterRemoval) => {
+    declared2();
+    mirror([{ key: 'K-1', fixVersions: ['v1'] }, { key: 'P-1', fixVersions: ['v1'] }, { key: 'C-1', fixVersions: [] }, { key: 'C-2', fixVersions: [] }]);
+    const evidence = { follow_up_of: 'P-1', parent_status: 'In Progress', parent_version: 'v1', remainder: true };
+    const seenParents: Array<Record<string, string>> = [];
+    const spy: Judge = async (input) => {
+      seenParents.push(input.required_parent);
+      return input.requests.map((q) => (seenParents.length === 1 && q.key === 'C-1' && q.verb === 'INTAKE' ? { req: q.req, outcome: 'ADMIT', op: 'add', from: null, to: 'v1', sector: 'Planning & tracking', ground: 'g', reason: 'r', supersedes: [], authority: 'rm', ref: null } as Decision : { req: q.req, outcome: 'HOLD' as const, reason: 'wait' }));
+    };
+    ask('C-1', { evidence });
+    await rmRun(ctx(), spy);
+    expect(seenParents.at(-1)).toEqual({ 'C-1': 'P-1' });
+
+    const removal = ask('C-1', { verb: 'REVERSION', from_v: 'v1', to_v: null, why: 'operator removal' });
+    leaseAcquire(ctx(rmEnv), { expectEpoch: 1, doc: DOC, session: 'rm-1' });
+    const dec = by === 'operator'
+      ? operatorDecision(ctx(), { decision: '777', keys: ['C-1'], op: 'remove', from_v: 'v1', to_v: null, verbatim: 'x' })
+      : null;
+    claim(ctx(rmEnv));
+    const r = rule(ctx(rmEnv), {
+      req: removal.req, outcome: 'MOVE', op: { kind: 'remove', from_v: 'v1', to_v: null }, sector: 'Planning & tracking', ground: 'defer',
+      reason: 'removed C-1', supersedes: state(ctx()).records.filter((x) => x.key === 'C-1' && x.version === 'v1' && x.ruling).map((x) => x.ruling as string), authority: dec ? { kind: 'operator', ref: dec.id } : { kind: 'rm', ref: null },
+    });
+    jira.fv.set('C-1', ['v1']);
+    await apply(ctx(rmEnv), r.id);
+    leaseRelease(ctx(rmEnv));
+
+    ask('C-2');
+    seenParents.length = 0;
+    const before = seenParents.length;
+    await rmRun(ctx(), spy);
+    expect(seenParents.length).toBeGreaterThan(before);
+    expect(seenParents.at(-1)).toEqual(afterRemoval);
   });
 
   it('rule() writes the door\'s op, outcome, authority and supersedes, but for the named exception (I14)', async () => {
@@ -997,21 +1146,21 @@ describe('rmRun with the door', () => {
 });
 
 describe('10944 rm-run and the readiness check at admission', () => {
-  const KEY = 'HIMMEL-2';
+  const KEY = 'ACME-2';
   const admitCurrent: Judge = async (input) => input.requests.map((q) => ({
     req: q.req, outcome: 'ADMIT', op: 'add', from: null, to: 'v1', sector: 'Ship loop', ground: 'regression', reason: 'breaks the console',
   }));
   const phaseOf = (id: string) => readFileSync(join(ctx().dir, 'rulings.jsonl'), 'utf8').trim().split('\n')
     .map((l) => JSON.parse(l) as RulingRow).filter((r) => r.id === id).at(-1)?.phase;
   const queued = () => {
-    declare(ctx(), { project: 'HIMMEL', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2', mode: 'observe' });
+    declare(ctx(), { project: 'ACME', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2', mode: 'observe' });
     request(ctx(), { verb: 'INTAKE', key: KEY, from_v: null, to_v: 'v1', why: 'found work', evidence: {}, from: 'console' });
   };
 
   beforeEach(() => {
     const conf = join(root, 'conf');
     mkdirSync(conf, { recursive: true });
-    writeFileSync(join(conf, 'himmel.conf'), 'JIRA_PROJECT_KEY=HIMMEL\n');
+    writeFileSync(join(conf, 'himmel.conf'), 'JIRA_PROJECT_KEY=ACME\n');
     vi.stubEnv('HIMMEL_CONFIG_DIR', conf);
   });
 

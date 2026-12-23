@@ -1,4 +1,4 @@
-# Pre-fix reconstruction (round 2, codex-adv-2) of the HIMMEL-1776
+# Pre-fix reconstruction (round 2, codex-adv-2) of the fail-open
 # instance-2 family in its ORDINARY multiline case-arm form. The round-1
 # detector only recognized a fallback assignment standing on the SAME line
 # as the `*)`, so this conventional shape — an unknown endpoint silently

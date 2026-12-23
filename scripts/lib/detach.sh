@@ -63,40 +63,6 @@ detach_run() {
     return 0
 }
 
-# detach_queued <key> <cmd> [args...] — the BOUNDED variant of detach_run
-# Instead of spawning an independent tree per caller, it drops
-# one durable entry in the Stop queue (scripts/hooks/stop-queue.mjs) and returns;
-# a single worker drains the queue one job at a time. N sessions ending together
-# then cost one drain rather than N trees — which is the whole point, since
-# a measured kernel-pool leak on this box scaled in proportion to exactly
-# that fan-out.
-#
-# <key> NAMES the work; it is not a dedup identity here. The queue keys an entry
-# on the session id it reads from the enqueue's STDIN, and this function has no
-# stdin to give it — the calling hook drained the payload before re-execing
-# itself — so every detach_queued call gets its own unique entry. That is the
-# correct behaviour for these callers (SessionEnd fires once per session, so a
-# fleet of N children must produce N entries and there is nothing to collapse),
-# but it does mean per-session dedup applies only to the settings-wired hooks,
-# which pipe their payload straight into the enqueue.
-#
-# CALL IT ONLY WITH SECRET-FREE ARGUMENTS. A queue entry is a file on disk, so
-# argv is written down. The end-side hooks route their outer self-re-exec here
-# (argv = a script path plus a payload file) and deliberately leave their inner
-# relay calls — a curl whose URL carries a bot token — on plain detach_run,
-# which the worker then runs INLINE via HIMMEL_DETACH_INLINE. The token never
-# leaves memory and the relay is still inside the bound.
-#
-# Falls back to detach_run whenever the queue is unavailable (no node, no
-# script — an adopter running the hooks outside this checkout) or switched off
-# with HIMMEL_STOP_QUEUE_OFF=1. Losing the bound is acceptable; losing the work
-# is not.
-#
-# Optional `--cleanup <file>` after the key: a file the COMMAND would delete
-# itself if it ran (these hooks save their stdin payload to a temp file and pass
-# the path in argv). An entry that expires or exhausts its crash budget never
-# runs, so the queue takes ownership of that file and removes it with the entry;
-# otherwise one leaks per dropped session.
 detach_queued() {
     _dq_key="$1"
     shift

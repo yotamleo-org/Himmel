@@ -104,7 +104,7 @@ def classify_result(path):
             raise ValueError
     except (OSError, ValueError):
         return ["no_cli_json"], False, [], None
-    if r.get("subtype") == "error_max_budget_usd":   # an explicit budget stop is scored false, never service
+    if r.get("subtype") == "error_max_budget_usd":
         return [], False, [], r
     if r.get("is_error") or r.get("subtype") not in (None, "success"):
         return ["provider_or_auth_error"], False, [], r

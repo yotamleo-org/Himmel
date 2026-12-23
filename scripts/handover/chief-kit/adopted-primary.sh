@@ -15,7 +15,7 @@ set -uo pipefail
 
 # shellcheck source=../../lib/git-clean.sh
 . "$(dirname "$0")/../../lib/git-clean.sh"
-git_env_scrub   # an inherited GIT_DIR would make the checks read the wrong repo
+git_env_scrub
 
 dir="${1:-}"
 [ -n "$dir" ] || { echo "adopted-primary: usage: adopted-primary.sh <dir>" >&2; exit 2; }

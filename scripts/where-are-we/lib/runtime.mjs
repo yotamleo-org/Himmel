@@ -51,9 +51,6 @@ function flockInvocation(waitMs) {
   return null;
 }
 
-// Use the same kernel flock primitive as scripts/lib/prim.sh. The permanent
-// file is never unlinked: owner death releases the descriptor, not its pathname.
-// No PID or age test can steal a live lock or mistake a reused PID for an owner.
 export function collectionLock(ledger, outerDeadlineAt, { waitMs = 0, busy = 'collector already running; freshness unchanged' } = {}) {
   let canonical;
   try { canonical = realpathSync(ledger); } catch (error) {
@@ -85,11 +82,6 @@ export function createBudget({ deadlineMs = 75000, deadlineAt, outerDeadlineAt, 
   };
   return {
     remaining,
-    persistenceTimeout() {
-      const left = (outerDeadlineAt ?? Infinity) - clock();
-      if (left <= 0) throw Object.assign(new Error('collection persistence deadline exhausted'), { code: 'DEADLINE' });
-      return Math.min(1000, left);
-    },
     take() {
       remaining();
       if (requests >= Math.min(80, maxRequests)) throw Object.assign(new Error('collection request budget exhausted'), { code: 'BUDGET' });
@@ -98,8 +90,6 @@ export function createBudget({ deadlineMs = 75000, deadlineAt, outerDeadlineAt, 
     run(command, args, options = {}) {
       const ms = Math.min(30000, remaining());
       const graceMs = outerDeadlineAt === undefined ? 200 : Math.min(200, Math.max(1, (outerDeadlineAt - end) / 2));
-      // The watchdog survives collector death, bounds the whole command tree,
-      // and retains its lock descriptor until its bounded child has stopped.
       return spawnBounded(execFileSync, `${graceMs / 1000}s`, `${ms / 1000}s`, command, args, {
         ...options, timeout: Math.ceil(ms + 1000), maxBuffer: 64 * 1024 * 1024,
         stdio: lockFd === undefined ? ['ignore', 'pipe', 'pipe'] : ['ignore', 'pipe', 'pipe', lockFd],

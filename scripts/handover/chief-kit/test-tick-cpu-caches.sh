@@ -3,7 +3,7 @@
 set -uo pipefail
 
 if [ "$(uname -s)" = Darwin ]; then
-  echo "SKIP - tick.sh is Linux-only by design (tick.sh:11-12); HIMMEL-7641"
+  echo "SKIP - tick.sh is Linux-only by design (tick.sh:11-12)"
   exit 0
 fi
 
@@ -57,6 +57,7 @@ printf '%s\n' 0 > "$W/state-rc"
 
 export PATH="$W/bin:$PATH"
 export HOME="$W/home"
+export HIMMEL_VMLEASE_PROBE="$W/no-vmlease-probe"
 export CACHE_TEST_W="$W"
 export HANDOVER_DIR="$W/handover" REPO="$W/repo" TICK_TMPDIR="$W" PS_FIXTURE="$W/ps-none.txt"
 export TICK_BANK_CACHE_FILE="$W/bank.json" TICK_STATE_DIR="$W/state" CLAUDE_SESSIONS_PROC="$W/proc"

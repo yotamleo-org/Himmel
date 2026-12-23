@@ -1,28 +1,6 @@
 #!/usr/bin/env bash
-# scripts/usage/ci-minutes.sh -- CI billed minutes per run, beside wall minutes.
-# The one writer of <store>/ci-minutes.jsonl; one JSON row per Actions run,
-# the run id is the key. A run listed again at a higher run_attempt (a rerun)
-# replaces its row: the timing endpoint is cumulative over attempts (billed),
-# the run list shows the latest attempt (wall), so the new answer is stored
-# whole, never added to the old. A row without run_attempt is attempt 1.
-#
-# Usage:
-#   ci-minutes.sh write  --repo OWNER/NAME [--days N] [--until <iso>] [--store <dir>] [--gh <exe>]
-#   ci-minutes.sh report --repo OWNER/NAME [--days N] [--until <iso>] [--store <dir>] [--gh <exe>]
-#
-# Source: GET /repos/{repo}/actions/runs?status=completed&created=<from>..<to>
-# for the run list and wall time (run_started_at to updated_at), and
-# GET /repos/{repo}/actions/runs/{id}/timing for billing: .billable.<OS>.total_ms,
-# summed over every OS and stored as billed_min. A billing answer that is
-# absent (HTTP 404/410, or no .billable entry) is stored as the string
-# "unknown", never 0; an answer of 0 ms is a real 0. Any other gh failure
-# (rate limit, auth, network) aborts the run; rows already written stay.
-#
-# The API returns at most 1,000 rows for a filtered window however large
-# total_count is, so a window whose listing is short of total_count is halved
-# until each half is complete; a single second that still holds more than it
-# returns fails closed. Nothing is ever silently truncated.
-#
+# scripts/usage/ci-minutes.sh -- CI billed minutes per run, beside wall minutes. The one writer of <store>/ci-minutes.jsonl;
+# one row per Actions run keyed by run id; a rerun (higher run_attempt) replaces its row. Usage: ci-minutes.sh write|report --repo OWNER/NAME [--days N] [--until <iso>] [--store <dir>] [--gh <exe>]. A billing answer that is absent (HTTP 404/410, or no .billable entry) is stored as the string "unknown", never 0 (a real 0 ms is 0); any other gh failure aborts the run, rows already written stay. A window short of total_count is halved until complete (the API caps a filtered window at 1,000 rows); a single second still over the cap fails closed.
 # Platform guard: pure bash 3.2-safe + jq.
 set -uo pipefail
 
@@ -64,7 +42,6 @@ FILE="$STORE/ci-minutes.jsonl"
 WORK="$(tmpdir)"
 trap 'rm -rf "$WORK"' EXIT
 
-# gh api for one call, or die: auth, network, rate limit and a wrong repo land here
 gh_api() {
   local out
   if ! out="$("$GH" api "$@" 2>"$WORK/gh.err")"; then
@@ -73,7 +50,6 @@ gh_api() {
   printf '%s' "$out"
 }
 
-# --- report ------------------------------------------------------------------
 if [ "$MODE" = report ]; then
   FROM_ISO="$(iso "$FROM_E")" || die "cannot format the window start"
   SRC="$FILE"; [ -f "$SRC" ] || { SRC="$WORK/empty"; : > "$SRC"; }
@@ -90,9 +66,6 @@ if [ "$MODE" = report ]; then
   exit 0
 fi
 
-# --- write -------------------------------------------------------------------
-# list_window <from_epoch> <to_epoch>: append every run created in the window to
-# $WORK/runs.jsonl, halving the window while the API listing is short of total_count
 list_window() {
   local f="$1" t="$2" out tot n mid
   out="$(gh_api "repos/$REPO/actions/runs?status=completed&per_page=100&created=$(iso "$f")..$(iso "$t")" --paginate)" || exit 1
@@ -125,42 +98,62 @@ until mkdir "$LOCK" 2>/dev/null; do
   sleep 0.5
 done
 trap 'rmdir "$LOCK" 2>/dev/null; rm -rf "$WORK"' EXIT
-trap 'exit 130' INT TERM HUP
+store_batch() {
+  [ -s "$WORK/batch.jsonl" ] || return 0
+  # shellcheck disable=SC2016  # jq's own $vars
+  jq -Rn 'reduce inputs as $l ({}; .[input_filename | split("/") | last] += $l + "\n") | map_values(try fromjson catch null)' "$WORK/timing"/* > "$WORK/timing.json" \
+    || die "cannot read the timing answers"
+  # shellcheck disable=SC2016  # jq's own $vars
+  jq -c --arg repo "$REPO" --slurpfile timing "$WORK/timing.json" '. as $r | ($timing[0][$r.id | tostring]) as $t
+    | (try ([$t.billable[] | .total_ms] | if length > 0 and all(type == "number") then add else null end) catch null) as $ms
+    | {schema: 1, repo: $repo, run_id: $r.id, workflow: $r.name, created_at: $r.created_at, run_attempt: $r.run_attempt,
+       wall_min: (($r.wall_secs / 60 * 100 | round) / 100),
+       billed_min: (if $ms == null then "unknown" else (($ms / 60000 * 100 | round) / 100) end)}' "$WORK/batch.jsonl" > "$WORK/rows.jsonl" || die "cannot build the rows"
+  : > "$WORK/batch.jsonl"
+  if [ "$refresh" = 1 ]; then
+    if { jq -c --slurpfile new "$WORK/rows.jsonl" '($new | map({key: (.run_id | tostring), value: true}) | from_entries) as $n | select($n[.run_id | tostring] | not)' "$FILE" \
+      && cat "$WORK/rows.jsonl"; } > "$FILE.next"; then
+      mv "$FILE.next" "$FILE" || die "cannot rewrite $FILE"
+    else
+      rm -f "$FILE.next"; die "cannot rewrite $FILE"
+    fi
+  else
+    cat "$WORK/rows.jsonl" >> "$FILE" || die "cannot append to $FILE"
+  fi
+  rm -rf "$WORK/timing"; mkdir "$WORK/timing"; pending=0; refresh=0
+}
+
+added=0; pending=0; refresh=0
+mkdir "$WORK/timing"; : > "$WORK/batch.jsonl"
+stopped=
+trap 'stopped=1' INT TERM HUP
 touch "$FILE" || die "cannot write $FILE"
 
-# new runs, and runs listed at a higher attempt than the stored row (a rerun; a
-# row from before run_attempt existed is attempt 1): the run id is the key
 jq -c -s --slurpfile old "$FILE" '
   ($old | map({key: (.run_id | tostring), value: (.run_attempt // 1)}) | from_entries) as $have
   | group_by(.id) | map(max_by(.run_attempt)) | .[]
   | $have[.id | tostring] as $h
   | select($h == null or .run_attempt > $h) | .refresh = ($h != null)' "$WORK/runs.jsonl" > "$WORK/new.jsonl" || die "cannot read $FILE"
 
-added=0
-while IFS= read -r r; do
-  id="$(jq -r .id <<<"$r")" || die "unreadable run row"
-  if timing="$("$GH" api "repos/$REPO/actions/runs/$id/timing" 2>"$WORK/gh.err")"; then
-    jq -e 'type == "object"' <<<"$timing" >/dev/null 2>&1 || timing='{}'
-  elif grep -qE 'HTTP (404|410)' "$WORK/gh.err"; then
+jq -r '"\(.id) \(.refresh) \(tojson)"' "$WORK/new.jsonl" > "$WORK/new.txt" || die "unreadable run row"
+while read -r id again r; do
+  [ -z "$stopped" ] || break
+  if timing="$("$GH" api "repos/$REPO/actions/runs/$id/timing" 2>"$WORK/gh.err")"; then :
+  elif [[ "$(<"$WORK/gh.err")" =~ HTTP\ (404|410) ]]; then
     timing='{}'
   else
+    [ -z "$stopped" ] || break
+    store_batch
+    [ -z "$stopped" ] || exit 130
     die "gh api runs/$id/timing failed: $(head -c 200 "$WORK/gh.err" | tr '\n' ' ')"
   fi
-  jq -nc --arg repo "$REPO" --argjson r "$r" --argjson t "$timing" '
-    (try ([$t.billable[] | .total_ms] | if length > 0 and all(type == "number") then add else null end) catch null) as $ms
-    | {schema: 1, repo: $repo, run_id: $r.id, workflow: $r.name, created_at: $r.created_at, run_attempt: $r.run_attempt,
-       wall_min: (($r.wall_secs / 60 * 100 | round) / 100),
-       billed_min: (if $ms == null then "unknown" else (($ms / 60000 * 100 | round) / 100) end)}' > "$WORK/row.json" || die "cannot build the row for run $id"
-  if [ "$(jq -r .refresh <<<"$r")" = true ]; then
-    # a rerun: one atomic swap drops the stored row for this id as the new one lands
-    if { jq -c --argjson id "$id" 'select(.run_id != $id)' "$FILE" && cat "$WORK/row.json"; } > "$FILE.next"; then
-      mv "$FILE.next" "$FILE" || die "cannot rewrite $FILE"
-    else
-      rm -f "$FILE.next"; die "cannot rewrite $FILE"
-    fi
-  else
-    cat "$WORK/row.json" >> "$FILE" || die "cannot append to $FILE"
-  fi
-  added=$((added + 1))
-done < "$WORK/new.jsonl"
+  [ "$again" != true ] || refresh=1
+  printf '%s\n' "$timing" > "$WORK/timing/$id" || die "cannot queue run $id"
+  printf '%s\n' "$r" >> "$WORK/batch.jsonl" || die "cannot queue run $id"
+  added=$((added + 1)); pending=$((pending + 1))
+  [ "$pending" -lt 50 ] || store_batch
+done < "$WORK/new.txt"
+store_batch
+trap 'exit 130' INT TERM HUP
+[ -z "$stopped" ] || exit 130
 echo "ci-minutes: appended $added run(s), $(jq -s 'length' "$WORK/runs.jsonl") listed ($FILE)"

@@ -1,19 +1,7 @@
 #!/usr/bin/env bash
 # selector: tree-scan
 # test-docs-current-version.sh — the site pages describe only the current version.
-#
-# A site page (an entry of site/allowlist.txt) must not name a dropped platform
-# (Windows, WSL, PowerShell, Git Bash, MSYS), an old model generation, or an
-# internal workstream code (WS1..WS9). Release notes are history and exempt.
-#
-#   PENDING  pages not yet swept; the list only shrinks. A pending page that is
-#            now clean fails too, so its entry is removed in the PR that
-#            cleans it.
-#   ALLOW    file<TAB>substring: one line a page keeps on purpose (a guard that
-#            blocks `schtasks`, the one archive pointer, a measured eval row).
-#
 # Platform guard: bash 3.2+, grep.
-# Usage: bash scripts/docs/test-docs-current-version.sh
 set -u
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
@@ -24,10 +12,8 @@ why-himmel.md
 getting-started.md
 setup/install.md
 setup/new-machine.md
-hermes-runbook.md
 handover/afk-mode.md
 handover/running-a-chief.md
-glossary.md
 internals/enforcement.md
 internals/stuck-playbook.md
 internals/egress-matrix.md
@@ -37,7 +23,6 @@ internals/lane-calibration.md
 evals/review-panel.md
 '
 
-# The backticks below are literal page text, not command substitution.
 # shellcheck disable=SC2016
 ALLOW='
 internals/lane-parity.md	`TERMINAL_DESTRUCTIVE` blocks `schtasks`
@@ -58,7 +43,6 @@ done
 
 in_list() { grep -q -x -F "$1" <<< "$2"; }
 
-# hits <page>: the page's matching lines minus its ALLOW lines.
 hits() {
   local page=$1 line allowed rest
   grep -n -E "$PATTERN" "$ROOT/docs/$page" | while IFS= read -r line; do

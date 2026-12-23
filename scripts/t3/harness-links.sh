@@ -7,6 +7,8 @@
 #              foreign files/links (KEPT), removing own Antigravity link when skill count exceeds
 #              SPARE or own registry-target Claude link when dangling, and leaving unapproved
 #              Claude user skills untouched with NEEDS-APPROVAL (C122-user-scope warns if linked).
+#              A name on the list's agentsOnlySkills reaches only the harnesses that link the whole
+#              ~/.agents/skills dir; Claude neither links it nor reports it.
 #              Prints "(no change)" when nothing changed.
 #   --check    print OK, INFO (not set up) or WARN lines per harness; exit 0 when every set-up
 #              harness is linked, KEPT (non-dangling) or has no ~/.agents/skills source, 1 when a
@@ -307,9 +309,19 @@ jq -es '
     length == 1 and (.[0] |
         type == "object"
         and (.skills | type == "array")
-        and all(.skills[]; type == "string" and ((explode | any(. < 32 or . == 127)) | not) and test("\\A[A-Za-z0-9._-]+\\z")))
+        and all(.skills[]; type == "string" and ((explode | any(. < 32 or . == 127)) | not) and test("\\A[A-Za-z0-9._-]+\\z"))
+        and ((has("agentsOnlySkills") | not) or (.agentsOnlySkills | type == "array"))
+        and all((.agentsOnlySkills // [])[]; type == "string" and ((explode | any(. < 32 or . == 127)) | not) and test("\\A[A-Za-z0-9._-]+\\z")))
 ' <<< "$APPROVED_JSON" >/dev/null 2>&1 || die 2 "malformed approved user scope file: $APPROVED_SCOPE"
 APPROVED_SKILLS="$(jq -r '.skills[]' <<< "$APPROVED_JSON")" || die 2 "cannot parse approved skills: $APPROVED_SCOPE"
+AGENTS_ONLY_SKILLS="$(jq -r '(.agentsOnlySkills // [])[]' <<< "$APPROVED_JSON")" || die 2 "cannot parse agents-only skills: $APPROVED_SCOPE"
+
+is_agents_only_skill() {
+    case $'\n'"$AGENTS_ONLY_SKILLS"$'\n' in
+        *$'\n'"$1"$'\n'*) return 0 ;;
+    esac
+    return 1
+}
 
 is_approved_skill() {
     case $'\n'"$APPROVED_SKILLS"$'\n' in
@@ -580,8 +592,46 @@ atomic_unlink_own() {
                         process.exit(0);
                     }
                 }
-                fs.unlinkSync(dstPath);
-                process.stdout.write("removed");
+                const qName = ".himmel-unlink-" + process.pid + "-" + require("crypto").randomBytes(6).toString("hex");
+                const qPath = "/proc/self/fd/" + dfd + "/" + qName;
+                try {
+                    fs.renameSync(dstPath, qPath);
+                } catch (e) {
+                    if (e && e.code === "ENOENT") { process.stdout.write("absent"); process.exit(0); }
+                    process.exit(2);
+                }
+                let verdict = "removed";
+                try {
+                    if (!fs.lstatSync(qPath).isSymbolicLink() || fs.readlinkSync(qPath) !== expected) {
+                        verdict = "kept";
+                    } else if (danglingOnly) {
+                        try {
+                            fs.statSync(qPath);
+                            verdict = "live";
+                        } catch (se) {
+                            if (!se || (se.code !== "ENOENT" && se.code !== "ELOOP" && se.code !== "ENOTDIR")) verdict = "error";
+                        }
+                    }
+                } catch {
+                    verdict = "error";
+                }
+                if (verdict === "removed") {
+                    fs.unlinkSync(qPath);
+                } else {
+                    try {
+                        if (fs.lstatSync(qPath).isDirectory()) {
+                            fs.mkdirSync(dstPath);
+                            fs.renameSync(qPath, dstPath);
+                        } else {
+                            fs.linkSync(qPath, dstPath);
+                            fs.unlinkSync(qPath);
+                        }
+                    } catch {
+                        process.stderr.write("harness-links: " + linkPath + " changed during removal; it is kept as " + qName + " beside it\n");
+                    }
+                    if (verdict === "error") process.exit(2);
+                }
+                process.stdout.write(verdict);
             } catch {
                 process.exit(2);
             } finally {
@@ -620,8 +670,36 @@ atomic_unlink_own() {
                 "            if oe.errno not in (errno.ENOENT, errno.ELOOP, errno.ENOTDIR): sys.exit(2)",
                 "        if live:",
                 "            sys.stdout.write(\"live\"); sys.exit(0)",
-                "    os.unlink(leaf, dir_fd=dfd)",
-                "    sys.stdout.write(\"removed\")",
+                "    q = \".himmel-unlink-%d-%s\" % (os.getpid(), os.urandom(6).hex())",
+                "    try:",
+                "        os.rename(leaf, q, src_dir_fd=dfd, dst_dir_fd=dfd)",
+                "    except FileNotFoundError:",
+                "        sys.stdout.write(\"absent\"); sys.exit(0)",
+                "    verdict = \"removed\"",
+                "    try:",
+                "        if not stat.S_ISLNK(os.lstat(q, dir_fd=dfd).st_mode) or os.readlink(q, dir_fd=dfd) != expected:",
+                "            verdict = \"kept\"",
+                "        elif dangling_only:",
+                "            try:",
+                "                os.stat(q, dir_fd=dfd); verdict = \"live\"",
+                "            except OSError as oe:",
+                "                if oe.errno not in (errno.ENOENT, errno.ELOOP, errno.ENOTDIR): verdict = \"error\"",
+                "    except OSError:",
+                "        verdict = \"error\"",
+                "    if verdict == \"removed\":",
+                "        os.unlink(q, dir_fd=dfd)",
+                "    else:",
+                "        try:",
+                "            if stat.S_ISDIR(os.lstat(q, dir_fd=dfd).st_mode):",
+                "                os.mkdir(leaf, dir_fd=dfd)",
+                "                os.rename(q, leaf, src_dir_fd=dfd, dst_dir_fd=dfd)",
+                "            else:",
+                "                os.link(q, leaf, src_dir_fd=dfd, dst_dir_fd=dfd, follow_symlinks=False)",
+                "                os.unlink(q, dir_fd=dfd)",
+                "        except OSError:",
+                "            sys.stderr.write(\"harness-links: %s changed during removal; it is kept as %s beside it\\n\" % (link_path, q))",
+                "        if verdict == \"error\": sys.exit(2)",
+                "    sys.stdout.write(verdict)",
                 "except SystemExit:",
                 "    raise",
                 "except Exception:",
@@ -630,6 +708,7 @@ atomic_unlink_own() {
                 "    os.close(dfd)"
             ].join("\n");
             const r = cp.spawnSync("python3", ["-c", py, home, expected, linkPath, danglingOnly ? "1" : "0"], { encoding: "utf8" });
+            if (r.stderr) process.stderr.write(r.stderr);
             if (r.error || r.status !== 0) process.exit(2);
             process.stdout.write(r.stdout);
         }
@@ -862,6 +941,7 @@ for idx in "${!HR_ID[@]}"; do
                 "$HOME/.claude/skills/"*)
                     cl_rel="${exp_link#"$HOME/.claude/skills/"}"
                     cl_top="${cl_rel%%/*}"
+                    is_agents_only_skill "$cl_top" && continue
                     if ! is_approved_skill "$cl_top"; then
                         case "$cl_seen_unapproved" in
                             *$'\n'"$cl_top"$'\n'*) ;;
@@ -899,6 +979,7 @@ for idx in "${!HR_ID[@]}"; do
         done
         if [ "${#SHARED_SKILL_ARR[@]}" -gt 0 ]; then
             for sname in "${SHARED_SKILL_ARR[@]}"; do
+                is_agents_only_skill "$sname" && continue
                 cl_link="$HOME/.claude/skills/$sname"
                 cl_target="$AGENTS_SKILLS/$sname"
                 if is_approved_skill "$sname"; then

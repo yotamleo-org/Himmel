@@ -21,11 +21,16 @@
   --d-rule:#273642; --d-rule-strong:#60727F; --d-accent:#86B5EA; --d-accent-ink:#0C1319; --d-accent-soft:#1A2D42;
   --d-camp:#D9B46E; --d-camp-soft:#2B2414; --d-ship:#7FD1A0; --d-ship-soft:#132A1D; --d-beta:#E9C26C; --d-beta-soft:#2C2310;
   --d-road:#BCAAF3; --d-road-soft:#221D36; --d-alpha:#6CCFDB; --d-alpha-soft:#0F2A2E; --d-note:#F0A0CB; --d-note-soft:#2E1A26; --d-code:#0A1015; --d-contour:#1E3447; --d-crit:#F09A88; --d-crit-soft:#33190F;
+  --c-bg:#0A0D12; --c-surface:#131820; --c-surface-2:#1A202A; --c-line:#212833; --c-line-2:#2D3644; --c-text:#E4E9F1; --c-text-2:#A3ADBD; --c-text-3:#7C8799;
+  --c-amber:#EFA23C; --c-ion:#93B4E6; --c-ok:#74C29C; --c-no:#E08888;
+  --d-step-todo:#55627A; --d-step-agent:#93B4E6; --d-step-built:#D9AD63; --d-step-review:#5C7FBD; --d-step-checks:#9A86CF; --d-step-go:#4FA3A5; --d-step-done:#74C29C;
+  --l-step-todo:#7A8699; --l-step-agent:#3F72C4; --l-step-built:#96661A; --l-step-review:#2F4F8C; --l-step-checks:#6B54A8; --l-step-go:#1F7376; --l-step-done:#2C7A53;
 
   --bg:var(--d-bg); --surface:var(--d-surface); --surface-2:var(--d-surface-2); --ink:var(--d-ink); --muted:var(--d-muted);
   --rule:var(--d-rule); --rule-strong:var(--d-rule-strong); --accent:var(--d-accent); --accent-ink:var(--d-accent-ink); --accent-soft:var(--d-accent-soft);
   --camp:var(--d-camp); --camp-soft:var(--d-camp-soft); --ship:var(--d-ship); --ship-soft:var(--d-ship-soft); --beta:var(--d-beta); --beta-soft:var(--d-beta-soft);
   --road:var(--d-road); --road-soft:var(--d-road-soft); --alpha:var(--d-alpha); --alpha-soft:var(--d-alpha-soft); --note:var(--d-note); --note-soft:var(--d-note-soft); --code:var(--d-code); --contour:var(--d-contour); --crit:var(--d-crit); --crit-soft:var(--d-crit-soft);
+  --step-todo:var(--d-step-todo); --step-agent:var(--d-step-agent); --step-built:var(--d-step-built); --step-review:var(--d-step-review); --step-checks:var(--d-step-checks); --step-go:var(--d-step-go); --step-done:var(--d-step-done);
 
   --font-ui: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Helvetica Neue", Arial, sans-serif;
   --font-mono: ui-monospace, "SFMono-Regular", "Cascadia Mono", "JetBrains Mono", Menlo, Consolas, "Liberation Mono", monospace;
@@ -39,6 +44,7 @@
   --rule:var(--l-rule); --rule-strong:var(--l-rule-strong); --accent:var(--l-accent); --accent-ink:var(--l-accent-ink); --accent-soft:var(--l-accent-soft);
   --camp:var(--l-camp); --camp-soft:var(--l-camp-soft); --ship:var(--l-ship); --ship-soft:var(--l-ship-soft); --beta:var(--l-beta); --beta-soft:var(--l-beta-soft);
   --road:var(--l-road); --road-soft:var(--l-road-soft); --alpha:var(--l-alpha); --alpha-soft:var(--l-alpha-soft); --note:var(--l-note); --note-soft:var(--l-note-soft); --code:var(--l-code); --contour:var(--l-contour); --crit:var(--l-crit); --crit-soft:var(--l-crit-soft);
+  --step-todo:var(--l-step-todo); --step-agent:var(--l-step-agent); --step-built:var(--l-step-built); --step-review:var(--l-step-review); --step-checks:var(--l-step-checks); --step-go:var(--l-step-go); --step-done:var(--l-step-done);
 
   color-scheme: light;
 }
@@ -349,7 +355,7 @@ p.ok b { color: var(--ship); font-weight: 600; }
           <ul><li>The qmd search tool, about 2.1 GB of search models, and an index of your himmel clone.</li></ul>
           <h4>Left alone</h4>
           <p>Your notes vault, scheduled jobs, the Telegram bridge and the second-model reviewers.</p>
-          <p>Every part the installer can add is one item of the install manifest, 60 items in all, 46 of them in the starter install, and <code>himmelctl status</code> checks each one. The full reference: <a href="setup/install/">Install on your project</a>.</p>
+          <p>Every part the installer can add is one item of the install manifest, 61 items in all, 49 of them in the starter install, and <code>himmelctl status</code> checks each one. The full reference: <a href="setup/install/">Install on your project</a>.</p>
     <p>Anything the undo cannot reverse by itself, it lists under <code>NEEDS YOU</code>.</p>
     </div>
   </div>
@@ -664,7 +670,7 @@ p.ok b { color: var(--ship); font-weight: 600; }
       <li><span class="ptitle">Guardrails that hold</span><span class="pdesc">Edits and commits on main, pushes to main, reads of secret files, <code>rm -rf</code>, hard resets and force pushes are refused before they run.</span><span class="ptag"><a href="adoption-trail-levels.html#m-guardrails">Ship with guardrails</a> · in your project</span></li>
       <li><span class="ptitle">Cost you can see</span><span class="pdesc">Heavy work checks your remaining Claude usage first, and the fleet records the cost of what it merges.</span><span class="ptag"><a href="adoption-trail-levels.html#m-spend">Spend &amp; context</a></span></li>
     </ul>
-    <p class="shipstat"><b>himmel is built this way.</b> 4,630 PRs reviewed on himmel with 19,982 review findings logged (as of 2026-11-11). <a href="guide/dev-graph.html">See the graph they went through</a></p>
+    <p class="shipstat"><b>himmel is built this way.</b> 6,260 PRs reviewed on himmel with 34,641 review findings logged (as of 2026-12-06). <a href="guide/dev-graph.html">See the graph they went through</a></p>
     <p>New words such as worktree, gate and hook are explained on <a href="adoption-trail-questions.html#glossary">Questions and words</a>.</p>
   </div>
 </section>

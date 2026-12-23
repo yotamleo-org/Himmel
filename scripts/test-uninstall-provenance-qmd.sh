@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2015,SC2034 # the CASE_QMD_* values are read by run_uninstall in the sourced fixture
-# test-uninstall-provenance-qmd.sh -- the RED20-RED32 cases (the qmd fork checkout and collection).
+# shellcheck disable=SC2015,SC2016,SC2034 # SC2016: the RED35 fixtures write literal shell text into scratch launchers; the CASE_QMD_* values are read by run_uninstall in the sourced fixture
+# test-uninstall-provenance-qmd.sh -- the RED20-RED37 cases (the qmd fork checkout and collection).
 # One of four files (test-uninstall-provenance.sh, -qmd, -legacy, -tty-block) split from one 525 s
 # suite so no CI shard is bounded by it. The shared fixture is
 # scripts/lib/tests/testlib-uninstall-provenance.sh; each piece ends with its own real-ledger tripwire.
@@ -14,16 +14,9 @@ lib="$repo_root/scripts/lib"
 # shellcheck disable=SC1091
 . "$here/lib/tests/testlib-uninstall-provenance.sh"
 
-echo "==== RED20 (HIMMEL-3332 slice3): install-created qmd kept by default, removed under --purge-state; stub never removed ===="
-# Fixture shape mirrors the real prov_record call sites (scripts/lib/qmd-bin.sh
-# lines 595-655, scripts/lib/fix-qmd-stub.sh line 66): fork checkout is a
-# `create file` row on the build stamp, the bun-global link is a `create
-# symlink` row (--post-text stores the target string's SHA, never the
-# literal), the collection is a `register collection` row (path arg `-`,
-# ownership by unit name), and the stub patch is a `replace file` row with
-# --backup that NEVER gates a removal (chief ruling, 2026-09-23).
+echo "==== RED20 (slice3): install-created qmd kept by default, removed under --purge-state; stub never removed ===="
 new_case red20a
-CASE_QMD_FORK_DIR="$CASE_DIR/.claude/himmel"; CASE_CACHE_DIR="$CASE_DIR/.local/share/himmel/graphify/choices"
+CASE_QMD_FORK_DIR="$CASE_DIR/.himmel/qmd-fork"
 CASE_BUN_INSTALL="$CASE_DIR/bun"
 mkdir -p "$CASE_QMD_FORK_DIR"
 STAMP20A="$CASE_QMD_FORK_DIR/.himmel-build-ok"; printf 'ok\n' > "$STAMP20A"
@@ -56,11 +49,8 @@ check "RED20a: stub kept line printed" \
   "$(printf '%s\n' "$out20a" | grep -c 'qmd plugin stub himmel patched')" "1"
 
 new_case red20b
-CASE_QMD_FORK_DIR="$CASE_DIR/.claude/himmel"; CASE_CACHE_DIR="$CASE_DIR/.local/share/himmel/graphify/choices"
+CASE_QMD_FORK_DIR="$CASE_DIR/.himmel/qmd-fork"
 CASE_BUN_INSTALL="$CASE_DIR/bun"
-# a real fork checkout is always a git work tree; a plain
-# directory is the "unknown state" the fix now keeps rather than removes, so
-# this --purge-state-removes fixture needs a clean git checkout to reach rm.
 _red_seed_git_fork "$CASE_QMD_FORK_DIR"
 STAMP20B="$CASE_QMD_FORK_DIR/.himmel-build-ok"
 GLOBAL_DIR20B="$CASE_BUN_INSTALL/install/global/node_modules/@tobilu/qmd"
@@ -90,14 +80,9 @@ check "RED20b: --purge-state STILL never touches the stub" "$(cat "$STUB20B")" "
 check "RED20b: stub kept line still printed under --purge-state" \
   "$(printf '%s\n' "$out20b" | grep -c 'qmd plugin stub himmel patched')" "1"
 
-echo "==== RED21 (HIMMEL-3332 slice3): pre-existing qmd (no qmd-fork ledger rows) survives both modes byte-identical ===="
-# The real qmd-bin.sh only ever calls _qmd_prov_record when IT created the
-# path (preexisted=false); a pre-existing fork/symlink/collection gets no row
-# at all (scripts/lib/qmd-bin.sh lines 590-657). A ledger session that
-# recorded something unrelated (so LEDGER_OK=1) but nothing for qmd-fork is
-# the realistic pre-existing-qmd shape, not an absent ledger (that is RED22).
+echo "==== RED21 (slice3): pre-existing qmd (no qmd-fork ledger rows) survives both modes byte-identical ===="
 new_case red21a
-CASE_QMD_FORK_DIR="$CASE_DIR/.claude/himmel"; CASE_CACHE_DIR="$CASE_DIR/.local/share/himmel/graphify/choices"
+CASE_QMD_FORK_DIR="$CASE_DIR/.himmel/qmd-fork"
 CASE_BUN_INSTALL="$CASE_DIR/bun"
 mkdir -p "$CASE_QMD_FORK_DIR"
 STAMP21A="$CASE_QMD_FORK_DIR/.himmel-build-ok"; printf 'preexisting\n' > "$STAMP21A"
@@ -120,7 +105,7 @@ check "RED21a: stub kept line printed" \
   "$(printf '%s\n' "$out21a" | grep -c 'qmd plugin stub himmel patched')" "1"
 
 new_case red21b
-CASE_QMD_FORK_DIR="$CASE_DIR/.claude/himmel"; CASE_CACHE_DIR="$CASE_DIR/.local/share/himmel/graphify/choices"
+CASE_QMD_FORK_DIR="$CASE_DIR/.himmel/qmd-fork"
 CASE_BUN_INSTALL="$CASE_DIR/bun"
 mkdir -p "$CASE_QMD_FORK_DIR"
 STAMP21B="$CASE_QMD_FORK_DIR/.himmel-build-ok"; printf 'preexisting\n' > "$STAMP21B"
@@ -144,9 +129,9 @@ check "RED21b: --purge-state still keeps the stub byte-identical" "$(cat "$STUB2
 check "RED21b: stub kept line still printed under --purge-state" \
   "$(printf '%s\n' "$out21b" | grep -c 'qmd plugin stub himmel patched')" "1"
 
-echo "==== RED22 (HIMMEL-3332 slice3): no ledger at all -- --purge-state keeps qmd, it cannot tell installed from pre-existing ===="
+echo "==== RED22 (slice3): no ledger at all -- --purge-state keeps qmd, it cannot tell installed from pre-existing ===="
 new_case red22
-CASE_QMD_FORK_DIR="$CASE_DIR/.claude/himmel"; CASE_CACHE_DIR="$CASE_DIR/.local/share/himmel/graphify/choices"
+CASE_QMD_FORK_DIR="$CASE_DIR/.himmel/qmd-fork"
 CASE_BUN_INSTALL="$CASE_DIR/bun"
 mkdir -p "$CASE_QMD_FORK_DIR"
 STAMP22="$CASE_QMD_FORK_DIR/.himmel-build-ok"; printf 'no-ledger\n' > "$STAMP22"
@@ -155,7 +140,6 @@ mkdir -p "$(dirname "$GLOBAL_DIR22")"
 ln -s "$CASE_QMD_FORK_DIR" "$GLOBAL_DIR22"
 STUB22="$CASE_DIR/stub-qmd-22"; printf 'no-ledger stub\n' > "$STUB22"
 cp "$STUB22" "$SUITE_TMP/red22-stub-before"
-# no prov_begin/prov_record/prov_end at all -- a pre-ledger install.
 out22=$(run_uninstall --yes --purge-state --skip-tasks --skip-plugins --skip-hooks); rc22=$?
 check "RED22: uninstall exit status" "$rc22" "0"
 check "RED22: --purge-state with no ledger keeps the fork checkout stamp byte-identical" "$(cat "$STAMP22")" "no-ledger"
@@ -169,13 +153,9 @@ check "RED22: no-ledger kept message printed" \
 check "RED22: stub kept line printed" \
   "$(printf '%s\n' "$out22" | grep -c 'qmd plugin stub himmel patched')" "1"
 
-echo "==== RED23 (HIMMEL-3332 slice3 chief ruling 1): a redirected/tampered fork-checkout stamp path is refused, never rm -rf'd ===="
-# The ledger's recorded path for the qmd-fork file-create row resolves
-# OUTSIDE the expected fork dir (QMD_FORK_DIR at record time != at uninstall
-# time, or a tampered row) -- qmd_unwire_fork_checkout must refuse rather
-# than rm -rf whatever dirname(path) turns out to be.
+echo "==== RED23 (slice3 chief ruling 1): a redirected/tampered fork-checkout stamp path is refused, never rm -rf'd ===="
 new_case red23
-CASE_QMD_FORK_DIR="$CASE_DIR/.claude/himmel"; CASE_CACHE_DIR="$CASE_DIR/.local/share/himmel/graphify/choices"
+CASE_QMD_FORK_DIR="$CASE_DIR/.himmel/qmd-fork"
 CASE_BUN_INSTALL="$CASE_DIR/bun"
 mkdir -p "$CASE_QMD_FORK_DIR"
 DECOY23="$CASE_DIR/decoy-dir"
@@ -192,9 +172,9 @@ check "RED23: the decoy stamp survives byte-identical" "$(cat "$STAMP23" 2>/dev/
 check "RED23: a refusal warning is printed" \
   "$(printf '%s\n' "$out23" | grep -c 'refusing to remove unexpected path')" "1"
 
-echo "==== RED24 (HIMMEL-3332 slice3 chief ruling 1): a noop (not create) fork-checkout row keeps the dir even under --purge-state ===="
+echo "==== RED24 (slice3 chief ruling 1): a noop (not create) fork-checkout row keeps the dir even under --purge-state ===="
 new_case red24
-CASE_QMD_FORK_DIR="$CASE_DIR/.claude/himmel"; CASE_CACHE_DIR="$CASE_DIR/.local/share/himmel/graphify/choices"
+CASE_QMD_FORK_DIR="$CASE_DIR/.himmel/qmd-fork"
 CASE_BUN_INSTALL="$CASE_DIR/bun"
 mkdir -p "$CASE_QMD_FORK_DIR"
 STAMP24="$CASE_QMD_FORK_DIR/.himmel-build-ok"; printf 'noop\n' > "$STAMP24"
@@ -209,12 +189,9 @@ check "RED24: a noop row keeps the stamp byte-identical" "$(cat "$STAMP24" 2>/de
 check "RED24: a noop row is reported kept, not removed" \
   "$(printf '%s\n' "$out24" | grep -c 'removed:.*qmd fork checkout')" "0"
 
-echo "==== RED25 (HIMMEL-3332 slice3 chief ruling 1): a file-create row under a DIFFERENT row id is never touched by qmd dirname-removal ===="
-# prov_read_units --row qmd-fork scopes the whole qmd unwire loop; a row filed
-# under any other id must never reach qmd_unwire_fork_checkout, no matter its
-# kind or ops. Prove it with a decoy dir that a matching bug WOULD remove.
+echo "==== RED25 (slice3 chief ruling 1): a file-create row under a DIFFERENT row id is never touched by qmd dirname-removal ===="
 new_case red25
-CASE_QMD_FORK_DIR="$CASE_DIR/.claude/himmel"; CASE_CACHE_DIR="$CASE_DIR/.local/share/himmel/graphify/choices"
+CASE_QMD_FORK_DIR="$CASE_DIR/.himmel/qmd-fork"
 CASE_BUN_INSTALL="$CASE_DIR/bun"
 mkdir -p "$CASE_QMD_FORK_DIR"
 OTHERROW25="$CASE_DIR/other-row-dir"
@@ -231,20 +208,10 @@ check "RED25: its stamp survives byte-identical" "$(cat "$STAMP25" 2>/dev/null)"
 check "RED25: the qmd unwire loop never even mentions the other-row path" \
   "$(printf '%s\n' "$out25" | grep -c "$OTHERROW25")" "0"
 
-echo "==== RED26 (HIMMEL-3332 slice3, critic panel codex-1): qmd collection remove runs before the fork checkout/symlink are unwired ===="
-# A real qmd_cmd resolves through the bun-global symlink into the fork
-# checkout's dist/cli/qmd.js, or (failing that) a `qmd` already on PATH.
-# Removing the fork checkout or the global symlink before calling `qmd
-# collection remove` can leave `qmd_cmd` unable to resolve at all in a real
-# install. QMD_ORDER_CHECK_FORK_DIR/QMD_ORDER_CHECK_SYMLINK make the fake qmd
-# stub fail exactly the way a real one would if the unwire loop got the order
-# wrong, independent of which path a real qmd_cmd would have taken.
+echo "==== RED26 (slice3, critic panel codex-1): qmd collection remove runs before the fork checkout/symlink are unwired ===="
 new_case red26
-CASE_QMD_FORK_DIR="$CASE_DIR/.claude/himmel"; CASE_CACHE_DIR="$CASE_DIR/.local/share/himmel/graphify/choices"
+CASE_QMD_FORK_DIR="$CASE_DIR/.himmel/qmd-fork"
 CASE_BUN_INSTALL="$CASE_DIR/bun"
-# a real fork checkout is always a git work tree; a plain
-# directory is the "unknown state" the fix now keeps rather than removes, so
-# this --purge-state-removes fixture needs a clean git checkout to reach rm.
 _red_seed_git_fork "$CASE_QMD_FORK_DIR"
 STAMP26="$CASE_QMD_FORK_DIR/.himmel-build-ok"
 GLOBAL_DIR26="$CASE_BUN_INSTALL/install/global/node_modules/@tobilu/qmd"
@@ -270,14 +237,9 @@ check "RED26: --purge-state still calls qmd collection remove qmd-vault" \
 check "RED26: the fake qmd never saw the fork checkout already removed" \
   "$(printf '%s\n' "$out26" | grep -c 'already removed')" "0"
 
-echo "==== RED27 (HIMMEL-3524): a qmd fork checkout carrying user work is kept, never rm -rf'd, even under --purge-state ===="
-# qmd_unwire_fork_checkout's ledger verdict only proves himmel CREATED the
-# checkout; it says nothing about what has happened in it since. A real fork
-# checkout is a git work tree, so the fix checks its live git state before
-# removing it: a dirty tree (tracked-file edit or untracked file) or an
-# unpushed local commit is user work the ledger cannot see, and must be kept.
+echo "==== RED27: a qmd fork checkout carrying user work is kept, never rm -rf'd, even under --purge-state ===="
 new_case red27a
-CASE_QMD_FORK_DIR="$CASE_DIR/.claude/himmel"; CASE_CACHE_DIR="$CASE_DIR/.local/share/himmel/graphify/choices"
+CASE_QMD_FORK_DIR="$CASE_DIR/.himmel/qmd-fork"
 _red_seed_git_fork "$CASE_QMD_FORK_DIR"
 ( prov_begin --writer install.sh -- seed-red27a >/dev/null
   prov_record create file "$CASE_QMD_FORK_DIR/.himmel-build-ok" --pre-absent --post-file "$CASE_QMD_FORK_DIR/.himmel-build-ok" \
@@ -290,7 +252,7 @@ check "RED27a: a removed line is printed" \
   "$(printf '%s\n' "$out27a" | grep -c 'removed:.*qmd fork checkout')" "1"
 
 new_case red27b
-CASE_QMD_FORK_DIR="$CASE_DIR/.claude/himmel"; CASE_CACHE_DIR="$CASE_DIR/.local/share/himmel/graphify/choices"
+CASE_QMD_FORK_DIR="$CASE_DIR/.himmel/qmd-fork"
 _red_seed_git_fork "$CASE_QMD_FORK_DIR"
 printf 'edited by the user\n' > "$CASE_QMD_FORK_DIR/tracked.txt"
 ( prov_begin --writer install.sh -- seed-red27b >/dev/null
@@ -306,7 +268,7 @@ check "RED27b: a user-modified kept line is printed" \
   "$(printf '%s\n' "$out27b" | grep -c 'kept:.*user-modified: uncommitted changes')" "1"
 
 new_case red27c
-CASE_QMD_FORK_DIR="$CASE_DIR/.claude/himmel"; CASE_CACHE_DIR="$CASE_DIR/.local/share/himmel/graphify/choices"
+CASE_QMD_FORK_DIR="$CASE_DIR/.himmel/qmd-fork"
 _red_seed_git_fork "$CASE_QMD_FORK_DIR"
 printf 'new file\n' > "$CASE_QMD_FORK_DIR/untracked.txt"
 ( prov_begin --writer install.sh -- seed-red27c >/dev/null
@@ -322,7 +284,7 @@ check "RED27c: a user-modified kept line is printed" \
   "$(printf '%s\n' "$out27c" | grep -c 'kept:.*user-modified: uncommitted changes')" "1"
 
 new_case red27d
-CASE_QMD_FORK_DIR="$CASE_DIR/.claude/himmel"; CASE_CACHE_DIR="$CASE_DIR/.local/share/himmel/graphify/choices"
+CASE_QMD_FORK_DIR="$CASE_DIR/.himmel/qmd-fork"
 _red_seed_git_fork "$CASE_QMD_FORK_DIR"
 printf 'local work\n' > "$CASE_QMD_FORK_DIR/tracked.txt"
 git -C "$CASE_QMD_FORK_DIR" commit -q -am "local unpushed commit"
@@ -337,17 +299,11 @@ check "RED27d: a fork checkout with an unpushed local commit is KEPT under --pur
 check "RED27d: a user-modified kept line is printed" \
   "$(printf '%s\n' "$out27d" | grep -c 'kept:.*user-modified: unpushed local commits')" "1"
 
-echo "==== RED28 (HIMMEL-3534): a qmd fork checkout carrying user data in a git-ignored path is kept ===="
-# an earlier change's git-dirty check (RED27) is blind to ignored paths --
-# `status --porcelain` never lists them, so a user file placed inside one
-# (next to node_modules/ or dist/) read as clean and was silently rm -rf'd.
-# The fix diffs ignored paths against an allowlist of what the fork's own
-# build creates (node_modules/, dist/): anything else ignored is user work.
+echo "==== RED28: a qmd fork checkout carrying user data in a git-ignored path is kept ===="
 
 new_case red28a
-CASE_QMD_FORK_DIR="$CASE_DIR/.claude/himmel"; CASE_CACHE_DIR="$CASE_DIR/.local/share/himmel/graphify/choices"
+CASE_QMD_FORK_DIR="$CASE_DIR/.himmel/qmd-fork"
 _red_seed_git_fork "$CASE_QMD_FORK_DIR"
-# Only the build's own output present -- a real built fork, nothing else.
 mkdir -p "$CASE_QMD_FORK_DIR/node_modules" "$CASE_QMD_FORK_DIR/dist"
 printf 'pkg\n' > "$CASE_QMD_FORK_DIR/node_modules/pkg.js"
 printf 'out\n' > "$CASE_QMD_FORK_DIR/dist/out.js"
@@ -363,11 +319,8 @@ check "RED28a: a removed line is printed" \
   "$(printf '%s\n' "$out28a" | grep -c 'removed:.*qmd fork checkout')" "1"
 
 new_case red28b
-CASE_QMD_FORK_DIR="$CASE_DIR/.claude/himmel"; CASE_CACHE_DIR="$CASE_DIR/.local/share/himmel/graphify/choices"
+CASE_QMD_FORK_DIR="$CASE_DIR/.himmel/qmd-fork"
 _red_seed_git_fork "$CASE_QMD_FORK_DIR"
-# A user file dropped into a git-ignored path OUTSIDE the build's allowlist
-# (not node_modules/ or dist/) -- e.g. next to the fork's own build output,
-# matching the ticket's "a stray personal note" example.
 mkdir -p "$CASE_QMD_FORK_DIR/notes"
 printf 'secret user note\n' > "$CASE_QMD_FORK_DIR/notes/mine.txt"
 ( prov_begin --writer install.sh -- seed-red28b >/dev/null
@@ -383,12 +336,8 @@ check "RED28b: a user-modified kept line is printed" \
   "$(printf '%s\n' "$out28b" | grep -c 'kept:.*user-modified: ignored files outside the build output')" "1"
 
 new_case red28c
-CASE_QMD_FORK_DIR="$CASE_DIR/.claude/himmel"; CASE_CACHE_DIR="$CASE_DIR/.local/share/himmel/graphify/choices"
+CASE_QMD_FORK_DIR="$CASE_DIR/.himmel/qmd-fork"
 _red_seed_git_fork "$CASE_QMD_FORK_DIR"
-# A user file placed INSIDE an allowlisted dir (node_modules/) is still
-# removed with the rest of the checkout -- the documented trade-off: the
-# allowlist trusts the build's own directories wholesale, it does not
-# distinguish a stray file from real build output within them.
 mkdir -p "$CASE_QMD_FORK_DIR/node_modules"
 printf 'not really a package\n' > "$CASE_QMD_FORK_DIR/node_modules/users-own-file.txt"
 ( prov_begin --writer install.sh -- seed-red28c >/dev/null
@@ -402,15 +351,9 @@ check "RED28c: a user file inside an allowlisted build dir (node_modules/) is RE
 check "RED28c: a removed line is printed" \
   "$(printf '%s\n' "$out28c" | grep -c 'removed:.*qmd fork checkout')" "1"
 
-echo "==== RED29 (HIMMEL-3534, regression from HIMMEL-3524/#1175): the build stamp itself never blocks removal ===="
-# _qmd_build_stamp (scripts/lib/qmd-bin.sh:82) writes .himmel-build-ok
-# untracked at the fork root on every successful build. RED27's dirty-tree
-# check (`status --porcelain --untracked-files=normal`) read that file as an
-# untracked change on EVERY built fork, so --purge-state never removed one --
-# _red_seed_git_fork now seeds the stamp on every case (matching a real
-# build), which is what makes RED27a/26/20b exercise this path too.
+echo "==== RED29 (regression from #1175): the build stamp itself never blocks removal ===="
 new_case red29a
-CASE_QMD_FORK_DIR="$CASE_DIR/.claude/himmel"; CASE_CACHE_DIR="$CASE_DIR/.local/share/himmel/graphify/choices"
+CASE_QMD_FORK_DIR="$CASE_DIR/.himmel/qmd-fork"
 _red_seed_git_fork "$CASE_QMD_FORK_DIR"
 ( prov_begin --writer install.sh -- seed-red29a >/dev/null
   prov_record create file "$CASE_QMD_FORK_DIR/.himmel-build-ok" --pre-absent --post-file "$CASE_QMD_FORK_DIR/.himmel-build-ok" \
@@ -423,12 +366,7 @@ check "RED29a: a freshly built (stamp-only-dirty) fork checkout IS removed under
 check "RED29a: never reports the stamp itself as a user modification" \
   "$(printf '%s\n' "$out29a" | grep -c 'kept:.*user-modified')" "0"
 
-echo "==== RED30 (HIMMEL-3525 S16 case f): a collection re-pointed after install survives --purge-state ===="
-# The install recorded the collection's live identity token (name, canonical
-# path, pattern) read back from qmd; the user then re-pointed the same name at
-# another vault. The verdict re-reads the live identity, finds a token himmel
-# never recorded, and keeps the collection. The control keeps the live path
-# where the install left it, and the collection is removed.
+echo "==== RED30 (S16 case f): a collection re-pointed after install survives --purge-state ===="
 tok30=$(printf 'collection\nqmd-vault\n/vaultA\n**/*.md' | _prov_sha256)
 for sub in repointed control; do
   new_case "red30-$sub"
@@ -446,12 +384,7 @@ for sub in repointed control; do
 done
 unset rc30 tok30 want
 
-echo "==== RED31 (HIMMEL-3525 S17): a plugin/marketplace re-pointed after install survives --purge-state ===="
-# Install recorded the marketplace's + plugin's live identity token (design
-# §3.2/§3.3); the plugin's own identity folds in the marketplace's live
-# token, so re-pointing the marketplace alone is enough to keep BOTH rows --
-# no separate cascade logic needed. The control leaves the marketplace
-# source where install left it: both remove.
+echo "==== RED31 (S17): a plugin/marketplace re-pointed after install survives --purge-state ===="
 new_case red31-tok
 # shellcheck disable=SC2031  # HOME is new_case's top-level export, not a subshell leak
 mkdir -p "$HOME/.claude/plugins"
@@ -506,17 +439,7 @@ for sub in repointed control; do
 done
 unset mkt_tok31 plug_tok31 rc31 out31
 
-echo "==== RED32 (HIMMEL-3525 S18): a cron line edited after install survives --purge-state ===="
-# Install recorded the LIVE crontab line's identity token (marker-suffixed
-# line, design §3.4); the user then hand-edited that line (same marker,
-# different schedule). At base (a816d911) ledger_job_markers emits every
-# recorded marker unconditionally with no identity check, so the edited line
-# is stripped anyway (see the RED-at-base excerpt in the PR body). The
-# verdict now re-reads the live crontab, finds a token himmel never
-# recorded, and keeps the line. The control leaves the line exactly where
-# install left it: it is removed. A duplicated marker (two lines ending in
-# the same marker) is never resolved to one at random: kept,
-# identity-unreadable.
+echo "==== RED32 (S18): a cron line edited after install survives --purge-state ===="
 tok32=$(printf 'job\n0 3 * * * run.sh # HIMMEL-Qmd-Reindex' | _prov_sha256)
 for sub in edited control duplicated; do
   new_case "red32-$sub"
@@ -553,7 +476,7 @@ for sub in edited control duplicated; do
 done
 unset tok32 rc32 out32
 
-echo "==== RED33 (HIMMEL-9769 S4): the daily graph pass armed through its real arm is removed by a plain uninstall ===="
+echo "==== RED33 (S4): the daily graph pass armed through its real arm is removed by a plain uninstall ===="
 new_case red33
 CASE_CRONTAB_FILE="$CASE_DIR/crontab.txt"
 mkdir -p "$CASE_DIR/tools"
@@ -573,5 +496,282 @@ check "RED33 the runner directory is gone" "$([ -e "$HOME/.claude/graph-choices-
 check "RED33 choices/ is gone" "$([ -e "$HOME/.local/share/himmel/graphify/choices" ] && echo present || echo gone)" "gone"
 unset arm33 rc_arm33 out33 rc33
 
+
+echo "==== RED34: only the documented fork path passes the removal guard ===="
+new_case red34a
+sed -n '/^squash_leading_slashes() {/,/^}/p;/^canonicalize_target() {/,/^}/p;/^normalize_lexical() {/,/^}/p;/^target_has_symlinked_component_below_home() {/,/^}/p;/^protected_path() {/,/^}/p;/^suspicious_rm_path() {/,/^}/p' \
+  "$repo_root/scripts/uninstall.sh" > "$SUITE_TMP/guard.sh"
+guard34() { ( . "$SUITE_TMP/guard.sh"; if suspicious_rm_path "$1"; then echo suspicious; else echo ok; fi ); }
+mkdir -p "$CASE_DIR/.himmel/qmd-fork" "$CASE_DIR/.himmel/other-fork" "$CASE_DIR/elsewhere"
+check "RED34a: a plain ~/.himmel/qmd-fork is not suspicious" "$(guard34 "$CASE_DIR/.himmel/qmd-fork")" "ok"
+check "RED34a: another directory beside it is still suspicious" "$(guard34 "$CASE_DIR/.himmel/other-fork")" "suspicious"
+ln -s .himmel "$CASE_DIR/viadir"
+check "RED34a: ~/.himmel/qmd-fork reached through a symlinked directory is suspicious" "$(guard34 "$CASE_DIR/viadir/qmd-fork")" "suspicious"
+rmdir "$CASE_DIR/.himmel/qmd-fork"; ln -s "$CASE_DIR/elsewhere" "$CASE_DIR/.himmel/qmd-fork"
+check "RED34a: a symlinked ~/.himmel/qmd-fork is suspicious" "$(guard34 "$CASE_DIR/.himmel/qmd-fork")" "suspicious"
+
+new_case red34b
+CASE_QMD_FORK_DIR="$CASE_DIR/.himmel/other-fork"
+_red_seed_git_fork "$CASE_QMD_FORK_DIR"
+( prov_begin --writer install.sh -- seed-red34b >/dev/null
+  prov_record create file "$CASE_QMD_FORK_DIR/.himmel-build-ok" --pre-absent --post-file "$CASE_QMD_FORK_DIR/.himmel-build-ok" \
+    --scope machine --class code --row qmd-fork --writer qmd-bin.sh --field preexisted=false >/dev/null
+  prov_end ok >/dev/null )
+out34b=$(run_uninstall --yes --purge-state --skip-tasks --skip-plugins --skip-hooks); rc34b=$?
+check "RED34b: uninstall reports incomplete for a fork outside the documented path" "$rc34b" "2"
+check "RED34b: that checkout is NOT removed" "$([ -d "$CASE_QMD_FORK_DIR" ] && echo yes || echo no)" "yes"
+check "RED34b: the suspicious-path refusal is printed" \
+  "$(printf '%s\n' "$out34b" | grep -c 'refusing suspicious path')" "1"
+unset out34b rc34b
+
+echo "==== RED35: uninstall removes the command shims himmel wrote and keeps any other file ===="
+new_case red35a
+BIN35="$CASE_DIR/.local/bin"; mkdir -p "$BIN35"
+printf '#!/usr/bin/env sh\n# himmel-qmd-wrapper: runs the egress gate\nexec true\n' > "$BIN35/qmd"
+printf '#!/usr/bin/env sh\n# generated by himmelctl\nexec node "$(dirname "$0")/himmelctl.js" "$@"\n' > "$BIN35/himmel"
+cp "$BIN35/himmel" "$BIN35/himmelctl"
+printf "'use strict';\n// generated by himmelctl\n" > "$BIN35/himmelctl.js"
+out35a=$(run_uninstall --yes --skip-tasks --skip-plugins --skip-hooks); rc35a=$?
+check "RED35a: uninstall exit status" "$rc35a" "0"
+for f35 in qmd himmel himmelctl himmelctl.js; do
+  check "RED35a: our $f35 shim is removed" "$([ -e "$BIN35/$f35" ] || [ -L "$BIN35/$f35" ] && echo present || echo gone)" "gone"
+done
+
+new_case red35b
+BIN35="$CASE_DIR/.local/bin"; mkdir -p "$BIN35"
+printf '#!/bin/sh\necho my own qmd\n' > "$BIN35/qmd"
+printf '#!/bin/sh\n# generated by himmelctl-helper\n' > "$BIN35/himmel"
+printf '#!/bin/sh\n# himmel-qmd-wrapper-but-not: no\n' > "$BIN35/himmelctl"
+ln -s "$CASE_DIR/elsewhere" "$BIN35/himmelctl.js"
+for f35 in qmd himmel himmelctl; do cp "$BIN35/$f35" "$SUITE_TMP/red35b-$f35"; done
+out35b=$(run_uninstall --yes --skip-tasks --skip-plugins --skip-hooks); rc35b=$?
+check "RED35b: uninstall exit status" "$rc35b" "0"
+for f35 in qmd himmel himmelctl; do
+  check "RED35b: a foreign $f35 survives byte-identical" "$(cat "$BIN35/$f35" 2>/dev/null)" "$(cat "$SUITE_TMP/red35b-$f35")"
+done
+check "RED35b: a symlink named himmelctl.js survives" "$(readlink "$BIN35/himmelctl.js" 2>/dev/null)" "$CASE_DIR/elsewhere"
+new_case red35c
+mkdir -p "$CASE_DIR/.local" "$CASE_DIR/real-bin"
+ln -s "$CASE_DIR/real-bin" "$CASE_DIR/.local/bin"
+printf '#!/usr/bin/env sh\n# generated by himmelctl\n' > "$CASE_DIR/real-bin/himmel"
+out35c=$(run_uninstall --yes --skip-tasks --skip-plugins --skip-hooks); rc35c=$?
+check "RED35c: uninstall exit status" "$rc35c" "0"
+check "RED35c: a launcher behind a symlinked bin dir is not followed" "$([ -e "$CASE_DIR/real-bin/himmel" ] && echo present || echo gone)" "present"
+unset out35a rc35a out35b rc35b out35c rc35c BIN35 f35
+
+echo "==== RED36: uninstall stops the qmd server the install started, and only that one ===="
+_red36_proc() {
+  perl -e 'exec {$^X} "bun", "-e", "sleep 1000", @ARGV' "$@" >/dev/null 2>&1 &
+  echo $!
+}
+_red36_plain() {
+  bash "$SUITE_TMP/standin.sh" "$@" >/dev/null 2>&1 &
+  echo $!
+}
+_red36_alive() { kill -0 "$1" 2>/dev/null && echo alive || echo gone; }
+printf '#!/usr/bin/env bash\nwhile :; do sleep 1; done\n' > "$SUITE_TMP/standin.sh"
+_red36_seed() {
+  _red_seed_git_fork "$1"
+  ( prov_begin --writer install.sh -- "seed-$2" >/dev/null
+    prov_record create file "$1/.himmel-build-ok" --pre-absent --post-file "$1/.himmel-build-ok" \
+      --scope machine --class code --row qmd-fork --writer qmd-bin.sh --field preexisted=false >/dev/null
+    prov_end ok >/dev/null )
+}
+
+new_case red36a
+CASE_QMD_FORK_DIR="$CASE_DIR/.himmel/qmd-fork"
+_red36_seed "$CASE_QMD_FORK_DIR" red36a
+srv36a=$(_red36_proc "$CASE_QMD_FORK_DIR/dist/cli/qmd.js" mcp --http --port 18181)
+srv36a_idx=$(_red36_proc "$CASE_QMD_FORK_DIR/dist/cli/qmd.js" --index other mcp --http --port 18183)
+decoy36a_path=$(_red36_proc "$CASE_DIR/elsewhere/qmd.js" mcp --http --port 18181)
+decoy36a_cmd=$(_red36_proc "$CASE_QMD_FORK_DIR/dist/cli/qmd.js" status)
+decoy36a_exe=$(_red36_plain "$CASE_QMD_FORK_DIR/dist/cli/qmd.js" mcp --http --port 18181)
+sleep 1
+check "RED36a: stand-in server is running before uninstall" "$(_red36_alive "$srv36a")" "alive"
+out36a=$(run_uninstall --yes --skip-tasks --skip-plugins --skip-hooks); rc36a=$?
+check "RED36a: uninstall exit status" "$rc36a" "0"
+check "RED36a: the fork-path server is stopped" "$(_red36_alive "$srv36a")" "gone"
+check "RED36a: the fork-path server of a named index is stopped" "$(_red36_alive "$srv36a_idx")" "gone"
+check "RED36a: a qmd server from another path survives" "$(_red36_alive "$decoy36a_path")" "alive"
+check "RED36a: a fork-path process that is not an mcp --http server survives" "$(_red36_alive "$decoy36a_cmd")" "alive"
+check "RED36a: a process that is not bun or node but names the fork path and mcp --http survives" "$(_red36_alive "$decoy36a_exe")" "alive"
+check "RED36a: the stop is reported" "$(printf '%s\n' "$out36a" | grep -c 'stopped: qmd server pid')" "2"
+out36a2=$(run_uninstall --yes --skip-tasks --skip-plugins --skip-hooks); rc36a2=$?
+check "RED36a: a second uninstall with no server running exits 0" "$rc36a2" "0"
+kill "$srv36a" "$srv36a_idx" "$decoy36a_path" "$decoy36a_cmd" "$decoy36a_exe" 2>/dev/null
+unset srv36a srv36a_idx decoy36a_path decoy36a_cmd decoy36a_exe out36a out36a2 rc36a rc36a2
+
+new_case red36b
+CASE_QMD_FORK_DIR="$CASE_DIR/.himmel/qmd-fork"
+_red36_seed "$CASE_QMD_FORK_DIR" red36b
+srv36b=$(_red36_proc "$CASE_QMD_FORK_DIR/dist/cli/qmd.js" mcp --http --port 18181)
+sleep 1
+out36b=$(run_uninstall --yes --purge-state --skip-tasks --skip-plugins --skip-hooks); rc36b=$?
+check "RED36b: --purge-state exit status" "$rc36b" "0"
+check "RED36b: the server is stopped" "$(_red36_alive "$srv36b")" "gone"
+check "RED36b: the checkout is removed" "$([ -e "$CASE_QMD_FORK_DIR" ] && echo yes || echo no)" "no"
+kill "$srv36b" 2>/dev/null
+unset srv36b out36b rc36b
+
+new_case red36c
+CASE_QMD_FORK_DIR="$CASE_DIR/.himmel/qmd-fork"
+mkdir -p "$CASE_QMD_FORK_DIR"
+printf 'preexisting\n' > "$CASE_QMD_FORK_DIR/.himmel-build-ok"
+( prov_begin --writer install.sh -- seed-red36c >/dev/null
+  prov_record noop json-key "$CASE_SETTINGS" --unit '/unrelated' --scope user --class code --row user-settings \
+    --writer install.sh --pre-json 'null' --post-json 'null' --field preexisted=true >/dev/null
+  prov_end ok >/dev/null )
+srv36c=$(_red36_proc "$CASE_QMD_FORK_DIR/dist/cli/qmd.js" mcp --http --port 18181)
+sleep 1
+out36c=$(run_uninstall --yes --purge-state --skip-tasks --skip-plugins --skip-hooks); rc36c=$?
+check "RED36c: uninstall exit status" "$rc36c" "0"
+check "RED36c: a server of a pre-existing qmd (no create in the ledger) survives" "$(_red36_alive "$srv36c")" "alive"
+kill "$srv36c" 2>/dev/null
+unset srv36c out36c rc36c
+
+new_case red36d
+ln -s "$CASE_DIR" "$SUITE_TMP/home36d"
+export HOME="$SUITE_TMP/home36d"
+_red36d_probe() (
+  cd "$CASE_DIR/cwd" || exit 2
+  HIMMEL_USER_SETTINGS="$CASE_SETTINGS" TELEGRAM_CHANNEL_DIR="$HOME/.claude/channels/telegram" \
+    BRIDGE_ROOT="$HOME/.claude/handover/bridge" HIMMELCTL_CACHE_DIR="$HOME/.claude/himmel"
+  export HIMMEL_USER_SETTINGS TELEGRAM_CHANNEL_DIR BRIDGE_ROOT HIMMELCTL_CACHE_DIR HIMMEL_PROVENANCE_DIR
+  . "$repo_root/scripts/uninstall.sh" --source-only >/dev/null 2>&1 || exit 2
+  declare -F real_home_check >/dev/null || exit 2
+  if real_home_check >/dev/null 2>&1; then exit 1; fi
+  exit 0
+)
+_red36d_run() {
+  CASE_QMD_FORK_DIR="$HOME/.himmel/qmd-fork"
+  _red36_seed "$CASE_QMD_FORK_DIR" red36d
+  srv36d=$(_red36_proc "$CASE_QMD_FORK_DIR/dist/cli/qmd.js" mcp --http --port 18181)
+  sleep 1
+  out36d=$(run_uninstall --yes --purge-state --skip-tasks --skip-plugins --skip-hooks); rc36d=$?
+  check "RED36d: a HOME reached through a symlink: --purge-state exit status" "$rc36d" "0"
+  check "RED36d: the server is stopped" "$(_red36_alive "$srv36d")" "gone"
+  check "RED36d: the default fork path is removed" "$([ -e "$CASE_QMD_FORK_DIR" ] && echo yes || echo no)" "no"
+  [ "$rc36d" -eq 0 ] || printf '%s\n' "$out36d" | head -8 | sed 's/^/  RED36d out: /'
+  kill "$srv36d" 2>/dev/null
+  unset srv36d out36d rc36d
+}
+_red36d_probe; probe36d=$?
+case "$probe36d" in
+  0) echo "skip - RED36d: real_home_check refuses a symlinked HOME that resolves inside the real home, and this run's scratch dir is inside it" ;;
+  1) _red36d_run ;;
+  *) check "RED36d: the real-home probe could load uninstall.sh" "$probe36d" "0 or 1" ;;
+esac
+unset probe36d
+
+echo "==== RED37: --purge-state removes the qmd boot unit himmel wrote (and its enable link), nothing else ===="
+_red37_seed() {
+  U37="$CASE_DIR/.config/systemd/user"; mkdir -p "$U37/default.target.wants"
+  printf '[Unit]\nDescription=Himmel qmd search server (starts before the chief and workers)\nBefore=himmel-recover.service\n\n[Service]\nType=oneshot\nRemainAfterExit=yes\nTimeoutStartSec=120\nEnvironment=PATH=%%h/.bun/bin:/usr/local/bin:/usr/bin:/bin\nExecStart=/usr/bin/env bash "/gone/marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh"\n\n[Install]\nWantedBy=default.target\n' > "$U37/qmd-daemon.service"
+  ln -s "$U37/qmd-daemon.service" "$U37/default.target.wants/qmd-daemon.service"
+  cp "$U37/qmd-daemon.service" "$U37/qmd-daemon-named.service"
+  SC37="$CASE_DIR/systemctl-calls.log"; : > "$SC37"
+  printf '#!/bin/sh\necho "$*" >> "%s"\n' "$SC37" > "$CASE_DIR/fake-systemctl"; chmod 755 "$CASE_DIR/fake-systemctl"
+  export QMD_SYSTEMCTL="$CASE_DIR/fake-systemctl"
+}
+new_case red37a
+_red37_seed
+out37a=$(run_uninstall --yes --purge-state --skip-tasks --skip-plugins --skip-hooks); rc37a=$?
+check "RED37a: uninstall exit status" "$rc37a" "0"
+check "RED37a: the qmd-daemon.service unit is removed" "$([ -e "$U37/qmd-daemon.service" ] || [ -L "$U37/qmd-daemon.service" ] && echo present || echo gone)" "gone"
+check "RED37a: its enable symlink is removed (not left dangling)" "$([ -e "$U37/default.target.wants/qmd-daemon.service" ] || [ -L "$U37/default.target.wants/qmd-daemon.service" ] && echo present || echo gone)" "gone"
+check "RED37a: a named-index unit is not touched" "$([ -e "$U37/qmd-daemon-named.service" ] && echo present || echo gone)" "present"
+check "RED37a: the user manager is reloaded once" "$(grep -c -e '--user daemon-reload' "$SC37")" "1"
+check "RED37a: nothing is stopped or disabled through systemctl" "$(grep -c -E 'stop|disable|--now' "$SC37")" "0"
+
+new_case red37b
+_red37_seed
+out37b=$(run_uninstall --yes --skip-tasks --skip-plugins --skip-hooks); rc37b=$?
+check "RED37b: uninstall exit status" "$rc37b" "0"
+check "RED37b: without --purge-state the unit is kept" "$([ -e "$U37/qmd-daemon.service" ] && echo present || echo gone)" "present"
+check "RED37b: without --purge-state the enable link is kept" "$([ -L "$U37/default.target.wants/qmd-daemon.service" ] && echo present || echo gone)" "present"
+
+new_case red37c
+_red37_seed
+printf '[Unit]\nDescription=my own qmd\n[Service]\nExecStart=/bin/true\n' > "$U37/qmd-daemon.service"
+cp "$U37/qmd-daemon.service" "$CASE_DIR/red37c-keep"
+out37c=$(run_uninstall --yes --purge-state --skip-tasks --skip-plugins --skip-hooks); rc37c=$?
+check "RED37c: uninstall exit status" "$rc37c" "0"
+check "RED37c: a qmd-daemon.service that is not himmel's survives byte-identical" "$(cat "$U37/qmd-daemon.service")" "$(cat "$CASE_DIR/red37c-keep")"
+check "RED37c: its enable link survives" "$([ -L "$U37/default.target.wants/qmd-daemon.service" ] && echo present || echo gone)" "present"
+new_case red37d
+_red37_seed
+mkdir -p "$CASE_DIR/elsewhere-wants"
+rm -rf "$U37/default.target.wants"
+ln -s "$U37/qmd-daemon.service" "$CASE_DIR/elsewhere-wants/qmd-daemon.service"
+ln -s "$CASE_DIR/elsewhere-wants" "$U37/default.target.wants"
+out37d=$(run_uninstall --yes --purge-state --skip-tasks --skip-plugins --skip-hooks); rc37d=$?
+check "RED37d: uninstall exit status" "$rc37d" "0"
+check "RED37d: a link reached through a symlinked default.target.wants is not unlinked" "$([ -L "$CASE_DIR/elsewhere-wants/qmd-daemon.service" ] && echo present || echo gone)" "present"
+check "RED37d: the symlinked default.target.wants itself survives" "$([ -L "$U37/default.target.wants" ] && echo present || echo gone)" "present"
+
+new_case red37e
+_red37_seed
+rm -f "$U37/default.target.wants/qmd-daemon.service"
+ln -s "$CASE_DIR/other.service" "$U37/default.target.wants/qmd-daemon.service"
+out37e=$(run_uninstall --yes --purge-state --skip-tasks --skip-plugins --skip-hooks); rc37e=$?
+check "RED37e: uninstall exit status" "$rc37e" "0"
+check "RED37e: an enable link that points at another file is left alone" "$(readlink "$U37/default.target.wants/qmd-daemon.service" 2>/dev/null)" "$CASE_DIR/other.service"
+check "RED37e: the himmel unit itself is still removed" "$([ -e "$U37/qmd-daemon.service" ] || [ -L "$U37/qmd-daemon.service" ] && echo present || echo gone)" "gone"
+
+new_case red37f
+_red37_seed
+grep -v '^ExecStart=' "$U37/qmd-daemon.service" > "$CASE_DIR/red37f.unit"
+printf 'ExecStart=/usr/bin/echo ensure-qmd-daemon.sh\n' >> "$CASE_DIR/red37f.unit"
+cp "$CASE_DIR/red37f.unit" "$U37/qmd-daemon.service"
+cp "$U37/qmd-daemon.service" "$CASE_DIR/red37f-keep"
+out37f=$(run_uninstall --yes --purge-state --skip-tasks --skip-plugins --skip-hooks); rc37f=$?
+check "RED37f: uninstall exit status" "$rc37f" "0"
+check "RED37f: a unit that merely names ensure-qmd-daemon.sh as an argument survives byte-identical" "$(cat "$U37/qmd-daemon.service")" "$(cat "$CASE_DIR/red37f-keep")"
+check "RED37f: its enable link survives" "$([ -L "$U37/default.target.wants/qmd-daemon.service" ] && echo present || echo gone)" "present"
+
+new_case red37g
+_red37_seed
+printf 'ExecStart=/bin/true\n' >> "$U37/qmd-daemon.service"
+cp "$U37/qmd-daemon.service" "$CASE_DIR/red37g-keep"
+out37g=$(run_uninstall --yes --purge-state --skip-tasks --skip-plugins --skip-hooks); rc37g=$?
+check "RED37g: a unit with a second ExecStart survives byte-identical" "$(cat "$U37/qmd-daemon.service")" "$(cat "$CASE_DIR/red37g-keep")"
+
+new_case red37g2
+_red37_seed
+printf 'ExecStart = /bin/true\n' >> "$U37/qmd-daemon.service"
+cp "$U37/qmd-daemon.service" "$CASE_DIR/red37g2-keep"
+out37g2=$(run_uninstall --yes --purge-state --skip-tasks --skip-plugins --skip-hooks); rc37g2=$?
+check "RED37g2: a unit with a second ExecStart spelled with spaces around = survives byte-identical" "$(cat "$U37/qmd-daemon.service")" "$(cat "$CASE_DIR/red37g2-keep")"
+
+new_case red37g3
+_red37_seed
+printf 'ExecStart\\\n= /bin/true\n' >> "$U37/qmd-daemon.service"
+cp "$U37/qmd-daemon.service" "$CASE_DIR/red37g3-keep"
+out37g3=$(run_uninstall --yes --purge-state --skip-tasks --skip-plugins --skip-hooks); rc37g3=$?
+check "RED37g3: a unit with a backslash-continued ExecStart survives byte-identical" "$(cat "$U37/qmd-daemon.service")" "$(cat "$CASE_DIR/red37g3-keep")"
+
+new_case red37j
+_red37_seed
+{ head -n 9 "$U37/qmd-daemon.service"; printf 'ExecStart=/usr/bin/env bash "/srv/%%u/ensure-qmd-daemon.sh"\n'; tail -n +11 "$U37/qmd-daemon.service"; } > "$CASE_DIR/red37j.unit"
+cp "$CASE_DIR/red37j.unit" "$U37/qmd-daemon.service"
+cp "$U37/qmd-daemon.service" "$CASE_DIR/red37j-keep"
+out37j=$(run_uninstall --yes --purge-state --skip-tasks --skip-plugins --skip-hooks); rc37j=$?
+check "RED37j: a unit whose ExecStart path holds a lone % specifier survives byte-identical" "$(cat "$U37/qmd-daemon.service")" "$(cat "$CASE_DIR/red37j-keep")"
+
+new_case red37i
+_red37_seed
+printf 'Environment=QMD_EXTRA=1\n' >> "$U37/qmd-daemon.service"
+cp "$U37/qmd-daemon.service" "$CASE_DIR/red37i-keep"
+out37i=$(run_uninstall --yes --purge-state --skip-tasks --skip-plugins --skip-hooks); rc37i=$?
+check "RED37i: a unit with any extra line survives byte-identical" "$(cat "$U37/qmd-daemon.service")" "$(cat "$CASE_DIR/red37i-keep")"
+
+new_case red37h
+_red37_seed
+rm -f "$U37/qmd-daemon.service" "$U37/default.target.wants/qmd-daemon.service"
+ln -s "$CASE_DIR/no-such-unit" "$U37/qmd-daemon.service"
+out37h=$(run_uninstall --yes --purge-state --skip-tasks --skip-plugins --skip-hooks); rc37h=$?
+check "RED37h: uninstall exit status" "$rc37h" "0"
+check "RED37h: a dangling symlink named qmd-daemon.service is not himmel's and survives" "$(readlink "$U37/qmd-daemon.service" 2>/dev/null)" "$CASE_DIR/no-such-unit"
+unset QMD_SYSTEMCTL U37 SC37 out37a rc37a out37b rc37b out37c rc37c out37d rc37d out37e rc37e out37f rc37f out37g rc37g out37g2 rc37g2 out37g3 rc37g3 out37i rc37i out37j rc37j out37h rc37h
 
 uninstall_prov_finish

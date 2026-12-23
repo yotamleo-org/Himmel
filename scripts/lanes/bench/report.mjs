@@ -40,10 +40,6 @@ import { isMain } from '../../lib/is-main.mjs';
 import { checkPromptHashParity, listRunManifests } from './run-manifest.mjs';
 import { aggregate } from './aggregate-tokens.mjs';
 
-// spec §4.2 — 9 `code` + 1 `haiku-native`. T1 is reported in its OWN row
-// (spec §4.4 — the one realistic-scale (~200-site) task; averaging it into
-// the 9-task `code` pass rate would let a ~10-file-scale near-100% mask the
-// exact failure mode the whole task exists to measure).
 export const TASK_PROFILE = {
   T1: 'code', T2: 'code', T3: 'code', T4: 'code', T5: 'code',
   T6: 'code', T7: 'code', T8: 'code', T9: 'code', T10: 'haiku-native',
@@ -53,8 +49,6 @@ export const T1_TASK_ID = 'T1';
 const CANONICAL_CELLS = ['haiku', 'luna'];
 const CANONICAL_REPS = [1, 2];
 
-// spec §3.4 — harness-decided outcomes excluded from quality stats, but
-// counted and reported separately (harness fragility is a real lane property).
 const HARNESS_ERROR_VERDICTS = new Set(['error-harness', 'error-harness-final']);
 
 export function buildResultsTable(runs, tokenRowsByRunId = new Map()) {
@@ -69,9 +63,6 @@ export function buildResultsTable(runs, tokenRowsByRunId = new Map()) {
         cell: r.cell,
         rep: r.rep,
         verdict: r.verdict ?? 'PENDING',
-        // An absent/malformed out_of_scope_paths surfaces as '-', never a
-        // silent 0 — the module contract ("never silently zero-filled")
-        // applies to every facet, not just tokens.
         out_of_scope_count: Array.isArray(r.out_of_scope_paths) ? r.out_of_scope_paths.length : '-',
         tokens: tok ? tok.usage : null,
         cost_usd: tok ? tok.cost_usd : null,
@@ -86,59 +77,16 @@ function taskProfile(task) {
   return TASK_PROFILE[task] || 'code';
 }
 
-// isSelfConsistentRun — a manifest's identity is established by AGREEMENT
-// between its own fields, never by one field taken on faith.
-// The canonical run-id format is exactly `${task}-${cell}-${rep}`, so
-// a manifest whose run_id names one run while its task/cell/rep tuple names
-// another is self-inconsistent: nothing in it can be attributed, and
-// counting its numbers under either name would corrupt the stats. Probe
-// manifests are exempt (guarded in the registry's `invalid` detect) — their
-// ids are `<task>-<cell>-probe` by convention, and they are already excluded
-// from every canonical claim.
 export function isSelfConsistentRun(r) {
   return r.run_id === `${r.task}-${r.cell}-${r.rep}`;
 }
 
-// describeInvalidRun — names both identities so the completeness line points
-// at the file (run_id) AND the slot whose data it tried to claim (the tuple).
 function describeInvalidRun(r) {
   return `${r.run_id || '(no run_id)'} != ${r.task}-${r.cell}-${r.rep}`;
 }
 
 const isVerdictUndecided = (r) => r.verdict === null || r.verdict === undefined || r.verdict === 'PENDING';
 
-// ---------------------------------------------------------------------------
-// THE SINGLE SOURCE OF TRUTH for incomplete data (see the module-header
-// invariant). Every category declares, in one place: (a) how a run in it is
-// detected, (b) which FACET of the run is unresolved and therefore withheld
-// from the stats, and (c) the Data-completeness line + CLI-note label that
-// surface it. classifyRuns() builds the measurement/scored sets by iterating
-// THIS list, and both surfacing surfaces render by iterating THIS list — so
-// adding a category here excludes it and surfaces it in the same motion.
-//
-// `withholds` facets:
-//   'run'     — identity unresolved: the manifest reaches NOTHING (no results
-//               row, no parity check, no token aggregation, no summary).
-//   'verdict' — identity fine, verdict unresolved: the run renders as a
-//               results row (verdict cell = PENDING, which IS the surfacing)
-//               but never reaches buildSummary — which additionally throws if
-//               one gets through (see the tripwire there).
-//   'tokens'  — identity + verdict fine, transcript usage unresolved: the run
-//               renders and scores, but its token/cost cells render UNKNOWN.
-//               Exclusion is structural at the source: aggregate() PARTITIONS
-//               runs into resolved rows | missing, so a run reported
-//               unresolvable cannot also carry a token row.
-//   'absence' — no manifest exists: nothing present to exclude, only surface.
-//
-// Detect-bearing entries ('run'/'verdict') are evaluated by classifyRuns,
-// first match in array order wins; entries without `detect` ('tokens'/
-// 'absence') are injected context — the canonical-matrix diff and
-// aggregate()'s missing list — whose exclusion is a partition at that source.
-//
-// NOT in this registry: an off-matrix, internally-consistent, unmarked
-// manifest ("unexpected"). That is structurally WRONG input (usually a wrong
-// --runs-dir), not incomplete data — it is excluded by REFUSING to render at
-// all (CR1 decision, pinned by test).
 export const INCOMPLETE_DATA_CATEGORIES = [
   {
     key: 'missing',
@@ -160,9 +108,6 @@ export const INCOMPLETE_DATA_CATEGORIES = [
     key: 'invalid',
     note: 'invalid',
     withholds: 'run',
-    // The probe guard keeps the detect predicates mutually exclusive: probe
-    // ids are `<task>-<cell>-probe` by convention, so without it every probe
-    // would read as self-inconsistent.
     detect: (r) => r.probe !== true && !isSelfConsistentRun(r),
     describe: describeInvalidRun,
     items: ({ classified }) => classified.invalid,
@@ -186,18 +131,6 @@ export const INCOMPLETE_DATA_CATEGORIES = [
   },
 ];
 
-// classifyRuns — THE one classification pass (see INCOMPLETE_DATA_CATEGORIES).
-// Returns, alongside the per-category item lists, the two derived run sets
-// every consumer must use:
-//   measurement — identity-established canonical runs: the ONLY input to the
-//                 results table, the prompt-hash parity gate, and token
-//                 aggregation.
-//   scored      — measurement minus verdict-unresolved runs: the ONLY input
-//                 to buildSummary.
-// Neither set is (or may ever again be) computed by a hand-maintained filter
-// at a call site — that parallel-predicate shape is what CR rounds 1–3 each
-// broke on (this function replaces both former `runs.filter(...)` sites and
-// the former validateCanonicalRuns).
 export function classifyRuns(runs) {
   const expected = new Set();
   for (const task of Object.keys(TASK_PROFILE)) {
@@ -238,14 +171,6 @@ export function classifyRuns(runs) {
   return out;
 }
 
-// incompleteItems — one materialization of every category's surfaced items,
-// consumed by BOTH the report's Data-completeness section and the CLI's
-// stderr note, so the two surfaces cannot list different category sets.
-// `unknown` carries the injected-context categories: `missing` (the
-// canonical-matrix diff — an absent manifest cannot reach a stat by
-// construction, so injection cannot violate the invariant) and
-// `unresolvedTokens` (aggregate()'s missing list — the same partition that
-// withheld the token rows).
 function incompleteItems(classified, unknown = {}) {
   const ctx = { classified, unknown };
   const out = {};
@@ -253,17 +178,9 @@ function incompleteItems(classified, unknown = {}) {
   return out;
 }
 
-// buildSummary — per cell: pass rate split by profile (T1 excluded from the
-// `code` bucket and reported separately), nondeterminism (tasks where reps
-// disagreed on verdict), and a harness-error count.
 export function buildSummary(runs) {
   const cells = {};
   for (const r of runs) {
-    // Tripwire (round-guard invariant): an undecided verdict must never be
-    // scored. Through renderReport this cannot happen — buildSummary only
-    // receives classifyRuns().scored — so this throw exists for future
-    // direct callers, keeping a PENDING run from being scored as a fail
-    // (dragging the cell's pass rate) structurally unreachable.
     if (isVerdictUndecided(r)) {
       throw new Error(`buildSummary: undecided verdict for ${r.run_id} reached the summary — score only classifyRuns().scored`);
     }
@@ -333,26 +250,8 @@ function fmtPct(pass, total) {
   return total === 0 ? 'n/a' : `${Math.round((pass / total) * 100)}% (${pass}/${total})`;
 }
 
-// renderReport — pure: takes raw runs + a token-rows map (the CLI wires the
-// filesystem; a test can inject synthetic data for a golden-file comparison)
-// and classifies the runs ITSELF, so no caller can feed it a set that
-// bypasses the exclusions. Throws on structurally WRONG input: a prompt-hash
-// parity violation, or an unexpected (off-matrix, unmarked, self-consistent)
-// manifest.
-//
-// Incomplete data is SURFACED, not fatal: probe/invalid/pending categories
-// are classified from the runs themselves; `unknown` injects the two
-// caller-context categories (`missing` — the canonical-matrix diff — and
-// `unresolvedTokens` — aggregate()'s missing list; see incompleteItems for
-// why injection cannot violate the invariant). They render as a "Data
-// completeness" section plus UNKNOWN token/cost cells. With nothing
-// incomplete the output is byte-identical to the committed golden file.
 export function renderReport({ runs, tokenRowsByRunId = new Map(), unknown = {} }) {
   const classified = classifyRuns(runs);
-  // Structurally WRONG input fails the render (module-header contract). The
-  // CLI gates this earlier with its own exit message; this throw covers
-  // callers of the pure path, which previously rendered an off-matrix
-  // manifest as measurement data.
   if (classified.unexpected.length > 0) {
     throw new Error(`report.mjs: UNKNOWN — unexpected non-canonical run manifest(s): ${classified.unexpected.join(', ')}`);
   }
@@ -396,10 +295,6 @@ export function renderReport({ runs, tokenRowsByRunId = new Map(), unknown = {} 
     lines.push(`- harness-error count: ${s.harnessErrorCount}`, '');
   }
 
-  // Data completeness — rendered by iterating the SAME registry that produced
-  // the exclusions above, so a category surfaced here is excluded from the
-  // stats by construction, never by a parallel hand-kept list. A fully
-  // resolved corpus emits no section at all (golden path).
   const completeness = [];
   for (const cat of INCOMPLETE_DATA_CATEGORIES) {
     if (items[cat.key].length > 0) completeness.push(cat.line(items[cat.key]));
@@ -431,19 +326,11 @@ function main() {
   }
   const runs = listRunManifests(flags['runs-dir']);
   const classified = classifyRuns(runs);
-  // The unexpected-manifest gate stays a HARD failure on purpose: an
-  // off-matrix, internally-consistent manifest that is not a marked probe
-  // usually means a wrong --runs-dir, and rendering past it would silently
-  // compare the wrong corpus. Everything else (missing/pending/invalid/probe/
-  // unresolvable transcripts) is incomplete DATA — surfaced in the report.
   if (classified.unexpected.length > 0) {
     process.stderr.write(`report.mjs: UNKNOWN — unexpected non-canonical run manifest(s): ${classified.unexpected.join(', ')}\n`);
     process.exitCode = 1;
     return;
   }
-  // Token aggregation runs over the SAME measurement set the render uses;
-  // aggregate() partitions it into resolved rows | missing, so a run whose
-  // transcript is unresolvable cannot also contribute a token row.
   const agg = aggregate(classified.measurement, { readTranscript: (p) => readFileSync(p, 'utf8') });
   const tokenRowsByRunId = new Map(agg.rows.map((r) => [r.run_id, r]));
   const unknown = { missing: classified.missing, unresolvedTokens: agg.missing };
@@ -455,8 +342,6 @@ function main() {
     process.exitCode = 1;
     return;
   }
-  // The stderr note iterates the registry too — a new incomplete-data
-  // category appears here without this code changing.
   const items = incompleteItems(classified, unknown);
   if (INCOMPLETE_DATA_CATEGORIES.some((c) => items[c.key].length > 0)) {
     const counts = INCOMPLETE_DATA_CATEGORIES.map((c) => `${c.note}=${items[c.key].length}`).join(' ');
@@ -466,8 +351,6 @@ function main() {
   else process.stdout.write(text);
 }
 
-// Resolved-path comparison, not a filename suffix (codex CR) — `report.mjs` is
-// an especially collision-prone suffix (any `*-report.mjs` would match).
 if (isMain(import.meta.url)) {
   main();
 }

@@ -49,9 +49,6 @@ re_sched='^[0-9*/,-]+( [0-9*/,-]+){4}$'
 re_user='^[a-z_][a-z0-9_-]{0,31}$'
 re_cmd='^/[A-Za-z0-9._/-]{1,250}$'
 
-# One executable, no arguments, that only root can change: the path has no symlink in it (so the cron.d line is
-# exactly what was checked), and the file and every directory above it are root-owned and neither group- nor
-# other-writable, so an approved job cannot be turned into a different one afterwards.
 exec_ok() {
     local p=$1 real d top=${ROOT:-/}
     [ -f "$p" ] && [ -x "$p" ] || return 1

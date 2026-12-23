@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015  # A && B || C is intentional in check()/contains(), as in test-headed-arm.sh
 set -uo pipefail
+export HEADED_ARM_CPUSLICE=off
 
 HERE="$(cd "$(dirname "$0")" && pwd)"; SCRIPT="$HERE/headed-arm.sh"
 REPO_ROOT="$(cd "$HERE/../.." && pwd)"
@@ -84,12 +85,12 @@ out="$(dry "$tmp/plug-ok" "$tmp/doc.md")"; rc=$?
 check "T1 dry run: exit 0" "$rc" "0"
 out_empty="$(HEADED_ARM_LAUNCHER=claude SIGNER_PLUGIN_ROOT="$tmp/plug-ok" HEADED_ARM_REPO="$tmp/repo" HEADED_ARM_LOCK_DIR="$tmp/dlocks" KONSOLE_CMD="$tmp/stubs/konsole" PGREP_CMD="$tmp/stubs/pgrep" \
     bash "$SCRIPT" --dry-run --role signer HIMMEL-sgn-dry "$tmp/doc.md" "$tmp/sig-never" "$PAST" "$tmp/dlog" '' 2>&1)"
-contains "T1 an empty model argument still selects Sonnet" "$out_empty" "claude-sonnet-5-5"
+contains "T1 an empty model argument still selects Sonnet" "$out_empty" "claude-sonnet-5-6"
 contains "T1 argv: the signer profile's --settings" "$out" "signer.json"
 contains "T1 argv: --strict-mcp-config" "$out" "--strict-mcp-config"
 contains "T1 argv: --disallowedTools Edit Agent" "$out" "--disallowedTools Edit Agent"
 contains "T1 argv: --permission-mode auto" "$out" "--permission-mode auto"
-contains "T1 argv: Sonnet by default" "$out" "claude-sonnet-5-5"
+contains "T1 argv: Sonnet by default" "$out" "claude-sonnet-5-6"
 contains "T1 argv: standard context, autocompact 200000" "$out" "--autocompact 200000"
 not_contains "T1 argv: no chief --remote-control" "$out" "--remote-control"
 not_contains "T1 argv: no chief brief appended" "$out" "--append-system-prompt-file"
@@ -264,7 +265,7 @@ for h in release key spec plan spec-return plan-return lock-token; do
     contains "T2 missing sign-$h: names the line" "$out" "sign-$h:"
 done
 
-out="$(DRY_LAUNCHER=/x/claude-codex dry "$tmp/plug-ok" "$tmp/doc.md")"; rc=$?
+out="$(DRY_LAUNCHER=/x/claude-openrouter dry "$tmp/plug-ok" "$tmp/doc.md")"; rc=$?
 check "T2 non-native launcher: exit 2" "$rc" "2"
 contains "T2 non-native launcher: says so" "$out" "native claude"
 

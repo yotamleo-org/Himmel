@@ -17,7 +17,7 @@ set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 LIBF="$SCRIPT_DIR/timeout-bin.sh"
-BASH_BIN="$(command -v bash)"   # absolute: the stub PATHs below hold no bash
+BASH_BIN="$(command -v bash)"
 
 pass=0; fail=0
 ok()  { pass=$((pass+1)); echo "  ok: $1"; }
@@ -26,8 +26,6 @@ eq()  { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (got [$2] want [$3])"; fi
 
 W="$(mktemp -d "${TMPDIR:-/tmp}/test-timeout-bin.XXXXXX")" || exit 1; trap 'rm -rf "$W"' EXIT
 
-# stub_dir <name> [tool ...] — a dir holding symlinks to just <tool>s (found on
-# the REAL path, resolved before PATH is replaced).
 stub_dir() {
     local d="$W/$1" t p; shift
     mkdir -p "$d"
@@ -36,8 +34,6 @@ stub_dir() {
     done
     printf '%s' "$d"
 }
-# fake_gnu <dir> <name> — a stub that claims GNU coreutils on --version and
-# otherwise runs its command (dropping the leading duration).
 fake_gnu() {
     cat > "$1/$2" <<'EOF'
 #!/bin/sh
@@ -48,7 +44,6 @@ EOF
     chmod +x "$1/$2"
 }
 
-# resolve <PATH> — print "<_TIMEOUT_BIN>|<stderr>" from a fresh shell on that PATH.
 resolve() {
     local p="$1" err
     err="$W/err.$$"
@@ -206,13 +201,9 @@ printf '%s\n' \
     'kill -s INT "$tp"' \
     'wait "$tp"; echo "rc=$?"' >"$t7int"
 rm -f "$t7pid"
-# A runner that starts this suite with SIGINT already ignored (the macOS CI shell
-# does) hands it to every descendant, and bash cannot trap or reset an inherited ignore;
-# python3 resets it to the default before the exec so the INT reaches the wrapper.
 t7dfl="$W/sigdfl.py"
 printf '%s\n' 'import os, signal, sys' 'signal.signal(signal.SIGINT, signal.SIG_DFL)' "os.environ['PATH'] = os.environ.pop('T7PATH')" 'os.execvp(sys.argv[1], sys.argv[1:])' >"$t7dfl"
 t7py="$(command -v python3 2>/dev/null)" || t7py=""
-# python3 starts on the caller's PATH (a pyenv shim needs more than the stub dir) and hands bash the restricted one.
 if [ -n "$t7py" ] && "$t7py" -I -c pass >/dev/null 2>&1; then
     got="$(T7PATH="$d7" "$t7py" -I "$t7dfl" "$BASH_BIN" "$t7int" "$PORTF" "$t7pid" "$t7ic" 2>/dev/null)"
 else
@@ -236,7 +227,6 @@ for iv in .5 2s 1m 0; do
     PATH="$d7" "$BASH_BIN" -c '. "$1"; timeout "$2" sh -c "exit 0"' _ "$PORTF" "$iv" >/dev/null 2>&1 || rc=$?
     eq "T7 a valid interval [$iv] runs the command (rc 0)" "$rc" "0"
 done
-# The tool list is the stub bin of scripts/lib/test-prim.sh (plus env for the shebang): no awk.
 d7n="$(stub_dir t7n env bash cat mktemp mv rm sleep sh dirname)"
 for iv in 2 .5 1s 1m 1.5m 0; do
     rc=0
@@ -250,14 +240,12 @@ PATH="$d7n" "$BASH_BIN" -c '. "$1"; timeout 1 sleep 30' _ "$PORTF" >/dev/null 2>
 eq "T7 without awk on PATH a sleeper is killed by the bound (rc 124)" "$rc" "124"
 if [ $((SECONDS - t0)) -lt 10 ]; then ok "T7 without awk on PATH the bound fired in time"; else bad "T7 without awk on PATH the bound took $((SECONDS - t0))s"; fi
 
-# a positive interval too small for microsecond precision must still bound, not turn into 0 (no bound)
 rc=0; t0=$SECONDS
 # shellcheck disable=SC2016 # single quotes intentional: the child shell expands $1
 PATH="$d7n" "$BASH_BIN" -c '. "$1"; timeout 0.0000009d sleep 5' _ "$PORTF" >/dev/null 2>&1 || rc=$?
 eq "T7 a positive interval below one microsecond still bounds (rc 124)" "$rc" "124"
 if [ $((SECONDS - t0)) -lt 4 ]; then ok "T7 the sub-microsecond bound fired in time"; else bad "T7 the sub-microsecond bound took $((SECONDS - t0))s"; fi
 
-# the unit multiplier applies before the precision cut: 0.0000009d is 0.07776s, not the 1us clamp
 eval "$(sed -n '/^_secs() {/,/^}/p' "$SCRIPT_DIR/shims/timeout")"
 eq "T7 _secs keeps a day fraction finer than a microsecond (0.0000009d)" "$(_secs 0.0000009d)" "0.077760"
 eq "T7 _secs 1.5m is 90" "$(_secs 1.5m)" "90"

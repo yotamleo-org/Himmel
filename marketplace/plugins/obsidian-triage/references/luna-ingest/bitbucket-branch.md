@@ -36,9 +36,9 @@ same `safety_flag` propagation.
 and run the **existing Phase 2 + Phase 3 unchanged** — they extract `github.com`
 refs and classify them via `gh api`. github refs in a Bitbucket README are the
 common, supported case. **bitbucket.org refs are NOT followed in MVP**
-(BB→BB ref-following is a v2 follow-up): extract them separately
+(BB→BB ref-following is not built yet): extract them separately
 (`grep -oE 'https://bitbucket\.org/[^ )]+'`) and list them under § Open questions
-as `bitbucket.org refs not followed (MVP — v2 follow-up)`. `--limit`
+as `bitbucket.org refs not followed (MVP — not built yet)`. `--limit`
 applies to the github refs as usual.
 
 **B-repo-3 Trust tier (bitbucket variant).** Bitbucket Cloud exposes **no

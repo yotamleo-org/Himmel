@@ -1,29 +1,7 @@
 #!/usr/bin/env bash
-# scripts/ledger/ceiling-lookup.sh - the open ceilings ledger rows for a change.
-#
-# Usage:
-#   ceiling-lookup.sh [--repo <owner/name>] [--from <n>] --range <base>...<head>
-#   ceiling-lookup.sh [--repo <owner/name>] [--from <n>] -- <file>...
-#   ceiling-lookup.sh [--repo <owner/name>] --ids (--range <base>...<head> | -- <file>... | --all)
-#
-# Prints a `CEILINGS:` header, then one line per open row whose file is among
-# the touched files (run in the reviewed repo's checkout):
-#   CEILINGS: <n> open rows for <k> of <m> touched files (ledger <path>)
-#   <id> <file> [<anchor>] ceiling: ... | trigger: ... | ticket: <key>
-# or `CEILINGS: none for the <m> touched files`, or
-# `CEILINGS: withheld (non-Claude session: <check>)`, or
-# `CEILINGS: not read (<reason>)`. At most 20 row lines, each under 400
-# characters from row <n> on (--from, default 1), then `+<k> more: ... --from <next>`.
-# Exit 0 for rows, none, withheld and a repo with no ledger; exit 1 for any other
-# `not read`, so a caller never takes a failed read for "none". It informs review,
-# never blocks it: every caller reads the header whatever the exit code.
-#
-# Row text shows only in a Claude session (scripts/lib/session-lane.sh
-# session_lane_claude_only), checked before the ledger is read; a Codex build
-# lane gets the --ids lines instead of the withheld line. --ids prints
-# the same header and then `<id>\t<file>\t<anchor>\t<ticket>` lines with no
-# ceiling, trigger or note text, so it skips that gate and lists every open row.
-# Ledger path and row state: ledger-lib.sh.
+# scripts/ledger/ceiling-lookup.sh - the open ceilings ledger rows for a change. Usage: [--repo <owner/name>] [--from <n>, not with --ids] (--range <base>...<head> | -- <file>... | --ids (--range <base>...<head> | -- <file>... | --all)); prints a `CEILINGS:` header, then, in full-text mode, up to 20 row lines (<400 chars each, from row --from) and `+<k> more` (--ids lists every open row). It informs review, never blocks it.
+# Header forms: `<n> open rows for <k> of <m> touched files`, `none for the <m> touched files`, `withheld (non-Claude session: <check>)`, `not read (<reason>)`. Row text shows only in a Claude session (session_lane_claude_only); a verified non-Claude lane (codex, antigravity/agy, copilot, cursor, grok) and --ids get `<id>\t<file>\t<anchor>\t<ticket>` lines with no ceiling text.
+# Exit 0 for rows, none, withheld and a repo with no ledger; exit 1 for any other `not read`, so a caller never takes a failed read for "none". Ledger path and row state: ledger-lib.sh.
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -36,10 +14,9 @@ say() {
     exit 0
 }
 
-codex_build_lane() {
-    [ "$(session_lane_signal)" = "CODEX_THREAD_ID set" ] || return 1
-    _session_lane_walk_chain
-    [ "$SESSION_LANE_AGENT" = codex ]
+non_claude_ids_lane() {
+    declare -F session_lane_ids_fallback_ok >/dev/null 2>&1 || return 1
+    session_lane_ids_fallback_ok
 }
 
 IDS=0 ALL=0 RANGE="" REPO="" HAVE_FILES=0 MODE="" FROM=1
@@ -71,7 +48,7 @@ if [ "$IDS" -eq 0 ]; then
     { [ -r "$HERE/../lib/session-lane.sh" ] && . "$HERE/../lib/session-lane.sh"; } 2>/dev/null \
         || say "withheld (non-Claude session: cannot load session-lane.sh)"
     if ! why=$(session_lane_claude_only); then
-        codex_build_lane || say "withheld (non-Claude session: ${why:-unknown})"
+        non_claude_ids_lane || say "withheld (non-Claude session: ${why:-unknown})"
         IDS=1
     fi
 fi

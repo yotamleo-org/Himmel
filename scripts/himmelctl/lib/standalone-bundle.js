@@ -1,12 +1,4 @@
 'use strict';
-// scripts/himmelctl/lib/standalone-bundle.js: writes the standalone
-// uninstall bundle beside the provenance ledger (3,
-// design -standalone-undo.md §3). himmelctl copies the uninstall
-// closure into ${HIMMEL_PROVENANCE_DIR:-~/.himmel}/uninstall/ wherever it
-// writes the PATH launcher, so the launcher can fall back to it once the
-// clone is gone. BUNDLE_MARKER matches the bash constant in
-// scripts/lib/provenance.sh (S12) byte for byte. This module can't
-// `require` a .sh file, so the string is duplicated, not shared.
 
 const fs = require('fs');
 const path = require('path');
@@ -15,8 +7,6 @@ const provLib = require('./provenance.js');
 
 const BUNDLE_MARKER = 'himmel-standalone-uninstaller/1';
 
-// design §3.2's closure (15 files, ~347 KB) plus provenance-identity.sh
-// (sourced by provenance-read.sh) and the S13 node entry.
 const BUNDLE_FILES_POSIX = [
   'scripts/uninstall.sh',
   'scripts/install/uninstall-manifest.tsv',
@@ -24,14 +14,10 @@ const BUNDLE_FILES_POSIX = [
   'scripts/lib/provenance-identity.sh',
   'scripts/lib/provenance.sh',
   'scripts/lib/canon-path.sh',
-  // uninstall.sh logs each config file it removes through it.
   'scripts/lib/config-audit.sh',
-  // config-audit.sh sources it (the station config dir and the .env path).
   'scripts/lib/load-dotenv.sh',
   'scripts/lib/qmd-bin.sh',
-  // qmd-bin.sh sources it (qmd_cmd runs under qmd_bounded).
   'scripts/lib/qmd-bounded.sh',
-  // qmd-bin.sh sources it (the provider key loader).
   'scripts/lib/qmd-daemon-env.sh',
   'scripts/lib/unwire-statusline.sh',
   'scripts/lib/unwire-himmel-repo.sh',
@@ -44,16 +30,11 @@ const BUNDLE_FILES_POSIX = [
   'scripts/lib/unwire-user-claude-md.sh',
   'scripts/machine-setup/uninstall-plugins.sh',
   'docs/setup/settings-template.json',
-  // uninstall.sh compares an unrecorded block to this template (Q5).
   'docs/setup/user-scope-claude-md-template.md',
   'scripts/himmelctl/standalone.js',
   'scripts/himmelctl/lib/uninstall-wrapper.js',
   'scripts/himmelctl/lib/launcher.js',
   'scripts/himmelctl/lib/helpers.js',
-  // lib/launcher.js `require`s provenance.js unconditionally (for ledgerDir()
-  // et al), not named by design §3.2's node-entry list, but a hard
-  // transitive dependency: without it the bundle's own standalone.js dies on
-  // MODULE_NOT_FOUND the same way bin.js does without the clone.
   'scripts/himmelctl/lib/provenance.js',
   'VERSION',
 ];
@@ -62,11 +43,6 @@ function bundleDir() {
   return path.join(provLib.ledgerDir(), 'uninstall');
 }
 
-// design §3.1's tree mirrors repo-relative paths EXCEPT scripts/himmelctl/,
-// which mounts at the bundle root (so the copied standalone.js sits at
-// <bundle>/standalone.js, matching the launcher's `path.join(bundleDir(),
-// 'standalone.js')`, and its own `require('./lib/...')` calls resolve
-// against <bundle>/lib/ unchanged).
 const HIMMELCTL_PREFIX = 'scripts/himmelctl/';
 function destRel(rel) {
   return rel.startsWith(HIMMELCTL_PREFIX) ? rel.slice(HIMMELCTL_PREFIX.length) : rel;
@@ -85,9 +61,6 @@ function readMarker(dir) {
   }
 }
 
-// Semver compare (a, b are "x.y.z" strings): -1/0/1, matching Array.sort's
-// comparator contract. No pre-release/build-metadata handling. himmel's own
-// VERSION file has never carried either.
 function semverCompare(a, b) {
   const pa = String(a || '0.0.0').split('.').map((n) => parseInt(n, 10) || 0);
   const pb = String(b || '0.0.0').split('.').map((n) => parseInt(n, 10) || 0);
@@ -110,19 +83,8 @@ function gitHead(repoRoot) {
   return (!g.error && g.status === 0) ? g.stdout.trim() : null;
 }
 
-// A marked sibling younger than this is assumed to be a concurrent write
-// still between its bundle.json write and its swap rename, not an orphan
-// from a crash -- sweeping it out from under that write would turn its
-// rename(stage, dir) into an ENOENT. A few seconds covers the swap; minutes
-// covers everything short of a genuinely stuck process, which the NEXT
-// write's sweep will still catch once it ages past this window.
 const STALE_SIBLING_MIN_AGE_MS = 5 * 60 * 1000;
 
-// Best-effort removal of stale staging/backup siblings from a crashed prior
-// write (design §3.3 step 5: "the next write sweeps any it finds that carry
-// our marker"). A .uninstall.tmp-* that never reached the bundle.json write
-// carries no marker and is left alone. It might be a concurrent write in
-// flight, and this function is best-effort by design, never a hard failure.
 function sweepStaleSiblings(parent, ownPid) {
   let entries;
   try {
@@ -150,20 +112,11 @@ function sweepStaleSiblings(parent, ownPid) {
   }
 }
 
-// Copies the uninstall closure into bundleDir(), refreshed on every launcher
-// write (design §3.3). Refuses to clobber anything not ours; refuses to
-// downgrade; stages then atomically swaps; records exactly one `tree` row
-// per call. Best-effort: returns false and WARNs on any failure, never
-// throws. The launcher write must proceed regardless (design §3.3: "never
-// fails install or update").
 function writeStandaloneBundle(repoRoot) {
   const dir = bundleDir();
   const parent = path.dirname(dir);
   const files = BUNDLE_FILES_POSIX;
 
-  // 1. Refuse to touch anything that isn't ours: a symlink, a dir owned by
-  // someone else, or a dir without a matching bundle.json marker. Same rule
-  // as writeMarkedLauncher (lib/launcher.js).
   let st = null;
   try {
     st = fs.lstatSync(dir);
@@ -187,8 +140,6 @@ function writeStandaloneBundle(repoRoot) {
     }
   }
 
-  // 2. Never downgrade (design §6): a higher bundle_format, or an equal
-  // bundle_format with a higher semver VERSION, is left in place.
   const incomingVersion = readVersion(repoRoot);
   const incomingFormat = 1;
   if (oldMeta) {
@@ -203,9 +154,6 @@ function writeStandaloneBundle(repoRoot) {
     }
   }
 
-  // 3. Stage into a sibling tmp dir; 0700/0600 explicit, not left to umask.
-  // A listed file missing from repoRoot aborts the write; a partial bundle
-  // is never installed.
   const stage = path.join(parent, `.uninstall.tmp-${process.pid}`);
   try {
     fs.rmSync(stage, { recursive: true, force: true });
@@ -219,12 +167,11 @@ function writeStandaloneBundle(repoRoot) {
       fs.chmodSync(dest, 0o600);
     }
   } catch (e) {
-    try { fs.rmSync(stage, { recursive: true, force: true }); } catch (_e) { /* best-effort */ }
+    try { fs.rmSync(stage, { recursive: true, force: true }); } catch (_e) { }
     warn(`failed to stage standalone uninstaller bundle (${e.message})`);
     return false;
   }
 
-  // 4. bundle.json written LAST, inside the stage.
   const meta = {
     marker: BUNDLE_MARKER,
     bundle_format: incomingFormat,
@@ -240,12 +187,11 @@ function writeStandaloneBundle(repoRoot) {
     fs.writeFileSync(bundleJsonPath, JSON.stringify(meta, null, 2) + '\n', { mode: 0o600 });
     fs.chmodSync(bundleJsonPath, 0o600);
   } catch (e) {
-    try { fs.rmSync(stage, { recursive: true, force: true }); } catch (_e) { /* best-effort */ }
+    try { fs.rmSync(stage, { recursive: true, force: true }); } catch (_e) { }
     warn(`failed to write bundle.json (${e.message})`);
     return false;
   }
 
-  // 5. Swap: rename(2) won't replace a non-empty dir, hence two renames.
   const oldDirBackup = path.join(parent, `.uninstall.old-${process.pid}`);
   let movedOldAside = false;
   try {
@@ -253,17 +199,14 @@ function writeStandaloneBundle(repoRoot) {
     fs.renameSync(stage, dir);
     if (st) fs.rmSync(oldDirBackup, { recursive: true, force: true });
   } catch (e) {
-    // The stage->dir rename can fail after the old bundle was already moved
-    // aside; restore it so the launcher fallback still has a bundle.
     if (movedOldAside) {
-      try { fs.renameSync(oldDirBackup, dir); } catch (_e) { /* best-effort */ }
+      try { fs.renameSync(oldDirBackup, dir); } catch (_e) { }
     }
     warn(`failed to install standalone uninstaller bundle (${e.message})`);
     return false;
   }
   sweepStaleSiblings(parent, process.pid);
 
-  // 6. Exactly one `tree` row per writing session, never one per file.
   try {
     if (oldMeta) {
       provLib.provRecord(['replace', 'tree', dir, '--pre-text', JSON.stringify(oldMeta),

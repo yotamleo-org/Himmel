@@ -47,8 +47,6 @@ export function registerAttachments(program: Command): void {
       const issue = await request<IssueAttachments>('GET', `/issue/${key}?fields=attachment`);
       const picked = pickAttachments(issue, attachmentId, Boolean(opts.all));
       for (const a of picked) {
-        // basename() the server-supplied filename so a malicious/odd name
-        // (e.g. containing ../) cannot write outside --out.
         const out = join(opts.out, basename(a.filename));
         const n = await downloadTo(`${baseUrl()}/rest/api/3/attachment/content/${a.id}`, out);
         console.log(`${out} (${n}b)`);

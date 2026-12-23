@@ -2,12 +2,13 @@
 // phase row opening to the parts it is made of. A part no record splits says "not countable yet"; it never gets a number.
 import { test, expect, afterEach } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
-import { buildCostModel, buildRouteSection, readCost, readRouteCalls, readCostAsync, readPhaseCostRows, storeScans, type LedgerRow, type PhaseCostRow, type RouteCallRow } from "../cost";
+import { buildCostModel, buildFableByLogin, buildLoginWeeks, buildRouteSection, readCost, readRouteCalls, readCostAsync, readPhaseCostRows, readRouteLedger, readRouteLedgerAsync, readT3Turns, readT3TurnsAsync, ledgerReads, t3Reads, storeScans, type LedgerRow, type PhaseCostRow, type RouteCallRow } from "../cost";
 import { mountCost, renderCost } from "../public/cost.js";
+import { telemetryWorld, type TelemetryWorld } from "./telemetry-fixture";
 
 const cleanups: (() => void)[] = [];
 afterEach(() => { while (cleanups.length) cleanups.pop()!(); });
@@ -18,8 +19,6 @@ const row = (o: Partial<PhaseCostRow> & { phase: string; usd: number | null }): 
   kind: "phase-cost", day: DAY, session: "s", parent: null, lane: "claude", class: "worker", model: "claude-sonnet-5-5",
   phase_rule: "v1", calls: 1, in: 100, out: 10, cache_read: 1000, cc_5m: 0, cc_1h: 0, mark: "derived", ...o,
 });
-// a worker (build, a subagent, boot), a chief with a brief-drafter and a helper, a judge, a review step whose model text carries a
-// ticket key, a tests row with no price, and a row from the day before
 const ROWS: PhaseCostRow[] = [
   row({ session: "w1", phase: "build", usd: 10 }), row({ session: "w1", phase: "agent", class: "subagent", usd: 4 }),
   row({ session: "w1", phase: "boot", usd: 1, model: "claude-opus-5-5" }),
@@ -27,7 +26,7 @@ const ROWS: PhaseCostRow[] = [
   row({ session: "b1", phase: "chief-turns", class: "brief-drafter", usd: 5, mark: "counted" }),
   row({ session: "h1", phase: "chief-turns", class: "subagent", parent: "c1", usd: 3, mark: "counted" }),
   row({ session: "j1", phase: "judge", class: "judge", usd: 6, mark: "counted" }),
-  row({ session: "w1", phase: "review", usd: 4, model: "claude-opus-5-5,HIMMEL-9260-x" }),
+  row({ session: "w1", phase: "review", usd: 4, model: "claude-opus-5-5,ACME-9260-x" }),
   row({ session: "w1", phase: "tests", usd: null, mark: "unpriced", model: "gpt-9-unknown" }),
   row({ session: "w0", phase: "build", usd: 99, day: "2026-11-03" }),
 ];
@@ -51,7 +50,6 @@ test("cost: a phase row opens to its parts; a part no record splits is 'not coun
   ]);
   expect(chief.made).toBe("chief sessions 20.0 · brief drafting 5.0 · chief helpers 3.0");
   expect(buildCostModel(ROWS, DAY).phases.find((p) => p.id === "build")!.parts.map((p) => [p.id, p.usd])).toEqual([["build-edit", 10], ["build-agent", 4], ["build-boot", 1]]);
-  // a phase the records keep as one figure opens to one not-countable-yet row holding the whole phase
   const judge = m.phases.find((p) => p.id === "judge")!;
   expect(judge.parts).toMatchObject([{ id: "judge-pr", usd: 6, share: 100, mark: "nocount" }]);
 });
@@ -101,7 +99,7 @@ test("cost: the rendered table has every phase closed, and an open phase shows i
 test("cost: a click on a phase row opens it, a second click closes it", () => {
   const m = buildCostModel(ROWS, DAY);
   let click: (e: unknown) => void = () => {};
-  const root = { innerHTML: "", addEventListener: (_t: string, f: (e: unknown) => void) => { click = f; } };
+  const root = { innerHTML: "", querySelectorAll: () => [], addEventListener: (_t: string, f: (e: unknown) => void) => { click = f; } };
   mountCost(root, m);
   const on = (id: string) => click({ target: { closest: () => ({ getAttribute: () => id }) } });
   expect(root.innerHTML).not.toContain("brief-drafter subagents");
@@ -109,6 +107,26 @@ test("cost: a click on a phase row opens it, a second click closes it", () => {
   expect(root.innerHTML).toContain("brief-drafter subagents");
   on("chief");
   expect(root.innerHTML).not.toContain("brief-drafter subagents");
+});
+
+test("cost: a bar carries its share as data, and mounting the page gives it that width", () => {
+  const m = buildCostModel(ROWS, DAY);
+  const widths: Record<string, string>[] = [];
+  let bars: { dataset: { w: string }; style: { setProperty: (k: string, v: string) => void } }[] = [];
+  const root = {
+    html: "", addEventListener() {},
+    get innerHTML() { return this.html; },
+    set innerHTML(html: string) {
+      this.html = html;
+      bars = [...html.matchAll(/class="bar" data-w="([^"]+)"/g)].map((x) => ({ dataset: { w: x[1] }, style: { setProperty: (k, v) => widths.push({ [k]: v }) } }));
+    },
+    querySelectorAll: (q: string) => (q === ".bar[data-w]" ? bars : []),
+  };
+  mountCost(root, m);
+  expect(root.innerHTML).not.toContain("style=");
+  expect(bars.length).toBeGreaterThan(0);
+  expect(widths).toEqual(bars.map((b) => ({ width: `${b.dataset.w}%` })));
+  expect(widths).toContainEqual({ width: "100.0%" });
 });
 
 test("cost: a row with a script tag in its model is shown as text", () => {
@@ -131,11 +149,23 @@ test("cost: usage-read hands over the latest row per day, session and phase, and
     row({ session: "w1", phase: "build", usd: 1, calls: 1 }), row({ session: "w1", phase: "build", usd: 3, calls: 2 }),
     row({ session: "w1", phase: "boot", usd: 0, calls: 0 }), row({ session: "w2", phase: "build", usd: 5 }),
   ].map((r) => JSON.stringify(r));
-  lines.splice(1, 0, JSON.stringify({ schema: 1, ticket: "HIMMEL-1", totals: {} })); // a ticket record in the same store
+  lines.splice(1, 0, JSON.stringify({ schema: 1, ticket: "ACME-1", totals: {} }));
   writeFileSync(join(store, "records.jsonl"), lines.join("\n") + "\n");
   const rows = readPhaseCostRows({ HIMMEL_USAGE_STORE: store, PATH: process.env.PATH });
   expect(rows.map((r) => [r.session, r.phase, r.usd])).toEqual([["w1", "build", 3], ["w2", "build", 5]]);
   expect(readPhaseCostRows({ HIMMEL_USAGE_STORE: join(dir, "absent"), PATH: process.env.PATH })).toEqual([]);
+});
+
+test("cost: a usage store that cannot be read is a failure, never an empty list", () => {
+  const dir = mkdtempSync(join(tmpdir(), "cost-unreadable-"));
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  const read = () => readPhaseCostRows({ HIMMEL_USAGE_STORE: dir, PATH: process.env.PATH });
+  const hot = join(dir, "records.jsonl");
+  writeFileSync(hot, JSON.stringify(row({ session: "w1", phase: "build" })) + "\n");
+  writeFileSync(`${hot}.g00000001-00000000-0000-0000-0000-000000000000.jsonl.zst`, "not an archive");
+  expect(read).toThrow("usage store unreadable");
+  rmSync(hot);
+  expect(read).toThrow("usage store unreadable");
 });
 
 test("cost: no store says the usage store has not been built yet and names the command, never 'no data yet'", () => {
@@ -177,7 +207,7 @@ test("cost: usage-read --phase-cost keeps one day with --day, every version with
   expect(usds(["--phase-cost", "--all"])).toEqual([1, 3, 7]);
   expect(usds(["--phase-cost"])).toEqual([7, 3]);
   expect(read("--day", DAY)).toMatchObject({ status: 1, stderr: expect.stringContaining("--day needs --phase-cost") });
-  expect(read("--phase-cost", "--ticket", "HIMMEL-1")).toMatchObject({ status: 1, stderr: expect.stringContaining("does not combine") });
+  expect(read("--phase-cost", "--ticket", "ACME-1")).toMatchObject({ status: 1, stderr: expect.stringContaining("does not combine") });
 });
 
 const BASIS = "Claude transcript usage at list prices; not invoices. Native Codex and other provider stores are not included.";
@@ -234,9 +264,9 @@ test("cost: before the first read lands the page says loading, and after a faile
 });
 
 const T3_DAY = "2026-11-24";
-type T3Turn = { thread: string; driver: string; model?: string; session?: string; at: string; usage?: Record<string, unknown>; live?: Record<string, unknown> };
-function makeT3Home(turns: T3Turn[], titles: Record<string, string>): { home: string; env: Record<string, string | undefined> } {
-  const dir = mkdtempSync(join(tmpdir(), "cost-t3-"));
+type T3Turn = { thread: string; driver: string; model?: unknown; runModel?: unknown; session?: string; native?: string; at: string; usage?: Record<string, unknown>; live?: Record<string, unknown> };
+function makeT3Home(turns: T3Turn[], titles: Record<string, string>, parent = tmpdir()): { home: string; env: Record<string, string | undefined> } {
+  const dir = mkdtempSync(join(parent, "cost-t3-"));
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
   mkdirSync(join(dir, "t3", "userdata"), { recursive: true });
   const db = new Database(join(dir, "t3", "userdata", "statev2.sqlite"));
@@ -248,15 +278,22 @@ function makeT3Home(turns: T3Turn[], titles: Record<string, string>): { home: st
     CREATE TABLE orchestration_v2_projection_provider_threads (provider_thread_id TEXT PRIMARY KEY, thread_id TEXT, owner_node_id TEXT, provider TEXT NOT NULL,
       provider_session_id TEXT, status TEXT NOT NULL, first_run_ordinal INTEGER, last_run_ordinal INTEGER, updated_at TEXT NOT NULL, payload_json TEXT NOT NULL);
     CREATE TABLE orchestration_v2_projection_provider_sessions (provider_session_id TEXT PRIMARY KEY, thread_id TEXT, provider TEXT NOT NULL, status TEXT NOT NULL,
-      model TEXT, updated_at TEXT NOT NULL, payload_json TEXT NOT NULL);`);
+      model TEXT, updated_at TEXT NOT NULL, payload_json TEXT NOT NULL);
+    CREATE TABLE orchestration_v2_projection_run_attempts (attempt_id TEXT PRIMARY KEY, run_id TEXT NOT NULL);
+    CREATE TABLE orchestration_v2_projection_runs (run_id TEXT PRIMARY KEY, payload_json TEXT NOT NULL);`);
   for (const [id, title] of Object.entries(titles))
     db.run("INSERT INTO orchestration_v2_projection_threads VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", [id, "p", title, "x", "r", "i", null, "t", "t", null, null, "{}"]);
   turns.forEach((t, i) => {
     const pt = `pt-${i}`, sess = `ps-${i}`;
     db.run("INSERT INTO orchestration_v2_projection_provider_sessions VALUES (?,?,?,?,?,?,?)", [sess, t.thread, t.driver, "ok", t.session ?? null, "t", "{}"]);
-    db.run("INSERT INTO orchestration_v2_projection_provider_threads VALUES (?,?,?,?,?,?,?,?,?,?)", [pt, t.thread, null, t.driver, sess, "ok", 1, 1, "t", "{}"]);
+    db.run("INSERT INTO orchestration_v2_projection_provider_threads VALUES (?,?,?,?,?,?,?,?,?,?)", [pt, t.thread, null, t.driver, sess, "ok", 1, 1, "t",
+      JSON.stringify(t.native ? { nativeThreadRef: { driver: t.driver, nativeId: t.native } } : {})]);
+    if (t.runModel != null) {
+      db.run("INSERT INTO orchestration_v2_projection_run_attempts VALUES (?,?)", [`attempt-${i}`, `run-${i}`]);
+      db.run("INSERT INTO orchestration_v2_projection_runs VALUES (?,?)", [`run-${i}`, JSON.stringify({ modelSelection: { model: t.runModel } })]);
+    }
     const payload = { id: `turn-${i}`, nativeTurnRef: { driver: t.driver }, ...(t.model ? { model: t.model } : {}), ...(t.usage ? { turnTokenUsage: t.usage } : {}), ...(t.live ? { tokenUsage: t.live } : {}) };
-    db.run("INSERT INTO orchestration_v2_projection_provider_turns VALUES (?,?,?,?,?,?,?,?,?,?)", [`turn-${i}`, t.thread, pt, "n", null, i, "completed", t.at, t.at, JSON.stringify(payload)]);
+    db.run("INSERT INTO orchestration_v2_projection_provider_turns VALUES (?,?,?,?,?,?,?,?,?,?)", [`turn-${i}`, t.thread, pt, "n", t.runModel != null ? `attempt-${i}` : null, i, "completed", t.at, t.at, JSON.stringify(payload)]);
   });
   db.close();
   const usage = join(dir, "usage");
@@ -269,16 +306,92 @@ const use = (inputTokens: number, cachedInputTokens: number, cacheCreationTokens
   ({ usageScope: "main_agent", usageStatus: "complete", inputTokens, cachedInputTokens, cacheCreationTokens, outputTokens, reasoningTokens: 0, hasSubagents: false });
 const UNAVAILABLE = { usageScope: "main_agent", usageStatus: "unavailable", hasSubagents: false };
 const T3_TURNS: T3Turn[] = [
-  { thread: "th-claude", driver: "claudeAgent", model: "claude-opus-5-5", at: `${T3_DAY}T10:00:00.000Z`, usage: use(1_000_000, 800_000, 100_000, 10_000), live: { promptCacheTtlMs: 3_600_000 } },
-  { thread: "th-claude", driver: "claudeAgent", model: "claude-opus-5-5", at: `${T3_DAY}T11:00:00.000Z`, usage: use(200_000, 100_000, 50_000, 5_000) },
+  { thread: "th-claude", driver: "claudeAgent", native: "p1", model: "claude-opus-5-5", at: `${T3_DAY}T10:00:00.000Z`, usage: use(1_000_000, 800_000, 100_000, 10_000), live: { promptCacheTtlMs: 3_600_000 } },
+  { thread: "th-claude", driver: "claudeAgent", native: "p1", model: "claude-opus-5-5", at: `${T3_DAY}T11:00:00.000Z`, usage: use(200_000, 100_000, 50_000, 5_000) },
   { thread: "th-codex", driver: "codex", session: "gpt-6.1-sol", at: `${T3_DAY}T12:00:00.000Z`, usage: use(500_000, 400_000, 0, 20_000) },
   { thread: "th-agy", driver: "antigravity", at: `${T3_DAY}T13:00:00.000Z`, usage: use(1_000_000, 900_000, 0, 10_000) },
   { thread: "th-cursor", driver: "cursor", at: `${T3_DAY}T14:00:00.000Z`, usage: use(200_000, 100_000, 0, 2_000) },
   { thread: "th-grok", driver: "grok", at: `${T3_DAY}T15:00:00.000Z`, usage: UNAVAILABLE },
   { thread: "th-acp", driver: "acpRegistry", at: `${T3_DAY}T16:00:00.000Z`, usage: UNAVAILABLE },
-  { thread: "th-claude", driver: "claudeAgent", model: "claude-opus-5-5", at: "2026-11-23T10:00:00.000Z", usage: use(100_000, 0, 0, 1_000) },
+  { thread: "th-claude", driver: "claudeAgent", native: "p1", model: "claude-opus-5-5", at: "2026-11-23T10:00:00.000Z", usage: use(100_000, 0, 0, 1_000) },
 ];
-const T3_TITLES = { "th-claude": "Build HIMMEL-123 the thing", "th-codex": "Codex thread", "th-agy": "Antigravity thread", "th-cursor": "Grok Build thread", "th-grok": "Grok thread", "th-acp": "ACP thread" };
+const T3_TITLES = { "th-claude": "Build ACME-123 the thing", "th-codex": "Codex thread", "th-agy": "Antigravity thread", "th-cursor": "Grok Build thread", "th-grok": "Grok thread", "th-acp": "ACP thread" };
+
+test("cost: bundled models are split by model and billing plan without losing the provider total", () => {
+  const usage = use(100_000, 0, 0, 10_000);
+  const { env } = makeT3Home([
+    { thread: "mixed", driver: "antigravity", runModel: "claude-opus-5-5", session: "gemini-4-neon", at: T3_DAY, usage },
+    { thread: "mixed", driver: "antigravity", model: "gemini-4-neon", runModel: "claude-opus-5-5", at: T3_DAY, usage },
+    { thread: "mixed", driver: "antigravity", runModel: "gemini-4-neon", at: T3_DAY, usage: { ...usage, models: ["gpt-6.1-sol"] } },
+    { thread: "native", driver: "claudeAgent", model: "claude-opus-5-5", at: T3_DAY, usage },
+  ], { mixed: "Mixed", native: "Native" });
+  const m = readCost(env, T3_DAY);
+  const t3 = m.t3!;
+  expect(t3.models).toMatchObject([
+    { name: "Claude Opus 5.5 · Antigravity", turns: 1, in: 100_000, usd: 0.6 },
+    { name: "Claude Opus 5.5 · Claude", turns: 1, in: 100_000, usd: 0.6 },
+    { name: "Gemini 4 Neon · Antigravity", turns: 1, in: 100_000, usd: 0.45 },
+    { name: "GPT 6.1 Sol · Antigravity", turns: 1, in: 100_000, usd: 0.3 },
+  ]);
+  expect(t3.providers.find((p) => p.id === "antigravity")).toMatchObject({ turns: 3, in: 300_000, usd: 1.35 });
+  expect(t3.providers.find((p) => p.id === "claudeAgent")).toMatchObject({ turns: 1, usd: 0.6 });
+  expect(t3.threads.find((t) => t.id === "mixed")?.note).toContain("Claude Opus 5.5 · Antigravity");
+  expect(t3.usd).toBe(1.95);
+  expect(renderCost(m, { open: [] })).toContain("<td>Claude Opus 5.5 · Antigravity</td>");
+});
+
+test("cost: usage rolls up by vendor across plans, so Claude on Antigravity is Claude usage billed to Antigravity", () => {
+  const usage = use(100_000, 0, 0, 10_000);
+  const { env } = makeT3Home([
+    { thread: "agy", driver: "antigravity", model: "claude-opus-5-5", at: T3_DAY, usage },
+    { thread: "agy", driver: "antigravity", model: "gemini-4-neon", at: T3_DAY, usage },
+    { thread: "native", driver: "claudeAgent", model: "claude-opus-5-5", at: T3_DAY, usage },
+    { thread: "gpt", driver: "codex", model: "gpt-6.1-sol", at: T3_DAY, usage },
+  ], { agy: "Agy", native: "Native", gpt: "Gpt" });
+  const m = readCost(env, T3_DAY);
+  const t3 = m.t3!;
+  expect(t3.vendors.map((v) => [v.name, v.turns, v.usd])).toEqual([["Claude", 2, 1.2], ["Gemini", 1, 0.45], ["GPT", 1, 0.3]]);
+  expect(t3.vendors[0].note).toContain("Antigravity");
+  expect(t3.vendors[0].note).toContain("Claude");
+  expect(t3.providers.find((p) => p.id === "antigravity")).toMatchObject({ turns: 2, usd: 1.05 });
+  expect(t3.providers.find((p) => p.id === "claudeAgent")).toMatchObject({ turns: 1, usd: 0.6 });
+  const html = renderCost(m, { open: [] });
+  expect(html).toContain('aria-label="T3 Code usage by vendor"');
+  expect(html).toContain("<td>Claude</td>");
+});
+
+test("cost: a model with no known vendor or no model rolls up as unknown vendor, never into another vendor", () => {
+  const { env } = makeT3Home([
+    { thread: "a", driver: "antigravity", at: T3_DAY, usage: use(100_000, 0, 0, 10_000) },
+    { thread: "b", driver: "acpRegistry", model: "auto", at: T3_DAY, usage: UNAVAILABLE },
+  ], { a: "A", b: "B" });
+  expect(readCost(env, T3_DAY).t3!.vendors.map((v) => [v.name, v.turns])).toEqual([["unknown vendor", 2]]);
+});
+
+test("cost: a multi-model turn keeps its tokens but is not priced at one model's rate", () => {
+  const { env } = makeT3Home([
+    { thread: "mixed", driver: "antigravity", model: "claude-opus-5-5", runModel: "claude-opus-5-5", at: T3_DAY,
+      usage: { ...use(100_000, 0, 0, 10_000), models: ["claude-opus-5-5", "gemini-4-neon"] } },
+  ], { mixed: "Mixed" });
+  const t3 = readCost(env, T3_DAY).t3!;
+  expect(t3.providers[0]).toMatchObject({ usd: null, in: 100_000, out: 10_000, mark: "unpriced" });
+  expect(t3.models[0]).toMatchObject({ name: "unknown model · Antigravity", usd: null, turns: 1 });
+});
+
+test("cost: empty usage and run model fields fall through to the valid legacy session model", () => {
+  const { env } = makeT3Home([
+    { thread: "legacy", driver: "codex", session: "gpt-6.1-sol", runModel: "", at: T3_DAY, usage: { ...use(100_000, 0, 0, 10_000), models: [""] } },
+  ], { legacy: "Legacy" });
+  expect(readCost(env, T3_DAY).t3!.models[0]).toMatchObject({ name: "GPT 6.1 Sol · Codex", usd: 0.3, mark: "counted" });
+});
+
+test("cost: non-string model fields fall through to the valid legacy session model", () => {
+  const { env } = makeT3Home([
+    { thread: "legacy", driver: "codex", model: 17, runModel: { invalid: true }, session: "gpt-6.1-sol", at: T3_DAY,
+      usage: { ...use(100_000, 0, 0, 10_000), models: [42] } },
+  ], { legacy: "Legacy" });
+  expect(readCost(env, T3_DAY).t3!.models[0]).toMatchObject({ name: "GPT 6.1 Sol · Codex", usd: 0.3, mark: "counted" });
+});
 
 test("cost: T3 Code rows list usage, tokens and cost per provider for the day, from T3's own store, and name every provider T3 reports", () => {
   const { env } = makeT3Home(T3_TURNS, T3_TITLES);
@@ -354,7 +467,7 @@ test("cost: a provider that reports no usage shows no token numbers, not measure
 test("cost: a Claude session in both the phase table and T3's store has its dollars in the phase table only, and T3 shows its tokens", () => {
   const { env } = makeT3Home(T3_TURNS, T3_TITLES);
   const store = env.HIMMEL_USAGE_STORE!;
-  writeFileSync(join(store, "records.jsonl"), JSON.stringify(row({ session: "1eecca75", phase: "build", usd: 5.5, day: T3_DAY, mark: "counted" })) + "\n");
+  writeFileSync(join(store, "records.jsonl"), JSON.stringify(row({ session: "p1", phase: "build", usd: 5.5, day: T3_DAY, mark: "counted" })) + "\n");
   const m = readCost(env, T3_DAY);
   const claude = m.t3!.providers.find((p) => p.id === "claudeAgent")!;
   expect(m.usd).toBe(5.5);
@@ -364,6 +477,48 @@ test("cost: a Claude session in both the phase table and T3's store has its doll
   const html = renderCost(m, { open: [] });
   expect(html.match(/<tr><td>Claude<\/td>.*?<\/tr>/)![0]).toContain("in the phase table");
   expect(html).toContain("$5.5");
+});
+
+test("cost: T3 Claude turns are matched to the phase table by session, so a session the table lacks is priced on the T3 card and a session in both shows tokens only", () => {
+  const turns: T3Turn[] = [
+    { thread: "th-in", driver: "claudeAgent", native: "sess-in-phase", model: "claude-opus-5-5", at: `${T3_DAY}T10:00:00.000Z`, usage: use(1_000_000, 800_000, 100_000, 10_000) },
+    { thread: "th-out", driver: "claudeAgent", native: "sess-not-in-phase", model: "claude-opus-5-5", at: `${T3_DAY}T11:00:00.000Z`, usage: use(200_000, 100_000, 50_000, 5_000) },
+  ];
+  const { env } = makeT3Home(turns, { "th-in": "In the phase table", "th-out": "Missing from the phase table" });
+  writeFileSync(join(env.HIMMEL_USAGE_STORE!, "records.jsonl"), JSON.stringify(row({ session: "sess-in-phase", phase: "build", usd: 5.5, day: T3_DAY, mark: "counted" })) + "\n");
+  const m = readCost(env, T3_DAY);
+  const byName = (n: string) => m.t3!.threads.find((t) => t.name === n)!;
+  expect(byName("In the phase table")).toMatchObject({ usd: null, mark: "inphase", in: 100_000, out: 10_000 });
+  expect(byName("Missing from the phase table")).toMatchObject({ mark: "counted", turns: 1 });
+  expect(byName("Missing from the phase table").usd).toBeGreaterThan(0);
+  expect(m.t3!.usd).toBe(byName("Missing from the phase table").usd);
+  expect(m.t3!.mark).toBe("counted");
+  expect(m.t3!.providers.find((p) => p.id === "claudeAgent")).toMatchObject({ mark: "counted", turns: 2 });
+});
+
+test("cost: a session whose phase rows all carry no dollars is priced on the T3 card, and one with any priced row is not", () => {
+  const turns: T3Turn[] = [
+    { thread: "th-null", driver: "claudeAgent", native: "sess-null-usd", model: "claude-opus-5-5", at: `${T3_DAY}T10:00:00.000Z`, usage: use(200_000, 100_000, 50_000, 5_000) },
+    { thread: "th-part", driver: "claudeAgent", native: "sess-part-usd", model: "claude-opus-5-5", at: `${T3_DAY}T11:00:00.000Z`, usage: use(200_000, 100_000, 50_000, 5_000) },
+  ];
+  const { env } = makeT3Home(turns, { "th-null": "Phase has no dollars", "th-part": "Phase has some dollars" });
+  const rows = [
+    row({ session: "sess-null-usd", phase: "build", usd: null, day: T3_DAY, mark: "unpriced" }),
+    row({ session: "sess-part-usd", phase: "build", usd: null, day: T3_DAY, mark: "unpriced" }),
+    row({ session: "sess-part-usd", phase: "tests", usd: 2, day: T3_DAY, mark: "counted" }),
+  ];
+  writeFileSync(join(env.HIMMEL_USAGE_STORE!, "records.jsonl"), rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
+  const t3 = readCost(env, T3_DAY).t3!;
+  const byName = (n: string) => t3.threads.find((t) => t.name === n)!;
+  expect(byName("Phase has no dollars")).toMatchObject({ mark: "counted", turns: 1 });
+  expect(byName("Phase has no dollars").usd).toBeGreaterThan(0);
+  expect(byName("Phase has some dollars")).toMatchObject({ usd: null, mark: "inphase" });
+  expect(t3.usd).toBe(byName("Phase has no dollars").usd);
+});
+
+test("cost: the in-phase-table mark has its own pill style", () => {
+  const css = readFileSync(join(import.meta.dir, "..", "public", "app.css"), "utf8");
+  expect(css).toMatch(/\.tbl\.ph \.mk\.inphase\{[^}]*border:[^}]*\}/);
 });
 
 test("cost: with no phase table behind it, T3's Claude turns are priced on the T3 card, never dropped from both", () => {
@@ -476,6 +631,63 @@ test("cost route: launches older than the ledger are baseline and show the pin a
   expect(buildRouteSection(runs, [], old).lines[0]).toMatchObject({ id: "baseline:brief-drafter", baseline: true });
 });
 
+test("cost route: a baseline line shows the pin beside a call that named its own model", () => {
+  const old = "2026-11-03";
+  const run = (o: Partial<RouteCallRow>) => call({ day: old, agent_type: "brief-drafter", ask_source: "call", route_id: "none", rule: undefined, asked_model: "opus", asked_effort: undefined, effective_model: "claude-opus-5-5", effective_effort: "high", drift: "none", pin_tier: "sonnet", pin_drift: "over", ...o });
+  const s = buildRouteSection([run({ tool_use_id: "t1" })], LEDGER, old);
+  expect(s.lines[0]).toMatchObject({ baseline: true, asked: "opus/- (pin sonnet)", effective: "claude-opus-5-5/high", pinDrift: 1 });
+  expect(buildRouteSection([run({ tool_use_id: "t2", day: DAY })], LEDGER, DAY).lines[0]).toMatchObject({ baseline: false, asked: "opus/-" });
+});
+
+test("cost route pin drift: the pin drift is counted apart from the call drift, and a row with no pin counts as neither", () => {
+  const old = "2026-11-03";
+  const run = (agent: string, o: Partial<RouteCallRow>) => call({ day: old, tool_use_id: `toolu_${agent}`, agent_type: agent, ask_source: "call", route_id: "none", rule: undefined, ...o });
+  const s = buildRouteSection([
+    run("differ", { asked_model: "opus", effective_model: "claude-opus-5-5", drift: "none", pin_tier: "sonnet", pin_drift: "over" }),
+    run("both", { asked_model: "sonnet", effective_model: "claude-opus-5-5", drift: "model", pin_tier: "sonnet", pin_drift: "over" }),
+    run("neither", { asked_model: "sonnet", effective_model: "claude-sonnet-5-5", drift: "none", pin_tier: "sonnet", pin_drift: "none" }),
+    run("under", { asked_model: "sonnet", effective_model: "claude-sonnet-5-5", drift: "none", pin_tier: "opus", pin_drift: "under" }),
+    run("nopin", { asked_model: "opus", effective_model: "claude-opus-5-5", drift: "none", pin_drift: null }),
+    run("unjoined", { asked_model: "opus", effective_model: "unknown", effective_effort: "unknown", drift: "unknown", pin_tier: "sonnet", pin_drift: null }),
+    run("oldrow", { asked_model: "opus", effective_model: "claude-opus-5-5", drift: "none" }),
+  ], LEDGER, old);
+  const by = (id: string) => s.lines.find((l) => l.id === `baseline:${id}`)!;
+  expect(by("differ")).toMatchObject({ drift: 0, callDrift: 0, pinDrift: 1, pinned: 1 });
+  expect(by("both")).toMatchObject({ drift: 1, callDrift: 1, pinDrift: 1, pinned: 1 });
+  expect(by("neither")).toMatchObject({ drift: 0, callDrift: 0, pinDrift: 0, pinned: 1 });
+  expect(by("under")).toMatchObject({ pinDrift: 1, pinned: 1 });
+  expect(by("nopin")).toMatchObject({ pinDrift: 0, pinned: 0, pinUnknown: 0 });
+  expect(by("unjoined")).toMatchObject({ pinDrift: 0, pinned: 0, pinUnknown: 1 });
+  expect(by("oldrow")).toMatchObject({ pinDrift: 0, pinned: 0 });
+  expect(s).toMatchObject({ drift: 1, callDrift: 1, pinDrift: 3 });
+});
+
+test("cost route: Opus T3 threads are counted per stated kind and per launching session, and a T3 launch with no route is counted (N4)", () => {
+  const t3 = (o: Partial<LedgerRow>): LedgerRow => lrow({
+    event: "t3-launch", route_id: undefined, rule: undefined, session: "chief-a", outcome: "allowed", asked: { kind: "design", model: "claude-opus-5-5", effort: "high" }, ...o,
+  });
+  const ledger = [
+    ...LEDGER, t3({}), t3({}), t3({ session: "chief-b" }), t3({ asked: { kind: "audit", model: "claude-opus-5-5" } }),
+    t3({ asked: { kind: "build", model: "claude-sonnet-5-5" } }), t3({ outcome: "refused" }),
+    t3({ outcome: "bypass", asked: { kind: "build", model: "claude-opus-5-5" } }), t3({ outcome: "unchecked", asked: { model: "opus" } }),
+    t3({ time: "2026-10-01T10:00:00.000Z" }),
+  ];
+  const s = buildRouteSection([call({})], ledger, DAY);
+  expect(s.t3Opus).toEqual([
+    { kind: "design", session: "chief-a", threads: 2 },
+    { kind: "audit", session: "chief-a", threads: 1 },
+    { kind: "build", session: "chief-a", threads: 1 },
+    { kind: "design", session: "chief-b", threads: 1 },
+    { kind: "none", session: "chief-a", threads: 1 },
+  ]);
+  expect(s.t3NoRoute).toBe(2);
+  expect(buildRouteSection([call({})], LEDGER, DAY)).toMatchObject({ t3Opus: [], t3NoRoute: 0 });
+  const html = renderCost({ ...buildCostModel([], DAY), route: s } as never, { open: [] });
+  expect(html).toContain("Opus T3 threads");
+  expect(html).toMatch(/<td>design<\/td><td>chief-a<\/td><td class="n">2<\/td>/);
+  expect(html).toContain("2 T3 launches with no route");
+});
+
 test("cost route: a day with no route rows is nodata", () => {
   expect(buildRouteSection([call({})], LEDGER, "2026-10-01")).toMatchObject({ state: "nodata", lines: [], launches: 0 });
 });
@@ -535,9 +747,9 @@ function seedStore(rows: object[]) {
   return { store, env: { HIMMEL_USAGE_STORE: store, PATH: process.env.PATH, HOME: join(dir, "h") } };
 }
 
-test("the cost page shows one unranked claudex launch", () => {
+test("the cost page shows one unranked codex launch", () => {
   const launch = call({
-    session: "claudex-fixture", call: "session", tool_use_id: "",
+    session: "codex-fixture", call: "session", tool_use_id: "",
     asked_model: "gpt-6.2-sol", effective_model: "gpt-6.2-sol",
     asked_effort: "medium", effective_effort: "unknown", drift: "unknown",
   });
@@ -568,7 +780,7 @@ test("cost once: the model is the one the usage-read rows build, and the async r
   const { env } = seedStore([...ROWS, row({ session: "w1", phase: "build", usd: 12 })]);
   const viaReader = buildCostModel(readPhaseCostRows(env));
   const m = readCost(env);
-  expect({ ...m, t3: undefined, route: undefined }).toEqual({ ...viaReader, t3: undefined, route: undefined });
+  expect({ ...m, t3: undefined, route: undefined, fable: undefined }).toEqual({ ...viaReader, t3: undefined, route: undefined, fable: undefined });
   expect(await readCostAsync(env)).toEqual(m);
 });
 
@@ -591,4 +803,284 @@ test.skipIf(!process.env.CI)("cost once: a 50 MiB fixture store is read once, th
   console.log(`cost once timing: first ${first.toFixed(0)} ms, second ${second.toFixed(0)} ms on ${(big.length / 1048576).toFixed(0)} MiB`);
   expect(first).toBeLessThan(15_000);
   expect(second).toBeLessThan(250);
+});
+
+test("cost async: the route ledger is read off the event loop, once per change", async () => {
+  const { store, env } = seedStore([row({ session: "w1", phase: "build", usd: 1 })]);
+  writeFileSync(join(store, "route-ledger.jsonl"), [lrow({ route_id: "a" }), lrow({ route_id: "b" })].map((r) => JSON.stringify(r)).join("\n") + "\n");
+  const before = ledgerReads();
+  const first = await readRouteLedgerAsync(env);
+  expect(first).toEqual(readRouteLedger(env));
+  expect(first).toHaveLength(2);
+  expect(await readRouteLedgerAsync(env)).toEqual(first);
+  expect(ledgerReads() - before).toBe(1);
+  appendFileSync(join(store, "route-ledger.jsonl"), JSON.stringify(lrow({ route_id: "c" })) + "\n");
+  expect(await readRouteLedgerAsync(env)).toHaveLength(3);
+  expect(ledgerReads() - before).toBe(2);
+});
+
+test.skipIf(process.getuid?.() === 0)("cost async: a ledger that could not be read is read again once it can, never kept as empty", async () => {
+  const { store, env } = seedStore([row({ session: "w1", phase: "build", usd: 1 })]);
+  const file = join(store, "route-ledger.jsonl");
+  writeFileSync(file, JSON.stringify(lrow({ route_id: "a" })) + "\n");
+  chmodSync(file, 0o000);
+  const blocked = await readRouteLedgerAsync(env);
+  chmodSync(file, 0o644);
+  expect(await readRouteLedgerAsync(env)).toHaveLength(1);
+  expect(blocked).toEqual([]);
+});
+
+test("cost async: a missing ledger is no rows", async () => {
+  const { env } = seedStore([row({ session: "w1", phase: "build", usd: 1 })]);
+  expect(await readRouteLedgerAsync(env)).toEqual([]);
+});
+
+test("cost async: T3 turns are read off the event loop, once per change, and match the sync read", async () => {
+  const { env, home } = makeT3Home(T3_TURNS, T3_TITLES);
+  const before = t3Reads();
+  const first = await readT3TurnsAsync(env);
+  expect(first).toEqual(readT3Turns(env));
+  expect(first!.length).toBeGreaterThan(0);
+  expect(await readT3TurnsAsync(env)).toEqual(first);
+  expect(t3Reads() - before).toBe(1);
+  const when = new Date(Date.now() + 5000);
+  utimesSync(join(home, "userdata", "statev2.sqlite"), when, when);
+  expect(await readT3TurnsAsync(env)).toEqual(first);
+  expect(t3Reads() - before).toBe(2);
+});
+
+test("cost async: no T3 database is null and an unreadable one is null", async () => {
+  const { env, home } = makeT3Home([], {});
+  expect(await readT3TurnsAsync({ ...env, T3CODE_HOME: join(home, "nowhere") })).toBeNull();
+  writeFileSync(join(home, "userdata", "statev2.sqlite"), "not a database");
+  expect(await readT3TurnsAsync(env)).toBeNull();
+});
+
+test("cost async: the async read answers the same as the sync read with a T3 database", async () => {
+  const { env } = makeT3Home(T3_TURNS, T3_TITLES);
+  expect(await readCostAsync(env, T3_DAY)).toEqual(readCost(env, T3_DAY));
+});
+
+const worlds: TelemetryWorld[] = [];
+afterEach(() => { for (const w of worlds.splice(0)) w.cleanup(); });
+function costWorld(mode: "telemetry" | "" = "telemetry") {
+  const w = telemetryWorld(mode);
+  worlds.push(w);
+  w.writeUsage([...ROWS, row({ session: "w1", phase: "build", usd: 12 }), { ...ROWS[0], calls: 0, session: "closed" }]);
+  return w;
+}
+const pageOf = (m: any) => ({ state: m.state, day: m.day, days: m.days, usd: m.usd, mark: m.mark, calls: m.calls, models: m.models, phases: m.phases });
+
+test("I4/I5/I10 telemetry mode: the Cost page model from the store equals the ledger read and is the same after the ledger is gone", async () => {
+  const w = costWorld();
+  w.ingestLedgers();
+  const expected = pageOf(readCost(w.legacy(), DAY));
+  expect(expected.state).toBe("ok");
+  const scans = storeScans(), turns = t3Reads(), ledger = ledgerReads();
+  expect(pageOf(await readCostAsync(w.env, DAY))).toEqual(expected);
+  rmSync(w.files.usage);
+  rmSync(w.files.usage + ".manifest.json", { force: true });
+  expect(pageOf(await readCostAsync(w.env, DAY))).toEqual(expected);
+  expect(storeScans()).toBe(scans);
+  expect(t3Reads()).toBe(turns);
+  expect(ledgerReads()).toBe(ledger);
+});
+
+test("I10 telemetry mode: the sections the store does not carry yet say so, and no T3 database is opened for them", async () => {
+  const w = costWorld();
+  const { home } = makeT3Home(T3_TURNS, T3_TITLES, w.root);
+  w.env.T3CODE_HOME = home;
+  w.ingestLedgers();
+  const turns = t3Reads();
+  const m = await readCostAsync(w.env, DAY);
+  expect(m.state).toBe("ok");
+  expect(m.t3).toMatchObject({ state: "nostore", providers: [], reason: expect.stringContaining("telemetry store") });
+  expect(m.route).toMatchObject({ state: "nostore", lines: [], reason: expect.stringContaining("telemetry store") });
+  expect(t3Reads()).toBe(turns);
+});
+
+test("I4/I10 telemetry mode: a missing store is no store, says the telemetry store is missing, creates nothing and reads no ledger", async () => {
+  const w = costWorld();
+  const scans = storeScans();
+  const m = await readCostAsync(w.env, DAY);
+  expect(m).toMatchObject({ state: "nostore", usd: null, phases: [], telemetry: { state: "missing" } });
+  expect(m.coverageNote).toContain("missing");
+  expect(w.storeCreated()).toBe(false);
+  expect(storeScans()).toBe(scans);
+  expect(readCost(w.legacy(), DAY).state).toBe("ok");
+});
+
+test("I10 telemetry mode: the page names a missing store and every section the store does not carry", async () => {
+  const w = costWorld();
+  const missing = renderCost(await readCostAsync(w.env, DAY), { open: [] });
+  expect(missing).toContain("Telemetry store is missing");
+  expect(missing).not.toContain("usage-compute.sh");
+  w.ingestLedgers();
+  const page = renderCost(await readCostAsync(w.env, DAY), { open: [] });
+  expect(page).toContain("T3 turn usage is not in the telemetry store yet");
+  expect(page).toContain("Route calls and the route ledger are not in the telemetry store yet");
+  expect(renderCost(readCost(w.legacy(), DAY), { open: [] })).not.toContain("telemetry store");
+});
+
+test("I10 telemetry mode: a stale store keeps its rows and says how old it is; an incomplete one withholds them", async () => {
+  const w = costWorld();
+  w.ingestLedgers();
+  const stale = await readCostAsync(w.env, DAY, { now: Date.now() + 3 * 3600_000 });
+  expect(stale).toMatchObject({ state: "ok", usd: readCost(w.legacy(), DAY).usd, telemetry: { state: "stale" } });
+  expect(stale.coverageNote).toContain("stale");
+  expect(renderCost(stale, { open: [] })).toContain("stale");
+  w.amend("UPDATE jsonl_ingest_cursors SET complete=0");
+  const incomplete = await readCostAsync(w.env, DAY);
+  expect(incomplete).toMatchObject({ state: "nostore", phases: [], telemetry: { state: "incomplete" } });
+  expect(incomplete.coverageNote).toContain("incomplete");
+});
+
+const LA = "aaaaaaaaaaaaaaaa", LB = "bbbbbbbbbbbbbbbb";
+const FABLE = "claude-fable-5-2";
+const vrow = (ts: string, account: string, fable_used: string, reset: string) => ({ ts, account, fable_used, seven_day_reset: reset });
+const VERDICT = [
+  vrow("2026-11-04T08:00:00Z", LA, "20", "2026-11-08T00:00:00Z"), vrow("2026-11-07T20:00:00Z", LA, "40", "2026-11-08T00:00:00Z"),
+  vrow("2026-11-08T01:00:00Z", LA, "3", "2026-11-15T00:00:00Z"), vrow("2026-11-04T14:00:00Z", LB, "10", "2026-11-10T00:00:00Z"),
+];
+const noRoutes = { calls: [], ledger: [] };
+const rcall = (o: Partial<RouteCallRow> & { session: string; route_id: string }): RouteCallRow => ({
+  kind: "route-call", day: DAY, tool_use_id: "", call: "session", ask_source: "ledger", effective_model: FABLE, effective_effort: "high", drift: "none", ...o,
+});
+
+test("fable by login: two logins switched mid-day render one row per login and week", () => {
+  const rows = [row({ session: "w1", phase: "build", usd: 4, calls: 2, model: FABLE, account: LA }), row({ session: "w1", phase: "build", usd: 6, calls: 3, model: FABLE, account: LB })];
+  const s = buildFableByLogin(rows, VERDICT, noRoutes, null);
+  expect(s.rows.map((r) => [r.account, r.week, r.fable_usd, r.fable_calls])).toEqual([[LB, "2026-11-10T00:00:00Z", 6, 3], [LA, "2026-11-08T00:00:00Z", 4, 2]]);
+});
+
+test("fable by login: a row mixing Fable and Opus is shown apart and not priced as Fable", () => {
+  const rows = [row({ session: "w1", phase: "build", usd: 4, model: FABLE, account: LA }), row({ session: "w1", phase: "review", usd: 9, calls: 5, model: `${FABLE},claude-opus-5-5`, account: LA })];
+  const [r] = buildFableByLogin(rows, VERDICT, noRoutes, null).rows;
+  expect([r.fable_usd, r.mixed_usd, r.mixed_calls]).toEqual([4, 9, 5]);
+});
+
+test("fable by login: a worker run and a helper run are each counted in exactly one of the spare, routed and unrouted counts", () => {
+  const rows = [
+    row({ session: "w1", phase: "build", usd: 3, model: FABLE, account: LA }), row({ session: "agent-h1", parent: "w1", phase: "agent", class: "subagent", usd: 2, model: FABLE, account: LA }),
+    row({ session: "w3", phase: "build", usd: 1, model: FABLE, account: LA }),
+  ];
+  const routes = {
+    calls: [rcall({ session: "w1", route_id: "r1" }), rcall({ session: "w1", route_id: "r2", call: "helper", tool_use_id: "t1" }), rcall({ session: "w3", route_id: "none" })],
+    ledger: [{ event: "ask", route_id: "r1", rule: "W5", spare: { account: LA } }, { event: "ask", route_id: "r2", rule: "H1" }] as LedgerRow[],
+  };
+  const s = buildFableByLogin(rows, VERDICT, routes, null);
+  const sum = (k: "spare_runs" | "routed_runs" | "unrouted_runs") => s.rows.reduce((a, r) => a + r[k], 0);
+  expect([sum("spare_runs"), sum("routed_runs"), sum("unrouted_runs")]).toEqual([1, 1, 1]);
+});
+
+test("fable by login: the allowance used at the reset is the last ledger reading before the login's reset", () => {
+  const rows = [row({ session: "w1", phase: "build", usd: 4, model: FABLE, account: LA })];
+  const [r] = buildFableByLogin(rows, VERDICT, noRoutes, null).rows;
+  expect([r.week, r.used_at_reset, r.window]).toEqual(["2026-11-08T00:00:00Z", 40, "fable"]);
+});
+
+test("fable by login: a day that starts at the login's reset belongs to the next week, and a reset eight days out is not this day's week", () => {
+  const verdict = [vrow("2026-11-04T08:00:00Z", LA, "20", "2026-11-08T00:00:00Z"), vrow("2026-11-08T01:00:00Z", LA, "3", "2026-11-15T00:00:00Z")];
+  const rows = [row({ session: "w1", phase: "build", usd: 1, model: FABLE, account: LA, day: "2026-11-07" }), row({ session: "w1", phase: "build", usd: 2, model: FABLE, account: LA, day: "2026-11-08" }), row({ session: "w1", phase: "build", usd: 4, model: FABLE, account: LA, day: "2026-10-31" })];
+  expect(buildFableByLogin(rows, verdict, noRoutes, null).rows.map((r) => [r.week, r.fable_usd])).toEqual([["2026-11-15T00:00:00Z", 2], ["2026-11-08T00:00:00Z", 1], [null, 4]]);
+});
+
+test("fable by login: a worker run takes its own calls' login, not its helper's, and dollars are rounded once", () => {
+  const rows = [
+    row({ session: "w1", phase: "build", usd: 0.01004, model: FABLE, account: LA, calls: 5 }), row({ session: "agent-h1", parent: "w1", phase: "agent", class: "subagent", usd: 0.01004, model: FABLE, account: LA, calls: 1 }),
+    row({ session: "agent-h2", parent: "w1", phase: "agent", class: "subagent", usd: 1, model: FABLE, account: LB, calls: 9 }),
+  ];
+  const s = buildFableByLogin(rows, VERDICT, { calls: [rcall({ session: "w1", route_id: "none" })], ledger: [] }, null);
+  expect(s.rows.find((r) => r.account === LA)?.unrouted_runs).toBe(1);
+  expect(s.rows.find((r) => r.account === LB)?.unrouted_runs).toBe(0);
+  expect(s.rows.find((r) => r.account === LA)?.fable_usd).toBe(0.0201);
+});
+
+test("fable by login: launches routed on the reading and their Fable spend count only runs whose route id names a spare row", () => {
+  const rows = [row({ session: "w1", phase: "build", usd: 3, model: FABLE, account: LA }), row({ session: "w2", phase: "build", usd: 5, model: FABLE, account: LA }), row({ session: "w3", phase: "build", usd: 7, model: "claude-opus-5-5", account: LA })];
+  const routes = {
+    calls: [rcall({ session: "w1", route_id: "r1" }), rcall({ session: "w2", route_id: "r2" })],
+    ledger: [{ event: "ask", route_id: "r1", rule: "W5", spare: { account: LA } }, { event: "ask", route_id: "r2", rule: "W5" }] as LedgerRow[],
+  };
+  const [r] = buildFableByLogin(rows, VERDICT, routes, { value: "yes", account: LA, left: "30.0" }).rows;
+  expect([r.fable_usd, r.spare_usd, r.spare_runs, r.routed_runs, r.reading?.value]).toEqual([8, 3, 1, 1, "yes"]);
+});
+
+const NOW_S = Date.parse("2026-12-18T12:00:00Z") / 1000;
+const iso = (h: number) => new Date((NOW_S + h * 3600) * 1000).toISOString().replace(".000Z", "Z");
+const wrow = (ts: string, account: string, weekly: string, resetIn: number, fable?: string) =>
+  ({ ts, account, seven_day: weekly, seven_day_reset: iso(resetIn), ...(fable === undefined ? {} : { fable_used: fable, fable_reset: iso(resetIn) }) });
+
+test("login weeks: each login's latest reading with a future reset gives one row, sorted by reset", () => {
+  const verdict = [wrow(iso(-30), LA, "50", 52, "10"), wrow(iso(-2), LA, "60", 52, "20"), wrow(iso(-1), LB, "80", 3, "40")];
+  expect(buildLoginWeeks(verdict, NOW_S).map((x) => [x.account, x.weekly_used, x.fable_used, x.reset_at, x.fable_reset_at, x.seen_at])).toEqual([
+    [LB, 80, 40, iso(3), iso(3), iso(-1)], [LA, 60, 20, iso(52), iso(52), iso(-2)],
+  ]);
+});
+
+test("login weeks: a login whose last reset is past, or whose account is `?` or `unknown`, is left out", () => {
+  const verdict = [wrow(iso(-5), LA, "50", -1, "10"), wrow(iso(-5), "?", "50", 5, "10"), wrow(iso(-5), "unknown", "50", 5, "10"), wrow(iso(-5), LB, "50", 5, "10")];
+  expect(buildLoginWeeks(verdict, NOW_S).map((x) => x.account)).toEqual([LB]);
+});
+
+test("login weeks: a row with no `fable_used` shows Fable as null, not 0", () => {
+  const [x] = buildLoginWeeks([wrow(iso(-1), LA, "50", 5)], NOW_S);
+  expect([x.fable_used, x.fable_reset_at, x.weekly_used]).toEqual([null, null, 50]);
+});
+
+const nowIso = (h: number) => new Date(Date.now() + h * 3600_000).toISOString();
+const loginsModel = (fable: unknown) => ({ ...buildCostModel(ROWS, DAY), fable });
+const fableOf = (logins: unknown[], state = "nodata") => ({ state, reading: null, rows: [], basis: "b", logins });
+
+test("cost page: the Fable card lists each current login with Fable used, weekly used and `resets in Nh`", () => {
+  const html = renderCost(loginsModel(fableOf([
+    { account: LA, reset_at: nowIso(3), weekly_used: 61, fable_used: 17, fable_reset_at: nowIso(3), seen_at: nowIso(-2) },
+    { account: LB, reset_at: nowIso(52), weekly_used: 88, fable_used: 46, fable_reset_at: nowIso(52), seen_at: nowIso(-1) },
+  ])), { open: [] });
+  expect(html).toContain("Fable by login");
+  for (const s of ["aaaaaaaa", "bbbbbbbb", "resets in 3h", "resets in 52h", "61%", "17%", "88%", "46%", "2h ago"]) expect(html).toContain(s);
+  expect(html).not.toContain(LA);
+});
+
+test("cost page: a nostore or empty Fable section renders no card and no error", () => {
+  for (const fable of [fableOf([], "nostore"), fableOf([]), undefined])
+    expect(renderCost(loginsModel(fable), { open: [] })).not.toMatch(/Fable by login|undefined|NaN/);
+});
+
+function costEnv(verdict: unknown[]) {
+  const dir = mkdtempSync(join(tmpdir(), "cost-logins-"));
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  const store = join(dir, "usage");
+  mkdirSync(store);
+  writeFileSync(join(store, "records.jsonl"), ROWS.map((r) => JSON.stringify(r)).join("\n") + "\n");
+  writeFileSync(join(dir, "verdict.jsonl"), verdict.map((r) => JSON.stringify(r)).join("\n") + "\n");
+  return { dir, env: { HIMMEL_USAGE_STORE: store, CADENCE_USAGE_LEDGER: join(dir, "verdict.jsonl"), PATH: process.env.PATH ?? "" } };
+}
+const liveVerdict = () => [{ ts: nowIso(-1), account: LA, seven_day: "40", seven_day_reset: nowIso(30), fable_used: "5", fable_reset: nowIso(30) }];
+
+test("cost model: readCost never runs the usage preflight", () => {
+  const { dir, env } = costEnv(liveVerdict());
+  const bin = join(dir, "bin"), marker = join(dir, "spawned"), cache = join(dir, "cache.json");
+  mkdirSync(bin);
+  for (const n of ["bash", "sh", "node", "bun"]) { writeFileSync(join(bin, n), `#!/bin/sh\necho ${n} >> ${marker}\n`); chmodSync(join(bin, n), 0o755); }
+  writeFileSync(cache, "{}");
+  const m = readCost({ ...env, PATH: bin, CADENCE_USAGE_CACHE: cache }, DAY);
+  expect(m.fable!.logins.length).toBe(1);
+  expect(existsSync(marker)).toBe(false);
+  expect(readFileSync(cache, "utf8")).toBe("{}");
+});
+
+test("cost model: `fable.logins` is an array on every path", async () => {
+  const { env } = costEnv(liveVerdict());
+  const sync = readCost(env, DAY), viaAsync = await readCostAsync(env, DAY);
+  expect(sync.fable!.logins.map((x) => x.account)).toEqual([LA]);
+  expect(viaAsync.fable!.logins).toEqual(sync.fable!.logins);
+  const bare = mkdtempSync(join(tmpdir(), "cost-nostore-logins-"));
+  cleanups.push(() => rmSync(bare, { recursive: true, force: true }));
+  expect(readCost({ HIMMEL_USAGE_STORE: join(bare, "absent"), PATH: process.env.PATH }).fable!.logins).toEqual([]);
+  const w = costWorld();
+  w.ingestLedgers();
+  const tel = await readCostAsync(w.env, DAY);
+  expect(tel.telemetry).toBeDefined();
+  expect(tel.fable!.logins).toEqual([]);
 });

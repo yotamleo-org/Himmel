@@ -88,11 +88,6 @@ case "$CONCLUSION" in
     exit 0 ;;
 esac
 
-# A red manual dispatch on a non-default branch is a proof run for a branch that
-# is about to merge and vanish: no later green run of that branch ever closes the
-# issue, so it is not opened (chief-kit ready-check already gates a
-# PR on its own dispatch runs). A green one still falls through and closes any
-# issue left for the branch.
 if [ "$red" -eq 1 ] && [ "$EVENT" = "workflow_dispatch" ]; then
   if ! default_branch="$(gh api "repos/$REPO" --jq .default_branch)"; then
     echo "workflow-red-issue: could not read the default branch of $REPO (gh api failed)" >&2
@@ -104,16 +99,10 @@ if [ "$red" -eq 1 ] && [ "$EVENT" = "workflow_dispatch" ]; then
   fi
 fi
 
-# wf:<slug> -- lowercase, runs of non-alphanumerics become one dash.
 SLUG="$(printf '%s' "$WF" | tr '[:upper:]' '[:lower:]' | sed -e 's/[^a-z0-9][^a-z0-9]*/-/g' -e 's/^-//' -e 's/-$//')"
 WFLABEL="wf:$SLUG"
 MARK="<!-- ci-red-branch: $BRANCH -->"
 
-# --- the issues for (workflow, branch), open AND closed; a failed lookup is never "no issue" ---
-# All pages of the label-filtered issue list (state=all keeps the closed ones, so
-# a closed issue's last run id is a watermark). The branch marker is matched as
-# data (grep -Fx over each decoded body), never interpolated into a jq filter: a
-# git ref may carry a double quote.
 if ! gh api --paginate "repos/$REPO/issues?state=all&per_page=100&labels=$LABEL,$WFLABEL" \
     --jq '.[] | "\(.number)\t\(.state)\t\(.body // "" | @base64)"' > "$TMP/issues" 2>/dev/null; then
   echo "workflow-red-issue: could not query existing issues (gh lookup failed) -- not creating/closing, to avoid a duplicate or a blind close." >&2
@@ -127,13 +116,11 @@ while IFS="$tab" read -r cand state b64; do
     exit 1
   fi
   grep -Fxq -- "$MARK" <<< "$cbody" || continue
-  # the newest run any issue of this branch has seen: open (the live issue) or closed (the watermark)
   r="$(printf '%s\n' "$cbody" | sed -n 's/^<!-- ci-red-run: \([0-9][0-9]*\) -->[[:space:]]*$/\1/p' | sort -n | tail -n 1)"
   [ -n "$r" ] && [ "$r" -gt "$seen_run" ] && seen_run="$r"
   if [ "$state" = "open" ] && [ -z "$num" ]; then num="$cand"; body="$cbody"; fi
 done < "$TMP/issues"
 
-# Ordering guard: an older run must not overwrite, reopen or close a newer verdict.
 if [ "$seen_run" -gt "$RUN_ID" ]; then
   echo "workflow-red-issue: this branch's issue was last written by run $seen_run, newer than $RUN_ID -- ignoring this older run."
   exit 0
@@ -141,7 +128,6 @@ fi
 
 now() { date -u +'%Y-%m-%d %H:%M UTC' 2>/dev/null || echo "unknown-time"; }
 
-# --- red: open or refresh ---------------------------------------------------
 if [ "$red" -eq 1 ]; then
   if ! gh api "repos/$REPO/actions/runs/$RUN_ID/jobs?per_page=100" --paginate \
       --jq '.jobs[] | "\(.conclusion // "none")\t\(.name)\t\(.id)"' > "$TMP/jobs"; then
@@ -193,15 +179,12 @@ if [ "$red" -eq 1 ]; then
   exit 0
 fi
 
-# --- green: close the open issue ----------------------------------------------
 if [ -z "$num" ]; then
   echo "workflow-red-issue: $WF is green on $BRANCH and has no open $LABEL issue -- nothing to do."
   exit 0
 fi
 echo "workflow-red-issue: $WF is green on $BRANCH (run $RUN_ID) -- closing #$num"
 mut=0
-# Stamp this run into the body first: the closed issue is the watermark that keeps
-# an older red run, finishing late, from opening a stale issue.
 { printf '%s\n' "$body"; echo "<!-- ci-red-run: $RUN_ID -->"; } > "$TMP/closed.md"
 if ! gh issue edit "$num" --body-file "$TMP/closed.md"; then
   echo "workflow-red-issue: could not stamp run $RUN_ID into #$num -- leaving it open; retries on the next run." >&2

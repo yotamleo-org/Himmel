@@ -13,14 +13,10 @@ import { writeFileSync, unlinkSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stubKeyring } from "../config-ui/tests/keyring-stub";
-// The Alibaba key bootstrap has no bun runner of its own: CI runs `bun test scripts/telegram`, so
-// importing its suite here is what runs it on every PR.
 import "../alibaba/create-monitoring-key.test.ts";
 
 const NOW_MS = Date.parse("2026-07-04T12:00:00Z");
 
-// Realistic Prometheus model_usage instant-query: qwen3-coder-plus total_tokens
-// across two apikey_id series (sums to 600000) + qwen-plus (250000).
 const REAL_PROM = JSON.stringify({
   status: "success",
   data: {
@@ -33,7 +29,6 @@ const REAL_PROM = JSON.stringify({
   },
 });
 
-// Full env with the 3 Alibaba vars (FAKE creds). Tests spread overrides over it.
 const BASE_ENV: Record<string, string | undefined> = {
   ALIBABA_QUOTA_PROM_URL: "https://prom.example/api/v1/query",
   ALIBABA_QUOTA_AK: "test-ak",
@@ -45,19 +40,18 @@ test("MIN_PROBE_GAP_S is 60", () => {
 });
 
 test("markerPath: default alongside the ledger; HIMMEL_ALIBABA_PROBE_MARKER override wins", () => {
-  // node:path.join is platform-native (backslashes on Windows); normalize for assertion.
   const norm = (p: string): string => p.replace(/\\/g, "/");
   expect(norm(markerPath({ HOME: "/tmp/fake-home" }))).toBe("/tmp/fake-home/.himmel/alibaba-probe-lastrun");
   const override = markerPath({ HOME: "/tmp/fake-home", HIMMEL_ALIBABA_PROBE_MARKER: "/tmp/marker" });
-  expect(override).toBe("/tmp/marker");   // override returned verbatim (no join)
+  expect(override).toBe("/tmp/marker");
 });
 
 test("shouldProbe: null -> true; within gap -> false; >= gap -> true", () => {
   expect(shouldProbe(null, NOW_MS)).toBe(true);
-  expect(shouldProbe(NOW_MS - 5_000, NOW_MS)).toBe(false);              // 5s ago
-  expect(shouldProbe(NOW_MS - (MIN_PROBE_GAP_S * 1000), NOW_MS)).toBe(true);   // exactly 60s
-  expect(shouldProbe(NOW_MS - (MIN_PROBE_GAP_S * 1000 + 1), NOW_MS)).toBe(true); // >60s
-  expect(shouldProbe(NOW_MS - 59_000, NOW_MS)).toBe(false);            // 59s ago
+  expect(shouldProbe(NOW_MS - 5_000, NOW_MS)).toBe(false);
+  expect(shouldProbe(NOW_MS - (MIN_PROBE_GAP_S * 1000), NOW_MS)).toBe(true);
+  expect(shouldProbe(NOW_MS - (MIN_PROBE_GAP_S * 1000 + 1), NOW_MS)).toBe(true);
+  expect(shouldProbe(NOW_MS - 59_000, NOW_MS)).toBe(false);
 });
 
 test("basicAuthHeader: 'Basic <base64(AK:SK)>' — decodes back to the pair (FAKE creds)", () => {
@@ -79,7 +73,6 @@ test("buildPromQueryUrl: appends /api/v1/query to a workspace BASE url (the stor
 });
 
 test("parseDotenv: reads KEY=VAL; strips one surrounding quote pair; skips blanks/comments", () => {
-  // parseDotenv reads a real file path; write a tiny fixture to a temp file.
   const tmp = `${import.meta.dir}/.alibaba-probe-fixture.env`;
   writeFileSync(tmp, [
     '# comment',
@@ -99,17 +92,16 @@ test("parseDotenv: reads KEY=VAL; strips one surrounding quote pair; skips blank
     expect(out.ALIBABA_QUOTA_PROM_URL).toBe("https://prom.example/api");
     expect(out.TEST_ANTHROPIC_API_KEY).toBeUndefined();
     expect(out.UNRELATED_API_KEY).toBeUndefined();
-    expect(out.ALIBABA_QUOTA_GRANTS).toBe("{}"); // consumer-keys-still-load
-    expect(out.BLANK).toBeUndefined();          // blank value dropped
-    expect(out.NOTHING_HERE).toBeUndefined();   // no `=` -> not a var line
+    expect(out.ALIBABA_QUOTA_GRANTS).toBe("{}");
+    expect(out.BLANK).toBeUndefined();
+    expect(out.NOTHING_HERE).toBeUndefined();
   } finally { unlinkSync(tmp); }
 });
 
-// ── runProbe (all side effects injected) ─────────────────────────────────────
 test("runProbe skip-noenv: any missing var -> skip-noenv, silent, no fetch/append/marker", async () => {
   let fetched = 0, appended = 0, committed = 0, logged = 0;
   const outcome = await runProbe({
-    env: { ...BASE_ENV, ALIBABA_QUOTA_SK: undefined },   // SK missing
+    env: { ...BASE_ENV, ALIBABA_QUOTA_SK: undefined },
     nowMs: NOW_MS, markerMs: null,
     fetchJson: async () => { fetched++; return { status: "ok", body: REAL_PROM }; },
     append: () => { appended++; },
@@ -124,7 +116,7 @@ test("runProbe skip-fresh: within the gap -> skip-fresh, silent, no fetch/append
   let fetched = 0, appended = 0, committed = 0, logged = 0;
   const outcome = await runProbe({
     env: BASE_ENV,
-    nowMs: NOW_MS, markerMs: NOW_MS - 5_000,   // 5s ago, too fresh
+    nowMs: NOW_MS, markerMs: NOW_MS - 5_000,
     fetchJson: async () => { fetched++; return { status: "ok", body: REAL_PROM }; },
     append: () => { appended++; },
     commitMarker: () => { committed++; },
@@ -149,7 +141,6 @@ test("runProbe skip-429: HTTP 429 -> backoff; marker committed; NO append; one s
 });
 
 test("runProbe skip-error: transport error / non-2xx -> skip-error; marker committed; one stderr line", async () => {
-  // (a) explicit error result (non-2xx mapped by the transport)
   let appended = 0, committed = 0, logged = 0;
   let o1 = await runProbe({
     env: BASE_ENV, nowMs: NOW_MS, markerMs: null,
@@ -159,7 +150,6 @@ test("runProbe skip-error: transport error / non-2xx -> skip-error; marker commi
     log: () => { logged++; },
   });
   expect(o1).toBe("skip-error");
-  // (b) thrown fetch -> same skip-error path
   let o2 = await runProbe({
     env: BASE_ENV, nowMs: NOW_MS, markerMs: null,
     fetchJson: async () => { throw new Error("ENETUNREACH"); },
@@ -168,7 +158,7 @@ test("runProbe skip-error: transport error / non-2xx -> skip-error; marker commi
     log: () => { logged++; },
   });
   expect(o2).toBe("skip-error");
-  expect([appended, committed, logged]).toEqual([0, 2, 2]);   // marker+log each attempt; never appended
+  expect([appended, committed, logged]).toEqual([0, 2, 2]);
 });
 
 test("runProbe appended (ok): default grants applied -> derived used_pct; marker committed; no stderr", async () => {
@@ -183,26 +173,26 @@ test("runProbe appended (ok): default grants applied -> derived used_pct; marker
   });
   expect(outcome).toBe("appended");
   expect(committed).toBe(1);
-  expect(logged).toBe(0);                          // success is silent
-  expect(rows.length).toBe(2);                     // qwen3-coder-plus + qwen-plus
+  expect(logged).toBe(0);
+  expect(rows.length).toBe(2);
   const coder = rows.find((r) => r.tier === "qwen3-coder-plus")!;
-  expect(coder.used_pct).toBe(60);                 // round(100*600000/1_000_000) via free-tier default
+  expect(coder.used_pct).toBe(60);
   expect(coder.source).toBe("alibaba-prometheus");
 });
 
 test("runProbe appended (ok): ALIBABA_QUOTA_GRANTS override flows through resolveGrants", async () => {
   const rows: QuotaGaugeRecord[] = [];
   const outcome = await runProbe({
-    env: { ...BASE_ENV, ALIBABA_QUOTA_GRANTS: '{"qwen-plus": 500000}' }, // qwen-plus overridden to 500k
+    env: { ...BASE_ENV, ALIBABA_QUOTA_GRANTS: '{"qwen-plus": 500000}' },
     nowMs: NOW_MS, markerMs: null,
     fetchJson: async () => ({ status: "ok", body: REAL_PROM }),
     append: (r) => rows.push(r),
   });
   expect(outcome).toBe("appended");
   const plus = rows.find((r) => r.tier === "qwen-plus")!;
-  expect(plus.used_pct).toBe(50);                  // round(100*250000/500000), override beat the 1M default
+  expect(plus.used_pct).toBe(50);
   const coder = rows.find((r) => r.tier === "qwen3-coder-plus")!;
-  expect(coder.used_pct).toBe(60);                 // default still applies to the non-overridden model
+  expect(coder.used_pct).toBe(60);
 });
 
 test("runProbe appended (ok, garbled body): ONE invisible row + one stderr line", async () => {
@@ -221,21 +211,6 @@ test("runProbe appended (ok, garbled body): ONE invisible row + one stderr line"
   expect(logged).toBe(1);
 });
 
-// ProbeOutcome/FetchResult union-pin tests deleted: neither
-// called runProbe or any product code, both built handwritten literals and
-// asserted properties of those same literals, giving zero runtime coverage.
-// Verified vacuous: renaming "skip-429" to "skip-ratelimited" in the
-// ProbeOutcome union and its return site (a real behavior-breaking change)
-// failed the real "runProbe skip-429" test above but left both deleted
-// literal-pin tests green. Stronger owner-boundary proof already exists at
-// real call sites in this file: every ProbeOutcome member is asserted via an
-// actual runProbe() call: skip-noenv (line 97), skip-fresh (111),
-// skip-429 (125), skip-error (139), appended (162), and every FetchResult
-// shape (ok/rate_limited/error) is exercised the same way via fetchJson
-// returns in those same tests.
-
-// Rows S0-R1 and S0-R2 of the secrets-resolver slice: the real scripts/lib/himmel-secrets over a stub keyring.
-// Dummy values only; the station keyring and the real .env are never reached.
 describe("loadAlibabaEnv looks in the keyring before .env", () => {
   const TOUCHED = ["PATH", "KSTUB_STORE", "KSTUB_LOCKED", "DBUS_SESSION_BUS_ADDRESS",
     "ALIBABA_QUOTA_AK", "ALIBABA_QUOTA_SK", "HIMMEL_SECRETS_KEYRING", "CREDENTIALS_DIRECTORY"];
@@ -249,7 +224,6 @@ describe("loadAlibabaEnv looks in the keyring before .env", () => {
     stub = stubKeyring(dir);
     Object.assign(process.env, stub.env, { KSTUB_LOCKED: "false" });
     for (const k of ["ALIBABA_QUOTA_AK", "ALIBABA_QUOTA_SK", "HIMMEL_SECRETS_KEYRING", "CREDENTIALS_DIRECTORY"]) delete process.env[k];
-    // Suite guard: secret-tool and busctl must resolve to the stub, or the run aborts.
     for (const tool of ["secret-tool", "busctl"]) {
       const where = Bun.which(tool, { PATH: process.env.PATH }) ?? "";
       if (!where.startsWith(join(dir, "kbin"))) throw new Error(`${tool} resolves to ${where}, not the stub dir`);

@@ -1,0 +1,2218 @@
+{
+  "version": 1,
+  "synced_at": "2026-12-14",
+  "cli_version": "1.2.2",
+  "plugin": "higgsfield-prompting@himmel",
+  "plugin_version": "0.1.1",
+  "source_guides": {
+    "general": "https://higgsfield.ai/creator-hub/help-center/getting-started/how-do-i-write-a-good-prompt",
+    "blog": "https://higgsfield.ai/blog"
+  },
+  "tracked_types": [
+    "image",
+    "video"
+  ],
+  "ignored_job_types": [
+    "3d_jutsu_angles",
+    "autosprite",
+    "bytedance_image_upscale",
+    "flux_2_pro_outpaint",
+    "gpt_image_2_6_flare",
+    "grok_image",
+    "ideogram_4_6_precise_edit",
+    "image_auto",
+    "image_background_remover",
+    "kling_image_4_0",
+    "kling_omni_image",
+    "minimax_h3_image",
+    "nano_banana_2_ai_stylist",
+    "nano_banana_2_relight",
+    "nano_banana_2_skin_enhancer",
+    "nano_banana_2_shots",
+    "outpaint",
+    "realtor_studio_render_still",
+    "realtor_studio_still",
+    "realtor_studio_still_5_5",
+    "topaz_image",
+    "topaz_image_generative",
+    "z_image",
+    "ad_multiplier",
+    "ad_multiplier_v2",
+    "bytedance_video_upscale",
+    "depth_anything_video",
+    "flux_3_video_edit",
+    "fps_boost",
+    "gemini_omni",
+    "gemini_omni_flash_1_1",
+    "gemini_omni_flash_1_2",
+    "hf_mult_motion_control",
+    "hf_mult_replace_object",
+    "hf_mult_motion_control_flash",
+    "hf_mult_replace_object_flash",
+    "happy_horse_video",
+    "intone",
+    "kling2_6",
+    "kling_video_edit",
+    "realtor_studio_video",
+    "realtor_studio_video_lite",
+    "sam_3_video",
+    "topaz_video",
+    "topaz_hyperion_2_5",
+    "video_background_remover",
+    "video_deflicker",
+    "video_upscale"
+  ],
+  "models": [
+    {
+      "job_type": "seedance_2_0",
+      "display_name": "Seedance 2.0",
+      "type": "video",
+      "family": "seedance",
+      "guide_ref": "references/seedance.md",
+      "default_credits": 22.5,
+      "levels": {
+        "aspect_ratio": {
+          "default": "16:9",
+          "enum": [
+            "auto",
+            "16:9",
+            "9:16",
+            "4:3",
+            "3:4",
+            "1:1",
+            "21:9"
+          ]
+        },
+        "bitrate_mode": {
+          "default": "standard",
+          "enum": [
+            "standard",
+            "high"
+          ]
+        },
+        "duration": {
+          "default": 5
+        },
+        "generate_audio": {
+          "default": true
+        },
+        "genre": {
+          "default": "auto",
+          "enum": [
+            "auto",
+            "action",
+            "horror",
+            "comedy",
+            "noir",
+            "drama",
+            "epic"
+          ]
+        },
+        "mode": {
+          "default": "std",
+          "enum": [
+            "std",
+            "fast"
+          ]
+        },
+        "resolution": {
+          "default": "720p",
+          "enum": [
+            "480p",
+            "720p",
+            "1080p",
+            "4k"
+          ]
+        }
+      }
+    },
+    {
+      "job_type": "seedance_2_0_mini",
+      "display_name": "Seedance 2.0 Mini",
+      "type": "video",
+      "family": "seedance",
+      "guide_ref": "references/seedance.md",
+      "default_credits": 5,
+      "levels": {
+        "aspect_ratio": {
+          "default": "16:9",
+          "enum": [
+            "auto",
+            "16:9",
+            "9:16",
+            "4:3",
+            "3:4",
+            "1:1",
+            "21:9"
+          ]
+        },
+        "bitrate_mode": {
+          "default": "standard",
+          "enum": [
+            "standard",
+            "high"
+          ]
+        },
+        "duration": {
+          "default": 5
+        },
+        "generate_audio": {
+          "default": true
+        },
+        "genre": {
+          "default": "auto",
+          "enum": [
+            "auto",
+            "action",
+            "horror",
+            "comedy",
+            "noir",
+            "drama",
+            "epic"
+          ]
+        },
+        "resolution": {
+          "default": "720p",
+          "enum": [
+            "480p",
+            "720p"
+          ]
+        }
+      }
+    },
+    {
+      "job_type": "seedance_2_5",
+      "display_name": "Seedance 2.5",
+      "type": "video",
+      "family": "seedance",
+      "guide_ref": "references/seedance.md",
+      "default_credits": 35,
+      "levels": {
+        "aspect_ratio": {
+          "default": "16:9",
+          "enum": [
+            "auto",
+            "21:9",
+            "16:9",
+            "4:3",
+            "1:1",
+            "3:4",
+            "9:16"
+          ]
+        },
+        "bitrate_mode": {
+          "default": "standard",
+          "enum": [
+            "standard",
+            "high"
+          ]
+        },
+        "draft": {
+          "default": false
+        },
+        "duration": {
+          "default": 5
+        },
+        "extension_mode": {
+          "enum": [
+            "backward",
+            "forward"
+          ]
+        },
+        "generate_audio": {
+          "default": true
+        },
+        "mode": {
+          "default": "t2v",
+          "enum": [
+            "t2v",
+            "omni_reference",
+            "video_edit",
+            "video_extension"
+          ]
+        },
+        "resolution": {
+          "default": "720p",
+          "enum": [
+            "480p",
+            "720p",
+            "1080p",
+            "4k"
+          ]
+        }
+      }
+    },
+    {
+      "job_type": "kling3_0",
+      "display_name": "Kling v3.0",
+      "type": "video",
+      "family": "kling",
+      "guide_ref": "references/kling.md",
+      "default_credits": 10,
+      "levels": {
+        "aspect_ratio": {
+          "default": "16:9",
+          "enum": [
+            "16:9",
+            "9:16",
+            "1:1"
+          ]
+        },
+        "duration": {
+          "default": 5
+        },
+        "mode": {
+          "default": "std",
+          "enum": [
+            "std",
+            "pro",
+            "4k"
+          ]
+        },
+        "sound": {
+          "default": "on",
+          "enum": [
+            "on",
+            "off"
+          ]
+        }
+      }
+    },
+    {
+      "job_type": "kling3_0_turbo",
+      "display_name": "Kling 3.0 Turbo",
+      "type": "video",
+      "family": "kling",
+      "guide_ref": "references/kling.md",
+      "default_credits": 7.5,
+      "levels": {
+        "aspect_ratio": {
+          "default": "16:9",
+          "enum": [
+            "16:9",
+            "9:16",
+            "1:1"
+          ]
+        },
+        "duration": {
+          "default": 5
+        },
+        "resolution": {
+          "default": "720p",
+          "enum": [
+            "720p",
+            "1080p"
+          ]
+        }
+      }
+    },
+    {
+      "job_type": "kling_o3_image_reference",
+      "display_name": "Kling 3.0 Omni",
+      "type": "video",
+      "family": "kling",
+      "guide_ref": "references/kling.md",
+      "default_credits": 6.25,
+      "levels": {
+        "aspect_ratio": {
+          "default": "16:9",
+          "enum": [
+            "16:9",
+            "9:16",
+            "1:1"
+          ]
+        },
+        "duration": {
+          "default": 5
+        },
+        "mode": {
+          "default": "std",
+          "enum": [
+            "std",
+            "pro",
+            "4k"
+          ]
+        },
+        "sound": {
+          "default": "on",
+          "enum": [
+            "on",
+            "off"
+          ]
+        }
+      }
+    },
+    {
+      "job_type": "kling_o3_flf",
+      "display_name": "Kling 3.0 Omni (Frames)",
+      "type": "video",
+      "family": "kling",
+      "guide_ref": "references/kling.md",
+      "default_credits": 6.25,
+      "levels": {
+        "aspect_ratio": {
+          "default": "16:9",
+          "enum": [
+            "16:9",
+            "9:16",
+            "1:1"
+          ]
+        },
+        "duration": {
+          "default": 5
+        },
+        "mode": {
+          "default": "std",
+          "enum": [
+            "std",
+            "pro",
+            "4k"
+          ]
+        },
+        "sound": {
+          "default": "on",
+          "enum": [
+            "on",
+            "off"
+          ]
+        }
+      }
+    },
+    {
+      "job_type": "kling4_0",
+      "display_name": "Kling 4.0",
+      "type": "video",
+      "family": "kling",
+      "guide_ref": "references/kling.md",
+      "default_credits": 37.5,
+      "levels": {
+        "aspect_ratio": {
+          "default": "16:9",
+          "enum": [
+            "21:9",
+            "16:9",
+            "9:16",
+            "1:1",
+            "auto"
+          ]
+        },
+        "duration": {
+          "default": 10
+        },
+        "dynamic_range": {
+          "default": "sdr",
+          "enum": [
+            "sdr",
+            "hdr"
+          ]
+        },
+        "mode": {
+          "default": "text-to-video",
+          "enum": [
+            "text-to-video",
+            "image-to-video",
+            "reference-to-video",
+            "video-edit"
+          ]
+        },
+        "resolution": {
+          "default": "1080p",
+          "enum": [
+            "720p",
+            "1080p",
+            "4k"
+          ]
+        }
+      }
+    },
+    {
+      "job_type": "kling_4_0_flash",
+      "display_name": "Kling 4.0 Flash",
+      "type": "video",
+      "family": "kling",
+      "guide_ref": "references/kling.md",
+      "default_credits": 15,
+      "levels": {
+        "aspect_ratio": {
+          "default": "16:9",
+          "enum": [
+            "21:9",
+            "16:9",
+            "9:16",
+            "1:1",
+            "auto"
+          ]
+        },
+        "duration": {
+          "default": 10
+        },
+        "mode": {
+          "default": "text-to-video",
+          "enum": [
+            "text-to-video",
+            "image-to-video",
+            "reference-to-video",
+            "video-edit"
+          ]
+        },
+        "resolution": {
+          "default": "720p",
+          "enum": [
+            "720p"
+          ]
+        }
+      }
+    },
+    {
+      "job_type": "kling_4_5_preview",
+      "display_name": "Kling 4.5 Preview",
+      "type": "video",
+      "family": "kling",
+      "guide_ref": "references/kling.md",
+      "default_credits": 25,
+      "levels": {
+        "aspect_ratio": {
+          "default": "16:9",
+          "enum": [
+            "21:9",
+            "16:9",
+            "4:3",
+            "1:1",
+            "3:4",
+            "9:16",
+            "auto"
+          ]
+        },
+        "batch_size": {
+          "default": 1,
+          "enum": [
+            "1"
+          ]
+        },
+        "draft": {
+          "default": false
+        },
+        "draft_upscale_model": {
+          "enum": [
+            "kling_4_5_preview"
+          ]
+        },
+        "duration": {
+          "default": 10
+        },
+        "prompt_mode": {
+          "enum": [
+            "director",
+            "precision"
+          ]
+        },
+        "resolution": {
+          "default": "1080p",
+          "enum": [
+            "480p",
+            "1080p"
+          ]
+        }
+      }
+    },
+    {
+      "job_type": "magi_2",
+      "display_name": "MAGI-2",
+      "type": "video",
+      "family": "magi",
+      "guide_ref": "references/magi-2.md",
+      "default_credits": 12.5,
+      "levels": {
+        "aspect_ratio": {
+          "default": "16:9",
+          "enum": [
+            "21:9",
+            "16:9",
+            "4:3",
+            "1:1",
+            "3:4",
+            "9:16"
+          ]
+        },
+        "duration": {
+          "default": 5
+        },
+        "enhance_prompt": {
+          "default": false
+        },
+        "generate_audio": {
+          "default": true
+        },
+        "resolution": {
+          "default": "1080p",
+          "enum": [
+            "1080p"
+          ]
+        }
+      }
+    },
+    {
+      "job_type": "happy_wan",
+      "display_name": "Happy Wan",
+      "type": "video",
+      "family": "wan",
+      "guide_ref": "references/happywan-wan.md",
+      "default_credits": 10,
+      "levels": {
+        "aspect_ratio": {
+          "default": "auto",
+          "enum": [
+            "auto",
+            "21:9",
+            "16:9",
+            "4:3",
+            "1:1",
+            "3:4",
+            "9:16"
+          ]
+        },
+        "duration": {
+          "default": 5
+        },
+        "generate_audio": {
+          "default": true
+        },
+        "mode": {
+          "default": "generate",
+          "enum": [
+            "generate",
+            "video_edit",
+            "video_extend"
+          ]
+        },
+        "resolution": {
+          "default": "720p",
+          "enum": [
+            "480p",
+            "720p",
+            "1080p"
+          ]
+        }
+      }
+    },
+    {
+      "job_type": "happy_wan_prime",
+      "display_name": "Happy Wan Prime",
+      "type": "video",
+      "family": "wan",
+      "guide_ref": "references/happywan-wan.md",
+      "default_credits": 15,
+      "levels": {
+        "aspect_ratio": {
+          "default": "auto",
+          "enum": [
+            "auto",
+            "21:9",
+            "16:9",
+            "4:3",
+            "1:1",
+            "3:4",
+            "9:16"
+          ]
+        },
+        "duration": {
+          "default": 5
+        },
+        "generate_audio": {
+          "default": true
+        },
+        "mode": {
+          "default": "generate",
+          "enum": [
+            "generate",
+            "video_edit",
+            "video_extend"
+          ]
+        },
+        "resolution": {
+          "default": "720p",
+          "enum": [
+            "480p",
+            "720p",
+            "1080p"
+          ]
+        }
+      }
+    },
+    {
+      "job_type": "wan2_6",
+      "display_name": "Wan 2.6 Video",
+      "type": "video",
+      "family": "wan",
+      "guide_ref": "references/happywan-wan.md",
+      "default_credits": 7.5,
+      "levels": {
+        "aspect_ratio": {
+          "default": "16:9",
+          "enum": [
+            "16:9",
+            "9:16",
+            "1:1"
+          ]
+        },
+        "duration": {
+          "default": 5,
+          "enum": [
+            "5",
+            "10",
+            "15"
+          ]
+        },
+        "quality": {
+          "default": "720p",
+          "enum": [
+            "720p",
+            "1080p"
+          ]
+        }
+      }
+    },
+    {
+      "job_type": "wan2_7",
+      "display_name": "Wan 2.7",
+      "type": "video",
+      "family": "wan",
+      "guide_ref": "references/happywan-wan.md",
+      "default_credits": 7.5,
+      "levels": {
+        "aspect_ratio": {
+          "default": "16:9",
+          "enum": [
+            "16:9",
+            "9:16",
+            "1:1",
+            "4:3",
+            "3:4"
+          ]
+        },
+        "duration": {
+          "default": 5
+        },
+        "resolution": {
+          "default": "720p",
+          "enum": [
+            "720p",
+            "1080p"
+          ]
+        }
+      }
+    },
+    {
+      "job_type": "wan3_0",
+      "display_name": "Wan 3.0",
+      "type": "video",
+      "family": "wan",
+      "guide_ref": "references/happywan-wan.md",
+      "default_credits": 7.5,
+      "levels": {
+        "aspect_ratio": {
+          "default": "auto",
+          "enum": [
+            "auto",
+            "16:9",
+            "9:16",
+            "1:1",
+            "4:3",
+            "3:4"
+          ]
+        },
+        "duration": {
+          "default": 5
+        },
+        "generate_audio": {
+          "default": true
+        },
+        "resolution": {
+          "default": "720p",
+          "enum": [
+            "480p",
+            "720p",
+            "1080p"
+          ]
+        }
+      }
+    },
+    {
+      "job_type": "wan3_0_prime",
+      "display_name": "Wan 3.0 Prime",
+      "type": "video",
+      "family": "wan",
+      "guide_ref": "references/happywan-wan.md",
+      "default_credits": 13.75,
+      "levels": {
+        "aspect_ratio": {
+          "default": "auto",
+          "enum": [
+            "auto",
+            "16:9",
+            "9:16",
+            "1:1",
+            "4:3",
+            "3:4"
+          ]
+        },
+        "duration": {
+          "default": 5
+        },
+        "generate_audio": {
+          "default": true
+        },
+        "resolution": {
+          "default": "720p",
+          "enum": [
+            "480p",
+            "720p",
+            "1080p"
+          ]
+        }
+      }
+    },
+    {
+      "job_type": "text2image_soul_v2",
+      "display_name": "Higgsfield Soul 2.0",
+      "type": "image",
+      "family": "soul",
+      "guide_ref": "references/cinema-studio-soul.md",
+      "default_credits": 0.12,
+      "levels": {
+        "aspect_ratio": {
+          "default": "1:1",
+          "enum": [
+            "1:1",
+            "16:9",
+            "9:16",
+            "4:3",
+            "3:4",
+            "3:2",
+            "2:3"
+          ]
+        },
+        "quality": {
+          "default": "2k",
+          "enum": [
+            "1.5k",
+            "2k"
+          ]
+        }
+      }
+    },
+    {
+      "job_type": "soul_cinematic",
+      "display_name": "Soul Cinematic",
+      "type": "image",
+      "family": "soul",
+      "guide_ref": "references/cinema-studio-soul.md",
+      "default_credits": 0.12,
+      "levels": {
+        "aspect_ratio": {
+          "default": "1:1",
+          "enum": [
+            "1:1",
+            "16:9",
+            "9:16",
+            "4:3",
+            "3:4",
+            "3:2",
+            "2:3",
+            "21:9"
+          ]
+        },
+        "quality": {
+          "default": "2k",
+          "enum": [
+            "1.5k",
+            "2k"
+          ]
+        }
+      }
+    },
+    {
+      "job_type": "soul_cast",
+      "display_name": "Soul Cast",
+      "type": "image",
+      "family": "soul",
+      "guide_ref": "references/cinema-studio-soul.md",
+      "default_credits": null,
+      "levels": {
+        "aspect_ratio": {
+          "enum": [
+            "16:9"
+          ]
+        }
+      }
+    },
+    {
+      "job_type": "soul_location",
+      "display_name": "Soul Location",
+      "type": "image",
+      "family": "soul",
+      "guide_ref": "references/cinema-studio-soul.md",
+      "default_credits": 0.12,
+      "levels": {
+        "aspect_ratio": {
+          "default": "1:1",
+          "enum": [
+            "1:1",
+            "16:9",
+            "9:16",
+            "4:3",
+            "3:4",
+            "3:2",
+            "2:3",
+            "21:9",
+            "9:21"
+          ]
+        }
+      }
+    },
+    {
+      "job_type": "nano_banana",
+      "display_name": "Nano Banana",
+      "type": "image",
+      "family": "nano-banana",
+      "guide_ref": "references/nano-banana.md",
+      "default_credits": 1,
+      "levels": {
+        "aspect_ratio": {
+          "default": "1:1",
+          "enum": [
+            "1:1",
+            "3:2",
+            "2:3",
+            "4:3",
+            "3:4",
+            "4:5",
+            "5:4",
+            "9:16",
+            "16:9",
+            "21:9"
+          ]
+        }
+      }
+    },
+    {
+      "job_type": "nano_banana_flash",
+      "display_name": "Nano Banana 2",
+      "type": "image",
+      "family": "nano-banana",
+      "guide_ref": "references/nano-banana.md",
+      "default_credits": 1.5,
+      "levels": {
+        "aspect_ratio": {
+          "default": "1:1",
+          "enum": [
+            "auto",
+            "1:1",
+            "3:2",
+            "2:3",
+            "4:3",
+            "3:4",
+            "4:5",
+            "5:4",
+            "9:16",
+            "16:9",
+            "21:9"
+          ]
+        },
+        "resolution": {
+          "default": "1k",
+          "enum": [
+            "1k",
+            "2k",
+            "4k"
+          ]
+        }
+      }
+    },
+    {
+      "job_type": "nano_banana_2_lite",
+      "display_name": "Nano Banana 2 Lite",
+      "type": "image",
+      "family": "nano-banana",
+      "guide_ref": "references/nano-banana.md",
+      "default_credits": 1,
+      "levels": {
+        "aspect_ratio": {
+          "default": "1:1",
+          "enum": [
+            "auto",
+            "1:1",
+            "3:2",
+            "2:3",
+            "4:3",
+            "3:4",
+            "4:5",
+            "5:4",
+            "9:16",
+            "16:9",
+            "21:9"
+          ]
+        },
+        "resolution": {
+          "default": "1k",
+          "enum": [
+            "1k"
+          ]
+        },
+        "thinking": {
+          "default": "HIGH",
+          "enum": [
+            "MINIMAL",
+            "HIGH"
+          ]
+        }
+      }
+    },
+    {
+      "job_type": "nano_banana_2_1",
+      "display_name": "Nano Banana 2.1",
+      "type": "image",
+      "family": "nano-banana",
+      "guide_ref": "references/nano-banana.md",
+      "default_credits": 1.5,
+      "levels": {
+        "aspect_ratio": {
+          "default": "auto",
+          "enum": [
+            "auto",
+            "1:1",
+            "3:2",
+            "2:3",
+            "4:3",
+            "3:4",
+            "4:5",
+            "5:4",
+            "9:16",
+            "16:9",
+            "21:9",
+            "4:1",
+            "1:4",
+            "8:1",
+            "1:8"
+          ]
+        },
+        "resolution": {
+          "default": "1k",
+          "enum": [
+            "1k",
+            "2k",
+            "4k"
+          ]
+        },
+        "thinking_level": {
+          "default": "medium",
+          "enum": [
+            "minimal",
+            "medium",
+            "high"
+          ]
+        }
+      }
+    },
+    {
+      "job_type": "nano_banana_3",
+      "display_name": "Nano Banana 3",
+      "type": "image",
+      "family": "nano-banana",
+      "guide_ref": "references/nano-banana.md",
+      "default_credits": 0.5,
+      "levels": {
+        "aspect_ratio": {
+          "default": "auto",
+          "enum": [
+            "auto",
+            "1:1",
+            "3:2",
+            "2:3",
+            "4:3",
+            "3:4",
+            "4:5",
+            "5:4",
+            "9:16",
+            "16:9",
+            "21:9",
+            "4:1",
+            "1:4",
+            "8:1",
+            "1:8"
+          ]
+        },
+        "background": {
+          "default": "auto",
+          "enum": [
+            "auto",
+            "opaque",
+            "transparent"
+          ]
+        },
+        "batch_size": {
+          "default": 1
+        },
+        "output_format": {
+          "default": "png",
+          "enum": [
+            "png",
+            "jpg",
+            "webp",
+            "svg"
+          ]
+        },
+        "resolution": {
+          "default": "1k",
+          "enum": [
+            "1k",
+            "2k",
+            "4k",
+            "8k"
+          ]
+        },
+        "thinking_level": {
+          "default": "medium",
+          "enum": [
+            "minimal",
+            "medium",
+            "high"
+          ]
+        }
+      }
+    },
+    {
+      "job_type": "nano_banana_pro",
+      "display_name": "Nano Banana Pro",
+      "type": "image",
+      "family": "nano-banana",
+      "guide_ref": "references/nano-banana.md",
+      "default_credits": 2,
+      "levels": {
+        "aspect_ratio": {
+          "default": "1:1",
+          "enum": [
+            "1:1",
+            "3:2",
+            "2:3",
+            "4:3",
+            "3:4",
+            "4:5",
+            "5:4",
+            "9:16",
+            "16:9",
+            "21:9"
+          ]
+        },
+        "resolution": {
+          "default": "2k",
+          "enum": [
+            "1k",
+            "2k",
+            "4k"
+          ]
+        }
+      }
+    },
+    {
+      "job_type": "veo3_1",
+      "display_name": "Google Veo 3.1",
+      "type": "video",
+      "family": "veo",
+      "guide_ref": "references/other-models.md",
+      "default_credits": 32,
+      "levels": {
+        "aspect_ratio": {
+          "default": "16:9",
+          "enum": [
+            "16:9",
+            "9:16"
+          ]
+        },
+        "duration": {
+          "default": 8,
+          "enum": [
+            "4",
+            "6",
+            "8"
+          ]
+        },
+        "quality": {
+          "default": "basic",
+          "enum": [
+            "basic",
+            "high",
+            "ultra"
+          ]
+        },
+        "variant": {
+          "default": "veo-3-1-fast",
+          "enum": [
+            "veo-3-1-preview",
+            "veo-3-1-fast"
+          ]
+        }
+      }
+    },
+    {
+      "job_type": "veo3_1_lite",
+      "display_name": "Google Veo 3.1 Lite",
+      "type": "video",
+      "family": "veo",
+      "guide_ref": "references/other-models.md",
+      "default_credits": 12,
+      "levels": {
+        "aspect_ratio": {
+          "default": "16:9",
+          "enum": [
+            "16:9",
+            "9:16",
+            "auto"
+          ]
+        },
+        "duration": {
+          "default": 8,
+          "enum": [
+            "4",
+            "6",
+            "8"
+          ]
+        },
+        "generate_audio": {
+          "default": false
+        }
+      }
+    },
+    {
+      "job_type": "grok_video",
+      "display_name": "Grok Video",
+      "type": "video",
+      "family": "grok",
+      "guide_ref": "references/other-models.md",
+      "default_credits": 7.5,
+      "levels": {
+        "aspect_ratio": {
+          "default": "16:9",
+          "enum": [
+            "16:9",
+            "9:16",
+            "1:1"
+          ]
+        },
+        "duration": {
+          "default": 5
+        }
+      }
+    },
+    {
+      "job_type": "grok_video_v15",
+      "display_name": "Grok Video 1.5",
+      "type": "video",
+      "family": "grok",
+      "guide_ref": "references/other-models.md",
+      "default_credits": 22.5,
+      "levels": {
+        "duration": {
+          "default": 5
+        },
+        "resolution": {
+          "default": "720p",
+          "enum": [
+            "480p",
+            "720p",
+            "1080p"
+          ]
+        }
+      }
+    },
+    {
+      "job_type": "grok_video_v15_lite",
+      "display_name": "Grok Imagine Video 1.5 Lite",
+      "type": "video",
+      "family": "grok",
+      "guide_ref": "references/other-models.md",
+      "default_credits": 5,
+      "levels": {
+        "aspect_ratio": {
+          "default": "16:9",
+          "enum": [
+            "auto",
+            "16:9",
+            "9:16",
+            "4:3",
+            "3:4",
+            "1:1",
+            "3:2",
+            "2:3"
+          ]
+        },
+        "duration": {
+          "default": 5
+        },
+        "resolution": {
+          "default": "720p",
+          "enum": [
+            "480p",
+            "720p",
+            "1080p"
+          ]
+        }
+      }
+    },
+    {
+      "job_type": "grok_image_2_0",
+      "display_name": "Grok Image 2.0",
+      "type": "image",
+      "family": "grok",
+      "guide_ref": "references/other-models.md",
+      "default_credits": 2,
+      "levels": {
+        "aspect_ratio": {
+          "default": "1:1",
+          "enum": [
+            "1:1",
+            "auto",
+            "1:2",
+            "2:1",
+            "3:2",
+            "2:3",
+            "4:3",
+            "3:4",
+            "16:9",
+            "9:16"
+          ]
+        },
+        "quality": {
+          "default": "medium",
+          "enum": [
+            "low",
+            "medium"
+          ]
+        },
+        "resolution": {
+          "default": "1k",
+          "enum": [
+            "1k",
+            "2k"
+          ]
+        }
+      }
+    },
+    {
+      "job_type": "minimax_hailuo",
+      "display_name": "Minimax Hailuo",
+      "type": "video",
+      "family": "minimax",
+      "guide_ref": "references/other-models.md",
+      "default_credits": 6,
+      "levels": {
+        "duration": {
+          "default": 6,
+          "enum": [
+            "6",
+            "10"
+          ]
+        },
+        "resolution": {
+          "default": "768",
+          "enum": [
+            "512",
+            "768",
+            "1080"
+          ]
+        },
+        "variant": {
+          "default": "minimax-2.3",
+          "enum": [
+            "minimax",
+            "minimax-fast",
+            "minimax-2.3",
+            "minimax-2.3-fast"
+          ]
+        }
+      }
+    },
+    {
+      "job_type": "minimax_h3",
+      "display_name": "MiniMax H3",
+      "type": "video",
+      "family": "minimax",
+      "guide_ref": "references/other-models.md",
+      "default_credits": 10,
+      "levels": {
+        "aspect_ratio": {
+          "default": "auto",
+          "enum": [
+            "auto",
+            "21:9",
+            "16:9",
+            "4:3",
+            "1:1",
+            "3:4",
+            "9:16"
+          ]
+        },
+        "batch_size": {
+          "default": 1
+        },
+        "duration": {
+          "default": 5
+        },
+        "resolution": {
+          "default": "2K",
+          "enum": [
+            "2K"
+          ]
+        }
+      }
+    },
+    {
+      "job_type": "minimax_h3_max",
+      "display_name": "MiniMax H3 Max",
+      "type": "video",
+      "family": "minimax",
+      "guide_ref": "references/other-models.md",
+      "default_credits": 12.5,
+      "levels": {
+        "aspect_ratio": {
+          "default": "auto",
+          "enum": [
+            "auto",
+            "21:9",
+            "16:9",
+            "4:3",
+            "1:1",
+            "3:4",
+            "9:16"
+          ]
+        },
+        "batch_size": {
+          "default": 1
+        },
+        "duration": {
+          "default": 5
+        },
+        "resolution": {
+          "default": "768p",
+          "enum": [
+            "480p",
+            "768p"
+          ]
+        }
+      }
+    },
+    {
+      "job_type": "flux_2",
+      "display_name": "FLUX.2",
+      "type": "image",
+      "family": "flux",
+      "guide_ref": "references/other-models.md",
+      "default_credits": 1,
+      "levels": {
+        "aspect_ratio": {
+          "default": "1:1",
+          "enum": [
+            "1:1",
+            "4:3",
+            "3:4",
+            "16:9",
+            "9:16"
+          ]
+        },
+        "resolution": {
+          "default": "1k",
+          "enum": [
+            "1k",
+            "2k"
+          ]
+        },
+        "variant": {
+          "default": "pro",
+          "enum": [
+            "pro",
+            "flex",
+            "max"
+          ]
+        }
+      }
+    },
+    {
+      "job_type": "flux_3_image",
+      "display_name": "FLUX 3 Image",
+      "type": "image",
+      "family": "flux",
+      "guide_ref": "references/other-models.md",
+      "default_credits": 2,
+      "levels": {
+        "aspect_ratio": {
+          "default": "auto",
+          "enum": [
+            "auto",
+            "21:9",
+            "2:1",
+            "16:9",
+            "3:2",
+            "7:5",
+            "4:3",
+            "5:4",
+            "1:1",
+            "4:5",
+            "3:4",
+            "5:7",
+            "2:3",
+            "9:16",
+            "1:2"
+          ]
+        },
+        "batch_size": {
+          "default": 1
+        },
+        "resolution": {
+          "default": "1k",
+          "enum": [
+            "768sq",
+            "1k",
+            "1.5k",
+            "2k",
+            "4k"
+          ]
+        }
+      }
+    },
+    {
+      "job_type": "flux_3_1_image",
+      "display_name": "FLUX 3.1 Image",
+      "type": "image",
+      "family": "flux",
+      "guide_ref": "references/other-models.md",
+      "default_credits": 1,
+      "levels": {
+        "aspect_ratio": {
+          "default": "auto",
+          "enum": [
+            "auto",
+            "match_first_image",
+            "21:9",
+            "2:1",
+            "16:9",
+            "3:2",
+            "7:5",
+            "4:3",
+            "5:4",
+            "1:1",
+            "4:5",
+            "3:4",
+            "5:7",
+            "2:3",
+            "9:16",
+            "1:2",
+            "9:21"
+          ]
+        },
+        "batch_size": {
+          "default": 1
+        },
+        "mode": {
+          "default": "quality",
+          "enum": [
+            "fast",
+            "quality"
+          ]
+        },
+        "output_format": {
+          "default": "jpeg",
+          "enum": [
+            "jpeg",
+            "png"
+          ]
+        },
+        "resolution": {
+          "default": "1k",
+          "enum": [
+            "1k",
+            "2k",
+            "4k"
+          ]
+        }
+      }
+    },
+    {
+      "job_type": "flux_kontext",
+      "display_name": "Flux Kontext",
+      "type": "image",
+      "family": "flux",
+      "guide_ref": "references/other-models.md",
+      "default_credits": 1.5,
+      "levels": {
+        "aspect_ratio": {
+          "default": "1:1",
+          "enum": [
+            "1:1",
+            "4:3",
+            "3:4",
+            "16:9",
+            "9:16"
+          ]
+        }
+      }
+    },
+    {
+      "job_type": "flux_3_video",
+      "display_name": "FLUX 3 Video",
+      "type": "video",
+      "family": "flux",
+      "guide_ref": "references/other-models.md",
+      "default_credits": 30,
+      "levels": {
+        "aspect_ratio": {
+          "default": "auto",
+          "enum": [
+            "auto",
+            "21:9",
+            "2:1",
+            "16:9",
+            "4:3",
+            "1:1",
+            "3:4",
+            "9:16"
+          ]
+        },
+        "duration": {
+          "default": 5
+        },
+        "generate_audio": {
+          "default": true
+        },
+        "resolution": {
+          "default": "720p",
+          "enum": [
+            "720p",
+            "1080p",
+            "2k",
+            "4k"
+          ]
+        }
+      }
+    },
+    {
+      "job_type": "seedream_v4_5",
+      "display_name": "Seedream 4.5",
+      "type": "image",
+      "family": "seedream",
+      "guide_ref": "references/other-models.md",
+      "default_credits": 1,
+      "levels": {
+        "aspect_ratio": {
+          "default": "1:1",
+          "enum": [
+            "1:1",
+            "4:3",
+            "16:9",
+            "3:2",
+            "21:9",
+            "3:4",
+            "9:16",
+            "2:3"
+          ]
+        },
+        "quality": {
+          "default": "basic",
+          "enum": [
+            "basic",
+            "high"
+          ]
+        }
+      }
+    },
+    {
+      "job_type": "seedream_5_0_flash",
+      "display_name": "Seedream 5.0 Flash",
+      "type": "image",
+      "family": "seedream",
+      "guide_ref": "references/other-models.md",
+      "default_credits": 0.5,
+      "levels": {
+        "aspect_ratio": {
+          "default": "4:3",
+          "enum": [
+            "auto",
+            "1:1",
+            "4:3",
+            "3:4",
+            "16:9",
+            "9:16",
+            "3:2",
+            "2:3",
+            "21:9"
+          ]
+        },
+        "resolution": {
+          "default": "2k",
+          "enum": [
+            "1k",
+            "1.5k",
+            "2k"
+          ]
+        }
+      }
+    },
+    {
+      "job_type": "seedream_v5_lite",
+      "display_name": "Seedream 5.0 Lite",
+      "type": "image",
+      "family": "seedream",
+      "guide_ref": "references/other-models.md",
+      "default_credits": 1,
+      "levels": {
+        "aspect_ratio": {
+          "default": "1:1",
+          "enum": [
+            "1:1",
+            "4:3",
+            "3:4",
+            "16:9",
+            "9:16",
+            "21:9"
+          ]
+        },
+        "quality": {
+          "default": "basic",
+          "enum": [
+            "basic",
+            "high"
+          ]
+        }
+      }
+    },
+    {
+      "job_type": "seedream_v5_pro",
+      "display_name": "Seedream 5.0 Pro",
+      "type": "image",
+      "family": "seedream",
+      "guide_ref": "references/other-models.md",
+      "default_credits": 2.5,
+      "levels": {
+        "aspect_ratio": {
+          "default": "1:1",
+          "enum": [
+            "1:1",
+            "4:3",
+            "3:4",
+            "16:9",
+            "9:16",
+            "3:2",
+            "2:3",
+            "21:9"
+          ]
+        },
+        "resolution": {
+          "default": "2k",
+          "enum": [
+            "1k",
+            "1.5k",
+            "2k"
+          ]
+        }
+      }
+    },
+    {
+      "job_type": "seedream_5_5",
+      "display_name": "Seedream 5.5",
+      "type": "image",
+      "family": "seedream",
+      "guide_ref": "references/other-models.md",
+      "default_credits": 1.5,
+      "levels": {
+        "aspect_ratio": {
+          "default": "4:3",
+          "enum": [
+            "auto",
+            "1:1",
+            "4:3",
+            "3:4",
+            "16:9",
+            "9:16",
+            "3:2",
+            "2:3",
+            "21:9"
+          ]
+        },
+        "background": {
+          "default": "auto",
+          "enum": [
+            "auto",
+            "transparent",
+            "opaque"
+          ]
+        },
+        "resolution": {
+          "default": "2k",
+          "enum": [
+            "1k",
+            "1.5k",
+            "2k",
+            "4k"
+          ]
+        }
+      }
+    },
+    {
+      "job_type": "gpt_image_2",
+      "display_name": "GPT Image 2",
+      "type": "image",
+      "family": "gpt-image",
+      "guide_ref": "references/other-models.md",
+      "default_credits": 7,
+      "levels": {
+        "aspect_ratio": {
+          "default": "1:1",
+          "enum": [
+            "auto",
+            "1:1",
+            "4:3",
+            "3:4",
+            "16:9",
+            "21:9",
+            "9:16",
+            "3:2",
+            "2:3",
+            "4:5",
+            "5:4"
+          ]
+        },
+        "background": {
+          "enum": [
+            "auto",
+            "opaque",
+            "transparent"
+          ]
+        },
+        "quality": {
+          "default": "high",
+          "enum": [
+            "low",
+            "medium",
+            "high"
+          ]
+        },
+        "resolution": {
+          "default": "2k",
+          "enum": [
+            "1k",
+            "2k",
+            "4k"
+          ]
+        }
+      }
+    },
+    {
+      "job_type": "gpt_image_2_5",
+      "display_name": "GPT Image 2.5",
+      "type": "image",
+      "family": "gpt-image",
+      "guide_ref": "references/other-models.md",
+      "default_credits": 0.25,
+      "levels": {
+        "aspect_ratio": {
+          "default": "1:1",
+          "enum": [
+            "auto",
+            "1:1",
+            "3:2",
+            "2:3",
+            "4:3",
+            "3:4",
+            "16:9",
+            "9:16",
+            "21:9",
+            "27:16",
+            "16:27",
+            "9:8",
+            "8:9",
+            "4:5",
+            "5:4"
+          ]
+        },
+        "background": {
+          "enum": [
+            "auto",
+            "opaque",
+            "transparent"
+          ]
+        },
+        "quality": {
+          "default": "low",
+          "enum": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ]
+        },
+        "resolution": {
+          "default": "1k",
+          "enum": [
+            "1k",
+            "2k",
+            "4k"
+          ]
+        },
+        "variant": {
+          "default": "flare",
+          "enum": [
+            "flare",
+            "sunburst"
+          ]
+        }
+      }
+    },
+    {
+      "job_type": "gpt_image_2_6",
+      "display_name": "GPT Image 2.6",
+      "type": "image",
+      "family": "gpt-image",
+      "guide_ref": "references/other-models.md",
+      "default_credits": 0.75,
+      "levels": {
+        "aspect_ratio": {
+          "default": "1:1",
+          "enum": [
+            "auto",
+            "1:1",
+            "3:2",
+            "2:3",
+            "4:3",
+            "3:4",
+            "16:9",
+            "9:16",
+            "21:9",
+            "27:16",
+            "16:27",
+            "9:8",
+            "8:9",
+            "4:5",
+            "5:4"
+          ]
+        },
+        "background": {
+          "enum": [
+            "auto",
+            "opaque",
+            "transparent"
+          ]
+        },
+        "batch_size": {
+          "default": 1
+        },
+        "output_format": {
+          "default": "png",
+          "enum": [
+            "png",
+            "jpeg",
+            "webp",
+            "gif",
+            "svg"
+          ]
+        },
+        "quality": {
+          "default": "low",
+          "enum": [
+            "auto",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ]
+        },
+        "resolution": {
+          "default": "1k",
+          "enum": [
+            "1k",
+            "2k",
+            "4k"
+          ]
+        }
+      }
+    },
+    {
+      "job_type": "ideogram_4_5",
+      "display_name": "Ideogram 4.5",
+      "type": "image",
+      "family": "ideogram",
+      "guide_ref": "references/other-models.md",
+      "default_credits": 6.25,
+      "levels": {
+        "aspect_ratio": {
+          "default": "auto",
+          "enum": [
+            "auto",
+            "1:1",
+            "1:2",
+            "2:1",
+            "2:3",
+            "3:2",
+            "4:5",
+            "5:4",
+            "9:16",
+            "16:9",
+            "5:8",
+            "8:5",
+            "3:4",
+            "4:3",
+            "9:22",
+            "22:9",
+            "9:23",
+            "23:9",
+            "3:8",
+            "8:3",
+            "5:12",
+            "12:5",
+            "1:3",
+            "3:1"
+          ]
+        },
+        "batch_size": {
+          "default": 1
+        },
+        "magic_prompt": {
+          "default": "auto",
+          "enum": [
+            "auto",
+            "on",
+            "off"
+          ]
+        },
+        "quality": {
+          "default": "high",
+          "enum": [
+            "very_low",
+            "low",
+            "medium",
+            "high"
+          ]
+        },
+        "resolution": {
+          "default": "2k",
+          "enum": [
+            "1k",
+            "2k"
+          ]
+        }
+      }
+    },
+    {
+      "job_type": "ideogram_4_6",
+      "display_name": "Ideogram 4.6",
+      "type": "image",
+      "family": "ideogram",
+      "guide_ref": "references/other-models.md",
+      "default_credits": 2,
+      "levels": {
+        "aspect_ratio": {
+          "default": "auto",
+          "enum": [
+            "auto",
+            "1:1",
+            "1:2",
+            "2:1",
+            "2:3",
+            "3:2",
+            "4:5",
+            "5:4",
+            "9:16",
+            "16:9",
+            "5:8",
+            "8:5",
+            "3:4",
+            "4:3",
+            "9:21",
+            "21:9",
+            "9:22",
+            "22:9",
+            "9:23",
+            "23:9",
+            "3:8",
+            "8:3",
+            "5:12",
+            "12:5",
+            "1:3",
+            "3:1"
+          ]
+        },
+        "background": {
+          "default": "auto",
+          "enum": [
+            "auto",
+            "opaque",
+            "transparent"
+          ]
+        },
+        "batch_size": {
+          "default": 1
+        },
+        "magic_prompt": {
+          "default": "auto",
+          "enum": [
+            "auto",
+            "on",
+            "off"
+          ]
+        },
+        "quality": {
+          "default": "medium",
+          "enum": [
+            "low",
+            "medium",
+            "high"
+          ]
+        },
+        "resolution": {
+          "default": "2k",
+          "enum": [
+            "2k",
+            "4k"
+          ]
+        }
+      }
+    },
+    {
+      "job_type": "ideogram_vector",
+      "display_name": "Ideogram Vector",
+      "type": "image",
+      "family": "ideogram",
+      "guide_ref": "references/other-models.md",
+      "default_credits": null,
+      "levels": {
+        "aspect_ratio": {
+          "enum": [
+            "auto",
+            "1:1",
+            "1:4",
+            "1:3",
+            "1:2",
+            "9:16",
+            "10:16",
+            "2:3",
+            "3:4",
+            "4:5",
+            "5:4",
+            "4:3",
+            "3:2",
+            "16:10",
+            "16:9",
+            "2:1",
+            "3:1",
+            "4:1"
+          ]
+        },
+        "batch_size": {
+          "default": 1
+        },
+        "mode": {
+          "enum": [
+            "simple",
+            "default"
+          ]
+        },
+        "operation": {
+          "enum": [
+            "generate",
+            "vectorize"
+          ]
+        },
+        "quality": {
+          "enum": [
+            "low",
+            "medium",
+            "high"
+          ]
+        }
+      }
+    },
+    {
+      "job_type": "recraft_v4_styles",
+      "display_name": "Recraft V4 Styles",
+      "type": "image",
+      "family": "recraft",
+      "guide_ref": "references/other-models.md",
+      "default_credits": null,
+      "levels": {
+        "aspect_ratio": {
+          "default": "1:1",
+          "enum": [
+            "1:1",
+            "2:1",
+            "1:2",
+            "3:2",
+            "2:3",
+            "4:3",
+            "3:4",
+            "5:4",
+            "4:5",
+            "6:10",
+            "14:10",
+            "10:14",
+            "16:9",
+            "9:16"
+          ]
+        },
+        "resolution": {
+          "default": "1k",
+          "enum": [
+            "1k",
+            "2k"
+          ]
+        },
+        "style_match": {
+          "default": "precise",
+          "enum": [
+            "precise",
+            "flexible"
+          ]
+        }
+      }
+    },
+    {
+      "job_type": "recraft_v4_1",
+      "display_name": "Recraft V4.1",
+      "type": "image",
+      "family": "recraft",
+      "guide_ref": "references/other-models.md",
+      "default_credits": 1.25,
+      "levels": {
+        "aspect_ratio": {
+          "default": "1:1",
+          "enum": [
+            "1:1",
+            "3:4",
+            "4:3",
+            "4:5",
+            "5:4",
+            "3:2",
+            "2:3",
+            "16:9",
+            "9:16"
+          ]
+        },
+        "model_type": {
+          "default": "standard",
+          "enum": [
+            "standard",
+            "vector",
+            "utility",
+            "utility_vector"
+          ]
+        },
+        "resolution": {
+          "default": "1k",
+          "enum": [
+            "1k",
+            "2k"
+          ]
+        }
+      }
+    }
+  ]
+}

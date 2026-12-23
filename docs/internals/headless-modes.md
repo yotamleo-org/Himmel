@@ -59,8 +59,8 @@ directly — one invocation site to audit instead of many
 
 Added as `headed-arm-worker.sh --headless` (or `WORKER_SESSION_HEADLESS=1`
 in the launching shell; the flag wins) — same profile injection, model and
-`--autocompact` pin (200000, or the profile's 850000 for a native Sonnet 5.5
-`worker-impl`/`worker-eval` launch or a native Opus 5.5 `worker-*`
+`--autocompact` pin (200000, or the profile's 400000 for a native Sonnet 5.6
+`worker-impl`/`worker-eval` launch or a native Opus 5.6 `worker-*`
 launch) as a headed worker, but no konsole
 (`headed-arm-worker.sh` docstring).
 
@@ -123,16 +123,16 @@ what it's allowed to do.
 Headless `claude -p` spawn sites pick their launcher through
 `scripts/lib/claude-lane.sh` (`claude_lane_resolve`). Unset, empty or `native`
 runs the plain `claude` binary with byte-identical argv; `openrouter` runs
-`scripts/claude-openrouter` and `claudex` runs `scripts/claude-codex` (both
+`scripts/claude-openrouter` (which
 `exec claude "$@"`, so a site keeps its permission mode and `--output-format
 json` parsing). Any other value refuses with rc 2 — never a silent fallback to
-native. The launchers are not egress gates at these sites (both run `claude`
-from a scratch cwd, so their cwd-based guards never see the reviewed repo), so
+native. The launcher is not an egress gate at these sites (it runs `claude`
+from a scratch cwd, so its cwd-based guards never see the reviewed repo), so
 each site calls `claude_lane_egress <reviewed-repo>` first. It
 classifies the REVIEWED repo (`.salus`/`.salus-profile`/phi-roots, the luna
 vault, the handover root) and refuses a non-native lane (rc 3, before any
 launcher runs) unless `scripts/guardrails/egress-matrix.json` says `allow` for
-that lane's provider (`openrouter`; `openai-codex` for claudex) at purpose
+that lane's provider (`openrouter`) at purpose
 inference for that corpus; `conditional` counts as refused. For openrouter it
 exports `CLAUDE_OPENROUTER_CWD=<reviewed repo>`, so a himmel checkout classifies
 as himmel-code instead of corpus=unknown. A repo in no other corpus is himmel-code
@@ -166,7 +166,7 @@ misfits are flagged only.
 | `scripts/probes/claude-p/*.sh` (~20 sites) | `-p` | Probes exercising specific `-p` behaviors, named for the mode they test | Fits (probes for `-p` are `-p` calls by construction) |
 | `docs/internals/token-economy-bench.md:94` | `-p` (bench recipe) | Operator-run bench recipe in a quiet window | Fits |
 | `scripts/graphify/refresh-graph-map.sh` | Not controlled by these scripts — they configure graphify's `claude-cli` backend, which is graphify's own upstream dispatch code, not a `claude -p`/`--bg` flag visible in this repo | Graphify's intentional CLI dispatch (documented, not this repo's call site) | Out of scope — external tool |
-| `scripts/handover/headed-arm.sh` | `--bg --permission-mode auto` | Chief-armed worker | Fits |
+| `scripts/handover/headed-arm.sh` | `--bg --permission-mode auto` | Chief-launched worker | Fits |
 
 No misfits found: every direct `-p` site in this repo is a one-shot,
 preflighted against the subscription usage budget, artifact-checked scripted/CI-shaped call, and the one

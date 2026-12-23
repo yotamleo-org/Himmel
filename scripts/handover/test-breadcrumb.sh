@@ -25,13 +25,6 @@
 #    14.  missing/unknown subcommand → exit 1.
 set -uo pipefail
 
-# grepq <text> [grep-args...] — a `grep -q` test against <text> with NO
-# pipeline. printf/echo-into-`grep -q` is a trap under this file's
-# `set -o pipefail`: grep -q exits the instant it matches, the producer
-# then takes SIGPIPE writing the remainder, and pipefail reports the
-# PIPELINE as failed — so a SUCCESSFUL match returns non-zero whenever
-# the match lands early in a large input. A here-string is not a pipeline,
-# so the status is grep's own verdict alone.
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -64,19 +57,17 @@ if command -v cygpath >/dev/null 2>&1; then TMP_ROOT=$(cygpath -m "$TMP_ROOT"); 
 HROOT="$TMP_ROOT/handover"; mkdir -p "$HROOT"
 export HANDOVER_DIR="$HROOT"
 
-# Temp git repo with a commit naming the ticket, on a ticket branch.
 REPO="$TMP_ROOT/repo"; mkdir -p "$REPO"
 git -C "$REPO" init -q
 git -C "$REPO" config user.email t@e.x
 git -C "$REPO" config user.name tester
 printf 'seed\n' > "$REPO/a.txt"; git -C "$REPO" add a.txt
 git -C "$REPO" commit -qm "chore: seed"
-git -C "$REPO" checkout -q -b feat/himmel-477-resolver
+git -C "$REPO" checkout -q -b feat/acme-477-resolver
 printf 'work\n' > "$REPO/b.txt"; git -C "$REPO" add b.txt
-git -C "$REPO" commit -qm "feat: [HIMMEL-477] resume resolver wip"
+git -C "$REPO" commit -qm "feat: [ACME-477] resume resolver wip"
 HEAD1=$(git -C "$REPO" rev-parse HEAD)
 
-# Jira stub: prints a canned line for `get`.
 JSTUB="$TMP_ROOT/jira-stub.sh"
 cat > "$JSTUB" <<'STUB'
 #!/usr/bin/env bash
@@ -87,22 +78,20 @@ STUB
 chmod +x "$JSTUB"
 JCMD="bash \"$JSTUB\""
 
-BC="$HROOT/breadcrumbs/HIMMEL-477.json"
-
-# === write ===============================================================
+BC="$HROOT/breadcrumbs/ACME-477.json"
 
 echo "TEST 1: write auto-detects git facts"
-out=$(bash "$SCRIPT" write --ticket HIMMEL-477 --cwd "$REPO" --next-step "run /pr-check" 2>&1)
-assert_contains "write reports path" "breadcrumbs/HIMMEL-477.json" "$out"
+out=$(bash "$SCRIPT" write --ticket ACME-477 --cwd "$REPO" --next-step "run /pr-check" 2>&1)
+assert_contains "write reports path" "breadcrumbs/ACME-477.json" "$out"
 if [ -f "$BC" ]; then pass "breadcrumb file created"; else fail "breadcrumb not created"; fi
 body=$(cat "$BC")
-assert_contains "records branch" '"branch": "feat/himmel-477-resolver"' "$body"
+assert_contains "records branch" '"branch": "feat/acme-477-resolver"' "$body"
 assert_contains "records head_sha" "$HEAD1" "$body"
 assert_contains "records next_step" '"next_step": "run /pr-check"' "$body"
 assert_contains "versioned" '"version": 1' "$body"
 
 echo "TEST 2: explicit flags + multi --completed round-trip"
-bash "$SCRIPT" write --ticket HIMMEL-477 --cwd "$REPO" \
+bash "$SCRIPT" write --ticket ACME-477 --cwd "$REPO" \
     --branch feat/x --head-sha deadbeef --base-sha cafe \
     --completed "dispatched A" --completed "dispatched B" \
     --next-step "merge" >/dev/null 2>&1
@@ -113,21 +102,18 @@ assert_contains "completed B" "dispatched B" "$body"
 
 echo "TEST 3: --out override"
 alt="$TMP_ROOT/alt.json"
-bash "$SCRIPT" write --ticket HIMMEL-477 --cwd "$REPO" --out "$alt" --next-step "x" >/dev/null 2>&1
+bash "$SCRIPT" write --ticket ACME-477 --cwd "$REPO" --out "$alt" --next-step "x" >/dev/null 2>&1
 if [ -f "$alt" ]; then pass "--out path honored"; else fail "--out not honored"; fi
 
 echo "TEST 4: missing --ticket → exit 1"
 rc=0; out=$(bash "$SCRIPT" write --cwd "$REPO" 2>&1) || rc=$?
 case "$rc" in 1) pass "exit 1 without --ticket";; *) fail "want rc=1, got $rc" "$out";; esac
 
-# Re-establish a clean valid breadcrumb at HEAD1 for resolve tests.
-bash "$SCRIPT" write --ticket HIMMEL-477 --cwd "$REPO" --next-step "run /pr-check" \
+bash "$SCRIPT" write --ticket ACME-477 --cwd "$REPO" --next-step "run /pr-check" \
     --completed "built self-heal" >/dev/null 2>&1
 
-# === resolve =============================================================
-
 echo "TEST 5: FRESH — head matches → deterministic resume (exit 0)"
-rc=0; out=$(bash "$SCRIPT" resolve --ticket HIMMEL-477 --cwd "$REPO" --no-jira 2>&1) || rc=$?
+rc=0; out=$(bash "$SCRIPT" resolve --ticket ACME-477 --cwd "$REPO" --no-jira 2>&1) || rc=$?
 case "$rc" in 0) pass "exit 0 on fresh breadcrumb";; *) fail "want rc=0, got $rc" "$out";; esac
 assert_contains "fresh status" "STATUS: FRESH" "$out"
 assert_contains "fresh prints NEXT STEP" "NEXT STEP: run /pr-check" "$out"
@@ -135,7 +121,7 @@ assert_contains "fresh deterministic note" "resume is deterministic" "$out"
 
 echo "TEST 6: MISSING breadcrumb → DEGRADED, reconstruct from git + jira (exit 3)"
 rm -f "$BC"
-rc=0; out=$(bash "$SCRIPT" resolve --ticket HIMMEL-477 --cwd "$REPO" --jira-cmd "$JCMD" 2>&1) || rc=$?
+rc=0; out=$(bash "$SCRIPT" resolve --ticket ACME-477 --cwd "$REPO" --jira-cmd "$JCMD" 2>&1) || rc=$?
 case "$rc" in 3) pass "exit 3 on missing breadcrumb";; *) fail "want rc=3, got $rc" "$out";; esac
 assert_contains "degraded status" "STATUS: DEGRADED" "$out"
 assert_contains "missing reason" "breadcrumb missing" "$out"
@@ -145,109 +131,95 @@ assert_contains "jira enrichment via stub" "C3: Durable handover/resume resolver
 assert_contains "explicitly NOT silent" "did NOT silently degrade" "$out"
 
 echo "TEST 7: STALE — repo advanced (HEAD moved) → DEGRADED (exit 3)"
-bash "$SCRIPT" write --ticket HIMMEL-477 --cwd "$REPO" --next-step "old step" >/dev/null 2>&1
+bash "$SCRIPT" write --ticket ACME-477 --cwd "$REPO" --next-step "old step" >/dev/null 2>&1
 printf 'more\n' > "$REPO/c.txt"; git -C "$REPO" add c.txt
-git -C "$REPO" commit -qm "feat: [HIMMEL-477] more work"
-rc=0; out=$(bash "$SCRIPT" resolve --ticket HIMMEL-477 --cwd "$REPO" --no-jira 2>&1) || rc=$?
+git -C "$REPO" commit -qm "feat: [ACME-477] more work"
+rc=0; out=$(bash "$SCRIPT" resolve --ticket ACME-477 --cwd "$REPO" --no-jira 2>&1) || rc=$?
 case "$rc" in 3) pass "exit 3 on stale breadcrumb";; *) fail "want rc=3, got $rc" "$out";; esac
 assert_contains "stale reason (head mismatch)" "stale — breadcrumb head" "$out"
 assert_contains "stale still surfaces recorded next step" "old step" "$out"
 
 echo "TEST 8: STALE — branch diverged → DEGRADED (exit 3)"
-# breadcrumb on this branch but resolve from a different branch HEAD that still
-# carries the ticket-derived lookup. Write a breadcrumb at the CURRENT head, then
-# checkout a different branch with the same HEAD content but different name.
 HEADX=$(git -C "$REPO" rev-parse HEAD)
-bash "$SCRIPT" write --ticket HIMMEL-477 --cwd "$REPO" --branch feat/himmel-477-resolver --head-sha "$HEADX" --next-step "s" >/dev/null 2>&1
-git -C "$REPO" checkout -q -b feat/himmel-477-other
-rc=0; out=$(bash "$SCRIPT" resolve --ticket HIMMEL-477 --cwd "$REPO" --no-jira 2>&1) || rc=$?
+bash "$SCRIPT" write --ticket ACME-477 --cwd "$REPO" --branch feat/acme-477-resolver --head-sha "$HEADX" --next-step "s" >/dev/null 2>&1
+git -C "$REPO" checkout -q -b feat/acme-477-other
+rc=0; out=$(bash "$SCRIPT" resolve --ticket ACME-477 --cwd "$REPO" --no-jira 2>&1) || rc=$?
 case "$rc" in 3) pass "exit 3 on branch divergence";; *) fail "want rc=3, got $rc" "$out";; esac
 assert_contains "branch-mismatch reason" "!= current branch" "$out"
-git -C "$REPO" checkout -q feat/himmel-477-resolver
+git -C "$REPO" checkout -q feat/acme-477-resolver
 
 echo "TEST 9: CORRUPT breadcrumb → DEGRADED (exit 3)"
 printf '{ not valid json' > "$BC"
-rc=0; out=$(bash "$SCRIPT" resolve --ticket HIMMEL-477 --cwd "$REPO" --no-jira 2>&1) || rc=$?
+rc=0; out=$(bash "$SCRIPT" resolve --ticket ACME-477 --cwd "$REPO" --no-jira 2>&1) || rc=$?
 case "$rc" in 3) pass "exit 3 on corrupt breadcrumb";; *) fail "want rc=3, got $rc" "$out";; esac
 assert_contains "corrupt reason" "breadcrumb corrupt" "$out"
 
 echo "TEST 10: ticket derived from branch when --ticket omitted"
 rm -f "$BC"
 rc=0; out=$(bash "$SCRIPT" resolve --cwd "$REPO" --no-jira 2>&1) || rc=$?
-assert_contains "derived ticket HIMMEL-477" "resume resolver: HIMMEL-477" "$out"
+assert_contains "derived ticket ACME-477" "resume resolver: ACME-477" "$out"
 
 echo "TEST 11: jira modes — stub / --no-jira / failure"
-# stub enriches
-out=$(bash "$SCRIPT" resolve --ticket HIMMEL-477 --cwd "$REPO" --jira-cmd "$JCMD" 2>&1 || true)
+out=$(bash "$SCRIPT" resolve --ticket ACME-477 --cwd "$REPO" --jira-cmd "$JCMD" 2>&1 || true)
 assert_contains "jira stub line present" "C3: Durable handover/resume resolver" "$out"
-# --no-jira skips
-out=$(bash "$SCRIPT" resolve --ticket HIMMEL-477 --cwd "$REPO" --no-jira 2>&1 || true)
+out=$(bash "$SCRIPT" resolve --ticket ACME-477 --cwd "$REPO" --no-jira 2>&1 || true)
 assert_contains "no-jira note" "skipped — --no-jira" "$out"
-# failing jira-cmd → git-only, no crash
-out=$(bash "$SCRIPT" resolve --ticket HIMMEL-477 --cwd "$REPO" --jira-cmd "bash \"$TMP_ROOT/nope.sh\"" 2>&1 || true)
+out=$(bash "$SCRIPT" resolve --ticket ACME-477 --cwd "$REPO" --jira-cmd "bash \"$TMP_ROOT/nope.sh\"" 2>&1 || true)
 assert_contains "jira failure degrades to git-only" "jira lookup failed" "$out"
 
 echo "TEST 12: degraded NEVER silently degrades (flag + exit 3 are coupled)"
 rm -f "$BC"
-rc=0; out=$(bash "$SCRIPT" resolve --ticket HIMMEL-477 --cwd "$REPO" --no-jira 2>&1) || rc=$?
+rc=0; out=$(bash "$SCRIPT" resolve --ticket ACME-477 --cwd "$REPO" --no-jira 2>&1) || rc=$?
 if [ "$rc" -eq 3 ] && grepq "$out" -F "DEGRADED — confirm before proceeding"; then
     pass "degraded couples exit 3 + explicit flag"
 else
     fail "degraded did not couple flag+exit3 (rc=$rc)" "$out"
 fi
 
-# === epic-done resume self-test ==========================================
-
 echo "TEST 13: EPIC-DONE resume self-test (deleted → flagged recovery; valid → deterministic)"
-# (a) valid breadcrumb at current HEAD → deterministic.
 HEADV=$(git -C "$REPO" rev-parse HEAD)
-bash "$SCRIPT" write --ticket HIMMEL-477 --cwd "$REPO" --head-sha "$HEADV" \
-    --branch feat/himmel-477-resolver --next-step "open the PR" --completed "CR clean" >/dev/null 2>&1
-rc=0; out=$(bash "$SCRIPT" resolve --ticket HIMMEL-477 --cwd "$REPO" --no-jira 2>&1) || rc=$?
+bash "$SCRIPT" write --ticket ACME-477 --cwd "$REPO" --head-sha "$HEADV" \
+    --branch feat/acme-477-resolver --next-step "open the PR" --completed "CR clean" >/dev/null 2>&1
+rc=0; out=$(bash "$SCRIPT" resolve --ticket ACME-477 --cwd "$REPO" --no-jira 2>&1) || rc=$?
 if [ "$rc" -eq 0 ] && grepq "$out" -F "NEXT STEP: open the PR"; then
     pass "valid breadcrumb → deterministic resume (exit 0)"
 else
     fail "valid breadcrumb not deterministic (rc=$rc)" "$out"
 fi
-# (b) delete it → resolver reconstructs + flags degraded (never silent).
 rm -f "$BC"
-rc=0; out=$(bash "$SCRIPT" resolve --ticket HIMMEL-477 --cwd "$REPO" --jira-cmd "$JCMD" 2>&1) || rc=$?
+rc=0; out=$(bash "$SCRIPT" resolve --ticket ACME-477 --cwd "$REPO" --jira-cmd "$JCMD" 2>&1) || rc=$?
 if [ "$rc" -eq 3 ] \
    && grepq "$out" -F "DEGRADED" \
    && grepq "$out" -F "RECONSTRUCTED" \
-   && grepq "$out" -F "HIMMEL-477"; then
+   && grepq "$out" -F "ACME-477"; then
     pass "deleted breadcrumb → flagged recovery from git+jira (exit 3)"
 else
     fail "deleted breadcrumb recovery not flagged (rc=$rc)" "$out"
 fi
 
-# === CR round regressions ================================================
-
 echo "TEST 15: FRESH must be POSITIVELY verified — empty current HEAD degrades"
-# A valid breadcrumb but resolve from a NON-git cwd → cur_head empty → must NOT
-# be blessed FRESH (the silent-degrade the ticket exists to prevent).
 HEADN=$(git -C "$REPO" rev-parse HEAD)
-bash "$SCRIPT" write --ticket HIMMEL-477 --cwd "$REPO" --head-sha "$HEADN" \
-    --branch feat/himmel-477-resolver --next-step "go" >/dev/null 2>&1
+bash "$SCRIPT" write --ticket ACME-477 --cwd "$REPO" --head-sha "$HEADN" \
+    --branch feat/acme-477-resolver --next-step "go" >/dev/null 2>&1
 nogit="$TMP_ROOT/nogit"; mkdir -p "$nogit"
-rc=0; out=$(bash "$SCRIPT" resolve --ticket HIMMEL-477 --cwd "$nogit" --no-jira 2>&1) || rc=$?
+rc=0; out=$(bash "$SCRIPT" resolve --ticket ACME-477 --cwd "$nogit" --no-jira 2>&1) || rc=$?
 case "$rc" in 3) pass "empty current HEAD → DEGRADED (exit 3)";; *) fail "want rc=3, got $rc" "$out";; esac
 assert_contains "reason names unverifiable HEAD" "cannot read current HEAD" "$out"
 refute_contains "did NOT falsely claim deterministic" "resume is deterministic" "$out"
 
 echo "TEST 16: parseable-but-incomplete breadcrumb (no head_sha) degrades"
-printf '{"branch":"feat/himmel-477-resolver","next_step":"go"}\n' > "$BC"
-rc=0; out=$(bash "$SCRIPT" resolve --ticket HIMMEL-477 --cwd "$REPO" --no-jira 2>&1) || rc=$?
+printf '{"branch":"feat/acme-477-resolver","next_step":"go"}\n' > "$BC"
+rc=0; out=$(bash "$SCRIPT" resolve --ticket ACME-477 --cwd "$REPO" --no-jira 2>&1) || rc=$?
 case "$rc" in 3) pass "no-head_sha breadcrumb → DEGRADED";; *) fail "want rc=3, got $rc" "$out";; esac
 assert_contains "incomplete reason" "no head_sha" "$out"
 
 echo "TEST 17: non-object JSON ([] / bare string) → DEGRADED corrupt"
 printf '[]\n' > "$BC"
-rc=0; out=$(bash "$SCRIPT" resolve --ticket HIMMEL-477 --cwd "$REPO" --no-jira 2>&1) || rc=$?
+rc=0; out=$(bash "$SCRIPT" resolve --ticket ACME-477 --cwd "$REPO" --no-jira 2>&1) || rc=$?
 case "$rc" in 3) pass "array breadcrumb → DEGRADED";; *) fail "want rc=3, got $rc" "$out";; esac
 assert_contains "non-object → corrupt" "breadcrumb corrupt" "$out"
 printf '"just a string"\n' > "$BC"
-rc=0; out=$(bash "$SCRIPT" resolve --ticket HIMMEL-477 --cwd "$REPO" --no-jira 2>&1) || rc=$?
+rc=0; out=$(bash "$SCRIPT" resolve --ticket ACME-477 --cwd "$REPO" --no-jira 2>&1) || rc=$?
 case "$rc" in 3) pass "string breadcrumb → DEGRADED";; *) fail "want rc=3, got $rc" "$out";; esac
 
 echo "TEST 18: invalid --ticket rejected (path traversal / empty filename guard)"
@@ -257,28 +229,20 @@ rc=0; out=$(bash "$SCRIPT" resolve --ticket "bad ticket" --cwd "$REPO" --no-jira
 case "$rc" in 1) pass "resolve rejects malformed ticket";; *) fail "want rc=1, got $rc" "$out";; esac
 
 echo "TEST 19: glob chars in a field are NOT expanded (set -f around the split)"
-# next_step is a literal "*"; resolve's field-split runs in the process cwd, so
-# without set -f the "*" would expand to that dir's entries. Run from a dir with
-# a sentinel file and assert the "*" survives verbatim.
-bash "$SCRIPT" write --ticket HIMMEL-477 --cwd "$REPO" --head-sha "$HEADN" \
-    --branch feat/himmel-477-resolver --next-step "*" >/dev/null 2>&1
+bash "$SCRIPT" write --ticket ACME-477 --cwd "$REPO" --head-sha "$HEADN" \
+    --branch feat/acme-477-resolver --next-step "*" >/dev/null 2>&1
 globdir="$TMP_ROOT/globdir"; mkdir -p "$globdir"; : > "$globdir/sentinel-file"
-out=$(cd "$globdir" && bash "$SCRIPT" resolve --ticket HIMMEL-477 --cwd "$REPO" --no-jira 2>&1) || true
+out=$(cd "$globdir" && bash "$SCRIPT" resolve --ticket ACME-477 --cwd "$REPO" --no-jira 2>&1) || true
 assert_contains "glob '*' kept literal in NEXT STEP" "NEXT STEP: *" "$out"
 refute_contains "glob did NOT expand to a filename" "sentinel-file" "$out"
 
 echo "TEST 20: atomic write leaves no .tmp artifact"
-bash "$SCRIPT" write --ticket HIMMEL-477 --cwd "$REPO" --next-step "x" >/dev/null 2>&1
+bash "$SCRIPT" write --ticket ACME-477 --cwd "$REPO" --next-step "x" >/dev/null 2>&1
 if find "$HROOT/breadcrumbs" -name '*.tmp.*' 2>/dev/null | grep -q .; then
     fail "write left a .tmp.* artifact"
 else
     pass "no .tmp.* leftover after atomic write"
 fi
-
-# === a test never writes a real root =====================================
-# RREAL is a temp dir the guard is told to treat as the real handover root
-# (add-only seams), so a refused write lands nowhere real. The guard does not
-# run on Darwin.
 
 if [ "$(uname -s)" = Linux ]; then
     echo "TEST 21: a test run is refused a write to a real root; a real session and a detached caller still write"
@@ -287,29 +251,27 @@ if [ "$(uname -s)" = Linux ]; then
     printf '#!/bin/bash\n"$@"\n' > "$STUB"; chmod +x "$STUB"
     GUARD_ENV=(HANDOVER_DIR="$RREAL" HIMMEL_REAL_STATE_EXTRA_ROOTS="$RREAL" HIMMEL_REAL_STATE_ASSUME_STATION=1)
 
-    rc=0; out=$(env "${GUARD_ENV[@]}" HIMMEL_TEST_FIXTURE=1 bash "$SCRIPT" write --ticket HIMMEL-8815 --cwd "$REPO" 2>&1) || rc=$?
+    rc=0; out=$(env "${GUARD_ENV[@]}" HIMMEL_TEST_FIXTURE=1 bash "$SCRIPT" write --ticket ACME-8815 --cwd "$REPO" 2>&1) || rc=$?
     case "$rc" in 77) pass "a test is refused the default real root (rc 77)";; *) fail "want rc=77, got $rc" "$out";; esac
     assert_contains "refusal names the writer" "REFUSED breadcrumb" "$out"
-    if [ -e "$RREAL/breadcrumbs/HIMMEL-8815.json" ]; then fail "refused write still created the breadcrumb"; else pass "refused write created nothing"; fi
+    if [ -e "$RREAL/breadcrumbs/ACME-8815.json" ]; then fail "refused write still created the breadcrumb"; else pass "refused write created nothing"; fi
 
-    rc=0; out=$(env "${GUARD_ENV[@]}" HIMMEL_TEST_FIXTURE=1 bash "$SCRIPT" write --ticket HIMMEL-8815 --cwd "$REPO" --out "$RREAL/elsewhere/x.json" 2>&1) || rc=$?
+    rc=0; out=$(env "${GUARD_ENV[@]}" HIMMEL_TEST_FIXTURE=1 bash "$SCRIPT" write --ticket ACME-8815 --cwd "$REPO" --out "$RREAL/elsewhere/x.json" 2>&1) || rc=$?
     case "$rc" in 77) pass "a test is refused --out under a real root (rc 77)";; *) fail "want rc=77, got $rc" "$out";; esac
     if [ -e "$RREAL/elsewhere" ]; then fail "refused --out write created its directory"; else pass "refused --out write created nothing"; fi
 
-    rc=0; out=$(env -u HIMMEL_TEST_FIXTURE -u NODE_ENV "${GUARD_ENV[@]}" "$STUB" bash "$SCRIPT" write --ticket HIMMEL-8816 --cwd "$REPO" 2>&1) || rc=$?
+    rc=0; out=$(env -u HIMMEL_TEST_FIXTURE -u NODE_ENV "${GUARD_ENV[@]}" "$STUB" bash "$SCRIPT" write --ticket ACME-8816 --cwd "$REPO" 2>&1) || rc=$?
     case "$rc" in 0) pass "a real session (claude ancestor) still writes";; *) fail "want rc=0, got $rc" "$out";; esac
-    if [ -f "$RREAL/breadcrumbs/HIMMEL-8816.json" ]; then pass "the real session's breadcrumb exists"; else fail "the real session's breadcrumb is missing"; fi
+    if [ -f "$RREAL/breadcrumbs/ACME-8816.json" ]; then pass "the real session's breadcrumb exists"; else fail "the real session's breadcrumb is missing"; fi
 
     if command -v setsid >/dev/null 2>&1; then
-        ( env -u HIMMEL_TEST_FIXTURE -u NODE_ENV "${GUARD_ENV[@]}" setsid bash "$SCRIPT" write --ticket HIMMEL-8817 --cwd "$REPO" >/dev/null 2>&1 & )
-        for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do [ -f "$RREAL/breadcrumbs/HIMMEL-8817.json" ] && break; sleep 0.2; done
-        if [ -f "$RREAL/breadcrumbs/HIMMEL-8817.json" ]; then pass "a detached caller (cron or tick shape, no test ancestor) still writes"; else fail "the detached caller's breadcrumb is missing"; fi
+        ( env -u HIMMEL_TEST_FIXTURE -u NODE_ENV "${GUARD_ENV[@]}" setsid bash "$SCRIPT" write --ticket ACME-8817 --cwd "$REPO" >/dev/null 2>&1 & )
+        for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do [ -f "$RREAL/breadcrumbs/ACME-8817.json" ] && break; sleep 0.2; done
+        if [ -f "$RREAL/breadcrumbs/ACME-8817.json" ]; then pass "a detached caller (cron or tick shape, no test ancestor) still writes"; else fail "the detached caller's breadcrumb is missing"; fi
     else
         echo "  SKIP: setsid missing, detached-caller row not run"
     fi
 fi
-
-# === usage ===============================================================
 
 echo "TEST 14: usage errors"
 rc=0; out=$(bash "$SCRIPT" 2>&1) || rc=$?

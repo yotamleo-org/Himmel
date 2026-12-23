@@ -1,15 +1,12 @@
+import { placeBacklog } from '../backlog.js';
 import type { Command } from 'commander';
 import { request, projectKey } from '../client.js';
 import { writeJiraBreadcrumb } from '../breadcrumb.js';
 import type { Leave } from '../release/leave.js';
+import { fileArrival } from '../release/arrive.js';
+import { mechanismOf } from '../release/version-writes.js';
 import { appendAdmission } from './admissions-ledger.js';
 import { assertIntakeGate, checkConsoleOverride, checkIntakeGate, chiefOverrideOf, INTAKE_GATES } from './intake-gate.js';
-
-// Jira project versions (the fixVersions pick-list) mirror the
-// GitHub release tags. REST v3: GET /project/{key}/versions is unpaginated (a
-// plain array); POST /version creates; PUT /version/{id} releases; an issue's
-// fixVersions is multi-valued and edited with the add/remove `update` verbs so
-// adding one never clobbers another.
 
 interface JiraVersion {
   id: string;
@@ -38,13 +35,10 @@ export interface VersionCreateOptions {
   released?: boolean;
 }
 
-// The start date is what `roadmap sync-sprints` uses as a sprint start.
 export type VersionEditOptions = Pick<VersionCreateOptions, 'description' | 'startDate' | 'releaseDate'> & {
   name?: string;
 };
 
-// A version name must be semver (vX.Y.Z, optional -pre.N) so git can
-// tag it; a letter milestone like v1.0.2b cannot be tagged and drifts from GitHub.
 const SEMVER_VERSION = /^v\d+\.\d+\.\d+(-[0-9A-Za-z][0-9A-Za-z.-]*)?$/;
 
 export function checkVersionName(name: string): string {
@@ -137,9 +131,6 @@ export interface VersionArchiveOptions {
   force?: boolean;
 }
 
-// Archiving hides a version from the fixVersion pick-list. It is
-// refused while issues still carry the version (counted via relatedIssueCounts)
-// unless --force; --unarchive restores it and never needs the check.
 export async function archiveVersion(
   project: string,
   name: string,
@@ -188,8 +179,6 @@ export interface VersionMoveOptions {
 
 const MOVE_POSITIONS = ['First', 'Last'];
 
-// Jira appends a new version at the END of the release list; this
-// repositions one (POST /version/{id}/move) so a trail version sits by its parent.
 export async function moveVersion(
   project: string,
   name: string,
@@ -218,16 +207,11 @@ export async function moveVersion(
   return `Moved version ${name} to ${opts.position}`;
 }
 
-// Shared validation so `edit --fix-version`/`--add-fix-version`
-// and `create --fix-version` fail loud on a typo'd version name instead of
-// silently no-oping or surfacing a bare Jira 400 with no project context.
 export async function assertVersionExists(project: string, name: string): Promise<void> {
   const found = (await fetchVersions(project)).some((v) => v.name === name);
   if (!found) throw new Error(`no version named "${name}" in project ${project}`);
 }
 
-// affectsVersion takes the literal `current` for "the version being worked on":
-// the earliest unreleased version at call time, so no caller hardcodes one.
 export async function resolveAffectsVersion(project: string, name: string): Promise<string> {
   if (name !== 'current') {
     await assertVersionExists(project, name);
@@ -238,18 +222,12 @@ export async function resolveAffectsVersion(project: string, name: string): Prom
   return version;
 }
 
-// A Jira project key never contains a hyphen, so the project is everything
-// before the LAST one, used to validate `edit <key> --fix-version` against
-// the issue's own project rather than the configured default
-// (`edit` has no `--project` flag, unlike `create`).
 export function projectFromKey(key: string): string {
   const idx = key.lastIndexOf('-');
   if (idx <= 0) throw new Error(`"${key}" is not a valid issue key (expected PROJECT-NUMBER)`);
   return key.slice(0, idx);
 }
 
-// A 2xx PUT does not prove the version list changed (Jira can drop a field
-// its edit screen or scheme does not take), so read it back and fail loud.
 async function verifyVersionField(
   key: string,
   field: 'fixVersions' | 'versions',
@@ -278,7 +256,6 @@ export async function setFixVersion(
   writer?: string,
   leave?: Leave,
 ): Promise<string> {
-  // A caller that names no writer is hand: it passes no argument at all.
   const body = buildFixVersionBody(op, name);
   if (leave) await request('PUT', `/issue/${key}`, body, writer, { leave });
   else await request('PUT', `/issue/${key}`, body, ...(writer === undefined ? [] : [writer]));
@@ -302,6 +279,7 @@ export async function addFixVersionGated(
     gate: o.gate,
     override: overrideReason !== undefined,
   });
+  await placeBacklog(key, 'To Do', false);
   const line = await setFixVersion(key, 'add', name);
   try {
     if (overrideReason !== undefined) appendAdmission({ version: name, key, kind: 'override', reason: overrideReason });
@@ -310,6 +288,12 @@ export async function addFixVersionGated(
     console.error(`${line} but writing the admissions ledger row failed: ${(e as Error).message}`);
     process.exit(1);
   }
+  for (const l of fileArrival(key, [name], {
+    mechanism: mechanismOf(undefined),
+    ...(o.gate !== undefined ? { gate: o.gate } : {}),
+    ...(overrideReason !== undefined ? { evidence: { chief_override: overrideReason } } : {}),
+  })) console.error(l.startsWith('ARRIVAL-UNFILED') ? `WARN: ${l}` : l);
+  await placeBacklog(key, 'To Do');
   return line;
 }
 

@@ -38,7 +38,6 @@ describe('index-store', () => {
   });
 
   it('readEntry returns null for corrupt JSON', () => {
-    // Write corrupt JSON to simulate disk corruption
     writeFileSync(join(dir, 'bad-run.json'), '{not valid json');
     const result = readEntry(dir, 'bad-run');
     expect(result).toBeNull();
@@ -66,7 +65,6 @@ describe('index-store', () => {
       errOffsetEnd: 0,
     });
     writeEntry(dir, e('a'));
-    // Small delay to ensure distinct mtime values on filesystems with 1ms resolution
     await new Promise((r) => setTimeout(r, 5));
     writeEntry(dir, e('b'));
     await new Promise((r) => setTimeout(r, 5));

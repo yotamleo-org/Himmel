@@ -1,6 +1,6 @@
 ---
 name: release-manager
-description: Rule version intake, reversion, discharge; status, burn-down, READY. Use when placing a ticket in a release or asking how a version stands.
+description: Rule version intake, reversion, discharge; status, burn-down, READY. Use when running as release manager, or asked how a version stands.
 ---
 
 # release-manager — every placement into a release is a reasoned ruling
@@ -71,6 +71,10 @@ chain (decision 100), and names its ground.
 
 ## INTAKE / REVERSION / DISCHARGE — one procedure for every request
 
+Reference only: these steps are the parked judge's text, and `release claim`
+and `release rule` refuse. To place requests, run
+`node <repo>/scripts/jira/dist/index.js release rm-run <R>`.
+
 The chief writes the request and sends `REQ <id>`. Then:
 
 1. `release claim <R>` — claims every open request, and any claimed by an
@@ -106,7 +110,7 @@ The chief writes the request and sends `REQ <id>`. Then:
    `BACKLOG` (or REVERSION `KEEP`) ruling on a request from the backlog into a
    version wakes the chief, so its reason names the missing condition and the fix:
    what record or fact would let the key in. For a High, Highest or security
-   ticket `rm-run` prints that reason as an alert line on the chief's console. A record with no
+   ticket `rm-run` prints that reason as an alert line in the chief's session. A record with no
    `words: 1` (the legacy form) is read as before.
    A REVERSION restoring a key to a version rules `MOVE` with `--op move
    --from backlog --to <v>`. Only for a key whose current ruling carries
@@ -115,6 +119,7 @@ The chief writes the request and sends `REQ <id>`. Then:
    under that record, and any newer operator word on the key, in any version,
    keeps the restore refused. A key whose current ruling is an RM ruling is
    moved as an ordinary RM move.
+   A placement operator decision applies in the same command: `release operator decision` (and `release request --decision --words` for an INTAKE or REVERSION) files the request and runs the ruling, so the chief files nothing after it. Exit 2 with `UNAPPLIED <O-id> <key> <reason>` means the O-record stands and the key is not confirmed in Jira; `release drift` lists it. Read the reason and follow the printed `hint:`: for a held lease, a Jira error or an unreadable Jira, fix the cause and run `jira release decision-apply <R> <O-id>` (also for a go-answer row); for `moved`, `displaced` or a version outside the release, record a new decision instead.
 3. `release apply <R> <R-id>` — writes Jira, reads it back, records `applied`,
    posts the receipt comment, records `receipted`, and prints the RULING line.
    Re-run it after any failure: it is idempotent and never posts twice.
@@ -147,14 +152,17 @@ words or an `ack` changes.
 `release state <R> --json`. Write `release/<R>/status-<ISO date>-<HHMM>.md`
 under the state directory: each input and its freshness, the lease, the open
 and claimed requests, the leaks (unauthorized members and ruled-in
-non-members), the integrity lines, the burn-down and the trend. Send
-`STATUS <path>`. A state that is `UNKNOWN` is reported as UNKNOWN, never as a
-clean result.
+non-members), the decision drift (`decision_drift` in the state: operator
+placement decisions the mirror shows unmatched), the integrity lines, the
+burn-down and the trend. Send `STATUS <path>`. A state that is `UNKNOWN` is
+reported as UNKNOWN, never as a clean result; a `decision_drift` of `null` is
+UNKNOWN, never an empty list.
 
 ## BURN-DOWN
 
 From the same state: per version, baseline open of baseline, admitted open,
-emergency open and deferred out; then the open keys grouped by sector, with
+emergency open and deferred out, and the `decision_drift` rows of that
+version; then the open keys grouped by sector, with
 the next keys per lane you would dispatch from. Write
 `release/<R>/burndown.md` and send `BURN-DOWN <path>`. You advise; the
 chief dispatches.
@@ -176,7 +184,12 @@ Every row is PASS, FAIL or UNKNOWN, and UNKNOWN fails:
    frozen keys folded (`done-fold`), every promise sentence shown true with
    its proof (`promise-proof`), and no open owed step on a member
    (`owed-steps`);
-4. no leaks, no open or claimed requests for `v`, no integrity lines;
+4. no leaks, no decision drift for `v`, no open or claimed requests for `v`,
+   no integrity lines. The chief runs `jira release drift <R> --version <v>`
+   live as the last step before `version-ready` (again after any later
+   placement decision) and writes its output, the time and the exit code into
+   the READY file; that live result decides this row, and a nonzero exit fails
+   it. The state's `decision_drift` is the early view only;
 5. every required check succeeded on the candidate sha;
 6. the fold covers every Done key merged in the tag range;
 7. no open PR is linked to an `in` key of `v` without a deferral ruling.

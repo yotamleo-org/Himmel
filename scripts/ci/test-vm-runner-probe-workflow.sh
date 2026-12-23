@@ -21,7 +21,6 @@ bad() { echo "FAIL - $1" >&2; fails=$((fails + 1)); }
 
 strip_comments() { sed -e 's/^[[:space:]]*#.*$//' -e 's/[[:space:]][[:space:]]*#.*$//' "$1"; }
 
-# check_file <file> -- print one "name" line per violated property.
 check_file() {
     local f="$1" s events mins
     [ -f "$f" ] || { echo "workflow-missing"; return; }
@@ -46,10 +45,9 @@ check_file() {
 got=$(check_file "$WF")
 if [ -z "$got" ]; then ok "vm-runner-probe.yml satisfies every property"; else bad "vm-runner-probe.yml violates: ${got//$'\n'/ }"; fi
 
-# Mutation controls: each rewrite of the real workflow must trip its check.
 if [ -f "$WF" ]; then
     tmp=$(mktemp -d "${TMPDIR:-/tmp}/probe-wf.XXXXXX") || exit 1; trap 'rm -rf "$tmp"' EXIT
-    mutate() { # <name> <sed-expr>
+    mutate() {
         sed -e "$2" "$WF" > "$tmp/m.yml"
         out=$(check_file "$tmp/m.yml")
         if grep -qx "$1" <<< "$out"; then ok "control: $1 detected"; else bad "control: $1 NOT detected"; fi

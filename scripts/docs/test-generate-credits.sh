@@ -17,7 +17,7 @@ let failed = 0;
 let root;
 const manifestPath = 'marketplace/.claude-plugin/marketplace.json';
 const registryPath = 'scripts/guardrails/himmel-adapters.json';
-const metadataPath = 'docs/third-party-licenses.md';
+const metadataPath = 'scripts/docs/licence-records.md';
 const pagePath = 'docs/credits.md';
 const put = (file, text) => {
   fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
@@ -32,6 +32,7 @@ const metadata = (rows, passageRows = '') => put(metadataPath, '# Licences\n\n<!
 const forkMetadata = '| fork:fixture-org/fork | — | Original author | Apache-2.0 | — |';
 function fixture() {
   root = fs.mkdtempSync(path.join(tmp, 'case-'));
+  fs.mkdirSync(path.join(root, 'docs'));
   json(manifestPath, { plugins: [plugin] });
   json(registryPath, [fork]);
   metadata(forkMetadata);

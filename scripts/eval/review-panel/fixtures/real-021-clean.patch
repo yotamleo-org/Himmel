@@ -52,7 +52,7 @@ index aa9966bed..7480947e8 100755
 +            _coo_fork_check "$w"
              return
          fi
-         # HIMMEL-178 round-2 codex-2: a destination that does not exist YET
+         # ACME-178 round-2 codex-2: a destination that does not exist YET
 @@ -4148,8 +4178,7 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
          wparent="${wabs%/*}"
          [ -n "$wparent" ] || wparent="/"
@@ -62,7 +62,7 @@ index aa9966bed..7480947e8 100755
 +            _coo_fork_check "$w"
          fi
      }
-     # HIMMEL-3700 (J1329O I2, I4): a word can carry its path glued to an
+     # ACME-3700 (J1329O I2, I4): a word can carry its path glued to an
 @@ -4272,13 +4301,16 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
      # again: a padded command costs one resolution per distinct word.
      _CV_SEEN=$'\n'
@@ -141,6 +141,6 @@ index b302791e7..d3bacf166 100755
 +    echo "SKIP 7912a-e (node not installed)"
 +fi
 +
- # 191-196 (HIMMEL-3675): a literal `..` inside a benign `<base>..<head>` git
+ # 191-196 (ACME-3675): a literal `..` inside a benign `<base>..<head>` git
  # SHA range must not be treated as directory traversal. Real-world trigger:
  # /pr-check step 3.6's canonical `impacted-suites.sh --check <base>..<head>`

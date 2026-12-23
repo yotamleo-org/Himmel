@@ -35,7 +35,7 @@ C="${HOME:-}/.config/himmel/peer-bridge"
 
 input=$(cat && printf x) || { echo "peer-taint-mark: unreadable hook input" >&2; exit 2; }
 input=${input%x}
-case "$input" in *'<<<PEER-UNTRUSTED'*) ;; *) exit 0 ;; esac # guard:prefilter
+case "$input" in *'<<<PEER-UNTRUSTED'*) ;; *) exit 0 ;; esac
 KEY="$C/hmac.key"
 [ -f "$KEY" ] || exit 0
 
@@ -44,11 +44,13 @@ if ! sid=$(jq -r '.session_id // "" | if type == "string" then . else error("typ
     exit 2
 fi
 [ -n "$sid" ] || exit 0
+tool=$(jq -r '.tool_name // "" | if type == "string" then . else "" end' <<<"$input" 2>/dev/null) || tool="" # swallow-ok: an unreadable tool_name stays on the verify path
+case "$tool" in mcp__t3-code__t3_thread_read|mcp__t3-code__t3_thread_list|mcp__t3-code__t3_thread_search|mcp__t3-code__t3_thread_wait) exit 0 ;; esac
 case "$sid" in *[!A-Za-z0-9-]*) echo "peer-taint-mark: invalid session_id" >&2; exit 2 ;; esac
 [ "${#sid}" -le 64 ] || { echo "peer-taint-mark: invalid session_id" >&2; exit 2; }
 
 if [ ! -d "$S/taint" ]; then mkdir -m 700 "$S/taint" 2>/dev/null || [ -d "$S/taint" ] || exit 2; fi
-own="$S/taint/$sid.pending.$$-$RANDOM$RANDOM" # guard:pername
+own="$S/taint/$sid.pending.$$-$RANDOM$RANDOM"
 : > "$own" || exit 2
 
 here=$(cd "$(dirname "$0")" && pwd -P)
@@ -63,7 +65,7 @@ out=""
 out=$(printf '%s' "$input" | command -p sh "$runner" "$marker" verify --key-file "$KEY" 2>/dev/null) || rc=$? # swallow-ok: rc and out both decide; any unknown outcome keeps the mark
 case "$rc:$out" in
     0:verified) : > "$S/taint/$sid" && rm -f "$own" ;;
-    1:unverified) rm -f "$own" ;; # guard:undo
-    *) : ;; # guard:keep
+    1:unverified) rm -f "$own" ;;
+    *) : ;;
 esac
 exit 0

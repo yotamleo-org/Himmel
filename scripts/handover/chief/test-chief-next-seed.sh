@@ -62,7 +62,7 @@ fixture_doc() {
     docA="$root/tester/$bucket/DEMO-nextleg-${today}A-chief.md"
     notes="$(awk 'BEGIN { for (i = 1; i <= 2000; i++) printf "note-%d: %0100d\n", i, i }')"
     live='workers: `N1:AP-N1-aaaa1111:lock-one:111`
-queue: HIMMEL-1 HELD wake=pr:1 resume=/fixture/one.md
+queue: ACME-1 HELD wake=pr:1 resume=/fixture/one.md
 last GO: 3101:0123456789abcdef0123456789abcdef01234567
 acked: esc-17
 '"$notes"

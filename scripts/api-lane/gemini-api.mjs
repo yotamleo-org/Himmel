@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // one-shot Gemini API launcher.
-// Sends ONE tool-free prompt to the Gemini Developer API (generateContent), billed to the Google account named by
+// Sends one prompt (tool-free by default) to the Gemini Developer API (generateContent), billed to the Google account named by
 // HIMMEL_GEMINI_ACCOUNT, under the same cap / reserve / settle ledger as the Anthropic and OpenAI API lanes
 // (scripts/lib/api-credit-state.mjs), kept on its own roster so the three never share an account.
 //
 // Usage: node gemini-api.mjs -p [prompt] --model M --max-budget-usd N --corpus C --purpose P
 //                            [--output-format text|json] [--effort minimal|low|medium|high]
-//                            [--append-system-prompt-file F]  (no other flags)
+//                            [--append-system-prompt-file F] [--tools Read,Glob,Grep --tool-root DIR --tool-ref SHA]
 //        With no prompt after -p the prompt is read from stdin (a TTY and a prompt over 8 MiB are refused).
 // Env:   HIMMEL_API_LANE=on  HIMMEL_GEMINI_ACCOUNT=<A|B|C|D>   (auto is not supported)
 //        [HIMMEL_GEMINI_CREDIT_CONFIG=<roster>] default ~/.himmel/state/api-credit-gemini/config.json
@@ -16,7 +16,7 @@
 //        a regular file opened without following symlinks, mode 600, owned by the caller). GEMINI_API_KEY and
 //        GOOGLE_API_KEY in the environment are never used. The key travels only in the x-goog-api-key header: never
 //        in a URL, a log, a command line or a file.
-//        The roster must set enforce_budget true and cap_usd at or under 75.000000 (the AI Studio spend cap).
+//        The roster must set enforce_budget true and a positive cap_usd (e.g. "75.000000" initially).
 //        Both launchers check --corpus and --purpose and the full outbound payload against scripts/guardrails/egress-matrix.json
 //        before reading the key or reserving credit.
 // The spend is bounded before the request: maxOutputTokens (thinking tokens count toward it) is derived from the
@@ -27,22 +27,29 @@
 //        rejected; 124 the call timed out (cost unknown, the reservation is marked unknown).
 import { execFileSync } from 'node:child_process';
 import { closeSync, constants as fsConstants, existsSync, fstatSync, lstatSync, openSync, readFileSync, readSync, readlinkSync, realpathSync } from 'node:fs';
+import { request as httpRequest } from 'node:http';
+import { request as httpsRequest } from 'node:https';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readonlyTools, toolBudget, ToolRefusal } from './readonly-tools.mjs';
 import { evaluate, loadMatrix } from '../guardrails/egress-matrix-eval.mjs';
 import { configuredAccount, creditState } from '../lib/api-credit-state.mjs';
 import { admitPrivate, DEFAULT_BASE_URL, stationEgressEnv } from '../lib/google-private-egress.mjs';
+import { apiPriceFor, loadPrices } from '../lanes/model-price.mjs';
+import { BudgetRefusal, LINES, openProbe } from '../verify/llm-health-budget.mjs';
 
 const require = createRequire(import.meta.url);
 const { phiListPaths } = require('../guardrails/phi-list-paths.cjs');
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const MAX_PROMPT = 8 * 1024 * 1024;
-const MAX_GOOGLE_CAP = 75000000n;
 const MAX_OUT_CAP = 65536;
 const MIN_OUT = 16;
+// A non-streaming gemini-4 request stops here with CONTINUATION: https://docs.cloud.google.com/gemini-enterprise-agent-platform/reference/models/inference
+const REQUEST_OUT_CAP = 32768n;
+const MAX_REQUESTS = 6;
 const EFFORTS = ['minimal', 'low', 'medium', 'high'];
 
 export class Refusal extends Error {}
@@ -81,11 +88,15 @@ function parseArgs(argv) {
       if (argv[i + 1] !== undefined && !argv[i + 1].startsWith('--')) o.prompt = argv[++i];
     } else if (a === '--model') o.model = value(i++, a);
     else if (a === '--max-budget-usd') o.budget = value(i++, a);
+    else if (a === '--keep-headroom-usd') o.keep = value(i++, a);
     else if (a === '--corpus') o.corpora.push(value(i++, a));
     else if (a === '--purpose') o.purpose = value(i++, a);
     else if (a === '--output-format') o.format = value(i++, a);
     else if (a === '--effort') o.effort = value(i++, a);
     else if (a === '--append-system-prompt-file') o.sysFile = value(i++, a);
+    else if (a === '--tools') o.tools = value(i++, a);
+    else if (a === '--tool-root') o.toolRoot = value(i++, a);
+    else if (a === '--tool-ref') o.toolRef = value(i++, a);
     else refuse(`unsupported flag ${a.slice(0, 40)}`);
   }
   if (!o.p) refuse('-p is required');
@@ -96,6 +107,7 @@ function parseArgs(argv) {
   if (o.effort && !EFFORTS.includes(o.effort)) refuse(`--effort must be one of ${EFFORTS.join(', ')}`);
   checkModel(o.model);
   o.budgetMicro = parseBudget(o.budget);
+  if (o.keep !== undefined && !/^(0|[1-9][0-9]{0,6})(\.[0-9]{1,6})?$/.test(o.keep)) refuse('--keep-headroom-usd must be a non-negative decimal with at most 6 places');
   return o;
 }
 
@@ -161,12 +173,12 @@ function nanoPerToken(price) {
   return BigInt(n);
 }
 function priceOf(model) {
-  let table;
-  try { table = JSON.parse(readFileSync(join(HERE, 'gemini-prices.json'), 'utf8')); } catch { refuse('price table is unreadable'); }
-  if (!table?.models || !Object.hasOwn(table.models, model)) refuse(`no price for model ${model}`);
-  const p = table.models[model];
-  return { input: nanoPerToken(p.input), cached: nanoPerToken(p.cached_input), output: nanoPerToken(p.output),
-    batchInput: nanoPerToken(p.batch_input), batchOutput: nanoPerToken(p.batch_output), effort: p.effort !== false };
+  let rows;
+  try { rows = loadPrices(); } catch { refuse('price table is unreadable'); }
+  const p = apiPriceFor('gemini', model, rows);
+  if (!p) refuse(`no price for model ${model}`);
+  return { input: nanoPerToken(p.input), cached: nanoPerToken(p.cacheRead), output: nanoPerToken(p.output),
+    batchInput: nanoPerToken(p.api.batchInput), batchOutput: nanoPerToken(p.api.batchOutput), effort: p.api.effort };
 }
 
 export const microText = (m) => `${m / 1000000n}.${String(m % 1000000n).padStart(6, '0')}`;
@@ -411,7 +423,7 @@ function resolveGuardRoots(env) {
   return { lunaRoots, handoverRoots };
 }
 
-export function checkEgress({ corpora, purpose, provider, texts, files = [], env, stationEnv }) {
+export function preReservationPathScan({ corpora, purpose, provider, texts, files = [], env, stationEnv, pinnedBlob = false }) {
   let matrix;
   try { matrix = loadMatrix(); } catch { refuse('egress: matrix is unreadable'); }
   if (!Array.isArray(matrix.purposes) || !matrix.purposes.includes(purpose)) refuse(`egress: unknown purpose ${purpose}`);
@@ -425,13 +437,14 @@ export function checkEgress({ corpora, purpose, provider, texts, files = [], env
     checkCell(corpus);
   }
 
-  checkEgressPaths({ texts, files, env }, checkCell);
+  const code = pinnedBlob && files.length > 0 && corpora.length === 1 && corpora[0] === 'himmel-code' && purpose === 'inference';
+  checkEgressPaths({ texts, files, env, code }, checkCell);
   if (stationEnv.HOME !== env.HOME) {
-    checkEgressPaths({ texts, files, env: stationEnv }, checkCell);
+    checkEgressPaths({ texts, files, env: stationEnv, code }, checkCell);
   }
 }
 
-function checkEgressPaths({ texts, files, env }, checkCell) {
+function checkEgressPaths({ texts, files, env, code }, checkCell) {
   const phiRoots = collectPhiRoots(env);
   const { lunaRoots, handoverRoots } = resolveGuardRoots(env);
   const homeRaw = env.HOME ? stripTrailingSlash(env.HOME) : '';
@@ -471,6 +484,10 @@ function checkEgressPaths({ texts, files, env }, checkCell) {
     }
   }
 
+  const checkLiteral = (corpus, why) => {
+    if (code && ['luna-personal', 'luna-clippings', 'handover-state'].includes(corpus)) return;
+    checkCell(corpus, why);
+  };
   const MAX_EGRESS_CANDIDATES = 20000;
   const MAX_PATH_SCAN_LEN = 4096;
   const MAX_PATH_PREFIXES = 32;
@@ -498,7 +515,7 @@ function checkEgressPaths({ texts, files, env }, checkCell) {
     const real = canonPath(expanded);
     if (real === '/' || (homeReal && real === homeReal)) return;
     const pc = classify(expanded, real);
-    if (pc) checkCell(pc, 'payload path');
+    if (pc) checkLiteral(pc, 'payload path');
   };
   for (const text of texts) {
     if (!text) continue;
@@ -511,12 +528,12 @@ function checkEgressPaths({ texts, files, env }, checkCell) {
       if (luna.raw !== '/' && (text.includes(luna.raw) || text.includes(luna.real))) {
         const onlyClippings = !text.replaceAll(`${luna.raw}/Clippings`, '').includes(luna.raw)
           && !text.replaceAll(`${luna.real}/Clippings`, '').includes(luna.real);
-        checkCell(onlyClippings ? 'luna-clippings' : 'luna-personal', 'payload luna root');
+        checkLiteral(onlyClippings ? 'luna-clippings' : 'luna-personal', 'payload luna root');
       }
     }
     for (const handover of handoverRoots) {
       if (handover.raw !== '/' && (text.includes(handover.raw) || text.includes(handover.real))) {
-        checkCell('handover-state', 'payload handover root');
+        checkLiteral('handover-state', 'payload handover root');
       }
     }
     const hasSepBefore = (idx) => idx === 0
@@ -595,8 +612,7 @@ export function launchContext(env, model) {
     const roster = configuredAccount(base);
     if (roster.verdict) refuse(`roster: ${roster.reason}`);
     if (roster.enforce_budget !== true) refuse('roster: enforce_budget must be true for the Google lane');
-    const capMicro = parseBudget(roster.cap_usd);
-    if (capMicro > MAX_GOOGLE_CAP) refuse('roster: cap_usd must be at most 75.000000 for the Google lane');
+    parseBudget(roster.cap_usd);
     const stateDir = dirname(roster.ledger_path);
     const ledgerEnv = { ...base, HIMMEL_API_CREDIT_SNAPSHOT: join(stateDir, 'snapshot.json') };
     return { ledgerEnv, key: readKey(stateDir, letter), price: priceOf(model) };
@@ -633,6 +649,26 @@ export function usageOf(u) {
 export const textOf = (response) => (Array.isArray(response?.candidates?.[0]?.content?.parts) ? response.candidates[0].content.parts : [])
   .filter((p) => typeof p?.text === 'string' && p.thought !== true).map((p) => p.text).join('');
 
+// Not fetch: it gives up after 300 s without response headers, https://github.com/nodejs/undici/blob/main/docs/docs/api/Client.md
+function post(url, headers, body, signal) {
+  return new Promise((done, fail) => {
+    const send = url.startsWith('https:') ? httpsRequest : httpRequest;
+    const req = send(url, { method: 'POST', headers, signal }, (res) => {
+      if (res.statusCode >= 300 && res.statusCode < 400) {
+        res.resume();
+        fail(Object.assign(new Error('redirect refused'), { code: 'REDIRECT' }));
+        return;
+      }
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('error', fail);
+      res.on('end', () => done({ status: res.statusCode, text: Buffer.concat(chunks).toString('utf8') }));
+    });
+    req.on('error', fail);
+    req.end(body);
+  });
+}
+
 async function main() {
   const o = parseArgs(process.argv.slice(2));
   const env = process.env;
@@ -649,97 +685,209 @@ async function main() {
   let sysReal = '';
   if (o.sysFile) {
     const read = readInputFile(o.sysFile, '--append-system-prompt-file', (real) => {
-      checkEgress({ ...guard, texts: [], files: [o.sysFile, real] });
+      preReservationPathScan({ ...guard, texts: [], files: [o.sysFile, real] });
     });
     sysReal = read.real;
     system = read.text;
   }
 
   const files = o.sysFile ? [o.sysFile, sysReal] : [];
-  checkEgress({ ...guard, texts: [system, prompt], files });
+  preReservationPathScan({ ...guard, texts: [system, prompt], files });
 
+  if (o.tools && (o.corpora.length !== 1 || o.corpora[0] !== 'himmel-code' || o.purpose !== 'inference')) {
+    refuse('tools require --corpus himmel-code --purpose inference');
+  }
+  const tools = readonlyTools(o, input => preReservationPathScan({ ...guard, ...input }));
   const bytes = Buffer.byteLength(system) + Buffer.byteLength(prompt);
   const jobId = `gemini-${Date.now()}-${process.pid}`;
-  admitPrivate({ ...egress, account: letter, bytes, items: 1, jobId, baseUrl: stationBase,
-    inputDirs: [process.cwd(), ...files.map((file) => dirname(resolve(file)))], refuse });
+  const admit = (size) => admitPrivate({ ...egress, account: letter, bytes: size, items: 1, jobId, baseUrl: stationBase,
+    inputDirs: [process.cwd(), ...files.map((file) => dirname(resolve(file))), ...(tools ? [resolve(o.toolRoot)] : [])], refuse });
+  if (!tools) admit(bytes);
 
   const { ledgerEnv, key, price } = ctx.load();
   if (o.effort && !price.effort) refuse(`--effort is not supported for model ${o.model}`);
+  const probing = env.HIMMEL_API_KIND === 'probe';
+  if (probing && (o.effort || o.sysFile || o.format !== 'json')) refuse('a probe takes --output-format json and no --effort or --append-system-prompt-file');
+  if (probing && o.budgetMicro > BigInt(LINES.gemini.alloc)) refuse(`a probe budget is at most ${microText(BigInt(LINES.gemini.alloc))}`);
+  const probe = probing ? openProbe(env, { provider: 'gemini', model: o.model, upstream: env.HIMMEL_GEMINI_BASE_URL, key }) : null;
   const inputUpper = BigInt(bytes + 256);
-  const room = o.budgetMicro * 1000n - inputUpper * price.input;
-  let maxOut = room > 0n && price.output > 0n ? room / price.output : 0n;
-  if (maxOut > BigInt(MAX_OUT_CAP)) maxOut = BigInt(MAX_OUT_CAP);
+  const budgetNano = o.budgetMicro * 1000n;
+  const outputFor = (inputTokens) => {
+    const room = budgetNano - inputTokens * price.input;
+    return room > 0n && price.output > 0n ? room / price.output : 0n;
+  };
+  let maxOut = outputFor(inputUpper);
+  if (o.model.startsWith('gemini-4-') && maxOut > REQUEST_OUT_CAP) {
+    const resumable = outputFor(2n * inputUpper + REQUEST_OUT_CAP);
+    maxOut = resumable > REQUEST_OUT_CAP ? resumable : REQUEST_OUT_CAP;
+  }
+  const outCap = BigInt(probe ? LINES.gemini.maxOutput : MAX_OUT_CAP);
+  if (maxOut > outCap) maxOut = outCap;
   if (maxOut < BigInt(MIN_OUT)) refuse('budget too small for this prompt and model');
-
-  reserve(ledgerEnv, jobId, o.budgetMicro);
 
   const body = { contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: Number(maxOut) } };
   if (system) body.systemInstruction = { parts: [{ text: system }] };
   if (o.effort) body.generationConfig.thinkingConfig = { thinkingLevel: o.effort };
 
+  const toolCap = o.model.startsWith('gemini-4-') ? REQUEST_OUT_CAP : MAX_OUT_CAP;
+  if (tools) {
+    body.tools = [{ functionDeclarations: tools.declarations }];
+    body.generationConfig.maxOutputTokens = toolBudget(body, budgetNano, price, toolCap);
+    if (body.generationConfig.maxOutputTokens < MIN_OUT) refuse('budget too small for this prompt and model');
+    admit(Buffer.byteLength(JSON.stringify(body)));
+  }
+
+  reserve(ledgerEnv, jobId, o.budgetMicro, o.keep === undefined ? {} : { keep_usd: o.keep });
+
+  if (probe) {
+    try { probe.claim(jobId, Buffer.byteLength(JSON.stringify(body)), body.generationConfig.maxOutputTokens); } catch (e) {
+      warnSettle('gemini-api', creditState('settle', { id: jobId, usd: '0', completion: 'verified' }, ledgerEnv));
+      throw e;
+    }
+  }
+  const unknown = (error, status = null) => {
+    const note = unknownNote('gemini-api', jobId, ledgerEnv);
+    probe?.settle(jobId, null, { error, http_status: status });
+    return note;
+  };
+  const callS = probe ? Math.min(timeoutS, 30) : timeoutS;
+
+  const total = { prompt: 0, cached: 0, answer: 0, thinking: 0 };
+  let nanoCost = 0n;
+  const costMicro = () => (nanoCost + 999n) / 1000n;
+  const settleSpent = () => warnSettle('gemini-api', creditState('settle', { id: jobId, usd: microText(costMicro()), completion: 'verified' }, ledgerEnv));
+  function refusedRound(e) {
+    settleSpent();
+    process.stderr.write(`gemini-api: tool round refused: ${oneLine(e?.message || 'unknown', key)}\n`);
+    return 1;
+  }
+  let data, reason;
+  let result = '';
+  let notResumed = '';
+
   const ctl = new AbortController();
   let timedOut = false;
-  const timer = setTimeout(() => { timedOut = true; ctl.abort(); }, timeoutS * 1000);
-  let status, text;
+  const timer = setTimeout(() => { timedOut = true; ctl.abort(); }, callS * 1000);
   try {
-    const res = await fetch(`${apiBase}/models/${o.model}:generateContent`, {
-      method: 'POST',
-      headers: { 'x-goog-api-key': key, 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-      redirect: 'error',
-      signal: ctl.signal,
-    });
-    status = res.status;
-    text = await res.text();
-  } catch (e) {
-    const note = unknownNote('gemini-api', jobId, ledgerEnv);
-    if (timedOut) {
-      process.stderr.write(`gemini-api: call timed out after ${timeoutS}s; ${note}\n`);
-      return 124;
+    let continuations = 0;
+    let generated = 0n;
+    for (;;) {
+      let status, text;
+      try {
+        ({ status, text } = await post(`${apiBase}/models/${o.model}:generateContent`,
+          { 'x-goog-api-key': key, 'Content-Type': 'application/json' }, JSON.stringify(body), ctl.signal));
+      } catch (e) {
+        const note = unknown(timedOut ? 'timeout' : e?.code === 'REDIRECT' ? 'redirect' : 'connection');
+        if (timedOut) {
+          process.stderr.write(`gemini-api: call timed out after ${callS}s; ${note}\n`);
+          return 124;
+        }
+        process.stderr.write(`gemini-api: call failed before a response (${oneLine(e?.code || e?.name || 'network error', key)}); ${note}\n`);
+        return 1;
+      }
+
+      data = null;
+      try { data = JSON.parse(text); } catch { data = null; }
+
+      if (status < 200 || status >= 300) {
+        if (status >= 500) {
+          const note = unknown('http', status);
+          process.stderr.write(`gemini-api: call failed (HTTP ${status}): ${oneLine(data?.error?.message ?? text, key)}; ${note}\n`);
+          return 1;
+        }
+        const settled = probe ? (unknown('http', status), true) : settleSpent();
+        if (keyRejected(status, data)) {
+          const rejOk = warnLedger('gemini-api', 'key-rejected', creditState('key-rejected', {}, ledgerEnv));
+          process.stderr.write(`gemini-api: account ${letter} rejected the key${rejOk ? '' : ' (failed to mark key rejected)'}${settled ? '' : ` (warning: ledger settlement failed for reservation ${jobId})`}\n`);
+          return 6;
+        }
+        process.stderr.write(`gemini-api: call failed (HTTP ${status}): ${oneLine(data?.error?.message ?? text, key)}${settled ? '' : ` (warning: ledger settlement failed for reservation ${jobId})`}\n`);
+        return 1;
+      }
+
+      const t = data && typeof data === 'object' ? usageOf(data.usageMetadata) : null;
+      if (!t) {
+        const note = unknown('missing usage', status);
+        process.stderr.write(`gemini-api: the response carried no usable usage; ${note}\n`);
+        return 1;
+      }
+      for (const k of Object.keys(total)) total[k] += t[k];
+      nanoCost += BigInt(t.prompt - t.cached) * price.input + BigInt(t.cached) * price.cached + BigInt(t.answer + t.thinking) * price.output;
+      const candidate = data.candidates?.[0];
+      reason = candidate?.finishReason;
+      if (tools && reason !== 'CONTINUATION') {
+        const content = candidate?.content;
+        const calls = (Array.isArray(content?.parts) ? content.parts : []).filter(p => p?.functionCall).map(p => p.functionCall);
+        if (reason !== 'STOP') break;
+        if (calls.length) {
+          try {
+            const outputs = tools.run(calls);
+            const parts = calls.map(({ name, id }, i) => ({
+              functionResponse: { name, id, response: { output: outputs[i] } },
+            }));
+            delete body.continuationToken;
+            generated = 0n;
+            body.contents.push(content, { role: 'user', parts });
+            body.generationConfig.maxOutputTokens = toolBudget(body, budgetNano - nanoCost, price, toolCap);
+            if (body.generationConfig.maxOutputTokens < MIN_OUT) throw new ToolRefusal('budget exhausted');
+            admit(Buffer.byteLength(JSON.stringify(body)));
+          } catch (e) { return refusedRound(e); }
+          continue;
+        }
+      }
+      result += textOf(data);
+      if (probe) {
+        const fault = reason !== 'STOP' ? `finish reason ${oneLine(reason ?? 'unknown', key)}`
+          : data.modelVersion !== o.model ? 'wrong model' : typeof data.responseId !== 'string' || !data.responseId ? 'no response id'
+            : t.prompt < 1 || t.answer < 1 ? 'missing usage' : t.answer + t.thinking > LINES.gemini.maxOutput ? 'output over the cap' : '';
+        if (fault) {
+          const note = unknown(fault, status);
+          process.stderr.write(`gemini-api: probe refused the response (${fault}); ${note}\n`);
+          return 1;
+        }
+      }
+      if (reason !== 'CONTINUATION') break;
+
+      const token = data.candidates[0].continuationToken;
+      generated += BigInt(t.answer + t.thinking);
+      const nextInput = (BigInt(t.prompt) > inputUpper ? BigInt(t.prompt) : inputUpper) + generated;
+      if (typeof token !== 'string' || !token || token === body.continuationToken) notResumed = 'no continuation token';
+      else if (++continuations >= MAX_REQUESTS) notResumed = 'request limit reached';
+      else if (generated >= maxOut) notResumed = 'output limit reached';
+      else if (tools) {
+        const replay = { ...body, continuationToken: token };
+        const remaining = budgetNano - nanoCost - generated * price.input;
+        const cap = Math.min(body.generationConfig.maxOutputTokens, Number(maxOut - generated));
+        body.generationConfig.maxOutputTokens = Math.min(toolBudget(replay, remaining, price, cap),
+          Number((budgetNano - nanoCost - nextInput * price.input) / price.output));
+        if (body.generationConfig.maxOutputTokens < MIN_OUT) notResumed = 'the budget cannot cover another request';
+      } else if (nanoCost + nextInput * price.input + (maxOut - generated) * price.output > budgetNano) notResumed = 'the budget cannot cover another request';
+      if (notResumed) break;
+      body.continuationToken = token;
+      if (tools) {
+        try { admit(Buffer.byteLength(JSON.stringify(body))); } catch (e) { return refusedRound(e); }
+      }
     }
-    process.stderr.write(`gemini-api: call failed before a response (${oneLine(e?.cause?.code || e?.name || 'network error', key)}); ${note}\n`);
-    return 1;
   } finally { clearTimeout(timer); }
 
-  let data = null;
-  try { data = JSON.parse(text); } catch { data = null; }
-
-  if (status < 200 || status >= 300) {
-    if (status >= 500) {
-      const note = unknownNote('gemini-api', jobId, ledgerEnv);
-      process.stderr.write(`gemini-api: call failed (HTTP ${status}): ${oneLine(data?.error?.message ?? text, key)}; ${note}\n`);
+  const settled = settleSpent();
+  creditState('key-ok', {}, ledgerEnv);
+  if (probe) {
+    const recorded = probe.settle(jobId, settled ? Number(costMicro()) : null, { http_status: 200, response_id: data.responseId,
+      request_id: data.responseId, returned_model: data.modelVersion, input_tokens: total.prompt, output_tokens: total.answer + total.thinking });
+    if (!recorded || !settled) {
+      process.stderr.write('gemini-api: probe settlement failed; the result is refused\n');
       return 1;
     }
-    const settled = warnSettle('gemini-api', creditState('settle', { id: jobId, usd: '0', completion: 'verified' }, ledgerEnv));
-    if (keyRejected(status, data)) {
-      const rejOk = warnLedger('gemini-api', 'key-rejected', creditState('key-rejected', {}, ledgerEnv));
-      process.stderr.write(`gemini-api: account ${letter} rejected the key${rejOk ? '' : ' (failed to mark key rejected)'}${settled ? '' : ` (warning: ledger settlement failed for reservation ${jobId})`}\n`);
-      return 6;
-    }
-    process.stderr.write(`gemini-api: call failed (HTTP ${status}): ${oneLine(data?.error?.message ?? text, key)}${settled ? '' : ` (warning: ledger settlement failed for reservation ${jobId})`}\n`);
-    return 1;
   }
 
-  const t = data && typeof data === 'object' ? usageOf(data.usageMetadata) : null;
-  if (!t) {
-    const note = unknownNote('gemini-api', jobId, ledgerEnv);
-    process.stderr.write(`gemini-api: the response carried no usable usage; ${note}\n`);
-    return 1;
-  }
-  const nanoCost = BigInt(t.prompt - t.cached) * price.input + BigInt(t.cached) * price.cached + BigInt(t.answer + t.thinking) * price.output;
-  const costMicro = (nanoCost + 999n) / 1000n;
-  const settled = warnSettle('gemini-api', creditState('settle', { id: jobId, usd: microText(costMicro), completion: 'verified' }, ledgerEnv));
-  creditState('key-ok', {}, ledgerEnv);
-
-  const result = textOf(data);
-  const reason = data.candidates?.[0]?.finishReason;
   const ok = reason === 'STOP';
   if (o.format === 'json') {
     await out(process.stdout, `${JSON.stringify({
       type: 'result', subtype: ok ? 'success' : 'error_incomplete', is_error: !ok, result, model: data.modelVersion ?? o.model,
-      total_cost_usd: Number(microText(costMicro)),
-      usage: { input_tokens: t.prompt, cached_input_tokens: t.cached, output_tokens: t.answer, reasoning_tokens: t.thinking },
-      response_id: data.responseId ?? null, account: letter,
+      total_cost_usd: Number(microText(costMicro())),
+      usage: { input_tokens: total.prompt, cached_input_tokens: total.cached, output_tokens: total.answer, reasoning_tokens: total.thinking },
+      response_id: data.responseId ?? null, account: letter, ...(probe ? { job_id: jobId } : {}),
     })}\n`);
   } else if (result) await out(process.stdout, result.endsWith('\n') ? result : `${result}\n`);
   if (!settled) {
@@ -747,16 +895,17 @@ async function main() {
     return 1;
   }
   if (ok) return 0;
+  const detail = [result ? '' : `no visible output; ${total.thinking} thinking tokens`, notResumed && `not resumed: ${notResumed}`].filter(Boolean).join('; ');
   process.stderr.write(data.promptFeedback?.blockReason
     ? `gemini-api: blocked: ${oneLine(data.promptFeedback.blockReason, key)}\n`
-    : `gemini-api: incomplete: ${oneLine(reason ?? 'unknown', key)}\n`);
+    : `gemini-api: incomplete: ${oneLine(reason ?? 'unknown', key)}${detail ? ` (${detail})` : ''}\n`);
   return 1;
 }
 
 const isEntry = () => { try { return realpathSync(fileURLToPath(import.meta.url)) === realpathSync(process.argv[1]); } catch { return false; } };
 if (process.argv[1] && isEntry()) {
   main().then(finish, async (e) => {
-    if (e instanceof Refusal) {
+    if (e instanceof ToolRefusal || e instanceof Refusal || e instanceof BudgetRefusal) {
       process.stderr.write(`gemini-api: refused: ${e.message}\n`);
       return finish(2);
     }

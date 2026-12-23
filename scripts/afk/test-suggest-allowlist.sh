@@ -40,7 +40,7 @@ FAKE_HOME="$TMP_ROOT/home/op"
 mkdir -p "$FAKE_HOME"
 now_ts=$(date -u +%FT%TZ)
 
-run_row() { # <id> <run_as> <exit> <argv-json> [ts] [kind]
+run_row() {
     printf '{"argv": %s, "duration_ms": 12, "event": "run", "exit": %s, "id": "%s", "kind": "%s", "result": "ran", "run_as": "%s", "ts": "%s"}\n' \
         "$4" "$3" "$1" "${6:-run}" "$2" "${5:-$now_ts}"
 }
@@ -49,15 +49,12 @@ run_row() { # <id> <run_as> <exit> <argv-json> [ts] [kind]
     run_row c0000002 root 0 '["/opt/fixture/bin/crontab", "-l"]'
     run_row c0000003 root 1 '["/opt/fixture/bin/crontab", "-l"]'
     run_row p0000001 root 0 '["/opt/fixture/bin/pacman", "-Syu"]'
-    # folds into one group: the int and the $HOME path vary
     run_row t0000001 op 0 "[\"/opt/fixture/bin/tailx\", \"-n\", \"20\", \"$FAKE_HOME/a.log\"]"
     run_row t0000002 op 0 "[\"/opt/fixture/bin/tailx\", \"-n\", \"50\", \"$FAKE_HOME/b.log\"]"
-    # same argv under two run_as values: two groups, two distinct class names
     run_row u0000001 root 0 '["/opt/fixture/bin/uptimex"]'
     run_row u0000002 root 0 '["/opt/fixture/bin/uptimex"]'
     run_row u0000003 op 0 '["/opt/fixture/bin/uptimex"]'
     run_row u0000004 op 0 '["/opt/fixture/bin/uptimex"]'
-    # ignored: older than --since, a refused run, a sudo-kind run, a bare request row
     run_row o0000001 root 0 '["/opt/fixture/bin/crontab", "-l"]' 2020-01-01T00:00:00Z
     printf '{"event": "run", "id": "n0000001", "kind": "run", "result": "never-remote", "rule": "disk-wipe", "run_as": "root", "ts": "%s", "argv": ["/usr/bin/wipefs", "-a", "/dev/sda"]}\n' "$now_ts"
     run_row s0000001 root 0 '["/usr/bin/systemctl", "restart", "x.service"]' "$now_ts" sudo
@@ -66,7 +63,6 @@ run_row() { # <id> <run_as> <exit> <argv-json> [ts] [kind]
 
 hash256() { if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi; }
 snapshot() { tar -cf - -C "$TMP_ROOT" . | hash256; }
-# expect_ok <rc> <name>: a CLI call must exit 0 before its output is judged
 expect_ok() { if [ "$1" -eq 0 ]; then pass "$2 exits 0"; else fail "$2 exits 0" "rc=$1"; fi; }
 
 echo "TEST: fixture ledger suggests crontab once with count 3, pacman seen once"

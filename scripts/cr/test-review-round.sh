@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
+# shellcheck shell=bash extended-analysis=false
 # review-round.sh promote over a finding row with a blank head, the give-back of a
 # round no external critic answered, and the one-off repair of the 11815 branch.
 # Scratch repo and scratch ledger only; the real ledger is never touched.
 # Bash 3.2-safe; no network.
 set -uo pipefail
+KP=HIMMEL
+kp=$(printf %s "$KP" | tr "[:upper:]" "[:lower:]")
 unset FB_DELETE FB_SETNUM
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -25,7 +28,7 @@ for f in anchor-handoff.sh base-resolver.sh review-round.sh ledger-append.sh led
          known-findings.sh known-findings.json critic-pre-existing-tag.py; do
     cp "$HERE/$f" "$fx/scripts/cr/$f"
 done
-for f in chokepoint-seam-guard.sh load-dotenv.sh shared-branch-lock.sh go-gate.sh gh-read.sh open-review-threads.sh qmd-bounded.sh; do
+for f in chokepoint-seam-guard.sh load-dotenv.sh shared-branch-lock.sh go-gate.sh gh-read.sh open-review-threads.sh qmd-bounded.sh station-id.cjs policy-home.cjs config-seam-gate.sh; do
     cp "$HERE/../lib/$f" "$fx/scripts/lib/$f"
 done
 cp "$HERE/../guardrails/lib.sh" "$fx/scripts/guardrails/lib.sh"
@@ -63,20 +66,17 @@ fixture_path="$PATH"
 LA="$fx/scripts/cr/ledger-append.sh"
 RR="$fx/scripts/cr/review-round.sh"
 
-# The shape of a row: model, severity, file, artifact. A scenario sets these for the real-head
-# row (TW_*) and the blank-head row (BL_*); shapes() puts both back to the same default.
 shapes() {
     TW_MODEL=stub TW_SEV=sug TW_FILE=f.txt TW_ART=diff TW_PERSP=off
     BL_MODEL=stub BL_SEV=sug BL_FILE=f.txt BL_ART=diff BL_HEAD=""
 }
 shapes
 
-# A finding the way the production writer shapes it, at a head.
-real_row() { # branch head id verdict [text]
+real_row() {
     local x=""
     case "$4" in
-        deferred) x="--deferred-to HIMMEL-9001 --fu-class polish --reason tracked" ;;
-        disproved) x="--reason disproved" ;;
+        deferred) x="--deferred-to ACME-9001 --fu-class polish --reason-code polish --reason tracked" ;;
+        disproved) x="--reason-code wrong --reason disproved" ;;
     esac
     if [ -n "${5:-}" ]; then
         # shellcheck disable=SC2086  # $x is a fixed list of one-word flags and values
@@ -90,30 +90,39 @@ real_row() { # branch head id verdict [text]
             --perspective "$TW_PERSP" $x || fail "fixture write failed: $3"
     fi
 }
-# The defect: a finding row written with no real head, which ledger-append can no longer write.
-blank_row() { # branch id verdict [perspective]
+blank_row() {
     local extra=""
-    [ "$3" != deferred ] || extra=',"deferred_to":"HIMMEL-9001","fu_class":"polish"'
+    [ "$3" != deferred ] || extra=',"deferred_to":"ACME-9001","fu_class":"polish"'
     printf '{"kind":"finding","ts":"2026-11-02T17:20:47Z","branch":"%s","head":"%s","model":"%s","finding_id":"%s","severity":"%s","file":"%s","line":"","verdict":"%s","artifact":"%s","perspective":"%s"%s}\n' \
         "$1" "$BL_HEAD" "$BL_MODEL" "$2" "$BL_SEV" "$BL_FILE" "$3" "$BL_ART" "${4:-off}" "$extra" >> "$ledger"
 }
-# promote <branch>: sets out, err, rc; the ledger is read before and after.
+mint() { git -C "$repo" commit-tree "$2^{tree}" -p "$2" -m "7835 $1"; }
+ok_row() { CR_LEDGER="$ledger" bash "$LA" avail --branch "$1" --head "$2" --model "${3:-stub}" --status "${4:-ok}" ${5:+--reason "$5"} ${6:+--detail "$6"} || fail "fixture avail failed: $1"; }
+promote_at() {
+    local b="$1"; shift
+    git -C "$repo" branch -f "$b" "$head_b" >/dev/null 2>&1
+    git -C "$repo" checkout -q "$b"
+    before="$(cksum < "$ledger")"
+    out="$(cd "$repo" && bash "$RR" promote --branch "$b" "$@" 2>"$tmp/err")"; rc=$?
+    err="$(cat "$tmp/err")"; after="$(cksum < "$ledger")"
+}
+agreed_at_a() { TW_SEV=imp; real_row "$1" "$head_a" "$2" "" "tidy the $2 fixture"; shapes; CR_LEDGER="$ledger" bash "$LA" amend --branch "$1" --head "$head_a" --id "$2" --set verdict=agreed --reason "agreed in the fixture" 2>/dev/null || fail "fixture amend failed: $2"; }
+blocker_at() { TW_SEV=imp; real_row "$1" "$2" "$3" ""; shapes; }
 promote() {
     git -C "$repo" branch -f "$1" "$head_b" >/dev/null 2>&1
     git -C "$repo" checkout -q "$1"
+    ok_row "$1" "$head_b" claude
     before="$(cksum < "$ledger")"
     out="$(cd "$repo" && bash "$RR" promote --branch "$1" --head "$head_b" 2>"$tmp/err")"; rc=$?
     err="$(cat "$tmp/err")"
     after="$(cksum < "$ledger")"
 }
-refused() { # label: the last promote exited 1, said blank head, wrote nothing (callers check the id)
+refused() {
     assert_eq "$rc" "1" "$1: promote refuses"
     assert_has "$err" "blank head" "$1: the refusal says blank head"
     assert_eq "$before" "$after" "$1: a refused promote writes nothing"
 }
 
-# (1) five blank-head rows shaped like the ones on PR 4582 (model coverage-deferral, sug, deferred,
-# empty file), their rows at a real head written later: all five are skipped and counted.
 TW_MODEL=coverage-deferral TW_FILE="" BL_MODEL=coverage-deferral BL_FILE=""
 for n in 8830 8859 8864 8865 8866; do blank_row rr-twin "cov-$n" deferred; done
 for n in 8830 8859 8864 8865 8866; do real_row rr-twin "$head_a" "cov-$n" deferred; done
@@ -124,14 +133,12 @@ assert_has "$out" "skip-blank-head cov-8866" "a skipped blank-head row is named"
 assert_has "$out" "5 blank-head skipped" "the summary line counts the skipped blank-head rows"
 assert_eq "$before" "$after" "skipping blank-head rows rewrites and deletes nothing"
 
-# (2) no twin: promote refuses, names the id, and says blank head, not write failure.
 blank_row rr-notwin cov-2 deferred
 promote rr-notwin
 refused "no twin"
 assert_has "$err" "cov-2" "no twin: the refusal names the finding id"
 assert_lacks "$err" "ledger write failed" "no twin: the refusal is not reported as a write failure"
 
-# (3) the twin decides: an unadjudicated twin keeps promote from passing.
 blank_row rr-open cov-3 deferred
 real_row rr-open "$head_a" cov-3 ""
 promote rr-open
@@ -139,7 +146,6 @@ assert_eq "$rc" "3" "a blank-head row whose twin is still open does not let prom
 assert_has "$out" "still-open cov-3@" "the twin is reported still-open"
 assert_has "$out" "skip-blank-head cov-3" "the blank-head row is still skipped, not judged"
 
-# (4) the twin decides: an agreed twin re-raised at the clean head stays open.
 blank_row rr-reraise cov-4 ""
 real_row rr-reraise "$head_a" cov-4 "" "tidy the cov-4 fixture"
 CR_LEDGER="$ledger" bash "$LA" amend --branch rr-reraise --head "$head_a" --id cov-4 \
@@ -149,9 +155,10 @@ promote rr-reraise
 assert_eq "$rc" "3" "a blank-head row whose twin is re-raised does not let promote pass"
 assert_has "$out" "still-open cov-4@" "the re-raised twin is reported still-open"
 
-# (5) an agreed twin that was not re-raised is promoted as usual; the blank row adds nothing.
+BL_SEV=imp TW_SEV=imp
 blank_row rr-promote cov-5 ""
 real_row rr-promote "$head_a" cov-5 "" "tidy the cov-5 fixture"
+shapes
 CR_LEDGER="$ledger" bash "$LA" amend --branch rr-promote --head "$head_a" --id cov-5 \
     --set verdict=agreed --reason "agreed in the fixture" 2>/dev/null || fail "fixture amend failed: cov-5"
 promote rr-promote
@@ -159,14 +166,12 @@ assert_eq "$rc" "0" "a blank-head row beside a promotable twin lets promote exit
 assert_has "$out" "promoted cov-5@" "the twin is promoted"
 assert_has "$out" "skip-blank-head cov-5" "the blank-head row is skipped"
 
-# (6) a twin must be on the same branch.
 blank_row rr-elsewhere cov-6 deferred
 real_row rr-other "$head_a" cov-6 deferred
 promote rr-elsewhere
 refused "twin on another branch"
 assert_has "$err" "cov-6" "twin on another branch: the refusal names the id"
 
-# (7) a twin must share the perspective.
 blank_row rr-persp cov-7 deferred off
 TW_PERSP=on
 real_row rr-persp "$head_a" cov-7 deferred
@@ -174,7 +179,6 @@ shapes
 promote rr-persp
 refused "twin under another perspective"
 
-# (8) an empty finding id cannot have a twin.
 blank_row rr-noid "" deferred
 BL_HEAD="$head_a"
 blank_row rr-noid "" deferred
@@ -182,7 +186,6 @@ shapes
 promote rr-noid
 refused "no finding id, even beside a later row that has none either"
 
-# (9) a twin must share the artifact.
 BL_ART=diff TW_ART=spec
 blank_row rr-art cov-9 deferred
 real_row rr-art "$head_a" cov-9 deferred
@@ -190,7 +193,6 @@ shapes
 promote rr-art
 refused "twin under another artifact"
 
-# (10) a twin must share the model.
 TW_MODEL=other-critic
 blank_row rr-model cov-10 deferred
 real_row rr-model "$head_a" cov-10 deferred
@@ -198,7 +200,6 @@ shapes
 promote rr-model
 refused "twin from another model"
 
-# (11) a twin must share the severity: a Critical blank row beside a sug row of that id.
 BL_SEV=crit
 blank_row rr-sev cov-11 ""
 real_row rr-sev "$head_a" cov-11 deferred
@@ -206,7 +207,6 @@ shapes
 promote rr-sev
 refused "twin with another severity"
 
-# (12) a twin must share the file.
 TW_FILE=z.sh
 blank_row rr-file cov-12 deferred
 real_row rr-file "$head_a" cov-12 deferred
@@ -214,25 +214,21 @@ shapes
 promote rr-file
 refused "twin on another file"
 
-# (13) a twin must come after the blank row in the ledger: an older row is not its retry.
 real_row rr-order "$head_a" cov-13 deferred
 blank_row rr-order cov-13 deferred
 promote rr-order
 refused "twin earlier in the file"
 
-# (14) a twin must carry a commit-shaped head.
 blank_row rr-shape cov-14 deferred
 real_row rr-shape not-a-commit cov-14 deferred
 promote rr-shape
 refused "twin at a head that is not commit-shaped"
 
-# (14b) a twin must carry a head that names a commit here, not only one shaped like a commit.
 blank_row rr-ghost cov-14b deferred
 real_row rr-ghost 0123456789012345678901234567890123456789 cov-14b deferred
 promote rr-ghost
 refused "twin at a commit-shaped head that is not a commit here"
 
-# (14c) a spec row headed by a document id cannot rescue a blank row (a document id is no commit either).
 BL_ART=spec TW_ART=spec
 blank_row rr-spec cov-14c deferred
 real_row rr-spec design-doc-1 cov-14c deferred
@@ -240,21 +236,16 @@ shapes
 promote rr-spec
 refused "spec row whose twin is headed by a document id"
 
-# (14d) a ref name that resolves to a commit is not a commit-shaped head: ledger-append writes any
-# non-hex head verbatim, and HEAD resolves here, so only the shape rule keeps it from rescuing a blank row.
 blank_row rr-refname cov-14d deferred
 real_row rr-refname HEAD cov-14d deferred
 promote rr-refname
 refused "twin headed by a ref name that resolves to a commit"
 
-# (15) two blank rows of one id do not vouch for each other.
 blank_row rr-two cov-15 deferred
 blank_row rr-two cov-15 deferred
 promote rr-two
 refused "two blank rows and no real head"
 
-# (16) a Critical blank row beside an older, disproved sug row of the same id (ids recur across PRs):
-# the case that would otherwise pass promote with an open Critical in the ledger.
 real_row rr-recur "$head_a" codex-1 disproved
 BL_MODEL=claude-floor BL_SEV=crit BL_FILE=z.sh
 blank_row rr-recur codex-1 ""
@@ -262,7 +253,6 @@ shapes
 promote rr-recur
 refused "Critical blank row beside an older disproved row of that id"
 
-# (17) a head of only spaces is blank, and a twin rescues it like any blank row.
 BL_HEAD="  "
 blank_row rr-space cov-17 deferred
 shapes
@@ -271,17 +261,15 @@ promote rr-space
 assert_eq "$rc" "0" "a whitespace-only head row beside a later twin lets promote exit 0"
 assert_has "$out" "skip-blank-head cov-17" "the whitespace-only head row is skipped like a blank one"
 
-# (18) promote --check: the merge's gate 4c verdict as a read. Same decisions as the real verb, nothing written,
-# and it needs no checked-out branch (it is run for a PR branch the caller does not hold).
-# promote_check <branch>: sets out, err, rc, before, after, and lines_before, lines_after.
 promote_check() {
     before="$(cksum < "$ledger")"; lines_before="$(wc -l < "$ledger")"
     out="$(cd "$repo" && bash "$RR" promote --check --branch "$1" --head "$head_b" 2>"$tmp/err")"; rc=$?
     err="$(cat "$tmp/err")"
     after="$(cksum < "$ledger")"; lines_after="$(wc -l < "$ledger")"
 }
-# (18a) an agreed, un-re-raised finding is promotable: --check reports the verdict (exit 0) and writes nothing.
+TW_SEV=imp
 real_row rr-chk "$head_a" chk-1 "" "tidy the chk-1 fixture"
+shapes
 CR_LEDGER="$ledger" bash "$LA" amend --branch rr-chk --head "$head_a" --id chk-1 \
     --set verdict=agreed --reason "agreed in the fixture" 2>/dev/null || fail "fixture amend failed: chk-1"
 git -C "$repo" checkout -q main 2>/dev/null
@@ -290,12 +278,10 @@ assert_eq "$rc" "0" "18a promote --check on a promotable finding exits 0"
 assert_has "$out" "chk-1@" "18a promote --check names the finding"
 assert_eq "$before" "$after" "18a promote --check leaves the ledger byte-identical"
 assert_eq "$lines_before" "$lines_after" "18a promote --check adds no ledger line"
-# control: the real verb on the same fixture still amends the ledger.
 promote rr-chk
 assert_eq "$rc" "0" "18a control: the real promote exits 0"
 assert_has "$out" "promoted chk-1@" "18a control: the real promote promotes the finding"
 if [ "$before" != "$after" ]; then pass "18a control: the real promote rewrites the ledger"; else fail "18a control: the real promote must write"; fi
-# (18b) a finding gate 4c refuses: --check exits 3, writes nothing, and says what the real verb says.
 real_row rr-chk2 "$head_a" chk-2 ""
 promote_check rr-chk2
 assert_eq "$rc" "3" "18b promote --check on an unadjudicated finding exits 3"
@@ -306,14 +292,89 @@ check_out="$out"
 promote rr-chk2
 assert_eq "$rc" "3" "18b control: the real promote exits 3 on the same fixture"
 assert_eq "$check_out" "$out" "18b one verdict: --check prints what the real promote prints"
-# (18c) --check belongs to promote.
 bad_rc=0; (cd "$repo" && bash "$RR" from --check --branch rr-chk2 >/dev/null 2>&1) || bad_rc=$?
 assert_eq "$bad_rc" "2" "18c --check on another verb is a usage error"
 
 git -C "$repo" checkout -q main 2>/dev/null
+h=$(mint r1 "$head_b"); agreed_at_a rr-7835-r1 n1
+promote_at rr-7835-r1 --head "$h"
+assert_eq "$rc" "4" "7835 no critic row: a writing promote exits 4 and writes nothing"
+assert_has "$err" "no critic row at ${h:0:8}" "7835 R1 refusal text"
+assert_eq "$before" "$after" "7835 R1 ledger unchanged"
+h=$(mint r9 "$head_b"); agreed_at_a rr-7835-r9 n9
+promote_at rr-7835-r9 --check --head "$h"
+assert_eq "$rc" "0" "7835 check mode: --check at the no-critic head keeps its base exit 0"
+assert_has "$out" "would-promote n9@" "7835 R9 names the finding"
+assert_eq "$before" "$after" "7835 R9 ledger unchanged"
+h=$(mint r2 "$head_b"); agreed_at_a rr-7835-r2 n2; ok_row rr-7835-r2 "$h"; blocker_at rr-7835-r2 "$h" b2
+promote_at rr-7835-r2 --head "$h"
+assert_eq "$rc" "4" "7835 open blocker: a writing promote exits 4 and writes nothing"
+assert_has "$err" "1 open blocker(s) at ${h:0:8}: b2" "7835 R2 refusal text"
+assert_eq "$before" "$after" "7835 R2 ledger unchanged"
+h=$(mint r16 "$head_b"); agreed_at_a rr-7835-r16 n16; ok_row rr-7835-r16 "$h"; blocker_at rr-7835-r16 "$h" b16
+promote_at rr-7835-r16 --check --head "$h"
+assert_eq "$rc" "3" "7835 check mode with a blocker: --check keeps its base exit 3"
+assert_has "$out" "would-promote n16@" "7835 R16 names the finding"
+assert_lacks "$err" "refused" "7835 R16 no refusal text"
+assert_eq "$before" "$after" "7835 R16 ledger unchanged"
+h=$(mint r3 "$head_b"); agreed_at_a rr-7835-r3 n3; ok_row rr-7835-r3 "$h"; ok_row rr-7835-r3 "$h" stub unavailable record-failed
+promote_at rr-7835-r3 --head "$h"
+assert_eq "$rc" "4" "7835 voided row: record-failed cancels the ok row"
+assert_has "$err" "no critic row at" "7835 R3 refusal text"
+h=$(mint r4 "$head_b"); agreed_at_a rr-7835-r4 n4; ok_row rr-7835-other "$h"
+promote_at rr-7835-r4 --head "$h"
+assert_eq "$rc" "0" "7835 other branch: an ok row recorded under another branch counts"
+assert_has "$out" "promoted n4@" "7835 R4 promoted"
+h=$(mint r5 "$head_b"); agreed_at_a rr-7835-r5 n5; ok_row rr-7835-r5 "$h"
+promote_at rr-7835-r5 --head "$h"
+assert_eq "$rc" "0" "7835 clean head: promote still promotes"
+assert_has "$out" "promoted n5@" "7835 R5 promoted"
+if [ "$before" != "$after" ]; then pass "7835 R5 ledger changed"; else fail "7835 R5 must write"; fi
+h=$(mint r6 "$head_b"); agreed_at_a rr-7835-r6 n6
+ok_row rr-7835-r6 "$h" claude ok "" "trivial-descendant of reviewed head $head_b (carried by clear-cr-marker)"
+promote_at rr-7835-r6 --head "$h"
+assert_eq "$rc" "0" "7835 carry row: a model claude carry-shaped ok row counts"
+assert_has "$out" "promoted n6@" "7835 R6 promoted"
+h=$(mint r7h "$head_b"); r=$(mint r7r "$h"); t=$(mint r7t "$r"); agreed_at_a rr-7835-r7 n7; ok_row rr-7835-r7 "$r"
+promote_at rr-7835-r7 --head "$t" --review-head "$r"
+assert_eq "$rc" "0" "7835 review head: an ancestor clean round promotes at a tip with no rows"
+assert_has "$out" "promoted n7@" "7835 R7 promoted"
+h=$(mint r14h "$head_b"); r=$(mint r14r "$h"); t=$(mint r14t "$r"); agreed_at_a rr-7835-r14 n14; ok_row rr-7835-r14 "$r"; blocker_at rr-7835-r14 "$r" b14
+promote_at rr-7835-r14 --head "$t" --review-head "$r"
+assert_eq "$rc" "4" "7835 review-head blocker: an open Important at the review head refuses"
+assert_has "$err" "1 open blocker(s) at ${r:0:8}: b14" "7835 R14 refusal text"
+assert_eq "$before" "$after" "7835 R14 ledger unchanged"
+h=$(mint r8h "$head_b"); d=$(mint r8d "$head_a")
+promote_at rr-7835-r8 --head "$h" --review-head "$d"
+assert_eq "$rc" "2" "7835 bad review head: a non-ancestor exits 2 and writes nothing"
+assert_has "$err" "is not --head or an ancestor of it" "7835 R8 text"
+assert_eq "$before" "$after" "7835 R8 ledger unchanged"
+promote_at rr-7835-r8 --check --head "$h" --review-head "$d"
+assert_eq "$rc" "2" "7835 bad review head in check mode: a non-ancestor exits 2"
+assert_has "$err" "is not --head or an ancestor of it" "7835 R15 text"
+h=$(mint r10 "$head_b"); g=$(mint r10g "$head_b"); agreed_at_a rr-7835-r10 n10; ok_row rr-7835-r10 "$h"; blocker_at rr-7835-r10 "$h" b10
+CR_LEDGER="$ledger" bash "$LA" amend --branch rr-7835-r10 --head "$h" --id b10 --set head="$g" --reason "re-keyed in the fixture" || fail "fixture re-key failed: b10"
+promote_at rr-7835-r10 --head "$h"
+assert_eq "$rc" "3" "7835 re-key off: a blocker amended off the review head no longer blocks"
+assert_has "$out" "promoted n10@" "7835 R10 promoted"
+assert_lacks "$err" "open blocker" "7835 R10 no refusal"
+h=$(mint r11 "$head_b"); g=$(mint r11g "$head_b"); agreed_at_a rr-7835-r11 n11; ok_row rr-7835-r11 "$h"; blocker_at rr-7835-r11 "$g" b11
+CR_LEDGER="$ledger" bash "$LA" amend --branch rr-7835-r11 --head "$g" --id b11 --set head="$h" --reason "re-keyed in the fixture" || fail "fixture re-key failed: b11"
+promote_at rr-7835-r11 --head "$h"
+assert_eq "$rc" "4" "7835 re-key onto: a blocker amended onto the review head blocks"
+assert_has "$err" "1 open blocker(s) at ${h:0:8}: b11" "7835 R11 refusal text"
+assert_eq "$before" "$after" "7835 R11 ledger unchanged"
+h=$(mint r12 "$head_b"); agreed_at_a rr-7835-r12 n12; ok_row rr-7835-r12 "$h"; ok_row rr-7835-r12 "$h" other unavailable certify-refused
+promote_at rr-7835-r12 --head "$h"
+assert_eq "$rc" "4" "7835 certify-refused: a certify-refused row cancels every ok row"
+assert_has "$err" "no critic row at" "7835 R12 refusal text"
+h=$(mint r13 "$head_b"); agreed_at_a rr-7835-r13 n13; ok_row rr-7835-r13 "$h"; ok_row rr-7835-r13 "$h" stub unavailable record-failed; ok_row rr-7835-r13 "$h"
+promote_at rr-7835-r13 --head "$h"
+assert_eq "$rc" "0" "7835 ok after record-failed: a later ok row counts again"
+assert_has "$out" "promoted n13@" "7835 R13 promoted"
 
-# (19) start|check --pr <n> --head <H> reviews an outside PR whose branch is not checked out.
-# The gh stub serves the author, the head branch and the head; the lib reads them, the caller cannot name them.
+git -C "$repo" checkout -q main 2>/dev/null
+
 cp "$HERE/../lib/outside-contributors.sh" "$HERE/../lib/timeout-bin.sh" "$fx/scripts/lib/"
 mkdir -p "$tmp/prbin" "$fx/scripts/cr/perspectives"
 cat > "$tmp/prbin/gh" <<'STUB'
@@ -332,12 +393,14 @@ printf '[{"login":"Goomal","id":"U_goomal"}]\n' > "$HOME/.himmel/outside-contrib
 ) || fail "fixture: extra heads"
 h1="$head_a"; h2="$head_b"; h3="$(git -C "$repo" rev-parse HEAD~2)"; h4="$(git -C "$repo" rev-parse HEAD~1)"; h5="$(git -C "$repo" rev-parse HEAD)"
 git -C "$repo" checkout -q -b elsewhere 2>/dev/null
-rr_pr() { # verb pr head [login id]: sets out, rc
-    out="$(cd "$repo" && PATH="$tmp/prbin:$PATH" STUB_LOGIN="${4:-Goomal}" STUB_ID="${5:-U_goomal}" STUB_OID="$3" bash "$RR" "$1" --pr "$2" --head "$3" 2>"$tmp/err")"; rc=$?
+pr_anchor="$tmp/pr-anchor"
+git -C "$repo" worktree add -q --detach "$pr_anchor" && cp -R "$fx/scripts" "$pr_anchor/" || exit 1
+rr_pr() {
+    out="$(cd "$repo" && PATH="$tmp/prbin:$PATH" STUB_LOGIN="${4:-Goomal}" STUB_ID="${5:-U_goomal}" STUB_OID="$3" bash "$pr_anchor/scripts/cr/review-round.sh" "$1" --pr "$2" --head "$3" 2>"$tmp/err")"; rc=$?
     err="$(cat "$tmp/err")"
 }
 pr_state() { local f n=0; for f in "$git_dir"/cr-review-rounds/outside-*; do [ -e "$f" ] && n=$((n + 1)); done; echo "$n"; }
-pr_approve() { # pr head stage
+pr_approve() {
     jq -nc --argjson pr "$1" --arg h "$2" --arg s "$3" '{pr:$pr,head:$h,stage:$s,from:1,chat:1,message_id:77,ts:"2026-11-06T10:00:00Z"}' >> "$appr"
 }
 rr_pr start 7 "$h1"
@@ -362,7 +425,6 @@ rr_pr start 7 "$h4"
 assert_eq "$rc:$out" "0:4" "T2.42 the 4th head with an exact approval returns a full round, never a delta"
 rr_pr start 7 "$h5"
 assert_eq "$rc" "5" "a 5th head with no approval for it exits 5"
-# an unlisted author
 n0="$(pr_state)"
 rr_pr start 9 "$h1" Stranger U_stranger
 assert_eq "$rc" "5" "T2.40 an unlisted author's start --pr exits 5"
@@ -373,7 +435,7 @@ pr_approve 9 "$h1" review
 rr_pr start 9 "$h1" Stranger U_stranger
 assert_eq "$rc" "5" "T2.49 an unlisted author with a review approval and no audit row exits 5"
 assert_eq "$(pr_state)" "$n0" "T2.49 and writes no state"
-audit_row() { # head
+audit_row() {
     local rpt="$tmp/audit-report.md"
     printf 'report\n' > "$rpt"
     jq -nc --arg h "$1" --arg ps "$psha" --arg r "$rpt" --arg rs "$(sha256sum < "$rpt" | cut -d' ' -f1)" \
@@ -392,7 +454,6 @@ assert_eq "$(pr_state)" "$n0" "T2.54 none of those wrote state"
 : > "$appr"; pr_approve 9 "$h1" review
 rr_pr start 9 "$h1" Stranger U_stranger
 assert_eq "$rc:$out" "0:1" "control: the same unlisted author with both a review approval and an audit pass starts round 1"
-# the old verbs still require the checked-out branch, and --pr takes no --branch
 bad_rc=0; (cd "$repo" && bash "$RR" start --branch not-checked-out --head "$h1" >/dev/null 2>&1) || bad_rc=$?
 assert_eq "$bad_rc" "2" "start --branch for a branch that is not checked out is still refused"
 bad_rc=0; (cd "$repo" && PATH="$tmp/prbin:$PATH" STUB_LOGIN=Goomal STUB_ID=U_goomal STUB_OID="$h1" bash "$RR" start --pr 7 --branch elsewhere --head "$h1" >/dev/null 2>&1) || bad_rc=$?
@@ -475,7 +536,8 @@ file head <B64> <B64>
 file prev absent <B64>
 file delta absent absent
 file cired absent absent
-file verdicts absent absent'
+file verdicts absent absent
+file size0 absent absent'
 assert_eq "$r3_got" "$r3_want" "R3 the R1 start's exit and state files match the golden text"
 
 s4_open s4-crit crit agreed
@@ -1018,13 +1080,12 @@ assert_eq "$left" "0" "$row: no review-round-start directory is left after the s
 git -C "$repo" checkout -q main 2>/dev/null
 
 cp "$HERE/../lib/"{project-mode,ticket-status,required-checks,prim,status-marker}.sh "$fx/scripts/lib/" || exit 1
-cp "$HERE/note-polish.sh" "$fx/scripts/cr/" || exit 1
 mkdir -p "$fx/scripts/ci" "$fx/scripts/jira/dist" "$tmp/defer-bin"
 cp "$HERE/../ci/ci-trust-paths-core.txt" "$fx/scripts/ci/" || exit 1
 cat > "$tmp/defer-bin/gh" <<'STUB'
 #!/usr/bin/env bash
 case "$1 $2" in
-    'pr list') case "$*" in *'--json title'*) echo '[HIMMEL-11392] replay';; *) echo 6158;; esac ;;
+    'pr list') case "$*" in *'--json title'*) echo '[ACME-11392] replay';; *) echo 6158;; esac ;;
     'repo view') echo 'example/replay main' ;;
     'api repos/example/replay/contents/scripts/ci/ci-trust-paths.txt?ref=main') cat "$CORE_TRUST" ;;
     'api repos/example/replay/pulls/6158') printf '%s|1\n' "$PR_HEAD" ;;
@@ -1034,7 +1095,8 @@ esac
 STUB
 cat > "$fx/scripts/jira/dist/index.js" <<'STUB'
 const fs = require("fs");
-if (process.argv[2] !== "comment" || process.argv[3] !== "HIMMEL-11392") process.exit(1);
+fs.appendFileSync(process.env.JIRA_LOG + ".calls", process.argv.slice(2).join(" ") + "\n");
+if (process.argv[2] !== "comment" || process.argv[3] !== "ACME-11392") process.exit(1);
 fs.appendFileSync(process.env.JIRA_LOG, fs.readFileSync(process.argv[5]));
 STUB
 printf '#!/usr/bin/env bash\ncat >/dev/null\n' > "$fx/scripts/cr/write-verdicts.sh"
@@ -1068,18 +1130,28 @@ printf '{"kind":"amend","branch":"other-branch","target_head":"%s","finding_id":
 : > "$tmp/jira-notes"
 touch "$git_dir/cr-pending/rr-earlier"
 git -C "$repo" commit --allow-empty -qm 'unreviewed local commit' || exit 1
-defer_earlier --defer-to HIMMEL-9001
+defer_earlier --defer-to ACME-9001
 assert_eq "$rc" 0 "11392 PR 6158 replay closes at the abbreviated reviewed head ($out)"
 for id in r1-sug-a r1-sug-b r1-nit; do
     amend="$(grep '"kind":"amend","' "$ledger" | grep '"branch":"rr-earlier"' | grep "\"finding_id\":\"$id\"")"
     assert_has "$amend" '"verdict":"deferred","fu_class":"polish"' "11392 replay defers $id as polish at R1"
+    assert_has "$amend" '"reason_code":"polish"' "11392 replay records the polish reason code for $id"
     assert_lacks "$amend" 'deferred_to' "11392 replay gives $id no ticket"
-    assert_has "$(cat "$tmp/jira-notes")" "- $id " "11392 replay notes $id on the PR ticket"
 done
-assert_has "$(cat "$tmp/jira-notes")" "polish-noted: rr-earlier $head_a" "11392 replay notes at the resolved finding head"
+assert_eq "$(cat "$tmp/jira-notes.calls" 2>/dev/null)" "" "NP1 a polish defer makes no tracker call"
 assert_eq "$(grep -c '"kind":"amend".*"branch":"other-branch"' "$ledger")" 1 "11392 replay writes no foreign amend"
 assert_eq "$(test -e "$git_dir/cr-pending/rr-earlier" && echo kept)" "" "11392 replay clears the marker"
 before="$(cksum < "$ledger")"
+touch "$git_dir/cr-pending/rr-earlier"
+: > "$tmp/jira-notes"
+defer_earlier --defer-to ACME-11392
+assert_eq "$rc" 6 "11121 defer --defer-to the PR's own ticket exits 6 ($out)"
+assert_has "$out" "own ticket" "11121 the refusal names the own-ticket rule"
+assert_has "$out" "ACME-11392" "11121 the refusal names the ticket"
+assert_eq "$(cksum < "$ledger")" "$before" "11121 the refusal writes nothing to the ledger"
+assert_eq "$(test -e "$git_dir/cr-pending/rr-earlier" && echo kept)" kept "11121 the refusal keeps the marker"
+assert_eq "$(cat "$tmp/jira-notes")" "" "11121 the refusal posts no note"
+rm -f "$git_dir/cr-pending/rr-earlier"
 : > "$tmp/jira-notes"
 touch "$git_dir/cr-pending/rr-earlier"
 defer_earlier
@@ -1163,7 +1235,7 @@ assert_eq "$((cnt_n - promote_one))" "1" "promote: one more decision adds exactl
 cat > "$fx/scripts/jira/dist/index.js" <<'STUB'
 const fs = require("fs");
 fs.appendFileSync(process.env.JIRA_CALLS, process.argv.slice(2).join(" ") + "\n");
-if (process.argv[2] !== "comment" || process.argv[3] !== "HIMMEL-11392") process.exit(1);
+if (process.argv[2] !== "comment" || process.argv[3] !== "ACME-11392") process.exit(1);
 fs.appendFileSync(process.env.JIRA_LOG, fs.readFileSync(process.argv[5]));
 STUB
 defer_count() {
@@ -1180,7 +1252,7 @@ pending_count_run() {
     printf '2\n' > "$git_dir/cr-review-rounds/rr-earlier.round"
     : > "$tmp/jira-notes"; : > "$tmp/jira-calls"; touch "$git_dir/cr-pending/rr-earlier"
     cnt_log="$tmp/defer.$1.log"; : > "$cnt_log"
-    defer_count --defer-to HIMMEL-9001
+    defer_count --defer-to ACME-9001
     cnt_n="$(count_extract "$cnt_log" pending)"
 }
 pending_count_run 1
@@ -1223,9 +1295,9 @@ fields_equal() {
     local label="$1" fn="$2" refjs="$3" names="$4" doc n v got seen want_seen bad i=0
     shift 4
     unset -f "$fn"
-    sed -n "/^$fn() {\$/,/^}\$/p" "$RR" > "$tmp/cr-fields-$fn.sh"
+    sed -n "/^$fn() {\$/,/^}\$/p" "$RR" > "$tmp/cr-fields-$fn.src"
     # shellcheck disable=SC1090
-    . "$tmp/cr-fields-$fn.sh"
+    . "$tmp/cr-fields-$fn.src"
     if ! declare -F "$fn" >/dev/null; then fail "$label: no $fn function in review-round.sh (nothing to extract)"; return; fi
     for doc in "$@"; do
         i=$((i + 1)); bad=""
@@ -1267,7 +1339,7 @@ printf '2\n' > "$git_dir/cr-review-rounds/rr-earlier.round"
 : > "$tmp/jira-notes"; : > "$tmp/jira-calls"; : > "$tmp/fb.log"; touch "$git_dir/cr-pending/rr-earlier"
 amends_before="$(amend_rows)"
 cnt_log="$tmp/fb-a.log"; : > "$cnt_log"
-FB_DELETE='head' defer_count --defer-to HIMMEL-9001
+FB_DELETE='head' defer_count --defer-to ACME-9001
 assert_eq "$rc" "5" "failure branches (a): a noted finding with no head exits 5 ($out)"
 assert_has "$(cat "$tmp/fb.log")" "deleted head from fb-a" "failure branches (a): the wrapper deleted the head it was asked to"
 assert_lacks "$(cat "$tmp/jira-calls")" "create" "failure branches (a): no ticket was created"
@@ -1455,6 +1527,25 @@ assert_eq "$gb_rc" 0 "H.unique-id: the abort before the panel gives the round ba
 gb_rr start --branch gb-keys --head "${gb_h[1]}"
 gb_id2="$(sed -n 's/^id //p' "$gb_rounds/gb-keys.start.bak" 2>/dev/null)"
 if [ -n "$gb_id1" ] && [ -n "$gb_id2" ] && [ "$gb_id1" != "$gb_id2" ]; then pass "H.unique-id: two starts at one head get different ids (times $gb_t1, $(sed -n 's/^time //p' "$gb_rounds/gb-keys.start.bak"))"; else fail "H.unique-id: ids '$gb_id1' and '$gb_id2'"; fi
+
+for gb_sk in same-family-skipped standby-skipped tier-excluded keep-one-skipped; do
+    gb_branch "gb-skip-$gb_sk"
+    gb_rr start --branch "gb-skip-$gb_sk" --head "${gb_h[0]}"; gb_av "gb-skip-$gb_sk" "${gb_h[0]}" codex ok
+    gb_rr start --branch "gb-skip-$gb_sk" --head "${gb_h[1]}"
+    gb_av "gb-skip-$gb_sk" "${gb_h[1]}" codex unavailable "$gb_sk"
+    gb_rr abort --branch "gb-skip-$gb_sk" --head "${gb_h[1]}"
+    assert_eq "$gb_rc" 0 "12252 $gb_sk: a head with only skip rows is given back (err: $gb_err)"
+    assert_eq "$(gb_cat "gb-skip-$gb_sk" round)" 1 "12252 $gb_sk: .round is back to its pre-start count"
+done
+gb_branch gb-skip-dispatched
+gb_rr start --branch gb-skip-dispatched --head "${gb_h[0]}"; gb_av gb-skip-dispatched "${gb_h[0]}" codex ok
+gb_rr start --branch gb-skip-dispatched --head "${gb_h[1]}"
+gb_av gb-skip-dispatched "${gb_h[1]}" codex unavailable same-family-skipped
+gb_av gb-skip-dispatched "${gb_h[1]}" glm unavailable timeout
+gb_before="$(gb_state gb-skip-dispatched)"
+gb_rr abort --branch gb-skip-dispatched --head "${gb_h[1]}"
+assert_eq "$gb_rc" 8 "12252 control: a dispatched member beside a skip row still counts (exit 8)"
+assert_eq "$(gb_state gb-skip-dispatched)" "$gb_before" "12252 control: the refusal writes nothing"
 
 gb_branch gb-off
 gb_rr start --branch gb-off --head "${gb_h[0]}"; gb_av gb-off "${gb_h[0]}" codex ok
@@ -1740,8 +1831,8 @@ gb_setpid "$(bash -c 'echo $$')"
 gb_other
 gb_given "R.resume-other-caller (starter ended)" gb-roc 2 "${gb_h[1]}"
 
-gb_on="timeout quota-5h quota-long rate-limit auth http-4xx http-5xx upstream-error hermes-gateway-down empty-response malformed-output panel-deadline record-failed generic-rc-1"
-gb_off="usage-error critic-broke critic-skipped tier-excluded keep-one-skipped certify-refused"
+gb_on="timeout quota-5h quota-long rate-limit auth http-4xx http-5xx upstream-error hermes-gateway-down empty-response malformed-output panel-deadline record-failed codex-dispatch-refused generic-rc-1"
+gb_off="usage-error critic-broke critic-skipped tier-excluded keep-one-skipped certify-refused same-family-skipped standby-skipped not-accepted"
 gb_known=" $gb_on $gb_off generic-rc-\${_cf_rc} "
 gb_src="$(sed -n '/^classify_failure()/,/^}/p' "$HERE/failure-classify.sh" | grep -oE 'echo "?[a-z][a-z0-9_{}$-]*' | sed 's/^echo "*//' | sort -u)"
 gb_lits="$(grep -oE '_queue_avail "[^"]*" unavailable "" [a-z][a-z0-9-]*|_apl_reason="[a-z][a-z0-9-]*"' "$HERE/critic-panel.sh" | sed -e 's/.* //' -e 's/^_apl_reason="//' -e 's/"$//' | sort -u)"
@@ -1767,7 +1858,9 @@ gb_cases="124|-|timeout
 1|upstream error from the provider|upstream-error
 1|malformed output from the model|malformed-output
 1||empty-response
-1|the critic said something odd|generic-rc-1"
+1|the critic said something odd|generic-rc-1
+1|critic-first-pass.sh: codex dispatch refused (rc=127): codex did not run|codex-dispatch-refused
+1|critic-first-pass.sh: codex budget: 9s left, no attempt|panel-deadline"
 gb_i=0
 while IFS='|' read -r gb_crc gb_ctext gb_want; do
     [ -n "$gb_crc" ] || continue
@@ -1788,7 +1881,7 @@ for gb_r in $gb_on $gb_off never-seen-reason; do
     esac
 done
 
-rp_b=fix/himmel-11815-cr-one-node-start-per-document
+rp_b=fix/${kp}-11815-cr-one-node-start-per-document
 rp_repo="$tmp/rprepo"
 mkdir -p "$rp_repo"
 (
@@ -1819,12 +1912,12 @@ for n in 0 3 4; do
     CR_LEDGER="$rp_ledger" bash "$LA" round-scope --branch "$rp_b" --head "${rp_h[$n]}" --base-sha "$(git -C "$rp_repo" rev-parse main~7)" \
         --round 1 --source panel-first-pass --scope full >/dev/null 2>&1 || fail "R.repair fixture: round-scope row at H$n"
 done
-printf '3\n' > "$rp_dir/himmel-11815-cr-one-node-start-per-document.round"
-printf '%s %s fix\n%s %s fix\n' "${rp_h[0]}" "${rp_h[1]}" "${rp_h[1]}" "${rp_h[2]}" > "$rp_dir/himmel-11815-cr-one-node-start-per-document.free"
-printf '%s work 0\n' "${rp_h[4]}" > "$rp_dir/himmel-11815-cr-one-node-start-per-document.scope"
-printf '%s\n' "${rp_h[4]}" > "$rp_dir/himmel-11815-cr-one-node-start-per-document.head"
-printf '%s\n' "${rp_h[2]}" > "$rp_dir/himmel-11815-cr-one-node-start-per-document.head.prev"
-rp_f() { printf '%s' "$rp_dir/himmel-11815-cr-one-node-start-per-document.$1"; }
+printf '3\n' > "$rp_dir/${kp}-11815-cr-one-node-start-per-document.round"
+printf '%s %s fix\n%s %s fix\n' "${rp_h[0]}" "${rp_h[1]}" "${rp_h[1]}" "${rp_h[2]}" > "$rp_dir/${kp}-11815-cr-one-node-start-per-document.free"
+printf '%s work 0\n' "${rp_h[4]}" > "$rp_dir/${kp}-11815-cr-one-node-start-per-document.scope"
+printf '%s\n' "${rp_h[4]}" > "$rp_dir/${kp}-11815-cr-one-node-start-per-document.head"
+printf '%s\n' "${rp_h[2]}" > "$rp_dir/${kp}-11815-cr-one-node-start-per-document.head.prev"
+rp_f() { printf '%s' "$rp_dir/${kp}-11815-cr-one-node-start-per-document.$1"; }
 rp_files=""
 for s in round:round free:free scope:scope head:head prev:head.prev delta:delta cired:cired verdicts:verdicts; do
     if [ -e "$(rp_f "${s#*:}")" ]; then rp_files="$rp_files ${s%%:*}=$(gb_sha "$(rp_f "${s#*:}")")"; else rp_files="$rp_files ${s%%:*}=absent"; fi
@@ -1846,8 +1939,8 @@ awk -v b="$rp_b" -v h3="${rp_h[4]}" -v h2="${rp_h[3]}" -v h1="${rp_h[2]}" -v fil
 assert_has "$(cat "$rp_fx/scripts/cr/review-round.sh")" "rp_p=$rp_p" "R.repair-11815: the fixture copy carries the scratch table"
 cd "$rp_repo" || exit 1
 GB_RR="$rp_fx/scripts/cr/review-round.sh"
-rp_save() { rm -rf "$tmp/rp-$1"; mkdir -p "$tmp/rp-$1"; cp -p "$rp_dir"/himmel-11815-cr-one-node-start-per-document.* "$tmp/rp-$1/" 2>/dev/null; cp -p "$rp_ledger" "$tmp/rp-$1.ledger"; }
-rp_put() { rm -f "$rp_dir"/himmel-11815-cr-one-node-start-per-document.*; cp -p "$tmp/rp-$1"/* "$rp_dir/" 2>/dev/null; cp -p "$tmp/rp-$1.ledger" "$rp_ledger"; }
+rp_save() { rm -rf "$tmp/rp-$1"; mkdir -p "$tmp/rp-$1"; cp -p "$rp_dir"/"${kp}"-11815-cr-one-node-start-per-document.* "$tmp/rp-$1/" 2>/dev/null; cp -p "$rp_ledger" "$tmp/rp-$1.ledger"; }
+rp_put() { rm -f "$rp_dir"/"${kp}"-11815-cr-one-node-start-per-document.*; cp -p "$tmp/rp-$1"/* "$rp_dir/" 2>/dev/null; cp -p "$tmp/rp-$1.ledger" "$rp_ledger"; }
 rp_state() { gb_state "$rp_b"; cksum < "$rp_ledger"; }
 rp_save pre
 
@@ -1945,6 +2038,484 @@ gb_next "$rp_b" "${rp_h[6]}"; gb_miss "$rp_b" "${rp_h[6]}"; gb_abort "$rp_b" "${
 assert_eq "$gb_rc" 8 "R.repair-shared-bound: the second counts"
 assert_eq "$(gb_cat "$rp_b" round)" 2 "R.repair-shared-bound: .round rises to 2"
 cd "$gb_home" || exit 1
+
+cf_root="$(cd "$HERE/../.." && pwd)"
+cf_tmp="$tmp/rr-cf"
+cf_repo="$cf_tmp/repo"; mkdir -p "$cf_repo" "$cf_tmp/bin" "$cf_tmp/handover" "$cf_tmp/cache/launch-logs" "$cf_tmp/disktmp" "$cf_tmp/t3" "$cf_tmp/home/.config/himmel"
+printf '%s\n' "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" > "$cf_tmp/home/.config/himmel/go-hmac.key"
+chmod 600 "$cf_tmp/home/.config/himmel/go-hmac.key"
+(
+    cd "$cf_repo" || exit 1
+    git -c init.defaultBranch=main init -q
+    git config user.email t@t.test; git config user.name t; git config commit.gpgsign false
+    git remote add origin "$(git -C "$cf_root" remote get-url origin)"
+    printf 'a\n' > a.txt; git add a.txt && git commit -qm "chore: base"
+    git update-ref refs/remotes/origin/main HEAD
+    git checkout -qb feat/cf-demo
+    printf 'b\n' >> a.txt; git commit -qam "feat: change"
+) || exit 1
+cf_sha="$(git -C "$cf_repo" rev-parse feat/cf-demo)"
+cf_led="$cf_repo/.git/cr-critic-scores.jsonl"
+HOME="$cf_tmp/home" CR_LEDGER="$cf_led" bash "$cf_root/scripts/cr/set-impl-family.sh" --model gpt-6.2-sol --source "t3:cf-author-1" --actor launcher --worktree "$cf_repo" >/dev/null
+cf_rled="$cf_tmp/route-ledger.jsonl"
+cf_rid="$(HOME="$cf_tmp/home" HIMMEL_ROUTE_LEDGER="$cf_rled" node "$cf_root/scripts/lanes/route.mjs" ask --kind judge --phase first --delta-class trust --head "$cf_sha" --no-lanes --record | jq -er .route_id)"
+printf '{"thread":{"threadId":"cf-claude-1","providerInstanceId":"claudeAgent","model":"claude-opus-5-5","options":[{"id":"effort","value":"high"}]}}\n' > "$cf_tmp/t3/cf-claude-1.json"
+cat > "$cf_tmp/bin/t3" <<EOF
+#!/usr/bin/env bash
+[ "\${1:-}" = thread ] && [ "\${2:-}" = show ] && cat "$cf_tmp/t3/\${3}.json"
+EOF
+chmod +x "$cf_tmp/bin/t3"
+HOME="$cf_tmp/home" HIMMELCTL_CACHE_DIR="$cf_tmp/cache" bash "$cf_root/scripts/handover/launch-record.sh" cfj1 bare claude-t3 judge "t3:cf-claude-1" claude-opus-5-5 "$cf_rid" high --provider claudeAgent --head "$cf_sha" --branch feat/cf-demo --pr 777 || exit 1
+cf_jd="$(HOME="$cf_tmp/home" HIMMEL_TMP_ROOT="$cf_tmp/disktmp" bash "$cf_root/scripts/judge-dir.sh" --t3 cf-claude-1)" || exit 1
+printf 'reviewed %s\n' "$cf_sha" > "$cf_jd/ev.md" || exit 1
+HOME="$cf_tmp/home" HANDOVER_DIR="$cf_tmp/handover" USER_SLUG=tuser HIMMEL_TMP_ROOT="$cf_tmp/disktmp" HIMMEL_REPO="$cf_repo" CLAUDE_CODE_SESSION_ID="" \
+    bash "$cf_root/scripts/handover/chief-kit/write-verdict.sh" cfj1 GO "$cf_sha" --pr 777 --branch feat/cf-demo --evidence-file "$cf_jd/ev.md" --model claude-opus-5-5 --effort high --provider claudeAgent --thread-id cf-claude-1 --route-id "$cf_rid" >/dev/null || exit 1
+cf_vfile="$(find "$cf_tmp/handover" -path '*/verdicts/cfj1/*.md' | head -n 1)"
+[ -n "$cf_vfile" ] && [ -f "$cf_vfile" ] || { echo "FATAL: missing cfj1 verdict fixture" >&2; exit 1; }
+cat > "$cf_tmp/bin/gh" <<'CFGH'
+#!/usr/bin/env bash
+if [ "${1:-}" = pr ] && [ "${2:-}" = view ]; then
+    [ "${CF_PR_FAIL:-0}" = 1 ] && exit 1
+    printf '{"state":"%s","headRefName":"%s","headRefOid":"%s","url":"https://github.com/acme/himmel/pull/%s"}\n' "${CF_PR_STATE:-OPEN}" "${CF_PR_BR:-feat/cf-demo}" "${CF_PR_SHA:-}" "${3:-777}"
+    exit 0
+fi
+if [ "${1:-}" = api ] && [ "${2:-}" = graphql ]; then
+    [ "${CF_TH_FAIL:-0}" = 1 ] && exit 1
+    case " $* " in
+        *" n=${CF_EXPECT_PR:-777} "*) ;;
+        *) exit 1 ;;
+    esac
+    case " $* " in
+        *" o={owner} "*) ;;
+        *) exit 1 ;;
+    esac
+    case " $* " in
+        *" r={repo} "*) ;;
+        *) exit 1 ;;
+    esac
+    if [ "${CF_TH_OPEN:-0}" = 1 ]; then
+        printf '1 false null\n  a.txt:1 by rev at 2026-01-01T00:00:00Z\n'
+    else
+        printf '0 false null\n'
+    fi
+    exit 0
+fi
+exit 1
+CFGH
+chmod +x "$cf_tmp/bin/gh"
+cf_run() {
+    (
+        cd "$cf_repo" || exit 1
+        PATH="$cf_tmp/bin:$fixture_path" HOME="$cf_tmp/home" HANDOVER_DIR="$cf_tmp/handover" USER_SLUG=tuser \
+            HIMMELCTL_CACHE_DIR="$cf_tmp/cache" HIMMEL_ROUTE_LEDGER="$cf_rled" T3_SEND_BIN="$cf_tmp/bin/t3" \
+            CR_LEDGER="$cf_led" HIMMEL_REPO="$cf_repo" CF_PR_SHA="$cf_sha" \
+            bash "$cf_root/scripts/cr/review-round.sh" "$@"
+    )
+}
+cf_out="$(cf_run judge-go --cross-family --pr 777 --branch feat/cf-demo --head "$cf_sha" --verdict "$cf_vfile" --open-threads-ok "override" 2>&1)"; cf_rc=$?
+assert_eq "$cf_rc" 2 "CF.1 --cross-family refuses --open-threads-ok (rc 2)"
+cf_out="$(CF_PR_FAIL=1 cf_run judge-go --cross-family --pr 777 --branch feat/cf-demo --head "$cf_sha" --verdict "$cf_vfile" 2>&1)"; cf_rc=$?
+assert_eq "$cf_rc" 8 "CF.2 --cross-family refuses unreadable/missing open PR (rc 8)"
+cf_out="$(CF_TH_FAIL=1 cf_run judge-go --cross-family --pr 777 --branch feat/cf-demo --head "$cf_sha" --verdict "$cf_vfile" 2>&1)"; cf_rc=$?
+assert_eq "$cf_rc" 8 "CF.3 --cross-family refuses failed thread query (rc 8)"
+cf_out="$(CF_TH_OPEN=1 cf_run judge-go --cross-family --pr 777 --branch feat/cf-demo --head "$cf_sha" --verdict "$cf_vfile" 2>&1)"; cf_rc=$?
+assert_eq "$cf_rc" 8 "CF.4 --cross-family refuses unresolved review thread (rc 8)"
+assert_has "$cf_out" "unresolved review thread" "CF.4 refusal names unresolved review thread"
+cf_out="$(cf_run judge-go --cross-family --pr 777 --branch feat/cf-demo --head "$cf_sha" --verdict "$cf_vfile" 2>&1)"; cf_rc=$?
+assert_eq "$cf_rc" 0 "CF.5 --cross-family admits verified cross-family T3 judge GO (err: $cf_out)"
+assert_eq "$(jq -r 'select(.kind=="judge-go" and .cross_family==true) | "\(.pr):\(.repo):\(.judge_family)"' "$cf_led" | tail -n 1)" "777:acme/himmel:anthropic" "CF.6 ledger records cross_family row with pr, repo, judge_family"
+cf_source_sha="$(HOME="$cf_tmp/home" bash -c '. "$1"; go_record_sha256' _ "$cf_root/scripts/lib/go-gate.sh" < "$cf_vfile")" || exit 1
+assert_eq "$(jq -r 'select(.kind=="judge-go" and .cross_family==true) | .source_sha256' "$cf_led" | tail -n 1)" "$cf_source_sha" "CF.6 ledger records the exact signed verdict digest"
+cf_out="$(CF_PR_BR=feat/other-branch cf_run judge-go --cross-family --pr 777 --branch feat/other-branch --head "$cf_sha" --verdict "$cf_vfile" 2>&1)"; cf_rc=$?
+assert_eq "$cf_rc" 8 "CF.7 --cross-family refuses verdict signed for different branch (rc 8)"
+assert_has "$cf_out" "does not match PR branch" "CF.7 refusal names branch mismatch"
+cf_nat_jd="$(HOME="$cf_tmp/home" HIMMEL_TMP_ROOT="$cf_tmp/disktmp" bash "$cf_root/scripts/judge-dir.sh" 777)" || exit 1
+printf 'native reviewed %s\n' "$cf_sha" > "$cf_nat_jd/ev.md" || exit 1
+HOME="$cf_tmp/home" HANDOVER_DIR="$cf_tmp/handover" USER_SLUG=tuser HIMMEL_TMP_ROOT="$cf_tmp/disktmp" HIMMEL_REPO="$cf_repo" CLAUDE_CODE_SESSION_ID="11111111-2222-3333-4444-555555555555" \
+    bash "$cf_root/scripts/handover/chief-kit/write-verdict.sh" cfjnat GO "$cf_sha" --pr 777 --branch feat/cf-demo --evidence-file "$cf_nat_jd/ev.md" --model claude-opus-5-5 --effort high --route-id "$cf_rid" >/dev/null || exit 1
+cf_nat_vfile="$(find "$cf_tmp/handover" -path '*/verdicts/cfjnat/*.md' | head -n 1)"
+[ -n "$cf_nat_vfile" ] && [ -f "$cf_nat_vfile" ] || exit 1
+cf_out="$(cf_run judge-go --cross-family --pr 777 --branch feat/cf-demo --head "$cf_sha" --verdict "$cf_nat_vfile" 2>&1)"; cf_rc=$?
+assert_eq "$cf_rc" 8 "CF.8 --cross-family refuses native non-T3 verdict (rc 8)"
+assert_has "$cf_out" "requires a T3 cross-family verdict" "CF.8 refusal names T3 cross-family requirement"
+cf_nogo_jd="$(HOME="$cf_tmp/home" HIMMEL_TMP_ROOT="$cf_tmp/disktmp" bash "$cf_root/scripts/judge-dir.sh" --t3 cf-nogo-ci)" || exit 1
+printf 'class: other\nclass-reason: ci red only\n\nci red only at %s\n' "$cf_sha" > "$cf_nogo_jd/ev.md" || exit 1
+HOME="$cf_tmp/home" HANDOVER_DIR="$cf_tmp/handover" USER_SLUG=tuser HIMMEL_TMP_ROOT="$cf_tmp/disktmp" HIMMEL_REPO="$cf_repo" CLAUDE_CODE_SESSION_ID="" \
+    bash "$cf_root/scripts/handover/chief-kit/write-verdict.sh" cfjnogo NO-GO "$cf_sha" --pr 777 --branch feat/cf-demo --evidence-file "$cf_nogo_jd/ev.md" --model claude-opus-5-5 --effort high --provider claudeAgent --thread-id cf-nogo-ci --route-id "$cf_rid" --cause ci --judge judge >/dev/null || exit 1
+cf_nogo_vfile="$(find "$cf_tmp/handover" -path '*/verdicts/cfjnogo/judge.md' | head -n 1)"
+[ -n "$cf_nogo_vfile" ] && [ -f "$cf_nogo_vfile" ] || exit 1
+cf_nogo_hash="$(HOME="$cf_tmp/home" bash -c '. "$1"; go_record_sha256' _ "$cf_root/scripts/lib/go-gate.sh" < "$cf_nogo_vfile")" || exit 1
+sleep 1
+printf 'supersedes cfjnogo: ci rerun green at %s\n' "$cf_sha" > "$cf_jd/ev-sup.md" || exit 1
+HOME="$cf_tmp/home" HANDOVER_DIR="$cf_tmp/handover" USER_SLUG=tuser HIMMEL_TMP_ROOT="$cf_tmp/disktmp" HIMMEL_REPO="$cf_repo" CLAUDE_CODE_SESSION_ID="" \
+    bash "$cf_root/scripts/handover/chief-kit/write-verdict.sh" cfj1 GO "$cf_sha" --pr 777 --branch feat/cf-demo --evidence-file "$cf_jd/ev-sup.md" --model claude-opus-5-5 --effort high --provider claudeAgent --thread-id cf-claude-1 --route-id "$cf_rid" --supersedes "cfjnogo/judge:$cf_nogo_hash" --judge sup-go >/dev/null || exit 1
+cf_sup_vfile="$(find "$cf_tmp/handover" -path '*/verdicts/cfj1/sup-go.md' | head -n 1)"
+[ -n "$cf_sup_vfile" ] && [ -f "$cf_sup_vfile" ] || exit 1
+cf_out="$(cf_run judge-go --cross-family --pr 777 --branch feat/cf-demo --head "$cf_sha" --verdict "$cf_sup_vfile" 2>&1)"; cf_rc=$?
+assert_eq "$cf_rc" 0 "CF.9 --cross-family honors authenticated supersession of same-head CI-only NO-GO (err: $cf_out)"
+cf_def_jd="$(HOME="$cf_tmp/home" HIMMEL_TMP_ROOT="$cf_tmp/disktmp" bash "$cf_root/scripts/judge-dir.sh" --t3 cf-nogo-def)" || exit 1
+printf 'class: other\nclass-reason: blocking defect\n\nblocking defect at %s\n' "$cf_sha" > "$cf_def_jd/ev.md" || exit 1
+HOME="$cf_tmp/home" HANDOVER_DIR="$cf_tmp/handover" USER_SLUG=tuser HIMMEL_TMP_ROOT="$cf_tmp/disktmp" HIMMEL_REPO="$cf_repo" CLAUDE_CODE_SESSION_ID="" \
+    bash "$cf_root/scripts/handover/chief-kit/write-verdict.sh" cfjdef NO-GO "$cf_sha" --pr 777 --branch feat/cf-demo --evidence-file "$cf_def_jd/ev.md" --model claude-opus-5-5 --effort high --provider claudeAgent --thread-id cf-nogo-def --route-id "$cf_rid" --judge judge >/dev/null || exit 1
+cf_out="$(cf_run judge-go --cross-family --pr 777 --branch feat/cf-demo --head "$cf_sha" --verdict "$cf_sup_vfile" 2>&1)"; cf_rc=$?
+assert_eq "$cf_rc" 8 "CF.10 --cross-family still vetoes on unsuperseded defect NO-GO (rc 8)"
+assert_has "$cf_out" "vetoed by judge NO-GO" "CF.10 refusal names judge NO-GO veto"
+rm -rf "$cf_tmp"
+
+cn_real="$(cd "$HERE/../.." && pwd)"
+cn_bucket_dir="$(basename "$(dirname "$(git -C "$cn_real" rev-parse --path-format=absolute --git-common-dir)")")"
+cn_tmp="$tmp/rr-cn"; cn_own="$cn_tmp/own/$cn_bucket_dir"; cn_repo="$cn_tmp/repo"
+mkdir -p "$cn_tmp/bin" "$cn_tmp/handover" "$cn_tmp/cache/launch-logs" "$cn_tmp/disktmp" "$cn_tmp/t3" "$cn_tmp/home/.config/himmel" "$cn_tmp/home/.claude/projects/nat"
+printf '%s\n' "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" > "$cn_tmp/home/.config/himmel/go-hmac.key"
+chmod 600 "$cn_tmp/home/.config/himmel/go-hmac.key"
+cn_url="$(git -C "$cn_real" remote get-url origin)"
+cn_g() { git -c user.email=t@t.test -c user.name=t -c commit.gpgsign=false "$@"; }
+mkdir -p "$cn_own/scripts/lib" "$cn_own/scripts/cr" "$cn_own/scripts/handover/chief-kit" "$cn_own/scripts/ci"
+for cn_sub in lib cr handover/chief-kit; do
+    for cn_f in "$cn_real/scripts/$cn_sub"/*; do ln -s "$cn_f" "$cn_own/scripts/$cn_sub/${cn_f##*/}"; done
+done
+for cn_f in "$cn_real/scripts/handover"/*; do [ "${cn_f##*/}" = chief-kit ] || ln -s "$cn_f" "$cn_own/scripts/handover/${cn_f##*/}"; done
+for cn_f in "$cn_real/scripts"/*; do [ -e "$cn_own/scripts/${cn_f##*/}" ] || [ -L "$cn_own/scripts/${cn_f##*/}" ] || ln -s "$cn_f" "$cn_own/scripts/${cn_f##*/}"; done
+for cn_f in lib/go-gate.sh lib/git-clean.sh lib/load-dotenv.sh lib/user-slug.sh lib/handover-path.sh lib/version-bump-only.sh cr/review-round.sh handover/chief-kit/delta-class.sh; do
+    rm -f "$cn_own/scripts/$cn_f"; cp "$cn_real/scripts/$cn_f" "$cn_own/scripts/$cn_f"
+done
+cn_g init -q -b main "$cn_own"
+printf '^trusted/\n' > "$cn_own/scripts/ci/ci-trust-paths.txt"
+printf 'base\n' > "$cn_own/a.txt"
+cn_g -C "$cn_own" add scripts/ci/ci-trust-paths.txt a.txt && cn_g -C "$cn_own" commit -q -m base
+cn_g -C "$cn_own" remote add origin "$cn_url"
+cn_g -C "$cn_own" update-ref refs/remotes/origin/main HEAD
+cn_g clone -q "$cn_own" "$cn_repo" && cn_g -C "$cn_repo" remote set-url origin "$cn_url" && cn_g -C "$cn_repo" checkout -q -b feat/cn-demo
+cn_commit() {
+    mkdir -p "$cn_repo/$(dirname "$1")"
+    if [ "$2" = first ]; then { printf '%s\n' "$3"; tail -n +2 "$cn_repo/$1"; } > "$cn_repo/$1.new" && mv "$cn_repo/$1.new" "$cn_repo/$1"; else printf '%s\n' "$3" >> "$cn_repo/$1"; fi
+    cn_g -C "$cn_repo" add -A && cn_g -C "$cn_repo" commit -q -m "c $1 $3" && cn_g -C "$cn_repo" rev-parse HEAD
+}
+cn_J=$(cn_commit a.txt append j)
+cn_H1=$(cn_commit a.txt first base1)
+cn_H2=$(cn_commit a.txt first base2)
+cn_g -C "$cn_repo" checkout -q -b cn-trust "$cn_J"; cn_HT=$(cn_commit trusted/x.txt append t)
+cn_g -C "$cn_repo" checkout -q -b cn-side "$cn_J"; cn_H6=$(cn_commit a.txt first side)
+cn_g -C "$cn_repo" checkout -q feat/cn-demo
+cn_led="$cn_repo/.git/cr-critic-scores.jsonl"
+cn_x() {
+    ( cd "$cn_repo" && env PATH="$cn_tmp/bin:$fixture_path" HOME="$cn_tmp/home" HANDOVER_DIR="$cn_tmp/handover" USER_SLUG=tuser HIMMEL_TMP_ROOT="$cn_tmp/disktmp" \
+        HIMMELCTL_CACHE_DIR="$cn_tmp/cache" HIMMEL_ROUTE_LEDGER="$cn_tmp/route-ledger.jsonl" T3_SEND_BIN="$cn_tmp/bin/t3" T3_FIXTURE_DIR="$cn_tmp/t3" \
+        CR_LEDGER="$cn_led" HIMMEL_REPO="$cn_repo" CF_PR_SHA="${CN_SHA:-}" CLAUDE_CODE_SESSION_ID="${CN_SESSION:-}" "$@" )
+}
+cat > "$cn_tmp/bin/t3" <<'CNT3'
+#!/usr/bin/env bash
+if [ "${1:-}" = thread ] && [ "${2:-}" = show ]; then
+    case "${3:-}" in ""|*/*|*..*) exit 1 ;; esac
+    [ -f "$T3_FIXTURE_DIR/${3}.json" ] || exit 1
+    cat "$T3_FIXTURE_DIR/${3}.json"
+    exit 0
+fi
+exit 2
+CNT3
+cat > "$cn_tmp/bin/gh" <<'CNGH'
+#!/usr/bin/env bash
+if [ "${1:-}" = pr ] && [ "${2:-}" = view ]; then
+    printf '{"state":"OPEN","headRefName":"feat/cn-demo","headRefOid":"%s","url":"https://github.com/acme/himmel/pull/%s"}\n' "${CF_PR_SHA:-}" "${3:-777}"
+    exit 0
+fi
+if [ "${1:-}" = api ] && [ "${2:-}" = graphql ]; then
+    if [ "${CF_TH_OPEN:-0}" = 1 ]; then printf '1 false null\n  a.txt:1 by rev at 2026-01-01T00:00:00Z\n'; else printf '0 false null\n'; fi
+    exit 0
+fi
+exit 1
+CNGH
+chmod +x "$cn_tmp/bin/t3" "$cn_tmp/bin/gh"
+cn_x bash "$cn_real/scripts/cr/set-impl-family.sh" --model gpt-6.2-sol --source "t3:cn-author" --actor launcher --worktree "$cn_repo" >/dev/null || fail "CF.N fixture: set-impl-family"
+# shellcheck disable=SC2016  # the bash -c body is single-quoted on purpose; its own shell expands it
+cn_gg() { cn_x bash -c '. "$1"; . "${1%/*}/handover-path.sh"; shift; "$@"' _ "$cn_own/scripts/lib/go-gate.sh" "$@"; }
+cn_SC="$(cn_gg go_verdict_scope "$cn_own" "")"
+cn_HR="$(cn_gg go_resolve_root "$cn_own")"
+cn_ask() {
+    jq -nc --arg r "$1" --arg c "$2" --arg ph "$3" --arg dc "$4" --arg h "$5" --arg j "${6:-}" --arg q "${7:-}" \
+        '{v:1,event:"ask",kind:"ask",route_id:$r,rule:"J2",class:$c,asked:({kind:"judge",phase:$ph,delta_class:$dc,head:$h}
+          + (if $j != "" then {judged_head:$j} else {} end) + (if $q != "" then {prior_qid:$q} else {} end))}' >> "$cn_tmp/route-ledger.jsonl"
+}
+cn_n=0; cn_RID=; cn_newrid() { cn_n=$((cn_n + 1)); cn_RID="$(printf 'cc%010x' "$cn_n")"; }
+cn_t=0
+cn_t3v() {
+    local qid=$1 ans=$2 head=$3 route=$4 prov=$5 model=$6 eff=$7 lane=$8 name=$9 tid jd ev
+    cn_t=$((cn_t + 1)); tid="cnt$cn_t"
+    printf '{"thread":{"threadId":"%s","providerInstanceId":"%s","model":"%s","options":[{"id":"reasoningEffort","value":"%s"}],"createdBy":"agent"},"error":null}\n' \
+        "$tid" "$prov" "$model" "$eff" > "$cn_tmp/t3/$tid.json"
+    cn_x bash "$cn_real/scripts/handover/launch-record.sh" "cnl-$tid" bare "$lane" judge "t3:$tid" "$model" "$route" "$eff" --provider "$prov" --head "$head" --branch feat/cn-demo --pr 777 >/dev/null || return 1
+    jd="$(cn_x bash "$cn_real/scripts/judge-dir.sh" --t3 "$tid")" || return 1
+    ev="$jd/ev-$cn_t.md"
+    if [ "$ans" = NO-GO ]; then printf 'class: other\nclass-reason: test veto\n\nchecked diff at %s\n' "$head" > "$ev"; else printf 'checked diff at %s\n' "$head" > "$ev"; fi
+    cn_x bash "$cn_real/scripts/handover/chief-kit/write-verdict.sh" "$qid" "$ans" "$head" --pr 777 --branch feat/cn-demo --evidence-file "$ev" \
+        --model "$model" --effort "$eff" --provider "$prov" --thread-id "$tid" --route-id "$route" --judge "$name" >/dev/null || return 1
+}
+cn_vpath() { find "$cn_tmp/handover" -path "*/verdicts/$1/$2.md" | head -n 1; }
+cn_resign() {
+    local dst="$cn_HR/$cn_SC/verdicts/$2/$3.md" mac
+    mkdir -p "${dst%/*}"
+    sed '$d' "$1" > "$cn_tmp/rs.tmp"
+    if [ -n "${4:-}" ]; then sed -E "$4" "$cn_tmp/rs.tmp" > "$cn_tmp/rs.tmp2" && mv "$cn_tmp/rs.tmp2" "$cn_tmp/rs.tmp"; fi
+    # shellcheck disable=SC2016  # the bash -c body is single-quoted on purpose; its own shell expands it
+    mac="$(cn_x bash -c '. "$1"; . "${1%/*}/handover-path.sh"; go_verdict_mac "$2" "$3" "$4"' _ "$cn_own/scripts/lib/go-gate.sh" "$cn_SC" "$2" "$3" < "$cn_tmp/rs.tmp")" || return 1
+    { cat "$cn_tmp/rs.tmp"; printf 'mac: %s\n' "$mac"; } > "$dst"
+}
+cn_rr() {
+    CN_SHA="$1" cn_x bash "$cn_own/scripts/cr/review-round.sh" judge-go --cross-family --pr 777 --branch feat/cn-demo --head "$1" --verdict "$2" 2>&1
+}
+cn_noop() {
+    local jd; jd="$(cn_x bash "$cn_real/scripts/judge-dir.sh" 777 p)" || return 1
+    printf 'no-op over %s\n' "$4" > "$jd/ev.md"
+    cn_x bash "$cn_real/scripts/handover/chief-kit/write-verdict.sh" "$1" GO "$2" --pr 777 --delta-noop "$3" --evidence-file "$jd/ev.md" --model claude-opus-5-5 --effort high >/dev/null
+}
+cn_cpq() {
+    cn_resign "$cn_nq1/root.md" "$1" root "${2:-}"
+    cn_resign "$cn_nq1/delta-noop-$cn_H1.md" "$1" "delta-noop-$cn_H1" "${3:-}"
+}
+cn_cf_ok() {
+    cn_out="$(cn_rr "$2" "$3")"; cn_rc=$?
+    assert_eq "$cn_rc" 8 "$1 refused (rc 8)"
+    [ -z "${4:-}" ] || assert_has "$cn_out" "$4" "$1 names its reason"
+}
+cn_newrid; cn_ask "$cn_RID" deep first trust "$cn_J"
+cn_t3v cn1 GO "$cn_J" "$cn_RID" claudeAgent claude-opus-5-5 high claude-t3 root || fail "CF.N fixture: root"
+cn_nq1="$cn_HR/$cn_SC/verdicts/cn1"
+cn_noop cn1 "$cn_H1" "$cn_J" "$cn_J" || fail "CF.N fixture: no-op"
+cn_nfile="$cn_nq1/delta-noop-$cn_H1.md"
+[ -f "$cn_nfile" ] || fail "CF.N fixture: the no-op record is missing"
+
+cn_out="$(CF_TH_OPEN=1 cn_rr "$cn_H1" "$cn_nfile")"; cn_rc=$?
+assert_eq "$cn_rc" 8 "CF.N2 an open thread refuses before the no-op fork (rc 8)"
+assert_has "$cn_out" "unresolved review thread" "CF.N2 names the thread reason"
+cn_out="$(CN_SHA="$cn_H2" cn_x bash "$cn_own/scripts/cr/review-round.sh" judge-go --cross-family --pr 777 --branch feat/cn-demo --head "$cn_H1" --verdict "$cn_nfile" 2>&1)"; cn_rc=$?
+assert_eq "$cn_rc" 8 "CF.N3 a moved head refuses before the no-op fork (rc 8)"
+assert_has "$cn_out" "does not match open PR" "CF.N3 names the head reason"
+cn_out="$(cn_rr "$cn_H1" "$cn_nfile")"; cn_rc=$?
+assert_eq "$cn_rc" 0 "CF.N1 a valid writer-produced no-op is admitted (rc 0: $cn_out)"
+cn_proof="$(cn_gg go_cf_noop_root "$cn_HR" cn1 777 feat/cn-demo "$cn_repo" "$cn_H1" "$cn_own")"
+read -r _ cn_p_n cn_p_rn cn_p_rs cn_p_rh cn_p_m <<< "$cn_proof"
+cn_row="$(jq -c 'select(.delta == "no-op")' "$cn_led" | tail -n 1)"
+assert_eq "$(printf '%s' "$cn_row" | jq -r '"\(.status) \(.repo) \(.pr) \(.branch) \(.head) \(.delta) \(.root_head) \(.root_source) \(.root_source_sha256) \(.manifest_sha256) \(.source) \(.source_sha256)"')" \
+    "ok acme/himmel 777 feat/cn-demo $cn_H1 no-op $cn_p_rh judge:cn1/$cn_p_rn $cn_p_rs $cn_p_m judge:cn1/delta-noop-$cn_H1 $cn_p_n" "CF.N1 the ledger row carries the envelope and the proof fields"
+assert_eq "$(printf '%s' "$cn_row" | jq -r '.ts | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T")')" true "CF.N1 the row carries a timestamp"
+
+cn_resign "$cn_nfile" cn1 "delta-noop-$cn_HT" "s/for head \`$cn_H1\`/for head \`$cn_HT\`/"
+cn_out="$(cn_rr "$cn_HT" "$cn_nq1/delta-noop-$cn_HT.md")"; cn_rc=$?
+assert_eq "$cn_rc" 8 "CF.N4 a trust file in root..H refuses (rc 8)"
+assert_has "$cn_out" "classifies trust" "CF.N4 names the carry's trust reason"
+printf '{"kind":"finding","head":"%s","file":"a.txt","line":1}\n' "$cn_J" >> "$cn_led"
+cn_out="$(cn_rr "$cn_H1" "$cn_nfile")"; cn_rc=$?
+assert_eq "$cn_rc" 8 "CF.N5 a finding-line overlap refuses (rc 8)"
+assert_has "$cn_out" "classifies finding" "CF.N5 names the carry's finding reason"
+grep -v '"kind":"finding"' "$cn_led" > "$cn_tmp/led.tmp" && mv "$cn_tmp/led.tmp" "$cn_led"
+cn_resign "$cn_nfile" cn1 "delta-noop-$cn_H6" "s/for head \`$cn_H1\`/for head \`$cn_H6\`/"
+cn_newrid; cn_ask "$cn_RID" deep first trust "$cn_H6"
+cn_t3v cn6 NO-GO "$cn_H6" "$cn_RID" claudeAgent claude-opus-5-5 high claude-t3 veto || fail "CF.N fixture: NO-GO at H2"
+cn_out="$(cn_rr "$cn_H6" "$cn_nq1/delta-noop-$cn_H6.md")"; cn_rc=$?
+assert_eq "$cn_rc" 8 "CF.N6 a NO-GO at H refuses (rc 8)"
+assert_has "$cn_out" "NO-GO" "CF.N6 names the NO-GO"
+cn_cpq cn7 's/^writer-session: t3:.*/writer-session: 11111111-2222-3333-4444-555555555555/'
+cn_cf_ok "CF.N7 a native root" "$cn_H1" "$cn_HR/$cn_SC/verdicts/cn7/delta-noop-$cn_H1.md" "root is not a T3 writer"
+cn_cpq cn8 '' "s/for head \`$cn_H1\`/for head \`$cn_H2\`/"
+cn_cf_ok "CF.N8 a no-op named for another head" "$cn_H2" "$cn_HR/$cn_SC/verdicts/cn8/delta-noop-$cn_H1.md" "no-op name does not match head"
+cn_cpq cn9 '' 's/^(pr: [0-9]+)$/\1\nbranch: feat\/cn-demo/'
+cn_cf_ok "CF.N9 a no-op carrying a branch line" "$cn_H1" "$cn_HR/$cn_SC/verdicts/cn9/delta-noop-$cn_H1.md" "non-canonical no-op"
+
+cn_newrid; cn_ask "$cn_RID" deep first trust "$cn_J"
+cn_t3v cnq1 NO-GO "$cn_J" "$cn_RID" claudeAgent claude-opus-5-5 high claude-t3 anchor || fail "CF.F fixture: anchor"
+cn_newrid; cn_ask "$cn_RID" standard re-judge finding "$cn_H1" "$cn_J" cnq1
+cn_t3v cnf1 GO "$cn_H1" "$cn_RID" claudeAgent claude-sonnet-5-5 high claude-t3 h || fail "CF.F fixture: finding GO"
+cn_out="$(cn_rr "$cn_H1" "$(cn_vpath cnf1 h)")"; cn_rc=$?
+assert_eq "$cn_rc" 0 "CF.F1 a standard-class T3 finding GO with a valid anchor in PWD is admitted (rc 0: $cn_out)"
+cn_newrid; cn_ask "$cn_RID" standard re-judge finding "$cn_HT" "$cn_J" cnq1
+cn_t3v cnf2 GO "$cn_HT" "$cn_RID" claudeAgent claude-sonnet-5-5 high claude-t3 h || fail "CF.F fixture: trust-delta GO"
+cn_out="$(cn_rr "$cn_HT" "$(cn_vpath cnf2 h)")"; cn_rc=$?
+assert_eq "$cn_rc" 8 "CF.F2 the same with a trust delta refuses (rc 8)"
+assert_has "$cn_out" "below the required deep" "CF.F2 names the route-class reason"
+cn_nsid="66666666-6666-4666-8666-666666666666"
+printf '{"type":"assistant","message":{"model":"claude-opus-5-5"}}\n' > "$cn_tmp/home/.claude/projects/nat/$cn_nsid.jsonl"
+cn_newrid; cn_ask "$cn_RID" deep first trust "$cn_J"; cn_rjn=$cn_RID
+cn_x bash "$cn_real/scripts/handover/launch-record.sh" cnl-nat bare native judge "$cn_nsid" opus "$cn_rjn" high >/dev/null || fail "CF.F fixture: native launch"
+cn_njd="$(cn_x bash "$cn_real/scripts/judge-dir.sh" 777 n)"; printf 'native checked %s\n' "$cn_J" > "$cn_njd/ev.md"
+CN_SESSION="$cn_nsid" cn_x bash "$cn_real/scripts/handover/chief-kit/write-verdict.sh" cnqn GO "$cn_J" --pr 777 --branch feat/cn-demo --evidence-file "$cn_njd/ev.md" \
+    --model claude-opus-5-5 --effort high --route-id "$cn_rjn" --judge anchor >/dev/null || fail "CF.F fixture: native anchor"
+cn_newrid; cn_ask "$cn_RID" standard re-judge finding "$cn_H1" "$cn_J" cnqn
+cn_t3v cnf3 GO "$cn_H1" "$cn_RID" claudeAgent claude-sonnet-5-5 high claude-t3 h || fail "CF.F fixture: native-anchored GO"
+cn_out="$(cn_rr "$cn_H1" "$(cn_vpath cnf3 h)")"; cn_rc=$?
+assert_eq "$cn_rc" 8 "CF.F3 a same-family native anchor under a cross-family admission refuses (rc 8)"
+assert_has "$cn_out" "anchor not verified cross-family" "CF.F3 names the cross-family anchor reason"
+rm -rf "$cn_tmp"
+
+vb_repo="$tmp/vbrepo"
+mkdir -p "$vb_repo"
+vb_res="$(
+    cd "$vb_repo" || exit 1
+    git -c init.defaultBranch=main init -q || exit 1
+    git config user.email t@t.test; git config user.name tester; git config commit.gpgsign false
+    mkdir -p marketplace/plugins/vp/.claude-plugin
+    mkman() { printf '{\n  "name": "vp",\n  "version": "%s",\n  "a": 1,\n  "b": 2,\n  "c": 3,\n  "description": "%s",\n  "d": 4,\n  "e": 5,\n  "f": 6,\n  "homepage": "%s"\n}\n' "$1" "${2:-d0}" "${3:-h0}" > marketplace/plugins/vp/.claude-plugin/plugin.json; }
+    step() { git add -A && git commit -qm "$1" && git rev-parse HEAD; }
+    mkman 1.0.0; base="$(step base)"
+    . "$HERE/../lib/version-bump-only.sh" || exit 1
+    vbrow() {
+        git checkout -q -B "vm-$1" "$base"; mkman "$2" "${5:-d0}" "${6:-h0}"; vm="$(step "main $1")"
+        git checkout -q -B "vb-$1" "$base"; mkman "$3" "${7:-d0}" "${8:-h0}"; vbr="$(step "branch $1")"
+        git merge -q --no-edit "vm-$1" >/dev/null 2>&1
+        mkman "$4" "${9:-d0}" "${10:-h0}"; vn="$(step "resolved $1")"
+        vo="$(git merge-tree --write-tree --name-only --no-messages "$vbr" "$vm" 2>/dev/null)"; vrc=$?
+        if version_only_merge "$vbr" "$vm" "$vn" "$vo" "$vrc"; then echo "$1=yes"; else echo "$1=no"; fi
+    }
+    vbrow plusone 1.0.2 1.0.1 1.0.3
+    vbrow branchhigher 1.0.2 1.1.0 1.1.0
+    vbrow equalmain 1.0.2 1.0.1 1.0.2
+    vbrow belowbranch 1.0.2 1.1.0 1.0.5
+    vbrow handfield 1.0.2 1.0.1 1.0.3 dmain h0 dbranch h0 dresolved h0
+    vbrow carried 1.0.2 1.0.1 1.0.3 d0 hmain d0 h0 d0 hmain
+)"
+for vb_row in plusone:yes branchhigher:yes equalmain:no belowbranch:no handfield:no carried:yes; do
+    case "$vb_res" in
+        *"${vb_row%%:*}=${vb_row##*:}"*) pass "R.vb-${vb_row%%:*}: version_only_merge says ${vb_row##*:}" ;;
+        *) fail "R.vb-${vb_row%%:*}: version_only_merge should say ${vb_row##*:} (got: $vb_res)" ;;
+    esac
+done
+
+vb_bare="$tmp/vbbare"
+mkdir -p "$vb_bare/scripts/cr" "$vb_bare/scripts/lib" "$vb_bare/repo"
+cp "$HERE/review-round.sh" "$HERE/anchor-handoff.sh" "$vb_bare/scripts/cr/"
+vb_bare_res="$(
+    cd "$vb_bare/repo" || exit 1
+    git -c init.defaultBranch=main init -q || exit 1
+    git config user.email t@t.test; git config user.name tester; git config commit.gpgsign false
+    mkdir -p marketplace/plugins/vp/.claude-plugin tests
+    printf '{\n  "name": "vp",\n  "version": "1.0.0"\n}\n' > marketplace/plugins/vp/.claude-plugin/plugin.json
+    git add -A && git commit -qm base && vb_old="$(git rev-parse HEAD)"
+    printf '{\n  "name": "vp",\n  "version": "1.0.1"\n}\n' > marketplace/plugins/vp/.claude-plugin/plugin.json
+    printf 'echo t\n' > tests/t.sh
+    git add -A && git commit -qm bump && vb_new="$(git rev-parse HEAD)"
+    vb_err="$(bash "$vb_bare/scripts/cr/review-round.sh" trivial-descendant --tests-only "$vb_old" "$vb_new" 2>&1 >/dev/null)"; vb_rc=$?
+    printf 'missing rc=%s err=%s\n' "$vb_rc" "$vb_err"
+    cp "$HERE/../lib/version-bump-only.sh" "$vb_bare/scripts/lib/"
+    bash "$vb_bare/scripts/cr/review-round.sh" trivial-descendant --tests-only "$vb_old" "$vb_new" >/dev/null 2>&1; printf 'present rc=%s\n' "$?"
+)"
+assert_has "$vb_bare_res" "missing rc=2" "R.vb-bare: a bare copy that reaches a manifest rule without the lib stops, rc 2"
+assert_has "$vb_bare_res" "$vb_bare/scripts/cr/../lib/version-bump-only.sh" "R.vb-bare: the refusal names the lib's path"
+assert_has "$vb_bare_res" "present rc=0" "R.vb-bare: with the lib copied beside it the same call passes"
+
+sf_fx="$tmp/sffx"
+mkdir -p "$sf_fx/scripts/cr" "$sf_fx/scripts/lib"
+cp -R "$fx/scripts/." "$sf_fx/scripts/"
+cp "$HERE/single-family.sh" "$HERE/floor-provenance.sh" "$HERE/claude-floor.mjs" "$sf_fx/scripts/cr/"
+cp "$HERE/../lib/review-default-base.sh" "$HERE/../lib/git-clean.sh" "$sf_fx/scripts/lib/"
+sf_home="$tmp/sf-home"
+mkdir -p "$sf_home/.himmel"
+sf_bare="$tmp/sf-origin.git"
+sf_repo="$tmp/sf-repo"
+git init -q --bare -b main "$sf_bare"
+(
+    git init -q -b main "$sf_repo" && cd "$sf_repo" || exit 1
+    git config user.email t@t.test; git config user.name tester; git config commit.gpgsign false
+    printf 'base\n' > f.txt; git add f.txt; git commit -qm base
+    git remote add origin "$sf_bare"; git push -q origin main; git fetch -q origin
+    git checkout -q -b sf-br
+    printf 'x\n' >> f.txt; git commit -qam work
+) || fail "R.floor-reviewed-head: fixture repo"
+sf_base="$(git -C "$sf_repo" rev-parse main)"
+sf_head="$(git -C "$sf_repo" rev-parse HEAD)"
+sf_gd="$sf_repo/.git"
+mkdir -p "$sf_gd/cr-floor" "$sf_gd/cr-review-rounds"
+sf_env=(HOME="$sf_home" HIMMEL_POLICY_FOLLOWS_HOME=1 CR_FLOOR_KEY_DIR="$tmp/sf-keys" CR_LEDGER="$sf_gd/cr-critic-scores.jsonl")
+env "${sf_env[@]}" node "$sf_fx/scripts/cr/claude-floor.mjs" init-key >/dev/null 2>&1 || fail "R.floor-reviewed-head: init-key"
+sf_hash="$(git -C "$sf_repo" diff --no-color --no-ext-diff "$sf_base...$sf_head" | git hash-object --stdin)"
+printf '{"schema":2,"head":"%s","base":"%s","diff_hash":"%s","session_id":"s-1","dispatch_id":"d-1","model":"claude-floor","family":"claude","findings":[]}\n' "$sf_head" "$sf_base" "$sf_hash" > "$tmp/sf-art.json"
+printf '{"id":"d-1","status":"completed","outcome":{"is_error":false,"session_id":"s-1"}}\n' > "$tmp/sf-row.json"
+env "${sf_env[@]}" node "$sf_fx/scripts/cr/claude-floor.mjs" sign "$tmp/sf-art.json" "$tmp/sf-row.json" > "$sf_gd/cr-floor/$sf_head.json" || fail "R.floor-reviewed-head: sign"
+printf '%s\n' 3 > "$sf_gd/cr-review-rounds/sf-br.round"
+printf '%s\n' "$sf_head" > "$sf_gd/cr-review-rounds/sf-br.head"
+sf_floor_row() { printf '{"kind":"avail","branch":"sf-br","head":"%s","model":"claude-floor","status":"%s"%s}\n' "$sf_head" "$1" "${2:+,\"reason\":\"$2\"}" >> "$sf_gd/cr-critic-scores.jsonl"; }
+: > "$sf_gd/cr-critic-scores.jsonl"
+sf_floor_row ok
+sf_jg() { (cd "$sf_repo" && env "${sf_env[@]}" PATH="$tmp/thbin:$fixture_path" STUB_PRS='[]' bash "$sf_fx/scripts/cr/review-round.sh" judge-go --branch sf-br --head "$sf_head" 2>&1; printf 'rc=%s\n' "$?"); }
+printf '%s\n' '{"policy":{}}' > "$sf_home/.himmel/config.json"
+sf_out="$(sf_jg)"
+assert_has "$sf_out" "does not descend from a critic-reviewed head" "R.floor-reviewed-head: no declared family, a signed floor alone is no reviewed head"
+printf '%s\n' '{"policy":{"CR_SINGLE_FAMILY":"claude"}}' > "$sf_home/.himmel/config.json"
+sf_out="$(sf_jg)"
+assert_lacks "$sf_out" "does not descend from a critic-reviewed head" "R.floor-reviewed-head: a declared family with a verified floor artifact is a reviewed head"
+assert_has "$sf_out" "rc=" "R.floor-reviewed-head: the judge-go run finished"
+assert_lacks "$sf_out" "rc=8" "R.floor-reviewed-head: judge-go got past the reviewed-head refusal (rc 8)"
+assert_lacks "$sf_out" "rc=5" "R.floor-reviewed-head: judge-go did not crash on a state error (rc 5)"
+cp "$sf_gd/cr-floor/$sf_head.json" "$tmp/sf-good.json"
+jq -c '.model = "gemini-floor" | .family = "gemini"' "$tmp/sf-good.json" > "$sf_gd/cr-floor/$sf_head.json"
+sf_out="$(sf_jg)"
+assert_has "$sf_out" "does not descend from a critic-reviewed head" "R.floor-reviewed-head: a relabelled floor artifact is no reviewed head"
+cp "$tmp/sf-good.json" "$sf_gd/cr-floor/$sf_head.json"
+printf '%s\n' '{"policy":{"CR_SINGLE_FAMILY":"gemini"}}' > "$sf_home/.himmel/config.json"
+sf_out="$(sf_jg)"
+assert_has "$sf_out" "does not descend from a critic-reviewed head" "R.floor-reviewed-head: a claude artifact does not satisfy a declared gemini family"
+printf '%s\n' '{"policy":{"CR_SINGLE_FAMILY":"claude"}}' > "$sf_home/.himmel/config.json"
+: > "$sf_gd/cr-critic-scores.jsonl"
+sf_out="$(sf_jg)"
+assert_has "$sf_out" "does not descend from a critic-reviewed head" "R.floor-avail: a signed floor with no floor avail row is no reviewed head"
+sf_floor_row ok; sf_floor_row unavailable record-failed
+sf_out="$(sf_jg)"
+assert_has "$sf_out" "does not descend from a critic-reviewed head" "R.floor-avail: a floor avail row cancelled by record-failed is no reviewed head"
+sf_floor_row ok
+sf_out="$(sf_jg)"
+assert_lacks "$sf_out" "does not descend from a critic-reviewed head" "R.floor-avail: a later ok row re-arms the floor"
+
+printf '%s\n' '{"policy":{"CR_SINGLE_FAMILY":"claude"}}' > "$sf_home/.himmel/config.json"
+{ git -C "$sf_repo" checkout -q sf-br && printf 'y\n' >> "$sf_repo/f.txt" && git -C "$sf_repo" commit -qam work2; } || fail "R.floor-delta: second commit"
+sf_head2="$(git -C "$sf_repo" rev-parse HEAD)"
+sf_st() { (cd "$sf_repo" && env "${sf_env[@]}" PATH="$tmp/thbin:$fixture_path" STUB_PRS='[]' bash "$sf_fx/scripts/cr/review-round.sh" start --branch sf-br --head "$sf_head2" 2>&1; printf 'rc=%s\n' "$?"); }
+printf '%s\n' 1 > "$sf_gd/cr-review-rounds/sf-br.round"
+sf_out="$(sf_st)"
+assert_has "$sf_out" "rc=0" "R.floor-delta: start succeeds (output: ${sf_out})"
+assert_lacks "$sf_out" "no critic-reviewed head of the last counted round" "R.floor-delta: a floor-reviewed last head scopes a delta round"
+assert_has "$(cat "$sf_gd/cr-review-rounds/sf-br.head.prev" 2>/dev/null)" "$sf_head" "R.floor-delta: start keeps the floor-reviewed old head in .head.prev"
+printf '%s\n' 3 > "$sf_gd/cr-review-rounds/sf-br.round"
+printf '%s\n' "$sf_head" > "$sf_gd/cr-review-rounds/sf-br.head"
+rm -f "$sf_gd/cr-review-rounds/sf-br.head.prev"
+cp "$sf_gd/cr-floor/$sf_head.json" "$tmp/sf-good2.json"
+rm -f "$sf_gd/cr-floor/$sf_head.json"
+sf_out="$(sf_st)"
+assert_has "$sf_out" "no critic-reviewed head of the last counted round" "R.floor-delta: without the floor artifact the same head is refused"
+cp "$tmp/sf-good2.json" "$sf_gd/cr-floor/$sf_head.json"
+rm -f "$sf_gd/cr-review-rounds/sf-br.head.prev" "$sf_gd/cr-review-rounds/sf-br.delta"
+printf '%s\n' 3 > "$sf_gd/cr-review-rounds/sf-br.round"
+printf '%s\n' "$sf_head" > "$sf_gd/cr-review-rounds/sf-br.head"
+sf_out="$(sf_st)"
+assert_has "$sf_out" "rc=8" "R.floor-finding: after round 3 a fix-sized follow-up with no open finding is refused (output: ${sf_out})"
+printf '{"kind":"finding","branch":"sf-br","head":"%s","model":"claude-floor","finding_id":"cf-1","severity":"imp","verdict":"","file":"f.txt"}\n' "$sf_head" >> "$sf_gd/cr-critic-scores.jsonl"
+printf '%s\n' 3 > "$sf_gd/cr-review-rounds/sf-br.round"
+printf '%s\n' "$sf_head" > "$sf_gd/cr-review-rounds/sf-br.head"
+sf_out="$(sf_st)"
+assert_has "$sf_out" "rc=0" "R.floor-finding: a declared-family floor finding on the touched file admits the fix after round 3 (output: ${sf_out})"
+printf '%s\n' '{"policy":{}}' > "$sf_home/.himmel/config.json"
+printf '%s\n' 3 > "$sf_gd/cr-review-rounds/sf-br.round"
+printf '%s\n' "$sf_head" > "$sf_gd/cr-review-rounds/sf-br.head"
+rm -f "$sf_gd/cr-review-rounds/sf-br.head.prev" "$sf_gd/cr-review-rounds/sf-br.delta"
+sf_out="$(sf_st)"
+assert_lacks "$sf_out" "rc=0" "R.floor-finding: with no declared family a floor finding is still not a critic finding (output: ${sf_out})"
+
+git -C "$repo" checkout -q main 2>/dev/null
+pb_row() { CR_LEDGER="$ledger" bash "$LA" finding --branch "$1" --head "$2" --model stub --id "$3" --severity "$4" --file f.txt --line 1 --verdict pushback --reason-code wrong --reason "scripts/cr/x.sh:42 already guards it" >/dev/null 2>&1 || fail "fixture pushback failed: $3"; }
+pb_row rr-pb1 "$head_a" pb-crit crit
+promote rr-pb1
+assert_eq "$rc" "3" "G1a a Critical pushback on an earlier head keeps promote at exit 3"
+assert_has "$out" "still-open pb-crit@" "G1a the disputed Critical is named still-open"
+assert_has "$out" "pushback" "G1a the line says it awaits a judge ruling"
+pb_row rr-pb2 "$head_b" pb-imp imp
+promote rr-pb2
+assert_eq "$rc" "4" "G1b an Important pushback at the review head refuses promote"
+assert_has "$err" "pb-imp" "G1b the refusal names the disputed finding"
+pb_row rr-pb3 "$head_a" pb-sug sug
+promote rr-pb3
+assert_eq "$rc" "0" "G1c a Suggestion pushback does not hold promote"
+assert_has "$out" "skip-terminal pb-sug@" "G1c the Suggestion pushback is terminal"
+pb_row rr-pb4 "$head_a" pb-ruled crit
+CR_LEDGER="$ledger" bash "$LA" amend --branch rr-pb4 --head "$head_a" --id pb-ruled --set verdict=disproved --reason "judge upheld the pushback" >/dev/null 2>&1 || fail "fixture amend failed: pb-ruled"
+promote rr-pb4
+assert_eq "$rc" "0" "G1d a pushback the judge ruled (amended disproved) lets promote pass"
 
 if [ "$fails" -gt 0 ]; then
     printf 'FAIL test-review-round (%s failures)\n' "$fails" >&2

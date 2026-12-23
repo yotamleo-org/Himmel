@@ -2,67 +2,6 @@
 # scripts/handover/chief-kit/station-sync.sh - bring the station back to main
 # after a merge. Maps the merged diff's paths to himmel-update.sh --only steps,
 # runs them, then --versions; any component still behind is reported, and a
-# station-local edit against the shipped version is reported, never discarded.
-#
-# Usage: station-sync.sh --pr <n> | --files <file | -> | --heal --bucket <dir> --chief <name>
-#   --pr <n>      the merged PR; its changed paths come from `gh pr view`.
-#   --files <f>   one changed path per line (the test seam, also usable by hand).
-#   --heal        no PR: retry a station whose state file reads BEHIND:<components> (see Heal below).
-#
-# Path -> step:
-#   (every non-heal sync, first)    bypass_daemon (himmel-update's own step: a service-manager try-restart of the bypass
-#                                   launcher, only when its loaded code differs from HEAD; no path is matched, and the sync
-#                                   calls no systemctl or launchctl itself. Prints the step's one outcome line under the
-#                                   STEP line (restarted, inactive:, not-enabled:, failed:; nothing on current). A unit that
-#                                   is enabled but not running reads BEHIND:bypass_daemon-inactive on every sync until it is
-#                                   up; an off unit is not flagged. A heal runs the step only when the state carries a
-#                                   bypass_daemon-* marker, and rewrites the marker from the step's fresh output.)
-#   marketplace/                    marketplace
-#   scripts/jira/                   jira_cli
-#   scripts/config-ui/              config_ui     (rebuild the UI bundle, restart himmel-ui.service if active;
-#                                   the merge path pulls the primary first, so a full update sees no range;
-#                                   also added whenever ~/.himmel/state/config-ui-rebuild-pending exists, and
-#                                   while it exists the state reads BEHIND:config_ui-failed, never ok)
-#   scripts/lib/qmd-bin.sh          qmd_fork      (the fork pin)
-#   scripts/lib/graphify-bin.sh     graphify      (the graphify pin)
-#   templates/luna-second-brain/    luna_template (only after the local-edit check)
-#   scripts/telegram/ lanes/ lib/   bridge_restart (systemctl --user restart telegram-bridge.service,
-#                                   at most once per 10 min, stamp ~/.himmel/state/bridge-restart.ts;
-#                                   prints `SKIP bridge_restart <reason>` when it does not run)
-#
-# Not mapped: the hermes step and plugin pins outside marketplace/ have no single
-# path that identifies them, so a merge touching only those is caught by the
-# --versions check below (a behind row), not by a step run here.
-#
-# luna_template check: `upgrade.sh --dry-run` names each file it would withhold for
-# a local edit and prints the hunk. A hunk with any non-comment changed line, or a
-# withheld edit with no hunk to read (snapshot baseline), refuses the apply and
-# prints `LOCAL-DIFF luna_template <file>: <line>` so it is upstreamed or dropped.
-# A tracked edit in the qmd fork clone prints `LOCAL-DIFF qmd_fork <file>`.
-#
-# Heal (--heal): worker-event.sh starts it, detached, on an event wake while the state reads BEHIND:<components>.
-# It reads the state file and runs the step each behind component maps to, then re-checks with --versions and
-# rewrites the state file as a sync does (no usage build):
-#   plugins -> marketplace, jira_cli -> jira_cli, qmd_fork -> qmd_fork, bypass_daemon-* -> bypass_daemon
-# Any other behind component (himmel, hermes, luna_template, codex, claude, cli_proxy, node, npm, bun, a probe tool,
-# unverified, any other *-failed marker) has no step here and stays reported, never healed.
-# It takes the sync's lock without waiting (`SKIP heal sync-running` when a sync holds it) and keeps a back-off stamp
-# ~/.himmel/state/station-heal.ts (SS_HEAL_WINDOW seconds, default 1800; SS_HEAL_NOW replaces the clock): a heal that
-# ran inside the window prints `SKIP heal backoff` and runs nothing, so a broken step never loops (a heal for a
-# bypass_daemon-* marker alone waits too). A failed step (a launcher that is only inactive: is not one)
-# writes ONE owed row (owe.sh add, kind step, in --bucket for --chief), its identity the component list and the day,
-# so a replay returns the same row. Other skips: `SKIP heal not-behind` (ok, or no state), `SKIP heal nothing-healable`.
-#
-# Output: a first `SYNC start=<UTC ISO> pr=<n|none>` line (` heal` on a heal run, after its HEAL line), `STEP <step> rc=<n>` per step, any LOCAL-DIFF lines, then
-# `STATION=OK` or `STATION=BEHIND:<component>,...`, then a `STEP usage_compute rc=<n>` or
-# `SKIP usage_compute <reason>` line. The same station value (`ok` or
-# `BEHIND:...`) is written to the state file tick.sh reads as station=; it
-# clears on the next sync. Runs are serialized on a flock next to the state file. While a run is in flight the state reads
-# `BEHIND:pending`, so a run that is killed never leaves a stale `ok`. Exit 0 whatever the station state; 2 on usage.
-#
-# Test seams (env): SS_UPDATE SS_UPGRADE SS_GH SS_PRIMARY SS_VAULT SS_QMD_CLONE SS_STATE SS_SYSTEMCTL
-# SS_USAGE_COMPUTE SS_TIMEOUT SS_HEAL_NOW SS_HEAL_WINDOW.
-# Platform guard: Linux bash 3.2+.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -70,6 +9,12 @@ GH_READ_BIN="$HERE/../../lib/gh-read.sh"
 [ -f "$GH_READ_BIN" ] || GH_READ_BIN=gh
 # shellcheck source=scripts/lib/git-clean.sh
 . "$HERE/../../lib/git-clean.sh"
+# shellcheck source=scripts/lib/flock.sh
+. "$HERE/../../lib/flock.sh" || exit 2
+# shellcheck source=scripts/lib/state-health.sh
+. "$HERE/../../lib/state-health.sh"
+# shellcheck source=scripts/lib/redact.sh
+. "$HERE/../../lib/redact.sh" || exit 2
 git_env_scrub
 usage() { echo "usage: station-sync.sh --pr <n> | --files <file | -> | --heal --bucket <dir> --chief <name>" >&2; exit 2; }
 
@@ -98,24 +43,65 @@ fi
 [ -n "$PRIMARY" ] || { echo "station-sync: cannot resolve the primary checkout" >&2; exit 2; }
 if [ -n "${SS_UPDATE:-}" ]; then UPDATE=("$SS_UPDATE"); else UPDATE=(bash "$PRIMARY/scripts/himmel-update.sh"); fi
 STATE="${SS_STATE:-$HOME/.himmel/state/station-sync.state}"
+HEALTH_DIR="${SS_HEALTH_DIR:-$(dirname "$STATE")/health}"
+HEALTH_REG="${SS_STATE_HEALTH_REGISTRY:-$HERE/../../lib/state-health-registry.tsv}"
 TEMPLATE="$PRIMARY/templates/luna-second-brain"
 if [ -n "${SS_UPGRADE:-}" ]; then UPGRADE=("$SS_UPGRADE"); else UPGRADE=(bash "$TEMPLATE/scripts/upgrade.sh"); fi
 
-# One sync at a time: two merges close together queue here, so the update steps never
-# run twice at once and an earlier run's verdict never lands over a later run's pending.
 mkdir -p "$(dirname "$STATE")" 2>/dev/null
 # prim-ok: a blocking lock held on fd 9 until the script exits; with_lock wraps one command
 exec 9>"$STATE.lock"
 # prim-ok: a heal only tries the lock; a sync in flight owns the state, so the heal skips
-if [ -z "$HEAL" ]; then flock 9; elif ! flock -n 9; then echo "SKIP heal sync-running"; exit 0; fi
+if [ -z "$HEAL" ]; then himmel_flock 9; elif ! himmel_flock -n 9; then echo "SKIP heal sync-running"; exit 0; fi
+found=""; [ ! -f "$STATE" ] || found="$(cat "$STATE")"
+stale_final() {
+    local f="$1" s i
+    while IFS=' ' read -r s i _; do
+        [ "$s" = CRITICAL ] || continue
+        case ",$f," in *",${i}_stale,"*) continue ;; esac
+        case "$f" in ok) f="BEHIND:${i}_stale" ;; *) f="$f,${i}_stale" ;; esac
+    done <<EOF
+$2
+EOF
+    printf '%s\n' "$f"
+}
+strip_stale() {
+    local s="$1" rest t out=""
+    case "$s" in BEHIND:*) rest="${s#BEHIND:}" ;; *) printf '%s\n' "$s"; return ;; esac
+    while [ -n "$rest" ]; do
+        t="${rest%%,*}"
+        case "$rest" in *,*) rest="${rest#*,}" ;; *) rest="" ;; esac
+        case "$t" in *_stale) ;; *) out="${out:+$out,}$t" ;; esac
+    done
+    if [ -n "$out" ]; then printf 'BEHIND:%s\n' "$out"; else printf 'ok\n'; fi
+}
+publish_state() {
+    local v="$1" h rest t
+    if h="$(state_health_eval "$HEALTH_REG" "$HEALTH_DIR" 2>/dev/null)"; then # swallow-ok: a failed evaluation carries the markers the state was found with
+        v="$(stale_final "$v" "$h")"
+    else
+        case "$found" in BEHIND:*) rest="${found#BEHIND:}" ;; *) rest="" ;; esac
+        while [ -n "$rest" ]; do
+            t="${rest%%,*}"
+            case "$rest" in *,*) rest="${rest#*,}" ;; *) rest="" ;; esac
+            case "$t" in *_stale) case ",$v," in *",$t,"*) ;; *) case "$v" in ok) v="BEHIND:$t" ;; *) v="$v,$t" ;; esac ;; esac ;; esac
+        done
+    fi
+    mkdir -p "$(dirname "$STATE")" 2>/dev/null && printf '%s\n' "$v" | atomic_write "$STATE"
+}
 heal_want=""
 if [ -n "$HEAL" ]; then
     cur=""; [ ! -f "$STATE" ] || cur="$(cat "$STATE")"
+    heal_health="$(state_health_eval "$HEALTH_REG" "$HEALTH_DIR" 2>/dev/null)" || heal_health="" # swallow-ok: an unreadable registry promotes nothing, the state decides alone
+    case "$heal_health" in
+        *"CRITICAL usage "*) case "$cur" in BEHIND:*usage_stale*) ;; BEHIND:*) cur="$cur,usage_stale" ;; *) cur="BEHIND:usage_stale" ;; esac ;;
+    esac
     case "$cur" in BEHIND:*) ;; *) echo "SKIP heal not-behind"; exit 0 ;; esac
     for comp in $(printf '%s' "${cur#BEHIND:}" | tr , ' '); do
         case "$comp" in
             plugins) step=marketplace ;;
             jira_cli|qmd_fork) step="$comp" ;;
+            usage_stale) step=usage_compute ;;
             bypass_daemon-*) step=bypass_daemon ;; # t13b-ok: maps the marker to himmel-update's own step; nothing is started here
             *) continue ;;
         esac
@@ -131,7 +117,6 @@ if [ -n "$HEAL" ]; then
     echo "HEAL$heal_want"
 fi
 echo "SYNC start=$(date -u +%FT%TZ) pr=${PR:-none}${HEAL:+ heal}"
-# Pending until the run ends: a sync killed mid-way must not leave the previous `ok`.
 echo "BEHIND:pending" > "$STATE" 2>/dev/null
 
 bypass_step() {
@@ -158,7 +143,6 @@ fi
 
 want=""; bridge=""
 add() { case " $want " in *" $1 "*) ;; *) want="$want $1" ;; esac; }
-# A rebuild that failed earlier (or never ran: bun missing) leaves this marker; this merge may touch no UI path, but the retry is owed.
 CUI_PENDING="$HOME/.himmel/state/config-ui-rebuild-pending"
 [ ! -f "$CUI_PENDING" ] || add config_ui
 [ -n "$HEAL" ] || add bypass_daemon # t13b-ok: every non-heal sync asks the existing step; it restarts only a stale unit
@@ -179,10 +163,11 @@ done <<EOF
 $paths
 EOF
 
-# local_template_diff: print `<file>: <line>` for each withheld local edit that is
-# more than comment-only changes; nothing when every withheld hunk is a comment.
 local_template_diff() {
     local vault="${SS_VAULT:-${LUNA_VAULT_PATH:-}}"
+    if [ -z "$vault" ] && . "$HERE/../../lib/load-dotenv.sh" 2>/dev/null; then
+        vault="$(load_dotenv --no-env LUNA_VAULT_PATH && printf '%s' "${LUNA_VAULT_PATH:-}")"
+    fi
     if [ -z "$vault" ] && [ -f "$PRIMARY/.env" ]; then
         vault="$(sed -n 's/^LUNA_VAULT_PATH=//p' "$PRIMARY/.env" | head -n 1 | tr -d "\"'")"
     fi
@@ -235,16 +220,11 @@ EOF
     echo "STEP $step rc=$rc"
     if [ "$rc" -ne 0 ]; then
         failed="${failed:+$failed,}$step-failed"
-        # The step's own words, indented (stdout is the sync's report). --only prints its status table AFTER the build
-        # log, so the last lines are table rows: take the last 5 lines before the table, then the table's failed rows.
         { printf '%s\n' "$step_out" | sed '/update chain status/,$d' | tail -n 5
           printf '%s\n' "$step_out" | grep -E '^ +[a-z_]+ +failed '; } | sed "s/^/    $step: /"
     fi
 done
 
-# The bridge imports scripts/telegram, scripts/lanes and scripts/lib, so a merge there leaves
-# the running poller on old code (doctor C77). Restart it once, at most every 10 minutes; the
-# stamp is epoch seconds, written only by a successful restart, read by doctor C77.
 BRIDGE_UNIT="telegram-bridge.service"
 BRIDGE_STAMP="$(dirname "$STATE")/bridge-restart.ts"
 SC="${SS_SYSTEMCTL:-systemctl}"
@@ -273,12 +253,9 @@ fi
 
 vers="$("${UPDATE[@]}" --versions 2>/dev/null)"; vrc=$?
 behind="$(printf '%s\n' "$vers" | awk '$2 == "behind" { print $1 }' | paste -sd, -)"
-# --versions exits 0 all current, 1 any behind; 3 (some undetermined), any other code, or
-# a report with no component row is not proof the station is current.
 if [ "$vrc" -gt 1 ] || ! printf '%s\n' "$vers" | grep -qE '^ +[a-z_-]+ +(current|behind|unknown|info) '; then
     behind="${behind:+$behind,}unverified"
 fi
-# the marker outlives a step that ran (or never could): the UI is still behind, so the state must not read ok
 if [ -f "$CUI_PENDING" ]; then case ",$failed," in *",config_ui-failed,"*) ;; *) failed="${failed:+$failed,}config_ui-failed" ;; esac; fi
 [ -z "$failed" ] || behind="${behind:+$behind,}$failed"
 [ -z "$heal_inactive" ] || behind="${behind:+$behind,}$heal_inactive"
@@ -295,20 +272,70 @@ fi
 if [ -n "$behind" ]; then val="BEHIND:$behind"; echo "STATION=BEHIND:$behind"
 else val="ok"; echo "STATION=OK"
 fi
-mkdir -p "$(dirname "$STATE")" 2>/dev/null && printf '%s\n' "$val" > "$STATE" 2>/dev/null
-[ -z "$HEAL" ] || exit 0
+publish_state "$val"
+case " $heal_want " in
+    *" usage_compute "*) ;;
+    *) if [ -n "$HEAL" ]; then exit 0; fi ;;
+esac
 
 release_sync_lock() { exec 9>&-; }
 USAGE_TERM_TIMEOUT_SECONDS=180
 USAGE_BUDGET_SECONDS=120
 release_sync_lock
 USAGE_STORE="${HIMMEL_USAGE_STORE:-$HOME/.himmel/state/usage}"
+USAGE_DIAG="${SS_USAGE_DIAG_DIR:-$USAGE_STORE}"
+usage_alert() {
+    local rc="$1" err="$2" n=0 stale="" now mt lw yday
+    now="${SS_USAGE_NOW:-$(date +%s)}"
+    mkdir -p "$USAGE_DIAG" 2>/dev/null || { echo "WARN usage_store diagnostics dir not writable"; return 0; }
+    if [ "$rc" -eq 0 ]; then
+        rm -f "$USAGE_DIAG/sync-failures" "$USAGE_DIAG/last-failure.txt"
+    else
+        [ ! -f "$USAGE_DIAG/sync-failures" ] || n="$(cat "$USAGE_DIAG/sync-failures" 2>/dev/null)" # swallow-ok: an unreadable counter restarts the count at one
+        case "$n" in ''|*[!0-9]*) n=0 ;; esac
+        n=$((n + 1))
+        printf '%s\n' "$n" > "$USAGE_DIAG/sync-failures"
+        { printf 'ts=%s rc=%s\n' "$now" "$rc"
+          redact "$err" | tr -c 'A-Za-z0-9 ._:=/\n-' ' ' | tail -c 600
+        } > "$USAGE_DIAG/last-failure.txt" 2>/dev/null
+    fi
+    mt="$(_sh_mtime "$USAGE_STORE/records.jsonl")"
+    if [ -n "$mt" ] && [ $((now - mt)) -gt 86400 ]; then stale="records_age=$((now - mt))s"; fi
+    if [ -f "$USAGE_STORE/build-checkpoint.json" ]; then
+        lw="$(jq -r '.last_window // empty' "$USAGE_STORE/build-checkpoint.json" 2>/dev/null)" || lw="" # swallow-ok: an unreadable checkpoint is judged by records age alone
+        yday="$(date -u -d "@$((now - 86400))" +%F 2>/dev/null || date -u -r "$((now - 86400))" +%F)" # gnu-ok: BSD date -r is the fallback; swallow-ok: GNU date failing selects the BSD form
+        case "$lw" in [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) if [ "$lw" \< "$yday" ]; then stale="${stale:+$stale,}last_window=$lw"; fi ;; esac
+    fi
+    [ "$n" -ge 2 ] || [ -n "$stale" ] || return 0
+    echo "ALERT usage_store stale=${stale:-no} consecutive_failures=$n last_rc=$rc diag=$USAGE_DIAG/last-failure.txt"
+}
 if [ -n "${SS_USAGE_COMPUTE:-}" ]; then USAGE=("$SS_USAGE_COMPUTE"); else USAGE=(bash "$PRIMARY/scripts/usage/usage-compute.sh"); fi
 TO="${SS_TIMEOUT:-timeout}"
-if ! command -v "$TO" >/dev/null 2>&1; then echo "SKIP usage_compute no-timeout"
-elif [ -d "$USAGE_STORE/.lock" ]; then echo "SKIP usage_compute store-locked"
+if ! command -v "$TO" >/dev/null 2>&1; then echo "SKIP usage_compute no-timeout"; state_health_skip "$HEALTH_DIR" usage || echo "WARN usage_compute skip not recorded"
+elif [ -d "$USAGE_STORE/.lock" ]; then echo "SKIP usage_compute store-locked"; state_health_skip "$HEALTH_DIR" usage || echo "WARN usage_compute skip not recorded"
 else
-    (cd "$PRIMARY" && "$TO" "$USAGE_TERM_TIMEOUT_SECONDS" "${USAGE[@]}" --budget-seconds "$USAGE_BUDGET_SECONDS" >/dev/null 2>&1); rc=$?
+    usage_err="$( (cd "$PRIMARY" && "$TO" "$USAGE_TERM_TIMEOUT_SECONDS" "${USAGE[@]}" --budget-seconds "$USAGE_BUDGET_SECONDS" >/dev/null) 2>&1 )"; rc=$?
     echo "STEP usage_compute rc=$rc"
+    state_health_record "$HEALTH_DIR" usage "$rc" "$usage_err" || echo "WARN usage_compute health record not written"
+    usage_alert "$rc" "$usage_err"
+fi
+health="$(state_health_eval "$HEALTH_REG" "$HEALTH_DIR" 2>/dev/null)" || health="" # swallow-ok: an unreadable registry leaves the state as the sync wrote it
+while IFS=' ' read -r h_sev h_id h_why; do
+    case "$h_sev" in CRITICAL|WARN) echo "HEALTH $h_sev $h_id $h_why" ;; esac
+done <<EOF
+$health
+EOF
+base="$(strip_stale "$val")"
+# prim-ok: one bounded lock for a compare-and-set of the state file; a newer sync keeps what it wrote
+exec 9>"$STATE.lock"
+# prim-ok: the compare-and-set below runs only once this bounded lock is held
+if himmel_flock -w 10 9; then
+    cur_state=""; [ ! -f "$STATE" ] || cur_state="$(cat "$STATE")"
+    if [ "$(strip_stale "$cur_state")" = "$base" ]; then
+        if health="$(state_health_eval "$HEALTH_REG" "$HEALTH_DIR" 2>/dev/null)"; then # swallow-ok: a failed evaluation publishes nothing and leaves the state as found
+            final="$(stale_final "$base" "$health")"
+            [ "$final" = "$cur_state" ] || printf '%s\n' "$final" | atomic_write "$STATE"
+        fi
+    fi
 fi
 exit 0

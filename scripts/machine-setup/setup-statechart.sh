@@ -1,29 +1,15 @@
 #!/usr/bin/env bash
-# setup-statechart.sh — the opt-in installer for the pstack statechart check.
-#
-#   --check    (default) read-only: no network, no writes. Reports the Java and
-#              the TLC jar it finds and exits 0 only when both verify and the
-#              env file names them.
-#   --install  verifies Java (never installs it), reuses an already-correct jar
-#              or fetches the pinned jar over https into a temp file in the
-#              same directory, verifies its sha256, and only then moves it into
-#              place. A failed download or a checksum mismatch keeps any
-#              previous jar and exits non-zero. Then writes the verified
-#              absolute JAVA and TLA2TOOLS paths to the env file.
-#
-# Data (outside the checkout, never ~/.himmel/himmel.conf):
-#   ${XDG_DATA_HOME:-$HOME/.local/share}/himmel/statechart/<version>/tla2tools.jar
-#   ${XDG_DATA_HOME:-$HOME/.local/share}/himmel/statechart/env
-#     (JAVA='<abs path>' and TLA2TOOLS='<abs path>' lines, for non-interactive runners)
-#
-# Java: $JAVA if set, else `java` on PATH; must be Java 11+. Pins: installer-pins.sh.
-#
-# usage: bash scripts/machine-setup/setup-statechart.sh [--check|--install]
+# setup-statechart.sh — the opt-in installer for the pstack statechart check (Java 11+, the pinned TLC jar and the pinned Pele renderer in site/node_modules).
+# Usage: bash setup-statechart.sh [--check|--install]
 set -uo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=installer-pins.sh
 . "$here/installer-pins.sh"
+# shellcheck source=../lib/statechart-renderer.sh
+. "$here/../lib/statechart-renderer.sh"
+
+SITE_DIR="${HIMMEL_SITE_DIR:-$here/../../site}"
 
 TLA2TOOLS_URL="https://github.com/tlaplus/tlaplus/releases/download/v${TLA2TOOLS_VERSION}/tla2tools.jar"
 DATA_ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/himmel/statechart"
@@ -120,6 +106,16 @@ check_all() {
       ok=1
     fi
   fi
+  if statechart_pele_state "$SITE_DIR"; then
+    echo "pele: $PELE_INSTALLED in $SITE_DIR/node_modules (matches the pin in site/package.json)"
+  else
+    case "$PELE_STATE" in
+      missing) echo "pele: not installed (pinned $PELE_PINNED; missing manifest or renderer in $SITE_DIR/node_modules/pele): statecharts cannot render (run: bash scripts/machine-setup/setup-statechart.sh --install)" ;;
+      mismatch) echo "pele: installed $PELE_INSTALLED but site/package.json pins $PELE_PINNED (run: bash scripts/machine-setup/setup-statechart.sh --install)" ;;
+      *) echo "pele: no pele pin in $SITE_DIR/package.json" ;;
+    esac
+    ok=1
+  fi
   if [ "$ok" -eq 0 ]; then
     echo "statechart: ready"
   fi
@@ -164,6 +160,18 @@ write_env() {
   fi
 }
 
+install_pele() {
+  statechart_pele_state "$SITE_DIR" && return 0
+  if ! command -v npm >/dev/null 2>&1; then
+    echo "statechart: npm is required to install the Pele renderer and is not on PATH. Install Node.js with npm (macOS 'brew install node'; Ubuntu 'sudo apt install nodejs npm'), then re-run --install, or run: npm --prefix $(printf '%q' "$SITE_DIR") ci --ignore-scripts --include=dev" >&2
+    return 1
+  fi
+  if ! npm --prefix "$SITE_DIR" ci --ignore-scripts --include=dev; then
+    echo "statechart: npm ci failed for $SITE_DIR" >&2
+    return 1
+  fi
+}
+
 install_all() {
   java_resolve || return 1
   mkdir -p "$JAR_DIR" || {
@@ -176,6 +184,7 @@ install_all() {
     fetch_jar || return 1
   fi
   write_env || return 1
+  install_pele || return 1
   check_all
 }
 

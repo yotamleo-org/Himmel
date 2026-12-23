@@ -53,6 +53,14 @@ else
   fail "CA2: rc=$rc (want rc 1, CAP EXCEEDED, no CAP-ALERT) out: $out"
 fi
 
+mk capokfail 'echo "ok - a passing row"; echo "FAIL - a real row (want '"'"'a'"'"' got '"'"'b'"'"')"; sleep 30'
+run capokfail
+if [ "$rc" -eq 1 ] && grepq "$out" -F '[CAP EXCEEDED]' && ! grepq "$out" -F 'assertions passing' && ! grepq "$out" -E '^CAP-ALERT'; then
+  pass "CA2b: a cap hit with an ok row and a FAIL - row is not reported as assertions passing, rc 1"
+else
+  fail "CA2b: rc=$rc (want rc 1, CAP EXCEEDED without 'assertions passing', no CAP-ALERT) out: $out"
+fi
+
 mk plainfail 'echo "FAIL: x"; exit 1'
 run plainfail
 if [ "$rc" -eq 1 ] && ! grepq "$out" -E '^CAP-ALERT'; then
@@ -177,7 +185,7 @@ git -C "$sb15" init -q && git -C "$sb15" config user.email t@e && git -C "$sb15"
 cp "$RUNNER" "$sb15/scripts/ci/run-shell-tests.sh"
 cp "$src15/scripts/ci/suite-ledger.sh" "$sb15/scripts/ci/"
 cp "$src15/scripts/cr/impacted-suites.sh" "$src15/scripts/cr/anchor-handoff.sh" "$sb15/scripts/cr/"
-for lib15 in portable-timeout.sh chokepoint-seam-guard.sh proc-tree.sh git-test-env.sh override-env.sh runtime-preflight.sh suite-semaphore.sh himmel-tmp.sh; do
+for lib15 in portable-timeout.sh chokepoint-seam-guard.sh proc-tree.sh git-test-env.sh override-env.sh runtime-preflight.sh suite-semaphore.sh himmel-tmp.sh suite-bwrap.sh; do
   cp "$src15/scripts/lib/$lib15" "$sb15/scripts/lib/$lib15"
 done
 printf '# thing\n' > "$sb15/scripts/lib/thing.sh"

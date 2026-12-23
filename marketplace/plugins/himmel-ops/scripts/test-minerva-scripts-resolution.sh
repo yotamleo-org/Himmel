@@ -31,7 +31,7 @@ done
 
 td="$(mktemp -d)"
 trap 'rm -rf "$td"' EXIT
-mk_scripts(){ mkdir -p "$1"; : > "$1/autonomy-mode.sh"; }            # the S sentinel
+mk_scripts(){ mkdir -p "$1"; : > "$1/autonomy-mode.sh"; }
 mk_repo(){ mkdir -p "$1/scripts/lib"; : > "$1/scripts/lib/initiative-workers.sh"; mk_scripts "$1/marketplace/plugins/himmel-ops/scripts"; }
 
 run_in(){

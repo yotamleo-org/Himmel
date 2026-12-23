@@ -15,13 +15,13 @@ the predecessor's workers and tokens; a worker is yours only once it has quoted 
 A relay MAY keep a worker's token (a `{{LETTER}}-<worker>-<hex>` rotation is optional).
 Ask `{{PREDECESSOR}}` (minus `.md`) to re-brief each worker from its own socket,
 naming you and quoting the worker's token (and your fresh one, if issued).
-Arm `chief-wait.sh --succession <your session name>` before you wait (ACTION
+Start `chief-wait.sh --succession <your session name>` before you wait (ACTION
 ZERO step 9); a quote-back is the worker's `SUCCESSION accepted` bullet. That
 session wraps right after its `RELAYED <n> of <m>`: send it no LIVE. The message
 names each worker it could not relay; send each the token-chain form yourself.
 The tally is informational: on `WAKE succession partial` name each
 worker that did not quote back, and why, in a Results bullet.
-Then re-arm without `--succession`.
+Then restart without `--succession`.
 
 If this note has a `## Start, plan and design in flight` section, read its
 pointers at takeover and name them in your first status; open an item only when you act on it.

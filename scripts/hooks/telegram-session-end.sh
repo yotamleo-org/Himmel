@@ -63,10 +63,6 @@ if [ "${1:-}" != "__himmel_detached" ]; then
     exit 0
 fi
 
-# === Detached child: the real work (parent already returned 0) ==============
-
-# Test-only child-latency seam (see header). if-guarded so an unset value is a
-# clean no-op.
 if [ -n "${TELEGRAM_SESSION_END_TEST_DELAY:-}" ]; then
     sleep "$TELEGRAM_SESSION_END_TEST_DELAY"
 fi
@@ -95,7 +91,6 @@ REASON="$(printf '%s' "$PAYLOAD" | jq -r '.reason // "other"')"
 [ "${HIMMEL_SESSION_STATUS:-}" != 0 ] || exit 0
 if [ "${TELEGRAM_GROUP_CHAT_ID+set}" = set ] && [ -z "$TELEGRAM_GROUP_CHAT_ID" ]; then exit 0; fi
 
-# --- repo name / branch (read-only; never `git fetch`) ----------------------
 REMOTE_URL="$(git -C "$SESSION_CWD" remote get-url origin 2>/dev/null || true)"
 if [ -n "$REMOTE_URL" ]; then
     REPO_NAME="$(basename "$REMOTE_URL" .git)"
@@ -105,7 +100,6 @@ fi
 [ -n "$REPO_NAME" ] || REPO_NAME="unknown-repo"
 BRANCH="$(git -C "$SESSION_CWD" branch --show-current 2>/dev/null || true)"
 
-# --- Salus/PHI guard: trips BEFORE any transcript content is read -----------
 IS_SALUS=0
 case "$(printf '%s' "$REPO_NAME" | tr '[:upper:]' '[:lower:]')" in
     *salus*) IS_SALUS=1 ;;
@@ -114,11 +108,7 @@ esac
 LAST_ASSISTANT=""
 MERGEPUB_LINE=""
 if [ "$IS_SALUS" = "0" ] && [ -n "$TRANSCRIPT_PATH" ] && [ -r "$TRANSCRIPT_PATH" ]; then
-    # Single lightweight jq scan for the LAST assistant text turn
-    # (single-pass extraction — deliberately NOT the full 4-scan
-    # session-transcript.sh lib; a concise status doesn't need it).
     LAST_ASSISTANT="$(jq -r 'select(.type=="assistant") | .message.content[]? | select(.type=="text") | .text' "$TRANSCRIPT_PATH" 2>/dev/null | tail -1)"
-    # Best-effort /mergepub line, if the operator issued one this session.
     MERGEPUB_LINE="$(grep -o '/mergepub[^"\\]*' "$TRANSCRIPT_PATH" 2>/dev/null | tail -1)"
 fi
 

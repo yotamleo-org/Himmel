@@ -9,6 +9,7 @@ unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE \
     GIT_REPLACE_REF_BASE GIT_SHALLOW_FILE GIT_CONFIG \
     GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
 
+unset HIMMEL_ANTIGRAVITY_FOREIGN
 for _v in $(compgen -e); do
     case "$_v" in
         *_OK) unset "$_v" ;;
@@ -17,6 +18,19 @@ done
 unset _v
 
 if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "antigravity-hook-adapter.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
+HS_LOADED=1
+if ! { [ -r "${BASH_SOURCE[0]%/*}/../lib/himmel-scope.sh" ] && . "${BASH_SOURCE[0]%/*}/../lib/himmel-scope.sh"; } 2>/dev/null; then HS_LOADED=0; fi
+WG_LOADED=0
+if [ -r "${BASH_SOURCE[0]%/*}/../lib/workflow-guards.sh" ]; then
+    # shellcheck source=../lib/workflow-guards.sh
+    . "${BASH_SOURCE[0]%/*}/../lib/workflow-guards.sh"
+    command -v workflow_guard_enabled >/dev/null 2>&1 && WG_LOADED=1
+fi
+agy_orch_on() {
+    [ "$IS_HIMMEL_WORKSPACE" = 1 ] || return 1
+    [ "$WG_LOADED" = 1 ] || return 0
+    workflow_guard_enabled antigravity_orchestration
+}
 emit_deny() {
     local r="$1"
     if command -v jq >/dev/null 2>&1; then
@@ -134,7 +148,9 @@ run_node_launcher() {
     local run_node="$PRIMARY_ROOT/scripts/lib/run-node.sh"
     [ -f "$launcher" ] && [ -r "$launcher" ] || return 127
     if [ -f "$run_node" ] && [ -r "$run_node" ]; then
-        command -p sh "$run_node" "$launcher" "$@"
+        local std_sh
+        std_sh="$(unset -f sh; command -p -v sh)" || std_sh=/bin/sh
+        "$std_sh" "$run_node" "$launcher" "$@"
         return $?
     fi
     command -v node >/dev/null 2>&1 || return 127
@@ -160,6 +176,12 @@ run_chain_with_payload() {
         [ "$mode" = "gate" ] && emit_deny "antigravity-hook-adapter: empty guardrail chain — fail closed"
         return 0
     }
+
+    if [ "${IS_HIMMEL_WORKSPACE:-1}" = 0 ]; then
+        export HIMMEL_ANTIGRAVITY_FOREIGN=1
+    else
+        unset HIMMEL_ANTIGRAVITY_FOREIGN
+    fi
 
     local captured="" code="" out=""
     if [ "$mode" = "lifecycle" ]; then
@@ -402,78 +424,6 @@ run_post_markers() {
     run_chain_with_payload post "$payload" detect-token-in-output.sh
 }
 
-case "$HOOK_EVENT" in
-    Stop)
-        # shellcheck disable=SC2016
-        STOP_PAYLOAD="$(printf '%s' "$INPUT" | jq -cn '
-            input as $in | {
-                hook_event_name: "Stop",
-                session_id: ($in.conversationId // ""),
-                cwd: ($in.cwd // ""),
-                transcript_path: ($in.transcriptPath // "")
-            }')" || exit 0
-        run_chain_with_payload lifecycle "$STOP_PAYLOAD" end-session-wiki.sh
-        exit 0
-        ;;
-    SessionStart)
-        # shellcheck disable=SC2016
-        SS_PAYLOAD="$(printf '%s' "$INPUT" | jq -cn '
-            input as $in | {
-                hook_event_name: "SessionStart",
-                session_id: ($in.conversationId // ""),
-                cwd: ($in.cwd // ""),
-                transcript_path: ($in.transcriptPath // ""),
-                source: "startup"
-            }')" || exit 0
-        run_chain_with_payload lifecycle "$SS_PAYLOAD" \
-            record-hook-integrity.sh \
-            record-primary-baseline.sh \
-            peer-taint-resume.sh \
-            check-update-available.sh
-        exit 0
-        ;;
-    PostToolUse)
-        POST_TOOL="$(printf '%s' "$INPUT" | jq -r '.toolCall.name // empty')" || POST_TOOL="" # swallow-ok: advisory PostToolUse hook exits 0 on missing tool name
-        if [ "$POST_TOOL" = "run_command" ]; then
-            # shellcheck disable=SC2016
-            POST_PAYLOAD="$(printf '%s' "$INPUT" | jq -cn '
-                input as $in | {
-                    hook_event_name: "PostToolUse",
-                    session_id: ($in.conversationId // ""),
-                    tool_use_id: ($in.toolCall.id // ""),
-                    tool_name: "Bash",
-                    tool_input: {command: ($in.toolCall.args.CommandLine // "")},
-                    cwd: ($in.cwd // ""),
-                    transcript_path: ($in.transcriptPath // "")
-                }')" || exit 0
-            run_chain_with_payload post "$POST_PAYLOAD" detect-dirty-primary.sh
-        fi
-        resolve_deferred_taint
-        [ -z "$POST_TOOL" ] || run_post_markers "$POST_TOOL"
-        printf '{}\n'
-        exit 0
-        ;;
-    PreToolUse)
-        resolve_deferred_taint
-        sweep_new_rows
-        ;;
-    *)
-        emit_deny "antigravity-hook-adapter: unsupported hookEventName '$HOOK_EVENT' — fail closed"
-        ;;
-esac
-
-# shellcheck disable=SC2016
-META="$(printf '%s' "$INPUT" | jq -r '
-    def s: if . == null then "" elif type == "string" then . else error("type") end;
-    (.toolCall // error("missing toolCall")) as $tc
-    | ($tc.name | select(type == "string" and length > 0)) as $name
-    | [(.cwd | s), (.artifactDirectoryPath | s), $name] as $v
-    | @sh "AGENT_CWD=\($v[0]) ARTIFACT_DIR=\($v[1]) RAW_TOOL=\($v[2])"
-' 2>/dev/null)" || emit_deny "antigravity-hook-adapter: missing or malformed toolCall metadata — fail closed"
-
-AGENT_CWD="" ARTIFACT_DIR="" RAW_TOOL=""
-eval "$META"
-
 HOME_REAL=""
 if [ -n "${HOME:-}" ]; then
     HOME_REAL="$(canon_path "$HOME")" || HOME_REAL="" # swallow-ok: empty HOME_REAL skips optional home-dir match while .agents and literal rules still run
@@ -486,7 +436,7 @@ if [ -n "${T3CODE_HOME:-}" ]; then
 fi
 
 place_artifact() {
-    ARTIFACT_REAL="" ARTIFACT_HEX=""
+    ARTIFACT_REAL="" ARTIFACT_HEX="" OWN_WORKTREES_REAL=""
     local raw="${ARTIFACT_DIR%/}" mark="/userdata/providers/antigravity/"
     local pfx="" rest="" hex="" tail="" pfx_real="" home_real="" t3h="" matched="" p="" real=""
     case "$raw" in
@@ -529,13 +479,60 @@ place_artifact() {
         "$pfx_real/$hex/antigravity-acp/brain/"*)
             ARTIFACT_REAL="$real"
             ARTIFACT_HEX="$hex"
+            OWN_WORKTREES_REAL="$pfx_real/$hex/antigravity-acp/worktrees"
             ;;
     esac
     return 0
 }
-place_artifact
-export HIMMEL_ANTIGRAVITY_ARTIFACT_DIR="$ARTIFACT_REAL"
-
+is_wt_cid() {
+    local re='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+    [[ "$1" =~ $re ]]
+}
+in_own_worktree() {
+    local real_lc="$1" raw="${2:-}" own_lc="" cid=""
+    [ -n "$OWN_WORKTREES_REAL" ] || return 1
+    case "$raw/" in */../*) return 1 ;; esac
+    own_lc="$(lower_str "$OWN_WORKTREES_REAL")"
+    case "$real_lc" in
+        "$own_lc"/*) ;;
+        *) return 1 ;;
+    esac
+    cid="${real_lc#"$own_lc"/}"
+    cid="${cid%%/*}"
+    is_wt_cid "$cid"
+}
+STRIPPED=""
+strip_own_worktrees() {
+    local rest="$1" out="" pfx="" cid="" nxt="" tok=""
+    STRIPPED="$rest"
+    [ -n "$OWN_WORKTREES_REAL" ] || return 0
+    pfx="$(lower_str "$OWN_WORKTREES_REAL")/"
+    while :; do
+        case "$rest" in *"$pfx"*) ;; *) break ;; esac
+        out="$out${rest%%"$pfx"*}"
+        rest="${rest#*"$pfx"}"
+        cid="${rest:0:36}"
+        nxt="${rest:36:1}"
+        if is_wt_cid "$cid"; then
+            tok="${rest:36}"
+            tok="${tok%%[[:space:];|&<>()]*}"
+            case "$tok/" in
+                */../*) ;;
+                *)
+                    case "$nxt" in
+                        ''|/|' '|$'\t'|';'|'|'|'&'|'<'|'>'|'('|')')
+                            out="${out}__own_worktree__"
+                            rest="${rest:36}"
+                            continue
+                            ;;
+                    esac
+                    ;;
+            esac
+        fi
+        out="$out$pfx"
+    done
+    STRIPPED="$out$rest"
+}
 is_under_dir() {
     local target="$1" root="$2"
     [ -n "$root" ] || return 1
@@ -544,6 +541,278 @@ is_under_dir() {
         *) return 1 ;;
     esac
 }
+
+IS_HIMMEL_WORKSPACE=1
+AGY_PROFILE=""
+artifact_profile() {
+    local p="" sum=""
+    AGY_PROFILE=""
+    [ -n "$ARTIFACT_HEX" ] || return 0
+    for p in chief worker; do
+        if command -v sha256sum >/dev/null 2>&1; then
+            sum="$(printf '%s' "antigravity_$p" | sha256sum)"
+        elif command -v shasum >/dev/null 2>&1; then
+            sum="$(printf '%s' "antigravity_$p" | shasum -a 256)"
+        else
+            return 1
+        fi
+        if [ "${sum%% *}" = "$ARTIFACT_HEX" ]; then
+            AGY_PROFILE="$p"
+            return 0
+        fi
+    done
+    return 0
+}
+
+himmel_dir() {
+    local d="$1" root=""
+    for root in "$WS_PRIMARY_REAL" "$WS_LUNA_1" "$WS_LUNA_2"; do
+        is_under_dir "$d" "$root" && return 0
+    done
+    [ "$HS_LOADED" = 1 ] || return 0
+    [ "$(himmel_scope "$d" "$PRIMARY_ROOT")" != out ]
+}
+
+detect_workspace() {
+    local wsp="" d="" real="" h=""
+    IS_HIMMEL_WORKSPACE=1
+    artifact_profile || return 0
+    case "$AGY_PROFILE" in chief | worker) return 0 ;; esac
+    [ "${HIMMEL_CONSOLE:-}" != 1 ] || return 0
+    [ -z "${HIMMEL_SESSION_CLASS:-}" ] || return 0
+    command -v git >/dev/null 2>&1 || return 0
+    case "$AGENT_CWD" in /*) ;; *) return 0 ;; esac
+    case "$AGENT_CWD" in *[[:cntrl:]]*) return 0 ;; esac
+    # shellcheck disable=SC2016
+    wsp="$(printf '%s' "$INPUT" | jq -r 'if has("workspacePaths") and .workspacePaths != null then (.workspacePaths | if type == "array" and all(.[]; type == "string" and length > 0 and (explode | any(. < 32) | not)) then .[] else error("shape") end) else empty end')" || return 0
+    WS_PRIMARY_REAL="$(canon_path "$PRIMARY_ROOT")" || return 0
+    WS_LUNA_1="" WS_LUNA_2=""
+    if [ -n "${HANDOVER_DIR:-}" ]; then
+        h="$(canon_path "$HANDOVER_DIR")" || return 0
+        [ "${h##*/}" != handovers ] || h="${h%/*}"
+        WS_LUNA_1="${h:-/}"
+    fi
+    if [ -n "$HOME_REAL" ] && [ -d "$HOME_REAL/Documents/luna/handovers" ]; then
+        WS_LUNA_2="$(canon_path "$HOME_REAL/Documents/luna")" || return 0
+    fi
+    while IFS= read -r d; do
+        [ -n "$d" ] || continue
+        case "$d" in /*) ;; *) return 0 ;; esac
+        real="$(canon_path "$d")" || return 0
+        himmel_dir "${real:-/}" && return 0
+    done <<EOF
+$AGENT_CWD
+$wsp
+EOF
+    IS_HIMMEL_WORKSPACE=0
+}
+
+himmel_target() {
+    local raw="$1" full="" p=""
+    case "$raw" in
+        /*) full="$raw" ;;
+        \~/*) full="${HOME:-}/${raw#\~/}" ;;
+        *) full="$AGENT_CWD/$raw" ;;
+    esac
+    p="$(canon_path "$full")" || return 0
+    while [ -n "$p" ] && [ ! -d "$p" ]; do p="${p%/*}"; done
+    himmel_dir "${p:-/}"
+}
+
+cmd_targets_himmel() {
+    local c="${1//[\"\'\\]/}" tk="" seen=$'\n' prev="" cand="" b="" moved=""
+    local -a bases=("$AGENT_CWD") cands=()
+    c="${c//[;&|<>=()]/ }"
+    c="${c//\`/ }"
+    set -f
+    for tk in $c; do
+        case "$tk" in -[A-Za-z]/* | -[A-Za-z].* | -[A-Za-z]\~*) tk="${tk:2}" ;; esac
+        case "$tk" in
+            \$HOME/*) tk="${HOME:-}/${tk#\$HOME/}" ;;
+            \$\{HOME\}/*) tk="${HOME:-}/${tk#\$\{HOME\}/}" ;;
+        esac
+        case "$tk" in
+            /* | \~*) cands=("$tk") ;;
+            *)
+                cands=()
+                for b in "${bases[@]}"; do cands+=("$b/$tk"); done
+                ;;
+        esac
+        moved=""
+        case "$tk" in */* | ..) moved=1 ;; esac
+        for cand in "${cands[@]}"; do
+            if [ -d "$cand" ] || [ -L "$cand" ]; then moved=1; fi
+        done
+        if [ -z "$moved" ]; then
+            prev="$tk"
+            continue
+        fi
+        case "$prev" in
+            cd | pushd | -C)
+                for cand in "${cands[@]}"; do
+                    while [ "${cand%/.}" != "$cand" ]; do cand="${cand%/.}"; done
+                    for b in "${bases[@]}"; do [ "$b" != "$cand" ] || continue 2; done
+                    bases+=("$cand")
+                done
+                ;;
+        esac
+        [ "${#bases[@]}" -le 16 ] || { set +f; return 0; }
+        prev=""
+        for cand in "${cands[@]}"; do
+            case "$seen" in *$'\n'"$cand"$'\n'*) continue ;; esac
+            seen="$seen$cand"$'\n'
+            if himmel_target "$cand"; then
+                set +f
+                return 0
+            fi
+        done
+    done
+    set +f
+    return 1
+}
+
+in_user_agent_dirs() {
+    local home_lc
+    [ -n "$HOME_REAL" ] || return 0
+    home_lc="$(lower_str "$HOME_REAL")"
+    is_under_dir "$1" "$home_lc/.agents" || is_under_dir "$1" "$home_lc/.gemini"
+}
+
+AGY_PATH_WORDS='
+import shlex, sys
+lex = shlex.shlex(sys.argv[1], posix=True, punctuation_chars=True)
+lex.whitespace_split = True
+lex.commenters = ""
+for word in lex:
+    low = word.lower()
+    if low in ("cd", "pushd", "eval", "source"):
+        sys.exit(1)
+    named = ".agents" in low or ".gemini" in low
+    if any(c.isspace() for c in word):
+        if named or "/" in word:
+            sys.exit(1)
+    elif named:
+        print(word)
+        if "=" in word:
+            print(word.split("=", 1)[1])
+        if word.startswith("-"):
+            print(word[2:])
+'
+project_agent_refs_only() {
+    local cmd="$1" c="" top="" top_lc="" home_lc="" tk="" real="" real_lc="" words=""
+    [ "$IS_HIMMEL_WORKSPACE" = 0 ] && [ -n "$HOME_REAL" ] || return 1
+    case "$cmd" in *[\$\`\~*?[\{\\]*) return 1 ;; esac
+    c="$(lower_str "${cmd//[\"\']/}")"
+    case "$c" in *expanduser* | *homedir* | *.home\(* | *environ* | *getenv*) return 1 ;; esac
+    top="$(git -C "$AGENT_CWD" rev-parse --show-toplevel 2>/dev/null)" || return 1 # swallow-ok: an unread checkout keeps the refusal
+    top="$(canon_path "$top")" || return 1
+    [ -n "$top" ] || return 1
+    top_lc="$(lower_str "$top")"
+    home_lc="$(lower_str "$HOME_REAL")"
+    ! is_under_dir "$home_lc" "$top_lc" && ! in_user_agent_dirs "$top_lc" || return 1
+    words="$(python3 -c "$AGY_PATH_WORDS" "$cmd" 2>/dev/null)" || return 1 # swallow-ok: an unreadable command keeps the refusal
+    while IFS= read -r tk; do
+        [ -n "$tk" ] || continue
+        case "$tk" in /*) real="$tk" ;; *) real="$AGENT_CWD/$tk" ;; esac
+        real="$(canon_path "$real")" || return 1
+        real_lc="$(lower_str "$real")"
+        is_under_dir "$real_lc" "$top_lc" || return 1
+    done <<<"$words"
+    return 0
+}
+
+lifecycle_scope() {
+    AGENT_CWD="$(printf '%s' "$INPUT" | jq -r '.cwd // "" | if type == "string" then . else "" end')" || AGENT_CWD="" # swallow-ok: an unread cwd is empty, which keeps the Himmel checks
+    ARTIFACT_DIR="$(printf '%s' "$INPUT" | jq -r '.artifactDirectoryPath // "" | if type == "string" then . else "" end')" || ARTIFACT_DIR=""
+    place_artifact
+    detect_workspace
+}
+
+case "$HOOK_EVENT" in
+    Stop)
+        # shellcheck disable=SC2016
+        STOP_PAYLOAD="$(printf '%s' "$INPUT" | jq -cn '
+            input as $in | {
+                hook_event_name: "Stop",
+                session_id: ($in.conversationId // ""),
+                cwd: ($in.cwd // ""),
+                transcript_path: ($in.transcriptPath // "")
+            }')" || exit 0
+        run_chain_with_payload lifecycle "$STOP_PAYLOAD" end-session-wiki.sh
+        exit 0
+        ;;
+    SessionStart)
+        # shellcheck disable=SC2016
+        SS_PAYLOAD="$(printf '%s' "$INPUT" | jq -cn '
+            input as $in | {
+                hook_event_name: "SessionStart",
+                session_id: ($in.conversationId // ""),
+                cwd: ($in.cwd // ""),
+                transcript_path: ($in.transcriptPath // ""),
+                source: "startup"
+            }')" || exit 0
+        lifecycle_scope
+        if [ "$IS_HIMMEL_WORKSPACE" = 0 ]; then
+            run_chain_with_payload lifecycle "$SS_PAYLOAD" \
+                record-hook-integrity.sh \
+                record-primary-baseline.sh \
+                peer-taint-resume.sh
+            exit 0
+        fi
+        run_chain_with_payload lifecycle "$SS_PAYLOAD" \
+            record-hook-integrity.sh \
+            record-primary-baseline.sh \
+            peer-taint-resume.sh \
+            check-update-available.sh
+        exit 0
+        ;;
+    PostToolUse)
+        POST_TOOL="$(printf '%s' "$INPUT" | jq -r '.toolCall.name // empty')" || POST_TOOL="" # swallow-ok: advisory PostToolUse hook exits 0 on missing tool name
+        [ "$POST_TOOL" != "run_command" ] || lifecycle_scope
+        if [ "$POST_TOOL" = "run_command" ] && [ "$IS_HIMMEL_WORKSPACE" = 1 ]; then
+            # shellcheck disable=SC2016
+            POST_PAYLOAD="$(printf '%s' "$INPUT" | jq -cn '
+                input as $in | {
+                    hook_event_name: "PostToolUse",
+                    session_id: ($in.conversationId // ""),
+                    tool_use_id: ($in.toolCall.id // ""),
+                    tool_name: "Bash",
+                    tool_input: {command: ($in.toolCall.args.CommandLine // "")},
+                    cwd: ($in.cwd // ""),
+                    transcript_path: ($in.transcriptPath // "")
+                }')" || exit 0
+            run_chain_with_payload post "$POST_PAYLOAD" detect-dirty-primary.sh
+        fi
+        resolve_deferred_taint
+        [ -z "$POST_TOOL" ] || run_post_markers "$POST_TOOL"
+        printf '{}\n'
+        exit 0
+        ;;
+    PreToolUse)
+        resolve_deferred_taint
+        sweep_new_rows
+        ;;
+    *)
+        emit_deny "antigravity-hook-adapter: unsupported hookEventName '$HOOK_EVENT' — fail closed"
+        ;;
+esac
+
+# shellcheck disable=SC2016
+META="$(printf '%s' "$INPUT" | jq -r '
+    def s: if . == null then "" elif type == "string" then . else error("type") end;
+    (.toolCall // error("missing toolCall")) as $tc
+    | ($tc.name | select(type == "string" and length > 0)) as $name
+    | [(.cwd | s), (.artifactDirectoryPath | s), $name] as $v
+    | @sh "AGENT_CWD=\($v[0]) ARTIFACT_DIR=\($v[1]) RAW_TOOL=\($v[2])"
+' 2>/dev/null)" || emit_deny "antigravity-hook-adapter: missing or malformed toolCall metadata — fail closed"
+
+AGENT_CWD="" ARTIFACT_DIR="" RAW_TOOL=""
+eval "$META"
+
+place_artifact
+export HIMMEL_ANTIGRAVITY_ARTIFACT_DIR="$ARTIFACT_REAL"
+detect_workspace
+
 
 SCOPE_GUARD_READY=0 SCOPE_GUARD_FILES="" SCOPE_GUARD_DIRS=""
 scope_guard_paths() {
@@ -614,7 +883,9 @@ check_self_protect_path() {
 
     case "$real_lc" in
         */.agents|*/.agents/*)
-            emit_deny "antigravity-hook-adapter: self-protect denies modifying .agents/** ($real)"
+            if [ "$IS_HIMMEL_WORKSPACE" != 0 ] || in_user_agent_dirs "$real_lc" || himmel_target "$real"; then
+                emit_deny "antigravity-hook-adapter: self-protect denies modifying .agents/** ($real)"
+            fi
             ;;
     esac
 
@@ -635,6 +906,7 @@ check_self_protect_path() {
             if [ -n "$art_lc" ] && is_under_dir "$real_lc" "$art_lc"; then
                 return 0
             fi
+            in_own_worktree "$real_lc" "$full" && return 0
             emit_deny "antigravity-hook-adapter: self-protect denies modifying T3 Antigravity provider home outside artifactDirectoryPath ($real)"
         fi
     done
@@ -654,13 +926,17 @@ check_self_protect_cmd() {
 
     local protected_ref=""
     case "$c" in
-        *.agents*) protected_ref='.agents' ;;
-        *.gemini*) protected_ref='.gemini' ;;
-        *userdata/providers/antigravity*)
+        *.agents*) project_agent_refs_only "$cmd" || protected_ref='.agents' ;;
+        *.gemini*) project_agent_refs_only "$cmd" || protected_ref='.gemini' ;;
+    esac
+    case "${protected_ref:-none}:$c" in
+        none:*userdata/providers/antigravity*)
             if [ -n "$ARTIFACT_REAL" ]; then
                 local art_lc stripped
                 art_lc="$(lower_str "$ARTIFACT_REAL")"
                 stripped="${c//"$art_lc"/__artifact_dir__}"
+                strip_own_worktrees "$stripped"
+                stripped="$STRIPPED"
                 case "$stripped" in
                     *userdata/providers/antigravity*) protected_ref='userdata/providers/antigravity' ;;
                 esac
@@ -693,9 +969,10 @@ check_self_protect_cmd() {
 }
 
 build_claude_payload() {
-    local mapped_tool="$1" mode="$2"
+    local mapped_tool="$1" mode="$2" cinst="antigravity"
+    [ -z "${SESSION_PROFILE:-}" ] || cinst="antigravity_$SESSION_PROFILE"
     # shellcheck disable=SC2016
-    printf '%s' "$INPUT" | jq -cn --arg mt "$mapped_tool" --arg mode "$mode" '
+    printf '%s' "$INPUT" | jq -cn --arg mt "$mapped_tool" --arg mode "$mode" --arg ci "$cinst" '
         input as $in
         | ($in.toolCall.args // {}) as $a
         | (if $mode == "bash" then {command: ($a.CommandLine // "")}
@@ -709,6 +986,9 @@ build_claude_payload() {
             tool_name: $mt,
             tool_input: $ti,
             cwd: ($in.cwd // ""),
+            caller_model: ($in.modelName // ""),
+            caller_harness: "antigravity",
+            caller_instance: $ci,
             workspace_paths: (if $in | has("workspacePaths") then $in.workspacePaths else [] end),
             transcript_path: ($in.transcriptPath // "")
           }'
@@ -727,7 +1007,8 @@ mcp_allowed_set() {
                   (.key | test("\\A[A-Za-z0-9._-]+\\z"))
                   and (.value
                       | (if has("mcpServers") then (.mcpServers | type == "object" and all(.[]; type == "object")) else true end)
-                        and (if has("optionalMcpServers") then (.optionalMcpServers | type == "array" and all(.[]; type == "string")) else true end))))
+                        and (if has("optionalMcpServers") then (.optionalMcpServers | type == "array" and all(.[]; type == "string")) else true end)
+                        and (if has("catalogMcpServers") then (.catalogMcpServers | type == "array" and all(.[]; server_name)) else true end))))
     ' >/dev/null 2>&1 || return 1
     lane="$(printf '%s' "$doc" | jq -r '.laneMcpServers | join(" ")')" || return 1
     if [ -n "$ARTIFACT_HEX" ]; then
@@ -748,7 +1029,7 @@ mcp_allowed_set() {
     if [ -n "$prof" ]; then
         declared="$(printf '%s' "$doc" | jq -r --arg p "$prof" '
             .profiles[$p]
-            | [((.mcpServers // {}) | keys[]), ((.optionalMcpServers // [])[])]
+            | [((.mcpServers // {}) | keys[]), ((.optionalMcpServers // [])[]), ((.catalogMcpServers // [])[])]
             | map(select(test("\\A[A-Za-z0-9.-]+\\z"))) | join(" ")')" || return 1
     fi
     LANE_SET="$lane" DECLARED_SET="$declared" SESSION_PROFILE="$prof"
@@ -757,6 +1038,7 @@ mcp_allowed_set() {
 run_mcp_gate() {
     local srv="$1" tool="$2" mode="$3" payload=""
     local -a chain=(block-agy-salus-egress.sh mcp-policy.sh block-backend-tier.sh)
+    [ "$IS_HIMMEL_WORKSPACE" = 1 ] || chain=("${chain[0]}")
     [ -n "$srv" ] && [ -n "$tool" ] || emit_deny "antigravity-hook-adapter: malformed MCP tool name '$RAW_TOOL' — fail closed"
     case "$srv" in
         *[!A-Za-z0-9.-]*)
@@ -768,64 +1050,106 @@ run_mcp_gate() {
             emit_deny "antigravity-hook-adapter: invalid MCP tool name '$tool' — fail closed"
             ;;
     esac
-    mcp_allowed_set || emit_deny "antigravity-hook-adapter: cannot read laneMcpServers and profiles from $PRIMARY_ROOT/scripts/t3/antigravity-profiles.json — fail closed"
-    case " $LANE_SET " in
-        *" $srv "*) ;;
-        *)
-            case " $DECLARED_SET " in
-                *" $srv "*) ;;
-                *)
-                    emit_deny "antigravity-hook-adapter: MCP server '$srv' is not allowlisted on the Antigravity lane: it is not in laneMcpServers and profile '${SESSION_PROFILE:-none}' does not declare it in scripts/t3/antigravity-profiles.json"
-                    ;;
-            esac
-            local class=""
-            class="$(jq -r --arg s "$srv" --arg t "$tool" \
-                '.servers[$s] | select(type == "object" and .verdict == "allow") | .tools[$t] // empty' \
-                "$PRIMARY_ROOT/scripts/guardrails/mcp-policy.json")" || class=""
-            case "$class" in
-                read|write) ;;
-                *)
-                    emit_deny "antigravity-hook-adapter: $srv '$tool' is not a read or write tool in mcp-policy.json and is denied on the Antigravity lane"
-                    ;;
-            esac
-            ;;
-    esac
+    if [ "$IS_HIMMEL_WORKSPACE" = 1 ]; then
+        mcp_allowed_set || emit_deny "antigravity-hook-adapter: cannot read laneMcpServers and profiles from $PRIMARY_ROOT/scripts/t3/antigravity-profiles.json — fail closed"
+        case " $LANE_SET " in
+            *" $srv "*) ;;
+            *)
+                case " $DECLARED_SET " in
+                    *" $srv "*) ;;
+                    *)
+                        emit_deny "antigravity-hook-adapter: MCP server '$srv' is not allowlisted on the Antigravity lane: it is not in laneMcpServers and profile '${SESSION_PROFILE:-none}' does not declare it in scripts/t3/antigravity-profiles.json"
+                        ;;
+                esac
+                local class=""
+                class="$(jq -r --arg s "$srv" --arg t "$tool" \
+                    '.servers[$s] | select(type == "object" and .verdict == "allow") | .tools[$t] // empty' \
+                    "$PRIMARY_ROOT/scripts/guardrails/mcp-policy.json")" || class=""
+                case "$class" in
+                    read|write) ;;
+                    *)
+                        emit_deny "antigravity-hook-adapter: $srv '$tool' is not a read or write tool in mcp-policy.json and is denied on the Antigravity lane"
+                        ;;
+                esac
+                ;;
+        esac
+    fi
     payload="$(build_claude_payload "mcp__${srv}__${tool}" "$mode")" || emit_deny "antigravity-hook-adapter: failed to translate MCP payload"
-    if [ "$srv" = "t3-code" ]; then
+    if [ "$IS_HIMMEL_WORKSPACE" = 1 ] && [ "$srv" = "t3-code" ]; then
         chain+=(guard-t3-thread-tools.sh)
+        case "$tool" in
+            t3_thread_launch|create_threads|delegate_task)
+                chain+=(guard-t3-route.sh)
+                ;;
+        esac
         [ "$tool" != "unwatch_pull_request" ] || chain+=(block-t3code-unwatch-open-pr.sh)
+        [ "$tool" != tool_call ] || chain+=(guard-t3-route.sh block-t3code-unwatch-open-pr.sh)
     fi
     run_chain_with_payload gate "$payload" "${chain[@]}" peer-taint-gate.sh
 }
 
 case "$RAW_TOOL" in
     schedule)
-        emit_deny "antigravity-hook-adapter: 'schedule' is denied on the Antigravity lane (unattended scheduling is disallowed)"
+        if agy_orch_on; then
+            emit_deny "antigravity-hook-adapter: 'schedule' is denied on the Antigravity lane (unattended scheduling is disallowed)"
+        fi
+        PAYLOAD="$(build_claude_payload "$RAW_TOOL" raw)" || emit_deny "antigravity-hook-adapter: failed to translate $RAW_TOOL payload"
+        run_chain_with_payload gate "$PAYLOAD" block-agy-salus-egress.sh peer-taint-gate.sh
+        exit 0
         ;;
     swarm|run_workflow)
-        emit_deny "antigravity-hook-adapter: '$RAW_TOOL' is denied on the Antigravity lane (parallel writers violate single-writer invariant)"
+        if agy_orch_on; then
+            emit_deny "antigravity-hook-adapter: '$RAW_TOOL' is denied on the Antigravity lane (parallel writers violate single-writer invariant)"
+        fi
+        PAYLOAD="$(build_claude_payload "$RAW_TOOL" raw)" || emit_deny "antigravity-hook-adapter: failed to translate $RAW_TOOL payload"
+        run_chain_with_payload gate "$PAYLOAD" block-agy-salus-egress.sh peer-taint-gate.sh
+        exit 0
         ;;
     define_subagent|manage_subagents)
-        emit_deny "antigravity-hook-adapter: '$RAW_TOOL' is denied on the Antigravity lane (mutating the subagent registry is disallowed)"
+        if agy_orch_on; then
+            emit_deny "antigravity-hook-adapter: '$RAW_TOOL' is denied on the Antigravity lane (mutating the subagent registry is disallowed)"
+        fi
+        PAYLOAD="$(build_claude_payload "$RAW_TOOL" raw)" || emit_deny "antigravity-hook-adapter: failed to translate $RAW_TOOL payload"
+        run_chain_with_payload gate "$PAYLOAD" block-agy-salus-egress.sh peer-taint-gate.sh
+        exit 0
         ;;
     manage_task)
-        MT_ACTION="$(printf '%s' "$INPUT" | jq -r '.toolCall.args | if type == "object" and (.Action | type == "string") and (.Action | IN("list", "status", "kill")) then .Action else "other" end')" || emit_deny "antigravity-hook-adapter: failed to parse manage_task Action — fail closed"
-        case "$MT_ACTION" in
-            list|status|kill) ;;
-            *)
-                emit_deny "antigravity-hook-adapter: manage_task Action must be exactly list, status or kill; any other Action is denied on the Antigravity lane"
-                ;;
-        esac
+        if agy_orch_on; then
+            MT_ACTION="$(printf '%s' "$INPUT" | jq -r '.toolCall.args | if type == "object" and (.Action | type == "string") and (.Action | IN("list", "status", "kill")) then .Action else "other" end')" || emit_deny "antigravity-hook-adapter: failed to parse manage_task Action — fail closed"
+            case "$MT_ACTION" in
+                list|status|kill) ;;
+                *)
+                    emit_deny "antigravity-hook-adapter: manage_task Action must be exactly list, status or kill; any other Action is denied on the Antigravity lane"
+                    ;;
+            esac
+        fi
         PAYLOAD="$(build_claude_payload manage_task raw)" || emit_deny "antigravity-hook-adapter: failed to translate manage_task payload"
-        run_chain_with_payload gate "$PAYLOAD" peer-taint-gate.sh
+        run_chain_with_payload gate "$PAYLOAD" block-agy-salus-egress.sh peer-taint-gate.sh
         exit 0
         ;;
     run_command)
         CMD_LINE="$(printf '%s' "$INPUT" | jq -r '.toolCall.args.CommandLine // empty')" || emit_deny "antigravity-hook-adapter: failed to parse CommandLine — fail closed"
+        if [ "$IS_HIMMEL_WORKSPACE" = 0 ] && cmd_targets_himmel "$CMD_LINE"; then IS_HIMMEL_WORKSPACE=1; fi
         check_self_protect_cmd "$CMD_LINE"
         PAYLOAD="$(build_claude_payload Bash bash)" || emit_deny "antigravity-hook-adapter: failed to translate run_command payload"
-        if printf '%s' "$INPUT" | jq -e '.toolCall.args | type == "object" and (keys - ["CommandLine", "WaitMsBeforeAsync", "toolSummary"] == [])' >/dev/null 2>&1; then
+        if printf '%s' "$INPUT" | jq -e '.toolCall.args | type == "object" and (keys - ["CommandLine", "WaitMsBeforeAsync", "NotificationTimeoutSeconds", "IsDaemon", "toolSummary"] == []) and (.IsDaemon == null or .IsDaemon == false)' >/dev/null 2>&1; then # t13b-ok: reads the tool flag to accept foreground calls only
             PAYLOAD="$(printf '%s' "$PAYLOAD" | jq -c '. + {himmel_lane: "antigravity"}')" && [ -n "$PAYLOAD" ] || emit_deny "antigravity-hook-adapter: failed to name the lane on the run_command payload — fail closed"
+        fi
+        if [ "$IS_HIMMEL_WORKSPACE" = 0 ]; then
+            run_chain_with_payload gate "$PAYLOAD" \
+                block-antigravity-read-fence.sh \
+                block-read-secrets.sh \
+                block-agy-salus-egress.sh \
+                block-destructive-commands.sh \
+                block-edit-live-settings.sh \
+                block-docker-privesc.sh \
+                block-infra-destroy.sh \
+                block-lesson-enforcement-writes.sh \
+                block-bank-lift-writes.sh \
+                block-himmel-config-writes.sh \
+                guard-bus-store.sh \
+                peer-taint-gate.sh
+            exit 0
         fi
         run_chain_with_payload gate "$PAYLOAD" \
             guard-identical-denied-retry.sh \
@@ -852,6 +1176,7 @@ case "$RAW_TOOL" in
             block-merged-pr-commit.sh \
             block-rogue-codex-exec.sh \
             block-terminal-write-fence.sh \
+            block-unresolved-cr-merge.sh \
             block-lesson-enforcement-writes.sh \
             block-bank-lift-writes.sh \
             block-himmel-config-writes.sh \
@@ -869,6 +1194,14 @@ case "$RAW_TOOL" in
                 ;;
         esac
         PAYLOAD="$(build_claude_payload Read file)" || emit_deny "antigravity-hook-adapter: failed to translate read_file payload"
+        if [ "$IS_HIMMEL_WORKSPACE" = 0 ]; then
+            run_chain_with_payload gate "$PAYLOAD" \
+                block-unexpanded-file-path.sh \
+                block-antigravity-read-fence.sh \
+                block-read-secrets.sh \
+                peer-taint-gate.sh
+            exit 0
+        fi
         run_chain_with_payload gate "$PAYLOAD" \
             block-unexpanded-file-path.sh \
             block-antigravity-read-fence.sh \
@@ -880,7 +1213,19 @@ case "$RAW_TOOL" in
     edit_file)
         EDIT_PATH="$(printf '%s' "$INPUT" | jq -r '.toolCall.args.Path // empty')" || emit_deny "antigravity-hook-adapter: failed to parse edit_file Path — fail closed"
         check_self_protect_path "$EDIT_PATH"
+        if [ "$IS_HIMMEL_WORKSPACE" = 0 ] && himmel_target "$EDIT_PATH"; then IS_HIMMEL_WORKSPACE=1; fi
         PAYLOAD="$(build_claude_payload Edit file)" || emit_deny "antigravity-hook-adapter: failed to translate edit_file payload"
+        if [ "$IS_HIMMEL_WORKSPACE" = 0 ]; then
+            run_chain_with_payload gate "$PAYLOAD" \
+                block-unexpanded-file-path.sh \
+                block-edit-live-settings.sh \
+                block-lesson-enforcement-writes.sh \
+                block-bank-lift-writes.sh \
+                block-himmel-config-writes.sh \
+                guard-bus-store.sh \
+                peer-taint-gate.sh
+            exit 0
+        fi
         run_chain_with_payload gate "$PAYLOAD" \
             block-unexpanded-file-path.sh \
             block-edit-on-main.sh \
@@ -895,7 +1240,19 @@ case "$RAW_TOOL" in
     write_file)
         WRITE_PATH="$(printf '%s' "$INPUT" | jq -r '.toolCall.args.Path // empty')" || emit_deny "antigravity-hook-adapter: failed to parse write_file Path — fail closed"
         check_self_protect_path "$WRITE_PATH"
+        if [ "$IS_HIMMEL_WORKSPACE" = 0 ] && himmel_target "$WRITE_PATH"; then IS_HIMMEL_WORKSPACE=1; fi
         PAYLOAD="$(build_claude_payload Write file)" || emit_deny "antigravity-hook-adapter: failed to translate write_file payload"
+        if [ "$IS_HIMMEL_WORKSPACE" = 0 ]; then
+            run_chain_with_payload gate "$PAYLOAD" \
+                block-unexpanded-file-path.sh \
+                block-edit-live-settings.sh \
+                block-lesson-enforcement-writes.sh \
+                block-bank-lift-writes.sh \
+                block-himmel-config-writes.sh \
+                guard-bus-store.sh \
+                peer-taint-gate.sh
+            exit 0
+        fi
         run_chain_with_payload gate "$PAYLOAD" \
             block-unexpanded-file-path.sh \
             block-edit-on-main.sh \
@@ -918,7 +1275,12 @@ case "$RAW_TOOL" in
         ' 2>/dev/null)" || emit_deny "antigravity-hook-adapter: malformed invoke_subagent args (want an object) — fail closed"
         SUB_TYPE="" SUB_WS=""
         eval "$SUB_META"
-        [ "$SUB_WS" != unknown ] || emit_deny "antigravity-hook-adapter: invoke_subagent Workspace must be exactly share, branch or inherit when given"
+        if [ "$IS_HIMMEL_WORKSPACE" = 0 ]; then
+            PAYLOAD="$(build_claude_payload Agent raw)" || emit_deny "antigravity-hook-adapter: failed to translate invoke_subagent payload"
+            run_chain_with_payload gate "$PAYLOAD" block-agy-salus-egress.sh peer-taint-gate.sh
+            exit 0
+        fi
+        PAYLOAD="$(build_claude_payload Agent raw)" || emit_deny "antigravity-hook-adapter: failed to translate invoke_subagent payload"
         if [ "$SUB_WS" = branch ]; then
             case "$AGENT_CWD" in
                 /*) ;;
@@ -939,14 +1301,16 @@ case "$RAW_TOOL" in
                 is_under_dir "$SUB_P" "$SUB_TOP" || emit_deny "antigravity-hook-adapter: invoke_subagent Workspace branch is refused: workspace path $SUB_P is outside the guarded tree $SUB_TOP"
             done <<<"$SUB_WSP"
         fi
-        case "$SUB_TYPE:$SUB_WS" in
-            research:*|image-generator:*|other:branch) ;;
-            *)
-                emit_deny "antigravity-hook-adapter: invoke_subagent TypeName must be research or image-generator unless Workspace is branch: any other type may write, and without Workspace branch the subagent works in the parent's folder, so it would break one writer per checkout. Use a research subagent, Workspace branch (its own copy of the checkout), or start the writer as its own worker in its own worktree"
-                ;;
-        esac
-        PAYLOAD="$(build_claude_payload Agent raw)" || emit_deny "antigravity-hook-adapter: failed to translate invoke_subagent payload"
-        run_chain_with_payload gate "$PAYLOAD" peer-taint-gate.sh
+        if agy_orch_on; then
+            [ "$SUB_WS" != unknown ] || emit_deny "antigravity-hook-adapter: invoke_subagent Workspace must be exactly share, branch or inherit when given"
+            case "$SUB_TYPE:$SUB_WS" in
+                research:*|image-generator:*|other:branch) ;;
+                *)
+                    emit_deny "antigravity-hook-adapter: invoke_subagent TypeName must be research or image-generator unless Workspace is branch: any other type may write, and without Workspace branch the subagent works in the parent's folder, so it would break one writer per checkout. Use a research subagent, Workspace branch (its own copy of the checkout), or start the writer as its own worker in its own worktree"
+                    ;;
+            esac
+        fi
+        run_chain_with_payload gate "$PAYLOAD" block-agy-salus-egress.sh guard-t3-route.sh peer-taint-gate.sh
         exit 0
         ;;
     list_resources|read_resource)

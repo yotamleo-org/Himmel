@@ -63,13 +63,6 @@
     ]
   },
   "extraKnownMarketplaces": {
-    "obsidian-skills": {
-      "source": {
-        "source": "url",
-        "url": "https://github.com/kepano/obsidian-skills.git"
-      },
-      "autoUpdate": true
-    },
     "himmel": {
       "source": {
         "source": "directory",
@@ -94,11 +87,11 @@
   },
   "enabledPlugins": {
     "lean-skills@himmel": true,
-    "i-have-adhd@himmel": false,
     "pstack@himmel": true,
     "plannotator-effective-html@himmel": false,
     "impeccable@himmel": false,
     "ui-ux-pro-max@himmel": false,
+    "cook@himmel": false,
     "taste-skill-core@himmel": false,
     "animejs-skills@himmel": false,
     "gsap-skills@himmel": false,
@@ -108,6 +101,7 @@
     "ai-image-prompts@himmel": false,
     "platform-design-skills@himmel": false,
     "diagram-design@himmel": false,
+    "archify@himmel": false,
     "builder-visual@himmel": false,
     "higgsfield-skills@himmel": false,
     "frontend-slides@himmel": false,
@@ -140,12 +134,10 @@
     "agent-sdk-dev@claude-plugins-official": false,
     "hookify@claude-plugins-official": false,
     "playground@claude-plugins-official": false,
-    "obsidian@obsidian-skills": false,
     "codex@openai-codex": false,
     "qmd@himmel": true,
     "handover@himmel": true,
     "himmel-ops@himmel": true,
-    "claude-obsidian@himmel": false,
     "find-docs@himmel": true,
     "graphify@himmel": true,
     "luna-correlate@himmel": false,

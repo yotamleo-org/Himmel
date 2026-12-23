@@ -23,18 +23,16 @@ command -v python3 >/dev/null 2>&1 || { printf 'skip - python3 not available\n';
 
 plan="$W/plan"; out="$W/out"; mir="$W/mirror"; calls="$W/qmd-calls"
 mkdir -p "$plan/stage1" "$plan/stage3" "$mir"
-printf 'key\ttheme\tepic\tgoals\timpact\timpact_evidence\talignment\tdeps\tdup_of\tclose_flag\tclose_evidence\tnotes\nHIMMEL-111\tKnowledge substrate\tHIMMEL-100\tG7;G3\t2\te\t0.5\t\t\tnone\t\tn\nHIMMEL-222\tGuard safety\tPROPOSED-EPIC:Guard safety\tG1\t2\te\t0.5\t\t\tnone\t\tn\n' > "$plan/stage1/C01.tsv"
-printf 'key\tuser_impact\tissue_plain\nHIMMEL-111\tinternal\tA plain sentence about the zebra widget.\nHIMMEL-222\tinternal\tGuards plain text.\n' > "$plan/stage1/C01.explain.tsv"
-printf 'key\troi\tconfidence\teffort_mid\trank\tversion\tcommit\tslice_effort\tlayer\treason\nHIMMEL-111\t1\t1\t1\t1\tv1.0.1\tcommitted\t\tbugs\twhy-one\nHIMMEL-222\t1\t1\t1\t2\tv1.0.2\tcommitted\t\tfeatures\twhy-two\n' > "$plan/stage3/placement.tsv"
+printf 'key\ttheme\tepic\tgoals\timpact\timpact_evidence\talignment\tdeps\tdup_of\tclose_flag\tclose_evidence\tnotes\nACME-111\tKnowledge substrate\tACME-100\tG7;G3\t2\te\t0.5\t\t\tnone\t\tn\nACME-222\tGuard safety\tPROPOSED-EPIC:Guard safety\tG1\t2\te\t0.5\t\t\tnone\t\tn\n' > "$plan/stage1/C01.tsv"
+printf 'key\tuser_impact\tissue_plain\nACME-111\tinternal\tA plain sentence about the zebra widget.\nACME-222\tinternal\tGuards plain text.\n' > "$plan/stage1/C01.explain.tsv"
+printf 'key\troi\tconfidence\teffort_mid\trank\tversion\tcommit\tslice_effort\tlayer\treason\nACME-111\t1\t1\t1\t1\tv1.0.1\tcommitted\t\tbugs\twhy-one\nACME-222\t1\t1\t1\t2\tv1.0.2\tcommitted\t\tfeatures\twhy-two\n' > "$plan/stage3/placement.tsv"
 printf '{"stage":3}\n' > "$plan/stage3/meta.json"
-dk=HIMMEL-111
+dk=ACME-111
 rv=0
 bump() { rv=$((rv + 1)); sed -i.bak "s/why-[a-z0-9]*/why-b$rv/" "$plan/stage3/placement.tsv"; rm -f "$plan/stage3/placement.tsv.bak"; }
-echo one > "$mir/HIMMEL-111.md"
+echo one > "$mir/ACME-111.md"
 plan_sum() { (cd "$plan" && find . -type f | sort | xargs sha256sum | sha256sum); }
 
-# stub qmd: records every call and remembers the registered path (a file beside the
-# call log); QMD_FAIL=1 fails the embed step.
 cat > "$W/qmd" <<'STUB'
 #!/usr/bin/env bash
 echo "$*" >> "$QMD_CALLS"
@@ -56,12 +54,12 @@ r="$(run --refresh 2>&1)"; rc=$?
 doc="$(cat "$out/docs/$dk.md" 2>/dev/null)"
 contains "ticket doc has version" "$doc" "version: v1.0.1"
 contains "ticket doc has theme" "$doc" "theme: Knowledge substrate"
-contains "ticket doc has epic" "$doc" "epic: HIMMEL-100"
+contains "ticket doc has epic" "$doc" "epic: ACME-100"
 contains "ticket doc has goals" "$doc" "G7"
 contains "ticket doc has plain explain (phrase lookup)" "$doc" "zebra widget"
 contains "ticket doc has reason" "$doc" "why-one"
-contains "version doc lists member" "$(cat "$out/docs/version-v1.0.1.md" 2>/dev/null)" "HIMMEL-111"
-contains "theme doc lists member" "$(cat "$out/docs/"theme-*knowledge-substrate*.md 2>/dev/null)" "HIMMEL-111"
+contains "version doc lists member" "$(cat "$out/docs/version-v1.0.1.md" 2>/dev/null)" "ACME-111"
+contains "theme doc lists member" "$(cat "$out/docs/"theme-*knowledge-substrate*.md 2>/dev/null)" "ACME-111"
 contains "qmd collection registered" "$(cat "$calls")" "collection add $out/docs --name roadmap-plan"
 contains "qmd embed ran" "$(cat "$calls")" "embed -c roadmap-plan"
 
@@ -70,7 +68,7 @@ r="$(run --refresh 2>&1)"
 [ "$r" = "plan-index: unchanged" ] && pass "no change: reports unchanged" || fail "no change: expected 'plan-index: unchanged', got '$r'"
 [ ! -s "$calls" ] && pass "no change: qmd not called (no rebuild)" || fail "no change rebuilt: $(cat "$calls")"
 
-echo two >> "$mir/HIMMEL-111.md"
+echo two >> "$mir/ACME-111.md"
 r="$(run --refresh 2>&1)"
 contains "watch-only change: rebuilds" "$r" "rebuilt"
 ! grep -qE '^(update|embed)' "$calls" && pass "watch-only change renders the same docs: no qmd update or embed" || fail "watch-only change called qmd: $(cat "$calls")"
@@ -98,7 +96,7 @@ r="$(run --check 2>&1)"; rc=$?
 [ "$rc" != 0 ] && pass "failed embed then the input returns to the indexed one: --check stale" || fail "--check fresh although qmd holds other docs: $r"
 r="$(run --refresh 2>&1)"; contains "failed run retried next time" "$r" "rebuilt"
 
-echo four >> "$mir/HIMMEL-111.md"; bump; cp "$out/.fp" "$W/fp.keep"
+echo four >> "$mir/ACME-111.md"; bump; cp "$out/.fp" "$W/fp.keep"
 r="$(ROADMAP_QMD_BIN="$W/no-such-qmd" bash "$SUT" --refresh --plan-dir "$plan" --out "$out" --watch "$mir" 2>&1)"; rc=$?
 [ "$rc" != 0 ] && pass "missing qmd: refresh non-zero" || fail "missing qmd rc=0"
 [ "$(cat "$out/.fp")" = "$(cat "$W/fp.keep")" ] && pass "missing qmd: fingerprint not advanced" || fail "fingerprint advanced with no qmd"
@@ -113,7 +111,7 @@ u="$(grep -n '^update' "$calls" | head -1 | cut -d: -f1)"; e="$(grep -n '^embed'
 [ "$(grep -c '^update' "$calls")" = 1 ] && [ "$(grep '^update' "$calls")" = "update -c roadmap-plan" ] && pass "qmd update names only its own collection" || fail "update was not scoped to roadmap-plan: $(cat "$calls")"
 
 printf '%s\n' "$W/elsewhere" > "$calls.registered"
-echo six >> "$mir/HIMMEL-111.md"; cp "$out/.fp" "$W/fp.keep"
+echo six >> "$mir/ACME-111.md"; cp "$out/.fp" "$W/fp.keep"
 r="$(run --refresh 2>&1)"; rc=$?
 [ "$rc" != 0 ] && pass "collection pointing elsewhere: refresh non-zero" || fail "collection elsewhere rc=0"
 [ "$(cat "$out/.fp")" = "$(cat "$W/fp.keep")" ] && pass "collection elsewhere: fingerprint not advanced" || fail "fingerprint advanced on wrong collection path"
@@ -135,7 +133,6 @@ ROADMAP_QMD_BIN="$W/qmd" bash "$SUT" --refresh --plan-dir "$W/plan4" --out "$W/p
 [ "$rc2" != 0 ] && pass "out overlapping the plan dir: refresh non-zero" || fail "overlapping out rc=0"
 [ "$before4" = "$(cd "$W/plan4" && find . -type f | sort | xargs sha256sum | sha256sum)" ] && pass "overlapping out: plan dir intact" || fail "overlapping out destroyed the plan dir"
 
-# every path the build replaces is guarded: a plan dir that is the docs dir, or a docs.new-named dir under out
 for rel in docs docs.new; do
     mkdir -p "$W/pg-o-$rel"; cp -r "$plan" "$W/pg-o-$rel/$rel"
     pb="$(cd "$W/pg-o-$rel/$rel" && find . -type f | sort | xargs sha256sum | sha256sum)"
@@ -151,13 +148,13 @@ rm -rf "$out/docs"
 r="$(run --check 2>&1)"; rc=$?
 [ "$rc" != 0 ] && pass "missing docs: --check stale despite kept key" || fail "--check fresh with docs deleted"
 r="$(run --refresh 2>&1)"; contains "missing docs: refresh rebuilds" "$r" "rebuilt"
-[ -f "$out/docs/HIMMEL-111.md" ] && pass "missing docs: restored" || fail "docs not restored"
+[ -f "$out/docs/ACME-111.md" ] && pass "missing docs: restored" || fail "docs not restored"
 
-rm -f "$out/docs/HIMMEL-222.md"
+rm -f "$out/docs/ACME-222.md"
 r="$(run --check 2>&1)"; rc=$?
 [ "$rc" != 0 ] && pass "one doc deleted: --check stale despite kept key" || fail "--check fresh with a doc deleted"
 r="$(run --refresh 2>&1)"; contains "one doc deleted: refresh rebuilds" "$r" "rebuilt"
-[ -f "$out/docs/HIMMEL-222.md" ] && pass "one doc deleted: restored" || fail "deleted doc not restored"
+[ -f "$out/docs/ACME-222.md" ] && pass "one doc deleted: restored" || fail "deleted doc not restored"
 r="$(run --check 2>&1)"; contains "after restore: fresh again" "$r" "fresh"
 
 mkdir -p "$W/gen"; cp "$HERE/plan-index.sh" "$HERE/plan_docs.py" "$W/gen/"
@@ -169,7 +166,7 @@ r="$(grun --check 2>&1)"; rc=$?
 [ "$rc" != 0 ] && pass "generator changed: --check stale" || fail "--check fresh after the generator changed"
 r="$(grun --refresh 2>&1)"; contains "generator changed: refresh rebuilds" "$r" "rebuilt"
 
-mkdir "$out/.lock"; echo seven >> "$mir/HIMMEL-111.md"
+mkdir "$out/.lock"; echo seven >> "$mir/ACME-111.md"
 r="$(run --refresh 2>&1)"; rc=$?
 [ "$rc" != 0 ] && pass "held lock: refresh non-zero" || fail "refresh ran under a held lock"
 rmdir "$out/.lock"

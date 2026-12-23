@@ -1,0 +1,330 @@
+#!/usr/bin/env bash
+# test-t3.sh - T0 checks for the T3 harness: path matching, queue batching, the macOS 2-VM cap, the canary-only .env, Arch-first VM choice, the frozen artifact schema and the inventory verdict. Touches no real VM.
+# Usage: bash scripts/verify/test-t3.sh
+# Exit: 0 all passed; 1 a check failed.
+# shellcheck disable=SC2016
+set -uo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+mkdir -p "${TMPDIR:-$HOME/himmel_tmp}"
+TMP="$(mktemp -d "${TMPDIR:-$HOME/himmel_tmp}/test-t3.XXXXXX")" || exit 1
+trap 'rm -rf "$TMP"' EXIT
+export HIMMEL_VERIFY_HOME="$TMP/verify"
+export HIMMEL_VERIFY_VBOX=/bin/false HIMMEL_VERIFY_LEASE=/dev/null VBOXMANAGE_PATH=/bin/false HIMMEL_VM_AR_LOCK_DIR="$TMP"
+FAILS=0
+ok() { printf 'ok   %s\n' "$1"; }
+bad() { printf 'FAIL %s\n' "$1"; FAILS=$((FAILS + 1)); }
+check() { if "${@:2}"; then ok "$1"; else bad "$1"; fi; }
+refuses() { ! "$@" >/dev/null 2>&1; }
+
+BATCH="$HERE/t3-batch.sh"
+LIFE="$HERE/t3-lifecycle-vm.sh"
+inlib() { bash -c '. "$1"; snippet="$2"; shift 2; eval "$snippet"' _ "$LIFE" "$@"; }
+
+check "sourcing the lifecycle script runs nothing" test -z "$(inlib ':' 2>&1)"
+check "the clone-slot lock dir is read from vm-clone.sh" test -n "$(HIMMEL_VM_AR_LOCK_DIR="" inlib slot_lock_dir)"
+
+for p in scripts/himmelctl/bin.js scripts/install/uninstall-manifest.tsv scripts/machine-setup/install-plugins.sh scripts/uninstall.sh scripts/vm/upgrade-path-e2e.sh \
+    scripts/lib/afk-sudo/install.sh macos/com.himmel.agent.plist scripts/x/himmel-ui.service scripts/lib/keyring-get.sh scripts/verify/t3-batch.sh; do
+    check "t3 path: $p" bash "$BATCH" match "$p"
+done
+for p in README.md scripts/hooks/guard-foo.sh docs/internals/enforcement.md scripts/lib/prim.sh scripts/verify/test-t3.sh; do
+    check "not a t3 path: $p" refuses bash "$BATCH" match "$p"
+done
+
+REPO="$TMP/repo"
+commit() { git -C "$REPO" add -A && git -C "$REPO" -c user.email=t@t -c user.name=t commit -q --allow-empty -m "$1"; }
+head_sha() { git -C "$REPO" rev-parse HEAD; }
+git init -q "$REPO" && commit base
+git -C "$REPO" update-ref refs/remotes/origin/main "$(head_sha)"
+mkdir -p "$REPO/scripts/himmelctl" "$REPO/docs"
+echo a >"$REPO/scripts/himmelctl/x.js"
+commit t3
+T3_HEAD="$(head_sha)"
+git -C "$REPO" update-ref refs/remotes/origin/main "$T3_HEAD"
+echo b >"$REPO/docs/a.md"
+commit doc
+DOC_HEAD="$(head_sha)"
+git -C "$REPO" update-ref refs/remotes/origin/main "$(git -C "$REPO" rev-parse HEAD~2)"
+
+QUEUE="$HIMMEL_VERIFY_HOME/t3-queue.jsonl"
+enq() { bash "$BATCH" enqueue --repo "$REPO" "$@" 2>/dev/null; }
+rows() { [ "$(wc -l <"$QUEUE")" -eq "$1" ]; }
+flush_says() {
+    local want="$1" out
+    shift
+    out="$(bash "$BATCH" flush --dry-run "$@" 2>&1)"
+    grep -q "$want" <<<"$out"
+}
+
+enq --pr 1 --head "$T3_HEAD"
+enq --pr 1 --head "$T3_HEAD"
+enq --pr 2 --head "$DOC_HEAD" --force
+check "enqueue dedups a head and keeps a forced one" rows 2
+check "queue rows carry the ledger envelope" jq -es 'all(.v == 1 and .ts and .host and .source == "t3-batch" and .kind == "t3-queue")' "$QUEUE" >/dev/null
+git -C "$REPO" update-ref refs/remotes/origin/main "$DOC_HEAD"
+commit empty
+enq --pr 3 --head "$(head_sha)"
+check "a head with no T3 path is not queued" rows 2
+check "queue rows record the upgrade base and an absolute repo" jq -es 'all(.base != .head and (.repo | startswith("/")))' "$QUEUE" >/dev/null
+check "enqueue fails closed on an unreadable path list" refuses env HIMMEL_T3_PATHS_FILE="$TMP/absent" bash "$BATCH" enqueue --repo "$REPO" --pr 9 --head "$T3_HEAD"
+printf 'not json\n' >"$TMP/bad.jsonl"
+mkdir -p "$TMP/bad" && cp "$TMP/bad.jsonl" "$TMP/bad/t3-queue.jsonl"
+HIMMEL_VERIFY_HOME="$TMP/bad" bash "$BATCH" flush --dry-run >/dev/null 2>&1
+check "a malformed queue is not reported as empty" test "$?" -eq 4
+HIMMEL_VERIFY_HOME="$TMP/bad" bash "$BATCH" enqueue --repo "$REPO" --pr 9 --head "$T3_HEAD" --force >/dev/null 2>&1
+check "enqueue refuses a malformed queue" test "$?" -eq 4
+printf 'scripts/(\n' >"$TMP/badpaths"
+HIMMEL_T3_PATHS_FILE="$TMP/badpaths" bash "$BATCH" match scripts/x >/dev/null 2>&1
+check "an invalid path pattern is an error, not a non-match" test "$?" -eq 2
+check "2 fresh rows are not due" flush_says "not due"
+for i in 31 32 33; do
+    commit "g$i"
+    enq --pr "$i" --head "$(head_sha)" --force
+done
+check "5 rows are due and flush takes at most --max" flush_says "would flush 3 head" --max 3
+printf '{"pr":1,"head":"a","ticket":"","platform":"linux-arch","repo":"x","queued_at":"2026-01-01T00:00:00Z"}\n' >"$QUEUE"
+check "one row older than 2 h is due" flush_says "would flush 1 head"
+
+NOFLOCK="$TMP/noflock"
+mkdir -p "$NOFLOCK"
+for tool in bash perl jq git cat mkdir date sleep dirname basename mktemp rm mv cp ln sed grep awk head tail tr wc cut sort uname id stat env chmod ls readlink touch; do
+    path="$(type -P "$tool")" && ln -s "$path" "$NOFLOCK/$tool"
+done
+check "the test PATH hides flock" test -z "$(PATH="$NOFLOCK" type -P flock)"
+nf() { PATH="$NOFLOCK" HIMMEL_VERIFY_HOME="$TMP/nf" bash "$BATCH" "$@" >/dev/null 2>&1; }
+check "enqueue succeeds with no flock on PATH" nf enqueue --repo "$REPO" --pr 40 --head "$T3_HEAD" --force
+check "enqueue wrote its row with no flock on PATH" test "$(jq -r .pr "$TMP/nf/t3-queue.jsonl" 2>/dev/null)" = 40
+: >"$TMP/nf/empty"
+mv "$TMP/nf/empty" "$TMP/nf/t3-queue.jsonl"
+PATH="$NOFLOCK" bash -c '. "$1" || exit 99; exec 9>>"$2" || exit 98; himmel_flock -x 9 || exit 97; : > "$3"; exec sleep 30' _ \
+    "$HERE/../lib/flock.sh" "$TMP/nf/t3-queue.jsonl.flush-linux-arch.lock" "$TMP/nf/held" 2>/dev/null &
+HOLDER=$!
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do [ -e "$TMP/nf/held" ] && break; sleep 0.1; done
+nf flush
+check "a second flush is refused with no flock on PATH" test "$?" -eq 3
+kill "$HOLDER" 2>/dev/null
+wait "$HOLDER" 2>/dev/null
+check "a free flush lock is taken with no flock on PATH" nf flush
+
+mkdir -p "$TMP/bin"
+cat >"$TMP/bin/tart" <<'EOF'
+#!/usr/bin/env bash
+[ "$1" = list ] && cat "$TART_FIXTURE" # read-sink-ok: test stub reads suite-owned scratch fixture
+EOF
+cat >"$TMP/bin/VBoxManage" <<'EOF'
+#!/usr/bin/env bash
+case "$1" in
+    list) printf '"ubuntu_new" {1}\n"himmel-ar-1" {2}\n"himmel-ar-2" {3}\n"himmel-ci-1" {4}\n' ;;
+    showvminfo) if [ "$2" = himmel-ar-2 ]; then echo 'ostype="Arch Linux (64-bit)"'; else echo 'ostype="Ubuntu (64-bit)"'; fi ;;
+    *) exit 1 ;;
+esac
+EOF
+cat >"$TMP/bin/lease" <<'EOF'
+#!/usr/bin/env bash
+if [ "$1" = status ]; then cat "$LEASE_FIXTURE"; fi # read-sink-ok: test stub reads suite-owned scratch fixture
+EOF
+chmod +x "$TMP/bin/tart" "$TMP/bin/VBoxManage" "$TMP/bin/lease"
+
+echo '[{"Name":"a","State":"running"},{"Name":"b","State":"running"}]' >"$TMP/two.json"
+echo '[{"Name":"a","State":"running"},{"Name":"b","State":"stopped"}]' >"$TMP/one.json"
+guard() { HIMMEL_TART_BIN="$TMP/bin/tart" TART_FIXTURE="$1" HIMMEL_TART_MAX="${2:-}" inlib 'tart_guard' 2>/dev/null; }
+check "tart guard refuses at 2 running macOS VMs" refuses guard "$TMP/two.json"
+check "tart guard allows 1 running" guard "$TMP/one.json"
+check "tart cap cannot be raised above 2" refuses guard "$TMP/two.json" 9
+check "the Tart slot pool holds at most 2" inlib 'tart_slot_take && tart_slot_take && ! tart_slot_take 2>/dev/null'
+check "a Tart slot whose holder died is reclaimed" inlib 'tart_slot_take && tart_slot_take'
+
+cat >"$TMP/bin/tart-prune" <<'EOF'
+#!/usr/bin/env bash
+if [ "$1" = list ]; then cat "$TART_FIXTURE"; fi # read-sink-ok: test stub reads suite-owned scratch fixture
+if [ "$1" = delete ]; then echo "$2" >>"$TART_DELETED"; fi
+EOF
+chmod +x "$TMP/bin/tart-prune"
+true &
+DEADPID=$!
+wait "$DEADPID"
+sleep 60 &
+LIVEPID=$!
+true &
+UNSUREPID=$!
+wait "$UNSUREPID"
+mkdir -p "$TMP/psbin"
+cat >"$TMP/psbin/ps" <<'EOF'
+#!/usr/bin/env bash
+if [ "$2" = "$UNSURE_PID" ]; then echo "ps: cannot read the process table" >&2; exit 1; fi
+exec /bin/ps "$@"
+EOF
+chmod +x "$TMP/psbin/ps"
+SHA=0123456789ab
+DEAD_CK="t3-run-$SHA-fresh-$DEADPID-installed"
+DEAD_UP="t3-run-$SHA-upgrade-$DEADPID-upgraded"
+LIVE_CK="t3-run-$SHA-fresh-$LIVEPID-installed"
+RUN_CK="t3-run-$SHA-upgrade-$DEADPID-installed"
+UNSURE_CK="t3-run-$SHA-fresh-$UNSUREPID-installed"
+SMUGGLED_CK="t3-run-111111111111-fresh-$DEADPID-installed"
+TRAILING_CK="t3-run-111111111111-upgrade-$DEADPID-upgraded"
+printf '[{"Name":"%s","State":"stopped"},{"Name":"%s","State":"stopped"},{"Name":"%s","State":"stopped"},{"Name":"ubuntu_new","State":"stopped"},{"Name":"macos-golden","State":"stopped"},{"Name":"t3-run-notmine-%s","State":"stopped"},{"Name":"himmel-t3-%s","State":"stopped"},{"Name":"%s","State":"running"},{"Name":"%s","State":"stopped"},{"Name":"%s","State":"stopped"},{"Name":"%s","State":"stopped"}]\n' \
+    "$DEAD_CK" "$DEAD_UP" "$LIVE_CK" "$DEADPID" "$DEADPID" "$RUN_CK" "$UNSURE_CK" "unrelated\n$SMUGGLED_CK" "$TRAILING_CK\n" >"$TMP/prune.json"
+: >"$TMP/deleted.txt"
+PATH="$TMP/psbin:$PATH" UNSURE_PID="$UNSUREPID" HIMMEL_TART_BIN="$TMP/bin/tart-prune" TART_FIXTURE="$TMP/prune.json" TART_DELETED="$TMP/deleted.txt" inlib 'be_acquire macos-tart' >/dev/null 2>&1
+ACQRC=$?
+check "macOS acquire succeeds after pruning" test "$ACQRC" = 0
+check "macOS acquire deletes a dead-pid checkpoint clone" grep -qx "$DEAD_CK" "$TMP/deleted.txt"
+check "macOS acquire deletes a dead-pid upgrade checkpoint clone" grep -qx "$DEAD_UP" "$TMP/deleted.txt"
+check "macOS acquire keeps a live-pid checkpoint clone" refuses grep -qx "$LIVE_CK" "$TMP/deleted.txt"
+check "macOS acquire keeps a running checkpoint clone whose pid is dead" refuses grep -qx "$RUN_CK" "$TMP/deleted.txt"
+check "macOS acquire keeps a clone when the pid probe is inconclusive" refuses grep -qx "$UNSURE_CK" "$TMP/deleted.txt"
+check "macOS acquire ignores a checkpoint name after a newline in a VM name" refuses grep -qx "$SMUGGLED_CK" "$TMP/deleted.txt"
+check "macOS acquire ignores a VM name with a trailing newline" refuses grep -qx "$TRAILING_CK" "$TMP/deleted.txt"
+check "macOS acquire never deletes non-checkpoint Tart VMs" test "$(wc -l <"$TMP/deleted.txt" | tr -d ' ')" = 2
+kill "$LIVEPID" 2>/dev/null
+wait "$LIVEPID" 2>/dev/null
+
+CAN="$TMP/canary.env"
+check "canary generator writes a canary file" bash "$LIFE" --gen-canary-env "$CAN"
+check "every generated line is a canary" refuses grep -v 'CANARY-T3-' "$CAN"
+printf 'JIRA_API_TOKEN=ATATT3xFfGF0realLookingTokenValue1234567890\n' >"$TMP/real.env"
+check "canary check rejects a real-looking secret" inlib '! canary_env_check "$1"' "$TMP/real.env"
+printf 'A=CANARY-T3-%024d\nB=plain\n' 0 >"$TMP/mixed.env"
+check "canary check rejects a mixed file" inlib '! canary_env_check "$1"' "$TMP/mixed.env"
+
+: >"$TMP/none"
+echo "himmel-ar-2 owned lease x 3m" >"$TMP/ar2"
+printf 'himmel-ar-2 owned lease x 3m\nhimmel-ar-1 owned lease y 1m\n' >"$TMP/both"
+pick() { HIMMEL_VERIFY_VBOX="$TMP/bin/VBoxManage" HIMMEL_VERIFY_LEASE="$TMP/bin/lease" LEASE_FIXTURE="$1" bash "$LIFE" --pick-vm "${@:2}" 2>/dev/null; }
+check "pick prefers the Arch VM" test "$(pick "$TMP/none")" = himmel-ar-2
+check "pick falls back to Ubuntu when the Arch VM is leased" test "$(pick "$TMP/ar2")" = himmel-ar-1
+check "pick fails when every pool VM is leased" refuses pick "$TMP/both"
+check "pick refuses ubuntu_new" refuses pick "$TMP/none" --vm ubuntu_new
+check "pick refuses a leased VM named with --vm" refuses pick "$TMP/ar2" --vm himmel-ar-2
+POOL="$(HIMMEL_VERIFY_VBOX="$TMP/bin/VBoxManage" HIMMEL_VERIFY_LEASE="$TMP/bin/lease" LEASE_FIXTURE="$TMP/none" inlib 'free_candidates' | tr '\n' ' ')"
+check "the pool never lists himmel-ci or ubuntu_new" test "$POOL" = "himmel-ar-2 himmel-ar-1 "
+
+AUTH_OUT="$(HIMMEL_VM_AR_SNAPSHOT=suite-ready-v4-auth-20261208 inlib 'BE=linux-arch; VM=x; lx_bring_up' 2>&1)"
+check "a base snapshot named -auth- is refused" grep -q 'refusing base snapshot' <<<"$AUTH_OUT"
+VAN_OUT="$(HIMMEL_VERIFY_VANILLA_SNAPSHOT=suite-ready-v4-auth-20261208 inlib 'BE=linux-arch; VM=x; lx_bring_up' 2>&1)"
+check "a vanilla snapshot named -auth- is refused" grep -q 'refusing base snapshot' <<<"$VAN_OUT"
+check "an upgrade from the head itself is a setup failure" inlib 't3_run_head "$REPO_ROOT" abc abc upgrade 2>/dev/null; [ $? -eq 4 ]'
+check "a failed adopter seed is a setup failure, not a verdict" inlib '
+    VERIFY_HOME="$1"; BE=linux-arch; seed_adopter() { false; }
+    run_path fresh abc abc x y >/dev/null 2>&1; [ $? -eq 4 ]' "$TMP/setup"
+check "a macOS artifact never overwrites t3.json" test "$(inlib 'BE=macos-tart; art_suffix')" = -macos-tart
+check "mac leftovers scan runs under bash, not the guest zsh" inlib 'vmux() { case "$1" in "bash -c "*) return 0;; *) return 1;; esac; }; mac_leftovers'
+if command -v jq >/dev/null 2>&1; then
+    mkdir -p "$TMP/sk/.claude" "$TMP/sk/.t3-harness"
+    echo '{"env":{"A":"1"}}' >"$TMP/sk/.t3-harness/seed-settings.json"
+    echo '{"env":{"A":"1"},"enabledPlugins":{},"extraKnownMarketplaces":{}}' >"$TMP/sk/.claude/settings.json"
+    check "settings compare ignores empty claude-CLI containers" env HOME="$TMP/sk" bash -c '. "$1"; vexec() { bash -c "$1"; }; seed_settings_kept' _ "$LIFE"
+    echo '{"env":{"A":"1"},"enabledPlugins":{"x@y":true}}' >"$TMP/sk/.claude/settings.json"
+    check "settings compare still flags a leftover plugin entry" refuses env HOME="$TMP/sk" bash -c '. "$1"; vexec() { bash -c "$1"; }; seed_settings_kept' _ "$LIFE"
+    rm "$TMP/sk/.claude/settings.json" "$TMP/sk/.t3-harness/seed-settings.json"
+    check "settings compare fails when neither settings file is readable" refuses env HOME="$TMP/sk" bash -c '. "$1"; vexec() { bash -c "$1"; }; seed_settings_kept' _ "$LIFE"
+fi
+if command -v zsh >/dev/null 2>&1; then
+    mkdir -p "$TMP/zhome"
+    check "mac leftovers scan survives zero glob matches under zsh" test -z "$(HOME="$TMP/zhome" inlib 'PATH=/usr/bin:/bin; vmux() { zsh -c "$1"; }; mac_leftovers' 2>&1)"
+fi
+
+SCHEMA='["base","check_blob","check_path","class","cost_usd","creds","deterministic","distro","ended","harness_blob","head","image_or_snapshot_id","merge_base","net","observable_base","observable_head","rc_base","rc_head","schema","started","tier"]'
+check "t3.json has exactly the frozen v1 keys" inlib '
+    VERIFY_HOME="$1"; BE=linux-arch; VM=himmel-ar-1; OS_ID=ubuntu; OS_VER=24.04
+    h="$(git -C "$REPO_ROOT" rev-parse HEAD)"
+    write_artifact "$REPO_ROOT" "$h" "$h" "$h" 2026-01-01T00:00:00Z 0 obs "" "" || exit 1
+    [ "$(jq -c keys "$1/$h/t3.json")" = "$2" ] && [ "$(jq -r ".schema,.tier,.creds" "$1/$h/t3.json" | tr "\n" " ")" = "1 T3 canary " ]' "$TMP/schema" "$SCHEMA"
+check "a non-Arch guest is noted arch-unavailable" test "$(inlib 'BE=linux-arch; OS_ID=ubuntu; arch_note')" = arch-unavailable
+check "an Arch guest carries no arch note" test -z "$(inlib 'BE=linux-arch; OS_ID=arch; arch_note')"
+
+INV="$TMP/inv"
+mkdir -p "$INV/inv-vanilla" "$INV/inv-uninstalled"
+for d in vanilla uninstalled; do
+    printf 'd\t755\t0\t/home/h\t\nf\t644\t1\t/home/h/.profile\t\n' >"$INV/inv-$d/home.meta"
+    printf 'abc  /home/h/.profile\n' >"$INV/inv-$d/home.sha"
+    : >"$INV/inv-$d/etc.sha"
+    : >"$INV/inv-$d/sys.meta"
+    : >"$INV/inv-$d/tmp.meta"
+done
+check "inventory verdict: uninstalled equal to vanilla has no offenders" inlib 'o="$(inv_offenders "$1")" && [ -z "$o" ]' "$INV"
+printf 'f\t644\t1\t/home/h/.claude/himmel/state.json\t\n' >>"$INV/inv-uninstalled/home.meta"
+check "inventory verdict: a leftover file is an offender" inlib 'grep -q "himmel/state.json" <<<"$(inv_offenders "$1")"' "$INV"
+check "inventory verdict: a broken allowlist regex is a setup failure" inlib 'INV_ALLOW="("; inv_offenders "$1" >/dev/null 2>&1; [ $? -eq 4 ]' "$INV"
+check "inventory verdict: the allowlist hides a known cache" inlib 'INV_ALLOW="/\.claude/himmel/"; o="$(inv_offenders "$1")" && [ -z "$o" ]' "$INV"
+{
+    printf 'd\t755\t0\t/home/h\t\nf\t644\t1\t/home/h/.profile\t\n'
+    for p in .claude.json .claude.json.lock .claude/backups/.claude.json.backup.1 .claude/plugins/installed_plugins.json .claude/plugins/known_marketplaces.json .npm/_update-notifier-last-checked .cache/qmd/index.sqlite .config/qmd/index.yml .himmel/session-runs.jsonl .himmel/state/doctor-cadence/last.tsv .himmel/stop-queue/queue.jsonl; do
+        printf 'f\t644\t1\t/home/h/%s\t\n' "$p"
+    done
+    for p in .config/systemd/user .local/bin .bun/install/global/node_modules/@tobilu; do printf 'd\t755\t0\t/home/h/%s\t\n' "$p"; done
+} >"$INV/inv-uninstalled/home.meta"
+printf 'd\t755\t0\t/tmp/bunx-1000-node-gyp@latest\t\nd\t755\t0\t/tmp/claude-1000\t\n' >"$INV/inv-uninstalled/tmp.meta"
+check "inventory verdict: the kept and non-himmel host files are allowed by default" inlib 'o="$(inv_offenders "$1")" && [ -z "$o" ]' "$INV"
+for bad in .local/bin/himmelctl .local/bin/himmel .local/bin/himmelctl.js .local/bin/qmd .config/systemd/user/qmd-daemon.service .config/systemd/user/default.target.wants/qmd-daemon.service .himmel/qmd-fork .himmel/provenance.jsonl .claude/himmel/state.json .himmel/state/qmd-daemon.env; do
+    printf 'f\t644\t1\t/home/h/%s\t\n' "$bad" >>"$INV/inv-uninstalled/home.meta"
+    check "inventory verdict: a leftover $bad still fails by default" inlib 'grep -q -F -- "$2" <<<"$(inv_offenders "$1")"' "$INV" "/home/h/$bad"
+done
+printf 'd\t755\t0\t/tmp/himmel-leftover\t\n' >>"$INV/inv-uninstalled/tmp.meta"
+TP="/t""mp"
+check "inventory verdict: a leftover temp path of himmel's is an offender, bun and Claude scratch is not" inlib 'o="$(inv_offenders "$1")"; grep -q -F "$2" <<<"$o" && ! grep -q -E "bunx|claude-1000" <<<"$o"' "$INV" "$TP/himmel-leftover"
+printf 'd\t755\t0\t/tmp/claude-1000/himmel-leftover\t\nd\t755\t0\t/tmp/bunx-1000-node-gyp@latest/himmel-leftover\t\nd\t755\t0\t/tmp/bunx-1000-node-gyp@latest/node_modules/abbrev\t\n' >>"$INV/inv-uninstalled/tmp.meta"
+check "inventory verdict: a himmel leftover under the claude-1000 scratch dir is an offender" inlib 'grep -q -F "$2" <<<"$(inv_offenders "$1")"' "$INV" "$TP/claude-1000/himmel-leftover"
+check "inventory verdict: a himmel leftover directly under the bunx node-gyp dir is an offender" inlib 'grep -q -F "$2" <<<"$(inv_offenders "$1")"' "$INV" "$TP/bunx-1000-node-gyp@latest/himmel-leftover"
+printf 'f\t644\t1\t/tmp/bunx-1000-node-gyp@latest/bun.lock.himmel-leftover\t\nf\t644\t1\t/tmp/bunx-1000-node-gyp@latest/package.json.himmel-leftover\t\n' >>"$INV/inv-uninstalled/tmp.meta"
+check "inventory verdict: a himmel file named like bun.lock with a suffix is an offender" inlib 'grep -q -F bun.lock.himmel-leftover <<<"$(inv_offenders "$1")"' "$INV"
+check "inventory verdict: a himmel file named like package.json with a suffix is an offender" inlib 'grep -q -F package.json.himmel-leftover <<<"$(inv_offenders "$1")"' "$INV"
+check "inventory verdict: the bunx node_modules tree stays allowed" inlib 'o="$(inv_offenders "$1")" && ! grep -q -F node_modules <<<"$o"' "$INV"
+check "inventory verdict: an allowlist that reads as a grep option does not hide offenders" inlib 'INV_ALLOW="-e.*"; o="$(inv_offenders "$1")"; grep -q -F "$2" <<<"$o"' "$INV" "$TP/himmel-leftover"
+
+printf 'd\t755\t0\t%s/himmel'"'"'s-residue\t\n' "$TP" >>"$INV/inv-uninstalled/tmp.meta"
+check "inventory verdict: a temp path with an apostrophe is an offender" inlib 'grep -q -F -- "$2" <<<"$(inv_offenders "$1")"' "$INV" "$TP/himmel's-residue"
+
+INV3="$TMP/inv3"
+mk_inv3() {
+    rm -rf "$INV3"
+    mkdir -p "$INV3/inv-vanilla" "$INV3/inv-uninstalled"
+    local d
+    for d in vanilla uninstalled; do
+        printf 'd\t755\t0\t/home/h\t\nf\t644\t1\t/home/h/.profile\t\n' >"$INV3/inv-$d/home.meta"
+        printf 'abc  /home/h/.profile\n' >"$INV3/inv-$d/home.sha"
+        : >"$INV3/inv-$d/etc.sha"
+        : >"$INV3/inv-$d/sys.meta"
+        : >"$INV3/inv-$d/tmp.meta"
+    done
+}
+mk_inv3
+printf 'd\t755\t0\t/home/h/.local/bin\t\n' >>"$INV3/inv-uninstalled/home.meta"
+check "inventory verdict: a directory at a directory-only allowlisted path is allowed" inlib 'o="$(inv_offenders "$1")" && [ -z "$o" ]' "$INV3"
+check "inventory verdict: a strict HIMMEL_T3_INV_ALLOW override reports that directory too" env HIMMEL_T3_INV_ALLOW='^$' bash -c '. "$1"; grep -q -F -- "$3" <<<"$(inv_offenders "$2")"' _ "$LIFE" "$INV3" "/home/h/.local/bin"
+check "inventory verdict: an empty HIMMEL_T3_INV_ALLOW override reports that directory too" env HIMMEL_T3_INV_ALLOW='' bash -c '. "$1"; grep -q -F -- "$3" <<<"$(inv_offenders "$2")"' _ "$LIFE" "$INV3" "/home/h/.local/bin"
+mk_inv3
+printf 'f\t644\t1\t/home/h/.local/bin\t\n' >>"$INV3/inv-uninstalled/home.meta"
+check "inventory verdict: a regular file at a directory-only allowlisted path is an offender" inlib 'grep -q -F -- "$2" <<<"$(inv_offenders "$1")"' "$INV3" "/home/h/.local/bin"
+mk_inv3
+printf 'l\t777\t1\t/home/h/.local/bin\t/elsewhere\n' >>"$INV3/inv-uninstalled/home.meta"
+check "inventory verdict: a symlink at a directory-only allowlisted path is an offender" inlib 'grep -q -F -- "$2" <<<"$(inv_offenders "$1")"' "$INV3" "/home/h/.local/bin"
+mk_inv3
+printf 'd\t755\t0\t/home/h/.local/bin\t\n' >>"$INV3/inv-vanilla/home.meta"
+printf 'l\t777\t1\t/home/h/.local/bin\t/elsewhere\n' >>"$INV3/inv-uninstalled/home.meta"
+check "inventory verdict: a directory-only allowlisted path replaced by a symlink is an offender" inlib 'grep -q -F -- "$2" <<<"$(inv_offenders "$1")"' "$INV3" "/home/h/.local/bin"
+mk_inv3
+printf 'f\t644\t1\t/home/h/.local/bin himmel-residue\t\n' >>"$INV3/inv-uninstalled/home.meta"
+check "inventory verdict: a file with a space in its name keeps the whole name and is an offender" inlib 'grep -q -F -- "$2" <<<"$(inv_offenders "$1")"' "$INV3" "/home/h/.local/bin himmel-residue"
+mk_inv3
+for d in vanilla uninstalled; do printf 'd\t755\t0\t/home/h/.local/bin\t\n' >>"$INV3/inv-$d/home.meta"; done
+printf 'd\t755\t0\t/home/h/.local/bin: himmel-residue\t\n' >>"$INV3/inv-vanilla/home.meta"
+printf 'd\t700\t0\t/home/h/.local/bin: himmel-residue\t\n' >>"$INV3/inv-uninstalled/home.meta"
+check "inventory verdict: a changed path that extends an allowed directory's name after a colon is an offender, whole" inlib 'grep -q -F -- "$2" <<<"$(inv_offenders "$1")"' "$INV3" "/home/h/.local/bin: himmel-residue"
+mk_inv3
+printf 'f\t644\t1\t/home/h/.npm/_update-notifier-last-checked\xe2\x80\xa8###residue\t\n' >>"$INV3/inv-uninstalled/home.meta"
+check "inventory verdict: a file name holding a Unicode line separator stays one offender, whole" inlib 'grep -q -F -- "$2" <<<"$(inv_offenders "$1")"' "$INV3" $'/home/h/.npm/_update-notifier-last-checked\xe2\x80\xa8###residue'
+mk_inv3
+printf '\\abc  /home/h/.npm/_update-notifier-last-checked\\r\n' >"$INV3/inv-vanilla/home.sha"
+printf '\\def  /home/h/.npm/_update-notifier-last-checked\\r\n' >"$INV3/inv-uninstalled/home.sha"
+check "inventory verdict: a changed file whose name ends in a carriage return stays an offender, whole" inlib 'grep -q -F -- "$2" <<<"$(inv_offenders "$1")"' "$INV3" $'/home/h/.npm/_update-notifier-last-checked\r'
+check "inventory verdict: an unparseable invdiff line is a setup failure, not a clean pass" bash -c 'printf "%s\n" "== tmp.meta: added=[broken removed=[] meta-changed=[]" | python3 -I "$1/t3-inv-offenders.py" "$2" "" "" >/dev/null 2>&1; [ $? -eq 4 ]' _ "$HERE" "$INV3"
+
+DRY="$(bash "$LIFE" --dry-run 2>&1)"
+check "dry run prints both chains" grep -q "upgrade: vanilla" <<<"$DRY"
+check "dry run names the inventory verdict" grep -q "uninstalled == vanilla" <<<"$DRY"
+
+if [ "$FAILS" -eq 0 ]; then echo "all passed"; else echo "$FAILS failed"; fi
+[ "$FAILS" -eq 0 ]

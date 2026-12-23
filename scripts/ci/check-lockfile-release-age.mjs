@@ -56,23 +56,17 @@ function trackedLockfiles(root) {
     .map((p) => join(root, p));
 }
 
-// name@version for every registry-resolved entry of one lockfile's text.
 function parse(file, text) {
   const found = [];
   if (file.endsWith('package-lock.json')) {
     const lock = JSON.parse(text);
-    // A version-1 lockfile keeps its entries under `dependencies`; reading it as empty would pass.
     if (!lock.packages) throw new Error(`lockfileVersion ${lock.lockfileVersion} has no "packages" map`);
     for (const [key, v] of Object.entries(lock.packages)) {
       const at = key.lastIndexOf('node_modules/');
-      // A registry entry may omit `resolved` (npm's omit-lockfile-registry-resolved); a git, file or
-      // or other-host tarball URL is not a registry release, and a bundled dependency ships inside its parent.
       if (at < 0 || !v.version || v.link || v.inBundle || (v.resolved && !v.resolved.startsWith('https://registry.npmjs.org/'))) continue;
-      // An npm alias (`compat@npm:actual@1`) is installed under one name and published under v.name.
       found.push(`${v.name ?? key.slice(at + 'node_modules/'.length)}@${v.version}`);
     }
   } else {
-    // bun.lock is JSONC: trailing commas only.
     const lock = JSON.parse(text.replace(/,(\s*[}\]])/g, '$1'));
     if (!lock.packages) throw new Error('bun.lock has no "packages" map');
     for (const v of Object.values(lock.packages)) {
@@ -84,9 +78,6 @@ function parse(file, text) {
   return found;
 }
 
-// An entry may carry `until=YYYY-MM-DD` as its second field: it allowlists strictly before that
-// UTC date and is ignored (with a WARN) on or after it, so a timeboxed exception fails closed.
-// A date more than --days ahead of now is a run failure: an exception cannot outlive the window it waives.
 function readAllow(file) {
   if (!existsSync(file)) return new Set();
   const entries = [];
@@ -130,7 +121,7 @@ async function registryTimes(names) {
             for (const [ver, t] of Object.entries((await r.json()).time ?? {})) times.set(`${name}@${ver}`, t);
             break;
           }
-        } catch { /* retry; after the last attempt the entry stays UNKNOWN */ }
+        } catch {}
         await new Promise((done) => setTimeout(done, attempt * 2000));
       }
     }
@@ -142,7 +133,6 @@ async function registryTimes(names) {
 const lockfiles = files.length ? files.map((f) => resolve(f)) : trackedLockfiles(opts.root);
 const rel = (f) => (f.startsWith(`${opts.root}/`) ? f.slice(opts.root.length + 1) : f);
 
-// The lockfile's entries at --base; an absent file means every entry is new.
 function baseIds(file) {
   try {
     const text = execFileSync('git', ['-C', opts.root, 'show', `${opts.base}:${rel(file)}`],

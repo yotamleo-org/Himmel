@@ -8,11 +8,8 @@ import { join } from "node:path";
 import { boot, type Harness } from "./fixtures";
 import { stubKeyring } from "../keyring-stub";
 
-// a trace records fill() arguments and a screenshot or video records the field: none of them for this page.
 test.use({ screenshot: "off", trace: "off", video: "off" });
 
-// The UI login lives in the OS keyring. boot() hands this worker's env to the real server, so a stub secret-tool goes on this
-// env first: the page creates its login in the stub, never in the operator's keyring.
 let h: Harness;
 let k: ReturnType<typeof stubKeyring>;
 let kdir = "";
@@ -23,7 +20,6 @@ test.afterEach(async () => {
   if (kdir) rmSync(kdir, { recursive: true, force: true });
 });
 
-// shaped like the telegram rule asks, built at run time so no token-shaped literal is in the repo.
 const canary = () => `${randomInt(100_000_000, 999_999_999)}:${randomBytes(27).toString("base64url").slice(0, 35)}`;
 const NAME = "TELEGRAM_BOT_TOKEN";
 
@@ -33,7 +29,7 @@ async function open(page: Page, conf?: string, tile = "secrets") {
   for (const [n, v] of Object.entries(k.env)) { savedEnv[n] = process.env[n]; process.env[n] = v; }
   h = await boot();
   if (conf !== undefined) { mkdirSync(join(h.home, ".himmel"), { recursive: true }); writeFileSync(join(h.home, ".himmel", "himmel.conf"), conf); }
-  await page.goto(`${h.url}&page=setup`); // the himmelctl install hand-off link: lands on Configure with the Secrets tile open
+  await page.goto(`${h.url}&page=setup`);
   await page.locator("#h-configure").waitFor();
   if (tile !== "secrets") await page.locator(`button.tile[data-tile="${tile}"]`).click();
 }
@@ -41,7 +37,6 @@ async function open(page: Page, conf?: string, tile = "secrets") {
 const store = (): string => join(h.home, ".claude", "channels", "telegram", ".env");
 const audit = (): string => { const f = join(h.home, ".himmel", "state", "config-ui", "actions.jsonl"); return existsSync(f) ? readFileSync(f, "utf8") : ""; };
 
-// every place the value could be left: the page markup and fields, the browser's stores, the audit log, the stub's argv.
 async function leaks(page: Page, secret: string): Promise<string[]> {
   const found: string[] = [];
   const dom = await page.evaluate(() => ({
@@ -98,15 +93,13 @@ test("J5. a saved secret is set in the store and its value is nowhere else", asy
   expect(readFileSync(store(), "utf8")).toContain(`${NAME}=${secret}`);
   expect(statSync(store()).mode & 0o777).toBe(0o600);
   expect(await leaks(page, secret)).toEqual([]);
-  // a fresh load (the token rides the URL fragment, so a plain reload would lose it) reads presence from the server and still holds no value
-  await page.goto("about:blank"); // a hash-only goto from the loaded page is a same-document move that skips the landing
+  await page.goto("about:blank");
   await page.goto(`${h.url}&page=setup`);
   await page.locator("#h-configure").waitFor();
   await expect(row.locator(".st")).toHaveText("set");
   expect(await leaks(page, secret)).toEqual([]);
 });
 
-// the control for the scan above: a value left in any place the scan looks must be named.
 test("J5. the leak scan names every place a value is left", async ({ page }) => {
   await open(page);
   await page.locator(`input[data-secret="${NAME}"]`).waitFor();
@@ -122,7 +115,6 @@ test("J5. the leak scan names every place a value is left", async ({ page }) => 
   expect((await leaks(page, secret)).sort()).toEqual(["a field", "argv", "audit log", "cookie", "localStorage", "markup", "sessionStorage"]);
 });
 
-// the field is emptied before the request is sent, so a slow or stalled request never leaves the value in the page.
 test("J5. the field is empty while the save is still in flight", async ({ page }) => {
   await open(page);
   const secret = canary();
@@ -138,7 +130,6 @@ test("J5. the field is empty while the save is still in flight", async ({ page }
   await expect(row.locator(".st")).toHaveText("set");
 });
 
-// the remove button sits inside the save form: it must remove and nothing else, even with text typed in the field.
 test("J5. remove with text in the field removes and does not save", async ({ page }) => {
   await open(page);
   const row = page.locator(".srow", { has: page.locator(`input[data-secret="${NAME}"]`) });
@@ -149,7 +140,7 @@ test("J5. remove with text in the field removes and does not save", async ({ pag
   await row.locator('button[data-act="setup-remove"]').click();
   await expect(row).toContainText("removed");
   await expect(row.locator(".st")).toHaveText("not set");
-  await expect(row.locator("input")).toHaveValue(""); // the typed text does not survive the repaint
+  await expect(row.locator("input")).toHaveValue("");
   expect(readFileSync(store(), "utf8")).not.toContain(NAME);
 });
 
@@ -181,7 +172,6 @@ test("J5. remove drops the secret and the row reads not set", async ({ page }) =
 
 const loginFile = (): string => join(h.home, ".himmel", "state", "ui-login");
 
-// the fields are emptied before the request is sent, and the password is in no place the scan looks, during or after.
 test("J5. a created login empties the password fields and leaves the password nowhere", async ({ page }) => {
   await open(page);
   const pw = `pw-${randomBytes(12).toString("hex")}`;
@@ -240,7 +230,6 @@ test("J7. a commit-rules change shows its dry-run first and only confirm runs it
 test("J7. cancel runs nothing, and ticket-ID required is off-limits while the tracker is none", async ({ page }) => {
   await open(page, "TRACKER=none\n", "tracker");
   await expect(page.locator('button[data-target="ticket-id-required"]').first()).toBeDisabled();
-  // the rule reads off while the tracker is none, so "off" is the pressed choice
   await expect(page.locator('button[data-target="ticket-id-required"][data-value="off"]')).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator('button[data-target="ticket-id-required"][data-value="on"]')).toHaveAttribute("aria-pressed", "false");
   await page.locator('button[data-act="plan"][data-target="tracker"][data-value="jira"]').click();
@@ -251,7 +240,7 @@ test("J7. cancel runs nothing, and ticket-ID required is off-limits while the tr
 
 test("J8. a handover-root change shows its dry-run first and only confirm runs it", async ({ page }) => {
   await open(page, undefined, "scope");
-  await page.locator('details[data-cat="folders"] > summary').click(); // the scope tile folds into categories; only the first is open
+  await page.locator('details[data-cat="folders"] > summary').click();
   await page.locator('input[data-path="handover-root"]').fill("/srv/state/handovers");
   await page.locator('[data-path-form][data-target="handover-root"] button[type="submit"]').click();
   const plan = page.locator("#main .plan");
@@ -264,7 +253,7 @@ test("J8. a handover-root change shows its dry-run first and only confirm runs i
 
 test("J8. a refused path shows the reason and runs nothing", async ({ page }) => {
   await open(page, undefined, "scope");
-  await page.locator('details[data-cat="folders"] > summary').click(); // the scope tile folds into categories; only the first is open
+  await page.locator('details[data-cat="folders"] > summary').click();
   await page.locator('input[data-path="luna-vault"]').fill("../vault");
   await page.locator('[data-path-form][data-target="luna-vault"] button[type="submit"]').click();
   await expect(page.locator("#main .plan")).toContainText("absolute path");

@@ -48,7 +48,6 @@
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-# handover_root reads only the live env; feed it the .env HANDOVER_DIR first.
 # shellcheck disable=SC1091
 if . "$SCRIPT_DIR/../lib/load-dotenv.sh" 2>/dev/null; then load_dotenv HANDOVER_DIR 2>/dev/null || true; fi
 # shellcheck source=../lib/handover-path.sh
@@ -61,15 +60,10 @@ usage() {
     awk 'NR==1{next} /^#/{sub(/^# ?/,""); print; next} {exit}' "$0"
 }
 
-# Extract a TICKET-like token from a branch name, upper-cased.
 _ticket_from_branch() {
     printf '%s' "$1" | grep -Eio '[a-z]+-[0-9]+' | head -n1 | tr '[:lower:]' '[:upper:]'
 }
 
-# A ticket key must be <PROJECT>-<N> — it is interpolated into the breadcrumb
-# FILENAME and into the jira lookup, so reject anything else up front (empty,
-# path separators, '..', shell metacharacters) to close path-traversal /
-# empty-filename / injection vectors.
 _valid_ticket() {
     printf '%s' "$1" | grep -Eq '^[A-Za-z][A-Za-z0-9_]*-[0-9]+$'
 }
@@ -77,11 +71,9 @@ _valid_ticket() {
 [ $# -ge 1 ] || { usage >&2; exit 1; }
 SUBCMD="$1"; shift
 
-# --- write ----------------------------------------------------------------
-
 cmd_write() {
     local ticket="" branch="" base_sha="" head_sha="" next_step="" out="" cwd="."
-    local completed=""   # newline-separated
+    local completed=""
     while [ $# -gt 0 ]; do
         case "$1" in
             --ticket)    [ -n "${2:-}" ] || die "--ticket requires a value"; ticket="$2"; shift 2 ;;
@@ -99,7 +91,6 @@ cmd_write() {
     [ -n "$ticket" ] || die "write: --ticket is required"
     _valid_ticket "$ticket" || die "write: invalid --ticket '$ticket' (want <PROJECT>-<N>, e.g. PROJ-123)"
 
-    # Auto-detect git facts when not supplied.
     if git -C "$cwd" rev-parse --git-dir >/dev/null 2>&1; then
         [ -n "$branch" ]   || branch="$(git -C "$cwd" rev-parse --abbrev-ref HEAD 2>/dev/null)"
         [ -n "$head_sha" ] || head_sha="$(git -C "$cwd" rev-parse HEAD 2>/dev/null)"
@@ -111,22 +102,16 @@ cmd_write() {
         fi
     fi
 
-    # Resolve output path (write op → _ensure so Mode A inline dir is created).
     if [ -z "$out" ]; then
         local root
         root="$(handover_root_ensure)" || { echo "breadcrumb write: handover root unresolvable — pass --out" >&2; exit 2; }
         out="$root/breadcrumbs/$ticket.json"
     fi
-    # A test on the station never writes a real breadcrumb; any other guard failure writes.
     local guard_rc=0
     bash "$SCRIPT_DIR/../lib/test-run-guard" check breadcrumb "$out" || guard_rc=$?
     [ "$guard_rc" != 77 ] || exit 77
     mkdir -p "$(dirname "$out")"
 
-    # Build JSON via node (safe escaping + array for completed). Write
-    # ATOMICALLY: serialize to a temp file, round-trip-verify it parses, then
-    # rename into place — so a crash/disk-full mid-write never leaves a partial
-    # breadcrumb (which resolve could misread) and never clobbers a prior good one.
     local tmp="$out.tmp.$$"
     TICKET="$ticket" BRANCH="$branch" BASE="$base_sha" HEAD_="$head_sha" \
     NEXT="$next_step" COMPLETED="$completed" TS="$(date -u +%Y-%m-%dT%H:%M:%SZ)" OUT="$tmp" node -e '
@@ -143,8 +128,6 @@ cmd_write() {
     echo "breadcrumb write: $out (ticket=$ticket head=${head_sha:0:12})"
 }
 
-# --- resolve --------------------------------------------------------------
-
 cmd_resolve() {
     local ticket="" cwd="." bc_path="" jira_cmd="" no_jira=0 jira_set=0
     while [ $# -gt 0 ]; do
@@ -159,33 +142,26 @@ cmd_resolve() {
         esac
     done
 
-    # Current git state (best-effort — resolve still works outside a repo).
     local cur_branch="" cur_head=""
     if git -C "$cwd" rev-parse --git-dir >/dev/null 2>&1; then
         cur_branch="$(git -C "$cwd" rev-parse --abbrev-ref HEAD 2>/dev/null)"
         cur_head="$(git -C "$cwd" rev-parse HEAD 2>/dev/null)"
     fi
 
-    # Derive ticket from the current branch if not given.
     [ -n "$ticket" ] || ticket="$(_ticket_from_branch "$cur_branch")"
     [ -n "$ticket" ] || die "resolve: no --ticket and none derivable from branch '$cur_branch'"
     _valid_ticket "$ticket" || die "resolve: invalid ticket '$ticket' (want <PROJECT>-<N>)"
 
-    # Locate the breadcrumb.
     if [ -z "$bc_path" ]; then
         local root
         if root="$(handover_root)"; then
             bc_path="$root/breadcrumbs/$ticket.json"
         else
-            # Root unresolvable for READ is not fatal here — treat as missing
-            # breadcrumb and degrade (the whole point is to never hard-stop a
-            # resume). Note it so the operator knows enrichment is partial.
             echo "breadcrumb resolve: handover root unresolvable — treating breadcrumb as missing" >&2
             bc_path=""
         fi
     fi
 
-    # Read + parse the breadcrumb (if present).
     local have_bc=0 bc_branch="" bc_head="" bc_base="" bc_next="" bc_completed="" bc_ts=""
     if [ -n "$bc_path" ] && [ -f "$bc_path" ]; then
         local parsed
@@ -201,11 +177,6 @@ cmd_resolve() {
           }catch(err){ console.error("breadcrumb resolve: corrupt breadcrumb "+e.BC+": "+err.message); process.exit(1); }
         ')" && have_bc=1 || have_bc=0
         if [ "$have_bc" -eq 1 ]; then
-            # Split on SOH by parameter expansion, not `IFS=$'\001'; set -- $parsed`:
-            # bash 3.2 (macOS /bin/bash) never splits on \001 -- CTLESC is its
-            # internal quote byte -- so every field landed in $1.
-            # Expansion also never globs, so a field (e.g. next_step) containing
-            # * or ? cannot be expanded against the cwd.
             local _bc_sep=$'\001' _bc_rest="$parsed"
             bc_branch="${_bc_rest%%"$_bc_sep"*}"; _bc_rest="${_bc_rest#*"$_bc_sep"}"
             bc_head="${_bc_rest%%"$_bc_sep"*}"; _bc_rest="${_bc_rest#*"$_bc_sep"}"
@@ -215,11 +186,6 @@ cmd_resolve() {
         fi
     fi
 
-    # Classify: FRESH is a POSITIVE, VERIFIED assertion (both SHAs present AND
-    # equal AND branch consistent) — NOT a fall-through. Anything we cannot
-    # positively verify DEGRADES with a specific reason, so an empty current HEAD
-    # (resolve outside a git repo / git failure) or a breadcrumb missing head_sha
-    # is flagged, never silently blessed as "deterministic resume".
     local status reason
     if [ "$have_bc" -ne 1 ]; then
         status="DEGRADED"
@@ -236,22 +202,16 @@ cmd_resolve() {
         status="FRESH"; reason="breadcrumb head matches current HEAD"
     fi
 
-    # Git cross-reference: commits naming the ticket (recent, across refs).
-    # Case-sensitive fixed-string match: ticket keys are upper-cased and commit
-    # refs use the same case — so -F alone, never -iF.
     local git_hits=""
     if [ -n "$cur_head" ]; then
         git_hits="$(git -C "$cwd" log --oneline -n 30 --all 2>/dev/null | grep -F -- "$ticket" | head -n 8 || true)"
     fi
 
-    # Jira enrichment (optional, fail-soft). Default to the repo's jira CLI when
-    # present; honour --jira-cmd / --no-jira.
     local jira_line=""
     if [ "$no_jira" -eq 1 ]; then
         jira_line="(skipped — --no-jira)"
     else
         if [ "$jira_set" -ne 1 ]; then
-            # Primary checkout's dist via the git common dir (same idiom as chief-kit/worker-jira-status.sh); script-relative outside git.
             local jira_js common
             if common="$(git -C "$SCRIPT_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"; then
                 jira_js="$(dirname "$common")/scripts/jira/dist/index.js"
@@ -263,10 +223,6 @@ cmd_resolve() {
             fi
         fi
         if [ -n "$jira_cmd" ]; then
-            # eval is needed because jira_cmd is a shell command string (e.g.
-            # `node "/path/index.js"`). The injection surface is bounded: $ticket
-            # is validated to ^[A-Za-z][A-Za-z0-9_]*-[0-9]+$ above (no metachars),
-            # and jira_cmd is operator-supplied (their own CLI), not attacker input.
             local jout
             if jout="$(eval "$jira_cmd get $ticket" 2>/dev/null)" && [ -n "$jout" ]; then
                 jira_line="$(printf '%s\n' "$jout" | head -n1)"
@@ -278,7 +234,6 @@ cmd_resolve() {
         fi
     fi
 
-    # Report ---------------------------------------------------------------
     printf '== resume resolver: %s ==\n' "$ticket"
     printf 'STATUS: %s — %s\n' "$status" "$reason"
     printf 'current: branch=%s HEAD=%s\n' "${cur_branch:-<none>}" "${cur_head:0:12}"
@@ -291,7 +246,6 @@ cmd_resolve() {
         exit 0
     fi
 
-    # Degraded: reconstruct candidate intent and FLAG it.
     printf '\n-- candidate intent (RECONSTRUCTED — do not trust blindly) --\n'
     if [ "$have_bc" -eq 1 ]; then
         printf 'stale breadcrumb recorded NEXT STEP: %s\n' "${bc_next:-<none>}"

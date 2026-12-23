@@ -31,7 +31,6 @@ type GrafanaAlert = {
 };
 type Runner = (args: string[]) => void;
 
-// argv-only, but the worker name still lands in a log filename/sentinel: keep it to a safe charset.
 const safeName = (s: unknown): string => String(s ?? "").replace(/[^A-Za-z0-9_.-]/g, "_").slice(0, 64) || "unknown";
 const safeText = (s: unknown): string =>
   // eslint-disable-next-line no-control-regex
@@ -95,14 +94,13 @@ export function createHandler(opts: { token: string; run: Runner; now?: () => nu
         const prev = seen.get(key);
         if (prev !== undefined && t - prev < DEDUPE_MS) continue;
         if (++windowCalls > MAX_CALLS_PER_MINUTE) return new Response("rate limited", { status: 429 });
-        opts.run(call); // a throw skips the dedupe record, so Grafana's retry runs it again
-        // an opposite-state call for the same worker ends the old dedupe run
+        opts.run(call);
         const other = `${call[0] === "clear" ? "fail" : "clear"}\u0000${call[1]}`;
         for (const k of [...seen.keys()]) if (k === other || k.startsWith(`${other}\u0000`)) seen.delete(k);
         seen.set(key, t);
       }
     } catch {
-      return new Response("sink failed", { status: 500 }); // Grafana retries a non-2xx
+      return new Response("sink failed", { status: 500 });
     }
     return new Response("", { status: 200 });
   };

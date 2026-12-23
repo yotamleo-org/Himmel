@@ -2,31 +2,6 @@
 // launch-guard-p.mjs - layer P of launch-guard-check.sh: does a himmel project
 // settings file carry the full guard hook chain?
 //
-// Usage: node launch-guard-p.mjs <anchor> <settings-file> [added-hook.sh ...]
-//
-// Imports rewriteSettingsText from the ANCHOR's trusted wire-hook-bash.mjs
-// (never the candidate tree's), reads <settings-file> as data, and passes only
-// when it parses and nothing would be rewritten (changed === 0). No lock, no write.
-//
-// added-hook.sh: scripts/hooks/ names the folder's own branch adds (the caller
-// proves each is in the branch diff and executable in the folder); a name the
-// anchor's EXPECTED_SCRIPT_ORDER owns is never one. Their wiring
-// is taken out of a copy of the settings before the anchor judges it: a hook entry
-// naming only added scripts is dropped, and an added member is cut from a --chain
-// member list. A kept entry naming an added script anywhere else refuses.
-// Anything else in the file is judged as written.
-//
-// Adopted mode: node launch-guard-p.mjs <anchor> <settings-file> --adopted <dir>
-// judges a folder that adopt.sh gave the chain at project scope, in this order:
-// <dir> is in the station list of given projects (os.homedir(), never an
-// inherited HIMMELCTL_CACHE_DIR); every settings layer reads and none turns
-// hooks off; each chain entry of <settings-file> is byte-equal to the anchor's
-// composer output (scripts/lib/wire-pretooluse-hooks.sh); each hook's matchers
-// cover every tool it guards; each hook script is in <dir>; and the local file
-// beside <settings-file> carries the anchor guard trio (the anchor's wrapper and
-// scripts, with a bash and node that are executable).
-//
-// Exit codes: 0 chain complete | 1 incomplete or unreadable (one line on stderr)
 import { execFileSync } from 'node:child_process';
 import { accessSync, constants, readFileSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';

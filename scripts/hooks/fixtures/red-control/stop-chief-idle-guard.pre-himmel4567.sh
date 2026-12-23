@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# stop-console-idle-guard.sh — Stop hook (HIMMEL-3144).
+# stop-console-idle-guard.sh — Stop hook.
 #
 # WHY: console F ended its turn with an empty fleet, a 9-item held queue and
 # `PROCEED` from the bank, and stayed dead for 58 minutes — Stop was
@@ -12,7 +12,7 @@
 # its shift RELEASES its queue-lock (wrap) or hands off via `/console next`
 # before ending its turn; holding the lock at Stop time, on a turn that is
 # not the guard's own re-entry, IS the D1 failure mode — but ONLY when the
-# fleet is empty (HIMMEL-3148). With one or more leg locks held, the legs
+# fleet is empty. With one or more leg locks held, the legs
 # ARE the wake path: a leg's own SendMessage back to the console starts a
 # new turn, structurally, with nothing to probe for. So this hook blocks
 # exactly the zero-leg case and no other — not because it verified a wake
@@ -29,7 +29,7 @@
 # console does with its queue").
 #
 # ROUTING — sibling entry, NOT enqueued through stop-queue.mjs. stop-queue
-# exists to make detached, end-of-session work non-blocking (HIMMEL-2004):
+# exists to make detached, end-of-session work non-blocking:
 # every job it runs is deliberately async, and the hook that enqueues it
 # returns in milliseconds having already decided ALLOW (see its own header
 # comment: "EXIT CODE IS THE FALLBACK SIGNAL... never 2"). This hook's whole
@@ -38,7 +38,7 @@
 # is wired as its own Stop entry next to (not through) stop-queue.mjs.
 #
 # CONSOLE DETECTION — best-effort, via queue-lock.sh's persisted-token
-# mechanism (HIMMEL-2813): the console's queue-lock is acquired by
+# mechanism: the console's queue-lock is acquired by
 # chief.sh, a launcher script that exits before the actual `claude`
 # process starts, so the lock's owner.json never carries this session's id
 # and there is no other artifact tying "this session" to "that lock" a Stop
@@ -174,7 +174,7 @@ done
 
 # --- confirmed: console session, first stop this turn, lock still held ----
 # Gather the state a useful reason names. Any failure here allows the stop
-# outright rather than blocking with an empty/generic reason (HIMMEL-3144:
+# outright rather than blocking with an empty/generic reason (ACME-3144:
 # "a reason that only says do not idle is not acceptable").
 bank_err_file="$(mktemp "${TMPDIR:-/tmp}/stop-console-idle-guard-bank.XXXXXX" 2>/dev/null)" || exit 0
 bank_token="$(_bounded env CADENCE_USAGE_WORKER=stop-console-idle-guard bash "$USAGE_PREFLIGHT_SH" 2>"$bank_err_file")" # old-term-ok
@@ -212,18 +212,18 @@ $sweep_out
 SWEEP
 [ -n "$leg_names" ] || leg_names="none"
 
-# HIMMEL-3148: one or more held leg locks IS the wake path -- a leg's own
+# ACME-3148: one or more held leg locks IS the wake path -- a leg's own
 # SendMessage back to this console starts a new turn, structurally, so the
 # stop is not terminal. Only the zero-leg case (D1 verbatim: console F sat
 # 58 minutes dead with an empty fleet) has nothing to wake it, and blocks.
-# Deliberately not gated on status/age (console ruling, HIMMEL-3148):
+# Deliberately not gated on status/age (console ruling, ACME-3148):
 # IDLE-HELD? is heartbeat age, not death -- a leg parked on an external
 # event is correctly silent, not correctly forgotten.
 [ "$leg_count" -eq 0 ] || exit 0
 
 console_doc_name="${console_doc##*/}"
 
-reason="Console stop guard (HIMMEL-3144): this session still holds the queue-lock on $console_doc_name — ending the turn now would leave it structurally dead (no Stop hook, no monitor event, starts a new one). Before stopping: dispatch the next queued item, verify a READY PR, or run \`/console next --arm\` to hand off. State read at this stop — $bank_fleet_line; bank: $bank_token; leg locks held ($leg_count): $leg_names."
+reason="Console stop guard: this session still holds the queue-lock on $console_doc_name — ending the turn now would leave it structurally dead (no Stop hook, no monitor event, starts a new one). Before stopping: dispatch the next queued item, verify a READY PR, or run \`/console next --arm\` to hand off. State read at this stop — $bank_fleet_line; bank: $bank_token; leg locks held ($leg_count): $leg_names."
 
 _hp_json_escape "$reason"
 printf '{"decision":"block","reason":"%s"}\n' "$_HP_ESC"

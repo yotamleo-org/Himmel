@@ -2,43 +2,6 @@
 # scripts/upstreams/protect-forks.sh — protect the default and himmel branch of
 # every live fork we own.
 #
-# Usage: protect-forks.sh [--apply] [--only <owner/repo>]
-#   --only limits the run to one registered fork (apply one fork first, then the rest).
-#
-# Default mode is a DRY-RUN: it reads (GET only) each fork's repo settings and
-# rulesets, then prints per fork the exact write calls it would make
-# (`CALL <METHOD> <endpoint> <json>`) and the read-back it would run
-# (`READBACK GET <endpoint>`). It never writes.
-#
-# --apply performs those calls, then re-reads and verifies. It refuses (rc 3,
-# before any gh call) unless HIMMEL_FORK_PROTECT_RULING is set to the chief's
-# ruling reference (8+ characters of [A-Za-z0-9._:-]; the chief names it when it
-# rules on applying the plan). Nobody else sets it.
-#
-# What it applies, per live fork, one repository ruleset `himmel-fork-protect`:
-#   - target: the fork's default branch, the registry's himmel_branch and, when the
-#     row has one, its pin_branch
-#   - rules: deletion, non_fast_forward, pull_request (0 required approvals,
-#     review threads resolved, squash only)
-#   - bypass: the repository admin role, mode always. The actor is the operator
-#     account (yotamleo, the only org admin), which runs resync-fork.sh --sync
-#     (`git push --force-with-lease` to the himmel branch, `gh repo sync` of the
-#     default branch) and merge-fork-pr.sh. Approvals stay at 0 because
-#     go_fork_ready needs mergeStateStatus CLEAN and the one account cannot
-#     approve its own PR; the chief GO and the trust judge are the review.
-# plus the repository setting pull_request_creation_policy=collaborators_only.
-#
-# Idempotent: a fork whose ruleset already carries the wanted rules and whose
-# policy is already collaborators_only gets no CALL lines. Skipped: archived
-# forks (GitHub already makes them read-only) and any registry row that is not
-# a fork (himmel-voice). An org fork with no registry row is named UNREGISTERED.
-#
-# Seams: GH (gh binary), PROTECT_FORKS_ADAPTERS (registry path),
-# PROTECT_FORKS_ORG (default yotamleo-org).
-#
-# Exit codes: 0 done | 1 a read, write or verification failed, the org fork list
-# could not be read, or --only named no registry row | 2 usage, jq missing, or the
-# registry unreadable, empty or not an array | 3 --apply refused (before any gh call)
 set -uo pipefail
 
 SELF_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -74,7 +37,6 @@ command -v jq >/dev/null 2>&1 || { echo "protect-forks: jq is required" >&2; exi
 rc=0
 POLICY_PAYLOAD='{"pull_request_creation_policy":"collaborators_only"}'
 
-# ruleset_payload <default-branch> <himmel-branch> [<pin-branch>]
 ruleset_payload() {
   jq -cn --arg name "$RULESET_NAME" --arg d "$1" --arg h "$2" --arg p "${3:-}" '
     ([$d, $h, $p] | map(select(. != "")) | reduce .[] as $b ([]; if index($b) then . else . + [$b] end) | map("refs/heads/" + .)) as $refs
@@ -88,12 +50,10 @@ ruleset_payload() {
                   required_review_thread_resolution: true, allowed_merge_methods: ["squash"]}}]}'
 }
 
-# write <METHOD> <endpoint> <json>: the one place a write is made
 write() {
   printf '%s' "$3" | "$GH" api -X "$1" "$2" --input - >/dev/null
 }
 
-# state <nwo> <payload>: sets RS_ID ("" when absent), RS_SAME (1 when the live ruleset carries the payload), POLICY_SAME
 state() {
   local nwo="$1" payload="$2" list detail repo
   RS_ID=""; RS_SAME=0; POLICY_SAME=0
@@ -101,8 +61,6 @@ state() {
   RS_ID=$(printf '%s' "$list" | jq -r --arg n "$RULESET_NAME" '[.[] | select(.name == $n) | .id][0] // empty') || return 1
   if [ -n "$RS_ID" ]; then
     detail=$("$GH" api "repos/$nwo/rulesets/$RS_ID") || return 1
-    # structural compare (jq contains() matches strings by substring): the same refs, bypass actors and
-    # rule types, and every pull_request parameter we set carries our value (GitHub adds its own defaults)
     if printf '%s' "$detail" | jq -e --argjson w "$payload" '
          def norm: {enforcement, target,
                     include: (.conditions.ref_name.include | sort),

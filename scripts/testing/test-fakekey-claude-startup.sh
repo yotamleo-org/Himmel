@@ -32,7 +32,6 @@ failures=0
 pass() { printf '  PASS  %s\n' "$1"; }
 fail() { printf '  FAIL  %s\n' "$1"; failures=$((failures + 1)); }
 skip() { printf '  SKIP  %s\n' "$1"; }
-# grepq <file> <ERE> — no pipeline (pipefail trap).
 grepq() { grep -qE -- "$2" "$1" 2>/dev/null; }
 
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/fakekey-startup.XXXXXX") || exit 1
@@ -45,7 +44,6 @@ if ! fakekey_sandbox_available; then
 fi
 echo "claude: $(claude --version 2>&1 | head -1)"
 
-# mcp_config <file> <mode> <name>... — every named server is the fake fixture.
 mcp_config() {
   local file="$1" mode="$2" name sep='' ; shift 2
   printf '{"mcpServers":{' >"$file"
@@ -57,7 +55,6 @@ mcp_config() {
   printf '}}\n' >>"$file"
 }
 
-# assert_mcp_connected <debuglog> <name>... — each server connected AND has tools.
 assert_mcp_connected() {
   local log="$1" name; shift
   for name in "$@"; do
@@ -98,9 +95,6 @@ if [ -s "$WORK/rel-out/rc" ] && [ -n "$(fakekey_debuglog "$WORK/rel-out")" ]; th
 
 echo "== startup run (worker-impl config, fixture plugin, scrubbed env) =="
 MARK="$WORK/marker"; mkdir -p "$MARK"
-# The plugin's hooks.json is staged from a .tmpl at run time: a tracked hooks.json
-# registering a SessionStart hook trips the ws5 T13(a) always-on lint, and this one
-# is a test subject, not shipped surface.
 PLUGIN="$WORK/startup-plugin"; mkdir -p "$PLUGIN/hooks"
 cp "$HERE/fixtures/startup-plugin/hooks/hooks.json.tmpl" "$PLUGIN/hooks/hooks.json"
 LEAK_CANARY="canary-$$-must-not-leak"
@@ -117,7 +111,6 @@ if [ -n "$LOG" ] && assert_mcp_connected "$LOG" $SERVERS; then pass "S1 [$SERVER
 
 echo "== S2 plugin + hook =="
 if [ -f "$MARK/session-start-hook-ran" ]; then pass "S2 fixture plugin SessionStart hook ran (marker on disk)"; else fail "S2 hook marker absent"; fi
-# Literal compares (-F): $HOME may hold regex metacharacters; rc 1 = no match, rc 2 = grep error.
 grep -qF -- "$LEAK_CANARY" "$MARK/hook-env.txt" 2>/dev/null; canary_rc=$?
 grep -qxF -- "HOME=$HOME" "$MARK/hook-env.txt" 2>/dev/null; home_rc=$?
 if [ -f "$MARK/hook-env.txt" ] && [ "$canary_rc" = 1 ] && [ "$home_rc" = 1 ]; then

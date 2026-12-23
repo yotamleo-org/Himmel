@@ -7,7 +7,7 @@ Lean-invoke — run after a CodeRabbit learnings export lands in Downloads, or
 when `/pr-check` step 2.8 keeps printing `known-findings: round-1 hits = N` with
 N > 0. The export is a manual download, so the refresh itself has no cadence;
 the weekly cadence is `bash scripts/cr/standards-cadence.sh --since 7d` (see
-`/cr-tune` step 5), whose proposals file you read BEFORE this refresh so a lesson
+`/cr-tune` step 5), whose proposals file you read before this refresh so a lesson
 already learned is not paid for again. Approval split: `.coderabbit.yaml` and
 `critics.json` changes are operator-approved; catalog, lint and standard-line
 changes go through a chief GO with an opus judge.
@@ -16,11 +16,11 @@ changes go through a chief GO with an opus judge.
    ```bash
    bash scripts/cr/known-findings.sh --refresh --learnings "<path-to-export>.csv"
    ```
-   (`--refresh` alone re-mines only the ledger.) This rewrites ONLY each class's
+   (`--refresh` alone re-mines only the ledger.) This rewrites only each class's
    `evidence` block, `refreshed_at`, and (with `--learnings`) the top-level
    `learnings_export` summary; titles, globs, detectors and canonical
    texts are hand-curated and untouched.
-2. Build ONE checklist from the feed lines it printed (field meanings:
+2. Build one checklist from the feed lines it printed (field meanings:
    [`docs/internals/known-findings.md`](../../docs/internals/known-findings.md)),
    one item per line, in this order:
    - `STALE` — the CodeRabbit learning must be deleted in the CodeRabbit UI.
@@ -35,7 +35,13 @@ changes go through a chief GO with an opus judge.
    — pick `kind` (fix / rebuttal / checklist), a deterministic `detector` where
    one exists, and a `learning_match` regex so the next refresh attributes it. A
    learning that merely restates a rule a shell-lint check or `.coderabbit.yaml`
-   instruction already enforces is NOT a new class — note the coverage instead.
+   instruction already enforces is not a new class — note the coverage instead.
+   For an existing class raised again by CodeRabbit, verify that this instance
+   is a real defect, not a known rebuttal or an unverified learning. Read
+   `marketplace/plugins/pstack/skills/correct/SKILL.md` for that class and route
+   its structural correction into the existing restructure ticket or cadence
+   proposal. Keep the entry until the implementation PR proves the check on
+   historical evidence and a correct control.
 4. Do not finish while any `STALE` row is undeleted. Record each row's decision
    (deleted / kept with reason / new class id) in the worker doc, not in the CSV or
    the JSON. Deleting in the CodeRabbit UI does not change the CSV you already

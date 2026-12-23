@@ -1,54 +1,22 @@
 #!/usr/bin/env bash
 # selector: tree-scan
-# test-docs-dropped-terms.sh — user docs name only the models, platforms and
-# lanes true today.
-#
-# Scope: every user page (docs/ outside docs/internals/, site/, README.md) and
-# each docs/internals/ page a user page names. Release notes and the rename
-# table are history and exempt. A page fails when a line names a dropped
-# platform (Windows, WSL, PowerShell, Git Bash, MSYS, schtasks), the dropped
-# GLM or kimi lane, or a model that is no longer current.
-#
-# The model check has a wider scope: also every docs/internals/ page, every
-# CLAUDE.md, and the skill and agent files under marketplace/. "Current" is
-# not listed here: scripts/lib/current-models.sh reads it from the lane,
-# critic and price registries, so a re-pin makes the old id fail with no edit
-# to this file.
-#
-#   PENDING  pages held for a later sweep; the list only shrinks. A pending
-#            page that is now clean fails too, so its entry is removed in the
-#            PR that cleans it.
-#   ALLOW    file<TAB>line: the whole of one line a page keeps on purpose (a
-#            dated measurement, a guard that still parses the spelling, a
-#            sentence saying the platform or lane is dropped). An entry no
-#            line carries any more fails, so an edited kept line is reviewed
-#            again.
-#
-# Lowercase wsl, powershell and git-bash are matched; lowercase "windows" is
-# not, since pages use it for time and terminal windows.
-#
+# test-docs-dropped-terms.sh — user docs name only the models, platforms and lanes true today.
 # Platform guard: bash 3.2+, git, grep, awk.
-# Usage: bash scripts/docs/test-docs-dropped-terms.sh
 set -u
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
-# $LOCALAPPDATA in the pattern is literal page text.
 # shellcheck disable=SC2016
 PATTERN='Windows|\b(WSL|wsl)2?\b|PowerShell|powershell|\bpwsh\b|\.ps1\b|[Gg]it[- ]?[Bb]ash|\b(MSYS|msys)|%LOCALAPPDATA%|\$LOCALAPPDATA|schtasks|winget|cygwin|\b(GLM|glm|Z\.ai|zai-glm|kimi|Kimi|moonshot)\b|ox-alpha'
 
 PENDING='
 '
 
-# The backticks and dollars below are literal page text.
 # shellcheck disable=SC2016
-# read -d '' not $(cat <<EOF): bash 3.2 (macOS) scans a heredoc inside $( ) for
-# balanced backticks and parens and dies on this page text.
 IFS= read -r -d '' ALLOW <<'EOF' || true
 README.md	himmel runs on Linux and macOS. Windows (Git Bash or WSL) is not supported.
-docs/daily-loop.md	arch mac darwin wsl posix gitbash git-bash powershell pwsh`.
-docs/evals/README.md	| `codex:gpt-5.6-sol` | 2026-09-04 to 2026-09-05 | **84.1%** | 76.2 to 89.7 | 74.2 to 91.7 | as of 2026-11-11, n = 113 ruled findings over 23 PRs |
-docs/evals/README.md	| `codex:gpt-6-astra` | 2026-09-05 to 2026-09-23 | **89.3%** | 87.4 to 90.9 | 86.1 to 92.0 | as of 2026-11-11, n = 1,231 ruled findings over 285 PRs |
-docs/evals/README.md	| `codex:gpt-6-sol` | 2026-09-23 to 2026-09-29 | **70.7%** | 67.0 to 74.1 | 64.8 to 76.2 | as of 2026-11-11, n = 627 ruled findings over 149 PRs |
+docs/evals/README.md	| `codex:gpt-5.6-sol` | 2026-09-04 to 2026-09-05 | **84.1%** | 76.2 to 89.7 | 74.2 to 91.7 | as of 2026-12-06, n = 113 ruled findings over 23 PRs |
+docs/evals/README.md	| `codex:gpt-6-astra` | 2026-09-05 to 2026-09-23 | **89.3%** | 87.4 to 90.9 | 86.1 to 92.0 | as of 2026-12-06, n = 1,231 ruled findings over 285 PRs |
+docs/evals/README.md	| `codex:gpt-6-sol` | 2026-09-23 to 2026-09-29 | **70.7%** | 67.0 to 74.1 | 64.8 to 76.2 | as of 2026-12-06, n = 627 ruled findings over 149 PRs |
 docs/evals/review-panel.md	model re-pin of the same slug show up as a new critic (`codex:gpt-6-sol`,
 docs/evals/review-panel.md	| `codex:gpt-5.6-sol` | 231 | 27 | 95 | 18 | 35 | 83 | 84.1% | 74.2–91.7 |
 docs/evals/review-panel.md	| `codex:gpt-6-astra` | 2,435 | 362 | 1,099 | 132 | 697 | 507 | 89.3% | 86.1–92.0 |
@@ -58,11 +26,6 @@ docs/evals/review-panel.md	→ gpt-6-sol on 2026-09-23 (#1155), → gpt-6.1-sol 
 docs/evals/review-panel.md	| | gpt-6-sol (09-23 → 09-29) | gpt-6.1-sol (09-29 → 10-06) |
 docs/evals/review-panel.md	by 12 points, with intervals that do not overlap. gpt-6-sol also called one
 docs/getting-started.md	install profile lands, the Windows caveat, and the adaptation checklist for a
-docs/glossary.md	| **`HIMMEL_WORKER`** | The dispatched-lane security marker (hook integrity, the GLM write fence, the claudex spawner). A worker does not carry it, so a worker name must never start with `HIMMEL_WORKER_` unless `SESSION_` follows. |
-docs/glossary.md	| Secrets never read | `block-read-secrets` (Bash, PowerShell, Read, Grep) | — | `block-read-secrets` (Bash, Read, Grep) | — | — | — |
-docs/glossary.md	| No rogue scheduler job launches `claude` | `block-rogue-claude-schedule` (Bash, PowerShell) | — | `block-rogue-claude-schedule` (Bash) | — | — | — |
-docs/glossary.md	| No `git stash` | `block-git-stash` (Bash, PowerShell) | — | `block-git-stash` (Bash) | — | — | — |
-docs/glossary.md	| Live settings not writable | `block-edit-live-settings` (Bash, PowerShell, Edit) | — | `block-edit-live-settings` (Bash; not `apply_patch` yet) | — | — | — |
 docs/guide/installer-journey.html	<span class="d">  [ ] 2. add the vault's absolute path as a line in ~/.config/claude-glm/phi-roots</span>
 docs/guide/installer-journey.html	<span class="d">  [ ] 3. add the relevant path(s)/pattern(s) to ~/.config/claude-glm/egress-denylist</span>
 docs/guide/installer-journey.html	      term: function () { return [['d', '── PHI checklist — READ ONLY, himmelctl creates none of this ──────────────'], ['d', '  [ ] 1. drop a `.salus` marker file at the vault root (or an ancestor dir)'], ['d', '  [ ] 2. add the vault\'s absolute path as a line in ~/.config/claude-glm/phi-roots'], ['d', '  [ ] 3. add the relevant path(s)/pattern(s) to ~/.config/claude-glm/egress-denylist'], ['q', '? does this vault handle Protected Health Information (PHI)? [yes|no] (default: no)'], ['in', '> no']]; },
@@ -76,50 +39,12 @@ docs/handover/chief-sections/waiter.md	    a closing `# pool=<rows>/<slack>` lin
 docs/handover/running-a-chief.md	`[1m]` is appended to the model only for the 4.6 family (`claude-opus-4-6`,
 docs/handover/running-a-chief.md	`claude-sonnet-4-6`); Opus 4.7+, Sonnet 5+, Haiku 5.5 and Fable run 1M natively
 docs/handover/running-a-chief.md	and non-Anthropic ids (`gpt-*`, `glm-*`, anything with a `/`) never take it
-docs/handover/running-a-chief.md	  `/Windows/1 newSession`), titled with the worker's session name.
 docs/operator-conventions.md	- **Linux + macOS are Supported (Linux CI-gated per-PR, macOS on its own twice-weekly `os:macos` cadence workflow); Windows is not supported.**
 docs/operator-conventions.md	  prompting guide flags that Fable 5.1 can write denser than Fable 5
 docs/operator-conventions.md	qmd bun-install Windows hotfix (already a structural fix in
 docs/why-himmel.md	  run, with each change attesting the platform it was tested on. Windows is
 docs/internals/claude-md-detail.md	OpenAI (Codex lanes); never GLM** — a routing invariant distinct from salus PHI
 docs/internals/egress-matrix.md	ad-hoc egress decisions (ollama-only → DeepSeek override → GLM-Clippings
-docs/internals/egress-matrix.md	  de-listed (bad results). The GLM enrichment cell that replaced it
-docs/internals/egress-matrix.md	  (`luna-personal × zai-glm × enrichment`) was itself **REVERSED
-docs/internals/egress-matrix.md	  2026-08-29: now `deny`** — see the GLM de-listing below. No
-docs/internals/egress-matrix.md	- **`luna-personal × zai-glm × extraction`** was **ratified 2026-07-17**
-docs/internals/egress-matrix.md	  now `deny`** — the GLM lane was dropped (below). The
-docs/internals/egress-matrix.md	  second, additional vendor (Z.ai) that could not receive them before. What it
-docs/internals/egress-matrix.md	  A/B on an identical corpus put glm-5.2 ahead of the incumbent on every axis
-docs/internals/egress-matrix.md	  vault was paying for the weaker backend purely because the matrix had no GLM
-docs/internals/egress-matrix.md	  - `luna-personal × zai-glm × inference` stayed **deny** — extraction only,
-docs/internals/egress-matrix.md	    and it still denies by *default* (the GLM de-listing added explicit deny rows only
-docs/internals/egress-matrix.md	    (the claude-only adopter story). GLM is a per-run opt-in for an
-docs/internals/egress-matrix.md	  The sanctioned provider set for vault/handover egress is **GLM (zai-glm) +
-docs/internals/egress-matrix.md	- **Provider policy — GLM (zai-glm) de-listed (2026-08-29).**
-docs/internals/egress-matrix.md	  The GLM lane was resolved as **DROP** (Coding Plan auto-renew
-docs/internals/egress-matrix.md	  `deny` on the same pattern as the DeepSeek/Alibaba de-listing: `luna-personal × zai-glm ×
-docs/internals/egress-matrix.md	  extraction`, `luna-personal × zai-glm × enrichment`,
-docs/internals/egress-matrix.md	  `luna-clippings × zai-glm × extraction` (the narrow G2.3
-docs/internals/egress-matrix.md	  ladder exception) and `handover-state × zai-glm × inference` (the
-docs/internals/egress-matrix.md	  brief-scoped worker cell). *(At the time, Kimi (`moonshot`)
-docs/internals/egress-matrix.md	  was adopted as the replacement CN extraction lane — see the kimi/moonshot
-docs/internals/egress-matrix.md	  was: `luna-personal` and `luna-clippings` **extraction** — `moonshot`
-docs/internals/egress-matrix.md	  and `openrouter` plus `anthropic`/`local-ollama`. Kimi held
-docs/internals/egress-matrix.md	  This was a *record-integrity* fix, not an incident: nothing routed to GLM —
-docs/internals/egress-matrix.md	  no GLM lane appears in `scripts/lanes/resolve.mjs` — but a live `allow+log`
-docs/internals/egress-matrix.md	  and loses the history), **not `hard`**, and `himmel-code × zai-glm` stays
-docs/internals/egress-matrix.md	  Consumer sweep: `graphify-fence.sh` loses the `luna-clippings × zai-glm`
-docs/internals/egress-matrix.md	  keeps its `glm` provider entry but its egress gate now refuses it, exactly
-docs/internals/egress-matrix.md	- **Provider policy — kimi/moonshot retired (operator ruling
-docs/internals/egress-matrix.md	  2026-08-24/2026-09-15: there is no kimi backend).** Unlike the
-docs/internals/egress-matrix.md	  DeepSeek/Alibaba/GLM de-listings above, the `moonshot` provider entry and
-docs/internals/egress-matrix.md	  its two `allow+log` rows (`luna-personal × moonshot × extraction`,
-docs/internals/egress-matrix.md	  `luna-clippings × moonshot × extraction`) are **DELETED outright, not
-docs/internals/egress-matrix.md	  just its egress authorization, and kimi was never de-listed for bad results
-docs/internals/egress-matrix.md	  the way DeepSeek/Alibaba/GLM were, so there is no "why a vendor was ever
-docs/internals/egress-matrix.md	  permitted" history worth preserving as a live row. `moonshot` now falls
-docs/internals/egress-matrix.md	  `_map_kimi_endpoint` and its `kimi -> moonshot` mapping entirely;
-docs/internals/egress-matrix.md	  `--backend kimi` now hits the same undeclared-literal-provider fail-closed
 docs/internals/egress-matrix.md	`~/.config/claude-glm/{phi-roots,egress-denylist}` list files
 docs/internals/egress-matrix.md	(`scripts/telegram/phi-egress-guard.ts` — renamed from `glm-guard.ts` — and `scripts/hermes/assets/parity_guard.py`),
 docs/internals/egress-matrix.md	MSYS-form paths (`/c/…` → `c:/…`) for its **lexical** root comparisons (the
@@ -127,7 +52,15 @@ docs/internals/egress-matrix.md	filesystem marker walks use the original path fo
 docs/internals/egress-matrix.md	candidates and the Bash tool's always-MSYS `$PWD` match the drive-lettered
 docs/internals/egress-matrix.md	| `phi-egress-guard.ts` (renamed from `glm-guard.ts`) | same `salus`/denylist row |
 docs/internals/egress-matrix.md	  an unreadable claude-glm config dir, a base URL carrying credentials, and a
-docs/internals/egress-matrix.md	  Windows launchers are out of scope (Windows is dropped).
+docs/internals/egress-matrix.md	- **Provider policy — retired vendors (DeepSeek, Alibaba, GLM, kimi).**
+docs/internals/egress-matrix.md	  DeepSeek, Alibaba and the dropped GLM lane are de-listed for private-corpus
+docs/internals/egress-matrix.md	  `handover-state × alibaba × inference` cell) and the four GLM cells that were
+docs/internals/egress-matrix.md	  `HIMMEL_DEEPSEEK_INFERENCE_OK=1` stay conditional. GLM inference on
+docs/internals/egress-matrix.md	  The kimi backend (`moonshot`) is different: the operator retired the backend
+docs/internals/egress-matrix.md	  the GLM lane are de-listed** for vault/handover egress (explicit `deny`), and stay
+docs/internals/egress-matrix.md	  `refresh-graph-map.sh`, not by this matrix). `graphify-fence.sh` maps `glm`/`zai`
+docs/internals/egress-matrix.md	  and a Z.ai `ANTHROPIC_BASE_URL` to `zai-glm`, which the matrix denies on private
+docs/internals/egress-matrix.md	  corpora (it stays allow on `himmel-code`), and has no kimi mapping, so `--backend kimi` hits the undeclared-literal-provider
 docs/internals/enforcement.md	leftover Codex copy, which was costing a `pwsh`→`cmd`→`bash` spawn on every
 docs/internals/enforcement.md	Fires on `Bash|PowerShell|mcp__.*`. Keyed on `HIMMEL_WORKER=1`, the
 docs/internals/enforcement.md	- **Pin-dir class:** a Bash/PowerShell command whose text names
@@ -179,8 +112,6 @@ docs/internals/enforcement.md	(glued redirects, attached `-t`, PowerShell aliase
 docs/internals/enforcement.md	interpreters/PowerShell readers like `Get-Content`/`Select-String`/...) is
 docs/internals/enforcement.md	any PowerShell writer or its built-in alias, or a tool this fence has never
 docs/internals/enforcement.md	flag (node/bun/deno `-e`/`--eval`, python `-c`, bash/sh `-c`, pwsh
-docs/internals/enforcement.md	Claude subagents while the claudex/GLM entry points were available, consuming
-docs/internals/enforcement.md	instructions. Read-only agent types and the claudex/GLM/Codex lane-wrapper
 docs/internals/enforcement.md	> arm (settings-chain entries are `Bash`/`PowerShell`-only), and a `--chain`
 docs/internals/enforcement.md	  The hang armor (the Windows Store python stub was observed wedging
 docs/internals/enforcement.md	rather than an unbounded call. The GNU part is load-bearing on Windows:
@@ -194,7 +125,7 @@ docs/internals/enforcement.md	cross-platform-sensitive path (`*.sh`, `*.bash`, `
 docs/internals/enforcement.md	`pwsh`. Empty (`Platforms tested:`) and unrecognised
 docs/internals/enforcement.md	**Bash-only.** There is no PowerShell execution path for
 docs/internals/enforcement.md	(`'VAR': 1`, `VAR: '1'`) and PowerShell `$env:VAR = 1`, and only exactly `1` (not
-docs/internals/enforcement.md	| A `Bash`/`PowerShell` command matching either (i) a keyword/substring hit — `refs/remotes/`, `remotes/origin/`, `symbolic-ref`, `remote set-head`, `remote set-url`, `remote add`, `remote remove`, `remote rm`, `remote rename`, `update-ref`, `insteadOf`, `remote.origin.url` — anywhere in the (lowercased) command text, or (ii) a command-position `git [global-flags] (fetch\|push\|pull)` shape carrying an explicit refspec whose **destination** writes remote-tracking space — `refs/remotes/…`, or an `<a>/<b>` shorthand whose `<a>` is a real remote/tracking namespace in this repo — regardless of which remote is named, and including via `git -C <dir>` | A native dispatched worker session (`HIMMEL_WORKER=1`); a headed operator session never reaches `worker_lane` and is unaffected | Deny, rc=2 | `HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1` set in the **launching** shell (same bypass var as the pin-dir class — one escape hatch covers both hook-integrity fences; it is honoured only inside a linked worktree of the session's recorded repo and audited, so the primary checkout keeps both fences on) |
+docs/internals/enforcement.md	| A `Bash`/`PowerShell` command matching either (i) a keyword/substring hit — `refs/remotes/`, `remotes/origin/`, `symbolic-ref`, `remote set-head`, `remote set-url`, `remote add`, `remote remove`, `remote rm`, `remote rename`, `update-ref`, `insteadOf`, `remote.origin.url` — anywhere in the (lowercased) command text, or (ii) a command-position `git [global-flags] (fetch\|push\|pull)` shape carrying an explicit refspec whose **destination** writes remote-tracking space — `refs/remotes/…`, or an `<a>/<b>` shorthand whose `<a>` is a real remote/tracking namespace in this repo — regardless of which remote is named, and including via `git -C <dir>` | A native dispatched worker (`HIMMEL_WORKER=1`); a headed operator session never reaches `worker_lane` and is unaffected | Deny, rc=2 | `HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1` set in the **launching** shell (same bypass var as the pin-dir class — one escape hatch covers both hook-integrity fences; it is honoured only inside a linked worktree of the session's recorded repo and audited, so the primary checkout keeps both fences on) |
 docs/internals/enforcement.md	**Both fences in the file are fixed, by ONE shared joiner.** The GLM-lane
 docs/internals/enforcement.md	The GLM lane is currently **dropped**; that is recorded as a fact, and it is
 docs/internals/enforcement.md	   and the GLM-lane shape matchers (round 5).
@@ -202,16 +133,8 @@ docs/internals/harness-compat.md	> **Platform tier:** Windows is dropped and its
 docs/internals/harness-compat.md	> target bash (still bash 3.2-safe, for macOS). Windows
 docs/internals/harness-compat.md	| `codex-replay` | **unavailable**: it needs the hook-replay probe, which was Windows-only and is removed with Windows. It was the positive control that every project hook **executes** (separating "clean" from "never fired") |
 docs/internals/harness-compat.md	stubbed `claude`/`codex`/`pwsh` — it never spends a token.
-docs/internals/harness-compat.md	- **execution:** Codex source falls back to `cmd.exe /C` (Windows) / `$SHELL -lc`
-docs/internals/harness-compat.md	  (Unix) when no shell is configured, but **live on Windows (0.149.0, 2026-08-21)
-docs/internals/harness-compat.md	  every hook ran as `pwsh.exe -NoProfile -Command "<command>"`** — see the
 docs/internals/harness-compat.md	  Windows-runner subsection below for the two traps that follow. A hook entry may
 docs/internals/harness-compat.md	  carry `commandWindows` (alias `command_windows`) as a per-platform override.
-docs/internals/harness-compat.md	which fails on Windows under Codex because (1) `$CLAUDE_PROJECT_DIR` is **unset**
-docs/internals/harness-compat.md	`cmd.exe` hits the **WSL `System32\bash.exe` stub trap** (can't read `C:/`, exit
-docs/internals/harness-compat.md	**Setup options / live-verification caveats (codex-cli 0.141.0, Windows):**
-docs/internals/harness-compat.md	former WSL twin wrote them, `outcome` ∈ `complete|timeout|error`; and the
-docs/internals/harness-compat.md	**1.6 s** end to end on this Windows box through `run-hook.sh` + the adapter
 docs/internals/harness-compat.md	#### Windows hook runner = `pwsh -Command` — the two traps
 docs/internals/harness-compat.md	**Live finding (2026-08-21, codex-cli 0.149.0, native Windows, no WSL).** A
 docs/internals/harness-compat.md	`pwsh.exe -NoProfile -Command "<hook command>"`. Two consequences:
@@ -235,12 +158,11 @@ docs/internals/harness-compat.md	  `bash -c "exit 0"` startup smoke test before 
 docs/internals/harness-compat.md	`pwsh → cmd.exe → Git Bash → adapter` stack **per hook entry**, so the nine
 docs/internals/harness-compat.md	diagnostic batches peaked at 119–120 Git Bash processes). A `.codex/run-hook.sh`
 docs/internals/harness-compat.md	over-declaration is both noise AND a hook killed mid-flight: on Windows the
+docs/internals/harness-compat.md	- **execution:** Codex falls back to `$SHELL -lc` (Unix) when no shell is configured; on Windows (dropped) every hook was observed running as `pwsh -Command`, so see the
 docs/internals/known-findings.md	   | `STALE row=N uses=U reason=<r> …` | delete the CodeRabbit learning. Reasons, first hit wins: `windows`, `glm`, `private-repo-propagation`, `file-gone` (the row's file is absent from `git ls-files`; rows from another repository, or with no repository, are skipped), `closed-deferral HIMMEL-n (<status>)` (it defers to a ticket now Done/Closed) |
 docs/internals/known-findings.md	  shell/PowerShell twin drift (5). Those became the `fix` / `checklist` detectors; the
 docs/internals/known-findings.md	  Retired open-weight critics (kimi, qwen, gptoss, laguna) disproved at 70-90 %
 docs/internals/known-findings.md	  and are already off the panel; codex 23 %, codex-adv 6 %, glm 17 %,
-docs/internals/lane-calibration.md	| Sonnet 5.5 | scoped research; default implementor for well-specified impl briefs | medium default (a native worker runs at `lanes.json`'s `sonnet` lane effort, `medium`; an explicit `CLAUDE_CODE_EFFORT_LEVEL` in the launching shell overrides it — e.g. `CLAUDE_CODE_EFFORT_LEVEL=high` for a multi-step or guard-grade worker); high for multi-file/long briefs — raise effort before reaching for Opus. Effort is recalibrated vs Sonnet 5: `low` can skip verifying a change, and at `low`/`medium` on long tasks it is likelier to stop and check in (Anthropic migration guide) |
-docs/internals/lane-calibration.md	| Opus 5.5 | multi-step reasoning; default parent | medium default (≈ Opus 5 `high`); `low` for scoped impl; `high` for heavy parenting; `xhigh`/`max` only where a gain was measured — see [Effort calibration](#effort-calibration) |
 docs/internals/lane-calibration.md	$2.50 above; Haiku 4.5 was $1 / $5), a tokenizer about 30 % heavier than 4.5, and
 docs/internals/lane-calibration.md	| Haiku 4.5 low | 1/4 | $0.706 | 432 | 3.00 / 4.50 / 2.00 / 3.00 |
 docs/internals/lane-calibration.md	Cost hypothesis ("about 75 % cheaper than Haiku 4.5"): measured **91 % cheaper**
@@ -254,7 +176,6 @@ docs/internals/lane-calibration.md	to one default. Raise effort before raising m
 docs/internals/lane-calibration.md	Opus 5.5 at `medium` (its default; Opus 5 defaulted to `high`) matches or beats
 docs/internals/lane-calibration.md	Opus 5 at `high` on coding and knowledge work, `low` comes close on several
 docs/internals/lane-calibration.md	fleet, and carrying `xhigh` over from Opus 4.8/5 would buy longer, costlier
-docs/internals/lane-calibration.md	> OpenAI/Tibo says GPT-6 Astra on **low** performs better than GPT-5.6 Sol on
 docs/internals/lane-calibration.md	| `claude-opus-5[1m]` | `claude-opus-5[1m]` | `Opus 5 (1M context)` | yes |
 docs/internals/lane-calibration.md	| `opus[1m]` (alias) | `claude-opus-5[1m]` | `Opus 5 (1M context)` | yes |
 docs/internals/lane-calibration.md	| `claude-opus-4-8[1m]` | `claude-opus-4-8[1m]` | `Opus 4.8 (1M context)` | yes |
@@ -262,7 +183,6 @@ docs/internals/lane-calibration.md	| `claude-haiku-4-5-20251001[1m]` | `claude-h
 docs/internals/lane-calibration.md	| `haiku[1m]` (alias) | `claude-haiku-4-5-20251001[1m]` | `Haiku 4.5 (1M context)` | yes |
 docs/internals/lane-calibration.md	| `claude-sonnet-5[1m]` | `claude-sonnet-5[1m]` | `Sonnet 5` | passed through (Sonnet 5 is natively 1M here) |
 docs/internals/lane-calibration.md	| `sonnet[1m]` (alias) | `claude-sonnet-5[1m]` | `Sonnet 5` | passed through |
-docs/internals/lane-calibration.md	`claude-opus-5-5`. The rows above were measured on Opus 5 and have **not** been
 docs/internals/lane-calibration.md	context window and no beta header. The Sonnet 5 rows above have **not** been
 docs/internals/lane-calibration.md	| `--model claude-opus-5` (plain) | 1000000 |
 docs/internals/lane-calibration.md	| `--model claude-sonnet-5` (plain) | 1000000 |
@@ -271,13 +191,6 @@ docs/internals/lane-calibration.md	A live session launched with a plain `--model
 docs/internals/lane-calibration.md	`anthropic/claude-haiku-4.5`, which logs `unrecognized_model` with
 docs/internals/lesson-provenance.md	Bash/PowerShell `command` surface, which as of **round 4** uses an
 docs/internals/lesson-provenance.md	redirects, attached `-t` flags, PowerShell built-in aliases — and each
-docs/internals/lesson-provenance.md	script/PowerShell readers like `Get-Content`/`Select-String`/...) is
-docs/internals/lesson-provenance.md	uniformly instead of to three named cmdlets). PowerShell's free-form
-docs/internals/lesson-provenance.md	scan without a PowerShell-specific dispatch, because a value token's own
-docs/internals/lesson-provenance.md	`bash`/`sh`/`pwsh`/`bun`/`deno`) are no longer *unconditional* allow-list
-docs/internals/lesson-provenance.md	bash/sh `-c`, pwsh `-Command`/`-c`/`-EncodedCommand` — makes the
-docs/internals/lesson-provenance.md	- **`parity-guard`** — `parity_guard.py` / `glm-guard.ts` / `phi-egress-guard.ts`
-docs/internals/lesson-provenance.md	  (renamed from `glm-guard.ts`; both basenames stay
 docs/internals/retask-channel.md	codex/hermes lanes: OpenAI's GPT-6 Astra guide ("Initiative and Follow-Through")
 docs/internals/retask-channel.md	completion", while pvncher's *Rethinking skills and prompts for GPT-6 Astra*
 docs/internals/script-runtime-practices.md	| Here-strings / growing content in MSYS bash (historical: Windows is unsupported) | Temp file or case-membership once content can exceed ~64 KiB, never a herestring. | A herestring ≥ 64 KiB wedges MSYS bash forever. |
@@ -294,7 +207,6 @@ docs/internals/worker-spawn-matrix.md	write (`pwsh Set-Content`) went through �
 docs/internals/enforcement.md	> **Platform tier:** Windows is dropped: no Windows host is
 docs/internals/enforcement.md	> supported or tested. A Windows, PowerShell or Git Bash note below describes
 docs/internals/enforcement.md	`fedora`, `arch`, `wsl`, `posix`, `gitbash`, `git-bash`, `powershell`,
-docs/internals/enforcement.md	external lane (the GLM fallback was removed). No suitable lane, an unrunnable
 docs/internals/lane-calibration.md	| `hermes-oneshot` — hermes one-shot dispatch | impl | invoke.sh wall-clock timebox (default 1800s) + Nth-identical-deny abort | 900000 — re-confirmed on ox-alpha (2026-08-22: 300K/600K/900K probes all accepted); previously operator-verified inside hermes v0.20.2 (2026.8.16), upstream commit `bab7be3c` (2026-08-17), superseding 350000 (hermes-agent commit 522997543, 2026-08-16) | none (dashboard-omitted) | calibrated — live-proven spawn path; see [the hermes default](#the-hermes-himmel_agent-default-and-the-ox-alpha-record) |
 docs/internals/lane-calibration.md	## The hermes `himmel_agent` default and the ox-alpha record
 docs/internals/lane-calibration.md	when the temporary ox-alpha trial ended. Hermes-routed critics do not ride the
@@ -306,18 +218,12 @@ docs/internals/lane-calibration.md	  900000 stays the declared operating window 
 docs/internals/lane-calibration.md	- **Expired.** ox-alpha's trial ended on 2026-10-04 and the profile default
 docs/internals/lane-calibration.md	  this repo pins ox-alpha by name, which is deliberate.
 docs/internals/lane-calibration.md	| `glm` — GLM lane | impl | — | — | — | removed: dropped, registry row and dispatcher deleted |
-docs/hermes-runbook.md	closed the Codex/GPT-5.5 "should be 1M" report as **not a bug**: live
-docs/hermes-runbook.md	`openai-codex` reports and enforces `gpt-5.5` at `272000` tokens, while direct
-docs/hermes-runbook.md	OpenAI API `gpt-5.5` can resolve around `1050000`. Pinning Codex to 1M would
-docs/hermes-runbook.md	- `himmel_agent` main tier: `openai-codex` + `gpt-5.5` was a **272K Codex
-docs/hermes-runbook.md	print(get_model_context_length('glm-5.2[1m]', provider='custom',
 docs/setup/footprint.md	| The personal or medical vault you declare, so local guards keep it away from cloud backends | `~/.config/claude-glm/phi-roots` | user | himmel | Not removed yet: uninstall leaves these lines in place | `phi-roots` |
 docs/setup/install.md	> **Windows is not supported**. himmel runs on Linux and macOS.
 docs/setup/install.md	      { "matcher": "Bash|PowerShell|Read|Grep",
 docs/setup/new-machine.md	| **Not supported** | Windows, WSL included | Dropped. |
-docs/setup/new-machine.md	   worktree-and-git-common-dir, Windows-drive-relative, and Windows
 docs/setup/new-machine.md	in `~/.config/claude-glm/phi-roots` (the harness-wide PHI config directory; the
-docs/setup/new-machine.md	name outlived the GLM lane) or `~/.config/claude-codex/phi-roots`;
+docs/setup/new-machine.md	name outlived the GLM lane).
 docs/tool-adoption/lane-adoption-playbook.md	example this playbook generalizes: each axis below is a knob GLM's rollout tripped over,
 docs/tool-adoption/lane-adoption-playbook.md	*config/code knob* the measurement feeds. Where the axis has GLM evidence
 docs/tool-adoption/lane-adoption-playbook.md	**GLM evidence:** `glm-5.2[1m]` measured **~205s / 23KB** response on a real
@@ -339,24 +245,17 @@ docs/tool-adoption/lane-adoption-playbook.md	`zai-glm` × `extraction` was `allo
 docs/tool-adoption/lane-adoption-playbook.md	the `why` field, and `handover-state` × `zai-glm` × `inference` was
 docs/tool-adoption/lane-adoption-playbook.md	**GLM evidence:** `lanes.json`'s `$readiness-note` records the live operator
 docs/tool-adoption/lane-adoption-playbook.md	needed. The GLM onboarding (the GLM lane was later removed) is the worked
-docs/tool-adoption/lane-adoption-playbook.md	  (`docs/tooling-catalog.md` `claude-codex` section). The removed GLM lane
+docs/tool-adoption/lane-adoption-playbook.md	  from its own env knob. The removed GLM lane
 docs/tool-adoption/lane-adoption-playbook.md	  (`glm-5.2[1m]` + 1000000, or `glm-5.2` + 200000).
 docs/tool-adoption/lane-adoption-playbook.md	ruling (2026-08-07): **glm gated at 10 consecutive passes** (the lane has since been removed; down since the
 docs/tooling-catalog.md	leftover of the dropped Windows support and is never read. A cadence copied between stations leaves a dormant,
 docs/tooling-catalog.md	dropped Windows support, never fires on Linux or macOS) and `default_vault` (honors `LUNA_VAULT_PATH` first — the path
 docs/tooling-catalog.md	<a id="claude-glm"></a>
-docs/tooling-catalog.md	`claude-sonnet-5` when the proxy serves it (cli-proxy-api's claude provider, OAuth
-docs/tooling-catalog.md	classifier and substitutes `claude-sonnet-5`). The main, Haiku, Opus and subagent
-docs/tooling-catalog.md	choice, not a hard ceiling — the real backend window for gpt-5.6-sol was
-docs/tooling-catalog.md	   attached returned `HTTP 400 unknown provider for model gpt-5.6-sol[1m]`
-docs/tooling-catalog.md	`gpt-6-sol`, `gpt-6-astra`, `gpt-6-luna`, `gpt-5.6-sol`, `gpt-5.6-terra`,
-docs/tooling-catalog.md	and `gpt-5.6-luna`. An unlisted ID exits with status 2.
 docs/tooling-catalog.md	  `--backend kimi` (moonshot) is retired — there is no kimi backend — so it fails closed on luna corpora as an unclassified provider).
 docs/tooling-catalog.md	  subscription) — the original credential gate (kimi ->
 docs/tooling-catalog.md	  `MOONSHOT_API_KEY`) no longer applies now that kimi is retired, though the
 docs/tooling-catalog.md	- `scripts/cr/critic-panel.sh` + `scripts/cr/critics.json` — NIM critic panel (roster defined in `critics.json`). **`critics.json`'s `panel` holds two rows — `codex`/`gpt-6.2-sol` (tier `paid`, mode `hard`, required) and `coderabbit` (the GitHub app, `best-effort`, never dispatched by the panel) — and NO free critics; a separate `claude_floor` entry (`claude`/`claude-opus-5-5`, effort `medium`) runs only when codex is exhausted.** The free lane was **removed deliberately** — it made more trouble than it was worth: gptoss + kimi dropped 2026-07-03 (their 12%/13% ledger agreed-rate was noise), and the surviving qwen3coder anchor kept erroring rc=1. Paid-by-default is the intended posture, not drift. So `/pr-check` **auto-runs the PAID codex anchor by default** (~2min, bounded by the 240 s per-member timeout): an unset `CR_PROFILE` **AND** unset `CRITIC_PANEL_TIERS` resolve to tier filter `free` (`CRITIC_PANEL_TIERS` is the low-level override, honored ONLY when `CR_PROFILE` is unset), which matches zero rows, so the panel falls back to the paid anchor — **spending the OpenAI subscription usage budget on any default run that actually runs the panel** — skipped, and therefore free, on an empty diff or `CR_PROFILE=none` (an accepted cost). Note this fallback also bypasses the triviality gate, which only fires when `paid` is already IN the tier filter. `CR_PROFILE=none` = instant claude-only (skip panel). `CR_PROFILE=thorough` = adds the `thorough` tier (currently EMPTY — kept for future heavier critics). `CR_PROFILE=paid` / `free,paid` = the paid codex critic. Any other value is the tier filter verbatim. **`CR_PROFILE` is authoritative:** `/pr-check` loads it from `.env` and the panel derives its tiers from it directly — it wins over the low-level `CRITIC_PANEL_TIERS` override (honored only when `CR_PROFILE` is unset). This closed a drift where a run hand-scoped the panel to free-only and silently dropped the paid critic. Retired the gemini-only CR lane. Per-member hang protection via `CRITIC_TIMEOUT_SECS` — default **240 s**, which is ALSO the fallback when the supplied value is non-numeric or ≤0 (the panel warns and uses 240 rather than failing). It was raised from 150 s after codex + qwen3coder were seen clipping at 150 s. It needs the `timeout` binary, but does not *require* it: when `timeout` is absent the panel prints "per-member hang protection disabled" and runs each member **unbounded**.
 docs/tooling-catalog.md	<a id="claude-glm-scriptsclaude-glm"></a>
-docs/tooling-catalog.md	2. **The `[1m]` model-name suffix** — the convention the removed GLM lane
 docs/tooling-catalog.md	<a id="spawn-glm"></a>
 docs/tooling-catalog.md	<a id="spawn-glm-scriptstelegramspawn-glmts"></a>
 docs/internals/lane-parity.md	`block-worker-write-fence.sh` is not one of the six deny-guards above. Its GLM
@@ -364,41 +263,37 @@ docs/internals/lane-parity.md	**GLM-engine write-fence vs the retired GLM tail o
 docs/internals/lane-parity.md	the retired GLM tail of `block-worker-write-fence.sh`. So an MCP tool call invokes the guard and is
 docs/internals/lane-parity.md	| `block-rogue-claude-schedule` | `TERMINAL_DESTRUCTIVE` blocks `schtasks` (and `taskkill`/`shutdown`/`reg`/`shutdown`), the scheduler-mutation class that arms a rogue `claude` schedule. The claude-CLI-specific System32-cwd anti-trap is a launch-path check with no hermes analog -- hermes does not arm the `claude` CLI. | `present` (scheduler vector fenced; the System32-cwd trap is `n/a-for-runtime`) |
 docs/internals/lane-parity.md	| write-authority / external-write-fence (cross-lane dimension) | The engine-gated write-fence landed: `terminal_external_write_reason` refuses `git push` (plain, not just `--force`), git remote-URL / `config ...url` rewrite, `gh` PR-mutations (carve-out: `gh issue *` + `gh pr view/diff/checks/status/list` + `gh run view/list/watch`), and network CLIs (`curl`/`wget`/`iwr`/`irm`). `_external_writes_allowed()` is fail-closed: refused unless `HERMES_EXTERNAL_WRITES_OK=1` AND no `api.z.ai` / `HERMES_ENGINE=glm*` untrusted signal. Proved by `test-parity-guard.sh` (push / remote-url / `gh pr create` / `curl` refused; carve-outs + trust opt-in allowed; z.ai + `HERMES_ENGINE=glm` override the opt-in). | `present` |
-docs/internals/lane-parity.md	> dormancy status for impl lanes (claudex is live; hermes-oneshot and codex-exec are dormant; the GLM lane was removed) lives in `scripts/lanes/lanes.json` /
+docs/internals/lane-parity.md	> dormancy status for impl lanes (hermes-oneshot and codex-exec are dormant; the GLM lane was removed) lives in `scripts/lanes/lanes.json` /
 docs/internals/lane-parity.md	**GLM (removed).** The GLM lane was reachable by three paths, each proven
 docs/internals/lane-parity.md	| hermes-main (DEFAULT; engine gpt-6.1-sol; GLM removed) | `parity_guard` push/PR fence -- `tested:scripts/hermes/test-parity-guard.sh` (write-fence; the CC hook does NOT fire under hermes, parity_guard is the sole fence). The other deny-guards are enforced by parity_guard too (all `present`). |
 docs/internals/lane-parity.md	| hermes-main (DEFAULT; engine gpt-6.1-sol; GLM removed) | `AGENTS.md (loaded)` (`tested:scripts/hermes/test-agents-reach.sh`) | `tested:scripts/hermes/test-parity-guard.sh` | `asserted-only` | `asserted-only` | `gate-owned` |
 docs/internals/lane-parity.md	- **hermes-main (DEFAULT; engine gpt-6.1-sol; GLM removed).** himmel's CC
 docs/internals/lane-parity.md	engines (gpt-6.1-sol + GLM, removed as a lane but still fenced) the `himmel_agent` profile is pointed
 docs/configuration.md	dormant lane's opt-in). The GLM lane was removed, registry row included
-docs/evals/README.md	| `codex:gpt-6.1-sol` | required: must pass before every merge | **80.1%** | 79.2 to 81.1 | 78.7 to 81.5 | as of 2026-11-11, n = 6,968 ruled findings over 2,053 PRs |
+docs/evals/README.md	| `codex:gpt-6.1-sol` | 2026-09-29 to 2026-11-26 | **80.3%** | 79.5 to 81.2 | 79.0 to 81.6 | as of 2026-12-06, n = 7,972 ruled findings over 2,465 PRs |
 docs/evals/README.md	| How far can the lane-quality judge be trusted? (arms `gpt-6.1-sol`) | **kappa 0.00**: graders agreed on 5 of 7 runs, model-graded (no human label) by Anthropic and Google, tie-breaker DeepSeek sided with grader 1 in 0 and grader 2 in 2 of 2 disagreements; the stored judge flipped its verdict on 3 of 7 runs judged twice | no interval | as of 2026-10-27, n = 7 runs |
-docs/evals/README.md	| When the required reviewer flags something, is it right? | **80.1%** of `codex:gpt-6.1-sol` findings ruled right (recorded dispositions) | Wilson 79.2 to 81.1; by PR 78.7 to 81.5 | as of 2026-11-11, n = 6,968 ruled findings over 2,053 PRs |
 docs/evals/review-panel.md	## Before and after: the gpt-6.1-sol re-pin
-docs/evals/review-panel.md	| `codex:gpt-6.1-sol` | 9,717 | 2,297 | 5,584 | 1,384 | 2,700 | 49 | 80.1% | 78.7–81.5 |
+docs/evals/review-panel.md	| `codex:gpt-6.1-sol` | 10,963 | 2,763 | 6,405 | 1,567 | 2,940 | 51 | 80.3% | 79.0–81.6 |
 docs/evals/review-panel.md	`codex:gpt-6.1-sol`). A slug with no responding model on record stays bare
 docs/evals/review-panel.md	gpt-6.1-sol also *misses* more, is not visible here at all; it is what the
 docs/handover/afk-mode.md	harness. The Fable 5.1 version was declined because it lacked that line (see
-docs/handover/running-a-chief.md	- On the native lane, a standard-context launch of a model in the Sonnet 5.0
+docs/handover/chief-sections/dispatching-workers.md	- On the native lane, a standard-context launch of a model in the Sonnet 5.0
 docs/hermes-runbook.md	| **`himmel_agent` main tier** | A full-control orchestrator (Codex / gpt-6.1-sol) carrying `parity_guard`. It does real engineering / research / vault work. | **Alpha - guard parity now tests green; still treat as experimental until more live mileage.** |
 docs/hermes-runbook.md	  main-tier orchestrator (Codex / gpt-6.1-sol): a generalist that does real
 docs/hermes-runbook.md	  only** (Codex / gpt-6.1-sol) with **no free fallback** (`fallback_providers: []`).
-docs/hermes-runbook.md	> `openai-codex` provider, today `gpt-6.1-sol`** (the impl profiles; the CR critic pins its
+docs/hermes-runbook.md	The live route is Codex via the `openai-codex` provider, today `gpt-6.1-sol` for
 docs/hermes-runbook.md	print(get_model_context_length('gpt-6.1-sol', provider='openai-codex',
-docs/internals/lane-calibration.md	2026-11-11; Fable 5.1 was $10 / $50). That is twice the Opus 5.5 rate for
 docs/internals/lane-calibration.md	already present at `high`. At `low` its scores sat close to Fable 5.1 at higher
-docs/internals/lane-calibration.md	- **A worker** (`headed-arm-worker.sh --lane claudex`) runs `gpt-6.1-sol` by
 docs/internals/lane-calibration.md	`claude-fable-5-1`.
 docs/internals/lane-calibration.md	| `claude-fable-5-1[1m]` | `claude-fable-5-1` | `Fable 5.1` | **no — silently stripped** |
 docs/internals/lane-calibration.md	`claude-fable-5-1`. Fable 5.2's `[1m]` handling and its plain-launch
 docs/internals/lane-calibration.md	  Claude subscription, changing effort mid-session keeps the cache (Fable 5.1 needs
-docs/internals/lane-calibration.md	| `claudex` — claudex lane (claude-codex over CLIProxyAPI) | impl | launcher default model `gpt-6.2-sol` (a headed worker started by `headed-arm-worker.sh` runs that script's own default, `gpt-6.1-sol`); launcher default `xhigh` (decision 223); a brief's `effort` key or `WORKER_SESSION_EFFORT` overrides it per dispatch; never `ultra`/`max` | 900000 — declared window raised by operator ruling (2026-08-17) alongside `hermes-oneshot`; the CLIProxyAPI path itself is UNMEASURED at 900k (see below) — the launcher's `CODEX_CONTEXT_WINDOW` default stays 272000 (its own code warns past the ~372k backend ceiling it has evidence for), so a caller opts UP toward 900k per-dispatch and accepts the risk | codex | live — calibrated; `dispatch-lane.sh` accepts it once 5 consecutive verified passes exist (`readiness.passesRequired`) |
 docs/internals/lane-calibration.md	| codex gpt-6.1-sol | 14/14 | not priceable (see below) | 11.8 | 112 | 10 | 4.43 / 4.86 / 3.71 / 4.00 |
 docs/internals/lane-calibration.md	| `fable[1m]` (alias) | `claude-fable-5-1` | `Fable 5.1` | **no — silently stripped** |
 docs/internals/lane-calibration.md	Fable 5.1 and Anthropic's Fable 5.1 prompting guide's instruction to re-run
 docs/internals/lane-calibration.md	`gpt-6.1-sol` (provider `openai-codex`) again since 2026-10-04,
 docs/internals/lane-calibration.md	  `gpt-6.1-sol` slug, so its `cost_usd` ($0.14-$0.96 per run) is not a bill. The
-docs/internals/lane-calibration.md	harder design or debugging work. Use the same brief structure for GPT-6.1 and
+docs/internals/lane-calibration.md	`gpt-6.2-sol`, or set `models.gpt`, to use Sol. Use the same brief structure for GPT-6.1 and
 docs/internals/lane-calibration.md	### Lane-fit eval: Haiku 5.5 vs Sonnet 5.5 vs codex gpt-6.1-sol (2026-10-08)
 docs/internals/lane-calibration.md	| `--model claude-fable-5-1` (plain) | 1000000 |
 docs/internals/lane-calibration.md	  moved back to `gpt-6.1-sol`; the numbers above expired with it. Nothing in
@@ -408,31 +303,69 @@ docs/internals/lane-calibration.md	plain-launch table below were measured on Fab
 docs/internals/lane-calibration.md	Pro, Max or Ultra plan a saved `claude-fable-5-1` setting moves to the alias on
 docs/internals/lane-calibration.md	row. Fable 5.1 stays available as a legacy model.
 docs/internals/lane-calibration.md	than carry over a level tuned on Fable 5.1 or Opus 5.5. Most of the gain is
-docs/internals/lane-calibration.md	while the lane used GPT-6.1 Sol. An explicitly exported value still wins.
 docs/internals/lane-parity.md	| deny-guard | codex-direct | antigravity-t3 | hermes-main (gpt-6.1-sol) |
-docs/internals/prompt-cache.md	0.05× of base input on Opus 5.5 and Sonnet 5.5, 0.025× on Fable 5.2 and Fable 5.1, 0.1× on
 docs/internals/prompt-cache.md	  not independently verified here): on Fable 5.1, Opus 5.5, Sonnet 5.5 and
 docs/internals/safeguard-false-positives.md	above come from the Fable 5.1 guide. The Fable 5.2 guide does not repeat them
 docs/internals/safeguard-false-positives.md	Lean-invoke reference: three named mitigations, from Anthropic's Fable 5.1
 docs/internals/usage-records.md	A model with no price row is never priced as another model: a `gpt-6.1-sol` call is
-docs/launchers.md	to `gpt-6.1-sol` or another supported GPT-6 model to run an earlier version.
 docs/operator-conventions.md	- **Name "mannered prose" as an anti-pattern.** Anthropic's Fable 5.1
 docs/setup/new-machine.md	first run of that version moves a saved `"claude-fable-5-1"` to the `fable` alias.
 docs/setup/new-machine.md	| provider auth | Merge/verify the providers your lanes need in `~/.hermes/auth.json` (e.g. the `openai-codex` provider for gpt-6.1-sol one-shots) | A fresh login may create fewer providers than your primary machine has. |
-docs/setup/new-machine.md	stripped `[1m]` when this was measured on Fable 5.1 (Fable 5.2 is unmeasured),
-docs/tool-adoption/registry.md	| hermes-agent (Nous) — CR-critic + alpha main tier | agent runtime (D-adjacent — separate agent under himmel orchestration) | rubric pass + ADR comment, 2026-06-11; free routes WIRED 2026-06-12 (live route SUPERSEDED 2026-06-24 → Codex, today `gpt-6.1-sol`); additive `himmel_agent` main-tier profile (**alpha**, 2026-06-24); CR-critic lane wired into `/pr-check`; route table + new-user how-to `docs/hermes-runbook.md`; `luna 30-Resources/Tech/nousresearch-hermes-agent.md`; install `~/.hermes`; unused read-only junior tier removed 2026-10-27 | pilot-pending | A cross-family reviewer in `/pr-check`, and an alpha main tier that does real work on Codex without burning Max quota or operator babysitting; zero `parity_guard` fence violations | `source-read-mandatory` (prompts leave the machine to the configured provider; mitigation: the in-house fail-closed `parity_guard.py` pre-tool guard — secret-read fence, self-protection, catastrophic-shell blocks — authored + read locally) | rubric-pass ADR comment |
 docs/tool-adoption/rubric.md	Claude tier, a GPT release such as GPT-6.1 Sol) can flip it: a terse-output
 docs/tooling-catalog.md	| Codex T3 thread (`codex-t3`) | T3 Code thread with the Codex provider and GPT-6.2 Sol or Astra; GPT-6.1 and GPT-6 models remain selectable; guarded `.codex/hooks.json` surface; no headless dispatch block |
-docs/tooling-catalog.md	  full-history copy); still, every subagent turn is a separate `gpt-6.1-sol`
-docs/tooling-catalog.md	`gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-sol`, `gpt-6.1-terra`,
-docs/tooling-catalog.md	override, so a per-dispatch effort **downgrade does reach `gpt-6.1-sol`** (proxy
-README.md	| **Required reviewer agreement** | **80.1%** | Author agreed with 5,584 of 6,968 ruled `codex:gpt-6.1-sol` findings across 2,053 PRs (95% CI 78.7–81.5%, [`evals`](docs/evals/README.md)). |
-docs/internals/lane-calibration.md	| claudex | gpt-6.1-sol | ticket 4940 |
-docs/internals/lane-calibration.md	| claudex | gpt-6-astra | ticket 4940 |
-docs/internals/lane-calibration.md	| claudex | gpt-6-sol | ticket 4940 |
 docs/internals/lane-calibration.md	| codex-t3 | gpt-6.1-sol | ticket 4940 |
 docs/internals/lane-calibration.md	| codex-t3 | gpt-6-astra | ticket 4940 |
 docs/internals/lane-calibration.md	| codex-t3 | gpt-6-sol | ticket 4940 |
+docs/internals/api-lane.md	[OpenAI GPT-6.2 migration guide](https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6.2-astra#migration-quickstart)
+docs/internals/lane-calibration.md	| `codex-t3` — Codex T3 thread | t3-thread | `gpt-6.2-sol` (`standard` medium/high, `deep` high/xhigh), `gpt-6.2-astra` and `gpt-6.3-astra` (`top`), `gpt-6.1-terra` (UI/browser `standard`), `gpt-6-luna` (`leaf` low/medium), explicit per-thread `reasoningEffort` | unverified/varies | codex, weekly subscription | guarded T3 thread (`guard-t3-route`); no headless dispatch recipe |
+docs/internals/lane-calibration.md	[GPT-6.2 prompting guide](https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6.2-astra#prompting-best-practices)
+docs/internals/lane-calibration.md	| top | openai-codex | codex-t3 | gpt-6.2-astra | impl, think, chief, helper | medium, high, xhigh | docs/internals/lane-calibration.md#prompting-gpt-62-sol-and-astra |
+docs/evals/README.md	| `claude:claude-opus-5-5` | 2026-10-19 to 2026-12-03 | **57.7%** | 52.7 to 62.6 | 47.1 to 67.8 | as of 2026-12-06, n = 376 ruled findings over 60 PRs |
+docs/evals/review-panel.md	| `claude:claude-opus-5-5` | 779 | 95 | 217 | 159 | 390 | 13 | 57.7% | 47.1–67.8 |
+docs/evals/review-panel.md	| `claude-opus-5-5` | 17 | 7 | 4 | 0 | 13 | 0 | 100.0% | 100.0–100.0 |
+docs/handover/afk-mode.md	[Opus-5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5)
+docs/handover/running-a-chief.md	at all. `--autocompact` and the Opus 5.5 id need Claude Code 2.1.280 or
+docs/hermes-runbook.md	| **CR critic** | Independent model-family reviewer over a branch diff, wired into `/pr-check` (`scripts/cr/hermes-critic.sh` → `scripts/hermes/invoke.sh`; `critic-first-pass.sh` uses hermes only for rows on providers other than `openai-codex`, claude and gemini — the codex row runs `scripts/codex/dispatch-codex-exec.sh` review mode). No free critic is registered (`scripts/cr/critics.json`); the panel defaults straight to the paid `codex`/`gpt-6.2-sol` anchor — set `CR_PROFILE=none` for claude-only. There is no standing `claude` row. The `claude_floor` field of `critics.json` runs one Claude critic (`claude-opus-5-5`, effort `medium`, the official claude binary read-only, not hermes) only when codex ran out of quota, and the panel sends a loud alert each time; an adopter can re-add a `claude` row in `critics.local.json` (provider `claude-api`, per-token key through `scripts/api-lane/claude-api.sh`, or `claude-subscription`, behind usage-preflight and the native-auth pin). The API lane is used by the eval only, so a closed lane sends no refused alert for a critic. A missing key, closed lane, exhausted credit or non-PROCEED usage is a clean skip (`critic-first-pass.sh` exit 5), never a red panel. It is same-family, so it never counts toward `CR_REQUIRE_CROSS_MODEL`. Tune with `CR_CLAUDE_CRITIC_EFFORT` / `CR_CLAUDE_CRITIC_MAX_USD`; turn the floor off with `"claude_floor": null` in `critics.local.json`. Fail-closed verdict, fail-open transport. Routes + the proven invocation: [CR critic: routes + proven invocation](#cr-critic-routes--proven-invocation). | **Working — the production hermes lane today.** |
+docs/internals/enforcement.md	default (Opus 5.5 high measured ~2.7x cheaper per verdict, $8.23 vs $21.94,
+docs/internals/environment-gotchas.md	read some other models' thinking blocks — Opus 5.5 can't read Fable blocks,
+docs/internals/lane-calibration.md	($8 / $40, Google Cloud only for now). Opus 5.5 stays selectable on Antigravity, which serves only that Opus today,
+docs/internals/lane-calibration.md	2026-11-11; Fable 5.1 was $10 / $50). That is twice the Opus 5.6 rate for
+docs/internals/lane-calibration.md	and at writing copy, and slightly worse to talk to than Opus 5.5: read tone-sensitive output before it ships.
+docs/internals/lane-calibration.md	and test several levels, `low` included, because a level does not think as much as it does on Opus 5.5.
+docs/internals/lane-calibration.md	Antigravity on 2026-12-01. Claude Opus 5.5 and Claude Sonnet 5.5 draw the "Claude and GPT
+docs/internals/lane-calibration.md	| antigravity-t3 | claude-opus-5-5 | ticket 11231 |
+docs/internals/lane-calibration.md	| Benchmark | Carbon / Opus 5.5 | Neon / Opus 5.5 | Hydrogen / Sonnet 5.5 | Argon / Sonnet 5.5 / Opus 5.5 |
+docs/internals/lane-calibration.md	`claude-opus-5-6`. The rows above were measured on Opus 5 and have **not** been
+docs/internals/lane-calibration.md	cost per task (measured on Opus 5.5, not re-run for Opus 5.6). A Fable worker still needs a `> **Tier:** fable — <category>:
+docs/internals/lane-calibration.md	| [`gemini-4-carbon`](https://aistudio.google.com/docs/whats-new-gemini-4-carbon) | `deep` (`medium`, `high`), `top` (`high`) | Holds. Level with or ahead of Opus 5.5 on 4 of 6. Behind on FrontierCode and Arena WebDev | low, **medium**, high |
+docs/internals/lane-calibration.md	| [`gemini-4-neon`](https://aistudio.google.com/docs/whats-new-gemini-4-neon) | `standard` (`medium`, `high`), `deep` (`high`, `xhigh`) | Holds overall. Level with or ahead of Opus 5.5 on 4 of 6. Behind on Arena WebDev, where it also trails Sonnet 5.5, and slightly behind on FrontierCode | low, medium, **high**, xhigh |
+docs/internals/lane-calibration.md	`high` scored 45.3 % against 45.5 % for Opus 5.5 at `max`, for about half the
+docs/internals/lane-calibration.md	Opus 5.5, Anthropic reports 56 % on FrontierCode 2.0 at `medium` against 31 % for Opus 5.5, at a lower cost per rollout.
+docs/internals/lane-calibration.md	| deep | anthropic | opus | claude-opus-5-5 | impl, think, chief, helper, api | low, medium, high, xhigh | docs/internals/lane-calibration.md#tier-semantics |
+docs/internals/lane-calibration.md	or Opus 5.5 (Terminal-Bench 4.0: 39 % Haiku 5.5, 71 % Sonnet 5.5).
+docs/internals/lane-calibration.md	[Prompting Claude Opus 5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5#calibrate-effort)
+docs/internals/lane-calibration.md	read, $5 for a 5-minute write and $8 for a 1-hour write: the Opus 5.5 rate
+docs/internals/lane-calibration.md	- **Writing.** It writes more concisely than Opus 5.5 and is rarely too terse for detailed work such as a legal review;
+docs/internals/prompt-cache.md	0.05× of base input on Opus 5.6, Opus 5.5, Sonnet 5.6 and Sonnet 5.5, 0.025× on Fable 5.2 and Fable 5.1, 0.1× on
+docs/internals/prompt-cache.md	  on Opus 5.6, Opus 5.5, Sonnet 5.6 and Sonnet 5.5, 1.225 `P` on Fable, 1.15 `P` on Haiku 5.5); on
+docs/internals/prompt-cache.md	  Sonnet 5.5, Sonnet 5.6, Opus 5.5 and Opus 5.6). The `custom_id`
+docs/setup/updating.md	  (2.1.280, the first release with Opus 5.5 and `--autocompact`; one constant in
+docs/evals/README.md	| How far can the lane-quality judge be trusted? (arms `claude-haiku-5-5`, `claude-sonnet-5-5`) | **kappa 0.35**: graders agreed on 11 of 17 runs, model-graded (no human label) by OpenAI and Google, tie-breaker DeepSeek sided with grader 1 in 1 and grader 2 in 5 of 6 disagreements; the stored judge flipped its verdict on 2 of 17 runs judged twice | no interval | as of 2026-10-27, n = 17 runs |
+docs/evals/review-panel.md	| `claude-sonnet-5-5` | 12 | 5 | 3 | 0 | 9 | 0 | 100.0% | — |
+docs/internals/lane-calibration.md	  are one group; Claude Opus and Sonnet 5.5 are the other.
+docs/internals/lane-calibration.md	**2026-09-28:** the Sonnet tier moved to `claude-sonnet-5-5`
+docs/internals/lane-calibration.md	- **Haiku 5.5 is about 15x cheaper than Sonnet 5.5** ($0.19 against $2.98) at
+docs/internals/lane-calibration.md	`claude-sonnet-5-5` stays selectable and stays ranked `standard` behind it, so earlier signed verdicts and fixtures
+docs/internals/lane-calibration.md	on this task set (0.064 vs 0.706), and 15x cheaper than Sonnet 5.5 at the same
+docs/internals/lane-calibration.md	volume classification/extraction/routing is Haiku; agentic coding is Sonnet 5.5
+docs/internals/lane-calibration.md	| Sonnet 5.5 medium | 4/4 | $0.955 | 241 | 4.25 / 5.00 / 4.25 / 4.75 |
+docs/internals/lane-calibration.md	| Sonnet 5.5 | 14/14 | $2.98 | 7.2 | 49 | 9 | 4.43 / 4.86 / 3.86 / 4.29 |
+docs/internals/lane-calibration.md	| Sonnet 5.5 | Keeps open-ended and multi-file work | fewest turns, best scope discipline; no pass-rate edge on this set |
+docs/internals/lane-calibration.md	| `antigravity-t3` — Antigravity T3 thread | t3-thread | `thought_level` low/medium/high/xhigh maps 1:1 to himmel effort; xhigh only on Neon and Helium | unverified/varies | two pools, each with a 5-hour and a weekly bucket: every Gemini model draws bank `antigravity-gemini`, Claude Opus and Sonnet 5.5 draw bank `antigravity-third-party`; the lane preflight refuses a dispatch onto an empty pool (see [Quota](#gemini-4-on-the-t3-antigravity-lane)) | `gemini-4-carbon` (`deep` medium/high, `top` high), `gemini-4-neon` (`standard` medium/high, `deep` high/xhigh), `gemini-helium` (`leaf` low/medium, scoped `standard` medium/high/xhigh); tiers per Decisions 1328 and 2156, benchmark citations in [Gemini 4 on the T3 Antigravity lane](#gemini-4-on-the-t3-antigravity-lane); standalone Argon and 3.8-flash retired from consumer Antigravity/T3 on 2026-12-01; Claude models unranked on this lane; google-antigravity gets the anthropic verdict on himmel-code, handover-state and luna for every purpose (operator ruling 2026-11-28, widening Decision 1259); salus stays inference only |
+docs/internals/lane-calibration.md	| antigravity-t3 | claude-sonnet-5-5 | ticket 11231 |
+docs/internals/lane-calibration.md	| standard | anthropic | sonnet | claude-sonnet-5-5 | impl, think, chief, helper, api | low, medium, high, xhigh | docs/internals/lane-calibration.md#tier-semantics |
+docs/internals/token-economy-bench.md	`BENCH_MODEL=claude-sonnet-5-5`, N = 3 (not 5, to keep the draw small), arms are
+docs/internals/worker-context-guard.md	337180, 346893, 343339; none compacted). The earliest auto compaction seen in a Sonnet 5.5
 EOF
 ALLOW="${ALLOW%$'\n'}"
 
@@ -465,13 +398,10 @@ in_list() { grep -q -x -F "$1" <<< "$2"; }
 tmp=$(mktemp -d -t docs-dropped-terms.XXXXXX) || exit 1
 trap 'rm -rf "$tmp"' EXIT
 
-mkdir "$tmp/repin"
-printf '%s\n' '{"lanes":[{"id":"a","models":[{"id":"gpt-6.2-sol"}]}]}' > "$tmp/repin/lanes.json"
-printf '%s\n' '{"panel":[{"slug":"codex","model":"gpt-6.2-sol"}]}' > "$tmp/repin/critics.json"
-printf 'gpt-6.2-sol\t2\t10\n' > "$tmp/repin/prices.tsv"
-repin_scan() { printf 'pinned gpt-6.2-sol\n' | CURRENT_MODELS_LANES="$tmp/repin/lanes.json" CURRENT_MODELS_CRITICS="$tmp/repin/critics.json" CURRENT_MODELS_PRICES="$tmp/repin/prices.tsv" current_models_stale; }
+printf '%s\n' '{"version":1,"updated":"2026-12-01","family_defaults":{"gpt":"gpt-6.2-sol"},"models":[{"id":"gpt-6.2-sol","family":"gpt","line":"gpt:sol","version":"6.2","status":"current"}]}' > "$tmp/sm.json" || exit 1
+repin_scan() { printf 'pinned gpt-6.2-sol\n' | SUPPORTED_MODELS_FILE="$tmp/sm.json" current_models_stale; }
 if repin_out=$(repin_scan) && [ -z "$repin_out" ]; then ok "before a re-pin the pinned id is current"; else bad "before a re-pin the pinned id is flagged or the scan failed"; fi
-printf '%s\n' '{"panel":[{"slug":"codex","model":"gpt-6.3-sol"}]}' > "$tmp/repin/critics.json"
+jq '.family_defaults.gpt = "gpt-6.3-sol" | .models[0] |= (.id = "gpt-6.3-sol" | .version = "6.3")' "$tmp/sm.json" > "$tmp/repin.json" && mv "$tmp/repin.json" "$tmp/sm.json" || exit 1
 if repin_out=$(repin_scan) && [ -n "$repin_out" ]; then ok "a re-pinned registry makes gpt-6.2-sol stale"; else bad "a re-pinned registry leaves gpt-6.2-sol current or the scan failed"; fi
 printf '%s\n' "$ALLOW" | grep -v '^$' > "$tmp/allow"
 
@@ -494,11 +424,9 @@ done < <(sort -u "$tmp/model-scope")
 pages_arr=()
 while IFS= read -r page; do pages_arr+=("$page"); done < "$tmp/pages"
 (cd "$ROOT" && current_models_stale "${pages_arr[@]}") > "$tmp/stale-models" \
-  || bad "the stale-model scan could not run: a registry or a page is unreadable"
+  || bad "the stale-model scan could not run: the model list or a page is unreadable"
 awk -F '\t' '{ line = substr($0, length($1) + length($2) + length($3) + 4); print $1 "\t" line }' "$tmp/stale-models" | sort -u >> "$tmp/hits"
 
-# A hit no ALLOW entry of its page covers goes to found; an entry that covers
-# no hit goes to stale.
 awk -F '\t' -v found="$tmp/found" -v stale="$tmp/stale" '
   NR == FNR { file[NR] = $1; text[NR] = substr($0, length($1) + 2); n = NR; next }
   {
@@ -517,7 +445,7 @@ while IFS= read -r page; do
     [ -n "$found" ] || bad "$page is clean now: remove it from PENDING"
   elif [ -n "$found" ]; then
     printf '%s\n' "$found"
-    bad "$page names a dropped platform or lane, or an old model (listed above)"
+    bad "$page names a dropped platform or lane, or an old model (listed above); model list: scripts/models/supported-models.json; updates: scripts/models/README.md#updating-the-supported-model-list"
   else
     ok "$page"
   fi
@@ -531,26 +459,15 @@ for page in $PENDING; do
   in_list "$page" "$(cat "$tmp/model-scope")" || bad "PENDING names $page, which is out of scope"
 done
 
-# No tracked shell or JS launcher calls pwsh or powershell. A
-# non-comment line counts when it runs the binary with a PowerShell flag or
-# passes its name to a spawn/exec call. PWSH_ALLOW lists the files that keep
-# such a line on purpose: negative fixtures that feed the string to a guard
-# and this file's own samples. An entry whose
-# file no longer carries a call fails, so the list only shrinks.
 PWSH_CALL=$'(^|[^A-Za-z0-9_.-])["\']?(pwsh|powershell)(\\.exe)?["\']?[[:space:]]+(-[A-Za-z]+([[:space:]]|$)|[^[:space:]]*\\.ps1)|(spawn|spawnSync|exec|execSync|execFile|execFileSync)\\([[:space:]]*.(pwsh|powershell)(\\.exe)?.[,)]'
-# The last two entries are Windows-only test branches kept until the win32
-# branch sweep removes them.
 PWSH_ALLOW='scripts/cr/test-cr-guarded-closure.sh
 scripts/docs/test-docs-dropped-terms.sh
 scripts/hermes/test-parity-guard.sh
 scripts/hooks/test-block-bare-qmd-query.sh
 scripts/hooks/test-block-destructive-commands-a.sh
 scripts/hooks/test-block-edit-live-settings.sh
-scripts/handover/test-merge-on-green.sh
-scripts/test-clean-garden-accounting.sh'
+scripts/handover/test-merge-on-green.sh'
 
-# pwsh_calls ROOT: reads relative paths on stdin, prints path:line:text per call;
-# a file grep cannot read is printed as path:0 so it fails the check, not passes it.
 pwsh_calls() {
   while IFS= read -r f; do
     hits=$(grep -n -i -E "$PWSH_CALL" "$1/$f" 2> /dev/null)
@@ -585,14 +502,10 @@ while IFS= read -r f; do
   [ -n "$(printf '%s\n' "$f" | pwsh_calls "$ROOT")" ] || bad "PWSH_ALLOW names $f, which carries no pwsh call: remove it"
 done <<< "$PWSH_ALLOW"
 
-# The docs agents copy name current markers and files. The scan above exempts
-# the rename table as history, but its kept-names section is a live list:
-# every command (`/name`) or himmel-ops skill id it names must exist.
 RENAMED="$ROOT/docs/migration/renamed-identifiers.md"
 kept=$(awk '/^## Kept names/ { on = 1; next } /^## / { on = 0 } on' "$RENAMED")
 [ -n "$kept" ] || bad "renamed-identifiers.md has no Kept names section"
 kept_missing=""
-# The backticks in the pattern are literal page text.
 # shellcheck disable=SC2016
 for tok in $(grep -o -E '`(/|himmel-ops:)[a-z][a-z0-9-]*`' <<< "$kept" | tr -d '`' | sort -u); do
   name=${tok#/}; name=${name#himmel-ops:}
@@ -618,6 +531,50 @@ minerva_hits=$(cd "$ROOT" && grep -n -i -H 'ponytail' marketplace/plugins/himmel
   marketplace/plugins/himmel-ops/skills/minerva/panel-charter.md marketplace/plugins/himmel-ops/skills/minerva/plan-charter.md 2>&1)
 if [ -n "$minerva_hits" ]; then printf '%s\n' "$minerva_hits"; bad "the minerva skill or a charter names the retired ponytail marker or a file is missing (listed above)"
 else ok "the minerva skill and its charters name the ceilings ledger, not the retired marker"; fi
+
+bad_marketplace_add() {
+  while IFS= read -r f; do
+    awk -v f="$f" '
+      /fails/ { next }
+      {
+        s = $0
+        while (match(s, /marketplace add[ \t]+/)) {
+          s = substr(s, RSTART + RLENGTH); tok = s
+          sub(/^[`"\x27(]+/, "", tok); sub(/[ \t`"\x27)].*$/, "", tok)
+          low = tolower(tok)
+          if (low ~ /(^|\/)yotamleo(-org)?\/himmel(\.git)?$/ || (tok ~ /^(\/|~\/|\.\/|\.\.\/)/ && tok !~ /\/marketplace\/?$/))
+            { print f ":" NR ":" $0; break }
+        }
+      }' "$1/$f" 2> /dev/null
+  done
+}
+
+mkdir "$tmp/ma"
+# shellcheck disable=SC2016
+printf '%s\n' '/plugin marketplace add yotamleo-org/Himmel' 'run `claude plugin marketplace add yotamleo/himmel` now' \
+  'marketplace add https://github.com/yotamleo-org/Himmel' 'marketplace add ~/src/himmel' > "$tmp/ma/bad.md"
+# shellcheck disable=SC2016
+printf '%s\n' '/plugin marketplace add /path/to/Himmel/marketplace' 'claude plugin marketplace add kepano/obsidian-skills' \
+  '(`codex plugin marketplace add` / `codex plugin add`)' \
+  '(`/plugin marketplace add yotamleo-org/Himmel`) fails with "Marketplace file not found"' > "$tmp/ma/good.md"
+ma_hits=$(printf '%s\n' bad.md good.md | bad_marketplace_add "$tmp/ma")
+for n in 1 2 3 4; do
+  case $ma_hits in *"bad.md:$n:"*) ok "marketplace-add check flags bad.md line $n" ;; *) bad "marketplace-add check misses bad.md line $n" ;; esac
+done
+case $ma_hits in *good.md*) bad "marketplace-add check flags a form that resolves or an explanation" ;; *) ok "marketplace-add check passes the working forms and the explanation" ;; esac
+
+git -C "$ROOT" ls-files '*.md' '*.mdx' '*.html' '*.astro' > "$tmp/ma-pages" || : > "$tmp/ma-pages"
+ma_found=$(bad_marketplace_add "$ROOT" < "$tmp/ma-pages")
+if [ ! -s "$tmp/ma-pages" ]; then
+  bad "no tracked page list for the marketplace-add check: git ls-files failed or found nothing"
+else
+  if [ -n "$ma_found" ]; then
+    printf '%s\n' "$ma_found"
+    bad "a page tells the reader to run marketplace add on a form that fails (listed above): the manifest lives in marketplace/, so register <clone>/marketplace"
+  else
+    ok "no page names a marketplace add that fails for this repo"
+  fi
+fi
 
 echo "# pass=$pass fail=$fail"
 [ "$fail" -eq 0 ]

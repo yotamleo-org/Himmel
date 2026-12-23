@@ -15,6 +15,7 @@
 # Usage: bash scripts/handover/test-arm-resume-at-pty.sh
 # Exit:  0 = all pass, 1 = one or more failures.
 set -uo pipefail
+export HEADED_ARM_CPUSLICE=off
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ARM="$SCRIPT_DIR/arm-resume.sh"
@@ -25,14 +26,11 @@ trap 'rm -rf "$TMP"' EXIT
 . "$SCRIPT_DIR/../lib/fleet-slots-shield.sh"
 fleet_slots_shield "$TMP" || exit 1
 export ARM_RESUME_LOG_DIR="$TMP/arm-logs"
-# keep the real bank-preflight's usage-cache refresh off the live cache.
 export CADENCE_USAGE_CACHE="$TMP/bank-cache.json" CLAUDE_USAGE_CACHE="$TMP/bank-cache.json"
 export SKILL_TELEMETRY_DIR="$TMP/telemetry"
 export WORKSPACE_TRUST_CONFIG="$TMP/claude-trust.json"
 export HIMMEL_FLOW_RUNS_LEDGER="$TMP/flow-runs.jsonl"
 unset HIMMEL_HEADROOM_PROXY HEADROOM_BIN ARMAUTOMERGE 2>/dev/null || true
-# Dotenv-read shield: an empty root, so a host .env carrying the
-# ARMAUTOMERGE=1 default cannot turn P4/P5 into a statement about the host.
 mkdir -p "$TMP/dotenv-empty"
 export ARM_RESUME_DOTENV_ROOT="$TMP/dotenv-empty"
 
@@ -62,7 +60,6 @@ make_handover() {
     printf '%s' "$path"
 }
 
-# Scheduler stubs: `at`/`atq` present so schedule_arm takes the at branch.
 SCHED_STUB="$TMP/sched-stub"
 mkdir -p "$SCHED_STUB"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$SCHED_STUB/atq"
@@ -71,8 +68,6 @@ printf '#!/usr/bin/env bash\nexit 1\n' > "$SCHED_STUB/powershell"
 chmod +x "$SCHED_STUB/atq" "$SCHED_STUB/at" "$SCHED_STUB/powershell"
 export FLEET_PS_CMD="$SCHED_STUB/atq"
 
-# Stub claude: report what it is running under, then idle 2s on stdin. A worker
-# that sees EOF here is the death; a worker that times out is alive.
 STUB_BIN="$TMP/stub-bin"
 mkdir -p "$STUB_BIN"
 cat > "$STUB_BIN/claude" <<'EOF'
@@ -89,22 +84,25 @@ cat > "$STUB_BIN/claude" <<'EOF'
 exit 3
 EOF
 chmod +x "$STUB_BIN/claude"
+cp "$STUB_BIN/claude" "$TMP/claude-stub-orig"
 
-# Extract the at job body from a dry-run and run it the way atd does.
 at_body() {
     env PATH="$SCHED_STUB:$PATH" OSTYPE=linux-gnu bash "$ARM" --time "$(future_time)" \
         --handover "$(make_handover)" --dry-run "$@" 2>&1 \
       | awk '/^DRY arm-resume: would at -t/{on=1; next} /^    CMD$/{on=0} on{sub(/^    /,""); print}'
 }
-run_body() {  # $1 = shell binary, $2 = body, $3 = rec file
+run_body() {
+    local planned made="" rc
+    planned=$(printf '%s\n' "$2" | grep -o 'TMPDIR=[^ ]*' | head -n 1)
+    planned=${planned#TMPDIR=}
+    if [ -n "$planned" ] && [ ! -d "$planned" ]; then mkdir -p "$planned" && made="$planned"; fi
     env PATH="$STUB_BIN:$PATH" CLAUDE_REC="$3" "$1" -c "$2" </dev/null >"$TMP/job.out" 2>&1
+    rc=$?
+    [ -z "$made" ] || rmdir "$made" 2>/dev/null
+    return "$rc"
 }
 
 HAVE_SCRIPT=0; command -v script >/dev/null 2>&1 && HAVE_SCRIPT=1; HAVE_PTY=$HAVE_SCRIPT
-# Capability probe (macOS): BSD script(1) needs a real tty on its stdin
-# (`tcgetattr/ioctl: Operation not supported`), which a CI runner does not
-# have, so no pty can be made there. Probe through the lib itself: if it cannot
-# run `true` under a pty, the pty-dependent cases below cannot run on this host.
 if [ "$HAVE_SCRIPT" -eq 1 ] && [ -r "$LIB" ]; then
     # shellcheck source=/dev/null
     if ! ( . "$LIB"; _himmel_pty_run true </dev/null >/dev/null 2>&1 ); then
@@ -139,7 +137,6 @@ else
     echo "SKIP P1-P6: script(1) not on PATH"
 fi
 
-# ---- the lib itself: quoting + fallback ------------------------------------
 if [ -r "$LIB" ]; then
     # shellcheck disable=SC1090
     . "$LIB"
@@ -160,7 +157,6 @@ if [ -r "$LIB" ]; then
         fi
     fi
     if [ "$HAVE_SCRIPT" -eq 1 ]; then
-        # The fifo is the session's stdin: create it owner-only, whatever the umask.
         MKF_STUB="$TMP/mkfifo-stub"; mkdir -p "$MKF_STUB"
         export REAL_MKFIFO STUB_LOG="$TMP/mkfifo"
         REAL_MKFIFO=$(command -v mkfifo)
@@ -178,8 +174,6 @@ EOF
         LEFT=0; for _d in "$TMP"/himmel-pty.*; do [ -e "$_d" ] && LEFT=$((LEFT + 1)); done
         assert_eq "Q5b no private fifo dir is left behind" "0" "$LEFT"
 
-        # BSD/macOS dialect (no util-linux in --version): a stub `script` that
-        # takes `-q[e] FILE cmd...`, exits with the child's status only under -e.
         BSD_DIR="$TMP/bsd-script"; mkdir -p "$BSD_DIR"
         cat > "$BSD_DIR/script" <<'EOF'
 #!/bin/sh
@@ -240,6 +234,70 @@ EOF
     assert_contains "Q3 no script(1): says the worker is un-messageable" "WITHOUT a pty" "$(cat "$TMP/fb.err")"
 else
     echo "FAIL Q0 scripts/lib/pty-run.sh missing"; FAILED=$((FAILED + 1))
+fi
+
+CS_BASH=""
+for _b in /usr/bin/bash /bin/bash; do [ -x "$_b" ] && { CS_BASH="$_b"; break; }; done
+CS="$TMP/cs"
+mkdir -p "$CS/cg/user.slice/user-$UID.slice/user@$UID.service"
+printf '%s\n' "cpuset cpu io memory pids" > "$CS/cg/user.slice/user-$UID.slice/user@$UID.service/cgroup.controllers"
+printf '#!%s\nprintf "%%s\\n" "$*" >> "%s/busctl-calls"\nexit 0\n' "$CS_BASH" "$CS" > "$CS/busctl"
+# shellcheck disable=SC2016  # the stub's $ expands when the stub runs
+printf '#!%s\nprintf "x\\n" >> "%s/timeout-calls"\nwhile [ "${1:-}" = -k ]; do shift 3; done\nexec "$@"\n' "$CS_BASH" "$CS" > "$CS/timeout"
+chmod 755 "$CS/busctl" "$CS/timeout"
+CS_SD="$(cd -P "$(dirname "$ARM")" && pwd -P)"
+CS_WRAP="$CS_SD/fleet-slice-exec.sh"
+cs_tree() {
+    local t="$1" e b
+    mkdir -p "$t/scripts/handover"
+    for e in "$CS_SD/../.."/* "$CS_SD/../.."/.[!.]*; do b="${e##*/}"; [ "$b" = scripts ] || [ -e "$t/$b" ] || ln -s "$e" "$t/$b"; done
+    for e in "$CS_SD/.."/*; do b="${e##*/}"; [ "$b" = handover ] || ln -s "$e" "$t/scripts/$b"; done
+    for e in "$CS_SD"/*; do
+        b="${e##*/}"
+        case "$b" in arm-resume.sh|headed-arm.sh|fleet-slice-exec.sh) ;; *) ln -s "$e" "$t/scripts/handover/$b" ;; esac
+    done
+    cp "$CS_SD/arm-resume.sh" "$CS_SD/headed-arm.sh" "$t/scripts/handover/"
+    [ "${2:-}" = nowrapper ] || [ ! -e "$CS_WRAP" ] || cp "$CS_WRAP" "$t/scripts/handover/"
+    return 0
+}
+
+cs_at() {
+    local arm="$1"; shift
+    env -u HEADED_ARM_CPUSLICE HEADED_ARM_BUSCTL="$CS/busctl" HEADED_ARM_TIMEOUT="$CS/timeout" HEADED_ARM_CGROUP_ROOT="$CS/cg" \
+        PATH="$SCHED_STUB:$PATH" OSTYPE=linux-gnu bash "$arm" --time "$(future_time)" --handover "$(make_handover)" --dry-run "$@" 2>&1 \
+      | awk '/^DRY arm-resume: would at -t/{on=1; next} /^    CMD$/{on=0} on{sub(/^    /,""); print}'
+}
+BODY_CS=$(cs_at "$ARM")
+assert_contains "CS1 the at prelude defines claude() through the wrapper inside _himmel_pty_run" "claude() { _himmel_pty_run $CS_BASH -p $CS_WRAP $CS/busctl $CS/timeout $ARM_RESUME_LOG_DIR/HIMMEL-Resume-" "$BODY_CS"
+assert_contains "CS1 the wrapper is behind a readable test" "if [ -r $CS_WRAP ]; then" "$BODY_CS"
+assert_contains "CS1 the launch lines are untouched: claude still gets the worker argv" "--autocompact" "$BODY_CS"
+assert_contains "CS1 the pty-less branch keeps the wrapper too" "claude() { $CS_BASH -p $CS_WRAP" "$BODY_CS"
+
+if [ "$HAVE_PTY" -eq 1 ]; then
+    cp "$TMP/claude-stub-orig" "$STUB_BIN/claude"
+    BODY_CS_AM=$(cs_at "$ARM" --automerge)
+    rm -f "$CS/busctl-calls"
+    REC="$TMP/rec-cs1"; rm -f "$REC"; run_body sh "$BODY_CS_AM" "$REC"
+    R=$(cat "$REC" 2>/dev/null)
+    assert_contains "CS2 under /bin/sh the stub claude is reached with a tty" "tty0=yes" "$R"
+    assert_contains "CS2 the env prefix (ARMAUTOMERGE=1) reaches the stub claude through the wrapper" "armauto=1" "$R"
+    assert_contains "CS2 the stub busctl, not the system one, was called by the wrapper" "StartTransientUnit" "$(cat "$CS/busctl-calls" 2>/dev/null)"
+
+    cs_tree "$TMP/cs-tree"
+    BODY_DEL=$(cs_at "$TMP/cs-tree/scripts/handover/arm-resume.sh")
+    rm -f "$TMP/cs-tree/scripts/handover/fleet-slice-exec.sh"
+    REC="$TMP/rec-cs3"; rm -f "$REC"; run_body sh "$BODY_DEL" "$REC"
+    assert_contains "CS3 the wrapper deleted after the arm: the stub claude still runs" "argc=" "$(cat "$REC" 2>/dev/null)"
+    cs_tree "$TMP/cs-mut"
+    # shellcheck disable=SC2016  # the pattern is literal text
+    sed 's/if \[ -r \$q_cs_wrap \]; then/if true; then/g' "$TMP/cs-mut/scripts/handover/arm-resume.sh" > "$TMP/cs-mut/mut.new" && mv "$TMP/cs-mut/mut.new" "$TMP/cs-mut/scripts/handover/arm-resume.sh"
+    if cmp -s "$ARM" "$TMP/cs-mut/scripts/handover/arm-resume.sh"; then echo "FAIL CS3 mutation (ii) changed nothing"; FAILED=$((FAILED + 1)); fi
+    BODY_MUT=$(cs_at "$TMP/cs-mut/scripts/handover/arm-resume.sh")
+    rm -f "$TMP/cs-mut/scripts/handover/fleet-slice-exec.sh"
+    REC="$TMP/rec-cs3m"; rm -f "$REC"; run_body sh "$BODY_MUT" "$REC"
+    assert_eq "CS3 mutation (ii): without the [ -r ] guard the deleted-wrapper row goes RED (claude never runs)" "none" "$([ -e "$REC" ] && echo ran || echo none)"
+else
+    echo "SKIP CS2-CS3: script(1) cannot allocate a pty on this host"
 fi
 
 echo "---"

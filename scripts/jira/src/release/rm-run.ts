@@ -6,7 +6,7 @@ import { judgeOperatorRows } from './judge-input.js';
 import { currentFrozen } from './filing-rules.js';
 import type { Authority, IssueSnap, Op, OperatorRow, RequestRow, RulingRow, Verb } from './types.js';
 import { BLOCKER_PULL_DECISION, DELIVERED_DECISION, isRepair } from './operator-acts.js';
-import { fileRequest, isPullRequest, leaseAcquire, leaseRelease, ownerGone, requiredParentOf, rmFence, type RunLease } from './request-queue.js';
+import { fileRequest, isPullRequest, leaseAcquire, leaseRelease, ownerGone, requiredParentOf, rmFence, type RunLease, voidedRequests } from './request-queue.js';
 import { apply, claim, type DoorJiraPort, mergeEvidenceFor, rule } from './rule-apply.js';
 import { type Ctx, f, latestRequests, type Loaded, loadOrThrow, locked, readLease, readMirror, reduceLoaded, ts } from './engine-core.js';
 
@@ -116,6 +116,7 @@ export interface JudgeInput {
   required_parent?: Record<string, string>;
   /** True when current is frozen (a verified freeze row holds it); a caller that leaves it out is read as frozen. */
   frozen?: boolean;
+  mirror_facts?: string[];
 }
 
 export type Judge = (input: JudgeInput, opts?: { signal?: AbortSignal }) => Promise<Decision[]>;
@@ -144,9 +145,10 @@ function overlay(mirrored: IssueSnap | undefined, live: IssueSnap): IssueSnap {
   return out as unknown as IssueSnap;
 }
 
-async function liveIssues(ctx: Ctx, keys: string[], mirrored: Map<string, IssueSnap> | null): Promise<{ issues: IssueSnap[]; fallback: Set<string> }> {
+async function liveIssues(ctx: Ctx, keys: string[], mirrored: Map<string, IssueSnap> | null): Promise<{ issues: IssueSnap[]; fallback: Set<string>; read: Set<string> }> {
   const jira = ctx.jira as DoorJiraPort;
   const fallback = new Set<string>();
+  const liveRead = new Set<string>();
   let open = 0;
   let first: number | undefined;
   const waiters: Array<() => void> = [];
@@ -177,6 +179,7 @@ async function liveIssues(ctx: Ctx, keys: string[], mirrored: Map<string, IssueS
     try {
       const live = await Promise.race([read, new Promise<undefined>((resolve) => { timer = setTimeout(() => { stop.abort(); resolve(undefined); }, LIVE_LOOKUP_MS); })]);
       if (live === undefined) { fallback.add(key); return m; }
+      if (live) liveRead.add(key);
       return live ? overlay(m, live) : m;
     } catch {
       fallback.add(key);
@@ -187,7 +190,7 @@ async function liveIssues(ctx: Ctx, keys: string[], mirrored: Map<string, IssueS
     }
   };
   const got = await Promise.all(keys.map(one));
-  return { issues: got.flatMap((i) => i ?? []), fallback };
+  return { issues: got.flatMap((i) => i ?? []), fallback, read: liveRead };
 }
 
 function unclaim(ctx: Ctx, req: string): void {
@@ -207,6 +210,25 @@ function hold(ctx: Ctx, req: string, reason: string): void {
     if (!r || r.state !== `claimed:${lease.epoch}`) return;
     const { prev: _p, mac: _m, ...rest } = r;
     appendChain<RequestRow>(f(ctx, 'requests.jsonl'), l.k, { ...rest, ts: ts(ctx), state: 'held', reason });
+  });
+}
+
+const PLACEMENT_HELD = /^placement-held (\d+):/;
+export const PLACEMENT_HOLDS = 6;
+
+const isPlacement = (q: RequestRow): boolean =>
+  q.from === 'arrive' && !!q.evidence && typeof q.evidence === 'object' && (q.evidence as { rule?: unknown }).rule === 'placement';
+
+function reopenHeld(ctx: Ctx, req: string, reason: string): number {
+  return locked(ctx, (l) => {
+    const lease = rmFence(ctx, l);
+    const r = latestRequests(readChain<RequestRow>(f(ctx, 'requests.jsonl'), l.k)).get(req);
+    if (!r || r.state !== `claimed:${lease.epoch}`) return 0;
+    const n = Number(PLACEMENT_HELD.exec(r.reason ?? '')?.[1] ?? 0) + 1;
+    if (n >= PLACEMENT_HOLDS) return n;
+    const { prev: _p, mac: _m, ...rest } = r;
+    appendChain<RequestRow>(f(ctx, 'requests.jsonl'), l.k, { ...rest, ts: ts(ctx), state: 'open', reason: `placement-held ${n}: ${reason}` });
+    return n;
   });
 }
 
@@ -300,6 +322,8 @@ export interface RmRunOptions {
   pid?: number;
   /** Called once the judge answers or fails: how many requests it was asked and how long it took (decision 815). */
   onJudge?: (requests: number, ms: number) => void;
+  /** Claim only requests on these keys; a request on any other key is left as it is. */
+  onlyKeys?: string[];
 }
 
 export function rmRunSummary(release: string, lines: string[]): string | null {
@@ -320,7 +344,7 @@ function queueRequest(ctx: Ctx, q: RequestRow, queue: QueuedRequest): string {
 export async function rmRun(ctx: Ctx, judge: Judge, o: RmRunOptions = {}): Promise<string[]> {
   const l = loadOrThrow(ctx);
   const pending = [...latestRequests(l.requests).values()].filter((r) => r.state === 'open' || r.state.startsWith('claimed:'));
-  if (!pending.length && !unfinishedRulings(l.rulings).length) return [`RM-RUN ${ctx.release}: nothing pending`];
+  if (!pending.length && !voidedRequests(l).length && !unfinishedRulings(l.rulings).length) return [`RM-RUN ${ctx.release}: nothing pending`];
 
   const doc = o.doc ?? join(ctx.dir, 'rm-runs', `run-${ts(ctx).replace(/[:.]/g, '-')}.md`);
   const rctx: Ctx = { ...ctx, env: { ...ctx.env, HIMMEL_RELEASE_MANAGER: '1', HIMMEL_RM_DOC: doc, HIMMEL_RM_RELEASE: ctx.release } };
@@ -354,7 +378,7 @@ export async function rmRun(ctx: Ctx, judge: Judge, o: RmRunOptions = {}): Promi
     }
     const seen = new Set<string>();
     const claimed: RequestRow[] = [];
-    for (const q of claim(rctx)) {
+    for (const q of claim(rctx, o.onlyKeys)) {
       if (seen.has(q.key)) unclaim(rctx, q.req);
       else { seen.add(q.key); claimed.push(q); }
     }
@@ -364,7 +388,7 @@ export async function rmRun(ctx: Ctx, judge: Judge, o: RmRunOptions = {}): Promi
       const delivered = deliveredDecisions(now, mirror, claimed, ctx.deliveredPr);
       const asked = claimed.filter((q) => !isPullRequest(q) && !delivered.has(q.req));
       const history = now.requests.verified;
-      const required_parent = requiredParentOf(history);
+      const required_parent = requiredParentOf(history, now.rulings.verified);
       const keys = new Set(asked.map((r) => r.key));
       const followUpOf = (q: RequestRow): string[] => {
         const p = (q.evidence && typeof q.evidence === 'object' ? (q.evidence as { follow_up_of?: unknown }).follow_up_of : undefined);
@@ -379,8 +403,10 @@ export async function rmRun(ctx: Ctx, judge: Judge, o: RmRunOptions = {}): Promi
       }
       const settled = [...newest.values()].filter((r) => r.phase === 'applied' || r.phase === 'receipted');
       const receipted = settled.filter((r) => r.phase === 'receipted');
-      const live = await liveIssues(ctx, [...new Set([...keys, ...parents])], mirror.issues);
+      const judgedKeys = [...new Set([...keys, ...parents])];
+      const live = await liveIssues(ctx, judgedKeys, mirror.issues);
       const issues = live.issues;
+      const mirror_facts = judgedKeys.filter((k) => !live.read.has(k));
       halt();
       let decisions: Decision[];
       const judgeStart = Date.now();
@@ -390,7 +416,7 @@ export async function rmRun(ctx: Ctx, judge: Judge, o: RmRunOptions = {}): Promi
           records: reduceLoaded(now, mirror).records.filter((r) => keys.has(r.key)),
           operator: judgeOperatorRows(ctx.release, now.operator.verified, asked, issues, receipted),
           rulings: [...new Set([...settled.filter((r) => keys.has(r.key)), ...receipted.slice(-40)])],
-          issues, ruled_at, required_parent, frozen: currentFrozen(now),
+          issues, ruled_at, required_parent, frozen: currentFrozen(now), mirror_facts,
         }, { signal: stop.signal }), stop, o.judgeTimeoutMs);
       } catch (e) {
         if (e instanceof JudgeReplyError) {
@@ -425,6 +451,14 @@ export async function rmRun(ctx: Ctx, judge: Judge, o: RmRunOptions = {}): Promi
             continue;
           }
           if (isHold(d)) {
+            if (isPlacement(q)) {
+              const n = reopenHeld(rctx, q.req, d.reason);
+              if (n >= PLACEMENT_HOLDS) {
+                hold(rctx, q.req, d.reason);
+                lines.push(`HELD-PARKED ${q.req}: ${d.reason}`);
+              } else lines.push(`HELD ${q.req}: ${d.reason}; open again`);
+              continue;
+            }
             lines.push(`HELD ${q.req}: ${d.reason}`);
             if (isRepair(q)) hold(rctx, q.req, d.reason);
             continue;

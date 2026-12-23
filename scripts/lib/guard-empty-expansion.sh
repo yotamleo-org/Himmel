@@ -36,12 +36,6 @@
 # `$` the backslash stays, so the re-read never forms a new `$"` or `${`.
 # shellcheck disable=SC2016 # sed program text: the `$` is a regex literal
 _GEE_SED='s/(\\[^$])|(^|[^$\\]|\\[^$])\\\$([A-Za-z_][A-Za-z0-9_]*|[0-9@*#?!])(:[A-Za-z]|\[[^]]*\])*(")|\$([A-Za-z_][A-Za-z0-9_]*|[0-9@*#?!])(:[A-Za-z]|\[[^]]*\])*/\1\2\5/g'
-# `${…}` is cut by a scanner, not a regex: a quoted brace inside it
-# (`${V+'"'"'{}'"'"'}git stash`) must not end the expansion early. Single
-# quotes, double quotes and backslashes are honoured; only `${` nests (a bare
-# `{` is a pattern character, as in `${V#{}`); a `}` inside `$(…)` or backticks
-# does not close it (`${V:-$(true })}git stash`); an unterminated expansion
-# drops the rest of the line.
 # shellcheck disable=SC2016 # awk program text
 _GEE_AWK='{
   s = $0; out = ""; n = length(s); i = 1; hard = 0; k = 0; eb = 0; chk = 0
@@ -102,19 +96,11 @@ guard_expansion_recheck() {
             return 2
         fi
     fi
-    # newlines ride as SOH so an expansion that spans lines is one match.
     if ! stripped=$(printf '%s' "$cmd" | LC_ALL=C tr '\n' '\001' \
         | LC_ALL=C sed -E "$_GEE_SED" | LC_ALL=C awk "$_GEE_AWK" | LC_ALL=C tr '\001' '\n'); then
         echo "guard-empty-expansion: cannot strip expansions - failing closed" >&2
         return 2
     fi
-    # the command with each ${name[:]-word}, ${name[:]=word} and ${name[:]+word}
-    # replaced by its word: the protected program can ride in the default word
-    # which removing the expansion never shows.
-    # Each default expansion is independently set or unset at run time, so every
-    # word-or-dropped combination is a form (`${A:-git} ${B:-x} stash drop` with
-    # B empty runs `git stash drop`); bit k of the mask picks the word of the
-    # k-th one.
     if ! count=$(printf '%s' "$cmd" | LC_ALL=C tr '\n' '\001' | LC_ALL=C awk -v mode=count "$_GEE_AWK"); then
         echo "guard-empty-expansion: cannot count default words - failing closed" >&2
         return 2
@@ -147,7 +133,6 @@ guard_expansion_recheck() {
     return 0
 }
 
-# _gee_rerun HOOK INPUT CMD FORM DEPTH — run the hook on FORM; 2 when it denies.
 _gee_rerun() {
     local hook=$1 input=$2 cmd=$3 form=$4 depth=$5 child err rc
     [ "$form" != "$cmd" ] || return 0

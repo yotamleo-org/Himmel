@@ -17,6 +17,7 @@ if [ ! -f "$GATE" ]; then
 fi
 
 TMPBASE="${TMPDIR:-$HOME/himmel_tmp}"
+TMPBASE="${TMPBASE%/}"
 mkdir -p "$TMPBASE" || { echo "cannot make $TMPBASE" >&2; exit 1; }
 T="$(mktemp -d "$TMPBASE/no-tmp-literal.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
 trap 'rm -rf "$T"' EXIT
@@ -137,7 +138,7 @@ cp "$GATE" "$T/dirlist/"
 OUT="$(cd "$R" && bash "$T/dirlist/check-no-tmp-literal.sh" --range HEAD~1 2>&1)"; RC=$?
 probe="$(awk 'BEGIN { print (getline x < "/") }' 2>/dev/null)"; probe_rc=$?
 if [ "$probe_rc" -ne 0 ]; then
-    fail "the awk directory-read probe itself failed (rc=$probe_rc)"
+    if [ "$RC" -eq 2 ] && has "awk failed (rc=$probe_rc)"; then pass "an awk that aborts on a directory read fails the gate closed, rc 2"; else fail "awk aborts on a directory (rc=$probe_rc) -> gate rc=$RC: $OUT"; fi
 elif [ "$probe" = "-1" ]; then
     if [ "$RC" -eq 2 ] && has "allow list $T/dirlist/no-tmp-literal-allow.tsv cannot be read"; then pass "an allow list awk cannot read fails closed with its name"; else fail "awk read error -> rc=$RC: $OUT"; fi
 else
@@ -151,6 +152,68 @@ if [ "$(id -u)" -ne 0 ]; then
     chmod 600 "$T/unreadable/no-tmp-literal-allow.tsv"
     if [ "$RC" -eq 2 ] && has "allow list $T/unreadable/no-tmp-literal-allow.tsv cannot be read"; then pass "an unreadable allow list is rc 2 and names the file"; else fail "unreadable allow list -> rc=$RC: $OUT"; fi
 fi
+
+echo "== 8. a base that moved on does not turn its own fixes into this branch's additions =="
+mkrepo
+git -C "$R" checkout -q -b br
+printf 'plain too\n' >> "$R/scripts/x.test.mjs"; commit
+git -C "$R" checkout -q main
+printf 'first\nlast\n' > "$R/scripts/old.sh"; commit
+git -C "$R" checkout -q br
+gate --range main; want "a branch behind a main that removed an old /tmp line passes" 0
+mkrepo
+git -C "$R" checkout -q -b br
+printf 'd=/tmp/x\n' >> "$R/scripts/x.test.mjs"; commit
+git -C "$R" checkout -q main
+printf 'later\n' >> "$R/scripts/old.sh"; commit
+git -C "$R" checkout -q br
+gate --range main; want "a branch behind main still fails on its own /tmp line" 1
+printf 'plain\n' > "$R/scripts/x.test.mjs"; commit
+gate --range main; want "the net diff is judged: a later commit that repairs the line passes" 0
+gate --range main --tip HEAD~1; want "--tip at the repaired-away commit still fails (a different tip, a different verdict)" 1
+
+echo "== 9. the pre-push hook runs this gate against origin/main, so a /tmp path fails before the push =="
+CFG="$SELF_DIR/../../.pre-commit-config.yaml"
+ENTRY="$(awk '/- id: no-tmp-literal$/ { on = 1 } on && /entry: / { sub(/.*entry: /, ""); print; exit }' "$CFG")"
+case "$ENTRY" in
+    "bash -c 'bash scripts/lint/check-no-tmp-literal.sh --range origin/main --tip \"\${PRE_COMMIT_TO_REF:-HEAD}\"'") pass "no-tmp-literal hook registered with the origin/main range" ;;
+    *) fail "no-tmp-literal hook entry missing or changed in .pre-commit-config.yaml: '$ENTRY'" ;;
+esac
+if awk '/- id: no-tmp-literal$/ { on = 1; next } on && /- id: / { exit } on && /stages: \[pre-push\]/ { f = 1; exit } END { exit !f }' "$CFG"; then pass "no-tmp-literal hook runs at pre-push"; else fail "no-tmp-literal hook is not at stage pre-push"; fi
+mkrepo
+mkdir -p "$R/scripts/lint"; cp "$GATE" "$SELF_DIR/no-tmp-literal-allow.tsv" "$R/scripts/lint/"
+git -C "$R" add -A; git -C "$R" commit -q -m gate
+git -C "$R" update-ref refs/remotes/origin/main HEAD
+printf 'd=/tmp/x\n' > "$R/scripts/new.sh"; commit
+OUT="$(cd "$R" && bash -c "$ENTRY" 2>&1)"; RC=$?; want "the hook entry refuses a /tmp literal before the push" 1
+printf 'd="$TMPDIR/x"\n' > "$R/scripts/new.sh"; commit
+OUT="$(cd "$R" && bash -c "$ENTRY" 2>&1)"; RC=$?; want "the hook entry passes once the line is repaired" 0
+git -C "$R" checkout -q -b other
+printf 'd=/tmp/y\n' > "$R/scripts/other.sh"; commit
+git -C "$R" checkout -q -
+OUT="$(cd "$R" && PRE_COMMIT_TO_REF=other bash -c "$ENTRY" 2>&1)"; RC=$?; want "a push of another ref judges that ref, not the checked-out HEAD" 1
+
+echo "== 10. a tip with no shared history is scanned in full, not skipped =="
+orphan() {
+    git -C "$R" checkout -q --orphan "$1" || fail "cannot make the orphan $1"
+    git -C "$R" rm -rq -f . || fail "cannot empty the orphan $1"
+    mkdir -p "$R/data"; printf '{}\n' > "$R/data/graph.json"
+}
+orphan_commit() { git -C "$R" add -A; git -C "$R" commit -q -m orphan; git -C "$R" checkout -q main; }
+mkrepo
+orphan graph-data; orphan_commit
+gate --range main --tip graph-data
+if [ "$RC" -eq 0 ] && has "shares no history with the base, scanned in full"; then pass "an orphan tip with no scripts/ passes and says it was scanned in full"; else fail "orphan tip without scripts -> rc=$RC: $OUT"; fi
+mkrepo
+orphan graph-data; mkdir -p "$R/scripts"; printf 'd="$TMPDIR/x"\n' > "$R/scripts/clean.sh"; orphan_commit
+gate --range main --tip graph-data; want "an orphan tip with a clean scripts/ file passes" 0
+mkrepo
+orphan graph-data; mkdir -p "$R/scripts"; printf 'd=/tmp/x\n' > "$R/scripts/bad.sh"; orphan_commit
+gate --range main --tip graph-data
+if [ "$RC" -eq 1 ] && has "scripts/bad.sh:1: literal tmp path: d=/tmp/x"; then pass "an orphan tip that adds a /tmp literal under scripts/ is refused (no bypass)"; else fail "orphan tip with a literal -> rc=$RC: $OUT"; fi
+mkrepo
+orphan graph-data; mkdir -p "$R/scripts/lib"; printf 'root=/tmp/guard\n' > "$R/scripts/lib/himmel-tmp.sh"; orphan_commit
+gate --range main --tip graph-data; want "an orphan tip keeps the allow list: an allow-listed file passes" 0
 
 echo
 echo "Results: $PASS passed, $FAIL failed"

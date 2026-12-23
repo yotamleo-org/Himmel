@@ -71,8 +71,6 @@ notice_check() {
 notice_refusal=$(notice_check "$verdict") || die "cannot scan $verdict for a pasted completion notice"
 [ -z "$notice_refusal" ] || die "$verdict holds a task-notification block with no tool-use-id or no output-file; a completion notice pasted into a verdict file is not the critic's own return, so the seal refuses it"
 
-# Each reader below consumes the whole file before the match: a `grep -q` at the end of a pipe exits
-# at its first hit, and under pipefail the upstream grep then dies of SIGPIPE on a large return.
 return_text=$(grep -v '^CONTENT-SHA256 ' "$verdict")
 
 read_cr=$'\r'; read_nbsp=$'\xc2\xa0'; read_hex='^[0-9a-fA-F]{7,}$'; read_sha='^[0-9a-fA-F]{64}$'
@@ -87,7 +85,7 @@ while IFS= read -r numbered; do
   [[ "$text" =~ $read_head ]]; read_first=${BASH_REMATCH[3]}
   read_trim=${text//$read_nbsp/ }; read_trim=${read_trim%"${read_trim##*[![:space:]]}"}; read_last=${read_trim##*[[:space:]]}
   if [ -n "$read_first" ] && [[ "$read_first" != /* ]] && ! [[ "$read_first" =~ $read_hex ]] && ! [[ "$read_last" =~ $read_sha ]]; then continue; fi
-  read_exotic=$(LC_ALL=C; case "$text" in *[!\ -~$'\t']*) echo yes ;; esac)
+  read_exotic=$(LC_ALL=C; case "$text" in (*[!\ -~$'\t']*) echo yes ;; esac)
   [ -z "$read_exotic" ] || die "$verdict:$lineno: malformed READ line '$text'; a READ quote holds printable ASCII only, so no seal is written"
   [[ "$text" =~ $read_sha_first || "$text" =~ $read_path_first ]] \
     || die "$verdict:$lineno: malformed READ line '$text'; a READ quote is 'READ <sha256> <path>' or 'READ <absolute path> <sha256>', so no seal is written"

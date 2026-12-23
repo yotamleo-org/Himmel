@@ -23,10 +23,14 @@ PIN_PENDING = []
 NAMED = {"chief-ask": ("escalate", "scripts/handover/chief-kit/ask-mirror.sh"),
          "bypass-ask": ("escalate", "scripts/station-ops/bypass-launchd.sh"),
          "bypass-failed": ("escalate", "scripts/station-ops/bypass-launchd.sh"),
-         "bypass-result": ("monitor", "scripts/station-ops/bypass-launchd.sh"),
+         "bypass-result": ("silent", "scripts/station-ops/bypass-launchd.sh"),
+         "bypass-refusal": ("monitor", "scripts/station-ops/bypass-launchd.sh"),
          "denial-page": ("silent", "scripts/handover/chief-kit/chief-wait.sh"),
          "version-approval": ("escalate", "scripts/handover/chief-kit/version-approval-alert.sh"),
-         "claude-only-clear": ("monitor", "scripts/cr/clear-review-marker.sh"),
+         "claude-only-clear": ("silent", "scripts/cr/clear-review-marker.sh"),
+         "afk-grant-approved": ("silent", "scripts/lib/afk-sudo-request"),
+         "critic-floor-only": ("silent", "scripts/cr/critic-panel.sh"),
+         "failure-review": ("silent", "scripts/eval/worker-digest/failure_review.py"),
          "cadence:graph-key-*": ("escalate", "scripts/graphify/semantic-update.sh")}
 NAMED_PINNED = ["cadence:graph-key-*", "version-approval", "claude-only-clear"]
 METHOD3 = ["vault-stall", "vm-maintain-cadence", "graph-channel-publish", "librarian"]
@@ -230,7 +234,7 @@ VARIABLE_SITES = {
     "scripts/lib/merge-block-alert.sh": [],
     "scripts/luna/vault-stall-alert.sh": ["cadence:vault-stall", "cadence:vault-stall-repair", "failure-review", "cache-health"],
     "scripts/station-ops/recover.sh": ["recover-failed", "recover-ok"],
-    "scripts/station-ops/bypass-launchd.sh": ["bypass-ask", "bypass-failed", "bypass-result"],
+    "scripts/station-ops/bypass-launchd.sh": ["bypass-ask", "bypass-failed", "bypass-result", "bypass-refusal"],
     "scripts/telegram/chief-route.ts": [],
     "scripts/cr/critic-alert.sh": ["critic-floor-only", "critic-no-review"],
 }
@@ -382,7 +386,10 @@ sed "s#/__REPO__#$REPO#" "$T/samples.ts" > "$T/samples-run.ts" && mv "$T/samples
 
 mkdir -p "$T/stub" "$T/fx"
 for s in crontab qmd claude graphify; do printf '#!/bin/sh\nexit 0\n' > "$T/stub/$s"; chmod +x "$T/stub/$s"; done
-export LINT_STUB_PATH="$T/stub:/usr/bin:/bin"
+mkdir -p "$T/nodeshim"
+printf '#!/bin/sh\ncase "$*" in *route.mjs*) printf %%s '"'"'{"model":"stub-model","alias":"stub-model"}'"'"' ;; *) cat >/dev/null; printf %%s stub-model ;; esac\n' > "$T/nodeshim/node"
+chmod +x "$T/nodeshim/node"
+export LINT_STUB_PATH="$T/stub:/usr/bin:/bin:$T/nodeshim"
 cat > "$T/emitters" <<'EM'
 bash scripts/luna/qmd-cadence.sh arm --dry-run
 bash scripts/luna/graphmap-cadence.sh arm --with-publish --vault "$LINT_VAULT" --dry-run
@@ -451,7 +458,7 @@ mut "$T/op-nopin.json" '[r.pop("pin") for r in t["kinds"] if r["kind"]=="hold-as
 lint_dirty "a table copy with the hold-ask-operator pin removed fails the lint" "hold-ask-operator: control row has no pin" --table "$T/op-nopin.json" --only pins
 
 lint_clean "the bypass, version-approval and graph-key escalations are named with their class and sender" --table "$TABLE" --only named
-for k in bypass-ask bypass-failed bypass-result denial-page version-approval 'cadence:graph-key-*'; do
+for k in bypass-ask bypass-failed bypass-result bypass-refusal denial-page version-approval 'cadence:graph-key-*'; do
   mut "$T/named-drop.json" "t['kinds']=[r for r in t['kinds'] if r['kind']!='$k']"
   lint_dirty "a table copy with the $k row dropped fails the lint" "$k has no row" --table "$T/named-drop.json" --only named
 done
@@ -463,9 +470,19 @@ for c in monitor escalate; do
   mut "$T/named-up.json" "[r.update({'class':'$c'}) for r in t['kinds'] if r['kind']=='denial-page']"
   lint_dirty "the quiet kind denial-page set to $c fails the lint (nobody acts on it, so it stays silent)" "denial-page must be silent" --table "$T/named-up.json" --only named
 done
-for c in silent escalate; do
+for k in afk-grant-approved critic-floor-only claude-only-clear failure-review; do
+  for c in monitor escalate; do
+    mut "$T/named-up.json" "[r.update({'class':'$c'}) for r in t['kinds'] if r['kind']=='$k']"
+    lint_dirty "the info-only $k set to $c fails the lint (it only records an outcome, so it stays silent)" "$k must be silent" --table "$T/named-up.json" --only named
+  done
+done
+for c in monitor escalate; do
   mut "$T/named-up.json" "[r.update({'class':'$c'}) for r in t['kinds'] if r['kind']=='bypass-result']"
-  lint_dirty "bypass-result set to $c fails the lint (it carries real refusals, so it stays monitor)" "bypass-result must be monitor" --table "$T/named-up.json" --only named
+  lint_dirty "bypass-result set to $c fails the lint (it only records a launch or an answer, so it stays silent)" "bypass-result must be silent" --table "$T/named-up.json" --only named
+done
+for c in silent escalate; do
+  mut "$T/named-up.json" "[r.update({'class':'$c'}) for r in t['kinds'] if r['kind']=='bypass-refusal']"
+  lint_dirty "bypass-refusal set to $c fails the lint (it carries real refusals, so it stays monitor)" "bypass-refusal must be monitor" --table "$T/named-up.json" --only named
 done
 mut "$T/named-sender.json" "[r.update({'sender':'scripts/handover/chief-kit/chief-wait.sh'}) for r in t['kinds'] if r['kind']=='version-approval']"
 lint_dirty "version-approval with another sender fails the lint" "version-approval: sender must be" --table "$T/named-sender.json" --only named

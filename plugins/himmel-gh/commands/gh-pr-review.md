@@ -21,4 +21,4 @@ flag values.
 
 Note: `gh pr review` requires one of `--approve`, `--request-changes`, or `--comment` plus `--body`. If the user did not specify a verdict flag, ask via AskUserQuestion which they want.
 
-Output only the runner's one-line summary. If `gh pr review` returns no obvious confirmation string, the runner falls back to last-line of stdout (or `OK` if stdout is empty and exit code is 0 — per the runner's 6-tier summary extraction).
+Output only the runner's one-line summary.

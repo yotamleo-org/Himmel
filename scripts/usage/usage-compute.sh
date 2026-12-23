@@ -1,39 +1,6 @@
 #!/usr/bin/env bash
-# scripts/usage/usage-compute.sh -- per-ticket usage records, computed once,
-# append-only. Joins two computations that used to live apart:
-#   1. per-session tokens   -- scripts/lib/usage-attribution.sh output
-#   2. CR rounds / verdicts -- the CR critic ledger (scripts/cr/ledger-append.sh)
-# Both read local files and fail closed. A third, opt-in join
-# adds PR/CI facts from gh when --repo is given; it fails closed too: any gh
-# failure aborts the WHOLE run before anything is appended, and a record never
-# stores null for an unknown fact.
-# into ONE record per ticket (schema: docs/internals/usage-records.md).
-#
-# Usage:
-#   usage-compute.sh [--projects <dir>] [--ledger <file>] [--store <dir>]
-#                    [--range KEY-a..KEY-b | --tickets K1,K2]
-#                    [--since <iso>] [--repo OWNER/NAME [--gh <executable>]]
-#                    [--budget-seconds <n>] [--max-windows <n>] [--print]
-#
-# It also appends `phase-cost` rows (one per day, session and phase, see
-# docs/internals/usage-records.md); those ignore --since and the ticket selectors.
-#
-# The build runs in windows: the sessions (a top-level transcript with its
-# subagents) whose files changed since the last run, grouped by the local day of
-# their newest file, newest day first. Each window appends its phase-cost rows, replaces
-# its transcripts' call states and emitted maps and moves <store>/build-checkpoint.json
-# in one commit (a .commit journal); the ticket records follow
-# when no window is left, so a reader never sees a ticket's partial total. A run
-# starts no new window once --budget-seconds (default 240, 0 = no bound) have
-# passed or --max-windows windows are done, and a run that is stopped or killed
-# resumes at the first window it did not commit. --print and --repo run one
-# window over everything that changed (--repo keeps its all-or-nothing join).
-#
-# Default appends changed records to <store>/records.jsonl; --print writes the
-# records to stdout and touches no store. A record carries ids and numbers
-# only -- never message text -- and no compute timestamp, so a rerun on the
-# same inputs is byte-identical and an unchanged record is not re-appended.
-#
+# scripts/usage/usage-compute.sh -- per-ticket usage records, computed once, append-only (schema: docs/internals/usage-records.md).
+# Joins per-session tokens with CR ledger rounds; --repo adds gh PR/CI facts. Fails closed: a gh failure aborts before any append. Usage: [--projects <dir>] [--ledger <file>] [--store <dir>] [--range KEY-a..KEY-b | --tickets K1,K2] [--since <iso>] [--handover-dir <dir> (default $HANDOVER_DIR; where a leg's worker doc `<session name>.md` is found for its Leg kind; no doc = `leg_kind` null)] [--verdict-ledger <file> (default $CADENCE_USAGE_LEDGER, else ~/.himmel/cadence-ledger.jsonl; read only: the logins a phase-cost row's calls are stamped with)] [--repo OWNER/NAME [--gh <exe>]] [--budget-seconds <n> (default 240, 0 = no bound)] [--max-windows <n>] [--max-units-per-commit <n> (default 40, 0 = one commit per day)] [--print]; appends changed records to <store>/records.jsonl (--print writes them to stdout and touches no store); also appends `phase-cost` rows, which ignore --since and the ticket selectors.
 # Platform guard: pure bash 3.2-safe + jq.
 set -euo pipefail
 
@@ -44,6 +11,9 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../lib/prim.sh
 . "$HERE/../lib/prim.sh" || exit 1
 BANK="$HERE/../lib/usage-attribution.sh"
+# shellcheck source=../lib/py-armor.sh
+. "$HERE/../lib/py-armor.sh" || exit 1
+GEN_BRIEFS="$HERE/../handover/chief-kit/gen-briefs.py"
 
 PROJECTS="${HOME}/.claude/projects"
 LEDGER=""
@@ -57,8 +27,10 @@ REPO=""
 GH=""
 BUDGET=240
 MAXWIN=0
+MAXUNITS=40
+HANDOVER_ROOT="${HANDOVER_DIR:-}"
+VERDICT_LEDGER="${CADENCE_USAGE_LEDGER:-${HOME}/.himmel/cadence-ledger.jsonl}"
 
-# one shared check: a value-taking flag must be followed by a non-empty value
 need_val() { [ -n "${2:-}" ] || die "$1 needs a non-empty value"; }
 
 while [ $# -gt 0 ]; do
@@ -69,19 +41,21 @@ while [ $# -gt 0 ]; do
     --range)    need_val "$@"; RANGE="$2"; shift 2 ;;
     --tickets)  need_val "$@"; TICKETS="$2"; shift 2 ;;
     --since)    need_val "$@"; SINCE="$2"; shift 2 ;;
+    --handover-dir) need_val "$@"; HANDOVER_ROOT="$2"; shift 2 ;;
+    --verdict-ledger) need_val "$@"; VERDICT_LEDGER="$2"; shift 2 ;;
     --repo)     need_val "$@"; REPO="$2"; shift 2 ;;
     --gh)       need_val "$@"; GH="$2"; shift 2 ;;
     --budget-seconds) need_val "$@"; BUDGET="$2"; shift 2 ;;
     --max-windows)    need_val "$@"; MAXWIN="$2"; shift 2 ;;
+    --max-units-per-commit) need_val "$@"; MAXUNITS="$2"; shift 2 ;;
     --print)    PRINT=1; shift ;;
     *) die "unknown argument: $1" ;;
   esac
 done
 [[ "$BUDGET" =~ ^[0-9]+$ ]] || die "--budget-seconds must be a whole number of seconds (0 = no bound): $BUDGET"
 [[ "$MAXWIN" =~ ^[0-9]+$ ]] || die "--max-windows must be a whole number (0 = no limit): $MAXWIN"
+[[ "$MAXUNITS" =~ ^[0-9]+$ ]] || die "--max-units-per-commit must be a whole number (0 = one commit per day): $MAXUNITS"
 
-# The gh join needs an explicit repo (never inferred from the cwd) and a gh
-# that is ONE executable path (a path with a space is fine; arguments are not).
 if [ -n "$GH" ] && [ -z "$REPO" ]; then die "--gh needs --repo"; fi
 if [ -n "$REPO" ]; then
   [[ "$REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || die "--repo must be OWNER/NAME: $REPO"
@@ -89,8 +63,6 @@ if [ -n "$REPO" ]; then
   command -v "$GH" >/dev/null 2>&1 || die "gh not found or not executable (one path, no arguments): $GH"
 fi
 
-# An explicit input that is missing or unreadable fails closed before anything
-# is written; a default may be absent (noted, treated as empty).
 if [ "$PROJECTS_SET" = 1 ]; then
   if [ ! -d "$PROJECTS" ] || [ ! -r "$PROJECTS" ]; then die "--projects is not a readable directory: $PROJECTS"; fi
 elif [ ! -d "$PROJECTS" ]; then
@@ -104,7 +76,6 @@ else
   [ -f "$LEDGER" ] || echo "usage-compute: note: default CR ledger absent ($LEDGER); no CR data" >&2
 fi
 
-# Ticket selector -> {prefix, lo, hi} or {list} or {} (all).
 SEL='{}'
 if [ -n "$RANGE" ] && [ -n "$TICKETS" ]; then die "--range and --tickets are exclusive"; fi
 if [ -n "$RANGE" ]; then
@@ -114,7 +85,6 @@ if [ -n "$RANGE" ]; then
   fi
   SEL="$(jq -nc --arg p "${BASH_REMATCH[1]}" --argjson lo "${BASH_REMATCH[2]}" --argjson hi "${BASH_REMATCH[4]}" '{prefix:$p,lo:$lo,hi:$hi}')"
 elif [ -n "$TICKETS" ]; then
-  # every comma-separated entry must be a KEY-n (a trailing comma is an empty entry)
   if ! jq -ne --arg l "$TICKETS" '($l | split(",") | length > 0 and all(.[]; test("^[A-Z][A-Z0-9]*-[0-9]+$")))' >/dev/null; then
     die "--tickets must be comma-separated KEY-n entries: $TICKETS"
   fi
@@ -125,8 +95,6 @@ fi
 . "$HERE/../lib/resolve-node.sh" || exit 1
 NODE="$(resolve_node)" || die "node is required for the phase-cost pass and was not found (PATH, well-known locations, nvm, fnm)"
 
-# The transcript pass can run for minutes on a first run: idle cpu and io priority, never a hard requirement
-# (ionice is Linux-only).
 renice -n 19 -p $$ >/dev/null 2>&1 || true
 if command -v ionice >/dev/null 2>&1; then ionice -c3 -p $$ >/dev/null 2>&1 || true; fi
 
@@ -135,11 +103,30 @@ trap 'rm -rf "$WORK"' EXIT
 [ -n "$PROJECTS" ] || { PROJECTS="$WORK/noprojects"; mkdir "$PROJECTS"; }
 PROJECTS="$(cd "$PROJECTS" && pwd)" || die "cannot enter $PROJECTS"
 
-# Serialize the whole compute-then-append (mkdir is atomic), so an older
-# snapshot can never publish after a newer one. --print touches no store.
+LEDGER_REGISTRY="${HIMMEL_LEDGER_REGISTRY:-$HERE/../observability/ledgers.json}"
+canon_path() {
+  local p="$1" n=0 t d
+  while [ -L "$p" ]; do
+    n=$((n + 1)); [ "$n" -le 40 ] || return 1
+    t="$(readlink "$p")" || return 1
+    case "$t" in /*) p="$t" ;; *) p="$(dirname "$p")/$t" ;; esac
+  done
+  [ "$n" -eq 0 ] || [ -e "$p" ] || return 1
+  d="$(cd "$(dirname "$p")" 2>/dev/null && pwd -P)" || return 1
+  printf '%s/%s\n' "$d" "$(basename "$p")"
+}
+CF="$STORE/records.jsonl"; CD="$STORE"
+recover_compaction() {
+  [ -e "$CF.journal.json" ] || return 0
+  HIMMEL_USAGE_STORE="$STORE" "$NODE" "$HERE/../observability/compact-ledgers.mjs" --registry "$LEDGER_REGISTRY" --id usage-records --recover >&2 \
+    || die "an interrupted compaction journal for $CF did not recover; refusing to append"
+}
 if [ "$PRINT" != 1 ]; then
   mkdir -p "$STORE"
-  LOCK="$STORE/.lock"; n=0
+  CF="$(canon_path "$STORE/records.jsonl")" || die "$STORE/records.jsonl is a dangling or looping symlink"
+  CD="$(dirname "$CF")"
+  recover_compaction
+  LOCK="$CD/.lock"; n=0
   tries=600
   # prim-ok: readers share this directory lock; preserve the 300-second writer deadline instead of with_lock's blocking file protocol.
   until mkdir "$LOCK" 2>/dev/null; do
@@ -155,14 +142,27 @@ if [ "$PRINT" != 1 ]; then
   done
   echo "$$" > "$LOCK/pid"
   trap 'rm -f "$LOCK/pid"; rmdir "$LOCK" 2>/dev/null; rm -rf "$WORK"' EXIT
+  [ ! -e "$CF.journal.json" ] || die "a compaction journal appeared for $CF; rerun to recover it"
+  if command -v flock >/dev/null 2>&1; then
+    COLLECT_LOCK="$CF.collect.lock"
+    exec 9>>"$COLLECT_LOCK" || die "cannot open $COLLECT_LOCK"
+    # prim-ok: shares the kernel collect lock the ledger archive engine takes; prim.sh has no fd-held primitive.
+    flock -w 300 9 || die "store collect lock busy: $COLLECT_LOCK"
+  fi
 fi
-# a signal exits through the EXIT trap, so the lock never outlives the run
 trap 'exit 130' INT TERM HUP
 
 : > "$WORK/ledger.jsonl"
 [ ! -f "$LEDGER" ] || cp "$LEDGER" "$WORK/ledger.jsonl" || die "cannot read ledger: $LEDGER"
+echo '[]' > "$WORK/intervals.json"
+if [ -f "$VERDICT_LEDGER" ]; then
+  # shellcheck disable=SC2016  # jq's own $vars
+  jq -Rn '[inputs | fromjson? | select(type == "object") | { t: (try (.ts | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) catch null), a: (if ((.account // "") | tostring | test("^[0-9a-f]{16}$")) then .account else "?" end) } | select(.t != null)]
+    | sort_by(.t) | reduce .[] as $r ([]; if length > 0 and .[-1].a == $r.a then . else . + [{ a: $r.a, from: $r.t }] end)
+    | . as $runs | [ range(0; length) as $i | $runs[$i] | select(.a != "?") | [.from, ($runs[$i + 1].from // null), .a] ]' "$VERDICT_LEDGER" > "$WORK/intervals.json" \
+    || die "cannot read the verdict ledger: $VERDICT_LEDGER"
+fi
 
-# --- 2. join: sessions + CR ledger -> base records ---------------
 # shellcheck disable=SC2016  # jq's own $vars
 BASE_PROGRAM='
 def tk($s): ($s // "" | ascii_upcase | [match("[A-Z][A-Z0-9]*-[0-9]+"; "g").string][0]);
@@ -175,7 +175,6 @@ def selected($k):
 def zero: {turns:0,input:0,cache_read:0,cache_create:0,output:0,sub_turns:0,sub_input:0,sub_cache_read:0,sub_cache_create:0,sub_output:0};
 def addz($a; $b): reduce (zero | keys[]) as $f ($a; .[$f] += ($b[$f] // 0));
 
-# sessions: parse the table, merge each "(subagents)" row into its session
 ( [ $table | split("\n")[]
     | select(startswith("| ") and (startswith("| session |") | not) and (startswith("| **total") | not))
     | .[2:-2] | split(" | ")
@@ -190,10 +189,9 @@ def addz($a; $b): reduce (zero | keys[]) as $f ($a; .[$f] += ($b[$f] // 0));
   | map(. as $e | $e.key as $name
         | (if ($name | test("-N[0-9]+[a-z]?-") | not) and (($name | test("console"; "i")) or ($name | test("-chief$"))) then "console" elif ($name | test("judge"; "i")) then "judge" else "leg" end) as $kind
         | (keyof($name)) as $k
-        | ({name: $name, kind: $kind, ticket: (if $k != null then $k elif $kind == "console" then "_chief" else "_unattributed" end)} + $e.value))
+        | ({name: $name, kind: $kind, leg_kind: (if $kind == "leg" then ($kinds[0][$name] // null) else null end), ticket: (if $k != null then $k elif $kind == "console" then "_chief" else "_unattributed" end)} + $e.value))
 ) as $sessions
 
-# CR ledger: findings (dedup head+id, amends applied), rounds, est tokens
 | ( [ $ledger[] ] ) as $L
 | ( reduce ($L[] | select(.kind == "finding")) as $f ({};
       ($f.head + "|" + $f.finding_id) as $key
@@ -208,21 +206,21 @@ def addz($a; $b): reduce (zero | keys[]) as $f ($a; .[$f] += ($b[$f] // 0));
 
 | ( ([$sessions[] | select(.ticket | startswith("_") | not) | .ticket] + [$crt | keys[]]) | unique | map(select(selected(.))) ) as $tickets
 | ( $tickets + ["_chief", "_unattributed"] ) as $all
+| ($sessions | group_by(.ticket) | map({key: .[0].ticket, value: .}) | from_entries) as $byT
+| ([ $fin[] | select(.ticket != null) ] | group_by(.ticket) | map({key: .[0].ticket, value: map(if .verdict == "" then "open" else .verdict end)}) | from_entries) as $vT
 | [ $all[] as $t
-    | ($sessions | map(select(.ticket == $t)) | sort_by(.name)) as $ss
+    | (($byT[$t] // []) | sort_by(.name)) as $ss
     | select(($ss | length) > 0 or ($crt[$t] != null))
     | def tot($kind): reduce ($ss[] | select(.kind == $kind)) as $s (zero; addz(.; $s));
-      ( [ $fin | to_entries[] | select(.value.ticket == $t) | (if .value.verdict == "" then "open" else .value.verdict end) ]
+      def totk($lk): reduce ($ss[] | select(.kind == "leg" and .leg_kind == $lk)) as $s (zero; addz(.; $s));
+      ( ($vT[$t] // [])
         | group_by(.) | map({key: .[0], value: length}) | from_entries ) as $fc
       | { schema: 1, ticket: $t,
           legs: ($ss | map(del(.ticket))),
-          totals: {leg: tot("leg"), console: tot("console"), judge: tot("judge")},
+          totals: {leg: tot("leg"), design: totk("design"), build: totk("build"), console: tot("console"), judge: tot("judge")},
           cr: {rounds: ($crt[$t].rounds // 0), findings: $fc, est_tokens: ($crt[$t].est_tokens // 0)} } ]
 '
 
-# --- 3. PR/CI join (opt-in via --repo) ---------------------------------------
-# gh JSON for one call, or die: auth, network, rate limit, a wrong repo and a
-# bad --gh all land here, and nothing has been appended yet.
 gh_json() {
   local out
   if ! out="$("$GH" "$@" 2>"$WORK/gh.err")"; then
@@ -231,8 +229,6 @@ gh_json() {
   printf '%s' "$out"
 }
 
-# Sets PRJ and CIJ for ticket $1. Unknown never becomes a value: any failure or
-# unexpected shape dies, so a stored record is either complete or absent.
 # shellcheck disable=SC2016  # jq's own $vars
 join_ticket() {
   local t="$1" prs mine branches b runs all="[]" n
@@ -254,8 +250,6 @@ join_ticket() {
     [ "$n" -lt 100 ] || die "gh run list hit its 100-row limit for $t on $b; refusing a truncated join"
     all="$(jq -c --argjson r "$runs" '. + $r' <<<"$all")"
   done <<<"$branches"
-  # secs counts completed runs only; startedAt excludes queue wait, createdAt is the
-  # recorded fallback when any completed run lacks it (ci.basis says which)
   CIJ="$(jq -c 'unique_by(.databaseId) | [.[] | select(.status == "completed")] as $c
     | (if ($c | length) == 0 then "none" elif all($c[]; .startedAt != null) then "startedAt" else "createdAt" end) as $b
     | [$c[] | (.updatedAt | fromdateiso8601) - ((if $b == "startedAt" then .startedAt else .createdAt end) | fromdateiso8601)] as $d
@@ -264,10 +258,56 @@ join_ticket() {
   CIJ="$(jq -c --argjson n "$(jq 'unique_by(.databaseId) | length' <<<"$all")" '.runs = $n' <<<"$CIJ")"
 }
 
-# --- assemble final records + digest ----------------------------------------
+LEG_KINDS_PY='
+import importlib.util, json, os, sys
+root, names_file, gen_briefs = sys.argv[1:4]
+with open(names_file, encoding="utf-8") as f:
+    want = {ln.rstrip("\n") for ln in f if ln.strip()}
+best = {}
+rootdepth = root.rstrip("/").count("/")
+for d, dirs, files in os.walk(root):
+    if d.rstrip("/").count("/") - rootdepth >= 5:
+        dirs[:] = []
+    for fn in files:
+        b = fn[:-3]
+        p = os.path.join(d, fn)
+        if fn.endswith(".md") and b in want and not os.path.islink(p) and (b not in best or p < best[b]):
+            best[b] = p
+spec = importlib.util.spec_from_file_location("gen_briefs", gen_briefs)
+gb = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(gb)
+kinds = {}
+for name, doc in best.items():
+    try:
+        k = gb.writer_keys_of_doc(doc).get("leg_kind")
+    except (SystemExit, Exception):
+        continue
+    if k in ("design", "build"):
+        kinds[name] = k
+json.dump(kinds, sys.stdout, sort_keys=True)
+'
+
+leg_kinds() {
+  echo '{}' > "$WORK/kinds.json"
+  if [ -z "$HANDOVER_ROOT" ] || [ ! -d "$HANDOVER_ROOT" ]; then
+    [ -f "$CF" ] || return 0
+    { LC_ALL=C grep -a '"leg_kind":' "$CF" || [ $? -eq 1 ]; } \
+      | jq -c 'select(.legs != null) | .legs[] | {key: .name, value: .leg_kind}' 2>/dev/null \
+      | jq -sc 'from_entries | with_entries(select(.value != null))' > "$WORK/kinds.json" || echo '{}' > "$WORK/kinds.json"
+    return 0
+  fi
+  [ -f "$GEN_BRIEFS" ] && command -v python3 >/dev/null 2>&1 || return 0
+  # shellcheck disable=SC2016  # jq's own $vars
+  jq -Rr 'select(startswith("| ") and (startswith("| session |") | not) and (startswith("| **total") | not)) | .[2:-2] | split(" | ") | .[0] | sub(" \\(subagents\\)$"; "")' "$WORK/bank.md" | LC_ALL=C sort -u > "$WORK/leg-names.txt"
+  [ -s "$WORK/leg-names.txt" ] || return 0
+  PY_ARMOR_TIMEOUT=120 py_armor_capture -I -B -c "$LEG_KINDS_PY" "$HANDOVER_ROOT" "$WORK/leg-names.txt" "$GEN_BRIEFS" 2>/dev/null || return 0
+  printf '%s\n' "$PY_ARMOR_OUT" | jq -c . > "$WORK/kinds.json" 2>/dev/null || echo '{}' > "$WORK/kinds.json"
+}
+
 build_tickets() {
   jq -r '[.units[].rows[]] | join("\n")' "$1" > "$WORK/bank.md"
-  jq -n -S --rawfile table "$WORK/bank.md" --slurpfile ledger "$WORK/ledger.jsonl" --argjson sel "$SEL" \
+  leg_kinds
+  jq -n -S --rawfile table "$WORK/bank.md" --slurpfile ledger "$WORK/ledger.jsonl" --argjson sel "$SEL" --slurpfile kinds "$WORK/kinds.json" \
     "$BASE_PROGRAM" > "$WORK/base.json"
   if [ -n "$TICKETS" ] && [ "$(jq '[.[] | select(.ticket | startswith("_") | not)] | length' "$WORK/base.json")" = 0 ]; then die "--tickets matched no session or CR row: $TICKETS"; fi
   jq -cS '.[]' "$WORK/base.json" > "$WORK/recs.jsonl"
@@ -290,11 +330,6 @@ build_tickets() {
     "$WORK/recs2.jsonl" > "$WORK/records.jsonl" || die "cannot attach the record digests"
 }
 
-# --- 4. phase-cost rows ------------------------------------------------------
-# One row per (day, session, phase), priced per call from scripts/lanes/lib/model-prices.tsv
-# (a model with no row is usd null / mark unpriced, never another model's rate). Incremental.
-# phase_rule v1 is the cost-page audit: the phase is the last tool before the call [derived];
-# a judge, critic, release-mgr or chief session has one whole-session phase [counted].
 PRICES_TSV="$HERE/../lanes/lib/model-prices.tsv"
 [ -r "$PRICES_TSV" ] || die "price table not readable: $PRICES_TSV"
 
@@ -303,6 +338,7 @@ PHASE_EMIT_JQ='
 def toplevel_class($s):
   if $s.fp == "critic" then "critic" elif $s.fp == "release-mgr" then "release-mgr" else ($s.role // $s.tc_class // $s.tc // $s.ac_class // $s.ac // "other") end;
 def zero: { calls: 0, i: 0, o: 0, cr: 0, c5: 0, c1: 0, nano: 0, unp: 0, models: {} };
+def ekey: "\(.day)|\(.session)|\(.phase)" + (if (.account // "unknown") == "unknown" then "" else "|\(.account)" end);
 [inputs] as $all
 | ( $all | map(select(.meta.parent == null) | { key: .meta.session, value: toplevel_class(.) }) | from_entries ) as $top
 | ( [ $all[] | . as $s | $s.meta.parent as $par
@@ -316,8 +352,8 @@ def zero: { calls: 0, i: 0, o: 0, cr: 0, c5: 0, c1: 0, nano: 0, unp: 0, models: 
           elif $class == "subagent" then (if $top[$par] == "chief" then "chief-turns" else "agent" end)
           else null end ) as $whole
       | $s.agg | to_entries[] | (.key | split("|")) as $kp
-      | { day: $kp[0], session: $s.meta.session, parent: $par, class: $class, phase: ($whole // $kp[1]), whole: ($whole != null), v: .value } ]
-    | group_by([.day, .session, .phase])
+      | { day: $kp[0], session: $s.meta.session, parent: $par, class: $class, phase: ($whole // $kp[1]), account: ($kp[2] // "unknown"), whole: ($whole != null), v: .value } ]
+    | group_by([.day, .session, .phase, .account])
     | map( . as $g | $g[0] as $h
         | ( reduce $g[].v as $v (zero;
               reduce ("calls", "i", "o", "cr", "c5", "c1", "nano", "unp") as $f (.; .[$f] += $v[$f])
@@ -325,17 +361,16 @@ def zero: { calls: 0, i: 0, o: 0, cr: 0, c5: 0, c1: 0, nano: 0, unp: 0, models: 
         | ( $t.models | keys ) as $ms
         | { kind: "phase-cost", day: $h.day, session: $h.session, parent: $h.parent,
             lane: (if ($ms | all(startswith("claude-"))) then "claude" elif ($ms | all(startswith("gpt-"))) then "codex" else "other" end),
-            class: $h.class, model: ($ms | join(",")), phase: $h.phase, phase_rule: "v1", role_rule: "launch-shape-v2", usage_rule: "final-v2",
+            class: $h.class, model: ($ms | join(",")), phase: $h.phase, account: $h.account, phase_rule: "v1", role_rule: "launch-shape-v2", usage_rule: "final-v2",
             calls: $t.calls, in: $t.i, out: $t.o, cache_read: $t.cr, cc_5m: $t.c5, cc_1h: $t.c1,
             usd: (if $t.unp == $t.calls then null else ($t.nano / 1000000000) end),
             mark: (if $t.unp > 0 then "unpriced" elif $h.whole then "counted" else "derived" end) } ) ) as $rows
-| ( $rows | map({ key: "\(.day)|\(.session)|\(.phase)", value: . }) | from_entries ) as $now
+| ( $rows | map({ key: ekey, value: . }) | from_entries ) as $now
 | $em[0] as $prev
-# a key emitted before and gone now (a class change moved it, or a corrected message left it empty) is closed with a zero row
 | ( $prev | to_entries | map(select(($now[.key]) == null) | (.value | fromjson) | select(.calls != 0)
       | .calls = 0 | .in = 0 | .out = 0 | .cache_read = 0 | .cc_5m = 0 | .cc_1h = 0 | .usd = (if .usd == null then null else 0 end)) ) as $closed
-| ( ($rows + $closed) | map(select(($prev["\(.day)|\(.session)|\(.phase)"]) != tojson)) ) as $changed
-| { rows: $changed, emitted: ($prev + ($changed | map({ key: "\(.day)|\(.session)|\(.phase)", value: tojson }) | from_entries)) }'
+| ( ($rows + $closed) | map(select(($prev[ekey]) != tojson)) ) as $changed
+| { rows: $changed, emitted: ($prev + ($changed | map({ key: ekey, value: tojson }) | from_entries)) }'
 
 if [ "$PRINT" = 1 ]; then CK="$WORK/ck"; PSTATE="$WORK/phase-state"; else CK="$STORE"; PSTATE="$STORE/phase-cost-state"; fi
 EMDIR="$PSTATE/emitted"
@@ -348,7 +383,7 @@ put() {
 }
 
 apply_commit() {
-  local c="$STORE/.commit" base cur len p
+  local c="$CD/.commit" base cur len p
   base="$(cat "$c/base")"; [ -f "$FILE" ] || : > "$FILE"
   cur="$(wc -c < "$FILE" | tr -d ' ')"; len="$(wc -c < "$c/append.jsonl" | tr -d ' ')"
   if [ "$cur" -lt "$base" ] || [ "$cur" -gt $((base + len)) ]; then
@@ -358,28 +393,26 @@ apply_commit() {
   for p in "$c"/states/*.json; do [ ! -f "$p" ] || put "$p" "$PSTATE/${p##*/}"; done
   for p in "$c"/emitted/*.json; do [ ! -f "$p" ] || put "$p" "$EMDIR/${p##*/}"; done
   put "$c/checkpoint.json" "$CHECKPOINT"
-  mv "$c" "$STORE/.commit.done" || die "cannot retire the applied commit $c"
-  rm -rf "$STORE/.commit.done"
+  mv "$c" "$CD/.commit.done" || die "cannot retire the applied commit $c"
+  rm -rf "$CD/.commit.done"
 }
 commit() {
-  local s="$STORE/.commit.new" p
+  local s="$CD/.commit.new"
   if [ "$PRINT" = 1 ]; then
     cat "$WORK/append.jsonl" >> "$WORK/print.jsonl"
-    for p in "$WORK/wst"/*.json; do [ ! -f "$p" ] || cp "$p" "$PSTATE/"; done
-    for p in "$WORK/wem"/*.json; do [ ! -f "$p" ] || cp "$p" "$EMDIR/"; done
+    cp -R "$WORK/wst/." "$PSTATE/"; cp -R "$WORK/wem/." "$EMDIR/"
     cp "$WORK/ck-new.json" "$CHECKPOINT"; return 0
   fi
   rm -rf "$s"; mkdir -p "$s/emitted" "$s/states"
   cp "$WORK/append.jsonl" "$s/append.jsonl"; cp "$WORK/ck-new.json" "$s/checkpoint.json"
-  for p in "$WORK/wst"/*.json; do [ ! -f "$p" ] || cp "$p" "$s/states/"; done
-  for p in "$WORK/wem"/*.json; do [ ! -f "$p" ] || cp "$p" "$s/emitted/"; done
+  cp -R "$WORK/wst/." "$s/states/"; cp -R "$WORK/wem/." "$s/emitted/"
   if [ -f "$FILE" ]; then wc -c < "$FILE" | tr -d ' ' > "$s/base"; else echo 0 > "$s/base"; fi
-  mv "$s" "$STORE/.commit" || die "cannot stage the window commit"
+  mv "$s" "$CD/.commit" || die "cannot stage the window commit"
   apply_commit
 }
 if [ "$PRINT" != 1 ]; then
-  rm -rf "$STORE/.commit.new" "$STORE/.commit.done"
-  if [ -d "$STORE/.commit" ]; then apply_commit; echo "usage-compute: note: applied the commit a stopped run left" >&2; fi
+  rm -rf "$CD/.commit.new" "$CD/.commit.done"
+  if [ -d "$CD/.commit" ]; then apply_commit; echo "usage-compute: note: applied the commit a stopped run left" >&2; fi
 fi
 
 if [ -f "$CHECKPOINT" ]; then cp "$CHECKPOINT" "$WORK/ck-in.json"; else echo '{"schema":1,"since":"","units":{}}' > "$WORK/ck-in.json"; fi
@@ -396,7 +429,7 @@ if [ "${#TFILES[@]}" -gt 0 ]; then
   printf '%s\0' "${TFILES[@]}" | xargs -0 stat "${SFMT[@]}" > "$WORK/inv.txt" || die "cannot read the transcripts' sizes"
 fi
 # shellcheck disable=SC2016  # jq's own $vars
-jq -nRc --slurpfile ck "$WORK/ck-in.json" --arg root "$PROJECTS" --argjson single "$([ "$PRINT" = 1 ] || [ -n "$REPO" ] && echo true || echo false)" '
+jq -nRc --slurpfile ck "$WORK/ck-in.json" --arg root "$PROJECTS" --argjson cap "$MAXUNITS" --argjson single "$([ "$PRINT" = 1 ] || [ -n "$REPO" ] && echo true || echo false)" '
 def ukey: if test("^[A-Za-z0-9.-][A-Za-z0-9._-]{0,99}$") then . else null end;
 [ inputs | capture("^(?<s>[0-9]+) (?<m>[0-9]+) (?<p>.*)$")
   | (.p | ltrimstr($root + "/")) as $rel | ($rel | split("/")) as $c
@@ -411,7 +444,10 @@ def ukey: if test("^[A-Za-z0-9.-][A-Za-z0-9._-]{0,99}$") then . else null end;
 | [ $units[] | select($done[.unit].fp != .fp) ] as $dirty
 | (($done | keys) - ($units | map(.unit))) as $gone
 | ( if $single then [ { day: "all", units: ($dirty | sort_by(.unit)) } | select((.units | length) > 0) ]
-    else ($dirty | group_by(.day) | reverse | map({ day: .[0].day, units: sort_by(.unit) })) end ) as $wins
+    else ($dirty | group_by(.day) | reverse
+          | map({ day: .[0].day, units: sort_by(.unit) }
+                | if $cap > 0 then . as $w | [ range(0; ($w.units | length); $cap) as $i | { day: $w.day, units: $w.units[$i:$i + $cap] } ] else [.] end)
+          | add // []) end ) as $wins
 | ( if ($wins | length) == 0 and ($gone | length) > 0 then [ { day: "removed", units: [] } ] else $wins end )
 | to_entries[] | .value + { gone: (if .key == 0 then $gone else [] end) }' "$WORK/inv.txt" > "$WORK/windows.jsonl" \
   || die "cannot plan the windows"
@@ -427,10 +463,12 @@ if [ -f "$RLEDGER" ]; then
         by_route: ($a | map({ key: .route_id, value: { rule, model, effort } }) | from_entries) }' "$RLEDGER" > "$WORK/rj-ledger.json" \
     || die "cannot read the route ledger $RLEDGER"
 fi
-{ cat "$RLAUNCH"/*.log 2>/dev/null || true; } | jq -Rn '[inputs | select(test("session_id=[0-9a-f-]{36}"))
+{ cat "$RLAUNCH"/*.log 2>/dev/null || true; } > "$WORK/rj-launch.log"
+echo '{}' > "$WORK/rj-launch.json"
+[ ! -s "$WORK/rj-launch.log" ] || jq -Rn '[inputs | select(test("session_id=[0-9a-f-]{36}"))
   | { sid: capture("session_id=(?<s>[0-9a-f-]{36})").s, route_id: (capture("route_id=(?<r>[0-9a-f]{12}|none)").r // "none"),
-      asked_effort: (capture("asked_effort=(?<e>[a-z]+)").e // null), model: (capture(" model=(?<m>[^ ]+)").m // null) }]
-  | reduce .[] as $r ({}; .[$r.sid] = $r)' > "$WORK/rj-launch.json" || die "cannot read the launch records in $RLAUNCH"
+      asked_effort: (capture("asked_effort=(?<e>[a-z]+)").e // null), launched: (capture(" launched=(?<t>[0-9TZ:-]+)").t // null), model: (capture(" model=(?<m>[^ ]+)").m // null) }]
+  | reduce .[] as $r ({}; .[$r.sid] = $r)' "$WORK/rj-launch.log" > "$WORK/rj-launch.json" || die "cannot read the launch records in $RLAUNCH"
 : > "$WORK/pins.tsv"
 for p in "$RAGENTS"/*.md; do
   [ -f "$p" ] || continue
@@ -440,24 +478,17 @@ for p in "$RAGENTS"/*.md; do
     [ "$pin" = 1 ] || continue
     case "$pl" in model:*) pm="${pl#model:}" ;; effort:*) pe="${pl#effort:}" ;; esac
   done < "$p"
-  printf '%s\t%s\t%s\n' "$(basename "$p" .md)" "$(printf '%s' "$pm" | tr -d ' \r')" "$(printf '%s' "$pe" | tr -d ' \r')" >> "$WORK/pins.tsv"
+  p="${p##*/}"; pm=${pm//[ $'\r']/}; pe=${pe//[ $'\r']/}
+  printf '%s\t%s\t%s\n' "${p%.md}" "$pm" "$pe" >> "$WORK/pins.tsv"
 done
 jq -Rn '[inputs | split("\t") | { key: .[0], value: { m: (if .[1] == "" then null else .[1] end), e: (if .[2] == "" then null else .[2] end) } }] | from_entries' \
   "$WORK/pins.tsv" > "$WORK/rj-pins.json" || die "cannot read the agent definitions in $RAGENTS"
 if [ "$PRINT" != 1 ] && [ -f "$FILE" ]; then
   # shellcheck disable=SC2016  # jq's own $vars
-  jq -n 'reduce (inputs | select(.kind == "route-call")) as $r ({}; .[$r.session + "|" + $r.tool_use_id] = ($r | tojson))' "$FILE" > "$WORK/rlast.json" \
+  { LC_ALL=C grep -a '"kind":"route-call"' "$FILE" || [ $? -eq 1 ]; } \
+    | jq -n 'reduce (inputs | select(.kind == "route-call")) as $r ({}; .[$r.session + "|" + $r.tool_use_id] = ($r | tojson))' > "$WORK/rlast.json" \
     || die "cannot read the stored route-call rows in $FILE"
 else echo '{}' > "$WORK/rlast.json"; fi
-
-last_eff() {
-  local out
-  out="$({ grep -a '"type":"assistant"' "$1" || true; } | tail -n 40 \
-    | jq -Rc 'fromjson? | select((.message | type) == "object" and .message.model != null and .message.model != "<synthetic>") | { m: .message.model, e: (.effort // .perTurnEffort // null), ts: (.timestamp // "") }' \
-    | tail -n 1)"
-  [ -n "$out" ] || out=null
-  printf '%s' "$out"
-}
 
 # shellcheck disable=SC2016  # jq's own $vars
 ROUTE_ROWS_JQ='
@@ -468,61 +499,45 @@ def drift($am; $ae; $em; $ee):
   else (($am != null) and (($em | lc | contains($am | lc)) | not)) as $md
     | (($ae != null) and ($ee != $ae)) as $ed
     | if $md and $ed then "both" elif $md then "model" elif $ed then "effort" else "none" end end;
-def mk($day; $tu; $call; $at; $src; $rid; $rule; $am; $ae; $eff):
+def tier: lc | if contains("haiku") then "haiku" elif contains("sonnet") then "sonnet" elif contains("opus") then "opus" elif contains("fable") then "fable" else null end;
+def rank: { haiku: 1, sonnet: 2, opus: 3, fable: 4 }[.];
+def pin_drift($pt; $em):
+  ($em | if . == "unknown" then null else tier end) as $et
+  | if $pt == null or $et == null then null elif ($et | rank) > ($pt | rank) then "over" elif ($et | rank) < ($pt | rank) then "under" else "none" end;
+def mk($day; $tu; $call; $at; $src; $rid; $rule; $am; $ae; $pm; $eff):
   ($eff.m // "unknown") as $em | ($eff.e // "unknown") as $ee
+  | ($pm | if . == null then null else tier end) as $pt
   | { kind: "route-call", day: $day, session: $session, tool_use_id: $tu, call: $call }
     + (if $at then { agent_type: $at } else {} end)
     + { ask_source: $src, route_id: $rid }
     + (if $rule then { rule: $rule } else {} end)
     + (if $am then { asked_model: $am } else {} end) + (if $ae then { asked_effort: $ae } else {} end)
-    + { effective_model: $em, effective_effort: $ee, drift: drift($am; $ae; $em; $ee) };
+    + { effective_model: $em, effective_effort: $ee, drift: drift($am; $ae; $em; $ee) }
+    + (if $pt then { pin_tier: $pt } else {} end)
+    + { pin_drift: pin_drift($pt; $em) };
 ( $launch[$session] ) as $l
+| ( if $l != null and $l.launched != null then $l.launched[0:10] else ((if $first == "" then null else $first end) // $top.ts // "")[0:10] end ) as $sday
 | ( if $l == null or $l.model == null or $l.model == "default" then null else $l.model end ) as $lm
 | ( if $l != null and $l.route_id != "none" then $led.by_route[$l.route_id] else null end ) as $lr
-| ( if $lr != null then mk(($top.ts // "")[0:10]; ""; "session"; null; "ledger"; $l.route_id; $lr.rule; $lr.model; $lr.effort; $top)
-    else mk(($top.ts // "")[0:10]; ""; "session"; null; (if $l then "launch" else "none" end); ($l.route_id // "none"); null; $lm; ($l.asked_effort // null); $top) end ),
+| ( if $lr != null then mk($sday; ""; "session"; null; "ledger"; $l.route_id; $lr.rule; $lr.model; $lr.effort; null; $top)
+    else mk($sday; ""; "session"; null; (if $l then "launch" else "none" end); ($l.route_id // "none"); null; $lm; ($l.asked_effort // null); null; $top) end ),
   ( $calls[] as $c
     | ( $led.by_tool[$c.id // ""] ) as $r
     | ( $pins[($c.st // $c.meta_type // "")] ) as $pin
     | ( $c.st // (if $c.meta_type == "" then null else $c.meta_type end) ) as $at
-    | if $r != null then mk($c.ts[0:10]; $c.id; "helper"; $at; "ledger"; $r.route_id; $r.rule; $r.model; $r.effort; $c.eff)
-      elif $c.model != null or $c.effort != null then mk($c.ts[0:10]; $c.id; "helper"; $at; "call"; "none"; null; $c.model; $c.effort; $c.eff)
-      elif $pin != null then mk($c.ts[0:10]; $c.id; "helper"; $at; "pin"; "none"; null; $pin.m; $pin.e; $c.eff)
-      else mk($c.ts[0:10]; $c.id; "helper"; $at; "none"; "none"; null; null; null; $c.eff) end )'
-
-route_unit() {
-  local u="$1" top base c id agent meta eff atype
-  top="$(jq -r --arg u "$u" '.[] | select(.unit == $u) | .files[] | select(.sub | not) | .rel' "$WORK/wunits.json" | head -n 1)"
-  [ -n "$top" ] && [ -f "$PROJECTS/$top" ] || return 0
-  base="$PROJECTS/${top%.jsonl}/subagents"
-  # shellcheck disable=SC2016  # jq's own $vars
-  { grep -a -E '"name":"(Agent|Task)"|"agentId"' "$PROJECTS/$top" || true; } | jq -Rn '[inputs | fromjson?] as $es
-    | ( [ $es[] | select(.type == "assistant") | . as $e | (.message.content | arrays)[] | select(type == "object" and .type == "tool_use" and (.name == "Agent" or .name == "Task"))
-          | { id: .id, st: (.input.subagent_type // null), model: (.input.model // null), effort: (.input.effort // null), ts: ($e.timestamp // "") } ] ) as $uses
-    | ( [ $es[] | . as $e | (.toolUseResult | objects | .agentId) as $a | select($a != null) | (.message.content | arrays)[] | select(type == "object" and .type == "tool_result")
-          | { key: .tool_use_id, value: $a } ] | from_entries ) as $res
-    | [ $uses[] | . + { agent: ($res[.id] // null) } ]' > "$WORK/rcalls.json" || die "cannot read the helper calls in $top"
-  : > "$WORK/rcalls2.jsonl"
-  while IFS= read -r c; do
-    id="$(jq -r .id <<<"$c")"; agent="$(jq -r '.agent // ""' <<<"$c")"; eff=null; atype=""
-    meta="$base/agent-$agent.meta.json"
-    if [[ "$agent" =~ ^[A-Za-z0-9_-]+$ ]] && [ -f "$meta" ] && [ -f "$base/agent-$agent.jsonl" ] \
-      && [ "$(jq -r '.toolUseId // ""' "$meta" 2>/dev/null || true)" = "$id" ]; then
-      eff="$(last_eff "$base/agent-$agent.jsonl")"
-      atype="$(jq -r '.agentType // ""' "$meta" 2>/dev/null || true)"
-    fi
-    jq -c --argjson e "$eff" --arg t "$atype" '. + { eff: $e, meta_type: $t }' <<<"$c" >> "$WORK/rcalls2.jsonl"
-  done < <(jq -c '.[]' "$WORK/rcalls.json")
-  jq -nc --arg session "$u" --argjson top "$(last_eff "$PROJECTS/$top")" --slurpfile calls "$WORK/rcalls2.jsonl" \
-    --slurpfile led "$WORK/rj-ledger.json" --slurpfile launch "$WORK/rj-launch.json" --slurpfile pinsf "$WORK/rj-pins.json" \
-    '$led[0] as $led | $launch[0] as $launch | $pinsf[0] as $pins | $calls as $calls | '"$ROUTE_ROWS_JQ" >> "$WORK/rrows-raw.jsonl" \
-    || die "cannot build the route-call rows of $u"
-}
+    | (if $c.n != null then { calls: $c.n, calls_over_100k: $c.o } else {} end) as $cnt
+    | ( if $r != null then mk($c.ts[0:10]; $c.id; "helper"; $at; "ledger"; $r.route_id; $r.rule; $r.model; $r.effort; $pin.m; $c.eff)
+        elif $c.model != null or $c.effort != null then mk($c.ts[0:10]; $c.id; "helper"; $at; "call"; "none"; null; $c.model; $c.effort; $pin.m; $c.eff)
+        elif $pin != null then mk($c.ts[0:10]; $c.id; "helper"; $at; "pin"; "none"; null; $pin.m; $pin.e; $pin.m; $c.eff)
+        else mk($c.ts[0:10]; $c.id; "helper"; $at; "none"; "none"; null; null; null; null; $c.eff) end ) + $cnt )'
 
 route_window() {
-  local u
-  : > "$WORK/rrows-raw.jsonl"
-  while IFS= read -r u; do route_unit "$u"; done < <(jq -r '.[].unit' "$WORK/wunits.json")
+  : > "$WORK/rrows.jsonl"
+  [ -s "$WORK/routes.jsonl" ] || return 0
+  # shellcheck disable=SC2016  # jq's own $vars
+  jq -c --slurpfile led "$WORK/rj-ledger.json" --slurpfile launch "$WORK/rj-launch.json" --slurpfile pinsf "$WORK/rj-pins.json" \
+    '$led[0] as $led | $launch[0] as $launch | $pinsf[0] as $pins | .session as $session | .first as $first | .top as $top | .calls as $calls | '"$ROUTE_ROWS_JQ" \
+    "$WORK/routes.jsonl" > "$WORK/rrows-raw.jsonl" || die "cannot build the route-call rows"
   # shellcheck disable=SC2016  # jq's own $vars
   jq -c --slurpfile last "$WORK/rlast.json" 'select($last[0][.session + "|" + .tool_use_id] != tojson)' "$WORK/rrows-raw.jsonl" > "$WORK/rrows.jsonl" \
     || die "cannot compare the route-call rows"
@@ -530,11 +545,15 @@ route_window() {
 
 added=0; kept=0; phase_added=0
 : > "$WORK/print.jsonl"
+window_pass() { "$NODE" "$HERE/window-pass.mjs" "$@" 2> "$WORK/pass.err"; }
+pass_err() { head -c 1000 "$WORK/pass.err" | tr '\n' ' '; }
 build_window() {
-  local win="$1" last="$2" day nu nread=0 u rel f ck tl key st sch off size consumed stem par atype fp k j nrows rc AD
-  day="$(jq -r .day <<<"$win")"; nu="$(jq '.units | length' <<<"$win")"
-  jq -c '.units' <<<"$win" > "$WORK/wunits.json"; jq -c '.gone' <<<"$win" > "$WORK/wgone.json"
-  if jq -e 'any(.[]; .ukey == null)' "$WORK/wunits.json" >/dev/null; then
+  local win="$1" last="$2" day nu nread=0 u rel f tl key k j nrows rc
+  local head units gone unkeyed
+  head="$(jq -r '.day, (.units | length), any(.units[]; .ukey == null), (.units | tojson), (.gone | tojson)' <<<"$win")" || die "cannot read a planned window"
+  { IFS= read -r day; IFS= read -r nu; IFS= read -r unkeyed; IFS= read -r units; IFS= read -r gone; } <<<"$head"
+  printf '%s\n' "$units" > "$WORK/wunits.json"; printf '%s\n' "$gone" > "$WORK/wgone.json"
+  if [ "$unkeyed" = true ]; then
     : > "$WORK/ukeys.tsv"
     while IFS= read -r k; do
       tl="${k//[^A-Za-z0-9._-]/_}"
@@ -548,39 +567,41 @@ build_window() {
 
   : > "$WORK/wfiles.tsv"
   while IFS=$'\t' read -r u rel; do
-    ck="$(printf '%s' "$rel" | cksum | tr ' ' _)"; tl="${rel//[^A-Za-z0-9._-]/_}"; key="${ck}_${tl: -60}"
-    st="0 0"
-    if [ -f "$PSTATE/$key.json" ]; then st="$(jq -r '"\(.schema // 1) \(.off // 0)"' "$PSTATE/$key.json")" || die "cannot read the saved state of $rel"; fi
-    printf '%s\t%s\t%s\t%s\n' "$u" "$rel" "$key" "${st// /$'\t'}" >> "$WORK/wfiles.tsv"
-  done < <(jq -r '.[] | .unit as $u | .files[] | "\($u)\t\(.rel)"' "$WORK/wunits.json")
-  : > "$WORK/pending.txt"
-  while IFS= read -r u; do
-    k="$(jq -r --arg u "$u" '.[] | select(.unit == $u) | .ukey' "$WORK/wunits.json")"
-    [ -f "$EMDIR/$k.json" ] || continue
-    # shellcheck disable=SC2016  # jq's own $vars
-    if [ -n "$(jq -r --arg u "$u" --slurpfile wu "$WORK/wunits.json" '
-        ($wu[0][] | select(.unit == $u) | [.files[].rel | split("/") | last | sub("\\.jsonl$"; "")]) as $have
-        | [ .[] | fromjson | select(.calls != 0) | .session ] | unique | map(select(. as $s | $have | index($s) | not)) | .[]' "$EMDIR/$k.json")" ]; then
-      printf '%s\n' "$u" >> "$WORK/pending.txt"
-    fi
-  done < <(jq -Rr 'split("\t") | select(.[3] == "1") | .[0]' "$WORK/wfiles.tsv" | sort -u)
-  jq -nRc '[inputs]' "$WORK/pending.txt" > "$WORK/pending.json"
-  if [ -s "$WORK/pending.txt" ]; then
-    jq -c --slurpfile p "$WORK/pending.json" 'map(select(.unit as $u | $p[0] | index($u) | not))' "$WORK/wunits.json" > "$WORK/wunits.tmp" \
-      || die "cannot set the pending units aside in window $day"
-    mv "$WORK/wunits.tmp" "$WORK/wunits.json"
-    nu="$(jq 'length' "$WORK/wunits.json")"
-    echo "usage-compute: note: $(wc -l < "$WORK/pending.txt" | tr -d ' ') unit(s) pending in window $day: a transcript of an old-format state is gone, their rows stay as they were" >&2
-  fi
-
+    tl="${rel//[^A-Za-z0-9._-]/_}"; printf '%s\t%s\t%s\n' "$u" "$rel" "${tl: -60}"
+  done < <(jq -r '.[] | .unit as $u | .files[] | "\($u)\t\(.rel)"' "$WORK/wunits.json") > "$WORK/wnames.tsv"
+  : > "$WORK/pending.txt"; echo '[]' > "$WORK/pending.json"
+  rm -rf "$WORK/wst"; mkdir "$WORK/wst"; : > "$WORK/wkeys"; : > "$WORK/routes.jsonl"
   rm -rf "$WORK/shim"; mkdir -p "$WORK/shim"; : > "$WORK/wtable.md"; echo '[]' > "$WORK/unreadable.json"
+  local pass_args=(--projects "$PROJECTS" --units "$WORK/wunits.json" --files "$WORK/wfiles.tsv" --pending "$WORK/pending.txt" --states "$PSTATE"
+    --intervals "$WORK/intervals.json" --shim "$WORK/shim" --out-states "$WORK/wst" --out-keys "$WORK/wkeys" --out-routes "$WORK/routes.jsonl")
+  nread=""
+  if [ -s "$WORK/wnames.tsv" ]; then
+    nread="$(window_pass window --names "$WORK/wnames.tsv" "${pass_args[@]}")" || die "$(pass_err)"
+  fi
+  if [ "$nread" = legacy ]; then
+    while IFS= read -r u; do
+      k="$(jq -r --arg u "$u" '.[] | select(.unit == $u) | .ukey' "$WORK/wunits.json")"
+      [ -f "$EMDIR/$k.json" ] || continue
+      # shellcheck disable=SC2016  # jq's own $vars
+      if [ -n "$(jq -r --arg u "$u" --slurpfile wu "$WORK/wunits.json" '
+          ($wu[0][] | select(.unit == $u) | [.files[].rel | split("/") | last | sub("\\.jsonl$"; "")]) as $have
+          | [ .[] | fromjson | select(.calls != 0) | .session ] | unique | map(select(. as $s | $have | index($s) | not)) | .[]' "$EMDIR/$k.json")" ]; then
+        printf '%s\n' "$u" >> "$WORK/pending.txt"
+      fi
+    done < <(jq -Rr 'split("\t") | select(.[3] == "1") | .[0]' "$WORK/wfiles.tsv" | sort -u)
+    jq -nRc '[inputs]' "$WORK/pending.txt" > "$WORK/pending.json"
+    if [ -s "$WORK/pending.txt" ]; then
+      jq -c --slurpfile p "$WORK/pending.json" 'map(select(.unit as $u | $p[0] | index($u) | not))' "$WORK/wunits.json" > "$WORK/wunits.tmp" \
+        || die "cannot set the pending units aside in window $day"
+      mv "$WORK/wunits.tmp" "$WORK/wunits.json"
+      nu="$(jq 'length' "$WORK/wunits.json")"
+      echo "usage-compute: note: $(wc -l < "$WORK/pending.txt" | tr -d ' ') unit(s) pending in window $day: a transcript of an old-format state is gone, their rows stay as they were" >&2
+    fi
+  fi
   if [ "$nu" -gt 0 ]; then
-    jq -r 'to_entries[] | .key as $i | .value.unit as $u | .value.files[]
-      | (.rel | split("/") | last) as $b
-      | "u\($i)-\(.j)/\(if .sub then "\($u)/subagents/" else "" end)\($b)\t\(.rel)"' "$WORK/wunits.json" > "$WORK/shimlist"
-    while IFS=$'\t' read -r k rel; do
-      mkdir -p "$WORK/shim/${k%/*}"; ln -s "$PROJECTS/$rel" "$WORK/shim/$k"
-    done < "$WORK/shimlist"
+    if [ -z "$nread" ] || [ "$nread" = legacy ]; then
+      nread="$(window_pass read "${pass_args[@]}")" || die "$(pass_err)"
+    fi
     BA_ARGS=("$WORK/shim")
     [ -z "$SINCE" ] || BA_ARGS+=(--since "$SINCE")
     rc=0
@@ -614,55 +635,18 @@ build_window() {
     | .unreadable_files = (.unreadable | length)
     | if $day == "none" then . else .last_window = $day end' > "$WORK/ck-new.json" || die "cannot update the checkpoint in window $day"
 
-  rm -rf "$WORK/wst"; mkdir "$WORK/wst"
-  : > "$WORK/wkeys"
-  while IFS=$'\t' read -r u rel key sch off; do
-    if grep -qxF -- "$u" "$WORK/pending.txt"; then continue; fi
-    f="$PROJECTS/$rel"
-    [ -f "$f" ] || continue
-    echo "$key" >> "$WORK/wkeys"
-    size="$(wc -c < "$f" | tr -d ' ')"
-    if [ "$sch" = 0 ] || { [ "$sch" = 2 ] && [ "$size" -lt "$off" ]; }; then sch=0; off=0; fi
-    [ "$sch" = 1 ] || [ "$size" -gt "$off" ] || continue
-    st="$PSTATE/$key.json"; [ "$sch" != 0 ] || st=""
-    if [ "$sch" = 1 ]; then
-      st=""; off=0
-      [ "$size" -gt 0 ] || continue
-    fi
-    tail -c +"$((off + 1))" "$f" | head -c "$((size - off))" > "$WORK/chunk"
-    consumed=$((size - off))
-    # a last line with no newline is still being written: leave it for the next run
-    if [ -n "$(tail -c 1 "$WORK/chunk")" ]; then consumed=$((consumed - $(tail -n 1 "$WORK/chunk" | wc -c | tr -d ' '))); fi
-    [ "$consumed" -gt 0 ] || continue
-    stem="$(basename "$f" .jsonl)"; par=""; atype=""
-    if [ "$(basename "$(dirname "$f")")" = subagents ]; then
-      par="$(basename "$(dirname "$(dirname "$f")")")"
-      [ ! -f "${f%.jsonl}.meta.json" ] || atype="$(jq -r '.agentType // ""' "${f%.jsonl}.meta.json" 2>/dev/null || true)"
-    fi
-    fp=""
-    if [ -z "$st" ] || [ "$(jq -r '.fp // ""' "$st")" = "" ]; then
-      fp="$(grep -a -m1 '"type":"user"' "$f" | jq -r 'select(.type == "user") | (.message.content | if type == "string" then . else ([.[]? | select(.type == "text") | .text] | first // "") end) as $t
-        | if ($t | startswith("[critic-first-pass]") or startswith("Read ./review-prompt.md")) then "critic" elif ($t | startswith("You are the release manager")) then "release-mgr" else "none" end' 2>/dev/null || true)"
-    fi
-    jq -nc --arg s "$stem" --arg p "$par" --arg a "$atype" --arg fp "$fp" '{session: $s, parent: (if $p == "" then null else $p end), agent_type: $a, fp: $fp}' > "$WORK/meta.json"
-    AD=(--chunk "$WORK/chunk" --start-offset "$off" --end-offset "$((off + consumed))" --meta "$WORK/meta.json")
-    [ -z "$st" ] || AD=(--state "$st" "${AD[@]}")
-    rc=0
-    "$NODE" "$HERE/phase-call-state.mjs" "${AD[@]}" > "$WORK/pnew.json" 2> "$WORK/adapter.err" || rc=$?
-    [ "$rc" = 0 ] || die "phase-cost pass failed on $f (exit $rc): $(head -c 200 "$WORK/adapter.err" | tr '\n' ' ')"
-    cp "$WORK/pnew.json" "$WORK/wst/$key.json"
-    nread=$((nread + 1))
-  done < "$WORK/wfiles.tsv"
-  rm -f "$WORK/chunk"
-
   : > "$WORK/pall.jsonl"
   while IFS= read -r key; do
     f="$PSTATE/$key.json"; [ ! -f "$WORK/wst/$key.json" ] || f="$WORK/wst/$key.json"
-    [ ! -f "$f" ] || { cat "$f"; echo; } >> "$WORK/pall.jsonl"
-  done < "$WORK/wkeys"
+    [ ! -f "$f" ] || printf '%s\0' "$f"
+  done < "$WORK/wkeys" > "$WORK/pall.list"
+  [ ! -s "$WORK/pall.list" ] || xargs -0 cat < "$WORK/pall.list" > "$WORK/pall.jsonl" || die "cannot read the call states in window $day"
   : > "$WORK/em-parts"
-  while IFS= read -r k; do [ ! -f "$EMDIR/$k.json" ] || cat "$EMDIR/$k.json" >> "$WORK/em-parts"; done < <(jq -r '.[].ukey' "$WORK/wunits.json")
-  jq -sc 'add // {}' "$WORK/em-parts" > "$WORK/em.json" || die "cannot read the emitted maps in window $day"
+  while IFS= read -r k; do [ ! -f "$EMDIR/$k.json" ] || printf '%s\0' "$EMDIR/$k.json"; done < <(jq -r '.[].ukey' "$WORK/wunits.json") > "$WORK/em.list"
+  if [ -s "$WORK/em.list" ]; then
+    xargs -0 cat < "$WORK/em.list" > "$WORK/em-parts" || die "cannot read the emitted maps in window $day"
+    jq -sc 'add // {}' "$WORK/em-parts" > "$WORK/em.json" || die "cannot read the emitted maps in window $day"
+  else echo '{}' > "$WORK/em.json"; fi
   jq -nc --slurpfile em "$WORK/em.json" "$PHASE_EMIT_JQ" "$WORK/pall.jsonl" > "$WORK/phase-out.json" \
     || die "cannot build the phase-cost rows in window $day"
   jq -c '.rows[]' "$WORK/phase-out.json" > "$WORK/wrows.jsonl"
@@ -682,7 +666,8 @@ build_window() {
       cp "$WORK/records.jsonl" "$WORK/tappend.jsonl"
     else
       if [ -f "$FILE" ]; then
-        jq -n 'reduce (inputs | select(.ticket != null and .digest != null)) as $r ({}; .[$r.ticket] = $r.digest)' "$FILE" > "$WORK/last.json" \
+        { LC_ALL=C grep -a '"digest"' "$FILE" || [ $? -eq 1 ]; } \
+          | jq -n 'reduce (inputs | select(.ticket != null and .digest != null)) as $r ({}; .[$r.ticket] = $r.digest)' > "$WORK/last.json" \
           || die "cannot read the stored digests in $FILE"
       else echo '{}' > "$WORK/last.json"; fi
       jq -c --slurpfile last "$WORK/last.json" 'select($last[0][.ticket] != .digest)' "$WORK/records.jsonl" > "$WORK/tappend.jsonl"

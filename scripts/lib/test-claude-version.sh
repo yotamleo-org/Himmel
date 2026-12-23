@@ -18,7 +18,6 @@ check() { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; f
 # shellcheck source=chief-context.sh
 . "$HERE/chief-context.sh"
 
-# --- version parse + compare ---------------------------------------------------
 check "bare: real --version shape" "$(claude_version_bare '2.1.296 (Claude Code)')" "2.1.296"
 check "bare: npm view shape" "$(claude_version_bare '2.1.296')" "2.1.296"
 check "bare: garbage -> empty" "$(claude_version_bare 'command not found')" ""
@@ -31,8 +30,7 @@ rc=0; claude_version_lt 2.1.280-rc1 2.1.280 || rc=$?; check "lt: prerelease belo
 rc=0; claude_version_lt custom 2.1.280 || rc=$?; check "lt: non-numeric -> cannot compare (2)" "$rc" "2"
 rc=0; claude_version_lt "" 2.1.280 || rc=$?; check "lt: empty -> cannot compare (2)" "$rc" "2"
 
-# --- floor check against stub binaries -----------------------------------------
-mkstub() { # <name> <output> [exit]
+mkstub() {
   printf '#!/bin/sh\n[ "$1" = "--version" ] && printf "%%s\\n" "%s"\nexit %s\n' "$2" "${3:-0}" > "$tmp/$1"
   chmod 755 "$tmp/$1"
 }
@@ -50,7 +48,6 @@ rc=0; claude_floor_check "$tmp/absent" || rc=$?; check "floor: absent binary is 
 msg="$(claude_floor_message 2.1.200)"
 case "$msg" in *2.1.200*"$CLAUDE_MIN_VERSION"*"claude update"*) echo "ok - message names versions and the remedy" ;; *) echo "FAIL - message: [$msg]"; fails=$((fails+1)) ;; esac
 
-# --- [1m] only where a model needs it ------------------------------------------
 yes_model() { chief_context_model_takes_1m_suffix "$2" && echo "ok - $1" || { echo "FAIL - $1: [$2] should take [1m]"; fails=$((fails+1)); }; }
 no_model()  { chief_context_model_takes_1m_suffix "$2" && { echo "FAIL - $1: [$2] must NOT take [1m]"; fails=$((fails+1)); } || echo "ok - $1"; }
 yes_model "opus 4.6 full id"            claude-opus-4-6

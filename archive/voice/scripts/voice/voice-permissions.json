@@ -1,6 +1,6 @@
 {
   "_comment": [
-    "Permission profile for VOICE-originated sessions (HIMMEL-1522).",
+    "Permission profile for VOICE-originated sessions.",
     "",
     "voice-policy.json marks two rules `hard: true` — off the evolution path,",
     "not reachable by any growth in trust: `secrets` and `policy-edit`. It also",
@@ -72,7 +72,7 @@
     "",
     "The fix is to invert the polarity — an allow-list of readable roots behind a",
     "broker, where a missing entry costs a refused read the operator NOTICES,",
-    "rather than a silent disclosure nobody notices. That is HIMMEL-1549, and it",
+    "rather than a silent disclosure nobody notices. That is a separate piece of work, and it",
     "is not something this file can do. Until it lands, read the guarantee here",
     "as best-effort, not as the policy's HARD rule.",
     "",
@@ -107,10 +107,10 @@
     "",
     "The cost is real and deliberate: voice cannot check CI, run git status, or",
     "shell out at all. Restoring a narrow ALLOW-list of safe read-only commands",
-    "is HIMMEL-1536; an allow-list is completable where a deny-list is not.",
+    "is a separate piece of work; an allow-list is completable where a deny-list is not.",
     "",
-    "Full enforcement of the CONFIRM tier still needs an action classifier",
-    "(HIMMEL-1535). This file closes the DENY tier only."
+    "Full enforcement of the CONFIRM tier still needs an action classifier.",
+    "This file closes the DENY tier only."
   ],
   "permissions": {
     "deny": [

@@ -34,8 +34,6 @@ test('dispatch-luna.sh --dry-run prints the launcher argv, env, and cwd without 
   assert.match(out, /DRY-RUN env: CODEX_MODEL=gpt-6-luna CLAUDE_CODE_EFFORT_LEVEL=high/);
   assert.match(out, /DRY-RUN cwd: /);
   assert.match(out, /DRY-RUN stdin: closed/);
-  // Never the telegram claudex worker-spawner path (structural invariant,
-  // spec §2.1-2.2) — the exact substring is defined once, in this test only.
   const spawnerSubstring = ['spawn', 'claudex'].join('-');
   assert.doesNotMatch(out, new RegExp(spawnerSubstring));
 });
@@ -72,10 +70,6 @@ test('dispatch-luna.sh resolves transcript_path to the codex project transcript'
     '#!/usr/bin/env bash\n' +
       'set -u\n' +
       'win_path="$(pwd)"\n' +
-      'if command -v cygpath >/dev/null 2>&1; then\n' +
-      '    cp="$(cygpath -w "$win_path" 2>/dev/null)"\n' +
-      '    [ -n "$cp" ] && win_path="$cp"\n' +
-      'fi\n' +
       'enc="$(printf \'%s\' "$win_path" | sed \'s/[^a-zA-Z0-9]/-/g\')"\n' +
       'mkdir -p "$HOME/.claude-codex/projects/$enc"\n' +
       ': > "$HOME/.claude-codex/projects/$enc/fake.jsonl"\n' +

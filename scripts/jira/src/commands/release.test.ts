@@ -7,6 +7,16 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+vi.mock('node:child_process', async (orig) => {
+  const m = await orig<typeof import('node:child_process')>();
+  return {
+    ...m,
+    execFileSync: ((...a: Parameters<typeof m.execFileSync>) => {
+      if ((a[1] as string[] | undefined)?.[1] === 'ledger-verify') return '' as never;
+      return m.execFileSync(...a);
+    }) as typeof m.execFileSync,
+  };
+});
 const fenceTree = vi.hoisted(() => ({ at: null as { procRoot: string; hostNsPath: string } | null }));
 vi.mock('../release/engine.js', async (orig) => {
   const m = await orig<typeof import('../release/engine.js')>();
@@ -20,20 +30,22 @@ vi.mock('../release/go-answer.js', async (orig) => {
   const m = await orig<typeof import('../release/go-answer.js')>();
   return { ...m, goAnswer: ((a, d) => { goSeen.args = a; return (goSeen.out ?? m.goAnswer(a, d)) as ReturnType<typeof m.goAnswer>; }) as typeof m.goAnswer };
 });
-// The run options the repair command hands to the repair, as the last call saw them.
 const repairSeen = vi.hoisted(() => ({ opts: null as { apply?: boolean; refuse?: unknown } | null }));
 vi.mock('../release/repair-run.js', async (orig) => {
   const m = await orig<typeof import('../release/repair-run.js')>();
   return { ...m, repairRun: ((c, o) => { repairSeen.opts = o; return m.repairRun(c, o); }) as typeof m.repairRun };
 });
 vi.mock('../client.js', () => ({
-  request: vi.fn(), projectKey: vi.fn(() => 'HIMMEL'), baseUrl: vi.fn(() => 'http://127.0.0.1:9'), authHeader: vi.fn(() => 'Basic eA=='),
+  request: vi.fn(), projectKey: vi.fn(() => 'ACME'), baseUrl: vi.fn(() => 'http://127.0.0.1:9'), authHeader: vi.fn(() => 'Basic eA=='),
 }));
 vi.mock('../breadcrumb.js', () => ({ writeJiraBreadcrumb: vi.fn() }));
+const policyMock = vi.hoisted(() => ({ POLICY: { value: 'chief-default', layer: 'default' } as { value: string; layer: string; reason?: string } }));
+vi.mock('../../../lib/policy.mjs', () => ({ specSignerPolicy: () => policyMock.POLICY }));
 
 import { projectKey, request } from '../client.js';
 import { admissionBudget } from '../release/leaks.js';
-import { backlogAlerts, ctxFor, judgeFor, liveJira, refuseRequest, registerRelease, renderState, runSpecCopy, sealedPage, sendSignerAlert } from './release.js';
+import { mechanismOf } from '../release/version-writes.js';
+import { backlogAlerts, ctxFor, judgeFor, liveJira, refuseRequest, registerRelease, renderState, runReadbackGate, runSpecCopy, sealedPage, sendSignerAlert } from './release.js';
 import * as engineMod from '../release/engine.js';
 import { defaultRoot } from './mirror.js';
 import { doorJudge } from '../release/door.js';
@@ -51,6 +63,7 @@ async function run(...args: string[]) {
 }
 
 beforeEach(() => {
+  policyMock.POLICY = { value: 'chief-default', layer: 'default' };
   root = mkdtempSync(join(tmpdir(), 'release-cli-'));
   vi.stubEnv('HIMMEL_RELEASE_STATE_DIR', join(root, 'state'));
   vi.stubEnv('HIMMEL_RELEASE_KEY_DIR', join(root, 'keys'));
@@ -69,7 +82,36 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  process.exitCode = undefined;
 });
+
+type Held = Map<string, string[]>;
+function jiraHolds(held: Held = new Map(), o: { failPut?: boolean } = {}): Held {
+  const fallback = vi.mocked(request).getMockImplementation();
+  vi.mocked(request).mockImplementation((async (method: string, path: string, body?: { update?: { fixVersions?: Array<Record<string, { name: string }>> } }) => {
+    const key = /\/issue\/([A-Z][A-Z0-9]*-\d+)/.exec(path)?.[1];
+    if (key && method === 'GET' && path.endsWith('fields=fixVersions')) return { fields: { fixVersions: (held.get(key) ?? []).map((name) => ({ name })) } };
+    if (key && method === 'PUT' && body?.update?.fixVersions) {
+      if (o.failPut) throw new Error(`PUT /issue/${key} answered 500 boom`);
+      for (const change of body.update.fixVersions) {
+        const [[op, { name }]] = Object.entries(change);
+        held.set(key, op === 'add' ? [...new Set([...(held.get(key) ?? []), name])] : (held.get(key) ?? []).filter((v) => v !== name));
+      }
+      return undefined;
+    }
+    if (key && method === 'GET' && path.endsWith('fields=labels')) return { fields: { labels: [] } };
+    if (method === 'GET' && path.includes('/comment')) return { comments: [], total: 0 };
+    if (method === 'POST' && path.endsWith('/comment')) return { id: '1' };
+    return fallback ? fallback(method, path, body as never) : { fields: { labels: [] } };
+  }) as never);
+  return held;
+}
+
+function stubJiraHost(): void {
+  vi.stubEnv('JIRA_BASE_URL', 'http://127.0.0.1:9');
+  vi.stubEnv('JIRA_ALLOW_HOST', '127.0.0.1:9');
+  vi.stubEnv('HIMMEL_ADMISSIONS_LEDGER', join(root, 'ledger.jsonl'));
+}
 
 describe('jira release operator go-answer wiring', () => {
   const verb = () => {
@@ -190,7 +232,6 @@ describe('jira release', () => {
     await run('operator', 'declare', 'R1', '--versions', 'v1,v2', '--decision', '106', '--verbatim-file', vf);
     out.length = 0;
     await run('state', 'R1', '--mirror-root', join(root, 'no-mirror'));
-    // The mirror input reads UNKNOWN on the inputs line; the headline stays OK (only an unreadable ledger makes it UNKNOWN).
     expect(out.join('\n')).toMatch(/^inputs: .*\bmirror=UNKNOWN\b/m);
   });
 
@@ -284,7 +325,6 @@ describe('jira release', () => {
 
 describe('jira release rm-run', () => {
   beforeEach(() => {
-    // rm-run posts to Jira; a loopback Jira is a stub, so the post door stays open.
     vi.stubEnv('JIRA_BASE_URL', 'http://127.0.0.1:9');
     vi.stubEnv('JIRA_ALLOW_HOST', '127.0.0.1:9');
   });
@@ -304,7 +344,6 @@ describe('jira release rm-run', () => {
     vi.stubEnv('HIMMEL_CONSOLE', '1');
     await expect(run('rm-run', 'R1', '--mirror-root', mirror, '--ruling', '98')).rejects.toThrow(/unknown option '--ruling'/);
     await expect(run('rm-run', 'R1', '--mirror-root', mirror, '--chief-override', 'big pass')).rejects.toThrow(/unknown option '--chief-override'/);
-    vi.stubEnv('HIMMEL_LEGACY_NAMES', '1');
     await expect(run('rm-run', 'R1', '--mirror-root', mirror, '--console-override', 'big pass')).rejects.toThrow(/unknown option '--console-override'/);
   });
 
@@ -336,7 +375,6 @@ function jiraAnswers(versions: Array<{ name: string; description?: string }>, co
 describe('jira release leaks', () => {
   beforeEach(() => {
     vi.mocked(request).mockReset();
-    // The mock never connects; a loopback Jira is how the post door tells a local stub from the real one.
     vi.stubEnv('JIRA_BASE_URL', 'http://127.0.0.1:9');
     vi.stubEnv('JIRA_ALLOW_HOST', '127.0.0.1:9');
     vi.stubEnv('HIMMEL_ADMISSIONS_LEDGER', join(root, 'ledger.jsonl'));
@@ -381,6 +419,119 @@ describe('jira release leaks', () => {
     await expect(run('leaks', 'v1', '--mirror-root', writeMirror())).rejects.toThrow(/not frozen/);
     await expect(run('leaks', 'v3', '--mirror-root', join(root, 'mirror'))).rejects.toThrow(/no version named "v3"/);
     await expect(run('leaks', 'v2', '--mirror-root', join(root, 'no-mirror'))).rejects.toThrow(/mirror is missing or unreadable/);
+  });
+});
+
+describe('jira release drift', () => {
+  const vf = () => join(root, 'verbatim.txt');
+  const decide = async (decision: string, keys: string, op: string, from: string, to: string) => {
+    engineMod.operatorDecision(ctxFor('R1'), {
+      decision, keys: keys.split(','), op, from_v: from === 'backlog' ? null : from, to_v: to === 'backlog' ? null : to, verbatim: 'R = v1 + v2',
+    });
+  };
+  const live = (held: Record<string, string[] | 'hang' | 'throw'>) => {
+    vi.mocked(request).mockImplementation((async (_m: string, path: string) => {
+      const key = /\/issue\/([A-Z]+-\d+)\?fields=fixVersions/.exec(path)?.[1];
+      if (key === undefined) return undefined;
+      const v = held[key];
+      if (v === 'hang') return new Promise(() => undefined);
+      if (v === undefined || v === 'throw') throw new Error(`404 ${key}`);
+      return { fields: { fixVersions: v.map((name) => ({ name })) } };
+    }) as never);
+  };
+  const reads = () => vi.mocked(request).mock.calls.map((c) => String(c[1])).filter((p) => p.includes('fields=fixVersions'));
+  const drift = (...a: string[]) => run('drift', 'R1', '--mirror-root', join(root, 'mirror'), ...a);
+
+  beforeEach(async () => {
+    vi.stubEnv('JIRA_BASE_URL', 'http://127.0.0.1:9');
+    vi.stubEnv('JIRA_ALLOW_HOST', '127.0.0.1:9');
+    await run('operator', 'declare', 'R1', '--versions', 'v1,v2', '--decision', '106', '--verbatim-file', vf());
+    out.length = 0;
+  });
+  afterEach(() => {
+    process.exitCode = undefined;
+    vi.useRealTimers();
+  });
+
+  it('D7: a key landed in the mirror but not live prints a row; --keys prints OK, NONE and TERMINAL; --version drops the other rows', async () => {
+    await decide('1', 'K-1,K-2', 'add', 'backlog', 'v1');
+    await decide('2', 'K-3', 'add', 'backlog', 'v2');
+    await decide('3', 'K-5', 'add', 'backlog', 'v1');
+    writeMirror({ key: 'K-1', fixVersions: ['v1'] }, { key: 'K-2', fixVersions: [] }, { key: 'K-3', fixVersions: [] }, { key: 'K-5', fixVersions: [], status: 'Done' });
+    live({ 'K-1': [], 'K-2': ['v1'], 'K-3': ['v1'] });
+    out.length = 0;
+    await drift('--keys', 'K-1,K-2,K-5,K-9');
+    expect(out).toEqual([
+      expect.stringMatching(/^DRIFT O-R1-\d+ K-1 add backlog→v1 jira=none unfiled$/),
+      expect.stringMatching(/^DRIFT O-R1-\d+ K-3 add backlog→v2 jira=v1 unfiled$/),
+      expect.stringMatching(/^OK O-R1-\d+ K-2$/),
+      'TERMINAL K-5',
+      'NONE K-9',
+      'DRIFT R1: 2 rows',
+    ]);
+    expect(process.exitCode).toBe(1);
+    expect(reads().some((p) => p.includes('K-5'))).toBe(false);
+
+    out.length = 0;
+    await drift('--version', 'v2');
+    expect(out).toEqual([expect.stringMatching(/ K-3 add /), 'DRIFT R1 v2: 1 rows']);
+  });
+
+  it('exits 0 with the count line when nothing drifts', async () => {
+    await decide('1', 'K-1', 'add', 'backlog', 'v1');
+    writeMirror({ key: 'K-1', fixVersions: [] });
+    live({ 'K-1': ['v1'] });
+    out.length = 0;
+    await drift();
+    expect(out).toEqual(['DRIFT R1: 0 rows']);
+    expect(process.exitCode).toBeUndefined();
+  });
+
+  it('D5: a key missing live, a read that throws and one that never answers are jira=unknown; the others are still read', async () => {
+    await decide('1', 'K-1,K-2,K-3,K-4', 'add', 'backlog', 'v1');
+    writeMirror(...['K-1', 'K-2', 'K-3', 'K-4'].map((key) => ({ key, fixVersions: [] })));
+    live({ 'K-1': 'throw', 'K-2': 'hang', 'K-4': ['v1'] });
+    out.length = 0;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const done = drift();
+    await vi.advanceTimersByTimeAsync(engineMod.LIVE_LOOKUP_MS + 1);
+    await done;
+    expect(out.filter((l) => l.startsWith('DRIFT O-')).map((l) => l.replace(/^.* (K-\d+) .* jira=(\S+) .*$/, '$1 jira=$2')))
+      .toEqual(['K-1 jira=unknown', 'K-2 jira=unknown', 'K-3 jira=unknown']);
+    expect(out.at(-1)).toBe('DRIFT R1: 3 rows');
+    expect(reads().some((p) => p.includes('K-4'))).toBe(true);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it('an unreadable mirror prints UNKNOWN mirror and exits 1', async () => {
+    await decide('1', 'K-1', 'add', 'backlog', 'v1');
+    out.length = 0;
+    await run('drift', 'R1', '--mirror-root', join(root, 'no-mirror'));
+    expect(out).toEqual(['UNKNOWN mirror']);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it('D8: a tampered operator.jsonl exits 1 naming the chain fault and reads nothing live', async () => {
+    await decide('1', 'K-1', 'add', 'backlog', 'v1');
+    writeMirror({ key: 'K-1', fixVersions: [] });
+    const file = join(ctxFor('R1').dir, 'operator.jsonl');
+    const text = readFileSync(file, 'utf8');
+    const at = text.lastIndexOf('R = v1 + v2');
+    writeFileSync(file, `${text.slice(0, at)}R = v1 + v3${text.slice(at + 'R = v1 + v2'.length)}`);
+    vi.mocked(request).mockClear();
+    out.length = 0;
+    await drift();
+    expect(out).toEqual([expect.stringMatching(/^UNKNOWN the operator chain of R1 could not be verified/)]);
+    expect(process.exitCode).toBe(1);
+    expect(reads()).toEqual([]);
+  });
+
+  it('is read-only: it runs under the test-run guard without a posting refusal', async () => {
+    await decide('1', 'K-1', 'add', 'backlog', 'v1');
+    writeMirror({ key: 'K-1', fixVersions: ['v1'] });
+    live({ 'K-1': ['v1'] });
+    await expect(drift()).resolves.toBeUndefined();
+    expect(vi.mocked(request).mock.calls.every((c) => c[0] === 'GET')).toBe(true);
   });
 });
 
@@ -450,7 +601,10 @@ describe('jira release state prints the version lines', () => {
   });
   const lines = (days: unknown[], extra: Record<string, unknown> = {}) => ({
     status: 'OK', as_of: (days.at(-1) as { day: string }).day, days, left: [], done_undated: 0,
-    open_by_priority: {}, oldest_untouched: null, unrecorded: { open: [], closed: [] }, ...extra,
+    open_by_priority: {}, oldest_untouched: null, unrecorded: { open: [], closed: [] },
+    jira: { synced: '2026-10-09T00:00:00.000Z', open: 0, closed: 0 },
+    apart: { left_member: { open: [], closed: [] }, counted_not_member: { open: [], closed: [] }, admitted: { open: [], closed: [] } },
+    ...extra,
   });
 
   it('prints every line kind, with the seven-day rise and the as-of day', () => {
@@ -464,16 +618,31 @@ describe('jira release state prints the version lines', () => {
       left: [{ key: 'K-6', day: '2026-10-06', authority: 'rm' }], done_undated: 1,
       open_by_priority: { none: 1, High: 1 }, oldest_untouched: { key: 'K-3', since: '2026-10-02', days: 7 },
       unrecorded: { open: ['K-9'], closed: [] },
+      jira: { synced: '2026-10-09T00:00:00.000Z', open: 4, closed: 4 },
+      apart: { left_member: { open: ['K-20'], closed: [] }, counted_not_member: { open: [], closed: [] }, admitted: { open: ['K-9'], closed: [] } },
     }) } } as never);
     expect(text.split('\n').filter((l) => l.startsWith('v1 '))).toEqual([
-      'v1 as of 2026-10-09: came in 7 (+4 in 7 days), done 4 (+4; 1 closed without delivery), left 1 (1 not by the operator), open 2 (came in, not done, not left)',
+      'v1 as of 2026-10-09: came in 7 (+4 in 7 days), done 4 (+4; 1 closed without delivery), left 1 (1 not by the operator), open 2 (came in, not done, not left), Jira open 4',
       'v1 arrived in 7 days: regression 2, door:repair 1, fold 1',
       'v1 arrived serious in 7 days: 1',
       'v1 open by priority: High 1, none 1',
       'v1 oldest untouched: K-3, waiting 7 days since 2026-10-02',
-      'v1 in Jira with no ledger record: 1 open, 0 closed (keys in --json)',
+      'v1 against Jira (mirror 2026-10-09T00:00:00.000Z): open 4 = 2 counted + 1 with no ledger record (1 with a counted admissions row) + 1 left (by a ruling or a re-freeze), still in Jira - 0 counted, no longer in Jira; closed 4 = 4 + 0 (0) + 0 - 0',
       'v1 done with no date: 1',
     ]);
+  });
+
+  it('prints the Jira line on a version with no gap, and the Jira count beside an empty series', () => {
+    const synced = '2026-10-09T00:00:00.000Z';
+    const full = renderState({ ...base, burndown: {}, version_lines: { v1: lines([dayOf(1, 2, 0)], { jira: { synced, open: 2, closed: 0 } }) } } as never);
+    expect(full).toContain('open 2 (came in, not done, not left), Jira open 2\n');
+    expect(full).toContain(`v1 against Jira (mirror ${synced}): open 2 = 2 counted + 0 with no ledger record (0 with a counted admissions row) + 0 left (by a ruling or a re-freeze), still in Jira - 0 counted, no longer in Jira; closed 0 = 0 + 0 (0) + 0 - 0`);
+    expect(full).not.toContain('in Jira with no ledger record');
+    const empty = renderState({ ...base, burndown: {}, version_lines: { v1: {
+      ...lines([dayOf(1, 0, 0)], { jira: { synced, open: 3, closed: 1 }, unrecorded: { open: ['K-1', 'K-2', 'K-3'], closed: ['K-4'] } }), days: [], as_of: '2026-10-09',
+    } } } as never);
+    expect(empty).toContain('open 0 (came in, not done, not left), Jira open 3');
+    expect(empty).toContain(`v1 against Jira (mirror ${synced}): open 3 = 0 counted + 3 with no ledger record (0 with a counted admissions row) + 0 left (by a ruling or a re-freeze), still in Jira - 0 counted, no longer in Jira; closed 1 = 0 + 1 (0) + 0 - 0`);
   });
 
   it('a three-day series prints its real span', () => {
@@ -704,7 +873,7 @@ describe.skipIf(process.platform !== 'linux')('jira release posting verbs from a
 describe('liveJira.newestFixVersionEntry', () => {
   type Entry = { id: string; created: string; items: Array<{ field: string }> };
   const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), '..', 'release', 'fixtures', 'repair');
-  const real = (n: number): Entry[] => (JSON.parse(readFileSync(join(FIXTURES, `HIMMEL-${n}.json`), 'utf8')) as { changelog: Entry[] }).changelog;
+  const real = (n: number): Entry[] => (JSON.parse(readFileSync(join(FIXTURES, `ACME-${n}.json`), 'utf8')) as { changelog: Entry[] }).changelog;
   const serve = (all: Entry[]) =>
     vi.mocked(request).mockImplementation((async (_m: string, path: string) => {
       const start = Number(/startAt=(\d+)/.exec(path)?.[1] ?? 0);
@@ -715,17 +884,17 @@ describe('liveJira.newestFixVersionEntry', () => {
     const all = real(3084);
     serve(all);
     const newest = all.find((e) => e.id === '57628') as Entry;
-    expect(await liveJira.newestFixVersionEntry('HIMMEL-3084')).toEqual({ id: '57628', ts: newest.created });
+    expect(await liveJira.newestFixVersionEntry('ACME-3084')).toEqual({ id: '57628', ts: newest.created });
   });
 
   it('adapter returns create with no Fix Version entry', async () => {
     serve([]);
-    expect(await liveJira.newestFixVersionEntry('HIMMEL-1')).toEqual({ id: 'create', ts: '' });
+    expect(await liveJira.newestFixVersionEntry('ACME-1')).toEqual({ id: 'create', ts: '' });
   });
 
   it('adapter returns create when only other fields changed', async () => {
     serve(real(8706));
-    expect(await liveJira.newestFixVersionEntry('HIMMEL-8706')).toEqual({ id: 'create', ts: '' });
+    expect(await liveJira.newestFixVersionEntry('ACME-8706')).toEqual({ id: 'create', ts: '' });
   });
 
   it('adapter reads the last page', async () => {
@@ -733,7 +902,7 @@ describe('liveJira.newestFixVersionEntry', () => {
     const all = [...filler, ...real(3084)];
     expect(all.length).toBeGreaterThan(100);
     serve(all);
-    expect((await liveJira.newestFixVersionEntry('HIMMEL-3084')).id).toBe('57628');
+    expect((await liveJira.newestFixVersionEntry('ACME-3084')).id).toBe('57628');
     expect(vi.mocked(request).mock.calls.some((c) => String(c[1]).includes('startAt=100'))).toBe(true);
   });
 });
@@ -751,10 +920,10 @@ describe('liveJira labels', () => {
   it('reads the labels and removes them with one update call', async () => {
     vi.mocked(request).mockReset();
     vi.mocked(request).mockImplementation((async () => ({ fields: { labels: ['backlog', 'proposed-v1'] } })) as never);
-    expect(await liveJira.labels('HIMMEL-1')).toEqual(['backlog', 'proposed-v1']);
-    expect(vi.mocked(request).mock.calls[0].slice(0, 2)).toEqual(['GET', '/issue/HIMMEL-1?fields=labels']);
-    await liveJira.removeLabels('HIMMEL-1', ['proposed-v1', 'proposed-v2']);
-    expect(vi.mocked(request).mock.calls[1]).toEqual(['PUT', '/issue/HIMMEL-1', { update: { labels: [{ remove: 'proposed-v1' }, { remove: 'proposed-v2' }] } }]);
+    expect(await liveJira.labels('ACME-1')).toEqual(['backlog', 'proposed-v1']);
+    expect(vi.mocked(request).mock.calls[0].slice(0, 2)).toEqual(['GET', '/issue/ACME-1?fields=labels']);
+    await liveJira.removeLabels('ACME-1', ['proposed-v1', 'proposed-v2']);
+    expect(vi.mocked(request).mock.calls[1]).toEqual(['PUT', '/issue/ACME-1', { update: { labels: [{ remove: 'proposed-v1' }, { remove: 'proposed-v2' }] } }]);
   });
 });
 
@@ -762,16 +931,25 @@ describe('RM apply names its writer', () => {
   it('RM apply names rm-apply', async () => {
     vi.mocked(request).mockImplementation((async (method: string) =>
       method === 'GET' ? { fields: { fixVersions: [{ name: 'v1' }] } } : {}) as never);
-    await liveJira.setFixVersion('HIMMEL-1', 'add', 'v1');
+    await liveJira.setFixVersion('ACME-1', 'add', 'v1');
     const put = vi.mocked(request).mock.calls.find((c) => c[0] === 'PUT');
     expect(put?.[3]).toBe('rm-apply');
+  });
+
+  it('RM apply names the release and the ruling in the writer when the engine binds the write', async () => {
+    vi.mocked(request).mockImplementation((async (method: string) =>
+      method === 'GET' ? { fields: { fixVersions: [{ name: 'v1' }] } } : {}) as never);
+    await liveJira.setFixVersion('ACME-1', 'add', 'v1', undefined, { release: 'R1', ruling: 'R-R1-0001' });
+    const put = vi.mocked(request).mock.calls.find((c) => c[0] === 'PUT');
+    expect(put?.[3]).toBe('rm-apply@R1/R-R1-0001');
+    expect(mechanismOf(put?.[3] as string, {})).toBe('rm-apply');
   });
 
   it('RM apply passes the ruling\'s record on to the client', async () => {
     vi.mocked(request).mockImplementation((async (method: string) =>
       method === 'GET' ? { fields: { fixVersions: [] } } : {}) as never);
     const op = { kind: 'move' as const, from_v: 'v1', to_v: null };
-    await liveJira.setFixVersion('HIMMEL-1', 'remove', 'v1', { by: 'O-R-0001', op });
+    await liveJira.setFixVersion('ACME-1', 'remove', 'v1', { by: 'O-R-0001', op });
     const put = vi.mocked(request).mock.calls.find((c) => c[0] === 'PUT');
     expect(put?.[3]).toBe('rm-apply');
     expect(put?.[4]).toEqual({ leave: { by: 'O-R-0001', op } });
@@ -782,7 +960,7 @@ describe('jira release bucket-check', () => {
   const vf = () => join(root, 'verbatim.txt');
   const declared = () => run('operator', 'declare', 'R1', '--versions', 'v1.1.9,v1.1.10', '--decision', '106', '--verbatim-file', vf());
   function projectMirror(...issues: Array<{ key: string; fixVersions: string[]; category?: string }>): string {
-    const dir = join(root, 'jira-mirror', 'HIMMEL');
+    const dir = join(root, 'jira-mirror', 'ACME');
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, '.cursor.json'), JSON.stringify({ lastSync: '2026-11-08T00:00:00Z' }));
     for (const i of issues) {
@@ -798,58 +976,58 @@ describe('jira release bucket-check', () => {
 
   it('prints one verdict line per key in the order given', async () => {
     await declared();
-    const mir = projectMirror({ key: 'HIMMEL-1', fixVersions: ['v1.1.9'] }, { key: 'HIMMEL-2', fixVersions: ['v1.1.10'], category: 'Done' });
+    const mir = projectMirror({ key: 'ACME-1', fixVersions: ['v1.1.9'] }, { key: 'ACME-2', fixVersions: ['v1.1.10'], category: 'Done' });
     out = [];
-    await run('bucket-check', '--mirror', mir, 'HIMMEL-2', 'HIMMEL-1');
-    expect(out).toEqual(['DONE HIMMEL-2', 'IN HIMMEL-1 current=v1.1.9 via=mirror']);
+    await run('bucket-check', '--mirror', mir, 'ACME-2', 'ACME-1');
+    expect(out).toEqual(['DONE ACME-2', 'IN ACME-1 current=v1.1.9 via=mirror']);
     expect(process.exitCode ?? 0).toBe(0);
   });
 
   it('with no --mirror exits non-zero and prints no verdict line, whether JIRA_PROJECT_KEY is set or not', async () => {
     await declared();
-    projectMirror({ key: 'HIMMEL-1', fixVersions: ['v1.1.9'] });
+    projectMirror({ key: 'ACME-1', fixVersions: ['v1.1.9'] });
     out = [];
-    for (const pk of ['HIMMEL', '']) {
+    for (const pk of ['ACME', '']) {
       vi.stubEnv('JIRA_PROJECT_KEY', pk);
-      await expect(run('bucket-check', 'HIMMEL-1')).rejects.toMatchObject({ exitCode: 1, code: 'commander.missingMandatoryOptionValue' });
+      await expect(run('bucket-check', 'ACME-1')).rejects.toMatchObject({ exitCode: 1, code: 'commander.missingMandatoryOptionValue' });
     }
     expect(out).toEqual([]);
   });
 
   it('a key the mirror does not hold in current asks Jira, and a failed read is FAILED by name', async () => {
     await declared();
-    const mir = projectMirror({ key: 'HIMMEL-5', fixVersions: ['v1.1.10'] });
+    const mir = projectMirror({ key: 'ACME-5', fixVersions: ['v1.1.10'] });
     out = [];
-    await run('bucket-check', '--mirror', mir, 'HIMMEL-5');
+    await run('bucket-check', '--mirror', mir, 'ACME-5');
     expect(out).toHaveLength(1);
-    expect(out[0]).toBe('FAILED HIMMEL-5 the live read of HIMMEL-5 failed: fetch failed');
+    expect(out[0]).toBe('FAILED ACME-5 the live read of ACME-5 failed: fetch failed');
   });
 
   it('an approved key is queued like any other: an INTAKE, an INTAKE on an expired approval and a REVERSION each file their own request', async () => {
     await declared();
-    const mir = projectMirror({ key: 'HIMMEL-7', fixVersions: ['v1.1.10'] });
-    approve('HIMMEL-7', '901', 1);
+    const mir = projectMirror({ key: 'ACME-7', fixVersions: ['v1.1.10'] });
+    approve('ACME-7', '901', 1);
     vi.mocked(request).mockReset();
     vi.mocked(request).mockImplementation((async () => ({ fields: { labels: [] } })) as never);
     out = [];
-    await run('request', 'R1', '--mirror-root', mir, '--verb', 'INTAKE', '--key', 'HIMMEL-7', '--from', 'v1.1.10', '--to', 'v1.1.9', '--why', 'worked under the chief: fold it in');
+    await run('request', 'R1', '--mirror-root', mir, '--verb', 'INTAKE', '--key', 'ACME-7', '--from', 'v1.1.10', '--to', 'v1.1.9', '--why', 'worked under the chief: fold it in');
     expect(out).toEqual(['REQ Q-R1-0001']);
     expect(existsSync(join(root, 'state', 'R1', 'requests.jsonl'))).toBe(true);
-    approve('HIMMEL-8', '902', 15);
-    await run('request', 'R1', '--mirror-root', mir, '--verb', 'INTAKE', '--key', 'HIMMEL-8', '--to', 'v1.1.9', '--why', 'worked under the chief: fold it in');
+    approve('ACME-8', '902', 15);
+    await run('request', 'R1', '--mirror-root', mir, '--verb', 'INTAKE', '--key', 'ACME-8', '--to', 'v1.1.9', '--why', 'worked under the chief: fold it in');
     expect(out.at(-1)).toBe('REQ Q-R1-0002');
-    await run('request', 'R1', '--mirror-root', mir, '--verb', 'REVERSION', '--key', 'HIMMEL-7', '--from', 'v1.1.10', '--to', 'backlog', '--why', 'moves out of the version');
+    await run('request', 'R1', '--mirror-root', mir, '--verb', 'REVERSION', '--key', 'ACME-7', '--from', 'v1.1.10', '--to', 'backlog', '--why', 'moves out of the version');
     expect(out.at(-1)).toBe('REQ Q-R1-0003');
   });
 
   it('an approved INTAKE touches no label: the proposal ends with its ruling, never with a request', async () => {
     await declared();
-    const mir = projectMirror({ key: 'HIMMEL-7', fixVersions: ['v1.1.10'] });
-    approve('HIMMEL-7', '901', 1);
+    const mir = projectMirror({ key: 'ACME-7', fixVersions: ['v1.1.10'] });
+    approve('ACME-7', '901', 1);
     vi.mocked(request).mockReset();
     vi.mocked(request).mockImplementation((async () => ({ fields: { labels: ['core', 'proposed-v1.1.9'] } })) as never);
     out = [];
-    await run('request', 'R1', '--mirror-root', mir, '--verb', 'INTAKE', '--key', 'HIMMEL-7', '--to', 'v1.1.9', '--why', 'worked under the chief: fold it in');
+    await run('request', 'R1', '--mirror-root', mir, '--verb', 'INTAKE', '--key', 'ACME-7', '--to', 'v1.1.9', '--why', 'worked under the chief: fold it in');
     expect(out).toEqual(['REQ Q-R1-0001']);
     expect(vi.mocked(request).mock.calls.find((c) => c[0] === 'PUT')).toBeUndefined();
   });
@@ -858,7 +1036,7 @@ describe('jira release bucket-check', () => {
 describe('jira release operator out-of-version', () => {
   const decisions = () => join(root, 'specs', 'decisions');
   const header = 'Decision 699, operator, 2026-11-06, relayed by the bridge chat to chief TA.';
-  const reading = 'Reading is the bridge\'s, unconfirmed: signs HIMMEL-9001 v2.';
+  const reading = 'Reading is the bridge\'s, unconfirmed: signs ACME-9001 v2.';
   let mir: string;
   let sent: string;
 
@@ -869,7 +1047,7 @@ describe('jira release operator out-of-version', () => {
   }
   const f699 = () => decisionFile('verbatim-decision-699-operator-11-06-TA.txt', `${header}\n\nVerbatim:\n"9001 signed"\n\n${reading}\n`);
   const grant = (...extra: string[]) => {
-    const args = ['--key', 'HIMMEL-7', '--decision', '699', '--verbatim-file', f699(), '--reason', 'the operator wants it this week', '--mirror-root', mir];
+    const args = ['--key', 'ACME-7', '--decision', '699', '--verbatim-file', f699(), '--reason', 'the operator wants it this week', '--mirror-root', mir];
     for (let i = 0; i < extra.length; i += 2) {
       const at = args.indexOf(extra[i]);
       if (at >= 0) args.splice(at, 2);
@@ -888,10 +1066,10 @@ describe('jira release operator out-of-version', () => {
 
   beforeEach(async () => {
     await run('operator', 'declare', 'R1', '--versions', 'v1.1.9,v1.1.10', '--decision', '106', '--verbatim-file', join(root, 'verbatim.txt'));
-    mir = join(root, 'jira-mirror', 'HIMMEL');
+    mir = join(root, 'jira-mirror', 'ACME');
     mkdirSync(mir, { recursive: true });
     writeFileSync(join(mir, '.cursor.json'), JSON.stringify({ lastSync: '2026-11-08T00:00:00Z' }));
-    for (const k of ['HIMMEL-7', 'HIMMEL-8']) {
+    for (const k of ['ACME-7', 'ACME-8']) {
       writeFileSync(join(mir, `${k}.md`), `---\nkey: "${k}"\nstatus: "x"\nstatusCategory: "To Do"\ntype: "Task"\npriority: "Medium"\nfixVersions: ["v1.1.10"]\n---\n`);
     }
     writeFileSync(`${mir}.versions.tsv`, 'v1.1.9\tfalse\t\tfalse\nv1.1.10\tfalse\t\tfalse\n');
@@ -909,25 +1087,25 @@ describe('jira release operator out-of-version', () => {
     await grant();
     const [row] = rows();
     expect(rows()).toHaveLength(1);
-    expect(row).toMatchObject({ kind: 'out-of-version', decision: '699', keys: ['HIMMEL-7'], version: 'v1.1.10', reason: 'the operator wants it this week' });
+    expect(row).toMatchObject({ kind: 'out-of-version', decision: '699', keys: ['ACME-7'], version: 'v1.1.10', reason: 'the operator wants it this week' });
     expect(row.verbatim).toBe(readFileSync(f699(), 'utf8').trim());
-    expect(out.at(-1)).toMatch(new RegExp(`^${String(row.id)} out-of-version for HIMMEL-7 \\(decision 699\\), valid until \\d{4}-`));
+    expect(out.at(-1)).toMatch(new RegExp(`^${String(row.id)} out-of-version for ACME-7 \\(decision 699\\), valid until \\d{4}-`));
     const text = readFileSync(sent, 'utf8');
     expect(text).toContain('"9001 signed"');
-    expect(text).toContain('HIMMEL-7 (in v1.1.10), decision 699');
+    expect(text).toContain('ACME-7 (in v1.1.10), decision 699');
     expect(text).toContain('1 approvals open');
     expect(text).not.toContain(header);
     expect(text).not.toContain('Reading is');
     out = [];
-    await run('bucket-check', '--mirror', mir, 'HIMMEL-7');
-    expect(out).toEqual([`APPROVED HIMMEL-7 decision=699 record=${String(row.id)}`]);
+    await run('bucket-check', '--mirror', mir, 'ACME-7');
+    expect(out).toEqual([`APPROVED ACME-7 decision=699 record=${String(row.id)}`]);
   });
 
   it('the open count on the line counts the approvals still open, this one included', async () => {
     await grant();
-    await grant('--key', 'HIMMEL-8');
+    await grant('--key', 'ACME-8');
     expect(rows()).toHaveLength(2);
-    expect(readFileSync(sent, 'utf8')).toContain('HIMMEL-8 (in v1.1.10), decision 699, for 14 days; 2 approvals open');
+    expect(readFileSync(sent, 'utf8')).toContain('ACME-8 (in v1.1.10), decision 699, for 14 days; 2 approvals open');
   });
 
   it('a sender that exits 1 leaves no row', async () => {
@@ -951,7 +1129,7 @@ describe('jira release operator out-of-version', () => {
   it.each([
     ['inside a worker', () => vi.stubEnv('HIMMEL_CONSOLE_LEG', '1'), [] as string[], /refused inside a chief-spawned worker/],
     ['inside the release manager', () => vi.stubEnv('HIMMEL_RELEASE_MANAGER', '1'), [], /refused inside a chief-spawned worker/],
-    ['two keys in one record', () => undefined, ['--key', 'HIMMEL-7,HIMMEL-8'], /'HIMMEL-7,HIMMEL-8' is not one ticket key/],
+    ['two keys in one record', () => undefined, ['--key', 'ACME-7,ACME-8'], /'ACME-7,ACME-8' is not one ticket key/],
     ['a file outside specs/decisions', () => undefined,
       ['--verbatim-file', 'OUTSIDE'], /is not a verbatim-decision-<n>-\* file in .*\/specs\/decisions$/],
     ['a decisions file not named verbatim-decision-<n>-*', () => undefined, ['--verbatim-file', 'UNNAMED'], /is not a verbatim-decision-<n>-\* file/],
@@ -974,20 +1152,20 @@ describe('jira release operator out-of-version', () => {
   });
 
   it('refuses with no --reason at all', async () => {
-    await expect(run('operator', 'out-of-version', 'R1', '--key', 'HIMMEL-7', '--decision', '699', '--verbatim-file', f699(), '--mirror-root', mir))
+    await expect(run('operator', 'out-of-version', 'R1', '--key', 'ACME-7', '--decision', '699', '--verbatim-file', f699(), '--mirror-root', mir))
       .rejects.toMatchObject({ code: 'commander.missingMandatoryOptionValue' });
     expect(rows()).toEqual([]);
   });
 
   it('refuses a key the mirror does not hold, before any send', async () => {
-    await expect(grant('--key', 'HIMMEL-99')).rejects.toThrow('HIMMEL-99 is not in the mirror; sync it first (jira mirror)');
+    await expect(grant('--key', 'ACME-99')).rejects.toThrow('ACME-99 is not in the mirror; sync it first (jira mirror)');
     expect(existsSync(sent)).toBe(false);
     expect(rows()).toEqual([]);
   });
 });
 
 describe('a request for operator work carries the operator\'s words', () => {
-  const FILE = 'Operator, verbatim:\n\n"Approved one more round"\n\nAnswering the ask on HIMMEL-1: stop and park.\n';
+  const FILE = 'Operator, verbatim:\n\n"Approved one more round"\n\nAnswering the ask on ACME-1: stop and park.\n';
   const WORDS = 'Approved one more round';
   const declared = () => run('operator', 'declare', 'v1.1.3', '--versions', 'v1.1.3,v1.1.4', '--decision', '106', '--verbatim-file', join(root, 'verbatim.txt'));
   const decisionFile = () => {
@@ -1018,53 +1196,57 @@ describe('a request for operator work carries the operator\'s words', () => {
   };
   const requestsFile = () => join(root, 'state', 'v1.1.3', 'requests.jsonl');
   const operatorRows = () => readFileSync(join(root, 'state', 'v1.1.3', 'operator.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as Record<string, unknown>);
-  const operatorDirected = { key: 'HIMMEL-1', labels: ['operator-directed', 'standalone'] };
+  const operatorDirected = { key: 'ACME-1', labels: ['operator-directed', 'standalone'] };
 
+  let held: Held;
+  const lead = () => out.filter((l) => !/^(APPLIED|SUPERSEDED|SKIPPED) /.test(l));
   beforeEach(() => {
     vi.stubEnv('HIMMEL_CONSOLE_LEG', '');
+    stubJiraHost();
+    held = jiraHolds();
   });
 
   it('an operator-directed INTAKE with no --decision files, and the door rules it', async () => {
     await declared();
-    await ask(gateMirror(operatorDirected), ...intake('HIMMEL-1'));
+    await ask(gateMirror(operatorDirected), ...intake('ACME-1'));
     expect(out.at(-1)).toBe('REQ Q-v1.1.3-0001');
     expect(existsSync(requestsFile())).toBe(true);
   });
 
   it('a High or Highest ticket files with no words, an INTAKE and a REVERSION alike', async () => {
     await declared();
-    const mir = gateMirror({ key: 'HIMMEL-2', priority: 'High' }, { key: 'HIMMEL-3', priority: 'Highest', labels: ['operator-directed'] });
-    await ask(mir, ...intake('HIMMEL-2'));
+    const mir = gateMirror({ key: 'ACME-2', priority: 'High' }, { key: 'ACME-3', priority: 'Highest', labels: ['operator-directed'] });
+    await ask(mir, ...intake('ACME-2'));
     expect(out.at(-1)).toBe('REQ Q-v1.1.3-0001');
-    await ask(mir, ...intake('HIMMEL-3'));
+    await ask(mir, ...intake('ACME-3'));
     expect(out.at(-1)).toBe('REQ Q-v1.1.3-0002');
-    await ask(mir, '--verb', 'REVERSION', '--key', 'HIMMEL-2', '--from', 'backlog', '--to', 'v1.1.4', '--why', 'moves into the next version');
+    await ask(mir, '--verb', 'REVERSION', '--key', 'ACME-2', '--from', 'backlog', '--to', 'v1.1.4', '--why', 'moves into the next version');
     expect(out.at(-1)).toBe('REQ Q-v1.1.3-0003');
   });
 
   it('a backlog target is not gated', async () => {
     await declared();
-    await ask(gateMirror(operatorDirected), ...intake('HIMMEL-1', 'backlog'));
+    await ask(gateMirror(operatorDirected), ...intake('ACME-1', 'backlog'));
     expect(out.at(-1)).toBe('REQ Q-v1.1.3-0001');
   });
 
   it('a closed ticket is not gated', async () => {
     await declared();
     const mir = gateMirror({ ...operatorDirected, status: 'Done', category: 'Done' });
-    await ask(mir, ...intake('HIMMEL-1'), '--evidence', '{"pr":12}');
+    await ask(mir, ...intake('ACME-1'), '--evidence', '{"pr":12}');
     expect(out.at(-1)).toBe('REQ Q-v1.1.3-0001');
   });
 
   it('a Medium unlabelled ticket is not gated, whatever its why says', async () => {
     await declared();
-    await ask(gateMirror({ key: 'HIMMEL-4' }), '--verb', 'INTAKE', '--key', 'HIMMEL-4', '--to', 'v1.1.3', '--why', 'operator-directed: the operator asked for it, decision 900');
+    await ask(gateMirror({ key: 'ACME-4' }), '--verb', 'INTAKE', '--key', 'ACME-4', '--to', 'v1.1.3', '--why', 'operator-directed: the operator asked for it, decision 900');
     expect(out.at(-1)).toBe('REQ Q-v1.1.3-0001');
   });
 
   it('no origin is gated: cli, create, close-fold and repair all pass an operator-directed ask', async () => {
     await declared();
     const ctx = ctxFor('v1.1.3', gateMirror(operatorDirected));
-    const row = { verb: 'INTAKE' as const, key: 'HIMMEL-1', from_v: null, to_v: 'v1.1.3', why: 'closed into frozen v1.1.3 with no version of its own' };
+    const row = { verb: 'INTAKE' as const, key: 'ACME-1', from_v: null, to_v: 'v1.1.3', why: 'closed into frozen v1.1.3 with no version of its own' };
     const ticket = { labels: ['operator-directed'], priority: 'Medium', open: true };
     for (const origin of ['cli', 'create', 'close-fold', 'repair'] as const) expect(() => refuseRequest(ctx, { ...row, origin, ticket })).not.toThrow();
   });
@@ -1072,7 +1254,7 @@ describe('a request for operator work carries the operator\'s words', () => {
   it('inside HIMMEL_CONSOLE_LEG=1 the gate files as today', async () => {
     await declared();
     vi.stubEnv('HIMMEL_CONSOLE_LEG', '1');
-    await ask(gateMirror(operatorDirected), ...intake('HIMMEL-1'));
+    await ask(gateMirror(operatorDirected), ...intake('ACME-1'));
     expect(out.at(-1)).toBe('REQ Q-v1.1.3-0001');
   });
 
@@ -1080,48 +1262,48 @@ describe('a request for operator work carries the operator\'s words', () => {
     await declared();
     vi.mocked(request).mockReset();
     vi.mocked(request).mockImplementation((async () => { throw new Error('HTTP 503'); }) as never);
-    await ask(gateMirror(), ...intake('HIMMEL-6'));
+    await ask(gateMirror(), ...intake('ACME-6'));
     expect(out.at(-1)).toBe('REQ Q-v1.1.3-0001');
-    expect(vi.mocked(request).mock.calls.find((c) => String(c[1]).startsWith('/issue/HIMMEL-6'))).toBeUndefined();
+    expect(vi.mocked(request).mock.calls.find((c) => String(c[1]).startsWith('/issue/ACME-6'))).toBeUndefined();
   });
 
   it('request --decision --words records the words and files the request citing them', async () => {
     await declared();
     decisionFile();
-    await ask(gateMirror(operatorDirected), ...intake('HIMMEL-1'), '--decision', '9', '--words', WORDS);
-    const id = /^OPERATOR (O-v1\.1\.3-\d{4}) /.exec(out.at(-2) ?? '')?.[1];
+    await ask(gateMirror(operatorDirected), ...intake('ACME-1'), '--decision', '9', '--words', WORDS);
+    const id = /^OPERATOR (O-v1\.1\.3-\d{4}) /.exec(lead().at(-2) ?? '')?.[1];
     expect(id).toBeDefined();
-    expect(out.at(-1)).toBe('REQ Q-v1.1.3-0001');
+    expect(lead().at(-1)).toBe('REQ Q-v1.1.3-0001');
     const req = JSON.parse(readFileSync(requestsFile(), 'utf8').trim().split('\n').at(-1) ?? '{}');
-    expect(req.evidence).toEqual({ operator: id });
+    expect(req.evidence).toEqual({ operator: id, operator_record: id });
+    expect(out.at(-1)).toMatch(new RegExp(`^APPLIED ${id} ACME-1 R-v1\\.1\\.3-\\d{4}$`));
+    expect(held.get('ACME-1')).toEqual(['v1.1.3']);
   });
 
-  // 9818: a live out-of-version approval is work permission; it never stands in for a placement the operator's new words ask for.
   describe('9818 an out-of-version approval and an explicit placement', () => {
     const approve = (key: string, ageDays = 1) => appendChain(join(root, 'state', 'v1.1.3', 'operator.jsonl'), loadKey(join(root, 'keys', 'v1.1.3.key')), {
       id: `O-v1.1.3-ov-${key}`, kind: 'out-of-version', decision: '518', keys: [key], ts: new Date(Date.now() - ageDays * 86_400_000).toISOString(),
     });
     const quiet = () => {
       vi.mocked(request).mockReset();
-      vi.mocked(request).mockImplementation((async () => ({ fields: { labels: [] } })) as never);
+      held = jiraHolds();
     };
     const queued = () => (existsSync(requestsFile()) ? readFileSync(requestsFile(), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as Record<string, unknown>) : []);
 
     it('RED: a 14-day approval plus new words queues the request carrying them, never REQ approved', async () => {
       await declared();
       decisionFile();
-      approve('HIMMEL-1');
+      approve('ACME-1');
       quiet();
-      await ask(gateMirror(operatorDirected), ...intake('HIMMEL-1'), '--decision', '9', '--words', WORDS);
+      await ask(gateMirror(operatorDirected), ...intake('ACME-1'), '--decision', '9', '--words', WORDS);
       expect(out.join('\n')).not.toMatch(/approved/);
-      const id = /^OPERATOR (O-v1\.1\.3-\d{4}) /.exec(out.at(-2) ?? '')?.[1];
+      const id = /^OPERATOR (O-v1\.1\.3-\d{4}) /.exec(lead().at(-2) ?? '')?.[1];
       expect(id).toBeDefined();
-      expect(out.at(-1)).toBe('REQ Q-v1.1.3-0001');
-      expect(queued()).toMatchObject([{ key: 'HIMMEL-1', verb: 'INTAKE', to_v: 'v1.1.3', evidence: { operator: id } }]);
+      expect(lead().at(-1)).toBe('REQ Q-v1.1.3-0001');
+      expect(queued().at(-1)).toMatchObject({ key: 'ACME-1', verb: 'INTAKE', to_v: 'v1.1.3', evidence: { operator: id } });
     });
 
-    // The live shape of the 2026-11-16 correction audit: the underfill investigation answered `REQ approved:O-v1.1.3-0518` instead of queuing its placement.
-    it('seed from the correction audit: HIMMEL-10208 with the old approval O-v1.1.3-0518 queues the new placement with its words and prints no approval', async () => {
+    it('seed from the correction audit: ACME-10208 with the old approval O-v1.1.3-0518 queues the new placement with its words and prints no approval', async () => {
       const seed = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'release', 'fixtures', 'correction-audit-2026-11-16.json'), 'utf8')) as {
         old_work_approval_case: { key: string; approval_record: string; returned: string };
       };
@@ -1135,41 +1317,41 @@ describe('a request for operator work carries the operator\'s words', () => {
       await ask(gateMirror({ key: c.key, labels: ['operator-directed', 'standalone'] }), ...intake(c.key), '--decision', '9', '--words', WORDS);
       expect(out.join('\n')).not.toContain(c.returned);
       expect(out.join('\n')).not.toMatch(/approved/);
-      const id = /^OPERATOR (O-v1\.1\.3-\d{4}) /.exec(out.at(-2) ?? '')?.[1];
+      const id = /^OPERATOR (O-v1\.1\.3-\d{4}) /.exec(lead().at(-2) ?? '')?.[1];
       expect(id).toBeDefined();
-      expect(out.at(-1)).toBe('REQ Q-v1.1.3-0001');
-      expect(queued()).toMatchObject([{ key: c.key, verb: 'INTAKE', to_v: 'v1.1.3', state: 'open', evidence: { operator: id } }]);
+      expect(lead().at(-1)).toBe('REQ Q-v1.1.3-0001');
+      expect(queued().at(-1)).toMatchObject({ key: c.key, verb: 'INTAKE', to_v: 'v1.1.3', evidence: { operator: id } });
       expect(operatorRows().find((o) => o.id === c.approval_record)).toMatchObject({ kind: 'out-of-version', keys: [c.key] });
     });
 
     it('RED: an approval on an ordinary ungated key still files the INTAKE through normal placement; the approval is only work permission', async () => {
       await declared();
-      approve('HIMMEL-4');
+      approve('ACME-4');
       quiet();
       out = [];
-      await ask(gateMirror({ key: 'HIMMEL-4' }), ...intake('HIMMEL-4'));
+      await ask(gateMirror({ key: 'ACME-4' }), ...intake('ACME-4'));
       expect(out).toEqual(['REQ Q-v1.1.3-0001']);
-      expect(queued()).toMatchObject([{ key: 'HIMMEL-4', verb: 'INTAKE', to_v: 'v1.1.3', state: 'open' }]);
+      expect(queued()).toMatchObject([{ key: 'ACME-4', verb: 'INTAKE', to_v: 'v1.1.3', state: 'open' }]);
       expect(vi.mocked(request).mock.calls.find((c) => c[0] === 'PUT')).toBeUndefined();
     });
 
     it('an approval is no placement: an operator-directed key with no words files a plain request that names no record', async () => {
       await declared();
-      approve('HIMMEL-1');
+      approve('ACME-1');
       quiet();
       out = [];
-      await ask(gateMirror(operatorDirected), ...intake('HIMMEL-1'));
+      await ask(gateMirror(operatorDirected), ...intake('ACME-1'));
       expect(out).toEqual(['REQ Q-v1.1.3-0001']);
-      expect(queued()).toMatchObject([{ key: 'HIMMEL-1', state: 'open', evidence: {} }]);
+      expect(queued()).toMatchObject([{ key: 'ACME-1', state: 'open', evidence: {} }]);
       expect(vi.mocked(request).mock.calls.find((c) => c[0] === 'PUT')).toBeUndefined();
     });
 
     it('an approved key repeating its ask returns the same open request (the normal dedupe), never a second Q', async () => {
       await declared();
-      approve('HIMMEL-4');
+      approve('ACME-4');
       quiet();
-      await ask(gateMirror({ key: 'HIMMEL-4' }), ...intake('HIMMEL-4'));
-      await ask(gateMirror({ key: 'HIMMEL-4' }), ...intake('HIMMEL-4'));
+      await ask(gateMirror({ key: 'ACME-4' }), ...intake('ACME-4'));
+      await ask(gateMirror({ key: 'ACME-4' }), ...intake('ACME-4'));
       expect(out.slice(-2)).toEqual(['REQ Q-v1.1.3-0001', 'REQ Q-v1.1.3-0001']);
       expect(queued()).toHaveLength(1);
     });
@@ -1177,12 +1359,12 @@ describe('a request for operator work carries the operator\'s words', () => {
     it('malformed new authority still refuses with an approval live: --decision without --words, and a gloss', async () => {
       await declared();
       decisionFile();
-      approve('HIMMEL-1');
+      approve('ACME-1');
       quiet();
       out = [];
-      expect(await refusal(ask(gateMirror(operatorDirected), ...intake('HIMMEL-1'), '--decision', '9'))).toMatch(/--decision needs --words/);
-      expect(await refusal(ask(gateMirror(operatorDirected), ...intake('HIMMEL-1'), '--words', WORDS))).toMatch(/--words needs --decision/);
-      expect(await refusal(ask(gateMirror(operatorDirected), ...intake('HIMMEL-1'), '--decision', '9', '--words', 'stop and park'))).toMatch(/not the operator's/);
+      expect(await refusal(ask(gateMirror(operatorDirected), ...intake('ACME-1'), '--decision', '9'))).toMatch(/--decision needs --words/);
+      expect(await refusal(ask(gateMirror(operatorDirected), ...intake('ACME-1'), '--words', WORDS))).toMatch(/--words needs --decision/);
+      expect(await refusal(ask(gateMirror(operatorDirected), ...intake('ACME-1'), '--decision', '9', '--words', 'stop and park'))).toMatch(/not the operator's/);
       expect(queued()).toEqual([]);
       expect(out).toEqual([]);
     });
@@ -1190,53 +1372,54 @@ describe('a request for operator work carries the operator\'s words', () => {
     it('an approval for another key or an expired one does not change the explicit path or the ordinary path', async () => {
       await declared();
       decisionFile();
-      approve('HIMMEL-2');
-      approve('HIMMEL-3', 15);
+      approve('ACME-2');
+      approve('ACME-3', 15);
       quiet();
-      await ask(gateMirror(operatorDirected, { key: 'HIMMEL-3' }), ...intake('HIMMEL-3'));
+      await ask(gateMirror(operatorDirected, { key: 'ACME-3' }), ...intake('ACME-3'));
       expect(out.at(-1)).toBe('REQ Q-v1.1.3-0001');
-      await ask(gateMirror(operatorDirected), ...intake('HIMMEL-1'), '--decision', '9', '--words', WORDS);
-      expect(out.at(-1)).toBe('REQ Q-v1.1.3-0002');
+      await ask(gateMirror(operatorDirected), ...intake('ACME-1'), '--decision', '9', '--words', WORDS);
+      expect(lead().at(-1)).toBe('REQ Q-v1.1.3-0002');
     });
   });
 
   describe('a words record on file is not cited at the request: the ask files plain', () => {
-    const record = (key: string, kind: string, from: string, to: string, words = WORDS) =>
-      run('operator', 'decision', 'v1.1.3', '--decision', '9', '--keys', key, '--op', kind, '--from', from, '--to', to, '--words', words);
+    const record = async (key: string, kind: string, from: string, to: string, words = WORDS) => {
+      const ctx = ctxFor('v1.1.3');
+      engineMod.operatorDecision(ctx, {
+        decision: '9', keys: [key], op: kind, from_v: from === 'backlog' ? null : from, to_v: to === 'backlog' ? null : to,
+        verbatim: words, ...engineMod.decisionWords(ctx, '9', words),
+      });
+    };
     const queued = () => (existsSync(requestsFile()) ? readFileSync(requestsFile(), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as Record<string, unknown>) : []);
     const lastId = () => String(operatorRows().at(-1)?.id);
-    const quietJira = () => {
-      vi.mocked(request).mockReset();
-      vi.mocked(request).mockImplementation((async () => ({ fields: { labels: [] } })) as never);
-    };
 
     it('files with no --decision, prints no OPERATOR line, names no record and records no operator row', async () => {
       await declared();
       decisionFile();
-      await record('HIMMEL-1', 'add', 'backlog', 'v1.1.3');
+      await record('ACME-1', 'add', 'backlog', 'v1.1.3');
       const rows = operatorRows().length;
       out = [];
-      await ask(gateMirror(operatorDirected), ...intake('HIMMEL-1'));
+      await ask(gateMirror(operatorDirected), ...intake('ACME-1'));
       expect(out).toEqual(['REQ Q-v1.1.3-0001']);
-      expect(queued()).toMatchObject([{ key: 'HIMMEL-1', verb: 'INTAKE', from_v: null, to_v: 'v1.1.3', state: 'open', evidence: {} }]);
+      expect(queued()).toMatchObject([{ key: 'ACME-1', verb: 'INTAKE', from_v: null, to_v: 'v1.1.3', state: 'open', evidence: {} }]);
       expect(operatorRows()).toHaveLength(rows);
     });
 
     it('a REVERSION with a move record on file files plain', async () => {
       await declared();
       decisionFile();
-      await record('HIMMEL-1', 'move', 'backlog', 'v1.1.4');
-      await ask(gateMirror(operatorDirected), '--verb', 'REVERSION', '--key', 'HIMMEL-1', '--from', 'backlog', '--to', 'v1.1.4', '--why', 'moves into the next version');
-      expect(queued()).toMatchObject([{ key: 'HIMMEL-1', verb: 'REVERSION', to_v: 'v1.1.4', evidence: {} }]);
+      await record('ACME-1', 'move', 'backlog', 'v1.1.4');
+      await ask(gateMirror(operatorDirected), '--verb', 'REVERSION', '--key', 'ACME-1', '--from', 'backlog', '--to', 'v1.1.4', '--why', 'moves into the next version');
+      expect(queued()).toMatchObject([{ key: 'ACME-1', verb: 'REVERSION', to_v: 'v1.1.4', evidence: {} }]);
     });
 
     it('a repeat of the ask returns the same open request and queues nothing more', async () => {
       await declared();
       decisionFile();
-      await record('HIMMEL-1', 'add', 'backlog', 'v1.1.3');
-      await ask(gateMirror(operatorDirected), ...intake('HIMMEL-1'));
+      await record('ACME-1', 'add', 'backlog', 'v1.1.3');
+      await ask(gateMirror(operatorDirected), ...intake('ACME-1'));
       out = [];
-      await ask(gateMirror(operatorDirected), ...intake('HIMMEL-1'));
+      await ask(gateMirror(operatorDirected), ...intake('ACME-1'));
       expect(out).toEqual(['REQ Q-v1.1.3-0001']);
       expect(queued()).toHaveLength(1);
     });
@@ -1244,10 +1427,10 @@ describe('a request for operator work carries the operator\'s words', () => {
     it('the request reads no record: coveringRecord is never called', async () => {
       await declared();
       decisionFile();
-      await record('HIMMEL-1', 'add', 'backlog', 'v1.1.3');
+      await record('ACME-1', 'add', 'backlog', 'v1.1.3');
       const spy = vi.spyOn(engineMod, 'coveringRecord');
       try {
-        await ask(gateMirror(operatorDirected), ...intake('HIMMEL-1'));
+        await ask(gateMirror(operatorDirected), ...intake('ACME-1'));
         expect(spy).not.toHaveBeenCalled();
       } finally {
         spy.mockRestore();
@@ -1257,42 +1440,42 @@ describe('a request for operator work carries the operator\'s words', () => {
     it('an operator claim in --evidence files as the filer wrote it and adds no operator row', async () => {
       await declared();
       decisionFile();
-      await record('HIMMEL-2', 'add', 'backlog', 'v1.1.3');
+      await record('ACME-2', 'add', 'backlog', 'v1.1.3');
       const rows = operatorRows().length;
-      await ask(gateMirror(operatorDirected), ...intake('HIMMEL-1'), '--evidence', JSON.stringify({ operator: lastId() }));
-      expect(queued()).toMatchObject([{ key: 'HIMMEL-1', evidence: { operator: lastId() } }]);
+      await ask(gateMirror(operatorDirected), ...intake('ACME-1'), '--evidence', JSON.stringify({ operator: lastId() }));
+      expect(queued()).toMatchObject([{ key: 'ACME-1', evidence: { operator: lastId() } }]);
       expect(operatorRows()).toHaveLength(rows);
     });
 
     it('a ticket that is not gated files plain and cites nothing, even when a record on file names its key', async () => {
       await declared();
       decisionFile();
-      await record('HIMMEL-4', 'add', 'backlog', 'v1.1.3');
-      await ask(gateMirror({ key: 'HIMMEL-4' }), ...intake('HIMMEL-4'));
+      await record('ACME-4', 'add', 'backlog', 'v1.1.3');
+      await ask(gateMirror({ key: 'ACME-4' }), ...intake('ACME-4'));
       expect(out.at(-1)).toBe('REQ Q-v1.1.3-0001');
       expect(out.some((l) => l.startsWith('OPERATOR '))).toBe(false);
-      expect(queued()).toMatchObject([{ key: 'HIMMEL-4', evidence: {} }]);
+      expect(queued()).toMatchObject([{ key: 'ACME-4', evidence: {} }]);
     });
 
     it('a pending ask that cites nothing is returned as it stands, and no operator record is claimed for it', async () => {
       await declared();
       decisionFile();
-      await record('HIMMEL-1', 'add', 'backlog', 'v1.1.3');
+      await record('ACME-1', 'add', 'backlog', 'v1.1.3');
       vi.stubEnv('HIMMEL_CONSOLE_LEG', '1');
-      await ask(gateMirror(operatorDirected), ...intake('HIMMEL-1'));
+      await ask(gateMirror(operatorDirected), ...intake('ACME-1'));
       vi.stubEnv('HIMMEL_CONSOLE_LEG', '');
       out = [];
-      await ask(gateMirror(operatorDirected), ...intake('HIMMEL-1'));
+      await ask(gateMirror(operatorDirected), ...intake('ACME-1'));
       expect(out).toEqual(['REQ Q-v1.1.3-0001']);
-      expect(queued()).toMatchObject([{ key: 'HIMMEL-1', evidence: {} }]);
+      expect(queued()).toMatchObject([{ key: 'ACME-1', evidence: {} }]);
     });
 
     it('--decision with WRONG words is refused as before even when a covering record is on file for the same key', async () => {
       await declared();
       decisionFile();
-      await record('HIMMEL-1', 'add', 'backlog', 'v1.1.3');
+      await record('ACME-1', 'add', 'backlog', 'v1.1.3');
       const rows = operatorRows().length;
-      expect(await refusal(ask(gateMirror(operatorDirected), ...intake('HIMMEL-1'), '--decision', '9', '--words', 'stop and park'))).toMatch(/not the operator's/);
+      expect(await refusal(ask(gateMirror(operatorDirected), ...intake('ACME-1'), '--decision', '9', '--words', 'stop and park'))).toMatch(/not the operator's/);
       expect(queued()).toEqual([]);
       expect(operatorRows()).toHaveLength(rows);
     });
@@ -1300,53 +1483,52 @@ describe('a request for operator work carries the operator\'s words', () => {
     it('--decision with the right words and a covering record on file runs the words path: the same record is cited, no second row', async () => {
       await declared();
       decisionFile();
-      await record('HIMMEL-1', 'add', 'backlog', 'v1.1.3');
+      await record('ACME-1', 'add', 'backlog', 'v1.1.3');
       const id = lastId();
       const rows = operatorRows().length;
-      await ask(gateMirror(operatorDirected), ...intake('HIMMEL-1'), '--decision', '9', '--words', WORDS);
-      expect(out.at(-2)).toContain(`OPERATOR ${id} (decision 9, the operator's words)`);
-      expect(queued()).toMatchObject([{ key: 'HIMMEL-1', evidence: { operator: id } }]);
+      await ask(gateMirror(operatorDirected), ...intake('ACME-1'), '--decision', '9', '--words', WORDS);
+      expect(lead().at(-2)).toContain(`OPERATOR ${id} (decision 9, the operator's words)`);
+      expect(queued().at(-1)).toMatchObject({ key: 'ACME-1', evidence: { operator: id } });
       expect(operatorRows()).toHaveLength(rows);
     });
 
     it('a console leg files plain and cites nothing, as every filer does', async () => {
       await declared();
       decisionFile();
-      await record('HIMMEL-1', 'add', 'backlog', 'v1.1.3');
+      await record('ACME-1', 'add', 'backlog', 'v1.1.3');
       vi.stubEnv('HIMMEL_CONSOLE_LEG', '1');
-      await ask(gateMirror(operatorDirected), ...intake('HIMMEL-1'));
+      await ask(gateMirror(operatorDirected), ...intake('ACME-1'));
       expect(out.at(-1)).toBe('REQ Q-v1.1.3-0001');
-      expect(queued()).toMatchObject([{ key: 'HIMMEL-1', evidence: {} }]);
+      expect(queued()).toMatchObject([{ key: 'ACME-1', evidence: {} }]);
       expect(out.some((l) => l.startsWith('OPERATOR '))).toBe(false);
     });
 
     it('a bridge session files plain and claims no record on file', async () => {
       await declared();
       decisionFile();
-      await record('HIMMEL-1', 'add', 'backlog', 'v1.1.3');
+      await record('ACME-1', 'add', 'backlog', 'v1.1.3');
       vi.stubEnv('HIMMEL_BRIDGE_SESSION', '1');
-      await ask(gateMirror(operatorDirected), ...intake('HIMMEL-1'));
-      expect(queued()).toMatchObject([{ key: 'HIMMEL-1', evidence: {} }]);
+      await ask(gateMirror(operatorDirected), ...intake('ACME-1'));
+      expect(queued()).toMatchObject([{ key: 'ACME-1', evidence: {} }]);
     });
 
     it('the release manager still cannot file a request, with or without a record', async () => {
       await declared();
       decisionFile();
-      await record('HIMMEL-1', 'add', 'backlog', 'v1.1.3');
+      await record('ACME-1', 'add', 'backlog', 'v1.1.3');
       vi.stubEnv('HIMMEL_RELEASE_MANAGER', '1');
-      await expect(ask(gateMirror(operatorDirected), ...intake('HIMMEL-1'))).rejects.toThrow(/the chief writes requests/);
+      await expect(ask(gateMirror(operatorDirected), ...intake('ACME-1'))).rejects.toThrow(/the chief writes requests/);
       expect(queued()).toEqual([]);
     });
 
     it('--decision with --words still records the words and files as before, whatever else is on file', async () => {
       await declared();
       decisionFile();
-      await record('HIMMEL-2', 'add', 'backlog', 'v1.1.3');
-      quietJira();
-      await ask(gateMirror(operatorDirected), ...intake('HIMMEL-1'), '--decision', '9', '--words', WORDS);
-      const id = /^OPERATOR (O-v1\.1\.3-\d{4}) /.exec(out.at(-2) ?? '')?.[1];
+      await record('ACME-2', 'add', 'backlog', 'v1.1.3');
+      await ask(gateMirror(operatorDirected), ...intake('ACME-1'), '--decision', '9', '--words', WORDS);
+      const id = /^OPERATOR (O-v1\.1\.3-\d{4}) /.exec(lead().at(-2) ?? '')?.[1];
       expect(id).toBeDefined();
-      expect(queued()).toMatchObject([{ key: 'HIMMEL-1', evidence: { operator: id } }]);
+      expect(queued().at(-1)).toMatchObject({ key: 'ACME-1', evidence: { operator: id } });
     });
   });
 
@@ -1355,72 +1537,71 @@ describe('a request for operator work carries the operator\'s words', () => {
 
     it('--required-by records the typed remainder evidence on the queued request', async () => {
       await declared();
-      await ask(gateMirror({ key: 'HIMMEL-9953' }), ...intake('HIMMEL-9953'), '--required-by', 'HIMMEL-9914');
-      expect(queuedRows()[0].evidence).toEqual({ follow_up_of: 'HIMMEL-9914', remainder: true });
+      await ask(gateMirror({ key: 'ACME-9953' }), ...intake('ACME-9953'), '--required-by', 'ACME-9914');
+      expect(queuedRows()[0].evidence).toEqual({ follow_up_of: 'ACME-9914', remainder: true });
     });
 
     it('--required-by on a request already open returns that request carrying the relation (a signed update, not the old empty-evidence row)', async () => {
       await declared();
-      const m = gateMirror({ key: 'HIMMEL-9953' });
-      await ask(m, ...intake('HIMMEL-9953'));
+      const m = gateMirror({ key: 'ACME-9953' });
+      await ask(m, ...intake('ACME-9953'));
       expect(queuedRows()[0].evidence).toEqual({});
-      await ask(m, ...intake('HIMMEL-9953'), '--required-by', 'HIMMEL-9914');
+      await ask(m, ...intake('ACME-9953'), '--required-by', 'ACME-9914');
       expect(out.slice(-2)).toEqual(['REQ Q-v1.1.3-0001', 'REQ Q-v1.1.3-0001']);
-      expect(queuedRows().at(-1)?.evidence).toEqual({ follow_up_of: 'HIMMEL-9914', remainder: true });
+      expect(queuedRows().at(-1)?.evidence).toEqual({ follow_up_of: 'ACME-9914', remainder: true });
       expect(queuedRows().at(-1)?.state).toBe('open');
       const n = queuedRows().length;
-      await ask(m, ...intake('HIMMEL-9953'), '--required-by', 'HIMMEL-9914');
+      await ask(m, ...intake('ACME-9953'), '--required-by', 'ACME-9914');
       expect(queuedRows()).toHaveLength(n);
     });
 
     it('U1: --decision --words on a pending request that carries --required-by refiles it carrying the relation, and never invents one', async () => {
       await declared();
       decisionFile();
-      const m = gateMirror({ key: 'HIMMEL-9953' }, { key: 'HIMMEL-9932' });
-      await ask(m, ...intake('HIMMEL-9953'), '--required-by', 'HIMMEL-9914');
-      await ask(m, ...intake('HIMMEL-9953'), '--decision', '9', '--words', WORDS);
-      const id = /^OPERATOR (O-v1\.1\.3-\d{4}) /.exec(out.at(-3) ?? '')?.[1];
+      const m = gateMirror({ key: 'ACME-9953' }, { key: 'ACME-9932' });
+      await ask(m, ...intake('ACME-9953'), '--required-by', 'ACME-9914');
+      await ask(m, ...intake('ACME-9953'), '--decision', '9', '--words', WORDS);
+      const id = /^OPERATOR (O-v1\.1\.3-\d{4}) /.exec(lead().at(-3) ?? '')?.[1];
       expect(id).toBeDefined();
-      expect(out.slice(-2)).toEqual(['WITHDRAWN Q-v1.1.3-0001 (withdrawn:' + id + ')', 'REQ Q-v1.1.3-0002']);
-      expect(queuedRows().at(-1)).toMatchObject({ state: 'open', evidence: { follow_up_of: 'HIMMEL-9914', remainder: true, operator: id } });
-      // an ask that never had the relation gets none through the words path
-      await ask(m, ...intake('HIMMEL-9932'));
-      await ask(m, ...intake('HIMMEL-9932'), '--decision', '9', '--words', WORDS);
-      const id2 = /^OPERATOR (O-v1\.1\.3-\d{4}) /.exec(out.at(-3) ?? '')?.[1];
+      expect(lead().slice(-2)).toEqual(['WITHDRAWN Q-v1.1.3-0001 (withdrawn:' + id + ')', 'REQ Q-v1.1.3-0002']);
+      expect(queuedRows().at(-1)).toMatchObject({ state: expect.stringMatching(/^ruled:/), evidence: { follow_up_of: 'ACME-9914', remainder: true, operator: id, operator_record: id } });
+      await ask(m, ...intake('ACME-9932'));
+      await ask(m, ...intake('ACME-9932'), '--decision', '9', '--words', WORDS);
+      const id2 = /^OPERATOR (O-v1\.1\.3-\d{4}) /.exec(lead().at(-3) ?? '')?.[1];
       expect(id2).toBeDefined();
-      expect(queuedRows().at(-1)).toMatchObject({ state: 'open', evidence: { operator: id2 } });
-      expect(Object.keys(queuedRows().at(-1)?.evidence ?? {})).toEqual(['operator']);
+      expect(queuedRows().at(-1)).toMatchObject({ state: expect.stringMatching(/^ruled:/), evidence: { operator: id2 } });
+      expect(Object.keys(queuedRows().at(-1)?.evidence ?? {}).sort()).toEqual(['operator', 'operator_record']);
     });
 
     it('--required-by is refused for itself, a non-key, or evidence naming another parent', async () => {
       await declared();
-      const m = gateMirror({ key: 'HIMMEL-9953' });
-      expect(await refusal(ask(m, ...intake('HIMMEL-9953'), '--required-by', 'HIMMEL-9953'))).toMatch(/names another ticket key/);
-      expect(await refusal(ask(m, ...intake('HIMMEL-9953'), '--required-by', 'nine'))).toMatch(/names another ticket key/);
-      expect(await refusal(ask(m, ...intake('HIMMEL-9953'), '--required-by', 'HIMMEL-9914', '--evidence', '{"follow_up_of":"HIMMEL-1"}'))).toMatch(/may not carry follow_up_of; pass --required-by/);
+      const m = gateMirror({ key: 'ACME-9953' });
+      expect(await refusal(ask(m, ...intake('ACME-9953'), '--required-by', 'ACME-9953'))).toMatch(/names another ticket key/);
+      expect(await refusal(ask(m, ...intake('ACME-9953'), '--required-by', 'nine'))).toMatch(/names another ticket key/);
+      expect(await refusal(ask(m, ...intake('ACME-9953'), '--required-by', 'ACME-9914', '--evidence', '{"follow_up_of":"ACME-1"}'))).toMatch(/may not carry follow_up_of; pass --required-by/);
       expect(existsSync(requestsFile())).toBe(false);
     });
 
     it('an unchanged ask after the refusal says so on stderr and queues nothing; new evidence queues', async () => {
       await declared();
-      const m = gateMirror({ key: 'HIMMEL-9953' });
-      await ask(m, ...intake('HIMMEL-9953'));
+      const m = gateMirror({ key: 'ACME-9953' });
+      await ask(m, ...intake('ACME-9953'));
       const k = loadKey(join(root, 'keys', 'v1.1.3.key'));
       const path = requestsFile();
       const first = readChain<Record<string, unknown>>(path, k).verified[0];
       const { prev: _p, mac: _m, ...rest } = first as Record<string, unknown>;
       appendChain(path, k, { ...rest, state: 'ruled:R-v1.1.3-0001' } as never);
       appendChain(join(root, 'state', 'v1.1.3', 'rulings.jsonl'), k, {
-        id: 'R-v1.1.3-0001', epoch: 1, req: 'Q-v1.1.3-0001', ts: new Date().toISOString(), verb: 'INTAKE', key: 'HIMMEL-9953', op: { kind: 'none', from_v: null, to_v: null },
+        id: 'R-v1.1.3-0001', epoch: 1, req: 'Q-v1.1.3-0001', ts: new Date().toISOString(), verb: 'INTAKE', key: 'ACME-9953', op: { kind: 'none', from_v: null, to_v: null },
         outcome: 'BACKLOG', class: 'backlog', sector: 'x', ground: 'defer', reason: 'no operator record', supersedes: [], authority: { kind: 'rm', ref: null }, phase: 'receipted',
       } as never);
       const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
       out = [];
-      await ask(m, ...intake('HIMMEL-9953'));
+      await ask(m, ...intake('ACME-9953'));
       expect(out).toEqual(['REQ Q-v1.1.3-0001']);
       expect(err.mock.calls.flat().join('\n')).toMatch(/already ruled:R-v1.1.3-0001 and nothing in this ask is new/);
       expect(queuedRows()).toHaveLength(2);
-      await ask(m, ...intake('HIMMEL-9953'), '--required-by', 'HIMMEL-9914');
+      await ask(m, ...intake('ACME-9953'), '--required-by', 'ACME-9914');
       expect(out.at(-1)).toBe('REQ Q-v1.1.3-0002');
     });
   });
@@ -1428,17 +1609,17 @@ describe('a request for operator work carries the operator\'s words', () => {
   it('request --decision with no --words is refused', async () => {
     await declared();
     decisionFile();
-    expect(await refusal(ask(gateMirror(operatorDirected), ...intake('HIMMEL-1'), '--decision', '9'))).toMatch(/--decision needs --words/);
+    expect(await refusal(ask(gateMirror(operatorDirected), ...intake('ACME-1'), '--decision', '9'))).toMatch(/--decision needs --words/);
   });
 
   it('request --decision --words from a gloss is refused', async () => {
     await declared();
     decisionFile();
-    expect(await refusal(ask(gateMirror(operatorDirected), ...intake('HIMMEL-1'), '--decision', '9', '--words', 'stop and park'))).toMatch(/not the operator's/);
+    expect(await refusal(ask(gateMirror(operatorDirected), ...intake('ACME-1'), '--decision', '9', '--words', 'stop and park'))).toMatch(/not the operator's/);
     expect(existsSync(requestsFile())).toBe(false);
   });
 
-  const decide = (...a: string[]) => run('operator', 'decision', 'v1.1.3', '--decision', '9', '--keys', 'HIMMEL-1', ...a);
+  const decide = (...a: string[]) => run('operator', 'decision', 'v1.1.3', '--decision', '9', '--keys', 'ACME-1', ...a);
 
   it('operator decision --words from a gloss is refused', async () => {
     await declared();
@@ -1450,10 +1631,10 @@ describe('a request for operator work carries the operator\'s words', () => {
   it('operator decision --op none writes a words row that places nothing and withdraws no request', async () => {
     await declared();
     decisionFile();
-    await ask(gateMirror({ key: 'HIMMEL-1' }), ...intake('HIMMEL-1'));
+    await ask(gateMirror({ key: 'ACME-1' }), ...intake('ACME-1'));
     await decide('--op', 'none', '--words', WORDS);
     expect(operatorRows().at(-1)).toMatchObject({
-      kind: 'decision', op: 'none', keys: ['HIMMEL-1'], verbatim: WORDS, words: 1, decision_file: 'specs/decisions/verbatim-decision-9-op.txt',
+      kind: 'decision', op: 'none', keys: ['ACME-1'], verbatim: WORDS, words: 1, decision_file: 'specs/decisions/verbatim-decision-9-op.txt',
     });
     expect(JSON.parse(readFileSync(requestsFile(), 'utf8').trim().split('\n').at(-1) ?? '{}')).toMatchObject({ req: 'Q-v1.1.3-0001', state: 'open' });
   });
@@ -1545,7 +1726,7 @@ describe('the door at the request entry point', () => {
     expect(requests().map((r) => r.evidence)).toEqual([{ pr: 12 }, { follow_up_of: 'K-1', remainder: true }]);
   });
 
-  it('--chief-reason is the console session\'s only, and never under a worker (I12)', async () => {
+  it('--chief-reason is the chief session\'s only, and never under a worker (I12)', async () => {
     await declared();
     const m = doorMirror({ key: 'K-2' });
     expect(await refusal(ask(m, ...intake('K-2'), '--chief-reason', 'the release needs it'))).toMatch(/--chief-reason refused: .*HIMMEL_CONSOLE=1/);
@@ -1610,35 +1791,35 @@ describe('the door at the request entry point', () => {
   it('the repair line apply prints for a door ruling holding both ends runs as written and files the chief placement (P1, T5)', async () => {
     await declared();
     vi.stubEnv('HOME', join(root, 'home'));
-    vi.stubEnv('JIRA_PROJECT_KEY', 'HIMMEL');
-    const mir = join(root, 'home', '.himmel', 'state', 'jira-mirror', 'HIMMEL');
+    vi.stubEnv('JIRA_PROJECT_KEY', 'ACME');
+    const mir = join(root, 'home', '.himmel', 'state', 'jira-mirror', 'ACME');
     mkdirSync(mir, { recursive: true });
     writeFileSync(join(mir, '.cursor.json'), JSON.stringify({ lastSync: '2026-11-22T00:00:00Z' }));
-    writeFileSync(join(mir, 'HIMMEL-4.md'), '---\nkey: "HIMMEL-4"\nstatus: "To Do"\nstatusCategory: "To Do"\ntype: "Task"\npriority: "Medium"\nlabels: []\nfixVersions: ["v1.1.3","v1.1.4"]\n---\n');
+    writeFileSync(join(mir, 'ACME-4.md'), '---\nkey: "ACME-4"\nstatus: "To Do"\nstatusCategory: "To Do"\ntype: "Task"\npriority: "Medium"\nlabels: []\nfixVersions: ["v1.1.3","v1.1.4"]\n---\n');
     vi.stubEnv('HIMMEL_CONSOLE', '1');
-    const line = 'jira release request v1.1.3 --verb REVERSION --key HIMMEL-4 --from v1.1.4 --to v1.1.3 --why "finish R-v1.1.3-0001: HIMMEL-4 holds both v1.1.4 and v1.1.3"'
+    const line = 'jira release request v1.1.3 --verb REVERSION --key ACME-4 --from v1.1.4 --to v1.1.3 --why "finish R-v1.1.3-0001: ACME-4 holds both v1.1.4 and v1.1.3"'
       + ' --chief-reason "repair of R-v1.1.3-0001, interrupted between its add and its remove"';
     const argv = [...line.matchAll(/"([^"]*)"|(\S+)/g)].map((x) => x[1] ?? x[2]);
     expect(argv.slice(0, 2)).toEqual(['jira', 'release']);
     await run(...argv.slice(2));
-    expect(requests()).toMatchObject([{ verb: 'REVERSION', key: 'HIMMEL-4', from_v: 'v1.1.4', to_v: 'v1.1.3', state: 'open',
+    expect(requests()).toMatchObject([{ verb: 'REVERSION', key: 'ACME-4', from_v: 'v1.1.4', to_v: 'v1.1.3', state: 'open',
       evidence: { chief_placement: { reason: 'repair of R-v1.1.3-0001, interrupted between its add and its remove' } } }]);
   });
 });
 
 describe('jira release for-project', () => {
-  it('prints the declared release and its current for HIMMEL, and [] for SALUS (T10)', async () => {
+  it('prints the declared release and its current for ACME, and [] for BETA (T10)', async () => {
     await run('operator', 'declare', 'v1.1.3', '--versions', 'v1.1.3,v1.1.4', '--decision', '106', '--verbatim-file', join(root, 'verbatim.txt'));
-    await run('for-project', 'HIMMEL', '--json');
+    await run('for-project', 'ACME', '--json');
     expect(JSON.parse(out.at(-1) as string)).toEqual([{ release: 'v1.1.3', current: 'v1.1.3', versions: ['v1.1.3', 'v1.1.4'] }]);
-    await run('for-project', 'SALUS', '--json');
+    await run('for-project', 'BETA', '--json');
     expect(JSON.parse(out.at(-1) as string)).toEqual([]);
   });
 
   it('fails when a declaration that could name the project does not parse', async () => {
     mkdirSync(join(root, 'state', 'R9'), { recursive: true });
     writeFileSync(join(root, 'state', 'R9', 'release.json'), 'not json');
-    await expect(run('for-project', 'HIMMEL', '--json')).rejects.toThrow(/cannot be read/);
+    await expect(run('for-project', 'ACME', '--json')).rejects.toThrow(/cannot be read/);
   });
 });
 
@@ -1679,19 +1860,19 @@ describe('liveJira.issue reads the labels and takes the run\'s signal (R3-F1, F4
       fixVersions: [], resolution: null, labels: ['operator-directed'],
     } })) as never);
     const stop = new AbortController();
-    const got = await liveJira.issue('HIMMEL-7', { signal: stop.signal });
+    const got = await liveJira.issue('ACME-7', { signal: stop.signal });
     const [method, path, body, writer, opts] = vi.mocked(request).mock.calls[0] as unknown[];
     expect([method, body, writer]).toEqual(['GET', undefined, undefined]);
-    expect(String(path)).toMatch(/^\/issue\/HIMMEL-7\?fields=.*\blabels\b/);
+    expect(String(path)).toMatch(/^\/issue\/ACME-7\?fields=.*\blabels\b/);
     expect((opts as { signal?: AbortSignal }).signal).toBe(stop.signal);
-    expect(got).toMatchObject({ key: 'HIMMEL-7', labels: ['operator-directed'], priority: '', statusCategory: 'In Progress', sector: null });
+    expect(got).toMatchObject({ key: 'ACME-7', labels: ['operator-directed'], priority: '', statusCategory: 'In Progress', sector: null });
   });
 
   it('adds labels with one update call', async () => {
     vi.mocked(request).mockReset();
     vi.mocked(request).mockImplementation((async () => undefined) as never);
-    await liveJira.addLabels('HIMMEL-7', ['backlog']);
-    expect(vi.mocked(request).mock.calls[0]).toEqual(['PUT', '/issue/HIMMEL-7', { update: { labels: [{ add: 'backlog' }] } }]);
+    await liveJira.addLabels('ACME-7', ['backlog']);
+    expect(vi.mocked(request).mock.calls[0]).toEqual(['PUT', '/issue/ACME-7', { update: { labels: [{ add: 'backlog' }] } }]);
   });
 });
 
@@ -1781,7 +1962,7 @@ describe('the spec signer: operator spec-signer, operator spec --signer and sign
   beforeEach(async () => {
     vi.stubEnv('JIRA_PROJECT_KEY', '');
     await run('operator', 'declare', 'R1', '--versions', 'v1', '--decision', '106', '--verbatim-file', join(root, 'verbatim.txt'));
-    mir = join(root, 'jira-mirror', 'HIMMEL');
+    mir = join(root, 'jira-mirror', 'ACME');
     mkdirSync(mir, { recursive: true });
     writeFileSync(join(mir, '.cursor.json'), JSON.stringify({ lastSync: '2026-11-23T00:00:00Z', complete: false }));
     for (const [k, type, parent] of [['V-1', 'Task'], ['K-1', 'Task'], ['K-2', 'Task'], ['K-9', 'Task'], ['K-4', 'Subtask', 'V-1']]) {
@@ -1865,7 +2046,7 @@ describe('the spec signer: operator spec-signer, operator spec --signer and sign
     function ledgerSealed(): string {
       const candidate = fileURLToPath(new URL('../../../../', import.meta.url));
       const bun = execFileSync('which', ['bun'], { encoding: 'utf8' }).trim();
-      const key = 'HIMMEL-9831';
+      const key = 'ACME-9831';
       const page = { path: `specs/designs/${key}-sliced.html`, text: '<!doctype html><title>spec</title>\n' };
       const estimate = { path: 'specs/designs/estimate.json', text: '{"median_seq":1,"sigma":0.1,"dod":{"passed":true}}\n' };
       const request = {
@@ -1882,6 +2063,32 @@ describe('the spec signer: operator spec-signer, operator spec --signer and sign
     }
     const lastSpecRow = () => rowsOf('spec').at(-1) as OperatorRow;
     beforeEach(() => { vi.stubEnv('BRIDGE_ROOT', bridge()); mkdirSync(bridge(), { recursive: true }); });
+
+    it('operator spec under always-operator refuses a chief signature', async () => {
+      const p = specFile('V-1-sliced.md', 'V-1', 'work');
+      sealed(p);
+      const copies = docLines();
+      policyMock.POLICY = { value: 'always-operator', layer: 'config.json:policy' };
+      await expect(sealedSign('V-1', p)).rejects.toThrow(/policy\.specSignerPolicy is always-operator/);
+      expect(rowsOf('spec')).toEqual([]);
+      expect(docLines()).toBe(copies);
+    });
+
+    it('a chief signature made under chief-default still reads SPEC ok through spec-check after the policy turns always-operator, then invalid', async () => {
+      put(undefined, 'chief', '1201');
+      const p = specFile('V-1-sliced.md', 'V-1', 'work');
+      sealed(p);
+      await sealedSign('V-1', p);
+      for (const POLICY of [
+        { value: 'always-operator', layer: 'config.json:policy' },
+        { value: 'invalid', layer: 'error', reason: 'policy.specSignerPolicy is "nobody"' },
+      ]) {
+        policyMock.POLICY = POLICY;
+        out = [];
+        await run('spec-check', 'V-1');
+        expect(out.join('\n')).toMatch(/^SPEC ok V-1 /);
+      }
+    });
 
     it('sealedPage gives the page when the row\'s SPEC verdict seals it at its current bytes, and null after the page is edited (I16)', async () => {
       const p = specFile('V-1-sliced.md', 'V-1', 'work');
@@ -1900,7 +2107,7 @@ describe('the spec signer: operator spec-signer, operator spec --signer and sign
     });
 
     it('a chief signature: a sealed page queues one document_path line and the sender captures a text line saying where the page is; an edited page queues none and its text line names the spec; an operator signature queues no document (I16)', async () => {
-      await sealedSign('HIMMEL-9831', ledgerSealed());
+      await sealedSign('ACME-9831', ledgerSealed());
       expect(docLines()).toBe(1);
       expect(sentLines()).toHaveLength(1);
       expect(sentLines()[0]).toContain('the page is in your direct chat');
@@ -1956,6 +2163,27 @@ describe('the spec signer: operator spec-signer, operator spec --signer and sign
     expect(broken).toMatch(/^UNKNOWN K-1 release R1: operator\.jsonl/);
   });
 
+  it('signer-check under always-operator from config.json prints SIGNER K operator policy:always-operator', async () => {
+    policyMock.POLICY = { value: 'always-operator', layer: 'config.json:policy' };
+    expect(await signerCheck('K-1')).toEqual(['SIGNER K-1 operator policy:always-operator']);
+  });
+
+  it('signer-check prints the signer policy line on stderr and keeps stdout', async () => {
+    const errs: string[] = [];
+    vi.spyOn(console, 'error').mockImplementation((s: string) => { errs.push(s); });
+    expect(await signerCheck('K-1')).toEqual(['SIGNER K-1 chief default']);
+    expect(errs.filter((l) => l.startsWith('signer policy:'))).toEqual(['signer policy: chief-default (default)']);
+  });
+
+  it('signer-check with policy.specSignerPolicy "nobody" prints UNKNOWN and the reason on stderr', async () => {
+    const reason = 'policy.specSignerPolicy is "nobody", not one of chief-default, explicit-only, always-operator';
+    policyMock.POLICY = { value: 'invalid', layer: 'error', reason };
+    const errs: string[] = [];
+    vi.spyOn(console, 'error').mockImplementation((s: string) => { errs.push(s); });
+    expect(await signerCheck('K-1')).toEqual([`UNKNOWN K-1 policy.specSignerPolicy: ${reason}`]);
+    expect(errs.filter((l) => l.startsWith('signer policy:'))).toEqual([`signer policy: invalid (error): ${reason}`]);
+  });
+
   it('signer-check K-1 prints SIGNER K-1 operator <mark id> via V-1; signer-check --spec <a spec naming V-1> K-9 prints the same via line for an unsigned key; signer-check K-1 prints SIGNER K-1 chief default once the mark is lifted (R5, I18 c)', async () => {
     const p = specFile('V-1-sliced.md', 'V-1');
     await chiefSign('V-1,K-1,K-2', p);
@@ -1977,5 +2205,209 @@ describe('the spec signer: operator spec-signer, operator spec --signer and sign
     expect(rowsOf('spec')).toEqual([]);
     await chiefSign('K-1', p);
     expect(rowsOf('spec')).toEqual([expect.objectContaining({ signer: 'chief', keys: ['K-1'], decision: '387' })]);
+  });
+
+  describe('the operator read-back gate before a chief signature', () => {
+    const rb = fileURLToPath(new URL('../../../handover/chief-kit/reply-readback.sh', import.meta.url));
+    const MIXED = '- 19:21Z [telegram from=1 chat=2 reply_to=77 quote="Needs you: extend the rule?" answers=4] Yes we should verify as part of completion of the work';
+    const inboxWithMark = () => {
+      const inbox = join(root, 'chief-inbox.md');
+      writeFileSync(inbox, '');
+      execFileSync('bash', [rb, 'scan', inbox, '0', MIXED], { stdio: 'ignore' });
+      return inbox;
+    };
+    beforeEach(() => {
+      vi.stubEnv('HIMMEL_CHIEF_INBOX', '');
+      vi.stubEnv('CHIEF_NAME', '');
+    });
+
+    it('an open read-back mark refuses the signature and writes no spec row', async () => {
+      vi.stubEnv('HIMMEL_CHIEF_INBOX', inboxWithMark());
+      await expect(chiefSign('K-1', specFile('K-1-gate.md', null))).rejects.toThrow(/read-back/);
+      expect(rowsOf('spec')).toEqual([]);
+      expect(existsSync(sent)).toBe(false);
+    });
+
+    it('a confirmed read-back mark lets the signature through', async () => {
+      const inbox = inboxWithMark();
+      execFileSync('bash', [rb, 'confirm', inbox, '1', '--words', 'yes, merge it'], { stdio: 'ignore' });
+      vi.stubEnv('HIMMEL_CHIEF_INBOX', inbox);
+      await chiefSign('K-1', specFile('K-1-gate.md', null));
+      expect(rowsOf('spec')).toEqual([expect.objectContaining({ signer: 'chief', keys: ['K-1'] })]);
+    });
+
+    it('fails closed: an unreadable mark file, a CHIEF_NAME naming no inbox and a missing gate script each refuse and write no row', async () => {
+      const inbox = join(root, 'chief-inbox.md');
+      writeFileSync(inbox, '');
+      mkdirSync(`${inbox}.readback`);
+      vi.stubEnv('HIMMEL_CHIEF_INBOX', inbox);
+      const p = specFile('K-1-gate.md', null);
+      await expect(chiefSign('K-1', p)).rejects.toThrow(/read-back/);
+      vi.stubEnv('HIMMEL_CHIEF_INBOX', '');
+      vi.stubEnv('CHIEF_NAME', 'no/such chief');
+      vi.stubEnv('BRIDGE_ROOT', join(root, 'bridge'));
+      await expect(chiefSign('K-1', p)).rejects.toThrow(/read-back/);
+      vi.stubEnv('CHIEF_NAME', '');
+      expect(() => runReadbackGate()).not.toThrow();
+      expect(() => runReadbackGate(join(root, 'absent-gate.sh'))).toThrow(/read-back/);
+      expect(rowsOf('spec')).toEqual([]);
+    });
+
+    it('negative control: no chief inbox resolved passes silently', async () => {
+      await chiefSign('K-1', specFile('K-1-gate.md', null));
+      expect(rowsOf('spec')).toHaveLength(1);
+    });
+  });
+});
+
+describe('8420 a placement decision applies its Jira change in the step that records it', () => {
+  const WORDS = 'Approved one more round';
+  const vf = () => join(root, 'verbatim.txt');
+  const dirOf = () => ctxFor('R1').dir;
+  const fileRows = (name: string) => readFileSync(join(dirOf(), name), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as Record<string, unknown>);
+  const operatorCount = () => fileRows('operator.jsonl').length;
+  const lastRuling = () => fileRows('rulings.jsonl').at(-1) as { authority: { kind: string; ref: string } };
+  const decisionFile = () => {
+    mkdirSync(join(root, 'specs', 'decisions'), { recursive: true });
+    writeFileSync(join(root, 'specs', 'decisions', 'verbatim-decision-9-op.txt'), `Operator, verbatim:\n\n"${WORDS}"\n`);
+  };
+  const decision = (key: string, ...a: string[]) => run('operator', 'decision', 'R1', '--decision', '1', '--keys', key, ...a, '--verbatim-file', vf());
+  const driftOut = async () => {
+    process.exitCode = undefined;
+    out.length = 0;
+    await run('drift', 'R1', '--mirror-root', join(root, 'mirror'));
+  };
+  let held: Held;
+  let said: string[];
+
+  beforeEach(async () => {
+    stubJiraHost();
+    held = jiraHolds();
+    said = [];
+    vi.spyOn(console, 'error').mockImplementation((s: unknown) => { said.push(String(s)); });
+    await run('operator', 'declare', 'R1', '--versions', 'v1,v2', '--decision', '106', '--verbatim-file', vf());
+    writeMirror({ key: 'K-1', fixVersions: [] }, { key: 'K-2', fixVersions: [] });
+    out.length = 0;
+  });
+
+  it('A2 an add lands the key, the ruling cites the O-row, and drift prints no row', async () => {
+    await decision('K-1', '--op', 'add', '--from', 'backlog', '--to', 'v1');
+    expect(out).toEqual([expect.stringMatching(/^O-R1-\d+ recorded; cite it as/), expect.stringMatching(/^APPLIED O-R1-\d+ K-1 R-R1-0001$/)]);
+    expect(held.get('K-1')).toEqual(['v1']);
+    const oId = /^(O-R1-\d+) /.exec(out[0])?.[1];
+    expect(lastRuling().authority).toMatchObject({ kind: 'operator', ref: oId });
+    expect(process.exitCode).toBeUndefined();
+    await driftOut();
+    expect(out).toEqual(['DRIFT R1: 0 rows']);
+  });
+
+  it('A1 a rejected PUT prints UNAPPLIED with the error, exits 2, keeps the O-row and the chain, and drift lists the key', async () => {
+    held = jiraHolds(new Map(), { failPut: true });
+    const before = operatorCount();
+    await decision('K-1', '--op', 'add', '--from', 'backlog', '--to', 'v1');
+    expect(process.exitCode).toBe(2);
+    expect(said.join('\n')).toMatch(/^UNAPPLIED O-R1-\d+ K-1 .*500 boom$/m);
+    expect(said.join('\n')).toMatch(/^hint: fix the cause, then jira release decision-apply R1 O-R1-\d+; jira release drift R1 lists it$/m);
+    expect(operatorCount()).toBe(before + 1);
+    expect(engineMod.chainFault(ctxFor('R1'))).toBeUndefined();
+    await driftOut();
+    expect(out).toEqual([expect.stringMatching(/^DRIFT O-R1-\d+ K-1 add backlog→v1 jira=none /), 'DRIFT R1: 1 rows']);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it('decision-apply applies the unapplied row and prints each WILL line before its outcome', async () => {
+    const o = engineMod.operatorDecision(ctxFor('R1'), { decision: '1', keys: ['K-1'], op: 'add', from_v: null, to_v: 'v1', verbatim: 'R = v1 + v2' });
+    await run('decision-apply', 'R1', o.id);
+    expect(out).toEqual([`WILL ${o.id} K-1 jira=none → add backlog→v1`, expect.stringMatching(new RegExp(`^APPLIED ${o.id} K-1 R-R1-0001$`))]);
+    expect(held.get('K-1')).toEqual(['v1']);
+    out.length = 0;
+    await run('decision-apply', 'R1', o.id);
+    expect(out).toEqual([expect.stringMatching(new RegExp(`^APPLIED ${o.id} K-1 R-R1-0001$`))]);
+  });
+
+  it('A7 request --decision --words applies the key in the same command and writes one request citing the O-row twice', async () => {
+    decisionFile();
+    await run('request', 'R1', '--verb', 'INTAKE', '--key', 'K-2', '--to', 'v1', '--why', 'the operator asked', '--decision', '9', '--words', WORDS);
+    expect(held.get('K-2')).toEqual(['v1']);
+    const oId = /^OPERATOR (O-R1-\d+) /.exec(out[0])?.[1];
+    expect(out.at(-1)).toMatch(new RegExp(`^APPLIED ${oId} K-2 R-R1-0001$`));
+    const asks = new Set(fileRows('requests.jsonl').filter((r) => r['key'] === 'K-2').map((r) => r['req']));
+    expect(asks.size).toBe(1);
+    expect(fileRows('requests.jsonl').at(0)).toMatchObject({ evidence: { operator: oId, operator_record: oId } });
+  });
+
+  it('A13 a keep and a none decision touch no Jira, take no lease and write no run doc', async () => {
+    vi.mocked(request).mockClear();
+    await decision('K-1', '--op', 'keep', '--from', 'v1', '--to', 'v1');
+    await decision('K-2', '--op', 'none');
+    expect(vi.mocked(request)).not.toHaveBeenCalled();
+    expect(existsSync(join(dirOf(), 'rm-runs'))).toBe(false);
+    expect(process.exitCode).toBeUndefined();
+    expect(out.filter((l) => /^(APPLIED|UNAPPLIED|WILL) /.test(l))).toEqual([]);
+  });
+
+  it('A20 a DISCHARGE request with words records and queues as before and runs nothing', async () => {
+    decisionFile();
+    await run('request', 'R1', '--verb', 'DISCHARGE', '--key', 'K-2', '--from', 'v1', '--to', 'v1', '--why', 'resolved', '--decision', '9', '--words', WORDS);
+    expect(out.some((l) => l.startsWith('OPERATOR '))).toBe(true);
+    expect(out.some((l) => /^(APPLIED|UNAPPLIED) /.test(l))).toBe(false);
+    expect(existsSync(join(dirOf(), 'rm-runs'))).toBe(false);
+    expect(process.exitCode).toBeUndefined();
+    expect(vi.mocked(request).mock.calls.some((c) => c[0] === 'PUT')).toBe(false);
+  });
+
+  describe.skipIf(process.platform !== 'linux')('A12 with the test-run guard armed', () => {
+    it('operator decision, request --decision --words and decision-apply are refused before any O-row or Jira post', async () => {
+      vi.stubEnv('JIRA_BASE_URL', '');
+      vi.stubEnv('HIMMEL_REAL_STATE_ASSUME_STATION', '1');
+      decisionFile();
+      const before = operatorCount();
+      vi.mocked(request).mockClear();
+      await expect(decision('K-1', '--op', 'add', '--from', 'backlog', '--to', 'v1')).rejects.toThrow(/refused/);
+      await expect(run('request', 'R1', '--verb', 'INTAKE', '--key', 'K-2', '--to', 'v1', '--why', 'the operator asked for it', '--decision', '9', '--words', WORDS)).rejects.toThrow(/refused/);
+      await expect(run('decision-apply', 'R1', 'O-R1-0002')).rejects.toThrow(/refused/);
+      expect(operatorCount()).toBe(before);
+      expect(vi.mocked(request).mock.calls.some((c) => c[0] === 'PUT' || c[0] === 'POST')).toBe(false);
+    });
+  });
+});
+
+describe('the allowance kinds: inert to the release reducer, and the two verbs\' wiring', () => {
+  const stateJson = () => {
+    const s = engineMod.state(ctxFor('R1'));
+    return JSON.stringify({ ...s, heads: { ...s.heads, operator: null } });
+  };
+  const append = (row: Record<string, unknown>) => {
+    const c = ctxFor('R1');
+    const path = join(c.dir, 'operator.jsonl');
+    const k = loadKey(c.keyPath);
+    const n = readChain<OperatorRow>(path, k).rows.length;
+    appendChain(path, k, { id: `O-R1-${100 + n}`, ts: '2026-11-26T10:00:00.000Z', ...row });
+  };
+
+  it('a chain holding allowance rows reduces to the same state as without them; a decision row changes it', async () => {
+    await run('operator', 'declare', 'R1', '--versions', 'v1,v2', '--decision', '106', '--verbatim-file', join(root, 'verbatim.txt'));
+    const before = stateJson();
+    append({ kind: 'allowance', decision: '1', version: 'v1', usd: '60.000000', proofs: ['ACME-1'], verbatim: 'w' });
+    append({ kind: 'allowance-top-up', decision: '2', version: 'v1', proof: 'ACME-2', usd: '5.000000', verbatim: 'w' });
+    expect(stateJson()).toBe(before);
+    append({ kind: 'decision', decision: '3', keys: ['ACME-1'], op: 'add', from_v: null, to_v: 'v1', verbatim: 'w', ts: new Date().toISOString() });
+    expect(stateJson()).not.toBe(before);
+  });
+
+  it.skipIf(process.platform !== 'linux')('operator allowance exits 2 inside a Claude session and writes nothing, and allowance-status reads a signed row back', async () => {
+    await run('operator', 'declare', 'R1', '--versions', 'v1,v2', '--decision', '106', '--verbatim-file', join(root, 'verbatim.txt'));
+    const said: string[] = [];
+    vi.spyOn(console, 'error').mockImplementation((s: string) => { said.push(s); });
+    const args = ['operator', 'allowance', 'R1', '--version', 'v1', '--usd', '60', '--proof', 'ACME-1', 'ACME-2', '--decision', '1394', '--words', 'sixty'];
+    vi.stubEnv('CLAUDECODE', '1');
+    await run(...args);
+    expect(process.exitCode).toBe(2);
+    expect(said.join('\n')).toMatch(/an agent session cannot set a spend allowance/);
+    await run('allowance-status', '--version', 'v1', '--json');
+    expect(JSON.parse(out.at(-1) ?? '')).toMatchObject({ state: 'absent', anchor: { rows: 0 } });
+    append({ kind: 'allowance', decision: '1394', version: 'v1', usd: '60.000000', proofs: ['ACME-1', 'ACME-2'], verbatim: 'sixty' });
+    await run('allowance-status', '--version', 'v1', '--json');
+    expect(JSON.parse(out.at(-1) ?? '')).toMatchObject({ state: 'valid', usd: '60.000000', proofs: ['ACME-1', 'ACME-2'], seam_moved: true, root: join(root, 'state') });
   });
 });

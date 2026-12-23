@@ -132,9 +132,6 @@ never the project file. Outside a git repo there is no project file.
   a Bash command that names one, except a plain read. A session therefore
   cannot change its own repo's settings; the maintainers change the file by
   hand, and through review like any other tracked file.
-- A project file that exists but cannot be read or parsed, including a
-  symlink whose target is gone or a directory, makes `load_policy` return
-  non-zero, so the gate refuses instead of guessing.
 
 ### Station profiles
 
@@ -211,7 +208,7 @@ config loud and recoverable:
   a `denied` row.
 - **The watcher.** The Telegram bridge runs `config-audit.sh watch` every 60 s.
   An unaudited deletion, truncation or key loss alerts the operator's DM and
-  every armed chief inbox, naming the file, the lost keys and the newest backup
+  every live chief inbox, naming the file, the lost keys and the newest backup
   that holds them. `config-audit.sh accept` takes the live set as healthy after a
   deliberate hand edit.
 - **The restore.** `config-audit.sh list` shows the backups with a key-name diff.
@@ -258,9 +255,14 @@ change. Order, first hit wins:
    printed only where `secret-tool` is installed (never on macOS)
 5. unset
 
-The keyring is Linux only for now (libsecret's `secret-tool` against a Secret
-Service such as gnome-keyring or KWallet); macOS falls through to `.env`. The
-resolver never prompts: a locked keyring prints
+The keyring is libsecret's `secret-tool` against a Secret Service such as
+gnome-keyring or KWallet on Linux, and the login Keychain through `security` on
+macOS (service `himmel`, account `<KEY>`; a project item uses service
+`himmel:project:<primary checkout path>`). A value is written through
+`security -i` on stdin as hex, never on an argv, and `load-dotenv.sh` asks the
+resolver on macOS whenever `security` exists. A locked login Keychain (an SSH or
+cron session) prints `keyring locked (Keychain locked: ...)` and falls through,
+with no GUI prompt. The resolver never prompts: a locked keyring prints
 `himmel-secrets: keyring locked (unlock the wallet or run himmel-secrets status)`
 and falls through within 3 s, and a cron or systemd job without
 `DBUS_SESSION_BUS_ADDRESS` finds the session bus under
@@ -284,8 +286,27 @@ and `export-env` commands and direct keyring reads. That is not a full
 barrier: an agent can still reach `get` by sourcing the script
 (`. scripts/lib/himmel-secrets get KEY`), a gap still open.
 
-`himmel-doctor` check C75 reports the keyring state (`C75-keyring`) and which
-secret names are still served from `.env` (`C75-secrets`), names only.
+The keyring wins over `.env`, so a key rotated in `.env` keeps resolving to
+its old keyring copy (`himmel-secrets status KEY` shows `layer=keyring`), and
+`block-read-secrets.sh` keeps a Claude session from running `put`,
+`import-env` or `same-value` to fix it. The sanctioned fix is the bypass
+daemon's `secret-sync <NAME>` request: a chief writes a
+`kind=secret-sync` request (`name=<NAME>`, `chief=`, `recommend=`) into
+`<bucket>/bypass-queue/`, and on the operator's go code the daemon pipes the
+`.env` value of `<NAME>` into `himmel-secrets put --stdin <NAME>` (user scope)
+and checks it with `same-value`. The value goes through a pipe only, never an
+argument, message, log or file. The ask, the log and the reply name just the
+key: `stored <NAME>` or `held <NAME>`. A name that is not a plain env
+identifier, a key missing from `.env`, a git-tracked `.env` or a `no` reply is
+refused and the keyring is unchanged. So is a request when a script the sync runs
+(`load-dotenv.sh`, `himmel-secrets`, `test-run-guard`, `himmel-tmp.sh`) differs
+from the commit the daemon started on.
+
+This covers a user-scope item only. A project-scope item takes precedence over
+the user-scope one. For `layer=keyring-project`, update or remove the project
+item yourself.
+
+Details: check C75 (`C75-keyring`, `C75-secrets`) in `scripts/himmel-doctor.sh`.
 
 ### Wrapping a unit: `exec --require`
 
@@ -409,6 +430,21 @@ number); a legacy `.env` line still applies, with the `DEPRECATED` notice, until
 means 4. The project file cannot set it (it has no strict side). The config UI
 shows the cap read-only and names the file to edit; no tool writes it.
 
+The worktree limits are not gate policy and read the process environment:
+`.policy.HIMMEL_WORKTREE_CEILING` (default 100) and
+`.policy.HIMMEL_WORKTREE_ALARM` (default 70) in `config.json`, then the
+variable of the same name, then the default. `scripts/lib/worktree-ceiling.sh`
+is the one reader and counts the repo's live worktrees under both
+`.claude/worktrees` and `~/.t3/worktrees`. Every local worktree creator
+(`_new-worktree.sh`, `dispatch-lane.sh`, `series-next.sh`,
+`shepherd.sh`) refuses through it, and the sweep's `CEILING` line uses the same
+count. So do the launch tools: `guard-t3-route.sh` refuses a T3 launch with
+`workspaceStrategy` `worktree`, and a `delegate_task` or native `Agent` call with
+`isolation` `worktree`, at the same ceiling and count, and `ROUTE_GUARD_OK` does
+not lift it. The config UI shows both values and the live count read-only beside
+the fleet cap, and doctor row `C126-worktree-ceiling` reports the same three
+numbers.
+
 Two keys an operator may have in `.env` are never read from it:
 
 - `CLAUDE_CODE_AUTO_COMPACT_WINDOW` is Claude Code's own variable; the lane
@@ -434,7 +470,7 @@ works, remove its legacy `.env` line to clear C74's warning.
 Agent writes to `himmel.conf`, `.local`, and station profiles are guarded by
 `block-himmel-config-writes.sh`: direct file tools, patches and
 Bash mutations naming these paths are refused. Plain reads and supported
-`himmelctl config set` operations remain allowed. This is a speed bump, not a
+`himmelctl config set` operations remain allowed. This is a soft block, not a
 sandbox: Bash path assembly and symlink aliases retain the guard's documented
 text-matching ceiling. Only trust operator-controlled station config.
 `FIRECRAWL_BASE_URL` and `WHISPER_MODEL` remain env-only: their readers do not
@@ -533,8 +569,8 @@ now is state, so it stays in the fleet manifest.
 ## Feature flags
 
 A feature flag ships new behaviour dark and lets one run turn it on. The registry
-is `scripts/lib/flags.tsv`: one row per flag (`name default kind owner removal
-expires description`). A flag is read only through `scripts/lib/flags.sh`
+is `scripts/lib/flags.tsv`: one row per flag (`name default kind expires
+description`). A flag is read only through `scripts/lib/flags.sh`
 (`himmel_flag <name>`, rc 0 on, 1 off, 2 unknown), `flags.py` or `flags.mjs`.
 
 Resolution order, first hit wins: the process env `HIMMEL_FLAG_<NAME>` (`1` or `0`),
@@ -546,7 +582,7 @@ Rules, enforced by `scripts/ci/check-flags.sh` on every CI event:
 - **No guard behind a flag.** A flag never wraps a safety rail: not under
   `scripts/hooks/`, not in a gate script, not on a `ci-trust-paths.txt` path.
 - **14-day expiry.** `expires` is 14 days from birth; once it passes, CI goes red on
-  main too. The removal sub-task named in the row deletes the flag and its branches.
+  main too. Deleting the row and its branches removes the flag.
 - **Registered and read.** A flag the code reads must be in the registry, and a
   registered flag must have a reader.
 

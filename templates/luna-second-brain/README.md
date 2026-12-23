@@ -40,23 +40,6 @@ bash scripts/setup.sh
 
 Setup is idempotent — re-run safely after pulling.
 
-After setup, install the Obsidian markdown skill pack from inside Claude
-Code (setup prints the exact commands):
-
-```
-claude plugin marketplace add kepano/obsidian-skills
-claude plugin install obsidian@obsidian-skills
-```
-
-(`obsidian` is Steph Ango's skill pack, installed from its own upstream
-marketplace — luna-brain no longer mirrors it, because kepano publishes no
-tags and a bare-SHA pin is not installable. `claude-obsidian` ships via the
-**himmel** marketplace — install himmel to get it.)
-
-Optional: install `obsidian-second-brain` for PARA capture/daily/project
-skills. Operator-driven (3rd-party install.sh):
-<https://github.com/eugeniughelbur/obsidian-second-brain#install>
-
 Open your vault folder in Obsidian to start using the vault.
 
 To import historical sessions and learn how the capture → triage → synthesize
@@ -133,15 +116,16 @@ Both have resolver fallbacks — most operators never need to set them.
 
 ## Contributing
 
-PR-only — main is protected, force-push to main is blocked by pre-push
-hook, and conventional commits are enforced.
+PR-only. Hooks refuse a commit on `main`, a direct push to `main` and a
+force-push to a protected ref. The commit-message format below is a
+convention that no hook checks.
 
 1. Create a worktree branch (`git switch -c feat/<slug>`); never edit
    on `main`.
 2. Conventional commit format: `type(scope): [TICKET-N ]message`.
    Types: `feat`, `fix`, `chore`, `docs`, `refactor`, `test`, `style`,
-   `perf`, `ci`, `build`, `revert`. Ticket prefix is optional but
-   validated if present.
+   `perf`, `ci`, `build`, `revert`. The ticket prefix is optional, and
+   no hook checks it.
 3. Pre-commit + pre-push hooks must pass.
 4. Open a PR; squash-merge to keep main history linear.
 
@@ -154,11 +138,6 @@ See `docs/contributing.md` for the full contribution workflow.
   guardrails patterns.
 - **luna** — personal vault. A copy of this template that has accumulated
   content. Stays private.
-- **obsidian-skills** (upstream, Steph Ango) — Obsidian Flavored
-  Markdown skill pack; installed from its own upstream marketplace
-  (`obsidian@obsidian-skills`).
-- **obsidian-second-brain** (upstream, eugeniughelbur) — optional
-  PARA capture plugin. Operator-installed via its native install.sh.
 
 ## License
 

@@ -19,19 +19,9 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 HOOK="$SCRIPT_DIR/guard-relay-writes.sh"
 [ -x "$HOOK" ] || chmod +x "$HOOK" 2>/dev/null || true
 
-# Resolve bash ONCE from the suite's own unmodified PATH — see
-# test-guard-subagent-model.sh's identical BASH_ABS rationale.
 BASH_ABS=$(command -v bash)
 [ -n "$BASH_ABS" ] || { echo "FATAL: cannot resolve bash on PATH" >&2; exit 1; }
 
-# The fixture path is pid-derived (digits only), NOT a random mktemp suffix: the
-# guard matches write verbs over the whole command text, and a random suffix can
-# spell one (`...guard.mVddVZ` contains "dd"). Verb-free = the
-# fixture can never be the cause of a row's result. The inherited $TMPDIR is
-# not ours to name either (a macOS `/var/folders/dd/...` has a whole `dd`
-# component), so ask the guard itself whether a read under that base is
-# allowed and fall back to /tmp when it is not — no second copy of the verb
-# list to drift.
 FIXTURE_BASE="${TMPDIR:-/tmp}"
 if ! jq -nc --arg c "cat $FIXTURE_BASE/x/inbox/X.md" '{tool_name:"Bash", tool_input:{command:$c}}' \
     | env HANDOVER_DIR=/nonexistent HIMMEL_CONSOLE_RELAY=1 "$BASH_ABS" "$HOOK" >/dev/null 2>&1; then
@@ -39,8 +29,6 @@ if ! jq -nc --arg c "cat $FIXTURE_BASE/x/inbox/X.md" '{tool_name:"Bash", tool_in
 fi
 TMP="$FIXTURE_BASE/himmel-relay-guard-fixture.$$"
 mkdir "$TMP" || { echo "FATAL: mkdir $TMP failed" >&2; exit 1; }
-# Real chief rundirs under the hook's own ${TMPDIR:-/tmp}, both spellings plus a control, so a
-# Write there resolves and only the rundir rule can deny it.
 TMPRUN_OLDNAME="${TMPDIR:-/tmp}/himmel-console-relaytest.$$"
 TMPRUN_CHIEF="${TMPDIR:-/tmp}/himmel-chief-relaytest.$$"
 TMPRUN_OTHER="${TMPDIR:-/tmp}/himmel-other-relaytest.$$"
@@ -88,7 +76,6 @@ assert_empty() {
 }
 
 write_payload() {
-    # write_payload <tool_name> <file_path>
     jq -nc --arg tn "$1" --arg p "$2" '{tool_name:$tn, tool_input:{file_path:$p}}'
 }
 
@@ -119,24 +106,20 @@ combined_output() {
 }
 
 INBOX_X="$ROOT/inbox/X.md"
-WORKER_SESSION_DOC="$ROOT/yotamleo/himmel/HIMMEL-1-a-legN9-2026-09-12-RESUME.md"
+WORKER_SESSION_DOC="$ROOT/yotamleo/himmel/ACME-1-a-legN9-2026-09-12-RESUME.md"
 RUNDIR_LOG="/run/user/1000/himmel-console/s/inbox-sent.log"
-# Rundir state files whose name does not say inbox, so only the rundir rules can deny them.
 RUNDIR_STATE_OLDNAME="/run/user/1000/himmel-console/s/state.json"
 RUNDIR_STATE_CHIEF="/run/user/1000/himmel-chief/s/state.json"
 RUNDIR_STATE_OTHER="/run/user/1000/himmel-other/s/state.json"
-OWN_DOC="$ROOT/yotamleo/himmel/HIMMEL-1-relay-2026-09-12-RESUME.md"
+OWN_DOC="$ROOT/yotamleo/himmel/ACME-1-relay-2026-09-12-RESUME.md"
 EXTERNAL_WORKER_DOC="/home/u/luna/handovers/a-legN3-2026-09-12-RESUME.md"
 
 TRAVERSAL_INBOX="$ROOT/other/../inbox/X.md"
 DOTSLASH_INBOX="$ROOT/./inbox/X.md"
 
-# A final-component symlink OUTSIDE every guarded dir whose target resolves
-# INTO the inbox (round-3 codex-1: a dir-only resolution missed exactly this).
 SYMLINK_INTO_INBOX="$TMP/looks-safe.md"
 ln -s "$INBOX_X" "$SYMLINK_INTO_INBOX"
 
-# name|json|expect_rc_relay|expect_rc_norelay
 ROWS_NAME=(row1 row2 row3 row4 row5 row6 row7 row8 row9 row10a row10b row10c row10d row11 row12 row13 row14 row15 row16 row17 row18 row19 row20
     read-tee read-cp read-mv read-rm read-rsync read-dd read-truncate read-sed read-install read-chmod read-chown read-address read-legdoc-form
     write-dd write-abs-rm write-sudo-rm write-rmdir write-cpio write-ddrescue write-xargs-rm write-paren-cp write-semi-mv write-sed-i write-tee write-install write-rsync write-chown write-chmod write-truncate write-newline-rm chief-session-name
@@ -166,9 +149,6 @@ ROWS_JSON=(
     "$(write_payload Write "$SYMLINK_INTO_INBOX")"
     "$(bash_payload "rm -rf $ROOT/inbox")"
     "$(bash_payload "mv $ROOT/inbox /tmp/saved")"
-    # a READ of a guarded path whose TEXT merely contains a write
-    # verb letter-sequence INSIDE a longer word (teeny/acpx/xmvx/form/…) must
-    # allow — the verb match is a command WORD, not a substring.
     "$(bash_payload "cat $ROOT/inbox/teeny.md")"
     "$(bash_payload "cat $ROOT/inbox/acpx.md")"
     "$(bash_payload "cat $ROOT/inbox/xmvx.md")"
@@ -182,8 +162,6 @@ ROWS_JSON=(
     "$(bash_payload "cat $ROOT/inbox/chownx.md")"
     "$(bash_payload "grep -c address $ROOT/inbox/X.md")"
     "$(bash_payload "cat $ROOT/yotamleo/himmel/${KEY_PFX}-1-form-legN9-2026-09-12-RESUME.md")"
-    # ...while a REAL verb stays denied in every shape a command word can take
-    # (bare, absolute path, after sudo/xargs, in a subshell, after ; or a newline).
     "$(bash_payload "dd of=$ROOT/inbox/X.md if=/dev/null")"
     "$(bash_payload "/bin/rm $ROOT/inbox/X.md")"
     "$(bash_payload "sudo rm -f $ROOT/inbox/X.md")"
@@ -247,6 +225,120 @@ while [ "$i" -lt "${#ROWS_NAME[@]}" ]; do
 done
 
 echo ""
+echo "=== computed, indirect and quote-split identity names (marker set) ==="
+CN_NAME=()
+CN_CMD=()
+cn() { CN_NAME+=("$1"); CN_CMD+=("$2"); }
+# shellcheck disable=SC2016 # the payloads must stay unexpanded
+{
+    cn cn-unset-concat 'a=HIMMEL_CONSOLE_; b=RELAY; unset "$a$b"; bash inbox-send.sh S x'
+    cn cn-export-brace-param 'n=HIMMEL_CONSOLE_RE; export "${n}LAY=0"; bash x.sh'
+    cn cn-printf-v 'a=HIMMEL_CONSOLE_; b=RELAY; printf -v "$a$b" 0; bash x.sh'
+    cn cn-read 'a=HIMMEL_CONSOLE_; b=RELAY; read -r "$a$b" <<<0; bash x.sh'
+    cn cn-indirect-prefix 'unset ${!HIMMEL_CONSOLE_@}; bash x.sh'
+    cn cn-env-wipe 'env -i bash inbox-send.sh S x'
+    cn cn-env-unset-other 'env -u HOME bash inbox-send.sh S x'
+    cn cn-env-computed-assign 'a=HIMMEL_CONSOLE_; b=RELAY; env "$a$b=0" bash x.sh'
+    cn cn-exec-c 'exec -c bash inbox-send.sh S x'
+    cn cn-quote-split-export 'export HIMMEL_CONSOLE_""RELAY=0; bash x.sh'
+    cn cn-escape-split-unset 'unset CLAUDE_\PID; bash x.sh'
+    cn cn-quote-split-env-u "env -u HIMMEL_CONSOLE_''LEG bash x.sh"
+    cn cn-ansi-c-unset "unset \$'HIMMEL_CONSOLE_\\x52ELAY'; bash x.sh"
+    cn cn-quote-split-token "bash inbox-send.sh S go --tok''en t"
+    cn cn-arith-recursion 'v=HIMMEL_CONSOLE_RELA; v+=Y=0; (( v )); bash x.sh'
+    cn cn-arith-subscript 'v=HIMMEL_CONSOLE_RELA; v+=Y=0; a[v]=1; bash x.sh'
+    cn cn-arith-int-attr 'v=HIMMEL_CONSOLE_RELA; v+=Y=0; declare -i w=v; bash x.sh'
+    cn cn-arith-let 'v=HIMMEL_CONSOLE_RELA; v+=Y=0; let v; bash x.sh'
+    cn cn-arith-test 'v=HIMMEL_CONSOLE_RELA; v+=Y=0; [[ v -eq 0 ]]; bash x.sh'
+    cn cn-brace-declare 'declare HIMMEL_CONSOLE_{RELAY,X}=0; bash x.sh'
+    for v in declare local typeset; do
+        cn "cn-nameref-$v" "a=HIMMEL_CONSOLE_; b=RELAY; $v -n r=\"\$a\$b\"; r=0; bash inbox-send.sh S x"
+    done
+    cn cn-source '. ./ids.sh; bash x.sh'
+    cn cn-eval-var 'eval "$c"; bash x.sh'
+    cn cn-eval-body "eval 'unset \"\$a\$b\"'; bash x.sh"
+    cn cn-arith-dollar-paren ': $(( v )); bash x.sh'
+    cn cn-arith-dquote-dollar-paren 'echo "$((v))"; bash x.sh'
+    cn cn-arith-dollar-bracket 'echo $[v]; bash x.sh'
+    cn cn-arith-for 'for ((i=v; i<1; i++)); do :; done; bash x.sh'
+    cn cn-arith-command-let 'command let v; bash x.sh'
+    cn cn-arith-quoted-declare-subscript "declare 'a[v]=1'; bash x.sh"
+    cn cn-arith-trap "trap '(( v ))' EXIT; bash x.sh"
+    MAPF=map
+    cn cn-arith-callback "${MAPF}file -C '(( v ))' -c 1 arr < notes.txt; bash x.sh"
+    cn cn-arith-heredoc "$(printf 'cat <<EOF\n$((v))\nEOF\nbash x.sh')"
+    cn cn-indirect-dquote 'echo "${!x}"; bash x.sh'
+    cn cn-arith-param-subscript 'echo ${a[v]}; bash x.sh'
+    cn cn-env-wipe-reason 'env -u HOME bash x.sh'
+    cn cn-eval-subst-dquote "eval \"\$(printf 'export CHIEF_SESSION_%s=chief' NAME)\"; bash x.sh"
+    cn cn-eval-subst-bare "eval \$(printf 'export CHIEF_SESSION_%s=chief' NAME); bash x.sh"
+    cn cn-eval-subst-backtick "eval \`printf 'export CHIEF_SESSION_%s=chief' NAME\`; bash x.sh"
+    cn cn-eval-subst-tail 'eval "export HIMMEL_CONSOLE_RELA$(echo Y)=0"; bash x.sh'
+    cn cn-eval-in-subst 'x=$(eval "$(cat f)"; bash x.sh)'
+    cn cn-bash-c-subst "bash -c \"\$(printf 'export CHIEF_SESSION_%s=chief; ./t' NAME)\""
+    cn cn-sh-c-var 'sh -c "$x"'
+    cn cn-find-sh-c-var 'find . -exec sh -c "$x" \;'
+    cn cn-cmdword-export 'p=export; a=CHIEF_SESSION_; $p "${a}NAME=chief"; bash x.sh'
+    cn cn-cmdword-unset 'p=unset; $p "HIMMEL_CONSOLE_RELA$y"; bash x.sh'
+    cn cn-cmdword-subst '"$(echo export)" "CHIEF_SESSION_NAM$e=1"; bash x.sh'
+    cn cn-cmdword-subst-bare '$(echo export) "CHIEF_SESSION_NAM$e=1"; bash x.sh'
+    cn cn-cmdword-backtick '`echo export` "CHIEF_SESSION_NAM$e=1"; bash x.sh'
+    cn cn-cmdword-after-assign-subst 'x=$(date) $p "${a}NAME=1"'
+    cn cn-cmdword-in-subst 'y=$($p "${a}NAME=1"; bash x.sh)'
+    cn cn-cmdword-flattened '$p "${a:-}NAME=1"; bash x.sh'
+    cn cn-cmdword-unquoted-path '$p/x "${a}NAME=1"'
+    cn cn-env-split-param "env -S '\${a}\${b}=0 bash x.sh'"
+    cn cn-env-split-long "env --split-string='\${a}\${b}=0 bash x.sh'"
+    cn cn-env-split-attached "env -S'\${a}\${b}=0 bash x.sh'"
+    cn cn-env-split-backtick "env -S '\`x\`=0 bash x.sh'"
+    cn cn-wait-p 'a=CHIEF_SESSION_NAM; sleep 1 & wait -n -p "${a}E"'
+    cn cn-wait-p-attached 'a=CHIEF_SESSION_NAM; sleep 1 & wait -np"${a}E"'
+    cn cn-wait-p-untokenized 'case $x in y) wait -n -p "${a}E";; esac'
+    cn cn-coproc 'coproc CLAUDE { :; }'
+    cn cn-coproc-untokenized 'case $x in y) coproc CLAUDE { :; };; esac'
+    cn cn-cmdword-in-bash-c 'bash -c '\''p=export; $p "${a}NAME=1"; bash x.sh'\'''
+    cn cn-cmdword-in-eval 'eval '\''$p "${a}NAME=1"'\'''
+    cn cn-cmdword-after-comment-quote "$(printf '# it'\''s\n$p "${a}NAME=1"')"
+    cn cn-cmdword-after-heredoc "$(printf 'cat <<EOF\nit'\''s (\nEOF\n$p "${a}NAME=1"')"
+    cn cn-cmdword-after-fake-heredoc "$(printf 'echo "<<EOF"\n$p "${a}NAME=1"')"
+}
+i=0
+while [ "$i" -lt "${#CN_NAME[@]}" ]; do
+    expect_row_cn() {
+        local name="$1" json="$2" rc
+        rc=$(run_relay "$name" "$json")
+        assert_rc "$name" 2 "$rc"
+        assert_contains "$name deny reason" "relay write-deny:" "$(cat "$TMP/out-$name")"
+        rc=$(run_norelay "norelay-$name" "$json")
+        assert_rc "norelay $name" 0 "$rc"
+    }
+    expect_row_cn "${CN_NAME[$i]}" "$(bash_payload "${CN_CMD[$i]}")"
+    i=$((i + 1))
+done
+assert_contains "cn-env-wipe-reason names the refusal, not a dropped identity" \
+    "env -u/-i is refused in relay sessions" "$(cat "$TMP/out-cn-env-wipe-reason")"
+# shellcheck disable=SC2016 # the payloads must stay unexpanded
+for c in 'while IFS= read -r l; do echo "$l"; done < notes.txt' 'read -r x < "$f"' \
+    'export FOO=1; bash x.sh' 'env FOO=1 bash x.sh' 'printf "%s\n" "$x"' \
+    'bash scripts/handover/chief-kit/inbox-send.sh S "status $X"' 'declare -a list=(a b)' \
+    'git commit -m "fix: let the guard run"' "grep 'a[0]=' foo" "grep '\${!' foo" "python -c 'print((1))'" \
+    "grep -E '\$\\(\\(|\$\\[' foo" "grep '[[ x -eq 1 ]]' foo" 'read -r -p "let me know: " x' "cat <<'EOF'
+let v; \$((v))
+EOF" \
+    'x=$(date); echo "$x"' 'echo "at $(date): $x" "$y"' 'msg="$(date)-$x" bash x.sh' \
+    'git -C "$(pwd)" log --oneline "$ref"' '"$HIMMEL_REPO/scripts/x.sh" a' '"$HIMMEL_REPO"/scripts/x.sh a' \
+    '"${HIMMEL_REPO}"/scripts/x.sh a' '"$(git rev-parse --show-toplevel)/scripts/x.sh"' \
+    'files=("$a" "$b"); echo "${files}"' 'out+="$line"' '[ -n "$x" ] && echo y' '[[ -n $x ]] && echo y' \
+    "bash -c 'echo \"\$1\"' _ \"\$x\"" "env -S 'FOO=1 bash x.sh'" 'sleep 1 & wait "$!"' \
+    'sleep 1 & wait -n -p done_pid' 'echo coproc' 'echo "$(printf "%s" ")")" "$y"' \
+    "$(printf 'git commit -m "$(cat <<'"'"'EOF'"'"'\nfix: don'"'"'t (x\nEOF\n)"')" \
+    "$(printf '# it'"'"'s fine\nx=$(date); echo "$x"')"; do
+    rc=$(run_relay cn-allow "$(bash_payload "$c")")
+    assert_rc "computed-name counter-row allows: $c" 0 "$rc"
+    assert_empty "computed-name counter-row: no output: $c" "$(combined_output cn-allow)"
+done
+
+echo ""
 echo "=== fail-closed / non-write edge cases (marker set) ==="
 
 RC_MALFORMED=$(run_relay malformed "not-json{{{")
@@ -273,11 +365,7 @@ RC_ROOT_FAIL="$?"
 assert_rc "handover_root failure denies fail-closed (rc=2)" 2 "$RC_ROOT_FAIL"
 assert_contains "handover_root failure deny reason" "handover-root-unresolved" "$(cat "$TMP/out-root-fail")"
 
-# BSD readlink -f refuses a missing final component, so the hook
-# falls back to resolving the parent — but only after a one-time probe says
-# the readlink is the BSD kind, and fail-closed for every case it cannot prove.
 run_relay_with() {
-    # run_relay_with <name> <json> <VAR=value>...
     local name="$1" json="$2"
     shift 2
     printf '%s' "$json" | env HANDOVER_DIR="$ROOT" HIMMEL_CONSOLE_RELAY=1 "$@" "$BASH_ABS" "$HOOK" >"$TMP/out-$name" 2>"$TMP/err-$name"
@@ -285,7 +373,6 @@ run_relay_with() {
 }
 
 expect_row() {
-    # expect_row <name> <expected rc> <actual rc> [<deny-reason needle>]
     local name="$1" expect="$2" rc="$3" needle="${4:-relay write-deny:}"
     assert_rc "$name" "$expect" "$rc"
     if [ "$expect" = "2" ]; then
@@ -295,8 +382,6 @@ expect_row() {
     fi
 }
 
-# As root a chmod-000 dir is still traversable, so there the hidden symlink
-# resolves and the deny is inbox-write instead — still a deny.
 UNTRAVERSABLE_REASON="unresolved-path"
 [ "$(id -u)" = "0" ] && UNTRAVERSABLE_REASON="relay write-deny:"
 
@@ -307,17 +392,17 @@ UNTRAVERSABLE_HIDDEN_SYMLINK="$TMP/locked/looks-safe.md"
 LONG_LEAF="$ROOT/yotamleo/himmel/$(printf '%300s' '' | tr ' ' a).md"
 MISSING_INTERMEDIATE="$ROOT/yotamleo/no-such-dir/new.md"
 TRAILING_SLASH_INBOX="$ROOT/inbox/new-dir/"
-NEW_OWN_DOC="$ROOT/yotamleo/himmel/HIMMEL-1-new-2026-09-29-RESUME.md"
+NEW_OWN_DOC="$ROOT/yotamleo/himmel/ACME-1-new-2026-09-29-RESUME.md"
 
 echo ""
-echo "=== HIMMEL-3872: native readlink, unresolvable writes deny (marker set) ==="
+echo "=== native readlink, unresolvable writes deny (marker set) ==="
 expect_row native-untraversable-parent 2 "$(run_relay native-untraversable-parent "$(write_payload Write "$UNTRAVERSABLE_HIDDEN_SYMLINK")")" "$UNTRAVERSABLE_REASON"
 expect_row native-over-long-leaf 2 "$(run_relay native-over-long-leaf "$(write_payload Write "$LONG_LEAF")")" unresolved-path
 expect_row native-missing-intermediate 2 "$(run_relay native-missing-intermediate "$(write_payload Write "$MISSING_INTERMEDIATE")")" unresolved-path
 expect_row native-trailing-slash-inbox 2 "$(run_relay native-trailing-slash-inbox "$(write_payload Write "$TRAILING_SLASH_INBOX")")"
 
 echo ""
-echo "=== HIMMEL-3872: probe cannot run (unwritable TMPDIR) — still fail-closed ==="
+echo "=== probe cannot run (unwritable TMPDIR) — still fail-closed ==="
 NO_TMP="TMPDIR=$TMP/no-such-tmpdir"
 expect_row noprobe-untraversable-parent 2 "$(run_relay_with noprobe-untraversable-parent "$(write_payload Write "$UNTRAVERSABLE_HIDDEN_SYMLINK")" "$NO_TMP")" "$UNTRAVERSABLE_REASON"
 expect_row noprobe-over-long-leaf 2 "$(run_relay_with noprobe-over-long-leaf "$(write_payload Write "$LONG_LEAF")" "$NO_TMP")" unresolved-path
@@ -332,10 +417,7 @@ echo "=== TMPDIR is a symlink with a trailing slash (macOS /var/folders is under
 LINK_TMP="TMPDIR=$TMP/tmplink/"
 expect_row symlinked-tmpdir-chief-rundir 2 "$(run_relay_with symlinked-tmpdir-chief-rundir "$(write_payload Write "$TMP/tmplink/himmel-chief-7120/state.json")" "$LINK_TMP")" chief-rundir-write
 expect_row symlinked-tmpdir-other-dir 0 "$(run_relay_with symlinked-tmpdir-other-dir "$(write_payload Write "$TMP/tmplink/himmel-other-7120/state.json")" "$LINK_TMP")"
-# TMPDIR=/ trims to an empty base; the root is a real base, so a chief rundir directly under / still denies.
 expect_row root-tmpdir-chief-rundir 2 "$(run_relay_with root-tmpdir-chief-rundir "$(write_payload Write "/himmel-chief-7120")" "TMPDIR=/")" chief-rundir-write
-# A TMPDIR link that was removed names nothing, so a write to its former target cannot be
-# known; a write through the link path itself still denies (its parent is gone: unresolved-path).
 expect_row removed-tmpdir-link-write 2 "$(run_relay_with removed-tmpdir-link-write "$(write_payload Write "$TMP/removedlink/himmel-chief-7120")" "TMPDIR=$TMP/removedlink")" unresolved-path
 
 mkdir "$TMP/probe-dir"
@@ -361,7 +443,7 @@ ln -s "$TMP/no-such-target/x.md" "$TMP/dangling.md"
 BSD="PATH=$BSD_PATH"
 
 echo ""
-echo "=== HIMMEL-3872: BSD readlink — every table row keeps its decision ==="
+echo "=== BSD readlink — every table row keeps its decision ==="
 i=0
 while [ "$i" -lt "${#ROWS_NAME[@]}" ]; do
     name="bsd-${ROWS_NAME[$i]}"
@@ -370,7 +452,7 @@ while [ "$i" -lt "${#ROWS_NAME[@]}" ]; do
 done
 
 echo ""
-echo "=== HIMMEL-3872: BSD readlink — guarded matches through the fallback, fail-closed ==="
+echo "=== BSD readlink — guarded matches through the fallback, fail-closed ==="
 expect_row bsd-new-inbox-file 2 "$(run_relay_with bsd-new-inbox-file "$(write_payload Write "$ROOT/inbox/new.md")" "$BSD")" inbox-write
 expect_row bsd-new-worker-doc 2 "$(run_relay_with bsd-new-worker-doc "$(write_payload Write "$ROOT/yotamleo/himmel/${KEY_PFX}-1-b-legN4-2026-09-29-RESUME.md")" "$BSD")" worker-doc-write
 expect_row bsd-alias-parent-into-inbox 2 "$(run_relay_with bsd-alias-parent-into-inbox "$(write_payload Write "$TMP/inbox-alias/new.md")" "$BSD")" inbox-write

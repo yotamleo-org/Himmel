@@ -80,7 +80,6 @@ q1_check() {
   done
 }
 
-# Q1
 q1_out="$(q1_check "$CI_YML")"
 while IFS= read -r l; do
   case "$l" in "FAIL - "*) bad "${l#FAIL - }" ;; *) echo "$l" ;; esac
@@ -92,7 +91,6 @@ if [ -z "$quick" ]; then
   echo "$fails failed" >&2; exit 1
 fi
 
-# "<id>\t<if>" per step of ci-quick, in order.
 steps="$(printf '%s\n' "$quick" | awk '
   function flush() { if (inst) print id "\t" cond; id = ""; cond = ""; inst = 0 }
   /^    steps:/ { s = 1; next }
@@ -103,7 +101,6 @@ steps="$(printf '%s\n' "$quick" | awk '
   END { flush() }
 ')"
 
-# Q2
 order=""
 while IFS=$'\t' read -r id cond; do
   case " $SHARED finished " in *" $id "*) order="$order $id"; continue ;; esac
@@ -127,7 +124,7 @@ for s in $SHARED; do
   if printf '%s\n' "$steps" | cut -f1 | grep -qx "$s"; then ok "Q2 shared step $s present"; else bad "Q2 no shared step $s"; fi
 done
 
-canon() { # canonical output expression for group $1
+canon() {
   local e="\${{ steps.finished.outcome == 'success'" s
   for s in $SHARED; do
     case " $STRICT " in
@@ -141,7 +138,6 @@ canon() { # canonical output expression for group $1
   printf "%s && 'pass' || 'fail' }}" "$e"
 }
 
-# Q3
 for g in $GROUPS_FOLDED; do
   n="$(printf '%s\n' "$steps" | cut -f1 | awk -v g="$g" '$0 == g || index($0, g "__") == 1' | wc -l)"
   if [ "$n" -eq 0 ]; then bad "Q3 group $g has no step"; continue; fi
@@ -149,9 +145,8 @@ for g in $GROUPS_FOLDED; do
   else bad "Q3 output $g is not '$(canon "$g")'"; fi
 done
 
-# Q4: the model. outcome_of <id> reads $OUTCOMES ("id=outcome ..."); unlisted = success.
 outcome_of() { local a; for a in $OUTCOMES; do [ "${a%%=*}" = "$1" ] && { echo "${a#*=}"; return; }; done; echo success; }
-group_output() { # what ci-quick's output for group $1 evaluates to under $OUTCOMES; '' when $JOB_RAN=0
+group_output() {
   [ "${JOB_RAN:-1}" = 1 ] || { echo ""; return; }
   local s o
   for s in finished $STRICT; do [ "$(outcome_of "$s")" = success ] || { echo fail; return; }; done
@@ -162,10 +157,9 @@ group_output() { # what ci-quick's output for group $1 evaluates to under $OUTCO
   done
   echo pass
 }
-# A sentinel takes a runner when !cancelled() ($RUN_CANCELLED=1 when the run was cancelled); a required-named one always does, the others only when their group output is not 'pass'. It fails when the group output is not 'pass'.
 sentinel_fails() { [ "${RUN_CANCELLED:-0}" != 1 ] && [ "$(group_output "$1")" != pass ]; }
 sentinel_runs() { case " $NAMED " in *" $1 "*) [ "${RUN_CANCELLED:-0}" != 1 ] ;; *) sentinel_fails "$1" ;; esac; }
-expect() { # expect <label> <want: pass|fail> <group>
+expect() {
   if sentinel_fails "$3"; then got=fail; else got=pass; fi
   if [ "$got" = "$2" ]; then ok "Q4 $1"; else bad "Q4 $1: sentinel $3 would $got"; fi
 }
@@ -185,19 +179,17 @@ for g in $GROUPS_FOLDED; do
 done
 OUTCOMES="secret-scan=cancelled" JOB_RAN=1; expect "a cancelled group step fails its sentinel" fail secret-scan
 
-# Q5
 first_doc="$(printf '%s\n' "$steps" | cut -f1 | grep -n -m1 -E '^doc-invariants(__|$)' | cut -d: -f1)"
 last_other="$(printf '%s\n' "$steps" | cut -f1 | grep -n -vE '^(doc-invariants(__.*)?|finished)$' | tail -n 1 | cut -d: -f1)"
 if [ -n "$first_doc" ] && [ -n "$last_other" ] && [ "$first_doc" -gt "$last_other" ]; then ok "Q5 the doc-invariants group runs last"
 else bad "Q5 a step runs after the doc-invariants group starts (first doc step ${first_doc:-?}, last other ${last_other:-?})"; fi
 
-# Q6: replay recorded hosted runs. A row is <job> <conclusion> <started> <completed>, tab separated.
 FIX="$ROOT/scripts/ci/test-ci-quick-fixtures"
 cancelled_fx="$FIX/cancelled-run-39388709732.tsv"
 green_fx="$FIX/green-run-39385449571.tsv"
 fx_result() { awk -F'\t' '$1 == "ci-quick" { print $2 }' "$1"; }
 fx_ran() { awk -F'\t' '$1 != "ci-quick" && $2 != "skipped" && $2 != "cancelled" { n++ } END { print n + 0 }' "$1"; }
-would_run() { # would_run <result>: how many sentinels take a runner; a cancelled ci-quick in a recorded run is a cancelled run
+would_run() {
   local g n=0 c=0
   [ "$1" = cancelled ] && c=1
   for g in $GROUPS_FOLDED; do RUN_CANCELLED="$c" sentinel_runs "$g" && n=$((n + 1)); done
@@ -221,9 +213,6 @@ else
   bad "Q6 missing fixtures under $FIX"
 fi
 
-# Q7: `ubuntu-latest` moved from ubuntu-24.04 to ubuntu-26.04 between two ci-quick jobs of the SAME merge sha
-# (run 41812666688), and the consult sandbox row S1 failed on 26.04. The fixtures are the recorded runner-image lines and
-# suite rows of those two jobs; every runs-on in ci.yml must name the image the green job ran on, never a floating label.
 green7="$FIX/runner-image-green-job-126516044346.txt"
 red7="$FIX/runner-image-red-job-126525191459.txt"
 fx_image() { sed -n 's/^[^ ]* Image: //p' "$1"; }
@@ -240,14 +229,6 @@ else
   bad "Q7 missing runner-image fixtures under $FIX"
 fi
 
-# Q8: the claude-startup rows. Every executable line of ci-quick that names
-# scripts/testing is the one recorder form, and the recorder paths equal the set
-# the recorder's --expected reads from the SKIP_LIST, so a mock-Claude suite
-# cannot run in ci-quick without a recorded row, and a SKIP_LIST entry with no
-# recorder step is a red. A SKIP_LIST list parsed wrongly can only make the two
-# sets differ (a red) or leave a suite unrecorded, which item 19 then refuses; it
-# never produces a green. The published artifact name and file name sit inside
-# the globs ready-check.sh and ci-fail-record.sh read, and the raw one outside.
 RC_F="$ROOT/scripts/handover/chief-kit/ready-check.sh"
 FR_F="$ROOT/scripts/cr/ci-fail-record.sh"
 RST_F="$ROOT/scripts/ci/run-shell-tests.sh"

@@ -18,16 +18,13 @@ export type LocalWriteReq =
 const TRACKER_SH = join(import.meta.dir, "..", "lib", "tracker.sh");
 const READ_MS = 15_000, WRITE_MS = 30_000;
 const MAX_SECTOR = 60;
-// a local id is the store prefix (git config himmel.trackerPrefix, LOCAL by default) and a number; the seam checks it again
 const ID_RE = /^[A-Z][A-Z0-9]*-\d+$/;
 
-// run one seam verb (or a short sequence of them) with the local backend forced, so the resolver never picks Jira here.
 const seamArgv = (script: string, args: string[]) => ["bash", "-c", `. "$1"; shift; ${script}`, "_", TRACKER_SH, ...args];
 function seam(script: string, args: string[], env: Env, root: string, timeoutMs: number, onSpawn?: (pgid: number) => void): Promise<ChildResult> {
   return runChild(seamArgv(script, args), { cwd: root, env: { ...env, TRACKER: "local" }, timeoutMs, onSpawn });
 }
 
-// every item in the store, in the seam's id order; [] for an empty or absent store, null when the seam fails.
 export async function readLocalItems(env: Env, root: string): Promise<LocalItem[] | null> {
   const r = await seam('_tracker_local_store && tracker_query', [], env, root, READ_MS);
   if (r.rc !== 0) return null;
@@ -36,7 +33,7 @@ export async function readLocalItems(env: Env, root: string): Promise<LocalItem[
   for (const row of rows) {
     const id = row.split("\t")[0];
     if (!ID_RE.test(id)) continue;
-    try { out.push(parseLocalItem(readFileSync(join(store, `${id}.md`), "utf8")) as LocalItem); } catch { /* removed since the query */ }
+    try { out.push(parseLocalItem(readFileSync(join(store, `${id}.md`), "utf8")) as LocalItem); } catch { }
   }
   return out;
 }
@@ -58,7 +55,6 @@ export function parseLocalWrite(b: Record<string, unknown>): LocalWriteReq | { e
 
 const fail = (status: number, error: string, argv: string[], rc: number | null, before: WriteResult["before"], output = ""): WriteResult =>
   ({ status, body: { error, output }, argv, rc, before, after: null, outcome: rc === null ? "error" : undefined });
-// the seam's codes: 2 a refused name or status, 3 no such item, anything else a failure
 const seamFail = (r: ChildResult, argv: string[], before: WriteResult["before"]): WriteResult =>
   r.rc === 2 ? fail(400, "the tracker refused the write", argv, r.rc, before, r.stderr)
     : r.rc === 3 ? fail(404, "no such local item", argv, r.rc, before, r.stderr)
@@ -67,12 +63,10 @@ const seamFail = (r: ChildResult, argv: string[], before: WriteResult["before"])
 async function getItem(key: string, env: Env, root: string, onSpawn?: (pgid: number) => void): Promise<{ r: ChildResult; item: LocalItem | null }> {
   const r = await seam('tracker_get "$@"', [key], env, root, READ_MS, onSpawn);
   let item: LocalItem | null = null;
-  if (r.rc === 0) { try { item = JSON.parse(r.stdout); } catch { /* reported as a failure below */ } }
+  if (r.rc === 0) { try { item = JSON.parse(r.stdout); } catch { } }
   return { r, item };
 }
 
-// A drop moves the item with --allow-back (a board drop may go left); the seam never moves an item out of Done or off the
-// ladder, so the item read after the move decides: a status that stayed is a 409, not a silent success.
 export async function applyLocalWrite(req: LocalWriteReq, d: { env: Env; root: string; onSpawn?: (pgid: number) => void }): Promise<WriteResult> {
   const transition = req.action === "tracker-transition";
   const verb = transition ? ["tracker_transition", req.key, STATUS_NAMES[req.status], "--allow-back"] : ["tracker_sector", req.key, req.sector];

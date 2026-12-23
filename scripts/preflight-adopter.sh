@@ -24,7 +24,6 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-# Exported: the sourced lib's preflight_check_jira_dist reads $HIMMEL_ROOT.
 HIMMEL_ROOT="$(cd -- "$SCRIPT_DIR/.." && pwd)"
 export HIMMEL_ROOT
 
@@ -48,10 +47,6 @@ done
 
 echo "==> himmel adopter preflight (check-only)"
 
-# Run each shared check, counting how many WARN. The `||` capture keeps a
-# non-zero return (gap detected) from aborting under set -e and lets every check
-# run so all gaps surface in one pass. adopt.sh calls these same functions, so
-# the two entry points can never drift.
 warns=0
 if [ "$NO_VAULT" -eq 0 ]; then
   preflight_check_uv_pipx     || warns=$((warns + 1))

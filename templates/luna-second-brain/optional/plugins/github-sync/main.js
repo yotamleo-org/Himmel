@@ -25,10 +25,6 @@ var __copyProps = (to, from, except, desc) => {
   return to;
 };
 var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__getProtoOf(mod)) : {}, __copyProps(
-  // If the importer is in node compatibility mode or this is not an ESM
-  // file that has been converted to a CommonJS file using a Babel-
-  // compatible transform (i.e. "__esModule" has not been set), then set
-  // "default" to the CommonJS "module.exports" for node compatibility.
   isNodeMode || !mod || !mod.__esModule ? __defProp(target, "default", { value: mod, enumerable: true }) : target,
   mod
 ));
@@ -56,7 +52,6 @@ var __privateMethod = (obj, member, method) => {
   return method;
 };
 
-// node_modules/ms/index.js
 var require_ms = __commonJS({
   "node_modules/ms/index.js"(exports, module2) {
     var s = 1e3;
@@ -172,7 +167,6 @@ var require_ms = __commonJS({
   }
 });
 
-// node_modules/debug/src/common.js
 var require_common = __commonJS({
   "node_modules/debug/src/common.js"(exports, module2) {
     function setup(env) {
@@ -335,7 +329,6 @@ var require_common = __commonJS({
   }
 });
 
-// node_modules/debug/src/browser.js
 var require_browser = __commonJS({
   "node_modules/debug/src/browser.js"(exports, module2) {
     exports.formatArgs = formatArgs;
@@ -438,9 +431,9 @@ var require_browser = __commonJS({
         return false;
       }
       return typeof document !== "undefined" && document.documentElement && document.documentElement.style && document.documentElement.style.WebkitAppearance || // Is firebug? http://stackoverflow.com/a/398120/376773
-      typeof window !== "undefined" && window.console && (window.console.firebug || window.console.exception && window.console.table) || // Is firefox >= v31?
+      typeof window !== "undefined" && window.console && (window.console.firebug || window.console.exception && window.console.table) ||
       // https://developer.mozilla.org/en-US/docs/Tools/Web_Console#Styling_messages
-      typeof navigator !== "undefined" && navigator.userAgent && navigator.userAgent.toLowerCase().match(/firefox\/(\d+)/) && parseInt(RegExp.$1, 10) >= 31 || // Double check webkit in userAgent just in case we are in a worker
+      typeof navigator !== "undefined" && navigator.userAgent && navigator.userAgent.toLowerCase().match(/firefox\/(\d+)/) && parseInt(RegExp.$1, 10) >= 31 ||
       typeof navigator !== "undefined" && navigator.userAgent && navigator.userAgent.toLowerCase().match(/applewebkit\/(\d+)/);
     }
     function formatArgs(args) {
@@ -504,7 +497,6 @@ var require_browser = __commonJS({
   }
 });
 
-// node_modules/@kwsites/file-exists/dist/src/index.js
 var require_src = __commonJS({
   "node_modules/@kwsites/file-exists/dist/src/index.js"(exports) {
     "use strict";
@@ -548,7 +540,6 @@ var require_src = __commonJS({
   }
 });
 
-// node_modules/@kwsites/file-exists/dist/index.js
 var require_dist = __commonJS({
   "node_modules/@kwsites/file-exists/dist/index.js"(exports) {
     "use strict";
@@ -562,7 +553,6 @@ var require_dist = __commonJS({
   }
 });
 
-// node_modules/@kwsites/promise-deferred/dist/index.js
 var require_dist2 = __commonJS({
   "node_modules/@kwsites/promise-deferred/dist/index.js"(exports) {
     "use strict";
@@ -604,7 +594,6 @@ var require_dist2 = __commonJS({
   }
 });
 
-// node_modules/set-interval-async/dist/set-interval-async-timer.cjs
 var require_set_interval_async_timer = __commonJS({
   "node_modules/set-interval-async/dist/set-interval-async-timer.cjs"(exports) {
     "use strict";
@@ -668,7 +657,6 @@ var require_set_interval_async_timer = __commonJS({
   }
 });
 
-// node_modules/set-interval-async/dist/clear-interval-async.cjs
 var require_clear_interval_async = __commonJS({
   "node_modules/set-interval-async/dist/clear-interval-async.cjs"(exports) {
     "use strict";
@@ -685,7 +673,6 @@ var require_clear_interval_async = __commonJS({
   }
 });
 
-// node_modules/set-interval-async/dist/dynamic/set-interval-async.cjs
 var require_set_interval_async = __commonJS({
   "node_modules/set-interval-async/dist/dynamic/set-interval-async.cjs"(exports) {
     "use strict";
@@ -709,7 +696,6 @@ var require_set_interval_async = __commonJS({
   }
 });
 
-// main.ts
 var main_exports = {};
 __export(main_exports, {
   default: () => GHSyncPlugin
@@ -717,7 +703,6 @@ __export(main_exports, {
 module.exports = __toCommonJS(main_exports);
 var import_obsidian = require("obsidian");
 
-// node_modules/simple-git/dist/esm/index.js
 var import_file_exists = __toESM(require_dist(), 1);
 var import_debug = __toESM(require_browser(), 1);
 var import_child_process = require("child_process");
@@ -763,11 +748,11 @@ var __reExport = (target, module2, copyDefault, desc) => {
   }
   return target;
 };
-var __toCommonJS2 = /* @__PURE__ */ ((cache2) => {
+var __toCommonJS2 = ((cache2) => {
   return (module2, temp) => {
     return cache2 && cache2.get(module2) || (temp = __reExport(__markAsModule({}), module2, 1), cache2 && cache2.set(module2, temp), temp);
   };
-})(typeof WeakMap !== "undefined" ? /* @__PURE__ */ new WeakMap() : 0);
+})(typeof WeakMap !== "undefined" ? new WeakMap() : 0);
 var __async = (__this, __arguments, generator) => {
   return new Promise((resolve, reject) => {
     var fulfilled = (value) => {
@@ -802,7 +787,7 @@ function toPaths(pathSpec) {
 var cache;
 var init_pathspec = __esm({
   "src/lib/args/pathspec.ts"() {
-    cache = /* @__PURE__ */ new WeakMap();
+    cache = new WeakMap();
   }
 });
 var GitError;
@@ -1000,7 +985,7 @@ var init_argument_filters = __esm({
 var ExitCodes;
 var init_exit_codes = __esm({
   "src/lib/utils/exit-codes.ts"() {
-    ExitCodes = /* @__PURE__ */ ((ExitCodes2) => {
+    ExitCodes = ((ExitCodes2) => {
       ExitCodes2[ExitCodes2["SUCCESS"] = 0] = "SUCCESS";
       ExitCodes2[ExitCodes2["ERROR"] = 1] = "ERROR";
       ExitCodes2[ExitCodes2["NOT_FOUND"] = -2] = "NOT_FOUND";
@@ -1270,7 +1255,7 @@ var parser;
 var init_check_is_repo = __esm({
   "src/lib/tasks/check-is-repo.ts"() {
     init_utils();
-    CheckRepoActions = /* @__PURE__ */ ((CheckRepoActions2) => {
+    CheckRepoActions = ((CheckRepoActions2) => {
       CheckRepoActions2["BARE"] = "bare";
       CheckRepoActions2["IN_TREE"] = "tree";
       CheckRepoActions2["IS_REPO_ROOT"] = "root";
@@ -1454,7 +1439,7 @@ var init_clean = __esm({
     CONFIG_ERROR_INTERACTIVE_MODE = "Git clean interactive mode is not supported";
     CONFIG_ERROR_MODE_REQUIRED = 'Git clean mode parameter ("n" or "f") is required';
     CONFIG_ERROR_UNKNOWN_OPTION = "Git clean unknown option found in: ";
-    CleanOptions = /* @__PURE__ */ ((CleanOptions22) => {
+    CleanOptions = ((CleanOptions22) => {
       CleanOptions22["DRY_RUN"] = "n";
       CleanOptions22["FORCE"] = "f";
       CleanOptions22["IGNORED_INCLUDED"] = "x";
@@ -1464,7 +1449,7 @@ var init_clean = __esm({
       CleanOptions22["RECURSIVE"] = "d";
       return CleanOptions22;
     })(CleanOptions || {});
-    CleanOptionValues = /* @__PURE__ */ new Set([
+    CleanOptionValues = new Set([
       "i",
       ...asStringArray(Object.values(CleanOptions))
     ]);
@@ -1480,7 +1465,7 @@ function configListParser(text) {
 function configGetParser(text, key) {
   let value = null;
   const values = [];
-  const scopes = /* @__PURE__ */ new Map();
+  const scopes = new Map();
   for (const item of configParser(text, key)) {
     if (item.key !== key) {
       continue;
@@ -1523,7 +1508,7 @@ var init_ConfigList = __esm({
     ConfigList = class {
       constructor() {
         this.files = [];
-        this.values = /* @__PURE__ */ Object.create(null);
+        this.values = Object.create(null);
       }
       get all() {
         if (!this._all) {
@@ -1607,7 +1592,6 @@ function config_default() {
       return this._runTask(addConfigTask(key, value, rest[0] === true, asConfigScope(
         rest[1],
         "local"
-        /* local */
       )), trailingFunctionArgument(arguments));
     },
     getConfig(key, scope) {
@@ -1623,7 +1607,7 @@ var init_config = __esm({
   "src/lib/tasks/config.ts"() {
     init_ConfigList();
     init_utils();
-    GitConfigScope = /* @__PURE__ */ ((GitConfigScope2) => {
+    GitConfigScope = ((GitConfigScope2) => {
       GitConfigScope2["system"] = "system";
       GitConfigScope2["global"] = "global";
       GitConfigScope2["local"] = "local";
@@ -1639,7 +1623,7 @@ var DiffNameStatus;
 var diffNameStatus;
 var init_diff_name_status = __esm({
   "src/lib/tasks/diff-name-status.ts"() {
-    DiffNameStatus = /* @__PURE__ */ ((DiffNameStatus2) => {
+    DiffNameStatus = ((DiffNameStatus2) => {
       DiffNameStatus2["ADDED"] = "A";
       DiffNameStatus2["COPIED"] = "C";
       DiffNameStatus2["DELETED"] = "D";
@@ -1658,7 +1642,7 @@ function grepQueryBuilder(...params) {
   return new GrepQuery().param(...params);
 }
 function parseGrep(grep) {
-  const paths = /* @__PURE__ */ new Set();
+  const paths = new Set();
   const results = {};
   forEachLineWithContent(grep, (input) => {
     const [path, line, preview] = input.split(NULL);
@@ -1761,7 +1745,7 @@ var ResetModes;
 var init_reset = __esm({
   "src/lib/tasks/reset.ts"() {
     init_task();
-    ResetMode = /* @__PURE__ */ ((ResetMode2) => {
+    ResetMode = ((ResetMode2) => {
       ResetMode2["MIXED"] = "mixed";
       ResetMode2["SOFT"] = "soft";
       ResetMode2["HARD"] = "hard";
@@ -1841,7 +1825,7 @@ var init_tasks_pending_queue = __esm({
     _TasksPendingQueue = class {
       constructor(logLabel = "GitExecutor") {
         this.logLabel = logLabel;
-        this._queue = /* @__PURE__ */ new Map();
+        this._queue = new Map();
       }
       withProgress(task) {
         return this._queue.get(task);
@@ -2480,23 +2464,18 @@ var init_parse_diff_summary = __esm({
     diffSummaryParsers = {
       [
         ""
-        /* NONE */
       ]: statParser,
       [
         "--stat"
-        /* STAT */
       ]: statParser,
       [
         "--numstat"
-        /* NUM_STAT */
       ]: numStatParser,
       [
         "--name-status"
-        /* NAME_STATUS */
       ]: nameStatusParser,
       [
         "--name-only"
-        /* NAME_ONLY */
       ]: nameOnlyParser
     };
   }
@@ -2505,7 +2484,7 @@ function lineBuilder(tokens, fields) {
   return fields.reduce((line, field, index) => {
     line[field] = tokens[index] || "";
     return line;
-  }, /* @__PURE__ */ Object.create({ diff: null }));
+  }, Object.create({ diff: null }));
 }
 function createListLogSummaryParser(splitter = SPLITTER, fields = defaultFieldNames, logFormat = "") {
   const parseDiffResult = getDiffParser(logFormat);
@@ -2660,7 +2639,7 @@ var init_log = __esm({
     init_utils();
     init_task();
     init_diff();
-    excludeOptions = /* @__PURE__ */ ((excludeOptions2) => {
+    excludeOptions = ((excludeOptions2) => {
       excludeOptions2[excludeOptions2["--pretty"] = 0] = "--pretty";
       excludeOptions2[excludeOptions2["max-count"] = 1] = "max-count";
       excludeOptions2[excludeOptions2["maxCount"] = 2] = "maxCount";
@@ -3167,20 +3146,17 @@ var init_StatusSummary = __esm({
         "A",
         "A",
         "U"
-        /* UNMERGED */
       ),
       ...conflicts(
         "D",
         "D",
         "U"
-        /* UNMERGED */
       ),
       ...conflicts(
         "U",
         "A",
         "D",
         "U"
-        /* UNMERGED */
       ),
       [
         "##",
@@ -4514,7 +4490,7 @@ function errorDetectionPlugin(config) {
 init_utils();
 var PluginStore = class {
   constructor() {
-    this.plugins = /* @__PURE__ */ new Set();
+    this.plugins = new Set();
   }
   add(plugin) {
     const plugins = [];
@@ -4671,11 +4647,9 @@ function gitInstanceFactory(baseDir, options) {
 init_git_response_error();
 var simpleGit = gitInstanceFactory;
 
-// node_modules/set-interval-async/dist/dynamic/set-interval-async.mjs
 var import_clear_interval_async = __toESM(require_clear_interval_async(), 1);
 var import_set_interval_async = __toESM(require_set_interval_async(), 1);
 
-// main.ts
 var simpleGitOptions;
 var git;
 var DEFAULT_SETTINGS = {
@@ -4903,5 +4877,3 @@ var GHSyncSettingTab = class extends import_obsidian.PluginSettingTab {
     }));
   }
 };
-
-/* nosourcemap */

@@ -19,7 +19,7 @@ describe("private-gha-native (observe-only)", () => {
     const a = makePrivateGhaNativeAdapter({ exec, repo: "o/r" });
     expect(a.native).toBe(true);
     await expect(a.dispatch(job())).rejects.toThrow(/observe-only/);
-    expect(exec).not.toHaveBeenCalled(); // never dispatched
+    expect(exec).not.toHaveBeenCalled();
   });
 
   test("available() reports up when a runner is online", async () => {
@@ -49,7 +49,7 @@ describe("parseGhRunStatus", () => {
 describe("private-gha-hosted (dispatched, sparing)", () => {
   test("observes an existing native run for the head SHA → no workflow_dispatch", async () => {
     const exec = vi.fn<ExecFn>(async (_file, args) => {
-      if (args.includes("list")) return { stdout: "555\n", stderr: "", code: 0 }; // native run exists
+      if (args.includes("list")) return { stdout: "555\n", stderr: "", code: 0 };
       throw new Error("workflow_dispatch must not be called");
     });
     const a = makePrivateGhaHostedAdapter({ exec, repo: "o/r" });
@@ -69,7 +69,6 @@ describe("private-gha-hosted (dispatched, sparing)", () => {
     const a = makePrivateGhaHostedAdapter({ exec, repo: "o/r", workflowFile: "ci.yml" });
     const r = await a.dispatch(job());
     expect(r.runId).toBe("777");
-    // the run-list query is scoped server-side to the workflow FILE, not just the SHA
     const args = listCalls[0];
     const wIdx = args.indexOf("--workflow");
     expect(wIdx).toBeGreaterThanOrEqual(0);
@@ -80,8 +79,8 @@ describe("private-gha-hosted (dispatched, sparing)", () => {
     const calls: string[][] = [];
     const exec: ExecFn = async (_file, args) => {
       calls.push(args);
-      if (args.includes("list")) return { stdout: "", stderr: "", code: 0 }; // no native run
-      return { stdout: "", stderr: "", code: 0 }; // workflow run ok
+      if (args.includes("list")) return { stdout: "", stderr: "", code: 0 };
+      return { stdout: "", stderr: "", code: 0 };
     };
     const a = makePrivateGhaHostedAdapter({ exec, repo: "o/r" });
     const r = await a.dispatch(job());

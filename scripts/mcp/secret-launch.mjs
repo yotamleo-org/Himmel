@@ -1,14 +1,7 @@
 #!/usr/bin/env node
-// secret-launch.mjs — MCP launcher shim.
-//
-// build-mcp-profiles.mjs keeps secret env values (API keys, tokens) OUT of the
-// repo-tree profile JSON: it writes each one to a 0600 file under
-//   ~/.config/himmel/mcp-secrets/<server>/<VAR>
-// and points the profile at this shim, which reads those files and starts the
-// real MCP server with the secrets in its environment only.
-//
-// Usage: node secret-launch.mjs <server> <command> [args...]
-// Cross-platform: pure node, no shell.
+// secret-launch.mjs — MCP launcher shim: reads the 0600 secret files build-mcp-profiles.mjs wrote under
+// ~/.config/himmel/mcp-secrets/<server>/<VAR> and starts the real MCP server with them in its environment only.
+// Usage: node secret-launch.mjs <server> <command> [args...]. Cross-platform: pure node, no shell.
 
 import fs from "node:fs";
 import os from "node:os";
@@ -27,15 +20,12 @@ if (!server || !command || /[\\/]|^\.\.?$/.test(server)) {
 
 const dir = path.join(secretsRoot(), server);
 const env = { ...process.env };
-// The generator only wraps a server that has secrets, so a missing dir means
-// they were never written: fail rather than start the server without them.
 if (!fs.existsSync(dir)) {
   console.error(`secret-launch: ${dir} not found — run build-mcp-profiles.mjs`);
   process.exit(1);
 }
 for (const name of fs.readdirSync(dir)) {
   const f = path.join(dir, name);
-  // Refuse a group/world-readable secret file rather than trust it.
   if ((fs.statSync(f).mode & 0o077) !== 0) {
     console.error(`secret-launch: ${f} is not mode 0600 — refusing to read it`);
     process.exit(1);

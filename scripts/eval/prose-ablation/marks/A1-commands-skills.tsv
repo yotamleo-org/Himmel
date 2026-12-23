@@ -1,0 +1,151 @@
+.agents/skills/clean-garden/SKILL.md	When the user asks to prune-and-create, run:	`<branch-name>` is `type/slug`. Summarize prunes, then the c	7	299	113a8c8893ed	scripts/worktree.sh new
+.agents/skills/clean/SKILL.md	When the user asks to prune merged worktrees, run:	prunes worktrees whose PR is merged; it never creates.	6	222	cd88eca2692a	scripts/worktree.sh prune
+.agents/skills/context-hop/SKILL.md	When the user asks to context-hop, run:	via `arm-resume.sh` (default, ~2 min delay) or prints the co	6	316	cc3474a68c79	scripts/handover/hop.sh
+.agents/skills/cr-scores/SKILL.md	When the user asks for the critic scorecard, run:	    bash scripts/cr/cr-scores.sh [--since ISO] [--until ISO]	3	134	226db1bade4b	scripts/cr/cr-scores.sh
+.agents/skills/cr-scores/SKILL.md	Summarise the quality view first. It has one row per slug:re	Thread-state-inferred and unknown-source rows never enter `a	8	520	46709edae4bc	scripts/cr/cr-scores.sh
+.agents/skills/handover-arm-resume/SKILL.md	When the user asks to arm a scheduled resume, run:	slot; `auto` waits for the next cap reset; `HH:MM` is explic	6	330	44e28a82a16b	scripts/handover/arm-resume.sh
+.agents/skills/handover-arm-resume/SKILL.md	*derived task name*, which is built from the CANONICAL	defaults to `1m` on a `*-chief.md` handover, `standard` on e	11	763	16d279404770	scripts/handover/arm-resume.sh
+.agents/skills/handover-arm-resume/SKILL.md	macOS crontab arms launch headed: cron has no TTY, so `arm-r	self-exit once a successor is armed — see `docs/handover/afk	8	586	e5477c4ed51f	scripts/handover/arm-resume.sh
+.agents/skills/handover-commit/SKILL.md	When the user asks to commit handover state, run:	`--message` form.	9	454	c81b4c0069b3	scripts/handover/auto-commit.sh
+.agents/skills/handover-flush/SKILL.md	When the user asks to flush handover branches, run:	`.claude/commands/handover-flush.md` for detail.	9	471	0c84cad17f4a	scripts/handover/flush.sh
+.agents/skills/handover-link/SKILL.md	When the user asks where handover state lives (or to check t	`.claude/commands/handover-link.md` for the mode A/B detail.	8	421	403fc26c42ad	scripts/handover-link.sh
+.agents/skills/handover-pr-merge/SKILL.md	When the user asks to merge the handover PR, run:	`.claude/commands/handover-pr-merge.md` for env vars + exit	10	531	67be7b4ce276	scripts/handover/pr-merge.sh
+.agents/skills/handover-pr-open/SKILL.md	When the user asks to open or update the handover PR, run:	`HANDOVER_PR_BASE`, `GH_CMD`) + exit codes.	9	456	195ebf15e48c	scripts/handover/pr-open.sh
+.agents/skills/luna-backfill/SKILL.md	When the user asks to backfill session transcripts into luna	    bash scripts/luna/backfill-sessions.sh [--all | --projec	3	344	9b4ee5cde13d	scripts/luna/backfill-sessions.sh
+.agents/skills/pipeline-cadence/SKILL.md	When the user asks to arm/inspect/remove the clip-pipeline c	(direct scheduler invoke, dedup guard `# HIMMEL-Pipeline-*`,	7	517	eac6a46fe6f4	scripts/luna/pipeline-cadence.sh
+.agents/skills/pr-check/SKILL.md	## Review floor	  rather than degrading to a lone free critic.	24	1649	9a7f9191aa4d	scripts/cr/clear-review-marker.sh
+.agents/skills/pr-check/SKILL.md	**Why the fence is now ONE bare call, not an inline `if`/`el	shapes below apply to what it contains.	30	1893	177de9954737	scripts/cr/pr-check-step0.sh
+.agents/skills/pr-check/SKILL.md	No `[ ]` test on any substituted value, no bare `$HIMMEL_REP	EnterWorktree-isolated session).	8	532	f7cc5928f35a	scripts/hooks (worktree-isolation guard)
+.agents/skills/pr-check/SKILL.md	    if mb=$(git merge-base HEAD refs/remotes/origin/main 2>/	    fi	7	7766	ab5dd23274c1	scripts/cr/pr-check-context.sh (cr_guarded)
+.agents/skills/pr-check/SKILL.md	**`pr-check-context.sh` IS the trusted-anchor entry point —	location, so STOP before any paid critic call rather than gu	18	1326	49a2c7fc76e5	scripts/cr/pr-check-context.sh
+.agents/skills/pr-check/SKILL.md	**Branch self-review is NOT lost — it moved one level down,	failed-ledger-write case takes.	24	1690	6e9feaa3de64	scripts/cr/pr-check-context.sh
+.agents/skills/pr-check/SKILL.md	**The step-0 fence above already ran `pr-check-context.sh` —	dissolved rather than documented).	45	2920	0b64691ef2d1	scripts/cr/pr-check-context.sh
+.agents/skills/pr-check/SKILL.md	## 1. Locate the marker	If `<marker>` is absent, report `no pending CR for <branch>	7	301	8d76c36ba41f	scripts/cr/pr-check-context.sh
+.agents/skills/pr-check/SKILL.md	**`scripts/cr/panel-first-pass.sh` now does what this step u	as "no valid diff"). `CR_PROFILE` is authoritative — the pan	15	1251	eea4a1b4beae	scripts/cr/panel-first-pass.sh
+.agents/skills/pr-check/SKILL.md	    panel_tmp=$(mktemp -t critic-panel-avail.XXXXXX)	    fi	37	2530	ab829184d81e	scripts/cr/panel-first-pass.sh
+.agents/skills/pr-check/SKILL.md	**Panel exit 7 = input-pin mismatch. STOP HERE — do not	also echoed to the transcript there, so this stop is auditab	17	1110	53ba371e3e76	scripts/cr/panel-first-pass.sh
+.agents/skills/pr-check/SKILL.md	1. Parse `# Critic Panel Review (M/N critics responded)` fro	     which critic is missing.	13	788	f055baa23fd8	scripts/cr/ledger-append.sh
+.agents/skills/pr-check/SKILL.md	2. Normalize every blocking candidate into the panel bullet	   it and do not clear.	7	486	b9df4414e068	scripts/cr/ledger-append.sh
+.agents/skills/pr-check/SKILL.md	   **The producers already wrote the finding rows — you reco	   reviewer-authored byte from this fence: an id and a close	10	718	4008af67a15f	scripts/cr/critic-panel.sh
+.agents/skills/pr-check/SKILL.md	   **Amend EVERY cross-model finding the producers wrote — C	   that has to match it.	9	665	243c0542a605	scripts/cr/clear-review-marker.sh
+.agents/skills/pr-check/SKILL.md	   For each such finding, run and check. `--reason` is a FIX	   refusal prints this form.	25	1488	7869b2c78c87	scripts/cr/ledger-append.sh
+.agents/skills/pr-check/SKILL.md	   Then, for each parsed panel availability row, run and che	       fi	8	367	1f77d2e49fe7	scripts/cr/ledger-append.sh
+.agents/skills/quiet-run/SKILL.md	When the user asks to run a verbose command quietly, run:	Grep the log if more detail is needed. See `.claude/commands	8	431	35fbbbd45125	scripts/quiet-run.sh
+.agents/skills/quiet-run/SKILL.md	A background quiet-run is a live child of your session: coun	INT is not reaped there (TERM/HUP still are).	7	534	f3f84975df4e	scripts/quiet-run.sh
+.agents/skills/retitle/SKILL.md	When the user asks to retitle the session, run:	rename. See `.claude/commands/retitle.md`.	9	447	83e319dc8ea7	scripts/retitle.sh
+.agents/skills/shell-lint/SKILL.md	When the user asks to lint shell, run:	file:line and the fix; if clean, say so.	7	263	81534c921106	scripts/lint/shell-lint.sh
+.agents/skills/skill-find/SKILL.md	When the user asks which skill/command/agent fits an intent,	   run them verbatim, then retry. Never fall back to guessin	12	665	ab94cbef0b4d	scripts/skill-index/skill-find.sh
+.agents/skills/worktree/SKILL.md	When the user asks to create a worktree, run:	prune+create use `worktree.sh new <branch>` (no `--no-prune`	7	394	8970a7750f1a	scripts/worktree.sh new --no-prune
+.claude/agents/judge.md	## First step: recorded ceilings	`not read` means no rows were shown to you: say so and rule	10	672	4ee32793f6c5	scripts/ledger/ceiling-lookup.sh
+.claude/agents/judge.md	## Writing a verdict file	refer to the script by its role instead.	38	2498	465a131e5435	scripts/handover/chief-kit/write-verdict.sh
+.claude/agents/judge.md	If a check needs a PR-keyed scratch tree under `claude-<uid>	judge's. Never `mkdir` such a dir yourself.	7	524	b3e4e74ff120	scripts/judge-dir.sh
+.claude/commands/afk-shift.md	Pulls the top-N tickets from Jira matching the operator's fi	dispatch step from `docs/handover/afk-mode.md`.	4	265	701c30b2099b	scripts/afk/build-plan.sh
+.claude/commands/afk-shift.md	**The shift belongs to the current project.** Its queue, pla	router, jira CLI and breadcrumb writer stay in the himmel cl	6	466	c8681d80d714	scripts/afk/project-state.sh
+.claude/commands/afk-shift.md	0. **Resolve the state dir** once and use the printed path a	   ```	6	146	9a1f6895465a	scripts/afk/project-state.sh dir
+.claude/commands/afk-shift.md	1. **Build the plan.**	   + subagent prompt, dispatch tree, and post-fanout follow-	18	729	2634fde3cc30	scripts/afk/build-plan.sh
+.claude/commands/afk-shift.md	   **Stop-marker check, before this step starts at all (so `		13	481	025b2efe873d	scripts/afk/stop-marker.sh
+.claude/commands/afk-shift.md	   **Route every ticket through the same validator `/fanout`	   live roster:	8	565	08946f8f4faf	scripts/lanes/fanout-plan.mjs
+.claude/commands/afk-shift.md	   ```bash	     need `type: "judgement"` / Fable, or a human call on wh	15	829	08eb27b7e7c2	scripts/lanes/fanout-plan.mjs
+.claude/commands/afk-shift.md	   - Exit 2 → items file didn't parse.	   - Exit 2 → items file didn't parse.	1	41	a54c2bebc5ee	scripts/lanes/fanout-plan.mjs
+.claude/commands/afk-shift.md	   Each subagent runs the implementation independently. Per-	     plugin equivalent exists (existing).	6	382	d184a37e54a9	scripts/hooks/block-edit-on-main.sh, block-read-secrets.sh
+.claude/commands/afk-shift.md	   a. **Capture** each subagent's result/log to a file and b	      subagent's captured output, empty for clean `done` row	9	345	03623ddadf29	scripts/afk/self-heal.sh
+.claude/commands/afk-shift.md	   b. **Classify** — done rows pass through; a CLOSED allow-	      ```	11	497	95748e7e2d79	scripts/afk/self-heal.sh classify
+.claude/commands/afk-shift.md	   d. **Reconcile** — merge the re-collected fixes back into	   `<state-dir>/overnight-final.tsv` in this case, because r	18	930	ff015f476271	scripts/afk/self-heal.sh reconcile
+.claude/commands/afk-shift.md	   e. **Emit structured status back to the ledger.**	      entirely if `.where-are-we/` does not exist.	27	1586	20ec5a34433e	scripts/where-are-we/provision.mjs
+.claude/commands/afk-shift.md	6. **Write the consolidated morning report.**	   is no hardcoded `./handovers/` fallback.	27	1226	c852d4dee532	scripts/afk/morning-report.sh
+.claude/commands/afk-shift.md	7. **Drop a durable resume breadcrumb.**	   ```	23	1072	c88c15a849a1	scripts/handover/breadcrumb.sh
+.claude/commands/afk-shift.md	## Flags forwarded to `build-plan.sh`	| `--out PATH` | _(none)_ | Write plan to a file in addition	9	563	59c9bd93596d	scripts/afk/build-plan.sh
+.claude/commands/afk-shift.md	## Smoke test	24/24 + 35/35 + 43/43 pass on	9	179	6d139c397e58	scripts/afk/test-build-plan.sh
+.claude/commands/backlog-reconcile.md	Lean-invoke wrapper over `scripts/jira/reconcile-backlog.mjs	   mode.	13	644	27089b0bde57	scripts/jira/reconcile-backlog.mjs
+.claude/commands/check-ci.md	## Workflow/job mode	Return the verdict; the PR-specific instructions below do no	26	1376	664ef0169ba4	scripts/check-ci.sh
+.claude/commands/check-ci.md	CodeRabbit is best effort: it is one reviewer among several,	outside-diff-range CodeRabbit body finding left undispositio	8	553	5cd087bab420	scripts/check-ci.sh, scripts/lib/coderabbit-signal.sh
+.claude/commands/check-ci.md	Watch the current branch's PR merge gate without an agent po	line, never silenced.	11	761	4d47df0fdc11	scripts/check-ci.sh
+.claude/commands/check-ci.md	`--settle <sec>` is the pause after the first green verdict	`CHECK_CI_MAX_WAIT`.)	19	1311	959c7d8ad66f	scripts/check-ci.sh
+.claude/commands/check-ci.md	Act on the exit code:	  `check-ci: NOTE — CodeRabbit <state> …` line — it does not	6	339	9c004612562c	scripts/check-ci.sh
+.claude/commands/check-ci.md	- `5` — GitHub will block this merge: a check the base branc	  non-head commit is no longer a distinct exit — see `0` abo	42	3031	34aa4150052e	scripts/check-ci.sh
+.claude/commands/check-ci.md	`CR_PROFILE=none` / `CR_APP=0` skip reading CodeRabbit's sta	findings together (see `scripts/lib/coderabbit-available.sh`	2	134	6a29cfb55511	scripts/lib/coderabbit-available.sh
+.claude/commands/check-ci.md	`merge-on-green.sh` records the same answer as a `cr=armed|n	"CodeRabbit reviewed this and passed" from "there is no Code	4	318	e7b4da261d04	scripts/merge-on-green.sh
+.claude/commands/chief.md	Run:	```	5	66	a0ef2a470a7a	scripts/handover/chief/chief.sh
+.claude/commands/chief.md	- `/chief new` — write `<handover-root>/<user>/<bucket>/<PRE	- `/chief next` — from a running chief, write the successor	5	338	e01765137edb	scripts/handover/chief/chief.sh
+.claude/commands/chief.md	- `--arm` — also arm the session headed via `scripts/handove		14	865	d85c45b129c1	scripts/handover/chief/chief.sh
+.claude/commands/chief.md	Linux/macOS only — `--arm` launches through konsole on Linux	a terminal with `open -a` through the `konsole-macos.sh` shi	2	166	6ef7b63206f5	scripts/handover/headed-arm.sh
+.claude/commands/clean.md	Prune-only sibling of `/clean_garden`. Removes any non-prima	- Never uses `git worktree remove --force`. Stuck records re	6	434	7d31ce1a68d1	scripts/clean.sh
+.claude/commands/clean.md	Run:	```	5	51	41f11862f351	scripts/clean.sh
+.claude/commands/clean_garden.md	Combined worktree gardener.	- `--dry-run` shows the plan without touching anything.	8	457	3eb8a84f5eee	scripts/clean-garden.sh
+.claude/commands/clean_garden.md	Run:	```	5	58	b30f74e0b358	scripts/clean-garden.sh
+.claude/commands/clean_garden.md	Common invocations:	- `/worktree <branch>` — create-only (`worktree.sh new --no-	12	1138	8681baf6e969	scripts/worktree.sh
+.claude/commands/clean_garden.md	Branch naming for create: `type/slug` where type ∈ feat|fix|	After the OK line for create, switch to the new worktree (`c	3	290	5b29c1cc1928	scripts/worktree.sh
+.claude/commands/clip-relevance-weekly.md	1. Collect: `python3 -I scripts/luna/clip-relevance-collect.	   (`<date>.md`, or `<date>-2.md` when a note for the day ex	10	997	ccb5b8630905	scripts/luna/clip-relevance-cadence.sh note-path, scripts/luna/clip-relevance-collect.py
+.claude/commands/clip-relevance-weekly.md	6. Check: `bash scripts/luna/clip-relevance-cadence.sh check	   produced it, so the next week searches it again.	7	663	fadc9318a095	scripts/luna/clip-relevance-cadence.sh check
+.claude/commands/context-hop.md	```bash	```	7	224	cf42c64d9979	scripts/context-fill.sh
+.claude/commands/context-hop.md	- `/handover-arm-resume` is **cron-armed at a chosen future	- `/context-hop` is **operator-invoked NOW** with a short de	2	414	25e3555e1db3	scripts/handover/hop.sh, arm-resume.sh
+.claude/commands/context-hop.md	## Snapshot	The snapshot is **NOT** a substitute for `next-session-resum	9	650	52f0d403e24b	scripts/handover/hop.sh
+.claude/commands/context-hop.md	Run:	```	5	58	e1dea67ed4e1	scripts/handover/hop.sh
+.claude/commands/context-hop.md	## Handover root resolution	hardcoded fallback path.	12	457	496e6e23f56e	scripts/lib/handover-path.sh
+.claude/commands/context-hop.md	## Exit codes	- `4` — scheduler invocation failed (snapshot still written;	7	359	48273dff8b67	scripts/handover/hop.sh
+.claude/commands/context-hop.md	## Prior stop-point (shared resolver)	Paste the one-line "Stopped at question / Agreed answer" int	9	405	573601b834cf	scripts/handover/resume-armed.sh
+.claude/commands/cr-learnings-refresh.md	1. Refresh evidence (ledger always; the export when you have	   - `STATUS-UNKNOWN` — re-run once Jira is reachable; never	17	1082	cd8df3e69684	docs/internals/known-findings.md, scripts/cr/known-findings.sh
+.claude/commands/cr-scores.md	Summarise the output:	   No line says to remove a reviewer.	9	1156	71d178c0cdc3	scripts/cr/cr-scores.sh
+.claude/commands/cr-tune.md	1. Run the mechanical miner and the scorecard:	   ```	5	127	2dae6564383c	scripts/cr/cr-tune.sh
+.claude/commands/cr-tune.md	5. Weekly standards cadence (run it once a week, before spen	   It writes `<handover-root>/cr-tune/proposals-YYYY-MM-DD.m	5	751	42dabc4ee956	scripts/cr/standards-cadence.sh
+.claude/commands/drift-fix.md			1	1	da39a3ee5e6b	scripts/upstreams/apply-tool-upgrade.sh
+.claude/commands/drift-fix.md	## 2. Read the drift		102	5379	d74c20ea654f	scripts/check-plugin-drift.sh, scripts/upstreams.json, scripts/upstreams/apply-tool-upgrade.sh
+.claude/commands/drift-fix.md	**Publishing a rebased fork** (outcomes 2 and 3), only after	- `OWED to the operator` — only the default-branch fast-forw	30	2184	4a701163582f	scripts/upstreams/resync-fork.sh, protect-forks.sh
+.claude/commands/drift-fix.md	## 4. Bump		27	1768	47bb86c2dcb1	scripts/upstreams/apply-drift-bump.sh
+.claude/commands/drift-fix.md	## 6. Ticket	that this was applied by the nightly cadence.	24	1493	614cf043e819	scripts/jira/dist/index.js create validations
+.claude/commands/drift-fix.md	## 8. Review gate		6	198	b0732d25f131	CR-marker hook blocks gh pr create
+.claude/commands/end-session-wiki-setup.md	Point the `end-session-wiki` SessionEnd hook (`scripts/hooks	A leading `~/` is expanded. An invalid/unresolvable `vault`	8	1112	8b9cdcf3ea0e	scripts/hooks/end-session-wiki.sh
+.claude/commands/end-session-wiki-setup.md	   Use the existing helper rather than hand-editing the JSON	   ```	21	1498	04d029a13d01	scripts/lib/wire-luna-vault.sh
+.claude/commands/end-session-wiki-setup.md	3. **Confirm the REST API key is discoverable.** The hook de	   If neither is found, warn that REST delivery won't work u	5	583	f0a2c47cc935	scripts/hooks/end-session-wiki.sh
+.claude/commands/fork-resync.md	**Syncing a fork is upkeep, never a PR.** A registered fork	stops and names the paths. No sync PR, no judge, no CodeRabb	7	525	cb46dd0f01c4	scripts/upstreams/resync-fork.sh --sync, scripts/guardrails/himmel-adapters.json
+.claude/commands/fork-resync.md	operator runs it, by hand. The drift fix's step 2C and the a	himmel pin move, never a PR into the fork.	4	261	7c17345e1d68	scripts/upstreams/resync-fork.sh --sync, scripts/guardrails/himmel-adapters.json
+.claude/commands/fork-resync.md	## 3. Rebase and audit	| 4 | rebase CONFLICTED, the delta is NOT additive, OR a pin	16	915	9c7cb06c6762	scripts/upstreams/resync-fork.sh
+.claude/commands/fork-resync.md	## 4. Publish the rebased fork	Record the new fork SHA (`git -C <clone> rev-parse HEAD`); i	36	1969	0f40fc31deb1	scripts/upstreams/resync-fork.sh
+.claude/commands/fork-resync.md	## 6. Move the pin — both halves	must now read **CURRENT**. If it does not, the pin and the p	18	1109	9a23aac39dc0	scripts/upstreams.json, scripts/lib/qmd-bin.sh
+.claude/commands/graph-publish.md	Publishes this station's live graph to the **graph-data** br	exits 0 without running it.	14	915	d8b2d1f6273a	scripts/graphify/graph-cadence.sh, publish-graph-channel.sh
+.claude/commands/graph-publish.md	Run:	On the tracked-graph path `--dry-run` implies `--no-fetch` (	32	2077	f5751f0f32f2	scripts/graphify/graph-publish.sh header
+.claude/commands/graph-refresh.md	Operator one-shot graphify refresh for the **luna** and/or *		8	462	ddd4c0b651e8	scripts/graphify/graph-refresh.sh, refresh-graph-map.sh, graphmap-cadence.sh
+.claude/commands/graph-refresh.md		command just resolves the vault, builds the per-corpus argv,	6	342	cf27b3b49e0a	scripts/graphify/graph-refresh.sh, refresh-graph-map.sh, graphmap-cadence.sh
+.claude/commands/graph-refresh.md	The himmel run passes `--merge-into-live`: himmel's live gra	call, when the live graph is newer than the branch) — it doe	15	1021	416c57b06166	scripts/graphify/graph-refresh.sh, semantic-merge.py
+.claude/commands/graph-refresh.md	**Recovering an orphaned extraction.** When an extraction fi	`promoted; safe to remove <dir>`.	25	1510	7dec6f69319e	scripts/graphify/refresh-graph-map.sh --promote-only
+.claude/commands/graph-refresh.md	Timeout calibration lives in `refresh-graph-map.sh`; this co	- `4` no failures, but one or more runs were SKIPPED (usage	14	1062	2ca521b625af	scripts/graphify/graph-refresh.sh header
+.claude/commands/handover-arm-resume.md	Actually create the scheduled relaunch (not just print the c	- **Fixture arms are refused:** a handover file **or** work	14	6057	bd5aa84e3180	scripts/handover/arm-resume.sh, scripts/handover/arm-resume.sh (TASK_NAME identity, dedup), scripts/handover/arm-resume.sh list_collision_candidates, scripts/ha
+.claude/commands/handover-arm-resume.md	`--time` accepts a clock time OR a usage-aware sentinel:	entry with no date, so a multi-day target can fire on an ear	13	965	e82c140aab85	scripts/handover/resume-slot.sh, cap-reset-time.sh
+.claude/commands/handover-arm-resume.md	Exit codes: 0 armed, 1 usage error, 2 env unusable (includes	usage-aware *detect* heuristic wired into the arm path.	4	603	d5ea9503142c	scripts/handover/arm-resume.sh
+.claude/commands/handover-commit.md		- `5` push failed (commit landed locally, push didn't)	29	1518	d73af0d02a9a	scripts/handover/auto-commit.sh
+.claude/commands/handover-resume-armed.md	Run the fast-resume resolver and act on its summary:	Shells to the bun `armed-session-track.ts resolve` (breadcru	7	480	3ee264846494	scripts/handover/resume-armed.sh
+.claude/commands/handover-resume.md	     latest session's Cold-Start Prompt (fallback: `brief.md	`minerva-full`, `plan-only`, `arm-successor` — will delegate	25	1488	5abc8809a361	scripts/handover/resume.sh
+.claude/commands/luna-backfill.md	Render historical Claude session transcripts into the luna v	> with a `vault unresolved` notice. Backfill never materiali	28	1613	c4fd7df1d663	scripts/luna/backfill-sessions.sh
+.claude/commands/luna-backfill.md	## All flags	```	18	1152	fe2c41afd170	scripts/luna/backfill-sessions.sh --help
+.claude/commands/luna-backfill.md	## Opt-out + skip rules	  already imported — re-running is safe at any time.	12	646	a30ef8e8660c	scripts/luna/backfill-sessions.sh
+.claude/commands/luna-backfill.md	## Reheal mode (`--reheal`)	Background: [`docs/luna/end-session-wiki.md` → Crystallizati	38	1946	a3ea6b57f805	scripts/luna/backfill-sessions.sh --reheal
+.claude/commands/luna-backfill.md	## Recrystallize mode (`--recrystallize`)	```	24	1267	10286136c913	scripts/luna/backfill-sessions.sh --recrystallize
+.claude/commands/luna-backfill.md	## First-run note (live-capture overlap)	`sessions/<YEAR>/<MONTH>/` after backfilling.	6	292	761f4112ffb8	scripts/luna/backfill-sessions.sh
+.claude/commands/morning-report.md	Generate the daily 🌅 Morning Report by templating live `git`	The separate overnight report (`scripts/afk/morning-report.s	29	1864	0afe8a7f9dfe	scripts/handover/generate-morning-briefing.sh, scripts/afk/morning-report.sh
+.claude/commands/pipeline-cadence.md	Register the luna clip-pipeline's recurring maintenance runs	| `HIMMEL-Pipeline-Health` | daily 04:00 | haiku | `obsidian	15	860	35c32ba1acd4	scripts/luna/pipeline-cadence.sh
+.claude/commands/pipeline-cadence.md	## Guarantees	  `[retry N/2 …]` line.	31	1943	15711dd49c35	scripts/luna/pipeline-cadence.sh
+.claude/commands/pipeline-cadence.md	Run:	rewrite).	17	521	aca949ce50fd	scripts/luna/pipeline-cadence.sh
+.claude/commands/plugin-eval.md	Steps:	   anyway.	16	745	3ee6c5759e05	scripts/plugin-eval-preflight.sh
+.claude/commands/plugin-eval.md	2. **Resolve the per-suite tool grant and scaffold flag.** `	   knows about — refuse rather than guessing a grant.	24	1631	07e4b4a03bde	marketplace/plugins/*/evals/*/case.yaml
+.claude/commands/pr-check.md	## How this runbook is organised	This file is the driver: the steps in order, what each decid	3	652	5678a8c0c0cf	scripts/cr/pr-check-ref/*.md
+.claude/commands/pr-check.md	0. **Resolve the himmel checkout and the run context through	   It prints `pr-check-context: key=value` lines (`repo=`, `	5	1384	fdad48bc4983	scripts/cr/pr-check-step0.sh
+.claude/commands/pr-check.md	2. **Marker and lane.** If the `marker=` path does not exist	2. **Marker and lane.** If the `marker=` path does not exist	1	689	697a594ddf13	scripts/cr/pr-check-ref/20-step2-lanes.md
+.claude/commands/pr-check.md	3. **Cross-model finding pass, then adjudication**. The oper	   - 3.0 critic panel first pass via `scripts/cr/panel-first	2	1078	2e818efc40cd	scripts/cr/panel-first-pass.sh
+.claude/commands/pr-check.md	   - 3.5 reviewer stage: inline adjudication by default; Cla	   - 3.7 comment review: a `comments` row (gate 4g) when the	3	551	02fa57a82832	scripts/cr/pr-check-ref/32-34
+.claude/commands/pr-check.md	4. **Cross-check.** Recompute the Critical/Important counts	4.8. **Unresolved-thread gate** — blocking, skipped only whe	5	870	b970d05c0a42	scripts/cr/orphan-check.sh, ledger-append.sh
+.claude/commands/pr-check.md	5. **Clear.** Only if step 4.9 did not already clear the mar	7. **Deferred nits** — runs whenever the review surfaced low	3	750	6c9fdff96229	scripts/cr/clear-review-marker.sh
+.claude/commands/profile.md	himmel plugins split into two tiers (`docs/setup/settings-te	```	9	1037	5a94251de0a6	scripts/machine-setup/plugin-profile.sh, docs/setup/settings-template.json
+.claude/commands/prose-audit.md	Target shapes to measure against:	Be thorough in your analysis and bold in your recommendation	11	553	a1c758e914bb	scripts/measurements/prose-audit.sh
+.claude/commands/quiet-run.md	Wrap any verbose command so it doesn't spam the session. Pri	- `/quiet-run suite -- bash scripts/test-quiet-run.sh` (a re	12	407	2ddddcb5e823	scripts/quiet-run.sh
+.claude/commands/quiet-run.md	Wrapping gets a command no allow rule: only `suite -- bash <	Convention: `<label>` is a short slug for log-file naming (`	3	605	e22d2856a32f	scripts/hooks/require-quiet-run.sh, allow rules
+.claude/commands/shell-lint.md	Pre-emptive shell lint (part of the autonomy-resilience epic	   then proceed to `git commit` (the pre-commit gate will pa	35	1531	45239f63fe89	scripts/lint/shell-lint.sh
+.claude/commands/skill-find.md	Finds the best-matching skill, slash command, or agent for a		19	698	4adedb9b2174	scripts/skill-index/skill-find.sh
+.claude/commands/skill-find.md	   - **Exit 127**: qmd is not resolvable on this machine at		17	706	f98031aaa819	scripts/skill-index/skill-find.sh
+.claude/commands/stop.md	Sets the current project's stop marker: `~/.claude/.overnigh	tickets not yet started are reported, never silently dropped	11	768	e95630adb050	scripts/afk/stop-marker.sh
+.claude/commands/stop.md	## Modes	     stop is still set; run /stop --reset in the clone to li	29	1604	44e95d37b5d2	scripts/afk/stop-marker.sh
+.claude/commands/stop.md	## Status inspection	filesystem-error). All pass.	11	343	be60ca5167ff	scripts/afk/stop-marker.sh, test-stop-marker.sh
+.claude/commands/upstream-file.md	- **Baseline before change:** run the repo's OWN gates (its	  script's job; do not re-describe it in a hand-typed `env`	23	1672	5d107b2ee26a	scripts/upstream/run-target-tests.sh
+.claude/commands/worktree.md	Create-only sibling of `/clean_garden`. Creates `.claude/wor	For the combined prune + create flow, use `/clean_garden <br	13	442	bd224fc2d7a6	scripts/worktree.sh
+.codex/README.md	# `.codex/` — himmel guardrails under Codex	full compat matrix.	6	297	5b5fc981408f	.codex/hooks.json
+.codex/README.md	- **`hooks.json`** — the project hook config (Codex recognis	  Claude Code, which never invokes the adapter.	47	3384	18c2e6c988bd	.codex/codex-hook-adapter.sh, .codex/hooks.json, .codex/run-hook.sh, .codex/run-hook.sh
+.codex/README.md	## Tests	  worktree) under each installed shell, and fails closed whe	13	858	ee8238b23ddc	scripts/hooks/test-codex-*.sh

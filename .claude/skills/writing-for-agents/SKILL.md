@@ -1,6 +1,6 @@
 ---
 name: writing-for-agents
-description: Write or tighten CLAUDE.md, memory, skills.
+description: Write or tighten CLAUDE.md, memory, skills. Runs only on request.
 disable-model-invocation: true
 ---
 

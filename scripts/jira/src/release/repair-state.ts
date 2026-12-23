@@ -5,18 +5,6 @@ import { join } from 'node:path';
 import { operatorFence, state, type Ctx } from './engine.js';
 import { withLock } from './ledger.js';
 
-// The version repair's one current-state record: release/<R>/repair-state.json, written only by this CLI (repair --apply at
-// each transition, repair-state on a read that finds a crashed run or no record, repair-state --attempt before a detached start).
-// The tick reads it and writes nothing. repair-status, repair-reviewed, repair-held.json, repair-launch and repair-signature stay as
-// copies the repair still writes for this release; the record is the current state, not a history and not another release authority.
-//
-// LOCK ORDER. Two locks, always in this order and never the other way:
-//   1. release/<R>/repair.lock      the run's worker-lifetime exclusion (repair-run.ts takeLock); held for the whole --apply.
-//   2. release/<R>/repair-state.lock.d/.lock   a short leaf lock around ONE read -> derive -> publish of repair-state.json.
-// The state lock is taken by every writer (repairStateOf, attemptLaunch, beginRun, endRun) and held only for file reads and the
-// atomic publish: nothing under it calls the engine, a child process other than `ps`, or takes repair.lock or the ledger lock, so no
-// outer lock is ever held while a child re-acquires it. Each writer re-reads the record under the lock; a stale read never publishes.
-
 export type RepairStateName = 'off' | 'idle' | 'running' | 'held' | 'lost';
 
 export interface RepairState {
@@ -74,7 +62,6 @@ function readRecord(ctx: Ctx): RepairState | null {
     if (!(r.reason === null || isStr(r.reason)) || !(r.reviewed_at === null || isStr(r.reviewed_at)) || !isStr(r.signature) || !isStr(r.held_signature)) return null;
     if (!Array.isArray(r.held_keys) || !r.held_keys.every(isStr) || !isNum(r.unfiled) || !isNum(r.lost_count)) return null;
     if (!(r.launched === null || isNum(r.launched)) || !(r.pid === null || isNum(r.pid)) || !(r.last_exit === null || isNum(r.last_exit)) || !isStr(r.ts)) return null;
-    // A record written before the attempt clock and the identity binding has neither.
     const pidIdentity = r.pid_identity === undefined ? null : r.pid_identity;
     const attempted = r.attempted === undefined ? null : r.attempted;
     const attempts = r.attempts === undefined ? 0 : r.attempts;
@@ -101,7 +88,6 @@ const mtimeSecs = (path: string): number | null => {
   }
 };
 
-// A launch older than the boot has no owner, whatever a recycled pid says.
 function bootTime(): number | null {
   try {
     const m = /^btime (\d+)$/m.exec(readFileSync('/proc/stat', 'utf8'));
@@ -130,7 +116,6 @@ function pidExists(pid: number): boolean {
 
 type Owner = 'live' | 'dead' | 'unknown';
 
-// Affirmative only when the recorded pid is still the recorded process; a pid with no recorded identity, or an identity ps cannot read, is unknown.
 function ownerOf(rec: RepairState): Owner {
   if (rec.pid === null) return 'dead';
   const boot = bootTime();
@@ -153,7 +138,6 @@ export function readHeld(ctx: Ctx): Pick<RepairState, 'held_keys' | 'held_signat
   }
 }
 
-// The old tick read the lock's first line as the owner pid, live when that pid answers and the lock was written since the boot.
 function oldLockOwnerAnswers(ctx: Ctx): boolean {
   const lock = join(ctx.dir, 'repair.lock');
   const pid = Number(firstLine(lock));
@@ -196,7 +180,6 @@ function fromFiles(ctx: Ctx): RepairState {
 
 const operatorCommand = (release: string, repo: string | null): string => `jira release repair ${release} --apply --repo ${repo ?? '<owner/name>'}`;
 
-// The review-needed act: while no review marker exists, a record that is not progressing names the first apply.
 const needsReview = (rec: RepairState): boolean =>
   rec.reviewed_at === null && (rec.state === 'lost' || (rec.state === 'off' && (rec.reason === 'unreviewed' || rec.reason === 'error')));
 
@@ -206,7 +189,6 @@ function derive(rec: RepairState, repo: string | null): RepairState {
     const owner = ownerOf(out);
     if (owner !== 'live') out = { ...out, state: 'lost', reason: owner === 'unknown' ? 'unknown-owner' : 'lost', pid: null, pid_identity: null };
   }
-  // The command is part of the record: kept while it stays right, never rewritten by a later read that names another repo.
   const kept = out.operator_command !== null && !(repo !== null && out.operator_command.includes('<owner/name>')) ? out.operator_command : null;
   return { ...out, operator_command: needsReview(out) ? (kept ?? operatorCommand(out.release, repo)) : null };
 }
@@ -255,7 +237,7 @@ export function runSignature(ctx: Ctx, journalFile: string | null): string {
     let journal = '';
     try {
       journal = journalFile ? createHash('sha256').update(readFileSync(journalFile)).digest('hex') : '';
-    } catch { /* no journal reads as empty, as the tick reads it */ }
+    } catch { }
     const rows = [...leaks.map((k) => `leak=${k}`), `operator=${s.heads.operator}`, `requests=${s.heads.requests}`, `journal=${journal}`, `mirror=${s.heads.mirror ?? 'None'}`];
     return createHash('sha256').update(rows.join('\n')).digest('hex');
   } catch {

@@ -7,7 +7,7 @@ const isNum = (v) => typeof v === "number" && Number.isFinite(v);
 const pct = (v) => (isNum(v) ? `${(v * 100).toFixed(1)}%` : "—");
 const num = (v) => (isNum(v) ? String(v) : "—");
 const ratio = (a, b) => (isNum(a) && isNum(b) && b > 0 ? a / b : null);
-const UNKNOWN_TOOL = "(unknown)"; // the reader's bucket for a refusal recorded before tools were named
+const UNKNOWN_TOOL = "(unknown)";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const dayLabel = (d) => `${Number(d.slice(8, 10))} ${MONTHS[Number(d.slice(5, 7)) - 1]}`;
@@ -24,14 +24,22 @@ const KIND_LABEL = { builtin: "built-in", mcp: "MCP", res: "MCP resource", skill
 const KINDS = Object.keys(KIND_LABEL);
 const SRC_LABEL = { core: "core", himmel: "himmel plugin", third: "third-party plugin", project: "project", user: "user", pkg: "MCP config", station: "station", unknown: "source unknown", before: "before the split" };
 const SRCS = Object.keys(SRC_LABEL);
-// The Station sources table names each scan source as the mockup does; an id this page does not know prints as itself.
 const SOURCE_NAME = { "hooks-project": "Hooks · project", "hooks-user": "Hooks · user", plugins: "Plugins", "plugin-items": "Plugin items", "project-claude": "Project .claude/", "user-claude": "User ~/.claude/", "mcp-user": "MCP · user config", "mcp-profiles": "MCP · launch profiles", "mcp-project": "MCP · project", "mcp-plugins": "MCP · plugins", "mcp-runtime": "MCP · runtime", core: "Core tools", clis: "Station CLIs", "rtk-history": "rtk history" };
 const CORE_AGENTS = new Set(["general-purpose", "Explore", "Plan", "statusline-setup", "claude-code-guide", "claude"]);
 const COLLAPSED = { Skill: "skill", Agent: "agent", Task: "agent", mcp: "mcp" };
 const FILTERS = ["days", "team", "lane", "profile"];
 
-// Only the newest request may land; a failed one keeps the last good response and says it is stale.
-export function toolHealthLoader({ get, now = Date.now, onChange = () => {} }) {
+const LOAD_LIMIT_MS = 60_000;
+const LOAD_WORDS = { 503: "The server could not build the page, or is busy building other views.", 504: "The scan took too long and the server stopped waiting for it. It may finish in the background.", limit: "The server did not answer in time." };
+export const loadErrorText = (error) => {
+  const m = /failed \((\d+)\)$/.exec(String(error || ""));
+  return LOAD_WORDS[m ? m[1] : error] || "The request failed.";
+};
+const withLimit = (p, ms) => new Promise((done, fail) => {
+  const timer = setTimeout(() => fail(new Error("limit")), ms);
+  p.then(done, fail).finally(() => clearTimeout(timer));
+});
+export function toolHealthLoader({ get, now = Date.now, onChange = () => {}, limitMs = LOAD_LIMIT_MS }) {
   let gen = 0;
   const state = { data: null, loading: false, loadedAt: null, error: null };
   return {
@@ -41,7 +49,7 @@ export function toolHealthLoader({ get, now = Date.now, onChange = () => {} }) {
       state.loading = true;
       onChange();
       let data, error = null;
-      try { data = await get(query); } catch (e) { error = String((e && e.message) || e || "error"); }
+      try { data = await withLimit(Promise.resolve(get(query)), limitMs); } catch (e) { error = String((e && e.message) || e || "error"); }
       if (mine !== gen) return;
       state.loading = false;
       if (error) state.error = error;
@@ -51,7 +59,6 @@ export function toolHealthLoader({ get, now = Date.now, onChange = () => {} }) {
   };
 }
 
-// The route: #/toolhealth[/<tab>]?days=&team=&lane=&profile=&tool=&guard=
 export function toolHealthHref(ui, patch = {}) {
   const q = new URLSearchParams();
   for (const k of FILTERS) if (ui.filters && ui.filters[k]) q.set(k, ui.filters[k]);
@@ -68,7 +75,6 @@ function srcOf(source) {
 }
 const invKey = (it) => (it.kind === "agent" ? `Agent:${it.name}` : it.kind === "mcp" ? `mcp__${it.name}` : `Skill:${it.name}`);
 
-// Every tool the page can name: recorded rows plus what the station scan found and nobody called.
 function catalogue(data, inv) {
   const items = new Map((inv && inv.tools || []).map((it) => [invKey(it), it]));
   const rows = [];
@@ -92,7 +98,6 @@ function catalogue(data, inv) {
 }
 const displayName = (r) => (r.src === "before" && r.kind === "mcp" ? "mcp (server not recorded)" : r.key);
 
-// A complete count can never break 0 ≤ errors, denials ≤ failures ≤ calls; one that does is flagged, not clamped.
 function badCounts(data) {
   const bad = new Set();
   for (const t of data && data.tools || []) {
@@ -118,7 +123,6 @@ function windowLabel(data) {
   return `${dayLabel(a)}${a.slice(0, 4) === y ? "" : ` ${a.slice(0, 4)}`} – ${dayLabel(b)} ${y}`;
 }
 
-// ---- header, filters, state line, tabs
 function filterBar(data, ui) {
   const sel = (data && data.selected) || {}, f = (data && data.filters) || {};
   const select = (name, label, options, value) => `<label>${esc(label)} <select data-tool-filter="${name}">${options.map(([v, l]) => `<option value="${esc(v)}"${String(v) === String(value ?? "") ? " selected" : ""}>${esc(l)}</option>`).join("")}</select></label>`;
@@ -134,7 +138,7 @@ function stateLine(st, ui) {
   const parts = [];
   if (st.loading && st.data) parts.push(`<span class="pill">Refreshing; showing previous response</span>`);
   else if (st.loading) parts.push(`<span class="pill">Loading recorded observations…</span>`);
-  if (st.error || (st.data && st.data.state === "error")) parts.push(`<span class="pill fail">Tool health could not load. Retry.</span>${st.data && st.data.state !== "error" && st.loadedAt ? ` <span class="pill warn">stale since ${esc(hhmm(st.loadedAt))}</span>` : ""}`);
+  if (st.error || (st.data && st.data.state === "error")) parts.push(`<span class="pill fail">Tool health could not load. Retry.</span>${st.error ? ` <span class="sub" data-load-error>${esc(loadErrorText(st.error))}</span>` : ""}${st.data && st.data.state !== "error" && st.loadedAt ? ` <span class="pill warn">stale since ${esc(hhmm(st.loadedAt))}</span>` : ""}`);
   if (st.loadedAt) parts.push(`<span class="th-at">Loaded at ${esc(stamp(st.loadedAt))}</span>`);
   return `<div class="filters" role="status">${parts.join(" ")}<button class="btn" data-act="refresh-toolhealth"${st.loading ? " disabled" : ""}>Refresh</button> <a class="btn quiet" data-act="th-reset" href="${esc(toolHealthHref({ filters: {} }, { tab: ui.tab }))}">Reset filters</a></div>`;
 }
@@ -154,7 +158,6 @@ export function renderToolHealth(st, token = "", ui = {}) {
   return pg(`${head}${tabs(ui)}${controls}${stateLine(st, ui)}${body}`);
 }
 
-// ---- overview
 function kpis(data) {
   const tools = data ? data.tools || [] : null, bad = data ? badCounts(data) : new Set();
   const sum = (k) => (tools ? tools.reduce((n, t) => n + (isNum(t[k]) ? t[k] : 0), 0) : null);
@@ -171,7 +174,14 @@ function kpis(data) {
     tile("failed", "Failed", num(failed), data ? `${sum("errors")} tool errors · ${sum("denials")} denied${sum("blocked") ? ` · ${sum("blocked")} blocked reports (not failures)` : ""}` : "—"),
     tile("rate", "Failure rate", pct(rate), data ? (bad.size ? "Count check failed: rate hidden" : `${failed} of ${num(calls)} calls`) : "—"),
     tile("highest", "Highest rate", worst ? pct(worst.r) : "—", data ? (worst ? `${worst.t.tool} · ${worst.t.failures} of ${worst.t.calls} calls` : "no tool with 10 or more calls") : "—"),
-  ].join("")}</div>${recovery}${outcomes}${coverageNote(data)}`;
+  ].join("")}</div>${recovery}${outcomes}${coverageNote(data)}${telemetryNote(data)}`;
+}
+const TELEMETRY_SAYS = { ok: "current", stale: "stale", incomplete: "incomplete, so not every row is shown", missing: "missing, so its rows are not shown", unavailable: "unavailable" };
+function telemetryNote(data) {
+  const t = data && data.telemetry;
+  if (!t) return "";
+  const at = [t.t3, ...Object.values(t.ledgers || {})].map((s) => s && s.at).filter(Boolean).sort()[0];
+  return `<p class="sub" data-note="telemetry">Telemetry store: ${esc(TELEMETRY_SAYS[t.state] || t.state)}${at ? `, oldest ingest ${esc(utc(at))}` : ""}.${t.truncated ? ` ${num(t.truncated)} stored rows were capped, so their counts are partial.` : ""}</p>`;
 }
 function coverageNote(data) {
   const c = data && data.coverage;
@@ -179,7 +189,8 @@ function coverageNote(data) {
   const ev = c.evidence || {};
   const capped = isNum(ev.denied_calls_omitted) && ev.denied_calls_omitted > 0 ? ` · reason evidence capped for ${ev.denied_calls_omitted} refusals` : "";
   const legacy = isNum(ev.rows_without_denied_calls) && ev.rows_without_denied_calls > 0 ? ` · ${ev.rows_without_denied_calls} rows with only a five-id sample` : "";
-  return `<p class="sub" data-note="coverage">Measured: ${esc(c.population)}; native Codex and T3 not integrated (no counts)${c.newest_session_ts ? ` · newest session ${esc(utc(c.newest_session_ts))}` : ""}${capped}${legacy}</p>`;
+  const t3 = c.t3 && c.t3.state === "ok" ? `native Codex not integrated (no counts); T3 Code: ${c.t3.threads} threads, ${c.t3.calls} calls${c.t3.deduped_sessions ? `, ${c.t3.deduped_sessions} already in the journal` : ""}` : "native Codex and T3 not integrated (no counts)";
+  return `<p class="sub" data-note="coverage">Measured: ${esc(c.population)}; ${esc(t3)}${c.newest_session_ts ? ` · newest session ${esc(utc(c.newest_session_ts))}` : ""}${capped}${legacy}</p>`;
 }
 function dailyRows(data) {
   const by = new Map();
@@ -204,12 +215,10 @@ function chartTop(max, kind) {
   const p = 10 ** Math.floor(Math.log10(max));
   return [1, 2, 4, 5, 10].map((k) => k * p).find((t) => t >= max) || 10 * p;
 }
-// mockup v9 geometry: a fixed 480x180 plot, scaled uniformly so dots stay round
 function chart(rows, value, max, label, kind) {
   const W = 480, H = 180, left = 48, right = 470, base = 146, plot = 116, step = (right - left) / (rows.length || 1);
   const top = chartTop(max, kind), bar = kind === "bar";
   const X = (i) => left + (i + 0.5) * step, Y = (v) => base - (v / top) * plot;
-  // a rate tick keeps enough decimals that the three ticks stay distinct for a tiny top
   const tick = (v) => (bar ? label(v) : `${(v * 100).toFixed(Math.max(1, Math.ceil(-Math.log10(top * 50))))}%`);
   const grid = [0, 1, 2].map((i) => `<line x1="${left}" y1="${base - (plot * i) / 2}" x2="${right}" y2="${base - (plot * i) / 2}" class="grid"/><text class="ax" x="${left - 6}" y="${base - (plot * i) / 2 + 4}" text-anchor="end">${esc(tick((top * i) / 2))}</text>`).join("");
   const band = rows.map((r, i) => (r.shift ? `<rect x="${left + i * step}" y="${base - plot}" width="${step}" height="${plot}" class="shiftband"><title>AFK shift</title></rect>` : "")).join("");
@@ -247,7 +256,6 @@ function hookRows(data, inv) {
   });
 }
 const RUNS_SCOPE = "Measured hook runs cover every session on this station and ignore the filters; derived runs and Refused follow them.";
-// A hook that ran inside the hook chain has a run count the chain log measured; any other hook keeps the derived count.
 function measuredRuns(data, name) {
   const m = data && data.chain && data.chain.members && Object.hasOwn(data.chain.members, name) ? data.chain.members[name] : null;
   return m && isNum(m.runs) ? m.runs : null;
@@ -256,7 +264,6 @@ function cliRows(data, inv) {
   const heads = new Map((data && data.bash && data.bash.commands || []).map((c) => [c.head, c]));
   return (inv && inv.clis || []).filter((c) => c.state === "ok").map((c) => ({ key: `cli:${c.name}`, kind: "cli", src: "station", source: "station", cli: c, calls: heads.has(c.name) ? heads.get(c.name).calls : null }));
 }
-// Only a tool event's runs follow from tool calls; a hook on any other event has no derived count.
 const TOOL_EVENTS = new Set(["PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest"]);
 function derivedRuns(h, data) {
   const tools = data && data.tools || [];
@@ -336,11 +343,22 @@ function guardsPanel(data, ui) {
   const rows = (data.hooks || []).filter((h) => !isClassifier(h.class)).sort((a, b) => b.failures - a.failures || (a.class < b.class ? -1 : 1));
   return table(["Guard", "Refused", "Rate", "Denominator", "Bash-only rate (legacy)", "Legacy denominator"], rows.map((h) => `<tr data-guard-row="${esc(h.class)}">${tdWrap(`<a data-guard="${esc(h.class)}" href="${esc(toolHealthHref(ui, { guard: h.class }))}">${esc(h.class.replace(/^denied\//, ""))}</a>`)}${td(num(h.failures))}${td(pct2(h.eligible_rate))}${tdWrap(eligibleWords(h))}${td(pct(h.rate))}${tdWrap(isNum(h.calls) ? `÷${h.calls} Bash calls (legacy)` : "÷ Bash calls not recorded (legacy)")}</tr>`), "No guard refused a call in this window", "thtab");
 }
-// Option B: refusals over the calls to the tools the guard is wired to check ("eligible call attempts", never "calls checked").
 const pct2 = (v) => (isNum(v) ? `${(v * 100).toFixed(2)}%` : "—");
 function eligibleWords(h) {
   if (!isNum(h.eligible_calls)) return "eligible tools unknown";
   return isNum(h.outside_eligible) && h.outside_eligible > 0 ? `÷${h.eligible_calls} eligible call attempts · Count check failed: ${h.outside_eligible} refused on another tool` : `÷${h.eligible_calls} eligible call attempts`;
+}
+const FP_STATE_WORDS = { "not-read": "Guard false-positive signals were not read for this view.", absent: "No hook-run log was readable, so no guard false-positive signal can be computed.", error: "Guard false-positive signals could not be computed." };
+const FP_VERDICT_WORDS = { harmful: "Harmful: fires often and its refusals often change nothing", keep: "Keep" };
+const fpVerdictWords = (g, t) => (g.verdict === "keep" && isNum(t.minJoined) && g.joined < t.minJoined ? "Keep (too few matched to judge)" : FP_VERDICT_WORDS[g.verdict] || g.verdict);
+const tokensM = (v) => (!isNum(v) ? "—" : v >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : v >= 1e3 ? `${(v / 1e3).toFixed(1)}k` : String(v));
+function guardFpPanel(data) {
+  const fp = data.guard_fp;
+  if (!fp || fp.state !== "ok") return `<p class="nodata" data-guard-fp-state="${esc(fp ? fp.state : "not-read")}">${esc(FP_STATE_WORDS[fp ? fp.state : "not-read"] || FP_STATE_WORDS.error)}</p>`;
+  const t = fp.thresholds || {};
+  const rows = (fp.guards || []).map((g) => `<tr data-guard-fp="${esc(g.member)}">${tdWrap(esc(g.member.replace(/\.sh$/, "")))}${td(num(g.refusals))}${td(num(g.joined))}${td(pct(g.reached_anyway_rate))}${td(pct(g.no_write_verb_rate))}${td(`${tokensM(g.reaction_tokens)} (+${tokensM(g.reaction_cache_read_tokens)} cache reads)`)}${tdWrap(esc(fpVerdictWords(g, t)))}</tr>`);
+  const note = `<p class="sub" data-guard-fp-note>${num(fp.denies)} refused calls in this window, ${num(fp.joined)} matched to a session transcript from ${num(fp.sessions)} sessions. Harmful means at least ${num(t.minRefusals)} refusals, at least ${num(t.minJoined)} of them matched, at least ${pct(t.minReachedAnywayRate)} of those reached the same goal within ${num(fp.reaction_window)} calls and, for write guards, at least ${pct(t.minNoWriteVerbRate)} of refused Bash commands held no write verb. Reaction tokens are per-refusal estimates and can overlap when refusals come close together. Suggestion only: no guard changes.${fp.truncated ? " The hook-run logs are read from their last 16 MB each, so these counts cover only the newest part of the window." : ""}${fp.transcripts_skipped ? ` ${num(fp.transcripts_skipped)} older session transcripts were left out of this read to keep it short, so their refusals are unmatched.` : ""}</p>`;
+  return `${note}${table(["Guard", "Refused", "Matched", "Reached anyway", "No write verb", "Reaction tokens", "Verdict"], rows, "No guard refused a call in this window", "thtab")}`;
 }
 function classifierPanel(data) {
   const rows = (data.hooks || []).filter((h) => isClassifier(h.class)).sort((a, b) => b.failures - a.failures);
@@ -363,7 +381,6 @@ function profilePanel(data) {
   const empty = '<p class="nodata">No per-profile data: no sessions in this period</p>';
   return `<h3 class="sec">Tools by launch profile</h3>${sub("Per launch profile: sessions, how often each tool was called and failed, its estimated listing cost (Skill listing only; MCP schemas are not measured), and whether it earns its place in that profile's default. Suggestions only: nothing changes until an operator applies one.")}${rows.length ? table(["Profile", "Sessions", "Calls", "Tool", "Failure rate", "Listing cost", "Suggestion"], rows) : empty}`;
 }
-// Role x lane x profile, straight from the rollup's cross_tab; the unknown share and what it was are named, never inferred.
 function crossTabPanel(data) {
   const rows = (data.cross_tab || []).map((c) => `<tr data-cross-tab="${esc(`${c.team} ${c.lane} ${c.profile}`)}">${td(esc(TEAM_LABEL[c.team] || c.team))}${td(esc(c.lane))}${td(esc(profileName(c.profile)))}${td(num(c.sessions))}${td(num(c.calls))}${td(num(c.failures))}${td(num(c.denials))}</tr>`);
   const a = data.attribution || {};
@@ -400,7 +417,7 @@ function overview(data, st, ui) {
   const toolsBox = (text) => box("tools", "Tools", "Which tool, skill, hook or plugin fails most? Each name opens its drill-in.", `<p class="nodata">${esc(text)}</p>`, "First build");
   const launchesBox = () => box("launches", "Launches refused", "Worker launches not confirmed as started, by cause. Whole fleet: the filters above do not apply. Exit 7 and 9 may still have come up late.", launchesPanel(data));
   if (!data) return `${kpis(null)}${st.loading || st.error ? "" : toolsBox(st.data && st.data.state === "error" ? "Tool health could not load. Retry." : "No recorded tool observations in this window")}`;
-  if (data.state !== "ok") return `${kpis(null)}${toolsBox("No recorded tool observations in this window. Try the 30-day window.")}${launchesBox()}`;
+  if (data.state !== "ok") return `${kpis(null)}${telemetryNote(data)}${toolsBox(data.telemetry && !["ok", "stale"].includes(data.telemetry.state) ? "No tool observations are shown." : "No recorded tool observations in this window. Try the 30-day window.")}${launchesBox()}`;
   const bad = badCounts(data);
   const banner = bad.size ? `<p class="nodata"><span class="tag fail">Count check failed</span> ${esc([...bad].join(", "))}: counts that cannot be true (more denials or errors than failures, or more failures than calls). Their rates are hidden, not clamped.</p>` : "";
   if (!(data.tools || []).length) return `${kpis(data)}<p class="nodata">No observations match these filters. <a class="btn" href="${esc(toolHealthHref({ filters: {} }))}">Reset filters</a></p>${launchesBox()}`;
@@ -408,17 +425,16 @@ function overview(data, st, ui) {
 ${box("tools", "Tools", "Which tool, skill, hook or plugin fails most? Each name opens its drill-in.", toolList(data, st.inventory, ui), "First build")}
 ${launchesBox()}
 <div class="th-cols">${box("guards", "Guards that refuse most", "Which guard blocks the most calls? The rate is over the calls to the tools each guard is wired to check; the Bash-only rate is the older denominator, kept for comparison. A refusal can be correct.", guardsPanel(data, ui), "÷ eligible call attempts")}${box("classifier", "Classifier denials", "Which calls did the auto-mode classifier deny? A count per category; the reason stays unverified.", classifierPanel(data), "reason unverified")}</div>
+${box("guard-fp", "Did the refusals stop anything?", "For each guard: how often the agent reached the same goal with a reshaped call right after the refusal, how often the refused write guard's command had no write verb, and what the reaction cost in tokens. Read from the hook-run logs of this checkout and every T3 worktree, joined to the session transcripts. Covers the whole station and only the days of this window: the model, lane, role and profile filters do not apply.", guardFpPanel(data), "false-positive signals")}
 ${box("lanes", "Bash on each lane", "Does Bash fail more on one lane?", lanePanel(data))}
 ${box("roles", "Role, lane and profile", "Which role ran on which lane under which profile, and how much of the fleet the launch records leave unnamed?", crossTabPanel(data))}
 ${box("unused", "Loaded, never used", "Costs usage in every session; could load on demand. The cost is the estimated tokens per listing, not a measured gain.", candidatesPanel(data) + profilePanel(data))}`;
 }
 
-// ---- drill-ins
 const back = (ui) => `<a class="btn quiet" href="${esc(toolHealthHref(ui))}">Back to overview</a>`;
 const stat = (id, label, v) => `<div><dt>${esc(label)}</dt><dd data-stat="${id}">${esc(v)}</dd></div>`;
 const weekCard = (id, label, v) => `<div class="kpi"><span class="k">${esc(label)}</span><b class="kv" data-stat="${id}">${esc(v)}</b></div>`;
 
-// ---- hook-chain incidents (the `chain` section of GET /api/tool-health): why a guard refused one exact call, with the recorded timing.
 const REASON_ROWS = [
   ["rule", "Rule", "the guard looked at the call and said no"],
   ["timeout", "Timeout", "the guard started but ran past its time budget"],
@@ -471,7 +487,6 @@ function guardWhy(data, h, token) {
   if (isClassifier(h.class)) return "";
   const c = data.chain, suffix = h.class.replace(/^denied\//, ""), known = chainKnown(c);
   const name = Object.keys(c && c.members || {}).find((k) => k.replace(/\.(sh|js|mjs|py)$/, "") === suffix), m = name ? c.members[name] : null;
-  // With the counted refusals joined to the chain the rows count those refusals only, and two labelled residuals make them add up to Refused.
   const gap = h.reason_gap && known ? h.reason_gap : null;
   const count = (k) => (gap ? gap.by_reason[k] : m ? m.by_reason[k] : known && c.by_reason[k] !== null ? 0 : null);
   const residual = gap ? [["before_logged", "Recorded before reasons were logged", gap.before_reasons_logged, `refused before the hook chain began to log a reason${gap.run_log_start ? ` (the first run-log row is ${utc(gap.run_log_start)})` : ""}`],
@@ -489,7 +504,6 @@ function toolChain(data, key, token) {
   const c = data && data.chain, tool = /^(Skill|Agent):/.test(key) ? null : key, known = chainKnown(c) && tool !== null;
   const mine = known ? (c.events || []).filter((e) => e.tool === tool) : [];
   const capped = known && isNum(c.events_total) && c.events_total > (c.events || []).length;
-  // A skill or subagent has no exact incident ids: the chain rows name the tool, so its count needs new data, not 0.
   const timeouts = tool === null ? "needs new data" : known ? `${capped ? "at least " : ""}${mine.filter((e) => e.kind === "timeout").length}` : "—";
   const shown = mine.slice(0, 20);
   const notes = `${noteP(tool === null ? "Needs new data: the chain logs name the tool, not the skill or subagent, so its timeouts have no exact call ids. The hook runner would have to record which skill or subagent a call named." : chainNote(c))}${chainAudit(c)}${noteP(CHAIN_SCOPE)}`;
@@ -497,8 +511,6 @@ function toolChain(data, key, token) {
   const events = known ? `${chainEvents(shown, token, none)}${noteP(shown.length < mine.length ? `Showing the newest ${shown.length} of ${capped ? "at least " : ""}${mine.length}.` : "")}` : "";
   return box("chain", "Timeouts and recent events", "How often did a guard time out on this tool, and what happened last? Guards that refused or skipped a call to it, from the hook-chain logs.", `<dl class="stats">${stat("timeouts", "Timeouts", timeouts)}</dl>${notes}${events}`);
 }
-// Time to result per tool: RESULT time minus START time, so it includes waiting and the hook chain. Calls that shared an API message
-// wait on each other and stay out of the headline; a call with no time is counted apart, never as 0.
 function timeBox(t, c) {
   const tm = t.timing || {}, ms = (v) => (isNum(v) ? `${v} ms` : "—"), plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
   const hook = c && c.hook_ms_by_tool && c.hook_ms_by_tool[t.tool];
@@ -520,11 +532,8 @@ function trendTable(trend, attr) {
   const max = Math.max(0, ...rows.map((r) => r.rate || 0));
   return `${chart(rows, (r) => r.rate, max, pct, "line")}${table(["Day (UTC)", "Calls", "Failed", "Failure rate"], rows.map((p) => `<tr ${attr}="${esc(p.day)}">${td(esc(dayLabel(p.day)))}${td(num(p.calls))}${td(num(p.failures))}${td(pct(p.rate))}</tr>`))}`;
 }
-// mockup v9 "Failures by cause": one stacked bar over five cards. The server refuses inline style attributes, so the bar is an SVG
-// whose segment widths are percent attributes and whose fills are tokens. rtk filter has no data yet (rtk logs no call id): it reads —.
 const CAUSE_FILL = { command: "var(--crit)", rtk_hook: "var(--beta)", guard: "var(--road)", classifier: "var(--alpha)", other: "var(--rule-strong)" };
 function causeView(totals, b, rtkOk) {
-  // No Bash call carries its command yet, so no cause was recorded: zeros here would read as an all-clear.
   if (!(b.recorded > 0)) return `<p class="nodata">No failure cause recorded: no Bash call in this window carries its command yet</p>`;
   const failed = Object.values(totals).reduce((n, v) => n + v, 0);
   let at = 0;
@@ -543,7 +552,6 @@ function causeView(totals, b, rtkOk) {
     card("guard", "himmel guard", String(totals.guard), "guard"),
     card("classifier", "Auto-mode classifier", String(totals.classifier), "classifier"),
   ].join("")}</div>`;
-  // Causes come from the calls that carry their command; a window with older calls shows a subset, so say how much.
   const all = isNum(b.unrecorded) ? b.recorded + b.unrecorded : null;
   const cover = b.unrecorded === null || b.unrecorded > 0 ? `<p class="sub">Failure causes cover ${num(b.recorded)} of ${isNum(all) ? num(all) : "an unknown number of"} calls: the rest were written before the command was recorded.</p>` : "";
   return `${bar}${cards}${totals.other > 0 ? `<p class="sub">${esc(String(totals.other))} other: a failure with no named cause.</p>` : ""}${cover}`;
@@ -585,11 +593,9 @@ function guardDrill(data, ui, token) {
   for (const d of data.daily_hooks || []) if (d.class === h.class) by.set(d.day, (by.get(d.day) || 0) + (isNum(d.failures) ? d.failures : 0));
   const days = windowDays(data).map((day) => ({ day, n: by.has(day) ? by.get(day) : cohort.has(day) ? 0 : null }));
   const max = Math.max(0, ...days.map((d) => d.n || 0));
-  // The four This week cards sit beside the chart; the eligible attempts, the legacy rate, Bash calls and recovery are in the counted box below.
   const peak = days.reduce((b, d) => (isNum(d.n) && d.n > 0 && (!b || d.n > b.n) ? d : b), null), counted = days.filter((d) => isNum(d.n));
   const cards = `<h3>${data.selected && data.selected.days === 30 ? "This window (30 days)" : "This week"}</h3><div class="kpis th-cols">${weekCard("refused", "Refused", num(h.failures))}${weekCard("rate", "Rate ÷ eligible call attempts", pct2(h.eligible_rate))}${weekCard("busiest", "Busiest day", peak ? `${dayLabel(peak.day)} · ${peak.n}` : "—")}${weekCard("none", "Days with none", counted.length ? num(counted.filter((d) => d.n === 0).length) : "—")}</div>`;
   const counting = box("guard-counts", "How the rate is counted", "The eligible call attempts behind the rate, the older Bash-only rate kept for comparison, and how often a refused call was then changed or stopped.", `<dl class="stats">${stat("eligible", "Eligible call attempts", num(h.eligible_calls))}${stat("legacy-rate", "Rate ÷ Bash calls (legacy)", pct(h.rate))}${stat("bash", "Bash calls", num(h.calls))}${stat("recovery", "Changed/stopped after refusal", `${pct(h.recovery_rate)} (${num(h.recovered)} of ${num(h.known)} known)`)}</dl>`);
-  // mockup v9: Refusals per day and the four This week cards sit side by side.
   const perDay = `<figure class="card"><h3>Refusals per day <span class="tag">refused calls</span></h3>${sub("Refusals per UTC day; a gap is a day with no calls recorded.")}${chart(days.map((d) => ({ day: d.day, n: d.n })), (d) => d.n, max, String, "bar")}<details><summary>Exact values per day</summary>${table(["Day (UTC)", "Refused"], days.map((d) => `<tr data-guard-day="${d.day}">${td(esc(dayLabel(d.day)))}${td(num(d.n))}</tr>`))}</details></figure>`;
   const week = `<figure class="card">${cards}</figure>`;
   const eligible = h.eligible_by_tool && typeof h.eligible_by_tool === "object" ? h.eligible_by_tool : null, byTool = h.by_tool && typeof h.by_tool === "object" ? h.by_tool : {};
@@ -606,7 +612,6 @@ ${split}
 ${box("evidence", "Evidence", "Sessions where it refused, opened in AG-UI.", evidence(h.sessions, h.tool_call_ids, token))}`;
 }
 
-// ---- station, map, hook wiring
 const sortable = (id, head, rows, ui, wrap = []) => {
   const s = (ui.sorts || {})[id];
   const sorted = isNum(s && s.col) ? [...rows].sort((a, b) => { const x = a[s.col][0], y = b[s.col][0]; const c = typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y)); return s.desc ? -c : c; }) : rows;
@@ -634,7 +639,6 @@ function stationTab(data, inv, ui) {
   const heads = new Map((data && data.bash && data.bash.commands || []).map((c) => [c.head, c.calls]));
   const clis = (inv.clis || []).map((c) => [st_(c.name), st_(c.path || "absent"), st_(c.version || "—"), sv(heads.has(c.name) ? heads.get(c.name) : data && data.bash && data.bash.recorded ? 0 : null)]);
   const count = (kind) => (inv.tools || []).filter((t) => t.kind === kind).length;
-  // mockup v9 tiles; a source that was not read shows — (a missing file is absent, never 0)
   const srcNum = (id, k) => { const s = (inv.sources || []).find((x) => x.id === id); return s && s.state === "ok" && s.found && isNum(s.found[k]) ? s.found[k] : null; };
   const hookSrc = (inv.sources || []).filter((s) => s.id.startsWith("hooks-") && s.state === "ok");
   const wirings = hookSrc.length ? hookSrc.reduce((n, s) => n + (isNum(s.found && s.found.wirings) ? s.found.wirings : 0), 0) + (srcNum("plugin-items", "hook_wirings") || 0) : null;
@@ -655,7 +659,6 @@ ${box("sources", "Where AG-UI reads each source", "Which file or command feeds e
 ${box("mcp", "MCP servers", "Which servers exist, and which load in a chief session?", sortable("mcp", ["Server", "Configured in", "Loads in chief", "Tools", "Calls"], mcp, ui, [1]))}
 ${box("clis", "Station CLIs", "Is every CLI the harness calls on PATH?", sortable("clis", ["CLI", "Path", "Version", "Bash calls"], clis, ui, [1]))}`;
 }
-// The mockup's Tool map: every kind plus an All column, an All sources row, sortable headers, a loaded-never-used mark and one card per source on a phone.
 const outsideKind = (k) => k === "hook" || k === "cli";
 function mapTab(data, inv, ui) {
   const wait = invState(inv);
@@ -667,8 +670,6 @@ function mapTab(data, inv, ui) {
   const ordered = isNum(sort && sort.col) ? [...srcs].sort((a, b) => { const x = sortKey(a), y = sortKey(b); const c = typeof x === "number" && typeof y === "number" ? x - y || SRC_LABEL[a].localeCompare(SRC_LABEL[b]) : String(x).localeCompare(String(y)); return sort.desc ? -c : c; }) : srcs;
   const heads = ["Source", ...KINDS.map((k) => KIND_LABEL[k]), "All"];
   const head = heads.map((h, i) => `<span class="mh"><button class="th-sort" data-act="th-sort" data-table="map" data-col="${i}" aria-label="Sort sources by ${esc(h)}"${i === KINDS.indexOf("res") + 1 ? ` title="No scan source lists MCP resources, so this column stays empty."` : ""}>${esc(h)}${sort && sort.col === i ? (sort.desc ? " ▾" : " ▴") : ""}</button></span>`).join("");
-  // One tile's facts, shared by the desktop grid cell and the phone card tile: count, calls line, failure-rate tint, loaded-never-used.
-  // A sum is a number only when every part is one: an unread digest leaves a dash, never a zero. An empty list is `empty`.
   const sumOf = (list, f, empty = null) => (!list.length ? empty : list.every((x) => isNum(f(x))) ? list.reduce((n, x) => n + f(x), 0) : null);
   const tileInfo = (s, k) => {
     const items = itemsOf(s, k);
@@ -701,7 +702,6 @@ function mapTab(data, inv, ui) {
   const cards = `<div class="thcards">${ordered.map((s) => {
     const own = rows.filter((r) => r.src === s), counted = own.filter((r) => !outsideKind(r.kind)).map((r) => toolCounts(r, data));
     const none = isNum(data && data.totalCalls) ? 0 : null, calls = sumOf(counted, (c) => c.calls, none), rate = ratio(sumOf(counted, (c) => c.failures, none), calls);
-    // mockup v9: each source card names its tools, calls and failure rate, then one tile per kind with the same calls line and tint as the desktop grid
     const summary = `${own.length} ${own.length === 1 ? "tool" : "tools"} · ${num(calls)} calls${isNum(rate) ? ` · ${pct(rate)}` : ""}`;
     const tiles = KINDS.map((k) => ({ k, info: tileInfo(s, k) })).filter((x) => x.info).map(({ k, info }) => {
       const on = (ui.src || "") === s && (ui.kind || "") === k;

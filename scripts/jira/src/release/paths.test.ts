@@ -5,8 +5,6 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { releaseRoot } from './paths.js';
 
-// The repo segment is the checkout's directory name (CI checks out as Himmel,
-// a local worktree as himmel), so derive it the same way paths.ts does.
 const repoName = (): string =>
   basename(dirname(execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { encoding: 'utf8' }).trim()));
 

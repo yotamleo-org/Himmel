@@ -29,28 +29,14 @@ if ! command -v gh >/dev/null 2>&1; then
     exit 0
 fi
 
-# pre-commit passes staged filenames as argv (pass_filenames: true). Fall
-# back to a diff so always_run / manual invocation works too.
 files=("$@")
 if [ "${#files[@]}" -eq 0 ]; then
-    # bash 3.2-safe (macOS): no mapfile.
     while IFS= read -r _line; do files+=("$_line"); done < <(git diff --cached --name-only --diff-filter=ACMR 2>/dev/null || true)
 fi
 [ "${#files[@]}" -eq 0 ] && exit 0
 
-# Cache of resolved field lists, keyed by subcommand. bash 3.2 has no
-# associative arrays (see scripts/hooks/CLAUDE.md), so this is a flat
-# "\nkey\tf1 f2 f3" string searched with a literal match.
 CACHE=""
 
-# Sets FIELDS_OUT to the space-delimited valid fields for a `gh`
-# subcommand, or empty if the subcommand does not support --json at all
-# (then we skip it: an unsupported --json is a different bug class, and
-# guessing here would emit noise on every `gh api --jq` style call).
-#
-# Result goes through a global rather than stdout on purpose: `$(...)`
-# would run this in a subshell and throw away every CACHE write, so the
-# cache would silently never hit and each matched line would respawn gh.
 FIELDS_OUT=""
 fields_for() {
     _sub="$1"
@@ -86,36 +72,10 @@ for f in "${files[@]}"; do
         echo "⛔ check-gh-json-fields: staged file '$f' is unreadable — refusing to skip the --json field scan on it (fail-closed)." >&2
         exit 1
     fi
-    # Skip this gate and its own test — both embed deliberately-bogus
-    # field names as fixtures. Match repo-relative paths, not basenames,
-    # so a file dropped elsewhere cannot inherit the exemption.
     case "$f" in
         scripts/hooks/check-gh-json-fields.sh|scripts/hooks/test-check-gh-json-fields.sh) continue ;;
     esac
 
-    # Match `gh <sub> … --json <fields>` on LOGICAL lines: backslash
-    # continuations are joined first, so a command split across two physical
-    # lines is seen whole. awk prints
-    # "<first-physical-line>:<joined text>" — the lineno kept below is the first
-    # physical line of the logical line, so the message still points somewhere
-    # useful. grep then filters exactly as it did on physical lines (awk, not a
-    # subshell, keeps this bash 3.2-safe).
-    #
-    # The join is a BARE concatenation, with no separator inserted. That is what
-    # the shell itself does: `\` + newline is removed as a PAIR, so
-    # `--json headRef\` + `Oid` is the single token `headRefOid`. Inserting a
-    # space would split that into `headRef` and `Oid` and reject a perfectly
-    # valid field — a false positive on correct code, which is worse for a lint
-    # than the miss it replaces. Whitespace belonging to the source (the space
-    # before the `\`, the indent on the next line) is preserved verbatim, so
-    # normally-formatted continuations still tokenize correctly.
-    #
-    # Preprocessing failures must NOT read as "no matches". grep exiting 1 on a
-    # genuine no-match is normal and stays absorbed by `|| true`; an awk error or
-    # an unreadable file is not, and folding it into the same `|| true` would
-    # silently pass the file unchecked — the exact fail-open this gate exists to
-    # prevent. So awk runs separately and its status IS checked; only grep's is
-    # forgiven.
     joined=$(mktemp -t ghjson-joined-XXXXXX) || {
         echo "⛔ check-gh-json-fields: mktemp failed — cannot preprocess $f" >&2
         exit 1
@@ -141,20 +101,15 @@ for f in "${files[@]}"; do
         [ -n "$hit" ] || continue
         lineno=${hit%%:*}
         text=${hit#*:}
-        # Subcommand = the leading run of bare lowercase words after `gh`.
-        # Stopping at the first non-word token drops flags, quoted args and
-        # `"$pr"`-style expansions without having to enumerate shell syntax.
         sub=$(printf '%s' "$text" \
             | sed -E 's/.*(^|[^A-Za-z0-9_-])gh[[:space:]]+//' \
             | sed -E 's/^([a-z][a-z-]*( [a-z][a-z-]*)*).*/\1/')
-        # Only well-formed subcommand words; anything else is not ours.
         printf '%s' "$sub" | grep -qE '^[a-z][a-z-]*( [a-z][a-z-]*)*$' || continue
         csv=$(printf '%s' "$text" | sed -E 's/.*--json[[:space:]]+//' | sed -E 's/[^A-Za-z0-9_,].*//')
         [ -n "$csv" ] || continue
 
         fields_for "$sub"
         valid="$FIELDS_OUT"
-        # Empty => subcommand does not support --json; not this gate's business.
         [ -n "$valid" ] || continue
 
         for fld in $(printf '%s' "$csv" | tr ',' ' '); do

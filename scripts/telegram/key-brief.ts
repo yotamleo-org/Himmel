@@ -86,7 +86,7 @@ function mirrorSummary(mirrorRoot: string, key: string): string | null {
   return h1?.slice(`# ${key}: `.length).trim() || null;
 }
 
-const knownProject = (mirrorRoot: string, project: string) => project === process.env.JIRA_PROJECT_KEY || existsSync(join(mirrorRoot, project));
+export const knownProject = (mirrorRoot: string, project: string) => project === process.env.JIRA_PROJECT_KEY || existsSync(join(mirrorRoot, project));
 
 export function briefText(text: string, mirrorRoot: string, refWord: string): string {
   return briefTextCounted(text, mirrorRoot, refWord).text;

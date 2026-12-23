@@ -10,7 +10,6 @@ HOOKS_JSON="$PLUGIN_DIR/hooks/hooks.json"
 
 pass=0
 fail=0
-# check <desc> <command...>: PASS when the command succeeds.
 check() {
   local desc="$1"; shift
   if "$@" >/dev/null 2>&1; then
@@ -35,7 +34,7 @@ printf '# no frontmatter\n' > "$tmp/vault/20-Areas/bad.md"
 printf -- '---\ndate: 2026-11-01\ntype: note\ntags: [a]\nai-first: true\n---\n\n## For future agent\n\nbody\n' > "$tmp/vault/20-Areas/good.md"
 printf '# outside\n' > "$tmp/outside.md"
 
-run() { # $1=file; the vault is the fixture vault
+run() {
   printf '{"tool_name":"Write","tool_input":{"file_path":"%s"}}' "$1" \
     | HOME="$tmp/home" OBSIDIAN_VAULT_PATH="$tmp/vault" AI_FIRST_SKIP_CHECKS='' OBSIDIAN_ENV_FILE="$tmp/none.env" bash "$HOOK" 2>/dev/null
 }

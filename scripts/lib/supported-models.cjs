@@ -9,8 +9,12 @@ const REPO_RELATIVE_PATH = 'scripts/models/supported-models.json';
 const DEFAULT_LIST_PATH = path.join(REPO_ROOT, 'scripts', 'models', 'supported-models.json');
 const DEFAULT_ALIASES_PATH = path.join(REPO_ROOT, 'scripts', 'lanes', 'routing-table.json');
 
-const TOP_KEYS = new Set(['version', 'updated', 'family_defaults', 'models']);
-const MODEL_KEYS = new Set(['id', 'family', 'line', 'version', 'status', 'lanes', 'provider_slugs', 'priced']);
+const TOP_KEYS = new Set(['version', 'updated', 'family_defaults', 'models', 'bands', 'lines', 'family_patterns']);
+const MODEL_KEYS = new Set(['id', 'family', 'line', 'version', 'status', 'lanes', 'provider_slugs', 'context_window', 'priced', 'rank']);
+const BAND_KEYS = new Set(['name', 'from', 'efforts']);
+const LINE_KEYS = new Set(['rank', 'provisional', 'why']);
+const LINE_KEY_RE = /^[a-z][a-z0-9]*:[a-z0-9][a-z0-9-]*$/;
+const EFFORTS = new Set(['low', 'medium', 'high', 'xhigh', 'max', 'persistent']);
 const VERSION_RE = /^[0-9]{1,5}(?:\.[0-9]{1,5})?$/;
 const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
@@ -63,11 +67,53 @@ function formatCaseC(given, targetPath, reason) {
 }
 
 function formatCaseA(given, nearestId) {
-  return `supported-models: refused: ${given} is not a supported model. Nearest supported model: ${nearestId}. Launch ${nearestId}, or start the launching shell with SUPPORTED_MODEL_OK=1 to run it anyway.`;
+  return `supported-models: warning: ${given} is not a supported model. Nearest supported model: ${nearestId}.`;
 }
 
 function formatCaseB(given, family, currentIds) {
-  return `supported-models: refused: ${given} is not a supported model (no supported model in family ${family || 'unknown'}). Supported current models: ${currentIds.join(', ')}. Add it to ${REPO_RELATIVE_PATH}, or start the launching shell with SUPPORTED_MODEL_OK=1 to run it anyway.`;
+  return `supported-models: warning: ${given} is not a supported model (no supported model in family ${family || 'unknown'}). Supported current models: ${currentIds.join(', ')}. Add it to ${REPO_RELATIVE_PATH}.`;
+}
+
+const isRank = (v) => Number.isInteger(v) && v >= 0 && v <= 100;
+
+function validBands(bands) {
+  if (!Array.isArray(bands) || bands.length === 0) return false;
+  const names = new Set();
+  let last = -1;
+  for (const band of bands) {
+    if (!isPlainObject(band) || Object.keys(band).some((k) => !BAND_KEYS.has(k))) return false;
+    if (typeof band.name !== 'string' || !band.name || names.has(band.name)) return false;
+    names.add(band.name);
+    if (!isRank(band.from) || band.from <= last) return false;
+    last = band.from;
+    if (!Array.isArray(band.efforts) || band.efforts.length === 0) return false;
+    if (band.efforts.some((e) => !EFFORTS.has(e)) || new Set(band.efforts).size !== band.efforts.length) return false;
+  }
+  return true;
+}
+
+function validLines(lines) {
+  if (!isPlainObject(lines)) return false;
+  return Object.entries(lines).every(([key, line]) =>
+    LINE_KEY_RE.test(key)
+    && isPlainObject(line)
+    && Object.keys(line).every((k) => LINE_KEYS.has(k))
+    && (line.rank === null || isRank(line.rank))
+    && ['provisional', 'why'].every((k) => line[k] === undefined || typeof line[k] === 'string'));
+}
+
+function validPatterns(patterns) {
+  if (!Array.isArray(patterns)) return false;
+  return patterns.every((p) => {
+    if (!isPlainObject(p) || Object.keys(p).some((k) => k !== 're' && k !== 'family')) return false;
+    if (typeof p.re !== 'string' || !p.re || typeof p.family !== 'string' || !p.family) return false;
+    try {
+      new RegExp(p.re);
+    } catch {
+      return false;
+    }
+    return true;
+  });
 }
 
 function validateSchema(data) {
@@ -80,6 +126,9 @@ function validateSchema(data) {
   if (!isPlainObject(data.family_defaults)) return 'is malformed';
   if (!Array.isArray(data.models)) return 'is malformed';
   if (data.models.length === 0) return 'lists no models';
+  if (data.bands !== undefined && !validBands(data.bands)) return 'is malformed';
+  if (data.lines !== undefined && !validLines(data.lines)) return 'is malformed';
+  if (data.family_patterns !== undefined && !validPatterns(data.family_patterns)) return 'is malformed';
 
   const seenIds = new Set();
   const seenSlugs = new Set();
@@ -129,7 +178,9 @@ function validateSchema(data) {
       }
     }
 
+    if (entry.context_window !== undefined && !(Number.isInteger(entry.context_window) && entry.context_window > 0)) return 'is malformed';
     if (entry.priced !== undefined && typeof entry.priced !== 'boolean') return 'is malformed';
+    if (entry.rank !== undefined && !isRank(entry.rank)) return 'is malformed';
 
     modelsById.set(entry.id, entry);
     familiesInModels.add(entry.family);
@@ -193,6 +244,41 @@ function loadAliases(opts) {
     if (typeof v === 'string' && v) aliases[k.toLowerCase()] = v.toLowerCase();
   }
   return { ok: true, aliases };
+}
+
+function readPreferredGpt(env = process.env) {
+  const dir = env.HIMMEL_CONFIG_DIR || path.join(env.HOME || require('node:os').homedir(), '.himmel');
+  try {
+    const v = JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8'))?.models?.gpt;
+    return typeof v === 'string' && v ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+function isCurrentGpt(modelsById, id) {
+  const e = modelsById.get(id);
+  return Boolean(e && e.family === 'gpt' && e.status === 'current');
+}
+
+function preferredGptModel(opts) {
+  const want = readPreferredGpt();
+  if (!want) return null;
+  const loaded = loadSupportedModels(opts);
+  return loaded.ok && isCurrentGpt(loaded.modelsById, want) ? want : null;
+}
+
+let warnedGpt = null;
+function gptFamilyDefault(data, modelsById) {
+  const shipped = data.family_defaults.gpt;
+  const want = readPreferredGpt();
+  if (!want) return shipped;
+  if (isCurrentGpt(modelsById, want)) return want;
+  if (warnedGpt !== want) {
+    warnedGpt = want;
+    process.stderr.write(`supported-models: models.gpt "${want}" in config.json is not a current gpt model; using ${shipped}\n`);
+  }
+  return shipped;
 }
 
 function loadSupportedModels(opts) {
@@ -304,7 +390,7 @@ function findNearestFromLoaded(loaded, norm, lane) {
   }
 
   if (cand.family && Object.prototype.hasOwnProperty.call(data.family_defaults, cand.family)) {
-    const defId = data.family_defaults[cand.family];
+    const defId = cand.family === 'gpt' ? gptFamilyDefault(data, modelsById) : data.family_defaults[cand.family];
     const defEntry = modelsById.get(defId);
     if (defEntry && isAllowedOnLane(defEntry, lane)) {
       return { id: defEntry.id, family: cand.family };
@@ -501,7 +587,7 @@ function runCli(argv) {
     const res = check(opts.model, opts);
     if (!res.ok) {
       process.stderr.write(`${res.message}\n`);
-      process.exit(res.exitCode);
+      process.exit(res.code === 'unsupported' ? 0 : res.exitCode);
     }
     process.exit(0);
   }
@@ -545,6 +631,8 @@ module.exports = {
   REPO_RELATIVE_PATH,
   resolveListPath,
   loadSupportedModels,
+  validateSchema,
+  preferredGptModel,
   check,
   list,
   nearest,

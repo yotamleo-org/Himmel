@@ -64,56 +64,29 @@ set -uo pipefail
 
 TAB="$(printf '\t')"
 
-# --- classification allow-list -------------------------------------------
-# CLOSED allow-list: a failure is auto-fixable ONLY if it matches one of these
-# mechanical classes. Anything else defaults to SUBSTANTIVE (fail-safe).
-#
-# Precedence: a STRONG substantive signal WINS over a mechanical match (a log
-# that carries both a shellcheck finding AND a failing unit test must NOT be
-# auto-fixed — fixing the lint would not fix the test). The strong-signal set is
-# deliberately narrow: it does NOT include bare "fail"/"error"/"Failed", because
-# a pre-commit run prints "shellcheck....Failed" for a PURE lint failure — that
-# must still classify as mechanical. Only unambiguous substance counts.
 _RE_SUBSTANTIVE='assert|traceback|merge conflict|[[:<:]]CONFLICT[[:>:]]|[[:<:]]critical[[:>:]]|logic error|segfault|core dumped|panic:|[[:<:]]CR[[:>:]].*(finding|blocker|comment)|(unit |failing )test|tests? (are )?(failing|red)'
 _RE_LINT='shellcheck|shell-lint|SC[0-9]{4}'
 _RE_ENCODING='byte-order mark|[[:<:]]BOM[[:>:]]|SC1082|CRLF|invalid (utf-?8|encoding)'
 _RE_DIFFRANGE='diff[- ]range|merge-base|two-dot|wrong base|patch context'
 
-# GNU/BSD grep spells word boundaries differently; [[:<:]]/[[:>:]] are BSD-only
-# and \b is the GNU form. Probe once and normalise the patterns so the same
-# classifier behaves identically on macOS (BSD grep) and Linux/Git Bash (GNU).
-# The replacement is written as TWO backslashes (\\b) inside this single-quoted
-# sed program: sed emits a single literal backslash + b → the pattern \bCONFLICT\b,
-# which GNU grep -E reads as a real word boundary. (Verified in-file: two
-# backslashes is correct here; four would emit \\b — a literal backslash that
-# never matches. Don't "fix" this from a shell one-liner — an interactive shell
-# strips a backslash level the file does not, which makes the correct form look
-# broken.) Tests 18/20 pin this on GNU grep.
 if printf 'x' | grep -E '[[:<:]]x' >/dev/null 2>&1; then
-    : # BSD word boundaries supported as written
+    :
 else
     _RE_SUBSTANTIVE="$(printf '%s' "$_RE_SUBSTANTIVE" | sed 's/\[\[:<:\]\]/\\b/g; s/\[\[:>:\]\]/\\b/g')"
     _RE_ENCODING="$(printf '%s' "$_RE_ENCODING" | sed 's/\[\[:<:\]\]/\\b/g; s/\[\[:>:\]\]/\\b/g')"
 fi
 
-# classify_failure CONTENT -> echoes one of: substantive|lint|encoding|diff-range
-#   (substantive is OPERATOR-GATED — never produces a dispatch spec.)
 _classify_failure() {
     local content="$1"
     if printf '%s' "$content" | grep -Eiq -- "$_RE_SUBSTANTIVE"; then
         echo substantive; return
     fi
-    # Encoding signatures (BOM / SC1082 / CRLF) are MORE SPECIFIC than the
-    # generic lint match, and a BOM finding is often surfaced via shell-lint
-    # output (which also matches _RE_LINT) — so probe encoding first to land the
-    # more precise class + fix instruction.
     if printf '%s' "$content" | grep -Eiq -- "$_RE_ENCODING";  then echo encoding;   return; fi
     if printf '%s' "$content" | grep -Eiq -- "$_RE_LINT";      then echo lint;       return; fi
     if printf '%s' "$content" | grep -Eiq -- "$_RE_DIFFRANGE"; then echo "diff-range"; return; fi
     echo substantive
 }
 
-# _fix_instruction CLASS BRANCH -> a scoped, single-writer fix-subagent prompt.
 _fix_instruction() {
     local class="$1" branch="$2"
     case "$class" in
@@ -128,8 +101,6 @@ _fix_instruction() {
     esac
 }
 
-# --- arg parsing ----------------------------------------------------------
-
 die() { printf 'self-heal: %s\n' "$1" >&2; exit 1; }
 
 usage() {
@@ -139,7 +110,6 @@ usage() {
 [ $# -ge 1 ] || { usage >&2; exit 1; }
 SUBCMD="$1"; shift
 
-# strip CR + drop blank lines from a TSV blob (CRLF-safe on Windows)
 _clean_rows() { tr -d '\r' | grep -v '^[[:space:]]*$' || true; }
 
 cmd_classify() {
@@ -159,8 +129,6 @@ cmd_classify() {
     local rows; rows="$(_clean_rows < "$rows_in")"
     [ -n "$rows" ] || die "classify: no rows on input (expected ledger TSV: KEY,BRANCH,PR,STATUS,OUTCOME,LOGFILE)"
 
-    # Validate field count (5 or 6; LOGFILE optional) and status up front so a
-    # mis-assembled ledger fails loudly rather than silently mis-triaging.
     local errors
     errors="$(printf '%s\n' "$rows" | awk -F'\t' '
         NF < 5 { printf "row %d: expected >=5 tab-separated fields, got %d\n", NR, NF; next }
@@ -184,12 +152,10 @@ cmd_classify() {
             continue
         fi
 
-        # Non-done: read the captured log (if any) and classify.
         content=""
         if [ -n "${logfile:-}" ] && [ -f "$logfile" ]; then
             content="$(tr -d '\r' < "$logfile")"
         fi
-        # No detail captured → cannot prove it is mechanical → fail-safe triage.
         if [ -z "$content" ]; then
             out_rows="$out_rows$key$TAB$branch$TAB$pr$TAB$status$TAB$outcome${TAB}operator-gated blocker: no failure detail captured — manual triage"$'\n'
             n_sub=$((n_sub + 1))
@@ -202,7 +168,6 @@ cmd_classify() {
                 out_rows="$out_rows$key$TAB$branch$TAB$pr$TAB$status$TAB$outcome${TAB}operator-gated blocker: substantive failure — no auto-fix"$'\n'
                 n_sub=$((n_sub + 1)) ;;
             *)
-                # Mechanical → HELD (not a report row yet); emit a dispatch spec.
                 local instr; instr="$(_fix_instruction "$class" "$branch")"
                 out_plan="$out_plan$key$TAB$branch$TAB$class$TAB$instr"$'\n'
                 n_mech=$((n_mech + 1)) ;;
@@ -211,9 +176,7 @@ cmd_classify() {
 $rows
 EOF
 
-    # Emit rows.
     if [ -n "$rows_out" ]; then printf '%s' "$out_rows" > "$rows_out"; else printf '%s' "$out_rows"; fi
-    # Emit dispatch plan.
     if [ -n "$plan_out" ]; then
         printf '%s' "$out_plan" > "$plan_out"
     elif [ -n "$out_plan" ]; then
@@ -240,26 +203,18 @@ cmd_reconcile() {
     [ -n "$rows_in" ] || die "reconcile: --rows-in is required"
     [ -f "$plan" ]    || die "reconcile: --plan file not found: $plan"
     [ -f "$rows_in" ] || die "reconcile: --rows-in file not found: $rows_in"
-    # --fixed may legitimately be absent (every fix subagent died) — treat a
-    # missing file as "no results returned" so the silent-death path still fires.
     local fixed_rows=""
     if [ -n "$fixed" ] && [ -f "$fixed" ]; then fixed_rows="$(_clean_rows < "$fixed")"; fi
 
     local final; final="$(_clean_rows < "$rows_in")"
-    # Carry the classify rows through verbatim, then append a reconciled row per
-    # dispatched (held) branch.
     [ -z "$final" ] || final="$final"$'\n'
 
     local plan_rows; plan_rows="$(_clean_rows < "$plan")"
     local pkey pbranch
     local n_green=0 n_stillfail=0 n_noreturn=0
     if [ -n "$plan_rows" ]; then
-        # Fields 3 (class) + 4 (instruction) are not needed at reconcile time —
-        # discard them into the throwaway var.
         while IFS="$TAB" read -r pkey pbranch _; do
             [ -n "$pkey" ] || continue
-            # Look up this branch in the re-collected fix results (exact match on
-            # field 2). First match wins.
             local frow
             frow="$(printf '%s\n' "$fixed_rows" | awk -F'\t' -v b="$pbranch" '$2==b{print; exit}')"
             if [ -z "$frow" ]; then
@@ -283,10 +238,6 @@ $plan_rows
 EOF
     fi
 
-    # Surface orphan fix results: a --fixed branch NOT in the plan is never
-    # consumed above and would otherwise vanish without trace. The plan drives
-    # dispatch, so an orphan means a result was collected for a branch nobody
-    # dispatched — a process anomaly worth a loud line (charter: no silent drops).
     if [ -n "$fixed_rows" ] && [ -n "$plan_rows" ]; then
         local orphans
         orphans="$(awk -F'\t' 'NR==FNR{seen[$2]=1; next} !($2 in seen){printf "  %s\t%s\n",$1,$2}' \

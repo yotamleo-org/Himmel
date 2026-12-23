@@ -105,7 +105,12 @@ if ! keys_out=$(node "$SURFACE" --check-keys 2>&1); then
 fi
 
 list_out=""
-if [ "$files_mode" = 0 ]; then
+deleted_staged=$(git -c core.quotePath=false diff --cached --no-renames --name-only --diff-filter=D) || refuse "cannot inspect staged deletions"
+case $'\n'"$deleted_staged"$'\n' in
+    *$'\nVENDORED.md\n'*|*/$'VENDORED.md\n'*) vendored_deleted=1 ;;
+    *) vendored_deleted=0 ;;
+esac
+if [ "$files_mode" = 0 ] || [ "$vendored_deleted" = 1 ]; then
     list_out=$(node "$SURFACE" --list) || refuse "cannot list the test surface"
 elif [ "${#paths[@]}" -gt 0 ]; then
     list_out=$(node "$SURFACE" --list "${paths[@]}") || refuse "cannot list the test surface"
@@ -224,9 +229,14 @@ seed_cfg=""
 child=""
 # shellcheck disable=SC2317,SC2329 # invoked by the traps below
 cleanup() {
-    if [ -n "$child" ]; then
-        kill "$child" 2>/dev/null
-        wait "$child" 2>/dev/null
+    local jobs_pids
+    jobs_pids=$(jobs -p)
+    if [ -n "$child" ] && [ -z "$jobs_pids" ]; then jobs_pids=$child; fi
+    if [ -n "$jobs_pids" ]; then
+        # shellcheck disable=SC2086 # one pid per line, split on purpose
+        kill $jobs_pids 2>/dev/null
+        # shellcheck disable=SC2086
+        wait $jobs_pids 2>/dev/null
         child=""
     fi
     if [ -n "$seed_cfg" ]; then rm -f -- "$seed_cfg"; fi

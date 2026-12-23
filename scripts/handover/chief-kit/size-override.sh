@@ -162,7 +162,6 @@ EOF
     echo "size-override: $KEY $LABEL ($FILES files) kept whole by $rsrc: $rreason"
     ;;
 pending)
-    # one snapshot of the ledger, so the total and the rows printed always agree under a concurrent append
     rows="" total=0
     [ ! -f "$LEDGER" ] || rows=$(grep '^SIZE-ESCALATE'"$(printf '\t')" "$LEDGER" 2>/dev/null)  # swallow-ok: grep exits 1 when there are no rows
     [ -z "$rows" ] || total=$(printf '%s\n' "$rows" | wc -l | tr -d ' ')

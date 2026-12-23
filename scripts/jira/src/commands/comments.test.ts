@@ -27,8 +27,6 @@ function comment(id: string, created: string, text = 'x'): JiraCommentEntry {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  // clearAllMocks keeps queued mockResolvedValueOnce values, which would leak
-  // one test's unconsumed page into the next
   mockRequest.mockReset();
   vi.spyOn(console, 'log').mockImplementation(() => {});
 });
@@ -70,13 +68,9 @@ describe('formatComments', () => {
   });
 });
 
-// Jira paginates /issue/<key>/comment (startAt/maxResults/total);
-// a single GET silently drops everything past the first page, and `--last N`
-// then slices the tail of that first page instead of the newest N.
 function pageOf(n: number, from: number): JiraCommentEntry[] {
   return Array.from({ length: n }, (_, i) => {
     const seq = from + i;
-    // zero-padded day so the ISO strings sort in `seq` order
     return comment(String(seq), `2026-01-${String(seq).padStart(2, '0')}T00:00:00.000Z`, `body-${seq}`);
   });
 }
@@ -85,11 +79,11 @@ describe('registerComments (comments <key>)', () => {
   it('GETs /issue/<key>/comment starting at offset 0', async () => {
     mockRequest.mockResolvedValue({ comments: [], startAt: 0, maxResults: 50, total: 0 });
     const p = freshProgram();
-    await p.parseAsync(['node', 'jira', 'comments', 'HIMMEL-1']);
+    await p.parseAsync(['node', 'jira', 'comments', 'ACME-1']);
     expect(mockRequest).toHaveBeenCalledTimes(1);
     const [method, path] = mockRequest.mock.calls[0];
     expect(method).toBe('GET');
-    expect(path).toContain('/issue/HIMMEL-1/comment?');
+    expect(path).toContain('/issue/ACME-1/comment?');
     expect(path).toContain('startAt=0');
   });
 
@@ -99,7 +93,7 @@ describe('registerComments (comments <key>)', () => {
       .mockResolvedValueOnce({ comments: pageOf(2, 51), startAt: 50, maxResults: 50, total: 52 });
     const p = freshProgram();
     const logSpy = vi.spyOn(console, 'log');
-    await p.parseAsync(['node', 'jira', 'comments', 'HIMMEL-1']);
+    await p.parseAsync(['node', 'jira', 'comments', 'ACME-1']);
     const out = logSpy.mock.calls.map((c) => c[0]).join('\n');
     expect(out.match(/^author-\d+\t/gm)).toHaveLength(52);
     expect(out).toContain('body-52');
@@ -113,7 +107,7 @@ describe('registerComments (comments <key>)', () => {
       .mockResolvedValueOnce({ comments: pageOf(2, 51), startAt: 50, maxResults: 50, total: 52 });
     const p = freshProgram();
     const logSpy = vi.spyOn(console, 'log');
-    await p.parseAsync(['node', 'jira', 'comments', 'HIMMEL-1', '--last', '2']);
+    await p.parseAsync(['node', 'jira', 'comments', 'ACME-1', '--last', '2']);
     const out = logSpy.mock.calls.map((c) => c[0]).join('\n');
     expect(out.match(/^author-\d+\t/gm)).toEqual(['author-51\t', 'author-52\t']);
     expect(out).not.toContain('body-50');
@@ -125,7 +119,7 @@ describe('registerComments (comments <key>)', () => {
       .mockResolvedValue({ comments: [], startAt: 3, maxResults: 50, total: 999 });
     const p = freshProgram();
     const logSpy = vi.spyOn(console, 'log');
-    await p.parseAsync(['node', 'jira', 'comments', 'HIMMEL-1']);
+    await p.parseAsync(['node', 'jira', 'comments', 'ACME-1']);
     const out = logSpy.mock.calls.map((c) => c[0]).join('\n');
     expect(out.match(/^author-\d+\t/gm)).toHaveLength(3);
     expect(mockRequest).toHaveBeenCalledTimes(2);
@@ -134,7 +128,7 @@ describe('registerComments (comments <key>)', () => {
   it('a single page that already covers total makes exactly one request', async () => {
     mockRequest.mockResolvedValue({ comments: pageOf(3, 1), startAt: 0, maxResults: 50, total: 3 });
     const p = freshProgram();
-    await p.parseAsync(['node', 'jira', 'comments', 'HIMMEL-1']);
+    await p.parseAsync(['node', 'jira', 'comments', 'ACME-1']);
     expect(mockRequest).toHaveBeenCalledTimes(1);
   });
 
@@ -144,7 +138,7 @@ describe('registerComments (comments <key>)', () => {
     });
     const p = freshProgram();
     const logSpy = vi.spyOn(console, 'log');
-    await p.parseAsync(['node', 'jira', 'comments', 'HIMMEL-1', '--last', '1']);
+    await p.parseAsync(['node', 'jira', 'comments', 'ACME-1', '--last', '1']);
     const out = logSpy.mock.calls.map((c) => c[0]).join('\n');
     expect(out).toContain('second');
     expect(out).not.toContain('first');
@@ -156,7 +150,7 @@ describe('registerComments (comments <key>)', () => {
     });
     const p = freshProgram();
     const logSpy = vi.spyOn(console, 'log');
-    await p.parseAsync(['node', 'jira', 'comments', 'HIMMEL-1', '--json']);
+    await p.parseAsync(['node', 'jira', 'comments', 'ACME-1', '--json']);
     expect(logSpy).toHaveBeenCalledTimes(1);
     expect(JSON.parse(String(logSpy.mock.calls[0]![0]))).toEqual([
       { id: '10', created: '2026-01-01T00:00:00.000Z', author: 'author-10', body: 'first' },
@@ -168,7 +162,7 @@ describe('registerComments (comments <key>)', () => {
     mockRequest.mockResolvedValue({ comments: [], total: 0 });
     const p = freshProgram();
     const logSpy = vi.spyOn(console, 'log');
-    await p.parseAsync(['node', 'jira', 'comments', 'HIMMEL-1', '--json']);
+    await p.parseAsync(['node', 'jira', 'comments', 'ACME-1', '--json']);
     expect(JSON.parse(String(logSpy.mock.calls[0]![0]))).toEqual([]);
   });
 
@@ -176,7 +170,7 @@ describe('registerComments (comments <key>)', () => {
     mockRequest.mockResolvedValue({ comments: [comment('10', '2026-01-01T00:00:00.000Z', 'first')] });
     const p = freshProgram();
     const logSpy = vi.spyOn(console, 'log');
-    await p.parseAsync(['node', 'jira', 'comments', 'HIMMEL-1']);
+    await p.parseAsync(['node', 'jira', 'comments', 'ACME-1']);
     expect(logSpy.mock.calls.map((c) => c[0])).toEqual(['author-10\t2026-01-01T00:00:00.000Z\nfirst']);
   });
 });

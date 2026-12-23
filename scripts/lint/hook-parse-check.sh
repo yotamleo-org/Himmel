@@ -56,14 +56,6 @@ FINDINGS=0
 for f in "$@"; do
     [ -f "$f" ] || continue
 
-    # Mirrors shell-lint.sh's _is_shell_file EXACTLY (same two tests, same
-    # order) so the two cannot drift apart: both current callers already
-    # gate on file type before ever reaching this script (shell-lint.sh via _is_shell_file, the write-time
-    # guard via its own scripts/hooks/*.sh scope check), but this is a
-    # standalone tool with two consumers already; the guard belongs HERE so
-    # a future THIRD caller cannot hand it a .ps1/.py/whatever and get a
-    # bogus `bash -n` [parse] finding back. A skipped file prints nothing and
-    # never touches FINDINGS.
     case "$f" in
         *.sh) ;;
         *) case "$(head -n1 "$f" 2>/dev/null)" in
@@ -78,49 +70,13 @@ for f in "$@"; do
         FINDINGS=$((FINDINGS + 1))
     fi
 
-    # The apostrophe is built with sprintf(37+2) rather than written literally,
-    # so this scanner never flags its own source.
-    #
-    # A PROCEDURAL WALK, not a wider regex: an opener that only traverses
-    # `-flag` tokens between the command and the program would let a plain
-    # assignment or operand in between (`awk -v n=1 'BEGIN ...`) break the
-    # chain and skip the whole line — a false NEGATIVE on an entirely
-    # ordinary invocation, and the false-negative direction is the one that
-    # matters here. Widening the
-    # flag group into a greedy `([[:space:]]+[^[:space:]]+)*` looks tempting
-    # but is worse, not better: awk's match() is leftmost-LONGEST, so that
-    # group would swallow the quoted program token itself. So: find the
-    # command, then walk forward token by token — a token with NO apostrophe
-    # (a flag, an assignment, an operand) is traversed; a token that STARTS
-    # with the apostrophe is the program opener; anything else (an
-    # apostrophe stuck mid-token, e.g. a quoted flag value) is a shape this
-    # walk does not model, and it stops rather than guessing.
     qb="$(awk '
         BEGIN { q = sprintf("%c", 39); inprog = 0 }
         {
             line = $0
 
-            # Handle MORE than one awk/sed/perl invocation per physical line:
-            # a `sed ...; awk ...` line must not hide a truncated second
-            # program behind a complete first one. After each closing quote
-            # is resolved, `line` is reset to the remainder of the physical
-            # line and the scan for another invocation continues, rather than
-            # the rule ending.
-            # `length(line) > 0` keeps the loop going while there is text
-            # left to scan; `|| inprog == 1` also enters it when a program
-            # opened but never closed on THIS line (the multi-line-program
-            # carry-over from a previous record) — that pass finds no closer
-            # either and falls through to the explicit `break` below, which
-            # is what leaves inprog == 1 for the next record to continue.
             while (length(line) > 0 || inprog == 1) {
                 if (inprog == 0) {
-                    # A shell comment is inert — but ONLY skip it here, before
-                    # we are inside a program. The motivating incident put its
-                    # stray apostrophe inside an awk COMMENT *inside* the
-                    # program body, where inprog is already 1; that path must
-                    # still be scanned. This also now applies mid-line: a `#`
-                    # comment trailing a real invocation (`awk ... # note`)
-                    # correctly ends the scan for the rest of the line too.
                     trimmed = line
                     sub(/^[[:space:]]*/, "", trimmed)
                     if (substr(trimmed, 1, 1) == "#") break
@@ -128,19 +84,6 @@ for f in "$@"; do
                     if (!match(line, /(^|[^[:alnum:]_-])(awk|sed|perl)([[:space:]]|$)/)) break
                     rest = substr(line, RSTART + RLENGTH)
 
-                    # A backslash line continuation between the command and
-                    # its program (the command name ends a line, the quoted
-                    # program opens on the NEXT one) is an entirely ordinary
-                    # shape, so the walk must not give up the instant it runs
-                    # off the end of the PHYSICAL line without finding the
-                    # opener. A lone
-                    # trailing backslash (nothing else left to traverse) pulls
-                    # in the next physical line via getline and keeps walking
-                    # there instead -- NR/dollar-zero advance with it, so a
-                    # finding still names the right line. Any other reason for
-                    # running out of tokens (the command was the last thing on
-                    # the line, no continuation) still gives up exactly as
-                    # before.
                     found = 0
                     while (1) {
                         if (!match(rest, /^[[:space:]]*[^[:space:]]+/)) break
@@ -164,55 +107,9 @@ for f in "$@"; do
                     if (!found) break
                 }
                 pos = index(line, q)
-                if (pos == 0) break  # no closer on this line; inprog stays 1, next record continues it
+                if (pos == 0) break
                 nxt = substr(line, pos + 1, 1)
                 if (nxt ~ /[A-Za-z0-9_]/) {
-                    # A word character right after the close is necessary but
-                    # not sufficient — that shape is ALSO what ordinary
-                    # shell concatenation looks like (program complete, a
-                    # bareword operand glued onto the same shell word), and
-                    # neither "did a `#` comment open earlier on this line"
-                    # nor "does more than one word remain on the rest of the
-                    # line" is a reliable enough signal for that (see below).
-                    #
-                    # What actually and ONLY distinguishes prose is that in
-                    # English, a mid-word apostrophe is (with vanishingly
-                    # rare exceptions this heuristic does not chase) a
-                    # CONTRACTION — so the fragment glued onto the close is
-                    # the tail of one: cannot-apostrophe-t -> t,
-                    # it-apostrophe-s / user-apostrophe-s -> s,
-                    # we-apostrophe-re -> re, I-apostrophe-ll -> ll,
-                    # I-apostrophe-d -> d, I-apostrophe-ve -> ve,
-                    # I-apostrophe-m -> m. Test that DIRECTLY: extract the whole word
-                    # immediately after the close (the maximal run of word
-                    # characters — a bareword operand like `file` is a much
-                    # longer, unrelated word and does not match) and flag
-                    # only when it is EXACTLY one of those suffixes.
-                    #
-                    # Two other discriminators are unreliable and not used:
-                    #   - "a `#` had opened on this line before the close":
-                    #     both false-negative (a comment with NO space before
-                    #     `#`, e.g. a program body of `}# can not` with no gap
-                    #     before the truncating apostrophe, is not
-                    #     recognized as a comment at all)
-                    #     and false-positive (a `#` that is
-                    #     part of the program body syntax itself, e.g. a sed
-                    #     pattern using `#` mid-regex, is not a comment
-                    #     marker either — text
-                    #     alone cannot tell a real awk/sed/perl comment from
-                    #     a `#` used as ordinary program content, e.g. a sed
-                    #     delimiter, without actually parsing that language).
-                    #   - "more than one word remains after peeling off the
-                    #     first bareword operand": false-positive on ANY
-                    #     valid multi-operand invocation (redirection/chaining
-                    #     after one concatenated operand; a second,
-                    #     space-separated file operand concatenated onto a closed sed
-                    #     program) — ordinary shell puts no upper bound on
-                    #     how many further bareword arguments can legally
-                    #     follow.
-                    # The contraction-suffix test depends on neither a `#`
-                    # nor a word count, so none of those four shapes trip it
-                    # (verified: 19i/19m/19n stay silent, 19o still fires).
                     frag = substr(line, pos + 1)
                     sub(/[^A-Za-z0-9_].*$/, "", frag)
                     if (tolower(frag) ~ /^(t|s|re|ll|d|ve|m)$/) { print NR ": " $0 }

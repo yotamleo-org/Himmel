@@ -2,31 +2,7 @@
 # Tests for scripts/lib/suite-semaphore.sh, the machine-wide suite concurrency
 # budget, through its two chokepoints: scripts/quiet-run.sh
 # (label `suite`) and scripts/ci/run-shell-tests.sh.
-#
-# Pinned:
-#   - a second concurrent suite fails loud: rc 75, naming the holder's pid and
-#     label, and the exact retry shape (SUITE_LOCK_WAIT=60 ...);
-#   - SUITE_LOCK_WAIT=<n> waits for the slot instead;
-#   - a killed runner's stale slot is reclaimed (dead pid, identity mismatch,
-#     TTL expiry);
-#   - re-entrancy is honoured only for a DESCENDANT of the slot owner: a nested
-#     quiet-run under the holder proceeds, a forged HIMMEL_SUITE_SLOT_HELD from
-#     an unrelated process does not;
-#   - HIMMEL_SUITE_SLOTS=N admits N concurrent suites;
-#   - run-shell-tests.sh takes a slot too;
-#   - the default (HIMMEL_SUITE_SLOTS unset) admits 6 concurrent suites;
-#   - a mixed fleet (old 3-slot and new 6-slot processes on one slot dir)
-#     never deadlocks;
-#   - the rc 75 message names SUITE_LOCK_WAIT=<secs> as the way to queue;
-#   - SUITE_LOCK_WAIT with a leading zero (octal-looking) is read as decimal.
-#
-# Every case runs against its own sandbox HIMMEL_SUITE_SEMAPHORE_DIR, with the
-# outer runner's HIMMEL_SUITE_SLOT_HELD removed, so the slot this suite itself
-# runs under is never touched.
-#
-# Usage: bash scripts/lib/test-suite-semaphore.sh
-# Exit codes: 0 -- all cases passed; 1 -- at least one failed
-# Platform guard: POSIX bash 3.2+, ps, coreutils. ASCII only.
+# shellcheck disable=SC2329  # the ranked-entry row helpers are invoked indirectly (rq_until, rq_pass_row)
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -49,19 +25,18 @@ cleanup() {
     rm -rf "$SCRATCH"
 }
 trap cleanup EXIT
+printf '#!/usr/bin/env bash\nexit 0\n' > "$SCRATCH/noop-reaper.sh"
+export HIMMEL_REAP_ORPHAN_SCOPES="$SCRATCH/noop-reaper.sh"
 
 pass() { CASES=$((CASES + 1)); echo "PASS $1"; }
 fail() { CASES=$((CASES + 1)); FAILED=$((FAILED + 1)); echo "FAIL $1"; }
 
-# new_sem -- a fresh sandbox semaphore dir per case.
 N_SEM=0
 new_sem() {
     N_SEM=$((N_SEM + 1))
     SEM="$SCRATCH/sem-$N_SEM"
 }
 
-# qr <sem> [VAR=VAL ...] -- <cmd...>: quiet-run `suite` against sandbox <sem>,
-# stdin from /dev/null (the non-tty, own-process-group path workers use).
 qr() {
     local sem="$1"; shift
     local -a envs=()
@@ -72,16 +47,12 @@ qr() {
         bash "$QUIET_RUN" suite -- "$@" </dev/null
 }
 
-# wait_file <path> -- up to ~10s for <path> to exist.
 wait_file() {
     local i=0
     while [ ! -e "$1" ] && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
     [ -e "$1" ]
 }
 
-# start_holder <sem> <tag> [VAR=VAL ...] -- a backgrounded quiet-run suite that
-# holds a slot until its sleeper is killed. Sets HOLDER (quiet-run pid) and
-# SLEEPER_FILE (holds the sleeper's pid once it is running).
 start_holder() {
     local sem="$1" tag="$2"; shift 2
     SLEEPER_FILE="$SCRATCH/sleeper-$tag.pid"
@@ -90,11 +61,9 @@ start_holder() {
     HOLDER=$!
     BG_PIDS="$BG_PIDS $HOLDER"
     wait_file "$SLEEPER_FILE"
-    # $! names the backgrounded subshell; the slot owner is quiet-run itself.
     QR_PID=$(sed -n 's/^pid=//p' "$sem"/slot-*/owner 2>/dev/null | tail -1)
 }
 
-# stop_holder -- kill the sleeper so the holder exits normally (releasing).
 stop_holder() {
     local sp
     sp=$(cat "$SLEEPER_FILE" 2>/dev/null) || sp=''
@@ -102,7 +71,6 @@ stop_holder() {
     wait "$HOLDER" 2>/dev/null || true
 }
 
-# --- 1: a second concurrent suite fails loud (rc 75) ---
 new_sem
 start_holder "$SEM" one HIMMEL_SUITE_SLOTS=1
 ERR=$(qr "$SEM" HIMMEL_SUITE_SLOTS=1 -- true 2>&1 >/dev/null); RC=$?
@@ -110,13 +78,12 @@ if [ "$RC" = "75" ] \
    && grep -q "pid ${QR_PID:-none}" <<<"$ERR" \
    && grep -q "label suite" <<<"$ERR" \
    && grep -qF "SUITE_LOCK_WAIT=60 bash scripts/quiet-run.sh suite -- true" <<<"$ERR" \
-   && grep -qF "SUITE_LOCK_WAIT=<secs>" <<<"$ERR"; then
+   && grep -qF "do not loop on rc 75" <<<"$ERR"; then
     pass "second concurrent suite -> rc 75 naming holder pid, label and retry shape"
 else
     fail "second concurrent suite -- expected rc 75 + holder pid ${QR_PID:-none} + retry line, got rc=$RC err: $ERR"
 fi
 
-# --- 2: the holder releases its slot on a normal exit ---
 stop_holder
 if [ ! -e "$SEM/slot-1" ]; then
     pass "holder releases its slot on exit"
@@ -129,7 +96,6 @@ else
     fail "a suite after the holder exits did not proceed"
 fi
 
-# --- 3: SUITE_LOCK_WAIT=<n> waits for the slot ---
 new_sem
 start_holder "$SEM" wait HIMMEL_SUITE_SLOTS=1
 ( sleep 1; kill -TERM "$(cat "$SLEEPER_FILE")" 2>/dev/null ) &
@@ -141,7 +107,6 @@ else
 fi
 wait "$HOLDER" 2>/dev/null || true
 
-# --- 4: a KILLED runner's stale slot is reclaimed ---
 new_sem
 start_holder "$SEM" killed HIMMEL_SUITE_SLOTS=1
 kill -KILL "${QR_PID:-none}" 2>/dev/null
@@ -154,7 +119,6 @@ else
     fail "stale slot of a kill -9'd runner -- expected rc 0 + reclaimed note, got rc=$RC err: $ERR"
 fi
 
-# --- 5: a live pid whose identity no longer matches (pid reuse) is reclaimed ---
 new_sem
 mkdir -p "$SEM/slot-1"
 printf 'pid=%s\nidentity=posix:not-this-process\nlabel=suite\nstarted=%s\n' "$$" "$(date +%s)" >"$SEM/slot-1/owner"
@@ -164,7 +128,6 @@ else
     fail "slot whose owner identity mismatches was not reclaimed"
 fi
 
-# --- 6: a slot past HIMMEL_SUITE_SLOT_TTL is reclaimed even if the pid lives ---
 new_sem
 start_holder "$SEM" ttl HIMMEL_SUITE_SLOTS=1
 ERR=$(qr "$SEM" HIMMEL_SUITE_SLOTS=1 HIMMEL_SUITE_SLOT_TTL=1 SUITE_LOCK_WAIT=5 -- true 2>&1 >/dev/null); RC=$?
@@ -175,7 +138,6 @@ else
 fi
 stop_holder
 
-# --- 7: re-entrancy -- a quiet-run nested under the holder proceeds ---
 new_sem
 # shellcheck disable=SC2016  # $0 expands in the inner sh
 OUT=$(qr "$SEM" -- sh -c 'bash "$0" suite -- true' "$QUIET_RUN" 2>&1); RC=$?
@@ -185,7 +147,6 @@ else
     fail "nested quiet-run under the slot holder -- expected rc 0, got rc=$RC: $OUT"
 fi
 
-# --- 8: a FORGED HIMMEL_SUITE_SLOT_HELD (not a descendant) is not honoured ---
 new_sem
 start_holder "$SEM" forged HIMMEL_SUITE_SLOTS=1
 ERR=$(qr "$SEM" HIMMEL_SUITE_SLOTS=1 HIMMEL_SUITE_SLOT_HELD="$SEM/slot-1" -- true 2>&1 >/dev/null); RC=$?
@@ -196,7 +157,6 @@ else
 fi
 stop_holder
 
-# --- 9: HIMMEL_SUITE_SLOTS=2 admits two, refuses the third ---
 new_sem
 start_holder "$SEM" two-a HIMMEL_SUITE_SLOTS=2
 H1=$HOLDER; S1=$SLEEPER_FILE
@@ -218,7 +178,6 @@ HOLDER=$H1; SLEEPER_FILE=$S1
 stop_holder
 wait "$H2" 2>/dev/null || true
 
-# --- 10: run-shell-tests.sh takes a slot too ---
 new_sem
 FIX="$SCRATCH/fixture-root"
 mkdir -p "$FIX"
@@ -234,49 +193,44 @@ else
 fi
 stop_holder
 
-# --- 11: default (HIMMEL_SUITE_SLOTS unset) admits 6, refuses the 7th ---
 new_sem
 DEF_HOLDERS=''; DEF_SLEEPERS=''
-for t in a b c d e f; do
+for t in a b c; do
     start_holder "$SEM" "def-$t"
     DEF_HOLDERS="$DEF_HOLDERS $HOLDER"; DEF_SLEEPERS="$DEF_SLEEPERS $SLEEPER_FILE"
 done
-if [ -e "$SEM/slot-1" ] && [ -e "$SEM/slot-6" ] && [ ! -e "$SEM/slot-7" ]; then
-    pass "default HIMMEL_SUITE_SLOTS admits 6 concurrent suites"
+if [ -e "$SEM/slot-1" ] && [ -e "$SEM/slot-3" ] && [ ! -e "$SEM/slot-4" ]; then
+    pass "default HIMMEL_SUITE_SLOTS admits 3 concurrent suites"
 else
-    fail "default HIMMEL_SUITE_SLOTS did not admit exactly 6 concurrent suites"
+    fail "default HIMMEL_SUITE_SLOTS did not admit exactly 3 concurrent suites"
 fi
 qr "$SEM" -- true >/dev/null 2>&1; RC=$?
 if [ "$RC" = "75" ]; then
-    pass "default HIMMEL_SUITE_SLOTS refuses the 7th (rc 75)"
+    pass "default HIMMEL_SUITE_SLOTS refuses the 4th (rc 75)"
 else
-    fail "default HIMMEL_SUITE_SLOTS 7th suite -- expected rc 75, got rc=$RC"
+    fail "default HIMMEL_SUITE_SLOTS 4th suite -- expected rc 75, got rc=$RC"
 fi
 for sp in $DEF_SLEEPERS; do kill -TERM "$(cat "$sp" 2>/dev/null)" 2>/dev/null; done
 for h in $DEF_HOLDERS; do wait "$h" 2>/dev/null || true; done
 
-# --- 11b: mixed fleet (rollout): an OLD process counts 3 slots, a NEW one 6,
-# against the same slot dir. Old holders fill slot-1..3; a new (default)
-# process takes slot-4; an old process is refused (rc 75, no hang) while 1..4
-# are held, and proceeds the moment an old holder leaves -- no deadlock. ---
 new_sem
 OLD_HOLDERS=''; OLD_SLEEPERS=''
-for t in a b c; do
-    start_holder "$SEM" "old-$t" HIMMEL_SUITE_SLOTS=3
+for t in a b; do
+    start_holder "$SEM" "old-$t" HIMMEL_SUITE_SLOTS=2
     OLD_HOLDERS="$OLD_HOLDERS $HOLDER"; OLD_SLEEPERS="$OLD_SLEEPERS $SLEEPER_FILE"
     [ -n "${OLD1_HOLDER:-}" ] || { OLD1_HOLDER=$HOLDER; OLD1_SLEEPER=$SLEEPER_FILE; }
 done
 start_holder "$SEM" new-a
 NEW_HOLDER=$HOLDER; NEW_SLEEPER=$SLEEPER_FILE
-qr "$SEM" HIMMEL_SUITE_SLOTS=3 -- true >/dev/null 2>&1; RC_OLD=$?
-if [ -e "$SEM/slot-4" ] && [ "$RC_OLD" = "75" ]; then
-    pass "mixed fleet: new process takes slot-4, an old 3-slot process is refused (rc 75, no hang)"
+qr "$SEM" HIMMEL_SUITE_SLOTS=2 -- true >/dev/null 2>&1; RC_OLD=$?
+if [ -e "$SEM/slot-3" ] && [ "$RC_OLD" = "75" ]; then
+    pass "mixed fleet: new process takes slot-3, an old 2-slot process is refused (rc 75, no hang)"
 else
-    fail "mixed fleet -- expected slot-4 held and old rc 75, got slot-4=$([ -e "$SEM/slot-4" ] && echo present || echo absent) rc=$RC_OLD"
+    fail "mixed fleet -- expected slot-3 held and old rc 75, got slot-3=$([ -e "$SEM/slot-3" ] && echo present || echo absent) rc=$RC_OLD"
 fi
 kill -TERM "$(cat "$OLD1_SLEEPER")" 2>/dev/null
 wait "$OLD1_HOLDER" 2>/dev/null || true
-qr "$SEM" HIMMEL_SUITE_SLOTS=3 -- true >/dev/null 2>&1; RC_OLD=$?
+qr "$SEM" HIMMEL_SUITE_SLOTS=2 -- true >/dev/null 2>&1; RC_OLD=$?
 if [ "$RC_OLD" = "0" ]; then
     pass "mixed fleet: an old process proceeds once an old holder releases (no deadlock)"
 else
@@ -285,12 +239,6 @@ fi
 for sp in $OLD_SLEEPERS $NEW_SLEEPER; do kill -TERM "$(cat "$sp" 2>/dev/null)" 2>/dev/null; done
 for h in $OLD_HOLDERS $NEW_HOLDER; do wait "$h" 2>/dev/null || true; done
 
-# --- 12: SUITE_LOCK_WAIT with a leading zero is read as decimal, not octal.
-# A bad base-8 arithmetic expansion aborts suite_sem_acquire before it ever
-# tries the slot, and the caller reads that abort as success -- the busy
-# budget is silently BYPASSED instead of waited out. Pin on wall-clock: a
-# correct wait blocks until the holder releases (>= 1s); the bypass returns
-# almost instantly. ---
 new_sem
 start_holder "$SEM" octal HIMMEL_SUITE_SLOTS=1
 ( sleep 1; kill -TERM "$(cat "$SLEEPER_FILE")" 2>/dev/null ) &
@@ -305,9 +253,6 @@ else
 fi
 wait "$HOLDER" 2>/dev/null || true
 
-# --- 13: run-shell-tests.sh releases its slot on a successful run (the EXIT
-# trap's `suite_sem_release` call) -- a leaked slot here would starve every
-# later suite on the machine, not just this tree's own re-runs. ---
 new_sem
 env -u HIMMEL_SUITE_SLOT_HELD -u HIMMEL_SUITE_LOCK_HELD -u SUITE_LOCK_WAIT \
     HIMMEL_SUITE_SEMAPHORE_DIR="$SEM" HIMMEL_SUITE_SLOTS=1 TMPDIR="$SCRATCH" HIMMEL_RUNTIME_PREFLIGHT=0 \
@@ -318,13 +263,6 @@ else
     fail "run-shell-tests.sh slot release -- expected rc 0 + no slot-1, got rc=$RC slot-1=$([ -e "$SEM/slot-1" ] && echo present || echo absent): $(tail -5 "$SCRATCH/runner-ok.out")"
 fi
 
-# --- 14: _suite_sem_try's owner-file write is unchecked -- if the printf/mv
-# pipeline that records the owner fails (permission denied, disk full), the
-# mkdir'd slot dir is left behind with no owner file, yet the function still
-# returns 0 and exports HIMMEL_SUITE_SLOT_HELD as if the slot were legitimately
-# claimed. Force the write to fail with umask 0777 on the mkdir'd slot dir
-# (mkdir needs write+exec on the PARENT, not the new dir itself, so mkdir still
-# succeeds; writing inside a 000-mode dir then fails). ---
 new_sem
 mkdir -p "$SEM"
 (
@@ -344,9 +282,6 @@ else
     pass "_suite_sem_try reports failure and cleans up the slot when the owner-file write fails"
 fi
 
-# --- 15: HIMMEL_SUITE_SLOTS=00 (all-zero, not the single digit "0" the uint
-# helper already special-cases) must fall back to the default budget, not
-# silently provide a 0-slot pool that reports "busy" on the very first try. ---
 new_sem
 OUT=$(HIMMEL_SUITE_SEMAPHORE_DIR="$SEM" HIMMEL_SUITE_SLOTS=00 bash "$QUIET_RUN" suite -- true 2>&1 </dev/null); RC=$?
 if [ "$RC" = "0" ]; then
@@ -355,16 +290,6 @@ else
     fail "HIMMEL_SUITE_SLOTS=00 -- expected rc 0 (default budget), got rc=$RC: $OUT"
 fi
 
-# --- 16: a dead holder with an EMPTY identity (its ps probe
-# failed at acquire time) is reclaimed promptly -- WITHOUT waiting for
-# HIMMEL_SUITE_SLOT_TTL. Before proc_tree_liveness_matches, an empty SO_ID
-# made proc_tree_process_identity_matches answer "unavailable" (2) even for a
-# confirmed-dead pid, so a dead-but-unidentified holder was reclaimable ONLY
-# by the TTL (default 14400s) -- see suite-semaphore.sh:134-140. Craft the
-# owner file directly with a pid this test process can confirm gone and a
-# blank identity= field, and pin on wall-clock: a correct fix reclaims fast
-# (well under the default TTL); the pre-fix bug would refuse until the TTL
-# elapsed, which this test does not wait around for. ---
 new_sem
 mkdir -p "$SEM/slot-1"
 DEAD_PID=$(sh -c 'echo $$')
@@ -378,26 +303,9 @@ else
     fail "dead holder with empty identity -- expected rc 0 + reclaimed note within seconds, got rc=$RC after ${ELAPSED}s: $ERR"
 fi
 
-# --- 17: while a LIVE holder's identity is empty (fault-injected
-# ps), its own child (a nested quiet-run) is NOT refused -- re-entrancy must
-# survive the same empty-identity condition that case 16 reclaims once the
-# holder is dead. This is NOT the same as case 7: case 7's holder has a
-# normal, non-empty identity, so it never exercises _suite_sem_held_ok's
-# fallback at suite-semaphore.sh:197-200. Like case 7 (and unlike
-# case 16), this must be ONE synchronous qr call whose payload runs the nested
-# quiet-run itself -- a separately started background holder plus a second,
-# sibling qr call are NOT ancestor/descendant, so _suite_sem_is_ancestor would
-# correctly refuse them regardless of identity. A PATH-shimmed `ps` that
-# always fails is fed to that one call, so ITS OWN owner file -- the one the
-# nested child's _suite_sem_held_ok reads back -- is written with a blank
-# identity=; the payload snapshots that file before recursing so the setup
-# itself is verified, not assumed. ---
 new_sem
 FAKE_PS_DIR="$SCRATCH/fake-ps-bin"
 mkdir -p "$FAKE_PS_DIR"
-# Fail ONLY the identity probe (lstart). macOS has no /proc, so the ancestor
-# walk (_suite_sem_ppid) also reads `ps`; failing every call would break
-# re-entrancy itself, not just the empty-identity condition under test.
 printf '#!/bin/sh\ncase "$*" in *lstart*) exit 1 ;; esac\nexec %s "$@"\n' "$(command -v ps)" >"$FAKE_PS_DIR/ps"
 chmod +x "$FAKE_PS_DIR/ps"
 SNAP="$SCRATCH/owner17.snapshot"
@@ -407,37 +315,22 @@ OUT=$(qr "$SEM" HIMMEL_SUITE_SLOTS=1 "PATH=$FAKE_PS_DIR:$PATH" -- \
     "$QUIET_RUN" "$SEM" "$SNAP" 2>&1); RC=$?
 OWNER_ID=$(sed -n 's/^identity=//p' "$SNAP" 2>/dev/null)
 if [ ! -s "$SNAP" ]; then
-    fail "HIMMEL-3778 fault-injection setup: owner snapshot $SNAP was not captured (cp failed) -- cannot verify the ps shim fired, an empty OWNER_ID here would be a false pass"
+    fail "fault-injection setup: owner snapshot $SNAP was not captured (cp failed) -- cannot verify the ps shim fired, an empty OWNER_ID here would be a false pass"
 elif [ -n "$OWNER_ID" ]; then
-    fail "HIMMEL-3778 fault-injection setup: holder's owner identity is [$OWNER_ID], expected empty -- the ps shim was not exercised, skip is not a pass"
+    fail "fault-injection setup: holder's owner identity is [$OWNER_ID], expected empty -- the ps shim was not exercised, skip is not a pass"
 elif [ "$RC" = "0" ]; then
     pass "nested quiet-run under an empty-identity live holder proceeds (re-entrant)"
 else
     fail "nested quiet-run under an empty-identity live holder -- expected rc 0, got rc=$RC: $OUT"
 fi
 
-# --- 18: the scan-root lock (run-shell-tests.sh)
-# and this machine-wide semaphore are independent locks with INDEPENDENT TTL
-# clocks -- the scan lock is a pure duplicate-sweep
-# refusal and this semaphore is the one LIVENESS owner (dead/live judgment
-# via proc_tree_liveness_matches), but it did NOT unify their two TTL
-# backstops into one clock. Each still defaults to 14400s and each is still
-# independently overridable (this semaphore via HIMMEL_SUITE_SLOT_TTL, the
-# scan lock via SUITE_LOCK_TTL) -- a holder that is confirmed-dead is freed by
-# liveness on both paths well before either TTL matters, but a merely
-# UNPROBEABLE holder (rc 2, e.g. a permission-refused kill -0) still falls
-# through to its OWN lock's TTL, and the two are not the same number unless
-# an operator sets them to match. This is a documentation row, not a RED
-# case: nothing here exercises a bug, it pins that the overlap survives on
-# purpose so a future PR does not unify the clocks by accident. ---
 if grep -q 'SUITE_LOCK_TTL' "$REPO_ROOT/scripts/ci/run-shell-tests.sh" \
     && grep -q 'HIMMEL_SUITE_SLOT_TTL' "$REPO_ROOT/scripts/lib/suite-semaphore.sh"; then
-    pass "TTL-overlap documented: scan lock (SUITE_LOCK_TTL) and semaphore (HIMMEL_SUITE_SLOT_TTL) remain two independent, independently-overridable 14400s-default clocks, not unified by HIMMEL-1838"
+    pass "TTL-overlap documented: scan lock (SUITE_LOCK_TTL) and semaphore (HIMMEL_SUITE_SLOT_TTL) remain two independent, independently-overridable 14400s-default clocks, not unified by ACME-1838"
 else
     fail "TTL-overlap documentation row: expected both SUITE_LOCK_TTL (scan lock) and HIMMEL_SUITE_SLOT_TTL (semaphore) to still exist as distinct env knobs"
 fi
 
-# --- 19: holder detail is optional, single-line, bounded, and read back. ---
 new_sem
 mkdir -p "$SEM"
 (
@@ -485,7 +378,6 @@ else
     fail "holder detail -- expected 200 characters, got ${#BOUNDED_DETAIL}"
 fi
 
-# --- 20: busy reports mark and log the same live holder once past the cap. ---
 . "$REPO_ROOT/scripts/lib/suite-semaphore.sh"
 new_sem
 mkdir -p "$SEM/slot-1"
@@ -520,7 +412,6 @@ else
     fail "past-cap dedupe incorrectly suppressed a different holder start (rc=$RC)"
 fi
 
-# A delayed real grep exposes concurrent check-before-append races.
 new_sem
 mkdir -p "$SEM/slot-1"
 printf 'pid=%s\nidentity=%s\nlabel=suite\nstarted=%s\n' \
@@ -551,7 +442,6 @@ else
     fail "concurrent busy reporters duplicated the holder row or leaked their logging guard"
 fi
 
-# --- 21: below-cap and invalid-cap controls never report a long-held slot. ---
 for CAP_VALUE in 1200 '' 0 00 bad -1; do
     new_sem
     mkdir -p "$SEM/slot-1"
@@ -565,7 +455,6 @@ for CAP_VALUE in 1200 '' 0 00 bad -1; do
     fi
 done
 
-# --- 22: an unwritable long-held log is best-effort, including under -e/-u. ---
 new_sem
 mkdir -p "$SEM/slot-1" "$SEM/long-held.log"
 printf 'pid=%s\nidentity=%s\nlabel=suite\nstarted=%s\n' \
@@ -607,6 +496,1457 @@ if [ "$SEAM_DIR" = "$SCRATCH/seam" ]; then
     pass "HIMMEL_SUITE_SEMAPHORE_DIR still picks the semaphore dir"
 else
     fail "HIMMEL_SUITE_SEMAPHORE_DIR ignored, got [$SEAM_DIR]"
+fi
+
+
+SQ_LIB="$REPO_ROOT/scripts/lib/suite-semaphore.sh"
+SQ_DRV="$SCRATCH/ranked-waiter.sh"
+cat >"$SQ_DRV" <<'EOS'
+#!/usr/bin/env bash
+# usage: ranked-waiter.sh <name> <rank> <log> <rowdir>
+# env: SQ_LIB, SQ_POINTS, SQ_MUTANT (colon list of files sourced after the lib),
+#      SQ_INSIDE (dir), SQ_CHILD (1: also run a re-entrant child call)
+set -u
+name="$1" rank="$2" log="$3" rowdir="$4"
+unset HIMMEL_SUITE_SLOT_HELD
+export HIMMEL_TEST_FIXTURE=1 HIMMEL_SUITE_SEM_BARRIER="$rowdir" HIMMEL_SUITE_SEM_BARRIER_POINTS="${SQ_POINTS:-}"
+export SQ_ROWDIR="$rowdir"
+# shellcheck disable=SC1090
+. "$SQ_LIB"
+if [ -n "${SQ_MUTANT:-}" ]; then
+    oldifs=$IFS; IFS=:
+    for m in $SQ_MUTANT; do
+        # shellcheck disable=SC1090
+        . "$m"
+    done
+    IFS=$oldifs
+fi
+s=$(date +%s)
+printf '%s %s invoked start=%s\n' "$name" "$$" "$s" >>"$log"
+suite_sem_acquire_ranked fast-local "hint $name" "$rank"; rc=$?
+e=$(date +%s)
+if [ "$rc" -ne 0 ]; then
+    printf '%s %s rc=%s grant=%s waited=%s deadline=%s end=%s\n' \
+        "$name" "$$" "$rc" "$SUITE_SEM_GRANT" "$SUITE_SEM_WAITED" "$SUITE_SEM_DEADLINE" "$e" >>"$log"
+    exit 0
+fi
+printf '%s %s acquired grant=%s waited=%s deadline=%s end=%s at=%s\n' \
+    "$name" "$$" "$SUITE_SEM_GRANT" "$SUITE_SEM_WAITED" "$SUITE_SEM_DEADLINE" "$e" "$SUITE_SEM_ACQUIRED_AT" >>"$log"
+if [ -n "${SQ_INSIDE:-}" ]; then
+    : >"$SQ_INSIDE/$$"
+    printf '%s %s inside=%s\n' "$name" "$$" "$(find "$SQ_INSIDE" -type f | wc -l | tr -d ' ')" >>"$log"
+fi
+if [ "${SQ_CHILD:-}" = 1 ]; then
+    # shellcheck disable=SC2016  # expands in the child shell
+    bash -c '. "$1"; suite_sem_acquire_ranked fast-local hint 5; printf "child rc=%s grant=%s\n" "$?" "$SUITE_SEM_GRANT"' _ "$SQ_LIB" >>"$log" 2>&1
+fi
+i=0
+while [ ! -e "$rowdir/release.$name" ] && [ "$i" -lt 1500 ]; do sleep 0.1; i=$((i + 1)); done
+[ -z "${SQ_INSIDE:-}" ] || rm -f "$SQ_INSIDE/$$"
+suite_sem_release
+exit 0
+EOS
+
+MUT_DIR="$SCRATCH/mutants"
+mkdir -p "$MUT_DIR"
+MUT_COUNT="$MUT_DIR/count.sh"
+cat >"$MUT_COUNT" <<'EOS'
+eval "$(declare -f _suite_sem_try_all | sed '1s/_suite_sem_try_all/_suite_sem_try_all_orig/')"
+_suite_sem_try_all() { printf 'x\n' >>"$SQ_ROWDIR/tries.$$"; _suite_sem_try_all_orig "$@"; }
+EOS
+MUT_DECIDE0="$MUT_DIR/decide0.sh"
+printf '_suite_sem_rank_decide() { return 0; }\n' >"$MUT_DECIDE0"
+MUT_EARLY="$MUT_DIR/early-commit.sh"
+cat >"$MUT_EARLY" <<'EOS'
+eval "$(declare -f _suite_sem_barrier | sed '1s/_suite_sem_barrier/_suite_sem_barrier_orig/')"
+_suite_sem_barrier() {
+    if [ "$1" = granted ] && [ -n "$_SQ_OLDEST" ] && [ "$_SQ_NAME" != "$_SQ_OLDEST" ]; then
+        printf '%s %s\n' "$((_SQ_COUNT + 1))" "$_SQ_OLDEST" >"$_SQ_QUEUE/streak"
+    fi
+    _suite_sem_barrier_orig "$@"
+}
+EOS
+MUT_NOCHECK="$MUT_DIR/nocheck.sh"
+cat >"$MUT_NOCHECK" <<'EOS'
+_suite_sem_note_grant() {
+    local cnt
+    if [ "$_SQ_NAME" = "$_SQ_OLDEST" ] || [ -z "$_SQ_OLDEST" ]; then cnt='0 -'; else cnt="$((_SQ_COUNT + 1)) $_SQ_OLDEST"; fi
+    printf '%s\n' "$cnt" >"$_SQ_QUEUE/streak"
+    rm -f "$_SQ_OWN"
+    _suite_sem_finish ranked 0
+}
+EOS
+MUT_PLAINMV="$MUT_DIR/plain-mv.sh"
+cat >"$MUT_PLAINMV" <<'EOS'
+_suite_sem_note_grant() {
+    printf '0 -\n' >"$_SQ_QUEUE/.s.$$"
+    mv -f "$_SQ_QUEUE/.s.$$" "$_SQ_QUEUE/streak"
+    rm -f "$_SQ_OWN"
+    _suite_sem_finish uncontended 0
+}
+EOS
+MUT_RESTART="$MUT_DIR/restart-budget.sh"
+cat >"$MUT_RESTART" <<'EOS'
+_suite_sem_queue_fallback() {
+    local rc
+    [ -z "$_SQ_OWN" ] || rm -f "$_SQ_OWN" 2>/dev/null
+    printf 'suite-semaphore: queue unavailable (%s); waiting unranked\n' "$1" >&2
+    if _suite_sem_acquire_until "$_SQ_LABEL" "$_SQ_HINT" "$(( $(date +%s) + ${SUITE_LOCK_WAIT:-0} ))"; then rc=0; else rc=$?; fi
+    _suite_sem_finish fallback "$rc"
+}
+EOS
+MUT_REAPDEL="$MUT_DIR/reap-delete.sh"
+cat >"$MUT_REAPDEL" <<'EOS'
+_suite_sem_reap() { rm -f "$_SQ_QUEUE/$1"; return 0; }
+EOS
+
+skip() { echo "SKIP $1"; }
+SQ_ROOT=0
+[ "$(id -u)" = 0 ] && SQ_ROOT=1
+
+RQN=0; RB=''; SEM=''; LOG=''; QD=''; RQ_BAD=0; RQ_ROW=''; RQ_NAMES=''; RQ_KILLED=''; RQ_MUT=''; RQ_INSIDE=''
+rq_new() {
+    RQN=$((RQN + 1))
+    RQ_ROW="$1"; RQ_BAD=0; RQ_NAMES=''; RQ_KILLED=''; RQ_MUT=''; RQ_INSIDE=''
+    RB="$SCRATCH/rq-$RQN"; SEM="$RB/sem"; LOG="$RB/order.log"; QD="$SEM/queue"
+    mkdir -p "$RB" "$SEM"
+    : >"$LOG"
+}
+rq_start() {
+    local name="$1" rank="$2"; shift 2
+    env -u HIMMEL_SUITE_SLOT_HELD -u SUITE_LOCK_WAIT -u HIMMEL_SUITE_SLOT_TTL \
+        HIMMEL_SUITE_SEMAPHORE_DIR="$SEM" HIMMEL_SUITE_SLOTS=1 HIMMEL_SUITE_SLOT_POLL=1 SUITE_LOCK_WAIT=120 \
+        SQ_LIB="$SQ_LIB" SQ_MUTANT="$RQ_MUT" SQ_INSIDE="${RQ_INSIDE:-}" "$@" \
+        bash "$SQ_DRV" "$name" "$rank" "$LOG" "$RB" >"$RB/$name.out" 2>"$RB/$name.err" </dev/null &
+    printf '%s' "$!" >"$RB/$name.pid"
+    BG_PIDS="$BG_PIDS $!"
+    RQ_NAMES="$RQ_NAMES $name"
+}
+rq_pid() { cat "$RB/$1.pid"; }
+rq_until() {
+    local i=0
+    [ "$RQ_BAD" -eq 0 ] || return 1
+    while [ "$i" -lt 300 ]; do
+        "$@" && return 0
+        sleep 0.1
+        i=$((i + 1))
+    done
+    RQ_BAD=1
+    printf '  timeout [%s] waiting: %s\n' "$RQ_ROW" "$*"
+    return 1
+}
+rq_check() {
+    local d="$1"; shift
+    "$@" && return 0
+    RQ_BAD=1
+    printf '  not ok [%s]: %s\n' "$RQ_ROW" "$d"
+    return 1
+}
+rq_eq() {
+    [ "$2" = "$3" ] && return 0
+    RQ_BAD=1
+    printf '  not ok [%s]: %s: got [%s] want [%s]\n' "$RQ_ROW" "$1" "$2" "$3"
+    return 1
+}
+rq_has_log() { grep -Eq "$1" "$LOG"; }
+rq_has_file() { [ -e "$1" ]; }
+rq_no_file() { [ ! -e "$1" ] && [ ! -L "$1" ]; }
+rq_acquired() { grep -Eq "^$1 [0-9]+ acquired" "$LOG"; }
+rq_returned() { grep -Eq "^$1 [0-9]+ (acquired|rc=)" "$LOG"; }
+rq_visit() { [ -e "$RB/$(rq_pid "$1").$2.$3" ]; }
+rq_wait_visit() { rq_until rq_visit "$1" "$2" "$3"; }
+rq_go() { [ "$RQ_BAD" -eq 0 ] || return 0; : >"$RB/$(rq_pid "$1").$2.$3.go"; }
+rq_open() { printf '%s\n' "$3" >"$RB/$(rq_pid "$1").$2.open"; }
+rq_release() { : >"$RB/release.$1"; }
+rq_kill() { kill -KILL "$(rq_pid "$1")" 2>/dev/null; wait "$(rq_pid "$1")" 2>/dev/null; RQ_KILLED="$RQ_KILLED $1"; }
+rq_order() { sed -n 's/^\([A-Za-z0-9]*\) [0-9]* acquired.*/\1/p' "$LOG" | tr '\n' ' ' | sed 's/ $//'; }
+rq_line() { grep -E "^$1 [0-9]+ (acquired|rc=)" "$LOG" | tail -1; }
+rq_field() { rq_line "$1" | tr ' ' '\n' | sed -n "s/^$2=//p" | tail -1; }
+rq_start_field() { grep -E "^$1 [0-9]+ invoked" "$LOG" | tail -1 | sed -n 's/.*start=//p'; }
+rq_errcount() { grep -c -- "$2" "$RB/$1.err" 2>/dev/null || true; }
+rq_streak() { cat "$QD/streak" 2>/dev/null; }
+rq_ticket_names() { find "$QD" -maxdepth 1 -name 't.*' 2>/dev/null | sed 's|.*/||' | LC_ALL=C sort; }
+rq_ticket_of() { rq_ticket_names | grep -E -- "-$(rq_pid "$1")-" | head -1; }
+rq_mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null; }
+rq_ident() {
+    # shellcheck disable=SC2016  # expands in the child shell
+    bash -c '. "$1/scripts/lib/proc-tree.sh"; proc_tree_process_identity "$2"' _ "$REPO_ROOT" "$1"
+}
+rq_sleeper() {
+    sleep 120 &
+    RQ_SLEEPER=$!
+    BG_PIDS="$BG_PIDS $RQ_SLEEPER"
+}
+rq_slot_owner() { sed -n 's/^pid=//p' "$SEM/slot-1/owner" 2>/dev/null; }
+rq_slot_free() { [ ! -e "$SEM/slot-1" ]; }
+rq_count_acquired() { grep -Ec ' acquired ' "$LOG" || true; }
+rq_nth_acquired() { grep -E ' acquired ' "$LOG" | sed -n "${1}p" | cut -d' ' -f1; }
+rq_have_n_acquired() { [ "$(rq_count_acquired)" -ge "$1" ]; }
+rq_drain() {
+    local i=1 who
+    while [ "$i" -le "$1" ]; do
+        rq_until rq_have_n_acquired "$i" || return 1
+        who=$(rq_nth_acquired "$i")
+        rq_release "$who"
+        i=$((i + 1))
+    done
+}
+rq_end() {
+    local n pid i k
+    for n in $RQ_NAMES; do rq_release "$n"; done
+    for n in $RQ_NAMES; do
+        case " $RQ_KILLED " in *" $n "*) continue ;; esac
+        pid=$(rq_pid "$n")
+        i=0
+        while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 300 ]; do sleep 0.1; i=$((i + 1)); done
+        if kill -0 "$pid" 2>/dev/null; then
+            kill -KILL "$pid" 2>/dev/null
+            RQ_BAD=1
+            printf '  not ok [%s]: %s did not exit\n' "$RQ_ROW" "$n"
+        fi
+        wait "$pid" 2>/dev/null || true
+    done
+    for k in "$RB"/*.err; do
+        [ -e "$k" ] || continue
+        if grep -q 'barrier timeout' "$k"; then
+            RQ_BAD=1
+            printf '  not ok [%s]: barrier timeout in %s\n' "$RQ_ROW" "${k##*/}"
+        fi
+    done
+    [ -z "${RQ_SLEEPER:-}" ] || kill -KILL "$RQ_SLEEPER" 2>/dev/null
+    chmod -R u+rwx "$RB" 2>/dev/null || true
+    [ "$RQ_BAD" -eq 0 ]
+}
+rq_pass_row() {
+    local label="$1" fn="$2"
+    RQ_EXTRA_MUT=''
+    if [ -n "${SQ_ONLY:-}" ] && ! [[ $label =~ $SQ_ONLY ]]; then return 0; fi
+    if "$fn"; then pass "$label"; else fail "$label"; fi
+}
+rq_control() {
+    if [ -n "${SQ_ONLY:-}" ] && ! [[ "$1 control" =~ $SQ_ONLY ]]; then return 0; fi
+    RQ_EXTRA_MUT="$4"
+    if "$3" >/dev/null 2>&1; then
+        fail "CONTROL $1 $2 did not fail"
+    else
+        pass "CONTROL $1 $2 failed as expected"
+    fi
+    RQ_EXTRA_MUT=''
+}
+RQ_EXTRA_MUT=''
+rq_mut() {
+    local m="$1"
+    [ -z "$RQ_EXTRA_MUT" ] || m="${m:+$m:}$RQ_EXTRA_MUT"
+    RQ_MUT="$m"
+}
+rq_hold() {
+    rq_start H 0
+    rq_until rq_acquired H
+}
+rq_enq() {
+    local name="$1" rank="$2" points="$3"; shift 3
+    rq_start "$name" "$rank" "SQ_POINTS=enqueued${points:+,$points}" "$@"
+    rq_wait_visit "$name" enqueued 1
+    rq_go "$name" enqueued 1
+    rq_open "$name" enqueued 1
+    rq_until rq_ticket_exists "$name"
+}
+rq_ticket_exists() { [ -n "$(rq_ticket_of "$1")" ]; }
+
+rq_not() { ! "$@"; }
+rq_no_tickets() { [ -z "$(rq_ticket_names)" ]; }
+rq_grep_err() { grep -q -- "$2" "$RB/$1.err"; }
+rq_not_inside() { ! grep -Eq 'inside=([2-9]|[1-9][0-9])' "$LOG"; }
+sq_order_of() { bash -c '. "$1"; suite_sem_queue_order "$2"' _ "$SQ_LIB" "$1" 2>"$RB/qo.err" | tr '\n' ' '; }
+sq_tree_sum() { (find "$1" | LC_ALL=C sort; find "$1" -type f -exec cat {} +) 2>/dev/null | cksum; }
+
+sq1() {
+    rq_new SQ1; rq_mut ''
+    rq_hold
+    rq_enq L 9 ''
+    rq_enq A 0 ''
+    rq_release H
+    rq_until rq_acquired A
+    rq_release A
+    rq_until rq_acquired L
+    rq_eq 'order' "$(rq_order)" 'H A L'
+    rq_eq 'A grant' "$(rq_field A grant)" ranked
+    rq_eq 'L grant' "$(rq_field L grant)" ranked
+    rq_end
+}
+
+sq2a() {
+    rq_new SQ2a; rq_mut ''
+    local q="$RB/q" q2="$RB/q2" t0="t.0.0000000002.n2" t9="t.9.0000000001.n1" ident before after
+    mkdir -p "$q" "$q2"
+    rq_sleeper
+    ident=$(rq_ident "$RQ_SLEEPER")
+    printf 'pid=%s\nidentity=%s\n' "$RQ_SLEEPER" "$ident" >"$q/$t9"
+    printf 'pid=%s\nidentity=%s\n' "$RQ_SLEEPER" "$ident" >"$q/$t0"
+    before=$(sq_tree_sum "$q")
+    printf '3 %s\n' "$t9" >"$q/streak"
+    rq_eq 'count 3 keeps rank order' "$(sq_order_of "$q")" "$t0 $t9 "
+    printf '4 %s\n' "$t9" >"$q/streak"
+    rq_eq 'count 4 puts the oldest first' "$(sq_order_of "$q")" "$t9 $t0 "
+    printf '4 t.9.0000000001.other\n' >"$q/streak"
+    rq_eq 'a stale oldest name is ignored' "$(sq_order_of "$q")" "$t0 $t9 "
+    printf 'x\n' >"$q/streak"
+    rq_eq 'malformed streak reads as 0' "$(sq_order_of "$q")" "$t0 $t9 "
+    rm -f "$q/streak"
+    mkdir "$q/streak"
+    rq_eq 'directory streak reads as 0' "$(sq_order_of "$q")" "$t0 $t9 "
+    rq_check 'no stderr' test ! -s "$RB/qo.err"
+    rmdir "$q/streak"
+    after=$(sq_tree_sum "$q")
+    rq_eq 'the function writes nothing' "$after" "$before"
+    printf 'pid=%s\nidentity=%s\n' "$RQ_SLEEPER" "$ident" >"$q2/t.5.0000000004.b"
+    printf 'pid=%s\nidentity=%s\n' "$RQ_SLEEPER" "$ident" >"$q2/t.5.0000000003.a"
+    rq_eq 'equal ranks list in seq order' "$(sq_order_of "$q2")" 't.5.0000000003.a t.5.0000000004.b '
+    rq_end
+}
+
+sq2c() {
+    rq_new SQ2c; rq_mut ''
+    local lname a who i=1
+    rq_hold
+    rq_enq L 9 ''
+    lname=$(rq_ticket_of L)
+    for a in A1 A2 A3 A4 A5; do rq_enq "$a" 0 ''; done
+    rq_release H
+    for who in A1 A2 A3 A4; do
+        rq_until rq_acquired "$who"
+        rq_eq "streak after $who" "$(rq_streak)" "$i $lname"
+        rq_release "$who"
+        i=$((i + 1))
+    done
+    rq_until rq_acquired L
+    rq_eq 'L grant' "$(rq_field L grant)" aged
+    rq_eq 'streak after L' "$(rq_streak)" '0 -'
+    rq_release L
+    rq_until rq_acquired A5
+    rq_eq 'order' "$(rq_order)" 'H A1 A2 A3 A4 L A5'
+    rq_end
+}
+
+sq2d() {
+    rq_new SQ2d; rq_mut ''
+
+    rq_hold
+    rq_start L 9 SQ_POINTS=pre-try,yielded
+    rq_wait_visit L pre-try 1
+    rq_start A 0 SQ_POINTS=pre-try
+    rq_wait_visit A pre-try 1
+    rq_release H
+    rq_until rq_slot_free
+    rq_go L pre-try 1
+    rq_wait_visit L yielded 1
+    rq_check 'slot free while L is paused' rq_slot_free
+    rq_check 'L has not acquired' rq_not rq_has_log '^L [0-9]+ acquired'
+    rq_go A pre-try 1
+    rq_until rq_acquired A
+    rq_go L yielded 1
+    rq_open L pre-try 1; rq_open L yielded 1; rq_open A pre-try 1
+    rq_release A
+    rq_until rq_acquired L
+    rq_eq 'order' "$(rq_order)" 'H A L'
+    rq_end
+}
+
+sq2e() {
+    rq_new SQ2e; rq_mut ''
+
+    local lname
+    rq_hold
+    rq_start L 9 SQ_POINTS=pre-try
+    rq_wait_visit L pre-try 1
+    lname=$(rq_ticket_of L)
+    printf '3 %s\n' "$lname" >"$QD/streak"
+    rq_start A 1 SQ_POINTS=pre-try,yielded
+    rq_wait_visit A pre-try 1
+    rq_start B 0 SQ_POINTS=pre-try
+    rq_wait_visit B pre-try 1
+    rq_release H
+    rq_until rq_slot_free
+    rq_go B pre-try 1
+    rq_until rq_acquired B
+    rq_eq 'streak after B' "$(rq_streak)" "4 $lname"
+    rq_release B
+    rq_until rq_slot_free
+    rq_go A pre-try 1
+    rq_wait_visit A yielded 1
+    rq_go L pre-try 1
+    rq_until rq_acquired L
+    rq_go A yielded 1
+    rq_open L pre-try 1; rq_open A pre-try 1; rq_open A yielded 1
+    rq_release L
+    rq_until rq_acquired A
+    rq_eq 'order' "$(rq_order)" 'H B L A'
+    rq_eq 'L grant' "$(rq_field L grant)" aged
+    rq_end
+}
+
+sq2fa() {
+    rq_new SQ2f-a; rq_mut ''
+    rq_start W 0 SQ_POINTS=granted
+    rq_wait_visit W granted 1
+    rq_kill W
+    rq_start X 9 SUITE_LOCK_WAIT=10
+    rq_until rq_acquired X
+    rq_check 'X names the slot reclaim' rq_grep_err X 'reclaimed slot-1'
+    rq_release X
+    rq_until rq_slot_free
+    rq_check 'no ticket of W or X remains' rq_no_tickets
+    rq_end
+}
+
+sq2fb() {
+    rq_new SQ2f-b; rq_mut ''
+    local oname
+    rq_hold
+    rq_enq O 9 ''
+    oname=$(rq_ticket_of O)
+    printf '2 %s\n' "$oname" >"$QD/streak"
+    rq_enq W 0 granted
+    rq_enq X 0 ''
+    rq_release H
+    rq_wait_visit W granted 1
+    rq_eq 'streak while W is paused' "$(rq_streak)" "2 $oname"
+    rq_kill W
+    rq_eq 'streak after the kill' "$(rq_streak)" "2 $oname"
+    rq_until rq_acquired X
+    rq_eq 'streak after X' "$(rq_streak)" "3 $oname"
+    rq_release X
+    rq_until rq_acquired O
+    rq_eq 'streak after O' "$(rq_streak)" '0 -'
+    rq_end
+}
+
+sq2g() {
+    rq_new SQ2g; rq_mut ''
+    local i=0 wpid
+    rq_start W 9 SQ_POINTS=holding
+    rq_wait_visit W holding 1
+    wpid=$(rq_pid W)
+    rq_start X 0 SQ_POINTS=holding
+    rq_until rq_ticket_exists X
+    while [ "$i" -lt 5 ]; do
+        sleep 1
+        rq_eq 'slot owner stays W' "$(rq_slot_owner)" "$wpid"
+        rq_check 'X has no holding visit' rq_no_file "$RB/$(rq_pid X).holding.1"
+        rq_check 'no reclaim line' rq_not rq_grep_err X reclaimed
+        i=$((i + 1))
+    done
+    rq_go W holding 1
+    rq_wait_visit X holding 1
+    rq_go X holding 1
+    rq_open W holding 1; rq_open X holding 1
+    rq_until rq_acquired X
+    rq_release X
+    rq_until rq_acquired W
+    rq_eq 'order' "$(rq_order)" 'X W'
+    rq_end
+}
+
+sq2h() {
+    rq_new SQ2h; rq_mut ''
+    local oname
+    RQ_INSIDE="$RB/inside"; mkdir -p "$RQ_INSIDE"
+    rq_hold
+    rq_enq O 9 ''
+    oname=$(rq_ticket_of O)
+    printf '2 %s\n' "$oname" >"$QD/streak"
+    rq_enq W 0 granted
+    rq_release H
+    rq_wait_visit W granted 1
+    rq_start X 9 SQ_POINTS=yielded HIMMEL_SUITE_SLOT_TTL=2
+    rq_until rq_grep_err X reclaimed
+    rq_wait_visit X yielded 1
+    rq_go W granted 1
+    rq_wait_visit W granted 2
+    rq_eq 'W printed one slot lost line' "$(rq_errcount W 'slot lost')" 1
+    rq_eq 'streak unchanged at the rendezvous' "$(rq_streak)" "2 $oname"
+    rq_check 'W has not acquired' rq_not rq_has_log '^W [0-9]+ acquired'
+    rq_eq 'owner is W again' "$(rq_slot_owner)" "$(rq_pid W)"
+    rq_go W granted 2; rq_open W granted 2; rq_go X yielded 1; rq_open X yielded 1
+    rq_until rq_acquired W
+    rq_eq 'streak after W' "$(rq_streak)" "3 $oname"
+    rq_release W
+    rq_until rq_acquired O
+    rq_eq 'streak after O' "$(rq_streak)" '0 -'
+    rq_release O
+    rq_until rq_acquired X
+    rq_eq 'order' "$(rq_order)" 'H W O X'
+    rq_check 'inside counter stays 1' rq_not_inside
+    rq_end
+}
+
+sq3_variant() {
+    local v="$1"
+    rq_new "SQ3$v"; rq_mut ''
+    local -a extra=()
+    case "$v" in
+        a) : >"$QD" ;;
+        b) mkdir -p "$RB/qtarget"; ln -s "$RB/qtarget" "$QD" ;;
+        c) mkdir -p "$QD"; chmod 000 "$QD" ;;
+        d) mkdir -p "$QD"; : >"$QD/seq.d" ;;
+        e)
+            mkdir -p "$RB/shim"
+            printf '#!/bin/sh\nexit 1\n' >"$RB/shim/ps"
+            chmod +x "$RB/shim/ps"
+            extra=("PATH=$RB/shim:$PATH")
+            ;;
+    esac
+    rq_start W 3 ${extra[@]+"${extra[@]}"}
+    rq_until rq_acquired W
+    rq_eq 'rc 0 grant fallback' "$(rq_field W grant)" fallback
+    rq_eq 'one queue unavailable line' "$(rq_errcount W 'queue unavailable')" 1
+    rq_end
+}
+
+sq3_held() {
+    rq_new SQ3-held; rq_mut ''
+    local d e
+    : >"$QD"
+    rq_hold
+    rq_start W 3 SUITE_LOCK_WAIT=2
+    rq_until rq_returned W
+    d=$(rq_field W deadline); e=$(rq_field W end)
+    rq_eq 'rc 75' "$(rq_field W rc)" 75
+    rq_eq 'grant fallback' "$(rq_field W grant)" fallback
+    rq_check 'returns no later than deadline + 1' test "$e" -le "$((d + 1))"
+    rq_eq 'one busy report' "$(rq_errcount W '^ERR suite-semaphore: all')" 1
+    rq_eq 'one queue unavailable line' "$(rq_errcount W 'queue unavailable')" 1
+    rq_end
+}
+
+sq3_lockdir() {
+    rq_new SQ3-lockdir; rq_mut ''
+    : >"$RB/semfile"
+    rq_start W 3 HIMMEL_SUITE_SEMAPHORE_DIR="$RB/semfile"
+    rq_until rq_returned W
+    rq_eq 'rc 2' "$(rq_field W rc)" 2
+    rq_eq 'grant error' "$(rq_field W grant)" error
+    rq_check 'no queue written' rq_no_file "$RB/semfile/queue"
+    rq_end
+}
+
+sq3m() {
+    rq_new "SQ3m-$1"; rq_mut ''
+    local s d e tk
+    rq_hold
+    rq_start W 5 SUITE_LOCK_WAIT=12 SQ_POINTS=enqueued
+    rq_until rq_has_log '^W [0-9]+ invoked'
+    s=$(rq_start_field W)
+    rq_wait_visit W enqueued 1
+    rq_go W enqueued 1; rq_open W enqueued 1
+    rq_until rq_ticket_exists W
+    tk="$QD/$(rq_ticket_of W)"
+    rq_until sq_mtime_at_least "$tk" "$((s + 4))"
+    mv "$QD" "$RB/qold"
+    : >"$QD"
+    if [ "$1" = release ]; then
+        while [ "$(date +%s)" -lt "$((s + 8))" ]; do sleep 0.2; done
+        rq_release H
+    fi
+    rq_until rq_returned W
+    d=$(rq_field W deadline); e=$(rq_field W end)
+    rq_check 'deadline is start + 12 or 13' test "$((d - s))" -ge 12 -a "$((d - s))" -le 13
+    rq_eq 'one queue unavailable line' "$(rq_errcount W 'queue unavailable')" 1
+    rq_eq 'grant fallback' "$(rq_field W grant)" fallback
+    if [ "$1" = held ]; then
+        rq_eq 'rc 75' "$(rq_field W rc)" 75
+        rq_eq 'one busy report' "$(rq_errcount W '^ERR suite-semaphore: all')" 1
+        rq_check 'e in [d, d+1]' test "$e" -ge "$d" -a "$e" -le "$((d + 1))"
+    else
+        rq_check 'acquired before the deadline' rq_acquired W
+        rq_check 'e before d' test "$e" -lt "$d"
+        rq_eq 'W owns slot-1' "$(rq_slot_owner)" "$(rq_pid W)"
+    fi
+
+    rq_end
+}
+sq_mtime_at_least() { local m; m=$(rq_mtime "$1"); [ -n "$m" ] && [ "$m" -ge "$2" ]; }
+
+sq3g() {
+    rq_new SQ3g; rq_mut "$MUT_COUNT"
+    rq_start W 3 SQ_POINTS=holding
+    rq_wait_visit W holding 1
+    chmod 000 "$QD"
+    rq_go W holding 1; rq_open W holding 1
+    rq_until rq_acquired W
+    rq_eq 'grant degraded' "$(rq_field W grant)" degraded
+    rq_eq 'one queue degraded line' "$(rq_errcount W 'queue degraded')" 1
+    rq_eq 'W owns slot-1' "$(rq_slot_owner)" "$(rq_pid W)"
+    chmod 755 "$QD"
+    rq_check 'streak untouched' rq_no_file "$QD/streak"
+    rq_eq 'one real slot try' "$(wc -l <"$RB/tries.$(rq_pid W)" | tr -d ' ')" 1
+    rq_end
+}
+
+sq3p() {
+    rq_new SQ3p; rq_mut "$MUT_COUNT"
+    mkdir -p "$QD/streak"
+    : >"$QD/streak/sentinel"
+    rq_start W 3
+    rq_until rq_acquired W
+    rq_eq 'grant degraded' "$(rq_field W grant)" degraded
+    rq_eq 'one queue degraded (streak line' "$(rq_errcount W 'queue degraded (streak')" 1
+    rq_eq 'W owns slot-1' "$(rq_slot_owner)" "$(rq_pid W)"
+    rq_check 'streak is still a directory' test -d "$QD/streak"
+    rq_eq 'streak contents unchanged' "$(ls "$QD/streak")" sentinel
+    rq_eq 'one real slot try' "$(wc -l <"$RB/tries.$(rq_pid W)" | tr -d ' ')" 1
+    rq_end
+}
+
+sq3w() {
+    rq_new SQ3w; rq_mut "$MUT_COUNT"
+    mkdir -p "$QD"
+    printf '0 -\n' >"$QD/streak"
+    rq_start W 3 SQ_POINTS=granted
+    rq_wait_visit W granted 1
+    rm -f "$QD/streak"
+    mkdir "$QD/streak"
+    : >"$QD/streak/sentinel"
+    rq_go W granted 1; rq_open W granted 1
+    rq_until rq_acquired W
+    rq_eq 'grant degraded' "$(rq_field W grant)" degraded
+    rq_eq 'one queue degraded (streak line' "$(rq_errcount W 'queue degraded (streak')" 1
+    rq_eq 'W owns slot-1' "$(rq_slot_owner)" "$(rq_pid W)"
+    rq_eq 'directory holds only the sentinel' "$(ls -A "$QD/streak")" sentinel
+    rq_eq 'one real slot try' "$(wc -l <"$RB/tries.$(rq_pid W)" | tr -d ' ')" 1
+    rq_check 'own ticket removed' rq_no_tickets
+    rq_end
+}
+
+sq3k() {
+    rq_new SQ3k; rq_mut ''
+    mkdir -p "$QD/seq.d/1"
+    rq_start W 3 SQ_POINTS=granted
+    rq_wait_visit W granted 1
+    chmod 555 "$QD/seq.d"
+    rq_go W granted 1; rq_open W granted 1
+    rq_until rq_acquired W
+    chmod 755 "$QD/seq.d"
+    rq_eq 'grant uncontended' "$(rq_field W grant)" uncontended
+    rq_eq 'streak committed' "$(rq_streak)" '0 -'
+    rq_eq 'one queue cleanup failed line' "$(rq_errcount W 'queue cleanup failed')" 1
+    rq_check 'kept number was 2' test -d "$QD/seq.d/2"
+    rq_end
+}
+
+sq3r() {
+    rq_new SQ3r; rq_mut ''
+    local lname
+    rq_hold
+    rq_enq L 9 ''
+    lname=$(rq_ticket_of L)
+    rq_enq A 0 ''
+    printf 'x y\n' >"$QD/streak"
+    rq_release H
+    rq_until rq_acquired A
+    rq_eq 'A grant ranked' "$(rq_field A grant)" ranked
+    rq_eq 'one malformed warning' "$(rq_errcount A 'streak malformed; reset')" 1
+    rq_eq 'streak after A' "$(rq_streak)" "1 $lname"
+    rq_end
+}
+
+sq3x_a() {
+    rq_new SQ3x-a; rq_mut "$MUT_COUNT"
+    : >"$QD"
+    rq_hold
+    rq_start W 3 SUITE_LOCK_WAIT=0
+    rq_until rq_returned W
+    rq_eq 'rc 75' "$(rq_field W rc)" 75
+    rq_eq 'grant fallback' "$(rq_field W grant)" fallback
+    rq_eq 'one real slot try' "$(wc -l <"$RB/tries.$(rq_pid W)" | tr -d ' ')" 1
+    rq_eq 'one queue unavailable line' "$(rq_errcount W 'queue unavailable')" 1
+    rq_eq 'one busy report' "$(rq_errcount W '^ERR suite-semaphore: all')" 1
+    rq_release H
+    rq_until rq_slot_free
+    rq_start V 3 SUITE_LOCK_WAIT=0
+    rq_until rq_acquired V
+    rq_eq 'free slot: grant fallback' "$(rq_field V grant)" fallback
+    rq_end
+}
+
+sq3x_b() {
+    rq_new SQ3x-b; rq_mut ''
+    rq_start W 3 SUITE_LOCK_WAIT=1 HIMMEL_SUITE_SEM_BARRIER_MAX=30 SQ_POINTS=pre-try
+    rq_wait_visit W pre-try 1
+    sleep 3
+    rq_check 'no barrier timeout while pending' rq_not rq_grep_err W 'barrier timeout'
+    rq_check 'visit still pending' rq_not rq_returned W
+    rq_go W pre-try 1; rq_open W pre-try 1
+    rq_until rq_returned W
+    rq_eq 'rc 75' "$(rq_field W rc)" 75
+    rq_eq 'grant expired' "$(rq_field W grant)" expired
+    rq_check 'no slot' rq_slot_free
+    rq_check 'no ticket' rq_no_tickets
+    rq_end
+}
+
+sq3e_non() {
+    rq_new SQ3e-non; rq_mut ''
+    local s d r ack
+    rq_start A 0 SQ_POINTS=pre-try
+    rq_wait_visit A pre-try 1
+    rq_start W 9 SUITE_LOCK_WAIT=3 SQ_POINTS=holding
+    rq_until rq_has_log '^W [0-9]+ invoked'
+    s=$(rq_start_field W)
+    rq_wait_visit W holding 1
+    ack=$(date +%s)
+    while [ "$(date +%s)" -lt "$((s + 5))" ] || [ "$(date +%s)" -lt "$((ack + 4))" ]; do sleep 0.2; done
+    r=$(date +%s)
+    rq_go W holding 1; rq_open W holding 1
+    rq_until rq_returned W
+    d=$(rq_field W deadline)
+    rq_check 'released at least a second after the deadline' test "$r" -ge "$((d + 1))"
+    rq_eq 'rc 75' "$(rq_field W rc)" 75
+    rq_eq 'grant expired' "$(rq_field W grant)" expired
+    rq_check 'W holds no slot' rq_slot_free
+    rq_check 'W ticket removed' rq_not rq_ticket_exists W
+    rq_go A pre-try 1; rq_open A pre-try 1
+    rq_until rq_acquired A
+    rq_end
+}
+
+sq3e_ent() {
+    rq_new SQ3e-ent; rq_mut ''
+    rq_start W 9 SUITE_LOCK_WAIT=1 SQ_POINTS=holding
+    rq_wait_visit W holding 1
+    sleep 3
+    rq_go W holding 1; rq_open W holding 1
+    rq_until rq_acquired W
+    rq_eq 'grant uncontended' "$(rq_field W grant)" uncontended
+    rq_end
+}
+
+sq4() {
+    rq_new SQ4; rq_mut ''
+    local r
+    rq_hold
+    rq_enq D 0 ''
+    rq_kill D
+    rq_start W 9
+    rq_until rq_ticket_exists W
+    r=$(date +%s)
+    rq_release H
+    rq_until rq_acquired W
+    rq_eq 'W grant' "$(rq_field W grant)" uncontended
+    rq_check 'within 6 s of the release' test "$(rq_field W end)" -le "$((r + 6))"
+    rq_check "D's ticket is gone" rq_no_tickets
+    rq_end
+}
+
+sq4a() {
+    rq_new SQ4a; rq_mut ''
+    local oname
+    rq_hold
+    rq_enq O 9 ''
+    oname=$(rq_ticket_of O)
+    rq_kill O
+    printf '4 %s\n' "$oname" >"$QD/streak"
+    rq_enq W 5 ''
+    rq_enq V 5 ''
+    rq_release H
+    rq_until rq_acquired W
+    rq_release W
+    rq_until rq_acquired V
+    rq_eq 'order' "$(rq_order)" 'H W V'
+    rq_check "O's ticket is gone" rq_not test -e "$QD/$oname"
+    rq_check 'no grant is aged' rq_not rq_has_log 'grant=aged'
+    rq_end
+}
+
+sq4p() {
+    rq_new "SQ4p-$1"; rq_mut ''
+
+    local dname ident
+    rq_start D 0 SQ_POINTS=enqueued
+    rq_wait_visit D enqueued 1
+    rq_until rq_ticket_exists D
+    dname=$(rq_ticket_of D)
+    rq_kill D
+    if [ "$1" = a ]; then
+        rq_start W 9 SQ_POINTS=pre-reap
+    else
+        rq_start W 9 SQ_POINTS=pre-reap,yielded
+    fi
+    rq_wait_visit W pre-reap 1
+    if [ "$1" = a ]; then
+        rm -f "$QD/$dname"
+        rq_go W pre-reap 1; rq_open W pre-reap 1
+        rq_until rq_acquired W
+        rq_eq 'grant uncontended' "$(rq_field W grant)" uncontended
+    else
+        rq_sleeper
+        ident=$(rq_ident "$RQ_SLEEPER")
+        printf 'pid=%s\nidentity=%s\n' "$RQ_SLEEPER" "$ident" >"$QD/$dname"
+        rq_go W pre-reap 1; rq_open W pre-reap 1
+        rq_wait_visit W yielded 1
+        rq_check 'rewritten ticket restored' grep -q "pid=$RQ_SLEEPER" "$QD/$dname"
+        rq_check 'no tomb left' rq_no_tombs
+        kill -KILL "$RQ_SLEEPER" 2>/dev/null
+        rq_go W yielded 1; rq_open W yielded 1
+        rq_until rq_acquired W
+    fi
+    rq_end
+}
+rq_no_tombs() { [ -z "$(find "$QD" -maxdepth 1 -name '.tomb.*' 2>/dev/null)" ]; }
+
+sq4r() {
+    rq_new SQ4r; rq_mut ''
+    local r
+    mkdir -p "$QD"
+    rq_sleeper
+    printf 'pid=%s\nidentity=%s\n' "$RQ_SLEEPER" 'posix:not the same process' >"$QD/t.0.0000000001.reuse-1-1"
+    r=$(date +%s)
+    rq_start W 9
+    rq_until rq_acquired W
+    rq_check 'within 8 s' test "$(rq_field W end)" -le "$((r + 8))"
+    rq_check 'the reused-pid ticket is gone' rq_not test -e "$QD/t.0.0000000001.reuse-1-1"
+    rq_end
+}
+
+rq_unsignalable_pid() {
+    local p err
+    for p in $(ps -e -o pid= 2>/dev/null); do
+        err=$(LC_ALL=C kill -0 "$p" 2>&1 >/dev/null) || case "$err" in
+            *"not permitted"*) printf '%s\n' "$p"; return 0 ;;
+        esac
+    done
+    return 1
+}
+
+sq4u() {
+    rq_new SQ4u; rq_mut ''
+    local victim
+    victim=$(rq_unsignalable_pid)
+    mkdir -p "$QD"
+    printf 'pid=%s\nidentity=%s\n' "$victim" 'posix:not that process' >"$QD/t.0.0000000001.eperm-1-1"
+    rq_start W 9
+    rq_until rq_ticket_exists W
+    sleep 4
+    rq_check 'W has not acquired while the ticket is fresh' rq_not rq_acquired W
+    touch -d '2 minutes ago' "$QD/t.0.0000000001.eperm-1-1"
+    rq_until rq_acquired W
+    rq_check 'the inconclusive ticket still exists' test -e "$QD/t.0.0000000001.eperm-1-1"
+    rq_end
+}
+
+sq5() {
+    rq_new SQ5; rq_mut ''
+    local ident r
+    mkdir -p "$QD"
+    rq_sleeper
+    ident=$(rq_ident "$RQ_SLEEPER")
+    printf 'pid=%s\nidentity=%s\n' "$RQ_SLEEPER" "$ident" >"$QD/t.0.0000000001.stall-1-1"
+    touch -d '2 minutes ago' "$QD/t.0.0000000001.stall-1-1"
+    r=$(date +%s)
+    rq_start W 9
+    rq_until rq_acquired W
+    rq_check 'within 8 s' test "$(rq_field W end)" -le "$((r + 8))"
+    rq_check 'the stalled ticket is kept' test -e "$QD/t.0.0000000001.stall-1-1"
+    rq_end
+    touch "$QD/t.0.0000000001.stall-1-1"
+    rq_eq 'a touched ticket is listed first' "$(sq_order_of "$QD")" 't.0.0000000001.stall-1-1 '
+    [ "$RQ_BAD" -eq 0 ]
+}
+
+sq6() {
+    rq_new SQ6; rq_mut ''
+    mkdir -p "$QD"
+    : >"$QD/junk"
+    : >"$QD/t.x.1"
+    : >"$QD/t.0.0000000007"
+    : >"$QD/t.0.0000000008.n"
+    printf 'pid=abc\nidentity=x\n' >"$QD/t.0.0000000009.n"
+    rq_start W 9
+    rq_until rq_acquired W
+    rq_eq 'grant uncontended' "$(rq_field W grant)" uncontended
+    rq_eq 'nothing on stderr' "$(wc -c <"$RB/W.err" | tr -d ' ')" 0
+    rq_check 'all five files still exist' test -e "$QD/junk" -a -e "$QD/t.x.1" -a -e "$QD/t.0.0000000007" -a -e "$QD/t.0.0000000008.n" -a -e "$QD/t.0.0000000009.n"
+    rq_end
+}
+
+sq7() {
+    rq_new SQ7; rq_mut ''
+    local d e
+    rq_hold
+    rq_start W 4 SUITE_LOCK_WAIT=2
+    rq_until rq_returned W
+    d=$(rq_field W deadline); e=$(rq_field W end)
+    rq_eq 'rc 75' "$(rq_field W rc)" 75
+    rq_eq 'grant expired' "$(rq_field W grant)" expired
+    rq_check 'e in [deadline, deadline + 2]' test "$e" -ge "$d" -a "$e" -le "$((d + 2))"
+    rq_eq 'one busy report' "$(rq_errcount W '^ERR suite-semaphore: all')" 1
+    rq_eq 'one queue: line' "$(rq_errcount W 'suite-semaphore: queue:')" 1
+    rq_check 'no ticket of W' rq_no_tickets
+    rq_end
+}
+
+sq8() {
+    rq_new SQ8; rq_mut ''
+    rq_hold
+    rq_start W 4 SUITE_LOCK_WAIT=30
+    sleep 2
+    rq_release H
+    rq_until rq_acquired W
+    rq_check 'waited at least 1' test "$(rq_field W waited)" -ge 1
+    rq_check 'acquired-at is set' test -n "$(rq_field W at)"
+    rq_check 'deadline is set' test -n "$(rq_field W deadline)"
+    rq_end || return 1
+    rq_new SQ8-slots; rq_mut ''
+    rq_start W 4 HIMMEL_SUITE_SLOTS=2
+    rq_until rq_acquired W
+    rq_eq 'grant uncontended' "$(rq_field W grant)" uncontended
+    rq_check 'waited within the whole-second clock step' test "$(rq_field W waited)" -le 2
+    rq_check 'no ticket' rq_no_tickets
+    rq_end || return 1
+    if [ "${BASH_VERSINFO[0]}" -ge 4 ]; then
+        local rc
+        # shellcheck disable=SC2016  # expands in the child shell
+        env -u HIMMEL_SUITE_SLOT_HELD HIMMEL_SUITE_SEMAPHORE_DIR="$RB/sub-sem" HIMMEL_SUITE_SLOTS=1 \
+            bash -c '. "$1"; ( suite_sem_acquire_ranked fast-local hint 3 ) 2>/dev/null' _ "$SQ_LIB"
+        rc=$?
+        [ "$rc" -eq 2 ]
+    fi
+}
+
+sq9() {
+    rq_new SQ9; rq_mut ''
+    local before after rc
+    mkdir -p "$QD/seq.d/7"
+    rq_sleeper
+    printf 'pid=%s\nidentity=%s\n' "$RQ_SLEEPER" "$(rq_ident "$RQ_SLEEPER")" >"$QD/t.0.0000000001.plain-1-1"
+    printf '2 t.0.0000000001.plain-1-1\n' >"$QD/streak"
+    before=$(sq_tree_sum "$QD")
+    # shellcheck disable=SC2016  # expands in the child shell
+    env -u HIMMEL_SUITE_SLOT_HELD HIMMEL_SUITE_SEMAPHORE_DIR="$SEM" HIMMEL_SUITE_SLOTS=1 \
+        bash -c '. "$1"; suite_sem_acquire suite hint; echo rc=$?; suite_sem_release' _ "$SQ_LIB" >"$RB/plain.out" 2>&1
+    rc=$(sed -n 's/^rc=//p' "$RB/plain.out")
+    rq_eq 'plain acquire rc' "$rc" 0
+    after=$(sq_tree_sum "$QD")
+    rq_eq 'queue untouched' "$after" "$before"
+    rq_end
+}
+
+sq15() {
+    rq_new SQ15; rq_mut ''
+    local dead dident live lident old=202001010000
+    mkdir -p "$QD"
+    sleep 120 & dead=$!
+    dident=$(rq_ident "$dead")
+    kill "$dead"; wait "$dead" 2>/dev/null || true
+    rq_sleeper; live=$RQ_SLEEPER
+    lident=$(rq_ident "$live")
+    printf 'pid=%s\nidentity=%s\n' "$dead" "$dident" >"$QD/t.0.0000000001.deadold-1-1"
+    printf 'pid=%s\nidentity=%s\n' "$dead" "$dident" >"$QD/t.0.0000000002.deadnew-1-1"
+    printf 'garbage\n' >"$QD/t.0.0000000003.junkold-1-1"
+    printf 'garbage\n' >"$QD/t.0.0000000004.junknew-1-1"
+    printf 'pid=%s\nidentity=%s\n' "$live" "$lident" >"$QD/t.0.0000000005.liveold-1-1"
+    touch -t "$old" "$QD/t.0.0000000001.deadold-1-1" "$QD/t.0.0000000003.junkold-1-1" "$QD/t.0.0000000005.liveold-1-1"
+    rq_hold
+    rq_start W 9 SQ_POINTS=enqueued
+    rq_wait_visit W enqueued 1
+    rq_check 'dead old ticket reaped' test ! -e "$QD/t.0.0000000001.deadold-1-1"
+    rq_check 'ownerless old ticket reaped' test ! -e "$QD/t.0.0000000003.junkold-1-1"
+    rq_check 'dead fresh ticket kept' test -e "$QD/t.0.0000000002.deadnew-1-1"
+    rq_check 'ownerless fresh ticket kept' test -e "$QD/t.0.0000000004.junknew-1-1"
+    rq_check 'live old ticket kept' test -e "$QD/t.0.0000000005.liveold-1-1"
+    rq_go W enqueued 1
+    rq_open W enqueued 1
+    rq_end
+}
+
+sq10() {
+    rq_new SQ10; rq_mut ''
+    local n i=1
+    RQ_INSIDE="$RB/inside"; mkdir -p "$RQ_INSIDE"
+    rq_hold
+    for n in D1:0 D2:9 D3:3 D4:0 D5:9 D6:5; do rq_enq "${n%%:*}" "${n##*:}" ''; done
+    rq_release H
+    rq_drain 7
+    rq_until rq_have_n_acquired 7
+    rq_check 'every logged count is 1' rq_not_inside
+    rq_eq "seven inside lines" "$(grep -c inside=1 "$LOG")" 7
+    rq_end
+}
+
+sq11() {
+    rq_new SQ11; rq_mut ''
+    rq_start H 3 SQ_CHILD=1
+    rq_until rq_has_log '^child rc='
+    rq_check 'child rc 0 grant reentrant' rq_has_log '^child rc=0 grant=reentrant'
+    rq_check 'no ticket created by the child' rq_no_tickets
+    rq_end
+}
+
+sq12a() {
+    rq_new SQ12a; rq_mut ''
+    local n1 n2 n3
+    rq_hold
+    rq_enq W1 5 ''
+    rq_enq W2 5 ''
+    n1=$(rq_ticket_of W1 | cut -d. -f3); n2=$(rq_ticket_of W2 | cut -d. -f3)
+    rq_check 'distinct kept numbers' test "$n1" != "$n2"
+    rq_check 'seq order' test "$n1" -lt "$n2"
+    rq_release H
+    rq_until rq_acquired W1
+    rq_enq W3 5 ''
+    n3=$(rq_ticket_of W3 | cut -d. -f3)
+    rq_check 'a new waiter number exceeds all earlier numbers' test "$n3" -gt "$n2"
+    rq_release W1
+    rq_until rq_acquired W2
+    rq_release W2
+    rq_until rq_acquired W3
+    rq_eq 'order' "$(rq_order)" 'H W1 W2 W3'
+
+    rq_end
+}
+
+sq12b() {
+    rq_new SQ12b; rq_mut ''
+    local n1 n2
+    rq_hold
+    rq_start W1 5 SQ_POINTS=pre-claim
+    rq_wait_visit W1 pre-claim 1
+    rq_enq W2 5 ''
+    rq_enq W3 0 ''
+    rq_release H
+    rq_until rq_acquired W3
+    rq_check 'seq.d/2 was pruned' rq_no_file "$QD/seq.d/2"
+    rq_go W1 pre-claim 1; rq_open W1 pre-claim 1
+    rq_until rq_ticket_exists W1
+    n1=$(rq_ticket_of W1 | cut -d. -f3); n2=$(rq_ticket_of W2 | cut -d. -f3)
+    rq_eq 'W1 kept number is 4 (H took 1, W2 2, W3 3)' "$n1" 0000000004
+    rq_eq 'W2 kept number is 2' "$n2" 0000000002
+    rq_release W3
+    rq_until rq_acquired W2
+    rq_release W2
+    rq_until rq_acquired W1
+    rq_eq 'order' "$(rq_order)" 'H W3 W2 W1'
+    rq_end
+}
+
+sq13a() {
+    rq_new SQ13a; rq_mut ''
+    rq_hold
+    rq_enq W 5 ''
+    mv "$QD" "$RB/qold"
+    mkdir "$QD"
+    rq_until rq_grep_err W 'queue unavailable'
+    rq_release H
+    rq_until rq_acquired W
+    rq_eq 'one queue unavailable line' "$(rq_errcount W 'queue unavailable')" 1
+    rq_eq 'grant fallback' "$(rq_field W grant)" fallback
+    rq_end
+}
+
+sq13b() {
+    rq_new SQ13b; rq_mut ''
+    local wname rank n10 ident sum_before mt_before other
+    rq_hold
+    rq_start W 5 SQ_POINTS=pre-try
+    rq_wait_visit W pre-try 1
+    wname=$(rq_ticket_of W)
+    rank=$(echo "$wname" | cut -d. -f2); n10=$(echo "$wname" | cut -d. -f3)
+    mv "$QD" "$RB/qold"
+    mkdir "$QD"
+    rq_sleeper
+    ident=$(rq_ident "$RQ_SLEEPER")
+    other="t.$rank.$n10.other-1-1"
+    printf 'pid=%s\nidentity=%s\n' "$RQ_SLEEPER" "$ident" >"$QD/$other"
+    sum_before=$(cksum <"$QD/$other"); mt_before=$(rq_mtime "$QD/$other")
+    rq_go W pre-try 1; rq_open W pre-try 1
+    rq_until rq_grep_err W 'queue unavailable'
+    rq_release H
+    rq_until rq_acquired W
+    rq_eq 'grant fallback' "$(rq_field W grant)" fallback
+    rq_eq "S ticket bytes" "$(cksum <"$QD/$other")" "$sum_before"
+    rq_eq "S ticket mtime" "$(rq_mtime "$QD/$other")" "$mt_before"
+    rq_end
+}
+
+sq13c() {
+    rq_new SQ13c; rq_mut ''
+    local wname rank n10 ident other
+    rq_start W 5 SQ_POINTS=holding
+    rq_wait_visit W holding 1
+    wname=$(rq_ticket_of W)
+    rank=$(echo "$wname" | cut -d. -f2); n10=$(echo "$wname" | cut -d. -f3)
+    mv "$QD" "$RB/qold"
+    mkdir "$QD"
+    rq_sleeper
+    ident=$(rq_ident "$RQ_SLEEPER")
+    other="t.$rank.$n10.other-1-1"
+    printf 'pid=%s\nidentity=%s\n' "$RQ_SLEEPER" "$ident" >"$QD/$other"
+    rq_go W holding 1; rq_open W holding 1
+    rq_until rq_acquired W
+    rq_eq 'grant degraded' "$(rq_field W grant)" degraded
+    rq_eq 'W owns slot-1' "$(rq_slot_owner)" "$(rq_pid W)"
+    rq_check 'S ticket present' test -e "$QD/$other"
+    rq_eq 'S ticket content' "$(sed -n 's/^pid=//p' "$QD/$other")" "$RQ_SLEEPER"
+    rq_end
+}
+
+rq_slot2_owner() { sed -n 's/^pid=//p' "$SEM/slot-2/owner" 2>/dev/null; }
+rq_no_decide_lock() { [ ! -e "$QD/.decide.lock" ] && [ ! -e "$QD/.decide.lock.reclaim" ]; }
+rq_hold2() {
+    rq_start H1 0 HIMMEL_SUITE_SLOTS=2
+    rq_until rq_acquired H1
+    rq_start H2 0 HIMMEL_SUITE_SLOTS=2
+    rq_until rq_acquired H2
+}
+
+sq14a() {
+    rq_new SQ14a; rq_mut ''
+    rq_hold2
+    rq_eq 'H1 owns slot-1' "$(rq_slot_owner)" "$(rq_pid H1)"
+    rq_eq 'H2 owns slot-2' "$(rq_slot2_owner)" "$(rq_pid H2)"
+    rq_enq W 5 '' HIMMEL_SUITE_SLOTS=2
+    sleep 2
+    rq_check 'W is still queued' rq_not rq_acquired W
+    rq_check 'W keeps its ticket' rq_ticket_exists W
+    rq_release H1
+    rq_until rq_acquired W
+    rq_eq 'W took the freed slot-1' "$(rq_slot_owner)" "$(rq_pid W)"
+    rq_eq 'H2 still owns slot-2' "$(rq_slot2_owner)" "$(rq_pid H2)"
+    rq_eq 'order' "$(rq_order)" 'H1 H2 W'
+    rq_check 'no ticket left' rq_no_tickets
+    rq_check 'no decision lock left' rq_no_decide_lock
+    rq_end
+}
+
+sq14b() {
+    rq_new SQ14b; rq_mut ''
+    rq_hold2
+    rq_enq L 5 '' HIMMEL_SUITE_SLOTS=2
+    rq_enq A 1 '' HIMMEL_SUITE_SLOTS=2
+    rq_release H2
+    rq_until rq_acquired A
+    sleep 2
+    rq_check 'L is still queued' rq_not rq_acquired L
+    rq_release A
+    rq_until rq_acquired L
+    rq_eq 'order' "$(rq_order)" 'H1 H2 A L'
+    rq_eq 'A grant' "$(rq_field A grant)" ranked
+    rq_check 'no decision lock left' rq_no_decide_lock
+    rq_end
+}
+
+sq14c() {
+    rq_new SQ14c; rq_mut ''
+    local lname a
+    rq_hold2
+    rq_enq L 9 '' HIMMEL_SUITE_SLOTS=2
+    lname=$(rq_ticket_of L)
+    for a in A1 A2 A3 A4 A5; do rq_enq "$a" 0 '' HIMMEL_SUITE_SLOTS=2; done
+    rq_release H1
+    rq_until rq_acquired A1
+    rq_eq 'streak after A1' "$(rq_streak)" "1 $lname"
+    rq_release H2
+    rq_until rq_acquired A2
+    rq_eq 'streak after A2' "$(rq_streak)" "2 $lname"
+    rq_release A1
+    rq_until rq_acquired A3
+    rq_eq 'streak after A3' "$(rq_streak)" "3 $lname"
+    rq_release A2
+    rq_until rq_acquired A4
+    rq_eq 'streak after A4' "$(rq_streak)" "4 $lname"
+    rq_release A3
+    rq_until rq_acquired L
+    rq_eq 'L grant' "$(rq_field L grant)" aged
+    rq_eq 'streak after L' "$(rq_streak)" '0 -'
+    rq_release A4
+    rq_until rq_acquired A5
+    rq_eq 'order' "$(rq_order)" 'H1 H2 A1 A2 A3 A4 L A5'
+    rq_check 'no decision lock left' rq_no_decide_lock
+    rq_end
+}
+
+sq14d() {
+    rq_new SQ14d; rq_mut ''
+    rq_hold2
+    rq_enq D 0 '' HIMMEL_SUITE_SLOTS=2
+    rq_kill D
+    rq_start W 9 HIMMEL_SUITE_SLOTS=2
+    rq_until rq_ticket_exists W
+    rq_release H1
+    rq_until rq_acquired W
+    rq_check "D's ticket is gone" rq_no_tickets
+    rq_check 'no decision lock left' rq_no_decide_lock
+    rq_end
+}
+
+sq14e() {
+    rq_new SQ14e; rq_mut ''
+    local ident
+    mkdir -p "$QD/.decide.lock"
+    rq_sleeper
+    ident=$(rq_ident "$RQ_SLEEPER")
+    kill -KILL "$RQ_SLEEPER" 2>/dev/null
+    wait "$RQ_SLEEPER" 2>/dev/null
+    printf 'pid=%s\nidentity=%s\n' "$RQ_SLEEPER" "$ident" >"$QD/.decide.lock/owner"
+    rq_start W 5 HIMMEL_SUITE_SLOTS=2
+    rq_until rq_acquired W
+    rq_check 'the stale lock was reclaimed' rq_grep_err W 'reclaimed a stale decision lock'
+    rq_check 'no decision lock left' rq_no_decide_lock
+    rq_end
+}
+
+sq14g() {
+    rq_new SQ14g; rq_mut ''
+    local ident
+    mkdir -p "$QD/.decide.lock"
+    rq_sleeper
+    ident=$(rq_ident "$RQ_SLEEPER")
+    printf 'pid=%s\nidentity=%s\n' "$RQ_SLEEPER" "$ident" >"$QD/.decide.lock/owner"
+    rq_check 'aged the lock three minutes' touch -d '3 minutes ago' "$QD/.decide.lock"
+    rq_start W 5 HIMMEL_SUITE_SLOTS=2
+    rq_until rq_ticket_exists W
+    sleep 7
+    rq_check 'W has not acquired past a live holder' rq_not rq_acquired W
+    rq_check 'the live holder lock is untouched' test -d "$QD/.decide.lock"
+    rq_check 'aged the lock eleven minutes' touch -d '11 minutes ago' "$QD/.decide.lock"
+    rq_until rq_acquired W
+    rq_check 'the hung live holder lock was reclaimed' rq_grep_err W 'reclaimed a stale decision lock'
+    rq_check 'no decision lock left' rq_no_decide_lock
+    rq_end
+}
+
+sq14f() {
+    rq_new SQ14f; rq_mut ''
+    local n
+    RQ_INSIDE="$RB/inside"; mkdir -p "$RQ_INSIDE"
+    rq_hold2
+    for n in D1:0 D2:9 D3:3 D4:0 D5:9 D6:5; do rq_enq "${n%%:*}" "${n##*:}" '' HIMMEL_SUITE_SLOTS=2; done
+    rq_drain 8
+    rq_until rq_have_n_acquired 8
+    rq_check 'never more than two inside' rq_not grep -Eq 'inside=([3-9]|[1-9][0-9])' "$LOG"
+    rq_check 'no ticket left' rq_no_tickets
+    rq_check 'no decision lock left' rq_no_decide_lock
+    rq_end
+}
+
+echo "== ranked acquire (suite_sem_acquire_ranked) =="
+rq_pass_row "SQ1 rank order: A before L, both ranked" sq1
+rq_pass_row "SQ2a queue_order: rank, streak, stale oldest, equal ranks, no side effect" sq2a
+rq_pass_row "SQ2b/SQ2c real aging: A1-A4, then L aged, then A5; streak 1..4 then 0 -" sq2c
+rq_pass_row "SQ2d a stale order is rejected by the holder" sq2d
+rq_control SQ2d decide-returns-0 sq2d "$MUT_DECIDE0"
+rq_pass_row "SQ2e a stale streak is rejected by the holder" sq2e
+rq_control SQ2e decide-returns-0 sq2e "$MUT_DECIDE0"
+rq_pass_row "SQ2f-a a crashed sole holder is reclaimed and not counted" sq2fa
+rq_pass_row "SQ2f-b a crashed holder is not counted" sq2fb
+rq_control SQ2f commit-before-granted sq2fb "$MUT_EARLY"
+rq_pass_row "SQ2g nobody decides while a live holder is paused" sq2g
+rq_pass_row "SQ2h a slot lost to the inherited reclaim writes nothing" sq2h
+rq_control SQ2h no-owner-recheck sq2h "$MUT_NOCHECK"
+sq3c() { sq3_variant c; }
+sq3d() { sq3_variant d; }
+sq3a() { sq3_variant a; }
+sq3b() { sq3_variant b; }
+sq3e() { sq3_variant e; }
+sq3m_held() { sq3m held; }
+sq3m_release() { sq3m release; }
+sq4p_a() { sq4p a; }
+sq4p_b() { sq4p b; }
+rq_pass_row "SQ3a pre-acquire fault, queue is a regular file: fallback" sq3a
+rq_pass_row "SQ3b pre-acquire fault, queue is a symlink: fallback" sq3b
+if [ "$SQ_ROOT" = 1 ]; then skip "SQ3c root"; else rq_pass_row "SQ3c pre-acquire fault, queue mode 000: fallback" sq3c; fi
+rq_pass_row "SQ3d pre-acquire fault, seq.d is a regular file: fallback" sq3d
+rq_pass_row "SQ3e pre-acquire fault, empty identity: fallback" sq3e
+rq_pass_row "SQ3 held variant returns 75 by the original deadline + 1" sq3_held
+rq_pass_row "SQ3 a regular-file lock dir returns 2, grant error, writes nothing" sq3_lockdir
+rq_pass_row "SQ3m held: a mid-wait fault keeps the original deadline" sq3m_held
+rq_pass_row "SQ3m release: a mid-wait fault falls back and acquires before the deadline" sq3m_release
+rq_control SQ3m restart-budget sq3m_held "$MUT_RESTART"
+if [ "$SQ_ROOT" = 1 ]; then skip "SQ3g root"; else rq_pass_row "SQ3g holding listing fault keeps the slot as degraded" sq3g; fi
+rq_pass_row "SQ3p non-regular streak before the hold: degraded, streak untouched" sq3p
+rq_pass_row "SQ3w commit fault after a real decision: degraded, streak untouched" sq3w
+rq_control SQ3w plain-mv sq3w "$MUT_PLAINMV"
+if [ "$SQ_ROOT" = 1 ]; then skip "SQ3k root"; else rq_pass_row "SQ3k cleanup fault after the commit keeps the counted grant" sq3k; fi
+rq_pass_row "SQ3r malformed streak: one warning, reset, ranked grant" sq3r
+rq_pass_row "SQ3x-a expired deadline falls back with exactly one slot try" sq3x_a
+rq_pass_row "SQ3x-b a long barrier does not time out and an expired deadline gives 75" sq3x_b
+rq_pass_row "SQ3e non-entitled holder yields and returns 75 after the deadline" sq3e_non
+rq_pass_row "SQ3e entitled holder keeps its grant past the deadline" sq3e_ent
+rq_pass_row "SQ4 a freshly dead ticket ahead is reaped" sq4
+rq_pass_row "SQ4a a dead oldest is reaped before aging decides" sq4a
+rq_pass_row "SQ4p-a tomb revalidation: the target vanishes" sq4p_a
+rq_pass_row "SQ4p-b tomb revalidation: an in-place rewrite is restored" sq4p_b
+rq_control SQ4p reap-without-reread sq4p_b "$MUT_REAPDEL"
+rq_pass_row "SQ4r a reused pid is reaped" sq4r
+if [ "$SQ_ROOT" = 1 ]; then skip "SQ4u root"; elif ! rq_unsignalable_pid >/dev/null; then skip "SQ4u no unsignalable process on this host"; else rq_pass_row "SQ4u an inconclusive probe keeps the ticket until the lease ends" sq4u; fi
+rq_pass_row "SQ5 a stalled ticket is ignored, kept, and listed again once touched" sq5
+rq_pass_row "SQ6 malformed tickets are ignored and kept" sq6
+rq_pass_row "SQ7 the deadline gives 75, one busy report, one queue line" sq7
+rq_pass_row "SQ8 outputs and contracts: waited, deadline, slots, subshell" sq8
+rq_pass_row "SQ9 a plain acquire ignores the queue" sq9
+rq_pass_row "SQ15 an old dead or ownerless ticket is reaped on enqueue, live and fresh ones are kept" sq15
+rq_pass_row "SQ10 six ranked drivers are mutually exclusive" sq10
+rq_pass_row "SQ14a two slots: two holders at once, a third queues and enters on a release" sq14a
+rq_pass_row "SQ14b two slots: rank 1 beats rank 5 when one slot frees" sq14b
+rq_pass_row "SQ14c two slots: aging still lets the oldest through after K passes" sq14c
+rq_pass_row "SQ14d two slots: a dead ticket is reaped, no decision lock left" sq14d
+rq_pass_row "SQ14e two slots: a stale decision lock is reclaimed" sq14e
+rq_pass_row "SQ14f two slots: eight ranked drivers never exceed two inside" sq14f
+rq_pass_row "SQ14g two slots: a live decision-lock holder is reclaimed only after ten minutes" sq14g
+rq_pass_row "SQ11 a child of the holder is re-entrant and makes no ticket" sq11
+rq_pass_row "SQ12a arrival numbers are distinct and increasing" sq12a
+rq_pass_row "SQ12b a delayed claimant across a prune never reuses a number" sq12b
+rq_pass_row "SQ13a a recreated queue falls back" sq13a
+rq_pass_row "SQ13b a recreated queue never touches another attempt's ticket" sq13b
+rq_pass_row "SQ13c a replaced queue while holding degrades and leaves the other ticket" sq13c
+
+HR="$SCRATCH/hint replay"
+mkdir -p "$HR"
+HR_CMD=$(printf 'bash %q' "$HR/retry.sh")
+printf '. %q\nsuite_sem_acquire suite %q || exit $?\nsuite_sem_release\n' "$SQ_LIB" "$HR_CMD" >"$HR/retry.sh"
+new_sem
+sleep 120 &
+HR_OWNER=$!
+BG_PIDS="$BG_PIDS $HR_OWNER"
+mkdir -p "$SEM/slot-1"
+printf 'pid=%s\nidentity=%s\nlabel=suite\nstarted=%s\n' \
+    "$HR_OWNER" "$(rq_ident "$HR_OWNER")" "$(date +%s)" >"$SEM/slot-1/owner"
+hr_env() {
+    env -u HIMMEL_SUITE_SLOT_HELD -u SUITE_LOCK_WAIT \
+        HIMMEL_SUITE_SEMAPHORE_DIR="$SEM" HIMMEL_SUITE_SLOTS=1 "$@"
+}
+ERR=$(hr_env bash "$HR/retry.sh" 2>&1); RC=$?
+HINT_LINE=$(sed -n 's/^  \(SUITE_LOCK_WAIT=60 .*\)$/\1/p' <<<"$ERR")
+if [ "$RC" = 75 ] && [ "$(grep -c 'SUITE_LOCK_WAIT' <<<"$ERR")" = 1 ] \
+    && [ "$HINT_LINE" = "SUITE_LOCK_WAIT=60 $HR_CMD" ] \
+    && ! grep -qF 'e.g. 1800' <<<"$ERR" \
+    && grep -qF 'do not loop on rc 75' <<<"$ERR" \
+    && grep -qF 'HIMMEL_SUITE_SLOTS (default 3)' <<<"$ERR"; then
+    pass "busy hint: busy report emits exactly one SUITE_LOCK_WAIT=60 command without the old 1800 example"
+else
+    fail "busy hint: busy report -- expected rc 75 and one 60s command, got rc=$RC err: $ERR"
+fi
+
+START=$(date +%s)
+ERR=$(hr_env SUITE_LOCK_WAIT=2 bash "$HR/retry.sh" 2>&1); RC=$?
+ELAPSED=$(($(date +%s) - START))
+if [ "$RC" = 75 ] && [ "$ELAPSED" -ge 2 ]; then
+    pass "busy hint: a slot that stays busy past the deadline returns 75 (${ELAPSED}s)"
+else
+    fail "busy hint: deadline -- expected rc 75 after waiting, got rc=$RC in ${ELAPSED}s: $ERR"
+fi
+
+( sleep 2; rm -rf "$SEM/slot-1" ) &
+BG_PIDS="$BG_PIDS $!"
+if [ -n "$HINT_LINE" ]; then
+    ERR=$(hr_env bash -c "$HINT_LINE" 2>&1); RC=$?
+else
+    RC=no-hint
+fi
+if [ "$RC" = 0 ] && [ ! -e "$SEM/slot-1" ]; then
+    pass "busy hint: replaying the emitted command once acquires when the slot frees"
+else
+    fail "busy hint: replay -- expected rc 0 and a released slot, got rc=$RC: $ERR"
+fi
+kill "$HR_OWNER" 2>/dev/null || true
+
+sq_hint() {
+    rq_new SQ-HINT; rq_mut ''
+    rq_hold
+    rq_start E 0 SUITE_LOCK_WAIT=2
+    rq_until rq_returned E
+    rq_eq 'E rc' "$(rq_field E rc)" 75
+    rq_check 'E left no ticket' rq_no_tickets
+    rq_eq 'E hint lines' "$(rq_errcount E 'SUITE_LOCK_WAIT=60 hint E')" 1
+    rq_eq 'E 1800 lines' "$(rq_errcount E 'e\.g\. 1800')" 0
+    rq_enq L 9 ''
+    rq_enq A 0 ''
+    rq_release H
+    rq_until rq_acquired A
+    rq_release A
+    rq_until rq_acquired L
+    rq_eq 'order' "$(rq_order)" 'H A L'
+    rq_check 'no ticket left' rq_no_tickets
+    rq_end
+}
+rq_pass_row "busy hint: ranked wait: deadline 75, one hint, rank order, tickets cleaned" sq_hint
+
+SEM_LIB="$REPO_ROOT/scripts/lib/suite-semaphore.sh"
+
+orphan_reclaim_row() {
+    local noop="$1" rc
+    new_sem
+    mkdir -p "$SEM/slot-1"
+    sleep 60 &
+    local live=$!
+    BG_PIDS="$BG_PIDS $live"
+    printf 'pid=%s\nidentity=\nlabel=suite\nstarted=%s\n' "$live" "$(date +%s)" > "$SEM/slot-1/owner"
+    printf '%s\n' '#!/usr/bin/env bash' "rm -rf \"$SEM/slot-1\"" 'echo "reap-orphan-scopes: stopped himmel-batch-suite-1-1.scope (stub)"' >"$SCRATCH/reaper-live.sh"
+    printf '%s\n' '#!/usr/bin/env bash' 'exit 0' > "$SCRATCH/reaper-noop.sh"
+    local reaper="$SCRATCH/reaper-live.sh"
+    [ "$noop" = noop ] && reaper="$SCRATCH/reaper-noop.sh"
+    env -u HIMMEL_SUITE_SLOT_HELD HIMMEL_SUITE_SEMAPHORE_DIR="$SEM" HIMMEL_SUITE_SLOTS=1 SUITE_LOCK_WAIT=0 \
+        HIMMEL_REAP_ORPHAN_SCOPES="$reaper" bash -c ". '$SEM_LIB'; suite_sem_acquire suite hint" >/dev/null 2>&1
+    rc=$?
+    kill "$live" 2>/dev/null
+    return "$rc"
+}
+
+if orphan_reclaim_row reap; then pass "orphan reclaim: a busy slot freed by the scope reaper is acquired instead of refused"; else fail "orphan reclaim: slot stayed busy"; fi
+ORC=0
+orphan_reclaim_row noop || ORC=$?
+if [ "$ORC" = 75 ]; then pass "orphan reclaim control: with nothing reaped the busy slot still refuses (rc 75)"; else fail "orphan reclaim control: expected rc 75"; fi
+
+post_deadline_row() {
+    local out="$1" rc began
+    new_sem
+    mkdir -p "$SEM/slot-1"
+    sleep 60 &
+    local live=$!
+    BG_PIDS="$BG_PIDS $live"
+    printf 'pid=%s\nidentity=\nlabel=suite\nstarted=%s\n' "$live" "$(date +%s)" > "$SEM/slot-1/owner"
+    printf '%s\n' '#!/usr/bin/env bash' "rm -rf \"$SEM/slot-1\"" 'sleep 10' "echo '$out'" > "$SCRATCH/reaper-late.sh"
+    began=$SECONDS
+    env -u HIMMEL_SUITE_SLOT_HELD HIMMEL_SUITE_SEMAPHORE_DIR="$SEM" HIMMEL_SUITE_SLOTS=1 SUITE_LOCK_WAIT=2 HIMMEL_SUITE_SLOT_POLL=1 \
+        HIMMEL_REAP_ORPHAN_SCOPES="$SCRATCH/reaper-late.sh" bash -c ". '$SEM_LIB'; suite_sem_acquire suite hint" >/dev/null 2>&1
+    rc=$?
+    PD_SECS=$((SECONDS - began))
+    kill "$live" 2>/dev/null
+    return "$rc"
+}
+
+PRC=0
+post_deadline_row 'reap-orphan-scopes: stopped 1' || PRC=$?
+if [ "$PRC" = 0 ] && [ "$PD_SECS" -ge 10 ]; then pass "post-reap grant: a slot freed after the deadline is still granted"; else fail "post-reap grant: rc=$PRC after ${PD_SECS}s"; fi
+PRC=0
+post_deadline_row '' || PRC=$?
+if [ "$PRC" = 75 ]; then pass "post-reap expiry: a reaper that reports no stop still expires (rc 75)"; else fail "post-reap expiry: expected rc 75, got $PRC"; fi
+
+heavy_holder() {
+    local sem="$1" tag="$2"
+    env -u HIMMEL_SUITE_SLOT_HELD -u HIMMEL_HEAVY_LINT_HELD HIMMEL_SUITE_SEMAPHORE_DIR="$sem" HIMMEL_HEAVY_LINT_SLOTS=2 \
+        bash -c ". '$SEM_LIB'; suite_sem_heavy_acquire heavy-lint hint && : > '$SCRATCH/heavy-$tag.up'; while [ ! -e '$SCRATCH/heavy-stop' ]; do sleep 0.2; done" >/dev/null 2>&1 &
+    BG_PIDS="$BG_PIDS $!"
+}
+
+new_sem
+rm -f "$SCRATCH"/heavy-*
+heavy_holder "$SEM" a
+heavy_holder "$SEM" b
+HWAIT=0
+wait_file "$SCRATCH/heavy-a.up" || HWAIT=1
+wait_file "$SCRATCH/heavy-b.up" || HWAIT=1
+env -u HIMMEL_SUITE_SLOT_HELD -u HIMMEL_HEAVY_LINT_HELD HIMMEL_SUITE_SEMAPHORE_DIR="$SEM" HIMMEL_HEAVY_LINT_SLOTS=2 HIMMEL_HEAVY_LINT_WAIT=1 \
+    bash -c ". '$SEM_LIB'; suite_sem_heavy_acquire heavy-lint hint" >/dev/null 2>&1
+HRC=$?
+env -u HIMMEL_SUITE_SLOT_HELD HIMMEL_SUITE_SEMAPHORE_DIR="$SEM" HIMMEL_SUITE_SLOTS=1 SUITE_LOCK_WAIT=0 \
+    bash -c ". '$SEM_LIB'; suite_sem_acquire suite hint" >/dev/null 2>&1
+FRC=$?
+: > "$SCRATCH/heavy-stop"
+if [ "$HWAIT" = 0 ] && [ "$HRC" = 75 ] && [ "$FRC" = 0 ]; then
+    pass "heavy-lint: HIMMEL_HEAVY_LINT_SLOTS=2 refuses a third heavy run while a normal fast suite still gets a slot"
+else
+    fail "heavy-lint cap: holders timed out=$HWAIT (want 0), third heavy rc=$HRC (want 75), fast suite rc=$FRC (want 0)"
 fi
 
 if [ "$FAILED" -eq 0 ]; then

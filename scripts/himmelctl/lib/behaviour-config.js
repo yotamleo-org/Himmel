@@ -1,17 +1,9 @@
 'use strict';
-// scripts/himmelctl/lib/behaviour-config.js: behaviour-config keys
-// (HIMMEL_INITIATIVE, HANDOVER_DIR, commit rules) live in the tracked config
-// file ~/.himmel/himmel.conf, not the clone .env. Reads layer the same way
-// scripts/lib/load-dotenv.sh does: himmel.conf.local, selected station profile
-// (JIRA_BASE_URL only), himmel.conf, then the legacy clone .env (still honoured until scripts/setup/migrate-env-config.sh
-// has moved the key). Writes go to himmel.conf only.
 
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const probesLib = require('./probes.js');
-// Every himmel.conf write leaves an audit row and a backup. Required at the
-// write, not at load: CI stages scripts/himmelctl alone to run the bundle lint.
 const configAudit = () => require('../../lib/config-audit.cjs');
 
 function confPath({ home = os.homedir(), env = process.env } = {}) {
@@ -22,13 +14,66 @@ function confLocalPath(options) {
   return `${confPath(options)}.local`;
 }
 
+const BLANKS = /^[ \t\r\n\v\f]+|[ \t\r\n\v\f]+$/g;
+const CONF_CLASS_KEYS = new Set(
+  require('./config-keys.json').keys.filter((k) => k.class === 'config' && !k.envOnly).map((k) => k.name),
+);
+
+function stripComment(v) {
+  let quote = '';
+  let started = false;
+  let escaped = false;
+  for (let i = 0; i < v.length; i += 1) {
+    const c = v[i];
+    if (!started) {
+      if (c === ' ' || c === '\t') continue;
+      started = true;
+      if (c === '"' || c === "'") { quote = c; continue; }
+    }
+    if (quote) {
+      if (quote === '"' && escaped) { escaped = false; continue; }
+      if (quote === '"' && c === '\\') { escaped = true; continue; }
+      if (c === quote) quote = '';
+      continue;
+    }
+    if (c === '#' && i > 0 && (v[i - 1] === ' ' || v[i - 1] === '\t')) return v.slice(0, i);
+  }
+  return v;
+}
+
+function parseConf(text, { raw = false } = {}) {
+  const out = Object.create(null);
+  for (const rawLine of text.split('\n')) {
+    const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine;
+    if (line === '' || line[0] === '#') continue;
+    const eq = line.indexOf('=');
+    if (eq === -1) continue;
+    const key = line.slice(0, eq).replace(BLANKS, '');
+    if (key in out) continue;
+    let value = stripComment(line.slice(eq + 1)).replace(BLANKS, '');
+    if (!raw && value.length >= 2 && (value[0] === '"' || value[0] === "'") && value[value.length - 1] === value[0]) {
+      value = value.slice(1, -1);
+    }
+    out[key] = value;
+  }
+  return out;
+}
+
+function readConf(file, opts) {
+  try {
+    return parseConf(fs.readFileSync(file, 'utf8'), opts);
+  } catch (e) {
+    return null;
+  }
+}
+
 function configFiles(options = {}, key) {
   const conf = confPath(options);
   const local = confLocalPath(options);
   const env = options.env || process.env;
-  const name = env.HIMMEL_PROFILE || (readParsed(local) || {}).HIMMEL_PROFILE;
+  const name = env.HIMMEL_PROFILE || (readConf(local, { raw: true }) || {}).HIMMEL_PROFILE;
   let profile;
-  if (key === 'JIRA_BASE_URL' && name && !name.startsWith('.') && /^[A-Za-z0-9._-]+$/.test(name)) {
+  if (CONF_CLASS_KEYS.has(key) && name && !name.startsWith('.') && /^[A-Za-z0-9._-]+$/.test(name)) {
     try {
       const target = path.resolve(path.dirname(conf), fs.readlinkSync(conf));
       profile = path.join(path.dirname(target), 'profiles', `${name}.conf`);
@@ -37,9 +82,6 @@ function configFiles(options = {}, key) {
   return [local, profile, conf].filter(Boolean);
 }
 
-// Absent file -> null. Any other read error rethrows: an unreadable file must
-// not read as unset, or a toggle would derive its replacement from an empty
-// value and drop every token already stored.
 function readParsed(file) {
   let raw;
   try {
@@ -51,47 +93,81 @@ function readParsed(file) {
   return probesLib.parseDotEnv(raw);
 }
 
-// { value, file } for KEY from the first layer that sets it non-empty;
-// { value: '', file: confPath() } when none does (file = where a set lands).
+function layers(options, key, legacyEnvFile) {
+  const out = configFiles(options, key).map((file) => ({ file, read: () => readConf(file) }));
+  if (legacyEnvFile) out.push({ file: legacyEnvFile, read: () => readParsed(legacyEnvFile) });
+  return out;
+}
+
 function readConfigVar(key, legacyEnvFile, options) {
-  for (const file of [...configFiles(options, key), legacyEnvFile]) {
-    if (!file) continue;
-    const parsed = readParsed(file);
+  for (const { file, read } of layers(options, key, legacyEnvFile)) {
+    const parsed = read();
     if (parsed && parsed[key]) return { value: parsed[key], file };
   }
   return { value: '', file: confPath(options) };
 }
 
-// Every layer file that sets KEY non-empty, highest precedence first. An empty
-// value reads as unset, so clearing a key means blanking it in each of these.
+function envOrConf(key, options = {}) {
+  const env = options.env || process.env;
+  if (env[key]) return env[key];
+  try { return readConfigVar(key, null, options).value; } catch (e) { return ''; }
+}
+
 function layersSetting(key, legacyEnvFile, options) {
   const files = [];
-  for (const file of [...configFiles(options, key), legacyEnvFile]) {
-    if (!file) continue;
-    const parsed = readParsed(file);
+  for (const { file, read } of layers(options, key, legacyEnvFile)) {
+    const parsed = read();
     if (parsed && parsed[key]) files.push(file);
   }
   return files;
 }
 
-// The file a non-empty write of KEY must land in to take effect: the
-// himmel.conf.local override when it sets KEY, else himmel.conf.
-function writeTarget(key) {
-  const local = confLocalPath();
-  const parsed = readParsed(local);
-  return parsed && parsed[key] ? local : confPath();
+function profileLayer(key) {
+  return configFiles({}, key).find((f) => f !== confLocalPath() && f !== confPath()) || null;
 }
 
-// Replace each key's line in place (first match; later duplicates dropped),
-// append the missing ones, drop every dropKeys entry not in entries, leave every
-// other line untouched. A line counts as the key's when the reader would read
-// it as that key (leading whitespace allowed). Creates the file and its
-// directory when absent; the write goes through a temp file and a rename. A
-// linked file (the luna --vault layout) is written at its target, so the link
-// survives.
+function writeTarget(key) {
+  const local = confLocalPath();
+  const parsed = readConf(local);
+  if (parsed === null) {
+    let exists = true;
+    try { fs.statSync(local); } catch (e) { exists = false; }
+    if (exists) return local;
+  } else if (parsed[key]) {
+    return local;
+  }
+  const profile = configFiles({}, key).find((f) => f !== local && f !== confPath());
+  const profileParsed = profile ? readConf(profile) : null;
+  return profileParsed && profileParsed[key] ? local : confPath();
+}
+
+function explain(key, legacyEnvFile, options) {
+  const local = confLocalPath(options);
+  const conf = confPath(options);
+  for (const { file, read } of layers(options, key, legacyEnvFile)) {
+    const parsed = read();
+    if (!parsed || !parsed[key]) continue;
+    const layer = file === local ? 'himmel.conf.local' : file === conf ? 'himmel.conf' : file === legacyEnvFile ? 'env-file' : 'profile';
+    return { value: parsed[key], layer, file };
+  }
+  return { value: '', layer: 'default', file: conf };
+}
+
 function upsertConfEntries(link, entries, dropKeys) {
+  configAudit().lock(link);
+  try {
+    rewriteConf(link, entries, dropKeys);
+  } finally {
+    configAudit().unlock(link);
+  }
+}
+
+function rewriteConf(link, entries, dropKeys) {
   const file = linkTarget(link);
-  const isKey = (l, k) => l.trimStart().startsWith(`${k}=`);
+  const isKey = (l, k) => {
+    const eq = l.indexOf('=');
+    return eq !== -1 && l.slice(0, eq).replace(BLANKS, '') === k;
+  };
   let lines = [];
   try { lines = fs.readFileSync(file, 'utf8').split('\n'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
   if (lines.length > 0 && lines[lines.length - 1] === '') lines.pop();
@@ -114,14 +190,12 @@ function upsertConfEntries(link, entries, dropKeys) {
     fs.writeFileSync(tmp, `${lines.join('\n')}\n`, { mode });
     fs.renameSync(tmp, file);
   } catch (e) {
-    try { fs.unlinkSync(tmp); } catch (_) { /* tmp never created */ }
+    try { fs.unlinkSync(tmp); } catch (_) { }
     throw e;
   }
   configAudit().post(auditId, file, 'write', 'himmelctl behaviour-config');
 }
 
-// The path a write to FILE must replace: the end of FILE's link chain (a
-// dangling chain included), else FILE itself.
 function linkTarget(file) {
   try { return fs.realpathSync(file); } catch (e) { if (e.code !== 'ENOENT') throw e; }
   let target = file;
@@ -136,15 +210,15 @@ function linkTarget(file) {
   throw Object.assign(new Error(`too many links: ${file}`), { code: 'ELOOP' });
 }
 
-// A directory path a KEY=value line can carry: absolute and normalized (no
-// '.', '..', '//' or trailing '/'), at most 1024 bytes, from a character set
-// with no control byte, quote, '#', '$' or backslash, so neither the conf
-// parsers (comment strip, trim, quote strip) nor an argv can read it as more
-// than one path.
 const CONF_PATH_RE = /^(\/[A-Za-z0-9._@+,:=~ -]+)+$/;
 function confPathOk(v) {
-  return typeof v === 'string' && v.length <= 1024 && CONF_PATH_RE.test(v)
-    && v === v.trim() && path.posix.normalize(v) === v;
+  if (typeof v !== 'string' || v.length > 1024 || v !== v.trim()) return false;
+  const rest = v.replace(/^[A-Za-z]:(?=\/)/, '');
+  return CONF_PATH_RE.test(rest) && path.posix.normalize(rest) === rest;
 }
 
-module.exports = { confPath, confLocalPath, readConfigVar, layersSetting, writeTarget, upsertConfEntries, confPathOk };
+function confPathNormalize(v) {
+  return /^[A-Za-z]:[\\/]/.test(v) ? v.replace(/\\/g, '/') : v;
+}
+
+module.exports = { confPath, confLocalPath, readConfigVar, envOrConf, layersSetting, profileLayer, writeTarget, upsertConfEntries, confPathOk, confPathNormalize, explain };

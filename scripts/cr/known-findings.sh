@@ -44,7 +44,6 @@
 #      CR_LEDGER (default: $(git rev-parse --git-common-dir)/cr-critic-scores.jsonl)
 # Exit: 0 (advisory — a match is NOT a failure), 2 usage / missing input / unknown detector type, 3 (--diff --area only) an open hit.
 set -uo pipefail
-# a relative-entry copy that is not the anchor's hands off to it.
 case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
 . "$_ah_d/anchor-handoff.sh" || exit 2
 
@@ -55,13 +54,10 @@ PROMO_N="${KNOWN_FINDINGS_PROMOTE_N:-}" PROMO_M="${KNOWN_FINDINGS_PROMOTE_M:-}"
 while [ $# -gt 0 ]; do
   case "$1" in
     --diff)      MODE="diff"
-                 # Range optional (panel r5 codex-1): a bare `--diff` resolves
-                 # <default-branch>...HEAD itself, so the runbook line stays a
-                 # literal single command the permission allow-list can match
-                 # instead of a `$(...)`/`||` compound.
                  if [ $# -ge 2 ] && [ "${2#-}" = "$2" ]; then RANGE="$2"; shift 2; else RANGE=""; shift; fi;;
     --prompt)    MODE=prompt; shift;;
     --list)      MODE=list; shift;;
+    --classify)  MODE=classify; shift;;
     --ladder)    MODE=ladder; shift;;
     --refresh)   MODE=refresh; shift;;
     --learnings) [ $# -ge 2 ] || { echo "known-findings.sh: --learnings requires a csv path" >&2; exit 2; }; LEARNINGS="$2"; shift 2;;
@@ -75,7 +71,7 @@ while [ $# -gt 0 ]; do
     *) echo "known-findings.sh: unknown option $1" >&2; exit 2;;
   esac
 done
-[ -n "$MODE" ] || { echo "known-findings.sh: one of --diff <range> | --prompt | --list | --ladder | --refresh is required" >&2; exit 2; }
+[ -n "$MODE" ] || { echo "known-findings.sh: one of --diff <range> | --prompt | --list | --classify | --ladder | --refresh is required" >&2; exit 2; }
 case "$PROMO_N" in *[!0-9]*) echo "known-findings.sh: promotion N must be a non-negative integer (got '$PROMO_N')" >&2; exit 2;; esac
 case "$PROMO_M" in *[!0-9]*) echo "known-findings.sh: promotion M must be a non-negative integer (got '$PROMO_M')" >&2; exit 2;; esac
 [ -z "$OPT_BRANCH$OPT_HEAD" ] || [ "$AREA" = 1 ] || { echo "known-findings.sh: --branch and --head are valid only with --diff --area" >&2; exit 2; }
@@ -83,8 +79,6 @@ case "$OPT_BRANCH" in -*|*[[:space:][:cntrl:]]*) echo "known-findings.sh: --bran
 case "$OPT_HEAD" in *[!0-9a-f]*) echo "known-findings.sh: --head must be 7 to 40 lowercase hex characters (got '$OPT_HEAD')" >&2; exit 2;; esac
 [ -z "$OPT_HEAD" ] || [ "${#OPT_HEAD}" -ge 7 ] && [ "${#OPT_HEAD}" -le 40 ] || { echo "known-findings.sh: --head must be 7 to 40 lowercase hex characters (got '$OPT_HEAD')" >&2; exit 2; }
 [ "$AREA" = 0 ] || [ "$MODE" = diff ] || { echo "known-findings.sh: --area is valid only with --diff" >&2; exit 2; }
-# --refresh writes the catalogue, so it targets the caller's tree however this copy was entered
-# (relative hand-off or the absolute anchor spelling); an explicit KNOWN_FINDINGS_FILE wins.
 if [ "$MODE" = refresh ] && [ -z "${KNOWN_FINDINGS_FILE:-}" ]; then
   _kf_top="$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE git rev-parse --show-toplevel 2>/dev/null)" || _kf_top=""  # swallow-ok: no git tree is reported just below
   KF="$_kf_top/scripts/cr/known-findings.json"
@@ -102,8 +96,6 @@ if [ "$MODE" = diff ]; then
   fi
   DIFF_FILE="$(mktemp "${TMPDIR:-/tmp}/known-findings.XXXXXX")" || { echo "known-findings.sh: mktemp failed" >&2; exit 2; }
   trap 'rm -f "$DIFF_FILE"' EXIT
-  # -U0: added/removed lines only; -M: renames keep their new path. A failed
-  # git diff must surface, never read as "clean".
   if ! git diff -U0 -M --no-color "$RANGE" > "$DIFF_FILE" 2>/dev/null; then
     echo "known-findings.sh: git diff $RANGE failed" >&2; exit 2
   fi
@@ -255,6 +247,23 @@ const attributed = (c, r, requireMatch) => {
   return typeof r.text === "string" && new RegExp(c.match, "i").test(r.text);
 };
 const DAY = 864e5;
+
+if (MODE === "classify") {
+  const input = fs.readFileSync(0, "utf8").split("\n").filter((l) => l.trim());
+  const lines = [];
+  for (const l of input) {
+    let r;
+    try { r = JSON.parse(l); } catch (e) { r = null; }
+    if (!r || typeof r !== "object" || Array.isArray(r)) { console.error("known-findings.sh: --classify: a stdin line is not a JSON object"); process.exit(2); }
+    const c = classes.find((k) => attributed(k, r, true));
+    lines.push(`${String(r.finding_id ?? "").replace(/[\t\r\n]/g, (x) => (x === "\t" ? "\\t" : x === "\r" ? "\\r" : "\\n"))}\t${c ? c.id : "unclassified"}`);
+  }
+  const buf = Buffer.from(lines.length ? lines.join("\n") + "\n" : "");
+  for (let off = 0; off < buf.length;) {
+    try { off += fs.writeSync(1, buf, off); } catch (e) { if (e.code !== "EAGAIN") throw e; }
+  }
+  process.exit(0);
+}
 
 if (MODE === "list") {
   // Paste-safe markdown cells: escape | and collapse newlines.

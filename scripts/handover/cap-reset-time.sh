@@ -35,9 +35,6 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# python3 hang armor: the Windows Store python3 stub can wedge
-# (ignores SIGTERM, orphan child holds the $() pipe). arm-resume --time auto
-# calls this script, so every python call goes through the shared armor.
 # shellcheck source=../lib/py-armor.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/../lib/py-armor.sh"
@@ -45,7 +42,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WINDOW="five_hour"
 CACHE_PATH="/tmp/claude/statusline-usage-cache.json"
 MAX_AGE_SEC=300
-OUTPUT=hhmm   # hhmm | raw | epoch
+OUTPUT=hhmm
 
 usage() {
     cat <<'EOF'
@@ -75,9 +72,6 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-# Accept hyphen or underscore form ("five-hour" or "five_hour"). The
-# cache uses underscores; the operator-facing flag accepts hyphens
-# because shell convention.
 case "$WINDOW" in
     five-hour|five_hour)   WINDOW="five_hour" ;;
     seven-day|seven_day)   WINDOW="seven_day" ;;
@@ -96,9 +90,7 @@ if [ ! -f "$CACHE_PATH" ]; then
     exit 2
 fi
 
-# Freshness check. Skip if --max-age 0.
 if [ "$MAX_AGE_SEC" -gt 0 ]; then
-    # GNU stat / BSD stat / armored-python fallback (scripts/lib/py-armor.sh).
     cache_mtime=$(py_armor_mtime "$CACHE_PATH")
     if [ -z "$cache_mtime" ]; then
         echo "ERR cap-reset-time: could not stat cache file: $CACHE_PATH" >&2
@@ -114,11 +106,6 @@ if [ "$MAX_AGE_SEC" -gt 0 ]; then
     fi
 fi
 
-# a cache stamped by a different account is a stale number
-# under this identity — treat it the same as the existing "can't trust
-# this window" contract (missing/null resets_at) rather than inventing a
-# new exit path. A missing/unreadable helper degrades to "can't tell" —
-# never a hard failure — so it falls through to the same lack of trust.
 IDLIB="$SCRIPT_DIR/../lib/usage-cache-identity.sh"
 # shellcheck source=../lib/usage-cache-identity.sh
 if ! { [ -r "$IDLIB" ] && . "$IDLIB"; } 2>/dev/null; then
@@ -131,8 +118,6 @@ if usage_cache_account_mismatch "$CACHE_PATH"; then
     exit 3
 fi
 
-# Extract .resets_at via jq. Cache uses underscore keys (five_hour /
-# seven_day) — already normalised above.
 resets_at_iso=$(jq -r ".${WINDOW}.resets_at // \"\"" < "$CACHE_PATH" 2>/dev/null || true)
 if [ -z "$resets_at_iso" ] || [ "$resets_at_iso" = "null" ]; then
     echo "ERR cap-reset-time: ${WINDOW}.resets_at is null or missing in cache" >&2
@@ -141,13 +126,6 @@ if [ -z "$resets_at_iso" ] || [ "$resets_at_iso" = "null" ]; then
     exit 3
 fi
 
-# resets_at is ISO 8601 UTC like "2026-05-25T11:40:01.173252+00:00".
-# Schema drift: newer statusline builds
-# write resets_at as a RAW EPOCH STRING like "1783760400" for both the
-# five_hour and seven_day windows. Detect that form first and use it
-# directly; otherwise convert ISO -> epoch via armored python3 (portable
-# across gitbash/linux/macos without GNU date -d, which BSD date lacks;
-# capture goes through a file, not $(), per the python3 hang armor).
 if [[ "$resets_at_iso" =~ ^[0-9]+$ ]]; then
     resets_at_epoch="$resets_at_iso"
 else
@@ -155,12 +133,9 @@ py_armor_capture -c '
 import sys
 from datetime import datetime, timezone
 s = sys.argv[1]
-# fromisoformat handles ISO 8601 with +00:00 offset on python 3.11+;
-# on older 3.10 strip the fractional sub-second to be safe.
 try:
     dt = datetime.fromisoformat(s)
 except ValueError:
-    # Older python: strip fractional seconds + try again.
     base, _, _ = s.partition(".")
     dt = datetime.fromisoformat(base + "+00:00")
 if dt.tzinfo is None:
@@ -181,14 +156,10 @@ case "$OUTPUT" in
         printf '%s\n' "$resets_at_epoch"
         ;;
     hhmm)
-        # Convert epoch -> HH:MM local. Armored python3 path so we don't
-        # depend on GNU date -d (capture via file: this script's stdout is
-        # often a caller's $() pipe — arm-resume captures it).
         py_armor_capture -c '
 import sys
 from datetime import datetime
 epoch = int(sys.argv[1])
-# .astimezone() with no arg uses the system tz.
 local = datetime.fromtimestamp(epoch).astimezone()
 print(local.strftime("%H:%M"))
 ' "$resets_at_epoch" || {

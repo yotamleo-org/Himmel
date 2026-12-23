@@ -109,3 +109,22 @@ updates the record. Rule 3 fails until every row of that family has been read ag
 the new guide and says so in `checked`. Rule 4 fails until a file whose sentence now
 rests on the new guide says so in `tuned_for`. A prompt the new guide leaves
 unchanged keeps its `tuned_for` and goes on running on the older model.
+
+## Model ladder
+
+`supported-models.json` (version 1) also holds the tier ladder. `scripts/lib/supported-models.cjs`
+checks its shape, `model-data.mjs` loads it, and `node scripts/lanes/route.mjs ladder show|same|resolve`
+answers from it. `route.mjs` derives its `classes` and `ladder` from the bands.
+
+| Key | Meaning |
+|---|---|
+| `bands[]` | `{name, from, efforts}`, lowest first. A line's band is the last one whose `from` is at or below its rank. `efforts` are the band's rungs |
+| `lines{}` | `<prefix>:<name>` to `{rank}`: 0 to 100, or `null` for unranked, with an optional `provisional` or `why` |
+| `family_patterns[]` | `{re, family}`: the family of an id the list does not hold |
+| `models[].rank` | optional override of the line's rank for one model |
+
+An unknown id takes a line's rank only when the rest of the id, without the family prefix and version,
+is exactly that line's name. It is never refused.
+
+`HIMMEL_MODELS_OVERLAY` names a JSON file that adds or overrides `bands`, `lines` and `models` by
+name or id. An invalid overlay is ignored as a whole, with one warning.

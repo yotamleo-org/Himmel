@@ -1,31 +1,5 @@
 #!/usr/bin/env bash
-# Suite for docs/guide/how-a-change-ships.html, the delivery graph page, and
-# its data file docs/guide/how-a-change-ships/graph.json.
-#
-# The data file names, for every node of the graph, its reach, its loop and the
-# chains of checks that decide each move, each check citing the file and the
-# exact string (refusal, exit row, outcome) it stands for. The page is the same
-# content as static HTML. Cases:
-#
-#   1. DATA    — the data file parses; every node, chain row and edge has its
-#                fields; ids are unique; every edge joins known nodes.
-#   2. SOURCES — every cited file exists in the tree and still holds its cited
-#                string. A moved line is only noted: the string is the claim.
-#   3. REACH   — "in your project" sources are in scripts/adopt.sh
-#                PORTABLE_FILES, "from your himmel clone" sources are not, and
-#                "on by default" sources are plugin files.
-#   4. PAGE    — with JS off (no scripts, nothing hidden), every node is a
-#                <details> holding its label, reach, loop and every chain text,
-#                and every edge and node is drawn in the graph.
-#   5. SELECT  — every cited file's basename is named on a `# selector: names`
-#                line below, so scripts/cr/impacted-suites.sh runs this suite when
-#                it changes.
-#   6. CONTROL — on a temp copy: a renamed source file and a reworded refusal
-#                string fail case 2, a source moved into PORTABLE_FILES fails
-#                case 3, and a page missing one chain row fails case 4, so no
-#                case passes vacuously.
-#
-# Cited files (basenames, for impacted-suites.sh):
+# Suite for docs/guide/how-a-change-ships.html and its data file how-a-change-ships/graph.json.
 # selector: names adopt.sh usage-preflight.sh headed-arm-worker.sh _new-worktree.sh
 # selector: names check-worktree-isolation.sh check-commit-msg.sh block-edit-on-main.sh
 # selector: names block-read-secrets.sh block-destructive-commands.sh auto-approve-safe-bash.sh
@@ -34,10 +8,7 @@
 # selector: names check-ci.sh pr-check.md review-round.sh clear-review-marker.sh
 # selector: names check-cr-marker-on-pr-create.sh review-merge-gate.sh ci-green-gate.sh
 # selector: names go-gate.sh ready-check.sh go.sh merge-on-green.sh chief.sh relay-batch.sh
-#
 # Platform guard (posix-bash): POSIX bash 3.2+, python3.
-# Usage: bash scripts/docs/test-how-a-change-ships.sh [repo-root]
-# Exit:  0 = every case passed, 1 = at least one failed (all are reported).
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -56,8 +27,6 @@ command -v python3 >/dev/null 2>&1 || { echo "FAIL: python3 required" >&2; exit 
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/how-a-change-ships.XXXXXX") || exit 1
 trap 'rm -rf "$TMP"' EXIT
 
-# check <case> <root> [page]: prints one problem per line, nothing when clean.
-# Lines starting "note:" are not problems.
 check() {
   python3 -I - "$1" "$2" "$DATA_REL" "${3:-$2/$PAGE_REL}" "$SELF" <<'PY' || echo "checker crashed"
 import html, json, os, re, sys
@@ -280,8 +249,6 @@ run_case "3. REACH: every reach tag matches the starter install" reach
 run_case "4. PAGE: every node, loop and chain text is on the page with JS off" page
 run_case "5. SELECT: every cited file is named in this suite" select
 
-# --- 6. CONTROL: a temp copy holding the data file, the page, adopt.sh and
-# every cited file; each mutation must make its case fail.
 C="$TMP/copy"
 mkdir -p "$C"
 cited=$(python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); print("\n".join(sorted({r["source"]["file"] for n in d["nodes"] for c in n["chains"] for r in c["rows"] if r.get("source")})))' "$ROOT/$DATA_REL" 2>/dev/null)
@@ -330,7 +297,6 @@ for n in d["nodes"]:
   cp "$TMP/saved" "$C/scripts/adopt.sh"
   if grep -qF "($clone_src): says" <<< "$r"; then ok "6c. CONTROL: a himmel-clone source in PORTABLE_FILES fails case 3"; else bad "6c. CONTROL: a himmel-clone source in PORTABLE_FILES fails case 3" "got: ${r:-nothing}"; fi
 
-  # A row whose text is plain words reads the same in the HTML source.
   next=$(python3 -I -c 'import json,re,sys; d=json.load(open(sys.argv[1]))
 print(next(r["next"] for n in d["nodes"] for c in n["chains"] for r in c["rows"] if re.fullmatch(r"[A-Za-z ,.]+", r["next"])))' "$ROOT/$DATA_REL")
   python3 -I -c 'import sys; p,t=sys.argv[1],sys.argv[2]; s=open(p,encoding="utf-8").read(); open(p,"w",encoding="utf-8").write(s.replace(t,"",1))' "$C/$PAGE_REL" "$next"

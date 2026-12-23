@@ -28,5 +28,27 @@
   ],
   "egress_provider": "google-antigravity",
   "lane": "antigravity-t3",
-  "quota_source": "pending"
+  "quota_source": "agy-usage",
+  "plugins": {
+    "pstack": "himmel copy",
+    "unslop": "unavailable",
+    "no-comments": "unavailable",
+    "comment-sicko": "unavailable",
+    "technical-writing": "unavailable",
+    "humanizer": "unavailable",
+    "i-have-adhd": "native @ 1ecea199",
+    "superpowers": "native @ 7.0.2",
+    "domain-modeling": "unavailable",
+    "writing-for-agents": "unavailable",
+    "test-audit": "unavailable",
+    "claude-hud": "unavailable",
+    "telegram-himmel": "unavailable",
+    "qmd": "unavailable",
+    "graphify": "native @ 0.9.106",
+    "cr-floor-reviewer": "unavailable",
+    "coderabbit": "native @ 13c46c8f",
+    "find-docs": "native @ b1e3611e",
+    "impeccable": "native @ skill-v4.10.0",
+    "obsidian-skills": "native @ 1.2.1"
+  }
 }

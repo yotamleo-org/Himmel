@@ -15,24 +15,13 @@
 #   1 — refs found in non-exempt staged file
 set -uo pipefail
 
-# Eight blocked tools, alternated for one grep pass. Keep in sync with
-# scripts/hooks/block-mcp-when-plugin-exists.sh.
-# `\b` is GNU-only in grep -E; BSD grep on macOS treats it as a literal.
-# Use `($|[^A-Za-z0-9_])` instead for portable right-anchoring against
-# extensions like `getJiraIssueXYZ` or `getJiraIssueRemoteIssueLinks`.
 PATTERN='mcp__plugin_atlassian_atlassian__(getJiraIssue|searchJiraIssuesUsingJql|createJiraIssue|editJiraIssue|addCommentToJiraIssue|getTransitionsForJiraIssue|transitionJiraIssue|getVisibleJiraProjects)($|[^A-Za-z0-9_])'
 
-# Self-test PATTERN at startup. A regex compile failure or accidental
-# de-anchoring would otherwise let every commit through silently.
 if ! printf 'mcp__plugin_atlassian_atlassian__getJiraIssue\n' | grep -E "$PATTERN" >/dev/null 2>&1; then
     echo "check-mcp-plugin-refs: PATTERN failed self-test — refusing" >&2
     exit 1
 fi
 
-# Files allowed to reference these names — the hook implementation, its
-# smoke test, this gate, and its smoke test. Match repo-relative path
-# (not basename) so an attacker cannot drop an evil file at any path
-# with one of these basenames and inherit the exemption.
 is_exempt() {
     case "$1" in
         scripts/hooks/block-mcp-when-plugin-exists.sh) return 0 ;;
@@ -47,12 +36,8 @@ is_exempt() {
     esac
 }
 
-# pre-commit framework passes staged filenames as argv (we declare
-# pass_filenames: true). Fall back to a diff if argv is empty so
-# always_run usage also works.
 files=("$@")
 if [ "${#files[@]}" -eq 0 ]; then
-    # bash 3.2-safe (macOS): no mapfile.
     while IFS= read -r _line; do files+=("$_line"); done < <(git diff --cached --name-only --diff-filter=ACMR 2>/dev/null || true)
 fi
 [ "${#files[@]}" -eq 0 ] && exit 0

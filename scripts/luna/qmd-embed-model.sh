@@ -33,7 +33,7 @@
 # Exit codes:
 #   0 ok | 1 usage | 2 refused (capability, guard, daemon running)
 #   3 MISMATCH: the index holds vectors from a model other than the configured one
-#   4 cannot verify (sqlite3 missing, unreadable index)
+#   4 cannot verify (sqlite3 missing, unreadable index, maintenance marker active)
 #   5 a step failed (copy, embed, swap)
 #
 # Config and index paths follow qmd's own resolution: QMD_CONFIG_DIR, else
@@ -44,8 +44,6 @@ set -euo pipefail
 
 GEMMA_URI='hf:ggml-org/embeddinggemma-300M-GGUF/embeddinggemma-300M-Q8_0.gguf'
 QWEN_URI='hf:Qwen/Qwen3-Embedding-0.6B-GGUF/Qwen3-Embedding-0.6B-Q8_0.gguf'
-# The remote route (the measured A/B winner, served by OpenRouter). The qmd fork gives
-# any qwen*embed* model id the Qwen3 query-instruction prefix, openai: included.
 REMOTE_URI="${QMD_REMOTE_EMBED_MODEL:-openai:qwen/qwen3-embedding-8b}"
 MIN_VRAM_MIB=4096
 MIN_RAM_KIB=4194304
@@ -85,8 +83,6 @@ model_uri() {
     esac
 }
 
-# models.embed from a qmd config file (empty when unset). A two-level YAML read:
-# the `embed:` key directly under a top-level `models:` block.
 yml_embed() {
     [ -f "$1" ] || return 0
     awk '
@@ -106,7 +102,6 @@ configured_model() {
     else printf '%s\n' "$GEMMA_URI"; fi
 }
 
-# Rewrite models.embed in a config file atomically, keeping every other line.
 write_yml_embed() {
     local file="$1" uri="$2" db="${3:-}" tmp
     [ -n "$db" ] || db="$(index_file)"
@@ -138,10 +133,7 @@ write_yml_embed() {
     mv -f "$tmp" "$file"
 }
 
-# A config or an environment variable naming a remote (openai:) model must pass
-# the egress gate for every collection the config holds. Fails closed when the gate or node is missing.
 jina_gate_ok() {
-    # intentional: the \\ alternative is conservative fail-closed detection (a config backslash only requires node and the gate); narrowing it is a security-logic change needing its own review
     local remote=0
     case "${QMD_EMBED_MODEL:-}${QMD_RERANK_MODEL:-}${QMD_GENERATE_MODEL:-}" in *openai:*) remote=1 ;; esac
     if [ "$remote" -eq 0 ] && ! grep -Eqs '^[^#]*(openai:|\\)' "$1"; then return 0; fi
@@ -150,8 +142,6 @@ jina_gate_ok() {
     node "$HERE/../qmd/qmd-jina-gate.mjs" "$1" "$2" >&2
 }
 
-# --- capability --------------------------------------------------------------
-# Prints one tab-separated line: <build|query|none> <reason>.
 capability() {
     local vram="" mem_kib="" os arch
     os="$(uname -s 2>/dev/null || echo unknown)"
@@ -183,19 +173,31 @@ capability() {
     fi
 }
 
-# --- index inspection --------------------------------------------------------
+maintenance_clear() {
+    local db="$1" canonical marker
+    canonical="$(python3 -I -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$db")" || return 4
+    for marker in "${QMD_MAINTENANCE_MARKER:-${XDG_CACHE_HOME:-$HOME/.cache}/qmd/.maintenance.lock.marker}" \
+        "$(dirname "$db")/.maintenance.marker" "$(dirname "$canonical")/.maintenance.marker"; do
+        if [ -e "$marker" ] || [ -L "$marker" ]; then
+            echo "ERR qmd-embed-model: maintenance active ($marker); retry after maintenance completes" >&2
+            return 4
+        fi
+    done
+}
 need_sqlite() { command -v sqlite3 >/dev/null 2>&1 || die 4 "sqlite3 not on PATH; cannot read the index to verify its embed model"; }
 index_models() {
+    maintenance_clear "$1" || return $?
     sqlite3 -readonly "$1" "SELECT DISTINCT model FROM content_vectors ORDER BY model;" 2>/dev/null
 }
 index_dims() {
+    maintenance_clear "$1" || return $?
     sqlite3 -readonly "$1" "SELECT sql FROM sqlite_master WHERE name='vectors_vec';" 2>/dev/null \
         | sed -n 's/.*float\[\([0-9]*\)\].*/\1/p'
 }
 
-# Compare a configured model with an index. rc 0 match/empty, 3 mismatch, 4 cannot read.
 compare_index() {
     local idx="$1" want="$2" models rc=0 m bad=""
+    maintenance_clear "$idx" || return $?
     if [ ! -f "$idx" ]; then say "no index at $idx yet; nothing to compare"; return 0; fi
     need_sqlite
     models="$(index_models "$idx")" || rc=$?
@@ -224,25 +226,10 @@ compare_index() {
     return 0
 }
 
-# A qmd process that holds or writes the live index: the MCP daemon, or an
-# update/embed run (the scheduled reindex).
 daemon_running() {
     pgrep -f 'qmd(\.js)? (mcp|update|embed)' >/dev/null 2>&1
 }
 
-# --- swap lock -------------------------------------------------
-# A daemon relaunched mid-swap (the SessionStart hook ensure-qmd-daemon.sh does
-# it for any new Claude session) served the OLD model's query embeddings against
-# the NEW vectors. `swap` holds this lock from its liveness check to its commit
-# or rollback, and the daemon start path refuses while it is held. A mkdir lock
-# (atomic) in qmd's cache dir, holder pid and role (swap or ensure) inside. A
-# swap refuses on ANY live holder, a running daemon start included; the start
-# refuses only on role=swap and defers quietly to another start. The same path and stale rule
-# are inlined in marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh, which
-# cannot source this repo. A lock whose pid is dead is stale; one with no pid
-# file is stale once a minute old (the holder died between mkdir and the write).
-# The qmd fork's own `mcp --http` start (src/cli/swap-lock.ts) honours
-# the same lock, so a hand-typed `qmd mcp --http --daemon` is refused too.
 swap_lock_dir() { printf '%s/qmd/embed-swap.lock\n' "${XDG_CACHE_HOME:-$HOME/.cache}"; }
 
 swap_lock_stale() {
@@ -254,9 +241,6 @@ swap_lock_stale() {
     esac
 }
 
-# Clears a stale lock under a second mkdir lock, "<lock>.reclaim", re-checking
-# staleness inside it: the slower of two contenders must not delete the faster
-# one's freshly taken lock. A guard a minute old belongs to a dead reclaimer.
 serialized_stale_clear() {
     local d="$1"
     if [ -n "$(find "$d.reclaim" -maxdepth 0 -mmin +1 2>/dev/null)" ]; then
@@ -292,12 +276,9 @@ swap_lock_acquire() {
     printf '%s\n' swap >"$d/role"
     printf '%s\n' "$$" >"$d/pid"
     trap swap_lock_release EXIT
-    # a hand-typed `qmd mcp --http --daemon` is refused by the fork's own start
-    # path, but an older qmd binary has no such check; ask the operator too
     say "swap in progress: do not start qmd by hand until the swap finishes"
 }
 
-# --- subcommands -------------------------------------------------------------
 cmd_capability() {
     local CAP_CLASS CAP_REASON
     IFS=$'\t' read -r CAP_CLASS CAP_REASON < <(capability)
@@ -327,6 +308,7 @@ cmd_set() {
         esac
     fi
     idx="$(index_file)"
+    maintenance_clear "$idx" || exit $?
     if [ -f "$idx" ]; then
         m=""
         if ! command -v sqlite3 >/dev/null 2>&1 || ! m="$(index_models "$idx")"; then
@@ -399,11 +381,8 @@ cmd_reembed() {
     [ -n "$copy" ] || copy="$(dirname "$live")/index.reembed-$name.sqlite"
     case "$copy" in /*) : ;; *) die 1 "--copy must be an absolute path" ;; esac
     [ "$copy" != "$live" ] || die 2 "--copy is the live index; reembed never writes the live index"
+    maintenance_clear "$live" && maintenance_clear "$copy" || exit $?
     need_sqlite
-    # A copy carrying the .partial marker is an interrupted run: reuse it (no new
-    # backup). It resumes without --force once it holds only the target model;
-    # a run interrupted before the first vectors landed still holds the old
-    # model and restarts forced on the same copy.
     local resume=0 reuse=0
     if [ -e "$copy" ]; then
         [ ! "$copy" -ef "$live" ] || die 2 "--copy is the same file as the live index (link); reembed never writes the live index"
@@ -424,14 +403,11 @@ cmd_reembed() {
         say "[1/4] restarting the interrupted copy $copy (no $name vectors yet)"
     else
         say "[1/4] consistent copy of $live to $copy"
+        maintenance_clear "$live" && maintenance_clear "$copy" || exit $?
         sqlite3 -readonly "$live" ".backup '$copy'" || { rm -f "$copy"; die 5 "sqlite3 .backup failed"; }
-        # noclobber makes the redirect O_EXCL: it never truncates or follows a pre-existing path
         ( set -C; : >"$copy.partial" ) 2>/dev/null || { rm -f "$copy"; die 2 "$copy.partial already exists or cannot be created; remove it and retry"; }
     fi
 
-    # qmd reads models.embed from the config BEFORE QMD_EMBED_MODEL, so the
-    # override needs its own config dir: a copy of the real one with only
-    # models.embed changed. The live config is never touched.
     SCRATCH="$(tmpdir)" || die 5 "tmpdir failed; cannot stage the qmd config copy"
     trap 'rm -rf "$SCRATCH"' EXIT
     local scratch="$SCRATCH"
@@ -472,9 +448,9 @@ cmd_swap() {
     [ -f "$copy" ] || die 1 "no copy at $copy"
     live="$(index_file)"
     [ "$copy" != "$live" ] || die 1 "--copy is the live index"
-    # rename(2) is atomic only within one filesystem; one directory guarantees it.
     [ "$(cd "$(dirname "$copy")" && pwd -P)" = "$(cd "$(dirname "$live")" && pwd -P)" ] \
         || die 2 "the copy must sit in the live index's directory ($(dirname "$live")) so the swap is one atomic rename"
+    maintenance_clear "$live" && maintenance_clear "$copy" || exit $?
     need_sqlite
     models="$(index_models "$copy")" || die 4 "cannot read $copy"
     n="$(printf '%s\n' "$models" | grep -c . || true)"
@@ -495,18 +471,15 @@ cmd_swap() {
         ln "$live" "$backup" 2>/dev/null || cp -p "$live" "$backup" || die 5 "could not keep a backup of the live index"
     fi
     if [ -f "$cfg" ]; then cp -p "$cfg" "$cfg.pre-swap-$ts"; fi
-    # a daemon that slipped in before the lock was visible to its start path
     if daemon_running; then # t13b-ok: read-only liveness check, starts nothing
         die 2 "a qmd process started during the swap; the live index is unchanged. Stop it and re-run swap"
     fi
-    # the gate sees the config as the swap will leave it and the database that will go live
     gate_cfg="$(mktemp "${TMPDIR:-/tmp}/qmd-swap-gate.XXXXXX")" || die 5 "mktemp failed; cannot stage the egress check"
     [ ! -f "$cfg" ] || cp "$cfg" "$gate_cfg" || { rm -f "$gate_cfg"; die 5 "could not stage the config for the egress check; nothing was changed"; }
     write_yml_embed "$gate_cfg" "$uri" "$copy" || { rm -f "$gate_cfg"; die 2 "the egress gate refused the config and database the swap would leave live; nothing was changed"; }
     rm -f "$gate_cfg"
     mv -f "$copy" "$live" || die 5 "the rename failed; the live index is unchanged (backup at $backup)"
     rm -f "$copy-wal" "$copy-shm" "$live-shm"
-    # test seam (test-qmd-embed-model.sh): stands in for a daemon relaunch mid-swap
     if [ -n "${QMD_EMBED_SWAP_MID_HOOK:-}" ]; then bash -c "$QMD_EMBED_SWAP_MID_HOOK" || true; fi
     write_yml_embed "$cfg" "$uri" \
         || die 5 "the index was swapped but the config write failed. Roll back: mv -f '$backup' '$live' && cp -p '$cfg.pre-swap-$ts' '$cfg'"

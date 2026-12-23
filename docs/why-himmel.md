@@ -18,7 +18,7 @@ session, and himmel governs those sessions rather than replacing it. Each
 failure mode below is fixed at the lowest layer that can fix it. A guarded
 session fixes the forgotten rule, and handover fixes the context that dies
 with the session. At the top, an optional coordinating session, the chief,
-hands a queue of tickets to guarded worker sessions, and a change merges after
+hands a queue of tickets to guarded workers, and a change merges after
 review and the chief's signed approval
 ([jarvis-subsystems.md](jarvis-subsystems.md)). Runs on Claude
 Code today; under Codex the guardrails fire through the hook adapter and
@@ -109,7 +109,7 @@ architecture view in [`architecture.md`](architecture.md#2-the-handover-system).
 
 ### 4. Two agents, one artifact
 
-Run several sessions in parallel and coordination becomes the bug. Two armed
+Run several sessions in parallel and coordination becomes the bug. Two unattended
 sessions pick up the same queue; both dispatch; both ship. A shared markdown
 file and a convention cannot prevent that, because the convention is prose and
 prose does not lock.
@@ -174,9 +174,9 @@ render time.
 - **Small context by construction.** A local CLI instead of an always-loaded
   MCP server, an output-summarizing proxy for noisy commands, and a hard byte
   budget on the always-on instruction file, because every call pays for an
-  instruction file that grows without limit. The budget is the `MAX_BYTES`
-  default in `scripts/ci/check-claude-md-budget.sh`, which a pre-commit gate
-  runs.
+  instruction file that grows without limit. The budget is the
+  `claude-md.himmel-bytes` row of `limits/soft.tsv`, which
+  `scripts/ci/check-claude-md-budget.sh` and a pre-commit gate read.
 - **Linux and macOS.** Linux is checked on every PR and macOS on a scheduled
   run, with each change attesting the platform it was tested on. Windows is
   not supported; the README's
@@ -204,15 +204,12 @@ render time.
 
 ## The provenance argument
 
-Every mechanism above is traceable. On 2026-10-24 (main at `4daf5c89f`),
-himmel's commit subjects carried 3,044 distinct ticket references
-(`git log --format=%s | grep -o -E 'HIMMEL-[0-9]+' | sort -u | wc -l`) and 3,546
-distinct pull-request references (the same command with `'\(#[0-9]+\)'`),
-`scripts/ci/suite-tiers.tsv` listed 1,112 test suites, and
-`.github/workflows/ci.yml` defined 40 CI jobs (counted with the command in the
-table above).
-These grow with every merge, so treat them as a dated snapshot and re-run the
-commands for today's numbers. Nearly every guardrail in the
+Every mechanism above is traceable. himmel's commit subjects carry ticket
+and pull-request references, and you can count the distinct ones
+(`git log --format=%s | grep -o -E 'HIMMEL-[0-9]+' | sort -u | wc -l`; the same
+command with `'\(#[0-9]+\)'` counts pull requests). `scripts/ci/suite-tiers.tsv`
+lists the test suites, and the table above counts the CI jobs. These grow with
+every merge, so this page states no number. Nearly every guardrail in the
 enforcement table was added *after* a specific failure, and the ticket that
 motivated it is in the script's header.
 

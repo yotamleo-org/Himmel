@@ -7,6 +7,9 @@ import { existsSync, readFileSync, readdirSync, openSync, readSync, closeSync, f
 import { join } from "node:path";
 import { quotaGaugeRead } from "../telegram/quota-gauge";
 
+import { claudeCacheReadings, parseResetsAtMs, validPct } from "../lanes/bank-status-core.mjs";
+export { defaultClaudeCachePath, parseResetsAtMs } from "../lanes/bank-status-core.mjs";
+
 export const BANK_IDS = ["claude", "codex", "glm"] as const;
 export type BankId = (typeof BANK_IDS)[number];
 export type BankReading = { window: string; usedPct: number };
@@ -19,35 +22,6 @@ export function windowLabel(minutes: number): string {
   return `${minutes}m`;
 }
 
-// resets_at appears as epoch-seconds NUMBER, epoch-seconds
-// STRING (claude statusline cache), or ISO (glm ledger rows). Null = cannot
-// be tied to a window, so the caller must treat the value as unusable.
-export function parseResetsAtMs(v: unknown): number | null {
-  if (typeof v === "number" && Number.isFinite(v) && v > 0) return v * 1000;
-  if (typeof v === "string") {
-    const s = v.trim();
-    if (/^[0-9]+$/.test(s)) return Number(s) * 1000;
-    const ms = Date.parse(s);
-    if (Number.isFinite(ms)) return ms;
-  }
-  return null;
-}
-
-function validPct(v: unknown): v is number {
-  return typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 100;
-}
-
-// Must resolve the SAME file the statusline producer writes and the
-// statusline guard reads: ${CLAUDE_USAGE_CACHE:-/tmp/claude/statusline-usage-cache.json}.
-// The literal /tmp is kept (os.tmpdir() is /var/folders/... on macOS and
-// honors $TMPDIR on Linux - a different file than the bash producer's target).
-// _platform is accepted from callers and no longer read.
-export function defaultClaudeCachePath(env: Record<string, string | undefined>, _platform: NodeJS.Platform): string {
-  const override = env.CLAUDE_USAGE_CACHE?.trim();
-  if (override) return override;
-  return "/tmp/claude/statusline-usage-cache.json";
-}
-
 export function readClaudeBank(cachePath: string, nowMs: number): BankResult {
   if (!existsSync(cachePath)) return { readings: [], omitReason: "statusline cache not found" };
   let parsed: Record<string, unknown>;
@@ -57,23 +31,11 @@ export function readClaudeBank(cachePath: string, nowMs: number): BankResult {
   } catch {
     return { readings: [], omitReason: "statusline cache unparseable" };
   }
-  const readings: BankReading[] = [];
-  const windows: Array<[key: string, label: string]> = [["five_hour", "5h"], ["seven_day", "weekly"]];
-  for (const [key, label] of windows) {
-    const win = parsed[key];
-    if (!win || typeof win !== "object") continue;
-    const { utilization, resets_at } = win as Record<string, unknown>;
-    const resetsMs = parseResetsAtMs(resets_at);
-    if (!validPct(utilization) || resetsMs === null || resetsMs <= nowMs) continue;
-    readings.push({ window: label, usedPct: utilization });
-  }
-  return { readings, omitReason: readings.length ? null : "no live window in statusline cache" };
+  return claudeCacheReadings(parsed, nowMs);
 }
 
 export type ClaudeCacheProvenance = { account: string | null; derivedAtMs: number; producedBy: string | null };
 
-// Null for any cache the producer hasn't stamped yet
-// (no derived_at) - callers must stay silent on those, not fabricate a value.
 export function readClaudeCacheProvenance(cachePath: string): ClaudeCacheProvenance | null {
   if (!existsSync(cachePath)) return null;
   let parsed: Record<string, unknown>;
@@ -93,8 +55,6 @@ const CODEX_TAIL_BYTES = 256 * 1024;
 const CODEX_MAX_FILES = 5;
 
 function listNewestRollouts(sessionsDir: string, cap: number): string[] {
-  // <sessionsDir>/YYYY/MM/DD/rollout-*.jsonl: names sort chronologically,
-  // so reverse-lexicographic traversal is newest-first with zero stat calls.
   const out: string[] = [];
   const dirsDesc = (p: string): string[] => {
     try {
@@ -157,11 +117,6 @@ function codexReadingsFromLine(line: string, nowMs: number): BankReading[] | nul
     const window = windowLabel(window_minutes);
     if (seen.has(window)) continue;
     seen.add(window);
-    // used_percent counts USED — live-verified: within one
-    // dispatch session it rose 15.0 -> 19.0 while the session consumed
-    // ~185k tokens, and 15 used matches the operator's "85% remaining"
-    // reading at that session's start. (The older "counts REMAINING" ops
-    // note described a different display surface.) Emit verbatim, clamped.
     readings.push({ window, usedPct: Math.min(100, Math.max(0, used_percent)) });
   }
   return readings.length ? readings : null;
@@ -185,9 +140,6 @@ export function readCodexBank(sessionsDir: string, nowMs: number): BankResult {
     if (tail === null) continue;
     let readings = scanLinesForCodexReadings(tail.text, nowMs);
     if (!readings && tail.truncated) {
-      // Newest-row fidelity (spec: "the newest rollout row"): a truncated tail
-      // with no usable row must widen to the WHOLE file before falling back to
-      // an older, staler file.
       try {
         readings = scanLinesForCodexReadings(readFileSync(file, "utf8"), nowMs);
       } catch {
@@ -224,7 +176,6 @@ export function readLaneQuotaTargets(lanesPath: string): LaneQuotaTargets {
   } catch {
     return out;
   }
-  // First-wins dedupe: a repeated lane id would emit colliding {lane,bank,window} series.
   const seen = new Set<string>();
   for (const lane of registry?.lanes ?? []) {
     if (typeof lane?.id !== "string" || !lane.id || seen.has(lane.id)) continue;

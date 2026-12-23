@@ -77,7 +77,7 @@ VER_RE = r"[A-Za-z0-9][A-Za-z0-9._-]*"
 BY_RE = r"[A-Za-z0-9._@-]{1,128}"
 TS_RE = r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z"
 STAMP_RE = r"s[0-9]+:[0-9a-f]{16}"
-LIFECYCLE = {"worker-blocked", "leg-blocked"}
+LIFECYCLE = {"worker-blocked"}
 OWN_ENV = os.environ
 
 

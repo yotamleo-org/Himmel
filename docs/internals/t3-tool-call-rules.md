@@ -32,7 +32,7 @@ These are the wrong ids, in the order the errors show them:
 `t3_thread_organize` with a settle on a thread that is still running is refused. Wait for the turn to end (or
 for the thread to report idle) and settle then. Settling closes the thread's process at once and T3 settles its
 subagent children too. A chief-role thread is never settled or organized at all:
-[running-a-chief.md](../handover/running-a-chief.md#chief-threads-in-t3-code).
+[t3-threads.md](../handover/chief-sections/t3-threads.md#chief-threads-in-t3-code).
 
 ## 3. `mode: "steer"` needs a running turn
 
@@ -59,7 +59,7 @@ for Jira: name the ticket key in the thread title and brief, and use the Jira pl
 ## Coordinator schedules and wakes
 
 A T3 coordinator runs as short fresh sessions that read a state file, act, checkpoint and end
-([running-a-chief.md](../handover/running-a-chief.md#a-t3-coordinator-runs-as-fresh-short-sessions)).
+([t3-threads.md](../handover/chief-sections/t3-threads.md#a-t3-coordinator-runs-as-fresh-short-sessions)).
 A schedule it needs starts a fresh session on every run:
 
 ```json
@@ -136,6 +136,21 @@ this is a recorded ceiling, and the structural fix is to keep the credential out
 the pull-request tools for agent sessions on T3's side. The rule also reaches only sessions that run himmel's
 project hooks: a repo with the plugin-lane merge gate and no project hooks has the gap too, also a recorded ceiling.
 
+## PR reads, watches and CI logs
+
+T3's host prompt says to prefer its `pull_request_*` tools, and a session that takes that as a wildcard calls names
+that do not exist. These are the real names and inputs:
+
+There is no `pull_request_get`, `pull_request_checks` or `pull_request_status` tool: read a PR with `pull_request_read`, list with `pull_request_list`, or use `gh pr view` and `gh pr checks`.
+
+| Tool | Input | Fails when |
+|---|---|---|
+| `watch_pull_request`, `unwatch_pull_request` | `url`, or `repository` and `number` | `number` is passed alone, or the URL is passed as `pullRequestUrl` |
+| `ci_logs` | `number` (default: the branch's PR) or `repository` and `number`; `check`, the exact name the PR's check list shows (`gh pr checks`); `tailLines` from 1 to 2000 | `url`, `jobId` or `failedOnly` is passed, `tailLines` is over 2000, or `check` is a shortened or matrix-group name |
+
+`scripts/lint/check-t3-pr-tool-rules.sh` fails when this section is missing, names a PR tool outside the list of
+live T3 tools, or when the three missing names appear anywhere else in the docs or skills.
+
 ## The steer hook
 
 `marketplace/plugins/himmel-ops/hooks/steer-t3-tool-calls.sh` (PreToolUse, plugin lane, suite
@@ -152,3 +167,31 @@ thread absent from the list all allow the call. It cannot see a finished task (r
 between the check and the send. Bypass for one session: `T3_STEER_BYPASS=1` in the launching shell. Test seams:
 `T3_STEER_BIN` (the `t3` CLI; default `$HOME/.t3/bin/t3`) and `T3_STEER_PROJECT` (the project the thread list is
 read for; default the Git top-level of the payload's working directory).
+
+## Escalation policy
+
+`scripts/lanes/escalation-policy.json` classifies a request to widen a T3 thread (a mode or model step, or a
+fallback transport) into three tiers. `scripts/lanes/escalation-policy.mjs` evaluates it (first matching rule
+wins), appends one row to the ledger, and returns `{tier, action, ruleId, reason}`. Test suite:
+`scripts/lanes/tests/escalation-policy.test.mjs`.
+
+| Tier | Action | Rules |
+|---|---|---|
+| A | `fail_closed` | A worker, judge, critic, read-only or unknown caller. A harness whose `scripts/harnesses/<id>.json` is missing or lacks `complete: true` (`cursor`, `grok`, `copilot`). A trigger or touched corpus of `salus-phi`, `voice-audio`, `gmail`, `adopter-repo`, `secret-read`, `block-edit-on-main`, `no-push-to-main`, `go-verdict`, `ci-trust-paths`, `external-blast`. An invalid request or an unreadable policy table. Never retried by another route. |
+| B | `auto_escalate` | Chief or dispatcher only, on a `complete: true` harness, one step per thread: `model-ladder`; `mode-step-up` to `auto` or `full-access`; `mcp-fallback` to local `t3-send.sh` only with `writeState: "none"`. Each step must name a `from` and a different `to`. |
+| C | `ask` | `writeState: "unknown"`; an `mcp-fallback` without `writeState: "none"`; a `cross-project` touch; a second step once the one-step cap is spent; a ledger that cannot be read; any request no rule classifies; a Tier B step whose ledger row cannot be written. |
+
+Request fields: `threadId` (required), `ticket`, `caller` (`chief`, `dispatcher`, `worker`, `judge`, `critic`,
+`read-only`), `harness` (a registry id), `trigger`, `from`, `to`, `touches[]` (strings; anything else is an invalid
+request), `writeState`, `stepsTaken`. The dispatcher fills caller, thread, harness and `touches` from its own
+context, never from a worker's say-so.
+Before widening a thread the dispatcher runs `node scripts/lanes/route.mjs escalate <request.json>`: it prints the decision and exits 0 for
+`auto_escalate`, 3 for `ask`, 4 for `fail_closed`, 2 for unreadable input.
+
+**Ledger.** Every decision appends (best effort: a refusal is returned even when the row cannot be written, but a Tier B step is not) `{ts, threadId, ticket, tier, from, to, ruleId, reason}` to
+`~/.himmel/state/usage/escalation-ledger.jsonl` (override: `HIMMEL_ESCALATION_LEDGER`; tests pass a temp path).
+It is audit only: no row grants anything. The evaluator counts a thread's `B` rows only to enforce the cap, so
+the count can refuse a step and never allow one; the larger of that count and the caller's `stepsTaken` is used.
+The count, the decision and the append run under a lock file beside the ledger (`<ledger>.lock`, stale after 30
+seconds), so overlapping callers cannot both take the one step; a Tier B step asks when the lock cannot be taken. A
+row that does not end in a newline is never merged with the next one.

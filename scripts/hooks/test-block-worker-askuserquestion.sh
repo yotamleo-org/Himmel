@@ -12,10 +12,6 @@ set -uo pipefail
 HOOKS="$(cd "$(dirname "$0")" && pwd)"
 HOOK="$HOOKS/block-worker-askuserquestion.sh"
 
-# a chief worker's shell exports guard overrides (INLINE_IMPL_OK,
-# HIMMEL_CONSOLE_LEG, HIMMEL_HOOK_INTEGRITY_BYPASS_OK, ...) that reach the hook
-# under test and flip every "override UNSET" case. Clear them before any case
-# runs; a case that needs one still sets it explicitly on its own invocation.
 # shellcheck source=../lib/override-env.sh
 # shellcheck disable=SC1091
 . "$HOOKS/../lib/override-env.sh"
@@ -27,7 +23,6 @@ pass=0; fail=0
 ok()  { pass=$((pass+1)); printf '  ok   %s\n' "$1"; }
 bad() { fail=$((fail+1)); printf '  FAIL %s\n' "$1"; }
 
-# check <label> <block|allow> <json> [ENV=val ...]
 check() {
     local label="$1" expect="$2" json="$3"; shift 3
     local rc got

@@ -27,15 +27,13 @@ set -uo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source=../../lib/legacy-names.sh
-. "$HERE/../../lib/legacy-names.sh"
 # shellcheck source=../../lib/worker-identity.sh
 . "$HERE/../../lib/worker-identity.sh"
 # shellcheck source=../../lib/worker-tail-status.sh
 . "$HERE/../../lib/worker-tail-status.sh"
 # shellcheck source=../../lanes/lib/claude-sessions.sh
 . "$HERE/../../lanes/lib/claude-sessions.sh"
-if legacy_names_on; then JQ_W='def W: (.workers // .legs);'; else JQ_W='def W: .workers;'; fi
+JQ_W='def W: .workers;'
 GH_READ_BIN="$HERE/../../lib/gh-read.sh"
 GH="${ORPHAN_SCAN_GH:-$GH_READ_BIN}"
 

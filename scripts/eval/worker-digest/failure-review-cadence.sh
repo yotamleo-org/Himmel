@@ -1,34 +1,5 @@
 #!/usr/bin/env bash
 # failure-review-cadence.sh — the daily failure review on a schedule.
-#
-# WHY: the failure loop records failures on every worker close and the router (failure_router.py) turns
-# recurring classes into tickets, but nothing ran the router or showed the operator what failed.
-# This is the daily run; failure_review.py is the work. No model is ever run.
-#
-#   failure-review-cadence.sh run                      one pass (what cron fires)
-#   failure-review-cadence.sh arm [--time HH:MM] [--vault PATH] [--live] [--force] [--dry-run]
-#   failure-review-cadence.sh status
-#   failure-review-cadence.sh disarm [--dry-run]
-#
-# DRY-RUN BY DEFAULT: a scheduled run passes the router's dry-run, so it files nothing and calls no
-# Jira. Live routing is an install-time opt-in: `arm --live` bakes --live into the runner, and
-# `arm --force` without it goes back to dry-run. The digest names the mode on every run.
-# `arm --live` also bakes the current JIRA_PROJECT_KEY into the runner (cron has none) and refuses
-# when it is unset or not a project key; dry-run needs no key.
-#
-# `run` asks scripts/lib/usage-preflight.sh first, like every pipeline cadence worker, and branches on
-# its verdict token: SKIPPED-BANK skips the night (logged, rc 0); every other verdict runs. It then
-# runs failure_review.py from the PRIMARY checkout (the runner bakes that path) and, on a router
-# failure, alerts through scripts/luna/cadence-alert.sh; a clean run clears that alert.
-#
-# `arm` and `disarm` touch only the one exact tagged, uncommented crontab row; every other line (a
-# commented row, a lookalike tag, blank lines) stays byte-for-byte. `arm` exits 0 ok, 1 or 2 usage or
-# environment, 3 already armed (no --force), 4 crontab or runner write failed, 5 more than one live
-# tagged row (refused, crontab untouched), 77 test-run guard refusal.
-#
-# Seams (tests): FAILREV_CRONTAB, FAILREV_RUNNER_DIR, FAILURE_REVIEW_PREFLIGHT, plus
-# failure_review.py's own (HIMMEL_FAILURE_REVIEW_DIR, FAILURE_REVIEW_NOTIFY_CMD) and the router's.
-# Platform: cron (Linux/macOS). Windows development is parked.
 set -uo pipefail
 
 TASK_NAME="HIMMEL-FailureReview"
@@ -47,12 +18,6 @@ resolve_primary() {
     (cd "$(dirname "$common")" 2>/dev/null && pwd)
 }
 
-# Digest the last week's sessions that no worker close digested (chiefs, judges, interactive) before the review reads the
-# ledgers. A session already digested is skipped, so a daily pass only does the new ones; a failure here never stops the review.
-#
-# The whole pass is bounded (FAILURE_REVIEW_DIGEST_BOUND, default 1800 s; rc 124 when cut). A session idle under six hours is left for
-# the next night (--live-minutes 360), because an ok digest of a resumed session would freeze it before its later failures land.
-# A failed or cut digest is logged and goes through cadence-alert as its own worker, apart from the review's.
 digest_sessions() {
     local since rc=0 bf=(python3 "$SCRIPT_DIR/worker_ledger.py")
     [ -z "${FAILURE_REVIEW_BACKFILL:-}" ] || bf=("$FAILURE_REVIEW_BACKFILL")
@@ -61,25 +26,41 @@ digest_sessions() {
     # shellcheck source=../../lib/timeout-bin.sh
     # shellcheck disable=SC1091
     . "$ROOT/scripts/lib/timeout-bin.sh" 2>/dev/null
-    ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 10 "${FAILURE_REVIEW_DIGEST_BOUND:-1800}"} "${bf[@]}" backfill --since "$since" --live-minutes 360 || rc=$?
-    if [ "$rc" -ne 0 ]; then
+    local bound="${FAILURE_REVIEW_DIGEST_BOUND:-1800}"
+    case "$bound" in '' | *[!0-9]*) bound=1800 ;; esac
+    bound=$((10#$bound))
+    ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 10 "$bound"} "${bf[@]}" backfill --since "$since" --live-minutes 360 --budget-seconds "$((bound > 120 ? bound - 90 : bound / 2))" || rc=$?
+    if [ "$rc" -eq 3 ]; then
+        echo "failure-review-cadence: session digest ran out of budget, the rest waits for the next run"
+    elif [ "$rc" -ne 0 ]; then
         echo "failure-review-cadence: session digest failed (exit $rc), the review goes on"
         bash "$ROOT/scripts/luna/cadence-alert.sh" fail failure-review-digest "the daily session digest failed (exit $rc)" "$RUNNER_DIR/failure-review-cadence.log" \
-            "the digest of the last week's sessions stopped, so some sessions are missing from the ledgers" "read the log for the error, then run worker_ledger.py backfill by hand"
+            "some of the last week's sessions were not digested, so they are missing or inconclusive in the ledgers" "read the log for the failed and deferred counts, then run worker_ledger.py backfill by hand"
     else
         bash "$ROOT/scripts/luna/cadence-alert.sh" clear failure-review-digest
     fi
 }
 
-# cmd_run takes failure_review.py's own flags (the runner passes --vault and, when armed so, --live).
+keep_history() {
+    local log="$RUNNER_DIR/failure-review-cadence.log" i
+    [ -s "$log.prev" ] && ! cmp -s "$log.prev" "$log.2" || return 0
+    cp -p "$log.prev" "$log.new" || { rm -f "$log.new"; echo "failure-review-cadence: cannot copy $log.prev, the older run logs stay as they are"; return 0; }
+    for i in 6 5 4 3 2; do [ ! -f "$log.$i" ] || mv -f "$log.$i" "$log.$((i + 1))"; done
+    mv -f "$log.new" "$log.2"
+}
+
 cmd_run() {
     local verdict rc
+    keep_history
     verdict="$(bash "${FAILURE_REVIEW_PREFLIGHT:-$ROOT/scripts/lib/usage-preflight.sh}" 2>/dev/null | tail -n 1)"
     echo "failure-review-cadence: bank preflight ${verdict:-<none>}"
-    if [ "$verdict" = "SKIPPED-BANK" ]; then
-        echo "failure-review-cadence: SKIPPED-BANK, no run tonight"
-        return 0
-    fi
+    case "$verdict" in
+        PROCEED|BANK-STALE|BANK-UNKNOWN) bash "$ROOT/scripts/luna/cadence-alert.sh" clear failure-review-skip ;;
+        *)
+            echo "failure-review-cadence: ${verdict:-<none>}, no run tonight"
+            bash "$ROOT/scripts/luna/cadence-alert.sh" skip failure-review-skip "${verdict:-<none>}" "$RUNNER_DIR/failure-review-cadence.log"
+            return 0 ;;
+    esac
     digest_sessions
     python3 "$SCRIPT_DIR/failure_review.py" "$@"; rc=$?
     if [ "$rc" -eq 3 ]; then
@@ -94,8 +75,6 @@ cmd_run() {
     return "$rc"
 }
 
-# "no crontab for <user>" is an empty table; any other read failure is an error
-# (installing over it would drop the operator's other jobs).
 cron_read() {
     local err
     CRON_TAB=""
@@ -107,8 +86,6 @@ cron_read() {
         *) echo "ERR failure-review-cadence: cannot read the crontab: $err" >&2; return 1 ;;
     esac
 }
-# Only the exact tagged, uncommented row is ours: a commented row, a lookalike tag
-# (# HIMMEL-FailureReviewOther) and every other line belong to the operator.
 cron_row_re() { printf '^[[:space:]]*[^#[:space:]].*[[:space:]]# %s[[:space:]]*$' "$TASK_NAME"; }
 cron_entry() { printf '%s\n' "$CRON_TAB" | grep -E "$(cron_row_re)" || true; }
 cron_without_entry() { printf '%s\n' "$CRON_TAB" | { grep -vE "$(cron_row_re)" || true; }; }
@@ -126,13 +103,11 @@ cmd_arm() {
         esac
     done
     [[ "$time" =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] || { echo "ERR failure-review-cadence: --time must be HH:MM, got: $time" >&2; return 1; }
-    # The router fails closed without a project key and cron has none, so a live runner carries it.
     if [ "$live" -eq 1 ]; then
         [[ "${JIRA_PROJECT_KEY:-}" =~ ^[A-Z][A-Z0-9]+$ ]] || { echo "ERR failure-review-cadence: --live needs JIRA_PROJECT_KEY set to a project key (got: ${JIRA_PROJECT_KEY:-<unset>})" >&2; return 2; }
     fi
     [ -n "$vault" ] || vault="$(default_vault)"
     [ -d "$vault" ] || { echo "ERR failure-review-cadence: vault not found: $vault (pass --vault)" >&2; return 1; }
-    # cron runs from $HOME, so the runner gets the absolute path.
     vault="$(cd "$vault" && pwd)" || { echo "ERR failure-review-cadence: cannot resolve the vault path" >&2; return 1; }
     case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*|CYGWIN*) echo "ERR failure-review-cadence: cron only; Windows is parked" >&2; return 2 ;; esac
     command -v "$CRONTAB_BIN" >/dev/null 2>&1 || { echo "ERR failure-review-cadence: '$CRONTAB_BIN' not on PATH" >&2; return 2; }
@@ -149,19 +124,15 @@ cmd_arm() {
         return 5
     fi
     runner="$RUNNER_DIR/failure-review-cadence.sh"
-    # cron reads an unescaped % as a newline, even inside quotes.
     entry="${time#*:} ${time%:*} * * * \"${runner//%/\\%}\" # $TASK_NAME"
     if [ "$dry" -eq 1 ]; then
         echo "DRY failure-review-cadence: would write $runner ($([ "$live" -eq 1 ] && echo live || echo dry-run) routing) and install: $entry"
         return 0
     fi
-    # A test on the station never writes the real crontab or a runner under the real home; only exit 77 refuses.
     local guard_rc=0
     bash "$SCRIPT_DIR/../../lib/test-run-guard" check --tool "$CRONTAB_BIN" failure-review-cadence-arm "$RUNNER_DIR" || guard_rc=$?
     [ "$guard_rc" -ne 77 ] || return 77
     mkdir -p "$RUNNER_DIR" || return 4
-    # The new runner goes in beside the old one and replaces it only once the crontab is installed:
-    # a failed install must leave the armed schedule running the runner it was armed with.
     # shellcheck disable=SC2016  # the runner's own $log must stay literal
     {
         printf '#!/usr/bin/env bash\n# failure-review-cadence runner — generated by failure-review-cadence.sh arm\n'
@@ -178,7 +149,6 @@ cmd_arm() {
         || { rm -f "$runner.new"; echo "ERR failure-review-cadence: crontab install failed" >&2; return 4; }
     if ! mv -f "$runner.new" "$runner"; then
         rm -f "$runner.new"
-        # The new entry must not outlive its runner: put the crontab back as it was read.
         { printf '%s\n' "$CRON_TAB"; } | "$CRONTAB_BIN" - \
             || echo "ERR failure-review-cadence: could not restore the previous crontab; check 'crontab -l'" >&2
         echo "ERR failure-review-cadence: cannot install the runner $runner (crontab restored)" >&2
@@ -203,7 +173,6 @@ cmd_disarm() {
     cron_read || return 4
     if [ -z "$(cron_entry)" ]; then echo "failure-review-cadence: nothing armed — disarm is a no-op"; return 0; fi
     if [ "$dry" -eq 1 ]; then echo "DRY failure-review-cadence: would remove the $TASK_NAME crontab entry"; return 0; fi
-    # A test on the station never writes the real crontab or a runner under the real home; only exit 77 refuses.
     local guard_rc=0
     bash "$SCRIPT_DIR/../../lib/test-run-guard" check --tool "$CRONTAB_BIN" failure-review-cadence-disarm "$RUNNER_DIR" || guard_rc=$?
     [ "$guard_rc" -ne 77 ] || return 77

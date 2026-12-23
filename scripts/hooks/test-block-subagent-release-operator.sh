@@ -24,7 +24,6 @@ TAB=$(printf '\t')
 CR=$(printf '\r')
 NL=$'\n'
 
-# run_hook <stdin-file> [env...] — sets rc and out (stdout + stderr).
 run_hook() {
     local input="$1"; shift
     # read-sink-ok: every caller passes a payload file the suite wrote under its own mktemp dir
@@ -32,7 +31,7 @@ run_hook() {
     rc=$?
 }
 
-payload() {  # payload <file> <agent_id JSON or "absent"> <command>
+payload() {
     if [ "$2" = absent ]; then
         jq -n --arg c "$3" '{tool_name: "Bash", tool_input: {command: $c}}' >"$1"
     else
@@ -41,14 +40,14 @@ payload() {  # payload <file> <agent_id JSON or "absent"> <command>
 }
 
 n=0
-expect() {  # expect <deny|allow> <label> <agent_id JSON or absent> <command> [needle]
+expect() {
     n=$((n + 1))
     payload "$TMP/p$n.json" "$3" "$4"
     run_hook "$TMP/p$n.json"
     check "$1" "$2" "${5:-}"
 }
 
-check() {  # check <deny|allow> <label> [needle] — reads rc and out
+check() {
     local want="$1" label="$2" needle="${3:-}"
     if [ "$want" = deny ]; then
         if [ "$rc" = 2 ] && printf '%s' "$out" | grep -q '"permissionDecision":"deny"' \
@@ -276,8 +275,6 @@ else
     echo "SKIP loop unroll rows: shfmt or node is not on PATH"
 fi
 
-# Fail closed: no jq on PATH. The PATH holds a link to every external tool the hook's source
-# names except jq (bash included), so the row tests the deny text, not a 127.
 NOJQ="$TMP/nojq"
 mkdir -p "$NOJQ"
 for w in bash $(grep -v '^[[:space:]]*#' "$HOOK" | grep -oE '[a-z][a-z0-9_-]+' | sort -u); do

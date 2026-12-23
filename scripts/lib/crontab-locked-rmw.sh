@@ -1,32 +1,12 @@
 #!/usr/bin/env bash
 # crontab-locked-rmw.sh — one locked read-modify-write of the user crontab.
 #
-# WHY: a cadence arm or disarm read the whole table, edited the text and wrote it back with no
-# lock, so two runs at the same moment each started from the old table and the later write dropped
-# the other's change or an unrelated job.
-#
-# Source it, then:  crontab_locked_rmw <crontab-bin> <edit-fn>
-#   <crontab-bin>  the stub-aware crontab command (CRONTAB_BIN in the cadence scripts).
-#   <edit-fn>      a shell function run UNDER the lock. It sees the table it just read in
-#                  $CRON_TAB, prints the new table on stdout and returns 0. A nonzero return
-#                  writes nothing and is passed back unchanged (arm uses 3 for "already armed").
-#                  Messages go to stderr: stdout is the table.
-# Returns: 0 written; 4 the read or the write failed (a failed read writes nothing); else the
-# edit function's code. "no crontab for <user>" reads as an empty table. The lock is held for the
-# whole read, edit and write and is released on every exit path.
-#
-# One lock for every cadence: they all rewrite the same crontab, so a per-script lock would let
-# two different scripts lose each other's change. Seam: HIMMEL_CRONTAB_LOCK (default
-# $HOME/.himmel/state/crontab.lock; a suite's temp $HOME keeps it off the real home).
-# A second run waits for the holder; it never skips. Waiting is unbounded (with_lock): a caller that
-# needs a deadline wraps the call.
-#
+# Usage: crontab_locked_rmw <crontab-bin> <edit-fn>; the edit function reads the table from $CRON_TAB, prints the new table on stdout, and a nonzero return writes nothing.
 
 # shellcheck source=prim.sh
 . "$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/prim.sh" || return 1
 
-# Runs inside with_lock's subshell, so CRON_TAB stays private to the locked section.
-_crmw_locked() { # <crontab-bin> <edit-fn>
+_crmw_locked() {
     local bin="$1" edit="$2" err new rc=0
     CRON_TAB=""
     if command -v "$bin" >/dev/null 2>&1; then
@@ -48,7 +28,7 @@ _crmw_locked() { # <crontab-bin> <edit-fn>
     return "$rc"
 }
 
-crontab_locked_rmw() { # <crontab-bin> <edit-fn>
+crontab_locked_rmw() {
     local lock="${HIMMEL_CRONTAB_LOCK:-}"
     [ "$#" -eq 2 ] || { echo "usage: crontab_locked_rmw <crontab-bin> <edit-fn>" >&2; return 2; }
     if [ -z "$lock" ]; then

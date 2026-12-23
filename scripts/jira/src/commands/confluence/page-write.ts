@@ -48,7 +48,6 @@ export function registerPageWrite(page: Command): void {
         process.exit(1);
       }
       const cur = await confluenceV2<PageMeta>('GET', `/pages/${id}`);
-      // Don't fabricate a version: a wrong number → opaque 409. Fail clearly.
       const currentVersion = cur.version?.number;
       if (currentVersion === undefined) {
         throw new Error(`could not determine current version of page ${id}`);

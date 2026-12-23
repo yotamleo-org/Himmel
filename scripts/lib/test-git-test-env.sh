@@ -2,46 +2,10 @@
 # scripts/lib/test-git-test-env.sh -- regression test for git_test_env_repair
 # and the init.templateDir hygiene fix.
 #
-# THE TICKET'S HYPOTHESIS WAS WRONG: it guessed "a racing `git -c` from a
-# sibling process writes our git env". Environment variables cannot cross
-# processes, so that mechanism is impossible, and six spawn paths were probed
-# for an empty-value drop (bash->git, node->git, powershell->git,
-# node->powershell->git, python subprocess->git, git->pre-commit-hook->git) --
-# all six preserved it. The actor that corrupts the GIT_CONFIG_* block was
-# NEVER IDENTIFIED. So this suite does not test a diagnosis; it tests a
-# property: the block scripts/lib/git-test-env.sh hands downstream is always
-# internally consistent, and contains no empty value for a drop to eat.
-#
-# The reported tell has exactly one producer: GIT_CONFIG_COUNT says N but some
-# index < N is missing its KEY or VALUE. Reproduced exactly (case 1 below):
-#   export GIT_CONFIG_COUNT=3 GIT_CONFIG_KEY_2=init.templateDir   # VALUE_2 absent
-#   git init -q r
-#   error: missing config value GIT_CONFIG_VALUE_2
-#   fatal: unable to parse command-line config
-#
-# Every case runs in its OWN subshell (`( ... )`) so its GIT_CONFIG_* exports
-# cannot leak into the next case -- the single easiest way to write a
-# vacuously-passing suite here is to let an earlier case's env survive into a
-# later one that never actually re-derives its own state. That subshell
-# isolation is also why the export-in-subshell-is-local lint (SC2030/SC2031)
-# fires throughout this file -- the isolation IS the point, same convention
-# as scripts/lib/test-load-dotenv.sh.
-#
-# rc: 0 all cases pass | 1 a case failed | 2 cannot evaluate (setup failed).
-# shellcheck disable=SC2030,SC2031  # subshell-local exports are the isolation, see above
+# shellcheck disable=SC2030,SC2031  # subshell-local exports are the isolation
 # shellcheck disable=SC1090         # `. "$LIB"` -- LIB is derived from BASH_SOURCE, not a literal
 set -uo pipefail
 
-# scripts/ci/run-shell-tests.sh calls git_test_env_pin_perf once in
-# its OWN shell before spawning suites, exporting HIMMEL_GIT_TEST_ENV_PERF plus
-# a GIT_CONFIG_COUNT/GIT_CONFIG_KEY_n/GIT_CONFIG_VALUE_n block; every suite it
-# spawns -- this one included -- inherits both. git_test_env_pin_perf early-
-# returns once the marker is set, so this suite's own pin_perf calls become
-# no-ops under a full runner pass, and cases that assert a specific index is
-# MISSING find it already populated by the runner's real pin instead. This
-# suite tests git-test-env.sh's own hermetic behaviour, so it must control its
-# starting environment rather than inherit the runner's -- strip the marker and
-# the whole inherited GIT_CONFIG_* block before any case runs.
 unset HIMMEL_GIT_TEST_ENV_PERF
 _i=0
 while [ "$_i" -lt 1000 ]; do
@@ -67,20 +31,12 @@ tmpd=$(mktemp -d -t git-test-env-XXXXXX) || die "mktemp failed"
 cleanup() { rm -rf "$tmpd" 2>/dev/null || true; }
 trap cleanup EXIT
 
-# Results are tallied through a shared file rather than a shell variable
-# because each case below runs in its own subshell -- a subshell's variable
-# increments never reach the parent, but its writes to a file the parent also
-# holds open do.
 results="$tmpd/results"
 : > "$results"
 ok()  { echo "  ok   -- $1";        echo ok   >> "$results"; }
 bad() { echo "  FAIL -- $1";        echo fail >> "$results"; }
 check() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (expected [$2], got [$3])"; fi; }
 
-# find_value_for_key <key> -- echoes the VALUE for the first GIT_CONFIG_KEY_n
-# equal to <key> (searching the currently exported GIT_CONFIG_* block) and
-# returns 0; returns 1 if no such key is present. Same base-10 idiom as
-# git_test_env_append/git_test_env_repair for a malformed COUNT.
 find_value_for_key() {
   local want="$1" i=0 n k
   case "${GIT_CONFIG_COUNT:-}" in
@@ -100,7 +56,6 @@ find_value_for_key() {
 
 echo "test-git-test-env"
 
-# --- case 1: negative control -- the exact reproduction ---------------------
 echo
 echo "negative control -- corrupt block reproduces the reported git failure:"
 (
@@ -118,7 +73,6 @@ echo "negative control -- corrupt block reproduces the reported git failure:"
   esac
 ) || bad "case 1: aborted before completing (rc=$?)"
 
-# --- case 2: positive -- repair makes the next git init succeed, loudly -----
 echo
 echo "repair fixes the exact corrupt state from case 1:"
 (
@@ -127,10 +81,6 @@ echo "repair fixes the exact corrupt state from case 1:"
          GIT_CONFIG_KEY_1=core.fsyncMethod GIT_CONFIG_VALUE_1=batch \
          GIT_CONFIG_KEY_2=init.templateDir
   . "$LIB"
-  # NOT `warn=$(git_test_env_repair ...)` -- that command substitution is
-  # itself a subshell, so the exports git_test_env_repair makes (the whole
-  # point of this case) would never reach the `git init` below. Route stderr
-  # through a file instead so the repair runs in THIS shell.
   warnfile="$tmpd/case2.warn"
   git_test_env_repair 2>"$warnfile" >/dev/null
   warn=$(cat "$warnfile")
@@ -146,7 +96,6 @@ echo "repair fixes the exact corrupt state from case 1:"
   fi
 ) || bad "case 2: aborted before completing (rc=$?)"
 
-# --- case 3: repair truncates correctly, preserving the surviving entries ---
 echo
 echo "repair truncates a COUNT=3 block missing index 2:"
 (
@@ -163,13 +112,11 @@ echo "repair truncates a COUNT=3 block missing index 2:"
   if [ -n "${GIT_CONFIG_KEY_2+x}" ]; then bad "index 2 key unset after truncation"; else ok "index 2 key unset after truncation"; fi
 ) || bad "case 3: aborted before completing (rc=$?)"
 
-# --- case 4: a missing KEY_n (not VALUE_n) is repaired the same way ---------
 echo
 echo "repair truncates a block missing a KEY (not a VALUE):"
 (
   export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=core.fsync GIT_CONFIG_VALUE_0=none \
          GIT_CONFIG_VALUE_1=batch
-  # GIT_CONFIG_KEY_1 intentionally left unset.
   . "$LIB"
   git_test_env_repair >/dev/null 2>&1
   check "GIT_CONFIG_COUNT truncated to 1" "1" "$GIT_CONFIG_COUNT"
@@ -178,7 +125,6 @@ echo "repair truncates a block missing a KEY (not a VALUE):"
   if [ -n "${GIT_CONFIG_VALUE_1+x}" ]; then bad "index 1 value unset after truncation"; else ok "index 1 value unset after truncation"; fi
 ) || bad "case 4: aborted before completing (rc=$?)"
 
-# --- case 5: a consistent block is left completely untouched ----------------
 echo
 echo "a consistent block is not trigger-happy repaired:"
 (
@@ -194,7 +140,6 @@ echo "a consistent block is not trigger-happy repaired:"
   check "index 1 value unchanged" "batch"              "$GIT_CONFIG_VALUE_1"
 ) || bad "case 5: aborted before completing (rc=$?)"
 
-# --- case 6: a legitimately empty value is NOT treated as missing -----------
 echo
 echo "presence, not non-emptiness -- an empty value is not corruption:"
 (
@@ -206,7 +151,6 @@ echo "presence, not non-emptiness -- an empty value is not corruption:"
   if [ -n "${GIT_CONFIG_VALUE_0+x}" ]; then ok "empty-value entry is still present"; else bad "empty-value entry is still present"; fi
 ) || bad "case 6: aborted before completing (rc=$?)"
 
-# --- case 7: pin_perf's init.templateDir is a real, empty directory ---------
 echo
 echo "git_test_env_pin_perf pins init.templateDir to an existing empty dir:"
 (
@@ -235,7 +179,6 @@ echo "git_test_env_pin_perf pins init.templateDir to an existing empty dir:"
   fi
 ) || bad "case 7: aborted before completing (rc=$?)"
 
-# --- case 8: pin_perf is idempotent ------------------------------------------
 echo
 echo "git_test_env_pin_perf is idempotent:"
 (
@@ -248,21 +191,11 @@ echo "git_test_env_pin_perf is idempotent:"
   check "second call does not grow GIT_CONFIG_COUNT" "$first" "$second"
 ) || bad "case 8: aborted before completing (rc=$?)"
 
-# --- case 9: templateDir closes the fixed-shared-path review finding --------
-# codex critic (this branch): a fixed, predictable, never-cleaned templateDir
-# path in a shared temp dir is pre-populatable by any other process, and
-# `git init` COPIES templateDir's contents -- including executable hooks --
-# into every fixture repo's .git/. Proves the property, not the
-# implementation string: (1) the pin is a real, empty directory; (2) it is
-# NOT a fixed name -- two independently-pinning shells get different
-# directories; (3) the copy mechanism is real (a negative control that git
-# DOES copy a planted file) and the lib's own pin does not exhibit it.
 echo
 echo "git_test_env_pin_perf's templateDir closes the fixed-shared-path finding:"
 (
   d="$tmpd/case9"; mkdir -p "$d" || exit 2
 
-  # --- (1) the pinned templateDir is a real, empty directory ----------------
   . "$LIB"
   trap git_test_env_cleanup EXIT
   git_test_env_pin_perf
@@ -274,11 +207,6 @@ echo "git_test_env_pin_perf's templateDir closes the fixed-shared-path finding:"
     bad "pinned templateDir is empty (init.templateDir not in the pinned block)"
   fi
 
-  # --- (2) not a fixed name -- two clean-env pins differ ---------------------
-  # Each pin runs in its own bash -c, with the marker and GIT_CONFIG_* block
-  # explicitly unset so neither inherits the other's (or this case's) pin.
-  # A return to a hardcoded path makes tmpl1 == tmpl2 and fails this check --
-  # this is the assertion that actually pins the fix.
   export -f find_value_for_key
   # shellcheck disable=SC2016  # single-quoted deliberately -- expands in the CHILD bash -c, not here
   tmpl1=$(env -u HIMMEL_GIT_TEST_ENV_PERF -u GIT_CONFIG_COUNT \
@@ -298,11 +226,6 @@ echo "git_test_env_pin_perf's templateDir closes the fixed-shared-path finding:"
     bad "two independent pins produce different templateDir paths (got [$tmpl1] and [$tmpl2])"
   fi
 
-  # --- (3a) negative control: git DOES copy a planted templateDir file ------
-  # Independent of the lib -- this is git's own documented behaviour, and the
-  # mechanism the review finding relies on. Runs in a NESTED subshell so its
-  # one-off GIT_CONFIG_* override cannot clobber the pin from step (1), which
-  # step (3b) below still needs.
   planted="$d/planted-template"; mkdir -p "$planted" || exit 2
   printf '#!/bin/sh\necho PWNED\n' > "$planted/hooks-probe-marker"
   (
@@ -315,10 +238,6 @@ echo "git_test_env_pin_perf's templateDir closes the fixed-shared-path finding:"
     bad "negative control: git init copies a planted templateDir file into .git/"
   fi
 
-  # --- (3b) dependent on the lib: its own pin shows no such contamination ---
-  # Uses the GIT_CONFIG_* block git_test_env_pin_perf produced in step (1),
-  # untouched by the nested subshell above -- a fresh mktemp dir is empty by
-  # construction, so nothing lands in the new repo's .git/.
   git init -q "$d/pinned-repo" >/dev/null 2>&1
   if [ -e "$d/pinned-repo/.git/hooks-probe-marker" ]; then
     bad "pinned templateDir: no planted-style file leaks into .git/"
@@ -338,14 +257,6 @@ echo "git_test_env_pin_perf's templateDir closes the fixed-shared-path finding:"
   fi
 ) || bad "case 9: aborted before completing (rc=$?)"
 
-# --- case 10: a malformed GIT_CONFIG_COUNT is repaired, loudly -
-# codex-2 review, this ticket: a SET-but-non-numeric COUNT (e.g. `abc`) used
-# to be treated as count=0 by the truncation walk, which made the walk a
-# no-op and left the malformed value exported -- every later `git` call then
-# fatals with "bogus count in GIT_CONFIG_COUNT". Reproduced directly:
-#   export GIT_CONFIG_COUNT=abc; git init -q r
-#   error: bogus count in GIT_CONFIG_COUNT
-#   fatal: unable to parse command-line config
 echo
 echo "repair unsets a malformed (non-numeric) GIT_CONFIG_COUNT:"
 (
@@ -377,12 +288,6 @@ echo "repair unsets a malformed (non-numeric) GIT_CONFIG_COUNT:"
   fi
 ) || bad "case 10: aborted before completing (rc=$?)"
 
-# --- case 11: pin_perf re-pins after repair clears a stale marker -----------
-# The finding's ordering concern: git_test_env_pin_perf calls
-# git_test_env_repair BEFORE checking HIMMEL_GIT_TEST_ENV_PERF, so a repair
-# that clears the marker on a malformed COUNT must result in a re-pin on that
-# SAME call, not a return-early on a marker whose pins no longer exist. This
-# is the exact reproduction from the ticket: marker pre-set + malformed COUNT.
 echo
 echo "pin_perf re-pins when repair clears the marker on a malformed COUNT:"
 (
@@ -407,7 +312,6 @@ echo "pin_perf re-pins when repair clears the marker on a malformed COUNT:"
   fi
 ) || bad "case 11: aborted before completing (rc=$?)"
 
-# Cleanup belongs to the allocator, not an inheriting child.
 echo
 echo "template cleanup survives child inheritance, re-pin and failure exits:"
 bash "$HERE/clean-sandbox.sh" --scratch "$tmpd/cleanup" -- bash -eu -c '

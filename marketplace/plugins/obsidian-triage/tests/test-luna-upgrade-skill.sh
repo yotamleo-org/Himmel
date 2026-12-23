@@ -1,26 +1,11 @@
 #!/usr/bin/env bash
-# Invariant tests for the obsidian-triage:luna-upgrade skill.
-#
-# Scope: validates the structural invariants the skill + its slash-command
-# wrapper must hold. Does NOT exercise the runbook end-to-end (the upgrade
-# engine itself is covered by templates/luna-second-brain/scripts/test-upgrade.sh).
-# Mirrors test-luna-ingest-skill.sh (the established obsidian-triage skill-test
-# convention). What this gives us:
-#
-#   1. SKILL.md exists at the canonical skills/luna-upgrade/ path.
-#   2. SKILL.md frontmatter parses and contains `name` + `description`.
-#   3. `name` matches the skill directory name (loader convention).
-#   4. `description` starts with "Use when" (CSO best practice).
-#   5. Slash-command wrapper exists AND delegates to the skill (no body dup).
-#   6. The skill body documents the dry-run -> confirm -> apply contract,
-#      references the upgrade.sh engine, and uses --vault-dir (so a
-#      pre-Phase-0+1 vault without its own upgrade.sh still upgrades).
+# Invariant tests for the obsidian-triage:luna-upgrade skill and its slash-command
+# wrapper.
 
 set -u -o pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PLUGIN_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-# Plugin path: marketplace/plugins/obsidian-triage/ -> repo root is ../../..
 REPO_DIR="$(cd "$PLUGIN_DIR/../../.." && pwd)"
 
 SKILL="$PLUGIN_DIR/skills/luna-upgrade/SKILL.md"
@@ -70,7 +55,6 @@ for marker in "upgrade.sh" "--dry-run" "--vault-dir" "--yes" "--check"; do
     if grep -qF -e "$marker" "$SKILL"; then present=yes; else present=no; fi
     assert "skill body references: $marker" "yes" "$present"
 done
-# The confirm step is the load-bearing UX invariant — assert it's documented.
 if grep -qiE "confirm" "$SKILL"; then confirm_ok=yes; else confirm_ok=no; fi
 assert "skill body documents a confirm step" "yes" "$confirm_ok"
 

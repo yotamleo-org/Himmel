@@ -20,8 +20,6 @@ if [ -z "${OPENROUTER_API_KEY:-}" ] && [ -r "$HERE/../lib/load-dotenv.sh" ]; the
   load_dotenv --root "$(_load_dotenv_primary_for "$HERE/../..")" OPENROUTER_API_KEY
 fi
 [ -n "${OPENROUTER_API_KEY:-}" ] || unknown
-# curl config receives the header on stdin, never in process argv. Refuse
-# config metacharacters rather than letting a malformed key inject options.
 case "$OPENROUTER_API_KEY" in *[[:cntrl:]]*|*\"*|*\\*) unknown ;; esac
 command -v curl >/dev/null 2>&1 || unknown
 command -v jq >/dev/null 2>&1 || unknown
@@ -43,8 +41,6 @@ balance="$credit"; source=credit
 if [ "$key" != none ] && awk -v k="$key" -v c="$credit" 'BEGIN{exit !(k<c)}'; then
   balance="$key"; source='key-limit_remaining'
 fi
-# the gate must not push 2.999 up to a three-dollar floor.
-# Default display output stays byte-identical for tick and existing consumers.
 if [ "$raw" -eq 0 ]; then
   balance="$(awk -v n="$balance" 'BEGIN{printf "%.2f",n}')"
 fi

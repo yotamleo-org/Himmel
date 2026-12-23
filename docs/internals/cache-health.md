@@ -3,12 +3,12 @@
 `scripts/eval/cache-health.py` computes per-role prompt-cache metrics from
 session transcripts (`~/.claude/projects/**/*.jsonl`) with no model call.
 `scripts/eval/cache-health-cadence.sh` runs it hourly from cron and delivers the
-alerts. Cadence arm/disarm: [`docs/cadences.md`](../cadences.md).
+alerts. Scheduling and removing the cadence: [`docs/cadences.md`](../cadences.md).
 
 `hit = cache_read / (cache_read + cache_creation + input)`, rows deduped by
 message id. Roles: `console`, `worker`, `subagent`, `bridge`, `other` (same
 classifier as the research baseline; history rows and alert keys written before
-the rename say `leg` and still read as `worker` while legacy names are on). Two windows: RECENT (default last 24 h)
+the rename say `leg` and are not read as `worker`). Two windows: RECENT (default last 24 h)
 and BASELINE (the 7 days before it), cut by turn timestamp.
 
 ## Alert rules

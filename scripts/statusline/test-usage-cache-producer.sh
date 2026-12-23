@@ -1,16 +1,5 @@
 #!/usr/bin/env bash
 # Test for scripts/statusline/usage-cache-producer.sh.
-#
-# The producer runs once per statusline render. It reads the Claude Code
-# statusline stdin JSON and maintains TWO single-writer files:
-#   A. consumer cache  (CLAUDE_USAGE_CACHE)  — himmel schema for cap-guards.
-#   B. hud snapshot    (HUD_USAGE_SNAPSHOT)  — claude-hud externalUsagePath.
-#
-# Self-contained: every case builds its own temp HOME + output paths via env,
-# so it NEVER touches the real ~/.claude or /tmp/claude cache. Cleans up on exit.
-# Usage: bash scripts/statusline/test-usage-cache-producer.sh
-# Exit 0 if all cases pass, 1 otherwise.
-#
 # shellcheck disable=SC2034  # PRODUCER/mtime used inside eval'd test body strings
 # shellcheck disable=SC2016  # single-quoted test body strings intentionally contain $
 # shellcheck disable=SC2317  # helper fns called indirectly via eval inside run_test
@@ -22,11 +11,10 @@ PRODUCER="$STATUSLINE_DIR/usage-cache-producer.sh"
 
 command -v jq >/dev/null 2>&1 || { echo "FATAL: jq required for this test"; exit 1; }
 
-# All per-case mktemp -d workdirs land under one suite TMPDIR, swept on exit
-# (CR codex-2: the per-case dirs were never removed).
 SUITE_TMP=$(mktemp -d)
 export TMPDIR="$SUITE_TMP"
 trap 'rm -rf "$SUITE_TMP"' EXIT
+export CLAUDE_USAGE_PROBE_BIN="$SUITE_TMP/no-such-claude"
 
 _failures=0
 
@@ -42,10 +30,7 @@ run_test() {
   fi
 }
 
-# mtime helper (GNU stat then BSD stat) — mirrors statusline.sh idiom.
 mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || echo 0; }
-
-# --- cases --------------------------------------------------------------------
 
 run_test "(1) stdin WITH rate_limits -> consumer cache mirrors five_hour/seven_day" '
   W=$(mktemp -d); export HOME="$W/home"; mkdir -p "$HOME";
@@ -75,25 +60,19 @@ run_test "(2) same run -> hud snapshot exactly-2-keys + rounded used_percentage 
 run_test "(3) no rate_limits + stubbed OAuth -> fetched primary wins, missing primary falls back, hud gains balance_label" '
   W=$(mktemp -d); export HOME="$W/home"; mkdir -p "$HOME";
   export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json";
-  # pre-seed cache with good five_hour/seven_day, NO oauth_checked_at (=> OAuth stale => fetch)
   printf "%s" "{\"five_hour\":{\"utilization\":40,\"resets_at\":\"R5\"},\"seven_day\":{\"utilization\":8,\"resets_at\":\"R7\"},\"extra_usage\":{}}" > "$CLAUDE_USAGE_CACHE";
   stub="$W/stub.sh";
   printf "%s\n" "#!/usr/bin/env bash" "[ -n \"\${OAUTH_MARKER:-}\" ] \&\& : > \"\$OAUTH_MARKER\"" "cat <<JSON" "{\"five_hour\":{\"utilization\":99},\"extra_usage\":{\"is_enabled\":true,\"used_credits\":350,\"monthly_limit\":5000,\"utilization\":7}}" "JSON" > "$stub";
   export OAUTH_MARKER="$W/marker"; chmod +x "$stub"; export USAGE_OAUTH_CMD="$stub";
   printf "%s" "{\"model\":{\"display_name\":\"Claude\"}}" | bash "$PRODUCER";
-  # fetched primaries now WIN (the old order discarded them)
   [ "$(jq -r ".five_hour.utilization" "$CLAUDE_USAGE_CACHE")" = "99" ] || exit 1;
-  # seven_day absent from the fetch -> prev survives via the // $p fallback
   [ "$(jq -r ".seven_day.utilization" "$CLAUDE_USAGE_CACHE")" = "8" ] || exit 1;
-  # Partial primary fetch has no aggregate freshness provenance.
   jq -e ".primaries_refreshed_at" "$CLAUDE_USAGE_CACHE" >/dev/null && exit 1;
-  # extra_usage merged from fetch
   [ "$(jq -r ".extra_usage.used_credits" "$CLAUDE_USAGE_CACHE")" = "350" ] || exit 1;
-  # hud snapshot gains balance_label
   bl=$(jq -r ".balance_label // empty" "$HUD_USAGE_SNAPSHOT"); [ -n "$bl" ] || exit 1;
 '
 
-run_test "(3b) HIMMEL-1841: extra_usage-only fetch does NOT stamp primaries_refreshed_at" '
+run_test "(3b) extra_usage-only fetch does NOT stamp primaries_refreshed_at" '
   W=$(mktemp -d "${TMPDIR:-/tmp}/usage-cache-producer-3b.XXXXXX"); export HOME="$W/home"; mkdir -p "$HOME";
   export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json";
   printf "%s" "{\"five_hour\":{\"utilization\":40},\"seven_day\":{\"utilization\":8},\"extra_usage\":{}}" > "$CLAUDE_USAGE_CACHE";
@@ -106,7 +85,7 @@ run_test "(3b) HIMMEL-1841: extra_usage-only fetch does NOT stamp primaries_refr
   exit 0;
 '
 
-run_test "(3c) HIMMEL-1866: extra_usage-only fetch preserves primaries_refreshed_at" '
+run_test "(3c) extra_usage-only fetch preserves primaries_refreshed_at" '
   W=$(mktemp -d "${TMPDIR:-/tmp}/usage-cache-producer-3c.XXXXXX"); export HOME="$W/home"; mkdir -p "$HOME";
   export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json";
   printf "%s" "{\"five_hour\":{\"utilization\":40},\"seven_day\":{\"utilization\":8},\"extra_usage\":{},\"primaries_refreshed_at\":1234567890}" > "$CLAUDE_USAGE_CACHE";
@@ -117,7 +96,7 @@ run_test "(3c) HIMMEL-1866: extra_usage-only fetch preserves primaries_refreshed
   [ "$(jq -r ".primaries_refreshed_at" "$CLAUDE_USAGE_CACHE")" = "1234567890" ] || exit 1;
 '
 
-run_test "(3d) HIMMEL-1866: empty fetched window preserves prior utilization" '
+run_test "(3d) empty fetched window preserves prior utilization" '
   W=$(mktemp -d "${TMPDIR:-/tmp}/usage-cache-producer-3d.XXXXXX"); export HOME="$W/home"; mkdir -p "$HOME";
   export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json";
   printf "%s" "{\"five_hour\":{\"utilization\":40},\"seven_day\":{\"utilization\":8},\"extra_usage\":{}}" > "$CLAUDE_USAGE_CACHE";
@@ -233,17 +212,14 @@ run_test "(3k) valid OAuth windows replace malformed same-account primaries with
 run_test "(4) atomicity: temp+mv pattern present AND cache intact after failing OAuth stub (no partial/tmp file)" '
   W=$(mktemp -d); export HOME="$W/home"; mkdir -p "$HOME";
   export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json";
-  # static: producer writes via temp + mv -f
   grep -q "mv -f" "$PRODUCER" || exit 1;
   grep -q "\.tmp" "$PRODUCER" || exit 1;
-  # seed a good cache; a FAILING (non-JSON) OAuth stub must not clobber it
   good="{\"five_hour\":{\"utilization\":55,\"resets_at\":\"RR\"},\"seven_day\":{\"utilization\":9,\"resets_at\":\"RR7\"},\"extra_usage\":{}}";
   printf "%s" "$good" > "$CLAUDE_USAGE_CACHE";
   fstub="$W/failstub.sh"; printf "%s\n" "#!/usr/bin/env bash" "echo not-json-{{" > "$fstub";
   chmod +x "$fstub"; export USAGE_OAUTH_CMD="$fstub";
   printf "%s" "{\"model\":{}}" | bash "$PRODUCER";
   [ "$(cat "$CLAUDE_USAGE_CACHE")" = "$good" ] || exit 1;
-  # no leftover temp files in EITHER pattern: PID fallback (.tmp) or mktemp (.XXXXXX -> cache.json.??????)
   ls "$W"/*.tmp >/dev/null 2>&1 && exit 1;
   ls "$W"/cache.json.?????? >/dev/null 2>&1 && exit 1;
   ls "$W"/hud.json.?????? >/dev/null 2>&1 && exit 1;
@@ -292,7 +268,6 @@ run_test "(5c) OAuth throttle: stale oauth_checked_at -> stub IS invoked (marker
 run_test "(6) shape guard: five_hour/seven_day are JSON objects on the no-rates path" '
   W=$(mktemp -d); export HOME="$W/home"; mkdir -p "$HOME";
   export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json";
-  # no pre-existing cache (prev null); stub returns ONLY extra_usage
   stub="$W/stub.sh";
   printf "%s\n" "#!/usr/bin/env bash" "echo '"'"'{\"extra_usage\":{\"is_enabled\":true,\"used_credits\":10,\"monthly_limit\":100}}'"'"'" > "$stub";
   chmod +x "$stub"; export USAGE_OAUTH_CMD="$stub";
@@ -309,7 +284,6 @@ run_test "(8) seven_day-only rate_limits still mirrors (CR codex-1); the absent 
   W=$(mktemp -d); export HOME="$W/home"; mkdir -p "$HOME";
   export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json";
   unset USAGE_OAUTH_CMD;
-  # pre-seed with five_hour so the preserve path is observable; make it STALE vs TTL
   printf "%s" "{\"five_hour\":{\"utilization\":33,\"resets_at\":\"R5\"},\"seven_day\":{\"utilization\":1,\"resets_at\":\"old\"},\"extra_usage\":{}}" > "$CLAUDE_USAGE_CACHE";
   export USAGE_CACHE_TTL=0;
   printf "%s" "{\"rate_limits\":{\"seven_day\":{\"utilization\":21.5,\"resets_at\":\"2026-07-10T00:00:00Z\"}}}" | bash "$PRODUCER";
@@ -317,7 +291,7 @@ run_test "(8) seven_day-only rate_limits still mirrors (CR codex-1); the absent 
   jq -e ".five_hour == {}" "$CLAUDE_USAGE_CACHE" >/dev/null || exit 1;
 '
 
-run_test "(9) HIMMEL-3364: both stdin windows stamp primaries_refreshed_at=now, and bank-preflight PROCEEDs on the result" '
+run_test "(9) both stdin windows stamp primaries_refreshed_at=now, and bank-preflight PROCEEDs on the result" '
   W=$(mktemp -d "${TMPDIR:-/tmp}/usage-cache-producer-9.XXXXXX"); export HOME="$W/home"; mkdir -p "$HOME";
   printf "%s" "{\"oauthAccount\":{\"accountUuid\":\"uuid-9\"}}" > "$HOME/.claude.json";
   export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json";
@@ -333,7 +307,7 @@ run_test "(9) HIMMEL-3364: both stdin windows stamp primaries_refreshed_at=now, 
   [ "$v" = "PROCEED" ] || exit 1;
 '
 
-run_test "(9b) HIMMEL-3364: both stdin windows refresh a stale prior stamp" '
+run_test "(9b) both stdin windows refresh a stale prior stamp" '
   W=$(mktemp -d "${TMPDIR:-/tmp}/usage-cache-producer-9b.XXXXXX"); export HOME="$W/home"; mkdir -p "$HOME";
   export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json";
   unset USAGE_OAUTH_CMD; export USAGE_CACHE_TTL=0;
@@ -343,7 +317,7 @@ run_test "(9b) HIMMEL-3364: both stdin windows refresh a stale prior stamp" '
   [ "$(jq -r ".primaries_refreshed_at" "$CLAUDE_USAGE_CACHE")" -gt 1234567890 ] || exit 1;
 '
 
-run_test "(9c) HIMMEL-3364: a stdin payload with no valid seven_day carries the prior stamp; with no prior stamp none is invented" '
+run_test "(9c) a stdin payload with no valid seven_day carries the prior stamp; with no prior stamp none is invented" '
   W=$(mktemp -d "${TMPDIR:-/tmp}/usage-cache-producer-9c.XXXXXX"); export HOME="$W/home"; mkdir -p "$HOME";
   export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json";
   unset USAGE_OAUTH_CMD; export USAGE_CACHE_TTL=0;
@@ -357,7 +331,7 @@ run_test "(9c) HIMMEL-3364: a stdin payload with no valid seven_day carries the 
   exit 0;
 '
 
-run_test "(10) HIMMEL-1712: rates path stamps account (16-hex hash, never the raw uuid)/derived_at/produced_by" '
+run_test "(10) rates path stamps account (16-hex hash, never the raw uuid)/derived_at/produced_by" '
   W=$(mktemp -d "${TMPDIR:-/tmp}/usage-cache-producer-10.XXXXXX"); export HOME="$W/home"; mkdir -p "$HOME";
   printf "%s" "{\"oauthAccount\":{\"accountUuid\":\"uuid-account-A\"}}" > "$HOME/.claude.json";
   export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json";
@@ -373,7 +347,7 @@ run_test "(10) HIMMEL-1712: rates path stamps account (16-hex hash, never the ra
   [[ "$produced_by" =~ ^[^:]+:[0-9]+$ ]] || exit 1;
 '
 
-run_test "(11) HIMMEL-1712: oauth path stamps account/derived_at/produced_by too" '
+run_test "(11) oauth path stamps account/derived_at/produced_by too" '
   W=$(mktemp -d "${TMPDIR:-/tmp}/usage-cache-producer-11.XXXXXX"); export HOME="$W/home"; mkdir -p "$HOME";
   printf "%s" "{\"oauthAccount\":{\"accountUuid\":\"uuid-account-B\"}}" > "$HOME/.claude.json";
   export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json";
@@ -387,7 +361,7 @@ run_test "(11) HIMMEL-1712: oauth path stamps account/derived_at/produced_by too
   jq -e ".produced_by" "$CLAUDE_USAGE_CACHE" >/dev/null || exit 1;
 '
 
-run_test "(12) HIMMEL-1712: a session keeps stamping its FIRST-seen identity after ~/.claude.json flips mid-session; a NEW session picks up the current one" '
+run_test "(12) a session keeps stamping its FIRST-seen identity after ~/.claude.json flips mid-session; a NEW session picks up the current one" '
   W=$(mktemp -d "${TMPDIR:-/tmp}/usage-cache-producer-12.XXXXXX"); export HOME="$W/home"; mkdir -p "$HOME";
   printf "%s" "{\"oauthAccount\":{\"accountUuid\":\"uuid-account-A\"}}" > "$HOME/.claude.json";
   export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json";
@@ -404,7 +378,7 @@ run_test "(12) HIMMEL-1712: a session keeps stamping its FIRST-seen identity aft
   [ "$acct_new_session" != "$acct_first" ] || exit 1;
 '
 
-run_test "(13) HIMMEL-1712: no readable ~/.claude.json -> account stamped null (UNKNOWN), never fabricated" '
+run_test "(13) no readable ~/.claude.json -> account stamped null (UNKNOWN), never fabricated" '
   W=$(mktemp -d "${TMPDIR:-/tmp}/usage-cache-producer-13.XXXXXX"); export HOME="$W/home"; mkdir -p "$HOME";
   export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json";
   unset USAGE_OAUTH_CMD;
@@ -413,7 +387,7 @@ run_test "(13) HIMMEL-1712: no readable ~/.claude.json -> account stamped null (
   [ "$(jq -r ".account" "$CLAUDE_USAGE_CACHE")" = "null" ] || exit 1;
 '
 
-run_test "(14) HIMMEL-1712 CR (panel round 1, codex-1): a partial window is NOT carried forward from a cache stamped for a DIFFERENT known account" '
+run_test "(14) CR (panel round 1, codex-1): a partial window is NOT carried forward from a cache stamped for a DIFFERENT known account" '
   W=$(mktemp -d "${TMPDIR:-/tmp}/usage-cache-producer-14.XXXXXX"); export HOME="$W/home"; mkdir -p "$HOME";
   printf "%s" "{\"oauthAccount\":{\"accountUuid\":\"uuid-account-A\"}}" > "$HOME/.claude.json";
   export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json";
@@ -427,7 +401,7 @@ run_test "(14) HIMMEL-1712 CR (panel round 1, codex-1): a partial window is NOT 
   [ "$(jq -r ".five_hour" "$CLAUDE_USAGE_CACHE")" = "{}" ] || exit 1;
 '
 
-run_test "(15) HIMMEL-1712 CR (panel round 2, codex-1): a legacy cache with NO account field is not relabeled under a known current identity" '
+run_test "(15) CR (panel round 2, codex-1): a legacy cache with NO account field is not relabeled under a known current identity" '
   W=$(mktemp -d "${TMPDIR:-/tmp}/usage-cache-producer-15.XXXXXX"); export HOME="$W/home"; mkdir -p "$HOME";
   printf "%s" "{\"oauthAccount\":{\"accountUuid\":\"uuid-account-C\"}}" > "$HOME/.claude.json";
   export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json";
@@ -439,7 +413,7 @@ run_test "(15) HIMMEL-1712 CR (panel round 2, codex-1): a legacy cache with NO a
   [ "$(jq -r ".five_hour" "$CLAUDE_USAGE_CACHE")" = "{}" ] || exit 1;
 '
 
-run_test "(16) HIMMEL-1712 CR (panel round 4, codex-1): a session whose FIRST render finds no identity stays pinned UNKNOWN even after the identity becomes available; a NEW session picks up the now-available one" '
+run_test "(16) CR (panel round 4, codex-1): a session whose FIRST render finds no identity stays pinned UNKNOWN even after the identity becomes available; a NEW session picks up the now-available one" '
   W=$(mktemp -d "${TMPDIR:-/tmp}/usage-cache-producer-16.XXXXXX"); export HOME="$W/home"; mkdir -p "$HOME";
   export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json";
   unset USAGE_OAUTH_CMD; export USAGE_CACHE_TTL=0;
@@ -452,7 +426,7 @@ run_test "(16) HIMMEL-1712 CR (panel round 4, codex-1): a session whose FIRST re
   acct_new=$(jq -r ".account" "$CLAUDE_USAGE_CACHE"); [ -n "$acct_new" ] && [ "$acct_new" != "null" ] || exit 1;
 '
 
-run_test "(17) HIMMEL-1712 CR (panel round 8, codex-1): OAuth fetch is skipped, not mislabeled, when ~/.claude.json flips mid-session" '
+run_test "(17) CR (panel round 8, codex-1): OAuth fetch is skipped, not mislabeled, when ~/.claude.json flips mid-session" '
   W=$(mktemp -d "${TMPDIR:-/tmp}/usage-cache-producer-17.XXXXXX"); export HOME="$W/home"; mkdir -p "$HOME";
   printf "%s" "{\"oauthAccount\":{\"accountUuid\":\"uuid-account-A\"}}" > "$HOME/.claude.json";
   export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json";
@@ -473,7 +447,7 @@ run_test "(17) HIMMEL-1712 CR (panel round 8, codex-1): OAuth fetch is skipped, 
   [ "$(jq -r ".five_hour.utilization" "$CLAUDE_USAGE_CACHE")" = "10" ] || exit 1;
 '
 
-run_test "(18) HIMMEL-1712 CR (panel round 9, codex-2): OAuth fetch is skipped, not mislabeled, when the on-disk identity becomes unreadable mid-session" '
+run_test "(18) CR (panel round 9, codex-2): OAuth fetch is skipped, not mislabeled, when the on-disk identity becomes unreadable mid-session" '
   W=$(mktemp -d "${TMPDIR:-/tmp}/usage-cache-producer-18.XXXXXX"); export HOME="$W/home"; mkdir -p "$HOME";
   printf "%s" "{\"oauthAccount\":{\"accountUuid\":\"uuid-account-A\"}}" > "$HOME/.claude.json";
   export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json";
@@ -494,7 +468,7 @@ run_test "(18) HIMMEL-1712 CR (panel round 9, codex-2): OAuth fetch is skipped, 
   [ "$(jq -r ".five_hour.utilization" "$CLAUDE_USAGE_CACHE")" = "10" ] || exit 1;
 '
 
-run_test "(18b) HIMMEL-3729: an identity flip DURING the OAuth fetch discards the fetched numbers instead of stamping them under the pinned account" '
+run_test "(18b) an identity flip DURING the OAuth fetch discards the fetched numbers instead of stamping them under the pinned account" '
   W=$(mktemp -d "${TMPDIR:-/tmp}/usage-cache-producer-18b.XXXXXX") || exit 1; export HOME="$W/home"; mkdir -p "$HOME";
   printf "%s" "{\"oauthAccount\":{\"accountUuid\":\"uuid-account-A\"}}" > "$HOME/.claude.json";
   export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json";
@@ -505,7 +479,6 @@ run_test "(18b) HIMMEL-3729: an identity flip DURING the OAuth fetch discards th
   printf "%s" "{\"session_id\":\"sess-18b\",\"model\":{}}" | bash "$PRODUCER";
   acct_first=$(jq -r ".account" "$CLAUDE_USAGE_CACHE"); [ -n "$acct_first" ] && [ "$acct_first" != "null" ] || exit 1;
   [ "$(jq -r ".five_hour.utilization" "$CLAUDE_USAGE_CACHE")" = "10" ] || exit 1;
-  # The stub flips the on-disk identity to account B DURING the fetch, then returns numbers.
   stub2="$W/stub2.sh";
   printf "%s\n" "#!/usr/bin/env bash" "cat > \"\$HOME/.claude.json\" <<JSON" "{\"oauthAccount\":{\"accountUuid\":\"uuid-account-B\"}}" "JSON" "cat <<JSON" "{\"five_hour\":{\"utilization\":99},\"seven_day\":{\"utilization\":88}}" "JSON" > "$stub2";
   chmod +x "$stub2"; export USAGE_OAUTH_CMD="$stub2";
@@ -515,7 +488,29 @@ run_test "(18b) HIMMEL-3729: an identity flip DURING the OAuth fetch discards th
   printf "%s" "$err" | grep -q "on-disk account identity changed during the OAuth fetch" || exit 1;
 '
 
-run_test "(19) HIMMEL-1712 item 4: USAGE_FORCE_REFRESH=1 bypasses the rates-path TTL and stamps a fresh derived_at" '
+run_test "(18c) a forced refresh after an account swap ignores the session pin and writes the new account with an empty five_hour; stdin rates stay pinned" '
+  W=$(mktemp -d -t usage-cache-producer-18c.XXXXXX) || exit 1; export HOME="$W/home"; mkdir -p "$HOME";
+  export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json";
+  . "$STATUSLINE_DIR/../lib/usage-cache-identity.sh";
+  stub="$W/stub.sh"; export USAGE_OAUTH_CMD="$stub";
+  printf "%s\n" "#!/usr/bin/env bash" "cat <<JSON" "{\"five_hour\":{},\"seven_day\":{\"utilization\":0,\"resets_at\":\"R7\"}}" "JSON" > "$stub"; chmod +x "$stub";
+  printf "%s" "{\"oauthAccount\":{\"accountUuid\":\"uuid-account-A\"}}" > "$HOME/.claude.json";
+  old=$(current_account_hash);
+  printf "%s" "{\"session_id\":\"s1\"}" | bash "$PRODUCER" || exit 1;
+  printf "%s" "{\"oauthAccount\":{\"accountUuid\":\"uuid-account-B\"}}" > "$HOME/.claude.json";
+  new=$(current_account_hash);
+  printf "%s\n" "#!/usr/bin/env bash" "cat <<JSON" "{\"five_hour\":{},\"seven_day\":{\"utilization\":4,\"resets_at\":\"R7\"}}" "JSON" > "$stub";
+  printf "%s" "{\"session_id\":\"s1\"}" | USAGE_FORCE_REFRESH=1 bash "$PRODUCER" || exit 1;
+  jq -e --arg a "$new" ".account == \$a and .five_hour == {} and .seven_day.utilization == 4" "$CLAUDE_USAGE_CACHE" || exit 1;
+  printf "%s" "{\"session_id\":\"s1\",\"rate_limits\":{\"seven_day\":{\"utilization\":50}}}" | USAGE_FORCE_REFRESH=1 bash "$PRODUCER" 2>/dev/null || exit 1;
+  [ "$(jq -r .account "$CLAUDE_USAGE_CACHE")" = "$old" ] || exit 1;
+  rm -f "$HOME/.claude.json";
+  printf "%s" "{\"session_id\":\"s1\"}" | USAGE_FORCE_REFRESH=1 bash "$PRODUCER" 2>/dev/null || exit 1;
+  [ "$(jq -r .account "$CLAUDE_USAGE_CACHE")" = "$old" ] || exit 1;
+  [ "$new" != "$old" ] || exit 1;
+'
+
+run_test "(19) item 4: USAGE_FORCE_REFRESH=1 bypasses the rates-path TTL and stamps a fresh derived_at" '
   W=$(mktemp -d "${TMPDIR:-/tmp}/usage-cache-producer-19.XXXXXX"); export HOME="$W/home"; mkdir -p "$HOME";
   export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json";
   unset USAGE_OAUTH_CMD;
@@ -527,7 +522,7 @@ run_test "(19) HIMMEL-1712 item 4: USAGE_FORCE_REFRESH=1 bypasses the rates-path
   [ "$(jq -r ".derived_at" "$CLAUDE_USAGE_CACHE")" != "1" ] || exit 1;
 '
 
-run_test "(20) HIMMEL-1712 item 4: USAGE_FORCE_REFRESH=1 bypasses the OAuth TTL (stub invoked despite fresh oauth_checked_at)" '
+run_test "(20) item 4: USAGE_FORCE_REFRESH=1 bypasses the OAuth TTL (stub invoked despite fresh oauth_checked_at)" '
   W=$(mktemp -d "${TMPDIR:-/tmp}/usage-cache-producer-20.XXXXXX"); export HOME="$W/home"; mkdir -p "$HOME";
   export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json";
   now=$(date +%s);
@@ -540,7 +535,7 @@ run_test "(20) HIMMEL-1712 item 4: USAGE_FORCE_REFRESH=1 bypasses the OAuth TTL 
   [ -e "$OAUTH_MARKER" ] || exit 1;
 '
 
-run_test "(21) HIMMEL-1712 item 5: a cross-account overwrite (rates path) emits a stderr WARN naming both account hashes, and still overwrites" '
+run_test "(21) item 5: a cross-account overwrite (rates path) emits a stderr WARN naming both account hashes, and still overwrites" '
   W=$(mktemp -d "${TMPDIR:-/tmp}/usage-cache-producer-21.XXXXXX"); export HOME="$W/home"; mkdir -p "$HOME";
   printf "%s" "{\"oauthAccount\":{\"accountUuid\":\"uuid-account-A\"}}" > "$HOME/.claude.json";
   export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json";
@@ -552,7 +547,7 @@ run_test "(21) HIMMEL-1712 item 5: a cross-account overwrite (rates path) emits 
   [ "$(jq -r ".five_hour.utilization" "$CLAUDE_USAGE_CACHE")" = "11" ] || exit 1;
 '
 
-run_test "(22) HIMMEL-3846: a session-less OAuth write stamps the CURRENT identity hash and names its caller in produced_by (caller:pid)" '
+run_test "(22) a session-less OAuth write stamps the CURRENT identity hash and names its caller in produced_by (caller:pid)" '
   W=$(mktemp -d "${TMPDIR:-/tmp}/usage-cache-producer-22.XXXXXX"); export HOME="$W/home"; mkdir -p "$HOME";
   printf "%s" "{\"oauthAccount\":{\"accountUuid\":\"uuid-account-A\"}}" > "$HOME/.claude.json";
   export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json";
@@ -566,7 +561,7 @@ run_test "(22) HIMMEL-3846: a session-less OAuth write stamps the CURRENT identi
   [[ "$(jq -r ".produced_by" "$CLAUDE_USAGE_CACHE")" =~ ^bank-preflight/worker-x:[0-9]+$ ]] || exit 1;
 '
 
-run_test "(23) HIMMEL-3846: an unnamed caller is stamped unknown:pid; a caller name with shell/JSON-hostile bytes is sanitized" '
+run_test "(23) an unnamed caller is stamped unknown:pid; a caller name with shell/JSON-hostile bytes is sanitized" '
   W=$(mktemp -d "${TMPDIR:-/tmp}/usage-cache-producer-23.XXXXXX"); export HOME="$W/home"; mkdir -p "$HOME";
   export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json";
   unset USAGE_OAUTH_CMD USAGE_PRODUCER_CALLER;
@@ -589,7 +584,7 @@ run_test "(24) a real account switch STILL reads as a mismatch, an unchanged acc
   usage_cache_account_mismatch "$CLAUDE_USAGE_CACHE" || exit 1;
 '
 
-run_test "(11a) HIMMEL-8827 oauth: API-empty five_hour + numeric seven_day stamps, and drops the stale carried five_hour" '
+run_test "(11a) oauth: API-empty five_hour + numeric seven_day stamps, and drops the stale carried five_hour" '
   W=$(mktemp -d "${TMPDIR:-/tmp}/usage-cache-producer-11a.XXXXXX") || exit 1; export HOME="$W/home"; mkdir -p "$HOME";
   export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json";
   for empty in "{\"utilization\":null,\"resets_at\":\"R\"}" "{}" "null"; do
@@ -604,7 +599,7 @@ run_test "(11a) HIMMEL-8827 oauth: API-empty five_hour + numeric seven_day stamp
   done;
 '
 
-run_test "(11b) HIMMEL-8827 stdin: rate_limits with an empty five_hour + numeric seven_day stamps, and drops the stale carried five_hour" '
+run_test "(11b) stdin: rate_limits with an empty five_hour + numeric seven_day stamps, and drops the stale carried five_hour" '
   W=$(mktemp -d "${TMPDIR:-/tmp}/usage-cache-producer-11b.XXXXXX") || exit 1; export HOME="$W/home"; mkdir -p "$HOME";
   export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json";
   unset USAGE_OAUTH_CMD; export USAGE_CACHE_TTL=0;
@@ -618,7 +613,7 @@ run_test "(11b) HIMMEL-8827 stdin: rate_limits with an empty five_hour + numeric
   done;
 '
 
-run_test "(11c) HIMMEL-8827 control: a malformed oauth five_hour or a missing or malformed seven_day keeps the prior stamp" '
+run_test "(11c) control: a malformed oauth five_hour or a missing or malformed seven_day keeps the prior stamp" '
   W=$(mktemp -d "${TMPDIR:-/tmp}/usage-cache-producer-11c.XXXXXX") || exit 1; export HOME="$W/home"; mkdir -p "$HOME";
   export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json";
   stub="$W/stub.sh"; : > "$stub"; chmod +x "$stub"; export USAGE_OAUTH_CMD="$stub";
@@ -643,7 +638,7 @@ run_test "(11c) HIMMEL-8827 control: a malformed oauth five_hour or a missing or
   done;
 '
 
-run_test "(11d) HIMMEL-8827 control: stdin windows out of range or without a valid seven_day keep the prior stamp; both numeric still stamp" '
+run_test "(11d) control: stdin windows out of range or without a valid seven_day keep the prior stamp; both numeric still stamp" '
   W=$(mktemp -d "${TMPDIR:-/tmp}/usage-cache-producer-11d.XXXXXX") || exit 1; export HOME="$W/home"; mkdir -p "$HOME";
   export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json";
   unset USAGE_OAUTH_CMD; export USAGE_CACHE_TTL=0;
@@ -674,7 +669,7 @@ run_test "(11d) HIMMEL-8827 control: stdin windows out of range or without a val
   [ "$(jq -r ".primaries_refreshed_at" "$CLAUDE_USAGE_CACHE")" -gt 1234567890 ] || exit 1;
 '
 
-run_test "(11e) HIMMEL-8827: a fetch with an empty five_hour and numeric seven_day gives a bank verdict other than BANK-STALE" '
+run_test "(11e) a fetch with an empty five_hour and numeric seven_day gives a bank verdict other than BANK-STALE" '
   W=$(mktemp -d "${TMPDIR:-/tmp}/usage-cache-producer-11e.XXXXXX") || exit 1; export HOME="$W/home"; mkdir -p "$HOME";
   printf "%s" "{\"oauthAccount\":{\"accountUuid\":\"uuid-11e\"}}" > "$HOME/.claude.json";
   export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json";
@@ -702,7 +697,7 @@ run_test "(11e) HIMMEL-8827: a fetch with an empty five_hour and numeric seven_d
   done;
 '
 
-run_test "(11g) HIMMEL-8827: the real stdin shape, used_percentage, stamps fresh and mirrors the numbers" '
+run_test "(11g) the real stdin shape, used_percentage, stamps fresh and mirrors the numbers" '
   W=$(mktemp -d "${TMPDIR:-/tmp}/usage-cache-producer-11g.XXXXXX") || exit 1; export HOME="$W/home"; mkdir -p "$HOME";
   export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json";
   unset USAGE_OAUTH_CMD; export USAGE_CACHE_TTL=0;
@@ -723,7 +718,7 @@ run_test "(11g) HIMMEL-8827: the real stdin shape, used_percentage, stamps fresh
   [ "$(jq -r ".seven_day.resets_at" "$CLAUDE_USAGE_CACHE")" = "1783900800" ] || exit 1;
 '
 
-run_test "(11h) HIMMEL-8827: an oauth fetch with a non-number window carries the cached window and the prior stamp" '
+run_test "(11h) an oauth fetch with a non-number window carries the cached window and the prior stamp" '
   W=$(mktemp -d "${TMPDIR:-/tmp}/usage-cache-producer-11h.XXXXXX") || exit 1; export HOME="$W/home"; mkdir -p "$HOME";
   printf "%s" "{\"oauthAccount\":{\"accountUuid\":\"uuid-11h\"}}" > "$HOME/.claude.json";
   export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json";
@@ -747,7 +742,7 @@ run_test "(11h) HIMMEL-8827: an oauth fetch with a non-number window carries the
   [ "$v" = "SKIPPED-BANK" ] || { echo "oauth seven_day string over a fresh stamp: verdict $v, wanted SKIPPED-BANK" >&2; exit 1; };
 '
 
-run_test "(11f) HIMMEL-8827: fully spent or fully free windows stamp fresh on both branches (0 and 100 are valid)" '
+run_test "(11f) fully spent or fully free windows stamp fresh on both branches (0 and 100 are valid)" '
   W=$(mktemp -d "${TMPDIR:-/tmp}/usage-cache-producer-11f.XXXXXX") || exit 1; export HOME="$W/home"; mkdir -p "$HOME";
   export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json";
   stub="$W/stub.sh"; : > "$stub"; chmod +x "$stub"; export USAGE_OAUTH_CMD="$stub"; export USAGE_CACHE_TTL=0;
@@ -871,7 +866,7 @@ run_test "(25e) proof: a seven_day of 24 with no five_hour, through either branc
   done;
 '
 
-run_test "(26a) HIMMEL-11695: USAGE_PRODUCER_KEYS_OUT holds key paths only, no value and no token string" '
+run_test "(26a) USAGE_PRODUCER_KEYS_OUT holds key paths only, no value and no token string" '
   W=$(mktemp -d "$TMPDIR/usage-cache-producer-26.XXXXXX") || exit 1; export HOME="$W/home"; mkdir -p "$HOME";
   export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json"; export USAGE_FORCE_REFRESH=1;
   stub="$W/stub.sh";
@@ -893,7 +888,7 @@ run_test "(26a) HIMMEL-11695: USAGE_PRODUCER_KEYS_OUT holds key paths only, no v
   exit 0;
 '
 
-run_test "(26b) HIMMEL-11695: with the seam unset no keys file is written and the cache bytes equal the seam-set run" '
+run_test "(26b) with the seam unset no keys file is written and the cache bytes equal the seam-set run" '
   W=$(mktemp -d "$TMPDIR/usage-cache-producer-26.XXXXXX") || exit 1; export HOME="$W/home"; mkdir -p "$HOME";
   export HUD_USAGE_SNAPSHOT="$W/hud.json"; export USAGE_FORCE_REFRESH=1;
   stub="$W/stub.sh";
@@ -910,7 +905,288 @@ run_test "(26b) HIMMEL-11695: with the seam unset no keys file is written and th
   exit 0;
 '
 
-# --- summary ------------------------------------------------------------------
+FAKE_CLAUDE="$SUITE_TMP/fake-claude.mjs"
+cat > "$FAKE_CLAUDE" <<'FAKE_EOF'
+#!/usr/bin/env node
+import { appendFileSync } from "node:fs";
+import { createInterface } from "node:readline";
+const mode = process.env.FAKE_MODE || "ok";
+const log = (line) => process.env.FAKE_LOG && appendFileSync(process.env.FAKE_LOG, line + "\n");
+log("argv " + process.argv.slice(2).join(" "));
+if (mode === "crash") process.exit(1);
+const reply = (id, response, subtype = "success") =>
+  process.stdout.write(JSON.stringify({ type: "control_response", response: { subtype, request_id: id, response } }) + "\n");
+const rateLimits = {
+  five_hour: { utilization: 31, resets_at: "R5" },
+  seven_day: { utilization: 12, resets_at: "R7" },
+  model_scoped: [{ display_name: "Fable", utilization: 9, resets_at: "R7" }, { nope: 1 }],
+  extra_usage: { is_enabled: true, used_credits: 5, monthly_limit: 100, utilization: 5 },
+  spend: { enabled: true, used: { amount_minor: 1, currency: "USD", exponent: 2 }, limit: { amount_minor: 100, currency: "USD", exponent: 2 } },
+};
+createInterface({ input: process.stdin }).on("line", (line) => {
+  const m = JSON.parse(line);
+  log("msg " + m.type + " " + JSON.stringify(m.request || {}));
+  if (m.type !== "control_request" || mode === "silent") return;
+  if (m.request.subtype === "initialize") return reply(m.request_id, { commands: [], account: {} });
+  if (m.request.subtype !== "get_usage") return;
+  if (mode === "refuse") return reply(m.request_id, "boom", "error");
+  if (mode === "unavailable") return reply(m.request_id, { rate_limits_available: false, rate_limits: null });
+  if (mode === "null") return reply(m.request_id, { rate_limits_available: true, rate_limits: null });
+  if (mode === "garbage-then-ok") process.stdout.write("not json\n");
+  if (mode === "malformed") return reply(m.request_id, { rate_limits_available: true, rate_limits: Object.assign({}, rateLimits, { five_hour: { utilization: "87", resets_at: "R5" } }) });
+  if (mode === "malformed-only") return reply(m.request_id, { rate_limits_available: true, rate_limits: { five_hour: { utilization: "87", resets_at: "R5" } } });
+  reply(m.request_id, { rate_limits_available: true, rate_limits: rateLimits });
+});
+setInterval(() => {}, 1000);
+FAKE_EOF
+chmod +x "$FAKE_CLAUDE"
+export FAKE_CLAUDE
+
+run_test "(27) default path probes claude over stdio: cache gains model_scoped, no curl, no credentials read, no user message" '
+  W=$(mktemp -d "$TMPDIR/usage-cache-producer.XXXXXX") || exit 1; export HOME="$W/home"; mkdir -p "$HOME/.claude" "$W/bin";
+  printf "%s" "{\"claudeAiOauth\":{\"accessToken\":\"SECRET-TOKEN\"}}" > "$HOME/.claude/.credentials.json";
+  printf "%s\n" "#!/usr/bin/env bash" "echo curl >> \"$W/curl.log\"" "exit 22" > "$W/bin/curl"; chmod +x "$W/bin/curl";
+  export PATH="$W/bin:$PATH" CLAUDE_USAGE_PROBE_BIN="$FAKE_CLAUDE" FAKE_MODE=ok FAKE_LOG="$W/fake.log";
+  export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json"; export USAGE_PRODUCER_KEYS_OUT="$W/keys.json";
+  unset USAGE_OAUTH_CMD CLAUDE_CODE_OAUTH_TOKEN;
+  printf "{}" | bash "$PRODUCER" || exit 1;
+  [ "$(jq -r ".five_hour.utilization" "$CLAUDE_USAGE_CACHE")" = "31" ] || exit 1;
+  [ "$(jq -r ".five_hour.resets_at" "$CLAUDE_USAGE_CACHE")" = "R5" ] || exit 1;
+  [ "$(jq -r ".model_scoped|length" "$CLAUDE_USAGE_CACHE")" = "1" ] || exit 1;
+  [ "$(jq -r ".model_scoped[0].display_name" "$CLAUDE_USAGE_CACHE")" = "Fable" ] || exit 1;
+  [ "$(jq -r ".extra_usage.used_credits" "$CLAUDE_USAGE_CACHE")" = "5" ] || exit 1;
+  [ "$(jq -r ".five_hour.used_percentage" "$HUD_USAGE_SNAPSHOT")" = "31" ] || exit 1;
+  jq -e "index(\"model_scoped.0.display_name\") != null and index(\"model_scoped.0.utilization\") != null" "$USAGE_PRODUCER_KEYS_OUT" >/dev/null || exit 1;
+  [ ! -e "$W/curl.log" ] || exit 1;
+  grep -q "SECRET-TOKEN" "$CLAUDE_USAGE_CACHE" "$HUD_USAGE_SNAPSHOT" "$USAGE_PRODUCER_KEYS_OUT" && exit 1;
+  [ "$(grep -c "^msg " "$FAKE_LOG")" = "2" ] || exit 1;
+  grep -q "^msg control_request {\"subtype\":\"initialize\"}" "$FAKE_LOG" || exit 1;
+  grep -q "\"subtype\":\"get_usage\",\"skip_behaviors\":true" "$FAKE_LOG" || exit 1;
+  grep -q -- "--input-format stream-json" "$FAKE_LOG" || exit 1;
+  exit 0;
+'
+
+run_test "(28) every probe failure mode -> exit 0, WARN, cache byte-identical, backoff marker written" '
+  for mode in unavailable null refuse crash silent missing malformed-only; do
+    W=$(mktemp -d "$TMPDIR/usage-cache-producer.XXXXXX") || exit 1; export HOME="$W/home"; mkdir -p "$HOME";
+    export CLAUDE_USAGE_PROBE_BIN="$FAKE_CLAUDE" FAKE_MODE="$mode" CLAUDE_USAGE_PROBE_TIMEOUT_MS=700 FAKE_LOG="$W/fake.log";
+    [ "$mode" = "missing" ] && export CLAUDE_USAGE_PROBE_BIN="$W/no-such-claude";
+    export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json"; unset USAGE_OAUTH_CMD;
+    printf "%s" "{\"five_hour\":{\"utilization\":5},\"seven_day\":{\"utilization\":6},\"extra_usage\":{}}" > "$CLAUDE_USAGE_CACHE";
+    before=$(cat "$CLAUDE_USAGE_CACHE");
+    printf "{}" | bash "$PRODUCER" 2>"$W/err" || { echo "rc!=0 for $mode" >&2; exit 1; };
+    [ "$(cat "$CLAUDE_USAGE_CACHE")" = "$before" ] || { echo "cache changed for $mode" >&2; exit 1; };
+    grep -q "WARN usage-cache-producer: usage fetch failed" "$W/err" || { echo "no WARN for $mode" >&2; exit 1; };
+    [ -e "$CLAUDE_USAGE_CACHE.probe-failed" ] || { echo "no backoff marker for $mode" >&2; exit 1; };
+    [ ! -e "$HUD_USAGE_SNAPSHOT" ] || exit 1;
+  done;
+  sleep 1; pgrep -f "$FAKE_CLAUDE" >/dev/null && { echo "fake claude outlived the timeout" >&2; exit 1; };
+  exit 0;
+'
+
+run_test "(28b) backoff skips the probe, FORCE_REFRESH bypasses it, a success clears the marker" '
+  W=$(mktemp -d "$TMPDIR/usage-cache-producer.XXXXXX") || exit 1; export HOME="$W/home"; mkdir -p "$HOME";
+  export CLAUDE_USAGE_PROBE_BIN="$FAKE_CLAUDE" FAKE_MODE=null FAKE_LOG="$W/fake.log";
+  export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json"; unset USAGE_OAUTH_CMD;
+  printf "%s" "{\"five_hour\":{\"utilization\":5},\"seven_day\":{\"utilization\":6},\"extra_usage\":{}}" > "$CLAUDE_USAGE_CACHE";
+  before=$(cat "$CLAUDE_USAGE_CACHE");
+  printf "{}" | bash "$PRODUCER" 2>/dev/null || exit 1;
+  [ "$(grep -c "^argv " "$FAKE_LOG")" = "1" ] || exit 1;
+  printf "{}" | bash "$PRODUCER" 2>"$W/err2" || exit 1;
+  [ "$(grep -c "^argv " "$FAKE_LOG")" = "1" ] || exit 1;
+  grep -q "backing off" "$W/err2" || exit 1;
+  [ "$(cat "$CLAUDE_USAGE_CACHE")" = "$before" ] || exit 1;
+  USAGE_FORCE_REFRESH=1 bash "$PRODUCER" </dev/null 2>/dev/null || exit 1;
+  [ "$(grep -c "^argv " "$FAKE_LOG")" = "2" ] || exit 1;
+  FAKE_MODE=ok USAGE_FORCE_REFRESH=1 bash "$PRODUCER" </dev/null 2>/dev/null || exit 1;
+  [ "$(jq -r ".five_hour.utilization" "$CLAUDE_USAGE_CACHE")" = "31" ] || exit 1;
+  [ ! -e "$CLAUDE_USAGE_CACHE.probe-failed" ] || exit 1;
+  exit 0;
+'
+
+run_test "(28c) a non-JSON line from the CLI is skipped; CLAUDE_BIN is the fallback binary" '
+  W=$(mktemp -d "$TMPDIR/usage-cache-producer.XXXXXX") || exit 1; export HOME="$W/home"; mkdir -p "$HOME";
+  unset CLAUDE_USAGE_PROBE_BIN; export CLAUDE_BIN="$FAKE_CLAUDE" FAKE_MODE=garbage-then-ok;
+  export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json"; unset USAGE_OAUTH_CMD;
+  printf "{}" | bash "$PRODUCER" 2>/dev/null || exit 1;
+  [ "$(jq -r ".seven_day.utilization" "$CLAUDE_USAGE_CACHE")" = "12" ] || exit 1;
+  exit 0;
+'
+
+run_test "(28e) a failed probe names its reason in the WARN and the backoff marker; the cache stays byte-identical" '
+  W=$(mktemp -d "$TMPDIR/usage-cache-producer.XXXXXX") || exit 1; export HOME="$W/home"; mkdir -p "$HOME";
+  export CLAUDE_USAGE_PROBE_BIN="$FAKE_CLAUDE" FAKE_MODE=null FAKE_LOG="$W/fake.log";
+  export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json"; unset USAGE_OAUTH_CMD;
+  printf "%s" "{\"five_hour\":{\"utilization\":95},\"seven_day\":{\"utilization\":6},\"extra_usage\":{}}" > "$CLAUDE_USAGE_CACHE";
+  before=$(cat "$CLAUDE_USAGE_CACHE");
+  printf "{}" | bash "$PRODUCER" 2>"$W/err" || exit 1;
+  grep -q "usage fetch failed (claude-usage-probe: CLI has no rate limits to report right now); keeping previous cache" "$W/err" || { cat "$W/err" >&2; exit 1; };
+  [ "$(cat "$CLAUDE_USAGE_CACHE.probe-failed")" = "claude-usage-probe: CLI has no rate limits to report right now" ] || exit 1;
+  printf "{}" | bash "$PRODUCER" 2>"$W/err2" || exit 1;
+  grep -q "backing off.*keeping previous cache" "$W/err2" || exit 1;
+  grep -q "(claude-usage-probe: CLI has no rate limits to report right now)" "$W/err2" || { cat "$W/err2" >&2; exit 1; };
+  [ "$(cat "$CLAUDE_USAGE_CACHE")" = "$before" ] || exit 1;
+  [ ! -e "$HUD_USAGE_SNAPSHOT" ] || exit 1;
+  exit 0;
+'
+
+t3_station() {
+  W=$(mktemp -d "$TMPDIR/usage-cache-producer.XXXXXX") || return 1
+  export HOME="$W/home" CLAUDE_USAGE_PROBE_BIN="$FAKE_CLAUDE" FAKE_MODE=null
+  export CLAUDE_USAGE_CACHE="$W/cache.json" HUD_USAGE_SNAPSHOT="$W/hud.json"
+  unset USAGE_OAUTH_CMD CLAUDE_ACCOUNT_CONFIG
+  mkdir -p "$HOME/.t3/caches"
+  t3_login a@example.invalid
+  # shellcheck source=../lib/usage-cache-identity.sh
+  acct=$(. "$STATUSLINE_DIR/../lib/usage-cache-identity.sh"; current_account_hash)
+  now=$(date +%s)
+}
+t3_login() {
+  jq -n --arg e "$1" '{oauthAccount: ({accountUuid: "uuid-t3", organizationUuid: "org-1"} + if $e == "" then {} else {emailAddress: $e} end)}' > "$HOME/.claude.json"
+}
+t3_entry() {
+  local over='{}'
+  [ $# -lt 4 ] || over="$4"
+  jq -n --arg id "claudeAgent$1" --argjson at "$2" --argjson windows "$3" --argjson over "$over" '
+    {instanceId: $id, driver: "claudeAgent", enabled: true,
+     auth: {status: "authenticated", email: "A@example.invalid", workspaceId: "org-1"},
+     usageLimits: {checkedAt: ($at | todateiso8601 | sub("Z$"; ".094Z")), windows: $windows}} * $over
+  ' > "$HOME/.t3/caches/claudeAgent$1.json"
+}
+t3_windows() {
+  jq -cn --argjson five "$1" --argjson seven "$2" --argjson fable "${3:-3}" '
+    [(if $five == null then empty else {id: "five_hour", label: "Session", usedPercent: $five, resetsAt: "2099-01-01T00:00:00.000Z"} end),
+     {id: "seven_day", label: "Weekly", usedPercent: $seven, resetsAt: "2099-01-02T00:00:00.000Z"},
+     {id: "seven_day_fable", label: "Fable", usedPercent: $fable, resetsAt: "2099-01-02T00:00:00.000Z"}]'
+}
+prev_cache() {
+  jq -n --arg a "$acct" --argjson five "$1" --argjson seven "$2" --argjson at "$3" \
+    '{account: $a, five_hour: $five, seven_day: {utilization: $seven}, extra_usage: {}, oauth_checked_at: 7, primaries_refreshed_at: $at}' > "$CLAUDE_USAGE_CACHE"
+}
+cache_is() {
+  local got; got=$(jq -c "$1" "$CLAUDE_USAGE_CACHE")
+  [ "$got" = "$2" ] || { echo "$1: want $2, got $got" >&2; return 1; }
+}
+produce() { printf '{}' | bash "$PRODUCER" 2>"$W/err"; }
+unchanged_by() {
+  local before; before=$(cat "$CLAUDE_USAGE_CACHE")
+  produce || return 1
+  [ "$(cat "$CLAUDE_USAGE_CACHE")" = "$before" ] || { echo "cache changed: $1" >&2; return 1; }
+  grep -q "keeping previous cache" "$W/err" || { echo "no WARN: $1" >&2; return 1; }
+}
+
+run_test "(30) a failed probe falls back to the T3 Code reading, stamped with T3 read time and not with now" '
+  t3_station && prev_cache "{\"utilization\":5}" 6 $((now-7200)) || exit 1;
+  t3_entry "" $((now-200)) "$(t3_windows 41 52 9)"; t3_entry _chief $((now-240)) "$(t3_windows 40 52 9)";
+  produce || exit 1;
+  cache_is .five_hour.utilization 41 && cache_is .seven_day.utilization 52 && cache_is .primaries_refreshed_at $((now-240)) || exit 1;
+  cache_is .seven_day.resets_at "\"2099-01-02T00:00:00+00:00\"" && cache_is ".model_scoped[0]|[.display_name,.utilization]" "[\"Fable\",9]" || exit 1;
+  cache_is .oauth_checked_at 7 && cache_is .account "\"$acct\"" || exit 1;
+  [ "$(jq -r ".seven_day.used_percentage" "$HUD_USAGE_SNAPSHOT")" = "52" ] || exit 1;
+  grep -q "CLI has no rate limits to report right now.*T3 Code reading" "$W/err" || { cat "$W/err" >&2; exit 1; };
+  t3_entry "" $((now-20)) "$(t3_windows 44 53 9)"; t3_entry _chief $((now-20)) "$(t3_windows 44 53 9)";
+  produce || exit 1;
+  grep -q "backing off" "$W/err" || exit 1;
+  cache_is .seven_day.utilization 53 && cache_is .primaries_refreshed_at $((now-20)) || exit 1;
+'
+
+run_test "(30b) an exhausted T3 Code reading is carried as exhausted, and the worst entry wins" '
+  t3_station && prev_cache "{\"utilization\":5}" 6 $((now-7200)) || exit 1;
+  t3_entry "" $((now-20)) "$(t3_windows 10 99)"; t3_entry _a $((now-20)) "$(t3_windows 10 100)"; t3_entry _b $((now-20)) "$(t3_windows 100 99)";
+  produce || exit 1;
+  cache_is "[.five_hour.utilization,.seven_day.utilization]" "[100,100]" || exit 1;
+'
+
+run_test "(30g) an older entry still counts for a window that has not reset" '
+  t3_station && prev_cache "{\"utilization\":5}" 6 $((now-7200)) || exit 1;
+  t3_entry "" $((now-20)) "$(t3_windows 10 60)"; t3_entry _a $((now-20)) "$(t3_windows 10 60)"; t3_entry _b $((now-7200)) "$(t3_windows 10 100)";
+  produce && cache_is .seven_day.utilization 100 || exit 1;
+  prev_cache "{\"utilization\":5}" 6 $((now-7200));
+  t3_entry _b $((now-7200)) "$(t3_windows 10 100 | jq -c "map(.resetsAt = \"2000-01-01T00:00:00.000Z\")")";
+  produce && cache_is .seven_day.utilization 60 || exit 1;
+'
+
+run_test "(30h) the T3 Code fallback does not carry another account OAuth check time" '
+  t3_station && acct=0000 && prev_cache "{\"utilization\":5}" 6 $((now-7200)) || exit 1;
+  t3_entry "" $((now-20)) "$(t3_windows 10 60)"; t3_entry _a $((now-20)) "$(t3_windows 10 60)";
+  produce && cache_is .seven_day.utilization 60 && cache_is .oauth_checked_at null || exit 1;
+'
+
+run_test "(30c) an entry that a streamed tick re-dated does not make an old reading fresh" '
+  t3_station && prev_cache "{\"utilization\":5}" 100 $((now-3600)) || exit 1;
+  t3_entry "" $((now-5)) "$(t3_windows 10 60)"; t3_entry _a $((now-7200)) "$(t3_windows 9 60)"; t3_entry _b $((now-7200)) "$(t3_windows 9 60)";
+  unchanged_by "one fresh of three" || exit 1;
+  rm "$HOME/.t3/caches/claudeAgent_b.json"; unchanged_by "one fresh of two" || exit 1;
+  rm "$HOME/.t3/caches/claudeAgent_a.json"; unchanged_by "a single entry" || exit 1;
+'
+
+run_test "(30d) a T3 Code entry that is not a confirmed reading of this account is not used" '
+  t3_station && prev_cache "{\"utilization\":5}" 100 $((now-3600)) || exit 1;
+  good=$(t3_windows 10 60);
+  for over in "{\"auth\":{\"email\":\"b@example.invalid\"}}" "{\"auth\":{\"workspaceId\":\"org-2\"}}" "{\"auth\":{\"workspaceId\":null}}" \
+    "{\"auth\":{\"status\":\"unauthenticated\"}}" "{\"driver\":\"codex\"}" "{\"enabled\":false}" \
+    "{\"usageLimits\":{\"unavailable\":{\"reason\":\"probeFailed\"}}}" "{\"usageLimits\":{\"needsUsageAccess\":true}}" \
+    "{\"usageLimits\":{\"windows\":[]}}" "{\"usageLimits\":{\"checkedAt\":\"soon\"}}" "{\"usageLimits\":{\"checkedAt\":\"2099-01-01T00:00:00.000Z\"}}" \
+    "{\"usageLimits\":{\"windows\":[{\"id\":\"seven_day\",\"usedPercent\":60},{\"id\":\"five_hour\",\"usedPercent\":\"87\"}]}}"; do
+    t3_entry "" $((now-5)) "$good" "$over"; t3_entry _a $((now-5)) "$good" "$over";
+    unchanged_by "$over" || exit 1;
+  done;
+  t3_entry "" $((now-5)) "$good"; printf "{\"driver\":" > "$HOME/.t3/caches/claudeAgent_a.json"; unchanged_by "torn file" || exit 1;
+  t3_entry _a $((now-5)) "$good"; t3_login ""; unchanged_by "no login email" || exit 1;
+  t3_login a@example.invalid; produce && cache_is .seven_day.utilization 60 || exit 1;
+'
+
+run_test "(30e) a T3 Code reading with no session window keeps a five_hour reading that is still in force" '
+  t3_station && prev_cache "{\"utilization\":100,\"resets_at\":\"2099-01-01T00:00:00+00:00\"}" 6 $((now-3600)) || exit 1;
+  t3_entry "" $((now-5)) "$(t3_windows null 7)"; t3_entry _a $((now-5)) "$(t3_windows null 7)";
+  produce || exit 1;
+  cache_is "[.five_hour.utilization,.seven_day.utilization]" "[100,7]" || exit 1;
+  prev_cache "{\"utilization\":100}" 6 $((now-3600)); produce && cache_is .five_hour.utilization 100 || exit 1;
+  cache_is ".five_hour.resets_at|sub(\"\\\\+00:00\";\"Z\")|fromdateiso8601" $((now+14400)) || exit 1;
+  prev_cache "{\"utilization\":100,\"resets_at\":\"$((now+60))\"}" 6 $((now-18001)); produce && cache_is .five_hour.utilization 100 || exit 1;
+  prev_cache "{\"utilization\":100,\"resets_at\":\"$((now-60))\"}" 6 $((now-3600)); produce && cache_is .five_hour "{}" || exit 1;
+  prev_cache "{\"utilization\":100,\"resets_at\":\"2020-01-01T00:00:00Z\"}" 6 $((now-3600)); produce && cache_is .five_hour "{}" || exit 1;
+  prev_cache "{\"utilization\":100}" 6 $((now-18001)); produce && cache_is .five_hour "{}" || exit 1;
+'
+
+run_test "(30f) a T3 Code reading older than the cache changes nothing, and a live probe wins over T3 Code" '
+  t3_station && prev_cache "{\"utilization\":95}" 96 $((now-60)) || exit 1;
+  t3_entry "" $((now-120)) "$(t3_windows 1 2)"; t3_entry _a $((now-120)) "$(t3_windows 1 2)";
+  unchanged_by "older reading" || exit 1;
+  rm -f "$CLAUDE_USAGE_CACHE.probe-failed";
+  t3_entry "" $((now-5)) "$(t3_windows 1 2)"; t3_entry _a $((now-5)) "$(t3_windows 1 2)";
+  export FAKE_MODE=ok; produce && cache_is "[.five_hour.utilization,.seven_day.utilization]" "[31,12]" || exit 1;
+  [ "$(jq .primaries_refreshed_at "$CLAUDE_USAGE_CACHE")" -ge "$now" ] || exit 1;
+'
+
+run_test "(28d) a malformed five_hour window is not read as idle: previous five_hour kept, primaries not stamped" '
+  W=$(mktemp -d "$TMPDIR/usage-cache-producer.XXXXXX") || exit 1; export HOME="$W/home"; mkdir -p "$HOME";
+  export CLAUDE_USAGE_PROBE_BIN="$FAKE_CLAUDE" FAKE_MODE=malformed FAKE_LOG="$W/fake.log";
+  export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json"; unset USAGE_OAUTH_CMD;
+  printf "%s" "{\"five_hour\":{\"utilization\":95},\"seven_day\":{\"utilization\":6},\"extra_usage\":{}}" > "$CLAUDE_USAGE_CACHE";
+  printf "{}" | bash "$PRODUCER" 2>/dev/null || exit 1;
+  [ "$(jq -r ".five_hour.utilization" "$CLAUDE_USAGE_CACHE")" = "95" ] || exit 1;
+  [ "$(jq -r ".seven_day.utilization" "$CLAUDE_USAGE_CACHE")" = "12" ] || exit 1;
+  jq -e ".primaries_refreshed_at == null" "$CLAUDE_USAGE_CACHE" >/dev/null || exit 1;
+  exit 0;
+'
+
+run_test "(29) model_scoped survives a stdin-rates rewrite and an oauth answer without it" '
+  W=$(mktemp -d "$TMPDIR/usage-cache-producer.XXXXXX") || exit 1; export HOME="$W/home"; mkdir -p "$HOME";
+  export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json"; export USAGE_CACHE_TTL=0;
+  unset USAGE_OAUTH_CMD;
+  printf "%s" "{\"five_hour\":{\"utilization\":5},\"seven_day\":{\"utilization\":6},\"extra_usage\":{},\"model_scoped\":[{\"display_name\":\"Fable\",\"utilization\":9}]}" > "$CLAUDE_USAGE_CACHE";
+  printf "%s" "{\"rate_limits\":{\"five_hour\":{\"utilization\":10,\"resets_at\":\"R5\"},\"seven_day\":{\"utilization\":11,\"resets_at\":\"R7\"}}}" | bash "$PRODUCER" || exit 1;
+  [ "$(jq -r ".five_hour.utilization" "$CLAUDE_USAGE_CACHE")" = "10" ] || exit 1;
+  [ "$(jq -r ".model_scoped[0].display_name" "$CLAUDE_USAGE_CACHE")" = "Fable" ] || exit 1;
+  stub="$W/stub.sh"; printf "%s\n" "#!/usr/bin/env bash" "echo \"{\\\"five_hour\\\":{\\\"utilization\\\":20},\\\"seven_day\\\":{\\\"utilization\\\":21}}\"" > "$stub";
+  chmod +x "$stub"; export USAGE_OAUTH_CMD="$stub" USAGE_FORCE_REFRESH=1;
+  printf "{}" | bash "$PRODUCER" || exit 1;
+  [ "$(jq -r ".five_hour.utilization" "$CLAUDE_USAGE_CACHE")" = "20" ] || exit 1;
+  [ "$(jq -r ".model_scoped[0].display_name" "$CLAUDE_USAGE_CACHE")" = "Fable" ] || exit 1;
+  exit 0;
+'
+
 if [ "$_failures" -eq 0 ]; then
   echo "OK: all cases passed"
   exit 0

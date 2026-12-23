@@ -46,10 +46,6 @@ set -uo pipefail
 # shellcheck disable=SC1091
 . "$(cd "$(dirname "$0")" && pwd)/run-shell-tests-fixture.sh"
 
-# mk_suite <dir> <name> <tenths of a second> [rc] — a fixture suite that marks
-# itself running, appends "<name> <suites running at its start>" to peak.log
-# (and its name to beside-alone.log when a *-alone.sh suite is running), sleeps,
-# then unmarks itself.
 mk_suite() {
   local _d="$1" _n="$2" _t="$3" _rc="${4:-0}"
   cat > "$_d/scripts/$_n" <<SHEOF
@@ -66,18 +62,12 @@ SHEOF
   chmod +x "$_d/scripts/$_n"
 }
 
-# peak_of <dir> <name> — the running count <name> saw at its start.
 peak_of() { sed -n "s/^$2 //p" "$1/peak.log" 2>/dev/null; }
 
-# pair_peaks <dir> <name> <name> — "<lower> <higher>" running counts the two
-# saw, so a check does not depend on which of two launched suites ran first.
 pair_peaks() { printf '%s\n%s\n' "$(peak_of "$1" "$2")" "$(peak_of "$1" "$3")" | sort -n | paste -sd' ' -; }
 
-# overlapped <dir> <name> <name> — the two ran at once: one saw the other, or
-# both marked themselves running before either counted.
 overlapped() { case "$(pair_peaks "$@")" in "1 2"|"2 2") return 0 ;; esac; return 1; }
 
-# max_peak <dir> — the highest running count any suite saw.
 max_peak() { sort -n -k2 "$1/peak.log" 2>/dev/null | tail -n 1 | cut -d' ' -f2; }
 
 mk_sandbox() {
@@ -133,10 +123,48 @@ else
   fail "P2: mktemp failed"
 fi
 
+nested() {
+  mkdir -p "$1/parent"
+  printf '#!/usr/bin/env bash\nSUITE_SANDBOX=off SUITE_HOST_LOCK=%q SUITE_LOCK_DIR=%q bash %q\n' \
+    "$1/child-host" "$1/child.lock" "$1/child.sh" > "$1/parent/test-parent.sh"
+  env -u SUITE_TIER_MODE SUITE_JOBS=1 SUITE_HOST_LOCK="$1/parent-host" SUITE_LOCK_DIR="$1/parent.lock" bash "$RUNNER" "$1/parent" 2>&1
+}
+
+echo "== P2n: a deny-listed suite runs alone under a shared parent with its own lock =="
+if sb=$(mk_sandbox); then
+  mk_suite "$sb" test-a.sh 15
+  mk_suite "$sb" test-b.sh 15
+  mk_suite "$sb" test-c-alone.sh 10
+  printf '*/scripts/test-c-alone.sh  fixture: must run alone\n' > "$sb/deny.txt"
+  printf 'SUITE_JOBS=3 SUITE_PARALLEL_DENY=%q env -u SUITE_TIER_MODE bash %q %q\n' "$sb/deny.txt" "$RUNNER" "$sb/scripts" > "$sb/child.sh"
+  out=$(nested "$sb"); rc=$?
+  if [ "$rc" -eq 0 ] && [ "$(peak_of "$sb" test-c-alone.sh)" = 1 ] && [ ! -s "$sb/beside-alone.log" ] && overlapped "$sb" test-a.sh test-b.sh; then
+    pass "P2n: the nested run keeps its own exclusion and lanes"
+  else
+    fail "P2n: rc=$rc peak.log=$(tr '\n' ' ' < "$sb/peak.log"); out: $out"
+  fi
+  rm -rf "$sb"
+else
+  fail "P2n: mktemp failed"
+fi
+
+echo "== P12n: an unknown deny list runs one at a time under a shared parent with its own lock =="
+if sb=$(mk_sandbox); then
+  mk_suite "$sb" test-a.sh 10
+  mk_suite "$sb" test-b.sh 10
+  printf 'SUITE_JOBS=2 SUITE_PARALLEL_DENY=%q env -u SUITE_TIER_MODE bash %q %q\n' "$sb/no-such-deny.txt" "$RUNNER" "$sb/scripts" > "$sb/child.sh"
+  out=$(nested "$sb"); rc=$?
+  if [ "$rc" -eq 0 ] && [ "$(max_peak "$sb")" = 1 ]; then
+    pass "P12n: the nested run serialised its suites"
+  else
+    fail "P12n: rc=$rc peak.log=$(tr '\n' ' ' < "$sb/peak.log"); out: $out"
+  fi
+  rm -rf "$sb"
+else
+  fail "P12n: mktemp failed"
+fi
+
 echo "== P3: a real shard's duration profile runs four suites at once =="
-# Copied verbatim from the job log of run 40074059569, job 120813532475
-# (shell-unit-shard (ubuntu-latest, 4), main 6fa549bc5, 2026-10-24): fifteen
-# consecutive suites of that shard. Each fixture sleeps its CI seconds / 10.
 P3_CI_LINES='[PASS] scripts/hooks/test-block-bare-qmd-query.sh (92s)
 [PASS] scripts/hooks/test-block-destructive-commands-d.sh (63s)
 [PASS] scripts/hooks/test-block-docker-privesc.sh (7s)
@@ -175,7 +203,6 @@ echo "== P4: no SUITE_JOBS outside CI keeps the runner serial =="
 if sb=$(mk_sandbox); then
   mk_suite "$sb" test-a.sh 10
   mk_suite "$sb" test-b.sh 10
-  # A getconf reporting 4 CPUs, so only the GITHUB_ACTIONS check keeps this serial.
   mkdir -p "$sb/bin"
   printf '#!/usr/bin/env bash\necho 4\n' > "$sb/bin/getconf"
   chmod +x "$sb/bin/getconf"
@@ -287,7 +314,6 @@ fi
 
 echo "== P10: a lane that dies without a result stops the run with rc 2 =="
 if sb=$(mk_sandbox); then
-  # The suite's parent is its attempt subshell; the grandparent is the lane.
   cat > "$sb/scripts/test-a-kill-lane.sh" <<'SHEOF'
 #!/usr/bin/env bash
 gp=$(ps -o ppid= -p "$PPID" 2>/dev/null); gp=${gp//[[:space:]]/}
@@ -313,15 +339,12 @@ fi
 echo "== P11: a live-state write in one lane fails that suite only =="
 if sb=$(mk_sandbox); then
   mk_suite "$sb" test-a-clean.sh 10
-  # The bullet test-run-shell-tests-live-state.sh replays into the chief doc.
-  # The writer stays running past the clean suite's end, so a sentinel shared
-  # between the lanes would still be dirty when the clean suite is checked.
   cat > "$sb/scripts/test-b-writer.sh" <<SHEOF
 #!/usr/bin/env bash
 : > "$sb/run.test-b-writer.sh"
 _c=0; for _f in "$sb"/run.*; do [ -e "\$_f" ] && _c=\$((_c + 1)); done
 printf '%s %s\n' test-b-writer.sh "\$_c" >> "$sb/peak.log"
-printf -- '- 22:03 PARTIAL HIMMEL-374: next slice not dispatched\n' >> "\$HIMMEL_CONSOLE_DOC"
+printf -- '- 22:03 PARTIAL ACME-374: next slice not dispatched\n' >> "\$HIMMEL_CONSOLE_DOC"
 sleep 2.5
 rm -f "$sb/run.test-b-writer.sh"
 exit 0
@@ -359,9 +382,6 @@ else
 fi
 
 echo "== P13: the default lane count on GitHub Actions =="
-# p13_run <cpus> <fixture flag or -> — 5 suites under GITHUB_ACTIONS=true with
-# no SUITE_JOBS and a getconf that reports <cpus>; '-' leaves
-# HIMMEL_TEST_FIXTURE unset.
 p13_run() {
   mkdir -p "$sb/bin"
   printf '#!/usr/bin/env bash\necho %s\n' "$1" > "$sb/bin/getconf"
@@ -406,9 +426,6 @@ fi
 
 echo "== P14: a deny-list whose last line has no final newline still keeps its suite alone =="
 if sb=$(mk_sandbox); then
-  # The committed deny-list plus one entry of our own as its unterminated last
-  # line: the committed last entry can be a SKIP_LIST_NON_LINUX suite, which the
-  # runner skips on macOS before it ever reaches the deny-list.
   printf '%s\n%s' "$(cat "$RST_FIXTURE_DIR/parallel-deny.txt")" '*/scripts/test-p14-last-entry.sh' > "$sb/deny.txt"
   last=$(tail -n 1 "$sb/deny.txt"); glob=${last%%[[:space:]]*}; rel=${glob#\*/}
   case "$glob" in
@@ -444,17 +461,14 @@ echo "== P15: a TERM before a lane's first suite signals no inherited group id =
 if sb=$(mk_sandbox); then
   mk_suite "$sb" test-a.sh 10
   mk_suite "$sb" test-b.sh 10
-  # A group the runner must leave alone: its id arrives in the lane's environment.
   set -m; sleep 60 & sentinel=$!; set +m
-  # A mktemp that sends the first lane asking for one a TERM, then makes the file:
-  # the lane's first command is its attempt log, so the TERM lands before any suite.
   mkdir -p "$sb/bin"
   cat > "$sb/bin/mktemp" <<'SHEOF'
 #!/usr/bin/env bash
 args=("$@")
-# Only the lane's own attempt-log call: no arguments, and a lane's stderr is a
-# file where the main shell's is a pipe.
-if [ ! -e "$P15_FIRED" ] && [ "${#args[@]}" -eq 0 ] && [ -f /dev/stderr ]; then
+case "${args[0]:-} ${args[1]:-}" in "-d "*/stmp.*) is_dir=1 ;; *) is_dir=0 ;; esac
+# Only the lane's own per-suite temp root call, the stmp.* dir it makes inside its lane directory.
+if [ ! -e "$P15_FIRED" ] && [ "$is_dir" -eq 1 ]; then
   p=$PPID; chain=""
   while [ -n "$p" ] && [ "$p" -gt 1 ]; do
     case "$(ps -o args= -p "$p" 2>/dev/null)" in
@@ -489,15 +503,13 @@ fi
 
 echo "== P16: a lane result file without its completion marker reads as no result =="
 if sb=$(mk_sandbox); then
-  # _lane_reap on its own, with the account and stop steps stubbed: a lane killed
-  # between two writes leaves the first fields of its result file and no more.
   cat > "$sb/reap-harness.sh" <<'SHEOF'
 #!/usr/bin/env bash
 lane_out=() lane_pid=()
 suite=s relpath=r suite_key=k mf_rel=m
 _suite_account() { echo ACCOUNTED; }
 _lanes_stop() { echo STOPPED; }
-eval "$(sed -n '/^_lane_reap() {/,/^}/p' "$1")"
+eval "$(sed -n '/^_lane_recover_live() {/,/^}/p;/^_lane_reap() {/,/^}/p' "$1")"
 d=$(mktemp -d "$2/lane.XXXXXX")
 printf 'rc=0\ncapped=0\n' > "$d/res"
 : > "$d/out"; : > "$d/err"
@@ -508,7 +520,7 @@ echo "REAPED-AS-RESULT"
 SHEOF
   out=$(bash "$sb/reap-harness.sh" "$RUNNER" "$sb" 2>&1); rc=$?
   if [ "$rc" -eq 2 ] && grepq "$out" -F 'a parallel suite worker ended without a result — refusing to run more suites' \
-     && grepq "$out" -F STOPPED && ! grepq "$out" -F ACCOUNTED; then
+     && grepq "$out" -F STOPPED && ! grepq "$out" -F ACCOUNTED && ! grepq "$out" -F 'command not found'; then
     pass "P16: a partial result file stopped the run with rc 2 and was not accounted"
   else
     fail "P16: expected rc 2, the without-a-result refusal, STOPPED and no ACCOUNTED for a result file with no completion marker, got rc=$rc; out: $out"
@@ -518,11 +530,45 @@ else
   fail "P16: mktemp failed"
 fi
 
+echo "== P16b: lane recovery stops at a tombstone or an unreadable newer record, never falling back to a stale one =="
+if sb=$(mk_sandbox); then
+  cat > "$sb/recover-harness.sh" <<'SHEOF'
+#!/usr/bin/env bash
+_lane_worker_stop() { echo "STOP:$suite_pid"; }
+eval "$(sed -n '/^_lane_recover_live() {/,/^}/p' "$1")"
+base="$2"
+mk() { d="$base/$1"; mkdir -p "$d"; }
+mk pos; printf 'suite_pid=111\n_live_complete=1\n' > "$d/live.1.1"
+echo "POS $(_lane_recover_live "$2/pos")"
+echo "POSENV $(QUOTING_STYLE=c CLICOLOR_FORCE=1 LS_COLORS='di=01;31:fi=01;32' _lane_recover_live "$2/pos")"
+mk tomb; printf 'suite_pid=222\n_live_complete=1\n' > "$d/live.1.1"; : > "$d/live.1.3"
+echo "TOMB $(_lane_recover_live "$2/tomb")"
+mk unread; printf 'suite_pid=333\n_live_complete=1\n' > "$d/live.1.1"; printf 'suite_pid=444\n_live_complete=1\n' > "$d/live.1.2"; chmod 000 "$d/live.1.2"
+echo "UNREAD $(_lane_recover_live "$2/unread")"
+chmod 644 "$d/live.1.2"
+mk nodir
+echo "MISSING $(_lane_recover_live "$2/nodir-absent")"
+SHEOF
+  out=$(bash "$sb/recover-harness.sh" "$RUNNER" "$sb" 2>&1)
+  if [ "$(id -u)" -eq 0 ]; then
+    pass "P16b: skipped as root (chmod 000 stays readable)"
+  elif grepq "$out" -x 'POS STOP:111' && grepq "$out" -x 'POSENV STOP:111' && grepq "$out" -x 'TOMB ' && grepq "$out" -x 'UNREAD ' && grepq "$out" -x 'MISSING ' \
+     && ! grepq "$out" -F 'command not found'; then
+    pass "P16b: recovery sources only the newest readable complete record, and stops at a tombstone or unreadable record"
+  else
+    fail "P16b: unexpected recovery output: $out"
+  fi
+  rm -rf "$sb"
+else
+  fail "P16b: mktemp failed"
+fi
+
 echo "== P17: a SIGKILLed lane worker leaves no suite, watchdog or temp path behind =="
 if sb=$(mk_sandbox); then
   mkdir -p "$sb/tmp"
-  # The suite leaves a child in its own group, records its temp root, then kills
-  # the lane (its grandparent) the way P10 does.
+  # shellcheck disable=SC1090  # the lib path is computed from this file
+  . "$(cd "$(dirname "$0")" && pwd)/../lib/himmel-tmp.sh"
+  p17_disk=$(himmel_tmp_mkdir p17disk) || { fail "P17: no disk-backed temp root"; p17_disk=""; }
   sed "s|@SB@|$sb|g" <<'SHEOF' > "$sb/scripts/test-a-orphan.sh"
 #!/usr/bin/env bash
 printf '%s\n' "$TMPDIR" > "@SB@/suite-tmp.path"
@@ -534,27 +580,50 @@ case "$(ps -o args= -p "$gp" 2>/dev/null)" in *run-shell-tests.sh*) kill -KILL "
 exit 0
 SHEOF
   chmod +x "$sb/scripts/test-a-orphan.sh"
-  # The watchdog's sleep carries the cap, so a per-run SUITE_TIMEOUT names only this run's watchdog.
   cap=$((40000 + RANDOM % 20000))
-  out=$(TMPDIR="$sb/tmp" SUITE_JOBS=2 SUITE_TIMEOUT=$cap env -u SUITE_TIER_MODE bash "$RUNNER" "$sb/scripts" 2>&1); rc=$?
+  out=$(TMPDIR="$sb/tmp" HIMMEL_TMP_ROOT="$p17_disk" SUITE_JOBS=2 SUITE_TIMEOUT=$cap env -u SUITE_TIER_MODE bash "$RUNNER" "$sb/scripts" 2>&1); rc=$?
   sleep 1
   orphan=$(cat "$sb/orphan.pid" 2>/dev/null); stmp=$(cat "$sb/suite-tmp.path" 2>/dev/null)
   leaks=""
   [ -n "$orphan" ] && ! kill -0 "$orphan" 2>/dev/null || leaks="$leaks suite-group-child(${orphan:-none})"
   ! pgrep -f "sleep $cap\$" >/dev/null 2>&1 || leaks="$leaks watchdog-sleep"
   [ -n "$stmp" ] && [ ! -e "$stmp" ] || leaks="$leaks suite-tmp(${stmp:-none})"
-  # The attempt log is the bare mktemp's tmp.XXXXXXXXXX and its .rc.
   for _f in "$sb"/tmp/tmp.*; do [ ! -e "$_f" ] || leaks="$leaks attempt-log(${_f##*/})"; done
+  if [ -n "$p17_disk" ]; then
+    for _f in "$p17_disk"/*; do [ ! -e "$_f" ] || leaks="$leaks disk-tmp(${_f##*/})"; done
+  else
+    leaks="$leaks disk-root-missing"
+  fi
   if [ "$rc" -eq 2 ] && [ -z "$leaks" ]; then
-    pass "P17: rc 2 and the dead lane's suite group, watchdog group, temp root and attempt log are gone"
+    pass "P17: rc 2 and the dead lane's suite group, watchdog group, temp root, lane directory and attempt log are gone"
   else
     fail "P17: expected rc 2 and nothing left behind, got rc=$rc leaks:${leaks:- none}; out: $out"
   fi
   [ -z "$orphan" ] || kill "$orphan" 2>/dev/null
   pkill -f "sleep $cap\$" 2>/dev/null
-  rm -rf "$sb" "${stmp:-/nonexistent}"
+  rm -rf "$sb" "${stmp:-/nonexistent}" "${p17_disk:-/nonexistent}"
 else
   fail "P17: mktemp failed"
+fi
+
+echo "== P23: a lane defers TERM from before the suite launch until its live record is published =="
+p23_body=$(sed -n '/^_suite_attempts() {/,/^}/p' "$RUNNER")
+p23_ln() { grep -nF -- "$1" <<<"$p23_body" | sed -n "${2:-1}p" | cut -d: -f1; }
+p23_defer=$(p23_ln "trap '_lane_term_pending=1' TERM")
+p23_suite=$(p23_ln 'suite_pid=$!')
+p23_watch=$(p23_ln 'watch_pid=$!')
+p23_publish=$(p23_ln "> \"\$_lane_live.\$_attempt.1\"")
+p23_restore=$(p23_ln "trap '_lane_worker_stop; exit 143' TERM")
+p23_honor=$(p23_ln "\"\$_lane_term_pending\" -ne 0")
+p23_wait=$(p23_ln "wait \"\$suite_pid\"")
+p23_prev=0; p23_ok=1
+for _n in "$p23_defer" "$p23_suite" "$p23_watch" "$p23_publish" "$p23_restore" "$p23_honor" "$p23_wait"; do
+  if [ -n "$_n" ] && [ "$_n" -gt "$p23_prev" ]; then p23_prev=$_n; else p23_ok=0; fi
+done
+if [ "$p23_ok" -eq 1 ]; then
+  pass "P23: TERM is deferred before the suite launch and honored only after both pids are set and the record is published"
+else
+  fail "P23: expected defer < suite_pid < watch_pid < publish < restore < honor < wait, got ${p23_defer:-?} ${p23_suite:-?} ${p23_watch:-?} ${p23_publish:-?} ${p23_restore:-?} ${p23_honor:-?} ${p23_wait:-?}"
 fi
 
 echo "== P18: the bash 3.2 polling fallback still reaps and drains =="
@@ -565,10 +634,7 @@ if sb=$(mk_sandbox); then
   mk_suite "$sb" test-d.sh 15
   mk_suite "$sb" test-e.sh 15
   printf '*/scripts/test-c-alone.sh  fixture: must run alone\n' > "$sb/deny.txt"
-  # Polling is the only mode that sleeps 0.2s between lane checks, so a logged
-  # 0.2 sleep proves the knob took effect; wait -n gives the same outcomes.
   mkdir -p "$sb/bin"
-  # The runner rebuilds PATH, so the stub names the real sleep by path.
   sed -e "s|@SB@|$sb|g" -e "s|@REAL@|$(command -v sleep)|g" <<'SHEOF' > "$sb/bin/sleep"
 #!/usr/bin/env bash
 [ "$1" != 0.2 ] || echo poll >> "@SB@/poll.log"

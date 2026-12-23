@@ -40,7 +40,6 @@ except ImportError:
     sys.exit("Missing: pip install python-dotenv")
 
 DOTENV_KEYS = ("ubuntu_vm_user", "ubuntu_vm_pass")
-# Order: live environment, the keyring (himmel-secrets), then .env.
 _val = None
 for _key, _val in vmsdk.resolve_secrets(os.path.dirname(os.path.abspath(__file__)), DOTENV_KEYS).items():
     os.environ.setdefault(_key, _val)
@@ -87,10 +86,6 @@ def vboxmanage(*args):
     return result.returncode, result.stdout + result.stderr
 
 
-# Command-scoped NOPASSWD set. These are the only programs
-# test-bootstrap.sh + setup.sh's R6 ensure-tools invoke under sudo, and they run
-# over a non-TTY ssh where a password-prompted sudo fails with "a terminal is
-# required to authenticate". Scoped deliberately — NEVER a blanket NOPASSWD:ALL.
 NOPASSWD_CMDS = "/usr/bin/apt-get, /usr/bin/apt, /usr/bin/dpkg, /usr/bin/systemctl, /usr/bin/tee"
 
 
@@ -115,16 +110,11 @@ def install_nopasswd_sudoers(client, user):
     """
     tmp = f"/tmp/90-{user}-nopasswd"
     dest = f"/etc/sudoers.d/90-{user}-nopasswd"
-    # Transfer the sudoers *content* via base64 so it can never break out of the
-    # shell quoting / inject — the encoded blob is [A-Za-z0-9+/=] only. (`user`
-    # in the paths below is operator-controlled .env config, same trust as the
-    # ssh username, not attacker input.)
     blob = base64.b64encode(nopasswd_dropin(user).encode()).decode()
     run(client, f"printf '%s' '{blob}' | base64 -d > {tmp}")
     rc, _ = run(client, f"visudo -cf {tmp}")
     if rc != 0:
         raise RuntimeError(f"visudo rejected {tmp}; refusing to install {dest}")
-    # tmp is user-owned, so its rm needs no sudo; only the install lands as root.
     rc, _ = run(client, f"install -o root -g root -m 0440 {tmp} {dest}", sudo=True)
     if rc != 0:
         raise RuntimeError(f"failed to install {dest} (install rc={rc})")
@@ -139,7 +129,6 @@ def main():
 
     print(f"\n=== Ubuntu VM Setup: {vm} ({USER}@{HOST}:{PORT}) ===\n")
 
-    # --- GUEST SETUP ---
     print("[1/8] Connecting (password auth)...")
     client = connect()
 
@@ -179,7 +168,6 @@ def main():
     run(client, "reboot", sudo=True)
     client.close()
 
-    # --- HOST SETUP (requires VM off) ---
     print("[8/8] Waiting for guest to power off...")
     for _ in range(60):
         rc, out = vboxmanage("showvminfo", vm, "--machinereadable")

@@ -6,17 +6,13 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ChildResult } from "./lock";
 
-// A ticket key of any project: <PROJECT>-<n>. Whether the project is on the Board is checked against the enumerated set (projectKeyOf).
 export const KEY_RE = /^[A-Z][A-Z0-9]*-\d+$/;
-// The key's project, only when it is one of the enumerated project keys; null for a key of any other project.
 export const projectKeyOf = (key: string, projects: string[]): string | null => {
   const p = key.slice(0, key.lastIndexOf("-"));
   return KEY_RE.test(key) && projects.includes(p) ? p : null;
 };
-// a Sector option name: printable, and no leading "-" so the CLI never reads it as an option
 export const SECTOR_RE = /^[^\s\-\x00-\x1f\x7f][^\x00-\x1f\x7f]*$/;
 const MAX_SECTOR = 60;
-// The board's bucket ids (roadmap.ts BUCKETS) to the workflow status names the Jira CLI's `transition` matches.
 export const STATUS_NAMES: Record<string, string> = { todo: "To Do", prog: "In Progress", rev: "In Review", ci: "IN CI", done: "Done", wont: "wont do" };
 const WRITE_MS = 30_000, MIRROR_MS = 60_000;
 
@@ -35,12 +31,10 @@ export function parseWrite(b: Record<string, unknown>): WriteReq | { error: stri
     return { action: "jira-transition", key, status: s, value: s };
   }
   const s = b.sector;
-  // the Jira CLI has no way to clear a Sector, so a null or empty one is refused here rather than half-applied
   if (typeof s !== "string" || s.length > MAX_SECTOR || !SECTOR_RE.test(s)) return { error: "sector must be a Sector name" };
   return { action: "jira-sector", key, sector: s, value: s };
 }
 
-// A mirror file's current status name and Sector, or null when the ticket is not mirrored.
 export function mirrorState(dir: string, key: string): { status: string; sector: string } | null {
   let txt: string;
   try { txt = readFileSync(join(dir, `${key}.md`), "utf8"); } catch { return null; }
@@ -76,7 +70,6 @@ export async function applyWrite(req: WriteReq, d: WriteDeps): Promise<WriteResu
   }
   const r = await d.run(argv, WRITE_MS);
   if (r.rc !== 0) return fail(502, r.timedOut ? "jira write timed out" : "jira refused the write", argv, r.rc, before, r.stdout + r.stderr);
-  // The mirror is incremental and read-only against Jira; it brings the ticket's file up to what Jira now says.
   const m = await d.run(jira(d, "mirror", "--root", d.mirrorDir), MIRROR_MS);
   const now = mirrorState(d.mirrorDir, req.key);
   const after = now ? (req.action === "jira-transition" ? { status: now.status } : { sector: now.sector }) : null;

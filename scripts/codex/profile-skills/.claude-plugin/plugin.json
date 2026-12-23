@@ -1,0 +1,5 @@
+{
+  "name": "codex-profile-skills",
+  "version": "0.1.0",
+  "description": "Skills himmel gives Codex profile homes through localSkills in scripts/codex/codex-profiles.json. Not a marketplace plugin."
+}

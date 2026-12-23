@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# test-tasks.sh -- B8 of the RAG pilot: the 40-task schema/seal check and the local question
-# miner, on a synthetic fixture world (fixtures/tasks/build.py). No real task, no real
-# transcript, no search.
-#
+# test-tasks.sh -- B8 of the RAG pilot: the 40-task schema/seal check and the local question miner, on a synthetic fixture world.
 # Platform guard: any bash with python3 and git.
 set -uo pipefail
 
@@ -28,7 +25,7 @@ has "seal: the public summary prints discovery-method counts" '"discovery"' "$(c
 eq "seal: the public summary prints no question text" 0 "$(grep -c 'Fixture question' "$W/seal.out")"
 eq "seal: the seal file is private (mode 600)" 600 "$(python3 -I -c 'import os,sys; print(oct(os.stat(sys.argv[1]).st_mode & 0o777)[2:])' "$W/seal.json")"
 
-bad() { # <label> <expected reason fragment> <python mutation of list `b`>
+bad() {
   python3 -I - "$W/fx/bank.jsonl" "$W/bad.jsonl" "$3" <<'EOF'
 import json, sys
 b = [json.loads(l) for l in open(sys.argv[1])]

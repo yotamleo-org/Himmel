@@ -1,25 +1,25 @@
 #!/usr/bin/env bash
-# HIMMEL-3154 fixture: frozen snapshot of this script at commit
+# Fixture: frozen snapshot of this script at commit
 # ef6f995aabf01bae0e19a1cefa04de2ae2977d18 (pre --match-head-commit-pin,
-# HIMMEL-3142 round 2). That commit's PR branch was deleted on squash-merge;
+# ACME-3142 round 2). That commit's PR branch was deleted on squash-merge;
 # the blob is unreachable from a fresh clone of origin. Captured here from a
 # local object store that still had it loose, since `git show <sha>` at test
-# time only ever worked by accident of a stale local checkout (HIMMEL-3154).
+# time only ever worked by accident of a stale local checkout.
 # Used by test-block-unresolved-cr-merge.sh's RED control (label
-# HIMMEL-3142-PIN-RC).
+# ACME-3142-PIN-RC).
 # ---
 # PreToolUse hook: block-unresolved-cr-merge.sh
 #
 # Blocks `gh pr merge` on THREE independent gates, run in order:
-#   1. CR gate (HIMMEL-936): unresolved CodeRabbit review threads or a
+#   1. CR gate: unresolved CodeRabbit review threads or a
 #      CodeRabbit check-run still running on the head SHA (except a proven old
-#      zombie backed by success status + zero unresolved threads, HIMMEL-980;
+#      zombie backed by success status + zero unresolved threads, ACME-980;
 #      operator rule 2026-07-11: never merge over unresolved CodeRabbit remarks).
-#   2. CI-green gate (HIMMEL-1043): the PR's head SHA must have green overall
+#   2. CI-green gate: the PR's head SHA must have green overall
 #      CI — no failing/pending check-run, no failing/pending combined status.
 #      This repo has NO branch protection, so GitHub will not otherwise block a
 #      merge over red/pending CI (operator rule: "ready to merge" requires green).
-#   3. Console-GO gate (HIMMEL-2919/HIMMEL-3142): when this is a console-spawned
+#   3. Console-GO gate: when this is a console-spawned
 #      worker (HIMMEL_CONSOLE_LEG truthy, exported by headed-arm-worker.sh), the PR's # old-term-ok
 #      head SHA must have a matching GO file under the handover root's
 #      `.locks/go/` (chief-kit/go.sh writes it — "the file IS the GO"). Before
@@ -173,7 +173,7 @@ if [ "$rc" = "2" ]; then
     exit 2
 fi
 
-# ── CI-green merge gate (HIMMEL-1043) — runs SECOND, after the CR gate ──
+# ── CI-green merge gate — runs SECOND, after the CR gate ──
 # Same extracted selector ($sel)/$repo + rc=3 re-anchor pattern as the CR gate
 # above; the CI gate is independent (its own bypass CI_MERGE_GATE_OK=1) and
 # never coupled to CR_PROFILE. A guard bug must NEVER block a legit merge, so
@@ -198,7 +198,7 @@ if [ "$ci_rc" = "2" ]; then
     exit 2
 fi
 
-# ── Console-GO merge gate (HIMMEL-2919/HIMMEL-3142) — runs THIRD, after CR
+# ── Console-GO merge gate — runs THIRD, after CR
 # and CI — see the header comment for gate 3. Only binds a console-spawned leg
 # (HIMMEL_CONSOLE_LEG truthy); a non-leg session never reaches the `gh pr view`
 # below, so it costs an ordinary merge nothing.

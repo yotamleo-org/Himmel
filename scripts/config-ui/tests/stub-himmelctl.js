@@ -14,8 +14,6 @@ const rows = [
   row("stub-row-three", "ok", "item"),
   row("stub-row-off", "off", "item"),
 ];
-// STUB_FEED_COUNT (file): one line appended per invocation, to count coalescing; the feed then
-// carries stubRun = this invocation's number, so a test can tell one report's body from another's.
 const fs = require("node:fs");
 let stubRun;
 if (process.env.STUB_FEED_COUNT) {
@@ -27,11 +25,7 @@ const out = () => process.stdout.write(JSON.stringify({
   base: "/b", profileCache: true, bundles: [{ id: "guards", title: "Guards" }], rows, summary: { total: 4, ok: 1, warn: 1, fail: 1, off: 1, info: 0 },
   ...(stubRun ? { stubRun } : {}),
 }) + "\n");
-// STUB_FEED_SLEEP (ms): answer late, like the real report (~2 min on the station).
-// STUB_FEED_SLEEP_FIRST (ms) overrides it for the first invocation, so an older run can land after a newer one.
 const wait = Number((stubRun === 1 && process.env.STUB_FEED_SLEEP_FIRST) || process.env.STUB_FEED_SLEEP || 0);
-// STUB_FEED_STEPS (n): n probe-progress lines on stderr, spread over the sleep, as
-// probe-progress.cjs writes them; STUB_FEED_JUNK=1 puts malformed ones before each.
 const steps = Number(process.env.STUB_FEED_STEPS || 0);
 const line = (o) => process.stderr.write(`himmel-probe ${typeof o === "string" ? o : JSON.stringify(o)}\n`);
 for (let k = 0; k < steps; k++) {

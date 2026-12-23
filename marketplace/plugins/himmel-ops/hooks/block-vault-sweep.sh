@@ -63,7 +63,6 @@ command -v jq >/dev/null 2>&1 || exit 0
 input=$(cat 2>/dev/null) || exit 0
 [ -n "$input" ] || exit 0
 
-# \002 separates fields, \001 stands for a newline inside the command.
 fields=$(printf '%s' "$input" | jq -r '[
     (.session_id // "" | tostring),
     (.tool_name // "" | tostring),
@@ -92,13 +91,9 @@ LOG=${HIMMEL_VAULT_SWEEP_LOG:-${HOME:-}/.claude/vault-sweep-deny/log.jsonl}
 mkdir -p "$DIR" 2>/dev/null || exit 0
 [ -d "$DIR" ] && [ -w "$DIR" ] || exit 0
 
-# No row carries the command or the pattern: the salus test cannot be proven to catch every
-# spelling of a PHI path, so the log is safe whether or not it did. A refusal is classified
-# by hand from the session journal, by session_id and ts. The root is a fixed label, never a
-# path: a directory above the vault folder can carry a name.
-log_row() { # EVENT ROOT
+log_row() {
     local vroot="" r
-    for r in "${2:-}" "$cwd"; do # a relative root is the cwd's vault directory
+    for r in "${2:-}" "$cwd"; do
         case "/$r" in
             *"/Documents/luna"*) vroot=luna ;;
             *"/Clippings"*) vroot=clippings ;;
@@ -115,21 +110,9 @@ log_row() { # EVENT ROOT
 
 lc() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
 
-# Is this a salus session? The hook is silent there, writes no log row for any call, and
-# when it cannot tell it answers yes. The salus signals (phi-roots, egress-denylist, the
-# canonical cwd, the git toplevel, common dir and remotes, a .salus marker) live in the
-# sibling block-agent-native-egress.sh, which a salus session cannot be without. It is asked
-# with a payload "higgsfield <command> <Grep path> <Grep pattern>" so its payload signals
-# (a listed root or a path that resolves to salus, named in the command) see the call too; the
-# text goes to it locally and its output is discarded. Its exit 2 is salus. It answers "not
-# salus" (0) for any payload that does not name higgsfield, so a canary that names higgsfield
-# and salus must exit 2 first: if it does not, the oracle's trigger changed or it is not the
-# script this expects, and nothing can be trusted. The two signals the oracle lacks are added:
-# CLAUDE_PROJECT_DIR (a salus session that cd'd out) and a .salus-profile marker. The canary
-# proves the payload-names-salus signal only.
 ORACLE=$(cd "${BASH_SOURCE[0]%/*}" 2>/dev/null && pwd)/block-agent-native-egress.sh
 
-oracle_rc() { # CWD TEXT -> the oracle's exit code (9 when no payload could be built)
+oracle_rc() {
     local payload rc
     payload=$(jq -cn --arg c "$1" --arg w "higgsfield $2" '{tool_name: "Bash", cwd: $c, tool_input: {command: $w}}' 2>/dev/null) || return 9
     bash "$ORACLE" <<<"$payload" >/dev/null 2>&1
@@ -137,7 +120,7 @@ oracle_rc() { # CWD TEXT -> the oracle's exit code (9 when no payload could be b
     return "$rc"
 }
 
-salus_marker_walk() { # DIR: a .salus or .salus-profile marker on DIR or an ancestor
+salus_marker_walk() {
     local d=$1 parent
     [ -n "$d" ] || return 1
     while :; do
@@ -170,12 +153,10 @@ is_salus() {
 had_deny=false
 [ -e "$DIR/$sid.denied" ] && had_deny=true
 
-# A qmd call clears the deny for the session.
 is_qmd=0
 case "$tool" in
     mcp__qmd__* | mcp__plugin_qmd_qmd__*) is_qmd=1 ;;
     Bash)
-        # a quoted helper path (a checkout path with a space is printed quoted) keeps its name
         flat=$(printf '%s' "$cmd" | sed -E -e "s/'[^']*qmd-bounded\.sh'/qmd-bounded.sh/g" -e 's/"[^"]*qmd-bounded\.sh"/qmd-bounded.sh/g' -e "s/'[^']*'/Q/g; s/\"([^\"\\\\]|\\\\.)*\"/Q/g" | tr ';|&' '\n')
         while IFS= read -r seg; do
             seg=$(printf '%s' "$seg" | sed -E 's/^[[:space:]]+//; s/^([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)+//; s/^((timeout[[:space:]]+[^[:space:]]+|rtk([[:space:]]+proxy)?|env|command|bash|sh)[[:space:]]+)+//')
@@ -195,17 +176,15 @@ if [ "$is_qmd" = 1 ]; then
 fi
 [ -e "$DIR/$sid.clear" ] && exit 0
 
-# A cd/pushd anywhere in the command: the cwd the journal reports is no longer where a relative root points.
 has_cd=0
 [[ "$cmd" =~ (^|[\;\&\|[:space:]])(cd|pushd)[[:space:]] ]] && has_cd=1
 
-# Is $1 (absolute, or joined to the cwd) a literal known vault path?
 is_vault_path() {
     local p="$1"
     # shellcheck disable=SC2016,SC2088  # the literal text ~ and $HOME in a command word
     case "$p" in
         '$HOME'|'$HOME/'*|'${HOME}'|'${HOME}/'*) ;;
-        *[\$\`\(\{]*) return 1 ;;  # a variable or substitution: not a literal path
+        *[\$\`\(\{]*) return 1 ;;
     esac
     # shellcheck disable=SC2016,SC2088
     case "$p" in
@@ -214,12 +193,10 @@ is_vault_path() {
         '${HOME}'|'${HOME}/'*) p="${HOME:-}${p#\$\{HOME\}}" ;;
         /*) ;;
         *)
-            # a relative root is joined to the cwd, which a `cd` earlier in the command has moved
             [ -n "$cwd" ] && [ "$has_cd" = 0 ] || return 1
             p="$cwd/$p"
             ;;
     esac
-    # a root that names one file (no glob, ends in .ext) is a lookup in that file, not a sweep
     case "$p" in
         *\** | *\?*) ;;
         *) [[ "${p##*/}" =~ \.[A-Za-z0-9]{1,6}$ ]] && return 1 ;;
@@ -232,8 +209,6 @@ is_vault_path() {
 
 plain_words() { [[ "$1" =~ ^[A-Za-z][A-Za-z\ ]*$ ]]; }
 
-# Split $1 into words honouring '..' and "..". Sets toks[]; returns 1 on an
-# unbalanced quote.
 tokenize() {
     local s="$1" cur="" in_tok=0 q="" ch i
     toks=()
@@ -254,12 +229,10 @@ tokenize() {
     return 0
 }
 
-# Does one Bash segment match the closed list? Sets root. 0 = yes.
 segment_matches() {
     local seg="$1" first kind="" t skip=0 pattern="" havepat=0 recursive=0 r
     local roots=() redir_op='^[0-9]*[<>]+$'
     seg=$(printf '%s' "$seg" | sed -E 's/^[[:space:]]+//; s/^([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)+//; s/^((timeout[[:space:]]+[^[:space:]]+|rtk([[:space:]]+proxy)?|env|command)[[:space:]]+)+//')
-    # a command substitution or backtick builds words this parse cannot read
     case "$seg" in *\$\(* | *\`*) return 1 ;; esac
     tokenize "$seg" || return 1
     [ "${#toks[@]}" -ge 3 ] || return 1
@@ -272,13 +245,13 @@ segment_matches() {
     for t in "${toks[@]:1}"; do
         if [ "$skip" = 1 ]; then skip=0; continue; fi
         case "$t" in
-            [0-9][\<\>]* | [\<\>]* | '&>'*)  # a redirection, not a pattern or a root; its target is the next word
+            [0-9][\<\>]* | [\<\>]* | '&>'*)
                 [[ "$t" =~ $redir_op ]] && skip=1
                 ;;
             -e | -f | --regexp | --regexp=* | --file | --file=* | -e* | -f*) return 1 ;;
             --recursive | --dereference-recursive) recursive=1 ;;
             -A | -B | -C | -m | -d | --include | --exclude | --exclude-dir | --max-count | --context | --after-context | --before-context | -g | -t | -T | -j | -M | --glob | --iglob | --type | --type-not | --threads | --max-depth | --max-columns | --sort | --sortr) skip=1 ;;
-            --color | --colour) [ "$kind" = rg ] && skip=1 ;;  # rg takes the value as the next word, grep does not
+            --color | --colour) [ "$kind" = rg ] && skip=1 ;;
             --*) ;;
             -?*) case "$t" in -*[rR]*) [ "$kind" = grep ] && [[ "$t" =~ ^-[A-Za-z]*[rR][A-Za-z]*$ ]] && recursive=1 ;; esac ;;
             *)
@@ -315,7 +288,6 @@ case "$tool" in
 esac
 [ "$matched" = 1 ] || exit 0
 
-# Silent in a salus session.
 is_salus && exit 0
 
 if [ "$had_deny" = true ]; then
@@ -323,10 +295,6 @@ if [ "$had_deny" = true ]; then
     exit 0
 fi
 
-# The absolute himmel checkout, in the order workers.sh uses: HIMMEL_REPO, else the
-# cwd's primary checkout, else the canonical install. A vault session has no checkout
-# of its own, so the canonical path is what usually answers there. An explicit
-# HIMMEL_REPO that is wrong fails open rather than falling through.
 repo=${HIMMEL_REPO:-}
 if [ -z "$repo" ] && command -v git >/dev/null 2>&1 && [ -d "$cwd" ]; then
     common=$(git -C "$cwd" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common=""
@@ -341,9 +309,6 @@ script="$repo/scripts/lib/qmd-bounded.sh"
 case "$repo" in *[\'\"\$\`\\]*) exit 0 ;; esac
 case "$script" in *[!A-Za-z0-9_./+@:-]*) script="'$script'" ;; esac
 
-# Claim the one refusal atomically (noclobber is O_EXCL): of two concurrent sweeps on
-# one key, the loser reads as the allowed retry. A claim that fails with no file there
-# means the state dir is unusable, which allows.
 if ! ( set -C; : >"$DIR/$sid.denied" ) 2>/dev/null; then
     had_deny=true
     [ -e "$DIR/$sid.denied" ] && log_row retry_allowed "$root"

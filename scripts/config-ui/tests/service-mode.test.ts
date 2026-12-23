@@ -10,7 +10,6 @@ const SERVER = join(import.meta.dir, "..", "server.ts");
 const STUB = join(import.meta.dir, "stub-himmelctl.js");
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const cleanups: (() => void)[] = [];
-// A cold runner has no built page: the first service start would install and build inside a 5 s test budget.
 beforeAll(() => rebuildAguiIfStale(() => {}), 120_000);
 afterEach(() => { while (cleanups.length) cleanups.pop()!(); });
 
@@ -20,12 +19,12 @@ function tmp() {
   return dir;
 }
 
-const spawnService = (home: string, extra: Record<string, string> = {}) =>
-  Bun.spawn(["bun", SERVER, "--service", "--port", "0"], {
+const spawnServer = (home: string, flags: string[], extra: Record<string, string> = {}) =>
+  Bun.spawn(["bun", SERVER, ...flags, "--port", "0"], {
     env: { ...process.env, HOME: home, CONFIG_UI_HIMMELCTL: STUB, ...extra }, stdout: "pipe", stderr: "pipe",
   });
+const spawnService = (home: string, extra: Record<string, string> = {}) => spawnServer(home, ["--service"], extra);
 
-// The first stdout line of a child, however many chunks it arrives in.
 async function readUrlLine(stream: ReadableStream<Uint8Array>, deadlineMs = 10_000) {
   const reader = stream.getReader();
   const dec = new TextDecoder();
@@ -48,10 +47,10 @@ async function readUrlLine(stream: ReadableStream<Uint8Array>, deadlineMs = 10_0
 async function launch(home: string, extra: Record<string, string> = {}) {
   const p = spawnService(home, extra);
   cleanups.push(() => p.kill());
-  const url = await readUrlLine(p.stdout);
-  const m = /^(http:\/\/127\.0\.0\.1:\d+)\/(?:agui\/)?#t=([0-9a-f]{64})$/.exec(url);
-  expect(m).not.toBeNull();
-  return { p, base: m![1], token: m![2] };
+  const line = await readUrlLine(p.stdout);
+  const m = /^(http:\/\/127\.0\.0\.1:\d+)\//.exec(line);
+  expect(m !== null).toBe(true);
+  return { p, base: m![1], token: readFileSync(join(home, ".himmel", "state", "ui-token"), "utf8").trim() };
 }
 
 test("readUrlLine: a URL line split across stdout chunks is read whole", async () => {
@@ -67,8 +66,6 @@ test("readUrlLine: a URL line split across stdout chunks is read whole", async (
   expect(await readUrlLine(stream)).toBe(line.trim());
 });
 
-// A launch killed mid-`bun install` leaves a half-populated node_modules; the next start must install again, not
-// build on it (the build then dies on "Could not resolve", the server exits with no URL line).
 test("rebuildAguiIfStale: a node_modules left half-installed is installed again before the build", () => {
   const dir = tmp();
   const web = join(dir, "web");
@@ -84,8 +81,43 @@ test("rebuildAguiIfStale: a node_modules left half-installed is installed again 
   expect(readFileSync(calls, "utf8").split("\n").filter(Boolean)).toEqual(["install --frozen-lockfile", "run build"]);
 });
 
-// First use (`himmelctl ui` in the foreground): a stub bun on PATH, a real dist and web under tmp. `body` is the
-// shell the stub runs for `bun run build`, in the web dir; `install` always succeeds.
+function staleBuild(buildFailures: number) {
+  const dir = tmp();
+  const web = join(dir, "web");
+  mkdirSync(join(web, "src"), { recursive: true });
+  const bin = join(dir, "bin");
+  mkdirSync(bin);
+  const calls = join(dir, "calls");
+  const builds = join(dir, "builds");
+  const shim = [
+    "#!/bin/sh",
+    `echo "$*" >> ${JSON.stringify(calls)}`,
+    `[ "$1" = run ] || exit 0`,
+    `echo x >> ${JSON.stringify(builds)}`,
+    `[ "$(wc -l < ${JSON.stringify(builds)})" -le ${buildFailures} ] && exit 1`,
+    "exit 0",
+    "",
+  ].join("\n");
+  writeFileSync(join(bin, "bun"), shim, { mode: 0o755 });
+  const path = process.env.PATH;
+  process.env.PATH = `${bin}:${path}`;
+  let threw: unknown = null;
+  try { rebuildAguiIfStale(() => {}, join(web, "dist"), web); } catch (e) { threw = e; } finally { process.env.PATH = path; }
+  return { threw, calls: readFileSync(calls, "utf8").split("\n").filter(Boolean) };
+}
+
+test("rebuildAguiIfStale: a failed build is retried once after a forced reinstall", () => {
+  const r = staleBuild(1);
+  expect(r.threw).toBeNull();
+  expect(r.calls).toEqual(["install --frozen-lockfile", "run build", "install --force --frozen-lockfile", "run build"]);
+});
+
+test("rebuildAguiIfStale: a build that fails after the forced reinstall throws, with no further retry", () => {
+  const r = staleBuild(2);
+  expect(r.threw).not.toBeNull();
+  expect(r.calls).toEqual(["install --frozen-lockfile", "run build", "install --force --frozen-lockfile", "run build"]);
+});
+
 function firstUse(opts: { body: string; before?: (dist: string) => void }) {
   const dir = tmp();
   const web = join(dir, "web");
@@ -142,13 +174,39 @@ test("first_use_marker_present_skips_build: dist/.agui-sources means built, so b
 test("service: two starts on one token file serve the same token, and the file is mode 600", async () => {
   const home = tmp();
   const a = await launch(home);
+  expect((await fetch(`${a.base}/api/feed`, { headers: { "X-Himmel-Token": a.token } })).status).toBe(200);
   a.p.kill(); await a.p.exited;
   const b = await launch(home);
-  expect(b.token).toBe(a.token);
+  expect(b.token === a.token).toBe(true);
   const file = join(home, ".himmel", "state", "ui-token");
   expect(statSync(file).mode & 0o777).toBe(0o600);
   expect((await fetch(`${b.base}/api/feed`, { headers: { "X-Himmel-Token": a.token } })).status).toBe(200);
   expect((await fetch(`${b.base}/api/feed`)).status).toBe(401);
+});
+
+test("service: a start writes neither the token nor any 64-character hex value to stdout or stderr", async () => {
+  const home = tmp();
+  const p = spawnService(home);
+  cleanups.push(() => p.kill());
+  const [first, whole] = p.stdout.tee();
+  const out = new Response(whole).text();
+  const err = new Response(p.stderr).text();
+  const base = /^http:\/\/127\.0\.0\.1:\d+/.exec(await readUrlLine(first))?.[0] ?? "";
+  expect(base !== "").toBe(true);
+  const token = readFileSync(join(home, ".himmel", "state", "ui-token"), "utf8").trim();
+  expect((await fetch(`${base}/api/feed`, { headers: { "X-Himmel-Token": token } })).status).toBe(200);
+  p.kill(); await p.exited;
+  const seen = [await out, await err].map((text) => ({
+    token: text.split(token).length - 1,
+    hex: text.match(/[0-9a-f]{64}/gi)?.length ?? 0,
+  }));
+  expect(seen).toEqual([{ token: 0, hex: 0 }, { token: 0, hex: 0 }]);
+});
+
+test("without --service a start still prints a link holding a 64-character token", async () => {
+  const p = spawnServer(tmp(), []);
+  cleanups.push(() => p.kill());
+  expect(/^http:\/\/127\.0\.0\.1:\d+\/(?:agui\/)?#t=[0-9a-f]{64}$/.test(await readUrlLine(p.stdout))).toBe(true);
 });
 
 test("service: a token file that is group-readable or a symlink is refused, and the server does not start", async () => {
@@ -191,7 +249,7 @@ test("board: the JSON beside the console doc is served, and a rewrite reaches th
   expect(first.status).toBe(200);
   const one = await first.json();
   expect(one.console.name).toBe("one");
-  expect(JSON.stringify(one)).not.toContain("BF-N2392-ff831841"); // the redaction still runs on the file's content
+  expect(JSON.stringify(one)).not.toContain("BF-N2392-ff831841");
   writeFileSync(file, JSON.stringify({ schema: "himmel.board/1", console: { name: "two" } }));
   expect((await (await get()).json()).console.name).toBe("two");
 });

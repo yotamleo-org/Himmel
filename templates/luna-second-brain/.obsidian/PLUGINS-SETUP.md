@@ -1,13 +1,11 @@
 # Optional plugins — install manually
 
-This template ships five community plugins enabled out of the box, each under
-a permissive license (see each plugin's `LICENSE`/`LICENCE` file under
-`plugins/`): Calendar, Dataview, Banners, Local REST API & MCP Server, and
-qmd-as-md.
+This template bundles no Obsidian community plugins: the vault is plain
+Markdown, read through qmd and the filesystem. The plugins below are opt-in.
 
 ## GitHub Sync — opt-in, and mutually exclusive with the sweeper
 
-A sixth plugin, **GitHub Sync**, is vendored too (`optional/plugins/github-sync/`
+The **GitHub Sync** plugin is vendored (`optional/plugins/github-sync/`
 in the template) but **not installed by default**: it commits
 the vault from inside Obsidian on its own ~10-minute tick, which races
 `scripts/vault-autosync.sh` (the sweeper) committing the same working
@@ -26,7 +24,7 @@ tree.
   the upgrader never uninstalls it, and only adds files missing from the
   install (`data.json`/`main.js` are never overwritten once present).
 
-Four further plugins the source vault also used are **not bundled** because
+Further plugins the source vault also used are **not bundled** because
 their licenses are incompatible with this repository's MIT license (three are
 AGPL-3.0 copyleft; one is now proprietary). Install them yourself from
 Obsidian's Community Plugins browser if you want them — they are entirely

@@ -1,13 +1,5 @@
 #!/usr/bin/env bash
 # scripts/eval/test-session-retro.sh - hermetic suite for session-retro.py.
-# Fixture rows are real worker-failures rows (scripts/eval/fixtures/session-retro-ledger.jsonl).
-# Never ~/.himmel. No model call, no bank.
-#  1. classes rank by distinct sessions, then count, and name example workers;
-#  2. --days/--now bound the window by row ts (rows before the cutoff drop out);
-#  3. trajectory metrics (traj/*) are not stalls and are excluded unless asked for;
-#  4. --top caps the list; the ledger is read-only; a missing ledger exits 2.
-#
-# check() evals its condition, so the single quotes are deliberate.
 # shellcheck disable=SC2016,SC2034
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"

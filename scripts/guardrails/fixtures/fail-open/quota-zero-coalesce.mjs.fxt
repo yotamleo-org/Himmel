@@ -1,4 +1,4 @@
-// Pre-fix shape of HIMMEL-1776 instance 4 (scripts/lanes/bench/
+// Pre-fix shape of fail-open instance 4 (scripts/lanes/bench/
 // aggregate-tokens.mjs family): a malformed or unreadable reading resolved
 // its usage at zero, so a run that could not be measured reported as free —
 // and "free" never trips a budget gate.

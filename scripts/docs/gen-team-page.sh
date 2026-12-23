@@ -1,26 +1,7 @@
 #!/usr/bin/env bash
 # selector: tree-scan
 # Platform guard (posix-bash): POSIX bash 3.2+, python3.
-#
-# gen-team-page.sh [--check] [--root <dir>] — build docs/team.md, the "Meet the
-# team" page, from the files that define each role. Every card line is
-# extracted from its source by an anchor (a sentence holding a phrase, a
-# regex capture, an agent's frontmatter `model:`, the critics.json panel), so
-# the page changes when the sources do and is never copied by hand.
-#
-#   (default)  write <root>/docs/team.md
-#   --check    write nothing; exit 1 when the committed page differs from the
-#              generated one
-#   --root     the tree to read and write (default: this checkout)
-#
-# A role source is any .claude/agents/*.md and any docs/handover/*-preface.md
-# that is not a symlink. Each one must be claimed by a card or listed in
-# NOT_ROLES with its reason, and each card's claims and anchors must still
-# resolve. Either failure means a role has no card, or a card names a role that
-# no longer exists: the run exits 1 and names it.
-#
-# Exit: 0 written or up to date; 1 stale page, unclaimed source, missing
-# source or anchor; 2 usage.
+# gen-team-page.sh [--check] [--root <dir>] — build docs/team.md from the files that define each role.
 set -uo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -50,6 +31,8 @@ NOT_ROLES = {
         "a chief helper agent: it drafts briefs and workers.json for the chief; it holds no seat in a shift",
     ".claude/agents/ticket-auditor.md":
         "a chief helper agent: it audits tickets for the chief; it holds no seat in a shift",
+    ".claude/agents/auditor.md":
+        "a chief helper agent: it runs read-only audit and research for the chief; it holds no seat in a shift",
     ".claude/agents/page-reviewer.md":
         "a chief helper agent: it reviews one docs page for the chief; it holds no seat in a shift",
     ".claude/agents/edit-runner.md":
@@ -88,6 +71,7 @@ ROLES = [
     {
         "title": "Workers",
         "claims": ["docs/handover/worker-preface.md",
+                   "docs/handover/worker-preface-native.md",
                    "docs/handover/worker-preface-claudex.md",
                    "docs/handover/worker-preface-openrouter.md"],
         "job": s("docs/handover/worker-preface.md", "You are a worker:"),

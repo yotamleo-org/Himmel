@@ -33,10 +33,8 @@ from wilson import wilson  # noqa: E402
 PDD_SCHEMA = 1
 TICKET_RE = re.compile(r"\b(?:HIMMEL|LUNA)-\d+\b")
 FRONT_RE = re.compile(r'^created:\s*"([^"]+)"', re.M)
-# A section is a heading line (bare or markdown) with something under it.
-# The line under it must be content: not another heading, not another section's bare name.
 CONTENT = r"[ \t]*(?!#|(?:DoD|Definition of Done|Proof|Plan|What|Why)[ \t]*:?[ \t]*$)\S"
-GAP = r"[ \t]*\n(?:[ \t]*\n)*"  # the heading line's end, then any blank lines
+GAP = r"[ \t]*\n(?:[ \t]*\n)*"
 DOD_RE = re.compile(r"^[ \t]*(?:#+[ \t]*)?(?:DoD|Definition of Done)[ \t]*:?" + GAP + CONTENT, re.M | re.I)
 PROOF_RE = re.compile(r"^[ \t]*(?:#+[ \t]*)?Proof[ \t]*:?" + GAP + CONTENT, re.M | re.I)
 RED_RE = re.compile(r"\bRED\b")
@@ -140,7 +138,7 @@ def fetch(limit):
         try:
             pr["commits"] = gh_json("pr", "view", str(pr["number"]), "--json", "commits")["commits"]
         except (ValueError, KeyError, subprocess.SubprocessError):
-            pr["commits"] = None  # counted as skipped:commits_unreadable, and the row is partial
+            pr["commits"] = None
     return prs
 
 

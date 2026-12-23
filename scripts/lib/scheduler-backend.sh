@@ -17,8 +17,6 @@ scheduler_backend_os() {
     esac
 }
 
-# _atd_live — rc 0 if the at daemon is running. Honors SCHEDULER_BACKEND_ATD_ACTIVE
-# (1/0 test seam). Prober order: systemctl → pgrep → (absent) conservative FAIL.
 _scheduler_atd_live() {
     case "${SCHEDULER_BACKEND_ATD_ACTIVE:-}" in 1) return 0 ;; 0) return 1 ;; esac
     if command -v systemctl >/dev/null 2>&1; then
@@ -29,7 +27,7 @@ _scheduler_atd_live() {
         pgrep -x atd >/dev/null 2>&1 && return 0
         return 1
     fi
-    return 1   # prober absent → conservative "not live" (no false-OK)
+    return 1
 }
 
 scheduler_backend_status() {

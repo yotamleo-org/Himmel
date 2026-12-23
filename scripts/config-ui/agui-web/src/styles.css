@@ -20,15 +20,7 @@ button{font:inherit;color:inherit}
 [id^="call-"],[id^="msg-"]{scroll-margin-top:120px}
 .top{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center;padding:10px 24px;border-bottom:1px solid var(--line);font:12.5px var(--mono)}
 .brand{font-weight:600}
-/* the rail's identity header, as the config chief draws it (public/app.css .top): beats the page header's .top above */
-.rail .top{display:block;gap:0;padding:0;border-bottom:0;margin-top:2px;font:500 11px/1.4 var(--font-mono);color:var(--muted);overflow-wrap:anywhere;letter-spacing:0}
-.rail .top .ver{display:block}
-.rail .top details{margin-top:var(--s1)}
-.rail .top summary{cursor:pointer}
-.rail .top details>span{display:block;margin-top:var(--s1)}
-.rail .top .k{color:var(--dim)}
-.rail .top .unk{color:var(--warn)}
-.rail-hint{margin:12px 14px;font-size:12px;line-height:1.4;color:var(--muted)}
+.w21-hint{grid-area:1/2/auto/-1;margin:12px 20px;font-size:12px;line-height:1.4;color:var(--muted)}
 .run,.meta{color:var(--dim)}
 .meta{font-variant-numeric:tabular-nums}
 .state{font:700 var(--fs-xs) var(--font-mono);padding:0 6px;border-radius:999px;white-space:nowrap;background:var(--surface-2);color:var(--muted)}
@@ -390,6 +382,11 @@ a.bd-link{margin-right:10px}.bd-link+.bd-link,.bd-chip+.bd-link{margin-left:10px
 .bd-tip[data-tip]::after{content:attr(data-tip);display:none;position:absolute;left:0;top:100%;z-index:25;width:max-content;max-width:min(320px,80vw);padding:var(--s1) var(--s2);border-radius:6px;background:var(--fg);color:var(--surface);font:var(--fs-xs) var(--font-ui);line-height:1.35;white-space:normal;overflow-wrap:anywhere;pointer-events:none}
 .bd-tip[data-tip]:hover::after,.bd-tip[data-tip]:focus-visible::after{display:block}
 .bd-note-body{margin:4px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12.5px;max-height:12em;overflow:auto}
+.bd-incoming{margin:var(--s3) 0}
+.bd-incoming>summary{cursor:pointer;font:600 var(--fs-xs) var(--font-ui);color:var(--dim)}
+.bd-incoming-list{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:var(--s1)}
+.bd-incoming-row{background:var(--surface);border:1px solid var(--rule);border-radius:10px;padding:var(--s1) var(--s3);font:var(--fs-sm) var(--font-mono);overflow-wrap:anywhere}
+.bd-incoming-more{margin:var(--s2) 0 0;font:var(--fs-xs) var(--font-ui);color:var(--dim)}
 .rag{max-width:1180px;margin:0 auto;padding:20px 24px}
 .rag h1{font-size:var(--fs-lg);margin:0 0 var(--s3)}
 .rag-bottom{font-size:var(--fs-md);font-weight:600;margin:0 0 var(--s2);padding:var(--s3) var(--s4);background:var(--panel);border-left:3px solid var(--accent);border-radius:var(--radius)}

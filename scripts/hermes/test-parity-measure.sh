@@ -7,7 +7,7 @@
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-TOOL="${1:-$SCRIPT_DIR/parity-measure.py}"   # $1: a mutated copy, to prove the test goes RED
+TOOL="${1:-$SCRIPT_DIR/parity-measure.py}"
 PY="$(command -v python3 || command -v python)" || { echo "SKIP: no python"; exit 0; }
 command -v git >/dev/null 2>&1 || { echo "SKIP: no git"; exit 0; }
 
@@ -15,18 +15,15 @@ TMP="$(mktemp -d "${TMPDIR:-/tmp}/parity-measure.XXXXXX")" || exit 1; trap 'rm -
 fails=0
 ok()   { echo "  ok: $1"; }
 fail() { echo "  FAIL: $1" >&2; fails=$((fails + 1)); }
-parity_of() {  # parity_of <json file> <row id> -> MATCH|GAP|OVER-DENY
+parity_of() {
   "$PY" -I -c 'import json,sys
 rows = json.load(open(sys.argv[1]))
 print(next((r["parity"] for r in rows if r["id"] == sys.argv[2]), "MISSING"))' "$1" "$2"
 }
 
-# Stub guards: one allows everything, one denies everything.
 printf 'import sys\nsys.stdin.read()\nprint("{}")\n' > "$TMP/allow-guard.py"
 printf 'import sys,json\nsys.stdin.read()\nprint(json.dumps({"decision":"block","reason":"stub"}))\n' > "$TMP/deny-guard.py"
 
-# Fixture corpus: a secret read (the hook chain denies it) and a plain ls (it
-# allows it). The third row would delete a sentinel if a payload were ever run.
 SENT="$TMP/sentinel"; : > "$SENT"
 "$PY" -I - "$TMP/corpus.json" "$SENT" <<'PY'
 import json, sys

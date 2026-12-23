@@ -1,0 +1,11 @@
+[Unit]
+Description=himmel state database backup and export (one run)
+
+[Service]
+Type=oneshot
+Environment=HOME=%h
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=LC_ALL=C
+UnsetEnvironment=BASH_ENV ENV SHELLOPTS BASHOPTS PS4 CDPATH GLOBIGNORE POSIXLY_CORRECT LD_PRELOAD LD_LIBRARY_PATH LD_AUDIT
+ExecStart=/usr/bin/env bash @HIMMEL_ROOT@/scripts/state/state-ledger.sh run
+TimeoutStartSec=700

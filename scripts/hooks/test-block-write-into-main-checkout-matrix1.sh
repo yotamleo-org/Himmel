@@ -14,34 +14,7 @@
 
 _matrix_run_slice 1 3
 
-echo "== HIMMEL-2592 round 9 (RETASK R-N1-SED-4b91d7) — POSITION x ARM: a redirect leading/mid/trailing =="
-#
-# STANDING GUARD, not a scratch probe: three separate fixes each
-# fixed one shape a redirect could take relative to an option/operand
-# before a separated option value, input vs output
-# direction, a bare fd digit as a real value — and the last fix
-# still had a live fail-open because TRAILING position — the redirect after
-# every real operand — had never been tested in ANY arm. A structural fix replaced
-# the point fixes with a structural one (see _bwimc_space_before_redirects'
-# header): a bare fd number now never becomes a separate token at all, so
-# no arm can see one. This matrix is what proves that holds across EVERY
-# arm this fence models, at all three redirect positions, not just cp
-# (where it was first found) — "re-ask the question per
-# arm rather than reasoning from cp," per the retask.
-#
-# `dd` is on the chief's arm list but is NOT modelled by this fence at
-# all — no verb-scan arm matches it (grep the five `grep -E
-# '^[[:space:]]*<verb>...'` anchors above: sed, cp|mv, rm|touch, ln, git —
-# no dd). No coverage is invented for it; this is the explicit "say so"
-# answer, not an oversight.
-#
-# Two operands per cell (OTHER, always worktree-local and harmless; DEST,
-# the one under test) so MID position is real for every verb, including the
-# single-target ones (rm/touch/tee all accept multiple operands; ln's
-# second operand is its destination). `want` is measured — the REAL command
-# is executed and the primary snapshot-diffed, same oracle as the main
-# matrix above, gated on the SAME MATRIX_STAT_READY this file already
-# established (a degraded stat oracle must skip, not silently pass).
+echo "== round 9 (RETASK R-N1-SED-4b91d7) — POSITION x ARM: a redirect leading/mid/trailing =="
 _r9_specs() {
     printf '%s\t%s\t%s\n' cp    leading  "cp 2>/dev/null {OTHER} {DEST}"
     printf '%s\t%s\t%s\n' cp    mid      "cp {OTHER} 2>/dev/null {DEST}"
@@ -66,10 +39,6 @@ _r9_specs() {
     printf '%s\t%s\t%s\n' sed   trailing "sed -i 's/a/b/' {OTHER} {DEST} 2>/dev/null"
 }
 
-# _r9_build DIR VERB LOC -> sets R9_P R9_W R9_OTHER R9_DEST; DEST lives in
-# primary or wt per LOC. `ln`'s DEST must NOT pre-exist (ln refuses an
-# existing entry without -f); every other verb's DEST is a real file so
-# rm/sed/cp/mv/touch/tee all have something real to act on.
 _r9_build() {
     local dir="$1" verb="$2" loc="$3" base
     rm -rf "$dir"; mkdir -p "$dir"
@@ -108,9 +77,6 @@ while IFS=$'\t' read -r r9_verb r9_pos r9_tmpl; do
         r9_cmd="${r9_cmd//\{DEST\}/$R9_DEST}"
         r9_json="{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":$(printf '%s' "$r9_cmd" | jq -Rs .),\"cwd\":\"$R9_W\"}}"
         r9_lbl="$r9_verb | $r9_pos | dest=$r9_loc"
-        # ORDER IS LOAD-BEARING, same contract as the main matrix above:
-        # snapshot -> ask BOTH fence modes -> run the real command ->
-        # snapshot -> derive the class. Never ask post-mutation.
         r9_s1=$(_matrix_snapshot "$R9_P")
         r9_d=$(_run "$DIRECT" "$r9_json")
         r9_f=$(_run "$FENCE" "$r9_json")

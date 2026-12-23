@@ -24,7 +24,7 @@ export function resolveThenCmd(
         `himmel-run: --then-cmd-json is not valid JSON: ${(e as Error).message}\n`,
       );
       process.exit(2);
-      return undefined; // unreachable in CLI; lets unit tests with mocked exit return cleanly
+      return undefined;
     }
     if (!Array.isArray(parsed) || parsed.some((x) => typeof x !== 'string')) {
       process.stderr.write(
@@ -108,7 +108,6 @@ program
     process.exit(res.exitCode);
   });
 
-// gc subcommand
 program
   .command('gc <tag>')
   .description('Garbage-collect old index entries (> 30 days)')
@@ -119,8 +118,6 @@ program
     console.log(`himmel-run gc ${tag}: removed ${removed} entries`);
   });
 
-// Only parse argv when invoked as a CLI entry point (not when imported for tests).
-// ESM equivalent of `if (require.main === module)`: compare module URL to argv[1].
 import { fileURLToPath } from 'node:url';
 import { realpathSync } from 'node:fs';
 const isEntryPoint = (() => {

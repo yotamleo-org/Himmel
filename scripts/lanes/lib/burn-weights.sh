@@ -16,9 +16,6 @@ _BURN_CR_FLAT="${WORKER_SESSION_BURN_W_CACHE_READ+set}"
 : "${WORKER_SESSION_BURN_W_OUTPUT:=5}"
 _BURN_CR_TABLE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/cache-read-weights.tsv"
 
-# burn_cache_read_weight <model-id> - the cache-read weight for a model: the first table row whose
-# prefix the id starts with, else the default above. Prints the weight; rc 1 when the model has no
-# row (the caller counts it as unknown), rc 0 otherwise.
 burn_cache_read_weight() {
     if [ -n "$_BURN_CR_FLAT" ]; then printf '%s\n' "$WORKER_SESSION_BURN_W_CACHE_READ"; return 0; fi
     awk -F'\t' -v m="${1:-}" -v d="$WORKER_SESSION_BURN_W_CACHE_READ" '

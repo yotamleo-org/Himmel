@@ -24,7 +24,6 @@ assert() {
     fi
 }
 
-# -- Test 1: normalizeHandle -------------------------------------------------
 echo "Test 1: normalizeHandle"
 lib_url_early="$(node -e 'console.log(require("url").pathToFileURL(process.argv[1]).href)' "$LIB")"
 out="$(node -e '
@@ -37,10 +36,8 @@ import(process.argv[1]).then(m => {
 grep -q "NORM_OK" <<<"$out" && r=yes || r=no
 assert "normalizeHandle: all cases match" yes "$r"
 
-# -- Test 2: resolveRoster ----------------------------------------------------
 echo "Test 2: resolveRoster"
 
-# fixture vault: 2 clips author:["@_avichawla"], 1 clip tweet_author: theo
 vault="$tmpdir/vault"
 mkdir -p "$vault/.obsidian"
 mkdir -p "$vault/Clippings"
@@ -80,7 +77,6 @@ type: tweet
 Real captured tweet text here, definitely not a placeholder.
 EOF
 
-# stub list file: @bcherny only
 listfile="$tmpdir/list.md"
 cat > "$listfile" <<'EOF'
 # AI on X — curated follow-list
@@ -94,13 +90,6 @@ assert "follow-roster.mjs parses" ok "$s"
 
 lib_url="$(node -e 'console.log(require("url").pathToFileURL(process.argv[1]).href)' "$LIB")"
 
-# minClips=2: theo (1 clip) excluded; _avichawla (2, not in list) included;
-# bcherny (0, in list) included.
-# NB: vault/listfile paths go through env vars (not embedded literally in
-# the .mjs source) — MSYS/Git-Bash auto-converts POSIX paths in argv/env
-# when invoking a native Windows node.exe, but NOT plain text written into
-# a heredoc-generated file, so a literal path baked into source would be
-# unresolvable on Windows.
 cat > "$tmpdir/roster-min2.mjs" <<EOF
 import { resolveRoster } from "$lib_url";
 const r = resolveRoster(process.env.FR_VAULT, process.env.FR_LISTFILE, { minClips: 2 });
@@ -119,7 +108,6 @@ grep -q 'BCHERNY_COUNT=0' <<<"$out2" && r=yes || r=no; assert "minClips=2: bcher
 grep -q 'BCHERNY_INLIST=true' <<<"$out2" && r=yes || r=no; assert "minClips=2: bcherny inList=true" yes "$r"
 grep -q 'THEO_PRESENT=no' <<<"$out2" && r=yes || r=no; assert "minClips=2: theo excluded (1 clip < minClips)" yes "$r"
 
-# minClips=1: theo (1 clip, not in list) now included.
 cat > "$tmpdir/roster-min1.mjs" <<EOF
 import { resolveRoster } from "$lib_url";
 const r = resolveRoster(process.env.FR_VAULT, process.env.FR_LISTFILE, { minClips: 1 });
@@ -131,7 +119,6 @@ out1="$(FR_VAULT="$vault" FR_LISTFILE="$listfile" node "$tmpdir/roster-min1.mjs"
 grep -q 'THEO_COUNT=1' <<<"$out1" && r=yes || r=no; assert "minClips=1: theo clipCount=1" yes "$r"
 grep -q 'THEO_INLIST=false' <<<"$out1" && r=yes || r=no; assert "minClips=1: theo inList=false" yes "$r"
 
-# -- Results summary -----------------------------------------------------
 total=$((pass + fail))
 echo ""
 echo "Results: $pass / $total passed, $fail failed."

@@ -33,9 +33,7 @@ printf '2\n' > "$STATE/feat/b.round"
 printf '6\n' > "$STATE/fix/c.round"
 printf '3\n' > "$STATE/feat/d.round"
 printf '4\n' > "$STATE/feat/e.round"
-# a counter that is not a number must not be read as a round count
 printf 'x\n' > "$STATE/feat/g.round" || { echo "FAIL - setup: g.round not written"; exit 1; }
-# digits split by whitespace must not be glued into a round count
 printf '1 2\n' > "$STATE/feat/s.round" || { echo "FAIL - setup: s.round not written"; exit 1; }
 
 cat > "$RUN/gh" <<'EOF'

@@ -104,7 +104,7 @@ template_version: 1
 > `none`, an empty line or this placeholder is refused at arming by
 > `brief-lint.sh`.>
 
-> **Searching:** Send each search as its own tool call, with no other call in the same response: a call sent beside one that a hook rewrites is refused unrun.
+> **Searching:** Batch independent searches and reads into one response.
 
 ## Evidence
 
@@ -125,7 +125,7 @@ gathering, per the rule below.>
 
 > **Checkpoint to disk as you go.** A judge session launches at the standard
 > `--autocompact 200000` ceiling (the `console-judge` profile's context) — the same
-> pin a design-grade question can outgrow. Do not hold your reasoning only in
+> pin a design-grade question can outgrow. Do not hold your findings only in
 > context: write partial findings into your own Results bullets as you
 > gather them, so a compaction loses nothing that was not already on disk.
 
@@ -161,9 +161,9 @@ gathering, per the rule below.>
 > files, excluding `.git` and `.claude/worktrees`, or put the tree on disk
 > under `~/.cache/himmel/verdicts/<qid>/` (the one scratch path above) instead
 > of `/tmp`. Take the PR's HEAD content, not the primary checkout's `main`:
-> `git archive <head> scripts/ <changed files> | tar -x -C <scratch dir>`
-> (list only changed files that still exist at `<head>`; `git archive` rejects a deleted path)
-> (run in a checkout that has the head fetched).
+> `bash <primary checkout>/scripts/judge-dir.sh <PR> [suffix a-z] --head <head>`
+> makes the scratch dir and unpacks the head into its `tree/`. Never pipe
+> `git archive` from the primary checkout: the write guard refuses it.
 >
 > **Read the head by its full sha, never FETCH_HEAD.** Parallel judges share
 > a checkout and each `git fetch` overwrites `FETCH_HEAD`. Run
@@ -216,26 +216,7 @@ gathering, per the rule below.>
 >            --head <worktree>/scripts/hooks/<hook>.sh \
 >            --corpus corpus.jsonl --repo <repo>
 >
->    `gen` emits hook-input fixtures as JSONL and NEVER executes them; `diff`
->    pipes each row to a hook copy on stdin only (no exec mode), in a scratch
->    HOME/HANDOVER_DIR with a throwaway git repo on `main` standing in for the
->    primary (rows name it as `@PRIMARY@`). A row may carry any `tool_name`
->    with its own `tool_input` object, so a Write/Edit/NotebookEdit guard is
->    testable: copy the suite's existing row as a JSONL line, never author one.
->    A row may also set `"cwd": "worktree"` (a scratch worktree on a feature
->    branch, named `@WORKTREE@`) and carry `permission_mode` / `session_id`.
->    `diff` reads each side's verdict from the exit code AND the JSON on stdout
->    (deny / ask / pass / approve), so a lost JSON-only deny, a deny downgraded
->    to ask, and an approver hook newly approving a row all count as a
->    regression. It also counts OVER-DENY rows (allow-expected benign twins a
->    side denied; reported, never an exit code). It exits **0** when clean,
->    **1** on a regression, **2** on a setup error or empty corpus, **3** when
->    inconclusive (an odd return code, a timeout kill, or deny seeds with no
->    base-deny control), and **4** when VACUOUS (deny-expected rows and
->    neither side denied any, so the hook fails open, usually a missing data
->    dependency; a `VACUOUS:` line prints) — so a non-1 exit is NOT
->    automatically clean. Each side is materialised as a tree (`scripts/` data
->    files such as `chokepoints.json` included).
+>    `gen` and `diff` state their fixture rows, isolation, verdict reading and exit codes in their headers. A non-1 exit is NOT automatically clean: 3 is inconclusive and 4 is VACUOUS (a `VACUOUS:` line prints). A Write/Edit/NotebookEdit guard is testable: copy the suite's existing row as a JSONL line, never author one.
 > 2. **Route 2 — a class route 1 cannot reach (the operator writes it).** Put
 >    each such class in your verdict under `## Route-2 classes`, one line each,
 >    in exactly this shape:
@@ -312,8 +293,9 @@ gathering, per the rule below.>
 > the cited ticket's body and the diff, and answer: is every ask of the cited
 > ticket(s) done in the diff or deferred to an open ticket? A `done` line the
 > diff does not support, an ask with no line, or a `deferred` line whose key is
-> missing or already Done is a NO-GO line in your verdict. The chief puts the
-> ticket body and the PR body in `## Evidence`.
+> missing or already Done is a NO-GO line in your verdict. Also read the PR body's
+> `## User summary`. When a user could not understand it without the ticket, add a
+> NO-GO line. The chief puts the ticket body and the PR body in `## Evidence`.
 
 > **Docs review (PR-review judges, docs PRs).** When the PR changes a docs
 > page, run the `docs-reviewer` skill at the `JUDGE-REQUEST` head (the head
@@ -432,6 +414,30 @@ gathering, per the rule below.>
 
 ---
 
+## Proof-bar discriminability (added by `gen-judge-brief.py`)
+
+A PR whose body carries an `owed -> proof` unit promises a later check. That check is only worth anything if its metric
+can fail, so the generator adds three things to the brief of such a PR (it reads the PR body at the spec's `pr`; any
+other PR's brief is unchanged):
+
+- **Attack `A-proof-bar (Proof-Bar Discriminability)`**, in the attack list: read the PR's `Proof-command:`,
+  `Proof-pass:` and `Proof-fail:` fields, find the metric extractor behind them, and ask whether its value differs
+  between a passing and a failing run.
+- **A `## Completion Gate` checkbox** after the completion condition: the judge runs `Proof-command`, or its metric
+  extractor, against 1 synthetic passing fixture and 1 synthetic failing fixture and pastes both outputs. If both give the
+  same metric value the verdict MUST be NO-GO.
+- **A `Proof-bar problems` list**, when the machine finds one: a field missing or empty, `Proof-pass` equal to
+  `Proof-fail`, a `Proof-command` repo path that does not exist at the head, or a field and ask pair that
+  `proof-bar-lint.py` knows to be tautological (a field that reads the same whether or not the thing asked about holds).
+
+The PR writes the fields as lines in its body, once for all its proofs or indented under one owed line:
+
+```text
+Proof-command: <executable repo script or query, not prose>
+Proof-pass: <concrete predicate on its output that means the ask holds>
+Proof-fail: <concrete predicate on its output that means it does not>
+```
+
 ## Why each part is load-bearing
 
 | Part | What goes wrong without it |
@@ -441,10 +447,11 @@ gathering, per the rule below.>
 | Prior art line (required) | Chief, judge and consult sessions made 0 qmd calls in the 7 days to 2026-10-06, so a judge ruled on a question whose related tickets and prior fixes nobody had looked up. The chief retrieves once at dispatch; as pointers only, so blindness is kept. `brief-lint.sh` fails a missing, empty, placeholder or bare `none` line (`none found (<query>)` passes) and `headed-arm-worker.sh --judge` refuses the launch unless `--no-prior-art-check` is passed. |
 | `## Evidence` as a real, numbered section | A judge whose evidence is scattered through prose cannot cite it by number in its verdict's `## Evidence checked`, breaking the verdict template's contract. |
 | Tier line | The tier gate in `headed-arm-worker.sh` refuses to launch an Opus or Fable session without an exact-lowercase category tag and non-blank free text after it — every judge dispatch launches at one tier or the other (Opus by default), so this line is never optional. |
+| Proof-bar attack and Completion Gate | A judge that reads a deferred proof's metric on the PR's word cannot see that it reads the same on a passing and a failing run; running it on one fixture of each is the only check that shows the metric can fail. |
 | Completion condition | Without a stated shape for "done", a judge can return a verdict too vague to act on, or keep gathering evidence past the point the question needed — and a condition that only admits one answer produces a judge that cannot say no. |
 | RETASK block | The same asymmetry as a worker's: a narrowing needs no token, an EXPANSION does, and no revision from anyone widens what the judge may act with — which for a judge is nothing to begin with. |
 | Lifecycle rule | A judge that does not end its turn after writing its verdict holds a fleet slot the chief cannot reclaim without killing the window itself. |
-| "Checkpoint to disk as you go" | The standard `--autocompact 200000` pin is too small for a design-grade question (design spec §3.2); a judge holding its reasoning only in context loses it at compaction. |
+| "Checkpoint to disk as you go" | The standard `--autocompact 200000` pin is too small for a design-grade question (design spec §3.2); a judge holding its findings only in context loses it at compaction. |
 | Scratch lives outside the handover root | Judges extract whole repo trees; under a vault-resident handover root they are indexed by Obsidian despite `.gitignore` (843k files, 16 GB). `/tmp` is ruled out because it can be tmpfs. |
 | Per-child scratch subdirectory | Parallel evidence-gatherers sharing one directory overwrite or interleave each other's output. |
 | Ticket coverage block | Three of 14 cloud PRs closed tickets Done with asks undone because the brief scoped them out and no judge asked whether the PR did every ask of the ticket it closes. |

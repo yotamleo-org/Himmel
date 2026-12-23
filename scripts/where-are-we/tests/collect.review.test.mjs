@@ -14,6 +14,10 @@ import { DEFAULT_JOB_TIMEOUT_MS } from '../../hooks/stop-queue.mjs';
 
 const root = resolve(import.meta.dirname, '../../..');
 const ORIGIN_GIT = '#!/bin/sh\ncase "$*" in *"remote get-url"*) echo https://github.com/example/project.git; exit 0;; esac\n';
+const FLOCK = spawnSync('sh', ['-c', 'command -v flock']).status === 0 ? 'flock' : join(root, 'scripts/lib/flock-fallback/flock');
+const hostTimeout = ['timeout', 'gtimeout'].map((name) => spawnSync('sh', ['-c', `command -v ${name}`], { encoding: 'utf8' }).stdout.trim())
+  .find((path) => path && spawnSync(path, ['--version'], { stdio: 'ignore' }).status === 0);
+const withTimeout = (bin) => symlinkSync(hostTimeout ?? join(root, 'scripts/lib/shims/timeout'), join(bin, 'timeout'));
 const waitFor = async (fn) => {
   const deadline = Date.now() + 4000;
   while (!fn() && Date.now() < deadline) await new Promise((ok) => setTimeout(ok, 20));
@@ -27,12 +31,12 @@ test('real Stop hook cannot certify a partial collector exit as successful fresh
   cpSync(join(root, 'scripts/lib/is-main.mjs'), join(repo, 'scripts/lib/is-main.mjs'));
   for (const command of ['git', 'gh']) writeFileSync(join(bin, command), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
   const ledger = join(state, 'ledger.jsonl'), marker = join(state, '.refreshed-at');
-  writeFileSync(ledger, JSON.stringify({ ts: '2026-01-01T00:00:00Z', source: 'jira', kind: 'ticket', key: 'HIMMEL-1', status: 'in-progress' }) + '\n');
+  writeFileSync(ledger, JSON.stringify({ ts: '2026-01-01T00:00:00Z', source: 'jira', kind: 'ticket', key: 'ACME-1', status: 'in-progress' }) + '\n');
   const result = spawnSync('bash', [join(root, 'scripts/hooks/refresh-where-are-we-on-end.sh'), '__himmel_detached'], {
     env: { ...process.env, HIMMEL_REPO: repo, WHERE_ARE_WE_STATE_DIR: state, HIMMEL_WHERE_ARE_WE: '1',
       HIMMEL_WHERE_ARE_WE_COLLECT_CMD: '', PATH: `${bin}:/usr/bin:/bin` }, encoding: 'utf8', timeout: 5000,
   });
-  assert.equal(result.status, 1); // queued child reports collection failure after evidence
+  assert.equal(result.status, 1);
   await waitFor(() => readFileSync(ledger, 'utf8').includes('@collect:jira'));
   await new Promise((ok) => setTimeout(ok, 150));
   assert.equal(existsSync(marker), false, 'partial/error evidence must not advance the success marker');
@@ -46,7 +50,7 @@ test('real Stop hook cannot certify a partial collector exit as successful fresh
 
 test('outage diagnostics over 1700 identities are bounded, counted and retain last-good observations', () => {
   const dir = makeTmpDir('waw-error-review-'), ledger = join(dir, 'ledger.jsonl');
-  const prior = Array.from({ length: 1701 }, (_, i) => ({ ts: '2026-01-01T00:00:00Z', source: 'jira', kind: 'ticket', key: `HIMMEL-${i + 1}`, status: 'in-progress' }));
+  const prior = Array.from({ length: 1701 }, (_, i) => ({ ts: '2026-01-01T00:00:00Z', source: 'jira', kind: 'ticket', key: `ACME-${i + 1}`, status: 'in-progress' }));
   writeFileSync(ledger, prior.map(JSON.stringify).join('\n') + '\n');
   const error = Object.assign(new Error('Command failed: node -e SECRET_SCRIPT ' + 'huge stderr '.repeat(50000)), { status: 1, stderr: 'secret token=private' });
   main(['--ledger', ledger], { readers: { readJira: () => { throw error; }, readPRs: () => [], readWorktrees: () => '' } });
@@ -68,11 +72,11 @@ test('old oversized collection errors cannot make injected context unbounded', (
 });
 
 test('identity-specific Jira failure isolates one bad key and refreshes valid peers', () => {
-  const keys = Array.from({ length: 6 }, (_, i) => `HIMMEL-${i + 1}`), calls = [];
+  const keys = Array.from({ length: 6 }, (_, i) => `ACME-${i + 1}`), calls = [];
   const result = readJira(keys, { readPage: (r) => {
     calls.push(r);
     if (!r.jql) return { issues: [] };
-    const batch = r.jql.match(/HIMMEL-\d+/g);
+    const batch = r.jql.match(/ACME-\d+/g);
     if (batch.includes(keys[2])) throw Object.assign(new Error('identity query rejected'), { httpStatus: 400, identityFailure: true });
     return { issues: batch.map((key) => ({ key, fields: { status: { name: 'Done', statusCategory: { key: 'done' } } } })) };
   } });
@@ -83,16 +87,16 @@ test('identity-specific Jira failure isolates one bad key and refreshes valid pe
 
 test('network failures do not bisect key batches and the whole pass has a request/deadline bound', () => {
   let calls = 0;
-  readJira(['HIMMEL-1', 'HIMMEL-2'], { readPage: () => { calls++; throw Object.assign(new Error('network timeout'), { code: 'ETIMEDOUT' }); } });
+  readJira(['ACME-1', 'ACME-2'], { readPage: () => { calls++; throw Object.assign(new Error('network timeout'), { code: 'ETIMEDOUT' }); } });
   assert.equal(calls, 2);
   calls = 0;
-  readJira(Array.from({ length: 1701 }, (_, i) => `HIMMEL-${i + 1}`), { maxRequests: 6, readPage: () => {
+  readJira(Array.from({ length: 1701 }, (_, i) => `ACME-${i + 1}`), { maxRequests: 6, readPage: () => {
     calls++;
     return { issues: [], nextPageToken: calls % 5 ? String(calls) : undefined };
   } });
   assert.ok(calls <= 6, `${calls} requests exceeded total bound`);
   let clock = 0; calls = 0;
-  readJira(['HIMMEL-1'], { deadlineMs: 10, clock: () => clock, readPage: () => { calls++; clock += 6; return { issues: [], nextPageToken: String(calls) }; } });
+  readJira(['ACME-1'], { deadlineMs: 10, clock: () => clock, readPage: () => { calls++; clock += 6; return { issues: [], nextPageToken: String(calls) }; } });
   assert.ok(calls <= 2, `${calls} requests exceeded total deadline`);
 });
 
@@ -100,7 +104,7 @@ test('all collector writers refuse concurrent reads and recover automatically af
   const dir = makeTmpDir('waw-flight-review-'), ledger = join(dir, 'ledger.jsonl'), starts = join(dir, 'starts'), script = join(dir, 'run.mjs');
   writeFileSync(ledger, '');
   writeFileSync(ledger + '.collect.lock', String(process.pid) + '\n');
-  utimesSync(ledger + '.collect.lock', 1, 1); // stale bytes/age are not kernel ownership
+  utimesSync(ledger + '.collect.lock', 1, 1);
   writeFileSync(script, `import { main } from ${JSON.stringify(join(root, 'scripts/where-are-we/collect.mjs'))};
     import { appendFileSync } from 'node:fs';
     main(['--ledger', process.argv[2]], { strict:true, readers: { readPRs: () => { appendFileSync(process.argv[3], 'start\\n'); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,Number(process.argv[4])); return []; }, readJira:()=>[], readWorktrees:()=>'' } });`);
@@ -121,10 +125,9 @@ test('the CLI refuses while another process holds the collection flock', async (
   const dir = makeTmpDir('waw-flock-review-'), ledger = join(dir, 'ledger.jsonl');
   writeFileSync(ledger, '');
   const lock = join(realpathSync(dir), 'ledger.jsonl.collect.lock');
-  // The holder keeps descriptor 9 (and so the flock) until it is killed; it waits, because the probe below also takes the lock for an instant.
-  const holder = spawn('sh', ['-c', 'exec 9>"$0" && flock -w 5 9 && exec sleep 30', lock], { stdio: 'ignore' }), closed = once(holder, 'close');
+  const holder = spawn('sh', ['-c', 'exec 9>"$1" && "$0" -w 5 9 && exec sleep 30', FLOCK, lock], { stdio: 'ignore' }), closed = once(holder, 'close');
   try {
-    await waitFor(() => spawnSync('flock', ['-n', lock, 'true']).status === 1);
+    await waitFor(() => spawnSync(FLOCK, ['-n', lock, 'true']).status === 1);
     const held = runCLI(['--ledger', ledger]);
     assert.equal(held.status, 1);
     assert.match(held.stderr, /collector already running; freshness unchanged/);
@@ -136,7 +139,6 @@ const timeoutBin = spawnSync('sh', ['-c', 'command -v timeout'], { encoding: 'ut
 test('the CLI names a missing flock instead of collecting without the lock', { skip: timeoutBin ? false : 'timeout is not on PATH, so the CLI cannot start without flock either' }, () => {
   const dir = makeTmpDir('waw-noflock-review-'), ledger = join(dir, 'ledger.jsonl'), bin = join(dir, 'bin');
   writeFileSync(ledger, '');
-  // A PATH with only `timeout` on it: the CLI starts, and flock cannot.
   mkdirSync(bin); symlinkSync(timeoutBin, join(bin, 'timeout'));
   const saved = process.env.PATH;
   try {
@@ -152,18 +154,18 @@ test('real Jira client bridge only splits structured identity errors, not transp
   const dir = makeTmpDir('waw-bridge-review-'), bin = join(dir, 'bin'), repo = join(dir, 'repo');
   mkdirSync(bin); mkdirSync(join(repo, 'scripts/jira/dist'), { recursive: true });
   writeFileSync(join(bin, 'git'), `#!/bin/sh\nprintf '%s\\n' '${repo}/.git'\n`, { mode: 0o755 });
-  writeFileSync(join(repo, 'scripts/jira/dist/client.js'), `export const projectKey=()=> 'HIMMEL'; export async function request(method,path) {
+  writeFileSync(join(repo, 'scripts/jira/dist/client.js'), `export const projectKey=()=> 'ACME'; export async function request(method,path) {
     const jql = new URL('https://fixture.invalid' + path).searchParams.get('jql');
     if (!jql.startsWith('key in')) return {issues:[]};
-    const keys = jql.match(/HIMMEL-\\d+/g);
-    if (keys.includes('HIMMEL-2')) throw new Error('HTTP 400: The value HIMMEL-2 does not exist for the field key');
+    const keys = jql.match(/ACME-\\d+/g);
+    if (keys.includes('ACME-2')) throw new Error('HTTP 400: The value ACME-2 does not exist for the field key');
     return {issues: keys.map(key=>({key,fields:{status:{name:'Done',statusCategory:{key:'done'}}}}))};
   }`);
   const saved = process.env.PATH;
   try {
     process.env.PATH = `${bin}:${saved}`;
-    const result = readJira(['HIMMEL-1', 'HIMMEL-2', 'HIMMEL-3']);
-    assert.deepEqual(result.rows.map((r) => r.key), ['HIMMEL-1', 'HIMMEL-3']);
+    const result = readJira(['ACME-1', 'ACME-2', 'ACME-3']);
+    assert.deepEqual(result.rows.map((r) => r.key), ['ACME-1', 'ACME-3']);
     assert.equal(result.errors.length, 1);
     assert.match(result.errors[0], /HTTP 400/);
   } finally { process.env.PATH = saved; }
@@ -171,7 +173,7 @@ test('real Jira client bridge only splits structured identity errors, not transp
 
 test('production subprocesses obey the total deadline and a dead owner cannot leave an unbounded reader', async () => {
   const dir = makeTmpDir('waw-deadline-review-'), bin = join(dir, 'bin'), ledger = join(dir, 'ledger.jsonl'), script = join(dir, 'run.mjs'), started = join(dir, 'started');
-  mkdirSync(bin); writeFileSync(ledger, '');
+  mkdirSync(bin); withTimeout(bin); writeFileSync(ledger, '');
   writeFileSync(join(bin, 'gh'), `#!/bin/sh\ntouch '${started}'\nsleep 5\nexit 1\n`, { mode: 0o755 });
   writeFileSync(join(bin, 'git'), ORIGIN_GIT + 'exit 1\n', { mode: 0o755 });
   writeFileSync(script, `import { main } from ${JSON.stringify(join(root, 'scripts/where-are-we/collect.mjs'))};
@@ -183,10 +185,10 @@ test('production subprocesses obey the total deadline and a dead owner cannot le
   assert.ok(Date.now() - began < 1500);
   assert.ok(fold(readRecords(ledger)).sources.pr.error_count > 0);
   assert.match(fold(readRecords(ledger)).sources.pr.errors.join(' '), /deadline|timed out/);
-  // A new source-read sentinel belongs to this acquisition.
-  const mtime = statSync(started).mtimeMs;
+  const startedAt = () => existsSync(started) ? statSync(started).mtimeMs : 0;
+  const mtime = startedAt();
   const owner = spawn(process.execPath, [script, ledger, '600'], { env, stdio: 'ignore' }), closed = once(owner, 'close');
-  await waitFor(() => statSync(started).mtimeMs > mtime);
+  await waitFor(() => startedAt() > mtime);
   owner.kill('SIGKILL'); await closed;
   const quiet = `import {main} from ${JSON.stringify(join(root, 'scripts/where-are-we/collect.mjs'))}; main(['--ledger',process.argv[1]],{readers:{readJira:()=>[],readPRs:()=>[],readWorktrees:()=>''}});`;
   const second = spawnSync(process.execPath, ['--input-type=module', '-e', quiet, ledger], { encoding: 'utf8' });
@@ -205,7 +207,7 @@ for (const hook of ['refresh-where-are-we-on-end.sh', 'inject-where-are-we.sh'])
       cpSync(join(root, 'scripts/where-are-we'), join(repo, 'scripts/where-are-we'), { recursive: true });
       cpSync(join(root, 'scripts/lib/is-main.mjs'), join(repo, 'scripts/lib/is-main.mjs'));
       const ledger = join(state, 'ledger.jsonl'), marker = join(state, '.refreshed-at');
-      writeFileSync(ledger, JSON.stringify({ ts: '2026-01-01T00:00:00Z', source: 'jira', kind: 'ticket', key: 'HIMMEL-1', status: 'in-progress' }) + '\n');
+      writeFileSync(ledger, JSON.stringify({ ts: '2026-01-01T00:00:00Z', source: 'jira', kind: 'ticket', key: 'ACME-1', status: 'in-progress' }) + '\n');
       writeFileSync(marker, 'old'); utimesSync(marker, 1000, 1000);
       writeFileSync(script, `import {main} from ${JSON.stringify(join(root, 'scripts/where-are-we/collect.mjs'))};
         import {chmodSync,writeFileSync} from 'node:fs';
@@ -214,7 +216,7 @@ for (const hook of ['refresh-where-are-we-on-end.sh', 'inject-where-are-we.sh'])
           if(mode==='failure') throw new Error('source unavailable');
           if(mode==='partial') return {rows:[],errors:['partial source']};
           if(mode==='write-interrupted') chmodSync(ledger, 0o400);
-          return [{key: mode==='drop'?'':'HIMMEL-1',status:'Done',statusCategory:'Done'}];
+          return [{key: mode==='drop'?'':'ACME-1',status:'Done',statusCategory:'Done'}];
         }}}); } catch { process.exitCode=1; } finally {writeFileSync(${JSON.stringify(done)}, 'done');}`);
       const result = spawnSync('bash', [join(root, 'scripts/hooks', hook), ...(hook.startsWith('refresh') ? ['__himmel_detached'] : [])], {
         env: { ...process.env, HIMMEL_REPO: repo, HIMMEL_WHERE_ARE_WE: '1', WHERE_ARE_WE_STATE_DIR: state, WHERE_ARE_WE_BRANCH_OVERRIDE: 'main',
@@ -225,7 +227,7 @@ for (const hook of ['refresh-where-are-we-on-end.sh', 'inject-where-are-we.sh'])
       if (mode === 'success') assert.ok(statSync(marker).mtimeMs > 1000000);
       else {
         assert.equal(statSync(marker).mtimeMs, 1000000);
-        assert.equal(fold(readRecords(ledger)).items['HIMMEL-1'].status, 'in-progress');
+        assert.equal(fold(readRecords(ledger)).items['ACME-1'].status, 'in-progress');
       }
     });
   }
@@ -277,9 +279,9 @@ test('normal collector outer deadline stays below the actual Stop queue timeout'
 
 for (const deadlineMs of [2400, 1200.5]) test(`earlier successful rows survive a hung later source before outer ${deadlineMs}ms`, () => {
   const dir = makeTmpDir('waw-persist-headroom-'), bin = join(dir, 'bin'), ledger = join(dir, 'ledger.jsonl'), marker = join(dir, '.refreshed-at');
-  mkdirSync(bin);
+  mkdirSync(bin); withTimeout(bin);
   writeFileSync(ledger, [
-    { ts: '2026-01-01T00:00:00Z', source: 'jira', kind: 'ticket', key: 'HIMMEL-1', status: 'in-progress' },
+    { ts: '2026-01-01T00:00:00Z', source: 'jira', kind: 'ticket', key: 'ACME-1', status: 'in-progress' },
     { ts: '2026-01-01T00:00:00Z', source: 'pr', kind: 'pr', key: '#7', status: 'open', awaiting_operator: ['merge'] },
   ].map(JSON.stringify).join('\n') + '\n');
   writeFileSync(marker, 'last good'); utimesSync(marker, 1000, 1000);
@@ -293,7 +295,7 @@ for (const deadlineMs of [2400, 1200.5]) test(`earlier successful rows survive a
   } finally { process.env.PATH = saved; }
   const state = fold(readRecords(ledger));
   assert.equal(state.items['#7'].status, 'merged', 'outer watchdog discarded an earlier successful source');
-  assert.equal(state.items['HIMMEL-1'].status, 'in-progress');
+  assert.equal(state.items['ACME-1'].status, 'in-progress');
   assert.equal(state.awaiting_operator.length, 0);
   assert.match(state.sources.git.errors.join(' '), /deadline|timed out/);
   assert.doesNotMatch(state.sources.git.errors.join(' '), /pending or interrupted/);

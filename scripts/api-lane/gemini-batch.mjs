@@ -28,7 +28,7 @@ import { dirname, resolve } from 'node:path';
 import { creditState } from '../lib/api-credit-state.mjs';
 import { admitPrivate, DEFAULT_BASE_URL, stationEgressEnv } from '../lib/google-private-egress.mjs';
 import {
-  Refusal, checkEgress, checkModel, finish, keyRejected, launchContext, microText, oneLine, out, parseBudget,
+  Refusal, preReservationPathScan, checkModel, finish, keyRejected, launchContext, microText, oneLine, out, parseBudget,
   readInputFile, refuse, reserve, textOf, unknownNote, usageOf, warnLedger, warnSettle,
 } from './gemini-api.mjs';
 
@@ -97,10 +97,10 @@ async function main() {
   const egress = { corpora: o.corpora, purpose: o.purpose, provider: 'google-gemini-batch', env };
   const guard = { ...egress, stationEnv: stationEgressEnv(env, stationBase, refuse) };
   const { real: realFile, text: reqText } = readInputFile(o.file, '--requests-file', (real) => {
-    checkEgress({ ...guard, texts: [], files: [o.file, real] });
+    preReservationPathScan({ ...guard, texts: [], files: [o.file, real] });
   });
   const items = parseRequests(reqText);
-  checkEgress({ ...guard, texts: items.flatMap((it) => [it.key, it.prompt]), files: [o.file, realFile] });
+  preReservationPathScan({ ...guard, texts: items.flatMap((it) => [it.key, it.prompt]), files: [o.file, realFile] });
   const bytes = items.reduce((total, item) => total + Buffer.byteLength(item.prompt), 0);
   const jobId = `gemini-batch-${Date.now()}-${process.pid}`;
   admitPrivate({ ...egress, account: letter, bytes, items: items.length, jobId, baseUrl: stationBase,

@@ -7,7 +7,7 @@ description: "Use when writing or reviewing tests."
 > commit `1370643e394f956dfae2e42f43ee030b0072434b`, path
 > `.agents/skills/test-audit/SKILL.md`. License: MIT, (c) 2026 OpenClaw Foundation;
 > full text in
-> [`docs/third-party-licenses.md`](../../../docs/third-party-licenses.md#vendored-skill-test-audit-mit-openclaw-foundation).
+> [`scripts/docs/licence-records.md`](../../../scripts/docs/licence-records.md#vendored-skill-test-audit-mit-openclaw-foundation).
 > Deviations and re-sync notes: [`VENDORED.md`](VENDORED.md).
 > [`CAMPAIGN.md`](CAMPAIGN.md) is upstream's own campaign, kept as worked examples.
 

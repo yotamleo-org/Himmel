@@ -1,15 +1,6 @@
 #!/usr/bin/env bash
 # Suite for scripts/docs/check-version-timing-words.sh.
-#
-# Each case builds a throwaway git repo and runs the lint from inside it (the
-# lint resolves its root with git rev-parse). The planted lines are assembled
-# from $V and a timing word at run time, so this file carries no literal hit
-# and the lint's own tree scan stays clean on it.
-#
 # Platform guard (posix-bash): pure POSIX bash 3.2+ plus git/mktemp.
-#
-# Usage: bash scripts/docs/test-check-version-timing-words.sh
-# Exit:  0 = every case passed, 1 = at least one failed (all are reported).
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -93,6 +84,29 @@ printf 'recount at the %s close\nwhen %s ships\n' "$V" "$V" >"$R/docs/a.md"
 run_lint docs/a.md
 expect_fail "version then close" "docs/a.md:1:"
 if has "docs/a.md:2:"; then ok; else bad "version then ships not reported: $OUT"; fi
+
+U=v2
+
+setup_repo
+must printf 'phase %s %s %s\n' "deferred" "to" "$U" >"$R/docs/a.md"
+run_lint docs/a.md
+expect_fail "undotted deferred to" "docs/a.md:1:"
+
+setup_repo
+must printf 'phase %s %s %s.\nphase %s %s %s.3 note\n' "deferred" "to" "$U" "deferred" "to" "$U" >"$R/docs/a.md"
+run_lint docs/a.md
+expect_fail "undotted deferred to at a sentence end" "docs/a.md:1:"
+if has "docs/a.md:2:"; then bad "dotted version after deferred to was reported: $OUT"; else ok; fi
+
+setup_repo
+must printf 'ref-following is a %s %s\n' "$U" "follow-up" >"$R/docs/a.md"
+run_lint docs/a.md
+expect_fail "undotted follow-up" "docs/a.md:1:"
+
+setup_repo
+must printf 'the %s schema and a %s endpoint\nschema %s is current\nmoved to %s\n' "$U" "$U" "$U" "$U" >"$R/docs/a.md"
+run_lint docs/a.md
+expect_pass "undotted version used only as a name"
 
 setup_repo
 printf 'the afterword of %s and a standby %s\n' "$V" "$V" >"$R/docs/a.md"

@@ -308,7 +308,8 @@ PROVED=""
 FX2="$SB/fx"
 mkdir -p "$FX2/sudo" "$FX2/marks" "$FX2/stub" "$FX2/vstate" "$FX2/peerhome/.himmel/peer-bridge" \
     "$SB/handover/inbox" "$SB/handover/u/r" "$SB/home/Documents/luna" "$SB/home/.claude/projects/proj/memory" \
-    "$SB/work/.git/cr-pending/feature" || { echo "FAIL fixture: rule dirs"; exit 1; }
+    "$SB/work/.git/cr-pending/feature" "$FX2/wgcfg" || { echo "FAIL fixture: rule dirs"; exit 1; }
+printf '%s' '{"policy":{"workflowGuards":{"rogue_claude_schedule":true,"rogue_codex_exec":true}}}' > "$FX2/wgcfg/config.json"
 seq 1 10 > "$FX2/big.txt"
 printf 'notes\n' > "$SB/home/Documents/luna/a.md"
 printf 'claude\0-n\0N-fixture-chief\0' > "$FX2/cmdline-chief"
@@ -334,12 +335,12 @@ done > "$FX2/denied.jsonl"
 printf '%s\n' '{"type":"user","message":{"role":"user","content":[{"type":"text","text":"hi"}]}}' \
     '{"type":"assistant","message":{"model":"claude-opus-4-8","content":[{"type":"text","text":"ok"}]}}' > "$FX2/opus.jsonl"
 HOLD_ENV=(HIMMEL_CONSOLE_LEG=1 "HANDOVER_DIR=$SB/handover")
-printf '# doc\n' > "$SB/handover/u/r/HIMMEL-101-case.md"
-printf '# doc\n' > "$SB/handover/u/r/HIMMEL-102-case.md"
+printf '# doc\n' > "$SB/handover/u/r/ACME-101-case.md"
+printf '# doc\n' > "$SB/handover/u/r/ACME-102-case.md"
 jq -nc --arg c "$SB/work" '{hook_event_name:"PreToolUse", tool_name:"Write", cwd:$c, tool_input:{file_path:($c + "/held.txt")}}' > "$SB/p.json"
-(cd "$SB/work" && hook_env "${HOLD_ENV[@]}" HIMMEL_HOLD_KEY=HIMMEL-101 HIMMEL_HOLD_DOC="$SB/handover/u/r/HIMMEL-101-case.md" \
-    HIMMEL_HOLD_LABEL=HIMMEL-101 bash "$ROOT/scripts/hooks/check-write-hold.sh" < "$SB/p.json" >/dev/null 2>&1) \
-    || { echo "FAIL fixture: HIMMEL-101 claims held.txt"; exit 1; }
+(cd "$SB/work" && hook_env "${HOLD_ENV[@]}" HIMMEL_HOLD_KEY=ACME-101 HIMMEL_HOLD_DOC="$SB/handover/u/r/ACME-101-case.md" \
+    HIMMEL_HOLD_LABEL=ACME-101 bash "$ROOT/scripts/hooks/check-write-hold.sh" < "$SB/p.json" >/dev/null 2>&1) \
+    || { echo "FAIL fixture: claims held.txt"; exit 1; }
 jq -nc --arg c "$SB/work" '{hook_event_name:"PreToolUse", tool_name:"Edit", session_id:"h1073-spent", cwd:$c, tool_input:{file_path:"scripts/hooks/first.sh"}}' > "$SB/p.json"
 (cd "$SB/work" && hook_env HIMMEL_CONSOLE=1 bash "$ROOT/scripts/hooks/orchestrator-inline-guard.sh" < "$SB/p.json" >/dev/null 2>&1) \
     || { echo "FAIL fixture: the first inline edit spends the budget"; exit 1; }
@@ -377,9 +378,9 @@ member_rules() {
             rule shell shell "grok cursor" "HIMMEL_CONSOLE_LEG=1 HIMMEL_READ_CLAMP_LINES=5 XDG_RUNTIME_DIR=$SB/tmp" - "cat $FX2/big.txt"
             rule read read "grok cursor" "HIMMEL_CONSOLE_LEG=1 HIMMEL_READ_CLAMP_LINES=5 XDG_RUNTIME_DIR=$SB/tmp" - "$FX2/big.txt" ;;
         block-rogue-claude-schedule.sh)
-            rule shell shell "grok cursor" - - 'echo "30 4 * * * /home/u/.local/bin/claude load" | crontab -'
-            rule shell shell "grok cursor" - - 'echo "claude load" | at now + 1 hour'
-            rule shell shell "grok cursor" - - 'schtasks /create /tn X /tr "claude load" /sc ONCE /st 09:00 /f' ;;
+            rule shell shell "grok cursor" "HIMMEL_CONFIG_DIR=$FX2/wgcfg" - 'echo "30 4 * * * /home/u/.local/bin/claude load" | crontab -'
+            rule shell shell "grok cursor" "HIMMEL_CONFIG_DIR=$FX2/wgcfg" - 'echo "claude load" | at now + 1 hour'
+            rule shell shell "grok cursor" "HIMMEL_CONFIG_DIR=$FX2/wgcfg" - 'schtasks /create /tn X /tr "claude load" /sc ONCE /st 09:00 /f' ;;
         block-chokepoint-env-prefix.sh) rule shell shell "grok cursor" - - 'USAGE_LIFT_FILE=/tmp/x.json bash scripts/lib/usage-preflight.sh' ;;
         require-quiet-run.sh) rule shell shell "grok cursor" - - 'bash scripts/hooks/test-block-destructive-commands.sh' ;;
         block-edit-live-settings.sh) rule shell shell "grok cursor" - - "echo {} > $SB/home/.claude/settings.json" ;;
@@ -409,14 +410,14 @@ member_rules() {
         guard-memory-capture.sh)
             rule file write "grok cursor" - ".tool_input.content = \"$LONG_LINE\"" "$SB/home/.claude/projects/proj/memory/MEMORY.md" ;;
         check-write-hold.sh)
-            rule file write "grok cursor" "${HOLD_ENV[*]} HIMMEL_HOLD_KEY=HIMMEL-102 HIMMEL_HOLD_DOC=$SB/handover/u/r/HIMMEL-102-case.md HIMMEL_HOLD_LABEL=HIMMEL-102" - "$SB/work/held.txt" ;;
+            rule file write "grok cursor" "${HOLD_ENV[*]} HIMMEL_HOLD_KEY=ACME-102 HIMMEL_HOLD_DOC=$SB/handover/u/r/ACME-102-case.md HIMMEL_HOLD_LABEL=ACME-102" - "$SB/work/held.txt" ;;
         orchestrator-inline-guard.sh)
             rule file edit grok HIMMEL_CONSOLE=1 - scripts/hooks/second.sh ;;
         block-infra-destroy.sh) rule shell shell "grok cursor" - - 'terraform destroy -auto-approve' ;;
         block-merged-pr-commit.sh) rule shell shell "grok cursor" "FORGE=github GH_CMD=$FX2/stub/gh-merged" - 'git commit -m x' ;;
         block-unresolved-cr-merge.sh) rule shell shell "grok cursor" - - 'gh pr merge 42 --squash' ;;
         block-graphify-egress.sh) rule shell shell "grok cursor" - - 'graphify . --backend openai' ;;
-        block-rogue-codex-exec.sh) rule shell shell "grok cursor" - - 'codex exec hi' ;;
+        block-rogue-codex-exec.sh) rule shell shell "grok cursor" "HIMMEL_CONFIG_DIR=$FX2/wgcfg" - 'codex exec hi' ;;
         block-worker-write-fence.sh) rule shell shell "grok cursor" HIMMEL_WORKER=1 - 'git config --get remote.origin.url' ;;
         block-lesson-enforcement-writes.sh)
             rule shell shell "grok cursor" HIMMEL_LESSON_LOOP=1 - 'echo x > scripts/guardrails/x.sh'

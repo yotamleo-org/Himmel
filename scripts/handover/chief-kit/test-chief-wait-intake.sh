@@ -93,4 +93,19 @@ reset; tick ok ''; sed -i 's/ denials=none/ review=2026-11-06:2h:80:0:0:-:CAPPED
 if run_waiter "$WORK/f1.out" 30; then fail "a CAPPED-only review woke: $(head -n 1 "$WORK/f1.out")"; else pass 'a review that only carries CAPPED wakes nothing'; fi
 if grep -n 'create-cap-hit\|CAPPED' "$WAIT" >/dev/null 2>&1; then fail 'chief-wait.sh still names CAPPED or create-cap-hit'; else pass 'chief-wait.sh no longer names CAPPED or create-cap-hit'; fi
 
+reset; tick ok ''
+printf '#!/usr/bin/env bash\nsleep 20 &\necho $! > "$STUB/slow.pid"\nsetsid sleep 20 </dev/null >/dev/null 2>&1 &\necho $! > "$STUB/slow.det"\nsleep 0.5\ntouch "$STUB/slow.in"\nwait\ncat "$STUB/state.json"\n' > "$STUB/rmstate.sh"
+bash "$WAIT" "$inbox" --doc "$chief" > "$WORK/t1.out" 2>/dev/null &
+tp=$!; n=0
+while [ ! -e "$STUB/slow.in" ] && [ "$n" -lt 100 ]; do sleep 0.1; n=$((n+1)); done
+if [ -e "$STUB/slow.in" ] && kill -0 "$tp" 2>/dev/null; then pass 'the waiter is inside the slow foreground read when TERM lands'; else fail 'the slow foreground read never started, so TERM landed on nothing'; fi
+kill "$tp" 2>/dev/null; n=0
+while kill -0 "$tp" 2>/dev/null && [ "$n" -lt 30 ]; do sleep 0.1; n=$((n+1)); done
+if kill -0 "$tp" 2>/dev/null; then fail 'a waiter inside a slow foreground read outlived TERM by 3 s'; kill -KILL "$tp" 2>/dev/null; else pass 'TERM ends a waiter that sits inside a slow foreground read within 3 s'; fi
+wait "$tp" 2>/dev/null; trc=$?
+if [ "$trc" -eq 143 ]; then pass 'the TERM exit status is 143'; else fail "the TERM exit status was $trc, not 143"; fi
+case "$(ps -o stat= -p "$(cat "$STUB/slow.pid")")" in ''|Z*) slow_gone=1 ;; *) slow_gone=0 ;; esac
+if [ "$slow_gone" -eq 0 ]; then fail 'a process of the stopped foreground read is still running'; kill "$(cat "$STUB/slow.pid")" 2>/dev/null; else pass 'TERM ends the whole foreground read, not only the waiter'; fi
+if kill -0 "$(cat "$STUB/slow.det")" 2>/dev/null; then pass 'a launch detached into its own session outlives the stopped waiter'; kill "$(cat "$STUB/slow.det")" 2>/dev/null; else fail 'TERM killed a launch detached into its own session'; fi
+
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

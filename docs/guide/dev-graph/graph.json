@@ -150,7 +150,6 @@
         "changes": [
           {
             "text": "Required for a core ticket before it is built.",
-            "ticket": "HIMMEL-8353",
             "state": "in progress"
           }
         ],
@@ -161,7 +160,7 @@
       "id": "p.write",
       "source": {
         "file": "marketplace/plugins/himmel-ops/scripts/ticket-standard-check.sh",
-        "line": 82,
+        "line": 62,
         "text": "echo \"REFUSED $type draft: missing or empty: $missing\""
       },
       "lane": "console",
@@ -192,7 +191,7 @@
       "id": "s.cost",
       "source": {
         "file": "scripts/lanes/worker-pr-open.sh",
-        "line": 146,
+        "line": 155,
         "text": "if ! raw=$(\"$HERE/worker-burn.sh\" --profile \"$profile\""
       },
       "lane": "console",
@@ -251,7 +250,6 @@
         "changes": [
           {
             "text": "For a core ticket, the plan is signed with the spec before any build brief.",
-            "ticket": "HIMMEL-8353",
             "state": "in progress"
           }
         ],
@@ -293,7 +291,7 @@
       "id": "p.design",
       "source": {
         "file": "scripts/lanes/plugin-profiles.json",
-        "line": 302,
+        "line": 336,
         "text": "\"design\": {"
       },
       "lane": "leg",
@@ -407,7 +405,6 @@
         "changes": [
           {
             "text": "Housekeeping arrives as one digest every 15 minutes, and the wait stays armed.",
-            "ticket": "HIMMEL-8197",
             "state": "in progress"
           }
         ],
@@ -474,12 +471,10 @@
         "changes": [
           {
             "text": "Tickets that share files go to one worker as a stacked series instead of being held back.",
-            "ticket": "HIMMEL-8349",
             "state": "in progress"
           },
           {
             "text": "A blocker outside this version is pulled into it.",
-            "ticket": "HIMMEL-8350",
             "state": "done"
           }
         ],
@@ -516,7 +511,6 @@
         "changes": [
           {
             "text": "A core ticket gets a build brief only after its spec is signed. Design work and urgent fixes pass.",
-            "ticket": "HIMMEL-8353",
             "state": "in progress"
           }
         ],
@@ -561,7 +555,7 @@
       "summary": "Operator decisions, bank lift, trust-path policy. The chief never asks a blocking question.",
       "sources": [
         {
-          "file": "docs/handover/running-a-chief.md",
+          "file": "docs/handover/chief-sections/rulings.md",
           "anchor": "A worker that hits something it cannot decide reports to the chief"
         }
       ],
@@ -649,11 +643,11 @@
       "lane": "leg",
       "phase": "build",
       "label": "RED first",
-      "summary": "One failing assertion before the implementation",
+      "summary": "A failing run first, for a bug fix, a guard row or a scan",
       "sources": [
         {
           "file": "docs/handover/worker-preface.md",
-          "anchor": "RED first — one assertion that fails *before* the implementation"
+          "anchor": "Failing-first, pasted, only for a bug fix, a guard row or a scan."
         }
       ],
       "pos": {
@@ -669,8 +663,8 @@
         "name": "Write a failing test",
         "who": "worker",
         "place": "on the line",
-        "plain": "One test that fails before the change exists, so the fix is proven, not assumed.",
-        "detail": "RED first: a test that fails before the change.",
+        "plain": "For a bug fix, a new guard rule or a scan, a test that fails before the change exists, so the fix is proven, not assumed.",
+        "detail": "Failing-first: a test that fails before the change, for a bug fix, a guard row or a scan.",
         "stage": "build"
       }
     },
@@ -806,12 +800,10 @@
         "changes": [
           {
             "text": "The critics may be given context beyond the diff, and must cite it.",
-            "ticket": "HIMMEL-8428",
             "state": "done"
           },
           {
             "text": "Nothing hands them the callers of the changed code or the ticket's intent yet.",
-            "ticket": "HIMMEL-8430",
             "state": "not started"
           }
         ],
@@ -848,7 +840,6 @@
         "changes": [
           {
             "text": "Rounds 2 and 3 review only what changed since the round before. A finding that was already there may be put off if Important; a Critical one always blocks.",
-            "ticket": "HIMMEL-8429",
             "state": "in progress"
           }
         ],
@@ -1037,7 +1028,6 @@
         "changes": [
           {
             "text": "The heavy CI jobs start only once CodeRabbit is clean on the commit, and fall back to running when CodeRabbit is absent. Built, not yet turned on.",
-            "ticket": "HIMMEL-6575",
             "state": "not started"
           }
         ],
@@ -1135,7 +1125,6 @@
         "changes": [
           {
             "text": "When the check passes and a signed judge GO, or a plain GO case, is on the same commit, a script runs it with no chief turn.",
-            "ticket": "HIMMEL-8349",
             "state": "in progress"
           }
         ],
@@ -1232,7 +1221,6 @@
         "changes": [
           {
             "text": "The judge's GO becomes the approval by script, with no chief turn.",
-            "ticket": "HIMMEL-8349",
             "state": "in progress"
           }
         ],
@@ -1270,12 +1258,10 @@
         "changes": [
           {
             "text": "A script writes the GO when every check passes; the chief only sees MERGED.",
-            "ticket": "HIMMEL-8349",
             "state": "in progress"
           },
           {
             "text": "The chief sees the scripted GO in its own record and digest.",
-            "ticket": "HIMMEL-8478",
             "state": "done"
           }
         ],
@@ -1312,7 +1298,6 @@
         "changes": [
           {
             "text": "Stacked pull requests merge in order; the next one then moves onto main.",
-            "ticket": "HIMMEL-8349",
             "state": "in progress"
           }
         ],
@@ -1540,22 +1525,18 @@
         "changes": [
           {
             "text": "The chief hands over after 80 to 120 turns instead of at 45 % context.",
-            "ticket": "HIMMEL-8202",
             "state": "in progress"
           },
           {
             "text": "Each worker accepts the new chief in one turn.",
-            "ticket": "HIMMEL-7720",
             "state": "in progress"
           },
           {
             "text": "An open PR with no live worker blocks the handover.",
-            "ticket": "HIMMEL-8501",
             "state": "done"
           },
           {
             "text": "The new chief also receives the newest ten files of Start, Plan and design work changed in the last two days (saved grill notes, specs and plans), as short pointers only, each with a one-line status, and a count of the rest.",
-            "ticket": "HIMMEL-8549",
             "state": "in progress"
           }
         ],
@@ -1593,7 +1574,7 @@
       "sources": [
         {
           "file": "scripts/handover/chief-kit/headed-arm-worker.sh",
-          "anchor": "Any other verdict (PROCEED, BANK-STALE, BANK-UNKNOWN) falls through."
+          "anchor": "if [ \"$preflight_token\" = SKIPPED-BANK ]; then"
         }
       ],
       "path": {
@@ -2002,7 +1983,7 @@
       "condition": "the PR's fault; every push needs its own review round",
       "sources": [
         {
-          "file": "docs/handover/running-a-chief.md",
+          "file": "docs/handover/chief-sections/merges-and-fork-prs.md",
           "anchor": "The automated review ledger is keyed by head sha, so **every push needs its own review"
         }
       ],
@@ -2760,7 +2741,7 @@
       "id": "m.s.minerva.again",
       "source": {
         "file": "marketplace/plugins/himmel-ops/skills/minerva/SKILL.md",
-        "line": 291,
+        "line": 303,
         "text": "fix → re-critic until it returns clean, **cap 5 rounds per spec**"
       },
       "from": "s.minerva",
@@ -2794,7 +2775,7 @@
       "id": "m.p.write.park",
       "source": {
         "file": "marketplace/plugins/himmel-ops/scripts/ticket-standard-check.sh",
-        "line": 100,
+        "line": 79,
         "text": "echo \"parked in intake queue: $dest\""
       },
       "from": "p.write",
@@ -2858,7 +2839,7 @@
       "id": "m.p.plan.again",
       "source": {
         "file": "marketplace/plugins/himmel-ops/skills/minerva/SKILL.md",
-        "line": 604,
+        "line": 670,
         "text": "fix → re-critic until clean, **cap 5 rounds**"
       },
       "from": "p.plan",
@@ -2990,7 +2971,7 @@
       "id": "m.c.start.c.wait",
       "source": {
         "file": "scripts/handover/chief-kit/chief-wait.sh",
-        "line": 2,
+        "line": 3,
         "text": "The chief's one event waiter."
       },
       "from": "c.start",
@@ -3009,7 +2990,7 @@
       "id": "m.o.ruling.c.wait",
       "source": {
         "file": "scripts/handover/chief-kit/chief-wait.sh",
-        "line": 24,
+        "line": 25,
         "text": "WAKE telegram"
       },
       "from": "o.ruling",
@@ -3571,7 +3552,9 @@
         "20": "e.verify.fail",
         "21": "e.verify.fail",
         "22": "e.verify.fail",
-        "23": "e.verify.fail"
+        "23": "e.verify.fail",
+        "24": "e.verify.fail",
+        "25": "e.verify.fail"
       },
       "unmapped": {
         "14": "warn only: a Bug-ticket PR with no bug-origin line, never a FAIL, so no workflow decision",
@@ -3605,6 +3588,7 @@
         "orphan-pr": "an open PR with no live worker record or queue: hold: the chief relaunches or names it, operational triage",
         "unwatched": "a live worker missing from the fleet manifest: watch housekeeping, not a workflow decision",
         "doctor": "a new doctor WARN/FAIL check id: the chief fixes, tickets or rules on it, operational triage",
+        "untracked": "a live worker session or open PR no fleet doc lists, or a live worker whose PR merged: the chief adopts, relaunches or closes it, operational triage",
         "pool-stale": "a pool disposition whose blocker shipped: the chief re-rules the parked ticket, operational triage",
         "resume-stale": "a free RESUME row parked past its resume wait: the chief relaunches the parked ticket or names who owns it, operational triage",
         "focus": "FOCUS page refresh failure or stale dirty state: operational",
@@ -3616,8 +3600,10 @@
         "silent-go": "a GO'd PR whose worker went silent: the waiter merged it through merge-on-green.sh --go, or held it and paged, operational triage",
         "unclosed": "a worker window left open on two ticks with no disposition bullet: the chief closes it, parks it with a named wake or gives it up with a reason, operational triage",
         "owed-undelivered": "an operator-owed item with no Telegram delivery receipt after 5 minutes: the chief sends it with the receipt command or tells the operator another way, operational triage",
+        "waiting-ask-drift": "the operator's open owed rows and the chief doc's delivered asks disagree: the chief sends the missing ask or closes the stale row, operational triage",
         "rm-lease-stale": "the release-manager lease holder is gone (no live pid, run doc missing or untouched for 30 minutes): the chief runs the printed takeover command, operational triage",
         "rm-intake": "INTAKE stood above 0 for over 6 hours while the fleet is underfilled: the chief files each INTAKE key and runs the printed rm-run, operational triage",
+        "idle-slots": "an underfilled wake listed startable work and no launch, drafter run or pool-disposition followed: the chief launches, drafts or dispositions the listed keys, operational triage",
         "size": "a SIZE-ESCALATE row for a refused or bulk brief: the chief splits it, signs a size override or escalates to the operator, operational triage",
         "pr-watch": "a watched outside PR whose head, comments, reviews or state moved: the chief reads it and relaunches the closed worker or acts, operational triage",
         "owed-actions": "chief notification rows of the owed ledger (a step past its due date, a step whose due date is missing or invalid, a readiness 24-hour reminder): after receipt the chief acknowledges them with owe.sh close (stream mode: chief-wait.sh --ack with --receipt), and proof and source step debt stays open for the chief, operational triage",
@@ -3625,6 +3611,8 @@
         "ready-mismatch": "a READY whose judge or trust-path claim the diff contradicts went ALERT: the chief reads the tick.sh --ready-mismatch rows and re-rules the PR, operational triage",
         "t3-relay": "a T3 thread binding event (an ask thread with a linked PR, a bind given up or refused, a relay owner takeover, a failed thread list) or a READY or resolve bullet on a T3 ask row that nothing acts on: the chief reads it and answers the thread, operational triage",
         "t3-waiting": "an idle T3 work thread that names a ticket and sits outside the fleet manifests, or the third failed read of that list in a row: the chief reads the thread and its siblings, answers it or retires its run, operational triage",
+        "t3-failed": "a T3 thread run failed once inside a quiet failure window: the chief reads the named thread and resumes it, waits for the printed reset or reports the outage, operational triage",
+        "t3-failed-batch": "two or more T3 thread runs failed inside one failure window and arrive as one wake with a repeat-suppression count: the chief reads the named threads once and acts on the outage as a whole, operational triage",
         "t3-ctx": "an active fleet thread crossed its context limit or the bounded read failed: the chief checks the named thread or investigates the failed read, operational triage",
         "chief-duty": "the chief-duty sweep lists an owed chief action the chief has not been shown: the chief runs the line's printed next command, operational triage",
         "held-priority": "a High, operator-directed or old versioned ticket the dispatcher holds: the chief applies the printed fix line or closes it, operational triage"

@@ -22,9 +22,13 @@ line endings). It is **idempotent** and **non-destructive**:
 1. Registers the `himmel` marketplace (`<repo>/marketplace`) if not already
    registered.
 2. Enables the himmel plugin set if not already `installed, enabled`. Default
-   set (all `@himmel`): `himmel-ops handover obsidian-triage`.
+   set (all `@himmel`): `himmel-ops handover obsidian-triage lean-skills`.
    `himmel-ops` is the one that delivers the minerva / stuck-playbook / vm /
-   himmel-doctor / himmel-update skills + the himmel-ops hooks to Codex.
+   himmel-doctor / himmel-update skills + the himmel-ops hooks to Codex;
+   `lean-skills` delivers the planning skills Minerva calls. On a station installed
+   before `lean-skills` joined the set, run `bash scripts/codex/install-himmel-codex.sh`
+   once after the merge: until then `startup-health.sh` warns `plugin-unregistered`
+   and exits 1.
 
 3. **qmd goes through the shared daemon.** Removes upstream's `qmd@qmd` plugin
    and `qmd` marketplace (its stdio `qmd mcp` starts a private runtime per Codex
@@ -91,6 +95,42 @@ plugin update. Exits 1 if any hooks.json was skipped. Env overrides: `CLAUDE_CON
 bash scripts/codex/bump-codex-sessionend-timeout.sh              # patch in place
 bash scripts/codex/bump-codex-sessionend-timeout.sh --dry-run    # report, change nothing
 ```
+
+## Sandbox, approval and hooks floor (`install-codex-floor.sh`)
+
+Codex reads `/etc/codex/requirements.toml` itself and clamps whatever a flag, a
+`-c` override, a profile or `config.toml` asks for, so the shape of the command
+line (a variable, `eval`, `npx`, an absolute path) does not matter.
+[`codex-requirements.toml`](codex-requirements.toml) is himmel's floor: no
+`danger-full-access`, no `approval_policy = "never"`, hooks stay on.
+
+It is opt-in and needs root once.
+
+> **Before you install:** the file covers every Codex run on the host, including
+> your interactive sessions and apps that drive Codex. A "full access" or "never
+> ask" choice (T3 Code's full-access Codex threads too) falls back to the narrower
+> value with a warning, and `codex exec` moves from `never` to `on-request`, where
+> a request to approve is rejected and returned to the model. Test your own lanes
+> and T3 threads against it first.
+
+If `/etc/codex/requirements.toml` already exists, merge it by hand: this command
+replaces it. From the repo root:
+
+```sh
+sudo install -d -m 0755 /etc/codex && sudo install -m 0644 scripts/codex/codex-requirements.toml /etc/codex/requirements.toml
+bash scripts/codex/install-codex-floor.sh --verify   # content matches; enforcement is not probed
+```
+
+Restart a running Codex app-server daemon after installing.
+
+What it does not do:
+
+- restrict your own `~/.codex/rules` `allow` entries or automatic approval
+  review (`--approve-for-me`), which can still approve a run outside the sandbox;
+- require any particular hook: a hook removed from config, or never trusted, does
+  not run;
+- stop a process that already has an unsandboxed shell from hiding `/etc/codex`
+  in its own mount namespace.
 
 ## Dispatching codex impl workers (lane chokepoint)
 
@@ -240,24 +280,15 @@ the reap primitive is invoked with the codex **child's** pid (env overrides
 `CODEX_JOBS_DIR` / `CODEX_REAP_HELPER` inject a tmpdir and a stub - no real
 process table or `$HOME` state is touched).
 
-## Context-probe chunk reader
-
-`scripts/claudex/probe-chunk.sh <k>` prints chunk k (100000 bytes; the last is
-shorter) of the context-probe stream: the working-tree bytes of every tracked
-file under `docs`, `scripts` and `*.md`, in C-locale path order. A `dontAsk`
-claudex worker runs it as one literal command, `bash scripts/claudex/probe-chunk.sh 0`,
-since it is denied pipes, redirects and `$(...)`. Exit 2 = bad argument, 3 = chunk
-past the end. Test: `scripts/claudex/test-probe-chunk.sh`.
-
 ## Skill loading caveat
 
 Enabling `himmel-ops` makes its **hooks** fire under Codex (e.g.
 `inject-minerva-critic` via `${CLAUDE_PLUGIN_ROOT}` — fail-open, exit-0-only).
 Whether an enabled plugin's **skills** auto-load under Codex vs only via
-project-local `.agents/skills/<name>/` wrappers is delivery-dependent; the
-**verified** skill-discovery path is `.agents/skills/`. Guaranteed
-wrappers for the minerva/stuck-playbook/vm cluster are a planned
-follow-up. See `docs/internals/harness-compat.md` §4.
+project-local `.agents/skills/<name>/` stubs is delivery-dependent; the
+**verified** skill-discovery path is `.agents/skills/`, generated as the agents-skills
+table in `docs/internals/harness-compat.md` lists. Guaranteed stubs for the minerva
+and vm skills are a planned follow-up (`stuck-playbook` has one). See `docs/internals/harness-compat.md` §4.
 
 ## Scope
 
@@ -271,6 +302,10 @@ from the Claude `setup.sh` `[N/10]` flow. Wiring it into the broader setup /
   via `CODEX_BIN`, asserts marketplace-register-when-absent, per-plugin enable,
   idempotency, `--dry-run`, missing-CLI exit, non-destructiveness, `--plugins`.
   Auto-discovered by `scripts/ci/run-shell-tests.sh`.
+
+- `scripts/codex/test-install-codex-floor.sh` — installer rows everywhere; with
+  `codex` and `bwrap` present it also mounts the floor at a private `/etc/codex`
+  with no network and checks the real binary enforces it.
 
 > Not to be confused with the project-local Codex **guardrail** wiring in the
 > repo's `.codex/` dir (hooks adapter). That fires guardrails

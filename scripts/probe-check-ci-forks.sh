@@ -2,40 +2,6 @@
 # probe-check-ci-forks.sh -- gh-fork profiling probe for
 # scripts/test-check-ci.sh.
 # Renamed off the test-*.sh pattern: it is a measurement tool
-# that always exits 0, not an assertion suite, so it must not be collected by
-# run-shell-tests.sh's `find ... -name 'test-*.sh'` discovery.
-#
-# WHY THIS EXISTS: test-check-ci.sh runs ~110 cases / 244 assertions in
-# ~624s fresh (~5.7s/case, vs ~1.3s/case on comparable suites). The suspected
-# driver is the NUMBER of gh-stub subprocess forks inside check-ci.sh's own
-# retry/poll/pagination loops, not fixture setup (already amortized across 3
-# shared ledger repos). This probe MEASURES that per case; it does not fix
-# anything (no optimization here -- that is a follow-up ticket, evidence-led).
-#
-# HOW: an instrumented COPY of the suite is built at runtime (the suite file
-# itself is never modified). The suite's own run() already truncates
-# $STUBDIR/args.log at the top of every case and the gh stub already appends
-# one line per invocation to it (`echo "$*" >> "$GH_STUB_ARGS"`) -- so the
-# probe does not need its own gh-stub counter, it just reads what the suite
-# already produces. Two exact, unique anchor lines inside run() get one
-# appended line each via sed:
-#   - right after run() resets its per-case state (`: > "$STUBDIR/claims"`):
-#     start a nanosecond timer.
-#   - right after the case's own `RC=$?`: stop the timer, snapshot
-#     args.log's line count (= gh forks for THIS case, since it was just
-#     reset), and append both plus a copy of args.log's lines (case-tagged)
-#     to two probe log files.
-# A separate static pass over the UNMODIFIED suite source maps each case
-# (in source/call order, same order run() is invoked at runtime) to its
-# nearest preceding "# <id> — " case-label comment, so the runtime log can be
-# joined back to case ids without teaching the instrumentation about labels.
-#
-# Exit: 0 on a completed run (measurement tool, not an assertion suite -- the
-# suite's own PASS/FAIL is echoed but does not fail this probe); 1 on a setup
-# error (missing suite, anchor lines not found -- suite edited out from under
-# this probe).
-#
-# Usage: bash scripts/probe-check-ci-forks.sh
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -53,7 +19,6 @@ grep -qF "$RC_ANCHOR" "$SUITE" || { echo "FATAL: RC anchor not found in $SUITE (
 WORK=$(tmpdir) || { echo "FATAL: could not create a scratch directory" >&2; exit 1; }
 trap 'rm -rf "$WORK"' EXIT
 
-# --- 1. static pass: call order -> nearest preceding "# <id> — " label -----
 LABELS="$WORK/labels.txt"
 awk '
     /^# [0-9]+[A-Za-z0-9]* — / {
@@ -62,7 +27,6 @@ awk '
     /^(run |run_in_repo )/ { print (label == "" ? "unlabeled" : label) }
 ' "$SUITE" > "$LABELS"
 
-# --- 2. instrumented copy -----------------------------------------------
 export PROBE_LOG="$WORK/timing.tsv"
 export PROBE_ARGS_LOG="$WORK/args.tsv"
 : > "$PROBE_LOG"
@@ -78,11 +42,6 @@ SEDEOF
 
 SPLICED="$WORK/spliced.sh"
 sed -f "$SEDSCRIPT" "$SUITE" > "$WORK/spliced-pre.sh"
-# The suite derives SCRIPT_DIR/SCRIPT from its OWN location (bare
-# `dirname "${BASH_SOURCE[0]}"`); this splice runs out of a temp dir, where
-# that resolves to a check-ci.sh that does not exist and every case fails
-# rc 127 before gh is ever invoked (same fix as probe-check-ci-escalate.sh).
-# Re-point right after the suite's own assignment -- later wins.
 awk -v d="$SCRIPT_DIR" -v s="$SCRIPT_DIR/check-ci.sh" '
     { print }
     $0 == "SCRIPT=\"$SCRIPT_DIR/check-ci.sh\"" {
@@ -109,9 +68,7 @@ if [ "$N_LABELS" != "$N_TIMING" ]; then
     echo "WARN: label count ($N_LABELS) != timed-case count ($N_TIMING) -- report below is misaligned; suite structure likely changed since this probe was written" >&2
 fi
 
-# --- 3. report -------------------------------------------------------------
 JOINED="$WORK/joined.tsv"
-# label \t COUNT \t mode \t forks \t ms \t family
 paste "$LABELS" "$PROBE_LOG" | awk -F'\t' '
     { family = $1; gsub(/[^0-9].*$/, "", family); print $1"\t"$2"\t"$3"\t"$4"\t"$5"\t"family }
 ' > "$JOINED"

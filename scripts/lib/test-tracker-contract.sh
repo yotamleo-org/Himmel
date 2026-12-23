@@ -22,18 +22,15 @@ PASS=0
 FAIL=0
 ok() { PASS=$((PASS + 1)); }
 bad() { FAIL=$((FAIL + 1)); echo "FAIL: $*" >&2; }
-eq() { # eq <label> <want> <got>
+eq() {
     if [ "$2" = "$3" ]; then ok; else bad "$1: want [$2] got [$3]"; fi
 }
-has() { # has <label> <needle> <haystack>
+has() {
     case "$3" in *"$2"*) ok ;; *) bad "$1: [$2] not in [$3]" ;; esac
 }
 
 [ -f "$LIB" ] || { bad "tracker.sh does not exist at $LIB"; echo "tracker contract: $PASS passed, $FAIL failed"; exit 1; }
 
-# The JIRA_CMD stub: logs argv, replays the recorded read fixtures. A ticket's
-# status lives in $STUB_STATE/status.<KEY> (default "To Do"); the get-child fixture
-# key is the epic child, the 404 key does not exist.
 STUB="$T/jira-stub.sh"
 cat > "$STUB" <<'STUB_EOF'
 #!/usr/bin/env bash
@@ -43,14 +40,14 @@ case "$op" in
     get)
         key="$1"
         # the CLI prints the raw Jira JSON body (get.ts + client.ts: `HTTP <status>: <body>`)
-        [ "$key" != HIMMEL-404 ] || { echo "jira: get $key failed: HTTP 404: {\"errorMessages\":[\"Issue does not exist or you do not have permission to see it.\"],\"errors\":{}}" >&2; exit 1; }
-        [ "$key" != HIMMEL-506 ] || { echo "jira: get $key failed: HTTP 404: {\"errorMessages\":[\"Issue Does Not Exist\"]}" >&2; exit 1; }
-        [ "$key" != HIMMEL-502 ] || { echo "jira: get $key failed: HTTP 404: <html><body><h1>Not Found</h1>nginx</body></html>" >&2; exit 1; }
-        [ "$key" != HIMMEL-507 ] || { echo "jira: get $key failed: HTTP 404: <html><body>Issue does not exist</body></html>" >&2; exit 1; }
-        [ "$key" != HIMMEL-508 ] || { echo "jira: get $key failed: HTTP 404: {\"errorMessages\":[\"Upstream failure\"],\"errors\":{\"detail\":\"issue does not exist\"}}" >&2; exit 1; }
-        [ "$key" != HIMMEL-503 ] || { echo "jira: get $key failed: HTTP 404:" >&2; exit 1; }
-        [ "$key" != HIMMEL-505 ] || { echo "Issue Does Not Exist" >&2; exit 1; }
-        [ "$key" != HIMMEL-500 ] || { echo "401 Unauthorized" >&2; exit 1; }
+        [ "$key" != ACME-404 ] || { echo "jira: get $key failed: HTTP 404: {\"errorMessages\":[\"Issue does not exist or you do not have permission to see it.\"],\"errors\":{}}" >&2; exit 1; }
+        [ "$key" != ACME-506 ] || { echo "jira: get $key failed: HTTP 404: {\"errorMessages\":[\"Issue Does Not Exist\"]}" >&2; exit 1; }
+        [ "$key" != ACME-502 ] || { echo "jira: get $key failed: HTTP 404: <html><body><h1>Not Found</h1>nginx</body></html>" >&2; exit 1; }
+        [ "$key" != ACME-507 ] || { echo "jira: get $key failed: HTTP 404: <html><body>Issue does not exist</body></html>" >&2; exit 1; }
+        [ "$key" != ACME-508 ] || { echo "jira: get $key failed: HTTP 404: {\"errorMessages\":[\"Upstream failure\"],\"errors\":{\"detail\":\"issue does not exist\"}}" >&2; exit 1; }
+        [ "$key" != ACME-503 ] || { echo "jira: get $key failed: HTTP 404:" >&2; exit 1; }
+        [ "$key" != ACME-505 ] || { echo "Issue Does Not Exist" >&2; exit 1; }
+        [ "$key" != ACME-500 ] || { echo "401 Unauthorized" >&2; exit 1; }
         st="To Do"
         [ ! -f "$STUB_STATE/status.$key" ] || st=$(cat "$STUB_STATE/status.$key")
         case "$st" in
@@ -59,8 +56,8 @@ case "$op" in
             Backlog) f=get-backlog.json ;;
             *) f=get-todo.json ;;
         esac
-        [ "$key" != HIMMEL-9002 ] || f=get-child.json
-        sed -e "s/HIMMEL-4759/$key/g" -e "s/\"name\": \"To Do\"/\"name\": \"$st\"/" "$STUB_FIX/$f"
+        [ "$key" != ACME-9002 ] || f=get-child.json
+        sed -e "s/ACME-4759/$key/g" -e "s/\"name\": \"To Do\"/\"name\": \"$st\"/" "$STUB_FIX/$f"
         ;;
     transition) printf '%s\n' "$2" > "$STUB_STATE/status.$1"; echo "$1 -> $2" ;;
     create) cat "$STUB_FIX/create.txt" ;;
@@ -71,8 +68,6 @@ esac
 STUB_EOF
 chmod +x "$STUB"
 
-# fresh_env <kind> — a fresh repo + store + stub state, env scrubbed of the
-# operator's own tracker settings.
 fresh_env() {
     unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
     unset TRACKER FORGE TICKET_ID_PATTERN TICKET_ID_REQUIRED HIMMEL_ADAPTER_LEDGER TRACKER_LOCK_TRIES
@@ -81,7 +76,7 @@ fresh_env() {
     mkdir "$R/repo" "$R/state"
     git init -q "$R/repo"
     cd "$R/repo" || exit 1
-    export TRACKER="$1" JIRA_PROJECT_KEY=HIMMEL
+    export TRACKER="$1" JIRA_PROJECT_KEY=ACME
     export TRACKER_STORE="$R/store"
     export JIRA_CMD="$STUB" STUB_STATE="$R/state" STUB_FIX="$FIX"
     # shellcheck source=tracker.sh
@@ -91,31 +86,28 @@ fresh_env() {
 
 stub_status() { cat "$STUB_STATE/status.$1" 2>/dev/null || echo "To Do"; }
 status_of() { tracker_get "$1" | node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0,"utf8")).status)'; }
-json_field() { # json_field <field> — reads JSON on stdin
+json_field() {
     node -e 'const d=JSON.parse(require("fs").readFileSync(0,"utf8"));const v=d[process.argv[1]];process.stdout.write(v===null||v===undefined?"":String(v))' "$1"
 }
 
-# ---- the one case list, run per backend -------------------------------------
 run_cases() {
     local kind="$1" out rc id id2 pat st q
     fresh_env "$kind"
 
-    # C1 id_pattern
     pat=$(tracker_id_pattern); rc=$?
     eq "$kind C1 rc" 0 "$rc"
     case "$kind" in
-        jira) eq "$kind C1 pattern" 'HIMMEL-[0-9]+' "$pat" ;;
+        jira) eq "$kind C1 pattern" 'ACME-[0-9]+' "$pat" ;;
         local) has "$kind C1 pattern" 'LOCAL-' "$pat" ;;
         none) eq "$kind C1 pattern empty" '' "$pat" ;;
     esac
 
-    # C2 id_new: two mints
     id=$(tracker_id_new Task "first item"); rc=$?
     eq "$kind C2 rc" 0 "$rc"
     id2=$(tracker_id_new Task "second item")
     case "$kind" in
         jira)
-            eq "$kind C2 id" HIMMEL-9001 "$id"
+            eq "$kind C2 id" ACME-9001 "$id"
             has "$kind C2 create argv" "create --type Task --title first item" "$(cat "$STUB_STATE/log")"
             ;;
         local|none)
@@ -127,9 +119,8 @@ run_cases() {
         [ -f "$TRACKER_STORE/LOCAL-1.md" ] && ok || bad "none C2: mint did not land in the local store"
     fi
 
-    # C3 get / title
     case "$kind" in
-        jira) id=HIMMEL-4759 ;;
+        jira) id=ACME-4759 ;;
         local) id=LOCAL-1 ;;
         none) id=LOCAL-1 ;;
     esac
@@ -145,19 +136,17 @@ run_cases() {
     esac
     out=$(tracker_title "$id"); rc=$?
     case "$kind" in
-        jira) eq "$kind C3 title" "HIMMEL-4748 WP2: tracker seam with jira/local/none backends, JIRA_CMD seam, contract suite" "$out" ;;
+        jira) eq "$kind C3 title" "ACME-4748 WP2: tracker seam with jira/local/none backends, JIRA_CMD seam, contract suite" "$out" ;;
         local) eq "$kind C3 title" "first item" "$out" ;;
         none) eq "$kind C3 title rc" 4 "$rc" ;;
     esac
-    # C3b unknown id
-    out=$(tracker_get HIMMEL-404 2>/dev/null); rc=$?
+    out=$(tracker_get ACME-404 2>/dev/null); rc=$?
     case "$kind" in
         none) eq "$kind C3b rc" 4 "$rc" ;;
         local) out=$(tracker_get LOCAL-404 2>/dev/null); rc=$?; eq "$kind C3b rc" 3 "$rc" ;;
         jira) eq "$kind C3b rc" 3 "$rc" ;;
     esac
 
-    # C4 transitions: forward-only over To Do < In Progress < In Review < IN CI < Done
     if [ "$kind" = none ]; then
         tracker_transition "$id" "In Progress"; eq "none C4 no-op rc" 0 "$?"
     else
@@ -180,7 +169,6 @@ run_cases() {
         tracker_transition "$id" "Wontfix" 2>/dev/null; eq "$kind C4 unknown status rc" 2 "$?"
     fi
 
-    # C5 comment / link
     printf 'a comment body\n' > "$R/c.md"
     tracker_comment "$id" "$R/c.md"; rc=$?
     eq "$kind C5 comment rc" 0 "$rc"
@@ -193,17 +181,15 @@ run_cases() {
         local) has "$kind C5 link stored" "https://example.invalid/pr/1" "$(cat "$TRACKER_STORE/$id.md")" ;;
     esac
 
-    # C6 query
     q=$(tracker_query status="To Do"); rc=$?
     eq "$kind C6 rc" 0 "$rc"
     case "$kind" in
-        jira) has "$kind C6 rows" "HIMMEL-5384" "$q"; has "$kind C6 jql" "status" "$(cat "$STUB_STATE/log")" ;;
+        jira) has "$kind C6 rows" "ACME-5384" "$q"; has "$kind C6 jql" "status" "$(cat "$STUB_STATE/log")" ;;
         local) has "$kind C6 rows" "LOCAL-2" "$q" ;;
         none) eq "$kind C6 empty" '' "$q" ;;
     esac
     tracker_query 'status=bad"quote' 2>/dev/null; eq "$kind C6 unsafe value rc" 2 "$?"
 
-    # C7 sector: local sets the item's Sector line, jira and none have no such thing (rc 4)
     [ "$kind" != jira ] || jlog=$(cat "$STUB_STATE/log")
     tracker_sector "$id" "Ship loop"; rc=$?
     case "$kind" in
@@ -231,8 +217,7 @@ for kind in jira local none; do
     PASS=$((PASS + p)); FAIL=$((FAIL + f))
 done
 
-# ---- local backend specifics ------------------------------------------------
-( PASS=0; FAIL=0 # L1 all five statuses are accepted, the store holds them verbatim
+( PASS=0; FAIL=0
     fresh_env local
     id=$(tracker_id_new Task "walk")
     out=""
@@ -246,7 +231,6 @@ done
 read -r p f < "$T/counts.L1" 2>/dev/null || { f=1; p=0; bad "local L1 did not finish"; }
 PASS=$((PASS + p)); FAIL=$((FAIL + f))
 
-# ---- I5: concurrent mint -----------------------------------------------------
 fresh_env local
 MINTS="$R/mints"; mkdir "$MINTS"
 i=0
@@ -261,7 +245,6 @@ eq "I5 20 concurrent mints are LOCAL-1..LOCAL-20, no gaps, no duplicates" "$want
 eq "I5 next-id after 20 mints" 21 "$(cat "$TRACKER_STORE/next-id")"
 [ ! -e "$TRACKER_STORE/.lock" ] && ok || bad "I5 lock left behind after the mints"
 
-# ---- I5: dead-pid lock reclaimed, live-pid lock blocks ----------------------
 fresh_env local
 mkdir -p "$TRACKER_STORE/.lock"
 deadpid=$(bash -c 'echo $$')
@@ -282,8 +265,6 @@ eq "I5 live-pid lock blocks rc" 1 "$rc"
 has "I5 live-pid lock message names the owner" "$livepid" "$(cat "$R/blocked.err")"
 [ ! -e "$TRACKER_STORE/LOCAL-1.md" ] && ok || bad "I5 a mint went through a live lock"
 
-# ---- review fixes -------------------------------------------
-# a failed next-id advance must fail the mint, drop the item and free the lock
 fresh_env local
 mkdir -p "$TRACKER_STORE/next-id.tmp"
 out=$(tracker_id_new Task "no advance" 2>/dev/null); rc=$?
@@ -291,7 +272,6 @@ eq "next-id advance failure fails the mint" 1 "$rc"
 [ ! -e "$TRACKER_STORE/LOCAL-1.md" ] && ok || bad "item left behind after a failed next-id advance"
 [ ! -e "$TRACKER_STORE/.lock" ] && ok || bad "lock left behind after a failed next-id advance"
 
-# concurrent edits of one item go through the store lock: no lost link
 fresh_env local
 id=$(tracker_id_new Task "edited")
 i=0
@@ -305,13 +285,11 @@ eq "concurrent transition landed" "In Progress" "$(status_of "$id")"
 eq "all 10 concurrent sector writes succeeded" 10 "$(find "$R" -name 'sector-ok.*' | wc -l | tr -d ' ')"
 eq "one sector line after concurrent writes" 1 "$(grep -c '^sector:' "$TRACKER_STORE/$id.md")"
 
-# a title with YAML-significant characters survives write and read
 fresh_env local
 id=$(tracker_id_new Task 'fix: a "quoted" title # with \ slash')
 eq "title round-trips through tracker_title" 'fix: a "quoted" title # with \ slash' "$(tracker_title "$id")"
 eq "title round-trips through tracker_get" 'fix: a "quoted" title # with \ slash' "$(tracker_get "$id" | json_field title)"
 
-# an existing item is never overwritten: a lost next-id skips to a free id
 fresh_env local
 a=$(tracker_id_new Task "first")
 rm -f "$TRACKER_STORE/next-id"
@@ -319,30 +297,24 @@ b=$(tracker_id_new Task "second")
 eq "lost next-id does not reuse an existing id" LOCAL-2 "$b"
 eq "the first item survives" first "$(tracker_title "$a")"
 
-# tabs and control characters in a title round-trip identically through both readers
 fresh_env local
 id=$(tracker_id_new Task "$(printf 'a\tb')")
 eq "tab title is normalised to a space (title)" "a b" "$(tracker_title "$id")"
 eq "tab title is normalised to a space (get)" "a b" "$(tracker_get "$id" | json_field title)"
 
-# a link with a newline is refused; a link with YAML-significant text is stored verbatim
 fresh_env local
 id=$(tracker_id_new Task "linked")
 tracker_link "$id" "$(printf 'x\ny: z')" 2>/dev/null; eq "multiline link refused" 2 "$?"
 tracker_link "$id" 'https://e.invalid/?a: b #c'
 has "link with YAML-significant text stored quoted" '  - "https://e.invalid/?a: b #c"' "$(cat "$TRACKER_STORE/$id.md")"
 
-# an item type that is not a plain word is refused
 fresh_env local
 tracker_id_new "Task
 status: Done" "bad type" >/dev/null 2>&1; eq "multiline type refused" 2 "$?"
 
-# a missing body file refuses the mint; an auth failure is not "absent"
 fresh_env local
 tracker_id_new Task "no body" "$R/missing-body.md" >/dev/null 2>&1; eq "missing body file refused" 2 "$?"
 [ ! -e "$TRACKER_STORE/LOCAL-1.md" ] && ok || bad "item written despite a missing body file"
-# a body file that is a regular file yet unreadable. chmod 000 stays readable for root, so
-# fall back to /proc/self/mem (a regular file whose read fails with EIO even for root)
 mkdir -p "$TRACKER_STORE"; printf 'body\n' > "$R/unreadable.md"; chmod 000 "$R/unreadable.md"
 unreadable="$R/unreadable.md"
 if [ -r "$unreadable" ]; then
@@ -350,7 +322,6 @@ if [ -r "$unreadable" ]; then
     cat "$unreadable" >/dev/null 2>&1 && unreadable=""
 fi
 if [ -n "$unreadable" ] && [ -f "$unreadable" ]; then
-    # an unreadable body returns from the mint (never exits the caller) and leaves nothing behind
     tracker_id_new Task "unreadable body" "$unreadable" >/dev/null 2>&1; rc=$?
     eq "unreadable body file fails the mint" 1 "$rc"
     [ ! -e "$TRACKER_STORE/LOCAL-1.md" ] && [ ! -e "$TRACKER_STORE/.lock" ] && ok || bad "item or lock left behind after an unreadable body"
@@ -360,30 +331,26 @@ fi
 mkdir -p "$TRACKER_STORE"; printf '08\n' > "$TRACKER_STORE/next-id"
 eq "leading-zero next-id is decimal" LOCAL-8 "$(tracker_id_new Task "zero")"
 fresh_env jira
-tracker_get HIMMEL-404 >/dev/null 2>&1; eq "jira absent issue is rc 3" 3 "$?"
-tracker_get HIMMEL-500 >/dev/null 2>&1; eq "jira CLI failure is rc 1, not absent" 1 "$?"
-tracker_get HIMMEL-503 >/dev/null 2>&1; eq "jira bare 404 with no not-found text is rc 1" 1 "$?"
-tracker_get HIMMEL-502 >/dev/null 2>&1; eq "jira proxy HTML Not Found body is rc 1, not absent" 1 "$?"
-tracker_get HIMMEL-506 >/dev/null 2>&1; eq "jira 404 JSON body naming Issue Does Not Exist in any case is rc 3" 3 "$?"
-tracker_get HIMMEL-507 >/dev/null 2>&1; eq "jira 404 HTML body that says Issue does not exist is rc 1, not absent" 1 "$?"
-tracker_get HIMMEL-508 >/dev/null 2>&1; eq "jira 404 JSON with the phrase outside errorMessages is rc 1, not absent" 1 "$?"
-tracker_get HIMMEL-505 >/dev/null 2>&1; eq "jira not-found text outside the CLI's own line is rc 1" 1 "$?"
+tracker_get ACME-404 >/dev/null 2>&1; eq "jira absent issue is rc 3" 3 "$?"
+tracker_get ACME-500 >/dev/null 2>&1; eq "jira CLI failure is rc 1, not absent" 1 "$?"
+tracker_get ACME-503 >/dev/null 2>&1; eq "jira bare 404 with no not-found text is rc 1" 1 "$?"
+tracker_get ACME-502 >/dev/null 2>&1; eq "jira proxy HTML Not Found body is rc 1, not absent" 1 "$?"
+tracker_get ACME-506 >/dev/null 2>&1; eq "jira 404 JSON body naming Issue Does Not Exist in any case is rc 3" 3 "$?"
+tracker_get ACME-507 >/dev/null 2>&1; eq "jira 404 HTML body that says Issue does not exist is rc 1, not absent" 1 "$?"
+tracker_get ACME-508 >/dev/null 2>&1; eq "jira 404 JSON with the phrase outside errorMessages is rc 1, not absent" 1 "$?"
+tracker_get ACME-505 >/dev/null 2>&1; eq "jira not-found text outside the CLI's own line is rc 1" 1 "$?"
 
-# the stderr capture file is mktemp-made: a planted predictable path is never written through,
-# and nothing is left behind
 mkdir "$R/tmp"; : > "$R/victim"
 ln -s "$R/victim" "$R/tmp/tracker-jira-err.$$"
 ln -s "$R/victim" "$R/tmp/tracker-jira-err"
-TMPDIR="$R/tmp" tracker_get HIMMEL-500 >/dev/null 2>&1
+TMPDIR="$R/tmp" tracker_get ACME-500 >/dev/null 2>&1
 eq "jira get stderr never goes through a predictable path" 0 "$(wc -c < "$R/victim" | tr -d ' ')"
 eq "jira get leaves no stderr temp file" 2 "$(find "$R/tmp" -mindepth 1 | wc -l | tr -d ' ')"
 
-# a failing jira list is a failed query, not an empty result (pipefail off)
 fresh_env jira
 ( set +o pipefail; STUB_LIST_FAIL=1 tracker_query status="To Do" >/dev/null 2>&1; echo "$?" > "$R/qrc" )
 [ "$(cat "$R/qrc")" != 0 ] && ok || bad "failing jira list read as success"
 
-# ---- ledger: one JSONL line per op, nothing when unset ----------------------
 fresh_env local
 export HIMMEL_ADAPTER_LEDGER="$R/ledger.jsonl"
 id=$(tracker_id_new Task "led")

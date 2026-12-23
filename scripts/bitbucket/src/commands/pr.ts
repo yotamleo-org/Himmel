@@ -83,8 +83,6 @@ export function registerPr(program: Command): void {
           }),
         );
       } catch (err) {
-        // Distinguish merge-conflict (400 → exit 2) so callers can map it to the
-        // same "not mergeable" failure the GitHub path raises (spec §5.1).
         const { code, message } = exitFor(err, 'pr merge', { 400: 2 });
         process.stderr.write(`${message}\n`);
         process.exit(code);
@@ -131,8 +129,6 @@ export function registerPr(program: Command): void {
         process.exit(code);
       }
     });
-
-  // ── PR review threads (spec §5.3) — the `gh api graphql` analogue over REST ──
 
   pr.command('comments <id>')
     .description(

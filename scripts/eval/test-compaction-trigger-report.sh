@@ -111,13 +111,13 @@ rec sonnet fx-n3-idle "$U3"
 rec opus fx-n4-nosid ""
 printf 'headed-arm: headless=1 pid=1 session-id=%s short-id=x name=fx-n5-headless launched=2026-11-07T10:00:00Z\n' "$U4" > "$tmp/logs/fx-n5-headless.log"
 rec opus fx-n5-headless ""
-python3 -I "$SUT" --json --launch-logs "$tmp/logs" --projects "$tmp/projects" --ceiling 850000 --model opus > "$tmp/join.json" 2>"$tmp/join.err"; rc=$?
+python3 -I "$SUT" --json --launch-logs "$tmp/logs" --projects "$tmp/projects" --ceiling 400000 --model opus > "$tmp/join.json" 2>"$tmp/join.err"; rc=$?
 check "durable-record: exit 0" 0 "$rc"
 check "durable-record: the opus launches at the ceiling are read by session_id (a headless line's session-id too)" "fx-n1-steady,fx-n5-headless" "$(jq -r '[.workers[].session] | sort | join(",")' "$tmp/join.json")"
 check "durable-record: a worker line with no session_id is counted as no-session-id and skipped" 1 "$(jq '.summary.cohort.no_session_id' "$tmp/join.json")"
-python3 -I "$SUT" --json --launch-logs "$tmp/logs" --projects "$tmp/projects" --ceiling 850000 --model sonnet > "$tmp/son.json" 2>/dev/null
+python3 -I "$SUT" --json --launch-logs "$tmp/logs" --projects "$tmp/projects" --ceiling 400000 --model sonnet > "$tmp/son.json" 2>/dev/null
 check "sonnet-cohort: --model sonnet reads the sonnet launch" fx-n3-idle "$(jq -r '[.workers[].session] | join(",")' "$tmp/son.json")"
-python3 -I "$SUT" --json --launch-logs "$tmp/logs" --projects "$tmp/projects" --ceiling 850000 --model all > "$tmp/all.json" 2>/dev/null
+python3 -I "$SUT" --json --launch-logs "$tmp/logs" --projects "$tmp/projects" --ceiling 400000 --model all > "$tmp/all.json" 2>/dev/null
 check "sonnet-cohort: --model all reads all three" "fx-n1-steady,fx-n3-idle,fx-n5-headless" "$(jq -r '[.workers[].session] | sort | join(",")' "$tmp/all.json")"
 check "record-keys: the sessions without an autocompact= key used the profile's ceiling" 3 "$(jq '.summary.cohort.fallback_ceiling' "$tmp/all.json")"
 python3 -I "$SUT" --json --launch-logs "$tmp/logs" --projects "$tmp/projects" --ceiling 200000 --model all > "$tmp/key.json" 2>/dev/null

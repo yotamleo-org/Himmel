@@ -26,9 +26,9 @@ test("composeRetaskBlock embeds the token and the fail-safe narrowing/expansion 
   expect(block).toMatch(/tool-permission envelope\s+never changes by message/i);
 });
 
-test("composeRetaskBlock names the console (or dispatching parent) as the sender, not a 'coordinator'", () => {
+test("composeRetaskBlock names the chief (or dispatching parent) as the sender, not a 'coordinator'", () => {
   const block = composeRetaskBlock("deadbeef");
-  expect(block).toContain("Your console (or dispatching parent) may revise this brief");
+  expect(block).toContain("Your chief (or dispatching parent) may revise this brief");
   expect(block).not.toMatch(/coordinator/i);
 });
 
@@ -39,8 +39,6 @@ test("composeBashShapeWarning names the deny-fast behavior, not a hang", () => {
   expect(w).not.toMatch(/hang/i);
   expect(w).toContain("/sess/glm-a-1/outbox.jsonl");
 });
-
-// --- composeWaiterBlock (the worker-14 waiter protocol) ------
 
 test("composeWaiterBlock names the live-clock liveness check, over a repeated log line", () => {
   const w = composeWaiterBlock();
@@ -66,8 +64,6 @@ test("composeWaiterBlock states the >60-minute foreground rule", () => {
   expect(w).toMatch(/60 minutes/);
   expect(w).toMatch(/foreground/i);
 });
-
-// --- composeWriteSetBlock (single-writer declaration) ----
 
 test("composeWriteSetBlock lists every declared path", () => {
   const block = composeWriteSetBlock(["scripts/telegram/brief-blocks.ts", "scripts/telegram/compose-brief.ts"]);

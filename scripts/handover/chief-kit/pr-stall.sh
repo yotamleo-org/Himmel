@@ -2,61 +2,12 @@
 # pr-stall.sh — lists open PRs that are stuck, with the class and the action,
 # and maps each to the worker that owns it through the fleet manifest.
 #
-#   pr-stall.sh [--repo owner/name] [--manifest fleet.json] [--conflict-min N]
-#               [--noci-min N] [--slow-min M] [--idle-h H] [--notify]
-#
-# Prints one line per stuck PR, then one summary line:
-#   STALL <pr> <class> <worker-label|-> <detail>
-#   STALL-SUMMARY stuck=<N> queue=<queued+in_progress runs>
-#
-# Classes, most actionable first (a PR carrying several prints the first and
-# lists the rest as `also=` in the detail):
-#   conflict  mergeable=CONFLICTING or mergeStateStatus=DIRTY. GitHub starts no
-#             pull_request CI on a conflicting PR, so the worker waits for CI that
-#             never comes. Action: merge origin/main (merge commit, no rebase).
-#   no-ci     not conflicting, zero check runs, and the PR last updated (the
-#             push) more than --noci-min minutes ago (default 10). Action: empty
-#             re-push or workflow re-run. mergeable UNKNOWN (GitHub computes it
-#             lazily after a push) is re-read once, then treated as not-yet-
-#             known: never conflict, and never no-ci.
-#   ci-slow   a check IN_PROGRESS or QUEUED longer than --slow-min minutes
-#             (default 45). Report only; the detail carries the runner queue
-#             depth so saturation reads differently from a hang.
-#   idle      no update for --idle-h hours (default 3). Report only.
-# --conflict-min is accepted for symmetry with the ticket's wording but a
-# conflict is reported at once: its signal is not time-dependent.
-#
-# --notify sends the owning worker the action through inbox-send.sh, for conflict
-# and no-ci only (ci-slow and idle are for the chief), ONE message per
-# (pr, class, head), recorded in ${XDG_RUNTIME_DIR:-/tmp}/himmel-chief/
-# pr-stall.sent so a repeat run does not re-send. A PR with no worker in the
-# manifest is listed with worker `-` and never sent to.
-#
-# PR to worker: a manifest worker owns a PR when its doc names the PR's head branch
-# or `PR <n>` / `pull/<n>`. Session name: worker-identity.sh's first name.
-#
-# Exit: 0 (also when nothing is stuck); 3 when gh itself fails, with
-# `STALL-UNKNOWN gh failed` on stdout, never a silent empty list; 2 usage.
-# GitHub out (scripts/lib/gh-quota.sh ghq_scan_gate on the main token's GraphQL and
-# core, before any read): the QUOTA-PAUSE or GH-STALL line on stderr, then the same
-# STALL-UNKNOWN and exit 3, so the tick keeps its cached stall=.
-#
-# Test seams: PR_STALL_NOW (ISO-8601 clock), PR_STALL_INBOX_SEND (sender).
-#
-# tick.sh folds the STALL rows into a stall= field (cached, fail-soft) and
-# chief-wait.sh wakes once per new conflict or no-ci token.
-#
-# PLATFORM GUARD: the chief kit is Linux-only
-# (GNU date). needs gh and jq.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../../lib/worker-identity.sh
 . "$HERE/../../lib/worker-identity.sh"
-# the manifest worker array is `workers`; a manifest not yet rewritten holds the pre-rename `legs`, read only while legacy names are on
-# shellcheck source=../../lib/legacy-names.sh
-. "$HERE/../../lib/legacy-names.sh"
-if legacy_names_on; then JQ_W='def W: (.workers // .legs);'; else JQ_W='def W: .workers;'; fi
+JQ_W='def W: .workers;'
 # shellcheck source=../../lib/gh-quota.sh
 . "$HERE/../../lib/gh-quota.sh"
 GH_READ_BIN="$HERE/../../lib/gh-read.sh"
@@ -110,7 +61,6 @@ queue="$(printf '%s' "$runs" | jq '[.[] | select(.status == "queued" or .status 
 # swallow-ok: stderr only; a failed read exits 3 through unknown
 numbers="$(printf '%s' "$list" | jq -r '.[].number' 2>/dev/null)" || unknown
 
-# worker_for <pr> <branch> -> "<label>\t<session>" or empty
 worker_for() {
     [ -n "$manifest" ] && [ -r "$manifest" ] || return 0
     local doc label rows
@@ -118,7 +68,6 @@ worker_for() {
     rows="$(jq -r "$JQ_W"'W[]? | [.doc, (.label // "-")] | @tsv' "$manifest" 2>/dev/null)"
     while IFS="$TAB" read -r doc label; do
         [ -r "$doc" ] || continue
-        # whole branch token only: feat/foo must not match a doc naming feat/foo-extra
         if grep -oE '[A-Za-z0-9._/+-]+' "$doc" 2>/dev/null | grep -qxF -- "$2" || grep -Eq -- "(PR |pull/)#?$1([^0-9]|$)" "$doc" 2>/dev/null; then
             printf '%s\t%s\n' "$label" "$(worker_identity "$doc" | cut -f2 | cut -d, -f1)"
             return 0
@@ -128,7 +77,6 @@ $rows
 EOF
 }
 
-# classify: stdin one PR json -> "<classes,comma>\t<detail per class ; separated>"
 # shellcheck disable=SC2016  # jq program, not shell
 JQ_CLASSIFY='
 def secs($t): if ($t // "") == "" or ($t | startswith("0001")) then null else ($t | fromdateiso8601) end;
@@ -153,13 +101,12 @@ stuck=0
 sent_dir="${XDG_RUNTIME_DIR:-/tmp}/himmel-chief"
 sent_file="$sent_dir/pr-stall.sent"
 send="${PR_STALL_INBOX_SEND:-$HERE/inbox-send.sh}"
-# one notifying run at a time, so check-send-record below cannot double-send
 lock_dir="$sent_dir/pr-stall.lock.d"
 lock_owner=""
 release_mkdir_lock() {
     [ -n "$lock_owner" ] || return 0
     rm -f "$lock_dir/$lock_owner"
-    rmdir "$lock_dir" 2>/dev/null || : # another owner may have taken an expired lease
+    rmdir "$lock_dir" 2>/dev/null || :
 }
 take_mkdir_lock() {
     local owner pid stamp stale=0 clock
@@ -167,8 +114,6 @@ take_mkdir_lock() {
     lock_owner="$$.$clock"
     # prim-ok: this no-flock lease spans the whole notifying run, not one with_lock command
     if ! mkdir "$lock_dir" 2>/dev/null; then
-        # Remove only the observed owner's file: a concurrent takeover's new
-        # owner makes rmdir fail rather than letting us erase its live lock.
         for owner in "$lock_dir"/*; do
             [ -f "$owner" ] || continue
             pid="${owner##*/}"; stamp="${pid#*.}"
@@ -181,7 +126,6 @@ take_mkdir_lock() {
             stale=1
         done
         if [ "$stale" = 0 ]; then
-            # A crash between mkdir and publishing the owner leaves an empty lock.
             # swallow-ok: GNU/BSD stat fallback; an unreadable age refuses the lock
             stamp=$(stat -c %Y "$lock_dir" 2>/dev/null || stat -f %m "$lock_dir" 2>/dev/null) || return 1
             [ $((clock - stamp)) -ge 300 ] || return 1
@@ -191,7 +135,6 @@ take_mkdir_lock() {
     fi
     printf '\n' > "$lock_dir/$lock_owner" || return 1
     set -- "$lock_dir"/*
-    # An empty directory may have been reclaimed before we published our owner.
     if [ "$#" -ne 1 ] || [ "$1" != "$lock_dir/$lock_owner" ]; then
         release_mkdir_lock
         return 1

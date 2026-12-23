@@ -1,6 +1,6 @@
 {
  "status": {
-  "key": "HIMMEL-9711",
+  "key": "WIDGET-9711",
   "epoch": 0,
   "spec": 7,
   "plan": 6,
@@ -11,15 +11,16 @@
    "spec": {
     "v": 1,
     "ts": 0,
-    "key": "HIMMEL-9711",
+    "key": "WIDGET-9711",
     "row": "round",
     "critic": "spec",
     "round": 7,
     "epoch": 0,
-    "return_sha": "9cf029cfa50112d876d12c8a4962d964e6c5bdba2c0ef1acf991e6ad36d513d7",
-    "verdict_path": "<root>/specs/designs/HIMMEL-9711-a.md.critic-spec-r7.md",
-    "read_path": "<root>/specs/designs/HIMMEL-9711-a.md",
-    "read_sha": "3f6a34861f03aab85d17cfacd6baae56c41aeb4f000d671db63955ce1bf1695f",
+    "return_sha": "96a0eda55bbd1e8738836c70ac113d656bca34a6ce13b680940460236670f8d7",
+    "core_sha": "96a0eda55bbd1e8738836c70ac113d656bca34a6ce13b680940460236670f8d7",
+    "verdict_path": "<root>/specs/designs/WIDGET-9711-a.md.critic-spec-r7.md",
+    "read_path": "<root>/specs/designs/WIDGET-9711-a.md",
+    "read_sha": "ade8d9ff9fba1453cfb62345b0dde5c16c379f1f810e891d7217461f77be52e7",
     "verdict": "SPEC FINDINGS 2",
     "mode": "closure",
     "findings": [
@@ -38,28 +39,29 @@
     ],
     "unrated_ids": [],
     "named_fixed": [
-     "F3@53e91dd160f3",
-     "F4@53e91dd160f3"
+     "F3@26f53fbdb2de",
+     "F4@26f53fbdb2de"
     ]
    },
    "plan": {
     "v": 1,
     "ts": 0,
-    "key": "HIMMEL-9711",
+    "key": "WIDGET-9711",
     "row": "round",
     "critic": "plan",
     "round": 6,
     "epoch": 0,
-    "return_sha": "e8794310cae840fffad09a715530d1920de126ed4e1e76882dc5ab424e45659c",
-    "verdict_path": "<root>/specs/designs/HIMMEL-9711-a.md.critic-plan-r6.md",
-    "read_path": "<root>/specs/plans/HIMMEL-9711-a.md",
+    "return_sha": "f3cc67adeb40137e61c67dfd01cb01a46537eac31b6465136b6b263d0eb3df4f",
+    "core_sha": "f3cc67adeb40137e61c67dfd01cb01a46537eac31b6465136b6b263d0eb3df4f",
+    "verdict_path": "<root>/specs/designs/WIDGET-9711-a.md.critic-plan-r6.md",
+    "read_path": "<root>/specs/plans/WIDGET-9711-a.md",
     "read_sha": "5294858c0041245af0cdfdf854ffd1adfdcdb0e020f044c8933de64a9d7fdce9",
     "verdict": "PLAN CLEAN",
     "mode": "closure",
     "findings": [],
     "unrated_ids": [],
     "named_fixed": [
-     "P1@077da275339e"
+     "P1@d9d35db97b87"
     ]
    }
   },
@@ -74,22 +76,22 @@
  "verify": [
   {
    "code": 0,
-   "out": "HIMMEL-9711 spec round 7 closure\n",
+   "out": "WIDGET-9711 spec round 7 closure\n",
    "err": ""
   },
   {
    "code": 0,
-   "out": "HIMMEL-9711 spec round 7 closure\n",
+   "out": "WIDGET-9711 spec round 7 closure\n",
    "err": ""
   },
   {
    "code": 0,
-   "out": "HIMMEL-9711 plan round 6 closure\n",
+   "out": "WIDGET-9711 plan round 6 closure\n",
    "err": ""
   },
   {
    "code": 0,
-   "out": "HIMMEL-9711 plan round 6 closure\n",
+   "out": "WIDGET-9711 plan round 6 closure\n",
    "err": ""
   }
  ]

@@ -13,7 +13,7 @@ git init -q "$TMP/anchor" || exit 1
 A=$(cd -P "$TMP/anchor" && pwd -P)
 MOG="scripts/handover/merge-on-green.sh"
 GO="/handovers/.locks/go/5292.0123456789abcdef0123456789abcdef01234567"
-WT="$A/.claude/worktrees/fix+himmel-8571-critic-panel-stdin-no-unbound-ledger"
+WT="$A/.claude/worktrees/fix+acme-8571-critic-panel-stdin-no-unbound-ledger"
 
 pass=0; fail=0
 ok()  { pass=$((pass+1)); printf '  ok   %s\n' "$1"; }

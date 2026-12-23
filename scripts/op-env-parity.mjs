@@ -2,28 +2,6 @@
 // op-env-parity — compare himmel/.env KEY NAMES against the variable names of a
 // 1Password Environment, and report drift (keys present in one but not the other).
 //
-// KEYS ONLY. This tool never reads, prints, compares, or otherwise handles secret
-// VALUES. From .env it captures only the token left of the first `=`; the
-// Environment side is supplied as a list of variable NAMES.
-//
-// Why the Environment names come from a file/stdin rather than a live read:
-// 1Password Environments are exposed only through the desktop app and the
-// `onepassword` MCP server (a Labs experiment) — the `op` CLI has no
-// environments-variable reader. So a Claude session dumps the Environment's
-// variable names via the MCP `list_variables` tool (names only) into a manifest,
-// and this checker diffs .env against that manifest. Refresh the manifest the
-// same way when it drifts.
-//
-// Usage:
-//   node scripts/op-env-parity.mjs --list-env-keys [--env <path>]
-//       Print the .env key names (one per line, sorted). Names only.
-//
-//   node scripts/op-env-parity.mjs --op-keys <path|-> [--env <path>]
-//       Compare .env keys against the Environment key list (JSON array of
-//       strings, or newline-separated names; `-` reads stdin). Prints a drift
-//       report and exits non-zero if there is any drift.
-//
-// Exit codes: 0 = in sync / list mode, 1 = drift found, 2 = usage/IO error.
 
 import { readFileSync } from 'node:fs';
 
@@ -68,12 +46,7 @@ export function parseEnvKeys(text) {
     const line = rawLine.trimStart();
     if (line === '' || line.startsWith('#')) continue;
     for (const token of tokenizeLine(line)) {
-      // A token that starts with `#` begins an inline comment (whitespace-delimited,
-      // outside quotes) — stop, so `FOO=bar # NOTE=x` does not mint a phantom NOTE key.
-      // `#` inside a quoted value (FOO="a # b") or with no leading space (FOO=a#b) stays
-      // part of that single token and is captured as its name.
       if (token.startsWith('#')) break;
-      // Capture group 1 = the name; everything from `=` onward (the value) is ignored.
       const m = token.match(/^([A-Za-z_][A-Za-z0-9_]*)=/);
       if (m) keys.add(m[1]);
     }
@@ -107,8 +80,8 @@ export function diffKeys(envKeys, opKeys) {
   const envSet = new Set(envKeys);
   const opSet = new Set(opKeys);
   return {
-    missingInOp: envKeys.filter((k) => !opSet.has(k)).sort(), // in .env, absent from Environment
-    missingInEnv: opKeys.filter((k) => !envSet.has(k)).sort(), // in Environment, absent from .env
+    missingInOp: envKeys.filter((k) => !opSet.has(k)).sort(),
+    missingInEnv: opKeys.filter((k) => !envSet.has(k)).sort(),
   };
 }
 
@@ -215,7 +188,6 @@ function main() {
   process.exit(drift ? 1 : 0);
 }
 
-// Run main only when invoked directly (not when imported by the test).
 if (process.argv[1]?.endsWith('op-env-parity.mjs')) {
   main();
 }

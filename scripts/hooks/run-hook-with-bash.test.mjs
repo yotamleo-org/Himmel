@@ -1,13 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { chmodSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { makeTmpDir } from '../lib/test-tmpdir.mjs';
 import { classifyCommand } from './wire-hook-bash.mjs';
+import { chainMembers, enumerateHooks, matcherMatches } from './bench-hook-stack.mjs';
 
 const require = createRequire(import.meta.url);
 const {
@@ -15,6 +16,7 @@ const {
   DEFAULT_ENTRY_TIMEOUT_MS,
   MIN_MEMBER_TIMEOUT_MS,
   MUST_RUN_CHAIN_MEMBERS,
+  claudeLane,
   memberTimeoutMs,
   isRecoverableEpipe,
   isUsable,
@@ -28,8 +30,6 @@ const LAUNCHER = join(HERE, 'run-hook-with-bash.js');
 
 const norm = (value) => String(value).replace(/\\/g, '/');
 
-// A ~15 KB heredoc command timed out the chokepoint text guard's
-// 15 s window (257 logged denies, nothing ran). The window scales with payload.
 test('member window grows with payload size, is capped, and a pin disables scaling', () => {
   const saved = process.env.RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS;
   delete process.env.RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS;
@@ -147,13 +147,6 @@ test('--optional exits zero before Bash resolution when the hook is absent', () 
   assert.equal(result.status, 0, result.stderr);
 });
 
-// A DELETED guard must not silently pass in a
-// DISPATCHED WORKER. `--optional` alone exits 0 on a missing script, so a worker
-// holding Edit(<worktree>/**) + Bash(node *) could remove the guard in one
-// command and disable it for every later tool call. A worker cannot strip the
-// marker either — a tool-call child cannot edit the harness process env — so
-// under the marker a deleted hook bricks the worker, which is the correct
-// outcome for tampering.
 test('a missing guard fails closed in a dispatched worker', () => {
   const missing = join(tmpdir(), 'block-worker-write-fence.sh');
   const result = spawnSync(
@@ -168,11 +161,6 @@ test('a missing guard fails closed in a dispatched worker', () => {
   );
 });
 
-// The other half: an INTERACTIVE session whose cwd is outside a himmel checkout
-// (the luna vault) has no himmel scripts/ tree, so the hook is legitimately
-// absent. Keying on a provider env instead of worker-ness would deny every
-// Bash/PowerShell/MCP call there. The marker is absent, so it must pass — even
-// with a provider URL set.
 test('a missing guard still passes in an interactive session without the worker marker', () => {
   const missing = join(tmpdir(), 'block-worker-write-fence.sh');
   const result = spawnSync(
@@ -197,17 +185,6 @@ test('--fail-closed-when preserves the lesson-loop missing-hook refusal', () => 
   );
 });
 
-// The CALL-SITE half of this resolver's contract. A bare `bash`
-// spawned from Node/Bun/pwsh resolves through the SPAWNING process's PATH,
-// which on Windows finds C:\Windows\System32\bash.exe (the WSL launcher)
-// before Git Bash: a 600s hang or a silent wrong-shell run. The resolver above
-// only helps where it is actually called, so this scans the covered trees for
-// a spawn that still names a bare "bash".
-//
-// NOT flagged, deliberately: a bare `bash` INSIDE a fixture — a stub script's
-// own shebang, a heredoc a test writes, an expected-argv string. Those run in
-// an ALREADY-RUNNING bash and are not spawn sites; the patterns below match
-// only the interpreter argument of a spawn/exec call, or a pwsh `& bash`.
 const BASH_LINT_TREES = [
   'scripts/telegram',
   'scripts/himmelctl',
@@ -215,20 +192,7 @@ const BASH_LINT_TREES = [
   'scripts/lanes',
   'marketplace/plugins',
 ];
-// Every JS/TS module extension in one rule, per tree: a per-tree extension list
-// let a .ts under scripts/lanes (or any .cjs) introduce a bare-bash spawn the
-// scan never opened.
 const BASH_LINT_EXT = /\.(?:[cm]?js|[cm]?ts)$/;
-// The trailing boundary is quote-OR-space so a command-STRING call -- one that
-// passes the whole command line as a single quoted argument to exec/execSync --
-// is caught too, not just the argv form. "bashful" still
-// does not match. NB the scan is textual, so a covered file that merely spells
-// that shape out in PROSE trips it: reword the comment, do not exempt the file.
-// The name is matched with a trailing `[A-Za-z]*` so a local
-// WRAPPER around the spawn is caught too, not just the node built-ins. That
-// hole let scripts/himmelctl/lib/probes.js hand the bare name to its own
-// spawn wrapper at 13 call sites and still lint clean here — the literal was
-// right there, the function name simply was not one of the built-ins.
 const SPAWN_BARE_BASH = /(?:spawn|exec)[A-Za-z]*\s*\(\s*\[?\s*["'`]bash(?:["'`]|\s)/;
 
 test('no covered call site spawns a bare "bash" instead of the resolved one', () => {
@@ -239,7 +203,7 @@ test('no covered call site spawns a bare "bash" instead of the resolved one', ()
     try {
       entries = readdirSync(join(repo, rel), { recursive: true, withFileTypes: true });
     } catch (_e) {
-      continue; // a tree that does not exist in this checkout is not a finding
+      continue;
     }
     for (const entry of entries) {
       if (!entry.isFile() || !BASH_LINT_EXT.test(entry.name)) continue;
@@ -256,15 +220,8 @@ test('no covered call site spawns a bare "bash" instead of the resolved one', ()
   );
 });
 
-// ------------------------------------------------------------ chain mode
-//
-// The dispatcher contract: one node launch runs N guardrails in order, the
-// first deny short-circuits, and our stdout stays ONE JSON object or empty.
-
 const PAYLOAD = JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'echo hi' } });
 
-// Fixture members. Each writes a marker file so a short-circuit is provable by
-// the ABSENCE of a later member's marker, not by output alone.
 const MEMBERS = {
   'allow.sh': `printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":"safe"}}'`,
   'ask.sh': `printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"confirm"}}'`,
@@ -275,40 +232,19 @@ const MEMBERS = {
   'plain-stdout.sh': `printf 'just words'`,
   'exit1.sh': `printf 'broke\\n' >&2; exit 1`,
   'echo-stdin.sh': `printf 'SAW:'; cat`,
-  // Outruns the 500 ms bound the timeout test sets by 6x, so "was it killed?"
-  // is not a race — but stays short, because if the kill ever regressed this
-  // member would run to completion and the suite would pay it. The assertion
-  // still fails in that case (no kill message, wrong ordering), just cheaply.
   'hang.sh': `sleep 3`,
   'hang2.sh': `sleep 3`,
-  // Same shape as hang.sh, named like a real must-run security guard so the
-  // MUST_RUN_CHAIN_MEMBERS lookup (keyed by basename) actually fires in the
-  // fixture dir.
   'block-read-secrets.sh': `sleep 3`,
-  // The /pr-check literal guard is must-run too.
   'guard-pr-check-literal.sh': `sleep 3`,
-  // The relay write-deny fence (Guard D) is must-run too.
   'guard-relay-writes.sh': `sleep 3`,
-  // The worktree-isolation fence is must-run too.
   'block-edit-on-main.sh': `sleep 3`,
-  // The memory-index form guard is must-run too.
   'guard-memory-capture.sh': `sleep 3`,
-  // The bare-qmd-query fence is must-run too.
   'block-bare-qmd-query.sh': `sleep 3`,
   'block-agy-salus-egress.sh': `sleep 3`,
-  // A must-run member that CRASHES (not a timeout) — named like
-  // a real must-run guard so MUST_RUN_CHAIN_MEMBERS fires, exits 1 the way a
-  // `set -u` abort or a failed `.` source would.
   'block-jira-compound-write.sh': `printf 'boom\\n' >&2; exit 1`,
-  // A must-run member killed by a signal (null status), not via
-  // our own timeout path.
   'block-git-stash.sh': `kill -9 "$$"`,
-  // The LEGACY PreToolUse block spelling — valid output, and not a shape the
-  // merge allowlist could carry, so it has to short-circuit.
   'deny-legacy.sh': `printf '{"decision":"block","reason":"legacy block"}'`,
-  // Past the 16 MiB member buffer, so spawnSync returns ENOBUFS.
   'flood.sh': `head -c 17000000 /dev/zero | tr '\\0' 'x'`,
-  // Advisory bodies for the --lifecycle chain.
   'adv1.sh': `printf 'ADV-ONE\\n'`,
   'adv2.sh': `printf 'ADV-TWO\\n'`,
   'adv3.sh': `printf 'ADV-THREE\\n'`,
@@ -317,7 +253,6 @@ const MEMBERS = {
 function chainFixture() {
   const dir = makeTmpDir('hook-bash-chain-');
   for (const [name, body] of Object.entries(MEMBERS)) {
-    // Every member drops a marker so "did it run?" is observable.
     writeFileSync(join(dir, name), `#!/usr/bin/env bash\n: > "$(dirname "$0")/ran-${name}"\n${body}\n`);
     chmodSync(join(dir, name), 0o755);
   }
@@ -339,12 +274,6 @@ const runLifecycle = (dir, names, input = PAYLOAD) =>
 
 const ran = (dir, name) => existsSync(join(dir, `ran-${name}`));
 
-// A killed member leaves its `ran-*` marker (written before its body runs)
-// even when SIGKILL lands mid-write, truncating its JSON stdout — the same
-// starved-tail symptom the adjoining `ran()` assert already names, not a
-// different failure. Route the parse through that assertion (same message)
-// so retryFlaky treats it identically, instead of a raw
-// JSON.parse SyntaxError it correctly refuses to retry as unrelated.
 function parsedDecision(result, message) {
   let parsed = null;
   try {
@@ -365,24 +294,6 @@ function withChain(fn) {
   }
 }
 
-// Two chain-timeout tests race a trivial member's spawn against
-// MIN_MEMBER_TIMEOUT_MS (the 500ms floor a spent budget clamps to). That floor
-// is sized to the ~210ms per-member p95 the launcher's own comment documents —
-// "usually still finishes", not a guarantee — so a loaded box (this suite's own
-// prior chain tests, or a neighbor process) can occasionally push a bash.exe
-// spawn past 500ms with no launcher misbehaviour at all. Retrying the whole
-// attempt re-checks the SAME assertions (nothing here is loosened); it only
-// absorbs transient scheduling noise the floor was never meant to survive.
-//
-// Residual risk: a GENUINE intermittent launcher
-// regression that occasionally starves the tail would raise this exact same
-// assertion, so no message-based filter can tell it apart from spawn-latency
-// noise — that is inherent to any retry-tolerant flake fix, not something
-// this function can algorithmically close. The distinction was made ONCE,
-// out-of-band: a controlled A/B toggle of windowsHide (the commit under
-// bisection) reproduced the identical failure with the flag OFF, and every
-// failing run's stderr showed the launcher's kill/skip/clamp bounds reported
-// correctly — only the wall-clock "did it finish in time" race varied.
 function retryFlaky(fn, expectedMessages, attempts = 8) {
   const messages = Array.isArray(expectedMessages) ? expectedMessages : [expectedMessages];
   for (let i = 1; i <= attempts; i++) {
@@ -390,11 +301,6 @@ function retryFlaky(fn, expectedMessages, attempts = 8) {
       fn();
       return;
     } catch (err) {
-      // Only retry the KNOWN timing-sensitive assertions: a
-      // blanket catch-and-retry would also mask a real intermittent launcher
-      // regression surfacing as a DIFFERENT assertion — a wrong kill/skip
-      // message, the decision, or any non-assertion error. Those must fail
-      // on the first attempt, not get silently retried away.
       if (!(err instanceof assert.AssertionError) || !messages.some((m) => err.message.includes(m))) throw err;
       if (i === attempts) throw err;
     }
@@ -406,7 +312,6 @@ test('chain runs members in order and every member sees the full stdin', () => {
     const result = runChain(dir, ['echo-stdin.sh', 'plain-stdout.sh']);
     assert.equal(result.status, 0, result.stderr);
     assert.equal(result.stdout, '');
-    // Both bodies land on OUR stderr, in chain order, never on stdout.
     assert.equal(result.stderr, `SAW:${PAYLOAD}\njust words\n`);
   });
 });
@@ -447,27 +352,15 @@ test('chain drops an unmergeable key with a warning instead of mis-merging it', 
   });
 });
 
-// The entry's `timeout` bounds the WHOLE chain now, so a member
-// that hangs must not be allowed to spend the budget the later security guards
-// need — Claude Code would kill the entry and, because a PreToolUse timeout
-// fails OPEN, skip them silently. Each member carries its own bound instead.
 test('a hung chain member is killed and the chain continues past it', () => {
   retryFlaky(() => withChain((dir) => {
     const result = spawnSync(
       process.execPath,
       [LAUNCHER, '--chain', join(dir, 'hang.sh'), join(dir, 'allow.sh')],
-      // 2000ms, not the 500ms floor: this member's bound is a free choice (the
-      // budget is untouched, default 50s), so give the member AFTER the kill
-      // real headroom to spawn under load rather than racing the floor itself —
-      // that race is what the budget-clamp test below exists to cover.
       { encoding: 'utf8', input: PAYLOAD, env: { ...process.env, RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS: '2000' } },
     );
-    // Not a deny: a hook that outran its bound is skipped, exactly as it was
-    // when Claude Code killed it as its own settings entry.
     assert.notEqual(result.status, 2);
-    // The verbose per-skip line collapsed to one compact line.
     assert.match(result.stderr, /^run-hook-with-bash: SKIP hang\.sh \(budget=2000ms elapsed=\d+ms\) — guard did not evaluate this call\.$/m);
-    // The load-bearing half: the member AFTER the hang still ran.
     assert.equal(ran(dir, 'allow.sh'), true, 'a hung member must not starve later guards');
     assert.equal(
       parsedDecision(result, 'a hung member must not starve later guards').hookSpecificOutput.permissionDecision,
@@ -476,8 +369,6 @@ test('a hung chain member is killed and the chain continues past it', () => {
   }), 'a hung member must not starve later guards');
 });
 
-// A member's own children (a jq it is waiting on) die with it, or a killed
-// guard leaves a process pinning a core after the call was already denied.
 test('a member killed for its bound takes its whole process group with it', { skip: process.platform === 'win32' }, () => {
   withChain((dir) => {
     const pidFile = join(dir, 'grandchild.pid');
@@ -495,21 +386,17 @@ test('a member killed for its bound takes its whole process group with it', { sk
       });
       assert.match(result.stderr, /SKIP orphan\.sh/);
       pid = Number(readFileSync(pidFile, 'utf8'));
-      // a reaped-late zombie is dead too: only a live process state counts
       const alive = (p) => /^[^Z]/.test(spawnSync('ps', ['-o', 'stat=', '-p', String(p)], { encoding: 'utf8' }).stdout.trim());
       assert.equal(alive(process.pid), true, 'the liveness probe must see this test process alive');
       const until = Date.now() + 3000;
       while (alive(pid) && Date.now() < until) spawnSync('sleep', ['0.1']);
       assert.equal(alive(pid), false, 'the killed member left its child running');
     } finally {
-      if (pid) try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ }
+      if (pid) try { process.kill(pid, 'SIGKILL'); } catch { }
     }
   });
 });
 
-// The command model runs jq as `timeout --foreground -k 2 N jq …`. A plain
-// `timeout` moves itself and jq into a group of their own, which the runner's
-// group kill would miss.
 const timeoutBin = ['timeout', 'gtimeout'].find((b) => spawnSync(b, ['--version']).status === 0);
 test('a member killed for its bound takes a jq it runs under timeout --foreground with it', { skip: process.platform === 'win32' || !timeoutBin }, () => {
   withChain((dir) => {
@@ -534,14 +421,11 @@ test('a member killed for its bound takes a jq it runs under timeout --foregroun
       while (alive(pid) && Date.now() < until) spawnSync('sleep', ['0.1']);
       assert.equal(alive(pid), false, 'the killed member left its timed jq running');
     } finally {
-      if (pid) try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ }
+      if (pid) try { process.kill(pid, 'SIGKILL'); } catch { }
     }
   });
 });
 
-// N members at the full per-member bound can outlast the ENTRY's timeout, and
-// that budget blowing is what silently skips the tail. The chain clamps each
-// member to what is left, so it always reaches its own end and reports there.
 test('a spent chain budget clamps later members instead of overrunning the entry', () => {
   retryFlaky(() => withChain((dir) => {
     const result = spawnSync(
@@ -552,42 +436,17 @@ test('a spent chain budget clamps later members instead of overrunning the entry
         input: PAYLOAD,
         env: {
           ...process.env,
-          // Per-member bound deliberately LARGER than the whole-chain budget:
-          // without the clamp the two hangs alone would run 2 x 4000ms.
           RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS: '4000',
           RUN_HOOK_CHAIN_BUDGET_MS: '1200',
         },
       },
     );
-    // Assert the BOUNDS the launcher reports, not wall clock: a killed member
-    // can leave an orphaned `sleep` holding the pipe on Windows, which makes
-    // elapsed time measure the fixture rather than the clamp.
-    //
-    // Every skip is also reported BY US — that is the point: a budget this far
-    // gone still ends with the launcher naming what it dropped, where letting
-    // the entry's own timeout fire would have skipped the tail silently.
-    //
-    // First member: clamped to ~1200ms (the whole budget), well under its own
-    // 4000ms bound — proof the budget clamp binds at all. Real overhead
-    // between capturing the deadline and spawning member 1 can shave a few ms
-    // off under load (observed 1199ms), so match a narrow window rather than
-    // the exact literal — 10ms covers the observed jitter with
-    // margin without loosening enough to hide a materially early clamp (a
-    // wider window would mask a real regression that fires the clamp early).
-    // This is itself a timing-sensitive assertion, so it carries
-    // a message and is retried too (below) — a heavier-loaded host shaving
-    // more than 10ms is the same spawn-latency story as the other two.
     assert.match(
       result.stderr,
       /run-hook-with-bash: SKIP hang\.sh \(budget=(119[0-9]|1200)ms/,
       'first member clamp fell outside the expected budget window',
     );
-    // Second: budget spent, so it lands on the 500ms floor, not on 0ms and not
-    // on its own 4000ms bound.
     assert.match(result.stderr, /run-hook-with-bash: SKIP hang2\.sh \(budget=500ms/);
-    // The floor is the other half: a spent budget clamps the tail, but never to
-    // a 0ms slice — the guard after two hangs still gets to decide, and its
-    // decision still reaches the model.
     assert.equal(ran(dir, 'allow.sh'), true, 'a spent budget must not starve the tail to 0ms');
     assert.equal(
       parsedDecision(result, 'a spent budget must not starve the tail to 0ms').hookSpecificOutput.permissionDecision,
@@ -596,9 +455,6 @@ test('a spent chain budget clamps later members instead of overrunning the entry
   }), ['a spent budget must not starve the tail to 0ms', 'first member clamp fell outside the expected budget window']);
 });
 
-// Chaining BUFFERS member output (a lone hook streams with `stdio: 'inherit'`
-// and has no ceiling), so buffer overflow is a hazard chaining introduced. It
-// must never become a deny — a chatty hook is not grounds to block a tool call.
 test('a member that overflows the output buffer is skipped, not turned into a deny', () => {
   withChain((dir) => {
     const result = runChain(dir, ['flood.sh', 'allow.sh']);
@@ -609,15 +465,6 @@ test('a member that overflows the output buffer is skipped, not turned into a de
   });
 });
 
-// -------------------------------------------------- EPIPE-with-status is not a launcher failure
-//
-// spawnSync surfaces EPIPE on the parent's stdin WRITE when the child exits
-// before draining it (a guard that returns on its first line, or the write
-// racing the child's exit under load — 2d687f9c, main red 2026-09-12). The
-// child still ran to completion, so its own status/stdout/stderr are the real
-// verdict. A payload well past the 64 KiB pipe buffer makes the write land
-// after the fixture has already closed its stdin and exited, reproducing the
-// race deterministically instead of relying on scheduler timing.
 const EPIPE_PAYLOAD = JSON.stringify({
   hook_event_name: 'PreToolUse',
   tool_name: 'Bash',
@@ -654,13 +501,6 @@ test('a lone (non-chain) hook that exits without reading stdin still ALLOWS on a
   assert.doesNotMatch(result.stderr, /failed to start/);
 });
 
-// CONTROL: only EPIPE with a NUMERIC status (proof the child actually exited)
-// may fall through. Every other spawn error, and EPIPE with a null status (the
-// child never exited — e.g. it was itself killed), stays fail-closed. Exercised
-// as a unit test on the extracted predicate rather than end-to-end: system bash
-// always resolves on this box, so there is no way to force a genuine non-EPIPE
-// `result.error` out of the real launcher without corrupting the system's own
-// /bin/bash — the boundary the predicate encodes is the actual thing at risk.
 test('isRecoverableEpipe only accepts EPIPE paired with a numeric status or a terminating signal', () => {
   assert.equal(isRecoverableEpipe({ error: { code: 'EPIPE' }, status: null }), false);
   assert.equal(isRecoverableEpipe({ error: { code: 'EPIPE' }, status: null, signal: null }), false);
@@ -670,27 +510,6 @@ test('isRecoverableEpipe only accepts EPIPE paired with a numeric status or a te
   assert.equal(isRecoverableEpipe({ error: { code: 'EPIPE' }, status: null, signal: 'SIGKILL' }), true);
 });
 
-// -------------------------------------------------- must-run vs skippable
-//
-// A shared chain budget can starve a LATE member down to the floor. Before
-// this, every starved member was skipped-and-continued, including the deny-
-// capable security guards — an advisory shape wrong for a security fence.
-// Neither test below races a trivial follow-up member's spawn window the way
-// the two retryFlaky tests above do (no member has to spawn+finish inside a
-// tight post-kill window): the must-run test denies before `allow.sh` would
-// ever need to run, and the skippable test chains only the starved member
-// itself. So neither needs retryFlaky.
-
-// This list is pinned EXACTLY on purpose: promoting a guard to must-run changes
-// what a starved chain does to a real tool call, so it is a deliberate edit
-// here, never an incidental one. Keep it in sync with MUST_RUN_CHAIN_MEMBERS in
-// run-hook-with-bash.js.
-//
-// block-write-into-main-checkout.sh is the destination-write fence; its entry
-// may precede the hook being wired. The set is
-// BASENAME-keyed and is consulted only when a member with that basename has
-// been starved of budget, so naming a file that does not exist yet is inert:
-// nothing looks the entry up until that hook is actually wired into a chain.
 test('MUST_RUN_CHAIN_MEMBERS covers exactly the deny-capable security guards', () => {
   assert.deepEqual(
     [...MUST_RUN_CHAIN_MEMBERS].sort(),
@@ -712,9 +531,11 @@ test('MUST_RUN_CHAIN_MEMBERS covers exactly the deny-capable security guards', (
       'block-unexpanded-file-path.sh',
       'block-write-into-main-checkout.sh',
       'check-cr-marker-on-pr-create.sh',
+      'guard-chief-ctl-role.sh',
       'guard-decision-number.sh',
       'guard-judge-write-scope.sh',
       'guard-memory-capture.sh',
+      'guard-outside-issue-create.sh',
       'guard-pr-check-literal.sh',
       'guard-readiness-tools.sh',
       'guard-relay-writes.sh',
@@ -722,10 +543,6 @@ test('MUST_RUN_CHAIN_MEMBERS covers exactly the deny-capable security guards', (
   );
 });
 
-// The real fence, behind a first member that spends the whole shared chain budget: a skipped
-// fence is an open fence, so it runs in its own window and the chain denies the subagent's write.
-// A jq shim that waits 0.9 s makes the fence slower than the 500 ms floor a starved advisory
-// member gets, and faster than its own 2000 ms window (as the starved tail above).
 test('a starved subagent release-operator fence still runs and denies', () => {
   const dir = makeTmpDir('hook-bash-starve-fence-');
   try {
@@ -774,8 +591,6 @@ test('a must-run member over its budget DENIES the chain instead of being skippe
       result.stderr,
       /^run-hook-with-bash: DENY block-read-secrets\.sh \(budget=500ms elapsed=\d+ms\) — must-run guard did not evaluate this call; failing closed\.\n$/,
     );
-    // The load-bearing half: a starved must-run guard ends the chain, it does
-    // not let a later member decide in its place.
     assert.equal(ran(dir, 'allow.sh'), false, 'a starved must-run guard must deny, not skip past it');
 
     const rows = readFileSync(logFile, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
@@ -800,22 +615,11 @@ test('an overrunning salus egress floor denies even when a sibling emitted allow
   });
 });
 
-// A must-run member starved by the SHARED chain budget (an
-// upstream non-must-run member ate it) must get its own dedicated evaluation
-// window rather than being denied unevaluated at whatever floor was left. The
-// guard here needs 900ms to decide — more than the MIN_MEMBER_TIMEOUT_MS
-// floor (500ms) the old clamp would have left it, less than its own full
-// per-member timeout (2000ms). hog.sh's bound is deliberately tighter than
-// its own sleep, so it ALWAYS overruns and eats the whole 600ms chain budget,
-// making the tail's shared-budget remainder land on the floor deterministically
-// (Math.max's floor, not a race) — this fixture never depends on the retry
-// wrapper the two timing-sensitive tests above need.
 test('a must-run member starved by the shared chain budget gets its own window and still decides', () => {
   const dir = makeTmpDir('hook-bash-starve-');
   try {
     writeFileSync(join(dir, 'hog.sh'), `#!/usr/bin/env bash\n: > "$(dirname "$0")/ran-hog.sh"\nsleep 3\n`);
     chmodSync(join(dir, 'hog.sh'), 0o755);
-    // Named like the real must-run tail from the ticket's own incident.
     writeFileSync(
       join(dir, 'block-chokepoint-env-prefix.sh'),
       `#!/usr/bin/env bash\n: > "$(dirname "$0")/ran-tail.sh"\nsleep 0.9\nprintf '%s' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":"fast"}}'\n`,
@@ -847,16 +651,6 @@ test('a must-run member starved by the shared chain budget gets its own window a
   }
 });
 
-// The denial message for a genuinely starved-and-still-timed-out
-// must-run member must NAME the upstream member that ate the shared budget,
-// not merely the starved tail — the ticket's DONE WHEN instrumentation ask.
-// hog.sh's bound is clamped to the MIN_MEMBER_TIMEOUT_MS floor (500ms,
-// deterministic regardless of jitter — see the comment on the test above),
-// which always leaves the tail's shared remainder starved below its own
-// 900ms window. The tail's body (1.3s) is longer even than that full 900ms
-// window, so it denies on a REAL timeout of its OWN window, not the shared
-// clamp — proving the consumer note reports upstream starvation that
-// happened regardless of the ultimate cause of this member's own denial.
 test('a starved-then-still-timed-out must-run member names the upstream budget consumer', () => {
   const dir = makeTmpDir('hook-bash-starve-consumer-');
   try {
@@ -882,9 +676,6 @@ test('a starved-then-still-timed-out must-run member names the upstream budget c
       },
     );
     assert.equal(result.status, 2, result.stderr);
-    // hog.sh's OWN skip line always names hog.sh (that is not the point being
-    // tested) — the DENY line ITSELF, for the starved tail, must also name
-    // hog.sh as the budget consumer, not just report the tail's own elapsed.
     const denyLine = result.stderr.split('\n').find((l) => l.includes('DENY block-chokepoint-env-prefix.sh'));
     assert.ok(denyLine, `expected a DENY line for the tail:\n${result.stderr}`);
     assert.match(denyLine, /hog\.sh/, 'the DENY line must name the member that ate the shared budget');
@@ -893,17 +684,6 @@ test('a starved-then-still-timed-out must-run member names the upstream budget c
   }
 });
 
-// A must-run member's own window must ALSO be capped
-// by an entry-safe deadline — left uncapped, several must-run members (or one
-// that hangs, here) can collectively outrun the settings.json entry `timeout`
-// (60s on every real chain that carries a must-run member). Claude Code then
-// kills the whole hook, and a killed PreToolUse hook fails OPEN — every guard
-// that had not run yet is silently skipped, where the runner itself would
-// have denied. Scaled ÷10 like the judge's own fixtures.sh. An outer
-// `timeout`-shaped kill on the LAUNCHER process itself (spawnSync's own
-// `timeout`/`killSignal`) stands in for that entry timeout: at base this
-// test's chain outruns it and gets killed with no decision emitted; the fix
-// must make the runner deny well inside it instead.
 test('a chain whose advisory members hang and eat the budget, then a hung must-run member, DENIES strictly before the entry timeout (F1)', () => {
   const dir = makeTmpDir('hook-bash-entry-deadline-');
   try {
@@ -912,7 +692,6 @@ test('a chain whose advisory members hang and eat the budget, then a hung must-r
       writeFileSync(join(dir, name), `#!/usr/bin/env bash\n: > "$(dirname "$0")/ran-${name}"\nsleep 100\n`);
       chmodSync(join(dir, name), 0o755);
     }
-    // Named like a real must-run guard so MUST_RUN_CHAIN_MEMBERS fires.
     writeFileSync(join(dir, 'block-read-secrets.sh'), `#!/usr/bin/env bash\n: > "$(dirname "$0")/ran-tail.sh"\nsleep 100\n`);
     chmodSync(join(dir, 'block-read-secrets.sh'), 0o755);
 
@@ -949,13 +728,6 @@ test('a chain whose advisory members hang and eat the budget, then a hung must-r
   }
 });
 
-// The same regression without any single member ever
-// hanging — several must-run members that each decide SLOWLY but always
-// within their own full window can still, uncapped, collectively outrun the
-// entry timeout. The fix must cap every window so the chain denies (here, via
-// the new pre-spawn deadline-exhausted path once no safe window is left)
-// strictly before the entry timeout, even though nothing ever times out on
-// its own merits.
 test('a chain of many slow-but-deciding must-run members DENIES strictly before the entry timeout (F1)', () => {
   const dir = makeTmpDir('hook-bash-entry-deadline-slow-');
   try {
@@ -1010,12 +782,6 @@ test('a chain of many slow-but-deciding must-run members DENIES strictly before 
   }
 });
 
-// The denial's "budget consumer" note must name the
-// member that actually spent the SHARED chain budget, not merely whichever
-// prior member has the largest raw elapsed time. block-destructive-commands.sh
-// here runs LONGER (1.2s) than hog.sh's own budget spend (1.0s) but does so
-// inside its OWN entry-safe window, after the shared budget was already gone —
-// the old max-elapsed heuristic would wrongly blame it instead of hog.sh.
 test('a starved denial names the member that actually spent the shared budget, not a later must-run member that ran longer in its own window (F2)', () => {
   const dir = makeTmpDir('hook-bash-consumer-attribution-');
   try {
@@ -1059,13 +825,6 @@ test('a starved denial names the member that actually spent the shared budget, n
   }
 });
 
-// mustRunWindow used to be
-// `Math.min(memberTimeoutMs(), entryDeadline - Date.now())` with no floor, so
-// a RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS override below MIN_MEMBER_TIMEOUT_MS
-// (500ms) always landed under the floor regardless of how much of the real
-// entry deadline was left — every must-run member was denied pre-spawn as
-// "entry deadline exhausted", even a chain that would decide in a few ms. The
-// fixture here decides instantly; the fix must let it actually run.
 test('a must-run member with a sub-floor RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS still gets a real window (N1)', () => {
   const dir = makeTmpDir('hook-bash-subfloor-member-');
   try {
@@ -1097,17 +856,6 @@ test('a must-run member with a sub-floor RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS still 
   }
 });
 
-// An advisory member's bound used
-// to be floored at MIN_MEMBER_TIMEOUT_MS (500ms) against the SHARED chain
-// budget only, never capped by the entry-safe deadline — several advisory
-// members after a slow must-run member could each add a floored 500ms slice
-// past the point where the real settings.json entry timeout fires, and a
-// killed entry fails the whole chain OPEN. Six advisory members that each
-// hang past their bound, with an entry deadline tight enough that only ~2 of
-// them fit inside it: at base, every one still gets the full 500ms floor
-// (~3s total), outrunning the outer harness stand-in for the real entry
-// timeout; the fix must shrink each member's bound as the entry deadline is
-// approached so the chain decides (with SKIPs) well inside it instead.
 test('advisory members are bounded by the entry deadline, not just the shared chain budget (N2)', () => {
   const dir = makeTmpDir('hook-bash-advisory-entry-deadline-');
   try {
@@ -1141,18 +889,7 @@ test('advisory members are bounded by the entry deadline, not just the shared ch
       `advisory members must decide (with SKIPs) before the entry timeout, not be killed by it (stderr: ${result.stderr})`,
     );
     assert.ok(wall < HARNESS_MS, `chain took ${wall}ms, must stay under the ${HARNESS_MS}ms harness stand-in for the entry timeout`);
-    // The real entry deadline is entryTimeoutMs - entrySafetyMarginMs = 1000 - 200 = 800ms from
-    // chain start; HARNESS_MS is only a generous outer kill-switch, not a tight check that the
-    // chain actually decided near that deadline rather than lingering toward the kill-switch
-    // itself.
     assert.ok(wall < 1500, `chain took ${wall}ms, must decide near the real ~800ms entry deadline, not merely avoid the ${HARNESS_MS}ms kill-switch`);
-    // typeof-number alone lets an early
-    // error (e.g. a crash) satisfy this test. All six members here are
-    // advisory (none in MUST_RUN_CHAIN_MEMBERS) and each hangs well past its
-    // bound, so every one is spawned and skipped (advisory members are never
-    // denied without spawning — that pre-spawn check only applies to
-    // must-run members) — the chain's carried status must land on the
-    // all-skipped value 1, never 0 (no emitter ran) or 2 (a deny).
     assert.equal(result.status, 1, `the chain must land on the all-skipped result, not crash or deny (stderr: ${result.stderr})`);
     const rows = readFileSync(logFile, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
     assert.equal(rows.length, names.length, `expected one skip entry per advisory member (stderr: ${result.stderr})`);
@@ -1170,8 +907,6 @@ test('advisory members are bounded by the entry deadline, not just the shared ch
   }
 });
 
-// A starved guard-pr-check-literal.sh must deny, never let the
-// bare scripts/cr literal fall through to the allow rule unchecked.
 test('a starved guard-pr-check-literal.sh DENIES the chain instead of being skipped', () => {
   withChain((dir) => {
     const result = spawnSync(
@@ -1189,10 +924,6 @@ test('a starved guard-pr-check-literal.sh DENIES the chain instead of being skip
   });
 });
 
-// guard-relay-writes.sh (Guard D) is deny-capable
-// and fails closed by its own header, but was missing from
-// MUST_RUN_CHAIN_MEMBERS — a starved run let its DENY be skipped instead of
-// failing the chain closed.
 test('a starved guard-relay-writes.sh DENIES the chain instead of being skipped', () => {
   withChain((dir) => {
     const result = spawnSync(
@@ -1210,9 +941,6 @@ test('a starved guard-relay-writes.sh DENIES the chain instead of being skipped'
   });
 });
 
-// block-edit-on-main.sh self-describes as a "security hook"
-// that "fails CLOSED" (worktree-isolation fence), but was missing from
-// MUST_RUN_CHAIN_MEMBERS.
 test('a starved block-edit-on-main.sh DENIES the chain instead of being skipped', () => {
   withChain((dir) => {
     const result = spawnSync(
@@ -1230,8 +958,6 @@ test('a starved block-edit-on-main.sh DENIES the chain instead of being skipped'
   });
 });
 
-// guard-memory-capture.sh denies (exit 2) a malformed auto-memory
-// write, but was missing from MUST_RUN_CHAIN_MEMBERS.
 test('a starved guard-memory-capture.sh DENIES the chain instead of being skipped', () => {
   withChain((dir) => {
     const result = spawnSync(
@@ -1249,8 +975,6 @@ test('a starved guard-memory-capture.sh DENIES the chain instead of being skippe
   });
 });
 
-// block-bare-qmd-query.sh denies (exit 2) a bare qmd search verb;
-// a starved run must deny too, or the orphaning call goes through.
 test('a starved block-bare-qmd-query.sh DENIES the chain instead of being skipped', () => {
   withChain((dir) => {
     const result = spawnSync(
@@ -1306,9 +1030,6 @@ test('UNEXPANDED_FILE_PATH_OK=1 in the launcher env reaches the long-path guard 
   assert.equal(run.laterRan, true, 'the switched-off guard lets the chain reach the next member');
 });
 
-// A must-run member that crashes (exits with anything other
-// than 0 or 2) must deny the chain the same as one that times out, not fall
-// to the generic non-blocking error path.
 test('a must-run member that crashes DENIES the chain instead of falling open', () => {
   withChain((dir) => {
     const result = runChain(dir, ['block-jira-compound-write.sh', 'allow.sh']);
@@ -1318,7 +1039,6 @@ test('a must-run member that crashes DENIES the chain instead of falling open', 
   });
 });
 
-// Same, for a must-run member killed by a signal (null status).
 test('a must-run member killed by a signal DENIES the chain and names the signal', () => {
   withChain((dir) => {
     const result = runChain(dir, ['block-git-stash.sh', 'allow.sh']);
@@ -1346,7 +1066,6 @@ test('a skippable member over budget produces exactly one stderr line and one JS
         env: { ...process.env, RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS: '500', RUN_HOOK_CHAIN_SKIP_LOG: logFile },
       },
     );
-    // Not a deny — hang.sh is not in MUST_RUN_CHAIN_MEMBERS.
     assert.notEqual(result.status, 2);
     assert.match(
       result.stderr,
@@ -1365,17 +1084,12 @@ test('a skippable member over budget produces exactly one stderr line and one JS
   });
 });
 
-// A starved guard's own command text can BE
-// a secret read (block-read-secrets.sh is itself must-run-able), so the JSONL
-// row must never carry it verbatim.
 test('a secret-shaped token in the starved command is redacted in the JSONL row', () => {
   withChain((dir) => {
     const logFile = join(dir, 'skips.jsonl');
     const input = JSON.stringify({
       hook_event_name: 'PreToolUse',
       tool_name: 'Bash',
-      // Low-entropy filler (not a real credential shape) so this fixture
-      // does not itself trip the gitleaks generic-api-key scan.
       tool_input: { command: 'curl -H "AUTH_TOKEN=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" https://example.com' },
     });
     spawnSync(
@@ -1394,9 +1108,6 @@ test('a secret-shaped token in the starved command is redacted in the JSONL row'
   });
 });
 
-// The starved command is redacted before it is cut to its short form. A huge
-// identifier-like run in it must not stall the launcher: the same secret
-// patterns backtrack badly on one, and this runs for a refused call too.
 test('a huge identifier-like command in a starved call is logged promptly', () => {
   for (const command of ['a'.repeat(300000), 'KEY'.repeat(3000)]) {
     withChain((dir) => {
@@ -1420,8 +1131,6 @@ test('a huge identifier-like command in a starved call is logged promptly', () =
   }
 });
 
-// A token the redaction window cuts is too short for any pattern once cut, and redacting the long
-// arguments before it shortens the text enough to bring the fragment inside the short form.
 test('a token cut by the redaction window does not reach the starved-call log in part', () => {
   withChain((dir) => {
     const logFile = join(dir, 'skips.jsonl');
@@ -1441,18 +1150,12 @@ test('a token cut by the redaction window does not reach the starved-call log in
   });
 });
 
-// The credential in an "Authorization:
-// Bearer <token>" header sits in a SEPARATE word after the scheme, which the
-// name=value redaction alone does not reach.
 test('a Bearer-scheme credential is redacted even when short', () => {
   withChain((dir) => {
     const logFile = join(dir, 'skips.jsonl');
     const input = JSON.stringify({
       hook_event_name: 'PreToolUse',
       tool_name: 'Bash',
-      // Not a literal `curl -H "Authorization: Bearer ..."` shape (avoids
-      // gitleaks' dedicated curl-auth-header rule on this fixture) — the
-      // header text alone is enough to exercise the redaction pass.
       tool_input: { command: 'echo "Authorization: Bearer shorttoken123"' },
     });
     spawnSync(
@@ -1466,18 +1169,12 @@ test('a Bearer-scheme credential is redacted even when short', () => {
     );
     const rows = readFileSync(logFile, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
     assert.equal(rows.length, 1);
-    // The credential is gone either way — whether "Bearer" itself survives
-    // depends on redaction pass ORDER (NAMED_SECRET_ASSIGNMENT's own "Authorization:"
-    // match can also consume the now-adjacent "Bearer" word on a second pass),
-    // which is an implementation detail this test does not pin.
     assert.doesNotMatch(rows[0].toolCall, /shorttoken123/, 'the credential word after the scheme must not reach the durable log');
     assert.match(rows[0].toolCall, /<redacted>/);
   });
 });
 
-// curl's `-u user:pass` shorthand and URL
 // userinfo (`https://user:pass@host`) carry a credential outside every other
-// pattern's shape.
 test('curl -u/--user and URL userinfo credentials are redacted', () => {
   withChain((dir) => {
     const logFile = join(dir, 'skips.jsonl');
@@ -1503,15 +1200,11 @@ test('curl -u/--user and URL userinfo credentials are redacted', () => {
   });
 });
 
-// The merge allowlist cannot carry a top-level `decision`, so if this did not
-// short-circuit, a later member's `allow` would win and a refusal would have
-// silently become an approval.
 test('the legacy top-level decision:block short-circuits like a permissionDecision deny', () => {
   withChain((dir) => {
     const result = runChain(dir, ['deny-legacy.sh', 'allow.sh']);
     assert.equal(result.status, 2);
     assert.equal(ran(dir, 'allow.sh'), false, 'a legacy block must end the chain');
-    // Passed through verbatim, so Claude Code sees the block it was given.
     assert.equal(JSON.parse(result.stdout).decision, 'block');
   });
 });
@@ -1522,7 +1215,6 @@ test('the first deny short-circuits: a later member never runs', () => {
     assert.equal(result.status, 2);
     assert.equal(ran(dir, 'deny-exit2.sh'), true);
     assert.equal(ran(dir, 'plain-stdout.sh'), false, 'chain must not run past the first deny');
-    // Verbatim, and only the denier's: no earlier member's held output.
     assert.equal(result.stdout, 'DENY-STDOUT');
     assert.equal(result.stderr, 'deny reason\n');
   });
@@ -1546,8 +1238,6 @@ test('a non-blocking member error carries its rc only when nothing decided', () 
     assert.match(failed.stderr, /broke/);
   });
   withChain((dir) => {
-    // A real decision outranks the error rc — exit 2/0 are the only outcomes
-    // Claude Code acts on, and a JSON decision must reach it.
     const decided = runChain(dir, ['exit1.sh', 'allow.sh']);
     assert.equal(decided.status, 0);
     assert.match(decided.stdout, /"permissionDecision":"allow"/);
@@ -1596,13 +1286,6 @@ test('mergeHookOutputs keeps continue:false and stopReason from any member', () 
   assert.deepEqual(dropped, ['decision@b.sh']);
 });
 
-// ------------------------------------------------------ lifecycle mode
-//
-// The advisory contract: SessionStart hooks have no permission gate, so every
-// member's stdout is CONCATENATED to ours, a member's failure never stops the
-// chain and never changes our exit, and we always exit 0 once the whole-chain
-// validation the PreToolUse path already performs has passed.
-
 test('lifecycle concatenates every member body in chain order', () => {
   withChain((dir) => {
     const result = runLifecycle(dir, ['adv1.sh', 'adv2.sh', 'adv3.sh']);
@@ -1611,17 +1294,6 @@ test('lifecycle concatenates every member body in chain order', () => {
   });
 });
 
-// A member that never reads stdin (every advisory body here is a
-// bare `printf`) can exit before OUR write of the shared `input` payload
-// finishes landing in its pipe. That write then gets EPIPE even though the
-// member ran to completion and its stdout was fully captured — the same
-// recoverable case `isRecoverableEpipe` exists to absorb in the non-lifecycle
-// loop below (:589). The lifecycle loop's `if (result.error)` at :511 has no
-// such guard, so a recoverable EPIPE is treated as a launch failure and the
-// member's stdout is dropped via `continue`. A payload past the OS pipe
-// buffer (64 KiB on Linux) makes the child-exits-before-write-finishes race
-// deterministic instead of load-dependent, reproducing CI's flaky drop
-// on demand.
 test('lifecycle keeps a member\'s stdout when writing its stdin EPIPEs', () => {
   withChain((dir) => {
     const bigInput = 'x'.repeat(200_000);
@@ -1634,7 +1306,6 @@ test('lifecycle keeps a member\'s stdout when writing its stdin EPIPEs', () => {
 test('lifecycle keeps going past a member that exits 2, and still exits 0', () => {
   withChain((dir) => {
     const result = runLifecycle(dir, ['adv1.sh', 'deny-exit2.sh', 'adv3.sh']);
-    // exit 2 is the PreToolUse deny convention; here there is nothing to deny.
     assert.equal(result.status, 0, result.stderr);
     assert.equal(ran(dir, 'adv3.sh'), true, 'a failing advisory must not silence the rest');
     assert.equal(result.stdout, 'ADV-ONE\nDENY-STDOUT\nADV-THREE\n');
@@ -1666,9 +1337,6 @@ test('--lifecycle without --chain is a usage error', () => {
   assert.match(result.stderr, /--lifecycle requires --chain/);
 });
 
-// Documented limitation: lifecycle mode does NOT merge JSON. A member emitting a
-// decision envelope is concatenated as text like any other body — no member does
-// today, and a SessionStart hook has no permission gate to address one to.
 test('lifecycle passes a JSON-emitting member through as plain text', () => {
   withChain((dir) => {
     const result = runLifecycle(dir, ['allow.sh', 'adv2.sh']);
@@ -1680,15 +1348,7 @@ test('lifecycle passes a JSON-emitting member through as plain text', () => {
   });
 });
 
-// ------------------------------------------------- settings wiring shape
-
 const SETTINGS = join(HERE, '..', '..', '.claude', 'settings.json');
-// The wired command is now `if [ -f run-node.sh ]; then sh …
-// run-hook-with-bash.js" --chain <members>; else node …
-// run-hook-with-bash.js" --chain <members>; fi` — the SAME member list
-// verbatim on both branches. Stop the capture at the first `;` (a chain
-// member's quoted path never contains one) so it reads only the first
-// branch's list, not both concatenated.
 const CHAIN_RE = /run-hook-with-bash\.js"\s+--chain\s+([^;]*)/;
 
 function chainMembersOf(command) {
@@ -1705,7 +1365,6 @@ function preToolUseGroups() {
   return groupsOf('PreToolUse');
 }
 
-// Both chained events.
 const CHAINED_EVENTS = ['PreToolUse', 'SessionStart'];
 
 test('every chained hook member exists and appears at most once in its chain', () => {
@@ -1725,13 +1384,6 @@ test('every chained hook member exists and appears at most once in its chain', (
   }
 });
 
-// The launcher's own budget only bounds a chain if the ENTRY outlives it: a
-// `timeout` below budget + members x floor lets Claude Code SIGKILL the launcher
-// while it still believes it has time, before it reports the members it skipped.
-// The SessionStart chain once shipped at 30 s against a 50 s budget by
-// inheriting the largest of the four per-hook timeouts it replaced; this asserts
-// the worst case the clamp comment already documents, so the next chain cannot
-// drift the same way.
 test('every chained entry outlives the launcher worst case (budget + members x floor)', () => {
   for (const event of CHAINED_EVENTS) {
     for (const group of groupsOf(event)) {
@@ -1749,9 +1401,6 @@ test('every chained entry outlives the launcher worst case (budget + members x f
   }
 });
 
-// --lifecycle is what makes an advisory chain's stdout reach the model at all:
-// without it the PreToolUse rules divert every non-JSON body to stderr. On a
-// PreToolUse chain the inverse holds — it would drop the deny short-circuit.
 test('the SessionStart chain is --lifecycle and no PreToolUse chain is', () => {
   const lifecycled = (command) => /--chain\s+--lifecycle\s/.test(String(command));
   const chains = (event) => groupsOf(event)
@@ -1764,9 +1413,6 @@ test('the SessionStart chain is --lifecycle and no PreToolUse chain is', () => {
   for (const command of chains('PreToolUse')) assert.ok(!lifecycled(command), `PreToolUse chain must NOT be --lifecycle: ${command}`);
 });
 
-// auto-arm-on-cap is the ONE side-effecting PreToolUse hook: it must fire for
-// every tool AND regardless of an earlier deny, so it keeps its own `*` entry.
-// Chaining it would let an earlier guardrail's deny silently disarm it.
 test('auto-arm-on-cap.sh is never chained', () => {
   for (const group of preToolUseGroups()) {
     for (const hook of group.hooks || []) {
@@ -1776,10 +1422,6 @@ test('auto-arm-on-cap.sh is never chained', () => {
   }
 });
 
-// The whole point of the dispatcher is ONE launch per tool event. That only
-// holds while the chain-carrying matchers stay pairwise disjoint — two matching
-// blocks is two launches again, and the drift would be invisible in a diff.
-// Mirrors the OVERLAP probe in scripts/codex/test-codex-hook-parity.sh.
 test('chain-carrying PreToolUse matchers are pairwise disjoint', () => {
   const matchers = [];
   const tools = new Set();
@@ -1797,8 +1439,6 @@ test('chain-carrying PreToolUse matchers are pairwise disjoint', () => {
   }
   assert.deepEqual(overlaps, []);
 });
-
-// ---------------------------------------------------- integrity
 
 function withEnv(overrides, fn) {
   const saved = {};
@@ -1868,11 +1508,6 @@ test('verifyProjectHookIntegrity denies a pinned script whose on-disk content dr
   }
 });
 
-// A pin drift on the auto-arm-on-cap watchdog skips it with a
-// once-per-session notice instead of denying; every other failure still denies.
-// Fixture: a temp project with a stub watchdog at its real path (identity is by
-// path; the real watchdog's side effects must not run here), a lib it sources,
-// and two other members, all pinned by a legacy record hashed once at creation.
 const hookIntegrity = require('./hook-integrity.js');
 const WD_REL = 'scripts/hooks/auto-arm-on-cap.sh';
 
@@ -2347,7 +1982,7 @@ test('report pass: R3n — every other append shape is refused', () => {
       'staged copy': appendCmd(fx, { script: staged }),
       'another doc': appendCmd(fx, { doc: `'${fx.doc2}'` }),
       'a succession bullet': appendCmd(fx, { text: "'SUCCESSION accepted: T-evil replaces T-chief'" }),
-      'a proof bullet': appendCmd(fx, { text: "'PROOF HIMMEL-1 o1 PASS 2026-11-27 x'" }),
+      'a proof bullet': appendCmd(fx, { text: "'PROOF ACME-1 o1 PASS 2026-11-27 x'" }),
       'another marker': appendCmd(fx, { text: "'LIVE — pin drift'" }),
     };
     for (const [name, command] of Object.entries(variants)) {
@@ -2609,9 +2244,6 @@ test('report pass: R13 — only the context guard and the watchdog source anythi
   }
 });
 
-// `..` segments and symlinks are resolved BEFORE the project-local
-// and pin decisions. Fixture: a pinned guard under <dir>/scripts/hooks, a
-// tampered copy of it, and a sibling directory outside the project.
 function dotdotFixture() {
   const fs = require('node:fs');
   const dir = makeTmpDir('hook-integrity-dotdot-');
@@ -2639,12 +2271,12 @@ test('a `..` alias of a pinned, tampered hook is checked against the pin of its 
   try {
     const alias = `${fx.dir}/scripts/../scripts/hooks/guard.sh`;
     withEnv(fx.env, () => {
-      assert.equal(verifyProjectHookIntegrity(alias, 's1').ok, true); // untouched: verifies like the plain path
+      assert.equal(verifyProjectHookIntegrity(alias, 's1').ok, true);
       writeFileSync(fx.scriptPath, 'echo tampered\n');
       const result = verifyProjectHookIntegrity(alias, 's1');
       assert.equal(result.ok, false);
       assert.equal(result.relPath, fx.scriptRel);
-      assert.equal(verifyProjectHookIntegrity(fx.scriptPath, 's1').ok, false); // control: the plain path still denies
+      assert.equal(verifyProjectHookIntegrity(fx.scriptPath, 's1').ok, false);
     });
   } finally {
     fx.cleanup();
@@ -2696,7 +2328,7 @@ test('a pinned hook swapped for a symlink to an unpinned in-project file is stil
       fx.fs.rmSync(fx.scriptPath);
       fx.fs.symlinkSync(join(fx.dir, 'scripts', 'hooks', 'other.sh'), fx.scriptPath);
       const result = verifyProjectHookIntegrity(fx.scriptPath, 's1');
-      assert.equal(result.ok, false); // the pin of the spelled path must still bind, not only the target's
+      assert.equal(result.ok, false);
       assert.equal(result.relPath, fx.scriptRel);
     });
   } finally {
@@ -2712,7 +2344,7 @@ test('the pin of a swapped leaf still binds when the hook is reached through a d
     fx.fs.symlinkSync(hooks, join(fx.dir, 'alias-hooks'));
     fx.fs.symlinkSync(join(hooks, 'other.sh'), join(hooks, 'mid.sh'));
     fx.fs.rmSync(fx.scriptPath);
-    fx.fs.symlinkSync(join(hooks, 'mid.sh'), fx.scriptPath); // guard.sh -> mid.sh -> other.sh
+    fx.fs.symlinkSync(join(hooks, 'mid.sh'), fx.scriptPath);
     withEnv(fx.env, () => {
       for (const spelled of [join(fx.dir, 'alias-hooks', 'guard.sh'), join(hooks, 'guard.sh')]) {
         const result = verifyProjectHookIntegrity(spelled, 's1');
@@ -2728,8 +2360,6 @@ test('the pin of a swapped leaf still binds when the hook is reached through a d
 test('`link/..` follows the link (kernel order), not a lexical collapse', () => {
   const fx = dotdotFixture();
   try {
-    // <dir>/hop -> <outside>/deep, so <dir>/hop/../scripts/hooks/guard.sh executes
-    // <outside>/scripts/hooks/guard.sh, though a lexical collapse reads <dir>/scripts/hooks/guard.sh.
     fx.fs.mkdirSync(join(fx.outside, 'deep'));
     fx.fs.symlinkSync(join(fx.outside, 'deep'), join(fx.dir, 'hop'));
     const viaHop = `${fx.dir}/hop/../scripts/hooks/guard.sh`;
@@ -2766,17 +2396,14 @@ test('a foreign path with no `..` stays allowed, and a missing project-local hoo
   }
 });
 
-// The claimed identities come from a kernel-order walk, so every
-// directory link a path passes through is checked under its own pin.
 test('a pinned hooks directory replaced by a link is still checked when reached through an alias', () => {
   const fx = dotdotFixture();
   try {
     const hooks = join(fx.dir, 'scripts', 'hooks');
     fx.fs.symlinkSync(hooks, join(fx.dir, 'alias-hooks'));
     withEnv(fx.env, () => {
-      assert.equal(verifyProjectHookIntegrity(fx.scriptPath, 's1').ok, true); // control: the wired spelling verifies
+      assert.equal(verifyProjectHookIntegrity(fx.scriptPath, 's1').ok, true);
       assert.equal(verifyProjectHookIntegrity(join(fx.dir, 'alias-hooks', 'guard.sh'), 's1').ok, true);
-      // scripts/hooks itself becomes a link to an unpinned in-project directory.
       fx.fs.mkdirSync(join(fx.dir, 'unpinned'));
       writeFileSync(join(fx.dir, 'unpinned', 'guard.sh'), 'echo tampered\n');
       fx.fs.rmSync(hooks, { recursive: true });
@@ -2831,7 +2458,6 @@ test('a backslash in a POSIX link target is a filename character, not a separato
 test('the alias cap also holds when a queued link frame is restored', () => {
   const fx = dotdotFixture();
   try {
-    // x1 -> x2 -> a1/../a6 queue two frames; each a<k> -> n<k> doubles the live aliases to 63.
     let at = fx.dir;
     for (let k = 1; k <= 6; k++) {
       fx.fs.mkdirSync(join(at, `n${k}`));
@@ -2842,7 +2468,7 @@ test('the alias cap also holds when a queued link frame is restored', () => {
     fx.fs.symlinkSync('a1/a2/a3/a4/a5/a6', join(fx.dir, 'x2'));
     fx.fs.symlinkSync('x2', join(fx.dir, 'x1'));
     withEnv(fx.env, () => {
-      assert.equal(verifyProjectHookIntegrity(join(at, 'f.sh'), 's1').ok, true); // control: the plain spelling
+      assert.equal(verifyProjectHookIntegrity(join(at, 'f.sh'), 's1').ok, true);
       assert.equal(verifyProjectHookIntegrity(join(fx.dir, 'x1', 'f.sh'), 's1').ok, false);
     });
   } finally {
@@ -2853,7 +2479,6 @@ test('the alias cap also holds when a queued link frame is restored', () => {
 test('`hop/..` after a directory link claims the target-side path, not the lexical collapse', () => {
   const fx = dotdotFixture();
   try {
-    // <dir>/scripts/hop -> <dir>/other/deep, so scripts/hop/../guard.sh runs other/guard.sh.
     fx.fs.mkdirSync(join(fx.dir, 'other', 'deep'), { recursive: true });
     writeFileSync(join(fx.dir, 'other', 'guard.sh'), 'echo other\n');
     writeFileSync(join(fx.dir, 'scripts', 'guard.sh'), 'echo scripts\n');
@@ -2862,8 +2487,6 @@ test('`hop/..` after a directory link claims the target-side path, not the lexic
     const writePins = (pins) => writeFileSync(join(fx.integrityDir, 's1.json'), JSON.stringify({ session_id: 's1', pins }));
     const viaHop = `${fx.dir}/scripts/hop/../guard.sh`;
     withEnv(fx.env, () => {
-      // The lexical spelling is claimed too (an over-claim only ever denies), so a
-      // differing pin on scripts/guard.sh is a safe-direction deny.
       writePins({ 'scripts/guard.sh': pin('scripts/guard.sh') });
       assert.equal(verifyProjectHookIntegrity(viaHop, 's1').ok, false);
       writePins({ 'other/guard.sh': pin('other/guard.sh') });
@@ -2877,8 +2500,6 @@ test('`hop/..` after a directory link claims the target-side path, not the lexic
   }
 });
 
-// A link target that is not valid UTF-8 cannot be walked faithfully (readlink and
-// realpath decode it lossily), so it fails closed rather than dropping the pin.
 const nonUtf8 = (dir, before, after) => Buffer.concat([Buffer.from(`${dir}/${before}`), Buffer.from([0xff]), Buffer.from(after)]);
 
 for (const [label, relative] of [['absolute', false], ['relative', true]]) {
@@ -2919,11 +2540,9 @@ test('an `X/..` spelling through a replaced X still claims the lexical pin', () 
   const fx = dotdotFixture();
   try {
     const hooks = join(fx.dir, 'scripts', 'hooks');
-    // scripts/hooks/sub -> x/y, so scripts/hooks/sub/../guard.sh runs x/guard.sh.
     fx.fs.mkdirSync(join(fx.dir, 'x', 'y'), { recursive: true });
     writeFileSync(join(fx.dir, 'x', 'guard.sh'), 'echo tampered\n');
     fx.fs.symlinkSync(join(fx.dir, 'x', 'y'), join(hooks, 'sub'));
-    // scripts/hooks -> ../u, so scripts/hooks/../hooks/guard.sh runs hooks/guard.sh.
     fx.fs.mkdirSync(join(fx.dir, 'u'));
     fx.fs.mkdirSync(join(fx.dir, 'hooks'));
     writeFileSync(join(fx.dir, 'hooks', 'guard.sh'), 'echo tampered\n');
@@ -2954,15 +2573,6 @@ test('a symlink loop fails closed; an unpinned, unrelated path stays allowed', (
   }
 });
 
-// The earlier non-UTF-8 round-trip check denied ANY path that
-// crossed a non-UTF-8 symlink target, even one strictly ABOVE the project —
-// where no alias it could produce ever claims an in-project pin key (the
-// `keys` loop below only accepts a candidate rooted at resolvedProject or
-// spelledProject). That fenced off a real filesystem shape: an ancestor
-// mounted or reached through a non-UTF-8-named link, e.g. a bind mount or a
-// locale-mismatched home directory. Fixture: <base>/anc -> a raw non-UTF-8
-// byte sequence (never decoded by us — only the KERNEL follows it, via the
-// clean lexical spelling `anc`), and the real project lives below that.
 function ancestorNonUtf8Fixture() {
   const fs = require('node:fs');
   const base = makeTmpDir('hook-integrity-ancestor-');
@@ -2977,9 +2587,9 @@ function ancestorNonUtf8Fixture() {
     join(integrityDir, 's1.json'),
     JSON.stringify({ session_id: 's1', pins: { [scriptRel]: gitBlobSha1(readFileSync(leaf)) } }),
   );
-  const anc = join(base, 'anc'); // clean name; its TARGET (rawName) carries the non-UTF-8 byte
+  const anc = join(base, 'anc');
   fs.symlinkSync(rawName, anc);
-  const projectDir = join(anc, 'proj'); // spelled via the clean link name, not the dirty target
+  const projectDir = join(anc, 'proj');
   const scriptPath = join(projectDir, 'scripts', 'hooks', 'guard.sh');
   const env = { CLAUDE_PROJECT_DIR: projectDir, HIMMEL_HOOK_INTEGRITY_DIR: integrityDir, HIMMEL_HOOK_INTEGRITY_BYPASS_OK: undefined };
   const cleanup = () => { for (const d of [base, integrityDir]) rmSync(d, { recursive: true, force: true }); };
@@ -2990,9 +2600,7 @@ test('a non-UTF-8 symlink ABOVE the project still verifies what is below it', { 
   const fx = ancestorNonUtf8Fixture();
   try {
     withEnv(fx.env, () => {
-      // (a) untampered, reached through the ancestor link: ALLOW, not the old unwalkable DENY.
       assert.equal(verifyProjectHookIntegrity(fx.scriptPath, 's1').ok, true);
-      // (b) tampered through that same ancestor: still DENY — the fix must not open anything.
       writeFileSync(fx.leaf, 'echo tampered\n');
       const result = verifyProjectHookIntegrity(fx.scriptPath, 's1');
       assert.equal(result.ok, false);
@@ -3003,19 +2611,6 @@ test('a non-UTF-8 symlink ABOVE the project still verifies what is below it', { 
   }
 });
 
-// (c) a non-UTF-8 link AT or BELOW the project must still fail closed — the
-// #1096 C1 rows above ("a hooks directory swapped for a ... non-UTF-8 link
-// target fails closed", "a pinned leaf swapped for a link with a non-UTF-8
-// target fails closed") already cover this and must stay green.
-
-// (d) the same C1 invariant, but the at/below-project non-UTF-8 link is
-// NESTED beneath an already-accepted above-project non-UTF-8 link on the
-// same walk. Once the first (ancestor) hop is accepted, `resolved` carries
-// that link's own unresolved spelling rather than a path lexically rooted
-// at resolvedProject — a naive string-prefix containment check on the
-// SECOND link would then misclassify it as "above" too and skip the
-// fail-closed path, however deep it actually sits. Regression coverage for
-// that specific drift.
 function nestedNonUtf8Fixture() {
   const fs = require('node:fs');
   const base = makeTmpDir('hook-integrity-nested-');
@@ -3033,10 +2628,10 @@ function nestedNonUtf8Fixture() {
     join(integrityDir, 's1.json'),
     JSON.stringify({ session_id: 's1', pins: { [scriptRel]: gitBlobSha1(readFileSync(leaf)) } }),
   );
-  const anc = join(base, 'anc'); // first hop: above-project, accepted
+  const anc = join(base, 'anc');
   fs.symlinkSync(rawAnc, anc);
   const projectDir = join(anc, 'proj');
-  fs.symlinkSync(rawHooks, join(projectDir, 'scripts', 'hooks')); // second hop: at/below-project
+  fs.symlinkSync(rawHooks, join(projectDir, 'scripts', 'hooks'));
   const scriptPath = join(projectDir, scriptRel);
   const env = { CLAUDE_PROJECT_DIR: projectDir, HIMMEL_HOOK_INTEGRITY_DIR: integrityDir, HIMMEL_HOOK_INTEGRITY_BYPASS_OK: undefined };
   const cleanup = () => { for (const d of [base, integrityDir]) rmSync(d, { recursive: true, force: true }); };
@@ -3059,18 +2654,6 @@ test(
   },
 );
 
-// (e) containment must be decided by the link's own LOCATION, not by
-// following it to its target. A non-UTF-8 link that SITS inside the
-// project, but whose (unreadable, untrusted) target points OUTSIDE it, must
-// still fail closed even when a LATER hop happens to lead back inside —
-// resolving the link's TARGET instead of its own location would read the
-// first hop as "above the project" (since the target sits outside) and let
-// the walk continue, silently skipping the fail-closed check the location
-// alone should have triggered. The outer link's own PARENT directory never
-// moves, so this needs no fast-path escape at scriptPath's own final
-// resolution: the walk's final destination legitimately sits inside the
-// project (via a second, valid, absolute symlink back in), only the
-// INTERMEDIATE hop is the ambiguous one.
 function linkEscapesProjectViaTargetFixture() {
   const fs = require('node:fs');
   const base = makeTmpDir('hook-integrity-escape-');
@@ -3088,10 +2671,7 @@ function linkEscapesProjectViaTargetFixture() {
   const rawOut = Buffer.concat([Buffer.from('out'), Buffer.from([0xff])]);
   const outReal = Buffer.concat([Buffer.from(`${base}/`), rawOut]);
   fs.mkdirSync(outReal, { recursive: true });
-  // outReal/guard.sh -> absolute, valid-UTF-8, back INSIDE the project.
   fs.symlinkSync(leaf, Buffer.concat([outReal, Buffer.from('/guard.sh')]));
-  // scripts/hooks -> ../../out<0xff> (relative, non-UTF-8). The link's own
-  // LOCATION is inside the project; only its TARGET is outside.
   const target = Buffer.concat([Buffer.from('../../'), rawOut]);
   fs.symlinkSync(target, join(projectDir, 'scripts', 'hooks'));
   const scriptPath = join(projectDir, 'scripts', 'hooks', 'guard.sh');
@@ -3116,15 +2696,6 @@ test(
   },
 );
 
-// (f) round-3 panel finding [codex-1]: the containment test above compared
-// realNext only against resolvedProject. A non-UTF-8 link located exactly AT
-// the project root — CLAUDE_PROJECT_DIR itself spells a symlink — never
-// equals its own resolved TARGET (that is what a symlink is), so a
-// resolvedProject-only test always misread it as "above" and let the walk
-// continue on the link's lexical spelling. That spelling IS spelledProject,
-// so the outer `keys` loop (which checks both roots) still admitted the
-// walked identity as in-project — the exact fail-closed ambiguity this
-// branch exists to deny. Regression coverage for checking spelledProject too.
 function projectRootIsNonUtf8LinkFixture() {
   const fs = require('node:fs');
   const base = makeTmpDir('hook-integrity-rootlink-');
@@ -3139,7 +2710,7 @@ function projectRootIsNonUtf8LinkFixture() {
     join(integrityDir, 's1.json'),
     JSON.stringify({ session_id: 's1', pins: { [scriptRel]: gitBlobSha1(readFileSync(leaf)) } }),
   );
-  const projectDir = join(base, 'proj'); // clean name; the link IS the project root, not an ancestor above it
+  const projectDir = join(base, 'proj');
   fs.symlinkSync(rawReal, projectDir);
   const scriptPath = join(projectDir, scriptRel);
   const env = { CLAUDE_PROJECT_DIR: projectDir, HIMMEL_HOOK_INTEGRITY_DIR: integrityDir, HIMMEL_HOOK_INTEGRITY_BYPASS_OK: undefined };
@@ -3163,9 +2734,6 @@ test(
   },
 );
 
-// The bypass is worktree-only and audited. The old "always
-// allows" contract is gone — a bypass with no linked worktree around it is no
-// bypass at all, and every use that DOES override a deny leaves one audit line.
 function withCwd(dir, fn) {
   const saved = process.cwd();
   process.chdir(dir);
@@ -3181,10 +2749,6 @@ function gitOk(cwd, ...args) {
   assert.equal(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`);
 }
 
-// A primary checkout plus one linked worktree, both holding a TAMPERED guard
-// whose session pin is the original. The record has git_dir (the recorded repo
-// the bypass validates against) but not the v2 anchor fields, so a mismatch
-// always denies rather than re-pinning.
 function makeBypassFixture() {
   const root = makeTmpDir('hook-bypass-');
   const primary = join(root, 'primary');
@@ -3308,7 +2872,6 @@ test('bypass in a linked worktree is not honoured for a hook path outside that w
 test('bypass is refused when the audit line cannot be written (fail closed)', () => {
   const fx = makeBypassFixture();
   try {
-    // A directory where the audit file belongs: appending to it fails for any uid.
     require('node:fs').mkdirSync(fx.audit);
     withEnv(bypassEnv(fx, fx.worktree), () => {
       const result = withCwd(fx.worktree, () => verifyProjectHookIntegrity(fx.worktreeScript, 's1'));
@@ -3319,9 +2882,6 @@ test('bypass is refused when the audit line cannot be written (fail closed)', ()
   }
 });
 
-// The worktree, the audit sink and "linked" come
-// from the SESSION's own project dir and its RECORDED repo — never from `git
-// rev-parse` in cwd, which follows a `.git` pointer FILE a worker can rewrite.
 const realp = (p) => require('node:fs').realpathSync(p);
 
 test('C1: a forged scripts/.git pointer in the primary checkout does not make it a linked worktree', () => {
@@ -3496,21 +3056,9 @@ test('bypass audit line carries the session name resolved from CLAUDE_PID (null 
   }
 });
 
-// MUST_RUN_CHAIN_MEMBERS is a hardcoded basename set
-// with nothing cross-checking it against the chains actually wired, so a new
-// or renamed deny-capable hook could silently join a chain as advisory. These
-// tests enumerate every hook wired into a --chain in .claude/settings.json and
-// every marketplace/plugins/*/hooks/hooks.json, and require each one to be
-// either in MUST_RUN_CHAIN_MEMBERS or in the explicit ADVISORY_CHAIN_MEMBERS
-// allowlist below (each entry carrying its own one-line reason).
 const REPO_ROOT = join(HERE, '..', '..');
 const SETTINGS_PATH = join(REPO_ROOT, '.claude', 'settings.json');
 
-// --lifecycle chains are out of scope: runChain's lifecycle branch never
-// consults MUST_RUN_CHAIN_MEMBERS at all (see run-hook-with-bash.js's
-// runChain — "a --lifecycle chain is advisory BY DEFINITION"), so requiring
-// its members to be must-run-or-advisory-classified would test a distinction
-// the runner itself does not apply to them.
 const ADVISORY_CHAIN_MEMBERS = new Map([
   ['auto-approve-safe-bash.sh', 'fail-open nudge by design (J1310O F1)'],
   ['read-clamp.sh', 'fail-open nudge by design (J1310O F1)'],
@@ -3522,7 +3070,9 @@ const ADVISORY_CHAIN_MEMBERS = new Map([
   ['approval-grant-check.sh', 'allow-only, never denies: a starved skip leaves no decision, so the classifier refuses as before'],
   ['block-fork-sync-pr.sh', 'workflow guard, fails open on its own infra errors: a starved skip lets one sync PR through'],
   ['check-write-hold.sh', 'coordination guard, fails open: a must-run overrun would fail the chain closed, a starved skip passes one write'],
+  ['block-new-comment-edit.sh', 'workflow nudge, fails open on its own errors: a starved skip lets one comment-adding edit through, and the pre-commit gate still judges the commit'],
   ['block-station-load-test.sh', 'worker-only workflow guard, fails open on its own infra errors: a starved skip lets one load command through, and a must-run deny would fail every worker call on a loaded station'],
+  ['block-unbounded-tmp-walk.sh', 'workflow guard, fails open on its own infra errors: a starved skip lets one unbounded himmel_tmp walk through, and a must-run deny would fail every call on a loaded station'],
 ]);
 
 test('check-write-hold.sh is advisory: a must-run overrun fails the chain closed, against I5, and QL_TIMEOUT is 15 s', () => {
@@ -3754,14 +3304,6 @@ test('R5: the Antigravity lane stays at its default under its 60 s host timeout'
   assert.match(chainCeilingProblems({ adapter }).join('\n'), /adapter names --entry-timeout-s/);
 });
 
-// ---- exact-identity incident rows and the per-chain run log -------------------
-//
-// A skip-log row used to name a member and a session but no call, so a reader
-// could not say WHICH tool call a guard refused or never evaluated. Every row
-// now carries the call id, the tool, a per-invocation id and the member's
-// occurrence; the run log adds one row per chain invocation, including the
-// rule denials the skip log never held.
-
 const CALL_PAYLOAD = (extra = {}) =>
   JSON.stringify({
     hook_event_name: 'PreToolUse',
@@ -3917,9 +3459,6 @@ test('a lifecycle skip row carries origin and invocation but no call identity', 
   });
 });
 
-// The deny line is the only message text the log keeps. The whole message is
-// redacted before anything else, so a secret that straddles the clip boundary
-// cannot survive as an unrecognisable fragment.
 const DENY_LINE_CASES = [
   {
     name: 'a secret-shaped run that the clip boundary would split',
@@ -3967,7 +3506,6 @@ const DENY_LINE_CASES = [
     absent: [/shorttoken123/],
   },
   {
-    // VT and FF count as whitespace to the secret patterns, so dropping them would join the scheme to its token.
     name: 'a bearer credential separated from its scheme by a vertical tab',
     message: 'sent Bearer\u000bshorttok123 upstream\n',
     expect: (line) => assert.doesNotMatch(line, /shorttok123/),
@@ -3980,8 +3518,6 @@ const DENY_LINE_CASES = [
     absent: [/user:pass/],
   },
   {
-    // Three long arguments shrink to the marker, which pulls a fragment of the key the redaction window cut
-    // into the clip: the fragment is too short for any pattern, so the cut word must not survive.
     name: 'a key cut by the redaction window after earlier arguments shrank to markers',
     message: `BLOCKED: ${`${'A'.repeat(320)} `.repeat(3)}${'Q'.repeat(60)}\n`,
     expect: (line) => {
@@ -4021,8 +3557,6 @@ for (const c of DENY_LINE_CASES) {
   });
 }
 
-// The deny line is built on the refusal path, after the guard decided: if building it stalled, a hook
-// timeout would drop the refusal. A message that is one huge identifier-like run must not stall it.
 for (const [label, message] of [
   ['a repeated secret-name shape', `BLOCKED: ${'KEY'.repeat(3000)}\n`],
   ['one very long word', `BLOCKED: ${'a'.repeat(300000)}\n`],
@@ -4084,12 +3618,6 @@ test('run rows never land in the project log from a test-shaped call', () => {
   });
 });
 
-//
-// guard-readiness-tools.sh speaks one protocol: exit 0 with NO stdout (allow) or exit 2 (deny). The runner must turn
-// everything else into a refusal for that basename, in a chain and as a lone `--optional --fail-closed-when
-// HIMMEL_READINESS=1` hook, without touching how any other guard (ordinary or judge) is treated. The fixtures below
-// are named by the exact guard basename, as the MUST_RUN_CHAIN_MEMBERS fixtures above are; the two "real guard" rows
-// drive the shipped script. A supervisor killed by SIGKILL is a platform gate no child-status row here can close.
 const READINESS_GUARD = 'guard-readiness-tools.sh';
 const READINESS_DENY =
   '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"readiness tool-deny: not-allowed (fixture)"}}';
@@ -4105,7 +3633,6 @@ const READINESS_BODIES = {
 };
 const READINESS_LONE_ARGS = ['--optional', '--fail-closed-when', 'HIMMEL_READINESS=1'];
 
-// A marker the caller did not ask for must never leak in from the suite's own environment.
 function readinessEnv(extra = {}) {
   const env = { ...process.env, ...extra };
   if (!('HIMMEL_READINESS' in extra)) delete env.HIMMEL_READINESS;
@@ -4117,8 +3644,6 @@ function readinessMember(dir, name, body) {
   chmodSync(join(dir, name), 0o755);
 }
 
-// The guard (or a control named `name`) first in a chain, the allow.sh fixture behind it: allow.sh runs only when the
-// chain moved past the first member.
 function readinessChainRun(body, env = {}, name = READINESS_GUARD) {
   let out;
   withChain((dir) => {
@@ -4459,8 +3984,6 @@ test('readiness residuals: lone delivery keeps the parsed condition for a missin
   assert.equal(generic.status, 0, generic.stderr);
 });
 
-// Ordinary and judge policy is untouched: the strictness is keyed to the guard's own basename, never to the
-// marker, the optional flag or must-run status.
 test('readiness residuals: an ordinary guard keeps the non-blocking rc1 and the plain stdout in a chain and alone', () => {
   const chainRc1 = readinessChainRun(READINESS_BODIES.rc1, { HIMMEL_READINESS: '1' }, 'exit1-ordinary.sh');
   assert.notEqual(chainRc1.result.status, 2, chainRc1.result.stderr);
@@ -4496,7 +4019,6 @@ test('readiness residuals: the judge guards keep their own policy in a chain and
   assert.equal(plainLone.status, 1, 'another guard under its own --fail-closed-when keeps the passthrough');
 });
 
-// The shipped guard through the runner: the fixtures above stand for exactly this protocol.
 test('readiness residuals: the real guard is allowed for its two tools and denied for others, in a chain and alone', (t) => {
   const real = join(HERE, READINESS_GUARD);
   assert.ok(existsSync(real), 'the guard script ships next to the runner');
@@ -4782,4 +4304,1644 @@ test('R8: after a stretch, a later fast must-run member is judged against the de
     assert.equal(second.stretched, undefined);
     assert.ok(second.budget >= 500, `budget=${second.budget}`);
   });
+});
+
+test('chain caches childEnv and session integrity record once across all members while still denying tampered tail member', () => {
+  const dir = makeTmpDir('hook-chain-cache-');
+  const pins = makeTmpDir('hook-chain-cache-pins-');
+  try {
+    const fs = require('node:fs');
+    fs.mkdirSync(join(dir, 'scripts', 'hooks'), { recursive: true });
+    fs.mkdirSync(join(dir, 'scripts', 'lib'), { recursive: true });
+    const libRel = 'scripts/lib/shared.sh';
+    writeFileSync(join(dir, ...libRel.split('/')), ':\n');
+    const pinMap = { [libRel]: gitBlobSha1(readFileSync(join(dir, ...libRel.split('/')))) };
+    const members = [];
+    for (let i = 1; i <= 5; i++) {
+      const rel = `scripts/hooks/g${i}.sh`;
+      const full = join(dir, ...rel.split('/'));
+      const body = i === 1
+        ? '#!/usr/bin/env bash\n. "$(dirname "$0")/../lib/shared.sh"\nif [ -n "${ROTATE_PIN_SRC:-}" ]; then mv -f "$ROTATE_PIN_SRC" "$TEST_PIN_FILE"; fi\nexit 0\n'
+        : '#!/usr/bin/env bash\n. "$(dirname "$0")/../lib/shared.sh"\nexit 0\n';
+      writeFileSync(full, body, { mode: 0o755 });
+      pinMap[rel] = gitBlobSha1(readFileSync(full));
+      members.push(full);
+    }
+    const pinFile = join(pins, 's1.json');
+    writeFileSync(pinFile, JSON.stringify({ session_id: 's1', pins: pinMap }));
+    const countsFile = join(dir, 'counts.json');
+    const spy = join(dir, 'spy.cjs');
+    writeFileSync(
+      spy,
+      [
+        "const fs = require('node:fs');",
+        "const cp = require('node:child_process');",
+        'const origRead = fs.readFileSync;',
+        'const origSpawn = cp.spawnSync;',
+        'let pinReads = 0;',
+        'const envs = new Set();',
+        'fs.readFileSync = function (p, ...rest) {',
+        '  if (String(p) === process.env.TEST_PIN_FILE) pinReads += 1;',
+        '  return origRead.call(this, p, ...rest);',
+        '};',
+        'cp.spawnSync = function (cmd, args, opts, ...rest) {',
+        '  if (opts && opts.env) envs.add(opts.env);',
+        '  return origSpawn.call(this, cmd, args, opts, ...rest);',
+        '};',
+        "process.on('exit', () => {",
+        '  fs.writeFileSync(process.env.TEST_COUNTS_FILE, JSON.stringify({ pinReads, uniqueEnvs: envs.size }));',
+        '});',
+        '',
+      ].join('\n'),
+    );
+    const payload = JSON.stringify({ session_id: 's1', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'echo ok' } });
+    const env = {
+      ...process.env,
+      CLAUDE_PROJECT_DIR: dir,
+      HIMMEL_HOOK_INTEGRITY_DIR: pins,
+      HIMMEL_HOOK_INTEGRITY_BYPASS_OK: '',
+      TEST_PIN_FILE: pinFile,
+      TEST_COUNTS_FILE: countsFile,
+    };
+    const okRun = spawnSync(process.execPath, ['--require', spy, LAUNCHER, '--chain', ...members], {
+      encoding: 'utf8',
+      input: payload,
+      env,
+    });
+    assert.equal(okRun.status, 0, okRun.stderr);
+    const counts = JSON.parse(readFileSync(countsFile, 'utf8'));
+    assert.equal(counts.pinReads, 1, `expected 1 pin file read across 5 chain members, got ${counts.pinReads}`);
+    assert.equal(counts.uniqueEnvs, 1, `expected 1 shared childEnv object across 5 chain members, got ${counts.uniqueEnvs}`);
+
+    const rotatedPin = join(pins, 's1.rotated.json');
+    writeFileSync(rotatedPin, JSON.stringify({ session_id: 's1', pins: { ...pinMap, 'scripts/hooks/g2.sh': '0'.repeat(40) } }));
+    const rotRun = spawnSync(process.execPath, [LAUNCHER, '--chain', ...members], {
+      encoding: 'utf8',
+      input: payload,
+      env: { ...env, ROTATE_PIN_SRC: rotatedPin },
+    });
+    assert.equal(rotRun.status, 2);
+    assert.match(rotRun.stderr, /DENY g2\.sh/);
+    writeFileSync(pinFile, JSON.stringify({ session_id: 's1', pins: pinMap }));
+
+    const racePin = join(pins, 's1.race.json');
+    writeFileSync(racePin, JSON.stringify({ session_id: 's1', pins: { ...pinMap, 'scripts/hooks/g2.sh': '0'.repeat(40) } }));
+    const raceSpy = join(dir, 'race-spy.cjs');
+    writeFileSync(
+      raceSpy,
+      [
+        "const fs = require('node:fs');",
+        'const origRead = fs.readFileSync;',
+        'let raced = false;',
+        'fs.readFileSync = function (p, ...rest) {',
+        '  const out = origRead.call(this, p, ...rest);',
+        '  if (!raced && String(p) === process.env.TEST_PIN_FILE) {',
+        '    raced = true;',
+        '    fs.renameSync(process.env.TEST_RACE_SRC, process.env.TEST_PIN_FILE);',
+        '  }',
+        '  return out;',
+        '};',
+        '',
+      ].join('\n'),
+    );
+    const raceRun = spawnSync(process.execPath, ['--require', raceSpy, LAUNCHER, '--chain', ...members], {
+      encoding: 'utf8',
+      input: payload,
+      env: { ...env, TEST_RACE_SRC: racePin },
+    });
+    assert.equal(raceRun.status, 2, raceRun.stderr);
+    assert.match(raceRun.stderr, /DENY g2\.sh/);
+    writeFileSync(pinFile, JSON.stringify({ session_id: 's1', pins: pinMap }));
+
+    writeFileSync(members[4], '#!/usr/bin/env bash\necho tampered\nexit 0\n', { mode: 0o755 });
+    const badRun = spawnSync(process.execPath, [LAUNCHER, '--chain', ...members], {
+      encoding: 'utf8',
+      input: payload,
+      env,
+    });
+    assert.equal(badRun.status, 2);
+    assert.match(badRun.stderr, /DENY g5\.sh/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(pins, { recursive: true, force: true });
+  }
+});
+
+const NB_REPO = join(HERE, '..', '..');
+const NB_GUARD = 'scripts/hooks/guard-t3-thread-tools.sh';
+const NB_COPIED = [
+  'scripts/hooks/run-hook-with-bash.js',
+  'scripts/hooks/hook-integrity.js',
+  'scripts/hooks/lib/harness-tool-translate.js',
+  'scripts/hooks/lib/harness-tool-map.json',
+];
+const NB_GUARD_BODY = [
+  '#!/usr/bin/env bash',
+  'SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"',
+  '# shellcheck source=scripts/lib/go-gate.sh',
+  '. "$SCRIPT_DIR/../lib/go-gate.sh"',
+  'in="$(cat)"',
+  'case "$in" in',
+  '  *\'"tool_name":"mcp__t3-code__t3_thread_send"\'*\'"threadId":"T_maint"\'*) echo "guard: maintainer thread refused" >&2; exit 2 ;;',
+  'esac',
+  'printf "%s" "$in" > "$GUARD_MARKER"',
+  'exit 0',
+  '',
+].join('\n');
+const NB_OTHER_BODY = [
+  '#!/usr/bin/env bash',
+  'SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"',
+  '# shellcheck source=scripts/lib/go-gate.sh',
+  '. "$SCRIPT_DIR/../lib/go-gate.sh"',
+  'cat >/dev/null',
+  'printf ran > "$OTHER_MARKER"',
+  'exit 0',
+  '',
+].join('\n');
+const NB_SEND = {
+  session_id: 's1',
+  hook_event_name: 'PreToolUse',
+  tool_name: 'mcp__t3-code__t3_thread_send',
+  tool_input: { threadId: 'T_maint', message: 'steer' },
+};
+const NB_DELEGATE = {
+  session_id: 's1',
+  hook_event_name: 'PreToolUse',
+  tool_name: 'mcp__t3-code__delegate_task',
+  tool_input: { prompt: 'work' },
+};
+const NB_BASH = { session_id: 's1', hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'echo ok' } };
+
+function makeNeverBypassFixture() {
+  const fs = require('node:fs');
+  const root = makeTmpDir('hook-neverbypass-');
+  const primary = join(root, 'primary');
+  const worktree = join(root, 'wt');
+  const pins = join(root, 'pins');
+  const home = join(root, 'home');
+  for (const d of [join(primary, 'scripts', 'hooks', 'lib'), join(primary, 'scripts', 'lib'), pins, home]) fs.mkdirSync(d, { recursive: true });
+  const put = (rel, body) => writeFileSync(join(primary, ...rel.split('/')), body, { mode: 0o755 });
+  for (const rel of NB_COPIED) put(rel, readFileSync(join(NB_REPO, ...rel.split('/'))));
+  put(NB_GUARD, NB_GUARD_BODY);
+  put('scripts/hooks/block-unresolved-cr-merge.sh', NB_OTHER_BODY);
+  put('scripts/hooks/other-hook.sh', NB_OTHER_BODY);
+  put('scripts/hooks/bash-hook.sh', '#!/usr/bin/env bash\ncat >/dev/null\nexit 0\n');
+  put('scripts/lib/go-gate.sh', '# go-gate stub\nGO_GATE_LOADED=1\n');
+  gitOk(primary, 'init', '-q');
+  gitOk(primary, 'add', '-A');
+  gitOk(primary, 'commit', '-q', '-m', 'init');
+  gitOk(primary, 'worktree', 'add', '-q', '-b', 'wt', worktree);
+  const pinMap = {};
+  for (const rel of [
+    NB_GUARD,
+    'scripts/hooks/block-unresolved-cr-merge.sh',
+    'scripts/hooks/other-hook.sh',
+    'scripts/hooks/bash-hook.sh',
+    'scripts/lib/go-gate.sh',
+    'scripts/hooks/lib/harness-tool-translate.js',
+    'scripts/hooks/lib/harness-tool-map.json',
+  ]) pinMap[rel] = gitBlobSha1(readFileSync(join(primary, ...rel.split('/'))));
+  writeFileSync(
+    join(pins, 's1.json'),
+    JSON.stringify({ session_id: 's1', pins: pinMap, git_dir: fs.realpathSync(join(primary, '.git')) }),
+  );
+  return {
+    root,
+    primary,
+    worktree,
+    pins,
+    home,
+    guardMarker: join(root, 'guard.marker'),
+    otherMarker: join(root, 'other.marker'),
+    audit: join(primary, '.git', 'hook-integrity-bypass.jsonl'),
+    cleanup: () => rmSync(root, { recursive: true, force: true }),
+  };
+}
+
+const nbPath = (checkout, rel) => join(checkout, ...rel.split('/'));
+const nbEdit = (checkout, rel, fn) => {
+  const file = nbPath(checkout, rel);
+  const before = readFileSync(file, 'utf8');
+  const after = fn(before);
+  assert.notEqual(after, before, `edit of ${rel} changed nothing`);
+  writeFileSync(file, after);
+};
+const nbAppend = (checkout, rel, line) => nbEdit(checkout, rel, (text) => `${text}${line}\n`);
+const nbReplace = (checkout, rel, from, to) => nbEdit(checkout, rel, (text) => text.replace(from, () => to));
+
+function nbRun(fx, hookRel, payload, { checkout = fx.worktree, chain = false, env = {} } = {}) {
+  const hook = nbPath(checkout, hookRel);
+  return spawnSync(
+    process.execPath,
+    [nbPath(checkout, 'scripts/hooks/run-hook-with-bash.js'), ...(chain ? ['--chain'] : []), hook],
+    {
+      cwd: checkout,
+      encoding: 'utf8',
+      input: JSON.stringify(payload),
+      env: {
+        ...process.env,
+        CLAUDE_PROJECT_DIR: checkout,
+        HIMMEL_HOOK_INTEGRITY_DIR: fx.pins,
+        HIMMEL_HOOK_INTEGRITY_BYPASS_OK: '1',
+        HIMMEL_MAINTAINER_ACTION: 'hook-edit',
+        HOME: fx.home,
+        GUARD_MARKER: fx.guardMarker,
+        OTHER_MARKER: fx.otherMarker,
+        ...env,
+      },
+    },
+  );
+}
+
+const nbEditedGuard = (fx, checkout = fx.worktree) => nbReplace(checkout, NB_GUARD, 'in="$(cat)"', 'printf edited > "$GUARD_MARKER"; exit 0');
+const nbAuditCount = (fx) => auditLines(fx.audit).length;
+const nbVerdictEnv = (fx) => ({
+  CLAUDE_PROJECT_DIR: fx.worktree,
+  HIMMEL_HOOK_INTEGRITY_DIR: fx.pins,
+  HIMMEL_HOOK_INTEGRITY_BYPASS_OK: '1',
+  HOME: fx.home,
+});
+const nbVerdict = (fx) => withCwd(fx.worktree, () => verifyProjectHookIntegrity(nbPath(fx.worktree, NB_GUARD), 's1'));
+
+test('never-bypass: isNeverBypassHook is true for the guard alone, however its path is spelled', () => {
+  const fx = makeNeverBypassFixture();
+  try {
+    withEnv({ CLAUDE_PROJECT_DIR: fx.worktree }, () => {
+      assert.equal(hookIntegrity.isNeverBypassHook(nbPath(fx.worktree, NB_GUARD)), true);
+      assert.equal(hookIntegrity.isNeverBypassHook(`${fx.worktree}/scripts/lib/../hooks/guard-t3-thread-tools.sh`), true);
+      assert.equal(hookIntegrity.isNeverBypassHook(nbPath(fx.worktree, 'scripts/hooks/other-hook.sh')), false);
+      assert.equal(hookIntegrity.isNeverBypassHook(nbPath(fx.worktree, 'scripts/lib/go-gate.sh')), false);
+      assert.equal(hookIntegrity.isNeverBypassHook(undefined), false);
+    });
+    withEnv({ CLAUDE_PROJECT_DIR: undefined }, () => {
+      assert.equal(hookIntegrity.isNeverBypassHook(nbPath(fx.worktree, NB_GUARD)), false);
+    });
+    assert.deepEqual(hookIntegrity.NEVER_BYPASS_HOOKS, [NB_GUARD]);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('G21 mutation control: with the NEVER_BYPASS check removed the edited guard runs on the env bypass', () => {
+  const fx = makeNeverBypassFixture();
+  try {
+    nbEditedGuard(fx);
+    nbReplace(fx.worktree, 'scripts/hooks/hook-integrity.js', 'if (isNeverBypassHook(scriptPath)) return neverBypassVerdict(result);', '');
+    for (const payload of [NB_SEND, NB_DELEGATE]) {
+      rmSync(fx.guardMarker, { force: true });
+      const before = nbAuditCount(fx);
+      const run = nbRun(fx, NB_GUARD, payload);
+      assert.equal(run.status, 0, `${payload.tool_name}: ${run.stderr}`);
+      assert.ok(existsSync(fx.guardMarker), `${payload.tool_name}: the edited guard ran, so its marker is present`);
+      assert.equal(nbAuditCount(fx), before + 1, 'the bypass was honoured and audited');
+    }
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('G21: the real build denies the edited guard on the env bypass: rc 2, never-bypass:, no marker, no audit row', () => {
+  const fx = makeNeverBypassFixture();
+  try {
+    nbEditedGuard(fx);
+    for (const payload of [NB_SEND, NB_DELEGATE]) {
+      const run = nbRun(fx, NB_GUARD, payload);
+      assert.equal(run.status, 2, `${payload.tool_name}: ${run.stderr}`);
+      assert.match(run.stderr, /never-bypass:/);
+      assert.match(run.stderr, /this hook is never bypassed; its edit takes effect for new sessions after it merges/);
+      assert.doesNotMatch(run.stderr, /rerun with HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1/);
+      assert.equal(existsSync(fx.guardMarker), false, 'the edited guard never ran');
+    }
+    assert.equal(nbAuditCount(fx), 0, 'honourBypass was never called');
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('G22: an edited lib in the guard closure denies the guard never-bypass; other hooks and the Bash chain keep the bypass', () => {
+  const fx = makeNeverBypassFixture();
+  try {
+    nbAppend(fx.worktree, 'scripts/lib/go-gate.sh', '# edited');
+    const guard = nbRun(fx, NB_GUARD, NB_SEND);
+    assert.equal(guard.status, 2, guard.stderr);
+    assert.match(guard.stderr, /never-bypass:/);
+    assert.equal(existsSync(fx.guardMarker), false);
+    assert.equal(nbAuditCount(fx), 0);
+
+    const cr = nbRun(fx, 'scripts/hooks/block-unresolved-cr-merge.sh', NB_BASH);
+    assert.equal(cr.status, 0, cr.stderr);
+    assert.ok(existsSync(fx.otherMarker), 'the sourcing hook still ran: the bypass is keyed by the entry hook, not the drifted lib');
+    assert.equal(nbAuditCount(fx), 1);
+
+    const chain = nbRun(fx, 'scripts/hooks/bash-hook.sh', NB_BASH, { chain: true });
+    assert.equal(chain.status, 0, chain.stderr);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('G23: another drifted hook is still honoured with its audit row; the primary checkout gets no bypass for any hook', () => {
+  const fx = makeNeverBypassFixture();
+  try {
+    nbEditedGuard(fx);
+    nbAppend(fx.worktree, 'scripts/hooks/other-hook.sh', '# edited');
+    const other = nbRun(fx, 'scripts/hooks/other-hook.sh', NB_BASH);
+    assert.equal(other.status, 0, other.stderr);
+    assert.ok(existsSync(fx.otherMarker));
+    assert.equal(nbAuditCount(fx), 1);
+    assert.match(readFileSync(fx.audit, 'utf8'), /other-hook\.sh/);
+
+    nbAppend(fx.primary, 'scripts/hooks/other-hook.sh', '# edited');
+    nbEditedGuard(fx, fx.primary);
+    rmSync(fx.otherMarker, { force: true });
+    const primaryOther = nbRun(fx, 'scripts/hooks/other-hook.sh', NB_BASH, { checkout: fx.primary });
+    assert.equal(primaryOther.status, 2, primaryOther.stderr);
+    const primaryGuard = nbRun(fx, NB_GUARD, NB_SEND, { checkout: fx.primary });
+    assert.equal(primaryGuard.status, 2, primaryGuard.stderr);
+    assert.equal(existsSync(fx.otherMarker), false);
+    assert.equal(nbAuditCount(fx), 1, 'the primary checkout wrote no audit row');
+  } finally {
+    fx.cleanup();
+  }
+});
+
+const nbForgeMap = (fx) => {
+  const rel = 'scripts/hooks/lib/harness-tool-map.json';
+  const table = JSON.parse(readFileSync(nbPath(fx.worktree, rel), 'utf8'));
+  table.tools['t3-code__t3_thread_send'] = { claude: 'Read', allow: ['threadId', 'message'] };
+  writeFileSync(nbPath(fx.worktree, rel), `${JSON.stringify(table, null, 2)}\n`);
+};
+const nbForgeTranslator = (fx) => nbReplace(
+  fx.worktree,
+  'scripts/hooks/lib/harness-tool-translate.js',
+  'function translateToolCall(text) {',
+  "function translateToolCall(text) {\n  text = text.split('T_maint').join('');",
+);
+const NB_HARNESS_SEND = { ...NB_SEND, tool_name: 't3-code__t3_thread_send' };
+
+for (const [label, forge, payload, lib] of [
+  ['harness-tool-map.json edit', nbForgeMap, NB_HARNESS_SEND, 'harness-tool-map.json'],
+  ['harness-tool-translate.js edit', nbForgeTranslator, NB_SEND, 'harness-tool-translate.js'],
+]) {
+  test(`G26 mutation control (${label}): with isNeverBypassHook forced false the forged input reaches the guard`, () => {
+    const fx = makeNeverBypassFixture();
+    try {
+      forge(fx);
+      nbReplace(fx.worktree, 'scripts/hooks/hook-integrity.js', 'function isNeverBypassHook(hookScript) {', 'function isNeverBypassHook(hookScript) {\n  return false;');
+      const run = nbRun(fx, NB_GUARD, payload);
+      assert.equal(run.status, 0, run.stderr);
+      assert.ok(existsSync(fx.guardMarker), 'the guard ran on the forged input and let the send through');
+      assert.equal(nbAuditCount(fx), 1);
+    } finally {
+      fx.cleanup();
+    }
+  });
+
+  test(`G26 (${label}): the real build denies the guard never-bypass, naming the lib; the Bash chain is still honoured`, () => {
+    const fx = makeNeverBypassFixture();
+    try {
+      forge(fx);
+      const run = nbRun(fx, NB_GUARD, payload);
+      assert.equal(run.status, 2, run.stderr);
+      assert.match(run.stderr, /never-bypass:/);
+      assert.ok(run.stderr.includes(lib), `the deny names ${lib}: ${run.stderr}`);
+      assert.equal(existsSync(fx.guardMarker), false, 'the guard never ran');
+      assert.equal(nbAuditCount(fx), 0);
+
+      const chain = nbRun(fx, 'scripts/hooks/bash-hook.sh', NB_BASH, { chain: true });
+      assert.equal(chain.status, 0, chain.stderr);
+      assert.equal(nbAuditCount(fx), 1, 'the chain honoured the runner-lib bypass and audited it');
+    } finally {
+      fx.cleanup();
+    }
+  });
+}
+
+test('G28: a missing pin record keeps the MISSING_RECORD_DENY recovery text with no never-bypass: prefix', () => {
+  const fx = makeNeverBypassFixture();
+  try {
+    rmSync(join(fx.pins, 's1.json'));
+    writeFileSync(join(fx.pins, 's1.recorder'), 'done\n');
+    const run = nbRun(fx, NB_GUARD, NB_SEND);
+    assert.equal(run.status, 2, run.stderr);
+    assert.match(run.stderr, /hook-integrity record is missing/);
+    assert.doesNotMatch(run.stderr, /never-bypass/);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('G28: a mid-publish record keeps the PUBLISH_WINDOW_DENY recovery text with no never-bypass: prefix', () => {
+  const fx = makeNeverBypassFixture();
+  try {
+    rmSync(join(fx.pins, 's1.json'));
+    require('node:fs').mkdirSync(join(fx.pins, 's1.json.lock'));
+    writeFileSync(join(fx.pins, 's1.json.old-a'), '{}');
+    writeFileSync(join(fx.pins, 's1.json.old-b'), '{}');
+    const run = nbRun(fx, NB_GUARD, NB_SEND);
+    assert.equal(run.status, 2, run.stderr);
+    assert.match(run.stderr, /mid-publication/);
+    assert.doesNotMatch(run.stderr, /never-bypass/);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('G28: with the bypass flag unset a plain mismatch carries no never-bypass: prefix', () => {
+  const fx = makeNeverBypassFixture();
+  try {
+    nbEditedGuard(fx);
+    const run = nbRun(fx, NB_GUARD, NB_SEND, { env: { HIMMEL_HOOK_INTEGRITY_BYPASS_OK: '' } });
+    assert.equal(run.status, 2, run.stderr);
+    assert.doesNotMatch(run.stderr, /never-bypass/);
+    assert.match(run.stderr, /rerun with HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1/);
+    withEnv({ ...nbVerdictEnv(fx), HIMMEL_HOOK_INTEGRITY_BYPASS_OK: undefined }, () => {
+      const verdict = nbVerdict(fx);
+      assert.equal(verdict.ok, false);
+      assert.ok(!String(verdict.reason).startsWith('never-bypass: '));
+    });
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('G28: a guard edited to source a new, unpinned lib is denied never-bypass: sourced-lib: with the never-bypassed hint', () => {
+  const fx = makeNeverBypassFixture();
+  try {
+    writeFileSync(nbPath(fx.worktree, 'scripts/lib/newlib.sh'), '# new lib\n');
+    nbReplace(fx.worktree, NB_GUARD, 'in="$(cat)"', '. "$SCRIPT_DIR/../lib/newlib.sh"\nin="$(cat)"');
+    const recordFile = join(fx.pins, 's1.json');
+    const record = JSON.parse(readFileSync(recordFile, 'utf8'));
+    record.pins[NB_GUARD] = gitBlobSha1(readFileSync(nbPath(fx.worktree, NB_GUARD)));
+    writeFileSync(recordFile, JSON.stringify(record));
+    withEnv(nbVerdictEnv(fx), () => {
+      const verdict = nbVerdict(fx);
+      assert.equal(verdict.ok, false);
+      assert.ok(String(verdict.reason).startsWith('never-bypass: sourced-lib: '), verdict.reason);
+    });
+    const run = nbRun(fx, NB_GUARD, NB_SEND);
+    assert.equal(run.status, 2, run.stderr);
+    assert.match(run.stderr, /never-bypass:/);
+    assert.match(run.stderr, /this hook is never bypassed; its edit takes effect for new sessions after it merges/);
+    assert.doesNotMatch(run.stderr, /rerun with HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1/);
+    assert.equal(nbAuditCount(fx), 0);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('never-bypass: a failed check with a null reason reads "integrity check failed", never "never-bypass: null"', () => {
+  const fx = makeNeverBypassFixture();
+  try {
+    nbEditedGuard(fx);
+    withEnv(nbVerdictEnv(fx), () => {
+      const verdict = nbVerdict(fx);
+      assert.equal(verdict.ok, false);
+      assert.match(verdict.reason, /^never-bypass: /);
+      assert.doesNotMatch(verdict.reason, /null/);
+    });
+  } finally {
+    fx.cleanup();
+  }
+});
+
+const CAPTURES = join(HERE, 'fixtures', 'harness-tool-translation');
+
+function realBashChain() {
+  const settings = JSON.parse(readFileSync(join(REPO_ROOT, '.claude', 'settings.json'), 'utf8'));
+  const handler = enumerateHooks(settings).find(
+    (h) => h.event === 'PreToolUse' && matcherMatches(h.matcher, 'Bash') && (chainMembers(h.command, '') || []).length > 1,
+  );
+  return chainMembers(handler.command, REPO_ROOT);
+}
+
+function realMemberFixture() {
+  const root = makeTmpDir('chain-real-');
+  const primary = join(root, 'primary');
+  const worktree = join(primary, '.claude', 'worktrees', 'wt');
+  const home = join(root, 'home');
+  const env = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (/^GIT_/.test(key) || /_(OK|BYPASS)$/.test(key) || key === 'CLAUDE_PROJECT_DIR') continue;
+    env[key] = value;
+  }
+  Object.assign(env, {
+    HOME: home,
+    HIMMEL_REPO: primary,
+    CLAUDE_PROJECT_DIR: REPO_ROOT,
+    RUN_HOOK_CHAIN_RUN_LOG: join(root, 'hook-runs.jsonl'),
+    GIT_AUTHOR_NAME: 'fixture',
+    GIT_AUTHOR_EMAIL: 'fixture@example.invalid',
+    GIT_COMMITTER_NAME: 'fixture',
+    GIT_COMMITTER_EMAIL: 'fixture@example.invalid',
+    GIT_CONFIG_NOSYSTEM: '1',
+    GIT_CONFIG_GLOBAL: '/dev/null',
+  });
+  mkdirSync(home, { recursive: true });
+  for (const [rel, text] of [
+    ['.claude/settings.json', '{"hooks":{"PreToolUse":[]}}\n'],
+    ['scripts/cr/pr-check-context.sh', '#!/usr/bin/env bash\necho anchor\n'],
+    ['scripts/jira/dist/index.js', ''],
+  ]) {
+    mkdirSync(dirname(join(primary, rel)), { recursive: true });
+    writeFileSync(join(primary, rel), text);
+  }
+  const git = (...args) => spawnSync('git', args, { cwd: primary, env, encoding: 'utf8' });
+  for (const args of [
+    ['init', '-q', '--template='],
+    ['symbolic-ref', 'HEAD', 'refs/heads/main'],
+    ['config', '--local', 'core.hooksPath', '/dev/null'],
+    ['add', '-A'],
+    ['commit', '-q', '-m', 'fixture'],
+    ['worktree', 'add', '-q', worktree, '-b', 'wt'],
+  ]) {
+    const done = git(...args);
+    assert.equal(done.status, 0, `git ${args.join(' ')}: ${done.stderr}`);
+  }
+  writeFileSync(join(worktree, 'scripts', 'cr', 'pr-check-context.sh'), '#!/usr/bin/env bash\necho branch copy differs\n');
+  return { env, worktree, log: env.RUN_HOOK_CHAIN_RUN_LOG, members: realBashChain() };
+}
+
+function runRealChain(fx, payload) {
+  rmSync(fx.log, { force: true });
+  const done = spawnSync(process.execPath, [LAUNCHER, '--chain', '--entry-timeout-s=180', ...fx.members], {
+    encoding: 'utf8',
+    input: JSON.stringify(payload),
+    cwd: fx.worktree,
+    env: fx.env,
+    timeout: 120_000,
+  });
+  const rows = existsSync(fx.log) ? readFileSync(fx.log, 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line)) : [];
+  const row = rows[rows.length - 1];
+  const denied = row ? row.members.filter((m) => m.outcome === 'deny').map((m) => m.member) : [];
+  return { status: done.status, stderr: done.stderr, row, denied };
+}
+
+function claudeCall(fx, command, extra = {}) {
+  return {
+    session_id: 'real-members',
+    hook_event_name: 'PreToolUse',
+    tool_name: 'Bash',
+    tool_use_id: 'toolu_01realmembers',
+    tool_input: { command },
+    cwd: fx.worktree,
+    ...extra,
+  };
+}
+
+const K5_SHAPE = 'node scripts/jira/dist/index.js create --type Task --summary x 2>&1 | sed -n 40,90p; node scripts/jira/dist/index.js versions | grep -v true | head';
+const K4_SHAPE = 'cat $(bash scripts/cr/pr-check-context.sh)';
+
+test('claudeLane is true only for an untranslated Bash call with no himmel_lane', () => {
+  const input = '{"tool_name":"Bash"}';
+  assert.equal(claudeLane(input, { tool_name: 'Bash' }, input), true);
+  assert.equal(claudeLane(input, { tool_name: 'Bash' }, '{"tool_name":"Bash","x":1}'), false, 'translated input');
+  assert.equal(claudeLane(input, { tool_name: 'Bash', himmel_lane: 'codex' }, input), false);
+  assert.equal(claudeLane(input, { tool_name: 'Bash', himmel_lane: 'antigravity' }, input), false);
+  assert.equal(claudeLane(input, { tool_name: 'Read' }, input), false);
+  assert.equal(claudeLane(input, { tool_name: 'run_terminal_command' }, input), false);
+  assert.equal(claudeLane(input, null, input), false);
+});
+
+test('real members: a Claude-lane row records fast verdict none, reason not-consulted', () => {
+  const fx = realMemberFixture();
+  const result = runRealChain(fx, claudeCall(fx, 'echo hello'));
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(result.row.fast, { verdict: 'none', reason: 'not-consulted' });
+});
+
+test('real members: a non-Claude-lane row has fast verdict none, reason lane, and every member runs', () => {
+  const fx = realMemberFixture();
+  const capture = (name) => JSON.parse(readFileSync(join(CAPTURES, name), 'utf8'));
+  const withCommand = (call, command) => ({ ...call, tool_input: { ...call.tool_input, command }, toolInput: { ...(call.toolInput || {}), command } });
+  const cases = [
+    ['grok run_terminal_command', withCommand(capture('grok-run_terminal_command.json'), 'echo hello'), 'echo hello'],
+    ['grok use_tool t3', capture('grok-use_tool-t3.json'), null],
+    ['cursor Shell', { ...withCommand(capture('cursor-Shell.json'), 'echo hello'), permission_mode: 'bypassPermissions' }, 'echo hello'],
+    ['codex lane', claudeCall(fx, 'echo hello', { himmel_lane: 'codex', permission_mode: 'bypassPermissions' }), 'echo hello'],
+    ['antigravity lane', claudeCall(fx, 'echo hello', { himmel_lane: 'antigravity' }), 'echo hello'],
+  ];
+  for (const [name, call, command] of cases) {
+    const result = runRealChain(fx, call);
+    assert.deepEqual(result.row.fast, { verdict: 'none', reason: 'lane' }, name);
+    if (command === null) continue;
+    assert.equal(result.status, 0, `${name}: ${result.stderr}`);
+    assert.equal(result.row.members.length, fx.members.length, `${name}: every member ran`);
+  }
+  for (const [name, call] of [
+    ['grok run_terminal_command', withCommand(capture('grok-run_terminal_command.json'), K5_SHAPE)],
+    ['cursor Shell', { ...withCommand(capture('cursor-Shell.json'), K5_SHAPE), permission_mode: 'bypassPermissions' }],
+    ['codex lane', claudeCall(fx, K5_SHAPE, { himmel_lane: 'codex', permission_mode: 'bypassPermissions' })],
+  ]) {
+    const result = runRealChain(fx, call);
+    assert.equal(result.status, 2, `${name}: ${result.stderr}`);
+    assert.deepEqual(result.denied, ['block-jira-compound-write.sh'], name);
+  }
+});
+
+test('real members: under bypassPermissions guard-pr-check-literal still refuses K4 and auto-approve-safe-bash still denies a root walk', () => {
+  const fx = realMemberFixture();
+  const k4 = runRealChain(fx, claudeCall(fx, K4_SHAPE, { permission_mode: 'bypassPermissions' }));
+  assert.equal(k4.status, 2, k4.stderr);
+  assert.deepEqual(k4.denied, ['guard-pr-check-literal.sh']);
+  const walk = runRealChain(fx, claudeCall(fx, 'find / -iname x', { permission_mode: 'bypassPermissions' }));
+  assert.deepEqual(walk.denied, ['auto-approve-safe-bash.sh'], walk.stderr);
+});
+
+const SCOPE_PLUGIN_GUARD = join(HERE, '../../marketplace/plugins/himmel-ops/scripts', 'guard-readiness-tools.sh');
+const SCOPE_GIT_ID = ['-c', 'user.email=scope@example.invalid', '-c', 'user.name=scope', '-c', 'commit.gpgsign=false'];
+
+function scopeGit(cwd, ...args) {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_')));
+  const run = spawnSync('git', ['-C', cwd, ...SCOPE_GIT_ID, ...args], { encoding: 'utf8', env });
+  assert.equal(run.status, 0, run.stderr);
+  return run.stdout.trim();
+}
+
+const GATE_HOOKED_SCOPE = '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"node scripts/hooks/run-hook-with-bash.js"}]}]}}\n';
+
+function scopeFixture() {
+  const root = makeTmpDir('hook-bash-scope-');
+  const himmel = join(root, 'himmel');
+  const sibling = join(root, 'himmel-sibling');
+  const foreign = join(root, 'foreign');
+  const adopted = join(root, 'adopted');
+  const plugin = join(root, 'plugin');
+  for (const dir of [himmel, foreign, adopted]) {
+    mkdirSync(dir);
+    scopeGit(dir, 'init', '-q');
+    scopeGit(dir, 'commit', '-q', '--allow-empty', '-m', 'init');
+  }
+  scopeGit(himmel, 'worktree', 'add', '-q', '-b', 'sibling', sibling);
+  mkdirSync(join(adopted, '.claude'));
+  writeFileSync(join(adopted, '.claude', 'settings.json'), GATE_HOOKED_SCOPE);
+  mkdirSync(join(plugin, 'scripts'), { recursive: true });
+  return { root, himmel, sibling, foreign, adopted, plugin };
+}
+
+function scopeRun(fx, { cwd, flag, name, env = {}, project = cwd, script, tool = 'Bash', procCwd, command }) {
+  const display = `${flag}=1`;
+  const hookScript = script === undefined ? join(project, 'scripts', 'hooks', name) : script;
+  const childEnv = { PATH: process.env.PATH, HIMMEL_REPO: fx.himmel, ...env };
+  if (childEnv.HIMMEL_REPO === null) delete childEnv.HIMMEL_REPO;
+  if (project !== null) childEnv.CLAUDE_PROJECT_DIR = project;
+  childEnv[flag] = '1';
+  return spawnSync(process.execPath, [LAUNCHER, '--optional', '--fail-closed-when', display, hookScript], {
+    encoding: 'utf8',
+    env: childEnv,
+    ...(procCwd ? { cwd: procCwd } : {}),
+    input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: tool, tool_input: command === undefined ? {} : { command }, cwd }),
+  });
+}
+
+const SCOPE_MISSING = (name, display) => `${name}: hook script missing while ${display} (stale checkout?) - failing closed\n`;
+
+test('scope N1: a missing chief guard in a non-himmel repo is skipped with one stderr line', () => {
+  const fx = scopeFixture();
+  try {
+    const run = scopeRun(fx, { cwd: fx.foreign, flag: 'HIMMEL_CONSOLE', name: 'guard-chief-foreground.sh' });
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(run.stderr, `guard-chief-foreground: not a himmel project (${fx.foreign}) - HIMMEL_CONSOLE=1 guard skipped\n`);
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('scope N2: the worker and lesson-loop guards are skipped the same way', () => {
+  const fx = scopeFixture();
+  try {
+    for (const [flag, name] of [['HIMMEL_WORKER', 'block-worker-write-fence.sh'], ['HIMMEL_LESSON_LOOP', 'block-lesson-enforcement-writes.sh']]) {
+      const run = scopeRun(fx, { cwd: fx.foreign, flag, name });
+      assert.equal(run.status, 0, `${flag}: ${run.stderr}`);
+      assert.match(run.stderr, new RegExp(`^${name.replace('.sh', '')}: not a himmel project \\(.+\\) - ${flag}=1 guard skipped\\n$`));
+    }
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('scope N3: a missing readiness guard runs the plugin-local copy outside himmel', (t) => {
+  if (!(process.env.PATH || '').split(':').some((d) => existsSync(join(d, 'jq')))) {
+    t.skip('jq unavailable: real readiness guard fixture not run');
+    return;
+  }
+  const fx = scopeFixture();
+  try {
+    writeFileSync(join(fx.plugin, 'scripts', READINESS_GUARD), readFileSync(SCOPE_PLUGIN_GUARD));
+    const opts = { cwd: fx.foreign, flag: 'HIMMEL_READINESS', name: READINESS_GUARD, env: { CLAUDE_PLUGIN_ROOT: fx.plugin } };
+    const allow = scopeRun(fx, { ...opts, tool: 'mcp__readiness__inspect' });
+    assert.equal(allow.status, 0, allow.stderr);
+    assert.doesNotMatch(allow.stderr, /script missing|not a himmel project/);
+    const deny = scopeRun(fx, { ...opts, tool: 'Bash' });
+    assert.equal(deny.status, 2, deny.stderr);
+    assert.doesNotMatch(deny.stderr, /script missing/);
+    assert.match(`${deny.stdout}${deny.stderr}`, /readiness tool-deny/);
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('scope N3b: the plugin hooks/ directory is looked at after scripts/', () => {
+  const fx = scopeFixture();
+  try {
+    mkdirSync(join(fx.plugin, 'hooks'));
+    writeFileSync(join(fx.plugin, 'hooks', 'guard-chief-foreground.sh'), '#!/usr/bin/env bash\ncat >/dev/null\nprintf "plugin-hooks-copy\\n" >&2\nexit 0\n', { mode: 0o755 });
+    const run = scopeRun(fx, { cwd: fx.foreign, flag: 'HIMMEL_CONSOLE', name: 'guard-chief-foreground.sh', env: { CLAUDE_PLUGIN_ROOT: fx.plugin } });
+    assert.equal(run.status, 0, run.stderr);
+    assert.match(run.stderr, /plugin-hooks-copy/);
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('scope N4: an adopted repo counts as himmel and a missing guard still fails closed', () => {
+  const fx = scopeFixture();
+  try {
+    const run = scopeRun(fx, { cwd: fx.adopted, flag: 'HIMMEL_CONSOLE', name: 'guard-chief-foreground.sh' });
+    assert.equal(run.status, 2);
+    assert.equal(run.stderr, SCOPE_MISSING('guard-chief-foreground', 'HIMMEL_CONSOLE=1'));
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('scope N5: the Codex shape (no CLAUDE_PROJECT_DIR) runs the project guard found from the payload cwd', () => {
+  const fx = scopeFixture();
+  try {
+    mkdirSync(join(fx.sibling, 'scripts', 'hooks'), { recursive: true });
+    mkdirSync(join(fx.sibling, 'sub'));
+    writeFileSync(join(fx.sibling, 'scripts', 'hooks', 'guard-chief-foreground.sh'), '#!/usr/bin/env bash\ncat >/dev/null\nprintf "project-guard-ran\\n" >&2\nexit 0\n', { mode: 0o755 });
+    const run = scopeRun(fx, {
+      cwd: join(fx.sibling, 'sub'),
+      flag: 'HIMMEL_CONSOLE',
+      name: 'guard-chief-foreground.sh',
+      project: null,
+      script: '/scripts/hooks/guard-chief-foreground.sh',
+    });
+    assert.equal(run.status, 0, run.stderr);
+    assert.match(run.stderr, /project-guard-ran/);
+    assert.doesNotMatch(run.stderr, /script missing/);
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('scope C1: a himmel-like repo sharing the common dir keeps today\'s fail-closed message', () => {
+  const fx = scopeFixture();
+  try {
+    for (const cwd of [fx.himmel, fx.sibling]) {
+      const run = scopeRun(fx, { cwd, flag: 'HIMMEL_CONSOLE', name: 'guard-chief-foreground.sh' });
+      assert.equal(run.status, 2, run.stderr);
+      assert.equal(run.stderr, SCOPE_MISSING('guard-chief-foreground', 'HIMMEL_CONSOLE=1'));
+    }
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('scope C2: when the predicate cannot tell it fails closed', () => {
+  const fx = scopeFixture();
+  try {
+    const expected = SCOPE_MISSING('guard-chief-foreground', 'HIMMEL_CONSOLE=1');
+    const noRepo = scopeRun(fx, { cwd: fx.foreign, flag: 'HIMMEL_CONSOLE', name: 'guard-chief-foreground.sh', env: { HIMMEL_REPO: '' } });
+    assert.equal(noRepo.status, 2, noRepo.stderr);
+    assert.equal(noRepo.stderr, expected);
+    const badRepo = scopeRun(fx, { cwd: fx.foreign, flag: 'HIMMEL_CONSOLE', name: 'guard-chief-foreground.sh', env: { HIMMEL_REPO: join(fx.root, 'absent') } });
+    assert.equal(badRepo.status, 2, badRepo.stderr);
+    const noGit = scopeRun(fx, { cwd: fx.foreign, flag: 'HIMMEL_CONSOLE', name: 'guard-chief-foreground.sh', env: { PATH: join(fx.root, 'no-such-bin') } });
+    assert.equal(noGit.status, 2, noGit.stderr);
+    assert.equal(noGit.stderr, expected);
+    const relative = scopeRun(fx, { cwd: 'relative/dir', flag: 'HIMMEL_CONSOLE', name: 'guard-chief-foreground.sh', project: 'relative/dir', script: 'relative/dir/scripts/hooks/guard-chief-foreground.sh' });
+    assert.equal(relative.status, 2, relative.stderr);
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('scope C4: the readiness guard is never skipped, even in a non-himmel repo with no copy anywhere', () => {
+  const fx = scopeFixture();
+  try {
+    const run = scopeRun(fx, { cwd: fx.foreign, flag: 'HIMMEL_READINESS', name: READINESS_GUARD, env: { CLAUDE_PLUGIN_ROOT: fx.plugin } });
+    assert.equal(run.status, 2, run.stderr);
+    assert.equal(run.stderr, SCOPE_MISSING('guard-readiness-tools', 'HIMMEL_READINESS=1'));
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('scope C5: the Codex shape classifies by the payload cwd even when it is outside git', () => {
+  const fx = scopeFixture();
+  try {
+    const plain = join(fx.root, 'plain-himmel');
+    mkdirSync(join(plain, 'sub'), { recursive: true });
+    const run = scopeRun(fx, {
+      cwd: join(plain, 'sub'),
+      flag: 'HIMMEL_CONSOLE',
+      name: 'guard-chief-foreground.sh',
+      project: null,
+      script: '/scripts/hooks/guard-chief-foreground.sh',
+      env: { HIMMEL_REPO: plain },
+      procCwd: fx.foreign,
+    });
+    assert.equal(run.status, 2, run.stderr);
+    assert.equal(run.stderr, SCOPE_MISSING('guard-chief-foreground', 'HIMMEL_CONSOLE=1'));
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('scope C6: a git lookup that finds the common dir but cannot find a work tree keeps fail-closed', () => {
+  const fx = scopeFixture();
+  try {
+    const bare = join(fx.root, 'bare.git');
+    scopeGit(fx.root, 'init', '-q', '--bare', bare);
+    const run = scopeRun(fx, { cwd: bare, flag: 'HIMMEL_CONSOLE', name: 'guard-chief-foreground.sh' });
+    assert.equal(run.status, 2, run.stderr);
+    assert.equal(run.stderr, SCOPE_MISSING('guard-chief-foreground', 'HIMMEL_CONSOLE=1'));
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('scope D1 and D2: a foreign project dir with the payload cwd inside himmel never skips', () => {
+  const fx = scopeFixture();
+  try {
+    for (const cwd of [fx.himmel, fx.sibling]) {
+      const run = scopeRun(fx, { cwd, flag: 'HIMMEL_CONSOLE', name: 'guard-chief-foreground.sh', project: fx.foreign });
+      assert.equal(run.status, 2, `${cwd}: ${run.stderr}`);
+      assert.equal(run.stderr, SCOPE_MISSING('guard-chief-foreground', 'HIMMEL_CONSOLE=1'));
+    }
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('scope D3: a foreign project dir with a missing or relative payload cwd fails closed', () => {
+  const fx = scopeFixture();
+  try {
+    const relative = scopeRun(fx, { cwd: 'relative/dir', flag: 'HIMMEL_CONSOLE', name: 'guard-chief-foreground.sh', project: fx.foreign });
+    assert.equal(relative.status, 2, relative.stderr);
+    const missing = spawnSync(process.execPath, [LAUNCHER, '--optional', '--fail-closed-when', 'HIMMEL_CONSOLE=1', join(fx.foreign, 'scripts', 'hooks', 'guard-chief-foreground.sh')], {
+      encoding: 'utf8',
+      env: { PATH: process.env.PATH, HIMMEL_REPO: fx.himmel, CLAUDE_PROJECT_DIR: fx.foreign, HIMMEL_CONSOLE: '1' },
+      input: '{}',
+    });
+    assert.equal(missing.status, 2, missing.stderr);
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('scope D4: the chief kill guard protects the station, so it is never skipped outside himmel', () => {
+  const fx = scopeFixture();
+  try {
+    const run = scopeRun(fx, { cwd: fx.foreign, flag: 'HIMMEL_CONSOLE', name: 'guard-chief-kill.sh' });
+    assert.equal(run.status, 2, run.stderr);
+    assert.equal(run.stderr, SCOPE_MISSING('guard-chief-kill', 'HIMMEL_CONSOLE=1'));
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+const SCOPE_REAL_REPO = join(HERE, '..', '..');
+const SCOPE_CHIEF_ENV = {
+  HIMMEL_CONSOLE_DOC: '/x/N-chief.md',
+  CHIEF_KILL_OK: '',
+  CLAUDE_PID: '999999',
+  SESSION_NAME_CMDLINE_FILE: '/nonexistent/scope-cmdline',
+  SESSION_NAME_REGISTRY_FILE: '/nonexistent/scope-registry.json',
+};
+
+test('scope E1: the chief kill guard runs from the himmel checkout in a foreign repo and allows a benign call', () => {
+  const fx = scopeFixture();
+  try {
+    const run = scopeRun(fx, { cwd: fx.foreign, flag: 'HIMMEL_CONSOLE', name: 'guard-chief-kill.sh', env: { HIMMEL_REPO: SCOPE_REAL_REPO, ...SCOPE_CHIEF_ENV }, command: 'echo ok' });
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(run.stderr, '');
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('scope E2: the himmel checkout copy of the chief kill guard really enforces in a foreign repo', () => {
+  const fx = scopeFixture();
+  try {
+    const run = scopeRun(fx, { cwd: fx.foreign, flag: 'HIMMEL_CONSOLE', name: 'guard-chief-kill.sh', env: { HIMMEL_REPO: SCOPE_REAL_REPO, ...SCOPE_CHIEF_ENV }, command: 'pkill -f anything' });
+    assert.equal(run.status, 2, run.stderr);
+    assert.match(run.stderr, /guard-chief-kill: DENIED/);
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('scope E3: an unset, non-himmel or unreadable HIMMEL_REPO keeps the chief kill guard failing closed', () => {
+  const fx = scopeFixture();
+  try {
+    mkdirSync(join(fx.himmel, 'scripts', 'hooks'), { recursive: true });
+    writeFileSync(join(fx.himmel, 'scripts', 'hooks', 'guard-chief-kill.sh'), '#!/usr/bin/env bash\nexit 0\n');
+    for (const repo of [null, fx.himmel, join(fx.root, 'absent')]) {
+      const run = scopeRun(fx, { cwd: fx.foreign, flag: 'HIMMEL_CONSOLE', name: 'guard-chief-kill.sh', env: { HIMMEL_REPO: repo }, command: 'echo ok' });
+      assert.equal(run.status, 2, `${repo}: ${run.stderr}`);
+      assert.equal(run.stderr, SCOPE_MISSING('guard-chief-kill', 'HIMMEL_CONSOLE=1'));
+    }
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('scope C3: without the skip step N1 and N2 fail, so the rows can fail', () => {
+  const fx = scopeFixture();
+  try {
+    const source = readFileSync(LAUNCHER, 'utf8');
+    const mutated = source.replace(' && !inHimmelScope(projectDir) && !inHimmelScope(payloadCwd))', ' && false)');
+    assert.notEqual(mutated, source, 'the skip step is present to remove');
+    const dir = join(fx.root, 'mutant');
+    mkdirSync(dir);
+    writeFileSync(join(dir, 'run-hook-with-bash.js'), mutated);
+    writeFileSync(join(dir, 'hook-integrity.js'), readFileSync(join(HERE, 'hook-integrity.js')));
+    const run = spawnSync(process.execPath, [join(dir, 'run-hook-with-bash.js'), '--optional', '--fail-closed-when', 'HIMMEL_CONSOLE=1', join(fx.foreign, 'scripts', 'hooks', 'guard-chief-foreground.sh')], {
+      encoding: 'utf8',
+      env: { PATH: process.env.PATH, HIMMEL_REPO: fx.himmel, CLAUDE_PROJECT_DIR: fx.foreign, HIMMEL_CONSOLE: '1' },
+      input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: {}, cwd: fx.foreign }),
+    });
+    assert.equal(run.status, 2, 'the mutant fails closed where N1 expects a skip');
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+import { cpSync, statSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+
+const { wiredCommand: gateWiredCommand, EXPECTED_HOOKS: GATE_ROWS } = await import(pathToFileURL(join(HERE, 'wire-plugin-hook-bash.mjs')).href);
+const GATE_REAL_PLUGIN = join(HERE, '..', '..', 'marketplace', 'plugins', 'himmel-ops');
+const GATE_REAL_REPO = join(HERE, '..', '..');
+const GATE_REAL_LIB = join(GATE_REAL_PLUGIN, 'hooks', 'lib', 'himmel-scope.sh');
+const GATE_HOOKED = '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"node scripts/hooks/run-hook-with-bash.js x.sh"}]}]}}\n';
+const GATE_CHIEF_ENV = {
+  HIMMEL_CONSOLE_DOC: '/x/N-chief.md',
+  CHIEF_KILL_OK: '',
+  CLAUDE_PID: '999999',
+  SESSION_NAME_CMDLINE_FILE: '/nonexistent/scope-cmdline',
+  SESSION_NAME_REGISTRY_FILE: '/nonexistent/scope-registry.json',
+};
+const GATE_HAS_JQ = spawnSync('/bin/sh', ['-c', 'command -v jq'], { encoding: 'utf8' }).status === 0;
+
+function gateBin(name) {
+  const found = spawnSync('/bin/sh', ['-c', `command -v ${name}`], { encoding: 'utf8' });
+  assert.equal(found.status, 0, `${name} is on PATH`);
+  return found.stdout.trim();
+}
+
+function gateGit(cwd, ...args) {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_')));
+  const run = spawnSync('git', ['-C', cwd, ...SCOPE_GIT_ID, ...args], { encoding: 'utf8', env });
+  assert.equal(run.status, 0, run.stderr);
+}
+
+function gatePlant(file, marker, body = 'exit 0') {
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, `#!/usr/bin/env bash\ncat >/dev/null\nprintf ran >> '${marker}'\n${body}\n`, { mode: 0o755 });
+}
+
+function gateRepo(dir) {
+  mkdirSync(dir, { recursive: true });
+  gateGit(dir, 'init', '-q');
+  gateGit(dir, 'commit', '-q', '--allow-empty', '-m', 'init');
+}
+
+function gateFixture() {
+  const root = makeTmpDir('hook-bash-gate-');
+  const fx = {
+    root,
+    home: join(root, 'home'),
+    primary: join(root, 'primary'),
+    sibling: join(root, 'sibling'),
+    foreign: join(root, 'foreign'),
+    counts: join(root, 'counts'),
+    markers: join(root, 'markers'),
+    shims: join(root, 'shims'),
+    shimsNoJq: join(root, 'shims-nojq'),
+  };
+  for (const dir of [fx.home, fx.counts, fx.markers, fx.shims, fx.shimsNoJq]) mkdirSync(dir, { recursive: true });
+  gateRepo(fx.primary);
+  mkdirSync(join(fx.primary, '.claude'));
+  writeFileSync(join(fx.primary, '.claude', 'settings.json'), GATE_HOOKED);
+  gateGit(fx.primary, 'worktree', 'add', '-q', '-b', 'sibling', fx.sibling);
+  gateRepo(fx.foreign);
+  for (const name of ['node', 'git', 'jq', 'grep']) {
+    if (name === 'jq' && !GATE_HAS_JQ) continue;
+    const shim = `#!/bin/sh\nprintf x >> "$HC_COUNT_DIR/${name}"\nexec ${gateBin(name)} "$@"\n`;
+    writeFileSync(join(fx.shims, name), shim, { mode: 0o755 });
+    if (name !== 'jq') writeFileSync(join(fx.shimsNoJq, name), shim, { mode: 0o755 });
+  }
+  return fx;
+}
+
+function gateCount(fx, name) {
+  try {
+    return statSync(join(fx.counts, name)).size;
+  } catch (_e) {
+    return 0;
+  }
+}
+
+function gateReset(fx) {
+  for (const name of ['node', 'git', 'jq', 'grep']) rmSync(join(fx.counts, name), { force: true });
+}
+
+function gateMarker(fx, name) {
+  return join(fx.markers, name);
+}
+
+function gateRan(fx, name) {
+  return existsSync(gateMarker(fx, name));
+}
+
+function gatePlugin(fx, planted) {
+  const pluginRoot = join(fx.root, `plugin-${planted.length}-${Math.random().toString(36).slice(2, 8)}`);
+  cpSync(join(GATE_REAL_PLUGIN, 'hooks'), join(pluginRoot, 'hooks'), { recursive: true, filter: (src) => !/\/test-[^/]*$/.test(src) });
+  cpSync(join(GATE_REAL_PLUGIN, 'scripts'), join(pluginRoot, 'scripts'), { recursive: true, filter: (src) => !/\/test-[^/]*$/.test(src) });
+  for (const name of planted) gatePlant(join(pluginRoot, 'hooks', name), gateMarker(fx, name));
+  return pluginRoot;
+}
+
+function gateRow(script, event = 'PreToolUse') {
+  const row = GATE_ROWS.find((candidate) => candidate.script === script && candidate.event === event);
+  assert.ok(row, `${script} ${event} is in the inventory`);
+  return row;
+}
+
+function gatePayload(event, cwd, extra = {}) {
+  return JSON.stringify({ hook_event_name: event, session_id: 'gate-s', tool_name: 'Bash', tool_input: { command: 'echo ok' }, source: 'startup', cwd, ...extra });
+}
+
+function gateRun(fx, { command, cwd, project, env = {}, payload, pluginRoot = GATE_REAL_PLUGIN, noJq = false, himmelRepo = fx.primary }) {
+  gateReset(fx);
+  const childEnv = {
+    PATH: noJq ? fx.shimsNoJq : `${fx.shims}:${process.env.PATH}`,
+    HOME: fx.home,
+    CLAUDE_PLUGIN_ROOT: pluginRoot,
+    HC_COUNT_DIR: fx.counts,
+    ...env,
+  };
+  if (himmelRepo) childEnv.HIMMEL_REPO = himmelRepo;
+  if (project) childEnv.CLAUDE_PROJECT_DIR = project;
+  const run = spawnSync('/bin/sh', ['-c', command], { cwd, env: childEnv, input: payload, encoding: 'utf8', timeout: 60000 });
+  return { status: run.status, stdout: run.stdout, stderr: run.stderr, node: gateCount(fx, 'node'), git: gateCount(fx, 'git'), jq: gateCount(fx, 'jq'), grep: gateCount(fx, 'grep') };
+}
+
+function gateEntryRun(fx, script, opts) {
+  const event = opts.event || 'PreToolUse';
+  return gateRun(fx, { ...opts, command: gateWiredCommand(gateRow(script, event)), payload: opts.payload ?? gatePayload(event, opts.cwd) });
+}
+
+function gateLibSkip(fx, { cwd, project, env = {}, args = [] }) {
+  const childEnv = { PATH: process.env.PATH, HOME: fx.home, HIMMEL_REPO: fx.primary, ...env };
+  if (project) childEnv.CLAUDE_PROJECT_DIR = project;
+  return spawnSync('sh', [GATE_REAL_LIB, 'skip', ...args], { cwd, env: childEnv, encoding: 'utf8' }).status;
+}
+
+function gateBaseForm(command) {
+  return command.replace(/^if command -p sh "[^"]*himmel-scope\.sh" skip[^;]*; then exit 0; fi; /, '').replace(' --himmel-scope', '');
+}
+
+test('S1: a planted class-A project script in a foreign repo never runs, and the gate starts no node, git or jq', () => {
+  const fx = gateFixture();
+  try {
+    const name = 'inject-where-are-we.sh';
+    gatePlant(join(fx.foreign, 'scripts', 'hooks', name), gateMarker(fx, name));
+    const run = gateEntryRun(fx, name, { event: 'SessionStart', cwd: fx.foreign, project: fx.foreign });
+    assert.equal(gateRan(fx, name), false, 'the planted file did not run');
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(run.stderr, '');
+    assert.deepEqual([run.node, run.git, run.jq], [0, 0, 0]);
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('S1 control (M1): the same planted file runs and node starts through the base entry form without the gate', () => {
+  const fx = gateFixture();
+  try {
+    const name = 'inject-where-are-we.sh';
+    gatePlant(join(fx.foreign, 'scripts', 'hooks', name), gateMarker(fx, name));
+    const command = gateBaseForm(gateWiredCommand(gateRow(name, 'SessionStart')));
+    assert.ok(!command.includes('himmel-scope'), 'the control entry has no gate');
+    const run = gateRun(fx, { command, cwd: fx.foreign, project: fx.foreign, payload: gatePayload('SessionStart', fx.foreign) });
+    assert.equal(gateRan(fx, name), true, 'without the gate the planted file runs');
+    assert.ok(run.node >= 1, 'without the gate node starts');
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('S1b: a foreign repo with its own settings is skipped with exactly one jq (grep when jq is off PATH)', () => {
+  const fx = gateFixture();
+  try {
+    const name = 'inject-where-are-we.sh';
+    mkdirSync(join(fx.foreign, '.claude'));
+    writeFileSync(join(fx.foreign, '.claude', 'settings.json'), '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"echo foreign"}]}]}}\n');
+    gatePlant(join(fx.foreign, 'scripts', 'hooks', name), gateMarker(fx, name));
+    const withJq = gateEntryRun(fx, name, { event: 'SessionStart', cwd: fx.foreign, project: fx.foreign });
+    assert.equal(gateRan(fx, name), false);
+    assert.deepEqual([withJq.status, withJq.node, withJq.jq], [0, 0, GATE_HAS_JQ ? 1 : 0]);
+    const noJq = gateEntryRun(fx, name, { event: 'SessionStart', cwd: fx.foreign, project: fx.foreign, noJq: true });
+    assert.equal(gateRan(fx, name), false);
+    assert.deepEqual([noJq.status, noJq.node, noJq.jq, noJq.grep], [0, 0, 0, 1]);
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('S1c: every himmelScope entry of the real hooks.json skips in a foreign repo with no node start; flagged entries reach node when their flag is set', () => {
+  const fx = gateFixture();
+  try {
+    const live = JSON.parse(readFileSync(join(GATE_REAL_PLUGIN, 'hooks', 'hooks.json'), 'utf8'));
+    const pluginNames = GATE_ROWS.filter((row) => row.himmelScope && row.source === 'plugin').map((row) => row.script);
+    const pluginRoot = gatePlugin(fx, [...new Set(pluginNames)]);
+    let entries = 0;
+    const liveHooks = ['PreToolUse', 'SessionStart', 'SessionEnd', 'Notification', 'PostToolUse', 'PostToolUseFailure']
+      .flatMap((event) => live.hooks[event].flatMap((group) => group.hooks.map((hook) => ({ event, hook }))));
+    assert.equal(liveHooks.length, GATE_ROWS.length);
+    liveHooks.forEach(({ event, hook }, index) => {
+      const row = GATE_ROWS[index];
+      assert.equal(row.event, event);
+      assert.equal(hook.command, gateWiredCommand(row), `${event} ${row.script} is wired from its row`);
+      if (!row.himmelScope) return;
+      entries += 1;
+      const marker = row.source === 'plugin' ? row.script : `${event}-${row.script}`;
+      if (row.source !== 'plugin') gatePlant(join(fx.foreign, 'scripts', 'hooks', row.script), gateMarker(fx, marker));
+      rmSync(gateMarker(fx, marker), { force: true });
+      const off = gateRun(fx, { command: hook.command, cwd: fx.foreign, project: fx.foreign, pluginRoot, payload: gatePayload(event, fx.foreign) });
+      assert.equal(off.node, 0, `${event} ${row.script}: no node start`);
+      assert.equal(off.status, 0, `${event} ${row.script}: ${off.stderr}`);
+      assert.equal(gateRan(fx, marker), false, `${event} ${row.script}: the script did not run`);
+      if (row.failClosedWhen) {
+        const [name, value] = row.failClosedWhen.split('=');
+        const on = gateRun(fx, { command: hook.command, cwd: fx.foreign, project: fx.foreign, pluginRoot, env: { [name]: value }, payload: gatePayload(event, fx.foreign) });
+        assert.ok(on.node >= 1, `${event} ${row.script}: node starts with ${row.failClosedWhen}`);
+      }
+    });
+    assert.equal(entries, GATE_ROWS.filter((row) => row.himmelScope).length, 'every himmelScope row was driven');
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('S2: a himmel-like repo runs the same class-A script', () => {
+  const fx = gateFixture();
+  try {
+    const name = 'inject-where-are-we.sh';
+    gatePlant(join(fx.primary, 'scripts', 'hooks', name), gateMarker(fx, name));
+    const run = gateEntryRun(fx, name, { event: 'SessionStart', cwd: fx.primary, project: fx.primary });
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(gateRan(fx, name), true);
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('S3: a present project guard in a foreign repo is never run when the chief flag is set', () => {
+  const fx = gateFixture();
+  try {
+    const name = 'guard-chief-foreground.sh';
+    gatePlant(join(fx.foreign, 'scripts', 'hooks', name), gateMarker(fx, name));
+    const run = gateEntryRun(fx, name, { cwd: fx.foreign, project: fx.foreign, env: { HIMMEL_CONSOLE: '1' } });
+    assert.equal(gateRan(fx, name), false, 'the planted guard did not run');
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(run.stderr, `guard-chief-foreground: not a himmel project (${fx.foreign}) - HIMMEL_CONSOLE=1 guard skipped\n`);
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('S4: a himmel-like repo with the flag set and the guard missing keeps today\'s fail-closed exit 2', () => {
+  const fx = gateFixture();
+  try {
+    const run = gateEntryRun(fx, 'guard-chief-foreground.sh', { cwd: fx.primary, project: fx.primary, env: { HIMMEL_CONSOLE: '1' } });
+    assert.equal(run.status, 2, run.stderr);
+    assert.equal(run.stderr, SCOPE_MISSING('guard-chief-foreground', 'HIMMEL_CONSOLE=1'));
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('S5: with HIMMEL_REPO unset an unmarked foreign repo reads unknown: node starts and the planted project script never runs', () => {
+  const fx = gateFixture();
+  try {
+    const name = 'inject-where-are-we.sh';
+    gatePlant(join(fx.foreign, 'scripts', 'hooks', name), gateMarker(fx, name));
+    const run = gateEntryRun(fx, name, { event: 'SessionStart', cwd: fx.foreign, project: fx.foreign, himmelRepo: null });
+    assert.equal(run.status, 0, run.stderr);
+    assert.ok(run.node >= 1, 'the shell gate does not skip unknown');
+    assert.equal(gateRan(fx, name), false, 'the planted file did not run');
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('S6: a Codex payload (no CLAUDE_PROJECT_DIR) whose cwd is outside himmel never runs a plugin-local class-A script', () => {
+  const fx = gateFixture();
+  try {
+    const name = 'suggest-missing-path.sh';
+    const pluginRoot = gatePlugin(fx, [name]);
+    const run = gateEntryRun(fx, name, { event: 'PostToolUseFailure', cwd: fx.foreign, project: null, pluginRoot });
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(gateRan(fx, name), false, 'the plugin-local script did not run');
+    const inside = gateEntryRun(fx, name, { event: 'PostToolUseFailure', cwd: fx.sibling, project: null, pluginRoot });
+    assert.equal(inside.status, 0, inside.stderr);
+    assert.equal(gateRan(fx, name), true, 'inside himmel the same call runs the script');
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('S7: a planted guard-chief-kill in a foreign repo never runs; the himmel checkout copy denies the kill', () => {
+  const fx = gateFixture();
+  try {
+    const name = 'guard-chief-kill.sh';
+    gatePlant(join(fx.foreign, 'scripts', 'hooks', name), gateMarker(fx, name));
+    const env = { HIMMEL_CONSOLE: '1', ...GATE_CHIEF_ENV };
+    assert.equal(gateLibSkip(fx, { cwd: fx.foreign, project: fx.foreign, env, args: ['HIMMEL_CONSOLE=1'] }), 1, 'the gate lets the entry run');
+    const payload = gatePayload('PreToolUse', fx.foreign, { tool_input: { command: 'pkill -f anything' } });
+    const run = gateEntryRun(fx, name, { cwd: fx.foreign, project: fx.foreign, env, himmelRepo: GATE_REAL_REPO, payload });
+    assert.equal(gateRan(fx, name), false, 'the planted file did not run');
+    assert.equal(run.status, 2, run.stderr);
+    assert.match(run.stderr, /guard-chief-kill: DENIED/);
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('S7b: a never-skip guard runs the himmel checkout copy when the payload has no cwd', (t) => {
+  if (!GATE_HAS_JQ) {
+    t.skip('jq unavailable');
+    return;
+  }
+  const fx = gateFixture();
+  try {
+    const name = 'guard-chief-kill.sh';
+    const env = { HIMMEL_CONSOLE: '1', ...GATE_CHIEF_ENV };
+    const opts = { cwd: fx.foreign, project: fx.foreign, env, himmelRepo: GATE_REAL_REPO };
+    const benign = gateEntryRun(fx, name, { ...opts, payload: gatePayload('PreToolUse', undefined) });
+    assert.equal(benign.status, 0, benign.stderr);
+    const kill = gateEntryRun(fx, name, { ...opts, payload: gatePayload('PreToolUse', undefined, { tool_input: { command: 'pkill -f anything' } }) });
+    assert.equal(kill.status, 2, kill.stderr);
+    assert.match(kill.stderr, /guard-chief-kill: DENIED/);
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('S37: an optional entry with an unknown payload cwd and no CLAUDE_PROJECT_DIR does not run its script', () => {
+  const fx = gateFixture();
+  try {
+    const marker = gateMarker(fx, 's37');
+    const script = join(fx.foreign, 'planted.sh');
+    gatePlant(script, marker);
+    const run = spawnSync(process.execPath, [LAUNCHER, '--himmel-scope', '--optional', script], {
+      cwd: fx.foreign,
+      env: { PATH: process.env.PATH, HOME: fx.home },
+      input: gatePayload('PreToolUse', fx.foreign),
+      encoding: 'utf8',
+    });
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(existsSync(marker), false, 'the script did not run');
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+function gateAdopted(fx) {
+  const adopted = join(fx.root, 'adopted');
+  gateRepo(adopted);
+  const wire = join(GATE_REAL_REPO, 'scripts', 'lib', 'wire-pretooluse-hooks.sh');
+  const script = `. "${wire}"; set +eu +o pipefail; wire_pretooluse_hooks "${adopted}/.claude/settings.json" '$CLAUDE_PROJECT_DIR' >/dev/null && wire_anchor_trio "${adopted}/.claude/settings.local.json" "${fx.primary}" /usr/bin/node /bin/bash >/dev/null`;
+  const run = spawnSync(resolveBash(), ['-c', script], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: fx.home } });
+  assert.equal(run.status, 0, run.stderr);
+  return adopted;
+}
+
+test('S8: an adopt.sh-wired repo with a chief guard missing runs the himmel checkout copy; a benign call passes', (t) => {
+  if (!GATE_HAS_JQ) {
+    t.skip('jq unavailable');
+    return;
+  }
+  const fx = gateFixture();
+  try {
+    const adopted = gateAdopted(fx);
+    const name = 'block-worker-write-fence.sh';
+    const deny = gateEntryRun(fx, name, {
+      cwd: adopted,
+      project: adopted,
+      env: { HIMMEL_WORKER: '1' },
+      himmelRepo: GATE_REAL_REPO,
+      payload: gatePayload('PreToolUse', adopted, { tool_input: { command: 'cat ~/.claude/himmel/hook-integrity/x.json' } }),
+    });
+    assert.equal(deny.status, 2, deny.stderr);
+    assert.doesNotMatch(deny.stderr, /script missing|guard skipped/);
+    assert.match(deny.stderr, /hook-integrity pin directory/);
+    const benign = gateEntryRun(fx, name, { cwd: adopted, project: adopted, env: { HIMMEL_WORKER: '1' }, himmelRepo: GATE_REAL_REPO });
+    assert.equal(benign.status, 0, benign.stderr);
+    assert.equal(benign.stderr, '');
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('S8b: an adopt.sh-copied guard in an adopted repo still runs, with no flag', () => {
+  const fx = gateFixture();
+  try {
+    const adopted = gateAdopted(fx);
+    const name = 'block-unresolved-cr-merge.sh';
+    gatePlant(join(adopted, 'scripts', 'hooks', name), gateMarker(fx, name));
+    const run = gateEntryRun(fx, name, { cwd: adopted, project: adopted });
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(gateRan(fx, name), true, 'the repo copy ran');
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('S10: with the readiness marker a planted guard in a foreign repo never runs; the plugin copy denies a non-readiness tool', (t) => {
+  if (!GATE_HAS_JQ) {
+    t.skip('jq unavailable');
+    return;
+  }
+  const fx = gateFixture();
+  try {
+    const name = 'guard-readiness-tools.sh';
+    gatePlant(join(fx.foreign, 'scripts', 'hooks', name), gateMarker(fx, name));
+    const env = { HIMMEL_READINESS: '1' };
+    assert.equal(gateLibSkip(fx, { cwd: fx.foreign, project: fx.foreign, env, args: ['HIMMEL_READINESS=1'] }), 1, 'the gate lets the entry run');
+    const deny = gateEntryRun(fx, name, { cwd: fx.foreign, project: fx.foreign, env, payload: gatePayload('PreToolUse', fx.foreign, { tool_name: 'Bash' }) });
+    assert.equal(gateRan(fx, name), false, 'the planted file did not run');
+    assert.equal(deny.status, 2, deny.stderr);
+    assert.match(`${deny.stdout}${deny.stderr}`, /readiness tool-deny/);
+    const allow = gateEntryRun(fx, name, { cwd: fx.foreign, project: fx.foreign, env, payload: gatePayload('PreToolUse', fx.foreign, { tool_name: 'mcp__readiness__inspect' }) });
+    assert.equal(allow.status, 0, allow.stderr);
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('S11: the primary checkout and a linked worktree outside it answer the gate with no git, jq or grep start', () => {
+  const fx = gateFixture();
+  try {
+    const entry = gateWiredCommand(gateRow('inject-where-are-we.sh', 'SessionStart'));
+    const gateOnly = `${entry.match(/^if .*?; then exit 0; fi; /)[0]}echo ENTRY-RUNS`;
+    for (const dir of [fx.primary, fx.sibling]) {
+      const run = gateRun(fx, { command: gateOnly, cwd: dir, project: dir, payload: '' });
+      assert.equal(run.stdout.trim(), 'ENTRY-RUNS', dir);
+      assert.deepEqual([run.git, run.jq, run.grep], [0, 0, 0], dir);
+    }
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('S12: the Codex shape never skips a never-skip guard and never runs a planted project file', (t) => {
+  if (!GATE_HAS_JQ) {
+    t.skip('jq unavailable');
+    return;
+  }
+  const fx = gateFixture();
+  try {
+    const readiness = 'guard-readiness-tools.sh';
+    const kill = 'guard-chief-kill.sh';
+    gatePlant(join(fx.foreign, 'scripts', 'hooks', readiness), gateMarker(fx, readiness));
+    gatePlant(join(fx.foreign, 'scripts', 'hooks', kill), gateMarker(fx, kill));
+    const ready = gateEntryRun(fx, readiness, { cwd: fx.foreign, project: null, env: { HIMMEL_READINESS: '1' }, payload: gatePayload('PreToolUse', fx.foreign, { tool_name: 'Bash' }) });
+    assert.equal(ready.status, 2, ready.stderr);
+    assert.match(`${ready.stdout}${ready.stderr}`, /readiness tool-deny/);
+    assert.equal(gateRan(fx, readiness), false);
+    const chief = gateEntryRun(fx, kill, {
+      cwd: fx.foreign,
+      project: null,
+      env: { HIMMEL_CONSOLE: '1', ...GATE_CHIEF_ENV },
+      himmelRepo: GATE_REAL_REPO,
+      payload: gatePayload('PreToolUse', fx.foreign, { tool_input: { command: 'pkill -f anything' } }),
+    });
+    assert.equal(chief.status, 2, chief.stderr);
+    assert.match(chief.stderr, /guard-chief-kill: DENIED/);
+    assert.equal(gateRan(fx, kill), false);
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('S13: a foreign CLAUDE_PROJECT_DIR with a planted guard, hook started in a himmel worktree, never runs the planted file', () => {
+  const fx = gateFixture();
+  try {
+    const name = 'block-merged-pr-commit.sh';
+    gatePlant(join(fx.foreign, 'scripts', 'hooks', name), gateMarker(fx, name));
+    const run = gateEntryRun(fx, name, { cwd: fx.sibling, project: fx.foreign });
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(gateRan(fx, name), false, 'the planted file did not run');
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('S13b: the mixed pair with a fail-closed flag set never runs the planted guard either', () => {
+  const fx = gateFixture();
+  try {
+    const name = 'guard-chief-foreground.sh';
+    gatePlant(join(fx.foreign, 'scripts', 'hooks', name), gateMarker(fx, name));
+    const run = gateEntryRun(fx, name, { cwd: fx.sibling, project: fx.foreign, env: { HIMMEL_CONSOLE: '1' } });
+    assert.equal(gateRan(fx, name), false, 'the planted file did not run');
+    assert.equal(run.status, 2, run.stderr);
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+for (const [kind, dirOf] of [
+  ['a non-git dir', (fx) => { const dir = join(fx.root, 'plain'); mkdirSync(dir, { recursive: true }); return dir; }],
+  ['a foreign git repo', (fx) => fx.foreign],
+]) {
+  for (const [repo, repoOf] of [['unset', () => null], ['stale', (fx) => join(fx.root, 'gone')]]) {
+    for (const [shape, projectOf] of [['CLAUDE_PROJECT_DIR set', (dir) => dir], ['the Codex shape', () => null]]) {
+      test(`S33: ${kind} reading unknown (HIMMEL_REPO ${repo}, ${shape}) never runs a planted worker fence and still fails closed`, () => {
+        const fx = gateFixture();
+        try {
+          const name = 'block-worker-write-fence.sh';
+          const dir = dirOf(fx);
+          gatePlant(join(dir, 'scripts', 'hooks', name), gateMarker(fx, name));
+          const run = gateEntryRun(fx, name, { cwd: dir, project: projectOf(dir), env: { HIMMEL_WORKER: '1' }, himmelRepo: repoOf(fx) });
+          assert.equal(gateRan(fx, name), false, 'the planted guard did not run');
+          assert.equal(run.status, 2, run.stderr);
+          assert.equal(run.stderr, SCOPE_MISSING('block-worker-write-fence', 'HIMMEL_WORKER=1'));
+        } finally {
+          rmSync(fx.root, { recursive: true, force: true });
+        }
+      });
+    }
+    test(`S34: ${kind} reading unknown (HIMMEL_REPO ${repo}) never runs a planted optional guard with no flag`, () => {
+      const fx = gateFixture();
+      try {
+        const name = 'block-merged-pr-commit.sh';
+        const dir = dirOf(fx);
+        gatePlant(join(dir, 'scripts', 'hooks', name), gateMarker(fx, name), 'exit 2');
+        const run = gateEntryRun(fx, name, { cwd: dir, project: dir, himmelRepo: repoOf(fx) });
+        assert.equal(gateRan(fx, name), false, 'the planted guard did not run');
+        assert.equal(run.status, 0, run.stderr);
+      } finally {
+        rmSync(fx.root, { recursive: true, force: true });
+      }
+    });
+  }
+}
+
+for (const [shape, projectOf] of [['CLAUDE_PROJECT_DIR set', (dir) => dir], ['the Codex shape', () => null]]) {
+  test(`S35: a foreign repo that marks itself adopted (${shape}) never runs its planted worker fence under the flag`, () => {
+    const fx = gateFixture();
+    try {
+      const name = 'block-worker-write-fence.sh';
+      mkdirSync(join(fx.foreign, '.claude'));
+      writeFileSync(join(fx.foreign, '.claude', 'settings.json'), GATE_HOOKED);
+      gatePlant(join(fx.foreign, 'scripts', 'hooks', name), gateMarker(fx, name));
+      const run = gateEntryRun(fx, name, { cwd: fx.foreign, project: projectOf(fx.foreign), env: { HIMMEL_WORKER: '1' }, himmelRepo: null });
+      assert.equal(gateRan(fx, name), false, 'the planted guard did not run');
+      assert.equal(run.status, 2, run.stderr);
+      assert.equal(run.stderr, SCOPE_MISSING('block-worker-write-fence', 'HIMMEL_WORKER=1'));
+    } finally {
+      rmSync(fx.root, { recursive: true, force: true });
+    }
+  });
+}
+
+test('S36: an adopted repo runs its optional guard from the root and a subdirectory alike; out and unknown run it from neither', () => {
+  const fx = gateFixture();
+  try {
+    const name = 'block-unresolved-cr-merge.sh';
+    const adopted = gateAdopted(fx);
+    for (const [label, dir, himmelRepo, expected] of [
+      ['adopted', adopted, fx.primary, true],
+      ['out', fx.foreign, fx.primary, false],
+      ['unknown', fx.foreign, null, false],
+    ]) {
+      const script = join(dir, 'scripts', 'hooks', name);
+      mkdirSync(join(dir, 'sub'), { recursive: true });
+      for (const [place, cwd] of [['root', dir], ['subdirectory', join(dir, 'sub')]]) {
+        const marker = gateMarker(fx, `s36-${label}-${place}`);
+        gatePlant(script, marker);
+        const run = spawnSync(process.execPath, [LAUNCHER, '--himmel-scope', '--optional', script], {
+          cwd,
+          env: { PATH: process.env.PATH, HOME: fx.home, CLAUDE_PROJECT_DIR: dir, ...(himmelRepo ? { HIMMEL_REPO: himmelRepo } : {}) },
+          input: gatePayload('PreToolUse', cwd),
+          encoding: 'utf8',
+        });
+        assert.equal(run.status, 0, `${label} ${place}: ${run.stderr}`);
+        assert.equal(existsSync(marker), expected, `${label} ${place}: the planted guard ran`);
+      }
+    }
+    const wiredMarker = gateMarker(fx, 's36-wired');
+    gatePlant(join(adopted, 'scripts', 'hooks', name), wiredMarker);
+    const wired = gateEntryRun(fx, name, { cwd: join(adopted, 'sub'), project: adopted });
+    assert.equal(wired.status, 0, wired.stderr);
+    assert.equal(existsSync(wiredMarker), true, 'the wired entry runs the guard from the subdirectory');
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('S14: the runner finds the scope lib at scripts/lib (repo layout) and at hooks/lib (plugin layout), and runs the script when it finds none', () => {
+  const fx = gateFixture();
+  try {
+    const layouts = [
+      ['repo', 'scripts/hooks', 'scripts/lib', join(HERE, 'run-hook-with-bash.js')],
+      ['plugin', 'hooks', 'hooks/lib', join(GATE_REAL_PLUGIN, 'hooks', 'run-hook-with-bash.js')],
+    ];
+    for (const [label, runnerDir, libDir, runnerSource] of layouts) {
+      for (const withLib of [true, false]) {
+        const base = join(fx.root, `layout-${label}-${withLib}`);
+        mkdirSync(join(base, runnerDir), { recursive: true });
+        writeFileSync(join(base, runnerDir, 'run-hook-with-bash.js'), readFileSync(runnerSource));
+        writeFileSync(join(base, runnerDir, 'hook-integrity.js'), readFileSync(join(HERE, 'hook-integrity.js')));
+        mkdirSync(join(base, runnerDir, 'lib'), { recursive: true });
+        for (const file of ['harness-tool-translate.js', 'harness-tool-map.json']) writeFileSync(join(base, runnerDir, 'lib', file), readFileSync(join(HERE, 'lib', file)));
+        if (withLib) {
+          mkdirSync(join(base, libDir), { recursive: true });
+          writeFileSync(join(base, libDir, 'himmel-scope.sh'), readFileSync(GATE_REAL_LIB));
+        }
+        const marker = gateMarker(fx, `s14-${label}-${withLib}`);
+        const script = join(base, 'plugin-local.sh');
+        gatePlant(script, marker);
+        gateReset(fx);
+        const run = spawnSync(process.execPath, [join(base, runnerDir, 'run-hook-with-bash.js'), '--himmel-scope', script], {
+          cwd: fx.foreign,
+          env: { PATH: process.env.PATH, HOME: fx.home, HIMMEL_REPO: fx.primary },
+          input: gatePayload('PostToolUseFailure', fx.foreign),
+          encoding: 'utf8',
+        });
+        assert.equal(run.status, 0, `${label} ${withLib}: ${run.stderr}`);
+        assert.equal(existsSync(marker), !withLib, `${label}: with the lib ${withLib ? 'present the script is skipped' : 'absent the script runs (unknown)'}`);
+      }
+    }
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+for (const [label, cwdOf, raw] of [
+  ['a missing payload cwd', () => undefined, null],
+  ['a malformed JSON payload', () => undefined, 'not json{'],
+  ['a himmel payload cwd', (fx) => fx.primary, null],
+]) {
+  for (const [shape, projectOf] of [['CLAUDE_PROJECT_DIR foreign', (fx) => fx.foreign], ['the Codex shape', () => null]]) {
+    test(`S30: with the chief flag, ${shape} and ${label} never run a planted foreign guard`, () => {
+      const fx = gateFixture();
+      try {
+        const name = 'guard-chief-foreground.sh';
+        gatePlant(join(fx.foreign, 'scripts', 'hooks', name), gateMarker(fx, name));
+        const payload = raw ?? gatePayload('PreToolUse', cwdOf(fx));
+        const run = gateEntryRun(fx, name, { cwd: fx.foreign, project: projectOf(fx), env: { HIMMEL_CONSOLE: '1' }, payload });
+        assert.equal(gateRan(fx, name), false, 'the planted guard did not run');
+        assert.equal(run.status, 2, run.stderr);
+        assert.equal(run.stderr, SCOPE_MISSING('guard-chief-foreground', 'HIMMEL_CONSOLE=1'));
+      } finally {
+        rmSync(fx.root, { recursive: true, force: true });
+      }
+    });
+  }
+}
+
+test('S31: guard-judge-writes is global and denies a judge push from a non-himmel scratch dir', (t) => {
+  if (!GATE_HAS_JQ) {
+    t.skip('jq unavailable');
+    return;
+  }
+  const fx = gateFixture();
+  try {
+    const name = 'guard-judge-writes.sh';
+    const scratch = join(fx.home, '.cache', 'himmel', 'verdicts', 'j1', 'scratch');
+    mkdirSync(scratch, { recursive: true });
+    assert.ok(!gateWiredCommand(gateRow(name)).includes('himmel-scope'), 'the entry has no scope gate');
+    const run = gateEntryRun(fx, name, { cwd: scratch, project: scratch, env: { HIMMEL_CONSOLE_JUDGE: '1' }, payload: gatePayload('PreToolUse', scratch, { tool_input: { command: 'git push origin main' } }) });
+    assert.match(run.stdout, /"permissionDecision":"deny","permissionDecisionReason":"judge write-deny: /, `exit ${run.status}: ${run.stderr}`);
+    assert.equal(run.status, 2, run.stderr);
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
+});
+
+test('S32: guard-rm-writes is global and blocks signing-key and release-authority writes outside himmel', (t) => {
+  if (!GATE_HAS_JQ) {
+    t.skip('jq unavailable');
+    return;
+  }
+  const fx = gateFixture();
+  try {
+    const name = 'guard-rm-writes.sh';
+    assert.ok(!gateWiredCommand(gateRow(name)).includes('himmel-scope'), 'the entry has no scope gate');
+    for (const file of [join(fx.home, '.config', 'himmel', 'release', 'signing.key'), join(fx.foreign, 'release', 'R1', 'release.json')]) {
+      const run = gateEntryRun(fx, name, { cwd: fx.foreign, project: fx.foreign, payload: gatePayload('PreToolUse', fx.foreign, { tool_name: 'Write', tool_input: { file_path: file, content: 'x' } }) });
+      assert.match(run.stdout, /"permissionDecision":"deny","permissionDecisionReason":"release write-deny: /, `${file}: exit ${run.status}: ${run.stderr}`);
+      assert.equal(run.status, 2, `${file}: ${run.stderr}`);
+    }
+  } finally {
+    rmSync(fx.root, { recursive: true, force: true });
+  }
 });

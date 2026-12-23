@@ -37,7 +37,7 @@ cheap-lane IFF it carries a POSITIVE marker, classified by
   [`harness-compat.md`](harness-compat.md) §10);
 - a `role=worker` launch line naming the PR's head branch in this repo
   (`branch=<name> repo=<bucket>`, written by `headed-arm-worker.sh`) with
-  `lane=claudex` or `lane=codex` → `cheap-codex`;
+  `lane=codex` → `cheap-codex`;
 - everything else → `claude`.
 
 Absence is NEVER cheap-lane: an unmarked PR is indistinguishable from
@@ -65,7 +65,7 @@ gate stays Claude-only). The chief re-checks the PR at the exact reviewed head
 and writes a GO file with `chief-kit/go.sh` on the operator's authority. The
 operator can tell the chief to hold any PR. A native worker then runs
 `merge-on-green.sh --go <GO file>` (exit 17 without it). The chief merges a
-claudex worker's PR with `merge-on-green.sh`. An adapter-repo worker stops at
+non-native-lane worker's PR with `merge-on-green.sh`. An adapter-repo worker stops at
 `READY`; the chief merges its PR with `merge-fork-pr.sh`.
 
 **PASS/FAIL semantics:** fail-closed on the verdict-presence axis. No
@@ -240,20 +240,24 @@ machine-findable line stored with the run artifacts. The emit-gate-fail script c
 `<session-dir>/gate-report.jsonl`, but no review step calls it yet. A lane-rubric FAIL is the lane NO-GO record
 (`write-verdict.sh … --lane`, §1).
 
-This is the ONE added emission this page places: today `file-deferred-issues.sh`
-captures ONLY deferred low-severity findings; blocking Critical/High/Important
+This is the ONE added emission this page places: today the CR ledger
+records ONLY low-severity findings (`file-deferred-issues.sh` files nothing); blocking Critical/High/Important
 automated review fails are NOT persisted (they block the marker and get fixed in place), so
 the corpus was missing the failures that matter. Nothing reads these records
 yet: this page places only the emission points, and the lessons loop
 ([lesson-audit.md](lesson-audit.md)) samples lesson files, not this corpus.
 No new storage system (YAGNI) — session
-dirs + issues are the corpus v1, with the one added write above.
+dirs + the CR ledger are the corpus v1, with the one added write above.
 
 ## 7. Shell-unit CI
 
-Shell-unit CI runs on every pull request and is a required check (it starts with the push, in the same run as every other job: a PR's CI starts every job at once and the first failing job cancels the rest of the run; the `ci:go` label gate is retired, and the trade-off is that heavy runner minutes are spent before review);
+Shell-unit CI runs on every pull request and is a required check (it starts with the push, in the same run as every other job: a PR's CI starts every job at once and the first failing job cancels the rest of the run; the `ci:go` label gate is retired, and the trade-off is that heavy runner minutes are spent beside review; a newer push cancels a PR's older run);
 `ready-check.sh` item 19 reads its shard manifests as suite proof (see
 item 19 below).
+
+`ci-gate` (the last job of `ci.yml`) and `pr-policy-gate` (`pr-policy.yml`) report
+a verdict at least as strict as the required contexts, in two checks. They are shadow checks and
+are not required until the ruleset changes ([the CI and merge flow](ci-merge-flow.md#shadow-aggregate-gates)).
 
 **A time-cap overrun alerts; an assertion failure fails.** A suite whose first
 run and retry each end on its time cap or on a timed-out row (rc 124), with no
@@ -286,9 +290,7 @@ an adoption-gate decision, not a build item here.
 
 ## 9. Deferred structural enforcement
 
-The live claudex implementation lane runs through the Claude Code harness
-([lane calibration](lane-calibration.md#claudex-worker--implementor-default-operating-model)),
-with publication subject to its permission classifier. The chief's
+Publication runs through the worker's permission classifier. The chief's
 `scripts/handover/chief-kit/ready-check.sh` separately refuses a head without
 an `ok` CR-ledger row. These cover publication authorization and automated review readiness.
 
@@ -320,7 +322,8 @@ at the head, in 16h and in the audit alike: CodeRabbit's status (read in a fresh
 `CR_*` pattern overrides unset) fails stage 1 only when it is `failure` or `error`; `success` passes, and
 a running, missing, skipped, rate-limited, paged or unreadable status passes with a note, because
 CodeRabbit never holds CI. The rest of stage 1 is strict: no changed path is on the lint surface, and
-`check-ci.sh <n> --max-wait 120 --except-context codeowner-review-gate` exits 0 with `CR_APP`,
+`check-ci.sh <n> --max-wait 120 --except-context <name>` (the name in
+`scripts/ci/fixtures/maintainer-except-contexts.txt`; the flag is left out where that file is absent) exits 0 with `CR_APP`,
 `CR_PROFILE`, `CR_BOT_USER_ID` and `CHECK_CI_DISTINCT_DEADLINE` unset.
 
 **Stage 2 (16i) is the `security-audit` row**, written only by
@@ -364,13 +367,14 @@ review row; the Telegram approve reply writes the approval row, and hook rows pr
 files. Steps 2 to 2.8 read the fetched ref (`scripts/cr/pr-check-ref/20-step2-lanes.md`); no step
 file from step 3 on describes the route. A live run on a real outside PR is still owed.
 
-**19. suite evidence.** A suite CI runs is run once, in CI: pr-check
-step 3.6 records it `SUITE <p> = CI` (`scripts/cr/pr-check-ref/33-step3-impacted.md`),
+**19. suite evidence.** CI still runs its required suites. Pr-check
+step 3.6 records one verdict per impacted suite (`scripts/cr/pr-check-ref/33-step3-impacted.md`),
 and `ready-check.sh` item 19 needs proof for every impacted suite of
-`origin/main..<head>`. A worker runs on the station only the
-suite its PR changed, with its failing-first proof; a suite CI does not run needs no local run (the
-tier-skipped row below). `impacted-suites.sh --plan <base>..<head>` prints that split (`LOCAL <p> (<reason>)`
-or `CI <p>`; the failing-first proof is an instruction the plan prints, no gate checks it) (operator decision 775).
+`origin/main..<head>`. A worker runs the suite its PR changed, with its failing-first proof, and the
+unchanged fast-local class (CI-selected hermetic shell suites measured at 15 seconds or less at the
+merge-base); the fast-local record is discovery-grade, not CI proof. A suite CI does not run needs no
+CI run (the tier-skipped row below). `impacted-suites.sh --plan <base>..<head>` prints that split
+(`LOCAL <p> (<reason>)`, `LOCAL-FAST <p> (<reason>)`, or `CI <p>`; the failing-first proof is an instruction the plan prints, no gate checks it).
 A JS/TS suite follows the same rule: it is `CI` when the PR did not change it, `--runner` maps it, it is not
 on the CI-skips list and, for a vitest suite, the diff's node_suites gate is on. A typical PR plans 5 or fewer
 `LOCAL` lines:
@@ -441,6 +445,61 @@ manifest that is still missing after retry fails item 19 and names the artifact.
 Item 19 checks the selected run's head through the API and reads only the expected files downloaded
 for that run.
 
+Item 19 also carries a current-base sub-step. After the suite evidence it reads the PR's
+`baseRefName` and runs `interaction_gate` (`scripts/lib/interaction-gate.sh`) for it, bounded
+to 15 seconds. It prints `[PASS] 19. interaction: <audit>`, or `[WARN] 19. interaction
+(shadow): <reason>` with an `INTERACTION-NEXT: <command>` line, or `[WARN] 19. interaction
+(shadow): blocked-retry:read-<rc>` when the read failed or timed out. A base that is not the
+default branch is not a target and prints nothing. The gate ships as `INTERACTION_GATE=shadow`,
+so the sub-step never fails item 19 for now; only a flip to enforce, a separate later change,
+turns a refusal (rc 30) into `[FAIL]`. `--observe` never fails on it. A carried record
+(`current-base-interaction.sh prove` wrote it, MAC'd, for this head, base tip and floor) makes
+the line a PASS; a stale base or an unproven floor reads as the reason. `ready-go.sh` prints
+the next command as `NEXT: interaction with main (<why>) - run: <command>` ahead of the go.sh
+line. The floor is the machine's: a judge adds a suite with `interaction-add: <suite path>`
+and cannot remove one.
+
+Merge paths reach the gate through `scripts/lib/interaction-call.sh`, which wraps it with a
+time limit. `interaction_call` runs one bounded evaluation and `interaction_tip_check`
+re-reads the base tip just before a merge. `interaction_receipt` records the outcome of a
+merge command and `interaction_confirm` reads the merged state back. Each step runs in its own
+process group, so a hung `git` or `gh` is killed with its children when the call's one deadline
+(the bound plus 15 seconds) passes. A call never consults a log for its decision: it appends
+one 21-field line to the gate log under `<handover root>/.locks/interaction/`, taken under a
+lock, rotated at 5 MiB with a hash chain. The append is best effort, and a call that cannot
+write its line says so on stderr and keeps its result. A lock older than 330 seconds is
+recovered under a short second lock; a writer killed inside that window, or two recoverers
+racing on the same leftover, can cost whole log lines until the leftover ages out, never a
+gate decision. It sets `IC_RESULT`, `IC_REASON` and `IC_CATEGORY` for the caller.
+`interaction_reason_category` sorts every reason into `pass`, `moved`, `outcome`, `re-run`,
+`unavailable`, `merge-or-proof` or `unrecognized`. A PR that is positively not a target
+(another repository or a non-default base) is skipped; one whose target state cannot be
+decided is refused under enforce rather than let through.
+
+The classifier measures the PR against the base CI last tested (`--since ci`, the default),
+read from the newest green run's own checkout log and checked field by field; when that base
+cannot be resolved it falls back to the merge base and says why in `ci_base=`. A proof is
+verified in one of three ways: explicit (`--b0` and `--proof`), fresh (a record for this head,
+base and floor), or carried (a record for an earlier base whose floor covers the current one).
+`status` prints one disposition (`compatible`, `unrelated`, `material`, `needs-proof`,
+`conflict` or `unproven:<reason>`) and appends one 18-field line to the status log beside the
+gate log, so each evaluation can be matched to the classification that decided it. A floor is
+kept under `floors/<sha>` whenever the log line cannot hold it.
+
+`current-base-interaction.sh shadow-report --since <W0>` is the read-only acceptance check
+for the flip to enforce. It reads every generation of both logs back to `W0` (a broken or
+late-starting hash chain is incomplete), `floors/`, and the PRs GitHub merged since. Each
+merge is a shadow merge when a `merged` receipt, a legal label sequence and an `uncertain`
+merge command started before `mergedAt` agree. It is unattributed when a station run left a
+merge command unresolved, and ungated, listed with its merger, when no station run reached it or every run that did ended with a definite not-merged.
+It prints the evaluation and decision counts, each reason category over both, the evidence
+values, deciding tip-check outcomes and static-base differences, then one verdict: `SHADOW
+PASS` (exit 0) when no merge-or-proof round was asked of an unrelated pair, every
+INTERACTION floor is recoverable, re-run and unavailable decisions are at most 2 % of
+decisions, and at least 30 shadow merges are confirmed; `SHADOW MISS` (exit 1) when one of
+those fails; `SHADOW INCOMPLETE` (exit 2), which outranks a miss, when a log, merge or
+evidence record cannot be read, matched or reconciled.
+
 | Route | Result |
 |---|---|
 | A worker uploads an artifact outside the selected run or writes an unrelated local file | An upload requires a running job's token. Item 19 reads the selected run's artifacts from its own temporary download directory |
@@ -462,9 +521,43 @@ that goes green on a re-run still leaves its row. Item 19 writes the same rows, 
 only, if it reads a red later; a JS suite's row comes only from `ci-fail-record.sh`.
 The ledger never changes a verdict.
 
+`check-ci.sh` does not gate on the `macos-cadence` workflow. Every check run named
+`macos-cadence / <job>` (the dispatched, scheduled and PR runs alike) is left out of the
+verdict, so a red macOS run never holds a merge branch protection allows. They print under a
+`not gating` heading before the verdict line. The match is the exact prefix
+`macos-cadence / ` (`NGC_WORKFLOW_PREFIX` in `scripts/lib/non-gating-contexts.sh`); a red
+required Linux check still fails the gate. The `CHECK_CI_CACHE=0` legacy path follows
+`gh pr checks --watch` and applies no non-gating list, so it still counts these runs. Other non-gating contexts stay the exact names in
+`scripts/lib/non-gating-contexts.txt`. Proof: Check 25 driver `drivers/himmel/11713.sh`.
+
 Lane-rubric verdict persistence is the signed lane record, and `cheap-codex`
 provenance is the launch line's `lane=` with its `branch=` and `repo=`; ready-check
 item 22 reads both. See §1 enforcement-honesty.
+
+## The gate graph
+
+A PR ships through a graph of gates, not a line. Each gate has inputs, a cost and
+a failure chance, and a new head re-runs a gate only when that gate's inputs
+changed. The costs and rates were measured over the 663 PRs merged from
+2026-11-23 to 2026-11-30; `scripts/ci/ship-loop-measure.py` measures them again.
+
+| Gate | Inputs | Cost | Failure chance | A new head re-runs |
+|---|---|---|---|---|
+| G0 static checks, local (the hooks) | the commit's diff | seconds | `lint` is 10% of first CI failures | the new commits only |
+| G1 `/pr-check` panel, codex included | the increment since the last counted round | 0.27 min median, 0.60 p90 | 63% of rounds record a finding | the increment only ([Review rounds](#review-rounds)) |
+| G2 targeted suites, local, sandboxed | the suites the delta reaches, run before the push when a fix changes a test | the suites' own run time; the rest go to CI | 24 of 33 sampled shard failures are suites the final diff names; shards are 62% of first CI failures | only the suites the delta reaches; item 19 carries an unchanged suite's PASS from an ancestor |
+| G3 CodeRabbit | the PR head | none of ours; the first thread comes a median 23 min after open | 14% of PRs get a thread | its own incremental review |
+| G4 judge on the diff | the delta since the judged head, prior findings, the coverage section | 6.5 min median from request to verdict, 27.5 p90 | 42% of first verdicts are NO-GO | nothing on a `none` delta after a GO (`delta-class.sh`, a carry); else a delta judge: Sonnet on `finding` (a `none` delta after a NO-GO counts as `finding`), Opus on `trust` or a failed read |
+| G5 full CI | the head's tree | 17.9 min median, plus about 2 min queue | about 36% of runs have a failed job | always (the floor) |
+| G6 record check, `ready-check.sh --only 7 <pr>` | the PR body, commits and ticket | seconds | 5% of NO-GO bodies name only record items | always |
+| G7 GO | G4 (or no judge required), G5 green, ready-check at the exact head | 14 min median from READY to merge | n/a | always: a GO binds one head |
+
+**The start rule.** Before a push: G0, then G1, then G2, and a local failure stops
+the push. At the push (the PR opening or a new head), G3, G5 and G6 start. G4
+starts when the worker sends `JUDGE-REQUEST` as the PR enters final CI; sending it
+at the push is not built yet. G7 runs once every gate has answered
+at that head. A finding from any gate is fixed at once, and the fix push cancels
+the PR's stale CI run (§7).
 
 ## Review rounds
 
@@ -549,6 +642,9 @@ Each default above is one knob; changing it touches only the named sentence.
 
 ## Not built yet
 
+- **Two-context ruleset and auto-merge:** the ruleset requires the legacy contexts.
+  Requiring only `ci-gate` and `pr-policy-gate`, a signed stamp of the station
+  checks and `gh pr merge --auto` need a signed design and an operator ruleset step.
 - **Gate state on the Fleet page:** the himmel UI's Fleet page
   (see [Jarvis](../jarvis-subsystems.md#the-surface-the-himmel-ui-and-other-views)) shows
   each worker's stage, but not gate verdicts or trust-tier state.

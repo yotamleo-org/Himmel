@@ -1,11 +1,5 @@
 #!/usr/bin/env bash
-# test-q.sh -- B10 of the RAG pilot, lightweight: the Q master built from the S survivors
-# (q-index.sh --no-embed), the Q readiness checks (q-lists.py check) and the matched S/Q fixed
-# lists (matched-lists.py) on a synthetic 40-task fixture world. The lists run through the real
-# s-qmd wrapper and broker against a fake qmd (fixtures/q/fake-qmd-lists): no model, no network,
-# no key. S mode is exercised only for its refusal and through the library with the fixture
-# booking adapter; HIMMEL_BILLED_OK is never set. The real-weights proof is test-q-runtime.sh.
-#
+# test-q.sh -- B10 of the RAG pilot, lightweight: the Q master, readiness checks and matched S/Q lists on a synthetic fixture world; no model, no network.
 # Platform guard: Linux bash (bwrap, SO_PEERCRED); SKIPs loudly without the pinned qmd.
 set -uo pipefail
 
@@ -116,7 +110,7 @@ python3 -I "$ML" run --bank "$W/fx/bank.jsonl" --mode S --ctx "$W/ctx-S.json" --
 eq "lists: S mode refuses without the billed opt-in" 2 "$?"
 has "lists: the refusal names the opt-in" "HIMMEL_BILLED_OK" "$(cat "$W/srefuse.out")"
 eq "lists: the refused S mode ran no query" "$n0" "$(wc -l < "$W/fakebin/calls.log" | tr -d ' ')"
-slib() { # <out> <allow> -- S mode through the library with the fixture booking adapter (no opt-in set)
+slib() {
   python3 -I - "$ML" "$W/fx/bank.jsonl" "$W/ctx-S.json" "$1" "$2" <<'EOF'
 import importlib.machinery, importlib.util, json, sys
 ml_path, bank, ctx, out, allow = sys.argv[1:6]
@@ -147,7 +141,7 @@ python3 -I "$ML" run --bank "$W/fx/bank.jsonl" --mode Q --ctx "$W/ctx-Q.json" --
 rm -f "$W/fakebin/skip.txt"
 eq "incomplete: a skipped fixed query is labelled and the list is incomplete" '"skip" ["expansion_failed"]' "$(python3 -I -c 'import json,sys; r=[json.loads(l) for l in open(sys.argv[1])][4]; print(json.dumps(r["status"]), json.dumps(r["skip_reasons"]))' "$W/q-skip.jsonl")"
 
-tamper() { # <label> <python on rows `r`>
+tamper() {
   python3 -I -c 'import json,sys; r=[json.loads(l) for l in open(sys.argv[1])]; exec(sys.argv[3]); open(sys.argv[2],"w").write("".join(json.dumps(x)+"\n" for x in r))' "$W/q.jsonl" "$W/q-t.jsonl" "$2"
   python3 -I "$ML" compare --s "$W/s.jsonl" --q "$W/q-t.jsonl" --expect 40 >/dev/null 2>&1
   eq "compare: $1 refuses" 3 "$?"

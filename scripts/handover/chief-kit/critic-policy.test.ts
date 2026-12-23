@@ -38,7 +38,7 @@ const put = (p: string, text: string | Uint8Array) => { mkdirSync(dirname(p), { 
 
 type Fx = { root: string; spec: string; plan: string; head: string };
 const ROUTE = join(import.meta.dir, "../../telegram/chief-route.ts");
-const KEY = "HIMMEL-1";
+const KEY = "ACME-1";
 function fixture(opts: { spec?: number; plan?: number; blocking?: boolean } = {}): Fx {
   const root = tmp("critic-policy-");
   const spec = join(root, `specs/design/${KEY}-subject.md`);
@@ -292,7 +292,7 @@ function routingRepo(skill: string | null = SKILL_BASE): { repo: string; base: s
   const repo = tmp("routing-diff-");
   if (skill !== null) put(join(repo, SKILL), skill);
   put(join(repo, PANEL), "panel charter\n"); put(join(repo, PLANCH), "plan charter\n"); put(join(repo, AGENT), "---\nname: judge-ro\n---\n");
-  put(join(repo, GUARD), "#!/bin/sh\nTIER=1\n"); put(join(repo, POLICY), '{"blocked_model_patterns":["a"],"warn_model_patterns":["b"]}\n');
+  put(join(repo, GUARD), "#!/bin/sh\nTIER=1\n"); put(join(repo, POLICY), '{"warn_model_patterns":["b"]}\n');
   put(join(repo, GEN), "print('x')\n"); put(join(repo, "README.md"), "readme\n");
   git(repo, "init", "-q"); git(repo, "add", "-A"); git(repo, "commit", "-q", "-m", "base");
   return { repo, base: git(repo, "rev-parse", "HEAD") };
@@ -353,7 +353,7 @@ test("routing_diff_fixtures", async () => {
 
   const whole: Array<[string, (repo: string) => void]> = [
     [GUARD, repo => put(join(repo, GUARD), "#!/bin/sh\nTIER=2\nESCALATION=3\n")],
-    [POLICY, repo => put(join(repo, POLICY), '{"blocked_model_patterns":["a","c"],"warn_model_patterns":["b"]}\n')],
+    [POLICY, repo => put(join(repo, POLICY), '{"warn_model_patterns":["b","c"]}\n')],
     [GEN, repo => put(join(repo, GEN), "print('y')\n")],
     [AGENT, repo => put(join(repo, AGENT), "---\nname: judge-ro\nmodel: x\n---\n")],
     [PANEL, repo => put(join(repo, PANEL), "panel charter, edited\n")],

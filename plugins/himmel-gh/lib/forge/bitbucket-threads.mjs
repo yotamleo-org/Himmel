@@ -9,10 +9,6 @@
 
 import { bitbucketCli, spawnForge } from './bitbucket-cli.mjs';
 
-// Adapt one CLI ReviewThread → a GitHub-GraphQL-shaped node. `id` MUST be a
-// string: thread-cache's hashId() feeds it to createHash().update(), which
-// rejects a bare number. The single-comment `comments.nodes` mirrors the
-// `comments(first: 1)` preview the GraphQL query fetches.
 function nodeFromThread(t) {
   return {
     id: String(t.id),
@@ -23,9 +19,6 @@ function nodeFromThread(t) {
   };
 }
 
-// Resolve the CLI argv once per call. `cli` (an argv array) overrides for tests
-// — passing it directly avoids the BITBUCKET_CLI env string-split, so callers
-// can drive a node stub directly.
 function resolveCli(cli, env, cwd) {
   return cli ?? bitbucketCli(env, cwd);
 }
@@ -42,17 +35,11 @@ export async function listThreads({ number, env = process.env, cwd = process.cwd
   } catch (e) {
     throw new Error(`bitbucket pr comments: parse error: ${e.message}`);
   }
-  // `pr comments` wraps the threads in { threads, truncated, pages }
-  // so a page-capped list isn't mistaken for a complete one. Return the mapped
-  // nodes array (the forge-agnostic shape downstream consumes), and surface the
-  // truncation on stderr so the caller knows the cache it builds is partial.
   const threads = payload?.threads;
   if (!Array.isArray(threads)) {
     throw new Error('bitbucket pr comments: expected { threads: [...] }');
   }
   if (payload.truncated) {
-    // `?? '?'` defends the message against a payload that flags truncated
-    // without a numeric pages (the real CLI always co-emits both).
     process.stderr.write(
       `bitbucket pr comments for #${number}: thread list truncated at ${payload.pages ?? '?'} pages — results may be incomplete\n`,
     );

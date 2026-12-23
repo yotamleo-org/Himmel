@@ -1,11 +1,5 @@
 #!/usr/bin/env bash
-# test-score.sh -- B5 of the RAG pilot: the strict supported-answer scorer and its eight controls
-# in every arm, the Holm2 family statistics (exact McNemar, Holm, the 15-point bar, real-half
-# qualifiers, pointwise Tango intervals, exploratory S-Q, power bounds), the interleaved
-# complete-round judge scheduler (D3, fixtures/score/d3.py) and the safe report rows the RAG eval
-# page reads (fixtures/score/rag-pilot-r18.jsonl). Fixtures only: no session, no judge call,
-# no network, nothing billed.
-#
+# test-score.sh -- B5 of the RAG pilot: the strict answer scorer, Holm2 statistics, judge scheduler and report rows; fixtures only, nothing billed.
 # Platform guard: any bash with python3.
 set -uo pipefail
 

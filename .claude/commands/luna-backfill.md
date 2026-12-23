@@ -40,25 +40,6 @@ by a multi-vault test (two repos → two vaults, no cross-contamination).
 > no real `~/Documents/luna` (an `.obsidian/` marker) — that session is **skipped**
 > with a `vault unresolved` notice. Backfill never materializes a phantom vault.
 
-## All flags
-
-```
---all                    Process every project under ~/.claude/projects
---project <path>         Process the project for the given repo path (repeatable)
---dry-run                Print counts only; write nothing (no note, no ledger update)
---include-orphaned       Also import sessions whose cwd no longer exists on disk
---only <glob>            Only process projects matching glob (repo path)
---exclude <glob>         Exclude projects matching glob (repo path)
---reheal                 Recover existing HUSK notes in the vault (see below)
---recrystallize          Crystallize ANY uncrystallized note with a content-bearing
-                         transcript (not just husks) — see below
---limit <N>              Cap real crystallizations per --recrystallize run (0 = unbounded)
---projects-dir <dir>     Override transcripts root (default: ~/.claude/projects) — testing
---state-file <path>      Override ledger path (default: ~/.claude/luna-backfill-state.json)
---vault-registry <path>  Override vault registry (default: ~/.claude/luna-vaults.json)
---luna-vault-path <dir>  Override default vault path (sets LUNA_VAULT_PATH)
-```
-
 ## Recommended workflow
 
 1. **Dry-run first** — see how many sessions would be imported, split by
@@ -105,10 +86,10 @@ by a multi-vault test (two repos → two vaults, no cross-contamination).
 
 `--reheal` is a recovery sweep, not an import. Instead of reading transcripts
 into new notes, it scans the **resolved vault's** `sessions/**/*.md` for **husk
-notes** and overwrites them in place. A note is a husk when ALL hold:
+notes** and overwrites them in place. A note is a husk when all hold:
 
-- frontmatter `crystallized` is **not** `true`, **AND**
-- its Raw Conversation contains the literal `_Transcript unavailable._`, **AND**
+- frontmatter `crystallized` is **not** `true`, **and**
+- its Raw Conversation contains the literal `_Transcript unavailable._`, **and**
 - its Files Touched section is `_None._`.
 
 For each husk it reads `session_id`, locates
@@ -142,8 +123,8 @@ Background: [`docs/luna/end-session-wiki.md` → Crystallization](../../docs/lun
 
 ## Recrystallize mode (`--recrystallize`)
 
-`--reheal` only recovers **husks** (`crystallized != true` **AND**
-`_Transcript unavailable._` **AND** Files Touched `_None._`). But the common
+`--reheal` only recovers **husks** (`crystallized != true` **and**
+`_Transcript unavailable._` **and** Files Touched `_None._`). But the common
 uncrystallized note is **content-bearing, not a husk** — e.g. a backfilled
 prose-session note, or a live note left `crystallized: false` by an earlier
 crystallizer bug. `--reheal` *skips* those (`non-husk-skip`).

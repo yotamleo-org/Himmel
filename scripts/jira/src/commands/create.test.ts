@@ -1,3 +1,4 @@
+vi.mock('../backlog.js', () => ({ placeBacklog: vi.fn() }));
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { Command } from 'commander';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -5,12 +6,12 @@ import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-// Mock the network + breadcrumb layers so the command action resolves without
-// a real Jira or a real breadcrumb file write (same pattern as
-// breadcrumb-wiring.test.ts).
-const proj = vi.hoisted(() => ({ key: 'HIMMEL' }));
+const proj = vi.hoisted(() => ({ key: 'ACME' }));
+const mockUpload = vi.hoisted(() => vi.fn(async () => ({})));
+const notArrival = (r: object): boolean => (r as { from?: string }).from !== 'arrive';
 vi.mock('../client.js', () => ({
-  request: vi.fn(async () => ({ key: 'HIMMEL-1' })),
+  request: vi.fn(async () => ({ key: 'ACME-1' })),
+  uploadAttachment: mockUpload,
   projectKey: () => proj.key,
 }));
 vi.mock('../breadcrumb.js', () => ({ writeJiraBreadcrumb: vi.fn() }));
@@ -38,29 +39,28 @@ vi.mock('../release/fence-ancestry.js', async (orig) => {
 });
 
 import { resolveTitle, registerCreate, agentDetailOf, agentDetailOfAdf, pathsIn, bridgePointer, topicTerms, topicOverlap } from './create.js';
-import { registerRelease } from './release.js';
+import { ctxFor, registerRelease } from './release.js';
+import { declare } from '../release/engine.js';
 import { request } from '../client.js';
 import { PLAIN_BLOCK_TEMPLATE } from '../plain-block.js';
 import { SECTORS, resetSectorCache } from './sector.js';
 
-// A body that satisfies the plain-block rule.
-const PLAIN = PLAIN_BLOCK_TEMPLATE.replace(/<[^>\n]*>/g, 'filled');
+const PLAIN = PLAIN_BLOCK_TEMPLATE.replace(/<[^>\n]*>/g, 'filled')
+  .replace('## Proof\nfilled', '## Proof\nfilled\nRepro: reproduced — a.sh exits 1');
 
 const mockRequest = request as unknown as ReturnType<typeof vi.fn>;
 
-// An unversioned filing is refused unless one release can take its INTAKE, so
-// every test starts under one declared release; the INTAKE describe re-stubs.
 let baseRoot: string;
 beforeEach(async () => {
-  proj.key = 'HIMMEL';
+  proj.key = 'ACME';
   baseRoot = mkdtempSync(join(tmpdir(), 'create-base-'));
   vi.stubEnv('HIMMEL_RELEASE_STATE_DIR', join(baseRoot, 'state'));
   vi.stubEnv('HIMMEL_RELEASE_KEY_DIR', join(baseRoot, 'keys'));
   vi.stubEnv('HIMMEL_RELEASE_MANAGER', '');
+  vi.stubEnv('CLAUDECODE', '');
   vi.stubEnv('HIMMEL_CONSOLE_LEG', '');
   vi.stubEnv('HIMMEL_ADMISSIONS_LEDGER', join(baseRoot, 'adm.jsonl'));
   vi.stubEnv('HIMMEL_TOPIC_LEDGER', join(baseRoot, 'topic-check.jsonl'));
-  // create posts to Jira; a loopback Jira is a stub, so the post door stays open.
   vi.stubEnv('JIRA_BASE_URL', 'http://127.0.0.1:9');
   vi.stubEnv('JIRA_ALLOW_HOST', '127.0.0.1:9');
   writeFileSync(join(baseRoot, 'verbatim.txt'), 'R1 = v1.1.3\n');
@@ -73,14 +73,13 @@ afterEach(() => {
   rmSync(baseRoot, { recursive: true, force: true });
 });
 
-// A Sector and a parent epic: the home a Task, Story or Bug needs to be filed.
-const HOME = ['--sector', 'Ship loop', '--parent', 'HIMMEL-9'];
+const HOME = ['--sector', 'Ship loop', '--parent', 'ACME-9'];
 
 const freezeBase = async (): Promise<void> => {
   const p = new Command();
   p.exitOverride();
   registerRelease(p);
-  await p.parseAsync(['node', 'jira', 'release', 'operator', 'freeze', 'R1', '--version', 'v1.1.3', '--keys', 'HIMMEL-1', '--decision', '104', '--verbatim-file', join(baseRoot, 'verbatim.txt')]);
+  await p.parseAsync(['node', 'jira', 'release', 'operator', 'freeze', 'R1', '--version', 'v1.1.3', '--keys', 'ACME-1', '--decision', '104', '--verbatim-file', join(baseRoot, 'verbatim.txt')]);
 };
 
 describe('create — resolveTitle', () => {
@@ -103,21 +102,17 @@ describe('create — resolveTitle', () => {
   });
 });
 
-// Command-level wiring (CR #1191 follow-up): exercise Commander option parsing
-// + the resulting POST /issue payload, not just resolveTitle in isolation. A
-// regression in the --summary option registration or the fields.summary wiring
-// would slip past the unit tests above.
 describe('create — command wiring (--summary → POST /issue payload)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.spyOn(console, 'log').mockImplementation(() => {});
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    mockRequest.mockResolvedValue({ key: 'HIMMEL-1' });
+    mockRequest.mockResolvedValue({ key: 'ACME-1' });
   });
 
   it('parses --summary and wires it into the POST /issue summary field', async () => {
     const p = new Command();
-    p.exitOverride(); // throw instead of process.exit on parse errors
+    p.exitOverride();
     registerCreate(p);
     await p.parseAsync([
       'node',
@@ -173,13 +168,12 @@ describe('create — command wiring (--summary → POST /issue payload)', () => 
   });
 });
 
-// A Bug defaults to the earliest unreleased version at the filing point.
 describe('create — Bug default fixVersion wiring', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.spyOn(console, 'log').mockImplementation(() => {});
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    mockRequest.mockResolvedValue({ key: 'HIMMEL-1' });
+    mockRequest.mockResolvedValue({ key: 'ACME-1', issues: [] });
   });
 
   async function createFields(args: string[]) {
@@ -201,8 +195,8 @@ describe('create — Bug default fixVersion wiring', () => {
     { id: '3', name: 'v1.0.2', released: false },
   ];
   const withVersions = (versions: unknown) =>
-    mockRequest.mockImplementation(async (method: string) =>
-      method === 'GET' ? versions : { key: 'HIMMEL-1' },
+    mockRequest.mockImplementation(async (method: string, path: string) =>
+      method === 'GET' && !path.startsWith('/search/jql') ? versions : { key: 'ACME-1', issues: [] },
     );
   const postedFields = () => {
     const call = mockRequest.mock.calls.find((c) => c[0] === 'POST');
@@ -244,9 +238,9 @@ describe('create — Bug default fixVersion wiring', () => {
   });
 
   it('files with no fixVersion and a warning when the versions cannot be read', async () => {
-    mockRequest.mockImplementation(async (method: string) => {
-      if (method === 'GET') throw new Error('boom');
-      return { key: 'HIMMEL-1' };
+    mockRequest.mockImplementation(async (method: string, path: string) => {
+      if (method === 'GET' && !path.startsWith('/search/jql')) throw new Error('boom');
+      return { key: 'ACME-1', issues: [] };
     });
     await createFields(['--type', 'Bug', '--gate', 'receipt']);
     expect(postedFields().fixVersions).toBeUndefined();
@@ -274,7 +268,7 @@ describe('create --fix-version', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-09-20T12:00:00'));
     mockRequest.mockImplementation(async (method: string) =>
-      method === 'GET' ? [{ id: '1', name: 'v1.0.0' }] : { key: 'HIMMEL-1' },
+      method === 'GET' ? [{ id: '1', name: 'v1.0.0' }] : { key: 'ACME-1' },
     );
     const p = new Command();
     p.exitOverride();
@@ -303,7 +297,7 @@ describe('create --fix-version', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-09-20T12:00:00'));
     mockRequest.mockImplementation(async (method: string) =>
-      method === 'GET' ? [{ id: '1', name: 'v1.0.0' }] : { key: 'HIMMEL-1' },
+      method === 'GET' ? [{ id: '1', name: 'v1.0.0' }] : { key: 'ACME-1' },
     );
     const p = new Command();
     p.exitOverride();
@@ -323,12 +317,11 @@ describe('create --fix-version', () => {
         'v9.9.9',
         ...HOME,
       ]),
-    ).rejects.toThrow(/no version named "v9\.9\.9" in project HIMMEL/);
+    ).rejects.toThrow(/no version named "v9\.9\.9" in project ACME/);
     expect(mockRequest.mock.calls.some((c) => c[0] === 'POST')).toBe(false);
   });
 });
 
-// A body without the plain Impact/What/Why block is refused.
 describe('create — plain block rule', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -337,7 +330,7 @@ describe('create — plain block rule', () => {
     vi.spyOn(process, 'exit').mockImplementation(((c?: number) => {
       throw new Error(`exit ${c}`);
     }) as never);
-    mockRequest.mockResolvedValue({ key: 'HIMMEL-1' });
+    mockRequest.mockResolvedValue({ key: 'ACME-1', issues: [] });
   });
 
   async function run(args: string[]) {
@@ -435,7 +428,6 @@ describe('create — plain block rule', () => {
   });
 });
 
-// create refuses a ticket with no Sector and no epic / standalone marker.
 describe('create — Sector and home rule', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -446,11 +438,10 @@ describe('create — Sector and home rule', () => {
     vi.spyOn(process, 'exit').mockImplementation(((c?: number) => {
       throw new Error(`exit ${c}`);
     }) as never);
-    // The field's context and options are read live from Jira.
     mockRequest.mockImplementation(async (_m: string, path: string) => {
       if (path.split('?')[0].endsWith('/context')) return { values: [{ id: '1' }] };
       if (path.includes('/option')) return { values: SECTORS.map((value) => ({ value })) };
-      return { key: 'HIMMEL-1' };
+      return { key: 'ACME-1' };
     });
   });
   afterEach(() => {
@@ -467,12 +458,12 @@ describe('create — Sector and home rule', () => {
   const errText = () => (console.error as unknown as ReturnType<typeof vi.fn>).mock.calls.flat().join('\n');
 
   it('refuses a Task with no Sector, naming the field, the valid options and the opt-out', async () => {
-    await expect(run(['--type', 'Task', '--backlog', '--proposed-version', 'backlog', '--why', 'filed by the test', '--parent', 'HIMMEL-9'])).rejects.toThrow(/exit 1/);
+    await expect(run(['--type', 'Task', '--backlog', '--proposed-version', 'backlog', '--why', 'filed by the test', '--parent', 'ACME-9'])).rejects.toThrow(/exit 1/);
     expect(posted()).toBeUndefined();
     expect(errText()).toMatch(/no Sector.*--sector.*Ship loop.*sector setup --opt-out/s);
   });
 
-  const FILE = ['--type', 'Task', '--backlog', '--proposed-version', 'backlog', '--why', 'filed by the test', '--parent', 'HIMMEL-9'];
+  const FILE = ['--type', 'Task', '--backlog', '--proposed-version', 'backlog', '--why', 'filed by the test', '--parent', 'ACME-9'];
 
   it('files a Task titled "Visibility: x" with no --sector under the Sector Visibility', async () => {
     const p = new Command();
@@ -496,7 +487,7 @@ describe('create — Sector and home rule', () => {
 
   it('with JIRA_SECTOR_FIELD unset, files a Task without --sector and sends no Sector field', async () => {
     delete process.env.JIRA_SECTOR_FIELD;
-    await run(['--type', 'Task', '--backlog', '--proposed-version', 'backlog', '--why', 'filed by the test', '--parent', 'HIMMEL-9']);
+    await run(['--type', 'Task', '--backlog', '--proposed-version', 'backlog', '--why', 'filed by the test', '--parent', 'ACME-9']);
     const body = posted()![2] as { fields: Record<string, unknown> };
     expect(Object.keys(body.fields).filter((k) => k.startsWith('customfield_'))).toEqual([]);
     expect(mockRequest.mock.calls.some((c) => String(c[1]).startsWith('/field/'))).toBe(false);
@@ -504,7 +495,7 @@ describe('create — Sector and home rule', () => {
 
   it('with JIRA_SECTOR_FIELD=none, behaves as unset; an explicit --sector is ignored with a warning', async () => {
     process.env.JIRA_SECTOR_FIELD = 'none';
-    await run(['--type', 'Task', '--backlog', '--proposed-version', 'backlog', '--why', 'filed by the test', '--sector', 'Ship loop', '--parent', 'HIMMEL-9']);
+    await run(['--type', 'Task', '--backlog', '--proposed-version', 'backlog', '--why', 'filed by the test', '--sector', 'Ship loop', '--parent', 'ACME-9']);
     const body = posted()![2] as { fields: Record<string, unknown> };
     expect(body.fields['customfield_10212']).toBeUndefined();
     expect(errText()).toMatch(/--sector ignored.*sector setup/);
@@ -521,9 +512,9 @@ describe('create — Sector and home rule', () => {
     mockRequest.mockImplementation(async (_m: string, path: string) => {
       if (path.split('?')[0].endsWith('/context')) return { values: [{ id: '1' }] };
       if (path.includes('/option')) return { values: [{ value: 'Billing' }] };
-      return { key: 'HIMMEL-1' };
+      return { key: 'ACME-1' };
     });
-    await run(['--type', 'Task', '--backlog', '--proposed-version', 'backlog', '--why', 'filed by the test', '--sector', 'billing', '--parent', 'HIMMEL-9']);
+    await run(['--type', 'Task', '--backlog', '--proposed-version', 'backlog', '--why', 'filed by the test', '--sector', 'billing', '--parent', 'ACME-9']);
     const body = posted()![2] as { fields: Record<string, unknown> };
     expect(body.fields['customfield_10212']).toEqual({ value: 'Billing' });
   });
@@ -535,10 +526,10 @@ describe('create — Sector and home rule', () => {
   });
 
   it('creates with a Sector and --parent, writing the Sector field', async () => {
-    await run(['--type', 'Task', '--backlog', '--proposed-version', 'backlog', '--why', 'filed by the test', '--sector', 'ship loop', '--parent', 'HIMMEL-9']);
+    await run(['--type', 'Task', '--backlog', '--proposed-version', 'backlog', '--why', 'filed by the test', '--sector', 'ship loop', '--parent', 'ACME-9']);
     const body = posted()![2] as { fields: Record<string, unknown> };
     expect(body.fields['customfield_10212']).toEqual({ value: 'Ship loop' });
-    expect(body.fields['parent']).toEqual({ key: 'HIMMEL-9' });
+    expect(body.fields['parent']).toEqual({ key: 'ACME-9' });
   });
 
   it('creates with a Sector and the standalone label', async () => {
@@ -553,22 +544,20 @@ describe('create — Sector and home rule', () => {
   });
 
   it('refuses an unknown --sector before posting', async () => {
-    await expect(run(['--type', 'Task', '--sector', 'Bogus', '--parent', 'HIMMEL-9'])).rejects.toThrow(
+    await expect(run(['--type', 'Task', '--sector', 'Bogus', '--parent', 'ACME-9'])).rejects.toThrow(
       /Unknown sector 'Bogus'/,
     );
     expect(posted()).toBeUndefined();
   });
 });
 
-// The one residual writer. The mock plays Jira: a parent with labels, a
-// version list, and a search whose hit count is the open residuals.
 describe('create --residual-of', () => {
   type Opts = { parentLabels?: string[]; open?: number; budgetDesc?: string; dup?: string; noVersion?: boolean; parentVersion?: string };
   let searches: string[];
   const play = (o: Opts = {}) => {
     searches = [];
     mockRequest.mockImplementation(async (method: string, path: string) => {
-      if (method === 'GET' && path.startsWith('/issue/HIMMEL-50')) {
+      if (method === 'GET' && path.startsWith('/issue/ACME-50')) {
         return { fields: { labels: o.parentLabels ?? [], fixVersions: o.parentVersion ? [{ name: o.parentVersion }] : [] } };
       }
       if (method === 'GET' && path.endsWith('/versions')) {
@@ -581,10 +570,10 @@ describe('create --residual-of', () => {
         const jql = decodeURIComponent(path);
         searches.push(jql);
         if (jql.includes('area-')) return { issues: o.dup ? [{ key: o.dup }] : [] };
-        return { issues: Array.from({ length: o.open ?? 0 }, (_, i) => ({ key: `HIMMEL-${900 + i}`,
+        return { issues: Array.from({ length: o.open ?? 0 }, (_, i) => ({ key: `ACME-${900 + i}`,
           fields: { labels: ['residual', 'fu-hardening'], status: { name: 'In Progress', statusCategory: { key: 'indeterminate' } } } })) };
       }
-      return { key: 'HIMMEL-77' };
+      return { key: 'ACME-77' };
     });
   };
   const file = async (...args: string[]) => {
@@ -597,19 +586,19 @@ describe('create --residual-of', () => {
     const c = mockRequest.mock.calls.find((x) => x[0] === 'POST' && x[1] === '/issue');
     return c ? (c[2] as { fields: Record<string, unknown> }).fields : undefined;
   };
-  const RES = ['--residual-of', 'HIMMEL-50', '--class', 'shell-quoting'];
+  const RES = ['--residual-of', 'ACME-50', '--class', 'shell-quoting'];
 
   beforeEach(() => {
-    proj.key = 'SALUS';
+    proj.key = 'BETA';
     vi.clearAllMocks();
     vi.spyOn(console, 'log').mockImplementation(() => {});
     vi.spyOn(console, 'error').mockImplementation(() => {});
   });
 
   const linked = () => mockRequest.mock.calls.some((c) => c[0] === 'POST' && c[1] === '/issueLink'
-    && JSON.stringify(c[2]).includes('HIMMEL-50') && JSON.stringify(c[2]).includes('HIMMEL-77'));
+    && JSON.stringify(c[2]).includes('ACME-50') && JSON.stringify(c[2]).includes('ACME-77'));
 
-  it('HIMMEL-11001 DoD b: a polish residual files with its parent link, no override and no refusal', async () => {
+  it('DoD b: a polish residual files with its parent link, no override and no refusal', async () => {
     play();
     await file(...RES, '--fu-class', 'polish');
     const f = created()!;
@@ -618,13 +607,13 @@ describe('create --residual-of', () => {
     expect(linked()).toBe(true);
   });
 
-  it('HIMMEL-9511 I4: --fu-class without --residual-of is refused before any request', async () => {
+  it('I4: --fu-class without --residual-of is refused before any request', async () => {
     play();
     const cases: Array<[string[], string]> = [
       [['--fu-class', 'polish'], '--fu-class'],
       [['--fu-why', 'no-check'], '--fu-why'],
       [['--fu-override', 'decision-762'], '--fu-override'],
-      [['--follow-up-of', 'HIMMEL-50', '--fu-class', 'polish'], '--fu-class'],
+      [['--follow-up-of', 'ACME-50', '--fu-class', 'polish'], '--fu-class'],
     ];
     for (const [args, flag] of cases) {
       await expect(file(...args)).rejects.toThrow(`--fu-class/--fu-why/--fu-override apply only with --residual-of (got ${flag})`);
@@ -632,7 +621,7 @@ describe('create --residual-of', () => {
     expect(mockRequest).not.toHaveBeenCalled();
   });
 
-  it('HIMMEL-11001 DoD b: a polish residual files with a gate and with an area too', async () => {
+  it('DoD b: a polish residual files with a gate and with an area too', async () => {
     play();
     await file(...RES, '--fu-class', 'polish', '--gate', 'receipt');
     expect(created()).toBeDefined();
@@ -642,7 +631,7 @@ describe('create --residual-of', () => {
     expect(created()).toBeDefined();
   });
 
-  it('HIMMEL-11001 DoD b: a hardening residual with no override files with its parent link and no override label', async () => {
+  it('DoD b: a hardening residual with no override files with its parent link and no override label', async () => {
     play();
     await file(...RES, '--fu-class', 'hardening', '--fu-why', 'no-check');
     const f = created()!;
@@ -652,7 +641,7 @@ describe('create --residual-of', () => {
     expect(linked()).toBe(true);
   });
 
-  it('HIMMEL-9498 DoD 2: a hardening residual with an unnamed override is refused too', async () => {
+  it('DoD 2: a hardening residual with an unnamed override is refused too', async () => {
     play();
     for (const bad of ['', 'x', 'decision 762', 'because', 'because-i-said-so', 'decision-abc', 'decision-762x', 'judge-1', 'DU-j3603', 'du-j3603-4']) {
       await expect(file(...RES, '--fu-class', 'hardening', '--fu-why', 'no-check', '--fu-override', bad)).rejects.toThrow(/--fu-override/);
@@ -660,7 +649,7 @@ describe('create --residual-of', () => {
     expect(created()).toBeUndefined();
   });
 
-  it.each(['decision-762', 'DU-j3603-4'])('HIMMEL-9498 DoD 2: a hardening residual with override %s files and prints the override into the ticket', async (id) => {
+  it.each(['decision-762', 'DU-j3603-4'])('DoD 2: a hardening residual with override %s files and prints the override into the ticket', async (id) => {
     play();
     await file(...RES, '--fu-class', 'hardening', '--fu-why', 'no-check', '--fu-override', id);
     const f = created()!;
@@ -668,7 +657,7 @@ describe('create --residual-of', () => {
     expect(JSON.stringify(f['description'])).toContain(`fu-override: ${id}`);
   });
 
-  it('HIMMEL-9498 DoD 3: an escape residual files as before, and --fu-override does not apply to it', async () => {
+  it('DoD 3: an escape residual files as before, and --fu-override does not apply to it', async () => {
     play();
     await file(...RES, '--fu-class', 'escape');
     const f = created()!;
@@ -716,12 +705,12 @@ describe('create --residual-of', () => {
   });
 
   it('an open residual with the same class and area gets a comment and a link, not a ticket', async () => {
-    play({ dup: 'HIMMEL-31' });
+    play({ dup: 'ACME-31' });
     await file(...RES, ...HARD, '--area', 'cr scripts');
     expect(created()).toBeUndefined();
     const posts = mockRequest.mock.calls.filter((x) => x[0] === 'POST').map((x) => x[1]);
-    expect(posts).toEqual(['/issue/HIMMEL-31/comment', '/issueLink']);
-    const comment = mockRequest.mock.calls.find((x) => x[1] === '/issue/HIMMEL-31/comment');
+    expect(posts).toEqual(['/issue/ACME-31/comment', '/issueLink']);
+    const comment = mockRequest.mock.calls.find((x) => x[1] === '/issue/ACME-31/comment');
     expect(JSON.stringify(comment![2])).toContain('filled');
     expect(searches.join('\n')).toMatch(/class-shell-quoting.*area-cr-scripts/s);
   });
@@ -730,7 +719,7 @@ describe('create --residual-of', () => {
     play();
     await file(...RES, '--fu-class', 'escape');
     const link = mockRequest.mock.calls.find((x) => x[0] === 'POST' && x[1] === '/issueLink');
-    expect(JSON.stringify(link![2])).toMatch(/HIMMEL-77.*HIMMEL-50|HIMMEL-50.*HIMMEL-77/s);
+    expect(JSON.stringify(link![2])).toMatch(/ACME-77.*ACME-50|ACME-50.*ACME-77/s);
   });
 
   it('a failed parent link still names the created key and exits non-zero', async () => {
@@ -746,22 +735,22 @@ describe('create --residual-of', () => {
     await expect(file(...RES, '--fu-class', 'escape')).rejects.toThrow('exit');
     expect(exit).toHaveBeenCalledWith(1);
     const err = (console.error as unknown as ReturnType<typeof vi.fn>).mock.calls.map((c) => String(c[0])).join('\n');
-    expect(err).toMatch(/HIMMEL-77 but linking to HIMMEL-50 failed: link boom/);
+    expect(err).toMatch(/ACME-77 but linking to ACME-50 failed: link boom/);
     exit.mockRestore();
   });
 
   it('the duplicate search leaves out the parent itself', async () => {
     play();
     await file(...RES, ...HARD, '--area', 'cr scripts');
-    expect(searches.find((j) => j.includes('area-'))).toMatch(/key != "?HIMMEL-50"?/);
+    expect(searches.find((j) => j.includes('area-'))).toMatch(/key != "?ACME-50"?/);
   });
 
   it.each([0, 1, 2])('files a classless residual at parent depth %i without class labels or class-area deduplication', async (depth) => {
-    play({ parentLabels: depth ? [`residual-depth-${depth}`] : [], dup: 'HIMMEL-31' });
-    await file('--residual-of', 'HIMMEL-50', '--fu-class', 'escape', '--area', 'cr scripts',
+    play({ parentLabels: depth ? [`residual-depth-${depth}`] : [], dup: 'ACME-31' });
+    await file('--residual-of', 'ACME-50', '--fu-class', 'escape', '--area', 'cr scripts',
       '--desc', `${PLAIN}\nclass: unclassified`);
     const f = created()!;
-    expect(f['labels']).toEqual(['residual', 'fu-escape', 'area-cr-scripts', `residual-depth-${depth + 1}`, ...(depth === 0 ? [] : ['backlog'])]);
+    expect(f['labels']).toEqual(['residual', 'fu-escape', 'area-cr-scripts', `residual-depth-${depth + 1}`]);
     expect(f['versions']).toEqual([{ name: 'v1.1.3' }]);
     expect(f['fixVersions']).toEqual(depth === 0 ? [{ name: 'v1.1.3' }] : undefined);
     expect(JSON.stringify(f['description'])).toContain('class: unclassified');
@@ -770,17 +759,14 @@ describe('create --residual-of', () => {
 
   it('refuses a missing --fu-class, an empty --class, an unknown fu-class, and an explicit --fix-version', async () => {
     play();
-    await expect(file('--residual-of', 'HIMMEL-50', '--class', 'x')).rejects.toThrow(/--fu-class/);
-    await expect(file('--residual-of', 'HIMMEL-50', '--fu-class', 'polish', '--class', '')).rejects.toThrow(/--class/);
+    await expect(file('--residual-of', 'ACME-50', '--class', 'x')).rejects.toThrow(/--fu-class/);
+    await expect(file('--residual-of', 'ACME-50', '--fu-class', 'polish', '--class', '')).rejects.toThrow(/--class/);
     await expect(file(...RES, '--fu-class', 'nit')).rejects.toThrow(/polish, escape, hardening/);
     await expect(file(...RES, '--fu-class', 'escape', '--fix-version', 'v1.1.3')).rejects.toThrow(/--fix-version/);
     expect(created()).toBeUndefined();
   });
 });
 
-// The residual verb places each residual (plan 9.1 as corrected by 10.5) and
-// stamps its class. The mock plays Jira: versions (v1.1.3 optionally frozen), a
-// parent and a --blocks target with a status and a fixVersion.
 describe('create --residual-of placement', () => {
   type Ticket = { done?: boolean; version?: string };
   type Opts = { frozen?: boolean; nextFrozen?: boolean; noNext?: boolean; parentLabels?: string[]; parent?: Ticket; target?: Ticket; open?: number };
@@ -790,7 +776,7 @@ describe('create --residual-of placement', () => {
   const issue = (t: Ticket = {}, labels: string[] = []) => ({
     fields: {
       labels,
-      project: { key: 'HIMMEL' },
+      project: { key: 'ACME' },
       status: { statusCategory: { key: t.done ? 'done' : 'indeterminate' } },
       fixVersions: t.version ? [{ name: t.version }] : [],
     },
@@ -805,19 +791,19 @@ describe('create --residual-of placement', () => {
       }
       if (method === 'GET' && /linkedIssues|summary ~|text ~/.test(decodeURIComponent(path))) return { issues: [] };
       if (method === 'GET' && path.startsWith('/search/jql')) {
-        return { issues: Array.from({ length: o.open ?? 0 }, (_, i) => ({ key: `HIMMEL-${900 + i}`,
+        return { issues: Array.from({ length: o.open ?? 0 }, (_, i) => ({ key: `ACME-${900 + i}`,
           fields: { labels: ['residual', 'fu-hardening'], status: { name: 'In Progress', statusCategory: { key: 'indeterminate' } } } })) };
       }
-      if (method === 'GET' && path.startsWith('/issue/HIMMEL-50')) return issue(o.parent, o.parentLabels);
-      if (method === 'GET' && path.startsWith('/issue/HIMMEL-60')) return issue(o.target);
-      return { key: 'HIMMEL-77' };
+      if (method === 'GET' && path.startsWith('/issue/ACME-50')) return issue(o.parent, o.parentLabels);
+      if (method === 'GET' && path.startsWith('/issue/ACME-60')) return issue(o.target);
+      return { key: 'ACME-77' };
     });
   const file = async (...args: string[]) => {
     const p = new Command();
     p.exitOverride();
     registerCreate(p);
     await p.parseAsync(['node', 'jira', 'create', '--type', 'Task', '--title', 'a residual with a real title', '--desc', PLAIN, ...HOME,
-      '--residual-of', 'HIMMEL-50', '--class', 'c', ...args]);
+      '--residual-of', 'ACME-50', '--class', 'c', ...args]);
   };
   const created = () => {
     const c = mockRequest.mock.calls.find((x) => x[0] === 'POST' && x[1] === '/issue');
@@ -828,7 +814,7 @@ describe('create --residual-of placement', () => {
   const HARD = ['--fu-class', 'hardening', ...WHY];
 
   beforeEach(() => {
-    proj.key = 'SALUS';
+    proj.key = 'BETA';
     vi.clearAllMocks();
     vi.spyOn(console, 'log').mockImplementation(() => {});
     vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -912,13 +898,13 @@ describe('create --residual-of placement', () => {
 
   it('row e: hardening that blocks an open ticket in an unfrozen version files into that version', async () => {
     play({ target: { version: 'v1.1.4' } });
-    await file(...HARD, '--blocks', 'HIMMEL-60');
+    await file(...HARD, '--blocks', 'ACME-60');
     expect(lands()).toEqual(['v1.1.4']);
   });
 
   it('row e: hardening that blocks an open ticket in the frozen current goes to next and does not throw', async () => {
     play({ frozen: true, target: { version: 'v1.1.3' } });
-    await file(...HARD, '--blocks', 'HIMMEL-60');
+    await file(...HARD, '--blocks', 'ACME-60');
     expect(lands()).toEqual(['v1.1.4']);
   });
 
@@ -968,7 +954,7 @@ describe('create --residual-of in a version holding many open residuals', () => 
   const residual = (key: string, labels = ['residual', 'fu-hardening'], status = 'To Do', priority = 'Medium') => ({
     key,
     fields: { labels, status: { name: status, statusCategory: { key: status === 'To Do' ? 'new' : status === 'Done' ? 'done' : 'indeterminate' } },
-      project: { key: 'HIMMEL' }, priority: { name: priority }, created: '2026-10-01T00:00:00.000Z', fixVersions: [{ name: 'v1.1.3' }],
+      project: { key: 'ACME' }, priority: { name: priority }, created: '2026-10-01T00:00:00.000Z', fixVersions: [{ name: 'v1.1.3' }],
       issuelinks: [] as { type: { name: string }; outwardIssue?: { key: string }; inwardIssue?: { key: string } }[] },
   });
   let residents: ReturnType<typeof residual>[];
@@ -983,10 +969,10 @@ describe('create --residual-of in a version holding many open residuals', () => 
     p.exitOverride();
     registerCreate(p);
     await p.parseAsync(['node', 'jira', 'create', '--type', 'Task', '--title', 'a newcomer residual', '--desc', PLAIN,
-      ...HOME, '--residual-of', 'HIMMEL-50', ...args]);
+      ...HOME, '--residual-of', 'ACME-50', ...args]);
   };
   beforeEach(() => {
-    proj.key = 'SALUS';
+    proj.key = 'BETA';
     vi.clearAllMocks();
     vi.spyOn(console, 'log').mockImplementation(() => {});
     vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -994,12 +980,12 @@ describe('create --residual-of in a version holding many open residuals', () => 
     dir = mkdtempSync(join(tmpdir(), 'many-residents-'));
     process.env.HANDOVER_DIR = dir;
     writeFileSync(join(dir, 'admissions-ledger.jsonl'), '');
-    parent = residual('HIMMEL-50', [], 'In Progress');
-    residents = Array.from({ length: 40 }, (_, i) => residual('HIMMEL-' + (900 + i)));
+    parent = residual('ACME-50', [], 'In Progress');
+    residents = Array.from({ length: 40 }, (_, i) => residual('ACME-' + (900 + i)));
     mockRequest.mockImplementation(async (method: string, path: string) => {
-      if (method !== 'GET') return { key: 'HIMMEL-77' };
+      if (method !== 'GET') return { key: 'ACME-77' };
       if (path.endsWith('/versions')) return [{ name: 'v1.1.3', released: false }, { name: 'v1.1.4', released: false }];
-      if (path.startsWith('/issue/HIMMEL-50')) return parent;
+      if (path.startsWith('/issue/ACME-50')) return parent;
       const found = residents.find((i) => path.startsWith('/issue/' + i.key + '?'));
       if (found) return found;
       if (/linkedIssues|summary ~|text ~/.test(decodeURIComponent(path))) return { issues: [] };
@@ -1024,6 +1010,26 @@ describe('create --residual-of in a version holding many open residuals', () => 
     expect(writerOf('POST', '/issue')).toBe('create-residual');
   });
 
+  it('12509-C4: a residual filed into v1.1.3 files one create-residual arrival request in the same command', async () => {
+    residents = [];
+    const state = join(dir, 'state');
+    vi.stubEnv('HIMMEL_RELEASE_STATE_DIR', state);
+    vi.stubEnv('HIMMEL_RELEASE_KEY_DIR', join(dir, 'keys'));
+    try {
+      declare(ctxFor('R1'), { project: 'ACME', versions: ['v1.1.3', 'v1.1.4'], decision: '214', verbatim: 'R1 = v1.1.3', mode: 'observe' });
+      await file('--fu-class', 'escape');
+      expect(created().fixVersions).toEqual([{ name: 'v1.1.3' }]);
+      const rows = readFileSync(join(state, 'R1', 'requests.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>);
+      expect(rows).toEqual([expect.objectContaining({
+        verb: 'INTAKE', key: 'ACME-77', to_v: 'v1.1.3', from: 'arrive', state: 'open',
+        evidence: expect.objectContaining({ rule: 'placement', mechanism: 'create-residual' }),
+      })]);
+    } finally {
+      vi.stubEnv('HIMMEL_RELEASE_STATE_DIR', join(baseRoot, 'state'));
+      vi.stubEnv('HIMMEL_RELEASE_KEY_DIR', join(baseRoot, 'keys'));
+    }
+  });
+
   it.each(['--blocks', '--split-from'])('refuses, writing nothing, when %s names a target in another version than the blocker', async (relation) => {
     const other = residual('OTHER-1');
     other.fields.project.key = 'OTHER';
@@ -1034,7 +1040,7 @@ describe('create --residual-of in a version holding many open residuals', () => 
       if (method === 'GET' && path === '/project/OTHER/versions') return [{ name: 'v2.0.0', released: false }];
       return play(method, path);
     });
-    await expect(file('--fu-class', 'escape', '--blocks', 'HIMMEL-50', relation, 'OTHER-1'))
+    await expect(file('--fu-class', 'escape', '--blocks', 'ACME-50', relation, 'OTHER-1'))
       .rejects.toThrow(/blocker must carry fixVersion v2\.0\.0/);
     expect(created()).toBeUndefined();
     expect(writes()).toEqual([]);
@@ -1064,7 +1070,7 @@ describe('create --residual-of in a version holding many open residuals', () => 
 
   it.each(['--blocks', '--split-from'])('RED a: %s inheritance puts the residual in the full version it was inheriting', async (relation) => {
     residents = residents.map((r) => residual(r.key, ['residual', 'fu-escape']));
-    await file('--fu-class', 'hardening', '--fu-why', 'no-check', '--fu-override', 'decision-762', relation, 'HIMMEL-50');
+    await file('--fu-class', 'hardening', '--fu-why', 'no-check', '--fu-override', 'decision-762', relation, 'ACME-50');
     expect(created().fixVersions).toEqual([{ name: 'v1.1.3' }]);
     expect(created().labels).not.toContain('residual-displaced');
   });
@@ -1080,7 +1086,6 @@ describe('create --residual-of in a version holding many open residuals', () => 
   });
 });
 
-// A follow-up or residual with no version is queued to the release manager or refused, never filed unplaced.
 describe('create — unplaced follow-up', () => {
   let root: string;
   let errs: string[];
@@ -1101,10 +1106,10 @@ describe('create — unplaced follow-up', () => {
     mockRequest.mockImplementation(async (method: string, path: string) => {
       if (method === 'GET' && path.endsWith('/versions')) return [{ name: 'v1.1.3', released: false }];
       if (method === 'GET' && path.startsWith('/search/jql')) return { issues: [] };
-      if (method === 'GET' && path.startsWith('/issue/HIMMEL-5?')) {
-        return { fields: { project: { key: 'HIMMEL' }, status: { name: 'In Progress', statusCategory: { key: 'indeterminate' } }, fixVersions: [{ name: 'v1.1.3' }] } };
+      if (method === 'GET' && path.startsWith('/issue/ACME-5?')) {
+        return { fields: { project: { key: 'ACME' }, status: { name: 'In Progress', statusCategory: { key: 'indeterminate' } }, fixVersions: [{ name: 'v1.1.3' }] } };
       }
-      return { key: 'HIMMEL-77' };
+      return { key: 'ACME-77' };
     });
   });
   afterEach(() => {
@@ -1114,23 +1119,23 @@ describe('create — unplaced follow-up', () => {
 
   it('RED 8723 i: with no release declared, a follow-up the rules only propose is refused before it is filed', async () => {
     vi.stubEnv('HIMMEL_RELEASE_STATE_DIR', join(root, 'none'));
-    await expect(file('--follow-up-of', 'HIMMEL-5')).rejects.toThrow(/exit 1/);
-    expect(errs.join('\n')).toMatch(/no release names HIMMEL to take an INTAKE.*--gate must:<ref>/s);
+    await expect(file('--follow-up-of', 'ACME-5')).rejects.toThrow(/exit 1/);
+    expect(errs.join('\n')).toMatch(/no release names ACME to take an INTAKE.*--gate must:<ref>/s);
     expect(posted()).toBe(false);
   });
 
   it('8723 i: with a release declared, a follow-up with no version queues its INTAKE and exits clean', async () => {
-    await file('--follow-up-of', 'HIMMEL-5');
+    await file('--follow-up-of', 'ACME-5');
     expect(posted()).toBe(true);
-    expect(errs.some((e) => /INTAKE queued for HIMMEL-77 as REQ/.test(e))).toBe(true);
+    expect(errs.some((e) => /INTAKE queued for ACME-77 as REQ/.test(e))).toBe(true);
     expect(process.exitCode).toBeUndefined();
   });
 
   it('RED 8723 i: the lenient queue reports, rather than skips, when no release is declared', async () => {
     vi.stubEnv('HIMMEL_RELEASE_STATE_DIR', join(root, 'none'));
     const { queueBacklogIntake } = await import('./create.js');
-    queueBacklogIntake('HIMMEL-77', 'dropped to the backlog');
-    expect(errs.some((e) => /INTAKE not queued for HIMMEL-77.*no release is declared/.test(e))).toBe(true);
+    queueBacklogIntake('ACME-77', 'dropped to the backlog');
+    expect(errs.some((e) => /INTAKE not queued for ACME-77.*no release is declared/.test(e))).toBe(true);
   });
 
   it('8723 iii: an ordinary create with a version files into it and queues nothing', async () => {
@@ -1142,11 +1147,10 @@ describe('create — unplaced follow-up', () => {
 
   it('8723 iii: an ordinary create with a version needs no declared release', async () => {
     vi.stubEnv('HIMMEL_RELEASE_STATE_DIR', join(root, 'none'));
-    await file('--follow-up-of', 'HIMMEL-5', '--fix-version', 'v1.1.3');
+    await file('--follow-up-of', 'ACME-5', '--fix-version', 'v1.1.3');
     expect(posted()).toBe(true);
   });
 
-  // The request asks for an open parent's current version and states only facts; --remainder adds the claim.
   describe('the parent\'s version and status', () => {
     type Req = { to_v: string | null; why: string; evidence: Record<string, unknown> };
     const queued = (): Req[] => {
@@ -1161,11 +1165,11 @@ describe('create — unplaced follow-up', () => {
     const parentIs = (p: Parent) => {
       const base = mockRequest.getMockImplementation()!;
       mockRequest.mockImplementation(async (method: string, path: string) => {
-        if (method === 'GET' && (path === '/issue/HIMMEL-5?fields=project,status,fixVersions' || path === '/issue/HIMMEL-5?fields=project,status,fixVersions,priority')) {
+        if (method === 'GET' && (path === '/issue/ACME-5?fields=project,status,fixVersions' || path === '/issue/ACME-5?fields=project,status,fixVersions,priority')) {
           if (p.fail) throw p.fail;
           return {
             fields: {
-              project: { key: 'HIMMEL' },
+              project: { key: 'ACME' },
               ...(p.priority ? { priority: { name: p.priority } } : {}),
               status: { name: p.status ?? 'In Progress', statusCategory: { key: p.done ? 'done' : 'indeterminate' } },
               fixVersions: (p.versions ?? ['v1.1.3']).map((name) => ({ name })),
@@ -1178,36 +1182,36 @@ describe('create — unplaced follow-up', () => {
             ...(p.next === 'none' ? [] : [{ name: 'v1.1.4', released: false, description: p.next === 'frozen' ? 'frozen: 2026-10-27' : '' }]),
           ];
         }
-        if (method === 'GET' && path === '/issue/HIMMEL-6?fields=project,fixVersions') {
-          return { fields: { project: { key: 'HIMMEL' }, fixVersions: [{ name: 'v1.1.3' }] } };
+        if (method === 'GET' && path === '/issue/ACME-6?fields=project,fixVersions') {
+          return { fields: { project: { key: 'ACME' }, fixVersions: [{ name: 'v1.1.3' }] } };
         }
         return base(method, path);
       });
     };
-    const parentRead = () => mockRequest.mock.calls.some((x) => x[0] === 'GET' && String(x[1]).startsWith('/issue/HIMMEL-5?fields=project,status'));
+    const parentRead = () => mockRequest.mock.calls.some((x) => x[0] === 'GET' && String(x[1]).startsWith('/issue/ACME-5?fields=project,status'));
     const issueBody = () => mockRequest.mock.calls.find((x) => x[0] === 'POST' && x[1] === '/issue')![2] as { fields: Record<string, unknown> };
 
     it('RED 9002 i: an open parent on the current version: INTAKE asks for it and states only facts, no remainder claim', async () => {
       parentIs({});
-      await file('--follow-up-of', 'HIMMEL-5');
+      await file('--follow-up-of', 'ACME-5');
       expect(queued()).toHaveLength(1);
       expect(queued()[0]!.to_v).toBe('v1.1.3');
-      expect(queued()[0]!.why).toBe('follow-up of HIMMEL-5 (In Progress), which is in v1.1.3');
+      expect(queued()[0]!.why).toBe('follow-up of ACME-5 (In Progress), which is in v1.1.3');
       expect(queued()[0]!.why).not.toMatch(/remainder|cannot close/);
-      expect(queued()[0]!.evidence).toEqual({ follow_up_of: 'HIMMEL-5', parent_status: 'In Progress', parent_version: 'v1.1.3', rule: 'rules:follow-up-of:HIMMEL-5' });
+      expect(queued()[0]!.evidence).toEqual({ follow_up_of: 'ACME-5', parent_status: 'In Progress', parent_version: 'v1.1.3', rule: 'rules:follow-up-of:ACME-5' });
       expect(issueBody().fields['fixVersions']).toBeUndefined();
     });
 
     it('9002 remainder: a remainder of a parent in the current version is placed there by rule S, with no INTAKE', async () => {
       parentIs({});
-      await file('--follow-up-of', 'HIMMEL-5', '--remainder');
+      await file('--follow-up-of', 'ACME-5', '--remainder');
       expect(issueBody().fields['fixVersions']).toEqual([{ name: 'v1.1.3' }]);
-      expect(queued()).toEqual([]);
+      expect(queued().filter(notArrival)).toEqual([]);
     });
 
     it('--follow-up-of --remainder stamps remainder, not residual', async () => {
       parentIs({});
-      await file('--follow-up-of', 'HIMMEL-5', '--remainder');
+      await file('--follow-up-of', 'ACME-5', '--remainder');
       expect(issueBody().fields['labels']).toContain('remainder');
       expect(issueBody().fields['labels']).not.toContain('residual');
     });
@@ -1216,7 +1220,7 @@ describe('create — unplaced follow-up', () => {
       ['--labels remainder without --remainder', ['--labels', 'remainder']],
       ['--remainder with --labels residual-depth-1', ['--remainder', '--labels', 'residual-depth-1']],
     ] as const)('%s holds both kinds and is refused before any Jira call', async (_n, extra) => {
-      await expect(file('--follow-up-of', 'HIMMEL-5', ...extra)).rejects.toThrow(/exit 1/);
+      await expect(file('--follow-up-of', 'ACME-5', ...extra)).rejects.toThrow(/exit 1/);
       expect(errs.join('\n')).toMatch(/a remainder and a review residual never share a ticket/);
       expect(mockRequest).not.toHaveBeenCalled();
     });
@@ -1227,13 +1231,13 @@ describe('create — unplaced follow-up', () => {
     ] as const)('R3-F12: a remainder of a parent in no declared version that only proposes (a regression label, frozen current) with %s records follow_up_of and remainder in the INTAKE evidence', async (_n, extra) => {
       await freezeBase();
       parentIs({ versions: ['v1.1.2'], frozen: true });
-      await file('--follow-up-of', 'HIMMEL-5', '--remainder', '--labels', 'regression', ...extra);
+      await file('--follow-up-of', 'ACME-5', '--remainder', '--labels', 'regression', ...extra);
       expect(queued()).toHaveLength(1);
-      expect(queued()[0]!.evidence).toMatchObject({ follow_up_of: 'HIMMEL-5', remainder: true });
+      expect(queued()[0]!.evidence).toMatchObject({ follow_up_of: 'ACME-5', remainder: true });
     });
 
     it('C3: a High Bug filed with --backlog and no words is still refused', async () => {
-      await expect(file('--type', 'Bug', '--priority', 'High', '--follow-up-of', 'HIMMEL-5', '--remainder', '--backlog', '--proposed-version', 'backlog', '--why', 'waits')).rejects.toThrow(/operator decision/);
+      await expect(file('--type', 'Bug', '--priority', 'High', '--follow-up-of', 'ACME-5', '--remainder', '--backlog', '--proposed-version', 'backlog', '--why', 'waits')).rejects.toThrow(/operator decision/);
       expect(posted()).toBe(false);
     });
 
@@ -1244,39 +1248,39 @@ describe('create — unplaced follow-up', () => {
 
     it('RED 10588: a follow-up of a closed parent in the current version lands in that version at the parent\'s priority, linked to it', async () => {
       parentIs({ status: 'Done', done: true, priority: 'High' });
-      await file('--follow-up-of', 'HIMMEL-5', '--remainder');
+      await file('--follow-up-of', 'ACME-5', '--remainder');
       expect(issueBody().fields['fixVersions']).toEqual([{ name: 'v1.1.3' }]);
       expect(issueBody().fields['priority']).toEqual({ name: 'High' });
-      expect(queued()).toEqual([]);
+      expect(queued().filter(notArrival)).toEqual([]);
       expect(mockRequest.mock.calls.find((x) => x[0] === 'POST' && x[1] === '/issue')![3]).toBe('create-followup');
       expect(mockRequest.mock.calls.some((x) => x[0] === 'POST' && String(x[1]).includes('issueLink'))).toBe(true);
     });
 
     it('10588 control: an Epic follow-up of a closed parent keeps the old behaviour', async () => {
       parentIs({ status: 'Done', done: true, priority: 'High' });
-      await file('--follow-up-of', 'HIMMEL-5', '--type', 'Epic');
+      await file('--follow-up-of', 'ACME-5', '--type', 'Epic');
       expect(issueBody().fields['fixVersions']).toBeUndefined();
       expect(issueBody().fields['priority']).toBeUndefined();
     });
 
     it('10588 control: the caller\'s own priority is kept on a closed parent\'s follow-up', async () => {
       parentIs({ status: 'Done', done: true, priority: 'High' });
-      await file('--follow-up-of', 'HIMMEL-5', '--priority', 'Low');
+      await file('--follow-up-of', 'ACME-5', '--priority', 'Low');
       expect(issueBody().fields['fixVersions']).toEqual([{ name: 'v1.1.3' }]);
       expect(issueBody().fields['priority']).toEqual({ name: 'Low' });
     });
 
     it('10588 control: a closed parent with no current version leaves the follow-up to the backlog, with no request', async () => {
       parentIs({ status: 'Done', done: true, priority: 'High', versions: ['v1.0.0'] });
-      await file('--follow-up-of', 'HIMMEL-5');
+      await file('--follow-up-of', 'ACME-5');
       expect(issueBody().fields['fixVersions']).toBeUndefined();
-      expect(issueBody().fields['labels']).toContain('backlog');
+      expect(issueBody().fields['labels'] ?? []).not.toContain('backlog');
       expect(queued()).toEqual([]);
     });
 
     it('10588 control: a caller\'s own version is unchanged and the parent is not read', async () => {
       parentIs({ status: 'Done', done: true, priority: 'High' });
-      await file('--follow-up-of', 'HIMMEL-5', '--fix-version', 'v1.1.4');
+      await file('--follow-up-of', 'ACME-5', '--fix-version', 'v1.1.4');
       expect(issueBody().fields['fixVersions']).toEqual([{ name: 'v1.1.4' }]);
       expect(issueBody().fields['priority']).toBeUndefined();
       expect(parentRead()).toBe(false);
@@ -1284,19 +1288,19 @@ describe('create — unplaced follow-up', () => {
 
     it('10588 control: an explicit backlog choice is unchanged', async () => {
       parentIs({ status: 'Done', done: true, priority: 'High' });
-      await file('--follow-up-of', 'HIMMEL-5', '--backlog', '--proposed-version', 'backlog', '--why', 'waits in the backlog');
+      await file('--follow-up-of', 'ACME-5', '--backlog', '--proposed-version', 'backlog', '--why', 'waits in the backlog');
       expect(issueBody().fields['fixVersions']).toBeUndefined();
       expect(issueBody().fields['priority']).toBeUndefined();
-      expect(issueBody().fields['labels']).toEqual(expect.arrayContaining(['backlog']));
+      expect(issueBody().fields['labels'] ?? []).not.toContain('backlog');
       expect(queued()).toEqual([]);
     });
 
     it('RED C2: a follow-up of a parent in a frozen current version asks for that version, and the why says it is frozen', async () => {
       await freezeBase();
       parentIs({ frozen: true });
-      await file('--follow-up-of', 'HIMMEL-5');
+      await file('--follow-up-of', 'ACME-5');
       expect(queued()[0]!.to_v).toBe('v1.1.3');
-      expect(queued()[0]!.why).toBe('follow-up of HIMMEL-5 (In Progress), which is in v1.1.3 (frozen)');
+      expect(queued()[0]!.why).toBe('follow-up of ACME-5 (In Progress), which is in v1.1.3 (frozen)');
     });
 
     it.each<[string, Parent]>([['the next version is frozen too', { frozen: true, next: 'frozen' }], ['there is no next version', { frozen: true, next: 'none' }]])(
@@ -1304,63 +1308,116 @@ describe('create — unplaced follow-up', () => {
       async (_name, p) => {
         await freezeBase();
         parentIs(p);
-        await file('--follow-up-of', 'HIMMEL-5');
+        await file('--follow-up-of', 'ACME-5');
         expect(queued()[0]!.to_v).toBe('v1.1.3');
       },
     );
 
     it('9002 i control: an explicit backlog proposal with a why stays backlog, and the parent is not read', async () => {
       parentIs({});
-      await file('--follow-up-of', 'HIMMEL-5', '--remainder', '--backlog', '--proposed-version', 'backlog', '--why', 'low importance remainder, waits in the backlog');
+      await file('--follow-up-of', 'ACME-5', '--remainder', '--backlog', '--proposed-version', 'backlog', '--why', 'low importance remainder, waits in the backlog');
       expect(queued()).toEqual([]);
-      expect(issueBody().fields['labels']).toEqual(expect.arrayContaining(['backlog']));
+      expect(issueBody().fields['labels'] ?? []).not.toContain('backlog');
       expect(parentRead()).toBe(false);
     });
 
     it('9002 d: a caller-written --why keeps its meaning in the proposal INTAKE', async () => {
       parentIs({});
-      await file('--follow-up-of', 'HIMMEL-5', '--why', 'a caller-written reason');
+      await file('--follow-up-of', 'ACME-5', '--why', 'a caller-written reason');
       expect(queued().map((r) => [r.to_v, r.why])).toEqual([['v1.1.3', 'a caller-written reason']]);
     });
 
     it('9002 d: --proposed-version on a non-ask places nothing, so the follow-up is still a proposal of the parent\'s version', async () => {
       parentIs({});
-      await file('--follow-up-of', 'HIMMEL-5', '--proposed-version', 'v1.1.4');
+      await file('--follow-up-of', 'ACME-5', '--proposed-version', 'v1.1.4');
       expect(queued().map((r) => r.to_v)).toEqual(['v1.1.3']);
       expect(errs.join('\n')).toMatch(/--proposed-version v1\.1\.4 places nothing/);
     });
 
     it.each(['--blocks', '--split-from'])('9002 d: %s places the ticket in its own version, so no request is queued and the parent is not read', async (relation) => {
       parentIs({});
-      await file('--follow-up-of', 'HIMMEL-5', '--remainder', relation, 'HIMMEL-6');
+      await file('--follow-up-of', 'ACME-5', '--remainder', relation, 'ACME-6');
       expect(issueBody().fields['fixVersions']).toEqual([{ name: 'v1.1.3' }]);
-      expect(queued()).toEqual([]);
+      expect(queued().filter(notArrival)).toEqual([]);
       expect(parentRead()).toBe(false);
     });
 
     it('9002 ii: an open parent with no declared version is not a proposal: the follow-up goes to the backlog with no request', async () => {
       parentIs({ versions: ['v1.1.2'] });
-      await file('--follow-up-of', 'HIMMEL-5');
-      expect(issueBody().fields['labels']).toEqual(expect.arrayContaining(['backlog']));
+      await file('--follow-up-of', 'ACME-5');
+      expect(issueBody().fields['labels'] ?? []).not.toContain('backlog');
       expect(queued()).toEqual([]);
     });
 
     it.each([[false], [true]])('9002 iii: a parent that cannot be read refuses the filing before the POST (remainder %s)', async (remainder) => {
       parentIs({ fail: new Error('boom') });
-      await expect(file('--follow-up-of', 'HIMMEL-5', ...(remainder ? ['--remainder'] : []))).rejects.toThrow(/exit 1/);
-      expect(errs.join('\n')).toMatch(/HIMMEL-5 cannot be read.*boom/s);
+      await expect(file('--follow-up-of', 'ACME-5', ...(remainder ? ['--remainder'] : []))).rejects.toThrow(/exit 1/);
+      expect(errs.join('\n')).toMatch(/ACME-5 cannot be read.*boom/s);
       expect(posted()).toBe(false);
       expect(queued()).toEqual([]);
     });
 
-    it('an operator-directed --follow-up-of create is filed into current with no request, and its words are recorded', async () => {
+    it('12974 i: a --proposed-version for the frozen current keeps the proposal and queues an INTAKE, not the mild backlog', async () => {
+      await freezeBase();
+      parentIs({ frozen: true });
+      await file('--proposed-version', 'v1.1.3');
+      expect(issueBody().fields['labels']).toEqual(expect.arrayContaining([expect.stringMatching(/^proposed-/)]));
+      expect(issueBody().fields['labels']).not.toContain('backlog');
+      expect(issueBody().fields['fixVersions']).toBeUndefined();
+      expect(queued()).toHaveLength(1);
+      expect(queued()[0]!.to_v).toBe('v1.1.3');
+      expect(queued()[0]!.evidence).toMatchObject({ rule: 'rules:proposed:v1.1.3' });
+    });
+
+    it.each([
+      ['a follow-up of a frozen-version parent', ['--follow-up-of', 'ACME-5']],
+      ['a proposal for the frozen current version', ['--proposed-version', 'v1.1.3']],
+    ] as const)('13091: %s stays in To Do with its proposal, never moved to Backlog', async (_n, extra) => {
+      const { placeBacklog } = await import('../backlog.js');
+      vi.mocked(placeBacklog).mockClear();
+      await freezeBase();
+      parentIs({ frozen: true });
+      await file(...extra);
+      expect(issueBody().fields['labels']).toEqual(expect.arrayContaining([expect.stringMatching(/^proposed-/)]));
+      expect(queued()).toHaveLength(1);
+      expect(placeBacklog).not.toHaveBeenCalled();
+    });
+
+    it('12974 ii: a frozen proposal no release can queue is refused naming --chief-override and --gate must:<ref>', async () => {
+      vi.stubEnv('HIMMEL_RELEASE_STATE_DIR', join(root, 'none'));
+      parentIs({ frozen: true });
+      await expect(file('--proposed-version', 'v1.1.3')).rejects.toThrow(/exit 1/);
+      expect(errs.join('\n')).toMatch(/--chief-override.*--gate must:<ref>/s);
+      expect(posted()).toBe(false);
+    });
+
+    it('12974 iii: an agent session adding operator-directed with no verified path is refused with nothing written', async () => {
+      vi.stubEnv('CLAUDECODE', '1');
       parentIs({});
-      await file('--follow-up-of', 'HIMMEL-5', '--labels', 'operator-directed');
-      expect(issueBody().fields['fixVersions']).toEqual([{ name: 'v1.1.3' }]);
+      await expect(file('--follow-up-of', 'ACME-5', '--labels', 'x,operator-directed')).rejects.toThrow(/exit 1/);
+      expect(errs.join('\n')).toMatch(/operator-directed.*--decision.*--words/s);
+      expect(posted()).toBe(false);
       expect(queued()).toEqual([]);
+    });
+
+    it('12974 iii control: an agent session with a verified --decision and --words still files operator-directed', async () => {
+      vi.stubEnv('CLAUDECODE', '1');
+      parentIs({});
       mkdirSync(join(baseRoot, 'specs', 'decisions'), { recursive: true });
       writeFileSync(join(baseRoot, 'specs', 'decisions', 'verbatim-decision-9-op.txt'), 'Operator:\n\n"Approved one more round"\n');
-      await file('--follow-up-of', 'HIMMEL-5', '--labels', 'operator-directed', '--decision', '9', '--words', 'Approved one more round');
+      await file('--follow-up-of', 'ACME-5', '--labels', 'operator-directed', '--decision', '9', '--words', 'Approved one more round');
+      expect(issueBody().fields['labels']).toContain('operator-directed');
+      expect(issueBody().fields['fixVersions']).toEqual([{ name: 'v1.1.3' }]);
+    });
+
+    it('an operator-directed --follow-up-of create is filed into current with no request, and its words are recorded', async () => {
+      parentIs({});
+      await file('--follow-up-of', 'ACME-5', '--labels', 'operator-directed');
+      expect(issueBody().fields['fixVersions']).toEqual([{ name: 'v1.1.3' }]);
+      expect(queued().filter(notArrival)).toEqual([]);
+      mkdirSync(join(baseRoot, 'specs', 'decisions'), { recursive: true });
+      writeFileSync(join(baseRoot, 'specs', 'decisions', 'verbatim-decision-9-op.txt'), 'Operator:\n\n"Approved one more round"\n');
+      await file('--follow-up-of', 'ACME-5', '--labels', 'operator-directed', '--decision', '9', '--words', 'Approved one more round');
       const operator = readFileSync(join(baseRoot, 'state', 'R1', 'operator.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as { kind: string; id: string; op?: string; to_v?: string });
       expect(operator.filter((o) => o.kind === 'decision')).toEqual([expect.objectContaining({ op: 'add', to_v: 'v1.1.3', id: expect.stringMatching(/^O-R1-\d{4}$/) })]);
     });
@@ -1384,13 +1441,13 @@ describe('create — no count gate', () => {
       if (method === 'GET' && path.startsWith('/search/jql')) {
         if (o.searchFails) throw new Error('search boom');
         searches.push(decodeURIComponent(path));
-        return { issues: Array.from({ length: o.open ?? 0 }, (_, i) => ({ key: `HIMMEL-${900 + i}`,
+        return { issues: Array.from({ length: o.open ?? 0 }, (_, i) => ({ key: `ACME-${900 + i}`,
           fields: { labels: ['residual', 'fu-hardening'], status: { name: 'In Progress', statusCategory: { key: 'indeterminate' } } } })) };
       }
-      if (method === 'GET' && path.startsWith('/issue/HIMMEL-50?')) {
-        return { fields: { project: { key: 'HIMMEL' }, status: { name: 'In Progress', statusCategory: { key: 'indeterminate' } }, fixVersions: [{ name: 'v1.1.3' }] } };
+      if (method === 'GET' && path.startsWith('/issue/ACME-50?')) {
+        return { fields: { project: { key: 'ACME' }, status: { name: 'In Progress', statusCategory: { key: 'indeterminate' } }, fixVersions: [{ name: 'v1.1.3' }] } };
       }
-      return { key: 'HIMMEL-77' };
+      return { key: 'ACME-77' };
     });
   };
   const file = async (...args: string[]) => {
@@ -1421,7 +1478,7 @@ describe('create — no count gate', () => {
     expect(created()!['fixVersions']).toEqual([{ name: 'v1.1.3' }]);
     expect(created()!['labels']).toBeUndefined();
     expect(stderr()).not.toMatch(/over-cap|residual cap/);
-    expect(mockRequest.mock.calls.some((x) => x[0] === 'POST' && x[1] === '/issue/HIMMEL-77/comment')).toBe(false);
+    expect(mockRequest.mock.calls.some((x) => x[0] === 'POST' && x[1] === '/issue/ACME-77/comment')).toBe(false);
   });
 
   it('the size of a version is never read: no search runs for a filing', async () => {
@@ -1456,7 +1513,7 @@ describe('create — no count gate', () => {
     await file('--type', 'Bug', '--priority', 'Highest');
     expect(created()!['fixVersions']).toEqual([{ name: 'v1.1.3' }]);
     expect(created()!['labels']).toBeUndefined();
-    expect(stderr()).toMatch(/placed HIMMEL-77 in v1\.1\.3 by rules:serious:Highest/);
+    expect(stderr()).toMatch(/placed ACME-77 in v1\.1\.3 by rules:serious:Highest/);
     expect(stderr()).not.toMatch(/over its cap|over-cap/);
   });
 
@@ -1474,15 +1531,15 @@ describe('create — no count gate', () => {
 
   it('--follow-up-of stamps the residual label and links the parent', async () => {
     play({ open: 0 });
-    await file('--follow-up-of', 'HIMMEL-50', '--labels', 'standalone');
+    await file('--follow-up-of', 'ACME-50', '--labels', 'standalone');
     expect(created()!['labels']).toEqual(expect.arrayContaining(['residual', 'standalone']));
     const link = mockRequest.mock.calls.find((x) => x[0] === 'POST' && x[1] === '/issueLink');
-    expect(JSON.stringify(link![2])).toMatch(/HIMMEL-77.*HIMMEL-50/s);
+    expect(JSON.stringify(link![2])).toMatch(/ACME-77.*ACME-50/s);
   });
 
   it('RED c: --follow-up-of into the current version holding 15 open residuals stays there, labelled residual only', async () => {
     play({ open: 15 });
-    await file('--follow-up-of', 'HIMMEL-50', '--fix-version', 'v1.1.3');
+    await file('--follow-up-of', 'ACME-50', '--fix-version', 'v1.1.3');
     expect(created()!['fixVersions']).toEqual([{ name: 'v1.1.3' }]);
     expect(created()!['labels']).toEqual(['residual']);
     expect(stderr()).not.toMatch(/over-cap|residual cap/);
@@ -1490,12 +1547,10 @@ describe('create — no count gate', () => {
 
   it('--follow-up-of cannot be combined with --residual-of', async () => {
     play();
-    await expect(file('--follow-up-of', 'HIMMEL-50', '--residual-of', 'HIMMEL-50')).rejects.toThrow(/--residual-of/);
+    await expect(file('--follow-up-of', 'ACME-50', '--residual-of', 'ACME-50')).rejects.toThrow(/--residual-of/);
   });
 });
 
-// A Bug is placed at filing: backlog, or the active version for a Highest or
-// gated one; the chief can overrule with a reason that lands in the ledger.
 describe('create — Bug placement', () => {
   let dir: string;
   const saved: Record<string, string | undefined> = {};
@@ -1510,10 +1565,10 @@ describe('create — Bug placement', () => {
         ];
       }
       if (method === 'GET' && path.startsWith('/search/jql')) return { issues: [] };
-      if (method === 'GET' && path.startsWith('/issue/HIMMEL-5?')) {
-        return { fields: { project: { key: 'HIMMEL' }, status: { name: 'In Progress', statusCategory: { key: 'indeterminate' } }, fixVersions: [{ name: 'v1.1.3' }] } };
+      if (method === 'GET' && path.startsWith('/issue/ACME-5?')) {
+        return { fields: { project: { key: 'ACME' }, status: { name: 'In Progress', statusCategory: { key: 'indeterminate' } }, fixVersions: [{ name: 'v1.1.3' }] } };
       }
-      return { key: 'HIMMEL-77' };
+      return { key: 'ACME-77' };
     });
   const file = async (...args: string[]) => {
     const p = new Command();
@@ -1551,16 +1606,41 @@ describe('create — Bug placement', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it('files a Bug with no placement flag into the backlog by rule M: the label backlog, no version', async () => {
-    await file();
-    expect(created()!['fixVersions']).toBeUndefined();
-    expect(created()!['labels']).toEqual(['backlog']);
+  it('labels an unverified Bug needs-repro', async () => {
+    await file('--desc', PLAIN.replace('Repro: reproduced — a.sh exits 1', 'Repro: unverified — no rig'));
+    expect(created()!['labels']).toContain('needs-repro');
   });
 
-  it('files a --backlog Bug with the backlog label and no fixVersion', async () => {
+  it('labels nothing on a reproduced Bug', async () => {
+    await file();
+    expect(created()!['labels'] ?? []).not.toContain('needs-repro');
+  });
+
+  it('refuses a Bug with no Repro line before any write', async () => {
+    vi.spyOn(process, 'exit').mockImplementation((() => { throw new Error('exit'); }) as never);
+    await expect(file('--desc', PLAIN.replace('Repro: reproduced — a.sh exits 1', 'it looks broken'))).rejects.toThrow('exit');
+    expect(mockRequest.mock.calls.filter((c) => c[0] !== 'GET')).toEqual([]);
+    expect(console.error).toHaveBeenCalledWith(expect.stringMatching(/Repro: reproduced — .*Repro: unverified — /s));
+  });
+
+  it('--skeleton --type Bug shows the Repro line', async () => {
+    const p = new Command();
+    p.exitOverride();
+    registerCreate(p);
+    await p.parseAsync(['node', 'jira', 'create', '--type', 'Bug', '--skeleton']);
+    expect(console.log).toHaveBeenCalledWith(expect.stringContaining('Repro: reproduced — '));
+  });
+
+  it('files a Bug with no placement flag into the backlog by rule M: status Backlog, no version', async () => {
+    await file();
+    expect(created()!['fixVersions']).toBeUndefined();
+    expect(created()!['labels'] ?? []).not.toContain('backlog');
+  });
+
+  it('files a --backlog Bug with status Backlog and no fixVersion', async () => {
     await file('--backlog', '--proposed-version', 'backlog', '--why', 'filed by the test');
     expect(created()!['fixVersions']).toBeUndefined();
-    expect(created()!['labels']).toContain('backlog');
+    expect(created()!['labels'] ?? []).not.toContain('backlog');
   });
 
   it('puts a Highest Bug in the earliest unreleased version', async () => {
@@ -1596,7 +1676,7 @@ describe('create — Bug placement', () => {
     const p = new Command();
     p.exitOverride();
     registerCreate(p);
-    await p.parseAsync(['node', 'jira', 'create', '--type', 'Task', '--title', 'a follow-up with a real title', '--desc', PLAIN, '--follow-up-of', 'HIMMEL-5', ...HOME]);
+    await p.parseAsync(['node', 'jira', 'create', '--type', 'Task', '--title', 'a follow-up with a real title', '--desc', PLAIN, '--follow-up-of', 'ACME-5', ...HOME]);
     expect(created()!['fixVersions']).toBeUndefined();
   });
 
@@ -1605,7 +1685,7 @@ describe('create — Bug placement', () => {
     await file('--priority', 'Medium', '--fix-version', 'v1.1.3', '--chief-override', 'blocks the v1 gate');
     expect(created()!['fixVersions']).toEqual([{ name: 'v1.1.3' }]);
     const [row] = ledger();
-    expect(row).toMatchObject({ key: 'HIMMEL-77', version: 'v1.1.3', kind: 'override', reason: 'blocks the v1 gate' });
+    expect(row).toMatchObject({ key: 'ACME-77', version: 'v1.1.3', kind: 'override', reason: 'blocks the v1 gate' });
     expect(row.ts).toMatch(/^\d{4}-\d{2}-\d{2}T/);
     expect(typeof row.actor).toBe('string');
   });
@@ -1672,7 +1752,7 @@ describe('create — intake gate for a frozen version', () => {
       }
       if (method === 'GET' && path.startsWith('/search/jql')) return { issues: [] };
       if (method === 'GET' && path.startsWith('/issue/')) return { fields: { labels: [] } };
-      return { key: 'HIMMEL-77' };
+      return { key: 'ACME-77' };
     });
   const file = async (type: string, ...args: string[]) => {
     const p = new Command();
@@ -1720,21 +1800,21 @@ describe('create — intake gate for a frozen version', () => {
   it('a Task filed with --gate receipt and no --fix-version takes the earliest unreleased version', async () => {
     await file('Task', '--gate', 'receipt');
     expect(created()!['fixVersions']).toEqual([{ name: 'v1.1.3' }]);
-    expect(ledger()).toMatchObject([{ key: 'HIMMEL-77', version: 'v1.1.3', gate: 'receipt' }]);
+    expect(ledger()).toMatchObject([{ key: 'ACME-77', version: 'v1.1.3', gate: 'receipt' }]);
   });
 
   it('admits a Task with --gate must:98 and writes a ledger row', async () => {
     await file('Task', '--fix-version', 'v1.1.3', '--gate', 'must:98');
     expect(created()!['fixVersions']).toEqual([{ name: 'v1.1.3' }]);
     const [row] = ledger();
-    expect(row).toMatchObject({ key: 'HIMMEL-77', version: 'v1.1.3', gate: 'must:98' });
+    expect(row).toMatchObject({ key: 'ACME-77', version: 'v1.1.3', gate: 'must:98' });
     expect(row.kind).toBeUndefined();
     expect(row.ts).toMatch(/^\d{4}-\d{2}-\d{2}T/);
   });
 
   it.each(['critical', 'regression', 'receipt'])('admits a Task with --gate %s', async (gate) => {
     await file('Task', '--fix-version', 'v1.1.3', '--gate', gate);
-    expect(ledger()).toMatchObject([{ key: 'HIMMEL-77', version: 'v1.1.3', gate }]);
+    expect(ledger()).toMatchObject([{ key: 'ACME-77', version: 'v1.1.3', gate }]);
   });
 
   it.each(['must:', 'must:  ', 'urgent'])('refuses the malformed gate "%s"', async (gate) => {
@@ -1745,7 +1825,7 @@ describe('create — intake gate for a frozen version', () => {
   it('files a --backlog Bug on a frozen version with no gate and no row', async () => {
     await file('Bug', '--backlog', '--proposed-version', 'backlog', '--why', 'filed by the test');
     expect(created()!['fixVersions']).toBeUndefined();
-    expect(created()!['labels']).toContain('backlog');
+    expect(created()!['labels'] ?? []).not.toContain('backlog');
     expect(ledger()).toEqual([]);
   });
 
@@ -1768,10 +1848,10 @@ describe('create — intake gate for a frozen version', () => {
 
   it('sends an ungated escape residual to the backlog, and admits it into the frozen version only with a gate', async () => {
     await freezeBase();
-    const residual = ['--residual-of', 'HIMMEL-1', '--fu-class', 'escape', '--class', 'c'];
+    const residual = ['--residual-of', 'ACME-1', '--fu-class', 'escape', '--class', 'c'];
     await file('Task', ...residual);
     expect(created()!['fixVersions']).toBeUndefined();
-    expect(created()!['labels']).toContain('backlog');
+    expect(created()!['labels'] ?? []).not.toContain('backlog');
     expect(ledger()).toEqual([]);
     vi.clearAllMocks();
     play('Release train.\nfrozen: 2026-10-20');
@@ -1784,7 +1864,7 @@ describe('create — intake gate for a frozen version', () => {
     process.env['HIMMEL_CONSOLE'] = '1';
     await file('Bug', '--fix-version', 'v1.1.3', '--chief-override', 'blocks the v1 gate', '--not-chief-miss');
     expect(created()!['fixVersions']).toEqual([{ name: 'v1.1.3' }]);
-    expect(ledger()).toMatchObject([{ key: 'HIMMEL-77', version: 'v1.1.3', kind: 'override', reason: 'blocks the v1 gate' }]);
+    expect(ledger()).toMatchObject([{ key: 'ACME-77', version: 'v1.1.3', kind: 'override', reason: 'blocks the v1 gate' }]);
   });
 
   it('refuses the override on a frozen version without a reason or without the console marker', async () => {
@@ -1846,10 +1926,10 @@ describe('create — blocker version placement', () => {
         { id: '114', name: 'v1.1.4', released: false },
       ];
       if (method === 'GET' && path.startsWith('/issue/')) return { fields: {
-        project: { key: 'HIMMEL' }, fixVersions: targetVersions, status: { statusCategory: { key: 'new' } },
+        project: { key: 'ACME' }, fixVersions: targetVersions, status: { statusCategory: { key: 'new' } },
       } };
-      if (method === 'GET' && path.startsWith('/search/')) return { issues: full ? Array(15).fill({ key: 'HIMMEL-10' }) : [] };
-      if (method === 'POST' && path === '/issue') return { key: 'HIMMEL-6559' };
+      if (method === 'GET' && path.startsWith('/search/')) return { issues: full ? Array(15).fill({ key: 'ACME-10' }) : [] };
+      if (method === 'POST' && path === '/issue') return { key: 'ACME-6559' };
       return {};
     });
   });
@@ -1864,68 +1944,68 @@ describe('create — blocker version placement', () => {
   const created = () => (mockRequest.mock.calls.find(([m, p]) => m === 'POST' && p === '/issue')?.[2] as { fields: Record<string, unknown> } | undefined)?.fields;
   const writes = () => mockRequest.mock.calls.filter(([m]) => m !== 'GET');
 
-  it.each(['HIMMEL-6575', 'HIMMEL-6582', 'HIMMEL-1620'])('inherits the version when creating a blocker of %s', async (target) => {
+  it.each(['ACME-6575', 'ACME-6582', 'ACME-1620'])('inherits the version when creating a blocker of %s', async (target) => {
     await file('--blocks', target);
     expect(created()?.fixVersions).toEqual([{ name: 'v1.1.3' }]);
     expect(mockRequest).toHaveBeenCalledWith('POST', '/issueLink', {
-      type: { name: 'Blocks' }, inwardIssue: { key: 'HIMMEL-6559' }, outwardIssue: { key: target },
+      type: { name: 'Blocks' }, inwardIssue: { key: 'ACME-6559' }, outwardIssue: { key: target },
     });
   });
 
   const postWriter = () => mockRequest.mock.calls.find(([m, p]) => m === 'POST' && p === '/issue')?.[3];
 
   it('blocker inherit names create-blocker-inherit', async () => {
-    await file('--blocks', 'HIMMEL-6575');
+    await file('--blocks', 'ACME-6575');
     expect(created()?.fixVersions).toEqual([{ name: 'v1.1.3' }]);
     expect(postWriter()).toBe('create-blocker-inherit');
   });
 
   it('follow-up names create-followup', async () => {
-    await file('--follow-up-of', 'HIMMEL-1620', '--blocks', 'HIMMEL-6575');
+    await file('--follow-up-of', 'ACME-1620', '--blocks', 'ACME-6575');
     expect(created()?.fixVersions).toEqual([{ name: 'v1.1.3' }]);
     expect(postWriter()).toBe('create-followup');
   });
 
   it('an explicit --fix-version on a blocker is a hand write: no writer named', async () => {
-    await file('--blocks', 'HIMMEL-6575', '--fix-version', 'v1.1.3');
+    await file('--blocks', 'ACME-6575', '--fix-version', 'v1.1.3');
     expect(created()?.fixVersions).toEqual([{ name: 'v1.1.3' }]);
     expect(postWriter()).toBeUndefined();
   });
 
   it('a residual that inherits its blocker version names create-residual', async () => {
-    await file('--residual-of', 'HIMMEL-1620', '--fu-class', 'escape', '--blocks', 'HIMMEL-6575');
+    await file('--residual-of', 'ACME-1620', '--fu-class', 'escape', '--blocks', 'ACME-6575');
     expect(created()?.fixVersions).toEqual([{ name: 'v1.1.3' }]);
     expect(postWriter()).toBe('create-residual');
   });
 
   it('handles both 6559 dependents in one filing', async () => {
-    await file('--blocks', 'HIMMEL-6575', '--blocks', 'HIMMEL-6582');
+    await file('--blocks', 'ACME-6575', '--blocks', 'ACME-6582');
     expect(created()?.fixVersions).toEqual([{ name: 'v1.1.3' }]);
     expect(writes().filter(([, path]) => path === '/issueLink')).toHaveLength(2);
   });
 
   it('inherits on --split-from and records the source with a Relates link', async () => {
-    await file('--split-from', 'HIMMEL-1620');
+    await file('--split-from', 'ACME-1620');
     expect(created()?.fixVersions).toEqual([{ name: 'v1.1.3' }]);
     expect(mockRequest).toHaveBeenCalledWith('POST', '/issueLink', {
-      type: { name: 'Relates' }, inwardIssue: { key: 'HIMMEL-6559' }, outwardIssue: { key: 'HIMMEL-1620' },
+      type: { name: 'Relates' }, inwardIssue: { key: 'ACME-6559' }, outwardIssue: { key: 'ACME-1620' },
     });
   });
 
-  it('allows --backlog explicitly, labelling the Task without stamping a version', async () => {
-    await file('--blocks', 'HIMMEL-1620', '--backlog', '--proposed-version', 'backlog', '--why', 'filed by the test');
+  it('allows --backlog explicitly, placing the Task without stamping a version', async () => {
+    await file('--blocks', 'ACME-1620', '--backlog', '--proposed-version', 'backlog', '--why', 'filed by the test');
     expect(created()?.fixVersions).toBeUndefined();
-    expect(created()?.labels).toContain('backlog');
+    expect(created()?.labels ?? []).not.toContain('backlog');
   });
 
   it('refuses an explicit version that omits the current dependent version', async () => {
-    await expect(file('--blocks', 'HIMMEL-1620', '--fix-version', 'v1.1.4')).rejects.toThrow(/v1\.1\.3/);
+    await expect(file('--blocks', 'ACME-1620', '--fix-version', 'v1.1.4')).rejects.toThrow(/v1\.1\.3/);
     expect(writes()).toEqual([]);
   });
 
   it('does not bypass frozen-version admission through inheritance', async () => {
     frozen = true;
-    await expect(file('--blocks', 'HIMMEL-1620')).rejects.toThrow(/frozen/);
+    await expect(file('--blocks', 'ACME-1620')).rejects.toThrow(/frozen/);
     expect(writes()).toEqual([]);
   });
 
@@ -1935,7 +2015,7 @@ describe('create — blocker version placement', () => {
     const prior = process.env['HIMMEL_ADMISSIONS_LEDGER'];
     process.env['HIMMEL_ADMISSIONS_LEDGER'] = join(dir, 'admissions-ledger.jsonl');
     try {
-      await file('--blocks', 'HIMMEL-1620', '--gate', 'must:RULING-1');
+      await file('--blocks', 'ACME-1620', '--gate', 'must:RULING-1');
       expect(created()?.fixVersions).toEqual([{ name: 'v1.1.3' }]);
       expect(readFileSync(join(dir, 'admissions-ledger.jsonl'), 'utf8')).toContain('"gate":"must:RULING-1"');
     } finally {
@@ -1947,63 +2027,61 @@ describe('create — blocker version placement', () => {
 
   it('files a blocker of a frozen-version ticket with --backlog and no gate', async () => {
     frozen = true;
-    await file('--blocks', 'HIMMEL-1620', '--backlog', '--proposed-version', 'backlog', '--why', 'filed by the test');
+    await file('--blocks', 'ACME-1620', '--backlog', '--proposed-version', 'backlog', '--why', 'filed by the test');
     expect(created()?.fixVersions).toBeUndefined();
-    expect(created()?.labels).toContain('backlog');
+    expect(created()?.labels ?? []).not.toContain('backlog');
   });
 
   it('RED c: an inherited placement into a version holding 15 open residuals files as is, with no label, warning or comment', async () => {
     full = true;
-    await file('--blocks', 'HIMMEL-1620');
+    await file('--blocks', 'ACME-1620');
     expect(created()?.fixVersions).toEqual([{ name: 'v1.1.3' }]);
     expect(created()?.labels).not.toContain('over-cap');
     expect(console.error).not.toHaveBeenCalledWith(expect.stringMatching(/over-cap|residual cap/));
-    expect(writes().some(([, path]) => path === '/issue/HIMMEL-6559/comment')).toBe(false);
+    expect(writes().some(([, path]) => path === '/issue/ACME-6559/comment')).toBe(false);
   });
 
   it('does not copy a future version from a non-current target', async () => {
     targetVersions = [{ name: 'v1.1.4' }];
-    await file('--blocks', 'HIMMEL-1620', '--backlog', '--proposed-version', 'backlog', '--why', 'filed by the test');
+    await file('--blocks', 'ACME-1620', '--backlog', '--proposed-version', 'backlog', '--why', 'filed by the test');
     expect(created()?.fixVersions).toBeUndefined();
   });
 
   it('create --blocked-by records the existing blocker as inward, not the new issue', async () => {
-    await file('--blocked-by', 'HIMMEL-1158', '--fix-version', 'v1.1.3');
+    await file('--blocked-by', 'ACME-1158', '--fix-version', 'v1.1.3');
     expect(mockRequest).toHaveBeenCalledWith('POST', '/issueLink', {
-      type: { name: 'Blocks' }, inwardIssue: { key: 'HIMMEL-1158' }, outwardIssue: { key: 'HIMMEL-6559' },
+      type: { name: 'Blocks' }, inwardIssue: { key: 'ACME-1158' }, outwardIssue: { key: 'ACME-6559' },
     });
   });
 
   it('create --blocked-by refuses a versionless existing blocker before creating its dependent', async () => {
     targetVersions = [];
-    await expect(file('--blocked-by', 'HIMMEL-1158', '--fix-version', 'v1.1.3')).rejects.toThrow(/v1\.1\.3.*--backlog/);
+    await expect(file('--blocked-by', 'ACME-1158', '--fix-version', 'v1.1.3')).rejects.toThrow(/v1\.1\.3.*--backlog/);
     expect(writes()).toEqual([]);
   });
 
   it('create --blocked-by does not inherit from the blocker in the opposite direction', async () => {
-    await file('--blocked-by', 'HIMMEL-1158', '--backlog', '--proposed-version', 'backlog', '--why', 'filed by the test');
+    await file('--blocked-by', 'ACME-1158', '--backlog', '--proposed-version', 'backlog', '--why', 'filed by the test');
     expect(created()?.fixVersions).toBeUndefined();
   });
 
   it('refuses a versionless split when its source cannot be read', async () => {
     mockRequest.mockImplementation(async () => { throw new Error('Jira unavailable'); });
-    await expect(file('--split-from', 'HIMMEL-1620')).rejects.toThrow(/Jira unavailable/);
+    await expect(file('--split-from', 'ACME-1620')).rejects.toThrow(/Jira unavailable/);
     expect(writes()).toEqual([]);
   });
 
   it.each(['--blocks', '--split-from'])('reports the inherited residual destination for %s', async (relation) => {
-    await file('--residual-of', 'HIMMEL-3', '--fu-class', 'escape', '--class', 'routing', relation, 'HIMMEL-1620');
+    await file('--residual-of', 'ACME-3', '--fu-class', 'escape', '--class', 'routing', relation, 'ACME-1620');
     expect(created()?.fixVersions).toEqual([{ name: 'v1.1.3' }]);
     expect(console.error).toHaveBeenCalledWith('jira: residual routed to v1.1.3');
     expect(mockRequest).toHaveBeenCalledWith('POST', '/issueLink', {
       type: { name: relation === '--blocks' ? 'Blocks' : 'Relates' },
-      inwardIssue: { key: 'HIMMEL-6559' }, outwardIssue: { key: 'HIMMEL-1620' },
+      inwardIssue: { key: 'ACME-6559' }, outwardIssue: { key: 'ACME-1620' },
     });
   });
 });
 
-// A Task or Story is placed at filing like a Bug, and a backlog filing under a
-// declared release queues an INTAKE request for the release manager.
 describe('create — Task/Story placement and backlog INTAKE', () => {
   let root: string;
   let errs: string[];
@@ -2017,11 +2095,11 @@ describe('create — Task/Story placement and backlog INTAKE', () => {
         ];
       }
       if (method === 'GET' && path.startsWith('/search/jql')) return { issues: [] };
-      if (method === 'GET' && path.startsWith('/issue/HIMMEL-5?')) {
-        return { fields: { project: { key: 'HIMMEL' }, status: { name: 'In Progress', statusCategory: { key: 'indeterminate' } }, fixVersions: [{ name: 'v1.1.3' }] } };
+      if (method === 'GET' && path.startsWith('/issue/ACME-5?')) {
+        return { fields: { project: { key: 'ACME' }, status: { name: 'In Progress', statusCategory: { key: 'indeterminate' } }, fixVersions: [{ name: 'v1.1.3' }] } };
       }
       if (method === 'GET' && path.includes('/issue/')) return { fields: { labels: [], status: { name: 'To Do' }, fixVersions: [] } };
-      return { key: 'HIMMEL-77' };
+      return { key: 'ACME-77' };
     });
   const file = async (type: string, ...args: string[]) => {
     const p = new Command();
@@ -2057,24 +2135,23 @@ describe('create — Task/Story placement and backlog INTAKE', () => {
     rmSync(root, { recursive: true, force: true });
   });
 
-  it.each(['Task', 'Story'])('files a %s with no placement flag into the backlog by rule M: the label backlog only, with no release declared', async (type) => {
+  it.each(['Task', 'Story'])('files a %s with no placement flag into the backlog by rule M: status Backlog only, with no release declared', async (type) => {
     await file(type);
     expect(posted()).toBe(true);
-    expect(labelsPosted()).toEqual(['backlog']);
+    expect(labelsPosted() ?? []).not.toContain('backlog');
   });
 
   it.each([
     ['--backlog', '--proposed-version', 'backlog', '--why', 'filed by the test'],
     ['--fix-version', 'v1.1.3'],
     ['--gate', 'critical'],
-    ['--follow-up-of', 'HIMMEL-5'],
+    ['--follow-up-of', 'ACME-5'],
   ])('files a Task placed by %s', async (...args) => {
     await declare();
     await file('Task', ...args);
     expect(posted()).toBe(true);
   });
 
-  // no ticket is filed without a version, at least a proposed one.
   const labelsPosted = () => {
     const call = mockRequest.mock.calls.find((x) => x[0] === 'POST' && x[1] === '/issue');
     return (call?.[2] as { fields: { labels?: string[] } } | undefined)?.fields.labels ?? [];
@@ -2096,16 +2173,16 @@ describe('create — Task/Story placement and backlog INTAKE', () => {
     expect(posted()).toBe(false);
   });
 
-  it('files --backlog --proposed-version backlog --why with the backlog label only', async () => {
+  it('files --backlog --proposed-version backlog --why with status Backlog only', async () => {
     await declare();
     await file('Task', '--backlog', '--proposed-version', 'backlog', '--why', 'waits for the next planning pass');
-    expect(labelsPosted()).toEqual(['backlog']);
+    expect(labelsPosted() ?? []).not.toContain('backlog');
   });
 
-  it('--proposed-version on a ticket that is not an operator ask places nothing: the backlog label, no version, and a line saying so', async () => {
+  it('--proposed-version on a ticket that is not an operator ask places nothing: status Backlog, no version, and a line saying so', async () => {
     await declare();
     await file('Task', '--proposed-version', 'v1.1.3');
-    expect(labelsPosted()).toEqual(['backlog']);
+    expect(labelsPosted() ?? []).not.toContain('backlog');
     const call = mockRequest.mock.calls.find((x) => x[0] === 'POST' && x[1] === '/issue');
     expect((call?.[2] as { fields: Record<string, unknown> }).fields['fixVersions']).toBeUndefined();
     expect(errs.join('\n')).toMatch(/--proposed-version v1\.1\.3 places nothing/);
@@ -2113,7 +2190,7 @@ describe('create — Task/Story placement and backlog INTAKE', () => {
 
   it('queues the INTAKE toward the parent\'s version when the rules only propose it', async () => {
     await declare();
-    await file('Task', '--follow-up-of', 'HIMMEL-5');
+    await file('Task', '--follow-up-of', 'ACME-5');
     expect(labelsPosted()).toContain('proposed-v1.1.3');
     expect(errs.some((e) => /REQ Q-R1-0001/.test(e))).toBe(true);
   });
@@ -2132,7 +2209,7 @@ describe('create — Task/Story placement and backlog INTAKE', () => {
 
   it('refuses a proposal whose why is a placeholder before POSTing, since no INTAKE could be queued', async () => {
     await declare();
-    await expect(file('Task', '--follow-up-of', 'HIMMEL-5', '--why', 'x')).rejects.toThrow(/placeholder/);
+    await expect(file('Task', '--follow-up-of', 'ACME-5', '--why', 'x')).rejects.toThrow(/placeholder/);
     expect(posted()).toBe(false);
   });
 
@@ -2144,7 +2221,7 @@ describe('create — Task/Story placement and backlog INTAKE', () => {
     await p.parseAsync(['node', 'jira', 'release', 'operator', 'declare', 'R2', '--versions', 'v1.1.3', '--decision', '214', '--verbatim-file', join(root, 'verbatim.txt')]);
     vi.spyOn(process, 'exit').mockImplementation(((c?: number) => { throw new Error(`exit ${c}`); }) as never);
     await expect(file('Task')).rejects.toThrow(/exit 1/);
-    expect(errs.join('\n')).toMatch(/2 releases name HIMMEL/);
+    expect(errs.join('\n')).toMatch(/2 releases name ACME/);
     expect(posted()).toBe(false);
   });
 
@@ -2176,17 +2253,17 @@ describe('create — Task/Story placement and backlog INTAKE', () => {
 
   it('stores the parent\'s version as the proposal\'s INTAKE to_v', async () => {
     await declare();
-    await file('Task', '--follow-up-of', 'HIMMEL-5');
+    await file('Task', '--follow-up-of', 'ACME-5');
     expect(storedToV().map((r) => r.to_v)).toEqual(['v1.1.3']);
   });
 
   it.each(['--blocks', '--split-from'])('refuses --proposed-version with %s when the target carries the current version, instead of dropping the proposal', async (relation) => {
     const base = mockRequest.getMockImplementation()!;
     mockRequest.mockImplementation(async (method: string, path: string) =>
-      method === 'GET' && path === '/issue/HIMMEL-5?fields=project,fixVersions'
-        ? { fields: { project: { key: 'HIMMEL' }, fixVersions: [{ name: 'v1.1.3' }] } }
+      method === 'GET' && path === '/issue/ACME-5?fields=project,fixVersions'
+        ? { fields: { project: { key: 'ACME' }, fixVersions: [{ name: 'v1.1.3' }] } }
         : base(method, path));
-    await expect(file('Task', '--proposed-version', 'v1.1.3', relation, 'HIMMEL-5')).rejects.toThrow(/--proposed-version.*v1\.1\.3/);
+    await expect(file('Task', '--proposed-version', 'v1.1.3', relation, 'ACME-5')).rejects.toThrow(/--proposed-version.*v1\.1\.3/);
     expect(posted()).toBe(false);
   });
 
@@ -2205,13 +2282,12 @@ describe('create — Task/Story placement and backlog INTAKE', () => {
   it('refuses before POSTing when no release state root can be resolved', async () => {
     vi.stubEnv('HIMMEL_RELEASE_STATE_DIR', '');
     vi.stubEnv('USER_SLUG', '');
-    // no himmel.conf and no primary-checkout .env to supply USER_SLUG
     vi.stubEnv('HOME', join(root, 'home'));
     execFileSync('git', ['init', '-q', join(root, 'repo')]);
     vi.stubEnv('GIT_DIR', join(root, 'repo', '.git'));
     vi.spyOn(process, 'exit').mockImplementation(((c?: number) => { throw new Error(`exit ${c}`); }) as never);
     await expect(file('Task')).rejects.toThrow(/exit 1/);
-    expect(errs.join('\n')).toMatch(/release declaration for HIMMEL cannot be read/);
+    expect(errs.join('\n')).toMatch(/release declaration for ACME cannot be read/);
     expect(posted()).toBe(false);
   });
 
@@ -2220,7 +2296,7 @@ describe('create — Task/Story placement and backlog INTAKE', () => {
     const decisions = () => join(root, 'specs', 'decisions');
     const decisionFile = (name: string) => {
       mkdirSync(decisions(), { recursive: true });
-      writeFileSync(join(decisions(), name), 'Operator, verbatim:\n\n"Approved one more round"\n\nAnswering the ask on HIMMEL-1: stop and park.\n');
+      writeFileSync(join(decisions(), name), 'Operator, verbatim:\n\n"Approved one more round"\n\nAnswering the ask on ACME-1: stop and park.\n');
     };
     const operatorDecisions = () => readFileSync(join(root, 'state', 'R1', 'operator.jsonl'), 'utf8').trim().split('\n')
       .map((l) => JSON.parse(l) as Record<string, unknown>).filter((o) => o.kind === 'decision');
@@ -2231,7 +2307,7 @@ describe('create — Task/Story placement and backlog INTAKE', () => {
       await declare();
       await file('Task', ...gated);
       expect(posted()).toBe(true);
-      expect(filedRows()).toEqual([expect.objectContaining({ key: 'HIMMEL-77', version: 'v1.1.3', ground: 'rules:operator-ask:label' })]);
+      expect(filedRows()).toEqual([expect.objectContaining({ key: 'ACME-77', version: 'v1.1.3', ground: 'rules:operator-ask:label' })]);
       await file('Task', '--priority', 'High');
       expect(filedRows()).toHaveLength(2);
       expect(operatorDecisions()).toEqual([]);
@@ -2255,8 +2331,8 @@ describe('create — Task/Story placement and backlog INTAKE', () => {
       await file('Task', ...gated, '--decision', '9', '--words', WORDS);
       expect(posted()).toBe(true);
       const rows = operatorDecisions();
-      expect(rows).toEqual([expect.objectContaining({ keys: ['HIMMEL-77'], op: 'add', to_v: 'v1.1.3', verbatim: WORDS, words: 1 })]);
-      expect(filedRows()).toEqual([expect.objectContaining({ key: 'HIMMEL-77', version: 'v1.1.3', ruling: rows[0]!.id })]);
+      expect(rows).toEqual([expect.objectContaining({ keys: ['ACME-77'], op: 'add', to_v: 'v1.1.3', verbatim: WORDS, words: 1 })]);
+      expect(filedRows()).toEqual([expect.objectContaining({ key: 'ACME-77', version: 'v1.1.3', ruling: rows[0]!.id })]);
     });
 
     it('an operator ask filed to the backlog needs the operator\'s words, and with them records one operator record of op none (P4)', async () => {
@@ -2267,25 +2343,24 @@ describe('create — Task/Story placement and backlog INTAKE', () => {
       expect(posted()).toBe(false);
       await file(...backlog, '--decision', '9', '--words', WORDS);
       expect(posted()).toBe(true);
-      expect(operatorDecisions()).toEqual([expect.objectContaining({ keys: ['HIMMEL-77'], op: 'none', verbatim: WORDS })]);
+      expect(operatorDecisions()).toEqual([expect.objectContaining({ keys: ['ACME-77'], op: 'none', verbatim: WORDS })]);
     });
 
     it('the post-create call never reads the mirror', async () => {
       await declare();
-      const mirror = join(root, 'home', '.himmel', 'state', 'jira-mirror', 'HIMMEL');
+      const mirror = join(root, 'home', '.himmel', 'state', 'jira-mirror', 'ACME');
       mkdirSync(mirror, { recursive: true });
       writeFileSync(join(mirror, '.cursor.json'), JSON.stringify({ lastSync: '2026-11-10T00:00:00Z' }));
-      writeFileSync(join(mirror, 'HIMMEL-77.md'), '---\nkey: "HIMMEL-77"\nstatus: "To Do"\ntype: "Task"\npriority: "High"\nlabels: ["operator-directed"]\nfixVersions: []\n---\n');
+      writeFileSync(join(mirror, 'ACME-77.md'), '---\nkey: "ACME-77"\nstatus: "To Do"\ntype: "Task"\npriority: "High"\nlabels: ["operator-directed"]\nfixVersions: []\n---\n');
       vi.stubEnv('HOME', join(root, 'home'));
-      vi.stubEnv('JIRA_PROJECT_KEY', 'HIMMEL');
-      await file('Task', '--follow-up-of', 'HIMMEL-5');
+      vi.stubEnv('JIRA_PROJECT_KEY', 'ACME');
+      await file('Task', '--follow-up-of', 'ACME-5');
       expect(mockRequest.mock.calls.some((x) => String(x[1]).includes('fields=labels,priority,status'))).toBe(false);
       expect(storedToV()).toEqual([expect.objectContaining({ to_v: 'v1.1.3' })]);
     });
   });
 });
 
-// A core ticket is marked core when it is filed: the Agent detail's paths go to coreMatch.
 describe('create — core label from the Agent detail', () => {
   let out: string[];
   const body = (detail: string) => PLAIN.replace(/## Agent detail\n[^\n]*$/, `## Agent detail\n${detail}`);
@@ -2293,13 +2368,13 @@ describe('create — core label from the Agent detail', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     out = [];
-    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'log').mockImplementation((s: unknown) => { out.push(String(s)); });
     vi.spyOn(console, 'error').mockImplementation((s: unknown) => { out.push(String(s)); });
     mockRequest.mockImplementation(async (method: string, path: string) => {
       if (method === 'GET' && path.endsWith('/versions')) return [{ name: 'v1.1.3', released: false }];
       if (method === 'GET' && path.startsWith('/search/jql')) return { issues: [] };
       if (method === 'GET' && path.includes('/issue/')) return { fields: { labels: [], status: { name: 'To Do' }, fixVersions: [] } };
-      return { key: 'HIMMEL-77' };
+      return { key: 'ACME-77' };
     });
   });
   afterEach(() => {
@@ -2329,6 +2404,43 @@ describe('create — core label from the Agent detail', () => {
     expect(out).toContain('core-review: scripts/jira/src/release/engine.ts');
   });
 
+  it('--size M..L adds spec-required', async () => {
+    await file('Edits docs/a.md.', '--size', 'M..L');
+    expect(labels()).toContain('spec-required');
+    expect(out).toContain('spec-required: --size M..L');
+    expect(out.some((l) => l.includes('MINERVA-SUGGEST'))).toBe(false);
+  });
+
+  it('--size S..M prints MINERVA-SUGGEST and adds no label', async () => {
+    const logs: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((s: unknown) => { logs.push(String(s)); });
+    await file('Edits docs/a.md.', '--size', 'S..M');
+    expect(labels()).not.toContain('spec-required');
+    const at = logs.findIndex((l) => l.startsWith('Created '));
+    expect(logs[at + 1]).toMatch(/^MINERVA-SUGGEST /);
+  });
+
+  it('--size XS..S and no --size change nothing', async () => {
+    await file('Edits docs/a.md.', '--size', 'XS..S');
+    expect(labels()).not.toContain('spec-required');
+    mockRequest.mockClear();
+    await file('Edits docs/a.md.');
+    expect(labels()).not.toContain('spec-required');
+    expect(out.some((l) => l.includes('MINERVA-SUGGEST') || l.startsWith('spec-required'))).toBe(false);
+  });
+
+  it('--size L..M and --size XXL are refused', async () => {
+    const exit = vi.spyOn(process, 'exit').mockImplementation((() => { throw new Error('exit'); }) as never);
+    for (const bad of ['L..M', 'XXL']) {
+      mockRequest.mockClear();
+      out.length = 0;
+      await expect(file('Edits docs/a.md.', '--size', bad)).rejects.toThrow();
+      expect(out.some((l) => l.includes('nothing was filed: --size is XS, S, M, L or XL'))).toBe(true);
+      expect(mockRequest.mock.calls.some((x) => x[0] === 'POST' && x[1] === '/issue')).toBe(false);
+    }
+    exit.mockRestore();
+  });
+
   it('reads an Agent detail past a fenced heading, and prints the verdict on stderr', async () => {
     const detail = '```\n## Example\n```\nEdits scripts/jira/src/release/engine.ts.';
     expect(pathsIn(agentDetailOf(body(detail)))).toEqual(['scripts/jira/src/release/engine.ts']);
@@ -2352,8 +2464,6 @@ describe('create — core label from the Agent detail', () => {
   });
 });
 
-// The post door: a test on the station never files, comments on or re-ranks a real ticket. The
-// station is forced with the guard's add-only seam so CI (a VM) sees the same refusal.
 describe.skipIf(process.platform !== 'linux')('create — post door (a test on the station)', () => {
   const failure = async (): Promise<string> => {
     const p = new Command();
@@ -2374,7 +2484,7 @@ describe.skipIf(process.platform !== 'linux')('create — post door (a test on t
     vi.clearAllMocks();
     vi.spyOn(console, 'log').mockImplementation(() => {});
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    mockRequest.mockResolvedValue({ key: 'HIMMEL-1' });
+    mockRequest.mockResolvedValue({ key: 'ACME-1' });
     vi.stubEnv('HIMMEL_REAL_STATE_ASSUME_STATION', '1');
   });
 
@@ -2427,7 +2537,7 @@ describe('create — a test project is not work (I13)', () => {
     vi.spyOn(console, 'error').mockImplementation((s: unknown) => { errs.push(String(s)); });
     root = mkdtempSync(join(tmpdir(), 'create-testproject-'));
     mkdirSync(join(root, 'conf'));
-    writeFileSync(join(root, 'conf', 'himmel.conf'), 'JIRA_PROJECTS=HIMMEL,LUNA\nJIRA_TEST_PROJECT=HTEST\n');
+    writeFileSync(join(root, 'conf', 'himmel.conf'), 'JIRA_PROJECTS=ACME,GAMMA\nJIRA_TEST_PROJECT=HTEST\n');
     ledger = join(root, 'admissions-ledger.jsonl');
     vi.stubEnv('HIMMEL_CONFIG_DIR', join(root, 'conf'));
     vi.stubEnv('HIMMEL_JIRA_LIVE_TEST', '');
@@ -2467,24 +2577,28 @@ describe('create — a test project is not work (I13)', () => {
 
   const postedLabels = () => (posts()[0]![2] as { fields: { labels?: string[] } }).fields.labels;
 
-  it('control: the same Task in HIMMEL is placed by the rules (the backlog label), where the test project gets none', async () => {
+  it('control: the same Task in ACME is placed by the rules (status Backlog), where the test project gets none', async () => {
+    const { placeBacklog } = await import('../backlog.js');
+    vi.mocked(placeBacklog).mockClear();
     await file('HTEST', '--desc', PLAIN);
+    expect(placeBacklog).not.toHaveBeenCalled();
     expect(postedLabels()).toBeUndefined();
     mockRequest.mockClear();
-    await file('HIMMEL', '--desc', PLAIN, ...HOME);
-    expect(postedLabels()).toEqual(['backlog']);
+    await file('ACME', '--desc', PLAIN, ...HOME);
+    expect(placeBacklog).toHaveBeenCalledWith(expect.any(String), 'filing');
+    expect(postedLabels() ?? []).not.toContain('backlog');
   });
 
   it('fail-closed: with no JIRA_TEST_PROJECT an HTEST Task is a work ticket the rules place', async () => {
-    writeFileSync(join(root, 'conf', 'himmel.conf'), 'JIRA_PROJECTS=HIMMEL,LUNA\n');
+    writeFileSync(join(root, 'conf', 'himmel.conf'), 'JIRA_PROJECTS=ACME,GAMMA\n');
     await file('HTEST', '--desc', PLAIN, ...HOME);
-    expect(postedLabels()).toEqual(['backlog']);
+    expect(postedLabels() ?? []).not.toContain('backlog');
   });
 
-  it('fail-closed: a work project named as JIRA_TEST_PROJECT does not exempt a HIMMEL Task from the rules', async () => {
-    writeFileSync(join(root, 'conf', 'himmel.conf'), 'JIRA_PROJECTS=HIMMEL,LUNA\nJIRA_TEST_PROJECT=HIMMEL\n');
-    await file('HIMMEL', '--desc', PLAIN, ...HOME);
-    expect(postedLabels()).toEqual(['backlog']);
+  it('fail-closed: a work project named as JIRA_TEST_PROJECT does not exempt a ACME Task from the rules', async () => {
+    writeFileSync(join(root, 'conf', 'himmel.conf'), 'JIRA_PROJECTS=ACME,GAMMA\nJIRA_TEST_PROJECT=ACME\n');
+    await file('ACME', '--desc', PLAIN, ...HOME);
+    expect(postedLabels() ?? []).not.toContain('backlog');
   });
 
   it('control: a test-project create with no body is still refused for the body shape', async () => {
@@ -2492,8 +2606,8 @@ describe('create — a test project is not work (I13)', () => {
     expect(posts().length).toBe(0);
   });
 
-  it('control: a HIMMEL Task naming a version without being an operator ask places nothing, so it queues no INTAKE', async () => {
-    await file('HIMMEL', '--desc', PLAIN, '--proposed-version', 'v1.1.3', ...HOME);
+  it('control: a ACME Task naming a version without being an operator ask places nothing, so it queues no INTAKE', async () => {
+    await file('ACME', '--desc', PLAIN, '--proposed-version', 'v1.1.3', ...HOME);
     expect(errs.some((e) => /INTAKE queued/.test(e))).toBe(false);
     expect(errs.some((e) => /--proposed-version v1\.1\.3 places nothing/.test(e))).toBe(true);
   });
@@ -2545,7 +2659,7 @@ describe('create --operator-update: the bridge names the operator\'s update (T4,
       if (method === 'GET' && path.endsWith('/versions')) return [{ name: 'v1.1.3', released: false }];
       if (method === 'GET' && path.startsWith('/search/jql')) return { issues: [] };
       if (method === 'GET' && path.includes('/issue/')) return { fields: { labels: [], status: { name: 'To Do' }, fixVersions: [] } };
-      return { key: 'HIMMEL-77' };
+      return { key: 'ACME-77' };
     });
   });
   afterEach(() => {
@@ -2559,10 +2673,10 @@ describe('create --operator-update: the bridge names the operator\'s update (T4,
     await file('--type', 'Task');
     const rows = readFileSync(join(baseRoot, 'adm.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as Record<string, unknown>);
     expect(rows).toEqual([expect.objectContaining({
-      kind: 'filed', key: 'HIMMEL-77', version: 'v1.1.3', ground: 'rules:operator-ask:pointer',
+      kind: 'filed', key: 'ACME-77', version: 'v1.1.3', ground: 'rules:operator-ask:pointer',
       evidence: { operator_update: 900000001, filed_by: 'bridge', bridge_chat: 111 },
     })]);
-    expect(requests()).toEqual([]);
+    expect(requests().filter(notArrival)).toEqual([]);
   });
 
   it('R17: a pointer on a hand placement (--gate receipt) is refused before the POST, since no filed row would carry it', async () => {
@@ -2642,11 +2756,11 @@ describe('create --residual-of is placed by the door', () => {
   let errs: string[];
   const play = () =>
     mockRequest.mockImplementation(async (method: string, path: string) => {
-      if (method === 'GET' && path.startsWith('/issue/HIMMEL-50')) return { fields: { labels: [], fixVersions: [{ name: 'v1.1.3' }], status: { statusCategory: { key: 'indeterminate' } } } };
-      if (method === 'GET' && path.startsWith('/issue/HIMMEL-51')) return { fields: { labels: [], fixVersions: [], status: { statusCategory: { key: 'indeterminate' } } } };
-      if (method === 'GET' && path.startsWith('/issue/SALUS-50')) return { fields: { labels: [], fixVersions: [{ name: 's1' }], status: { statusCategory: { key: 'indeterminate' } } } };
+      if (method === 'GET' && path.startsWith('/issue/ACME-50')) return { fields: { labels: [], fixVersions: [{ name: 'v1.1.3' }], status: { statusCategory: { key: 'indeterminate' } } } };
+      if (method === 'GET' && path.startsWith('/issue/ACME-51')) return { fields: { labels: [], fixVersions: [], status: { statusCategory: { key: 'indeterminate' } } } };
+      if (method === 'GET' && path.startsWith('/issue/BETA-50')) return { fields: { labels: [], fixVersions: [{ name: 's1' }], status: { statusCategory: { key: 'indeterminate' } } } };
       if (method === 'GET' && path.endsWith('/versions')) {
-        return path.includes('SALUS') ? [{ name: 's1', released: false }, { name: 's2', released: false }] : [{ name: 'v1.1.3', released: false }, { name: 'v1.1.4', released: false }];
+        return path.includes('BETA') ? [{ name: 's1', released: false }, { name: 's2', released: false }] : [{ name: 'v1.1.3', released: false }, { name: 'v1.1.4', released: false }];
       }
       if (method === 'GET' && path.startsWith('/search/jql')) return { issues: [] };
       return { key: proj.key + '-77' };
@@ -2681,28 +2795,28 @@ describe('create --residual-of is placed by the door', () => {
   });
 
   it('a Medium residual of a parent in v1.1.3 goes to the backlog by rule M, with no INTAKE', async () => {
-    await file('HIMMEL-50');
+    await file('ACME-50');
     expect(lands()).toBeUndefined();
-    expect(created()!['labels']).toContain('backlog');
+    expect(created()!['labels'] ?? []).not.toContain('backlog');
     expect(queued()).toEqual([]);
   });
 
   it('a High residual of a parent in v1.1.3 is filed into current by rule H, with a filed row and no INTAKE', async () => {
-    await file('HIMMEL-50', '--priority', 'High');
+    await file('ACME-50', '--priority', 'High');
     expect(lands()).toEqual(['v1.1.3']);
-    expect(queued()).toEqual([]);
+    expect(queued().filter(notArrival)).toEqual([]);
     expect(readFileSync(join(baseRoot, 'adm.jsonl'), 'utf8')).toMatch(/"kind":"filed".*"ground":"rules:serious:High"/);
   });
 
   it('--gate critical on a residual is only a proposal: no version, and one INTAKE naming the parent and the rule', async () => {
-    await file('HIMMEL-50', '--gate', 'critical');
+    await file('ACME-50', '--gate', 'critical');
     expect(lands()).toBeUndefined();
-    expect(queued()).toEqual([expect.objectContaining({ key: 'HIMMEL-77', to_v: 'v1.1.3', evidence: { residual_of: 'HIMMEL-50', rule: 'rules:residual-label:gate-critical' } })]);
+    expect(queued()).toEqual([expect.objectContaining({ key: 'ACME-77', to_v: 'v1.1.3', evidence: { residual_of: 'ACME-50', rule: 'rules:residual-label:gate-critical' } })]);
   });
 
-  it('a SALUS residual of a SALUS parent keeps its class routing and queues nothing', async () => {
-    proj.key = 'SALUS';
-    await file('SALUS-50');
+  it('a BETA residual of a BETA parent keeps its class routing and queues nothing', async () => {
+    proj.key = 'BETA';
+    await file('BETA-50');
     expect(lands()).toEqual(['s1']);
     expect(queued()).toEqual([]);
   });
@@ -2710,14 +2824,14 @@ describe('create --residual-of is placed by the door', () => {
   it('with no resolvable release root the residual keeps its class routing, says so once on stderr and files', async () => {
     vi.stubEnv('HIMMEL_RELEASE_STATE_DIR', '');
     vi.stubEnv('USER_SLUG', '');
-    await file('HIMMEL-50');
+    await file('ACME-50');
     expect(lands()).toEqual(['v1.1.3']);
     expect(errs.filter((e) => /cannot be read/.test(e))).toHaveLength(1);
   });
 
   it('with an unparsed declaration the residual keeps its class routing, says so once on stderr and files', async () => {
     writeFileSync(join(baseRoot, 'state', 'R1', 'release.json'), '{not json');
-    await file('HIMMEL-50');
+    await file('ACME-50');
     expect(lands()).toEqual(['v1.1.3']);
     expect(errs.filter((e) => /cannot be read/.test(e))).toHaveLength(1);
   });
@@ -2725,13 +2839,13 @@ describe('create --residual-of is placed by the door', () => {
   it('with no resolvable release root a residual the class route leaves with no version is refused before the POST', async () => {
     vi.stubEnv('HIMMEL_RELEASE_STATE_DIR', '');
     vi.stubEnv('USER_SLUG', '');
-    await expect(file('HIMMEL-51', '--fu-class', 'hardening', '--fu-why', 'no-check', '--fu-override', 'decision-762')).rejects.toThrow();
+    await expect(file('ACME-51', '--fu-class', 'hardening', '--fu-why', 'no-check', '--fu-override', 'decision-762')).rejects.toThrow();
     expect(created()).toBeUndefined();
   });
 
   it('a corrupt release.json with a residual left with no version is refused before the POST', async () => {
     writeFileSync(join(baseRoot, 'state', 'R1', 'release.json'), '{not json');
-    await expect(file('HIMMEL-51', '--fu-class', 'hardening', '--fu-why', 'no-check', '--fu-override', 'decision-762')).rejects.toThrow();
+    await expect(file('ACME-51', '--fu-class', 'hardening', '--fu-why', 'no-check', '--fu-override', 'decision-762')).rejects.toThrow();
     expect(created()).toBeUndefined();
   });
 
@@ -2741,15 +2855,15 @@ describe('create --residual-of is placed by the door', () => {
     registerRelease(p);
     await p.parseAsync(['node', 'jira', 'release', 'operator', 'declare', 'R2', '--versions', 'v1.1.3', '--decision', '214', '--verbatim-file', join(baseRoot, 'verbatim.txt')]);
     vi.spyOn(process, 'exit').mockImplementation(((c?: number) => { throw new Error(`exit ${c}`); }) as never);
-    await expect(file('HIMMEL-50')).rejects.toThrow(/exit 1/);
-    expect(errs.join('\n')).toMatch(/2 releases name HIMMEL/);
+    await expect(file('ACME-50')).rejects.toThrow(/exit 1/);
+    expect(errs.join('\n')).toMatch(/2 releases name ACME/);
     expect(created()).toBeUndefined();
   });
 });
 
 describe('create — duplicate gate', () => {
   type Open = { key: string; summary: string };
-  type Opts = { siblings?: Open[]; titleHits?: Open[]; searchFails?: boolean };
+  type Opts = { siblings?: Open[]; titleHits?: Open[]; searchFails?: { only: string; message: string } };
   const TITLE = 'Ship loop: refuse a duplicate ticket at filing';
   const NEAR = 'Ship loop: refuse a duplicate ticket when filing';
   let searches: string[];
@@ -2758,17 +2872,17 @@ describe('create — duplicate gate', () => {
     searches = [];
     mockRequest.mockImplementation(async (method: string, path: string) => {
       if (method === 'GET' && path.endsWith('/versions')) return [{ name: 'v1.1.3', released: false }];
-      if (method === 'GET' && path.startsWith('/issue/HIMMEL-50')) {
-        return { fields: { labels: [], fixVersions: [], project: { key: 'HIMMEL' }, status: { name: 'In Progress', statusCategory: { key: 'indeterminate' } } } };
+      if (method === 'GET' && path.startsWith('/issue/ACME-50')) {
+        return { fields: { labels: [], fixVersions: [], project: { key: 'ACME' }, status: { name: 'In Progress', statusCategory: { key: 'indeterminate' } } } };
       }
       if (method === 'GET' && path.startsWith('/search/jql')) {
         const jql = decodeURIComponent(path);
         searches.push(jql);
-        if (o.searchFails) throw new Error('search boom');
+        if (o.searchFails && jql.includes(o.searchFails.only)) throw new Error(o.searchFails.message);
         const rows = jql.includes('linkedIssues') ? o.siblings : jql.includes('summary ~') ? o.titleHits : undefined;
         return { issues: (rows ?? []).map((r) => ({ key: r.key, fields: { summary: r.summary } })) };
       }
-      return { key: 'HIMMEL-77' };
+      return { key: 'ACME-77' };
     });
   };
   const file = async (...args: string[]) => {
@@ -2779,9 +2893,9 @@ describe('create — duplicate gate', () => {
   };
   const created = () => mockRequest.mock.calls.some((x) => x[0] === 'POST' && x[1] === '/issue');
   const stderr = () => errs.join('\n');
-  const FU = ['--follow-up-of', 'HIMMEL-50'];
+  const FU = ['--follow-up-of', 'ACME-50'];
   const BACKLOG = ['--labels', 'standalone', '--backlog', '--proposed-version', 'backlog', '--why', 'waits for the next release to take it'];
-  const SIBLING: Open = { key: 'HIMMEL-60', summary: 'Something else that a worker filed earlier' };
+  const SIBLING: Open = { key: 'ACME-60', summary: 'Something else that a worker filed earlier' };
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -2794,9 +2908,9 @@ describe('create — duplicate gate', () => {
   it('a follow-up of a parent that already has an open follow-up is refused, naming the open one and the way out', async () => {
     play({ siblings: [SIBLING] });
     await expect(file(...FU)).rejects.toThrow('exit');
-    expect(stderr()).toMatch(/HIMMEL-60.*extend HIMMEL-60 with jira comment, or pass --new-reason <why>/s);
+    expect(stderr()).toMatch(/ACME-60.*extend ACME-60 with jira comment, or pass --new-reason <why>/s);
     expect(created()).toBe(false);
-    expect(searches.some((j) => /linkedIssues\("?HIMMEL-50"?\)/.test(j) && /statusCategory != Done/.test(j))).toBe(true);
+    expect(searches.some((j) => /linkedIssues\("?ACME-50"?\)/.test(j) && /statusCategory != Done/.test(j))).toBe(true);
   });
 
   it('control: a follow-up of a parent with no open follow-up files', async () => {
@@ -2841,34 +2955,34 @@ describe('create — duplicate gate', () => {
   });
 
   it('a linked ticket older than the parent is its ancestor, not a sibling: it does not refuse', async () => {
-    play({ siblings: [{ key: 'HIMMEL-40', summary: 'The ancestor' }] });
+    play({ siblings: [{ key: 'ACME-40', summary: 'The ancestor' }] });
     await file(...FU);
     expect(created()).toBe(true);
   });
 
   it('a residual with a class but no area falls back to the parent-keyed match', async () => {
     play({ siblings: [SIBLING] });
-    await expect(file('--residual-of', 'HIMMEL-50', '--fu-class', 'escape', '--class', 'shell-quoting')).rejects.toThrow('exit');
-    expect(stderr()).toMatch(/extend HIMMEL-60 with jira comment/);
+    await expect(file('--residual-of', 'ACME-50', '--fu-class', 'escape', '--class', 'shell-quoting')).rejects.toThrow('exit');
+    expect(stderr()).toMatch(/extend ACME-60 with jira comment/);
     expect(created()).toBe(false);
   });
 
   it('control: a residual with a class and an area keeps its own class-area match and is not read against the parent', async () => {
     play({ siblings: [SIBLING] });
-    await file('--residual-of', 'HIMMEL-50', '--fu-class', 'escape', '--class', 'shell-quoting', '--area', 'cr scripts');
+    await file('--residual-of', 'ACME-50', '--fu-class', 'escape', '--class', 'shell-quoting', '--area', 'cr scripts');
     expect(created()).toBe(true);
     expect(searches.some((j) => j.includes('linkedIssues'))).toBe(false);
   });
 
   it('a close open title is refused, with no parent named', async () => {
-    play({ titleHits: [{ key: 'HIMMEL-61', summary: NEAR }] });
+    play({ titleHits: [{ key: 'ACME-61', summary: NEAR }] });
     await expect(file(...BACKLOG)).rejects.toThrow('exit');
-    expect(stderr()).toMatch(/HIMMEL-61.*extend HIMMEL-61 with jira comment, or pass --new-reason <why>/s);
+    expect(stderr()).toMatch(/ACME-61.*extend ACME-61 with jira comment, or pass --new-reason <why>/s);
     expect(created()).toBe(false);
   });
 
   it('control: an unrelated open title files', async () => {
-    play({ titleHits: [{ key: 'HIMMEL-61', summary: 'Doctor: the ssh probe times out on a cold start' }] });
+    play({ titleHits: [{ key: 'ACME-61', summary: 'Doctor: the ssh probe times out on a cold start' }] });
     await file(...BACKLOG);
     expect(created()).toBe(true);
   });
@@ -2881,20 +2995,34 @@ describe('create — duplicate gate', () => {
       if (method === 'GET' && path.startsWith('/search/jql') && jql.includes('linkedIssues')) {
         const second = path.includes('nextPageToken=');
         return second
-          ? { issues: [{ key: 'HIMMEL-60', fields: { summary: SIBLING.summary } }] }
-          : { issues: [{ key: 'HIMMEL-30', fields: { summary: 'The ancestor' } }], nextPageToken: 'page-2' };
+          ? { issues: [{ key: 'ACME-60', fields: { summary: SIBLING.summary } }] }
+          : { issues: [{ key: 'ACME-30', fields: { summary: 'The ancestor' } }], nextPageToken: 'page-2' };
       }
       return base(method, path, body);
     });
     await expect(file(...FU)).rejects.toThrow('exit');
-    expect(stderr()).toMatch(/extend HIMMEL-60 with jira comment/);
+    expect(stderr()).toMatch(/extend ACME-60 with jira comment/);
   });
 
-  it('a search that fails files the ticket and says the check did not run', async () => {
-    play({ searchFails: true });
+  it.each([
+    ['open follow-up', 'linkedIssues', 'HTTP 400: bad JQL'],
+    ['open follow-up', 'linkedIssues', 'HTTP 500: server error'],
+    ['open follow-up', 'linkedIssues', 'fetch failed'],
+    ['close title', 'summary ~', 'HTTP 400: bad JQL'],
+    ['close title', 'summary ~', 'HTTP 500: server error'],
+    ['close title', 'summary ~', 'fetch failed'],
+  ])('a failed %s search (on %s: %s) refuses the create', async (_name, only, message) => {
+    play({ searchFails: { only, message } });
+    await expect(file(...FU)).rejects.toThrow('exit');
+    expect(stderr()).toContain(`jira create refused, nothing was filed: the duplicate search failed (${message})`);
+    expect(created()).toBe(false);
+  });
+
+  it('every duplicate search quotes the project key', async () => {
+    play();
     await file(...FU);
-    expect(created()).toBe(true);
-    expect(stderr()).toMatch(/duplicate search failed.*search boom.*filed unchecked/s);
+    expect(searches.length).toBeGreaterThanOrEqual(2);
+    expect(searches.every((j) => j.includes('project = "ACME"'))).toBe(true);
   });
 });
 
@@ -2919,7 +3047,7 @@ describe('create — a Bug filed from a chief session carries chief-miss or says
     mockRequest.mockImplementation(async (method: string, path: string) => {
       if (method === 'GET' && path.endsWith('/versions')) return [{ name: 'v1.1.3', released: false }];
       if (method === 'GET' && path.startsWith('/search/jql')) return { issues: [] };
-      return { key: 'HIMMEL-77' };
+      return { key: 'ACME-77' };
     });
   });
   afterEach(() => {
@@ -2967,14 +3095,14 @@ describe('create — topic search over open tickets', () => {
   const NEW_WHAT =
     'The chief helpers (chief-kit scripts and chief-sections docs) and the release-manager skill place work by the four simple placement rules only: operator ask or emergency goes to the current version; High and Highest go to the current version; below High goes to the backlog. No helper waits on, queues or requires a release-manager row.';
   const HELD_11001: Held = {
-    key: 'HIMMEL-11001',
+    key: 'ACME-11001',
     summary: 'Planning & tracking: filing places a ticket by the four rules, no release-manager round trip',
     what: 'Filing places a ticket by the four placement rules directly (operator ask or emergency: current version; High and Highest: current; below High: backlog), writing fixVersion at create time; no INTAKE request, no release-manager run, and the launch lint accepts the result. The release-manager internals left behind are retired.',
     status: 'To Do',
     labels: ['core', 'operator-directed', 'standalone'],
   };
   const UNRELATED: Held = {
-    key: 'HIMMEL-9000',
+    key: 'ACME-9000',
     summary: 'Doctor: the ssh probe times out on a cold start',
     what: 'The doctor C53 check runs ssh -G against every host and times out when the connection cache is cold, so the report shows a false failure.',
     status: 'In Progress',
@@ -2992,14 +3120,13 @@ describe('create — topic search over open tickets', () => {
       { type: 'paragraph', content: [{ type: 'text', text: 'because' }] },
     ],
   });
-  const play = (o: { searchFails?: boolean } = {}) => {
+  const play = () => {
     searches = [];
     mockRequest.mockImplementation(async (method: string, path: string) => {
       if (method === 'GET' && path.endsWith('/versions')) return [{ name: 'v1.1.3', released: false }];
       if (method === 'GET' && path.startsWith('/search/jql')) {
         const jql = decodeURIComponent(path);
         searches.push(jql);
-        if (o.searchFails) throw new Error('search boom');
         const rows = jql.includes('text ~') ? held : [];
         return {
           issues: rows.map((r) => ({
@@ -3008,7 +3135,7 @@ describe('create — topic search over open tickets', () => {
           })),
         };
       }
-      return { key: 'HIMMEL-77' };
+      return { key: 'ACME-77' };
     });
   };
   const fileTopic = async (title: string, what: string, ...args: string[]) => {
@@ -3034,21 +3161,21 @@ describe('create — topic search over open tickets', () => {
     held = [UNRELATED, HELD_11001];
     play();
     await expect(fileTopic(NEW_TITLE, NEW_WHAT)).rejects.toThrow('exit');
-    expect(stderr()).toMatch(/HIMMEL-11001.*To Do.*extend HIMMEL-11001 with jira comment, or pass --new-reason <why>/s);
-    expect(stderr()).not.toMatch(/HIMMEL-9000/);
+    expect(stderr()).toMatch(/ACME-11001.*To Do.*extend ACME-11001 with jira comment, or pass --new-reason <why>/s);
+    expect(stderr()).not.toMatch(/ACME-9000/);
     expect(created()).toBe(false);
-    expect(searches.some((j) => /text ~/.test(j) && /statusCategory != Done/.test(j) && /project = HIMMEL/.test(j))).toBe(true);
+    expect(searches.some((j) => /text ~/.test(j) && /statusCategory != Done/.test(j) && /project = "ACME"/.test(j))).toBe(true);
   });
 
   it('the closest candidates are printed best first, with key, title and status', async () => {
-    const SECOND: Held = { ...HELD_11001, key: 'HIMMEL-11002', summary: 'Planning & tracking: the release-manager skill documents its placement rules', what: 'The release-manager skill documents the placement rules in one section, with an example for the current version and one for the backlog, and a link to the chief docs.', status: 'In Progress' };
+    const SECOND: Held = { ...HELD_11001, key: 'ACME-11002', summary: 'Planning & tracking: the release-manager skill documents its placement rules', what: 'The release-manager skill documents the placement rules in one section, with an example for the current version and one for the backlog, and a link to the chief docs.', status: 'In Progress' };
     held = [SECOND, HELD_11001];
     play();
     await expect(fileTopic(NEW_TITLE, NEW_WHAT)).rejects.toThrow('exit');
     const out = stderr();
-    expect(out).toMatch(/HIMMEL-11001 \("Planning & tracking: filing places[^)]*", To Do\)/);
-    expect(out).toMatch(/HIMMEL-11002 \("Planning & tracking: the release-manager skill[^)]*", In Progress\)/);
-    expect(out.indexOf('HIMMEL-11001')).toBeLessThan(out.indexOf('HIMMEL-11002'));
+    expect(out).toMatch(/ACME-11001 \("Planning & tracking: filing places[^)]*", To Do\)/);
+    expect(out).toMatch(/ACME-11002 \("Planning & tracking: the release-manager skill[^)]*", In Progress\)/);
+    expect(out.indexOf('ACME-11001')).toBeLessThan(out.indexOf('ACME-11002'));
   });
 
   it('a matching ticket on the second page of the search is found', async () => {
@@ -3058,12 +3185,12 @@ describe('create — topic search over open tickets', () => {
     mockRequest.mockImplementation(async (method: string, path: string, body?: unknown) => {
       if (method === 'GET' && path.startsWith('/search/jql') && decodeURIComponent(path).includes('text ~')) {
         const first = await base(method, path.replace(/&nextPageToken=.*/, ''), body) as { issues: unknown[] };
-        return path.includes('nextPageToken=') ? first : { issues: [{ key: 'HIMMEL-9001', fields: { summary: UNRELATED.summary, status: { name: 'To Do' }, labels: [] } }], nextPageToken: 'page-2' };
+        return path.includes('nextPageToken=') ? first : { issues: [{ key: 'ACME-9001', fields: { summary: UNRELATED.summary, status: { name: 'To Do' }, labels: [] } }], nextPageToken: 'page-2' };
       }
       return base(method, path, body);
     });
     await expect(fileTopic(NEW_TITLE, NEW_WHAT)).rejects.toThrow('exit');
-    expect(stderr()).toMatch(/HIMMEL-11001/);
+    expect(stderr()).toMatch(/ACME-11001/);
     expect(created()).toBe(false);
   });
 
@@ -3071,7 +3198,7 @@ describe('create — topic search over open tickets', () => {
     held = [HELD_11001];
     play();
     await expect(fileTopic('Placement rules', NEW_WHAT)).rejects.toThrow('exit');
-    expect(stderr()).toMatch(/HIMMEL-11001/);
+    expect(stderr()).toMatch(/ACME-11001/);
     expect(created()).toBe(false);
   });
 
@@ -3099,31 +3226,35 @@ describe('create — topic search over open tickets', () => {
     expect(searches).toEqual([]);
   });
 
-  it('a topic search that fails files the ticket and says the check did not run', async () => {
-    held = [HELD_11001];
-    play({ searchFails: true });
-    await fileTopic(NEW_TITLE, NEW_WHAT);
-    expect(created()).toBe(true);
-    expect(stderr()).toMatch(/duplicate search failed.*search boom.*filed unchecked/s);
+  it.each(['HTTP 400: bad JQL', 'HTTP 500: server error', 'fetch failed'])('a topic search that fails (%s) refuses the create', async (message) => {
+    play();
+    const base = mockRequest.getMockImplementation()!;
+    mockRequest.mockImplementation(async (method: string, path: string, body?: unknown) => {
+      if (method === 'GET' && path.startsWith('/search/jql') && decodeURIComponent(path).includes('text ~')) throw new Error(message);
+      return base(method, path, body);
+    });
+    await expect(fileTopic(NEW_TITLE, NEW_WHAT)).rejects.toThrow('exit');
+    expect(stderr()).toContain(`jira create refused, nothing was filed: the duplicate search failed (${message})`);
+    expect(created()).toBe(false);
   });
 
   const CASE_1_TITLE = 'Safety & enforcement: the live-settings guard refuses a read-only command that names no settings file';
   const CASE_1_WHAT = 'block-edit-live-settings stops refusing a Bash command that names no path under .claude/ and no settings file.';
   const CASE_1_HELD: Held[] = [
     {
-      key: 'HIMMEL-11802',
+      key: 'ACME-11802',
       summary: 'impacted-suites.sh --runner has no mapping for scripts/api-lane/*.test.mjs although pr-check step 3.6 lists node --test for them',
       what: 'impacted-suites.sh --runner refuses claude-api.test.mjs with exit 2 ("no CI-runner mapping ... refusing to guess"), while the --plan output lists that suite as LOCAL ("CI has no runner for it") and pr-check step 3.6\'s local-only table names node --test <path> for the api-lane suites. The two disagree. Make --runner print the table\'s command for that suite family, or make the plan and the table stop naming it.',
       labels: ['backlog', 'residual', 'standalone'],
     },
     {
-      key: 'HIMMEL-11803',
+      key: 'ACME-11803',
       summary: 'Safety & enforcement: a shell command cannot write a memory note around the memory guard',
       what: 'guard-memory-capture.sh is wired on Edit/Write only. A Bash redirect, sed -i, cp, mv or a python3 script that writes into the auto-memory dir reaches the file unseen (the SessionStart state check says so itself). Add the Bash-side twin: refuse a write-shaped command whose target resolves into the memory dir, the way block-write-into-main-checkout.sh does for the primary checkout. Allow the snapshot tool (memory-snapshot.sh) by literal path.',
       labels: ['core'],
     },
     {
-      key: 'HIMMEL-11594',
+      key: 'ACME-11594',
       summary: 'Safety & enforcement: each shell guard runs only for the commands it is about',
       what: 'One structural round, then stop: (1) give each guard its own hook entry with an "if" filter, so most guards never start for most commands and the rest run side by side; (2) move the fences that are really about files (live settings, main checkout, secrets, config) to permission deny rules and the sandbox, which judge the file touched, not the command text; (3) one shared corpus of commands that must pass, run against every guard in CI, seeded with the refusals from this audit; (4) set fail-closed-on-timeout only on the true security fences.',
       labels: ['core', 'operator-directed', 'phase:design', 'standalone'],
@@ -3133,13 +3264,13 @@ describe('create — topic search over open tickets', () => {
   const CASE_2_WHAT = 'One design, then its build: the dispatcher lists a ticket whose file scope is unknown; every dependency lives in a dependency chain that is checked again before a merge and measured; a merge conflict is solved as a step (mechanical conflicts by code, an ownerless conflicted PR by a resume worker). The file-hold barrier\'s removal stays with its own spec.';
   const CASE_2_HELD: Held[] = [
     {
-      key: 'HIMMEL-10690',
+      key: 'ACME-10690',
       summary: 'Fleet orchestration: a scoped worker\'s Ticket and Owns keys stay out of the dispatch list',
       what: 'Make the listing hold the ticket keys a scoped worker declares in its > **Ticket:** and > **Owns:** lines, the same as it does for a worker with no write scope.',
       labels: ['residual', 'standalone'],
     },
     {
-      key: 'HIMMEL-10689',
+      key: 'ACME-10689',
       summary: 'Fleet orchestration: a worker in another chain\'s manifest keeps its family out of the list',
       what: 'Decide whether the next-dispatchable listing should read manifests of other chains in the same folder, and if so make it hold those workers\' family tickets.',
       labels: ['residual', 'standalone'],
@@ -3173,7 +3304,7 @@ describe('create — topic search over open tickets', () => {
     held = [HELD_11001];
     play();
     await expect(fileTopic(NEW_TITLE, NEW_WHAT)).rejects.toThrow('exit');
-    expect(stderr()).toMatch(/HIMMEL-11001 \("[^"]*", To Do\) on the words [^;\n]*\bplacement\b[^;\n]*\boperator\b/);
+    expect(stderr()).toMatch(/ACME-11001 \("[^"]*", To Do\) on the words [^;\n]*\bplacement\b[^;\n]*\boperator\b/);
   });
 
   describe('the counted ledger', () => {
@@ -3190,7 +3321,7 @@ describe('create — topic search over open tickets', () => {
       await expect(fileTopic(NEW_TITLE, NEW_WHAT)).rejects.toThrow('exit');
       const all = rows();
       expect(all).toHaveLength(1);
-      expect(all[0]).toMatchObject({ kind: 'refused', title: NEW_TITLE, keys: ['HIMMEL-11001'], override: false });
+      expect(all[0]).toMatchObject({ kind: 'refused', title: NEW_TITLE, keys: ['ACME-11001'], override: false });
     });
 
     it('an override appends one row for the same title with override set', async () => {
@@ -3242,7 +3373,7 @@ describe('create — placed by the four rules (S2)', () => {
     writeFileSync(vf, 'R1 = v1.1.3\n');
     if (o.declared !== false) {
       await release('operator', 'declare', 'R1', '--versions', 'v1.1.3,v1.1.4', '--decision', '214', '--verbatim-file', vf);
-      if (o.ledgerFrozen !== false) await release('operator', 'freeze', 'R1', '--version', 'v1.1.3', '--keys', 'HIMMEL-1', '--decision', '104', '--verbatim-file', vf);
+      if (o.ledgerFrozen !== false) await release('operator', 'freeze', 'R1', '--version', 'v1.1.3', '--keys', 'ACME-1', '--decision', '104', '--verbatim-file', vf);
     }
     const jiraFrozen = o.jiraFrozen ?? true;
     const current = o.jiraCurrent ?? 'v1.1.3';
@@ -3255,19 +3386,19 @@ describe('create — placed by the four rules (S2)', () => {
         ];
       }
       if (method === 'GET' && path.startsWith('/search/jql')) return { issues: [] };
-      if (method === 'GET' && path.startsWith('/issue/HIMMEL-5?')) {
+      if (method === 'GET' && path.startsWith('/issue/ACME-5?')) {
         if (parent.fail) throw new Error('Jira unavailable');
         return {
           fields: {
-            project: { key: 'HIMMEL' }, priority: { name: 'Medium' },
+            project: { key: 'ACME' }, priority: { name: 'Medium' },
             status: { name: parent.done ? 'Done' : 'In Progress', statusCategory: { key: parent.done ? 'done' : 'indeterminate' } },
             fixVersions: (parent.versions ?? ['v1.1.3']).map((name) => ({ name })),
           },
         };
       }
-      if (method === 'GET' && path.startsWith('/issue/HIMMEL-3?')) return { fields: { labels: parentLabels, status: { statusCategory: { key: 'indeterminate' } }, fixVersions: [] } };
+      if (method === 'GET' && path.startsWith('/issue/ACME-3?')) return { fields: { labels: parentLabels, status: { statusCategory: { key: 'indeterminate' } }, fixVersions: [] } };
       if (method === 'GET' && path.includes('/issue/')) return { fields: { labels: [], status: { name: 'To Do' }, fixVersions: [] } };
-      return { key: 'HIMMEL-77' };
+      return { key: 'ACME-77' };
     });
   };
   const file = async (type: string, ...args: string[]) => {
@@ -3297,7 +3428,7 @@ describe('create — placed by the four rules (S2)', () => {
   const operatorRows = () => jsonl('state', 'R1', 'operator.jsonl').filter((o) => o['kind'] === 'decision');
   const decisionFile = () => {
     mkdirSync(join(root, 'specs', 'decisions'), { recursive: true });
-    writeFileSync(join(root, 'specs', 'decisions', 'verbatim-decision-9-op.txt'), 'Operator, verbatim:\n\n"Approved one more round"\n\nAnswering the ask on HIMMEL-1: stop and park.\n');
+    writeFileSync(join(root, 'specs', 'decisions', 'verbatim-decision-9-op.txt'), 'Operator, verbatim:\n\n"Approved one more round"\n\nAnswering the ask on ACME-1: stop and park.\n');
   };
 
   beforeEach(() => {
@@ -3326,9 +3457,9 @@ describe('create — placed by the four rules (S2)', () => {
     await file('Task', '--labels', 'operator-directed');
     expect(issue().fixVersions).toEqual([{ name: 'v1.1.3' }]);
     expect(issue().labels).not.toContain('proposed-v1.1.3');
-    expect(filed()).toEqual([expect.objectContaining({ version: 'v1.1.3', key: 'HIMMEL-77', ground: 'rules:operator-ask:label' })]);
-    expect(requests()).toEqual([]);
-    expect(errs.join('\n')).toMatch(/jira: placed HIMMEL-77 in v1\.1\.3 by rules:operator-ask:label/);
+    expect(filed()).toEqual([expect.objectContaining({ version: 'v1.1.3', key: 'ACME-77', ground: 'rules:operator-ask:label' })]);
+    expect(requests().filter(notArrival)).toEqual([]);
+    expect(errs.join('\n')).toMatch(/jira: placed ACME-77 in v1\.1\.3 by rules:operator-ask:label/);
   });
 
   it('R2: a Highest Task with no flag is filed into current by rules:serious:Highest, with no INTAKE', async () => {
@@ -3336,14 +3467,14 @@ describe('create — placed by the four rules (S2)', () => {
     await file('Task', '--priority', 'Highest');
     expect(issue().fixVersions).toEqual([{ name: 'v1.1.3' }]);
     expect(filed()).toEqual([expect.objectContaining({ version: 'v1.1.3', ground: 'rules:serious:Highest' })]);
-    expect(requests()).toEqual([]);
+    expect(requests().filter(notArrival)).toEqual([]);
   });
 
-  it('R3: a Medium Task with no flag goes to the backlog: the label backlog only, no version, no INTAKE', async () => {
+  it('R3: a Medium Task with no flag goes to the backlog: status Backlog only, no version, no INTAKE', async () => {
     await setup();
     await file('Task');
     expect(issue().fixVersions).toBeUndefined();
-    expect(issue().labels).toEqual(['backlog']);
+    expect(issue().labels ?? []).not.toContain('backlog');
     expect(requests()).toEqual([]);
     expect(filed()).toEqual([]);
   });
@@ -3353,7 +3484,7 @@ describe('create — placed by the four rules (S2)', () => {
     await file('Task', '--labels', 'operator-directed', '--proposed-version', 'v1.1.4');
     expect(issue().fixVersions).toEqual([{ name: 'v1.1.4' }]);
     expect(filed()).toEqual([expect.objectContaining({ version: 'v1.1.4', ground: 'rules:operator-named:v1.1.4' })]);
-    expect(requests()).toEqual([]);
+    expect(requests().filter(notArrival)).toEqual([]);
   });
 
   it.each([
@@ -3364,7 +3495,7 @@ describe('create — placed by the four rules (S2)', () => {
     await file('Task', '--priority', 'Low', '--labels', label);
     expect(issue().fixVersions).toBeUndefined();
     expect(issue().labels).toContain('proposed-v1.1.3');
-    expect(requests()).toEqual([expect.objectContaining({ verb: 'INTAKE', key: 'HIMMEL-77', to_v: 'v1.1.3' })]);
+    expect(requests()).toEqual([expect.objectContaining({ verb: 'INTAKE', key: 'ACME-77', to_v: 'v1.1.3' })]);
     expect(filed()).toEqual([]);
   });
 
@@ -3386,7 +3517,7 @@ describe('create — placed by the four rules (S2)', () => {
     await file('Task', '--priority', 'Low', ...args);
     expect(issue().fixVersions).toEqual([{ name: 'v1.1.3' }]);
     expect(filed()).toEqual([expect.objectContaining({ version: 'v1.1.3', ground })]);
-    expect(requests()).toEqual([]);
+    expect(requests().filter(notArrival)).toEqual([]);
   });
 
   it('R7: a Medium Bug labelled user-facing is filed into current when it is unfrozen', async () => {
@@ -3410,17 +3541,17 @@ describe('create — placed by the four rules (S2)', () => {
   ] as Array<[string, Parent]>)('R8/R9: a follow-up (no --remainder) of %s in frozen v1.1.3 is a proposal, with rules:follow-up-of in the evidence', async (_n, p) => {
     await setup();
     parent = p;
-    await file('Task', '--follow-up-of', 'HIMMEL-5');
+    await file('Task', '--follow-up-of', 'ACME-5');
     expect(issue().fixVersions).toBeUndefined();
     expect(issue().labels).toContain('proposed-v1.1.3');
-    expect(requests()).toEqual([expect.objectContaining({ to_v: 'v1.1.3', evidence: expect.objectContaining({ follow_up_of: 'HIMMEL-5', rule: 'rules:follow-up-of:HIMMEL-5' }) })]);
+    expect(requests()).toEqual([expect.objectContaining({ to_v: 'v1.1.3', evidence: expect.objectContaining({ follow_up_of: 'ACME-5', rule: 'rules:follow-up-of:ACME-5' }) })]);
     expect(filed()).toEqual([]);
   });
 
   it('R10: a follow-up whose parent cannot be read is refused before the POST', async () => {
     await setup();
     parent = { fail: true };
-    await refuses(file('Task', '--follow-up-of', 'HIMMEL-5'), /HIMMEL-5 cannot be read.*--fix-version/s);
+    await refuses(file('Task', '--follow-up-of', 'ACME-5'), /ACME-5 cannot be read.*--fix-version/s);
     expect(posts()).toEqual([]);
   });
 
@@ -3445,16 +3576,16 @@ describe('create — placed by the four rules (S2)', () => {
     vi.stubEnv('HIMMEL_CONSOLE_LEG', '');
     await file('Task', '--decision', '9', '--words', WORDS);
     const rows = operatorRows();
-    expect(rows).toEqual([expect.objectContaining({ keys: ['HIMMEL-77'], op: 'add', to_v: 'v1.1.3', verbatim: WORDS, words: 1 })]);
+    expect(rows).toEqual([expect.objectContaining({ keys: ['ACME-77'], op: 'add', to_v: 'v1.1.3', verbatim: WORDS, words: 1 })]);
     expect(filed()).toEqual([expect.objectContaining({ version: 'v1.1.3', ground: 'rules:operator-ask:words', ruling: rows[0]!['id'] })]);
-    expect(requests()).toEqual([]);
+    expect(requests().filter(notArrival)).toEqual([]);
   });
 
   it('R13 (guard): --gate must:<ref> keeps today\'s path: current, and an admissions row with no kind', async () => {
     await setup();
     await file('Task', '--gate', 'must:D1');
     expect(issue().fixVersions).toEqual([{ name: 'v1.1.3' }]);
-    expect(ledger()).toEqual([expect.objectContaining({ version: 'v1.1.3', gate: 'must:D1', key: 'HIMMEL-77' })]);
+    expect(ledger()).toEqual([expect.objectContaining({ version: 'v1.1.3', gate: 'must:D1', key: 'ACME-77' })]);
     expect(ledger()[0]!['kind']).toBeUndefined();
     expect(filed()).toEqual([]);
   });
@@ -3494,34 +3625,44 @@ describe('create — placed by the four rules (S2)', () => {
 
   it('R23: a --remainder follow-up of a parent in frozen v1.1.3 is filed into v1.1.3 by rules:remainder-of', async () => {
     await setup();
-    await file('Task', '--follow-up-of', 'HIMMEL-5', '--remainder');
+    await file('Task', '--follow-up-of', 'ACME-5', '--remainder');
     expect(issue().fixVersions).toEqual([{ name: 'v1.1.3' }]);
-    expect(filed()).toEqual([expect.objectContaining({ version: 'v1.1.3', ground: 'rules:remainder-of:HIMMEL-5' })]);
-    expect(requests()).toEqual([]);
+    expect(filed()).toEqual([expect.objectContaining({ version: 'v1.1.3', ground: 'rules:remainder-of:ACME-5' })]);
+    expect(requests().filter(notArrival)).toEqual([]);
   });
 
-  it('R24: valid words with --backlog on an operator ask file the backlog label, no version, and an operator record with op none', async () => {
+  it('R24: valid words with --backlog on an operator ask file status Backlog, no version, and an operator record with op none', async () => {
     await setup();
     decisionFile();
     await file('Task', '--labels', 'operator-directed', '--backlog', '--proposed-version', 'backlog', '--why', 'waits for the next planning pass', '--decision', '9', '--words', WORDS);
     expect(issue().fixVersions).toBeUndefined();
-    expect(issue().labels).toEqual(expect.arrayContaining(['backlog']));
-    expect(operatorRows()).toEqual([expect.objectContaining({ keys: ['HIMMEL-77'], op: 'none', to_v: null, verbatim: WORDS })]);
+    expect(issue().labels ?? []).not.toContain('backlog');
+    expect(operatorRows()).toEqual([expect.objectContaining({ keys: ['ACME-77'], op: 'none', to_v: null, verbatim: WORDS })]);
     expect(requests()).toEqual([]);
   });
 
-  it('R26: a Medium --residual-of is filed to the backlog: the label backlog, no version, no filed row', async () => {
+  it('8420 A7 control: the create and move INTAKE for an unversioned key carries operator and no operator_record', async () => {
     await setup();
-    await file('Task', '--residual-of', 'HIMMEL-3', '--fu-class', 'escape', '--class', 'routing');
+    decisionFile();
+    const { queueBacklogIntake } = await import('./create.js');
+    queueBacklogIntake('ACME-77', 'one more round', 'v1.1.3', true, {}, { decision: '9', words: WORDS });
+    const [row] = operatorRows();
+    expect(requests()).toEqual([expect.objectContaining({ verb: 'INTAKE', key: 'ACME-77', to_v: 'v1.1.3', evidence: expect.objectContaining({ operator: row['id'] }) })]);
+    expect(requests()[0]['evidence']).not.toHaveProperty('operator_record');
+  });
+
+  it('R26: a Medium --residual-of is filed to the backlog: status Backlog, no version, no filed row', async () => {
+    await setup();
+    await file('Task', '--residual-of', 'ACME-3', '--fu-class', 'escape', '--class', 'routing');
     expect(issue().fixVersions).toBeUndefined();
-    expect(issue().labels).toContain('backlog');
+    expect(issue().labels ?? []).not.toContain('backlog');
     expect(filed()).toEqual([]);
     expect(requests()).toEqual([]);
   });
 
   it.each([[true], [false]])('R31: a depth-1 --residual-of with --gate critical only proposes (frozen %s): no version, proposed-v1.1.3, an INTAKE, no filed row', async (frozen) => {
     await setup({ ledgerFrozen: frozen, jiraFrozen: frozen });
-    await file('Task', '--residual-of', 'HIMMEL-3', '--fu-class', 'escape', '--class', 'routing', '--gate', 'critical');
+    await file('Task', '--residual-of', 'ACME-3', '--fu-class', 'escape', '--class', 'routing', '--gate', 'critical');
     expect(issue().fixVersions).toBeUndefined();
     expect(issue().labels).toContain('proposed-v1.1.3');
     expect(requests()).toEqual([expect.objectContaining({ to_v: 'v1.1.3', evidence: expect.objectContaining({ rule: 'rules:residual-label:gate-critical' }) })]);
@@ -3531,7 +3672,7 @@ describe('create — placed by the four rules (S2)', () => {
   it('R33a: a depth-2 --residual-of with --gate critical in unfrozen current is proposed, never filed', async () => {
     await setup({ ledgerFrozen: false, jiraFrozen: false });
     parentLabels = ['residual-depth-1'];
-    await file('Task', '--residual-of', 'HIMMEL-3', '--fu-class', 'escape', '--class', 'routing', '--gate', 'critical');
+    await file('Task', '--residual-of', 'ACME-3', '--fu-class', 'escape', '--class', 'routing', '--gate', 'critical');
     expect(issue().fixVersions).toBeUndefined();
     expect(issue().labels).toEqual(expect.arrayContaining(['proposed-v1.1.3', 'residual-depth-2']));
     expect(filed()).toEqual([]);
@@ -3539,7 +3680,7 @@ describe('create — placed by the four rules (S2)', () => {
 
   it('R34: a gated follow-up of an open parent in unfrozen current is filed into current by rules:label:gate-critical', async () => {
     await setup({ ledgerFrozen: false, jiraFrozen: false });
-    await file('Task', '--follow-up-of', 'HIMMEL-5', '--gate', 'critical');
+    await file('Task', '--follow-up-of', 'ACME-5', '--gate', 'critical');
     expect(issue().fixVersions).toEqual([{ name: 'v1.1.3' }]);
     expect(filed()).toEqual([expect.objectContaining({ ground: 'rules:label:gate-critical' })]);
   });
@@ -3566,10 +3707,10 @@ describe('create — placed by the four rules (S2)', () => {
     expect(posts()).toEqual([]);
   });
 
-  it('R38: a Medium Task filed with --backlog gets the label backlog, no proposed-backlog label, and no request', async () => {
+  it('R38: a Medium Task filed with --backlog gets status Backlog, no proposed-backlog label, and no request', async () => {
     await setup();
     await file('Task', '--backlog', '--proposed-version', 'backlog', '--why', 'waits for the next planning pass');
-    expect(issue().labels).toEqual(['backlog']);
+    expect(issue().labels ?? []).not.toContain('backlog');
     expect(requests()).toEqual([]);
   });
 
@@ -3581,7 +3722,7 @@ describe('create — placed by the four rules (S2)', () => {
       expect(filed()).toEqual([]);
       mockRequest.mockClear();
       await file('Task');
-      expect(issue().labels).toEqual(['backlog']);
+      expect(issue().labels ?? []).not.toContain('backlog');
     });
 
     it('refuses a proposal naming --fix-version --chief-override and --gate must:<ref>, and refuses words', async () => {
@@ -3593,9 +3734,54 @@ describe('create — placed by the four rules (S2)', () => {
 
     it('refuses a Highest Task when Jira has no unreleased version', async () => {
       await setup({ declared: false });
-      mockRequest.mockImplementation(async (method: string, path: string) => (method === 'GET' && path.endsWith('/versions') ? [{ name: 'v1.1.2', released: true }] : method === 'GET' ? { issues: [] } : { key: 'HIMMEL-77' }));
+      mockRequest.mockImplementation(async (method: string, path: string) => (method === 'GET' && path.endsWith('/versions') ? [{ name: 'v1.1.2', released: true }] : method === 'GET' ? { issues: [] } : { key: 'ACME-77' }));
       await refuses(file('Task', '--priority', 'Highest'), /no unreleased version/);
       expect(posts()).toEqual([]);
+    });
+  });
+
+  describe('12509: every placement files its arrival request in the same command', () => {
+    const arrivals = () => requests().filter((r) => r['from'] === 'arrive');
+    const expectArrival = (mechanism: string, version = 'v1.1.3') => {
+      expect(arrivals()).toEqual([expect.objectContaining({
+        verb: 'INTAKE', key: 'ACME-77', from_v: null, to_v: version, state: 'open',
+        evidence: expect.objectContaining({ rule: 'placement', mechanism }),
+      })]);
+      expect(errs.join('\n')).toMatch(new RegExp(`ARRIVAL-QUEUED ACME-77 ${version.replace(/\./g, '\\.')} Q-R1-`));
+    };
+
+    it('12509-C1: a Highest Bug placed by rule H files a create-rules arrival', async () => {
+      await setup({ ledgerFrozen: false, jiraFrozen: false });
+      await file('Bug', '--priority', 'Highest');
+      expect(issue().fixVersions).toEqual([{ name: 'v1.1.3' }]);
+      expectArrival('create-rules');
+    });
+
+    it('12509-C2: --fix-version v1.1.3 files a hand arrival', async () => {
+      await setup({ ledgerFrozen: false, jiraFrozen: false });
+      await file('Task', '--fix-version', 'v1.1.3');
+      expectArrival('hand');
+    });
+
+    it('12509-C3: a Bug with no version, placed by the Bug default, files a create-bug-default arrival', async () => {
+      await setup();
+      await file('Bug', '--gate', 'receipt');
+      expect(issue().fixVersions).toEqual([{ name: 'v1.1.3' }]);
+      expectArrival('create-bug-default');
+    });
+
+    it('12509-C5: with filing made to throw, the Blocks link and the attachment still land, ARRIVAL-UNFILED is on stderr, and create exits 0', async () => {
+      await setup({ ledgerFrozen: false, jiraFrozen: false });
+      vi.stubEnv('HIMMEL_RELEASE_MANAGER', '1');
+      const attach = join(root, 'a.txt');
+      writeFileSync(attach, 'x');
+      await file('Task', '--fix-version', 'v1.1.3', '--blocks', 'ACME-2', '--attach', attach);
+      expect(mockRequest.mock.calls.some((c) => c[0] === 'POST' && c[1] === '/issueLink' && JSON.stringify(c[2]).includes('Blocks'))).toBe(true);
+      expect(mockUpload).toHaveBeenCalledTimes(1);
+      expect(errs.join('\n')).toMatch(/ARRIVAL-UNFILED ACME-77 v1\.1\.3: .*re-run: jira fix-version ACME-77 --add v1\.1\.3/);
+      expect(errs.join('\n')).not.toMatch(/PARTIAL/);
+      expect(process.exitCode).toBeUndefined();
+      expect(arrivals()).toEqual([]);
     });
   });
 });
@@ -3618,5 +3804,59 @@ describe('create — commander takes no abbreviated long option (the subagent fe
     create!.action(stub);
     await expect(p.parseAsync(['node', 'jira', 'create', '--title', 't', '--type', 'Task', ...opts])).rejects.toThrow(/unknown option/);
     expect(stub).not.toHaveBeenCalled();
+  });
+});
+
+describe('create --check', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(process, 'exit').mockImplementation(((c?: number) => {
+      throw new Error(`exit ${c}`);
+    }) as never);
+    mockRequest.mockResolvedValue({ key: 'ACME-1' });
+  });
+
+  async function run(args: string[], check = true) {
+    const p = new Command();
+    p.exitOverride();
+    registerCreate(p);
+    await p.parseAsync(['node', 'jira', 'create', ...(check ? ['--check'] : []), '--title', 'a check-only title', ...args]);
+  }
+  const writes = () => mockRequest.mock.calls.filter((c) => c[0] !== 'GET');
+  const ledger = () => join(baseRoot, 'topic-check.jsonl');
+  const valid = ['--type', 'Task', '--desc', PLAIN, '--backlog', '--proposed-version', 'backlog', '--why', 'filed by the test', ...HOME];
+
+  it('exits non-zero on a body create would refuse, and sends no request at all', async () => {
+    await expect(run(['--type', 'Task', '--desc', 'just agent notes'])).rejects.toThrow(/exit 1/);
+    expect(mockRequest).toHaveBeenCalledTimes(0);
+    expect((console.error as unknown as ReturnType<typeof vi.fn>).mock.calls.flat().join('\n')).toMatch(/missing "## Impact"/);
+  });
+
+  it('exits non-zero on a flag combination create would refuse, with no request', async () => {
+    await expect(run(['--type', 'Task', '--desc', PLAIN, '--backlog', '--fix-version', 'v1.1.3'])).rejects.toThrow(/exit 1/);
+    expect(mockRequest).toHaveBeenCalledTimes(0);
+  });
+
+  it('exits 0 on a valid body and sends no write request', async () => {
+    await run(valid);
+    expect(writes()).toEqual([]);
+    expect(console.log).toHaveBeenCalledWith(expect.stringMatching(/would file/));
+  });
+
+  it('control: the same valid body without --check files', async () => {
+    await run(valid, false);
+    expect(writes().map((c) => c[0])).toEqual(['POST']);
+  });
+
+  it('writes no topic-ledger row for a --new-reason override', async () => {
+    await run([...valid, '--new-reason', 'a different subject']);
+    expect(existsSync(ledger())).toBe(false);
+  });
+
+  it('control: the same override without --check writes its ledger row', async () => {
+    await run([...valid, '--new-reason', 'a different subject'], false);
+    expect(existsSync(ledger())).toBe(true);
   });
 });

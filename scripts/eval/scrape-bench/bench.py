@@ -41,16 +41,16 @@ def run(provider, fixture, out_path, delay=0.0, categories=None, ids=None, sleep
                 row["status"] = "skipped-cap"
             except providers.NeedsAuth:
                 row["status"] = "needs-auth"
-            except Exception as e:  # class name only: a message could echo a URL or key
+            except Exception as e:
                 row["status"] = "error"
                 row["error"] = type(e).__name__
-                if isinstance(getattr(e, "code", None), int):  # HTTP status, never the message
+                if isinstance(getattr(e, "code", None), int):
                     row["error"] += ":%d" % e.code
-                elif getattr(e, "label", None):  # adapter's err=<Class> label, already sanitized
+                elif getattr(e, "label", None):
                     row["error"] += ":" + e.label
             row["latency_s"] = round(clock() - t0, 2)
             used = 0 if row["status"] == "skipped-cap" else getattr(provider, "last_credits", 0)
-            row["credits_known"] = used is not None  # None = the call may have billed, usage unknown
+            row["credits_known"] = used is not None
             row["credits"] = used or 0
             rows.append(row)
             fh.write(json.dumps(row) + "\n")
@@ -93,7 +93,7 @@ def record_run(provider_name, a, rows):
     makes the run partial. A ledger failure warns and never fails the bench."""
     try:
         _record_run(provider_name, a, rows)
-    except Exception as e:  # the row is a by-product; the bench result stands
+    except Exception as e:
         print("scrape-bench: WARNING eval-runs row not written: %s" % e, file=sys.stderr)
 
 

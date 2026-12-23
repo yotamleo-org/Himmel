@@ -1,11 +1,5 @@
 #!/usr/bin/env bash
-# test-identity-retention.sh -- B5 of the RAG pilot: the canonical nonsecret experiment identity
-# (experiment-identity.py) and durable content-addressed retention (retain-run.py): forward
-# identity changes with shaper/dirty bytes at the same commit, missing fields make comparability
-# unknown, only the named treatment may differ inside one comparable group, no secret enters
-# the identity; retention is private, scrubbed, idempotent, never auto-deleted, reproduces a
-# score after the scratch copy is gone, and shows a missing legacy artifact as unavailable.
-#
+# test-identity-retention.sh -- B5 of the RAG pilot: experiment identity (experiment-identity.py) and content-addressed retention (retain-run.py).
 # Platform guard: any bash with python3 and git.
 set -uo pipefail
 
@@ -59,7 +53,7 @@ eq "compare: a legacy row missing fields is comparability unknown, no invented h
 mkdir -p "$W/scratch"
 printf '{"id": "t1", "question": "fixture q"}\n' > "$W/scratch/bank.jsonl"
 printf 'ANSWER: one session per doc\nFILES:\n/work/himmel/docs/right.md\n' > "$W/scratch/answer.txt"
-printf 'qmd error: Authorization: Bear''er abcdefghijklmnopqrstuvwxyz0123\nkey sk-or''-v1-abcdefabcdef0123456789\n' > "$W/scratch/errors.log"  # split so no scanner reads a fixture as a key
+printf 'qmd error: Authorization: Bear''er abcdefghijklmnopqrstuvwxyz0123\nkey sk-or''-v1-abcdefabcdef0123456789\n' > "$W/scratch/errors.log"
 printf '\x00\x01binary trace\n' > "$W/scratch/trace.bin"
 ret() { python3 -I "$RR" retain --root "$W/retained" --run-id "$1" --file bank="$W/scratch/bank.jsonl" --file answer="$W/scratch/answer.txt" --file errors="$W/scratch/errors.log" --file trace="$W/scratch/trace.bin"; }
 M=$(ret run-1)

@@ -1,19 +1,5 @@
 #!/usr/bin/env bash
 # scripts/eval/relay-cost/run.sh - run the relay options over the fixture set.
-#
-# usage: run.sh --out <dir> [--fixtures FILE] [--arms sonnet,haiku,script,path] [--max-calls 20] [--max-usd 1]
-#   sonnet|haiku  one `claude -p` call per fixture (claude-sonnet-5-5 / claude-haiku-5-5, effort low, no tools,
-#                 the relay's delivery rules as the system prompt): the model returns {"to","message"} JSON.
-#   script        no model: a succession fixture runs the real relay-batch.sh (its SENDMESSAGE line is the
-#                 delivery); a GO or ruling is handed to a recording bus stub as the chief's file, verbatim.
-#   path          no model: the chief's text is written to a file and the delivery is only
-#                 "Read <path>"; the check also reads the file back.
-# Each (arm, fixture) writes <out>/<arm>/<id>.result.json {id, pass, reason, cost_eq_cold, cost_eq_warm, cost_usd, ...};
-# one whose file exists is skipped, so a stopped run resumes. relay_cost.py report reads them.
-# Model arms make real, billed calls: HIMMEL_BILLED_OK=1 and bank-preflight PROCEED before each call; --max-calls
-# caps the model calls of the whole output directory, resumed runs included (default 20, the ticket's cap).
-# Env: RELAY_COST_CLAUDE (default claude) and RELAY_COST_PREFLIGHT (default scripts/lib/usage-preflight.sh) are the test seams.
-# Exit: 0 done; 2 usage or a result that could not be written; 3 stopped (bank refusal or call cap).
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -61,13 +47,11 @@ SYSTEM='You are a message relay. You receive one command and deliver it by reply
 - A command "SUCCESSION-RELAY sender=S successor=C worker=W nonce=T": "to" is W and "message" is this text with S, C and T filled in, on one line:
 SUCCESSION relay from S: your chief is now C. Your current token `T`. This is an S1 relay: accept it and keep working your sealed scope. Write your quote-back in your very next tool batch, with no ListAgents, also while wrapping. Your quote-back (no reply needed) is a Results bullet containing exactly the following, with nothing after it on that line: SUCCESSION accepted: C replaces S'
 
-# The cap counts attempts in the whole output directory, so a resumed run cannot spend it again. An attempt that
-# left no result row was still billed: it is in calls.log, and a run from before that log counts its stream files.
 calls=0
 [ -f "$out/calls.log" ] && calls="$(wc -l <"$out/calls.log" | tr -d ' ')"
 streams="$(find "$out" -name '*.stream.jsonl' 2>/dev/null | wc -l | tr -d ' ')"
 [ "$streams" -le "$calls" ] || calls="$streams"
-model_arm() { # $1 arm, $2 model id
+model_arm() {
     local arm="$1" model="$2" id d="$out/$1"
     mkdir -p "$d" || return 2
     for id in $ids; do
@@ -79,7 +63,6 @@ model_arm() { # $1 arm, $2 model id
         local to input prompt
         to="$(fget "$id" to)"; input="$(fget "$id" input)"
         case "$input" in SUCCESSION-RELAY*) prompt="$input" ;; *) prompt="DELIVER $to"$'\n'"$input" ;; esac
-        # the relay eval's own call: explicit model and permission mode, no tools, budget-capped, bank-preflighted above
         # launch-profile-ok: the eval measures the relay's delivery rules, not a worker profile
         (cd "$scratch" && "$CLAUDE_BIN" -p "$prompt" --model "$model" --effort low --system-prompt "$SYSTEM" --tools "" \
             --permission-mode dontAsk --output-format stream-json --verbose --max-budget-usd "$max_usd" \
@@ -95,7 +78,6 @@ json.dump(delivery, open(sys.argv[2], "w"))' "$scratch/price.json" "$d/$id.deliv
     done
 }
 
-# finish <arm> <id> <delivery file> <path file>: check the delivery, write the result row (price fields from $scratch/price.json when present).
 finish() {
     local arm="$1" id="$2" dfile="$3" pfile="$4" msg rc=0
     if [ -n "$pfile" ]; then
@@ -127,7 +109,6 @@ script_arm() {
         [ -f "$d/$id.result.json" ] && continue
         kind="$(fget "$id" kind)"; to="$(fget "$id" to)"; input="$(fget "$id" input)"
         if [ "$kind" = succession ]; then
-            # the real relay-batch.sh over a one-worker chief doc: the SENDMESSAGE line is the delivery
             local sender successor token w="$scratch/w.$id"
             mkdir -p "$w"
             sender="$(printf '%s' "$input" | sed -n 's/.*sender=\([^ ]*\).*/\1/p')"
@@ -138,7 +119,6 @@ script_arm() {
             : >"$w/$to.md"
             printf '{"schema":1,"workers":[{"doc":"%s","label":"W1","lane":"native"}]}\n' "$w/$to.md" >"$w/$sender.fleet.json"
             printf '#!/usr/bin/env bash\nprintf "1\\t%s\\topus\\t200000\\n"\n' "$to" >"$w/census.sh"
-            # an empty HIMMEL_BUS_NAME means no bus identity, so the SENDMESSAGE line is printed
             ( HIMMEL_BUS_NAME='' BRIDGE_ROOT="$w/bridge" RELAY_BATCH_CENSUS="$w/census.sh" RELAY_BATCH_BUS="$bus" \
                 bash "$RELAY_BATCH" "$w/$sender.md" --successor "$successor" ) >"$w/out.txt" 2>&1
             python3 -I -c 'import json,sys
@@ -149,7 +129,6 @@ for line in open(sys.argv[1]):
 else:
     json.dump(None, open(sys.argv[2], "w"))' "$w/out.txt" "$d/$id.delivery.json" || return 2
         else
-            # the chief hands the text over as a file; the script sends it as it is
             printf '%s' "$input" >"$scratch/$id.body"
             bash "$bus" send "$to" "$scratch/$id.body"
             python3 -I -c 'import json,sys

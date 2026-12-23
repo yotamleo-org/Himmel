@@ -1,17 +1,24 @@
+import { placeBacklog } from '../backlog.js';
 import type { Command } from 'commander';
 import { request, severityField } from '../client.js';
 import { browseLine } from '../browse-line.js';
 import { writeJiraBreadcrumb } from '../breadcrumb.js';
 import { markdownToAdf } from '../adf.js';
+import { fileArrival } from '../release/arrive.js';
+import { mechanismOf } from '../release/version-writes.js';
 import { appendAdmission } from './admissions-ledger.js';
 import { readBodyFile } from './body-file.js';
 import { assertIntakeGate, checkConsoleOverride, checkIntakeGate, chiefOverrideOf, INTAKE_GATES } from './intake-gate.js';
 import { holdsRemainderAndResidual, nextResidualDepth, queueBacklogIntake } from './create.js';
+import { agentSession, operatorDirectedRefusal } from '../release/filing-rules.js';
+import { ancestorValue } from '../release/fence-ancestry.js';
 import { parseLabels } from './labels.js';
 import { requireSectorField, resolveSector, sectorField, sectorOf, sectorOptions } from './sector.js';
 import { bodyDiagnostics, homeVerdict, type BodyInput, type Diagnostic } from '../plain-block.js';
 import { assertVersionExists, buildFixVersionBody, projectFromKey, resolveAffectsVersion } from './versions.js';
 import { PHASES, isPhaseLabel, phaseSwap, type Phase } from '../phase.js';
+import { DEFAULT_PROOF_TARGET, PROOF_TARGETS, namesProofTarget, readProofMeta, upsertProofMeta, type ProofTarget } from '../proof-meta.js';
+import { needsModelCallArg, proofTargetArg } from './proof-meta-args.js';
 
 export interface EditOptions {
   priority?: string;
@@ -27,7 +34,11 @@ export interface EditOptions {
   affectsVersion?: string;
   sector?: string;
   phase?: string;
+  needsModelCall?: boolean;
+  proofTarget?: ProofTarget;
 }
+
+const proofFlags = (o: EditOptions): boolean => o.needsModelCall !== undefined || o.proofTarget !== undefined;
 
 export function phaseUsage(o: EditOptions): string | undefined {
   if (o.phase === undefined) return undefined;
@@ -44,6 +55,9 @@ export function phaseUsage(o: EditOptions): string | undefined {
 }
 
 export function buildEditFields(opts: EditOptions, sectors: readonly string[] = []): Record<string, unknown> {
+  if ([opts.labels, opts.addLabels].some((arg) => arg !== undefined && parseLabels(arg).includes('backlog'))) {
+    throw new Error('Backlog is a status. Use jira transition <key> Backlog --destination.');
+  }
   if (opts.labels !== undefined && opts.addLabels !== undefined) {
     throw new Error(
       'Edit --labels and --add-labels are mutually exclusive: --labels replaces the full ' +
@@ -81,30 +95,11 @@ export function buildEditFields(opts: EditOptions, sectors: readonly string[] = 
     }
     fields[field] = { value: opts.severity };
   }
-  // Jira's REST field name is `summary`; the CLI surfaces it as `--title`
-  // because that's what every other ticket-system surface (GitHub PRs, gh CLI,
-  // the create subcommand) calls it. Same string, different name.
   if (opts.title !== undefined) fields['summary'] = opts.title;
-  // Description must be ADF (Atlassian Document Format). Pipe through the
-  // shared markdownToAdf converter so `--desc` accepts plain markdown like
-  // every other description-bearing subcommand.
   if (opts.description !== undefined) fields['description'] = markdownToAdf(opts.description);
-  // Re-parent under an epic (or convert to/from a child). Mirrors
-  // `create --parent`: Jira's field is `parent: { key }`. Closes the gap
-  // that otherwise forced an MCP editJiraIssue fallback (blocked by the
-  // plugin-first hook).
   if (opts.parent) fields['parent'] = { key: opts.parent };
-  // --labels is FULL-REPLACE: the comma-separated set becomes
-  // the issue's complete label list. Any existing label not in the set is
-  // removed. Use --add-labels for an incremental, non-destructive
-  // append instead.
   if (opts.labels !== undefined) fields['labels'] = parseLabels(opts.labels);
-  // --fix-version is FULL-REPLACE, same rationale as --labels: a single-valued
-  // field the operator explicitly wants set. --add-fix-version
-  // appends via Jira's atomic `update` operation instead.
   if (opts.fixVersion !== undefined) fields['fixVersions'] = [{ name: opts.fixVersion }];
-  // --affects-version is FULL-REPLACE, like --fix-version; the `affects-version`
-  // verb adds or removes one. The action resolves `current` before it gets here.
   if (opts.affectsVersion !== undefined) fields['versions'] = [{ name: opts.affectsVersion }];
   if (opts.sector !== undefined) fields[requireSectorField()] = { value: resolveSector(opts.sector, sectors) };
   if (
@@ -112,29 +107,25 @@ export function buildEditFields(opts: EditOptions, sectors: readonly string[] = 
     opts.addLabels === undefined &&
     opts.removeLabels === undefined &&
     opts.addFixVersion === undefined &&
-    opts.phase === undefined
+    opts.phase === undefined &&
+    !proofFlags(opts)
   ) {
     throw new Error(
       'Edit requires at least one of --priority, --severity, --title, --desc, --parent, ' +
-        '--labels, --add-labels, --remove-labels, --phase, --fix-version, --add-fix-version, --affects-version, or --sector',
+        '--labels, --add-labels, --remove-labels, --phase, --fix-version, --add-fix-version, --affects-version, --sector, --needs-model-call, or --proof-target',
     );
   }
   return fields;
 }
 
-// Jira's atomic `update` operation for labels: unlike `fields.labels`
-// (full-replace), `update.labels: [{ add: '<label>' }, ...]` appends without ever
-// reading or replacing the issue's existing label set.
 export function buildAddLabelsUpdate(addLabels: string): { labels: Array<{ add: string }> } {
   return { labels: parseLabels(addLabels).map((label) => ({ add: label })) };
 }
 
-// The atomic counterpart of buildAddLabelsUpdate: drops only the named labels.
 export function buildRemoveLabelsUpdate(removeLabels: string): { labels: Array<{ remove: string }> } {
   return { labels: parseLabels(removeLabels).map((label) => ({ remove: label })) };
 }
 
-// Jira field names edit sends, in read-back order.
 function readBackFieldNames(o: EditOptions): string[] {
   const names: string[] = [];
   if (o.priority) names.push('priority');
@@ -143,7 +134,7 @@ function readBackFieldNames(o: EditOptions): string[] {
     if (sev) names.push(sev);
   }
   if (o.title !== undefined) names.push('summary');
-  if (o.description !== undefined) names.push('description');
+  if (o.description !== undefined || proofFlags(o)) names.push('description');
   if (o.parent) names.push('parent');
   if (o.sector !== undefined) names.push(requireSectorField());
   if (o.labels !== undefined || o.addLabels !== undefined || o.removeLabels !== undefined || o.phase !== undefined) {
@@ -154,8 +145,6 @@ function readBackFieldNames(o: EditOptions): string[] {
   return [...new Set(names)];
 }
 
-// Plain text of an ADF node: every `text` leaf, whitespace collapsed. Jira
-// normalises ADF on save, so descriptions are compared as text, not structure.
 function adfText(node: unknown): string {
   const walk = (n: unknown): string => {
     if (!n || typeof n !== 'object') return '';
@@ -167,7 +156,6 @@ function adfText(node: unknown): string {
   return walk(node).replace(/\s+/g, ' ').trim();
 }
 
-// Returns one message per sent field whose read-back value differs.
 function verifyReadBack(
   key: string,
   o: EditOptions,
@@ -209,6 +197,17 @@ function verifyReadBack(
     const want = adfText(sent['description']);
     const actual = adfText(got['description']);
     if (actual !== want) bad('description', want, actual);
+  }
+  if (proofFlags(o)) {
+    const read = readProofMeta(got['description']);
+    const invalid = (name: string): string => read.invalid.filter((l) => l.startsWith(name)).join('; ');
+    if (o.needsModelCall !== undefined && (read.needs_model_call !== o.needsModelCall || invalid('needs_model_call'))) {
+      bad('needs_model_call', o.needsModelCall ? 'yes' : 'no', invalid('needs_model_call') || (read.needs_model_call === null ? undefined : read.needs_model_call ? 'yes' : 'no'));
+    }
+    const named = namesProofTarget(got['description']);
+    if (o.proofTarget !== undefined && (read.proof_target !== o.proofTarget || invalid('proof_target') || !named)) {
+      bad('proof_target', o.proofTarget, invalid('proof_target') || (named ? read.proof_target : undefined));
+    }
   }
   if (o.parent) {
     const actual = (got['parent'] as { key?: string } | null | undefined)?.key;
@@ -255,9 +254,6 @@ function verifyReadBack(
   return out;
 }
 
-// `--residual-of <parent>`: turns the flag into the label and affects-version edits that
-// stamp the ticket as a residual one level below its parent, and returns the fixVersions to
-// drop (all of them at depth 2 or more, none below). The verb is the only place that depth is decided.
 async function stampResidual(key: string, options: EditOptions & { residualOf?: string }): Promise<string[]> {
   const parent = options.residualOf as string;
   if (!/^[A-Z][A-Z0-9]*-[0-9]+$/.test(parent)) {
@@ -322,7 +318,7 @@ function labelsAfter(current: string[], o: EditOptions): string[] {
 }
 
 function contractDiagnostics(t: Snapshot, body: BodyInput, sectors: readonly string[] | undefined): Diagnostic[] {
-  const out = bodyDiagnostics(body, t.type, t.labels);
+  const out = bodyDiagnostics(body, t.type, t.labels).filter((d) => d.rule !== 'proof.repro');
   const home = homeVerdict(t.type, { sector: t.sector, parent: t.parent, labels: t.labels }, sectors);
   if (home.action !== 'ok') out.push({ rule: 'home', field: 'home', severity: home.action === 'refuse' ? 'error' : 'warning', message: home.message });
   return out;
@@ -371,6 +367,11 @@ async function checkEditContract(key: string, o: EditOptions): Promise<string[]>
 const touchesContract = (o: EditOptions): boolean =>
   o.description !== undefined || o.labels !== undefined || o.addLabels !== undefined || o.removeLabels !== undefined ||
   o.parent !== undefined || o.sector !== undefined || o.phase !== undefined;
+
+async function setProofMeta(key: string, options: EditOptions, fields: Record<string, unknown>): Promise<void> {
+  const base = fields['description'] ?? (await request<{ fields?: { description?: unknown } }>('GET', `/issue/${key}?fields=description`)).fields?.description;
+  fields['description'] = upsertProofMeta(base, { needsModelCall: options.needsModelCall, proofTarget: options.proofTarget });
+}
 
 export function registerEdit(program: Command): void {
   program
@@ -442,17 +443,19 @@ export function registerEdit(program: Command): void {
       '--chief-override <reason>',
       'Chief session only (HIMMEL_CONSOLE=1): admit into a frozen version without a gate; the reason is recorded in the admissions ledger',
     )
+    .option('--needs-model-call <yes|no>', 'Set the needs_model_call line in the description (yes or no)', needsModelCallArg)
+    .option('--proof-target <target>', `Set the proof_target line in the description: ${PROOF_TARGETS.join('|')} (a body with no line reads as ${DEFAULT_PROOF_TARGET})`, proofTargetArg)
     .option('--by <O-id>', 'The operator record a version change carries out; an edit that takes the ticket out of an open declared version needs it')
     .action(async (key: string, options: EditOptions & { desc?: string; descFile?: string; gate?: string; chiefOverride?: string; residualOf?: string; by?: string }) => {
+      const bridge = process.env['HIMMEL_BRIDGE_SESSION'] === '1' && ancestorValue('HIMMEL_BRIDGE_SESSION') === '1';
+      const agent = agentSession();
+      const selfTag = operatorDirectedRefusal(options.labels, bridge, 'edit', agent) ?? operatorDirectedRefusal(options.addLabels, bridge, 'edit', agent);
+      if (selfTag !== undefined) throw new Error(`jira edit: ${selfTag}`);
       const phaseRefusal = phaseUsage(options);
       if (phaseRefusal !== undefined) {
         console.error(phaseRefusal);
         process.exit(2);
       }
-      // `--desc` and `--description` are aliases; whichever the operator
-      // passed wins (and if both, --description wins because it's parsed
-      // last by commander's option-order). `--desc-file` overrides both. It
-      // is the escape hatch for multi-line bodies that can't go inline.
       if (options.descFile !== undefined) {
         options.description = readBodyFile(options.descFile, '--desc-file');
       } else if (options.desc !== undefined && options.description === undefined) {
@@ -463,6 +466,7 @@ export function registerEdit(program: Command): void {
         options.affectsVersion = await resolveAffectsVersion(projectFromKey(key), options.affectsVersion);
       }
       const fields = buildEditFields(options, options.sector !== undefined ? await sectorOptions() : []);
+      if (proofFlags(options)) await setProofMeta(key, options, fields);
       if (options.fixVersion !== undefined) {
         await assertVersionExists(projectFromKey(key), options.fixVersion);
       }
@@ -505,13 +509,10 @@ export function registerEdit(program: Command): void {
       }
       if (Object.keys(update).length > 0) body.update = update;
       if (body.fields !== undefined || body.update !== undefined) {
+        if (target !== undefined) await placeBacklog(key, 'To Do', false);
         if (options.by !== undefined) await request('PUT', `/issue/${key}`, body, undefined, { leave: { by: options.by } });
         else await request('PUT', `/issue/${key}`, body);
       }
-      // A 2xx PUT does not prove the field changed (Jira can drop a
-      // field its edit screen or scheme does not take), so read the priority
-      // back and fail loud instead of reporting a silent no-op as "edited".
-      // Same for every other field edit sends. One GET covers all.
       const names = [...new Set([...readBackFieldNames(options), ...(dropFixVersions.length > 0 ? ['fixVersions'] : [])])];
       if (names.length > 0) {
         let got: { fields?: Record<string, unknown> };
@@ -534,8 +535,6 @@ export function registerEdit(program: Command): void {
             `Edit ${key}: fix-version was not changed — requested removal of '${stillThere.join(', ')}' but the issue still carries it after the PUT.`,
           );
         }
-        // The admission row is written once the target version reads back, so a dropped fixVersions
-        // field leaves no row and another field failing its read-back cannot leave the admission unrecorded.
         const landed = Array.isArray(got.fields?.['fixVersions']) &&
           (got.fields['fixVersions'] as Array<{ name?: string }>).some((v) => v.name === target);
         if (target !== undefined && landed) {
@@ -546,10 +545,19 @@ export function registerEdit(program: Command): void {
             console.error(`Edited ${key} but writing the admissions ledger row failed: ${(e as Error).message}`);
             process.exit(1);
           }
+          for (const l of fileArrival(key, [target], {
+            mechanism: mechanismOf(undefined),
+            ...(options.gate !== undefined ? { gate: options.gate } : {}),
+            ...(overrideReason !== undefined ? { evidence: { chief_override: overrideReason } } : {}),
+          })) console.error(l.startsWith('ARRIVAL-UNFILED') ? `WARN: ${l}` : l);
+          await placeBacklog(key, 'To Do');
         }
         if (mismatches.length > 0) throw new Error(mismatches.join('\n'));
       }
-      if (dropFixVersions.length > 0) queueBacklogIntake(key, 'a residual of depth 2 or more dropped its version to the backlog');
+      if (dropFixVersions.length > 0) {
+        queueBacklogIntake(key, 'a residual of depth 2 or more dropped its version to the backlog');
+        await placeBacklog(key, 'Backlog');
+      }
       writeJiraBreadcrumb(key);
       console.log(`${key} edited`);
       const browse = browseLine(key);

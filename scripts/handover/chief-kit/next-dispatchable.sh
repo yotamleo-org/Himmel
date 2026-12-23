@@ -6,8 +6,19 @@
 # spare-capacity suggestion it replaced.
 #
 #   next-dispatchable.sh [--top N] [--mirror DIR] [--workers-from MANIFEST]
-#                        [--held FILE] [--no-classify] [--doc CHIEF_DOC]
-#                        [--priority-pool-only] [--workers-dir DIR] [--why] [--dispositions]
+#                        [--held FILE] [--no-classify] [--doc CHIEF_DOC] [--fill-order PATH]
+#                        [--priority-pool-only] [--workers-dir DIR] [--why] [--dispositions] [--queue]
+#
+# The fill-order record: with --fill-order PATH, or a `fill-order: <path> r<N>` line in --doc's `## Live state`
+# (the flag wins), the operator's record ranks first: its keys take band -1 and tier 1 in the record's own order (overlay
+# keys, then plan keys, each by bucket, wave and position), in the plain and the pool listing, --resume-only included, and
+# every key outside the record keeps the order it has in the same listing with the record's keys removed. A key of a held
+# bucket that no live worker or open PR owns is never listed: a RESUME, IN CI or MERGED-NOT-CLOSED one prints
+# `# pool-gated <KEY> held by fill-order r<N>: bucket <id> (<wake>)`, a To Do one (design, stackable and series
+# sub-task rows too) is dropped with the same reason, `--dispositions` prints that reason, and --why-ticket names the gate
+# `fill-order-parked`. A normal listing ends with `# fill-order r<N> <path> overlay=<kind|none>` (or `absent`, `stale r<N>`,
+# `unreadable`); the stale pass, a pause and a stall print none. With neither flag nor line, the record at `priority.sh path`
+# is read (resolved once in the prelude, with no forge call; `# fill-order absent none` when no path resolves).
 #
 # --why-ticket KEY [--body-file FILE] judges one ticket without GitHub or fleet
 # outside reads. It prints all GATE KEY name: detail lines (exit 1), READY KEY
@@ -56,7 +67,7 @@
 # that are operator-directed, a Bug of High or above, labelled scope-<earliest version> or proposed-<earliest version> (a ticket proposed to any other version or the backlog has its INTAKE queued and is excluded), or held by a worker or
 # open PR make it `,INTAKE:<m>` instead (never a bare LOW) plus a `# intake <m> for <version>: <keys>` line (`# intake <m>: <keys>` with no open version; --dispositions prints it too, for the tick's INTAKE=); an empty
 # pool (no build row and no proof row) prints `POOL-EMPTY` and then the tier-5 To Do rows as `NEXT-TIER` rows (rank
-# order, unclassified, with their `# overlap` lines), never dispatched from here.
+# order, unclassified, with their `# overlap` lines), never dispatched from here. Above `# pool=` it prints `# pool-budget build=<n>/<cap> parked=<n>/<cap>` from scripts/lanes/pool-budget.mjs (live worker keys with no open PR, and open PRs; `?` is a count it could not read; ` blocked=<reasons>` at or over a cap; `unknown: <why>` when the calculator refused): advice only, no row depends on it.
 #
 # Residual depth: a ticket labelled residual-depth-<n> (n >= 1) is a judge, CR or
 # panel residual and is excluded unless --doc records `residual-must <KEY>` on a
@@ -109,8 +120,8 @@
 # remark, a `Read-only inputs:` clause or a trust-list reason (`is in ci-trust-paths.txt`), unless an edit or defect word sits in it or the
 # clause after it. The core gate still gets the paths the old reading held (core_paths), so a ticket that only cites a core file stays gated.
 # A list item headed by a path (`1. scripts/x.sh: install ...`) writes that path, so a later `run x.sh` line does not make it a read.
-# A path a text only runs (`run`, `bash <path>`) holds nothing, unless a line naming it edits it or reports it broken. A ticket with no path and no such statement prints `NEEDS-CHIEF-NOTE <KEY>: no readable scope` and
-# is not listed; those rows stop at --top, best ranked first, and --why prints them all. --why also prints `# scope <KEY> <source>: <paths> reads=<paths>`
+# A path a text only runs (`run`, `bash <path>`) holds nothing, unless a line naming it edits it or reports it broken. A ticket with no path and no such statement is listed like any other, with `files=?`
+# (its scope is unknown: no `proof` field, no overlap), and --why prints `# scope <KEY> unknown` for it. --why also prints `# scope <KEY> <source>: <paths> reads=<paths>`
 # and `(from <source>)` on an `# overlap` line. A ticket whose next step is stated to write nothing (a `Writes:` line with no path and
 # that statement, or a remainder with no path and that statement) lists with files=- and a trailing `proof` field, and --why adds ` nowrite` after its source.
 #
@@ -197,6 +208,16 @@
 # Output, one line per ticket, tab-separated:
 #   <LOCAL|CLOUD> <KEY> <priority> <fixVersion|-> <title> files=<a,b|->  [hook|proof|proof-staging=<needs>]
 #
+# The ranked queue (--queue, opt-in; refused with --resume-only and --why-ticket): after the listing's last line, when an
+# unreleased version exists, one head and one line per open ticket of the earliest unreleased version (Epics and
+# Sub-tasks left out), numbered 1..N in ranked() order, tab-separated after the marker:
+#   # queue-head <version> <N> doc=<--doc stem|none> pline=<8 hex of sha256 over the priority: keys, one per line|none> owners=<known|unknown>
+#   # queue <n> <KEY> <Jira priority|no priority> <in-flight|incoming|owner-unknown> <title>
+# owners=known when a worker source was named (--owners, even empty; --workers-from; WORKERS_FROM) and neither it nor the
+# open-PR list failed to read. in-flight = a worker or an open PR holds the key; else incoming when owners=known, else
+# owner-unknown. Dispatching a ticket renumbers nothing; closing one moves every later ticket up. A run without
+# --queue prints what it printed before; the stale pass after a pause prints no queue line.
+#
 # GitHub reads ride the read token through scripts/lib/gh-read.sh (main when none is configured), with no fallback to
 # main on a rate limit.
 #
@@ -245,49 +266,42 @@ REPO="$(cd "$HERE/../../.." && pwd)"
 # shellcheck source=../../lib/jira-project.sh
 . "$REPO/scripts/lib/jira-project.sh"
 top=8; top_set=0; mirror="${NEXT_DISPATCH_MIRROR:-$(jira_mirror_dir)}"
-workers_from="${WORKERS_FROM:-}"; held=""; classify=1; resume_only=0; owners=""; doc=""; pool_only=0; why=0; dispo=0
-why_ticket=""; body_file=""; nd_list_flags=0; scope_batch=""; batch_size=""
+workers_from="${WORKERS_FROM:-}"; held=""; classify=1; resume_only=0; owners=""; owners_set=0; doc=""; pool_only=0; why=0; dispo=0; fill_order=""; queue=0
+why_ticket=""; body_file=""; nd_list_flags=0
 nd_usage() {
-    echo 'usage: next-dispatchable.sh --why-ticket KEY [--body-file FILE] [--mirror DIR] [--doc CHIEF_DOC] [--workers-dir DIR] [--no-classify]; or listing flags --top --why --dispositions --priority-pool-only --resume-only --owners --workers-from --held --scope-batch FILE [--batch-size 1..50]' >&2
+    echo 'usage: next-dispatchable.sh --why-ticket KEY [--body-file FILE] [--mirror DIR] [--doc CHIEF_DOC] [--fill-order PATH] [--workers-dir DIR] [--no-classify]; or listing flags --top --why --dispositions --queue --priority-pool-only --resume-only --owners --workers-from --held (--queue never with --resume-only)' >&2
     exit 2
 }
 workers="${TICKET_STATUS_STATE_DIR:-${HOME:-/tmp}/.himmel/state}/workers"
 while [ "$#" -gt 0 ]; do
-    case "$1" in --top|--why|--dispositions|--priority-pool-only|--resume-only|--owners|--workers-from|--held|--scope-batch|--batch-size) nd_list_flags=1 ;; esac
+    case "$1" in --top|--why|--dispositions|--queue|--priority-pool-only|--resume-only|--owners|--workers-from|--held) nd_list_flags=1 ;; esac
     case "$1" in
-        --scope-batch) [ "$#" -ge 2 ] && [ -n "$2" ] || nd_usage; scope_batch="$2"; shift 2 ;;
-        --batch-size) [ "$#" -ge 2 ] && [ -n "$2" ] || nd_usage; batch_size="$2"; shift 2 ;;
         --why-ticket) [ "$#" -ge 2 ] && [ -n "$2" ] || nd_usage; why_ticket="$2"; shift 2 ;;
         --body-file) [ "$#" -ge 2 ] && [ -n "$2" ] || nd_usage; body_file="$2"; shift 2 ;;
         --workers-dir) workers="${2:-}"; shift 2 || exit 2 ;;
         --resume-only) resume_only=1; classify=0; shift ;;
-        --owners) owners="${2:-}"; shift 2 || exit 2 ;;
+        --owners) owners="${2:-}"; owners_set=1; shift 2 || exit 2 ;;
         --top) top="${2:-}"; top_set=1; shift 2 || exit 2 ;;
         --mirror) mirror="${2:-}"; shift 2 || exit 2 ;;
         --workers-from) workers_from="${2:-}"; shift 2 || exit 2 ;;
         --held) held="${2:-}"; shift 2 || exit 2 ;;
         --no-classify) classify=0; shift ;;
         --doc) doc="${2:-}"; shift 2 || exit 2 ;;
+        --fill-order) fill_order="${2:-}"; shift 2 || exit 2 ;;
         --priority-pool-only) pool_only=1; shift ;;
         --why) why=1; shift ;;
         --dispositions) dispo=1; shift ;;
-        *) echo "usage: next-dispatchable.sh [--top N] [--mirror DIR] [--workers-from MANIFEST] [--held FILE] [--no-classify] [--doc CHIEF_DOC] [--priority-pool-only] [--resume-only] [--owners \"KEY ...\"] [--workers-dir DIR] [--why] [--dispositions]" >&2; exit 2 ;;
+        --queue) queue=1; shift ;;
+        *) echo "usage: next-dispatchable.sh [--top N] [--mirror DIR] [--workers-from MANIFEST] [--held FILE] [--no-classify] [--doc CHIEF_DOC] [--fill-order PATH] [--priority-pool-only] [--resume-only] [--owners \"KEY ...\"] [--workers-dir DIR] [--why] [--dispositions] [--queue]" >&2; exit 2 ;;
     esac
 done
+[ "$queue" = 0 ] || [ "$resume_only" = 0 ] || nd_usage
 if [ -n "$why_ticket" ]; then
     [[ "$why_ticket" =~ ^[A-Z]+-[0-9]+$ ]] || nd_usage
     [ "$nd_list_flags" = 0 ] || nd_usage
 elif [ -n "$body_file" ]; then nd_usage
 fi
-if [ -n "$batch_size" ]; then
-    [ -n "$scope_batch" ] || nd_usage
-    [[ "$batch_size" =~ ^[1-9][0-9]?$ ]] && [ "$batch_size" -le 50 ] || nd_usage
-fi
-if [ -n "$scope_batch" ] && { [ -e "$scope_batch" ] || [ -L "$scope_batch" ]; }; then
-    echo "next-dispatchable: --scope-batch FILE exists, refusing to overwrite it: $scope_batch" >&2
-    exit 2
-fi
-export ND_WHY_TICKET="$why_ticket" ND_BODY_FILE="$body_file" ND_SCOPE_BATCH="$scope_batch" ND_BATCH_SIZE="${batch_size:-25}"
+export ND_WHY_TICKET="$why_ticket" ND_BODY_FILE="$body_file"
 case "$top" in ''|*[!0-9]*|0*) echo "next-dispatchable: --top needs a positive number" >&2; exit 2 ;; esac
 [ "$why" != 1 ] || [ "$top_set" = 1 ] || top=50
 ledger="${HIMMEL_ADMISSIONS_LEDGER:-}"
@@ -297,6 +311,15 @@ if [ -z "$ledger" ] && . "$REPO/scripts/lib/load-dotenv.sh" 2>/dev/null; then lo
 if [ -z "$ledger" ] && . "$REPO/scripts/lib/handover-path.sh" 2>/dev/null; then
     root="$(handover_root 2>/dev/null)" && ledger="$root/admissions-ledger.jsonl"  # swallow-ok: no handover root means no ledger, so no residual is admitted by it
 fi
+nd_fo_default=""; nd_fo_none=0
+if [ -z "$fill_order" ]; then
+    # shellcheck source=scripts/lib/load-dotenv.sh
+    # shellcheck disable=SC1091
+    if . "$REPO/scripts/lib/load-dotenv.sh" 2>/dev/null; then load_dotenv USER_SLUG 2>/dev/null || true; fi  # swallow-ok: no .env means the live USER_SLUG or the git user name answers
+    nd_fo_default="$(GH_CMD=false BITBUCKET_CMD=false bash "$HERE/priority.sh" path 2>/dev/null)" || nd_fo_default=""  # swallow-ok: no path prints `# fill-order absent none`
+    [ -n "$nd_fo_default" ] || nd_fo_none=1
+fi
+export ND_FO_DEFAULT="$nd_fo_default" ND_FO_NONE="$nd_fo_none"
 
 stacked=0
 # shellcheck source=scripts/lib/flags.sh
@@ -304,13 +327,14 @@ stacked=0
 if . "$REPO/scripts/lib/flags.sh" 2>/dev/null && himmel_flag stacked_series 2>/dev/null; then stacked=1; fi  # swallow-ok: an unreadable registry or bad value reads as off, which is today's output
 export ND_STACKED="$stacked"
 export ND_GIT_DIR="${NEXT_DISPATCH_GIT_DIR:-$REPO}" ND_MAIN_REF="${NEXT_DISPATCH_MAIN_REF:-origin/main}"
+export ND_FILL_ORDER="$fill_order" ND_QUEUE="$queue" ND_OWNERS_SET="$owners_set"
 export ND_TOP="$top" ND_MIRROR="$mirror" ND_WORKERS_FROM="$workers_from" ND_HELD="$held" ND_CLASSIFY="$classify" ND_REPO="$REPO" ND_RESUME_ONLY="$resume_only" ND_OWNERS="$owners" ND_DOC="$doc" ND_POOL_ONLY="$pool_only" ND_WORKERS="$workers" ND_WHY="$why" ND_DISPO="$dispo" ND_LEDGER="$ledger" ND_HOLDS="${ND_HOLDS:-$HERE/holds.py}"
 export ND_STAGING="${ND_STAGING:-$HERE/proof_staging.py}" ND_TICKET_POLICY_CLI="${ND_TICKET_POLICY_CLI:-$REPO/marketplace/plugins/himmel-ops/scripts/ticket-policy-cli.mjs}"
 export ND_OWE="$HERE/owe.sh" ND_READINESS="$HERE/readiness.sh"
 
 # shellcheck source=scripts/lib/gh-quota.sh
 . "$REPO/scripts/lib/gh-quota.sh"
-# shellcheck disable=SC2034  # read by the probes in gh-graphql-budget.sh
+# shellcheck disable=SC2034  # read by the probes in gh-quota.sh
 GHQ_GH_CMD="${NEXT_DISPATCH_GH_CMD:-gh}"
 nd_qtmp=""; nd_out=""; nd_flags=""; nd_pred_tmp=""; nd_pid=""; nd_pre=""
 nd_head() {
@@ -365,7 +389,6 @@ if [ -n "$why_ticket" ]; then
     nd_pred_tmp=$(tmpdir) || nd_temp_failure
 fi
 export ND_PRED_TMP="$nd_pred_tmp"
-# an outer kill reaches the run's own process group through timeout, which relays the signal
 trap '[ -z "$nd_pid" ] || kill -TERM "$nd_pid" 2>/dev/null; exit 143' TERM INT HUP
 _TIMEOUT_BIN=""
 [ "$nd_deadline" -eq 0 ] || . "$REPO/scripts/lib/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""  # swallow-ok: no timeout binary runs the scan with its per-read bounds only
@@ -408,7 +431,6 @@ if why_key:
 top = int(os.environ['ND_TOP']); mirror = os.environ['ND_MIRROR']
 repo = os.environ['ND_REPO']
 sys.path.insert(0, os.path.join(repo, 'scripts', 'lib'))
-from env_alias import legacy_names_on
 from fleet_runtime import owned_rows, WorkerStates, worker_keys as gate_keys, title_keys as fr_title_keys
 worker_state = WorkerStates()  # one run: each doc's worker state is asked once, and each directory's manifests are read once for all of them
 
@@ -458,14 +480,11 @@ def ghrun(argv, **kw):
 
 
 def manifest_workers(m):
-    """The manifest's worker array: `workers`, else the pre-rename `legs` while legacy names are on.
-    A legs-only manifest with legacy names off is unreadable (ValueError), never an empty fleet."""
+    """The manifest's `workers` array. A manifest with no `workers` array is unreadable (ValueError), never an empty fleet."""
     w = m.get('workers')
-    if w is None and 'legs' in m and not legacy_names_on():
-        raise ValueError('fleet manifest carries the pre-rename legs array and the legacy-names switch is off')
-    if w is None:
-        w = m.get('legs')
-    return w or []
+    if not isinstance(w, list):
+        raise ValueError('fleet manifest has no workers array')
+    return w
 
 excl = set(filter(None, os.environ.get('NEXT_DISPATCH_EXCLUDE_LABELS',
     'operator-decision,operator,operator-present,operator-gated,blocked,decision,windows-parked,design-deferred,placeholder,held').split(',')))
@@ -935,6 +954,9 @@ def staging_of(i):
         _staged[k] = needs(txt, answers, unread, os.environ['ND_TICKET_POLICY_CLI'])
     return _staged[k]
 
+def files_col(i):
+    return 'files=?' if i['no_scope'] and not i['files'] else 'files=' + (','.join(i['files']) or '-')
+
 def proof_field(i):
     n = staging_of(i)
     return 'proof-staging=' + ','.join(x[0] for x in n) if n else 'proof'
@@ -1085,7 +1107,7 @@ def tier_of(i):
     # 1 operator pool head, 2 operator-directed, 3 Bug High+ / security / data-integrity, 4 the rest of the
     # earliest unreleased version, 5 later or versionless work. Tiers 1-4 are the pool: the stale `priority:`
     # line and the labels never decide whether a current-version ticket is dispatchable.
-    if i['key'] in prio_order or i['labels'] & TIER1_LABELS:
+    if i['key'] in prio_order or i['labels'] & TIER1_LABELS or fo_record(i):
         return 1
     if first_ver is not None and first_ver not in i['ver']:
         return 5
@@ -1096,11 +1118,15 @@ def tier_of(i):
     return 4 if first_ver is not None else 5  # no version list: nothing is known to be current
 
 def band(i):
+    if fo_record(i):
+        return -1
     if first_ver is None or first_ver not in i['ver']:
         return 2
     return 0 if PRIO.get(i['prio'], 5) <= 1 else 1
 
 def ranked(i):
+    if fo_record(i):
+        return (-1, 1) + fo_rank[i['key']]  # the record's own order: (level, bucket, wave, position)
     return (band(i), tier_of(i), prio_order.get(i['key'], 10**6)) + rank(i)
 
 def load_platform_re():
@@ -1248,20 +1274,6 @@ def cited_on_main(key, subject_only=False):
     except (OSError, subprocess.SubprocessError):
         return None
 
-cited_subject_keys = []
-
-def cited_subjects_on_main():
-    if not cited_subject_keys:
-        keys = set()
-        try:
-            out = subprocess.run(['git', '-C', os.environ['ND_GIT_DIR'], 'log', os.environ['ND_MAIN_REF'], '--format=%s'],
-                                 capture_output=True, text=True, errors='replace', timeout=60, check=True).stdout
-            keys = set(re.findall(r'\[([A-Z][A-Z0-9]*-\d+)\]', out))
-        except (OSError, subprocess.SubprocessError):
-            keys = set()
-        cited_subject_keys.append(keys)
-    return cited_subject_keys[0]
-
 def merged_on_main(key):
     # Unknown fails closed in THIS direction: it counts as merged, so a To Do ticket is withheld, never dispatched on a guess.
     return cited_on_main(key) is not False
@@ -1282,6 +1294,122 @@ DONE_RE = re.compile(r"^(?:done|closed|resolved|in public|won['’]?t (?:do|fix)
 def done_key(k):
     i = issues.get(k)
     return bool(i) and (i['cat'].strip().lower() == 'done' or DONE_RE.fullmatch(i['status'].strip()))
+
+def status_word(k):
+    return issues[k]['status'].strip().lower().replace('’', "'") if k in issues else ''
+
+FULFILLED_STATUSES = ('done', 'resolved', 'in public')
+UNFULFILLED_STATUSES = ('wont do', "won't do", 'closed', 'cancelled', 'duplicate', 'rejected')
+
+def fulfilled_key(k):
+    return status_word(k) in FULFILLED_STATUSES
+
+def unfulfilled_closed_key(k):
+    return status_word(k) in UNFULFILLED_STATUSES
+
+COMPLETES_RE = re.compile(r'^[ \t>*_-]*completes[ -]ticket[*_]*[ \t]*:[*_ \t]*(yes|no)\b', re.I | re.M)
+CITED_KEY_RE = re.compile(r'(?<![\w-])([A-Z][A-Z0-9]*-\d+)(?![\w-])')
+SUBJECT_KEY_RE = re.compile(r'\[([A-Z][A-Z0-9]*-\d+)\]')
+SUBJECT_PR_RE = re.compile(r'\(#(\d+)\)\s*$')
+git_citations_memo = []
+git_answers = {}
+
+def git_main_citations():
+    if not git_citations_memo:
+        cites = {}
+        try:
+            out = '' if os.environ.get('ND_RESUME_ONLY') == '1' else subprocess.run(['git', '-C', os.environ['ND_GIT_DIR'], 'log', os.environ['ND_MAIN_REF'], '--reverse', '--format=%H%x00%ct%x00%s%x00%b%x1e'],
+                                                                                     capture_output=True, text=True, errors='replace', timeout=60, check=True).stdout
+        except (OSError, subprocess.SubprocessError):
+            out = ''
+        for rec in out.split('\x1e'):
+            fields = rec.lstrip('\n').split('\x00', 3)
+            if len(fields) < 4:
+                continue
+            sha, ct, subject, body = fields
+            subject_keys = set(SUBJECT_KEY_RE.findall(subject))
+            for k in (subject_keys | set(CITED_KEY_RE.findall(body))) & issues.keys():
+                done_cov = _reader.coverage_done(body, k)
+                if k not in subject_keys and not done_cov:
+                    continue
+                completes = (COMPLETES_RE.findall(body) or ['yes'])[-1].lower()
+                partial = not done_cov and (completes == 'no' or _reader.pr_remainder_units(body, [k])['kind'] != 'none')
+                st = cites.setdefault(k, {'partial': [], 'complete': False, 'any_complete': False, 'subject': False, 'sha': ''})
+                st['sha'], st['subject'] = sha, k in subject_keys
+                if partial:
+                    pr = SUBJECT_PR_RE.search(subject)
+                    st['partial'].append({'pr': pr.group(1) if pr else None, 'body': body})
+                    st['complete'] = False
+                else:
+                    st['partial'], st['complete'], st['any_complete'] = [], True, True
+        git_citations_memo.append(cites)
+    return git_citations_memo[0]
+
+def fulfilling_commit(k):
+    return git_main_citations().get(k, {}).get('any_complete', False)
+
+def lost_targets(handed):
+    return [(t, issues[t]['status'].strip()) for t in dict.fromkeys(handed) if unfulfilled_closed_key(t) and not fulfilling_commit(t)]
+
+for gk, gst in git_main_citations().items():
+    gprs = [p['pr'] for p in gst['partial'] if p['pr']]
+    if gprs and gk not in done_pending and gk not in partials and not done_key(gk):
+        partials[gk] = gprs
+        for p in gst['partial']:
+            if p['pr']:
+                g_ans = _reader.pr_remainder_units(p['body'], [gk])
+                if g_ans['kind'] != 'none':
+                    git_answers[(p['pr'], gk)] = g_ans
+
+def read_fill_order_line(path):
+    if not path:
+        return ''
+    try:
+        lines = open(path, encoding='utf-8', errors='replace').read().splitlines()
+    except OSError:
+        return ''
+    in_state = False
+    for line in lines:
+        if line.startswith('## '):
+            in_state = line.strip() == '## Live state'
+        m = re.match(r'^\s*(?:[-*]\s+)?(?:\*\*)?fill-order:(?:\*\*)?\s*(\S+)', line) if in_state else None
+        if m:
+            return m.group(1)
+    return ''
+
+fo_path = os.environ.get('ND_FILL_ORDER', '') or read_fill_order_line(os.environ.get('ND_DOC', '')) or os.environ.get('ND_FO_DEFAULT', '')
+fo_none = not fo_path and os.environ.get('ND_FO_NONE') == '1'
+fo, fo_rank, fo_parked = None, {}, {}
+if fo_path:
+    fo_spec = importlib.util.spec_from_file_location('fill_order', os.path.join(repo, 'scripts', 'handover', 'chief-kit', 'fill_order.py'))
+    fill_order = importlib.util.module_from_spec(fo_spec)
+    fo_spec.loader.exec_module(fill_order)
+    fo = fill_order.load(fo_path, done_key)
+    fo_rank, fo_parked = fo.rank, fo.parked
+parked_why = {}
+
+def fo_record(i):
+    return i['key'] in fo_rank and i['key'] not in fo_parked
+
+def fo_reason(key):
+    bucket, wake = fo_parked[key]
+    return 'held by fill-order r%d: bucket %s (%s)' % (fo.rev, bucket, wake)
+
+def fill_order_header():
+    # the last line of a normal listing, never of the stale pass: no positional reader sees it
+    if gh_stale:
+        return
+    if fo is None:
+        if fo_none:
+            print('# fill-order absent none')
+        return
+    if fo.state == 'absent':
+        print('# fill-order absent %s' % fo_path)
+    elif fo.state == 'unreadable':
+        print('# fill-order unreadable %s %s' % (fo_path, fo.warn))
+    else:
+        print('# fill-order %sr%d %s overlay=%s%s' % ('stale ' if fo.state == 'stale' else '', fo.rev, fo_path, fo.overlay['kind'] if fo.overlay else 'none',
+                                                   (' ' + fo.warn) if fo.state == 'stale' else ''))
 # a live read carries only the status name, so its Done-category names are listed here
 jira_cmd = os.environ.get('NEXT_DISPATCH_JIRA_CMD')
 live_on = not gh_stale and (bool(jira_cmd) or (os.environ.get('ND_CLASSIFY') == '1' and not os.environ.get('NEXT_DISPATCH_CLASSIFY_CMD')))
@@ -1387,8 +1515,6 @@ def refusals(i, role, first=False):
             if platform_dropped(i):
                 hit('platform', 'platform (dropped-platform title)')
                 if first: return out
-            if residual_out(i):
-                hit('residual', 'residual-depth %d (no residual-must line, no admissions-ledger row)' % residual_depth(i))
         return out
     if i['type'] in ('Epic', 'Sub-task'):
         hit('type', 'type ' + i['type'])
@@ -1434,9 +1560,11 @@ for i in issues.values():
         if tag == 'status-unreadable': withheld_unreadable.append(i['key'])
         drop(i, reason)
         continue
-    if os.environ.get('ND_RESUME_ONLY') != '1' and i['key'] not in done_pending and i['key'] in cited_subjects_on_main():  # a merged PR names the ticket: it needs a check or a proof, never a build
-        drop(i, 'a merged PR on main cites [%s] in its subject' % i['key'])
-        pool_named.append((i, ('pool-done-candidate', 'a merged PR on main cites [%s] in its subject and the ticket is still To Do: the chief closes it, or a proof or RESUME leg checks what remains' % i['key'])))
+    cite = git_main_citations().get(i['key'])
+    if os.environ.get('ND_RESUME_ONLY') != '1' and i['key'] not in done_pending and cite:  # a merged PR names the ticket: it needs a check or a proof, never a build
+        where = 'subject' if cite['subject'] else 'ticket coverage'
+        drop(i, 'a merged PR on main cites [%s] in its %s' % (i['key'], where))
+        pool_named.append((i, ('pool-done-candidate', 'a merged PR on main cites [%s] in its %s and the ticket is still To Do: the chief closes it, or a proof or RESUME leg checks what remains' % (i['key'], where))))
         continue
     cands.append(i)
 if withheld_unreadable:
@@ -1640,7 +1768,7 @@ resume_only = os.environ.get('ND_RESUME_ONLY') == '1'
 def sibling_shape_refused(parsed):
     if not isinstance(parsed, dict):
         return True
-    return any(k in parsed and not isinstance(parsed[k], list) for k in ('workers', 'legs'))
+    return not isinstance(parsed.get('workers'), list)
 
 def own_rows_refused(rows):
     return not isinstance(rows, list) or any(not isinstance(r, dict) or ('doc' in r and not isinstance(r['doc'], str)) or isinstance(r.get('label'), (list, dict)) for r in rows)
@@ -2005,6 +2133,8 @@ def store_remainder(pr, key, ans):
         pass  # swallow-ok: a cache that cannot be written costs the next run one more read
 
 def remainder_of(pr, key):
+    if (pr, key) in git_answers:
+        remainder_cache[(pr, key)] = git_answers[(pr, key)]
     if (pr, key) not in remainder_cache:
         ans = dict(kind='none', handed=[], text='', nowrite=False, chief_owed=[])
         hit = cached_full(pr, key)
@@ -2079,6 +2209,55 @@ def apply_owed_scope(issues, actions, worker_keys, pr_keys):
         i.update(files=files, reads=reads, src='owed next step ' + ','.join(s['id'] for s in steps),
                  no_scope=bool(code) and not files, nowrite=not code, owed_next=steps)
 
+PROOF_VERDICT_RE = re.compile(r'^PROOF VERDICT (KEEP|CLOSE|unknown)\b', re.I)
+proof_hide_secs = int(re.fullmatch(r'\d+', os.environ.get('NEXT_DISPATCH_PROOF_HIDE_SECS') or '') and os.environ['NEXT_DISPATCH_PROOF_HIDE_SECS'] or 86400)
+
+def stamp_epoch(stamp):
+    m = re.fullmatch(r'(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.\d+)?(Z|[+-]\d\d:?\d\d)?', stamp.strip())
+    if not m:
+        return None
+    zone = (m.group(2) or 'Z').replace('Z', '+00:00')
+    zone = zone if ':' in zone else zone[:3] + ':' + zone[3:]
+    try:
+        return datetime.datetime.fromisoformat(m.group(1) + zone).timestamp()
+    except ValueError:
+        return None
+
+def newest_cite_epoch(key):
+    r = subprocess.run(['git', '-C', os.environ['ND_GIT_DIR'], 'log', os.environ['ND_MAIN_REF'], '--fixed-strings', '--grep=[%s]' % key, '--max-count=50', '--format=%ct'],
+                       capture_output=True, text=True, timeout=60, check=True)
+    times = [int(t) for t in r.stdout.split()]
+    return max(times) if times else 0
+
+def proof_verdict_hold(i):
+    blocks = re.split(r'^### ', i['comments'], flags=re.M)[1:]
+    for n in range(len(blocks) - 1, -1, -1):
+        heading, _, text = blocks[n].partition('\n')
+        first = next((ln.strip() for ln in text.splitlines() if ln.strip()), '')
+        m = PROOF_VERDICT_RE.match(first)
+        if not m:
+            continue
+        verdict = m.group(1).upper() if m.group(1).upper() != 'UNKNOWN' else 'unknown'
+        at = stamp_epoch(heading.partition(' — ')[2])
+        if verdict == 'CLOSE' or n != len(blocks) - 1 or at is None or now_s - at >= proof_hide_secs:
+            return None
+        try:
+            if newest_cite_epoch(i['key']) > at:
+                return None
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return None
+        return verdict, at
+    return None
+
+def apply_proof_verdict_hold(issues, worker_keys, pr_keys):
+    for key, i in issues.items():
+        if not i.get('proof_only') or i.get('owed_wait') or i.get('owed_next') or key in worker_keys or key in pr_keys:
+            continue
+        hold = proof_verdict_hold(i)
+        if hold:
+            due = datetime.datetime.fromtimestamp(hold[1] + proof_hide_secs, datetime.timezone.utc).strftime('%Y-%m-%d')
+            i['owed_wait'] = {'id': 'proof-verdict-' + hold[0], 'actor': 'chief', 'due': due}
+
 def read_owed_actions():
     bucket = os.path.dirname(os.environ.get('ND_DOC') or os.environ.get('ND_WORKERS_FROM') or '')
     if not bucket or not os.path.lexists(os.path.join(bucket, 'owed.jsonl')):
@@ -2095,6 +2274,9 @@ def read_owed_actions():
 def predicate_remainder(i):
     answers, problems = [], []
     for pr in partials.get(i['key'], []):
+        if (pr, i['key']) in git_answers:
+            answers.append(dict(git_answers[(pr, i['key'])], pr=pr))
+            continue
         answer = cached_remainder(pr, i['key'])
         if answer is not None:
             answers.append(dict(answer, pr=pr))
@@ -2173,7 +2355,7 @@ def prose_deps(i):
 
 def why_ticket(i):
     key = i['key']
-    order = ('drop', 'held-label', 'held-by-person', 'open-blocker', 'blocker-no-version', 'stale-hold', 'prose-dependency', 'no-scope', 'no-proof', 'core-no-spec')
+    order = ('drop', 'held-label', 'held-by-person', 'open-blocker', 'blocker-no-version', 'stale-hold', 'prose-dependency', 'no-remainder', 'no-proof', 'core-no-spec', 'fill-order-parked')
     gates = {tag: [] for tag in order}
     role = role_of(i)
     if status_unreadable and role in ('To Do', 'RESUME') and not (role == 'To Do' and merged_on_main(key)):
@@ -2212,12 +2394,14 @@ def why_ticket(i):
                 first_due = min(owed, key=lambda p: p['handed'][1])
                 gates['drop'].append('merged PR #%s owes %s by %s' % (first_due['pr'], first_due['handed'][0], first_due['handed'][1]))
             if parts and all(p['kind'] == 'handed-off' for p in parts):
-                gates['drop'].append('remainder on ' + ', '.join(k for p in parts for k in p['handed']))
+                lost = lost_targets([k for p in parts for k in p['handed']])
+                if lost:
+                    gates['drop'].extend('lost-deferral: remainder on %s closed unfulfilled (%s)' % t for t in lost)
+                else:
+                    gates['drop'].append('remainder on ' + ', '.join(k for p in parts for k in p['handed']))
         for part in parts:
             if part['kind'] == 'none':
-                gates['no-scope'].append('merged PR #%s records no remainder' % part['pr'])
-        if i['no_scope'] and key not in briefs:
-            gates['no-scope'].append('nothing says what it writes: no Remaining: text, no readiness: Writes line, no Writes:/Files: line, no path in the description')
+                gates['no-remainder'].append('merged PR #%s records no remainder' % part['pr'])
         if role == 'To Do':
             missing = proof_missing(i)
             if missing:
@@ -2226,7 +2410,12 @@ def why_ticket(i):
                 gates['core-no-spec'].append(core_problem[key])
             elif key in design:
                 gates['core-no-spec'].append(design[key])
-    lines = ['# scope %s %s: %s reads=%s' % (key, i['src'], ','.join(i['files']) or '-', ','.join(i['reads']) or '-')]
+    if role is not None and key in fo_parked:
+        gates['fill-order-parked'].append(fo_reason(key))
+    if i['no_scope'] and not i['files'] and not i['reads'] and not i.get('nowrite'):
+        lines = ['# scope %s unknown' % key]
+    else:
+        lines = ['# scope %s %s: %s reads=%s' % (key, i['src'], ','.join(i['files']) or '-', ','.join(i['reads']) or '-')]
     for tag in order:
         if gates[tag]:
             lines.append('GATE %s %s: %s' % (key, tag, ' '.join(', '.join(gates[tag]).split())))
@@ -2255,6 +2444,7 @@ if why_key:
         apply_owed_scope({why_key: issue}, read_owed_actions(), set(), set())
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as e:
         unknown('owed next-step state unreadable: ' + str(e))
+    apply_proof_verdict_hold({why_key: issue}, set(), set())
     core_spec_pass([issue])
     lines, rc = why_ticket(issues[why_key])
     print('\n'.join(lines))
@@ -2408,6 +2598,7 @@ if owed_bucket and os.path.lexists(os.path.join(owed_bucket, 'owed.jsonl')):
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
         print('# next-dispatchable: owed next-step state unreadable: ' + str(exc), file=sys.stderr)
         sys.exit(3)
+apply_proof_verdict_hold(issues, worker_keys, pr_keys)
 
 for label, doc, lines, wkeys, mine, parse_ok, parse_err in live_workers:
     if not parse_ok:
@@ -2532,7 +2723,6 @@ if inci_keys and not (pr_unknown or owners_unknown):
 
 # In-work tickets nobody holds (and wrapped To Do ones): no worker, no open PR, not parked or blocked.
 needs_note = []  # (key, partial PR numbers that record no remainder) of in-work tickets that need a chief note first
-scope_questions = []  # keys of tickets nothing says the write scope of: a chief question, never silently free
 handed_off = []  # (key, tickets) of in-work tickets whose every partial PR hands its remainder to other tickets
 owed_rows = []  # (key, pr, who, date) of in-work tickets whose newest clear partial PR records a step owed to the chief or operator by a date
 
@@ -2635,7 +2825,7 @@ def delivered_elsewhere(i, parts):
     if k in disposition_slices:
         return None
     clauses = []
-    hit = delivered.comment_delivery('\n## Comments' + i['comments'], [k], done_key)
+    hit = delivered.comment_delivery('\n## Comments' + i['comments'], [k], fulfilled_key)
     if hit:
         clauses.append('comment %s says "%s" and %s is Done' % (hit[1], hit[2], hit[0]))
     else:
@@ -2694,6 +2884,10 @@ for i in () if gh_stale else issues.values():
         continue
     if pr_unknown or owners_unknown:
         continue
+    if i['key'] in fo_parked:  # the operator's record holds it and no running work owns it: gated, never a row
+        parked_why[i['key']] = fo_reason(i['key'])
+        pool_named.append((i, ('pool-gated', parked_why[i['key']])))
+        continue
     if i['merged']:  # nothing to dispatch: the ticket only needs closing
         resume.append(i)
         continue
@@ -2710,17 +2904,19 @@ for i in () if gh_stale else issues.values():
         owed_rows.append((i['key'], first_due['pr'], first_due['handed'][0], first_due['handed'][1]))
         continue
     if parts and all(p['kind'] == 'handed-off' for p in parts):  # nothing left on this ticket: the chief closes it or keeps it as an umbrella
-        handed_off.append((i['key'], [k for p in parts for k in p['handed']]))
+        if not lost_targets([k for p in parts for k in p['handed']]):
+            handed_off.append((i['key'], [k for p in parts for k in p['handed']]))
         continue
     pool_kind = pool_class(i, parts)
     if pool_kind:
         pool_named.append((i, pool_kind))
         continue
-    if i['no_scope'] and i['key'] not in briefs and not resume_only:  # a wrapped worker's brief carries its own Writes line; --resume-only counts orphans, dispatching nothing
-        scope_questions.append(i['key'])
-        continue
     resume.append(i)
-resume.sort(key=ranked if pool_only else rank)
+
+def rrank(i):  # plain listings: the record's RESUME rows first, in record order, then the rest by rank
+    return (0, fo_rank[i['key']]) if fo_record(i) else (1, rank(i))
+
+resume.sort(key=ranked if pool_only else rrank)
 
 def stackable_on(i):
     if pr_unknown or owners_unknown:
@@ -2743,6 +2939,10 @@ for i in cands:
     if i['key'] in worker_keys or i['key'] in pr_keys:  # a live worker or an open PR already owns the ticket
         drop(i, 'owned by ' + owner.get(i['key'], 'a live worker'))
         continue
+    if i['key'] in fo_parked:  # after the owner check, as in the resume loop, and before the design, stackable and proof branches
+        parked_why[i['key']] = fo_reason(i['key'])
+        drop(i, parked_why[i['key']])
+        continue
     if gh_stale and i['key'] in stale_withheld:
         drop(i, 'unconfirmed merge (pre-merge row, GitHub unread)')
         continue
@@ -2753,10 +2953,6 @@ for i in cands:
             drop(i, OWNER_UNKNOWN_DROP_NONE if sourceless else OWNER_UNKNOWN_DROP)
         else:
             free.append(i)
-        continue
-    if i['no_scope']:
-        scope_questions.append(i['key'])
-        drop(i, 'no-scope (nothing says what it writes: a chief question)')
         continue
     if named_unknown and (gh_stale or not pr_unknown):
         drop(i, OWNER_UNKNOWN_DROP_NONE if sourceless else OWNER_UNKNOWN_DROP)
@@ -2810,33 +3006,105 @@ if rate_limited:
     print('# WARN: GitHub rate limit: gh answered "%s"; the reads it refused are unknown, not empty, so rows may be missing' % rate_limited[0])
 for line in unknown_notes:
     print(line)
+
+OVERDUE_LISTED = 15
+OPEN_WORK = ('To Do', 'In Progress', 'In Review', 'IN CI')
+TRACK_SUBS = ('LOST-DEFERRAL', 'PROOF-FAILED-ON-DONE', 'MERGED-PROOF-OWED', 'MERGED-NOT-CLOSED', 'IN-PROGRESS', 'PARTIAL-TODO')
+
+def tidy(text, width):
+    return printable(' '.join(str(text).split())[:width])
+
+def key_order(k):
+    prefix, _, num = k.partition('-')
+    return (prefix, int(num) if num.isdigit() else 0)
+
+def dispatch_truth():
+    overdue, track = [], []
+    sys.path.insert(0, os.path.dirname(os.environ['ND_OWE']))
+    import proof_wake
+    by_key = {}
+    for a in owed_actions:
+        key = str(a.get('key') or (re.search(r'[A-Z][A-Z0-9]*-\d+', str(a.get('text', ''))) or [''])[0] or '-')
+        proof = proof_wake.is_proof_row(a)
+        if proof:
+            by_key.setdefault(key, []).append(a)
+        if a.get('closed'):
+            continue
+        if proof:
+            overdue.append(('-', key, 'owed:%s' % a.get('id', '?'), tidy(a.get('text', ''), 120)))
+        if 'proof-failed-on-done' in (a.get('kind'), a.get('action')):
+            track.append(('PROOF-FAILED-ON-DONE', key, tidy(a.get('text', ''), 120)))
+
+    def settled(key, part):
+        if part['kind'] != 'owed' or part['handed'][0] != 'proof':
+            return False
+        pr = int(part['pr'])
+        prefix = '%s PR #%d: ' % (key, pr)
+        texts = {prefix + line['text'] for line in part.get('owed_lines', []) if line['who'] == 'proof'}
+        rows = [dict(r, source_pr=pr) if r.get('source_pr') is None and r.get('text') in texts else r
+                for r in by_key.get(key, [])]
+        owned = proof_wake.owned(rows, pr)
+        return bool(owned) and all(r['closed'] for r in owned)
+
+    if not (pr_unknown or owners_unknown or rate_limited or timed_out):
+        wanted = [(pr, k) for k, prs in partials.items() if k in issues and issues[k]['status'] in OPEN_WORK and not done_key(k) for pr in prs
+                  if (pr, k) not in remainder_cache and (pr, k) not in git_answers]
+        if wanted:
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(max_workers=min(8, len(wanted))) as pool:
+                list(pool.map(lambda t: remainder_of(*t), wanted))
+        for k in sorted(partials, key=key_order):
+            i = issues.get(k)
+            if not i or done_key(k) or i['status'] not in OPEN_WORK or i['type'] in ('Epic', 'Sub-task') or k in done_pending or k in worker_keys or k in pr_keys:
+                continue
+            if any(pr in unread_prs for pr in partials[k]):
+                continue
+            parts = i['parts'] if 'parts' in i else live_answers([dict(remainder_of(pr, k), pr=pr) for pr in partials[k]])
+            if i.get('owed_next') or not parts or any(p['kind'] == 'none' for p in parts):
+                continue
+            hold = bool(i.get('owed_wait')) or k in disposition_gates or k in readiness_gates()
+            parts = [p for p in parts if not settled(k, p)]
+            if not parts:
+                continue
+            proofs = [p for p in parts if p['kind'] == 'owed' and p['handed'][0] == 'proof']
+            if all(p['kind'] == 'handed-off' for p in parts):
+                for t, st in lost_targets([t for p in parts for t in p['handed']]):
+                    track.append(('LOST-DEFERRAL', k, '%s -> %s (%s)' % (k, t, tidy(st, 40))))
+            elif any(p['kind'] == 'remaining' for p in parts):
+                text = next(p['text'] for p in parts if p['kind'] == 'remaining')
+                pr = next(p['pr'] for p in parts if p['kind'] == 'remaining')
+                track.append(('PARTIAL-TODO' if i['status'] == 'To Do' else 'IN-PROGRESS', k, 'partial PR #%s: %s' % (pr, tidy(text, 80))))
+            elif proofs:
+                pr = proofs[0]['pr']
+                track.append(('MERGED-PROOF-OWED', k, 'merged PR #%s, proof open' % pr))
+                if not hold and not any(r[1] == k for r in overdue):
+                    overdue.append(('-', k, 'pr:#%s' % pr, tidy(next((p['text'] for p in parts if p['pr'] == pr), ''), 120)))
+        cites = git_main_citations()
+        for k in sorted(cites, key=key_order):
+            i = issues[k]
+            if cites[k]['complete'] and k not in partials and k not in done_pending and i['status'] in OPEN_WORK and not done_key(k) \
+                    and i['type'] not in ('Epic', 'Sub-task') and k not in worker_keys and k not in pr_keys:
+                track.append(('MERGED-NOT-CLOSED', k, 'merged on main %s' % cites[k]['sha'][:7]))
+    if overdue:
+        print('# overdue-proof total=%d listed=%d cut=%d' % (len(overdue), min(len(overdue), OVERDUE_LISTED), max(0, len(overdue) - OVERDUE_LISTED)))
+        for due, key, src, text in overdue[:OVERDUE_LISTED]:
+            print('# overdue-proof\t%s\t%s\t%s\t%s' % (key, due, src, text))
+    if track:
+        track.sort(key=lambda t: (TRACK_SUBS.index(t[0]), key_order(t[1]) if t[1] != '-' else ('', 0)))
+        counts = {s: sum(1 for t in track if t[0] == s) for s in TRACK_SUBS}
+        print('# close-track total=%d %s' % (len(track), ' '.join('%s=%d' % (s.lower(), counts[s]) for s in TRACK_SUBS)))
+        for sub, key, detail in track:
+            print('# close-track\t%s\t%s\t%s' % (sub, key, detail))
+
+if not gh_stale and not resume_only:
+    dispatch_truth()
 for k, prs in needs_note:
     unread = any(p in unread_prs for p in prs)
     print('NEEDS-CHIEF-NOTE %s: merged PR %s %s, needs a chief note before it is dispatched%s' % (k, ', '.join('#' + p for p in prs),
           'body could not be read (gh failed)' if unread else 'has no Remaining: line and no deferred line under ## Ticket coverage',
           '' if unread else '; to clear it add one to PR %s\'s body (gh pr edit <n> --body-file), or close %s by hand if nothing remains' % (', '.join('#' + p for p in prs), k)))
 if gh_stale:
-    del scope_questions[:], series_orphans[:]
-scope_questions.sort(key=lambda k: ranked(issues[k]))
-scope_shown = scope_questions if os.environ.get('ND_WHY') == '1' else scope_questions[:top]
-for k in scope_shown:
-    print('NEEDS-CHIEF-NOTE %s: no readable scope: its description names no file, needs a chief note before it is dispatched; to clear it add a Writes: line to the ticket (a unique file name or Writes: specs/... also count), or say no code, or batch it: --scope-batch FILE (docs/handover/chief-sections/scope-helper.md)' % k)
-if len(scope_questions) > len(scope_shown):
-    print('# no readable scope: %d more ticket(s) not shown, --why names them' % (len(scope_questions) - len(scope_shown)))
-if os.environ.get('ND_SCOPE_BATCH'):
-    batch_keys = scope_questions[:int(os.environ['ND_BATCH_SIZE'])]
-    if not batch_keys:
-        print('# scope-batch 0: no ticket lacks a readable scope, %s not written' % os.environ['ND_SCOPE_BATCH'])
-    else:
-        batch_id = time.strftime('%Y%m%dT%H%M', time.gmtime()) + '-' + batch_keys[0]
-        try:
-            with open(os.environ['ND_SCOPE_BATCH'], 'x', encoding='utf-8') as bf:
-                for n, k in enumerate(batch_keys, 1):
-                    bf.write(json.dumps({'batch': batch_id, 'key': k, 'rank': n, 'title': issues[k]['title'], 'excerpt': issues[k]['description'][:600]}, ensure_ascii=False) + '\n')
-        except OSError as e:
-            print('next-dispatchable: --scope-batch could not write %s (%s)' % (os.environ['ND_SCOPE_BATCH'], e), file=sys.stderr)
-            sys.exit(2)
-        print('# scope-batch %d written to %s' % (len(batch_keys), os.environ['ND_SCOPE_BATCH']))
+    del series_orphans[:]
 for k, keys in handed_off:
     print('HANDED-OFF %s: remainder on %s' % (k, ', '.join(dict.fromkeys(keys))))
 for k, pr, who, due in owed_rows:
@@ -2846,7 +3114,7 @@ for k, pr, who, due in owed_rows:
     print('OWED %s: %s owes %s by %s%s' % (k, source, who, due, (' proof-staging=' + ','.join(x[0] for x in named)) if named else ''))
     if named and os.environ.get('ND_WHY') == '1':
         staging_why(issues[k])
-for i, (cls_name, detail) in sorted(pool_named, key=lambda t: (ranked if pool_only else rank)(t[0])):
+for i, (cls_name, detail) in sorted(pool_named, key=lambda t: (ranked if pool_only else rrank)(t[0])):
     print('# %s %s %s' % (cls_name, i['key'], detail))
 if delivered_calls[1]:
     print('# note delivered check capped at %d rows' % DELIVERED_CAP)
@@ -2864,6 +3132,10 @@ if stacked and first_ver and not (pr_unknown or owners_unknown):
     families = {}
     for i in sorted(issues.values(), key=lambda i: int(i['key'].split('-')[1])):
         if not family_candidate(i) or i['key'] in worker_keys or i['key'] in pr_keys:
+            continue
+        if i['key'] in fo_parked:
+            parked_why[i['key']] = fo_reason(i['key'])
+            drop(i, parked_why[i['key']])
             continue
         if any(blocker_state(b) for b in i['blocked_by']):
             continue
@@ -2955,7 +3227,7 @@ def intake_keys():
     return sorted((i['key'] for i in issues.values()
                    if not i['ver'] and i['type'] not in ('Epic', 'Sub-task') and not done_key(i['key']) and not platform_dropped(i)
                    and not any(l.startswith('residual-depth-') for l in i['labels'])
-                   and 'backlog' not in i['labels']
+                   and not (i['status'].lower() == 'backlog' or (i['status'].lower() == 'to do' and 'backlog' in i['labels']))
                    and not any(l.startswith('proposed-') and l != 'proposed-' + str(first_ver) for l in i['labels'])
                    and ('operator-directed' in i['labels'] or (i['type'] == 'Bug' and PRIO.get(i['prio'], 5) <= 1)
                         or (first_ver is not None and 'scope-' + first_ver in i['labels']) or i['key'] in owner
@@ -2967,6 +3239,24 @@ def print_intake(intake):
     if intake:
         print('# intake %d%s: %s' % (len(intake), (' for ' + first_ver) if first_ver else '', ' '.join(intake)))
 
+def queue_text(text):
+    return printable(('%s' % (text,)).replace('\t', ' '))
+
+def print_queue():
+    if os.environ.get('ND_QUEUE') != '1' or first_ver is None:
+        return
+    qs = sorted((i for i in issues.values() if first_ver in i['ver'] and i['type'] not in ('Epic', 'Sub-task') and not done_key(i['key'])), key=ranked)
+    named = os.environ.get('ND_OWNERS_SET') == '1' or bool(workers_from)
+    known = named and not (owners_unknown and not sourceless) and not pr_unknown
+    doc = os.environ.get('ND_DOC', '')
+    stem = re.sub(r'\.md$', '', os.path.basename(doc)) if doc else 'none'
+    pline = hashlib.sha256(''.join(k + '\n' for k in prio_order).encode()).hexdigest()[:8] if prio_order else 'none'
+    print('# queue-head\t%s\t%d\tdoc=%s\tpline=%s\towners=%s' % (queue_text(first_ver), len(qs), queue_text(stem), pline, 'known' if known else 'unknown'))
+    for n, i in enumerate(qs, 1):
+        k, p = i['key'], i['prio']
+        state = 'in-flight' if k in worker_keys or k in pr_keys else 'incoming' if known else 'owner-unknown'
+        print('# queue\t%d\t%s\t%s\t%s\t%s' % (n, k, queue_text(p) if p and p != 'null' else 'no priority', state, queue_text(i['title'])))
+
 def drop_summary():
     # every To Do ticket of the active version that is not listed, by reason (--why: one line each)
     if os.environ.get('ND_WHY') == '1':
@@ -2976,6 +3266,9 @@ def drop_summary():
                 print('# why %s listed %s tier %d' % (k, lane_of[k], tier_of(issues[k])))
         for k in sorted(lane_of, key=lambda k: int(k.split('-')[1])):
             if k in issues:
+                if issues[k]['no_scope'] and not issues[k]['files'] and not issues[k]['reads'] and not issues[k].get('nowrite'):
+                    print('# scope %s unknown' % k)
+                    continue
                 print('# scope %s %s%s: %s%s' % (k, issues[k]['src'], ' nowrite' if issues[k].get('nowrite') else '', ','.join(issues[k]['files']) or '-', ' reads=' + ','.join(issues[k]['reads']) if issues[k]['reads'] else ''))
                 if issues[k].get('nowrite'):
                     staging_why(issues[k])
@@ -3015,6 +3308,8 @@ def drop_summary():
             k = i['key']
             if k in lane_of:
                 d = 'listed ' + lane_of[k]
+            elif k in parked_why:
+                d = parked_why[k]
             elif k in proof_cut:
                 d = 'proof-cut past the proof budget %d' % proof_cut[k]
             elif k in dropped:
@@ -3062,7 +3357,7 @@ def emit_resume(rows, cap=None):
         done += 1
         if i['merged']:
             lane_of[i['key']] = 'MERGED-NOT-CLOSED'
-            say('\t'.join(['MERGED-NOT-CLOSED', i['key'], i['prio'] or '-', ','.join(i['ver']) or '-', i['title'], 'files=' + (','.join(i['files']) or '-'), 'status=' + i['status'], 'last=' + (i['last'] or '-')]))
+            say('\t'.join(['MERGED-NOT-CLOSED', i['key'], i['prio'] or '-', ','.join(i['ver']) or '-', i['title'], files_col(i), 'status=' + i['status'], 'last=' + (i['last'] or '-')]))
             n += 1
             continue
         say_overlaps(i, against_listed=not resume_only)
@@ -3074,7 +3369,7 @@ def emit_resume(rows, cap=None):
 def list_resume(i):
     emitted.append(i)
     lane_of[i['key']] = 'RESUME'
-    say('\t'.join(['RESUME', i['key'], i['prio'] or '-', ','.join(i['ver']) or '-', i['title'], 'files=' + (','.join(i['files']) or '-'), 'status=' + i['status'], 'last=' + (i['last'] or '-')] + (['brief=' + briefs[i['key']]] if i['status'] == 'To Do' and i['key'] in briefs else [])
+    say('\t'.join(['RESUME', i['key'], i['prio'] or '-', ','.join(i['ver']) or '-', i['title'], files_col(i), 'status=' + i['status'], 'last=' + (i['last'] or '-')] + (['brief=' + briefs[i['key']]] if i['status'] == 'To Do' and i['key'] in briefs else [])
                   + ['partial=PR #%s merged, Remaining: %s' % (pr, text) for pr, text in i.get('partial', [])]
                   + ([proof_field(i)] if i.get('nowrite') else [])))
 
@@ -3164,7 +3459,7 @@ def emit_free(rows):
             if i['key'] in design:  # the design dispatch: no lane, and it holds no files against the rest of the list
                 emitted.append(i)
                 lane_of[i['key']] = 'DESIGN'
-                say('\t'.join(['DESIGN', i['key'], design[i['key']], i['prio'] or '-', ','.join(i['ver']) or '-', i['title'], 'files=' + (','.join(i['files']) or '-')] + stale_field()))
+                say('\t'.join(['DESIGN', i['key'], design[i['key']], i['prio'] or '-', ','.join(i['ver']) or '-', i['title'], files_col(i)] + stale_field()))
                 n += 1
                 if n >= top:
                     break
@@ -3176,7 +3471,7 @@ def emit_free(rows):
             if picked_hit(i) and stacked and not held_back_hit(i) and join_series(i, lane, c):
                 continue
             say_overlaps(i)
-            list_free(i, lane, c, '\t'.join([lane, i['key'], i['prio'] or '-', ','.join(i['ver']) or '-', i['title'], 'files=' + (','.join(i['files']) or '-')] + (['hook'] if c == 'HOOK-BYPASS' and not i.get('nowrite') else []) + ([proof_field(i)] if i.get('nowrite') else []) + stale_field()))
+            list_free(i, lane, c, '\t'.join([lane, i['key'], i['prio'] or '-', ','.join(i['ver']) or '-', i['title'], files_col(i)] + (['hook'] if c == 'HOOK-BYPASS' and not i.get('nowrite') else []) + ([proof_field(i)] if i.get('nowrite') else []) + stale_field()))
             n += 1
             if n >= top:
                 break
@@ -3197,11 +3492,42 @@ def emit_free(rows):
         if not joined:
             break
 
+def pool_budget_line():
+    build = [] if owners_unknown or pr_unknown else sorted(k for k in worker_keys - pr_keys if re.fullmatch(r'[A-Z][A-Z0-9]*-[0-9]+', k))
+    parked = [] if pr_unknown else sorted(num for num in pr_meta if num.isdigit())
+    at = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(now_s))
+    state = {'v': 1, 'build': [{'key': k, 'track': 'default', 'ready_to_park': False} for k in build],
+             'parked': [{'key': 'PR-' + num, 'track': 'default', 'pr': int(num), 'ready': False, 'interacting': False, 'parked_at': at, 'draining': False} for num in parked]}
+    try:
+        with tempfile.NamedTemporaryFile('w', suffix='.json') as f:
+            json.dump(state, f)
+            f.flush()
+            r = subprocess.run(['node', os.path.join(repo, 'scripts/lanes/pool-budget.mjs'), 'plan', '--state', f.name], capture_output=True, text=True, timeout=10)
+        if r.returncode != 0:
+            raise ValueError((r.stderr.strip().splitlines() or ['exit %d' % r.returncode])[-1])
+        budget = json.loads(r.stdout)
+        caps, blocked = budget['caps'], list(budget['blocked'])
+        if len(parked) >= caps['parked_pr']:
+            blocked.append('parked-over-cap' if budget['over_cap']['parked'] else 'parked-full')
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError) as e:
+        return '# pool-budget unknown: %s' % printable(e)
+    sys.stderr.write(r.stderr)
+    return '# pool-budget build=%s/%d parked=%s/%d%s' % ('?' if owners_unknown or pr_unknown else len(build), caps['build_wip'],
+                                                         '?' if pr_unknown else len(parked), caps['parked_pr'], ' blocked=' + ','.join(blocked) if blocked else '')
+
 if pool_only:
+    rec_resume, rec_free = [i for i in resume if fo_record(i)], [i for i in free if fo_record(i)]
+    resume, free = [i for i in resume if not fo_record(i)], [i for i in free if not fo_record(i)]
     if resume_only:
+        emit_resume(rec_resume)
         for t in (1, 2, 3, 4):
             emit_resume([i for i in resume if tier_of(i) == t])
     else:
+        skipped = emit_resume(rec_resume, half_up(top - n))
+        held_back[:] = skipped
+        emit_free(rec_free)
+        emit_resume(skipped)
+        held_back[:] = []
         first_fresh_band = min((band(i) for i in free), default=0)
         for b in (0, 1, 2):
             for t in (1, 2, 3, 4):
@@ -3219,22 +3545,26 @@ if pool_only:
     if not resume_only and not gh_stale:
         emit_stackable()
         intake = intake_keys()
+        print(pool_budget_line())
         print('# pool=%d/%d%s' % (n, top, (',INTAKE:%d' % len(intake)) if intake else (',LOW' if n < top else '')))
         print_intake(intake)
     if n == 0 and not proofs and not resume_only and not gh_stale:  # nothing in the pool, or every pool ticket was classified BLOCKED or collided
         print('POOL-EMPTY')
         # the next tier, in rank order and unclassified: for the chief to read, never to dispatch
         for i in [i for i in next_tier if i['key'] not in worker_keys and i['key'] not in pr_keys and not named_unknown][:top]:
-            print('\t'.join(['NEXT-TIER', i['key'], i['prio'] or '-', ','.join(i['ver']) or '-', i['title'], 'files=' + (','.join(i['files']) or '-')]))
+            print('\t'.join(['NEXT-TIER', i['key'], i['prio'] or '-', ','.join(i['ver']) or '-', i['title'], files_col(i)]))
     warn_missing()
     if not resume_only:
         drop_summary()
     stale_tail()
+    fill_order_header()
+    print_queue()
     sys.exit(0)
 if resume_only:
     emit_resume(resume)
     flush_rows()
     warn_missing()
+    fill_order_header()
     sys.exit(0)
 skipped = emit_resume(resume, half_up(top))
 held_back[:] = skipped
@@ -3251,6 +3581,8 @@ drop_summary()
 if os.environ.get('ND_DISPO') == '1':
     print_intake(intake_keys())
 stale_tail()
+fill_order_header()
+print_queue()
 PY
 }
 nd_stale() {
@@ -3263,7 +3595,7 @@ nd_stale() {
         secs="$nd_budget"; [ "$secs" -le "$left" ] || secs="$left"
     fi
     [ -z "$secs" ] || [ -z "$_TIMEOUT_BIN" ] || pre=("$_TIMEOUT_BIN" -k 2 "$secs")
-    ND_STALE=1 ND_CLASSIFY=0 ND_DISPO=0 ND_SCOPE_BATCH="" nd_scan ${pre[@]+"${pre[@]}"} > "$nd_out" &
+    ND_STALE=1 ND_CLASSIFY=0 ND_DISPO=0 ND_QUEUE=0 nd_scan ${pre[@]+"${pre[@]}"} > "$nd_out" &
     nd_pid=$!
     wait "$nd_pid" || { nd_pid=""; return 1; }
     nd_pid=""
@@ -3293,7 +3625,7 @@ if [ -n "$why_ticket" ]; then
     if ! awk -v key="$why_ticket" -v rc="$nd_rc" '
         /^#/ { next }
         $0 == "READY " key { ready++; next }
-        index($0, "GATE " key " ") == 1 && $0 ~ /^GATE [A-Z]+-[0-9]+ (drop|held-label|held-by-person|open-blocker|blocker-no-version|stale-hold|prose-dependency|no-scope|no-proof|core-no-spec): [^ \t][^\t]*$/ { gate++; next }
+        index($0, "GATE " key " ") == 1 && $0 ~ /^GATE [A-Z]+-[0-9]+ (drop|held-label|held-by-person|open-blocker|blocker-no-version|stale-hold|prose-dependency|no-remainder|no-proof|core-no-spec|fill-order-parked): [^ \t][^\t]*$/ { gate++; next }
         index($0, "UNKNOWN " key ": ") == 1 && $0 ~ /^UNKNOWN [A-Z]+-[0-9]+: [^ \t].*$/ { unknown++; next }
         { bad++ }
         END { exit !(!bad && ((rc == 0 && ready == 1 && !gate && !unknown) || (rc == 1 && gate && !ready && !unknown) || (rc == 3 && unknown == 1 && !ready && !gate))) }

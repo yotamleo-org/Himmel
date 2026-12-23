@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
-# Guest-side runner: one local provider over the fixture while sampling system
-# memory. Usage: vm-run-local.sh <scrapling-static|scrapling-stealth|lightpanda|camofox>
-# The provider's command template lives here, so the report is reproducible from
-# the repo. Prints wall seconds and the peak drop in MemAvailable (MB).
+# Guest-side runner: one local provider over the fixture while sampling system memory.
+# Usage: vm-run-local.sh <scrapling-static|scrapling-stealth|lightpanda|camofox>
 set -u
 name=${1:?provider name}
 here=$(cd "$(dirname "$0")" && pwd)

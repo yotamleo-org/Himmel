@@ -4,10 +4,6 @@ set -e
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 GUARDRAIL_BLOCK="$SCRIPT_DIR/hooks/guardrail-block.mjs"
 
-# ── guardrail mode toggle ───────────────────────────────────────
-# `--guardrail-mode global|project` manages the himmel-owned user-level
-# guardrail block via guardrail-block.mjs. Optional; a bare `setup-hooks.sh`
-# installs git hooks (below) and only PRINTS guardrail status (no mutation).
 GUARDRAIL_MODE=""
 ASSUME_YES=0
 for arg in "$@"; do
@@ -24,20 +20,17 @@ if [ "$GUARDRAIL_MODE" = "__next__" ]; then
   echo "setup-hooks: --guardrail-mode requires a value (global|project)" >&2; exit 2
 fi
 
-# Absolute path to node (baked into the hook commands + used to run the module).
 resolve_node() {
   local n
   n=$(command -v node 2>/dev/null) || return 1
   printf '%s\n' "$n"
 }
 
-# Absolute path to a real bash for the wrapper's GUARDRAIL_BASH.
 resolve_bash() {
   command -v bash 2>/dev/null || printf 'bash\n'
 }
 
 confirm() {
-  # $1 = prompt. Honors --yes; on a non-tty with no --yes, callers decide.
   local ans
   [ "$ASSUME_YES" -eq 1 ] && return 0
   read -r -p "$1 [y/N] " ans || return 1
@@ -56,9 +49,6 @@ run_guardrail_mode() {
       echo "guardrail mode already project (no user-level block to remove)."
       return 0
     fi
-    # Destructive: removes the user-level block. NEVER infer consent from a
-    # non-tty — an in-himmel agent runs non-tty and could otherwise strip the
-    # security guardrails machine-wide.
     if [ "$ASSUME_YES" -ne 1 ] && [ ! -t 0 ]; then
       echo "setup-hooks: refusing global->project (removes user-level guardrails) without --yes on a non-interactive shell" >&2
       exit 3
@@ -68,10 +58,6 @@ run_guardrail_mode() {
     return 0
   fi
 
-  # mode = global: prompt only on a real transition; then ALWAYS run install —
-  # it is idempotent (no-op if byte-identical) and re-bakes STALE node/bash/
-  # wrapper paths in place, which is exactly the re-home case where the block
-  # already exists (current == global) but points at old paths.
   if [ "$current" != "global" ]; then
     confirm "Install the himmel user-level guardrail block (-> global)?" || { echo "aborted."; exit 0; }
   fi
@@ -85,7 +71,6 @@ if [ -n "$GUARDRAIL_MODE" ]; then
   exit 0
 fi
 
-# ── git / pre-commit hooks (default) ─────────────────────────────────────────
 if command -v python3 >/dev/null 2>&1; then
   PYTHON=python3
 elif command -v python >/dev/null 2>&1; then
@@ -101,24 +86,16 @@ $PYTHON -m pip install pre-commit --quiet
 echo "==> Installing git hooks..."
 $PYTHON -m pre_commit install
 $PYTHON -m pre_commit install --hook-type pre-push
-# Non-fatal: see setup.sh — a foreign pre-push hook left by
-# pre-commit makes the installer refuse (exit 2); that must not abort the
-# remaining steps. The push-time self-heal retries this install on first push.
 if ! bash "$SCRIPT_DIR/hooks/install-cr-pre-push-legacy.sh"; then
   echo "  WARNING: CR pre-push legacy hook not installed (see above). Setup continues; the push-time self-heal retries this install on first push." >&2
 fi
 $PYTHON -m pre_commit install --hook-type commit-msg
-# Non-fatal, same pattern as the CR pre-push legacy install
-# above: `reference-transaction` is not a `pre-commit install --hook-type`
-# supported type, so it needs its own installer. A failure here must not
-# abort the rest of this refresh.
 if ! bash "$SCRIPT_DIR/hooks/install-main-ref-transaction.sh"; then
   echo "  WARNING: main-branch reference-transaction guard not installed (see above). Setup continues." >&2
 fi
 
 echo "==> Done. Run '$PYTHON -m pre_commit run --all-files' to validate all hooks now."
 
-# Advisory only (no mutation): show the current guardrail mode if node is present.
 if command -v node >/dev/null 2>&1 && [ -f "$GUARDRAIL_BLOCK" ]; then
   echo "==> guardrail mode: $(node "$GUARDRAIL_BLOCK" status 2>/dev/null || echo 'unknown')"
   echo "    Toggle with: bash scripts/setup-hooks.sh --guardrail-mode global|project [--yes]"

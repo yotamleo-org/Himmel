@@ -1,21 +1,5 @@
-// scripts/eval/qmd-quality/score.ts - score qmd ranked lists against the
-// golden set. Pure: reads two JSONL files, prints a TSV.
-//
+// scripts/eval/qmd-quality/score.ts - score qmd ranked lists against the golden set. Pure: reads two JSONL files, prints a TSV.
 //   bun score.ts --golden <golden.jsonl> --runs <runs.jsonl>
-//
-// golden row: {"id","query","collections":[...],"expect":["<coll>/<path>",...]}
-// runs row:   {"id","mode","ranked":["<coll>/<path>",...]}  (best first)
-//
-// Per mode, for ALL queries and per collection (a query's first collection):
-//   hit@1 / hit@5  share of queries with an expected doc in the top 1 / 5
-//   mrr            mean of 1/rank of the first expected doc (0 when absent)
-//   missing        golden queries with no run row for that mode (scored 0)
-// Paths compare case-blind: qmd lowercases the paths it indexes.
-// --ci-out <file>: bootstrap 95% CIs over the ALL queries (hit1, hit5, mrr per
-//   mode) as {"<mode>.hit1":{"lo","hi"},...}, for the eval-runs ledger.
-// --cases-out <file>: per-query {"<id>":{"<mode>.rr":x}}, for a paired compare.
-// Exit 0 scored, 2 bad input (unreadable file, no expect doc, duplicate id,
-// or a mode where every query errored).
 import { readFileSync, writeFileSync } from "node:fs";
 
 export type Golden = { id: string; query: string; collections: string[]; expect: string[] };
@@ -43,7 +27,6 @@ export function validateGolden(golden: Golden[]): string | null {
 
 const norm = (p: string) => p.toLowerCase();
 
-// 1-indexed rank of the first expected doc, 0 when none is ranked.
 export function firstHit(g: Golden, ranked: string[]): number {
   const want = new Set(g.expect.map(norm));
   const i = ranked.findIndex((p) => want.has(norm(p)));
@@ -78,7 +61,6 @@ export function score(golden: Golden[], runs: Run[]): Row[] {
   return rows;
 }
 
-// Per-query reciprocal rank and hit flags, per mode (0 when absent or no run row).
 export type Perq = { rr: number; hit1: number; hit5: number };
 export function perQuery(golden: Golden[], runs: Run[]): Map<string, Map<string, Perq>> {
   const byKey = new Map<string, Run>();
@@ -100,7 +82,6 @@ export function perQuery(golden: Golden[], runs: Run[]): Map<string, Map<string,
   return out;
 }
 
-// mulberry32: a seeded PRNG, so a CI is identical on every run of the same data.
 function prng(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
@@ -112,7 +93,6 @@ function prng(seed: number): () => number {
   };
 }
 
-// Percentile bootstrap CI of the mean (queries resampled with replacement).
 export function bootstrapCI(xs: number[], level = 0.95, reps = 2000, seed = 1): { lo: number; hi: number } {
   const n = xs.length;
   if (n === 0) return { lo: 0, hi: 0 };
@@ -184,8 +164,6 @@ if (import.meta.main) {
     console.error("score: runs file is empty; nothing was measured");
     process.exit(2);
   }
-  // One erroring query is a measured refusal; a mode where all of them errored
-  // is a broken run (model, SDK or index), and scoring it would read as zero.
   const broken = [...new Set(runs.map((r) => r.mode))].filter((m) => runs.every((r) => r.mode !== m || r.error));
   if (broken.length) {
     console.error(`score: every query errored in mode(s) ${broken.join(",")}; refusing to score a broken run`);

@@ -4,18 +4,12 @@ import { underTmp } from '../commands/admissions-ledger.js';
 import { releaseRoot } from './paths.js';
 import { isTestProject } from '../live-test-guard.js';
 
-// The journal of machine Fix Version writes. The client hook records a row only
-// for a write whose own PUT produced the exact newer changelog entry; anything else stays
-// unbound, which is the safe direction. This file does not import history.ts (it imports
-// client.ts); the client hands in a getter and the changelog is read here.
+export interface VersionWriteRow { ts: string; key: string; from: string[]; to: string[]; mechanism: string; entry: string; release?: string; ruling?: string }
 
-export interface VersionWriteRow { ts: string; key: string; from: string[]; to: string[]; mechanism: string; entry: string }
+export interface WriteBinding { release: string; ruling: string }
 
 export interface WriterRow { site: string; mechanism: string; machine: boolean }
 
-// Every file that writes a Fix Version, with the name each write carries. The classifier reads `machine`;
-// a mechanism not on this list, or a write that names nothing, is `hand`. The enumerating test
-// (version-writes.test.ts, I17) fails on a writing file missing here.
 const CREATE = 'scripts/jira/src/commands/create.ts';
 export const WRITER_TABLE: readonly WriterRow[] = [
   { site: CREATE, mechanism: 'create-residual', machine: true },
@@ -29,17 +23,16 @@ export const WRITER_TABLE: readonly WriterRow[] = [
   { site: 'scripts/handover/merge-on-green.sh', mechanism: 'merge-stamp', machine: true },
   { site: 'scripts/cr/class-recurrence.sh', mechanism: 'class-recurrence', machine: true },
   { site: 'scripts/jira/sync-versions.mjs', mechanism: 'sync-versions', machine: true },
-  // Its ruling already agrees, so an RM write is never a repair input.
   { site: 'scripts/jira/src/commands/release.ts', mechanism: 'rm-apply', machine: false },
   { site: CREATE, mechanism: 'hand', machine: false },
   { site: 'scripts/jira/src/operations/create.ts', mechanism: 'hand', machine: false },
   { site: 'scripts/jira/src/commands/edit.ts', mechanism: 'hand', machine: false },
+  { site: 'scripts/jira/src/commands/slice.ts', mechanism: 'hand', machine: false },
   { site: 'scripts/jira/src/commands/versions.ts', mechanism: 'hand', machine: false },
   { site: 'scripts/jira/src/commands/version-freeze.ts', mechanism: 'hand', machine: false },
   { site: 'scripts/handover/chief-kit/versionless-done.sh', mechanism: 'hand', machine: false },
 ];
 
-// A GET against /rest/api/3, handed in by the client (with its own deadline).
 export type Getter = <T>(path: string) => Promise<T>;
 
 export interface WriteRequest {
@@ -56,8 +49,8 @@ export interface PreRead {
   mechanism: string;
   key: string | null;
   set: string[];
-  // The newest Fix Version entry id before the write; null when the key has none (or is being created).
   entry: bigint | null;
+  binding?: WriteBinding;
 }
 
 interface ChangelogItem { field: string; fromString?: string | null; toString?: string | null }
@@ -100,8 +93,17 @@ export function journalPath(env: Record<string, string | undefined> = process.en
 
 /** An explicit machine writer wins over the variable; a hand path reads the variable; unset is hand. */
 export function mechanismOf(writer: string | undefined, env: Record<string, string | undefined> = process.env): string {
-  if (writer && writer !== 'hand') return writer;
+  if (writer && writer !== 'hand') return writer.split('@')[0];
   return env.HIMMEL_VERSION_WRITER?.trim() || 'hand';
+}
+
+export const boundWriter = (mechanism: string, b: WriteBinding): string => `${mechanism}@${b.release}/${b.ruling}`;
+
+function bindingOf(writer: string | undefined): WriteBinding | undefined {
+  const at = writer?.indexOf('@') ?? -1;
+  const slash = writer?.lastIndexOf('/') ?? -1;
+  if (!writer || at < 1 || slash <= at + 1 || slash === writer.length - 1) return undefined;
+  return { release: writer.slice(at + 1, slash), ruling: writer.slice(slash + 1) };
 }
 
 /** The Fix Version entries of a key, newest first. With `after`, only entries newer than it; without, the first page back that holds one. */
@@ -142,7 +144,6 @@ export async function setOf(get: Getter, key: string): Promise<string[]> {
 
 type VersionRef = { name?: string };
 
-// The set a body asks for, or null when it names a version by id (or in a shape this does not read).
 export function requestedSet(before: string[], body: unknown): string[] | null {
   const b = body as { fields?: { fixVersions?: VersionRef[] }; update?: { fixVersions?: Array<{ add?: VersionRef; remove?: VersionRef; set?: VersionRef[] }> } };
   const names = (refs: VersionRef[]): string[] | null => (refs.every((r) => typeof r?.name === 'string') ? refs.map((r) => r.name as string) : null);
@@ -187,7 +188,8 @@ export async function preRead(request: WriteRequest, env: Record<string, string 
   if (scope.key === null) return { journal, mechanism, key: null, set: [], entry: null };
   const set = before ?? await setOf(request.get, scope.key);
   const newest = await newestFixVersionEntry(request.get, scope.key);
-  return { journal, mechanism, key: scope.key, set, entry: newest.id === 'create' ? null : BigInt(newest.id) };
+  const binding = bindingOf(request.writer);
+  return { journal, mechanism, key: scope.key, set, entry: newest.id === 'create' ? null : BigInt(newest.id), ...(binding ? { binding } : {}) };
 }
 
 function append(path: string, row: VersionWriteRow): void {
@@ -215,9 +217,6 @@ export async function recordVersionWrite(request: WriteRequest, response: unknow
   const newer = await fixVersionEntries(get, pre.key, pre.entry);
   const fresh = newer.filter((e) => pre.entry === null || e.id > pre.entry);
   if (fresh.length === 0) return;
-  // Combined items of every newer entry: one move lands as one entry with two items or as two entries.
-  // The items must equal the requested change as listed, not as netted: a later add-then-remove by someone
-  // else nets to nothing but is an entry this write did not produce.
   const added: string[] = [];
   const removed: string[] = [];
   for (const item of fresh.flatMap((e) => e.items)) {
@@ -227,7 +226,56 @@ export async function recordVersionWrite(request: WriteRequest, response: unknow
   const wantAdded = asked.filter((x) => !pre.set.includes(x));
   const wantRemoved = pre.set.filter((x) => !asked.includes(x));
   if (!same(added.sort(), wantAdded.sort()) || !same(removed.sort(), wantRemoved.sort())) return;
-  append(pre.journal, { ts, key: pre.key, from: pre.set, to: after, mechanism: pre.mechanism, entry: String(fresh[0].id) });
+  append(pre.journal, { ts, key: pre.key, from: pre.set, to: after, mechanism: pre.mechanism, entry: String(fresh[0].id), ...pre.binding });
+}
+
+const WRITER_FNS = ['setFixVersion', 'addFixVersionGated'];
+const IDENT = '[A-Za-z_$][\\w$]*';
+const escId = (n: string): string => n.replace(/\$/g, '\\$');
+
+function aliasesOf(text: string, bases: string[]): string[] {
+  const out = new Set(bases);
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const b of [...out]) {
+      const re = new RegExp(`\\b${escId(b)}\\s+as\\s+(${IDENT})|\\b(?:const|let|var)\\s+(${IDENT})\\s*=\\s*(?:[\\w$.]+\\.)?${escId(b)}\\s*[;,\\n]|\\{[^}]*\\b${escId(b)}\\s*:\\s*(${IDENT})[^}]*\\}\\s*=`, 'g');
+      for (const m of text.matchAll(re)) {
+        const a = m[1] ?? m[2] ?? m[3];
+        if (!out.has(a)) {
+          out.add(a);
+          grew = true;
+        }
+      }
+    }
+  }
+  return [...out];
+}
+
+const DECL = /^\s*(?:import\b|export\s+(?:async\s+)?function\b|(?:async\s+)?function\b)|\)\s*:\s*Promise</;
+const FLAG = /--(?:add-|remove-)?fix-version\b|\bfix-version\s+\S+\s+--(?:add|remove)\b|['"`]fix-version['"`][^\]\n]*['"`]--(?:add|remove)['"`]/;
+
+export const FIX_VERSION_TOKEN = /fix-version|fixVersions|setFixVersion|addFixVersionGated/;
+
+const DIRECT = [
+  /['"`]?fixVersions['"`]?\s*:\s*[A-Za-z_$][\w$]*\s*[,})\n]/,
+  /['"`]?fixVersions['"`]?\s*:\s*$/,
+  /[{,]\s*fixVersions\s*[,}]/,
+  /fixVersions['"`]?\]?\s*=[^=]/,
+];
+const ARGV_MULTI = /['"`]fix-version['"`][^\]]*?['"`]--(?:add|remove)['"`]/g;
+
+export function versionWriteSites(text: string): string[] {
+  const calls = new RegExp(`(?<![\\w$])(?:${aliasesOf(text, WRITER_FNS).map(escId).join('|')})\\s*\\(`);
+  const keyVars = [...text.matchAll(new RegExp(`\\b(?:const|let|var)\\s+(${IDENT})\\s*=\\s*['"\`]fixVersions['"\`]`, 'g'))].map((m) => escId(m[1]));
+  const keys = ['[\'"`]?fixVersions[\'"`]?', ...keyVars.map((k) => `\\[\\s*${k}\\s*\\]`)];
+  const body = new RegExp(`(?:${keys.join('|')})\\s*:\\s*(?:\\[|\\$\\()`);
+  const lines = text.split('\n');
+  const hit = new Set<number>();
+  lines.forEach((l, i) => {
+    if (!DECL.test(l) && (calls.test(l) || body.test(l) || FLAG.test(l) || DIRECT.some((d) => d.test(l)))) hit.add(i);
+  });
+  for (const m of text.matchAll(ARGV_MULTI)) hit.add(text.slice(0, m.index).split('\n').length - 1);
+  return [...hit].sort((x, y) => x - y).map((i) => lines[i].trim());
 }
 
 /** Every well-formed row, oldest first; a bad line is skipped and reads as unbound. */
@@ -241,7 +289,6 @@ export function readVersionWrites(path: string): VersionWriteRow[] {
       const names = (v: unknown): boolean => Array.isArray(v) && v.every((x) => typeof x === 'string');
       if (typeof r.ts === 'string' && typeof r.key === 'string' && typeof r.entry === 'string' && typeof r.mechanism === 'string' && names(r.from) && names(r.to)) rows.push(r);
     } catch {
-      // a bad line is skipped
     }
   }
   return rows;

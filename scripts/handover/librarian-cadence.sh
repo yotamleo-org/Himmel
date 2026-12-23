@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# librarian-cadence.sh — the schedule around scripts/handover/librarian.sh, in
-# the graphmap-cadence style: a generated cron runner, a flow-run ledger row per
-# fire, cadence-alert.sh on a failed run and a clear on a completed one.
+# librarian-cadence.sh — the cron schedule around scripts/handover/librarian.sh.
+# Same shape as graphmap-cadence: a generated cron runner, a flow-run ledger row
+# per fire, cadence-alert.sh on a failed run and a clear on a completed one.
 #
 #   librarian-cadence.sh arm [--every-days N] [--apply] [--force] [--dry-run]
 #   librarian-cadence.sh status
@@ -31,8 +31,6 @@ HIMMEL_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 CRONTAB_BIN="${LIBRARIAN_CRONTAB:-crontab}"
 RUNNER_DIR="${LIBRARIAN_RUNNER_DIR:-${HOME:-}/.claude/librarian-cadence}"
 
-# "no crontab for <user>" is an empty table; any other read failure is an error
-# (installing over it would drop the operator's other jobs).
 cron_read() {
     local err
     CRON_TAB=""
@@ -46,8 +44,6 @@ cron_read() {
 }
 cron_entry() { printf '%s\n' "$CRON_TAB" | grep -F "# $TASK_NAME" || true; }
 
-# The runner a fire executes: the librarian under a flow-run row and the shared
-# alert sink. Prints the whole file.
 # shellcheck disable=SC2016  # the runner's own $log, $_rc and $(date) stay literal
 write_runner_body() {
     local apply="$1" q_flow_lib q_alert_lib

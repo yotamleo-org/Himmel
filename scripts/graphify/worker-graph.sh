@@ -1,33 +1,9 @@
 #!/usr/bin/env bash
-# worker-graph.sh — run `graphify query|explain|path` from a worker worktree against the
-# PRIMARY checkout's graphify-out/.
-#
-# WHY: graphify-out/ is gitignored, so a fresh worktree has no graph and a bare
-# `graphify query` fails with "graph file not found". graphify honours the
-# GRAPHIFY_OUT env var, but a `VAR=` prefix typed in a worker drops to the
-# classifier; this wrapper sets it itself. Read-only: it never builds a graph.
-#
-# Usage: bash scripts/graphify/worker-graph.sh query|explain|path <graphify args...>
-#   A larger default --budget (graphify's own 2000 tokens truncates most
-#   answers) is added unless you pass --budget; a TRUNCATED answer gets a
-#   re-run line naming this wrapper on stderr.
-#   query and explain run with graphify's --rationale when the installed graphify has it: a semantic node's stored `rationale` text
-#   follows its NODE line as ` WHY <text>` (query) or is printed as a Rationale line (explain).
-#   A query naming a file or identifier also starts from that node (anchor-seeds.py); the files
-#   whose content best matches its words are added after any anchors (semantic-seeds.py).
-#   A query with no anchor whose best file match is weak (semantic-seeds.py scored) and no --budget
-#   of yours is answered on WEAK_BUDGET tokens under a LOW CONFIDENCE header naming that file.
-#   A why/how query lists doc and rationale nodes before code symbols (rank-why-how.py).
-#   WORKER_GRAPH_OUT=<dir> reads <dir>/graph.json instead of the primary's (the staleness eval's scratch graphs).
-#   With no WORKER_GRAPH_OUT and no graph for the cwd's repo (a vault), the graph of the checkout
-#   this wrapper lives in answers, with a NOTE naming it.
-#   An explain whose name matches several nodes of one file is answered on that file's node, with a NOTE.
-#   If the graph's built_at_commit is behind this worktree's HEAD, a NOTE goes
-#   to stderr (the answer is still printed) so a stale graph is never silent.
+# worker-graph.sh — run `graphify query|explain|path` from a worker worktree against the PRIMARY checkout's graphify-out/ (gitignored, so a worktree has none); read-only, never builds a graph.
+# Usage: bash scripts/graphify/worker-graph.sh query|explain|path <graphify args...>; adds a larger default --budget and, when installed, --rationale.
+# WORKER_GRAPH_OUT=<dir> reads <dir>/graph.json instead; a NOTE on stderr says when the graph's built_at_commit is behind this worktree's HEAD.
 set -u
 
-# A hung graphify must not hang the worker: the probe and every real call run under a deadline
-# that kills the process group. Without GNU timeout they run unbounded.
 # shellcheck source=../lib/timeout-bin.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/timeout-bin.sh" 2>/dev/null
 # shellcheck source=../lib/prim.sh
@@ -74,7 +50,6 @@ if [ -z "${WORKER_GRAPH_OUT:-}" ] && [ ! -f "$out/graph.json" ] \
   gitc=(git -C "$here")
 fi
 if [ ! -f "$out/graph.json" ]; then
-  # absolute paths: the reader may stand in a vault, where a repo-relative scripts/ path does not exist
   if [ -n "$role" ] && [ "$role" != publisher ]; then
     echo "worker-graph: no graph at $out/graph.json. The graph covers code repos, not notes: to search notes run: bash $(dirname "$here")/lib/qmd-bounded.sh query -c <name> \"<question>\". $(node "$GC" remedy 2>/dev/null), then run: bash $here/worker-graph.sh query|explain|path \"<q>\"" >&2
   else
@@ -93,20 +68,19 @@ else
   [ "$n" -gt 0 ] && echo "worker-graph: NOTE graph built at ${built:0:9} is $n commits behind this worktree's HEAD; recent changes are missing" >&2
 fi
 
-# The question is the first argument after the verb that is neither a flag nor a flag's value.
 WEAK_BUDGET=2000
-# --rationale exists only in the fork build until upstream ships it; an older graphify reads it as
-# part of the question and finds no nodes, so it is passed only when the installed graphify lists it.
 rationale=0
 GRAPHIFY_NO_AUTO_REFRESH=1 bounded "$PROBE_SECS" graphify --help 2>&1 | grep -q -- '--rationale' && rationale=1
-has_budget=0 budget=8000 has_seed=0 question="" want="" rest=() args=() graph="$out/graph.json" lowconf="" conf="" score="" file=""
+has_budget=0 budget=8000 has_seed=0 question="" want="" rest=() args=() posa=() flga=() graph="$out/graph.json" lowconf="" conf="" score="" file=""
 for a in "${@:2}"; do
   args+=("$a")
   if [ -n "$want" ]; then
+    flga+=("$a")
     if [ "$want" = budget ]; then budget="$a"; else rest+=("$a"); fi
     [ "$want" = graph ] && graph="$a"
     want=""; continue
   fi
+  case "$a" in -*) flga+=("$a") ;; *) posa+=("$a") ;; esac
   case "$a" in
     --budget) has_budget=1; want=budget; continue ;;
     --budget=*) has_budget=1; budget="${a#--budget=}"; continue ;;
@@ -118,17 +92,14 @@ for a in "${@:2}"; do
     -*) ;;
     *) if [ -z "$question" ]; then
          question="$a"
-         # graphify reads the question first, so --rationale goes right after it.
          [ "$sub" = path ] || [ "$rationale" = 0 ] || { args+=(--rationale); rest+=("$a" --rationale); continue; }
        fi ;;
   esac
   rest+=("$a")
 done
+[ "$sub" != path ] || args=(${posa[@]+"${posa[@]}"} ${flga[@]+"${flga[@]}"})
 set -- "$sub" "${args[@]}"
 
-# graphify seeds on the question's words and never on a file or identifier it names (go.sh,
-# worker_tail_status), so anchor-seeds.py resolves those names; the named nodes and graphify's own
-# seeds then answer on half the budget each, merged with the named nodes first.
 seeds=()
 if [ "$sub" = query ] && [ "$has_seed" = 0 ] && [ -n "$question" ] && command -v python3 >/dev/null 2>&1; then
   case "$budget" in
@@ -136,10 +107,6 @@ if [ "$sub" = query ] && [ "$has_seed" = 0 ] && [ -n "$question" ] && command -v
     *) budget=$((10#$budget))
        while read -r sid; do [ -n "$sid" ] && seeds+=(--seed "$sid"); done \
          < <(python3 -I "$(dirname "${BASH_SOURCE[0]}")/anchor-seeds.py" seeds "$graph" "$question")
-       # A question naming no file or identifier has no anchor; semantic-seeds.py adds the files
-       # whose content matches its meaning after any anchors. Its first line says how well the
-       # best file matches; with no anchor and no --budget of the caller's, a weak match gets
-       # WEAK_BUDGET tokens, not the full budget, and a header naming the seed.
        anchored=${#seeds[@]}
        { read -r conf score file
          while read -r sid; do
@@ -197,8 +164,6 @@ if len(files) == 1:
     ans="$(GRAPHIFY_OUT="$out" bounded "$CALL_SECS" graphify "$@")"; rc=$?
   fi
 fi
-# graphify ranks by name match, so a why/how answer led with code symbols; rank-why-how.py lists
-# doc and rationale nodes first for those questions and leaves any other question untouched.
 if [ "$sub" = query ] && command -v python3 >/dev/null 2>&1; then
   ranked="$(printf '%s' "$ans" | python3 -I "$(dirname "${BASH_SOURCE[0]}")/rank-why-how.py" "$graph" "$question" "$budget")" && ans="$ranked"
 fi

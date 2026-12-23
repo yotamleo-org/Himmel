@@ -11,13 +11,14 @@ too long: say less, or send the detail as a file.
 
 **A report of an action says the action.** A reply that reports something you ran says it in plain
 words first, then `Ran:` and the command as plain text, cut at 120 characters, with no secret, no
-backtick and no `$`. Example: `Stopped the stale waiter (pid 4242). Ran: kill 4242`. The command's
+backtick and no `$`. Example: `Stopped the stale waiter (pid 4242). Ran: stopped pid 4242 with TERM`. The command's
 words raise the chance the classifier refuses the reply; the approval card then shows a `Does:` line
 that reads the reply, so the operator can tell what it only sends; that line fits the whole reading, its routing words included, to 100
 escaped characters and ends `…` when it is cut, while the 120-character cut above is the reported command's. A command a PreToolUse guard
-refuses is written in words after `Ran:` (a forced kill by signal number reads `kill with signal
+refuses is written in words after `Ran:` (a forced kill by signal number reads `stop with signal
 KILL on 4242`): a reply that holds such a shape is denied by the destructive-command guard before
-the classifier runs, makes no card, and is rewritten in words and sent again.
+the classifier runs, makes no card, and is rewritten in words and sent again. `guard-chief-kill.sh` refuses the
+word `kill` anywhere in a chief's Bash command, a reply argument included, so write the action in words without it.
 
 **A mixed answer is read back before you act on it.** When an operator reply opens with yes or no but
 then argues the other way ("Yes we should verify as part of completion of the work", meant as no), or
@@ -27,7 +28,8 @@ ask yet. Send one line that says how you read it ("I read that as no: the rule s
 only — right?") with `chief-route.ts reply`, then record the operator's answer with the command the
 line prints: `bash scripts/handover/chief-kit/reply-readback.sh confirm <inbox> <n> --words "<their
 words>"`. `reply-readback.sh open <inbox>` lists what is still owed; `check <inbox>` exits 3 while any
-mark is open.
+mark is open. `rulings-in-force.sh record` runs `reply-readback.sh gate` and exits 3 the same way, on
+the inbox named by `--inbox`, else `HIMMEL_CHIEF_INBOX`, else `consoles/$CHIEF_NAME.md` in the bridge root.
 
 Read on demand from `chief-template.md` step 11 (Telegram inbox). Run from the repo root:
 
@@ -75,8 +77,8 @@ bun scripts/telegram/chief-route.ts send-file <chat_id> <path> ["<caption>"]
   | Round of a kind | Sealed when |
   |---|---|
   | 1 to 5 | always, as a full round |
-  | 6 | round 5 of either kind left a blocking finding (major, unrated, `reopens` or `regression`), or a `round-critical` record without `--restores` (a finding ruling or a `--closure --finding <list>` round, the route when a ruling ordered the bytes changed after a minors-only round 5) opens it; it is a closure check, built with `closure-pack <KEY> <spec\|plan> --specs <bucket>/specs` |
-  | 7 and on | only a `round-critical` record opens it: under standing decision 1418 the chief writes the verbatim-decision file itself (it names the ticket, quotes the operator's words of 1418 and gives the chief's own reason; decision 1419 is the worked example), then runs `round-critical <KEY> --decision <d> --quote "<operator words>" --closure --finding <list>` (or `--finding <id>` without `--closure` for an operator-critical finding); the chief never skips the file |
+  | 6 | round 5 of either kind left a blocking finding (major, unrated, `reopens` or `regression`), or a `round-critical` record without `--restores` (a finding ruling or a `--closure --finding <list>` round, the route when a ruling ordered the bytes changed after a minors-only round 5) opens it; it is a closure check, run by the minerva skill's Closure round recipe (`closure-pack <KEY> <spec\|plan> --writer`, `closure-writer`, `closure-critic`, `--after-check`); a writer edit over the budget is refused and restored with `closure-pack --restore` |
+  | 7 and on | only a `round-critical` record opens it: under standing decision 1418 the chief writes the verbatim-decision file itself (it names the ticket, quotes the operator's words of 1418 and gives the chief's own reason; decision 1419 is the worked example), then runs `round-critical <KEY> --decision <d> --quote "<operator words>" --closure --finding <list>` (or `--finding <id>` without `--closure` for an operator-critical finding); the chief never skips the file; the round runs from the same Closure round recipe, and round 8 and on are the chief's call under standing decision 1656, recorded in a decision file that quotes it |
 
   At every round past the cap, `--closure --finding <list>` names every finding of the opened kinds' latest returns,
   of every severity, kind-qualified (`spec:F40,spec:F41,plan:P31`); a bare id, an omitted or unknown one, or a bare
@@ -97,7 +99,7 @@ bun scripts/telegram/chief-route.ts send-file <chat_id> <path> ["<caption>"]
   different rounds the verb refuses and names each `--round`. A `round-reset` is refused, and read as invalid, on a
   decision any earlier record already spent. The refusal text of a lagging kind ends with the `--closure --round` line to type.
 
-  The four records run only from the chief's console (`HIMMEL_CONSOLE=1`), each with `--specs <bucket>/specs` like
+  The four records run only from the chief (`HIMMEL_CONSOLE=1`), each with `--specs <bucket>/specs` like
   `closure-pack` and `round-status`, and each is checked again on every read: `round-override <KEY> --findings <id,...> --why "<line>" --chief <session> --decision <d> --quote "<operator words>"`, once per ticket, ever, naming
   open blocking ids, with the same decision file and quote as `round-critical` (a call without them is refused; an old ledger row without them still reads); `round-reclass <KEY> --round <spec|plan>:<n> --why "<line>" --chief <session>`, once per closure round, which re-classes a closure round stored before a classifier fix towards blocking and is refused once a `reset`, `critical`, `override` or `extension` record, or a later round or re-class of the same critic, follows that round; `round-critical <KEY> --finding <id> --decision <d> --quote "<operator words>" [--no-round]`, the
   operator's ruling on an operator-critical finding, which closes it and, without `--no-round`, also opens one
@@ -287,6 +289,10 @@ under the anchor's specs root makes every key of the record read `SPEC-STALE`, t
 cannot be re-signed while it exists: a supersession is itself a fresh group signing, so it must keep every key of the old
 record and releases no member. The check covers only the anchor's specs root; a member ledger under another specs root
 is not seen. No ledger is deleted to recover signability, and no automatic recovery is described or built.
+
+## Restart a hung bridge
+
+Run `bash scripts/handover/chief-kit/restart-telegram-bridge.sh` with no argument. It restarts `telegram-bridge.service` only, waits up to 10 s for `active` and prints one `OK` or `FAIL` line (exit 0 only when active). Any argument is refused with exit 2; never pass a unit name.
 
 ## Inbox routing
 

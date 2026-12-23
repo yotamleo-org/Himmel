@@ -194,6 +194,13 @@ mk80() {
     tok80="$(token_of "$(HANDOVER_DIR="$root" bash "$QL" acquire "$doc80" 2>&1)")"
 }
 lock80() { HANDOVER_DIR="$root" bash "$QL" status "$doc80" >/dev/null 2>&1 && echo free || echo held; }
+reap80() {
+    local p c
+    for p in "$@"; do
+        for c in $(pgrep -P "$p" 2>/dev/null); do reap80 "$c"; done
+        kill -KILL "$p" 2>/dev/null || true
+    done
+}
 
 mk80 sleeper
 sleep 300 & sleeper80=$!
@@ -261,6 +268,7 @@ rc=0; out="$(wrap80 "$doc80" "$tok80")" || rc=$?
 check "80 TERM-ignoring descendant: wrap succeeds" "$rc" "0"
 check "80 TERM-ignoring descendant: stopped" "$(kill -0 "$mid80" 2>/dev/null && echo alive || echo dead)" "dead"
 kill -KILL "$waiter80" "$mid80" "$grand80" 2>/dev/null; wait "$waiter80" 2>/dev/null
+printf '#!/usr/bin/env bash\nsleep 300\ntrue\n' > "$w80/mid.sh"
 
 mk80 argvchanged
 bash "$w80/chief-wait.sh" & waiter80=$!
@@ -273,7 +281,7 @@ check "80 changed descendant argv: names the reason" "$(printf '%s\n' "$out" | g
 check "80 changed descendant argv: descendant left running" "$(kill -0 "$foreign80" 2>/dev/null && echo alive || echo dead)" "alive"
 check "80 changed descendant argv: waiter left running" "$(kill -0 "$waiter80" 2>/dev/null && echo alive || echo dead)" "alive"
 check "80 changed descendant argv: lock still held" "$(lock80)" "held"
-kill "$waiter80" "$foreign80" 2>/dev/null; wait 2>/dev/null
+reap80 "$waiter80" "$foreign80"; wait 2>/dev/null
 
 mk80 emptycmd
 bash "$w80/chief-wait.sh" & waiter80=$!
@@ -285,7 +293,7 @@ check "80 empty descendant cmd: wrap refused (rc 5)" "$rc" "5"
 check "80 empty descendant cmd: descendant left running" "$(kill -0 "$foreign80" 2>/dev/null && echo alive || echo dead)" "alive"
 check "80 empty descendant cmd: waiter left running" "$(kill -0 "$waiter80" 2>/dev/null && echo alive || echo dead)" "alive"
 check "80 empty descendant cmd: lock still held" "$(lock80)" "held"
-kill "$waiter80" "$foreign80" 2>/dev/null; wait 2>/dev/null
+reap80 "$waiter80" "$foreign80"; wait 2>/dev/null
 
 mk80 mixed
 bash "$w80/chief-wait.sh" & waiter80=$!
@@ -296,7 +304,7 @@ rc=0; out="$(wrap80 "$doc80" "$tok80")" || rc=$?
 check "80 waiter plus foreign process: wrap refused (rc 5)" "$rc" "5"
 check "80 waiter plus foreign process: waiter left running" "$(kill -0 "$waiter80" 2>/dev/null && echo alive || echo dead)" "alive"
 check "80 waiter plus foreign process: WRAPPED not written" "$(grep -c WRAPPED "$doc80")" "0"
-kill "$waiter80" "$foreign80" 2>/dev/null; wait 2>/dev/null
+reap80 "$waiter80" "$foreign80"; wait 2>/dev/null
 
 mk80 badtoken
 bash "$w80/chief-wait.sh" & waiter80=$!
@@ -306,7 +314,7 @@ rc=0; out="$(wrap80 "$doc80" "wrong-token")" || rc=$?
 check "80 wrong token: wrap refused" "$([ "$rc" -ne 0 ] && echo refused || echo ran)" "refused"
 check "80 wrong token: waiter left running" "$(kill -0 "$waiter80" 2>/dev/null && echo alive || echo dead)" "alive"
 check "80 wrong token: WRAPPED not written" "$(grep -c WRAPPED "$doc80")" "0"
-kill "$waiter80" 2>/dev/null; wait "$waiter80" 2>/dev/null
+reap80 "$waiter80"; wait "$waiter80" 2>/dev/null
 
 mk80 lookalike
 sleep 300 & foreign80=$!
@@ -374,7 +382,7 @@ for i in $(seq 1 30); do
     printf '%s\n' '# worker' '## Results' "- 10:00 LIVE — $(printf 'x%.0s' $(seq 1 180))" > "$root/tester/cap82/DEMO-leg82-N$i.md"
     legs82="$legs82${legs82:+,}{\"label\":\"N$i\",\"doc\":\"$root/tester/cap82/DEMO-leg82-N$i.md\"}"
 done
-printf '{"schema":1,"legs":[%s]}\n' "$legs82" > "$root/tester/cap82/DEMO-nextleg-${today}A-chief.fleet.json"
+printf '{"schema":1,"workers":[%s]}\n' "$legs82" > "$root/tester/cap82/DEMO-nextleg-${today}A-chief.fleet.json"
 for i in $(seq 1 20); do printf '%s\n' "- 11:$i LIVE — $(printf 'y%.0s' $(seq 1 200))" >> "$doc82A"; done
 go82="last GO: \`82:abc\` KEEP-82-GO$(printf ', prior 8:abcdef12%.0s' $(seq 1 150))"
 awk -v go="$go82" '/^last GO:/ { print go; next } /^queue:/ { print "queue: KEEP-82-MARKER"; next } /^decisions:/ { print "decisions: KEEP-82-DEC"; print "priority: KEEP-82-PRI"; next } { print }' "$doc82A" > "$doc82A.new" && mv "$doc82A.new" "$doc82A"
@@ -460,7 +468,7 @@ mk85() {
     local b="$1" d="$root/tester/$1"
     chief new --bucket "$b" >"$tmp/out85-$b"
     printf '%s\n' '# worker' '## Results' '- 10:00 READY 5 aaaa GREEN' '- 10:05 WRAPPED — done' > "$d/DEMO-85-N1.md"
-    printf '{"schema":1,"legs":[{"label":"N1","doc":"%s"}]}\n' "$d/DEMO-85-N1.md" > "$d/DEMO-nextleg-${today}A-chief.fleet.json"
+    printf '{"schema":1,"workers":[{"label":"N1","doc":"%s"}]}\n' "$d/DEMO-85-N1.md" > "$d/DEMO-nextleg-${today}A-chief.fleet.json"
 }
 mk85 cap85x
 mk85 cap85y
@@ -477,7 +485,7 @@ doc86A="$root/tester/carrysrc/DEMO-nextleg-${today}A-chief.md"
 doc86B="$root/tester/carrydst/DEMO-nextleg-${today}B-chief.md"
 pri86='priority: 6127 | 6137(K1) 6143(K7) | 6123 6125'
 dec86='decisions: OPERATOR 10-17 (BINDING): free slots fill only from the priority pool'
-epi86='epics: HIMMEL-6169=12'
+epi86='epics: ACME-6169=12'
 ver86='versions: v1.1.3'
 tpl86='tracker-plan: /fixture/plan'
 rel86='release: v1.1.3-4'
@@ -514,16 +522,16 @@ check "86 a PRIORITY-PRUNE bullet accepts an emptied priority: line" "$rc86" "0"
 chief new --bucket rmsrc >/dev/null
 doc86bA="$root/tester/rmsrc/DEMO-nextleg-${today}A-chief.md"
 doc86bB="$root/tester/rmdst/DEMO-nextleg-${today}B-chief.md"
-printf '%s\n' '- 07:12 residual-must HIMMEL-302 (security)' 'residual-must HIMMEL-303 (data loss)' \
-    '- 07:40 residual-must HIMMEL-302 (security)' '- 08:01 LIVE — said residual-must HIMMEL-304 in prose' \
+printf '%s\n' "- 07:12 residual-must $KP-302 (security)" "residual-must $KP-303 (data loss)" \
+    "- 07:40 residual-must $KP-302 (security)" "- 08:01 LIVE — said residual-must $KP-304 in prose" \
     'docs name a residual-must <KEY> line' >> "$doc86bA"
 rc86b=0
 chief next --bucket rmdst --doc "$doc86bA" >/dev/null 2>&1 || rc86b=$?
 check "86b next succeeds against a doc carrying residual-must lines" "$rc86b" "0"
 check "86b the timestamped residual-must bullet reaches the successor as a bare line" \
-    "$(grep -Fxc 'residual-must HIMMEL-302 (security)' "$doc86bB" 2>/dev/null)" "1"
+    "$(grep -Fxc "residual-must $KP-302 (security)" "$doc86bB" 2>/dev/null)" "1"
 check "86b the bare residual-must line reaches the successor" \
-    "$(grep -Fxc 'residual-must HIMMEL-303 (data loss)' "$doc86bB" 2>/dev/null)" "1"
+    "$(grep -Fxc "residual-must $KP-303 (data loss)" "$doc86bB" 2>/dev/null)" "1"
 check "86b a prose mention of residual-must is not carried" \
     "$(grep -c "$KP-304" "$doc86bB" 2>/dev/null)" "0"
 check "86b the successor lines are read by next-dispatchable's regex" \
@@ -789,6 +797,53 @@ check "9502 bound: a direction just above the old 40,000-byte part bound is one 
 mk91 big92b "(46) other ruling" "-" "$(dirn92 "$new92")"; run91 big92b
 check "9502 bound: a direction just above the new 48,000-byte part bound is two companions" "$(parts92 big92b)" "2"
 check "9502 bound: no companion is over 48,000 bytes" "$(find "$root/tester/big92b/specs/decisions" -name 'chief-direction-*-p*.md' -size +"$new92"c | wc -l | tr -d ' ')" "0"
+w49="$(printf 'ruling text %.0s' $(seq 1 50))"
+dirm49() { local i; for i in $(seq "$1" "$2"); do printf 'OPERATOR 11-05 AB (BINDING, carry to every successor; decision %d): %s\n\n' "$((900 + i))" "$w49"; done; }
+idx49() { LC_ALL=C awk '$0 == "## Current direction" { f = 1; next } f && /^## / { exit } f && /^OPERATOR / { n += length($0) + 1 } END { print n + 0 }' "$1"; }
+more49() { python3 -I -c 'import sys
+p, add = sys.argv[1], sys.argv[2]
+L = open(p, encoding="utf-8").read().split("\n")
+c = L.index("## Current direction")
+n = next(i for i in range(c + 1, len(L)) if L[i].startswith("## "))
+L[n:n] = [add, ""]
+open(p, "w", encoding="utf-8").write("\n".join(L))' "$1" "$2"; }
+mk91 b49 "(46) other ruling" "-" "$(dirm49 1 30)"; run91 b49
+c49="$root/tester/b49/DEMO-nextleg-${today}C-chief.md"
+check "9649 direction budget: 30 rulings carry an index of at most 12000 bytes" "$([ "$(idx49 "$c49")" -le 12000 ] && echo yes || echo no)" "yes"
+check "9649 direction budget: an index within its budget prints no overrun warning" "$(printf '%s\n' "$out91" | grep -c 'over its .*-byte budget')" "0"
+first49="$(grep -m1 '^OPERATOR 11-05 AB, decision 901' "$c49" | cut -c1-90)"
+more49 "$c49" "$(dirm49 31 60)" || check "9649 direction budget: 30 more rulings were added to the first successor doc" no yes
+out49="$(chief next --bucket b49 --doc "$c49" 2>&1)"; rc49=$?
+d49="$root/tester/b49/DEMO-nextleg-${today}D-chief.md"
+check "9649 direction budget: the second succession passes" "$rc49" "0"
+check "9649 direction budget: after 30 more rulings the earlier shortened lines are cut again and the index holds 12000 bytes" "$([ "$rc49" -eq 0 ] && [ "$(idx49 "$d49")" -le 12000 ] && echo yes || echo no)" "yes"
+check "9649 direction budget: a line cut again still starts with its earlier reading" "$(grep -cF -- "$(printf '%s' "$first49" | cut -c1-70)" "$d49")" "1"
+check "9649 direction budget: the second succession in budget prints no overrun warning" "$(printf '%s\n' "$out49" | grep -c 'over its .*-byte budget')" "0"
+check "9649 direction budget: a companion holds the full original of the first ruling" "$(cat "$root"/tester/b49/specs/decisions/chief-direction-"${today}"*-p*.md | grep -c '^OPERATOR 11-05 AB (BINDING, carry to every successor; decision 901)' | sed 's/^[1-9][0-9]*$/held/')" "held"
+check "9649 direction budget: a line cut again keeps its text from before the cut in a companion" "$(cat "$root"/tester/b49/specs/decisions/chief-direction-"${today}"*-p*.md | grep -c '^OPERATOR 11-05 AB, decision 901' | sed 's/^[1-9][0-9]*$/held/')" "held"
+mk91 f49 "(46) other ruling" "-" "$(dirm49 1 200)"; run91 f49
+check "9649 direction budget: 200 rulings pass" "$rc91" "0"
+check "9649 direction budget: an index held over its budget by the per-ruling floor prints the overrun, with its size" "$(printf '%s\n' "$out91" | grep -c 'Current direction index is [0-9]* bytes for 200 rulings, over its 12000-byte budget')" "1"
+mk91 g49 "(46) other ruling" "-" "$(dirm49 1 150)"; run91 g49
+check "9649 direction budget: 150 rulings that fit once the first 40 get less than double the floor print no overrun" "$(printf '%s\n' "$out91" | grep -c 'over its .*-byte budget')" "0"
+check "9649 direction budget: 150 rulings hold 12000 bytes" "$([ "$(idx49 "$root/tester/g49/DEMO-nextleg-${today}C-chief.md")" -le 12000 ] && echo yes || echo no)" "yes"
+path49="OPERATOR 11-05 AB (BINDING, carry to every successor; decision 777): Never run scripts/evidence/drivers/himmel/9649.sh and keep every other word of this ruling in view as well"
+mk91 k49 "(46) other ruling" "-" "$(dirm49 1 50)"$'\n\n'"$path49"$'\n\n'"$(dirm49 51 150)"; run91 k49
+check "9649 direction budget: a reading with a long path after a short prefix is cut inside the path, not back to the prefix" "$(grep -c '^OPERATOR 11-05 AB, decision 777: Never run scripts/' "$root/tester/k49/DEMO-nextleg-${today}C-chief.md")" "1"
+long49="OPERATOR 11-05 AB, decision 5 (carry): $w49"
+mk91 h49 "(46) other ruling" "-" "$ptr92"$'\n\n'"$long49"$'\n\n'"$(dirm49 1 30)"; comp92 h49; run91 h49
+check "9649 direction budget: a shortened-looking line with no full text in any companion passes" "$rc91" "0"
+check "9649 direction budget: that line is cut in the successor" "$(grep -cF -- "$long49" "$root/tester/h49/DEMO-nextleg-${today}C-chief.md")" "0"
+check "9649 direction budget: its text from before the cut is in a companion file" "$(cat "$root"/tester/h49/specs/decisions/chief-direction-"${today}"-p*.md | grep -cxF -- "$long49")" "1"
+mk91 i49 "(46) other ruling" "-" "$ptr92"$'\n\n'"$long49"$'\n\n'"$(dirm49 1 30)"; mkdir -p "$root/tester/i49/specs/decisions"
+printf '%s\n\n%s\n' '# Current direction, full text (part 1 of 1), byte for byte, written by chief.sh next' "OPERATOR 11-05 AB (BINDING, decision 7): $w49" > "$root/tester/i49/$rel92" || check "9649 direction budget: the earlier companion was written" no yes
+run91 i49
+check "9649 direction budget: a line whose wording another ruling's companion text shares keeps its own text in a companion" "$(cat "$root"/tester/i49/specs/decisions/chief-direction-"${today}"*-p*.md | grep -cxF -- "$long49")" "1"
+long11="OPERATOR 11-05 AB, decision 11 (carry): $w49"
+mk91 j49 "(46) other ruling" "-" "$ptr92"$'\n\n'"$long11"$'\n\n'"$(dirm49 1 30)"; mkdir -p "$root/tester/j49/specs/decisions"
+printf '%s\n\n%s\n' '# Current direction, full text (part 1 of 1), byte for byte, written by chief.sh next' "OPERATOR 11-05 AB (BINDING, decision 7): $w49" > "$root/tester/j49/$rel92" || check "9649 direction budget: the earlier companion was written" no yes
+run91 j49
+check "9649 direction budget: a decision number equal to the month of an earlier ruling's date is not taken as that ruling" "$(cat "$root"/tester/j49/specs/decisions/chief-direction-"${today}"*-p*.md | grep -cxF -- "$long11")" "1"
 xrun92() { rc92x=0; out92x="$(chief next --bucket "$2" --doc "$root/tester/$1/DEMO-nextleg-${today}B-chief.md" 2>&1)" || rc92x=$?; doc92x="$root/tester/$2/DEMO-nextleg-${today}C-chief.md"; }
 xptr92() { grep -m 1 '^Full original text' "$doc92x" | grep -o 'specs/decisions/chief-direction-[A-Za-z0-9._-]*\.md'; }
 xmiss92() { local n=0 r; for r in $(xptr92); do [ -r "$root/tester/$1/$r" ] || n=$((n + 1)); done; echo "$n"; }
@@ -864,12 +919,12 @@ for _b in rif9846 noledger9846; do
 done
 old9846="$(python3 -I -c 'import datetime; print(datetime.date.today() - datetime.timedelta(days=10))')"
 for _n in 906 907 908; do printf 'OPERATOR words of %s.\n' "$_n" > "$root/tester/rif9846/specs/decisions/verbatim-decision-$_n-x.txt"; done
-printf 'HIMMEL-9001\n' > "$root/tester/rif9846/specs/decisions/closed-keys.txt"
+printf '%s-9001\n' "$KP" > "$root/tester/rif9846/specs/decisions/closed-keys.txt"
 bash "$rif" record --bucket "$root/tester/rif9846" --id 906 --status in-force --date "$old9846" --line 'foxtrot older than 7 days, no topic' --path specs/decisions/verbatim-decision-906-x.txt >/dev/null
 _k9846=HIMMEL
 printf 'OPERATOR words of 907 on %s-9001.\n' "$_k9846" > "$root/tester/rif9846/specs/decisions/verbatim-decision-907-x.txt"
-bash "$rif" record --bucket "$root/tester/rif9846" --id 907 --status in-force --date "$today" --line 'golf on closed HIMMEL-9001 only' --path specs/decisions/verbatim-decision-907-x.txt --kind disposition --tickets "${_k9846}-9001" >/dev/null
-bash "$rif" record --bucket "$root/tester/rif9846" --id 908 --status in-force --date "$today" --line 'hotel on open HIMMEL-9002' --path specs/decisions/verbatim-decision-908-x.txt >/dev/null
+bash "$rif" record --bucket "$root/tester/rif9846" --id 907 --status in-force --date "$today" --line 'golf on closed '"$_k9846"'-9001 only' --path specs/decisions/verbatim-decision-907-x.txt --kind disposition --tickets "${_k9846}-9001" >/dev/null
+bash "$rif" record --bucket "$root/tester/rif9846" --id 908 --status in-force --date "$today" --line 'hotel on open '"$_k9846"'-9002' --path specs/decisions/verbatim-decision-908-x.txt >/dev/null
 bash "$rif" record --bucket "$root/tester/rif9846" --id 901 --status in-force --date "$today" --line 'alpha in force' --path specs/decisions/verbatim-decision-901-x.txt >/dev/null
 bash "$rif" record --bucket "$root/tester/rif9846" --id 902 --status 'superseded-by 903' --date 2026-11-11 --line 'bravo superseded' --path specs/decisions/verbatim-decision-902-x.txt >/dev/null
 bash "$rif" record --bucket "$root/tester/rif9846" --id 904 --status "done" --date 2026-11-10 --line 'charlie done' --path specs/decisions/verbatim-decision-904-x.txt >/dev/null
@@ -988,33 +1043,6 @@ token92="$(token_of "$out92")"
 doc92A="$root/tester/chief92/DEMO-nextleg-${today}A-chief.md"
 check "92 new names the chief doc *-chief" "$([ -f "$doc92A" ] && echo yes)" "yes"
 HANDOVER_DIR="$root" bash "$QL" release "$doc92A" "$token92" >/dev/null 2>&1
-mkdir -p "$root/tester/chief92b"
-stub_doc predecessor > "$root/tester/chief92b/DEMO-nextleg-${today}A-roadmap-console.md"
-chief next --bucket chief92b --name roadmap-console >/dev/null 2>&1
-doc92bB="$root/tester/chief92b/DEMO-nextleg-${today}B-roadmap-chief.md"
-check "92 next from a console-named predecessor arms a chief-named successor" "$([ -f "$doc92bB" ] && echo yes)" "yes"
-check "92 the successor's inbox carries the chief name" "$(grep -cF "$BRIDGE_ROOT/consoles/DEMO-nextleg-${today}B-roadmap-chief.md" "$doc92bB" 2>/dev/null)" "2"
-check "92 the console-named predecessor's inbox still gets the handover marker" "$(cat "$BRIDGE_ROOT/consoles/DEMO-nextleg-${today}A-roadmap-console.md.handover" 2>/dev/null)" "DEMO-nextleg-${today}B-roadmap-chief"
-mkdir -p "$root/tester/chief92c"
-stub_doc predecessor > "$root/tester/chief92c/DEMO-nextleg-${today}A-console.md"
-chief next --bucket chief92c >/dev/null 2>&1
-check "92 next with the default name finds a console-named predecessor" "$([ -f "$root/tester/chief92c/DEMO-nextleg-${today}B-chief.md" ] && echo yes)" "yes"
-mkdir -p "$root/tester/chief92d"
-stub_doc predecessor > "$root/tester/chief92d/DEMO-nextleg-${today}A-roadmap-console.md"
-chief next --bucket chief92d --doc "$root/tester/chief92d/DEMO-nextleg-${today}A-roadmap-console.md" >/dev/null 2>&1
-check "92 next --doc on a console-named doc names the successor *-chief" "$([ -f "$root/tester/chief92d/DEMO-nextleg-${today}B-roadmap-chief.md" ] && echo yes)" "yes"
-mkdir -p "$root/tester/chief92e"
-: > "$root/tester/chief92e/DEMO-nextleg-${today}A-console.md"
-out92e="$(chief new --bucket chief92e)"
-token92e="$(token_of "$out92e")"
-check "92 new skips a letter a console-named doc already holds" "$([ -f "$root/tester/chief92e/DEMO-nextleg-${today}B-chief.md" ] && echo yes)" "yes"
-HANDOVER_DIR="$root" bash "$QL" release "$root/tester/chief92e/DEMO-nextleg-${today}B-chief.md" "$token92e" >/dev/null 2>&1
-mkdir -p "$root/tester/chief92f"
-stub_doc predecessor > "$root/tester/chief92f/DEMO-nextleg-${today}A-console.md"
-: > "$root/tester/chief92f/DEMO-nextleg-${today}B-console.md"
-rc92f=0
-chief next --bucket chief92f --doc "$root/tester/chief92f/DEMO-nextleg-${today}A-console.md" >/dev/null 2>&1 || rc92f=$?
-check "92 next refuses a successor letter a console-named doc already holds" "$rc92f:$([ -e "$root/tester/chief92f/DEMO-nextleg-${today}B-chief.md" ] && echo dup || echo none)" "1:none"
 
 root93="$tmp/root93"; mkdir -p "$root93/tester/b93"
 stub_doc old > "$root93/tester/b93/ACME-nextleg-2026-10-01AG-chief.md"

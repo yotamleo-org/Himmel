@@ -43,6 +43,7 @@ rem=4000; reset=$((now + 1800)); extra=""
 case "$mode" in
     hung) exec sleep 30 ;;
     unreadable) echo "gh: HTTP 502: Bad Gateway" >&2; exit 1 ;;
+    at) rem="$STUB_REM" ;;
     low) rem=100 ;;
     out) rem=0 ;;
     out-soon) rem=0; reset=$((now + 5)) ;;
@@ -69,7 +70,7 @@ STUB
 chmod +x "$W/bin/gh"
 export PATH="$W/bin:$PATH" HOME="$W/home" GH_CONFIG_DIR="$W/ghcfg" HIMMEL_SECRETS_KEYRING=off \
     STUB_LOG="$W/gh.log" GH_READ_ENV_ROOT="$W/root" GHQ_PROBE_TIMEOUT=2
-unset GH_TOKEN GITHUB_TOKEN himmel_github_token_vm2 himmel_github_token_vm CREDENTIALS_DIRECTORY GHQ_SCAN_FLOOR GHQ_GH_CMD
+unset GH_TOKEN GITHUB_TOKEN himmel_github_token_vm2 himmel_github_token_vm CREDENTIALS_DIRECTORY GHQ_SCAN_FLOOR GHQ_GH_CMD GH_BUDGET_FLOOR GH_BUDGET_PREFLIGHT
 : > "$STUB_LOG"
 
 # shellcheck source=scripts/lib/gh-quota.sh
@@ -260,6 +261,65 @@ check "I9 no mode ever calls gh api rate_limit" "no" "$(asks_rate_limit "$W/all.
 printf 'main api rate_limit --jq .resources\n' > "$W/bad.log"
 check "I9b control: a caller that asks rate_limit is caught" "yes" "$(asks_rate_limit "$W/bad.log" && echo yes || echo no)"
 
+graphql_both() {
+    local s r w
+    export STUB_MAIN=at STUB_REM="$1" SLEEP_LOG="$W/agree.sleeps"
+    fresh agree
+    ghq_scan_gate main graphql x >/dev/null; s=$?
+    ghb_wait_for_budget 0 "$W/nosleep" >/dev/null 2>&1; r=$?; w=$GHB_WAITED
+    unset STUB_MAIN STUB_REM
+    printf '%s %s %s' "$s" "$r" "$w"
+}
+core_all() {
+    local s w l
+    export GH_READ_ENV_ROOT="$W/emptyroot" STUB_MAIN=at STUB_REM="$1" SLEEP_LOG="$W/agree.sleeps"
+    fresh agree-core
+    ghq_scan_gate main core x >/dev/null; s=$?
+    ghq_core_low; l=$?
+    ghq_wait_core 0 "$W/nosleep" main >/dev/null 2>&1; w=$GHQ_CORE_WAITED
+    export GH_READ_ENV_ROOT="$W/root"
+    unset STUB_MAIN STUB_REM
+    printf '%s %s %s' "$s" "$l" "$w"
+}
+check "A1 graphql 499: scan pauses and the budget waits" "75 0 1" "$(graphql_both 499)"
+check "A2 graphql 500: both proceed" "0 0 0" "$(graphql_both 500)"
+check "A3 graphql 501: both proceed" "0 0 0" "$(graphql_both 501)"
+check "A4 GH_BUDGET_FLOOR moves both, just under" "75 0 1" "$(GH_BUDGET_FLOOR=400 graphql_both 399)"
+check "A5 GH_BUDGET_FLOOR moves both, at" "0 0 0" "$(GH_BUDGET_FLOOR=400 graphql_both 400)"
+check "A6 GH_BUDGET_FLOOR moves both, just over" "0 0 0" "$(GH_BUDGET_FLOOR=400 graphql_both 401)"
+check "A7 GHQ_SCAN_FLOOR moves both, just under" "75 0 1" "$(GHQ_SCAN_FLOOR=50 graphql_both 49)"
+check "A8 GHQ_SCAN_FLOOR moves both, at" "0 0 0" "$(GHQ_SCAN_FLOOR=50 graphql_both 50)"
+check "A9 core 499: the gate pauses, core is low, the wait sleeps" "75 0 1" "$(core_all 499)"
+check "A10 core 500: all proceed" "0 1 0" "$(core_all 500)"
+check "A11 core 501: all proceed" "0 1 0" "$(core_all 501)"
+check "A12 GH_BUDGET_FLOOR is the GraphQL floor only" "75 0 1" "$(GH_BUDGET_FLOOR=100 core_all 499)"
+
+for v in abc 5x -1 " "; do
+    check "N1 GHQ_SCAN_FLOOR='$v' is no number: both buckets fall back to 500" "500 500" "$(GHQ_SCAN_FLOOR=$v ghq_floor graphql) $(GHQ_SCAN_FLOOR=$v ghq_floor core)"
+    check "N2 GH_BUDGET_FLOOR='$v' is no number: GraphQL falls back to 500, not to GHQ_SCAN_FLOOR" "500 300" "$(GHQ_SCAN_FLOOR=300 GH_BUDGET_FLOOR=$v ghq_floor graphql) $(GHQ_SCAN_FLOOR=300 GH_BUDGET_FLOOR=$v ghq_floor core)"
+done
+check "N3 an empty GH_BUDGET_FLOOR is unset: GHQ_SCAN_FLOOR stands" "300" "$(GHQ_SCAN_FLOOR=300 GH_BUDGET_FLOOR='' ghq_floor graphql)"
+
+KIT="$REPO/scripts/handover/chief-kit"
+# shellcheck disable=SC2030,SC2031,SC2034  # the evaluated tick text reads tick_deadline; the stub env stays in this subshell
+tick_agree() (
+    export STUB_MAIN=at STUB_REM="$1"
+    fresh tick
+    s=0; ghq_scan_gate main graphql x >/dev/null || s=$?
+    tick_deadline=999999 quota_items=unread
+    eval "$(sed -n '/^quota_items=""$/,/^from_docs=""$/{s/\$HERE/$KIT/g;p;}' "$KIT/tick.sh")"
+    printf '%s %s' "$s" "$(printf '%s' "$quota_items" | tr ',' '\n' | sed 's/:.*//' | paste -sd, -)"
+)
+check "T1 GH_BUDGET_FLOOR=1000 at 700: the scan gate pauses and the tick lists the bucket" "75 main.graphql" "$(GH_BUDGET_FLOOR=1000 tick_agree 700)"
+check "T2 GH_BUDGET_FLOOR=300 at 400: the scan gate proceeds and the tick lists only core" "0 main.core" "$(GH_BUDGET_FLOOR=300 tick_agree 400)"
+check "T3 no override at 499: the tick lists both buckets" "75 main.graphql,main.core" "$(tick_agree 499)"
+check "T4 no override at 500: it lists neither" "0 " "$(tick_agree 500)"
+spells() { (cd "$1" && grep -rlE '(GHQ_SCAN|GH_BUDGET|CR_RECORDER)_FLOOR:?[-=][0-9]' --include='*.sh' --exclude='test-*' --exclude-dir=node_modules --exclude-dir=drivers . | sort | tr '\n' ' '); }
+check "F1 only gh-quota.sh spells a default for the quota floor" "./lib/gh-quota.sh " "$(spells "$REPO/scripts")"
+mkdir -p "$W/spell"
+printf '%s\n' 'floor="${GHQ_SCAN_FLOOR:-500}"' > "$W/spell/copy.sh"
+check "F1 control: a script that spells it is caught" "./copy.sh " "$(spells "$W/spell")"
+
 fresh line
 STUB_MAIN=out ghq_refresh
 check "L1 a gate's line omits a row older than its refusal, and any floor" "QUOTA-PAUSE github graphql token=main caller=go.sh nothing-was-judged" "$(ghq_line main graphql scripts/handover/chief-kit/go.sh rate-limit $(( $(date +%s) + 5 )))"
@@ -352,7 +412,6 @@ printf '%s\n' '. gh-quota.sh; ghq_scan_gate main graphql x' > "$W/i1-bad.sh"
 check "I1 control: a gate that names ghq_scan_gate is caught" "ghq_scan_gate " "$(names_i1 "$W/i1-bad.sh")"
 printf '%s\n' 'cat "$HIMMEL_QUOTA_DIR/quota.tsv"' > "$W/i1-bad2.sh"
 check "I1 control: a gate that names quota.tsv is caught" "quota.tsv " "$(names_i1 "$W/i1-bad2.sh")"
-# the words are built from halves so this suite's own text is not a bash-4 form
 K_MAP="map""file"; K_READ="read""array"; K_LOCK="f""lock"; K_ASSOC="declare"" -A"; K_DATE="date"" -d"
 lint32() {
     grep -vE '^[[:space:]]*#' "$1" | grep -oE "(^|[^[:alnum:]_])($K_MAP|$K_READ|$K_LOCK)([^[:alnum:]_]|\$)|$K_ASSOC|$K_DATE" \
@@ -368,6 +427,29 @@ if command -v shellcheck >/dev/null 2>&1; then
 else
     pass "S2 shellcheck absent here (CI runs it)"
 fi
+
+mkdir -p "$W/nowrap"
+cp "$LIB" "$HERE/timeout-bin.sh" "$HERE/prim.sh" "$W/nowrap/" || { fail "W1 the fixture copy failed"; exit 1; }
+bash -c '. "$1"' _ "$W/nowrap/gh-quota.sh" >/dev/null 2>&1
+check "W1 sourcing without the gh-graphql-budget wrapper succeeds" "0" "$?"
+
+mkdir -p "$W/once"
+cp "$LIB" "$HERE/timeout-bin.sh" "$HERE/prim.sh" "$W/once/" || { fail "W2 the fixture copy failed"; exit 1; }
+{ printf 'echo wrapper >> "$LOADS"\n'; cat "$HERE/gh-graphql-budget.sh"; } > "$W/once/gh-graphql-budget.sh" || { fail "W2 the counted wrapper was not written"; exit 1; }
+loads() {
+    : > "$W/loads"
+    LOADS="$W/loads" bash -c 'd="$1"; shift; for f in "$@"; do . "$d/$f" || exit 9; done
+        declare -F ghq_floor ghq_wait_graphql ghb_read ghb_reset_sane ghb_is_rate_limited ghb_wait_for_budget >/dev/null || exit 8' _ "$W/once" "$@" >/dev/null 2>&1
+    printf '%s %s' "$?" "$(grep -c wrapper "$W/loads")"
+}
+check "W2 the wrapper alone is read once, not again at the end of gh-quota.sh" "0 1" "$(loads gh-graphql-budget.sh)"
+check "W2b gh-quota.sh alone reads it once" "0 1" "$(loads gh-quota.sh)"
+check "W2c the wrapper, then gh-quota.sh" "0 1" "$(loads gh-graphql-budget.sh gh-quota.sh)"
+check "W2d gh-quota.sh, then the wrapper" "0 2" "$(loads gh-quota.sh gh-graphql-budget.sh)"
+check "W2e each twice" "0 2" "$(loads gh-graphql-budget.sh gh-graphql-budget.sh gh-quota.sh gh-quota.sh)"
+rm -f "$W/once/gh-quota.sh"
+check "W3 a wrapper that cannot load gh-quota.sh fails and leaves no ghb_ function" "1 no" \
+    "$(LOADS=/dev/null bash -c '. "$1"; printf "%s " "$?"; if declare -F ghb_wait_for_budget >/dev/null; then echo yes; else echo no; fi' _ "$W/once/gh-graphql-budget.sh" 2>/dev/null)"
 
 printf '%s fail\n' "$fails"
 [ "$fails" -eq 0 ]

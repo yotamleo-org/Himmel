@@ -20,12 +20,9 @@ before(() => {
   REAL_DIR = path.join(TMP, 'real');
   fs.mkdirSync(REAL_DIR);
   ENTRY = path.join(REAL_DIR, 'entry.mjs');
-  // Prints the verdict on load; also exports nothing, so importing it is the
-  // "non-main import" case.
   fs.writeFileSync(ENTRY, `import { isMain } from ${JSON.stringify(IS_MAIN_URL)};\nprocess.stdout.write(String(isMain(import.meta.url)));\n`);
 });
 
-// Asserts a clean exit so a child that prints the verdict and then dies cannot pass.
 const run = (script) => {
   const r = spawnSync(process.execPath, [script], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
@@ -57,8 +54,6 @@ describe('isMain(import.meta.url)', () => {
 });
 
 describe('isMain edge inputs', () => {
-  // `node --input-type=module -e` runs with no script path, so process.argv is
-  // the real shape a REPL/eval caller sees; `setup` then bends argv[1] per case.
   const evalIsMain = (setup, moduleUrl) => spawnSync(process.execPath, [
     '--input-type=module', '-e',
     `import { isMain } from ${JSON.stringify(IS_MAIN_URL)};\n${setup}\nprocess.stdout.write(String(isMain(${JSON.stringify(moduleUrl)})));`,

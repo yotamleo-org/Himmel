@@ -1,83 +1,7 @@
 #!/usr/bin/env bash
 # scripts/lib/usage-attribution.sh -- per-session token/turn attribution table
-# from Claude Code transcript JSONL. Read-only: attributes bank
-# burn (turns x context size) to named sessions so it can be traced back to a
-# worker/chief instead of showing up as an unexplained account drain
-#
-# Platform guard: pure bash 3.2-safe + jq, no python/node/
-# network.
-#
-# Usage:
-#   usage-attribution.sh <projects-root> [--since <iso>] [--until <iso>] [--project <slug>] [--top <n>]
-#
-# <projects-root> is a `~/.claude/projects` directory: one subdirectory per
-# project slug, one *.jsonl file per top-level session inside each, plus (when
-# the session forked subagents) a `<sessionId>/subagents/*.jsonl` per agent --
-# a SEPARATE file, isSidechain:true throughout, sharing the parent's sessionId
-# on every row (verified against real transcripts:
-# subagent turns never appear inline in the parent's own top-level file).
-# Subagent directories are discovered independently of the top-level
-# session file, since a session's own <sid>.jsonl can be pruned/rotated
-# while its <sid>/subagents/ tree survives -- confirmed on this station
-#
-# Method (see handover for the transcript facts this encodes):
-#   - Pass 1a (per top-level file, streamed via `jq -n reduce inputs`): walks
-#     the JSONL in order tracking the most recent wake-source classification
-#     (cross-session / monitor / operator; a slash command counts as
-#     operator) from either a `type:"user"` row (a rendered cross-session
-#     string, or the older literal `<cross-session-message`/
-#     `<task-notification>`/`[SYSTEM NOTIFICATION` prefixes) or a
-#     `type:"attachment"` row with `attachment.type == "queued_command"` --
-#     a skill body or CLI command-body row inserted as a side effect of a
-#     Skill tool_use or slash command does NOT update this classification
-#  -- title/account/wake state updates from EVERY row
-#     regardless of --since, since they only track state for later rows, not
-#     counted output -- and accumulates usage per DISTINCT requestId,
-#     counting ONLY rows inside the --since window (a streamed turn repeats
-#     its usage across several rows sharing one requestId, so it is deduped
-#     -- first-seen-WITHIN-THE-WINDOW wins, later dupes are skipped; a
-#     duplicate outside the window is simply never considered, so a turn is
-#     never double-counted regardless of how its copies straddle the cutoff
-# -- verified against real transcripts
-#     that duplicate rows for one requestId always carry identical usage, so
-#     which copy is counted is immaterial). The FIRST counted response to
-#     each wake-classification change also has its input tokens recorded
-# separately per wake class (`first-resp-input`, ask 2), so
-#     the report can show what one wake actually cost instead of attributing
-#     an entire multi-turn episode to it.
-#   - Pass 1b (per `<sessionId>/subagents/*.jsonl` file, same dedup rule):
-#     accumulates that agent's usage into the PARENT session's subagent
-#     totals; never counted toward the parent's own turn total.
-#   - Pass 2 (jq -s over the small per-file summaries): groups by sessionId
-#     (a session may contribute one 1a summary plus several 1b summaries),
-#     sums each group, sorts by input+cache_read descending, renders the
-#     Markdown table plus the "attributed N %" line (named = customTitle
-#     present). Session names are escaped for Markdown table safety (a
-#     custom title carrying `|` or a newline cannot corrupt the table).
-#
-# A malformed/truncated JSONL file (Claude Code appends live, so a partial
-# last line while this tool reads it is realistic) makes `jq -n reduce
-# inputs` fail without emitting its summary object -- since that would
-# otherwise silently drop the WHOLE file's contribution rather than just the
-# bad row, the table still prints for every readable file, but the script
-# then exits 2 and reports on stderr how many transcripts were skipped, so a
-# caller cannot mistake an incomplete report for a complete one.
-#
-# --until closes the window: a counted row is in [--since, --until),
-# the upper bound EXCLUSIVE, so back-to-back shifts never count a row twice. It
-# takes the same canonical UTC form as --since, and a bound at or before --since
-# is refused rather than reported as an empty shift. A row with no timestamp has no
-# place in a closed window, so it is counted only when --until is absent. scripts/api-lane/shift-spend.mjs
-# reads the same [since, until) window for the codex, bank and API spend sources.
-#
-# --since is validated up front to a canonical UTC form
-# (YYYY-MM-DDTHH:MM:SS[.ffffff][Z], no timezone offset) so a genuinely
-# different format fails loudly instead of comparing wrong silently.
-# Both --since and every row timestamp are then
-# normalized to a fixed 3-fractional-digit form before the lexicographic
-# compare, so a --since value with different fractional precision than the
-# transcript rows (e.g. "...:05Z" vs a row at "...:05.500Z") does not
-# silently misclassify the boundary.
+# from Claude Code transcript JSONL. Read-only.
+# Usage: usage-attribution.sh <projects-root> [--since <iso>] [--top <n>]
 set -euo pipefail
 
 die() { echo "bank-attribution: $*" >&2; exit 1; }
@@ -122,8 +46,6 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-# Same 3-fractional-digit form the jq compare uses, so the two bounds order
-# correctly here too ("...:05Z" vs "...:05.500Z").
 norm_bound() {
   local t="${1%Z}" frac="000"
   case "$t" in *.*) frac="${t#*.}000"; t="${t%%.*}" ;; esac
@@ -141,7 +63,6 @@ trap 'rm -rf "$WORKDIR"' EXIT
 SUMMARIES="$WORKDIR/summaries.ndjson"
 : > "$SUMMARIES"
 
-# --- pass 1a: one summary object per top-level session file, streamed ----
 # shellcheck disable=SC2016  # jq's own $vars, expanded by jq via --arg, not bash
 PASS1_MAIN_PROGRAM='
 def content_text($row):
@@ -161,14 +82,6 @@ def classify($s):
   elif ($s | startswith("<task-notification>")) or ($s | startswith("[SYSTEM NOTIFICATION")) or ($s | startswith("[Cross-session idle notice]")) then "mon"
   else null end;
 
-# A skill/slash-command body carrying the CLI own
-# `<command-name>`/`<command-message>` wrapper. A genuine operator-typed slash
-# command (e.g. /plugin, /exit) produces this exact text prefix with isMeta
-# ABSENT and entrypoint:cli -- only an injected command/skill body carries
-# isMeta:true on the same prefix (verified against real transcripts).
-# The caller therefore gates this on isMeta:true as well, so a
-# bare prefix with isMeta absent falls through to the real-wake op branch
-# instead of being swallowed.
 def is_command_body($s):
   ($s | startswith("<command-name>")) or ($s | startswith("<command-message>"));
 
@@ -177,17 +90,9 @@ def has_skill_tool_use($row):
   | ($c | type) == "array"
   and ($c | any(.type == "tool_use" and .name == "Skill"));
 
-# A monitor/task wake delivered as an `attachment` row (real shape:
-# `type:"attachment"`, `attachment.type:"queued_command"` -- confirmed
-# against the Claude Code binary), not as `type:"user"` text.
 def is_queued_command($row):
   ($row.attachment.type // "") == "queued_command";
 
-# Normalizes a UTC timestamp to a fixed 3-fractional-digit form (padding a
-# shorter fraction, truncating a longer one) so lexicographic comparison is
-# correct even when --since and a transcript row carry different fractional
-# precision ("...:05Z" vs "...:05.500Z" compared
-# wrong before this normalization -- the trailing "Z" sorts before ".500").
 def norm_ts(s):
   if s == null or s == "" then null
   else
@@ -201,11 +106,13 @@ def in_window($row):
        and (($until == "") or (norm_ts($row.timestamp) < norm_ts($until)))
   end;
 
-reduce inputs as $row (
+def main_init:
   {wake: "op", afterSkill: false, pendingEvent: false, seen: {}, name: null, aititle: null, named: false, account: null,
    main: {turns: 0, op: 0, cs: 0, mon: 0, input: 0, cache_read: 0, cache_create: 0, output: 0},
    firstResp: {op: 0, cs: 0, mon: 0},
    sub:  {turns: 0, input: 0, cache_read: 0, cache_create: 0, output: 0}};
+
+def main_step($row):
   if $row.type == "custom-title" then (.name = $row.customTitle | .named = true)
   elif $row.type == "ai-title" then (if .name == null then .aititle = $row.aiTitle else . end)
   elif $row.type == "bridge-session" then .account = $row.ownerAccountUuid
@@ -246,9 +153,10 @@ reduce inputs as $row (
               else . end
           end
       else . end
-  else . end
-)
-| {sessionId: $sid, slug: $slug,
+  else . end;
+
+def main_out($sid; $slug):
+  {sessionId: $sid, slug: $slug,
    name: (.name // .aititle // null), named: .named,
    account: (if .account then .account[0:8] else null end),
    turns: .main.turns, op: .main.op, cs: .main.cs, mon: .main.mon,
@@ -256,10 +164,9 @@ reduce inputs as $row (
    cache_create: .main.cache_create, output: .main.output,
    first_resp_op: .firstResp.op, first_resp_cs: .firstResp.cs, first_resp_mon: .firstResp.mon,
    sub_turns: .sub.turns, sub_input: .sub.input, sub_cache_read: .sub.cache_read,
-   sub_cache_create: .sub.cache_create, sub_output: .sub.output}
+   sub_cache_create: .sub.cache_create, sub_output: .sub.output};
 '
 
-# --- pass 1b: one summary object per subagent file, streamed -------------
 # shellcheck disable=SC2016  # jq's own $vars, expanded by jq via --arg, not bash
 PASS1_SUB_PROGRAM='
 def norm_ts(s):
@@ -275,8 +182,10 @@ def in_window($row):
        and (($until == "") or (norm_ts($row.timestamp) < norm_ts($until)))
   end;
 
-reduce inputs as $row (
+def sub_init:
   {seen: {}, sub: {turns: 0, input: 0, cache_read: 0, cache_create: 0, output: 0}};
+
+def sub_step($row):
   if $row.type == "assistant" and (in_window($row)) and ($row.requestId != null)
      and ((.seen[$row.requestId] // false) | not) then
     (.seen[$row.requestId] = true)
@@ -286,50 +195,82 @@ reduce inputs as $row (
     | .sub.cache_read += ($u.cache_read_input_tokens // 0)
     | .sub.cache_create += ($u.cache_creation_input_tokens // 0)
     | .sub.output += ($u.output_tokens // 0)
-  else . end
-)
-| {sessionId: $sid, slug: $slug, name: null, named: false, account: null,
+  else . end;
+
+def sub_out($sid; $slug):
+  {sessionId: $sid, slug: $slug, name: null, named: false, account: null,
    turns: 0, op: 0, cs: 0, mon: 0, input: 0, cache_read: 0, cache_create: 0, output: 0,
    first_resp_op: 0, first_resp_cs: 0, first_resp_mon: 0,
    sub_turns: .sub.turns, sub_input: .sub.input, sub_cache_read: .sub.cache_read,
-   sub_cache_create: .sub.cache_create, sub_output: .sub.output}
+   sub_cache_create: .sub.cache_create, sub_output: .sub.output};
+'
+
+# shellcheck disable=SC2016  # jq's own $vars
+PASS1_BATCH_PROGRAM='
+def parts($f): $f | ltrimstr($root + "/") | split("/");
+def is_sub($f): (parts($f) | length) == 4;
+reduce (inputs as $row | [input_filename, $row]) as [$f, $row] ({__f: null, __done: []};
+  if .__f != $f then
+    . as $prev
+    | (if is_sub($f) then sub_init else main_init end)
+    + {__f: $f, __sub: is_sub($f), __done: ($prev.__done + (if $prev.__f == null then [] else [$prev | del(.__done)] end))}
+  else . end
+  | if .__sub then sub_step($row) else main_step($row) end)
+| (.__done + (if .__f == null then [] else [del(.__done)] end))[]
+| .__f as $f | parts($f) as $p
+| if .__sub then sub_out($p[1]; $p[0]) else main_out($p[1] | rtrimstr(".jsonl"); $p[0]) end
 '
 
 SKIPPED=0
+summarize_one() {
+  local f="$1" p slug sid program what="transcript"
+  program="$PASS1_MAIN_PROGRAM reduce inputs as \$row (main_init; main_step(\$row)) | main_out(\$sid; \$slug)"
+  p="${f#"$PROJECTS_ROOT"/}"; slug="${p%%/*}"; p="${p#*/}"
+  case "$p" in
+    */subagents/*)
+      sid="${p%%/*}"; what="subagent transcript"
+      program="$PASS1_SUB_PROGRAM reduce inputs as \$row (sub_init; sub_step(\$row)) | sub_out(\$sid; \$slug)" ;;
+    *) sid="${p%.jsonl}" ;;
+  esac
+  if ! jq -nc --arg sid "$sid" --arg slug "$slug" --arg since "$SINCE" --arg until "$UNTIL" "$program" "$f" >> "$SUMMARIES"; then
+    echo "bank-attribution: skipped unreadable $what (its whole contribution is dropped, not just the bad row): $f" >&2
+    SKIPPED=$((SKIPPED + 1))
+  fi
+}
+
+BATCH=()
+summarize_batch() {
+  local out f
+  [ "${#BATCH[@]}" -gt 0 ] || return 0
+  if out="$(jq -nc --arg root "$PROJECTS_ROOT" --arg since "$SINCE" --arg until "$UNTIL" \
+       "$PASS1_MAIN_PROGRAM $PASS1_SUB_PROGRAM $PASS1_BATCH_PROGRAM" "${BATCH[@]}" 2>/dev/null)"; then
+    [ -z "$out" ] || printf '%s\n' "$out" >> "$SUMMARIES"
+  else
+    for f in "${BATCH[@]}"; do summarize_one "$f"; done
+  fi
+  BATCH=()
+}
+queue() {
+  [ -e "$1" ] || return 0
+  if [ ! -s "$1" ]; then summarize_batch; summarize_one "$1"; return 0; fi
+  BATCH+=("$1")
+  [ "${#BATCH[@]}" -lt 200 ] || summarize_batch
+}
+
 for slug_dir in "$PROJECTS_ROOT"/*/; do
   [ -d "$slug_dir" ] || continue
-  slug="$(basename "$slug_dir")"
-  if [ -n "$PROJECT_FILTER" ] && [ "$slug" != "$PROJECT_FILTER" ]; then
-    continue
+  if [ -n "$PROJECT_FILTER" ]; then
+    slug="${slug_dir%/}"
+    [ "${slug##*/}" = "$PROJECT_FILTER" ] || continue
   fi
-  for f in "$slug_dir"*.jsonl; do
-    [ -e "$f" ] || continue
-    sid="$(basename "$f" .jsonl)"
-    if ! jq -nc --arg sid "$sid" --arg slug "$slug" --arg since "$SINCE" --arg until "$UNTIL" \
-         "$PASS1_MAIN_PROGRAM" "$f" >> "$SUMMARIES"; then
-      echo "bank-attribution: skipped unreadable transcript (its whole contribution is dropped, not just the bad row): $f" >&2
-      SKIPPED=$((SKIPPED + 1))
-    fi
-  done
-  # Subagent directories are discovered independently of the top-level
-  # session file: a session whose own
-  # <sid>.jsonl was pruned/rotated but whose <sid>/subagents/ tree survives
-  # would otherwise have its subagent tokens silently omitted.
+  for f in "$slug_dir"*.jsonl; do queue "$f"; done
   for sub_dir in "$slug_dir"*/subagents; do
     [ -d "$sub_dir" ] || continue
-    sid="$(basename "$(dirname "$sub_dir")")"
-    for sf in "$sub_dir"/*.jsonl; do
-      [ -e "$sf" ] || continue
-      if ! jq -nc --arg sid "$sid" --arg slug "$slug" --arg since "$SINCE" --arg until "$UNTIL" \
-           "$PASS1_SUB_PROGRAM" "$sf" >> "$SUMMARIES"; then
-        echo "bank-attribution: skipped unreadable subagent transcript (its whole contribution is dropped, not just the bad row): $sf" >&2
-        SKIPPED=$((SKIPPED + 1))
-      fi
-    done
+    for sf in "$sub_dir"/*.jsonl; do queue "$sf"; done
   done
 done
+summarize_batch
 
-# --- pass 2: group by session, aggregate, render --------------------------
 # shellcheck disable=SC2016  # jq's own $vars, expanded by jq via --arg, not bash
 PASS2_PROGRAM='
 def md_safe(s): (s | gsub("\\|"; "\\|") | gsub("\r\n|\n|\r"; " "));

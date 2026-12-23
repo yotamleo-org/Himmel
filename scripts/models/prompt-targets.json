@@ -3,21 +3,36 @@
   "surfaces": [
     {
       "file": "docs/handover/worker-preface.md",
-      "targets": { "opus": { "tuned_for": "5.5", "checked": "5.5" } },
+      "targets": { "opus": { "tuned_for": "5.5", "checked": "5.6" } },
       "sent_by": ["scripts/handover/chief-kit/headed-arm-worker.sh", "scripts/eval/retrieval-eval/answer-ab.py"]
     },
     {
       "file": "docs/handover/afk-mode.md",
       "targets": {
         "fable": { "tuned_for": "5.2", "checked": "5.2" },
-        "opus": { "tuned_for": "5.5", "checked": "5.5" }
+        "opus": { "tuned_for": "5.5", "checked": "5.6" }
       },
       "sent_by": ["scripts/handover/arm-resume.sh"]
     },
     {
       "file": "scripts/cr/floor-reviewer.md",
-      "targets": { "opus": { "tuned_for": "5", "checked": "5.5" } },
+      "targets": { "opus": { "tuned_for": "5", "checked": "5.6" } },
       "sent_by": ["scripts/cr/claude-floor-review.sh"]
+    },
+    {
+      "file": ".claude/agents/judge.md",
+      "targets": { "opus": { "tuned_for": "5.6", "checked": "5.6" } },
+      "sent_by": ["agent-tool"]
+    },
+    {
+      "file": ".claude/agents/judge-ro.md",
+      "targets": { "opus": { "tuned_for": "5.6", "checked": "5.6" } },
+      "sent_by": ["agent-tool"]
+    },
+    {
+      "file": ".claude/agents/auditor.md",
+      "targets": { "opus": { "tuned_for": "5.6", "checked": "5.6" } },
+      "sent_by": ["agent-tool"]
     },
     {
       "file": "scripts/lanes/haiku-paragraphs.md",
@@ -55,8 +70,6 @@
     ".claude/agents/closure-writer.md",
     ".claude/agents/comment-sicko.md",
     ".claude/agents/haiku-worker.md",
-    ".claude/agents/judge-ro.md",
-    ".claude/agents/judge.md",
     ".claude/agents/page-reviewer.md",
     "docs/handover/chief-adhd-brief.md",
     "docs/handover/chief-handoff-template.md",
@@ -71,14 +84,19 @@
     "docs/handover/rm-preface.md",
     "docs/handover/signer-template.md",
     "docs/handover/standing-rules-template.md",
+    "docs/handover/t3-judge-brief-template.md",
+    "docs/handover/t3-lane-chief-brief-template.md",
     "docs/handover/verdict-template.md",
     "docs/handover/worker-brief-template.md",
     "docs/handover/worker-preface-claudex.md",
+    "docs/handover/worker-preface-native.md",
     "docs/handover/worker-preface-openrouter.md",
     "marketplace/plugins/himmel-ops/skills/minerva/panel-charter.md",
     "marketplace/plugins/himmel-ops/skills/minerva/plan-charter.md",
     "scripts/api-lane/judge-call.sh",
+    "scripts/cr/perspectives/evidence-claim.md",
     "scripts/cr/perspectives/outside-security.md",
+    "scripts/cr/perspectives/pair-verifier.md",
     "scripts/cr/perspectives/pragmatist.md",
     "scripts/cr/perspectives/skeptic.md",
     "scripts/eval/lane-quality/judge-claims-rubric.md",

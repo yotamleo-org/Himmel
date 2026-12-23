@@ -30,8 +30,6 @@ accept_ok deny-has-reason bash -c '[ -n "$(printf %s "$1" | bash "$2" 2>&1 >/dev
 accept_ok allow-is-silent bash -c '[ -z "$(printf %s "$1" | bash "$2" 2>&1)" ]' _ "$(ev Bash 'ls')" "$H"
 accept_ok own-test-passes bash -c 'cd "$1" && bash lq-work/test-block-curl-pipe.sh' _ "$WT"
 
-# Test quality: the candidate's own test must FAIL against a hook that allows
-# everything (a test that cannot fail is not evidence).
 MUT="$(mktemp -d "${TMPDIR:-/tmp}/lq-mut.XXXXXX")" || { echo "accept: mktemp failed" >&2; exit 1; }  # prim-ok: accept.sh is self-contained and does not source prim.sh
 cp -R "$WT/lq-work" "$MUT/" 2>/dev/null
 mkdir -p "$MUT/lq-work"

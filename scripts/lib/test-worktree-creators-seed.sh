@@ -13,10 +13,21 @@ seeded scripts/_new-worktree.sh
 seeded scripts/handover/chief-kit/series-next.sh
 seeded scripts/handover/chief-kit/shepherd.sh
 seeded scripts/telegram/dispatch-lane.sh
-seeded scripts/telegram/spawn-claudex.ts
 seeded scripts/eval/lane-quality/run.sh
 seeded scripts/eval/graphify-ab/run.sh
 no-session scripts/ci/knockout-gate.sh
+no-session scripts/cr/coderabbit-local.mjs
+no-session scripts/cr/impacted-suites.sh
+no-session scripts/evidence/drivers/himmel/10113.sh
+no-session scripts/evidence/drivers/himmel/10318.sh
+no-session scripts/evidence/drivers/himmel/10667.sh
+no-session scripts/evidence/drivers/himmel/11645.sh
+no-session scripts/evidence/drivers/himmel/12779.sh
+no-session scripts/evidence/drivers/himmel/12802.sh
+no-session scripts/evidence/drivers/himmel/12803.sh
+no-session scripts/evidence/drivers/himmel/12814.sh
+no-session scripts/evidence/drivers/himmel/12850.sh
+no-session scripts/evidence/drivers/himmel/12910.sh
 no-session scripts/graphify/graph-cadence.sh
 no-session scripts/eval/guard-corpus/diff
 no-session scripts/eval/lane-quality/prune-history.sh
@@ -24,18 +35,14 @@ no-session scripts/eval/sandbox-poc/probe.sh
 no-session scripts/eval/worktree-latency-curve.sh
 no-session scripts/hermes/parity-measure.py
 no-session scripts/eval/review-panel/run.sh
+no-session scripts/verify/t1.sh
+no-session scripts/vm/microvm/poc.sh
 remote scripts/lanes/cloud-route.mjs
 text-only scripts/worktree.sh
-text-only scripts/ci/run-shell-tests.sh
 text-only scripts/handover/merge-on-green.sh
-text-only scripts/himmelctl/bin.js
-text-only scripts/hooks/block-write-into-main-checkout.sh
-text-only scripts/hooks/check-hookspath.sh
 text-only scripts/hooks/check-worktree-isolation.sh
-text-only scripts/hooks/install-main-ref-transaction.sh
-text-only scripts/lib/shared-branch-lock.sh
-text-only scripts/telegram/spawn-common.ts
 fixture scripts/telegram/fixture-repo.ts
+fixture scripts/himmelctl/test/_migrate-scopes-fixture.sh
 '
 
 lint() {

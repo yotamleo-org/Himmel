@@ -37,7 +37,7 @@ pre-commit and, through its suite, on every PR. It refuses each of these:
   or a `.github/workflows/` file;
 - a `scripts/one-shot/` helper that carries `# selector: tree-scan`.
 
-The current example is `scripts/one-shot/check-leg-term.sh [--root DIR] [--paths FILE]`, the leg-to-worker sweep's helper: it prints one `HIT path:line: text` per leftover line outside `leg-term-allow.tsv` and exits 0 clean, 1 on hits, 2 on a usage or git error.
+The current example is `scripts/one-shot/check-leg-term.sh`, the worker-term sweep's helper; see its header for usage and exit codes.
 
 The gate keys on a directory and a filename and never reads shell text. A
 ratchet renamed to dodge the `test-no-*` key is a new suite, and a new suite
@@ -255,11 +255,45 @@ suite in another directory, which "sweep the owning directory" never reaches
 and never ran). `run-shell-tests.sh --impacted <base>..<head>` runs just the
 shell ones; `--impacted` is refused (rc 2) on a range that does not resolve, and
 a suite outside the scan root is named, not silently dropped. `/pr-check` step
-3.6 requires one `PASS` / `SKIP <reason>` / `BLOCKED <denial>` verdict per listed
+3.6 requires one `PASS` / `CI` / `SKIP <reason>` / `BLOCKED <denial>` verdict per listed
 suite (`impacted-suites.sh --check`); a missing one (rc 1) or a `BLOCKED` one (rc 3 — accounted for, but the suite did not run) leaves the row NOT clean.
 References include conservative basename matching through shell sources and
 repo JS/Python imports; generic intermediate shell execute/read chains are not
 followed.
+
+`impacted-suites.sh --plan <base>..<head>` labels unchanged CI-selected
+hermetic shell suites measured at 15 seconds or less at the merge-base
+`LOCAL-FAST`. Run `impacted-suites.sh --fast-local <base>..<head>` on the clean
+worktree at the named head before the other local suites. It uses the existing
+runner under the HOME canary with stop-on-fail off, one station-wide mutex,
+and at most two parallel suites in a worker. Confirmed failures are
+repeated in isolation and, when still red, at the merge-base.
+The plan's CI count includes the ordinary impacted fast-local suites; the
+separate fast-local count can also include suites outside that list when CI
+selects the full corpus.
+A full selection (a trust path or a selector error) runs, besides the suites
+named after an edited file, the tree-checking suites listed in
+`FAST_LOCAL_FLOOR` in `impacted-suites.sh`, under the same filters.
+The tree-checking suites listed in `FAST_LOCAL_ALWAYS` run, under the same
+filters, in every selection that CI selects them for, whatever file the range
+edited.
+
+The discovery-grade record under the git common directory's `fast-local/`
+binds the head, tree, merge-base, fast-set hash and lister. It is `complete`,
+`partial` or `invalid`; per-suite outcomes are `pass`, `fail`, `flaky`,
+`timeout`, `skip`, `unrun` and `pre-existing-base-fail`. Only a standing
+`pass` supports a fast-local `= PASS`. Deferrals use `= CI`; a fast-local
+SKIP requires a chief ruling. The pre-push gate runs in the enforce phase: a
+missing, stale, invalid or failing record refuses the push, and `--check`
+refuses `= CI` for a fast-local suite with no deferral status. It logs
+telemetry to `~/.himmel/state/fast-local-gate.jsonl`. CI continues to run
+unchanged.
+If the mutex wait expires, the attempt is recorded without replacing an
+existing standing record for the same head.
+Waiters for the mutex queue by track rank (`HIMMEL_TRACK_RANK`, else the
+fill-order record, else 9); the oldest waiter is guaranteed a grant by the 5th
+counted grant at the latest. Each attempt also logs a `fast-local-lock` line
+with `lock_wait_s` and `hold_s`.
 
 For operator-run dependency measurements, run
 `python3 -I scripts/cr/suite-file-resolver.py --repo . --ref HEAD` to emit the
@@ -292,11 +326,13 @@ for the PR's diff (`SUITE_IMPACTED_FROM_BASE`). The script decides on the
 **full** sweep in any of these cases:
 
 - the PR changes a path listed in `scripts/ci/ci-trust-paths.txt` (ci.yml,
-  the runner, the selector, the trust list itself). Under
-  `SUITE_TIER_MODE=pr` only the selector-integrity paths count: ci.yml,
-  `run-shell-tests.sh`, `impacted-selection.sh`, `ci-trust-paths.txt`,
-  `suite-tiers.tsv`, `scripts/cr/impacted-*` and `anchor-handoff.sh`. Any other
-  trust path gets the impacted suites plus the PR tier;
+  the runner, the selector, the trust list itself). PR shards run
+  `SUITE_TIER_MODE=impacted`, which has no tier floor, so every trust path
+  counts. Under `SUITE_TIER_MODE=pr`, the rollback mode, only the
+  selector-integrity paths count: ci.yml, `run-shell-tests.sh`,
+  `impacted-selection.sh`, `ci-trust-paths.txt`, `suite-tiers.tsv`,
+  `scripts/cr/impacted-*` and `anchor-handoff.sh`. Any other trust path gets
+  the impacted suites plus the PR tier;
 - the base is not on `origin/main`;
 - the base predates the script;
 - the selector errors.
@@ -358,11 +394,15 @@ aggregator's manifest verification is unchanged.
 On a pull request the plan also sizes the matrix.
 `scripts/ci/plan-shards.sh` costs each selected suite from
 `scripts/ci/suite-durations.tsv`. A suite missing from the ledger costs the
-median, and `scripts/ci/ledger-drift.sh --no-row` lists it. It packs the suites longest-first and picks the fewest shards (at most 8) whose
-slowest shard stays under max(600 s, the 8-shard makespan). The shard total
-reaches the run step's `--shard i/N` and the aggregator's `--shards`. Push and
-nightly have no plan and keep 8 shards. If the `--list` fails, the plan falls
-back to the per-shard `shard-has-work.sh` probes at 8. Each shard runs through
+median, and `scripts/ci/ledger-drift.sh --no-row` lists it. It packs the suites longest-first and picks the fewest shards (at most `CI_MAX_SHARDS`, 20 when unset) whose
+slowest shard stays under max(90 s, the makespan at that cap). The shard total
+reaches the run step's `--shard i/N` and the aggregator's `--shards`. If the
+`--list` fails, the plan falls back to the per-shard `shard-has-work.sh` probes
+at the cap. If the plan job times out or leaves no output, a pull request runs
+all 20 shards of 20. Nightly, main-sweep and manual runs have no plan and keep
+8 shards. The two fallback counts are spelled at three sites in `ci.yml` (the
+matrix list, the run step and the aggregator's `SHARD_TOTAL`);
+`scripts/ci/test-plan-shards.sh` PS28 keeps them equal. Each shard runs through
 `scripts/ci/home-canary.sh`, so the honeytoken-HOME leak check shares the shard
 plan and needs no matrix of its own.
 
@@ -389,8 +429,8 @@ In a CI shard `scripts/ci/home-canary.sh` exports `HIMMEL_CANARY_HOME`, and
   (or `HIMMEL_CONFIG_DIR`, `HANDOVER_DIR`) to its own temp dir before the product
   code runs; those writes are invisible to the witness.
 - **Exempt list:** `scripts/ci/live-write-exempt.txt` quarantines a known leaker as a
-  `WARN`: one `<glob> HIMMEL-<n> <reason>` per line, the glob naming one suite file.
-  A line without a ticket key, a glob that names a family, or a glob with a `[` or `]`
+  `WARN`: one `<glob> <reason>` per line, the glob naming one suite file.
+  A line without a reason, a glob that names a family, or a glob with a `[` or `]`
   anywhere (`*[!/]` would match every suite), makes the runner exit 2.
   It is a quarantine, not an allow list.
 - **Account home:** no `HOME` change reaches code that reads the passwd entry. On a
@@ -568,14 +608,14 @@ command preflights the usage budget (`scripts/plugin-eval-preflight.sh`, refusin
 `usage-preflight.sh` returns `SKIPPED-BANK`) and checks the `claude` version
 floor the subcommand needs (2.1.269) before ever shelling out.
 
-Three suites ship:
+Three suites ship, covering skill-invoked plugin surfaces only. No gate checks
+that every plugin has a suite:
 
 - `marketplace/plugins/obsidian-triage/evals/telegram-clip-basic/` — a
   Telegram-message-shaped prompt against a seeded fixture vault, graded on
-  the created clip's filename and frontmatter. **Passed clean** (2026-09-12
-  run, score 1) once invoked with `--scaffold` — its `case.yaml` declares
-  `context.scaffold_script: fixture.sh`, which `claude plugin eval` will not
-  run without that flag.
+  the created clip's filename and frontmatter. Invoke it with `--scaffold`: its
+  `case.yaml` declares `context.scaffold_script: fixture.sh`, which
+  `claude plugin eval` will not run without that flag.
 - `marketplace/plugins/obsidian-triage/evals/read-link-vault-first/` — a
   **RED control**: with the plugin, reading the seeded fixture clip must never
   call `WebFetch` (`tool_used: WebFetch, min: 0, max: 0, arm: both`); without
@@ -583,63 +623,25 @@ Three suites ship:
   use a fixture vault under the suite dir — never the real
   `~/Documents/luna`. **`prompt.md` is natural language, not a leading
   `/obsidian-triage:read-link` line** — a literal slash command
-  made Claude Code's dispatcher intercept the unrecognized command in the
+  makes Claude Code's dispatcher intercept the unrecognized command in the
   WITHOUT arm and return a synthetic "Unknown command" response before any
-  model turn ran, so that arm never got a chance to reach for `WebFetch` at
-  all. **Re-verified (2026-09-12):** WITH scored 1.00 clean (3/3
-  runs, vault content surfaced, 0 WebFetch calls). WITHOUT scored 0.67 (2/3
-  runs still found the fixture content directly via the generically-granted
-  `Bash`/`Grep`/`Read` tools without calling `WebFetch`, since the prompt
-  necessarily names the `./vault-fixture` path so the WITH arm's lookup CLI
-  can find it; 1/3 runs failed for the intended reason — `WebFetch called 1x`
-  and `vault-content-surfaced: pattern not found`). The dispatcher gap is
-  fixed (every run now reaches a real model turn); the WITHOUT arm no longer
-  fails deterministically because a no-plugin agent can sometimes replicate
-  the vault-first behavior by hand with the same generic tools — a residual
-  limitation of this suite design, not the dispatcher bug this round fixed.
+  model turn runs, so that arm never gets a chance to reach for `WebFetch` at
+  all. The WITHOUT arm does not fail deterministically: a no-plugin agent can
+  sometimes find the fixture content by hand with the generic `Bash`/`Grep`/`Read`
+  tools without calling `WebFetch`, since the prompt necessarily names the
+  `./vault-fixture` path. That is a limitation of the suite design.
 - `marketplace/plugins/qmd/evals/collections-scoping/` — a natural-language
   prompt asserting the `qmd` MCP `query` tool is called with a `collections`
   scope, against a suite-wide **mock** (`evals/mocks/qmd/`, including a
   `_tools.json` describing the real tool schema so the model knows a
   `collections` parameter exists) so no run ever touches the real qmd server.
   Whoever next changes the `qmd` tool surface owns keeping this mock in sync.
-  **Passed clean** (2026-09-12 run, score 1.00, 3/3 runs, $0.39) after two
-  fixes: the mock initially lacked `_tools.json` (since fixed), and the
-  grader's `input_match` regex (`"collections"[\s\S]*"himmel"`) would also
-  pass a call whose `collections` array held extra collections, or was empty
-  with "himmel" appearing elsewhere in the JSON-stringified input — tightened
-  to `"collections":\s*\[\s*"himmel"\s*\]` to assert the scope is exactly
-  `["himmel"]`. **Hardened further:** every WITH-only run makes
-  **2** calls to `mcp__plugin_qmd_qmd__query` (the mock's `query` tool takes
-  one query string, so the model issues its lex- and vec-style sub-queries as
-  two separate calls) — the original `scoped-query` grader's `min: 1` only
-  proved one of the two was in scope and never checked the other. A
-  `graders/no-out-of-scope-query.md` grader now asserts `min: 0, max: 0` on
-  any call whose full input does *not* contain `collections` scoped to
-  exactly `["himmel"]`
-  (`^(?!.*"collections":\s*\[\s*"himmel"\s*\]).*$`), so a genuinely
-  out-of-scope call — including one that omits `collections` entirely, which
-  an earlier `"collections":`-substring form of this regex missed (review round 1)
-  — fails the run regardless of how many in-scope calls also happened. A
-  `max: 1` on `scoped-query` itself was tried and reverted — re-verified
-  (2026-09-12) against the real 2-calls-per-run behavior, it produced a false
-  failure (`called 2x, expected 1..1`) even though both calls were correctly
-  scoped (`no-out-of-scope-query` passed 0x violations across all 3 runs) —
-  bounding the *count* of in-scope calls is the wrong lever when a legitimate
-  turn makes more than one of them; asserting zero out-of-scope calls is not.
-
-### Assumptions this round shipped on (unanswered by the operator)
-
-1. On-demand only — no CI or API-key wiring for these suites.
-2. Agent-shaped eval targets (e.g. a review agent) are out of
-   scope; only skill-invoked plugin surfaces are covered.
-3. The qmd mock lives at `marketplace/plugins/qmd/evals/mocks/`, owned by
-   whoever next changes the `qmd` tool surface.
-4. No marketplace-consistency gate (checking every plugin has a suite) is
-   introduced by this round.
-5. The Claude Code version floor (2.1.269) is enforced inside
-   `/plugin-eval`'s own preflight, not by a separate installed-version check
-   elsewhere.
+  Two graders in `graders/` assert the scope is exactly `["himmel"]`:
+  `scoped-query` needs at least one call scoped that way, and
+  `no-out-of-scope-query` allows none that is not, including a call that omits
+  `collections` entirely. A run can make more than one `query` call (the mock's
+  tool takes one query string), so the suite bounds the out-of-scope count
+  rather than the in-scope one.
 
 ## `test-ws5-invariants.sh` and renames
 
@@ -743,40 +745,18 @@ only the hermetic `scripts/vm/test-provenance-roundtrip-dry.sh` and
 `scripts/vm/test-assert-provenance.sh`. The latter feeds `assert-provenance.sh`
 and `seed-provenance.sh` synthetic inventories through the `INV_BASE` seam (no
 VM, linux-only) and covers the state, stub, `claude.json` and
-armed-crontab checks.
+scheduled-crontab checks.
 
-## claudex lane on a test VM
+## A session on a test VM
 
-`himmel-claudex` is the one guest that carries the claudex lane (Claude Code on
-the Codex / cli-proxy path), so a lane proof runs off-station. Guest commands go
-through the VM queue lock and `scripts/vm/guest-exec.sh`, and a worker never
-types `ssh`; the one exception is `launch-guest.sh`, which runs the session and
-its guest preflight over its own known_hosts-pinned ssh. In order:
-
-1. `bash scripts/vm/claudex-guest.sh create himmel-claudex`, then `provision himmel-claudex`.
-   `provision` runs `vmsdk.py clone`, which reads the GitHub token, so the
-   classifier judges it on its own: the operator runs it, or it runs outside
-   auto mode.
-2. `bash scripts/vm/claudex-guest.sh status himmel-claudex`: the guest
-   `claude-codex --preflight-only` exits 20 or 21 until the operator has logged
-   in to Codex inside the guest.
-3. The operator logs in at their own terminal (the device code cannot show
-   through guest-exec); then `status` again must report 0. Snapshot.
-4. Session: `bash scripts/vm/launch-guest.sh --lane claudex --classifier-model <m> --debug-file '~/<name>.log' himmel-claudex <prompt-file>`.
-   `<m>` is `gateway`, or a Claude model name when the guest's proxy serves
-   one. Both flags are required and validated (`--debug-file` is an absolute or
-   `~/` guest path of `[A-Za-z0-9._/-]`, no `..`). Single-quote a `~/` path, or
-   the host shell expands it to the station's home before the launcher sees it. Add `--dry-run` to print the
-   command without any preflight.
-5. Read the debug file with `bash scripts/vm/guest-exec.sh himmel-claudex -- 'grep -n -e classifier_request_started -e denied <file>'`.
-6. After any snapshot restore, run `status` first.
-
-The lane launches `scripts/claude-codex ... -p --permission-mode auto` on the
-guest, never a skip-permissions flag. Before the session the launcher runs the
-guest preflight and the Codex bank preflight (plus the Claude bank when the
-classifier is not `gateway`); any non-zero guest preflight or `SKIPPED-*` bank
-verdict refuses with exit 2 and no session. A quota or 429 stops the run; there
-is no retry. Every lane, native included, pins ssh to
+`scripts/vm/launch-guest.sh` starts one Claude session on a test VM. Guest
+commands go through the VM queue lock and `scripts/vm/guest-exec.sh`, and a
+worker never types `ssh`; `launch-guest.sh` is the one exception, because it
+runs the session over its own known_hosts-pinned ssh. It launches
+`claude -p --permission-mode acceptEdits` on the guest, never a skip-permissions
+flag, after a usage preflight; a `SKIPPED-*` verdict refuses with exit 2 and no
+session. A quota or 429 stops the run; there is no retry. Add `--dry-run` to
+print the command without any preflight. Every launch pins ssh to
 `~/.himmel/vm/known_hosts/<vm>`. The unit rows are in
 `scripts/vm/test-launch-guest.sh`.
 
@@ -798,18 +778,7 @@ Three readings that look like evidence and are not:
   exhausted — read the `X-Ratelimit-*` headers of a real call
   (`gh api -i graphql …`), not the summary endpoint.
 
-## Superseded runs under a runner backlog
-
-With a large fleet the org's 60-job cap backs up, and superseded
-`pull_request` runs sit in workflow-level `queued` — the concurrency group does
-not cancel them, and `codeowner-review-gate` / `workflow_dispatch` runs are
-outside it by design. From a chief, `bash scripts/ci/cancel-superseded-runs.sh
---dry-run [--branch <b>]` lists, and without `--dry-run` cancels, every live CI
-or codeowner-review-gate run on an open PR's branch whose head is not that PR's
-current head. It never touches a run at the current head, main, a
-schedule run or a branch with no open PR, and any `gh` read error cancels
-nothing and exits 1. Cancels land ~20 s later. Run from a chief only; not yet wired
-into `tick.sh` or the worker ship flow.
+## Superseded runs under a runner backlog — see `scripts/ci/cancel-superseded-runs.sh`
 
 Never rerun a CI run by hand or in a loop: the concurrency group `ci-pr-<N>`
 makes a rerun the newest request, so rerunning a run at a superseded sha cancels

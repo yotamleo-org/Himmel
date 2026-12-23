@@ -15,8 +15,17 @@ import time
 import unittest
 
 HERE = Path(__file__).resolve().parent
+KP = 'HIMMEL'
 
 CEILING = 60
+
+
+def load_scale():
+    """How many times slower than an idle runner this one is: the one-minute load average per core, from 1 to 8."""
+    try:
+        return min(8.0, max(1.0, os.getloadavg()[0] / (os.cpu_count() or 1)))
+    except OSError:
+        return 1.0
 
 SCHEDULE_DRIVER = '''
 import importlib.util, os, sys, time
@@ -234,7 +243,7 @@ class StreamFixture(unittest.TestCase):
         return p, output
 
     def until(self, predicate, seconds=CEILING):
-        end = time.monotonic() + seconds
+        end = time.monotonic() + seconds * load_scale()
         while time.monotonic() < end:
             if predicate():
                 return
@@ -340,7 +349,6 @@ class StreamFixture(unittest.TestCase):
                     proc.wait(timeout=5)
                 except subprocess.TimeoutExpired:
                     os.killpg(proc.pid, signal.SIGKILL)
-        # Only kill identities created in this fixture, never external processes.
         if self.path('stream').exists():
             data = dict(v.split('=', 1) for v in self.path('stream').read_text().split())
             for key in ('child', 'dog'):
@@ -429,12 +437,20 @@ case "$line" in N1\ *)
 case "$line" in N3\ *) sleep .2;; esac
 echo 'HANDLED close-wrapped'
 ''')
+        import shutil
+        shim = self.root / 'shim'
+        shim.mkdir()
+        (shim / 'sleep').write_text(f'#!/bin/sh\n[ "$1" = .2 ] || echo "$1" >> "$TEST_ROOT/polls"\nexec {shutil.which("sleep")} "$@"\n')
+        (shim / 'sleep').chmod(0o755)
+        self.env['PATH'] = f'{shim}:{self.env["PATH"]}'
         started = time.monotonic()
         p, _ = self.start()
         self.until(lambda: self.path('r0').exists() and
-                   len(self.path('r0').read_text().splitlines()) == 50, seconds=30)
-        self.assertLess(time.monotonic() - started, 30)
-        print(f'50 mixed pending events drained in {time.monotonic() - started:.2f}s at the default stream poll', flush=True)
+                   len(self.path('r0').read_text().splitlines()) == 50, seconds=4 * CEILING)
+        polls = (self.root / 'polls').read_text().split() if (self.root / 'polls').exists() else []
+        self.assertEqual(set(polls[:40]), {'0.2'}, 'a pass with an event pending sleeps the stream poll, never the idle poll')
+        self.assertGreaterEqual(len(polls), 40, 'the events were served one per pass')
+        print(f'50 mixed pending events drained in {time.monotonic() - started:.2f}s over {len(polls)} passes at the default stream poll', flush=True)
         events = (self.root / 'events').read_text().splitlines()
         self.assertEqual(events[0].split()[0], 'N1')
         self.assertEqual(events[1].split()[0], 'N2')
@@ -470,7 +486,7 @@ echo 'HANDLED close-wrapped'
             right.close()
 
     def test_silent_helper_result_for_a_keyed_worker_rides_a_wake_line(self):
-        worker = self.root / 'HIMMEL-1-N1-a.md'
+        worker = self.root / (KP + '-1-N1-a.md')
         worker.write_text('# worker\n## Results\n')
         old = time.time() - 3 * 3600
         os.utime(worker, (old, old))
@@ -505,15 +521,17 @@ echo 'HANDLED close-wrapped'
         self.assertIn('reason=rate', flood.read_text())
 
     def test_busy_handoff_adoption_preserves_identity_and_safe_clock(self):
-        self.script('tick', 'sleep 3\necho "TICK workers=0 livestate=0 prs=none tails=none acts=none workerset=0 board=ok tracker=ok denials=0 capacity=FULL"\n')
+        entered, gate = self.gated_tick()
         env = dict(self.env, CHIEF_WAIT_STREAM_SOFT_SEC='.3', CHIEF_WAIT_STREAM_HARD_SEC='1')
         p, out = self.start(env=env)
-        self.assertEqual(p.wait(timeout=5), 0)
+        self.assertEqual(p.wait(timeout=5 * load_scale()), 0)
         self.assertIn('child=busy', out.read_text())
+        self.until(entered.exists)
+        self.until(lambda: self.state().get('child', '0') != '0')
         before = self.state()
         self.inbox.write_text('during handoff\n')
         again, adopted = self.start()
-        self.until(lambda: self.state().get('sup') == str(again.pid))
+        self.until(lambda: self.state().get('sup') == str(again.pid) and self.state().get('child', '0') != '0')
         after = self.state()
         self.assertEqual(after['child'], before['child'])
         self.assertEqual(after['safe'], before['safe'])
@@ -785,12 +803,12 @@ echo 'HANDLED close-wrapped'
         self.env['CHIEF_WAIT_OPERATOR_RETRY_SEC'] = '600'
         p, out = self.start()
         self.until(lambda: 'owed-actions' in out.read_text())
-        self.assertIn('operator-delivery-pending', self.path('wake-1').read_text())
+        owed = [r.split('\t')[5] for r in self.wake_rows() if r.split('\t')[4] == 'owed-actions']
+        self.assertTrue(owed, self.path('wakes').read_text())
+        self.assertIn('operator-delivery-pending', Path(owed[0]).read_text())
         self.assertEqual(len(ledger.read_text().splitlines()), 1)
         sends = self.root / 'sends'
         self.assertEqual(len(sends.read_text().splitlines()), 1, 'the first attempt is one send')
-        # Simulate the existing sender's real receipt arriving after its caller
-        # lost the response; the service must reconcile rather than resend.
         with self.doc.open('a') as f:
             f.write('- DELIVERED t2-o1 msg=42 chat=123\n')
         self.until(lambda: '"op":"close"' in ledger.read_text())
@@ -1590,7 +1608,6 @@ case "$line" in
 esac
 '''
 
-# A worker-event stand-in whose cleanup answers with the text in TEST_ROOT/refusal and rc 10.
 REFUSAL_EVENT = r'''line=$(cat)
 echo "$(date +%s.%N) $line" >> "$TEST_ROOT/events"
 case "$line" in
@@ -1668,7 +1685,6 @@ class StackedWorker(StreamFixture):
         self.add('N1', '- 10:05 MERGED #1')
         self.until(lambda: len(self.seen('N1 MERGED #1')) >= 3, seconds=10)
         stamps = self.seen('N1 MERGED #1')
-        # the existing retry window (CHIEF_WAIT_SERVICE_RETRY_SEC=1), never every 50 ms poll
         self.assertTrue(all(b - a >= .8 for a, b in zip(stamps, stamps[1:])), stamps)
         self.add('N1', self.ready('N1', 2))
         self.until(lambda: self.seen(f'N1 READY #2 {self.H[2]}'), seconds=8)
@@ -1702,7 +1718,6 @@ class StackedWorker(StreamFixture):
         self.until(lambda: self.path('ready').exists() and self.path('ready').read_text() == 'N1\t4\n')
         self.fleet_of()
         self.until(lambda: 'N1' not in json.loads(self.path('ready-docs').read_text()))
-        # its READY sits on a line the old cursor already counted, and the document is not shorter
         self.worker('N1', self.ready('N1', 9), '- 10:31 LIVE a', '- 10:32 LIVE b', '- 10:33 LIVE c')
         self.fleet_of('N1')
         self.until(lambda: self.seen(f'N1 READY #9 {self.H[9]}'), seconds=8)
@@ -1721,7 +1736,6 @@ class StackedWorker(StreamFixture):
         self.add('N1', self.ready('N1', 2))
         self.until(lambda: self.seen(f'N1 READY #2 {self.H[2]}'))
         self.until(lambda: self.path('ready').read_text() == 'N1\t5\n')
-        # a read that shows only the first two bullets, then the whole document again
         torn = self.worker('N1', self.ready('N1', 1), '- 10:05 MERGED #1')
         time.sleep(.6)
         self.worker('N1', self.ready('N1', 1), '- 10:05 MERGED #1', self.ready('N1', 2))
@@ -1732,7 +1746,6 @@ class StackedWorker(StreamFixture):
         self.assertTrue(torn.exists())
 
     def test_a_refused_cleanup_is_retried_on_a_growing_ladder_and_holds_at_the_top(self):
-        # Replaces the row that pinned the flat pace. Steps are the retry window times 1, 2, 6, 24, 60.
         self.env['CHIEF_WAIT_SERVICE_RETRY_SEC'] = '0.05'
         (self.root / 'refuse-cleanup').touch()
         self.worker('N1', self.ready('N1', 1))
@@ -1761,19 +1774,17 @@ class StackedWorker(StreamFixture):
         self.add('N1', '- 10:05 MERGED #1')
         self.until(lambda: len(self.seen('N1 MERGED #1')) >= 4, seconds=15)
         fourth = self.seen('N1 MERGED #1')[3]
-        tries = self.path('le-N1.tries')  # the change must follow the relay's record of the fourth refusal
+        tries = self.path('le-N1.tries')
         self.until(lambda: tries.exists() and tries.read_text().split()[0] == '4', seconds=5)
-        self.add('N1', '- 10:06 WRAPPED all done')  # the fifth gap would be 4.8 s on the ladder
+        self.add('N1', '- 10:06 WRAPPED all done')
         self.until(lambda: len(self.seen('N1 WRAPPED')) >= 2, seconds=15)
         stamps = self.seen('N1 WRAPPED')
-        self.until(lambda: tries.read_text().split()[0] == '2', seconds=5)  # its own count: 1, then 2
+        self.until(lambda: tries.read_text().split()[0] == '2', seconds=5)
         self.stop(p)
         self.assertLess(stamps[0] - fourth, 2.0, 'another event is tried again at the first step')
         self.assertLess(stamps[1] - stamps[0], 2.0, 'and its own climb starts over')
 
     def test_an_unrelated_document_change_does_not_start_the_ladder_over(self):
-        # A live worker keeps appending LIVE bullets while the same refusal persists: the ladder still reaches
-        # the top and wakes the chief, once.
         self.env['CHIEF_WAIT_SERVICE_RETRY_SEC'] = '0.05'
         (self.root / 'refuse-cleanup').touch()
         self.worker('N1', self.ready('N1', 1))
@@ -1808,14 +1819,13 @@ class StackedWorker(StreamFixture):
         self.until(lambda: 'cleanup-still-refused' in out.read_text(), seconds=15)
         state = {name: self.path(name).read_text() for name in ('ready', 'ready-docs')}
         woke = len(self.seen('N1 MERGED #1'))
-        self.until(lambda: len(self.seen('N1 MERGED #1')) > woke, seconds=12)  # the next try, at the top pace
+        self.until(lambda: len(self.seen('N1 MERGED #1')) > woke, seconds=12)
         time.sleep(.6)
         self.stop(p)
         text = out.read_text()
-        self.assertEqual(text.count('cleanup-still-refused'), 1, text)  # the wake itself, whatever its count: a repeat reads tries=6
+        self.assertEqual(text.count('cleanup-still-refused'), 1, text)
         self.assertIn('cleanup-still-refused worker=N1 event=MERGED tries=5', text)
         self.assertIn('wrap-merged-failed rc=4', text)
-        # nothing but pacing: the same bullet is offered again, and nothing is recorded as handled or moved
         self.assertEqual(set(row for _, row in self.events() if 'MERGED' in row), {'N1 MERGED #1'})
         self.assertNotIn('N1 MERGED', self.path('r0').read_text() if self.path('r0').exists() else '')
         self.assertEqual({name: self.path(name).read_text() for name in state}, state)
@@ -1871,7 +1881,7 @@ class StackedWorker(StreamFixture):
         attempts = len(self.seen('N1 MERGED #1'))
         time.sleep(.8)
         self.assertEqual(len(self.seen('N1 MERGED #1')), attempts, 'a handled bullet is not offered again')
-        (self.root / 'refuse-cleanup').touch()  # a later refusal starts at the first step
+        (self.root / 'refuse-cleanup').touch()
         self.add('N1', '- 10:07 MERGED #2')
         self.until(lambda: tries.exists(), seconds=10)
         self.assertEqual(tries.read_text().split()[0], '1')
@@ -1886,7 +1896,7 @@ class StackedWorker(StreamFixture):
         self.until(lambda: self.seen(f'N1 READY #1 {self.H[1]}'))
         self.add('N1', '- 10:05 MERGED #1')
         self.until(lambda: len(self.seen('N1 MERGED #1')) >= 4, seconds=15)
-        fourth = self.seen('N1 MERGED #1')[3]  # the next gap is 4.8 s
+        fourth = self.seen('N1 MERGED #1')[3]
         self.stop(p)
         again, _ = self.start()
         self.until(lambda: len(self.seen('N1 MERGED #1')) >= 5, seconds=15)
@@ -1999,7 +2009,6 @@ class StackedWorker(StreamFixture):
         time.sleep(.6)
         self.stop(p)
         rows = self.relay_rows()
-        # once per relayed event, and the idle passes before and after wrote nothing
         self.assertEqual(sorted(r['label'] for r in rows), ['N1', 'N2'])
         n1, n2 = {r['label']: r for r in rows}['N1'], {r['label']: r for r in rows}['N2']
         self.assertEqual((n1['marker'], n1['rc'], n2['marker'], n2['rc']), ('READY', '0', 'READY', '0'))
@@ -2035,7 +2044,6 @@ class StackedWorker(StreamFixture):
         self.assertFalse(self.path('relaylog').exists())
 
     def test_the_first_wake_block_of_a_fresh_inbox_holds_no_shell_error(self):
-        # the first worker-event call of an inbox runs before its relay log exists; probing the missing file must stay silent
         p, out = self.refused_with('ESCALATE wrap-merged-failed rc=4 worker still alive')
         self.until(lambda: 'cleanup-still-refused' in out.read_text(), seconds=15)
         self.stop(p)
@@ -2044,7 +2052,6 @@ class StackedWorker(StreamFixture):
             self.assertNotIn('chief-wait.sh: line', text, name)
 
     def test_the_relay_log_is_bounded_by_size_with_one_rotated_copy(self):
-        # the kit's other size-capped log (the classifier denial log) rotates to <log>.1 past 1 MiB
         import re
         row = re.compile(r'^start=\d+ label=\S+ marker=\S+ pending=\d+\.\d\d handler=\d+\.\d\d rc=\d+$')
         seed = lambda label: f'start=1 label={label} marker=READY pending=0.00 handler=0.00 rc=0\n' * 18000
@@ -2061,14 +2068,13 @@ class StackedWorker(StreamFixture):
         live = log.read_text().splitlines()
         self.assertEqual(len(live), 1)
         self.assertEqual(live[0].split()[1:3], ['label=N1', 'marker=READY'])
-        second = seed('N9')  # the next rotation replaces the copy: at most two files ever exist
+        second = seed('N9')
         log.write_text(second)
         self.add('N1', '- 10:05 MERGED #1')
         self.until(lambda: rotated.read_text() == second and any(' marker=MERGED ' in r for r in self.rows(log)), seconds=10)
         self.stop(p)
         for path in (log, rotated):
             self.assertTrue(all(row.match(r) for r in path.read_text().splitlines()), f'a torn line in {path.name}')
-        # only the log was trimmed: what the waiter decides from is as the two relays left it
         self.assertEqual(self.path('ready').read_text(), 'N1\t3\n')
         self.assertEqual(sorted(path.name for path in self.root.glob('consoles/*relaylog*')),
                          ['chief.md.wait.relaylog', 'chief.md.wait.relaylog.1'])
@@ -2200,7 +2206,6 @@ class IdlePoll(StreamFixture):
         self.until(lambda: len(self.sleeps(at)) >= 8, seconds=10)
         self.stop(p)
         after = self.sleeps(at)
-        # the pass that served the event, then the run of empty passes at the poll, then the idle poll again
         self.assertEqual(after[:6], ['0.05'] * 6, after)
         self.assertEqual(after[6], '0.5', after)
 
@@ -2210,14 +2215,15 @@ class IdlePoll(StreamFixture):
         self.post_ready(1)
         self.until(lambda: (self.root / 'events').exists())
         at = float((self.root / 'events').read_text().split()[0])
-        self.until(lambda: self.sleeps(at).count('0.5') >= 1, seconds=10)
-        began = float(next(line.split()[0] for line in (self.root / 'sleeps').read_text().splitlines()
-                           if float(line.split()[0]) > at and line.split()[1] == '0.5'))
+        self.until(lambda: self.sleeps(at).count('0.5') >= 1)
         self.post_ready(2)
+        posted = self.doc1.stat().st_mtime
         self.until(lambda: len((self.root / 'events').read_text().splitlines()) >= 2)
         self.stop(p)
-        served = float((self.root / 'events').read_text().splitlines()[1].split()[0]) - began
-        self.assertLess(served, 0.5 + 0.4, 'one idle interval, plus the pass')
+        served = float((self.root / 'events').read_text().splitlines()[1].split()[0])
+        waited = [row.split()[1] for row in (self.root / 'sleeps').read_text().splitlines()
+                  if posted < float(row.split()[0]) < served and row.split()[1] == '0.5']
+        self.assertLessEqual(len(waited), 1, 'one idle interval, plus the pass: ' + repr(waited))
 
     def test_the_idle_poll_is_never_shorter_than_the_poll(self):
         self.env['CHIEF_WAIT_IDLE_POLL_SEC'] = '0.01'
@@ -2227,8 +2233,6 @@ class IdlePoll(StreamFixture):
         self.assertEqual(set(self.sleeps()), {'0.05'})
 
     def test_the_poll_backs_off_in_handover_mode_after_an_event(self):
-        # a handover marker appears right after a service pass that offered an event; that offer was work of that
-        # pass only, so the passes that follow (which skip the service) are empty and the poll must back off
         marker = self.inbox.parent / (self.inbox.name + '.handover')
         self.env['CHIEF_WAIT_WORKER_EVENT'] = self.script(
             'event', f'echo "$(date +%s.%N)" >> "$TEST_ROOT/events"\ncat > /dev/null\ntouch "{marker}"\necho HANDLED auto-go\n')
@@ -2255,7 +2259,13 @@ class IdlePoll(StreamFixture):
         self.assertLess(len(seen), 40, 'a rejected sleep would spin the loop')
 
     def test_a_due_tick_puts_the_poll_back(self):
-        self.env['CHIEF_WAIT_INTERVAL'] = '3'
+        interval, due, ticks = 3600, self.root / 'tick-due', self.root / 'ticks'
+        self.env.update(CHIEF_WAIT_INTERVAL=str(interval), CHIEF_WAIT_STREAM_SOFT_SEC='1500',
+                        CHIEF_WAIT_STREAM_HARD_SEC='1600')
+        real, clock = shutil.which('date'), self.root / 'shim/date'
+        clock.write_text(f'#!/bin/sh\nif [ "$*" = +%s ] && [ -e "{due}" ]; then\n'
+                         f'    echo "$(($({real} +%s) + {interval}))"\nelse\n    exec {real} "$@"\nfi\n')
+        clock.chmod(0o755)
         p, _ = self.start()
 
         def runs():
@@ -2266,8 +2276,12 @@ class IdlePoll(StreamFixture):
                 else:
                     out.append([arg, 1])
             return out
-        self.until(lambda: len(runs()) >= 4, seconds=15)
+        self.until(self.slow(1))
+        self.assertEqual(len(ticks.read_text().splitlines()), 1, 'a tick fell due before the clock moved')
+        due.touch()
+        self.until(lambda: len(runs()) >= 4)
         self.stop(p)
+        self.assertEqual(len(ticks.read_text().splitlines()), 2, 'the clock moved past one deadline only')
         seen = runs()
         self.assertEqual(seen[0], ['0.05', 5])
         self.assertEqual(seen[1][0], '0.5')

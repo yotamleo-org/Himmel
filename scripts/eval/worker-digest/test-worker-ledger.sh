@@ -1,16 +1,5 @@
 #!/usr/bin/env bash
 # scripts/eval/worker-digest/test-worker-ledger.sh - hermetic suite for the worker ledgers.
-# Scratch ledgers only; never ~/.himmel. No model call, no bank.
-#  1. record writes one worker-failures row per digest class and one leg-trajectory eval-runs row; both validate;
-#  2. idempotence by session: a second run, and a run after a crash between writes, append only what is missing;
-#  3. the worker-failures validator refuses unknown keys, free-text keys, a bad class and more than five ids;
-#  4. canary: no journal text reaches either ledger or the digest file (spec 6.1);
-#  5. an inconclusive digest still writes a valid eval-runs row; a later ok run supersedes it;
-#  6. backfill --since takes only worker-titled main journals from that date, skips a salus root, and is idempotent;
-#  14. a canary in refusal_line reaches no router ticket, review, notifier line or tool-health output (RED control: a canary in the class does);
-#  15. a salus-rooted session records no refusal_line, in the digest, the ledger, the marker or a backfill.
-#
-# check() evals its condition, so the single quotes are deliberate.
 # shellcheck disable=SC2016,SC2034
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -31,12 +20,11 @@ trap cleanup EXIT
 export HOME="$TMP/home"
 mkdir -p "$HOME"
 unset CLAUDE_GLM_CONFIG_DIR
-# No case reads this checkout's real hook-chain logs: both point at an absent file unless a case overrides them.
 export RUN_HOOK_CHAIN_SKIP_LOG="$TMP/no-chain-skips.jsonl" RUN_HOOK_CHAIN_RUN_LOG="$TMP/no-chain-runs.jsonl"
-# Never the live ledgers, whatever a case forgets to pass.
 export HIMMEL_EVAL_RUNS_LEDGER="$TMP/never-eval.jsonl"
 unset HIMMEL_WORKER_SESSION_FAILURES_LEDGER
 export HIMMEL_WORKER_SESSION_FAILURES_LEDGER="$TMP/never-fail.jsonl"
+export HIMMEL_CGROUP_EVENTS_LEDGER="$TMP/never-cgroup.jsonl"
 PASS=0; FAIL=0
 ok() { PASS=$((PASS + 1)); echo "  ok   $1"; }
 bad() { FAIL=$((FAIL + 1)); echo "  FAIL $1"; }
@@ -51,23 +39,21 @@ bun "$DIG" --transcript "$TMP/$SID.jsonl" --denials-ledger "$FX/classifier-denia
 rec() { python3 "$LL" record --failures-ledger "$FL" --eval-ledger "$EL" --state-dir "$ST" "$@"; }
 
 echo "1. record: worker-failures rows and the leg-trajectory eval-runs row"
-rec --digest "$TMP/digest.json" --worker N1373 --ticket HIMMEL-4670 --chief demo-chief --pr 1990 --doc himmel/x.md >"$TMP/rec1.out" 2>&1 || bad "record exits 0: $(head -c 300 "$TMP/rec1.out")"
+rec --digest "$TMP/digest.json" --worker N1373 --ticket ACME-4670 --chief demo-chief --pr 1990 --doc himmel/x.md >"$TMP/rec1.out" 2>&1 || bad "record exits 0: $(head -c 300 "$TMP/rec1.out")"
 check "one worker-failures row per digest class" '[ "$(lines "$FL")" = "$(jq ".failures | length" "$TMP/digest.json")" ] && [ "$(lines "$FL")" -gt 10 ]'
 check "one eval-runs row" '[ "$(lines "$EL")" = 1 ]'
 check "validate passes on the worker-failures ledger" 'python3 "$LL" validate "$FL" >/dev/null'
 check "validate passes on the eval-runs ledger" 'python3 "$EVR" validate "$EL" >/dev/null'
-check "a worker-failures row carries the envelope and the worker fields" 'jq -e "select(.class == \"denied/guard-pr-check-literal\") | .v == 1 and .kind == \"leg-failure\" and .source == \"scripts/eval/worker-digest/worker_ledger.py\" and (.host | length > 0) and (.ts | length > 0) and .session == \"$SID\" and .leg == \"N1373\" and .ticket == \"HIMMEL-4670\" and .console == \"demo-chief\" and .pr == 1990 and .count == 2 and .identical_retry == 1 and .recovered == false" "$FL" >/dev/null'
+check "a worker-failures row carries the envelope and the worker fields" 'jq -e "select(.class == \"denied/guard-pr-check-literal\") | .v == 1 and .kind == \"leg-failure\" and .source == \"scripts/eval/worker-digest/worker_ledger.py\" and (.host | length > 0) and (.ts | length > 0) and .session == \"$SID\" and .leg == \"N1373\" and .ticket == \"ACME-4670\" and .console == \"demo-chief\" and .pr == 1990 and .count == 2 and .identical_retry == 1 and .recovered == false" "$FL" >/dev/null'
 check "a suite row keeps final_red" 'jq -e "select(.class == \"suite/test-eval-runs.sh\") | .final_red == true" "$FL" >/dev/null'
 check "the eval-runs row is the observational leg-trajectory row keyed by session" 'jq -e ".eval == \"leg-trajectory\" and .run_id == \"$SID\" and .status == \"ok\" and .meta.observational == true and .meta.leg == \"N1373\" and .meta.pr == 1990 and .n == 3 and .reps == 1 and .cases == null and .config.digest_v == 3 and .model == \"claude-opus-5-5\"" "$EL" >/dev/null'
 check "its metrics are the digest metrics, booleans as 1/0" 'jq -e ".metrics | .fail_denied == 10 and .turns == 3 and .identical_denied_retries == 1 and has(\"red_before_green\") and has(\"verify_before_claim\")" "$EL" >/dev/null'
 check "the digest file is written last and the row points at it" '[ -f "$ST/$SID.json" ] && [ "$(jq -r .artifact "$EL")" = "$ST/$SID.json" ]'
 
 echo "1b. the old --leg and --console are no longer accepted"
-HIMMEL_LEGACY_NAMES=1 python3 "$LL" record --failures-ledger "$TMP/ofail.jsonl" --eval-ledger "$TMP/oeval.jsonl" --state-dir "$TMP/ostate" --digest "$TMP/digest.json" --leg N1373 --ticket HIMMEL-4670 --console demo-chief --pr 1990 --doc himmel/x.md >"$TMP/o.out" 2>"$TMP/o.err"; orc=$?
-check "legacy flags are unknown even with compatibility enabled" '[ "$orc" = 2 ] && grep -q "unrecognized arguments: --leg" "$TMP/o.err"'
+python3 "$LL" record --failures-ledger "$TMP/ofail.jsonl" --eval-ledger "$TMP/oeval.jsonl" --state-dir "$TMP/ostate" --digest "$TMP/digest.json" --leg N1373 --ticket ACME-4670 --console demo-chief --pr 1990 --doc himmel/x.md >"$TMP/o.out" 2>"$TMP/o.err"; orc=$?
+check "legacy flags are unknown" '[ "$orc" = 2 ] && grep -q "unrecognized arguments: --leg" "$TMP/o.err"'
 check "legacy flags write no ledgers or state and offer no forwarding" '[ ! -e "$TMP/ofail.jsonl" ] && [ ! -e "$TMP/oeval.jsonl" ] && [ ! -e "$TMP/ostate" ] && ! grep -q "is deprecated: use" "$TMP/o.err"'
-HIMMEL_LEGACY_NAMES=0 python3 "$LL" record --failures-ledger "$TMP/nfail.jsonl" --eval-ledger "$TMP/neval.jsonl" --state-dir "$TMP/nstate" --digest "$TMP/digest.json" --leg N1373 >"$TMP/n.out" 2>"$TMP/n.err"; nrc=$?
-check "legacy names off: --leg is an unknown option (rc 2, nothing written)" '[ "$nrc" = 2 ] && grep -q "unrecognized arguments: --leg" "$TMP/n.err" && [ ! -e "$TMP/nfail.jsonl" ]'
 
 echo "2. idempotence by session id"
 rec --digest "$TMP/digest.json" --worker N1373 >"$TMP/rec2.out" 2>&1 || bad "the second record exits 0"
@@ -123,39 +109,38 @@ P="$TMP/projects"; mkdir -p "$P/-home-x-himmel" "$P/-home-x-other"
 B1=4670b000-0000-4000-8000-000000000001; B2=4670b000-0000-4000-8000-000000000002
 B3=4670b000-0000-4000-8000-000000000003; B4=4670b000-0000-4000-8000-000000000004
 title() { printf '{"type":"custom-title","customTitle":"%s","sessionId":"%s"}\n' "$1" "$2"; }
-{ title HIMMEL-4670-N1365-agui-spec "$B1"; sed "s#\"sessionId\"#\"cwd\": \"$TMP/w\", \"sessionId\"#" "$FX/classes.jsonl"; } >"$P/-home-x-himmel/$B1.jsonl"
+{ title ACME-4670-N1365-agui-spec "$B1"; sed "s#\"sessionId\"#\"cwd\": \"$TMP/w\", \"sessionId\"#" "$FX/classes.jsonl"; } >"$P/-home-x-himmel/$B1.jsonl"
 B5=4670b000-0000-4000-8000-000000000005
-{ title HIMMEL-5-N6-nocwd "$B5"; cat "$FX/classes.jsonl"; } >"$P/-home-x-himmel/$B5.jsonl"
+{ title ACME-5-N6-nocwd "$B5"; cat "$FX/classes.jsonl"; } >"$P/-home-x-himmel/$B5.jsonl"
 cat "$FX/classes.jsonl" >"$P/-home-x-himmel/$B2.jsonl"
 B6=4670b000-0000-4000-8000-000000000006
 { title chief-roadmap "$B6"; sed "s#\"sessionId\"#\"cwd\": \"$TMP/w\", \"sessionId\"#" "$FX/classes.jsonl"; } >"$P/-home-x-himmel/$B6.jsonl"
 B7=4670b000-0000-4000-8000-000000000007
 sed "s#\"sessionId\"#\"cwd\": \"$TMP/w\", \"sessionId\"#" "$FX/classes.jsonl" >"$P/-home-x-himmel/$B7.jsonl"
-{ title HIMMEL-1-N9-old "$B3"; sed 's/2026-10-06T/2026-09-01T/g' "$FX/classes.jsonl"; } >"$P/-home-x-himmel/$B3.jsonl"
+{ title ACME-1-N9-old "$B3"; sed 's/2026-10-06T/2026-09-01T/g' "$FX/classes.jsonl"; } >"$P/-home-x-himmel/$B3.jsonl"
 mkdir -p "$TMP/salus-root" && : >"$TMP/salus-root/.salus"
-{ title HIMMEL-2-N8-phi "$B4"; sed "s#\"sessionId\"#\"cwd\": \"$TMP/salus-root/w\", \"sessionId\"#" "$FX/classes.jsonl"; } >"$P/-home-x-other/$B4.jsonl"
+{ title ACME-2-N8-phi "$B4"; sed "s#\"sessionId\"#\"cwd\": \"$TMP/salus-root/w\", \"sessionId\"#" "$FX/classes.jsonl"; } >"$P/-home-x-other/$B4.jsonl"
 mkdir -p "$P/-home-x-himmel/$B1/subagents"
-{ title HIMMEL-3-N7-sub "$B1"; cat "$FX/classes.jsonl"; } >"$P/-home-x-himmel/$B1/subagents/agent-x.jsonl"
+{ title ACME-3-N7-sub "$B1"; cat "$FX/classes.jsonl"; } >"$P/-home-x-himmel/$B1/subagents/agent-x.jsonl"
 BF="$TMP/bf-fail.jsonl"; BE="$TMP/bf-eval.jsonl"; BS="$TMP/bf-state"
 bf() { python3 "$LL" backfill --since 2026-10-01 --projects "$P" --denials-ledger "$FX/classifier-denials.jsonl" --failures-ledger "$BF" --eval-ledger "$BE" --state-dir "$BS"; }
 bf >"$TMP/bf1.out" 2>&1 || bad "backfill exits 0: $(head -c 300 "$TMP/bf1.out")"
 check "backfill digests the worker-titled, the titled non-worker and the titleless main journal from the window, not the old one" '[ "$(jq -r .run_id "$BE" | sort | tr "\n" " ")" = "$B1 $B6 $B7 " ]'
 check "a titleless session with a cwd is digested with no launch name, and does not stop the run" 'jq -e "select(.run_id == \"$B7\") | .meta.leg == null and .meta.backfill == true" "$BE" >/dev/null'
 check "a non-worker session is digested with no worker or ticket, marked backfill" 'jq -e "select(.run_id == \"$B6\") | .meta.leg == null and .meta.ticket == null and .meta.backfill == true" "$BE" >/dev/null'
-check "the worker and ticket come from the title, marked backfill" 'jq -e "select(.run_id == \"$B1\") | .meta.leg == \"N1365\" and .meta.ticket == \"HIMMEL-4670\" and .meta.backfill == true and .meta.observational == true" "$BE" >/dev/null'
+check "the worker and ticket come from the title, marked backfill" 'jq -e "select(.run_id == \"$B1\") | .meta.leg == \"N1365\" and .meta.ticket == \"ACME-4670\" and .meta.backfill == true and .meta.observational == true" "$BE" >/dev/null'
 check "the salus-rooted and the cwd-less journals are refused and counted" 'grep -q "salus=3" "$TMP/bf1.out" && absent "$B4" "$BF" "$BE" && absent "$B5" "$BF" "$BE" && absent "$B2" "$BF" "$BE"'
 check "backfill reports its row counts" 'grep -qE "^backfill: .*workers=1 others=2 .*failures\+=[1-9][0-9]* eval\+=3" "$TMP/bf1.out"'
 check "both backfill ledgers validate" 'python3 "$LL" validate "$BF" >/dev/null && python3 "$EVR" validate "$BE" >/dev/null'
 n1="$(lines "$BF")"
 bf >"$TMP/bf2.out" 2>&1
 check "a second backfill appends 0 rows" '[ "$(lines "$BE")" = 3 ] && [ "$(lines "$BF")" = "$n1" ] && grep -qE "failures\+=0 eval\+=0" "$TMP/bf2.out"'
-# A session recorded with its lane known but no profile is asked again once its launch record names a profile.
 mkdir -p "$TMP/bfp-cache/launch-logs"
-printf 'headed-arm-worker: profile=none lane=native model=m role=worker session=HIMMEL-4670-N1365-agui-spec launched=2026-10-23T00:00:00Z\n' >"$TMP/bfp-cache/launch-logs/HIMMEL-4670-N1365-agui-spec.log"
+printf 'headed-arm-worker: profile=none lane=native model=m role=worker session=ACME-4670-N1365-agui-spec launched=2026-10-23T00:00:00Z\n' >"$TMP/bfp-cache/launch-logs/ACME-4670-N1365-agui-spec.log"
 bfp() { HIMMELCTL_CACHE_DIR="$TMP/bfp-cache" python3 "$LL" backfill --since 2026-10-01 --projects "$P" --denials-ledger "$FX/classifier-denials.jsonl" --failures-ledger "$TMP/bfp-f.jsonl" --eval-ledger "$TMP/bfp-e.jsonl" --state-dir "$TMP/bfp-s"; }
 bfp >"$TMP/bfp1.out" 2>&1
 check "backfill: a launch with a lane and no profile records the lane and no profile" 'jq -e "select(.run_id == \"$B1\") | .lane == \"native\" and .meta.profile == null" "$TMP/bfp-e.jsonl" >/dev/null'
-printf 'headed-arm-worker: profile=worker-impl lane=native model=m role=worker session=HIMMEL-4670-N1365-agui-spec launched=2026-10-23T00:00:00Z\n' >"$TMP/bfp-cache/launch-logs/HIMMEL-4670-N1365-agui-spec.log"
+printf 'headed-arm-worker: profile=worker-impl lane=native model=m role=worker session=ACME-4670-N1365-agui-spec launched=2026-10-23T00:00:00Z\n' >"$TMP/bfp-cache/launch-logs/ACME-4670-N1365-agui-spec.log"
 bfp >"$TMP/bfp2.out" 2>&1
 check "backfill asks a lane-known, profile-unknown session again, and the profile is stamped" 'jq -s "[.[] | select(.run_id == \"$B1\")] | length == 2 and (.[-1].meta.profile == \"worker-impl\")" "$TMP/bfp-e.jsonl" | grep -q true && jq -e "all(.tool_health[]; .profile == \"worker-impl\")" "$TMP/bfp-s/$B1.json" >/dev/null'
 check "the attribution restamp keeps the original record time" 'jq -s "[.[] | select(.run_id == \"$B1\")] | .[0].ts == .[-1].ts" "$TMP/bfp-e.jsonl" | grep -q true'
@@ -170,7 +155,7 @@ for id in $(phi_dirs_cases); do
   d="$TMP/phi-$id"; h="$d/home"; PHI_HOMES+=("$h")
   phi_dirs_build "$id" "$h" || { bad "$id: the fixture builds"; continue; }
   mkdir -p "$d/p/proj"
-  { title HIMMEL-1-N9-phi "$PHIS"; sed "s#\"sessionId\"#\"cwd\": \"$h/phi-root-fixture/w\", \"sessionId\"#" "$FX/classes.jsonl"; } >"$d/p/proj/$PHIS.jsonl"
+  { title ACME-1-N9-phi "$PHIS"; sed "s#\"sessionId\"#\"cwd\": \"$h/phi-root-fixture/w\", \"sessionId\"#" "$FX/classes.jsonl"; } >"$d/p/proj/$PHIS.jsonl"
   rcp=0
   ( phi_dirs_enter "$id" "$h" && python3 "$LL" backfill --since 2026-10-01 --projects "$d/p" --denials-ledger "$FX/classifier-denials.jsonl" --failures-ledger "$d/f.jsonl" --eval-ledger "$d/e.jsonl" --state-dir "$d/s" ) >"$d/out" 2>&1 || rcp=$?
   if [ "$id" = C22 ]; then chmod 755 "$h/work"; fi
@@ -182,7 +167,6 @@ for id in $(phi_dirs_cases); do
   if [ "$(phi_dirs_expect "$id" rc_roots)" = 2 ]; then check "PHI $id: the error names the dir it cannot prove" 'grep -q "cannot be proven: " "$d/out"'; fi
 done
 check "PHI module that cannot be loaded: _roots raises, it never reads as no list" '! python3 -c "import sys; sys.path.insert(0, sys.argv[1]); import worker_ledger as w; w.PHI_LIST_PATHS_MODULE = sys.argv[2]; w._roots(\"phi-roots\")" "$HERE" "$TMP/no-such-module.py" >/dev/null 2>&1'
-# Lane labels can name codex; check the subprocess call and its argv instead.
 check "the writer spawns only bun, never a model CLI" 'python3 -c "import ast,sys; t=ast.parse(open(sys.argv[1]).read()); calls=[n for n in ast.walk(t) if isinstance(n,ast.Call) and isinstance(n.func,ast.Attribute) and isinstance(n.func.value,ast.Name) and n.func.value.id==\"subprocess\"]; assert len(calls)==1 and calls[0].func.attr==\"run\" and isinstance(calls[0].args[0],ast.Name) and calls[0].args[0].id==\"cmd\"; assignments=[n for n in ast.walk(t) if isinstance(n,ast.Assign) and any(isinstance(x,ast.Name) and x.id==\"cmd\" for x in n.targets)]; assert len(assignments)==1 and isinstance(assignments[0].value,ast.List) and assignments[0].value.elts[0].value==\"bun\"" "$LL"'
 
 echo "7. --digest-error: a closed-vocabulary reason in meta"
@@ -216,17 +200,17 @@ check "a second ok run changes nothing" '[ "$(grep -c "\"session\":\"$US\"" "$UF
 echo "9. backfill reads the LAST title in the whole journal"
 P2="$TMP/projects2"; mkdir -p "$P2/-home-x-himmel"
 T1=4670b000-0000-4000-8000-000000000011
-{ title HIMMEL-1-N1-scratch "$T1"; sed "s#\"sessionId\"#\"cwd\": \"$TMP/w\", \"sessionId\"#" "$FX/classes.jsonl"; title HIMMEL-4701-N1418-late-title "$T1"; } >"$P2/-home-x-himmel/$T1.jsonl"
+{ title ACME-1-N1-scratch "$T1"; sed "s#\"sessionId\"#\"cwd\": \"$TMP/w\", \"sessionId\"#" "$FX/classes.jsonl"; title ACME-4701-N1418-late-title "$T1"; } >"$P2/-home-x-himmel/$T1.jsonl"
 check "the fixture's final title sits past line 40" '[ "$(grep -n "late-title" "$P2/-home-x-himmel/$T1.jsonl" | cut -d: -f1)" -gt 40 ]'
 python3 "$LL" backfill --since 2026-10-01 --projects "$P2" --denials-ledger "$FX/classifier-denials.jsonl" --failures-ledger "$TMP/t-fail.jsonl" --eval-ledger "$TMP/t-eval.jsonl" --state-dir "$TMP/t-state" >"$TMP/t.out" 2>&1 || bad "title backfill exits 0"
-check "the title after line 40 wins: worker and ticket come from it" 'jq -e ".meta.leg == \"N1418\" and .meta.ticket == \"HIMMEL-4701\"" "$TMP/t-eval.jsonl" >/dev/null'
+check "the title after line 40 wins: worker and ticket come from it" 'jq -e ".meta.leg == \"N1418\" and .meta.ticket == \"ACME-4701\"" "$TMP/t-eval.jsonl" >/dev/null'
 
 echo "10. backfill --live-minutes skips a still-live journal"
 P3="$TMP/projects3"; mkdir -p "$P3/-home-x-himmel"
 L1=4670b000-0000-4000-8000-000000000021; L2=4670b000-0000-4000-8000-000000000022
 NOW="$(date -u +%Y-%m-%dT%H:%M:%S.000Z)"
-{ title HIMMEL-4701-N1-live "$L1"; jq -c --arg n "$NOW" --arg c "$TMP/w" '.cwd = $c | if has("timestamp") then .timestamp = $n else . end' "$FX/classes.jsonl"; } >"$P3/-home-x-himmel/$L1.jsonl"
-{ title HIMMEL-4701-N2-old "$L2"; sed "s#\"sessionId\"#\"cwd\": \"$TMP/w\", \"sessionId\"#" "$FX/classes.jsonl"; } >"$P3/-home-x-himmel/$L2.jsonl"
+{ title ACME-4701-N1-live "$L1"; jq -c --arg n "$NOW" --arg c "$TMP/w" '.cwd = $c | if has("timestamp") then .timestamp = $n else . end' "$FX/classes.jsonl"; } >"$P3/-home-x-himmel/$L1.jsonl"
+{ title ACME-4701-N2-old "$L2"; sed "s#\"sessionId\"#\"cwd\": \"$TMP/w\", \"sessionId\"#" "$FX/classes.jsonl"; } >"$P3/-home-x-himmel/$L2.jsonl"
 lbf() { python3 "$LL" backfill --since 2026-10-01 --projects "$P3" --denials-ledger "$FX/classifier-denials.jsonl" --failures-ledger "$TMP/l-fail.jsonl" --eval-ledger "$TMP/l-eval.jsonl" --state-dir "$TMP/l-state" "$@"; }
 lbf >"$TMP/l1.out" 2>&1 || bad "live backfill exits 0: $(head -c 300 "$TMP/l1.out")"
 check "the recent journal is counted live=1 and the old one is digested" 'grep -qE "workers=2 .*eval\+=1 live=1" "$TMP/l1.out" && [ "$(jq -r .run_id "$TMP/l-eval.jsonl")" = "$L2" ]'
@@ -237,8 +221,20 @@ check "control: with the skip disabled (--live-minutes 0) the same journal is di
 echo "W. the worker-session ledger name sets the path; the lane reads the worker-session name"
 lpath() { python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import worker_ledger; print(worker_ledger.ledger_path())' "$HERE"; }
 check "HIMMEL_WORKER_SESSION_FAILURES_LEDGER sets the ledger path" '[ "$(HIMMEL_WORKER_SESSION_FAILURES_LEDGER="$TMP/new.jsonl" lpath)" = "$TMP/new.jsonl" ]'
-printf '# HIMMEL-1-N9 worker (WORKER_SESSION_LANE=claudex)\n' >"$TMP/wlane.md"
+printf '# ACME-1-N9 worker (WORKER_SESSION_LANE=claudex)\n' >"$TMP/wlane.md"
 check "a doc title naming WORKER_SESSION_LANE gives the lane" '[ "$(python3 -c "import sys; sys.path.insert(0, sys.argv[1]); import worker_ledger; print(worker_ledger.launch_lane({}, {\"doc\": sys.argv[2]}))" "$HERE" "$TMP/wlane.md")" = claudex ]'
+
+WCF="$TMP/wconf"; mkdir -p "$WCF/only" "$WCF/empty" "$WCF/conf-root/d" "$WCF/env-root/d" "$WCF/cwd"
+printf '# ACME-1-N9 worker (WORKER_SESSION_LANE=claudex)\n' >"$WCF/conf-root/d/doc.md"
+printf '# ACME-1-N9 worker (WORKER_SESSION_LANE=cloud)\n' >"$WCF/env-root/d/doc.md"
+printf 'HANDOVER_DIR=%s   # note\n' "$WCF/conf-root" >"$WCF/only/himmel.conf"
+wlane() {
+  ( cd "$WCF/cwd" && unset HANDOVER_DIR; [ -z "${WENV_ROOT:-}" ] || export HANDOVER_DIR="$WENV_ROOT"; export HIMMEL_CONFIG_DIR="$1"
+    python3 -I -c 'import sys; sys.path.append(sys.argv[1]); import worker_ledger; print(worker_ledger.launch_lane({}, {"doc": "d/doc.md"}))' "$HERE" )
+}
+check "launch_lane: a relative doc is read under the conf HANDOVER_DIR" '[ "$(wlane "$WCF/only")" = claudex ]'
+check "launch_lane: an env HANDOVER_DIR wins over the conf" '[ "$(WENV_ROOT="$WCF/env-root" wlane "$WCF/only")" = cloud ]'
+check "launch_lane: with neither set the doc stays relative to the cwd (unknown)" '[ "$(wlane "$WCF/empty")" = unknown ]'
 
 echo "11. the recorder stamps the launch profile on tool_health"
 LP=4670c1a5-0000-4000-8000-0000000000f1; LQ=4670c1a5-0000-4000-8000-0000000000f2; LR=4670c1a5-0000-4000-8000-0000000000f3
@@ -262,7 +258,6 @@ check "a launch with no profile (profile=none) reads unknown, never the literal 
 check "the saved digest marker carries the stamped profile too" 'jq -e "all(.tool_health[]; .profile == \"worker-impl\")" "$LS/$LP.json" >/dev/null'
 lrec --digest "$TMP/lp-$LP.json" --launch-name ../../etc/passwd >/dev/null 2>&1; rcp=$?
 check "a launch name with a path separator is refused" '[ "$rcp" != 0 ]'
-# A -RESUME doc's session is filed without the suffix, a chief's launch line carries a role, a native launch carries its lane
 LC=4670c1a5-0000-4000-8000-0000000000f5; LZ=4670c1a5-0000-4000-8000-0000000000f6; LX=4670c1a5-0000-4000-8000-0000000000f7
 printf 'headed-arm: role=chief session=lp-chief context=1m source=default autocompact=auto launched=2026-10-23T00:00:00Z\n' >"$TMP/cache/launch-logs/lp-chief.log"
 printf 'headed-arm-worker: profile=worker-impl lane=claudex model=m role=worker session=lp-lane launched=2026-10-23T00:00:00Z\n' >"$TMP/cache/launch-logs/lp-lane.log"
@@ -274,15 +269,12 @@ check "a chief launch line gives its role as the profile" 'jq -e "select(.run_id
 check "a -RESUME launch name finds the launch record filed without the suffix" 'jq -e "select(.run_id == \"$LZ\") | .meta.profile == \"worker-impl\"" "$LE" >/dev/null'
 check "a native launch gets its lane from the launch record" 'jq -e "select(.run_id == \"$LP\") | .lane == \"native\" and all(.meta.tool_health[]; .lane == \"native\")" "$LE" >/dev/null'
 check "a claudex launch record gives claudex" 'jq -e "select(.run_id == \"$LX\") | .lane == \"claudex\"" "$LE" >/dev/null'
-# the chief row the launchers really write (chief_context_write_record) carries the lane, so a chief reads native, not unknown
 LK=4670c1a5-0000-4000-8000-0000000000fc
 ( HIMMELCTL_CACHE_DIR="$TMP/cache"; . "$HERE/../../lib/chief-context.sh"; chief_context_write_record lp-chief-real 1m default auto )
 jq -c --arg s "$LK" '.session = $s | del(.lane)' "$TMP/digest.json" >"$TMP/lp-$LK.json"
 lrec --digest "$TMP/lp-$LK.json" --launch-name lp-chief-real >/dev/null 2>&1
 check "a chief row written by chief_context_write_record gives lane native and profile chief" 'jq -e "select(.run_id == \"$LK\") | .lane == \"native\" and .meta.profile == \"chief\" and (.meta | has(\"launch_gap\") | not)" "$LE" >/dev/null'
 
-# A session with no launch name still finds its launch record by the session id the launcher writes, then by its doc's stem;
-# a session found by neither names the kind of session it was; a later record fills an unknown lane once the launch record exists.
 S1=4670c1a5-0000-4000-8000-0000000000f8; S2=4670c1a5-0000-4000-8000-0000000000f9; S3=4670c1a5-0000-4000-8000-0000000000fa; S4=4670c1a5-0000-4000-8000-0000000000fb
 printf 'headed-arm-worker: profile=worker-impl lane=native model=m role=worker session=lp-by-sid session_id=%s launched=2026-10-23T00:00:00Z\n' "$S1" >"$TMP/cache/launch-logs/lp-by-sid.log"
 printf 'headed-arm-worker: profile=worker-e2e lane=claudex model=m role=worker session=lp-by-doc launched=2026-10-23T00:00:00Z\n' >"$TMP/cache/launch-logs/lp-by-doc.log"
@@ -342,7 +334,6 @@ thw 2026-10-18 ok w2 >/dev/null 2>&1
 check "an older day under another wiring is stored partial too, because feedback picks its newest ok row across every series" 'jq -e "select(.meta.day == \"2026-10-18\") | .status == \"partial\" and .meta.revision == \"backfill\"" "$TL" >/dev/null && [ "$(newest_ok_day)" = 2026-10-29 ]'
 
 echo "13. the ledger row carries the refusal line of a denied row only"
-# The chain-refusal journal and its run log (the REAL launcher writes the secret-bearing and long rows); the ledger row is the digest row's line.
 CR="$FX/chain-refusal"; RS=8575c1a5-0000-4000-8000-000000000001
 mkdir -p "$TMP/rl/j"
 cp "$CR/journal.jsonl" "$TMP/rl/j/$RS.jsonl"
@@ -366,20 +357,14 @@ check "validate takes 240 code points and null" 'vrow "$(jq -c ".refusal_line = 
 check "validate still refuses a free-text key such as message beside a valid refusal_line" '! vrow "$(jq -c ". + {message: \"x\"}" <<<"$drow")"'
 
 echo "14. a refusal_line canary is not forwarded"
-# Pinned: the failure router's Jira calls and body files, the daily review file, the router and review notifier lines,
-# and the tool-health rollup as the real reader (readToolHealth) returns it. NOT pinned: worker_ledger.py's marker dump and
-# tool-health.mjs's in-memory row spread, which hold the whole row and stay on this host by design (never sent).
 export JIRA_PROJECT_KEY=HIMMEL
 FRT="$HERE/failure_router.py"; FRV="$HERE/failure_review.py"; TH="$HERE/tool-health.mjs"
 PIN="$TMP/pin"; mkdir -p "$PIN/stub"
-# Hermetic seams, the same as test-failure-review.sh: the review's router child takes its notifier from the environment
-# (the review forwards none), so without these a live review files a real INTAKE and writes a real chief inbox line.
 export TZ=UTC
 export FAILURE_ROUTER_NOTIFY_CMD="$PIN/stub/route-notify"
 export FAILURE_REVIEW_FRICTION_CMD=""
 export HIMMEL_EVAL_CHANGES_LEDGER="$PIN/never-changes.jsonl"
 export HIMMEL_FAILURE_ROUTES_LOG="$PIN/never-log.jsonl" HIMMEL_FAILURE_ROUTES_STATE="$PIN/never-state.json" HIMMEL_FAILURE_INBOX="$PIN/never-inbox.md" HIMMEL_FAILURE_REVIEW_DIR="$PIN/never-review"
-# Tripwires behind the notifier's own seams: if the stubbed notifier were ever bypassed and the real one ran, these record it.
 export FAILURE_ROUTE_SWEEP_CMD="$PIN/stub/tripwire" FAILURE_ROUTE_INBOX_SEND="$PIN/stub/tripwire" FAILURE_ROUTE_JIRA="$PIN/stub/tripwire"
 export CADENCE_ALERT_FILE="$PIN/cadence-alerts.log" CADENCE_ALERT_DEDUPE_DIR="$PIN/alert-sent" CADENCE_ALERT_SEND_CMD="$PIN/stub/tripwire" CADENCE_ALERT_SEND_FAILED_MARK="$PIN/alert-send-failed"
 cat >"$PIN/stub/jira" <<'EOF'
@@ -388,7 +373,7 @@ d="$(dirname "$0")"
 printf '%s\n' "$*" >>"$d/calls.log"
 op="$1"; shift
 while [ $# -gt 0 ]; do case "$1" in --desc-file|--comment-file) cp "$2" "$d/body.$op.$(wc -l <"$d/calls.log")"; shift 2 ;; *) shift ;; esac; done
-case "$op" in list) ;; create) echo "Created HIMMEL-9001" ;; comment) echo "Comment added" ;; *) exit 9 ;; esac
+case "$op" in list) ;; create) echo "Created ACME-9001" ;; comment) echo "Comment added" ;; *) exit 9 ;; esac
 EOF
 cat >"$PIN/stub/notify" <<'EOF'
 #!/usr/bin/env bash
@@ -404,17 +389,15 @@ printf '%s\n' "$0 $*" >>"$(dirname "$0")/../tripwire.log"
 EOF
 chmod +x "$PIN/stub/jira" "$PIN/stub/notify" "$PIN/stub/route-notify" "$PIN/stub/tripwire"
 PNOW=2026-10-07T12:00:00Z
-# pinrows <ledger> <class> <refusal_line json>: two distinct workers, an identical retry each, so the class fires.
 pinrows() {
   local n
   for n in 1 2; do
     jq -nc --arg cls "$2" --argjson rl "$3" --arg w "N$n" --arg sid "8575c1a5-0000-4000-8000-00000000009$n" '
       {v:1, ts:"2026-10-07T08:00:00Z", host:"h", source:"scripts/eval/worker-digest/worker_ledger.py", kind:"leg-failure", session:$sid,
-       leg:$w, console:"c", ticket:"HIMMEL-8575", pr:2030, agent:{id:"main", role:"worker", kind:"k", model:"claude-opus-5-5"},
+       leg:$w, console:"c", ticket:"ACME-8575", pr:2030, agent:{id:"main", role:"worker", kind:"k", model:"claude-opus-5-5"},
        class:$cls, failure:"denied", count:2, identical_retry:1, recovered:false, first_ts:1, last_ts:2, tool_call_ids:["t"], refusal_line:$rl}' >>"$1"
   done
 }
-# pinrun <case>: the router, the review (live, so its notifier line is sent) and the tool-health reader over <case>/ledger.jsonl.
 pinrun() {
   local c="$PIN/$1"
   python3 "$FRT" route --ledger "$c/ledger.jsonl" --state "$c/state.json" --log "$c/log.jsonl" --inbox "$c/inbox.md" --now "$PNOW" --jira-bin "$PIN/stub/jira" --notify-cmd "$PIN/stub/notify" >"$c/route.out" 2>&1
@@ -422,17 +405,15 @@ pinrun() {
   python3 "$FRV" --live --ledger "$c/ledger.jsonl" --state "$c/rv/state.json" --log "$c/rv/log.jsonl" --inbox "$c/rv/inbox.md" --out-dir "$c/rv/out" --now "$PNOW" --jira-bin "$PIN/stub/jira" --notify-cmd "$PIN/stub/notify" >"$c/review.out" 2>&1
   HOME="$PIN/home" HIMMEL_EVAL_RUNS_LEDGER="$TMP/rl/eval.jsonl" HIMMEL_WORKER_SESSION_FAILURES_LEDGER="$c/th-fail.jsonl" TH_PATH="$TH" bun -e 'const { readToolHealth } = await import(process.env.TH_PATH); console.log(JSON.stringify(readToolHealth(process.env, new URLSearchParams("days=30"), Date.parse("2026-11-03T00:00:00Z"))))' >"$c/tool-health.json" 2>"$c/tool-health.err"
 }
-# pinleaks <case> <canary>: every artifact a sender or reader wrote, searched for the canary (case-insensitive).
 pinleaks() { grep -ril -e "$2" "$PIN/stub" "$PIN/$1" 2>/dev/null | grep -Ev '/(ledger|th-fail)\.jsonl$'; }
 mkdir -p "$PIN/green" "$PIN/red"
 pinrows "$PIN/green/ledger.jsonl" denied/guard-pr-check-literal '"CANARY8575fw"'
 jq -c 'select(.failure == "denied") | .refusal_line = "CANARY8575fw"' "$RF" >"$PIN/green/th-fail.jsonl"
 pinrun green
 check "precondition: the router filed, the review ran live and sent its line, and the tool-health reader returned the denied class" '[ -s "$PIN/stub/calls.log" ] && grep -q "^create " "$PIN/stub/calls.log" && [ -s "$PIN/stub/notify.log" ] && [ -s "$PIN/green/rv/out/failure-review-2026-10-07.md" ] && grep -q "denied/block-read-secrets" "$PIN/green/tool-health.json"'
-check "the review's router lines reach the stub notifier (chief line and INTAKE), and no real notifier seam, alert or friction scan ran" '[ -s "$PIN/stub/route-notify.log" ] && grep -q "^chief failure-router: " "$PIN/stub/route-notify.log" && grep -q "^intake HIMMEL-9001 " "$PIN/stub/route-notify.log" && [ ! -e "$PIN/tripwire.log" ] && [ ! -e "$PIN/never-changes.jsonl" ] && [ ! -e "$PIN/cadence-alerts.log" ]'
+check "the review's router lines reach the stub notifier (chief line and INTAKE), and no real notifier seam, alert or friction scan ran" '[ -s "$PIN/stub/route-notify.log" ] && grep -q "^chief failure-router: " "$PIN/stub/route-notify.log" && grep -q "^intake ACME-9001 " "$PIN/stub/route-notify.log" && [ ! -e "$PIN/tripwire.log" ] && [ ! -e "$PIN/never-changes.jsonl" ] && [ ! -e "$PIN/cadence-alerts.log" ]'
 check "precondition: the ledger rows under test do carry the canary" 'grep -qi CANARY8575fw "$PIN/green/ledger.jsonl" && grep -qi CANARY8575fw "$PIN/green/th-fail.jsonl"'
 check "canary in refusal_line: absent from the Jira stub arguments and bodies, the review file, the notifier lines and the tool-health output" '[ -z "$(pinleaks green CANARY8575fw)" ]'
-# RED control: the same assertion fails when the canary rides in a field the router does send (the class).
 rm -f "$PIN/stub/calls.log" "$PIN/stub/notify.log" "$PIN"/stub/body.*
 pinrows "$PIN/red/ledger.jsonl" denied/guard-canary8575fw null
 jq -c 'select(.failure == "denied") | .class = "denied/guard-canary8575fw"' "$RF" >"$PIN/red/th-fail.jsonl"
@@ -440,23 +421,15 @@ pinrun red
 check "RED control: the same canary in the class is found in the Jira stub, the review and the notifier output, so the pin is not vacuous" '[ -n "$(pinleaks red CANARY8575fw)" ] && grep -qi canary8575fw "$PIN/stub/calls.log"'
 
 echo "15. a salus-rooted session records no refusal_line"
-# Pinned, with the chain-log overrides CLEARED so the digest resolves its logs by default: the digest reads only the chain logs
-# of the checkout it runs from (its own REPO), never a log at the session's cwd. So a deny row in a salus root's own log never
-# reaches the digest, the ledger or the marker. The pin is the root the digest runs from: a copy of the digest rooted at the
-# salus root (the RED control) does read that log. NOT pinned: a himmel-cwd session that names a salus path (it stays
-# host-only), and there is no wrap-path gate on salus; both are the follow-up ticket's work.
 SR="$TMP/salus-root"; mkdir -p "$SR/.claude/logs"
 SS=8575c1a5-0000-4000-8000-0000000000a1
 sed 's#"sessionId"#"cwd": "'"$SR"'/w", "sessionId"#; s#8575c1a5-0000-4000-8000-000000000001#'"$SS"'#g' "$CR/journal.jsonl" >"$TMP/$SS.jsonl"
-# mklayout <root>: a checkout layout whose own copy of the digest takes REPO = <root> (import.meta.dir is the copy's directory).
 mklayout() {
   mkdir -p "$1/scripts/eval/worker-digest" "$1/.claude/logs" || return 1
   cp "$HERE/worker-digest.ts" "$HERE/chain-incidents.mjs" "$1/scripts/eval/worker-digest/" || return 1
   ln -s "$HERE/../../config-ui" "$1/scripts/config-ui" && ln -s "$HERE/../../hooks" "$1/scripts/hooks" && ln -s "$HERE/../../observability" "$1/scripts/observability" && ln -s "$HERE/../lane-quality" "$1/scripts/eval/lane-quality" && ln -s "$HERE/../../lib" "$1/scripts/lib" && ln -s "$HERE/../../lanes" "$1/scripts/lanes"
 }
-# chainrow <call id> <member> <deny line>: one production hook-runs row.
 chainrow() { jq -cn --arg c "$1" --arg m "$2" --arg l "$3" '{ts:"2026-11-02T12:00:09.000Z",v:1,origin:"production",event:"PreToolUse",session:"sess-8575",callId:$c,tool:"Bash",invocation:"000000000c01",exit:2,elapsed:20,members:[{member:$m,occurrence:1,outcome:"deny",reason:"RULE",elapsed:11,denyLine:$l}]}'; }
-# layout_digest <root>: the layout's digest of the salus-rooted journal, both overrides cleared.
 layout_digest() { env -u RUN_HOOK_CHAIN_SKIP_LOG -u RUN_HOOK_CHAIN_RUN_LOG bun "$1/scripts/eval/worker-digest/worker-digest.ts" --transcript "$TMP/$SS.jsonl" --denials-ledger "$FX/classifier-denials.jsonl" 2>/dev/null; }
 ISO="$TMP/iso-checkout"; ISO2="$TMP/iso-checkout-2"
 if ! { mklayout "$ISO" && mklayout "$ISO2" && mklayout "$SR"; }; then bad "the checkout layouts build"; fi
@@ -474,18 +447,16 @@ SF="$TMP/salus-fail.jsonl"
 python3 "$LL" record --failures-ledger "$SF" --eval-ledger "$TMP/salus-eval.jsonl" --state-dir "$TMP/salus-state" --digest "$TMP/salus-digest.json" --worker N1 >"$TMP/salus-rec.out" 2>&1 || bad "record of the salus-rooted digest exits 0: $(head -c 300 "$TMP/salus-rec.out")"
 check "the salus-rooted session's denied rows carry a null refusal_line, and the canary is in no digest, ledger, marker or eval row" '[ "$(jq -s "map(select(.failure == \"denied\")) | length" "$SF")" -gt 0 ] && [ "$(jq -s "map(select(.failure == \"denied\" and .refusal_line != null)) | length" "$SF")" = 0 ] && absent SALUSCANARY8575ph "$TMP/salus-digest.json" "$SF" "$TMP/salus-eval.jsonl" "$TMP/salus-state/$SS.json"'
 SP="$TMP/salus-projects"; mkdir -p "$SP/-home-x-other"
-{ title HIMMEL-8575-N9-salus "$SS"; cat "$TMP/$SS.jsonl"; } >"$SP/-home-x-other/$SS.jsonl"
+{ title ACME-8575-N9-salus "$SS"; cat "$TMP/$SS.jsonl"; } >"$SP/-home-x-other/$SS.jsonl"
 python3 "$LL" backfill --since 2026-10-01 --projects "$SP" --denials-ledger "$FX/classifier-denials.jsonl" --failures-ledger "$TMP/salus-bf-f.jsonl" --eval-ledger "$TMP/salus-bf-e.jsonl" --state-dir "$TMP/salus-bf-s" >"$TMP/salus-bf.out" 2>&1
 check "backfill refuses the salus-rooted journal (salus=1) and writes nothing, the canary included" 'grep -q "salus=1" "$TMP/salus-bf.out" && [ ! -s "$TMP/salus-bf-f.jsonl" ] && [ ! -s "$TMP/salus-bf-e.jsonl" ] && absent SALUSCANARY8575ph "$TMP/salus-bf.out"'
 
 echo "16. backfill --refresh: a corrected classifier reaches an old session without moving it in time"
 R1=4670b000-0000-4000-8000-0000000000f1
 OLD_E=2026-10-06T12:30:00Z; OLD_F=2026-10-06T12:31:00Z
-# setup_refresh <dir>: one backfilled session made old (original times) and of an older generation (no digest_id,
-# plus a stale error/TaskStop class the current digest no longer writes).
 setup_refresh() {
     local d="$1"; mkdir -p "$d/p/-home-x-himmel"
-    { title HIMMEL-4670-N1365-refresh "$R1"; sed "s#\"sessionId\"#\"cwd\": \"$TMP/w\", \"sessionId\"#" "$FX/classes.jsonl"; } >"$d/p/-home-x-himmel/$R1.jsonl"
+    { title ACME-4670-N1365-refresh "$R1"; sed "s#\"sessionId\"#\"cwd\": \"$TMP/w\", \"sessionId\"#" "$FX/classes.jsonl"; } >"$d/p/-home-x-himmel/$R1.jsonl"
     python3 "$LL" backfill --since 2026-10-01 --projects "$d/p" --denials-ledger "$FX/classifier-denials.jsonl" --failures-ledger "$d/f.jsonl" --eval-ledger "$d/e.jsonl" --state-dir "$d/s" >/dev/null 2>&1
     jq -c --arg t "$OLD_E" '.ts = $t | del(.meta.digest_id, .meta.tool_failures)' "$d/e.jsonl" >"$d/e2" && mv "$d/e2" "$d/e.jsonl"
     jq -c --arg t "$OLD_F" '.ts = $t' "$d/f.jsonl" >"$d/f2" && mv "$d/f2" "$d/f.jsonl"
@@ -528,6 +499,8 @@ check "the replay repairs the marker with no duplicate row anywhere" '[ "$(jq -s
 
 D="$TMP/rf4"; setup_refresh "$D"; : >"$D/e.jsonl"; cp "$D/f.jsonl" "$D/f.before"
 rf "$D" >"$D/out" 2>&1
+rcr=0; rf "$D" >/dev/null 2>&1 || rcr=$?
+check "a refused refresh is a failed session, exit 1" '[ "$rcr" = 1 ] && grep -q "failed=1" "$D/out" && jq -e ".attempt.state == \"failed\"" "$D/s/backfill.status" >/dev/null'
 check "no original ok eval row: refused, never stamped with the refresh time" 'grep -q "refused=1" "$D/out" && grep -q "no original ok eval row" "$D/out" && [ ! -s "$D/e.jsonl" ] && cmp -s "$D/f.jsonl" "$D/f.before"'
 D="$TMP/rf5"; setup_refresh "$D"; printf '{not json\n' >>"$D/p/-home-x-himmel/$R1.jsonl"; cp "$D/f.jsonl" "$D/f.before"; cp "$D/e.jsonl" "$D/e.before"
 rf "$D" >"$D/out" 2>&1
@@ -535,6 +508,15 @@ check "a partial re-digest leaves the previous measurement untouched" 'grep -q "
 D="$TMP/rf6"; setup_refresh "$D"; printf '{"type":"system","subtype":"x","timestamp":"%s","sessionId":"%s"}\n' "$(date -u +%Y-%m-%dT%H:%M:%S.000Z)" "$R1" >>"$D/p/-home-x-himmel/$R1.jsonl"; cp "$D/f.jsonl" "$D/f.before"
 rf "$D" >"$D/out" 2>&1
 check "a live session is not refreshed" 'grep -q "live=1" "$D/out" && cmp -s "$D/f.jsonl" "$D/f.before"'
+D="$TMP/rf7"; setup_refresh "$D"
+crf() { HIMMEL_CGROUP_EVENTS_LEDGER="$D/cg.jsonl" rf "$D" >"$D/out" 2>&1; }
+crf || bad "the refresh before the cgroup-oom row exits 0: $(head -c 300 "$D/out")"
+check "control: no cgroup-oom row, no cause" 'jq -es "length > 0 and all(.[]; has(\"cause\") | not)" "$D/f.jsonl" >/dev/null'
+printf '{"ts":"2026-10-06T12:00:30Z","cause":"cgroup-oom","ticket":"ACME-4670","unit":"x.scope"}\n' >"$D/cg.jsonl"
+crf || bad "the refresh after the cgroup-oom row exits 0: $(head -c 300 "$D/out")"
+check "a cgroup-oom row that arrives later is a refresh, and the stored rows gain the cause" 'grep -q "refreshed=1 unchanged=0" "$D/out" && jq -es "any(.[]; .cause == \"cgroup-oom\")" "$D/f.jsonl" >/dev/null'
+crf
+check "the same attribution is unchanged" 'grep -q "refreshed=0 unchanged=1" "$D/out"'
 row1="$(head -n 1 "$TMP/rf1/f.jsonl")"
 printf '%s\n' "$(printf '%s' "$row1" | jq -c '.meta.extra = 1')" >"$TMP/rf-bad1.jsonl"
 printf '%s\n' "$(printf '%s' "$row1" | jq -c '.meta.refreshed_at = "yesterday"')" >"$TMP/rf-bad2.jsonl"
@@ -543,7 +525,7 @@ check "the validator rejects any other meta key, a bad refreshed_at and a non-ob
 check "a normal record also writes the paired snapshot" 'jq -e "select(.run_id == \"$SID\") | (.meta.digest_id | test(\"^[0-9a-f]{32}$\")) and (.meta.tool_failures | type == \"array\")" "$EL" >/dev/null'
 
 echo "17. backfill --refresh keeps each session's attribution, Claude version and effort, and reads the eval ledger once"
-AT_TICKET=HIMMEL-4701
+AT_TICKET=ACME-4701
 CV="$TMP/cv"; mkdir -p "$CV/vers" "$CV/bin1" "$CV/bin2" "$CV/cache/launch-logs" "$CV/nocache"
 for v in 1.2.3 4.5.6; do printf '#!/bin/sh\n' >"$CV/vers/$v"; chmod +x "$CV/vers/$v"; done
 ln -s "$CV/vers/1.2.3" "$CV/bin1/claude"; ln -s "$CV/vers/4.5.6" "$CV/bin2/claude"
@@ -565,7 +547,7 @@ EOF
 setup_attr() {
     local d="$1" s; shift; mkdir -p "$d/p/-home-x-himmel"
     for s in "$@"; do
-        { title HIMMEL-4670-N1365-attr "$s"; sed "s#\"sessionId\"#\"cwd\": \"$TMP/w\", \"sessionId\"#" "$FX/classes.jsonl"; } >"$d/p/-home-x-himmel/$s.jsonl"
+        { title ACME-4670-N1365-attr "$s"; sed "s#\"sessionId\"#\"cwd\": \"$TMP/w\", \"sessionId\"#" "$FX/classes.jsonl"; } >"$d/p/-home-x-himmel/$s.jsonl"
         bun "$DIG" --transcript "$d/p/-home-x-himmel/$s.jsonl" --denials-ledger "$FX/classifier-denials.jsonl" >"$d/$s.digest" 2>/dev/null
         env PATH="$CV/bin1:$PATH" CLAUDE_CODE_EFFORT_LEVEL=medium HIMMELCTL_CACHE_DIR="$CV/cache" python3 "$LL" record --failures-ledger "$d/f.jsonl" --eval-ledger "$d/e.jsonl" --state-dir "$d/s" --digest "$d/$s.digest" --worker N7777 --ticket "$AT_TICKET" --chief demo-chief --pr 4242 --doc himmel/x.md --launch-name attr-launch >/dev/null 2>&1
         jq -c 'del(.digest_id)' "$d/s/$s.json" >"$d/m2" && mv "$d/m2" "$d/s/$s.json"
@@ -667,7 +649,7 @@ K1=9877c1a5-0000-4000-8000-000000000001
 CKLOG=(RUN_HOOK_CHAIN_SKIP_LOG="$TMP/rl/no-skips.jsonl" RUN_HOOK_CHAIN_RUN_LOG="$TMP/rl/hook-runs.jsonl")
 ck_setup() {
     local d="$1"; mkdir -p "$d/p/-home-x-himmel"
-    { title HIMMEL-4670-N1365-keep "$K1"; sed "s#\"sessionId\"#\"cwd\": \"$TMP/w\", \"sessionId\"#; s#$RS#$K1#g" "$CR/journal.jsonl"; } >"$d/p/-home-x-himmel/$K1.jsonl"
+    { title ACME-4670-N1365-keep "$K1"; sed "s#\"sessionId\"#\"cwd\": \"$TMP/w\", \"sessionId\"#; s#$RS#$K1#g" "$CR/journal.jsonl"; } >"$d/p/-home-x-himmel/$K1.jsonl"
     env "${CKLOG[@]}" python3 "$LL" backfill --since 2026-10-01 --projects "$d/p" --denials-ledger "$FX/classifier-denials.jsonl" --failures-ledger "$d/f.jsonl" --eval-ledger "$d/e.jsonl" --state-dir "$d/s" >"$d/setup.out" 2>&1
     cp "$d/f.jsonl" "$d/f.before"; jq -r .digest_id "$d/s/$K1.json" >"$d/id.before"
 }
@@ -704,6 +686,192 @@ sed "s#\"cwd\": \"$TMP/w\"#\"cwd\": \"$TMP/salus-root/w\"#" "$D/p/-home-x-himmel
 cp "$D/s/$K1.json" "$D/m.before"
 ckr "$D" >"$D/out" 2>&1 || bad "refresh over a salus-rooted journal exits 0: $(head -c 300 "$D/out")"
 check "a salus-rooted session is skipped before any digest: backfill refuses it, so the refresh neither reads nor rewrites its rows (the salus skip wins, nothing is carried or recorded)" 'grep -q "salus=1" "$D/out" && grep -q "refreshed=0" "$D/out" && cmp -s "$D/f.jsonl" "$D/f.before" && cmp -s "$D/s/$K1.json" "$D/m.before"'
+
+echo "19. backfill reads the eval ledger once and stops at its budget"
+VOL="$HERE/fixtures/backfill-volume.py"
+# shellcheck source=../../lib/timeout-bin.sh
+. "$HERE/../../lib/timeout-bin.sh"
+D="$TMP/vol1"; mkdir -p "$D"
+${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 120} python3 -I "$VOL" "$HERE" "$D" "$TMP/digest.json" 300 >"$D/out" 2>&1 || bad "a 300-session backfill exits 0: $(head -c 300 "$D/out")"
+check "300 sessions are all recorded and the eval ledger is never rescanned per session" 'grep -q "^rc=0 scans=[01] marks=300 " "$D/out" && [ "$(lines "$D/e.jsonl")" = 300 ]'
+check "the run finishes inside a one-minute budget" 'awk -F"seconds=" "/seconds=/{f = 1; if (\$2 >= 60) slow = 1} END {exit !f || slow}" "$D/out"'
+D="$TMP/vol2"; mkdir -p "$D"
+${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 120} python3 -I "$VOL" "$HERE" "$D" "$TMP/digest.json" 20 1 0.3 >"$D/out1" 2>&1 || bad "the budgeted backfill fixture runs: $(head -c 300 "$D/out1")"
+check "a spent budget defers the rest and exits 3, never a complete success" 'grep -q "^rc=3 " "$D/out1" && grep -q "deferred=[1-9]" "$D/out1" && ! grep -q "marks=20 " "$D/out1" && jq -e ".attempt.state == \"partial\" and .attempt.deferred > 0 and .last_success_ts == null and .latest_event_ts == null" "$D/s/backfill.status" >/dev/null'
+${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 120} python3 -I "$VOL" "$HERE" "$D" "$TMP/digest.json" 20 >"$D/out2" 2>&1 || bad "the resumed backfill exits 0: $(head -c 300 "$D/out2")"
+check "the next run resumes from the markers and finishes the rest without a duplicate row" 'grep -q "^rc=0 .*marks=20 " "$D/out2" && [ "$(lines "$D/e.jsonl")" = 20 ]'
+
+echo "20. a failed digest is counted, exits 1, leaves no ok marker and is digested again"
+FD="$TMP/faildig"; mkdir -p "$FD/nobun" "$FD/bin"
+ln -s "$(command -v git)" "$FD/nobun/git"
+PY="$(python3 -c 'import sys; print(sys.executable)')"
+printf '#!/bin/sh\nexit 3\n' >"$FD/bin/crash"
+printf '#!/bin/sh\necho not-json\n' >"$FD/bin/badjson"
+printf '#!/bin/sh\necho "[1]"\n' >"$FD/bin/notobject"
+printf '#!/bin/sh\necho "{\\"status\\":\\"ok\\",\\"session\\":\\"nope\\"}"\n' >"$FD/bin/valueerror"
+printf '#!/bin/sh\nexec sleep 30\n' >"$FD/bin/hang"
+chmod +x "$FD/bin/"*
+F1=4670b000-0000-4000-8000-0000000000a1
+jline() { printf '{"type":"user","timestamp":"%s","cwd":"%s","sessionId":"%s","message":{"role":"user","content":"go"}}\n' "$1" "$2" "$3"; }
+fjournal() { mkdir -p "$1/p/proj"; { title ACME-8942-N1-fail "$F1"; jline 2026-10-05T10:00:00.000Z "$TMP/w" "$F1"; } >"$1/p/proj/$F1.jsonl"; }
+fargs() { fa=(backfill --since 2026-10-01 --projects "$1/p" --failures-ledger "$1/f.jsonl" --eval-ledger "$1/e.jsonl" --state-dir "$1/s"); }
+fbf() { local d="$1" bunstub="$2" fa; fargs "$d"
+  mkdir -p "$d/stub"; rm -f "$d/stub/bun"; [ -z "$bunstub" ] || [ "$bunstub" = real ] || ln -s "$FD/bin/$bunstub" "$d/stub/bun"
+  case "$bunstub" in
+    '') env PATH="$FD/nobun" "$PY" "$LL" "${fa[@]}" ;;
+    real) "$PY" "$LL" "${fa[@]}" ;;
+    hang) env PATH="$d/stub:$PATH" "$PY" -c 'import sys; sys.path.insert(0, sys.argv[1]); import worker_ledger as w; w.DIGEST_TIMEOUT = 1; sys.exit(w.main(sys.argv[2:]))' "$HERE" "${fa[@]}" ;;
+    *) env PATH="$d/stub:$PATH" "$PY" "$LL" "${fa[@]}" ;;
+  esac
+}
+for mode in '' crash badjson notobject hang valueerror; do
+  name="${mode:-missing-bun}"; d="$FD/$name"; fjournal "$d"
+  fbf "$d" "$mode" >"$d/out" 2>&1; rc=$?
+  check "$name: failed=1 in the output and exit 1" '[ "$rc" = 1 ] && grep -q "^backfill: .* settled=0 failed=1" "$d/out"'
+  check "$name: no ok marker is left and the status says failed" '[ "$(jq -r .status "$d/s/$F1.json" 2>/dev/null)" != ok ] && jq -e ".attempt.state == \"failed\" and .attempt.failed == 1 and .last_success_ts == null and .latest_event_ts == null" "$d/s/backfill.status" >/dev/null'
+  fbf "$d" real >"$d/out2" 2>&1; rc=$?
+  check "$name: the next run digests the session again and exits 0" '[ "$rc" = 0 ] && grep -q "settled=1 failed=0" "$d/out2" && [ "$(jq -r .status "$d/s/$F1.json")" = ok ]'
+done
+if [ "$(id -u)" -eq 0 ]; then echo "  skip unreadable journal: chmod 000 takes nothing away from root"; else
+  d="$FD/unreadable"; fjournal "$d"; chmod 000 "$d/p/proj/$F1.jsonl"
+  fbf "$d" real >"$d/out" 2>&1; rc=$?
+  chmod 644 "$d/p/proj/$F1.jsonl"
+  check "an unreadable journal is counted as failed, not a traceback" '[ "$rc" = 1 ] && grep -q "settled=0 failed=1" "$d/out" && ! grep -q Traceback "$d/out"'
+fi
+
+d="$FD/vanished"; fjournal "$d"; FV=4670b000-0000-4000-8000-0000000000a9
+ln -s "$d/gone.jsonl" "$d/p/proj/$FV.jsonl" || bad "the vanished-journal fixture"
+fbf "$d" real >"$d/out" 2>&1; rc=$?
+check "a journal deleted after the listing is skipped, not failed: exit 0, the rest settled" '[ "$rc" = 0 ] && grep -q "settled=1 failed=0" "$d/out" && ! grep -q "unreadable" "$d/out" && ! grep -q Traceback "$d/out"'
+d="$FD/vanished-mid"; fjournal "$d"
+printf '#!/bin/sh\nrm -f "%s"\nexit 3\n' "$d/p/proj/$F1.jsonl" >"$FD/bin/delete"; chmod +x "$FD/bin/delete"
+fbf "$d" delete >"$d/out" 2>&1; rc=$?
+check "a journal deleted while it is digested is skipped: exit 0 and no row or marker" '[ "$rc" = 0 ] && grep -q "settled=0 failed=0" "$d/out" && [ ! -e "$d/s/$F1.json" ] && [ ! -s "$d/e.jsonl" ]'
+if [ "$(id -u)" -ne 0 ]; then
+  d="$FD/locked-mid"; fjournal "$d"
+  printf '#!/bin/sh\nchmod 000 "%s"\nexit 3\n' "$d/p/proj" >"$FD/bin/lock"; chmod +x "$FD/bin/lock"
+  fbf "$d" lock >"$d/out" 2>&1; rc=$?
+  chmod 755 "$d/p/proj"
+  check "a journal whose folder is locked while it is digested counts as failed" '[ "$rc" = 1 ] && grep -q "settled=0 failed=1" "$d/out"'
+fi
+d="$FD/norestamp"; fjournal "$d"
+fbf "$d" real >"$d/out" 2>&1 || bad "the first run exits 0: $(head -c 300 "$d/out")"
+mkdir -p "$d/stub" "$d/nocache"
+printf '#!/bin/sh\necho x >>"%s"\nexit 1\n' "$d/git.calls" >"$d/stub/git"; chmod +x "$d/stub/git"
+fargs "$d"
+env PATH="$d/stub:$PATH" HIMMELCTL_CACHE_DIR="$d/nocache" "$PY" "$LL" "${fa[@]}" >"$d/out" 2>&1; rc=$?
+check "a recorded session with no launch record to gain is not rebuilt on the next run" '[ "$rc" = 0 ] && grep -q "already=1 .*settled=1 failed=0" "$d/out" && [ ! -e "$d/git.calls" ]'
+
+echo "21. freshness: only a complete run moves the watermarks, and only a settled session counts"
+d="$FD/fresh"; fjournal "$d"
+F2=4670b000-0000-4000-8000-0000000000a2; F3=4670b000-0000-4000-8000-0000000000a3
+{ title ACME-2-N8-phi "$F2"; jline 2026-10-09T10:00:00.000Z "$TMP/salus-root/w" "$F2"; } >"$d/p/proj/$F2.jsonl"
+fbf "$d" real >"$d/out" 2>&1 || bad "the good run exits 0: $(head -c 300 "$d/out")"
+st="$d/s/backfill.status"
+check "a good run publishes ok, its success time and the newest settled entry, not the excluded journal's" 'grep -q "salus=1 .*settled=1 failed=0" "$d/out" && jq -e ".attempt.state == \"ok\" and .attempt.settled == 1 and (.last_success_ts | type == \"string\") and .latest_event_ts == \"2026-10-05T10:00:00Z\"" "$st" >/dev/null'
+check "the excluded session reaches neither ledger, marker nor status" 'absent "$F2" "$d/e.jsonl" "$st" && [ ! -e "$d/s/$F2.json" ]'
+jq -c '.last_success_ts = "2026-10-05T11:00:00Z"' "$st" >"$d/st" && mv "$d/st" "$st"
+{ title ACME-8942-N2-broken "$F3"; jline 2026-10-08T10:00:00.000Z "$TMP/w" "$F3"; } >"$d/p/proj/$F3.jsonl"
+fbf "$d" crash >"$d/out" 2>&1; rc=$?
+check "a failed run keeps both earlier watermarks and reports settled and failed apart" '[ "$rc" = 1 ] && jq -e ".attempt.state == \"failed\" and .attempt.settled == 1 and .attempt.failed == 1 and .last_success_ts == \"2026-10-05T11:00:00Z\" and .latest_event_ts == \"2026-10-05T10:00:00Z\"" "$st" >/dev/null'
+mkdir -p "$d/stub"; rm -f "$d/stub/bun"; ln -s "$FD/bin/hang" "$d/stub/bun"
+fargs "$d"
+. "$HERE/../../lib/timeout-bin.sh"
+if [ -z "${_TIMEOUT_BIN:-}" ]; then echo "  skip a killed run: no timeout binary on this host"; else
+  env PATH="$d/stub:$PATH" "$_TIMEOUT_BIN" 3 "$PY" "$LL" "${fa[@]}" >"$d/out" 2>&1; rc=$?
+  check "a killed run stays running and keeps the watermarks" '[ "$rc" = 124 ] && jq -e ".attempt.state == \"running\" and .latest_event_ts == \"2026-10-05T10:00:00Z\"" "$st" >/dev/null'
+fi
+fbf "$d" real >"$d/out" 2>&1 || bad "the retry exits 0: $(head -c 300 "$d/out")"
+check "the retry settles both and moves the watermarks forward" 'jq -e ".attempt.state == \"ok\" and .attempt.settled == 2 and .last_success_ts > \"2026-10-05T11:00:00Z\" and .latest_event_ts == \"2026-10-08T10:00:00Z\"" "$st" >/dev/null'
+
+jline 2026-10-09T12:00:00.000Z "$TMP/w" "$F1" >>"$d/p/proj/$F1.jsonl"
+fbf "$d" real >"$d/out" 2>&1 || bad "the run over a resumed session exits 0: $(head -c 300 "$d/out")"
+check "entries added after a session was digested never move the event watermark" 'jq -e ".attempt.state == \"ok\" and .latest_event_ts == \"2026-10-08T10:00:00Z\"" "$st" >/dev/null'
+if ! command -v flock >/dev/null 2>&1; then echo "  skip the status lock: no flock command on this host"; else
+  exec 8>"$st.lock"; flock -x 8
+  fargs "$d"; "$PY" "$LL" "${fa[@]}" >"$d/out" 2>&1 8>&- & bfpid=$!
+  sleep 2
+  check "a status publication waits for the writer that holds the lock" 'kill -0 "$bfpid" 2>/dev/null'
+  flock -u 8; exec 8>&-
+  wait "$bfpid" || bad "the blocked run finishes once the lock is free: $(head -c 300 "$d/out")"
+fi
+
+echo "15. a failure whose window holds a cgroup-oom row of its ticket gets cause cgroup-oom"
+CO=4670c1a5-0000-4000-8000-0000000000c9
+jq -c --arg s "$CO" '.session = $s' "$TMP/digest.json" >"$TMP/co.json"
+corow() { printf '{"v":1,"ts":"%s","unit":"himmel-batch-suite-1-1.scope","class":"suite","cause":"%s","ticket":"%s"}\n' "$1" "$2" "$3"; }
+crec() { rm -rf "$TMP/co-state" "$TMP/co-f.jsonl" "$TMP/co-e.jsonl"; HIMMEL_CGROUP_EVENTS_LEDGER="$TMP/co-events.jsonl" python3 "$LL" record --failures-ledger "$TMP/co-f.jsonl" --eval-ledger "$TMP/co-e.jsonl" --state-dir "$TMP/co-state" --digest "$TMP/co.json" "$@" >"$TMP/co.out" 2>&1; }
+timed='[.[] | select(.first_ts != null)]'
+corow 2026-10-06T12:00:30Z cgroup-oom ACME-4670 >"$TMP/co-events.jsonl"
+crec --ticket ACME-4670 || bad "the cgroup-oom record exits 0: $(head -c 300 "$TMP/co.out")"
+check "every timed failure in the window gets cause cgroup-oom" 'jq -es "$timed | length > 0 and all(.[]; .cause == \"cgroup-oom\")" "$TMP/co-f.jsonl" >/dev/null'
+check "a row with the cause still validates" 'python3 "$LL" validate "$TMP/co-f.jsonl" >/dev/null'
+corow 2026-10-06T12:00:30.123Z cgroup-oom ACME-4670 >"$TMP/co-events.jsonl"
+crec --ticket ACME-4670 || bad "the millisecond record exits 0: $(head -c 300 "$TMP/co.out")"
+check "a millisecond timestamp joins too" 'jq -es "$timed | length > 0 and all(.[]; .cause == \"cgroup-oom\")" "$TMP/co-f.jsonl" >/dev/null'
+{ corow 2026-10-07T12:00:30Z cgroup-oom ACME-4670; corow 2026-10-06T12:00:30Z cgroup-oom ACME-9; corow 2026-10-06T12:00:30Z scoped ACME-4670; echo torn; } >"$TMP/co-events.jsonl"
+crec --ticket ACME-4670 || bad "the control record exits 0: $(head -c 300 "$TMP/co.out")"
+check "control: another day, another ticket or another cause gives no cause" 'jq -es "length > 0 and all(.[]; has(\"cause\") | not)" "$TMP/co-f.jsonl" >/dev/null'
+printf '{"ts":"2026-10-06T12:00:30Z","cause":"cgroup-oom","unit":"x.scope"}\n' >"$TMP/co-events.jsonl"
+crec || bad "the ticketless record exits 0: $(head -c 300 "$TMP/co.out")"
+check "control: a session and a row with no ticket never join" 'jq -es "length > 0 and all(.[]; has(\"cause\") | not)" "$TMP/co-f.jsonl" >/dev/null'
+rm -f "$TMP/co-events.jsonl" && mkdir "$TMP/co-events.jsonl"
+crec --ticket ACME-4670; urc=$?
+check "an unreadable events ledger records the rows without a cause" '[ "$urc" = 0 ] && jq -es "length > 0 and all(.[]; has(\"cause\") | not)" "$TMP/co-f.jsonl" >/dev/null'
+check "validate refuses any other cause" '! vrow "$(jq -c ".cause = \"flaky\"" <<<"$row1")"'
+
+echo "22. an unchanged journal is not read again, and a spent budget opens none"
+NR="$TMP/noread"; NP="$NR/p/proj"; mkdir -p "$NP"
+N1=1283600a-0000-4000-8000-000000000001; N2=1283600a-0000-4000-8000-000000000002; N3=1283600a-0000-4000-8000-000000000003
+for s in "$N1" "$N2"; do { title ACME-1-N1-read "$s"; sed "s#\"sessionId\"#\"cwd\": \"$TMP/w\", \"sessionId\"#" "$FX/classes.jsonl" | grep '^{.*}$'; } >"$NP/$s.jsonl"; done
+{ title ACME-2-N8-phi "$N3"; jline 2026-10-05T10:00:00.000Z "$TMP/salus-root/w" "$N3"; } >"$NP/$N3.jsonl"
+cat >"$NR/opened.py" <<'EOF'
+import itertools, os, sys
+sys.path.insert(0, sys.argv[1])
+import worker_ledger as w
+root, clock, opened = sys.argv[2], sys.argv[3], []
+sys.addaudithook(lambda e, a: e == "open" and str(a[0]).startswith(root) and opened.append(os.path.basename(a[0])))
+if clock == "spent":
+    ticks = itertools.count(0, 10**6)
+    w.time.monotonic = lambda: next(ticks)
+elif clock == "after-first":
+    w.time.monotonic = lambda: 10**6 if opened else 0
+rc = w.main(sys.argv[4:])
+print("rc=%d opened=%s" % (rc, ",".join(sorted({n[35] for n in opened})) or "none"))
+EOF
+nr() {
+  local d="$NR/$1" clock="$2"; shift 2
+  python3 "$NR/opened.py" "$HERE" "$NP" "$clock" backfill --since 2026-10-01 --projects "$NR/p" --denials-ledger "$FX/classifier-denials.jsonl" --failures-ledger "$d.f" --eval-ledger "$d.e" --state-dir "$d" "$@"
+}
+nr a live >"$NR/1.out" 2>&1
+check "control: the first run reads every journal and settles the two digested ones" 'grep -q "^rc=0 opened=1,2,3$" "$NR/1.out" && grep -q "salus=1 .*settled=2 failed=0" "$NR/1.out"'
+cp "$NR/a.f" "$NR/f.first"; cp "$NR/a.e" "$NR/e.first"; jq -c 'del(.attempt.ts, .last_success_ts)' "$NR/a/backfill.status" >"$NR/st.first"
+nr a live >"$NR/2.out" 2>&1
+check "the second run opens only the salus-rooted journal, which keeps no head" 'grep -q "^rc=0 opened=3$" "$NR/2.out" && [ -z "$(find "$NR/a" -name "$N3*")" ]'
+check "and reports the same sessions, ledgers and status" 'grep -q "journals=3 workers=2 others=0 salus=1 already=2 failures+=0 eval+=0 .*settled=2 failed=0" "$NR/2.out" && cmp -s "$NR/a.f" "$NR/f.first" && cmp -s "$NR/a.e" "$NR/e.first" && [ -s "$NR/st.first" ] && [ "$(jq -c "del(.attempt.ts, .last_success_ts)" "$NR/a/backfill.status")" = "$(cat "$NR/st.first")" ]'
+rm -f "$NP/$N3.jsonl"
+nr a live >"$NR/3.out" 2>&1
+check "a fully digested sample opens no journal" 'grep -q "^rc=0 opened=none$" "$NR/3.out" && grep -q "already=2 .*settled=2" "$NR/3.out"'
+nr a spent --budget-seconds 1 >"$NR/4.out" 2>&1
+check "a spent budget leaves a fully digested sample settled and unopened" 'grep -q "^rc=0 opened=none$" "$NR/4.out" && grep -q "settled=2" "$NR/4.out"'
+title ACME-1-N7-renamed "$N2" >>"$NP/$N2.jsonl"
+nr a live >"$NR/5.out" 2>&1
+check "a changed journal is read again, the unchanged one is not" 'grep -q "^rc=0 opened=2$" "$NR/5.out"'
+nr b spent --budget-seconds 1 >"$NR/6.out" 2>&1
+check "a budget already spent opens no journal and exits partial" 'grep -q "^rc=3 opened=none$" "$NR/6.out" && grep -q "deferred=2 " "$NR/6.out" && jq -e ".attempt.state == \"partial\"" "$NR/b/backfill.status" >/dev/null'
+nr c after-first --budget-seconds 1 >"$NR/7.out" 2>&1
+check "a budget spent during the first journal stops before the next read" 'grep -q "^rc=3 opened=1$" "$NR/7.out" && grep -q "deferred=2 " "$NR/7.out"'
+nr d live >"$NR/8.out" 2>&1
+rm -f "$NR"/d/*.json
+heads="$(find "$NR/d" -name '*.head' | grep -c .)"
+nr d after-first --budget-seconds 1 >"$NR/9.out" 2>&1
+check "a budget spent during the live check starts no digest" '[ "$heads" = 2 ] && grep -q "^rc=3 opened=1$" "$NR/9.out" && grep -q "settled=0 .*deferred=2 " "$NR/9.out"'
+if [ "$(id -u)" -eq 0 ]; then echo "  skip cached unreadable journal: chmod 000 takes nothing away from root"; else
+  rm -f "$NR"/d/*.json; chmod 000 "$NP/$N1.jsonl"
+  nr d live >"$NR/10.out" 2>&1
+  chmod 644 "$NP/$N1.jsonl"
+  check "a cached journal that became unreadable is counted, and the rest are still digested" 'grep -q "^rc=1 " "$NR/10.out" && grep -q "settled=1 failed=1" "$NR/10.out" && ! grep -q Traceback "$NR/10.out"'
+fi
 
 echo "test-worker-ledger: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

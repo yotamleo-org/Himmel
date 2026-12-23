@@ -3,8 +3,11 @@
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 GEN="$HERE/provider-instances.sh"
-T="$(mktemp -d "${TMPDIR:-/tmp}/t3pi.XXXXXX")" || exit 1
+# shellcheck source=scripts/lib/himmel-tmp.sh
+. "$HERE/../lib/himmel-tmp.sh" || exit 1
+T="$(himmel_tmp_mkdir t3pi)" || exit 1
 trap 'rm -rf "$T"' EXIT
+export HIMMEL_TMP_ROOT="$T/disk"
 mkdir -p "$T/home/.himmel"
 export HOME="$T/home"
 PASS=0; FAIL=0
@@ -32,6 +35,33 @@ chmod +x "$T/resolver.sh"
 export T3_PI_RESOLVER="$T/resolver.sh"
 export T3_PI_PROFILES="alpha,beta,chief"
 export T3_PI_EMPTY_OK="ghost"
+cat > "$T/codex-stub.sh" <<'STUB'
+#!/usr/bin/env bash
+[ -z "${CSTUB_LOG:-}" ] || echo "$*" >> "$CSTUB_LOG"
+case "$1" in
+  --apply) [ -z "${CSTUB_APPLY_RC:-}" ] || { echo "apply-broke" >&2; exit "$CSTUB_APPLY_RC"; }
+    [ -n "${CSTUB_STUCK:-}" ] || : > "$CSTUB_ROOT/$3/fresh"; echo "WROTE $CSTUB_ROOT/$3"; exit 0 ;;
+  --list) [ -n "${CSTUB_LIST_RC:-}" ] && exit "$CSTUB_LIST_RC"; [ -z "${CSTUB_LIST:-}" ] || printf '%s\n' $CSTUB_LIST; exit 0 ;;
+  --check)
+    if [ "$3" = "${CSTUB_BAD:-}" ]; then echo "bad-$3" >&2; exit 2; fi
+    if [ -n "${CSTUB_STALE:-}" ]; then
+      [ -e "$CSTUB_ROOT/$3/fresh" ] && { echo "OK codex_$3"; exit 0; }
+      echo "NOT OK codex_$3; skill a differs"; exit 1
+    fi
+    if [ -n "${CSTUB_ERR:-}" ]; then echo "$CSTUB_ERR" >&2; fi
+    if [ "${CSTUB_OUT+set}" = set ]; then printf '%s' "$CSTUB_OUT"; [ -z "$CSTUB_OUT" ] || echo
+    elif [ "${CSTUB_RC:-0}" = 0 ]; then echo "OK codex_$3"
+    else echo "NOT OK codex_$3; home missing"; fi
+    exit "${CSTUB_RC:-0}" ;;
+  --instance)
+    [ -z "${CSTUB_INST_RC:-}" ] || exit "$CSTUB_INST_RC"
+    printf '{"homePath":"%s/%s","launchArgs":"-c x=1"}\n' "${CSTUB_ROOT:-/h/.himmel/codex-profiles}" "$2"; exit 0 ;;
+  --purposes) [ -n "${CSTUB_PURPOSES_RC:-}" ] && exit "$CSTUB_PURPOSES_RC"; e='{}'; printf '%s\n' "${CSTUB_PURPOSES:-$e}"; exit 0 ;;
+esac
+exit 2
+STUB
+chmod +x "$T/codex-stub.sh"
+export T3_PI_CODEX_PROFILES="$T/codex-stub.sh"
 
 CHIEF_ARGS="--settings /x/291b/chief.json --mcp-config /x/m/chief.mcp.json --strict-mcp-config"
 S="$T/settings.json"
@@ -99,6 +129,77 @@ expect_eq "existing covering profile instance has the limits switch off" "$(limi
 expect_eq "built-in claudeAgent keeps its limits row (no switch written)" "$(limits_of "$S" claudeAgent)" null
 expect_eq "non-claude instance gets no limits switch" "$(jq -c '.providerInstances.mine.config.usageLimits' "$S")" null
 
+env_of() { jq -r --arg id "$2" --arg n "$3" '[.providerInstances[$id].environment // [] | .[] | select(.name == $n) | .value] | if length == 0 then "none" else join(",") end' "$1"; }
+CAPS="$HERE/../lib/subagent-caps.sh"
+want_model="$(sed -n 's/^ *"CLAUDE_CODE_SUBAGENT_MODEL=\([^"]*\)"$/\1/p' "$CAPS")"
+want_effort="$(sed -n 's/^ *"CLAUDE_CODE_SUBAGENT_EFFORT=\([^"]*\)"$/\1/p' "$CAPS")"
+expect_eq "the backstop values are read from subagent-caps.sh" "$want_model/$want_effort" "sonnet/medium"
+for id in claudeAgent_alpha claudeAgent_beta claudeAgent_claude_chief claudeAgent; do
+    expect_eq "Claude instance $id carries the helper model backstop" "$(env_of "$S" "$id" CLAUDE_CODE_SUBAGENT_MODEL)" "$want_model"
+    expect_eq "Claude instance $id carries the helper effort backstop" "$(env_of "$S" "$id" CLAUDE_CODE_SUBAGENT_EFFORT)" "$want_effort"
+done
+expect_eq "a non-Claude instance gets no backstop" "$(env_of "$S" mine CLAUDE_CODE_SUBAGENT_MODEL)" none
+expect_eq "no backstop names the forcing variable" "$(jq '[.providerInstances[] | .environment // [] | .[] | select(.name == "CLAUDE_CODE_SUBAGENT_MODEL_FORCE")] | length' "$S")" 0
+E1="$T/env1.json"
+printf '{"providerInstances":{"claudeAgent_alpha":{"driver":"claudeAgent","enabled":true,"environment":[{"name":"CLAUDE_CODE_SUBAGENT_MODEL","value":"opus"},{"name":"KEEP","value":"1"}],"config":{"launchArgs":"--settings /stable/h1/alpha.json --mcp-config /stable/mcp-aaa/alpha.mcp.json --strict-mcp-config"}}}}' > "$E1"
+expect_ok "an instance with its own environment: apply" env T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$E1"
+expect_eq "an explicit operator backstop value is kept" "$(env_of "$E1" claudeAgent_alpha CLAUDE_CODE_SUBAGENT_MODEL)" opus
+expect_eq "the missing backstop is added beside it" "$(env_of "$E1" claudeAgent_alpha CLAUDE_CODE_SUBAGENT_EFFORT)" "$want_effort"
+expect_eq "an unrelated environment entry is kept" "$(env_of "$E1" claudeAgent_alpha KEEP)" 1
+E2="$T/env2.json"
+printf '{"providerInstances":{"claudeAgent_alpha":{"driver":"claudeAgent","enabled":true,"environment":false,"config":{"launchArgs":"--settings /stable/h1/alpha.json --mcp-config /stable/mcp-aaa/alpha.mcp.json --strict-mcp-config"}}}}' > "$E2"
+expect_ok "an instance whose environment is not a list: apply" env T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$E2"
+expect_eq "an environment that is not a list is left alone" "$(jq -c '.providerInstances.claudeAgent_alpha.environment' "$E2")" false
+
+TD="$HIMMEL_TMP_ROOT"
+mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1" 2>/dev/null; }
+for id in claudeAgent_alpha claudeAgent_beta claudeAgent_claude_chief claudeAgent mine; do
+    expect_eq "instance $id gets its own disk TMPDIR" "$(env_of "$S" "$id" TMPDIR)" "$TD/session.t3-$id"
+    expect_eq "instance $id TMPDIR exists, mode 700" "$(mode_of "$TD/session.t3-$id")" 700
+done
+expect_eq "a Claude instance keeps its own tmp at /tmp" "$(env_of "$S" claudeAgent_alpha CLAUDE_CODE_TMPDIR)" /tmp
+expect_eq "the built-in Claude instance too" "$(env_of "$S" claudeAgent CLAUDE_CODE_TMPDIR)" /tmp
+expect_eq "a non-Claude instance gets no CLAUDE_CODE_TMPDIR" "$(env_of "$S" mine CLAUDE_CODE_TMPDIR)" none
+TF="$T/tmpenv.json"
+printf '%s' '{"providerInstances":{"own":{"driver":"claudeAgent","environment":[{"name":"TMPDIR","value":"/srv/own"},{"name":"CLAUDE_CODE_TMPDIR","value":"/srv/cc"}]},"moved":{"driver":"codex","environment":[{"name":"TMPDIR","value":"'"$TD"'/session.t3-other"}]},"foreign":{"driver":"codex","environment":[{"name":"TMPDIR","value":"/mnt/fast/session.t3-foreign"}]},"x/../../esc":{"driver":"codex","environment":[{"name":"TMPDIR","value":"'"$TD"'/session.t3-x/../../esc"}]}}}' > "$TF"
+cp "$TF" "$T/tmpenv.orig"
+rm -rf "$TD"
+expect_ok "temp dirs: dry-run" env T3_PI_PROFILES=alpha bash "$GEN" --settings-file "$TF"
+expect_fail "temp dirs: dry-run makes none" compgen -G "$TD/session.t3-*"
+expect_ok "temp dirs: apply" env T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$TF"
+expect_eq "an operator TMPDIR is kept" "$(env_of "$TF" own TMPDIR)" /srv/own
+expect_eq "an operator CLAUDE_CODE_TMPDIR is kept" "$(env_of "$TF" own CLAUDE_CODE_TMPDIR)" /srv/cc
+expect_eq "a generated TMPDIR value follows the instance id and root" "$(env_of "$TF" moved TMPDIR)" "$TD/session.t3-moved"
+expect_eq "an operator TMPDIR off the temp root is kept, whatever its suffix" "$(env_of "$TF" foreign TMPDIR)" /mnt/fast/session.t3-foreign
+expect_fail "an id with a slash makes no dir outside the temp root" test -e "$T/esc"
+rmdir "$TD/session.t3-moved"
+expect_ok "temp dirs: a no-change apply" env T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$TF"
+expect_ok "a no-change apply remakes a missing temp dir" test -d "$TD/session.t3-moved"
+MV="$T/moved.json"
+printf '{"providerInstances":{"antigravity_design":{"driver":"antigravity","enabled":true},"mine":{"driver":"codex"}}}' > "$MV"
+move_run() { env HIMMEL_TMP_ROOT="$1" T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$MV" >/dev/null 2>&1; }
+move_run "$T/root-a"; rc1=$?
+move_run "$T/root-b"; rc2=$?
+expect_eq "a moved temp root applies" "$rc1|$rc2" "0|0"
+for id in antigravity_design mine; do
+    expect_eq "a moved temp root carries the $id TMPDIR along" "$(env_of "$MV" "$id" TMPDIR)" "$T/root-b/session.t3-$id"
+done
+cp "$MV" "$T/moved.b"
+move_run "$T/root-a"; printf '%s' "$(cat "$T/moved.b")" > "$MV"; move_run "$T/root-c"; rc=$?
+expect_eq "a restored older file still follows a later move" "$rc|$(env_of "$MV" antigravity_design TMPDIR)" "0|$T/root-c/session.t3-antigravity_design"
+printf '{"providerInstances":{"mine":{"driver":"codex","environment":[{"name":"TMPDIR","value":"%s/session.t3-shared cache"}]}}}' "$T/root-c" > "$MV"
+move_run "$T/root-c"
+expect_eq "a path that is no instance id stays the operator's" "$(env_of "$MV" mine TMPDIR)" "$T/root-c/session.t3-shared cache"
+cp "$T/moved.b" "$MV"; rm -rf "$T/root-b"
+move_run /dev/shm/t3pi; rc=$?
+expect_eq "an unusable root leaves the entries as they were" "$(env_of "$MV" mine TMPDIR)" "$T/root-b/session.t3-mine"
+expect_eq "a temp root that became unusable does not block the apply" "$rc" 0
+printf '{"providerInstances":{}}' > "$T/ramroot.json"
+ram_out="$(env HIMMEL_TMP_ROOT=/dev/shm/t3pi T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$T/ramroot.json" 2>&1)"; rc=$?
+expect_eq "a RAM temp root: rc 0" "$rc" 0
+expect_eq "a RAM temp root: no TMPDIR entry" "$(env_of "$T/ramroot.json" claudeAgent_alpha TMPDIR)" none
+expect_ok "a RAM temp root: one line names it" grep -q 'no usable disk temp root' <<<"$ram_out"
+
 L1="$T/limits1.json"
 cat > "$L1" <<'JSON'
 {"providerInstances":{"claudeAgent_alpha":{"driver":"claudeAgent","displayName":"Claude (alpha)","enabled":true,"config":{"launchArgs":"--settings /old/alpha.json","usageLimits":true}}}}
@@ -120,8 +221,49 @@ expect_ok "second apply leaves file byte-identical" cmp -s "$S" "$T/after1.json"
 nbak=0; for f in "$T"/settings.json.bak.*; do [ -e "$f" ] && nbak=$((nbak+1)); done
 expect_eq "apply wrote exactly one timestamped backup" "$nbak" 1
 
+SL="$T/sl"; mkdir -p "$SL"
+printf '{"providerInstances":{}}' > "$SL/real.json"
+ln -s "$SL/real.json" "$SL/link.json"
+sl_before="$(cksum < "$SL/real.json")"
+sl_err="$(bash "$GEN" --apply --settings-file "$SL/link.json" 2>&1 >/dev/null)"; sl_rc=$?
+expect_eq "symlinked settings file is refused rc 2" "$sl_rc" 2
+expect_ok "symlink refusal names the link path" grep -qF "$SL/link.json" <<<"$sl_err"
+expect_eq "symlink target is untouched" "$(cksum < "$SL/real.json")" "$sl_before"
+expect_ok "symlink is still a symlink" test -L "$SL/link.json"
+nbk=0; for f in "$SL"/*.bak.*; do [ -e "$f" ] && nbk=$((nbk+1)); done
+expect_eq "symlink refusal writes no backup" "$nbk" 0
+
+RT="$T/ret"; mkdir -p "$RT"
+printf '{"providerInstances":{}}' > "$RT/settings.json"
+for i in 1 2 3 4 5 6 7; do : > "$RT/settings.json.bak.2026010${i}T000000Z"; done
+: > "$RT/settings.json.bak.notastamp"
+expect_ok "retention: changing run with N=3" env T3_PI_MAX_BACKUPS=3 bash "$GEN" --apply --settings-file "$RT/settings.json"
+nkept=0; for f in "$RT"/settings.json.bak.*T*Z; do [ -e "$f" ] && nkept=$((nkept+1)); done
+expect_eq "retention keeps exactly N stamped backups" "$nkept" 3
+expect_ok "retention keeps the newest backup" test -e "$RT/settings.json.bak.20260107T000000Z"
+expect_fail "retention prunes the oldest backup" test -e "$RT/settings.json.bak.20260101T000000Z"
+expect_ok "retention leaves non-matching files alone" test -e "$RT/settings.json.bak.notastamp"
+for badn in 0 00 007 123456 x; do
+    expect_rc "bad T3_PI_MAX_BACKUPS '$badn' is refused" 2 env T3_PI_MAX_BACKUPS="$badn" bash "$GEN" --settings-file "$RT/settings.json"
+done
+: > "$RT/settings.json.bak.1xT2Z"
+ln -s "$RT/settings.json" "$RT/settings.json.bak.20250101T000000Z"
+printf '{"providerInstances":{"x":{"driver":"cursor"}}}' > "$RT/settings.json"
+expect_ok "retention: changing run with N=1" env T3_PI_MAX_BACKUPS=1 bash "$GEN" --apply --settings-file "$RT/settings.json"
+expect_ok "retention leaves a malformed stamp alone" test -e "$RT/settings.json.bak.1xT2Z"
+expect_ok "retention leaves a stamp-shaped symlink alone" test -L "$RT/settings.json.bak.20250101T000000Z"
+
 expect_ok "empty-resolving profile gets the deny-only instance, rc 0" env T3_PI_PROFILES="alpha,ghost" bash "$GEN" --settings-file "$S"
 expect_fail "resolver failure refused" env T3_PI_PROFILES="alpha,broken" bash "$GEN" --settings-file "$S"
+
+G="$T/gcp.json"
+cat > "$G" <<'JSON'
+{"providerInstances":{"claudeAgent_worker-gcp":{"driver":"claudeAgent","enabled":true,"environment":[{"name":"GCLOUD","value":"/opt/gcloud"},{"name":"GCP_WORKER_PROJECT","value":"demo-proj-123"}],"config":{}}}}
+JSON
+expect_rc "worker-gcp with GCLOUD and GCP_WORKER_PROJECT renders (not a bypass): rc 0" 0 env T3_PI_PROFILES=worker-gcp bash "$GEN" --settings-file "$G"
+expect_rc "worker-gcp apply succeeds: rc 0" 0 env T3_PI_PROFILES=worker-gcp bash "$GEN" --apply --settings-file "$G"
+expect_eq "worker-gcp apply keeps the operator GCLOUD and GCP_WORKER_PROJECT" "$(jq -r '[.providerInstances["claudeAgent_worker-gcp"].environment[] | select(.name=="GCLOUD" or .name=="GCP_WORKER_PROJECT") | .value] | join(",")' "$G")" "/opt/gcloud,demo-proj-123"
+expect_eq "worker-gcp apply writes no *_OK or BYPASS entry" "$(jq -r '[.providerInstances["claudeAgent_worker-gcp"].environment[].name | select(test("_OK$|BYPASS"))] | length' "$G")" 0
 
 B="$T/bypass.json"
 cat > "$B" <<'JSON'
@@ -251,7 +393,8 @@ expect_eq "antigravity copy is enabled and named" "$(jq -r '.providerInstances.a
 set_cfg '{"t3":{"relay_instances":["codex"]}}'
 R="$T/codex.json"; printf '{"providerInstances":{}}' > "$R"
 env T3_PI_BUILTIN_RELAY=1 T3_PI_RESOLVER="$T/resolver2.sh" T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$R" >/dev/null 2>&1
-expect_eq "codex gate on: driver-only entry" "$(jq -c '.providerInstances.codex_relay' "$R")" '{"driver":"codex","enabled":true,"displayName":"codex + chief relay"}'
+expect_eq "codex gate on: driver-only entry" "$(jq -c '.providerInstances.codex_relay | del(.environment)' "$R")" '{"driver":"codex","enabled":true,"displayName":"codex + chief relay"}'
+expect_eq "a relay copy gets its own TMPDIR" "$(env_of "$R" codex_relay TMPDIR)" "$TD/session.t3-codex_relay"
 R="$T/codex2.json"; printf '{"providerInstances":{}}' > "$R"
 out="$(env T3_PI_BUILTIN_RELAY=0 T3_PI_RESOLVER="$T/resolver2.sh" T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$R" 2>&1)"; rc=$?
 expect_eq "codex gate off: rc 0" "$rc" 0
@@ -294,6 +437,145 @@ expect_eq "maintainer profile: the other profile's instance is written" "$(jq -r
 expect_ok "maintainer profile: one stderr line names the skip" grep -q "^provider-instances: skip 'maintainer-hooks'" <<<"$out"
 expect_fail "maintainer profile is not printed as an allowlist id" grep -q '^claudeAgent_maintainer-hooks$' <<<"$out"
 
+MID=claudeAgent_maintainer-hooks
+PI_DIR="$T/pi-profiles"
+sha12() { if command -v sha256sum >/dev/null 2>&1; then printf '%s\n' "$1" | sha256sum | cut -c1-12; else printf '%s\n' "$1" | shasum -a 256 | cut -c1-12; fi; }
+MH_OFF="$T/mh-off"; mkdir -p "$MH_OFF"; touch "$MH_OFF/.context-defaults-off"
+mh_run() { env -u CLAUDECODE T3_PI_RESOLVER= T3_PI_PROFILES=user HIMMEL_PROFILE_SETTINGS_DIR="$PI_DIR" HANDOVER_DIR="${MH_HD:-$MH_OFF}" bash "$GEN" "$@"; }
+narrow_part() { sed -n '/^# add to \.t3\.instance_narrow/,$p' <<<"$1"; }
+S0_ENTRY='{"driver":"claudeAgent","displayName":"Claude (maintainer-hooks, operator only)","enabled":true,"config":{"launchArgs":"--settings /old/h/maintainer-hooks.json --mcp-config /old/mcp-h/maintainer-hooks.mcp.json --strict-mcp-config","usageLimits":false}}'
+S0_OFF='{"driver":"claudeAgent","displayName":"Claude (maintainer-hooks, operator only)","enabled":false,"config":{"launchArgs":"--settings /old/h/maintainer-hooks.json --mcp-config /old/mcp-h/maintainer-hooks.mcp.json --strict-mcp-config","usageLimits":false}}'
+entry_of() { jq -c --arg id "$MID" '.providerInstances[$id]' "$1"; }
+
+MP="$T/mh-p3.json"; printf '{"providerInstances":{}}' > "$MP"
+MH_S="$(cd "$HERE/../.." && env -u CLAUDECODE node scripts/lanes/plugin-profiles.mjs maintainer-hooks)"
+MH_M="$(cd "$HERE/../.." && env -u CLAUDECODE node scripts/lanes/plugin-profiles.mjs maintainer-hooks --mcp-config)"
+MH_SP="$PI_DIR/$(sha12 "$MH_S")/maintainer-hooks.json"
+MH_MP="$PI_DIR/mcp-$(sha12 "$MH_M")/maintainer-hooks.mcp.json"
+out="$(mh_run --maintainer-hooks --apply --settings-file "$MP" 2>&1)"; rc=$?
+expect_eq "P3 --maintainer-hooks --apply exits 0" "$rc" 0
+expect_eq "P3 launchArgs is the exact line the guard's own-settings rule accepts" "$(launch_args "$MP" "$MID")" "--settings $MH_SP --mcp-config $MH_MP --strict-mcp-config"
+expect_ok "P3 the settings file exists" test -f "$MH_SP"
+expect_ok "P3 the mcp file exists" test -f "$MH_MP"
+expect_eq "P3 the settings file holds the resolver's maintainer settings" "$(cat "$MH_SP" 2>/dev/null)" "$MH_S"
+expect_eq "P3 entry shape" "$(jq -c --arg id "$MID" '.providerInstances[$id] | {driver, displayName, enabled, usageLimits: .config.usageLimits}' "$MP")" '{"driver":"claudeAgent","displayName":"Claude (maintainer-hooks, operator only)","enabled":true,"usageLimits":false}'
+expect_eq "P3 the entry carries no environment grant, only the two helper backstops" "$(jq -c --arg id "$MID" '[.providerInstances[$id].environment // [] | .[].name] | sort' "$MP")" '["CLAUDE_CODE_SUBAGENT_EFFORT","CLAUDE_CODE_SUBAGENT_MODEL","CLAUDE_CODE_TMPDIR","TMPDIR"]'
+expect_eq "P3 the entry is not in the narrow list" "$(narrow_part "$out" | grep -ci 'maintainer')" 0
+cp "$MP" "$T/mh-p3.after1"
+mh_run --maintainer-hooks --apply --settings-file "$MP" >/dev/null 2>&1; rc=$?
+expect_eq "P3 the second --maintainer-hooks --apply exits 0" "$rc" 0
+expect_ok "P3 a second --maintainer-hooks --apply is a no-op" cmp -s "$MP" "$T/mh-p3.after1"
+mkdir -p "$T/mh-on"
+MPW="$T/mh-p3w.json"; printf '{"providerInstances":{}}' > "$MPW"
+MH_HD="$T/mh-on" mh_run --maintainer-hooks --apply --settings-file "$MPW" >/dev/null 2>&1; rc=$?
+expect_eq "P3 with the context defaults on: --maintainer-hooks --apply exits 0" "$rc" 0
+expect_eq "P3 the maintainer entry carries the 400K window and no other grant" "$(jq -c --arg id "$MID" '[.providerInstances[$id].environment // [] | .[] | select(.name | startswith("HIMMEL_") or . == "CLAUDE_CODE_AUTO_COMPACT_WINDOW") | .name + "=" + .value]' "$MPW")" '["CLAUDE_CODE_AUTO_COMPACT_WINDOW=400000"]'
+
+MP11="$T/mh-p11.json"
+jq -c --arg id "$MID" '.providerInstances |= ({($id): .[$id]} + del(.[$id]))' "$MP" > "$MP11"
+expect_eq "P11 setup: the current maintainer entry is first" "$(jq -r '.providerInstances | keys_unsorted | first' "$MP11")" "$MID"
+mh_run --maintainer-hooks --apply --settings-file "$MP11" >/dev/null 2>&1; rc=$?
+expect_eq "P11 an out-of-order current entry: --maintainer-hooks --apply exits 0" "$rc" 0
+expect_eq "P11 the maintainer entry is moved last" "$(jq -r '.providerInstances | keys_unsorted | last' "$MP11")" "$MID"
+expect_eq "P11 only the key order changed" "$(jq -S -c '.' "$MP11")" "$(jq -S -c '.' "$MP")"
+cp "$MP11" "$T/mh-p11.after1"
+mh_run --maintainer-hooks --apply --settings-file "$MP11" >/dev/null 2>&1; rc=$?
+expect_eq "P11 the next --maintainer-hooks --apply exits 0" "$rc" 0
+expect_ok "P11 an already-last entry is a no-op" cmp -s "$MP11" "$T/mh-p11.after1"
+
+MP12="$T/mh-p12.json"
+jq -c --arg id "$MID" '.providerInstances |= ({($id): (.[$id] | .config.launchArgs = "--settings /x/stale.json")} + del(.[$id]))' "$MP" > "$MP12"
+expect_eq "P12 setup: the stale maintainer entry is first" "$(jq -r '.providerInstances | keys_unsorted | first' "$MP12")" "$MID"
+mh_run --maintainer-hooks --only "$MID" --apply --settings-file "$MP12" >/dev/null 2>&1; rc=$?
+expect_eq "P12 --only on a stale first-position entry exits 0" "$rc" 0
+expect_eq "P12 the maintainer entry is refreshed" "$(launch_args "$MP12" "$MID")" "--settings $MH_SP --mcp-config $MH_MP --strict-mcp-config"
+expect_eq "P12 the maintainer entry is moved last" "$(jq -r '.providerInstances | keys_unsorted | last' "$MP12")" "$MID"
+expect_eq "P12 no other entry changed" "$(jq -S -c --arg id "$MID" '.providerInstances | del(.[$id])' "$MP12")" "$(jq -S -c --arg id "$MID" '.providerInstances | del(.[$id])' "$MP")"
+
+MP4="$T/mh-p4.json"; printf '{"providerInstances":{}}' > "$MP4"; cp "$MP4" "$T/mh-p4.orig"
+nprof() { find "$HOME/.himmel/launch-profiles" -type f 2>/dev/null | wc -l | tr -d ' '; }
+nprof4="$(nprof)"
+err="$(env -u T3_PI_RESOLVER -u T3_PI_PROFILES -u T3_PI_EMPTY_OK -u T3_PI_CODEX_PROFILES CLAUDECODE=1 bash "$GEN" --maintainer-hooks --apply --settings-file "$MP4" 2>&1 >/dev/null)"; rc=$?
+expect_eq "P4 CLAUDECODE set: --maintainer-hooks refused rc 2" "$rc" 2
+expect_ok "P4 the refusal names the Claude session" grep -q 'refused inside a Claude session' <<<"$err"
+expect_ok "P4 the settings file is untouched" cmp -s "$MP4" "$T/mh-p4.orig"
+expect_eq "P4 no profile files were written" "$(nprof)" "$nprof4"
+nbak=0; for f in "$T"/mh-p4.json.bak.*; do [ -e "$f" ] && nbak=$((nbak+1)); done
+expect_eq "P4 no backup was written" "$nbak" 0
+
+for shape in "$S0_ENTRY" "$S0_OFF"; do
+    MP5="$T/mh-p5.json"
+    jq -cn --argjson e "$shape" '{providerInstances:{"claudeAgent_maintainer-hooks":$e,"mine":{"driver":"codex","enabled":true}}}' > "$MP5"
+    want="$(entry_of "$MP5")"
+    out="$(env T3_PI_RESOLVER="$T/resolver2.sh" T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$MP5" 2>&1)"; rc=$?
+    expect_eq "P5 plain --apply over an existing maintainer entry exits 0" "$rc" 0
+    expect_eq "P5 plain --apply leaves the maintainer entry byte-identical ($(jq -r '.enabled' <<<"$shape"))" "$(entry_of "$MP5")" "$want"
+    expect_eq "P5 the other profile's instance is still written" "$(jq -r '.providerInstances|has("claudeAgent_alpha")' "$MP5")" true
+    expect_fail "P5 the present entry is not reported as missing" grep -qiE 'maintainer.*(missing|not provisioned|did not resolve)' <<<"$out"
+    cp "$MP5" "$T/mh-p5.after1"
+    env T3_PI_RESOLVER="$T/resolver2.sh" T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$MP5" >/dev/null 2>&1; rc=$?
+    expect_eq "P5 the second plain --apply exits 0" "$rc" 0
+    expect_ok "P5 a second plain --apply is a no-op" cmp -s "$MP5" "$T/mh-p5.after1"
+done
+MP5="$T/mh-p5-none.json"; printf '{"providerInstances":{}}' > "$MP5"
+out="$(env T3_PI_RESOLVER="$T/resolver2.sh" T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$MP5" 2>&1)"
+expect_eq "P5 plain --apply with no entry creates none" "$(jq -r --arg id "$MID" '.providerInstances|has($id)' "$MP5")" false
+expect_fail "P5 the absent entry is not reported as missing" grep -qiE 'maintainer.*(missing|not provisioned|did not resolve)' <<<"$out"
+
+MP6="$T/mh-p6.json"
+jq -cn --argjson e "$S0_ENTRY" '{providerInstances:{"claudeAgent_maintainer-hooks":$e}}' > "$MP6"
+set_cfg '{"t3":{"relay_instances":["claudeAgent_maintainer-hooks"]}}'
+for variant in plain flag; do
+    if [ "$variant" = flag ]; then out="$(mh_run --maintainer-hooks --settings-file "$MP6" 2>&1)"; else out="$(env T3_PI_RESOLVER="$T/resolver2.sh" T3_PI_PROFILES=alpha bash "$GEN" --settings-file "$MP6" 2>&1)"; fi
+    expect_ok "P6 ($variant) the narrow-list block is printed" grep -q '^# add to \.t3\.instance_narrow' <<<"$out"
+    expect_eq "P6 ($variant) the narrow-list block never prints a maintainer id" "$(narrow_part "$out" | grep -ci 'maintainer')" 0
+done
+rm -f "$CFG"
+
+MP7="$T/mh-p7.json"
+jq -cn --argjson e "$S0_ENTRY" '{providerInstances:{"claudeAgent_maintainer-hooks":$e}}' > "$MP7"
+env T3_PI_RESOLVER="$T/resolver2.sh" T3_PI_PROFILES=alpha bash "$GEN" --dry-run --settings-file "$MP7" >/dev/null 2>&1; rc=$?
+expect_eq "P7 a settings file with the S0 entry: --dry-run exits 0, not 3" "$rc" 0
+
+MP9="$T/mh-p9.json"
+jq -cn --argjson e "$S0_OFF" '{providerInstances:{"claudeAgent_maintainer-hooks":$e}}' > "$MP9"
+mh_run --maintainer-hooks --apply --settings-file "$MP9" >/dev/null 2>&1; rc=$?
+expect_eq "P9 --maintainer-hooks --apply over an enabled:false entry exits 0" "$rc" 0
+expect_eq "P9 launchArgs is refreshed" "$(launch_args "$MP9" "$MID")" "--settings $MH_SP --mcp-config $MH_MP --strict-mcp-config"
+expect_eq "P9 enabled stays false" "$(jq -c --arg id "$MID" '.providerInstances[$id].enabled' "$MP9")" false
+
+MP10="$T/mh-p10.json"
+jq -cn --argjson e "$S0_ENTRY" '{providerInstances:{"claudeAgent_maintainer-hooks":$e,"claudeAgent_zeta":{"driver":"claudeAgent","enabled":true,"config":{"launchArgs":"--settings /z/zeta.json","usageLimits":false}},"mine":{"driver":"codex","enabled":true}}}' > "$MP10"
+mh_run --apply --settings-file "$MP10" >/dev/null 2>&1; rc=$?
+expect_eq "P10 control: the plain run exits 0" "$rc" 0
+expect_eq "P10 control: a plain run keeps the maintainer entry first" "$(jq -r '.providerInstances | keys_unsorted | first' "$MP10")" "$MID"
+others() { jq -c --arg id "$MID" '.providerInstances | to_entries | map(select(.key != $id))' "$1"; }
+others_before="$(others "$MP10")"
+mh_run --maintainer-hooks --apply --settings-file "$MP10" >/dev/null 2>&1; rc=$?
+expect_eq "P10 --maintainer-hooks --apply exits 0" "$rc" 0
+expect_eq "P10 the maintainer entry is now the last providerInstances key" "$(jq -r '.providerInstances | keys_unsorted | last' "$MP10")" "$MID"
+expect_eq "P10 every other entry keeps its order and bytes" "$(others "$MP10")" "$others_before"
+
+RP="$T/mh-relay.json"
+jq -cn --argjson e "$S0_ENTRY" '{providerInstances:{"claudeAgent_maintainer-hooks":$e}}' > "$RP"
+set_cfg '{"t3":{"relay_instances":["claudeAgent_maintainer-hooks","claudeAgent_MAINTAINER-billed"]}}'
+out="$(env T3_PI_RESOLVER="$T/resolver2.sh" T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$RP" 2>&1)"; rc=$?
+expect_eq "P1 relay-listed maintainer entry: apply exits 0" "$rc" 0
+expect_eq "P1 no relay copy of the maintainer entry" "$(jq -r '.providerInstances | has("claudeAgent_maintainer-hooks_relay")' "$RP")" false
+expect_ok "P1 stderr names the denied role" grep -q "skip relay copy of denied role 'claudeAgent_maintainer-hooks'" <<<"$out"
+expect_ok "P1 an upper-case maintainer id is denied too" grep -q "skip relay copy of denied role 'claudeAgent_MAINTAINER-billed'" <<<"$out"
+expect_eq "P1 the entry is unchanged" "$(entry_of "$RP")" "$S0_ENTRY"
+RP2="$T/mh-relay2.json"
+jq -cn '{providerInstances:{"claudeAgent_renamed":{driver:"claudeAgent",enabled:true,config:{launchArgs:"--settings /x/h/maintainer-hooks.json --mcp-config /x/m/maintainer-hooks.mcp.json --strict-mcp-config"}},"claudeAgent_billed":{driver:"claudeAgent",enabled:true,config:{launchArgs:"--settings /y/h/maintainer-billed.json"}},"claudeAgent_plain":{driver:"claudeAgent",enabled:true,config:{launchArgs:"--settings /x/h/worker-impl.json"}}}}' > "$RP2"
+set_cfg '{"t3":{"relay_instances":["claudeAgent_renamed","claudeAgent_billed","claudeAgent_plain"]}}'
+out="$(env T3_PI_RESOLVER="$T/resolver2.sh" T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$RP2" 2>&1)"; rc=$?
+expect_eq "P2 renamed maintainer-file instances: apply exits 0" "$rc" 0
+expect_eq "P2 no relay copy of an instance on maintainer-hooks.json" "$(jq -r '.providerInstances | has("claudeAgent_renamed_relay")' "$RP2")" false
+expect_eq "P2 no relay copy of an instance on maintainer-billed.json" "$(jq -r '.providerInstances | has("claudeAgent_billed_relay")' "$RP2")" false
+expect_ok "P2 stderr names the renamed instance" grep -q "skip relay copy of denied role 'claudeAgent_renamed'" <<<"$out"
+expect_eq "P2 control: a worker-impl.json instance still gets its copy" "$(jq -r '.providerInstances | has("claudeAgent_plain_relay")' "$RP2")" true
+rm -f "$CFG"
+
 U="$T/userargs.json"
 printf '{"providerInstances":{"claudeAgent":{"driver":"claudeAgent","enabled":true,"config":{"launchArgs":"--model my-own"}}}}' > "$U"
 out="$(env T3_PI_RESOLVER= T3_PI_PROFILES="user" bash "$GEN" --apply --settings-file "$U" 2>&1)"; rc=$?
@@ -320,14 +602,15 @@ expect_eq "launchArgs the script wrote earlier are refreshed" "$(artifact_of "$(
 cat > "$T/agy-stub.sh" <<'STUB'
 #!/usr/bin/env bash
 case "$1" in
-  --list) [ -n "${STUB_LIST_RC:-}" ] && exit "$STUB_LIST_RC"; echo design; exit 0 ;;
+  --list) [ -n "${STUB_LIST_RC:-}" ] && exit "$STUB_LIST_RC"; echo "${STUB_PROFILE:-design}"; exit 0 ;;
+  --purposes) [ -n "${ASTUB_PURPOSES_RC:-}" ] && exit "$ASTUB_PURPOSES_RC"; e='{}'; printf '%s\n' "${ASTUB_PURPOSES:-$e}"; exit 0 ;;
   --check)
     printf '%s' "${T3CODE_HOME-unset}" > "${STUB_HOME_FILE:?}"
     printf 'ran\n' >> "${STUB_HOME_FILE}.runs"
     if [ -n "${STUB_ERR:-}" ]; then echo "$STUB_ERR" >&2; fi
     if [ "${STUB_OUT+set}" = set ]; then printf '%s' "$STUB_OUT"; [ -z "$STUB_OUT" ] || echo
-    elif [ "${STUB_RC:-0}" = 0 ]; then echo "OK antigravity_design"
-    else echo "NOT OK antigravity_design; home missing"; fi
+    elif [ "${STUB_RC:-0}" = 0 ]; then echo "OK antigravity_$3"
+    else echo "NOT OK antigravity_$3; home missing"; fi
     exit "${STUB_RC:-0}" ;;
 esac
 exit 2
@@ -347,7 +630,7 @@ agy_run() { env T3_PI_PROFILES=alpha T3_PI_RESOLVER="$T/resolver2.sh" "$@" bash 
 fresh_as
 out="$(agy_run STUB_RC=0)"; rc=$?
 expect_eq "R1 an ok home is registered: rc 0" "$rc" 0
-expect_eq "R1 antigravity_design is an antigravity driver instance" "$(jq -c '.providerInstances.antigravity_design' "$AS")" '{"driver":"antigravity","displayName":"Antigravity (design)","enabled":true}'
+expect_eq "R1 antigravity_design is an antigravity driver instance" "$(jq -c '.providerInstances.antigravity_design' "$AS")" '{"driver":"antigravity","displayName":"Antigravity (design)","enabled":true,"environment":[{"name":"HIMMEL_CONSOLE_LEG","value":"1"},{"name":"TMPDIR","value":"'"$TD"'/session.t3-antigravity_design"}]}'
 expect_eq "R1 the check ran under the settings file's T3 home, not the ambient one" "$(cat "$T/stub.home" 2>/dev/null)" "$T/t3"
 expect_eq "R1 the Claude entries are still written" "$(jq -r '.providerInstances|has("claudeAgent_alpha")' "$AS")" true
 
@@ -395,9 +678,9 @@ expect_ok "F27 an OK line naming another id: settings byte-identical" cmp -s "$A
 
 AG='{"providerInstances":{"antigravity":{"driver":"antigravity","displayName":"Antigravity","enabled":false,"config":{"x":1}},"antigravity_design":{"driver":"antigravity","displayName":"mine","enabled":false,"config":{"y":2}}}}'
 for want in 0 1; do
-    fresh_as "$AG"; jq -S '.providerInstances | {antigravity, antigravity_design}' "$AS" > "$T/ag.before"
+    fresh_as "$AG"; jq -S '.providerInstances | {antigravity, antigravity_design} | with_entries(.value |= del(.environment))' "$AS" > "$T/ag.before"
     out="$(agy_run STUB_RC=$want)"
-    jq -S '.providerInstances | {antigravity, antigravity_design}' "$AS" > "$T/ag.after"
+    jq -S '.providerInstances | {antigravity, antigravity_design} | with_entries(.value |= del(.environment))' "$AS" > "$T/ag.after"
     expect_ok "R3 existing antigravity entries byte-identical (check rc $want)" cmp -s "$T/ag.before" "$T/ag.after"
 done
 expect_ok "R3 an existing entry on a not-ready home: the stale line" grep -q 'antigravity_design: home is stale, run --apply' <<<"$out"
@@ -451,7 +734,7 @@ expect_eq "no relay copy of an antigravity_ id whose profile left the registry" 
 rm -f "$CFG"
 
 cat > "$T/agy-registry.json" <<'JSON'
-{"profiles":{"design":{"fromProfiles":["design"]}}}
+{"profiles":{"design":{"resolve":"addon","fromProfiles":["design"]}}}
 JSON
 cat > "$T/agy-plugin-profiles.json" <<'JSON'
 {"profiles":{"design":{"enable":[]}}}
@@ -480,13 +763,453 @@ real_env env T3_PI_PROFILES=alpha T3_PI_RESOLVER="$T/resolver2.sh" bash "$GEN" -
 expect_eq "R8 after the home is applied: rc 0" "$rc" 0
 expect_eq "R8 after the home is applied: the key is present" "$(jq -r '.providerInstances|has("antigravity_design")' "$AS")" true
 
+for role in signer maintainer-hooks maintainer-billed chief-relay t3-relay release-manager operator user console-judge; do
+    for driver in codex antigravity; do
+        id="${driver}_$role"
+        jq -n --arg id "$id" --arg d "$driver" '{providerInstances:{($id):{driver:$d,enabled:true}}}' > "$AS"
+        original="$(jq -c --arg id "$id" '.providerInstances[$id]' "$AS")"
+        set_cfg "$(jq -cn --arg id "$id" '{t3:{relay_instances:[$id]}}')"
+        out="$(agy_run)"; rc=$?
+        expect_eq "existing denied $id is not modified or advertised as a relay: rc" "$rc" 0
+        expect_fail "denied $id is not suggested" grep -qx "$id" <<<"$out"
+        expect_eq "denied $id gets no relay copy" "$(jq -r --arg id "${id}_relay" '.providerInstances | has($id)' "$AS")" false
+        expect_eq "denied $id original row is retained" "$(jq -c --arg id "$id" '.providerInstances[$id] | del(.environment)' "$AS")" "$original"
+    done
+    fresh_as
+    agy_run STUB_PROFILE="$role" >/dev/null; rc=$?
+    expect_eq "denied Antigravity profile $role does not abort generation" "$rc" 0
+    expect_eq "denied Antigravity profile $role is not emitted" "$(jq -r --arg id "antigravity_$role" '.providerInstances | has($id)' "$AS")" false
+done
+rm -f "$CFG"
+for alias in agy_worker custom-agy; do
+    fresh_as "$(jq -cn --arg id "$alias" '{providerInstances:{($id):{driver:"antigravity",enabled:true}}}')"
+    set_cfg "$(jq -cn --arg id "$alias" '{t3:{relay_instances:[$id]}}')"
+    agy_run >/dev/null; rc=$?
+    expect_eq "Antigravity alias $alias generator succeeds" "$rc" 0
+    expect_eq "Antigravity alias $alias gets no relay copy" "$(jq -r --arg id "${alias}_relay" '.providerInstances | has($id)' "$AS")" false
+done
+rm -f "$CFG"
+for want in 0 1; do
+    fresh_as
+    agy_run STUB_PROFILE=worker STUB_RC="$want" >/dev/null; rc=$?
+    expect_eq "worker check rc $want: generator succeeds" "$rc" 0
+    present=false; if [ "$want" = 0 ]; then present=true; fi
+    expect_eq "worker check rc $want: emitted only when ready" "$(jq -r '.providerInstances | has("antigravity_worker")' "$AS")" "$present"
+done
+fresh_as '{"providerInstances":{"antigravity_worker":{"driver":"antigravity","enabled":true}}}'
+out="$(agy_run STUB_PROFILE=worker STUB_RC=0)"
+expect_ok "ready existing worker is suggested for narrowing" grep -qx antigravity_worker <<<"$out"
+out="$(agy_run STUB_PROFILE=worker STUB_RC=1)"
+expect_fail "stale worker is not suggested for narrowing" grep -qx antigravity_worker <<<"$out"
+expect_eq "stale worker settings are retained for operator repair" "$(jq -r '.providerInstances | has("antigravity_worker")' "$AS")" true
+for args in '--dangerously-bypass-approvals-and-sandbox' '--dangerously-bypass-hook-trust' '--yolo' '-c sandbox_mode=danger-full-access' '--config approval_policy=never'; do
+    jq -n --arg a "$args" '{providerInstances:{codex_worker:{driver:"codex",config:{launchArgs:$a}}}}' > "$AS"
+    cp "$AS" "$T/as.orig"
+    agy_run >/dev/null; rc=$?
+    expect_eq "unsafe Codex launch args are refused ($args)" "$rc" 3
+    expect_ok "unsafe Codex settings unchanged" cmp -s "$AS" "$T/as.orig"
+done
+for shape in '{"launchArgs":[]}' '{"config":{"launchArgs":{}}}'; do
+    jq -n --argjson c "$shape" '{providerInstances:{codex_worker:({driver:"codex"} + $c)}}' > "$AS"
+    cp "$AS" "$T/as.orig"
+    agy_run >/dev/null; rc=$?
+    expect_eq "malformed launchArgs refused ($shape)" "$rc" 3
+    expect_ok "malformed launchArgs settings unchanged" cmp -s "$AS" "$T/as.orig"
+done
+for shape in '{"launchArgs":""}' '{"env":{}}' '{"environment":[]}'; do
+    jq -n --argjson c "$shape" '{providerInstances:{antigravity_worker:{driver:"antigravity",config:$c}}}' > "$AS"
+    cp "$AS" "$T/as.orig"
+    agy_run >/dev/null; rc=$?
+    expect_eq "Antigravity override refused ($shape)" "$rc" 3
+    expect_ok "Antigravity override settings unchanged" cmp -s "$AS" "$T/as.orig"
+    jq -n --argjson c "$shape" '{providerInstances:{alias:({driver:"antigravity"} + $c)}}' > "$AS"
+    cp "$AS" "$T/as.orig"
+    agy_run >/dev/null; rc=$?
+    expect_eq "top-level Antigravity override refused on alias ($shape)" "$rc" 3
+    expect_ok "top-level override settings unchanged" cmp -s "$AS" "$T/as.orig"
+done
+printf '%s' '{"providerInstances":{"codex_worker":{"driver":"codex","environment":[{"name":"ARMAUTOMERGE","value":"1"}]}}}' > "$AS"
+cp "$AS" "$T/as.orig"
+agy_run >/dev/null; rc=$?
+expect_eq "worker merge authority refused" "$rc" 3
+expect_ok "worker merge authority settings unchanged" cmp -s "$AS" "$T/as.orig"
+printf '%s' '{"providerInstances":{"claudeAgent_chief":{"driver":"claudeAgent","environment":[{"name":"ARMAUTOMERGE","value":"1"}]}}}' > "$AS"
+agy_run >/dev/null; rc=$?
+expect_eq "Claude chief merge authority remains valid" "$rc" 0
+printf '%s' '{"providerInstances":{"claudeAgent_alpha":{"driver":"claudeAgent","config":{"launchArgs":"--dangerously-skip-permissions"}}}}' > "$AS"
+cp "$AS" "$T/as.orig"
+agy_run >/dev/null; rc=$?
+expect_eq "unsafe input is not silently overwritten by a generated instance" "$rc" 3
+expect_ok "unsafe input file is byte-identical" cmp -s "$AS" "$T/as.orig"
+
+CHIEF_ENV_SET="ARMAUTOMERGE=1,HIMMEL_CONSOLE=1"
+LEG_ENV_SET="HIMMEL_CONSOLE_LEG=1"
+env_set() { jq -r --arg id "$2" '[.providerInstances[$id].environment // [] | .[] | select(.name != "TMPDIR") | "\(.name)=\(.value)"] | sort | join(",")' "$1"; }
+no_tmp() { jq -S -c --arg id "$2" '.providerInstances[$id] | if has("environment") then .environment |= map(select(.name != "TMPDIR")) | if .environment == [] then del(.environment) else . end else . end' "$1"; }
+# shellcheck disable=SC2086  # the word split is the point
+agy_run_with() { local extra="$1"; shift; env T3_PI_PROFILES=alpha T3_PI_RESOLVER="$T/resolver2.sh" "$@" bash "$GEN" --apply $extra --settings-file "$AS" 2>&1; }
+ALL_AGY='{"providerInstances":{"antigravity":{"driver":"antigravity","displayName":"Antigravity","enabled":true},"antigravity_design":{"driver":"antigravity","displayName":"Antigravity (design)","enabled":true},"antigravity_worker":{"driver":"antigravity","displayName":"Antigravity (worker)","enabled":true},"claudeAgent_worker-impl":{"driver":"claudeAgent","enabled":true},"mine":{"driver":"codex","enabled":true}}}'
+
+fresh_as
+out="$(agy_run STUB_PROFILE=chief STUB_RC=0)"; rc=$?
+expect_eq "agy-chief-env-written: rc 0" "$rc" 0
+expect_eq "agy-chief-env-written: antigravity_chief is an antigravity driver instance" "$(jq -r '.providerInstances.antigravity_chief.driver' "$AS")" antigravity
+expect_eq "agy-chief-env-written: it carries exactly the chief pair" "$(env_set "$AS" antigravity_chief)" "$CHIEF_ENV_SET"
+expect_eq "agy-chief-env-written: HIMMEL_CONSOLE_LEG is not on it" "$(jq -r '[.providerInstances.antigravity_chief.environment[]? | select(.name == "HIMMEL_CONSOLE_LEG")] | length' "$AS")" 0
+
+fresh_as "$ALL_AGY"
+jq -S '.providerInstances | with_entries(.value |= del(.environment))' "$AS" > "$T/leg.before"
+out="$(agy_run STUB_PROFILE=chief STUB_RC=0)"; rc=$?
+expect_eq "agy-leg-written: rc 0" "$rc" 0
+for id in antigravity antigravity_design antigravity_worker; do
+    expect_eq "agy-leg-written: $id ends with exactly the LEG pair" "$(env_set "$AS" "$id")" "$LEG_ENV_SET"
+done
+expect_eq "agy-leg-written: a Claude worker instance gets no LEG pair" "$(jq -r '[.providerInstances["claudeAgent_worker-impl"].environment[]? | select(.name == "HIMMEL_CONSOLE_LEG")] | length' "$AS")" 0
+expect_eq "agy-leg-written: a codex instance gets no LEG pair" "$(jq -r '[.providerInstances.mine.environment[]? | select(.name == "HIMMEL_CONSOLE_LEG")] | length' "$AS")" 0
+jq -S '.providerInstances | del(.antigravity_chief, .claudeAgent_alpha, .claudeAgent) | with_entries(.value |= del(.environment))' "$AS" > "$T/leg.after"
+jq -S 'del(.antigravity_chief, .claudeAgent_alpha, .claudeAgent)' "$T/leg.before" > "$T/leg.before2"
+expect_ok "agy-leg-written: nothing else of those entries changed" cmp -s "$T/leg.before2" "$T/leg.after"
+
+fresh_as "$ALL_AGY"
+cp "$AS" "$T/only.before"
+out="$(agy_run_with "--only antigravity_chief" STUB_PROFILE=chief STUB_RC=0)"; rc=$?
+expect_eq "only-scope: rc 0" "$rc" 0
+expect_eq "only-scope: antigravity_chief carries the chief pair" "$(env_set "$AS" antigravity_chief)" "$CHIEF_ENV_SET"
+jq -S 'del(.providerInstances.antigravity_chief)' "$AS" > "$T/only.after"
+jq -S '.' "$T/only.before" > "$T/only.before.s"
+expect_ok "only-scope: every other entry and key is byte-identical, the bare antigravity included" cmp -s "$T/only.before.s" "$T/only.after"
+fresh_as "$ALL_AGY"
+out="$(agy_run_with "--only antigravity_chief --only antigravity_design" STUB_PROFILE=chief STUB_RC=0)"; rc=$?
+expect_eq "only-scope: two --only ids: rc 0" "$rc" 0
+expect_eq "only-scope: the second named id gets the LEG pair" "$(env_set "$AS" antigravity_design)" "$LEG_ENV_SET"
+expect_eq "only-scope: an unnamed entry is untouched" "$(env_set "$AS" antigravity_worker)" ""
+
+NORM='{"providerInstances":{"antigravity_chief":{"driver":"antigravity","enabled":true,"environment":[{"name":"ARMAUTOMERGE","sensitive":false,"value":"1"},{"name":"HIMMEL_CONSOLE","sensitive":false,"value":"1"}]},"antigravity_design":{"driver":"antigravity","enabled":true,"environment":[{"name":"HIMMEL_CONSOLE_LEG","sensitive":true,"value":"1"}]}}}'
+fresh_as "$NORM"
+cp "$AS" "$T/norm.before"
+out="$(agy_run STUB_PROFILE=chief STUB_RC=0)"; rc=$?
+expect_eq "normalised-accepted: T3's shape and order pass, rc 0" "$rc" 0
+expect_eq "normalised-accepted: the chief entry is not edited" "$(no_tmp "$AS" antigravity_chief)" "$(no_tmp "$T/norm.before" antigravity_chief)"
+expect_eq "normalised-accepted: the LEG entry with sensitive true is not edited" "$(no_tmp "$AS" antigravity_design)" "$(no_tmp "$T/norm.before" antigravity_design)"
+cp "$AS" "$T/norm.after1"
+out="$(agy_run STUB_PROFILE=chief STUB_RC=0)"; rc=$?
+expect_eq "normalised-accepted: a later run exits 0" "$rc" 0
+expect_ok "normalised-accepted: a later run leaves the file byte-identical" cmp -s "$AS" "$T/norm.after1"
+
+agy_refused() {
+    local name="$1" json="$2"
+    printf '%s' "$json" > "$AS"
+    cp "$AS" "$T/refused.orig"
+    agy_run STUB_PROFILE=chief STUB_RC=0 >/dev/null; local rc=$?
+    expect_eq "agy-env-refused: $name: rc 3" "$rc" 3
+    expect_ok "agy-env-refused: $name: file byte-identical" cmp -s "$AS" "$T/refused.orig"
+}
+CHIEF_PAIR='{"name":"HIMMEL_CONSOLE","value":"1"},{"name":"ARMAUTOMERGE","value":"1"}'
+LEG_PAIR='{"name":"HIMMEL_CONSOLE_LEG","value":"1"}'
+agy_refused "another environment on antigravity_worker" '{"providerInstances":{"antigravity_worker":{"driver":"antigravity","environment":[{"name":"FOO","value":"1"}]}}}'
+agy_refused "a third entry on antigravity_chief" '{"providerInstances":{"antigravity_chief":{"driver":"antigravity","environment":['"$CHIEF_PAIR"',{"name":"FOO","value":"1"}]}}}'
+agy_refused "HIMMEL_CONSOLE=0 on antigravity_chief" '{"providerInstances":{"antigravity_chief":{"driver":"antigravity","environment":[{"name":"HIMMEL_CONSOLE","value":"0"},{"name":"ARMAUTOMERGE","value":"1"}]}}}'
+agy_refused "the LEG pair replacing the chief pair on antigravity_chief" '{"providerInstances":{"antigravity_chief":{"driver":"antigravity","environment":['"$LEG_PAIR"']}}}'
+agy_refused "HIMMEL_CONSOLE_LEG=0 on antigravity_design" '{"providerInstances":{"antigravity_design":{"driver":"antigravity","environment":[{"name":"HIMMEL_CONSOLE_LEG","value":"0"}]}}}'
+agy_refused "HIMMEL_CONSOLE_LEG=1 on claudeAgent_worker-impl" '{"providerInstances":{"claudeAgent_worker-impl":{"driver":"claudeAgent","environment":['"$LEG_PAIR"']}}}'
+agy_refused "HIMMEL_CONSOLE_LEG=1 on a codex instance" '{"providerInstances":{"codex_worker":{"driver":"codex","environment":['"$LEG_PAIR"']}}}'
+agy_refused "an extra key other than sensitive" '{"providerInstances":{"antigravity_design":{"driver":"antigravity","environment":[{"name":"HIMMEL_CONSOLE_LEG","value":"1","extra":true}]}}}'
+agy_refused "a duplicate name" '{"providerInstances":{"antigravity_design":{"driver":"antigravity","environment":['"$LEG_PAIR"','"$LEG_PAIR"']}}}'
+agy_refused "config.environment on an Antigravity id" '{"providerInstances":{"antigravity_design":{"driver":"antigravity","config":{"environment":['"$LEG_PAIR"']}}}}'
+agy_refused "a TMPDIR off the instance's own dir" '{"providerInstances":{"antigravity_design":{"driver":"antigravity","environment":['"$LEG_PAIR"',{"name":"TMPDIR","value":"/tmp"}]}}}'
+agy_refused "a TMPDIR off the temp root with the right suffix" '{"providerInstances":{"antigravity_design":{"driver":"antigravity","environment":['"$LEG_PAIR"',{"name":"TMPDIR","value":"/tmp/session.t3-antigravity_design"}]}}}'
+fresh_as '{"providerInstances":{"antigravity_design":{"driver":"antigravity","enabled":true}}}'
+agy_run >/dev/null; rc1=$?
+agy_run >/dev/null; rc2=$?
+expect_eq "an antigravity entry with no environment applies twice" "$rc1|$rc2|$(env_set "$AS" antigravity_design)" "0|0|$LEG_ENV_SET"
+expect_eq "and carries its own TMPDIR" "$(env_of "$AS" antigravity_design TMPDIR)" "$TD/session.t3-antigravity_design"
+agy_refused "env on an Antigravity id" '{"providerInstances":{"antigravity_design":{"driver":"antigravity","env":{"HIMMEL_CONSOLE_LEG":"1"}}}}'
+agy_refused "launchArgs on an Antigravity id" '{"providerInstances":{"antigravity_design":{"driver":"antigravity","launchArgs":"--x"}}}'
+agy_refused "HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 on antigravity_chief" '{"providerInstances":{"antigravity_chief":{"driver":"antigravity","environment":['"$CHIEF_PAIR"',{"name":"HIMMEL_HOOK_INTEGRITY_BYPASS_OK","value":"1"}]}}}'
+agy_refused "ARMAUTOMERGE on claudeAgent_worker-impl" '{"providerInstances":{"claudeAgent_worker-impl":{"driver":"claudeAgent","environment":[{"name":"ARMAUTOMERGE","value":"1"}]}}}'
+agy_refused "a codex-driver antigravity_chief" '{"providerInstances":{"antigravity_chief":{"driver":"codex","environment":['"$CHIEF_PAIR"']}}}'
+
+fresh_as '{"providerInstances":{"antigravity_chief":{"driver":"antigravity","displayName":"mine","enabled":true}}}'
+cp "$AS" "$T/kept.before"
+out="$(agy_run STUB_PROFILE=chief STUB_RC=0)"; rc=$?
+expect_eq "agy-chief-existing-kept: rc 0" "$rc" 0
+expect_eq "agy-chief-existing-kept: the existing chief entry gains only its TMPDIR" "$(no_tmp "$AS" antigravity_chief)" "$(no_tmp "$T/kept.before" antigravity_chief)"
+expect_eq "agy-chief-existing-kept: one line names it" "$(grep -c 'provider-instances: antigravity_chief' <<<"$out" | tr -d ' ')" 1
+
+fresh_as "$ALL_AGY"
+agy_run STUB_PROFILE=chief STUB_RC=0 >/dev/null
+out="$(env T3_PI_PROFILES=alpha T3_PI_RESOLVER="$T/resolver2.sh" STUB_PROFILE=chief STUB_RC=0 bash "$GEN" --settings-file "$AS" 2>&1)"
+expect_ok "narrow-list control: antigravity_design is printed" grep -qx 'antigravity_design' <<<"$out"
+expect_fail "narrow-list: the printed narrow line never contains antigravity_chief" grep -qx 'antigravity_chief' <<<"$out"
+expect_fail "narrow-list: nor an antigravity_chief_ id" grep -q '^antigravity_chief_' <<<"$out"
+
+codex_run() { env T3_PI_PROFILES=alpha T3_PI_RESOLVER="$T/resolver2.sh" "$@" bash "$GEN" --apply --settings-file "$AS" 2>&1; }
+fresh_as
+out="$(codex_run CSTUB_LIST=design)"; rc=$?
+expect_eq "CX1 an OK codex profile: rc 0" "$rc" 0
+expect_eq "CX1 codex_design is added with the codex driver" "$(jq -c '.providerInstances.codex_design | {driver, enabled, displayName}' "$AS")" '{"driver":"codex","enabled":true,"displayName":"Codex (design)"}'
+expect_eq "CX1 its config is the profile's homePath and launchArgs" "$(jq -c '.providerInstances.codex_design.config' "$AS")" '{"homePath":"/h/.himmel/codex-profiles/design","launchArgs":"-c x=1"}'
+expect_eq "CX1 the built-in codex gets no entry" "$(jq -r '.providerInstances | has("codex")' "$AS")" false
+expect_ok "CX1 codex_design is on the narrow list" grep -qx codex_design <<<"$out"
+fresh_as
+out="$(codex_run CSTUB_LIST="design creative")"; rc=$?
+expect_eq "CX2 two profiles are both added" "$(jq -c '.providerInstances | [keys[] | select(startswith("codex_"))]' "$AS")" '["codex_creative","codex_design"]'
+fresh_as
+out="$(codex_run CSTUB_LIST=design CSTUB_RC=1)"; rc=$?
+expect_eq "CX3 a NOT OK check: rc 0" "$rc" 0
+expect_eq "CX3 a NOT OK check adds nothing" "$(jq -r '.providerInstances | has("codex_design")' "$AS")" false
+expect_ok "CX3 stderr says how to apply" grep -q "codex-profiles.sh --apply --profile design" <<<"$out"
+fresh_as '{"providerInstances":{"codex_design":{"driver":"codex","enabled":true,"config":{"homePath":"/mine"}}}}'
+out="$(codex_run CSTUB_LIST=design CSTUB_RC=1)"
+expect_ok "CX3 a stale existing instance is named" grep -q "codex_design: home is stale" <<<"$out"
+expect_eq "CX3 and kept" "$(jq -r '.providerInstances.codex_design.config.homePath' "$AS")" /mine
+out="$(codex_run CSTUB_LIST=design CSTUB_RC=0)"
+expect_eq "CX4 an existing codex_design is never edited, even when OK" "$(jq -r '.providerInstances.codex_design.config.homePath' "$AS")" /mine
+fresh_as
+codex_run CSTUB_LIST=design CSTUB_RC=2 CSTUB_ERR=boom >/dev/null; rc=$?
+expect_eq "CX5 a check that ends rc 2: rc 2" "$rc" 2
+expect_eq "CX5 and writes nothing" "$(jq -r '.providerInstances | has("codex_design")' "$AS")" false
+codex_run CSTUB_LIST=design CSTUB_OUT="garbage" CSTUB_RC=0 >/dev/null; rc=$?
+expect_eq "CX5 rc 0 without the OK line: rc 2" "$rc" 2
+codex_run CSTUB_LIST=design CSTUB_INST_RC=2 >/dev/null; rc=$?
+expect_eq "CX5 a failing --instance: rc 2" "$rc" 2
+expect_eq "CX5 and writes nothing" "$(jq -r '.providerInstances | has("codex_design")' "$AS")" false
+codex_run CSTUB_LIST_RC=2 >/dev/null; rc=$?
+expect_eq "CX5 a failing --list: rc 2" "$rc" 2
+codex_run CSTUB_LIST="bad/name" >/dev/null; rc=$?
+expect_eq "CX5 a bad profile name: rc 2" "$rc" 2
+fresh_as
+out="$(codex_run CSTUB_LIST="operator signer design")"
+expect_eq "CX6 a denied role gets no codex instance" "$(jq -c '.providerInstances | [keys[] | select(startswith("codex_"))]' "$AS")" '["codex_design"]'
+fresh_as
+set_cfg '{"t3":{"relay_instances":["codex_design","codex"]}}'
+out="$(codex_run CSTUB_LIST=design)"
+expect_eq "CX7 no relay copy of a codex profile instance" "$(jq -r '.providerInstances | has("codex_design_relay")' "$AS")" false
+expect_ok "CX7 the skip is named" grep -q "skip relay copy of 'codex_design'" <<<"$out"
+fresh_as
+jq -n '{providerInstances:{codex_design:{driver:"codex",enabled:true,config:{homePath:"/data/own-root/design"}}}}' > "$AS"
+out="$(codex_run CSTUB_LIST=design)"; rc=$?
+expect_eq "CX7 a listed profile with a custom root: rc 0" "$rc" 0
+expect_eq "CX7 a custom profile root gets no relay copy either" "$(jq -r '.providerInstances | has("codex_design_relay")' "$AS")" false
+expect_ok "CX7 the custom-root skip is named" grep -q "skip relay copy of 'codex_design'" <<<"$out"
+fresh_as
+set_cfg '{"t3":{"relay_instances":["codex_work"]}}'
+jq -n '{providerInstances:{codex_work:{driver:"codex",enabled:true,config:{homePath:"/data/own-root/work"}}}}' > "$AS"
+out="$(codex_run CSTUB_LIST=design)"; rc=$?
+expect_eq "CX7 a standalone codex_work with a custom home: rc 0" "$rc" 0
+expect_eq "CX7 an unlisted codex_work keeps its relay copy" "$(jq -r '.providerInstances | has("codex_work_relay")' "$AS")" true
+rm -f "$CFG"
+for args in '--dangerously-bypass-approvals-and-sandbox' '--dangerously-bypass-hook-trust' '-c sandbox_mode=danger-full-access' '-c sandbox_mode="danger-full-access"' "-c 'sandbox_mode=\"danger-full-access\"'"; do
+    jq -n --arg a "$args" '{providerInstances:{codex_design:{driver:"codex",enabled:true,config:{homePath:"/h",launchArgs:$a}}}}' > "$AS"
+    cp "$AS" "$T/cx.orig"
+    codex_run CSTUB_LIST=design CSTUB_RC=0 >/dev/null; rc=$?
+    expect_eq "CX8 a codex_design carrying [$args] is refused: rc 3" "$rc" 3
+    expect_ok "CX8 and nothing is written" cmp -s "$AS" "$T/cx.orig"
+done
+fresh_as
+out="$(codex_run CSTUB_LIST=design)"
+jq '.providerInstances.codex_design.config.launchArgs += " -c sandbox_mode=\"danger-full-access\""' "$AS" > "$T/cx.tamper" && cp "$T/cx.tamper" "$AS"
+cp "$AS" "$T/cx.orig"
+codex_run >/dev/null; rc=$?
+expect_eq "CX8 a launchArgs edited after the add is refused on the next run: rc 3" "$rc" 3
+expect_ok "CX8 and the file is untouched" cmp -s "$AS" "$T/cx.orig"
+
+CR="$T/cx-homes"; CL="$T/cx-calls"
+stale_homes() { rm -rf "$CR" "$CL"; mkdir -p "$CR/design" "$CR/creative"; fresh_as; }
+stale_run() { codex_run CODEX_HOME= CSTUB_LIST="design creative" CSTUB_STALE=1 CSTUB_ROOT="$CR" CSTUB_LOG="$CL" "$@"; }
+applies() { grep -c '^--apply' "$CL" 2>/dev/null | tr -d ' '; }
+stale_homes
+out="$(stale_run)"; rc=$?
+expect_eq "CXR1 stale installed homes on --apply: rc 0" "$rc" 0
+expect_eq "CXR1 each home is refreshed once, by profile" "$(grep '^--apply' "$CL" | sort | tr '\n' ' ')" "--apply --profile creative --apply --profile design "
+expect_eq "CXR1 and re-checked after the refresh" "$(grep -c '^--check --profile design' "$CL" | tr -d ' ')" 2
+expect_ok "CXR1 the refresh is named" grep -q "codex_design: home refreshed" <<<"$out"
+expect_fail "CXR1 no stale warning is left" grep -q "home is stale" <<<"$out"
+expect_eq "CXR1 the converged homes get their instances" "$(jq -c '.providerInstances | [keys[] | select(startswith("codex_"))]' "$AS")" '["codex_creative","codex_design"]'
+stale_homes; cp "$AS" "$T/cx.orig"
+out="$(env T3_PI_PROFILES=alpha T3_PI_RESOLVER="$T/resolver2.sh" CSTUB_LIST="design creative" CSTUB_STALE=1 CSTUB_ROOT="$CR" CSTUB_LOG="$CL" bash "$GEN" --dry-run --settings-file "$AS" 2>&1)"; rc=$?
+expect_eq "CXR2 --dry-run: rc 0" "$rc" 0
+expect_eq "CXR2 --dry-run never applies a home" "$(applies)" 0
+expect_fail "CXR2 and touches no home" test -e "$CR/design/fresh"
+expect_ok "CXR2 and settings are untouched" cmp -s "$AS" "$T/cx.orig"
+expect_ok "CXR2 it says how to apply" grep -q "codex-profiles.sh --apply --profile design" <<<"$out"
+stale_homes; rm -rf "$CR/creative"
+out="$(stale_run)"
+expect_eq "CXR3 a home that was never installed is not provisioned" "$(applies)" 1
+expect_ok "CXR3 and keeps the not-ready line" grep -q "codex_creative skipped, home not ready" <<<"$out"
+stale_homes
+out="$(stale_run CSTUB_STUCK=1)"; rc=$?
+expect_eq "CXR4 a home still NOT OK after the refresh: rc 0" "$rc" 0
+expect_ok "CXR4 it is named as still stale, with the reason" grep -q "codex_design: home is still stale after refresh.*skill a differs" <<<"$out"
+expect_eq "CXR4 and gets no instance" "$(jq -r '.providerInstances | has("codex_design")' "$AS")" false
+stale_homes
+out="$(stale_run CSTUB_APPLY_RC=2)"; rc=$?
+expect_eq "CXR5 a failing refresh: rc 0" "$rc" 0
+expect_ok "CXR5 its error is shown" grep -q "apply-broke" <<<"$out"
+expect_ok "CXR5 it is named as still stale" grep -q "codex_design: home is still stale after refresh" <<<"$out"
+for ch in "$HOME/.t3/userdata/providers/codex/codex_design/shadow" "$CR/design"; do
+    stale_homes
+    out="$(stale_run CODEX_HOME="$ch" T3CODE_HOME="$HOME/.t3")"
+    expect_eq "CXR6 CODEX_HOME=${ch#"$T/"}: no refresh from a Codex thread's own home" "$(applies)" 0
+    expect_ok "CXR6 it says how to apply" grep -q "codex_design: home is stale, run:" <<<"$out"
+done
+
+stale_homes
+out="$(codex_run CSTUB_LIST=design CSTUB_RC=1 CSTUB_OUT=junk CSTUB_ROOT="$CR" CSTUB_LOG="$CL")"; rc=$?
+expect_eq "CXR7 rc 1 without a NOT OK line: rc 2" "$rc" 2
+expect_eq "CXR7 and no home is refreshed" "$(applies)" 0
+stale_homes
+out="$(stale_run CSTUB_INST_RC=2)"; rc=$?
+expect_eq "CXR8 --instance failing on a stale home: rc 2" "$rc" 2
+expect_ok "CXR8 it names the lookup" grep -q "codex_design: --instance failed" <<<"$out"
+stale_homes; rm -f "$T/cx-link"; ln -s "$CR" "$T/cx-link"
+out="$(stale_run CSTUB_ROOT="$T/cx-link" CODEX_HOME="$(cd "$CR/design" && pwd -P)")"
+expect_eq "CXR9 a symlinked profile root still guards the thread's physical home" "$(applies)" 0
+
+only_run() { local id="$1"; shift; env T3_PI_PROFILES=alpha T3_PI_RESOLVER="$T/resolver.sh" "$@" bash "$GEN" --apply --only "$id" --settings-file "$AS" 2>&1; }
+pi_keys() { jq -c '.providerInstances | keys' "$AS"; }
+fresh_as
+out="$(only_run codex_design CSTUB_LIST="design creative" CSTUB_BAD=creative T3_PI_PROFILES=alpha,broken)"; rc=$?
+expect_eq "OS-R1 --only a codex id beside a broken codex and Claude profile: rc 0" "$rc" 0
+expect_eq "OS-R1 only codex_design is written" "$(pi_keys)" '["codex_design"]'
+fresh_as
+out="$(only_run claudeAgent_alpha CSTUB_LIST=creative CSTUB_BAD=creative)"; rc=$?
+expect_eq "OS-R2 --only a Claude id beside a broken codex profile: rc 0" "$rc" 0
+expect_eq "OS-R2 only claudeAgent_alpha is written" "$(pi_keys)" '["claudeAgent_alpha"]'
+fresh_as
+out="$(only_run codex_design CSTUB_LIST=design CSTUB_RC=1 CSTUB_ERR=why-not-ok)"; rc=$?
+expect_eq "OS-R3 a named NOT OK profile: rc 0" "$rc" 0
+expect_ok "OS-R3 its stderr diagnostic is shown" grep -q why-not-ok <<<"$out"
+fresh_as; cp "$AS" "$T/os.orig"
+out="$(only_run codex_creative CSTUB_LIST="design creative" CSTUB_BAD=creative)"; rc=$?
+expect_eq "OS-C1 the named profile itself errors: rc 2" "$rc" 2
+expect_ok "OS-C1 and nothing is written" cmp -s "$AS" "$T/os.orig"
+codex_run CSTUB_LIST="design creative" CSTUB_BAD=creative >/dev/null; rc=$?
+expect_eq "OS-C2 without --only one broken profile still refuses: rc 2" "$rc" 2
+expect_ok "OS-C2 and nothing is written" cmp -s "$AS" "$T/os.orig"
+fresh_as '{"providerInstances":{"evil":{"driver":"claudeAgent","config":{"env":{"GUARD_BYPASS_X":"1"}}}}}'; cp "$AS" "$T/os.orig"
+out="$(only_run codex_design CSTUB_LIST=design)"; rc=$?
+expect_eq "OS-C3 --only with a bypass flag on another entry: rc 3" "$rc" 3
+expect_ok "OS-C3 and nothing is written" cmp -s "$AS" "$T/os.orig"
+fresh_as '{"providerInstances":{"hand":{"driver":"claudeAgent","config":{"launchArgs":"--settings /old/alpha.json"}}}}'
+out="$(only_run hand CSTUB_LIST=creative CSTUB_BAD=creative)"; rc=$?
+expect_eq "OS-hand a hand-named instance resolves the profile it launches: rc 0" "$rc" 0
+expect_eq "OS-hand it gets the limits switch" "$(limits_of "$AS" hand)" false
+
+fresh_as '{"providerInstances":{"claudeAgent_alpha":{"driver":"claudeAgent","enabled":true}}}'
+out="$(only_run codex_design CSTUB_LIST=design)"
+expect_fail "OS-narrow an unchecked profile is not put on the narrow list" grep -qx claudeAgent_alpha <<<"$out"
+fresh_as
+out="$(agy_run_with "--only claudeAgent_alpha" STUB_RC=3)"; rc=$?
+expect_eq "OS-agy an unnamed Antigravity check error is not run: rc 0" "$rc" 0
+fresh_as
+out="$(agy_run_with "--only antigravity_design" STUB_RC=1 STUB_ERR=agy-why)"; rc=$?
+expect_eq "OS-agy a named NOT OK profile: rc 0" "$rc" 0
+expect_ok "OS-agy its stderr diagnostic is shown" grep -q agy-why <<<"$out"
+fresh_as
+agy_run_with "--only antigravity_design" STUB_RC=3 >/dev/null; rc=$?
+expect_eq "OS-agy the named profile itself errors: rc 2" "$rc" 2
+
+name_of() { jq -r --arg id "$2" '.providerInstances[$id].displayName // "none"' "$1"; }
+purpose_of() { (cd "$HERE/../.." && node scripts/lanes/plugin-profiles.mjs --purposes) | jq -r --arg p "$1" '.[$p]'; }
+real_names() { env T3_PI_PROFILES=design,worker-docs,operator T3_PI_EMPTY_OK=operator T3_PI_RESOLVER="$T/resolver2.sh" "$@" bash "$GEN" --apply --settings-file "$AS" 2>&1; }
+AP='{"design":"agy purpose"}'
+CP_MAP='{"design":"codex purpose"}'
+fresh_as
+real_names CSTUB_LIST=design CSTUB_PURPOSES="$CP_MAP" STUB_RC=0 ASTUB_PURPOSES="$AP" >/dev/null; rc=$?
+expect_eq "P7 fresh apply with purposes: rc 0" "$rc" 0
+expect_eq "P7 claude design label" "$(name_of "$AS" claudeAgent_design)" "Claude (design — UI/UX & visual frontend only — NOT Minerva software specs)"
+expect_eq "P7 claude worker-docs label" "$(name_of "$AS" claudeAgent_worker-docs)" "Claude (worker-docs — $(purpose_of worker-docs))"
+expect_eq "P7 a profile with no purpose keeps the bare label" "$(name_of "$AS" claudeAgent_operator)" "Claude (operator)"
+expect_eq "P7 antigravity label" "$(name_of "$AS" antigravity_design)" "Antigravity (design — agy purpose)"
+expect_eq "P7 codex label" "$(name_of "$AS" codex_design)" "Codex (design — codex purpose)"
+
+STALE='{"providerInstances":{"claudeAgent_design":{"driver":"claudeAgent","displayName":"Claude (design — older text)","enabled":true},"claudeAgent_worker-docs":{"driver":"claudeAgent","displayName":"Claude (worker-docs)","enabled":true},"antigravity_design":{"driver":"antigravity","displayName":"Antigravity (design)","enabled":true},"codex_design":{"driver":"codex","displayName":"Codex (design)","enabled":true,"config":{"homePath":"/mine"}}}}'
+fresh_as "$STALE"
+real_names CSTUB_LIST=design CSTUB_PURPOSES="$CP_MAP" STUB_RC=0 ASTUB_PURPOSES="$AP" >/dev/null; rc=$?
+expect_eq "P7 refresh of stale labels: rc 0" "$rc" 0
+expect_eq "P7 a stale purpose label is refreshed" "$(name_of "$AS" claudeAgent_design)" "Claude (design — UI/UX & visual frontend only — NOT Minerva software specs)"
+expect_eq "P7 a bare claude label is refreshed" "$(name_of "$AS" claudeAgent_worker-docs)" "Claude (worker-docs — $(purpose_of worker-docs))"
+expect_eq "P7 a bare antigravity label is refreshed" "$(name_of "$AS" antigravity_design)" "Antigravity (design — agy purpose)"
+expect_eq "P7 a bare codex label is refreshed" "$(name_of "$AS" codex_design)" "Codex (design — codex purpose)"
+expect_eq "P7 the refresh keeps the codex config" "$(jq -r '.providerInstances.codex_design.config.homePath' "$AS")" /mine
+cp "$AS" "$T/p7.after1"
+real_names CSTUB_LIST=design CSTUB_PURPOSES="$CP_MAP" STUB_RC=0 ASTUB_PURPOSES="$AP" >/dev/null
+expect_ok "P7 a second apply is byte-identical" cmp -s "$AS" "$T/p7.after1"
+real_names CSTUB_LIST=design STUB_RC=0 >/dev/null; rc=$?
+expect_eq "P7 an empty purpose map: rc 0" "$rc" 0
+expect_eq "P7 an empty codex map never downgrades a label" "$(name_of "$AS" codex_design)" "Codex (design — codex purpose)"
+expect_eq "P7 an empty antigravity map never downgrades a label" "$(name_of "$AS" antigravity_design)" "Antigravity (design — agy purpose)"
+
+KEPT='{"providerInstances":{"claudeAgent_design":{"driver":"claudeAgent","displayName":"My Custom Design","enabled":true},"antigravity_design":{"driver":"antigravity","displayName":"mine","enabled":true},"codex_design":{"driver":"codex","enabled":true}}}'
+fresh_as "$KEPT"
+real_names CSTUB_LIST=design CSTUB_PURPOSES="$CP_MAP" STUB_RC=0 ASTUB_PURPOSES="$AP" >/dev/null
+expect_eq "P7 a custom claude name is kept" "$(name_of "$AS" claudeAgent_design)" "My Custom Design"
+expect_eq "P7 a custom antigravity name is kept" "$(name_of "$AS" antigravity_design)" "mine"
+expect_eq "P7 an omitted codex name stays omitted" "$(name_of "$AS" codex_design)" "none"
+
+for bad in CSTUB_PURPOSES_RC=2 ASTUB_PURPOSES_RC=2 CSTUB_PURPOSES=nope 'ASTUB_PURPOSES=[1]'; do
+    fresh_as "$STALE"; cp "$AS" "$T/p7.orig"
+    out="$(real_names CSTUB_LIST=design STUB_RC=0 "$bad")"; rc=$?
+    expect_eq "P7 $bad: rc 2" "$rc" 2
+    expect_ok "P7 $bad: settings byte-identical" cmp -s "$AS" "$T/p7.orig"
+    expect_ok "P7 $bad: says nothing was written" grep -q -- '--purposes failed; nothing written' <<<"$out"
+done
+
 CHOKEPOINTS="$HERE/../chokepoints.json"
+AC="$T/ac"; mkdir -p "$AC/handover-on" "$AC/handover-off"
+touch "$AC/handover-off/.context-defaults-off"
+printf '%s' '{"profiles":{"operator":null,"alpha":{"contextMode":"standard"},"beta":{"contextMode":"standard"},"design":{"contextMode":"1m"}},"t3ClaudeAutocompact":{"window":400000,"profiles":["alpha"]}}' > "$AC/registry.json"
+AC_INST='{"providerInstances":{"claudeAgent":{"driver":"claudeAgent","enabled":true},"claudeAgent_design":{"driver":"claudeAgent","enabled":true},"claudeAgent_beta":{"driver":"claudeAgent","enabled":true},"claudeAgent_alpha_relay":{"driver":"claudeAgent","enabled":true},"mine":{"driver":"codex","enabled":true}}}'
+AC1="$T/ac1.json"; printf '%s' "$AC_INST" > "$AC1"
+expect_ok "ceiling: apply with the context defaults on" env HANDOVER_DIR="$AC/handover-on" PLUGIN_PROFILES_REGISTRY="$AC/registry.json" T3_PI_PROFILES=alpha,beta,design bash "$GEN" --apply --settings-file "$AC1"
+expect_eq "ceiling: a listed profile instance carries the 400K window" "$(env_of "$AC1" claudeAgent_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW)" 400000
+expect_eq "ceiling: its relay copy too" "$(env_of "$AC1" claudeAgent_alpha_relay CLAUDE_CODE_AUTO_COMPACT_WINDOW)" 400000
+AC5="$T/ac5.json"
+printf '%s' '{"providerInstances":{"claudeAgent_covers_alpha":{"driver":"claudeAgent","enabled":true,"config":{"launchArgs":"--settings /x/aaaa/alpha.json"}}}}' > "$AC5"
+expect_ok "ceiling: an instance covering the profile by its settings file: apply" env HANDOVER_DIR="$AC/handover-on" PLUGIN_PROFILES_REGISTRY="$AC/registry.json" T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$AC5"
+expect_eq "ceiling: an instance covering the profile by its settings file too" "$(env_of "$AC5" claudeAgent_covers_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW)" 400000
+expect_eq "ceiling: an unlisted profile instance gets none" "$(env_of "$AC1" claudeAgent_beta CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
+expect_eq "ceiling: design (1m) gets none" "$(env_of "$AC1" claudeAgent_design CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
+expect_eq "ceiling: the built-in instance gets none" "$(env_of "$AC1" claudeAgent CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
+expect_eq "ceiling: a non-Claude instance gets none" "$(env_of "$AC1" mine CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
+expect_ok "ceiling: a second apply" env HANDOVER_DIR="$AC/handover-on" PLUGIN_PROFILES_REGISTRY="$AC/registry.json" T3_PI_PROFILES=alpha,beta,design bash "$GEN" --apply --settings-file "$AC1"
+expect_eq "ceiling: re-applying adds no second entry" "$(jq -c '[.providerInstances.claudeAgent_alpha.environment[] | select(.name == "CLAUDE_CODE_AUTO_COMPACT_WINDOW")] | length' "$AC1")" 1
+AC2="$T/ac2.json"
+printf '%s' '{"providerInstances":{"claudeAgent_alpha":{"driver":"claudeAgent","enabled":true,"environment":[{"name":"CLAUDE_CODE_AUTO_COMPACT_WINDOW","value":"300000"}]}}}' > "$AC2"
+expect_ok "ceiling: an operator value: apply" env HANDOVER_DIR="$AC/handover-on" PLUGIN_PROFILES_REGISTRY="$AC/registry.json" T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$AC2"
+expect_eq "ceiling: an operator-set value is kept" "$(env_of "$AC2" claudeAgent_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW)" 300000
+AC3="$T/ac3.json"; printf '%s' "$AC_INST" > "$AC3"
+expect_ok "ceiling: apply with .context-defaults-off" env HANDOVER_DIR="$AC/handover-off" PLUGIN_PROFILES_REGISTRY="$AC/registry.json" T3_PI_PROFILES=alpha,beta,design bash "$GEN" --apply --settings-file "$AC3"
+expect_eq "ceiling: .context-defaults-off adds no ceiling" "$(env_of "$AC3" claudeAgent_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
+printf '%s' '{"providerInstances":{"claudeAgent_alpha":{"driver":"claudeAgent","enabled":true,"environment":[{"name":"CLAUDE_CODE_AUTO_COMPACT_WINDOW","value":"400000"},{"name":"KEEP","value":"1"}]},"claudeAgent_covers_alpha":{"driver":"claudeAgent","enabled":true,"config":{"launchArgs":"--settings /x/aaaa/alpha.json"},"environment":[{"name":"CLAUDE_CODE_AUTO_COMPACT_WINDOW","value":"300000"}]}}}' > "$AC3"
+expect_ok "ceiling: apply over a stale ceiling with .context-defaults-off" env HANDOVER_DIR="$AC/handover-off" PLUGIN_PROFILES_REGISTRY="$AC/registry.json" T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$AC3"
+expect_eq "ceiling: .context-defaults-off drops the ceiling this registry wrote" "$(env_of "$AC3" claudeAgent_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
+expect_eq "ceiling: and keeps the other entries" "$(env_of "$AC3" claudeAgent_alpha KEEP)" 1
+expect_eq "ceiling: and an operator value that is not the ceiling" "$(env_of "$AC3" claudeAgent_covers_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW)" 300000
+printf '%s' '{"profiles":{"operator":null,"alpha":{}}}' > "$AC/registry-none.json"
+AC4="$T/ac4.json"; printf '%s' "$AC_INST" > "$AC4"
+printf '%s' "$AC_INST" > "$T/ac4.orig"
+expect_rc "ceiling: a registry with no ceiling block refuses, nothing written" 2 env HANDOVER_DIR="$AC/handover-on" PLUGIN_PROFILES_REGISTRY="$AC/registry-none.json" T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$AC4"
+expect_ok "ceiling: and the file is untouched" cmp -s "$AC4" "$T/ac4.orig"
+printf '%s' '{"profiles":{"operator":null,"alpha":{"contextMode":"standard"},"maintainer-hooks":{"contextMode":"standard"}},"t3ClaudeAutocompact":{"window":400000,"profiles":["alpha","maintainer-hooks"]}}' > "$AC/registry-mh.json"
+AC6="$T/ac6.json"
+printf '%s' '{"providerInstances":{"claudeAgent_maintainer-hooks":{"driver":"claudeAgent","enabled":true,"config":{"launchArgs":"--settings /old/h/maintainer-hooks.json"},"environment":[{"name":"KEEP","value":"1"}]}}}' > "$AC6"
+cp "$AC6" "$T/ac6.orig"
+expect_ok "ceiling: a plain apply with the defaults on" env HANDOVER_DIR="$AC/handover-on" PLUGIN_PROFILES_REGISTRY="$AC/registry-mh.json" T3_PI_RESOLVER="$T/resolver2.sh" T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$AC6"
+expect_eq "ceiling: a plain apply adds no window to the maintainer entry" "$(env_of "$AC6" claudeAgent_maintainer-hooks CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
+expect_eq "ceiling: and leaves its environment alone" "$(env_of "$AC6" claudeAgent_maintainer-hooks KEEP)" 1
+jq '.providerInstances["claudeAgent_maintainer-hooks"].environment += [{"name":"CLAUDE_CODE_AUTO_COMPACT_WINDOW","value":"400000"}]' "$T/ac6.orig" > "$AC6"
+expect_ok "ceiling: a plain apply with .context-defaults-off over a maintainer entry carrying the window" env HANDOVER_DIR="$AC/handover-off" PLUGIN_PROFILES_REGISTRY="$AC/registry-mh.json" T3_PI_RESOLVER="$T/resolver2.sh" T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$AC6"
+expect_eq "ceiling: .context-defaults-off drops the window the maintainer apply wrote" "$(env_of "$AC6" claudeAgent_maintainer-hooks CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
+expect_eq "ceiling: and keeps the maintainer entry's other environment" "$(env_of "$AC6" claudeAgent_maintainer-hooks KEEP)" 1
+
 CSG_LIB="$HERE/../lib/chokepoint-seam-guard.sh"
 # shellcheck source=scripts/lib/chokepoint-seam-guard.sh
 . "$CSG_LIB" || { bad "cannot load $CSG_LIB"; exit 1; }
-SEAM_EXCLUDE="T3_PI_BUILTIN_RELAY T3CODE_HOME"
+SEAM_EXCLUDE="T3_PI_BUILTIN_RELAY T3_PI_MAX_BACKUPS T3CODE_HOME"
 PI_KEY="scripts/t3/provider-instances.sh"
-PI_SEAMS="HIMMEL_PROFILE_REPO HIMMEL_PROFILE_SETTINGS_DIR PLUGIN_PROFILES_ADAPTERS PLUGIN_PROFILES_REGISTRY T3_PI_AGY_PROFILES T3_PI_EMPTY_OK T3_PI_PROFILES T3_PI_RESOLVER"
+PI_SEAMS="HIMMEL_PROFILE_REPO HIMMEL_PROFILE_SETTINGS_DIR PLUGIN_PROFILES_ADAPTERS PLUGIN_PROFILES_REGISTRY T3_PI_AGY_PROFILES T3_PI_CODEX_PROFILES T3_PI_EMPTY_OK T3_PI_PROFILES T3_PI_RESOLVER"
 PI_SCAN_SH=("$GEN" "$HERE/../lanes/profile-settings.sh")
 PI_SCAN_MJS="$HERE/../lanes/plugin-profiles.mjs"
 got="$(jq -r --arg k "$PI_KEY" '.[$k].seam_env_vars | sort | join(" ")' "$CHOKEPOINTS" 2>/dev/null)"
@@ -508,6 +1231,24 @@ for n in $PI_SEAMS; do
     out="$(export "$n=x"; env -0 > "$T/csg-base"; _csg_verdict "$T/csg-base" "$T" "$T" "$PI_SEAMS")"; rc=$?
     expect_eq "S-GATE pi: $n equal to the launch value is allowed" "$rc|$out" "0|"
 done
+
+SR="$T/scratch12911"
+mkdir -p "$SR/bin" "$SR/root"
+REAL_MKTEMP="$(command -v mktemp)"
+printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s/mktemp.log"\nexec "%s" "$@"\n' "$SR" "$REAL_MKTEMP" > "$SR/bin/mktemp"
+chmod +x "$SR/bin/mktemp"
+printf '{"providerInstances":{}}\n' > "$SR/settings.json"
+mkdir -p "$SR/ram"
+sr_out="$(env PATH="$SR/bin:$PATH" TMPDIR="$SR/ram" HIMMEL_TMP_ROOT="$SR/root" T3_PI_PROFILES=alpha bash "$GEN" --dry-run --settings-file "$SR/settings.json" 2>&1)"; sr_rc=$?
+expect_eq "12911: dry run on a synthetic scratch root exits 0" "$sr_rc" 0
+sr_paths="$(grep -E '^provider-instances: dry run (scratch folder|would make) ' <<<"$sr_out" | sed -E 's/^provider-instances: dry run (scratch folder|would make) //; s/ \(removed on exit\)$//')"
+expect_ok "12911: the dry run lists a scratch folder and a session folder" test "$(wc -l <<<"$sr_paths")" -ge 2
+sr_bad="$(grep -vE "^$SR/root/" <<<"$sr_paths")"
+expect_eq "12911: every listed folder sits under the synthetic scratch root" "$sr_bad" ""
+expect_fail "12911: no listed folder is under the system temp dir" grep -q "^$SR/ram/" <<<"$sr_paths"
+expect_fail "12911: no mktemp call names the system temp dir" grep -q "$SR/ram" "$SR/mktemp.log"
+expect_eq "12911: the scratch folder is removed when the run ends" "$(ls -A "$SR/root")" ""
+expect_eq "12911: nothing is made in the system temp dir" "$(ls -A "$SR/ram")" ""
 
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" = 0 ]

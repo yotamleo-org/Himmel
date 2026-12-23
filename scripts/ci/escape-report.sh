@@ -10,11 +10,9 @@
 # Usage: escape-report.sh --since YYYY-MM-DD [--out PATH] [--repo OWNER/NAME]
 #   --out   report path (default: <handover root>/reports/ci-escape-weekly-<today>.md)
 #   --repo  gh -R target (default: the checkout's own repo)
-# Env:
-#   ESCAPE_JIRA_CMD      the jira CLI command (default: node <primary checkout>/scripts/jira/dist/index.js)
-#   ESCAPE_REPORT_DATE   today's date (tests)
-# Exit: 0 ok, 2 usage, 3 a source was unreadable (the report is still written, the
-#       section names what is missing under UNAVAILABLE).
+# Env: ESCAPE_JIRA_CMD (jira CLI command), ESCAPE_REPORT_DATE (tests), JIRA_PROJECT_KEY (default HIMMEL)
+# Exit: 0 ok, 1 report not written (setup or write failed), 2 usage, 3 a source was unreadable
+#       (the report is still written, the section names what is missing under UNAVAILABLE).
 #
 # Sections: 1 escapes (Jira Bugs by found-by:* and escape:* label, UNLABELLED
 # count), 2 would CI have caught it (fix PR changed a test, PR body records a RED
@@ -25,8 +23,13 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 RUN_LIMIT=60
+LIST_LIMIT=1000
 
-usage() { echo "usage: escape-report.sh --since YYYY-MM-DD [--out PATH] [--repo OWNER/NAME]" >&2; exit 2; }
+usage() {
+  echo "usage: escape-report.sh --since YYYY-MM-DD [--out PATH] [--repo OWNER/NAME]" >&2
+  echo "exit: 0 ok, 1 report could not be set up or written, 2 usage or missing prerequisite, 3 a source was unreadable" >&2
+  exit 2
+}
 
 SINCE=""; OUT=""; REPO=""
 while [ $# -gt 0 ]; do
@@ -60,6 +63,10 @@ else
   JIRA=(node "${primary%/.git}/scripts/jira/dist/index.js")
 fi
 export JIRA_PROJECT_KEY="${JIRA_PROJECT_KEY:-HIMMEL}"
+case "$JIRA_PROJECT_KEY" in
+  [A-Za-z]*) case "$JIRA_PROJECT_KEY" in *[!A-Za-z0-9_]*) echo "escape-report: JIRA_PROJECT_KEY is not a project key" >&2; exit 2 ;; esac ;;
+  *) echo "escape-report: JIRA_PROJECT_KEY is not a project key" >&2; exit 2 ;;
+esac
 
 GH=(gh)
 [ -z "$REPO" ] || GH=(gh -R "$REPO")
@@ -79,11 +86,10 @@ one() { awk -v v="$1" 'BEGIN { printf "%.1f", v }'; }
 FOUND_BY='operator|worker|leg|chief|console|tick|ci-pr|ci-main|review|user'
 CLASSES='contract|merge-skew|platform|guard|flake'
 
-# --- 1. Escapes ---------------------------------------------------------------
 sec1="$WORK/sec1"; sec2="$WORK/sec2"
 : > "$WORK/fb"; : > "$WORK/cls"; : > "$WORK/unlabelled"; : > "$WORK/done"; : > "$WORK/gaps"
 bugs_ok=0
-if "${JIRA[@]}" list --jql "project = HIMMEL AND issuetype = Bug AND created >= \"$SINCE\"" --labels --limit 200 > "$WORK/bugs.tsv" 2> "$WORK/jira.err"; then
+if "${JIRA[@]}" list --jql "project = \"$JIRA_PROJECT_KEY\" AND issuetype = Bug AND created >= \"$SINCE\"" --labels --limit "$LIST_LIMIT" > "$WORK/bugs.tsv" 2> "$WORK/jira.err"; then
   bugs_ok=1
   while IFS=$'\t' read -r key _type status title labels; do
     [ -n "$key" ] || continue
@@ -106,7 +112,7 @@ fi
   echo
   if [ "$bugs_ok" = 1 ]; then
     echo "Bugs created since $SINCE: $(wc -l < "$WORK/bugs.tsv" | tr -d ' ')"
-    [ "$(wc -l < "$WORK/bugs.tsv")" -lt 200 ] || unavailable "the full Bug list" "Jira returned its 200-row cap, so these totals are a sample; narrow --since"
+    [ "$(wc -l < "$WORK/bugs.tsv")" -lt "$LIST_LIMIT" ] || unavailable "the full Bug list" "Jira returned its $LIST_LIMIT-row cap, so these totals are a sample; narrow --since"
     echo
     echo "By found-by:"
     if [ -s "$WORK/fb" ]; then sort "$WORK/fb" | uniq -c | awk '{ printf "- %s: %s\n", $2, $1 }'; else echo "- (none labelled)"; fi
@@ -120,15 +126,15 @@ fi
     unavailable "section 1" "jira list failed: $(head -c 300 "$WORK/jira.err")"
   fi
   echo
-  if "${GH[@]}" issue list --label main-red --state all --limit 200 --json number,createdAt > "$WORK/mainred.json" 2>/dev/null \
+  if "${GH[@]}" issue list --label main-red --state all --limit "$LIST_LIMIT" --json number,createdAt > "$WORK/mainred.json" 2>/dev/null \
      && jq -e 'type == "array"' "$WORK/mainred.json" >/dev/null 2>&1; then
     echo "main-red issues opened since $SINCE: $(jq --arg s "$SINCE" '[.[]|select(.createdAt[0:10] >= $s)]|length' "$WORK/mainred.json")"
+    [ "$(jq length "$WORK/mainred.json")" -lt "$LIST_LIMIT" ] || unavailable "the full main-red list" "gh returned its $LIST_LIMIT-row cap, so this count is a sample"
   else
     unavailable "main-red issue count" "gh issue list failed"
   fi
 } > "$sec1"
 
-# --- 2. Would CI have caught it ----------------------------------------------
 {
   echo "## 2. Would CI have caught it"
   echo
@@ -138,18 +144,20 @@ fi
     echo "(no Done escapes in the window)"
   else
     while IFS=$'\t' read -r key cl; do
-      if ! "${GH[@]}" pr list --state merged --search "$key in:title" --json number,title,body,files,mergedAt --limit 5 > "$WORK/pr.json" 2>/dev/null </dev/null \
+      if ! "${GH[@]}" pr list --state merged --search "$key in:title" --json number,title,body,files,mergedAt --limit 20 >"$WORK/pr.json" 2>/dev/null </dev/null \
          || ! jq -e 'type == "array"' "$WORK/pr.json" >/dev/null 2>&1; then
         unavailable "fix PR of $key" "gh pr list failed"
         continue
       fi
+      jq -c --arg k "[$key]" '[.[] | select((.title // "") | contains($k))]' "$WORK/pr.json" > "$WORK/pr-keyed.json" \
+        && mv "$WORK/pr-keyed.json" "$WORK/pr.json"
       if [ "$(jq length "$WORK/pr.json")" = 0 ]; then
         echo "- $key: no fix PR found, GAP: no fix PR found"
         printf '%s\t%s\n' "$cl" "$key" >> "$WORK/gaps"
         continue
       fi
       num="$(jq -r 'if length == 1 then "PR #\(.[0].number)" else "PRs " + ([.[] | "#\(.number)"] | join(" ")) end' "$WORK/pr.json")"
-      test_in="$(jq -r '[.[].files[].path | select(test("(^|/)test[-_][^/]*$|(^|/)tests?/|\\.test\\.[^/]*$"))] | if length > 0 then "yes" else "no" end' "$WORK/pr.json")"
+      test_in="$(jq -r '[.[].files[].path | select(test("(^|/)test[-_][^/]*$|(^|/)tests?/|\\.(test|spec)\\.[^/]*$|_test\\.(py|mjs|ts|js)$"))] | if length > 0 then "yes" else "no" end' "$WORK/pr.json")"
       red="$(jq -r '[.[].body // "" | select(test("(^|[^A-Za-z])RED([^A-Za-z]|$)"))] | if length > 0 then "yes" else "no" end' "$WORK/pr.json")"
       line="- $key: $num, test in fix: $test_in, RED recorded: $red"
       if [ "$test_in" = no ]; then
@@ -161,7 +169,6 @@ fi
   fi
 } > "$sec2"
 
-# --- 3 + 4. CI runs ------------------------------------------------------------
 sec3="$WORK/sec3"; sec4="$WORK/sec4"
 runs_ok=0; nojobs=0
 if "${GH[@]}" run list --workflow ci.yml --limit "$RUN_LIMIT" --created ">=$SINCE" \
@@ -177,23 +184,26 @@ if "${GH[@]}" run list --workflow ci.yml --limit "$RUN_LIMIT" --created ">=$SINC
         ($run + {
           runner_s: ([.jobs[] | select(.conclusion != "skipped" and .startedAt != null and .completedAt != null)
                       | ((.completedAt | sec) - (.startedAt | sec)) | select(. > 0)] | add // 0),
-          first_start: ([.jobs[].startedAt | select(. != null)] | min),
-          families: ([.jobs[] | select(.conclusion == "failure") | .name | sub(" \\(.*$"; "")] | unique),
-          passed: ([.jobs[] | select(.conclusion == "success") | .name | sub(" \\(.*$"; "")] | unique)
+          first_start: ([.jobs[] | select(.conclusion != "skipped") | .startedAt | select(. != null)] | min),
+          failed_jobs: ([.jobs[] | select(.conclusion == "failure") | .name] | unique),
+          passed_jobs: ([.jobs[] | select(.conclusion == "success") | .name] | unique),
+          families: ([.jobs[] | select(.conclusion == "failure") | .name | sub(" \\(.*$"; "")] | unique)
         })' "$WORK/jobs.json" >> "$WORK/enriched.jsonl"; then
       :
     else
       nojobs=$((nojobs + 1))
-      jq -c --argjson run "$run" -n '$run + {runner_s: 0, first_start: null, families: [], passed: []}' >> "$WORK/enriched.jsonl"
+      jq -c --argjson run "$run" -n '$run + {runner_s: 0, first_start: null, failed_jobs: [], passed_jobs: [], families: []}' >> "$WORK/enriched.jsonl"
     fi
   done < <(jq -c --arg s "$SINCE" '[.[] | select(.createdAt[0:10] >= $s)] | .[0:60][]' "$WORK/runs.json")
 
-  stats_ok=0
-  if jq -s -r '
-    def sec: fromdateiso8601;
+  IFS= read -r -d '' CATCH_DEFS <<'EOF'
     def nextpush($f; $pr): [$pr[] | select(.headBranch == $f.headBranch and .createdAt > $f.createdAt and .headSha != $f.headSha)] | sort_by(.createdAt) | .[0];
-    def fixed($f; $n): $n != null and $n.status == "completed" and ($f.families | length) > 0
-      and ($f.families | all(. as $x | ($n.passed | index($x)) != null and ($n.families | index($x)) == null));
+    def fixed($f; $n): $n != null and $n.status == "completed" and ($f.failed_jobs | length) > 0
+      and ($f.failed_jobs | all(. as $x | ($n.passed_jobs | index($x)) != null and ($n.failed_jobs | index($x)) == null));
+EOF
+  stats_ok=0
+  if jq -s -r "$CATCH_DEFS"'
+    def sec: fromdateiso8601;
     def pct($p): sort as $a | if ($a | length) == 0 then "n/a"
       else $a[(((($p / 100) * ($a | length)) | ceil) - 1 | if . < 0 then 0 else . end)] end;
     . as $r
@@ -225,10 +235,7 @@ if "${GH[@]}" run list --workflow ci.yml --limit "$RUN_LIMIT" --created ">=$SINC
       echo "Failed without a fixing next push: $((n_failed - n_caught))"
       echo
       echo "By job family:"
-      jq -s -r '
-        def nextpush($f; $pr): [$pr[] | select(.headBranch == $f.headBranch and .createdAt > $f.createdAt and .headSha != $f.headSha)] | sort_by(.createdAt) | .[0];
-      def fixed($f; $n): $n != null and $n.status == "completed" and ($f.families | length) > 0
-        and ($f.families | all(. as $x | ($n.passed | index($x)) != null and ($n.families | index($x)) == null));
+      jq -s -r "$CATCH_DEFS"'
         . as $r | ($r | map(select(.event == "pull_request"))) as $pr
         | ($pr | map(select(.conclusion == "failure"))) as $failed
         | $failed | map(. as $f | select(fixed($f; nextpush($f; $pr))))
@@ -267,7 +274,6 @@ else
   { echo "## 4. CI cost"; echo; echo "UNAVAILABLE: see section 3"; } > "$sec4"
 fi
 
-# --- 5. One line of judgement --------------------------------------------------
 {
   echo "## 5. Judgement"
   echo

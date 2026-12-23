@@ -1,23 +1,5 @@
 #!/usr/bin/env bash
 # scripts/eval/test-lone-comm-count.sh - hermetic suite for lone-comm-count.py.
-# Synthetic session JSONL under a temp dir; no real HOME, no model call. Session s1 holds, in one window:
-#   a1 lone append-results bullet (LIVE)          -> batchable bullet (a repeat record of the same id counts once)
-#   a2 bullet + Read in one turn (two records)    -> not lone
-#   a3 lone SendMessage "READY ..."               -> batchable message
-#   a4 lone SendMessage "GO <pr> <sha>"           -> safety (GO)
-#   a5 lone SUCCESSION bullet                     -> safety (SUCCESSION)
-#   a6 lone Bash ls                               -> not a comm tool
-#   a7 lone himmel-bus send                       -> batchable bus
-#   a8 lone SendMessage quoting a RETASK token    -> safety (token-quoting)
-#   a9 a <synthetic> turn                         -> skipped
-#   a10 bullet chained with && pytest             -> not lone;  a12 bullet chained with ;pytest (no spaces) -> not lone
-#   a11 lone SendMessage "READY" quoting a token  -> safety (token-quoting)
-#   a13 lone bullet whose unquoted text has a # that follows READY and precedes a token -> safety (token-quoting)
-# 13 ids minus a9 = 12 turns: 3 batchable (1 bullet, 1 message, 1 bus), 5 safety. Session s2 (record 2020) is out of window.
-#  1. per-session TSV row and TOTAL line carry the known counts;  2. class rows keep safety apart;
-#  3. the time window and file arguments;  4. no input exits 2.
-#
-# check() evals its condition, so the single quotes are deliberate.
 # shellcheck disable=SC2016,SC2034
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -31,7 +13,6 @@ check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
 
 T="$(printf '\t')"
 NOW="$(date -u +%Y-%m-%dT%H:%M:%S.000Z)"
-# asst <id> <ts> <content-blocks>: one assistant record
 asst() { printf '{"type":"assistant","timestamp":"%s","message":{"id":"%s","model":"claude-sonnet-5-5","content":[%s]}}\n' "$2" "$1" "$3"; }
 bash_tu() { printf '{"type":"tool_use","id":"tu-%s","name":"Bash","input":{"command":"%s"}}' "$1" "$2"; }
 send_tu() { printf '{"type":"tool_use","id":"tu-%s","name":"SendMessage","input":{"to":"chief","message":"%s"}}' "$1" "$2"; }

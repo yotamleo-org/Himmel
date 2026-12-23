@@ -51,8 +51,6 @@ async function main(argv) {
   return ok ? 0 : 1;
 }
 
-// Real paths on both sides: the plugin dir may be reached through a symlink, and
-// node reports the main module's real path in import.meta.url.
 function invokedAsScript() {
   try {
     return Boolean(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));

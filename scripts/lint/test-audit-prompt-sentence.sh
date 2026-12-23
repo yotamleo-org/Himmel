@@ -15,6 +15,7 @@ ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 SENTENCE='Be thorough in your analysis and bold in your recommendations'
 PROMPTS=(
   .claude/agents/ticket-auditor.md
+  .claude/agents/auditor.md
   .claude/commands/claude-md-audit.md
   .claude/commands/prose-audit.md
   .claude/skills/test-audit/SKILL.md
@@ -25,7 +26,7 @@ FAIL=0
 pass() { PASS=$((PASS + 1)); printf 'PASS: %s\n' "$1"; }
 fail() { FAIL=$((FAIL + 1)); printf 'FAIL: %s\n' "$1"; }
 
-ends_with_sentence() { # file
+ends_with_sentence() {
   [ "$(awk 'NF { last = $0 } END { print last }' "$1")" = "$SENTENCE" ]
 }
 

@@ -14,22 +14,20 @@ assert_lacks() { case "$3" in *"$2"*) fail "$1" "did not want '$2' in '$3'" ;; *
 
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/cadence-alert.XXXXXX")" || exit 1
 trap 'rm -rf "$TMP"' EXIT
+export HOME="$TMP/home"; mkdir -p "$HOME"
 cat >"$TMP/sender.sh" <<EOF
 #!/usr/bin/env bash
 printf '%s\n' "\$1" >"$TMP/sent.msg"
 EOF
 chmod +x "$TMP/sender.sh"
-# The state file a stubbed incomplete embed leaves (qmd-reindex.sh write_reindex_state).
 printf 'ts=2026-10-31T01:05:00Z\nrc=5\nremaining=370\nlast_error=embed: request failed status=503 provider=DeepInfra\nsummary=370 unique hashes still need vectors; last provider error: embed: request failed status=503 provider=DeepInfra\n' >"$TMP/reindex-state"
 
-# fail <worker> <reason> [<cause>]: the message the sender was handed
 alert() {
     local arc=0
     rm -f "$TMP/sent.msg"; rm -rf "$TMP/sent"
     CADENCE_ALERT_FILE="$TMP/alerts.log" CADENCE_ALERT_DEDUPE_DIR="$TMP/sent" CADENCE_ALERT_SEND_CMD="${SENDER:-$TMP/sender.sh}" \
         CADENCE_ALERT_SEND_FAILED_MARK="$TMP/send-failed" CADENCE_ALERT_QMD_STATE="$TMP/${STATE_FILE:-reindex-state}" \
         CADENCE_ALERT_EXIT_ON_SEND_FAIL=1 bash "$SINK" fail "$@" >/dev/null 2>&1 || arc=$?
-    # A sink that did not deliver must fail the assertions below, not hide behind a written message.
     [ "$arc" -eq 0 ] || printf 'ALERT-EXIT-%s ' "$arc"
     cat "$TMP/sent.msg" 2>/dev/null || true
 }
@@ -67,7 +65,6 @@ assert_has "A8 a sender that writes the message then fails is reported as a fail
 msg=$(STATE_FILE=absent alert qmd-reindex rc-5 /tmp/q.log)
 assert_has "A5 no state file keeps the default cause" "Cause: unknown, see log" "$msg"
 
-# A sender exiting 77 was refused by the test guard: neither delivered nor failed.
 printf '#!/usr/bin/env bash\nexit 77\n' >"$TMP/refused-sender.sh"
 chmod +x "$TMP/refused-sender.sh"
 sent_files() { find "$TMP/sent" -type f 2>/dev/null | wc -l | tr -d ' '; }
@@ -105,7 +102,7 @@ exec bun "$ROUTE_TS" reply "$1" "$2"
 EOF
     chmod +x "$TMP/route-sender.sh"
     printf '{"allowFrom":["4242"]}\n' >"$TMP/access.json"
-    chain() { # <case> <worker>: one cadence failure through the default sender into <case>/bridge
+    chain() {
         mkdir -p "$TMP/$1/home" "$TMP/$1/mirror"
         env -u TELEGRAM_MONITOR_CHAT_ID -u TELEGRAM_MONITOR_BOT_TOKEN -u CADENCE_ALERT_SEND_CMD -u HIMMEL_ALERT_KIND \
             ROUTE_TS="$ROOT/scripts/telegram/chief-route.ts" BRIDGE_ROOT="$TMP/$1/bridge" HOME="$TMP/$1/home" HIMMEL_TEST_FIXTURE=1 \
@@ -169,6 +166,30 @@ EOF
 else
     echo "SKIP R1-R3: the recovery rows need jq"
 fi
+
+skipcall() {
+    CADENCE_ALERT_FILE="$TMP/skip-alerts.log" CADENCE_ALERT_DEDUPE_DIR="$TMP/skip-sent" CADENCE_ALERT_STREAK_DIR="$TMP/skip-streak" \
+        CADENCE_ALERT_SEND_CMD="$TMP/skip-sender.sh" CADENCE_ALERT_SEND_FAILED_MARK="$TMP/skip-send-failed" bash "$SINK" "$@" >/dev/null 2>&1
+}
+skiprows() { local n; n="$(grep -c "^[^ ]* $1 " "$TMP/skip-alerts.log" 2>/dev/null)"; echo "${n:-0}"; }
+skipsends() { local n; n="$(grep -c . "$TMP/skip-sent.log" 2>/dev/null)"; echo "${n:-0}"; }
+printf '%s\n' '#!/usr/bin/env bash' "printf '%s\\n' \"\$1\" >>\"$TMP/skip-sent.log\"" >"$TMP/skip-sender.sh"; chmod +x "$TMP/skip-sender.sh"
+skipcall skip w-a BANK-STALE "$TMP/w.log"
+assert_has "S1 a first skip writes one row with the verdict and the log" "1:0" "$(skiprows w-a):$(skipsends)"
+assert_has "S1b the row carries the verdict" " w-a skipped:BANK-STALE $TMP/w.log" "$(cat "$TMP/skip-alerts.log" 2>/dev/null)"
+skipcall skip w-a BANK-UNKNOWN "$TMP/w.log"
+assert_has "S2 a second skip in a row writes a row and reaches the chief once" "2:1" "$(skiprows w-a):$(skipsends)"
+assert_has "S2b the chief message names the cadence and the verdict" "[CRITICAL] w-a: skipped-in-a-row. Cause: BANK-UNKNOWN" "$(cat "$TMP/skip-sent.log" 2>/dev/null)"
+skipcall skip w-a BANK-STALE "$TMP/w.log"
+assert_has "S3 a third skip writes a row and does not send again" "3:1" "$(skiprows w-a):$(skipsends)"
+skipcall skip w-b "" "$TMP/b.log"
+assert_has "S4 another cadence has its own streak, and an empty verdict is named" "1:1" "$(skiprows w-b):$(skipsends)"
+assert_has "S4b the empty verdict is written as <none>" "w-b skipped:<none> $TMP/b.log" "$(cat "$TMP/skip-alerts.log" 2>/dev/null)"
+skipcall clear w-a; skipcall skip w-a BANK-STALE "$TMP/w.log"
+assert_has "S5 clear resets the streak: the next skip is a first skip, no send" "4:1" "$(skiprows w-a):$(skipsends)"
+
+leaked="$(find "$HOME/.himmel" -type f 2>/dev/null)"
+if [ -z "$leaked" ]; then pass "S6 no skip-streak state lands under the home directory"; else fail "S6 no skip-streak state lands under the home directory" "$leaked"; fi
 
 [ "$FAILED" -eq 0 ] || { echo "$FAILED FAILURE(S)"; exit 1; }
 echo "all passed"

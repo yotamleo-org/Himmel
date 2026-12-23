@@ -24,6 +24,7 @@ deny() {
     exit 2
 }
 
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "block-unexpanded-file-path.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 command -v jq >/dev/null 2>&1 || deny "jq is not on PATH, so the file path cannot be read."
 
 verdicts=$(jq -r --argjson max "$MAX_FILE_PATH_BYTES" '

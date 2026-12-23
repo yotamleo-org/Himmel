@@ -31,6 +31,7 @@ assert() {
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
+export LUNA_STATE_DIR="$tmp/luna-state"
 mkdir -p "$tmp/.obsidian"
 
 echo "Test 1: clip lands top-level in Clippings/ with chat-id provenance"

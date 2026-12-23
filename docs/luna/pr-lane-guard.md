@@ -9,9 +9,8 @@ for structural files, and a plugin lane (direct commits to main via the
 `vault-autosync.sh` sweeper cron'd by `scripts/luna/vault-sweep-cadence.sh`, or the
 legacy github-sync plugin; the two are mutually exclusive, and the sweeper needs no
 open Obsidian) for
-vault content. Nothing enforced the PR lane.
-A structural edit committed directly to luna `main` passed every luna hook
-(observed risk: luna PR #33 used a worktree voluntarily).
+vault content. Nothing enforced the PR lane:
+a structural edit committed directly to luna `main` passed every luna hook.
 
 Per the structural-over-instructional principle, himmel now exports a portable
 gate via `.pre-commit-hooks.yaml` that any repo can opt into. The gate is
@@ -33,8 +32,7 @@ notes, clips) to main keep flowing untouched.
 
 ## luna opt-in snippet
 
-Add to luna's `.pre-commit-config.yaml` (himmel is private, so pre-commit
-clones with the operator's normal git credentials):
+Add to luna's `.pre-commit-config.yaml`:
 
 ```yaml
   - repo: https://github.com/yotamleo-org/Himmel
@@ -56,7 +54,7 @@ clones with the operator's normal git credentials):
 
 A vault built from `templates/luna-second-brain/` already ships this hook as a local hook
 (`scripts/hooks/check-pr-lane-isolation.sh`), and `.single-writer` does not exempt it.
-Install the hooks with `bash scripts/hooks/install-nostash-hooks.sh`, never the stock pre-commit
+Install the hooks with the vault's `bash scripts/hooks/install-nostash-hooks.sh`, never the stock pre-commit
 installer: its pre-commit stage stashes unstaged work and rolls back other sessions' edits. Then verify:
 
 ```bash
@@ -93,5 +91,5 @@ git restore --staged docs/probe.md && rm docs/probe.md
   shebang for `language: script` hooks).
 - pre-commit caches the himmel clone keyed by `(repo, rev)`, so gate fixes in
   himmel reach luna only after bumping `rev`.
-- `main` is hardcoded as the protected branch (shared
-  `scripts/guardrails/lib.sh` predicate; both repos use `main`).
+- The protected branches are `main` and `master`, hardcoded in the shared
+  `scripts/guardrails/lib.sh` predicate (`is_on_main`).

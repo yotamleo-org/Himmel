@@ -25,9 +25,6 @@ grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 HOOK="$SCRIPT_DIR/trigger-cr-on-push.sh"
 
-# This SUITE requires jq: run_hook builds every payload with `jq -n --arg` so
-# the command string is properly JSON-escaped. The HOOK degrades gracefully
-# without jq (test 10 exercises exactly that path) but the harness does not.
 if ! command -v jq >/dev/null 2>&1; then
     echo "SKIP: jq not found — this suite needs jq to build JSON-escaped test payloads" >&2
     exit 0
@@ -48,23 +45,8 @@ trap cleanup EXIT
 pass() { echo "  PASS: $1"; PASS=$((PASS+1)); }
 fail() { echo "  FAIL: $1"; if [ $# -ge 2 ]; then printf '    %s\n' "$2"; fi; FAIL=$((FAIL+1)); }
 
-# See test-trigger-cr-on-pr-create.sh for why TMP_ROOT is deliberately NOT
-# cygpath-converted: a stubbed `gh` needs to win the PATH lookup over any real
-# `gh`, and Git Bash won't search a mixed `C:/…` PATH entry.
 TMP_ROOT=$(mktemp -d)
 
-# ─── stubbed gh (no network) ────────────────────────────────────────────────
-# Dispatches on the subcommand the hook issues:
-#   gh pr view --json ...                      -> $FAKE_GH_PR_VIEW_JSON, or
-#                                                  exit 1 if unset (no PR for
-#                                                  the branch — the common case)
-#   gh api repos/<o>/<r>/issues/<n>/comments   -> dump $FAKE_GH_COMMENTS_FILE
-#                                                  (the push hook does NOT call
-#                                                  this in normal operation —
-#                                                  see scan_existing=0 in the
-#                                                  hook — stubbed defensively)
-#   gh pr comment <n> --repo <o>/<r> --body X  -> append X to $FAKE_GH_COMMENT_LOG
-#                                                  (exit 1 if FAKE_GH_COMMENT_FAIL=1)
 GHSTUB_DIR="$TMP_ROOT/ghbin"
 mkdir -p "$GHSTUB_DIR"
 cat > "$GHSTUB_DIR/gh" <<'STUB'
@@ -108,14 +90,8 @@ export FAKE_GH_COMMENT_LOG="$COMMENT_LOG"
 export FAKE_GH_COMMENTS_FILE="$COMMENTS_FILE"
 export CR_TRIGGER_LEDGER_PATH="$LEDGER_PATH"
 
-# Foreign-repo guard: the hook now posts only on a repo whose
-# CodeRabbit gate is ours — the cwd's armed origin, or a repo named in
-# CR_TRIGGER_REPOS. Every fixture below is a PR on acme/widget, which is
-# nobody's origin, so allowlist it once here; the foreign-repo test overrides
-# this to an unrelated value to exercise the refusal.
 export CR_TRIGGER_REPOS="acme/widget"
 
-# Per-test reset.
 reset_state() {
     : > "$COMMENT_LOG"
     : > "$COMMENTS_FILE"
@@ -124,13 +100,11 @@ reset_state() {
     unset FAKE_GH_PR_VIEW_JSON 2>/dev/null || true
 }
 
-# pr_view_json <num> <sha> <state> <url> -- builds the `gh pr view --json` blob.
 pr_view_json() {
     jq -nc --argjson num "$1" --arg sha "$2" --arg state "$3" --arg url "$4" \
         '{number:$num, headRefOid:$sha, state:$state, url:$url}'
 }
 
-# Run the hook with a given command string, capturing its exit code in `rc`.
 run_hook() {
     local command_str="$1"
     local payload
@@ -142,7 +116,6 @@ run_hook() {
 
 posted_count() { wc -l < "$COMMENT_LOG" 2>/dev/null | tr -d ' ' || echo 0; }
 
-# Test 1: first trigger on a head -> posts, records the SHA ------------------
 echo "TEST: git push advancing an open PR's head -> POSTS and records the SHA"
 reset_state
 FAKE_GH_PR_VIEW_JSON=$(pr_view_json 301 "sha-aaa111" "OPEN" "https://github.com/acme/widget/pull/301")
@@ -158,7 +131,6 @@ else
     fail "expected rc=0, 1 post, SHA in ledger" "out: $out; ledger: $(cat "$LEDGER_PATH" 2>/dev/null)"
 fi
 
-# Test 2: second request on the SAME head -> no-op, no second comment --------
 echo "TEST: a second push event with the SAME head -> ledger no-op"
 reset_state
 FAKE_GH_PR_VIEW_JSON=$(pr_view_json 302 "sha-bbb222" "OPEN" "https://github.com/acme/widget/pull/302")
@@ -172,7 +144,6 @@ else
     fail "expected exactly 1 post for the same head across two pushes, got posted=$(posted_count)" "out: $out"
 fi
 
-# Test 3: a NEW head after a push -> posts again (the whole point) -----------
 echo "TEST: a push that advances the head to a NEW SHA -> POSTS AGAIN"
 reset_state
 FAKE_GH_PR_VIEW_JSON=$(pr_view_json 303 "sha-ccc333" "OPEN" "https://github.com/acme/widget/pull/303")
@@ -188,10 +159,6 @@ else
     fail "expected 2 posts (one per distinct head), got posted=$(posted_count)" "out: $out; ledger: $(cat "$LEDGER_PATH" 2>/dev/null)"
 fi
 
-# Test 3b: a stale @coderabbitai comment from the FIRST head does not block --
-# the SECOND head's legitimate trigger. This is the exact bug the ledger
-# fixes: the per-PR comment scan is repo-wide, not per-head, so it must not
-# gate the push path (see scan_existing=0 in the hook / coderabbit-trigger-ledger.sh).
 echo "TEST: a stale trigger comment from an OLDER head does not block a NEW head's trigger"
 reset_state
 printf '@coderabbitai review\n' > "$COMMENTS_FILE"
@@ -204,11 +171,6 @@ else
     fail "expected the new head to post despite a stale existing comment, got posted=$(posted_count)" "out: $out"
 fi
 
-# Test 3c: two DIFFERENT PRs sharing ONE head SHA -> BOTH trigger (F1 crux) --
-# Keying the ledger by SHA alone (the pre-CR-round-2 bug) let triggering PR
-# #315 silently suppress PR #316's trigger, even though they are different
-# PRs — reachable via stacked branches / the same commit pushed to two
-# branches / a reopened PR. This test FAILS against a SHA-only key.
 echo "TEST: two different PRs sharing the SAME head SHA -> BOTH post (F1)"
 reset_state
 FAKE_GH_PR_VIEW_JSON=$(pr_view_json 315 "sha-shared999" "OPEN" "https://github.com/acme/widget/pull/315")
@@ -226,11 +188,6 @@ else
     fail "expected 2 posts (one per PR) for the same shared head SHA, got posted=$(posted_count)" "out: $out; ledger: $(cat "$LEDGER_PATH" 2>/dev/null)"
 fi
 
-# Test 3d: CR_TRIGGER_SUPPRESS=1 -> no post, head NOT recorded --
-# Same seam as trigger-cr-on-pr-create.sh — both hooks route through
-# cr_trigger_post_review in scripts/lib/coderabbit-trigger-ledger.sh, so ONE knob
-# covers both. Not recorded in the ledger: the review is deferred, not
-# satisfied, so a later un-suppressed push for the same head must still post.
 echo "TEST: CR_TRIGGER_SUPPRESS=1 -> no post, head not recorded"
 reset_state
 FAKE_GH_PR_VIEW_JSON=$(pr_view_json 317 "cafef00d0002" "OPEN" "https://github.com/acme/widget/pull/317")
@@ -244,9 +201,6 @@ else
         "out: $out; ledger: $(cat "$LEDGER_PATH" 2>/dev/null)"
 fi
 
-# Test 3e: CR_TRIGGER_SUPPRESS unset (default) -> trigger still fires --------
-# Opt-out, never opt-in: the direction that catches a default
-# silently flipped to off.
 echo "TEST: CR_TRIGGER_SUPPRESS unset -> the trigger still fires (default ON)"
 reset_state
 unset CR_TRIGGER_SUPPRESS 2>/dev/null || true
@@ -259,11 +213,6 @@ else
     fail "expected rc=0 and 1 post with CR_TRIGGER_SUPPRESS unset, got rc=$rc posted=$(posted_count)" "out: $out"
 fi
 
-# Test 4: ledger unwritable -> fails open, does not strand the push ----------
-# Point the ledger at a path whose PARENT is a plain FILE, so the append
-# always fails deterministically (no chmod — unreliable on Git Bash/Windows).
-# cr_trigger_post_review must still post and only WARN that the record
-# couldn't be written, never suppress the review.
 echo "TEST: ledger directory unwritable -> still posts (fails open, never strands the push)"
 reset_state
 BLOCKED="$TMP_ROOT/blocked_file"
@@ -279,7 +228,6 @@ else
     fail "expected rc=0, 1 post, and a could-not-record warning despite an unwritable ledger, got rc=$rc posted=$(posted_count)" "out: $out"
 fi
 
-# Test 5: no PR for the current branch -> quiet no-op -------------------------
 echo "TEST: no open PR for the branch -> quiet no-op (the common pre-PR-create case)"
 reset_state
 run_hook "git push"
@@ -289,7 +237,6 @@ else
     fail "expected rc=0 and 0 posts when there is no PR, got rc=$rc posted=$(posted_count)" "out: $out"
 fi
 
-# Test 6: PR is CLOSED/MERGED -> no post --------------------------------------
 echo "TEST: PR is not OPEN -> no post"
 reset_state
 FAKE_GH_PR_VIEW_JSON=$(pr_view_json 306 "sha-ggg777" "MERGED" "https://github.com/acme/widget/pull/306")
@@ -301,7 +248,6 @@ else
     fail "expected rc=0 and 0 posts for a non-OPEN PR, got rc=$rc posted=$(posted_count)" "out: $out"
 fi
 
-# Test 7: unrelated command -> fast-path exit, no post ------------------------
 echo "TEST: unrelated command -> fast-path exit, no post"
 reset_state
 FAKE_GH_PR_VIEW_JSON=$(pr_view_json 307 "sha-hhh888" "OPEN" "https://github.com/acme/widget/pull/307")
@@ -313,7 +259,6 @@ else
     fail "expected rc=0 and 0 posts, got rc=$rc posted=$(posted_count)" "out: $out"
 fi
 
-# Test 8: anchoring — echo string literal -> no post --------------------------
 echo "TEST: echo \"git push …\" (string literal, not command position) -> no post"
 reset_state
 FAKE_GH_PR_VIEW_JSON=$(pr_view_json 308 "sha-iii999" "OPEN" "https://github.com/acme/widget/pull/308")
@@ -325,7 +270,6 @@ else
     fail "expected rc=0 and 0 posts, got rc=$rc posted=$(posted_count)" "out: $out"
 fi
 
-# Test 9: post-failure stays non-blocking -------------------------------------
 echo "TEST: comment post fails -> hook stays non-blocking (rc 0)"
 reset_state
 FAKE_GH_PR_VIEW_JSON=$(pr_view_json 309 "sha-jjj000" "OPEN" "https://github.com/acme/widget/pull/309")
@@ -339,7 +283,6 @@ else
 fi
 export FAKE_GH_COMMENT_FAIL=0
 
-# Test 10: jq absent -> no post, warns ----------------------------------------
 echo "TEST: jq absent -> no post, warns (malformed/degraded input -> exit 0 with a warning)"
 reset_state
 FAKE_GH_PR_VIEW_JSON=$(pr_view_json 310 "sha-kkk111" "OPEN" "https://github.com/acme/widget/pull/310")
@@ -362,7 +305,6 @@ else
     fail "expected rc=0, 0 posts, and a 'jq not in PATH' warning; got rc=$rc posted=$(posted_count)" "out: $out"
 fi
 
-# Test 11: malformed JSON payload (but matches the fast path) -> exit 0, no post
 echo "TEST: malformed JSON input -> exit 0, no post (fails open, never strands the push)"
 reset_state
 FAKE_GH_PR_VIEW_JSON=$(pr_view_json 311 "sha-lll222" "OPEN" "https://github.com/acme/widget/pull/311")
@@ -375,14 +317,6 @@ else
     fail "expected rc=0 and 0 posts for malformed JSON, got rc=$rc posted=$(posted_count)" "out: $out"
 fi
 
-# Test 12: `git`/`push` split across a `\`-continuation -> POSTS (F3) --------
-# `[[:space:]]+` between the two tokens can't cross the literal backslash
-# byte a line continuation leaves behind, so a real `git push` written as
-#   git \
-#     push origin main
-# (an ordinary shape for a long invocation) used to never fire. Single-
-# quoted literal spanning two lines, same style as the sibling suite's
-# multi-line `gh pr create` test.
 echo "TEST: git/push split across a backslash-continuation (multi-line) -> POSTS"
 reset_state
 FAKE_GH_PR_VIEW_JSON=$(pr_view_json 312 "sha-nnn444" "OPEN" "https://github.com/acme/widget/pull/312")
@@ -396,11 +330,6 @@ else
 fi
 
 
-# Test F: a push advancing a PR on a FOREIGN repo -> NO post, advisory -------
-# The same exposure as the `gh pr create` hook — a push to an
-# upstream/fork branch advances a PR that is not ours to summon CodeRabbit on.
-# The guard lives in cr_trigger_post_review (scripts/lib/coderabbit-trigger-ledger.sh),
-# the one seam both hooks post through; this asserts it holds from here.
 echo "TEST: push advancing a FOREIGN repo's PR -> no post, advisory on stderr"
 reset_state
 saved_allow="$CR_TRIGGER_REPOS"
@@ -500,7 +429,6 @@ else
     fi
 fi
 
-# Summary --------------------------------------------------------------------
 echo
 echo "===================================="
 echo "test summary: $PASS passed, $FAIL failed"

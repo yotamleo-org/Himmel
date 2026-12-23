@@ -1,3 +1,4 @@
+import { placeBacklog } from '../backlog.js';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,19 +9,22 @@ import { FILER_GATES, ownProject, readinessLabel, runReadiness } from '../readin
 import { writeJiraBreadcrumb } from '../breadcrumb.js';
 import { browseLine } from '../browse-line.js';
 import { markdownToAdf } from '../adf.js';
+import { applyCreateProofMeta, type ProofTarget } from '../proof-meta.js';
 import type { CreateIssueResponse } from '../types.js';
 import { uploadAll } from '../commands/attach-helper.js';
 import { readBodyFile } from '../commands/body-file.js';
 import { parseLabels } from '../commands/labels.js';
-import { bodyDiagnostics, homeVerdict, plainBlockVerdict, titleVerdict, type BodyInput } from '../plain-block.js';
+import { bodyDiagnostics, homeVerdict, plainBlockVerdict, reproVerdict, titleVerdict, type BodyInput } from '../plain-block.js';
 import { sectorField, sectorOptions } from '../commands/sector.js';
 import { createIssueLink } from '../commands/link.js';
 import { appendAdmission, assertAdmissionsWritable } from '../commands/admissions-ledger.js';
 import { checkIntakeGate } from '../commands/intake-gate.js';
 import { refuseTestJiraPost } from '../commands/release.js';
+import { fileArrival } from '../release/arrive.js';
+import { specGateForSize } from '../release/core.js';
+import { mechanismOf } from '../release/version-writes.js';
 import { isTestProject } from '../live-test-guard.js';
 import {
-  BACKLOG_LABEL,
   holdsRemainderAndResidual,
   agentDetailOf,
   agentDetailOfAdf,
@@ -89,10 +93,14 @@ export interface CreateOptions {
   fuClass?: string;
   fuWhy?: string;
   fuOverride?: string;
+  needsModelCall?: boolean;
+  proofTarget?: ProofTarget;
   class?: string;
   area?: string;
   project?: string;
   changeClass?: string;
+  /** Size range XS..XL; its top at L or above files the ticket spec-required, M prints MINERVA-SUGGEST. */
+  size?: string;
   pointer?: BridgePointer;
   attach: string[];
 }
@@ -135,6 +143,10 @@ function checkBody(type: string, input: BodyInput, labels: readonly string[], wa
   const verdict = plainBlockVerdict(type, found);
   if (verdict.action === 'refuse') throw new CreateRefused(verdict.message);
   if (verdict.action === 'warn' && warn) console.error(verdict.message);
+}
+
+function reproLabels(type: string, input: BodyInput): string[] {
+  return /^bug$/i.test(type.trim()) && reproVerdict(input) === 'unverified' ? ['needs-repro'] : [];
 }
 
 async function postIssue(fields: Record<string, unknown>, writer: string | undefined): Promise<CreateIssueResponse> {
@@ -184,11 +196,10 @@ async function placement(
   detail: string,
   testProject: boolean,
 ): Promise<{ labels: string[] | undefined; inherited?: string; bugDefault: boolean; coreVerdict: ReturnType<typeof markCore>['verdict'] }> {
-  let labels = given;
+  const labels = given;
   if (residual) appendFuOverride(fields, options.fuOverride);
   const inherited = await residualInheritedVersion(options, residual);
   assertProposalNotInherited(options, inherited);
-  if (options.backlog) labels = [...new Set([...(labels ?? []), BACKLOG_LABEL])];
   const placed = placeAtFiling({ ...options, fixVersion: inherited ?? options.fixVersion }, labels, residual !== undefined, testProject);
   const core = markCore(detail, options.changeClass, placed.labels);
   return { labels: core.labels, inherited, bugDefault: placed.bugDefault, coreVerdict: core.verdict };
@@ -271,9 +282,6 @@ export function readinessIssue(type: string, adf: unknown, fields: Record<string
   };
 }
 
-const SCOPELESS = 'jira: refused: the dispatcher reads no write scope, so this ticket would never reach a worker. '
-  + 'In ## Agent detail add a line "Writes: <repo path>, <repo path>" or "Writes: none (no code)".';
-
 function declaredCurrent(project: string): string | undefined {
   try {
     return declaredFor(project)?.current;
@@ -285,7 +293,7 @@ function declaredCurrent(project: string): string | undefined {
 async function readinessGate(
   type: string, adf: unknown, fields: Record<string, unknown>, links: PlannedLinks, project: string,
   filing: { backlog: boolean; intakeTo: string | undefined },
-): Promise<{ refuse?: string; label?: string; warning?: string }> {
+): Promise<{ label?: string; warning?: string }> {
   if (!/^(bug|task|story)$/i.test(type)) return {};
   let dir: string | undefined;
   try {
@@ -296,8 +304,6 @@ async function readinessGate(
     writeFileSync(bodyFile, renderIssue(readinessIssue(type, adf, fields, links, project), []));
     const got = await runReadiness({ key, bodyFile }, project);
     if (got.warning !== undefined) return { warning: got.warning };
-    const scopeless = got.gates.find((g) => g.name === 'no-scope');
-    if (scopeless) return { refuse: `${SCOPELESS} (gate: ${scopeless.detail})` };
     for (const line of got.lines.filter((l) => l.startsWith(`GATE ${key} `))) console.error(line);
     if (filing.backlog || !got.gates.some((g) => FILER_GATES.has(g.name))) return {};
     const current = declaredCurrent(project);
@@ -316,14 +322,33 @@ async function applyReadiness(
 ): Promise<void> {
   const ready = await readinessGate(options.type, adf, fields, plannedLinks(options), project,
     { backlog: options.backlog === true, intakeTo: intake.proposal ? intake.proposedVersion : undefined });
-  if (ready.refuse !== undefined) throw new CreateRefused(ready.refuse);
   if (ready.warning !== undefined) console.error(`jira: warning: readiness check not run (${ready.warning}); filed without it`);
   if (ready.label !== undefined) fields['labels'] = [...new Set([...((fields['labels'] as string[] | undefined) ?? []), ready.label])];
+}
+
+/** What --size does at filing: the label to add and the lines to print after Created and after the core verdict. */
+function sizeGateOf(size: string | undefined): { labels: string[]; afterCreated: (key: string) => void; afterCore: () => void } {
+  let gate: ReturnType<typeof specGateForSize>;
+  try {
+    gate = specGateForSize(size);
+  } catch (e) {
+    throw new CreateRefused(`jira create refused, nothing was filed: ${(e as Error).message}`);
+  }
+  return {
+    labels: gate.kind === 'spec-required' ? ['spec-required'] : [],
+    afterCreated: (key) => {
+      if (gate.kind === 'suggest') console.log(`MINERVA-SUGGEST ${key} --size ${size}: a medium ticket may need a Minerva spec (himmel-ops:minerva); advisory, no label added`);
+    },
+    afterCore: () => {
+      if (gate.kind === 'spec-required') console.error(`spec-required: --size ${size}`);
+    },
+  };
 }
 
 export async function runCreate(options: CreateOptions, run: { check?: boolean } = {}): Promise<CreateResult> {
   if (!run.check) refuseTestJiraPost('create');
   checkFlagCombinations(options);
+  const sizeGate = sizeGateOf(options.size);
   const overrideReason = checkPlacementFlags(options);
   await assertProposedVersion(options);
   const project = options.project ?? projectKey();
@@ -333,7 +358,10 @@ export async function runCreate(options: CreateOptions, run: { check?: boolean }
   if (options.priority !== undefined) fields['priority'] = { name: options.priority };
   const body = bodyOf(options);
   if (body.adf !== undefined) fields['description'] = body.adf;
-  const given = options.labels !== undefined ? parseLabels(options.labels) : undefined;
+  if (options.needsModelCall !== undefined || options.proofTarget !== undefined) {
+    fields['description'] = applyCreateProofMeta(body.adf, { needsModelCall: options.needsModelCall, proofTarget: options.proofTarget });
+  }
+  const given = options.labels !== undefined ? parseLabels(options.labels).filter((label) => label !== 'backlog') : undefined;
   checkBody(options.type, body.input, given ?? [], true);
 
   const sectorId = sectorField();
@@ -378,7 +406,7 @@ export async function runCreate(options: CreateOptions, run: { check?: boolean }
 
   const { parentFacts, closedParent, explicitVersion, words, rules } = await decidePlacement(project, options, { testProject, inherited, residual, bugDefault, labels: labels ?? [] });
   if (closedParent?.priority !== undefined && options.priority === undefined) fields['priority'] = { name: closedParent.priority };
-  labels = [...new Set([...(labels ?? []), ...(rules?.labels ?? [])])];
+  labels = [...new Set([...(labels ?? []), ...(rules?.labels ?? []), ...sizeGate.labels, ...reproLabels(options.type, body.input)])];
   if (labels.length > 0) fields['labels'] = labels;
   const versionOptions = { ...options, fixVersion: explicitVersion ?? rules?.target };
   await applyVersions(project, versionOptions, fields, { bugDefault });
@@ -395,14 +423,20 @@ export async function runCreate(options: CreateOptions, run: { check?: boolean }
   const key = result.key;
   writeJiraBreadcrumb(key);
   console.log(`Created ${key}`);
+  sizeGate.afterCreated(key);
   const browse = browseLine(key);
   if (browse) console.log(browse);
   printCore(coreVerdict);
+  sizeGate.afterCore();
   if (rules) console.error(placementLine(key, rules));
   queueIntakeIfUnversioned(key, fields, title, intake, testProject);
 
-  const filedInto = (fields['fixVersions'] as Array<{ name: string }> | undefined)?.[0]?.name ?? null;
-  await runSteps(key, afterCreateSteps(options, key, title, { overrideReason: testProject ? undefined : overrideReason, admission, words, wordsInto: filedInto, rules }));
+  const filedAll = (fields['fixVersions'] as Array<{ name: string }> | undefined)?.map((v) => v.name) ?? [];
+  const filedInto = filedAll[0] ?? null;
+  await runSteps(key, afterCreateSteps(options, key, title, {
+    overrideReason: testProject ? undefined : overrideReason, admission, words, wordsInto: filedInto, rules,
+    arrival: { versions: filedAll, mechanism: mechanismOf(writer) },
+  }));
   return { disposition: 'created', key };
 }
 
@@ -445,6 +479,7 @@ function afterCreateSteps(
   o: {
     overrideReason?: string; admission?: Awaited<ReturnType<typeof checkIntakeGate>>;
     words?: VerifiedWords; wordsInto: string | null; rules?: RulesPlacement;
+    arrival: { versions: string[]; mechanism: string };
   },
 ): Step[] {
   const { overrideReason, admission, words, rules } = o;
@@ -478,6 +513,19 @@ function afterCreateSteps(
   }
   if (options.attach.length > 0) {
     steps.push(['attachment', async () => console.error(`  attachments: ${await uploadAll(key, options.attach)}`)]);
+  }
+  if (o.arrival.versions.length > 0) {
+    const arrival = o.arrival;
+    steps.push([`filing the arrival request (jira fix-version ${key} --add ${arrival.versions[0]})`, () => {
+      const lines = fileArrival(key, arrival.versions, {
+        mechanism: arrival.mechanism, ...(options.gate ? { gate: options.gate } : {}),
+        ...(overrideReason !== undefined ? { evidence: { chief_override: overrideReason } } : {}),
+      });
+      for (const line of lines) console.error(line);
+    }]);
+  }
+  if (!o.arrival.versions.length && (options.backlog || (rules?.placement.target === null && rules.placement.propose === undefined))) {
+    steps.push(['transition to Backlog', () => placeBacklog(key, 'filing')]);
   }
   return steps;
 }

@@ -6,12 +6,6 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 command -v bun >/dev/null || { echo "SKIP: bun not on PATH"; exit 0; }
 
-# server.ts imports grammy + the MCP SDK. A fresh checkout (and the CI shard)
-# has no node_modules under the plugin, so bun would die on import: the owner
-# case would then read NO_PID and the reap case would read a vacuous REAPED
-# (both servers dead). Use the plugin's own node_modules when present, else
-# install the lockfile into a throwaway copy — never into the tree — and FAIL
-# loudly if that install fails rather than skipping.
 SERVER_DIR="$HERE"
 if [ ! -d "$HERE/node_modules" ]; then
   SERVER_DIR="$(mktemp -d "${TMPDIR:-/tmp}/poller-gate-deps.XXXXXX")" || { echo "FAIL: mktemp"; exit 1; }
@@ -21,28 +15,17 @@ if [ ! -d "$HERE/node_modules" ]; then
     || { echo "FAIL: bun install of the plugin deps failed (needs network)"; exit 1; }
 fi
 
-# The dummy token must never reach api.telegram.org: point every proxy variable
-# at a closed port so each Telegram call fails locally. The pid file is written
-# before the first API call, so the gate cases below are unaffected.
 export HTTPS_PROXY="http://127.0.0.1:9" HTTP_PROXY="http://127.0.0.1:9" ALL_PROXY="http://127.0.0.1:9"
 export https_proxy="$HTTPS_PROXY" http_proxy="$HTTP_PROXY" all_proxy="$ALL_PROXY"
 unset NO_PROXY no_proxy
 
 run_case() {
-  # $1 = own_poller value ("" or "1"); echoes "<before-kill>/<after-kill>":
-  # before = PID_WRITTEN|NO_PID, after = REMOVED|LEFT.
-  # bot.pid is sampled BEFORE the kill: the server's SIGTERM/EOF shutdown
-  # removes its own bot.pid (server.ts shutdown()), so checking after the kill
-  # always read NO_PID. The after-kill half asserts that shutdown contract.
-  # stdin is held open with `< <(sleep 5)` so the EOF-driven shutdown does NOT
-  # fire before the sample; we sample at 2s, then kill.
   local own="$1" tmp pid before after
   tmp="$(mktemp -d)"
   TELEGRAM_STATE_DIR="$tmp" TELEGRAM_BOT_TOKEN="123:DUMMY" \
     TELEGRAM_OWN_POLLER="$own" bun "$SERVER_DIR/server.ts" < <(sleep 5) >/dev/null 2>&1 &
   pid=$!
   sleep 2
-  # A server that already died (import error, crash) proves nothing about the gate.
   kill -0 "$pid" 2>/dev/null || { echo "DEAD/DEAD"; rm -rf "$tmp"; return; }
   if [ -f "$tmp/bot.pid" ]; then before="PID_WRITTEN"; else before="NO_PID"; fi
   kill "$pid" 2>/dev/null || true
@@ -53,18 +36,8 @@ run_case() {
 }
 
 reap_case() {
-  # Regression: a second owner must actually REAP the first.
-  # Upstream 0.0.7 gates the SIGTERM on `execFileSync('ps', …)`; MSYS ps does
-  # not support `-o args=`, so on Windows it throws, the broad catch swallows
-  # it, the kill is skipped and bot.pid is overwritten anyway — two live
-  # getUpdates consumers. This is the behavioural half of that guard (the
-  # code-shape half is tests/poller-gate-shape.test.ts). Echoes "REAPED" or
-  # "ALIVE" (or "B_DEAD" when the second server itself died, which would make
-  # a REAPED verdict vacuous). Both servers share ONE state dir so the second
-  # sees the first's bot.pid.
   local tmp a b verdict
   tmp="$(mktemp -d)"
-  # The stdin holders' pids go to files so cleanup can kill them too.
   TELEGRAM_STATE_DIR="$tmp" TELEGRAM_BOT_TOKEN="123:DUMMY" \
     TELEGRAM_OWN_POLLER=1 bun "$SERVER_DIR/server.ts" < <(sleep 25 & echo $! > "$tmp/a.stdin"; wait) >/dev/null 2>&1 &
   a=$!

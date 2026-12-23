@@ -1,43 +1,13 @@
 #!/usr/bin/env bash
 # usage-monitor.sh — wake-up-budgeted bank burn projection.
-#
-# One fresh cache observation records one sample. The persisted ring retains the
-# latest 30 minutes, then computes percentage-point/hour rates and projections
-# to 100% for both Claude subscription windows. The claudex row from
-# scripts/lanes/usage-status.ts contributes the codex-bank ceiling state.
-# Output occurs only when the state changes or the earliest projection crosses
-# from >=24h/unknown to <24h; repeated below-threshold observations are silent.
-# This script is one-shot: collect enough points with a 300-second Bash poll,
-# distinct from the chief tick's 180-second sample cadence (chief-wait.sh;
-# it wakes the chief only on a change, not on every sample):
-#   while :; do bash scripts/lib/usage-monitor.sh; sleep 300; done
-#
-# Test seams:
-#   USAGE_MONITOR_CACHE_FILE  usage JSON (default /tmp/claude/statusline-usage-cache.json)
-#   BANK_NOW_EPOCH   epoch seconds (default date +%s)
-#   BANK_NOW_HM      display clock (default date +%H:%M)
-#   USAGE_MONITOR_STATE_FILE  emission state; its .samples sibling is the sample ring
-#   USAGE_MONITOR_SAMPLES_FILE  the sample ring itself
-#   REPO             checkout containing scripts/lanes/usage-status.ts
-#
-# the BANK line also carries seven_day_reset_in=<h>h and
-# unspent_at_reset=<pct> = max(0, 100 - (seven_day + seven_day_rate x reset_in)),
-# the weekly quota the current burn leaves unspent at the reset (advisory only;
-# it gates nothing). Either reads ? when the rate or resets_at is unknown or the
-# reset is already past. `--spare` is READ-ONLY: it derives the rate from the
-# existing sample ring plus this observation in memory, writes neither the ring
-# nor the emission state, never calls usage-status.ts, and prints only those two
-# fields. The chief tick can read them without a later normal run seeing a
-# repeated cache stamp (state=stale) and swallowing a state-change line.
-#
-# PLATFORM GUARD: this is Bash 3.2-compatible and is
-# consumed by the Linux chief kit; its codex-bank reader is the Bun CLI.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="${REPO:-$(cd "$HERE/../.." && pwd)}"
 # shellcheck source=scripts/lib/prim.sh
 . "$HERE/prim.sh" || { echo "usage-monitor.sh: cannot load scripts/lib/prim.sh" >&2; exit 1; }
+# shellcheck source=scripts/lib/usage-left.sh
+. "$HERE/usage-left.sh" || { echo "usage-monitor.sh: cannot load scripts/lib/usage-left.sh" >&2; exit 1; }
 USAGE_MONITOR_CACHE_FILE="${USAGE_MONITOR_CACHE_FILE:-/tmp/claude/statusline-usage-cache.json}"
 USAGE_MONITOR_STATE_FILE="${USAGE_MONITOR_STATE_FILE:-}"
 spare_only=0
@@ -65,18 +35,12 @@ valid_pct() {
 }
 valid_pct "$five" || exit 0
 valid_pct "$seven" || exit 0
-# resets_at is an ISO-8601 UTC string in the real cache (fractional seconds and a
-# +00:00 offset); a bare epoch is accepted too. Anything else reads as unknown.
 seven_reset_epoch="$(jq -r '.seven_day.resets_at | if type == "number" then floor elif type == "string" then (sub("\\.[0-9]+"; "") | sub("\\+00:00$"; "Z") | try fromdateiso8601 catch empty) else empty end' "$USAGE_MONITOR_CACHE_FILE" 2>/dev/null)" || seven_reset_epoch=""
 case "$seven_reset_epoch" in ''|*[!0-9]*) seven_reset_epoch="" ;; esac
 five_reset_epoch="$(jq -r '.five_hour.resets_at | if type == "number" then floor elif type == "string" then (sub("\\.[0-9]+"; "") | sub("\\+00:00$"; "Z") | try fromdateiso8601 catch empty) else empty end' "$USAGE_MONITOR_CACHE_FILE" 2>/dev/null)" || five_reset_epoch=""
 case "$five_reset_epoch" in ''|*[!0-9]*) five_reset_epoch="" ;; esac
 real_now="$now"
 
-# a cache stamped by a different account is the same
-# can't-trust-this-number case valid_pct's own failures above already
-# quiet-no-op on. A missing/unreadable helper degrades to "can't tell",
-# which this treats the same as a mismatch.
 _id_lib="$HERE/usage-cache-identity.sh"
 # shellcheck source=usage-cache-identity.sh
 # shellcheck disable=SC1090,SC1091
@@ -106,8 +70,6 @@ fi
 state_dir="$(dirname "$state_file")"
 [ "$spare_only" -eq 1 ] || mkdir -p "$state_dir" 2>/dev/null || exit 0
 
-# Stdin rate updates preserve oauth_checked_at; use mtime as well. The OAuth
-# stamp also distinguishes refreshes within the same filesystem timestamp second.
 cache_mtime="$(stat -c %Y "$USAGE_MONITOR_CACHE_FILE" 2>/dev/null || stat -f %m "$USAGE_MONITOR_CACHE_FILE" 2>/dev/null)" || exit 0
 cache_oauth="$(jq -r '.oauth_checked_at | if type == "number" then . else empty end' "$USAGE_MONITOR_CACHE_FILE" 2>/dev/null)"
 cache_stamp="$cache_mtime:$cache_oauth"
@@ -119,9 +81,6 @@ last_seven="$(printf '%s\n' "$last" | awk '{print $3}')"
 last_stamp="$(printf '%s\n' "$last" | awk '{print $4}')"
 
 if [ "$spare_only" -eq 1 ]; then
-    # Read-only: the ring plus this observation, in memory, mirroring the
-    # normal-mode window and reset rules below; the file is never written, so a
-    # later normal run still sees a fresh cache_stamp.
     read -r old_seven_time old_seven now seven <<EOF
 $(awk -v cutoff="$((now - 1800))" -v now="$now" -v cur="$seven" -v stamp="$cache_stamp" '
     $1 ~ /^[0-9]+$/ { lt = $1; ls = $3; lk = $4 }
@@ -138,7 +97,6 @@ EOF
     old_five_time="$now"
 elif [ "$cache_stamp" = "$last_stamp" ]; then
     state=stale
-    # Keep the last measured projections, not a fictitious zero-burn poll.
     now="$last_time"
     five="$last_five"
     seven="$last_seven"
@@ -160,7 +118,6 @@ else
     cutoff=$((now - 1800))
     kept=''
     if [ -r "$samples_file" ]; then
-        # A dash invalidates only the resetting window, retaining the other.
         kept="$(awk -v cutoff="$cutoff" -v now="$now" -v rf="$reset_five" -v rs="$reset_seven" '
             $1 ~ /^[0-9]+$/ && $1 >= cutoff && $1 <= now {
                 if (rf) $2="-"
@@ -205,9 +162,12 @@ fi
 
 reset_in='?'
 unspent='?'
-if [ -n "$seven_reset_epoch" ] && [ -n "$seven_rate_raw" ] && [ "$seven_reset_epoch" -gt "$real_now" ]; then
-    reset_in="$(awk -v reset="$seven_reset_epoch" -v now="$real_now" 'BEGIN { printf "%.1fh", (reset - now) / 3600 }')"
-    unspent="$(awk -v seven="$seven" -v rate="$seven_rate_raw" -v reset="$seven_reset_epoch" -v now="$real_now" 'BEGIN { value = 100 - (seven + rate * (reset - now) / 3600); if (value < 0) value = 0; printf "%.1f", value }')"
+if [ -n "$seven_reset_epoch" ] && [ -n "$seven_rate_raw" ]; then
+    seven_hours="$(reset_hours "$seven_reset_epoch" "$real_now")"
+    if [ "$seven_hours" != '?' ]; then
+        reset_in="$(awk -v hours="$seven_hours" 'BEGIN { printf "%.1fh", hours }')"
+        unspent="$(left_at_reset "$seven" "$seven_rate_raw" "$seven_hours")"
+    fi
 fi
 five_reset_in='?'
 if [ -n "$five_reset_epoch" ] && [ "$five_reset_epoch" -gt "$real_now" ]; then
@@ -243,7 +203,6 @@ printf '%s %s\n' "$state" "$below" | atomic_write "$state_file" 2>/dev/null
 
 codex='?'
 if [ -n "$codex_five" ] || [ -n "$codex_seven" ]; then
-    # a weekly-only row means the 5h window is absent, i.e. no limit
     if [ -z "$codex_five" ] && [ -n "$codex_seven" ]; then codex_five=none; fi
     [ -n "$codex_five" ] || codex_five='?'
     [ -n "$codex_seven" ] || codex_seven='?'

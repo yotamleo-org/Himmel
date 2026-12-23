@@ -84,8 +84,6 @@ test('blank lines in JSONL are skipped (not counted as records)', () => {
   assert.equal(results.length, 1);
 });
 
-// --- Required-field failure classes ---
-
 for (const field of ['id', 'claim', 'captured_at', 'captured_by', 'confidence', 'status']) {
   test(`missing required field: ${field} → fails`, () => {
     const rec = { ...VALID };
@@ -113,16 +111,12 @@ test('missing scope (empty array) → fails', () => {
   assert.ok(fails.some((f) => f.includes('missing required field: scope')));
 });
 
-// --- Bad id ---
-
 test('bad id (not YYYY-MM-DD-<kebab-slug>) → fails', () => {
   for (const badId of ['2026-7-8-foo', 'not-a-date-foo', '2026-07-08', '2026-07-08-Has-Upper', '2026-07-08_underscore']) {
     const fails = validateRecord({ ...VALID, id: badId });
     assert.ok(fails.some((f) => f.includes('invalid id format')), `expected id failure for "${badId}", got: ${fails.join('; ')}`);
   }
 });
-
-// --- Bad enums ---
 
 test('bad source.type enum → fails', () => {
   const fails = validateRecord({ ...VALID, source: { ...VALID.source, type: 'bogus' } });
@@ -155,8 +149,6 @@ test('bad captured_at (not ISO-8601 UTC) → fails', () => {
     assert.ok(fails.some((f) => f.includes('invalid captured_at')), `expected captured_at failure for "${bad}"`);
   }
 });
-
-// --- Rule 4: audit is single-writer (capture-time vs at-rest) ---
 
 const WELL_FORMED_AUDIT = { audited_at: '2026-07-09T00:00:00Z', verdict: 'confirmed', auditor: 'lesson-auditor' };
 
@@ -218,16 +210,12 @@ test('default (at-rest): audit as a scalar string → malformed-audit failure', 
   assert.ok(fails.some((f) => f.includes('malformed audit block: not an object')));
 });
 
-// --- supersedes / superseded_by accepted ---
-
 test('supersedes / superseded_by present → accepted (no failures)', () => {
   const rec = { ...VALID, supersedes: '2026-07-01-old-lesson' };
   assert.deepEqual(validateRecord(rec), []);
   const rec2 = { ...VALID, id: '2026-07-01-old-lesson', status: 'superseded', superseded_by: '2026-07-08-example-widget-api-429' };
   assert.deepEqual(validateRecord(rec2), []);
 });
-
-// --- YAML subset parser sanity (used by validateMarkdown) ---
 
 test('extractFrontmatter returns null when no closing delimiter', () => {
   assert.equal(extractFrontmatter('---\nfoo: bar\n'), null);
@@ -267,14 +255,10 @@ lesson:
   assert.deepEqual(result.fails, []);
 });
 
-// --- Scope must be a list ---
-
 test('scalar scope (bare string) → fails "scope must be a list"', () => {
   const fails = validateRecord({ ...VALID, scope: 'harness' });
   assert.ok(fails.some((f) => f.includes('scope must be a list')), fails.join('; '));
 });
-
-// --- Capture-mode audit KEY presence (null / {} / "" all fail) ---
 
 test('--capture: audit:null → fails (key presence, not value)', () => {
   const fails = validateRecord({ ...VALID, audit: null }, { capture: true });
@@ -286,8 +270,6 @@ test('--capture: audit:{} → fails (key presence, not value)', () => {
   assert.ok(fails.some((f) => f.includes('rule 4 violation')), fails.join('; '));
 });
 
-// --- lesson: key present but not a mapping ---
-
 test('lesson: scalar value → isLesson true + named fail (not a free pass)', () => {
   const md = '---\ntype: reference\nlesson: just-a-string\n---\n\nBody.\n';
   const result = validateMarkdown(md);
@@ -295,16 +277,12 @@ test('lesson: scalar value → isLesson true + named fail (not a free pass)', ()
   assert.ok(result.fails.some((f) => f.includes('not a mapping')), result.fails.join('; '));
 });
 
-// --- Tab indentation in the lesson block ---
-
 test('tab-indented lesson block → clear "tab indentation" fail, not misleading missing-field noise', () => {
   const md = '---\nlesson:\n\tid: 2026-07-08-tabbed\n\tclaim: "x"\n---\n';
   const result = validateMarkdown(md);
   assert.equal(result.isLesson, true);
   assert.ok(result.fails.some((f) => f.includes('tab indentation not supported')), result.fails.join('; '));
 });
-
-// --- Duplicate ids within one JSONL input ---
 
 test('duplicate id within one JSONL input → fails on the second record, names the rule', () => {
   const line = JSON.stringify(VALID);
@@ -321,8 +299,6 @@ test('malformed JSON line is isolated — other lines still validated', () => {
   assert.ok(results[0].fails.some((f) => f.includes('invalid JSON')));
   assert.deepEqual(results[1].fails, []);
 });
-
-// --- Body ## Lessons block (the end-session-wiki form) ---
 
 const BODY_NOTE = (jsonlLines) => `---
 date: 2026-07-08T14:32:00Z
@@ -411,8 +387,6 @@ test('extractLessonsJsonl: section bounded by the next h2; absent section → nu
   assert.equal(result.jsonl, '{"a":1}');
 });
 
-// --- Malformed ## Lessons section must FAIL, not pass as not-a-lesson ---
-
 test('## Lessons heading with NO fenced block → named failure (isLesson true)', () => {
   const md = '## Summary\n\nx\n\n## Lessons\n\nJust prose, no fence.\n';
   const result = validateMarkdown(md);
@@ -443,8 +417,6 @@ test('CLI: .md with malformed ## Lessons section → exit 1, section-level label
   assert.match(r.stdout, /FAIL body ## Lessons section/);
 });
 
-// --- CLI (spawned end-to-end) ---
-
 const SCRIPT = fileURLToPath(new URL('../validate-lesson.mjs', import.meta.url));
 const CLI_TMP = makeTmpDir('lessons-cli-test-');
 after(() => rmSync(CLI_TMP, { recursive: true, force: true }));
@@ -471,9 +443,9 @@ test('CLI: invalid .jsonl file → exit 1, FAIL output naming the rule', () => {
 test('CLI: --capture works BEFORE and AFTER the path', () => {
   const p = join(CLI_TMP, 'audited.jsonl');
   writeFileSync(p, JSON.stringify({ ...VALID, audit: { audited_at: '2026-07-09T00:00:00Z', verdict: 'confirmed', auditor: 'a' } }) + '\n');
-  assert.equal(runCliProc([p]).status, 0);              // at-rest: well-formed audit passes
-  assert.equal(runCliProc(['--capture', p]).status, 1); // flag before path
-  assert.equal(runCliProc([p, '--capture']).status, 1); // flag after path
+  assert.equal(runCliProc([p]).status, 0);
+  assert.equal(runCliProc(['--capture', p]).status, 1);
+  assert.equal(runCliProc([p, '--capture']).status, 1);
 });
 
 test('CLI: stdin `-` mode validates JSONL from stdin', () => {

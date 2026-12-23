@@ -25,7 +25,7 @@ process.stdout.write(process.env.BALANCE_RESPONSE);
  fs.writeFileSync(path.join(bin,'claude'),`#!/usr/bin/env node
 require('fs').writeFileSync(process.env.CAPTURE_CHILD,JSON.stringify({env:process.env,argv:process.argv.slice(2)}));process.exit(Number(process.env.CHILD_EXIT||0));
 `,{mode:0o755});
- const env={...process.env,HOME:home,PATH:bin+':'+process.env.PATH,DEEPSEEK_API_KEY:'ds-hermetic-secret',HIMMEL_DEEPSEEK_INFERENCE_OK:'1',CLAUDE_DEEPSEEK_DOTENV_ROOT:work,CLAUDE_DEEPSEEK_CWD:path.dirname(scripts),CAPTURE_CURL:path.join(root,'curl.jsonl'),CAPTURE_CHILD:path.join(root,'child.json'),BALANCE_RESPONSE:JSON.stringify({is_available:true,balance_infos:[{currency:'USD',total_balance:'50.00',granted_balance:'0',topped_up_balance:'50.00'}]})};
+ const env={...process.env,HOME:home,PATH:bin+':'+process.env.PATH,DEEPSEEK_API_KEY:'ds-hermetic-secret',HIMMEL_DEEPSEEK_INFERENCE_OK:'1',CLAUDE_DEEPSEEK_DOTENV_ROOT:work,HIMMEL_SECRETS_KEYRING:'off',CLAUDE_DEEPSEEK_CWD:path.dirname(scripts),CAPTURE_CURL:path.join(root,'curl.jsonl'),CAPTURE_CHILD:path.join(root,'child.json'),BALANCE_RESPONSE:JSON.stringify({is_available:true,balance_infos:[{currency:'USD',total_balance:'50.00',granted_balance:'0',topped_up_balance:'50.00'}]})};
  return {root,home,bin,work,env};
 }
 function run(f, want=0, args=[]) {
@@ -65,7 +65,7 @@ test('extraction cell cannot authorize inference',()=>{const f=setup();matrix(f,
 for(const response of [JSON.stringify({is_available:true,balance_infos:[{currency:'USD',total_balance:'2.99'}]}),JSON.stringify({is_available:false,balance_infos:[{currency:'USD',total_balance:'50'}]}),'{}','not json',JSON.stringify({is_available:true,balance_infos:[{currency:'CNY',total_balance:'50'}]}),JSON.stringify({is_available:true,balance_infos:[{currency:'USD',total_balance:null}]}),JSON.stringify({is_available:true,balance_infos:[{currency:'USD',total_balance:'NaN'}]})]) test('unavailable, low or unknown balance refuses '+response,()=>{const f=setup();f.env.BALANCE_RESPONSE=response;run(f,5);});
 test('exact balance floor accepted',()=>{const f=setup();f.env.BALANCE_RESPONSE=JSON.stringify({is_available:true,balance_infos:[{currency:'USD',total_balance:'3.00'}]});run(f);});
 test('custom balance floor enforced',()=>{const f=setup();f.env.DEEPSEEK_MIN_BALANCE_USD='51';run(f,5);});
-test('missing key refuses',()=>{const f=setup();delete f.env.DEEPSEEK_API_KEY;run(f,2);});
+test('missing key refuses',()=>{const f=setup();delete f.env.DEEPSEEK_API_KEY;assert(run(f,2).stderr.includes('DEEPSEEK_API_KEY missing'));});
 test('malformed seed refuses',()=>{const f=setup();fs.mkdirSync(path.join(f.home,'.claude-deepseek'));fs.writeFileSync(path.join(f.home,'.claude-deepseek','.claude.json'),'{');run(f,4);});
 const phiLib=path.join(scripts,'guardrails','testlib-phi-dirs.sh');
 function phi(...args){const r=cp.spawnSync('bash',['-c','. "$1" && shift && "$@"','_',phiLib,...args],{encoding:'utf8'});assert.strictEqual(r.status,0,args.join(' ')+': '+r.stderr);return r.stdout.replace(/\n$/,'');}

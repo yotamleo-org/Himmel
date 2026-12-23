@@ -2,58 +2,12 @@
 # action-zero.sh — The incoming chief's mechanical ACTION ZERO
 # probes (chief-template.md steps 2-6 and 8) in ONE command that prints one
 # summary, instead of six or seven Bash turns that each re-read the context.
-#
-#   action-zero.sh --doc <this chief doc> --root <handover root> [--repo <path>]
-#                  [--prefix <P>] [--acquire] [--render-workers] [--lock-only]
-#
-#   LOCKS   queue-lock.sh status --sweep at the ROOT (never the bucket); a
-#           flagged lock (sweep exit 20) is listed, not read as a failure
-#   HEAD    primary head sha + remote
-#   BANK    usage-preflight.sh output
-#   PROCS   the worker processes (pgrep -af 'claude .*-n <prefix>-'), one
-#           `<pid> <command> <session name>` row each, never the full argv
-#   C29     himmel-doctor.sh --only C29 (a session that inherited CHILD_SESSION=1)
-#   LOAD    uptime
-#   DOC     read-only Live state digest via live-state.sh --digest (under 60 lines),
-#           status and open ruling titles only, never the full document body
-#   LOCK    this document's lock state; with --acquire and state `free`, acquires
-#           it, prints the release token and writes it over the doc's
-#           `none yet — acquire your own` line. `held` is never taken over.
-#   WORKERS    only with --render-workers: rewrites the doc's `## Live state` workers: line
-#           from the fleet manifest through live-state.sh (lock tokens from the
-#           held locks, nonces kept) instead of a hand edit, bounded by
-#           ACTION_ZERO_WORKERS_TIMEOUT (default 60s); `unavailable` and exit 1 when
-#           it cannot render (no manifest next to the doc, a failure or a timeout) and
-#           when this document's lock is held (by this or another session): the workers: line is not
-#           rewritten. A chief already holding its lock re-renders with live-state.sh.
-#   CARRY   once, right after --acquire took this doc's lock, and only when its fleet
-#           manifest names the predecessor's it was copied from (carried_from,
-#           carried_at, written by chief.sh next): each predecessor row added at or
-#           after the copy whose doc this manifest lacks (a launch that landed after
-#           the copy) is saved to the predecessor's <stem>.fleet.moved.json, removed from
-#           its manifest and added through fleet-manifest.sh add, lane, lockless and arm
-#           kept (a failed add puts it back), one `carried <label> <doc>` line each. <manifest>.carried records
-#           that every row was carried, so a row removed later is never carried
-#           back; a failed add leaves no record, and the next --acquire retries it.
-#
-# --lock-only runs the LOCK section (and CARRY) alone: the successor's one call once
-# `chief.sh next` has pre-computed the other sections into its doc.
-#
-# Everything is read-only except --acquire and --render-workers. What it leaves to the chief, on
-# purpose (they need its own turn and its own authority): ListAgents (step 1),
-# the relays and each worker's quote-back (step 9), sending LIVE, and starting the
-# waiter (step 10). A section that fails prints `unavailable` and the rest run.
-#
-# Seams (tests): ACTION_ZERO_BANK, ACTION_ZERO_DOCTOR replace those commands.
-# BANK and C29 run under a timeout (ACTION_ZERO_BANK_TIMEOUT,
-# default 60s; ACTION_ZERO_DOCTOR_TIMEOUT, default 120s). A hung probe prints
-# `TIMEOUT <bank|doctor> after <n>s` in its section and the summary carries on.
-# No timeout binary: the probes run unbounded, with a WARN line.
-# Exit: 0; 1 if --render-workers could not render; 2 usage. PLATFORM GUARD: Linux-only kit, bash 3.2-safe.
 set -uo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../../lib/flock.sh
+. "$HERE/../../lib/flock.sh" || exit 2
 repo="$(cd "$HERE/../../.." && pwd)"
 doc=""; root=""; prefix=""; acquire=0; render=0; render_rc=0; lockonly=0; summary=""; inner=()
 usage() { echo "usage: action-zero.sh --doc <chief doc> --root <handover root> [--repo <path>] [--prefix <P>] [--acquire] [--render-workers] [--lock-only] [--summary <file>]" >&2; exit 2; }
@@ -81,8 +35,8 @@ az_verdicts() {
     local cap="$1" manifest="${doc%.md}.fleet.json" stems="" mf=0 sec rows held items n nolock stem sess sessions load_avg
     if [ -f "$manifest" ]; then
         mf=1
-        jq -e 'type == "object" and ((.workers // .legs // []) | type == "array")' "$manifest" >/dev/null 2>&1 || mf=2
-        stems="$(jq -r '(.workers // .legs // [])[]? | objects | .doc // empty' "$manifest" 2>/dev/null | sed 's|.*/||; s|\.md$||' | grep -v -e '-nextleg-' || :)"  # swallow-ok: an unreadable manifest names no row
+        jq -e 'type == "object" and ((.workers // []) | type == "array")' "$manifest" >/dev/null 2>&1 || mf=2
+        stems="$(jq -r '(.workers // [])[]? | objects | .doc // empty' "$manifest" 2>/dev/null | sed 's|.*/||; s|\.md$||' | grep -v -e '-nextleg-' || :)"  # swallow-ok: an unreadable manifest names no row
     fi
     if grep -q '^== LOCKS' "$cap"; then
         sec="$(az_section LOCKS "$cap")"
@@ -181,12 +135,9 @@ if [ -n "$summary" ] && [ -z "${AZ_SUMMARY_INNER:-}" ]; then
 fi
 ql="$repo/scripts/handover/queue-lock.sh"
 
-# Resolved in a subshell so no source edge makes shellcheck-pr-range lint
-# timeout-bin.sh's consumers (check-ci-watch.sh) without their own sources.
 tb_lib="$repo/scripts/lib/timeout-bin.sh"
 _TIMEOUT_BIN="$(bash -c '. "$1" >/dev/null 2>&1; printf %s "$_TIMEOUT_BIN"' _ "$tb_lib" 2>/dev/null)"
 bank_t="${ACTION_ZERO_BANK_TIMEOUT:-60}"; doctor_t="${ACTION_ZERO_DOCTOR_TIMEOUT:-120}"; workers_t="${ACTION_ZERO_WORKERS_TIMEOUT:-60}"
-# bounded <name> <secs> <cmd...>: output on stdout; a timeout prints the TIMEOUT line.
 bounded() {
     local name="$1" secs="$2" brc; shift 2
     if [ -z "${_TIMEOUT_BIN:-}" ]; then
@@ -201,7 +152,7 @@ bounded() {
 save_row() {
     local have="$1"
     [ -f "$have" ] || have=/dev/null
-    if ! { jq -n --arg d "$3" --slurpfile h "$have" --slurpfile p "$2" '{schema: 1, workers: ([($h[0].workers // [])[] | select(.doc != $d)] + [($p[0].workers // $p[0].legs)[] | objects | select(.doc == $d)])}' > "$1.tmp" && mv -f "$1.tmp" "$1"; }; then
+    if ! { jq -n --arg d "$3" --slurpfile h "$have" --slurpfile p "$2" '{schema: 1, workers: ([($h[0].workers // [])[] | select(.doc != $d)] + [$p[0].workers[] | objects | select(.doc == $d)])}' > "$1.tmp" && mv -f "$1.tmp" "$1"; }; then
         rm -f "$1.tmp"; return 1
     fi
 }
@@ -210,7 +161,7 @@ drop_row() {
 }
 take_late_row() {
     local moved="${1%.json}.moved.json" listed
-    listed="$(jq --arg d "$2" '[(.workers // .legs)[] | objects | select(.doc == $d)] | length' "$1")" || return 1
+    listed="$(jq --arg d "$2" '[.workers[] | objects | select(.doc == $d)] | length' "$1")" || return 1
     if [ "$listed" = 0 ]; then
         jq -e --arg d "$2" 'any(.workers[]; .doc == $d)' "$moved.pending" >/dev/null 2>&1
         return
@@ -222,7 +173,7 @@ take_late_row() {
 }
 put_back_late_row() (
     # prim-ok: the manifest writers' own bounded lock on fd 9
-    exec 9>>"$1.lock" && flock -x -w 30 9 || exit 1
+    exec 9>>"$1.lock" && himmel_flock -x -w 30 9 || exit 1
     moved="${1%.json}.moved.json"
     jq --arg d "$2" --slurpfile m "$moved" '(.workers // []) as $cur | .workers = $cur + [$m[0].workers[] | select(.doc == $d and (any($cur[]; .doc == $d) | not))]' "$1" > "$1.restore" \
         && mv -f "$1.restore" "$1" \
@@ -237,13 +188,13 @@ carry_late_rows() {
     echo "== CARRY (rows the predecessor's manifest gained after the copy)"
     pmoved="${pmanifest%.json}.moved.json.pending"; [ -f "$pmoved" ] || pmoved=/dev/null
     if [ "$pmoved" != /dev/null ]; then
-        if ! { jq --slurpfile s "$smanifest" '($s[0].workers // $s[0].legs // [] | map(.doc)) as $have | .workers |= map(select(.doc as $x | any($have[]; . == $x) | not))' "$pmoved" > "$pmoved.tmp" && mv -f "$pmoved.tmp" "$pmoved"; }; then
+        if ! { jq --slurpfile s "$smanifest" '($s[0].workers // [] | map(.doc)) as $have | .workers |= map(select(.doc as $x | any($have[]; . == $x) | not))' "$pmoved" > "$pmoved.tmp" && mv -f "$pmoved.tmp" "$pmoved"; }; then
             echo "warning: could not clear the rows $smanifest already lists from $pmoved"
         fi
     fi
     if carried_at="$(jq -er '.carried_at | strings' "$smanifest")" && late="$(jq -r --slurpfile s "$smanifest" --slurpfile m "$pmoved" --arg t "$carried_at" '
-            ($s[0].workers // $s[0].legs // [] | map(.doc)) as $have
-            | (.workers // .legs // []) as $p
+            ($s[0].workers // [] | map(.doc)) as $have
+            | (.workers // []) as $p
             | ($p + [($m[0].workers // [])[] | select(.doc as $x | any($p[] | objects; .doc == $x) | not)])[] | objects
             | select($t != "" and (.added // "") >= $t and ((.doc // "") as $d | $d != "" and (any($have[]; . == $d) | not)))
             | [.doc, .label // "-", .lane // "native", (if .lockless == true then "1" else "0" end), .arm // "-"] | @tsv' "$pmanifest" 2>/dev/null)"; then
@@ -284,7 +235,6 @@ EOF
 if [ "$lockonly" -eq 0 ]; then
     echo "== LOCKS (swept at the root)"
     env HANDOVER_DIR="$root" bash "$ql" status --sweep "$root" 2>&1; swrc=$?
-    # Exit 20 means locks were flagged: the listing above is the result.
     [ "$swrc" -eq 0 ] || [ "$swrc" -eq 20 ] || echo "unavailable"
 
     echo "== HEAD"

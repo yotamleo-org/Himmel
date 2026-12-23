@@ -8,7 +8,6 @@ export function shouldRunRecovery(stderr: string, pattern: string | undefined): 
   try {
     return new RegExp(pattern).test(stderr);
   } catch (e) {
-    // I2: log invalid regex via stderr instead of silently swallowing
     process.stderr.write(`himmel-run: invalid recovery pattern "${pattern}": ${(e as Error).message}\n`);
     return false;
   }

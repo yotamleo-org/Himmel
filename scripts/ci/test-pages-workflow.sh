@@ -6,7 +6,9 @@
 # workflow text:
 #   1. triggers are exactly a daily schedule (cron 17 3 * * *) plus
 #      workflow_dispatch (no push, no pull_request, no tags);
-#   2. two jobs, build and deploy (needs: build). The workflow token is
+#   2. three jobs: build, docs-check (calls docs-check.yml with contents:read
+#      and packages:read, no if, no with, no secrets) and deploy (needs: [build,
+#      docs-check], no status function in its if). The workflow token is
 #      contents:read only and the build job holds no write permission; the
 #      deploy job holds pages:write + id-token:write;
 #   3. build job: checkout with persist-credentials:false, `npm ci --ignore-scripts`
@@ -16,7 +18,8 @@
 #      docs/.nojekyll exists;
 #   4. concurrency group pages, never cancelling a running deploy;
 #   5. a timeout-minutes on each job; the workflow is not named `CI`
-#      (cut-tag.sh keys on a workflow named exactly CI).
+#      (cut-tag.sh keys on a workflow named exactly CI); workflow_dispatch
+#      takes no inputs, so a manual run cannot skip a job.
 # Mutation controls prove each check can fail; no network.
 #
 # Usage: bash scripts/ci/test-pages-workflow.sh
@@ -33,7 +36,6 @@ bad() { echo "FAIL - $1" >&2; fails=$((fails + 1)); }
 
 strip_comments() { sed -e 's/^[[:space:]]*#.*$//' -e 's/[[:space:]][[:space:]]*#.*$//' "$1"; }
 
-# job_of <job> -- stdin: workflow text; print the lines of that top-level job.
 job_of() {
     awk -v j="$1" '
         $0 ~ "^  " j ":[[:space:]]*$" { f = 1; print; next }
@@ -42,7 +44,6 @@ job_of() {
         f' # pipefail-ok: small input
 }
 
-# step_of <ere> -- stdin: a job block; print the first step whose text matches.
 step_of() {
     awk -v re="$1" '
         /^      - / { if (buf ~ re) { printf "%s", buf; found = 1; exit } buf = "" }
@@ -50,13 +51,13 @@ step_of() {
         END { if (!found && buf ~ re) printf "%s", buf }' # pipefail-ok: small input
 }
 
-# check_file <file> -- print one "name" line per violated property.
 check_file() {
-    local f="$1" s build deploy bstep ustep jobs top_perms
+    local f="$1" s build deploy dcheck bstep ustep jobs top_perms
     [ -f "$f" ] || { echo "workflow-missing"; return; }
     s=$(strip_comments "$f")
     build=$(job_of build <<< "$s")
     deploy=$(job_of deploy <<< "$s")
+    dcheck=$(job_of docs-check <<< "$s")
     grep -qE '^name:[[:space:]]*Pages[[:space:]]*$' <<< "$s" || echo "name-not-Pages"
     grep -qE "^[[:space:]]+-[[:space:]]*cron:[[:space:]]*'17 3 \\* \\* \\*'" <<< "$s" || echo "cron-not-daily-0317"
     grep -qE '^[[:space:]]+workflow_dispatch:' <<< "$s" || echo "no-dispatch"
@@ -64,12 +65,18 @@ check_file() {
     [ "$events" = "schedule workflow_dispatch " ] || echo "extra-trigger"
     grep -qE '^[[:space:]]+(tags|branches|branches-ignore|paths):' <<< "$s" && echo "extra-trigger"
 
-    # two-job shape
     jobs=$(awk '/^jobs:/{f=1;next} /^[^[:space:]]/{f=0} f && /^  [A-Za-z0-9_-]+:/{sub(/:.*/,"");gsub(/ /,"");print}' <<< "$s" | sort | tr '\n' ' ') # pipefail-ok: small input
-    [ "$jobs" = "build deploy " ] || echo "jobs-not-build-deploy"
-    grep -qE '^    needs:[[:space:]]*build[[:space:]]*$' <<< "$deploy" || echo "deploy-not-needs-build"
+    [ "$jobs" = "build deploy docs-check " ] || echo "jobs-not-build-deploy-docs-check"
+    grep -qE '^    needs:[[:space:]]*\[build,[[:space:]]*docs-check\][[:space:]]*$' <<< "$deploy" || echo "deploy-not-needs-docs-check"
+    grep -qE '^    uses:[[:space:]]*\./\.github/workflows/docs-check\.yml[[:space:]]*$' <<< "$dcheck" || echo "docs-check-not-called"
+    grep -qE '^    if:' <<< "$dcheck" && echo "docs-check-not-called"
+    grep -qE '^    (secrets|with):' <<< "$dcheck" && echo "docs-check-not-called"
+    dperms=$(awk '/^    permissions:/{f=1;next} /^    [^[:space:]]/{f=0} f && NF' <<< "$dcheck" | sort | tr '\n' ' ') # pipefail-ok: small input
+    [ "$dperms" = "      contents: read       packages: read " ] || echo "docs-check-not-called"
+    grep -qE '^    if:.*(always\(\)|cancelled\(\)|failure\(\)|success\(\) *\|\|)' <<< "$deploy" && echo "deploy-status-function"
+    inputs_n=$(awk '/^on:/{f=1;next} /^[^[:space:]]/{f=0} f' <<< "$s" | grep -cE '^[[:space:]]+inputs:') # pipefail-ok: small input
+    [ "$inputs_n" -eq 0 ] || echo "dispatch-inputs"
 
-    # permissions: workflow token read-only, build job holds no write, deploy holds the two
     top_perms=$(awk '/^permissions:/{f=1;next} /^[^[:space:]]/{f=0} f' <<< "$s") # pipefail-ok: small input
     grep -qE '^[[:space:]]+contents:[[:space:]]*read' <<< "$top_perms" || echo "no-contents-read"
     grep -qE '^[[:space:]]+[a-z-]+:[[:space:]]*write[[:space:]]*$' <<< "$top_perms" && echo "extra-write-permission"
@@ -80,7 +87,6 @@ check_file() {
     grep -qE '^[[:space:]]*permissions:[[:space:]]*write-all' <<< "$s" && echo "extra-write-permission"
     grep -qE '^[[:space:]]*permissions:[[:space:]]*write-all' <<< "$build" && echo "build-job-writes"
 
-    # build job: credentials, npm ci in site/, build before upload, upload path bound to its own step
     bstep=$(step_of 'uses:[[:space:]]*actions/checkout@' <<< "$build")
     grep -qE '^[[:space:]]+persist-credentials:[[:space:]]*false[[:space:]]*$' <<< "$bstep" || echo "checkout-persists-credentials"
     bstep=$(step_of 'npm run build' <<< "$build")
@@ -94,7 +100,6 @@ check_file() {
     u_line=$(grep -nE 'uses:[[:space:]]*actions/upload-pages-artifact@' <<< "$build" | head -1 | cut -d: -f1) # pipefail-ok: small input
     if [ -n "$b_line" ] && [ -n "$u_line" ] && [ "$u_line" -lt "$b_line" ]; then echo "upload-before-build"; fi
 
-    # deploy job: the Pages actions, no repo code, no npm
     grep -qE "^    if:[[:space:]]*github\.ref == 'refs/heads/main'[[:space:]]*\$" <<< "$deploy" || echo "deploy-not-main-gated"
     grep -qE 'uses:[[:space:]]*actions/configure-pages@' <<< "$deploy" || echo "no-configure-pages"
     grep -qE 'uses:[[:space:]]*actions/deploy-pages@' <<< "$deploy" || echo "no-deploy-pages"
@@ -106,7 +111,6 @@ check_file() {
     grep -qE '^    timeout-minutes:[[:space:]]*[0-9]+' <<< "$deploy" || echo "no-timeout"
 }
 
-# expect_clean <label> <file> / expect_violation <label> <file> <name>
 got=$(check_file "$WF")
 if [ -z "$got" ]; then ok "pages.yml satisfies every property"; else bad "pages.yml violates: ${got//$'\n'/ }"; fi
 
@@ -116,10 +120,9 @@ else
     bad "docs/.nojekyll missing -- legacy Pages ran Jekyll on docs/"
 fi
 
-# Mutation controls: each rewrite of the real workflow must trip its check.
 if [ -f "$WF" ]; then
     tmp=$(mktemp -d "${TMPDIR:-/tmp}/pages-wf.XXXXXX") || exit 1; trap 'rm -rf "$tmp"' EXIT
-    mutate() { # <name> <sed-expr>
+    mutate() {
         sed -e "$2" "$WF" > "$tmp/m.yml"
         out=$(check_file "$tmp/m.yml")
         if grep -qx "$1" <<< "$out"; then ok "control: $1 detected"; else bad "control: $1 NOT detected"; fi
@@ -135,7 +138,6 @@ if [ -f "$WF" ]; then
     mutate extra-trigger "s#^  workflow_dispatch:#  workflow_run:\n  workflow_dispatch:#"
     mutate extra-trigger "s#^  workflow_dispatch:#  create:\n  workflow_dispatch:#"
     mutate upload-path-not-site-dist "s#path: site/dist#path: docs#"
-    # a decoy `path: site/dist` elsewhere must not satisfy the upload step's own path
     mutate upload-path-not-site-dist "s#path: site/dist#path: docs#;s#^      - id: deployment#      - uses: actions/other@v1\n        with:\n          path: site/dist\n      - id: deployment#"
     mutate no-site-build "s#npm run build#npm run lint#"
     mutate extra-write-permission "s#^  contents: read#  contents: read\n  issues: write#"
@@ -148,9 +150,19 @@ if [ -f "$WF" ]; then
     mutate build-job-writes "s#^  build:#  build:\n    permissions: write-all#"
     mutate no-id-token "s#id-token: write#id-token: read#"
     mutate no-pages-write "s#pages: write#pages: read#"
-    mutate jobs-not-build-deploy "/^  deploy:/,\$d"
-    mutate jobs-not-build-deploy "s#^  deploy:#  publish:#"
-    mutate deploy-not-needs-build "s#needs: build#needs: other#"
+    mutate jobs-not-build-deploy-docs-check "/^  deploy:/,\$d"
+    mutate jobs-not-build-deploy-docs-check "s#^  deploy:#  publish:#"
+    mutate jobs-not-build-deploy-docs-check "s#^  docs-check:#  docs:#"
+    mutate deploy-not-needs-docs-check "s#needs: \[build, docs-check\]#needs: build#"
+    mutate deploy-not-needs-docs-check "s#needs: \[build, docs-check\]#needs: [build, other]#"
+    mutate docs-check-not-called "/^  docs-check:/,/^  deploy:/s#\./\.github/workflows/docs-check\.yml#./.github/workflows/other.yml#"
+    mutate docs-check-not-called "/^  docs-check:/,/^  deploy:/s#^    uses:#    if: false\n    uses:#"
+    mutate docs-check-not-called "/^  docs-check:/,/^  deploy:/s#^    uses:#    secrets: inherit\n    uses:#"
+    mutate docs-check-not-called "/^  docs-check:/,/^  deploy:/s#^    uses:#    with:\n      x: y\n    uses:#"
+    mutate docs-check-not-called "/^  docs-check:/,/^  deploy:/s#^      packages: read#      packages: read\n      issues: write#"
+    mutate deploy-status-function "s#^    if: github.ref == 'refs/heads/main'\$#    if: \${{ always() \&\& github.ref == 'refs/heads/main' }}#"
+    mutate deploy-not-main-gated "s#^    if: github.ref == 'refs/heads/main'\$#    if: \${{ always() \&\& github.ref == 'refs/heads/main' }}#"
+    mutate dispatch-inputs "s#^  workflow_dispatch:#  workflow_dispatch:\n    inputs:\n      skip:\n        type: boolean#"
     mutate checkout-persists-credentials "s#persist-credentials: false#persist-credentials: true#"
     mutate checkout-persists-credentials "/persist-credentials: false/d"
     mutate no-npm-ci "s#npm ci#npm install#"

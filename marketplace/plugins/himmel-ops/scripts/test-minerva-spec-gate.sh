@@ -15,10 +15,9 @@ ok(){ echo "ok - $1"; }
 bad(){ echo "FAIL - $1"; fails=$((fails+1)); }
 
 python3 "$tool" ticket --low S --high S --g1 no --deps none --scope-file a.sh --red r --goal G2 --alternative x >"$td/est.json" 2>/dev/null
-# a refused estimate: no RED, so dod.passed is false (the tool exits 1 but still prints the record)
 python3 "$tool" ticket --low S --high S --g1 no --deps none --scope-file a.sh >"$td/refused.json" 2>/dev/null
 
-mkspec(){ # <file> <estimate line or -> <alt yes|no> <dod yes|no>
+mkspec(){
   { echo "# Spec"; echo
     [ "$2" = "-" ] || echo "$2"
     echo; echo "## Problem"; echo "text"; echo
@@ -28,14 +27,13 @@ mkspec(){ # <file> <estimate line or -> <alt yes|no> <dod yes|no>
   } >"$1"
 }
 
-expect_refuse(){ # <label> <needle> <spec>
+expect_refuse(){
   local out rc
   out="$(bash "$gate" "$3" 2>&1)"; rc=$?
   [ "$rc" -ne 0 ] && ok "$1: non-zero exit" || bad "$1: expected non-zero exit"
   case "$out" in *"$2"*) ok "$1: names $2";; *) bad "$1: output lacks [$2]: $out";; esac
 }
 
-# RED fixtures: each missing exactly one requirement
 mkspec "$td/no-est.md" - yes yes;                                    expect_refuse "no estimate record" "estimate" "$td/no-est.md"
 mkspec "$td/dangling.md" "Estimate record: $td/nope.json" yes yes;   expect_refuse "estimate file missing" "estimate" "$td/dangling.md"
 mkspec "$td/refused.md" "Estimate record: $td/refused.json" yes yes; expect_refuse "estimate refused by DoD" "estimate" "$td/refused.md"
@@ -43,14 +41,12 @@ mkspec "$td/no-alt.md" "Estimate record: $td/est.json" no yes;       expect_refu
 mkspec "$td/no-dod.md" "Estimate record: $td/est.json" yes no;       expect_refuse "no DoD" "definition of done" "$td/no-dod.md"
 expect_refuse "missing spec file" "spec" "$td/absent.md"
 
-# the filled fixture passes (absolute path, then a path relative to the spec)
 mkspec "$td/good.md" "Estimate record: $td/est.json" yes yes
 bash "$gate" "$td/good.md" >/dev/null 2>&1 && ok "filled spec passes (absolute record)" || bad "filled spec should pass"
 mkspec "$td/rel.md" "Estimate record: est.json" yes yes
 bash "$gate" "$td/rel.md" >/dev/null 2>&1 && ok "filled spec passes (record relative to spec)" || bad "relative record should pass"
 
-# exact heading text, and a section ends at ANY H1 or H2
-mkspec_raw(){ # <file> <alt heading> <dod heading>; both sections get a body
+mkspec_raw(){
   { echo "# Spec"; echo; echo "Estimate record: $td/est.json"; echo
     echo "$2"; echo "- body"; echo
     echo "$3"; echo "- body"; echo
@@ -67,7 +63,6 @@ expect_refuse "H1 ends the alternatives section" "alternatives" "$td/h1-end.md"
 mkspec_raw "$td/mixed-case.md" "## alternatives CONSIDERED" "## Definition Of Done  "
 bash "$gate" "$td/mixed-case.md" >/dev/null 2>&1 && ok "case and trailing space tolerated" || bad "case/trailing-space heading should pass"
 
-# brainstorming (superpowers 7.x) names the same section "Approaches"
 mkspec_raw "$td/approaches.md" "## Approaches" "## Definition of done"
 bash "$gate" "$td/approaches.md" >/dev/null 2>&1 && ok "## Approaches counts as the alternatives section" || bad "## Approaches should pass as the alternatives section"
 { echo "# Spec"; echo; echo "Estimate record: $td/est.json"; echo
@@ -99,12 +94,12 @@ expect_shape_refuse(){
   case "$out" in *"SIGN-SHAPE REFUSED"*"$needle"*) ok "$label: names $needle";; *) bad "$label: output lacks a SIGN-SHAPE REFUSED line with [$needle]: $out";; esac
   case "$out" in *"NOTE: sign-shape not run"*) bad "$label: refused without running sign-shape";; esac
 }
-mkshape "$td/HIMMEL-1-g1.md" "tickets: HIMMEL-1" "- R1: F1, F2 fixed"
-expect_shape_refuse "G-R1 id-list line" "R1: F1, F2 fixed" "$td/HIMMEL-1-g1.md"
-rel=HIMMEL-2
-mkshape "$td/HIMMEL-1-g2.md" "tickets: HIMMEL-1 (Relates: $rel)" "- R1-F1: fixed"
-expect_shape_refuse "G-R2 key-shaped tickets annotation" "tickets line" "$td/HIMMEL-1-g2.md"
-mkshape "$td/HIMMEL-1-g3.md" "tickets: HIMMEL-1" "- R1-F1: fixed"; g3="$td/HIMMEL-1-g3.md"
+mkshape "$td/ACME-1-g1.md" "tickets: ACME-1" "- R1: F1, F2 fixed"
+expect_shape_refuse "G-R1 id-list line" "R1: F1, F2 fixed" "$td/ACME-1-g1.md"
+rel=ACME-2
+mkshape "$td/ACME-1-g2.md" "tickets: ACME-1 (Relates: $rel)" "- R1-F1: fixed"
+expect_shape_refuse "G-R2 key-shaped tickets annotation" "tickets line" "$td/ACME-1-g2.md"
+mkshape "$td/ACME-1-g3.md" "tickets: ACME-1" "- R1-F1: fixed"; g3="$td/ACME-1-g3.md"
 out="$(bash "$gate" "$g3" 2>&1)" && ok "G-R3 bare tickets line and a qualified line pass" || bad "G-R3 should pass: $out"
 out_dir="$td/outside"; mkdir -p "$out_dir/empty" "$out_dir/stub/scripts/telegram" "$out_dir/stub/scripts/lib"
 cp "$gate" "$out_dir/gate.sh"
@@ -116,13 +111,13 @@ printf '%s\n' 'console.error("usage: bun chief-route.ts <verb>"); process.exit(1
 out="$(HIMMEL_REPO="$out_dir/stub" bash "$out_dir/gate.sh" "$g3" 2>&1)"; rc=$?
 [ "$rc" -eq 0 ] && case "$out" in *"NOTE: sign-shape not run"*) true;; *) false;; esac \
   && ok "G-R5 verb absent: NOTE and pass" || bad "G-R5 expected a NOTE and exit 0 (rc=$rc): $out"
-mkdir -p "$td/specs/plans"; printf -- '---\ntickets: HIMMEL-1 (Relates: HIMMEL-2)\n---\n# Plan\n' >"$td/specs/plans/HIMMEL-1-plan.md"
-mkshape "$td/HIMMEL-1-g6.md" "tickets: HIMMEL-1
-plan: specs/plans/HIMMEL-1-plan.md (r2)" "- R1-F1: fixed"
-expect_shape_refuse "G-R6 the named plan's tickets line" "HIMMEL-1-plan.md" "$td/HIMMEL-1-g6.md"
-{ printf -- '---\ntickets: HIMMEL-1\n---\nKey: HIMMEL-2\n'; sed 1,3d "$td/HIMMEL-1-g3.md"; } >"$td/HIMMEL-1-g7.md"
-expect_shape_refuse "G-R7 Key header disagrees with tickets" "HIMMEL-1-g7.md" "$td/HIMMEL-1-g7.md"
-mkshape "$td/HIMMEL-1-g8.md" "tickets: HIMMEL-1" "- R1-F1: fixed" "- R1-F1x: deferred → later"
-expect_shape_refuse "G-R8 near-miss at the highest round" "R1-F1x: deferred → later" "$td/HIMMEL-1-g8.md"
+mkdir -p "$td/specs/plans"; printf -- '---\ntickets: ACME-1 (Relates: ACME-2)\n---\n# Plan\n' >"$td/specs/plans/ACME-1-plan.md"
+mkshape "$td/ACME-1-g6.md" "tickets: ACME-1
+plan: specs/plans/ACME-1-plan.md (r2)" "- R1-F1: fixed"
+expect_shape_refuse "G-R6 the named plan's tickets line" "ACME-1-plan.md" "$td/ACME-1-g6.md"
+{ printf -- '---\ntickets: ACME-1\n---\nKey: ACME-2\n'; sed 1,3d "$td/ACME-1-g3.md"; } >"$td/ACME-1-g7.md"
+expect_shape_refuse "G-R7 Key header disagrees with tickets" "ACME-1-g7.md" "$td/ACME-1-g7.md"
+mkshape "$td/ACME-1-g8.md" "tickets: ACME-1" "- R1-F1: fixed" "- R1-F1x: deferred → later"
+expect_shape_refuse "G-R8 near-miss at the highest round" "R1-F1x: deferred → later" "$td/ACME-1-g8.md"
 
 [ "$fails" -eq 0 ] && { echo "ALL PASS"; exit 0; } || { echo "$fails FAILED"; exit 1; }

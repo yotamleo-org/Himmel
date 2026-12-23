@@ -1,6 +1,6 @@
 ---
 name: docs-reviewer
-description: Review a docs PR against the operator's recorded docs remarks. Use when a PR changes README, site/ or docs/ pages.
+description: Review a docs PR against the operator's recorded docs remarks. Use when judging a PR that changes README, site/ or docs/ pages.
 ---
 
 # docs-reviewer — the operator's remarks as the bar
@@ -9,12 +9,29 @@ A docs change is judged against what the operator has already said about docs.
 The bar is `remarks.tsv` beside this file: one row per verbatim operator remark,
 with a one-line rule paraphrasing it, its date and its source. The quote is the
 authority; the rule is only a reading of it. Nothing is pattern-matched: every
-row is applied by judgement, on opus at high effort (decision 274).
+row is applied by judgement, on opus at medium effort (decisions 274 and 1777).
 
 Docs pages are `README.md`, `site/`, and any `.md` or `.html` under `docs/` a
 reader sees. `docs/archive/` and `docs/release/` are history and exempt.
 `scripts/docs/test-docs-current-version.sh` owns the dropped-platform, old-model
 and workstream-code checks; do not repeat them.
+`scripts/docs/check-doc-terms.sh` owns the ticket-key, check-code and
+verification-history words on the pages in `scripts/docs/plain-language-pages.txt`;
+a page the PR cleans is added to that list.
+
+## Plain-language standard (decision 2065, rows M33 to M36)
+
+Apply these five questions to every changed line of a user-facing page:
+
+- Verification history ("was run on a clean VM", "not tried here")? It belongs in
+  the PR body or the ticket.
+- An internal check code, ticket key or maintainer shorthand ("C65", "npm-9 trap",
+  "bash 3.2-safe", "build-verified") the reader cannot act on?
+- More than one fact in a sentence, a long sentence, or a dense multi-fact table cell?
+- A step that does not say what to run?
+- A step that does not say what the reader should see?
+
+A hit on a changed line is a finding under the matching remark row.
 
 ## Inputs
 

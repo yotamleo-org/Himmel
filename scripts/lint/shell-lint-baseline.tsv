@@ -84,7 +84,6 @@ packaging/aur/test-pkgbuild.sh	mktemp	1
 scripts/_new-worktree.sh	errexit	1
 scripts/adopt.sh	errexit	1
 scripts/adopt.sh	mktemp	1
-scripts/agents-md/test-generate.sh	mktemp	1
 scripts/check-ci.sh	mktemp	1
 scripts/check-marketplace-source-hermetic.sh	errexit	1
 scripts/check-marketplace-source-hermetic.sh	mktemp	2
@@ -152,7 +151,7 @@ scripts/cr/test-impacted-suites.sh	mktemp	1
 scripts/cr/test-lane-classify.sh	errexit	1
 scripts/cr/test-ledger-append.sh	gnu-flag	2
 scripts/cr/test-ledger-append.sh	mktemp	1
-scripts/cr/test-triviality-gate.sh	errexit	3
+scripts/cr/test-triviality-gate.sh	errexit	4	the scan stopped at a here-string quoted in a deleted comment; the fourth set -e is an old finding now counted
 scripts/cr/testdata/known-findings/change1.sh	bash32	1
 scripts/cr/testdata/known-findings/change1.sh	mktemp	1
 scripts/cr/triviality-gate.sh	errexit	1
@@ -170,6 +169,7 @@ scripts/eval/qmd-quality/backfill-ledger.sh	mktemp	1
 scripts/eval/qmd-quality/test-qmd-quality.sh	gnu-flag	1
 scripts/eval/test-worktree-latency-curve.sh	errexit	1
 scripts/eval/worktree-latency-curve.sh	errexit	1
+scripts/evidence/drivers/himmel/12779.sh	bash32	4	here-string and process-substitution mapfile and readarray rows are command strings fed to the guard
 scripts/gen-changelog.sh	errexit	1
 scripts/git/classify-branches.sh	mktemp	1
 scripts/graphify/ast-update.sh	errexit	2
@@ -397,8 +397,6 @@ scripts/hooks/check-cr-before-push.sh	errexit	1
 scripts/hooks/check-cr-marker-on-pr-create.sh	errexit	1
 scripts/hooks/check-cr-marker-on-pr-create.sh	gnu-flag	1
 scripts/hooks/check-cr-marker-on-pr-create.sh	regex-class	1
-scripts/hooks/check-debrand-coverage.sh	errexit	1
-scripts/hooks/check-debrand-coverage.sh	mktemp	1
 scripts/hooks/check-doc-guard.sh	errexit	1
 scripts/hooks/check-fail-open-lint.sh	errexit	1
 scripts/hooks/check-graph-artifact-branch.sh	errexit	1
@@ -419,7 +417,8 @@ scripts/hooks/check-update-available.sh	errexit	1
 scripts/hooks/check-update-available.sh	gnu-flag	1
 scripts/hooks/check-uv-lock.sh	errexit	1
 scripts/hooks/guard-judge-writes.sh	gnu-flag	2
-scripts/hooks/guard-pr-check-literal.sh	bash32	1
+scripts/hooks/guard-pr-check-literal.sh	bash32	2	the guard matches the words mapfile and readarray in the command it judges; it runs neither
+scripts/hooks/guard-relay-writes.sh	bash32	2	the guard matches the words mapfile and readarray in the command it judges; it runs neither
 scripts/hooks/guard-relay-writes.sh	gnu-flag	5
 scripts/hooks/inject-doc-freshness.sh	errexit	1
 scripts/hooks/inject-initiative.sh	errexit	1
@@ -492,7 +491,7 @@ scripts/hooks/test-guard-agent-model.sh	mktemp	1
 scripts/hooks/test-guard-bus-store.sh	mktemp	1
 scripts/hooks/test-guard-identical-denied-retry.sh	mktemp	1
 scripts/hooks/test-guard-memory-capture.sh	mktemp	1
-scripts/hooks/test-guard-pr-check-literal.sh	bash32	2
+scripts/hooks/test-guard-pr-check-literal.sh	bash32	6	process-substitution mapfile and readarray rows are command strings fed to the guard
 scripts/hooks/test-guard-pr-check-literal.sh	gnu-flag	2
 scripts/hooks/test-guard-relay-writes.sh	gnu-flag	5
 scripts/hooks/test-inject-initiative.sh	errexit	1
@@ -559,7 +558,6 @@ scripts/lanes/stop-worker.sh	gnu-flag	1
 scripts/lib/adopt-test-fixture.sh	mktemp	1
 scripts/lib/usage-attribution.sh	errexit	1
 scripts/lib/branch-shipped.sh	mktemp	1
-scripts/lib/gh-graphql-budget.sh	gnu-flag	1
 scripts/lib/orphan-branches.sh	kill-after	1
 scripts/lib/py-armor.sh	gnu-flag	1
 scripts/lib/qmd-bin.sh	gnu-flag	1
@@ -578,7 +576,6 @@ scripts/lib/test-detach.sh	mktemp	1
 scripts/lib/test-detect-hook-dup.sh	mktemp	1
 scripts/lib/test-doc-guard-map.sh	mktemp	1
 scripts/lib/test-ensure-workspace-trust.sh	mktemp	1
-scripts/lib/test-env-alias.sh	errexit	1
 scripts/lib/test-env-append.sh	mktemp	1
 scripts/lib/test-fix-qmd-stub.sh	mktemp	1
 scripts/lib/test-fixture-trap-clean.sh	errexit	1
@@ -733,12 +730,16 @@ scripts/telegram/restart-bridge.sh	errexit	1
 scripts/telegram/restart-bridge.sh	gnu-flag	1
 scripts/telegram/test-auto-action.sh	mktemp	1
 scripts/telegram/test-phi-egress-guard-parity.sh	mktemp	2
+scripts/test-adopt-adopted-cmds.sh	errexit	1	split from test-adopt.sh with its findings; the moved lines are unchanged
 scripts/test-adopt-features.sh	errexit	12
 scripts/test-adopt-hooks-chain.sh	errexit	1	split from test-adopt-features.sh with its findings; the moved lines are unchanged
 scripts/test-adopt-hooks-gates.sh	errexit	1	split from test-adopt-features.sh with its findings; the moved lines are unchanged
 scripts/test-adopt-hooks-gates.sh	mktemp	1	split from test-adopt-features.sh with its findings; the moved lines are unchanged
+scripts/test-adopt-native-gates.sh	errexit	3	split from test-adopt.sh with its findings; the moved lines are unchanged
 scripts/test-adopt-only-hooks.sh	errexit	1
 scripts/test-adopt-provenance.sh	errexit	1	split from test-adopt-features.sh with its findings; the moved lines are unchanged
+scripts/test-adopt-qmd-jira.sh	errexit	1	split from test-adopt.sh with its findings; the moved lines are unchanged
+scripts/test-adopt-user-luna.sh	errexit	1	split from test-adopt.sh with its findings; the moved lines are unchanged
 scripts/test-adopt-wizard.sh	errexit	2	split from test-adopt-features.sh with its findings; the moved lines are unchanged
 scripts/test-adopt.sh	errexit	4
 scripts/test-check-ci.sh	mktemp	1
@@ -761,6 +762,8 @@ scripts/test-himmel-update-chain.sh	errexit	1
 scripts/test-himmel-update-chain.sh	mktemp	1
 scripts/test-himmel-update-check.sh	errexit	1
 scripts/test-himmel-update-hermes.sh	mktemp	1
+scripts/test-himmel-update-plugin-refresh.sh	errexit	1	run, never sourced; split verbatim from the plugin-update suite, whose fixture steps rely on set -e
+scripts/test-himmel-update-plugin-refresh.sh	mktemp	1	split verbatim from the plugin-update suite; mktemp -d honours TMPDIR and the suite runs on Linux only
 scripts/test-himmel-update-plugin-update.sh	errexit	1
 scripts/test-himmel-update-plugin-update.sh	mktemp	1
 scripts/test-himmel-update-versions.sh	errexit	1

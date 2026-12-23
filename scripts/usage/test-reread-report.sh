@@ -29,7 +29,7 @@ C="bbbbbbbb-0000-0000-0000-000000000002"
 U="cccccccc-0000-0000-0000-000000000003"
 Z="dddddddd-0000-0000-0000-000000000004"
 {
-  echo '{"type":"custom-title","customTitle":"HIMMEL-9001-N9001-thing","sessionId":"'$W'"}'
+  echo '{"type":"custom-title","customTitle":"ACME-9001-N9001-thing","sessionId":"'$W'"}'
   arow $W 2026-11-04T10:00:00.000Z w1 10 1000 90
   arow $W 2026-11-04T10:00:00.000Z w1 10 1000 90
   arow $W 2026-11-04T10:30:00.000Z w2 10 2000 90
@@ -45,13 +45,13 @@ arow $W 2026-11-04T10:45:00.000Z s1 0 500 0 > "$SLUG/$W/subagents/agent-1.jsonl"
 } > "$SLUG/$C.jsonl"
 arow $U 2026-11-04T10:40:00.000Z u1 1 100 0 > "$SLUG/$U.jsonl"
 {
-  echo '{"type":"custom-title","customTitle":"HIMMEL-9002-N9002-quiet","sessionId":"'$Z'"}'
+  echo '{"type":"custom-title","customTitle":"ACME-9002-N9002-quiet","sessionId":"'$Z'"}'
   arow $Z 2026-11-04T12:00:00.000Z z1 1 null 0
 } > "$SLUG/$Z.jsonl"
 
 P="eeeeeeee-0000-0000-0000-000000000005"
 {
-  echo '{"type":"custom-title","customTitle":"HIMMEL-9003-N9003-bg","sessionId":"'$P'"}'
+  echo '{"type":"custom-title","customTitle":"ACME-9003-N9003-bg","sessionId":"'$P'"}'
   arow $P 2026-11-01T09:00:00.000Z p0 1 10 0
 } > "$SLUG/$P.jsonl"
 touch -t 202611010900.00 "$SLUG/$P.jsonl" || exit 1

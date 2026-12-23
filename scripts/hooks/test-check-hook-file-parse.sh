@@ -26,9 +26,6 @@ FAIL=0
 pass() { printf '  PASS: %s\n' "$1"; PASS=$((PASS + 1)); }
 fail() { printf '  FAIL: %s\n' "$1"; [ $# -ge 2 ] && printf '        %s\n' "$2"; FAIL=$((FAIL + 1)); }
 
-# assert_rc <label> <want> <got> [extra] and assert_err <label> <ere>: if/else
-# forms on purpose. The A && B || C shape reads as if-then-else but is not one
-# (C also runs when B fails), and shellcheck flags it as SC2015.
 assert_rc() {
     if [ "$3" = "$2" ]; then pass "$1"; else fail "$1" "expected rc=$2, got $3${4:+ - $4}"; fi
 }
@@ -43,12 +40,6 @@ trap cleanup EXIT
 Q="$(printf '\047')"
 mkdir -p "$TMP/scripts/hooks" "$TMP/scripts/other"
 
-# A hook-shaped file whose awk program carries a prose apostrophe: the quote
-# ends the shell string, the file stops parsing, and (were it live) the hook
-# would deny every command. Built with printf so this suite's own source stays
-# parseable.
-# SC2016: the printf format strings carry literal $1/$cmd on purpose — they are
-# the fixture source being written to disk, not expansions here.
 # shellcheck disable=SC2016
 _write_broken() {
     {
@@ -64,8 +55,6 @@ _write_broken() {
     } > "$1"
 }
 
-# The shape `bash -n` cannot see: two prose apostrophes re-balance the file, so
-# it PARSES while awk receives a truncated program.
 # shellcheck disable=SC2016
 _write_truncated() {
     {
@@ -91,7 +80,6 @@ _write_clean() {
     } > "$1"
 }
 
-# run <tool> <file_path> -> echoes "<rc>"; stderr lands in $ERR.
 ERR="$TMP/err"
 run() {
     printf '{"tool_name":%s,"tool_input":{"file_path":%s}}' \
@@ -120,7 +108,6 @@ RC="$(run Write "$TRUNC")"
 assert_rc "parseable-but-truncated awk program denies" 2 "$RC"
 assert_err "refusal names [quote-break]" '\[quote-break\]'
 
-# Windows lane: the same file arrives with backslash separators.
 WINPATH="$(printf '%s' "$BROKEN" | tr '/' '\134')"
 RC="$(run Edit "$WINPATH")"
 assert_rc "backslash-separated path is still in scope" 2 "$RC"

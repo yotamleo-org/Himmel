@@ -1,19 +1,7 @@
 #!/usr/bin/env bash
-# test-dev-graph.sh — scripts/docs/check-dev-graph.sh fails when the development
-# graph (docs/guide/dev-graph/graph.json) no longer matches the code it names.
-#
-# J-DG0 rows, each on a fixture root with a one-script graph (no real repo
-# state is touched):
-#   (a) a removed, duplicated or unresolvable anchor fails, naming node + file;
-#   (b) a new exit code / WAKE kind / check / marker / CR-FIRST outcome with no
-#       graph decision fails;
-#   (c) a reshaped table header (parser finds fewer codes than its floor) fails;
-#   integrity (dangling edge, duplicate id, missing pos, unjoined walkthrough);
-#   selection (a source basename the suite does not name fails);
-# then the real graph passes against the real tree.
-#
+# test-dev-graph.sh — check-dev-graph.sh fails when the development graph no longer matches the code it names.
 # selector: names chief.sh chief-wait.sh tick.sh next-dispatchable.sh gen-briefs.py
-# selector: names headed-arm-worker.sh running-a-chief.md worker-preface.md check-commit-msg.sh
+# selector: names headed-arm-worker.sh running-a-chief.md rulings.md merges-and-fork-prs.md worker-preface.md check-commit-msg.sh
 # selector: names .pre-commit-config.yaml check-cr-before-push.sh pr-check.md
 # selector: names panel-first-pass.sh review-round.sh glossary.md grant-round.sh
 # selector: names check-cr-marker-on-pr-create.sh check-ci.sh ready-check.sh judge-ladder.sh
@@ -21,9 +9,7 @@
 # selector: names block-unresolved-cr-merge.sh wrap-subtree-check.sh worker-event.sh
 # selector: names residual-lines.sh wrap-merged.sh close-wrapped-worker.sh succession-tracker.sh
 # selector: names worker-jira-status.sh coderabbit-signal.sh review-merge-gate.sh cr-first-release.sh
-#
 # Platform guard: bash 3.2+, jq, awk, grep.
-# Usage: bash scripts/docs/test-dev-graph.sh
 set -u
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
@@ -40,11 +26,6 @@ trap 'rm -rf "$TMP"' EXIT
 
 command -v jq >/dev/null 2>&1 || { echo "not ok - jq not installed (the checker needs it, so nothing here could run)"; exit 1; }
 
-# --- fixture ---------------------------------------------------------------
-# fx <dir>: a root holding tool.sh (exit table), wake.sh (WAKE kinds),
-# release.sh (CR-FIRST outcomes),
-# gate.sh (numbered checks), preface.md (status markers), a suite naming them
-# all, and a graph that covers every one of them.
 fx() {
   d=$1
   mkdir -p "$d/bin"
@@ -115,14 +96,12 @@ EOF
 EOF
 }
 
-# run <dir> [extra args]: the checker on fixture <dir>; sets out + rc.
 run() {
   d=$1; shift
   out=$(bash "$CHECK" --root "$d" --graph "$d/graph.json" --suite "$d/suite.txt" "$@" 2>&1)
   rc=$?
 }
 
-# expect_fail <label> <needle...>: last run exited 1 and printed every needle.
 expect_fail() {
   label=$1; shift
   if [ "$rc" -ne 1 ]; then bad "$label: rc=$rc, want 1 :: $out"; return; fi
@@ -135,10 +114,8 @@ expect_fail() {
   ok "$label"
 }
 
-# mut <dir> <jq filter>: rewrite the fixture graph.
 mut() { jq "$2" "$1/graph.json" > "$1/graph.tmp" && mv "$1/graph.tmp" "$1/graph.json"; }
 
-# --- control ---------------------------------------------------------------
 D=$TMP/base; fx "$D"
 run "$D"
 if [ "$rc" -eq 0 ]; then ok "control: fixture graph passes"; else bad "control: rc=$rc :: $out"; fi
@@ -148,7 +125,6 @@ case $out in
   *) bad "control: --table lacks the resolved file:line :: $out" ;;
 esac
 
-# --- (a) anchors -----------------------------------------------------------
 D=$TMP/a1; fx "$D"
 sed -i.bak 's/refused thing/gone/' "$D/bin/tool.sh"
 run "$D"
@@ -169,7 +145,6 @@ mut "$D" '.nodes[0].sources[0].anchor = ""'
 run "$D"
 expect_fail "(a) empty anchor fails" "n.a" "empty anchor"
 
-# --- (b) new code with no graph decision ----------------------------------
 D=$TMP/b1; fx "$D"
 sed -i.bak 's/^#   11  other thing/#   11  other thing\n#   12  brand new refusal/' "$D/bin/tool.sh"
 run "$D"
@@ -211,14 +186,12 @@ mut "$D" '.coverage["bin/tool.sh"].mapped["10"] = "e.nope"'
 run "$D"
 expect_fail "(b) mapped to a missing edge fails" "bin/tool.sh" "e.nope"
 
-# --- (c) reshaped header under the floor ----------------------------------
 D=$TMP/c1; fx "$D"
 sed -i.bak -e 's/^#   10  refused thing/# - 10: refused thing/' -e 's/^#   11  other thing/# - 11: other thing/' "$D/bin/tool.sh"
 mut "$D" '.coverage["bin/tool.sh"] |= (.mapped = {} | .unmapped = {})'
 run "$D"
 expect_fail "(c) reshaped header: parser under its floor fails, not vacuous" "bin/tool.sh" "floor 3"
 
-# --- integrity -------------------------------------------------------------
 D=$TMP/i1; fx "$D"
 mut "$D" '.edges[0].to = "n.zzz"'
 run "$D"
@@ -281,7 +254,6 @@ for entry in '.nodes[0]' '.edges[0]'; do
   if [ "$rc" -eq 2 ]; then ok "integrity: $entry sources false is a usage error, not a pass"; else bad "integrity: $entry sources false rc=$rc, want 2 :: $out"; fi
 done
 
-# --- selection -------------------------------------------------------------
 D=$TMP/s1; fx "$D"
 printf '# selector: names tool.sh gate.sh release.sh preface.md\n' > "$D/suite.txt"
 run "$D"
@@ -291,8 +263,6 @@ printf '# selector: names tool.sh gate.sh release.sh preface.md\n# wake.sh\nwake
 run "$D"
 expect_fail "selection: a basename named off the '# selector: names' lines fails (the selector reads no other comment)" "wake.sh" "selector: names"
 
-# --- drawing data: token copy and path endpoints ---------------------------
-# The docs page loads its own byte copy of the canonical tokens.css.
 tokens_in_sync() { cmp -s "$1" "$2"; }
 CANON=$ROOT/site/src/styles/tokens.css
 COPY=$ROOT/docs/guide/dev-graph/tokens.css
@@ -303,8 +273,6 @@ printf ' ' >> "$D/copy.css"
 if tokens_in_sync "$D/canon.css" "$D/copy.css"; then bad "tokens: a one-byte edit to the copy still reads as in sync (vacuous)"; else ok "tokens: a one-byte edit to the copy fails the sync"; fi
 if tokens_in_sync "$CANON" "$COPY"; then ok "tokens: docs/guide/dev-graph/tokens.css is byte-identical to the canonical file"; else bad "tokens: docs/guide/dev-graph/tokens.css differs from site/src/styles/tokens.css"; fi
 
-# Prints the id of every edge whose wide path is missing, or does not start on its
-# source node's box and end on its target's, within 2 px. M/H/V paths only.
 # shellcheck disable=SC2016  # jq program text, not shell expansion
 PTS_JQ='
   def pts: reduce (scan("([MHV])\\s*(-?[0-9.]+)(?:\\s*,\\s*(-?[0-9.]+))?")) as $t ({pts: []};
@@ -339,7 +307,6 @@ if [ -f "$REAL" ]; then
     *"$first_id"*) ok "paths: a start moved 10 px off its box fails, naming $first_id" ;;
     *) bad "paths: a start moved 10 px off its box still passes (vacuous)" ;;
   esac
-  # two edges on one path, drawn in either direction, stack their badges and arrowheads and hide one
   shared_paths() { jq -r "$PTS_JQ"'[.edges[] | {id, p: ((.path.wide | pts) as $a | [$a, ($a | reverse)] | map(tojson) | min)}] | group_by(.p) | map(select(length > 1) | map(.id) | join("+")) | .[]' "$1"; }
   dups=$(shared_paths "$REAL")
   if [ -z "$dups" ]; then ok "paths: no two edges share one wide path"; else bad "paths: edges share a path: $dups"; fi
@@ -355,7 +322,6 @@ if [ -f "$REAL" ]; then
   esac
 fi
 
-# --- the real graph --------------------------------------------------------
 if [ -f "$ROOT/docs/guide/dev-graph/graph.json" ]; then
   out=$(bash "$CHECK" 2>&1); rc=$?
   if [ "$rc" -eq 0 ]; then ok "real graph matches the real tree"; else bad "real graph: rc=$rc :: $out"; fi
@@ -363,14 +329,11 @@ else
   bad "real graph docs/guide/dev-graph/graph.json is missing"
 fi
 
-# the ship-loop steps docs/daily-loop.md walks (ticket, CodeRabbit, review gate,
-# CI release, close) are drawn on the graph too
 missing=$(jq -r '[.nodes[].id, .edges[].id] as $ids
   | ["l.ticket", "g.coderabbit", "g.reviewgate", "g.release", "l.close", "e.release.go", "e.release.hold"]
   | map(select(IN($ids[]) | not)) | join(" ")' "$ROOT/docs/guide/dev-graph/graph.json" 2>&1)
 if [ -z "$missing" ]; then ok "ship loop: ticket, CodeRabbit, review gate, CI release and close are on the graph"; else bad "ship loop: missing from the graph: $missing"; fi
 
-# every basename the header comment promises is really named in this file
 for b in chief.sh chief-wait.sh tick.sh merge-on-green.sh go.sh check-ci.sh ready-check.sh; do
   if grep -qF "$b" "$SELF"; then :; else bad "suite does not name $b"; fi
 done

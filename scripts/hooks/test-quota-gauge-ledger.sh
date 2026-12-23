@@ -16,7 +16,6 @@ fail=0
 ok()  { echo "  PASS  $1"; pass=$((pass+1)); }
 bad() { echo "  FAIL  $1"; fail=$((fail+1)); }
 
-# assert_eq <desc> <expected> <actual>
 assert_eq() {
     if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (expected '$2', got '$3')"; fi
 }
@@ -35,28 +34,23 @@ if [ -f "$LEDGER" ]; then ok "ledger created at HIMMEL_QUOTA_GAUGE_LEDGER"; else
 total=$(wc -l < "$LEDGER" | tr -d ' ')
 assert_eq "exactly 2 lines" "2" "$total"
 
-# Both lines whole + parseable (python3 — same parser the auto-arm watchdog
-# depends on, so its availability is already a harness invariant).
 parse=$(python3 -c 'import json,sys
 n=0
 for line in sys.stdin:
     line=line.strip()
     if not line: continue
-    o=json.loads(line)  # raises on a malformed/merged line
+    o=json.loads(line)
     assert o["v"]==1 and "lane" in o and "used_pct" in o
     n+=1
 print(n)' < "$LEDGER" 2>/dev/null) || { bad "python3 parse failed"; echo "FAIL"; exit 1; }
 assert_eq "both lines JSON-parseable, v=1, full schema" "2" "$parse"
 
-# Path resolver honors the override.
 assert_eq "resolver honors HIMMEL_QUOTA_GAUGE_LEDGER" "$LEDGER" "$(quota_gauge_ledger_path)"
 
-# --emit prints one canonical row WITHOUT appending (byte-identical T22).
 emit=$(bash "$LIB" --emit claude arm-threshold 93 5h 2026-07-04T14:00:00Z "cap approached" 2026-07-04T12:00:00Z)
 expect='{"v":1,"ts":"2026-07-04T12:00:00Z","lane":"claude","source":"arm-threshold","used_pct":93,"window":"5h","reset_at":"2026-07-04T14:00:00Z","tier":null,"glm_peak":null,"note":"cap approached"}'
 assert_eq "--emit canonical line (byte-identical)" "$expect" "$emit"
 
-# Even a stale caller cannot revive the retired peak flag in a v1 row.
 serialized=$(bun -e 'const { serializeQuotaGauge } = await import(process.argv[1]);
 const row = { v: 1, ts: "2026-07-04T12:00:00Z", lane: "codex", source: "test", used_pct: 12, window: "weekly", reset_at: null, tier: null, glm_peak: true, note: null };
 console.log(JSON.parse(serializeQuotaGauge(row)).glm_peak);' "${LIB%/lib/quota-gauge-ledger.sh}/telegram/quota-gauge.ts")

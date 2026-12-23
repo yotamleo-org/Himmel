@@ -43,6 +43,8 @@ bound2=$((bound1 * 2))
 
 # shellcheck source=../../lib/worker-identity.sh
 . "$HERE/../../lib/worker-identity.sh"
+# shellcheck source=../../lib/flock.sh
+. "$HERE/../../lib/flock.sh" || exit 2
 bus="${SILENT_ACT_BUS:-$HERE/../../../marketplace/plugins/himmel-bus/bin/bus}"
 launcher="${SILENT_ACT_LAUNCHER:-$HERE/headed-arm-worker.sh}"
 confirm="${SILENT_ACT_CONFIRM:-$HERE/launch-confirm.sh}"
@@ -51,11 +53,11 @@ grace="${SILENT_ACT_NUDGE_GRACE_SECS:-300}"
 case "$grace" in ''|*[!0-9]*|???????*) grace=300 ;; *) grace=$((10#$grace)) ;; esac
 state="$bucket/silent-act.state"
 
-wdoc="$(jq -r --arg l "$label" '[(.workers // .legs)[]? | select(.label == $l)][0].doc // empty' "$manifest" 2>/dev/null)" || wdoc=""  # swallow-ok: an unreadable manifest names no doc, which owes a row at the relaunch
+wdoc="$(jq -r --arg l "$label" '[.workers[]? | select(.label == $l)][0].doc // empty' "$manifest" 2>/dev/null)" || wdoc=""  # swallow-ok: an unreadable manifest names no doc, which owes a row at the relaunch
 mtime=-
 age=""
 if [ -n "$wdoc" ] && [ -f "$wdoc" ]; then
-    mtime="$(stat -c %Y "$wdoc" 2>/dev/null)" || mtime=-  # gnu-ok: Linux-only kit; swallow-ok: no write time keys the worker on the label alone
+    mtime="$(stat -c %Y "$wdoc" 2>/dev/null || stat -f %m "$wdoc" 2>/dev/null)" || mtime=-  # gnu-ok: Linux-only kit; swallow-ok: no write time keys the worker on the label alone
     case "$mtime" in ''|*[!0-9]*) mtime=- ;; *) age=$(( ( $(date +%s) - mtime ) / 60 )) ;; esac
 fi
 
@@ -70,7 +72,7 @@ oneline() { printf '%s' "$1" | tr '\r\n\t<>' '    ' | tr -s ' ' | cut -c1-"${2:-
 last_words() {
     local projects="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects" files f title n text
     [ -d "$projects" ] && [ -n "$wdoc" ] && [ -f "$wdoc" ] || return 0
-    files="$(find "$projects" -mindepth 2 -maxdepth 2 -name '*.jsonl' -newer "$wdoc" -printf '%T@ %p\n' 2>/dev/null | sort -rn | cut -d' ' -f2-)"  # gnu-ok: Linux-only kit; swallow-ok: an unreadable projects dir yields no transcript and no last words
+    files="$(find "$projects" -mindepth 2 -maxdepth 2 -name '*.jsonl' -newer "$wdoc" -exec ls -t -- {} + 2>/dev/null)"  # swallow-ok: an unreadable projects dir yields no transcript and no last words
     while IFS= read -r f; do
         [ -n "$f" ] || continue
         title="$(head -n 20 "$f" 2>/dev/null | jq -rR 'fromjson? | select(.type == "custom-title" or .type == "agent-name") | .customTitle // .agentName // empty' 2>/dev/null)"  # swallow-ok: an unreadable or non-JSON start names no worker, so the file is skipped  # read-sink-ok: the start of a session file, to match it to this worker's names
@@ -94,9 +96,9 @@ nudge_epoch() {
 grace_left() { [ $(( $(date +%s) - $(nudge_epoch) )) -lt "$grace" ]; }
 nothing_due() { done_stage nudge && { [ "$silent" -lt "$bound2" ] || done_stage relaunch || grace_left; }; }
 if nothing_due; then echo "SILENT-ACT $label done"; exit 0; fi
-if command -v flock >/dev/null 2>&1; then
+if command -v himmel_flock >/dev/null 2>&1; then
     exec 8>>"$bucket/silent-act.$label.lock" || { echo "SILENT-ACT $label busy"; exit 0; }
-    flock -n 8 || { echo "SILENT-ACT $label busy"; exit 0; }  # prim-ok: a per-worker lock on its own file, held by this process alone; a second helper for the same worker waits for the next call
+    himmel_flock -n 8 || { echo "SILENT-ACT $label busy"; exit 0; }  # prim-ok: a per-worker lock on its own file, held by this process alone; a second helper for the same worker waits for the next call
     if nothing_due; then echo "SILENT-ACT $label done"; exit 0; fi
 fi
 

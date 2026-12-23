@@ -35,8 +35,6 @@ df_worker_active() {
     return 1
 }
 
-# --- changelog scoping: files touched by a feat/fix commit in range ---------
-# _df_inscope <root> <range> → newline list of in-scope changed files (sorted -u).
 _df_inscope() {
     local root="$1" range="$2" h s
     {
@@ -49,13 +47,12 @@ _df_inscope() {
     } | sort -u
 }
 
-# --- detector ---------------------------------------------------------------
 df_detect() {
     local range="$1" map="${2:-}" root="${3:-}"
     [ -n "$root" ] || root="$(git rev-parse --show-toplevel 2>/dev/null || true)"
     [ -n "$root" ] || return 0
     [ -n "$map" ]  || map="$root/scripts/hooks/doc-guard-map.tsv"
-    [ -f "$map" ]  || return 0     # no map → detector inert
+    [ -f "$map" ]  || return 0
 
     local _df_libdir
     _df_libdir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -67,13 +64,6 @@ df_detect() {
     local changed inscope
     changed="$(git -C "$root" diff --name-only "$range" 2>/dev/null || true)"
     inscope="$(_df_inscope "$root" "$range")" || inscope=""
-    # Intersect: a file is in-scope iff it is BOTH changed in this range AND
-    # touched by a feat/fix commit (critic F-B: in-scope ⊆ changed). This matters
-    # for THREE-dot ranges (SessionStart origin/main...HEAD, /pr-check $db...HEAD):
-    # `git log A...B` is the symmetric difference (can include main-side feat/fix
-    # commits when the branch is behind main) while `git diff A...B` is merge-base
-    # (branch-only). Without the intersection, main-side files would surface as
-    # false-positive nudges — eroding goal #5 near-zero-FP (round-2 critic #3).
     if [ -n "$inscope" ] && [ -n "$changed" ]; then
         inscope="$(printf '%s\n' "$inscope" | grep -Fxf <(printf '%s\n' "$changed") 2>/dev/null)" || inscope=""
     else
@@ -83,13 +73,9 @@ df_detect() {
     local live_rows=0 re doc hit
     while IFS=$'\t' read -r re doc; do
         [ -n "$re" ] || continue
-        [ -f "$root/$doc" ] || continue          # per-row inertness: target doc absent
+        [ -f "$root/$doc" ] || continue
         live_rows=$((live_rows + 1))
-        # doc-presence suppression: doc itself changed in range → already updated.
         if printf '%s\n' "$changed" | grep -qxF "$doc"; then continue; fi
-        # in-scope (feat/fix-touched) changed file matching this row's regex?
-        # `|| hit=""` is load-bearing under set -e: a non-matching row must NOT
-        # abort the loop and drop later rows (critic #1).
         hit="$(printf '%s\n' "$inscope" | grep -E "$re" | head -1)" || hit=""
         [ -n "$hit" ] || continue
         printf '%s\t%s\t%s\n' "$hit" "$doc" "source changed without updating doc"
@@ -101,7 +87,6 @@ df_detect() {
     return 0
 }
 
-# CLI mode when executed directly.
 if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
     df_detect "${1:?usage: doc-freshness.sh <range>}"
 fi

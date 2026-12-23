@@ -1,23 +1,6 @@
 #!/usr/bin/env node
-// repo-security-scan.mjs — advisory, read-only scan of a GitHub repo's
-// fetched content. Flags prompt injection in README / docs /
-// skill+command markdown, install scripts, obfuscated payloads, exfiltration
-// in setup scripts and suspicious dependencies.
-//
-// Advisory only: it reads text through `gh api`, never clones, never runs an
-// install script, never rejects a repo. Findings carry a fixed `kind` +
-// `detail` vocabulary and a sanitized path — never a snippet of the scanned
-// text — so a finding can sit in a dossier / note without carrying the
-// attacker's payload into a judge prompt.
-//
-// Usage: node repo-security-scan.mjs <owner>/<repo>      (prints JSON, exit 0)
-//   Exit codes: 0 — scan ran (flagged or not); 1 — bad usage.
-//   REPO_SCAN_GH_FIXTURE (file path or inline JSON keyed by `args.join(" ")`)
-//   swaps `gh` for a hermetic fixture, mirroring FOLLOW_GH_FIXTURE.
-//
-// The prompt-injection patterns are NOT duplicated here: the default scanFn
-// shells out to harvest-clip-body-batch.py --scan-only, the single source of
-// truth (INJECTION_PATTERNS), and returns its matched class names.
+// repo-security-scan.mjs — advisory, read-only scan of a GitHub repo's fetched
+// content; never clones, installs or rejects.
 
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -31,7 +14,7 @@ const SCREENER = join(TOOLS_DIR, "harvest-clip-body-batch.py");
 
 const MAX_FILES = 12;
 const MAX_FILE_BYTES = 200 * 1024;
-const MAX_LINE = 4000; // cap the shell-rule input per line
+const MAX_LINE = 4000;
 const SAFE_PATH_RE = /^[A-Za-z0-9_.@+\/-]{1,120}$/;
 const REPO_RE = /^[A-Za-z0-9_-][A-Za-z0-9_.-]*\/[A-Za-z0-9_-][A-Za-z0-9_.-]*$/;
 
@@ -67,7 +50,6 @@ function matchShellRules(text, path, findings) {
   const seen = new Set();
   for (const raw of String(text).split("\n")) {
     const line = raw.slice(0, MAX_LINE);
-    // Ordered token searches avoid retrying every command/upload combination.
     const command = /\b(curl|wget)\b/i.exec(line);
     const rest = command ? line.slice(command.index + command[0].length) : "";
     const upload = /(\s-d\b|--data|--upload-file|\s-F\b|\s-T\b|--post)/i.exec(rest);
@@ -123,7 +105,6 @@ function injectionClasses(text, scanFn) {
     try {
       unlinkSync(tmp);
     } catch {
-      // best-effort cleanup only
     }
   }
 }
@@ -166,7 +147,6 @@ function decode(blob) {
 const ROOT_FILE_RE = /^(package\.json|(install|setup|bootstrap)(\.sh)?|[A-Za-z0-9_-]+\.md)$/i;
 const MD_DIRS = ["commands", ".claude/commands"];
 const SKILL_DIRS = ["skills", ".claude/skills"];
-// an absent command/skill dir is normal; any other listing failure leaves content unscanned
 const MISSING_RE = /404|not found|no [A-Z_]*FIXTURE entry/i;
 
 function listFiles(fullName, ghFn, errors) {
@@ -191,7 +171,6 @@ function listFiles(fullName, ghFn, errors) {
   for (const dir of SKILL_DIRS) {
     for (const e of tryList(dir).filter((x) => x.type === "dir").slice(0, 5)) wanted.push(`${dir}/${e.name}/SKILL.md`);
   }
-  // root docs go last so the file cap never crowds out package.json, setup scripts, commands or skills
   const all = [...new Set([...wanted, ...rootDocs])];
   if (all.length > MAX_FILES) errors.push("truncated");
   return all.slice(0, MAX_FILES);

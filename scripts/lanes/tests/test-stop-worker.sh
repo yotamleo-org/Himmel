@@ -20,17 +20,10 @@ TMP_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/himmel-stop-worker.XXXXXX")
 cleanup() { [ -n "${TMP_ROOT:-}" ] && [ -d "$TMP_ROOT" ] && rm -rf "$TMP_ROOT" 2>/dev/null; }
 trap cleanup EXIT
 
-# stop-worker.sh no longer honors a plain BRIDGE_ROOT
-# env (a forged registry there would be an arbitrary-process-kill primitive
-# through the sanctioned STOP chokepoint). The hermetic fixture registry must
-# use the explicit test seam instead -- its name makes clear this is NOT the
-# canonical registry. BRIDGE_ROOT stays exported too (RUN G's G1/G2 need it
-# visible to a child stop-worker.sh invocation to prove it is ignored there).
 export BRIDGE_ROOT="$TMP_ROOT/bridge"
 export STOP_WORKER_BRIDGE_ROOT_OVERRIDE="$BRIDGE_ROOT"
 mkdir -p "$BRIDGE_ROOT/claudex-sessions"
 
-# mk_repo <dir> -- a real git repo with one commit, usable as a worker worktree.
 mk_repo() {
     local d="$1"
     mkdir -p "$d"
@@ -42,16 +35,11 @@ mk_repo() {
     git -C "$d" commit -q -m base
 }
 
-# mk_session <lane> <id> <status> <pid> <branch> [worker_worktree] [extra-json]
 mk_session() {
     local lane="$1" id="$2" status="$3" pid="$4" branch="$5" wt="${6:-}" extra="${7:-}"
-    local dir="$BRIDGE_ROOT/${lane}-sessions/$id"
+    local root=claudex-sessions; [ "$lane" = glm ] && root=glm-sessions
+    local dir="$BRIDGE_ROOT/$root/$id"
     mkdir -p "$dir"
-    # NOTE the single skip: with `node -e`, process.argv is
-    # [execPath, ...userArgs] — there is NO script-path element, so argv[1] is
-    # the FIRST user arg. Destructuring with two skips silently wrote the
-    # fixture to a file named after the second argument instead, node exited 0,
-    # and every registry lookup then reported "no lane worker matches".
     node -e '
 const fs=require("fs");
 const [,p,lane,status,pid,branch,wt,extra]=process.argv;
@@ -64,17 +52,10 @@ fs.writeFileSync(p,JSON.stringify(o,null,2));
 
 run_stop() { bash "$STOP" "$@" 2>&1; }
 
-# meta_status <meta.json> -- the session's recorded status ("" when unreadable).
 meta_status() {
     node -e 'try{process.stdout.write(String(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).status))}catch(_){}' "$1"
 }
 
-# Push-quarantine helpers. set_pushurl seeds the worktree-scoped
-# remote.origin.pushurl the way the retired lane quarantine used to
-# (repo-level extensions.worktreeConfig=true, then a --worktree scoped value)
-# -- the producer is gone, so this fixture now stands in for
-# residue left by a pre-removal dispatch; pushurl_of prints the current value,
-# or nothing when the key is absent.
 POISON="DISABLED-glm-quarantine"
 set_pushurl() {
     git -C "$1" config extensions.worktreeConfig true
@@ -84,20 +65,18 @@ pushurl_of() { git -C "$1" config --worktree --get remote.origin.pushurl 2>/dev/
 
 echo "RUN A: registry resolution + refusals"
 
-mk_session claudex claudex-done-1 "done" 0 claudex/done >/dev/null
+mk_session openrouter lane-done-1 "done" 0 lane/done >/dev/null
 out=$(run_stop nonexistent-session); rc=$?
 if [ "$rc" -eq 2 ]; then pass "A1: unknown target -> exit 2 (refused, not found)"; else fail "A1: expected rc=2, got $rc" "$out"; fi
 
-out=$(run_stop claudex-done-1); rc=$?
+out=$(run_stop lane-done-1); rc=$?
 if [ "$rc" -eq 3 ]; then pass "A2: non-running session -> exit 3"; else fail "A2: expected rc=3, got $rc" "$out"; fi
 
-# A raw pid must NOT be an accepted target -- that is the whole point of
-# resolving through the registry.
 out=$(run_stop 4242); rc=$?
 if [ "$rc" -eq 2 ]; then pass "A3: a raw pid is not a valid target (exit 2)"; else fail "A3: expected rc=2 for a raw pid, got $rc" "$out"; fi
 
-mk_session claudex claudex-unprobeable-1 running 0 claudex/unprobeable "" '{"pid_probe":"unprobeable"}' >/dev/null
-out=$(run_stop claudex-unprobeable-1); rc=$?
+mk_session openrouter lane-unprobeable-1 running 0 lane/unprobeable "" '{"pid_probe":"unprobeable"}' >/dev/null
+out=$(run_stop lane-unprobeable-1); rc=$?
 if [ "$rc" -eq 4 ]; then
     case "$out" in
         *"possibly alive"*) pass "A4: unprobeable liveness marker -> exit 4, treated as possibly alive, nothing signalled" ;;
@@ -107,14 +86,13 @@ else
     fail "A4: expected rc=4 for an unprobeable marker, got $rc" "$out"
 fi
 
-mk_session claudex claudex-nopid-1 running 0 claudex/nopid >/dev/null
-out=$(run_stop claudex-nopid-1); rc=$?
+mk_session openrouter lane-nopid-1 running 0 lane/nopid >/dev/null
+out=$(run_stop lane-nopid-1); rc=$?
 if [ "$rc" -eq 4 ]; then pass "A5: running session with pid 0 -> exit 4, nothing signalled"; else fail "A5: expected rc=4, got $rc" "$out"; fi
 
-# Two RUNNING sessions on one branch must not be stopped by branch name.
-mk_session claudex claudex-dup-a running 999001 claudex/dup >/dev/null
-mk_session claudex claudex-dup-b running 999002 claudex/dup >/dev/null
-out=$(run_stop claudex/dup); rc=$?
+mk_session openrouter lane-dup-a running 999001 lane/dup >/dev/null
+mk_session openrouter lane-dup-b running 999002 lane/dup >/dev/null
+out=$(run_stop lane/dup); rc=$?
 if [ "$rc" -eq 1 ]; then pass "A6: ambiguous branch match -> exit 1 (refuses to guess)"; else fail "A6: expected rc=1, got $rc" "$out"; fi
 
 mk_session glm retired-glm running 999004 glm/retired >/dev/null
@@ -122,35 +100,34 @@ out=$(run_stop retired-glm); rc=$?
 if [ "$rc" -eq 2 ]; then pass "A8: retired GLM session is not a stop target"; else fail "A8: expected rc=2, got $rc" "$out"; fi
 out=$(run_stop --list)
 if grep -q "retired-glm" <<<"$out"; then fail "A9: --list included retired GLM session" "$out"; else pass "A9: --list ignores retired GLM sessions"; fi
-if grep -q "claudex-done-1" <<<"$out" && grep -q "claudex-nopid-1" <<<"$out"; then
-    pass "A7: --list enumerates claudex sessions"
+if grep -q "lane-done-1" <<<"$out" && grep -q "lane-nopid-1" <<<"$out"; then
+    pass "A7: --list enumerates lane sessions"
 else
     fail "A7: --list missed a lane" "$out"
 fi
 
 echo "RUN B: checkpoint-before-signal"
 
-# B1: a dirty worker worktree is checkpointed, and --dry-run signals nothing.
 WT_B="$TMP_ROOT/wt-dirty"
 mk_repo "$WT_B"
 printf 'uncommitted work\n' > "$WT_B/file.txt"
 printf 'brand new\n' > "$WT_B/newfile.txt"
 set_pushurl "$WT_B" "$POISON"
-mk_session claudex claudex-dirty-1 running 999003 claudex/dirty "$WT_B" >/dev/null
-out=$(run_stop --dry-run claudex-dirty-1); rc=$?
+mk_session openrouter lane-dirty-1 running 999003 lane/dirty "$WT_B" >/dev/null
+out=$(run_stop --dry-run lane-dirty-1); rc=$?
 if [ "$rc" -eq 0 ]; then pass "B1: --dry-run on a dirty worker exits 0"; else fail "B1: expected rc=0, got $rc" "$out"; fi
-ckpt=$(git -C "$WT_B" rev-parse --verify --quiet refs/checkpoints/claudex-dirty-1-halt)
+ckpt=$(git -C "$WT_B" rev-parse --verify --quiet refs/checkpoints/lane-dirty-1-halt)
 if [ -n "$ckpt" ]; then
     pass "B2: the worker's dirty worktree was checkpointed BEFORE any signal"
 else
-    fail "B2: no refs/checkpoints/claudex-dirty-1-halt was created" "$out"
+    fail "B2: no refs/checkpoints/lane-dirty-1-halt was created" "$out"
 fi
-if [ "$(git -C "$WT_B" show "refs/checkpoints/claudex-dirty-1-halt:newfile.txt" 2>/dev/null)" = "brand new" ]; then
+if [ "$(git -C "$WT_B" show "refs/checkpoints/lane-dirty-1-halt:newfile.txt" 2>/dev/null)" = "brand new" ]; then
     pass "B3a: the checkpoint captured an UNTRACKED file (git stash create cannot)"
 else
     fail "B3a: untracked file missing from the checkpoint" "$out"
 fi
-if [ "$(git -C "$WT_B" show "refs/checkpoints/claudex-dirty-1-halt:file.txt" 2>/dev/null)" = "uncommitted work" ]; then
+if [ "$(git -C "$WT_B" show "refs/checkpoints/lane-dirty-1-halt:file.txt" 2>/dev/null)" = "uncommitted work" ]; then
     pass "B3b: the checkpoint captured the modified tracked file"
 else
     fail "B3b: modified tracked file missing from the checkpoint" "$out"
@@ -159,27 +136,21 @@ case "$out" in
     *"nothing signalled"*) pass "B4: --dry-run says explicitly that nothing was signalled" ;;
     *) fail "B4: dry-run output did not state that nothing was signalled" "$out" ;;
 esac
-# The worker's own index/worktree must be untouched by checkpointing.
 if [ -n "$(git -C "$WT_B" status --porcelain)" ]; then
     pass "B5: checkpointing left the worker's worktree dirty (did not commit or stash it)"
 else
     fail "B5: the worker's worktree was mutated by checkpointing" "$out"
 fi
-# B5b: --dry-run signals nothing, so the worker is still live and
-# its push tripwire must stay in place. Clearing the quarantine is part of
-# concluding a halt, never part of reporting what one WOULD do.
 if [ "$(pushurl_of "$WT_B")" = "$POISON" ]; then
     pass "B5b: --dry-run left the push quarantine intact (nothing signalled, worker still live)"
 else
     fail "B5b: --dry-run cleared remote.origin.pushurl on a worker it never signalled" "$out"
 fi
 
-# B6: a worktree that cannot be checkpointed ABORTS the stop of a LIVE worker --
-# fail-safe. The pid is a real running process so the refusal is the live case.
 sleep 300 &
 B6_PID=$!
-mk_session claudex claudex-badwt-1 running "$B6_PID" claudex/badwt "$TMP_ROOT/not-a-repo" >/dev/null
-out=$(run_stop claudex-badwt-1); rc=$?
+mk_session openrouter lane-badwt-1 running "$B6_PID" lane/badwt "$TMP_ROOT/not-a-repo" >/dev/null
+out=$(run_stop lane-badwt-1); rc=$?
 kill -0 "$B6_PID" 2>/dev/null; b6_alive=$?
 kill "$B6_PID" 2>/dev/null; wait "$B6_PID" 2>/dev/null
 if [ "$rc" -eq 5 ]; then
@@ -187,7 +158,7 @@ if [ "$rc" -eq 5 ]; then
 else
     fail "B6: expected rc=5, got $rc" "$out"
 fi
-if [ "$(meta_status "$BRIDGE_ROOT/claudex-sessions/claudex-badwt-1/meta.json")" = "running" ]; then
+if [ "$(meta_status "$BRIDGE_ROOT/claudex-sessions/lane-badwt-1/meta.json")" = "running" ]; then
     pass "B6b: the refused live worker's session stays running"
 else
     fail "B6b: a refused live worker was annotated" "$out"
@@ -198,16 +169,12 @@ else
     fail "B6c: a refused live worker was signalled" "$out"
 fi
 
-# B7: the recorded pid is ALREADY GONE and the worktree cannot be
-# checkpointed. Refusing protects nothing (there is no signal to send) and left
-# the dead session reading "running"; it must be annotated terminal, with an rc
-# that tells the checkpoint failure apart from a clean already-exited.
 sleep 300 &
 B7_PID=$!
 kill "$B7_PID" 2>/dev/null; wait "$B7_PID" 2>/dev/null
-mk_session claudex claudex-baddead-1 running "$B7_PID" claudex/baddead "$TMP_ROOT/not-a-repo" >/dev/null
-out=$(run_stop claudex-baddead-1); rc=$?
-B7_META="$BRIDGE_ROOT/claudex-sessions/claudex-baddead-1/meta.json"
+mk_session openrouter lane-baddead-1 running "$B7_PID" lane/baddead "$TMP_ROOT/not-a-repo" >/dev/null
+out=$(run_stop lane-baddead-1); rc=$?
+B7_META="$BRIDGE_ROOT/claudex-sessions/lane-baddead-1/meta.json"
 if [ "$rc" -eq 7 ]; then
     pass "B7: dead pid + uncheckpointable worktree exits 7 (distinct from the live refusal)"
 else
@@ -222,10 +189,9 @@ case "$(node -e 'try{process.stdout.write(String(JSON.parse(require("fs").readFi
     *"checkpoint-failed: no worker worktree recorded"*) pass "B7c: stop_checkpoint records why the checkpoint failed" ;;
     *) fail "B7c: stop_checkpoint does not record the checkpoint failure" "$out" ;;
 esac
-# B7d: --dry-run changes nothing, so it must not annotate.
-mk_session claudex claudex-baddead-2 running "$B7_PID" claudex/baddead2 "$TMP_ROOT/not-a-repo" >/dev/null
-out=$(run_stop --dry-run claudex-baddead-2); rc=$?
-if [ "$(meta_status "$BRIDGE_ROOT/claudex-sessions/claudex-baddead-2/meta.json")" = "running" ]; then
+mk_session openrouter lane-baddead-2 running "$B7_PID" lane/baddead2 "$TMP_ROOT/not-a-repo" >/dev/null
+out=$(run_stop --dry-run lane-baddead-2); rc=$?
+if [ "$(meta_status "$BRIDGE_ROOT/claudex-sessions/lane-baddead-2/meta.json")" = "running" ]; then
     pass "B7d: --dry-run on a dead worker with a failing checkpoint does not annotate"
 else
     fail "B7d: --dry-run annotated the session" "$out"
@@ -233,25 +199,16 @@ fi
 
 echo "RUN C: end-to-end stop of a live process"
 
-# A REAL child, spawned under `set -m` so it owns its process group -- the shape
-# proc-tree.sh documents. This is the ticket's "demonstrated end-to-end", not an
-# inspection.
 WT_C="$TMP_ROOT/wt-live"
 mk_repo "$WT_C"
 printf 'live work in progress\n' > "$WT_C/file.txt"
-# A real dispatch leaves this sentinel on the worker's worktree
-# for the life of the run; the spawner's restore is a `finally`, which a hard
-# kill never reaches. C5 below asserts this halt cleans it up.
 set_pushurl "$WT_C" "$POISON"
 set -m
 sleep 300 &
 LIVE_PID=$!
 set +m
-# started_at must correlate with the fixture's OWN start time -- stop-worker
-# now cross-checks the two (spawn-time identity correlation)
-# and refuses to signal a pid whose start time doesn't line up.
 LIVE_STARTED_AT="$(date -u +%Y-%m-%dT%H:%M:%S.000Z)"
-mk_session claudex claudex-live-1 running "$LIVE_PID" claudex/live "$WT_C" "$(printf '{"started_at":"%s"}' "$LIVE_STARTED_AT")" >/dev/null
+mk_session openrouter lane-live-1 running "$LIVE_PID" lane/live "$WT_C" "$(printf '{"started_at":"%s"}' "$LIVE_STARTED_AT")" >/dev/null
 
 if kill -0 "$LIVE_PID" 2>/dev/null; then
     pass "C0: fixture child $LIVE_PID is alive before the stop"
@@ -259,7 +216,7 @@ else
     fail "C0: fixture child never started"
 fi
 
-out=$(run_stop claudex-live-1); rc=$?
+out=$(run_stop lane-live-1); rc=$?
 if [ "$rc" -eq 0 ]; then pass "C1: stop-worker exits 0 on a live worker"; else fail "C1: expected rc=0, got $rc" "$out"; fi
 
 gone=0
@@ -272,29 +229,22 @@ if [ "$gone" -eq 1 ]; then
 else
     fail "C2: pid $LIVE_PID survived the stop" "$out"
 fi
-# No-op when C2 passed; on the C2 FAILURE path this keeps the suite from
-# blocking up to 5 minutes in `wait` on the surviving sleep fixture
-# (panel finding codex-1 @ 16a1012b; same kill-then-wait shape as RUN D).
 kill -9 "$LIVE_PID" 2>/dev/null
 wait "$LIVE_PID" 2>/dev/null
 
-if [ -n "$(git -C "$WT_C" rev-parse --verify --quiet refs/checkpoints/claudex-live-1-halt)" ]; then
+if [ -n "$(git -C "$WT_C" rev-parse --verify --quiet refs/checkpoints/lane-live-1-halt)" ]; then
     pass "C3: the halted worker's uncommitted work was checkpointed"
 else
     fail "C3: no checkpoint for the halted worker" "$out"
 fi
 
-st=$(node -e 'const fs=require("fs");process.stdout.write(String(JSON.parse(fs.readFileSync(process.argv[1],"utf8")).status))' "$BRIDGE_ROOT/claudex-sessions/claudex-live-1/meta.json" 2>/dev/null)
+st=$(node -e 'const fs=require("fs");process.stdout.write(String(JSON.parse(fs.readFileSync(process.argv[1],"utf8")).status))' "$BRIDGE_ROOT/claudex-sessions/lane-live-1/meta.json" 2>/dev/null)
 if [ "$st" = "stopped-by-parent" ]; then
     pass "C4: meta.json records status=stopped-by-parent (a later reader cannot read it as running)"
 else
     fail "C4: meta status is '$st', expected stopped-by-parent" "$out"
 fi
 
-# C5: the halt must not strand the push quarantine. The spawner
-# restores the pushurl in a `finally` that a hard kill never reaches, and with
-# the GLM lane dropped nothing else self-heals it -- so the chokepoint that
-# did the killing clears it.
 if [ -z "$(pushurl_of "$WT_C")" ]; then
     pass "C5: the stranded push quarantine was cleared from the halted worker's worktree"
 else
@@ -307,12 +257,6 @@ esac
 
 echo "RUN C-TZ: end-to-end stop of a live process under a non-UTC TZ (judge J1396B)"
 
-# proc_tree_process_identity (proc-tree.sh) pins TZ=UTC when it samples
-# `ps -o lstart=`, so identity_started_epoch (stop-worker.sh) must parse that
-# lstart back as UTC too. Before that fix, running stop-worker itself under a
-# non-UTC TZ made identity_started_epoch read the UTC-stamped lstart as LOCAL
-# time, drifting the correlation window by the zone offset and refusing to
-# stop a genuinely live, correctly-registered worker.
 WT_CTZ="$TMP_ROOT/wt-live-tz"
 mk_repo "$WT_CTZ"
 set -m
@@ -320,9 +264,9 @@ sleep 300 &
 LIVE_TZ_PID=$!
 set +m
 LIVE_TZ_STARTED_AT="$(date -u +%Y-%m-%dT%H:%M:%S.000Z)"
-mk_session claudex claudex-live-tz-1 running "$LIVE_TZ_PID" claudex/live-tz "$WT_CTZ" "$(printf '{"started_at":"%s"}' "$LIVE_TZ_STARTED_AT")" >/dev/null
+mk_session openrouter lane-live-tz-1 running "$LIVE_TZ_PID" lane/live-tz "$WT_CTZ" "$(printf '{"started_at":"%s"}' "$LIVE_TZ_STARTED_AT")" >/dev/null
 
-out=$(TZ=Europe/Berlin run_stop claudex-live-tz-1); rc=$?
+out=$(TZ=Europe/Berlin run_stop lane-live-tz-1); rc=$?
 if [ "$rc" -eq 0 ]; then
     pass "C-TZ1: stop-worker exits 0 on a live worker when run under TZ=Europe/Berlin"
 else
@@ -344,11 +288,6 @@ wait "$LIVE_TZ_PID" 2>/dev/null
 
 echo "RUN D: spawn-time identity correlation (recycled-pid refusal)"
 
-# A REAL live process, but its registry started_at is nowhere near when it
-# actually started -- simulates a registry that thinks a stale/recycled pid
-# is still its worker. Previously stop-worker.sh sampled this
-# process's identity fresh and verified it against ITSELF (a tautology) --
-# it would have happily signalled this process. The fix must refuse.
 WT_D="$TMP_ROOT/wt-mismatch"
 mk_repo "$WT_D"
 set -m
@@ -356,9 +295,9 @@ sleep 300 &
 MISMATCH_PID=$!
 set +m
 STALE_STARTED_AT="2020-01-01T00:00:00.000Z"
-mk_session claudex claudex-mismatch-1 running "$MISMATCH_PID" claudex/mismatch "$WT_D" "$(printf '{"started_at":"%s"}' "$STALE_STARTED_AT")" >/dev/null
+mk_session openrouter lane-mismatch-1 running "$MISMATCH_PID" lane/mismatch "$WT_D" "$(printf '{"started_at":"%s"}' "$STALE_STARTED_AT")" >/dev/null
 
-out=$(run_stop claudex-mismatch-1); rc=$?
+out=$(run_stop lane-mismatch-1); rc=$?
 if [ "$rc" -eq 4 ]; then
     pass "D1: a pid whose own start time does not correlate with the registered started_at is refused (exit 4)"
 else
@@ -378,28 +317,6 @@ wait "$MISMATCH_PID" 2>/dev/null
 
 echo "RUN E: leader confirmed-gone-before-any-signal records a truthful status"
 
-# _PROC_TREE_PROC_ROOT is proc-tree.sh's OWN documented test seam (see its
-# comment: "Overridable so a test can point it at an unreadable/absent
-# directory to exercise the 'probe unavailable' arm without needing a
-# genuinely-unreadable real /proc"). Pointing it at an empty dir makes
-# proc_tree_process_alive report "confirmed absent" for ANY pid regardless of
-# real OS state -- which deterministically drives proc_tree_terminate's
-# initial guard to rc=3 (leader already exited before any signal was sent)
-# without needing to win a real microsecond timing race. It does NOT affect
-# proc_tree_process_identity (reads the real /proc directly), so the earlier
-# spawn-time correlation check still runs against the REAL live process and
-# passes -- exercising exactly the TERM_RC=3 path the status-recording fix
-# targets. The process is never actually signalled; it is killed by the test
-# afterward as ordinary fixture cleanup.
-#
-# proc_tree_process_alive only consults
-# _PROC_TREE_PROC_ROOT on the Windows/MSYS branch (proc_tree_is_windows); on
-# POSIX it calls `kill -0` directly and ignores this seam entirely. Off
-# Windows/MSYS the override above would do nothing -- the real live fixture
-# gets genuinely TERM/KILL'd, and E2-E4 would assert on a code path that never
-# runs. Gate the whole RUN on the same probe proc-tree.sh's own
-# proc_tree_is_windows uses (kept inline rather than sourcing proc-tree.sh,
-# since this suite only ever invokes stop-worker.sh as a subprocess).
 if [ -r "/proc/$$/winpid" ]; then
     WT_E="$TMP_ROOT/wt-alreadygone"
     mk_repo "$WT_E"
@@ -408,11 +325,11 @@ if [ -r "/proc/$$/winpid" ]; then
     GONE_PID=$!
     set +m
     GONE_STARTED_AT="$(date -u +%Y-%m-%dT%H:%M:%S.000Z)"
-    mk_session claudex claudex-alreadygone-1 running "$GONE_PID" claudex/alreadygone "$WT_E" "$(printf '{"started_at":"%s"}' "$GONE_STARTED_AT")" >/dev/null
+    mk_session openrouter lane-alreadygone-1 running "$GONE_PID" lane/alreadygone "$WT_E" "$(printf '{"started_at":"%s"}' "$GONE_STARTED_AT")" >/dev/null
 
     FAKE_PROC_ROOT="$TMP_ROOT/fake-proc-root"
     mkdir -p "$FAKE_PROC_ROOT"
-    out=$(_PROC_TREE_PROC_ROOT="$FAKE_PROC_ROOT" bash "$STOP" claudex-alreadygone-1 2>&1); rc=$?
+    out=$(_PROC_TREE_PROC_ROOT="$FAKE_PROC_ROOT" bash "$STOP" lane-alreadygone-1 2>&1); rc=$?
     if [ "$rc" -eq 0 ]; then pass "E1: a leader confirmed-gone-before-signal still exits 0"; else fail "E1: expected rc=0, got $rc" "$out"; fi
     case "$out" in
         *"already exited"*) pass "E2: output reports the worker had already exited" ;;
@@ -423,7 +340,7 @@ if [ -r "/proc/$$/winpid" ]; then
     else
         fail "E3: the process was killed despite the confirmed-gone guard refusing to signal"
     fi
-    st=$(node -e 'const fs=require("fs");process.stdout.write(String(JSON.parse(fs.readFileSync(process.argv[1],"utf8")).status))' "$BRIDGE_ROOT/claudex-sessions/claudex-alreadygone-1/meta.json" 2>/dev/null)
+    st=$(node -e 'const fs=require("fs");process.stdout.write(String(JSON.parse(fs.readFileSync(process.argv[1],"utf8")).status))' "$BRIDGE_ROOT/claudex-sessions/lane-alreadygone-1/meta.json" 2>/dev/null)
     if [ "$st" = "already-exited" ]; then
         pass "E4: meta.json records status=already-exited, NOT stopped-by-parent (a later reader must not think this chokepoint acted)"
     else
@@ -437,52 +354,38 @@ fi
 
 echo "RUN F: pid already gone BEFORE identity sampling records a truthful status"
 
-# codex-1 (panel @ 10dc1730e9e627ea2ff957774db3163a2d1a6673): distinct from RUN
-# E's TERM_RC=3 path (which fires only after proc_tree_terminate's OWN initial
-# guard runs), this drives the EARLIER guard -- proc_tree_process_identity
-# finding nothing AND proc_tree_process_alive confirming absence, before
-# proc_tree_terminate is ever called. A registry record naming a pid that
-# never existed drives both functions to "confirmed absent" deterministically
-# on POSIX (`ps -p`/`kill -0`) and on Windows/Git Bash (no /proc/<pid>/winpid,
-# no $_PROC_TREE_PROC_ROOT/<pid> entry) without racing a real process's exit.
 WT_F="$TMP_ROOT/wt-gonebeforeidentity"
 mk_repo "$WT_F"
 set_pushurl "$WT_F" "$POISON"
 NEVER_EXISTED_PID=987654321
 FBI_STARTED_AT="$(date -u +%Y-%m-%dT%H:%M:%S.000Z)"
-mk_session claudex claudex-gonebeforeid-1 running "$NEVER_EXISTED_PID" claudex/gonebeforeid "$WT_F" "$(printf '{"started_at":"%s"}' "$FBI_STARTED_AT")" >/dev/null
+mk_session openrouter lane-gonebeforeid-1 running "$NEVER_EXISTED_PID" lane/gonebeforeid "$WT_F" "$(printf '{"started_at":"%s"}' "$FBI_STARTED_AT")" >/dev/null
 
-out=$(run_stop claudex-gonebeforeid-1); rc=$?
+out=$(run_stop lane-gonebeforeid-1); rc=$?
 if [ "$rc" -eq 0 ]; then pass "F1: pid already gone before identity sampling still exits 0"; else fail "F1: expected rc=0, got $rc" "$out"; fi
 case "$out" in
     *"already gone"*) pass "F2: output reports the pid was already gone" ;;
     *) fail "F2: output did not report the pid as already gone" "$out" ;;
 esac
-st=$(node -e 'const fs=require("fs");process.stdout.write(String(JSON.parse(fs.readFileSync(process.argv[1],"utf8")).status))' "$BRIDGE_ROOT/claudex-sessions/claudex-gonebeforeid-1/meta.json" 2>/dev/null)
+st=$(node -e 'const fs=require("fs");process.stdout.write(String(JSON.parse(fs.readFileSync(process.argv[1],"utf8")).status))' "$BRIDGE_ROOT/claudex-sessions/lane-gonebeforeid-1/meta.json" 2>/dev/null)
 if [ "$st" = "already-exited" ]; then
     pass "F3: meta.json records status=already-exited (a later reader must not see this session as still running)"
 else
     fail "F3: meta status is '$st', expected already-exited" "$out"
 fi
-# F4: the earlier of the two concluded-gone paths must clean up
-# too -- a worker that died on its own before the halt reached it strands the
-# quarantine exactly the same way.
 if [ -z "$(pushurl_of "$WT_F")" ]; then
     pass "F4: the already-gone path also cleared the stranded push quarantine"
 else
     fail "F4: remote.origin.pushurl is still '$(pushurl_of "$WT_F")' on the already-gone path" "$out"
 fi
 
-# F5-F6: ONLY the quarantine sentinel is cleared. An operator's
-# real per-worktree pushurl is not this chokepoint's to unset -- a halt that
-# silently deleted push configuration would be a worse bug than the leak.
 WT_F2="$TMP_ROOT/wt-realpushurl"
 mk_repo "$WT_F2"
 REAL_PUSHURL="git@example.invalid:operator/keepme.git"
 set_pushurl "$WT_F2" "$REAL_PUSHURL"
 F2_STARTED_AT="$(date -u +%Y-%m-%dT%H:%M:%S.000Z)"
-mk_session claudex claudex-realpushurl-1 running "$NEVER_EXISTED_PID" claudex/realpushurl "$WT_F2" "$(printf '{"started_at":"%s"}' "$F2_STARTED_AT")" >/dev/null
-out=$(run_stop claudex-realpushurl-1); rc=$?
+mk_session openrouter lane-realpushurl-1 running "$NEVER_EXISTED_PID" lane/realpushurl "$WT_F2" "$(printf '{"started_at":"%s"}' "$F2_STARTED_AT")" >/dev/null
+out=$(run_stop lane-realpushurl-1); rc=$?
 if [ "$rc" -eq 0 ]; then pass "F5: a halt on a worktree carrying a real pushurl still exits 0"; else fail "F5: expected rc=0, got $rc" "$out"; fi
 if [ "$(pushurl_of "$WT_F2")" = "$REAL_PUSHURL" ]; then
     pass "F6: a non-sentinel remote.origin.pushurl is left exactly as it was"
@@ -490,28 +393,19 @@ else
     fail "F6: the halt clobbered a real pushurl (now '$(pushurl_of "$WT_F2")')" "$out"
 fi
 
-# F7-F9: proc_tree_process_alive answers 0 alive /
-# 1 CONFIRMED absent / 2 probe-could-not-answer, and its contract forbids
-# reading 2 as absence. stop-worker tested it with a bare `if`, so an
-# unanswerable probe took the already-gone branch -- annotating a possibly-live
-# worker as exited and (with this ticket's cleanup) stripping its push
-# tripwire. Drive rc 2 deterministically by pointing proc-tree.sh's OWN test
-# seam at a path that does not exist: the pid entry is missing AND the root is
-# unreadable, which is exactly "the probe proves nothing". Gated like RUN E --
-# the seam is only consulted on the Windows/MSYS branch.
 if [ -r "/proc/$$/winpid" ]; then
     WT_F3="$TMP_ROOT/wt-probefailed"
     mk_repo "$WT_F3"
     set_pushurl "$WT_F3" "$POISON"
     F3_STARTED_AT="$(date -u +%Y-%m-%dT%H:%M:%S.000Z)"
-    mk_session claudex claudex-probefailed-1 running "$NEVER_EXISTED_PID" claudex/probefailed "$WT_F3" "$(printf '{"started_at":"%s"}' "$F3_STARTED_AT")" >/dev/null
-    out=$(_PROC_TREE_PROC_ROOT="$TMP_ROOT/no-such-proc-root" bash "$STOP" claudex-probefailed-1 2>&1); rc=$?
+    mk_session openrouter lane-probefailed-1 running "$NEVER_EXISTED_PID" lane/probefailed "$WT_F3" "$(printf '{"started_at":"%s"}' "$F3_STARTED_AT")" >/dev/null
+    out=$(_PROC_TREE_PROC_ROOT="$TMP_ROOT/no-such-proc-root" bash "$STOP" lane-probefailed-1 2>&1); rc=$?
     if [ "$rc" -eq 4 ]; then
         pass "F7: an unanswerable liveness probe is refused (exit 4), not read as confirmed absence"
     else
         fail "F7: expected rc=4 for an unanswerable liveness probe, got $rc" "$out"
     fi
-    st=$(node -e 'const fs=require("fs");process.stdout.write(String(JSON.parse(fs.readFileSync(process.argv[1],"utf8")).status))' "$BRIDGE_ROOT/claudex-sessions/claudex-probefailed-1/meta.json" 2>/dev/null)
+    st=$(node -e 'const fs=require("fs");process.stdout.write(String(JSON.parse(fs.readFileSync(process.argv[1],"utf8")).status))' "$BRIDGE_ROOT/claudex-sessions/lane-probefailed-1/meta.json" 2>/dev/null)
     if [ "$st" = "running" ]; then
         pass "F8: meta.json still reads running -- an unconfirmed absence must not be annotated as already-exited"
     else
@@ -528,16 +422,8 @@ fi
 
 echo "RUN G: registry-root override gating (CR, codex-1)"
 
-# G1: a plain BRIDGE_ROOT env WITHOUT the explicit STOP_WORKER_BRIDGE_ROOT_OVERRIDE
-# flag must be IGNORED -- the canonical root (~/.claude/handover/bridge) is used
-# instead, so the lookup MISSES this fixture registry entirely. Before the fix,
-# stop-worker.sh trusted a plain BRIDGE_ROOT the same way await-glm-worker.sh
-# does, which let a caller aim it at a forged registry and get an arbitrary-
-# process-kill primitive through the sanctioned STOP chokepoint. Run in a
-# subshell so `unset` does not affect the rest of this suite (every other RUN
-# needs the seam exported).
-mk_session claudex claudex-envonly-1 running 999005 claudex/envonly >/dev/null
-out=$(unset STOP_WORKER_BRIDGE_ROOT_OVERRIDE; bash "$STOP" claudex-envonly-1 2>&1); rc=$?
+mk_session openrouter lane-envonly-1 running 999005 lane/envonly >/dev/null
+out=$(unset STOP_WORKER_BRIDGE_ROOT_OVERRIDE; bash "$STOP" lane-envonly-1 2>&1); rc=$?
 if [ "$rc" -eq 2 ]; then
     pass "G1: plain BRIDGE_ROOT without the test flag is ignored -- canonical root used, fixture session not found (refused)"
 else
@@ -548,18 +434,14 @@ case "$out" in
     *) fail "G2: no warning printed for an ignored BRIDGE_ROOT" "$out" ;;
 esac
 
-# G3: with the explicit seam set (as every other RUN in this suite has it),
-# the fixture registry still resolves normally.
-mk_session claudex claudex-seamworks-1 "done" 0 claudex/seamworks >/dev/null
-out=$(run_stop claudex-seamworks-1); rc=$?
+mk_session openrouter lane-seamworks-1 "done" 0 lane/seamworks >/dev/null
+out=$(run_stop lane-seamworks-1); rc=$?
 if [ "$rc" -eq 3 ]; then
     pass "G3: with STOP_WORKER_BRIDGE_ROOT_OVERRIDE set, the fixture registry resolves normally (session found, not running)"
 else
     fail "G3: expected rc=3 (session found via the seam), got $rc" "$out"
 fi
 
-# G4: whenever the override IS active, a loud banner names it as a test
-# override -- never silently mistakable for the canonical registry.
 case "$out" in
     *"TEST OVERRIDE"*"registry root"*) pass "G4: the loud TEST OVERRIDE banner is printed when the seam is active" ;;
     *) fail "G4: no TEST OVERRIDE banner printed" "$out" ;;
@@ -567,12 +449,8 @@ esac
 
 echo "RUN H: STOP_WORKER_GRACE_SECS validation (CR round 2)"
 
-# H1: a non-numeric GRACE must be rejected BEFORE it ever reaches
-# proc_tree_terminate's `sleep "$grace"` -- a bad value there fails sleep at
-# once and silently collapses the TERM grace window. Refused with usage rc=1,
-# same as any other bad-input refusal.
-mk_session claudex claudex-badgrace-1 "done" 0 claudex/badgrace >/dev/null
-out=$(STOP_WORKER_GRACE_SECS="notanumber" run_stop claudex-badgrace-1); rc=$?
+mk_session openrouter lane-badgrace-1 "done" 0 lane/badgrace >/dev/null
+out=$(STOP_WORKER_GRACE_SECS="notanumber" run_stop lane-badgrace-1); rc=$?
 if [ "$rc" -eq 1 ]; then
     pass "H1: non-numeric STOP_WORKER_GRACE_SECS refused (exit 1)"
 else
@@ -583,18 +461,14 @@ case "$out" in
     *) fail "H2: refusal message did not explain the bad GRACE value" "$out" ;;
 esac
 
-# H3: a negative GRACE must also be refused -- the digit-class guard rejects
-# the leading '-' the same way it rejects letters.
-out=$(STOP_WORKER_GRACE_SECS="-5" run_stop claudex-badgrace-1); rc=$?
+out=$(STOP_WORKER_GRACE_SECS="-5" run_stop lane-badgrace-1); rc=$?
 if [ "$rc" -eq 1 ]; then
     pass "H3: negative STOP_WORKER_GRACE_SECS refused (exit 1)"
 else
     fail "H3: expected rc=1 for a negative GRACE, got $rc" "$out"
 fi
 
-# H4: unset GRACE still falls back to the documented default of 5s and the
-# rest of the run proceeds normally (not a refusal).
-out=$(unset STOP_WORKER_GRACE_SECS; run_stop claudex-badgrace-1); rc=$?
+out=$(unset STOP_WORKER_GRACE_SECS; run_stop lane-badgrace-1); rc=$?
 if [ "$rc" -eq 3 ]; then
     pass "H4: unset STOP_WORKER_GRACE_SECS falls back to the default, run proceeds (rc=3, session not running)"
 else

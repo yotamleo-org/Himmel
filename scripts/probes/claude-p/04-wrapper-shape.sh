@@ -21,10 +21,6 @@ echo "04 rc=$?"
 echo "04: structured_output field:"
 jq -c '{structured_output, result, is_error}' "$OUT_DIR/04.json" 2>/dev/null
 
-# --max-turns 1 is documented (RESULTS.md) to exhaust turns for this
-# schema+system-prompt combo; retry once with --max-turns 2 so this script
-# reproduces the actual recorded PASS artifact (tmp/04-retry.json), not just
-# the known-failing first attempt.
 TERMINAL_REASON="$(jq -r '.terminal_reason // ""' "$OUT_DIR/04.json" 2>/dev/null)"
 if [ "$TERMINAL_REASON" = "max_turns" ]; then
   echo "04: max_turns exhausted at --max-turns 1 — retrying with --max-turns 2"

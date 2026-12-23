@@ -22,7 +22,6 @@ import { renderSlice, buildEmitRecord } from './lib/provision.mjs';
 import { sliceFromIndex } from './lib/slice-index.mjs';
 import { UsageError } from './lib/errors.mjs';
 
-// Split a ';'-separated list into a trimmed, empty-dropped array.
 function parseList(s) {
   return String(s).split(';').map((x) => x.trim()).filter((x) => x.length > 0);
 }
@@ -49,9 +48,6 @@ export function parseArgs(argv) {
   return a;
 }
 
-// main(argv, deps). `now` is resolved here as a string ISO timestamp (the
-// collect.mjs precedent), NOT injected. Returns a string: the rendered slice
-// (slice) or an "appended=N dropped=M" summary (emit).
 export function main(argv, deps = { readRecords, appendRecords, compactLedger }) {
   const read = deps.readRecords ?? readRecords;
   const append = deps.appendRecords ?? appendRecords;
@@ -69,7 +65,6 @@ export function main(argv, deps = { readRecords, appendRecords, compactLedger })
       } catch { }
     }
     let records;
-    // Fail-open: a corrupt/half-written ledger must not break plan generation.
     try { records = read(a.ledger); }
     catch { return ''; }
     return renderSlice(fold(records), a.key);
@@ -77,7 +72,7 @@ export function main(argv, deps = { readRecords, appendRecords, compactLedger })
 
   if (a.verb === 'emit') {
     if (!a.ledger) throw new UsageError('emit: --ledger <path> is required');
-    const rec = buildEmitRecord(a, now); // throws UsageError on bad/empty/conflict
+    const rec = buildEmitRecord(a, now);
     const r = append(a.ledger, [rec]);
     return `appended=${r.appended} dropped=${r.dropped}`;
   }
@@ -91,8 +86,6 @@ export function main(argv, deps = { readRecords, appendRecords, compactLedger })
   throw new UsageError(`unknown verb: ${a.verb ?? '(none)'} (expected 'slice', 'emit' or 'compact')`);
 }
 
-// CLI entry (not exercised by hermetic tests). slice is fail-open (exit 0 even on
-// empty); UsageError → clean message + exit 1; unexpected → stack + exit 1.
 if (isMain(import.meta.url)) {
   try {
     const out = main(process.argv.slice(2));

@@ -49,7 +49,7 @@ export T3_SEND_BIN="$T/t3" T3_SEND_PROJECT="$T" STUB_LOG="$T/log"
 expect_eq "launch block printed, rc 0" "$rc" 0
 expect_in "block names the provider instance" "^provider: claudeAgent_t3-relay$" "$T/out"
 expect_in "block names the model router rule W9 gives, Haiku" "^model: claude-haiku-5-5$" "$T/out"
-expect_eq "the model came from one router ask row of rule W9" "$(jq -r 'select(.kind == "ask") | .rule' "$T/route-ledger.jsonl" 2>/dev/null | tr '\n' ' ')" "W9 "
+expect_eq "the model came from one router ask row of rule W9" "$(jq -r 'select(.event == "ask" and .kind == "relay") | .rule' "$T/route-ledger.jsonl" 2>/dev/null | tr '\n' ' ')" "W9 "
 STUB_LIST="$T/none.json" T3_RELAY_MODEL=claude-test-override bash "$RL" --brief "$T/brief.md" >"$T/out" 2>"$T/err"; rc=$?
 expect_eq "T3_RELAY_MODEL still overrides the router, rc 0" "$rc" 0
 expect_in "the override names its model" "^model: claude-test-override$" "$T/out"

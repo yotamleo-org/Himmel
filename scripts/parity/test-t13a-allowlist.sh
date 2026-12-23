@@ -1,26 +1,7 @@
 #!/usr/bin/env bash
-# Control for T13(a) of scripts/parity/test-ws5-invariants.sh.
-#
-# T13(a) refuses a new SessionStart/PreToolUse registration in any hooks.json
-# or .claude/settings.json. The vendored i-have-adhd plugin's
-# hooks.json registers one flag-gated SessionStart hook. The ruling is an
-# explicit allowlist of (path, event) pairs, NOT a VENDORED.md exemption: a
-# vendored PreToolUse hook, or a vendored SessionStart hook at an unlisted
-# path, must still trip the gate.
-#
-# End-to-end against real fixture repos (same shape as test-t13b-relocation.sh):
-#   1. the listed path adds SessionStart                       -> PASS
-#   2. the listed path adds SessionStart AND PreToolUse        -> FAIL (event not listed)
-#   3. an unlisted hooks.json beside a VENDORED.md, SessionStart -> FAIL (path not listed)
-#
-# Assertions use `case` glob matching, not `printf | grep -q`.
-#
+# Control for T13(a) of test-ws5-invariants.sh: only the allowlisted (path, event) hook registration passes.
 # Platform guard: any POSIX bash 3.2+.
-# Pure git + shell against a temp repo; the only
-# consumer is this shell test suite.
-#
-# Usage: bash scripts/parity/test-t13a-allowlist.sh
-# Exit 0 if all cases pass, 1 otherwise.
+# Usage: bash scripts/parity/test-t13a-allowlist.sh; exit 0 if all cases pass, 1 otherwise.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -34,9 +15,9 @@ pass() { printf '  PASS  %s\n' "$1"; }
 fail() { printf '  FAIL  %s\n' "$1"; failures=$((failures+1)); }
 
 SESSION='{"hooks":{"SessionStart":[{"matcher":"startup","hooks":[{"type":"command","command":"x"}]}]}}'
+PRE='{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"y"}]}]}}'
 BOTH='{"hooks":{"SessionStart":[{"matcher":"startup","hooks":[{"type":"command","command":"x"}]}],"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"y"}]}]}}'
 
-# run_case <name> <expect PASS|FAIL> <hooks.json path> <hooks.json body>
 run_case() {
     local name="$1" expect="$2" hpath="$3" body="$4"
     local dir="$TMP_ROOT/$name"
@@ -72,10 +53,10 @@ run_case() {
 }
 
 echo "== T13(a): the one allowlisted (path, event) pair =="
-run_case listed-session-start PASS marketplace/plugins/i-have-adhd/hooks/hooks.json "$SESSION"
+run_case listed-pre-tool-use PASS marketplace/plugins/himmel-guard/hooks/hooks.json "$PRE"
 
 echo "== T13(a): anything else still FAILS =="
-run_case listed-path-extra-event FAIL marketplace/plugins/i-have-adhd/hooks/hooks.json "$BOTH"
+run_case listed-path-extra-event FAIL marketplace/plugins/himmel-guard/hooks/hooks.json "$BOTH"
 run_case unlisted-vendored-path FAIL marketplace/plugins/other-vendored/hooks/hooks.json "$SESSION"
 
 if [ "$failures" -ne 0 ]; then

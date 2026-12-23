@@ -1,53 +1,8 @@
 #!/usr/bin/env bash
 # billed-opt-in: arming
-# steering-cull-cadence.sh — weekly read-only steering-file cull run.
-#
-# WHY: steering files grow with every agent mistake and nobody deletes lines;
-# without a recurring pass the savings erode within weeks. This runs
-# the vendored /writing-for-agents skill over himmel CLAUDE.md,
-# ~/.claude/CLAUDE.md, ~/.claude/RTK.md and the auto-memory MEMORY.md index,
-# writes a dated PROPOSAL doc, and tells the chief (chief) where
-# it is. It PROPOSES; it never edits a live file (claude runs with
-# --permission-mode plan and only the Read tool).
-#
-#   steering-cull-cadence.sh run  --proposal-dir <dir> [--chief <session>] [--repo <path>]
-#   steering-cull-cadence.sh arm  --proposal-dir <dir> [--chief <session>]
-#                                 [--day 0-6] [--time HH:MM] [--backend claude-api|claude-cli]
-#                                 [--api-account <letter>] [--force] [--dry-run]
-#   steering-cull-cadence.sh status
-#   steering-cull-cadence.sh disarm [--dry-run]
-#
-# The model emits one line per cut: `- [LOW|MEDIUM] <path>:<lines> — <why>`.
-# THIS script classifies, not the model: a cut counts as LOW only when the model
-# said LOW and <path> is repo-relative (not a live ~/.claude or memory file);
-# every other cut is ESCALATED. The chief inbox line
-# (`<bridge root>/consoles/<session>.md`, append-only, never created) carries
-# the proposal path and the two counts. --chief is an OVERRIDE; without it
-# the run resolves the live chief at RUN time: the newest held
-# `*-chief` queue lock from `queue-lock.sh status --sweep`, since chief
-# sessions are renamed on every succession and a general user has none. No live
-# chief, or no inbox for it, alerts via cadence-alert.sh instead.
-#
-#
-# OFF by default: only `arm` installs it; arming on a station is an operator
-# step after a VM proof. Unattended claude -p draws the same subscription
-# budget as interactive use, so a run first asks scripts/lib/usage-preflight.sh
-# and skips (rc 0) unless it prints PROCEED.
-#
-# Backend (STEERING_CULL_BACKEND, resolved by scripts/lib/llm-backend.sh): claude-cli
-# is the default, the bank-preflight path above; `arm` with no --backend
-# arms the cron runner on it. claude-api is the explicit opt-in: set
-# STEERING_CULL_BACKEND=claude-api, or `arm --backend claude-api --api-account <letter>` (auto is not accepted).
-# It sends the call through scripts/api-lane/claude-api.sh (API credit, Read tool only,
-# plan mode, a per-call budget STEERING_CULL_API_BUDGET_USD, default 0.50) and skips
-# bank-preflight here; it needs HIMMEL_API_LANE=on and HIMMEL_API_ACCOUNT=<letter> (else the run
-# refuses, rc 1). A refused or failed call inside claude-api.sh alerts and re-runs once
-# on the subscription behind its own usage preflight (docs/internals/api-lane.md).
-#
-# Seams (tests): STEERING_CULL_CLAUDE, STEERING_CULL_API_LANE, STEERING_CULL_PREFLIGHT_CMD,
-# STEERING_CULL_STATE_DIR, STEERING_CULL_DATE, STEERING_CULL_CRONTAB,
-# STEERING_CULL_RUNNER_DIR, STEERING_CULL_SWEEP_CMD, BRIDGE_ROOT, plus cadence-alert.sh's CADENCE_ALERT_*.
-# Platform: cron (Linux/macOS). Windows development is parked.
+# steering-cull-cadence.sh — weekly read-only steering-file cull run; PROPOSES in a dated doc, never edits a live file. Usage: run|arm|status|disarm; `run`/`arm` need --proposal-dir <dir> (optional --chief <session> override, --repo <path>; `arm` also --day 0-6 --time HH:MM --backend claude-api|claude-cli --api-account <letter> --force --dry-run).
+# OFF by default: only `arm` installs it (an operator step after a VM proof); a claude-cli run first asks scripts/lib/usage-preflight.sh and skips (rc 0) unless it prints a proceed verdict (claude-api skips that preflight). The script, not the model, classifies a cut: LOW only when the model said LOW and the path is repo-relative; every other cut is ESCALATED.
+# Backend STEERING_CULL_BACKEND: claude-cli (default); claude-api is the opt-in (`arm --backend claude-api --api-account <letter>`; needs HIMMEL_API_LANE=on and HIMMEL_API_ACCOUNT=<letter> else rc 1; budget STEERING_CULL_API_BUDGET_USD, default 0.50). Cron: Linux/macOS.
 set -uo pipefail
 
 TASK_NAME="HIMMEL-SteeringCull"
@@ -68,9 +23,6 @@ resolve_primary() {
     (cd "$(dirname "$common")" 2>/dev/null && pwd)
 }
 
-# live_chief <repo>: print the session name of the newest held *-chief / *-console queue
-# lock ("" if none). Lines look like `slug=<user>__<repo>__<session> ... age=<n>s
-# status=<TOKEN>`; a lock the sweep cannot vouch for is not live.
 live_chief() {
     local line slug age st best="" best_age=-1
     while IFS= read -r line; do
@@ -89,7 +41,6 @@ live_chief() {
 
 abs_dir() { (cd "$1" 2>/dev/null && pwd); }
 
-# json_field <field>: print one string field of the JSON on stdin ("" if absent).
 json_field() {
     node -e '
         let s = ""; process.stdin.on("data", d => s += d).on("end", () => {
@@ -99,7 +50,7 @@ json_field() {
 }
 
 cmd_run() {
-    local repo="" pdir="" chief="" claude pf out rc result err iserr date doc
+    local repo="" pdir="" chief="" claude pf out rc result err iserr date doc route_out routed_model
     local files="" f mem low=0 esc=0 cut path risk line inbox root backend prompt
     while [ $# -gt 0 ]; do
         case "$1" in
@@ -117,12 +68,13 @@ cmd_run() {
         echo "ERR steering-cull: STEERING_CULL_BACKEND='${STEERING_CULL_BACKEND:-}' is not accepted: claude-cli or claude-api only" >&2; return 1; }
     case "$backend" in
         claude-cli)
-            # bank-preflight gate: anything but PROCEED is a quiet skip, not a failure.
             if [ -n "${STEERING_CULL_PREFLIGHT_CMD:-}" ]; then pf="$("$STEERING_CULL_PREFLIGHT_CMD" 2>/dev/null | tail -n 1)"
             else pf="$(bash "$repo/scripts/lib/usage-preflight.sh" 2>/dev/null | tail -n 1)"; fi
             case "$pf" in
-                PROCEED*) ;;
-                *) echo "steering-cull: skipped, bank-preflight said: ${pf:-<nothing>}"; return 0 ;;
+                PROCEED|BANK-STALE|BANK-UNKNOWN) bash "$ALERT" clear steering-cull-skip ;;
+                *) echo "steering-cull: skipped, bank-preflight said: ${pf:-<nothing>}"
+                   bash "$ALERT" skip steering-cull-skip "${pf:-<none>}" "$STATE_DIR/last-run.json"
+                   return 0 ;;
             esac
             claude="${STEERING_CULL_CLAUDE:-$(command -v claude 2>/dev/null)}"
             [ -n "$claude" ] || { echo "ERR steering-cull: claude not on PATH" >&2; bash "$ALERT" fail steering-cull no-claude ""; return 1; }
@@ -142,20 +94,22 @@ cmd_run() {
     done
     [ -n "$files" ] || { echo "ERR steering-cull: no steering file found" >&2; bash "$ALERT" fail steering-cull no-files ""; return 1; }
 
+    if ! route_out="$(node "${STEERING_CULL_ROUTE_MJS:-$SCRIPT_DIR/../lanes/route.mjs}" ask --kind research --no-lanes)" \
+        || ! routed_model="$(printf '%s' "$route_out" | node -e 'const v=JSON.parse(require("fs").readFileSync(0,"utf8"))[process.argv[1]];if(!v)process.exit(1);process.stdout.write(String(v))' alias)"; then
+        echo "ERR steering-cull: route.mjs gave no model, no claude call" >&2; bash "$ALERT" fail steering-cull no-route ""; return 1
+    fi
     mkdir -p "$STATE_DIR" || return 2
     out="$STATE_DIR/last-run.json"
     prompt="Run the vendored writing-for-agents skill (.claude/skills/writing-for-agents/SKILL.md) READ-ONLY to find ways to cull these steering files. Never edit anything. Files (use absolute paths exactly as listed; for the repo CLAUDE.md write the path as CLAUDE.md):
 ${files}
 Output ONLY a proposal. One line per cut, exactly: - [LOW|MEDIUM] <path>:<lines> — <why>. LOW = a line that is duplicated, derivable from the repo, or a stale pointer. MEDIUM = anything that changes behaviour or needs judgement."
     if [ "$backend" = "claude-api" ]; then
-        # the lane owns --tools/--allowedTools: HIMMEL_API_TOOLS=Read is its Read-only grant.
         ( cd "$repo" && HIMMEL_API_TOOLS=Read HIMMEL_API_KIND=cull "$claude" -p "$prompt" \
-            --model sonnet --output-format json --permission-mode plan --max-budget-usd "${STEERING_CULL_API_BUDGET_USD:-0.50}" ) > "$out" 2> "$STATE_DIR/last-run.err"
+            --model "$routed_model" --output-format json --permission-mode plan --max-budget-usd "${STEERING_CULL_API_BUDGET_USD:-0.50}" ) > "$out" 2> "$STATE_DIR/last-run.err"
     else
-        # claude -p bills an exported API key outside the API lane's accounting
         ( cd "$repo" && env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN "${LLM_API_ORG_KEY_UNSET[@]}" -u LQ_API_KEY \
             "$claude" -p "$prompt" \
-            --model sonnet --output-format json --permission-mode plan --tools Read --allowedTools Read ) > "$out" 2> "$STATE_DIR/last-run.err"
+            --model "$routed_model" --output-format json --permission-mode plan --tools Read --allowedTools Read ) > "$out" 2> "$STATE_DIR/last-run.err"
     fi
     rc=$?
     iserr="$(json_field is_error < "$out" 2>/dev/null)"
@@ -188,7 +142,7 @@ Output ONLY a proposal. One line per cut, exactly: - [LOW|MEDIUM] <path>:<lines>
     {
         printf -- '---\ntype: proposal\nsource: steering-cull-cadence\ndate: %s\n---\n\n' "$date"
         printf '# Steering-file cull proposal %s\n\n' "$date"
-        printf -- '- low: %s (repo-file cuts, safe to batch into one PR)\n- escalated: %s (medium, or any live-file cut; supervisor session decides)\n\n' "$low" "$esc"
+        printf -- '- low: %s (repo-file cuts, safe to batch into one PR)\n- escalated: %s (medium, or any live-file cut; the chief decides)\n\n' "$low" "$esc"
         printf '%s\n' "$result"
     } > "$doc" || return 2
 
@@ -199,7 +153,6 @@ Output ONLY a proposal. One line per cut, exactly: - [LOW|MEDIUM] <path>:<lines>
     fi
     root="${BRIDGE_ROOT:-${HOME:-}/.claude/handover/bridge}"
     inbox="$root/consoles/$chief.md"
-    # A test on the station never writes a real bridge inbox; only exit 77 refuses.
     guard_rc=0
     bash "$SCRIPT_DIR/../lib/test-run-guard" check steering-cull-inbox "$inbox" || guard_rc=$?
     if [ "$guard_rc" = 77 ]; then
@@ -213,8 +166,6 @@ Output ONLY a proposal. One line per cut, exactly: - [LOW|MEDIUM] <path>:<lines>
     return 1
 }
 
-# "no crontab for <user>" is an empty table; any other read failure is an error
-# (installing over it would drop the operator's other jobs).
 cron_read() {
     local err
     CRON_TAB=""
@@ -246,7 +197,7 @@ cmd_arm() {
         esac
     done
     [ -n "$pdir" ] || { echo "ERR steering-cull: --proposal-dir is required" >&2; return 1; }
-    case "$pdir" in /*) ;; *) pdir="$PWD/$pdir" ;; esac  # cron runs from another cwd
+    case "$pdir" in /*) ;; *) pdir="$PWD/$pdir" ;; esac
     [[ "$day" =~ ^[0-6]$ ]] || { echo "ERR steering-cull: --day must be 0-6, got: $day" >&2; return 1; }
     [[ "$time" =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] || { echo "ERR steering-cull: --time must be HH:MM, got: $time" >&2; return 1; }
     if [ -n "$backend" ]; then
@@ -269,13 +220,11 @@ cmd_arm() {
         return 3
     fi
     runner="$RUNNER_DIR/steering-cull-cadence.sh"
-    # cron reads an unescaped % as a newline, even inside quotes.
     entry="${time#*:} ${time%:*} * * $day \"${runner//%/\\%}\" # $TASK_NAME"
     if [ "$dry" -eq 1 ]; then
         echo "DRY steering-cull: would write $runner and install: $entry"
         return 0
     fi
-    # A test on the station never writes the real crontab or a runner under the real home; only exit 77 refuses.
     local guard_rc=0
     bash "$SCRIPT_DIR/../lib/test-run-guard" check --tool "$CRONTAB_BIN" steering-cull-arm "$RUNNER_DIR" || guard_rc=$?
     [ "$guard_rc" -ne 77 ] || return 77
@@ -289,7 +238,6 @@ cmd_arm() {
             printf 'export STEERING_CULL_BACKEND=claude-api HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=%q\n' "$acct"
         elif [ "$backend" = "claude-cli" ]; then
             printf 'export STEERING_CULL_BACKEND=claude-cli\n'
-            # cron cannot read the macOS Keychain login: the claude-cli runner loads the token file.
             cadence_oauth_token_lines
         fi
         printf 'log=%q\n' "$RUNNER_DIR/steering-cull-cadence.log"
@@ -321,7 +269,6 @@ cmd_disarm() {
     cron_read || return 4
     if [ -z "$(cron_entry)" ]; then echo "steering-cull-cadence: nothing armed — disarm is a no-op"; return 0; fi
     if [ "$dry" -eq 1 ]; then echo "DRY steering-cull: would remove the $TASK_NAME crontab entry"; return 0; fi
-    # A test on the station never writes the real crontab or a runner under the real home; only exit 77 refuses.
     local guard_rc=0
     bash "$SCRIPT_DIR/../lib/test-run-guard" check --tool "$CRONTAB_BIN" steering-cull-disarm "$RUNNER_DIR" || guard_rc=$?
     [ "$guard_rc" -ne 77 ] || return 77

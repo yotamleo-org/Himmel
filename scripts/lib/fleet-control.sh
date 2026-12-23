@@ -12,9 +12,6 @@
 # snapshots here; fleet_runtime.py serializes commitment with anchor updates.
 # This reader supplies no liveness, pause acknowledgement or reconciliation.
 
-# shellcheck source=scripts/lib/legacy-names.sh
-# shellcheck disable=SC1091
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/legacy-names.sh"
 
 fleet_control_path() (
     [ "$#" -eq 1 ] && [ -n "$1" ] || exit 1
@@ -27,7 +24,6 @@ fleet_control_path() (
 
 fleet_control_manifest_valid() {
     local w='def W: .workers;'
-    if legacy_names_on; then w='def W: (.workers // .legs);'; fi
     { [ "$1" = - ] || { [ -f "$1" ] && [ ! -L "$1" ]; }; } && jq -e -s "$w"'
         length == 1 and (.[0] | type == "object" and .schema == 1
         and (W | type == "array") and all(W[]; type == "object"
@@ -73,8 +69,6 @@ fleet_control_show() (
         if [ "$ref" != "$anchor" ]; then state=mismatch
         elif [ ! -e "$anchor" ] && [ ! -L "$anchor" ]; then state=missing
         elif [ ! -f "$anchor" ] || [ -L "$anchor" ]; then state=invalid
-        # Read and validate one immutable snapshot, so an intervening rename
-        # cannot combine an old family with new mode/generation/target.
         else
             if ! ref=$(cat -- "$anchor"); then state=invalid
             elif ! printf '%s\n' "$ref" | jq -e -s "$FLEET_CONTROL_VALID" >/dev/null 2>&1; then state=invalid

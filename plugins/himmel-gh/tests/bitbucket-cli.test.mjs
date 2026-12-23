@@ -1,9 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { bitbucketCli } from '../lib/forge/bitbucket-cli.mjs';
 
-// BITBUCKET_CLI accepts a JSON-array form parsed as exact argv (no
-// space-split), so a path containing a space in process.execPath survives
-// intact. The legacy space-split string form stays for back-compat.
 describe('bitbucketCli override parsing', () => {
   it('parses a JSON-array BITBUCKET_CLI as exact argv (preserves spaced paths)', () => {
     const env = {
@@ -23,8 +20,6 @@ describe('bitbucketCli override parsing', () => {
   });
 
   it('falls back to space-split when a [-leading value is not valid JSON', () => {
-    // Not parseable as JSON → treated as a (degenerate) space-split string,
-    // never throws.
     expect(bitbucketCli({ BITBUCKET_CLI: '[not json' })).toEqual(['[not', 'json']);
   });
 

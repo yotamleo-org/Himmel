@@ -2,78 +2,14 @@
 # chief-duty-sweep.sh — one line per chief action still owed, nothing when none is.
 #
 #   chief-duty-sweep.sh --doc <chief doc> --workers-from <fleet manifest> [--bucket <dir>]
-#
-# This reads the fleet manifest, the worker docs' Results tails, the open PRs, the CI runs cache, the
-# verdicts, the Jira mirror (through the dispatcher's dispositions) and owed.jsonl, and prints
-#   DUTY <kind> <id> :: <why> :: next: <command>
-# for each of twelve kinds:
-#   go-owed        a standing READY (no FINDING, HALTED, BLOCKED, PARKED-*, WRAPPED or MERGED after
-#                  it) at the PR's current head, with no GO file
-#   merge-owed     the GO file exists (10 min old or more), the PR is open at that head, and the
-#                  worker's lane is not native (a native worker merges itself)
-#   answer-owed    a BLOCKED, or a FINDING, with no RESOLVED, READY, HALTED, WRAPPED or MERGED after it
-#   ci-masked      an open non-draft same-repo PR to main whose newest CI run at its head is cancelled
-#                  or failed while an older CI run at that head succeeded
-#   judge-owed     a standing READY at a head with no verdict, where the PR has a verdict at another
-#                  head and delta-class.sh says the push needs a judge (judge-running once its spec
-#                  was dispatched within 60 min)
-#   dispatch-owed  an operator-directed To Do ticket the dispatcher lists LOCAL, CLOUD, DESIGN or SERIES
-#   owed-stale     an owed.jsonl row open for OWED_STALE_SECS (default 14400) or more
-#   stalled-pr     an open, non-draft PR whose head sha and whose owner's last Results bullet have both been
-#                  unchanged for CHIEF_DUTY_STALL_SECS (default 3600), with owner, last marker, age and the
-#                  one thing it waits on (a ruling, a judge or GO, CI, an operator ask, a launcher state)
-#   dead-wake      a HELD queue entry with wake=done:<KEY> where KEY has no live worker and no dispatchable
-#                  row, or an open PR with no live owner that no hold names: a chief defect to re-rule
-#   silent-owed    a `SILENT-ACT <worker> live-silent` bullet in the chief doc's Results with no
-#                  `SILENT-ACTED <worker> unblocked|relaunched|closed` bullet after it; the row quotes the
-#                  worker's last words. `--silent-only --doc <chief doc>` prints only these rows, reading
-#                  nothing but the doc (chief.sh next refuses on one)
-#   guard-refusal  a new (guard, rule, instance) class in the guard-refusals ledger. The line names those
-#                  three fields only (a field that is not a plain token prints as non-token, an empty one
-#                  as -). It is printed once; a row of the same class dated inside 24 h of that wake folds
-#                  into it, and a later one wakes again
-#   resume-unowned an open RESUME doc (an open-resume-notes.sh NOTE row) whose ticket has no live worker, no
-#                  open PR and no Live state `pool-disposition:` line with a wake=pr:<n> or a wake=done:<KEY>
-#                  whose KEY has a live owner (the grammar of chief-sections/live-state.md; the queue: line
-#                  is not read; an unreadable chief doc is unread). A wake=proof:<KEY> (the work is
-#                  finished, its proof is owed), wake=operator or wake=upstream:<what> (an outside event) or
-#                  wake=chief:<what> (an action only the chief can do, <what> a word with no space or comma)
-#                  also owns the note: it raises no duty and prints its own non-blocking
-#                  `NOTE resume-waits <KEY> <doc> <age> :: <why>` row naming the event (a chief: row says the
-#                  chief does it); wake=date: and wake=file: still hold nothing. A duty is printed as
-#                  `DUTY resume-unowned <KEY> <doc> <age> :: <why>`; a wake=done:<label> on a worker in no
-#                  fleet manifest, and a wake=done:<own key> (a self-wait), are named stale in <why>. The notes are a copy refreshed in the background
-#                  (CHIEF_DUTY_SWEEP_RESUME_NOTES in tests), read only when its trailer says complete and it is
-#                  1800 s old or less. `--resume-only --doc <chief doc> --workers-from <manifest> --notes <file>`
-#                  prints only these rows from that notes output (chief.sh next refuses on one)
-# A clean fleet prints nothing and exits 0. An input that cannot be read prints one
-#   DUTY? <source> unread
-# line and the kinds that depend on it are left out: an unread input never adds an item.
-#
-# Two acts are done here, both reserved in a file before they happen so a kill never repeats one:
-#   DUTY-RAN ci-masked <pr>@<head7> rerun <run id> rc=<rc>
-#       one `gh run rerun <id> --failed` for a cancelled first-attempt run that masks a green one;
-#       never for a failure, an attempt 2 or more, a draft, a fork, a base other than main, a run
-#       already tried, within 60 min of a cancel-runs.sh stamp, more than 2 per sweep or 10 per hour;
-#       CHIEF_DUTY_AUTORUN=0 turns it off.
-#   <state>/chief-duty-judge/<pr>-<head7>.json
-#       a spec for gen-judge-brief.py (--dispatch-json), written once and never rewritten.
-#   <state>/chief-duty-sweep-stall.tsv
-#       the clock of each open PR: head, owner-tail checksum and the epoch they were first seen unchanged.
-#   <state>/chief-duty-sweep-refusals.tsv
-#       the last-woken epoch of each refusal class, written after its line is printed.
-# It writes nothing else: no GO, verdict, message, bucket file or Jira row.
-#
-# Seams (tests): CHIEF_DUTY_SWEEP_NOW (epoch), _PRS (a `gh pr list` JSON file), _RUNS (the CI runs
-# cache), _GO_ROOT, _MIRROR, _DISPOSITIONS (dispatcher output), _RESUME_NOTES (open-resume-notes.sh output), _GH, _DELTA (delta-class.sh), _OWE,
-# TICK_STATE_DIR, CANCEL_RUNS_PACE_STATE, HIMMEL_GUARD_REFUSALS_LOG, HIMMEL_LEDGERS_JSON.
-# Exit 0, or 2 on a usage error. Linux-only kit; bash 3.2-safe apart from flock.
 # shellcheck disable=SC2031  # bucket, anchor and gh_bin are assigned once in the main shell; the pipelines below only read them
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/../../.." && pwd)"
 # shellcheck source=../../lib/git-clean.sh
 . "$REPO/scripts/lib/git-clean.sh" || exit 2
+# shellcheck source=../../lib/flock.sh
+. "$REPO/scripts/lib/flock.sh" || exit 2
 git_env_scrub
 
 usage() { echo "usage: chief-duty-sweep.sh --doc <chief doc> --workers-from <fleet manifest> [--bucket <dir>]
@@ -142,10 +78,10 @@ unread() { add "DUTY? $1 unread"; }
 short() { printf '%s' "${1:0:7}"; }
 
 fleet_ok=1
-legs=$(jq -r '(.workers // .legs // [])[]? | [(.label // ""), (.doc // ""), (.lane // "unknown")] | @tsv' "$from" 2>/dev/null) || legs=""  # swallow-ok: an unreadable manifest reads as no legs, named below
-if ! jq -e '(.workers // .legs) | type == "array" and all(.[]; type == "object" and all((.label, .doc, .lane); . == null or type == "string"))' "$from" >/dev/null 2>&1; then
+fleet_rows=$(jq -r '(.workers // [])[]? | [(.label // ""), (.doc // ""), (.lane // "unknown")] | @tsv' "$from" 2>/dev/null) || fleet_rows=""  # swallow-ok: an unreadable manifest reads as no workers, named below
+if ! jq -e '.workers | type == "array" and all(.[]; type == "object" and all((.label, .doc, .lane); . == null or type == "string"))' "$from" >/dev/null 2>&1; then
     unread "fleet"
-    legs=""
+    fleet_rows=""
     fleet_ok=0
 fi
 
@@ -169,7 +105,7 @@ while IFS=$'\t' read -r label ldoc lane; do
         lb=""; om=""
     fi
     owners="$owners$(printf '%s\t%s\t%s\t%s\t%s' "$okey" "$label" "$ldoc" "${om:--}" "$lb")"$'\n'
-done <<< "$legs"
+done <<< "$fleet_rows"
 live_owner() {
     printf '%s' "$owners" | awk -F'\t' -v k="$1" '$1 == k && $4 !~ /^(WRAPPED|HALTED|MERGED)$/ { print; exit }'
 }
@@ -185,7 +121,7 @@ if [ -f "$doc" ]; then
 fi
 origin_slug() {
     local s
-    s=$(git -C "$1" remote get-url origin 2>/dev/null | sed -nE 's#^(git@github\.com:|https?://([^@/]+@)?github\.com/|ssh://([^@/]+@)?github\.com/)(.*)$#\4#; T; s#\.git$##; p')  # swallow-ok: no origin means no slug, so the rerun is held
+    s=$(git -C "$1" remote get-url origin 2>/dev/null | sed -nE '/^(git@github\.com:|https?:\/\/([^@\/]+@)?github\.com\/|ssh:\/\/([^@\/]+@)?github\.com\/)/{s#^(git@github\.com:|https?://([^@/]+@)?github\.com/|ssh://([^@/]+@)?github\.com/)(.*)$#\4#;s#\.git$##;p;}')  # swallow-ok: no origin means no slug, so the rerun is held
     case "$s" in ''|*[!A-Za-z0-9_./-]*|/*|*/|*/*/*) return 0 ;; */*) printf '%s' "$s" ;; esac
 }
 pr_pin=$(origin_slug "$proj_repo")
@@ -200,7 +136,7 @@ read_prs() {
     else
         [ -n "$pr_pin" ] || return 1
         if [ -s "$cache" ]; then
-            age=$(( $(date +%s) - $(stat -c %Y "$cache" 2>/dev/null || echo 0) ))  # gnu-ok: Linux-only kit; swallow-ok: an unreadable cache reads as old, so the list is read live
+            age=$(( $(date +%s) - $(stat -c %Y "$cache" 2>/dev/null || stat -f %m "$cache" 2>/dev/null || echo 0) ))  # gnu-ok: Linux-only kit; swallow-ok: an unreadable cache reads as old, so the list is read live
             [ "$age" -lt 300 ] && raw=$(cat "$cache" 2>/dev/null)  # swallow-ok: a failed cache read falls through to a live read
         fi
         if [ -z "$raw" ]; then
@@ -264,7 +200,7 @@ resume_wake_why() {
 resume_unowned_rows() {
     local pools labels owned tag key path at st t secs age why br
     pools=$(awk '/^## / { live = ($0 == "## Live state") } live && index($0, "pool-disposition:") == 1 { sub(/^pool-disposition:[ \t]*/, ""); print }' "$doc" 2>/dev/null) || return 1  # swallow-ok: the caller names an unreadable doc as unread
-    labels=$(printf '%s\n' "$legs" | cut -f1 | tr '\n' ' ')
+    labels=$(printf '%s\n' "$fleet_rows" | cut -f1 | tr '\n' ' ')
     owned=" "
     while IFS=$'\t' read -r _ br _; do
         [ -z "$br" ] || owned="$owned$(ticket_key "$br") "
@@ -276,7 +212,7 @@ resume_unowned_rows() {
         why=$(resume_wake_why "$key" "$pools" "$labels" "$owned")
         [ -n "$why" ] || continue
         age="?"
-        if t=$(date -u -d "$at" +%s 2>/dev/null); then  # gnu-ok: Linux-only kit; swallow-ok: an unparseable note_at prints age ?
+        if t=$(date -u -d "$at" +%s 2>/dev/null || date -j -u -f '%Y-%m-%dT%H:%M:%SZ' "$at" +%s 2>/dev/null); then  # gnu-ok: Linux-only kit; swallow-ok: an unparseable note_at prints age ?
             secs=$(( now - t )); [ "$secs" -ge 0 ] || secs=0
             if [ "$secs" -lt 3600 ]; then age="$((secs / 60))m"
             elif [ "$secs" -lt 172800 ]; then age="$((secs / 3600))h"
@@ -341,6 +277,7 @@ verdict_heads() {
 
 judge_prs=""
 legitems=""
+jp_scope_read=0 jp_scope="" jp_unread=0
 while IFS=$'\t' read -r label ldoc lane; do
     [ -n "$label" ] || continue
     { [ -f "$ldoc" ] && [ -r "$ldoc" ]; } || { add "DUTY? worker $label unread"; continue; }
@@ -357,7 +294,7 @@ while IFS=$'\t' read -r label ldoc lane; do
     gofile="$go_root/.locks/go/$pr.$head"
     if [ -n "$go_root" ] && [ -e "$gofile" ]; then
         [ "$lane" != native ] || continue
-        gm=$(stat -c %Y "$gofile" 2>/dev/null) || continue  # gnu-ok: Linux-only kit; swallow-ok: an unreadable GO file reads as not there
+        gm=$(stat -c %Y "$gofile" 2>/dev/null || stat -f %m "$gofile" 2>/dev/null) || continue  # gnu-ok: Linux-only kit; swallow-ok: an unreadable GO file reads as not there
         age=$(( now - gm )); [ "$age" -ge 0 ] || age=0
         [ "$age" -ge 600 ] || continue
         flag=""; grep -qiE '^>? ?\*{0,2}completes[ -]ticket:?\*{0,2} *yes' "$ldoc" 2>/dev/null && flag=" --jira-transition"
@@ -365,9 +302,30 @@ while IFS=$'\t' read -r label ldoc lane; do
         continue
     fi
     [ -n "$go_root" ] || continue
+    if [ "$jp_scope_read" = 0 ]; then
+        jp_scope_read=1
+        jp_scope=$(go_verdict_scope "$REPO" "") || jp_scope=""
+    fi
+    jp_rc=0; jp=""
+    if [ -n "$jp_scope" ]; then
+        jp=$(go_judge_pending "$go_root/$jp_scope" "$pr" "$head" "$now") || jp_rc=$?
+    else
+        jp_rc=2
+    fi
+    if [ "$jp_rc" -ne 0 ]; then
+        [ "$jp_unread" = 1 ] || { jp_unread=1; unread "judge-pending"; }
+    elif [ -n "$jp" ]; then
+        read -r jpq _ jpage jpspec <<< "$(printf '%s\n' "$jp" | sort -k3,3nr | head -n 1)"
+        if [ "$jpage" -lt "$GO_JUDGE_PENDING_STALE_SECS" ]; then
+            legitems="$legitems$(printf 'DUTY judge-running %s :: judge %s was dispatched %sm ago :: next: wait for its verdict at this head' "$id" "$jpq" "$((jpage / 60))")"$'\n'
+        else
+            legitems="$legitems$(printf 'DUTY judge-stale %s :: judge %s was dispatched %sm ago and has no verdict at %s; auto-go refuses this head until it has one :: next: read the judge'"'"'s return, then re-dispatch it with python3 -I %s/gen-judge-brief.py %s --chief <your session> --dispatch-json and one Agent call, or give the GO by hand with verdict-go.sh or go.sh' "$id" "$jpq" "$((jpage / 60))" "$(short "$head")" "$(q "$kit")" "$(q "$jpspec")")"$'\n'
+        fi
+        continue
+    fi
     vh=$(verdict_heads "$pr")
     if [ -n "$vh" ] && ! printf '%s\n' "$vh" | awk -v h="$head" '$2 == h { f = 1 } END { exit !f }'; then
-        newest=$(printf '%s\n' "$vh" | while read -r q h f; do printf '%s %s %s %s\n' "$(stat -c %Y "$f" 2>/dev/null || echo 0)" "$q" "$h" "$f"; done | sort -rn | head -n 1)  # gnu-ok: Linux-only kit; swallow-ok: an unreadable record sorts last
+        newest=$(printf '%s\n' "$vh" | while read -r q h f; do printf '%s %s %s %s\n' "$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f" 2>/dev/null || echo 0)" "$q" "$h" "$f"; done | sort -rn | head -n 1)  # gnu-ok: Linux-only kit; swallow-ok: an unreadable record sorts last
         jq_q=$(printf '%s' "$newest" | cut -d' ' -f2); jh=$(printf '%s' "$newest" | cut -d' ' -f3); jf=$(printf '%s' "$newest" | cut -d' ' -f4-)
         dj=$(sed -nE 's/^delta-judged: ([0-9a-f]{40})\r?$/\1/p' "$jf" 2>/dev/null | head -n 1)  # swallow-ok: a record with no delta-judged line is a real record
         noop_open=0
@@ -395,20 +353,18 @@ while IFS=$'\t' read -r label ldoc lane; do
                 continue ;;
             *)
                 judge_prs="$judge_prs $pr"
+                if ! route_ans=$(bash "$kit/judge-ladder.sh" route re-judge "$cls" "$head" 2>/dev/null); then  # swallow-ok: a refused ask is named in the DUTY text below
+                    legitems="$legitems$(printf 'DUTY judge-owed %s :: the push after prior verdict %s at %s is a %s delta, and the router refused the judge ask :: next: fix the router (node scripts/lanes/route.mjs ask --kind judge --phase re-judge --delta-class %s), then rerun this sweep; dispatch no judge off the route' "$id" "$jq_q" "$(short "$jh")" "$cls" "$cls")"$'\n'
+                    continue
+                fi
+                route_line=$(printf '%s\n' "$route_ans" | sed -n 1p); route_rule=$(printf '%s\n' "$route_ans" | sed -n 2p)
                 spec_dir="$state/chief-duty-judge"; spec="$spec_dir/$pr-$(short "$head").json"
                 branch=$(pr_field "$pr" 2)
                 tkt=$(printf '%s' "$branch" | sed -nE 's/.*[a-z]+-([0-9]+).*/\1/p' | head -n 1)
                 tkt_key=""; [ -z "$tkt" ] || tkt_key="HIMMEL-$tkt"
-                if [ -s "$spec.dispatched" ] || [ -e "$spec.dispatched" ]; then
-                    dm=$(stat -c %Y "$spec.dispatched" 2>/dev/null || echo 0)  # gnu-ok: Linux-only kit; swallow-ok: an unreadable receipt reads as old, so the judge is owed again
-                    if [ $(( $(date +%s) - dm )) -lt 3600 ]; then
-                        legitems="$legitems$(printf 'DUTY judge-running %s :: a judge for this head was dispatched within 60 min :: next: wait for its verdict at this head' "$id")"$'\n'
-                        continue
-                    fi
-                fi
                 if [ ! -e "$spec" ] && [ -n "$tkt_key" ]; then
                     mkdir -p "$spec_dir" 2>/dev/null || true
-                    ( flock -w 5 9 || exit 1  # prim-ok: Linux-only kit, flock serialises the qid pick and spec write
+                    ( himmel_flock -w 5 9 || exit 1  # prim-ok: Linux-only kit, flock serialises the qid pick and spec write
                       [ ! -e "$spec" ] || exit 0
                       sfx=""; for c in a b c d e f g h i j k l m n o p q r s t u v w x y z; do
                           [ ! -e "$bucket/verdicts/j$pr$c" ] || continue
@@ -439,9 +395,9 @@ while IFS=$'\t' read -r label ldoc lane; do
                     ) 9> "$state/chief-duty-qids.lock" 2>/dev/null || true
                 fi
                 if [ -s "$spec" ]; then
-                    legitems="$legitems$(printf 'DUTY judge-owed %s :: the push after prior verdict %s at %s is a %s delta :: next: touch %s.dispatched, then python3 -I %s/gen-judge-brief.py %s --chief <your session> --dispatch-json and one Agent call with its output' "$id" "$jq_q" "$(short "$jh")" "$cls" "$(q "$spec")" "$(q "$kit")" "$(q "$spec")")"$'\n'
+                    legitems="$legitems$(printf 'DUTY judge-owed %s :: the push after prior verdict %s at %s is a %s delta (router: %s, %s) :: next: python3 -I %s/gen-judge-brief.py %s --chief <your session> --dispatch-json and one Agent call with its output' "$id" "$jq_q" "$(short "$jh")" "$cls" "$route_rule" "$route_line" "$(q "$kit")" "$(q "$spec")")"$'\n'
                 else
-                    legitems="$legitems$(printf 'DUTY judge-owed %s :: the push after prior verdict %s at %s is a %s delta (no spec: the branch names no ticket) :: next: write a judge spec by hand for PR %s' "$id" "$jq_q" "$(short "$jh")" "$cls" "$pr")"$'\n'
+                    legitems="$legitems$(printf 'DUTY judge-owed %s :: the push after prior verdict %s at %s is a %s delta (router: %s, %s; no spec: the branch names no ticket) :: next: write a judge spec by hand for PR %s' "$id" "$jq_q" "$(short "$jh")" "$cls" "$route_rule" "$route_line" "$pr")"$'\n'
                 fi
                 continue ;;
         esac
@@ -453,7 +409,7 @@ while IFS=$'\t' read -r label ldoc lane; do
         nx="bash $qkit/ready-check.sh $pr $head, then the judge or trust review, then bash $qkit/go.sh $pr $head (merges.md)"
     fi
     legitems="$legitems$(printf 'DUTY go-owed %s :: READY holds at the PR head with no GO file (lane %s) :: next: %s' "$id" "$lane" "$nx")"$'\n'
-done <<< "$legs"
+done <<< "$fleet_rows"
 items="$items$legitems"
 silent_rows="$(silent_owed_rows)"
 [ -z "$silent_rows" ] || items="$items$silent_rows"$'\n'
@@ -462,7 +418,7 @@ runs_file="${CHIEF_DUTY_SWEEP_RUNS:-$state/tick-ciguard-runs.json}"
 runs_ok=0
 if [ -f "$runs_file" ] && jq -e 'type == "array"' "$runs_file" >/dev/null 2>&1; then
     runs_ok=1
-    if [ -z "${CHIEF_DUTY_SWEEP_RUNS:-}" ] && [ $(( $(date +%s) - $(stat -c %Y "$runs_file" 2>/dev/null || echo 0) )) -gt 1800 ]; then runs_ok=0; fi  # gnu-ok: Linux-only kit; swallow-ok: an unreadable cache reads as old, which is reported as unread
+    if [ -z "${CHIEF_DUTY_SWEEP_RUNS:-}" ] && [ $(( $(date +%s) - $(stat -c %Y "$runs_file" 2>/dev/null || stat -f %m "$runs_file" 2>/dev/null || echo 0) )) -gt 1800 ]; then runs_ok=0; fi  # gnu-ok: Linux-only kit; swallow-ok: an unreadable cache reads as old, which is reported as unread
 fi
 if [ -z "${CHIEF_DUTY_SWEEP_RUNS:-}" ] && [ "$pr_pin" != "$(origin_slug "$REPO")" ]; then runs_ok=0; fi
 if [ "$runs_ok" = 0 ]; then unread "ciguard"; fi
@@ -514,7 +470,7 @@ if [ "$prs_ok" = 1 ] && [ "$runs_ok" = 1 ]; then
         [ -n "$hold" ] || [ -n "$pr_pin" ] || hold="no repo slug"
         if [ -z "$hold" ] && [ "$rerun_count" -ge 2 ]; then hold="two reruns this sweep"; fi
         if [ -z "$hold" ]; then
-            ( flock -w 5 9 || exit 3  # prim-ok: Linux-only kit, flock serialises the reserve row
+            ( himmel_flock -w 5 9 || exit 3  # prim-ok: Linux-only kit, flock serialises the reserve row
               ! grep -qs "^reserve [0-9]* $pr $head $rid\$" "$reruns" || exit 6
               hour=$(awk -v n="$now" '$1 == "reserve" && $2 > n - 3600 { c++ } END { print c + 0 }' "$reruns" 2>/dev/null)  # swallow-ok: no reruns file counts zero reruns
               [ "${hour:-0}" -lt 10 ] || exit 4
@@ -551,7 +507,7 @@ dispo_path="${CHIEF_DUTY_SWEEP_DISPOSITIONS:-}"
 if [ -z "$dispo_path" ]; then
     cache_key=$(printf '%s\n%s\n' "$doc" "$from" | cksum | cut -d' ' -f1)
     cache="$state/chief-duty-sweep-dispositions-$cache_key.txt"
-    if [ ! -s "$cache" ] || [ $(( $(date +%s) - $(stat -c %Y "$cache" 2>/dev/null || echo 0) )) -gt 1800 ]; then  # gnu-ok: Linux-only kit; swallow-ok: an unreadable cache reads as old, so it is refreshed
+    if [ ! -s "$cache" ] || [ $(( $(date +%s) - $(stat -c %Y "$cache" 2>/dev/null || stat -f %m "$cache" 2>/dev/null || echo 0) )) -gt 1800 ]; then  # gnu-ok: Linux-only kit; swallow-ok: an unreadable cache reads as old, so it is refreshed
         if mkdir "$state/chief-duty-sweep-pool-$cache_key.lock" 2>/dev/null; then  # prim-ok: Linux-only kit; one background refresh at a time, a dead one is dropped after 10 min below
             ( timeout -k 5 300 bash "$HERE/next-dispatchable.sh" --dispositions --doc "$doc" --workers-from "$from" > "$cache.tmp" 2>/dev/null && mv "$cache.tmp" "$cache"; rmdir "$state/chief-duty-sweep-pool-$cache_key.lock" 2>/dev/null ) </dev/null >/dev/null 2>&1 &
             disown 2>/dev/null || true
@@ -563,7 +519,7 @@ if [ -z "$dispo_path" ]; then
 fi
 dispo=$(cat "$dispo_path" 2>/dev/null) || dispo=""  # swallow-ok: an unreadable copy reads as unread below
 if [ -n "$dispo" ]; then
-    dispo_age=$(( $(date +%s) - $(stat -c %Y "$dispo_path" 2>/dev/null || echo 0) ))  # gnu-ok: Linux-only kit; swallow-ok: an unreadable copy reads as old, which is unread below
+    dispo_age=$(( $(date +%s) - $(stat -c %Y "$dispo_path" 2>/dev/null || stat -f %m "$dispo_path" 2>/dev/null || echo 0) ))  # gnu-ok: Linux-only kit; swallow-ok: an unreadable copy reads as old, which is unread below
     if [ "$dispo_age" -gt 1800 ] || printf '%s\n' "$dispo" | grep -qE 'open PRs unknown|core-check failed'; then dispo=""; fi
 fi
 [ -n "$dispo" ] || unread "pool"
@@ -575,7 +531,21 @@ if [ -n "$dispo" ]; then
     if [ ! -d "$mirror" ]; then
         unread "mirror"
     else
+        t3_live=" "
+        t3_rows=""
+        [ "$fleet_ok" = 1 ] && t3_rows=$(jq -r '(.workers // [])[] | select(.lane == "t3" and (.t3_thread | type == "string") and .t3_thread != "pending" and (.doc | type == "string")) | [.t3_thread, .doc] | @tsv' "$from" 2>/dev/null)  # swallow-ok: unreadable rows name no T3 owner, so the tickets stay listed
+        if [ -n "$t3_rows" ]; then
+            t3_json=$(timeout -k 2 20 bash "${CHIEF_DUTY_SWEEP_T3_LIST:-$REPO/scripts/t3/thread-list.sh}" --no-procs 2>/dev/null) || t3_json=""  # gnu-ok: Linux-only kit, GNU timeout; swallow-ok: an unreadable thread list proves no owner live
+            t3_ids=$(jq -er '(.threads | arrays)[] | select(.state | IN("running", "waiting", "blocked")) | .threadId | strings' <<<"$t3_json" 2>/dev/null) || t3_ids=""  # swallow-ok: an unreadable list proves no owner live
+            while IFS=$'\t' read -r t3_id t3_doc; do
+                [ -n "$t3_id" ] || continue
+                printf '%s\n' "$t3_ids" | grep -qxF -- "$t3_id" || continue
+                case "$(basename "$t3_doc")" in [A-Za-z]*-[0-9]*-N[0-9]*-t3-*) ;; *) continue ;; esac
+                t3_live="$t3_live$(ticket_key "$(basename "$t3_doc")") "
+            done <<< "$t3_rows"
+        fi
         dispatch_lines=$(printf '%s\n' "$dispo" | sed -nE 's/^# disposition ([A-Z]+-[0-9]+) (listed (LOCAL|CLOUD|DESIGN|SERIES).*)$/\1 \2/p' | while read -r key rest; do
+            case "$t3_live" in (*" $key "*) continue ;; esac
             mf="$mirror/$key.md"
             [ -f "$mf" ] || continue
             grep -qE '^status: "To Do"' "$mf" 2>/dev/null || continue
@@ -586,10 +556,91 @@ if [ -n "$dispo" ]; then
     fi
 fi
 
+unst_rc=0
+unst_json=$(timeout -k 2 "${CHIEF_DUTY_SWEEP_T3_TIMEOUT:-15}" bash "${CHIEF_DUTY_SWEEP_T3_LIST:-$REPO/scripts/t3/thread-list.sh}" 2>/dev/null) || { unst_rc=$?; unst_json=""; }  # gnu-ok: Linux-only kit, GNU timeout; swallow-ok: an unreadable thread list adds no item
+case "$unst_rc" in 124|137) add "DUTY unstamped ? :: the thread list timed out or was killed, so no thread was checked :: next: bash scripts/t3/impl-family-sweep.sh" ;; esac
+unst_rows=$(jq -r '(.threads | arrays)[] | select(.state != "settled" and (.worktreePath | strings | length > 0)) | [.threadId, .worktreePath] | @tsv' <<<"$unst_json" 2>/dev/null) || unst_rows=""  # swallow-ok: an unparseable list adds no item
+while IFS=$'\t' read -r unst_id unst_wt; do
+    [ -n "$unst_id" ] || continue
+    unst_gd=$(git -C "$unst_wt" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || continue  # swallow-ok: a pruned worktree cannot be stamped; impl-family-sweep.sh names it STALE-WORKTREE
+    unst_br=$(git -C "$unst_wt" symbolic-ref --quiet --short HEAD 2>/dev/null) || continue  # swallow-ok: a detached HEAD cannot be stamped
+    unst_def=$( . "$REPO/scripts/guardrails/lib.sh" 2>/dev/null && default_branch "$unst_wt" 2>/dev/null ) || continue  # swallow-ok: no default branch means no verdict on this worktree
+    [ "$unst_br" != "$unst_def" ] || continue
+    unst_state=$(CR_LEDGER="$unst_gd/cr-critic-scores.jsonl" node "$REPO/scripts/lib/model-family.cjs" source-state "$unst_br" 2>/dev/null </dev/null) || continue  # swallow-ok: an unreadable ledger adds no item
+    jq -e --arg s "t3:$unst_id" 'has($s)' <<<"$unst_state" >/dev/null 2>&1 && continue
+    add "$(printf 'DUTY unstamped %s :: %s has no lineage :: next: bash scripts/t3/impl-family-sweep.sh' "$unst_id" "$unst_br")"
+done <<< "$unst_rows"
+
+sc_handoff=$(sed -n '/^## Results/,$p' "$doc" 2>/dev/null | awk '
+    /^- / {
+        line = $0; sub(/^- ([0-9]+:[0-9][0-9][ \t]+)?/, "", line)
+        if (line ~ /^SUBCHIEF-RETIRING handoff=[^ ]+/) { match(line, /handoff=[^ ]+/); h = substr(line, RSTART + 8, RLENGTH - 8); open = 1 }
+        else if (line ~ /^SUBCHIEF-STARTED( |$)/ && line !~ / shard=/) open = 0
+    }
+    END { if (open) print h }')  # swallow-ok: an unreadable doc reads as no retire line
+if [ -n "$sc_handoff" ]; then
+    if [ "$unst_rc" != 0 ] || [ -z "$unst_json" ]; then
+        [ "$unst_rc" = 124 ] || [ "$unst_rc" = 137 ] || unread "subchief-threads"
+    else
+        sc_since=$(stat -c %Y "$sc_handoff" 2>/dev/null || stat -f %m "$sc_handoff" 2>/dev/null) || sc_since=9999999999  # gnu-ok: Linux-only kit; swallow-ok: an unreadable handoff predates no thread, so only a SUBCHIEF-STARTED bullet clears the duty
+        sc_live=$(jq -r --arg re "${CHIEF_DUTY_SWEEP_SUBCHIEF_TITLE:-sub-?chief|lane-chief}" --argjson since "$sc_since" '[(.threads | arrays)[] | select(.state != "settled" and ((.title | strings) | test($re; "i")) and ((.createdAt | strings | sub("\\.[0-9]+"; "") | fromdateiso8601) > $since))] | length' <<<"$unst_json" 2>/dev/null) || sc_live=""  # swallow-ok: an unparseable list is named unread below
+        case "$sc_live" in
+            0) add "$(printf 'DUTY subchief-successor-owed subchief :: the sub-chief retired (handoff=%s) and no running thread with a sub-chief title was created since :: next: launch the successor from that handoff (docs/handover/t3-lane-chief-brief-template.md), then bash %s/append-results.sh %s "SUBCHIEF-STARTED <thread id>"' "$sc_handoff" "$(q "$kit")" "$(q "$doc")")" ;;
+            ''|*[!0-9]*) unread "subchief-threads" ;;
+        esac
+    fi
+fi
+
+shard_doc=$(cat "$doc" 2>/dev/null)  # swallow-ok: an unreadable doc was already named unread above
+shard_rows=$(python3 -I "$HERE/shard_state.py" rows --doc /dev/stdin <<<"$shard_doc" 2>/dev/null) || shard_rows=""  # swallow-ok: an unreadable doc was already named unread above
+shard_ids=$(cut -f1 <<<"$shard_rows")
+if [ -n "$shard_rows" ]; then
+    shard_reg=$(python3 -I -B -c 'import importlib.util, sys
+spec = importlib.util.spec_from_file_location("fill_plan", sys.argv[1])
+fp = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(fp)
+for m in map(fp.SUBCHIEF_RE.match, fp.live_state_lines(fp.read_text(sys.argv[2]))):
+    if m: print(m.group(1))' "$HERE/fill_plan.py" /dev/stdin <<<"$shard_doc" 2>/dev/null) || { shard_reg=""; unread "shard-registry"; }
+    shard_ids="$shard_ids"$'\n'"$shard_reg"
+fi
+while IFS=$'\t' read -r sh_id sh_ret sh_att sh_hand sh_pend; do
+    [ -n "$sh_id" ] || continue
+    if [ "$sh_ret" = 1 ]; then
+        sh_live=""
+        if [ ! -f "$sh_hand" ]; then
+            sh_live=0
+        elif [ "$unst_rc" != 0 ] || [ -z "$unst_json" ]; then
+            [ "$unst_rc" = 124 ] || [ "$unst_rc" = 137 ] || unread "shard-$sh_id-threads"
+        else
+            sh_longer=$(jq -Rnc --arg id "$sh_id" '[inputs | select(length > ($id | length) and (ascii_downcase | contains($id | ascii_downcase)))]' <<<"$shard_ids")
+            sh_since=$(stat -c %Y "$sh_hand" 2>/dev/null || stat -f %m "$sh_hand" 2>/dev/null) || sh_since=9999999999  # gnu-ok: Linux-only kit; swallow-ok: a missing checkpoint predates no thread, so only a STARTED bullet clears the duty
+            sh_live=$(jq -r --arg re "${CHIEF_DUTY_SWEEP_SUBCHIEF_TITLE:-sub-?chief|lane-chief}" --arg id "$sh_id" --argjson longer "$sh_longer" --argjson since "$sh_since" '[(.threads | arrays)[] | select(.state != "settled" and ((.title | strings) | test($re; "i")) and (.title | test("(^|[^a-z0-9])" + ($id | gsub("[^A-Za-z0-9]"; ".")) + "([^a-z0-9]|$)"; "i")) and (.title as $t | [$longer[] | . as $l | select($t | test("(^|[^a-z0-9])" + ($l | gsub("[^A-Za-z0-9]"; ".")) + "([^a-z0-9]|$)"; "i"))] | length == 0) and ((.createdAt | strings | sub("\\.[0-9]+"; "") | fromdateiso8601) > $since))] | length' <<<"$unst_json" 2>/dev/null) || sh_live=""  # swallow-ok: an unparseable list adds no row
+        fi
+        if [ "$sh_live" = 0 ]; then
+            if [ ! -f "$sh_hand" ] || [ "$sh_att" -ge 3 ]; then
+                sh_next="escalate: the shard cannot continue on its own; bash $(q "$kit")/append-results.sh $(q "$doc") \"BLOCKED shard=$sh_id succession attempts=$sh_att handoff=$sh_hand\""
+            elif [ "$sh_att" -eq 2 ]; then
+                sh_next="replace: launch a replacement sub-chief for the shard from handoff=$sh_hand, then bash $(q "$kit")/append-results.sh $(q "$doc") \"SUBCHIEF-STARTED <thread id> shard=$sh_id\"; if the launch fails, run instead: bash $(q "$kit")/append-results.sh $(q "$doc") \"SUBCHIEF-RETIRING shard=$sh_id handoff=$sh_hand\""
+            else
+                sh_next="retry: relaunch the shard's successor from handoff=$sh_hand (docs/handover/t3-lane-chief-brief-template.md), then bash $(q "$kit")/append-results.sh $(q "$doc") \"SUBCHIEF-STARTED <thread id> shard=$sh_id\"; if the launch fails, run instead: bash $(q "$kit")/append-results.sh $(q "$doc") \"SUBCHIEF-RETIRING shard=$sh_id handoff=$sh_hand\""
+            fi
+            add "$(printf 'DUTY shard-succession-owed %s :: shard %s retired (attempt %s, handoff=%s) and no running thread titled for it was created since :: next: %s' "$sh_id" "$sh_id" "$sh_att" "$sh_hand" "$sh_next")"
+        fi
+    fi
+    if [ "${sh_pend:-0}" -ge 1 ]; then
+        if [ "$sh_pend" -ge 3 ]; then
+            sh_next="PAUSED at 3: the shard approves nothing new; bash $(q "$kit")/append-results.sh $(q "$doc") \"OPERATOR-ASK untransferred-approvals shard=$sh_id take or transfer the $sh_pend approvals\", then take each with SHARD-APPROVAL-TAKEN shard=$sh_id pr=<n>"
+        else
+            sh_next="take each: bash $(q "$kit")/append-results.sh $(q "$doc") \"SHARD-APPROVAL-TAKEN shard=$sh_id pr=<n>\""
+        fi
+        add "$(printf 'DUTY shard-approvals-owed %s :: %s untransferred approval(s) the main chief has not taken :: next: %s' "$sh_id" "$sh_pend" "$sh_next")"
+    fi
+done <<< "$shard_rows"
+
 notes_path="${CHIEF_DUTY_SWEEP_RESUME_NOTES:-}"
 if [ -z "$notes_path" ]; then
     notes_path="$state/chief-duty-sweep-notes-$(printf '%s\n' "$bucket" | cksum | cut -d' ' -f1).txt"
-    if [ ! -s "$notes_path" ] || [ $(( $(date +%s) - $(stat -c %Y "$notes_path" 2>/dev/null || echo 0) )) -gt 600 ]; then  # gnu-ok: Linux-only kit; swallow-ok: an unreadable copy reads as old, so it is refreshed
+    if [ ! -s "$notes_path" ] || [ $(( $(date +%s) - $(stat -c %Y "$notes_path" 2>/dev/null || stat -f %m "$notes_path" 2>/dev/null || echo 0) )) -gt 600 ]; then  # gnu-ok: Linux-only kit; swallow-ok: an unreadable copy reads as old, so it is refreshed
         if mkdir "$notes_path.lock" 2>/dev/null; then  # prim-ok: Linux-only kit
             ( timeout -k 5 120 bash "$HERE/open-resume-notes.sh" --bucket "$bucket" > "$notes_path.tmp" 2>/dev/null && mv "$notes_path.tmp" "$notes_path"; rmdir "$notes_path.lock" 2>/dev/null ) </dev/null >/dev/null 2>&1 &  # gnu-ok: Linux-only kit, GNU timeout
             disown 2>/dev/null || true
@@ -600,7 +651,7 @@ if [ -z "$notes_path" ]; then
 fi
 if [ "$fleet_ok" = 1 ] && [ "$prs_ok" = 1 ]; then
     notes=$(cat "$notes_path" 2>/dev/null) || notes=""  # swallow-ok: an unreadable copy is unread below
-    if [ -n "$notes" ] && [ $(( $(date +%s) - $(stat -c %Y "$notes_path" 2>/dev/null || echo 0) )) -le 1800 ] && notes_complete "$notes"; then  # gnu-ok: Linux-only kit; swallow-ok: an unreadable copy reads as old, which is unread
+    if [ -n "$notes" ] && [ $(( $(date +%s) - $(stat -c %Y "$notes_path" 2>/dev/null || stat -f %m "$notes_path" 2>/dev/null || echo 0) )) -le 1800 ] && notes_complete "$notes"; then  # gnu-ok: Linux-only kit; swallow-ok: an unreadable copy reads as old, which is unread
         if rows=$(resume_unowned_rows "$notes"); then add "$rows"; else unread "chief-doc"; fi
     else
         unread "resume-notes"
@@ -706,12 +757,28 @@ stale_secs="${OWED_STALE_SECS:-14400}"
 case "$stale_secs" in ''|*[!0-9]*) stale_secs=14400 ;; esac
 if [ -s "$bucket/owed.jsonl" ]; then
     if rows=$(bash "$owe_bin" list --bucket "$bucket" 2>/dev/null); then  # swallow-ok: a failed list is reported as unread in the else branch
-        while IFS=$'\t' read -r oid okind oepoch _ _ otext; do
+        proof_json="$(bash "$owe_bin" list --bucket "$bucket" --json)" || proof_json='[]'
+        proof_ids=" $(printf '%s' "$proof_json" | python3 "$kit/proof_wake.py" proof-row-ids | tr '\n' ' ') "
+        while IFS=$'\t' read -r oid okind oepoch okey _ otext; do
             [ -n "$oid" ] || continue
             case "$oepoch" in ''|*[!0-9]*) continue ;; esac
             [ $(( now - oepoch )) -ge "$stale_secs" ] || continue
-            add "$(printf 'DUTY owed-stale %s :: %s row open %sh: %s :: next: bash %s/owe.sh close --bucket %s --id %s --key <the ticket, sha or decision that settles it>' "$oid" "$okind" "$(( (now - oepoch) / 3600 ))" "$otext" "$(q "$kit")" "$(q "$bucket")" "$oid")"
+            case "$okey" in [A-Za-z]*-[0-9]*) okey_arg="$(q "$okey")" ;; *) okey_arg="<KEY>" ;; esac
+            case "$proof_ids" in
+                *" $oid "*)
+                    add "$(printf 'DUTY owed-stale %s :: %s row open %sh: %s :: next: run it: bash %s/owe.sh close --bucket %s --id %s --key %s --proof-result PASS|FAIL --proof-artifact <path|doc:line> --ticket %s; or name what it waits on: bash %s/owe.sh rewake --bucket %s --id %s --wake date:<YYYY-MM-DD>|merged:<KEY>|merges:<n>|run:<workflow file>|load:<n> --reason <why it cannot run now> --since-sha <merge sha> --since-ts <merge time>' \
+                        "$oid" "$okind" "$(( (now - oepoch) / 3600 ))" "$otext" "$(q "$kit")" "$(q "$bucket")" "$oid" "$okey_arg" "$okey_arg" "$(q "$kit")" "$(q "$bucket")" "$oid")" ;;
+                *)
+                    add "$(printf 'DUTY owed-stale %s :: %s row open %sh: %s :: next: bash %s/owe.sh close --bucket %s --id %s --key <the ticket, sha or decision that settles it>' "$oid" "$okind" "$(( (now - oepoch) / 3600 ))" "$otext" "$(q "$kit")" "$(q "$bucket")" "$oid")" ;;
+            esac
         done <<< "$rows"
+        if proof_fired="$(python3 "$kit/proof_wake.py" fired --bucket "$bucket" --repo "$proj_repo" --now "$now" 2>/dev/null)"; then  # swallow-ok: an unread fire list adds no line, the owed-stale rows above still stand
+            while IFS=$'\t' read -r pkey pids; do
+                [ -n "$pkey" ] || continue
+                add "$(printf 'DUTY proof-wake %s %s :: woken proof rows, launched by proof-launch.sh (chief-wait.sh starts it every 30 min); run by hand: bash %s/proof-launch.sh --bucket %s --doc %s --workers-from %s' \
+                    "$pkey" "$pids" "$(q "$kit")" "$(q "$bucket")" "$(q "${doc:-<chief doc>}")" "$(q "$from")")"
+            done < <(printf '%s' "$proof_fired" | jq -r '.[] | [.key, ([.rows[] | select(.staged | not) | .id] | join(","))] | @tsv | select(split("\t")[1] != "")' 2>/dev/null)  # swallow-ok: an unparseable list adds no line
+        fi
     else
         unread "owed"
     fi

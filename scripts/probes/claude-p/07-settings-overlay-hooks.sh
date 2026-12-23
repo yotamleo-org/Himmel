@@ -2,27 +2,6 @@
 # launch-profile-ok-file: experiment probe; it measures a specific claude -p config, so a role profile would change the measurement
 # 07-settings-overlay-hooks.sh — probe 3e.
 #
-# Question: does a `--settings <overlay.json>` on a headless `claude` `-p`
-# session STRIP the project's .claude/settings.json hooks, MERGE with them,
-# or leave them INTACT? Hook inheritance for profile workers is currently
-# UNDESIGNED (architecture doc §4): strip = a guardrail bypass for writer
-# roles, inherit-all = an interactive-shaped hook could hang a headless
-# worker. This probe measures the actual behavior once so the P2b profile's
-# hook-inheritance field can be designed against fact, not assumption.
-#
-# Method: a scratch project dir carries a PreToolUse hook (matcher: Bash)
-# that appends a breadcrumb line to an absolute-path file. Run claude in
-# -p mode TWICE with an identical Bash-triggering prompt: once with no --settings
-# flag (control/baseline), once with a minimal `--settings {}` overlay
-# (treatment). Compare breadcrumb presence after each run — the artifact,
-# not the JSON envelope, is the verdict (this repo's standing rule).
-#
-# Same-shape as the P0 harness on feat/claude-p-probes
-# (scripts/probes/claude-p/common.sh there): haiku, no /tmp (rc=127 trap;
-# this repo requires probe state under scripts/, gitignored via tmp/) and a
-# fixed short timeout.
-#
-# ONE measured pass. Do not loop or retry this probe — record what happened.
 # billed-opt-in: HIMMEL_BILLED_OK
 set -uo pipefail
 [ "${HIMMEL_BILLED_OK:-}" = 1 ] || { echo "${0##*/}: makes real, billed claude -p calls; set HIMMEL_BILLED_OK=1 (on-demand only)" >&2; exit 2; }
@@ -77,17 +56,10 @@ OVERLAY_FILE="$OUT_DIR/overlay.json"
 echo '{}' > "$OVERLAY_FILE"
 
 run_claude() {
-  # $1 = output json path, $2 = stderr path, extra args (e.g. --settings ...) follow
   local out="$1" err="$2"; shift 2
-  # native_auth_pin_env strips any ambient ANTHROPIC_*/
-  # CLAUDE_CODE_USE_* proxy env before the launch (native-auth-pin.sh) —
-  # without it a proxied dev shell would silently measure the
-  # proxy's hook behavior, not native claude's, with no warning.
   # shellcheck disable=SC1091
-  # The pin's rc is advisory; the keyword-only LAUNCH GATE re-checks.
   ( cd "$SCRATCH" && { . "$REPO_ROOT/scripts/lib/native-auth-pin.sh" || exit 1; native_auth_pin_env
     [[ -z "${!ANTHROPIC_*}${!anthropic_*}${!CLAUDE_CODE_USE_*}${!claude_code_use_*}" ]] &&
-    # probe 3e (bank-preflight gates above)
     timeout "$TIMEOUT_S" claude -p \
       --output-format json --permission-mode acceptEdits --allowedTools "Bash" \
       --max-turns 2 --model "$MODEL" "$@" < "$PROMPT_FILE" > "$out" 2>"$err"; } )
@@ -109,12 +81,6 @@ WITH_FIRED=0
 [ -s "$BREADCRUMB" ] && WITH_FIRED=1
 [ -f "$BREADCRUMB" ] && mv "$BREADCRUMB" "$OUT_DIR/breadcrumb-with.txt"
 
-# codex-1 (final round): a breadcrumb absence alone does not distinguish
-# "hooks were stripped" from "the treatment run itself failed" (timeout,
-# auth error, a broken --settings file) — exactly the confound class this
-# probe's own methodology-correction note documents from the first pass.
-# Require the treatment run's envelope to show a clean completion before
-# trusting an absent breadcrumb as evidence of stripping.
 WITH_RUN_OK=0
 if [ -s "$OUT_DIR/run-with.json" ] && [ "$(jq -r '.is_error // "null"' "$OUT_DIR/run-with.json" 2>/dev/null)" = "false" ]; then
   WITH_RUN_OK=1
@@ -143,10 +109,6 @@ echo "07-settings-overlay-hooks: VERDICT: $VERDICT"
   echo "verdict: $VERDICT"
 } > "$OUT_DIR/verdict.txt"
 
-# codex-6: INTACT/STRIPPED are valid measured answers (exit 0); INCONCLUSIVE/
-# UNEXPECTED mean the probe itself did not produce a trustworthy measurement
-# — exit nonzero so automated invocation can tell the two apart instead of
-# reading a broken probe run as a clean pass.
 case "$VERDICT" in
   INTACT*|STRIPPED*) exit 0 ;;
   *) exit 1 ;;

@@ -8,8 +8,6 @@
 import type { Mapping } from './table';
 import { type ExtractedRow, validateRow, isValidISODate } from '../../src/types';
 
-// ── shared helpers ────────────────────────────────────────────────────────────
-
 function pad2(n: number): string {
   return String(n).padStart(2, '0');
 }
@@ -44,8 +42,6 @@ function percentile(sorted: number[], p: number): number {
   const hi = Math.ceil(h);
   return sorted[lo] + (h - lo) * (sorted[hi] - sorted[lo]);
 }
-
-// ── aggregateRows ─────────────────────────────────────────────────────────────
 
 /**
  * Metrics whose summed value should be rounded to an integer.
@@ -104,7 +100,6 @@ export function aggregateRows(mapping: Mapping, rows: ExtractedRow[]): Extracted
   if (rows.length === 0) return [];
   if (mapping.aggregate === 'none') return rows;
 
-  // Group rows by date.
   const groups = new Map<string, ExtractedRow[]>();
   for (const row of rows) {
     let bucket = groups.get(row.date);
@@ -131,14 +126,10 @@ export function aggregateRows(mapping: Mapping, rows: ExtractedRow[]): Extracted
       out = { metric: group[0].metric, date, value, source: group[0].source };
 
     } else if (mapping.aggregate === 'last') {
-      // Tiebreak: the row with the lexicographically latest source wins.
-      // When sources are equal (same platform), the last row in input order wins
-      // (>= keeps replacing), assuming the API returns readings chronologically.
       const kept = group.reduce((best, r) => (r.source >= best.source ? r : best));
       out = { metric: kept.metric, date: kept.date, value: kept.value, source: kept.source };
 
     } else {
-      // 'derive' — should not arrive here; pass through the first row.
       out = group[0];
     }
 
@@ -148,8 +139,6 @@ export function aggregateRows(mapping: Mapping, rows: ExtractedRow[]): Extracted
 
   return result;
 }
-
-// ── deriveRestingHeartRate ────────────────────────────────────────────────────
 
 type DataPoint = Record<string, unknown>;
 
@@ -175,10 +164,6 @@ export function deriveRestingHeartRate(response: { dataPoints?: unknown[] }): Ex
     const point = dp as DataPoint;
     const fieldKey = Object.keys(point).find((k) => k !== 'name' && k !== 'dataSource');
     if (!fieldKey) {
-      // A malformed point with no typed payload field is dropped — but not
-      // silently: emit the [google-health] stderr signal that the
-      // rest of this connector uses. deriveRestingHeartRate returns a bare
-      // ExtractedRow[] with no warnings channel, so stderr is the signal here.
       console.error(`[google-health] heart-rate dataPoint ${i}: no typed payload field - skipped`);
       continue;
     }
@@ -218,8 +203,6 @@ export function deriveRestingHeartRate(response: { dataPoints?: unknown[] }): Ex
   return rows;
 }
 
-// ── deriveSleep ───────────────────────────────────────────────────────────────
-
 type SleepStage = { startTime: string; endTime: string; type: string };
 
 type SleepSession = {
@@ -227,17 +210,9 @@ type SleepSession = {
   durationMs: number;
   stages: SleepStage[];
   platform: string;
-  // True when this session's raw `stages` field was present but non-array (malformed).
-  // The warning for this is deferred to the per-date main-session-selection loop
-  // below: a malformed NAP alongside a clean main
-  // session must not warn, since the emitted sleep_hours row never came from it.
   stagesMalformed: boolean;
 };
 
-// Internal warning shape carrying the date a warning pertains to, when one is
-// known. `date` is undefined when no local calendar date could be derived at all
-// (the pull-side window filter always keeps an undateable warning — see
-// google-health.ts). Exported so google-health.ts can type its collected warnings.
 export type SleepWarning = { date?: string; text: string };
 
 /**
@@ -309,41 +284,21 @@ export type SleepWarning = { date?: string; text: string };
 export function deriveSleep(response: { dataPoints?: unknown[] }): { rows: ExtractedRow[]; warnings: SleepWarning[] } {
   const sessions: SleepSession[] = [];
   const warnings: SleepWarning[] = [];
-  // Each warning is recorded in `warnings` (durable, returned to the caller) AND
-  // printed to stderr with the [google-health] prefix (the operator
-  // signal, kept byte-identical). The stderr line is `[google-health] ` + text —
-  // `date` is carried only in the returned copy, never in the stderr line. Callers
-  // that embed a date in `text` must pass that same date as the second argument.
   const warn = (text: string, date?: string): void => {
     warnings.push({ date, text });
     console.error(`[google-health] ${text}`);
   };
 
-  // Parse-loop (session-scoped) warning texts embed the dataPoint index so two
-  // DISTINCT dropped sessions can never share a text — the merge CLI dedups
-  // warnings by exact text, so identical text must mean the same event. (Across
-  // re-pulls with different windows the same session may carry a different index;
-  // over-reporting there is the accepted safe direction.) Fully undated drops in
-  // separate artifacts can still share an index and collapse during merge.
   for (const [i, dp] of (response.dataPoints ?? []).entries()) {
     const point = dp as DataPoint;
     const fieldKey = Object.keys(point).find((k) => k !== 'name' && k !== 'dataSource');
     if (!fieldKey) {
-      // A malformed point with no typed sleep payload is dropped through the
-      // same warn() channel as the other parse-loop drops: a
-      // durable, undated SleepWarning (index-embedded so distinct drops never
-      // dedup-collide) plus the stderr line. No date is derivable here.
       warn(`sleep dataPoint ${i}: no typed payload field - skipped`);
       continue;
     }
     const fo = point[fieldKey] as any;
     const interval = fo?.interval;
 
-    // Local end date — derived BEFORE the missing-startTime/endTime guard below, so
-    // that guard's warning can carry a date when one IS derivable (e.g. startTime
-    // missing but civilEndTime present). An undated warning survives EVERY pull
-    // window (conservative keep), so dating it whenever possible keeps an
-    // out-of-window malformed session from polluting unrelated artifacts.
     let date: string | undefined;
     const civil = interval?.civilEndTime?.date as
       | { year: number; month: number; day: number }
@@ -352,16 +307,10 @@ export function deriveSleep(response: { dataPoints?: unknown[] }): { rows: Extra
       date = toISODate(civil.year, civil.month, civil.day);
     } else if (interval?.endTime && interval?.endUtcOffset) {
       date = computeLocalDate(interval.endTime as string, interval.endUtcOffset as string);
-      // A present-but-garbage endTime yields a "NaN-NaN-NaN" date here — treat it
-      // as underivable so no warning ever embeds a garbage date (the unparseable
-      // guard below then uses its undated variant).
       if (!isValidISODate(date)) date = undefined;
     }
 
     if (!interval?.startTime || !interval?.endTime) {
-      // A missing interval entirely, or an interval missing startTime/endTime — no
-      // duration computable, so drop the session (no row) and warn (the fifth
-      // silent-drop path of this class), dated when derivable.
       warn(
         date !== undefined
           ? `sleep dataPoint ${i} (${date}): missing interval startTime/endTime - session dropped`
@@ -374,10 +323,6 @@ export function deriveSleep(response: { dataPoints?: unknown[] }): { rows: Extra
     const startMs = Date.parse(interval.startTime as string);
     const endMs = Date.parse(interval.endTime as string);
     if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) {
-      // Unparseable interval — cannot compute a duration, so drop the session.
-      // Checked before the no-date guard below: a garbage endTime alongside a
-      // present endUtcOffset lands here (undated via the NaN-date guard above),
-      // not in the no-civilEndTime/no-endUtcOffset text, which would be wrong.
       warn(
         date !== undefined
           ? `sleep dataPoint ${i} (${date}): unparseable interval start/end - session dropped`
@@ -388,10 +333,6 @@ export function deriveSleep(response: { dataPoints?: unknown[] }): { rows: Extra
     }
 
     if (date === undefined) {
-      // No way to derive a local end date (endTime parsed fine above, so this
-      // genuinely means neither civilEndTime nor endUtcOffset was present) — drop
-      // the session (no row), but record it so the loss is visible on the review
-      // artifact, not just stderr.
       warn(`sleep dataPoint ${i} ending ${interval.endTime}: no civilEndTime and no endUtcOffset - session dropped`);
       continue;
     }
@@ -400,20 +341,12 @@ export function deriveSleep(response: { dataPoints?: unknown[] }): { rows: Extra
       ((point.dataSource as any)?.platform as string | undefined) ?? 'unknown';
 
     const rawStages = fo?.stages;
-    // A present-but-non-array `stages` is malformed — coerce to stage-less ([]
-    // below: sleep_in_bed_hours still emits, sleep_hours naturally does not).
-    // Recorded as stagesMalformed rather than warned here: the warning fires only
-    // for the MAIN session for this date, decided after main-session selection
-    // below — a malformed shorter/nap session
-    // that loses selection contributes no rows, so nothing needs correcting. An
-    // absent `stages` field is the normal classic stage-less case: no warning.
     const stagesMalformed = rawStages !== undefined && !Array.isArray(rawStages);
     const stages: SleepStage[] = Array.isArray(rawStages) ? rawStages : [];
 
     sessions.push({ date, durationMs: endMs - startMs, stages, platform, stagesMalformed });
   }
 
-  // Pick the main (longest) session per date.
   const byDate = new Map<string, SleepSession>();
   for (const session of sessions) {
     const existing = byDate.get(session.date);
@@ -427,15 +360,8 @@ export function deriveSleep(response: { dataPoints?: unknown[] }): { rows: Extra
   for (const [date, main] of byDate) {
     const source = `google-health:sleep:${main.platform}`;
 
-    // sleep_in_bed_hours: total time-in-bed, 1 decimal.
     const inBedHours = Math.round((main.durationMs / 3_600_000) * 10) / 10;
 
-    // sleep_hours: sum non-AWAKE stage durations, 1 decimal (hours actually asleep).
-    // A non-AWAKE stage with an unparseable start/end timestamp marks the session's
-    // stage data as DEGRADED — the remaining valid stages would under-count sleep, so
-    // sleep_hours is omitted below (sleep_in_bed_hours is derived from the session
-    // interval and is unaffected). Invalid AWAKE stages never enter the sum, so they
-    // do not trigger the degraded path.
     let asleepMs = 0;
     let degraded = false;
     for (const stage of main.stages) {
@@ -460,18 +386,10 @@ export function deriveSleep(response: { dataPoints?: unknown[] }): { rows: Extra
     rows.push(rowInBed);
 
     if (main.stagesMalformed) {
-      // Non-array `stages` field on the MAIN session for this date —
-      // main.stages is [] so `degraded`/`sleepHours` above
-      // are trivially false/0; warn here instead, scoped to the winning session.
       warn(`sleep ${date}: non-array "stages" field - treated as stage-less (sleep_hours unavailable)`, date);
     } else if (degraded) {
-      // Malformed non-AWAKE stage timestamps: the remaining valid stages would
-      // under-count sleep, so omit the sleep_hours row rather than emit a misleading
-      // figure. sleep_in_bed_hours above is unaffected (derived from the interval).
       warn(`sleep ${date}: malformed stage timestamps - sleep_hours omitted (degraded stage data)`, date);
     } else if (sleepHours > 0) {
-      // Stage-less sessions (classic-era Fitbit) yield sleepHours === 0 — skip rather
-      // than emit a misleading 0-hours-asleep row.
       const rowAsleep: ExtractedRow = { metric: 'sleep_hours', date, value: sleepHours, source };
       validateRow(rowAsleep);
       rows.push(rowAsleep);

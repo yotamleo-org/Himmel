@@ -6,8 +6,7 @@ argument-hint: "<type> \"<title>\" [--parent KEY] [--desc \"...\"] [--attach pat
 
 ## Your task
 
-Resolve required fields for the type from the metadata cache (no `--project` —
-it resolves to the cache's `default_project`, set from your `JIRA_PROJECT_KEY`):
+Resolve required fields for the type from the metadata cache:
 
 ```
 node $CLAUDE_PROJECT_DIR/plugins/himmel-jira/lib/check-required.mjs --type "$1"

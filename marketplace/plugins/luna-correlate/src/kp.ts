@@ -1,13 +1,7 @@
 import { join } from "path";
 
-// Kp-specific factor sample. Owned here (the kp parser/cache module) rather than
-// in correlate.ts, which is now factor-agnostic (joins the generic FactorPoint).
 export type KpPoint = { date: string; kp: number };
 
-// Resolve the cache against this module's dir (not cwd) so the cache location
-// is stable no matter where the MCP server / CLI is launched from (#541 nit).
-// LUNA_CORRELATE_CACHE_DIR overrides the dir (lets tests point the
-// cache at a per-run temp dir instead of the operator's real cache).
 const CACHE_DIR = process.env.LUNA_CORRELATE_CACHE_DIR ?? join(import.meta.dir, "..", "cache");
 export const KP_CACHE = join(CACHE_DIR, "kp.json");
 
@@ -35,8 +29,6 @@ export function parseKpGfz(text: string): KpPoint[] {
   return text.split("\n").map(l => l.trim()).filter(l => Boolean(l) && !l.startsWith("#")).flatMap(line => {
     const cols = line.split(/\s+/);
     if (cols.length < 15) return [];
-    // Zero-pad month/day so the date is ISO even if the archive ever emits
-    // unpadded components (the live file is fixed-width padded, but be robust).
     const date = `${cols[0]}-${cols[1].padStart(2, "0")}-${cols[2].padStart(2, "0")}`;
     const kps = cols.slice(7, 15).map(Number).filter(n => !Number.isNaN(n) && n >= 0);
     if (!kps.length) return [];

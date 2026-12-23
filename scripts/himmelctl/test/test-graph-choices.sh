@@ -350,15 +350,16 @@ out="$(gc check)"; has "C19b with no backup the fix is by-hand" "$out" "fix=by-h
 
 echo "C19b: consent keys, one unchanged-key row per digest key, the salus opt-in and the rollback lines"
 sfresh_ids c19b-d
-cfg "{\"egress\":{\"google_private_corpora_ok\":true},\"graphify\":{\"salus_ollama_cloud_ok\":true,\"semantic_api_ok\":true,\"choices\":{\"version\":1,\"corpora\":[{\"name\":\"a\",\"root\":\"$WS/c4-repo\"},{\"name\":\"b\",\"root\":\"$WS/c5-repo\"}],\"primary\":\"A\",\"fallbacks\":[\"subscription\"],\"max_usd_per_pass\":5}}}"
+cfg "{\"api_lane\":{\"judge_subscription_fallback_ok\":true},\"egress\":{\"google_private_corpora_ok\":true},\"graphify\":{\"salus_ollama_cloud_ok\":true,\"semantic_api_ok\":true,\"choices\":{\"version\":1,\"corpora\":[{\"name\":\"a\",\"root\":\"$WS/c4-repo\"},{\"name\":\"b\",\"root\":\"$WS/c5-repo\"}],\"primary\":\"A\",\"fallbacks\":[\"subscription\"],\"max_usd_per_pass\":5}}}"
 printf 'PLANTED_KEY=%s\n' "$PLANT" > "$HOME/.himmel/himmel.conf"; watch; w1="$(new_backup)"
 printf 'not json {\n' > "$HOME/.himmel/config.json"; out="$(gc check)"
-for k in egress.google_private_corpora_ok graphify.salus_ollama_cloud_ok graphify.semantic_api_ok graphify.choices.primary graphify.choices.fallbacks graphify.choices.corpora; do
+for k in egress.google_private_corpora_ok graphify.salus_ollama_cloud_ok graphify.semantic_api_ok graphify.choices.primary graphify.choices.fallbacks graphify.choices.corpora api_lane.judge_subscription_fallback_ok; do
     line="$(printf '%s\n' "$out" | grep -m 1 "^consent $k restores=")" || line=""
     if [ -n "$line" ]; then hasnt "C19b $k unchanged since the last healthy read reads unmarked" "$line" "differs"; else fail "C19b $k has no consent line"; fi
 done
 has "C19b the google private corpora opt-in prints its value" "$out" "consent egress.google_private_corpora_ok restores=true"
 has "C19b the salus opt-in prints its value" "$out" "consent graphify.salus_ollama_cloud_ok restores=true"
+has "C19b the judge subscription fallback grant prints its value" "$out" "consent api_lane.judge_subscription_fallback_ok restores=true"
 has "C19b the corpora line prints the roots" "$out" "$WS/c4-repo"
 hasnt "C19b no himmel.conf value reaches the output" "$out" "$PLANT"
 hasnt "C19b an equal himmel.conf prints no rollback line" "$out" "himmel.conf will also be rolled back"

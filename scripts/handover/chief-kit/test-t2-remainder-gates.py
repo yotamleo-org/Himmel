@@ -49,9 +49,9 @@ class Gates(unittest.TestCase):
             block = text[start:text.index('\n}\n', start) + 3]
             command = 'fails=0\nmark_fail() { fails=$((fails+1)); }\n' + block + '\ncheck_partial_remainder\nexit "$fails"\n'
         env = {**os.environ, 'TEST_BODY': body, 'cov_body': body, 'himmel_repo': str(self.root),
-               'GH_READ_BIN': str(self.root / 'gh'), 'fresh_title': 'fix: [HIMMEL-10220] fixture', 'pr_num': '77', 'nwo': 'fixture/repo',
+               'GH_READ_BIN': str(self.root / 'gh'), 'fresh_title': 'fix: [ACME-10220] fixture', 'pr_num': '77', 'nwo': 'fixture/repo',
                'ONLY7': '0', 'SELF_DIR': str(self.root / 'scripts/handover/chief-kit'), 'READY_CHECK_ANCHOR': str(self.root),
-               'snapshot': '[{"title":"fix: [HIMMEL-10220] fixture"}]', 'REQUIRE_CONTRACT': '1', 'CONTRACT': 'no', 'PR': '77'}
+               'snapshot': '[{"title":"fix: [ACME-10220] fixture"}]', 'REQUIRE_CONTRACT': '1', 'CONTRACT': 'no', 'PR': '77'}
         return subprocess.run(['bash', '-c', command, '_', str(self.root)], env=env, text=True, capture_output=True)
 
     def test_merge_refuses_chief_routed_proof(self):

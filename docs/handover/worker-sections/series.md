@@ -96,6 +96,6 @@ next item.
 ## Waiting
 
 Check the previous item's CI at your own boundaries with a short
-`check-ci.sh <pr> --max-wait 60`. When you have nothing left to write, arm the
+`check-ci.sh <pr> --max-wait 60`. When you have nothing left to write, start the
 long wait as one bounded `run_in_background` wait (`check-ci.sh <pr> --max-wait
-3000`), re-armed on each wake: [`cache-keepalive.md`](cache-keepalive.md).
+3000`), restarted on each wake: [`cache-keepalive.md`](cache-keepalive.md).

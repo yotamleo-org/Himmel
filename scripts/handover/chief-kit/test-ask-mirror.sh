@@ -82,7 +82,7 @@ echo "R4: a changed ask is sent again"
 run chief-sid "Needs you: approve the bypass for the station restart, now for two hosts."
 check "R4 changed ask posts" "$(ncalls)" "1"
 
-echo "R5: a worker session posts nothing"
+echo "R5: a worker posts nothing"
 run worker-sid "Needs you: something a worker wrote."
 check "R5 worker posts nothing" "$(ncalls)" "0"
 run judge-sid "Needs you: something a judge wrote."
@@ -285,7 +285,7 @@ check "R26 two posts" "$(ncalls)" "2"
 check "R26 the block keeps its backticked line" "$(sed -n 2p "$CALLS" | sed -E 's/^.*\|operator\|//')" '```\ncat <<EOF\n`literal`\nEOF\n```'
 run chief-sid $'Needs you: R26 continued.\n\n! bash /home/u/r26.sh \\\n    --apply'
 check "R26 the continuation stays in the command" "$(sed -n 2p "$CALLS" | sed -E 's/^.*\|operator\|//')" '```\n! bash /home/u/r26.sh \\n--apply\n```'
-run chief-sid $'Needs you: R26 ticket.\n\n! bash /home/u/r26b.sh\n\nHIMMEL-11941'
+run chief-sid $'Needs you: R26 ticket.\n\n! bash /home/u/r26b.sh\n\nACME-11941'
 check "R26 a ticket key is not appended to the command" "$(sed -n 2p "$CALLS" | sed -E 's/^.*\|operator\|//')" '```\n! bash /home/u/r26b.sh\n```'
 
 run chief-sid $'Needs you: R26 direct.\n! bash /home/u/r26c.sh \\\n    --apply'
@@ -306,6 +306,30 @@ check "R28 after a bang: the last code goes alone" "$(sed -n 4p "$CALLS" | sed -
 run chief-sid $'Needs you: R28 fence then code.\n\n```\nbash /home/u/r28b.sh\n```\n\nGO-R28-3333'
 check "R28 after a fence: three posts" "$(ncalls)" "3"
 check "R28 after a fence: the code goes alone" "$(sed -n 3p "$CALLS" | sed -E 's/^.*\|operator\|//')" '```\nGO-R28-3333\n```'
+
+echo "R29: a link on its own line after the ask goes as its own message, unfenced, then a code still goes fenced"
+run chief-sid $'Needs you: R29 approve the sign-in.\n\nhttps://example.com/login/device\n\nGO-R29-4455\n\nReply done.'
+check "R29 three posts" "$(ncalls)" "3"
+check "R29 first is the ask alone" "$(sed -n 1p "$CALLS" | sed -E 's/^.*\|operator\|//')" 'Needs you: R29 approve the sign-in.'
+check "R29 second is the link alone, no fence" "$(sed -n 2p "$CALLS" | sed -E 's/^.*\|operator\|//')" 'https://example.com/login/device'
+check "R29 third is the code alone, fenced" "$(sed -n 3p "$CALLS" | sed -E 's/^.*\|operator\|//')" '```\nGO-R29-4455\n```'
+run chief-sid $'Needs you: R29 prose with a link.\n\nSee https://example.com/x for details.'
+check "R29 a link inside prose posts only the ask" "$(ncalls)" "1"
+
+echo "R30: one reply-instruction prose line between the ask and its fenced command stays in the ask, the command goes alone (live miss 10444)"
+run chief-sid $'Needs you:\n1. Approve the merge.\n2. Sign the notes.\n\nReply `1 yes 2 yes`, or say no to any.\n\n```\n! bash /home/u/r30.sh --apply\n```'
+check "R30 two posts" "$(ncalls)" "2"
+check "R30 first is the ask with its Reply line" "$(sed -n 1p "$CALLS" | sed -E 's/^.*\|operator\|//')" 'Needs you:\n1. Approve the merge.\n2. Sign the notes.\nReply `1 yes 2 yes`, or say no to any.'
+check "R30 second is the command alone" "$(sed -n 2p "$CALLS" | sed -E 's/^.*\|operator\|//')" '```\n! bash /home/u/r30.sh --apply\n```'
+run chief-sid $'Needs you: R30 bang.\n\nReply yes to run it.\n\n! bash /home/u/r30b.sh'
+check "R30 bang: two posts" "$(ncalls)" "2"
+check "R30 bang: the ask keeps its Reply line" "$(sed -n 1p "$CALLS" | sed -E 's/^.*\|operator\|//')" 'Needs you: R30 bang.\nReply yes to run it.'
+check "R30 a bang command after the prose line also goes alone" "$(sed -n 2p "$CALLS" | sed -E 's/^.*\|operator\|//')" '```\n! bash /home/u/r30b.sh\n```'
+run chief-sid $'Needs you: R30 negative.\n\nReply yes to run it.\n\nDone for now.'
+check "R30 a prose line with no command after it posts only the ask" "$(ncalls)" "1"
+check "R30 the ask does not take the unrelated prose" "$(sed -n 1p "$CALLS" | sed -E 's/^.*\|operator\|//')" 'Needs you: R30 negative.'
+run chief-sid $'Needs you: R30 two prose lines.\n\nReply yes to run it.\n\nThen wait for me.\n\n```\n! bash /home/u/r30c.sh\n```'
+check "R30 two prose lines before a command post only the ask" "$(ncalls)" "1"
 
 for f in "$TMP"/xdg/himmel-queue-lock/* "$TMP"/handover/.locks/queue/*/owner.json; do rm -f "$f"; done
 echo "ask-mirror: $pass passed, $fail failed"

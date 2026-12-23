@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Measure how long a merge takes to reach qmd's keyword index, per merge.
 
-  keyword-lag.py tick --index <index.sqlite> --state <dir>
+  keyword-lag.py tick --index <index.sqlite> --state <dir> [--collection luna]
   keyword-lag.py --report --days N [--half graph] [--state <dir>]
 
 `tick` keeps a cursor over first-parent merges on main that touch a file the
-himmel collection indexes. On each call it opens the index read-only and, for
+himmel collection indexes (or luna when --collection luna is used with
+a separate state directory and the vault's checkout). On each call it opens the index read-only and, for
 every unconfirmed merge, compares each of the merge's files with the
 `documents` table, reading rows with active = 1 only:
 
@@ -117,22 +118,40 @@ def config_index():
     return os.path.join(base, "index.yml")
 
 
-def collection_filter():
+def collection_filter(collection):
     helper = load_module("qmd_collection_files", os.path.join("..", "lib", "qmd-collection-files.py"))
     try:
-        pattern, ignore = helper.read_rules(config_index(), COLLECTION)
-        include = helper.glob_regex(pattern)
-        excludes = [helper.glob_regex(glob) for glob in ignore]
+        rules = helper.read_rules(config_index(), collection)
     except helper.Refused as err:
-        raise Refused(str(err))
+        raise Refused(str(err)) from err
 
-    def is_indexed(path):
+    def is_indexed(path, old_mode, new_mode, status):
         try:
-            return helper.indexed(path, include, excludes)
+            if rules.prefixes is None:
+                return rules.admits(path), status != "D"
+            included = rules.admits(path, historical=True)
+            was_regular = old_mode in ("100644", "100755")
+            present = new_mode in ("100644", "100755")
+            return included and (was_regular or present), present
         except helper.Refused as err:
-            raise Refused(str(err))
+            raise Refused(str(err)) from err
 
     return is_indexed
+
+
+def check_maintenance(index):
+    cache = os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache")
+    markers = [os.environ.get("QMD_MAINTENANCE_MARKER") or os.path.join(cache, "qmd", ".maintenance.lock.marker"),
+               os.path.join(os.path.dirname(os.path.abspath(index)), ".maintenance.marker"),
+               os.path.join(os.path.dirname(os.path.realpath(index)), ".maintenance.marker")]
+    for marker in markers:
+        try:
+            os.lstat(marker)
+        except FileNotFoundError:
+            continue
+        except OSError as err:
+            raise Refused(f"cannot verify maintenance marker {marker}: {err}") from err
+        raise Refused(f"maintenance active ({marker}); retry after maintenance completes")
 
 
 def ledger_path(state):
@@ -164,7 +183,7 @@ def parse_log(text):
             head, _, path = line.partition("\t")
             fields = head[1:].split()
             if len(fields) == 5 and path:
-                commits[-1][2].append((fields[4][0], fields[3], path))
+                commits[-1][2].append((fields[4][0], fields[3], path, fields[0], fields[1]))
     return commits
 
 
@@ -187,10 +206,10 @@ def fold_commits_into_pending(pending, repo, cursor, main, is_indexed):
         if sha in folded:
             continue
         files = {}
-        for status, oid, path in changes:
-            if not is_indexed(path):
+        for status, oid, path, old_mode, new_mode in changes:
+            included, present = is_indexed(path, old_mode, new_mode, status)
+            if not included:
                 continue
-            present = status != "D"
             for entry in by_path.get(path, []):
                 state = entry["files"][path]
                 state["present"] = present
@@ -263,7 +282,9 @@ def trim_rows(path, now):
     write_atomic(path, "".join(line + "\n" for line in lines if fresh(line)))
 
 
-def tick(index, state, repo, now):
+def tick(index, state, repo, now, collection=COLLECTION):
+    check_maintenance(index)
+    is_indexed = collection_filter(collection) if collection != COLLECTION else None
     os.makedirs(state, exist_ok=True)
     cursor_file = os.path.join(state, "lag.cursor")
     pending_file = os.path.join(state, "lag.pending")
@@ -287,7 +308,7 @@ def tick(index, state, repo, now):
         ancestor = subprocess.run(["git", "-C", repo, "merge-base", "--is-ancestor", cursor, main], capture_output=True)
         if ancestor.returncode == 0:
             before = len(pending)
-            fold_commits_into_pending(pending, repo, cursor, main, collection_filter())
+            fold_commits_into_pending(pending, repo, cursor, main, is_indexed or collection_filter(collection))
             new = len(pending) - before
         else:
             print("keyword-lag: cursor %s is not an ancestor of main, reseeded at main=%s" % (cursor[:12], main[:12]))
@@ -301,11 +322,12 @@ def tick(index, state, repo, now):
         done.append((entry, None))
     if live:
         try:
+            check_maintenance(index)
             con = sqlite3.connect("file:%s?mode=ro" % index, uri=True, timeout=5)
             try:
                 def active_hash(path):
                     row = con.execute("SELECT hash FROM documents WHERE collection = ? AND path = ? AND active = 1",
-                                      (COLLECTION, path)).fetchone()
+                                      (collection, path)).fetchone()
                     return row[0] if row else None
 
                 for entry in live:
@@ -475,7 +497,7 @@ def report(days, half, state, now):
 
 
 def usage():
-    print("usage: keyword-lag.py tick --index <index.sqlite> --state <dir>\n"
+    print("usage: keyword-lag.py tick --index <index.sqlite> --state <dir> [--collection luna]\n"
           "       keyword-lag.py --report --days N [--half graph] [--state <dir>]", file=sys.stderr)
     return 2
 
@@ -495,11 +517,11 @@ def flag_values(args, names):
 
 def main(argv):
     if argv and argv[0] == "tick":
-        opts = flag_values(argv[1:], {"--index", "--state"})
+        opts = flag_values(argv[1:], {"--index", "--state", "--collection"})
         if not opts or "--index" not in opts or "--state" not in opts:
             return usage()
         try:
-            return tick(opts["--index"], opts["--state"], repo_path(), now_secs())
+            return tick(opts["--index"], opts["--state"], repo_path(), now_secs(), opts.get("--collection", COLLECTION))
         except Refused as err:
             print("keyword-lag: ERR %s" % err, file=sys.stderr)
             return 1

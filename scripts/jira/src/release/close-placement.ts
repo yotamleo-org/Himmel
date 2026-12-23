@@ -12,12 +12,10 @@ export function mergedPrOf(key: string): MergedPr | undefined {
     const out = execFileSync('gh', ['pr', 'list', '--state', 'merged', '--search', `${key} in:title`, '--json', 'number,url,title', '--limit', '5'], {
       cwd: dirname(fileURLToPath(import.meta.url)), encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 20000,
     });
-    // GitHub search matches the key's words, not the key: keep only a title that names it whole.
     const named = new RegExp(`(^|[^A-Za-z0-9-])${key}(?![A-Za-z0-9-])`, 'i');
     const pr = (JSON.parse(out) as Array<MergedPr & { title?: unknown }>).find((p) => typeof p.title === 'string' && named.test(p.title));
     return pr && Number.isInteger(pr.number) && typeof pr.url === 'string' ? { number: pr.number, url: pr.url } : undefined;
   } catch {
-    // gh missing, offline or unauthenticated reads as no merged PR: the close then writes no version.
     return undefined;
   }
 }
@@ -30,7 +28,6 @@ export function requestLine(key: string, version: string): string {
   try {
     release = intakeRelease();
   } catch {
-    // no single declared release: the placeholder stays
   }
   return `jira release request ${release} --verb INTAKE --key ${key} --to ${version} --why "${whyOf(key, version)}"`;
 }

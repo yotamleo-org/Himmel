@@ -1,4 +1,4 @@
-// GET /api/agui/fleet — bus edges and the per-row bus counts, built from the himmel-bus collector (busEvents).
+// GET /api/agui/fleet and /api/agui/fleet-edges — bus edges and the per-row bus counts, built from the himmel-bus collector (busEvents).
 import { test, expect, afterEach } from "bun:test";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -32,7 +32,8 @@ async function boot(seed: boolean) {
   cleanups.push(() => { s.stop(); rmSync(dir, { recursive: true, force: true }); });
   return { ...s, root, dir };
 }
-const fleet = async (port: number) => (await fetch(`http://127.0.0.1:${port}/api/agui/fleet`, { headers: { "X-Himmel-Token": TOKEN } })).json();
+const read = async (port: number, path: string) => (await fetch(`http://127.0.0.1:${port}${path}`, { headers: { "X-Himmel-Token": TOKEN } })).json();
+const fleet = async (port: number) => ({ ...(await read(port, "/api/agui/fleet")), ...(await read(port, "/api/agui/fleet-edges")) });
 
 test("edges count each from→to pair; rows carry unacked, undelivered and unbound", async () => {
   const { port } = await boot(true);
@@ -45,7 +46,6 @@ test("edges count each from→to pair; rows carry unacked, undelivered and unbou
   expect(by[FLEET.worker.name].bus).toEqual({ unacked: 1, undelivered: 2, unbound: true });
   expect(by[FLEET.console.name].bus).toEqual({ unacked: 0, undelivered: 1, unbound: true });
   expect(by[FLEET.idle.name].bus).toEqual({ unacked: 0, undelivered: 0, unbound: false });
-  // metadata only: no body or summary text reaches the fleet
   expect(JSON.stringify(b.edges)).not.toMatch(/GO 1|just words|READY|summary/);
 });
 
@@ -55,7 +55,6 @@ test("an ack from the recipient clears the unacked count", async () => {
   const b = await fleet(port);
   expect(b.edges.find((e: any) => e.from === FLEET.console.name).unacked).toBe(0);
   expect(b.sessions.find((s: any) => s.name === FLEET.worker.name).bus.unacked).toBe(0);
-  // the acked message was seen by its recipient, so it is no longer undelivered (M2 still is)
   expect(b.sessions.find((s: any) => s.name === FLEET.worker.name).bus.undelivered).toBe(1);
 });
 

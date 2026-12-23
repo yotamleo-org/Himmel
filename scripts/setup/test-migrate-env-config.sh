@@ -16,7 +16,6 @@ lacks() { case "$3" in *"$2"*) fail "$1 — found '$2'" ;; *) pass "$1" ;; esac;
 TMP=$(mktemp -d) || exit 1
 trap 'rm -rf "$TMP"' EXIT
 export HOME="$TMP/home"
-# The policy dir comes from the account entry; this seam points it back at HOME.
 export HIMMEL_POLICY_FOLLOWS_HOME=1
 export HIMMELCTL_CACHE_DIR="$TMP/no-cache"
 mkdir -p "$HOME"
@@ -29,15 +28,12 @@ JIRA_API_TOKEN=valsecrettoken
 CR_FLOOR_FALLBACK="claude-only"
 EOF
 
-# A flag missing its value is refused, not looped on.
 for flag in --env --vault; do
     timeout 10 bash "$SCRIPT" "$flag" >/dev/null 2>&1
     rc=$?
     if [ "$rc" = 2 ]; then pass "$flag with no value exits 2"; else fail "$flag with no value exited $rc"; fi
 done
 
-# Setup, adopt and himmelctl read the tracked file now, so a real run needs no
-# opt-in flag; the old flag is still accepted and changes nothing.
 out=$(bash "$SCRIPT" --env "$ENVF" 2>&1)
 rc=$?
 if [ "$rc" = 0 ]; then pass "a run without --ahead-of-setup exits 0"; else fail "a run without --ahead-of-setup exited $rc"; fi
@@ -46,12 +42,10 @@ if [ -e "$HOME/.himmel/himmel.conf" ]; then pass "a run without the flag wrote h
 has "a run without the flag migrates the HANDOVER_DIR value" "HANDOVER_DIR=/val/conf/handovers" "$(cat "$HOME/.himmel/himmel.conf")"
 rm -rf "$HOME/.himmel"
 
-# Dry run writes nothing and names keys only.
 out=$(bash "$SCRIPT" --env "$ENVF" --dry-run 2>&1)
 has "dry run names a config key" "would move  HANDOVER_DIR" "$out"
 if [ -e "$HOME/.himmel/himmel.conf" ]; then fail "dry run wrote himmel.conf"; else pass "dry run wrote nothing"; fi
 
-# A real run copies config keys, never secrets, and prints no values.
 out=$(bash "$SCRIPT" --ahead-of-setup --env "$ENVF" 2>&1)
 conf=$(cat "$HOME/.himmel/himmel.conf")
 has "HANDOVER_DIR copied" "HANDOVER_DIR=/val/conf/handovers" "$conf"
@@ -64,18 +58,15 @@ lacks "output holds no secret value" "valsecrettoken" "$out"
 lacks "output holds no policy value" "claude-only" "$out"
 has "output names the policy key" "CR_FLOOR_FALLBACK" "$out"
 
-# The copied keys now load from himmel.conf with no deprecation notice.
 got=$( (unset HANDOVER_DIR; . "$HERE/../lib/load-dotenv.sh"; load_dotenv HANDOVER_DIR; printf '[%s]' "${HANDOVER_DIR-}") 2>&1)
 has "migrated key loads from himmel.conf" "[/val/conf/handovers]" "$got"
 lacks "migrated key prints no deprecation notice" "DEPRECATED" "$got"
 
-# Idempotent: a second run skips what is already there.
 out=$(bash "$SCRIPT" --ahead-of-setup --env "$ENVF" 2>&1)
 has "second run skips" "skip  HANDOVER_DIR" "$out"
 n=$(grep -c '^HANDOVER_DIR=' "$HOME/.himmel/himmel.conf")
 if [ "$n" = 1 ]; then pass "no duplicate line"; else fail "duplicate HANDOVER_DIR lines: $n"; fi
 
-# The printed policy command writes config.json .policy from .env.
 if command -v jq >/dev/null 2>&1; then
     cmd=$(printf '%s\n' "$out" | grep '^  v=\$(awk' | head -n 1)
     (cd "$TMP" && bash -c "$cmd") >/dev/null 2>&1
@@ -83,7 +74,6 @@ if command -v jq >/dev/null 2>&1; then
     if [ "$v" = claude-only ]; then pass "printed command writes the policy value, its dotenv quotes stripped"; else fail "printed command wrote '$v'"; fi
     got=$( (unset CR_FLOOR_FALLBACK; . "$HERE/../lib/load-dotenv.sh"; load_policy --root "$TMP/none" CR_FLOOR_FALLBACK; printf '[%s]' "${CR_FLOOR_FALLBACK-}") 2>&1)
     has "load_policy reads the migrated value" "[claude-only]" "$got"
-    # The printed command creates ~/.himmel when it is missing.
     rm -rf "$HOME/.himmel"
     (cd "$TMP" && bash -c "$cmd") >/dev/null 2>&1
     v=$(jq -r '.policy.CR_FLOOR_FALLBACK // empty' "$HOME/.himmel/config.json" 2>/dev/null)
@@ -92,7 +82,6 @@ else
     echo "SKIP printed policy command (no jq)"
 fi
 
-# A destination that cannot be written is reported, never counted as moved.
 rm -rf "$HOME/.himmel"
 mkdir -p "$HOME/.himmel/himmel.conf"
 out=$(bash "$SCRIPT" --ahead-of-setup --env "$ENVF" 2>&1)
@@ -101,7 +90,6 @@ if [ "$rc" != 0 ]; then pass "unwritable himmel.conf exits non-zero"; else fail 
 lacks "unwritable himmel.conf reports nothing moved" "moved HANDOVER_DIR" "$out"
 rm -rf "$HOME/.himmel"
 
-# A himmel.conf whose last line has no newline keeps that setting intact.
 mkdir -p "$HOME/.himmel"
 printf 'USER_SLUG=keepme' > "$HOME/.himmel/himmel.conf"
 bash "$SCRIPT" --ahead-of-setup --env "$ENVF" >/dev/null 2>&1
@@ -112,7 +100,6 @@ else
 fi
 rm -rf "$HOME/.himmel"
 
-# --vault refuses a himmel.conf link that points at a different file.
 mkdir -p "$HOME/.himmel" "$TMP/othervault"
 : > "$TMP/othervault/himmel.conf"
 ln -s "$TMP/othervault/himmel.conf" "$HOME/.himmel/himmel.conf"
@@ -122,7 +109,6 @@ if [ "$rc" != 0 ]; then pass "--vault refuses a link to another file"; else fail
 lacks "--vault with a foreign link moves nothing" "moved HANDOVER_DIR" "$out"
 rm -rf "$HOME/.himmel" "$TMP/vault"
 
-# --vault links ~/.himmel/himmel.conf to the tracked vault file.
 rm -rf "$HOME/.himmel"
 bash "$SCRIPT" --ahead-of-setup --env "$ENVF" --vault "$TMP/vault" >/dev/null 2>&1
 if [ -L "$HOME/.himmel/himmel.conf" ] && grep -q '^HANDOVER_DIR=' "$TMP/vault/.himmel/himmel.conf"; then
@@ -131,7 +117,6 @@ else
     fail "--vault did not link and fill the vault copy"
 fi
 
-# Service identifiers migrate by name; credentials remain in the legacy file.
 rm -rf "$HOME/.himmel"
 identifiers='JIRA_EMAIL JIRA_PROJECTS JIRA_PROJECT_KEY JIRA_CLOUD_ID
 GCP_CI_PROJECT_ID SNYK_ORG_ID SNYK_ORG_SLUG
@@ -176,7 +161,6 @@ done
 lacks "migration never prints identifier values" "dummy-identifier" "$out"
 if [ "$before" = "$(cat "$ENVF")" ]; then pass "migration leaves legacy .env unchanged"; else fail "migration changed legacy .env"; fi
 
-# --profile: a relative --vault is made absolute before it is linked.
 rm -rf "$HOME/.himmel"
 mkdir -p "$TMP/work"
 out=$(cd "$TMP/work" && bash "$SCRIPT" --vault ./rv --profile lab 2>&1)
@@ -185,7 +169,6 @@ if [ "$rc" = 0 ]; then pass "a relative --vault with --profile exits 0"; else fa
 if [ "$(readlink "$HOME/.himmel/himmel.conf")" = "$TMP/work/rv/.himmel/himmel.conf" ]; then pass "a relative --vault links to the absolute vault"; else fail "a relative --vault linked to '$(readlink "$HOME/.himmel/himmel.conf")'"; fi
 if [ -f "$TMP/work/rv/.himmel/profiles/lab.conf" ]; then pass "a relative --vault gets its profile file"; else fail "a relative --vault got no profile file"; fi
 
-# --profile: a relative himmel.conf link that resolves to the vault is accepted.
 rm -rf "$HOME/.himmel"
 mkdir -p "$HOME/.himmel" "$TMP/rl/.himmel"
 : > "$TMP/rl/.himmel/himmel.conf"
@@ -195,7 +178,6 @@ rc=$?
 if [ "$rc" = 0 ]; then pass "a relative link that resolves to the vault exits 0"; else fail "a relative link that resolves to the vault exited $rc: $out"; fi
 if [ -f "$TMP/rl/.himmel/profiles/lab.conf" ]; then pass "a relative link that resolves to the vault gets its profile"; else fail "a relative link that resolves to the vault got no profile"; fi
 
-# --profile "" is refused, not skipped.
 rm -rf "$HOME/.himmel"
 out=$(bash "$SCRIPT" --vault "$TMP/ev" --profile "" --env "$TMP/no-such.env" 2>&1)
 rc=$?

@@ -1,29 +1,8 @@
 #!/usr/bin/env bash
-# scripts/eval/mcp-tasks-probe/probe.sh - which Claude launch modes get MCP tasks and
-# elicitation. RUN ON THE TEST VM ONLY (risky-commands rule); the host
-# only runs `summarize`.
-#
-#   probe.sh summarize <log>                     one row from a server.mjs log
-#   probe.sh handshake <dir>                     `claude mcp list` against the probe server:
-#                                                the client's initialize capabilities, no model call
-#   probe.sh run <mode> <dir> --billed [--timeout N] [--model M]
-#                                                one launch mode, bounded by timeout (default 120s),
-#                                                model default haiku. Every `run` is a real model call.
-#       mode: headed | bg | p | p-stream | openrouter
-#
-# tier: paid. `run` is on-demand only (docs/internals/testing.md "Plugin evals (on-demand,
-# billed)"): never wired into CI, a cadence or run-shell-tests, and it refuses without --billed.
+# scripts/eval/mcp-tasks-probe/probe.sh - which Claude launch modes get MCP tasks and elicitation.
+# RUN ON THE TEST VM ONLY (risky-commands rule); the host only runs `summarize`.
 # billed-opt-in: --billed
-# The unit suite (test-probe.sh) uses scripted clients and makes no model call.
-# A run is attended and operator-triggered, not an unattended site: the host-side bank
-# preflight (scripts/lib/usage-preflight.sh) is not run, the guest has no checkout to carry it.
-#
 # launch-profile-ok-file: the probe measures what a plain claude session of each launch mode gets, so a worker profile would change the measured condition
-# Credentials come from the environment of the call and are never written to disk:
-#   headed/bg/p/p-stream use whatever auth the claude client already has (or ANTHROPIC_API_KEY);
-#   openrouter needs OPENROUTER_API_KEY and sets ANTHROPIC_BASE_URL/ANTHROPIC_AUTH_TOKEN itself.
-# Row format: mode=<m> client=<name/version> client_tasks=yes|no client_elicit=yes|no
-#             task=yes|no|not-called polled=yes|no elicit=accept|decline|cancel|parked|not-offered|not-called
 set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -49,14 +28,14 @@ summarize() {
   ' "$log"
 }
 
-write_config() { # <dir> : MCP config naming the probe server and its log
+write_config() {
   jq -n --arg s "$HERE/server.mjs" --arg l "$1/server.log" \
     '{mcpServers: {probe: {command: "node", args: [$s], env: {MCP_PROBE_LOG: $l, MCP_PROBE_ELICIT_TIMEOUT_MS: "30000"}}}}' > "$1/mcp.json"
 }
 
 bg_ids() { claude agents --json 2>/dev/null | jq -r --arg d "$PWD" '.[] | select(.cwd == $d) | .id'; }
 
-stop_bg() { # <ids present before the launch> : a --bg session outlives the launcher, so stop each one the launch added from this directory
+stop_bg() {
   bg_ids | while IFS= read -r id; do
     printf '%s\n' "$1" | grep -Fxq -- "$id" || claude stop "$id" > /dev/null 2>&1
   done
@@ -91,7 +70,6 @@ handshake() {
   local dir="$1"
   mkdir -p "$dir" || return 2
   : > "$dir/server.log"
-  # a project .mcp.json waits for interactive approval, so register at user scope on the VM and remove after
   claude mcp remove himmel-mcp-probe -s user > /dev/null 2>&1
   claude mcp add himmel-mcp-probe -s user -e "MCP_PROBE_LOG=$dir/server.log" -- node "$HERE/server.mjs" > "$dir/client.out" 2>&1
   timeout 60 claude mcp list >> "$dir/client.out" 2>&1 # gnu-ok: handshake and run execute on the Linux test VM only

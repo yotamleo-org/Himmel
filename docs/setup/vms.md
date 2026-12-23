@@ -1,12 +1,12 @@
-# VirtualBox VMs
+# Test VMs: VirtualBox and Tart (Mac)
 
-Local VMs for testing and automation. Credentials stored in `.env`; see `.env.example` for variable names.
+Local VMs for testing and automation. On Linux they are VirtualBox VMs; on an Apple-silicon Mac they are [Tart](#mac-vms-tart) VMs. Credentials for the VirtualBox guests are stored in `.env`; see `.env.example` for variable names.
 
 Adopters install himmel via the `himmelctl` wizard (`node scripts/himmelctl/bin.js install`); the VM docs below keep referencing the underlying scripts directly, since VM provisioning is a different (test-harness) path.
 
 To provision a fresh Ubuntu VM run: `python scripts/machine-setup/ubuntu-vm-setup.py`
 
-No local VM, or proving on a remote one? Set `vm.mode`: see [vm-mode.md](vm-mode.md).
+No local VM, or proving on a remote one? Set `vm.mode`: see [vm-mode.md](vm-mode.md). On a Mac, `vm.mode` does not point at a Tart VM; see [Mac VMs](#mac-vms-tart).
 
 ## Dependency split — test-harness vs user-runtime
 
@@ -32,66 +32,40 @@ The host-driven validator `scripts/test-install-symmetry-vm.sh [user@host] [port
 [identity]` GAP-skips the git-dependent suites when git is absent rather than
 failing, so it stays green on a not-yet-bootstrapped box.
 
-**Dependency-upgrade stage (opt-in).** `HIMMEL_VM_E2E_UPGRADE=1`
-makes that validator run `scripts/vm/upgrade-path-e2e.sh` after a green symmetry
-pass (also runnable alone). It pins the tree's baseline versions in the guest,
-upgrades to the station targets, and asserts: `himmel-doctor` shows no new FAIL
-(the two harness-artefact WARNs, C32 and C42, are allowlisted by name), the
-`cli-proxy-api` `/v1/models` answers 200, graphify update + query, qmd add +
-search, and `lane-canary.sh --dry-run`. The targets are stage inputs, not repo
-pins: `UPGRADE_AST_GREP_VERSION`, `UPGRADE_GRAPHIFY_VERSION`,
-`UPGRADE_CLIPROXY_VERSION`, `UPGRADE_CLIPROXY_SHA256`. `--expect-red` swaps in a
-bad sha and passes only when the stage fails on the checksum. Run it on a
-disposable `himmel-ar-N` clone and restore `suite-ready-v4` + power off after.
-Not covered: `himmel-update pull` (needs a credentialed clone) and the live lane
-canaries, which stay a host step after the station roll.
-**Over-install stage (opt-in).** `HIMMEL_VM_E2E_OVERINSTALL=1` makes that validator
-run `scripts/vm/over-install-e2e.sh` after a green symmetry pass (also runnable alone).
-It installs the previous release tag (`OVERINSTALL_BASE_REF`, default `v1.1.2`) with
-its own installer, configures a project, a secret and a commit rule, installs the
-candidate (`OVERINSTALL_CAND_REF`, default `HEAD`) over it, and asserts: `himmelctl
-status` has no red row, the secret is still set and its file is mode 0600, the commit
-rule and project scope are kept, every settings hook appears once, and a second
-install changes nothing. `--expect-red` duplicates a hook entry and passes only when
-the stage fails on that assertion. Run it on a disposable `himmel-ar-N` clone and
-restore `suite-ready-v4` + power off after.
-**Graph choices stage (opt-in).** `bash scripts/vm/graph-choices-e2e.sh <vm>` takes the
-vm-lock, restores `suite-ready-v4`, stages this tree on the clone and proves the adopter
-graph choices from install to uninstall: Enter at the first setup question stores nothing
-and starts no job, `himmel-update --only graph` pulls the published bytes, the daily pass
-fires once against a loopback stub API (route A then subscription: `no-route`, then
-`extracted`, then `key-rejected`, with the C92 doctor WARN), the real `usage-preflight`
-verdict is recorded, and a plain `himmelctl uninstall` leaves no cron row, runner or
-choices directory; the guest also runs `settings.e2e` and the host saves its light and
-dark screenshots to `./graph-choices-e2e-shots`. No real key and no paid call. `--expect-red`
-leaves the pass out of the staged tree and passes only when the first assertion fails. The
-VM is restored and powered off afterwards.
-**Adopted-features stage (opt-in).** `bash scripts/vm/adopted-features-e2e.sh <vm>`
-takes the vm-lock, restores `suite-ready-v4`, stages this tree on the clone, adopts
-himmel into thirteen scratch git projects and checks one feature per row from the
-project (rows 1 to 10 the clone-only features; row 11 handover resume, row 12 the session
-end hook writing a note into a project vault, row 13 the first `himmelctl ui` serving the
-Fleet page), with the staged tree hidden. Rows 6 (merge-on-green), 9 (the SessionStart
-hook), 11, 12 and 13 need the clone and get it back for their row only; row 1
-(`/pr-check`) is reported as a FINDING because `adopt.sh` does not ship it. `gh` is a
-stub, so a live authenticated verdict is not proven. `--expect-red` deletes the adopted
-no-force-push gate and passes only when row 3 alone fails. The VM is restored and powered
-off afterwards.
-**Adopt-plugins stage (opt-in).** `bash scripts/vm/adopt-plugins-e2e.sh --billed <vm>`
-takes the vm-lock, restores `suite-ready-v4`, stages this tree on the clone, adopts a
-sandbox repo with `adopt.sh --scope project`, checks the shared, local and user settings
-files, and runs the one `claude -p` init-message probe for himmel-ops. The VM is restored
-and powered off afterwards.
+**Opt-in VM e2e stages.** Each one runs on a disposable `himmel-ar-N` clone, never
+the golden image. What each asserts, its `--expect-red` control and its exit codes
+are in the header comment of its script.
+
+- **Dependency upgrade.** `HIMMEL_VM_E2E_UPGRADE=1` makes the validator run
+  `scripts/vm/upgrade-path-e2e.sh` after a green symmetry pass (also runnable
+  alone). The upgrade targets are stage inputs (`UPGRADE_AST_GREP_VERSION`,
+  `UPGRADE_GRAPHIFY_VERSION`), not repo pins. Restore `suite-ready-v4` and power
+  off after.
+- **Over-install.** `HIMMEL_VM_E2E_OVERINSTALL=1` makes the validator run
+  `scripts/vm/over-install-e2e.sh` after a green symmetry pass (also runnable
+  alone). It installs `OVERINSTALL_BASE_REF`, then `OVERINSTALL_CAND_REF` over it.
+  Restore `suite-ready-v4` and power off after.
+- **Graph choices.** `bash scripts/vm/graph-choices-e2e.sh <vm>` proves the adopter
+  graph choices from install to uninstall against a loopback stub API: no real key,
+  no paid call.
+- **Adopted features.** `bash scripts/vm/adopted-features-e2e.sh <vm>` adopts
+  himmel into scratch git projects and checks each adopted feature from the
+  project, not from the clone. `gh` is a stub, so a live authenticated verdict is
+  not proven.
+- **Adopt plugins.** `bash scripts/vm/adopt-plugins-e2e.sh --billed <vm>` adopts a
+  sandbox repo with `adopt.sh --scope project` and runs one real `claude -p`
+  init-message probe, which is why it needs `--billed`.
+
+The last three take the vm-lock, restore `suite-ready-v4`, and restore and power
+the VM off afterwards on every exit path.
+
 **Record-once model check (opt-in).** `scripts/vm/replay-poc-check.sh` runs the
 trivial headless `claude -p` dispatch through `scripts/vm/lib/model-replay.sh`:
 the first run records the model's artifact (one call), later runs with the same
 model, prompt and `scripts/lib/claude-headless.sh` replay it with no model call
 (`HIMMEL_REPLAY_MODE=auto|record|replay-only`; evidence in
-`$HIMMEL_REPLAY_ROOT/evidence/last.json`). Run it from the host or a clone when a
-VM e2e needs this check without paying a model call per run. It replays only the
-inputs it keys on, so do not widen it to checks whose point is live plumbing.
-`scripts/setup/cli-proxy-lane.sh` accepts `CLIPROXY_API_VERSION` +
-`CLIPROXY_API_SHA256` (both required together) to install a non-pinned release.
+`$HIMMEL_REPLAY_ROOT/evidence/last.json`). It replays only the inputs it keys on,
+so do not widen it to checks whose point is live plumbing.
 
 The upgrade-path counterpart `scripts/test-luna-upgrade-vm.sh [user@host] [port]
 [identity]` stages the real
@@ -102,7 +76,7 @@ preserved byte-identical, the version stamp advances, and a re-run is
 idempotent). Deterministic: no claude call. It runs the suite + roundtrip under the Ubuntu guest shell (`… 2222 …`).
 
 The engine's real deps are a **working python + git + sha256sum**, NOT `node`
-(it is never invoked; the prior node gate was vestigial). A bootstrap-floor Linux
+(it is never invoked). A bootstrap-floor Linux
 VM lacking python3 gets a best-effort `sudo apt-get install python3` (scoped
 NOPASSWD).
 Both VM e2e scripts exit 3 (not 1) when the VM is unreachable.
@@ -133,15 +107,12 @@ it must never block a merge. Requires the `ubuntu_new` VM up with an authenticat
 `python scripts/lib/vm_posture.py <vm> [--json]` runs a fixed battery of
 **read-only forensic checks** over the `vmsdk.VM` SSH layer and prints a
 severity-grouped report (authorized_keys, listening sockets + NIC, auth.log
-non-local logins, sudoers NOPASSWD, IP-forwarding). It replaces the throwaway
-`$TEMP` paramiko *forensic* sweeps every e2e session used to re-write: it is
-reusable, hermetically tested (no VM needed to run `test-vm_posture.py`), and
-read-only (re-running changes nothing on the guest; it never powers the VM
-on/off). Exit `0` = no FAIL; `1` = a real violation; `3` = VM unreachable (bring
-it up first); `4` = non-ubuntu guest (v1 is Ubuntu-only). This audits *security
-posture* only. The *functional* smoke ("is claude installed, is the vault
-present": the `vm-probe*.py` `$TEMP` scripts) is a separate, still-needed
-concern and is NOT replaced by this tool.
+non-local logins, sudoers NOPASSWD, IP-forwarding). It is hermetically tested
+(no VM needed to run `test-vm_posture.py`) and read-only: re-running changes
+nothing on the guest, and it never powers the VM on or off. Exit `0` = no FAIL;
+`1` = a real violation; `3` = VM unreachable (bring it up first); `4` =
+non-ubuntu guest (Ubuntu only). It audits *security posture* only, not whether
+claude is installed or the vault is present.
 
 ### Install-provenance round trip
 
@@ -197,7 +168,7 @@ failure (exit `2`).
 
 Under `--profile all` the seed step also drops executable stubs at
 `~/.local/bin/qmd` and `~/.local/bin/graphify`. `suite-ready-v4` ships neither
-tool, and arming the qmd and graphmap cadences needs both on `PATH`; without
+tool, and scheduling the qmd and graphmap cadences needs both on `PATH`; without
 them the install exits 1 before any crontab line exists. With
 the stubs both installs succeed, the harness captures `crontab -l` at
 inventory B, and `cadence-crontab-armed-at-B` (direction `precondition`)
@@ -212,7 +183,7 @@ into inventory A, so the uninstall must leave them alone:
 `user-stub-<tool>-survives` (direction `too-much`, group `stub`) fails if either
 is removed, and neither counts as himmel residue.
 
-**Limit:** the stubs prove that a cadence arms and disarms. They do not prove
+**Limit:** the stubs prove that a cadence is scheduled and removed. They do not prove
 that a cadence run works, because the real qmd needs the fork build plus about
 2.1GB of models.
 
@@ -263,14 +234,6 @@ user `himmel`:
 
 Keep NAT port forwards on loopback (`127.0.0.1`), set with `modifyvm` so they
 survive a power cycle. Run one VM at a time.
-
-**claudex guest.** `himmel-claudex` (host port `2229`) is a linked clone of
-`ubuntu_new` that carries the claudex lane. `scripts/vm/claudex-guest.sh
-create|provision|status himmel-claudex` builds and probes it; the operator makes
-the Codex login inside the guest; a session then starts with `scripts/vm/launch-guest.sh
---lane claudex --classifier-model <m> --debug-file <guest path> himmel-claudex
-<prompt-file>` (auto permission mode, never a skip-permissions flag). The full
-order is in [testing.md](../internals/testing.md#claudex-lane-on-a-test-vm).
 
 Two guest types are supported: an Ubuntu **desktop** guest set up by
 `ubuntu-vm-setup.py`, and an Ubuntu **server** cloud image provisioned by
@@ -357,17 +320,11 @@ python scripts/machine-setup/ubuntu-vm-setup.py
 
 ### What the script does
 
-| Step | What | Where |
-|------|------|-------|
-| 1 | Install Guest Additions (`virtualbox-guest-utils`, `virtualbox-guest-x11`) | guest |
-| 2 | Mask sleep/suspend/hibernate targets | guest |
-| 3 | Disable Wayland, force X11 session | guest |
-| 4 | Enable GDM3 auto-login | guest |
-| 5 | Create `/usr/local/bin/vboxclient-all` wrapper | guest |
-| 6 | Create `/etc/xdg/autostart/vboxclient.desktop` | guest |
-| 7 | Copy SSH public key to `~/.ssh/authorized_keys` | guest |
-| 7c | Install scoped NOPASSWD sudoers drop-in (`visudo`-validated, `0440 root`) | guest |
-| 8 | Set bidirectional clipboard (requires VM off → on) | host |
+It installs the guest additions, masks sleep, forces an X11 session with GDM3
+auto-login, copies your SSH public key, installs the scoped NOPASSWD sudoers
+drop-in described above, and sets the bidirectional clipboard from the host (the
+VM goes off, then on). The numbered steps are in
+`scripts/machine-setup/ubuntu-vm-setup.py`.
 
 ---
 
@@ -432,8 +389,37 @@ shell history and the process environment just the same; rely on the `.env`
 fallback (above) instead. That password is for the **VirtualBox VM window
 only**: the guest's `ssh_pwauth` stays off (SSH accepts the pubkey alone)
 unless you also pass `--allow-password-ssh`. `--dry-run` prints the generated
-`user-data` (passwd line redacted) without writing the ISO. Attach the
-written ISO as a virtual DVD at IDE port 1 device 0:
+`user-data` (passwd line redacted) without writing the ISO.
+
+`user-data` also prefers post-quantum hybrid SSH key exchange on the guest.
+It installs `/usr/local/sbin/himmel-pq-kex`, which runs once from `runcmd`
+and writes `/etc/ssh/sshd_config.d/90-pq-kex.conf` with a `KexAlgorithms`
+line:
+
+- The candidates are `mlkem768x25519-sha256`, `sntrup761x25519-sha512` and
+  `sntrup761x25519-sha512@openssh.com`, in that order.
+- The script keeps only the names the guest's OpenSSH lists in `ssh -Q kex`.
+  `sshd` has no `-Q`, but the client and server of one OpenSSH build support
+  the same KEX names. An unsupported name would make `sshd` refuse to start.
+- `curve25519-sha256,curve25519-sha256@libssh.org` always comes last. It is
+  the fallback for `vmsdk.py`: `~/.himmel/vm-venv` runs Paramiko 5.0.0, which
+  has no post-quantum KEX.
+- The script checks the file with `sshd -t`, then runs
+  `systemctl reload-or-restart ssh`. If `sshd -t` rejects the file, the script
+  deletes it and does not reload, so the guest keeps OpenSSH's default KEX.
+
+Which hybrid the guest selects depends on its Ubuntu release:
+
+| Guest | OpenSSH | Selected `KexAlgorithms` |
+|-------|---------|--------------------------|
+| Ubuntu 26.04 LTS `resolute` | 10.2p1 | `mlkem768x25519-sha256,sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com,curve25519-sha256,curve25519-sha256@libssh.org` |
+| Ubuntu 24.04 `noble` | 9.6p1 | `sntrup761x25519-sha512@openssh.com,curve25519-sha256,curve25519-sha256@libssh.org` |
+
+Paramiko 5.1.0 added `mlkem768x25519-sha256` (`KexMLKEM768X25519`). Once the
+guests run Ubuntu 26.04 or later and `vm-venv` runs Paramiko 5.1.0 or later,
+the classical curve25519 fallback can be dropped.
+
+Attach the written ISO as a virtual DVD at IDE port 1 device 0:
 
 ```bash
 VBoxManage storageattach <vm> --storagectl IDE --port 1 --device 0 \
@@ -463,13 +449,16 @@ One line per VM: `<vm>`, `<snapshot>`, `<utc time>`, tab-separated. The file is 
 ```bash
 bash scripts/vm/vm-maintain.sh run <vm>
 bash scripts/vm/vm-maintain.sh probe <vm>
+bash scripts/vm/vm-maintain.sh openrouter <vm> [--model ID] [--key-name NAME]
 ```
 
-`run` takes the vm-lock, boots the VM from its current state (no restore), runs `apt update` and `apt upgrade`, brings claude and the CLIProxyAPI binary to the pins in `scripts/machine-setup/installer-pins.sh` and `scripts/setup/cli-proxy-lane.sh`, brings codex to npm latest, powers off, snapshots in place as `maint-YYYYMMDD-HHMM`, records it, and deletes `maint-*` snapshots beyond the last 3. A failed step prints `FAILED <step>`, takes no snapshot and leaves the record alone; the VM is powered off either way. Set `HIMMEL_VM_LOCK_WAIT=<seconds>` to wait behind another worker.
+`run` takes the vm-lock, boots the VM from its current state (no restore), runs `apt update` and `apt upgrade`, brings claude to the pin in `scripts/machine-setup/installer-pins.sh`, brings codex to npm latest, powers off, snapshots in place as `maint-YYYYMMDD-HHMM`, records it, and deletes `maint-*` snapshots beyond the last 3. A failed step prints `FAILED <step>`, takes no snapshot and leaves the record alone; the VM is powered off either way. Set `HIMMEL_VM_LOCK_WAIT=<seconds>` to wait behind another worker.
 
 `vmsdk` cannot scan a powered-off VM for host `.env` files, so the plain `run` uses the `vmsdk` verb `scan-down-snapshot <name>`: it scans the running guest, powers it off and then snapshots. A secret-bearing file stops the run with `FAILED secret-scan <files>` before power off and before any snapshot. `run <vm> --no-secret-scan` powers off and snapshots with no scan: use it only by hand, after checking the VM holds no host copy (the run itself copies nothing from the host), never as a standing command and never in a schedule.
 
-`probe` reads the login files in the guest, makes no model call, is silent when every login is live, reads the VM's current state only (it does not probe each saved snapshot), and prints the exact login command for each expired one (claude, codex, cli-proxy), paging the operator once per CLI. "Live" means not provably expired; a token revoked on the server side only shows on a real turn.
+`probe` reads the login files in the guest, makes no model call, is silent when every login is live, reads the VM's current state only (it does not probe each saved snapshot), and prints the exact login command for each expired one (claude, codex), paging the operator once per CLI. "Live" means not provably expired; a token revoked on the server side only shows on a real turn.
+
+`openrouter` moves the guest's codex off the ChatGPT device sign-in, which expires, onto an OpenRouter API key, which does not. It takes the vm-lock, boots the VM, writes a marked block into the guest's `~/.codex/config.toml` (`model_provider = "openrouter"`, the model, and a `[model_providers.openrouter]` table with `base_url = "https://openrouter.ai/api/v1"`, `wire_api = "responses"` and `requires_openai_auth = true`), then signs codex in with `codex login --with-api-key`. The key is resolved by name on the station (`OPENROUTER_API_KEY` by default, `--key-name` for another, such as a capped test key) and reaches the guest only on the ssh stdin, so it is on no command line and in no log. Your other config lines stay; a top-level `model` or `model_provider` gives way to the block, and a `[model_providers.openrouter]` table of your own stops the run with `FAILED openrouter-config`. The default model is `openai/gpt-6.2-sol`; `--model` picks another OpenRouter id. A re-run leaves the config byte-identical and replaces the stored key. The run ends with the probe and powers the VM off; the next `run` snapshots the result. `requires_openai_auth = true` is what makes codex send the stored key: without it codex sends no `Authorization` header. The probe reads codex as live when it is set to this provider and holds an API key, and an expired codex login names this command as the fix.
 
 A snapshot that holds a login is never cloned: maintain and snapshot the VM in place.
 
@@ -484,9 +473,9 @@ bash scripts/vm/vm-maintain-cadence.sh status
 bash scripts/vm/vm-maintain-cadence.sh disarm
 ```
 
-`run` takes the VMs one at a time (default `ubuntu_new`, or the comma list in `VM_MAINTAIN_VMS`). For each it runs `vm-maintain.sh run`, which scans for host secrets before power off and never takes `--no-secret-scan` here, then `vm-maintain.sh probe`, which prints the exact login command of each expired CLI and pages the operator once per CLI. A VM another worker holds past `VMCAD_LOCK_WAIT` seconds (default 1800) is skipped with a line and retried on the next pass. A failed step stops the pass with `CADENCE FAILED vm-maintain <vm> <step>` and one page; the station update does not run. After the VMs it runs `scripts/himmel-update.sh`, whose VM-proof gate still applies, and a package that needs `sudo` prints its command instead of running it. While any worker session is live it does nothing and logs `DEFERRED station-update`; a held chief lock and a provably dead lock do not count, and a failed census counts as live. A failed update is `CADENCE FAILED station-update`.
+`run` takes the VMs one at a time (default `ubuntu_new`, or the comma list in `VM_MAINTAIN_VMS`). For each it runs `vm-maintain.sh run`, which scans for host secrets before power off and never takes `--no-secret-scan` here, then `vm-maintain.sh probe`, which prints the exact login command of each expired CLI and pages the operator once per CLI. A VM another worker holds past `VMCAD_LOCK_WAIT` seconds (default 1800) is skipped with a line and retried on the next pass. A failed step stops the pass with `CADENCE FAILED vm-maintain <vm> <step>` and one page; the station update does not run. After the VMs it runs `scripts/himmel-update.sh`, whose VM-proof gate still applies, and a package that needs `sudo` prints its command instead of running it. While any worker is live it does nothing and logs `DEFERRED station-update`; a held chief lock and a provably dead lock do not count, and a failed census counts as live. A failed update is `CADENCE FAILED station-update`.
 
-`arm` installs one crontab entry (default Sunday 03:30) and a runner that carries `PATH` and the handover root; nothing runs until you arm it. `status` shows whether it is armed and when it last ran; `disarm` removes only this entry. The last pass is in `~/.himmel/state/vm-maintain/cadence-last-run.log`.
+`arm` installs one crontab entry (default Sunday 03:30) and a runner that carries `PATH` and the handover root; nothing runs until you schedule it. `status` shows whether it is scheduled and when it last ran; `disarm` removes only this entry. The last pass is in `~/.himmel/state/vm-maintain/cadence-last-run.log`.
 
 ### Connect
 
@@ -551,6 +540,245 @@ Drive the guest with `~/.himmel/vm-venv/bin/python` (any script that imports
 Destructive suites (`uninstall`, install/uninstall symmetry) run **WET only
 inside this guest**: restore the `clean` snapshot first, never on a station.
 
+## Leases and orphaned VMs
+
+A test VM left running after its worker is gone holds gigabytes of station memory
+and nothing stops it. Every running test VM is therefore either **owned** or an
+**orphan**, and `scripts/vm/vm-lease.sh` tells which.
+
+A running VM is owned when one of these holds it:
+
+- an active CI runner unit (`himmel-ci-<i>`);
+- a live `vm-lock.sh` holder;
+- a lease: a live, unexpired holder file under `~/.himmel/vm/leases/<vm>/` from the
+  VM's current boot. A holder from an earlier boot never counts.
+
+**What takes a lease.** `vmsdk.py` takes one on `up` and on the first SSH
+connection to a VM, and `down` drops it. `launch-guest.sh` takes one before it starts the run (a failed take warns and
+the launch goes on). The holder is the calling session or process. The lease lasts
+240 minutes from its last renewal and dies with its holder. A VM in its first 5 minutes
+with no holder reads `booting`, not orphan.
+
+**Holding a VM by hand.** To keep a VM up with no worker on it:
+
+```bash
+bash scripts/vm/vm-lease.sh take <vm> --operator --ttl <minutes>   # 1 to 10080
+```
+
+The hold ends at its TTL. `drop` removes only the calling session's own holder, never
+an operator hold: to end one early, take it again with `--ttl 1`.
+
+**Reading it.** `bash scripts/vm/vm-lease.sh status` prints one line per running VM
+and changes nothing:
+
+```text
+<vm> owned <ci|vmlock|lease|booting> <who> <age>m
+<vm> orphan <nolease|dead|expired|ssh-only> <age>m
+<vm> unknown <why>
+```
+
+`ssh-only` is an orphan with an open connection on its SSH forward. A VM that could
+not be read is `unknown`, never an orphan. It exits 4 when the VMs cannot be read
+and 5 on a host with no VirtualBox. Station VMs, peer-job clones and non-`himmel-*`
+VMs outside the registry are out of scope.
+
+**The chief tick.** Every 120 seconds (never under `TICK_FAST=1`) the tick starts
+`vm-lease.sh tick` detached. That run writes `~/.himmel/vm/leases/.tick.last`, and the
+tick reads it into two compact fields:
+
+- `vms=<vm>:<who>:<age>m[,...]` lists the owned VMs.
+- `vmorphan=<vm>:<reason>:<age>m|<vm>:unknown[,...]` lists the orphans.
+
+Each field is absent when empty. A cache over 10 minutes old, missing or unreadable
+reads `vmorphan=?`. A host with no VirtualBox reads `vmorphan=skip`, which the compact
+line drops. `chief-wait.sh` wakes the chief when a VM enters `vmorphan=`. An orphan
+growing older does not wake it, and neither does `vms=`.
+
+**The doctor.** `himmel-doctor.sh` check C124 runs `vm-lease.sh status` under a
+75-second bound. It WARNs on an orphan or an unknown VM and names the `take
+--operator` fix. It WARNs when the VMs cannot be read and reports INFO on a host
+with no VirtualBox. It changes no VM.
+
+---
+
+## Mac VMs (tart)
+
+On an Apple-silicon Mac `vmsdk.py` drives [tart](https://tart.run) VMs, not VirtualBox:
+`~/.himmel/vm-venv/bin/python scripts/lib/vmsdk.py mac_tahoe <verb>` with `up`, `down`,
+`snapshot NAME`, `restore NAME` (alias `revert`), `exec`, and `trigger` (arm claude on the guest).
+Build the venv first ([vmsdk.py Python environment](#vmsdkpy-python-environment)); the Python
+a Mac ships (3.9) is enough for it. A Mac guest is for Mac-only checks; a Linux guest is
+optional. Every guest is capped at 4 vCPU and 8 GB. Intel Macs are not supported.
+
+**How a VM is made.** A guest never runs its golden image. `up` clones the golden (`mac_tahoe`
+clones `tahoe-dev-base-v2`) to a working VM named `himmel-<guest>`, caps it, boots it headless and
+waits for SSH. The golden stays untouched. `HIMMEL_TART_PREFIX` changes the `himmel-` prefix.
+
+**Snapshot and revert are clones.** tart has no snapshots, so:
+
+- `snapshot NAME` scans the running guest for `.env` files, stops it, clones it to
+  `himmel-<guest>--snap-NAME`, and boots it again. A stopped guest is refused (it cannot be
+  scanned) unless you pass `--no-secret-scan`. On a Mac guest the scan may print a note that it
+  did not follow some links in the system tree; that is normal. A snapshot takes about a minute.
+- `revert NAME` stops the working VM, deletes it and clones the snapshot back over it. The guest
+  is left stopped; run `up` to boot it. Only the guest's disk state returns: a file made after
+  the snapshot is gone after `revert` and `up`.
+- Snapshots are whole-disk copies (copy-on-write on APFS, so cheap until the guest diverges).
+  `snapshot` refuses a name that already exists; remove the old one with
+  `tart delete himmel-<guest>--snap-NAME` first.
+- A whole-disk snapshot also keeps any Claude or GitHub sign-in stored in the guest (for example
+  `~/.claude`), not only `.env` files. Take the golden snapshot before you sign in or store a token,
+  or remove those sign-ins before you snapshot or share the guest.
+
+**Trigger.** `trigger HANDOVER [--at TIME] [--cwd DIR] [--long-gap] [--timeout N]` copies a
+handover file from your machine to the guest and starts `claude` there. It needs three things:
+
+- The handover file exists on your machine.
+- The guest has `claude` on the PATH of a bash login shell (`bash -lc 'command -v claude'` finds
+  it), and `claude` is signed in on the guest. The session uses the guest's own login, not yours.
+  On a Mac guest the `~/.zprofile` PATH line does not reach bash. Add a line such as
+  `export PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH"` to the guest's `~/.bash_profile`.
+  On a Mac guest, `--at` runs from cron, which cannot read the Keychain login. Give the guest a
+  token, as in "macOS scheduled claude runs need a token" in
+  [Per-platform additions](new-machine.md#per-platform-additions).
+- The guest has a himmel checkout at `~/Documents/github/himmel`. If yours is somewhere else,
+  pass `--cwd DIR`. With `--at TIME`, the guest's own scheduler runs the session through
+  `scripts/handover/arm-resume.sh` in that checkout. On a Mac guest, keep the checkout under
+  `~/github` and pass `--cwd '~/github/himmel'`, because the scheduler cannot read `~/Documents`.
+  Keep the quotes. Without them your own shell turns `~` into your home folder on the host, and
+  that path does not exist on the guest. With them the guest expands `~` to its own home
+  folder.
+
+On a Mac guest, always pass `--at TIME`. Without it, `trigger` starts the session at once through
+the GNU `timeout` command, which macOS does not ship, so it stops with
+`command not found: timeout`. `--at` does not use it.
+
+**Limits.** Apple's licence allows two macOS VMs running at once on one Mac. `up` refuses to
+start a **macOS guest** once two tart VMs are running. It counts every running tart VM, so a
+running Linux guest can block a second macOS guest. `provision` and `e2e` are VirtualBox-only and
+exit 4 on a tart guest.
+
+**Running commands in a guest.** `vmsdk.py <guest> exec -- CMD` runs in a plain shell whose
+`PATH` is only `/usr/bin:/bin:/usr/sbin:/sbin`, so Homebrew tools are not found: write
+`/opt/homebrew/bin/brew`, or run `zsh -l -c '...'` to get the login `PATH`. `tart exec` does not
+work on these images (they carry no guest agent); use SSH.
+
+**What a fresh clone has.** A clone of the default golden (`tahoe-dev-base-v2`) comes with
+Homebrew, the Xcode command line tools, and `node`, `npm`, `bun`, `uv`, `gh`, `shfmt`,
+`shellcheck`, `gitleaks` and brew `bash` 5.3. It also has the system `bash` 3.2, `git`, `jq` and
+`python3` 3.9 that macOS ships. Nothing needs installing after `up`. Brew `bash` comes first on
+the login `PATH`, so a plain `bash` there is 5.3. Use `/bin/bash` for a bash 3.2 check.
+
+Install the tools after `up` only if your golden is the plain `tahoe-dev-base` (Homebrew only). It
+takes about a minute. A vanilla golden has no Homebrew, so build it in step 4 below first. Better,
+build `tahoe-dev-base-v2` in step 5 below:
+
+```bash
+~/.himmel/vm-venv/bin/python scripts/lib/vmsdk.py mac_tahoe exec --timeout 900 -- \
+  "zsh -l -c 'brew install node bash shfmt shellcheck gitleaks gh uv bun'"
+```
+
+**One-time setup: the golden image.**
+
+1. Install tart. Tart now lives in the `openai/tools` tap, and its dependency `softnet` must be
+   trusted before brew will load it. `brew install cirruslabs/cli/tart` no longer works.
+   ```bash
+   brew trust --formula openai/tools/softnet
+   brew install openai/tools/tart
+   ```
+2. `tart clone ghcr.io/cirruslabs/macos-tahoe-vanilla:latest tahoe-vanilla` (a first pull is
+   tens of GB).
+3. Boot it once, `tart run --no-graphics tahoe-vanilla &`, then give it a login key. The image
+   ships user `admin` with password `admin` and passwordless `sudo`, and there is no guest
+   agent, so use SSH. `ssh-copy-id` asks you to accept the host key and then for the password:
+   ```bash
+   ssh-keygen -t ed25519 -N '' -f ~/.ssh/tart_vm_ed25519
+   ssh-copy-id -i ~/.ssh/tart_vm_ed25519.pub admin@"$(tart ip --wait 120 tahoe-vanilla)"
+   ```
+   Now turn off SSH password login, so that only your key works. Do this after the key is in
+   place:
+   ```bash
+   ssh -i ~/.ssh/tart_vm_ed25519 admin@"$(tart ip tahoe-vanilla)" \
+     "printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\n' | sudo tee /etc/ssh/sshd_config.d/050-key-only.conf"
+   ```
+   You should see the two lines echoed back. From then on, the SSH server offers only
+   `publickey`, and your key still logs in.
+   Then shut the guest down from inside it, so the changes reach the disk:
+   ```bash
+   ssh -i ~/.ssh/tart_vm_ed25519 admin@"$(tart ip tahoe-vanilla)" 'sync; sudo shutdown -h now'
+   ```
+   Wait until `tart list` shows `tahoe-vanilla` as `stopped`. If it still shows `running` after a
+   minute, run `tart stop tahoe-vanilla`.
+4. For the Homebrew golden, `tart clone tahoe-vanilla tahoe-dev-base` (it inherits the key), boot it
+   with `tart run --no-graphics tahoe-dev-base &`, SSH in as `admin` with that key, and install
+   Homebrew non-interactively. The Homebrew installer installs the Xcode command line tools
+   itself, so no separate `xcode-select --install` is needed; it takes a couple of minutes.
+   From the host:
+   ```bash
+   ssh -i ~/.ssh/tart_vm_ed25519 admin@"$(tart ip --wait 120 tahoe-dev-base)"
+   ```
+   Then, inside the guest:
+   ```bash
+   NONINTERACTIVE=1 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+   echo 'eval "$(/opt/homebrew/bin/brew shellenv)"' >> ~/.zprofile
+   ```
+   Then shut the guest down from inside it: `sync; sudo shutdown -h now`. Wait until `tart list`
+   shows `tahoe-dev-base` as `stopped`. If it still shows `running` after a minute, run
+   `tart stop tahoe-dev-base`. Do not use the golden before it has stopped.
+5. For the default golden, `tart clone tahoe-dev-base tahoe-dev-base-v2`, boot it with
+   `tart run --no-graphics tahoe-dev-base-v2 &`, and install the test tools from the host:
+   ```bash
+   ssh -i ~/.ssh/tart_vm_ed25519 admin@"$(tart ip --wait 120 tahoe-dev-base-v2)" \
+     "zsh -l -c 'brew install node bash shfmt shellcheck gitleaks gh uv bun'" &&
+   ssh -i ~/.ssh/tart_vm_ed25519 admin@"$(tart ip tahoe-dev-base-v2)" 'sync; sudo shutdown -h now'
+   ```
+   The guest shuts down only if every tool installed. If it keeps running, fix the install and run
+   the block again. Wait until `tart list` shows `tahoe-dev-base-v2` as `stopped`. If it still shows `running`
+   after a minute, run `tart stop tahoe-dev-base-v2`. Do not use the golden before it has stopped.
+
+`vmsdk.py` logs in as `admin` with `~/.ssh/tart_vm_ed25519` (`HIMMEL_TART_KEY` points
+elsewhere). Once you have turned off password login, the `admin` password no longer works over
+SSH. It still exists, so a login at the VM's own screen still takes it. Keep a golden with the
+default password off shared machines, or change that password before you share it.
+
+**A Linux guest.** Pull a Linux image instead and give it the same key:
+
+```bash
+tart clone ghcr.io/cirruslabs/ubuntu:latest ubuntu-golden
+tart run --no-graphics ubuntu-golden &
+ssh-copy-id -i ~/.ssh/tart_vm_ed25519.pub admin@"$(tart ip --wait 120 ubuntu-golden)"
+```
+
+The image has the same `admin` / `admin` login and passwordless `sudo`. Turn off SSH password
+login here too. On Linux, restart the SSH server for it to take effect:
+
+```bash
+ssh -i ~/.ssh/tart_vm_ed25519 admin@"$(tart ip ubuntu-golden)" \
+  "printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\n' | sudo tee /etc/ssh/sshd_config.d/050-key-only.conf && sudo systemctl restart ssh"
+```
+
+Then shut the guest down from inside it:
+
+```bash
+ssh -i ~/.ssh/tart_vm_ed25519 admin@"$(tart ip ubuntu-golden)" 'sync; sudo systemctl poweroff'
+```
+
+Wait until `tart list` shows `ubuntu-golden` as `stopped`. If it still shows `running` after a
+minute, run `tart stop ubuntu-golden`. Do not use the golden before it has stopped.
+
+Do not run `tart stop` right after the key push. The key can be lost. Then list the golden in
+`~/.himmel/vm/tart.json` (`HIMMEL_TART_GUESTS` names another file):
+
+```json
+{ "mac_linux": { "os": "ubuntu", "image": "ubuntu-golden" } }
+```
+
+`vmsdk.py mac_linux up`, `exec`, `snapshot` and `revert` then work the same way. A name there
+that is also a VirtualBox VM name (for example `ubuntu_new`) takes over on a Mac, so the same
+command line picks tart on Darwin and VirtualBox elsewhere. The file takes macOS guests too:
+`{ "mac_other": { "os": "macos", "image": "<golden>" } }`, where `mac_other` is the guest name
+you pass to `vmsdk.py`.
+
 ---
 
 ## Quick Reference
@@ -559,3 +787,4 @@ inside this guest**: restore the `clean` snapshot first, never on a station.
 |-------|------|------|----------|-----|
 | Ubuntu desktop | 2222 | `ubuntu_vm_user` | `ubuntu_vm_pass` | `~/.ssh/id_ed25519` |
 | Ubuntu server (cloud-init) | 2222 | `himmel` (cloud-init, key-only) | — | `~/.ssh/id_ed25519` |
+| Mac or Linux guest (tart) | 22, at `tart ip <vm>` | `admin` | none: key only, once the golden steps turn off password login | `~/.ssh/tart_vm_ed25519` |

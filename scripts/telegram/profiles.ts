@@ -10,6 +10,7 @@ export const PROFILE_NAMES = ["general", "front-desk", "chief-inbox", "clip"] as
 export const UNPROFILED_TOOLS = ["Bash", "WebFetch", "WebSearch"];
 export const NOTE_MAX_BYTES = 8 * 1024;
 export const TURN_MAX_CHARS = 2000;
+export const UNPROFILED_TURNS = 10;
 const NARROW_TOOL = /^(Bash|WebFetch|WebSearch|Bash\([^()\n]{1,200}:\*\))$/;
 const PROFILES_FILE = join(import.meta.dir, "profiles.json");
 
@@ -98,7 +99,7 @@ export async function recordTurns(sd: string, add: Turn[], keep: number): Promis
   await writeFile(turnsPath(sd), all.map((t) => JSON.stringify(t)).join("\n") + "\n", { mode: 0o600 });
 }
 
-export async function contextBlock(sd: string, p: Profile): Promise<{ turns: string; note: string }> {
+export async function contextBlock(sd: string, p: Pick<Profile, "turns">): Promise<{ turns: string; note: string }> {
   const turns = (await readTurns(sd)).slice(-p.turns);
   let note = "";
   try { note = capNoteText(await readFile(notePath(sd), "utf8")); } catch {}

@@ -4,24 +4,24 @@
   "name": "hand-made chain with a registry",
   "steps": [
    {
-    "key": "HIMMEL-8020",
+    "key": "@@KP@@-8020",
     "wave": 0
    },
    {
-    "key": "HIMMEL-9432",
+    "key": "@@KP@@-9432",
     "wave": 1
    },
    {
-    "key": "HIMMEL-9816",
+    "key": "@@KP@@-9816",
     "wave": 2
    }
   ],
   "done": [],
   "unknown": [
-   "HIMMEL-9816"
+   "@@KP@@-9816"
   ],
   "next": [
-   "HIMMEL-8020"
+   "@@KP@@-8020"
   ]
  },
  {
@@ -29,7 +29,7 @@
   "name": "hand-made hand-kept chain without next, done and unknown",
   "steps": [
    {
-    "key": "HIMMEL-9915",
+    "key": "@@KP@@-9915",
     "wave": 0
    }
   ]

@@ -14,9 +14,7 @@ eval "$(node $CLAUDE_PROJECT_DIR/plugins/himmel-gh/lib/repo-context-cli.mjs)"
 
 The user supplied a PR number as part of an earlier `/gh-pr-comments <N>` call; the prefix cache is keyed by that N. If the current session has not yet seen a PR number, ask the user via AskUserQuestion which PR # the prefix belongs to. Store in `$pr_n`.
 
-Then post the reply. The CLI expands the prefix to a thread id and routes the
-mutate through the active forge (GitHub GraphQL or, for a `bitbucket.org` repo,
-the `bitbucket pr reply` REST verb — spec §5.3):
+Then post the reply:
 
 ```
 himmel-run gh --summary-regex 'reply: ok' -- node $CLAUDE_PROJECT_DIR/plugins/himmel-gh/lib/thread-reply-cli.mjs --owner "$owner" --repo "$name" --number "$pr_n" --prefix "$1" --body "$2"

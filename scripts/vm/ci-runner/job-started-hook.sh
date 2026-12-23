@@ -1,28 +1,6 @@
 #!/usr/bin/env bash
-# job-started-hook.sh — the runner-side fork guard for the himmel-vm
-# self-hosted runner. Installed in the guest image and wired as
-# ACTIONS_RUNNER_HOOK_JOB_STARTED, so the runner runs it before the first step
-# of EVERY job; a non-zero exit fails the job before any workflow code runs.
-#
-# Why a runner-side guard as well as the ci.yml `if:`: the repo is public, and
-# a fork PR can propose a workflow that names `runs-on: himmel-vm` itself. The
-# workflow-level guard lives in the very file such a PR edits; this one lives
-# in the VM image, outside anything a PR can change.
-#
-# Allowed (everything else exits 1):
-#   push              to refs/heads/main only
-#   pull_request      whose head repo IS this repo (never a fork), started by
-#                     the operator's accounts (below)
-#   workflow_dispatch started by the operator's accounts (below), any ref
-#   schedule          (runs the default branch's workflow)
-# The operator's accounts are yotamleo and yotamleo11-test: GITHUB_ACTOR (who
-# started the run) and, when set, GITHUB_TRIGGERING_ACTOR (who re-ran it) must
-# both be one of them. A same-repo branch can carry any workflow and a
-# collaborator's PR is same-repo, so repo membership alone is not trusted. A
-# pull_request additionally needs the PR's author (pull_request.user.login) and
-# the event's sender to be operator accounts: an owner re-running a Dependabot or
-# third-party same-repo PR must not run its code here.
-# GITHUB_REPOSITORY must equal HIMMEL_CI_RUNNER_REPO (baked into the image).
+# job-started-hook.sh — runner-side fork guard, wired as ACTIONS_RUNNER_HOOK_JOB_STARTED; non-zero fails the job.
+# Allows only main pushes, same-repo operator PRs, operator dispatches and schedules; GITHUB_REPOSITORY must equal HIMMEL_CI_RUNNER_REPO.
 set -u
 
 deny() { echo "himmel-vm fork guard: REFUSED — $1" >&2; exit 1; }

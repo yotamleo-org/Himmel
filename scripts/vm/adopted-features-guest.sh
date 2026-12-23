@@ -1,35 +1,10 @@
 #!/usr/bin/env bash
-# adopted-features-guest.sh -- GUEST side of the VM e2e adopted-features stage.
-#
-# Runs ON a test VM against a staged himmel tree (scripts/vm/adopted-features-e2e.sh
-# stages it and calls this). For each of the thirteen feature rows it adopts himmel into
-# a scratch git project with scripts/adopt.sh, then HIDES the staged himmel tree
-# (mv <tree> <tree>.away) so that nothing a row runs can reach the clone, and runs one
-# check per row from the project:
-#   1 /pr-check + review-owed gates   2 /cr-scores /cr-tune   3 no force push
-#   4 check-ci.sh                     5 merge gate            6 merge-on-green solo
-#   7 usage preflight                 8 /morning-report       9 inject-initiative
-#  10 /afk-shift                     11 handover resume      12 session end hook
-#  13 Fleet page (himmelctl ui)
-# Each row prints `ROW <n> PASS|FINDING|FAIL <name>: <detail>`. A FINDING is a row that
-# cannot run from an adopted project, with the cause; it never fails the stage, and a
-# row is never skipped silently. gh is a stub on PATH (the credential-free guest has no
-# gh auth), so no row proves a live authenticated forge verdict.
-#
-# Env: HIMMEL_ADOPTED_E2E_GUEST=1 (required: adopt writes into $HOME, so this refuses
-#      anywhere but the VM driver); ADOPTED_E2E_RED=1 (RED control: row 3's adopted
-#      gate is deleted before it runs, so row 3 must FAIL).
-# Usage: HIMMEL_ADOPTED_E2E_GUEST=1 bash scripts/vm/adopted-features-guest.sh [tree-root]
-# Exit: 0 no FAIL row and all thirteen rows reported; 1 a row failed; 2 not on the VM.
-# The final line is `RESULT: N failure(s), M finding(s)`.
-#
-# Sourced (BASH_SOURCE != $0) it defines only the helpers and row functions, for the
-# hermetic test.
+# adopted-features-guest.sh -- GUEST side of the VM e2e adopted-features stage: one check per feature row.
+# Needs HIMMEL_ADOPTED_E2E_GUEST=1 (refuses anywhere but the VM driver); ADOPTED_E2E_RED=1 is the RED control.
+# Exit: 0 all thirteen rows reported, none FAIL; 1 a row failed; 2 not on the VM. Final line: `RESULT: N failure(s), M finding(s)`.
 
 row_report() { printf 'ROW %s %s %s: %s\n' "$1" "$3" "$2" "$4"; }
 
-# rows_tally <file> -- prints the RESULT line; rc 1 on any FAIL row or unless each of the
-# rows 1..13 reported exactly once (a row that never ran must not read as a pass).
 rows_tally() {
   local f="$1" fails findings n complete=1
   fails=$(grep -c '^ROW [0-9]* FAIL ' "$f"); findings=$(grep -c '^ROW [0-9]* FINDING ' "$f")
@@ -40,15 +15,10 @@ rows_tally() {
   [ "$fails" -eq 0 ] && [ "$complete" -eq 1 ]
 }
 
-# --- per-row state (set by the stage below) ----------------------------------------
-# row_N reads: P (the adopted project root for it), SRC (the hidden himmel tree, for byte
-# compares only), FH (fake HOME), BIN (stub dir), WORK. Each prints one ROW line.
-
 _fail() { row_report "$1" "$2" FAIL "$3"; }
 _pass() { row_report "$1" "$2" PASS "$3"; }
 _find() { row_report "$1" "$2" FINDING "$3"; }
 
-# _adopt_project <name> <adopt flags...> -- a fresh git project adopted from the staged tree; prints its path.
 _adopt_project() {
   local d="$WORK/proj-$1"; local name="$1"; shift
   mkdir -p "$d"
@@ -59,12 +29,11 @@ _adopt_project() {
   printf '%s\n' "$d"
 }
 adopt_project() { _adopt_project "$1" --profile core; }
-# adopt_project_vault <name> -- the same with a luna vault at $WORK/vault-<name>, absent beforehand so adopt scaffolds it from templates/luna-second-brain.
 adopt_project_vault() { _adopt_project "$1" --profile all --luna-target "$WORK/vault-$1"; }
 
-_copies_match() { # <row> <name> <project> <file>... -- every file present and byte-identical
+_copies_match() {
   local n="$1" nm="$2" p="$3" f ref="$SRC"; shift 3
-  [ -d "$ref" ] || ref="$TREE" # rows 6 and 9 run with the clone put back
+  [ -d "$ref" ] || ref="$TREE"
   for f in "$@"; do
     [ -f "$p/$f" ] || { _fail "$n" "$nm" "$f was not copied into the project"; return 1; }
     cmp -s "$ref/$f" "$p/$f" || { _fail "$n" "$nm" "the project's $f differs from himmel's"; return 1; }
@@ -89,7 +58,6 @@ row_2() {
     scripts/cr/cr-scores.sh scripts/cr/cr-tune.sh scripts/cr/known-findings.sh scripts/cr/known-findings.json \
     scripts/cr/standards-cadence.sh scripts/cr/anchor-handoff.sh scripts/lib/handover-path.sh || return 0
   command -v node >/dev/null 2>&1 || { _fail 2 "$nm" "node is not on the guest PATH (cr-scores.sh needs it)"; return 0; }
-  # The anchor hand-off byte-compares a few files against a scratch clone, never himmel's.
   mkdir -p "$anchor"; git init -q -b main "$anchor"
   for f in scripts/cr/anchor-handoff.sh scripts/cr/cr-scores.sh scripts/cr/known-findings.sh scripts/guardrails/lib.sh scripts/lib/load-dotenv.sh; do
     mkdir -p "$anchor/$(dirname "$f")"; cp "$p/$f" "$anchor/$f"
@@ -130,7 +98,7 @@ row_3() {
   _pass 3 "$nm" "force push to main refused by the project's pre-push gate (rc=$rc); fast-forward push landed"
 }
 
-_gh_stub_checkci() { # writes the check-ci gh stub (acme/widgets PR 7, all green) to $BIN/gh
+_gh_stub_checkci() {
   cat > "$BIN/gh" <<'EOF'
 #!/usr/bin/env bash
 echo "$*" >> "${STUB_GH_LOG:-/dev/null}"
@@ -206,6 +174,7 @@ case "$1 $2" in
     git show refs/heads/main:scripts/ci/ci-trust-paths.txt 2>/dev/null || { echo 'HTTP 404' >&2; exit 1; } ;;
   "api repos/adopter/project/pulls/42") echo "$H|1" ;;
   'api repos/adopter/project/pulls/42/files'*) printf 'README.md\t\n' ;;
+  'api repos/adopter/project/pulls/42/reviews'*) echo '[]' ;;
   "api repos/adopter/project/commits/$H/check-runs"*) echo '{"total_count":1,"check_runs":[{"name":"tests","status":"completed","conclusion":"success"}]}' ;;
   "api repos/adopter/project/commits/$H/statuses"*) echo '[{"context":"ci","state":"success","creator":{"id":1}}]' ;;
   *) printf 'unexpected gh fixture request: %s\n' "$*" >&2; exit 1 ;;
@@ -232,7 +201,6 @@ row_6() {
   local nm="merge-on-green solo mode" p="$P6" out rc gdir="$BIN/gh6"
   _copies_match 6 "$nm" "$p" scripts/handover/merge-on-green.sh scripts/lib/check-pr-title.sh scripts/lib/ticket-id-internal.sh \
     scripts/ci/ticket-id-internal-authors.txt scripts/chokepoints.json || return 0
-  # merge-on-green is anchored: HIMMEL_REPO names a himmel clone (a git repo with a himmel origin and chief-kit/go.sh).
   if [ ! -d "$TREE/.git" ]; then
     git -C "$TREE" init -q -b main || { _fail 6 "$nm" "could not make the staged clone a git anchor"; return 0; }
     git -C "$TREE" remote add origin https://github.com/himmel-org/himmel.git
@@ -245,7 +213,7 @@ for ((i = 0; i < ${#a[@]}; i++)); do [ "${a[$i]}" = "--jq" ] && jq_arg="${a[$((i
 emit() { if [ -n "$jq_arg" ]; then printf '%s' "$1" | jq -r "$jq_arg"; else printf '%s\n' "$1"; fi; }
 H=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 case "$*" in
-  'pr view 5'*) emit "{\"number\":5,\"headRefOid\":\"$H\",\"url\":\"https://github.com/acme/widgets/pull/5\",\"baseRefName\":\"main\",\"title\":\"feat(widgets): add the widget #1\",\"state\":\"OPEN\",\"isDraft\":false,\"reviewDecision\":\"\",\"headRefName\":\"feat/x\",\"mergeStateStatus\":\"CLEAN\"}" ;;
+  'pr view 5'*) emit "{\"number\":5,\"headRefOid\":\"$H\",\"url\":\"https://github.com/acme/widgets/pull/5\",\"baseRefName\":\"main\",\"title\":\"feat(widgets): add the widget #1\",\"state\":\"OPEN\",\"isDraft\":false,\"reviewDecision\":\"\",\"headRefName\":\"feat/x\",\"isCrossRepository\":false,\"mergeStateStatus\":\"CLEAN\"}" ;;
   'repo view acme/widgets'*) emit '{"isPrivate":true,"defaultBranchRef":{"name":"main"},"nameWithOwner":"acme/widgets"}' ;;
   'repo view'*) emit '{"nameWithOwner":"acme/widgets","url":"https://github.com/acme/widgets"}' ;;
   'pr checks 5'*) emit '[{"name":"ci","bucket":"pass","state":"SUCCESS"}]' ;;
@@ -298,11 +266,11 @@ row_7() {
   _r7_cache 10 20
   out=$(_r7_run) || { _fail 7 "$nm" "the project's usage-preflight.sh failed: $(head -c 300 "$WORK/row7.err")"; return 0; }
   [ "$out" = "PROCEED" ] || { _fail 7 "$nm" "no PROCEED on a low-usage cache: $out $(head -c 200 "$WORK/row7.err")"; return 0; }
-  _r7_cache 10 99
+  _r7_cache 10 100
   out=$(_r7_run) || { _fail 7 "$nm" "usage-preflight.sh failed on a high-usage cache"; return 0; }
-  [ "$out" = "SKIPPED-BANK" ] || { _fail 7 "$nm" "no hold on a 99% seven_day cache: $out"; return 0; }
+  [ "$out" = "SKIPPED-BANK" ] || { _fail 7 "$nm" "no hold on a 100% seven_day cache: $out"; return 0; }
   grep -q '"verdict":"PROCEED"' "$FH/.himmel/cadence-ledger.jsonl" || { _fail 7 "$nm" "no ledger row under the project's HOME"; return 0; }
-  _pass 7 "$nm" "PROCEED on a 20% cache, SKIPPED-BANK on 99%, ledger row written under the project's HOME"
+  _pass 7 "$nm" "PROCEED on a 20% cache, SKIPPED-BANK on 100%, ledger row written under the project's HOME"
 }
 
 row_8() {
@@ -330,7 +298,7 @@ EOF
 
 row_9() {
   local nm="inject-initiative SessionStart hook" p="$P9" s ss_cmd out hook_rc clone="$WORK/clone-9"
-  s="$p/.claude/settings.json"
+  s="$p/.claude/settings.local.json"
   ss_cmd=$(jq -r '[.hooks.SessionStart[]?.hooks[]?.command | select(contains("inject-initiative"))] | .[0] // empty' "$s")
   [ -n "$ss_cmd" ] || { _fail 9 "$nm" "adopt did not wire the inject-initiative SessionStart hook in the project"; return 0; }
   mkdir -p "$clone"; printf 'HIMMEL_INITIATIVE=pr\n' > "$clone/.env"
@@ -361,12 +329,12 @@ row_10() {
   _pass 10 "$nm" "per-project key $key, stop marker and shift report under the project's own state paths, not the clone's"
 }
 
-# _settings_env <settings> -- one NAME=value line per entry of the project's settings env, the env its hooks and commands run under.
-_settings_env() { jq -r '.env // {} | to_entries[] | "\(.key)=\(.value)"' "$1"; }
+_settings_env() { jq -rs 'map(.env // {}) | add | to_entries[] | "\(.key)=\(.value)"' "$1/.claude/settings.json" "$1/.claude/settings.local.json"; }
 
 row_11() {
   local nm="handover resume" p="$P11" h="$WORK/handover-11" bucket id item out rc line envs=()
-  while IFS= read -r line; do envs+=("$line"); done < <(_settings_env "$p/.claude/settings.json")
+  out=$(_settings_env "$p") || { _fail 11 "$nm" "cannot read the project settings env"; return 0; }
+  while IFS= read -r line; do [ -z "$line" ] || envs+=("$line"); done <<<"$out"
   _r11() { (cd "$p" && env -u CLAUDE_PLUGIN_ROOT HOME="$FH" ${envs[@]+"${envs[@]}"} "$@" 2>&1); }
   mkdir -p "$h"
   out=$(_r11 bash scripts/handover/set-handover-dir.sh "$h") \
@@ -389,14 +357,14 @@ row_11() {
 }
 
 row_12() {
-  local nm="session end hook" p="$P12" v="$WORK/vault-12" s n cmd tr ts note="" i line envs=()
-  s="$p/.claude/settings.json"
+  local nm="session end hook" p="$P12" v="$WORK/vault-12" s n cmd tr ts note="" i line out envs=()
+  s="$p/.claude/settings.local.json"
   n=$(jq '[.hooks.SessionEnd[]?.hooks[]? | select((.command // "") | contains("end-session-wiki"))] | length' "$s")
   [ "${n:-0}" -ge 1 ] || { _fail 12 "$nm" "no SessionEnd entry for end-session-wiki.sh in $s (adopt --profile all did not wire the session end hook)"; return 0; }
   [ "$n" -eq 1 ] || { _fail 12 "$nm" "$n SessionEnd entries for end-session-wiki.sh in $s, want exactly one"; return 0; }
   cmd=$(jq -r '[.hooks.SessionEnd[]?.hooks[]? | .command | select(contains("end-session-wiki"))] | .[0]' "$s")
-  while IFS= read -r line; do envs+=("$line"); done < <(_settings_env "$s")
-  # crystallize off: the proof is the note write, not a detached LLM pass the credential-free guest cannot run.
+  out=$(_settings_env "$p") || { _fail 12 "$nm" "cannot read the project settings env"; return 0; }
+  while IFS= read -r line; do [ -z "$line" ] || envs+=("$line"); done <<<"$out"
   [ -e "$p/.claude/end-session-wiki.json" ] || printf '{"crystallize":false}\n' > "$p/.claude/end-session-wiki.json"
   ts=$(date -u -d '10 minutes ago' +%Y-%m-%dT%H:%M:%SZ)
   tr="$WORK/transcript-12.jsonl"
@@ -416,7 +384,7 @@ row_12() {
 row_13() {
   local nm="Fleet page (himmelctl ui)" dist="$TREE/scripts/config-ui/agui-web/dist" out="$WORK/ui-13.out" err="$WORK/ui-13.err" pid first="" base code i
   rm -rf "$dist"; : > "$out"; : > "$err"
-  HOME="$FH" node "$TREE/scripts/himmelctl/bin.js" ui --port 0 >"$out" 2>"$err" </dev/null &
+  env -u HANDOVER_DIR HOME="$FH" node "$TREE/scripts/himmelctl/bin.js" ui --port 0 >"$out" 2>"$err" </dev/null &
   pid=$!
   for ((i = 0; i < 360; i++)); do
     [ "$(wc -l < "$out")" -ge 1 ] && break
@@ -426,24 +394,22 @@ row_13() {
   first=$(head -n1 "$out")
   _r13_stop() { kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; }
   case "$first" in
-    http://*/agui/#t=*) ;;
-    *) _r13_stop; _fail 13 "$nm" "the first stdout line is not the /agui/ URL after ${i}s: '${first:-<nothing>}' (stderr: $(head -c 200 "$err"))"; return 0 ;;
+    http://127.0.0.1:*/#t=*) ;;
+    *) _r13_stop; _fail 13 "$nm" "the first stdout line is not the console URL after ${i}s: '${first:-<nothing>}' (stderr: $(head -c 200 "$err"))"; return 0 ;;
   esac
-  base="${first%%/agui/*}"
+  base="${first%%/#t=*}"; base="${base%/agui}"
   code=$(curl -s -o "$WORK/ui-13.body" -w '%{http_code}' --max-time 20 "$base/agui/")
   _r13_stop
   [ "$code" = 200 ] || { _fail 13 "$nm" "GET /agui/ answered $code, want 200"; return 0; }
   ! grep -q 'not built' "$WORK/ui-13.body" || { _fail 13 "$nm" "GET /agui/ served the 'not built' page"; return 0; }
-  _pass 13 "$nm" "with dist/ absent, the first himmelctl ui printed the /agui/ URL after ${i}s and GET /agui/ answered 200 with the built page"
+  _pass 13 "$nm" "with dist/ absent, the first himmelctl ui printed the console URL after ${i}s and GET /agui/ answered 200 with the built page"
 }
 
-# Sourced for the helpers and rows only: stop here.
 if [ "${BASH_SOURCE[0]}" != "$0" ]; then
   # shellcheck disable=SC2317  # reached when sourced
   return 0
 fi
 
-# --- stage ------------------------------------------------------------------------
 set -uo pipefail
 
 if [ "${HIMMEL_ADOPTED_E2E_GUEST:-}" != 1 ]; then
@@ -454,7 +420,7 @@ fi
 TREE="$(cd -- "${1:-$(dirname -- "${BASH_SOURCE[0]}")/../..}" && pwd)"
 SRC="$TREE.away"
 export PATH="$HOME/.local/bin:$HOME/.npm-global/bin:$HOME/.bun/bin:$PATH"
-WORK="$HOME/.himmel-adopted-stage"   # fixed: the stage rm -rf's it, so no caller-chosen path
+WORK="$HOME/.himmel-adopted-stage"
 rm -rf "$WORK" "$SRC"; mkdir -p "$WORK"
 FH="$WORK/home"; BIN="$WORK/bin"; mkdir -p "$FH" "$BIN"
 LOG="$WORK/rows.txt"; : > "$LOG"
@@ -464,13 +430,14 @@ for t in git jq bash python3; do
   command -v "$t" >/dev/null 2>&1 || { echo "adopted-features-guest: $t is not on the guest" >&2; exit 2; }
 done
 
-# Adopt every project first, while the staged tree is still in place.
+mkdir -p "$FH/.himmel"
+printf 'HIMMEL_REPO=%s\nLUNA_VAULT_PATH=%s\n' "$TREE" "$WORK/vault-12" > "$FH/.himmel/himmel.conf"
+
 adopt_failed=""
 for n in 1 2 3 4 5 6 7 8 9 10 11 12 13; do
   if [ "$n" = 12 ]; then adopt_fn=adopt_project_vault; else adopt_fn=adopt_project; fi
   if p=$("$adopt_fn" "$n"); then printf -v "P$n" '%s' "$p"; else adopt_failed="$adopt_failed $n"; printf -v "P$n" '%s' ""; fi
 done
-# From here on nothing may reach the staged himmel tree: the rows run from the projects.
 mv "$TREE" "$SRC" || { echo "adopted-features-guest: cannot hide the staged tree" >&2; exit 2; }
 cd "$WORK" || exit 2
 
@@ -478,7 +445,6 @@ for n in 1 2 3 4 5 6 7 8 9 10 11 12 13; do
   case " $adopt_failed " in
     *" $n "*) row_report "$n" "adopt" FAIL "adopt.sh failed for this row's project (see $WORK/adopt-$n.log)" | tee -a "$LOG"; continue ;;
   esac
-  # Rows 6, 9, 11, 12 and 13 need the clone: 6 and 9 are anchored on it by design (adopt wires the hook and the merge anchor to its path), 11 reads its templates through env.HIMMEL_REPO, 12 runs a hook command that names it, 13 runs its himmelctl. Put it back for those rows only.
   case "$n" in 6|9|11|12|13) mv "$SRC" "$TREE" ;; esac
   "row_$n" | tee -a "$LOG"
   case "$n" in 6|9|11|12|13) mv "$TREE" "$SRC" ;; esac

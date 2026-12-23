@@ -82,8 +82,6 @@ BANK_CHECK_EVERY=10
 DRY_RUN=0
 EFFORT="${BENCH_LUNA_EFFORT:-high}"
 
-# ingest-haiku's own flags (parsed separately below; global parse loop
-# tolerates them so a single dispatch table can cover every subcommand).
 IH_RUN_ID=""; IH_TASK=""; IH_REP=""; IH_FIXTURE_PATH=""; IH_TRANSCRIPT_PATH=""
 IH_EXIT_CODE=""; IH_DURATION_MS=""; IH_VERDICT=""; IH_EFFORT="${BENCH_HAIKU_EFFORT:-low}"
 
@@ -143,10 +141,6 @@ emit_matrix() {
     done
 }
 
-# _is_complete <run-id> — a manifest is "complete" once it has been written
-# with a non-null exit_code (buildRunRecord's JSON.stringify(...,null,2)
-# always renders a null field as the literal `"exit_code": null`, so its
-# ABSENCE from the file is a reliable, dependency-free completeness check).
 _is_complete() {
     local run_id="$1"
     local f="$RUNS_DIR/$run_id.json"
@@ -156,13 +150,6 @@ _is_complete() {
 }
 
 _field() {
-    # $1 = a TAB-separated "RESULT<TAB>k=v<TAB>k=v ..." line (dispatch-luna.sh),
-    # $2 = field name -> its value on stdout.
-    # Split on TAB, not space (codex CR): fixture_path / transcript_path /
-    # run_log are filesystem paths, and a space in any of them truncated the
-    # value silently under the old `[^ ]*` match — producing a manifest that
-    # still parsed but pointed at a nonexistent path. Anchoring each candidate
-    # at ^ also stops a field name that is a suffix of another from matching.
     printf '%s\n' "$1" | tr '\t' '\n' | grep -oE "^$2=.*" | head -1 | cut -d= -f2-
 }
 
@@ -219,17 +206,9 @@ cmd_dispatch_luna() {
             echo "run-batch: attempt $attempt/$RETRY_CAP for $run_id: launcher exit_code=$launcher_exit" >&2
         done
 
-        # verdict stays "" (-> no --verdict payload, buildRunRecord defaults
-        # it to null) on a clean dispatch — verify.sh scoring happens later
-        # (spec P5.5) — and becomes error-harness-final once the retry cap is
-        # exhausted. --verdict is passed UNCONDITIONALLY (never inside a
-        # conditionally-empty array): "${arr[@]}" on a zero-element array
-        # throws under `set -u` on bash <4.4 (bash 3.2 on macOS), so
-        # run-manifest.mjs treats an empty --verdict value as "not supplied"
-        # instead.
         local verdict=""
         if [ "$launcher_exit" = "0" ]; then
-            : # clean dispatch
+            :
         else
             verdict="error-harness-final"
             launcher_exit="${launcher_exit:-1}"
@@ -270,8 +249,6 @@ cmd_ingest_haiku() {
     fi
     mkdir -p "$RUNS_DIR" 2>/dev/null
     local prompt_file="$TASKS_DIR/$IH_TASK/prompt.md"
-    # --verdict passed unconditionally (empty string = "not supplied") for the
-    # same bash-3.2 empty-array reason documented in cmd_dispatch_luna.
     node "$BENCH_DIR/run-manifest.mjs" write \
         --runs-dir "$RUNS_DIR" --run-id "$IH_RUN_ID" --task "$IH_TASK" --cell haiku --rep "$IH_REP" \
         --model claude-haiku-4-5 --effort "$IH_EFFORT" --prompt-file "$prompt_file" \

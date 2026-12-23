@@ -25,7 +25,6 @@ failures=0
 pass() { printf '  PASS  %s\n' "$1"; }
 fail() { printf '  FAIL  %s\n' "$1"; failures=$((failures+1)); }
 
-# grepq <text> [grep-args...] — pipeline-free grep -q (see test-check-no-secrets.sh).
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 if ! command -v node >/dev/null 2>&1; then
@@ -33,16 +32,10 @@ if ! command -v node >/dev/null 2>&1; then
   exit 1
 fi
 
-# The script must exist: an absent script makes `node` exit 1, which is ALSO the
-# gate's "policy FAIL" code — so every expect-fail case would pass vacuously.
 if [ -f "$GATE" ]; then pass "gate script exists"; else fail "gate script exists ($GATE)"; fi
 if [ -f "$WF" ]; then pass "workflow exists"; else fail "workflow exists ($WF)"; fi
 
-# ---------------------------------------------------------------- part 1
 echo 0 > "$TMP/rv_n"
-# rv <login> <STATE> <commit> — one review object; submitted_at climbs per call.
-# The counter lives in a file: rv runs inside $(...), so a shell variable would
-# never advance and every review would share one timestamp.
 rv() {
   local n
   n=$(( $(cat "$TMP/rv_n") + 1 ))
@@ -61,7 +54,6 @@ reset_fx() {
 }
 
 N=0
-# run_gate — materialise the FX_* fixture, run the script; sets OUT and RC.
 run_gate() {
   N=$((N+1)); local d="$TMP/fx.$N"; mkdir -p "$d"
   printf '{"user":{"login":"%s","type":"%s"},"head":{"sha":"%s"}}\n' "$FX_AUTHOR" "$FX_TYPE" "$FX_SHA" > "$d/pr.json"
@@ -75,7 +67,6 @@ run_gate() {
   RC=$?
 }
 
-# expect <name> <pass|fail|error> [substring-in-output]
 expect() {
   local name="$1" want="$2" sub="${3:-}" rc_want marker
   case "$want" in
@@ -119,8 +110,6 @@ run_gate; expect "APPROVED then CHANGES_REQUESTED -> fail" fail "@yotamleo"
 reset_fx; FX_REVIEWS="[$(rv yotamleo CHANGES_REQUESTED head111),$(rv yotamleo APPROVED head111)]"
 run_gate; expect "CHANGES_REQUESTED then APPROVED at head -> pass" pass
 
-# Order comes from submitted_at, not array position: the later CHANGES_REQUESTED
-# is listed FIRST, so an index-only reading would wrongly take the APPROVED.
 reset_fx; FX_REVIEWS='[{"user":{"login":"yotamleo"},"state":"CHANGES_REQUESTED","commit_id":"head111","submitted_at":"2026-09-21T10:30:00Z"},{"user":{"login":"yotamleo"},"state":"APPROVED","commit_id":"head111","submitted_at":"2026-09-21T10:10:00Z"}]'
 run_gate; expect "later CHANGES_REQUESTED listed first still wins by submitted_at -> fail" fail "@yotamleo"
 
@@ -180,9 +169,6 @@ reset_fx; FX_OWNERS=$'* @yotamleo\n/scripts/ @scriptowner'; FX_FILES='other/scri
 FX_REVIEWS="[$(rv scriptowner APPROVED head111)]"
 run_gate; expect "/dir/ is anchored to the root" fail "@yotamleo"
 
-# A newline in a filename is an ordinary character to CODEOWNERS: a directory rule
-# must still own it, never let the path fall through to the global `*` owner. The
-# files fixture is a JSON array here so the newline reaches the matcher intact.
 # shellcheck disable=SC2016  # the JSON \n escape is literal on purpose
 reset_fx; FX_OWNERS=$'* @yotamleo\n/scripts/ @scriptowner'; FX_FILES='["scripts/a\nb.sh"]'
 FX_REVIEWS="[$(rv scriptowner APPROVED head111)]"
@@ -229,11 +215,9 @@ run_gate; expect "an ownerless later rule un-owns the path -> fail closed (nobod
 reset_fx; FX_FILES=''
 run_gate; expect "empty changed-file list -> fail closed" fail
 
-# the base-only CODEOWNERS is an input: swapping it must change the verdict
 reset_fx; FX_OWNERS='* @attacker'; FX_REVIEWS="[$(rv attacker APPROVED head111)]"
 run_gate; expect "verdict follows the CODEOWNERS it is given (base-ref supplied by the caller)" pass
 
-# usage errors
 N=$((N+1)); d="$TMP/fx.$N"; mkdir -p "$d"
 OUT=$(node "$GATE" 2>&1); RC=$?
 expect "no arguments -> ERROR rc 2" error
@@ -257,7 +241,6 @@ run_gate
 first="${OUT%%$'\n'*}"
 if [[ "$first" != *"— not an outside PR" ]] && grepq "$first" -F "codeowner-review-gate: FAIL"; then pass "OWNREASON-bot a Bot author never reads as an owner PR"; else fail "OWNREASON-bot first line: $first"; fi
 
-# ---------------------------------------------------------------- part 2
 echo "== part 2: live mode (stub gh) =="
 
 mkdir -p "$TMP/bin" "$TMP/stub"
@@ -280,7 +263,6 @@ esac
 STUB
 chmod +x "$TMP/bin/gh"
 
-# live_case <author> <type> <perm-json> [reviews-ndjson]  — sets OUT, RC, CALLS
 live_case() {
   local a="$1" t="$2" p="$3" r="${4:-}"
   rm -f "$TMP/stub/perm-404" "$TMP/stub/reviews-fail" "$TMP/stub/calls.log"
@@ -318,28 +300,21 @@ touch "$TMP/stub/reviews-fail"
 OUT=$(STUB_DIR="$TMP/stub" PATH="$TMP/bin:$PATH" node "$GATE" --repo o/r --pr-number 7 --base-sha ba5e999 2>&1); RC=$?
 expect "live: a non-404 gh failure -> ERROR rc 2 (never a pass)" error
 
-# A PR at the API's 3000-file listing cap has an incomplete file list: never a pass.
 LIVE_CHANGED=3000 live_case outsider User '{"permission":"read","role_name":"read"}' "$APPROVED_HEAD"
 expect "live: a PR at the 3000-file listing cap -> ERROR (fail closed)" error
 LIVE_CHANGED=2999 live_case outsider User '{"permission":"read","role_name":"read"}' "$APPROVED_HEAD"
 expect "live: a PR just under the cap is still judged -> pass" pass
 
-# Filenames travel as JSON: trailing whitespace must not be trimmed into a
-# different CODEOWNERS match ("pad.md " is NOT /pad.md, so the global @other applies).
 LIVE_FILES='"pad.md "' LIVE_OWNERS='* @other\n/pad.md @yotamleo' live_case outsider User '{"permission":"read","role_name":"read"}' "$APPROVED_HEAD"
 expect "live: a filename with trailing whitespace is matched byte-exact -> fail" fail "@other"
 LIVE_FILES='"pad.md"' LIVE_OWNERS='* @other\n/pad.md @yotamleo' live_case outsider User '{"permission":"read","role_name":"read"}' "$APPROVED_HEAD"
 expect "live: the same name without the space matches /pad.md -> pass" pass
 
-# A newline in a filename (one @json string) under a directory rule: that rule's owner.
 LIVE_FILES='"scripts/a\nb.sh"' LIVE_OWNERS='* @other\n/scripts/ @yotamleo' live_case outsider User '{"permission":"read","role_name":"read"}' "$APPROVED_HEAD"
 expect "live: a newline filename under /scripts/ resolves to that rule's owner -> pass" pass
 
-# ---------------------------------------------------------------- part 3
 echo "== part 3: workflow static assertions =="
 
-# wf_violations <yaml> — one line per violation, nothing when clean.
-# Comments are stripped first so prose explaining a rule never trips the rule.
 OWNER_IF="    if: github.event.pull_request.user.login != 'yotamleo'"
 wf_violations() {
   local f="$1" s
@@ -352,17 +327,14 @@ wf_violations() {
   grep -qE 'github\.head_ref|head\.ref|head\.sha' "$s" && echo "references the PR head ref/sha"
   grep -qE 'base\.sha' "$s" || echo "never reads the base sha"
 
-  # every `uses:` pinned by a full 40-hex commit sha
   unpinned=$(grep -E '^[[:space:]]*-?[[:space:]]*uses:' "$s" | grep -Ev '@[0-9a-f]{40}([[:space:]]|$)' || true)
   [ -z "$unpinned" ] || echo "an action is not pinned by full commit sha"
 
-  # top-level permissions block is exactly contents: read + pull-requests: read
   local perms
   perms=$(awk '/^permissions:/{p=1;next} p&&/^[^[:space:]]/{p=0} p&&NF{gsub(/^[[:space:]]+|[[:space:]]+$/,"");print}' "$s" | sort | tr '\n' '|')
   [ "$perms" = "contents: read|pull-requests: read|" ] || echo "permissions block is not exactly contents+pull-requests read (got: $perms)"
   grep -qE 'write' "$s" && echo "mentions write (permission or otherwise)"
 
-  # no ${{ }} inside any run: block
   awk '
     { match($0,/^ */); ind=RLENGTH }
     inrun && ($0 ~ /^ *$/ || ind > runind) { if ($0 ~ /\$\{\{/) print "expression interpolated in run: " $0; next }
@@ -374,51 +346,30 @@ wf_violations() {
     }
   ' "$s"
 
-  # triggers and job name
   grep -qE '^  pull_request:' "$s" || echo "no pull_request trigger"
   grep -qE '^  pull_request_review:' "$s" || echo "no pull_request_review trigger"
-  # `edited` covers a retarget: the new base carries its own CODEOWNERS and base sha.
   grep -qE 'types: *\[opened, synchronize, reopened, ready_for_review, edited\]' "$s" || echo "pull_request types wrong"
   grep -qE 'types: *\[submitted, dismissed, edited\]' "$s" || echo "pull_request_review types wrong"
-  # The check is required, so a missing gate script fails closed on
-  # EVERY base. No 404 exemption, no default-branch test, and nothing downstream
-  # may be gated on the fetch having "found" a script.
   grep -qE 'HTTP 404|default_branch|DEFAULT_BRANCH|BASE_REF|bootstrap|present=|steps\.fetch\.outputs' "$s" && echo "has a 404/bootstrap exemption branch"
   grep -qE '^    name: codeowner-review-gate$' "$s" || echo "job name is not codeowner-review-gate"
-  # Cancel-in-progress leaves CANCELLED contexts in the PR's
-  # statusCheckRollup that block the ruleset even when the latest run is
-  # green — this gate must let every queued run complete.
   grep -qE '^[[:space:]]*cancel-in-progress:[[:space:]]*true' "$s" && echo "has cancel-in-progress: true"
-  # Collapse duplicate runs BEFORE they create jobs. With
-  # cancel-in-progress: false and no `queue: max`, a newer pending run replaces
-  # an older pending one. The only job-level `if:` allowed is the owner-only
-  # skip: rule (a) passes the admin owner before any review is read, so a
-  # SKIPPED (success) context is the result the job would produce. Any other
-  # skip reports success under the required context and masks a red run.
   local other_ifs
   other_ifs=$(grep -E '^    if:' "$s" | grep -vxF "$OWNER_IF")
   [ -n "$other_ifs" ] && echo "job-level if: on the required job (a skip masks a red run)"
   grep -qxF "$OWNER_IF" "$s" || echo "owner-only job-level if: is missing"
   grep -qE '^[[:space:]]*queue:' "$s" && echo "has queue: (pending runs must be replaced, not queued)"
   grep -qE '^[[:space:]]*cancel-in-progress:[[:space:]]*false' "$s" || echo "cancel-in-progress: false is missing"
-  # One pending run per group: a review event sharing the group replaces the
-  # pending pull_request run, and the required check then stays Expected.
   grep -qE '^[[:space:]]*group:.*github\.event_name' "$s" || echo "concurrency group is not keyed on github.event_name"
   return 0
 }
 
-# group_for <yaml> <event> <pr> — the concurrency group a run of <event> on <pr> lands in.
 group_for() {
   sed -n 's/^[[:space:]]*group:[[:space:]]*//p' "$1" \
     | sed -e "s/\${{ github.event_name }}/$2/g" -e "s/\${{ github.event.pull_request.number }}/$3/g"
 }
 
-# The fixture is the real run list of PR 3194's head (gh api .../runs?head_sha=...):
-# two pull_request runs and two pull_request_review runs, three CANCELLED and the
-# only success from the review event. Every event seen there must land in its
-# own group, or one pending run replaces the other.
 FIX_RUNS="$HERE/fixtures/codeowner-gate-3194-runs.json"
-fixture_group_clashes() { # <yaml>
+fixture_group_clashes() {
   local ev g seen="" evs
   evs=$(jq -r '[.[].event] | unique[]' "$FIX_RUNS") || { echo "fixture unreadable: $FIX_RUNS"; return 0; }
   [ "$(wc -w <<< "$evs")" -ge 2 ] || { echo "fixture has fewer than two events"; return 0; }
@@ -443,7 +394,6 @@ if grepq "$C" -F "fewer than two events"; then pass "control: an empty run fixtu
 C=$(FIX_RUNS="$TMP/absent.json" fixture_group_clashes "$WF" 2>/dev/null)
 if grepq "$C" -F "fixture unreadable"; then pass "control: a missing run fixture is caught"; else fail "control: a missing run fixture NOT caught (got: ${C:-nothing})"; fi
 
-# Negative controls: a known-good skeleton passes; each single mutation is caught.
 GOOD="$TMP/good.yml"
 cat > "$GOOD" <<'YAML'
 name: codeowner-review-gate
@@ -473,7 +423,7 @@ YAML
 V=$(wf_violations "$GOOD")
 if [ -z "$V" ]; then pass "control: known-good skeleton has zero violations"; else fail "control: known-good skeleton flagged: $V"; fi
 
-mutate() { # <label> <expected-substring> <sed-expr>
+mutate() {
   sed -e "$3" "$GOOD" > "$TMP/bad.yml"
   local v; v=$(wf_violations "$TMP/bad.yml")
   if grepq "$v" -F -- "$2"; then pass "control: $1 is caught"; else fail "control: $1 NOT caught (got: ${v:-nothing})"; fi
@@ -506,15 +456,8 @@ mutate "a dropped owner skip"        "owner-only job-level if: is missing" '/^  
 mutate "a default-branch exemption" "404/bootstrap"       's|^    steps:|    steps:\n      - run: test "$BASE_REF" = "$DEFAULT_BRANCH"|'
 mutate "a step gated on the fetch"   "404/bootstrap"       's|^    steps:|    steps:\n      - if: steps.fetch.outputs.present == '"'"'true'"'"'\n        run: true|'
 
-# ---------------------------------------------------------------- part 4
 echo "== part 4: gate script is self-contained =="
-# The workflow fetches ONLY this one file from the base sha into $RUNNER_TEMP (no
-# checkout), so a relative import dies with ERR_MODULE_NOT_FOUND on every later PR.
-# The PR that adds such an import is green regardless (its base still has the old
-# self-contained script), which is why this is asserted statically here.
 rel_imports() {
-  # Newlines are folded to spaces first so a multiline `import {\n a,\n} from
-  # '../x.mjs'` or `import(\n'./x.mjs')` matches like its one-line form.
   tr '\n' ' ' < "$1" | grep -oE "[[:space:]}]from[[:space:]]*['\"]\.[^'\"]*|import[[:space:]]*['\"]\.[^'\"]*|import[[:space:]]*\([[:space:]]*['\"]\.[^'\"]*|require[[:space:]]*\([[:space:]]*['\"]\.[^'\"]*" || true
 }
 ri=$(rel_imports "$GATE")

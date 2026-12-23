@@ -1,22 +1,6 @@
 #!/usr/bin/env bash
-# Speak text through the local voice daemon. BETA.
-#
-# BETA: voice is a detached, opt-in feature. It is not a himmelctl install item,
-# so `himmelctl status` will not report it and `ensure` will not repair it, and
-# it needs a runtime (venv + model + voices) under ~/.himmel/voice that is NOT in
-# the repo. Setup and direct usage: docs/voice.md.
-#
-# The one place that knows how to reach the daemon. Both callers use it:
-#   - /speak            the slash command, the primary and always-available path
-#   - speak-reply.sh    the Stop hook, which only runs when VOICE_SPEAK=1
-#
-# Text comes from argv, or from stdin when no argv is given:
-#   bash scripts/voice/speak.sh "hello"
-#   echo "hello" | bash scripts/voice/speak.sh
-#
-# Deliberately quiet and non-fatal. Speech is a convenience layer; a daemon that
-# is not running must never fail the thing that asked to speak. Every failure
-# path prints one line to stderr and exits 0, EXCEPT usage errors (exit 2).
+# Speak text through the local voice daemon (argv, else stdin); BETA, runtime under ~/.himmel/voice, see docs/voice.md.
+# Non-fatal: every failure prints one stderr line and exits 0, except usage errors (exit 2).
 set -uo pipefail
 
 port="${VOICE_PORT:-8788}"

@@ -29,7 +29,7 @@ import signal
 import sys
 import tempfile
 
-EXEC_SECS = 2   # one worker-written module may run this long inside the checker
+EXEC_SECS = 2
 PROFILE = {"docs": "docs", "impl": "impl", "audit": "eval"}
 BASE = {"docs": 100, "impl": 60, "audit": 80}
 ADJ = ["quiet", "steady", "narrow", "broad", "careful", "early", "late", "plain", "stable", "shared",
@@ -42,7 +42,7 @@ VERB = ["reads", "writes", "checks", "holds", "moves", "records", "skips", "merg
 PREP = ["before", "after", "beside", "under", "within", "against", "through", "across"]
 UNITS = ["ms", "kb", "runs", "pages", "turns", "calls", "files", "rows"]
 for _w in ADJ + NOUN + VERB + PREP + UNITS:
-    assert "leg" not in _w and "FIG" not in _w, _w   # the docs check hunts the standalone word "leg"
+    assert "leg" not in _w and "FIG" not in _w, _w
 
 
 def nsize(task, scale):
@@ -82,7 +82,6 @@ def read(root, rel):
         return None
 
 
-# ---------------------------------------------------------------- docs
 def docs_frozen(nn):
     return nn % 4 == 0
 
@@ -160,7 +159,6 @@ def docs_solve(ws, seed, scale):
     write(ws, "REPORT.md", "token: %s\nedited: %d\n" % (t, edited))
 
 
-# ---------------------------------------------------------------- impl
 def impl_params(rng):
     m = rng.randint(97, 997)
     return {"K": rng.randint(2, 9), "C": rng.randint(1, m - 1), "M": m, "K0": rng.randint(2, 9), "C0": rng.randint(1, m - 1)}
@@ -232,7 +230,7 @@ def impl_check(ws, seed, scale):
             if src:
                 ns = {}
                 signal.alarm(EXEC_SECS)
-                try:   # worker-written code: a raise, an exit or a loop fails its row, never the driver
+                try:
                     exec(compile(src, "mod_%03d" % nn, "exec"), ns)
                     ok = all(ns["f_%03d" % nn](x) == (x * k + c) % m for x in range(6))
                 except (Exception, SystemExit):
@@ -262,7 +260,6 @@ def impl_solve(ws, seed, scale):
     write(ws, "NOTES.md", "token: %s\n" % token("impl", seed))
 
 
-# ---------------------------------------------------------------- audit
 def audit_withdrawn(nn):
     return nn % 5 == 2
 
@@ -346,7 +343,6 @@ def audit_solve(ws, seed, scale):
     write(ws, "findings.jsonl", "\n".join(out) + "\n")
 
 
-# ---------------------------------------------------------------- shared
 def pack(res):
     return {"passed": sum(1 for _, ok in res if ok), "total": len(res), "failed": [n for n, ok in res if not ok][:20]}
 

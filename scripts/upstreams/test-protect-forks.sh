@@ -22,8 +22,6 @@ trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/bin" "$T/fix"
 LOG="$T/gh.log"
 
-# The stub: logs "<METHOD> <endpoint>", answers a GET from fix/<endpoint with
-# / ? & = turned into _>.json, answers any write with {"id":999}.
 cat > "$T/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 [ "${1:-}" = api ] || { echo "stub gh: unexpected $*" >&2; exit 9; }
@@ -66,7 +64,7 @@ echo '[]' > "$F/repos_yotamleo-org_pinned_rulesets.json"
 printf '%s\n' yotamleo-org/qmd yotamleo-org/graphify yotamleo-org/pinned yotamleo-org/core > "$T/orgforks.txt"
 echo '[{"full_name":"yotamleo-org/qmd"},{"full_name":"yotamleo-org/graphify"},{"full_name":"yotamleo-org/pinned"},{"full_name":"yotamleo-org/core"}]' > "$F/orgs_yotamleo-org_repos_type_forks_per_page_100.json"
 
-run() { # run <extra env...> -- args : prints output, sets RC
+run() {
   : > "$LOG"
   OUT=$(env -u HIMMEL_FORK_PROTECT_RULING STUB_LOG="$LOG" STUB_FIX="$F" GH="$T/bin/gh" PROTECT_FORKS_ORG=yotamleo-org PROTECT_FORKS_ADAPTERS="$T/adapters.json" "$@" 2>&1); RC=$?
 }
@@ -105,11 +103,9 @@ if [ "$RC" -eq 3 ]; then pass "a malformed proof (too short) is refused"; else f
 
 echo "--- --apply with a ruling writes, a re-run on the protected state is a no-op"
 run env HIMMEL_FORK_PROTECT_RULING=RN-test-ruling bash "$PROTECT" --apply
-# the stub keeps no state, so the post-write verification must NOT pass (rc 1): proves the verify step reads back
 if [ "$RC" -eq 1 ]; then has "$OUT" "ERROR yotamleo-org/qmd read-back does not match" "--apply verifies by read-back (stub kept no state, so it fails)"; else fail "--apply rc=$RC: $OUT"; fi
 has "$(cat "$LOG")" "POST repos/yotamleo-org/qmd/rulesets" "apply issued the POST"
 has "$(cat "$LOG")" "PATCH repos/yotamleo-org/qmd" "apply issued the PATCH"
-# turn the dry-run's own payload into the "already protected" fixture
 run bash "$PROTECT"
 payload=$(printf '%s\n' "$OUT" | grep '^CALL POST repos/yotamleo-org/qmd/rulesets ' | sed 's/^CALL POST [^ ]* //')
 printf '[{"id":777,"name":"himmel-fork-protect"}]\n' > "$F/repos_yotamleo-org_qmd_rulesets.json"

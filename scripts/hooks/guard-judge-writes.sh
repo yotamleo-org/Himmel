@@ -29,9 +29,9 @@
 #     --input); or the Jira CLI (a word ending in "jira" or naming
 #     scripts/jira/) with a write op (create, comment, transition, update,
 #     edit, assign, link, delete, worklog, attach); or a package fetch (below).
-#   Package fetch, ALSO with the marker unset when the payload's agent_type is
-#     judge or judge-ro (bare or plugin-namespaced: an in-process judge
-#     subagent) — Bash only, and only this check: the word bunx, npx or uvx;
+#   Package fetch, with the marker unset a judge or judge-ro subagent (agent_type,
+#     bare or plugin-namespaced) runs EVERY Bash check above plus this one; Bash only:
+#     the word bunx, npx or uvx;
 #     an "npm" or "bun" word whose next word (past -v, --version, -h, --help)
 #     is off its read-only list in first_off_list's callers; "uv" with tool,
 #     or with run and a --with flag or a single-dash flag group holding w;
@@ -43,9 +43,9 @@
 #       - $HOME/.cache/himmel/verdicts/ (the judge's scratch),
 #       - claude-<uid>/ under the disk temp root or the legacy scratch root (judge-dir.sh's j<PR> scratch),
 #       - under $HANDOVER_DIR but not inside any inbox/ there: only
-#         verdicts/$HIMMEL_CONSOLE_JUDGE_QID/ and the one file
-#         $HIMMEL_CONSOLE_JUDGE_DOC (headed-arm-worker.sh --judge exports
-#         both). An unset or malformed binding allows nothing under the root.
+#         verdicts/$HIMMEL_CONSOLE_JUDGE_QID/, the one file $HIMMEL_CONSOLE_JUDGE_DOC
+#         and its "-judge-<qid>b-" successor (exported by headed-arm-worker.sh
+#         --judge). An unset or malformed binding allows nothing under the root.
 #     With HANDOVER_DIR unset only the cache and /tmp scratch are allowed.
 #     A symlink that does not resolve is denied, never judged by its own path.
 #
@@ -78,7 +78,6 @@ if [ "${HIMMEL_CONSOLE_JUDGE:-}" != "1" ]; then
 fi
 
 deny() {
-    # deny <rule> <fragment>
     local reason
     reason=$(printf '%s' "judge write-deny: $1 ($2) — a judge reports by SendMessage and writes only its verdict, its own doc and its cache scratch" | jq -Rs . 2>/dev/null) \
         || reason='"judge write-deny: denied"'
@@ -102,8 +101,6 @@ if ! tool=$(printf '%s' "$input" | jq -r '.tool_name | select(type == "string") 
 fi
 [ -n "$tool" ] || deny "unparseable-payload" "no tool_name"
 
-# has_word <word>... — true if any listed word is a whole word of $words,
-# bare or as the last component of a path (/usr/bin/git counts as git).
 has_word() {
     local w t
     for w in "$@"; do
@@ -115,31 +112,32 @@ has_word() {
     return 1
 }
 
-# resolve <abs-path> — physical path; a missing final component resolves
-# through its existing parent. Returns 1 when neither resolves.
 resolve() {
     local p="$1" parent leaf r
+    case "$p" in *$'\n'*) return 1 ;; esac
     # prim-ok: the plugin installs without scripts/lib, so prim.sh is absent; a missing-leaf fallback below needs the raw readlink exit status
-    r=$(readlink -f -- "$p" 2>/dev/null) && [ -n "$r" ] && { printf '%s\n' "$r"; return 0; }
+    if r=$(readlink -f -- "$p" 2>/dev/null && printf x); then
+        r=${r%x}
+        r=${r%$'\n'}
+        case "$r" in *$'\n'*) return 1 ;; esac
+        [ -n "$r" ] && { printf '%s\n' "$r"; return 0; }
+    fi
     case "$p" in */) return 1 ;; esac
-    # A symlink readlink could not resolve is dangling past a missing parent:
-    # its own path says nothing about where a write would land.
     [ -L "$p" ] && return 1
     leaf="${p##*/}"
     parent="${p%/*}"
     [ -n "$parent" ] || parent="/"
     [ -d "$parent" ] || return 1
     # prim-ok: the plugin installs without scripts/lib, so prim.sh is absent; the guard must fail closed with no sourced dependency
-    r=$(readlink -f -- "$parent" 2>/dev/null) && [ -n "$r" ] || return 1
+    r=$(readlink -f -- "$parent" 2>/dev/null && printf x) || return 1
+    r=${r%x}
+    r=${r%$'\n'}
+    case "$r" in *$'\n'*) return 1 ;; esac
+    [ -n "$r" ] || return 1
     [ "$r" = "/" ] && r=""
     printf '%s\n' "$r/$leaf"
 }
 
-# first_off_list <prog> <pattern>... — prints the first word right after a
-# <prog> word that matches no <pattern>; a flag there passes only as -v,
-# --version, -h or --help, and the word after it is checked the same way, so
-# a global flag's value is never read as the subcommand. Prints nothing when
-# every <prog> word passes or ends the text.
 first_off_list() {
     local prog=$1 t a want=0 ok
     shift
@@ -190,17 +188,12 @@ case "$tool" in
         cmd=$(printf '%s' "$input" | jq -r '.tool_input.command' 2>/dev/null) \
             || deny "unparseable-payload" "cannot read command"
 
-        # Words: split on whitespace and shell separators, quotes dropped.
         words=$(printf '%s' "$cmd" | tr ';|&()<>`"'"'"'\n\t\r' '             ')
-        if [ "$subagent_judge" = 1 ]; then
-            package_fetch
-            exit 0
-        fi
 
         case "$cmd" in
             *HIMMEL_CONSOLE_JUDGE*) deny "marker-override" "command names HIMMEL_CONSOLE_JUDGE" ;;
             *worker-pr-open*) deny "pr-open" "worker-pr-open" ;;
-            *merge-on-green*) deny "merge" "merge-on-green" ;;
+            *merge-on-green* | *gh\ pr\ merge*) deny "merge" "merge-on-green or gh pr merge" ;;
             *chief-kit/go.sh*) deny "go" "chief-kit/go.sh" ;;
             *inbox-send*) deny "inbox-send" "inbox-send" ;;
             *worker-jira-status*) deny "jira-write" "worker-jira-status" ;;
@@ -248,6 +241,9 @@ case "$tool" in
         path=$(printf '%s' "$input" | jq -r --arg f "$field" '.tool_input[$f] // .tool_input.file_path' 2>/dev/null) \
             || deny "unparseable-payload" "cannot read path"
 
+        path_has_nl=$(printf '%s' "$input" | jq -r --arg f "$field" '(.tool_input[$f] // .tool_input.file_path) | contains("\n")') \
+            || deny "unparseable-payload" "cannot read path"
+        [ "$path_has_nl" = "false" ] || deny "write-outside" "newline in path"
         case "$path" in
             /*) ;;
             *) deny "write-outside" "relative path" ;;
@@ -300,9 +296,6 @@ case "$tool" in
         fi
         if [ -n "${HANDOVER_DIR:-}" ]; then
             root=$(resolve "$HANDOVER_DIR") || deny "write-outside" "handover root does not resolve"
-            # The launched judge's own doc and qid: headed-arm-worker.sh
-            # --judge exports both. A missing or malformed binding allows nothing
-            # under the handover root.
             own_doc=""
             case "${HIMMEL_CONSOLE_JUDGE_DOC:-}" in
                 /*) own_doc=$(resolve "$HIMMEL_CONSOLE_JUDGE_DOC") || own_doc="" ;;
@@ -324,6 +317,15 @@ case "$tool" in
                     if [ -n "$own_doc" ] && [ "$resolved" = "$own_doc" ]; then
                         case "${resolved##*/}" in
                             *-judge-*.md) exit 0 ;;
+                        esac
+                    fi
+                    if [ -n "$own_doc" ] && [ -n "$own_qid" ]; then
+                        own_base=${own_doc##*/}
+                        case "$own_base" in
+                            *-judge-"$own_qid"-*.md)
+                                succ_base="${own_base%%-judge-"$own_qid"-*}-judge-${own_qid}b-${own_base#*-judge-"$own_qid"-}"
+                                [ "$resolved" != "${own_doc%/*}/$succ_base" ] || exit 0
+                                ;;
                         esac
                     fi
                     ;;

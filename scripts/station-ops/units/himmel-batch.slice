@@ -1,0 +1,8 @@
+[Unit]
+Description=himmel batch slice: Himmel-launched suite runs
+
+[Slice]
+CPUWeight=@CPUWeight@
+MemoryHigh=@MemoryHigh@
+MemoryMax=@MemoryMax@
+MemorySwapMax=@MemorySwapMax@

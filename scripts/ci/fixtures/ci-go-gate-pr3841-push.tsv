@@ -2,7 +2,7 @@
 # commit rows: gh pr view 3841 --json commits (sha9, committedDate)
 # event rows: the pull_request events that started ci.yml runs, in order (opened/synchronize from the run's createdAt,
 #   labeled from gh api repos/<repo>/issues/3841/events; the unlabeled event at 01:50:00 starts no run and is listed as such)
-# run rows: gh run list --workflow ci.yml --branch chore/himmel-7241-ci-go-gate-poc (id, createdAt, updatedAt, conclusion, head sha9)
+# run rows: gh run list --workflow ci.yml --branch chore/acme-7241-ci-go-gate-poc (id, createdAt, updatedAt, conclusion, head sha9)
 # check rows: gh api repos/<repo>/commits/2ba654e06/check-runs, kind by check_suite: synchronize = run 40151223989 (suite 108827201034),
 #   go = run 40152150450 (suite 108829570835), macos-synchronize = suite 108827201021, macos-label = suite 108829570995;
 #   names that are an unexpanded template expression are left out

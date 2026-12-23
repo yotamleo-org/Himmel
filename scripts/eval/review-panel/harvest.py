@@ -88,7 +88,6 @@ def harvest(prs, bugs, recs, marks, repo, since=None):
                 fx = next((f for f in merged.values() for k in keys if "[%s]" % k in (f.get("title") or "")), None)
                 out.append(row(kind, LEVEL[level], t, p.get("headRefOid"), merge_oid(fx), fx and fx["number"]))
                 continue
-            # The fixer is the revert / fix PR whose own signal, alone with this PR, points at it.
             fx = next((f for f in fixers if f["number"] != t and
                        (kind, level) in escapes.signals([p, f], [])[1].get(t, set())), None)
             out.append(row(kind, LEVEL[level], t, p.get("headRefOid"), merge_oid(fx), fx and fx["number"]))

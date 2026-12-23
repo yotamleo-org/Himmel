@@ -27,8 +27,6 @@ else
   head -20 "$tmp/repo.out"
 fi
 
-# mkrepo: one helper under scripts/one-shot/, wired nowhere. Each row then
-# changes one thing and commits, because the gate reads tracked files only.
 R="$tmp/r"
 HELPER=scripts/one-shot/check-no-oldterm.sh
 mkrepo() {
@@ -46,7 +44,6 @@ commit() {
   fi
 }
 
-# row <label> <want-rc> <want-text>
 row() {
   bash "$GATE" --root "$R" > "$tmp/out" 2>&1; rc=$?
   if [ "$rc" -ne "$2" ]; then fail "$1 -> expected exit $2 got $rc: $(head -3 "$tmp/out")"; return; fi

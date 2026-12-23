@@ -82,10 +82,10 @@ function firstDocLine(content) {
   const lines = String(content || "").replace(/\r\n/g, "\n").split("\n");
   for (let raw of lines) {
     let line = raw.trim();
-    if (!line || line.startsWith("#!")) continue;            // shebang
-    line = line.replace(/^\/\*+\s?/, "").replace(/\*+\/\s*$/, ""); // /** */ fences
-    line = line.replace(/^[*#/]+\s?/, "");                     // *, //, # markers
-    line = line.replace(/^"""|"""$/g, "").trim();             // py docstring fences
+    if (!line || line.startsWith("#!")) continue;
+    line = line.replace(/^\/\*+\s?/, "").replace(/\*+\/\s*$/, "");
+    line = line.replace(/^[*#/]+\s?/, "");
+    line = line.replace(/^"""|"""$/g, "").trim();
     if (line) return line;
   }
   return "";
@@ -106,10 +106,6 @@ export function componentSlug(name) {
     .replace(/^-+|-+$/g, "");
   if (!norm) return "x" + createHash("sha256").update(raw).digest("hex").slice(0, 8);
   if (norm.length <= 60) return norm;
-  // Truncation-collision guard: distinct long names can share the
-  // same 60-char prefix. Append a short hash of the FULL normalised slug so
-  // identical names still collapse to one slug (correct dedup) while distinct
-  // long names stay distinct. 51 + "-" + 8 hex = 60 chars max.
   const hash = createHash("sha256").update(norm).digest("hex").slice(0, 8);
   return norm.slice(0, 51).replace(/-+$/g, "") + "-" + hash;
 }
@@ -160,7 +156,7 @@ function nameFromPath(path, type) {
 export function extractComponent({ path, type, content }) {
   if (type === "plugin-manifest") {
     let j = null;
-    try { j = JSON.parse(content); } catch { /* degrade */ }
+    try { j = JSON.parse(content); } catch { }
     return {
       name: (j && j.name) || basename(String(path)).replace(/\.json$/i, ""),
       type,

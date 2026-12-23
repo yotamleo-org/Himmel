@@ -1,3 +1,4 @@
+import './lib/hermetic-config.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -7,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
+  claudeCacheReadings,
   formatBankAnnotation,
   formatMeasured,
   formatUnmeasurable,
@@ -16,15 +18,9 @@ import {
 import { formatQuotaAnnotation, resolveActiveAccessPath, resolveBankTargets } from '../resolve.mjs';
 
 const TEST_DIR = dirname(fileURLToPath(import.meta.url));
-const BANK_STATUS = join(TEST_DIR, '..', 'usage-status.ts');
+const USAGE_STATUS = join(TEST_DIR, '..', 'usage-status.ts');
 const RESOLVER = join(TEST_DIR, '..', 'resolve.mjs');
 
-// The public CI job `lanes-and-trust-suites` runs this suite with
-// plain `node --test`, no bun on PATH. The CLI tests below spawn bun directly
-// (or, for the resolve.mjs test, transitively via runBankStatus), so on a
-// bun-less box they'd either ENOENT or fall through to resolve.mjs's own
-// unmeasurable-fallback branch and fail their assertions. Probe once and skip
-// just those tests, named, so pure-function tests above keep running.
 const BUN_SKIP = (() => {
   try {
     execFileSync('bun', ['--version'], { stdio: 'ignore' });
@@ -38,14 +34,11 @@ function fixtureRegistry(dir) {
   const path = join(dir, 'lanes.json');
   writeFileSync(path, JSON.stringify({ lanes: [
     { id: 'glm', label: 'GLM', class: 'impl', bestFor: 'bulk', effort: 'low', probe: { kind: 'always' }, quota: { bank: 'glm', accessPaths: [{ kind: 'subscription', windows: ['5h'] }], activeAccessPath: 0 } },
-    { id: 'claudex', label: 'claudex', class: 'impl', bestFor: 'implementation', effort: 'high', probe: { kind: 'always' }, quota: { bank: 'codex', accessPaths: [{ kind: 'subscription', windows: ['weekly'] }], activeAccessPath: 0 } },
+    { id: 'codex-t3-design', label: 'codex-t3-design', class: 'impl', bestFor: 'implementation', effort: 'high', probe: { kind: 'always' }, quota: { bank: 'codex', accessPaths: [{ kind: 'subscription', windows: ['weekly'] }], activeAccessPath: 0 } },
   ] }));
   return path;
 }
 
-// A codex-bank cache fixture as the probe would write it. The
-// resetsAt is FIXED (2100-01-01T00:00:00Z) so expected detail strings are
-// deterministic; it stays in the future for ~74 years.
 const CODEX_RESETS_AT_SEC = 4102444800;
 const CODEX_RESETS_ISO = new Date(CODEX_RESETS_AT_SEC * 1000).toISOString();
 function codexCacheFile(dir, usedPct = 14) {
@@ -62,28 +55,22 @@ test('bank detail formatting makes measured and unmeasurable states explicit', (
   assert.equal(formatMeasured([{ window: 'weekly', usedPct: 14 }]), 'measured weekly used=14% free=86%');
   assert.equal(formatUnmeasurable('file missing'), 'unmeasurable reason="file missing"');
   const statuses = parseBankStatusOutput([
-    'claudex funded measured weekly used=14% free=86%',
+    'codex-t3-design funded measured weekly used=14% free=86%',
     'sonnet unknown unmeasurable reason="missing weekly window"',
     'codex-exec unknown unmeasurable reason="I/O timeout"',
   ].join('\n'));
-  assert.equal(formatBankAnnotation(statuses.get('claudex')), '[bank: weekly 14% used / 86% free]');
+  assert.equal(formatBankAnnotation(statuses.get('codex-t3-design')), '[bank: weekly 14% used / 86% free]');
   assert.equal(formatBankAnnotation(statuses.get('sonnet')), '[bank: unmeasurable — missing weekly window]');
   assert.equal(formatBankAnnotation(statuses.get('codex-exec')), '[bank: unmeasurable — I/O timeout]');
 });
 
 test('bank annotation keeps "free" attached to its window across MULTI-reading details', () => {
-  // The free= capture was once a bare (\S+), which
-  // swallowed the ';' separator and orphaned the word "free" past the comma:
-  //   "weekly 14% used / 86%, free daily 5% used / 95% free"
-  // Only multi-reading details expose it (a single reading has nothing after
-  // the last free=), which is why the single-reading case above stayed green.
   const detail = 'measured weekly used=14% free=86%; daily used=5% free=95%';
   const statuses = parseBankStatusOutput(`claude funded ${detail}`);
   assert.equal(
     formatBankAnnotation(statuses.get('claude')),
     '[bank: weekly 14% used / 86% free, daily 5% used / 95% free]',
   );
-  // The formatter's own multi-reading output must round-trip through it.
   const measured = formatMeasured([
     { window: 'weekly', usedPct: 14 },
     { window: 'daily', usedPct: 5 },
@@ -101,7 +88,7 @@ test('bank-status CLI ignores retired GLM bank and reports Codex weekly headroom
   const cache = codexCacheFile(dir, 14);
   const ledger = join(dir, 'quota-gauge.jsonl');
   writeFileSync(ledger, glmLedgerLine({ usedPct: 2, resetAt: new Date(Date.now() + 3600_000).toISOString() }) + '\n');
-  const out = execFileSync('bun', [BANK_STATUS], {
+  const out = execFileSync('bun', [USAGE_STATUS], {
     encoding: 'utf8',
     env: {
       ...process.env,
@@ -111,20 +98,19 @@ test('bank-status CLI ignores retired GLM bank and reports Codex weekly headroom
     },
   });
   assert.doesNotMatch(out, /^glm /m);
-  assert.match(out, new RegExp(`^claudex funded measured weekly used=14% free=86% resets=${CODEX_RESETS_ISO}$`, 'm'));
+  assert.match(out, new RegExp(`^codex-t3-design funded measured weekly used=14% free=86% resets=${CODEX_RESETS_ISO}$`, 'm'));
 });
 
 test('bank-status CLI names an unreadable Codex bank instead of silently reporting unknown', { skip: BUN_SKIP }, () => {
   const dir = makeTmpDir('lane-bank-missing-');
   const registry = fixtureRegistry(dir);
-  const out = execFileSync('bun', [BANK_STATUS], {
+  const out = execFileSync('bun', [USAGE_STATUS], {
     encoding: 'utf8',
     env: { ...process.env, LANES_REGISTRY: registry, CODEX_USAGE_CACHE: join(dir, 'missing.json') },
   });
-  assert.match(out, /^claudex unknown unmeasurable reason="codex bank cache missing — run: bun scripts\/lanes\/codex-usage-probe\.ts"$/m);
+  assert.match(out, /^codex-t3-design unknown unmeasurable reason="codex bank cache missing — run: bun scripts\/lanes\/codex-usage-probe\.ts"$/m);
 });
 
-// A historical GLM ledger row must not revive the retired routing bank.
 function glmLedgerLine({ usedPct, resetAt }) {
   return JSON.stringify({
     v: 1,
@@ -153,20 +139,16 @@ test('/lanes output surfaces limit structure, binding windows, and measured bank
       LANES_REGISTRY: registry,
       HIMMEL_QUOTA_GAUGE_LEDGER: ledger,
       CODEX_USAGE_CACHE: cache,
+      HOME: dir,
+      HIMMEL_POLICY_FOLLOWS_HOME: '1',
+      HIMMEL_LANE_POLICY_PATH: join(dir, 'lane-policy.json'),
     },
   });
   assert.doesNotMatch(out, /GLM .*\[bank: 5h 2% used/);
-  assert.match(out, new RegExp(`claudex .*\\[access: subscription; windows: weekly; binds: weekly\\].*\\[bank: weekly 14% used / 86% free resets=${CODEX_RESETS_ISO}\\]`));
+  assert.match(out, new RegExp(`codex-t3-design .*\\[access: subscription; windows: weekly; binds: weekly\\].*\\[bank: weekly 14% used / 86% free resets=${CODEX_RESETS_ISO}\\]`));
 });
 
 test('bank probe surfaces an overlay-only quota bank instead of "no status returned"', () => {
-  // usage-status.ts emits one status line per lane in withBank. A lane ABSENT
-  // from withBank is exactly what renders as "[bank: unmeasurable — no status
-  // returned]" in /lanes (formatBankAnnotation(undefined) in
-  // bank-status-core.mjs), so "real status" vs "no status returned" reduces to
-  // withBank membership. withBank is built by resolveBankTargets, which must
-  // layer the lanes.local.json overlay so an overlay-only quota bank reaches
-  // the probe instead of being silently dropped.
   const base = { lanes: [
     { id: 'sonnet', quota: { bank: 'claude' } },
     { id: 'plain', quota: {} },
@@ -176,7 +158,6 @@ test('bank probe surfaces an overlay-only quota bank instead of "no status retur
   ] };
   const bankIds = ['claude', 'codex'];
 
-  // WITH the overlay: the overlay-only quota bank reaches the probe.
   const merged = resolveBankTargets(base, local, bankIds);
   assert.ok(
     merged.withBank.some((t) => t.lane === 'himmel1690-overlay-only' && t.bank === 'codex'),
@@ -185,9 +166,6 @@ test('bank probe surfaces an overlay-only quota bank instead of "no status retur
   assert.ok(merged.withBank.some((t) => t.lane === 'sonnet'), 'base bank lane retained');
   assert.ok(merged.without.includes('plain'), 'non-bank lane listed in without');
 
-  // WITHOUT the overlay (the latent default on a box that has no
-  // lanes.local.json): the overlay-only lane never reaches the probe — the
-  // defect, latent there only because no overlay is present.
   const noOverlay = resolveBankTargets(base, null, bankIds);
   assert.ok(
     !noOverlay.withBank.some((t) => t.lane === 'himmel1690-overlay-only'),
@@ -195,27 +173,18 @@ test('bank probe surfaces an overlay-only quota bank instead of "no status retur
   );
 });
 
-// ─── Evidence-derived guard verdicts ────────────────────
-// The verdict must come from per-window EVIDENCE about the RESOLVED active
-// access path — never from list lengths, array counts, or positional index
-// assumptions. These tests cover every numbered failure class below
-// plus both sides of the empty-window distinction.
-
 test('resolveActiveAccessPath: an explicit bad index is a registry error, never a paths[0] fallback', () => {
   const two = { accessPaths: [{ kind: 'subscription', windows: ['weekly'] }, { kind: 'metered-api-key', windows: [] }] };
   assert.deepEqual(
     resolveActiveAccessPath({ ...two, activeAccessPath: 1 }),
     { ok: true, index: 1, path: two.accessPaths[1] },
   );
-  // An ABSENT field selects the first path — the documented default shape,
-  // not an error fallback.
   assert.deepEqual(resolveActiveAccessPath(two), { ok: true, index: 0, path: two.accessPaths[0] });
   for (const bad of [2, -1, 1.5, '1']) {
     const r = resolveActiveAccessPath({ ...two, activeAccessPath: bad });
     assert.equal(r.ok, false, `activeAccessPath ${JSON.stringify(bad)} must not resolve`);
     assert.match(r.reason, /does not select one of 2 declared access path/);
   }
-  // Missing or empty accessPaths leave nothing to resolve.
   assert.equal(resolveActiveAccessPath(undefined).ok, false);
   assert.equal(resolveActiveAccessPath({}).ok, false);
   assert.equal(resolveActiveAccessPath({ accessPaths: [] }).ok, false);
@@ -225,18 +194,13 @@ test('guardState: funded/spent derive from per-window evidence — every declare
   const sub = resolveActiveAccessPath({ accessPaths: [{ kind: 'subscription', windows: ['5h', 'weekly'] }], activeAccessPath: 0 });
   const both = { kind: 'measured', readings: [{ window: '5h', usedPct: 12 }, { window: 'weekly', usedPct: 34 }] };
   assert.equal(guardState(both, sub, 99), 'funded');
-  assert.equal(guardState(both, sub, 30), 'spent'); // weekly 34 >= 30
+  assert.equal(guardState(both, sub, 30), 'spent');
 
-  // An unmeasurable bank with declared windows is unknown.
   assert.equal(guardState({ kind: 'unmeasurable', reason: 'x' }, sub, 99), 'unknown');
 
-  // Failure 3: duplicate same-window readings once satisfied the old count
-  // equality while 'weekly' went genuinely unmeasured.
   const dup = { kind: 'measured', readings: [{ window: '5h', usedPct: 10 }, { window: '5h', usedPct: 10 }] };
   assert.equal(guardState(dup, sub, 99), 'unknown');
 
-  // Failure 4: a reader/registry window-label mismatch leaves a
-  // declared window unmeasured — unknown, never a permissive default.
   const one = { kind: 'measured', readings: [{ window: '5h', usedPct: 10 }] };
   assert.equal(guardState(one, sub, 99), 'unknown');
   const fiveOnly = resolveActiveAccessPath({ accessPaths: [{ kind: 'subscription', windows: ['5h'] }], activeAccessPath: 0 });
@@ -244,8 +208,6 @@ test('guardState: funded/spent derive from per-window evidence — every declare
     guardState({ kind: 'measured', readings: [{ window: '5hour', usedPct: 10 }] }, fiveOnly, 99),
     'unknown',
   );
-  // Corollary: an UNDECLARED reading never governs — only the active path's
-  // declared windows gate (the 99% weekly reading below is not declared).
   assert.equal(
     guardState({ kind: 'measured', readings: [{ window: '5h', usedPct: 10 }, { window: 'weekly', usedPct: 99 }] }, fiveOnly, 99),
     'funded',
@@ -253,9 +215,6 @@ test('guardState: funded/spent derive from per-window evidence — every declare
 });
 
 test('guardState: empty window lists split by path kind — metered funded, everything else unknown', () => {
-  // Side A (do NOT collapse away): a RESOLVED metered-api-key path declares
-  // no subscription windows to exhaust — funded by construction, even when
-  // the now-irrelevant subscription bank read is missing or exhausted.
   const metered = resolveActiveAccessPath({
     accessPaths: [{ kind: 'subscription', windows: ['5h'] }, { kind: 'metered-api-key', provider: 'z.ai', windows: [] }],
     activeAccessPath: 1,
@@ -264,17 +223,10 @@ test('guardState: empty window lists split by path kind — metered funded, ever
   assert.equal(guardState({ kind: 'unmeasurable', reason: 'no live usage window' }, metered, 99), 'funded');
   assert.equal(guardState({ kind: 'measured', readings: [{ window: '5h', usedPct: 100 }] }, metered, 99), 'funded');
 
-  // Side B: a SUBSCRIPTION path declaring no windows is a registry defect —
-  // the governing limits cannot be established. The round-2 fail-open (a
-  // measured, exhausted bank reported funded because [].some() is false)
-  // must not come back.
   const emptySub = resolveActiveAccessPath({ accessPaths: [{ kind: 'subscription', windows: [] }], activeAccessPath: 0 });
   assert.equal(guardState({ kind: 'measured', readings: [{ window: '5h', usedPct: 80 }] }, emptySub, 50), 'unknown');
   assert.equal(guardState({ kind: 'unmeasurable', reason: 'x' }, emptySub, 50), 'unknown');
 
-  // Failure 5: a failed selection never falls through to paths[0] — the
-  // perfectly healthy 5h reading below belongs to a path the registry did
-  // not select.
   const broken = resolveActiveAccessPath({
     accessPaths: [{ kind: 'subscription', windows: ['5h'] }, { kind: 'metered-api-key', windows: [] }],
     activeAccessPath: 7,
@@ -288,12 +240,10 @@ test('formatQuotaAnnotation lists every path except the ACTIVE one, not paths.sl
     formatQuotaAnnotation({ ...quota, activeAccessPath: 1 }),
     '[access: metered API key (z.ai); windows: none; binds: metered spend; alternative: subscription 5h]',
   );
-  // Default (index 0) rendering is unchanged.
   assert.equal(
     formatQuotaAnnotation({ ...quota, activeAccessPath: 0 }),
     '[access: subscription; windows: 5h; binds: unknown; alternative: metered API key (z.ai)]',
   );
-  // An unresolvable selection renders a diagnostic, not paths[0]'s windows.
   assert.equal(
     formatQuotaAnnotation({ ...quota, activeAccessPath: 5 }),
     '[access: unresolved — activeAccessPath 5 does not select one of 2 declared access path(s)]',
@@ -311,7 +261,7 @@ test('bank-status CLI: a subscription path declaring no windows is unknown, not 
   const registry = writeRegistry(dir, [
     { id: 'nosub', quota: { bank: 'codex', accessPaths: [{ kind: 'subscription', windows: [] }], activeAccessPath: 0 } },
   ]);
-  const out = execFileSync('bun', [BANK_STATUS], {
+  const out = execFileSync('bun', [USAGE_STATUS], {
     encoding: 'utf8',
     env: {
       ...process.env,
@@ -329,7 +279,7 @@ test('bank-status CLI: an active metered-api-key path stays funded even when the
   const registry = writeRegistry(dir, [
     { id: 'payg', quota: { bank: 'codex', accessPaths: [{ kind: 'subscription', windows: ['weekly'] }, { kind: 'metered-api-key', provider: 'openai', windows: [] }], activeAccessPath: 1 } },
   ]);
-  const out = execFileSync('bun', [BANK_STATUS], {
+  const out = execFileSync('bun', [USAGE_STATUS], {
     encoding: 'utf8',
     env: {
       ...process.env,
@@ -345,7 +295,7 @@ test('bank-status CLI: out-of-range activeAccessPath reports unknown with a stde
   const registry = writeRegistry(dir, [
     { id: 'oor', quota: { bank: 'codex', accessPaths: [{ kind: 'subscription', windows: ['weekly'] }, { kind: 'metered-api-key', windows: [] }], activeAccessPath: 3 } },
   ]);
-  const run = spawnSync('bun', [BANK_STATUS], {
+  const run = spawnSync('bun', [USAGE_STATUS], {
     encoding: 'utf8',
     env: { ...process.env, LANES_REGISTRY: registry, CODEX_USAGE_CACHE: codexCacheFile(dir, 14) },
   });
@@ -357,7 +307,7 @@ test('bank-status CLI: out-of-range activeAccessPath reports unknown with a stde
 test('bank-status CLI: a lane with no accessPaths at all is unknown, whatever the bank read', { skip: BUN_SKIP }, () => {
   const dir = makeTmpDir('lane-bank-nopath-');
   const registry = writeRegistry(dir, [{ id: 'nopath', quota: { bank: 'codex' } }]);
-  const run = spawnSync('bun', [BANK_STATUS], {
+  const run = spawnSync('bun', [USAGE_STATUS], {
     encoding: 'utf8',
     env: {
       ...process.env,
@@ -371,8 +321,6 @@ test('bank-status CLI: a lane with no accessPaths at all is unknown, whatever th
 });
 
 test('the SHIPPED lanes.json stays guardable end-to-end against the reader contract (round-1 lesson)', { skip: BUN_SKIP }, () => {
-  // Read the shipped registry, not a fixture that could repeat a window-label
-  // mismatch. Every declared window needs evidence from its actual reader.
   const dir = makeTmpDir('lane-bank-shipped-');
   const ledger = join(dir, 'quota-gauge.jsonl');
   const cache = join(dir, 'statusline-cache.json');
@@ -382,7 +330,7 @@ test('the SHIPPED lanes.json stays guardable end-to-end against the reader contr
     five_hour: { utilization: 12, resets_at: Math.floor((Date.now() + 3600_000) / 1000) },
     seven_day: { utilization: 34, resets_at: Math.floor((Date.now() + 7 * 86400_000) / 1000) },
   }));
-  const out = execFileSync('bun', [BANK_STATUS], {
+  const out = execFileSync('bun', [USAGE_STATUS], {
     encoding: 'utf8',
     env: {
       ...process.env,
@@ -392,26 +340,16 @@ test('the SHIPPED lanes.json stays guardable end-to-end against the reader contr
       CLAUDE_USAGE_CACHE: cache,
     },
   });
-  // claude tiers declare 5h+weekly and the cache reader emits exactly both.
   for (const lane of ['haiku', 'sonnet', 'opus', 'fable']) {
     assert.match(out, new RegExp(`^${lane} funded measured 5h used=12% free=88%; weekly used=34% free=66%$`, 'm'));
   }
-  // glm is dropped: the shipped registry carries no glm row to report.
   assert.doesNotMatch(out, /^glm /m);
-  // codex-bank lanes declare weekly and the probe-cache reader emits exactly that.
-  for (const lane of ['claudex', 'codex-exec']) {
+  for (const lane of ['codex-exec']) {
     assert.match(out, new RegExp(`^${lane} funded measured weekly used=14% free=86% resets=${CODEX_RESETS_ISO}$`, 'm'));
   }
-  // No quota lane in the shipped registry may be left ungoverned or spent by
-  // these healthy fixtures.
-  assert.doesNotMatch(out, /^(haiku|sonnet|opus|fable|glm|claudex|codex-exec) (unknown|spent) /m);
+  assert.doesNotMatch(out, /^(haiku|sonnet|opus|fable|glm|codex-t3-design|codex-exec) (unknown|spent) /m);
 });
 
-// A cache the producer stamped with account/derived_at/
-// produced_by surfaces that provenance on
-// the claude bank's line — a legacy cache with none of those fields (every
-// fixture above) must stay silent, which is why those exact-match assertions
-// don't need updating.
 test('bank-status CLI: a stamped claude cache surfaces account/age/producer provenance', { skip: BUN_SKIP }, () => {
   const dir = makeTmpDir('lane-bank-provenance-');
   const registry = writeRegistry(dir, [
@@ -428,7 +366,7 @@ test('bank-status CLI: a stamped claude cache surfaces account/age/producer prov
     derived_at: derivedAt,
     produced_by: 4242,
   }));
-  const out = execFileSync('bun', [BANK_STATUS], {
+  const out = execFileSync('bun', [USAGE_STATUS], {
     encoding: 'utf8',
     env: { ...process.env, LANES_REGISTRY: registry, CLAUDE_USAGE_CACHE: cache, CLAUDE_ACCOUNT_CONFIG: acctConfig },
   });
@@ -449,16 +387,13 @@ test('bank-status CLI: a claude cache stamped by a DIFFERENT account surfaces MI
     derived_at: Math.floor(Date.now() / 1000),
     produced_by: 9999,
   }));
-  const out = execFileSync('bun', [BANK_STATUS], {
+  const out = execFileSync('bun', [USAGE_STATUS], {
     encoding: 'utf8',
     env: { ...process.env, LANES_REGISTRY: registry, CLAUDE_USAGE_CACHE: cache, CLAUDE_ACCOUNT_CONFIG: acctConfig },
   });
   assert.match(out, /^sonnet funded measured 5h used=12% free=88% provenance=account=MISMATCH age=\d+s producer=9999$/m);
 });
 
-// A stale or missing codex cache triggers ONE bounded probe
-// refresh instead of reporting codex=? for days. The probe is always the stub
-// (CODEX_USAGE_PROBE_CMD) — a test never spawns the real codex.
 const APPSERVER_STUB = join(TEST_DIR, 'fixtures', 'codex-appserver-stub.mjs');
 function staleCodexCache(dir) {
   const path = join(dir, 'codex-bank.json');
@@ -471,7 +406,7 @@ function staleCodexCache(dir) {
 }
 function runBankStatus(dir, extraEnv, timeout) {
   const started = Date.now();
-  const out = execFileSync('bun', [BANK_STATUS], {
+  const out = execFileSync('bun', [USAGE_STATUS], {
     encoding: 'utf8',
     timeout,
     env: { ...process.env, LANES_REGISTRY: fixtureRegistry(dir), HIMMEL_QUOTA_GAUGE_LEDGER: join(dir, 'none.jsonl'), ...extraEnv },
@@ -483,23 +418,23 @@ test('bank-status refreshes a STALE codex cache through the probe, once, and rep
   const dir = makeTmpDir('lane-bank-refresh-stale-');
   const cache = staleCodexCache(dir);
   const { out } = runBankStatus(dir, { CODEX_USAGE_CACHE: cache, CODEX_USAGE_PROBE_CMD: `node ${APPSERVER_STUB}` });
-  assert.match(out, /^claudex funded measured weekly used=20% free=80% resets=/m);
+  assert.match(out, /^codex-t3-design funded measured weekly used=20% free=80% resets=/m);
   assert.ok(Date.parse(JSON.parse(readFileSync(cache, 'utf8')).capturedAt) > Date.now() - 60_000, 'cache was rewritten fresh');
 });
 
-test('bank-status reads the CODEX_USAGE_* names and ignores the retired CODEX_BANK_* ones', { skip: BUN_SKIP }, () => { // old-term-ok
+test('bank-status reads the CODEX_USAGE_* names and ignores the retired CODEX_BANK_* ones', { skip: BUN_SKIP }, () => {
   const dir = makeTmpDir('lane-bank-refresh-usage-');
   const cache = staleCodexCache(dir);
   const { out } = runBankStatus(dir, {
     CODEX_USAGE_CACHE: cache, CODEX_USAGE_PROBE_CMD: `node ${APPSERVER_STUB}`,
-    CODEX_BANK_CACHE: join(dir, 'absent.json'), CODEX_BANK_PROBE_CMD: join(dir, 'no-such-codex'), // old-term-ok
+    CODEX_BANK_CACHE: join(dir, 'absent.json'), CODEX_BANK_PROBE_CMD: join(dir, 'no-such-codex'),
   });
-  assert.match(out, /^claudex funded measured weekly used=20% free=80% resets=/m);
+  assert.match(out, /^codex-t3-design funded measured weekly used=20% free=80% resets=/m);
   assert.ok(Date.parse(JSON.parse(readFileSync(cache, 'utf8')).capturedAt) > Date.now() - 60_000, 'CODEX_USAGE_CACHE was rewritten fresh');
   const boxDir = makeTmpDir('lane-bank-refresh-usage-box-');
   const hang = runBankStatus(boxDir, {
     CODEX_USAGE_CACHE: staleCodexCache(boxDir), CODEX_USAGE_PROBE_CMD: `node ${APPSERVER_STUB}`, STUB_SILENT: '1',
-    STUB_PID_FILE: join(boxDir, 'stub.pid'), CODEX_USAGE_REFRESH_BOX_MS: '1500', CODEX_BANK_REFRESH_BOX_MS: '60000', // old-term-ok
+    STUB_PID_FILE: join(boxDir, 'stub.pid'), CODEX_USAGE_REFRESH_BOX_MS: '1500', CODEX_BANK_REFRESH_BOX_MS: '60000',
   });
   assert.ok(existsSync(join(boxDir, 'stub.pid')), 'the hanging probe never started');
   assert.ok(hang.ms < 10_000, `CODEX_USAGE_REFRESH_BOX_MS ignored: ${hang.ms}ms`);
@@ -508,7 +443,7 @@ test('bank-status reads the CODEX_USAGE_* names and ignores the retired CODEX_BA
 test('bank-status refreshes a MISSING codex cache through the probe', { skip: BUN_SKIP }, () => {
   const dir = makeTmpDir('lane-bank-refresh-missing-');
   const { out } = runBankStatus(dir, { CODEX_USAGE_CACHE: join(dir, 'codex-bank.json'), CODEX_USAGE_PROBE_CMD: `node ${APPSERVER_STUB}` });
-  assert.match(out, /^claudex funded measured weekly used=20% free=80%/m);
+  assert.match(out, /^codex-t3-design funded measured weekly used=20% free=80%/m);
 });
 
 test('bank-status stays unmeasurable within the time box when the probe HANGS', { skip: BUN_SKIP }, () => {
@@ -520,7 +455,7 @@ test('bank-status stays unmeasurable within the time box when the probe HANGS', 
     STUB_SILENT: '1',
     CODEX_USAGE_REFRESH_BOX_MS: '1500',
   });
-  assert.match(out, /^claudex unknown unmeasurable reason="codex bank cache stale/m);
+  assert.match(out, /^codex-t3-design unknown unmeasurable reason="codex bank cache stale/m);
   assert.ok(ms < 10_000, `bank-status took ${ms}ms with a 1500ms box`);
 });
 
@@ -530,11 +465,9 @@ test('bank-status stays unmeasurable when the probe FAILS, and does not re-probe
   const pidFile = join(dir, 'stub.pid');
   const env = { CODEX_USAGE_CACHE: cache, CODEX_USAGE_PROBE_CMD: join(dir, 'no-such-codex'), STUB_PID_FILE: pidFile };
   const first = runBankStatus(dir, env).out;
-  assert.match(first, /^claudex unknown unmeasurable reason="codex bank cache stale/m);
-  // A working stub now exists, but the failed attempt is inside the backoff:
-  // the second call must not run it (its pid file stays absent).
+  assert.match(first, /^codex-t3-design unknown unmeasurable reason="codex bank cache stale/m);
   const second = runBankStatus(dir, { ...env, CODEX_USAGE_PROBE_CMD: `node ${APPSERVER_STUB}` }).out;
-  assert.match(second, /^claudex unknown unmeasurable reason="codex bank cache stale/m);
+  assert.match(second, /^codex-t3-design unknown unmeasurable reason="codex bank cache stale/m);
   assert.equal(existsSync(pidFile), false, 'probe was not re-run inside the backoff');
 });
 
@@ -548,11 +481,11 @@ test('bank-status: a concurrent caller waits for the active refresh instead of r
     ...process.env, LANES_REGISTRY: fixtureRegistry(dir), HIMMEL_QUOTA_GAUGE_LEDGER: join(dir, 'none.jsonl'),
     CODEX_USAGE_CACHE: cache, CODEX_USAGE_PROBE_CMD: slow,
   };
-  const first = new Promise((resolve) => execFile('bun', [BANK_STATUS], { encoding: 'utf8', env, timeout: 60_000 }, (_e, out) => resolve(out)));
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 800); // let the first caller take the lock and stamp
-  const second = execFileSync('bun', [BANK_STATUS], { encoding: 'utf8', env, timeout: 60_000 });
-  assert.match(second, /^claudex funded measured weekly used=20% free=80%/m);
-  assert.match(await first, /^claudex funded measured weekly used=20% free=80%/m);
+  const first = new Promise((resolve) => execFile('bun', [USAGE_STATUS], { encoding: 'utf8', env, timeout: 60_000 }, (_e, out) => resolve(out)));
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 800);
+  const second = execFileSync('bun', [USAGE_STATUS], { encoding: 'utf8', env, timeout: 60_000 });
+  assert.match(second, /^codex-t3-design funded measured weekly used=20% free=80%/m);
+  assert.match(await first, /^codex-t3-design funded measured weekly used=20% free=80%/m);
 });
 
 test('bank-status stays unmeasurable, without spinning, when the cache directory is unwritable', { skip: BUN_SKIP || process.getuid?.() === 0 }, () => {
@@ -566,7 +499,7 @@ test('bank-status stays unmeasurable, without spinning, when the cache directory
       CODEX_USAGE_PROBE_CMD: `node ${APPSERVER_STUB}`,
       CODEX_USAGE_REFRESH_BOX_MS: '20000',
     }, 15_000);
-    assert.match(out, /^claudex unknown unmeasurable reason="codex bank cache missing/m);
+    assert.match(out, /^codex-t3-design unknown unmeasurable reason="codex bank cache missing/m);
     assert.ok(ms < 10_000, `bank-status took ${ms}ms against an unwritable cache dir`);
   } finally {
     chmodSync(roDir, 0o755);
@@ -576,5 +509,35 @@ test('bank-status stays unmeasurable, without spinning, when the cache directory
 test('bank-status does not refresh when CODEX_USAGE_CACHE is overridden without a probe command', { skip: BUN_SKIP }, () => {
   const dir = makeTmpDir('lane-bank-refresh-seam-');
   const { out } = runBankStatus(dir, { CODEX_USAGE_CACHE: join(dir, 'missing.json') });
-  assert.match(out, /^claudex unknown unmeasurable reason="codex bank cache missing — run: bun scripts\/lanes\/codex-usage-probe\.ts"$/m);
+  assert.match(out, /^codex-t3-design unknown unmeasurable reason="codex bank cache missing — run: bun scripts\/lanes\/codex-usage-probe\.ts"$/m);
+});
+
+test('an idle 5h window reads as 0% only beside a live weekly window in a fresh, account-matched cache', () => {
+  const dir = makeTmpDir('bank-status-idle-');
+  const config = join(dir, 'account.json');
+  writeFileSync(config, JSON.stringify({ oauthAccount: { accountUuid: 'uuid-idle' } }));
+  const env = { CLAUDE_ACCOUNT_CONFIG: config };
+  const account = createHash('sha256').update('uuid-idle').digest('hex').slice(0, 16);
+  const nowMs = Date.now();
+  const nowSec = Math.floor(nowMs / 1000);
+  const state = (over) => {
+    const cache = { five_hour: {}, seven_day: { utilization: 0, resets_at: nowSec + 3600 }, primaries_refreshed_at: nowSec, account, ...over };
+    const active = { ok: true, path: { kind: 'subscription', windows: ['5h', 'weekly'] } };
+    return guardState({ kind: 'measured', readings: claudeCacheReadings(cache, nowMs, env).readings }, active, 90);
+  };
+  assert.equal(state({}), 'funded');
+  assert.equal(state({ seven_day: { utilization: 95, resets_at: nowSec + 3600 } }), 'spent');
+  for (const over of [
+    { seven_day: undefined },
+    { seven_day: {} },
+    { seven_day: { utilization: 0, resets_at: nowSec - 1 } },
+    { seven_day: { utilization: 'x', resets_at: nowSec + 3600 } },
+    { five_hour: undefined },
+    { five_hour: { error: 'x' } },
+    { five_hour: { utilization: 12, resets_at: nowSec - 1 } },
+    { primaries_refreshed_at: undefined },
+    { primaries_refreshed_at: nowSec - 3600 },
+    { account: 'deadbeefdeadbeef' },
+    { account: null },
+  ]) assert.equal(state(over), 'unknown', JSON.stringify(over));
 });

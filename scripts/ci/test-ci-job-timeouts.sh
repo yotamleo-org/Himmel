@@ -18,7 +18,6 @@ fails=0
 ok()  { echo "ok - $1"; }
 bad() { echo "FAIL - $1" >&2; fails=$((fails + 1)); }
 
-# One "<job> <yes|no>" line per job.
 report="$(awk '
   function flush() { if (job != "") print job, (has ? "yes" : "no") }
   /^jobs:/ { in_jobs = 1; next }

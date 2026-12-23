@@ -38,7 +38,6 @@ const idsOf = (file) => {
   if (!idCache.has(file)) {
     const ids = new Set();
     const html = withoutInert(fs.readFileSync(file, 'utf8'));
-    // an id names any element; the legacy name names only an anchor
     for (const re of [new RegExp(`\\sid${attrValue}`, 'gi'), new RegExp(`<a\\s(?:[^>]*?\\s)?name${attrValue}`, 'gi')]) {
       for (const m of html.matchAll(re)) ids.add(unescapeHtml(m[1] ?? m[2] ?? m[3]));
     }

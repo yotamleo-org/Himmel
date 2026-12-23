@@ -1,0 +1,125 @@
+'use strict';
+
+const { spawnSync } = require('node:child_process');
+const fs = require('node:fs');
+const path = require('node:path');
+const { inClaudeSession } = require('./helpers');
+
+const MARKERS = ['CLAUDECODE', 'CLAUDE_CODE_*', 'HIMMEL_CONSOLE_LEG', 'HIMMEL_RELEASE_MANAGER',
+  'HIMMEL_BRIDGE_SESSION', 'CODEX_THREAD_ID', 'CODEX_SANDBOX*', 'ANTIGRAVITY_AGENT', 'AGY_*', 'HERMES_*'];
+const HARNESS_NAMES = ['claude', 'codex', 'agy', 'antigravity', 'gemini', 'hermes', 't3code'];
+const NODE_CLIS = [['@anthropic-ai/claude-code/cli', 'claude'], ['@openai/codex', 'codex']];
+const MAX_HOPS = 64;
+const tree = path.resolve(__dirname, '../../..');
+
+function markerReasons(env) {
+  const claude = (key) => key === 'CLAUDECODE' || key.startsWith('CLAUDE_CODE_');
+  const other = (key) => MARKERS.some((m) => (m.endsWith('*') ? key.startsWith(m.slice(0, -1)) : key === m));
+  return Object.keys(env)
+    .filter((key) => (claude(key) ? inClaudeSession({ [key]: env[key] }) : other(key) && env[key]))
+    .map((key) => `env marker ${key}`);
+}
+
+function harnessName({ comm, argv, exe }) {
+  for (const candidate of [comm, argv[0]]) {
+    const base = path.basename(candidate || '');
+    if (HARNESS_NAMES.includes(base)) return base;
+  }
+  if (exe.includes('/claude/versions/')) return 'claude';
+  if (path.basename(argv[0] || '') !== 'node') return null;
+  const hit = NODE_CLIS.find(([needle]) => argv.slice(1).some((arg) => arg.includes(needle)));
+  return hit ? hit[1] : null;
+}
+
+function parentOf(statFile) {
+  const stat = fs.readFileSync(statFile, 'utf8');
+  const fields = stat.slice(stat.lastIndexOf(')') + 1).trim().split(/\s+/);
+  if (!/^\d+$/.test(fields[1] || '')) throw new Error(`no ppid in ${statFile}`);
+  return Number(fields[1]);
+}
+
+function optional(read) {
+  try { return read(); } catch { return ''; }
+}
+
+function procfsProcess(root, pid) {
+  const dir = path.join(root, String(pid));
+  return {
+    ppid: parentOf(path.join(dir, 'stat')),
+    comm: optional(() => fs.readFileSync(path.join(dir, 'comm'), 'utf8').replace(/\n$/, '')),
+    argv: optional(() => fs.readFileSync(path.join(dir, 'cmdline'), 'utf8')).split('\0').filter(Boolean),
+    exe: optional(() => fs.readlinkSync(path.join(dir, 'exe'))),
+  };
+}
+
+function psProcess(psCmd, pid) {
+  const r = spawnSync(psCmd, ['-o', 'ppid=,command=', '-p', String(pid)], { encoding: 'utf8', timeout: 10000 });
+  const match = r.status === 0 && /^\s*(\d+)\s+(.*)/.exec(r.stdout);
+  if (!match) throw new Error(`${psCmd} failed for pid ${pid}`);
+  const argv = match[2].trim().split(/\s+/);
+  return { ppid: Number(match[1]), comm: argv[0], argv, exe: '' };
+}
+
+function ancestorReasons(start, lookup) {
+  const reasons = [];
+  try {
+    let pid = start();
+    for (let hops = 0; ; hops += 1) {
+      if (pid < 1) throw new Error('the chain ends before pid 1');
+      if (hops >= MAX_HOPS) throw new Error(`more than ${MAX_HOPS} hops`);
+      const proc = lookup(pid);
+      const name = harnessName(proc);
+      if (name) reasons.push(`harness ancestor pid ${pid} (${name})`);
+      if (pid === 1) break;
+      if (proc.ppid === 0) {
+        const first = lookup(1);
+        const { comm, argv, exe } = first;
+        if (!comm && !argv.length && !exe) throw new Error('cannot identify pid 1');
+        const init = harnessName(first);
+        if (init) reasons.push(`harness ancestor pid 1 (${init})`);
+        break;
+      }
+      pid = proc.ppid;
+    }
+  } catch (error) {
+    reasons.push(`cannot walk the process ancestry: ${error.message}`);
+  }
+  return reasons;
+}
+
+function liveReasons({ env, procRoot = '/proc', platform = process.platform, psCmd = 'ps' }) {
+  const lookup = platform === 'linux' ? (pid) => procfsProcess(procRoot, pid) : (pid) => psProcess(psCmd, pid);
+  return [...markerReasons(env), ...ancestorReasons(() => process.ppid, lookup)];
+}
+
+function seamReasons(root, options) {
+  const gate = spawnSync(path.join(tree, 'scripts/lib/config-seam-gate.sh'), [], {
+    env: { ...process.env, HIMMELCTL_OPERATOR_PROC: root }, stdio: 'ignore',
+  });
+  if (gate.status !== 0) return ['seam refused: config-seam-gate.sh denied HIMMELCTL_OPERATOR_PROC'];
+  if (!optional(() => fs.statSync(path.join(tree, '.git')).isFile())) {
+    const real = liveReasons({ env: process.env, psCmd: options.psCmd });
+    if (real.length) return [`seam refused: ${real.join('; ')}`];
+  }
+  const environ = path.join(root, 'environ.json');
+  const env = fs.existsSync(environ) ? JSON.parse(fs.readFileSync(environ, 'utf8')) : {};
+  return [...markerReasons(env),
+    ...ancestorReasons(() => parentOf(path.join(root, 'self/stat')), (pid) => procfsProcess(root, pid))];
+}
+
+function check(options = {}) {
+  const reasons = [];
+  try {
+    const env = options.env || process.env;
+    const seam = env.HIMMELCTL_OPERATOR_PROC;
+    reasons.push(...(seam ? seamReasons(seam, options) : liveReasons({ ...options, env })));
+    if (options.requireTty && !(process.stdin.isTTY && process.stdout.isTTY)) {
+      reasons.push('stdin and stdout are not a terminal');
+    }
+  } catch (error) {
+    reasons.push(`operator check failed: ${error.message}`);
+  }
+  return { ok: reasons.length === 0, reasons };
+}
+
+module.exports = { check, MARKERS, HARNESS_NAMES };

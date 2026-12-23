@@ -11,10 +11,6 @@
 # edit of a live settings.json, which is hook-blocked (block-edit-live-settings)
 # precisely because a hand edit drifts from the template silently.
 #
-# This script is the ONLY sanctioned writer for that flip, and it writes solely
-# through `claude plugin enable|disable <spec> --scope user`. It never opens a
-# settings.json.
-#
 # Cadences do NOT use this script: an unattended worker that needs an on-demand
 # plugin force-enables it per run via a settings fragment
 # (scripts/luna/pipeline-cadence.sh) so the machine's own profile
@@ -31,9 +27,9 @@
 #   list              Print both tiers with each plugin's LIVE enabled/disabled
 #                     state, and the `neededBy` line for every on-demand entry.
 #   lean              Disable every on-demand plugin that is currently enabled.
-#   full              Enable every installed on-demand plugin at user scope.
-#   enable  <spec>    Enable one plugin at user scope.
-#   disable <spec>    Disable one plugin at user scope.
+#   full              Enable every installed on-demand plugin.
+#   enable  <spec>    Enable one plugin.
+#   disable <spec>    Disable one plugin.
 #
 # <spec> takes the full `plugin@marketplace` form, or a bare plugin name when
 # that name is unambiguous across the template's two tiers.
@@ -75,11 +71,6 @@ JSON=0
 VERB=""
 SPEC=""
 
-# The harness-operational floor. Disabling any of these breaks the session that
-# is running the command (dispatch, retrieval, handover state), so `disable`
-# refuses them outright rather than leaving the operator to discover it the hard
-# way. Mirrors the `floor` list in scripts/lanes/plugin-profiles.json, which is
-# inviolable for the same reason.
 FLOOR="handover@himmel himmel-ops@himmel qmd@himmel"
 
 usage() { sed -n '2,/^set -e/p' "$0" | sed 's/^# \{0,1\}//' | sed '$d'; }
@@ -116,38 +107,19 @@ command -v claude >/dev/null 2>&1 || { echo "plugin-profile: claude CLI required
 [ -f "$TEMPLATE" ] || { echo "plugin-profile: template missing: $TEMPLATE" >&2; exit 1; }
 jq -e . "$TEMPLATE" >/dev/null 2>&1 || { echo "plugin-profile: template is not valid JSON: $TEMPLATE" >&2; exit 1; }
 
-# ── Tier tables from the template ────────────────────────────────────────────
-# tr -d '\r': jq emits CRLF on Windows; a trailing \r corrupts every later
-# spec comparison (the live-state table below is \r-free).
 ALWAYS_SPECS="$(jq -r '(.enabledPlugins // {}) | to_entries[] | select(.value == true) | .key' "$TEMPLATE" | tr -d '\r')"
 ONDEMAND_SPECS="$(jq -r '(.onDemandPlugins // {}) | keys[]' "$TEMPLATE" | tr -d '\r')"
 
-# ── Live state: <spec>\t<enabled|disabled>, user scope ───────────────────────
-# `claude plugin list` prints one stanza per (spec, scope) pair; we key on the
-# USER scope because that is the only scope this script writes. A spec that is
-# installed at project scope only is reported as "not installed (user)" rather
-# than silently reading as disabled — the two are different states and the
-# recipe to fix them differs.
-#
-# Fail closed: a `plugin list` we could not run has told us NOTHING about the
-# live state, so every read below would be a guess. The pre-flight already
-# proved `claude` is on PATH, so a failure here is a real anomaly.
-#
-# load_live is also the post-write READBACK: apply re-reads the
-# list after a write, so the same fail-closed parse serves both. It returns 1
-# (never exits) so the caller decides — startup exits, apply() reports unverified.
 load_live() {
-  # Preferred: `claude plugin list --json` — typed rows (id, scope, enabled), no
-  # stanza grammar to trip on. A plugin installed in N projects yields N project
-  # rows; only the scope=user rows matter here. A CLI without
-  # --json, or a payload that is not the expected row array, falls through to
-  # the text parser below. A repeated USER row stays contradictory (fail closed).
   LIVE_JSON="$(claude plugin list --json 2>/dev/null | tr -d '\r')" || LIVE_JSON=""
   if [ -n "$LIVE_JSON" ] && printf '%s\n' "$LIVE_JSON" | jq -e 'type == "array" and all(.[]; (.id | type) == "string" and (.scope | type) == "string" and (.enabled | type) == "boolean")' >/dev/null 2>&1; then
-    if ! LIVE="$(printf '%s\n' "$LIVE_JSON" | jq -r '
+    if ! LIVE="$(printf '%s\n' "$LIVE_JSON" | jq -r --arg scope "$TARGET_SCOPE" --arg dir "$PROJECT_DIR" '
         [ .[] | select(.scope == "user") ] as $u
+        | [ .[] | select($scope == "local" and .projectPath == $dir) ] as $p
         | if ($u | map(.id) | unique | length) != ($u | length) then error("duplicate user row")
-          else $u[] | "\(.id)\t\(if .enabled then "enabled" else "disabled" end)" end' | sort -u)"; then
+          else reduce ($u + ($p | map(select(.scope == "project"))) + ($p | map(select(.scope == "local"))))[] as $r
+                 ({}; .[$r.id] = (if $r.enabled then "enabled" else "disabled" end))
+               | to_entries[] | "\(.key)\t\(.value)" end' | sort)"; then
       echo "plugin-profile: 'claude plugin list --json' returned an unrecognized response — cannot read live plugin state" >&2
       return 1
     fi
@@ -158,16 +130,11 @@ load_live() {
     printf '%s\n' "$LIVE_RAW" | sed 's/^/    /' >&2
     return 1
   fi
-  # Validate the observed CLI protocol before trusting an empty parse. Exit 0 with
-  # garbage, a partial stanza, or an unknown status has proved no live state and
-  # must not make lean/full report a false no-op. The supported empty response is
-  # the real CLI's exact sentence; non-empty output is the observed header plus
-  # complete Version/Scope/Status stanzas. tr removes native-Windows CRLF first.
   LIVE_NORMALIZED="$(printf '%s\n' "$LIVE_RAW" | tr -d '\r')"
   EMPTY_LIST_RESPONSE="No plugins installed. Use \`claude plugin install\` to install a plugin."
   if [ "$LIVE_NORMALIZED" = "$EMPTY_LIST_RESPONSE" ]; then
     LIVE=""
-  elif ! LIVE="$(printf '%s\n' "$LIVE_NORMALIZED" | awk '
+  elif ! LIVE="$(printf '%s\n' "$LIVE_NORMALIZED" | awk -v target="$TARGET_SCOPE" '
     function invalid() { bad = 1; exit 1 }
     NR == 1 {
       if ($0 != "Installed plugins:") invalid()
@@ -198,39 +165,66 @@ load_live() {
     }
     /^[[:space:]]*Status:/ {
       if (stage != 3 || $0 !~ /^[[:space:]]*Status:[[:space:]]+[^[:space:]]+[[:space:]]+(enabled|disabled)[[:space:]]*$/) invalid()
-      # One USER stanza per spec: a repeat is contradictory, never a tie-break.
-      # Non-user rows legitimately repeat (one per project) and are
-      # never read, so they are not de-duplicated.
       if (scope == "user") {
         key = spec "\t" scope
         if (key in seen) invalid()
         seen[key] = 1
-        print spec "\t" $3
       }
+      r = scope == "local" ? 3 : scope == "project" ? 2 : 1
+      if ((scope == "user" || target == "local") && r >= rank[spec]) { rank[spec] = r; live[spec] = $3 }
       stage = 0
       next
     }
     { invalid() }
-    END { if (!bad && (stage != 0 || count == 0)) exit 1 }
-  ' | sort -u)"; then
+    END {
+      if (bad || stage != 0 || count == 0) exit 1
+      for (k in live) print k "\t" live[k]
+    }
+  ' | sort)"; then
     echo "plugin-profile: 'claude plugin list' returned an unrecognized response — cannot read live plugin state" >&2
     return 1
   fi
 }
+
+TARGET_SCOPE=user
+PROJECT_DIR="$PWD"
+STATE_JS="$REPO_ROOT/scripts/himmelctl/lib/state.js"
+if [ "$VERB" != "list" ]; then
+  command -v node >/dev/null 2>&1 || { echo "plugin-profile: node required" >&2; exit 1; }
+  LISTED="$(node "$STATE_JS" list-targets --json --for "$PWD")" || { echo "plugin-profile: cannot read the given projects" >&2; exit 1; }
+  N_LISTED="$(printf '%s' "$LISTED" | jq 'length')" || { echo "plugin-profile: cannot read the given projects" >&2; exit 1; }
+  if [ "$N_LISTED" != "0" ]; then
+    TARGET_SCOPE=local
+    PROJECT_DIR="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+    PROJECT_DIR="$(cd "$PROJECT_DIR" && pwd -P)"
+    cd "$PROJECT_DIR"
+  elif ! node "$STATE_JS" user-records claude-plugins-pluginSet; then
+    echo "plugin-profile: $PWD is not a given scope, and the plugin set is no longer recorded at user scope." >&2
+    exit 2
+  fi
+fi
 load_live || exit 1
 
-live_state() {  # <spec> -> enabled | disabled | absent
-  _s="$(printf '%s\n' "$LIVE" | awk -F'\t' -v k="$1" '$1 == k { print $2; exit }')"
-  [ -n "$_s" ] && printf '%s' "$_s" || printf 'absent'
+settings_state() {
+  for _f in "$PROJECT_DIR/.claude/settings.local.json" "$PROJECT_DIR/.claude/settings.json"; do
+    [ -f "$_f" ] || continue
+    _v="$(jq -r --arg k "$1" '.enabledPlugins[$k] | if . == true then "enabled" elif . == false then "disabled" else empty end' "$_f" | tr -d '\r')"
+    if [ -n "$_v" ]; then printf '%s' "$_v"; return 0; fi
+  done
+  return 1
 }
 
-in_list() {  # <needle> <space-separated haystack>
+live_state() {
+  _s="$(printf '%s\n' "$LIVE" | awk -F'\t' -v k="$1" '$1 == k { print $2; exit }')"
+  [ -n "$_s" ] || { printf 'absent'; return 0; }
+  if [ "$TARGET_SCOPE" = local ] && settings_state "$1"; then return 0; fi
+  printf '%s' "$_s"
+}
+
+in_list() {
   case " $2 " in *" $1 "*) return 0 ;; *) return 1 ;; esac
 }
 
-# ── Resolve a bare plugin name to a full spec ────────────────────────────────
-# Only the template's own two tiers are searchable: resolving against the LIVE
-# machine would let a stray third-party plugin answer to a himmel name.
 resolve_spec() {
   _want="$1"
   case "$_want" in
@@ -252,50 +246,36 @@ resolve_spec() {
   printf '%s' "$_hits"
 }
 
-# ── The one writer ───────────────────────────────────────────────────────────
-apply() {  # <enable|disable> <spec>
-  # Enforce the floor HERE, not only at the single `disable <spec>` call site
-  # below: the `lean`/`full` bulk loop calls apply() directly, so a floor
-  # refusal that lived solely at the single-spec site would never fire for it
-  # — a `--template` override that placed a floor plugin (e.g. qmd@himmel)
-  # in onDemandPlugins would let a plain `lean` run disable it. Checking here
-  # covers every caller in one place.
+apply() {
   if [ "$1" = "disable" ] && in_list "$2" "$FLOOR"; then
     echo "plugin-profile: refusing to disable $2 — it is harness-operational (floor)." >&2
     echo "  The floor is $FLOOR; disabling one breaks the session running this command." >&2
     return 1
   fi
   if [ "$DRY_RUN" -eq 1 ]; then
-    echo "DRY: claude plugin $1 $2 --scope user"
+    echo "DRY: claude plugin $1 $2 --scope $TARGET_SCOPE"
     return 0
   fi
-  if ! _out="$(claude plugin "$1" "$2" --scope user 2>&1)"; then
-    echo "plugin-profile: 'claude plugin $1 $2 --scope user' failed:" >&2
+  if ! _out="$(claude plugin "$1" "$2" --scope "$TARGET_SCOPE" 2>&1)"; then
+    echo "plugin-profile: 'claude plugin $1 $2 --scope $TARGET_SCOPE' failed:" >&2
     printf '%s\n' "$_out" | sed 's/^/    /' >&2
     return 1
   fi
-  # The CLI's exit status is not proof the write landed. Re-read the list and
-  # check the USER-scope state the caller asked for: an exit-0
-  # no-op or a list we cannot re-read is reported, never acknowledged. Only the
-  # user-scope stanza is compared — project/local state is never read as it.
   _wst="enabled"; [ "$1" = "disable" ] && _wst="disabled"
   if ! load_live; then
-    echo "plugin-profile: 'claude plugin $1 $2 --scope user' exited 0 but could not verify the change: 'claude plugin list' could not be re-read; user-scope state of $2 is unknown." >&2
+    echo "plugin-profile: 'claude plugin $1 $2 --scope $TARGET_SCOPE' exited 0 but could not verify the change: 'claude plugin list' could not be re-read; $TARGET_SCOPE-scope state of $2 is unknown." >&2
     return 1
   fi
   _got="$(live_state "$2")"
   if [ "$_got" != "$_wst" ]; then
-    echo "plugin-profile: 'claude plugin $1 $2 --scope user' exited 0 but $2 is still $_got at user scope (wanted $_wst)." >&2
+    echo "plugin-profile: 'claude plugin $1 $2 --scope $TARGET_SCOPE' exited 0 but $2 is still $_got at $TARGET_SCOPE scope (wanted $_wst)." >&2
     return 1
   fi
-  echo "  user scope changed: $1 $2 (re-read: $_got); project/local settings may override effective state"
+  echo "  $TARGET_SCOPE scope changed: $1 $2 (re-read: $_got); project/local settings may override effective state"
 }
 
-# ── list ─────────────────────────────────────────────────────────────────────
 if [ "$VERB" = "list" ]; then
   if [ "$JSON" -eq 1 ]; then
-    # Build the live table as JSON on stdin so jq can join it against the
-    # template rather than re-shelling per spec.
     printf '%s\n' "$LIVE" | jq -R -s --slurpfile t "$TEMPLATE" '
       ( split("\n") | map(select(length > 0) | split("\t")) | map({key: .[0], value: .[1]}) | from_entries ) as $live
       | $t[0] as $tmpl
@@ -310,13 +290,6 @@ if [ "$VERB" = "list" ]; then
     exit 0
   fi
   echo "──── ALWAYS tier (installed + enabled on every himmel machine) ────"
-  # A plain `printf | grep -v '^$' | while read` pipeline fails empty-safety
-  # under `set -euo pipefail`: an empty tier means grep matches nothing and
-  # exits 1, and pipefail propagates that non-zero status to the whole
-  # pipeline, which `set -e` then treats as a script-ending error — `list`
-  # would abort mid-print on a template with an empty tier instead of just
-  # printing nothing for it. Feed the loop from a here-string instead (same
-  # fix as the lean/full loop below) and skip blanks inline.
   while IFS= read -r s; do
     [ -z "$s" ] && continue
     printf '  [%s] %s\n' "$(live_state "$s")" "$s"
@@ -348,7 +321,6 @@ EOF
   exit 0
 fi
 
-# ── lean / full ──────────────────────────────────────────────────────────────
 if [ "$VERB" = "lean" ] || [ "$VERB" = "full" ]; then
   [ "$VERB" = "lean" ] && WANT="disabled" || WANT="enabled"
   [ "$VERB" = "lean" ] && ACT="disable"   || ACT="enable"
@@ -356,8 +328,6 @@ if [ "$VERB" = "lean" ] || [ "$VERB" = "full" ]; then
   installed=0
   touched=0
   rc=0
-  # A plain `while read` over a pipe runs in a subshell on bash 3.2, so the
-  # counters would be lost; feed the loop from a here-string instead.
   while IFS= read -r s; do
     [ -z "$s" ] && continue
     st="$(live_state "$s")"
@@ -380,7 +350,6 @@ EOF
   exit "$rc"
 fi
 
-# ── enable / disable one ─────────────────────────────────────────────────────
 RESOLVED="$(resolve_spec "$SPEC")" || exit 2
 
 if [ "$VERB" = "disable" ] && in_list "$RESOLVED" "$FLOOR"; then
@@ -391,14 +360,15 @@ fi
 
 STATE="$(live_state "$RESOLVED")"
 if [ "$STATE" = "absent" ]; then
-  echo "plugin-profile: $RESOLVED is not installed at user scope." >&2
+  _where="at user scope"; [ "$TARGET_SCOPE" = local ] && _where="at user scope or in this project"
+  echo "plugin-profile: $RESOLVED is not installed $_where." >&2
   echo "  Install it first: bash scripts/machine-setup/install-plugins.sh --scope user" >&2
   exit 1
 fi
 
 WANT="disabled"; [ "$VERB" = "enable" ] && WANT="enabled"
 if [ "$STATE" = "$WANT" ]; then
-  echo "  user scope already $WANT: $RESOLVED; project/local settings may override effective state"
+  echo "  $TARGET_SCOPE scope already $WANT: $RESOLVED; project/local settings may override effective state"
   exit 0
 fi
 

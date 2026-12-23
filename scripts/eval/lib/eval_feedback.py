@@ -237,7 +237,7 @@ def select_review_runs(rows, scorer=None, eligible_only=False):
             i = parent[i]
         return i
     def sid(v):
-        return v if isinstance(v, str) and v else None  # a non-string id (a list, a number) names nothing
+        return v if isinstance(v, str) and v else None
     rid = lambda i: sid(rows[i].get("run_id")) or "\0row%d" % i  # noqa: E731
     seen = {}
     for i, r in enumerate(rows):

@@ -137,6 +137,18 @@ if [ "$RC" -eq 2 ]; then pass "missing file -> 2"; else fail "missing file exit 
 OUT="$(bash "$LINT" 2>&1)"; RC=$?
 if [ "$RC" -eq 0 ]; then pass "real tagged files pass"; else fail "real files exit $RC: $OUT"; fi
 
+TREE="$T/tree"
+mkdir -p "$TREE/scripts/lint" "$TREE/docs/handover"
+cp "$LINT" "$TREE/scripts/lint/check-rule-tags.sh"
+for f in CLAUDE.md docs/handover/worker-preface.md docs/handover/worker-preface-native.md docs/handover/chief-template.md; do
+    printf -- '- Tagged. [prose]\n' > "$TREE/$f"
+done
+OUT="$(bash "$TREE/scripts/lint/check-rule-tags.sh" --enforced-list "$T/names.txt" 2>&1)"; RC=$?
+if [ "$RC" -eq 0 ]; then pass "default set over a tagged tree -> 0"; else fail "default set tagged exit $RC: $OUT"; fi
+printf -- '- Untagged native rule.\n' >> "$TREE/docs/handover/worker-preface-native.md"
+OUT="$(bash "$TREE/scripts/lint/check-rule-tags.sh" --enforced-list "$T/names.txt" 2>&1)"; RC=$?
+if [ "$RC" -eq 1 ] && has "worker-preface-native.md"; then pass "untagged bullet in the native block, no-argument run -> 1 naming it"; else fail "native untagged exit $RC: $OUT"; fi
+
 CONFIG="$SELF_DIR/../../.pre-commit-config.yaml"
 wired() {
     local block

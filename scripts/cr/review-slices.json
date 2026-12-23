@@ -1,0 +1,38 @@
+{
+  "project": "HIMMEL",
+  "tickets": [
+    9040, 9029, 8992, 9041, 8983, 8571, 9030, 9031, 7442, 9046, 9045, 9047, 9042, 9043, 9044, 9048, 9049
+  ],
+  "slices": [
+    { "ticket": 9040, "task": "1", "kind": "measurement", "merged_at": null },
+    { "ticket": 9029, "task": "2", "kind": "measurement", "merged_at": null },
+    { "ticket": 8992, "task": "3", "kind": "measurement", "merged_at": null },
+    { "ticket": 9041, "task": "4a-4c", "kind": "measurement", "merged_at": null },
+    { "ticket": 8983, "task": "5", "kind": "enabler", "merged_at": null, "baseline": "SCORECARD-BASELINE",
+      "keep": { "metric": "testset_baseline_rows_ok", "cmp": ">=", "threshold": 2, "window_days": 0 } },
+    { "ticket": 8571, "task": "6", "kind": "enabler", "merged_at": null, "baseline": "SCORECARD-BASELINE",
+      "keep": { "metric": "testset_baseline_rows_ok", "cmp": ">=", "threshold": 2, "window_days": 0 } },
+    { "ticket": 9030, "task": "7", "kind": "enabler", "merged_at": null, "baseline": "SCORECARD-BASELINE",
+      "keep": { "metric": "testset_baseline_rows_ok", "cmp": ">=", "threshold": 2, "window_days": 0 } },
+    { "ticket": 9031, "task": "8", "kind": "enabler", "merged_at": null, "baseline": "SCORECARD-BASELINE",
+      "keep": { "metric": "testset_baseline_rows_ok", "cmp": ">=", "threshold": 2, "window_days": 0 } },
+    { "ticket": 7442, "task": "9", "kind": "slice", "merged_at": null, "baseline": "SCORECARD-BASELINE",
+      "keep": { "metric": "eval.a1_clean_flagged_delta", "cmp": "<=", "threshold": -3, "window_days": 0 } },
+    { "ticket": 9046, "task": "9b", "kind": "slice", "merged_at": null, "baseline": "BASELINE-POST-S5",
+      "keep": { "metric": "eval.a2_defects_lost", "cmp": "<=", "threshold": 0, "window_days": 0 } },
+    { "ticket": 9045, "task": "12p", "kind": "enabler", "merged_at": null, "baseline": "BASELINE-POST-S5",
+      "keep": { "metric": "testset_baseline_rows_ok", "cmp": ">=", "threshold": 2, "window_days": 0 } },
+    { "ticket": 9047, "task": "P", "kind": "measurement", "merged_at": null },
+    { "ticket": 9042, "task": "10a-10c", "kind": "slice", "merged_at": null, "baseline": "BASELINE-POST-S5",
+      "keep": { "metric": "coderabbit.reviewed_share_by_tier.deep.unreviewed_share", "cmp": "<=", "threshold": 0.5, "relative": true, "baseline_value": null, "window_days": 14 },
+      "revert": { "metric": "round_quality.rate", "cmp": "<", "threshold": 1, "relative": true, "baseline_value": null, "window_days": 14 } },
+    { "ticket": 9043, "task": "11", "kind": "slice", "merged_at": null, "baseline": "BASELINE-POST-S2",
+      "keep": { "metric": "late_cr_finding_rounds", "cmp": "<=", "threshold": 0.5, "relative": true, "baseline_value": null, "window_days": 14 },
+      "revert": { "metric": "round_quality.rate", "cmp": "<", "threshold": 1, "relative": true, "baseline_value": null, "window_days": 14 } },
+    { "ticket": 9044, "task": "12a-12b", "kind": "slice", "merged_at": null, "baseline": "BASELINE-POST-S2",
+      "keep": { "metric": "b2_total", "cmp": "<=", "threshold": 0.5, "relative": true, "baseline_value": null, "window_days": 30 },
+      "revert": { "metric": "round_quality.rate", "cmp": "<", "threshold": 1, "relative": true, "baseline_value": null, "window_days": 30 } },
+    { "ticket": 9048, "task": "-", "kind": "slice", "dropped": true, "merged_at": null },
+    { "ticket": 9049, "task": "-", "kind": "measurement", "merged_at": null }
+  ]
+}

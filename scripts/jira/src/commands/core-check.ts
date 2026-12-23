@@ -44,7 +44,7 @@ export function coreGroupLines(
   inputs: CoreInputs, paths: string, keys: string[], o: { changeClass?: ChangeClass; docsOnly?: boolean } = {},
 ): string[] {
   const { patterns, tracked, issues, records, specRecords, mirror, signer } = inputs;
-  const specFor = (k: string) => specCheck(process.env, [k], mirror, { kinds: SPEC_KINDS, issues, records: specRecords, signer }).answer.get(k)
+  const specFor = (k: string) => specCheck(process.env, [k], mirror, { kinds: SPEC_KINDS, issues, records: specRecords, signer, inheritParent: true }).answer.get(k)
     ?? { missing: `no spec answer for ${k}` };
   return coreMatch(expandPaths(list(paths), tracked), keys, { patterns, changeClass: o.changeClass, docsOnly: !!o.docsOnly, issues, records, signer, specFor });
 }

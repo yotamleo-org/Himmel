@@ -7,16 +7,12 @@ import { stubKeyring } from '../../config-ui/tests/keyring-stub';
 import { ReconsentNeededError, RECONSENT_EXIT } from './auth/oauth';
 import { validateRow, writeArtifact } from '../src/types';
 
-// ── fixture loader ────────────────────────────────────────────────────────────
-
 const FIXTURE_DIR = join(import.meta.dir, '__fixtures__');
 
 function loadFixture(name: string): { dataPoints: unknown[] } {
   return JSON.parse(readFileSync(join(FIXTURE_DIR, `${name}.json`), 'utf-8'));
 }
 
-// Pre-load fixtures keyed by dataTypeId.
-// Unmapped dataTypeIds return { dataPoints: [] } in the fake fetchImpl below.
 const FIXTURE_MAP: Record<string, { dataPoints: unknown[] }> = {
   'heart-rate': loadFixture('heart-rate'),
   'sleep': loadFixture('sleep'),
@@ -25,8 +21,6 @@ const FIXTURE_MAP: Record<string, { dataPoints: unknown[] }> = {
   'steps': loadFixture('steps'),
   'weight': loadFixture('weight'),
 };
-
-// ── fake fetchImpl ────────────────────────────────────────────────────────────
 
 type FakeResponse = { ok: boolean; status: number; json(): Promise<unknown> };
 
@@ -64,14 +58,10 @@ const FAKE_CFG = {
   refreshToken: 'fake-rtoken',
 };
 
-// ── helpers ───────────────────────────────────────────────────────────────────
-
 /** Cast the fake fetchImpl to the pull() parameter type. */
 function asFetch(fake: ReturnType<typeof makeFakeFetch>): typeof fetch {
   return fake as unknown as typeof fetch;
 }
-
-// ── tests ─────────────────────────────────────────────────────────────────────
 
 describe('pull', () => {
   test('returns ReviewArtifact with expected derived and direct metrics', async () => {
@@ -90,16 +80,11 @@ describe('pull', () => {
 
     const metrics = new Set(artifact.rows.map((r) => r.metric));
 
-    // heart-rate → 5th-percentile derivation → rhr_bpm
     expect(metrics.has('rhr_bpm')).toBe(true);
-    // sleep → both asleep duration and time-in-bed
     expect(metrics.has('sleep_hours')).toBe(true);
     expect(metrics.has('sleep_in_bed_hours')).toBe(true);
-    // daily-oxygen-saturation → daily_spo2_pct
     expect(metrics.has('daily_spo2_pct')).toBe(true);
-    // steps fixture
     expect(metrics.has('steps')).toBe(true);
-    // weight fixture
     expect(metrics.has('weight_kg')).toBe(true);
   });
 
@@ -112,7 +97,6 @@ describe('pull', () => {
     });
 
     for (const row of artifact.rows) {
-      // validateRow throws on invalid date / non-finite value / empty metric or source.
       expect(() => validateRow(row)).not.toThrow();
     }
   });
@@ -143,8 +127,6 @@ describe('pull', () => {
   });
 
   test('date window filters out-of-range rows', async () => {
-    // Narrow to a single date; steps fixture has 2026-06-28 + 2026-06-27.
-    // weight fixture has 2026-06-21 — should be excluded.
     const artifact = await pull({
       from: '2026-06-28',
       to: '2026-06-28',
@@ -155,10 +137,8 @@ describe('pull', () => {
     for (const row of artifact.rows) {
       expect(row.date).toBe('2026-06-28');
     }
-    // steps on 2026-06-28 (count "1234" in fixture)
     const stepRows = artifact.rows.filter((r) => r.metric === 'steps');
     expect(stepRows.length).toBeGreaterThan(0);
-    // weight is 2026-06-21 — must be excluded
     const weightRows = artifact.rows.filter((r) => r.metric === 'weight_kg');
     expect(weightRows).toHaveLength(0);
   });
@@ -179,25 +159,14 @@ describe('pull', () => {
       fetchImpl: asFetch(makeFakeFetch()),
     });
     const tmpPath = join(tmpdir(), `gh-connector-test-${Date.now()}.json`);
-    // writeArtifact runs validateRow on every row; throws if any row is malformed.
     await expect(writeArtifact(tmpPath, artifact)).resolves.toBeUndefined();
   });
 
   test('earlyStop wiring: heart-rate pages bounded to 2 fetches (arm + confirm)', async () => {
-    // A heart-rate endpoint that would page FOREVER without early-stop: every
-    // response carries a nextPageToken and serves 2 descending, pre-window
-    // sample points (all dates in May 2026, before the pull's from=2026-06-01).
-    // If windowFrom + pointDate did NOT thread through pull() to the fetch layer,
-    // this would page until the cap and throw. With early-stop it stops after the
-    // arming page + the confirming page = exactly 2 calls.
     const state = { heartRateCalls: 0 };
 
-    // pageNum (1-based) → 2 descending heart-rate points, each page older than the last.
-    // Page 1: 2026-05-28, 2026-05-27; page 2: 2026-05-26, 2026-05-25; … — all
-    // below the slacked stop threshold (from=2026-06-01 minus 2-day slack = 05-30),
-    // so page 1 arms and page 2 confirms.
     function heartRatePage(pageNum: number): unknown[] {
-      const baseMs = Date.UTC(2026, 4, 28); // 2026-05-28
+      const baseMs = Date.UTC(2026, 4, 28);
       const idx0 = (pageNum - 1) * 2;
       return [0, 1].map((k) => {
         const d = new Date(baseMs - (idx0 + k) * 86_400_000);
@@ -231,14 +200,12 @@ describe('pull', () => {
       if (match && match[1] === 'heart-rate') {
         state.heartRateCalls++;
         const page = state.heartRateCalls;
-        // nextPageToken on EVERY response → infinite without early-stop.
         return {
           ok: true,
           status: 200,
           json: async () => ({ dataPoints: heartRatePage(page), nextPageToken: `p${page + 1}` }),
         };
       }
-      // Every other dataType: single empty page (no token → stops immediately).
       return { ok: true, status: 200, json: async () => ({ dataPoints: [] }) };
     };
 
@@ -249,9 +216,7 @@ describe('pull', () => {
       fetchImpl: earlyStopFetch as unknown as typeof fetch,
     });
 
-    // (a) completes — did not throw the page-cap error.
     expect(artifact.bucket).toBe('2026-06-01..2026-06-30');
-    // (b) bounded: arming page + confirming page = exactly 2 heart-rate fetches.
     expect(state.heartRateCalls).toBe(2);
   });
 
@@ -271,15 +236,11 @@ describe('pull', () => {
     const err = caught as ReconsentNeededError;
     expect(err.exitCode).toBe(RECONSENT_EXIT);
     expect(err.exitCode).toBe(75);
-    // Error message must mention re-consent but must NOT leak the refresh token.
     expect(err.message.toLowerCase()).toContain('re-consent');
     expect(err.message).not.toContain('fake-rtoken');
   });
 
   test('degraded sleep date → artifact carries the warning in warnings[]', async () => {
-    // A sleep payload whose main session has a malformed non-AWAKE stage → degraded.
-    // pull must surface the deriveSleep warning durably on the returned artifact
-    // row emission is unchanged (sleep_in_bed_hours only).
     const degradedSleep = {
       dataPoints: [
         {
@@ -330,8 +291,6 @@ describe('pull', () => {
   });
 
   test('clean pull → warnings key is ABSENT (undefined, not [])', async () => {
-    // The fixtures are clean (no degraded/dropped/non-array sleep) → pull omits the
-    // warnings key entirely, so a clean artifact is byte-identical to a pre-warnings artifact.
     const artifact = await pull({
       from: '2024-01-01',
       to: '2026-12-31',
@@ -356,9 +315,6 @@ describe('pull', () => {
   }
 
   test('degraded sleep date OUTSIDE the pull window → artifact has NO warnings key', async () => {
-    // Same degraded session as above (date 2026-01-02), but the pull window
-    // (2024-01-01..2025-01-01) does not cover it — the dated warning must be
-    // window-dropped exactly like its row is (rows are already filtered by window).
     const degradedSleep = {
       dataPoints: [
         {
@@ -391,9 +347,6 @@ describe('pull', () => {
   });
 
   test('no-date-derivable dropped session → warning is kept regardless of window (undateable = conservative keep)', async () => {
-    // A session with no civilEndTime and no endUtcOffset has no derivable date, so
-    // the warning's `date` is undefined — it must be kept no matter what the pull
-    // window is (`!w.date` always keeps).
     const droppedSleep = {
       dataPoints: [
         {
@@ -421,9 +374,6 @@ describe('pull', () => {
   });
 
   test('missing-startTime session with civilEndTime OUTSIDE the pull window → artifact has NO warnings key (CR round 2)', async () => {
-    // The missing-interval warning is DATED when an end date is derivable
-    // (civilEndTime here), so it must be window-scoped like any other dated
-    // warning — an out-of-window malformed session must not pollute this artifact.
     const missingStartSleep = {
       dataPoints: [
         {
@@ -449,10 +399,6 @@ describe('pull', () => {
   });
 
   test('one pull producing two distinct warnings (dropped session + degraded date) → both present, in order', async () => {
-    // First data point: dropped (no civilEndTime/endUtcOffset, no date). Second:
-    // a valid, in-window main session degraded by a malformed non-AWAKE stage.
-    // Parse-loop warnings (the drop) precede per-date warnings (the degradation) —
-    // the two-phase order documented on deriveSleep.
     const twoWarningsSleep = {
       dataPoints: [
         {
@@ -496,9 +442,6 @@ describe('pull', () => {
   });
 });
 
-// ── Rows S0-R1 and S0-R3 of the secrets-resolver slice ──
-// The real scripts/lib/himmel-secrets over a stub keyring (secret-tool and busctl first on PATH).
-// Dummy values only; the station keyring and the real .env are never reached.
 describe('google-health secrets through the resolver', () => {
   const TOUCHED = ['PATH', 'KSTUB_STORE', 'KSTUB_LOG', 'KSTUB_LOCKED', 'KSTUB_FAIL_STORE', 'HIMMEL_CONFIG_DIR', 'DBUS_SESSION_BUS_ADDRESS',
     'GOOGLE_HEALTH_CLIENT_ID', 'GOOGLE_HEALTH_CLIENT_SECRET', 'GOOGLE_HEALTH_REFRESH_TOKEN',
@@ -512,18 +455,15 @@ describe('google-health secrets through the resolver', () => {
     for (const k of TOUCHED) saved[k] = process.env[k];
     dir = mkdtempSync(join(tmpdir(), 'gh-secrets-'));
     stub = stubKeyring(dir);
-    // Log every secret-tool call's argv (a value travels on stdin, never on argv).
     const bin = join(dir, 'kbin');
     renameSync(join(bin, 'secret-tool'), join(bin, 'secret-tool.real'));
     writeFileSync(join(bin, 'secret-tool'),
       '#!/usr/bin/env bash\nprintf "secret-tool %s\\n" "$*" >>"$KSTUB_LOG"\n' +
-      // KSTUB_FAIL_STORE refuses every store, as a keyring that goes away mid-write would.
       'case "$1" in store) [ -z "${KSTUB_FAIL_STORE:-}" ] || exit 1 ;; esac\n' +
       'exec "$(dirname "$0")/secret-tool.real" "$@"\n');
     chmodSync(join(bin, 'secret-tool'), 0o755);
     log = join(dir, 'keyring.log');
     Object.assign(process.env, stub.env, { KSTUB_LOG: log, HIMMEL_CONFIG_DIR: join(dir, 'himmel-conf') });
-    // Suite guard: secret-tool and busctl must resolve to the stub, or the run aborts.
     for (const tool of ['secret-tool', 'busctl']) {
       const where = Bun.which(tool, { PATH: process.env.PATH }) ?? '';
       if (!where.startsWith(bin)) throw new Error(`${tool} resolves to ${where}, not the stub dir`);

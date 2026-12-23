@@ -4,34 +4,29 @@
 // Fan-out has been a per-dispatch HABIT, not a primitive: /afk-shift
 // dispatches with no model named at all, and a destructive worktree cleanup
 // was once fanned out to Sonnet (judgement/irreversible work belongs at
-// Fable). buildFanoutPlan() is the REFUSAL mechanism — it throws no
-// exceptions, it just reports every violation as an error and never emits a
-// plan entry for a bad route, so a command built on top of this cannot
-// silently dispatch one.
+// Fable). buildFanoutPlan() reports every violation as an error and never emits a plan
+// entry for one, so a command built on top of this cannot silently dispatch it.
 //
-// A caller MAY still name an explicit `lane` for implementation work, but it
-// must be a claude-tier lane — impl-class lanes are never a valid /fanout
-// destination (impl routes to native Claude subagents only), so
-// there's no need to special-case dormancy for them; a claude-tier lane the
-// live roster (resolve.mjs --json) marks `dormant` is refused outright too —
-// dormant is a policy closure, not merely "unavailable".
+// Off its recommendation (a destructive item on a type other than `judgement`,
+// or a named lane that is not claude-tier) an item plans only with a valid
+// `reason` (or `authority`), recorded as the entry's `deviation`; the router's
+// KEEP answer (spent bank, egress) still applies to the lane. A lane the live
+// roster (resolve.mjs --json) marks `dormant` is refused outright: dormant is a
+// policy closure, not merely "unavailable".
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { recommend, describe } from './effort-route.mjs';
-import { collect, decide, loadTable, splitAuthority } from './route.mjs';
+import { collect, decide, keepForLane, loadTable, reasonProblem, splitAuthority } from './route.mjs';
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 
 const TYPE_KIND = { judgement: 'hard-call', reasoning: 'audit', research: 'research', bulk: 'extract', implementation: 'build' };
 const TYPES = new Set(Object.keys(TYPE_KIND));
 
-// buildFanoutPlan(items, liveLanes) -> { plan, errors }. Pure — no I/O, no
-// process.env. `liveLanes` is the array resolve.mjs --json would print (the
-// live roster); a lane id not present there can never appear in `plan`.
-export function buildFanoutPlan(items, liveLanes, table = loadTable()) {
+export function buildFanoutPlan(items, liveLanes, table = loadTable(), keep = keepForLane) {
   const byId = new Map((liveLanes ?? []).map((l) => [l.id, l]));
   const plan = [];
   const errors = [];
@@ -45,23 +40,18 @@ export function buildFanoutPlan(items, liveLanes, table = loadTable()) {
       errors.push(`${id}: unknown or missing type ${JSON.stringify(type)} (must be one of ${[...TYPES].join(', ')})`);
       continue;
     }
-    // The specific defect this guards: destructive/irreversible work
-    // routed anywhere but the judgement tier is an ERROR, not a downgrade.
+    const why = String(item?.reason ?? item?.authority ?? '').trim();
+    const reason = why && !reasonProblem(table.reason_rules, why) ? why : null;
+    let deviation = null;
     if (destructive && type !== 'judgement') {
-      errors.push(`${id}: destructive/irreversible item routed to '${type}' — REFUSED. Destructive or irreversible work must be type 'judgement' (routes to Fable).`);
-      continue;
+      if (!reason) {
+        errors.push(`${id}: destructive/irreversible item routed to '${type}' — REFUSED. The recommendation is type 'judgement' (routes to Fable); add a \`reason\` to plan it as '${type}'.`);
+        continue;
+      }
+      deviation = { reason };
     }
-    // An implementation item the caller marks `mechanical` (a specified edit
-    // list, rename sweep, fixture regeneration) defaults to Haiku; an explicit
-    // `lane` still wins, and unmarked implementation stays Sonnet.
     const toHaiku = type === 'bulk' || (type === 'implementation' && item?.mechanical && !item?.lane);
-    if (toHaiku && item?.spawnsChildren) {
-      errors.push(`${id}: bulk/Haiku item requests further spawning — Haiku does NOT spawn further.`);
-      continue;
-    }
 
-    // An effort record, when supplied, may refuse an implementation
-    // worker (sigma too wide) and adds advisory fields; no record = no change.
     let rec = null;
     if (item?.estimate) {
       rec = recommend(item.estimate, table);
@@ -87,29 +77,26 @@ export function buildFanoutPlan(items, liveLanes, table = loadTable()) {
       errors.push(`${id}: lane '${laneId}' is not in the LIVE roster on this machine (run /lanes) — refusing to route to an unavailable lane.`);
       continue;
     }
-    // Dormant is a POLICY closure (impl routes to native Claude
-    // subagents only), not merely "unavailable" — refuse regardless of type,
-    // never route around it just because the lane's own probe still passes.
     if (lane.dormant) {
       errors.push(`${id}: lane '${laneId}' is dormant (${lane.dormant.reason}) — refusing to route fan-out work there.`);
       continue;
     }
-    // impl-class lanes are NEVER a valid /fanout destination, dormant or not
-    // (impl routes to native Claude subagents only) — every
-    // plan entry, including an explicit override, must land on a
-    // claude-tier lane, whose id IS the Agent tool's dispatchable model.
     if (lane.class !== 'claude-tier') {
-      errors.push(`${id}: lane '${laneId}' is class '${lane.class}' — /fanout only routes to claude-tier lanes (impl routes to native Claude subagents only).`);
-      continue;
+      if (!reason) {
+        errors.push(`${id}: lane '${laneId}' is class '${lane.class}' — /fanout recommends claude-tier lanes; add a \`reason\` to use it.`);
+        continue;
+      }
+      const refusal = keep(table, laneId);
+      if (refusal) {
+        errors.push(`${id}: lane '${laneId}' refused (${refusal.route.refusal}): ${refusal.route.next}. A reason does not lift it.`);
+        continue;
+      }
+      deviation = { reason };
     }
 
-    // Every emitted item names an explicit model — never blank, never
-    // "inherit". `model` is DISPATCHABLE (claude-tier lane ids ARE the Agent
-    // tool's model enum: sonnet/opus/haiku/fable), not the human-readable
-    // `lane.label` — a prior draft emitted the label here, which the Agent
-    // tool's model param would reject verbatim.
     const entry = { id, type, destructive, lane: laneId, model: laneId, label: lane.label, effort: item?.effort || route.effort || 'medium', why: item?.why || '', rule: route.rule };
     if (laneId !== route.alias) entry.routed_lane = route.alias;
+    if (deviation) entry.deviation = deviation;
     if (rec) Object.assign(entry, { recommended_effort: rec.effort, review: rec.review, advisory: describe(rec) });
     plan.push(entry);
   }
@@ -128,7 +115,6 @@ function liveLaneRoster() {
   return JSON.parse(out);
 }
 
-// --- CLI ---
 if (process.argv[1]?.endsWith('fanout-plan.mjs')) {
   let items;
   try { items = readItems(process.argv[2]); }

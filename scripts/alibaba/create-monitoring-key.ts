@@ -32,10 +32,7 @@ const RAM_VERSION = "2015-05-01";
 const USER_NAME = "claude-monitoring";
 const POLICY = "AliyunCloudMonitorReadOnlyAccess";
 
-// --- .env resolution (readZaiKey style: process.env, then repo .env, then the
-// MAIN checkout's .env when running from a worktree — worktree .env is absent).
 function repoRoot(): string {
-  // walk up from this file: scripts/alibaba/ -> repo root
   return resolve(join(dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1")), "..", ".."));
 }
 
@@ -70,7 +67,6 @@ function mask(id: string): string {
   return id.length <= 6 ? "***" : `${id.slice(0, 3)}...${id.slice(-3)}`;
 }
 
-// --- ACS3-HMAC-SHA256 signing (RPC style, GET, empty payload) ---------------
 function pctEncode(s: string): string {
   return encodeURIComponent(s)
     .replace(/\!/g, "%21").replace(/\'/g, "%27")
@@ -108,7 +104,6 @@ async function realRamCall(
   return { ok: res.ok, status: res.status, code: body?.Code, body };
 }
 
-// --- main --------------------------------------------------------------------
 type RamCall = typeof realRamCall;
 
 export async function main(opts: { root?: string; rotate?: boolean; call?: RamCall } = {}) {
@@ -125,10 +120,8 @@ export async function main(opts: { root?: string; rotate?: boolean; call?: RamCa
       if (parsed.ALIBABA_QUOTA_AK && parsed.ALIBABA_QUOTA_SK) { envPath = mainEnv; fileEnv = parsed; }
     }
   }
-  // Lookup order: environment, credentials directory, keyring, then the .env above.
   const held = resolveSecrets(root, ["ALIBABA_QUOTA_AK", "ALIBABA_QUOTA_SK"]);
   const fromResolver = Boolean(held.ALIBABA_QUOTA_AK?.trim() && held.ALIBABA_QUOTA_SK?.trim());
-  // True only when neither the environment nor a credentials directory could have served the pair.
   const heldFromKeyring = fromResolver && !process.env.ALIBABA_QUOTA_AK?.trim() && !process.env.ALIBABA_QUOTA_SK?.trim()
     && !process.env.CREDENTIALS_DIRECTORY;
   const ak = held.ALIBABA_QUOTA_AK?.trim() || fileEnv.ALIBABA_QUOTA_AK;
@@ -140,7 +133,6 @@ export async function main(opts: { root?: string; rotate?: boolean; call?: RamCa
   }
   console.log(`master key: ${mask(ak)} (from ${fromResolver ? "process.env or the keyring" : envPath})`);
 
-  // 1. ensure user
   const get = await ramCall(ak, sk, "GetUser", { UserName: USER_NAME });
   if (get.ok) {
     console.log(`RAM user ${USER_NAME}: exists`);
@@ -160,7 +152,6 @@ export async function main(opts: { root?: string; rotate?: boolean; call?: RamCa
     process.exit(1);
   }
 
-  // 2. attach read-only policy (idempotent)
   const attach = await ramCall(ak, sk, "AttachPolicyToUser", {
     PolicyType: "System", PolicyName: POLICY, UserName: USER_NAME,
   });
@@ -171,11 +162,6 @@ export async function main(opts: { root?: string; rotate?: boolean; call?: RamCa
     process.exit(1);
   }
 
-  // 3. access key (refuse a silent second key; --rotate deletes existing first)
-  // Persistence preflight FIRST: creating a key we cannot persist orphans a
-  // live credential (the secret is shown once) — check a place to keep it before minting. A .env
-  // that exists is one; an unlocked keyring is another only once it has taken a write, which is
-  // proved by storing back the pair it already serves (never a master it does not hold).
   const toKeyring = keyringUnlocked(root);
   const keyringTakesWrites = toKeyring && heldFromKeyring
     && putSecret(root, "ALIBABA_QUOTA_AK", ak) && putSecret(root, "ALIBABA_QUOTA_SK", sk);
@@ -185,8 +171,6 @@ export async function main(opts: { root?: string; rotate?: boolean; call?: RamCa
   }
   const list = await ramCall(ak, sk, "ListAccessKeys", { UserName: USER_NAME });
   if (!list.ok) {
-    // Fail CLOSED: an API error here is NOT an empty key list — proceeding
-    // could silently mint a second key past the refuse-second-key contract.
     console.error(`create-monitoring-key: ListAccessKeys failed (${list.status} ${list.code ?? "?"}): ${list.body?.Message ?? ""}`);
     process.exit(1);
   }
@@ -196,11 +180,6 @@ export async function main(opts: { root?: string; rotate?: boolean; call?: RamCa
     console.error("If the secret is lost, re-run with --rotate (deletes ALL existing keys for this user, then creates a fresh one).");
     process.exit(3);
   }
-  // Zero-gap rotation where the RAM 2-key cap allows: with ONE existing key,
-  // mint the replacement FIRST and delete the old key after — a CreateAccessKey
-  // failure then leaves the existing key intact. With 2 existing keys the cap
-  // forces delete-first (gap risk unavoidable; recovery = re-run, which mints
-  // fresh into the emptied slots).
   const doDelete = async (keyId: string): Promise<void> => {
     const del = await ramCall(ak, sk, "DeleteAccessKey", { UserName: USER_NAME, UserAccessKeyId: keyId });
     if (!del.ok) {
@@ -231,8 +210,6 @@ export async function main(opts: { root?: string; rotate?: boolean; call?: RamCa
   const newSk = minted.secret;
   console.log(`scoped key created: ${mask(newAk)}`);
 
-  // 4. store the scoped pair: in the keyring when it is unlocked (put --stdin, no .env line),
-  // else swap it into .env (values never printed; the target was preflighted before minting).
   const swapIntoEnv = (appendMissing: boolean): { ak: boolean; sk: boolean } => {
     const replaced = { ak: false, sk: false };
     const next = readFileSync(envPath, "utf8").split(/\r?\n/).map((line) => {
@@ -252,15 +229,11 @@ export async function main(opts: { root?: string; rotate?: boolean; call?: RamCa
       stored.push([name, old]);
     }
     if (stored.length === 2) {
-      // A line already in .env would still shadow the keyring where a caller loads it: keep it in step, add none.
       if (existsSync(envPath)) swapIntoEnv(false);
       console.log(`keyring updated: ALIBABA_QUOTA_AK/SK now carry the SCOPED ${USER_NAME} key.`);
       console.log("Masters remain recorded in 1Password only. Done.");
       return;
     }
-    // A name was refused. The keyring outranks .env, so a .env copy does not take effect until the
-    // keyring is fixed: put the keyring's own old value back where we can, save the minted key to
-    // .env so it is not lost, and exit non-zero, never reporting success.
     let mixedPair = stored.length === 1 && !heldFromKeyring;
     if (heldFromKeyring) for (const [name, old] of stored) if (!putSecret(root, name, old)) mixedPair = true;
     if (!existsSync(envPath)) {

@@ -6,7 +6,6 @@ trap 'rm -rf -- "$fixture"' EXIT
 
 export HOME="$fixture/home" HANDOVER_DIR="$fixture/handovers"
 export T3_CTX_DB="$fixture/statev2.sqlite" T3_CTX_SQLITE3=sqlite3
-export HIMMEL_CONTEXT_DEFAULTS_ROOT="$HANDOVER_DIR"
 wt="$fixture/worktree"
 chief="$HANDOVER_DIR/chief.md"
 doc="$HANDOVER_DIR/PROJ-1-worker.md"

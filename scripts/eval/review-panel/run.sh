@@ -38,7 +38,7 @@
 # Env: REVIEW_PANEL_CMD (default scripts/cr/critic-panel.sh; the test seam),
 #      REVIEW_PANEL_SCRATCH (default a fresh mktemp -d), CRITIC_PARALLEL (default 1: the
 #      panel runs a case's critics at once; 0 runs them one by one; the manifest records it).
-# Exit: 0 scored; 2 usage, refused lint or bad dirs; else score.py's exit.
+# Exit: 0 scored; 2 usage, refused lint or bad dirs; 64 --subject refused (a named critic shares the subject's vendor, or no critic is vendor-disjoint); else score.py's exit.
 # Draws codex bank per fixture: the chief runs it, never a test (README).
 set -uo pipefail
 export CRITIC_PARALLEL="${CRITIC_PARALLEL:-1}"
@@ -50,15 +50,17 @@ out=""; tiers="paid"; critics=""; only=""; meta="{}"; ledger_args=(); model=""; 
 paired=""; head_rev=""; repeats=1; results="$HERE/results.jsonl"; inputs_given=0; fwd=(); paired_flags=""
 jobs_given=0; jobs=""; case_pids=""; ncase=0; admit_stop_file=""; pid_base=""; pid_head=""; _kill_tree_visited=""
 path_pins=()
+subjects=()
 
 while [ $# -gt 0 ]; do
     case "$1" in
-        --out|--fixtures|--key|--tiers|--critics|--only|--meta-json|--ledger|--model|--case-repo|--src|--paired|--head|--repeats|--results|--jobs|--path)
+        --out|--subject|--fixtures|--key|--tiers|--critics|--only|--meta-json|--ledger|--model|--case-repo|--src|--paired|--head|--repeats|--results|--jobs|--path)
             if [ $# -lt 2 ]; then echo "run.sh: $1 needs a value" >&2; exit 2; fi ;;
     esac
     case "$1" in
         --case-repo) case_repo="${2:-}"; shift 2 ;;
         --src) src="${2:-}"; shift 2 ;;
+        --subject) subjects+=("${2:-}"); fwd+=("$1" "${2:-}"); shift 2 ;;
         --out) out="${2:-}"; shift 2 ;;
         --fixtures) fixtures="${2:-}"; inputs_given=1; shift 2 ;;
         --key) key="${2:-}"; inputs_given=1; shift 2 ;;
@@ -119,13 +121,15 @@ if [ -n "$case_repo" ]; then
         -c core.hooksPath=/dev/null -c commit.gpgsign=false)
     git -C "$src" archive "$base" -- . ':(exclude)scripts/eval/review-panel' | tar -x -C "$out" \
         || { echo "run.sh: cannot export $base from $src" >&2; exit 2; }
+    sed -nE 's#^diff --git a/([^ ]+) b/.*#\1#p' "$patch" | while IFS= read -r touched; do
+        [ -f "$out/$touched" ] && perl -pi -e 's/(?<![A-Z0-9])(?:HIMMEL|LUNA|SALUS)-(\d+)/ACME-$1/g; s/(?<![A-Za-z0-9])himmel-(\d+)/acme-$1/g; s/(?<![A-Za-z0-9])Himmel-(\d+)/Acme-$1/g' "$out/$touched"
+    done
     "${gc[@]}" add -A && "${gc[@]}" commit -q -m "base $base" || exit 2
     "${gc[@]}" apply --index "$patch" || { echo "run.sh: $case_repo does not apply to $base" >&2; exit 2; }
     "${gc[@]}" commit -q -m "$case_repo" || exit 2
     exit 0
 fi
 
-# billed-opt-in: HIMMEL_BILLED_OK
 [ "${HIMMEL_BILLED_OK:-}" = 1 ] || { echo "run.sh: draws codex bank per fixture; set HIMMEL_BILLED_OK=1 (on-demand only)" >&2; exit 2; }
 
 freeze_tree() {
@@ -215,8 +219,10 @@ if [ -n "$paired" ]; then
         pscratch="$(tmpdir)" || exit 2
     fi
     prun="$pscratch/paired-$$"
+    # shellcheck source=../../lib/worktree-prune-scoped.sh
+    . "$HERE/../../lib/worktree-prune-scoped.sh" || { echo "run.sh: cannot load scripts/lib/worktree-prune-scoped.sh" >&2; exit 2; }
     mkdir -p "$prun/trees" || exit 2
-    trap 'git -C "$top" worktree remove --force "$prun/trees/base" >/dev/null 2>&1; git -C "$top" worktree remove --force "$prun/trees/head" >/dev/null 2>&1; git -C "$top" worktree prune' EXIT
+    trap 'git -C "$top" worktree remove --force "$prun/trees/base" >/dev/null 2>&1; git -C "$top" worktree remove --force "$prun/trees/head" >/dev/null 2>&1; worktree_prune_under "$top" "$prun/trees"' EXIT
     git -C "$top" worktree add -q --detach "$prun/trees/base" "$snap" || exit 2
     git -C "$top" worktree add -q --detach "$prun/trees/head" "$head_sha" || exit 2
     if [ "$jobs_given" = 1 ]; then
@@ -276,9 +282,6 @@ if ! python3 "$HERE/score.py" lint --fixtures "$fixtures" --key "$key" ${src:+--
     exit 2
 fi
 
-# The registry: the swept tree's critics.json (A27; CRITICS_BASE_JSON is the test seam) with the
-# operator's critics.local.json merged over it by scripts/lib/critics-config.sh, the resolver
-# critic-panel.sh and review-merge-gate.sh read, so an overlay drop reaches the eval too (decision 1085).
 registry="$(mktemp -t review-panel-registry.XXXXXX)" || exit 2
 if [ "$jobs_given" = 1 ]; then
     trap 'stop_cases $case_pids; rm -f "$registry"' EXIT
@@ -295,6 +298,8 @@ if ! { . "$HERE/../../lib/critics-config.sh" &&
     exit 2
 fi
 
+critics_given=0
+[ -z "$critics" ] || critics_given=1
 if [ -z "$critics" ]; then
     critics="$(python3 -c 'import json,sys
 tiers=set(sys.argv[2].split(","))
@@ -302,7 +307,6 @@ print(",".join(r["slug"] for r in json.load(open(sys.argv[1]))["panel"] if r.get
         "$registry" "$tiers")" || critics=""
 fi
 
-# The key marks delta cases; a sweep feeds each as its fix delta, whether or not --delta is given.
 deltas="$(python3 -c 'import json,sys
 print(",".join(sorted(c for c, v in json.load(open(sys.argv[1]))["cases"].items() if v.get("delta") is True)))' "$key")" || exit 2
 if [ "$delta_only" = 1 ]; then
@@ -322,6 +326,31 @@ if [ -z "$critics" ]; then
     exit 2
 fi
 
+if [ "${#subjects[@]}" -gt 0 ]; then
+    # shellcheck source=../lib/disjoint-graders.sh
+    . "$HERE/../lib/disjoint-graders.sh" || { echo "run.sh: cannot load scripts/eval/lib/disjoint-graders.sh" >&2; exit 2; }
+    kept=""
+    for slug in $(printf '%s' "$critics" | tr ',' ' '); do
+        cid="$(python3 -c 'import json,sys
+rows = {r["slug"]: r for r in json.load(open(sys.argv[1]))["panel"]}
+r = rows.get(sys.argv[2], {})
+print(r.get("model") or sys.argv[2])' "$registry" "$slug")" || exit 2
+        if dg_refuse "critic" "$cid" "${subjects[@]}" 2>/dev/null; then
+            kept="${kept:+$kept,}$slug"
+        elif [ "$critics_given" = 1 ]; then
+            echo "run.sh: critic '$slug' is the same vendor as the subject (${subjects[*]}) - no panel call made" >&2
+            exit 64
+        else
+            echo "run.sh: dropping critic '$slug': same vendor as the subject (${subjects[*]})" >&2
+        fi
+    done
+    if [ -z "$kept" ]; then
+        echo "run.sh: no critic is vendor-disjoint from the subject (${subjects[*]}) - no panel call made" >&2
+        exit 64
+    fi
+    critics="$kept"
+fi
+
 mkdir -p "$out" || exit 2
 out="$(cd "$out" && pwd)"
 admit_stop_file="$out/.admit-stop"
@@ -332,15 +361,11 @@ if [ -z "$scratch" ]; then
     scratch="$(tmpdir)" || exit 2
 fi
 mkdir -p "$scratch" || exit 2
-# The critic must see the diff and nothing else: a scratch inside a checkout
-# would hand it the repo (and its CR ledger).
 if git -C "$scratch" rev-parse --git-dir >/dev/null 2>&1; then
     echo "run.sh: scratch $scratch is inside a git checkout - refusing" >&2
     exit 2
 fi
 
-# The roster the panel runs: the merged registry above cut to the --critics slugs, so a slug the
-# overlay drops never runs. A claude-api critic left in it needs --allow-claude-api (decision 525).
 roster="$out/critics.run.json"
 python3 -c 'import json,sys
 src,dst,critics,tiers,allow,base=sys.argv[1:7]
@@ -410,11 +435,6 @@ else
 fi
 
 panel_call() {
-    # The panel reads its tier set from CRITIC_PANEL_TIERS only when CR_PROFILE
-    # is unset; the triviality gate would skip the paid tier on a small diff,
-    # and known-findings would inject himmel's own dispositions into the prompt.
-    # CRITICS_JSON pins the roster to the swept tree's critics.json cut to --critics (A27): the panel
-    # run from a scratch dir would otherwise read a local overlay, and the whole tier.
     mkdir -p "$out/$1.launches/$3" || exit 2
     (cd "$2" && env -u CR_PROFILE -u CRITIC_FIRST_PASS -u CRITIC_INVOKE -u CRITIC_LAUNCH_RECEIPTS CRITIC_PANEL_TIERS="$tiers" \
         CR_TRIVIALITY_OVERRIDE=full CRITIC_KNOWN_FINDINGS=0 CRITICS_JSON="$roster" CRITIC_LAUNCH_RECEIPTS="$out/$1.launches/$3" \
@@ -501,7 +521,6 @@ for patch in "$fixtures"/case-*.patch "$fixtures"/real-*.patch "$fixtures"/delta
     ctx_args=()
     case ",$deltas," in
         *",$cid,"*)
-            # A delta case: the critic reviews the fix delta, with the round-1 diff then the delta as context.
             cp "$fixtures/$cid.delta.patch" "$dir/diff.patch" || exit 2
             cat "$patch" "$fixtures/$cid.delta.patch" > "$dir/context.patch" || exit 2
             ctx_args=(--context-file context.patch) ;;

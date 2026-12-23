@@ -63,7 +63,7 @@ def run_ladder(query, rungs):
     for name, fn in rungs:
         try:
             results = list(fn(query))
-        except Exception as exc:  # a failing rung must never abort the ladder
+        except Exception as exc:
             attempts.append((name, f"error: {exc}"))
             continue
         if not results:
@@ -139,8 +139,6 @@ def extract_date(html):
             ld.extend(_own_dates_published(json.loads(blob)))
         except ValueError:
             continue
-    # JSON-LD and <time> can carry a comment's or a related item's date: trust
-    # a source only when every date it holds agrees, otherwise try the next
     for source in (ld, scan.time_tags):
         by_day = {d.astimezone(timezone.utc).date(): d for d in map(_parse_iso, source) if d}
         if len(by_day) == 1:
@@ -153,7 +151,6 @@ def classify(date, now, days):
         return "unknown"
     if date.tzinfo is None:
         date = date.replace(tzinfo=timezone.utc)
-    # day granularity in UTC: page dates often carry no time of day
     now = now.astimezone(timezone.utc) if now.tzinfo else now.replace(tzinfo=timezone.utc)
     return "in-window" if (now - timedelta(days=days)).date() <= date.astimezone(timezone.utc).date() <= now.date() else "out-of-window"
 
@@ -348,12 +345,12 @@ def reddit_rung(operator_query, fetch_html, fetch_json, enrich_limit=REDDIT_ENRI
         try:
             _backfill(items, fetch_json(
                 "https://arctic-shift.photon-reddit.com/api/posts/ids?ids=" + ",".join(i["id"] for i in items)))
-        except Exception:  # backfill is best effort
+        except Exception:
             pass
         for it in items[:enrich_limit]:
             try:
                 info = parse_reddit_thread_html(fetch_html(it["url"]))
-            except Exception:  # one dead thread must not drop the rest
+            except Exception:
                 continue
             if info:
                 it.update({k: info[k] for k in ("score", "num_comments", "date") if info[k] not in (None, "")})
@@ -391,7 +388,6 @@ def fetch_reddit_html(url, timeout_ms=60000):
     _pinned(url, "www.reddit.com")
     from scrapling.engines.constants import STEALTH_ARGS
     from scrapling.fetchers import StealthyFetcher
-    # extra_flags replaces Scrapling's own stealth flags, so carry them along.
     page = StealthyFetcher.fetch(url, headless=True, network_idle=True, timeout=timeout_ms,
                                  extra_flags=[*STEALTH_ARGS, reddit_resolver_rules()])
     _pinned(str(getattr(page, "url", "") or url), "www.reddit.com")

@@ -116,14 +116,11 @@ class Dating(unittest.TestCase):
     def test_only_the_pages_own_date_counts(self):
         ld = '<script type="application/ld+json">%s</script>'
         rows = [
-            # a nested comment's or related item's date is not the page date
             (ld % '{"@type":"Article","comment":[{"datePublished":"2026-10-12"}]}', None),
             (ld % '{"@type":"Article","datePublished":"2026-10-01","comment":[{"datePublished":"2026-10-12"}]}', "2026-10-01"),
             (ld % '[{"@type":"Person"},{"@type":"Article","datePublished":"2026-10-02"}]', "2026-10-02"),
-            # two graph entries with different dates: which one is the page is unknown
             (ld % '{"@graph":[{"@type":"Comment","datePublished":"2026-10-12"},{"@type":"Article","datePublished":"2026-10-01"}]}', None),
             (ld % '{"@graph":[{"@type":"Article","datePublished":"2026-10-01"},{"@type":"WebPage","datePublished":"2026-10-01T09:00:00Z"}]}', "2026-10-01"),
-            # several different <time> tags are ambiguous: unknown, not the first one
             ('<time datetime="2026-10-12">a</time><time datetime="2026-10-14">b</time>', None),
             ('<time datetime="2026-10-12">a</time><time datetime="2026-10-12">b</time>', "2026-10-12"),
         ]
@@ -134,7 +131,7 @@ class Dating(unittest.TestCase):
 
     def test_classify_uses_utc_for_now(self):
         plus2 = timezone(timedelta(hours=2))
-        now = datetime(2026, 10, 17, 1, 0, tzinfo=plus2)  # 2026-10-16 23:00 UTC
+        now = datetime(2026, 10, 17, 1, 0, tzinfo=plus2)
         edge = datetime(2026, 9, 16, tzinfo=timezone.utc)
         self.assertEqual(rp.classify(edge, now, 30), "in-window")
 
@@ -404,7 +401,7 @@ class RedditFetchLane(unittest.TestCase):
                                        capture_output=True, text=True, timeout=60)
                 return r.stdout + r.stderr
             try:
-                self.assertIn("hello-from-local", dump(urls[0]))  # control: reachable without the rule
+                self.assertIn("hello-from-local", dump(urls[0]))
                 for url in urls:
                     with self.subTest(url=url):
                         out = dump(url, rp.reddit_resolver_rules())

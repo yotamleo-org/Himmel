@@ -1,18 +1,6 @@
 #!/usr/bin/env node
-// follow-dossier.mjs — X-follow-list scorer: dossier
-// schema + corpus-local evidence lib. Pure (filesystem-only, no network).
-//
-// buildCorpusEvidence scans the vault's Clippings/ for clips authored by a
-// given handle (author:/tweet_author:, normalized via follow-roster's
-// normalizeHandle) and summarizes what the corpus already knows: sample
-// tweet text + engagement stats (tweet_stats: inline flow map), a rough
-// posting cadence (median day-gap between date_clipped values), and
-// whether any clip is crypto/defi-tagged. No crypto tag exists in the
-// sampled corpus (Task 1 grounding) — crypto_tagged will usually be false.
-//
-// emptyDossier/writeDossier/readDossier manage the on-disk evidence
-// dossier at <vault>/30-Resources/.follow-scores/<handle>.json that later
-// tasks (3-5) populate incrementally and Task 7 consumes to tier/score.
+// follow-dossier.mjs — X-follow-list scorer: dossier schema + corpus-local
+// evidence lib. Pure (filesystem-only, no network).
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -28,9 +16,6 @@ function clipAuthorHandle(lines, close) {
   return null;
 }
 
-// Parses the inline YAML flow map `tweet_stats: { replies: 25, likes: 1148, ... }`
-// (already stripped of the `tweet_stats:` key by fmScalar) into a plain
-// object. Returns null when absent.
 function parseStatsMap(raw) {
   const inner = raw.trim().replace(/^\{/, "").replace(/\}$/, "").trim();
   if (!inner) return null;
@@ -44,8 +29,6 @@ function parseStatsMap(raw) {
   return Object.keys(stats).length ? stats : null;
 }
 
-// Median gap (in days) between sorted date_clipped values; null if fewer
-// than 2 parseable dates.
 function computeCadenceDays(dateStrings) {
   const parsed = dateStrings
     .map((d) => Date.parse(d))
@@ -104,9 +87,6 @@ export function buildCorpusEvidence(vaultRoot, handle) {
 }
 
 // Sample-tweet bodies carry shortened `https://t.co/...` links that hide the
-// real github/course/product URLs from claim extraction. This surfaces them
-// so the CLI can resolve each to its final destination and feed the resolved
-// URL back into `follow-verify.extractClaims` as extra claim-source text.
 const SHORT_LINK_RE = /https?:\/\/t\.co\/[A-Za-z0-9]+/gi;
 
 /** Returns the t.co shortened URLs found in `text`. Pure — no network. */

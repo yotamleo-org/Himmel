@@ -1,14 +1,5 @@
 #!/usr/bin/env node
 // config-preflight.mjs <binding.json> -- the N2-r secret-free runtime configuration preflight.
-//
-// Runs in the exact nonsecret environment the qmd child will get (before any key is injected)
-// and uses the PINNED qmd config loader (dist/collections.js), never a substitute parser, with
-// the same index selection as the child (fixed QMD_CONFIG_DIR + explicit --index eval). It
-// opens no database, constructs no model and makes no network call. It refuses (exit 3, one
-// line on stderr) a missing/empty/non-regular config, a credential field, an unknown field, a
-// byte-hash or sha256(JSON.stringify(loadConfig())) mismatch against the sealed config_hash, a
-// model triple or endpoint that is not the locked treatment, a model/config/key override in
-// the environment, and for Q any remote endpoint, openai: model or truthy CI.
 import { createHash } from "node:crypto";
 import { lstatSync, readFileSync } from "node:fs";
 import { join } from "node:path";

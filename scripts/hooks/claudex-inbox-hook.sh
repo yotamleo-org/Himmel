@@ -40,6 +40,7 @@ CLAUDE_PROJECT_DIR="${CLAUDE_PROJECT_DIR:-}"
 name="$(current_session_name 2>/dev/null)" || exit 0
 [ -n "$name" ] || exit 0
 
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "claudex-inbox-hook.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 command -v jq >/dev/null 2>&1 || exit 0
 
 # shellcheck disable=SC2317,SC2329 # Callback invoked by inbox_with_lock.

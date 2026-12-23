@@ -1,0 +1,134 @@
+<svg class="himmel-where" xmlns="http://www.w3.org/2000/svg" width="960" height="368" viewBox="0 0 960 368" role="img" aria-labelledby="himmel-where-t himmel-where-d">
+<title id="himmel-where-t">himmel: what runs where</title>
+<desc id="himmel-where-d">Three places in a himmel setup: Your Adopted Repo (--scope project) holds lightweight local hooks, isolated worktrees, commit/push checks, and the PR merge gate; the Shared ~/himmel Clone holds the shared engine on your machine (local UI, /pr-check review engine, chief/worker fleet, /afk-shift, and install/upgrade/uninstall); and the Optional Second Brain (luna install profile) adds an Obsidian vault for cross-session handovers, qmd search, graphify maps, and Telegram mobile alerts.</desc>
+<defs>
+  <pattern id="himmel-where-dots" width="24" height="24" patternUnits="userSpaceOnUse">
+    <circle class="dot" cx="2" cy="2" r="1"/>
+  </pattern>
+  <marker id="hw-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+    <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="var(--hc-wire)"/>
+  </marker>
+</defs>
+<style>.himmel-where {
+  --hc-bg: #ffffff;
+  --hc-panel: #f6f8fa;
+  --hc-node: #ffffff;
+  --hc-node-hi: #eff6ff;
+  --hc-ink: #1f2328;
+  --hc-muted: #59636e;
+  --hc-line: #d0d7de;
+  --hc-wire: #b6c2cf;
+  --hc-accent: #0969da;
+  --hc-accent-bg: #ddf4ff;
+  --hc-ok: #1a7f37;
+  --hc-ok-bg: #dafbe1;
+  --hc-warn: #9a6700;
+  --hc-warn-bg: #fff8c5;
+  --hc-err: #cf222e;
+  --hc-err-bg: #ffebe9;
+  --hc-track: #eaeef2;
+  font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  .himmel-where {
+    --hc-bg: #0b1017;
+    --hc-panel: #111822;
+    --hc-node: #151d28;
+    --hc-node-hi: #132338;
+    --hc-ink: #eef2f7;
+    --hc-muted: #8b98a9;
+    --hc-line: #283445;
+    --hc-wire: #3b4b61;
+    --hc-accent: #58a6ff;
+    --hc-accent-bg: #132a46;
+    --hc-ok: #56d364;
+    --hc-ok-bg: #122b1d;
+    --hc-warn: #e3b341;
+    --hc-warn-bg: #2b210e;
+    --hc-err: #f85149;
+    --hc-err-bg: #311518;
+    --hc-track: #1f2937;
+  }
+}
+.himmel-where .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.himmel-where .frame { fill: var(--hc-bg); stroke: var(--hc-line); stroke-width: 1; }
+.himmel-where .bar { fill: var(--hc-panel); stroke: var(--hc-line); stroke-width: 1; }
+.himmel-where .dot { fill: var(--hc-line); opacity: 0.42; }
+.himmel-where .hdr { fill: var(--hc-ink); font-size: 14px; font-weight: 650; letter-spacing: -0.01em; }
+.himmel-where .sub { fill: var(--hc-muted); font-size: 11px; }
+.himmel-where .meta { fill: var(--hc-muted); font-size: 9.5px; }
+.himmel-where .card { fill: var(--hc-node); stroke: var(--hc-line); stroke-width: 1.5; }
+.himmel-where .card-hi { fill: var(--hc-node-hi); stroke: var(--hc-accent); stroke-width: 2; }
+.himmel-where .card-ok { fill: var(--hc-node); stroke: var(--hc-ok); stroke-width: 1.75; }
+.himmel-where .title { fill: var(--hc-ink); font-size: 13.5px; font-weight: 650; }
+.himmel-where .body { fill: var(--hc-muted); font-size: 11px; }
+.himmel-where .copy { fill: var(--hc-ink); font-size: 11px; }
+.himmel-where .eyebrow { font-size: 9.5px; font-weight: 700; letter-spacing: 0.04em; }
+.himmel-where .divider { stroke: var(--hc-line); stroke-width: 1; }
+.himmel-where .wire { fill: none; stroke: var(--hc-wire); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.himmel-where .wire-dash { fill: none; stroke: var(--hc-wire); stroke-width: 2; stroke-dasharray: 5 4; stroke-linecap: round; }
+.himmel-where .chip-text { font-size: 10.5px; font-weight: 600; }
+.himmel-where .num { font-size: 25px; font-weight: 700; letter-spacing: -0.02em; }
+.himmel-where .track { fill: var(--hc-track); }
+.himmel-where .ci { stroke: var(--hc-ink); stroke-width: 1.75; stroke-linecap: round; opacity: 0.85; }</style>
+<rect class="frame" x="0.5" y="0.5" width="959" height="367" rx="12"/>
+<rect x="1" y="44" width="958" height="280" fill="url(#himmel-where-dots)"/>
+<path class="bar" d="M 12 0.5 H 948 Q 959.5 0.5 959.5 12 V 44 H 0.5 V 12 Q 0.5 0.5 12 0.5 Z"/>
+<text class="hdr" x="20" y="27">What runs where</text>
+<text class="sub mono" x="940" y="26" text-anchor="end">Per-repo guards · shared local engine · optional vault</text>
+<path class="wire" d="M 304 170 H 335" marker-end="url(#hw-arr)"/>
+<path class="wire" d="M 339 198 H 308" marker-end="url(#hw-arr)"/>
+<path class="wire-dash" d="M 621 184 H 652" marker-end="url(#hw-arr)" marker-start="url(#hw-arr)"/>
+<text class="meta mono" x="638.5" y="174" text-anchor="middle">opt</text>
+<rect class="card-hi" x="22" y="64" width="282" height="238" rx="11"/>
+<rect x="36" y="78" width="138" height="20" rx="10" fill="var(--hc-accent-bg)" stroke="var(--hc-accent)" stroke-width="1"/>
+<text class="eyebrow mono" x="105.0" y="91" text-anchor="middle" fill="var(--hc-accent)">1 · YOUR PROJECT</text>
+<text x="36" y="121" font-size="14.5" font-weight="700" fill="var(--hc-ink)">Your Adopted Repo</text>
+<text class="sub mono" x="36" y="138">--scope project</text>
+<line class="divider" x1="36" y1="150" x2="290" y2="150"/>
+<circle cx="42" cy="168.5" r="2.8" fill="var(--hc-accent)"/>
+<text class="copy" x="54" y="172">Local hooks (.env, rm -rf, main)</text>
+<circle cx="42" cy="190.5" r="2.8" fill="var(--hc-accent)"/>
+<text class="copy" x="54" y="194">Isolated git worktrees per task</text>
+<circle cx="42" cy="212.5" r="2.8" fill="var(--hc-accent)"/>
+<text class="copy" x="54" y="216">Commit &amp; push safety checks</text>
+<circle cx="42" cy="234.5" r="2.8" fill="var(--hc-accent)"/>
+<text class="copy" x="54" y="238">PR CI &amp; reviewer merge gate</text>
+<rect x="36" y="262" width="254" height="26" rx="7" fill="var(--hc-accent-bg)" stroke="var(--hc-accent)" stroke-width="1"/>
+<text class="chip-text" x="163" y="279" text-anchor="middle" fill="var(--hc-accent)">Lightweight guards inside each repo</text>
+<rect class="card-ok" x="339" y="64" width="282" height="238" rx="11"/>
+<rect x="353" y="78" width="144" height="20" rx="10" fill="var(--hc-ok-bg)" stroke="var(--hc-ok)" stroke-width="1"/>
+<text class="eyebrow mono" x="425.0" y="91" text-anchor="middle" fill="var(--hc-ok)">2 · SHARED ENGINE</text>
+<text x="353" y="121" font-size="14.5" font-weight="700" fill="var(--hc-ink)">Shared ~/himmel Clone</text>
+<text class="sub mono" x="353" y="138">installed once on your machine</text>
+<line class="divider" x1="353" y1="150" x2="607" y2="150"/>
+<circle cx="359" cy="168.5" r="2.8" fill="var(--hc-ok)"/>
+<text class="copy" x="371" y="172">Local web UI (himmelctl ui)</text>
+<circle cx="359" cy="190.5" r="2.8" fill="var(--hc-ok)"/>
+<text class="copy" x="371" y="194">/pr-check cross-model review</text>
+<circle cx="359" cy="212.5" r="2.8" fill="var(--hc-ok)"/>
+<text class="copy" x="371" y="216">Chief, parallel fleet &amp; /afk-shift</text>
+<circle cx="359" cy="234.5" r="2.8" fill="var(--hc-ok)"/>
+<text class="copy" x="371" y="238">Install, upgrade &amp; clean uninstall</text>
+<rect x="353" y="262" width="254" height="26" rx="7" fill="var(--hc-ok-bg)" stroke="var(--hc-ok)" stroke-width="1"/>
+<text class="chip-text" x="480" y="279" text-anchor="middle" fill="var(--hc-ok)">Shared tools &amp; orchestration</text>
+<rect class="card" x="656" y="64" width="282" height="238" rx="11" stroke-dasharray="5 3"/>
+<rect x="670" y="78" width="188" height="20" rx="10" fill="var(--hc-warn-bg)" stroke="var(--hc-warn)" stroke-width="1"/>
+<text class="eyebrow mono" x="764.0" y="91" text-anchor="middle" fill="var(--hc-warn)">3 · OPTIONAL · luna vault</text>
+<text x="670" y="121" font-size="14.5" font-weight="700" fill="var(--hc-ink)">Optional Second Brain</text>
+<text class="sub mono" x="670" y="138">luna install profile</text>
+<line class="divider" x1="670" y1="150" x2="924" y2="150"/>
+<circle cx="676" cy="168.5" r="2.8" fill="var(--hc-warn)"/>
+<text class="copy" x="688" y="172">Cross-project Obsidian vault</text>
+<circle cx="676" cy="190.5" r="2.8" fill="var(--hc-warn)"/>
+<text class="copy" x="688" y="194">Cross-session markdown handovers</text>
+<circle cx="676" cy="212.5" r="2.8" fill="var(--hc-warn)"/>
+<text class="copy" x="688" y="216">Local qmd search &amp; graphify maps</text>
+<circle cx="676" cy="234.5" r="2.8" fill="var(--hc-warn)"/>
+<text class="copy" x="688" y="238">Optional Telegram mobile alerts</text>
+<rect x="670" y="262" width="254" height="26" rx="7" fill="var(--hc-panel)" stroke="var(--hc-line)" stroke-width="1"/>
+<text class="chip-text" x="797" y="279" text-anchor="middle" fill="var(--hc-muted)">Not required — turn on anytime</text>
+<path class="bar" d="M 0.5 324 H 959.5 V 356 Q 959.5 367.5 948 367.5 H 12 Q 0.5 367.5 0.5 356 Z"/>
+<text class="sub" x="20" y="350">Clone ~/himmel once, protect as many repos as you like, and keep every tool local to your machine.</text>
+<text class="sub mono" x="940" y="350" text-anchor="end">Linux · macOS (Beta)</text>
+</svg>

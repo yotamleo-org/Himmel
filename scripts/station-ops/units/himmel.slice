@@ -1,0 +1,5 @@
+[Unit]
+Description=himmel parent slice: konsole sessions and batch work
+
+[Slice]
+CPUWeight=@CPUWeight@

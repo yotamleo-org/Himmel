@@ -20,18 +20,16 @@ fails=0
 
 pass() { printf 'ok - %s\n' "$1"; }
 fail() { printf 'FAIL - %s\n' "$1"; fails=$((fails + 1)); }
-eq() { # eq <label> <expected> <actual>
+eq() {
     if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (expected '$2', got '$3')"; fi
 }
 contains() { case "$2" in *"$3"*) pass "$1" ;; *) fail "$1 (missing '$3' in '$2')" ;; esac; }
 lacks() { case "$2" in *"$3"*) fail "$1 (unexpected '$3' in '$2')" ;; *) pass "$1" ;; esac; }
 
 mkdir -p "$W/bin" "$W/proc/101"
-printf '%s\0' claude --model claude-sonnet-5 -n HIMMEL-111-N61 work > "$W/proc/101/cmdline"
+printf '%s\0' claude --model claude-sonnet-5 -n ACME-111-N61 work > "$W/proc/101/cmdline"
 # shellcheck disable=SC2016  # $1 must reach the generated stub literally
 printf '#!/usr/bin/env bash\nif [ "$1" = "-x" ]; then printf "%%s\\n" 101; exit 0; fi\nexit 1\n' > "$W/bin/pgrep"
-# `ps` stub: the ONE argv the SUT is allowed to use, answered from $PS_FIXTURE;
-# PS_FAIL=1 makes it fail. Anything else falls through to the real ps.
 cat > "$W/bin/ps" <<'STUB'
 #!/usr/bin/env bash
 # like a real ps, a COLUMNS in the environment cuts every row unless -ww is given
@@ -48,17 +46,9 @@ exec /bin/ps "$@"
 STUB
 chmod +x "$W/bin/pgrep" "$W/bin/ps"
 
-# 201 old wrapper directly under the session (130m); 203 young (excluded at the
-# default threshold); 204 parent 999 is not in the table -> unowned; 205 is
-# >1 day old; 207 sits under a nested shell 300 whose parent is the session;
-# 206 merely MENTIONS a snapshot path inside a bash -c string -> not a wrapper;
-# 208 is the chief's own chief-wait.sh waiter -> exempt;
-# 209-213 only mention chief-wait.sh (before a sleep, nested in a quoted
-# echo or eval, as chief-wait.sh.bak, or as other-chief-wait.sh) -> still
-# orphans.
 cat > "$W/ps.txt" <<'FIX'
     1     0 40-00:00:01 /sbin/init
-  101     1    05:00:00 claude --model claude-sonnet-5 -n HIMMEL-111-N61 work
+  101     1    05:00:00 claude --model claude-sonnet-5 -n ACME-111-N61 work
   201   101    02:10:05 /usr/bin/zsh -c source /home/u/.claude/shell-snapshots/snapshot-zsh-1-a.sh 2>/dev/null || true && eval 'until tail -1 x | grep OK; do sleep 10; done'
   202   201    02:10:05 sleep 10
   203   101       00:03 /usr/bin/zsh -c source /home/u/.claude/shell-snapshots/snapshot-zsh-2-b.sh 2>/dev/null || true && eval 'ls'
@@ -80,30 +70,30 @@ cat > "$W/ps.txt" <<'FIX'
   218   101    03:00:00 /usr/bin/zsh -c source /home/u/.claude/shell-snapshots/snapshot-zsh-6-p.sh 2>/dev/null || true && eval 'bash "/p/chief-wait.sh" "/b/c.md"' < /dev/null && pwd -P >| /etc/passwd
 FIX
 
-run() { # run [args...] — stdout of the SUT under the hermetic seams
+run() {
     PATH="$W/bin:$PATH" PS_FIXTURE="$W/ps.txt" CLAUDE_SESSIONS_PROC="$W/proc" \
         REPO="$REPO_ROOT" bash "$SUT" "$@"
 }
 
 out="$(run)"; rc=$?
 eq 'default: exact one-line inventory joined to owner names (>=30m)' \
-    'orphans=HIMMEL-111-N61:11/1560m,orphan:1/300m' "$out"
+    'orphans=ACME-111-N61:11/1560m,orphan:1/300m' "$out"
 eq 'default: rc 0' 0 "$rc"
 
 out="$(COLUMNS=60 run)"
 eq 'a COLUMNS in the environment does not truncate argv: same inventory' \
-    'orphans=HIMMEL-111-N61:11/1560m,orphan:1/300m' "$out"
+    'orphans=ACME-111-N61:11/1560m,orphan:1/300m' "$out"
 
 out="$(TICK_ORPHAN_MIN=200 run)"
-eq 'TICK_ORPHAN_MIN raises the age floor' 'orphans=orphan:1/300m,HIMMEL-111-N61:1/1560m' "$out"
+eq 'TICK_ORPHAN_MIN raises the age floor' 'orphans=orphan:1/300m,ACME-111-N61:1/1560m' "$out"
 
 out="$(run --min 2000)"
 eq '--min above every age reads none' 'orphans=none' "$out"
 
 out="$(run --list)"
-contains '--list names a wrapper pid' "$out" 'pid=201 owner=HIMMEL-111-N61 age=130m'
+contains '--list names a wrapper pid' "$out" 'pid=201 owner=ACME-111-N61 age=130m'
 contains '--list names the unowned wrapper' "$out" 'pid=204 owner=orphan age=300m'
-contains '--list joins a nested-shell wrapper to the session' "$out" 'pid=207 owner=HIMMEL-111-N61 age=45m'
+contains '--list joins a nested-shell wrapper to the session' "$out" 'pid=207 owner=ACME-111-N61 age=45m'
 lacks '--list omits a young wrapper' "$out" 'pid=203'
 lacks '--list omits a process that only mentions a snapshot path' "$out" 'pid=206'
 lacks '--list omits the sleep child and the session itself' "$out" 'pid=202'
@@ -123,8 +113,6 @@ out="$(PS_FAIL=1 run)"; rc=$?
 eq 'a failing ps reads orphans=? and never fails the caller' 'orphans=?' "$out"
 eq 'a failing ps: rc 0' 0 "$rc"
 
-# A failed or empty session census cannot say who owns a wrapper: it must read
-# `orphans=?`, never label session-owned wrappers `orphan`.
 mkdir -p "$W/bin-empty" "$W/bin-broken"
 printf '#!/usr/bin/env bash\nexit 1\n' > "$W/bin-empty/pgrep"
 printf '#!/usr/bin/env bash\nexit 2\n' > "$W/bin-broken/pgrep"
@@ -143,7 +131,6 @@ eq 'an empty census with no old wrapper still reads none' 'orphans=none' "$out"
 run --bogus >/dev/null 2>&1; rc=$?
 eq 'an unknown flag is a usage error' 2 "$rc"
 
-# Read-only: the SUT must not signal anything.
 kill_hits="$(grep -v '^[[:space:]]*#' "$SUT" | grep -E '(^|[[:space:];&|(])(kill|pkill|killall)[[:space:]]')"
 if [ -n "$kill_hits" ]; then
     fail 'orphan-loops.sh must be read-only (found a kill)'

@@ -64,9 +64,6 @@ function validateCredentials(obj) {
 
 const sameIdentity = (a, b) => a.dev === b.dev && a.ino === b.ino;
 
-// Read and validate the private credential file. Every check is on an OPEN descriptor (nofollow), and the
-// path is re-checked against that descriptor after the read, so a swap or rewrite in between is refused.
-// opts.uid: the expected owner (default: the effective user). opts.hooks.afterRead: a race-injection seam.
 export async function readCredentials(path, opts = {}) {
   const uid = opts.uid ?? process.getuid();
   if (typeof path !== 'string' || !isAbsolute(path) || path.includes('\0') || path.split('/').includes('..')) {
@@ -105,7 +102,6 @@ export async function readCredentials(path, opts = {}) {
       if (got === buf.length) break;
     }
     opts.hooks?.afterRead?.();
-    // The path must still name the descriptor we read, and the descriptor must be unchanged.
     let now;
     let dnow;
     try { now = lstatSync(path); dnow = lstatSync(dir); } catch { throw new ReadinessError('identity-changed', 'the credential file or directory changed while it was read'); }
@@ -123,11 +119,6 @@ export async function readCredentials(path, opts = {}) {
   }
 }
 
-// ---- host-only credential initialization ----------------------------------------------------------
-// The launcher resolves {base_url, project, email, api_token} through the primary checkout's OWN built Jira
-// client (its baseUrl / projectKey / authHeader configuration and secrets flow) and publishes ONLY the private
-// file: one exclusive, mode-0600 create inside the mode-0700 attempt directory. Nothing is printed, logged or
-// handed to a model channel, and an error says which rule failed, never what a value was.
 function assertPrivateDir(dir, uid) {
   let st;
   try { st = lstatSync(dir); } catch { throw new ReadinessError('missing', 'the private attempt directory is missing'); }
@@ -174,8 +165,6 @@ function secretForms(s) {
   return [s, b64, b64.replace(/=+$/, ''), b64u, encodeURIComponent(s), Buffer.from(s).toString('hex'), JSON.stringify(s).slice(1, -1)];
 }
 
-// Replace every raw, base64, url-encoded, hex and JSON-escaped form of the token, the email and the
-// `email:token` pair (the Basic Authorization payload) with [redacted], longest form first.
 export function redact(text, creds) {
   const forms = new Set();
   for (const s of [creds.api_token, creds.email, `${creds.email}:${creds.api_token}`]) {
@@ -186,14 +175,12 @@ export function redact(text, creds) {
   return out;
 }
 
-// ---- child construction (one owner, shared by every port method) ----------------------------------
 const KEY_RE = /^[A-Z][A-Z0-9]*-[0-9]+$/;
 function assertKey(key) {
   if (typeof key !== 'string' || key.length > 40 || !KEY_RE.test(key)) throw new ReadinessError('bad-key', 'not a bare ticket key');
   return key;
 }
 
-// The finite set of CLI invocations the port makes. Only a validated key is ever interpolated.
 export const jiraArgv = Object.freeze({
   get: (key) => ['get', assertKey(key), '--json'],
   label: (key, present) => ['edit', assertKey(key), present ? '--add-labels' : '--remove-labels', READINESS_LABEL],
@@ -257,7 +244,6 @@ function typedIssue(raw, key, creds) {
   return clean;
 }
 
-// The real minimal Jira port. `config` is the startup `port` object; `deps.env`/`deps.cwd` are host-chosen.
 export async function createJiraPort(config, deps = {}) {
   const cli = config?.primary_cli;
   if (typeof cli !== 'string' || !isAbsolute(cli) || basename(cli) !== 'index.js') {
@@ -303,7 +289,6 @@ export async function createJiraPort(config, deps = {}) {
       const timeoutMs = budget(deadline);
       if (timeoutMs === 0) return fail('deadline', 'the deadline had already passed; nothing was requested');
       const r = await runCli({ cli, argv, env, cwd, timeoutMs });
-      // A killed write may or may not have landed: only a later readback can say.
       if (r.timedOut) return { outcome: 'ambiguous', code: 'timeout', message: `the label write on ${key} did not finish before the deadline; read it back before repeating it` };
       if (r.code !== 0) return { outcome: 'ambiguous', code: 'cli-failed', message: cliError(r) };
       return { outcome: 'ok', key, label: READINESS_LABEL, present: Boolean(present) };
@@ -317,8 +302,6 @@ export async function createJiraPort(config, deps = {}) {
   return Object.freeze(port);
 }
 
-// The host picks the port kind; the model never does. A copy port is built by the injected factory and
-// never touches the credential file; the jira port reads it (and refuses if it is absent or malformed).
 export async function selectPort(config, deps = {}) {
   const port = config?.port;
   if (port?.kind === 'copy') {
@@ -329,17 +312,9 @@ export async function selectPort(config, deps = {}) {
   throw new ReadinessError('bad-kind', 'port.kind must be copy or jira');
 }
 
-// ---- attempt ownership ------------------------------------------------------------------------------
-// The adapter never holds, receives or prints the lease token. Ownership is the trusted session script's to
-// judge (scripts/hooks/readiness-session.sh): before EVERY act, finish included, the adapter asks it whether this
-// attempt's private AttemptConfirmation is fresh and consistent with the startup config AND the adopted
-// registration still names the current holder. Anything but a clean yes is `not-adopted`, with a fixed reason: the
-// script's own output is never relayed. Nothing here widens what an act may do; it only gates the effect.
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const NOT_ADOPTED = Object.freeze({ ok: false, code: 'not-adopted', reason: 'this session has not adopted the readiness lease, or no longer holds it' });
 const SESSION_TOOL = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'hooks', 'readiness-session.sh');
-// The project root the session script binds its queue library to (CLAUDE_PROJECT_DIR): this checkout, derived from where this
-// code lives. It is never read from the model, the startup config or the environment.
 const SESSION_PROJECT_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 
 function privateFile(path, uid) {
@@ -349,11 +324,6 @@ function privateFile(path, uid) {
   return st;
 }
 
-// ---- the host-admitted catalog (thin C0) -------------------------------------------------------------------------
-// The trusted launcher copies a host-supplied {source_head, roots, catalog} document into the private startup config.
-// This adapter is the one validator: a positive allowlist of finite ids, each naming ONE pinned git blob (a tracked
-// regular file at the exact source commit, by object id) or ONE copied issue file (a plain name under the evidence
-// root). Nothing here is a path, URL or pattern the model can supply; the model only ever names an id.
 const HEX40 = /^[0-9a-f]{40}$/;
 const HEX64 = /^[0-9a-f]{64}$/;
 const ID_RE = /^[a-z][a-z0-9.-]{0,63}$/;
@@ -396,8 +366,6 @@ function validateCatalog(cfg) {
   return { source_head: cfg.source_head, roots: Object.freeze({ repo: r.repo, evidence: r.evidence }), catalog: Object.freeze(entries) };
 }
 
-// The private startup config the trusted launcher wrote: mode 0600 in a mode-0700 directory named for the minted
-// session id, which the file must repeat as its immutable scope. Returns only what the adapter reads.
 export function loadStartup(path, opts = {}) {
   const uid = opts.uid ?? process.getuid();
   if (typeof path !== 'string' || !isAbsolute(path) || path.includes('\0') || path.split('/').includes('..') || basename(path) !== 'startup.json') {
@@ -426,8 +394,6 @@ export function loadStartup(path, opts = {}) {
 
 function runSession(verb, startup, deps) {
   const tool = deps.sessionTool ?? SESSION_TOOL;
-  // The child's whole environment is a finite host allowlist (exactly one CLAUDE_PROJECT_DIR, this checkout's root); its queue
-  // environment comes from the private startup config.
   const env = { PATH: (deps.env ?? process.env).PATH ?? '/usr/bin:/bin', HOME: (deps.env ?? process.env).HOME ?? '', CLAUDE_PROJECT_DIR: SESSION_PROJECT_DIR };
   return new Promise((done) => {
     execFile('bash', [tool, verb, startup.dir], { env, timeout: deps.timeoutMs ?? 8000, killSignal: 'SIGKILL', maxBuffer: 1 << 16, windowsHide: true }, (err) => {
@@ -436,19 +402,16 @@ function runSession(verb, startup, deps) {
   });
 }
 
-// ok only on a clean yes: the confirmation is fresh and the adopted registration still names the current holder.
 export async function checkAdopted(startup, deps = {}) {
   return (await runSession('verify', startup, deps)) === 0 ? { ok: true } : { ...NOT_ADOPTED };
 }
 
-// The one place an act's effect is allowed: every act is verified afresh first, and a refusal runs nothing.
 export async function guardedAct(startup, effect, deps = {}) {
   const adopted = await checkAdopted(startup, deps);
   if (!adopted.ok) return adopted;
   return effect();
 }
 
-// The readiness label act: a successful write needs a freshly valid adoption; the port is never touched otherwise.
 export async function guardedLabel(startup, port, key, present, deadline, deps = {}) {
   return guardedAct(startup, async () => {
     const r = await port.addReadinessLabel(key, present, deadline);
@@ -456,8 +419,6 @@ export async function guardedLabel(startup, port, key, present, deadline, deps =
   }, deps);
 }
 
-// finish: verified afresh, then the session script releases exactly the token this session adopted (a successor's
-// lock refuses it) and removes the attempt directory. The model supplies no key, token or force parameter.
 export async function finishAttempt(startup, deps = {}) {
   return (await runSession('finish', startup, deps)) === 0
     ? { ok: true, type: 'finish', key: null, outcome: 'finished', evidence_id: null }
@@ -465,9 +426,6 @@ export async function finishAttempt(startup, deps = {}) {
 }
 
 
-// ---- catalog resources ------------------------------------------------------------------------------------------
-// A refusal says which rule failed with a FIXED sentence: it never echoes the request, a path, a config value or a
-// process's output.
 const REASONS = Object.freeze({
   'bad-request': 'the request is malformed or carries a field this tool does not accept',
   unadmitted: 'that id is not an admitted catalog resource',
@@ -481,8 +439,6 @@ const REASONS = Object.freeze({
 const refuse = (code) => ({ ok: false, code, reason: REASONS[code] });
 
 const GIT_TIMEOUT_MS = 10_000;
-// A fixed-argv git child over a verified object id: no ref, path or option comes from the model, and the child gets a
-// finite environment with no user or system git configuration.
 function runGit(repo, args, maxBuffer) {
   return new Promise((done) => {
     execFile('git', ['-C', repo, '--no-pager', ...args], { // git-env-ok: the child env below is a finite allowlist; no GIT_* name is inherited and the GIT_* it sets only isolate config
@@ -492,7 +448,6 @@ function runGit(repo, args, maxBuffer) {
   });
 }
 
-// The bytes must be exactly what the catalog said (size and SHA-256) and valid UTF-8 text.
 function checkBytes(entry, buf) {
   if (buf.length !== entry.size || createHash('sha256').update(buf).digest('hex') !== entry.sha256) return refuse('changed');
   let content;
@@ -504,7 +459,6 @@ async function readBlob(startup, entry) {
   const repo = startup.roots.repo;
   const pinKind = await runGit(repo, ['cat-file', '-t', startup.source_head], 64);
   if (!pinKind.ok || pinKind.out.toString('latin1').trim() !== 'commit') return refuse('changed');
-  // the object must be the tracked regular file at the pinned commit (not a symlink, submodule or other object)
   const tree = await runGit(repo, ['ls-tree', '-z', startup.source_head, '--', entry.path], 4096);
   if (!tree.ok) return refuse('changed');
   const m = /^(\d{6}) (blob|tree|commit) ([0-9a-f]{40})\t([^\0]*)\0$/.exec(tree.out.toString('latin1'));
@@ -515,8 +469,6 @@ async function readBlob(startup, entry) {
   return got.ok ? { ok: true, id: entry.id, kind: 'blob', path: entry.path, size: entry.size, sha256: entry.sha256, content: got.content } : got;
 }
 
-// The copied issue: a plain file name under the admitted evidence root, opened nofollow and checked on the open descriptor
-// (regular, single link, ours, the catalog's size and hash) and again against the path after the read.
 async function readIssueFile(startup, entry) {
   const dir = startup.roots.evidence;
   try {
@@ -551,16 +503,12 @@ async function readIssueFile(startup, entry) {
   }
 }
 
-// inspect: an exact catalog id, nothing else. Every read re-verifies the resource against the catalog's bytes.
 export async function readCatalogResource(startup, id) {
   const entry = typeof id === 'string' && Array.isArray(startup?.catalog) ? startup.catalog.find((e) => e.id === id) : undefined;
   if (!entry) return refuse('unadmitted');
   return entry.kind === 'blob' ? readBlob(startup, entry) : readIssueFile(startup, entry);
 }
 
-// ---- the copy port (thin C0) ------------------------------------------------------------------------------------
-// The copied remote state is the admitted issue file's labels, held in memory: an act changes only this copy (never the
-// admitted file, never Jira). One issue is bound; any other key is not in the copy.
 export function createCopyPort(startup) {
   const entry = startup.catalog?.find((e) => e.kind === 'issue');
   let labels = null;
@@ -586,8 +534,6 @@ export function createCopyPort(startup) {
     readback: (key) => view('readback', key),
     async addReadinessLabel(key, present) {
       if (!entry || key !== entry.key) return { outcome: 'error', code: 'not-in-catalog', message: 'that key is not in the copied state' };
-      // the admitted file is re-verified (size, hash, identity, no-follow) before EVERY update; a file that changed or
-      // cannot be read refuses and leaves the copy as it was
       const fresh = await readCatalogResource(startup, entry.id);
       if (!fresh.ok) return { outcome: 'error', code: 'unreadable', message: 'the copied issue could not be read' };
       const cur = await load();
@@ -605,16 +551,10 @@ export function createCopyPort(startup) {
   });
 }
 
-// ---- the MCP STDIO envelope --------------------------------------------------------------------------------------
-// Newline-delimited JSON-RPC 2.0 on stdin/stdout, one request at a time. Exactly two tools; stdout carries protocol
-// messages only (nothing is ever logged there) and a healthy session writes nothing to stderr.
 const MCP_VERSIONS = Object.freeze(['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05']);
 const SERVER_INFO = Object.freeze({ name: 'readiness', version: '0.1.0' });
 const LINE_MAX = 262144;
 const UNSUPPORTED_ACTS = new Set(['preparation-text', 'blocks', 'comment', 'backlog-followup', 'ruling', 'route']);
-// The closed act schema carries no version or input-digest field: the bound version and scope are enforced by the
-// adoption check, and the only effect is the in-memory copy. The full ActRequest version/input-digest contract is not
-// implemented here (a P1/C3 obligation), which is why this envelope authorizes no live ticket mutation.
 const TOOLS = Object.freeze([
   Object.freeze({
     name: 'inspect',
@@ -634,11 +574,9 @@ const TOOLS = Object.freeze([
 ]);
 const validId = (id) => (typeof id === 'string' ? id.length <= 256 : Number.isSafeInteger(id));
 
-// serve: run until stdin ends; resolves 0 once every queued request has been answered and stdout is flushed.
 export function serve(startup, io = {}, deps = {}) {
   const input = io.input ?? process.stdin;
   const output = io.output ?? process.stdout;
-  // The copied issue is the only port this envelope serves. A jira-kind startup never reaches the credential file here.
   const port = startup.port.kind === 'copy' ? createCopyPort(startup) : null;
   const issueEntry = startup.catalog?.find((e) => e.kind === 'issue');
   let initialized = false;
@@ -648,11 +586,9 @@ export function serve(startup, io = {}, deps = {}) {
 
   async function inspectTool(args) {
     if (!sameKeys(args, ['id']) || typeof args.id !== 'string') return refuse('bad-request');
-    // an inspect needs the same fresh adoption as an act: before adoption, after finish and after a lost lease it reads nothing
     if (!(await checkAdopted(startup, deps)).ok) return { ...NOT_ADOPTED };
     const r = await readCatalogResource(startup, args.id);
     if (r.ok && r.kind === 'issue') {
-      // content, size and sha256 are the admitted file's bytes; labels is the copy's current state (labels_source says so)
       const now = port ? await port.labelsNow() : null;
       return { ...r, labels: now ?? r.labels, labels_source: now === null ? 'admitted-file' : 'copy' };
     }
@@ -683,7 +619,6 @@ export function serve(startup, io = {}, deps = {}) {
     if (hasId && !validId(msg.id)) return fail(null, -32600, 'invalid request');
     const id = hasId ? msg.id : null;
     if (msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') return fail(id, -32600, 'invalid request');
-    // a message with no id is a notification: it gets no answer and has no effect, whatever it names
     if (!hasId) return undefined;
     try {
       switch (msg.method) {
@@ -728,7 +663,6 @@ export function serve(startup, io = {}, deps = {}) {
         const piece = nl === -1 ? text : text.slice(0, nl);
         if (!discarding) {
           buf += piece;
-          // a line over the bound is refused once and its remainder discarded unread
           if (buf.length > LINE_MAX) { buf = ''; discarding = true; enqueue(() => fail(null, -32600, 'request too large')); }
         }
         if (nl === -1) return;
@@ -743,11 +677,6 @@ export function serve(startup, io = {}, deps = {}) {
   });
 }
 
-// ---- host CLI -------------------------------------------------------------------------------------------------
-//   readiness-tools.mjs --startup-config <absolute startup.json>   the MCP STDIO envelope (what the generated MCP config runs)
-//   readiness-tools.mjs init-credentials <primary index.js> <credentials file>   the launcher's private credential step
-//   readiness-tools.mjs --check-catalog                                           the launcher's pre-acquire check: ONE catalog
-//       document on stdin through the same validator the server runs; no file, path, credential or executable is read or named
 async function main(argv) {
   if (argv.length === 1 && argv[0] === '--check-catalog') {
     try {

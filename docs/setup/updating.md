@@ -110,9 +110,12 @@ bash ~/himmel/scripts/adopt.sh --profile core --scope project --dry-run   # prin
 
    `himmelctl update` on a tarball install with the versioned layout takes the
    download-and-swap route instead of the chain.
-2. Read the closing status table: each step reports `updated`, `up-to-date`,
+2. Read the output. The default run prints only what changed, warnings, errors
+   and the closing status table; add `-vvv` for every step
+   ([detail](#output-colour-and-the-install-log)). Each table row reports `updated`, `up-to-date`,
    `skipped`, `failed` or `not-attempted`, and a **DRIFT** block names anything
-   the installer could not converge, each with a remedy line.
+   the installer could not converge, each with a remedy line. The first line is
+   the path of the full log.
 3. Read the `.env migration` block: it shows where each `.env` key would go
    and, without `-y`, refuses and prints the command to rerun with `-y`; after a
    move it names the backup path, and the restore command unless a backup scrub
@@ -128,6 +131,13 @@ bash ~/himmel/scripts/adopt.sh --profile core --scope project --dry-run   # prin
    ```bash
    bash ~/himmel/scripts/adopt.sh --profile core --scope project
    ```
+
+   Add the flag for each opt-in you use: `--with-qmd` (qmd search),
+   `--with-jira` (the Jira CLI) and `--with-guard-plugin` (the `himmel-guard`
+   plugin, `--scope project` only). A re-run without them leaves what is
+   installed in place but does not re-run those steps; it prints a `NOTE` for
+   an existing qmd `himmel` collection or Jira CLI build. `himmelctl` picks the
+   flags from your answers and existing installs.
 
 6. Read the release notes for the version you landed on: a one-time
    migration or a moved config field is carried there, not here.
@@ -221,44 +231,20 @@ itself.
 
 - Telegram pairing, your settings in `~/.himmel` and the install record (add
   `--purge-state`).
-- The himmel download, its `.env`, your worktrees and handover notes.
+- The himmel download, its `.env`, your worktrees and handover notes (the
+  state outside the bridge root).
 - Copied scripts the install record cannot prove are its own.
 
-The `himmel` alias in `~/.local/bin` also stays; delete it yourself. Every
+Deleting Telegram state locally does not revoke the bot token; revoke it through @BotFather
+when you decommission the bot.
+
+The `himmel` alias and the `himmelctl` launchers in `~/.local/bin` are removed
+too, while they still carry himmel's marker. Every
 item, with its path and owner:
 [What changes on your machine](footprint.md).
 
-This is the plan the preview printed on the trial project: a clean starter
-install at project scope on a test VM, on 2026-10-21. It is copied from that
-run; only the throwaway home folder is shortened to `~`.
-
-```text
-==> himmel uninstall (offboard)
-
-This will:
-  1. stop the telegram bun bridge (if running)
-     and disable + remove the telegram-bridge systemd unit the ledger recorded (linger only if it was not already on)
-  2. KEEP telegram pairing + bridge state (pass --purge-state to remove it):
-       ~/.claude/channels/telegram
-       ~/.claude/handover/bridge
-  3. remove HIMMEL-Resume-* scheduled jobs
-     and the cron/at jobs the ledger recorded a cadence arm adding (exact recorded names only)
-  4. uninstall installed Claude plugins from himmel-owned marketplaces
-     (project/local: current project only; USER-SCOPE: affects every repo on this machine; fallback scope: project)
-  5. uninstall this repo's git hooks (pre-commit/pre-push/commit-msg)
-     and restore any of your own hooks himmel displaced (<hook>.himmel-backup -> <hook>)
-  6. unwire ~/.claude/settings.json (statusLine, HIMMEL_REPO,
-     LUNA_VAULT_PATH, HANDOVER_DIR, UNIVERSAL hooks — non-himmel keys untouched)
-     and current-project settings: ~/himmel-trial/.claude/settings.json (himmel's own checkout excluded)
-     and every other project's settings the ledger recorded (himmel's own checkout excluded)
-     and strip himmel's working-principles block from ~/.claude/CLAUDE.md (your own text untouched)
-     and strip himmel's working-principles block from ~/.codex/AGENTS.md (your own text untouched)
-     and remove himmel's claude-hud config: ~/.claude/claude-hud.json
-  7. remove Claude marketplaces with no remaining installed plugins
-  8. REMOVE the himmelctl cache + state: ~/.claude/himmel
-     (install-profile.json, state.json — a re-install would otherwise
-     start from the previous install's profile)
-```
+The preview prints the footprint step by step: what it would stop, keep, uninstall,
+unwire and remove, with the exact paths on your machine.
 
 **Staying? Change a setting or an install profile instead:**
 [install profiles](profiles/README.md) and [settings](../configuration.md).
@@ -281,29 +267,15 @@ otherwise the teardown script's own code is returned. For `uninstall.sh`,
 later steps), and `3` means the live-HOME safety fence refused a wet run.
 
 Under the hood it derives + confirms, then execs
-[`scripts/uninstall.sh`](../../scripts/uninstall.sh), a symmetric eight-step teardown of what `setup.sh`/`adopt` onboard:
-stops the Telegram bridge, removes its pairing + bridge state (only with
-`--purge-state`, and never while the bridge is still running), deletes the
-`HIMMEL-Resume-*` scheduled jobs, uninstalls the installed Claude plugins at
-their own scope, uninstalls the repo's git hooks (and restores a hook that
-install displaced to `<hook>.himmel-backup` when its target is free; otherwise
-it keeps both the current hook and the backup), unwires the user-scope
-`~/.claude/settings.json` keys himmel added, removes the Claude marketplaces
-(only those no installed plugin still needs), and removes the himmelctl
-cache + state dir. A provenance ledger, when install wrote one, decides
-ownership of the six overwrite-prone rows: your own pre-existing statusLine,
-`env.HANDOVER_DIR`, plugins, marketplaces, the claude-hud config and
-adopter-script copies are kept with a printed hand command rather than
-guessed at by template; with no ledger, those same six rows are kept the same
-way (hand command, never guessed) while everything else still falls back to
-template ownership. It is destructive and fail-closed
-(a non-interactive run aborts without `--yes`). Invoke `uninstall.sh` directly
-for the manual or CI path; preview any run with `--dry-run`, and skip
-individual steps with `--skip-plugins` / `--skip-hooks` / `--skip-tasks` /
-`--skip-settings`. A real run on a home folder that holds your Claude login,
-an SSH key or `~/.gitconfig` refuses (exit 3) unless
-`HIMMEL_UNINSTALL_REAL_HOME=1` is set; `himmelctl uninstall` sets it for you
-after you confirm:
+[`scripts/uninstall.sh`](../../scripts/uninstall.sh), a symmetric eight-step teardown of
+what `setup.sh`/`adopt` onboard. `bash scripts/uninstall.sh --help` states each step, the six
+rows a provenance ledger protects from guessing, and every flag. Telegram pairing + bridge
+state go only with `--purge-state`, and never while the bridge is still running. Invoke
+`uninstall.sh` directly for the manual or CI path, and skip steps with `--skip-plugins` /
+`--skip-hooks` / `--skip-tasks` / `--skip-settings`. A real run on a home folder that holds
+your Claude login, an SSH key or `~/.gitconfig` refuses (exit 3) unless
+`HIMMEL_UNINSTALL_REAL_HOME=1` is set; `himmelctl uninstall` sets it for you after you
+confirm:
 
 ```bash
 bash scripts/uninstall.sh --dry-run    # preview; nothing is executed
@@ -317,9 +289,7 @@ The paths it acts on are listed in
 (the script reads it); after the settings step it re-reads the file and prints
 `verified: no himmel wiring left in <file>`.
 
-It deliberately leaves the himmel clone, your `.env`, worktrees, handover state
-outside the bridge root, and non-himmel `settings.json` keys untouched. **hermes
-is not torn down**: it installs outside the repo (`~/.hermes` or
+**hermes is not torn down**: it installs outside the repo (`~/.hermes` or
 `$HERMES_HOME`); stop its gateway and remove that directory by hand if you are
 decommissioning it (see the [hermes runbook](../hermes-runbook.md)).
 
@@ -396,14 +366,21 @@ The himmel *plugins* depend on **how the marketplace was registered**:
   has nothing to fetch over the network; `autoUpdate` only **re-syncs plugins
   from the on-disk dir**, which changes only when you `git pull`. So with the
   default setup, **everything is pull-gated**, plugins included.
-- **Direct-install path** (`claude plugin marketplace add yotamleo-org/Himmel`) uses a
-  **github** source. There `autoUpdate` pulls a separate Claude-managed clone from
-  GitHub, so *plugin* updates arrive without pulling your working checkout, but
-  the core hooks and commands still run from your checkout and **still need a
-  pull**. Every PR that changes a plugin bumps that plugin's version,
-  and Claude Code replaces its cached copy only when the version
-  differs, so a plugin change on `main` reaches this install as soon as it
-  merges. Pin the marketplace source to a release tag to get exactly a release.
+- **Direct-install path** (`claude plugin marketplace add /path/to/Himmel/marketplace`,
+  run once from inside a session as `/plugin marketplace add ...`) registers the
+  `marketplace/` directory of a clone, so it is also a local **`directory`**
+  source and **pull-gated** the same way. The manifest lives under `marketplace/`,
+  not the repo root, so registering the bare GitHub name
+  (`claude plugin marketplace add yotamleo-org/Himmel`) fails with "Marketplace
+  file not found". Every PR that changes a plugin bumps that plugin's version,
+  and Claude Code replaces its cached copy only when the version differs, so a
+  plugin change reaches this install after you `git pull` the clone.
+- **GitHub source with a `path`**: declare the marketplace in
+  `extraKnownMarketplaces` with the entry `"himmel": { "source": { "source": "github",
+  "repo": "yotamleo-org/Himmel", "path": "marketplace/.claude-plugin/marketplace.json" } }`
+  instead of adding a local path ([field shape](https://code.claude.com/docs/en/plugins/marketplace-reference.md#fields-by-type);
+  not run live by himmel). That source is fetched from GitHub, so it is not
+  pull-gated the way the local-path forms are.
 
 Either way: **a `git pull` is required for the full update; `autoUpdate` never
 covers the core hooks.**
@@ -441,7 +418,7 @@ dirty-tree guard defeated for **every** future update (any dirty state), so unse
 it when done. If the reapply conflicts (upstream changed the same file) the pull
 still applies but the step reports `failed` and your changes are preserved in
 `git stash list` for manual recovery. On a clean tree it runs a
-**six-item dependency chain, in order**, each item
+**dependency chain, in order**, each item
 reporting `updated` / `up-to-date` / `skipped` / `failed` / `not-attempted`
 in a closing status table:
 
@@ -477,14 +454,14 @@ statusLine hud re-wire, the graphify pin sync and graph pull, the config UI
 rebuild, the luna-mcp rebuild and `try-restart` of `luna-mcp.service` when the
 pull changed its sources and `~/.local/share/himmel/luna-mcp` resolves to this
 checkout (a failed build leaves the service on its old build),
-the cli-proxy host roll, the installed-marketplaces catch-up, the
+the installed-marketplaces catch-up, the
 himmel plugin install, update and cache refresh, a **plugin install-state
 report** (`marketplace update` only re-syncs *already-installed*
 plugins, so it can't surface a himmel plugin that is missing or being served
 from a non-`@himmel` marketplace; the report prints the
 `claude plugin install …@himmel` / migrate commands for any gap; run it
 standalone with `bash scripts/himmel-update.sh --plugins-check`), a lean
-plugin-set reconcile, the `i-have-adhd` always-on flag, a **retired-plugin
+plugin-set reconcile, a **retired-plugin
 removal offer** (`scripts/machine-setup/remove-retired-plugin.sh`: silent when the retired
 response-compression plugin is absent; on a TTY it asks `Remove now? [Y/n]`
 with the default being remove; a non-interactive run prints the advisory and
@@ -493,6 +470,65 @@ guardrail-mode block checks, the node/npm/bun toolchain report, the probe-tool
 sync, a dependency-readiness report, the working-principles backfill, the
 installer-drift pass and the T3 provider sync. The list in
 `scripts/himmel-update.sh` is the source of truth.
+
+### Output, colour and the install log
+
+`himmel-update.sh` takes three options, in any position. `himmelctl update`
+accepts the same three and passes them on; it passes every `-v` spelling as
+`-vvv` (the updater has one verbose level) and does not take `--only`, so run
+the script directly for that:
+
+| Option | Effect |
+| --- | --- |
+| `-v`, `-vv`, `-vvv`, `--verbose` | Print every step, as the script always did. |
+| `--no-color` | Never colour the output. |
+| `--no-sudo` | Never run `sudo`; print the exact command instead. |
+
+Without `-vvv`, a full update and `--check` hide steps that had nothing to do
+(up to date, skipped, unchanged) and print only genuine changes, warnings and
+action-needed notices, errors, and the status table. `--only <item>` prints the
+chosen step in full. `HIMMEL_UPDATE_VERBOSE=1` and `HIMMEL_UPDATE_NO_SUDO=1`
+are the same switches as environment variables.
+
+Colour is on only when stdout is a terminal. A pipe or file, a non-empty `NO_COLOR`,
+`TERM=dumb` or `--no-color` gives output with no escape codes at all, and `FORCE_COLOR=1`
+turns colour on for a pipe (`NO_COLOR` and `--no-color` still win).
+
+Every full, `--check` and `--only` run writes its whole transcript, whatever
+the verbosity, to `~/.himmel/logs/himmel-update-YYYYMMDD-HHMMSS.log` (mode
+`0600`) and copies it to
+`~/.himmel/logs/himmel-update-latest.log`. The updater creates the log
+directory `0700` when it does not exist; a directory that is already there
+keeps its permissions, and only the log files are forced to `0600`. The first
+line of the output is the
+log path; a failed run ends with a red `✗ himmel-update failed … full log:`
+line naming it. The log redacts secret-shaped values (key=value secrets, bearer and basic
+tokens, common provider key prefixes, JWTs, bot tokens and URL credentials), but it is a
+transcript of what the steps printed: do not paste it anywhere without reading it first.
+`HIMMEL_UPDATE_LOG_DIR` moves the directory. Logs are not pruned.
+
+#### Service refresh and restarts
+
+The update refreshes three services itself, so there is no manual follow-up:
+
+- **afk-sudo root helper** (`--only afk_helper`). When the files under
+  `/usr/local/libexec/himmel` differ from the checkout, a full update at a
+  terminal runs `sudo bash scripts/lib/afk-sudo/install.sh --user <you>` and
+  you may be asked for your password. With `--no-sudo`, `--check`, or no
+  terminal (CI, a pipe, a cron job) it never runs `sudo` and never waits: it
+  warns in yellow and prints that exact command. A failed `sudo` is a
+  `failed` row and a warning, not a failed update.
+- **bypass launch daemon** (`--only bypass_daemon`). Restarted through its
+  service manager whenever its script changed, as before; a failed restart is
+  a red `failed` row.
+- **telegram bridge** (`--only telegram`). When the pull changed
+  `scripts/telegram/**` or `marketplace/plugins/telegram-himmel/**`, a running
+  `telegram-bridge.service` (user unit) is restarted and checked to still be
+  active; `HIMMEL_TELEGRAM_CONFIRM_SECS` (default 3) sets the wait. A stopped
+  unit is left stopped, and a machine without the unit (or whose user bus does
+  not answer) gets a `skipped` row naming why while the update goes on.
+  `--only telegram` restarts it whether or not the files changed, and says so
+  when the unit is absent. `--check` only says `would restart`.
 
 ### The .env migration
 
@@ -507,153 +543,95 @@ The step is `scripts/setup/migrate-env.sh`;
 `bash ~/himmel/scripts/setup/migrate-env.sh --dry-run` prints the plan
 without the rest of the update. It prints key names only, never values.
 
-An apply, from the update or run by hand, prints the plan and the backup path
-first. The script reads no typed answer for the move, so without `-y` (and
-without `ENV_MIGRATION_CONSENT`) it moves nothing, prints the command to rerun
-with `-y` and exits 3. With no terminal at all (piped input, a cron job, a hook)
-it also moves nothing and exits 3. With the consent but without `-y` or a
-terminal, the behaviour keys move. So does a secret no tracked himmel file names
-when there is no unlocked keyring: it goes to the legacy file and leaves `.env`, even
-in an agent session. Docs, `.env.example`, the secrets manifest and the migration's
-own files do not count as naming it, and neither does a reader outside the checkout:
-to keep a secret in `.env` for one, list it in `~/.himmel/env-keep.txt`. Every other
-secret stays in `.env`. The keyring stage and the backup scrub need `-y`, a terminal
-and no agent session. The update never passes `-y`, so
-moving secrets to the keyring is always a command you start yourself:
-`bash ~/himmel/scripts/setup/migrate-env.sh -y`. With no `--env`, `-y` acts only
-on this checkout's `.env`, its primary checkout's, or the himmelctl cache `.env`
-(`~/.claude/himmel/.env`), which is read first when it exists. Inside another
-repository that has a `.env` it refuses (exit 3). In one with no `.env` it prints
-`no .env found; nothing to migrate`, exits 0, and leaves your checkout's `.env` as it
-was. `--env <file>` names a file on purpose.
+An apply, from the update or run by hand, prints the plan and the backup path first. The
+script reads no typed answer for the move, so without `-y` (and without
+`ENV_MIGRATION_CONSENT`) it moves nothing, prints the command to rerun with `-y` and exits
+3. With no terminal at all (piped input, a cron job, a hook) it also moves nothing and
+exits 3. With the consent but without `-y` or a terminal, the behaviour keys move, and so
+does a secret no tracked himmel file names when there is no unlocked keyring (it goes to
+the legacy file and leaves `.env`, even in an agent session). To keep a secret in `.env`
+for a reader outside the checkout, list it in `~/.himmel/env-keep.txt`. The keyring stage
+and the backup scrub need `-y`, a terminal and no agent session. The update never passes
+`-y`, so moving secrets to the keyring is always a command you start yourself:
+`bash ~/himmel/scripts/setup/migrate-env.sh -y`.
 
-Before you run it with `-y`, delete every `NAME=""` or placeholder line from
-`.env`: it is stored in the keyring and served like any value. A real value that
-only a backup holds stays either way: the scrub keeps that line and names the key.
-The exception is a value with an unquoted ` #`, which must be quoted first:
-`K=abc #def` with the item `abc` leaves the backup, its tail too.
+With no `--env`, `-y` acts only on this checkout's `.env`, its primary checkout's, or the
+himmelctl cache `.env` (`~/.claude/himmel/.env`), which is read first when it exists.
+Inside another repository that has a `.env` it refuses (exit 3). In one with no `.env` it
+prints `no .env found; nothing to migrate`, exits 0 and leaves your checkout's `.env` as it
+was. `--env <file>` names a file on purpose. Before you run it with `-y`, delete every
+`NAME=""` or placeholder line from `.env`: it would be stored in the keyring and served like
+any value.
 
-1. **Plan.** One `name  class  destination` line per `.env` key, never a value.
-   The class is `config` (to `~/.himmel/himmel.conf`), `config (policy)` (to
-   `~/.himmel/config.json` `.policy`), `secret` (to the OS keyring), or
-   `unrelated` (another tool's key: `stays (not himmel's, left in place)`). A
-   secret named in `~/.himmel/env-keep.txt` reads `kept (env-keep)`, a blank
-   secret line reads `stays (blank in .env: no value)`, and an `export
-   NAME=` line of a himmel key reads `stays (an export line: ...)`, because the
-   readers do not read it. A key that appears more than once in `.env` reads
-   `stays (it has several entries; keep one)`, whatever its class. The set of
-   secrets comes from `scripts/lib/himmel-secrets names --class secret`.
-2. **Backup.** `.env` is copied to `~/.himmel/env-backups/env.<UTC time>.<pid>`,
-   mode 600, before anything else is written; the path is printed.
-3. **Copy.** Each behaviour and policy key is copied to its new place. A key
-   already set there is left alone; if its value differs, the check asks which
-   one to keep ([mismatch](#the-env-split-what-moves-what-stays-and-a-mismatch)).
-   Secrets go to the keyring through `himmel-secrets import-env`, which prints
-   `stored`, `held` or `failed` per key after reading the value back from the
-   keyring alone, and `shadowed` for a stored key that a project-scope item with
-   another value is served ahead of. A stored `""` or `''` is served as those two
-   characters until a real value replaces it. One import runs at a time per
-   keyring scope; a second
-   migration started together with the first stops with
-   `another import-env ... is running` and removes nothing. A `failed` key stops
-   the run with no line removed. A legacy `~/.config/secrets/himmel.env` is
-   imported the same way, but only when a `.env` exists: with no `.env` the legacy
-   file is left alone, and the run prints "no .env found; nothing to migrate", or
-   `scrub only` when a scrub is owed.
-4. **Check.** The real readers run twice, once with the keys only in `.env`
-   and once with them only in their new place: the shell `load_dotenv` and
-   `load_policy`, the Jira CLI's config, handover-root and release-state
-   readers, and the lanes resolver. Every gate-policy key is compared, moved
-   or not. Any difference, or a reader that fails, prints
-   `MISMATCH <key> (<reader>)` (or a `verify:` line) and no line is removed
-   from `.env`.
-5. **Remove.** Only after the check passes are the moved lines removed from
-   `.env`. A secret's line goes only when it came back `stored`, or, with no
-   unlocked keyring, when the secret went to the legacy file. A key that appears
-   more than once in `.env` does not move, whatever the route: the plan row reads
-   `stays (it has several entries; keep one)`. Delete the extra lines, keep the one
-   you want, and run the command again. Comments and the keys that stay
-   (`held`, `env-keep`, another tool's) are kept byte for byte, and so is the
-   file's mode. Then the backups are scrubbed (the secrets stage ran, so `-y` at a
-   terminal outside an agent session): a file in `~/.himmel/env-backups/` or the
-   `.env` copy in a config-audit backup
-   (`~/.himmel/state/config-audit/backups`, manifest checksums kept true) loses a
-   manifest-secret key's lines (a key `himmel-secrets names --class secret` lists:
-   `scripts/himmelctl/lib/secrets-manifest.json` names it and its class is secret)
-   only when every real value of that key there equals the user-scope keyring item.
-   `export` and duplicate lines count, an
-   empty or quoted-empty line is no value, and a project-scope item never counts.
-   `.env` is no copy for this, because a config-audit restore overwrites it from
-   the backup. An `env-keep` key never leaves. Config-audit copies share one
-   answer: a differing value in any copy keeps the key in all of them. A legacy
-   secrets file loses a key it stored only when all its lines equal the item.
+What an apply does, in order:
 
-   Every other secret line with a value stays and its key is named:
-   `<file> keeps a line for <KEY>` or `config backup <id> keeps a line for <KEY>`.
-   A config-audit backup whose manifest cannot be read is not scrubbed, and the
-   line says so. The names print on every exit once the plan is known: a dry run,
-   nothing to move, no `.env`, no keys, a refusal, or an owed scrub. A keyring
-   that is not unlocked cannot be compared, so the report gives its state,
-   `keyring: locked` for example, and the keys the backups hold lines for, not a
-   claim that they are uncovered. A run that moves nothing but finds an owed scrub
-   (a run killed before it, say) finishes it when you rerun with `-y`; the dry run
-   reports it as `scrub only`, a count of backup files holding lines that match
-   the keyring item.
+1. **Plan.** One `name  class  destination` line per `.env` key, never a value. The class
+   is `config` (to `~/.himmel/himmel.conf`), `config (policy)` (to `~/.himmel/config.json`
+   `.policy`), `secret` (to the OS keyring), or `unrelated` (another tool's key, left in
+   place). A key that stays says why on its row: `kept (env-keep)`, a blank secret line, an
+   `export NAME=` line, or `it has several entries; keep one` (delete the extra lines and
+   run again). An unquoted value with ` #` in it is cut there by the readers, at import
+   too, so quote it first.
+2. **Backup.** `.env` is copied to `~/.himmel/env-backups/env.<UTC time>.<pid>`, mode 600,
+   before anything else is written; the path is printed.
+3. **Copy.** Each behaviour and policy key is copied to its new place. A key already set
+   there is left alone; if its value differs, the check asks which one to keep
+   ([mismatch](#the-env-split-what-moves-what-stays-and-a-mismatch)). Secrets go to the
+   keyring through `himmel-secrets import-env`, which prints `stored`, `held` or `failed`
+   per key after reading the value back from the keyring alone (`shadowed`: a project-scope
+   item with another value is served ahead of it). A `failed` key stops the run with no
+   line removed.
+4. **Check.** The real readers run twice, once with the keys only in `.env` and once with
+   them only in their new place: the shell `load_dotenv` and `load_policy`, the Jira CLI's
+   config, handover-root and release-state readers, and the lanes resolver. Any difference,
+   or a reader that fails, prints `MISMATCH <key> (<reader>)` (or a `verify:` line) and no
+   line is removed from `.env`.
+5. **Remove, then scrub.** Only after the check passes are the moved lines removed from
+   `.env`; comments, the keys that stay and the file's mode are kept byte for byte. Then,
+   at a terminal outside an agent session, the backups are scrubbed: a secret's lines
+   leave `~/.himmel/env-backups/` and config-audit backups only when every real value there
+   equals the keyring item, and every secret line that stays is named
+   (`<file> keeps a line for <KEY>`). A run that finds an owed scrub (a killed run, say)
+   finishes it on the next `-y` run; the dry run reports it as `scrub only`. A run killed
+   mid-scrub can leave that config-audit backup's checksum stale, so restoring it says
+   `result=corrupt` and writes nothing until its next write; a killed run may also leave
+   its mode-700 temp directory behind, and its `.env.migrate.<pid>` goes on the next apply.
 
-   These stay, on purpose. A commented-out secret and a fragment of a multi-line
-   value stay in `.env` and the backups: neither has a key the readers read. An
-   unquoted value with ` #` in it is cut there by the readers, at import too, so
-   quote it first. A backup line of that shape compares by the cut value:
-   `K=abc #def` with the item `abc` compares equal, and the line leaves the backup,
-   its tail too. A kill between the two renames of a config-audit scrub leaves
-   that manifest's checksum stale until its next write; until then a restore of
-   that backup says `result=corrupt` and writes nothing. A kill of the whole run can
-   leave its mode-700 temp directory behind; a killed run's `.env.migrate.<pid>`
-   goes on the next apply.
+On a failed run the report ends with the restore command (`cp <backup> <your .env>`) and an
+`rm` for the backup. After a scrub the report prints no `cp`: the backup no longer holds the
+lines the keyring also holds, and the keyring serves those. `held` and `env-keep` lines are
+still in it. To undo a config move, copy back only the lines you want, then `rm` the backup
+once you are happy.
 
-On a failed run the report ends with the restore command (`cp <backup> <your
-.env>`) and an `rm` for the backup. After a scrub the report prints no `cp`: the
-backup no longer holds the lines the keyring also holds, and the keyring serves
-those. `held` and `env-keep` lines are still in it. To undo a config move, copy
-back only the lines you want, then `rm` the backup once you are happy. A
-config-audit restore overwrites `.env` from its copy, which keeps every line the
-keyring does not hold; the keys it lost come from the keyring.
+With no unlocked keyring the apply is **incomplete**: a secret no tracked himmel file names
+goes to `~/.config/secrets/himmel.env`, the others stay in `.env`, a `WARN` names the
+situation, and it exits 4. The update shows that as `incomplete`, not `failed`.
 
-With no unlocked keyring the apply is **incomplete**: a secret no tracked himmel
-file names goes to `~/.config/secrets/himmel.env` as before, the others stay in
-`.env`, a `WARN`
-names the situation, and it exits 4. The update shows that as `incomplete`, not
-`failed`.
-
-- **Keep-list.** To keep a himmel secret in `.env` for a reader outside this checkout
-  (a station script, another tool), put its name in `~/.himmel/env-keep.txt`,
-  one per line; `#` starts a comment. Names only, never values. Behaviour and
-  gate-policy keys always move.
+- **Keep-list.** To keep a himmel secret in `.env` for a reader outside this checkout (a
+  station script, another tool), put its name in `~/.himmel/env-keep.txt`, one per line; `#`
+  starts a comment. Names only, never values. Behaviour and gate-policy keys always move.
 - **Inside Claude Code** (`/himmel-ops:himmel-update`), an agent may not write
-  `~/.himmel/config.json`, so without the consent the step prints the plan and the
-  command to run at your own prompt, writes nothing, and its status row reads
-  `pending`. With the consent it moves what the consent covers.
-- **Secrets and the consent.** `ENV_MIGRATION_CONSENT` covers the behaviour keys,
-  and a secret no tracked himmel file names when there is no unlocked keyring. The
-  keyring stage
-  needs `-y`, a terminal and no agent session on every path; with the consent but
-  without them, the other secrets stay in `.env` with a line saying why. `-y` at a
-  terminal outside an agent session does not read the consent, so that command
-  moves gate-policy keys too.
+  `~/.himmel/config.json`, so without the consent the step prints the plan and the command
+  to run at your own prompt, writes nothing, and its status row reads `pending`. With the
+  consent it moves what the consent covers.
+- **Secrets and the consent.** `ENV_MIGRATION_CONSENT` covers the behaviour keys, and a
+  secret no tracked himmel file names when there is no unlocked keyring. The keyring stage
+  needs `-y`, a terminal and no agent session on every path. `-y` at a terminal outside an
+  agent session does not read the consent, so that command moves gate-policy keys too.
+
+The header of `scripts/setup/migrate-env.sh` is the full reference for every rule above,
+including the entry and quoting rules and the keyring-comparison rules of the backup scrub.
 
 #### The .env split: what moves, what stays, and a mismatch
 
-- **Moves.** Behaviour keys (`HANDOVER_DIR`, `USER_SLUG`, `LUNA_VAULT_PATH`,
-  `CR_PROFILE`, the `HIMMEL_INITIATIVE` and `HIMMEL_AFK` families, the
-  non-secret Jira settings `JIRA_BASE_URL`, `JIRA_EMAIL`, `JIRA_PROJECT_KEY`,
-  `JIRA_PROJECTS`, `JIRA_CLOUD_ID`, and the rest of the
-  [list](../internals/config-layers.md#the-env-split-what-moves-what-stays-and-a-mismatch))
-  go to `~/.himmel/himmel.conf`. Gate policy (`CR_REQUIRE_CROSS_MODEL`,
-  `CR_FLOOR_FALLBACK`, `ARMAUTOMERGE`) goes to `~/.himmel/config.json`
-  `.policy`. Every himmel secret (API tokens, Telegram keys) goes to the OS
-  keyring. The resolver reads a value from the process environment and the
-  credentials directory first, then the keyring (project scope, then user scope), then the legacy `.env`, so an
-  exported value is not overridden by a keyring item.
+- **Moves.** Behaviour keys go to `~/.himmel/himmel.conf` (the
+  [list](../internals/config-layers.md#the-env-split-what-moves-what-stays-and-a-mismatch)
+  names them). Gate policy (`CR_REQUIRE_CROSS_MODEL`, `CR_FLOOR_FALLBACK`,
+  `ARMAUTOMERGE`) goes to `~/.himmel/config.json` `.policy`. Every himmel secret (API tokens,
+  Telegram keys) goes to the OS keyring. The resolver reads a value from the process
+  environment and the credentials directory first, then the keyring (project scope, then
+  user scope), then the legacy `.env`, so an exported value is not overridden by a keyring
+  item.
 - **Stays.** Every name in `~/.himmel/env-keep.txt`, a secret whose keyring item
   holds another value (`held`: the keyring value is the one served), a blank secret
   line, an `export NAME=` line, and every other tool's key stay in `.env`. The
@@ -661,8 +639,16 @@ names the situation, and it exits 4. The update shows that as `incomplete`, not
 - **Jira URL.** `JIRA_BASE_URL` now resolves from non-empty process env, station
   `.local`, the selected profile, then `himmel.conf`; `.env` is a one-release
   fallback. Station config is a trusted credential destination, guarded against
-  agent writes; repository project config cannot choose it. Verify Jira before
-  deleting the migrated legacy URL line; C74 then stops warning about it.
+  agent writes; repository project config cannot choose it. Check the new home
+  before you delete anything. Open `~/.himmel/himmel.conf` and confirm it has a
+  `JIRA_BASE_URL=` line with your Jira address. If it does not, keep the legacy
+  URL line. If it does, run this from your himmel clone:
+  `JIRA_PROJECT_KEY=<KEY> node scripts/jira/dist/index.js get <KEY>-1`.
+  Replace `<KEY>` with your Jira project key, without the angle brackets.
+  `<KEY>-1` is any ticket you can open. You should see one line with the ticket
+  key, type, status and title, then the ticket text. If it prints an error,
+  keep the legacy URL line. If it works, delete the migrated legacy URL line.
+  `himmel-doctor` then stops warning about it.
 - **Mismatch.** When `~/.himmel` already held a different value for a key, the
   apply prints `these keys hold different values in .env and in ~/.himmel
   (values not shown):`, then one `<KEY>: <.env path>  vs  <~/.himmel file>`
@@ -790,15 +776,11 @@ bash scripts/himmel-update.sh --versions   # the same report, without himmelctl
 and the full commit. A checkout that is not itself a git root prints `unknown`
 for both rather than reading an enclosing repository.
 
-`--all` (`himmel-update.sh --versions`) prints one row per component (the himmel
-checkout, marketplace plugins, jira CLI build, qmd fork, hermes, luna template,
-cli-proxy pin, and node / npm / bun) with the installed value, the available
-one, and `current`, `behind`, `unknown` or `n/a` (not installed here; never
-counted). node is compared with `.nvmrc`; npm and bun have no pin and are shown
-as `info`. The report is **read-only** and runs the same probes as `--check`
-(it pulls, rebuilds and restarts nothing). Exit code: `1` when any component is
-behind, `3` when none is behind but one could not be determined (for example
-offline), `0` otherwise.
+`--all` (`himmel-update.sh --versions`) prints one row per component with the installed
+value, the available one, and `current`, `behind`, `unknown` or `n/a` (not installed here;
+never counted). The report is **read-only** and runs the same probes as `--check`. Exit
+code: `1` when any component is behind, `3` when none is behind but one could not be
+determined (for example offline), `0` otherwise.
 
 ### After upgrading
 
@@ -808,19 +790,22 @@ still need doing:
 
 - **Project-scope adopters must re-run `adopt.sh`.** A pull changes the files
   in this checkout; it does not re-wire a project that adopted himmel at an
-  earlier commit. Re-run the same adopt command you used originally so the
+  earlier commit. Re-run the same adopt command you used originally, opt-in
+  flags included (`--with-qmd`, `--with-jira`, `--with-guard-plugin`), so the
   project's `.claude/settings.json` and hooks pick up whatever this release
   changed.
 - **Read the release notes for the version you landed on.** Any upgrade step
   specific to that release (a one-time migration, a config field that moved,
   a dependency bump) is carried in that release's notes, not repeated here.
 
+To keep a compressed copy of old session transcripts before Claude Code's own
+cleanup deletes them, see [Keep a copy of your session history](session-history.md).
+
 ### Machine-local catch-up
 
 A merged pin bump reaches this checkout's **repo**. It does not reach the
-**machine**. `git pull` updates `scripts/lib/graphify-bin.sh` and
-`scripts/setup/cli-proxy-lane.sh`; it does not reinstall graphify, swap the
-running cli-proxy binary, or reload the qmd daemon.
+**machine**. `git pull` updates `scripts/lib/graphify-bin.sh`; it does not reinstall graphify or reload the
+qmd daemon.
 
 That staleness is invisible to `scripts/check-plugin-drift.sh`. For a
 `tag_release` / `mode: base` entry the guard reads `synced_base` (a literal in
@@ -833,14 +818,6 @@ unconditional rather than drift-driven:
 - **graphify pin sync:** reinstalls at the pinned version. When
   live `graphify-mcp` processes hold the `uv` tool dir it refuses to force and
   prints the exact reinstall command instead.
-- **cli-proxy-api host roll:** rolls the proxy only when the
-  machine's version stamp is **strictly older** than the `VERSION` pin. A host
-  at or ahead of the pin is left alone (never a downgrade), and a version that
-  cannot be compared (no `python3`, or a stamp that is not a version) is left
-  alone too, with the manual roll command printed instead.
-  `cli-proxy-lane.sh` owns the risk when it does roll: pin-aware, refuses to
-  bounce under a live codex-lane client, staged rollback, health-gated on
-  `/v1/models`.
 - **installed-marketplaces catch-up:**
   `scripts/upstreams/update-marketplaces.sh` re-syncs the `mkt-manual` rows
   (`autoUpdate` off) nothing else refreshes. Failure-isolated: every row is
@@ -856,9 +833,9 @@ unconditional rather than drift-driven:
   update`; npm `npm install -g @anthropic-ai/claude-code@latest`; brew/pacman
   installs print the needs-you command, never run), then re-checked; still
   below the floor fails the step. `--check` only reports. Below the floor,
-  armed `console`/`headed-arm`/`arm-resume` launches refuse naming `claude
-  update` (print-only and `--dry-run` warn), and `himmel-doctor` check **C63**
-  WARNs.
+  `chief.sh --arm`, `headed-arm` and `arm-resume` launches refuse naming `claude
+  update` (print-only and `--dry-run` warn), and `himmel-doctor` warns
+  about it.
 - **node/npm/bun toolchain:** reports node against the pinned
   `.nvmrc` at the pin's own granularity (major, major.minor or
   major.minor.patch) as match / behind pin / ahead of pin, and a non-numeric
@@ -871,8 +848,9 @@ unconditional rather than drift-driven:
 
 `--only <item>` re-runs any single step (`pull`, `marketplace`, `jira_cli`,
 `config_ui`, `qmd_fork`, `hermes`, `luna_template`, `graphify`, `graph`,
-`cli_proxy`, `marketplaces`, `toolchain`, `clis`, `plugins`, `plugin-refresh`,
-`tools`, `drift`, `drift-check`, `env_migration`, `t3_providers`) without
+`marketplaces`, `toolchain`, `clis`, `plugins`, `plugin-refresh`,
+`tools`, `drift`, `drift-check`, `env_migration`, `t3_providers`, `bypass_daemon`,
+`telegram`, `afk_helper`) without
 walking the chain, for the one thing that did not land. `t3_providers` makes every launch profile a T3 Code provider
 instance (`docs/internals/t3-provider-instances.md`); it also runs as the last
 advisory step of a full update, and skips with one line when T3 is not installed.
@@ -912,7 +890,7 @@ bash scripts/machine-setup/reconcile-enabled-plugins.sh
 
 It uses a **whitelist**: only floor plugins survive; every other enabled plugin
 (including a future one that ships enabled) is set `false`. **`/himmel-doctor`**
-(check **C15**) reports drift read-only, so you can see the cost before acting.
+(its plugin-drift check) reports drift read-only, so you can see the cost before acting.
 
 **Keep a plugin you actually want:** add it to `~/.claude/settings.local.json`.
 The reconciler reads this sibling file and **bakes its entries into
@@ -945,8 +923,7 @@ echo 'export HIMMEL_RECONCILE_PLUGINS=1' >> ~/.bashrc   # or ~/.zshrc / your pro
 export HIMMEL_RECONCILE_PLUGINS=1                        # this shell, now
 ```
 
-Other lanes inherit this for free: claudex workers seed their config from the
-same `~/.claude/settings.json`. (The codex lane uses a different plugin model: its
+(The codex lane uses a different plugin model: its
 leanness is governed by what `install-himmel-codex.sh` provisions, not an
 `enabledPlugins` map, and himmelctl's full-set enable stays a deliberate opt-in
 that `settings.local.json` protects.)

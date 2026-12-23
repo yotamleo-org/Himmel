@@ -1,13 +1,13 @@
 ---
 name: unslop
-description: Cut AI tells from any writing.
+description: Cut AI tells from any writing. Runs only on request.
 disable-model-invocation: true
 ---
 
 > **Vendored, pinned to a commit.** Source: `cursor/plugins` (pstack), commit
 > `99743e9c151c8537cbbf1f98bb38f34ef3368453`, path `pstack/skills/unslop/SKILL.md`.
 > License: MIT, (c) 2026 Lauren Tan; full text in
-> [`docs/third-party-licenses.md`](../../../docs/third-party-licenses.md#vendored-skill-unslop-mit-lauren-tan).
+> [`scripts/docs/licence-records.md`](../../../scripts/docs/licence-records.md#vendored-skill-unslop-mit-lauren-tan).
 > Rule 13 is dropped (see the gap at that number), and rules 28 and 33 apply only to
 > documents written for a human reader, never routine replies. Deviations and re-sync
 > notes: [`VENDORED.md`](VENDORED.md).

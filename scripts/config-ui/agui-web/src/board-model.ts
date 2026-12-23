@@ -5,7 +5,7 @@ import { fleetSections, type Filters, type Row } from "./fleet-model";
 export const STAGES = ["dispatch", "live", "pr", "ready", "go", "merged"] as const;
 export type Stage = (typeof STAGES)[number];
 export const BOARD_URL = (console: string) => `/api/agui/board?console=${encodeURIComponent(console)}`;
-export const BRIEF_URL = (worker: string) => `/api/agui/brief?leg=${encodeURIComponent(worker)}`;
+export const BRIEF_URL = (worker: string) => `/api/agui/brief?worker=${encodeURIComponent(worker)}`;
 
 export type Legend = Record<string, Record<string, { color: string; label: string }>>;
 const FAILURE_KINDS = new Map([["denied", "denial"], ["error", "error"], ["traj", "traj"], ["suite", "suite"], ["blocked", "blocked"]]);
@@ -21,7 +21,6 @@ export type Succession = {
   tool: string; from: string; to: string; started: string | null; live_at: string | null; wall_min: number | null; turns: number; eq: number;
   legs_quoted: number; legs_silent: number; target: { eq: number; turns: number }; pass: boolean; recommendation: string;
 };
-// A note the chief writes with board-section.mjs; the route serves them in the stored order.
 export type Section = { id: string; title: string; body: string; tone: string; order?: number };
 export type Board = {
   schema: "himmel.board/1"; generated_at: string; console: { name: string };
@@ -39,38 +38,95 @@ export type Board = {
     failures: { classes: { class: string; sessions: number; route: string }[]; [k: string]: unknown } | null;
     tools: Succession[];
   };
+  queue?: BoardQueue;
   legend: Legend; cards: Record<"velocity" | "health" | "tools" | "roadmap", { recommendation: string }>;
 };
 
-// Shape only: a non-array is no sections, a section with a non-string field is dropped, the order is the writer's.
 const sectionsOf = (raw: unknown): Section[] => !Array.isArray(raw) ? [] : raw.flatMap((s: any) =>
   typeof s?.id === "string" && typeof s.title === "string" && typeof s.body === "string" && typeof s.tone === "string"
     ? [{ id: s.id, title: s.title, body: s.body, tone: s.tone, ...(typeof s.order === "number" ? { order: s.order } : {}) }] : []);
 
-// The one reader of board.mjs's old wire keys, which it emits until its writer flips. The browser has no
-// HIMMEL_LEGACY_NAMES switch, so the fallback is always on. The removal of the legacy names deletes this whole function.
+export const QUEUE_DISPLAY_MAX = 50;
+export type QueueItem = { n: number; key: string; priority: string; title: string };
+export type BoardQueue = { version: string; total: number; doc: string; pline: string; state: "ok" | "unknown" | "unavailable"; reason: string; incoming_total: number; incoming: QueueItem[] };
+export type IncomingQueueRow = QueueItem & { displayPriority: string; line: string };
+export type IncomingQueueView =
+  | { heading: string; kind: "ok"; rows: IncomingQueueRow[]; more: number; moreLine: string | null; emptyNote: string | null }
+  | { heading: string; kind: "unknown" | "unavailable"; message: string; rows: []; more: 0; moreLine: null; emptyNote: null };
+
+const isNonNegInt = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0;
+const isPosInt = (v: unknown): v is number => isNonNegInt(v) && v >= 1;
+const incompleteQueue = (): BoardQueue => ({ version: "", total: 0, doc: "", pline: "", state: "unavailable", reason: "incomplete", incoming_total: 0, incoming: [] });
+
+function queueOf(raw: unknown): BoardQueue | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return incompleteQueue();
+  const q = raw as Record<string, unknown>;
+  const emptyIncoming = q.incoming_total === 0 && Array.isArray(q.incoming) && q.incoming.length === 0;
+  if (q.state === "unavailable") {
+    if (q.version !== "" || q.doc !== "" || q.pline !== "" || q.total !== 0 || !emptyIncoming) return incompleteQueue();
+    if (typeof q.reason !== "string" || !q.reason.trim()) return incompleteQueue();
+    return { version: "", total: 0, doc: "", pline: "", state: "unavailable", reason: q.reason.trim(), incoming_total: 0, incoming: [] };
+  }
+  if (q.state !== "ok" && q.state !== "unknown") return incompleteQueue();
+  if (typeof q.version !== "string" || typeof q.doc !== "string" || typeof q.pline !== "string" || q.reason !== "" || !isNonNegInt(q.total)) return incompleteQueue();
+  const { version, doc, pline, total } = q as { version: string; doc: string; pline: string; total: number };
+  if (q.state === "unknown") return emptyIncoming ? { version, total, doc, pline, state: "unknown", reason: "", incoming_total: 0, incoming: [] } : incompleteQueue();
+  const count = q.incoming_total;
+  if (!isNonNegInt(count) || count > total || !Array.isArray(q.incoming)) return incompleteQueue();
+  const len = q.incoming.length;
+  if (count <= QUEUE_DISPLAY_MAX ? len !== count : len < QUEUE_DISPLAY_MAX || len > count) return incompleteQueue();
+  const seenKeys = new Set<string>();
+  const seenNums = new Set<number>();
+  const incoming: QueueItem[] = [];
+  for (const item of q.incoming as any[]) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return incompleteQueue();
+    if (!isPosInt(item.n) || item.n > total || seenNums.has(item.n)) return incompleteQueue();
+    if (typeof item.key !== "string" || !item.key.trim() || seenKeys.has(item.key)) return incompleteQueue();
+    if (typeof item.title !== "string") return incompleteQueue();
+    if (item.priority !== undefined && item.priority !== null && typeof item.priority !== "string") return incompleteQueue();
+    seenNums.add(item.n);
+    seenKeys.add(item.key);
+    incoming.push({ n: item.n, key: item.key, priority: typeof item.priority === "string" ? item.priority : "", title: item.title });
+  }
+  return { version, total, doc, pline, state: "ok", reason: "", incoming_total: count, incoming };
+}
+
+export function incomingQueueView(queue: BoardQueue | undefined, boardError: string | null = null): IncomingQueueView | null {
+  const failure = typeof boardError === "string" ? boardError.trim() : "";
+  if (failure) return { heading: "Incoming, in queue order", kind: "unavailable", message: `queue unavailable — ${failure}`, rows: [], more: 0, moreLine: null, emptyNote: null };
+  if (!queue) return null;
+  if (queue.state === "unavailable") return { heading: "Incoming, in queue order", kind: "unavailable", message: `queue unavailable — ${queue.reason || "incomplete"}`, rows: [], more: 0, moreLine: null, emptyNote: null };
+  const heading = `Incoming, in queue order — ${queue.version || "current"}, ${queue.total} numbered (Epics and Sub-tasks unnumbered), order of ${queue.doc || "none"}`;
+  if (queue.state === "unknown") return { heading, kind: "unknown", message: "incoming unknown: a worker or open-PR read failed", rows: [], more: 0, moreLine: null, emptyNote: null };
+  const rows = queue.incoming.slice(0, QUEUE_DISPLAY_MAX).map((r) => {
+    const displayPriority = r.priority.trim() || "no priority";
+    return { ...r, displayPriority, line: `#${r.n} of ${queue.total} · ${r.key} · ${displayPriority} · ${r.title}` };
+  });
+  const more = Math.max(0, queue.incoming_total - rows.length);
+  return {
+    heading, kind: "ok", rows, more,
+    moreLine: more > 0 ? `+${more} more incoming: the full order is on the tracker page` : null,
+    emptyNote: rows.length === 0 && more === 0 ? "No incoming tickets in queue." : null,
+  };
+}
+
 export function normalizeBoard(raw: any): Board {
-  const { legs: oldWorkers, sections: rawSections, sections_error: rawError, ...rest } = raw; // legacy wire fallback
-  const workerOf = ({ leg: oldName, ...r }: any) => ({ ...r, worker: r.worker ?? oldName }); // legacy wire fallback
-  const { leg_time: oldTime, ...trends } = raw.trends; // legacy wire fallback
-  const time = trends.worker_time ?? oldTime ?? { unit: "min", today: [] }; // legacy wire fallback
+  const { sections: rawSections, sections_error: rawError, queue: rawQueue, ...rest } = raw;
+  const queue = queueOf(rawQueue);
   return {
     ...rest,
     sections: sectionsOf(rawSections),
     ...(typeof rawError === "string" ? { sections_error: rawError } : {}),
-    workers: (rest.workers ?? oldWorkers).map(workerOf), // legacy wire fallback
-    needs_you: raw.needs_you.map(workerOf),
-    trends: { ...trends, worker_time: { ...time, today: time.today.map(workerOf) } },
+    ...(queue ? { queue } : {}),
+    trends: { ...raw.trends, worker_time: raw.trends.worker_time ?? { unit: "min", today: [] } },
   };
 }
 
 export type Joined = { worker: BoardWorker; row: Row | null; need: Need | null };
-// A board card per board worker: its fleet row (null when the census has no live session for it) and what it needs.
 export function joinBoard(rows: Row[], board: Board): Joined[] {
-  // the board labels a worker by its number (N2339); a fleet row is its doc stem, whose -N2339[b]- names the same worker.
   const label = (name: string) => /-(N\d+)[a-z]?-/.exec(name)?.[1] ?? name;
   const byLabel = new Map<string, Row>();
-  // a live hop beats a finished one; of several live hops the newest start wins, whatever the input order.
   const start = (r: Row) => r.runtime?.startedAt ?? 0;
   for (const r of rows) {
     const cur = byLabel.get(label(r.name));
@@ -80,8 +136,6 @@ export function joinBoard(rows: Row[], board: Board): Joined[] {
   return board.workers.map((worker) => ({ worker, row: byLabel.get(worker.worker) ?? null, need: need.get(worker.worker) ?? null }));
 }
 
-// The needs-you cards the rail's filters leave: a worker shows when its fleet row is on the page (a worker with no row
-// hides once any filter is on, as it cannot match one).
 export function needsShown(joined: Joined[], rows: Row[], filters: Filters): Joined[] {
   const needing = joined.filter((j) => j.need);
   if (!filters.lanes.length && !filters.states.length && !filters.text.trim()) return needing;
@@ -90,7 +144,6 @@ export function needsShown(joined: Joined[], rows: Row[], filters: Filters): Joi
   return needing.filter((j) => j.row && on.has(j.row.name));
 }
 
-// The Brief panel's text and error: a new request starts from neither, so a changed token or row never shows the last one's.
 export type BriefState = { text: string | null; err: string | null };
 export const BRIEF_IDLE: BriefState = { text: null, err: null };
 export function briefNext(s: BriefState, a: { kind: "start" } | { kind: "text"; text: string } | { kind: "error"; err: string }): BriefState {
@@ -98,18 +151,15 @@ export function briefNext(s: BriefState, a: { kind: "start" } | { kind: "text"; 
 }
 
 const ms = (iso: string | null) => (iso ? Date.parse(iso) : NaN);
-// one band per stage reached, each ending where the next reached stage starts; the last runs to `now` (or its merge).
 export function stageSegments(l: BoardWorker, now: number): { stage: Stage; from: number; to: number }[] {
   const reached = STAGES.filter((s) => Number.isFinite(ms(l.stages[s]))).map((s) => ({ stage: s, from: ms(l.stages[s]) }));
   return reached.map((r, i) => ({ ...r, to: i + 1 < reached.length ? reached[i + 1].from : r.stage === "merged" ? r.from : Math.max(r.from, now) }));
 }
 
-// The drawer: where it is, and the places it left (its own history, so Back stays inside the panel).
 export type Drawer = { worker: string; stage: Stage; back: { worker: string; stage: Stage }[] };
 export const openAt = (from: Drawer | null, worker: string, stage: Stage): Drawer =>
   from && (from.worker !== worker || from.stage !== stage) ? { worker, stage, back: [...from.back, { worker: from.worker, stage: from.stage }].slice(-20) } : from ?? { worker, stage, back: [] };
 
-// left/right move between stages, up/down between workers (the order the page lists them), Esc closes (null), Backspace goes back.
 export function applyKey(d: Drawer, key: string, workers: string[]): Drawer | null {
   if (key === "Escape") return null;
   if (key === "Backspace") {
@@ -124,7 +174,6 @@ export function applyKey(d: Drawer, key: string, workers: string[]): Drawer | nu
   return to ? openAt(d, to.worker, to.stage) : d;
 }
 
-// #t=<token>&console=<doc>&tab=trends&k=s.<worker>.<stage>; a worker label holds no dot, so the stage is after the last one.
 export function viewHash(token: string, console: string | null, tab: "fleet" | "trends", k: { worker: string; stage: Stage } | null): string {
   const p = new URLSearchParams({ t: token });
   if (console) p.set("console", console);
@@ -139,7 +188,6 @@ export function parseView(hash: string): { tab: "fleet" | "trends"; k: { worker:
   return { tab: p.get("tab") === "trends" ? "trends" : "fleet", k: m && stage ? { worker: m[1], stage } : null };
 }
 
-// GET /api/rollup: the weekly roll-up as three cards (scripts/config-ui/rollup.ts); deltas and sentence are the server's.
 export const ROLLUP_URL = "/api/rollup";
 export type RollupCompared = { key: string; value: number; delta: number | null; partial: boolean };
 export type RollupCard = {

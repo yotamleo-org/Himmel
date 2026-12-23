@@ -92,16 +92,8 @@ function isClaudeModel(model) {
 // display.modelSource: "stdin" shows what Claude Code requested, "transcript" what the
 // API served, and "auto" switches to the served model only when a proxy swapped in a
 // non-Claude model.
-export function isClaudexLane(env = process.env) {
-    return env.CLAUDEX_LANE_OK === '1';
-}
 export function resolveModelName(stdin, transcript, modelSource = 'stdin') {
     const stdinModel = getModelName(stdin);
-    // himmel delta: the claudex lane drives Codex, not Claude, so
-    // stdin's model fields describe the harness, not the model serving the session.
-    if (isClaudexLane()) {
-        return process.env.CODEX_MODEL?.trim() || process.env.ANTHROPIC_MODEL?.trim() || `${stdinModel}?`;
-    }
     const servedModel = sanitizeTranscriptModel(transcript?.lastAssistantModel);
     if (modelSource === 'stdin' || !servedModel) {
         return stdinModel;

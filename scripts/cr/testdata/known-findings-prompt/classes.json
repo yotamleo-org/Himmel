@@ -1,0 +1,284 @@
+{
+ "classes": [
+  {
+   "id": "errexit-false-positive",
+   "kind": "rebuttal",
+   "rung": "advisory",
+   "title": "errexit hazards claimed in scripts that do not (or do not relevantly) use set -e",
+   "globs": [
+    "scripts/**/*.sh",
+    "templates/**/*.sh"
+   ],
+   "match": "errexit|set -e\\b|bare `?wait|rm -f",
+   "canonical": "House style is `set -uo pipefail` WITHOUT errexit (shell-lint flags `set -e` itself). In a file that does not enable errexit, an errexit-interaction finding has no premise. In a file that DOES set -e: a failing command in a NON-FINAL position of an `&&` list is exempt (`[ -n \"$x\" ] && v=1` mid-list never aborts); bare `wait` (no operand) returns 0 even when jobs failed; `rm -f <missing-path>` succeeds. One-reply test: `grep -nE '^[[:space:]]*set[[:space:]]+-[A-Za-z]*e' <file>` empty = no premise, unless the file is run as `bash -e`, sets `set -o errexit`, or inherits errexit from a sourcing caller (check those too before disproving); otherwise quote that prologue line plus the construct's actual status, then mark disproved. The detector pre-flags exactly these three shapes (whole-line `rm -f`, whole-line `wait`, `[ ... ] && var=`); a hit means a critic is likely to raise it, not that it is wrong.",
+   "prompt": true
+  },
+  {
+   "id": "octal-leading-zero",
+   "kind": "rebuttal",
+   "rung": "advisory",
+   "title": "leading-zero operands: decimal in `[ ]`, octal only in arithmetic contexts",
+   "globs": [
+    "scripts/**/*.sh",
+    "templates/**/*.sh"
+   ],
+   "match": "octal|leading[- ]zero",
+   "canonical": "`[ \"$a\" -gt \"$b\" ]` (single bracket, and `test`) compares digit strings as DECIMAL — leading zeros (`date +%m` = 08) never trigger octal there; disprove. Octal contexts are `$(( ))`, `(( ))`, `let` AND the double-bracket `[[ a -gt b ]]` (its numeric operators evaluate arithmetically, so `[[ 08 -gt 5 ]]` errors): there, normalise an operand that can carry a leading zero (date fields, env/user input) with `$((10#$var))` — that is the one legitimate fix in this class. One-reply test: is the comparison inside a single `[ ]`? Then disproved. The detector flags both sides: arithmetic on env-shaped (UPPERCASE) operands without 10# (real), and a single-bracket numeric compare against a `date +%X` or a leading-zero literal (the shape critics wrongly raise).",
+   "prompt": true
+  },
+  {
+   "id": "handover-root-bootstrap",
+   "kind": "rebuttal",
+   "rung": "advisory",
+   "title": "handover-path.sh / handover_root demanded of a script that touches no handover path",
+   "globs": [
+    "scripts/**/*.sh"
+   ],
+   "match": "handover_root|handover-path|HANDOVER_DIR",
+   "canonical": "The scripts/handover/CLAUDE.md rule (source scripts/lib/handover-path.sh, call handover_root) binds a script that READS, WRITES or RESOLVES handover state at runtime. A pure test, a helper that only mentions scripts/handover/ in a comment, a hook that pattern-matches the string 'handovers/', and BRIDGE_ROOT lane-session state (a different root) are out of scope — disprove with one line naming what the script actually touches. Four sub-shapes recur, and all are out of scope unless the script itself resolves handover state: (a) TRANSITIVE — the script only invokes another script that resolves the root (handover-bridge.sh -> append-cr-findings.sh); (b) REPO_ROOT — deriving a checkout root is not handover state (test-machine-setup-hermetic.sh); (c) 'resolves or creates filesystem paths' / Git common-directory state, which is CR-ledger state under .git, not handover state (panel-first-pass.sh, git-show-safe.sh); (d) the BLANKET form, 'add the bootstrap to every new or modified shell script', which carries no premise at all. One-reply test: `grep -nE 'handovers/|handover_root|HANDOVER_DIR' <file>` empty = the script touches no handover path, disproved. The detector flags the opposite, real defect (a literal handovers/ path built in a script instead of handover_root) and, as a pre-rebuttal, the two shapes critics most often mis-cite: a `git rev-parse ... --git-common-dir` (CR-ledger state under .git, sub-shape c) and a `BRIDGE_ROOT=` assignment (lane-session state, a different root).",
+   "prompt": true
+  },
+  {
+   "id": "jq-alternative-swallows-false",
+   "kind": "fix",
+   "rung": "advisory",
+   "title": "jq's `//` swallows `false` as well as `null` — use has()/type for presence, not `// empty`",
+   "globs": [
+    "scripts/**/*.sh",
+    "scripts/**/*.mjs",
+    "scripts/**/*.js",
+    "templates/**/*.sh",
+    "marketplace/**/*.sh"
+   ],
+   "match": "jq[^\\n]{0,60}//|alternative operator",
+   "canonical": "jq's `//` treats `false` exactly like `null`, so `.field // empty` is NOT a presence test — it silently swallows a legitimate `false`, and the caller takes the absent branch while reporting success. Ask the question you mean: presence -> `has(\"field\")`; presence plus a type contract -> `(.field | type) == \"string\"` (better than has(), because it also rejects malformed values); a value that may legitimately be false -> read it explicitly, `if has(\"f\") then (.f|tostring) else \"absent\" end`. Do NOT over-correct into treating ANY present value as the signal: on #2071 that flipped a malformed payload (true / 123 / {}) into a DENY, and a fail-open workflow guard must ALLOW on an unreadable payload. Key the fix on the field's documented contract, not on 'stop using //'. Mark a deliberate benign default with `# jq-alt-ok: <why>`.",
+   "prompt": true
+  },
+  {
+   "id": "non-ascii-bracket-expression",
+   "kind": "fix",
+   "rung": "advisory",
+   "title": "non-ASCII literal inside a grep/sed/awk bracket expression never matches under the default locale — use an alternation",
+   "globs": [
+    "scripts/**/*.sh",
+    "templates/**/*.sh",
+    "marketplace/**/*.sh"
+   ],
+   "match": "non-ASCII|em[- ]dash|bracket expression",
+   "canonical": "A bracket expression containing a multi-byte literal (em dash U+2014, arrows, box-drawing) is locale-dependent: under an unset LANG the class silently never matches, so the guard is green forever. Measured on the repo's own skip marker `<name>: SKIPPED — 0 cases ran`: `[—-]` matched nothing while the alternation `(—|-)` matched the same line (PR #2070). Spell it as an alternation — ERE `(—|-)`, BRE `\\(—\\|-\\)` — or match the byte sequence under LC_ALL=C, or normalise the text first. The same trap bites the matcher you write to FIND this bug: PCRE `[\\x80-\\xff]` under a UTF-8 locale is a CODEPOINT class U+0080-U+00FF and so cannot match U+2014 — run that sweep under LC_ALL=C, and positive-control it on a planted line before trusting a zero. Mark a deliberate non-ASCII class with `# non-ascii-ok: <why>`.",
+   "prompt": true
+  },
+  {
+   "id": "test-fixture-stub-fidelity",
+   "kind": "rebuttal",
+   "rung": "prompt",
+   "title": "stub-fidelity / over-verification findings against a test fixture",
+   "globs": [
+    "**/test-*.sh",
+    "**/testdata/**",
+    "**/*.test.ts",
+    "**/*.test.mjs",
+    "**/tests/**"
+   ],
+   "match": "stub|over-verif",
+   "canonical": "A fixture stub models only the behaviour under test; the suite asserts outcomes via marker files and captured output. 'The stub does not mimic X' is a finding only when X is on the path the case asserts — otherwise disprove, citing the assertion the case actually makes.",
+   "prompt": true
+  },
+  {
+   "id": "docs-prose-relitigation",
+   "kind": "rebuttal",
+   "rung": "prompt",
+   "title": "doc-wording findings that contradict the implementing script",
+   "globs": [
+    "docs/**/*.md",
+    ".claude/commands/*.md",
+    "**/CLAUDE.md",
+    "**/README.md"
+   ],
+   "match": "decision record|state repo|<state-repo>",
+   "canonical": "A doc that states the implemented contract is not wrong because a reviewer expected another design, and parameterised paths (<state-repo>/…, $HANDOVER_DIR, C:/Users/<you>/…) are deliberately unresolvable here. Critic (diff only, no tools): raise a doc-vs-code contradiction only when the contradicting code is IN the diff, or the inconsistency is prose-vs-prose within the diff — cite both lines. Adjudicator: before agreeing, open the script the prose describes and agree only when you can cite the line it contradicts.",
+   "prompt": true
+  },
+  {
+   "id": "pr-check-anchor-handshake-escalation",
+   "kind": "rebuttal",
+   "rung": "prompt",
+   "title": "PR_CHECK_ANCHOR_DELEGATED handshake called forgeable => privilege escalation",
+   "globs": [
+    "scripts/cr/pr-check-context.sh"
+   ],
+   "canonical": "`pr-check-context.sh` reads its trust anchor from the environment: `anchor=\"${HIMMEL_REPO:-}\"`. Any actor who can set `PR_CHECK_ANCHOR_DELEGATED` can equally set `HIMMEL_REPO=/attacker/checkout`, which redirects every anchor-side decision into attacker-controlled code BEFORE the handshake is ever consulted -- strictly weaker than an attack the actor can already mount, so forging the handshake grants no additional capability. A one-time unguessable token does not change this: the anchor process that would MINT the token is itself selected by `HIMMEL_REPO` -- against an environment-controlling actor, the attacker mints the token. The one shape that WOULD be a real escalation -- the repo under review injecting the variable without owning the launching shell -- is already closed: the script loads no `.env`, and its only `source` is `\"$HIMMEL_ROOT/scripts/guardrails/lib.sh\"`, where `HIMMEL_ROOT` derives from the script's own location and is fail-closed against not being a himmel checkout. SCOPE: this rebuts the ESCALATION premise only (forging the handshake gains capability). It does NOT cover the narrower, REAL residual -- the handshake binds to the anchor PATH only, not to (branch, head), so a STALE `PR_CHECK_ANCHOR_DELEGATED` surviving in the same shell is accepted at any branch/head and silently suppresses the delegation ledger row while still reporting `delegated=yes` (open). Raise that one with a concrete stale-value repro; do not re-raise this one.",
+   "prompt": true
+  },
+  {
+   "id": "cr-avail-artifact-perspective-scoping",
+   "kind": "rebuttal",
+   "rung": "prompt",
+   "title": "CR-ledger availability rows claimed to need artifact/perspective scoping",
+   "globs": [
+    "scripts/cr/handover-bridge.sh",
+    "scripts/cr/clear-review-marker.sh",
+    "scripts/cr/ledger-append.sh"
+   ],
+   "canonical": "The availability supersession identity is (head, model) ONLY, and that is deliberate, not an oversight. ledger-append.sh states it inline: \"availability is a property of the critic+commit pair, so a critic down at one head is down regardless of which review arm (artifact/perspective) probed it\". Matching on those conjuncts was the bug an earlier change removed -- it left stale `unavailable` evidence alive when the `ok` came back on a different arm. clear-review-marker.sh does the same plain last-write-wins per model, and any consumer that scopes differently would report an effective availability the GATE disagrees with, which is a harder failure to diagnose than the collision being alleged. Verify the cited code keys on (head, model) and mark disproved. SCOPE: this rebuts the availability claim only. The sibling claim about AMEND rows omitting branch is REAL and separately tracked -- amend rows carry an empty `branch`, so that one cannot be fixed in a consumer either, but it is not this class.",
+   "prompt": true
+  },
+  {
+   "id": "test-setup-unchecked-vacuous-green",
+   "kind": "checklist",
+   "rung": "prompt",
+   "title": "test setup or child-process status unchecked — the suite cannot fail (vacuous green)",
+   "globs": [
+    "scripts/**/test-*.sh",
+    "scripts/**/tests/**/*.sh",
+    "templates/**/test-*.sh",
+    "marketplace/**/test-*.sh"
+   ],
+   "match": "vacuous|positive control",
+   "canonical": "A test whose SETUP can fail silently reports success for the wrong reason. Five shapes recur: (a) `TMP=$(mktemp -d ...)` with the status unchecked — on failure TMP is empty and every later \"$TMP/x\" path resolves to /x or the cwd; (b) a required tool (jq, node) assumed present, so the assertion never runs; (c) a child suite invoked with its exit status discarded, so a child that never completed reads as a pass; (d) a negative control whose else-branch is PASS with no error arm (`if grep -Eq \"$p\" <<<\"$h\"; then FAIL; else PASS; fi` folds grep status 2 — malformed ERE, unreadable input — into \"absent\"; branch 0 / 1 / anything else, and make the last a hard failure naming the status); (e) a hermetic PATH built from a hardcoded tool list is a stale snapshot — a later early dependency, or the assertion's own tool (cmp), is missing and the case exits command-not-found or on a same-rc early check, so reconcile the list against every binary reachable before the assertion. Check the setup and exit non-zero naming what was missing, and give every negative control a positive control proving the matcher can fire at all. This is the repo's own vacuous-verdict doctrine applied to test scaffolding: a zero from a probe you have not positive-controlled is not evidence.",
+   "prompt": true
+  },
+  {
+   "id": "exit-contract-drift",
+   "kind": "checklist",
+   "rung": "prompt",
+   "title": "an exit code gains a second meaning without its documented contract being updated",
+   "globs": [
+    "scripts/**/*.sh",
+    "docs/**/*.md",
+    ".agents/**/*.md"
+   ],
+   "match": "exit contract|exit code|\\brc=[0-9]",
+   "canonical": "Scripts here publish their exit codes in a header comment (`# Exit: 0 ok, 2 usage, ...`) and runbooks branch on them. When a change makes an existing code reachable by a second path, or adds a new one, the header AND every doc that branches on it move in the same commit — otherwise a caller keeps treating one code as one condition. State the full set of conditions for that code, not only the new one.",
+   "prompt": true
+  },
+  {
+   "id": "suggestion-verdict-flow",
+   "kind": "rebuttal",
+   "rung": "prompt",
+   "title": "Suggestion findings need a verdict for the marker gate even though they never enter blocking counts — the flow is documented",
+   "globs": [
+    ".agents/**/*.md",
+    ".claude/commands/*.md",
+    "scripts/cr/*.sh",
+    "docs/internals/*.md"
+   ],
+   "match": "Suggestion finding|adjudication flow|blocking count",
+   "canonical": "Both facts are true at once and the runbooks already say so, so a finding that one contradicts the other rests on a false premise. Suggestions never enter the BLOCKING severity counts (a Suggestion-only round is 0 Critical / 0 Important), and they still require an explicit verdict, because clear-review-marker.sh gate 4 refuses on ANY finding carrying an empty verdict regardless of severity — the panel writes its own rows with verdict:\"\". That was adjudicated (option (a): the gate is right, the runbook sentence was aligned to it) after it cost a full round on #2057. Any of fixed / deferred / disproved is a valid disposition; a truthful `deferred` with a reason is the right answer for a real-but-out-of-scope suggestion.",
+   "prompt": true
+  },
+  {
+   "id": "doc-or-comment-contradicts-code",
+   "kind": "checklist",
+   "rung": "prompt",
+   "title": "a header, comment, usage text or doc paragraph says X while the code does Y",
+   "globs": [
+    "scripts/**",
+    "docs/**",
+    ".claude/commands/**",
+    "marketplace/**",
+    "templates/**"
+   ],
+   "match": "contradict|inconsistent with|out of date|no longer (match|reflect|true|accurate)|does not match|mismatch",
+   "canonical": "For every comment, header contract, usage line, error message or doc paragraph the diff touches or sits next to, read the code under it and check the two still agree: the behaviour it states, the exit codes, defaults, ordering, paths and the fail direction. Fix the prose or the code in the same PR. docs-flag-drift only catches a removed `--flag` token still named in a doc; a renamed function, marker or exit code, and a comment above a changed branch, have no detector.",
+   "prompt": true
+  },
+  {
+   "id": "race-lock-toctou",
+   "kind": "checklist",
+   "rung": "prompt",
+   "title": "check-then-act on shared state (lock, owner file, cursor, ledger) that is not one atomic step",
+   "globs": [
+    "scripts/**/*.sh",
+    "templates/**/*.sh",
+    "marketplace/**/*.sh",
+    "scripts/**/*.mjs",
+    "scripts/**/*.js"
+   ],
+   "match": "\\brace\\b|TOCTOU|(?<![a-z])lock|atomic",
+   "canonical": "Where the diff reads shared state and then acts on what it read (lock dir, owner.json, a cursor or ledger file, a pid), ask whether the check and the act are one atomic operation (mkdir CAS or flock; rename and a single small O_APPEND write only publish atomically, they do not make a preceding read and decision atomic, so a read-then-update needs a lock or compare-and-swap across both), whether a release verifies the token it owns, and what a concurrent actor sees between the two. Use the shared lock helper rather than a new ad-hoc one. A documented, bounded window that the code names as an accepted residual is not a finding; an undocumented one is.",
+   "prompt": true
+  },
+  {
+   "id": "fail-open-swallow",
+   "kind": "checklist",
+   "rung": "prompt",
+   "title": "a status-bearing command's failure is swallowed (|| true, 2>/dev/null) so the script proceeds on a lie",
+   "globs": [
+    "scripts/**/*.sh",
+    "templates/**/*.sh",
+    "marketplace/**/*.sh",
+    "scripts/**/*.mjs",
+    "scripts/**/*.js"
+   ],
+   "match": "\\|\\| true|2>/dev/null|swallow|silently",
+   "canonical": "For every `|| true`, `2>/dev/null` or ignored status the diff adds, decide whether the command's result steers what happens next. If it does, check the status and exit non-zero naming what failed, or record why proceeding is safe in a comment on that line. Cleanup, probes whose absence is a normal answer, and workflow nudges documented as fail-open are fine; a swallowed git, gh, curl, jq, node, mkdir, cp, mv or rm whose output is used later is not.",
+   "prompt": true
+  },
+  {
+   "id": "non-hermetic-test-env-leak",
+   "kind": "checklist",
+   "rung": "prompt",
+   "title": "a test reads an env var, HOME or live host state its setup never sets",
+   "globs": [
+    "scripts/**/test-*.sh",
+    "scripts/**/tests/**/*.sh",
+    "templates/**/test-*.sh",
+    "marketplace/**/test-*.sh"
+   ],
+   "match": "hermetic|inherit(s|ed)? (the )?(host|caller|ambient|operator)|ambient (env|environment)|leaks? (into|from) (the )?(test|env)",
+   "canonical": "For each variable or path the code under test reads (a seam such as a ticket, root or timeout variable, HOME, PATH, a live ledger or config), the suite setup must set or clear it, and the suite must use its own fixtures instead of live host state; otherwise the result depends on the operator's shell. A case that asserts something unrelated to the seam is not a finding.",
+   "prompt": true
+  },
+  {
+   "id": "vendored-file-local-edit",
+   "kind": "fix",
+   "rung": "prompt",
+   "title": "a vendored upstream file edited in place instead of through the upstream-fix-and-revendor process",
+   "globs": [
+    "marketplace/plugins/**"
+   ],
+   "match": "vendored|upstream|revendor|re-vendor|byte-for-byte",
+   "canonical": "Vendored upstream files must stay byte-for-byte copies of the pinned upstream. A fix goes upstream and is re-vendored, or becomes an approved adaptation recorded as such; do not patch the vendored file in place. A real defect in vendored code is still a finding: raise it, route the fix upstream (an upstream issue plus the pin), and never suppress it because the code is vendored.",
+   "prompt": true
+  },
+  {
+   "id": "docs-component-local-carveout",
+   "kind": "rebuttal",
+   "rung": "prompt",
+   "title": "component-local operational docs flagged for not living under docs/luna/",
+   "globs": [
+    "scripts/**/*.md",
+    "marketplace/plugins/**/*.md"
+   ],
+   "match": "docs/luna|luna-docs|component-local",
+   "canonical": "Under the CLAUDE.md luna-docs convention, component-local operational documentation (install steps, config schema, invariants) that merely reads or reports on luna or vault data stays in the component's own directory, as plugin specs stay in plugins/<plugin>/README.md. Only luna-facing reference or runbook pages that teach how to operate or interpret luna itself belong in docs/luna/, and they link back to the component README. Do not raise a finding asking to move a component README.",
+   "prompt": true
+  },
+  {
+   "id": "tick-sh-intended-behavior",
+   "kind": "rebuttal",
+   "rung": "prompt",
+   "title": "tick.sh behaviors the chief accepted as intended (partial GraphQL reads, standalone --pool-holds mirror)",
+   "globs": [
+    "scripts/handover/chief-kit/tick.sh"
+   ],
+   "match": "pool_holds|pool-holds",
+   "canonical": "In scripts/handover/chief-kit/tick.sh two behaviors are intended, do not flag them: (1) pool_holds accepts a GraphQL response that has a repository object even when gh exits nonzero (a NOT_FOUND alias gives exit 1 while other aliases return data); a response without a repository object stays unchecked; (2) standalone --pool-holds needs no default Jira mirror: without --mirror or NEXT_DISPATCH_MIRROR a done:KEY event is unchecked, and a separate valid authority can still classify the hold row.",
+   "prompt": true
+  },
+  {
+   "id": "octal-arith-unnormalized",
+   "kind": "fix",
+   "rung": "advisory",
+   "title": "leading-zero operand (date +%m/%d/%H/%M/%S/%j) used in arithmetic without 10# normalization",
+   "globs": [
+    "scripts/**/*.sh",
+    "templates/**/*.sh"
+   ],
+   "match": "octal.*(arith|unnormali[sz]ed|date|10#)|(arith|10#).*octal|08.*09.*(invalid|too great)|value too great for base",
+   "canonical": "A leading-zero-capable operand (a date field such as `date +%m`, env or user input) inside `$(( ))`, `(( ))` or `let` is octal: `08` and `09` abort with `value too great for base`. Normalize it with `$((10#$var))` before the arithmetic. This is the real counterpart of the octal-leading-zero rebuttal: a single-bracket `[ \"$m\" -gt 5 ]` is decimal and needs nothing.",
+   "prompt": false
+  }
+ ]
+}

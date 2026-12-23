@@ -45,11 +45,10 @@ const fixVersion = (name: string): Named => ({ ...(recorded.versions.find((v) =>
 class FakeJira {
   issues = new Map<string, Fields>();
   links: Array<{ id: string; type: string; inward: string; outward: string }> = [];
-  // Fields Jira accepts with a 2xx and never stores (edit screen or scheme).
   dropped = new Set<string>();
 
   constructor() {
-    for (const key of ['HIMMEL-1', 'HIMMEL-2']) {
+    for (const key of ['ACME-1', 'ACME-2']) {
       this.issues.set(key, {
         summary: `seed ${key}`,
         description: null,
@@ -58,7 +57,7 @@ class FakeJira {
         status: { ...recorded.status },
         issuetype: { ...recorded.issuetype },
         parent: { ...recorded.parent },
-        fixVersions: key === 'HIMMEL-1' ? [fixVersion('v1.1.3')] : [],
+        fixVersions: key === 'ACME-1' ? [fixVersion('v1.1.3')] : [],
         versions: [],
       });
     }
@@ -167,14 +166,12 @@ beforeEach(() => {
 const names = (v: unknown): string[] => (v as Named[]).map((x) => x.name);
 
 describe('the stub agrees with the recorded Jira link pair', () => {
-  // Recorded: link 19707 was made by `link <a> --blocked-by <b>` (POST
-  // inward=<b>), link 19708 by a blocks link from the first key to the third.
   it('replays the real GET entries for both keys of both links', async () => {
-    for (const key of ['HIMMEL-6494', 'HIMMEL-5556', 'HIMMEL-6572']) jira.issues.set(key, {});
-    await run('link', 'HIMMEL-6494', '--blocked-by', 'HIMMEL-5556');
-    await run('link', 'HIMMEL-6494', '--blocks', 'HIMMEL-6572');
+    for (const key of ['ACME-6494', 'ACME-5556', 'ACME-6572']) jira.issues.set(key, {});
+    await run('link', 'ACME-6494', '--blocked-by', 'ACME-5556');
+    await run('link', 'ACME-6494', '--blocks', 'ACME-6572');
     const shape = (e: unknown) => JSON.parse(JSON.stringify(e, (k, v) => (k === 'id' ? undefined : v)));
-    for (const key of ['HIMMEL-6494', 'HIMMEL-5556', 'HIMMEL-6572']) {
+    for (const key of ['ACME-6494', 'ACME-5556', 'ACME-6572']) {
       const got = ((await jira.request('GET', `/issue/${key}?fields=issuelinks`)) as {
         fields: { issuelinks: unknown[] };
       }).fields.issuelinks;
@@ -185,43 +182,42 @@ describe('the stub agrees with the recorded Jira link pair', () => {
 
 describe('edit: every field the CLI sends is there when read back', () => {
   const rows: Array<[string, string[], () => void]> = [
-    ['priority', ['--priority', 'Highest'], () => expect(jira.read('HIMMEL-1', 'priority')).toMatchObject({ name: 'Highest' })],
-    ['title', ['--title', 'renamed'], () => expect(jira.read('HIMMEL-1', 'summary')).toBe('renamed')],
-    ['labels', ['--labels', 'a,b'], () => expect((jira.read('HIMMEL-1', 'labels') as string[]).sort()).toEqual(['a', 'b'])],
-    ['add-labels', ['--add-labels', 'extra'], () => expect((jira.read('HIMMEL-1', 'labels') as string[]).sort()).toEqual(['extra', 'seed'])],
-    ['fix-version', ['--fix-version', 'v1.0.41'], () => expect(names(jira.read('HIMMEL-1', 'fixVersions'))).toEqual(['v1.0.41'])],
-    ['add-fix-version', ['--add-fix-version', 'v1.0.41'], () => expect(names(jira.read('HIMMEL-1', 'fixVersions')).sort()).toEqual(['v1.0.41', 'v1.1.3'])],
-    ['affects-version', ['--affects-version', 'v1.1.3'], () => expect(names(jira.read('HIMMEL-1', 'versions'))).toEqual(['v1.1.3'])],
-    ['parent', ['--parent', 'HIMMEL-77'], () => expect(jira.read('HIMMEL-1', 'parent')).toMatchObject({ key: 'HIMMEL-77' })],
+    ['priority', ['--priority', 'Highest'], () => expect(jira.read('ACME-1', 'priority')).toMatchObject({ name: 'Highest' })],
+    ['title', ['--title', 'renamed'], () => expect(jira.read('ACME-1', 'summary')).toBe('renamed')],
+    ['labels', ['--labels', 'a,b'], () => expect((jira.read('ACME-1', 'labels') as string[]).sort()).toEqual(['a', 'b'])],
+    ['add-labels', ['--add-labels', 'extra'], () => expect((jira.read('ACME-1', 'labels') as string[]).sort()).toEqual(['extra', 'seed'])],
+    ['fix-version', ['--fix-version', 'v1.0.41'], () => expect(names(jira.read('ACME-1', 'fixVersions'))).toEqual(['v1.0.41'])],
+    ['add-fix-version', ['--add-fix-version', 'v1.0.41'], () => expect(names(jira.read('ACME-1', 'fixVersions')).sort()).toEqual(['v1.0.41', 'v1.1.3'])],
+    ['affects-version', ['--affects-version', 'v1.1.3'], () => expect(names(jira.read('ACME-1', 'versions'))).toEqual(['v1.1.3'])],
+    ['parent', ['--parent', 'ACME-77'], () => expect(jira.read('ACME-1', 'parent')).toMatchObject({ key: 'ACME-77' })],
   ];
 
   it.each(rows)('--%s lands', async (_name, args, assertState) => {
-    await run('edit', 'HIMMEL-1', ...args);
+    await run('edit', 'ACME-1', ...args);
     assertState();
   });
 
-  // The 4640 class: Jira answers 2xx and keeps the old value.
   it.each([
     ['priority', ['--priority', 'Highest']],
     ['summary', ['--title', 'renamed']],
     ['labels', ['--labels', 'a,b']],
     ['fixVersions', ['--fix-version', 'v1.0.41']],
     ['versions', ['--affects-version', 'v1.1.3']],
-    ['parent', ['--parent', 'HIMMEL-77']],
+    ['parent', ['--parent', 'ACME-77']],
   ])('a dropped %s makes edit fail instead of printing "edited"', async (field, args) => {
     jira.dropped.add(field);
-    await expect(run('edit', 'HIMMEL-1', ...args)).rejects.toThrow(/was not changed/);
-    expect(out).not.toContain('HIMMEL-1 edited');
+    await expect(run('edit', 'ACME-1', ...args)).rejects.toThrow(/was not changed/);
+    expect(out).not.toContain('ACME-1 edited');
   });
 
   it('get shows the new priority, the way the operator reads it', async () => {
-    await run('edit', 'HIMMEL-1', '--priority', 'Highest');
-    expect(await run('get', 'HIMMEL-1')).toContain('Priority: Highest');
+    await run('edit', 'ACME-1', '--priority', 'Highest');
+    expect(await run('get', 'ACME-1')).toContain('Priority: Highest');
   });
 
   it('get shows the new description, labels and fix version', async () => {
-    await run('edit', 'HIMMEL-1', '--desc', 'marker body', '--labels', 'a', '--add-fix-version', 'v1.0.41');
-    const shown = await run('get', 'HIMMEL-1');
+    await run('edit', 'ACME-1', '--desc', 'marker body', '--labels', 'a', '--add-fix-version', 'v1.0.41');
+    const shown = await run('get', 'ACME-1');
     expect(shown).toContain('marker body');
     expect(shown).toContain('Labels: a');
     expect(shown).toContain('Fix versions: v1.1.3, v1.0.41');
@@ -229,14 +225,10 @@ describe('edit: every field the CLI sends is there when read back', () => {
 });
 
 describe('link: the printed line and both ends read back the same direction', () => {
-  // `<A> <relation> <B>` as the web UI shows it from A's side.
   const reads = async (a: string, b: string, relation: string): Promise<void> => {
     expect(await run('links', a)).toContain(`${a} ${relation} ${b}`);
   };
 
-  // What Jira itself holds: the blocker's entry names the blocked issue as
-  // outwardIssue, the blocked issue's entry names the blocker as inwardIssue
-  // (the recorded pair above). Independent of what `links` prints.
   const stored = async (blocker: string, blocked: string): Promise<void> => {
     const raw = async (key: string) =>
       ((await jira.request('GET', `/issue/${key}?fields=issuelinks`)) as { fields: { issuelinks: unknown[] } }).fields.issuelinks;
@@ -245,81 +237,79 @@ describe('link: the printed line and both ends read back the same direction', ()
   };
 
   it('--blocks: A blocks B, B is blocked by A', async () => {
-    const printed = await run('link', 'HIMMEL-1', '--blocks', 'HIMMEL-2');
-    await stored('HIMMEL-1', 'HIMMEL-2');
-    await reads('HIMMEL-1', 'HIMMEL-2', 'blocks');
-    await reads('HIMMEL-2', 'HIMMEL-1', 'is blocked by');
-    expect(printed).toBe('Linked: HIMMEL-1 blocks HIMMEL-2');
+    const printed = await run('link', 'ACME-1', '--blocks', 'ACME-2');
+    await stored('ACME-1', 'ACME-2');
+    await reads('ACME-1', 'ACME-2', 'blocks');
+    await reads('ACME-2', 'ACME-1', 'is blocked by');
+    expect(printed).toBe('Linked: ACME-1 blocks ACME-2');
   });
 
   it('--blocked-by: A is blocked by B, B blocks A', async () => {
-    const printed = await run('link', 'HIMMEL-1', '--blocked-by', 'HIMMEL-2', '--backlog');
-    await stored('HIMMEL-2', 'HIMMEL-1');
-    await reads('HIMMEL-1', 'HIMMEL-2', 'is blocked by');
-    await reads('HIMMEL-2', 'HIMMEL-1', 'blocks');
-    expect(printed).toBe('Linked: HIMMEL-2 blocks HIMMEL-1');
+    const printed = await run('link', 'ACME-1', '--blocked-by', 'ACME-2', '--backlog');
+    await stored('ACME-2', 'ACME-1');
+    await reads('ACME-1', 'ACME-2', 'is blocked by');
+    await reads('ACME-2', 'ACME-1', 'blocks');
+    expect(printed).toBe('Linked: ACME-2 blocks ACME-1');
   });
 
   it('bare Relates: printed in the words links shows', async () => {
-    const printed = await run('link', 'HIMMEL-1', 'HIMMEL-2', '--type', 'Relates');
-    await reads('HIMMEL-1', 'HIMMEL-2', 'relates to');
-    await reads('HIMMEL-2', 'HIMMEL-1', 'relates to');
-    expect(printed).toBe('Linked: HIMMEL-1 relates to HIMMEL-2');
+    const printed = await run('link', 'ACME-1', 'ACME-2', '--type', 'Relates');
+    await reads('ACME-1', 'ACME-2', 'relates to');
+    await reads('ACME-2', 'ACME-1', 'relates to');
+    expect(printed).toBe('Linked: ACME-1 relates to ACME-2');
   });
 });
 
 describe('transition: the status read back is the one asked for', () => {
   it('In Progress lands', async () => {
-    await run('transition', 'HIMMEL-1', 'In Review');
-    expect(jira.read('HIMMEL-1', 'status')).toMatchObject({ name: 'In Review' });
-    expect(await run('get', 'HIMMEL-1', '--short')).toContain('In Review');
+    await run('transition', 'ACME-1', 'In Review');
+    expect(jira.read('ACME-1', 'status')).toMatchObject({ name: 'In Review' });
+    expect(await run('get', 'ACME-1', '--short')).toContain('In Review');
   });
 
   it('Done on a versionless issue lands the status and the stamped fix version', async () => {
-    await run('transition', 'HIMMEL-2', 'Done');
-    expect(jira.read('HIMMEL-2', 'status')).toMatchObject({ name: 'Done' });
-    expect(names(jira.read('HIMMEL-2', 'fixVersions'))).toEqual(['v1.1.3']);
+    await run('transition', 'ACME-2', 'Done');
+    expect(jira.read('ACME-2', 'status')).toMatchObject({ name: 'Done' });
+    expect(names(jira.read('ACME-2', 'fixVersions'))).toEqual(['v1.1.3']);
   });
 });
 
 describe('fix-version and affects-version verbs land', () => {
   it('fix-version --add / --remove', async () => {
-    await run('fix-version', 'HIMMEL-1', '--add', 'v1.0.41');
-    expect(names(jira.read('HIMMEL-1', 'fixVersions')).sort()).toEqual(['v1.0.41', 'v1.1.3']);
-    await run('fix-version', 'HIMMEL-1', '--remove', 'v1.1.3');
-    expect(names(jira.read('HIMMEL-1', 'fixVersions'))).toEqual(['v1.0.41']);
+    await run('fix-version', 'ACME-1', '--add', 'v1.0.41');
+    expect(names(jira.read('ACME-1', 'fixVersions')).sort()).toEqual(['v1.0.41', 'v1.1.3']);
+    await run('fix-version', 'ACME-1', '--remove', 'v1.1.3');
+    expect(names(jira.read('ACME-1', 'fixVersions'))).toEqual(['v1.0.41']);
   });
 
   it('affects-version --add / --remove', async () => {
-    await run('affects-version', 'HIMMEL-1', '--add', 'v1.1.3');
-    expect(names(jira.read('HIMMEL-1', 'versions'))).toEqual(['v1.1.3']);
-    await run('affects-version', 'HIMMEL-1', '--remove', 'v1.1.3');
-    expect(names(jira.read('HIMMEL-1', 'versions'))).toEqual([]);
+    await run('affects-version', 'ACME-1', '--add', 'v1.1.3');
+    expect(names(jira.read('ACME-1', 'versions'))).toEqual(['v1.1.3']);
+    await run('affects-version', 'ACME-1', '--remove', 'v1.1.3');
+    expect(names(jira.read('ACME-1', 'versions'))).toEqual([]);
   });
 });
 
-// The 4640 class again: Jira answers 2xx and keeps the old value, so each write
-// reads the issue back and fails loud instead of printing success.
 describe('writes fail loud when Jira drops them', () => {
   it('transition', async () => {
     jira.dropped.add('status');
-    await expect(run('transition', 'HIMMEL-1', 'In Review')).rejects.toThrow(/was not changed/);
+    await expect(run('transition', 'ACME-1', 'In Review')).rejects.toThrow(/was not changed/);
     expect(out.join('\n')).not.toContain('→');
   });
 
   it('fix-version verb', async () => {
     jira.dropped.add('fixVersions');
-    await expect(run('fix-version', 'HIMMEL-1', '--add', 'v1.0.41')).rejects.toThrow(/was not changed/);
+    await expect(run('fix-version', 'ACME-1', '--add', 'v1.0.41')).rejects.toThrow(/was not changed/);
   });
 
   it('affects-version verb', async () => {
     jira.dropped.add('versions');
-    await expect(run('affects-version', 'HIMMEL-1', '--add', 'v1.1.3')).rejects.toThrow(/was not changed/);
+    await expect(run('affects-version', 'ACME-1', '--add', 'v1.1.3')).rejects.toThrow(/was not changed/);
   });
 
   it('link', async () => {
     jira.dropped.add('issuelinks');
-    await expect(run('link', 'HIMMEL-1', '--blocks', 'HIMMEL-2')).rejects.toThrow(/was not changed/);
+    await expect(run('link', 'ACME-1', '--blocks', 'ACME-2')).rejects.toThrow(/was not changed/);
     expect(out.join('\n')).not.toContain('Linked');
   });
 });

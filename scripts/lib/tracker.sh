@@ -1,35 +1,7 @@
 #!/usr/bin/env bash
 # tracker.sh — the tracker-dispatch seam.
 #
-# Source it, then call a tracker_* verb; each routes to the backend the resolver
-# picks (scripts/lib/project-mode.sh, project_mode_tracker): jira | local | none.
-# It mirrors the forge.sh + forge-<kind>.sh layout. JS twin: tracker.mjs.
-#
-#   tracker_id_pattern                        ERE an id matches ('' = none)
-#   tracker_id_new <type> <title> [body-file] mint an id, print it
-#   tracker_get <id>                          JSON {id,title,status,type,fix_version,epic}
-#   tracker_title <id>
-#   tracker_transition <id> <status> [--allow-back]
-#   tracker_comment <id> <file>
-#   tracker_link <id> <url-or-path>
-#   tracker_sector <id> <name>                set the item's Sector (local only; jira and
-#                                             none answer 4: config-ui writes a Jira Sector itself)
-#   tracker_query [field=value ...]           status= | fix_version= | epic=, ANDed;
-#                                             prints "<id><TAB><status><TAB><title>"
-#
-# Return codes: 0 ok, 1 failure, 2 usage / resolver refusal, 3 id not found,
-# 4 "this tracker has no such thing" (callers treat it as skip, never failure).
-#
-# Statuses, forward-only: To Do < In Progress < In Review < IN CI < Done.
-# --allow-back permits a move down, a status outside the ladder (Backlog, ...) or
-# an item already Done is never touched.
-#
-# Env seams: JIRA_CMD (jira backend; default node <primary>/scripts/jira/dist/index.js),
-# TRACKER_STORE (local store dir; default <handover root>/<user>/<bucket>/tracker),
-# TRACKER_LOCK_TRIES (mint lock attempts, 50 ms apart; default 200),
-# HIMMEL_ADAPTER_LEDGER (when set, one JSONL line {ts,tracker,forge,op,id,rc,ms}
-# per verb is appended to that file; unset = off, no default file).
-# Bash 3.2-safe.
+# Source it, then call a tracker_* verb (backend: jira | local | none).
 
 _TRACKER_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -46,7 +18,6 @@ _TRACKER_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC1091
 . "$_TRACKER_LIB_DIR/tracker-none.sh"
 
-# _tracker_rank <status> — position on the ladder, -1 outside it.
 _tracker_rank() {
     case "$1" in
         "To Do") echo 0 ;;
@@ -58,20 +29,16 @@ _tracker_rank() {
     esac
 }
 
-# _tracker_should_move <current> <target> <allow-back 0|1> — rc 0 when the move
-# is allowed. Shared by every backend so the forward-only rule has one owner.
 _tracker_should_move() {
     local cur tgt
     cur=$(_tracker_rank "$1"); tgt=$(_tracker_rank "$2")
-    [ "$cur" -ge 0 ] || return 1          # Backlog, Closed, ...: not ours to move
-    [ "$cur" -ne 4 ] || return 1          # Done is terminal
-    [ "$cur" -ne "$tgt" ] || return 1     # already there
+    [ "$cur" -ge 0 ] || return 1
+    [ "$cur" -ne 4 ] || return 1
+    [ "$cur" -ne "$tgt" ] || return 1
     if [ "$tgt" -lt "$cur" ] && [ "$3" -ne 1 ]; then return 1; fi
     return 0
 }
 
-# _tracker_filter_value_ok <value> — a query value is spliced into JQL, so it is
-# limited to plain characters; anything else is refused, never escaped.
 _tracker_filter_value_ok() {
     case "$1" in
         ''|*[!A-Za-z0-9\ ._:#-]*) return 1 ;;
@@ -79,7 +46,6 @@ _tracker_filter_value_ok() {
     return 0
 }
 
-# _tracker_ledger <kind> <op> <id> <rc> <t0-seconds> — append one JSONL line.
 _tracker_ledger() {
     [ -n "${HIMMEL_ADAPTER_LEDGER:-}" ] || return 0
     local forge ts id now
@@ -91,8 +57,6 @@ _tracker_ledger() {
         "$ts" "$1" "$forge" "$2" "$id" "$4" "$(( (now - $5) * 1000 ))" >> "$HIMMEL_ADAPTER_LEDGER" 2>/dev/null || true
 }
 
-# _tracker_dispatch <op> <id-for-ledger|""|-> [args...]; "" takes the id from the
-# first output line (id_new), "-" records no id (id_pattern, query).
 _tracker_dispatch() {
     local op="$1" id="$2" kind t0 out rc
     shift 2
@@ -149,7 +113,6 @@ tracker_link() {
     _tracker_dispatch link "$1" "$@"
 }
 
-# A Sector name is one printable line of at most 60 characters that does not start with "-" (config-ui's SECTOR_RE).
 tracker_sector() {
     [ "$#" -eq 2 ] || { echo "usage: tracker_sector <id> <name>" >&2; return 2; }
     case "$2" in

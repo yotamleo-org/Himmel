@@ -21,23 +21,20 @@ set -uo pipefail
 
 HOOKS="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 GUARD="$HOOKS/block-write-into-main-checkout.sh"
-BEGIN_MARK='# >>> BEGIN bash-ast (canonical: scripts/hooks/lib/bash-ast.jq + bash-ast-bwimc.jq) >>>'
-END_MARK='# <<< END bash-ast <<<'
+BEGIN_MARK="IFS= read -r -d '' _BWIMC_AST_PROG <<'BWIMC_AST_EOF' || true # swallow-ok: read -d '' returns 1 at the heredoc's end"
+END_MARK='BWIMC_AST_EOF'
 
 _block() {
     printf '%s\n' "$BEGIN_MARK"
-    printf '%s\n' "IFS= read -r -d '' _BWIMC_AST_PROG <<'BWIMC_AST_EOF' || true # swallow-ok: read -d '' returns 1 at the heredoc's end"
     cat "$HOOKS/lib/bash-ast.jq"
     sed -e '/^import "bash-ast" as ba;$/d' -e 's/ba:://g' "$HOOKS/lib/bash-ast-bwimc.jq"
-    printf '%s\n' "BWIMC_AST_EOF" "$END_MARK"
+    printf '%s\n' "$END_MARK"
 }
 
 _current() {
-    awk -v b="$BEGIN_MARK" -v e="$END_MARK" '$0 == b {on = 1} on {print} $0 == e {on = 0}' "$GUARD"
+    awk -v b="$BEGIN_MARK" -v e="$END_MARK" '$0 == b {on = 1} on {print} on && $0 == e {on = 0}' "$GUARD"
 }
 
-# ms since the epoch; BSD date has no %N, so bash 5's EPOCHREALTIME first and
-# whole seconds last
 _now() {
     if [ -n "${EPOCHREALTIME:-}" ]; then
         local s="${EPOCHREALTIME/[.,]/}"; echo "$((10#$s / 1000))"
@@ -46,7 +43,6 @@ _now() {
     fi
 }
 
-# _verdict SCRIPT JSON ENGINE: allow | block | ?(rc=N)
 _verdict() {
     local rc
     printf '%s' "$2" | BWIMC_ENGINE="$3" bash "$1" >/dev/null 2>&1
@@ -54,8 +50,6 @@ _verdict() {
     case "$rc" in 0) echo allow ;; 2) echo block ;; *) echo "?(rc=$rc)" ;; esac
 }
 
-# bwimc_replay_row SUITE LABEL SCRIPT JSON: time both engines on one payload
-# and append the row to $BWIMC_REPLAY (run in the caller's cwd).
 bwimc_replay_row() {
     local suite="$1" label="$2" script="$3" json="$4" kind=direct t0 t1 t2 rv av c
     case "$script" in *block-write-into-main-checkout.sh) ;; *) kind=sourced ;; esac
@@ -94,7 +88,6 @@ _table() {
         }' "$1"
 }
 
-# sourced by lib-test-write-fence.sh for bwimc_replay_row alone
 [ "${BASH_SOURCE[0]}" = "$0" ] || return 0
 
 case "${1:-}" in

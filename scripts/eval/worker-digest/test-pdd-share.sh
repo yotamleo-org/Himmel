@@ -1,21 +1,15 @@
 #!/usr/bin/env bash
 # scripts/eval/worker-digest/test-pdd-share.sh - hermetic suite for the proof-first (PDD) share reader.
-# A fixture Jira mirror and a fixture merged-PR list under fixtures/pdd/; scratch ledger only, never ~/.himmel.
-# No model call, no network, no bank.
-#  1. each PR is judged on its two halves: ticket DoD and Proof before the first commit, RED then GREEN in the body;
-#  2. a PR with no ticket, a ticket outside the mirror, or no commits is skipped, not counted as a miss;
-#  3. the row carries n, the share with a Wilson range, and is partial below --min-n;
-#  4. --record appends one valid eval-runs row.
-#
-# check() evals its condition, so the single quotes are deliberate.
 # shellcheck disable=SC2016,SC2034
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PDD="$HERE/pdd_share.py"
 EVR="$HERE/../lib/eval_runs.py"
-FX="$HERE/fixtures/pdd"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/pdd-share-test.XXXXXX")" || { echo "test-pdd-share: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
+source "$HERE/../lib/testlib-kp-stage.sh"
+FX="$TMP/pdd"
+kp_stage "$HERE/fixtures/pdd" "$FX" HIMMEL || exit 1
 export HIMMEL_EVAL_RUNS_LEDGER="$TMP/never-eval.jsonl"
 PASS=0; FAIL=0
 ok() { PASS=$((PASS + 1)); echo "  ok   $1"; }

@@ -169,7 +169,7 @@ fi
 [ "$GH_ERRF" = /dev/null ] || rm -f "$GH_ERRF" "$GH_ERRF.refused"
 
 
-disp_mac() {  # <finding_id> <target_head> <disposition> <source> <attest>
+disp_mac() {
     go_msg_mac himmel-disposition-v1 "$PR|$SHA|$BRANCH|$1|$2|$3|$4|$5"
 }
 
@@ -327,6 +327,7 @@ judge_ruled() {
     scope=$(go_verdict_scope "$ANCHOR" "$VREPO") || return 1
     for f in "$ROOT/$scope/verdicts/$1"/*.md; do
         [ -f "$f" ] || continue
+        [ -z "${4:-}" ] || [ "$f" = "$4" ] || continue
         go_verdict_snapshot "$f" || continue
         snap=$GO_VERDICT_SNAP
         line=$(printf '%s' "$snap" | go_verdict_line /dev/stdin) || continue
@@ -336,6 +337,7 @@ judge_ruled() {
         text=$(printf '%s' "$snap" | tr -d '\r')
         [ "$(printf '%s\n' "$text" | awk '/^## Verdict[[:space:]]*$/ { p = 1; next } p && NF && !n { n = NR + 2; next } n && NR == n { print; exit }')" = "pr: $PR" ] || continue
         if [ "${3:-}" != d1 ]; then
+            [ "${3:-}" != pb ] || ! grep -qx 'delta: no-op' <<< "$text" || continue
             printf '%s\n' "$text" | awk '/^## / { if (!seen && /^## Verdict[[:space:]]*$/) { p = 1; seen = 1; next } p = 0 } p' | grep -qxF -e "$2" -e "- $2" && return 0
             continue
         fi
@@ -379,12 +381,20 @@ for(const r of rows){
   const k=key(r.branch,r.head,r.finding_id,r.artifact,r.perspective);
   const o=Object.assign({},r);
   const mine=(amends.get(key("",r.head,r.finding_id,r.artifact,r.perspective))||[]).concat(amends.get(k)||[]);
-  for(const a of mine.sort((x,y)=>rows.indexOf(x)-rows.indexOf(y))) Object.assign(o,a.set);
+  let disputed=String(r.verdict||"").toLowerCase()==="pushback";
+  for(const a of mine.sort((x,y)=>rows.indexOf(x)-rows.indexOf(y))){ Object.assign(o,a.set); if(String(a.set.verdict||"").toLowerCase()==="pushback") disputed=true; }
+  o.disputed=disputed; o.rawSev=SEV[String(r.severity||"").toLowerCase()];
   findings.set(k,o);
 }
 for(const [k,o] of findings){
-  const sev=SEV[String(o.severity||"").toLowerCase()], v=String(o.verdict||"").toLowerCase();
-  if(!sev||v==="fixed"||v==="disproved") continue;
+  let sev=SEV[String(o.severity||"").toLowerCase()]; const v=String(o.verdict||"").toLowerCase();
+  if(o.disputed&&(sev||o.rawSev)) sev=(sev==="crit"||o.rawSev==="crit")?"crit":"imp";
+  if(!sev) continue;
+  if(!o.disputed&&(v==="fixed"||v==="disproved")) continue;
+  if(o.disputed&&v!=="deferred"){
+    console.log([o.finding_id,k.split(SEP)[1],sev,"pushback","-","-","-","-",k.split(SEP)[3],k.split(SEP)[4]].map(x=>String(x||"-").replace(/[\t\n]/g," ")).join("\t"));
+    continue;
+  }
   if(v!=="deferred"&&!o.deferred_to) continue;
   const d=disp.get(k);
   const f=[o.finding_id,k.split(SEP)[1],sev];
@@ -449,7 +459,48 @@ while IFS="$TAB" read -r fid fhead sev disp src attest mac dto art persp; do
     [ "$attest" != "-" ] || attest=""
     n=$((n + 1))
     why="" block=0
-    if [ "$disp" = "-" ]; then
+    if [ "$disp" = pushback ]; then
+        if ! verdict_context; then
+            echo "cr-disposition: $VC_ERR (not a GitHub wait: repair the path or re-persist the record)" >&2
+            exit 2
+        fi
+        hit="" rule=""
+        for q in ${VC_QIDS[@]+"${VC_QIDS[@]}"}; do
+            only=""
+            if [ -n "$VC_VETO" ]; then
+                r=0; _go_newest_real_go "$VC_VDIR/$q" "$SHA" "$VC_SCOPE" || r=$?
+                qset=$GO_NRG_OUT
+                if [ "$r" -eq 0 ]; then
+                    [ "${qset##* }" = single ] || continue
+                    only=${qset#* }; only=${only% *}
+                    qset=$(go_supersede_from_snap "$GO_NRG_SNAP" "$only") || r=$?
+                fi
+                if [ "$r" -ne 0 ]; then
+                    echo "cr-disposition: $qset (not a GitHub wait: repair the path or re-persist the record)" >&2
+                    exit 2
+                fi
+                r=0; qwhy=$(go_nogo_after "$VC_VDIR" "$PR" "$GATE_DIR" "$SHA" "$qset" "$VC_SCOPE") || r=$?
+                case "$r" in
+                    0) ;;
+                    1) continue ;;
+                    *) echo "cr-disposition: $qwhy (not a GitHub wait: repair the path or re-persist the record)" >&2
+                       exit 2 ;;
+                esac
+            fi
+            for rule in pushback-upheld pushback-fixed; do
+                if judge_ruled "$q" "$fid@$fhead $rule" pb "$only"; then hit=$q; break 2; fi
+            done
+        done
+        if [ -z "$hit" ] && [ -n "$VC_VETO" ]; then
+            why="pushback awaits a judge ruling; $VC_VETO"
+        elif [ -z "$hit" ]; then
+            why="pushback awaits a judge ruling: no judge GO at this head carries $fid@$fhead pushback-upheld or pushback-fixed"
+        fi
+        if [ -z "$why" ]; then
+            OUT="${OUT}[OK] $sev $fid@$fhead: $rule (verdict:$hit)"$'\n'
+            continue
+        fi
+    elif [ "$disp" = "-" ]; then
         why="deferred with no judge or chief disposition at this head (cr-disposition.sh record)"
     elif ! want=$(disp_mac "$fid" "$fhead" "$disp" "$src" "$attest") || [ "$want" != "$mac" ]; then
         why="its disposition row carries no valid mac" block=1

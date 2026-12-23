@@ -40,7 +40,6 @@ const SECRET_TOOL = [
 
 const BUSCTL = [
   "#!/usr/bin/env bash",
-  // locked from the start (KSTUB_LOCKED) or from the moment lock() creates the marker file, so a running server sees the wallet lock.
   'case "$*" in *" Locked") if [ -e "$KSTUB_STORE.locked" ]; then echo "b true"; else echo "b ${KSTUB_LOCKED:-false}"; fi ;; esac',
 ].join("\n") + "\n";
 
@@ -56,8 +55,8 @@ export function stubKeyring(dir: string) {
     PATH: `${bin}:${process.env.PATH}`,
     KSTUB_STORE: store,
     DBUS_SESSION_BUS_ADDRESS: `unix:path=${join(dir, "stub-bus")}`,
+    ...(process.env.TMPDIR ? { TMPDIR: process.env.TMPDIR } : {}),
   };
-  // the stored value of a user-scope key, null when absent.
   const get = (key: string): string | null => {
     for (const line of readFileSync(store, "utf8").split("\n")) {
       const [attrs, val] = line.split("\t");

@@ -1,7 +1,5 @@
 import { execFileSync } from 'node:child_process';
 
-// RED: every scrub name appears in the window, but only as string literals
-// in a list nothing applies to the call's env.
 export function status(repoRoot) {
   const out = execFileSync('git', ['-C', repoRoot, 'status'], { encoding: 'utf8' });
   const names = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE',

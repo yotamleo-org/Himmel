@@ -39,7 +39,6 @@ NONCOMMENT_RE='^[[:space:]]*(#|//|\*)'
 
 noncomment() { grep -v -E "$NONCOMMENT_RE" "$1"; }
 
-# <n>:<text> per logical line, backslash continuations joined, n = its first physical line
 logical() {
   awk '{ if (cur == "") start = NR; line = $0
          if (line ~ /\\$/ && line !~ /^[ \t]*(#|\/\/|\*)/) { sub(/\\$/, " ", line); cur = cur line; next }
@@ -47,7 +46,7 @@ logical() {
        END { if (cur != "") print start ":" cur }' "$1"
 }
 
-lint() { # <root> <tracked-list>
+lint() {
   local root=$1 list=$2 bad=0 f base hdr hit kind val tok ok c
   [ -r "$list" ] || { echo "FAIL tracked list unreadable: $list"; return 1; }
   while IFS= read -r f; do
@@ -137,7 +136,6 @@ else
   head -40 "$tmp/repo.out"
 fi
 
-# Fixture tree: one file per case; the tracked list names them all.
 fx="$tmp/fx"; mkdir -p "$fx/scripts/x" "$fx/scripts/cad"
 put() { mkdir -p "$fx/$(dirname "$1")"; printf '%s\n' "${@:2}" > "$fx/$1"; printf '%s\n' "$1" >> "$tmp/tracked"; }
 : > "$tmp/tracked"
@@ -171,7 +169,7 @@ put scripts/x/daemon-empty.ts '// billed-daemon:' 'spawn("claude", ["-p"]);'
 put scripts/x/daemon-comment-only.ts '// billed-daemon: maxReaderRunsPerDay' '// capped by maxReaderRunsPerDay' 'spawn("claude", ["-p"]);'
 put scripts/x/daemon-unmarked.ts 'if (runs >= cfg.maxReaderRunsPerDay) return;' 'spawn("claude", ["-p"]);'
 
-frow() { # <label> <want-rc> <want-text> <fixture-relpath>   (lints a tracked list of just that file, + cadence)
+frow() {
   grep -x -F -e "$4" -e scripts/cad/run-cadence.sh "$tmp/tracked" > "$tmp/one"
   bash "$SELF" --lint --root "$fx" --tracked "$tmp/one" > "$tmp/out" 2>&1; rc=$?
   if [ "$rc" -ne "$2" ]; then fail "$1 -> expected exit $2 got $rc ($(head -1 "$tmp/out"))"; return; fi
@@ -222,7 +220,7 @@ stubs="$tmp/stubs"; mkdir -p "$stubs" "$tmp/home"
 for b in claude codex; do
   printf '#!/bin/sh\necho called >> "%s/called"\nexit 1\n' "$tmp" > "$stubs/$b"; chmod +x "$stubs/$b"
 done
-refuse() { # <path> <runner> <want-rc> <want-text> [args...]
+refuse() {
   rm -f "$tmp/called"
   (cd "$tmp" && env -i PATH="$stubs:/usr/bin:/bin" HOME="$tmp/home" TMPDIR="$tmp" "$2" "$REPO_ROOT/$1" "${@:5}") > "$tmp/out" 2>&1; rc=$?
   if [ "$rc" -ne "$3" ]; then fail "$1 without the opt-in -> expected exit $3 got $rc ($(head -1 "$tmp/out"))"; return; fi
@@ -246,8 +244,7 @@ refuse scripts/eval/retrieval-eval/answer-ab.py python3 64 "HIMMEL_BILLED_OK" ru
 refuse scripts/eval/review-panel/run.sh bash 2 "HIMMEL_BILLED_OK" --out "$tmp/rp"
 refuse scripts/eval/docs-review/run.sh bash 2 "HIMMEL_BILLED_OK" --out "$tmp/dr" A
 refuse scripts/eval/retrieval-eval/staleness-fixture.sh bash 2 "HIMMEL_BILLED_OK" build --first HEAD --second HEAD --state s --out "$tmp/sf" --embed-ok 1
-# decision 525: a billed docs-review run names its API account (A, B or C); auto is never accepted
-account_refusal() { # <label> [VAR=value...] -- opted in, the account is missing or auto: exit 2, no preflight, no model call
+account_refusal() {
   local label="$1"; shift
   rm -f "$tmp/called"
   (cd "$tmp" && env -i PATH="$stubs:/usr/bin:/bin" HOME="$tmp/home" TMPDIR="$tmp" HIMMEL_BILLED_OK=1 "$@" \
@@ -261,8 +258,7 @@ account_refusal() { # <label> [VAR=value...] -- opted in, the account is missing
 account_refusal "HIMMEL_API_ACCOUNT=auto" HIMMEL_API_ACCOUNT=auto
 account_refusal "no HIMMEL_API_ACCOUNT"
 account_refusal "HIMMEL_API_ACCOUNT=E" HIMMEL_API_ACCOUNT=E
-# a named account passes the account gate: case C is refused by the next check, which runs only after it
-account_accepted() { # <letter>
+account_accepted() {
   rm -f "$tmp/called"
   (cd "$tmp" && env -i PATH="$stubs:/usr/bin:/bin" HOME="$tmp/home" TMPDIR="$tmp" HIMMEL_BILLED_OK=1 HIMMEL_API_ACCOUNT="$1" \
     bash "$REPO_ROOT/scripts/eval/docs-review/run.sh" --out "$tmp/dr-acct" C) > "$tmp/out" 2>&1; rc=$?

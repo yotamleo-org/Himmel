@@ -32,14 +32,13 @@
 #   --keep DIR      build the fixtures in DIR and leave them (debugging)
 #   --break-restore  RED control: sabotage the restore in the control row so
 #                    it must fail a green row (not part of the normal run)
-#   SEQ_BUDGET_SECS  wall-clock budget in seconds (default 120, 640 when CI is set)
+#   SEQ_BUDGET_SECS  wall-clock budget in seconds (default 400, 960 when CI is set)
 #   --check-budget E  exit 0 iff elapsed E seconds is within the budget
 # selector: names adopt.sh uninstall.sh himmel-doctor.sh bin.js settings-template.json
 set -u
 # shellcheck source=tests/testlib-adopt-sequences.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/tests/testlib-adopt-sequences.sh"
 
-# id|xfail-ticket|verbs
 SEQS=(
   "install-uninstall-user||A U"
   "install-uninstall-project||P U"

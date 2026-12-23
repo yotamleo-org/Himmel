@@ -15,9 +15,10 @@
 #
 # Verdict rule, per live `-n <name>` claude session:
 #   - a worker (the real -n name contains -worker and does not end -console or -chief) must
-#     carry --autocompact 200000, or 850000 on a claude-sonnet-5 model (a profile's
-#     sonnetAutocompact), or 850000 on a claude-opus-5 model (a profile's
-#     opusAutocompact); anything else is DRIFT.
+#     carry --autocompact 200000, or 400000 on a claude-sonnet-5 or claude-opus-5 model (a
+#     profile's sonnetAutocompact or opusAutocompact), or 850000 on those models only while
+#     the context defaults are off (the .context-defaults-off switch restores 850000);
+#     anything else is DRIFT.
 #   - a chief (-n name ends -console or -chief) is exempt -- 1m/auto is its design.
 #   - anything else (an operator relaunch, any other -n name) is DRIFT if
 #     its ceiling is auto or unset.
@@ -41,23 +42,18 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=lib/claude-sessions.sh
 . "$HERE/lib/claude-sessions.sh"
 
+. "$HERE/lib/context-defaults.sh"
+defaults_off=0
+context_defaults_enabled || defaults_off=1
+
 sessions_out="$(claude_sessions)"
 sessions_rc=$?
-# claude_sessions() rc>1 means the underlying pgrep scan itself failed (bad
-# invocation, permission, OOM), not "no processes matched" (rc<=1, a
-# legitimate empty table, still ceiling=ok). Reporting ceiling=ok on top of a
-# failed scan would silently mask exactly the drift this script exists to
-# catch. rc=3 is ambiguous by itself:
-# pgrep's own documented fatal-error rc is ALSO 3, forwarded verbatim and
-# printing nothing first, whereas a genuine degraded scan (an unreadable
-# cmdline) always echoes at least one row/comment before returning 3 -- so
-# empty output at rc=3 means pgrep itself failed, not a degraded census.
 if [ "$sessions_rc" -gt 1 ] && { [ "$sessions_rc" -ne 3 ] || [ -z "$sessions_out" ]; }; then
     echo "ceiling=?"
     exit 0
 fi
 
-printf '%s\n' "$sessions_out" | awk -F'\t' '
+printf '%s\n' "$sessions_out" | awk -F'\t' -v defaults_off="$defaults_off" '
 $1 ~ /^# unreadable / {
     pid = $1
     sub(/^# unreadable /, "", pid)
@@ -75,7 +71,8 @@ NF < 4 { next }
     is_chief = (name ~ /-(console|chief)$/)
     is_worker = (name ~ /-worker/) && !is_chief
 
-    if (is_worker)          { drift = (ceiling != "200000" && !(ceiling == "850000" && ($3 ~ /^claude-sonnet-5/ || $3 ~ /^claude-opus-5/))) }
+    model5 = ($3 ~ /^claude-sonnet-5/ || $3 ~ /^claude-opus-5/)
+    if (is_worker)          { drift = (ceiling != "200000" && !(model5 && (ceiling == "400000" || (ceiling == "850000" && defaults_off == 1)))) }
     else if (is_chief) { drift = 0 }
     else                 { drift = (ceiling == "auto" || ceiling == "unset") }
 

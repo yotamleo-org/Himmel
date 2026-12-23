@@ -1,13 +1,5 @@
 #!/usr/bin/env bash
 # scripts/eval/test-chief-load-inventory.sh - hermetic suite for chief-load-inventory.py.
-# A synthetic project dir with one chief transcript and one non-chief transcript. No model call.
-#  1. only transcripts whose custom-title ends in the suffix are read;
-#  2. split assistant blocks with one message id count as ONE request;
-#  3. a MERGED worker message is a worker-MERGED episode and its requests are costed;
-#  4. close-wrapped-worker.sh without wrap-merged.sh counts as a hand wrap;
-#  5. no matching session exits 2.
-#
-# check() evals its condition, so the single quotes are deliberate.
 # shellcheck disable=SC2016,SC2034,SC2028
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -29,7 +21,7 @@ P="$TMP/proj"; mkdir -p "$P"
     echo '{"type":"assistant","message":{"id":"m2","usage":{"input_tokens":1,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":5},"content":[{"type":"text","text":"done"}]}}'
 } > "$P/console.jsonl"
 {
-    echo '{"type":"custom-title","customTitle":"HIMMEL-1-N1-worker-2026-10-14"}'
+    echo '{"type":"custom-title","customTitle":"ACME-1-N1-worker-2026-10-14"}'
     echo '{"type":"assistant","message":{"id":"z1","usage":{"input_tokens":9},"content":[{"type":"text","text":"x"}]}}'
 } > "$P/worker.jsonl"
 

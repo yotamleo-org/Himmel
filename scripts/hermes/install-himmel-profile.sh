@@ -41,8 +41,6 @@ for f in "$SOUL_ASSET" "$GUARD_ASSET" "$WIRE" "$SYNC"; do
   [ -f "$f" ] || { echo "ERR: missing asset: $f" >&2; exit 1; }
 done
 
-# --- resolve hermes install root --------------------------------------------
-# Order: HERMES_HOME (explicit override) > $HOME/.hermes (Linux/macOS default).
 resolve_home() {
   if [ -n "${HERMES_HOME:-}" ]; then echo "$HERMES_HOME"; return; fi
   echo "$HOME/.hermes"
@@ -50,7 +48,6 @@ resolve_home() {
 HOME_DIR="$(resolve_home)"
 [ -d "$HOME_DIR" ] || { echo "ERR: hermes home not found at $HOME_DIR — is hermes installed? (set HERMES_HOME)" >&2; exit 1; }
 
-# --- resolve hermes CLI ------------------------------------------------------
 resolve_cli() {
   if [ -n "${HERMES_BIN:-}" ] && [ -x "${HERMES_BIN}" ]; then echo "$HERMES_BIN"; return; fi
   if command -v hermes >/dev/null 2>&1; then command -v hermes; return; fi
@@ -60,7 +57,6 @@ resolve_cli() {
 }
 HERMES="$(resolve_cli)" || { echo "ERR: hermes CLI not found (set HERMES_BIN)" >&2; exit 1; }
 
-# --- resolve python interpreter (hook command + wiring) ----------------------
 resolve_py() {
   if [ -n "${HERMES_PY:-}" ] && [ -x "${HERMES_PY}" ]; then echo "$HERMES_PY"; return; fi
   local p="$HOME_DIR/hermes-agent/venv/bin/python"
@@ -79,12 +75,10 @@ echo "hermes home : $HOME_DIR"
 echo "hermes CLI  : $HERMES"
 echo "interpreter : $PYBIN"
 
-# 1. install the guard into agent-hooks (idempotent)
 mkdir -p "$HOME_DIR/agent-hooks"
 cp "$GUARD_ASSET" "$GUARD_DEST"
 echo "installed   : $GUARD_DEST"
 
-# 2. create himmel_agent if missing (clone default for working keys/config)
 if "$HERMES" profile list 2>/dev/null | grep -Eq "(^|[^a-z_])$PROFILE([^a-z_]|$)"; then
   echo "profile     : $PROFILE exists — refreshing assets (non-destructive)"
 else
@@ -94,19 +88,11 @@ else
 fi
 [ -d "$HOME_DIR/profiles/$PROFILE" ] || { echo "ERR: $PROFILE profile dir missing after create" >&2; exit 1; }
 
-# 3. install the main-tier SOUL onto himmel_agent (this profile is ours to own)
 cp "$SOUL_ASSET" "$HA_SOUL"
 echo "installed   : $HA_SOUL"
 
-# 4. sync the root config's model_aliases block onto himmel_agent:
-#    the one-shot dispatch path loads the PROFILE config, not the root config,
-#    so a profile cloned before the aliases existed never picks them up on
-#    its own - keep it synced on every create/refresh.
 "$PYBIN" "$SYNC" "$HOME_DIR/config.yaml" "$HA_CONFIG"
 
-# 5. wire himmel_agent's pre_tool_call hook -> parity_guard (full set), plus the
-#    END-side on_session_finalize chain when node and this repo are
-#    both resolvable.
 NODE_BIN="$(command -v node 2>/dev/null || true)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 if [ -n "$NODE_BIN" ] && [ -f "$REPO_ROOT/scripts/hooks/run-hook-with-bash.js" ]; then
@@ -118,14 +104,9 @@ else
   "$PYBIN" "$WIRE" set "$HA_CONFIG" "$GUARD_DEST" "$PYBIN"
 fi
 
-# 6. universal guard: ensure parity_guard on EVERY other profile.
-#    Default (no flag) = the `default` profile + all others. --parity-guard=<csv>
-#    narrows to named profiles; =all is the explicit form of the default. ensure
-#    is non-clobbering: adds the guard where none exists, no-ops if already
-#    on parity_guard.
 targets=""
 if [ -z "$PARITY_TARGETS" ] || [ "$PARITY_TARGETS" = "all" ]; then
-  targets="$HOME_DIR/config.yaml"   # the `default` profile
+  targets="$HOME_DIR/config.yaml"
   if [ -d "$HOME_DIR/profiles" ]; then
     for d in "$HOME_DIR"/profiles/*/; do
       name="$(basename "$d")"
@@ -134,7 +115,6 @@ if [ -z "$PARITY_TARGETS" ] || [ "$PARITY_TARGETS" = "all" ]; then
     done
   fi
 else
-  # comma-separated profile names (narrowing override)
   IFS=','; for name in $PARITY_TARGETS; do unset IFS
     name="$(echo "$name" | tr -d '[:space:]')"
     [ -z "$name" ] && continue

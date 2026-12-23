@@ -20,10 +20,10 @@ The operator ruled on 2026-10-07 that the guard is
 **off by default**. A worker launched without a mode never sees it: the hook exits 0 with no
 output for every PreToolUse call and every PreCompact, at any fill. Workers
 auto-compact anyway, and an always-on guard stopped every opus worker at 13 % fill.
-The one exception is a native-lane Sonnet 5.5 launch on a profile that sets
+The one exception is a native-lane Sonnet 5.6 launch on a profile that sets
 `sonnetContextGuard`: `worker-impl` and `worker-eval` run the guard in compaction mode
-at the 850000 ceiling (see Turning it on). A native-lane Opus 5.5 launch on a profile that
-sets `opusContextGuard` is the second: every `worker-*` profile compacts, at the 850000
+at the 400000 ceiling (see Turning it on). A native-lane Opus 5.6 launch on a profile that
+sets `opusContextGuard` is the second: every `worker-*` profile compacts, at the 400000
 ceiling (operator decisions 843 and 844). Hand-off mode is opt-in, by
 `--context-guard handoff`. Fable, other lanes and a Sonnet `worker-docs` launch stay off.
 
@@ -44,15 +44,20 @@ bash scripts/handover/chief-kit/headed-arm-worker.sh --context-guard handoff …
   profile launches in the next bullet.
 - A Sonnet launch on a profile that sets `sonnetContextGuard` turns the guard on without a
   flag: `worker-impl` and `worker-eval` both compact. It applies only to the native lane
-  on a Sonnet 5.5 model, together with that profile's 850000 ceiling (see
+  on a Sonnet 5.6 model, together with that profile's 400000 ceiling (see
   `docs/internals/lane-calibration.md`, Per-profile ceilings). `WORKER_SESSION_CONTEXT=1m`
   drops it with the ceiling; an explicit `--context-guard` (including `none`) wins.
 - An Opus launch on a profile that sets `opusContextGuard` works the same way on the native
-  lane on an Opus 5.5 model, together with that profile's 850000 ceiling; every `worker-*`
+  lane on an Opus 5.6 model, together with that profile's 400000 ceiling; every `worker-*`
   profile compacts. `WORKER_SESSION_CONTEXT=1m`
   drops both, so launch Opus workers without it. A requested A/B arm skips them too.
 - If no flag is given, a `HIMMEL_WORKER_SESSION_CONTEXT_MODE` in the launching shell
   is used. When both are present, the flag wins.
+- A launch from inside a worker (`HIMMEL_CONSOLE_LEG` set in the launching shell) ignores
+  that inherited `HIMMEL_WORKER_SESSION_CONTEXT_MODE`, as it does `WRITE_HOLD_OK`: a worker's
+  headed child never inherits its parent's guard mode. The child's guard comes from an
+  explicit `--context-guard` or its own profile; with neither, it is off. A chief's launch
+  (no `HIMMEL_CONSOLE_LEG`) still passes its chosen mode through.
 - The launcher refuses any other value with exit 2.
 - The launcher exports `HIMMEL_WORKER_SESSION_CONTEXT_MODE` only when a mode is set. The
   `--dry-run` report prints `HIMMEL_WORKER_SESSION_CONTEXT_MODE=<unset>` when the guard is off.
@@ -78,10 +83,10 @@ model window.
 - **Threshold % of the window.** It is `ceil(share × ceiling / window)`.
 - **Share.** The share is `HIMMEL_WORKER_SESSION_CONTEXT_SHARE`, read from the worker's env.
   Any value other than 1-100 gives 75. A Sonnet launch on a profile that sets
-  `sonnetContextShare` (`worker-impl` and `worker-eval`: 73) gets it exported by the
-  launcher, under the same native-lane Sonnet 5.5 gate as the 850000 ceiling, and a
-  native-lane Opus 5.5 launch on a profile that sets `opusContextShare` (every `worker-*`
-  profile: 87) under the gate of its 850000 ceiling, so `WORKER_SESSION_CONTEXT=1m`,
+  `sonnetContextShare` (`worker-impl` and `worker-eval`: 70) gets it exported by the
+  launcher, under the same native-lane Sonnet 5.6 gate as the 400000 ceiling, and a
+  native-lane Opus 5.6 launch on a profile that sets `opusContextShare` (every `worker-*`
+  profile: 70) under the gate of its 400000 ceiling, so `WORKER_SESSION_CONTEXT=1m`,
   Fable, other lanes and a Sonnet `worker-docs` launch export none. The
   launcher scrubs the name from the launching shell (it is in the chief-context
   strip list), so the launcher no longer takes a launch-env override of the share;
@@ -103,7 +108,18 @@ earlier 65 % (130000) left 27000 tokens of room but stopped every opus worker at
 13 % fill. If a worker needs more headroom than 7000 tokens, raise the launcher
 ceiling; that is an operator decision.
 
-**Why 73 on a Sonnet profile.** At today's 850000 ceiling, share 73 puts the deny at
+**Why 70 on a worker profile, Opus and Sonnet.** Signed spec O-v1.1.3-1451 (the context ceiling ticket,
+decision 1692) lowers every worker ceiling from 850000 to 400000 and sets share 70, a deny
+at `ceil(70 × 400000 / 1000000)` = 28 % of the 1M window, **280000 tokens**: ordinary
+work stops until a pushed checkpoint. Claude Code compacts about 32000 tokens below the
+setting, near 368000, so a worker has about 88000 tokens between the checkpoint line and
+the trim. The share is a starting value; the trial measures the real fire points and
+the share-calibration ticket sets it from them. While `<HANDOVER_DIR>/.context-defaults-off` exists, or the
+handover root does not resolve, the launcher resolves the earlier values (850000 with
+share 87 on Opus, 73 on Sonnet) from the `contextDefaultsOff` block of
+`scripts/lanes/plugin-profiles.json`, so the numbers below stay the rollback values.
+
+**Why 73 on a Sonnet profile (before O-v1.1.3-1451).** At the then 850000 ceiling, share 73 puts the deny at
 `ceil(73 × 850000 / 1000000)` = `ceil(62.05)` = 63 % of the 1M window, **630000 tokens**.
 The share was chosen at the earlier ceiling and has not been re-measured at 850000.
 Measured at the earlier 450000 ceiling (2026-11-02): the default share 75 gave
@@ -120,7 +136,7 @@ to 6893 tokens past the threshold, and the overshoot at 73 is unmeasured). Both 
 profiles now run in compact mode: a pushed CHECKPOINT unlocks the deny and the worker
 carries on to the ceiling.
 
-**Why 87 on an Opus profile.** Operator decision 751 (2026-11-07) ruled a checkpoint at
+**Why 87 on an Opus profile (before O-v1.1.3-1451).** Operator decision 751 (2026-11-07) ruled a checkpoint at
 700000 under the then 800000 ceiling. The hook rounds up to a whole percent of the window, so
 at that ceiling `ceil(87 × 800000 / 1000000)` = `ceil(69.6)` = 70 %, exactly 700000 tokens;
 88, the nearer share on paper (87.5), would have given 71 %, 710000. Operator decisions 843
@@ -154,10 +170,10 @@ with no deny, at any share: that is what both real runs above did, and neither s
 
 ## The autocompact A/B arm
 
-The 200000 ceiling is the default for every worker except a native-lane Sonnet 5.5
-launch on a profile with `sonnetAutocompact` (`worker-impl` and `worker-eval` run 850000)
-and a native-lane Opus 5.5 launch on a profile with `opusAutocompact` (every `worker-*`
-profile runs 850000). A measured A/B against 400000 is opt-in and audited, and needs the
+The 200000 ceiling is the default for every worker except a native-lane Sonnet 5.6
+launch on a profile with `sonnetAutocompact` (`worker-impl` and `worker-eval` run 400000)
+and a native-lane Opus 5.6 launch on a profile with `opusAutocompact` (every `worker-*`
+profile runs 400000). A measured A/B against 400000 is opt-in and audited, and needs the
 plain 200000 ceiling, so it runs on `worker-docs`, where an Opus launch skips its ceiling:
 
 - **Launch.** `WORKER_SESSION_AUTOCOMPACT_AB=400000` (only `200000` or `400000`; anything
@@ -347,7 +363,7 @@ mode 700) and one `Read(//<that dir>/**)` permission rule.
 | A brief worker on an adopted repository, or with no chief name | yes | no |
 | A judge, consult or release-manager launch | yes | no |
 | A `--relay` launch | yes | no |
-| A readiness launch, the claudex lane | no | no |
+| A readiness launch | no | no |
 
 **The gate.** With `HIMMEL_WORKER_RESTORE_GATE=1`, the guard runs the gate
 after its scope check, the subagent exemption and the PreCompact skip, and

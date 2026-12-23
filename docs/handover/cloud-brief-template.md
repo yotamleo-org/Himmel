@@ -26,15 +26,7 @@ CLOUD-OK ticket and prints the launch line.
 So the local shepherd stays mandatory: it runs `/pr-check`, the CR gate and the
 merge. The cloud session ships a PR and stops.
 
-The mechanical half of the shepherd is scripted:
-`bash scripts/handover/chief-kit/shepherd.sh <pr>` makes a detached worktree of
-the PR head, runs the coverage lint, the impacted shell suites, `check-ci.sh` and
-`ready-check.sh`, and prints one `SHEPHERD <pr> <head> READY-CANDIDATE|NEEDS-WORKER
-<reasons>` block (exit 0 / 1; 2 = usage or infra). It skips `CLOUD-ACK` steering
-only when `CLOUD-DONE` is already posted, and it is read-only toward the PR. It
-cannot run `/pr-check` (a model-session runbook): with no `ok` CR-ledger row for
-the head it reports `panel: NOT-RUN` and the PR still needs a `/pr-check` round.
-A clean candidate needs no shepherd worker; the chief reads the diff, GOs and merges.
+The mechanical half of the shepherd is scripted (`bash scripts/handover/chief-kit/shepherd.sh <pr>`; its header gives the steps, the output block and the exit codes). It cannot run `/pr-check`: with no `ok` CR-ledger row for the head it reports `panel: NOT-RUN` and the PR still needs a `/pr-check` round. A clean candidate needs no shepherd worker; the chief reads the diff, GOs and merges.
 
 ## claude.ai connectors in the cloud (probed 2026-10-08)
 
@@ -165,7 +157,7 @@ below are the background and the plugin-free variant.
       this worktree first. Query `graphify query "<question>" --graph graphify-out/graph.json`,
       not the unclassified cached `/tmp` graph. Search with
       `bash scripts/lib/qmd-bounded.sh search "<terms>" -c himmel`, never bare
-      qmd search or a vault collection. Send each search alone in its response (a batched one can be refused unrun). The wrapper finds the installed bun-global
+      qmd search or a vault collection. Batch independent searches and reads into one response. The wrapper finds the installed bun-global
       tool even without a qmd shim on PATH.
    4. Edit ONLY the named files; keep the diff minimal and in the surrounding style.
    5. Write the new or changed test FIRST and show it RED without the fix, then
@@ -188,8 +180,8 @@ below are the background and the plugin-free variant.
 
    7. Push, open a PR to `main` titled as the commit. The body carries a summary,
       the files changed, the test/shellcheck/impacted-suite results, the line
-      `cloud-pilot: HIMMEL-<n> (<chief id>)`, the `completes-ticket:` line and
-      the `## Ticket coverage` section below.
+      `cloud-pilot: HIMMEL-<n> (<chief id>)`, the `completes-ticket:` line, the
+      `## User summary` section and the `## Ticket coverage` section below.
    8. Turn on `/autofix-pr` for the PR, so the session fixes its own CI reds and
       review comments before the shepherd picks it up.
    9. Do NOT merge, do NOT request reviewers, do NOT touch any other file.
@@ -223,6 +215,9 @@ The `CLOUD-<MARKER>` first-line shape matches the `CLOUD-ACK` reply proven on
 
 ```markdown
 completes-ticket: yes|no
+
+## User summary
+<who notices this change and what is different for them, in plain words; no file paths>
 
 ## Ticket coverage
 - <ask 1 of the ticket> — done

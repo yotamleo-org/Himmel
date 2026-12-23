@@ -48,11 +48,6 @@ _ah_self="${BASH_SOURCE[1]:-$0}"
 case "$_ah_self" in
     /* | [A-Za-z]:[\\/]*) ;;
     *)
-        # Nothing below resolves an external command through PATH
-        # where the answer steers the hand-off. Names and dirs come from
-        # parameter expansion (never basename/dirname); git, env and cmp come
-        # from the fixed system dirs, the same order chokepoint-seam-guard.sh
-        # uses; the hand-off re-exec uses "$BASH", not PATH's bash.
         _ah_bin() {
             local _d
             for _d in /usr/bin /bin /usr/local/bin; do
@@ -67,11 +62,6 @@ case "$_ah_self" in
         _ah_name="${_ah_self##*/}"
         case "$_ah_self" in */*) _ah_dir="$(cd "${_ah_self%/*}" && pwd)" ;; *) _ah_dir="$(pwd)" ;; esac
         _ah_anchor="${HIMMEL_REPO:-}"
-        # A relative HIMMEL_REPO (".", "..", a bare name) resolves
-        # against whatever cwd happens to be at `-ef` test time below, so it can
-        # accidentally equal $_ah_root and make a branch self-anchor. The anchor
-        # is only ever meant to be pinned by an absolute path (adopt/setup wire
-        # it that way); reject anything else before it reaches any -ef test.
         if [ -n "$_ah_anchor" ]; then
             case "$_ah_anchor" in
                 /* | [A-Za-z]:[\\/]*) ;;
@@ -81,34 +71,11 @@ case "$_ah_self" in
                     ;;
             esac
         fi
-        # -u GIT_DIR/GIT_WORK_TREE/GIT_COMMON_DIR: a caller
-        # that inherits any of these pointed at the anchor makes git resolve
-        # the anchor as the toplevel regardless of $_ah_dir, so this copy
-        # would believe it was ALREADY the anchor and skip the hand-off,
-        # running its own (possibly branch) bytes under the anchor's name.
-        # cwd is the only trusted signal for "where does this file live".
         _ah_root="$(cd "$_ah_dir" && "$_ah_env" -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE -u GIT_OBJECT_DIRECTORY -u GIT_ALTERNATE_OBJECT_DIRECTORIES -u GIT_PREFIX -u GIT_IMPLICIT_WORK_TREE -u GIT_GRAFT_FILE -u GIT_REPLACE_REF_BASE -u GIT_SHALLOW_FILE -u GIT_CONFIG -u GIT_CONFIG_PARAMETERS -u GIT_CONFIG_COUNT "$_ah_git" rev-parse --show-toplevel 2>/dev/null)"
         _ah_prefix=""
-        # Tracks whether $_ah_root came from a genuine git toplevel resolve
-        # (below) rather than the non-git walk-up fallback further down -
-        # only the former needs the ls-files tracked-path check: the
-        # walk-up already proves self-anchor identity by directory equality
-        # against $_ah_anchor, and there is no git index to check there.
         _ah_via_git=0
         if [ -n "$_ah_root" ]; then
-            # show-prefix is the path from the repo's toplevel down to cwd,
-            # computed by git itself - correct regardless of any
-            # logical/physical divergence between `pwd` (used for _ah_dir
-            # above) and git's own (physical) toplevel, unlike the old
-            # string-subtraction this replaced: a symlinked
-            # worktree path made that subtraction a no-op, leaving _ah_rel
-            # absolute instead of relative and breaking the hand-off).
             _ah_prefix="$(cd "$_ah_dir" && "$_ah_env" -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE -u GIT_OBJECT_DIRECTORY -u GIT_ALTERNATE_OBJECT_DIRECTORIES -u GIT_PREFIX -u GIT_IMPLICIT_WORK_TREE -u GIT_GRAFT_FILE -u GIT_REPLACE_REF_BASE -u GIT_SHALLOW_FILE -u GIT_CONFIG -u GIT_CONFIG_PARAMETERS -u GIT_CONFIG_COUNT "$_ah_git" rev-parse --show-prefix 2>/dev/null)"
-            # Belt-and-suspenders on top of the -u fix above: the resolved
-            # root+prefix must actually reconstruct $_ah_dir. If some OTHER
-            # env var this fix doesn't know about ever steers git the same
-            # way, this still refuses to self-anchor on a mismatch instead
-            # of trusting a toplevel that doesn't point back at this file.
             if ! [ "$_ah_dir" -ef "$_ah_root/$_ah_prefix" ]; then
                 _ah_root=""
             else
@@ -116,20 +83,6 @@ case "$_ah_self" in
             fi
         fi
         if [ -z "$_ah_root" ] && [ -n "$_ah_anchor" ]; then
-            # No git metadata under $_ah_dir (a non-repo test fixture, not a
-            # real worktree). The self-anchor case still needs no genuine
-            # root: walk up from here looking for an ancestor that IS the
-            # anchor: found -> we're already the anchor's own copy, so a
-            # hand-off is not needed either way (matches the old
-            # depth-2 resolver, which never validated its guessed root was a
-            # real repo top). A cross-tree hand-off still requires git, so a
-            # non-git wt still fails closed below. A `.git` entry anywhere
-            # between here and a matched ancestor means git rev-parse failed
-            # for some OTHER reason (a corrupted/misdirected worktree, not a
-            # genuine non-git tree) - stop instead of treating that as a
-            # self-anchor match: without this check, a
-            # worktree nested under the anchor with its own broken .git ran
-            # its own bytes unchecked instead of failing closed).
             _ah_walk="$_ah_dir"
             while :; do
                 if [ -e "$_ah_walk/.git" ]; then
@@ -155,20 +108,6 @@ case "$_ah_self" in
             echo "$_ah_name: HIMMEL_REPO is unset or empty - refusing to let this relative-entry copy ($_ah_root) decide; export it non-empty (adopt/setup wires it into settings.json env), or run the anchored \"<himmel_dir>/$_ah_rel\" spelling" >&2
             exit 2
         fi
-        # The anchor must be a PRIMARY checkout, never a linked
-        # worktree (the caller's own included) - a worktree's git-common-dir
-        # points at the primary's .git elsewhere, never at its own .git. Without
-        # this, HIMMEL_REPO pointed at the caller's own worktree made
-        # "$_ah_root" -ef "$_ah_anchor" true below, so the branch treated
-        # itself as already-the-anchor and ran its own (possibly tampered)
-        # bytes with no hand-off at all. A HIMMEL_REPO that is not a git repo
-        # at all is left to the existing "anchor carries no $_ah_rel" refusal
-        # further down, so only a GENUINE (but wrong) worktree is caught here.
-        # This defends against an HONEST linked worktree only - whoever
-        # controls HIMMEL_REPO and the tree's .git can still point it at a
-        # tree that IS its own primary checkout; that residual is the same
-        # "whoever sets HIMMEL_REPO picks the anchor" class already documented
-        # in this file's header, not something this check can close.
         _ah_anchor_common=""
         if [ -d "$_ah_anchor" ]; then
             _ah_anchor_common="$(cd "$_ah_anchor" && "$_ah_env" -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE -u GIT_OBJECT_DIRECTORY -u GIT_ALTERNATE_OBJECT_DIRECTORIES -u GIT_PREFIX -u GIT_IMPLICIT_WORK_TREE -u GIT_GRAFT_FILE -u GIT_REPLACE_REF_BASE -u GIT_SHALLOW_FILE -u GIT_CONFIG -u GIT_CONFIG_PARAMETERS -u GIT_CONFIG_COUNT "$_ah_git" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
@@ -182,34 +121,9 @@ case "$_ah_self" in
             exit 2
         fi
         unset _ah_anchor_common
-        # CodeRabbit (PR #1212): root -ef anchor alone is not proof this IS the
-        # anchor's own tracked copy. A directory with NO .git of its own (an
-        # orphaned worktree under $HIMMEL_REPO/.claude/worktrees/ whose gitlink
-        # was removed entirely, not merely broken - F2 above only catches a
-        # broken one) makes git's own ancestor walk resolve --show-toplevel to
-        # the ANCHOR itself even though this tree is not really its content.
-        # .claude/worktrees/ is gitignored, so requiring the anchor's OWN git
-        # index to track this literal relative path closes it: an orphaned
-        # worktree fails this and falls through to the real hand-off attempt
-        # below, which then correctly fails closed (not the anchor, and the
-        # anchor carries no file at this untracked-only relative path either).
-        # The orphaned-worktree bypass only reaches this via a genuine git
-        # toplevel resolve (its .git removal still leaves the ANCHOR's own
-        # .git discoverable above it), so the tracked-path check gates only
-        # $_ah_via_git=1; the non-git walk-up path already proved identity
-        # by directory equality and has no git index to check against.
         _ah_is_anchor=0
         if [ "$_ah_root" -ef "$_ah_anchor" ]; then
             if [ "$_ah_via_git" -eq 1 ]; then
-                # -u GIT_INDEX_FILE joins the scrub list here:
-                # this call reads the anchor's INDEX, not
-                # just its toplevel, so a caller-supplied GIT_INDEX_FILE (or
-                # GIT_DIR, which locates the default index) pointed at a
-                # crafted index that happens to track $_ah_rel made an
-                # orphaned worktree's copy pass this check exactly as an
-                # unset GIT_DIR made F4's rev-parse calls report the anchor
-                # as the toplevel - same fail-open class, this call just
-                # missed it.
                 "$_ah_env" -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE -u GIT_OBJECT_DIRECTORY -u GIT_ALTERNATE_OBJECT_DIRECTORIES -u GIT_PREFIX -u GIT_IMPLICIT_WORK_TREE -u GIT_GRAFT_FILE -u GIT_REPLACE_REF_BASE -u GIT_SHALLOW_FILE -u GIT_CONFIG -u GIT_CONFIG_PARAMETERS -u GIT_CONFIG_COUNT "$_ah_git" -C "$_ah_anchor" ls-files --error-unmatch -- "$_ah_rel" >/dev/null 2>&1 && _ah_is_anchor=1
             else
                 _ah_is_anchor=1
@@ -224,50 +138,10 @@ case "$_ah_self" in
                 echo "$_ah_name: already handed off once and still not the anchor's copy ($_ah_root vs $_ah_anchor) - refusing rather than hand off in a loop" >&2
                 exit 2
             fi
-            # CodeRabbit (PR #1212) follow-up: a nested worktree with no .git
-            # of its own, physically living INSIDE the anchor's tree (e.g.
-            # $HIMMEL_REPO/.claude/worktrees/<orphan>), resolves its hand-off
-            # target ($_ah_anchor/$_ah_rel) to this exact same file - execing
-            # an absolute path re-enters this file on the unconditional
-            # "already anchored" door (the case statement above), running the
-            # untrusted bytes with no further check. A genuine hand-off target
-            # is always a physically DIFFERENT file from the one deciding to
-            # hand off; refuse rather than exec a self-referential "hand-off".
             if [ "$_ah_anchor/$_ah_rel" -ef "$_ah_dir/$_ah_name" ]; then
                 echo "$_ah_name: hand-off target ($_ah_anchor/$_ah_rel) is this same file - refusing rather than re-run it unchecked as an absolute entry" >&2
                 exit 2
             fi
-            # Before trusting the hand-off, byte-compare this
-            # helper's own file and the two libs a scripts/cr/ or
-            # scripts/handover/ entry sources (scripts/guardrails/lib.sh,
-            # scripts/lib/load-dotenv.sh) against the anchor's copies at the
-            # same root-relative path. This is defense in depth alongside
-            # guard-pr-check-literal.sh's own byte-compare (which does not run
-            # outside a himmel-project hook chain): a tree whose
-            # copy of any of the three disagrees with the anchor's is treated
-            # as tampered and refused, rather than handed off while leaving a
-            # differing copy of shared trust code sitting in the worktree.
-            # Only checked when THIS tree carries the file - a fixture or a
-            # tree that never had it is not "tampered", just incomplete.
-            #
-            # This file's OWN root-relative path is NOT "${_ah_prefix}anchor-handoff.sh":
-            # $_ah_prefix is the ENTRY script's
-            # prefix (e.g. scripts/handover/ or scripts/handover/chief-kit/),
-            # but this file always physically lives at scripts/cr/anchor-handoff.sh
-            # regardless of who sources it. Using the entry's prefix resolved
-            # to a nonexistent scripts/handover/anchor-handoff.sh for the two
-            # handover entries, so `[ -f "$_ah_dep_local" ]` was false and the
-            # compare silently never ran for them - proven by probe: a
-            # tampered helper was refused via clear-review-marker.sh (depth 2) but
-            # handed off unchecked via go.sh (depth 3). Resolve this file's
-            # own path from BASH_SOURCE[0] instead, which always points at
-            # THIS file however it was sourced.
-            # git rev-parse --show-prefix, not a pwd/string-subtraction of
-            # $_ah_root (same reason $_ah_prefix above uses
-            # it): `pwd` is logical and symlink-preserving, `--show-toplevel`
-            # is physical, and a symlinked worktree makes the two diverge -
-            # a string-subtraction against $_ah_root then leaves this empty
-            # and wrongly refuses hand-off through a symlinked path (T14).
             case "${BASH_SOURCE[0]}" in */*) _ah_self_dir="$(cd "${BASH_SOURCE[0]%/*}" && pwd)" ;; *) _ah_self_dir="$(pwd)" ;; esac
             if _ah_self_prefix="$(cd "$_ah_self_dir" && "$_ah_env" -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE -u GIT_OBJECT_DIRECTORY -u GIT_ALTERNATE_OBJECT_DIRECTORIES -u GIT_PREFIX -u GIT_IMPLICIT_WORK_TREE -u GIT_GRAFT_FILE -u GIT_REPLACE_REF_BASE -u GIT_SHALLOW_FILE -u GIT_CONFIG -u GIT_CONFIG_PARAMETERS -u GIT_CONFIG_COUNT "$_ah_git" rev-parse --show-prefix 2>/dev/null)"; then
                 _ah_self_rel="${_ah_self_prefix}${BASH_SOURCE[0]##*/}"

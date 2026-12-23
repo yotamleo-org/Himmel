@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# netns-run.sh <workdir> <cmd...> -- run <cmd> in a fresh network namespace with the local
-# stub model endpoint listening on 127.0.0.1:18080 inside it. Nothing in the namespace can
-# reach any other host, so a qmd remote model call can only ever hit the stub.
-# STUB_MODE is passed through to the stub (see stub-openai.py).
+# netns-run.sh <workdir> <cmd...> -- run <cmd> in a fresh network namespace whose only reachable host is the local stub model endpoint (127.0.0.1:18080).
 set -u
 W=$1; shift
 HERE="$(cd "$(dirname "$0")" && pwd)"

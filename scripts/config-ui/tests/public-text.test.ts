@@ -43,10 +43,7 @@ test("no UI source carries a decision number, ticket key or worker label", () =>
   expect(hits).toEqual([]);
 });
 
-// The plugin menu shows the description fields of every marketplace.json and plugin.json, so they are read too.
-// Test fixtures are not shown to a user and are left out.
 const REPO = join(ROOT, "../..");
-// Files another open PR holds, each named with the day it was allowed. Drop the entry when that PR merges.
 const HELD: Record<string, string> = {
   "marketplace/plugins/himmel-ops/.claude-plugin/plugin.json": "PR 4905 rewrites this description, allowed 2026-11-07",
   "templates/luna-second-brain/marketplace/.claude-plugin/marketplace.json": "PR 4859 holds this file, allowed 2026-11-07",

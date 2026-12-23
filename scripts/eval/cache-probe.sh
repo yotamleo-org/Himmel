@@ -88,8 +88,6 @@ if [ "$MODE" = invalidation ]; then
   [ -n "$EVENT" ] || die "unparseable --event '$EVENT_RAW'"
 fi
 
-# The per-session program. Input: the whole JSONL slurped. Output: one TSV row
-# per session (fields differ per mode, see the awk below).
 read -r -d '' JQ_PROG <<'JQ'
 def secs: (.timestamp // "" | sub("\\.[0-9]+Z$"; "Z")) as $s
           | try ($s | fromdateiso8601) catch null;
@@ -204,8 +202,6 @@ OLDIFS=$IFS; IFS='
 '
 for f in $(printf '%s\n' "$FILES" | sed '/^$/d' | LC_ALL=C sort); do
   sid=$(basename "$f" .jsonl)
-  # `-s` on a malformed line fails the whole file: treat as a usage error, not
-  # as silently-empty evidence.
   row=$(jq -rs --arg mode "$MODE" --arg sid "$sid" --argjson event "$EVENT" \
         --argjson n "$TURNS" --argjson min "$MIN_TURNS" "$JQ_PROG" "$f") || { IFS=$OLDIFS; die "cannot parse '$f' as JSONL"; }
   [ -n "$row" ] && ROWS="$ROWS$row
@@ -236,7 +232,6 @@ case "$MODE" in
     printf '%s' "$ROWS" | awk -F'\t' '
       NF && $1 != "/rewrite-cause" { ce += $3; cw += $4; we += $5; ww += $6; cr += $7; all += $8 }
       END {
-        # consistent: >= 80% of expected-cold gaps rewrote and <= 20% of expected-warm did
         if (ce == 0) word = "inconclusive"
         else if (cw >= 0.8 * ce && (we == 0 || ww <= 0.2 * we)) word = "ttl-consistent"
         else word = "ttl-inconsistent"

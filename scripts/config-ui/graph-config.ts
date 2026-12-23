@@ -107,7 +107,7 @@ function roleRefusal(station: { role: string; cause: string }): GraphResult | nu
   return null;
 }
 
-export async function writeGraph(b: Record<string, unknown>, env: Env): Promise<GraphResult> {
+export async function writeGraph(b: Record<string, unknown>, env: Env, { session }: { session?: boolean } = {}): Promise<GraphResult> {
   const early = roleRefusal(choices.readStation());
   if (early) return early;
   const next = toChoices(b);
@@ -120,6 +120,7 @@ export async function writeGraph(b: Record<string, unknown>, env: Env): Promise<
   const station = choices.readStation();
   const late = roleRefusal(station);
   if (late) return late;
+  if (!session) return { status: 403, body: { error: "log in to change graphify.choices, or run: himmelctl config set graphify.choices <json> --json" } };
   const before = letters(choices.route(station));
   try {
     const { doc } = inspect();

@@ -21,7 +21,6 @@ import re
 import sys
 import xml.etree.ElementTree as ET
 
-# dark is the default; the light set below is for print only (a printed dark page drops its background)
 DARK = "--ink:#e6e9ed;--mute:#a9b3be;--blue:#7aa2ff;--grey:#3a434e;--red:#ff8079;--bg:#0f1318;--card:#151d29;--code:#1d252f;--th:#1a222c"
 LIGHT = "--ink:#1c2430;--mute:#4a5563;--blue:#2457a6;--grey:#c3c9d1;--red:#a33a2a;--bg:#fff;--card:#f6f9fd;--code:#f2f4f7;--th:#f5f7fa"
 

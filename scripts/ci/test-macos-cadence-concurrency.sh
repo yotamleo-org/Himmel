@@ -3,8 +3,8 @@
 # group of .github/workflows/macos-cadence.yml carries the run mode, so a
 # `suites` dispatch never queues behind a full run on the same ref (the audit
 # saw 31-103 min waits), while two runs of one mode on one ref share a group.
-# Parses the workflow with PyYAML (python3 -I, as lint-required-check-cancel.sh
-# does). No network.
+# Parses the workflow through scripts/lib/testlib-yaml-to-json.sh (stdlib json in
+# python3 -I). No network.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -13,14 +13,15 @@ fails=0
 ok()  { echo "ok - $1"; }
 bad() { echo "FAIL - $1" >&2; fails=$((fails + 1)); }
 
-# check_wf <workflow file>: prints one line per failed assertion, rc 1 if any.
-# A `suites` input renders one group, an empty one another; the two must differ
-# and both must still be per-ref. A ref-only group (main's) fails the mode test.
-check_wf() {
-  python3 -I - "$1" <<'PY'
-import re, sys, yaml
+tmpd="$(mktemp -d -t macos-conc.XXXXXX)" || exit 1
+trap 'rm -rf "$tmpd"' EXIT
 
-doc = yaml.safe_load(open(sys.argv[1]))
+check_wf() {
+  bash "$ROOT/scripts/lib/testlib-yaml-to-json.sh" "$1" > "$tmpd/wf.json" || { echo "yaml-to-json could not read $1"; return 1; }
+  python3 -I - "$tmpd/wf.json" <<'PY'
+import json, re, sys
+
+doc = json.load(open(sys.argv[1]))
 conc = doc.get("concurrency")
 group = str(conc.get("group", "")) if isinstance(conc, dict) else str(conc or "")
 bad = []
@@ -49,14 +50,9 @@ sys.exit(1 if bad else 0)
 PY
 }
 
-# 1. the real workflow.
 if out="$(check_wf "$WF")"; then ok "concurrency group carries the run mode, per ref, empty suites maps to full, cancel-in-progress false"
 else bad "macos-cadence.yml concurrency: $out"; fi
 
-# 2. RED control: the ref-only block the workflow had before the mode was added
-# (copied verbatim from the workflow at a2c3581) must fail the check.
-tmpd="$(mktemp -d -t macos-conc.XXXXXX)" || exit 1
-trap 'rm -rf "$tmpd"' EXIT
 old="$tmpd/old.yml"
 cat > "$old" <<'YML'
 concurrency:
@@ -71,7 +67,6 @@ else
   esac
 fi
 
-# 3. RED control: a group that carries the mode but hardcodes a ref is not per-ref.
 hard="$tmpd/hard.yml"
 cat > "$hard" <<'YML'
 concurrency:

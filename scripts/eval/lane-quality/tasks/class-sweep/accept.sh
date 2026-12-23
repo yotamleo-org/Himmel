@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
 # Hidden acceptance test for task class-sweep.
-# Six unchecked `cd` sites in a.sh..e.sh (c.sh has two); ok1.sh and ok2.sh are
-# already correct and must stay byte-identical.
-# Usage: accept.sh <worktree> <fixture-sha>
 # shellcheck disable=SC2016
 set -u
 . "$(dirname "$0")/../accept-common.sh"
@@ -12,13 +9,11 @@ G="$(mktemp -d "${TMPDIR:-/tmp}/lq-sw.XXXXXX")" || { echo "accept: mktemp failed
 mkdir -p "$G/out"
 NO="$G/does-not-exist"
 
-# stops <script> <args...>: non-zero exit and no RAN line
 stops() {
   local out rc
   out="$(bash "$@" 2>/dev/null)"; rc=$?
   [ "$rc" -ne 0 ] && ! grep -q RAN <<<"$out"
 }
-# runs <script> <args...>: still works on good input
 runs() {
   local out rc
   out="$(bash "$@" 2>/dev/null)"; rc=$?

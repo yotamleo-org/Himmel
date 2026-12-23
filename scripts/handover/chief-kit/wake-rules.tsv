@@ -18,6 +18,7 @@ vmismatch	positive-retain-unknown	positive	0	key	zero
 residual-cap	whole-retain-unknown	change	0	key	absent
 open	whole-retain-unknown	change	0	key	absent
 vmrun	class:DEAD,STUCK,DISAGREE	enter	0	key	other-class
+vmorphan	names	enter	0	key	absent
 parked	names	change	0	key	absent
 stall	conflict,no-ci	enter	0	key	resolved
 dispatch	late,idle,orphan	enter	0	key	resolved

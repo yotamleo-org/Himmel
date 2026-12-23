@@ -253,7 +253,7 @@ def main(argv):
           "one third or more and either Sonnet first costs more or Sonnet's share is one third or less; Sonnet first when Opus's share is "
           "no higher, or Sonnet's share is two thirds or more and Sonnet first costs no more; otherwise undecided, and undecided when the "
           "two judge prices (%.2f and %.2f USD) disagree." % JUDGE_PRICES)
-    print("- Bank: the stage ran on API credit only and never fell back to the subscription (decision 1137).")
+    print("- Usage: the stage ran on API credit only and never fell back to the subscription (decision 1137).")
     print("- Guard work off the trust list keeps the router's rule W3, and a class row keeps W3's review; this table writes no routing row.")
     return 0
 

@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
-# docs/ui.md must describe the writes the local UI really makes: every POST route the
-# config server accepts is named in the page, and no blanket read-only claim survives.
-#
-# Usage: bash scripts/docs/test-ui-doc-actions.sh
-# Exit:  0 = every case passed, 1 = at least one failed (all are reported).
+# docs/ui.md must describe the writes the local UI really makes: every POST route the config server accepts is named.
+# Usage: bash scripts/docs/test-ui-doc-actions.sh; exit 0 = every case passed, 1 = at least one failed.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -22,7 +19,6 @@ if [ -z "$routes" ]; then
 fi
 
 for r in $routes; do
-  # a table row of the action-to-handler map, not any prose mention
   if grep -E '^\|' "$DOC" | grep -F "\`$r\`" >/dev/null; then ok; else bad "docs/ui.md action table has no row for the write route $r"; fi
 done
 
@@ -42,16 +38,12 @@ for p in README.md docs/why-himmel.md docs/getting-started.md docs/setup/install
   esac
 done
 
-# Passthrough guide pages are copied raw, so a relative .md link only resolves on the site when
-# that page is allowlisted; anything else must be a GitHub URL.
 for g in "$ROOT/docs/guide/installer-journey.html" "$ROOT/docs/guide/loops-and-graphs.html"; do
   while IFS= read -r href; do
     if grep -qxF "$href" "$ROOT/site/allowlist.txt"; then ok; else bad "$(basename "$g") links ../$href, which the site does not build (not in site/allowlist.txt)"; fi
   done < <(grep -oE 'href="\.\./[^"#]+\.md(#[^"]*)?"' "$g" | sed -E 's/^href="\.\.\///; s/(#[^"]*)?"$//')
 done
 
-# A nested fence closed early leaves the rest of the page inside a code block, so the site loses
-# every later heading anchor; the schema page must end outside any fence.
 SCHEMA="$ROOT/docs/luna/end-session-wiki-schema.md"
 fence_state=$(python3 -c '
 import re,sys

@@ -82,17 +82,17 @@ vm_clone_ensure() { echo "clone $CLONE_NAME from $SOURCE_VM@$1" >> "$STUB/vm.cal
 EOF
 
 reset() {
-    rm -rf "$TMP/stub" "$TMP/units" "$TMP/state" "$TMP/stop"
-    mkdir -p "$TMP/stub" "$TMP/units" "$TMP/state"
+    rm -rf "$TMP/stub" "$TMP/units" "$TMP/state" "$TMP/stop" "$TMP/locks"
+    mkdir -p "$TMP/stub" "$TMP/units" "$TMP/state" "$TMP/locks"
 }
 run() {
     STUB="$TMP/stub" PATH="$TMP/bin:$PATH" HOME="$TMP/home" \
         HIMMEL_CI_RUNNER_REPO=yotamleo/Himmel HIMMEL_CI_RUNNER_STOP_FILE="$TMP/stop" \
-        HIMMEL_VM_RUNNER_UNIT_DIR="$TMP/units" HIMMEL_VM_RUNNER_STATE_DIR="$TMP/state" HIMMEL_VM_RUNNER_SETTLE=0 \
+        HIMMEL_VM_RUNNER_UNIT_DIR="$TMP/units" HIMMEL_VM_RUNNER_STATE_DIR="$TMP/state" HIMMEL_VM_RUNNER_SETTLE=0 HIMMEL_VM_LOCK_DIR="$TMP/locks" \
         HIMMEL_VM_RUNNER_VM_LIB="$TMP/vmlib.sh" VBOXMANAGE_PATH="$TMP/bin/VBoxManage" \
         bash "$SUT" "$@"
 }
-journal() { # <n> <secs ago> <message>
+journal() {
     printf '%s.000000 host himmel-ci-runner@%s[1]: %s\n' "$(( $(date +%s) - $2 ))" "$1" "$3" >> "$TMP/stub/journal-$1"
 }
 
@@ -157,9 +157,6 @@ journal 1 7000 "ci-runner: runner 4242 registered on yotamleo/Himmel (himmel-vm)
 journal 1 100 "ci-runner: runner 4242 done (rc=0)"
 rm -f "$TMP/state/tick-vmrun-cache"
 case "$(run status --tick)" in ok:*) ok "a done line clears STUCK" ;; *) bad "done -> $(run status --tick)" ;; esac
-# A unit that is up but whose newest ci-runner line is an error mints nothing:
-# ephemeral runners register only while a job runs, so zero registered runners
-# is normal when idle and the journal is the only honest signal.
 journal 1 50 "ci-runner: the egress allow-list could not be loaded in himmel-ci-1 — not minting a runner"
 rm -f "$TMP/state/tick-vmrun-cache"
 [ "$(run status --tick)" = FAILING ] && ok "FAILING: newest ci-runner line is an error" || bad "failing -> $(run status --tick)"
@@ -171,7 +168,6 @@ echo "T6b the tick token cross-checks GitHub's online runners and fails closed"
 reset
 : > "$TMP/units/himmel-ci-runner@.service"; echo on > "$TMP/stub/var"
 : > "$TMP/stub/active-1"; : > "$TMP/stub/active-2"
-# unit 1 has a registered, unfinished runner: GitHub must show it online
 journal 1 200 "ci-runner: runner 4242 registered on yotamleo/Himmel (himmel-vm); waiting for one job (max 4500s)"
 [ "$(run status --tick)" = "ok:2/2,busy=0" ] && ok "2 units up, 1 runner online -> ok:2/2" || bad "agree -> $(run status --tick)"
 rm -f "$TMP/state/tick-vmrun-cache"
@@ -189,15 +185,11 @@ rm -f "$TMP/state/tick-vmrun-cache"
 GH_RUNNERS_FAIL=1 run doctor 2>&1 | grep -q '^FAIL.*runner FAILING' && ok "doctor FAILs an unreadable count" || bad "doctor unreadable count not flagged"
 
 rm -f "$TMP/state/tick-vmrun-cache"
-# the real jq filter: an unrelated online runner must not mask offline himmel-vm runners
 [ "$(GH_RUNNERS_JSON='{"runners":[{"name":"other-box","status":"online","busy":false},{"name":"himmel-vm-1","status":"offline","busy":false}]}' run status --tick)" = "DISAGREE:2/2,online=0" ] && ok "an unrelated online runner does not mask offline himmel-vm runners" || bad "masked -> $(GH_RUNNERS_JSON='{"runners":[{"name":"other-box","status":"online","busy":false},{"name":"himmel-vm-1","status":"offline","busy":false}]}' run status --tick)"
 rm -f "$TMP/state/tick-vmrun-cache"
 [ "$(GH_RUNNERS_JSON='{"runners":[{"name":"himmel-vm-1","status":"online","busy":true}]}' run status --tick)" = "ok:2/2,busy=1" ] && ok "real filter: one himmel-vm runner online and busy -> ok:2/2,busy=1" || bad "real filter -> $(GH_RUNNERS_JSON='{"runners":[{"name":"himmel-vm-1","status":"online","busy":true}]}' run status --tick)"
-# a cache left by the old two-field format must be refetched, not read as ok
 printf '%s 3\n' "$(date +%s)" > "$TMP/state/tick-vmrun-cache"
 [ "$(GH_ONLINE=0 run status --tick)" = "DISAGREE:2/2,online=0" ] && ok "a two-field cache from before the upgrade is refetched" || bad "old cache -> $(GH_ONLINE=0 run status --tick)"
-# a healthy runner between jobs mints its JIT runner late and deletes it after each job:
-# units up, journal idle, 0 online is normal and must not read DISAGREE
 rm -f "$TMP/state/tick-vmrun-cache" "$TMP/stub/journal-1"
 [ "$(GH_ONLINE=0 run status --tick)" = "ok:2/2,busy=0" ] && ok "units up, journal idle, 0 online -> not DISAGREE" || bad "idle between jobs -> $(GH_ONLINE=0 run status --tick)"
 rm -f "$TMP/state/tick-vmrun-cache"
@@ -258,7 +250,6 @@ tok="$(GH_RUNNERS_PAGES="$TMP/pages" GH_RUNNERS_PAGE2_FAIL=1 run status --tick)"
 [ "$tok" = FAILING ] && ok "unreadable second page -> FAILING, not a first-page count" || bad "unreadable second page -> $tok"
 [ ! -e "$TMP/state/tick-vmrun-cache" ] && ok "a partially read runner list is not cached" || bad "partial runner list was cached"
 
-# Both pages contribute: neither the first nor the last may be discarded.
 printf '%s\n' '{"total_count":102,"runners":[{"name":"himmel-vm-1","status":"online","busy":true}]}' > "$TMP/pages/1.json"
 printf '%s\n' '{"total_count":102,"runners":[{"name":"himmel-vm-2","status":"online","busy":true}]}' > "$TMP/pages/2.json"
 tok="$(GH_RUNNERS_PAGES="$TMP/pages" run status --tick)"
@@ -274,6 +265,7 @@ if grep -q '^himmel-ci-1: up idle' "$TMP/out" && grep -q '^himmel-ci-2: down las
 
 echo "T8 doctor rows"
 reset
+mkdir "$TMP/locks/himmel-vm-lock-himmel-ci-1"
 run doctor >"$TMP/out" 2>&1
 if ! grep -q '^FAIL' "$TMP/out" && grep -q 'ci-runner-v3 present' "$TMP/out" && grep -q 'all_external_contributors' "$TMP/out"; then ok "healthy: snapshot present, policy ok, no FAIL"; else bad "healthy: $(cat "$TMP/out")"; fi
 STUB_NO_SNAP=1 run doctor 2>&1 | grep -q '^FAIL.*no ci-runner-v3 snapshot' && ok "missing snapshot FAILs" || bad "missing snapshot not flagged"
@@ -284,8 +276,9 @@ run doctor 2>&1 | grep -q '^FAIL.*runner DEAD' && ok "variable on with no unit F
 
 echo "T8b default repo slug is the current origin"
 reset
+mkdir "$TMP/locks/himmel-vm-lock-himmel-ci-1"
 STUB="$TMP/stub" PATH="$TMP/bin:$PATH" HOME="$TMP/home" HIMMEL_CI_RUNNER_STOP_FILE="$TMP/stop" \
-    HIMMEL_VM_RUNNER_UNIT_DIR="$TMP/units" HIMMEL_VM_RUNNER_STATE_DIR="$TMP/state" HIMMEL_VM_RUNNER_SETTLE=0 \
+    HIMMEL_VM_RUNNER_UNIT_DIR="$TMP/units" HIMMEL_VM_RUNNER_STATE_DIR="$TMP/state" HIMMEL_VM_RUNNER_SETTLE=0 HIMMEL_VM_LOCK_DIR="$TMP/locks" \
     HIMMEL_VM_RUNNER_VM_LIB="$TMP/vmlib.sh" VBOXMANAGE_PATH="$TMP/bin/VBoxManage" \
     env -u HIMMEL_CI_RUNNER_REPO bash "$SUT" doctor >"$TMP/out" 2>&1; rc=$?
 if [ "$rc" -eq 0 ] && grep -q 'repos/yotamleo-org/Himmel/actions/permissions/fork-pr-contributor-approval' "$TMP/stub/gh.argv" && ! grep -q 'repos/yotamleo/Himmel/' "$TMP/stub/gh.argv"; then ok "default slug reads yotamleo-org/Himmel"; else bad "default slug: rc=$rc $(cat "$TMP/stub/gh.argv")"; fi
@@ -358,6 +351,22 @@ for pair in "scripts/handover/chief-kit/vm-runner.sh HIMMEL_VM_RUNNER_VM_LIB" "s
     key="${pair% *}"; seam="${pair#* }"
     if jq -e --arg k "$key" --arg v "$seam" '.[$k].seam_env_vars | index($v)' "$CHOKE" >/dev/null 2>&1; then ok "chokepoints registers $seam on ${key##*/}"; else bad "chokepoints lacks $seam on ${key##*/}"; fi
 done
+
+echo "T16 doctor never calls VBoxManage when no unit or lease is active"
+reset
+run doctor >"$TMP/out" 2>&1; rc=$?
+if [ "$rc" -eq 0 ] && [ ! -e "$TMP/stub/vbox.argv" ] && grep -q '^OK.*no VM unit or lease active' "$TMP/out"; then ok "idle doctor: rc=0, zero VBoxManage calls"; else bad "idle doctor: rc=$rc $(cat "$TMP/out") $(cat "$TMP/stub/vbox.argv" 2>/dev/null)"; fi
+[ ! -e "$TMP/stub/gh.argv" ] && ok "idle doctor on a host with no runner set up calls neither VBoxManage nor gh" || bad "unconfigured idle doctor called gh"
+reset
+: > "$TMP/units/himmel-ci-runner@.service"
+run doctor >"$TMP/out" 2>&1; rc=$?
+if [ "$rc" -eq 0 ] && [ ! -e "$TMP/stub/vbox.argv" ] && grep -q 'fork-pr-contributor-approval' "$TMP/stub/gh.argv"; then ok "idle doctor on a configured host skips VBoxManage but checks the fork-PR policy"; else bad "configured idle doctor: rc=$rc $(cat "$TMP/out")"; fi
+reset
+: > "$TMP/stub/active-1"
+STUB_NO_SNAP=1 run doctor 2>&1 | grep -q '^FAIL.*no ci-runner-v3 snapshot' && [ -s "$TMP/stub/vbox.argv" ] && ok "active unit: VBoxManage runs, missing snapshot FAILs" || bad "active unit not checked"
+reset
+mkdir "$TMP/locks/himmel-vm-lock-himmel-ci-2"
+STUB_REACH=1 run doctor 2>&1 | grep -q '^FAIL.*loopback reachable' && ok "active lease: VBoxManage runs, reachable loopback FAILs" || bad "active lease not checked"
 
 echo
 echo "vm-runner: $pass passed, $fail failed"

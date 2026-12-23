@@ -1,38 +1,7 @@
 #!/usr/bin/env bash
-# ci-runner.sh — the host side of the himmel-vm self-hosted Actions runner
-# Run it on the station; the runner itself only ever runs inside
-# the himmel-ci-1 test VM, a linked clone of ubuntu_new@suite-ready-v4.
-#
-#   bash scripts/vm/ci-runner.sh build         bake the ci-runner-v3 snapshot (unregistered)
-#   bash scripts/vm/ci-runner.sh run [--once]  the job loop (registers with GitHub)
-#
-# One loop iteration = one job, from a clean VM:
-#   1. kill switch: stop unless the repo variable HIMMEL_VM_RUNNER is `on` and
-#      the local stop file is absent;
-#   2. preflight: the repo's fork-PR approval policy must still be
-#      all_external_contributors (a weaker policy refuses, exit 3);
-#   3. restore ci-runner-v3, hide the station loopback, turn the VirtualBox
-#      clipboard and drag-and-drop off (each asserted, fail closed), boot, and
-#      check the guest's himmel_egress nft table is loaded (else refuse);
-#   4. mint a single-use, repo-level JIT runner config (labels self-hosted,
-#      himmel-vm) and hand it to the guest on ssh STDIN — never an argv on this
-#      host, never a file, never a log line;
-#   5. the guest runs ONE job as the non-root `runner` user (its job-started
-#      hook refuses fork PRs and non-owner actors), bounded by
-#      HIMMEL_CI_RUNNER_JOB_MAX seconds; while it waits, a watcher re-reads the
-#      kill switch every HIMMEL_CI_RUNNER_WATCH_SECS (30) and deregisters the
-#      runner at once when it is off (a runner mid-job is refused by GitHub and
-#      finishes that job);
-#   6. deregister the runner, power off. The next iteration restores again, so
-#      nothing one job leaves on the disk reaches the next.
-#
-# Kill switch (one action, both halves): `gh variable set HIMMEL_VM_RUNNER
-# --body off` stops this loop at its next iteration (an idle registered runner
-# is deregistered within the watch interval), and ci.yml routes on the same
-# variable. A local `touch $HIMMEL_CI_RUNNER_STOP_FILE` stops the loop alone.
-#
+# ci-runner.sh — the host side of the himmel-vm self-hosted Actions runner; one job per loop iteration from a clean VM.
+# Usage: ci-runner.sh build | run [--once]. Kill switch: repo variable HIMMEL_VM_RUNNER off, or HIMMEL_CI_RUNNER_STOP_FILE.
 # Platform guard (linux-only): drives VirtualBox through scripts/vm/lib/vm-clone.sh.
-#
 set -u
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -64,18 +33,12 @@ else
     # shellcheck source=scripts/lib/vm-guest-excludes.sh
     . "$REPO_ROOT/scripts/lib/vm-guest-excludes.sh"
     # The NAT setting that hides the station's loopback (10.0.2.2) is applied  # leak-allow: private-lan-ip VBox NAT address
-    # after EVERY restore, powered off: VirtualBox 7.2 serializes it into a
-    # snapshot as localhost-reachable="true" whatever the live value, so a
-    # restore always brings it back on.
     nat_localhost_off() {
         (cd "$HOME" && "$VBOXMANAGE" modifyvm "$CLONE_NAME" --nat-localhostreachable1 off)
     }
     localhost_unreachable() {
         (cd "$HOME" && "$VBOXMANAGE" showvminfo "$CLONE_NAME" --machinereadable) | grep -qx 'localhostReachable="0"'
     }
-    # Clipboard and drag-and-drop are MACHINE CONFIG a restore reverts to the
-    # snapshot's value; the ci-runner-v3 snapshot is baked with both off, and
-    # this sets and asserts them again after every restore, powered off.
     clipboard_dnd_off() {
         (cd "$HOME" && "$VBOXMANAGE" modifyvm "$CLONE_NAME" --clipboard-mode disabled --drag-and-drop disabled)
     }
@@ -84,15 +47,12 @@ else
         info=$(cd "$HOME" && "$VBOXMANAGE" showvminfo "$CLONE_NAME" --machinereadable) || return 1
         printf '%s\n' "$info" | grep -qx 'clipboard="disabled"' && printf '%s\n' "$info" | grep -qx 'draganddrop="disabled"'
     }
-    # Succeeds only once the clone is really off: the lock must never be
-    # released over a VM that is still running a job.
     vm_poweroff() {
         vbox_py 'vbox.power_off(sys.argv[1], graceful=False)' "$CLONE_NAME" >/dev/null 2>&1
         (cd "$HOME" && "$VBOXMANAGE" showvminfo "$CLONE_NAME" --machinereadable) | grep -qx 'VMState="poweroff"'
     }
 fi
 fail() { die "$1"; }
-# The secret scan runs as root: the login user cannot read runner's home or /root.
 vm_ssh_root() { vm_ssh sudo bash -c "$(printf '%q' "$1")"; }
 
 kill_switch_on() {
@@ -130,8 +90,6 @@ cleanup() {
         vm_lock_release "$CLONE_NAME"
     fi
 }
-# A signal exits through the EXIT trap, so a killed loop still deregisters its
-# runner and powers the VM off.
 trap cleanup EXIT
 trap 'exit 143' TERM
 trap 'exit 130' INT
@@ -151,24 +109,14 @@ one_job() {
     clipboard_dnd_off || die "could not turn the clipboard and drag-and-drop off on $CLONE_NAME"
     clipboard_dnd_disabled || die "$CLONE_NAME still has the clipboard or drag-and-drop on — not serving a job"
     vm_boot
-    # Per boot, not per image: a guest whose egress filter did not load would
-    # reach the station LAN.
-    # Every private-range reject must be loaded, not just the LAN one.
-    # The allow-list sets start empty each boot: fill them first, fail closed.
     vm_ssh "sudo /usr/local/sbin/himmel-ci-egress-refresh" \
         || die "the egress allow-list could not be loaded in $CLONE_NAME — not minting a runner"
     local r chk="sudo nft list table inet himmel_egress | grep -q 'hook output'"
     chk="$chk && sudo nft list table inet himmel_egress | grep -q 'policy drop'"
     chk="$chk && sudo nft list set inet himmel_egress allowed4 | grep -q 'elements'"
-    # No accept beyond lo, conntrack, the NAT DNS and the two allowed sets may sit
-    # anywhere in the live chain (a conditional accept ahead of the private
-    # rejects would open the LAN while the last rule still matches below).
     chk="$chk && ! sudo nft list chain inet himmel_egress output | grep accept | grep -vE '^[[:space:]]+(oifname \"lo\" accept|ct state established,related accept|ip daddr 10\\.0\\.2\\.3 (udp|tcp) dport 53 accept|ip6? daddr @allowed[46] accept)[[:space:]]*\$' | grep -q ."  # leak-allow: private-lan-ip egress filter ranges
-    # The chain must still end in the catch-all reject: a bare accept after the
-    # private rejects would open egress while 'policy drop' still matched above.
     chk="$chk && sudo nft list chain inet himmel_egress output | grep -vE '^[[:space:]]*}' | tail -n 1 | grep -qE '^[[:space:]]+counter( packets [0-9]+ bytes [0-9]+)? reject[[:space:]]*$'"
     for r in 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 100.64.0.0/10; do  # leak-allow: private-lan-ip egress filter ranges
-        # Anchored on the set delimiters so a range cannot match a longer one it is a suffix of.
         chk="$chk && sudo nft list table inet himmel_egress | grep -qE '[{ ,]${r//./\\.}[ ,}].*reject'"
     done
     vm_ssh "$chk" \
@@ -181,12 +129,9 @@ one_job() {
     case "$RUNNER_ID" in ''|*[!0-9]*) RUNNER_ID=""; die "could not mint a JIT runner config for $REPO" ;; esac
     [ -n "$jit" ] || die "JIT runner $RUNNER_ID came back with no config"
     echo "ci-runner: runner $RUNNER_ID registered on $REPO ($LABEL); waiting for one job (max ${JOB_MAX}s)"
-    # In the background so a signal interrupts the wait at once, not after the job.
     printf '%s\n' "$jit" | vm_ssh sudo /usr/local/sbin/himmel-ci-run-job "$JOB_MAX" &
     JOB_PID=$!
     jit=""
-    # Poll in 1s steps so a signal is handled at once; the kill switch is
-    # re-read only every $WATCH seconds.
     tick=0
     while kill -0 "$JOB_PID" 2>/dev/null; do
         sleep 1
@@ -196,8 +141,6 @@ one_job() {
                 echo "ci-runner: runner $RUNNER_ID deregistered — kill switch off"
                 RUNNER_ID=""
                 off=1
-                # An idle, now-deregistered runner has nothing to wait for; do
-                # not hold the loop until JOB_MAX.
                 kill "$JOB_PID" 2>/dev/null
                 break
             fi
@@ -221,7 +164,7 @@ build() {
     clipboard_dnd_off || die "could not turn the clipboard and drag-and-drop off on $CLONE_NAME"
     vm_boot
     vm_ssh "rm -rf $stage && mkdir -p $stage" || die "could not stage in the guest"
-    for f in guest-provision.sh job-started-hook.sh egress-refresh.sh; do
+    for f in guest-provision.sh job-started-hook.sh egress-refresh.sh check25-tools.sh; do
         vm_ssh "cat > $stage/$f" < "$REPO_ROOT/scripts/vm/ci-runner/$f" || die "staging $f failed"
     done
     vm_ssh "sudo bash $stage/guest-provision.sh $REPO" || die "guest provisioning failed"
@@ -229,9 +172,6 @@ build() {
     for f in /home /opt /root /tmp; do
         vm_guest_assert_clean vm_ssh_root "$f" full || die "the guest holds a secret-bearing file under $f — not snapshotting"
     done
-    # The power-off below is a hard one: flush the guest's page cache first, and
-    # refuse an image whose installed wrappers did not land (a bake once shipped
-    # them as 0-byte files). Nothing is snapshotted unless both are non-empty.
     vm_ssh "sync" || die "could not sync the guest — not snapshotting"
     vm_ssh "test -s /usr/local/sbin/himmel-ci-egress-refresh && test -s /usr/local/sbin/himmel-ci-run-job" \
         || die "a provisioned wrapper is empty in $CLONE_NAME — not snapshotting"

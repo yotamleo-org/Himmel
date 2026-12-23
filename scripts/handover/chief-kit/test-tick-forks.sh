@@ -35,13 +35,13 @@ export FORK_LOG="$W/forks.log"
 (
     . "$HERE/../../lib/worker-identity.sh"
     . "$HERE/../../lib/worker-tail-status.sh"
-    worker='HIMMEL-1-parser-legN61b-2026-12-01-RESUME.md'
+    worker='ACME-1-parser-legN61b-2026-12-01-RESUME.md'
     printf '%s\r\n' '- 8:00 **READY**' '- LIVE mentions WRAPPED' '- ordinary bullet' > "$W/$worker"
     : > "$FORK_LOG"
     PATH="$W/fk:$PATH" worker_identity "$worker" > "$W/identity"
     PATH="$W/fk:$PATH" worker_tail_status "$W/$worker" > "$W/tail"
 )
-printf '%s\t%s\n' N61b 'HIMMEL-1-parser-legN61b-2026-12-01,HIMMEL-1-parser-legN61b,HIMMEL-1-N61b-parser' > "$W/identity.want"
+printf '%s\t%s\n' N61b 'ACME-1-parser-legN61b-2026-12-01,ACME-1-parser-legN61b,ACME-1-N61b-parser' > "$W/identity.want"
 printf 'LIVE' > "$W/tail.want"
 if cmp -s "$W/identity" "$W/identity.want"; then pass 'worker identity bytes'; else fail 'worker identity bytes'; fi
 if cmp -s "$W/tail" "$W/tail.want"; then pass 'worker tail bytes'; else fail 'worker tail bytes'; fi
@@ -87,7 +87,7 @@ tick_counted() {
     local n i best="" bout=""
     for i in 1 2 3; do
         : > "$FORK_LOG"
-        out="$(PATH="$W/fk:$PATH" bash "$SUT" 2>/dev/null | sed 's/ reads=[^ ]*//')"
+        out="$(PATH="$W/fk:$PATH" bash "$SUT" 2>/dev/null | sed -e 's/ reads=[^ ]*//' -e 's/ slotage=[^ ]*//')"
         n="$("$REAL_GREP" -c '' "$FORK_LOG")"
         if [ -z "$best" ] || [ "$n" -lt "$best" ]; then best="$n"; bout="$out"; fi
     done

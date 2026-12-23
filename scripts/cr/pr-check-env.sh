@@ -48,20 +48,6 @@ set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 HIMMEL_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
-# the himmel-lane RELATIVE entry. A worker may run this as the
-# fixed literal `bash scripts/cr/pr-check-env.sh CR_CLAUDE_AGENTS` (the one
-# shape a permission allow rule can match), which runs THIS copy - the
-# branch's. What it prints steers gate policy (CR_REQUIRE_CROSS_MODEL,
-# CR_PROFILE, CR_CLAUDE_AGENTS), so a copy that is not the trusted anchor's
-# never decides anything: it hands straight to the anchor's copy, with the
-# same arguments. HIMMEL_REPO is read from this process's own environment,
-# never derived from cwd or a file the branch supplies (the same
-# anchor pr-check-context.sh uses). The hand-off runs HERE, before
-# this copy sources or runs any other file of the branch's own (load-dotenv.sh
-# is sourced only further down). An unset or empty HIMMEL_REPO, or an anchor
-# with no copy of this script, fails closed rather than letting this copy
-# decide. One hop only: a hand-off that lands on a copy which is still not the
-# anchor would loop forever, so it refuses instead.
 anchor="${HIMMEL_REPO:-}"
 if [ -z "$anchor" ]; then
     echo "pr-check-env: HIMMEL_REPO is unset or empty - refusing to let this copy ($SCRIPT_DIR) decide; adopt/setup wires it into settings.json env, or export it non-empty in the launching shell, then re-run" >&2
@@ -103,12 +89,9 @@ if [ "${#VARS[@]}" -eq 0 ]; then
     VARS=(CR_PROFILE CR_CLAUDE_AGENTS CR_REQUIRE_CROSS_MODEL HIMMEL_DOC_FRESHNESS)
 fi
 
-# Validate every name BEFORE resolving or printing anything - a junk name must
-# not silently print a partial set (this script's output is read by the
-# orchestrating session).
 for v in "${VARS[@]}"; do
     case "$v" in
-        CR_PROFILE|CR_CLAUDE_AGENTS|CR_REQUIRE_CROSS_MODEL|CR_FLOOR_FALLBACK|HIMMEL_DOC_FRESHNESS) : ;;
+        CR_PROFILE|CR_CLAUDE_AGENTS|CR_REQUIRE_CROSS_MODEL|CR_FLOOR_FALLBACK|CR_SINGLE_FAMILY|CR_IMPL_FAMILY_SINCE|HIMMEL_DOC_FRESHNESS) : ;;
         *) echo "pr-check-env: variable is not in the policy allowlist" >&2; exit 2 ;;
     esac
     case "$v" in
@@ -124,11 +107,20 @@ done
 # shellcheck source=../lib/load-dotenv.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/../lib/load-dotenv.sh"
-load_dotenv --root "$(_load_dotenv_primary_for "$HIMMEL_ROOT")" "${VARS[@]}" || true
+DOTENV_VARS=()
+POLICY_VARS=()
+for v in "${VARS[@]}"; do
+    case "$v" in
+        CR_SINGLE_FAMILY) : ;;
+        CR_IMPL_FAMILY_SINCE) POLICY_VARS[${#POLICY_VARS[@]}]="$v" ;;
+        *) DOTENV_VARS[${#DOTENV_VARS[@]}]="$v" ;;
+    esac
+done
+[ "${#DOTENV_VARS[@]}" -eq 0 ] || load_dotenv --root "$(_load_dotenv_primary_for "$HIMMEL_ROOT")" "${DOTENV_VARS[@]}" || echo "pr-check-env: load_dotenv failed; its values stay unset" >&2
+[ "${#POLICY_VARS[@]}" -eq 0 ] || load_policy --root "$(_load_dotenv_primary_for "$HIMMEL_ROOT")" "${POLICY_VARS[@]}" || echo "pr-check-env: the policy config is unreadable; its values stay unset" >&2
+sf_line=$(bash "$SCRIPT_DIR/single-family.sh") || sf_line="mode=none family=none"
+sf_mode="${sf_line#mode=}"; sf_mode="${sf_mode%% *}"; sf_family="${sf_line##*family=}"
 
-# Runbook-documented unset placeholder, by variable name. Only CR_CLAUDE_AGENTS
-# has one today (step 3.5); every other variable falls through to
-# an empty value, same as the fences it replaces.
 _pce_unset_text() {
     case "$1" in
         CR_CLAUDE_AGENTS) printf '%s' '<unset: inline adjudication, no Claude reviewer agents>' ;;
@@ -138,13 +130,20 @@ _pce_unset_text() {
 
 for v in "${VARS[@]}"; do
     val="${!v:-}"
+    if [ "$v" = "CR_SINGLE_FAMILY" ]; then
+        val=""
+        [ "$sf_mode" != declared ] || val="$sf_family"
+    fi
     if [ -z "$val" ]; then
         val="$(_pce_unset_text "$v")"
     fi
     echo "pr-check-env: $v=$val"
 
+    if [ "$v" = "CR_SINGLE_FAMILY" ]; then
+        echo "pr-check-env: CR_SINGLE_FAMILY_MODE=$sf_mode"
+    fi
+
     if [ "$v" = "CR_REQUIRE_CROSS_MODEL" ]; then
-        # Same truthiness as clear-review-marker.sh gate 3b / the step-2.5 fence.
         norm="$(printf '%s' "${CR_REQUIRE_CROSS_MODEL:-}" | tr '[:upper:]' '[:lower:]' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
         case "$norm" in
             1|true|on|yes) normalised=1 ;;

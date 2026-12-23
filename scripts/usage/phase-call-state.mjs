@@ -1,13 +1,12 @@
 #!/usr/bin/env node
 // scripts/usage/phase-call-state.mjs - the schema 2 call-state adapter of the usage collector (usage-compute.sh).
-//   phase-call-state.mjs [--state FILE] --chunk FILE --start-offset N --end-offset N --meta FILE [--role CLASS] [--timezone Z]
-//   exit 0 state printed; exit 2 invalid input (the stderr line starts with a code); exit 3 legacy-state-replay-required:
-//   the state is a schema 1 state (no schema field, a boolean seen map), the caller rebuilds the unit from byte 0.
+//   phase-call-state.mjs [--state FILE] --chunk FILE --start-offset N --end-offset N --meta FILE [--role CLASS] [--timezone Z] [--intervals FILE (JSON [[from_epoch, to_epoch|null, account], ...]: the key becomes day|phase|account)]
+//   exit 0 state printed; exit 2 invalid input (the stderr line starts with a code); exit 3 legacy-state-replay-required (schema 1 state: rebuild from byte 0).
 import { readFileSync, openSync, readSync, closeSync, statSync } from 'node:fs';
 import { loadPrices, priceFor, foldUsageCall, UsageError } from '../lanes/model-price.mjs';
 import { isMain } from '../lib/is-main.mjs';
 
-class InputError extends Error {
+export class InputError extends Error {
   constructor(exit, code, detail) {
     super(`${code}: ${detail}`);
     this.exit = exit;
@@ -51,7 +50,7 @@ function lastToolPhase(content) {
 
 const titleClass = (t) => (/-N[0-9]+[a-z]?-/.test(t) ? 'worker' : /console/i.test(t) || /-chief$/.test(t) ? 'chief' : /^HIMMEL-[0-9]+/.test(t) ? 'worker' : 'other');
 
-function dayFormatter(timezone) {
+export function dayFormatter(timezone) {
   try {
     return new Intl.DateTimeFormat('en-CA', { ...(timezone ? { timeZone: timezone } : {}), year: 'numeric', month: '2-digit', day: '2-digit' });
   } catch { throw invalid('timezone-invalid', timezone); }
@@ -65,7 +64,34 @@ function dayOf(fmt, ts) {
   return fmt.format(at);
 }
 
-const nanoRate = (usdPerMTok) => BigInt(Math.round(usdPerMTok * NANO_PER_MTOK_TOKEN));
+function epochOf(ts) {
+  const m = typeof ts === 'string' ? TS.exec(ts) : null;
+  if (!m) return null;
+  const [y, mo, d, h, mi, s] = m.slice(1).map(Number);
+  const at = Date.UTC(y, mo - 1, d, h, mi, s);
+  return Number.isNaN(at) ? null : at / 1000;
+}
+function accountAt(intervals, ts) {
+  const t = epochOf(ts);
+  if (t === null) return 'unknown';
+  let lo = 0;
+  let hi = intervals.length - 1;
+  let at = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (intervals[mid][0] <= t) { at = mid; lo = mid + 1; } else hi = mid - 1;
+  }
+  return at >= 0 && (intervals[at][1] === null || t < intervals[at][1]) ? intervals[at][2] : 'unknown';
+}
+export function loadIntervals(path) {
+  let v;
+  try { v = JSON.parse(readFileSync(path, 'utf8')); } catch (e) { throw invalid('intervals-unreadable', e.message); }
+  const ok = (r) => Array.isArray(r) && r.length === 3 && Number.isFinite(r[0]) && (r[1] === null || Number.isFinite(r[1])) && typeof r[2] === 'string' && /^[0-9a-f]{16}$/.test(r[2]);
+  if (!Array.isArray(v) || !v.every(ok)) throw invalid('intervals-malformed', 'want [[from, to|null, account16hex], ...]');
+  return v.slice().sort((a, b) => a[0] - b[0]);
+}
+
+const nanoRate =(usdPerMTok) => BigInt(Math.round(usdPerMTok * NANO_PER_MTOK_TOKEN));
 function priceNano(u, row) {
   return BigInt(u.input) * nanoRate(row.input) + BigInt(u.output) * nanoRate(row.output) + BigInt(u.cacheRead) * nanoRate(row.cacheRead)
     + BigInt(u.cacheWrite5m) * nanoRate(row.cacheWrite5m) + BigInt(u.cacheWrite1h) * nanoRate(row.cacheWrite1h);
@@ -80,7 +106,6 @@ function contributionOf(entry) {
   const u = entry.usage;
   return { calls: 1, i: u.input, o: u.output, cr: u.cacheRead, c5: u.cacheWrite5m, c1: u.cacheWrite1h, nano: entry.nano, unp: entry.unpriced, model: entry.model ?? 'unknown' };
 }
-// A model name comes from the transcript: it is only ever an own property, never a prototype write.
 function bump(agg, key, c, sign) {
   const a = (agg[key] ??= { calls: 0, i: 0, o: 0, cr: 0, c5: 0, c1: 0, nano: 0, unp: 0, models: {} });
   for (const f of FIELDS) a[f] = asCount(BigInt(a[f]) + BigInt(sign) * BigInt(c[f]));
@@ -89,14 +114,14 @@ function bump(agg, key, c, sign) {
   else Object.defineProperty(a.models, c.model, { value: n, enumerable: true, writable: true, configurable: true });
 }
 
-function* chunkLines(path, length) {
+export function* chunkLines(path, length, base = 0) {
   const fd = openSync(path, 'r');
   try {
     const buf = Buffer.allocUnsafe(8 * 1024 * 1024);
     let readPos = 0;
     let carry = Buffer.alloc(0);
     while (readPos < length) {
-      const n = readSync(fd, buf, 0, Math.min(buf.length, length - readPos), readPos);
+      const n = readSync(fd, buf, 0, Math.min(buf.length, length - readPos), base + readPos);
       if (n === 0) break;
       const data = carry.length ? Buffer.concat([carry, buf.subarray(0, n)]) : buf.subarray(0, n);
       const dataStart = readPos - carry.length;
@@ -116,7 +141,7 @@ function freshState() {
   return { schema: 2, off: 0, last: 'boot', agg: {}, seen: {}, meta: null, role: null, fp: null, tc_class: null, ac_class: null, refused: 0 };
 }
 
-function loadState(path) {
+export function loadState(path) {
   if (!path) return freshState();
   let s;
   try { s = JSON.parse(readFileSync(path, 'utf8')); } catch (e) { throw invalid('state-unreadable', e.message); }
@@ -128,10 +153,10 @@ function loadState(path) {
   return { ...freshState(), ...s, refused: s.refused ?? 0 };
 }
 
-function applyChunk(state, { chunk, start, end, meta, role, prices, fmt }) {
+export function applyChunk(state, { chunk, base = 0, start, end, meta, role, prices, fmt, intervals = null }) {
   const previous = { get: (k) => (Object.hasOwn(state.seen, k) ? state.seen[k] : null) };
   const advance = (message) => { const p = lastToolPhase(message.content); if (p !== null) state.last = p; };
-  for (const [line, rel] of chunkLines(chunk, end - start)) {
+  for (const [line, rel] of chunkLines(chunk, end - start, base)) {
     if (!RELEVANT.test(line)) continue;
     let r;
     try { r = JSON.parse(line); } catch { continue; }
@@ -153,7 +178,7 @@ function applyChunk(state, { chunk, start, end, meta, role, prices, fmt }) {
       }
       const u = folded.next.usage;
       const row = priceFor(folded.next.model, prices, u.input + u.cacheRead + u.cacheWrite5m + u.cacheWrite1h);
-      const entry = { ...folded.next, nano: row ? asCount(priceNano(folded.next.usage, row)) : 0, unpriced: row ? 0 : 1, attr: old?.attr ?? `${dayOf(fmt, r.timestamp)}|${state.last}` };
+      const entry = { ...folded.next, nano: row ? asCount(priceNano(folded.next.usage, row)) : 0, unpriced: row ? 0 : 1, attr: old?.attr ?? `${dayOf(fmt, r.timestamp)}|${state.last}${intervals ? `|${accountAt(intervals, r.timestamp)}` : ''}` };
       if (old?.attr && folded.changed) bump(state.agg, old.attr, contributionOf(old), -1);
       if (!old?.attr || folded.changed) bump(state.agg, entry.attr, contributionOf(entry), 1);
       else Object.assign(entry, { nano: old.nano, unpriced: old.unpriced });
@@ -177,7 +202,7 @@ function applyChunk(state, { chunk, start, end, meta, role, prices, fmt }) {
 
 function parseArgs(argv) {
   const a = {};
-  const known = new Set(['state', 'chunk', 'start-offset', 'end-offset', 'meta', 'role', 'timezone']);
+  const known = new Set(['state', 'chunk', 'start-offset', 'end-offset', 'meta', 'role', 'timezone', 'intervals']);
   for (let i = 0; i < argv.length; i += 2) {
     const k = argv[i]?.startsWith('--') ? argv[i].slice(2) : null;
     if (!k || !known.has(k) || argv[i + 1] === undefined) throw invalid('usage', `unusable argument ${argv[i]}`);
@@ -203,7 +228,7 @@ function main(argv) {
   if (size < end - start) throw invalid('chunk-short', `${size} bytes for ${end - start}`);
   let prices;
   try { prices = loadPrices(); } catch (e) { throw invalid('prices-unreadable', e.message); }
-  const next = applyChunk(state, { chunk: a.chunk, start, end, meta, role: a.role, prices, fmt: dayFormatter(a.timezone) });
+  const next = applyChunk(state, { chunk: a.chunk, start, end, meta, role: a.role, prices, fmt: dayFormatter(a.timezone), intervals: a.intervals ? loadIntervals(a.intervals) : null });
   return `${JSON.stringify(next)}\n`;
 }
 

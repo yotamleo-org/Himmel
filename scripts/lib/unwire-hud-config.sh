@@ -2,28 +2,8 @@
 # unwire-hud-config.sh -- remove the claude-hud config himmel wrote (the inverse
 # of the config drop in wire-statusline.sh):
 # ${CLAUDE_CONFIG_DIR:-~/.claude}/plugins/claude-hud/config.json.
-#
-# Usage:
-#   bash unwire-hud-config.sh <config-json-path> [dry_run] [himmel_root]
-#
-# Acts ONLY when display.customLineCommand runs himmel's hud-custom-lines.sh --
-# the one field himmel's template sets that an operator's own hud config would
-# not -- AND the file is
-# byte-identical to himmel's own shipped template once substituted. This is
-# the no-ledger fallback (no provenance row to ask instead), so a operator-
-# added key alongside himmel's customLineCommand is kept, not lost with the
-# rest of the file. Any other file (own config, unparseable) is left
-# untouched and says why. Only config.json goes: the hud's runtime cache
-# beside it is the plugin's own.
-#
-# Requires jq. Source it to call unwire_hud_config directly, or invoke via bash.
 set -euo pipefail
 
-# Also read by uninstall.sh's read-back so the two cannot drift.
-# Anchored to the exact command shape wire-statusline.sh writes (the template's
-# `bash "<path>/scripts/statusline/hud-custom-lines.sh"`, optionally behind an
-# older install's NAME=<alnum> env prefix), so an operator command that
-# merely MENTIONS the script is never taken for himmel's.
 _UNWIRE_HUD_PAT='^([A-Z][A-Z0-9_]*=[A-Za-z0-9]+ )?bash "[^"]*/scripts/statusline/hud-custom-lines[.]sh"$'
 
 unwire_hud_config() {

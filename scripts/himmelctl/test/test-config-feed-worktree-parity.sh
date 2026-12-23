@@ -1,17 +1,5 @@
 #!/usr/bin/env bash
-# test-config-feed-worktree-parity.sh: the config feed
-# (`himmelctl report --json`) answers the same rows from the primary checkout
-# and from a linked worktree of it. Rows whose answer must not depend on which
-# checkout served them are the whole feed minus the envelope fields that name
-# the checkout (generatedAt, probedAt, target.path, himmel.checkout).
-#
-# Also pins feed.himmel = {version, describe, commit, checkout}: the data the
-# config UI header shows, with `checkout` naming the SERVED tree.
-#
-# Hermetic: fixture primary + `git worktree add`, fake HOME/cache, doctor and
-# cadence seams stubbed (the test-config-feed.sh shape). HANDOVER_DIR is set
-# ONLY in the primary's .env, never in the process env, which is exactly the
-# config-UI launch the ticket reports.
+# test-config-feed-worktree-parity.sh: `himmelctl report --json` answers the same rows from the primary checkout and from a linked worktree.
 
 set -uo pipefail
 
@@ -23,7 +11,6 @@ command -v node >/dev/null 2>&1 || { echo "FAIL: node required" >&2; exit 1; }
 command -v jq >/dev/null 2>&1 || { echo "FAIL: jq required" >&2; exit 1; }
 node_bin=$(command -v node)
 
-# The launching shell may export HANDOVER_DIR; the scenario under test is its absence.
 unset HANDOVER_DIR
 
 fail() { echo "FAIL: $1" >&2; exit 1; }
@@ -59,7 +46,7 @@ chmod +x "$stubDoctor"
 fakeBin="$work/fakebin"; mkdir -p "$fakeBin"
 printf '#!/usr/bin/env bash\nexit 1\n' > "$fakeBin/crontab"; chmod +x "$fakeBin/crontab"
 
-run_report() {  # run_report <served checkout>
+run_report() {
   ( cd "$work" && HOME="$homeDir" USERPROFILE="$(winpath "$homeDir")" \
       HIMMELCTL_CACHE_DIR="$(winpath "$cacheDir")" HIMMELCTL_REPO_ROOT="$(winpath "$1")" \
       HIMMEL_LUNA_CONFIG_PATH="$(winpath "$cacheDir")-luna-config.json" \

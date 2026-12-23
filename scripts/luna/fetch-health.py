@@ -23,11 +23,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
-# the Instagram throttle lives with the obsidian-triage tools.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "marketplace" / "plugins" / "obsidian-triage" / "tools" / "lib"))
 try:
     import ig_throttle
-except ImportError:  # fail closed: no throttle module, no Instagram request
+except ImportError:
     ig_throttle = None
 
 STATUSES = (
@@ -35,26 +34,15 @@ STATUSES = (
     "auth-or-cookie-expired",
     "blocked-or-rate-limited",
     "transport-fail",
-    # the Instagram throttle is holding requests back. Not a fault.
     "cooldown",
 )
 TIMEOUT_SECONDS = 30
 USER_AGENT = "himmel-fetch-health/1.0"
 
-# Fixed known-good URLs send no Luna corpus content. The egress matrix governs
-# corpus-to-provider content, so no matrix row or ledger applies; response bodies
-# stay in memory and only the classification state below is persisted.
 DEFAULT_URLS = {
     "reddit": "https://www.reddit.com/r/reddit.com/comments/87/the_downing_street_memo/",
     "x-fxtwitter": "https://api.fxtwitter.com/jack/status/20",
     "instagram-embed": "https://www.instagram.com/p/CG0UU3ylXnv/embed/captioned/",
-    "instagram": "https://www.instagram.com/p/CG0UU3ylXnv/",
-    # a 2012 photo tweet from a head-of-state account; the old pin
-    # (Twitter/1354143047324299264) lost its media. Re-record the fxtwitter fixture
-    # scripts/luna/fixtures/x-media-probe-fxtwitter.json when re-pinning.
-    "x": "https://x.com/BarackObama/status/266031293945503744",
-    "youtube": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
-    "jina-reader": "https://example.com/",
 }
 
 
@@ -153,8 +141,6 @@ def _json(body: bytes):
 
 
 def probe_reddit(env: dict[str, str], http: Callable[..., HttpResult]) -> ProbeResult:
-    # Cookieless. The fetch path reaches Reddit through Scrapling, so a plain
-    # unauthenticated GET is walled by design: 403 is expected, not an outage.
     url = env.get("FETCH_HEALTH_REDDIT_URL", DEFAULT_URLS["reddit"]).rstrip("/") + ".json?raw_json=1"
     try:
         result = http(url, headers={"Accept": "application/json", "User-Agent": USER_AGENT})
@@ -212,13 +198,6 @@ def classify_command(returncode: int, stderr: str) -> ProbeResult:
 
 
 def run_command(args: list[str], *, env: dict[str, str], timeout: int = TIMEOUT_SECONDS) -> subprocess.CompletedProcess[str]:
-    # Foreign CLIs (gh) may embed their own Python runtime. A
-    # PYTHONHOME/PYTHONPATH inherited from the invoking interpreter (e.g. a uv
-    # python stub that injects its own PYTHONHOME) points that runtime at the
-    # WRONG stdlib and crashes it (SRE module mismatch class); PYTHONPATH is
-    # stripped alongside it defensively (no observed repro, same failure class).
-    # Scrub only what reaches subprocess.run — the caller's `env` dict (used for
-    # config lookups) is left untouched.
     child_env = {k: v for k, v in env.items() if k not in ("PYTHONHOME", "PYTHONPATH")}
     return subprocess.run(args, capture_output=True, text=True, env=child_env, timeout=timeout, check=False)
 
@@ -233,16 +212,15 @@ def probe_github(
     if not binary:
         return ProbeResult("transport-fail", "gh CLI missing")
     try:
-        # gh authenticates from its own
-        # config, needing no .env key — child_env (pre-merge process env)
-        # unchanged, never `env` (the whole-checkout-.env lookup dict).
         completed = command(
-            [binary, "api", "repos/cli/cli", "--jq", ".full_name"],
+            [binary, "api", "rate_limit", "--jq", ".resources.core.remaining"],
             env=child_env if child_env is not None else env,
             timeout=TIMEOUT_SECONDS,
         )
     except (OSError, subprocess.TimeoutExpired):
         return ProbeResult("transport-fail", "gh invocation failed")
+    if completed.returncode == 0 and completed.stdout.strip() == "0":
+        return ProbeResult("blocked-or-rate-limited", "gh API rate limit exhausted")
     return classify_command(completed.returncode, completed.stderr)
 
 
@@ -267,19 +245,6 @@ def primary_repo_root() -> Path:
 
 
 def _clean_dotenv_value(raw: str) -> str:
-    # Normalize a dotenv value: the prior raw value.strip() left
-    # BITBUCKET_API_TOKEN="secret" holding literal quotes, so Basic auth failed
-    # on any non-cron path where no shell pre-sources the file, and an inline
-    # `# comment` was kept on the value. Strip MATCHED surrounding single or
-    # double quotes (an unmatched opening quote is left verbatim — don't guess
-    # where it closes), then drop a trailing unquoted inline comment: a `#`
-    # preceded by whitespace, mirroring python-dotenv so a bare mid-token `#`
-    # (KEY=a#b) is preserved and a quoted value keeps the `#` inside its quotes.
-    # Scan for the first UNESCAPED closing quote (prev char not a
-    # backslash) so an embedded `\"` no longer counts as the delimiter — the
-    # prior value.find(value[0], 1) truncated `"abc\"def"` to `abc\`. A full
-    # escape parser is out of scope, so `\\"` (escaped backslash, then the real
-    # closing quote) still reads as escaped and over-runs — accepted here.
     value = raw.strip()
     if value and value[0] in ('"', "'"):
         quote = value[0]
@@ -293,19 +258,15 @@ DOTENV_KEYS = frozenset({
     "BITBUCKET_EMAIL", "BITBUCKET_API_TOKEN", "FIRECRAWL_API_KEY", "FIRECRAWL_BASE_URL",
     "HIMMEL_FETCH_HEALTH_STATE", "HIMMEL_FIRECRAWL_LEDGER", "HIMMEL_IG_PROBE_CACHE", "HIMMEL_IG_PROBE_TTL_S",
     "FETCH_HEALTH_REDDIT_URL", "FETCH_HEALTH_FXTWITTER_URL", "FETCH_HEALTH_INSTAGRAM_EMBED_URL",
-    "FETCH_HEALTH_INSTAGRAM_MEDIA_URL", "FETCH_HEALTH_X_MEDIA_URL",
-    "FETCH_HEALTH_YOUTUBE_URL", "FETCH_HEALTH_JINA_URL", "IG_SCRAPLING_PYTHON", "X_SCRAPLING_PYTHON", "YT_SCRAPLING_PYTHON",
+    "IG_SCRAPLING_PYTHON", "X_SCRAPLING_PYTHON", "YT_SCRAPLING_PYTHON",
 })
 
 
-# The names among DOTENV_KEYS asked of the keyring before .env.
 SECRET_KEYS = ("BITBUCKET_EMAIL", "BITBUCKET_API_TOKEN", "FIRECRAWL_API_KEY")
 
 
 def load_repo_env(env: dict[str, str], repo_root: Path) -> dict[str, str]:
     loaded = dict(env)
-    # Order: live process value, the keyring (himmel-secrets), then .env. A name
-    # the keyring serves is already in `loaded`, so the .env loop below skips it.
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
     import vmsdk
     missing = [k for k in SECRET_KEYS if not loaded.get(k, "")]
@@ -313,29 +274,6 @@ def load_repo_env(env: dict[str, str], repo_root: Path) -> dict[str, str]:
     env_file = repo_root / ".env"
     if not env_file.is_file():
         return loaded
-    # Duplicate/absent policy, mirroring scripts/lib/load-dotenv.sh
-    # so the two loaders cannot disagree about the same file:
-    #   * the FIRST occurrence of a key in the file wins (that loader's awk
-    #     `key in seen` guard) — including an empty `KEY=` placeholder, which
-    #     therefore shadows a value appended lower down, in BOTH loaders;
-    #   * an existing value that is set-but-EMPTY counts as ABSENT (its
-    #     rule). A plain setdefault would let a bare `KEY=` exported
-    #     into the process env win, and every probe would then read "missing" while
-    #     the .env held the real value.
-    # A live NON-empty process value still wins over the file.
-    #
-    # "empty" here means ZERO-LENGTH, exactly like
-    # bash's `[ -z "${KEY-}" ]` (the documented shell-side policy this
-    # mirrors) — NOT `.strip()`-empty. A whitespace-only exported value
-    # (`KEY="   "`) makes `[ -z ]` false, so load_dotenv.sh treats it as
-    # PRESENT and does not load from the file; a `.strip()` check here would
-    # have disagreed and loaded from the file anyway, breaking the parity
-    # this function exists to guarantee. Confirmed both ways:
-    # `KEY="   "; [ -z "${KEY-}" ]` -> false (present) in bash. The FILE side
-    # is unaffected by this distinction: `_clean_dotenv_value` (this file)
-    # and `_load_dotenv_trim` (load-dotenv.sh) both strip a file value before
-    # it is ever compared, so a whitespace-only line in the .env still reads
-    # as the trimmed value on both sides either way.
     seen: set[str] = set()
     try:
         for line in env_file.read_text(encoding="utf-8").splitlines():
@@ -354,8 +292,6 @@ def load_repo_env(env: dict[str, str], repo_root: Path) -> dict[str, str]:
 
 
 def probe_bitbucket(env: dict[str, str], http: Callable[..., HttpResult]) -> ProbeResult:
-    # The .env merge happens in build_probe_registry, so this
-    # probe is no longer the only one that can see the checkout's config.
     email = env.get("BITBUCKET_EMAIL", "").rstrip()
     token = env.get("BITBUCKET_API_TOKEN", "").rstrip()
     if not email or not token:
@@ -409,13 +345,8 @@ def probe_firecrawl(env: dict[str, str], http: Callable[..., HttpResult]) -> Pro
     api_key = env.get("FIRECRAWL_API_KEY", "").strip()
     if not api_key:
         return ProbeResult("auth-or-cookie-expired", "Firecrawl API key missing")
-    # Normalize the base: rstrip("/") alone left a FIRECRAWL_BASE_URL
-    # set WITH a /v2 suffix composing /v2/v2/scrape. Drop a trailing /v2 (then any
-    # newly-exposed slash) before appending the /v2 path ourselves.
     base_url = re.sub(r"/v2$", "", env.get("FIRECRAWL_BASE_URL", "").strip().rstrip("/")) or "https://api.firecrawl.dev"
     api_host = (urllib.parse.urlparse(base_url).hostname or "").lower()
-    # probe the FREE credit-usage endpoint — a scrape probe cost a
-    # credit every night. A valid response proves the key and the API are live.
     endpoint = "/v2/team/credit-usage"
     try:
         result = http(
@@ -436,21 +367,6 @@ def probe_firecrawl(env: dict[str, str], http: Callable[..., HttpResult]) -> Pro
             return False
 
     return classify_http(result, auth_required=True, valid_body=valid)
-
-
-def probe_jina_reader(env: dict[str, str], http: Callable[..., HttpResult]) -> ProbeResult:
-    # Keyless Jina Reader scrape rung: fetch a known public page
-    # through r.jina.ai and check the page text comes back.
-    url = env.get("FETCH_HEALTH_JINA_URL", DEFAULT_URLS["jina-reader"])
-    try:
-        result = http(f"https://r.jina.ai/{url}", headers={"User-Agent": USER_AGENT})
-    except (OSError, urllib.error.URLError, TimeoutError):
-        return ProbeResult("transport-fail", "Jina Reader request failed")
-
-    def valid(body: bytes) -> bool:
-        return b"Example Domain" in body
-
-    return classify_http(result, auth_required=False, valid_body=valid)
 
 
 ARTICLE_FETCH_SKIP_HOSTS = {
@@ -541,147 +457,52 @@ def probe_harvest_article_fetch(env: dict[str, str], today: datetime | None = No
     return ProbeResult("ok", f"{waiting} thin article clip(s) partial, all tried within {ARTICLE_RETRY_MAX_AGE_DAYS} days{note}")
 
 
-SCRAPLING_TIMEOUT_SECONDS = 120  # the helper's 60 s page load plus browser start-up
-IG_SCRAPLING_HELPER = Path("marketplace/plugins/obsidian-triage/tools/ig-scrapling-media.py")
-
-
-def probe_instagram_scrapling(
-    env: dict[str, str],
-    command: Callable[..., subprocess.CompletedProcess[str]],
-    repo_root: Path,
-    *,
-    child_env: dict[str, str] | None = None,
-) -> ProbeResult:
-    """the cookieless Scrapling path /ig-media-enrich tries first.
-    Same venv lookup as ig-media-fetch.py; no cookie is sent."""
-    override = (env.get("IG_SCRAPLING_PYTHON") or "").strip()
-    py = Path(override) if override else resolve_home(env) / ".himmel" / "scrapling-venv" / "bin" / "python"
-    if not py.is_file():
-        return ProbeResult("transport-fail", f"scrapling python missing ({py}); create ~/.himmel/scrapling-venv "
-                                             "from requirements-scrapling.txt")
-    url = env.get("FETCH_HEALTH_INSTAGRAM_MEDIA_URL", DEFAULT_URLS["instagram"])
-    parts = [p for p in urllib.parse.urlparse(url).path.split("/") if p]
-    shortcode = parts[1] if len(parts) >= 2 and parts[0] in ("p", "reel", "reels", "tv") else ""
-    if not shortcode:
-        return ProbeResult("transport-fail", "instagram probe URL has no post shortcode")
-    try:
-        completed = command(
-            [str(py), str(repo_root / IG_SCRAPLING_HELPER), "--url", url, "--shortcode", shortcode],
-            env=child_env if child_env is not None else env,
-            timeout=SCRAPLING_TIMEOUT_SECONDS,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return ProbeResult("transport-fail", "scrapling helper invocation failed")
-    try:
-        out = json.loads(completed.stdout or "")
-    except ValueError:
-        out = {}
-    status = out.get("status") if isinstance(out, dict) else None
-    detail = str(out.get("detail", ""))[:80] if isinstance(out, dict) else ""
-    if completed.returncode == 0 and status == "ok":
-        return ProbeResult("ok", f"scrapling found {len(out.get('items') or [])} media item(s), no cookie")
-    if status == "login_wall":
-        return ProbeResult("blocked-or-rate-limited", "instagram served a login_wall to the cookieless fetch")
-    if completed.returncode == 3:
-        return ProbeResult("transport-fail", "scrapling not installed in the venv")
-    return ProbeResult("transport-fail", f"scrapling helper rc={completed.returncode} status={status or 'unparsed'} {detail}".rstrip())
-
-
-X_SCRAPLING_HELPER = Path("marketplace/plugins/obsidian-triage/tools/x-scrapling-media.py")
-YT_SCRAPLING_HELPER = Path("marketplace/plugins/obsidian-triage/tools/yt-scrapling-meta.py")
-# The YouTube helper runs yt-dlp after the page load (its own 180 s budget).
-YT_SCRAPLING_TIMEOUT_SECONDS = SCRAPLING_TIMEOUT_SECONDS + 180
-SCRAPLING_PYTHON_OVERRIDE = {"x": "X_SCRAPLING_PYTHON", "youtube": "YT_SCRAPLING_PYTHON"}
+SCRAPLING_PYTHON_OVERRIDE = {
+    "instagram-scrapling": "IG_SCRAPLING_PYTHON",
+    "x-scrapling": "X_SCRAPLING_PYTHON",
+    "youtube-scrapling": "YT_SCRAPLING_PYTHON",
+}
+SCRAPLING_CAPABILITY = """import os, sys
+sys.path[:] = [p for p in sys.path if p]
+from scrapling.fetchers import StealthyFetcher
+from patchright.sync_api import sync_playwright
+with sync_playwright() as p:
+    raise SystemExit(0 if os.path.isfile(p.chromium.executable_path) else 4)
+"""
 
 
 def scrapling_python(env: dict[str, str], source: str) -> Path:
-    """The venv python x-media-fetch.py / playwright-crawl-youtube.mjs use."""
     override = (env.get(SCRAPLING_PYTHON_OVERRIDE[source]) or "").strip()
     return Path(override) if override else resolve_home(env) / ".himmel" / "scrapling-venv" / "bin" / "python"
 
 
-def _scrapling_helper(
-    py: Path, args: list[str], env: dict[str, str], command: Callable[..., subprocess.CompletedProcess[str]], timeout: int
-) -> tuple[subprocess.CompletedProcess[str] | None, dict]:
-    try:
-        completed = command([str(py), *args], env=env, timeout=timeout)
-    except (OSError, subprocess.TimeoutExpired):
-        return None, {}
-    try:
-        out = json.loads(completed.stdout or "")
-    except ValueError:
-        out = {}
-    return completed, out if isinstance(out, dict) else {}
-
-
-def _scrapling_failure(completed: subprocess.CompletedProcess[str], out: dict, site: str) -> ProbeResult:
-    status = out.get("status")
-    if status == "login_wall":
-        return ProbeResult("blocked-or-rate-limited", f"{site} served a login_wall to the cookieless fetch")
-    if completed.returncode == 3:
-        return ProbeResult("transport-fail", "scrapling not installed in the venv")
-    detail = str(out.get("detail", ""))[:80]
-    return ProbeResult("transport-fail", f"scrapling helper rc={completed.returncode} status={status or 'unparsed'} {detail}".rstrip())
-
-
-def probe_x_scrapling(
+def probe_scrapling(
+    source: str,
     env: dict[str, str],
     command: Callable[..., subprocess.CompletedProcess[str]],
-    repo_root: Path,
     *,
     child_env: dict[str, str] | None = None,
 ) -> ProbeResult:
-    """the cookieless Scrapling path /x-media-enrich tries first."""
-    py = scrapling_python(env, "x")
+    py = scrapling_python(env, source)
     if not py.is_file():
         return ProbeResult("transport-fail", f"scrapling python missing ({py}); create ~/.himmel/scrapling-venv "
                                              "from requirements-scrapling.txt")
-    url = env.get("FETCH_HEALTH_X_MEDIA_URL", DEFAULT_URLS["x"])
-    parts = [p for p in urllib.parse.urlparse(url).path.split("/") if p]
-    status_id = parts[2] if len(parts) >= 3 and parts[1] == "status" and parts[2].isdigit() else ""
-    if not status_id:
-        return ProbeResult("transport-fail", "x probe URL has no status id")
-    completed, out = _scrapling_helper(py, [str(repo_root / X_SCRAPLING_HELPER), "--url", url, "--status-id", status_id],
-                                       child_env if child_env is not None else env, command, SCRAPLING_TIMEOUT_SECONDS)
-    if completed is None:
-        return ProbeResult("transport-fail", "scrapling helper invocation failed")
-    if completed.returncode == 0 and out.get("status") == "ok":
-        return ProbeResult("ok", f"scrapling found {len(out.get('items') or [])} media item(s), no cookie")
-    return _scrapling_failure(completed, out, "x")
-
-
-def probe_youtube_scrapling(
-    env: dict[str, str],
-    command: Callable[..., subprocess.CompletedProcess[str]],
-    repo_root: Path,
-    *,
-    child_env: dict[str, str] | None = None,
-) -> ProbeResult:
-    """the cookieless YouTube path the crawler tries first:
-    metadata from Scrapling, the transcript from yt-dlp subtitles."""
-    py = scrapling_python(env, "youtube")
-    if not py.is_file():
-        return ProbeResult("transport-fail", f"scrapling python missing ({py}); create ~/.himmel/scrapling-venv "
-                                             "from requirements-scrapling.txt")
-    if not shutil.which("yt-dlp", path=env.get("PATH")):
+    if source == "youtube-scrapling" and not shutil.which("yt-dlp", path=env.get("PATH")):
         return ProbeResult("transport-fail", "yt-dlp missing from PATH (the transcript source)")
-    url = env.get("FETCH_HEALTH_YOUTUBE_URL", DEFAULT_URLS["youtube"])
-    video_id = (urllib.parse.parse_qs(urllib.parse.urlparse(url).query).get("v") or [""])[0]
-    if not video_id:
-        return ProbeResult("transport-fail", "youtube probe URL has no video id")
-    completed, out = _scrapling_helper(py, [str(repo_root / YT_SCRAPLING_HELPER), "--video-id", video_id],
-                                       child_env if child_env is not None else env, command, YT_SCRAPLING_TIMEOUT_SECONDS)
-    if completed is None:
-        return ProbeResult("transport-fail", "scrapling helper invocation failed")
-    if completed.returncode == 0 and out.get("status") == "ok":
-        lines = len(out.get("transcript") or [])
-        if not lines:
-            return ProbeResult("transport-fail", f"metadata ok, no transcript from yt-dlp ({out.get('transcript_error') or 'empty'})")
-        return ProbeResult("ok", f"scrapling metadata ok, transcript via yt-dlp ({lines} lines), no cookie")
-    return _scrapling_failure(completed, out, "youtube")
+    try:
+        completed = command([str(py), "-c", SCRAPLING_CAPABILITY],
+                            env=child_env if child_env is not None else env, timeout=TIMEOUT_SECONDS)
+    except (OSError, subprocess.TimeoutExpired):
+        return ProbeResult("transport-fail", "scrapling check invocation failed")
+    if completed.returncode == 0:
+        return ProbeResult("ok", "scrapling and its browser are installed (local check, no page fetched)")
+    if completed.returncode == 4:
+        return ProbeResult("transport-fail", "scrapling browser missing; run patchright install chromium in the venv")
+    return ProbeResult("transport-fail", f"scrapling import or browser check failed (rc={completed.returncode})")
 
 
-IG_PROBE_SOURCES = ("instagram-embed", "instagram-scrapling")
+IG_PROBE_SOURCES = ("instagram-embed",)
+KEYLESS_SOURCES = ("reddit", "x-fxtwitter", "instagram-embed", "harvest-article-fetch")
 IG_OK_TTL_S = 24 * 3600
 IG_BAD_TTL_S = 3600
 
@@ -755,43 +576,53 @@ def guarded_instagram_probe(
     return result
 
 
+def active_sources(env: dict[str, str]) -> set[str]:
+    def has(key: str) -> bool:
+        return bool((env.get(key) or "").strip())
+
+    active = set(KEYLESS_SOURCES)
+    active.update(
+        source for source, key in SCRAPLING_PYTHON_OVERRIDE.items()
+        if has(key) or scrapling_python(env, source).is_file()
+    )
+    if shutil.which("gh", path=env.get("PATH")):
+        active.add("github")
+    if has("BITBUCKET_EMAIL") or has("BITBUCKET_API_TOKEN"):
+        active.add("bitbucket")
+    if has("FIRECRAWL_API_KEY"):
+        active.add("firecrawl")
+    return active
+
+
 def build_probe_registry(
     env: dict[str, str],
     http: Callable[..., HttpResult],
     command: Callable[..., subprocess.CompletedProcess[str]],
     repo_root: Path,
+    *,
+    active_only: bool = False,
 ) -> dict[str, Callable[[], ProbeResult]]:
-    # Merge the primary checkout's .env HERE — the one boundary
-    # where the process env and the resolved repo root meet — so every probe,
-    # the FETCH_HEALTH_* URL overrides included, sees the
-    # same effective config on both the `--probe` and the scheduled path. The
-    # cron wrapper sources nothing, so without it only a probe that called
-    # load_repo_env itself could read a key that lives only in .env.
-    #
-    # That merge is for CONFIG LOOKUP only. The checkout's
-    # .env carries ~120 keys (router/wifi/sudo passwords, Jira/Confluence/Codex
-    # tokens, Grafana/VM credentials, a dozen vendor API keys...) that a
-    # third-party child process (gh) has no business seeing. `effective` is the merged
-    # lookup dict every probe reads config from; `child_env` is the ORIGINAL,
-    # pre-merge process env — the only thing a command probe's subprocess is
-    # ever handed.
     effective = load_repo_env(env, repo_root)
     child_env = env
+
+    def scrapling(source: str) -> Callable[[], ProbeResult]:
+        return lambda: probe_scrapling(source, effective, command, child_env=child_env)
+
     registry = {
         "reddit": lambda: probe_reddit(effective, http),
         "x-fxtwitter": lambda: probe_fxtwitter(effective, http),
         "instagram-embed": lambda: probe_instagram_embed(effective, http),
-        "instagram-scrapling": lambda: probe_instagram_scrapling(effective, command, repo_root, child_env=child_env),
-        "x-scrapling": lambda: probe_x_scrapling(effective, command, repo_root, child_env=child_env),
-        "youtube-scrapling": lambda: probe_youtube_scrapling(effective, command, repo_root, child_env=child_env),
+        **{source: scrapling(source) for source in SCRAPLING_PYTHON_OVERRIDE},
         "github": lambda: probe_github(effective, command, child_env=child_env),
         "bitbucket": lambda: probe_bitbucket(effective, http),
         "firecrawl": lambda: probe_firecrawl(effective, http),
-        "jina-reader": lambda: probe_jina_reader(effective, http),
         "harvest-article-fetch": lambda: probe_harvest_article_fetch(effective),
     }
     for source in IG_PROBE_SOURCES:
         registry[source] = (lambda s, p: lambda: guarded_instagram_probe(s, effective, p))(source, registry[source])
+    if active_only:
+        active = active_sources(effective)
+        return {source: probe for source, probe in registry.items() if source in active}
     return registry
 
 
@@ -803,7 +634,7 @@ def run_probes(
     repo_root: Path | None = None,
 ) -> dict[str, ProbeResult]:
     root = repo_root or primary_repo_root()
-    probes = build_probe_registry(env, http, command, root)
+    probes = build_probe_registry(env, http, command, root, active_only=True)
     results: dict[str, ProbeResult] = {}
     for source, probe in probes.items():
         try:
@@ -848,9 +679,6 @@ def write_state(path: Path, results: dict[str, ProbeResult], now: datetime) -> N
     for source, result in sorted(results.items()):
         old = previous.get(source, {}) if isinstance(previous, dict) else {}
         if not isinstance(old, dict):
-            # A malformed per-source entry (e.g. a corrupt state file with a
-            # string value) must not crash write_state — that would wedge every
-            # future run on the same bad file (CR r1 codex-1).
             old = {}
         last_success = checked_epoch if result.status == "ok" else old.get("last_success_timestamp")
         row = {"status": result.status, "checked_at": checked_at, "reason": result.reason}
@@ -876,6 +704,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--state", help="override output state path")
     parser.add_argument("--probe", metavar="SOURCE", help="run a single probe and print its JSON result (skips state writes)")
+    parser.add_argument("--json", action="store_true", help="print the full run as JSON, with the skipped sources")
     parser.add_argument("--vault", help="the luna vault the harvest probe reads (default: OBSIDIAN_VAULT_PATH, then LUNA_VAULT_PATH, then ~/Documents/luna)")
     args = parser.parse_args(argv)
     env = dict(os.environ)
@@ -893,8 +722,15 @@ def main(argv: list[str] | None = None) -> int:
     path = Path(args.state) if args.state else state_path(env)
     results = run_probes(env)
     write_state(path, results, utc_now())
-    for source, result in sorted(results.items()):
-        print(f"{source}: {result.status} ({result.reason})")
+    skipped = sorted(set(build_probe_registry(env, fetch_http, run_command, primary_repo_root())) - set(results))
+    if args.json:
+        sources = {name: {"status": r.status, "reason": r.reason} for name, r in sorted(results.items())}
+        print(json.dumps({"sources": sources, "skipped": skipped}, indent=2))
+    else:
+        for source, result in sorted(results.items()):
+            print(f"{source}: {result.status} ({result.reason})")
+        if skipped:
+            print(f"skipped (not configured): {', '.join(skipped)}")
     return 0 if all(result.status in ("ok", "cooldown") for result in results.values()) else 1
 
 

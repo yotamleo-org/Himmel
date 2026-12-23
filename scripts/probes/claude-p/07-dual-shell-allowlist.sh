@@ -2,11 +2,6 @@
 # launch-profile-ok-file: experiment probe; it measures a specific claude -p config, so a role profile would change the measurement
 # Probe 7: run the SAME write-a-file
 # brief twice under --permission-mode dontAsk with an allowlist phrased only
-# for Bash shapes ("Bash(echo *),Write"), and record per-run which tool the
-# model actually reached for (Bash vs PowerShell vs Write) — measured
-# evidence of run-to-run shell nondeterminism and whether a single-shape
-# allowlist bleeds silent no-ops. Verify by ARTIFACT (file presence + which
-# tool_use entries appear in the stream), never rc.
 # billed-opt-in: HIMMEL_BILLED_OK
 [ "${HIMMEL_BILLED_OK:-}" = 1 ] || { echo "${0##*/}: makes real, billed claude -p calls; set HIMMEL_BILLED_OK=1 (on-demand only)" >&2; exit 2; }
 # shellcheck source=./common.sh

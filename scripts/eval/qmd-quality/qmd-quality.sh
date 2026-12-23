@@ -52,6 +52,7 @@ MODES="lex,vec,hybrid,hybrid-rerank"
 SCOPE="all"
 CAND=40
 SNAPSHOT=1
+ORIGINAL_ARGS=("$@")
 
 usage() {
   sed -n '5,9p' "$0" | sed 's/^# //' >&2
@@ -59,7 +60,6 @@ usage() {
 }
 
 while [ "$#" -gt 0 ]; do
-  # A value flag with nothing after it would make `shift 2` fail and loop forever.
   case "$1" in
     --index | --out | --golden | --modes | --scope | --candidate-limit)
       [ "$#" -ge 2 ] || { echo "qmd-quality: $1 needs a value" >&2; usage; } ;;
@@ -71,6 +71,7 @@ while [ "$#" -gt 0 ]; do
     --modes) MODES="$2"; shift 2 ;;
     --scope) SCOPE="$2"; shift 2 ;;
     --candidate-limit) CAND="$2"; shift 2 ;;
+    --snapshot) SNAPSHOT=1; shift ;;
     --no-snapshot) SNAPSHOT=0; shift ;;
     -h | --help) usage ;;
     *) echo "qmd-quality: unknown argument '$1'" >&2; usage ;;
@@ -86,7 +87,6 @@ MIN_QUERIES="${QMD_QUALITY_MIN_QUERIES:-150}"
 case "$MIN_QUERIES" in
   '' | *[!0-9]* | 0*) echo "qmd-quality: QMD_QUALITY_MIN_QUERIES must be a positive integer, got '$MIN_QUERIES'" >&2; exit 64 ;;
 esac
-# More than 9 digits is past any real golden set and can overflow the shell's integer test.
 [ "${#MIN_QUERIES}" -le 9 ] || { echo "qmd-quality: QMD_QUALITY_MIN_QUERIES must have at most 9 digits, got '$MIN_QUERIES'" >&2; exit 64; }
 n_queries="$(grep -c '[^[:space:]]' "$GOLDEN")"
 if [ "$n_queries" -lt "$MIN_QUERIES" ]; then
@@ -97,13 +97,38 @@ fi
 case "$CAND" in
   '' | *[!0-9]* | 0*) echo "qmd-quality: --candidate-limit must be a positive integer, got '$CAND'" >&2; exit 64 ;;
 esac
-# The snapshot step removes <out>/index.sqlite first; it must never be the source.
 if [ "$SNAPSHOT" -eq 1 ] && [ "$INDEX" -ef "$OUT/index.sqlite" ]; then
   echo "qmd-quality: --index is the snapshot target $OUT/index.sqlite; pick another --out" >&2
   exit 64
 fi
 
-# hf:<user>/<repo>/<file> is cached by qmd as hf_<user>_<file>.
+maintenance_clear() {
+  python3 -I - "$1" <<'PY_MAINTENANCE' || exit 10
+import os
+import sys
+
+db = sys.argv[1]
+cache = os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
+markers = (os.environ.get("QMD_MAINTENANCE_MARKER") or os.path.join(cache, "qmd", ".maintenance.lock.marker"),
+           os.path.join(os.path.dirname(os.path.abspath(db)), ".maintenance.marker"),
+           os.path.join(os.path.dirname(os.path.realpath(db)), ".maintenance.marker"))
+for marker in markers:
+    try:
+        os.lstat(marker)
+    except FileNotFoundError:
+        continue
+    except OSError as err:
+        sys.exit("qmd-quality: cannot verify maintenance marker: " + str(err))
+    sys.exit("qmd-quality: maintenance active (" + marker + "); retry after maintenance completes")
+PY_MAINTENANCE
+}
+maintenance_clear "$INDEX"
+LOCK_HELPER="$HERE/../../lib/index-maintenance-lock.py"
+if [ -z "${INDEX_MAINTENANCE_LOCK_FD:-}" ]; then
+  exec python3 -I "$LOCK_HELPER" lock --shared --refusal-code 10 --family qmd --db "$INDEX" -- bash "$0" "${ORIGINAL_ARGS[@]}"
+fi
+python3 -I "$LOCK_HELPER" check-lock --family qmd --db "$INDEX" || exit 10
+
 model_file() {
   local uri="$1" rest user file
   rest="${uri#hf:}"
@@ -112,12 +137,6 @@ model_file() {
   printf 'hf_%s_%s\n' "$user" "$file"
 }
 
-# The SDK embeds queries with QMD_EMBED_MODEL (else the gemma default), and never
-# checks which model made the index's vectors, so a mismatch gives
-# errors or garbage on every vec/hybrid query. Unset: adopt the index's own model,
-# as qmd-embed-model.sh and doctor C49 judge it; set but different: refuse, naming
-# both. Only modes that embed a query (anything but lex) are checked. An index
-# that cannot be read here is left to the eval to report.
 embed_modes="$(printf '%s\n' "$MODES" | tr ',' '\n' | grep -vx lex)"
 if [ -z "$embed_modes" ]; then
   :
@@ -150,7 +169,7 @@ case ",$MODES," in
 esac
 for uri in $need; do
   case "$uri" in
-    openai:*) continue ;; # remote: nothing to cache
+    openai:*) continue ;;
     hf:*) f="$MODELS_DIR/$(model_file "$uri")" ;;
     *) f="$uri" ;;
   esac
@@ -160,7 +179,6 @@ for uri in $need; do
   fi
 done
 
-# A remote role needs the provider key the qmd daemon uses (never printed).
 # shellcheck source=scripts/lib/qmd-daemon-env.sh
 . "$HERE/../../lib/qmd-daemon-env.sh"  # t13b-ok: sources the key loader, starts nothing
 key_rc=0
@@ -168,8 +186,6 @@ qmd_daemon_key_load "${QMD_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/qmd}/in
 [ "$key_rc" -ne 10 ] || { echo "qmd-quality: $QMD_KEY_FILE_PATH holds the provider key but is readable by others (chmod 600 it)" >&2; exit 2; }
 [ "$key_rc" -ne 11 ] || { echo "qmd-quality: an OpenRouter config but no provider key in $QMD_KEY_FILE_PATH" >&2; exit 2; }
 
-# A remote role may only ever see an index the egress matrix allows: run the
-# same gate the daemon launcher runs, on the index this eval will read.
 case " $need " in
   *" openai:"*)
     node "$HERE/../../qmd/qmd-jina-gate.mjs" "${QMD_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/qmd}/index.yml" "$INDEX" \
@@ -179,6 +195,7 @@ esac
 command -v bun >/dev/null 2>&1 || { echo "qmd-quality: bun not on PATH" >&2; exit 2; }
 mkdir -p "$OUT" || exit 2
 
+maintenance_clear "$INDEX"
 if [ "$SNAPSHOT" -eq 1 ]; then
   command -v sqlite3 >/dev/null 2>&1 || { echo "qmd-quality: sqlite3 not on PATH (needed for the snapshot)" >&2; exit 2; }
   rm -f "$OUT/index.sqlite"
@@ -189,14 +206,11 @@ else
   EVAL_INDEX="$INDEX"
 fi
 
-# The SDK runs llama.cpp in-process; a bun blocked in native code ignores
-# SIGTERM, so each mode gets qmd_bounded's whole-group deadline.
-# One process per mode, each under its own deadline, so a stalled mode (seen
-# while a GPU clock tune was active) is named and stops the run promptly.
 # shellcheck source=scripts/lib/qmd-bounded.sh
 . "$HERE/../../lib/qmd-bounded.sh"
 : >"$OUT/runs.jsonl"
 for mode in $(printf '%s\n' "$MODES" | tr ',' ' '); do
+  maintenance_clear "$EVAL_INDEX"
   qmd_bounded "${QMD_EVAL_TIMEOUT_SECS:-1800}" bun "$HERE/run-eval.ts" --index "$EVAL_INDEX" --golden "$GOLDEN" --out "$OUT/runs-$mode.jsonl" \
     --modes "$mode" --scope "$SCOPE" --candidate-limit "$CAND"
   rc=$?
@@ -209,9 +223,6 @@ bun "$HERE/latency.ts" --runs "$OUT/runs.jsonl" >"$OUT/latency.tsv" || exit 2
 cat "$OUT/scores.tsv"
 echo
 cat "$OUT/latency.tsv"
-# One eval-runs ledger row per run (scripts/eval/lib/eval_runs.py);
-# a ledger failure warns and never changes the eval's result.
-# ledger-row.py adds the bootstrap CIs, per-query cases and the index identity.
 python3 "$HERE/ledger-row.py" "$OUT" --golden "$GOLDEN" --modes "$MODES" --scope "$SCOPE" \
   --candidate-limit "$CAND" --embed-model "${QMD_EMBED_MODEL:-}" --rerank-model "${QMD_RERANK_MODEL:-}" --index "$INDEX" \
   || echo "qmd-quality: WARNING eval-runs row not written" >&2

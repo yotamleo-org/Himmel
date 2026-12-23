@@ -30,7 +30,6 @@ assert() {
 node --check "$CLI" 2>/dev/null && s=ok || s=fail
 assert "follow-list-score.mjs parses" ok "$s"
 
-# -- Test 1: charter exists + carries the required content ------------------
 echo "Test 1: charter content"
 
 [ -f "$CHARTER" ] && ce=exists || ce=absent
@@ -48,7 +47,6 @@ assert "charter names the five scoring dimensions" yes "$r"
 grep -q '"tier"' "$CHARTER" && r=yes || r=no
 assert "charter output schema omits a tier key" no "$r"
 
-# -- Test 2: judge-prep reads dossiers, trims, writes _judge-queue.jsonl ----
 echo "Test 2: judge-prep"
 
 vault="$tmpdir/vault"
@@ -126,7 +124,6 @@ assert "injection_suspect dossier's trimmed bio is withheld" yes "$r"
 grep -qF 'A_BIO=clean account bio' <<<"$check_out" && r=yes || r=no
 assert "clean dossier's trimmed bio passes through" yes "$r"
 
-# -- Results summary -----------------------------------------------------
 total=$((pass + fail))
 echo ""
 echo "Results: $pass / $total passed, $fail failed."

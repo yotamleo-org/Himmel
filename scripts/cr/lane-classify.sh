@@ -30,7 +30,6 @@ lane_classify_record() {
   printf 'claude\n'
 }
 
-# CLI form (not sourced): classify the arg and exit.
 if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
   [ $# -eq 1 ] || { echo "usage: lane-classify.sh <branch>" >&2; exit 1; }
   lane_classify "$1"

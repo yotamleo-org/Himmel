@@ -10,10 +10,6 @@ import type { Verb } from './types.js';
 import { journalPath, newestFixVersionEntry, readVersionWrites, type Getter } from './version-writes.js';
 import { beginRun, endRun, runSignature, writeAtomic } from './repair-state.js';
 
-// The version repair. Without --apply it is a dry run: everything classify() must not do (read the ledgers, the mirror,
-// Jira and gh), and it writes nothing. With --apply it also files requests, folds, writes the held file and keeps its
-// own status, cache, lock and marker files in the release directory. It never writes a Fix Version.
-
 export const CAP = 20;
 
 /** What the injected request check throws when it refuses a request; any other error from it is a failed read. */
@@ -119,8 +115,6 @@ function stopOf(ctx: Ctx, o: RepairRunOptions): { stop: RepairReport } | { s: Re
   return { s, ri };
 }
 
-// --- the PR cache: a PR is kept for good, "no PR" for 24 hours ---------------------------------
-
 type PrCache = Record<string, { pr: number | null; at: string; repo: string }>;
 
 const cacheFile = (ctx: Ctx): string => join(ctx.dir, 'repair-pr-cache.json');
@@ -136,14 +130,11 @@ function readPrCache(ctx: Ctx): PrCache {
     }
     return out;
   } catch {
-    return {}; // derived data: a missing or bad file is looked up again
+    return {};
   }
 }
 
-// A PR is settled; a "no PR" is settled while it is fresh. An expired one is looked up again.
 const settled = (e: PrCache[string], now: number): boolean => e.pr !== null || now - Date.parse(e.at) < NO_PR_TTL_MS;
-
-// --- the plan: the part both the dry run and --apply share -----------------------------------
 
 interface Planned {
   s: ReturnType<typeof state>;
@@ -153,7 +144,7 @@ interface Planned {
   mismatch: Set<string>;
   mirror: ReturnType<typeof readMirror>;
   notFound: Set<string>;
-  answers: Map<string, number | null>; // PR lookups answered in this run
+  answers: Map<string, number | null>;
   ghError: string | null;
   resolved: number;
   capped: boolean;
@@ -170,7 +161,6 @@ async function plan(ctx: Ctx, o: RepairRunOptions): Promise<{ done: RepairReport
   const journal = jf ? readVersionWrites(jf) : [];
   const missingKeys = new Set(s.records.filter((r) => r.expected_member === true && !mirror.issues?.has(r.key)).map((r) => r.key));
 
-  // Changelog reads: only mismatching keys with a journal row or a naming O- row, one at a time.
   const leakKeys = new Set([...s.leaks.unauthorized, ...s.leaks.ruled_in_non_member].map((l) => l.slice(0, l.lastIndexOf('@'))));
   const rowKeys = new Set(journal.map((j) => j.key));
   const named = new Set(ri.operator.filter((r) => r.kind === 'decision').flatMap((r) => r.keys ?? []));
@@ -188,14 +178,12 @@ async function plan(ctx: Ctx, o: RepairRunOptions): Promise<{ done: RepairReport
     }
   }
 
-  // A displaced key may carry no declared record, so its closed state comes from the mirror, the same way in a dry run and in --apply.
   const terminals = new Map([...candidates].map((k) => [k, terminalOf(mirror.issues?.get(k))] as const));
   const base: Omit<RepairInput, 'mergedPr'> = {
     records: s.records, leaks: s.leaks, current, versions: s.versions, operator: ri.operator, rulings: ri.rulings, admissions: ri.admissions,
     requests: ri.requests, journal, newestEntry, missingKeys: new Set([...missingKeys, ...notFound]), terminals,
   };
 
-  // Pass one finds the keys lane 7 wants looked up; they are looked up within the cap; pass two classifies with the answers.
   const need = classify({ ...base, mergedPr: new Map() }).filter((c) => c.lane === 'fold' && c.action.kind === 'none').map((c) => c.key);
   const since = previousRelease(o.versionsFile === undefined ? (ctx.mirrorRoot ? `${ctx.mirrorRoot.replace(/\/+$/, '')}.versions.tsv` : null) : o.versionsFile, current);
   const cache = readPrCache(ctx);
@@ -208,12 +196,11 @@ async function plan(ctx: Ctx, o: RepairRunOptions): Promise<{ done: RepairReport
   let ghError: string | null = null;
   for (const key of need) {
     const entry = cache[key];
-    const hit = entry?.repo === repo ? entry : undefined; // a PR number found in another repo proves nothing here
+    const hit = entry?.repo === repo ? entry : undefined;
     if (hit && settled(hit, now)) {
       mergedPr.set(key, hit.pr);
       continue;
     }
-    // An expired "no PR" stays in done-no-pr until it is looked up again, so a key beyond the cap does not leave Held.
     if (hit) mergedPr.set(key, null);
     if (since === null) {
       mergedPr.set(key, null);
@@ -224,7 +211,6 @@ async function plan(ctx: Ctx, o: RepairRunOptions): Promise<{ done: RepairReport
     lookups++;
     try {
       const listing: unknown = JSON.parse(o.gh(['pr', 'list', '--repo', repo, '--state', 'merged', '--search', `${key} in:title`, '--json', 'number,title,mergedAt', '--limit', String(PR_LIST_LIMIT)]));
-      // A full page may have cut off the qualifying PR, so it proves nothing: the key stays unresolved.
       if (Array.isArray(listing) && listing.length >= PR_LIST_LIMIT) continue;
       const found = passingPr(listing, key, since);
       mergedPr.set(key, found);
@@ -239,7 +225,6 @@ async function plan(ctx: Ctx, o: RepairRunOptions): Promise<{ done: RepairReport
   let input: RepairInput = { ...base, mergedPr };
   let out = classify(input);
 
-  // A request the entry check would refuse is never filed: the key falls through to lane 12.
   if (o.refuse) {
     const refused = new Set<string>();
     for (const c of out) {
@@ -247,7 +232,7 @@ async function plan(ctx: Ctx, o: RepairRunOptions): Promise<{ done: RepairReport
       try {
         o.refuse(ctx, { verb: c.action.verb, key: c.key, from_v: c.action.from, to_v: c.action.to, why: c.action.why, evidence: { rule: 'version-repair', entry: c.action.entry }, origin: 'repair' });
       } catch (e) {
-        if (!(e instanceof RequestRefused)) throw e; // a read error is not a refusal: the run ends as an error
+        if (!(e instanceof RequestRefused)) throw e;
         refused.add(c.key);
       }
     }
@@ -281,8 +266,6 @@ function report(ctx: Ctx, p: Planned, progress: number, extraError: string | nul
 const plannedProgress = (p: Planned): number =>
   Math.min(p.out.filter((c) => c.action.kind === 'fold').length, CAP) + Math.min(p.out.filter((c) => c.action.kind === 'request').length, CAP) + p.resolved;
 
-// --- --apply -------------------------------------------------------------------------------------
-
 /** The lock at release/<R>/repair.lock holds its owner's pid; it is stale when that pid is gone. A live owner returns null. */
 function takeLock(dir: string): (() => void) | null {
   const path = join(dir, 'repair.lock');
@@ -296,7 +279,6 @@ function takeLock(dir: string): (() => void) | null {
   };
   const mine = `${path}.new-${process.pid}`;
   const owner = (file: string): number => Number(readFileSync(file, 'utf8').trim());
-  // The pid is in the file before the lock name exists (link is atomic), so no run ever reads an empty lock as stale.
   writeFileSync(mine, `${process.pid}\n`);
   try {
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -305,7 +287,7 @@ function takeLock(dir: string): (() => void) | null {
         return () => {
           try {
             if (owner(path) === process.pid) unlinkSync(path);
-          } catch { /* already gone */ }
+          } catch { }
         };
       } catch (e) {
         if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
@@ -314,10 +296,9 @@ function takeLock(dir: string): (() => void) | null {
       try {
         pid = owner(path);
       } catch {
-        continue; // released between the link and the read
+        continue;
       }
       if (Number.isInteger(pid) && pid > 0 && alive(pid)) return null;
-      // A stale lock is moved aside by one rename, which only one contender wins; a live lock that was grabbed by mistake goes back.
       const aside = `${path}.stale-${process.pid}`;
       try {
         renameSync(path, aside);
@@ -328,7 +309,7 @@ function takeLock(dir: string): (() => void) | null {
       if (moved !== pid) {
         try {
           linkSync(aside, path);
-        } catch { /* another run already holds the name */ }
+        } catch { }
         unlinkSync(aside);
         return null;
       }
@@ -343,7 +324,7 @@ function takeLock(dir: string): (() => void) | null {
 const rm = (path: string): void => {
   try {
     unlinkSync(path);
-  } catch { /* already gone */ }
+  } catch { }
 };
 
 interface LiveIssue {
@@ -371,7 +352,6 @@ async function liveAgrees(o: RepairRunOptions, mirror: ReturnType<typeof readMir
   const status = issue.fields?.status;
   if (status?.name !== snap.status) return false;
   if (entry === null) {
-    // Done-category also covers Won't Do and Duplicate: the fold needs the same terminal the classifier folded on.
     const category = status?.statusCategory?.key === 'done' ? 'Done' : null;
     const resolution = typeof issue.fields?.resolution?.name === 'string' ? issue.fields.resolution.name : null;
     return terminalOf({ ...snap, statusCategory: category, resolution }) === 'Done';
@@ -404,7 +384,6 @@ async function applyRun(ctx: Ctx, o: RepairRunOptions): Promise<RepairReport> {
   const { p } = planned;
   const now = ctx.now().toISOString();
 
-  // The lookups come first on disk, so a stop later in the run does not lose them.
   if (p.answers.size) {
     const cache = readPrCache(ctx);
     for (const [key, pr] of p.answers) cache[key] = { pr, at: now, repo: o.repo! };
@@ -420,8 +399,6 @@ async function applyRun(ctx: Ctx, o: RepairRunOptions): Promise<RepairReport> {
     if (withdrawHeldRepair(ctx, { req: c.action.requestId, reason })) progress++;
   }
 
-  // Folds, one live read each. A failed read stops all further filing in this run.
-  // The cap counts actions that passed the live read, so stale-mirror keys cannot starve later ones.
   let folds = 0;
   for (const c of p.out.filter((x) => x.action.kind === 'fold')) {
     if (liveError !== null || folds >= CAP) break;
@@ -461,10 +438,10 @@ export async function repairRun(ctx: Ctx, o: RepairRunOptions): Promise<RepairRe
     return 'done' in planned ? planned.done : report(ctx, planned.p, plannedProgress(planned.p), null);
   }
 
-  operatorFence(ctx); // the first statement of the apply path: before the lock, the marker and any append
+  operatorFence(ctx);
   const jf = o.journal === undefined ? journalPath(ctx.env) : o.journal;
   if (jf === null) throw new Error('release repair: --apply needs the version-writes journal; it is off here (HIMMEL_VERSION_WRITES under NODE_ENV=test), and with no journal every key reads as unbound');
-  const unlock = takeLock(ctx.dir); // a busy lock is no error: nothing below ran, nothing was touched
+  const unlock = takeLock(ctx.dir);
   if (unlock === null) return { status: 'busy' };
   try {
     beginRun(ctx, { repo: o.repo, signature: runSignature(ctx, jf) });
@@ -480,7 +457,7 @@ export async function repairRun(ctx: Ctx, o: RepairRunOptions): Promise<RepairRe
       rm(statusFile);
       const capped = !!result.capped && (result.progress ?? 0) > 0;
       if (capped) rm(signature);
-      writeFileSync(join(ctx.dir, 'repair-reviewed'), `${ctx.now().toISOString()}\n`); // last, and only on a clean exit
+      writeFileSync(join(ctx.dir, 'repair-reviewed'), `${ctx.now().toISOString()}\n`);
       endRun(ctx, { repo: o.repo, exit: 0, reason: null, clearSignature: capped, reviewed: true });
     } else {
       const why = result.status === 'stopped' ? (result.why ?? 'error') : 'error';

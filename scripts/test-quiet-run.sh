@@ -19,16 +19,10 @@ QUIET_RUN="$REPO_ROOT/scripts/quiet-run.sh"
 
 FAILED=0
 SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/test-quiet-run.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
-UNTRACKED_ABS=""
-GLOB_UNTRACKED_ABS=""
-GLOB_CREATED=0
-KEYRING_ABS=""
+export HIMMEL_SUITE_SEMAPHORE_DIR="$SCRATCH/slots"
 # shellcheck disable=SC2329,SC2317
 cleanup() {
     rm -rf "$SCRATCH"
-    [ -n "$KEYRING_ABS" ] && rm -f "$KEYRING_ABS"
-    [ -n "$UNTRACKED_ABS" ] && rm -f "$UNTRACKED_ABS"
-    [ "$GLOB_CREATED" -eq 1 ] && rm -f "$GLOB_UNTRACKED_ABS"
 }
 trap cleanup EXIT
 
@@ -67,13 +61,6 @@ assert_contains() {
     esac
 }
 
-# 1. RED control: the traversal shape against a SELF-CONTAINED pre-fix
-# fixture (no argv path validation at all, matching the guard's absence
-# before) executes - proves the control can actually fail
-# before asserting the fixed script blocks it. Self-contained rather than
-# extracted from a historical commit: a `git show
-# <sha>:path` extraction depends on that object being reachable, which a
-# shallow clone or squash-merged checkout may not have.
 PRE_FIX="$SCRATCH/quiet-run-prefix.sh"
 mkdir -p "$SCRATCH/red-log" "$SCRATCH/green-log"
 cat > "$PRE_FIX" <<'PRE_FIX_EOF'
@@ -98,8 +85,6 @@ RC=$?
 assert_rc "RED: traversal executes against pre-fix script" 127 "$RC"
 assert_contains "RED: traversal exit=127 surfaced (i.e. it ran)" "exit=127" "$OUT"
 
-# 2. GREEN: same shape against the FIXED script is refused before exec -
-# rc=2, refusal line, and no log file created (proves it never reached exec).
 OUT=$(cd "$REPO_ROOT" && TMPDIR="$SCRATCH/green-log" bash "$QUIET_RUN" suite -- bash scripts/hooks/test-x/../../evil.sh 2>&1)
 RC=$?
 assert_rc "GREEN: traversal refused by fixed script" 2 "$RC"
@@ -111,31 +96,30 @@ else
     echo "PASS GREEN: no log file created for refused traversal"
 fi
 
-# 3. A ".." element under a non-suite label is refused too - the guard
-# applies to every label, not just suite.
 OUT=$(cd "$REPO_ROOT" && bash "$QUIET_RUN" npm-install -- bash scripts/foo/../bar.sh 2>&1)
 RC=$?
 assert_rc "non-suite label with '..' component" 2 "$RC"
 assert_contains "non-suite '..' refusal message" "refusing '..' path component" "$OUT"
 
-# 4. A literal ".." inside a filename (not a path component) is not a
-# traversal and must stay accepted.
+OUT=$(cd "$REPO_ROOT" && env BASHOPTS=xpg_echo bash "$QUIET_RUN" mylabel -- true '../a\b' 2>&1)
+assert_eq "xpg_echo leaves the '..' refusal quoting intact" "ERR quiet-run: refusing '..' path component in argv: $(printf '%q' '../a\b')" "$OUT"
+OUT=$(cd "$REPO_ROOT" && env BASHOPTS=xpg_echo bash "$QUIET_RUN" suite -- true '--directory=/outside/a\b' 2>&1)
+Q_BACKSLASH=$(printf '%q' '--directory=/outside/a\b')
+assert_eq "xpg_echo leaves the outside-directory refusal quoting intact" "ERR quiet-run: label 'suite' runs this worktree's test suites only and $Q_BACKSLASH is outside it (redirect to a scratch file if the output is noisy); run it directly: true $Q_BACKSLASH" "$OUT"
+OUT=$(cd "$REPO_ROOT" && env BASHOPTS=xpg_echo bash "$QUIET_RUN" suite -- bash 'no-such\b.test.ts' 2>&1)
+assert_contains "xpg_echo leaves the usage hint quoting intact" "run: bash scripts/cr/impacted-suites.sh --run $(printf '%q' 'no-such\b.test.ts')" "$OUT"
+
+# shellcheck disable=SC2016
+TRAV='../foo$(id).test.ts'
+OUT=$(cd "$REPO_ROOT" && bash "$QUIET_RUN" mylabel -- true "$TRAV" 2>&1)
+RC=$?
+assert_rc "'..' argv with metacharacters is refused" 2 "$RC"
+assert_eq "the '..' refusal prints the argument shell-quoted" "ERR quiet-run: refusing '..' path component in argv: $(printf '%q' "$TRAV")" "$OUT"
+
 OUT=$(cd "$REPO_ROOT" && bash "$QUIET_RUN" mylabel -- printf 'a..b' 2>&1)
 RC=$?
 assert_rc "'a..b' filename-shaped element accepted" 0 "$RC"
 
-# 5. label "suite" with an untracked test-*.sh INSIDE the worktree runs
-#  (a RED-first run of a new suite before its first commit).
-UNTRACKED_REL="scripts/hooks/test-untracked-quiet-run-2967-$$.sh"
-UNTRACKED_ABS="$REPO_ROOT/$UNTRACKED_REL"
-printf '#!/usr/bin/env bash\necho hi\n' > "$UNTRACKED_ABS"
-OUT=$(cd "$REPO_ROOT" && bash "$QUIET_RUN" suite -- bash "$UNTRACKED_REL" 2>&1)
-RC=$?
-assert_rc "suite with untracked in-worktree test-*.sh" 0 "$RC"
-
-# 5b. The untracked-suite rule keeps the tracked-only rule's protection: the
-# file must resolve inside the worktree, be a regular non-symlink file, and be
-# named test-*.sh. Throwaway nested repo; fixtures are never added to the index.
 NEWREPO="$SCRATCH/newrepo"
 mkdir -p "$NEWREPO/lib" "$NEWREPO/sub" "$SCRATCH/outside"
 git -C "$NEWREPO" init -q
@@ -180,24 +164,10 @@ assert_rc "no usable temp root refuses rather than using the caller's TMPDIR" 2 
 assert_contains "the refusal names the temp root" "no usable disk temp root" "$OUT"
 assert_eq "the refused run left nothing in the caller's TMPDIR" "" "$(ls -A "$SCRATCH/systmp")"
 
-# 6. label "suite" with a tracked test-*.sh passes.
 OUT=$(cd "$REPO_ROOT" && bash "$QUIET_RUN" suite -- bash scripts/hooks/test-require-quiet-run.sh 2>&1)
 RC=$?
 assert_rc "suite with tracked test-*.sh" 0 "$RC"
 
-# 6b. RED/GREEN: git ls-files pathspec-glob bypass.
-# A literal argv path containing pathspec-glob metacharacters (e.g. a filename
-# that is literally "test-*.sh") can satisfy a bare
-# `git ls-files --error-unmatch -- "$SUITE_PATH"` by glob-matching some OTHER
-# tracked test-*.sh file, even though the literal path bash actually executes
-# is an untracked, attacker-controlled file. --literal-pathspecs disables the
-# wildcard interpretation. RED runs against a SELF-CONTAINED fixture that
-# reproduces the pre-this-fix tracked-file check (same logic, minus
-# --literal-pathspecs) to prove the bypass is real; GREEN proves the fixed
-# script refuses it. Self-contained rather than extracted from a historical
-# commit: a `git show <sha>:path` extraction depends on
-# that object being reachable, which a shallow clone or squash-merged
-# checkout may not have.
 GLOB_VULN="$SCRATCH/quiet-run-globvuln.sh"
 cat > "$GLOB_VULN" <<'GLOB_VULN_EOF'
 #!/usr/bin/env bash
@@ -224,35 +194,29 @@ exit 0
 GLOB_VULN_EOF
 chmod +x "$GLOB_VULN"
 
-GLOB_UNTRACKED_REL="scripts/hooks/test-*.sh"
-GLOB_UNTRACKED_ABS="$REPO_ROOT/$GLOB_UNTRACKED_REL"
-if [ -e "$GLOB_UNTRACKED_ABS" ]; then
-    echo "FAIL: $GLOB_UNTRACKED_ABS already exists - refusing to clobber a pre-existing file for this test" >&2
+GLOB_UNTRACKED_REL="glob/test-*.sh"
+GLOB_UNTRACKED_ABS="$NEWREPO/$GLOB_UNTRACKED_REL"
+if ! { mkdir -p "$NEWREPO/glob" \
+    && printf '#!/usr/bin/env bash\necho hi\n' > "$NEWREPO/glob/test-tracked.sh" \
+    && git -C "$NEWREPO" add -f glob/test-tracked.sh; }; then
+    echo "FAIL glob-pathspec fixture: cannot stage the tracked control"
     FAILED=$((FAILED + 1))
 elif ! printf '#!/usr/bin/env bash\necho hi\n' > "$GLOB_UNTRACKED_ABS" 2>/dev/null; then
     echo "SKIP: filesystem rejects a literal '*' in a filename (e.g. Windows/NTFS) - glob-pathspec bypass fixture not applicable here" >&2
 else
     chmod +x "$GLOB_UNTRACKED_ABS"
-    GLOB_CREATED=1
 
-    OUT=$(cd "$REPO_ROOT" && bash "$GLOB_VULN" suite -- bash "$GLOB_UNTRACKED_REL" 2>&1)
+    OUT=$(cd "$NEWREPO" && bash "$GLOB_VULN" suite -- bash "$GLOB_UNTRACKED_REL" 2>&1)
     RC=$?
     assert_rc "RED: glob-pathspec bypass executes against pre-fix guard" 0 "$RC"
 
-    # with the literal file present it is an untracked in-worktree
-    # regular file and runs; the bypass is a glob matching ANOTHER tracked file,
-    # so GREEN removes the literal and the glob must resolve to nothing.
     rm -f "$GLOB_UNTRACKED_ABS"
-    GLOB_CREATED=0
-    OUT=$(cd "$REPO_ROOT" && bash "$QUIET_RUN" suite -- bash "$GLOB_UNTRACKED_REL" 2>&1)
+    OUT=$(nr "$GLOB_UNTRACKED_REL")
     RC=$?
     assert_rc "GREEN: glob-pathspec bypass refused by --literal-pathspecs fix" 2 "$RC"
     assert_contains "GREEN: glob-pathspec refusal message" "requires a tracked test-*.sh" "$OUT"
 fi
 
-# 7. label "suite" with `node --test <tracked file>` is unaffected - the
-# tracked-file check applies only when argv is `bash <path> ...`; node
-# suites stay on the classifier path exactly as before this change.
 if command -v node >/dev/null 2>&1; then
     OUT=$(cd "$REPO_ROOT" && bash "$QUIET_RUN" suite -- node --test scripts/lanes/tests/plugin-profiles.test.mjs 2>&1)
     RC=$?
@@ -266,12 +230,6 @@ else
     echo "SKIP 7: node not found on this host - the node --test row needs a node binary"
 fi
 
-# 8. Outside a git repo, the tracked-file check is skipped (does not break
-# non-repo callers) but the '..' guard still applies. GIT_CEILING_DIRECTORIES
-# pins discovery to SCRATCH itself: without it, a TMPDIR
-# that happens to live inside a checkout lets git discover that ANCESTOR
-# repo instead of finding none, so this case would fail despite quiet-run.sh
-# behaving correctly.
 NOTREPO="$SCRATCH/notrepo"
 mkdir -p "$NOTREPO/scripts" "$NOTREPO/lib"
 cp "$QUIET_RUN" "$NOTREPO/quiet-run.sh"
@@ -285,17 +243,9 @@ OUT=$(cd "$NOTREPO" && GIT_CEILING_DIRECTORIES="$SCRATCH" bash quiet-run.sh suit
 RC=$?
 assert_rc "outside git repo: '..' still refused" 2 "$RC"
 
-# 9. A broken/invalid git repository pointer must fail
-# closed, not be treated as "no repo, skip the check" - git's diagnostic for
-# an invalid gitdir also contains the substring "not a git repository", but
-# with a different, more specific shape ("not a git repository: <path>")
-# than genuine absence ("not a git repository (or any parent/of the parent
-# directories)"). A caller with corrupted git metadata must not be able to
-# smuggle an untracked suite past the tracked-file check.
 BROKENGIT="$SCRATCH/brokengit"
 mkdir -p "$BROKENGIT/scripts" "$BROKENGIT/lib"
 cp "$QUIET_RUN" "$BROKENGIT/quiet-run.sh"
-# every chokepoint fails closed without its seam-guard lib.
 cp "$(dirname "$QUIET_RUN")/lib/chokepoint-seam-guard.sh" "$BROKENGIT/lib/"
 printf '#!/usr/bin/env bash\necho hi\n' > "$BROKENGIT/scripts/test-x.sh"
 OUT=$(cd "$BROKENGIT" && GIT_DIR="$SCRATCH/does-not-exist" bash quiet-run.sh suite -- bash scripts/test-x.sh 2>&1)
@@ -303,15 +253,6 @@ RC=$?
 assert_rc "broken GIT_DIR: fails closed, not skipped" 2 "$RC"
 assert_contains "broken GIT_DIR: unexpected-failure message" "failed unexpectedly" "$OUT"
 
-# 10. Directory-pathspec bypass: `git ls-files -- <path>`
-# matches a pathspec against index entries by directory-prefix too, not just
-# exact file paths. If the tracked history once held a directory literally
-# named like a test-*.sh file (e.g. "test-x.sh/inner.sh" tracked), an
-# attacker who replaces that directory in the working tree with an untracked
-# plain file of the same name could pass the old --error-unmatch check
-# (prefix match still succeeds) while the file bash actually executes is
-# untracked. Requiring the ls-files output to equal SUITE_PATH exactly closes
-# this. Built as a throwaway nested repo, not the real himmel history.
 DIRBYPASS="$SCRATCH/dirbypass"
 mkdir -p "$DIRBYPASS"
 git -C "$DIRBYPASS" init -q
@@ -325,12 +266,8 @@ rm -rf "${DIRBYPASS:?}/test-x.sh"
 printf '#!/usr/bin/env bash\necho pwned\n' > "$DIRBYPASS/test-x.sh"
 chmod +x "$DIRBYPASS/test-x.sh"
 cp "$QUIET_RUN" "$DIRBYPASS/quiet-run.sh"
-# every chokepoint fails closed without its seam-guard lib.
 mkdir -p "$DIRBYPASS/lib"
 cp "$(dirname "$QUIET_RUN")/lib/chokepoint-seam-guard.sh" "$DIRBYPASS/lib/"
-# the replacement plain file is untracked but inside the worktree
-# and regular, so it now runs on its own merits; what must stay refused is the
-# directory itself standing where the file would be.
 rm -f "$DIRBYPASS/test-x.sh"
 mkdir -p "$DIRBYPASS/test-x.sh"
 OUT=$(cd "$DIRBYPASS" && bash quiet-run.sh suite -- bash test-x.sh 2>&1)
@@ -338,39 +275,19 @@ RC=$?
 assert_rc "directory named like a tracked test-*.sh refused" 2 "$RC"
 assert_contains "directory refusal message" "requires a tracked test-*.sh" "$OUT"
 
-# 11. label "suite" with a `./`-prefixed path to a tracked test-*.sh must
-# still pass - the same file that passes as a bare repo-relative path
-# (case 6) is illegitimately refused today because the tracked-file check
-# requires `git ls-files` output to equal SUITE_PATH byte-for-byte, and
-# ls-files normalizes away a leading "./".
 OUT=$(cd "$REPO_ROOT" && bash "$QUIET_RUN" suite -- bash ./scripts/hooks/test-require-quiet-run.sh 2>&1)
 RC=$?
 assert_rc "suite with tracked test-*.sh via ./-prefixed path" 0 "$RC"
 
-# 12. label "suite" with an absolute path (resolving under the repo root) to
-# the same tracked test-*.sh must also pass - ls-files output is always
-# repo-relative, so an absolute SUITE_PATH can never equal it under the
-# current exact-match check.
 ABS_TRACKED="$REPO_ROOT/scripts/hooks/test-require-quiet-run.sh"
 OUT=$(cd "$REPO_ROOT" && bash "$QUIET_RUN" suite -- bash "$ABS_TRACKED" 2>&1)
 RC=$?
 assert_rc "suite with tracked test-*.sh via absolute path" 0 "$RC"
 
-# 13. label "suite" with an absolute path, invoked from a repo SUBDIRECTORY
-# cwd, must also pass - stripping REPO_TOPLEVEL leaves a root-relative
-# pathspec, and `git ls-files` resolves a pathspec relative to the current
-# directory, not the repo root, so the lookup must be pinned to
-# REPO_TOPLEVEL for this case.
 OUT=$(cd "$REPO_ROOT/scripts/lanes" && bash "$QUIET_RUN" suite -- bash "$ABS_TRACKED" 2>&1)
 RC=$?
 assert_rc "suite with tracked test-*.sh via absolute path from a subdirectory cwd" 0 "$RC"
 
-# 14. Git-Bash on Windows: `git rev-parse --show-toplevel` prints the MIXED
-# form (D:/a/repo) while a caller's absolute path is POSIX (/a/repo). The
-# guard must also strip the `cygpath -u` form of the toplevel, or a tracked
-# suite is refused rc=2. Emulated with a git stub that prefixes
-# `D:` (and strips it back from `-C`) plus a cygpath stub; skipped on a real
-# Windows host, where the native cases above already exercise the real forms.
 case "$(uname -s 2>/dev/null)" in
     MINGW*|MSYS*|CYGWIN*)
         echo "SKIP 14: real Windows host - native cases above cover the mixed toplevel form"
@@ -401,8 +318,6 @@ case "$1" in
 esac
 CYGSTUB
         chmod +x "$WINSTUB/git" "$WINSTUB/cygpath"
-        # RED control: same emulation with cygpath absent (the pre-fix shape:
-        # nothing converts the D:/ toplevel back to POSIX) must still refuse.
         mkdir -p "$SCRATCH/winstub-nocyg"
         cp "$WINSTUB/git" "$SCRATCH/winstub-nocyg/git"
         OUT=$(cd "$REPO_ROOT" && PATH="$SCRATCH/winstub-nocyg:$PATH" bash "$QUIET_RUN" suite -- bash "$ABS_TRACKED" 2>&1)
@@ -414,21 +329,12 @@ CYGSTUB
         ;;
 esac
 
-# 15. Killing quiet-run.sh must reap the command it wraps, grandchildren
-# included - a TERM/INT/HUP to the wrapper used to leave the whole suite
-# running with no owning session. The wrapped command spawns a
-# long sleep and records its pid; after the signal that pid must be gone.
-# A runner that starts this suite with SIGINT already ignored (the macOS
-# CI shell does) hands that to every descendant, and an inherited ignore cannot be
-# trapped or reset from bash; python3 resets it to the default before the exec.
 SIGDFL="$SCRATCH/sigdfl.py"
 printf '%s\n' 'import os, signal, sys' 'signal.signal(signal.SIGINT, signal.SIG_DFL)' 'os.execvp(sys.argv[1], sys.argv[1:])' > "$SIGDFL"
 PY3=$(command -v python3 2>/dev/null) || PY3=""
 for SIG in TERM INT HUP; do
     PIDFILE="$SCRATCH/reap-$SIG.pid"
     rm -f "$PIDFILE"
-    # A non-interactive `&` starts its child with INT ignored (and an ignored
-    # signal cannot be trapped); job control gives it the default disposition.
     set -m
     (
         # shellcheck disable=SC2016  # the inner script expands $! and $1 itself
@@ -449,9 +355,6 @@ for SIG in TERM INT HUP; do
         continue
     fi
     kill -"$SIG" "$QR_PID" 2>/dev/null
-    # Bounded: an unreaped wrapper (the pre-fix shape) sits out its child. 10 s,
-    # twice the handler's own 5 s TERM-to-KILL budget, so a slow reap is not
-    # mistaken for a missing one.
     for _ in $(seq 1 40); do
         kill -0 "$QR_PID" 2>/dev/null || break
         sleep 0.25
@@ -475,11 +378,6 @@ for SIG in TERM INT HUP; do
     fi
 done
 
-# 16. Running the command as its own process group must not cost it stdin: a
-# suite that reads stdin still gets the caller's bytes and exits with its own
-# rc. The control is the naive shape (a bare `&` with job control off), which
-# hands the command /dev/null - it must read nothing, proving this case can
-# fail.
 NAIVE="$SCRATCH/quiet-run-naive-bg.sh"
 cat > "$NAIVE" <<'NAIVE_EOF'
 #!/usr/bin/env bash
@@ -509,10 +407,6 @@ else
     FAILED=$((FAILED + 1))
 fi
 
-# 17. A command that reads the caller's TTY must not be stopped: a background
-# process group that reads the terminal gets SIGTTIN (wrapper rc 149), so with a
-# tty on stdin quiet-run keeps the foreground shape. Needs python3's pty module;
-# skipped where it is absent (Windows).
 if command -v python3 >/dev/null 2>&1; then
     TTYIN="$SCRATCH/pty-stdin.py"
     cat > "$TTYIN" <<'TTYIN_EOF'
@@ -561,11 +455,7 @@ else
     echo "SKIP 17: python3 not found"
 fi
 
-# 18. Label "suite" switches the OS keyring off for the suite it runs; any
-# other label leaves the caller's env alone. The fixture lives in the worktree
-# (untracked is accepted there) and prints the variable into its log. It sits at
-# the worktree root, outside the roots run-shell-tests.sh scans for suites.
-KEYRING_ABS="$REPO_ROOT/test-quiet-run-keyring-$$.sh"
+KEYRING_ABS="$NEWREPO/test-keyring.sh"
 # shellcheck disable=SC2016  # the fixture expands the variable, not this printf
 printf '#!/usr/bin/env bash\necho "keyring=${HIMMEL_SECRETS_KEYRING-unset}"\n' > "$KEYRING_ABS"
 chmod +x "$KEYRING_ABS"
@@ -574,7 +464,7 @@ KEYRING_RC=0
 run_keyring() {
     local label="$1"
     KEYRING_RC=0
-    (cd "$REPO_ROOT" && env -u HIMMEL_SECRETS_KEYRING TMPDIR="$SCRATCH" bash "$QUIET_RUN" "$label" -- bash "$KEYRING_REL" >/dev/null 2>&1) || KEYRING_RC=$?
+    (cd "$NEWREPO" && env -u HIMMEL_SECRETS_KEYRING TMPDIR="$SCRATCH" bash "$QUIET_RUN" "$label" -- bash "$KEYRING_REL" >/dev/null 2>&1) || KEYRING_RC=$?
     KEYRING_OUT=$(grep -h '^keyring=' "$SCRATCH"/quiet-run-"$label"-*.log)
 }
 run_keyring suite
@@ -587,9 +477,20 @@ assert_rc "non-suite label run of the keyring fixture succeeds" 0 "$KEYRING_RC"
 assert_eq "negative control: a non-suite label leaves it unset" "keyring=unset" "$OUT"
 
 # shellcheck disable=SC2016  # the fixture expands the variable, not this printf
+printf '#!/usr/bin/env bash\necho "keyring=cpuslice=${HEADED_ARM_CPUSLICE-unset}"\n' > "$KEYRING_ABS"
+rm -f "$SCRATCH"/quiet-run-*.log
+(cd "$NEWREPO" && env -u HEADED_ARM_CPUSLICE TMPDIR="$SCRATCH" bash "$QUIET_RUN" suite -- bash "$KEYRING_REL" >/dev/null 2>&1)
+OUT=$(grep -h '^keyring=' "$SCRATCH"/quiet-run-suite-*.log)
+assert_eq "suite label exports HEADED_ARM_CPUSLICE=off to the suite" "keyring=cpuslice=off" "$OUT"
+rm -f "$SCRATCH"/quiet-run-*.log
+(cd "$NEWREPO" && env -u HEADED_ARM_CPUSLICE TMPDIR="$SCRATCH" bash "$QUIET_RUN" other -- bash "$KEYRING_REL" >/dev/null 2>&1)
+OUT=$(grep -h '^keyring=' "$SCRATCH"/quiet-run-other-*.log)
+assert_eq "negative control: a non-suite label leaves HEADED_ARM_CPUSLICE unset" "keyring=cpuslice=unset" "$OUT"
+
+# shellcheck disable=SC2016  # the fixture expands the variable, not this printf
 printf '#!/usr/bin/env bash\necho "keyring=quota=${HIMMEL_QUOTA_DIR-unset} dir=$([ -d "${HIMMEL_QUOTA_DIR:-/nonexistent}" ] && echo yes)"\n' > "$KEYRING_ABS"
 rm -f "$SCRATCH"/quiet-run-suite-*.log
-(cd "$REPO_ROOT" && env -u HIMMEL_QUOTA_DIR TMPDIR="$SCRATCH" HIMMEL_TMP_ROOT="$SCRATCH" bash "$QUIET_RUN" suite -- bash "$KEYRING_REL" >/dev/null 2>&1)
+(cd "$NEWREPO" && env -u HIMMEL_QUOTA_DIR TMPDIR="$SCRATCH" HIMMEL_TMP_ROOT="$SCRATCH" bash "$QUIET_RUN" suite -- bash "$KEYRING_REL" >/dev/null 2>&1)
 OUT=$(grep -h '^keyring=' "$SCRATCH"/quiet-run-suite-*.log)
 QDIR=$(printf '%s' "$OUT" | sed -n 's/^keyring=quota=\([^ ]*\) .*/\1/p')
 case "$QDIR" in
@@ -598,24 +499,19 @@ case "$QDIR" in
 esac
 assert_eq "the scratch quota dir is removed after the run" "gone" "$([ -n "$QDIR" ] && [ ! -e "$QDIR" ] && echo gone)"
 rm -f "$SCRATCH"/quiet-run-suite-*.log
-(cd "$REPO_ROOT" && HIMMEL_QUOTA_DIR="$SCRATCH/mine" TMPDIR="$SCRATCH" bash "$QUIET_RUN" suite -- bash "$KEYRING_REL" >/dev/null 2>&1)
+(cd "$NEWREPO" && HIMMEL_QUOTA_DIR="$SCRATCH/mine" TMPDIR="$SCRATCH" bash "$QUIET_RUN" suite -- bash "$KEYRING_REL" >/dev/null 2>&1)
 OUT=$(grep -h '^keyring=' "$SCRATCH"/quiet-run-suite-*.log)
 assert_eq "a caller's own HIMMEL_QUOTA_DIR is kept" "keyring=quota=$SCRATCH/mine dir=" "$OUT"
 
-# 19. Label "suite" runs this worktree's suites only: an argv
-# path outside the worktree is refused before anything runs, and the refusal
-# names the direct form. The argv is N4192's real one from the station's
-# classifier-denial log (2026-10-30T23:38:57Z, denied as Code from External).
-# A stub `uv` records whether it ran, so the real pyright never does.
 UVSTUB="$SCRATCH/uvstub"
 mkdir -p "$UVSTUB"
 printf '#!/bin/sh\ntouch "%s/ran"\n' "$UVSTUB" > "$UVSTUB/uv"
 chmod +x "$UVSTUB/uv"
-N4192_ARGV=(uv run --directory /tmp/himmel-8282-graphify-4576-wt --frozen pyright graphify --outputjson)
+N4192_ARGV=(uv run --directory /tmp/acme-8282-graphify-4576-wt --frozen pyright graphify --outputjson)
 OUT=$(cd "$REPO_ROOT" && PATH="$UVSTUB:$PATH" bash "$QUIET_RUN" suite -- "${N4192_ARGV[@]}" 2>&1)
 RC=$?
 assert_rc "suite refuses a command run from a checkout outside the worktree" 2 "$RC"
-assert_contains "refusal names the direct form" "run it directly: uv run --directory /tmp/himmel-8282-graphify-4576-wt --frozen pyright graphify --outputjson" "$OUT"
+assert_contains "refusal names the direct form" "run it directly: uv run --directory /tmp/acme-8282-graphify-4576-wt --frozen pyright graphify --outputjson" "$OUT"
 if [ -e "$UVSTUB/ran" ]; then
     echo "FAIL refused suite command must not run"
     FAILED=$((FAILED + 1))
@@ -623,30 +519,273 @@ if [ -e "$UVSTUB/ran" ]; then
 else
     echo "PASS refused suite command never ran"
 fi
-OUT=$(cd "$REPO_ROOT" && PATH="$UVSTUB:$PATH" bash "$QUIET_RUN" suite -- uv run --directory=/tmp/himmel-8282-graphify-4576-wt --frozen pyright 2>&1)
+OUT=$(cd "$REPO_ROOT" && PATH="$UVSTUB:$PATH" bash "$QUIET_RUN" suite -- uv run --directory=/tmp/acme-8282-graphify-4576-wt --frozen pyright 2>&1)
 RC=$?
 assert_rc "suite refuses an --opt=/outside path too" 2 "$RC"
-OUT=$(cd "$REPO_ROOT" && PATH="$UVSTUB:$PATH" bash "$QUIET_RUN" suite -- uv run --directory=../himmel-8282-graphify-4576-wt --frozen pyright 2>&1)
+OUT=$(cd "$REPO_ROOT" && PATH="$UVSTUB:$PATH" bash "$QUIET_RUN" suite -- uv run --directory=../acme-8282-graphify-4576-wt --frozen pyright 2>&1)
 RC=$?
 assert_rc "suite refuses an --opt=../outside path" 2 "$RC"
-assert_contains "the --opt=../ refusal names the direct form" "run it directly: uv run --directory=../himmel-8282-graphify-4576-wt" "$OUT"
-OUT=$(cd "$REPO_ROOT" && PATH="$UVSTUB:$PATH" bash "$QUIET_RUN" suite -- git -C /tmp/himmel-8282-graphify-4576-wt status 2>&1)
+assert_contains "the --opt=../ refusal names the direct form" "run it directly: uv run --directory=../acme-8282-graphify-4576-wt" "$OUT"
+OUT=$(cd "$REPO_ROOT" && PATH="$UVSTUB:$PATH" bash "$QUIET_RUN" suite -- git -C /tmp/acme-8282-graphify-4576-wt status 2>&1)
 RC=$?
 assert_rc "suite refuses -C /outside" 2 "$RC"
-# A positional outside path is data (the suite-semaphore holder passes its
-# scratch pid file that way), not a checkout.
+# shellcheck disable=SC2016
+OUTSIDE_ARG='--directory=/outside/foo$(id)'
+OUT=$(cd "$REPO_ROOT" && bash "$QUIET_RUN" suite -- true "$OUTSIDE_ARG" 'a;b c' 2>&1)
+RC=$?
+assert_rc "suite refuses an outside path holding metacharacters" 2 "$RC"
+Q_OUTSIDE=$(printf '%q' "$OUTSIDE_ARG")
+assert_eq "the outside-directory refusal prints every argument shell-quoted" "ERR quiet-run: label 'suite' runs this worktree's test suites only and $Q_OUTSIDE is outside it (redirect to a scratch file if the output is noisy); run it directly: true $Q_OUTSIDE $(printf '%q' 'a;b c')" "$OUT"
 OUT=$(cd "$REPO_ROOT" && TMPDIR="$SCRATCH" bash "$QUIET_RUN" suite -- sh -c 'exit 0' "$SCRATCH/positional" 2>&1)
 RC=$?
 assert_rc "suite still runs a command given a positional outside path" 0 "$RC"
 OUT=$(cd "$REPO_ROOT" && TMPDIR="$SCRATCH" bash "$QUIET_RUN" suite -- sh -c 'exit 0' x --output="$SCRATCH/out.json" --config "$SCRATCH/c.json" 2>&1)
 RC=$?
 assert_rc "suite still runs a command given an outside output or config option" 0 "$RC"
-# Negative controls: another label keeps quiet-run's generic shape, and a
-# repo suite under "suite" still runs (cases 6 and 12 cover relative and
-# absolute in-worktree paths).
 OUT=$(cd "$REPO_ROOT" && TMPDIR="$SCRATCH" PATH="$UVSTUB:$PATH" bash "$QUIET_RUN" pyright -- "${N4192_ARGV[@]}" 2>&1)
 RC=$?
 assert_rc "a non-suite label still runs an outside-worktree command" 0 "$RC"
+
+assert_usage() {
+    local label="$1" hint="$2"
+    assert_rc "$label: exit 2" 2 "$RC"
+    assert_contains "$label: usage prefix" "ERR quiet-run-usage:" "$OUT"
+    assert_contains "$label: names the command" "; run: $hint" "$OUT"
+}
+UQ="$SCRATCH/usage"
+mkdir -p "$UQ/lib" "$UQ/ci" "$UQ/scripts"
+git -C "$UQ" init -q
+cp "$QUIET_RUN" "$UQ/quiet-run.sh"
+cp "$REPO_ROOT"/scripts/lib/{suite-semaphore.sh,proc-tree.sh,chokepoint-seam-guard.sh,himmel-tmp.sh} "$UQ/lib/"
+cp "$REPO_ROOT/scripts/ci/suite-ledger.sh" "$UQ/ci/"
+SEM="$SCRATCH/sem"
+LEDGER="$SCRATCH/ledger.jsonl"
+uq() { (cd "$UQ" && env -u HIMMEL_SUITE_SLOT_HELD -u SUITE_LOCK_WAIT HIMMEL_SUITE_SLOTS=1 HIMMEL_SUITE_SEMAPHORE_DIR="$SEM" HIMMEL_SUITE_LEDGER="$LEDGER" "$@" 2>&1); }
+rows() { if [ -f "$LEDGER" ]; then grep -c '"kind":"suite-run"' "$LEDGER"; else echo 0; fi; }
+printf '#!/usr/bin/env bash\necho hi\n' >"$UQ/test-root.sh"
+printf '#!/usr/bin/env bash\necho hi\n' >"$UQ/scripts/test-granted.sh"
+printf '#!/usr/bin/env bash\nexit 2\n' >"$UQ/test-red2.sh"
+
+OUT=$(uq bash quiet-run.sh suite -- bash foo.test.ts); RC=$?
+assert_usage "JS/TS test file" "bash scripts/cr/impacted-suites.sh --run foo.test.ts"
+for ext in mjs js; do
+    OUT=$(uq bash quiet-run.sh suite -- bash "d/a.test.$ext"); RC=$?
+    assert_usage ".test.$ext file" "bash scripts/cr/impacted-suites.sh --run d/a.test.$ext"
+done
+OUT=$(uq bash quiet-run.sh suite bash scripts/test-granted.sh); RC=$?
+assert_usage "missing '--'" "bash scripts/quiet-run.sh suite -- bash scripts/test-granted.sh"
+OUT=$(uq bash quiet-run.sh suite - bash scripts/test-granted.sh); RC=$?
+assert_usage "bad separator" "bash scripts/quiet-run.sh suite -- bash scripts/test-granted.sh"
+OUT=$(uq bash quiet-run.sh suite scripts/test-granted.sh); RC=$?
+assert_usage "two arguments, no '--'" "bash scripts/quiet-run.sh suite -- bash scripts/test-granted.sh"
+OUT=$(uq bash quiet-run.sh suite bash -- scripts/test-granted.sh); RC=$?
+assert_usage "'--' after the runner" "bash scripts/quiet-run.sh suite -- bash scripts/test-granted.sh"
+OUT=$(uq env CDPATH=. bash quiet-run.sh suite bash scripts/test-granted.sh); RC=$?
+assert_usage "with CDPATH exported" "bash scripts/quiet-run.sh suite -- bash scripts/test-granted.sh"
+for dropped in "bash -n scripts/test-granted.sh" "bash scripts/test-granted.sh --only-one"; do
+    read -r -a argv <<<"$dropped"
+    OUT=$(uq bash quiet-run.sh suite "${argv[@]}"); RC=$?
+    assert_rc "no '--', '$dropped': exit 2" 2 "$RC"
+    case "$OUT" in
+        *"; run:"*) echo "FAIL a command that drops arguments must not be suggested: $OUT"; FAILED=$((FAILED + 1)) ;;
+        *) echo "PASS no command is suggested when arguments would be dropped" ;;
+    esac
+done
+OUT=$(uq bash quiet-run.sh suite test-root.sh); RC=$?
+assert_usage "a suite outside the granted directories" "bash scripts/cr/impacted-suites.sh --run test-root.sh"
+OUT=$(uq bash quiet-run.sh suite test-absent.sh); RC=$?
+assert_rc "no '--' and no runnable target: exit 2" 2 "$RC"
+assert_contains "no '--' and no runnable target: usage prefix" "ERR quiet-run-usage: expected '--'" "$OUT"
+case "$OUT" in
+    *"; run:"*|*test-absent*) echo "FAIL an unvalidated argument must not be echoed: $OUT"; FAILED=$((FAILED + 1)) ;;
+    *) echo "PASS an unvalidated argument is not echoed" ;;
+esac
+OUT=$(uq bash quiet-run.sh suite -- bash scripts/cr/impacted-suites.sh); RC=$?
+assert_usage "discovery through the wrapper" "bash scripts/cr/impacted-suites.sh"
+OUT=$(uq bash quiet-run.sh suite -- bash scripts/ci/run-shell-tests.sh --impacted a..b); RC=$?
+assert_usage "run-shell-tests --impacted" "bash scripts/cr/impacted-suites.sh"
+OUT=$(uq bash quiet-run.sh suite -- bash scripts/cr/impacted-suites.sh --run x.test.ts); RC=$?
+assert_usage "impacted-suites --run through the wrapper" "bash scripts/cr/impacted-suites.sh --run x.test.ts"
+# shellcheck disable=SC2016  # literal metacharacters are the point
+OUT=$(uq bash quiet-run.sh suite -- bash 'evil;$(touch pwned)'); RC=$?
+assert_rc "non-test argument: exit 2" 2 "$RC"
+case "$OUT" in
+    *evil*) echo "FAIL a refused argument must not be echoed: $OUT"; FAILED=$((FAILED + 1)) ;;
+    *) echo "PASS a refused argument is not echoed" ;;
+esac
+# shellcheck disable=SC2016  # literal metacharacters are the point
+META='a; touch pwned $(touch pwned2).test.ts'
+OUT=$(uq bash quiet-run.sh suite -- bash "$META"); RC=$?
+assert_rc "shell metacharacters: exit 2" 2 "$RC"
+(cd "$UQ" && eval "set -- ${OUT#*; run: }" && printf '%s' "${4:-}" >"$SCRATCH/roundtrip")
+assert_eq "the emitted command carries the path as one quoted word" "$META" "$(cat "$SCRATCH/roundtrip" 2>/dev/null)"
+assert_eq "evaluating the emitted words runs nothing" "" "$(find "$UQ" -name 'pwned*')"
+assert_eq "no usage refusal wrote a ledger row" 0 "$(rows)"
+
+mkdir -p "$SCRATCH/nolib"
+cp "$QUIET_RUN" "$SCRATCH/nolib/quiet-run.sh"
+OUT=$(bash "$SCRATCH/nolib/quiet-run.sh" suite -- bash test-x.sh 2>&1); RC=$?
+assert_rc "no seam guard: rc 96" 96 "$RC"
+
+OUT=$(uq bash quiet-run.sh suite -- bash test-red2.sh); RC=$?
+assert_rc "a real suite exiting 2 keeps rc 2" 2 "$RC"
+assert_contains "it is reported as the suite's own failure" "ERR quiet-run suite exit=2" "$OUT"
+case "$OUT" in
+    *quiet-run-usage*) echo "FAIL a suite's own exit 2 was marked as usage"; FAILED=$((FAILED + 1)) ;;
+    *) echo "PASS a suite's own exit 2 carries no usage marker" ;;
+esac
+assert_eq "a suite that ran writes its ledger row" 1 "$(rows)"
+
+printf '#!/usr/bin/env bash\nwhile [ ! -e "%s" ]; do sleep 0.1; done\n' "$SCRATCH/release" >"$UQ/test-hold.sh"
+rm -f "$LEDGER"
+uq bash quiet-run.sh suite -- bash test-hold.sh >/dev/null &
+HOLD_PID=$!
+for _ in $(seq 1 100); do [ -f "$SEM/slot-1/owner" ] && break; sleep 0.1; done
+OUT=$(uq bash quiet-run.sh suite -- bash test-root.sh); RC=$?
+assert_rc "slot busy, no wait: rc 75" 75 "$RC"
+OUT=$(uq env SUITE_LOCK_WAIT=1 bash quiet-run.sh suite -- bash test-root.sh); RC=$?
+assert_rc "slot busy past the wait: rc 75" 75 "$RC"
+assert_contains "an expired wait reports the ranked queue" "suite-semaphore: queue:" "$OUT"
+assert_eq "rc 75 wrote no ledger row" 0 "$(rows)"
+uq env SUITE_LOCK_WAIT=5 bash quiet-run.sh suite -- bash test-root.sh >"$SCRATCH/waiter.out" &
+WAIT_PID=$!
+TICKET=""
+for _ in $(seq 1 100); do
+    TICKET=$(find "$SEM/queue" -maxdepth 1 -name 't.5.*' 2>/dev/null)
+    [ -n "$TICKET" ] && break
+    sleep 0.05
+done
+: >"$SCRATCH/release"
+wait "$WAIT_PID"; RC=$?
+wait "$HOLD_PID"
+assert_contains "the waiter queued with a rank 5 ticket" "/queue/t.5." "$TICKET"
+assert_rc "the freed slot goes to the ranked waiter" 0 "$RC"
+assert_eq "holder and waiter each wrote one ledger row" 2 "$(rows)"
+
+mkdir -p "$SCRATCH/dash-out" "$UQ/home" "$UQ/-sub"
+printf '#!/usr/bin/env bash\ntouch "%s"\n' "$SCRATCH/dash-ran" >"$SCRATCH/dash-out/test-x.sh"
+printf '#!/usr/bin/env bash\necho hi\n' >"$UQ/-sub/test-x.sh"
+ln -s "$SCRATCH/dash-out" "$UQ/-P"
+ln -s "$SCRATCH/dash-out" "$UQ/-"
+dash_refused() {
+    assert_rc "$1: exit 2" 2 "$RC"
+    assert_contains "$1: refused before running" "ERR quiet-run-usage: label 'suite' requires a tracked" "$OUT"
+    assert_eq "$1: the outside suite never ran" "" "$([ -e "$SCRATCH/dash-ran" ] && echo ran)"
+}
+OUT=$(uq env HOME="$UQ/home" bash quiet-run.sh suite -- bash -P/test-x.sh); RC=$?
+dash_refused "symlink '-P' out of the worktree, HOME inside it"
+OUT=$(uq env OLDPWD="$UQ/home" bash quiet-run.sh suite -- bash -/test-x.sh); RC=$?
+dash_refused "symlink '-' out of the worktree, OLDPWD inside it"
+OUT=$(uq env HOME="$UQ/home" bash quiet-run.sh suite -P/test-x.sh); RC=$?
+assert_rc "no '--', symlink '-P': exit 2" 2 "$RC"
+case "$OUT" in
+    *"; run:"*) echo "FAIL a suite outside the worktree must not be suggested: $OUT"; FAILED=$((FAILED + 1)) ;;
+    *) echo "PASS no command is suggested for a suite outside the worktree" ;;
+esac
+OUT=$(uq bash quiet-run.sh suite -- bash ./-sub/test-x.sh); RC=$?
+assert_rc "untracked suite in a '-sub' directory runs" 0 "$RC"
+OUT=$(uq bash quiet-run.sh suite -sub/test-x.sh); RC=$?
+assert_usage "no '--', suite in a '-sub' directory" "bash scripts/cr/impacted-suites.sh --run ./-sub/test-x.sh"
+OUT=$(uq bash quiet-run.sh suite -- bash ./-foo.test.ts); RC=$?
+assert_usage "JS/TS test file starting with '-'" "bash scripts/cr/impacted-suites.sh --run ./-foo.test.ts"
+
+CG="$SCRATCH/cg"
+mkdir -p "$CG/lib" "$CG/ci"
+git -C "$CG" init -q
+cp "$QUIET_RUN" "$CG/quiet-run.sh"
+cp "$REPO_ROOT"/scripts/lib/{suite-semaphore.sh,proc-tree.sh,chokepoint-seam-guard.sh,himmel-tmp.sh} "$CG/lib/"
+cp "$REPO_ROOT/scripts/ci/suite-ledger.sh" "$CG/ci/"
+cat >"$CG/lib/cgroup-run.sh" <<'STUB'
+#!/usr/bin/env bash
+if [ "$1" = --armed ]; then
+    [ -z "${HIMMEL_BATCH_SCOPE:-}" ] && [ "${STUB_ARMED:-0}" = 1 ]; exit $?
+fi
+printf '%s\n' "$*" >>"$STUB_CALLS"
+shift 3
+HIMMEL_BATCH_SCOPE=1 exec "$@"
+STUB
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\necho "scope=${HIMMEL_BATCH_SCOPE:-none}"\nexit 7\n' >"$CG/test-scope.sh"
+cg_run() {
+    : >"$SCRATCH/cg.calls"
+    rm -f "$SCRATCH/cg.ledger"
+    OUT=$(cd "$CG" && env -u HIMMEL_BATCH_SCOPE -u HIMMEL_SUITE_SLOT_HELD -u SUITE_LOCK_WAIT \
+        HIMMEL_SUITE_SLOTS=1 HIMMEL_SUITE_SEMAPHORE_DIR="$SCRATCH/cg-sem" HIMMEL_SUITE_LEDGER="$SCRATCH/cg.ledger" \
+        STUB_CALLS="$SCRATCH/cg.calls" "$@" 2>&1); RC=$?
+    CG_LOG="${OUT##*log: }"
+    CG_LOG=$(cat "${CG_LOG%)}" 2>/dev/null || true)
+}
+cg_run env STUB_ARMED=1 bash quiet-run.sh suite -- bash test-scope.sh
+assert_rc "armed suite: the suite's exit code survives the wrap" 7 "$RC"
+assert_eq "armed suite: runs through cgroup-run" "--kind suite -- bash test-scope.sh" "$(cat "$SCRATCH/cg.calls")"
+assert_contains "armed suite: output is in the quiet-run log" "scope=1" "$CG_LOG"
+assert_contains "armed suite: the log names the caller's command" "cmd=bash test-scope.sh" "$CG_LOG"
+assert_contains "armed suite: the ledger names the suite" 'test-scope.sh' "$(cat "$SCRATCH/cg.ledger" 2>/dev/null)"
+cg_run env STUB_ARMED=0 bash quiet-run.sh suite -- bash test-scope.sh
+assert_rc "unarmed suite: exit code" 7 "$RC"
+assert_eq "unarmed suite: no wrap" "" "$(cat "$SCRATCH/cg.calls")"
+cg_run env STUB_ARMED=1 HIMMEL_BATCH_SCOPE=1 bash quiet-run.sh suite -- bash test-scope.sh
+assert_rc "suite already in a batch scope: exit code" 7 "$RC"
+assert_eq "suite already in a batch scope: no second wrap" "" "$(cat "$SCRATCH/cg.calls")"
+cg_run env STUB_ARMED=1 bash quiet-run.sh other -- bash test-scope.sh
+assert_eq "another label: no wrap" "" "$(cat "$SCRATCH/cg.calls")"
+
+CAPDIR="$SCRATCH/cap"
+mkdir -p "$CAPDIR"
+cat > "$CAPDIR/noisy.sh" <<'NOISY'
+#!/usr/bin/env bash
+i=0
+while [ "$i" -lt 1000 ]; do
+    printf 'noise line %05d padding padding padding padding padding padding padding padding padding\n' "$i"
+    i=$((i + 1))
+    [ "$i" -eq 500 ] && echo "FAIL: widget frobnicate broke at step 500"
+done
+echo "AssertionError: expected 1 got 2" >&2
+exit 7
+NOISY
+cap_run() { OUT=$(cd "$REPO_ROOT" && env -u QUIET_RUN_UNCUT -u QUIET_RUN_MAX_BYTES HIMMEL_TMP_ROOT="$CAPDIR" TMPDIR="$CAPDIR" "$@" 2>&1); RC=$?; BYTES=$(printf '%s' "$OUT" | wc -c | tr -d ' '); }
+assert_le() {
+    local label="$1" max="$2" actual="$3"
+    if [ "$actual" -le "$max" ]; then
+        echo "PASS $label ($actual <= $max bytes)"
+    else
+        echo "FAIL $label - $actual bytes > $max"
+        FAILED=$((FAILED + 1))
+    fi
+}
+
+cap_run bash "$QUIET_RUN" noisy -- bash "$CAPDIR/noisy.sh"
+assert_rc "cap default: exit code preserved" 7 "$RC"
+assert_le "cap default: output within the byte cap" 16384 "$BYTES"
+assert_contains "cap default: failing line kept" "FAIL: widget frobnicate broke at step 500" "$OUT"
+assert_contains "cap default: stderr diagnostic kept" "AssertionError: expected 1 got 2" "$OUT"
+assert_contains "cap default: log path named" "log: " "$OUT"
+
+cap_run bash "$QUIET_RUN" --max-bytes 2048 noisy -- bash "$CAPDIR/noisy.sh"
+assert_rc "cap 2048: exit code preserved" 7 "$RC"
+assert_le "cap 2048: output within the byte cap" 2048 "$BYTES"
+assert_contains "cap 2048: failing line kept" "FAIL: widget frobnicate broke at step 500" "$OUT"
+
+cap_run env QUIET_RUN_MAX_BYTES=3000 bash "$QUIET_RUN" noisy -- bash "$CAPDIR/noisy.sh"
+assert_le "cap env: output within the byte cap" 3000 "$BYTES"
+assert_contains "cap env: failing line kept" "FAIL: widget frobnicate broke at step 500" "$OUT"
+
+cap_run bash "$QUIET_RUN" --uncut noisy -- bash "$CAPDIR/noisy.sh"
+assert_rc "uncut: exit code preserved" 7 "$RC"
+assert_contains "uncut: first noise line present" "noise line 00000" "$OUT"
+assert_contains "uncut: last noise line present" "noise line 00999" "$OUT"
+if [ "$BYTES" -gt 60000 ]; then echo "PASS uncut: full output ($BYTES bytes)"; else echo "FAIL uncut: only $BYTES bytes"; FAILED=$((FAILED + 1)); fi
+
+cap_run bash "$QUIET_RUN" okrun -- true
+assert_rc "cap: success exit 0" 0 "$RC"
+case "$OUT" in "OK quiet-run okrun "*) echo "PASS cap: success stays one OK line" ;; *) echo "FAIL cap: success line: $OUT"; FAILED=$((FAILED + 1)) ;; esac
+
+for BADCAP in abc 0 -5 12x ""; do
+    cap_run bash "$QUIET_RUN" --max-bytes "$BADCAP" noisy -- true
+    assert_rc "invalid --max-bytes '$BADCAP' fails closed" 2 "$RC"
+done
+cap_run env QUIET_RUN_MAX_BYTES=abc bash "$QUIET_RUN" noisy -- true
+assert_rc "invalid QUIET_RUN_MAX_BYTES fails closed" 2 "$RC"
 
 echo ""
 if [ "$FAILED" -eq 0 ]; then

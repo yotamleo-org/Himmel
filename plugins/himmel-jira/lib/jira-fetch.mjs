@@ -4,10 +4,6 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-// The credentials a station secrets move takes out of .env (the Jira CLI's RESOLVED_KEYS), read from
-// the keyring as the last layer before .env. Only the token is written there: the email is a
-// config-class key that the migration moves to himmel.conf, never to the keyring.
-// JIRA_BASE_URL stays a .env / himmel.conf setting: it is not a secret.
 export const SECRET_KEYS = ['JIRA_EMAIL', 'JIRA_API_TOKEN'];
 const KEYRING_WRITE_KEYS = ['JIRA_API_TOKEN'];
 
@@ -23,15 +19,8 @@ export function loadEnvFile(path) {
   return out;
 }
 
-// Behaviour keys this reader takes from ~/.himmel/himmel.conf{,.local} (config
-// class in scripts/lib/load-dotenv.sh): the conf files win over a legacy .env
-// line, an empty value reads as unset, and the process env wins over both.
-// The selected station profile supplies only the URL, below the local override.
-// JIRA_EMAIL is config class: after a migration it lives here, not in .env.
-// JIRA_PROJECT_KEY and JIRA_PROJECTS are config class too.
 export const CONF_KEYS = ['JIRA_PROJECTS', 'JIRA_PROJECT_KEY', 'JIRA_BASE_URL', 'JIRA_EMAIL'];
 
-// `only` narrows the keys read (jiraFetch asks for the email alone).
 export function loadConfIntoProcess(only = CONF_KEYS) {
   const dir = process.env.HIMMEL_CONFIG_DIR || join(homedir(), '.himmel');
   const local = join(dir, 'himmel.conf.local');
@@ -65,7 +54,6 @@ async function loadFromCheckout(rel) {
     ).trim();
     roots.push(dirname(common));
   } catch {
-    // not inside a git checkout
   }
   if (process.env.HIMMEL_REPO) roots.push(process.env.HIMMEL_REPO);
   for (const root of roots) {
@@ -74,7 +62,6 @@ async function loadFromCheckout(rel) {
     try {
       return { root, mod: await import(pathToFileURL(file).href) };
     } catch {
-      // an unreadable copy: try the next checkout
     }
   }
   return null;
@@ -111,7 +98,6 @@ export function storeInKeyring(kvs) {
   return stored;
 }
 
-// Match the Jira CLI: own install, primary checkout, then HIMMEL_REPO.
 export function envFilePath(override) {
   if (override) return override;
   const here = dirname(fileURLToPath(import.meta.url));
@@ -126,7 +112,6 @@ export function envFilePath(override) {
     ).trim();
     candidates.push(join(dirname(common), '.env'));
   } catch {
-    // An install outside git can still use HIMMEL_REPO or the home fallback.
   }
   if (process.env.HIMMEL_REPO) candidates.push(join(process.env.HIMMEL_REPO, '.env'));
   return candidates.find((c) => existsSync(c)) ??
@@ -141,7 +126,6 @@ export async function jiraFetch(method, path, body) {
   }
   if (!process.env.JIRA_ALLOW_HOST) loadConfIntoProcess(['JIRA_ALLOW_HOST']);
   destination.mod.checkJiraDestination(base, 'JIRA_BASE_URL', process.env.JIRA_ALLOW_HOST);
-  // A migrated station keeps the email in himmel.conf; the token comes from the keyring.
   if (!process.env.JIRA_EMAIL) loadConfIntoProcess(['JIRA_EMAIL']);
   fillFromKeyring();
   const email = process.env.JIRA_EMAIL || '';

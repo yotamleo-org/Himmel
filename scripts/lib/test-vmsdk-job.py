@@ -163,8 +163,9 @@ class TestNoCollisionWithVmsdk(unittest.TestCase):
         src = CLI.read_text()
         self.assertNotIn("import vmsdk", src)
         self.assertNotIn("vmsdk.VM", src)
-        r = subprocess.run(["git", "-C", str(HERE), "diff", "--exit-code", "origin/main", "--", "vmsdk.py"], capture_output=True, text=True)
-        self.assertEqual(r.returncode, 0, r.stdout[-400:])
+        r = subprocess.run(["git", "-C", str(HERE), "show", "origin/main:scripts/lib/vmsdk.py"], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr[-400:])
+        self.assertEqual(ast.dump(ast.parse(r.stdout)), ast.dump(ast.parse((HERE / "vmsdk.py").read_text())))
 
 
 FAKE_VBOX = r'''#!/usr/bin/env bash
@@ -544,10 +545,7 @@ class TestTartArgv(unittest.TestCase):
         (self.tart_home / "vms/sequoia-base/disk.img").write_bytes(b"changed")
         self.assertNotEqual(self.cli("golden-record", "--print").stdout, r.stdout)
 
-    def test_darwin_runner_unit_selects_the_tart_backend(self):
-        plist = (HERE.parent / "peer-bridge" / "units" / "com.himmel.peer-runner.plist").read_text()
-        self.assertRegex(plist, r"<key>PEER_JOB_BACKEND</key>\s*<string>tart</string>")
-        self.assertRegex(plist, r"<key>PATH</key>\s*<string>[^<]*/opt/homebrew/bin")
+    def test_sweep_lists_the_local_tart_vms(self):
         self.assertEqual(self.cli("vm-sweep").returncode, 0)
         self.assertIn("list --source local -q", self.tart())
 

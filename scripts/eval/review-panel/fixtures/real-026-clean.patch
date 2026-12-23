@@ -8,14 +8,14 @@ index 5dbf80cee..c9c1297d7 100755
 +                local sdd=0 sskip=0 ssv sln ssc srt=0 ssd0 ssk0 sre='^([0-9]*|&)[<>]+&?$'
                  for k in "${a[@]}"; do
                      shell_word_value "$k" || return 1
-                     [ "$SW_HAS_UNQUOTED_GLOB" = 1 ] && return 1   # HIMMEL-3660: a glob could expand into -o/--output
-+                    # HIMMEL-3655: bash ends a word at an unquoted `<`/`>`, this tokenizer
+                     [ "$SW_HAS_UNQUOTED_GLOB" = 1 ] && return 1   # ACME-3660: a glob could expand into -o/--output
++                    # ACME-3655: bash ends a word at an unquoted `<`/`>`, this tokenizer
 +                    # does not, so a glued redirect (`-T</dev/null`) hides that the option
 +                    # consumed the next word; a heredoc/herestring (`<<-`, `<<<`) makes
 +                    # the next word a delimiter, not an argument. Neither is modelled: PASS.
 +                    case "$k" in *'<<'*) return 1 ;; esac
 +                    case "$k" in *'<'*|*'>'*) is_redirect_word "$k" "$SW_VALUE" || return 1 ;; esac
-+                    [ "$sdd" = 1 ] && continue    # HIMMEL-3655: after a literal `--` every word is positional
++                    [ "$sdd" = 1 ] && continue    # ACME-3655: after a literal `--` every word is positional
 +                    # A redirect operator and its target are not sort arguments: neither
 +                    # may start or end `--` handling nor consume an option value. Both are
 +                    # still checked for -o/--output (fail closed), only the state is kept.
@@ -74,7 +74,7 @@ index 5dbf80cee..c9c1297d7 100755
                              guard_is_long_abbrev "pager" "$SW_VALUE" && return 1 ;;
 -                        -[!-]*) case "${SW_VALUE#-}" in *z*) return 1 ;; esac ;;
 +                        -[!-]*)
-+                            # HIMMEL-3985: the first value-taking letter ends the
++                            # ACME-3985: the first value-taking letter ends the
 +                            # cluster; the rest of the word is its value (-ezebra).
 +                            zi=1
 +                            while [ "$zi" -lt "${#SW_VALUE}" ]; do
@@ -91,7 +91,7 @@ index b5c1a4687..c86131b8c 100755
 @@ -280,4 +280,49 @@ assert "sort plain"               ALLOW "$(decide "$(j_bash 'sort f')")"
  assert "sort -u plain"            ALLOW "$(decide "$(j_bash 'sort -u f')")"
  assert "sort -k2 plain"           ALLOW "$(decide "$(j_bash 'sort -k2 f')")"
-+# HIMMEL-3655: after a literal `--` every word is positional, so a file named
++# ACME-3655: after a literal `--` every word is positional, so a file named
 +# -o... is read, not an output option. A real -o BEFORE `--` still falls through.
 +assert "sort -- -o file ALLOW"    ALLOW "$(decide "$(j_bash 'sort -- -o file')")"
 +assert "sort -u -- -ofile ALLOW"  ALLOW "$(decide "$(j_bash 'sort -u -- -ofile')")"
@@ -141,7 +141,7 @@ index b5c1a4687..c86131b8c 100755
 @@ -1548,4 +1593,13 @@ assert "rg pattern ALLOW"                     ALLOW "$(decide "$(j_bash 'rg patt
  assert "rg -n pat dir ALLOW"                  ALLOW "$(decide "$(j_bash 'rg -n pat dir')")"
  assert "rg -i --hidden pat ALLOW"             ALLOW "$(decide "$(j_bash 'rg -i --hidden pat')")"
-+# HIMMEL-3985: a short-option cluster stops at an argument-taking letter, the
++# ACME-3985: a short-option cluster stops at an argument-taking letter, the
 +# rest of the word is its value (-e zebra), not a -z flag.
 +assert "rg -ezebra file ALLOW"                ALLOW "$(decide "$(j_bash 'rg -ezebra file')")"
 +assert "rg -nezebra file ALLOW"               ALLOW "$(decide "$(j_bash 'rg -nezebra file')")"

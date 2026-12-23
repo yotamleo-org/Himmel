@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -14,7 +15,6 @@ const SUT = join(HERE, 'api-credit-state.mjs');
 const BANK = join(HERE, 'usage-preflight.sh');
 const T = mkdtempSync(join(tmpdir(), 'api-credit-'));
 process.on('exit', () => rmSync(T, { recursive: true, force: true }));
-// a reset far in the future, so the fixtures' relative grant dates never meet the real reset date
 const FAR_RESET = '2099-01-01T00:00:00Z';
 
 function fixture() {
@@ -50,7 +50,6 @@ function fixture() {
   return { dir, now, config, snapshot, paths, save, env, args, call };
 }
 
-// First RED: current bank gate ignores api and falls through to native evidence.
 test('API dispatch is OFF even when no native evidence exists', () => {
   const f = fixture();
   writeFileSync(join(f.dir, 'ps'), '#!/bin/bash\nexit 0\n', { mode: 0o700 });
@@ -77,7 +76,6 @@ function bankApi(f, extra = {}) {
   } });
 }
 
-// the launcher opts in with HIMMEL_API_LANE=on; the native bank is irrelevant.
 test('opted-in API launch with a funded account proceeds while the native bank is exhausted', () => {
   const f = fixture();
   writeFileSync(join(f.dir, 'native-cache.json'), JSON.stringify({ five_hour: { utilization: 100 }, seven_day: { utilization: 100 } }));
@@ -341,8 +339,6 @@ test('bank read prints API row and does not use native producer', () => {
   assert.match(r.stderr, /api:A.*grant-cycle=cycle-a.*available-est=1\.000000/);
 });
 
-// the operator's reading carries no freshness window; the cap and the
-// reserve accounting are the overspend guard, so a two-hour-old reading still admits.
 test('an operator snapshot two hours old still admits within the cap', () => {
   const f = fixture();
   f.snapshot.accounts.A.starts_at = f.now - 100000;
@@ -381,14 +377,12 @@ test('twenty parallel reserves all succeed under the cap and the next one over i
   assert.equal(f.call().reserved_usd, '0.200000');
 });
 
-// an API call is not a subscription session; it takes its own slots.
-test('an API launch does not move the subscription FLEET count and has its own cap', () => {
+test('an API launch does not move the subscription FLEET count and is not capped by it or by any api cap', () => {
   const f = fixture();
-  // the fleet cap is gate policy: read from this HOME's config.json, never the env
   mkdirSync(join(f.dir, '.himmel'));
   writeFileSync(join(f.dir, '.himmel', 'config.json'), JSON.stringify({ policy: { HIMMEL_FLEET_CAP: 1 } }));
   const launch = (job) => bankApi(f, {
-    HIMMEL_API_LANE: 'on', HIMMEL_POLICY_FOLLOWS_HOME: '1', HIMMEL_API_MAX_CONCURRENT: '2',
+    HIMMEL_API_LANE: 'on', HIMMEL_POLICY_FOLLOWS_HOME: '1',
     CADENCE_USAGE_WORKER: `claude-api:${job}`, CADENCE_USAGE_CALLER_PID: String(process.pid),
   });
   const one = launch('j1');
@@ -397,14 +391,13 @@ test('an API launch does not move the subscription FLEET count and has its own c
   const two = launch('j2');
   assert.equal(two.stdout.trim(), 'PROCEED', two.stderr);
   assert.match(two.stderr, /FLEET native=0 claudex=0 openrouter=0 reserved=0 total=0\/1/);
-  const three = launch('j3');
-  assert.equal(three.stdout.trim(), 'SKIPPED-FLEET', three.stderr);
-  assert.match(three.stderr, /api lane at\/over its own cap \(2\/2\)/);
+  for (const job of ['j3', 'j4', 'j5', 'j6', 'j7', 'j8', 'j9', 'j10', 'j11', 'j12']) {
+    const r = launch(job);
+    assert.equal(r.stdout.trim(), 'PROCEED', `${job}: ${r.stderr}`);
+    assert.doesNotMatch(r.stderr, /own cap/);
+  }
 });
 
-// automatic snapshot from the Admin API cost report. HTTP is stubbed;
-// the key is a fixture string. Endpoint and fields per the Admin API cost_report docs:
-// GET /v1/organizations/cost_report, x-api-key, amounts in cents as decimal strings.
 const FIXTURE_KEY = 'fixture-admin-key-not-real';
 function costStub(pages, seen = []) {
   let i = 0;
@@ -430,7 +423,6 @@ test('pull derives remaining from cost-report spend since the grant start, acros
   assert.equal(r.verdict, 'PROCEED', JSON.stringify(r));
   assert.equal(r.remaining_usd, '1.200000');
   const row = JSON.parse(readFileSync(f.paths.snapshot)).accounts.A;
-  // A pull keeps the row's source, so the operator reading stays the fallback past 600 s.
   assert.equal(row.source, 'operator-console-snapshot');
   assert.equal(row.pulled_at, row.observed_at);
   assert.equal(row.remaining_usd, '1.200000');
@@ -501,7 +493,6 @@ test('a pull that reports more credit than the row holds keeps the smaller figur
   f.snapshot.accounts.A.remaining_usd = '1.00'; f.save();
   const { pullSnapshot } = await import('./api-credit-state.mjs');
   const env = { ...f.env, ANTHROPIC_ORG_A_KEY: FIXTURE_KEY };
-  // 2.00 grant less 0.50 reported spend would read 1.50, above the row's 1.00.
   const r = await pullSnapshot(env, 'A', { fetchImpl: costStub([{ data: [bucket('50')], has_more: false, next_page: null }]) });
   assert.equal(r.remaining_usd, '1.000000', JSON.stringify(r));
   assert.equal(JSON.parse(readFileSync(f.paths.snapshot)).accounts.A.remaining_usd, '1.000000');
@@ -524,14 +515,12 @@ test('a reading or watermark that lands while the pull is in flight refuses the 
 test('an empty HIMMEL_API_LOCK_WAIT_MS falls back to the default wait', () => {
   const f = fixture(); f.env.HIMMEL_API_LOCK_WAIT_MS = '';
   const lock = `${f.paths.state}.lock`; mkdirSync(lock);
-  // Free the lock after 300 ms: a zero wait would refuse at once, the default retries past it.
   const releaser = spawn('sh', ['-c', `sleep 0.3; rmdir '${lock}'`]);
   const r = f.call('reserve', ['--id', 'job', '--usd', '1']);
   releaser.kill();
   assert.equal(r.verdict, 'PROCEED', JSON.stringify(r));
 });
 
-// operator decision 185 resets both grants on one date, whatever expiry a snapshot row carries.
 const iso = (t) => new Date(t * 1000).toISOString().replace('.000Z', 'Z');
 
 test('the default reset date of both grants is 2026-11-01T00:00:00Z', async () => {
@@ -653,10 +642,10 @@ test('a stale reading never blocks the auto route; the caps and a fresh empty re
   assert.equal(stale.verdict, 'PROCEED');
   assert.equal(stale.snapshot_unknown, true);
   assert.equal(stale.account, 'A');
-  assert.equal(pickUsd(f, '1.50').account, 'B');  // A's cap is 1.00 whatever the old reading says
+  assert.equal(pickUsd(f, '1.50').account, 'B');
   for (const a of ['A', 'B']) f.snapshot.accounts[a].observed_at = f.now;
   f.save();
-  assert.equal(pickUsd(f, '0.01').verdict, 'SKIPPED-BANK');  // a fresh reading with nothing left is a known fact
+  assert.equal(pickUsd(f, '0.01').verdict, 'SKIPPED-BANK');
 });
 
 test('with an old reading no estimate refuses a start; the pick and the reserve carry over_estimate', () => {
@@ -665,18 +654,16 @@ test('with an old reading no estimate refuses a start; the pick and the reserve 
   f.save();
   const roomy = pickUsd(f, '0.01');
   assert.notEqual(roomy.over_estimate, true);
-  const big = pickUsd(f, '2.50');  // beyond both account caps
+  const big = pickUsd(f, '2.50');
   assert.equal(big.verdict, 'PROCEED');
   assert.equal(big.over_estimate, true);
   assert.equal(big.snapshot_stale, true);
-  // the ledger holds more reserved than either cap allows, and the next start still goes
   const reserveEnv = { ...f.env, HIMMEL_API_ACCOUNT: big.account, HIMMEL_API_SNAPSHOT_OPTIONAL: '1' };
   const reserve = (id) => JSON.parse(spawnSync(process.execPath, [SUT, 'reserve', '--id', id, '--usd', '2.50'], { env: reserveEnv, encoding: 'utf8' }).stdout);
   assert.equal(reserve('r1').verdict, 'PROCEED');
   const second = reserve('r2');
   assert.equal(second.verdict, 'PROCEED');
   assert.equal(second.over_estimate, true);
-  // without the optional flag (an explicit account) the headroom check still refuses
   const explicit = JSON.parse(spawnSync(process.execPath, [SUT, 'reserve', '--id', 'r3', '--usd', '2.50'], { env: { ...f.env, HIMMEL_API_ACCOUNT: big.account }, encoding: 'utf8' }).stdout);
   assert.notEqual(explicit.verdict, 'PROCEED');
 });
@@ -685,7 +672,6 @@ test('an over-estimate pick prefers the unmarked account over one marked credit-
   const f = fixture();
   for (const a of ['A', 'B']) Object.assign(f.snapshot.accounts[a], { starts_at: f.now - 400000, observed_at: f.now - 90000 });
   f.save();
-  // B has more estimated room than A, so only the exhaustion marker can make the pick choose A
   const marked = spawnSync(process.execPath, [SUT, 'exhausted'], { env: { ...f.env, HIMMEL_API_ACCOUNT: 'B' }, encoding: 'utf8' });
   assert.equal(marked.status, 0, marked.stderr);
   const r = pickUsd(f, '2.50');
@@ -698,7 +684,6 @@ test('a fresh reading with too little left still refuses a start', () => {
   const f = fixture();
   for (const a of ['A', 'B']) Object.assign(f.snapshot.accounts[a], { observed_at: f.now, remaining_usd: '0.20' });
   f.save();
-  // 0.50 fits both account caps, so only the fresh reading can refuse it
   assert.equal(pickUsd(f, '0.50').verdict, 'SKIPPED-BANK');
   assert.equal(pickUsd(f, '0.10').verdict, 'PROCEED');
 });
@@ -790,15 +775,15 @@ test('an account marked exhausted is skipped, returns after an hour or a newer r
   };
   assert.equal(pickUsd(f, '0.01').account, 'A');
   assert.equal(mark('A').verdict, 'PROCEED');
-  assert.equal(pickUsd(f, '0.01').account, 'B');  // A is skipped
+  assert.equal(pickUsd(f, '0.01').account, 'B');
   assert.equal(mark('B').verdict, 'PROCEED');
   setAt('A', f.now - 100); setAt('B', f.now - 50);
-  assert.equal(pickUsd(f, '0.01').account, 'A');  // both exhausted: the one exhausted longest ago serves, never a refusal
+  assert.equal(pickUsd(f, '0.01').account, 'A');
   setAt('A', f.now - 50); setAt('B', f.now - 100);
   assert.equal(pickUsd(f, '0.01').account, 'B');
   setAt('A', f.now - 4000); setAt('B', f.now - 50);
-  assert.equal(pickUsd(f, '0.01').account, 'A');  // A's hour has passed
-  f.snapshot.accounts.B.observed_at = f.now - 10;  // a reading newer than the exhaustion clears it
+  assert.equal(pickUsd(f, '0.01').account, 'A');
+  f.snapshot.accounts.B.observed_at = f.now - 10;
   f.save();
   setAt('A', f.now - 50);
   assert.equal(pickUsd(f, '0.01').account, 'B');
@@ -821,8 +806,6 @@ function withC(f) {
   f.save();
 }
 
-// The operator's "BANK-UNKNOWN invalid-account-config" alert: the station config carried a C row before PR 4669 put C
-// in the account set, and one unknown row refuses the whole config (fail-closed, kept). With C known it is gone.
 test('one account row outside the account set (E) refuses every pick with invalid-account-config; C and D rows do not', () => {
   const f = fixture();
   withC(f);
@@ -881,7 +864,6 @@ test('auto ranks C like A and B: the earliest-expiring funded account wins, an e
   assert.ok(['A', 'B'].includes(JSON.parse(r.stdout).account), r.stdout);
 });
 
-// A role narrows the auto pick to its own accounts; ranking inside the list is unchanged.
 const pickOnly = (f, usd, only) => JSON.parse(spawnSync(process.execPath, [SUT, 'pick', '--usd', usd, ...(only ? ['--only', only] : [])], { env: f.env, encoding: 'utf8' }).stdout);
 
 test('pick --only B returns B although A expires first; with no --only A still wins', () => {
@@ -1245,7 +1227,6 @@ test('under optional routing a fresh reading with too little left is only our es
   const over = reserve('two', '0.60');
   assert.equal(over.verdict, 'SKIPPED-BANK');
   assert.equal(over.reason, 'over-cap');
-  // an explicit call without the optional flag keeps refusing on the reading
   assert.equal(f.call('reserve', ['--id', 'three', '--usd', '0.10']).verdict, 'SKIPPED-BANK');
 });
 
@@ -1403,4 +1384,361 @@ test('explicit monthly rollover refuses unsettled or discrepant accounts and adv
   assert.equal(callB('rollover', ['--cycle', '2026-12']).rollover, 'completed');
   assert.equal(m.call().verdict, 'PROCEED');
   assert.equal(callB('status').verdict, 'PROCEED');
+});
+
+function keepFixture(available) {
+  const f = fixture();
+  f.config.accounts.A.cap_usd = available;
+  f.snapshot.accounts.A.grant_usd = '30.00';
+  f.snapshot.accounts.A.remaining_usd = '30.00';
+  f.save();
+  return f;
+}
+const jobCount = (f) => (existsSync(f.paths.state) ? Object.keys(JSON.parse(readFileSync(f.paths.state, 'utf8')).accounts.A?.jobs ?? {}).length : 0);
+const reserveKeep = (f, id, keep = '25') => new Promise((resolve, reject) => {
+  const p = spawn(process.execPath, f.args('reserve', ['--id', id, '--usd', '1', '--keep-usd', keep]), { env: f.env });
+  let out = ''; p.stdout.on('data', (b) => { out += b; }); p.on('error', reject);
+  p.on('close', (code) => { if (code !== 0) reject(new Error(`child ${code}`)); else resolve(JSON.parse(out)); });
+});
+
+test('QK1 reserve with keep_usd refuses reserve-floor below the reserve and reserves nothing', () => {
+  const f = keepFixture('25.50');
+  const r = f.call('reserve', ['--id', 'job', '--usd', '1', '--keep-usd', '25']);
+  assert.equal(r.verdict, 'SKIPPED-BANK');
+  assert.equal(r.reason, 'reserve-floor');
+  assert.equal(jobCount(f), 0);
+  const ok = keepFixture('26.50');
+  assert.equal(ok.call('reserve', ['--id', 'job', '--usd', '1', '--keep-usd', '25']).verdict, 'PROCEED');
+  assert.equal(jobCount(ok), 1);
+});
+
+test('QK2 two simultaneous reserves with keep_usd admit exactly one and keep the reserve', async () => {
+  const f = keepFixture('26.50');
+  const results = await Promise.all([reserveKeep(f, 'one'), reserveKeep(f, 'two')]);
+  assert.equal(results.filter((r) => r.verdict === 'PROCEED').length, 1);
+  assert.equal(results.filter((r) => r.reason === 'reserve-floor').length, 1);
+  assert.ok(Number(f.call().available_est_usd) >= 25);
+});
+
+test('QK3 a reserve without keep_usd may use the reserve after QK2', async () => {
+  const f = keepFixture('26.50');
+  const results = await Promise.all([reserveKeep(f, 'one'), reserveKeep(f, 'two')]);
+  assert.equal(results.filter((r) => r.verdict === 'PROCEED').length, 1);
+  assert.equal(f.call('reserve', ['--id', 'standby', '--usd', '1']).verdict, 'PROCEED');
+  assert.equal(jobCount(f), 2);
+});
+
+test('QK1 a malformed keep_usd is refused as invalid-money and reserves nothing', () => {
+  const f = keepFixture('26.50');
+  for (const bad of ['1.1234567', 'abc']) {
+    const r = f.call('reserve', ['--id', 'job', '--usd', '1', '--keep-usd', bad]);
+    assert.equal(r.verdict, 'BANK-UNKNOWN');
+    assert.equal(r.reason, 'invalid-money');
+  }
+  assert.equal(jobCount(f), 0);
+});
+
+test('QK4 reserve without keep_usd near the cap is unchanged', () => {
+  const f = keepFixture('1.00');
+  assert.equal(f.call('reserve', ['--id', 'job', '--usd', '1']).verdict, 'PROCEED');
+  assert.equal(f.call('reserve', ['--id', 'next', '--usd', '0.000001']).verdict, 'SKIPPED-BANK');
+});
+
+const at = (iso) => Math.floor(Date.parse(iso) / 1000);
+function monthly(extra = {}) {
+  const f = fixture();
+  f.config.accounts = { A: { organization_id: 'org-openai-a', cycle_id: '2026-12', cap_usd: '100.000000', reset_day: 27, ...extra } };
+  f.save();
+  rmSync(f.paths.snapshot, { force: true });
+  f.env.HIMMEL_API_SNAPSHOT_OPTIONAL = '1';
+  return f;
+}
+
+test('monthly credit: a 100 USD month refuses past the cap and renews on the 27th (fixed clock)', async (t) => {
+  const f = monthly();
+  const { creditState } = await import('./api-credit-state.mjs');
+  let clock = at('2026-12-10T12:00:00Z');
+  t.mock.method(Date, 'now', () => clock * 1000);
+  const run = (command, options) => creditState(command, options, f.env);
+  assert.equal(run('status').available_est_usd, '100.000000');
+  for (const [id, usd] of [['one', '60.000000'], ['two', '40.000000']]) {
+    assert.equal(run('reserve', { id, usd }).verdict, 'PROCEED');
+    assert.equal(run('settle', { id, usd, completion: 'verified' }).verdict, 'PROCEED');
+  }
+  const spent = run('status');
+  assert.equal(spent.available_est_usd, '0.000000');
+  assert.equal(spent.spent_est_usd, '100.000000');
+  const over = run('reserve', { id: 'three', usd: '0.01' });
+  assert.equal(over.over_estimate, true, 'a reservation past the 100 USD month is over the estimate and the launcher refuses it');
+  assert.equal(run('settle', { id: 'three', usd: '0', completion: 'verified' }).verdict, 'PROCEED');
+  clock = at('2026-12-26T23:59:59Z');
+  assert.equal(run('status').available_est_usd, '0.000000', 'one second before the 27th the month is still spent');
+  clock = at('2026-12-27T00:00:00Z');
+  const renewed = run('status');
+  assert.equal(renewed.available_est_usd, '100.000000', 'on the 27th the 100 USD renews');
+  assert.equal(renewed.spent_est_usd, '0.000000');
+  assert.equal(renewed.expires_at, at('2027-01-27T00:00:00Z'));
+  const fresh = run('reserve', { id: 'four', usd: '99.000000' });
+  assert.equal(fresh.verdict, 'PROCEED');
+  assert.equal(fresh.over_estimate, undefined);
+  assert.equal(run('settle', { id: 'four', usd: '99.000000', completion: 'verified' }).verdict, 'PROCEED');
+  clock = at('2027-01-26T23:59:59Z');
+  assert.equal(run('status').available_est_usd, '1.000000', 'the new month carries only its own spend and reservation');
+});
+
+test('monthly credit: the monthly reset crosses a year boundary', async (t) => {
+  const f = monthly();
+  const { creditState } = await import('./api-credit-state.mjs');
+  let clock = at('2027-01-05T00:00:00Z');
+  t.mock.method(Date, 'now', () => clock * 1000);
+  const run = (command, options) => creditState(command, options, f.env);
+  assert.equal(run('reserve', { id: 'jan', usd: '30' }).verdict, 'PROCEED');
+  assert.equal(run('settle', { id: 'jan', usd: '30', completion: 'verified' }).verdict, 'PROCEED');
+  clock = at('2027-01-26T00:00:00Z');
+  assert.equal(run('status').available_est_usd, '70.000000');
+  assert.equal(run('status').expires_at, at('2027-01-27T00:00:00Z'));
+  clock = at('2027-01-27T00:00:00Z');
+  assert.equal(run('status').available_est_usd, '100.000000');
+  assert.equal(run('status').expires_at, at('2027-02-27T00:00:00Z'));
+});
+
+test('monthly credit: reset_day must be a whole day from 1 to 28', () => {
+  for (const bad of [0, 29, 27.5, '27', null]) {
+    const f = monthly({ reset_day: bad });
+    const r = spawnSync(process.execPath, f.args('status'), { env: f.env, encoding: 'utf8' });
+    assert.equal(JSON.parse(r.stdout).reason, 'invalid-config', String(bad));
+  }
+});
+
+test('monthly credit: the accounts listing shows the monthly balance and the reset date', async (t) => {
+  const f = monthly();
+  t.mock.method(Date, 'now', () => at('2026-12-10T12:00:00Z') * 1000);
+  const { accountTags } = await import('./api-credit-state.mjs');
+  const row = accountTags(f.env).find((x) => x.account === 'A');
+  assert.equal(row.available_est_usd, '100.000000');
+  assert.equal(row.resets_at, '2026-12-27T00:00:00Z');
+});
+
+const V = 'v1.1.3';
+const NO_ACCOUNT = { HIMMEL_API_ACCOUNT: undefined };
+const proofEnv = (f, env) => Object.fromEntries(Object.entries({ ...f.env, ...env }).filter(([, v]) => v !== undefined));
+const proofRun = (f, command, extra, env = {}) => {
+  const r = spawnSync(process.execPath, [SUT, command, ...extra], { env: proofEnv(f, env), encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  return JSON.parse(r.stdout);
+};
+const dgs = (n, salt = '') => Array.from({ length: n }, (_, i) => createHash('sha256').update(`${salt}${i + 1}`).digest('hex'));
+const rowsOf = (anchor) => Number(String(anchor).split(':')[0]);
+const reserveArgs = (id, usd, o = {}) => ['--id', id, '--usd', usd, '--proof', o.proof ?? `${V}:ACME-1`,
+  '--allowance-usd', o.allow ?? '10', '--allowance-proofs', o.proofs ?? 'ACME-1,ACME-2', '--allowance-anchor', o.anchor ?? '1:O-R1-0001',
+  ...(o.noChain ? [] : ['--allowance-chain', (o.chain ?? dgs(rowsOf(o.anchor ?? '1:x'), o.salt)).join(',')])];
+const proofReserve = (f, id, usd, o = {}, env = {}) => proofRun(f, 'reserve', reserveArgs(id, usd, o), env);
+const roomy = (f) => {
+  for (const account of ['A', 'B']) {
+    f.config.accounts[account].cap_usd = '100.00';
+    Object.assign(f.snapshot.accounts[account], { grant_usd: '100.00', remaining_usd: '100.00' });
+  }
+  f.save();
+};
+const seed = (f, rows = 1, last = 'O-R1-0001', salt = '') => roomy(f) ?? proofRun(f, 'proof-anchor', ['--version', V, '--rows', String(rows), '--last', last, '--chain', dgs(rows, salt).join(',')], NO_ACCOUNT);
+const anchorAt = (rows, last, salt = '') => ({ rows, last, digest: dgs(rows, salt)[rows - 1] });
+
+test('P-18: a proof reserve on a ledger that never saw the version is refused unseeded; after proof-anchor it proceeds', () => {
+  const f = fixture();
+  const refused = proofReserve(f, `proof:${V}:ACME-1:j1`, '1');
+  assert.equal(refused.reason, 'proof state unseeded');
+  assert.notEqual(refused.verdict, 'PROCEED');
+  assert.equal(existsSync(f.paths.state), false);
+  seed(f);
+  const ok = proofReserve(f, `proof:${V}:ACME-1:j1`, '1');
+  assert.equal(ok.verdict, 'PROCEED', JSON.stringify(ok));
+  assert.deepEqual(ok.allowance, { usd: '10.000000', booked: '1.000000', left: '9.000000' });
+});
+
+test('R16: proof-anchor only raises; --reset sets it exactly, refuses under CLAUDECODE, and --carry-usd books one settled carry job', () => {
+  const f = fixture();
+  seed(f, 3, 'O-R1-0003');
+  assert.equal(seed(f, 2, 'O-R1-0002').reason, 'chain shrank');
+  assert.equal(seed(f, 3, 'O-R1-9999').reason, 'chain shrank');
+  assert.equal(seed(f, 3, 'O-R1-0003').changed, false);
+  assert.deepEqual(ledger(f).proof_anchors[V], anchorAt(3, 'O-R1-0003'));
+  seed(f, 5, 'O-R1-0005');
+  assert.deepEqual(ledger(f).proof_anchors[V], anchorAt(5, 'O-R1-0005'));
+  const agent = proofRun(f, 'proof-anchor', ['--reset', '--version', V, '--rows', '1', '--last', 'O-R1-0001', '--chain', dgs(1).join(',')], { ...NO_ACCOUNT, CLAUDECODE: '1' });
+  assert.notEqual(agent.verdict, 'PROCEED');
+  assert.deepEqual(ledger(f).proof_anchors[V], anchorAt(5, 'O-R1-0005'));
+  const reset = proofRun(f, 'proof-anchor', ['--reset', '--version', V, '--rows', '1', '--last', 'O-R1-0001', '--chain', dgs(1).join(','), '--carry-usd', '2.5'], { ...NO_ACCOUNT, CLAUDECODE: undefined });
+  assert.equal(reset.verdict, 'PROCEED');
+  assert.deepEqual(ledger(f).proof_anchors[V], anchorAt(1, 'O-R1-0001'));
+  const carry = Object.entries(ledger(f).accounts.A.jobs).filter(([k]) => k.startsWith(`proof:${V}:carry:`));
+  assert.equal(carry.length, 1);
+  assert.equal(carry[0][1].status, 'settled');
+  assert.equal(carry[0][1].actual_usd, '2.500000');
+  const status = proofRun(f, 'proof-status', ['--version', V, '--allowance-usd', '10'], NO_ACCOUNT);
+  assert.deepEqual(status, { version: V, usd: '10.000000', booked: '2.500000', left: '7.500000', by_proof: { carry: '2.500000' } });
+});
+
+test('R17: proof-status books exactly as reserve does: settled and not released is actual, anything else is maximum, across accounts', () => {
+  const f = fixture();
+  seed(f);
+  assert.equal(proofReserve(f, `proof:${V}:ACME-1:a1`, '1').verdict, 'PROCEED');
+  assert.equal(proofReserve(f, `proof:${V}:ACME-1:a2`, '2').verdict, 'PROCEED');
+  proofRun(f, 'settle', ['--id', `proof:${V}:ACME-1:a1`, '--usd', '0.4', '--completion', 'verified']);
+  const b = proofReserve(f, `proof:${V}:ACME-2:b1`, '3', { proof: `${V}:ACME-2` },{ HIMMEL_API_ACCOUNT: 'B' });
+  assert.equal(b.verdict, 'PROCEED', JSON.stringify(b));
+  const st = proofRun(f, 'proof-status', ['--version', V, '--allowance-usd', '10'], NO_ACCOUNT);
+  assert.deepEqual(st, { version: V, usd: '10.000000', booked: '5.400000', left: '4.600000', by_proof: { 'ACME-1': '2.400000', 'ACME-2': '3.000000' } });
+  assert.deepEqual(b.allowance, { usd: '10.000000', booked: '5.400000', left: '4.600000' });
+  assert.equal(proofRun(f, 'proof-status', ['--version', 'v9.9.9', '--allowance-usd', '10'], NO_ACCOUNT).booked, '0.000000');
+});
+
+test('R15: two accounts reserving at once against one allowance never book past it', async () => {
+  const f = fixture();
+  seed(f);
+  const go = (account, n) => new Promise((done) => {
+    const c = spawn(process.execPath, [SUT, 'reserve', ...reserveArgs(`proof:${V}:ACME-1:${account}${n}`, '3')],
+      { env: proofEnv(f, { HIMMEL_API_ACCOUNT: account }), stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    c.stdout.on('data', (d) => { out += d; });
+    c.on('close', () => done(JSON.parse(out)));
+  });
+  const got = await Promise.all([go('A', 1), go('B', 1), go('A', 2), go('B', 2), go('A', 3), go('B', 3)]);
+  assert.equal(got.filter((r) => r.verdict === 'PROCEED').length, 3, JSON.stringify(got));
+  assert.equal(got.filter((r) => r.verdict === 'SKIPPED-ALLOWANCE').length, 3);
+  assert.equal(proofRun(f, 'proof-status', ['--version', V, '--allowance-usd', '10'], NO_ACCOUNT).booked, '9.000000');
+});
+
+test('P-4: a missing or mismatched --proof against the job id prefix is invalid-identity and writes nothing', () => {
+  const f = fixture();
+  seed(f);
+  assert.equal(proofRun(f, 'reserve', ['--id', `proof:${V}:ACME-1:j`, '--usd', '1']).reason, 'invalid-identity');
+  for (const [id, o] of [['plain-job', {}], [`proof:${V}:ACME-2:j`, {}], ['proof:v1.1.4:ACME-1:j', {}], [`proof:${V}:ACME-1:j`, { proof: 'bad' }]]) {
+    assert.equal(proofReserve(f, id, '1', o).reason, 'invalid-identity', id);
+  }
+  assert.equal(ledger(f).accounts?.A, undefined);
+});
+
+test('P-10: a reader chain shorter than the stored anchor, or the same length with another last row, is refused as shrunk', () => {
+  const f = fixture();
+  seed(f, 3, 'O-R1-0003');
+  assert.equal(proofReserve(f, `proof:${V}:ACME-1:s1`, '1', { anchor: '2:O-R1-0002' }).reason, 'chain shrank');
+  assert.equal(proofReserve(f, `proof:${V}:ACME-1:s2`, '1', { anchor: '3:O-R1-0009' }).reason, 'chain shrank');
+  assert.equal(proofReserve(f, `proof:${V}:ACME-1:s3`, '1', { anchor: '3:O-R1-0003' }).verdict, 'PROCEED');
+  assert.equal(proofReserve(f, `proof:${V}:ACME-1:s4`, '1', { anchor: '4:O-R1-0004' }).verdict, 'PROCEED');
+  assert.deepEqual(ledger(f).proof_anchors[V], anchorAt(4, 'O-R1-0004'));
+});
+
+test('P-13: an over-allowance reserve is SKIPPED-ALLOWANCE and writes no job, whatever enforce_budget says', () => {
+  for (const enforce of [true, false]) {
+    const f = fixture();
+    f.config.enforce_budget = enforce;
+    f.save();
+    seed(f);
+    assert.equal(proofReserve(f, `proof:${V}:ACME-1:o1`, '6').verdict, 'PROCEED');
+    const over = proofReserve(f, `proof:${V}:ACME-1:o2`, '4.000001');
+    assert.equal(over.verdict, 'SKIPPED-ALLOWANCE', JSON.stringify(over));
+    assert.equal(Object.keys(ledger(f).accounts.A.jobs).length, 1);
+    assert.equal(proofReserve(f, `proof:${V}:ACME-1:o3`, '4').verdict, 'PROCEED');
+    assert.equal(proofReserve(f, `proof:${V}:ACME-9:o4`, '0.1', { proof: `${V}:ACME-9` }).verdict, 'SKIPPED-ALLOWANCE');
+  }
+});
+
+test('proof-anchor and proof-status run with no account set, and refuse a bad argument', () => {
+  const f = fixture();
+  assert.equal(proofRun(f, 'proof-status', ['--version', V, '--allowance-usd', '5'], NO_ACCOUNT).left, '5.000000');
+  assert.notEqual(proofRun(f, 'proof-anchor', ['--version', V, '--rows', 'x', '--last', 'O-1'], NO_ACCOUNT).verdict, 'PROCEED');
+  assert.notEqual(proofRun(f, 'proof-anchor', ['--version', V, '--rows', '1'], NO_ACCOUNT).verdict, 'PROCEED');
+  assert.notEqual(proofRun(f, 'proof-anchor', ['--version', V, '--rows', '1', '--last', 'O-1'], NO_ACCOUNT).verdict, 'PROCEED', 'the chain digest list is required');
+  assert.notEqual(proofRun(f, 'proof-anchor', ['--version', V, '--rows', '2', '--last', 'O-2', '--chain', dgs(1).join(',')], NO_ACCOUNT).verdict, 'PROCEED', 'one digest per row');
+});
+
+test('a mid-ledger row rewrite that keeps the row count and last id is refused as a rewritten chain', () => {
+  const f = fixture();
+  seed(f, 3, 'O-R1-0003');
+  const same = proofReserve(f, `proof:${V}:ACME-1:w1`, '1', { anchor: '3:O-R1-0003', salt: 'forged-' });
+  assert.equal(same.reason, 'chain rewritten', JSON.stringify(same));
+  assert.notEqual(same.verdict, 'PROCEED');
+  assert.equal(proofReserve(f, `proof:${V}:ACME-1:w2`, '1', { anchor: '3:O-R1-0003' }).verdict, 'PROCEED');
+  const anchor = proofRun(f, 'proof-anchor', ['--version', V, '--rows', '3', '--last', 'O-R1-0003', '--chain', dgs(3, 'forged-').join(',')], NO_ACCOUNT);
+  assert.equal(anchor.reason, 'chain rewritten');
+  assert.deepEqual(ledger(f).proof_anchors[V], anchorAt(3, 'O-R1-0003'));
+});
+
+test('a rewritten or deleted earlier row is caught even when the chain grew past the stored count', () => {
+  const f = fixture();
+  seed(f, 3, 'O-R1-0003');
+  assert.equal(proofReserve(f, `proof:${V}:ACME-1:g1`, '1', { anchor: '5:O-R1-0005', salt: 'forged-' }).reason, 'chain rewritten');
+  const dropped = [...dgs(2), ...dgs(5, 'x-').slice(2)];
+  assert.equal(proofReserve(f, `proof:${V}:ACME-1:g2`, '1', { anchor: '5:O-R1-0005', chain: dropped }).reason, 'chain rewritten');
+  const grown = [...dgs(3), ...dgs(5, 'y-').slice(3)];
+  assert.equal(proofReserve(f, `proof:${V}:ACME-1:g3`, '1', { anchor: '5:O-R1-0005', chain: grown }).verdict, 'PROCEED');
+  assert.deepEqual(ledger(f).proof_anchors[V], { rows: 5, last: 'O-R1-0005', digest: grown[4] });
+  assert.equal(seed(f, 7, 'O-R1-0007', 'z-').reason, 'chain rewritten');
+});
+
+test('a reserve with no chain digests, or a malformed list, is refused and writes nothing', () => {
+  const f = fixture();
+  seed(f);
+  for (const o of [{ noChain: true }, { chain: ['abc'] }, { chain: [...dgs(1), ...dgs(1)] }, { chain: [dgs(1)[0].toUpperCase()] }]) {
+    const r = proofReserve(f, `proof:${V}:ACME-1:m1`, '1', o);
+    assert.notEqual(r.verdict, 'PROCEED', JSON.stringify(o));
+  }
+  assert.equal(ledger(f).accounts?.A, undefined);
+});
+
+test('a chain too long to pass as one argument is refused, and the longest passing chain is accepted', () => {
+  const f = fixture();
+  roomy(f);
+  assert.equal(proofRun(f, 'proof-anchor', ['--version', V, '--rows', '2001', '--last', 'O-R1-2001', '--chain', dgs(2001).join(',')], NO_ACCOUNT).reason, 'invalid-arguments');
+  assert.equal(proofRun(f, 'proof-anchor', ['--version', V, '--rows', '2000', '--last', 'O-R1-2000', '--chain', dgs(2000).join(',')], NO_ACCOUNT).verdict, 'PROCEED');
+});
+
+test('an anchor stored before the digest existed is accepted once and upgraded in place', () => {
+  const f = fixture();
+  seed(f, 2, 'O-R1-0002');
+  const state = ledger(f);
+  state.proof_anchors[V] = { rows: 2, last: 'O-R1-0002' };
+  writeFileSync(f.paths.state, JSON.stringify(state));
+  assert.equal(proofReserve(f, `proof:${V}:ACME-1:l0`, '1', { anchor: '2:O-R1-0009' }).reason, 'chain shrank');
+  assert.equal(proofReserve(f, `proof:${V}:ACME-1:l1`, '1', { anchor: '2:O-R1-0002' }).verdict, 'PROCEED');
+  assert.deepEqual(ledger(f).proof_anchors[V], anchorAt(2, 'O-R1-0002'));
+});
+
+function rolled(f, spend) {
+  seed(f, 1, 'O-R1-0001');
+  for (const [n, usd] of spend) {
+    assert.equal(proofReserve(f, `proof:${V}:ACME-1:r${n}`, usd).verdict, 'PROCEED');
+    assert.equal(f.call('settle', ['--id', `proof:${V}:ACME-1:r${n}`, '--usd', usd, '--completion', 'verified']).verdict, 'PROCEED');
+  }
+  f.config.accounts.A.cycle_id = '2026-12';
+  f.snapshot.accounts.A.cycle_id = '2026-12';
+  f.save();
+  const r = f.call('rollover', ['--cycle', '2026-12']);
+  assert.equal(r.rollover, 'completed', JSON.stringify(r));
+}
+
+test('a cycle rollover keeps the settled proof spend booked against the allowance, with no re-seed', () => {
+  const f = fixture();
+  rolled(f, [[1, '0.30'], [2, '0.20']]);
+  assert.deepEqual(ledger(f).accounts.A.jobs, {});
+  const st = proofRun(f, 'proof-status', ['--version', V, '--allowance-usd', '1'], NO_ACCOUNT);
+  assert.equal(st.booked, '0.500000');
+  assert.equal(st.left, '0.500000');
+  assert.equal(st.by_proof['ACME-1'], '0.500000');
+  const over = proofReserve(f, `proof:${V}:ACME-1:n1`, '0.600000', { allow: '1' });
+  assert.equal(over.verdict, 'SKIPPED-ALLOWANCE', JSON.stringify(over));
+  const ok = proofReserve(f, `proof:${V}:ACME-1:n2`, '0.4', { allow: '1' });
+  assert.equal(ok.verdict, 'PROCEED', JSON.stringify(ok));
+  assert.deepEqual(ok.allowance, { usd: '1.000000', booked: '0.900000', left: '0.100000' });
+});
+
+test('proof spend survives two rollovers and counts as seen when the anchor is gone', () => {
+  const f = fixture();
+  rolled(f, [[1, '0.30']]);
+  f.config.accounts.A.cycle_id = '2027-01';
+  f.snapshot.accounts.A.cycle_id = '2027-01';
+  f.save();
+  assert.equal(f.call('rollover', ['--cycle', '2027-01']).rollover, 'completed');
+  assert.equal(proofRun(f, 'proof-status', ['--version', V, '--allowance-usd', '1'], NO_ACCOUNT).booked, '0.300000');
+  assert.equal(proofRun(f, 'proof-status', ['--version', 'v9.9.9', '--allowance-usd', '1'], NO_ACCOUNT).booked, '0.000000');
 });

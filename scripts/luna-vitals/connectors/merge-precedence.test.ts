@@ -33,7 +33,6 @@ test(
     const noteArtifact = join(dir, "note.json");
     const mergedArtifact = join(dir, "merged.json");
 
-    // Connector artifact: authoritative machine reading (Google Health Connect)
     await Bun.write(
       connectorArtifact,
       JSON.stringify({
@@ -43,7 +42,6 @@ test(
       }),
     );
 
-    // Note artifact: hand-written estimate — disagrees on the same (metric, date)
     await Bun.write(
       noteArtifact,
       JSON.stringify({
@@ -53,7 +51,6 @@ test(
       }),
     );
 
-    // Run the real CLI merge: connector listed FIRST in --det → occupies pool[0]
     const p = Bun.spawn(
       ["bun", "run", "cli.ts", "merge", "--det", connectorArtifact, "--det", noteArtifact, "--out", mergedArtifact],
       { cwd: ROOT, stderr: "pipe" },
@@ -62,25 +59,21 @@ test(
 
     const merged = await readJson(mergedArtifact);
 
-    // Exactly one sleep_hours row for 2026-06-28; connector value (7.5) must win
     const sleepRows = merged.rows.filter(
       (r: { metric: string; date: string }) => r.metric === "sleep_hours" && r.date === "2026-06-28",
     );
     expect(sleepRows).toHaveLength(1);
     expect((sleepRows[0] as { value: number }).value).toBe(7.5);
 
-    // The disagreement must be recorded in conflicts[]
     expect(merged.conflicts).toHaveLength(1);
     const conflict = merged.conflicts[0];
     expect(conflict.metric).toBe("sleep_hours");
     expect(conflict.date).toBe("2026-06-28");
 
-    // Both competing values must appear in conflict.values
     const recordedValues = (conflict.values as { value: number }[]).map((c) => c.value);
     expect(recordedValues).toContain(7.5);
     expect(recordedValues).toContain(6.0);
 
-    // chosen must reflect the first-listed (connector) value
     expect(conflict.chosen.value).toBe(7.5);
   },
 );
@@ -88,10 +81,6 @@ test(
 test(
   "reversing --det argv order flips the winner: note (now listed first) wins over connector",
   async () => {
-    // Same two artifacts as above, but with --det order reversed. This is the
-    // contrast the first test alone cannot establish: it proves precedence
-    // follows ARGV ORDER, not "always prefer connector/machine data" (a
-    // regression that would leave the first test green while this one fails).
     const dir = mkdtempSync(join(tmpdir(), "luna-vitals-prec-rev-"));
 
     const connectorArtifact = join(dir, "connector.json");
@@ -115,7 +104,6 @@ test(
       }),
     );
 
-    // Note listed FIRST in --det this time; connector second.
     const p = Bun.spawn(
       ["bun", "run", "cli.ts", "merge", "--det", noteArtifact, "--det", connectorArtifact, "--out", mergedArtifact],
       { cwd: ROOT, stderr: "pipe" },

@@ -6,27 +6,20 @@ expiring, revocable key, and it logs every call. It is a standalone `systemd --u
 Claude plugin: it has no skills, commands or hooks, and it is not listed in the marketplace.
 
 Stage 1 ships the `reader` role only. The role list, the role-path gate and the key schema already
-carry the seams for writer, manager, admin and salus, but none of those exist yet and a key that
-names one is refused.
+carry the seams for writer, manager and admin, but none of those exist yet and a key that names one
+is refused.
 
 ## What it serves
 
-| Route | Purpose |
-|---|---|
-| `GET /luna/health` | No key needed. Reports `{"status":"ok","qmd":"up"}` or `{"status":"degraded","qmd":"down"}`. |
-| `POST /luna/mcp` | Streamable-HTTP MCP, built on `createMcpHandler` from `@modelcontextprotocol/server` (v2). |
-| `POST /luna/v1/ops/<op>` | The same operations as plain JSON. |
+Three routes: `GET /luna/health` needs no key and reports `ok` or `degraded` by whether
+QMD answers; `POST /luna/mcp` is the streamable-HTTP MCP surface, built on
+`createMcpHandler` from `@modelcontextprotocol/server` (v2); `POST /luna/v1/ops/<op>`
+serves the same operations as plain JSON.
 
-Operations (one table feeds both surfaces):
-
-| Operation | Alias | Notes |
-|---|---|---|
-| `list_collections` | | The key's own collections only. |
-| `qmd_search` | `luna_search` | Typed `lex` / `vec` / `hyde` sub-queries, optional `collections`, `limit` up to 25. |
-| `read_doc` | `luna_read_note` | `{collection?, path}`; returns content, sha256, size, mtime. 512 KiB cap. |
-| `multi_read` | | Up to 10 entries, 1 MiB in total. Each entry succeeds or fails alone. |
-| `list_dir` | | Paginated; follow `nextCursor`. |
-| `recent_docs` | | Newest markdown notes, at most 50. |
+The operations are `list_collections`, `qmd_search` (alias `luna_search`), `read_doc`
+(alias `luna_read_note`), `multi_read`, `list_dir` and `recent_docs`. One table in
+`src/core/operations.ts` feeds both surfaces; it holds each operation's description,
+input schema, limits and caps.
 
 ## How a request is judged
 
@@ -35,8 +28,8 @@ Operations (one table feeds both surfaces):
    `LUNA_MCP_PUBLIC_URL`. Keys are stored as SHA-256 hashes and compared in constant time. A key needs
    a finite `expiresAt`. The key file is re-read as soon as its size, inode or timestamps change, so a
    revocation applies on the very next call.
-3. The requested collections are intersected with the key's `allowedCollections`. `salus` is never
-   served, and an empty list is never sent to QMD (QMD would treat it as "search everything").
+3. The requested collections are intersected with the key's `allowedCollections`. `salus` is
+   served only from a named index (see The salus index), and an empty list is never sent to QMD (QMD would treat it as "search everything").
 4. Egress: the collection must map to corpora in `scripts/qmd/qmd-collection-corpus.json`, and for
    every one of them `scripts/guardrails/egress-matrix.json` must hold a literal
    `(corpus, provider, luna-mcp-read)` row whose verdict is `allow+log`, and
@@ -56,7 +49,7 @@ Operations (one table feeds both surfaces):
    The file's leading YAML
    frontmatter is parsed with a real YAML parser on the first 64 KiB. `repo: salus` is refused in any
    YAML spelling (quoted, tagged, block scalar, list, anchor or merge key; any case; a string or any
-   list element). A header that does not close inside that window, does not parse, is not a mapping,
+   list element); the one exception is the salus index below. A header that does not close inside that window, does not parse, is not a mapping,
    repeats a key, or holds a `repo` value that cannot be classified is refused too.
 7. Search hits are never trusted as QMD sent them. Each `qmd://` URI is decoded per segment, run
    through the same jail and disk check, and the returned `title` and `snippet` are rebuilt from the
@@ -92,6 +85,7 @@ Everything comes from the environment. Nothing is hard-coded.
 | `LUNA_MCP_INDEXES` | Optional JSON file naming extra qmd indexes, each with its own daemon (see Named indexes). | unset |
 | `LUNA_MCP_KEYS_FILE` | The key file (mode 0600). | `$XDG_CONFIG_HOME/himmel/luna-mcp-keys.json` |
 | `LUNA_MCP_AUDIT_FILE` | The audit log (mode 0600, rotated at 10 MiB, five files kept). | `$XDG_STATE_HOME/himmel/luna-mcp-audit.jsonl` |
+| `LUNA_STATE_DIR` | Holds `qmd-luna-watermark.json`. `qmd_search` adds vault notes under `Clippings/` newer than its `watermark_ts` (else the last 24 h) as `source: "overlay"` hits; every `Clippings/` hit carries `enrichment_state` and `pending_stages`. | `$XDG_STATE_HOME/luna` |
 | `QMD_URL` | The local QMD HTTP daemon. | `http://localhost:8181` |
 | `QMD_HTTP_TOKEN_FILE` | The daemon's bearer token (mode 0600 or 0400). Never sent to a client. | `$XDG_CONFIG_HOME/qmd/http-token` |
 | `LUNA_MCP_HOST` | Bind address; loopback only (`127.0.0.1`, `::1`, `localhost`). | `127.0.0.1` |
@@ -119,6 +113,30 @@ passes through the shared daemon. `LUNA_MCP_INDEXES` names a JSON file that list
 * `read_doc`, `multi_read`, `list_dir` and `recent_docs` read the files under the root, with the same
   path jail, and need no daemon.
 * The egress matrix still decides which provider may see the collection.
+
+### The salus index
+
+`salus` is the medical vault. It is served only when a named index defines it, for example:
+
+```json
+{ "salus": { "url": "http://localhost:8182", "tokenFile": "/abs/path/http-token-salus", "config": "/abs/path/salus.yml" } }
+```
+
+* In the shared index it is refused, and it is never part of `all` or of a default search. The refusal
+  also covers a shared collection under another name that the corpus map assigns to `salus`.
+* A read (`read_doc`, `multi_read`, `list_dir`, `recent_docs`) that names no collection uses the key's
+  first collection other than `salus`, and `salus` only when the key holds nothing else. A search must
+  always name it: send `collections: ["salus"]`, also with a key that holds only `salus`.
+* Inside that index every markdown note is readable, in any folder: a `repo: salus` tag, or a header
+  that does not parse, refuses nothing there. The exemption belongs to the salus corpus of the named
+  index, not to the key, so the tag still refuses a note in `luna` and in every other collection.
+* The rest of the jail still applies: dot-folders (`.git`, `.claude`, `.obsidian`), symlinks that leave
+  the root, non-markdown and oversized files are refused.
+* The egress matrix admits one provider, `xai-grokbot`. Give the medical connector its own key with
+  `--collections salus`, so revoking it leaves the Luna connector working. A key without `salus` gets
+  the same answers about it as about a collection that does not exist.
+* Send medical queries to that connector only: a query sent to the Luna connector reaches the shared
+  daemon.
 
 ## Install
 
@@ -173,7 +191,8 @@ npm run --silent keys -- revoke <keyId>
 ```
 
 * `--collections all` expands to every collection in the QMD config except `salus`; a list such as
-  `luna-pa` makes a Luna-only key. A name that is not in the QMD config is refused.
+  `luna-pa` makes a Luna-only key. A name that is not in the QMD config is refused. `salus` is granted
+  (and a key that holds it is rotated) only while a named index in `LUNA_MCP_INDEXES` defines it.
   A named-index collection is never part of `all`; add it by name, as in `--collections all,gmail`
   or `--collections gmail`.
 * `--resource` defaults to `LUNA_MCP_PUBLIC_URL`; the key only works on that URL.
@@ -188,16 +207,14 @@ npm run --silent keys -- revoke <keyId>
   is stale and tells you to delete that file yourself. The write itself is a temp file and a rename,
   mode 0600.
 
-Each record in the file has `keyId`, `hash`, `principal`, `egressProvider` (`xai-grokbot` or
-`openai-chatgpt`), `resource`, `roles`, `allowedCollections`, `createdAt`, `expiresAt` and `revoked`.
+The record shape is `KeyRecord` in `src/auth.ts`; `luna-mcp-keys list --json` shows every field but the hash.
 A record that does not parse is ignored, so a bad row can never widen access. A key file that is
 missing, unreadable, malformed or group or world readable makes every request fail with 500.
 
 ## Audit log
 
-One JSON line per call, allowed or denied, with `ts`, `reqId`, `principal`, `keyId`, `role`,
-`collection`, `corpus`, `provider`, `purpose`, `path`, `tool`, `verdict` and `reason`. It never holds a
-key, a hash, a query or a document body. If a line cannot be written, the call is refused.
+One JSON line per call, allowed or denied; the fields are `AuditEntry` in `src/audit.ts`. It never
+holds a key, a hash, a query or a document body. If a line cannot be written, the call is refused.
 
 ```bash
 npm run --silent audit -- --tail 20

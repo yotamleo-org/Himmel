@@ -1,12 +1,6 @@
 import type { FactorCache, CachedCell } from "./fetchFactors";
 import type { FactorPoint } from "./correlate";
 
-// Offline proximity index (M2). The operator's date×place (derived from Google
-// Timeline, lives in salus) is local-only and NEVER egressed. This is the
-// single place it meets the public factor cache: each location-day resolves to
-// the nearest cached grid cell and reads that cell's daily factor value. No
-// network, no PHI leaves the box — mirrors loadSeries.ts's offline-only posture.
-
 export type LocationDay = { date: string; lat: number; lon: number };
 
 export function resolveLocationFile(path?: string): string {
@@ -71,10 +65,6 @@ export function nearestCell(lat: number, lon: number, cells: CachedCell[]): Cach
  */
 export function resolveFactorSeries(location: LocationDay[], cache: FactorCache): FactorPoint[] {
   const metric = cache.metric;
-  // Memoise each cell's date→value map so repeated days at one place don't rescan.
-  // Keyed by cell object identity — safe because nearestCell returns elements of
-  // cache.cells, never copies (a future change to return a copy would only cost a
-  // re-scan, not correctness).
   const byCell = new Map<CachedCell, Map<string, number>>();
   const dateIndex = (cell: CachedCell): Map<string, number> => {
     let m = byCell.get(cell);

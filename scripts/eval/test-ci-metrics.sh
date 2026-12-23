@@ -1,12 +1,5 @@
 #!/usr/bin/env bash
-# scripts/eval/test-ci-metrics.sh - suite for scripts/eval/ci-metrics.sh
-# No live API: fixtures/ci-metrics/ is a recording of the real
-# yotamleo/Himmel data (runs list + GraphQL checkRuns + the REST step count of
-# cancelled jobs, as the script fetches it, trimmed to the fields it reads),
-# taken 2026-10-14 17:24Z. It holds every run of one PR branch (CI runs cancelled
-# by newer pushes, a green CI run, title-lint and review-gate runs) plus one
-# cancelled scheduled CI run with no newer sibling. Fixture clock:
-# --now 2026-10-14T12:00:00Z --days 3.
+# scripts/eval/test-ci-metrics.sh - suite for scripts/eval/ci-metrics.sh against recorded fixtures; no live API.
 set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -16,6 +9,8 @@ FIX="$HERE/fixtures/ci-metrics"
 NOW="2026-10-14T12:00:00Z"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/ci-metrics-test.XXXXXX")" || { echo "test-ci-metrics: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
+mkdir -p "$TMP/noenv" "$TMP/quota"
+export GH_READ_ENV_ROOT="$TMP/noenv" GH_READ_QUIET=1 HIMMEL_QUOTA_DIR="$TMP/quota"
 
 PASS=0; FAIL=0
 pass() { PASS=$((PASS + 1)); echo "PASS $1"; }
@@ -26,16 +21,12 @@ has() { case "$2" in *"$3"*) pass "$1";; *) fail "$1: '$3' not in '$2'";; esac; 
 OUT=$(bash "$SCRIPT" --data-dir "$FIX" --days 3 --now "$NOW" 2>&1); RC=$?
 eq "fixture run: exit code" "$RC" "0"
 
-# Totals below were summed from the fixture JSON with a separate jq program.
 has "headline: runs" "$OUT" "| runs | 19 |"
 has "headline: jobs" "$OUT" "| jobs | 173 |"
 has "headline: cancelled runs" "$OUT" "| cancelled runs | 5 |"
 has "headline: runner-min total" "$OUT" "| runner-min total | 550.5 |"
-# 89 cancelled jobs report a start time but never got a runner (0 steps): they
-# must not count as runner time, queue wait or concurrency.
 has "headline: jobs cancelled before a runner" "$OUT" "| jobs cancelled before a runner took them | 89 |"
 has "headline: runner-min burned by cancelled runs" "$OUT" "| runner-min in cancelled runs | 277.2 |"
-# Counting the never-ran jobs as running puts this at 40+; the real figure is 8.
 has "headline: peak concurrent in_progress jobs" "$OUT" "| peak concurrent in_progress jobs | 8 |"
 has "headline: no hour reaches the 20-runner cap" "$OUT" "| hours with peak >= 20 / >= 40 | 0 / 0 of 29 |"
 
@@ -48,15 +39,11 @@ has "per-job table lists the shard job" "$OUT" "| shell-unit-shard (ubuntu-lates
 
 has "jobs per push: distinct pull_request pushes" "$OUT" "| pull_request pushes (distinct head sha) | 4 |"
 has "jobs per push: max" "$OUT" "| jobs per push max | 36 |"
-# Jobs that took a runner only: skipped jobs and jobs cancelled while queued hold no slot.
-# Per-push counts [2, 4, 6, 35] were summed from the fixture JSON with a separate jq program.
 has "runner jobs per push: mean" "$OUT" "| runner jobs per push mean | 11.8 |"
 has "runner jobs per push: median" "$OUT" "| runner jobs per push median | 4 |"
 has "runner jobs per push: max" "$OUT" "| runner jobs per push max | 35 |"
 has "peak table: busiest hour" "$OUT" "| 2026-10-13T05:00:00Z | 8 |"
 
-# Cancel cause is inferred from the run set: keep only runs created up to the
-# last cancelled pull_request run and nothing supersedes it any more.
 LAST=$(jq -r '[.[] | select(.conclusion == "cancelled" and .event == "pull_request") | .created_at] | max' "$FIX/runs.json")
 jq --arg c "$LAST" '[.[] | select(.created_at <= $c)]' "$FIX/runs.json" > "$TMP/runs.json"
 cp "$FIX/jobs.json" "$TMP/jobs.json"
@@ -68,18 +55,14 @@ bash "$SCRIPT" --data-dir "$TMP" --days nope >/dev/null 2>&1; eq "bad --days exi
 bash "$SCRIPT" --bogus >/dev/null 2>&1; eq "unknown flag exits 2" "$?" "2"
 bash "$SCRIPT" --data-dir "$TMP/missing" --days 1 >/dev/null 2>&1; eq "--data-dir without runs.json and jobs.json exits 2" "$?" "2"
 
-# ---- job-record measurement ----
-# mk <dir> <jobs-json>: one CI pull_request run created 10:00:00Z on branch b, holding the given jobs.
 mk() {
   mkdir -p "$1"
   echo '[{"id":1,"node_id":"WFR_1","name":"CI","event":"pull_request","status":"completed","conclusion":"success","created_at":"2026-10-20T10:00:00Z","run_started_at":"2026-10-20T10:00:00Z","updated_at":"2026-10-20T10:00:00Z","head_sha":"aaa","head_branch":"b","run_attempt":1,"pull_requests":[]}]' > "$1/runs.json"
   echo "$2" > "$1/jobs.json"
 }
-# jb <name> <conclusion> <created> <started> <completed>: a job of run 1 (times are 2026-10-20 HH:MM:SS).
 jb() { printf '{"run_id":1,"name":"%s","status":"completed","conclusion":"%s","created_at":"2026-10-20T%sZ","started_at":"2026-10-20T%sZ","completed_at":"2026-10-20T%sZ"}' "$1" "$2" "$3" "$4" "$5"; }
 M20=(--now 2026-10-20T12:00:00Z --days 1)
 
-# A cancelled job whose started_at equals its created_at (+-1 s) never ran: no runner time, no queue wait.
 mk "$TMP/never" "[$(jb a success 10:00:00 10:00:10 10:10:10),$(jb b cancelled 10:00:00 10:00:00 10:20:00),$(jb b2 cancelled 10:00:00 10:00:01 10:20:00),$(jb e cancelled 10:00:00 10:00:30 10:01:30)]"
 O=$(bash "$SCRIPT" --data-dir "$TMP/never" "${M20[@]}" 2>&1)
 has "never-ran: runner-min counts only jobs that ran" "$O" "| runner-min total | 11.0 |"
@@ -87,34 +70,28 @@ has "never-ran: queue wait counts only jobs that ran" "$O" "| job queue wait p50
 has "never-ran: two cancelled-in-queue jobs reported" "$O" "| jobs cancelled before a runner took them | 2 |"
 has "never-ran: cancelled jobs without a REST answer are counted" "$O" "| cancelled jobs judged without a REST answer | 3 |"
 
-# A skipped job is never queued: its started_at is its skip time, not a runner pick-up.
 mk "$TMP/skip" "[$(jb a success 10:00:00 10:00:10 10:10:10),$(jb s skipped 10:00:00 10:05:00 10:05:00)]"
 O=$(bash "$SCRIPT" --data-dir "$TMP/skip" "${M20[@]}" 2>&1)
 has "skipped job: no queue wait" "$O" "| job queue wait p50 / p90 / max (s) | 10 / 10 / 10 |"
 
-# A job still running past --now is cut at --now.
 mk "$TMP/cap" "[$(jb x success 10:00:00 10:00:00 11:00:00)]"
 O=$(bash "$SCRIPT" --data-dir "$TMP/cap" --now 2026-10-20T10:30:00Z --days 1 2>&1)
 has "now cap: runner-min stops at --now" "$O" "| runner-min total | 30.0 |"
 
-# An interval ending exactly on the hour does not count in the next hour.
 mk "$TMP/hour" "[$(jb x success 10:00:00 10:00:00 11:00:00)]"
 O=$(bash "$SCRIPT" --data-dir "$TMP/hour" "${M20[@]}" --hourly 2>&1)
 has "hour boundary: the starting hour counts the job" "$O" "| 2026-10-20T10:00:00Z | 1 |"
 has "hour boundary: the next hour does not" "$O" "| 2026-10-20T11:00:00Z | 0 |"
-# Several jobs ending together on the hour boundary leave only the survivors in the next hour.
 mk "$TMP/hour3" "[$(jb x success 10:00:00 10:00:00 11:00:00),$(jb y success 10:00:00 10:00:00 11:00:00),$(jb z success 10:00:00 10:00:00 11:00:00),$(jb w success 10:00:00 10:00:00 11:30:00)]"
 O=$(bash "$SCRIPT" --data-dir "$TMP/hour3" "${M20[@]}" --hourly 2>&1)
 has "hour boundary: three endings at once leave one in the next hour" "$O" "| 2026-10-20T11:00:00Z | 1 |"
 
-# --days and --top accept .5 and 08 (not valid JSON numbers as typed).
 O=$(bash "$SCRIPT" --data-dir "$TMP/hour" --now 2026-10-20T12:00:00Z --days .5 2>&1); eq "--days .5 exits 0" "$?" "0"
 has "--days .5 is read as 0.5" "$O" "(0.5 days)"
 O=$(bash "$SCRIPT" --data-dir "$TMP/hour" --now 2026-10-20T12:00:00Z --days 08 2>&1); eq "--days 08 exits 0" "$?" "0"
 has "--days 08 is read as 8" "$O" "(8 days)"
 bash "$SCRIPT" --data-dir "$TMP/hour" "${M20[@]}" --top 08 >/dev/null 2>&1; eq "--top 08 exits 0" "$?" "0"
 
-# Guardrail rates: 12 runs of branch b1 in hour 10 (4 cancelled within 3 min, 2 reruns) and 3 of b2 in hour 11.
 mkdir -p "$TMP/guard"
 jq -n '
   def hhmm($i): ($i | tostring | if length < 2 then "0" + . else . end);
@@ -163,8 +140,6 @@ has "startup_failure: a run in the window is information, never OVER" "$O" "| Gi
 O=$(bash "$SCRIPT" --data-dir "$TMP/refuse" --now 2026-10-20T13:00:00Z --hours 2 2>&1)
 has "startup_failure: a run before the window is not counted" "$O" "| GitHub refusals (startup_failure runs) | 0 | 0 | info |"
 
-# --cap-check: per-minute running / queued and a verdict on the 60-runner ceiling.
-# capjobs <running> <queued>: <running> jobs run 10:00-10:30 (created 09:59:50), <queued> wait from 10:00 to 10:30 (REST created_at).
 capjobs() {
   jq -n --argjson n "$1" --argjson q "$2" '
     [range(0; $n) as $i | {run_id: 1, name: "r\($i)", status: "completed", conclusion: "success", created_at: "2026-10-20T09:59:50Z", started_at: "2026-10-20T10:00:00Z", completed_at: "2026-10-20T10:30:00Z", rest: true}]
@@ -182,7 +157,6 @@ O=$(bash "$SCRIPT" --data-dir "$TMP/cap-fail" "${CAP[@]}" 2>&1); RC=$?
 has "cap-check FAIL: verdict" "$O" "Verdict: FAIL"
 has "cap-check FAIL: per-minute row" "$O" "| 2026-10-20T10:00:00Z | 60 | 10 |"
 eq "cap-check FAIL: exit 1" "$RC" "1"
-# Jobs cancelled while queued waited for a runner until the cancel: that wait is cap-check demand.
 mk "$TMP/cap-cq" "$(jq -n --argjson r "$(capjobs 60 0)" '$r + [range(0; 10) as $i | {run_id: 1, name: "c\($i)", status: "completed", conclusion: "cancelled", created_at: "2026-10-20T10:00:00Z", started_at: "2026-10-20T10:00:00Z", completed_at: "2026-10-20T10:30:00Z", rest: true, ran: false}]')"
 O=$(bash "$SCRIPT" --data-dir "$TMP/cap-cq" "${CAP[@]}" 2>&1); RC=$?
 has "cap-check FAIL: jobs cancelled while queued count as queued demand" "$O" "| 2026-10-20T10:00:00Z | 60 | 10 |"
@@ -193,8 +167,6 @@ has "cap-check INCONCLUSIVE: verdict" "$O" "Verdict: INCONCLUSIVE"
 eq "cap-check INCONCLUSIVE: exit 0" "$RC" "0"
 bash "$SCRIPT" --data-dir "$TMP/cap-inc" --days 1 --hours 1 >/dev/null 2>&1; eq "--days with --hours exits 2" "$?" "2"
 
-# ---- merge-forward rounds per merged PR (prs.json beside runs.json / jobs.json) ----
-# PR 101 merged after two merge-forward rounds, 102 after none, 103 after one, 104 merged before the window.
 mkdir -p "$TMP/mf"
 echo '[]' > "$TMP/mf/runs.json"; echo '[]' > "$TMP/mf/jobs.json"
 echo '[{"number":101,"merged_at":"2026-10-20T10:00:00Z","commits":5,"rounds":2,"truncated":false},{"number":102,"merged_at":"2026-10-20T10:30:00Z","commits":1,"rounds":0,"truncated":false},{"number":103,"merged_at":"2026-10-20T11:00:00Z","commits":3,"rounds":1,"truncated":false},{"number":104,"merged_at":"2026-10-10T11:00:00Z","commits":3,"rounds":9,"truncated":false}]' > "$TMP/mf/prs.json"
@@ -208,7 +180,6 @@ case "$O" in *"#102"*) fail "merge-forward: zero-round PR listed as offender";; 
 O=$(bash "$SCRIPT" --data-dir "$TMP/never" "${M20[@]}" 2>&1)
 has "merge-forward: a dataset without prs.json says not measured" "$O" "Not measured"
 
-# ---- fetch path against a fake gh: the REST/GraphQL shapes are recordings of CI run 39374772228 ----
 LIVE="$HERE/fixtures/ci-metrics-live"
 mkdir -p "$TMP/bin"
 cat > "$TMP/bin/gh" <<'GH'
@@ -225,7 +196,6 @@ GH
 chmod +x "$TMP/bin/gh"
 export CI_METRICS_PACE=0
 
-# An empty window must not dispatch the unmatched chunk glob to GraphQL.
 echo '[{"workflow_runs":[]}]' > "$TMP/empty-runs.json"
 : > "$TMP/gh-empty.log"
 O=$(PATH="$TMP/bin:$PATH" GH_LOG="$TMP/gh-empty.log" GH_RUNS="$TMP/empty-runs.json" bash "$SCRIPT" --days 1 --now 2026-10-20T12:00:00Z 2>&1); RC=$?
@@ -241,12 +211,10 @@ eq "live run: exit code" "$RC" "0"
 has "live run: GraphQL asked for the run's node id" "$(cat "$TMP/gh-live.log")" "ids[]=WFR_kwLOS8WKNM8AAAAJKutYBA"
 has "live run: REST jobs read for the cancelled run" "$(cat "$TMP/gh-live.log")" "repos/yotamleo-org/Himmel/actions/runs/39374772228/jobs"
 has "live run: 50 jobs" "$O" "| jobs | 50 |"
-# 20 jobs ran (REST steps); the 5 cancelled with started == created never did; 25 were skipped.
 has "live run: runner-min from the 20 jobs that ran (2298 s)" "$O" "| runner-min total | 38.3 |"
 has "live run: queue wait from the job's own created_at" "$O" "| job queue wait p50 / p90 / max (s) | 2 / 2 / 2 |"
 has "live run: 5 cancelled-in-queue jobs" "$O" "| jobs cancelled before a runner took them | 5 |"
 
-# Merged-PR fetch: a merge commit (two parents) on the PR branch is one round; PR 7 has two.
 jq -n '{data: {search: {issueCount: 2, pageInfo: {hasNextPage: false, endCursor: null}, nodes: [
   {number: 7, mergedAt: "2026-10-20T05:00:00Z", commits: {totalCount: 4, nodes: [{commit: {parents: {totalCount: 1}}}, {commit: {parents: {totalCount: 2}}}, {commit: {parents: {totalCount: 1}}}, {commit: {parents: {totalCount: 2}}}]}},
   {number: 8, mergedAt: "2026-10-20T05:30:00Z", commits: {totalCount: 1, nodes: [{commit: {parents: {totalCount: 1}}}]}}]}}}' > "$TMP/prs-page.json"
@@ -261,7 +229,6 @@ eq "merged-PR fetch: --keep saves prs.json" "$(jq -c 'map([.number, .rounds])' "
 has "merged-PR fetch: search is limited to merged PRs of the repo inside the window, both ends" "$(cat "$TMP/gh-prs.log")" "s=is:pr is:merged repo:yotamleo-org/Himmel merged:2026-10-20T04:47:24Z..2026-10-20T05:45:00Z"
 case "$O" in *"API cap"*"merge-forward"*) fail "merged-PR fetch: no cap warning under 1000 results";; *) pass "merged-PR fetch: no cap warning under 1000 results";; esac
 
-# A search that hit GitHub's 1000-result cap warns that the window is truncated.
 jq '.data.search.issueCount = 1000' "$TMP/prs-page.json" > "$TMP/prs-page-cap.json"
 rc=0
 O=$(PATH="$TMP/bin:$PATH" GH_LOG="$TMP/gh-prs.log" GH_RUNS="$LIVE/runs-page.json" GH_GQL="$LIVE/graphql.json" GH_REST_JOBS="$LIVE/rest-jobs.json" GH_PRS="$TMP/prs-page-cap.json" \
@@ -269,8 +236,9 @@ O=$(PATH="$TMP/bin:$PATH" GH_LOG="$TMP/gh-prs.log" GH_RUNS="$LIVE/runs-page.json
 eq "merged-PR fetch: the cap-warning run exits 0" "$rc" "0"
 has "merged-PR fetch: 1000 results warns the window is truncated" "$O" "WARN merged PRs search returned 1000 results"
 
-# A failed merged-PR fetch into a reused --keep dir drops the older prs.json instead of replaying it.
 mkdir -p "$TMP/nosleep"; printf '#!/bin/sh\nexit 0\n' > "$TMP/nosleep/sleep"; chmod +x "$TMP/nosleep/sleep"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\nPATH=${PATH#"%s":}\nexec timeout "$@"\n' "$TMP/nosleep" > "$TMP/nosleep/timeout"; chmod +x "$TMP/nosleep/timeout"
 echo 'not json' > "$TMP/prs-bad.json"
 rc=0
 O=$(PATH="$TMP/nosleep:$TMP/bin:$PATH" GH_LOG="$TMP/gh-prs.log" GH_RUNS="$LIVE/runs-page.json" GH_GQL="$LIVE/graphql.json" GH_REST_JOBS="$LIVE/rest-jobs.json" GH_PRS="$TMP/prs-bad.json" \
@@ -279,7 +247,6 @@ eq "merged-PR fetch: a failed fetch leaves the run successful" "$rc" "0"
 has "merged-PR fetch: a failed fetch is reported as not measured" "$O" "Not measured"
 eq "merged-PR fetch: --keep drops the stale prs.json after a failed fetch" "$([ -e "$TMP/kept/prs.json" ] && echo present || echo absent)" "absent"
 
-# A search page that hands back the cursor it was asked from is a failed fetch, not an endless loop.
 jq '.data.search.pageInfo = {hasNextPage: true, endCursor: "CUR"}' "$TMP/prs-page.json" > "$TMP/prs-page-loop.json"
 rc=0
 O=$(PATH="$TMP/bin:$PATH" GH_LOG="$TMP/gh-prs.log" GH_RUNS="$LIVE/runs-page.json" GH_GQL="$LIVE/graphql.json" GH_REST_JOBS="$LIVE/rest-jobs.json" GH_PRS="$TMP/prs-page-loop.json" \
@@ -287,12 +254,63 @@ O=$(PATH="$TMP/bin:$PATH" GH_LOG="$TMP/gh-prs.log" GH_RUNS="$LIVE/runs-page.json
 eq "merged-PR fetch: a cursor that does not advance ends the run (no timeout kill)" "$rc" "0"
 has "merged-PR fetch: a cursor that does not advance stops the fetch" "$O" "pagination did not advance"
 
-# The cap check never renders merged PRs, so it does not fetch them.
 : > "$TMP/gh-capcheck.log"
 O=$(PATH="$TMP/bin:$PATH" GH_LOG="$TMP/gh-capcheck.log" GH_RUNS="$LIVE/runs-page.json" GH_GQL="$LIVE/graphql.json" GH_REST_JOBS="$LIVE/rest-jobs.json" GH_PRS="$TMP/prs-page.json" \
   bash "$SCRIPT" --days 0.04 --now 2026-10-20T05:45:00Z --cap-check 2>&1)
 has "cap check: the run reaches its verdict" "$O" "Verdict:"
 eq "cap check: no merged-PR search is made" "$(grep -c 'is:pr is:merged' "$TMP/gh-capcheck.log")" "0"
+
+FX="$TMP/fx"; mkdir -p "$FX/scripts/eval" "$FX/scripts/lib" "$TMP/pbin"
+git -C "$FX" init -q
+cp "$SCRIPT" "$FX/scripts/eval/ci-metrics.sh"
+for lib in "$HERE"/../lib/*.sh; do
+  [ "${lib##*/}" != gh-read.sh ] || continue
+  ln -s "$lib" "$FX/scripts/lib/${lib##*/}"
+done
+printf '. %q\n_ghr_fetch() { printf "fixture_read\\nfixture_read2\\nend"; }\n' "$HERE/../lib/gh-read.sh" > "$FX/scripts/lib/gh-read.sh"
+cat > "$TMP/pbin/gh" <<GH
+#!/usr/bin/env bash
+bucket=core; case "\$*" in "api graphql"*) bucket=graphql ;; esac
+if [ "\${GH_TOKEN:-}" = fixture_main ] || grep -q "\$bucket" "\$HIMMEL_QUOTA_DIR/quota.tsv" 2>/dev/null; then echo "gh: API rate limit exceeded for user ID 1." >&2; exit 1; fi
+exec "$TMP/bin/gh" "\$@"
+GH
+chmod +x "$TMP/pbin/gh"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\necho "$1" >> "%s/slept"\nrm -f "%s/quota/quota.tsv"\n' "$TMP" "$TMP" > "$TMP/qsleep.sh"; chmod +x "$TMP/qsleep.sh"
+now=$(date +%s)
+
+: > "$TMP/gh-pool.log"
+O=$(PATH="$TMP/nosleep:$TMP/pbin:$PATH" GH_TOKEN=fixture_main GH_LOG="$TMP/gh-pool.log" GH_RUNS="$LIVE/runs-page.json" GH_GQL="$LIVE/graphql.json" GH_REST_JOBS="$LIVE/rest-jobs.json" \
+  bash "$FX/scripts/eval/ci-metrics.sh" --days 0.04 --now 2026-10-20T05:45:00Z 2>&1); RC=$?
+eq "pool: a refused main token still completes the run" "$RC" "0"
+has "pool: the report is complete" "$O" "| jobs | 50 |"
+
+printf 'main\tcore\t0\t5000\t%s\t%s\tok\nread\tcore\t0\t5000\t%s\t%s\tok\nread2\tcore\t0\t5000\t%s\t%s\tok\n' \
+  "$((now + 600))" "$now" "$((now + 700))" "$now" "$((now + 800))" "$now" > "$TMP/quota/quota.tsv"
+rm -f "$TMP/slept"
+O=$(PATH="$TMP/nosleep:$TMP/pbin:$PATH" CI_METRICS_SLEEP="$TMP/qsleep.sh" GH_LOG="$TMP/gh-pool.log" GH_RUNS="$LIVE/runs-page.json" GH_GQL="$LIVE/graphql.json" GH_REST_JOBS="$LIVE/rest-jobs.json" \
+  bash "$FX/scripts/eval/ci-metrics.sh" --days 0.04 --now 2026-10-20T05:45:00Z 2>&1); RC=$?
+eq "quota low: the run waits and completes, not dying" "$RC" "0"
+has "quota low: the report is complete" "$O" "| jobs | 50 |"
+has "quota low: it said it was waiting for the reset" "$O" "waiting"
+eq "quota low: the wait is the earliest reset (about 600 s)" "$(awk 'NR == 1 && $1 >= 590 && $1 <= 610 { print "ok" }' "$TMP/slept")" "ok"
+
+now=$(date +%s)
+printf 'read\tgraphql\t0\t5000\t%s\t%s\tok\n' "$((now + 300))" "$now" > "$TMP/quota/quota.tsv"
+rm -f "$TMP/slept"
+O=$(PATH="$TMP/nosleep:$TMP/pbin:$PATH" CI_METRICS_SLEEP="$TMP/qsleep.sh" GH_LOG="$TMP/gh-pool.log" GH_RUNS="$LIVE/runs-page.json" GH_GQL="$LIVE/graphql.json" GH_REST_JOBS="$LIVE/rest-jobs.json" \
+  bash "$FX/scripts/eval/ci-metrics.sh" --days 0.04 --now 2026-10-20T05:45:00Z 2>&1); RC=$?
+eq "graphql quota low: the run completes" "$RC" "0"
+eq "graphql quota low: the wait is the GraphQL reset (about 300 s)" "$(awk 'NR == 1 && $1 >= 290 && $1 <= 310 { print "ok" }' "$TMP/slept")" "ok"
+
+now=$(date +%s)
+printf 'main\tcore\t300\t5000\t%s\t%s\tok\nread\tcore\t300\t5000\t%s\t%s\tok\nread2\tcore\t300\t5000\t%s\t%s\tok\n' \
+  "$((now + 600))" "$now" "$((now + 700))" "$now" "$((now + 800))" "$now" > "$TMP/quota/quota.tsv"
+rm -f "$TMP/slept"
+O=$(PATH="$TMP/nosleep:$TMP/pbin:$PATH" GHQ_SCAN_FLOOR=abc CI_METRICS_SLEEP="$TMP/qsleep.sh" GH_LOG="$TMP/gh-pool.log" GH_RUNS="$LIVE/runs-page.json" GH_GQL="$LIVE/graphql.json" GH_REST_JOBS="$LIVE/rest-jobs.json" \
+  bash "$FX/scripts/eval/ci-metrics.sh" --days 0.04 --now 2026-10-20T05:45:00Z 2>&1); RC=$?
+eq "a non-numeric GHQ_SCAN_FLOOR: the run completes" "$RC" "0"
+eq "a non-numeric GHQ_SCAN_FLOOR reads as 500: 300 waits for the reset (about 600 s)" "$(awk 'NR == 1 && $1 >= 590 && $1 <= 610 { print "ok" }' "$TMP/slept")" "ok"
 
 echo "ci-metrics: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

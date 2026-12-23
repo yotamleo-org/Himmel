@@ -7,16 +7,16 @@
  },
  "cap": 3,
  "keys": {
-  "HIMMEL-10012": {
-   "key": "HIMMEL-10012",
+  "@@KP@@-10012": {
+   "key": "@@KP@@-10012",
    "next": "none",
    "plan": 6,
    "spec": 6,
-   "why": "spec round 7: HIMMEL-10012 writer round 7 needs a round-critical record with the operator's words (--decision and --quote; under decision 1418 a chief decision file quotes them and gives its reason); plan round 7: HIMMEL-10012 writer round 7 needs a round-critical record with the operator's words (--decision and --quote; under decision 1418 a chief decision file quotes them and gives its reason)",
+   "why": "spec round 7: @@KP@@-10012 writer round 7 needs a round-critical record with the operator's words (--decision and --quote; under decision 1418 a chief decision file quotes them and gives its reason); plan round 7: @@KP@@-10012 writer round 7 needs a round-critical record with the operator's words (--decision and --quote; under decision 1418 a chief decision file quotes them and gives its reason)",
    "writer": 6
   },
-  "HIMMEL-10216": {
-   "key": "HIMMEL-10216",
+  "@@KP@@-10216": {
+   "key": "@@KP@@-10216",
    "next": "full",
    "plan": 1,
    "spec": 2,

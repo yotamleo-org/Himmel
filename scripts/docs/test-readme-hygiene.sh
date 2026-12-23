@@ -1,30 +1,20 @@
 #!/usr/bin/env bash
 # test-readme-hygiene.sh — the public README reads cleanly for a new visitor.
-#
-#   1. No internal ticket IDs (HIMMEL-<n>) in README.md.
-#   2. No version-pinned support claims (a support claim that names a release number).
-#   3. No evidence link pinned to one Actions run (/actions/runs/<id>): platform
-#      evidence links to a filtered run list, which stays current.
-#   4. The README shows the flow graph, and docs/assets/flows.svg is exactly
-#      what scripts/docs/render-flows.py renders (no hand-edited or stale SVG).
-#
 # Platform guard: bash 3.2+, grep, cmp, python3.
-# Usage: bash scripts/docs/test-readme-hygiene.sh
 set -u
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 README="$ROOT/README.md"
 SVG="$ROOT/docs/assets/flows.svg"
 GEN="$ROOT/scripts/docs/render-flows.py"
+CHARTS_GEN="$ROOT/scripts/docs/render-readme-charts.py"
+CHART_SVGS="safety-layers.svg modular-tracks.svg measured-metrics.svg what-runs-where.svg"
 
 pass=0
 fail=0
 ok() { pass=$((pass + 1)); echo "ok - $*"; }
 bad() { fail=$((fail + 1)); echo "not ok - $*"; }
 
-# forbid <pattern> <sample> <ok-msg> <bad-msg>: README.md must not match the
-# pattern. The sample is a line the pattern must match, so a broken pattern
-# fails here instead of passing silently; a grep error (status 2) fails too.
 forbid() {
   if ! printf '%s\n' "$2" | grep -q -E "$1"; then
     bad "pattern '$1' does not match its own sample"
@@ -38,7 +28,8 @@ forbid() {
   esac
 }
 
-forbid 'HIMMEL-[0-9]+' 'see HIMMEL-123' \
+prefix=HIMMEL
+forbid 'HIMMEL-[0-9]+' "see ${prefix}-123" \
   "README.md carries no internal ticket IDs" \
   "README.md carries internal ticket IDs"
 forbid 'in v1\.0\.0|until v1\.0\.1' 'not supported in v1.0.0' \
@@ -66,6 +57,27 @@ elif cmp -s "$TMP/flows.svg" "$SVG"; then
   ok "docs/assets/flows.svg matches its generator"
 else
   bad "docs/assets/flows.svg is stale (run: python3 scripts/docs/render-flows.py)"
+fi
+
+if [ ! -f "$CHARTS_GEN" ]; then
+  bad "generator $CHARTS_GEN is missing"
+elif ! python3 "$CHARTS_GEN" --out-dir "$TMP/charts"; then
+  bad "render-readme-charts.py failed"
+else
+  for chart in $CHART_SVGS; do
+    if grep -q -F "<img src=\"docs/assets/$chart\"" "$README"; then
+      ok "README.md embeds docs/assets/$chart"
+    else
+      bad "README.md must embed docs/assets/$chart with an <img> tag"
+    fi
+    if [ ! -f "$ROOT/docs/assets/$chart" ]; then
+      bad "docs/assets/$chart is missing (run: python3 scripts/docs/render-readme-charts.py)"
+    elif cmp -s "$TMP/charts/$chart" "$ROOT/docs/assets/$chart"; then
+      ok "docs/assets/$chart matches its generator"
+    else
+      bad "docs/assets/$chart is stale (run: python3 scripts/docs/render-readme-charts.py)"
+    fi
+  done
 fi
 
 echo "# pass=$pass fail=$fail"

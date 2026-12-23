@@ -14,13 +14,6 @@
 # Exit codes: 0 all passed, 1 at least one failed.
 set -uo pipefail
 
-# grepq <text> [grep-args...] — a `grep -q` test against <text> with NO
-# pipeline. printf/echo-into-`grep -q` is a trap under this file's
-# `set -o pipefail`: grep -q exits the instant it matches, the producer
-# then takes SIGPIPE writing the remainder, and pipefail reports the
-# PIPELINE as failed — so a SUCCESSFUL match returns non-zero whenever
-# the match lands early in a large input. A here-string is not a pipeline,
-# so the status is grep's own verdict alone.
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -40,7 +33,6 @@ assert_contains() {
     if grepq "$haystack" -F -- "$needle"; then pass "$name"; else fail "$name" "missing: $needle"; fi
 }
 
-# run_case <mode> <key|__unset__> — captures combined output in OUT, rc in RC.
 OUT=""
 RC=0
 run_case() {
@@ -86,7 +78,7 @@ OUT=$(env -u JIRA_PROJECT_KEY bash "$SCRIPT" 2>&1) || RC=$?
 assert_rc "no-arg default exit code" 0 "$RC"
 assert_contains "no-arg skip notice" "Skipped: JIRA_PROJECT_KEY not set" "$OUT"
 
-echo "TEST 7 (HIMMEL-4758): an explicit non-jira tracker overrides a set key"
+echo "TEST 7: an explicit non-jira tracker overrides a set key"
 RC=0
 OUT=$(TRACKER=local JIRA_PROJECT_KEY=ACME bash "$SCRIPT" optional 2>&1) || RC=$?
 assert_rc "TRACKER=local optional exit code" 0 "$RC"
@@ -97,7 +89,7 @@ OUT=$(TRACKER=none JIRA_PROJECT_KEY=ACME bash "$SCRIPT" required 2>&1) || RC=$?
 assert_rc "TRACKER=none required exit code" 1 "$RC"
 assert_contains "TRACKER=none required error" "ERROR: --with-jira needs the jira tracker" "$OUT"
 
-echo "TEST 8 (HIMMEL-4758): TRACKER=jira with no key is refused by the resolver"
+echo "TEST 8: TRACKER=jira with no key is refused by the resolver"
 RC=0
 OUT=$(env -u JIRA_PROJECT_KEY TRACKER=jira bash "$SCRIPT" optional 2>&1) || RC=$?
 assert_rc "TRACKER=jira no key exit code" 1 "$RC"

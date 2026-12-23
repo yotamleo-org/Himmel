@@ -1,39 +1,6 @@
 #!/usr/bin/env bash
-# skillspector-scan.sh — SkillSpector scan of one skill directory. Stores
-# the JSON report where the caller asks (beside the adoption note or clipped
-# skill).
-#
-# Two modes, chosen by SKILLSPECTOR_PROVIDER (there is no default: unset is
-# refused, because upstream would silently pick nv_build):
-#   ollama (local, no egress): Stage 1 only (--no-llm), advisory: a finding
-#     means "read the flagged line before adopting or using", never a block.
-#   nv_build or anthropic (the vendoring path): the full scan, Stage 2 (the AI
-#     review) included. The key must be in the environment: NVIDIA_INFERENCE_KEY
-#     for nv_build, ANTHROPIC_API_KEY for anthropic. The scanner's stderr is
-#     kept in the stored report (`wrapper_stderr`, keys redacted). A HIGH or CRITICAL finding that
-#     survives Stage 2 stops the vendoring (rc 4) until a person has read the
-#     line and recorded its match_fingerprint in `<report>.ack`, one per line.
-#
-# Usage: skillspector-scan.sh <skill-dir> <report.json>
-#   Exit codes: 0 scan ran and the report was stored (and any HIGH is
-#     acknowledged); 1 bad usage;
-#   2 refused (SKILLSPECTOR_PROVIDER unset or not one of the three, the
-#     provider key missing, or SKILLSPECTOR_OFFLINE=1 and the network cannot
-#     be denied on this host or Stage 2 needs it);
-#   3 unavailable (skillspector missing, failed, produced no JSON, or Stage 2
-#     did not run to completion);
-#   4 blocked: Stage 2 confirmed a HIGH or CRITICAL finding nobody has
-#     acknowledged.
-#   SKILLSPECTOR_BIN overrides the binary (tests stub it).
-#   OSV lookup: Stage 1 posts the lockfile package names and versions to
-#   api.osv.dev to check them for known CVEs; this is the scan's one network
-#   call and it stays on by default. SKILLSPECTOR_OFFLINE=1 skips it: the scan
-#   runs in an empty network namespace (`unshare --user --net`), refused where
-#   that is unavailable (macOS, user namespaces disabled), the dependencies
-#   are checked against SkillSpector's small built-in list only, and the
-#   summary says deps=offline-fallback.
-#   This wrapper never installs anything; an install belongs in a throwaway
-#   sandbox or the test VM, from the NVIDIA GitHub source only.
+# skillspector-scan.sh — SkillSpector scan of one skill directory; stores the JSON report
+# where the caller asks. SKILLSPECTOR_PROVIDER picks the mode (ollama, nv_build, anthropic).
 
 set -u -o pipefail
 
@@ -71,7 +38,7 @@ esac
 
 bin="${SKILLSPECTOR_BIN:-skillspector}"
 if ! command -v "$bin" >/dev/null 2>&1; then
-    echo "skillspector-scan: unavailable: '$bin' not found. Install only in a throwaway sandbox or the test VM, and only from the NVIDIA GitHub source at a pinned rev: uv tool install git+https://github.com/NVIDIA/skillspector.git@d501c0d5035c2ed6385740a384d942bb05651fda . The SkillSpector name on the public Python package index is a malicious clone (OSV MAL-2026-6561); never install it from there." >&2
+    echo "skillspector-scan: unavailable: '$bin' not found. Install only in a throwaway sandbox or the test VM, and only from the NVIDIA GitHub source at a pinned rev: uv tool install git+https://github.com/NVIDIA/skillspector.git@9af01233e8f77a83c230829787e243e56d5c24e7 . The SkillSpector name on the public Python package index is a malicious clone (OSV MAL-2026-6561); never install it from there." >&2
     exit 3
 fi
 
@@ -94,8 +61,6 @@ out="$(mktemp "${TMPDIR:-/tmp}/skillspector-scan.XXXXXX")" || exit 3
 errf="$(mktemp "${TMPDIR:-/tmp}/skillspector-scan.err.XXXXXX")" || exit 3
 trap 'rm -f "$out" "$out.full" "$errf"' EXIT
 
-# rc 1 is skillspector's HIGH-finding exit, so the report decides there; any
-# other non-zero rc is a crash and never yields a stored report.
 llmflag=(--no-llm)
 [ "$full" = "1" ] && llmflag=()
 "${netdeny[@]+"${netdeny[@]}"}" "$bin" scan "$skill_dir" "${llmflag[@]+"${llmflag[@]}"}" --format json > "$out" 2> "$errf"

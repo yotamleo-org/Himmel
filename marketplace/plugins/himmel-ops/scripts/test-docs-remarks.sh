@@ -21,7 +21,6 @@ rules(){
     printf 'M02\tactive\tEvery claim is correct.\t2026-10-21\tdecisions (115)\tauthnticity and correctness for the docs\n' >>"$1"
 }
 
-# --- harvest: the chief's recorded remarks file
 rules "$td/r.tsv"
 printf '# date\tsource\tquote\n2026-10-27\tdecisions 350\twhy does this page   start with the history?\n' >"$td/chief.tsv"
 python3 "$tool" harvest --rules "$td/r.tsv" --remarks-file "$td/chief.tsv" --write >"$td/h.out" 2>"$td/h.err"
@@ -57,7 +56,6 @@ python3 "$tool" harvest --rules "$td/dry.tsv" --remarks-file "$td/chief.tsv" >"$
 check "harvest: dry run leaves the table alone" "$(grep -c . "$td/dry.tsv")" 3
 has "harvest: dry run prints the row" "$td/dry.out" $'M03\tcandidate'
 
-# --- harvest: operator comments on merged docs PRs, via a fake gh
 mkdir -p "$td/bin"
 cat >"$td/bin/gh" <<'GH'
 #!/usr/bin/env bash
@@ -95,7 +93,6 @@ lacks "gh: a PR with no docs page is skipped" "$td/g.tsv" 'code-only PR'
 
 check "harvest: no source is a usage error" "$(python3 "$tool" harvest --rules "$td/g.tsv" >/dev/null 2>&1; echo $?)" 2
 
-# --- scope: the changed docs pages of a diff, and the table's shape
 repo="$td/repo"
 mkdir -p "$repo/docs/archive" "$repo/site" "$repo/scripts"
 git -C "$repo" init -q
@@ -133,7 +130,6 @@ has "scope: a page renamed out of docs/ is in scope" "$td/mv.out" '- R docs/a.md
 (cd "$root" && python3 "$tool" scope --base HEAD --head HEAD) >"$td/real.out" 2>&1
 check "scope: the real remarks.tsv has a sound shape" "$?" 0
 
-# --- wiring: the advisory CI step and the templates
 ci="$root/.github/workflows/ci.yml"
 step="$(awk '/^  [a-z][a-z0-9-]*:/ { injob = ($1 == "lint:") } injob && /- name: docs-review scope/ { s = 1 } s && /^      - / && !/docs-review scope/ { exit } s { print }' "$ci")"
 case "$step" in *"continue-on-error: true"*) ok "ci: the lint job's docs-review step is advisory" ;; *) bad "ci: no advisory docs-review step in the lint job" ;; esac

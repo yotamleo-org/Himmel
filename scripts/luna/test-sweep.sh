@@ -18,13 +18,6 @@
 
 set -euo pipefail
 
-# grepq <text> [grep-args...] — a `grep -q` test against <text> with NO
-# pipeline. printf/echo-into-`grep -q` is a trap under this file's
-# `set -o pipefail`: grep -q exits the instant it matches, the producer
-# then takes SIGPIPE writing the remainder, and pipefail reports the
-# PIPELINE as failed — so a SUCCESSFUL match returns non-zero whenever
-# the match lands early in a large input. A here-string is not a pipeline,
-# so the status is grep's own verdict alone.
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -75,7 +68,6 @@ assert_stderr_contains() {
 echo "==> Smoke tests for $SWEEP"
 echo ""
 
-# Sanity
 [[ -x "$SWEEP" ]] || chmod +x "$SWEEP"
 
 echo "Case 1: --help renders and exits 0"
@@ -117,7 +109,6 @@ assert_stderr_contains "days-then-since message" "mutually exclusive" "$SWEEP" -
 assert_exit "since-then-days exits 1" 1 "$SWEEP" --since 2026-01-01 --days 3
 assert_stderr_contains "since-then-days message" "mutually exclusive" "$SWEEP" --since 2026-01-01 --days 3
 
-# pr_body_excerpt_of cuts at 600 characters, never mid-codepoint.
 eval "$(sed -n '/^pr_body_excerpt_of() {/,/^}/p' "$SWEEP")"
 if declare -F pr_body_excerpt_of >/dev/null; then
     multibyte_body=$(printf 'é%.0s' $(seq 1 400))

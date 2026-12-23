@@ -49,7 +49,7 @@ done
 out="$(jq -r '
   def ver_ok: . == null or (type == "string" and test("^[0-9]{1,5}([.][0-9]{1,5})?$"));
   def v: split(".") | [(.[0] | tonumber), ((.[1] // "0") | tonumber)];
-  def top_extra: keys - ["version", "updated", "family_defaults", "models"];
+  def top_extra: keys - ["version", "updated", "family_defaults", "models", "bands", "lines", "family_patterns"];
   (if (top_extra | length) > 0 then "unknown top-level keys: \(top_extra | join(","))" else empty end),
   (if .version != 1 then "version must be 1" else empty end),
   (if (.updated | type) != "string" or (.updated | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$") | not) then "updated must be YYYY-MM-DD" else empty end),
@@ -57,7 +57,7 @@ out="$(jq -r '
   (if (.models | type) != "array" or (.models | length) == 0 then "models must be a non-empty array" else empty end),
   (if (.models | type) == "array" then
     (.models | to_entries[] | .key as $i | .value as $m
-      | ($m | keys - ["id", "family", "line", "version", "status", "lanes", "provider_slugs", "priced"]) as $ex
+      | ($m | keys - ["id", "family", "line", "version", "status", "lanes", "provider_slugs", "context_window", "priced", "rank"]) as $ex
       | (if ($ex | length) > 0 then "models[\($i)] unknown keys: \($ex | join(","))" else empty end),
         (if ($m.id | type) != "string" or $m.id == "" then "models[\($i)] missing id" else empty end),
         (if ($m.family | type) != "string" or $m.family == "" then "models[\($i)] missing family" else empty end),
@@ -66,6 +66,7 @@ out="$(jq -r '
         (if ($m.status | IN("current", "selectable") | not) then "\($m.id // $i): invalid status \($m.status)" else empty end),
         (if $m.lanes != null and (($m.lanes | type) != "array" or ($m.lanes | length) == 0 or (all($m.lanes[]; type == "string" and . != "") | not)) then "\($m.id // $i): invalid lanes" else empty end),
         (if $m.priced != null and ($m.priced | type) != "boolean" then "\($m.id // $i): priced must be boolean" else empty end),
+        (if $m.context_window != null and (($m.context_window | type) != "number" or $m.context_window < 1 or ($m.context_window | floor) != $m.context_window) then "\($m.id // $i): context_window must be a positive integer" else empty end),
         (if $m.provider_slugs != null and (($m.provider_slugs | type) != "object" or (all($m.provider_slugs[]; type == "string" and . != "") | not)) then "\($m.id // $i): invalid provider_slugs" else empty end)),
     ([.models[].id] | group_by(.)[] | select(length > 1) | "duplicate id: \(.[0])"),
     ([.models[] | (.provider_slugs // {}) | to_entries[] | (.value | ascii_downcase)] | group_by(.)[] | select(length > 1) | "duplicate provider_slug: \(.[0])"),
@@ -86,7 +87,8 @@ out="$(jq -r '
            elif $hit.lanes != null then "family_defaults.\($fam) targets lane-restricted model \($tid)"
            else empty end),
         ([.models[].family] | unique[] | select($root.family_defaults[.] == null) | "family \(.) missing from family_defaults"))
-  else empty end)
+  else empty end),
+    ((.lines // {}) as $lines | [.models[].line] | unique[] | select($lines[.] == null) | "line \(.) has no entry in lines")
 ' "$LIST" 2>&1)"
 report "schema" "$out"
 
@@ -102,7 +104,7 @@ else
   out="$(while IFS=$'\t' read -r id ver; do
     [ -n "$id" ] || continue
     case "$id" in
-      claude-*|gpt-*)
+      (claude-*|gpt-*)
         parsed="$(printf '%s\n' "$id" | current_models_versions | awk -F '\t' 'NR == 1 { print $3, $4 }')"
         if [ "$ver" = "null" ]; then
           if [ -n "$parsed" ]; then
@@ -115,28 +117,28 @@ else
           continue
         fi
         vmaj="${ver%%.*}"
-        case "$ver" in *.*) vmin="${ver#*.}" ;; *) vmin=0 ;; esac
+        case "$ver" in (*.*) vmin="${ver#*.}" ;; (*) vmin=0 ;; esac
         read -r pmaj pmin <<< "$parsed"
         if [ "$((10#$pmaj))" -ne "$((10#$vmaj))" ] || [ "$((10#$pmin))" -ne "$((10#$vmin))" ]; then
           printf '%s: id version %s.%s disagrees with version field %s\n' "$id" "$pmaj" "$pmin" "$ver"
         fi ;;
-      gemini-*)
+      (gemini-*)
         gver="${id#gemini-}"
         gver="${gver%%-*}"
         case "$gver" in
-          [0-9]*)
+          ([0-9]*)
             if [ "$ver" = "null" ]; then
               printf '%s: versioned id has null version field\n' "$id"
               continue
             fi
             vmaj="${ver%%.*}"
-            case "$ver" in *.*) vmin="${ver#*.}" ;; *) vmin=0 ;; esac
+            case "$ver" in (*.*) vmin="${ver#*.}" ;; (*) vmin=0 ;; esac
             gmaj="${gver%%.*}"
-            case "$gver" in *.*) gmin="${gver#*.}" ;; *) gmin=0 ;; esac
+            case "$gver" in (*.*) gmin="${gver#*.}" ;; (*) gmin=0 ;; esac
             if [ "$((10#$gmaj))" -ne "$((10#$vmaj))" ] || [ "$((10#$gmin))" -ne "$((10#$vmin))" ]; then
               printf '%s: id version %s.%s disagrees with version field %s\n' "$id" "$gmaj" "$gmin" "$ver"
             fi ;;
-          *)
+          (*)
             if [ "$ver" != "null" ]; then
               printf '%s: non-versioned id disagrees with version field %s\n' "$id" "$ver"
             fi ;;
@@ -219,8 +221,20 @@ else
       test-*|*/test-*|*.test.*) continue ;;
     esac
     scanned_count=$((scanned_count + 1))
-    grep -q -F 'supported-models.json' "$TREE/$f" 2>/dev/null
-    g_rc=$?
+    if [ "$f" = scripts/cr/pr-check-context.sh ]; then
+      if body="$(sed -E \
+        -e "/^cr_guarded=\"scripts\/cr /,/\"\$/{/^(scripts\/[^ ]+ )*scripts\/models\/supported-models\.json( scripts\/[^ ]+)*\$/s#scripts/models/supported-models\.json##;}" \
+        -e "/^cr_pathspecs=\(':\(top\)scripts\/cr\/' /,/\)\$/{/^ *(':\(top\)scripts\/[^' ]+' )*':\(top\)scripts\/models\/supported-models\.json'( ':\(top\)scripts\/[^' ]+')*( \\\\)?\$/s#':\(top\)scripts/models/supported-models\.json'##;}" \
+        "$TREE/$f" 2>/dev/null)"; then
+        grep -q -F 'supported-models.json' <<< "$body"
+        g_rc=$?
+      else
+        g_rc=2
+      fi
+    else
+      grep -q -F 'supported-models.json' "$TREE/$f" 2>/dev/null
+      g_rc=$?
+    fi
     if [ "$g_rc" -eq 0 ]; then
       out="$out${out:+
 }$f names supported-models.json outside scripts/lib/supported-models.cjs"
@@ -286,7 +300,7 @@ fresh
 accepts "unedited fixture (with historical model-prices.tsv, coderabbit, and .md/.txt mentions) passes"
 
 fresh
-edit "$LN" '(.lanes[] | select(.id == "claudex") | .models) += [{id: "gpt-5.6-sol", model_class: "none", efforts: ["low"]}]'
+edit "$LN" '(.lanes[] | select(.id == "codex-t3") | .models) += [{id: "gpt-5.6-sol", model_class: "none", efforts: ["low"]}]'
 rejects "R3a lanes.json with gpt-5.6-sol fails" "gpt-5.6-sol"
 
 fresh
@@ -309,6 +323,36 @@ fresh
 printf '#!/usr/bin/env bash\ncat scripts/models/supported-models.json\n' > "$tmp/root/scripts/lib/second-reader.sh"
 rejects "R4b second .sh reader fails one-reader grep" "one-reader: scripts/lib/second-reader.sh"
 
+guard_list() {
+  mkdir -p "$tmp/root/scripts/cr" || bad "fixture mkdir failed"
+  printf '%s\n' 'cr_guarded="scripts/cr scripts/lib' \
+    'scripts/lanes/route.mjs scripts/models/supported-models.json' \
+    'scripts/qmd/vocab-expand.py"' \
+    "cr_pathspecs=(':(top)scripts/cr/' ':(top)scripts/lib/'" \
+    "    ':(top)scripts/lanes/route.mjs' ':(top)scripts/models/supported-models.json'" \
+    "    ':(top,exclude,glob)scripts/**/__pycache__/**')" \
+    > "$tmp/root/scripts/cr/pr-check-context.sh"
+}
+
+fresh
+guard_list
+accepts "R4b2 guard-list entries in pr-check-context.sh pass"
+
+fresh
+guard_list
+printf 'cat scripts/models/supported-models.json\n' >> "$tmp/root/scripts/cr/pr-check-context.sh"
+rejects "R4b3 a reader in pr-check-context.sh still fails" "one-reader: scripts/cr/pr-check-context.sh"
+
+fresh
+guard_list
+printf 'scripts/x.sh scripts/models/supported-models.json\n' >> "$tmp/root/scripts/cr/pr-check-context.sh"
+rejects "R4b4 a path-only line outside the declarations fails" "one-reader: scripts/cr/pr-check-context.sh"
+
+fresh
+guard_list
+printf "    ':(top)scripts/models/supported-models.json'\n" >> "$tmp/root/scripts/cr/pr-check-context.sh"
+rejects "R4b5 a pathspec-only line outside the declarations fails" "one-reader: scripts/cr/pr-check-context.sh"
+
 fresh
 edit "$SM" '(.models[] | select(.id == "gpt-6.1-sol") | .status) = "current"'
 rejects "R4c1 two current models in one line fails" "line gpt:sol has 2 current models"
@@ -324,6 +368,10 @@ rejects "R4c5 null version on versioned id fails" "gpt-6.2-sol: versioned id has
 fresh
 edit "$SM" '.extra_key = 1'
 rejects "R4c3 unknown top-level key fails closed" "unknown top-level keys: extra_key"
+
+fresh
+edit "$SM" 'del(.lines["gpt:sol"])'
+rejects "R4d a model line missing from lines fails" "line gpt:sol has no entry in lines"
 
 fresh
 edit "$SM" '.models += [{id: "gpt-9.9-phantom", family: "gpt", line: "gpt:phantom", version: "9.9", status: "selectable"}]'

@@ -1,36 +1,30 @@
 # Third-Party Notices
 
 himmel is licensed under the [MIT License](LICENSE). This file attributes the
-third-party code it depends on or vendors. The full dependency-license audit
-(HIMMEL-309) covered the combined shipping tree — every npm package plus the
-folded `templates/luna-second-brain/` second-brain template — and found a clean,
-fully permissive posture: no GPL/AGPL/LGPL/SSPL or unknown licenses. MIT is clean
-to apply as the root license.
+third-party code it depends on or vendors.
 
 ## npm dependencies
 
-himmel's Node packages (`scripts/jira`, `scripts/himmel-run`,
-`marketplace/plugins/obsidian-triage/tools`, `marketplace/plugins/telegram-himmel`,
-`plugins/himmel-gh`, `plugins/himmel-jira`) declare their dependencies in
+himmel's Node packages (every committed `package.json` under `scripts/`,
+`plugins/`, `marketplace/plugins/` and `site/`) declare their dependencies in
 `package.json`; the dependencies themselves are **not redistributed in this
-repository** — they are fetched by `npm install` and each carries its own license.
+repository** — they are fetched by the package manager and each carries its own
+license.
 
-Every production dependency resolves to a permissive, MIT-compatible license. The
-pre-push gate `scripts/hooks/check-npm-licenses.sh` enforces this allowlist on
-every push:
+The pre-push gate `scripts/hooks/check-npm-licenses.sh` fails the push when a
+production dependency of an npm-managed package carries a license outside this
+allowlist. A package managed with Bun (a `bun.lock` and no `package-lock.json`)
+is skipped by that gate:
 
 ```
 MIT  ISC  BSD-2-Clause  BSD-3-Clause  Apache-2.0  CC0-1.0  Unlicense  0BSD  Python-2.0  PSF-2.0
 ```
 
-As of the HIMMEL-309 audit, the production dependency tree resolved almost
-entirely to MIT and ISC, with a small permissive remainder: Apache-2.0
-(`playwright`, `playwright-core`), BSD-2-Clause, and BSD-3-Clause. Two tags worth
-a note, both permissive:
+Two allowlist tags worth a note, both permissive:
 
-- **`Python-2.0`** — `argparse` (a transitive dependency of `js-yaml`). The
-  package is dual-licensed MIT / Python-2.0; the PSF License is permissive and
-  GPL-compatible.
+- **`PSF-2.0`** — `argparse` (a transitive dependency of `js-yaml` in
+  `marketplace/plugins/obsidian-triage/tools`). The PSF License is permissive
+  and GPL-compatible.
 - **`Unlicense`** — a public-domain dedication (see the vendored Obsidian plugin
   below), imposing no conditions.
 
@@ -42,7 +36,7 @@ is an Apache-2.0 fork (see Vendored forks).
 The `templates/luna-second-brain/` template ships a working Obsidian vault that
 includes pre-built community plugins under `.obsidian/plugins/` (enabled by
 default), plus one opt-in plugin vendored under `optional/plugins/`
-(`github-sync` — HIMMEL-3066; not installed by default, see
+(`github-sync`; not installed by default, see
 `.obsidian/PLUGINS-SETUP.md`). Each retains its upstream `LICENSE` file in its
 plugin directory; all are permissive.
 
@@ -63,13 +57,23 @@ under their upstream **Apache-2.0** license:
 - `marketplace/plugins/telegram-himmel` — see its `LICENSE` and `NOTICE`.
 - `scripts/cr/floor-reviewer.md` — the `code-reviewer` agent of `pr-review-toolkit`
   (`anthropics/claude-plugins-official`, Apache-2.0, © Anthropic), modified by
-  himmel: no confidence floor (HIMMEL-480, HIMMEL-1405) and a verify-before-critical
-  rule (HIMMEL-178). See `scripts/cr/LICENSE-floor-reviewer` (Apache-2.0 text) and
+  himmel: no confidence floor and a verify-before-critical
+  rule. See `scripts/cr/LICENSE-floor-reviewer` (Apache-2.0 text) and
   `scripts/cr/NOTICE-floor-reviewer`.
+
+## Vendored fonts
+
+The config UI serves two typefaces from `scripts/config-ui/public/fonts/`, both under the
+**SIL Open Font License 1.1**:
+
+- **Familjen Grotesk**, © 2021 The Familjen Grotesk Project Authors. Licence text:
+  `scripts/config-ui/public/fonts/OFL-familjen-grotesk.txt`.
+- **IBM Plex Mono**, © 2017 IBM Corp., with the reserved font name "Plex". The style sheet
+  names it "Himmel Mono". Licence text: `scripts/config-ui/public/fonts/OFL-ibm-plex.txt`.
 
 ## Vendored skill content
 
-`marketplace/plugins/lean-skills` (HIMMEL-3064) copies skill directories
+`marketplace/plugins/lean-skills` copies skill directories
 verbatim from two MIT-licensed upstreams, each under its own carried-forward
 license file:
 

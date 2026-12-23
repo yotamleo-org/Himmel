@@ -2,9 +2,6 @@
 # launch-profile-ok-file: experiment probe; it measures a specific headless claude config, so a role profile would change the measurement
 # Probe 3c: project-tier skill
 # discovery. cwd = a directory whose own ./.claude/skills/ holds the skill, no
-# --bare, no --add-dir. fakekey_run runs claude with cwd = its outdir, so the
-# outdir IS the project. Verified by ARTIFACT: the skill is listed in the
-# stream-json init event.
 # shellcheck source=./common.sh
 # shellcheck disable=SC1091
 . "$(dirname "${BASH_SOURCE[0]}")/common.sh"

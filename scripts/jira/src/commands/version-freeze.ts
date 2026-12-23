@@ -12,9 +12,6 @@ import { releaseRoot } from '../release/paths.js';
 import { PLACEHOLDER } from '../release/operator-acts.js';
 import type { JiraIssue } from '../types.js';
 
-// A version's scope is frozen by two description lines, `frozen: <date>` and
-// `frozen-keys: A,B`; the open set also carries label `scope-<v>`.
-
 type Issue = JiraIssue & {
   fields: JiraIssue['fields'] & { labels?: string[]; status: { name: string; statusCategory?: { key?: string } } };
 };
@@ -32,7 +29,6 @@ export function parseFrozen(description: string | undefined): { date: string; ke
   return { date, keys: raw.split(',').map((k) => k.trim()).filter((k) => k.length > 0) };
 }
 
-// Same marker as `create --chief-override`.
 export function hasConsoleMarker(): boolean {
   return process.env.HIMMEL_CONSOLE === '1';
 }
@@ -97,7 +93,6 @@ export function bucketDefault(): string {
   return dirname(root);
 }
 
-// Swapped by tests; the CLI never touches it.
 export const probes = { mainCi: mainCiGreen, owedOpen: owedOpenDefault, bucket: bucketDefault };
 
 async function findVersion(project: string, name: string) {
@@ -114,21 +109,36 @@ const openMembers = (project: string, name: string) =>
 
 const inKeys = (keys: string[]) => `key in (${keys.join(',')})`;
 
-// Jira rejects the whole `key in (...)` query with HTTP 400 when one key no longer
-// exists; retry key by key so a deleted key is absent from the result (read as open).
-async function searchKeys(keys: string[], tail = '', labels = false): ReturnType<typeof searchAllIssues> {
+const KEY_BATCH_SIZE = 50;
+const httpStatus = (e: unknown) => /^HTTP (\d{3})\b/.exec(e instanceof Error ? e.message : '')?.[1];
+
+async function searchBatch(keys: string[], tail: string, labels: boolean): ReturnType<typeof searchAllIssues> {
   try {
     return await searchAllIssues(`${inKeys(keys)}${tail}`, SEARCH_LIMIT, request, labels);
   } catch (e) {
-    if (!/^HTTP 400\b/.test(e instanceof Error ? e.message : '')) throw e;
+    const status = httpStatus(e);
+    if (status === '414' && keys.length > 1) {
+      const mid = keys.length >> 1;
+      return [...(await searchBatch(keys.slice(0, mid), tail, labels)), ...(await searchBatch(keys.slice(mid), tail, labels))];
+    }
+    if (status !== '400') throw e;
   }
   const found: Awaited<ReturnType<typeof searchAllIssues>> = [];
   for (const k of keys) {
     try {
       found.push(...(await searchAllIssues(`key = ${k}${tail}`, SEARCH_LIMIT, request, labels)));
     } catch (e) {
-      if (!/^HTTP 400\b/.test(e instanceof Error ? e.message : '')) throw e;
+      if (httpStatus(e) !== '400') throw e;
     }
+  }
+  return found;
+}
+
+export async function searchKeys(keys: string[], tail = '', labels = false): ReturnType<typeof searchAllIssues> {
+  const unique = [...new Set(keys)];
+  const found: Awaited<ReturnType<typeof searchAllIssues>> = [];
+  for (let i = 0; i < unique.length; i += KEY_BATCH_SIZE) {
+    found.push(...(await searchBatch(unique.slice(i, i + KEY_BATCH_SIZE), tail, labels)));
   }
   return found;
 }
@@ -162,7 +172,6 @@ export async function freezeVersion(
   const base = (version.description ?? '').trimEnd();
   const description = base === '' ? block : `${base}\n${block}`;
   if (opts.dryRun) return `Would freeze ${name} on ${date}: ${keys.length} ticket(s) labelled scope-${name}\n${keys.join(',')}`;
-  // Label first: a failed label leaves the version unfrozen, so the freeze can be retried.
   for (const key of keys) await addLabel(key, `scope-${name}`);
   await request('PUT', `/version/${version.id}`, { description });
   return `Froze ${name} on ${date}: ${keys.length} ticket(s) labelled scope-${name}`;
@@ -189,12 +198,6 @@ interface Readiness {
 
 const list = (keys: string[]) => keys.join(',');
 
-// A key in the version that is not in the frozen list was admitted after the
-// freeze: a ledger row (a gate or chief-override filing, or an rm-admit)
-// gives it a reason, none makes it a leak; the key's latest row decides, so a
-// removal or deferral after an admission withdraws it. A Done key without a row is a
-// Done-fold, not a leak. A row keyed by a check id (a version-ready override)
-// is not an admission.
 const isAdmission = (l: Admission) => l.kind !== 'deferral' && l.kind !== 'rm-remove' && KEY.test(l.key);
 
 async function readinessRows(
@@ -278,8 +281,6 @@ async function readinessRows(
   });
   const ci = probes.mainCi(sha);
   rows.push({ id: 'main-ci', ok: ci.ok, detail: ci.detail });
-  // The Done-fold stamps each Done ticket with the version; a Done frozen key
-  // that lacks it means the fold has not run for the range.
   const unfolded =
     frozen && frozen.keys.length > 0
       ? await searchKeys(frozen.keys, ` AND statusCategory = Done AND (fixVersion != "${name}" OR fixVersion is EMPTY)`)
@@ -428,11 +429,6 @@ export async function versionReady(
   return out;
 }
 
-// The fixVersion moves first, each change read back, so a failed move throws
-// before the label or the ledger row claims a deferral that did not happen.
-// The target goes on before the source comes off, so a refused target leaves
-// the ticket where it was. A source that stays on takes the target off again;
-// a source that cannot be read back leaves both and says so.
 export async function deferTicket(key: string, version: string, reason: string | undefined, to?: string, by?: string): Promise<string> {
   if (!hasConsoleMarker()) throw new Error('version-defer needs the chief marker: only the chief defers a frozen ticket');
   if (!reason?.trim()) throw new Error('version-defer: --reason is mandatory');

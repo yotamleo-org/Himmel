@@ -11,7 +11,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 case "${1:-}" in
   "") out="$here/../../docs/agui-live-run.gif" ;;
   /*) out="$1" ;;
-  *) out="$PWD/$1" ;;  # resolved before the cd below, so a relative path means the caller's cwd
+  *) out="$PWD/$1" ;;
 esac
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/agui-gif.XXXXXX")" || exit 1
 trap 'rm -rf "$tmp"' EXIT
@@ -24,7 +24,7 @@ cd "$here"
 AGUI_FRAMES="$tmp/frames" bun x playwright test -c playwright.record.config.ts record-agui
 
 mkdir -p "$(dirname "$out")"
-frames=(-framerate 8 -i "$tmp/frames/%05d.png")  # 8 = 1000 / FRAME_MS in record-agui.rec.ts
+frames=(-framerate 8 -i "$tmp/frames/%05d.png")
 ffmpeg -loglevel error -y "${frames[@]}" -vf "palettegen=max_colors=64:stats_mode=full" "$tmp/palette.png"
 ffmpeg -loglevel error -y "${frames[@]}" -i "$tmp/palette.png" -lavfi "[0:v][1:v] paletteuse=dither=none:diff_mode=rectangle" "$out"
 echo "wrote $out ($(wc -c <"$out") bytes)"

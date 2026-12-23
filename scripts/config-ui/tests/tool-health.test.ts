@@ -1,23 +1,29 @@
 // three seeded digests exercise the real ledger writer and server rate math.
 import { test, expect, afterEach } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, statSync, truncateSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import * as sources from "../health-sources";
-import { rollupToolHealth } from "../../eval/worker-digest/tool-health.mjs";
+import { chainLogPaths, chainWindow, createChainReader, readChainLogs, rollupChain } from "../../eval/worker-digest/chain-incidents.mjs";
+import { GUARD_FP_VERDICT, guardFpFromLogs, guardVerdict, rollupToolHealth } from "../../eval/worker-digest/tool-health.mjs";
 import { buildRecord } from "../../eval/worker-digest/tool-health-record.mjs";
 import { startServer } from "../server";
 import { navLinks, parseLanding } from "../public/nav.js";
+import { telemetryWorld, type TelemetryWorld } from "./telemetry-fixture";
+import { readT3ToolRowsAsync } from "../t3-tool-health";
+import { readStoreCoverage } from "../../telemetry/read.mjs";
+import { Database } from "bun:sqlite";
 
 const dirs: string[] = [];
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
 const agent = { id: "main", role: "agent", kind: null, model: "gpt-6.1-sol" };
+const isolated = (dir: string) => ({ ...process.env, HOME: dir, HIMMELCTL_CACHE_DIR: join(dir, "himmelctl-cache") });
 function seed() {
   const dir = mkdtempSync(join(tmpdir(), "tool-health-")); dirs.push(dir);
   const evals = join(dir, "eval.jsonl"), failures = join(dir, "fail.jsonl");
   const samples = [
     { lane: "native", bash: 10, read: 10, errors: 2, denied: 1, recovered: true },
-    { lane: "claudex", bash: 30, read: 10, errors: 1, denied: 3, recovered: false },
+    { lane: "openrouter", bash: 30, read: 10, errors: 1, denied: 3, recovered: false },
     { lane: "native", bash: 10, read: 0, errors: 0, denied: 1, recovered: null },
   ];
   for (const [i, s] of samples.entries()) {
@@ -29,7 +35,7 @@ function seed() {
       tool_health: [{ agent, lane: s.lane, tool: "Bash", calls: s.bash, failures: s.errors + s.denied, errors: s.errors, denials: s.denied, classes: { ...(s.denied ? { "denied/read-clamp": s.denied } : {}), ...(s.errors ? { "error/Bash": s.errors } : {}) } }, { agent, lane: s.lane, tool: "Read", calls: s.read, failures: 0, errors: 0, denials: 0, classes: {} }],
       failures: [row("denied/read-clamp", s.denied, s.recovered), ...(s.errors ? [row("error/Bash", s.errors, null)] : [])] };
     const file = join(dir, `digest${i}.json`); writeFileSync(file, JSON.stringify(digest));
-    const r = Bun.spawnSync(["python3", resolve(import.meta.dir, "../../eval/worker-digest/worker_ledger.py"), "record", "--digest", file, "--lane", s.lane, "--worker", `N${i + 1}`, "--failures-ledger", failures, "--eval-ledger", evals, "--state-dir", join(dir, "state")]);
+    const r = Bun.spawnSync(["python3", resolve(import.meta.dir, "../../eval/worker-digest/worker_ledger.py"), "record", "--digest", file, "--lane", s.lane, "--worker", `N${i + 1}`, "--failures-ledger", failures, "--eval-ledger", evals, "--state-dir", join(dir, "state")], { env: isolated(dir) });
     expect(r.exitCode).toBe(0);
   }
   const config = join(dir, "claude-config"); mkdirSync(config);
@@ -47,14 +53,40 @@ test("three digests use weighted calls, not the mean of session percentages", ()
   expect(data.tools.find((r: any) => r.tool === "Bash").trend).toHaveLength(7);
 });
 
+test("a Claude journal's missing-tool calls and real tool names survive the digest, the ledger and the rollup", () => {
+  const dir = mkdtempSync(join(tmpdir(), "tool-health-missing-")); dirs.push(dir);
+  const session = "48160000-0000-4000-8000-0000000000aa", lines: string[] = [];
+  const pair = (id: string, name: string, text: string) => {
+    lines.push(JSON.stringify({ type: "assistant", uuid: `a-${id}`, message: { model: "claude-sonnet-5-5", id: `msg_${id}`, role: "assistant", content: [{ type: "tool_use", id, name, input: {} }] }, sessionId: session, timestamp: "2026-10-07T12:00:01.000Z", isSidechain: false }));
+    lines.push(JSON.stringify({ type: "user", uuid: `u-${id}`, message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: text, is_error: true }] }, sessionId: session, timestamp: "2026-10-07T12:00:02.000Z", isSidechain: false }));
+  };
+  pair("t1", "Grep", "<tool_use_error>Error: No such tool available: Grep. Grep is disabled for this session.</tool_use_error>");
+  pair("t2", "Grep", "Error: No such tool available: Grep");
+  pair("t3", "Glob", "Tool 'Glob' not found");
+  pair("t4", "Monitor", "Monitor crashed: the runner is gone");
+  const journalFile = join(dir, `${session}.jsonl`); writeFileSync(journalFile, lines.join("\n") + "\n");
+  const dig = Bun.spawnSync(["bun", resolve(import.meta.dir, "../../eval/worker-digest/worker-digest.ts"), "--transcript", journalFile], { env: isolated(dir) });
+  expect(dig.exitCode).toBe(0);
+  const file = join(dir, "digest.json"); writeFileSync(file, dig.stdout.toString());
+  const evals = join(dir, "eval.jsonl"), failures = join(dir, "fail.jsonl");
+  const rec = Bun.spawnSync(["python3", resolve(import.meta.dir, "../../eval/worker-digest/worker_ledger.py"), "record", "--digest", file, "--lane", "native", "--worker", "N9", "--failures-ledger", failures, "--eval-ledger", evals, "--state-dir", join(dir, "state")], { env: isolated(dir) });
+  expect(rec.exitCode).toBe(0);
+  const data = read({ HOME: dir, HIMMEL_EVAL_RUNS_LEDGER: evals, HIMMEL_WORKER_SESSION_FAILURES_LEDGER: failures, CLAUDE_CONFIG_DIR: join(dir, "claude-config") });
+  const tool = (n: string) => data.tools.find((r: any) => r.tool === n);
+  expect(tool("Grep")).toMatchObject({ calls: 2, failures: 0, errors: 0, rate: 0, error_rate: 0 });
+  expect(tool("Glob")).toMatchObject({ calls: 1, failures: 0, errors: 0, rate: 0 });
+  expect(tool("Monitor")).toMatchObject({ calls: 1, failures: 1, errors: 1, rate: 1 });
+  expect(tool("other")).toBeUndefined();
+});
+
 test("lane filters and comparisons use per-lane call totals; recovery excludes unknown rows", () => {
   const env = seed(), data = read(env, new URLSearchParams({ lane: "native", days: "30" }));
   expect(data.tools.find((r: any) => r.tool === "Bash")).toMatchObject({ calls: 20, failures: 4, rate: 0.2, recovery_rate: 1 });
   expect(data.tools.find((r: any) => r.tool === "Bash").trend).toHaveLength(30);
   const comparison = read(env).comparison.find((r: any) => r.metric === "calls_per_100" && r.key === "Bash");
   expect(comparison.values.native).toBeCloseTo(200 / 3);
-  expect(comparison.values.claudex).toBe(75);
-  expect(comparison.delta.claudex).toBeCloseTo(25 / 3);
+  expect(comparison.values.openrouter).toBe(75);
+  expect(comparison.delta.openrouter).toBeCloseTo(25 / 3);
   expect(read(env, new URLSearchParams({ model: "absent" })).tools).toEqual([]);
   expect(read(env, new URLSearchParams({ role: "console" })).tools).toEqual([]);
 });
@@ -65,7 +97,6 @@ test("legacy digests keep failures visible without inventing a zero rate", () =>
   for (const r of lines) { delete r.meta.tool_health; r.config.digest_v = 1; }
   writeFileSync(env.HIMMEL_EVAL_RUNS_LEDGER, lines.map(JSON.stringify).join("\n") + "\n");
   const data = read(env);
-  // The 3 errors are Bash's; the 5 denials name no tool, so they sit in the explicit legacy-unknown bucket.
   expect(data.tools.find((r: any) => r.tool === "Bash")).toMatchObject({ calls: null, failures: 3, rate: null });
   expect(data.tools.find((r: any) => r.tool === "(unknown)")).toMatchObject({ calls: null, failures: 5, denials: 5, rate: null });
   expect(data.hooks[0].rate).toBeNull();
@@ -75,7 +106,7 @@ test("recorded worker-doc lane overrides extractor provenance and stamps every p
   const env = seed(), dir = dirs[dirs.length - 1];
   const doc = join(dir, "worker.md"), file = join(dir, "digest0.json"), evals = join(dir, "doc-eval.jsonl"), state = join(dir, "doc-state");
   writeFileSync(doc, "> Sibling N2 uses native lane.\n# N1 (gpt-6.1-sol, cloud lane, headed)\n");
-  const r = Bun.spawnSync(["python3", resolve(import.meta.dir, "../../eval/worker-digest/worker_ledger.py"), "record", "--digest", file, "--doc", doc, "--worker", "N1", "--failures-ledger", join(dir, "doc-fail.jsonl"), "--eval-ledger", evals, "--state-dir", state]);
+  const r = Bun.spawnSync(["python3", resolve(import.meta.dir, "../../eval/worker-digest/worker_ledger.py"), "record", "--digest", file, "--doc", doc, "--worker", "N1", "--failures-ledger", join(dir, "doc-fail.jsonl"), "--eval-ledger", evals, "--state-dir", state], { env: isolated(dir) });
   expect(r.exitCode).toBe(0);
   const row = JSON.parse(readFileSync(evals, "utf8"));
   expect(row.lane).toBe("cloud");
@@ -86,13 +117,30 @@ test("recorded worker-doc lane overrides extractor provenance and stamps every p
   expect(read({ ...env, HIMMEL_EVAL_RUNS_LEDGER: evals }).daily[0].lane).toBe("cloud");
 });
 
+test("a native launch record in the caller's cache does not override the worker doc's cloud lane", () => {
+  const parent = mkdtempSync(join(tmpdir(), "tool-health-parent-")); dirs.push(parent);
+  mkdirSync(join(parent, "launch-logs"));
+  writeFileSync(join(parent, "launch-logs", "worker.log"), "headed-arm-worker: profile=user lane=native model=opus role=resume session=worker launched=2026-11-28T06:41:13Z\n");
+  const saved = { HOME: process.env.HOME, HIMMELCTL_CACHE_DIR: process.env.HIMMELCTL_CACHE_DIR };
+  process.env.HOME = parent; process.env.HIMMELCTL_CACHE_DIR = parent;
+  try {
+    seed(); const dir = dirs[dirs.length - 1];
+    const doc = join(dir, "worker.md"), evals = join(dir, "parent-eval.jsonl");
+    writeFileSync(doc, "# N1 (gpt-6.1-sol, cloud lane, headed)\n");
+    const r = Bun.spawnSync(["python3", resolve(import.meta.dir, "../../eval/worker-digest/worker_ledger.py"), "record", "--digest", join(dir, "digest0.json"), "--doc", doc, "--worker", "N1", "--failures-ledger", join(dir, "parent-fail.jsonl"), "--eval-ledger", evals, "--state-dir", join(dir, "parent-state")], { env: isolated(dir) });
+    expect(r.exitCode).toBe(0);
+    expect(JSON.parse(readFileSync(evals, "utf8")).lane).toBe("cloud");
+  } finally {
+    for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  }
+});
+
 test("a session with no tool_health is left out of the denominators and counted, so the window keeps its numbers", () => {
   const env = seed();
   const rows = readFileSync(env.HIMMEL_EVAL_RUNS_LEDGER, "utf8").trim().split("\n").map((l: string) => JSON.parse(l));
   delete rows[0].meta.tool_health;
   writeFileSync(env.HIMMEL_EVAL_RUNS_LEDGER, rows.map(JSON.stringify).join("\n") + "\n");
   const data = read(env, new URLSearchParams({ days: "30" }));
-  // Two sessions are counted (claudex 30 + native 10 Bash calls, 1 + 3 + 1 denials/errors), the third is named in the count.
   expect(data.tools.find((r: any) => r.tool === "Bash")).toMatchObject({ calls: 40, failures: 5, rate: 0.125 });
   expect(data.hooks.find((r: any) => r.class === "denied/read-clamp")).toMatchObject({ calls: 40, failures: 4, rate: 0.1 });
   expect(data.totalCalls).toBe(50);
@@ -130,12 +178,11 @@ test("a mixed legacy population leaves the legacy session out of every denominat
   delete rows[0].meta.tool_health;
   writeFileSync(env.HIMMEL_EVAL_RUNS_LEDGER, rows.map(JSON.stringify).join("\n") + "\n");
   const data = read(env);
-  // The legacy session is counted apart (coverage), so what is left is a clean rate over the sessions that have data.
   expect(data.tools.find((r: any) => r.tool === "Bash")).toMatchObject({ calls: 40, failures: 5, rate: 0.125 });
   expect(data.tools.find((r: any) => r.tool === "(unknown)")).toBeUndefined();
   expect(data.tools.reduce((n: number, t: any) => n + t.failures, 0)).toBe(5);
   expect(data.daily.find((r: any) => r.tool === "Bash" && r.lane === "native")).toMatchObject({ calls: 10, rate: 0.1 });
-  expect(read(env, new URLSearchParams({ lane: "claudex" })).tools.find((r: any) => r.tool === "Bash").calls).toBe(30);
+  expect(read(env, new URLSearchParams({ lane: "openrouter" })).tools.find((r: any) => r.tool === "Bash").calls).toBe(30);
 });
 
 test("a session spanning midnight assigns each call cohort to its actual UTC day", () => {
@@ -244,7 +291,7 @@ test("authenticated read-only route renders the seeded rates and session drilldo
 function seedProfiles() {
   const env = seed();
   const rows = readFileSync(env.HIMMEL_EVAL_RUNS_LEDGER, "utf8").trim().split("\n").map((l: string) => JSON.parse(l));
-  rows.forEach((r: any, i: number) => { if (i < 2) for (const h of r.meta.tool_health) h.profile = i === 0 ? "leg-impl" : "judge"; });
+  rows.forEach((r: any, i: number) => { if (i < 2) for (const h of r.meta.tool_health) h.profile = i === 0 ? "worker-impl" : "judge"; });
   writeFileSync(env.HIMMEL_EVAL_RUNS_LEDGER, rows.map(JSON.stringify).join("\n") + "\n");
   const listing = join(dirs[dirs.length - 1], "listing.json");
   writeFileSync(listing, JSON.stringify({ "worker-impl": { Bash: 0, mcp__qmd__query: 900 }, judge: { Read: 0 } }));
@@ -347,7 +394,7 @@ test("the page renders the role x lane x profile cross-tab and names the unknown
   const html = renderToolHealth({ data: read(env) }, "t");
   expect(html).toContain("Role, lane and profile");
   expect(html).toContain('data-cross-tab="worker native worker-impl"');
-  expect(html).toContain('data-cross-tab="judge claudex console-judge"');
+  expect(html).toContain('data-cross-tab="judge openrouter console-judge"');
   expect(html).toContain('data-cross-tab="other unknown unknown"');
   expect(html).toContain("Lane unknown: 14.3% of calls (1 of 3 sessions)");
   expect(html).toContain("release-manager (1 sessions, 10 calls)");
@@ -355,12 +402,11 @@ test("the page renders the role x lane x profile cross-tab and names the unknown
 
 test("Tool health navigation carries tokens only in fragments", () => {
   const token = "a".repeat(64);
-  const link = navLinks({ here: "agui", token, current: "fleet" }).find((r: any) => r.id === "toolhealth");
+  const link = navLinks({ here: "agui", token, current: "fleet", layers: { toolhealth: true } }).find((r: any) => r.id === "toolhealth");
   expect(link?.href).toBe(`/#t=${token}&page=toolhealth`);
   expect(parseLanding(`#t=${token}&page=toolhealth`)?.page).toBe("toolhealth");
 });
 
-// Spec 0.4 a/d: profile to role, and Bash by command and cause joined to rtk history.
 function seedSplit() {
   const env = seed();
   const rows = readFileSync(env.HIMMEL_EVAL_RUNS_LEDGER, "utf8").trim().split("\n").map((l: string) => JSON.parse(l));
@@ -390,17 +436,16 @@ test("roles map from the launch profile, sum to the fleet, and an unmapped profi
 
 test("the role x lane x profile cross-tab sums to the fleet and the unknown share is named, not inferred", async () => {
   const { teamOf } = await import("../../eval/worker-digest/tool-health.mjs");
-  expect([teamOf("console"), teamOf("console-relay"), teamOf("leg-impl"), teamOf("worker-docs"), teamOf("worker-eval")]).toEqual(["chief", "chief-relay", "worker", "worker", "worker"]);
+  expect([teamOf("chief"), teamOf("chief-relay"), teamOf("worker-impl"), teamOf("worker-docs"), teamOf("worker-eval")]).toEqual(["chief", "chief-relay", "worker", "worker", "worker"]);
   const data = read(seedSplit());
   expect(data.cross_tab).toEqual([
-    { team: "judge", lane: "claudex", profile: "console-judge", sessions: 1, calls: 40, failures: 4, denials: 3 },
+    { team: "judge", lane: "openrouter", profile: "console-judge", sessions: 1, calls: 40, failures: 4, denials: 3 },
     { team: "other", lane: "native", profile: "unknown", sessions: 1, calls: 10, failures: 1, denials: 1 },
     { team: "worker", lane: "native", profile: "worker-impl", sessions: 1, calls: 20, failures: 3, denials: 1 },
   ]);
   expect(data.cross_tab.reduce((n: number, c: any) => n + c.calls, 0)).toBe(data.totalCalls);
   expect(data.attribution).toMatchObject({ calls: 70, lane_unknown_calls: 0, lane_unknown_share: 0, profile_unknown_calls: 10, remainder: [] });
   expect(data.attribution.profile_unknown_share).toBeCloseTo(10 / 70);
-  // a session no launch record names stays unknown, and the remainder says what kind of session it was
   const env = seedSplit();
   const rows = readFileSync(env.HIMMEL_EVAL_RUNS_LEDGER, "utf8").trim().split("\n").map((l: string) => JSON.parse(l));
   rows[2].lane = "unknown"; rows[2].meta.launch_gap = "release-manager";
@@ -408,7 +453,6 @@ test("the role x lane x profile cross-tab sums to the fleet and the unknown shar
   const gap = read(env).attribution;
   expect(gap.remainder).toEqual([{ kind: "release-manager", sessions: 1, calls: 10 }]);
   expect(gap).toMatchObject({ lane_unknown_calls: 10, lane_unknown_sessions: 1, sessions: 3 });
-  // a row written before the kind was kept is named for what it is
   delete rows[2].meta.launch_gap;
   writeFileSync(env.HIMMEL_EVAL_RUNS_LEDGER, rows.map((r: any) => JSON.stringify(r)).join("\n") + "\n");
   expect(read(env).attribution.remainder).toEqual([{ kind: "not-restamped", sessions: 1, calls: 10 }]);
@@ -438,7 +482,7 @@ test("Bash rolls up by command head and cause; rtk joins by call id and a missin
   const native = readRtk(env, () => ({ state: "ok", byId, duplicates: 0 }), new URLSearchParams({ lane: "native" }));
   expect(native.bash.commands.map((c: any) => c.head)).toEqual(["git", "cat", "other"]);
   expect(native.bash.fleet.bash.calls).toBe(2);
-  expect(read(env).bash.rtk.state).toBe("absent"); // the page's default join, over a HOME with no history.db
+  expect(read(env).bash.rtk.state).toBe("absent");
   const { readToolHealth: rollupOnly } = await import("../../eval/worker-digest/tool-health.mjs");
   const unread = rollupOnly(env, new URLSearchParams(), Date.parse("2026-10-07T23:59:00Z"));
   expect(unread.bash.rtk).toEqual({ state: "not-read", matched: null, unmatched: null, duplicates: null });
@@ -449,7 +493,6 @@ test("Bash rolls up by command head and cause; rtk joins by call id and a missin
   expect(readRtk(env, () => { throw new Error("locked"); }).bash.rtk.state).toBe("error");
 });
 
-// Build spec section 4 fixture P (P1-P3 on 26-28 Oct) and the v9 page proofs P-A1 to P-A19.
 const P_NOW = Date.parse("2026-10-28T23:59:00Z");
 function seedP(drop?: (rows: any[]) => void) {
   const env = seed();
@@ -725,7 +768,6 @@ test("a hook on a non-tool event has no derived runs, and a command's bash count
   expect(cmds.git).toEqual(["git", "3", "1", "1", "0"]);
 });
 
-// ---- refused-tool attribution and the option-B guard rate. Hand-built ledger rows, no writer, no HOME.
 const B_NOW = Date.parse("2026-10-28T23:59:00Z");
 const bSession = (n: number) => "48160000-0000-4000-8000-0000000001" + String(n).padStart(2, "0");
 const bEval = (n: number, health?: any[], over: any = {}) => ({ eval: "leg-trajectory", run_id: bSession(n), status: "ok", ts: "2026-10-28T12:00:00Z", lane: "native", model: "gpt-6.1-sol", config: {},
@@ -741,7 +783,6 @@ const guardOf = (d: any, cls: string) => d.hooks.find((h: any) => h.class === cl
 const readPE = (env: object, eligible: any) => (sources as any).readToolHealth(env, new URLSearchParams(), P_NOW, { rtk: () => ({ state: "absent" }), eligible });
 const SECRETS = ["Bash", "PowerShell", "Read", "Grep"], CLAMP = ["Bash", "Read", "Grep"];
 const WIRED = { "block-read-secrets": SECRETS, "read-clamp": CLAMP, "block-write-into-main-checkout": ["Bash"] };
-// Fixture Q: Bash 4, Read 3, Grep 2, PowerShell 1 calls; three secrets refusals, one read-clamp, one write-into-main.
 const qEvals = () => [bEval(1, [bTool("Bash", 4, { "denied/block-read-secrets": 1, "denied/block-write-into-main-checkout": 1 }),
   bTool("Read", 3, { "denied/block-read-secrets": 1, "denied/read-clamp": 1 }), bTool("Grep", 2), bTool("PowerShell", 1, { "denied/block-read-secrets": 1 })])];
 const qFails = () => [bFail(1, "denied/block-read-secrets", 3), bFail(1, "denied/read-clamp", 1), bFail(1, "denied/block-write-into-main-checkout", 1)];
@@ -751,13 +792,11 @@ test("eligible-tools-follow-effective-matchers", () => {
   expect(guardOf(d, "denied/block-read-secrets")).toMatchObject({ failures: 3, eligible_calls: 10, eligible_rate: 0.3, eligible_by_tool: { Bash: 4, PowerShell: 1, Read: 3, Grep: 2 } });
   expect(guardOf(d, "denied/read-clamp")).toMatchObject({ eligible_calls: 9, eligible_rate: 1 / 9 });
   expect(guardOf(d, "denied/block-write-into-main-checkout")).toMatchObject({ eligible_calls: 4, eligible_rate: 0.25 });
-  expect(d.totalCalls).toBe(10); // the three eligible sums overlap; none of them is the fleet total
-  // A changed wiring changes the series fingerprint; an unchanged one keeps it. A wired tool nobody called reads 0 calls.
+  expect(d.totalCalls).toBe(10);
   const wider = roll(qEvals(), qFails(), { eligible: { ...WIRED, "block-write-into-main-checkout": ["Bash", "Edit"] } });
   expect(guardOf(wider, "denied/block-write-into-main-checkout")).toMatchObject({ eligible_calls: 4, eligible_by_tool: { Bash: 4, Edit: 0 } });
   expect(wider.eligible_fingerprint).not.toBe(d.eligible_fingerprint);
   expect(roll(qEvals(), qFails(), { eligible: { ...WIRED } }).eligible_fingerprint).toBe(d.eligible_fingerprint);
-  // A matcher is a pattern over tool names: mcp__.* takes every recorded MCP tool, once.
   const mcp = roll([bEval(1, [bTool("Bash", 4), bTool("mcp__qmd__query", 6, { "denied/block-mcp": 2 })])], [bFail(1, "denied/block-mcp", 2)], { eligible: { "block-mcp": ["mcp__.*"] } });
   expect(guardOf(mcp, "denied/block-mcp")).toMatchObject({ eligible_calls: 6, eligible_rate: 2 / 6 });
 });
@@ -776,29 +815,24 @@ test("an unknown matcher or an incomplete cohort gives no eligible denominator, 
   const off = roll(qEvals(), qFails(), { eligible: null });
   expect(guardOf(off, "denied/read-clamp")).toMatchObject({ eligible_calls: null, eligible_rate: null });
   expect(off.eligible_fingerprint).toBeNull();
-  expect(roll(qEvals(), qFails()).eligible_fingerprint).toBeNull(); // the chief board passes no map
+  expect(roll(qEvals(), qFails()).eligible_fingerprint).toBeNull();
   const partial = roll([bEval(1, (qEvals()[0].meta as any).tool_health, { status: "partial" })], qFails(), { eligible: WIRED });
   expect(guardOf(partial, "denied/block-read-secrets")).toMatchObject({ failures: 3, eligible_calls: null, eligible_rate: null });
-  // A refusal on a tool outside the wired set is a count check failure: no rate, the surplus shown.
   const stray = roll([bEval(1, [bTool("Bash", 4), bTool("Edit", 2, { "denied/read-clamp": 1 })])], [bFail(1, "denied/read-clamp", 1)], { eligible: { "read-clamp": CLAMP } });
   expect(guardOf(stray, "denied/read-clamp")).toMatchObject({ eligible_calls: 4, eligible_rate: null, outside_eligible: 1 });
 });
 
 test("denial-attribution-preserves-actual-tool-and-legacy-unknown", () => {
-  // L: a legacy session, no tool cohorts, one denial that names no tool.
   const legacy = roll([bEval(1)], [bFail(1, "denied/read-clamp", 1)]);
   expect(legacy.tools.find((t: any) => t.tool === "Bash")).toBeUndefined();
   expect(legacy.tools.find((t: any) => t.tool === "(unknown)")).toMatchObject({ failures: 1, denials: 1, calls: null });
   expect(guardOf(legacy, "denied/read-clamp")).toMatchObject({ failures: 1, by_tool: { "(unknown)": 1 }, unattributed: 0, rate: null });
-  // An error class still names its tool, so only denials lose the Bash guess.
   const mixed = roll([bEval(1)], [bFail(1, "denied/read-clamp", 1), bFail(1, "error/Bash", 2)]);
   expect(mixed.tools.find((t: any) => t.tool === "Bash")).toMatchObject({ failures: 2, denials: 0 });
-  // An explicit Read denial with Read calls lands on Read, not Bash.
   const modern = roll([bEval(1, [bTool("Bash", 10), bTool("Read", 5, { "denied/read-clamp": 1 })])], [bFail(1, "denied/read-clamp", 1)]);
   expect(modern.tools.find((t: any) => t.tool === "Read")).toMatchObject({ calls: 5, denials: 1 });
   expect(modern.tools.find((t: any) => t.tool === "Bash")).toMatchObject({ calls: 10, denials: 0 });
   expect(guardOf(modern, "denied/read-clamp")).toMatchObject({ failures: 1, by_tool: { Read: 1 }, unattributed: 0 });
-  // A legacy session beside a modern one is left out and counted (coverage), so the split adds up over the sessions that have data.
   const both = roll([bEval(1), bEval(2, [bTool("Bash", 10), bTool("Read", 5, { "denied/read-clamp": 2 })])], [bFail(1, "denied/read-clamp", 1), bFail(2, "denied/read-clamp", 2)]);
   const g = guardOf(both, "denied/read-clamp");
   expect(g.failures).toBe(2);
@@ -828,7 +862,6 @@ test("the guard drill-in calls a refused Agent:<type> row a wired tool for a gua
   expect(rows.Edit).toEqual(["1", "not a tool this guard is wired to check"]);
 });
 
-// ---- hook-chain incidents: the exact call, the reason a guard refused, the recorded timing. Hand-built log rows, temp files only.
 const INV = (n: number) => n.toString(16).padStart(12, "0");
 const C_DAY = "2026-10-28";
 const skipRow = (n: number, over: any = {}) => ({ ts: `${C_DAY}T10:00:${String(n % 60).padStart(2, "0")}.000Z`, action: "deny", member: "block-read-secrets.sh", budget: 15000, elapsed: 15072, reason: "ETIMEDOUT",
@@ -837,7 +870,6 @@ const runMember = (over: any = {}) => ({ member: "block-read-secrets.sh", occurr
 const runRow = (n: number, members: any[], over: any = {}) => ({ ts: `${C_DAY}T10:00:${String(n % 60).padStart(2, "0")}.000Z`, v: 1, origin: "production", event: "PreToolUse", session: "sess-chain",
   callId: `toolu_C${n}`, tool: "Read", invocation: INV(n), exit: 2, elapsed: 20, members, ...over });
 const WINDOW_LINE = "must-run guard did not evaluate this call within its 15000ms window; failing closed";
-// Fixture T: three secrets-guard refusals (a rule denial, an ETIMEDOUT deny, an entry-deadline deny) and one advisory ENOBUFS skip.
 function chainT(session = "sess-chain") {
   const ss = (over: any = {}) => ({ sessionId: session, ...over }), rs = (over: any = {}) => ({ session, ...over });
   return {
@@ -863,13 +895,10 @@ test("chain-reasons-and-actions-are-not-all-timeouts", () => {
   expect(c.by_reason).toEqual({ rule: 1, timeout: 1, deadline: 1, buffer: 1, other: 0 });
   expect(c.by_action).toEqual({ deny: 3, skip: 1 });
   expect([c.infra, c.denials, c.events_total]).toEqual([3, 3, 4]);
-  // The guard that never started (the entry-deadline deny) is a refusal but not a run.
   expect(c.members["block-read-secrets.sh"]).toMatchObject({ denials: 3, skips: 0, runs: 2, by_reason: { rule: 1, timeout: 1, deadline: 1, buffer: 0, other: 0 } });
   expect(c.members["read-clamp.sh"]).toMatchObject({ denials: 0, skips: 1, by_reason: { buffer: 1 } });
-  // One call is in both logs and counts once; the three refusals are three distinct calls.
   expect(c.joined).toBe(3);
   expect(new Set(c.events.filter((e: any) => e.outcome === "deny").map((e: any) => e.call_id)).size).toBe(3);
-  // A skip is not a success: the event makes no claim about what the tool did afterwards.
   expect(callEvent(c, "toolu_C4")).toMatchObject({ outcome: "skip", reason: "ENOBUFS", member: "read-clamp.sh", session: "sess-chain" });
   expect(callEvent(c, "toolu_C4")).not.toHaveProperty("recovered");
 });
@@ -878,7 +907,6 @@ test("incident-timing-uses-recorded-budget", () => {
   const c = rollChain(chainT());
   expect(callEvent(c, "toolu_C2")).toMatchObject({ elapsed_ms: 15072, budget_ms: 15000, not_started: false, ratio: 15072 / 15000 });
   expect(callEvent(c, "toolu_C3")).toMatchObject({ elapsed_ms: 0, not_started: true, ratio: null });
-  // Budget 0 gives no ratio, and another budget is used as recorded, never a fixed 15 s.
   const v = rollChain({ skip: { state: "ok", rows: [skipRow(5, { elapsed: 90, budget: 0 }), skipRow(6, { elapsed: 8100, budget: 8000, member: "other-guard.sh" })] }, run: { state: "ok", rows: [] } });
   expect(callEvent(v, "toolu_C5")).toMatchObject({ budget_ms: 0, ratio: null, not_started: false });
   expect(callEvent(v, "toolu_C6")).toMatchObject({ budget_ms: 8000, ratio: 8100 / 8000 });
@@ -897,17 +925,14 @@ test("deny-line-is-redacted-before-first-line-and-clip", () => {
   expect(Array.from(line("long")).length).toBe(240);
   expect(Array.from(line("astral")).length).toBe(240);
   expect(unprintable(line("ctrl"))).toBe(false);
-  expect(line("markup")).toBe(lines.markup); // kept as text: the renderer escapes it
+  expect(line("markup")).toBe(lines.markup);
   expect(line("notText")).toBeNull();
-  // Different tools and messages stay distinct events, never merged into one group.
   expect(new Set(c.events.map((e: any) => e.deny_line)).size).toBe(c.events.length);
-  // A skip is not a refusal and carries no line.
   const skip = rollChain({ skip: { state: "ok", rows: [skipRow(30, { action: "skip", denyLine: "should not show" })] }, run: { state: "ok", rows: [] } });
   expect(callEvent(skip, "toolu_C30").deny_line).toBeNull();
 });
 
 const auditSum = (a: any) => a.accepted + a.excluded_fixture + a.unverified + a.non_tool + a.malformed + a.duplicates + a.outside_window;
-// Fixture F: 657 incident inputs, exactly 270 marked test-origin (hang, hog, flood and a real guard name), 387 verified production.
 function chainF() {
   const names = ["hang.sh", "hog.sh", "flood.sh", "block-read-secrets.sh"], rows: any[] = [];
   for (let i = 0; i < 270; i++) rows.push(skipRow(1000 + i, { origin: "test", member: names[i % 4] }));
@@ -923,17 +948,14 @@ test("fixture-provenance-is-not-production-health", () => {
   expect(c.state).toBe("ok");
   expect(c.events_total).toBe(387);
   expect(auditSum(c.audit)).toBe(c.audit.total);
-  // One row whose provenance cannot be shown is unverified: not an incident, not a fixture, and the roll-up is partial.
   const legacy: any = skipRow(9000); delete legacy.origin;
   c = skipOnly([...rows, legacy]);
   expect(c.audit).toMatchObject({ total: 658, accepted: 387, excluded_fixture: 270, unverified: 1 });
   expect([c.state, c.events_total]).toEqual(["partial", 387]);
-  // Replaying a duplicate incident changes neither the accepted count nor the event count.
   c = skipOnly([...rows, rows[300]]);
   expect(c.audit).toMatchObject({ total: 658, accepted: 387, duplicates: 1 });
   expect(c.events_total).toBe(387);
   expect(auditSum(c.audit)).toBe(c.audit.total);
-  // Every other input lands in exactly one named bucket too.
   const odd = [skipRow(9001, { ts: "2026-09-01T00:00:00.000Z" }), skipRow(9002, { event: "SessionStart", callId: null }), skipRow(9003, { ts: "not a time" }), skipRow(9004, { callId: null }), skipRow(9005, { invocation: "short" })];
   c = skipOnly(odd);
   expect(c.audit).toMatchObject({ total: 5, accepted: 0, outside_window: 1, non_tool: 1, malformed: 1, unverified: 2 });
@@ -944,13 +966,12 @@ test("fixture-provenance-is-not-production-health", () => {
 test("a missing chain source reads unknown, never zero", () => {
   const none = rollChain({ skip: { state: "absent" }, run: { state: "absent" } });
   expect(none).toMatchObject({ state: "absent", infra: null, denials: null, invocations: null, by_reason: { rule: null, timeout: null, deadline: null, buffer: null }, by_action: { deny: null, skip: null } });
-  // Only the skip log: timeouts are known, rule denials are not derived from anything else.
   const only = rollChain({ skip: { state: "ok", rows: [skipRow(2)] }, run: { state: "absent" } });
   expect(only.state).toBe("partial");
   expect(only.by_reason).toMatchObject({ rule: null, timeout: 1 });
   expect([only.denials, only.invocations]).toEqual([null, null]);
   expect(only.members["block-read-secrets.sh"]).toMatchObject({ runs: null, run_ms: null });
-  expect(rollupToolHealth([], [], new URLSearchParams(), B_NOW, {}, {}).chain).toEqual({ state: "not-read" }); // the chief board passes no chain
+  expect(rollupToolHealth([], [], new URLSearchParams(), B_NOW, {}, {}).chain).toEqual({ state: "not-read" });
   expect(rollChain({ skip: { state: "error" }, run: { state: "absent" } }).state).toBe("error");
 });
 
@@ -964,10 +985,8 @@ test("chain logs are read from the override files or from the checkout and each 
   const run = (e: object, opts: object = {}) => (sources as any).readToolHealth(e, new URLSearchParams(), B_NOW, { rtk: () => ({ state: "absent" }), ...opts }).chain;
   const both = run(env, { repoRoot: repo });
   expect(both).toMatchObject({ state: "ok", events_total: 3, by_reason: { rule: 1, timeout: 1, deadline: 1 }, sources: { skip: { files: 2 }, run: { files: 1 } } });
-  // An override names exactly one file and nothing else is read.
   const one = run({ ...env, RUN_HOOK_CHAIN_SKIP_LOG: join(main, "hook-chain-skips.jsonl"), RUN_HOOK_CHAIN_RUN_LOG: join(wt, "hook-runs.jsonl") }, { repoRoot: repo });
   expect(one).toMatchObject({ events_total: 2, sources: { skip: { files: 1 }, run: { files: 1 } } });
-  // No checkout given and no override: nothing is read, which is absent, not zero.
   expect(run(env)).toMatchObject({ state: "absent", infra: null });
   put(main, "hook-chain-skips.jsonl", [skipRow(2), "{not json"]);
   const damaged = run(env, { repoRoot: repo });
@@ -975,7 +994,6 @@ test("chain logs are read from the override files or from the checkout and each 
   expect(damaged.audit).toMatchObject({ malformed: 1 });
 });
 
-// ---- the pages that show the chain incidents.
 const chainPage = (chain: any, ui: any, extra: any = {}) => page(roll([bEval(1, [bTool("Read", 5, { "denied/block-read-secrets": 3 })])], [bFail(1, "denied/block-read-secrets", 3, ["toolu_C1", "toolu_C2", "toolu_C3"], ["2026-10-28T10:00:00Z", "2026-10-28T10:00:09Z"])], { eligible: { "block-read-secrets": ["Read"] }, chain }), ui, extra);
 const GUARD = { guard: "denied/block-read-secrets" };
 const evCells = (html: string) => Object.fromEntries(cells(html, "data-chain-event").map(([k, c]: any) => [k, c]));
@@ -987,19 +1005,16 @@ test("the guard drill-in says why it refused: a rule, a timeout and a guard that
   expect(why).toEqual({ rule: "1", timeout: "1", deadline: "1", buffer: "0", other: "0", before_logged: "0", not_joinable: "0", not_established: "0" });
   const ev = evCells(html);
   expect(Object.keys(ev).sort()).toEqual(["toolu_C1", "toolu_C2", "toolu_C3"]);
-  // [When, Outcome, Reason, Guard, Tool, Time used, Refusal line, Call]
   expect(ev.toolu_C2.slice(1, 6)).toEqual(["Refused the call", "Timeout", "block-read-secrets.sh", "Read", "15072 ms of 15000 ms (100.5%)"]);
   expect(ev.toolu_C2[6]).toBe(WINDOW_LINE);
   expect(ev.toolu_C3[2]).toBe("Never started");
   expect(ev.toolu_C3[5]).toBe("not started");
   expect(ev.toolu_C1[2]).toBe("Rule");
   expect(ev.toolu_C2[0]).toBe("2026-10-28 10:00:02 UTC");
-  expect(html).not.toContain("toolu_C4"); // another guard's skipped check is not this guard's incident
+  expect(html).not.toContain("toolu_C4");
   expect(html).toContain("model, lane, role and profile filters do not apply");
 });
 
-// Fixture G: six counted refusals of one guard. Two are older than the first run-log row, two have a chain row (a rule and a
-// timeout), one names a call the chain never saw, one carries no call id. The chain also holds a refusal that no counted refusal names.
 const G = "denied/block-read-secrets";
 const gapData = (chain: any = chainT(bSession(2))) => roll([1, 2, 3, 4].map((n, i) => bEval(n, [bTool("Read", 5, { [G]: [2, 2, 1, 1][i] })]))
   , [bFail(1, G, 2, ["toolu_old1", "toolu_old2"], ["2026-10-28T08:00:00Z", "2026-10-28T08:05:00Z"]),
@@ -1012,7 +1027,6 @@ test("guard-reason-rows-plus-no-reason-counts-equal-refused", async () => {
   expect(gap).toMatchObject({ refused: 6, with_reason: 2, before_reasons_logged: 2, not_joinable: 1, not_established: 1, unmatched_chain: 1, run_log_start: "2026-10-28T10:00:01.000Z" });
   expect(gap.by_reason).toEqual({ rule: 1, timeout: 1, deadline: 0, buffer: 0, other: 0 });
   expect(Object.values(gap.by_reason).reduce((n: number, v: any) => n + v, 0) + gap.before_reasons_logged + gap.not_joinable + gap.not_established).toBe(gap.refused);
-  // The page shows the same rows and the two labelled residuals, and they add up to the Refused card.
   const html = await page(gapData(), GUARD);
   const why = Object.fromEntries(cells(html, "data-chain-reason").map(([k, c]: any) => [k, c[1]]));
   expect(why).toEqual({ rule: "1", timeout: "1", deadline: "0", buffer: "0", other: "0", before_logged: "2", not_joinable: "1", not_established: "1" });
@@ -1027,7 +1041,6 @@ test("the reason split is unknown, never zero, when the run log cannot be read",
   expect(guardOf(gapData(skipOnlyChain), G).reason_gap).toBeNull();
   expect(guardOf(gapData({ skip: { state: "absent" }, run: { state: "absent" } }), G).reason_gap).toBeNull();
   expect(guardOf(gapData(null), G).reason_gap).toBeNull();
-  // Run log present but empty: nothing is known to have started, so no refusal is called "before reasons were logged".
   const empty = guardOf(gapData({ skip: { state: "ok", rows: [] }, run: { state: "ok", rows: [] } }), G).reason_gap;
   expect(empty).toMatchObject({ refused: 6, with_reason: 0, before_reasons_logged: 0, not_joinable: 1, not_established: 5, run_log_start: null });
 });
@@ -1037,7 +1050,6 @@ test("the recent-events table keeps a word whole in its narrow columns and lets 
   expect(html).toContain('<table class="data events">');
   const row = /<tr data-chain-event="toolu_C2">([\s\S]*?)<\/tr>/.exec(html)![1];
   const cellsOf = [...row.matchAll(/<td( class="wrap")?>/g)].map((m) => !!m[1]);
-  // [When, Outcome, Reason, Guard, Tool, Time used, Refusal line, Call]: only the refusal line and the call id wrap anywhere.
   expect(cellsOf).toEqual([false, false, false, false, false, false, true, true]);
   const css = readFileSync(resolve(import.meta.dir, "../public/app.css"), "utf8");
   expect(css).toMatch(/\.data\.events th,\s*\.data\.events td\{overflow-wrap:normal\}/);
@@ -1048,20 +1060,16 @@ test("the five Tool health tables keep a header and a short value whole and give
   const data = readP(seedP());
   const wrapFlags = (html: string, row: RegExp) => [...row.exec(html)![1].matchAll(/<td( class="wrap")?>/g)].map((m) => !!m[1]);
   const tab = (html: string) => (html.match(/<table class="data thtab">/g) || []).length;
-  // Hook wiring: [Hook, Source, Wired on, Wirings, Runs twice, Runs, Refused]; the hook name and the wiring text wrap.
   const hooks = await page(data, { tab: "hooks" }, { inventory: INVENTORY });
   expect(tab(hooks)).toBe(1);
   expect(wrapFlags(hooks, /<tr>(<td[\s\S]*?)<\/tr>/)).toEqual([true, false, true, false, false, false, false]);
-  // Station sources: [Source, Reads at runtime, Found, Note]; MCP servers and CLIs share the sortable table.
   const station = await page(data, { tab: "station" }, { inventory: INVENTORY });
   expect(tab(station)).toBe(3);
   expect(wrapFlags(station, /<tr>(<td[\s\S]*?)<\/tr>/)).toEqual([false, true, true, true]);
-  // Overview: the Tools table and the guards table.
   const overview = await page(data, {}, { inventory: INVENTORY });
   expect(tab(overview)).toBe(2);
   expect(wrapFlags(overview, /<tr data-tool-row="[^"]*">([\s\S]*?)<\/tr>/)).toEqual([true, false, false, false, false, false, false, false]);
   expect(wrapFlags(overview, /<tr data-guard-row="[^"]*">([\s\S]*?)<\/tr>/)).toEqual([true, false, false, true, false, true]);
-  // Guard drill-in, Refused by tool: [Tool, Refused, Note, Eligible call attempts].
   const drill = await chainPage(chainT(), GUARD);
   expect(tab(drill)).toBe(1);
   expect(wrapFlags(drill, /<tr data-guard-tool="[^"]*">([\s\S]*?)<\/tr>/)).toEqual([true, false, true, false]);
@@ -1071,7 +1079,6 @@ test("the five Tool health tables keep a header and a short value whole and give
   expect(css).toMatch(/\.data\.thtab td\.wrap\{overflow-wrap:anywhere;min-width:16ch\}/);
 });
 
-// ---- time to result per tool (RESULT time minus START time). Hand-built digest rows, no journal.
 const timed = (tool: string, calls: number, timing: any) => ({ ...bTool(tool, calls), timing });
 const timingOf = (d: any, tool: string) => d.tools.find((t: any) => t.tool === tool).timing;
 
@@ -1079,11 +1086,9 @@ test("time-to-result-headline-comes-from-single-calls-only", () => {
   const d = roll([bEval(1, [timed("Read", 6, { single: [300, 400, 500], batched: [490, 9000], missing: 1 })])], []);
   expect(timingOf(d, "Read")).toEqual({ n: 3, p50_ms: 400, p95_ms: 500, batched_n: 2, batched_p50_ms: 490, missing: 1, unknown_calls: 0, capped: false });
   expect(d.tools.find((t: any) => t.tool === "Read")).not.toHaveProperty("timing_raw");
-  // A digest written before timing was kept leaves its calls unknown, never fast.
   const mixed = roll([bEval(1, [timed("Read", 1, { single: [100], batched: [], missing: 0 })]), bEval(2, [bTool("Read", 4)])], []);
   expect(timingOf(mixed, "Read")).toMatchObject({ n: 1, p50_ms: 100, unknown_calls: 4 });
   expect(timingOf(roll([bEval(1, [bTool("Read", 2)])], []), "Read")).toMatchObject({ n: 0, p50_ms: null, p95_ms: null, batched_p50_ms: null, unknown_calls: 2 });
-  // A call with no result is missing, not a zero that would pull the median down.
   expect(timingOf(roll([bEval(1, [timed("Grep", 1, { single: [], batched: [], missing: 1 })])], []), "Grep")).toMatchObject({ n: 0, p50_ms: null, missing: 1 });
 });
 
@@ -1109,9 +1114,7 @@ test("the tool drill-in shows time to result for a single, a batched and a missi
   expect(ttr(html, "ttr-batched")).toBe("490 ms (1 batched call, kept out of the headline)");
   expect(ttr(html, "ttr-missing")).toBe("1");
   expect(ttr(html, "ttr-hook")).toBe("40 ms median over 3 runs of the hook chain");
-  // The hook chain figure covers every session on the station, whatever the filters say, and the box says so.
   expect(html).toContain("Hook chain time covers every session on this station and ignores the filters.");
-  // A tool whose only call has no result shows a dash, never 0 ms.
   const none = await page(data, { tool: "Grep" });
   expect(ttr(none, "ttr-p50")).toBe("—");
   expect(ttr(none, "ttr-p95")).toBe("—");
@@ -1163,7 +1166,6 @@ test("without chain logs the reason rows read — and unverified, never 0", asyn
     expect(html).toContain("unverified");
     expect(cells(html, "data-chain-event")).toEqual([]);
   }
-  // Only the skip log: a timeout count is known, a rule denial count is not.
   const half = Object.fromEntries(cells(await chainPage({ skip: { state: "ok", rows: [skipRow(2)] }, run: { state: "absent" } }, GUARD), "data-chain-reason").map(([k, c]: any) => [k, c[1]]));
   expect(half).toEqual({ rule: "—", timeout: "1", deadline: "0", buffer: "0", other: "—" });
 });
@@ -1191,11 +1193,9 @@ test("a tool drill-in reads — for timeouts when the chain logs are missing, an
   expect(stat(await chainPage({ skip: { state: "absent" }, run: { state: "absent" } }, { tool: "Read" }), "timeouts")).toBe("—");
   const data = roll([bEval(1, [bTool("Skill:alpha:one", 2)])], [], { chain: chainT() });
   const skill = await page(data, { tool: "Skill:alpha:one" }, { inventory: INVENTORY });
-  // No exact incident ids name a skill or subagent, so its timeout count is "needs new data" with the blocker named, never 0.
   expect(stat(skill, "timeouts")).toBe("needs new data");
   expect(skill).toContain("name the tool, not the skill or subagent");
   expect(skill).toContain("record which skill or subagent a call named");
-  // A tool with no incident in complete logs is a real zero.
   const none = roll([bEval(1, [bTool("Grep", 2)])], [], { chain: chainT() });
   expect(stat(await page(none, { tool: "Grep" }), "timeouts")).toBe("0");
 });
@@ -1231,10 +1231,8 @@ test("a guard that never started is a refusal or a skip but not a measured run",
     runRow(64, [member({ reason: "ETIMEDOUT", elapsed: 15072, budget: 15000 })]),
   ];
   const c = rollChain({ skip: { state: "ok", rows: [] }, run: { state: "ok", rows: run } });
-  // Only the allow and the timeout ran the guard; the integrity skip, the deadline deny and the spawn failure never did.
   expect(c.members["g.sh"]).toMatchObject({ runs: 2, denials: 3, skips: 1, run_ms: 15077, max_ms: 15072 });
   expect(c.invocations).toBe(5);
-  // The same three reasons read "not started" on the incident, never an elapsed time that looks like a fast run.
   expect([61, 62, 63, 64].map((n) => callEvent(c, `toolu_C${n}`).not_started)).toEqual([true, true, true, false]);
   expect(callEvent(c, "toolu_C61").ratio).toBeNull();
 });
@@ -1242,10 +1240,8 @@ test("a guard that never started is a refusal or a skip but not a measured run",
 test("a count that only the run log can show reads unknown when the run log is missing", () => {
   const timeout = (n: number) => skipRow(n);
   const skipOnly = rollChain({ skip: { state: "ok", rows: [timeout(2)] }, run: { state: "absent" } });
-  // Rule denials, integrity skips, spawn failures and crashes are written to the run log only.
   expect(skipOnly).toMatchObject({ infra: null, denials: null, by_action: { deny: null, skip: null }, by_reason: { rule: null, timeout: 1, deadline: 0, buffer: 0, other: null } });
   expect(skipOnly.members["block-read-secrets.sh"].by_reason).toMatchObject({ rule: null, timeout: 1, other: null });
-  // The run log alone carries every kind, the skip-log kinds included.
   const runOnly = rollChain({ skip: { state: "absent" }, run: { state: "ok", rows: [runRow(2, [runMember({ reason: "ETIMEDOUT", elapsed: 15072, budget: 15000 })])] } });
   expect(runOnly).toMatchObject({ infra: 1, denials: 1, by_action: { deny: 1, skip: 0 }, by_reason: { rule: 0, timeout: 1, deadline: 0, buffer: 0, other: 0 } });
 });
@@ -1274,7 +1270,6 @@ test("a tool whose events fall outside the newest ones does not read as having n
   expect(html).not.toContain("No guard refused or skipped a call to this tool");
   expect(html).toContain("newest 300");
   expect(stat(html, "timeouts")).toBe("at least 0");
-  // A tool with more events than the page shows, in a capped list, says the total is a floor.
   const reads = Array.from({ length: 301 }, (_, i) => skipRow(100 + i, { callId: `toolu_R${i}`, invocation: INV(100 + i) }));
   const some = await chainPage({ skip: { state: "ok", rows: reads }, run: { state: "ok", rows: [] } }, { tool: "Read" });
   expect(some).toContain("Showing the newest 20 of at least 300.");
@@ -1289,7 +1284,7 @@ test("a tool whose events fall outside the newest ones does not read as having n
   writeFileSync(join(repo, ".claude", "logs", "hook-runs.jsonl"), JSON.stringify(runRow(1, [runMember()])) + "\n");
   const run = () => (sources as any).readToolHealth(env, new URLSearchParams(), B_NOW, { rtk: () => ({ state: "absent" }), repoRoot: repo }).chain;
   expect(run()).toMatchObject({ state: "ok", worktrees_unreadable: false, events_total: 3 });
-  chmodSync(worktrees, 0o444); // listable, but its entries cannot be inspected
+  chmodSync(worktrees, 0o444);
   try { expect(run()).toMatchObject({ state: "partial", worktrees_unreadable: true }); } finally { chmodSync(worktrees, 0o755); }
 });
 
@@ -1348,7 +1343,6 @@ test("chart-bars-use-the-failure-colour-token", () => {
   expect(css).toMatch(/\.thchart\{[^}]*max-width:480px/);
 });
 
-// The tiles, names and Tool map columns match mockup v9 (the facts stay the same).
 const SHAPE_INV = {
   ...INVENTORY,
   sources: [
@@ -1435,7 +1429,6 @@ test("the guard drill-in shows the This week cards: Refused, rate over eligible 
   for (const id of ["rate", "eligible", "legacy-rate", "bash", "recovery"]) expect(html).toContain(`data-stat="${id}"`);
 });
 
-// the Bash cause view, the guard This week row and the Tool map tiles follow mockup v9.
 test("the Bash drill-in draws Failures by cause as a stacked bar over five cause cards, not a table", async () => {
   const data = readRtk(seedSplit(), () => ({ state: "absent" }), new URLSearchParams({ days: "30" }));
   const html = await page(data, { tool: "Bash" });
@@ -1443,12 +1436,10 @@ test("the Bash drill-in draws Failures by cause as a stacked bar over five cause
   expect(box).not.toContain("<table");
   expect([...box.matchAll(/data-cause-card="([a-z-]+)"/g)].map((m) => m[1])).toEqual(["command", "rtk-filter", "rtk-hook", "guard", "classifier"]);
   const seg = [...box.matchAll(/<rect [^>]*data-cause-seg="([a-z_]+)" [^>]*width="([0-9.]+)"/g)];
-  expect(seg.map((m) => m[1])).toEqual(["command", "guard", "classifier", "other"]); // the empty rtk hook cause draws no segment
-  expect(seg.every((m) => Math.abs(Number(m[2]) - 25) < 0.01)).toBe(true); // 1 of 4 failures each, in percent of the bar
-  // rtk history is absent here, so the rtk hook card is a dash with its reason, never a healthy 0
+  expect(seg.map((m) => m[1])).toEqual(["command", "guard", "classifier", "other"]);
+  expect(seg.every((m) => Math.abs(Number(m[2]) - 25) < 0.01)).toBe(true);
   expect(causeCards(box)).toEqual({ command: "1", "rtk-filter": "—", "rtk-hook": "—", guard: "1", classifier: "1" });
   expect(box).toMatch(/data-cause-card="rtk-hook"[\s\S]*?<b class="kv" title="rtk history could not be read/);
-  // the mockup's colours: command red, rtk hook amber, himmel guard purple, classifier teal
   const fill = (k: string) => new RegExp(`data-cause-seg="${k}"[^>]*fill="([^"]+)"`).exec(box)![1];
   expect([fill("command"), fill("guard"), fill("classifier")]).toEqual(["var(--crit)", "var(--road)", "var(--alpha)"]);
   expect(box).toContain("1 other");
@@ -1456,7 +1447,6 @@ test("the Bash drill-in draws Failures by cause as a stacked bar over five cause
   expect(html).not.toMatch(/\sstyle=/);
 });
 
-// one value per cause card, read card by card so a wrong number in any card fails
 const causeCards = (box: string) => Object.fromEntries([...box.matchAll(/data-cause-card="([a-z-]+)"><span class="k">[\s\S]*?<\/span><b class="kv"[^>]*>([^<]*)<\/b>/g)].map((m) => [m[1], m[2]]));
 const causeBox = (html: string) => /<section class="box" id="th-bash-cause">([\s\S]*?)<\/section>/.exec(html)![1];
 
@@ -1488,8 +1478,8 @@ test("the guard drill-in puts Refusals per day beside a four-card This week; the
   expect(row.indexOf("<h3>This week</h3>")).toBeGreaterThan(row.indexOf("Refusals per day"));
   const week = row.slice(row.indexOf("<h3>This week</h3>"));
   expect([...week.matchAll(/data-stat="([a-z-]+)"/g)].map((m) => m[1])).toEqual(["refused", "rate", "busiest", "none"]);
-  expect((week.match(/class="kpi"/g) || []).length).toBe(4); // four boxed cards, as in the mockup
-  expect(week).toContain('<div class="kpis th-cols">'); // two columns, so the four cards read 2x2 as in the mockup
+  expect((week.match(/class="kpi"/g) || []).length).toBe(4);
+  expect(week).toContain('<div class="kpis th-cols">');
   for (const id of ["eligible", "legacy-rate", "bash", "recovery"]) { expect(html).toContain(`data-stat="${id}"`); expect(week).not.toContain(`data-stat="${id}"`); }
   expect(html.indexOf('id="th-guard-why"')).toBeGreaterThan(html.indexOf("<h3>This week</h3>"));
 });
@@ -1500,7 +1490,6 @@ test("a phone Tool map tile carries its calls line and the failure-rate colour, 
   expect(cards).toMatch(/<button class="mln mc (?:bad-t|warn-t|ok-t|good-t|zero)[^"]*" data-act="th-pick" data-src="core" data-kind="builtin"[^>]*>[\s\S]*?\d+ calls · \d+ failed/);
   expect(cards).toMatch(/class="thcard"[\s\S]*?<p class="sub">\d+ tools? · \d+ calls/);
   expect(cards).toMatch(/○ \d/);
-  // exact values, not just a shape: Bash 50 calls / 8 failed and Read 20 calls / 0 failed make one built-in tile of 70 calls, 8 failed (11.4 %, the bad tint)
   expect(cards).toMatch(/<button class="mln mc bad-t" data-act="th-pick" data-src="core" data-kind="builtin"[^>]*><span class="kl">built-in<\/span><b>2<\/b><span>70 calls · 8 failed<\/span>/);
 });
 
@@ -1558,7 +1547,7 @@ test("the Failed card names blocked reports apart from errors and denials", asyn
   expect(kpiSub(await page(data), "failed")).not.toContain("blocked");
 });
 
-function launchRow(over: any = {}) { return { v: 1, ts: "2026-10-07T12:00:00Z", host: "h", source: "headed-arm-worker", kind: "launch-refused", name: "HIMMEL-1-N1", cause: "bus-register", rc: 2, line: null, ...over }; }
+function launchRow(over: any = {}) { return { v: 1, ts: "2026-10-07T12:00:00Z", host: "h", source: "headed-arm-worker", kind: "launch-refused", name: "ACME-1-N1", cause: "bus-register", rc: 2, line: null, ...over }; }
 function seedLaunches(rows: any[], raw: string[] = []) {
   const env = seed(); mkdirSync(join(env.HOME, ".himmel"), { recursive: true });
   writeFileSync(join(env.HOME, ".himmel", "launch-refusals.jsonl"), [...rows.map((r) => JSON.stringify(r)), ...raw].join("\n") + "\n");
@@ -1579,7 +1568,7 @@ test("launches refused are counted by cause", () => {
     { cause: "fleet-cap", count: 2, rc: { "10": 2 } },
     { cause: "other", count: 1, rc: { "3": 1 } },
   ]);
-  expect(l.recent[0]).toEqual({ ts: "2026-10-07T13:00:00Z", name: "HIMMEL-1-N1", cause: "bus-register", rc: 2, line: null });
+  expect(l.recent[0]).toEqual({ ts: "2026-10-07T13:00:00Z", name: "ACME-1-N1", cause: "bus-register", rc: 2, line: null });
 });
 
 const att = (id: string, outcome: string, over: any = {}) => ({ v: 2, ts: "2026-10-07T12:00:00Z", host: "h", source: "headed-arm-worker", kind: "launch-attempt", name: `W-${id}`,
@@ -1589,11 +1578,11 @@ test("launch-attempts-are-counted-by-attempt-id-not-by-row", () => {
     att("a1", "attempt-started"), att("a1", "launched"),
     att("a2", "attempt-started"), att("a2", "already-running"),
     att("a3", "attempt-started"), att("a3", "refused", { phase: "bus-registration", cause: "bus-register", rc: 2 }),
-    att("a3", "refused", { phase: "bus-registration", cause: "bus-register", rc: 2 }), // a replayed terminal row
+    att("a3", "refused", { phase: "bus-registration", cause: "bus-register", rc: 2 }),
     att("a4", "attempt-started"), att("a4", "indeterminate", { cause: "konsole-up-claude-unseen", rc: 7 }),
-    att("a5", "attempt-started"), // killed: no terminal row
+    att("a5", "attempt-started"),
     att("a6", "attempt-started"), att("a6", "postlaunch-error", { phase: "manifest", cause: "manifest", rc: 1 }),
-    launchRow({ ts: "2026-10-07T11:00:00Z", cause: "fleet-cap", rc: 10 }), // a v1 refusal
+    launchRow({ ts: "2026-10-07T11:00:00Z", cause: "fleet-cap", rc: 10 }),
   ];
   const l = read(seedLaunches(rows)).launches_refused;
   expect(l.attempts).toEqual({ total: 6, by_outcome: { launched: 1, "already-running": 1, refused: 1, indeterminate: 1, "postlaunch-error": 1, unknown: 1 } });
@@ -1683,8 +1672,8 @@ test("the overview shows launches refused after the Tools box", async () => {
   expect(html).toMatch(/<details data-launch-recent>/);
   expect(html).not.toMatch(/<details data-launch-recent open/);
   expect(cells(html, "data-launch-row")).toEqual([
-    ["2026-10-27T12:00:00Z", ["2026-10-27 12:00:00 UTC", "HIMMEL-1-N1", "bus-register", "2", "name already registered"]],
-    ["2026-10-26T10:00:00Z", ["2026-10-26 10:00:00 UTC", "HIMMEL-1-N1", "fleet-cap", "10", "see the launch log"]],
+    ["2026-10-27T12:00:00Z", ["2026-10-27 12:00:00 UTC", "ACME-1-N1", "bus-register", "2", "name already registered"]],
+    ["2026-10-26T10:00:00Z", ["2026-10-26 10:00:00 UTC", "ACME-1-N1", "fleet-cap", "10", "see the launch log"]],
     ["2026-10-26T09:00:00Z", ["2026-10-26 09:00:00 UTC", "—", "fleet-cap", "10", "see the launch log"]],
   ]);
 });
@@ -1831,4 +1820,309 @@ test("source-coverage-names-the-measured-population-and-what-is-not-integrated",
   const note = (/<p class="sub" data-note="coverage">([^<]*)</.exec(html) || [])[1] || "";
   expect(note).toContain("ingested Claude Code journal attempts");
   expect(note).toContain("native Codex and T3 not integrated");
+});
+
+const FP_FX = resolve(import.meta.dir, "../../eval/worker-digest/fixtures/guard-fp");
+const fpWindow = { firstDay: "2026-12-01", lastDay: "2026-12-01", logs: [join(FP_FX, "fp-fixture-runs.jsonl")] };
+const fpGuards = (r: any) => Object.fromEntries(r.guards.map((g: any) => [g.member, g]));
+const fpFixture = () => guardFpFromLogs({ HOME: tmpdir(), CLAUDE_CONFIG_DIR: FP_FX }, null, fpWindow);
+
+test("guard false-positive signals: the fixture log and transcript give the exact per-guard numbers", () => {
+  const r = fpFixture();
+  expect(r).toMatchObject({ state: "ok", denies: 4, joined: 3, sessions: 2, transcripts: 1, reaction_window: 6 });
+  const g = fpGuards(r);
+  expect(g["block-edit-live-settings.sh"]).toMatchObject({ refusals: 3, joined: 3, reached_anyway: 2, reshaped: 1, switched_tool: 1, stopped: 1,
+    reaction_tokens: 29, reaction_cache_read_tokens: 660, bash_joined: 2, no_write_verb: 1, no_write_verb_rate: 0.5, verdict: "keep" });
+  expect(g["block-edit-live-settings.sh"].reached_anyway_rate).toBeCloseTo(2 / 3, 10);
+  expect(g["guard-pr-check-literal.sh"]).toMatchObject({ refusals: 1, joined: 1, reached_anyway: 1, reshaped: 1, reaction_tokens: 10, reaction_cache_read_tokens: 200, bash_joined: 1, no_write_verb: 0, no_write_verb_rate: 0 });
+  expect(g["guard-bus-store.sh"]).toMatchObject({ refusals: 1, joined: 0, reached_anyway_rate: null, no_write_verb_rate: null });
+  expect(g["read-clamp.sh"]).toBeUndefined();
+});
+
+test("guard false-positive signals: a broken callId join leaves every refusal unmatched", () => {
+  const dir = mkdtempSync(join(tmpdir(), "guard-fp-")); dirs.push(dir);
+  const proj = join(dir, "projects", "-proj"); mkdirSync(proj, { recursive: true });
+  writeFileSync(join(proj, "sess-fp.jsonl"), readFileSync(join(FP_FX, "projects", "-proj", "sess-fp.jsonl"), "utf8").replaceAll("toolu_", "other_"));
+  const r = guardFpFromLogs({ HOME: dir, CLAUDE_CONFIG_DIR: dir }, null, fpWindow);
+  expect(r.joined).toBe(0);
+  expect(r.guards.every((g: any) => g.joined === 0 && g.reached_anyway_rate === null)).toBe(true);
+});
+
+function fpTranscript(lines: any[]) {
+  const dir = mkdtempSync(join(tmpdir(), "guard-fp-")); dirs.push(dir);
+  const proj = join(dir, "projects", "-proj"); mkdirSync(proj, { recursive: true });
+  writeFileSync(join(proj, "sess-fp.jsonl"), lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+  return dir;
+}
+const fpUse = (id: string, mid: string, command: string) => ({ type: "assistant", message: { id: mid, usage: { output_tokens: 1 }, content: [{ type: "tool_use", id, name: "Bash", input: { command } }] } });
+const fpResult = (id: string, over: any = {}) => ({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, content: "ok", ...over }] } });
+const fpRun = (dir: string) => guardFpFromLogs({ HOME: dir, CLAUDE_CONFIG_DIR: dir }, null, fpWindow).guards.find((g: any) => g.member === "block-edit-live-settings.sh");
+
+test("a later call with no recorded result, or one issued in the refused call's own message, is not a reaction", () => {
+  const cmd = "sed -i s/foo/bar/ /home/u/.claude/settings.json";
+  const refused = [fpUse("toolu_A", "m1", cmd), fpResult("toolu_A", { is_error: true, content: "PreToolUse:Bash hook error: blocked" })];
+  expect(fpRun(fpTranscript([...refused, fpUse("toolu_A2", "m2", cmd)]))).toMatchObject({ joined: 1, reached_anyway: 0, stopped: 1 });
+  expect(fpRun(fpTranscript([...refused, fpUse("toolu_A2", "m2", cmd), fpResult("toolu_A2")]))).toMatchObject({ reached_anyway: 1 });
+  expect(fpRun(fpTranscript([fpUse("toolu_A", "m1", cmd), fpUse("toolu_A2", "m1", cmd), fpResult("toolu_A", { is_error: true, content: "PreToolUse:Bash hook error: blocked" }), fpResult("toolu_A2")]))).toMatchObject({ reached_anyway: 0, stopped: 1 });
+});
+
+test("a missing or unreadable log set reads absent, and a write guard with no matched Bash call is never harmful", () => {
+  expect(guardFpFromLogs({ HOME: tmpdir(), CLAUDE_CONFIG_DIR: tmpdir() }, null, { ...fpWindow, logs: [join(tmpdir(), "no-such-hook-runs.jsonl")] })).toEqual({ state: "absent", logs_unreadable: 0 });
+  expect(guardFpFromLogs({ HOME: tmpdir(), CLAUDE_CONFIG_DIR: tmpdir() }, null, { ...fpWindow, logs: [tmpdir()] })).toEqual({ state: "absent", logs_unreadable: 1 });
+  const bare = { refusals: 500, joined: 480, reached_anyway_rate: 0.6, no_write_verb_rate: null };
+  expect(guardVerdict({ ...bare, member: "block-edit-live-settings.sh" })).toBe("keep");
+  expect(guardVerdict({ ...bare, member: "block-tail-pipe-on-gates.sh" })).toBe("harmful");
+});
+
+test("a guard that fires often and mostly changes nothing is harmful, anything under the thresholds is keep", () => {
+  const row = (over: any) => ({ refusals: 500, joined: 480, reached_anyway_rate: 0.6, no_write_verb_rate: null, ...over });
+  expect(guardVerdict(row({}))).toBe("harmful");
+  expect(guardVerdict(row({ refusals: 99 }))).toBe("keep");
+  expect(guardVerdict(row({ joined: 29 }))).toBe("keep");
+  expect(guardVerdict(row({ reached_anyway_rate: 0.39 }))).toBe("keep");
+  expect(guardVerdict(row({ no_write_verb_rate: 0.1 }))).toBe("keep");
+  expect(guardVerdict(row({ no_write_verb_rate: 0.8 }))).toBe("harmful");
+  expect(GUARD_FP_VERDICT).toEqual({ minRefusals: 100, minJoined: 30, minReachedAnywayRate: 0.4, minNoWriteVerbRate: 0.4 });
+});
+
+test("chain logs also come from every T3 worktree, and one call seen in two logs counts once", () => {
+  const env: any = seed(), repo = join(env.HOME, "repo");
+  const put = (dir: string, rows: any[]) => { mkdirSync(dir, { recursive: true }); writeFileSync(join(dir, "hook-runs.jsonl"), rows.map((r) => JSON.stringify(r)).join("\n") + "\n"); };
+  put(join(repo, ".claude", "logs"), [runRow(1, [runMember()])]);
+  put(join(env.HOME, ".t3", "worktrees", "proj", "wt-a", ".claude", "logs"), [runRow(1, [runMember()]), runRow(2, [runMember()])]);
+  put(join(env.HOME, ".t3", "worktrees", "proj", "wt-b", ".claude", "logs"), [runRow(3, [runMember()])]);
+  const chain = (sources as any).readToolHealth(env, new URLSearchParams(), B_NOW, { rtk: () => ({ state: "absent" }), repoRoot: repo }).chain;
+  expect(chain).toMatchObject({ sources: { run: { files: 3 } }, denials: 3 });
+  expect(chain.audit.duplicates).toBe(1);
+});
+
+test("the page shows each guard's refusals, reached-anyway, no-write-verb, reaction tokens and verdict", async () => {
+  const fp = fpFixture();
+  const html = await page(roll([bEval(1, [bTool("Read", 5, {})])], [], { guardFp: () => fp }));
+  const row = Object.fromEntries(cells(html, "data-guard-fp").map(([k, c]: any) => [k, c]));
+  expect(row["block-edit-live-settings.sh"]).toEqual(["block-edit-live-settings", "3", "3", "66.7%", "50.0%", "29 (+660 cache reads)", "Keep (too few matched to judge)"]);
+  expect(row["guard-bus-store.sh"].slice(1, 6)).toEqual(["1", "0", "—", "—", "0 (+0 cache reads)"]);
+  const absent = await page(roll([bEval(1, [bTool("Read", 5, {})])], [], { guardFp: () => ({ state: "absent" }) }));
+  expect(absent).toContain('data-guard-fp-state="absent"');
+});
+
+const tworlds: TelemetryWorld[] = [];
+afterEach(() => { for (const w of tworlds.splice(0)) w.cleanup(); });
+function evalWorld() {
+  const w = telemetryWorld();
+  tworlds.push(w);
+  w.seedT3();
+  w.writeEvals([bEval(1, [bTool("Bash", 10, { "denied/read-clamp": 2 })]), bEval(2, [bTool("Read", 5)]), bEval(1, [bTool("Bash", 10, { "denied/read-clamp": 2 })], { status: "partial" })]);
+  return w;
+}
+const readAt = (env: object, now = B_NOW) => (sources as any).readToolHealth(env, new URLSearchParams(), now, { rtk: () => ({ state: "absent" }) });
+
+test("I4/I5/I10 telemetry mode: the tool-health rollup from the store equals the raw ledger rollup and is the same after the ledger is deleted", () => {
+  const w = evalWorld();
+  const expected = readAt(w.legacy());
+  expect(expected.state).toBe("ok");
+  expect(expected.tools.map((t: any) => t.tool).sort()).toEqual(["Bash", "Read"]);
+  w.ingestT3(); w.ingestLedgers();
+  rmSync(w.files.evals);
+  const { telemetry, ...actual } = readAt(w.env, B_NOW);
+  expect(actual).toEqual(expected);
+  expect(telemetry).toMatchObject({ mode: "telemetry", ledgers: { "eval-runs": { state: "ok" } } });
+  expect(readAt(w.legacy()).state).toBe("absent");
+});
+
+test("I4/I10 telemetry mode: a missing store is absent data with a missing indicator, no store is created and the raw ledger is not read", () => {
+  const w = evalWorld();
+  const data = readAt(w.env);
+  expect(data).toMatchObject({ state: "absent", tools: [], telemetry: { mode: "telemetry", state: "missing", ledgers: { "eval-runs": { state: "missing" } } } });
+  expect(w.storeCreated()).toBe(false);
+  expect(readAt(w.legacy()).state).toBe("ok");
+});
+
+test("I10 telemetry mode: the page says whether the store is current, stale, incomplete or missing, and says nothing in the legacy mode", async () => {
+  const data = roll([bEval(1, [bTool("Read", 5, {})])], []);
+  const said = async (state: string) => (await page({ ...data, telemetry: { mode: "telemetry", state, t3: { state, at: "2026-12-10T12:00:00.000Z" }, ledgers: {} } })).match(/data-note="telemetry">([^<]*)</)?.[1];
+  expect(await said("ok")).toBe("Telemetry store: current, oldest ingest 2026-12-10 12:00:00 UTC.");
+  expect(await said("stale")).toContain("stale");
+  expect(await said("incomplete")).toContain("incomplete");
+  expect(await said("missing")).toBe("Telemetry store: missing, so its rows are not shown, oldest ingest 2026-12-10 12:00:00 UTC.");
+  expect(await page(data)).not.toContain('data-note="telemetry"');
+});
+
+test("I10 telemetry mode: leg rows stored before the upgrade read as incomplete, never as current", () => {
+  const w = evalWorld();
+  w.ingestT3(); w.ingestLedgers();
+  w.amend("UPDATE jsonl_occurrence_facts SET data_json=json_remove(data_json,'$.row') WHERE ledger_id='eval-runs'");
+  expect(readAt(w.env)).toMatchObject({ tools: [], telemetry: { state: "incomplete", ledgers: { "eval-runs": { state: "incomplete", reason: "rows-need-reingest" } } } });
+});
+
+test("I10 telemetry mode: capped leg rows are counted and the page says so", async () => {
+  const w = evalWorld();
+  w.ingestT3(); w.ingestLedgers();
+  w.amend("UPDATE jsonl_occurrence_facts SET data_json=json_set(data_json,'$.truncated',json('true')) WHERE ledger_id='eval-runs'");
+  const data = readAt(w.env);
+  expect(data.telemetry.truncated).toBe(3);
+  expect(await page(data)).toContain("3 stored rows were capped, so their counts are partial");
+});
+
+test("I10 telemetry mode: a missing store keeps its indicator on the page while the KPIs stay unknown", async () => {
+  const w = evalWorld();
+  const html = await page(readAt(w.env));
+  expect(html).toContain("Telemetry store: missing, so its rows are not shown.");
+  expect(html).not.toContain("Try the 30-day window");
+});
+
+test("I10 telemetry mode: a stale ledger keeps its rows and says stale; an incomplete one withholds them and says incomplete", () => {
+  const w = evalWorld();
+  w.ingestT3(); w.ingestLedgers();
+  const expected = readAt(w.legacy());
+  w.amend("UPDATE jsonl_ingest_cursors SET ingested_at='2026-10-28T20:00:00.000Z'");
+  w.amend("UPDATE t3_source_state SET canary_at='2026-10-28T20:00:00.000Z', canary_due_at=1");
+  const stale = readAt(w.env, B_NOW);
+  expect(stale.telemetry).toMatchObject({ state: "stale", ledgers: { "eval-runs": { state: "stale" } } });
+  expect(expected.tools.length).toBeGreaterThan(0);
+  expect(stale.tools).toEqual(expected.tools);
+  w.amend("UPDATE jsonl_ingest_cursors SET complete=0");
+  expect(readAt(w.env)).toMatchObject({ state: "absent", tools: [], telemetry: { state: "incomplete", ledgers: { "eval-runs": { state: "incomplete" } } } });
+});
+
+test("telemetry mode: an ingest landing after the caller read its T3 rows cannot make the banner describe rows the response never used", async () => {
+  const w = evalWorld();
+  w.ingestT3(); w.ingestLedgers();
+  const now = Date.now();
+  const callerRows = await readT3ToolRowsAsync(w.env);
+  const run = () => (sources as any).readToolHealth(w.env, new URLSearchParams(), now, { rtk: () => ({ state: "absent" }), t3: callerRows });
+  const before = run();
+  const src = new Database(w.files.source);
+  src.exec(`INSERT INTO orchestration_v2_projection_turn_items VALUES('k','t',NULL,'pt',3,'command_execution','completed','${new Date().toISOString()}','{}');
+    INSERT INTO orchestration_events(sequence,event_id,event_type,stream_id) VALUES(2,'e2','turn-item.updated','t'); UPDATE orchestration_v2_projection_metadata SET last_sequence=2;
+    UPDATE orchestration_v2_projection_thread_item_counts SET item_count=3`);
+  src.close();
+  w.ingestT3();
+  const ingested = (readStoreCoverage(w.env) as any).t3.ingested_at;
+  expect(ingested).not.toBe(before.telemetry.t3.ingested_at);
+  const after = run();
+  expect(after.coverage.t3.calls).toBe(before.coverage.t3.calls + 1);
+  expect(after.telemetry.t3.ingested_at).toBe(ingested);
+});
+
+function chainRepo() {
+  const home = mkdtempSync(join(tmpdir(), "tool-health-chain-")); dirs.push(home);
+  const repo = join(home, "repo");
+  const env: Record<string, string> = { HOME: home };
+  const logs = (name: string) => { const d = name ? join(repo, ".claude", "worktrees", name, ".claude", "logs") : join(repo, ".claude", "logs"); mkdirSync(d, { recursive: true }); return d; };
+  return { home, repo, env, logs };
+}
+const jsonl = (rows: any[]) => rows.map((r) => (typeof r === "string" ? r : JSON.stringify(r))).join("\n") + "\n";
+const WINDOW = chainWindow(new URLSearchParams(), B_NOW);
+const rolled = (chain: any) => rollupChain(chain, WINDOW) as any;
+function plainRead(paths: { skip: string[]; run: string[] }) {
+  const source = (files: string[]) => {
+    const rows: any[] = [];
+    let malformed = 0, found = 0;
+    for (const file of files) {
+      if (!existsSync(file)) continue;
+      found++;
+      for (const line of readFileSync(file, "utf8").split("\n")) {
+        if (!line.trim()) continue;
+        try { rows.push(JSON.parse(line)); } catch { malformed++; }
+      }
+    }
+    return { state: found ? "ok" : "absent", rows, malformed, files: found };
+  };
+  return rolled({ skip: source(paths.skip), run: source(paths.run) });
+}
+const matchesPlain = (chain: any, w: ReturnType<typeof chainRepo>) => expect(rolled(chain)).toEqual(plainRead(chainLogPaths(w.env, w.repo)));
+
+test("a log past 16 MiB is read from its first row, and the answer matches a plain full-file read", async () => {
+  const w = chainRepo(), dir = w.logs("");
+  const filler = JSON.stringify(skipRow(9, { origin: "test", toolCall: "x".repeat(4000) }));
+  writeFileSync(join(dir, "hook-chain-skips.jsonl"), jsonl([skipRow(1), ...Array(4400).fill(filler), skipRow(2)]));
+  writeFileSync(join(dir, "hook-runs.jsonl"), jsonl([runRow(3, [runMember({ denyLine: "é".repeat(400) })]), runRow(3, [runMember()]), runRow(4, [runMember({ outcome: "allow" })]), runRow(5, [], { origin: "test" }), runRow(6, [], { event: "SessionStart" }), "{not json"]));
+  expect(statSync(join(dir, "hook-chain-skips.jsonl")).size).toBeGreaterThan(16 * 1024 * 1024);
+  const full = await createChainReader().read(w.env, w.repo, WINDOW);
+  expect(rolled(full).events_total).toBe(3);
+  expect(rolled(full).audit).toMatchObject({ excluded_fixture: 4401, duplicates: 1, malformed: 1, non_tool: 1 });
+  expect(Array.from(rolled(full).events.find((e: any) => e.call_id === "toolu_C3").deny_line as string)).toHaveLength(240);
+  matchesPlain(full, w);
+  matchesPlain(readChainLogs(w.env, w.repo, WINDOW), w);
+});
+
+test("a warm read reuses the cached answer in under 10 ms and concurrent cold reads share one scan per file", async () => {
+  const w = chainRepo();
+  writeFileSync(join(w.logs(""), "hook-chain-skips.jsonl"), jsonl([skipRow(1)]));
+  writeFileSync(join(w.logs("a"), "hook-runs.jsonl"), jsonl(Array.from({ length: 3000 }, (_, i) => runRow(100 + i, [runMember()]))));
+  const reader = createChainReader();
+  const cold = await Promise.all(Array.from({ length: 5 }, () => reader.read(w.env, w.repo, WINDOW)));
+  expect(reader.stats().scans).toBe(2);
+  expect(new Set(cold).size).toBe(1);
+  const times: number[] = [];
+  for (let i = 0; i < 5; i++) { const at = performance.now(); expect(await reader.read(w.env, w.repo, WINDOW)).toBe(cold[0]); times.push(performance.now() - at); }
+  expect(times.sort((a, b) => a - b)[2]).toBeLessThan(10);
+  expect(reader.stats().scans).toBe(2);
+});
+
+test("the per-file cache holds at most 256 entries and stays under its byte cap across repeated reads", async () => {
+  const w = chainRepo();
+  for (let i = 0; i < 300; i++) writeFileSync(join(w.logs(`w${i}`), "hook-runs.jsonl"), jsonl([runRow(i, [runMember()])]));
+  const reader = createChainReader();
+  expect(rolled(await reader.read(w.env, w.repo, WINDOW)).events_total).toBe(300);
+  expect(reader.stats()).toMatchObject({ entries: 256, maxEntries: 256 });
+  const small = createChainReader({ maxBytes: 20_000 });
+  for (let i = 0; i < 3; i++) {
+    writeFileSync(join(w.logs("w0"), "hook-runs.jsonl"), jsonl([runRow(1000 + i, [runMember()])]));
+    expect(rolled(await small.read(w.env, w.repo, WINDOW)).events_total).toBe(300);
+    const s = small.stats();
+    expect(s.bytes).toBeLessThanOrEqual(20_000);
+    expect(s.entries).toBeGreaterThan(0);
+    expect(s.entries).toBeLessThan(300);
+  }
+});
+
+test("append, a partial last line, bad UTF-8, truncation, rotation and replacement each read like the file on disk", async () => {
+  const w = chainRepo(), dir = w.logs(""), run = join(dir, "hook-runs.jsonl"), reader = createChainReader();
+  const next = async (n: number) => { const chain = await reader.read(w.env, w.repo, WINDOW); matchesPlain(chain, w); expect(rolled(chain).events_total).toBe(n); return rolled(chain); };
+  writeFileSync(run, jsonl([runRow(1, [runMember()]), runRow(2, [runMember()])]));
+  await next(2);
+  appendFileSync(run, JSON.stringify(runRow(3, [runMember()])).slice(0, 40));
+  expect((await next(2)).audit.malformed).toBe(1);
+  appendFileSync(run, JSON.stringify(runRow(3, [runMember()])).slice(40) + "\n");
+  expect((await next(3)).audit.malformed).toBe(0);
+  appendFileSync(run, Buffer.concat([Buffer.from([0xff, 0xfe, 0x0a]), Buffer.from(jsonl([runRow(4, [runMember()])]))]));
+  expect((await next(4)).audit.malformed).toBe(1);
+  truncateSync(run, Buffer.byteLength(jsonl([runRow(1, [runMember()])])));
+  await next(1);
+  renameSync(run, `${run}.1`);
+  writeFileSync(run, jsonl([runRow(5, [runMember()])]));
+  await next(1);
+  writeFileSync(`${run}.new`, jsonl([runRow(6, [runMember()])]));
+  renameSync(`${run}.new`, run);
+  expect((await next(1)).events[0].call_id).toBe("toolu_C6");
+});
+
+test("a log that was read and is gone, or cannot be read, stays visible", async () => {
+  const w = chainRepo(), reader = createChainReader();
+  const skip = join(w.logs("a"), "hook-chain-skips.jsonl");
+  writeFileSync(skip, jsonl([skipRow(1)]));
+  writeFileSync(join(w.logs(""), "hook-chain-skips.jsonl"), jsonl([skipRow(3)]));
+  writeFileSync(join(w.logs(""), "hook-runs.jsonl"), jsonl([runRow(2, [runMember()])]));
+  expect(rolled(await reader.read(w.env, w.repo, WINDOW)).state).toBe("ok");
+  rmSync(join(w.repo, ".claude", "worktrees", "a"), { recursive: true });
+  const gone = rolled(await reader.read(w.env, w.repo, WINDOW));
+  expect(gone).toMatchObject({ state: "partial", events_total: 2 });
+  expect(gone.sources.skip.missing).toBe(1);
+  if (process.getuid?.() === 0) return;
+  chmodSync(join(w.logs(""), "hook-runs.jsonl"), 0o000);
+  try { expect(rolled(await reader.read(w.env, w.repo, WINDOW)).sources.run.state).toBe("error"); }
+  finally { chmodSync(join(w.logs(""), "hook-runs.jsonl"), 0o644); }
+});
+
+test("the route answers with the full chain history", async () => {
+  const w = chainRepo(), token = "c".repeat(64);
+  writeFileSync(join(w.logs(""), "hook-runs.jsonl"), jsonl([runRow(1, [runMember()]), runRow(2, [runMember()])]));
+  const s = startServer({ onIdle: () => {}, port: 0, token, now: () => B_NOW, env: { PATH: process.env.PATH, HIMMEL_REPO: w.repo, CONFIG_UI_HIMMELCTL: join(import.meta.dir, "stub-himmelctl.js"), ...w.env } });
+  try {
+    const res = await fetch(`http://127.0.0.1:${s.port}/api/tool-health`, { headers: { "X-Himmel-Token": token } });
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as any).chain).toMatchObject({ events_total: 2, invocations: 2, sources: { run: { files: 1, truncated: false } } });
+  } finally { s.stop(); }
 });

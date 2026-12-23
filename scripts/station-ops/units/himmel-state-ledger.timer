@@ -1,0 +1,11 @@
+[Unit]
+Description=himmel state database backup and export, hourly
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+AccuracySec=30s
+Unit=himmel-state-ledger.service
+
+[Install]
+WantedBy=timers.target

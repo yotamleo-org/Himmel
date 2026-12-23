@@ -1,16 +1,10 @@
 # End-Session Wiki — Session Note Schema
 
-Defines the structure of every session note auto-filed into the Luna Obsidian vault by the epic #7 `SessionEnd` hook. Schema is the founding convention for the `sessions/` tree (no prior notes exist there as of 2026-05-18).
+Defines the structure of every session note auto-filed into the Luna Obsidian vault by the `SessionEnd` hook. It is the convention for the `sessions/` tree.
 
-**Status:** shipped. The `SessionEnd` hook writes these notes live; see [`end-session-wiki.md`](end-session-wiki.md) for the operational controls (opt-out, dry-run, repo-config).
+**Status:** shipped. The `SessionEnd` hook writes these notes live; see [`end-session-wiki.md`](end-session-wiki.md) for the operational controls (opt-out env var, repo-local config, dry-run mode, logs).
 
-**Cross-references:**
-- Epic context: end-session-wiki-hook (tracked in the operator's private handover repo)
-- Task brief: session-note-schema (tracked in the operator's private handover repo)
-- `SessionEnd` payload contract: stop-hook-spike spike-results (origin/spike/end-session-stop-hook; tracked in the operator's private handover repo)
-- Luna vault operating manual: `<luna>/`_CLAUDE.md` (AI-First Vault Rule §0)
-
-**See also:** [`end-session-wiki.md`](./end-session-wiki.md) for the operational controls (opt-out env var, repo-local config, dry-run mode, logs).
+**Cross-reference:** Luna vault operating manual: `<luna>/_CLAUDE.md` (AI-First Vault Rule §0).
 
 ---
 
@@ -63,27 +57,7 @@ The hook MUST never overwrite an existing session note.
 
 ## 2. Frontmatter (YAML)
 
-Every session note begins with a YAML frontmatter block. Field order below is canonical: the hook writes fields in this order for grep-ability.
-
-```yaml
----
-date: 2026-05-18T14:32:00Z
-type: session
-repo: himmel
-branch: feat/end-session-wiki-schema
-worktree: /home/<user>/Documents/github/himmel/.claude/worktrees/agent-af47e58229f29c811
-duration_minutes: 47
-files_touched: 2
-tags:
-  - session
-  - autocapture
-ai-first: true
-session_id: <uuid from SessionEnd payload>
-source: live
-crystallized: false
-crystallized_at:
----
-```
+Every session note begins with a YAML frontmatter block. Field order below is canonical: the hook writes fields in this order for grep-ability. The renderer is `scripts/lib/session-note.sh`, and a real rendered note is the test fixture `scripts/hooks/testdata/session-note.golden.md`.
 
 ### Field reference
 
@@ -97,7 +71,7 @@ crystallized_at:
 | `epic` | string (`"#N"` form, quoted to dodge YAML comment rules) | optional | reserved: the hook does not write it | absent |
 | `task` | string (`"#N"` form) | optional | reserved: the hook does not write it | absent |
 | `duration_minutes` | integer | yes | `(SessionEnd time) - (first transcript event time)`, rounded to nearest minute | If transcript unreadable: write `0` (sentinel) |
-| `files_touched` | integer | yes | `git -C $cwd diff --name-only HEAD`, counted: the tracked paths whose state at session end differs from `HEAD` (committed work and untracked files count 0) | If git unreadable: write `0` |
+| `files_touched` | integer | yes | the paths the session edited through its tools (`Edit`, `Write`, `MultiEdit`, `NotebookEdit`), counted; commit lines are not counted. Codex and Antigravity sessions: `git -C $cwd diff --name-only HEAD`, counted | Codex and Antigravity, if git unreadable: write `0` |
 | `tags` | list of strings | yes | `session` and `autocapture` | n/a (the defaults guarantee a non-empty list) |
 | `ai-first` | boolean | yes | constant `true` (Luna vault AI-First Vault Rule §0) | n/a |
 | `session_id` | string | yes | `session_id` from `SessionEnd` payload | Write empty string `""` if absent in payload |
@@ -105,7 +79,7 @@ crystallized_at:
 | `crystallized` | boolean | yes | `false` on the mechanical render; flipped to `true` once an LLM crystallization pass has rewritten the body sections | n/a (defaults to `false`) |
 | `crystallized_at` | string (ISO 8601 UTC) or empty | yes | empty on the mechanical render; set to the crystallization time when `crystallized: true` | empty string when not crystallized |
 
-**Backfill rules:** when `source=claude-backfill`, set `branch=""` (empty, branch at capture time is unknown), `files_touched=0` (no diff available), `session_id` from the transcript filename or a derived identifier.
+**Backfill rules:** when `source=claude-backfill`, set `branch=""` (empty, branch at capture time is unknown), `files_touched` counts the transcript's tool-edited paths (absolute, no repo to relativize against; `0` for Codex and Antigravity transcripts), and no commit lines are written, `session_id` from the transcript filename or a derived identifier.
 
 **Crystallization fields:** every note is first written *mechanically* (`crystallized: false`, `crystallized_at:` empty). A best-effort background LLM pass, the **crystallizer**, may then rewrite the four body sections (Summary / Decisions / Files Touched / Follow-ups), preserving all other frontmatter and setting `crystallized: true` + `crystallized_at`. A note that stays `crystallized: false` is the valid mechanical baseline, not a failure. Operational detail (config, recursion guards, the husk-skip gate, and `--reheal` recovery): [`end-session-wiki.md` → Crystallization](./end-session-wiki.md#crystallization-llm-upgrade).
 
@@ -125,7 +99,7 @@ A 2-3 sentence summary written immediately after the frontmatter, before the fir
 
 ### 3.2 `## Summary`
 
-2-4 sentences describing what was done and why. Generated from the last assistant turn's reported outcome, or from a brief LLM summarization of the transcript (deferred to #26 implementation).
+2-4 sentences describing what was done and why. The mechanical render takes the first 4 non-preamble lines of the session's final assistant turn; when that turn has no text it falls back to the last assistant prose. The crystallizer may rewrite it.
 
 **Confidence markers** (per Luna `_CLAUDE.md` §0.7): mark non-stated claims with an inline marker: `(stated)`, `(high)`, `(medium)`, or `(speculation)`. Anything quoted directly from the session transcript defaults to `(stated)` and the marker MAY be omitted. Inferred claims (e.g. summarization output, root-cause guesses, "we will probably need X") MUST carry a marker.
 
@@ -149,13 +123,15 @@ If no decisions: `_None._`.
 
 ### 3.4 `## Files Touched`
 
-Bullet list of repo-relative paths from `git diff --name-only` over the session window.
+Bullet list of the paths the session edited through its `Edit`, `Write`, `MultiEdit` and `NotebookEdit` tool calls, repo-relative where inside the repo, followed by the commits made on the checked-out branch since the session started. A file that was already dirty in the checkout is listed only when the session also edited it; the parser does not read the checkout's starting state. Only first-parent commits count, so commits arriving through a merge are not listed.
 
-- **Cap at 50 entries.** If more than 50, list the first 50 and append a final line: `- _+N more (use git log to inspect)_` where `N = total - 50`.
-- Order = `git diff --name-only` output order (alphabetical).
-- Each entry is wrapped in backticks for path safety: `` - `path/to/file.ext` ``.
+- **Cap at 50 paths.** If more than 50, list the first 50 and append a line: `- _+N more (use git log to inspect)_` where `N = total - 50`.
+- Order = first use in the transcript, each path once.
+- Each path is wrapped in backticks for path safety: `` - `path/to/file.ext` ``.
+- Each commit is `` - commit `<short hash>` `<subject>` ``, at most 20, newest first, after the paths.
+- Codex and Antigravity sessions: `git diff --name-only HEAD` at session end (alphabetical), with no commit lines; the parser reads no edit calls from those transcripts.
 
-If no files: `_None._`.
+If there are neither paths nor commits: `_None._`.
 
 ### 3.5 `## Commands`
 
@@ -266,5 +242,3 @@ This schema honors the Luna `_CLAUDE.md` AI-First Vault Rule:
 | §0.5 Sources preserved verbatim | `## Raw Conversation` callout preserves the assistant turn unedited |
 | §0.6 Cross-links mandatory | `## Decisions` and `## Follow-ups` should use `[[wikilinks]]` to people/projects/concepts when applicable |
 | §0.7 Confidence levels | Body claims should mark `stated | high | medium | speculation` per Luna rule |
-
-No prior `sessions/` notes existed before this schema; this is the founding convention.

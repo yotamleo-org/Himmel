@@ -15,9 +15,23 @@ function checkoutRoots(repoRoot) {
   return roots;
 }
 
+function handoverRootFromHandoverDir(primary) {
+  const script = '. "$1/load-dotenv.sh" && . "$1/handover-path.sh" || exit 2; load_dotenv --root "$2" HANDOVER_DIR; [ -n "${HANDOVER_DIR:-}" ] || exit 3; handover_root';
+  try {
+    const out = cp.execFileSync("bash", ["-c", script, "user-scope-filter", __dirname, primary], { cwd: primary, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    return path.isAbsolute(out) && !out.includes("\n") ? out : "";
+  } catch (e) { return ""; }
+}
+
 function approvedAllow(repoRoot) {
   const ok = new Set();
-  for (const rule of LIST.allowRules) for (const root of checkoutRoots(repoRoot)) ok.add(rule.split("<himmel-path>").join(root));
+  const roots = checkoutRoots(repoRoot);
+  const ho = LIST.allowRules.some((r) => r.includes("<handover-root>")) ? handoverRootFromHandoverDir(roots[roots.length - 1]) : "";
+  for (const rule of LIST.allowRules) {
+    if (rule.includes("<handover-root>") && !ho) continue;
+    const r = rule.split("<handover-root>").join(ho);
+    for (const root of roots) ok.add(r.split("<himmel-path>").join(root));
+  }
   return ok;
 }
 
@@ -73,7 +87,7 @@ function scan(settings, repoRoot, opts) {
   const env = settings && settings.env && typeof settings.env === "object" ? settings.env : {};
   for (const key of Object.keys(env)) items.push(["env", key, !LIST.forbiddenEnv.includes(key.toUpperCase())]);
   if (!o.noHooks) for (const h of hookCommands(settings)) items.push(h.label ? ["hook", h.label, false] : ["hook", h.command, invokesApproved(h.command, repoRoot)]);
-  if (o.skillsDir && fs.existsSync(o.skillsDir)) for (const name of fs.readdirSync(o.skillsDir).sort()) items.push(["skill", name, LIST.skills.includes(name)]);
+  if (o.skillsDir && fs.existsSync(o.skillsDir)) for (const name of fs.readdirSync(o.skillsDir).sort().filter((n) => !n.startsWith(".") || fs.existsSync(path.join(o.skillsDir, n, "SKILL.md")))) items.push(["skill", name, LIST.skills.includes(name)]);
   return items;
 }
 

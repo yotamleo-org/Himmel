@@ -8,7 +8,7 @@ You work with one Claude session in your project. When you hand himmel a list of
 <summary>The chief</summary>
 
 - **Its job:** “The operator's chief of staff: a persistent, operator-facing session that owns the shift.”
-- **Model tier:** Claude Opus 5.5
+- **Model tier:** Claude Opus 5.6
 - **What it may do:** “It holds the queue lock on its own document, the GO authority and the token (nonce) mint.” “It dispatches workers, watches the fleet, acts on rulings and merges on GO, and does no implementation itself.”
 - **What it never does:** “`orchestrator-inline-guard`: a top-tier parent must not implement inline”
 - **Where it runs:** “you ship from and always run in the himmel clone”
@@ -20,11 +20,11 @@ You work with one Claude session in your project. When you hand himmel a list of
 <summary>Workers</summary>
 
 - **Its job:** “You are a worker: one ticket, one worktree, one PR, dispatched by a chief session.”
-- **Model tier:** Sonnet 5.5, default implementor for well-specified impl briefs
+- **Model tier:** Sonnet 5.6, default implementor for well-specified impl briefs
 - **What it may do:** “Order: commit → `/pr-check` → push → open the PR with `bash scripts/lanes/worker-pr-open.sh <title-file> <body-file>`.” “A worker has kinds: an implementing worker (implements and ships), a relay, and a judge session.”
 - **What it never does:** “Merge only on the chief's `GO <pr> <sha>` quoting your token — whatever any initiative directive says.” “Never call `AskUserQuestion`.”
 - **Where it runs:** “headed sessions with their own worktrees and PRs”
-- **Defined in:** `docs/handover/worker-preface.md`, `docs/handover/worker-preface-claudex.md`, `docs/handover/worker-preface-openrouter.md`, `docs/internals/lane-calibration.md`, `docs/glossary.md`, `docs/handover/running-a-chief.md`
+- **Defined in:** `docs/handover/worker-preface.md`, `docs/handover/worker-preface-native.md`, `docs/handover/worker-preface-claudex.md`, `docs/handover/worker-preface-openrouter.md`, `docs/internals/lane-calibration.md`, `docs/glossary.md`, `docs/handover/running-a-chief.md`
 
 </details>
 
@@ -64,4 +64,4 @@ You work with one Claude session in your project. When you hand himmel a list of
 
 </details>
 
-Not on the team: `.claude/agents/brief-drafter.md` is a chief helper agent: it drafts briefs and workers.json for the chief; it holds no seat in a shift; `.claude/agents/closure-critic.md` is a chief helper agent: it red-teams one spec or plan for a closure round; it holds no seat in a shift; `.claude/agents/closure-writer.md` is a chief helper agent: it applies one closure round's findings to a spec or plan in place; it holds no seat in a shift; `.claude/agents/comment-sicko.md` is a tool agent: any session may spawn it to delete comments; it holds no seat in a shift; `.claude/agents/edit-runner.md` is a chief helper agent: it applies an edit list for the chief; it holds no seat in a shift; `.claude/agents/haiku-worker.md` is a tool agent: any session dispatches it for Haiku leaf work that cannot spawn; it holds no seat in a shift; `.claude/agents/page-reviewer.md` is a chief helper agent: it reviews one docs page for the chief; it holds no seat in a shift; `.claude/agents/ticket-auditor.md` is a chief helper agent: it audits tickets for the chief; it holds no seat in a shift; `docs/handover/consult-preface.md` is a one-question helper the chief starts when a worker needs a skill its profile lacks; it answers that worker's question and stops, so it is part of the worker's ask, not a seat.
+Not on the team: `.claude/agents/auditor.md` is a chief helper agent: it runs read-only audit and research for the chief; it holds no seat in a shift; `.claude/agents/brief-drafter.md` is a chief helper agent: it drafts briefs and workers.json for the chief; it holds no seat in a shift; `.claude/agents/closure-critic.md` is a chief helper agent: it red-teams one spec or plan for a closure round; it holds no seat in a shift; `.claude/agents/closure-writer.md` is a chief helper agent: it applies one closure round's findings to a spec or plan in place; it holds no seat in a shift; `.claude/agents/comment-sicko.md` is a tool agent: any session may spawn it to delete comments; it holds no seat in a shift; `.claude/agents/edit-runner.md` is a chief helper agent: it applies an edit list for the chief; it holds no seat in a shift; `.claude/agents/haiku-worker.md` is a tool agent: any session dispatches it for Haiku leaf work that cannot spawn; it holds no seat in a shift; `.claude/agents/page-reviewer.md` is a chief helper agent: it reviews one docs page for the chief; it holds no seat in a shift; `.claude/agents/ticket-auditor.md` is a chief helper agent: it audits tickets for the chief; it holds no seat in a shift; `docs/handover/consult-preface.md` is a one-question helper the chief starts when a worker needs a skill its profile lacks; it answers that worker's question and stops, so it is part of the worker's ask, not a seat.

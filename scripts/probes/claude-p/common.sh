@@ -12,15 +12,10 @@ MODEL=haiku
 # shellcheck disable=SC2034  # used by scripts that source this file
 TIMEOUT_S=120
 
-# Credential-free discovery probes: the 03* probes run claude under
-# the fake-key harness and read skill discovery from the stream-json init event,
-# so they need no login and cost nothing. Sourcing this pulls in fakekey_run.
 # shellcheck source=../../testing/fakekey-claude.sh
 # shellcheck disable=SC1091
 . "$PROBE_DIR/../../testing/fakekey-claude.sh"
 
-# probe_skill_discovered <outdir> <skill-name...> — one line per name, from the
-# run's init event: DISCOVERED or ABSENT. Returns 1 if any is absent.
 probe_skill_discovered() {
   local out="$1" name rc=0 init
   shift

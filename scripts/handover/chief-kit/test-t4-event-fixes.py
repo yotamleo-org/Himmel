@@ -19,9 +19,17 @@ spec.loader.exec_module(stream_tests)
 
 
 class Collector(stream_tests.StreamFixture):
-    def collect(self):
+    def collect_raw(self, last=''):
         return subprocess.run(['python3', '-I', str(HERE / 'pending-events.py'),
-                               str(self.fleet), str(self.inbox), ''], capture_output=True, text=True)
+                               str(self.fleet), str(self.inbox), last], capture_output=True, text=True)
+
+    def collect(self, last=''):
+        """The offers as `<label> <marker> <line>`, the digest each carries dropped; digest rows use collect_raw.
+        A pass that is not rc 0 fails the row that asked for offers."""
+        result = self.collect_raw(last)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        result.stdout = ''.join(' '.join(line.split(' ')[:3]) + '\n' for line in result.stdout.splitlines())
+        return result
 
     def workers(self, texts):
         rows = []
@@ -36,7 +44,6 @@ class Collector(stream_tests.StreamFixture):
         result = self.collect()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.splitlines(), ['N1 WRAPPED 1', 'N3 READY 1'])
-        # An actual unreadable document still leaves healthy workers available.
         (self.root / 'N2.md').unlink()
         (self.root / 'N2.md').mkdir()
         result = self.collect()
@@ -89,7 +96,6 @@ class Collector(stream_tests.StreamFixture):
         self.assertEqual(self.collect().stdout, '')
         self.assertEqual(self.collect().stdout.strip(), 'N1 READY 5')
         self.assertEqual(self.path('ready').read_text(), 'N1\t4\n')
-        # A candidate is not an acknowledgement: a refused relay must retry.
         self.assertEqual(self.collect().stdout.strip(), 'N1 READY 5')
 
     def test_torn_document_keeps_handled_ready_history(self):
@@ -184,7 +190,6 @@ class Collector(stream_tests.StreamFixture):
         self.assertIn('N1 WRAPPED', events)
         self.assertIn('N3 READY', events)
 
-    # A worker's own cleanup bullet must not hide its READY.
     def relayed(self, label, marker, line):
         """Record what r0_relay records after a handled relay of one bullet."""
         digest = subprocess.run(['cksum'], input=line + '\n', capture_output=True,
@@ -257,7 +262,6 @@ class Collector(stream_tests.StreamFixture):
                       b'- 10:00 WRAPPED no PR\n'])
         self.assertEqual(self.collect().stdout.splitlines(), ['N1 READY 3', 'N2 WRAPPED 1'])
 
-    # A label that returns with a different doc must not have its READY marked handled.
     def test_label_returning_with_a_shorter_document_keeps_its_unhandled_ready(self):
         long = ''.join(f'- 09:{n:02d} LIVE step {n}\n' for n in range(39)) + '- 10:00 READY #1 h1\n'
         self.workers([long.encode()])
@@ -322,7 +326,6 @@ class Collector(stream_tests.StreamFixture):
         for _ in range(3):
             self.assertEqual(self.collect().stdout, '')
 
-    # The relay addresses a line with `sed -n Np`, which splits on newline only.
     def sed_line(self, name, number):
         return subprocess.run(['sed', '-n', f'{number}p', str(self.root / name)], capture_output=True,
                               text=True, errors='replace').stdout.rstrip('\n')
@@ -363,6 +366,105 @@ class Collector(stream_tests.StreamFixture):
             self.assertEqual(self.collect().stdout, '')
         self.assertEqual(self.path('ready').read_text(), 'N1\t3\n')
 
+    def key(self, line):
+        return subprocess.run(['cksum'], input=line + '\n', capture_output=True, text=True, check=True).stdout.split()[0]
+
+    def test_the_rotation_resumes_after_the_label_that_was_just_offered(self):
+        self.workers([b'- READY #1 a\n', b'- READY #2 b\n', b'- READY #3 c\n'])
+        self.assertEqual(self.collect().stdout.split('\n')[:-1], ['N1 READY 1', 'N2 READY 1', 'N3 READY 1'])
+        self.assertEqual(self.collect(last='N1').stdout.split('\n')[:-1], ['N2 READY 1', 'N3 READY 1', 'N1 READY 1'])
+        self.assertEqual(self.collect(last='N3').stdout.split('\n')[:-1], ['N1 READY 1', 'N2 READY 1', 'N3 READY 1'])
+
+    def test_the_offer_carries_the_cksum_of_its_bullet(self):
+        self.workers([b'# t\n- READY #101 a\n'])
+        self.assertEqual(self.collect_raw().stdout.split(), ['N1', 'READY', '2', self.key('- READY #101 a')])
+
+    def test_a_pending_ready_between_two_identical_handled_bullets_is_offered(self):
+        bullet = '- READY #101 a\n'
+        self.workers([('# t\n' + bullet).encode()])
+        self.assertEqual(self.collect().stdout.strip(), 'N1 READY 2')
+        self.path('ready').write_text('N1\t2\n')
+        self.assertEqual(self.collect().stdout, '')
+        with (self.root / 'N1.md').open('a') as f:
+            f.write('- READY #102 b\n' + bullet)
+        self.assertEqual(self.collect().stdout.strip(), 'N1 READY 3')
+        self.path('ready').write_text('N1\t3\n')
+        self.assertEqual(self.collect().stdout.strip(), 'N1 READY 4')
+
+    def test_a_cursor_left_behind_when_the_line_map_changed_does_not_hide_a_pending_ready(self):
+        tail = '- READY #101 a\n' + 'x\n' * 4 + '- READY #102 b\n'
+        self.workers([(''.join(f'prose {i}\n' for i in range(1, 9)) + tail).encode()])
+        self.assertEqual(self.collect().stdout.strip(), 'N1 READY 14')
+        self.path('ready').write_text('N1\t9\n')
+        self.assertEqual(self.collect().stdout.strip(), 'N1 READY 14')
+        (self.root / 'N1.md').write_text(''.join(f'prose {i}\n' for i in range(1, 3)) + tail)
+        blocker = self.path('ready.tmp')
+        blocker.mkdir()
+        failed = self.collect_raw()
+        self.assertEqual(failed.returncode, 2, failed.stderr)
+        blocker.rmdir()
+        self.assertEqual(self.collect().stdout.strip(), 'N1 READY 8')
+        self.assertEqual(self.path('ready').read_text(), 'N1\t3\n')
+
+    def acknowledge(self, line, bullet):
+        self.path('ready-ack').write_text(f'N1\t{line}\t{self.key(bullet)}\n')
+        self.path('ready').write_text(f'N1\t{line}\n')
+
+    def test_a_stale_cursor_that_names_a_ready_line_of_the_new_map_is_not_an_acknowledgement(self):
+        a, b = '- READY #101 a', '- READY #102 b'
+        tail = a + '\n' + 'x\n' * 5 + b + '\n'
+        self.workers([(''.join(f'prose {i}\n' for i in range(1, 8)) + tail).encode()])
+        self.assertEqual(self.collect().stdout.strip(), 'N1 READY 14')
+        self.acknowledge(8, a)
+        self.assertEqual(self.collect().stdout.strip(), 'N1 READY 14')
+        (self.root / 'N1.md').write_text(''.join(f'prose {i}\n' for i in range(1, 3)) + a + '\n' + 'x\n' * 4 + b + '\n')
+        blocker = self.path('ready.tmp')
+        blocker.mkdir()
+        self.assertEqual(self.collect_raw().returncode, 2)
+        blocker.rmdir()
+        self.assertEqual(self.collect().stdout.strip(), 'N1 READY 8')
+
+    def test_an_acknowledgement_of_the_offered_ready_advances_the_cursor(self):
+        a, b = '- READY #101 a', '- READY #102 b'
+        self.workers([(f'# t\n{a}\n{b}\n').encode()])
+        self.assertEqual(self.collect().stdout.strip(), 'N1 READY 3')
+        self.acknowledge(2, a)
+        self.assertEqual(self.collect().stdout.strip(), 'N1 READY 3')
+        self.acknowledge(3, b)
+        self.assertEqual(self.collect().stdout, '')
+        self.assertEqual(self.path('ready').read_text(), 'N1\t3\n')
+
+    def test_a_relay_acknowledgement_after_the_map_changed_is_still_honoured(self):
+        self.workers([b'- READY #101 a\n- READY #102 b\n- READY #103 c\n'])
+        self.assertEqual(self.collect().stdout.strip(), 'N1 READY 3')
+        self.path('ready').write_text('N1\t3\n')
+        with (self.root / 'N1.md').open('a') as f:
+            f.write('- READY #104 d\n- READY #105 e\n')
+        self.assertEqual(self.collect().stdout.strip(), 'N1 READY 4')
+        self.path('ready').write_text('N1\t4\n')
+        self.assertEqual(self.collect().stdout.strip(), 'N1 READY 5')
+
+    def test_a_manifest_without_a_workers_or_legs_array_is_an_error_and_keeps_every_state_file(self):
+        self.workers([b'- READY #101 a\n- READY #102 b\n'])
+        self.collect()
+        self.path('ready').write_text('N1\t2\n')
+        self.collect()
+        good = self.fleet.read_text()
+        state = lambda: (self.path('ready').read_text(), self.path('ready-docs').read_text())
+        before = state()
+        for bad in ('{}', '[]', 'null', '{"workers": null}', '{"workers": "x"}', '{"workers": {}}', '{"legs": 3}'):
+            with self.subTest(manifest=bad):
+                self.fleet.write_text(bad)
+                result = self.collect_raw()
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertNotIn('Traceback', result.stderr)
+                self.assertEqual(state(), before)
+        self.fleet.write_text(good)
+        self.assertEqual(self.collect().stdout, '')
+        self.assertEqual(self.path('ready').read_text(), 'N1\t2\n')
+        self.fleet.write_text('{"legs": []}')
+        self.assertEqual(self.collect_raw().returncode, 0)
+
 
 class Acknowledgements(stream_tests.StreamFixture):
     def setUp(self):
@@ -371,8 +473,6 @@ class Acknowledgements(stream_tests.StreamFixture):
         self.mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.mod)
         self.sup = self.mod.Supervisor(str(self.inbox), [])
-        # error() uses normal durable wake writes; publish only needs ownership
-        # during an actual supervisor run, tested separately below.
         self.sup.publish = lambda: None
         self.path('wakes').write_text('')
 
@@ -524,7 +624,6 @@ class Acknowledgements(stream_tests.StreamFixture):
                 self.assertTrue(self.path('ack-1.json').exists())
                 self.assertFalse(self.path('ack-2.json').exists())
                 self.assertIn('K\t2\t', self.path('wakes').read_text())
-                # Fresh request/state between independent failure cases.
                 for path in self.path('stream').parent.glob(self.inbox.name + '.wait.ack-*'):
                     path.unlink()
                 self.path('wakes').write_text('')
@@ -791,8 +890,6 @@ exit 0
         self.assertNotIn('"ref":"bad"', ledger.read_text())
 
     def test_actual_queued_transport_is_prompt_and_does_not_close_on_unrelated_receipt(self):
-        # Service passes the existing route's zero-wait receipt mode. This seam
-        # checks the actual subprocess environment without contacting Telegram.
         ledger = self.root / 'owed.jsonl'
         ledger.write_text(json.dumps(dict(op='add', id='bad', ts='2026-11-17T00:00:00Z', epoch=1,
                           chief='chief', kind='ruling', text='pending', actor='operator', action='notify')) + '\n')
@@ -832,7 +929,7 @@ class RelayWindows(stream_tests.StreamFixture):
 
     def kill_waiter(self):
         return ('pid=$(sed -n \'s/.* pid=\\([0-9][0-9]*\\) .*/\\1/p\' "$T4_INBOX.wait" | head -n 1)\n'
-                'kill -KILL -- "-$pid"\nsleep 5\nexit 1\n')  # the whole service session, like a killed arm
+                'kill -KILL -- "-$pid"\nsleep 5\nexit 1\n')
 
     def direct(self, name):
         out = self.root / name
@@ -847,7 +944,6 @@ class RelayWindows(stream_tests.StreamFixture):
         path = self.root / 'events'
         return path.read_text().splitlines() if path.exists() else []
 
-    # (a) the line the relay re-reads must still be a READY
     def test_relay_skips_a_line_that_stopped_being_a_ready_and_self_heals(self):
         self.env['CHIEF_WAIT_WORKER_EVENT'] = self.script('event', r'''line=$(cat)
 echo "$line" >> "$TEST_ROOT/events"
@@ -868,7 +964,6 @@ echo 'ESCALATE marker-LIVE'; exit 10
         self.assertNotIn('WAKE worker-event', out.read_text())
         self.until(lambda: self.path('ready').exists() and self.path('ready').read_text() == 'N1\t4\n')
 
-    # (b) a kill at any point leaves the wake printed or the READY still unhandled
     def run_killed(self, at):
         self.env['CHIEF_WAIT_WORKER_EVENT'] = self.script('event', r'''cat >> "$TEST_ROOT/events"
 echo 'ESCALATE auto-go 3 not-ready'; exit 10
@@ -907,7 +1002,6 @@ echo 'ESCALATE auto-go 3 not-ready'; exit 10
         self.assertIn(calls, (1, 2), self.detail)
         self.assertEqual(wakes, calls, 'every relay that ran shows its wake: replayed at most once; ' + self.detail)
 
-    # U4: a helper that outlives the waiter must not keep its one-waiter lock
     def test_helpers_do_not_inherit_the_waiters_lock_descriptor(self):
         for name in ('python3',):
             self.shim_for(name, 'case "$*" in *pending-events.py*|*wake-rules.py*)\n'
@@ -971,7 +1065,6 @@ echo 'ESCALATE auto-go 3 not-ready'; exit 10
         self.hang_on_a_fifo()
         self.env['CHIEF_WAIT_PENDING_TIMEOUT'] = '1'
         self.env['CHIEF_WAIT_WORKER_EVENT'] = self.script('event', 'cat >> "$TEST_ROOT/events"\necho "HANDLED auto-go N1"\n')
-        # state that a wrong "nothing exists" answer would erase
         digest = hashlib.sha256(f'- 10:00 READY #1 {self.H1}'.encode()).hexdigest()
         self.path('ready').write_text('N1\t3\n')
         self.path('ready-docs').write_text(json.dumps(dict(N1=dict(ready=[[3, digest]]))))
@@ -979,7 +1072,7 @@ echo 'ESCALATE auto-go 3 not-ready'; exit 10
         p, out = self.direct('out')
         self.until(lambda: self.path('pending-diagnostic').exists() and
                    'no events this pass' in self.path('pending-diagnostic').read_text(), seconds=8)
-        time.sleep(.2)  # the document is repaired before a third timeout in a row wakes the chief
+        time.sleep(.2)
         self.assertIsNone(p.poll(), out.read_text())
         self.assertNotIn('waiter-error', out.read_text())
         self.assertFalse(self.path('pending-error').exists())
@@ -994,19 +1087,19 @@ echo 'ESCALATE auto-go 3 not-ready'; exit 10
         self.hang_on_a_fifo()
         self.env.update(CHIEF_WAIT_PENDING_TIMEOUT='1', CHIEF_WAIT_PENDING_DOC_TIMEOUT='30')
         first, first_out = self.direct('out1')
-        self.assertEqual(first.wait(timeout=12), 0, first_out.read_text())  # three timeouts in a row wake the chief
+        self.assertEqual(first.wait(timeout=12), 0, first_out.read_text())
         wakes = [line for line in first_out.read_text().splitlines() if line.startswith('WAKE waiter-error pending-events')]
         self.assertEqual(len(wakes), 1, first_out.read_text())
         self.assertIn('passes=3', wakes[0])
         self.assertEqual(self.path('pending-timeouts').read_text().splitlines()[0], '3')
-        second, second_out = self.direct('out2')  # re-armed over the same hang: quiet
+        second, second_out = self.direct('out2')
         time.sleep(4.5)
         self.assertIsNone(second.poll(), second_out.read_text())
         self.assertNotIn('WAKE', second_out.read_text())
-        (self.root / 'N1.md').unlink()  # a pass that answers ends the streak
+        (self.root / 'N1.md').unlink()
         (self.root / 'N1.md').write_text('# N1\n- 09:00 LIVE start\n')
         self.until(lambda: not self.path('pending-timeouts').exists(), seconds=8)
-        (self.root / 'N1.md').unlink()  # and a new hang wakes again
+        (self.root / 'N1.md').unlink()
         os.mkfifo(self.root / 'N1.md')
         self.assertEqual(second.wait(timeout=12), 0, second_out.read_text())
         self.assertEqual(second_out.read_text().count('WAKE waiter-error pending-events'), 1)
@@ -1020,10 +1113,10 @@ echo 'ESCALATE auto-go 3 not-ready'; exit 10
         self.env['CHIEF_WAIT_WORKER_EVENT'] = self.script('event', 'cat >> "$TEST_ROOT/events"\necho "HANDLED auto-go N2"\n')
         p, out = self.direct('out')
         self.until(lambda: any('READY #2' in c for c in self.calls()), seconds=8)
-        self.assertEqual(p.wait(timeout=8), 0, out.read_text())  # the unread warning is a wake, once
+        self.assertEqual(p.wait(timeout=8), 0, out.read_text())
         self.assertEqual(out.read_text().count('WAKE waiter-error worker-doc-unread worker=N1'), 1, out.read_text())
         self.assertEqual([c for c in self.calls() if 'READY' in c], [f'N2 READY #2 {"2" * 40}'])
-        again, again_out = self.direct('out-rearmed')  # the streak persists across a re-arm: no second warning
+        again, again_out = self.direct('out-rearmed')
         time.sleep(3.0)
         self.assertIsNone(again.poll(), again_out.read_text())
         self.assertNotIn('WAKE', again_out.read_text())
@@ -1037,6 +1130,32 @@ echo 'ESCALATE auto-go 3 not-ready'; exit 10
         p.wait(timeout=6)
         self.assertEqual(self.calls(), [f'N1 READY #1 {self.H1}'])
         self.assertNotIn('WAKE', out.read_text())
+
+    def test_a_ready_inserted_at_the_offered_line_is_not_run_in_the_offered_ones_place(self):
+        h2, h3 = '2' * 40, '3' * 40
+        self.env['CHIEF_WAIT_WORKER_EVENT'] = self.script('event', r'''line=$(cat)
+echo "$line" >> "$TEST_ROOT/events"
+case "$line" in N1\ READY\ *) echo 'HANDLED auto-go N1'; exit 0;; esac
+echo 'ESCALATE x'; exit 10
+''')
+        self.shim_for('python3', 'out=$(' + self.real['python3'] + ' "$@"); rc=$?\n'
+                      'case "$*" in *pending-events.py*)\n'
+                      '  if [ -n "$out" ] && [ -e "$TEST_ROOT/arm" ] && [ ! -e "$TEST_ROOT/inserted" ]; then\n'
+                      '    : > "$TEST_ROOT/inserted"\n'
+                      f'    sed -i "4i - 10:30 READY #3 {h3}" "$TEST_ROOT/N1.md"\n'
+                      '  fi;; esac\n'
+                      '[ -z "$out" ] || printf "%s\\n" "$out"\nexit $rc\n')
+        p, out = self.direct('out')
+        self.until(lambda: len(self.calls()) >= 1)
+        self.until(lambda: self.path('ready').exists() and self.path('ready').read_text() == 'N1\t3\n')
+        (self.root / 'arm').touch()
+        with self.n1.open('a') as f:
+            f.write(f'- 11:00 READY #2 {h2}\n')
+        self.until(lambda: len(self.calls()) >= 3)
+        time.sleep(1.0)
+        self.assertIsNone(p.poll(), out.read_text())
+        self.assertEqual(self.calls(), [f'N1 READY #1 {self.H1}', f'N1 READY #3 {h3}', f'N1 READY #2 {h2}'])
+        self.until(lambda: self.path('ready').read_text() == 'N1\t5\n')
 
 
 def load_collector():
@@ -1066,7 +1185,6 @@ class IdleCost(stream_tests.StreamFixture):
         self.module.read_lines = counting
 
     def aged(self):
-        # a document counts as old enough after 50 ms here, not after the real margin
         self.module.RACY_NS = 50_000_000
 
     def worker_doc(self, text):
@@ -1079,7 +1197,7 @@ class IdleCost(stream_tests.StreamFixture):
         out = io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
             self.module.candidates(str(self.fleet), str(self.inbox), '')
-        return out.getvalue().splitlines()
+        return [' '.join(line.split(' ')[:3]) for line in out.getvalue().splitlines()]
 
     def shell_sums(self, lines):
         """What r0_relay records for line n: `sed -n Np` held in a variable, printed with printf, through cksum."""
@@ -1100,6 +1218,7 @@ class IdleCost(stream_tests.StreamFixture):
     def test_a_handled_cleanup_bullet_with_non_utf8_bytes_is_not_offered_again(self):
         line = b'- 11:00 MERGED #7 \xff\xfe done'
         self.worker_doc(b'# N1\n' + line + b'\n')
+        self.assertEqual(self.collect(), ['N1 MERGED 2'])
         self.path('r0').write_text(f'N1 MERGED {self.shell_sums([line])[0]}\n')
         self.assertEqual(self.collect(), [])
 
@@ -1228,7 +1347,7 @@ class IdleCost(stream_tests.StreamFixture):
 
 class RetryPace(stream_tests.StreamFixture):
     """How long the collector holds a refused cleanup back: the ladder's steps and what starts it over."""
-    STEPS = (5, 10, 30, 120, 300)  # the retry window (5 s) times 1, 2, 6, 24 and 60
+    STEPS = (5, 10, 30, 120, 300)
     REFUSED = 'ESCALATE wrap-merged-failed rc=4 close-wrapped-worker: refusing - not WRAPPED\n'
 
     def setUp(self):
@@ -1240,8 +1359,8 @@ class RetryPace(stream_tests.StreamFixture):
     def collect(self, **env):
         done = subprocess.run(['python3', '-I', str(HERE / 'pending-events.py'), str(self.fleet), str(self.inbox), ''],
                               capture_output=True, text=True, env=dict(os.environ, **env))
-        self.assertEqual(done.returncode, 0, done.stderr)  # a crashed collector must not read as "nothing offered"
-        return done.stdout.splitlines()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return [' '.join(line.split(' ')[:3]) for line in done.stdout.splitlines()]
 
     def refused(self, age, text=REFUSED):
         out = self.path('le-N1')
@@ -1252,7 +1371,6 @@ class RetryPace(stream_tests.StreamFixture):
     BULLET = '- 10:00 MERGED #1 done'
 
     def key(self, line):
-        # the relay's key for an event: the cksum of its bullet
         return subprocess.run(['cksum'], input=line + '\n', capture_output=True, text=True, check=True).stdout.split()[0]
 
     def tries(self, count, line=BULLET):
@@ -1273,7 +1391,6 @@ class RetryPace(stream_tests.StreamFixture):
         self.assertEqual(self.collect(), ['N1 MERGED 2'])
 
     def test_a_refusal_dated_in_the_future_is_offered_not_held(self):
-        # a clock stepped back leaves the refusal record ahead of now: that proves nothing about how recent it is
         for ahead in (3600, 86400):
             with self.subTest(ahead=ahead):
                 self.path('le-N1.tries').unlink(missing_ok=True)
@@ -1291,7 +1408,7 @@ class RetryPace(stream_tests.StreamFixture):
     def test_a_changed_event_starts_the_ladder_over(self):
         self.tries(5)
         with self.page.open('a') as f:
-            f.write('- 10:01 WRAPPED all done\n')  # a newer cleanup bullet: another event
+            f.write('- 10:01 WRAPPED all done\n')
         self.refused(4)
         self.assertEqual(self.collect(), [], 'back at the first step, 5 s')
         self.refused(6)
@@ -1309,12 +1426,12 @@ class RetryPace(stream_tests.StreamFixture):
     def test_the_oldest_of_several_pending_ready_bullets_is_paced_by_its_own_bullet(self):
         old, new = f'- 10:00 READY #1 {"1" * 40}', f'- 10:01 READY #2 {"2" * 40}'
         self.page.write_text(f'# N1\n{old}\n{new}\n')
-        self.path('ready').write_text('N1\t1\n')  # the cursor is above both: both are pending, the oldest is offered
+        self.path('ready').write_text('N1\t1\n')
         text = 'ESCALATE series-find-failed rc=3 the ledger is locked\n'
         self.tries(5, old)
         self.refused(100, text)
         self.assertEqual(self.collect(), [], 'its own count: the top step')
-        self.tries(5, new)  # the newest bullet's count is not the oldest's
+        self.tries(5, new)
         self.refused(6, text)
         self.assertEqual(self.collect(), ['N1 READY 2'])
 
@@ -1325,7 +1442,7 @@ class RetryPace(stream_tests.StreamFixture):
         self.tries(5, ready)
         self.refused(100, text)
         self.assertEqual(self.collect(), [], 'the top step, 300 s')
-        self.tries(5, '- 10:00 READY #1 ' + '2' * 40)  # the count belongs to another bullet
+        self.tries(5, '- 10:00 READY #1 ' + '2' * 40)
         self.refused(6, text)
         self.assertEqual(self.collect(), ['N1 READY 2'])
 
@@ -1340,7 +1457,7 @@ class RetryPace(stream_tests.StreamFixture):
                 self.assertEqual(self.collect(), ['N1 MERGED 2'])
 
     def test_the_steps_follow_the_retry_window_setting(self):
-        self.tries(3)  # 6 times the window
+        self.tries(3)
         self.refused(5)
         self.assertEqual(self.collect(CHIEF_WAIT_SERVICE_RETRY_SEC='1'), [])
         self.refused(7)
@@ -1356,6 +1473,48 @@ class RetryPace(stream_tests.StreamFixture):
                 self.refused(0, text)
                 self.assertEqual(self.collect(), [] if held else ['N1 MERGED 2'])
 
+
+class RefusalClassifier(stream_tests.StackedWorker):
+    """The relay and the collector hold the same refusals back, wherever in the handler's output the text stands."""
+
+    def attempts(self, refusal):
+        self.env['CHIEF_WAIT_WORKER_EVENT'] = self.script('event', stream_tests.REFUSAL_EVENT)
+        self.env['CHIEF_WAIT_SERVICE_RETRY_SEC'] = '1'
+        (self.root / 'refusal').write_text(refusal)
+        self.worker('N1', self.ready('N1', 1))
+        self.fleet_of('N1')
+        p, _ = self.start()
+        self.until(lambda: self.seen(f'N1 READY #1 {self.H[1]}'))
+        self.add('N1', '- 10:05 MERGED #1')
+        time.sleep(4)
+        count = len(self.seen('N1 MERGED #1'))
+        self.stop(p)
+        return count
+
+    def test_a_refusal_behind_a_diagnostic_line_is_paced_like_one_on_the_first_line(self):
+        first = self.attempts('ESCALATE wrap-merged-failed rc=4 worker still alive\n')
+        self.assertTrue(1 <= first <= 4, first)
+        for name in ('le-N1', 'le-N1.tries', 'r0', 'r0-next', 'relaylog', 'ready', 'ready-docs'):
+            self.path(name).unlink(missing_ok=True)
+        (self.root / 'events').unlink()
+        second = self.attempts('wrap-merged: note: lock probe took 3s\nESCALATE wrap-merged-failed rc=4 worker still alive\n')
+        self.assertTrue(1 <= second <= first + 1, f'{second} attempts behind a diagnostic line, {first} without')
+
+    def test_the_relay_and_the_collector_share_one_classifier(self):
+        for text, held in (('ESCALATE wrap-merged-failed rc=4 worker still alive\n', True),
+                           ('note\nESCALATE close-wrapped-failed rc=7 refusing - subagent alive\n', True),
+                           ('ESCALATE wrap-merged-failed rc=6 wrap-merged: step log failed: x\n', False),
+                           ('ESCALATE wrap-merged-failed rc=4 step pr-state\n', False),
+                           ('ESCALATE wrap-merged-failed rc=5 other\n', False)):
+            with self.subTest(text=text):
+                done = subprocess.run(['python3', '-I', str(HERE / 'pending-events.py'), '--refused'], input=text,
+                                      capture_output=True, text=True)
+                self.assertEqual(done.returncode, 0 if held else 1, done.stderr)
+
+
+for _name in dir(stream_tests.StackedWorker):
+    if _name.startswith('test_'):
+        setattr(RefusalClassifier, _name, None)
 
 if __name__ == '__main__':
     unittest.main()

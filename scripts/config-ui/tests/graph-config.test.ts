@@ -5,6 +5,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer } from "../server";
+import { OPERATOR_CLEAN, sessionStub } from "./session-stub";
 // @ts-expect-error CommonJS module without types
 import { configPath } from "../../himmelctl/lib/luna-config.js";
 // @ts-expect-error CommonJS module without types
@@ -14,7 +15,7 @@ const TOKEN = "t".repeat(64);
 const PLANTED = "sk-ant-api03-PLANTEDKEYVALUE0123456789";
 const SEAMS = ["HOME", "HIMMEL_CONFIG_DIR", "HIMMEL_CONFIG_AUDIT_DIR", "HIMMEL_CONFIG_AUDIT_ENV_FILE", "HIMMEL_CONFIG_ALERT_CMD", "HIMMEL_TEST_FIXTURE",
   "HIMMEL_LUNA_CONFIG_PATH", "HIMMEL_PROVENANCE_DIR", "GRAPHMAP_BAT_DIR", "HIMMEL_API_CREDIT_CONFIG", "HIMMEL_API_CREDIT_SNAPSHOT",
-  "CADENCE_ALERT_DEDUPE_DIR", "GRAPH_CHOICES_CRONTAB", "XDG_DATA_HOME"] as const;
+  "CADENCE_ALERT_DEDUPE_DIR", "GRAPH_CHOICES_CRONTAB", "XDG_DATA_HOME", "HIMMELCTL_OPERATOR_PROC", "HIMMEL_POLICY_FOLLOWS_HOME"] as const;
 let saved: Record<string, string | undefined> = {};
 let dir = "", home = "", station = "", credit = "", dedupe = "";
 let stop: (() => void) | null = null;
@@ -34,6 +35,7 @@ beforeEach(() => {
     HIMMEL_LUNA_CONFIG_PATH: join(station, "config.json"), HIMMEL_PROVENANCE_DIR: join(dir, "prov"), GRAPHMAP_BAT_DIR: join(dir, "runners"),
     HIMMEL_API_CREDIT_CONFIG: join(credit, "config.json"), HIMMEL_API_CREDIT_SNAPSHOT: join(credit, "snapshot.json"),
     CADENCE_ALERT_DEDUPE_DIR: dedupe, GRAPH_CHOICES_CRONTAB: join(dir, "crontab"), XDG_DATA_HOME: join(dir, "data"),
+    HIMMELCTL_OPERATOR_PROC: OPERATOR_CLEAN, HIMMEL_POLICY_FOLLOWS_HOME: "1",
   });
   roster(["A", "C"]);
 });
@@ -50,8 +52,10 @@ function roster(letters: string[]) {
 
 function boot() {
   expect(configPath()).toBe(join(station, "config.json"));
-  const env: Record<string, string | undefined> = { PATH: process.env.PATH, CONFIG_UI_IDLE_MS: "60000", HIMMEL_SECRETS_KEYRING: "off" };
+  const login = sessionStub(dir);
+  const env: Record<string, string | undefined> = { CONFIG_UI_IDLE_MS: "60000" };
   for (const k of SEAMS) env[k] = process.env[k];
+  Object.assign(env, login.env);
   const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, root: join(dir, "root"), projectRoot: join(dir, "project"), env });
   stop = () => s.stop();
   const base = `http://127.0.0.1:${s.port}`;
@@ -60,8 +64,9 @@ function boot() {
     const text = await r.text();
     return { status: r.status, text, j: r.headers.get("content-type")?.includes("json") ? JSON.parse(text) : null };
   };
-  const post = async (body: unknown) => {
-    const r = await fetch(`${base}/api/graph-choices`, { method: "POST", headers: { "X-Himmel-Token": TOKEN, "Content-Type": "application/json", Origin: base }, body: JSON.stringify(body) });
+  const post = async (body: unknown, session = true) => {
+    const cookie = session ? await login.cookie(base) : "";
+    const r = await fetch(`${base}/api/graph-choices`, { method: "POST", headers: { "X-Himmel-Token": TOKEN, "Content-Type": "application/json", Origin: base, cookie }, body: JSON.stringify(body) });
     const text = await r.text();
     return { status: r.status, text, j: JSON.parse(text) };
   };
@@ -205,4 +210,14 @@ test("POST that drops A from the stored route clears A's graph-key sentinel, kee
   expect(existsSync(sentinel("C"))).toBe(true);
   expect(readFileSync(join(credit, "ledger.json"), "utf8")).toBe(ledger);
   expect(r.j.accounts.find((a: { account: string }) => a.account === "A").tag).toBe("key rejected");
+});
+
+test("a token-only POST is 403, names the config set line and writes nothing", async () => {
+  seed({ version: 1, graphify: {} });
+  const before = bytes();
+  const s = boot();
+  const r = await s.post({ corpora: [], primary: "subscription", fallbacks: [] }, false);
+  expect(r.status).toBe(403);
+  expect(r.j.error).toContain("himmelctl config set graphify.choices");
+  expect(bytes()).toBe(before);
 });

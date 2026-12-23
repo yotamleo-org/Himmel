@@ -1,15 +1,5 @@
 #!/usr/bin/env bash
-# test-q-runtime.sh [--require-runtime] -- P13-Q, B10's required runtime proof: the REAL pinned
-# local-Q qmd with the actual pinned GGUF weights (read-only, already on disk: never
-# downloaded), inside a network namespace with the GPU device nodes bound, a fresh qmd
-# process and cache, on a fixture index. Asserts full expansion/embedding/rerank, host NVML
-# memory on the admitted qmd child, zero skips and completion inside the fixed deadlines;
-# and that missing weights, a missing device and CI=true reaching the child refuse or skip.
-# Local unbilled compute only: no network, no paid or remote model call.
-#
-# Default (lightweight CI) mode SKIPs when the weights, the GPU, qmd or bwrap are absent, or
-# CI is set; --require-runtime (station G3) FAILs instead. A SKIP is never a G3 PASS.
-#
+# test-q-runtime.sh [--require-runtime] -- P13-Q: the REAL pinned local-Q qmd with pinned GGUF weights in a network namespace; local unbilled compute only.
 # Platform guard: Linux bash with an NVIDIA GPU (nvidia-smi), bwrap and the pinned qmd.
 set -uo pipefail
 
@@ -19,7 +9,7 @@ T="$HERE/tools"
 MODELS="${PILOT_Q_MODELS:-${XDG_CACHE_HOME:-$HOME/.cache}/qmd/models}"
 WEIGHTS=(hf_ggml-org_embeddinggemma-300M-Q8_0.gguf hf_ggml-org_qwen3-reranker-0.6b-q8_0.gguf hf_tobil_qmd-query-expansion-1.7B-q4_k_m.gguf)
 QMD="${PILOT_QMD:-$(command -v qmd || true)}"
-QGPU="${PILOT_Q_GPU:-vulkan}"   # the station's locked QMD_LLAMA_GPU (this station's cuda prebuilt does not load)
+QGPU="${PILOT_Q_GPU:-vulkan}"
 missing=""
 [ -n "${CI:-}" ] && missing="$missing CI=$CI"
 QERR=""; QPKG=""
@@ -68,7 +58,7 @@ eq "P13-Q: the Q-ready manifest is a real (embedded) build with vectors" "true y
 QC=(check --ready "$R" --master "$W/q/q-master.sqlite" --config-dir "$W/cfg-q" --models-dir "$MODELS" --runtime)
 eq "P13-Q: the runtime readiness check passes before any query" 0 "$(python3 -I "$HERE/q-lists.py" "${QC[@]}" >/dev/null 2>&1; echo $?)"
 
-binding() { # <out> <index> <socket> <child prefix json> [extra key=json]
+binding() {
   python3 -I - "$@" <<EOF
 import importlib.util, json, sys
 out, index, sock, prefix = sys.argv[1:5]
@@ -93,7 +83,7 @@ EOF
 GPU='["bwrap", "--bind", "/", "/", "--dev-bind", "/dev", "/dev", "--proc", "/proc", "--unshare-net", "--die-with-parent"]'
 NODEV='["bwrap", "--bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--unshare-net", "--die-with-parent"]'
 NVML="nvidia-smi --query-compute-apps=pid,used_memory --format=csv,noheader,nounits"
-realq() { # <name> <prefix> [binding extra]... -- one real Q call on a fresh disposable copy, fresh broker
+realq() {
   python3 -I "$HERE/pins.py" disposable "$W/q/q-master.sqlite" "$W/$1.sqlite" --seal "$W/q/q-master.seal.json" >/dev/null
   "$T/s-qmd" serve --socket "$W/$1.sock" --meta "$W/meta-$1" --phase probe --arm Q --cap 12 --nvml-cmd "$NVML" &
   BROKERS+=($!)

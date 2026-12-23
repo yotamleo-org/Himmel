@@ -6,14 +6,6 @@
 HOOK_DIR="$(cd "$(dirname "$0")" && pwd)"
 CLAUDE_PROJECT_DIR="$(cd "$HOOK_DIR/.." && pwd)"
 export CLAUDE_PROJECT_DIR
-# Guardrails read the hook JSON from stdin (inherited); no positional args
-# forwarded. A missing script name is handled by the adapter (fail-closed JSON
-# deny), so it is passed straight through rather than gated with a bare exit 2.
-# --lifecycle is not merely stripped: it is EXPORTED, because the adapter has its
-# own fail-closed preconditions (missing guardrail file, unset project dir) and
-# must honour the same no-permission-gate contract.
-# Cleared first: this wrapper is the only authority, and an inherited value must
-# never promote a gate hook.
 HIMMEL_CODEX_HOOK_LIFECYCLE=""
 export HIMMEL_CODEX_HOOK_LIFECYCLE
 while :; do

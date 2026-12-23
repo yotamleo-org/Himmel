@@ -25,7 +25,7 @@ printf '#!/usr/bin/env bash\necho "bank-preflight: worker=unknown five_hour=9.0 
 } > "$tmp/facts-prs.sh"
 export HANDOFF_FACTS_BANK="$tmp/facts-bank.sh" HANDOFF_FACTS_PRS="$tmp/facts-prs.sh"
 printf '[]\n' > "$tmp/orphan-prs-none.json"
-export ORPHAN_PR_CHECK_PRS="$tmp/orphan-prs-none.json"
+export CHIEF_ORPHAN_SCAN="$tmp/no-orphan-scan" ORPHAN_PR_CHECK_PRS="$tmp/orphan-prs-none.json"
 
 fails=0
 check() { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); }; }
@@ -57,7 +57,7 @@ chief new --bucket dgsrc >/dev/null 2>&1
 docA="$root/tester/dgsrc/DEMO-nextleg-${today}A-chief.md"
 printf '%s\n' '# worker' '## Results' '- 10:00 READY 5 aaaa GREEN' '- 10:05 WRAPPED — done' > "$root/tester/dgsrc/DEMO-1-N9-wrapped.md"
 printf '%s\n' '# worker' '## Results' '- 10:00 LIVE — working' > "$root/tester/dgsrc/DEMO-0-N1-live.md"
-printf '{"schema":1,"legs":[{"label":"N9","doc":"%s"},{"label":"N1","doc":"%s"}]}\n' "$root/tester/dgsrc/DEMO-1-N9-wrapped.md" "$root/tester/dgsrc/DEMO-0-N1-live.md" > "${docA%.md}.fleet.json"
+printf '{"schema":1,"workers":[{"label":"N9","doc":"%s"},{"label":"N1","doc":"%s"}]}\n' "$root/tester/dgsrc/DEMO-1-N9-wrapped.md" "$root/tester/dgsrc/DEMO-0-N1-live.md" > "${docA%.md}.fleet.json"
 bash "$fixture_repo/scripts/handover/chief-kit/owe.sh" add --bucket "$root/tester/dgsrc" --chief ZZ --kind proof --text 'run the live succession proof' >/dev/null
 mkdir -p "$root/tester/dgsrc/specs/designs"
 printf 'design\n' > "$root/tester/dgsrc/specs/designs/DEMO-951-digest-design.md"
@@ -195,7 +195,7 @@ bash "$fixture_repo/scripts/handover/chief-kit/owe.sh" close --bucket "$owed_buc
 owed() { owed_read "$owed_digest" "" "$@"; }
 owed_view="$(owed 2>&1)"
 check "4 live additions and closures show after handoff" \
-    "$(printf '%s\n' "$owed_view" | awk '/^o[0-9]+ / {print $1}' | sort | paste -sd,)" "o1,o2,o3,o4,o6"
+    "$(printf '%s\n' "$owed_view" | awk '/^o[0-9]+ / {print $1}' | sort | paste -sd, -)" "o1,o2,o3,o4,o6"
 check "4 new open row is marked" "$(printf '%s\n' "$owed_view" | grep -c '^o6 .*new/changed.*operator.*next-step')" "1"
 check "4 change filter isolates the new obligation" "$(owed --changed | awk '/^o[0-9]+ / {print $1}')" "o6"
 check "4 true operator, chief, and unknown actors are explicit" \

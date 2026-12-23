@@ -1,0 +1,2 @@
+{"ts":"2026-12-13T10:00:00Z","boot_id":"boot-a","psi":{"memory":{"some":0,"full":0}},"groups":{"t3code-claude-c1.scope":{"class":"chief","cgroup_id":100,"current":1000,"high":0,"oom_kill":0}}}
+{"ts":"2026-12-13T10:20:00Z","boot_id":"boot-a","psi":{"memory":{"some":0,"full":0}},"groups":{"t3code-claude-c1.scope":{"class":"chief","cgroup_id":100,"current":1000,"high":0,"oom_kill":0}}}

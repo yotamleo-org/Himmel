@@ -1,37 +1,6 @@
 #!/usr/bin/env bash
-# guest-provision.sh — runs ONCE, as root, INSIDE the himmel-ci-1 test VM
-# while scripts/vm/ci-runner.sh build bakes the ci-runner-v3
-# snapshot. Never run it on a station host: it refuses anything
-# systemd-detect-virt does not call a VM.
-#
-#   sudo bash guest-provision.sh <owner/repo>
-#
-# It installs, and leaves UNREGISTERED (registration happens per job, from the
-# host, with a single-use JIT config that never touches this disk):
-#   - a non-root `runner` user, outside every sudo/admin group;
-#   - the Actions runner, pinned by version AND sha256 (below);
-#   - the job-started fork guard (job-started-hook.sh, next to this file),
-#     wired through the run-job wrapper's environment;
-#   - /usr/local/sbin/himmel-ci-run-job, the one entry the host loop calls:
-#     it reads the JIT config from stdin and runs ONE job as `runner`;
-#   - an nftables egress allow-list: output policy drop; the guest
-#     reaches the VirtualBox NAT DNS and whatever egress-refresh.sh (installed
-#     as himmel-ci-egress-refresh, run by the host loop after every boot) puts
-#     in the allowed4/allowed6 sets: GitHub's published ranges and the package
-#     mirrors the shell-unit shards use. The private, link-local and CGNAT
-#     ranges stay explicitly rejected, so no station LAN. The host loop
-#     additionally sets `--nat-localhostreachable1 off` after every restore, so
-#     10.0.2.2 is not  # leak-allow: private-lan-ip VBox NAT address
-#     the station's loopback either.
-#   - no VirtualBox Guest Additions userspace: the base image carries
-#     virtualbox-guest-utils (clipboard and drag-and-drop services), which a
-#     job must not have a channel through; nothing the shell-unit shards run
-#     needs it. The host also sets both off as machine config.
-#   - the packages the ubuntu shell-unit shard otherwise installs with sudo
-#     (at/atd, bubblewrap, socat, ffmpeg 6.1, pre-commit 4.7.0), the node/npm and
-#     python the shard's tool steps call, and the userns sysctl the hosted
-#     shard flips with sudo, since `runner` has no sudo. ci.yml gates its own
-#     apt/sudo/pip steps on runner.environment == 'github-hosted'.
+# guest-provision.sh — runs ONCE as root inside the himmel-ci-1 VM while ci-runner.sh build bakes the snapshot.
+# Usage: sudo bash guest-provision.sh <owner/repo>; refuses anything systemd-detect-virt does not call a VM.
 set -eu
 
 virt=$(systemd-detect-virt --vm 2>/dev/null || true)
@@ -47,8 +16,6 @@ case "$repo" in
 esac
 here="$(cd "$(dirname "$0")" && pwd)"
 
-# Pinned runner. Bump both together from the release's own "BEGIN SHA
-# linux-x64" line; GitHub stops serving jobs to a runner left too far behind.
 RUNNER_VERSION=2.338.2
 RUNNER_SHA256=baebf204307bac6193480852732f0aba2ae97b6c5597c244f4d5558390147c40
 RUNNER_DIR=/opt/actions-runner
@@ -59,8 +26,6 @@ apt-get install -y --no-install-recommends ca-certificates curl git jq unzip rsy
     nftables at 'ffmpeg=7:6.1.*' python3-venv \
     bubblewrap socat nodejs npm python-is-python3 zsh fish
 systemctl enable atd
-# ubuntu 24.04 refuses unprivileged user namespaces (AppArmor); the hosted
-# shard flips it with sudo, which `runner` lacks, so it is set at boot here.
 printf 'kernel.apparmor_restrict_unprivileged_userns = 0\n' > /etc/sysctl.d/60-himmel-ci-userns.conf
 sysctl --system >/dev/null 2>&1 || true
 if dpkg -s virtualbox-guest-utils >/dev/null 2>&1 || dpkg -s virtualbox-guest-x11 >/dev/null 2>&1; then
@@ -80,11 +45,11 @@ if sudo -l -U runner 2>/dev/null | grep -q "may run the following"; then
     echo "guest-provision: sudoers grants 'runner' something — refusing to bake this image" >&2
     exit 1
 fi
-# The job runs as `runner`; every other home (the ssh login the host drives
-# the VM through) stays unreadable to it.
 for h in /home/*; do
     [ "$h" = /home/runner ] || chmod 700 "$h"
 done
+bash "$here/check25-tools.sh"
+bash "$here/check25-tools.sh" --verify
 
 curl -fsSL -o /tmp/actions-runner.tgz \
     "https://github.com/actions/runner/releases/download/v${RUNNER_VERSION}/actions-runner-linux-x64-${RUNNER_VERSION}.tar.gz"

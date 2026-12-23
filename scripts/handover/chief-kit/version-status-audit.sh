@@ -12,7 +12,7 @@
 #   RELEASED-NOT-DONE   every fixVersion is released and the status category is not Done
 #   NO-VERSION          a Task, Story or Bug with no fixVersion is started (Epics exempt)
 #   BLOCKER-NO-VERSION  an open Task, Story or Bug with no fixVersion blocks an open ticket in the
-#                       active version; the `backlog` label opts out. The chief gives it
+#                       active version; the status Backlog opts out. The chief gives it
 #                       the active version (never reset: it is not started)
 #
 # Ownership: a LATER-VERSION, NO-VERSION or BLOCKER-NO-VERSION row held by a live worker (--workers-from
@@ -53,18 +53,13 @@ export VSA_MIRROR="$mirror" VSA_WORKERS_FROM="$workers_from" VSA_OWNERS="$owners
 exec python3 -I - <<'PY'
 import json, os, re, subprocess, sys
 
-sys.path.insert(0, os.environ['VSA_LIB'])
-from env_alias import legacy_names_on
-
 
 def manifest_workers(m):
     """The manifest's worker array: `workers`, else the pre-rename `legs` while legacy names are on.
     A legs-only manifest with legacy names off is unreadable (ValueError), never an empty fleet."""
     w = m.get('workers')
-    if w is None and 'legs' in m and not legacy_names_on():
-        raise ValueError('fleet manifest carries the pre-rename legs array and the legacy-names switch is off')
-    if w is None:
-        w = m.get('legs')
+    if w is None and 'legs' in m:
+        raise ValueError('fleet manifest carries the pre-rename legs array')
     return w or []
 
 
@@ -213,14 +208,15 @@ if not audited:
     print('version-status-audit: no ticket in %s has front matter' % mirror, file=sys.stderr); sys.exit(3)
 
 # BLOCKER-NO-VERSION: an open versionless Task, Story or Bug that blocks an open ticket in the active
-# version (either side of the link names it); the `backlog` label is the explicit opt-out
+# version (either side of the link names it); the status Backlog opts out
 if active:
     current_open = {k for k, v in info.items() if active in v[3] and not v[2]}
     blockers = {b for k in current_open for b in info[k][6]} | {k for k, v in info.items() if current_open.intersection(v[5])}
     have_row = {r[1] for r in rows}
     for key in blockers - have_row:
         typ, status, done, vers, labels, _, _ = info.get(key, ('', '', True, [], '', [], []))
-        if done or vers or typ not in ('Task', 'Story', 'Bug') or 'backlog' in re.findall(r'"([^"]+)"', labels):
+        backlog = status.lower() == 'backlog' or (status.lower() == 'to do' and 'backlog' in re.findall(r'"([^"]+)"', labels))
+        if done or vers or typ not in ('Task', 'Story', 'Bug') or backlog:
             continue
         own = owner.get(key)
         rows.append(('BLOCKER-NO-VERSION', key, status, '-', own or 'none', 'OWNED' if own else ('UNKNOWN' if workers_unknown or gh_unknown else 'RESET')))

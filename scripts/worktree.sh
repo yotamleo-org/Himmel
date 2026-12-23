@@ -2,87 +2,23 @@
 # worktree.sh — create and prune himmel worktrees.
 #
 # Usage:
-#   ./scripts/worktree.sh new <branch-name> [flags]
-#   ./scripts/worktree.sh prune [flags]
-#   ./scripts/worktree.sh pr-cache
-#
-# pr-cache: walks origin's PR list once and prints it as a --pr-cache file
-# (`# nwo=`, `# scope=all`, rows, `# complete rows=<n>`); exit 1 and nothing on
-# stdout when the walk or the repo-name lookup fails.
-#
-# prune: removes any non-primary worktree whose branch tip exactly matches the
-# recorded head of a merged PR, and any idle detached HEAD worktree that is
-# clean and not held (its tip pinned to wip/detached-<sha12> first when no ref
-# reaches it), and any clean worktree whose branch has no PR and whose tip is
-# already on main once it is older than CLEAN_SUPERSEDED_MIN_AGE_SECS (default
-# 86400; age = newest mtime of its gitdir HEAD / logs/HEAD) with no live process,
-# queue lock or RESUME brief holding it: worktree removed without --force, branch
-# deleted with `branch -d`. After pruning, every kept worktree is accounted for and
-# origin's unmerged remote branches are classified.
-#
-# new: creates the worktree via scripts/_new-worktree.sh. `new` prunes FIRST,
-# then creates (the default clean-garden.sh always had); pass --no-prune to
-# create only. A bare `worktree.sh <branch>` (no subcommand) is the older
-# create-only form and also skips the prune.
-#
-# resume <branch>: the branch already exists (a RESUME row).
-# It fetches it and recreates the worktree at a tip it can account for (a worktree
-# already registered for it at the standard path is handed back untouched once the
-# same refusal checks pass), never prunes other worktrees, and never makes a branch
-# from the default branch. `resume --check
-# <branch>` writes nothing and prints local|origin|both|none|unknown.
-# Both go through scripts/_new-worktree.sh --resume.
-#
-# scripts/clean-garden.sh is a deprecated forwarder to these two verbs.
-#
-# Safety:
-#   - Never prunes the primary worktree.
-#   - Never prunes a worktree with uncommitted changes; warns and skips.
-#   - --dry-run shows the plan without touching anything.
-#
-# Flags:
-#   --no-prune           (new) Skip the prune phase; just create.
-#   --no-install         Forwarded to _new-worktree.sh.
-#   --no-fetch           (new) Forwarded to _new-worktree.sh: branch from the
-#                        origin ref already fetched.
-#   --dry-run            Show what would happen, do nothing.
-#   --only <path|branch> (prune) Prune exactly one worktree.
-#   --pr-cache <file>    (prune --only) Read the PR list from <file> instead of
-#                        walking GitHub. Exits 2 and prunes nothing unless the
-#                        file is whole, for this repo and covers the target.
-#   --health            (prune) Read-only sweep monitor: print only alarm
-#                        lines — LOST-COMMITS / SWEEP-ERROR (from unlanded-work.sh)
-#                        and STUCK (a worktree/branch prior sweeps skipped for N
-#                        sweeps or >24h) — empty output = healthy; exit 0/1.
-#   --orphans            (prune) Read-only leftover monitor: print an ORPHAN line
-#                        per worktree that backs no open PR and is not held,
-#                        and a CEILING line once the live count reaches the
-#                        alarm — empty output = healthy; exit 0/1.
-#   --verbose, -v       Stream subprocess output.
-#   -h, --help           Print usage.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/prim.sh
 . "$SCRIPT_DIR/lib/prim.sh" || exit 2
-# Forge-dispatch seam: the merged-PR + open-PR prune signals route
-# through forge_* so prune works on GitHub and Bitbucket Cloud alike.
 # shellcheck source=lib/forge.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/lib/forge.sh"
-# worktree_in_use / worktree_intact: a plain `git worktree
-# remove` is NOT atomic on Windows (see the lib's own header for the measured
-# repro), so the prune loop below probes before removing and classifies a
-# failed remove instead of trusting a bare non-zero rc.
 # shellcheck source=lib/worktree-inuse.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/lib/worktree-inuse.sh"
-# worktree_fresh_locked: is this worktree's worker
-# still holding a FRESH queue-lock.sh lock on its own handover doc? Checked
-# alongside worktree_in_use below, right before the remove.
 # shellcheck source=lib/worktree-fresh-lock.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/lib/worktree-fresh-lock.sh"
+# shellcheck source=lib/himmel-tmp.sh
+# shellcheck disable=SC1091
+[ ! -r "$SCRIPT_DIR/lib/himmel-tmp.sh" ] || . "$SCRIPT_DIR/lib/himmel-tmp.sh"
 
 # shellcheck disable=SC2016  # literal text, no expansion intended
 USAGE_TEXT='Usage: worktree.sh new <branch-name> [flags]   prune, then create the worktree
@@ -104,12 +40,21 @@ Flags:
                         whose PR is CLOSED unmerged, or has no PR at all, when
                         the working tree is clean AND (its head is pushed to
                         origin at that branch name, OR it carries no commits
-                        beyond main). An OPEN PR, an unresolvable PR state
+                        beyond main). The tip is saved first on
+                        refs/checkpoints/<slug>-reclaim; if that write fails the
+                        tree is kept. A T3 thread worktree (path contains
+                        /.t3/worktrees/) is pruned only with a MERGED PR at its exact head;
+                        a closed or missing PR keeps it. An OPEN PR, an unresolvable PR state
                         (gh/cache failure), or a MERGED PR whose head does not
                         match the recorded merge are still refused -- never
-                        widened by this flag. Every other prune gate (locked,
-                        in-use, dirty, primary) still applies unchanged.
-  --pr-cache <file>     Only with --only: take the PR list from <file> (written
+                        widened by this flag. Every other prune gate (in-use,
+                        dirty, primary, the calling directory itself) still
+                        applies; a locked target is released only on the
+                        exact-head merged proof described under --apply.
+  --time-budget <secs>  Stop between worktrees once the run has taken <secs>
+                        (after at least one visited); a tree is never cut
+                        mid-removal and unvisited trees keep their STUCK rows.
+  --pr-cache <file>     With --only or a plain prune: take the PR list from <file> (written
                         by `worktree.sh pr-cache` or close-facts.sh) instead of
                         walking GitHub. Exits 2, pruning nothing, with an
                         `ERR worktree: --pr-cache: <reason>` line when the file
@@ -121,7 +66,25 @@ Flags:
   --no-install         Forward to _new-worktree.sh (skip jira install).
   --no-fetch            Forward to _new-worktree.sh (branch from the origin ref
                         already fetched; a many-worktree caller fetches once).
-  --dry-run             Show plan; do nothing.
+  --dry-run, --plan     Show plan; do nothing (prune: every removal, unlock and
+                        backup ref is only printed).
+  --apply               (prune) Execute the removals. This is the default; the
+                        flag only states it and conflicts with --plan/--dry-run.
+                        A locked tree is released only on an exact-head merged
+                        PR, with no reason on the lock or a dead claude agent
+                        pid in it, and never on macOS.
+  --report              (prune) Also print the full accounting dump of remote
+                        orphan branches, which also refreshes the remote-tracking
+                        refs; off by default so the nightly prune stays fast.
+  --include-landed      (prune) Tier B (GitHub only): also remove a clean tree,
+                        T3 trees included, whose PR is not open and >=95% of
+                        whose added lines are already on origin/main (a branch
+                        adding no lines is left to the other reclaim paths),
+                        after writing refs/himmel-prune-backup/<timestamp>/
+                        <branch>. Those refs never expire: delete them by hand
+                        once the work is confirmed gone for good.
+  --max <n>             (prune) Remove at most <n> worktrees this run; the rest
+                        wait for the next run (removed trees leave the list).
   --health              Read-only: print only alarm lines (LOST-COMMITS, STUCK,
                         SWEEP-ERROR); empty output = healthy. Exit 1 on any
                         alarm. Takes no other flag; never prunes.
@@ -130,12 +93,24 @@ Flags:
                         queue lock, live process, a RESUME brief naming it in
                         its resume_cwd within WORKTREE_RESUME_HOLD_DAYS (7), or
                         git activity within WORKTREE_ORPHAN_HOURS (6)), and a
-                        CEILING line once the live count under
-                        .claude/worktrees reaches HIMMEL_WORKTREE_ALARM (70).
+                        CEILING line once the live count under .claude/worktrees
+                        and the t3 worktrees reaches HIMMEL_WORKTREE_ALARM (70;
+                        config.json .policy, then the env var, then 70).
                         Empty output = healthy. Exit 1 on any line. Takes no
                         other flag; never prunes.
   --verbose, -v         Stream subprocess output.
   -h, --help            This message.
+
+Fleet prune (no --only): the parked and detached arms remove a tree only when
+its tip is on origin at the same branch name or has no commits beyond main
+(a detached tree: no commits beyond main), write refs/checkpoints/<slug>-reclaim
+first, and act only on trees under <primary>/.claude/worktrees/. A T3 thread
+worktree (/.t3/worktrees/ in its path, or under $T3CODE_HOME/worktrees/) is
+removed only on the same proof as any other tree (merged PR at the exact head,
+clean tracked files, no live process, no FRESH lock) and is never reclaimed
+without it; only --include-landed also takes a landed T3 tree, after a backup ref. A locked tree is unlocked and removed only on that same proof;
+every other lock is kept. Each kept tree prints class=<c>, and a "classes" line follows the
+KEEP rows with the count the ceiling sees.
 
 Many worktrees at once: scripts/handover/chief-kit/worktrees-parallel.sh checks
 every branch name first, prunes and fetches once, then creates them in parallel.
@@ -162,12 +137,19 @@ BRANCH=""
 PRUNE_ONLY=0
 ONLY_TARGET=""
 PR_CACHE_FILE=""
+TIME_BUDGET=""
+BUDGET_STOPPED=0
+VISITED_KEYS=""
 PR_CACHE_SCOPE_BRANCH=""
 ONLY_ALLOW_UNMERGED=0
 NO_PRUNE=0
 NO_INSTALL=0
 NO_FETCH=0
 DRY_RUN=0
+APPLY=0
+REPORT=0
+INCLUDE_LANDED=0
+MAX_REMOVALS=""
 VERBOSE=0
 HEALTH=0
 ORPHANS=0
@@ -187,11 +169,26 @@ while [ $# -gt 0 ]; do
                 exit 2
             fi
             PR_CACHE_FILE="$2"; shift 2 ;;
+        --time-budget)
+            case "${2:-}" in
+                ''|*[!0-9]*) echo "ERR worktree: --time-budget: needs whole seconds" >&2; exit 2 ;;
+            esac
+            TIME_BUDGET="$((10#$2))"; shift 2 ;;
         --no-prune)   NO_PRUNE=1; shift ;;
         --check)      RESUME_CHECK=1; shift ;;
         --no-install) NO_INSTALL=1; shift ;;
         --no-fetch)   NO_FETCH=1; shift ;;
-        --dry-run)           DRY_RUN=1; shift ;;
+        --dry-run|--plan)    DRY_RUN=1; shift ;;
+        --apply)             APPLY=1; shift ;;
+        --report)            REPORT=1; shift ;;
+        --include-landed)    INCLUDE_LANDED=1; shift ;;
+        --max)
+            case "${2:-}" in
+                ''|*[!0-9]*) echo "ERR worktree: --max: needs a whole number" >&2; exit 2 ;;
+            esac
+            MAX_REMOVALS="$((10#$2))"
+            [ "$MAX_REMOVALS" -ge 1 ] || { echo "ERR worktree: --max: needs a number of at least 1" >&2; exit 2; }
+            shift 2 ;;
         --health)            HEALTH=1; shift ;;
         --orphans)           ORPHANS=1; shift ;;
         --verbose|-v)        VERBOSE=1; shift ;;
@@ -208,8 +205,8 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-if [ -n "$PR_CACHE_FILE" ] && [ -z "$ONLY_TARGET" ]; then
-    echo "ERR worktree: --pr-cache: needs --only" >&2
+if [ -n "$PR_CACHE_FILE" ] && [ -z "$ONLY_TARGET" ] && { [ "$ORPHANS" -eq 1 ] || [ "$HEALTH" -eq 1 ] || [ "$NO_PRUNE" -eq 1 ] || [ -n "$BRANCH" ]; }; then
+    echo "ERR worktree: --pr-cache: needs --only or a plain prune" >&2
     exit 2
 fi
 
@@ -224,7 +221,7 @@ elif [ "$SUBCMD" = "prune" ]; then
         echo "ERR clean-garden: prune takes no branch-name (use: worktree.sh new $BRANCH)" >&2
         exit 2
     fi
-    [ "$HEALTH" -eq 1 ] || [ "$ORPHANS" -eq 1 ] || PRUNE_ONLY=1   # --health / --orphans are their own read-only paths
+    [ "$HEALTH" -eq 1 ] || [ "$ORPHANS" -eq 1 ] || PRUNE_ONLY=1
 elif [ "$SUBCMD" = "new" ] && [ -z "$BRANCH" ]; then
     echo "ERR clean-garden: new needs a branch-name" >&2
     usage_err
@@ -239,9 +236,14 @@ elif [ "$SUBCMD" = "resume" ]; then
     fi
     NO_PRUNE=1
 elif [ -z "$SUBCMD" ] && [ -n "$BRANCH" ] && [ "$PRUNE_ONLY" -eq 0 ] && [ -z "$ONLY_TARGET" ]; then
-    NO_PRUNE=1   # bare `worktree.sh <branch>`: the older create-only form
+    NO_PRUNE=1
 elif [ -z "$SUBCMD" ] && [ -z "$BRANCH" ]; then
-    usage_err   # no verb and no branch (bare, flags only, or ""): never prune by accident
+    usage_err
+fi
+
+if [ "$DRY_RUN" -eq 1 ]; then
+    export GIT_OPTIONAL_LOCKS=0
+    export WORKTREE_INUSE_READONLY=1
 fi
 
 if [ "$RESUME_CHECK" -eq 1 ] && [ "$SUBCMD" != "resume" ]; then
@@ -249,6 +251,14 @@ if [ "$RESUME_CHECK" -eq 1 ] && [ "$SUBCMD" != "resume" ]; then
     exit 2
 fi
 
+if { [ "$HEALTH" -eq 1 ] || [ "$ORPHANS" -eq 1 ]; } && { [ "$APPLY" -eq 1 ] || [ "$REPORT" -eq 1 ] || [ "$INCLUDE_LANDED" -eq 1 ] || [ -n "$MAX_REMOVALS" ]; }; then
+    echo "ERR worktree: --health and --orphans are read-only monitors and take no prune flag" >&2
+    exit 1
+fi
+if [ -n "$ONLY_TARGET" ] && [ -n "$MAX_REMOVALS" ]; then
+    echo "ERR worktree: --max cannot be combined with --only" >&2
+    exit 2
+fi
 if [ "$HEALTH" -eq 1 ] && { [ -n "$BRANCH" ] || [ -n "$ONLY_TARGET" ] || [ "$PRUNE_ONLY" -eq 1 ] || [ "$NO_PRUNE" -eq 1 ] || [ "$DRY_RUN" -eq 1 ] || [ "$NO_INSTALL" -eq 1 ]; }; then
     echo "ERR clean-garden: --health is a read-only monitor and takes no other flag or branch-name" >&2
     exit 1
@@ -264,6 +274,18 @@ fi
 if [ -n "$ONLY_TARGET" ] && { [ "$NO_PRUNE" -eq 1 ] || [ -n "$BRANCH" ]; }; then
     echo "ERR clean-garden: --only prunes one worktree; it cannot be combined with --no-prune or a create branch-name" >&2
     exit 1
+fi
+if [ "$APPLY" -eq 1 ] && [ "$DRY_RUN" -eq 1 ]; then
+    echo "ERR worktree: --apply and --plan/--dry-run are mutually exclusive" >&2
+    exit 2
+fi
+if { [ "$APPLY" -eq 1 ] || [ "$REPORT" -eq 1 ] || [ "$INCLUDE_LANDED" -eq 1 ] || [ -n "$MAX_REMOVALS" ]; } && [ "$SUBCMD" != "prune" ]; then
+    echo "ERR worktree: --apply, --report, --include-landed and --max belong to prune (worktree.sh prune ...)" >&2
+    exit 2
+fi
+if [ "$INCLUDE_LANDED" -eq 1 ] && [ -n "$ONLY_TARGET" ]; then
+    echo "ERR worktree: --include-landed is a fleet prune flag; it cannot be combined with --only" >&2
+    exit 2
 fi
 if [ "$ONLY_ALLOW_UNMERGED" -eq 1 ] && [ -z "$ONLY_TARGET" ]; then
     echo "ERR clean-garden: --only-allow-unmerged requires --only" >&2
@@ -285,33 +307,27 @@ log() {
     fi
 }
 
-# ---------------------------------------------------------------------------
-# sweep health. A real sweep records every merged worktree/branch
-# it had to SKIP (dirty, locked, in use, a failed or partial removal, a refused
-# stray husk) in a small state file under the git common dir; `--health` reads
-# it back and alarms on an entry skipped for >= SWEEP_STUCK_SWEEPS consecutive
-# sweeps (default 3) or for more than SWEEP_STUCK_HOURS hours (default 24).
-# Reporting only: nothing here changes what a sweep prunes.
-#   row: <key>\t<first-seen epoch>\t<sweeps skipped>\t<reason>
-#   key: the worktree path, or the branch name for a partial prune
 STUCK_DIR="$(cd "$COMMON_DIR" 2>/dev/null && pwd || printf '%s' "$COMMON_DIR")/sweep-health"
 STUCK_STATE="$STUCK_DIR/stuck.tsv"
 STUCK_SEEN=""
 ONLY_WT_KEY=""
 ONLY_BR_KEY=""
 
-# note_stuck <key> <reason> — remember a skip made by THIS sweep.
 note_stuck() {
     local reason
     reason=$(printf '%s' "$2" | tr '\t\r\n' '   ')
     STUCK_SEEN="${STUCK_SEEN}${1}"$'\t'"${reason}"$'\n'
 }
 
-# stuck_state_update — fold this sweep's skips into the state file. A full sweep
-# replaces it (whatever was skipped before and is not skipped now is resolved);
-# --only replaces only its own target's rows. Never under --dry-run, and never
-# from a sweep that could not read the forge (it could not tell a skip from a
-# resolved one).
+budget_spent() {
+    [ -n "$TIME_BUDGET" ] && [ "$SECONDS" -ge "$TIME_BUDGET" ] || return 1
+    if [ "$BUDGET_STOPPED" -eq 0 ]; then
+        BUDGET_STOPPED=1
+        echo "clean-garden: time budget of ${TIME_BUDGET}s reached — stopped between worktrees; the rest wait for the next sweep"
+    fi
+    return 0
+}
+
 stuck_state_update() {
     local now key reason first count prior p_first p_count kept="" new_rows=""
     [ "$DRY_RUN" -eq 0 ] || return 0
@@ -339,6 +355,8 @@ $STUCK_SEEN
 EOF
     if [ -n "$ONLY_TARGET" ] && [ -f "$STUCK_STATE" ]; then
         kept=$(awk -F'\t' -v a="$ONLY_WT_KEY" -v b="$ONLY_BR_KEY" '$1 != a && $1 != b' "$STUCK_STATE" 2>/dev/null || true)
+    elif [ "$BUDGET_STOPPED" -eq 1 ] && [ -f "$STUCK_STATE" ]; then
+        kept=$(awk -F'\t' -v visited="$VISITED_KEYS" 'BEGIN { n = split(visited, a, "\n"); for (i = 1; i <= n; i++) if (a[i] != "") v[a[i]] = 1 } !($1 in v)' "$STUCK_STATE" 2>/dev/null) || return 0
     fi
     if [ -z "$kept" ] && [ -z "$new_rows" ]; then
         rm -f "$STUCK_STATE" 2>/dev/null || true
@@ -365,9 +383,6 @@ stuck_ts() {
         || printf '%s' "$1"
 }
 
-# sweep_health — alarm lines only. The branch scan is the SIBLING of this script
-# (not the primary checkout's copy), so --health run from a worktree exercises
-# the same revision of both.
 sweep_health() {
     local script="$SCRIPT_DIR/unlanded-work.sh" out="" rc=0 err alarms=0
     local now key first count reason min_sweeps max_age
@@ -411,10 +426,6 @@ if [ "$HEALTH" -eq 1 ]; then
     if sweep_health; then exit 0; else exit 1; fi
 fi
 
-# Detect PR-merge-detection mode once. Forge queries run pinned to the primary
-# worktree (forge_in_primary) so they use the primary's origin regardless of the
-# script's cwd — the cwd-independent, forge-agnostic replacement for the old
-# `gh --repo <nameWithOwner>` scoping (forge_detect always keys off `origin`).
 forge_in_primary() { ( cd "$PRIMARY_WORKTREE" && "$@" ); }
 
 HAVE_FORGE=0
@@ -435,18 +446,10 @@ else
     log "clean-garden: forge CLI unavailable — PR accounting unknown; worktrees are kept"
 fi
 
-# GitHub accounting cache. One paginated API walk per repository replaces the
-# old per-worktree PR queries and records the PR head SHA needed to distinguish
-# a squash-merged branch from post-merge commits on the same branch.
 ORIGIN_NWO="$FORGE_NWO"
 ORIGIN_PR_CACHE=""
 ORIGIN_PR_CACHE_OK=0
 
-# Rows key on the PR's BASE repo (== nwo) plus head.ref, so a PR opened from a
-# fork still matches a local branch of the same name; the exact-tip check in
-# resolve_pr_state (head.sha == refs/pull/<n>/head) keeps a coincidental name
-# match from pruning anything. --orphans needs only the open PRs: a few pages
-# instead of the whole history.
 fetch_github_pr_cache() {
     local nwo="$1" state="all"
     [ "$ORPHANS" -eq 0 ] || state="open"
@@ -499,29 +502,31 @@ load_pr_cache_file() {
     local f="$PR_CACHE_FILE" snap hdr origin scope last n m rows bad
     { [ -f "$f" ] && [ -r "$f" ]; } || pr_cache_refuse "cannot read $f"
     snap=$(cat "$f") || pr_cache_refuse "cannot read $f"
-    hdr=$(printf '%s\n' "$snap" | awk '/^# nwo=/ { sub(/^# nwo=/, ""); print; exit }')
+    hdr=$(awk '/^# nwo=/ && !d { sub(/^# nwo=/, ""); print; d = 1 }' <<<"$snap")
     [ -n "$hdr" ] || pr_cache_refuse "no nwo header"
     origin=$(origin_url_nwo origin) || pr_cache_refuse "origin is not a GitHub remote"
     if [ "$(printf '%s' "$hdr" | tr '[:upper:]' '[:lower:]')" != "$(printf '%s' "$origin" | tr '[:upper:]' '[:lower:]')" ]; then
         pr_cache_refuse "nwo $hdr is not origin $origin"
     fi
-    rows=$(printf '%s\n' "$snap" | grep -v -e '^#' -e '^$' || true)
-    bad=$(printf '%s\n' "$rows" | H="$hdr" awk -F'\t' 'NF && $1 != ENVIRON["H"] { print $1; exit }')
+    rows=$(grep -v -e '^#' -e '^$' <<<"$snap" || true)
+    bad=$(H="$hdr" awk -F'\t' '/^#/ || !NF { next } !d && $1 != ENVIRON["H"] { print $1; d = 1 }' <<<"$snap")
     [ -z "$bad" ] || pr_cache_refuse "row repo $bad is not header $hdr"
-    bad=$(printf '%s\n' "$rows" | awk -F'\t' 'NF && (NF != 4 || ($3 != "open" && $3 != "merged" && $3 != "closed") || length($4) != 40 || $4 ~ /[^0-9a-f]/) { print; exit }')
+    bad=$(awk -F'\t' '/^#/ || !NF { next } !d && (NF != 4 || ($3 != "open" && $3 != "merged" && $3 != "closed") || length($4) != 40 || $4 ~ /[^0-9a-f]/) { print; d = 1 }' <<<"$snap")
     [ -z "$bad" ] || pr_cache_refuse "malformed row: $bad"
-    last=$(printf '%s\n' "$snap" | awk 'NF { l = $0 } END { print l }')
+    last=$(awk 'NF { l = $0 } END { print l }' <<<"$snap")
     case "$last" in
         "# complete rows="*) n="${last#\# complete rows=}" ;;
         *) pr_cache_refuse "no complete trailer" ;;
     esac
     pr_cache_count_unusable "$n" && pr_cache_refuse "no complete trailer"
-    m=$(printf '%s\n' "$rows" | grep -c . || true)
+    m=$(grep -c . <<<"$rows" || true)
     [ "$((10#$n))" -eq "$m" ] || pr_cache_refuse "trailer rows=$n but $m rows"
-    scope=$(printf '%s\n' "$snap" | awk '/^# scope=/ { sub(/^# scope=/, ""); print; exit }')
+    scope=$(awk '/^# scope=/ && !d { sub(/^# scope=/, ""); print; d = 1 }' <<<"$snap")
     case "$scope" in
         all) ;;
-        "branch "?*) PR_CACHE_SCOPE_BRANCH="${scope#branch }" ;;
+        "branch "?*)
+            [ -n "$ONLY_TARGET" ] || pr_cache_refuse "needs --only"
+            PR_CACHE_SCOPE_BRANCH="${scope#branch }" ;;
         *) pr_cache_refuse "no usable scope header" ;;
     esac
     ORIGIN_NWO="$hdr"
@@ -543,10 +548,6 @@ elif [ "$NO_PRUNE" -eq 0 ] && [ "$HAVE_FORGE" -eq 1 ] && [ "$FORGE_KIND" = "gith
     fi
 fi
 
-# Sets PR_STATE and PR_HEAD_MATCH for a branch tip. PR_STATE is one of
-# open/merged/closed/none when the cache is authoritative, or unknown when the
-# forge could not be queried. A merged PR wins over a closed PR, but an open PR
-# wins over both. Among merged PRs, an exact recorded head match is remembered.
 resolve_pr_state() {
     local remote="$1" branch="$2" tip="$3"
     local cache cache_ok nwo row_branch row_state row_sha
@@ -565,8 +566,6 @@ resolve_pr_state() {
     [ "$cache_ok" -eq 1 ] || return 0
 
     PR_STATE="none"
-    # GitHub owner and repo names are case-insensitive, so the row's repo is
-    # matched to the base repo without regard to case (awk, bash 3.2 has no ${v,,}).
     cache=$(printf '%s\n' "$cache" | NWO="$nwo" BR="$branch" awk -F'\t' \
         'tolower($1) == tolower(ENVIRON["NWO"]) && $2 == ENVIRON["BR"]')
     while IFS=$'\t' read -r _ row_branch row_state row_sha; do
@@ -595,20 +594,9 @@ EOF
     fi
 }
 
-# Return 0 only when the current branch tip exactly matches the recorded head
-# of a merged PR. A mere "this branch once had a merged PR" signal is unsafe:
-# commits may have been added after the squash merge.
-#
-# The cached-listing accounting above (ORIGIN_PR_CACHE) is GitHub-only. On a
-# non-github forge, fall back to the forge-agnostic per-branch signal the
-# cache replaced (forge_pr_has_merged) so pruning keeps working — accounting
-# rows still show pr-state=unknown there, but that is a display-only gap, not
-# a stuck-worktree regression.
 NON_GITHUB_PRUNE_DEGRADED_WARNED=0
-# 1 = the worker-scratch arms of is_ignorable_stray apply (the
-# branch's work is merged); 0 only while is_branch_mergeable_for_prune has
-# accepted a never-merged branch under --only-allow-unmerged.
 WORKER_SESSION_SCRATCH_OK=1
+MERGED_SCRATCH_OK=0
 is_branch_mergeable_for_prune() {
     local branch="$1" tip
     WORKER_SESSION_SCRATCH_OK=1
@@ -630,154 +618,234 @@ is_branch_mergeable_for_prune() {
     if [ "$PR_STATE" = "merged" ] && [ "$PR_HEAD_MATCH" -eq 1 ]; then
         return 0
     fi
-    # --only-allow-unmerged widens the merged-only gate above for
-    # a SINGLE --only target. Only "closed" (a real PR that never merged) or
-    # "none" (no PR at all) are eligible here -- "open" (a parked worker keeps
-    # its worktree) and "unknown" (resolve_pr_state's own gh/cache failure,
-    # fail-closed) are both explicitly excluded, and a "merged" PR whose head
-    # does not match (fell through above) stays kept for manual review, same
-    # as the unwidened path.
     if [ "$ONLY_ALLOW_UNMERGED" -eq 1 ]; then
         case "$PR_STATE" in
             closed|none) ;;
             *) return 1 ;;
         esac
         WORKER_SESSION_SCRATCH_OK=0
-        local ahead remote_sha head_on_remote=0
-        ahead=$(commits_not_on_main "$tip")
-        remote_sha=$(git -C "$PRIMARY_WORKTREE" ls-remote origin "refs/heads/$branch" 2>/dev/null | awk '{print $1}')
-        [ -n "$remote_sha" ] && [ "$remote_sha" = "$tip" ] && head_on_remote=1
-        [ "$head_on_remote" -eq 1 ] || [ "$ahead" = "0" ]
+        tip_preserved "$branch" "$tip"
         return
     fi
     return 1
 }
 
-# Is an untracked path a known, discardable stray?
-# Allowlist (survey-grounded): bun package-lock.json, codex AGENTS.md / .codex/,
-# tokensave .tokensave/. Scoped to "may be discarded when pruning a MERGED
-# worktree" — NOT a decision about repo tracking of codex files.
-#
-# On tool-generated churn: every entry here is ALSO gitignored in
-# this repo, so `ls-files --others --exclude-standard` normally filters it long
-# before classify_worktree sees it. The allowlist is the belt to that braces —
-# it keeps the verdict correct in a clone/adopter checkout whose .gitignore
-# lacks the entry, where the churn would otherwise read as "forgotten" (=
-# possible user work) and refuse the prune forever. .tokensave/ is the sharp
-# case: this machine chains a tokensave watcher off the GLOBAL git hookspath,
-# so post-checkout mints a live SQLite DB inside a NEW worktree within seconds
-# of `git worktree add` — churn that is emphatically not user work. Adding a
-# path here says only "safe to DISCARD with an already-merged worktree"; it can
-# never suppress a refusal driven by tracked modifications, which are checked
-# first and independently in classify_worktree. A checkout whose .gitignore
-# lacks the entry isn't only an adopter clone: it's also every worktree PINNED
-# at a commit older than the .gitignore change, which is why adding the rule
-# to .gitignore alone cannot unstick worktrees that already exist
-# (__pycache__/*.pyc from any tracked .py script run in the worktree).
-# .vitest/: vitest's own reporter output dir, minted by any
-# tracked `vitest run` invocation the same way __pycache__ is minted by a
-# tracked .py script.
-is_ignorable_stray() {
+lock_reason_stale() {
+    local reason="$1" pid
+    [ "$(uname -s)" != "Darwin" ] || return 1
+    [ -n "$reason" ] || return 0
+    case "$reason" in
+        "claude agent "*" (pid "[0-9]*")")
+            pid="${reason##*(pid }"; pid="${pid%)}"
+            case "$pid" in ''|*[!0-9]*) return 1 ;; esac
+            kill -0 "$pid" 2>/dev/null && return 1
+            [ ! -d "/proc/$pid" ] || return 1
+            return 0 ;;
+    esac
+    return 1
+}
+
+tier_a_proven() {
+    [ "$HAVE_FORGE" -eq 1 ] && [ "$FORGE_KIND" = "github" ] && [ "$ORIGIN_PR_CACHE_OK" -eq 1 ] || return 1
+    [ "$PR_STATE" = "merged" ] && [ "$PR_HEAD_MATCH" -eq 1 ]
+}
+
+landed_enough() {
+    local tip="$1" base added total=0 hit=0 f out
+    [ -n "$MAIN_REF" ] || return 1
+    base=$(git -C "$PRIMARY_WORKTREE" merge-base "$MAIN_REF" "$tip" 2>/dev/null) || return 1
+    out=$(git -C "$PRIMARY_WORKTREE" diff --numstat "$base" "$tip" 2>/dev/null) || return 1
+    case "$out" in "-"$'\t'*|*$'\n'"-"$'\t'*) return 1 ;; esac
+    while IFS= read -r -d '' f; do
+        out=$(
+            { git -C "$PRIMARY_WORKTREE" show "$MAIN_REF:$f" 2>/dev/null; printf '\n\037\n'; git -C "$PRIMARY_WORKTREE" show "$tip:$f" 2>/dev/null; printf '\n\037\n'; git -C "$PRIMARY_WORKTREE" diff -U0 "$base" "$tip" -- "$f" 2>/dev/null; } \
+            | awk '/^\037$/ { part++; next } part < 1 { free[$0]++; next } part < 2 { free[$0]--; next }
+                /^\+\+\+ (b\/|\/dev\/null)/ { next }
+                /^\+/ && !/^\+[[:space:][:punct:]]*$/ { t++; add[substr($0, 2)]++ }
+                END { for (l in add) { n = free[l] + add[l]; if (n > add[l]) n = add[l]; if (n > 0) h += n } print t + 0, h + 0 }') || return 1
+        total=$((total + ${out% *})); hit=$((hit + ${out#* }))
+    done < <(git -C "$PRIMARY_WORKTREE" diff --name-only -z "$base" "$tip" 2>/dev/null)
+    [ "$total" -gt 0 ] || return 1
+    added=$((hit * 100 / total))
+    [ "$added" -ge 95 ]
+}
+
+write_prune_backup() {
+    local br="$1" tip="$2" ref="refs/himmel-prune-backup/${PRUNE_TS}/$1"
+    git check-ref-format "$ref" >/dev/null 2>&1 || return 1
+    git -C "$PRIMARY_WORKTREE" update-ref "$ref" "$tip" "" 2>/dev/null || return 1
+    echo "SAVED clean-garden: backed up $br -> $ref; recover with: git branch <name> $ref"
+}
+PRUNE_TS=$(date -u +%Y%m%dT%H%M%SZ)
+
+delete_branch_at() {
+    local br="$1" tip="$2" list
+    git -C "$PRIMARY_WORKTREE" update-ref --no-deref -d "refs/heads/$br" "$tip" 2>/dev/null || return 1
+    if ! list=$(git -C "$PRIMARY_WORKTREE" worktree list --porcelain 2>/dev/null) || grep -qxF "branch refs/heads/$br" <<<"$list"; then
+        git -C "$PRIMARY_WORKTREE" update-ref "refs/heads/$br" "$tip" "" 2>/dev/null || echo "ERR clean-garden: $br may be checked out in another worktree and could not be put back; recover with: git -C '$PRIMARY_WORKTREE' update-ref refs/heads/$br $tip" >&2
+        return 1
+    fi
+    git -C "$PRIMARY_WORKTREE" config --local --remove-section "branch.$br" 2>/dev/null || true
+}
+
+LOCK_FILE=""
+LOCK_CLAIM=""
+claim_stale_lock() {
+    local wt="$1" seen="$2" gd now
+    gd=$(git -C "$wt" rev-parse --absolute-git-dir 2>/dev/null) || return 1
+    LOCK_FILE="$gd/locked"
+    LOCK_CLAIM="$gd/locked.prune-$$"
+    now=$(cat "$LOCK_FILE" 2>/dev/null) && [ "$now" = "$seen" ] && lock_reason_stale "$now" || return 1
+    mv "$LOCK_FILE" "$LOCK_CLAIM" 2>/dev/null || return 1
+    if now=$(cat "$LOCK_CLAIM" 2>/dev/null) && [ "$now" = "$seen" ]; then return 0; fi
+    restore_lock || true
+    return 1
+}
+restore_lock() {
+    ln "$LOCK_CLAIM" "$LOCK_FILE" 2>/dev/null || [ -e "$LOCK_FILE" ] || mv -n "$LOCK_CLAIM" "$LOCK_FILE" 2>/dev/null || return 1
+    rm -f "$LOCK_CLAIM"
+}
+
+ignorable_artifact() {
     case "$1" in
-        AGENTS.md|*/AGENTS.md)                 return 0 ;;
         .codex/*|*/.codex/*)                   return 0 ;;
         .tokensave/*|*/.tokensave/*)           return 0 ;;
-        package-lock.json|*/package-lock.json) return 0 ;;
         __pycache__/*|*/__pycache__/*)         return 0 ;;
-        *.pyc)                                 return 0 ;;
         .vitest/*|*/.vitest/*)                 return 0 ;;
-        # worker ship scratch at the worktree ROOT only (no */ forms:
-        # the same name nested below the root is real work). Directory shapes
-        # match as "<dir>/*" because --untracked-files=all lists their files.
-        # git lists an untracked NESTED REPO as one collapsed entry ending in
-        # "/" (`.scratch/nested/`), which `.scratch/*` would match: never a
-        # stray, its unpushed commits would be force-removed uncheckpointed.
-        */) return 1 ;;
-        # WORKER_SESSION_SCRATCH_OK=0 on the --only-allow-unmerged path (the branch never
-        # merged): a no-commit worker's scratch may be its only copy, so only
-        # the tool churn above stays discardable there.
-        .scratch/*|.himmel-scratch/*|.os-verify-logs-*/*|.base-qmd-check/*|.superpowers/*) [ "$WORKER_SESSION_SCRATCH_OK" -eq 1 ] && return 0; return 1 ;;
-        # A case `*` matches "/", so the filename shapes below need an
-        # explicit no-slash guard or `.pr-body-notes/design.md` would match.
+        node_modules/*|*/node_modules/*)       return 3 ;;
+        AGENTS.md|*/AGENTS.md)                 return 5 ;;
+        package-lock.json|*/package-lock.json) return 5 ;;
+        *.pyc)                                 return 5 ;;
+        .claude/logs|.claude/logs/*|.claude/settings.local.json) return 6 ;;
+        .scratch/*|.himmel-scratch/*|.os-verify-logs-*/*|.base-qmd-check/*|.superpowers/*) return 4 ;;
+        .red-base/*)                           return 4 ;;
+        .n[0-9]*-tmp/*)
+            local tmpd="${1%%/*}"
+            tmpd="${tmpd#.n}"
+            tmpd="${tmpd%-tmp}"
+            case "$tmpd" in ''|*[!0-9]*) return 1 ;; esac
+            return 4 ;;
         */*) return 1 ;;
-        .pr-body*|.pr-title*|.git-pr-body*|.git-pr-title*) [ "$WORKER_SESSION_SCRATCH_OK" -eq 1 ] && return 0; return 1 ;;
-        .commit-msg-*.tmp)                     [ "$WORKER_SESSION_SCRATCH_OK" -eq 1 ] && return 0; return 1 ;;
-        panel-stdout*.log|panel-stderr*.log)   [ "$WORKER_SESSION_SCRATCH_OK" -eq 1 ] && return 0; return 1 ;;
-        .suite-verdicts*.txt|.suites*.txt|.verdicts-*.txt|.msg-*.txt) [ "$WORKER_SESSION_SCRATCH_OK" -eq 1 ] && return 0; return 1 ;;
+        .done|.new)                            return 4 ;;
+        .pr-body*|.pr-title*|.git-pr-body*|.git-pr-title*) return 4 ;;
+        .commit-msg-*.tmp)                     return 4 ;;
+        panel-stdout*.log|panel-stderr*.log)   return 4 ;;
+        base-suites.sh|base-suites*.log|prepublish*.log) return 7 ;;
+        .suite-verdicts*.txt|.suites*.txt|.verdicts-*.txt|.msg-*.txt) return 4 ;;
     esac
     return 1
 }
 
-# disposable-class allowlist for IGNORED content found inside a
-# stray-husk sweep candidate. Deliberately a SEPARATE allowlist from
-# is_ignorable_stray above: that one classifies non-ignored untracked paths
-# and its verdict also drives the merged-worktree PRUNE decision
-# (classify_worktree is shared by both), so widening it would widen pruning
-# too. This one is consulted only by the stray-husk sweep below, on paths
-# `git ls-files --others --ignored --exclude-standard --directory` reports,
-# and never reaches classify_worktree or the prune path. `--directory`
-# collapses a wholly-ignored directory into one entry ending in "/", so
-# patterns must match both that shorthand and an un-collapsed nested path.
+is_ignorable_stray() {
+    local rc=0
+    ignorable_artifact "$1" || rc=$?
+    case "$rc" in
+        0|5) return 0 ;;
+        4) case "$1" in */) return 1 ;; esac; [ "$WORKER_SESSION_SCRATCH_OK" -eq 1 ] ;;
+        7) [ "$MERGED_SCRATCH_OK" -eq 1 ] ;;
+        *) return 1 ;;
+    esac
+}
+
 is_ignorable_ignored_stray() {
-    case "$1" in
-        .tokensave/|*/.tokensave/|.tokensave/*|*/.tokensave/*)         return 0 ;;
-        .codex/|*/.codex/|.codex/*|*/.codex/*)                         return 0 ;;
-        node_modules/|*/node_modules/|node_modules/*|*/node_modules/*) return 0 ;;
-        .vitest/|*/.vitest/|.vitest/*|*/.vitest/*)                     return 0 ;;
+    local rc=0
+    ignorable_artifact "$1" || rc=$?
+    case "$rc" in
+        0|3|5|6) return 0 ;;
+        4) [ "$WORKER_SESSION_SCRATCH_OK" -eq 1 ] ;;
+        *) return 1 ;;
     esac
-    return 1
 }
 
-# a stray husk can classify "clean"/"strays" on its tracked and
-# non-ignored state alone while still hiding real user data that only
-# .gitignore protects (a worktree-local .env, local config): classify_worktree
-# above scans with `ls-files --others --exclude-standard`, which EXCLUDES
-# ignored paths by design, so it never sees them. Echoes one verdict (rc
-# always 0; a git failure -> "scanfail"):
-#   clean              no ignored content at all
-#   disposable         every ignored path is a known tool-churn class
-#   user-data <paths>  at least one ignored path is NOT on the allowlist
+is_ignorable_husk_entry() {
+    local rc=0
+    ignorable_artifact "$1" || rc=$?
+    case "$rc" in
+        0|3) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+STRAY_LIST_HEAD=5
+STRAY_DISCARD_HEAD=20
+WT_LOG_DIR="${HIMMEL_WORKTREE_LOG_DIR:-}"
+if [ -z "$WT_LOG_DIR" ] && wt_tmp_root="$(himmel_tmp_root 2>/dev/null)"; then
+    WT_LOG_DIR="$wt_tmp_root/worktree-logs"
+fi
+WT_DETAIL_LOG=""
+if [ -n "$WT_LOG_DIR" ] && [ "$DRY_RUN" -eq 0 ]; then
+    WT_DETAIL_LOG="$WT_LOG_DIR/worktree-prune-$(date +%Y%m%dT%H%M%S)-$$.log"
+fi
+wt_detail_sink() {
+    if [ -n "$WT_DETAIL_LOG" ] && mkdir -p "$(dirname "$WT_DETAIL_LOG")" 2>/dev/null && : >>"$WT_DETAIL_LOG" 2>/dev/null; then
+        printf '%s' "$WT_DETAIL_LOG"
+    else
+        printf '%s' /dev/null
+    fi
+}
+
+cap_list() {
+    local limit="${3:-$STRAY_LIST_HEAD}"
+    if [ "$2" -gt "$limit" ]; then
+        printf '%s (+%d more)' "$1" "$(($2 - limit))"
+    else
+        printf '%s' "$1"
+    fi
+}
+
+ignored_entries() {
+    local wt="$1" out="$2" u e found
+    while IFS= read -r u; do
+        [ -n "$u" ] || continue
+        if [ "$u" = ".claude/" ]; then
+            found=0
+            for e in "$wt"/.claude/* "$wt"/.claude/.[!.]* "$wt"/.claude/..?*; do
+                [ -e "$e" ] || [ -L "$e" ] || continue
+                found=1
+                printf '.claude/%s\n' "${e##*/}"
+            done
+            [ "$found" -eq 1 ] || printf '%s\n' "$u"
+        else
+            printf '%s\n' "$u"
+        fi
+    done <<EOF
+$out
+EOF
+}
+
 stray_ignored_verdict() {
-    local wt="$1" out u nonign=""
+    local wt="$1" out u head="" n=0 sink
     if ! out=$(git -C "$wt" ls-files --others --ignored --exclude-standard --directory 2>/dev/null); then
         echo "scanfail"; return 0
     fi
     if [ -z "$out" ]; then echo "clean"; return 0; fi
+    out=$(ignored_entries "$wt" "$out")
+    sink=$(wt_detail_sink)
+    exec 7>>"$sink" || { echo "scanfail"; return 0; }
     while IFS= read -r u; do
         [ -z "$u" ] && continue
-        is_ignorable_ignored_stray "$u" || nonign="${nonign:+$nonign }$u"
+        if ! is_ignorable_ignored_stray "$u"; then
+            n=$((n+1))
+            [ "$n" -gt "$STRAY_LIST_HEAD" ] || head="${head:+$head }$u"
+            printf '%s\tignored-user-data\t%s\n' "$wt" "$u" >&7
+        fi
     done <<EOF
 $out
 EOF
-    if [ -n "$nonign" ]; then echo "user-data $nonign"; return 0; fi
+    exec 7>&-
+    if [ "$n" -gt 0 ]; then echo "user-data $(cap_list "$head" "$n")"; return 0; fi
     echo "disposable"; return 0
 }
 
-# a quarantined husk with no .git marker has no `git ls-files`
-# to ask, so the reap pass below skipped content inspection for it entirely
-# (unlike a git-marker husk, which re-runs stray_ignored_verdict above before
-# reap). This walks the husk's own files directly and reuses the same
-# disposable-class allowlist, so a no-.git husk is reaped only when it holds
-# nothing but known tool-churn (or nothing at all). Echoes one verdict (rc
-# always 0; a scan failure -> "scanfail"):
-#   disposable         empty, or every file is on the allowlist
-#   user-data <paths>  at least one file is NOT on the allowlist
 nongit_husk_reap_verdict() {
-    local dir="$1" entry rel nonign="" tmpf
-    # NUL-delimited via a temp file, not `out=$(find ... -print0)`: bash
-    # command substitution silently drops NUL bytes, which would merge every
-    # entry into one unsplit blob — worse than the newline-splitting this
-    # ticket fixes elsewhere. A temp file also keeps `find`'s own exit status
-    # (lost across a `while ... done < <(find ...)` process substitution)
-    # so a scan failure still fails closed instead of reading as "empty".
+    local dir="$1" entry rel head="" n=0 tmpf sink
     tmpf=$(mktemp 2>/dev/null) || { echo "scanfail"; return 0; }
-    # Directories are included (not just files/symlinks): an empty
-    # user-created subdirectory has no file entry at all, so excluding
-    # directories here would read it as "nothing found" -> disposable and
-    # silently delete the directory the user made. A real directory (not a
-    # symlink to one) is matched with a trailing slash so it still lines up
-    # with the allowlist's `node_modules/`-style patterns.
     if ! find "$dir" -mindepth 1 -print0 2>/dev/null >"$tmpf"; then
+        rm -f "$tmpf"
+        echo "scanfail"; return 0
+    fi
+    sink=$(wt_detail_sink)
+    if ! exec 7>>"$sink"; then
         rm -f "$tmpf"
         echo "scanfail"; return 0
     fi
@@ -785,22 +853,20 @@ nongit_husk_reap_verdict() {
         [ -z "$entry" ] && continue
         rel="${entry#"$dir"/}"
         [ -L "$entry" ] || [ ! -d "$entry" ] || rel="$rel/"
-        is_ignorable_ignored_stray "$rel" || nonign="${nonign:+$nonign }$rel"
+        if ! is_ignorable_husk_entry "$rel"; then
+            n=$((n+1))
+            [ "$n" -gt "$STRAY_LIST_HEAD" ] || head="${head:+$head }$rel"
+            printf '%s\thusk-user-data\t%s\n' "$dir" "$rel" >&7
+        fi
     done <"$tmpf"
+    exec 7>&-
     rm -f "$tmpf"
-    if [ -n "$nonign" ]; then echo "user-data $nonign"; return 0; fi
+    if [ "$n" -gt 0 ]; then echo "user-data $(cap_list "$head" "$n")"; return 0; fi
     echo "disposable"; return 0
 }
 
-# Classify a worktree's working-tree state for the merged-prune decision.
-# Echoes exactly one verdict token (rc always 0; git failures -> "scanfail"):
-#   scanfail            a git status/ls-files call failed
-#   tracked             tracked modifications present (real WIP)
-#   clean               no tracked changes, no untracked files
-#   forgotten <paths>   tracked-clean, but untracked file(s) NOT on the allowlist
-#   strays <paths>      tracked-clean, all untracked file(s) are ignorable strays
 classify_worktree() {
-    local wt="$1" tracked untracked u nonign="" strays=""
+    local wt="$1" tracked untracked u head="" n=0 shead="" sn=0 sink
     if ! tracked=$(git -C "$wt" status --porcelain --untracked-files=no 2>/dev/null); then
         echo "scanfail"; return 0
     fi
@@ -809,34 +875,27 @@ classify_worktree() {
         echo "scanfail"; return 0
     fi
     if [ -z "$untracked" ]; then echo "clean"; return 0; fi
+    sink=$(wt_detail_sink)
+    exec 7>>"$sink" || { echo "scanfail"; return 0; }
     while IFS= read -r u; do
         [ -z "$u" ] && continue
         if is_ignorable_stray "$u" || { case "$u" in node_modules|*/node_modules) [ -L "$wt/$u" ] ;; *) false ;; esac; }; then
-            strays="${strays:+$strays }$u"
+            sn=$((sn+1))
+            [ "$sn" -gt "$STRAY_DISCARD_HEAD" ] || shead="${shead:+$shead }$u"
+            printf '%s\tstray\t%s\n' "$wt" "$u" >&7
         else
-            nonign="${nonign:+$nonign }$u"
+            n=$((n+1))
+            [ "$n" -gt "$STRAY_LIST_HEAD" ] || head="${head:+$head }$u"
+            printf '%s\tforgotten\t%s\n' "$wt" "$u" >&7
         fi
     done <<EOF
 $untracked
 EOF
-    if [ -n "$nonign" ]; then echo "forgotten $nonign"; return 0; fi
-    echo "strays $strays"; return 0
+    exec 7>&-
+    if [ "$n" -gt 0 ]; then echo "forgotten $(cap_list "$head" "$n")"; return 0; fi
+    echo "strays $(cap_list "$shead" "$sn" "$STRAY_DISCARD_HEAD")"; return 0
 }
 
-# snapshot a refused-prune worktree's uncommitted work to
-# refs/checkpoints/<slug>, so classify_worktree's refusal above (tracked or
-# forgotten verdict) doesn't just leave that work sitting unprotected in the
-# worktree against any OTHER deletion path. A temporary GIT_INDEX_FILE is used
-# instead of `git stash`: `git stash create` alone cannot capture untracked
-# files, and neither the real index nor the working tree may be touched here —
-# this runs against someone else's live worktree, possibly mid-edit. The
-# written ref is reaped by the existing checkpoint TTL sweep further down this
-# file (CHECKPOINT_TTL_DAYS) — no separate lifecycle needed.
-#
-# Failure-tolerant by design: this is a safety net bolted onto a refusal that
-# already happened, so a failure here must never abort the sweep or flip the
-# prune verdict. Every git call is guarded and a failure returns non-zero
-# quietly with a WARN; callers invoke this as `checkpoint_worktree ... || true`.
 checkpoint_worktree() {
     local wt="$1" br="$2"
     local raw slug tmp_dir tmp_index head_oid head_tree old_oid tree oid nfiles rc
@@ -868,10 +927,6 @@ checkpoint_worktree() {
     fi
     tmp_index="$tmp_dir/index"
 
-    # Seed from HEAD first: a fresh index is EMPTY, so `add -A` over it alone
-    # would write a tree containing ONLY the currently-dirty paths — a diff vs
-    # HEAD that DELETES the rest of the repo. read-tree HEAD then `add -A`
-    # yields HEAD-plus-changes, which is what "checkpoint" means.
     if ! GIT_INDEX_FILE="$tmp_index" git -C "$wt" read-tree "$head_oid" >/dev/null 2>&1; then
         echo "WARN clean-garden: checkpoint read-tree failed for $br ($wt) — skipping" >&2
         rm -rf "$tmp_dir"
@@ -892,48 +947,22 @@ checkpoint_worktree() {
 
     head_tree=$(git -C "$wt" rev-parse --verify "${head_oid}^{tree}" 2>/dev/null)
 
-    # Capture the INDEX snapshot too, and do it BEFORE the nothing-to-save
-    # early-return (codex CR rounds 1 + 3). `add -A` above records the
-    # WORKING-TREE content of every path, so the index is a SECOND state this
-    # function must not drop:
-    #   - staged X, then edited again on disk -> worktree wins, X would be lost;
-    #   - staged X, then reverted on disk to HEAD -> the worktree tree collapses
-    #     back to HEAD's, so an early-return placed above this would exit 0 and
-    #     silently discard X, even though `status --porcelain` reported the
-    #     worktree dirty and sent us here.
-    # READ-ONLY: `write-tree` with no GIT_INDEX_FILE override reads the
-    # worktree's REAL index and writes only tree objects — it never rewrites the
-    # index file, so the mid-edit-worktree invariant this function is built
-    # around still holds. Best-effort like everything else here: an unmerged or
-    # unreadable index just yields no index snapshot.
     index_tree=$(git -C "$wt" write-tree 2>/dev/null)
 
-    # Which tree does the checkpoint RESTORE to? Normally the worktree — that is
-    # the state an operator expects `git restore --source=<ref>` to give back.
-    # But when the worktree collapses back to HEAD and only the index differs,
-    # the staged snapshot is the ONLY work that exists, so it becomes the
-    # checkpoint's own tree rather than being demoted to a parent nobody looks at.
     snap_tree="$tree"
     if [ "$tree" = "$head_tree" ] && [ -n "$index_tree" ] && [ "$index_tree" != "$head_tree" ]; then
         snap_tree="$index_tree"
     fi
     if [ "$snap_tree" = "$head_tree" ]; then
-        return 0   # nothing to save — worktree AND index both collapse to HEAD
+        return 0
     fi
 
-    # One tree cannot represent both states, so when the index differs from the
-    # tree we are restoring to, keep it as an extra PARENT: reachable from the
-    # ref (fetchable, not gc-able) without changing what a restore yields.
     index_parent=""
     if [ -n "$index_tree" ] && [ "$index_tree" != "$snap_tree" ] && [ "$index_tree" != "$head_tree" ]; then
         index_oid=$(git -C "$wt" commit-tree "$index_tree" -p "$head_oid" -m "clean-garden autosave INDEX: $br" 2>/dev/null)
         [ -n "$index_oid" ] && index_parent="$index_oid"
     fi
 
-    # Lossless overwrite: an existing checkpoint becomes a SECOND parent, so a
-    # re-run of /clean never discards an earlier snapshot, and the update-ref
-    # below passes the old oid as the expected value (compare-and-swap) —
-    # the same shape prune_checkpoint_refs uses for its delete.
     old_oid=$(git -C "$PRIMARY_WORKTREE" rev-parse --verify --quiet "refs/checkpoints/$slug" 2>/dev/null)
     set -- -p "$head_oid"
     [ -n "$old_oid" ] && set -- "$@" -p "$old_oid"
@@ -944,15 +973,6 @@ checkpoint_worktree() {
         return 1
     fi
 
-    # Compare-and-swap on BOTH paths. The update
-    # path passes the observed old oid; the CREATE path passes the EMPTY STRING,
-    # which is git's "this ref must not exist" expectation — without it, two
-    # concurrent /clean runs that both saw no ref would both plain-write it and
-    # the loser's snapshot would become unreachable, silently, from the function
-    # that promises losslessness. On contention we WARN and return 1 rather than
-    # retry: the winner's checkpoint is a snapshot of the SAME worktree taken
-    # seconds apart, so refusing to clobber it loses nothing real, and a
-    # rebuild-and-retry loop would add a race of its own to best-effort armor.
     rc=0
     if [ -n "$old_oid" ]; then
         git -C "$PRIMARY_WORKTREE" update-ref "refs/checkpoints/$slug" "$oid" "$old_oid" 2>/dev/null || rc=1
@@ -965,21 +985,85 @@ checkpoint_worktree() {
     fi
 
     nfiles=$(git -C "$wt" diff-tree --no-commit-id --name-only -r "$head_tree" "$snap_tree" 2>/dev/null | wc -l | tr -d ' ')
-    # Recover into a SEPARATE detached worktree, never `git restore --worktree
-    # -- .`. `restore` writes every captured path
-    # into whatever worktree the operator happens to be standing in — silently
-    # overwriting THEIR uncommitted work, and not necessarily even the worktree
-    # this snapshot came from. A data-loss guard must not advertise a
-    # data-losing recovery. `worktree add --detach` is inspectable and additive.
     echo "SAVED clean-garden: checkpointed $br -> refs/checkpoints/$slug ($nfiles file(s)); recover with: git worktree add --detach <recovery-path> refs/checkpoints/$slug   (inspect there, then copy what you need — do NOT 'git restore' over a live worktree)"
     return 0
 }
 
-# Read worktree list into parallel arrays.
+tip_preserved() {
+    local branch="$1" tip="$2" remote_sha
+    [ "$(commits_not_on_main "$tip")" = "0" ] && return 0
+    [ "$branch" != "-" ] || return 1
+    remote_sha=$(GIT_TERMINAL_PROMPT=0 git -C "$PRIMARY_WORKTREE" ls-remote origin "refs/heads/$branch" 2>/dev/null | awk '{print $1}')
+    [ -n "$remote_sha" ] && [ "$remote_sha" = "$tip" ]
+}
+
+t3_tree() {
+    case "$1" in */.t3/worktrees/*) return 0 ;; esac
+    [ -z "${T3CODE_HOME:-}" ] || case "$1" in "${T3CODE_HOME%/}"/worktrees/*) return 0 ;; esac
+    return 1
+}
+
+counted_tree() {
+    case "$1" in "$PRIMARY_WORKTREE"/.claude/worktrees/*) return 0 ;; esac
+    return 1
+}
+
+ROOM_OK=0
+ROOM_LIVE=""
+ROOM_CEILING=""
+read_room() {
+    local out
+    ROOM_OK=0
+    out=$(cd "$PRIMARY_WORKTREE" && bash "$SCRIPT_DIR/_new-worktree.sh" --room 2>/dev/null) || return 0
+    case "$out" in
+        "ROOM live="*" ceiling="*)
+            out="${out#ROOM live=}"
+            ROOM_LIVE="${out%% *}"
+            ROOM_CEILING="${out##*ceiling=}"
+            case "$ROOM_LIVE$ROOM_CEILING" in ''|*[!0-9]*) return 0 ;; esac
+            ROOM_OK=1 ;;
+    esac
+    return 0
+}
+
+KEPT_CLASSES=""
+keep_class() {
+    KEPT_CLASSES="${KEPT_CLASSES}$1"$'\t'"$2"$'\n'
+}
+
+checkpoint_reclaim() {
+    local wt="$1" label="$2" tip="$3" slug old oid
+    slug="$(printf '%s' "$(basename "$wt")" | sed -E 's/[^A-Za-z0-9._-]/-/g')-reclaim"
+    if ! git check-ref-format "refs/checkpoints/$slug" >/dev/null 2>&1; then
+        echo "WARN clean-garden: checkpoint ref 'refs/checkpoints/$slug' rejected by check-ref-format — keeping $label ($wt)" >&2
+        return 1
+    fi
+    if [ "$DRY_RUN" -eq 1 ]; then
+        echo "DRY clean-garden: would checkpoint $wt -> refs/checkpoints/$slug"
+        return 0
+    fi
+    old=$(git -C "$PRIMARY_WORKTREE" rev-parse --verify --quiet "refs/checkpoints/$slug" 2>/dev/null || true)
+    set -- -p "$tip"
+    [ -z "$old" ] || set -- "$@" -p "$old"
+    oid=$(git -C "$PRIMARY_WORKTREE" commit-tree "${tip}^{tree}" "$@" -m "clean-garden reclaim: $label" 2>/dev/null) || oid=""
+    if [ -z "$oid" ]; then
+        echo "WARN clean-garden: reclaim checkpoint commit-tree failed for $label — kept ($wt)" >&2
+        return 1
+    fi
+    if ! git -C "$PRIMARY_WORKTREE" update-ref "refs/checkpoints/$slug" "$oid" "$old" 2>/dev/null; then
+        echo "WARN clean-garden: reclaim checkpoint update-ref failed for $label (refs/checkpoints/$slug moved concurrently) — kept ($wt)" >&2
+        return 1
+    fi
+    echo "SAVED clean-garden: checkpointed $label -> refs/checkpoints/$slug; recover with: git worktree add --detach <recovery-path> refs/checkpoints/$slug"
+    return 0
+}
+
 WT_PATHS=()
 WT_BRANCHES=()
 WT_LOCKED=()
 WT_HEADS=()
+WT_LOCK_REASONS=()
+current_lock_reason=""
 current_path=""
 current_branch=""
 current_locked=0
@@ -989,7 +1073,9 @@ flush_record() {
         WT_PATHS+=("$current_path")
         WT_BRANCHES+=("$current_branch")
         WT_LOCKED+=("$current_locked")
+        WT_LOCK_REASONS+=("$current_lock_reason")
         WT_HEADS+=("$current_head")
+        current_lock_reason=""
         current_path=""
         current_branch=""
         current_locked=0
@@ -1010,6 +1096,8 @@ while IFS= read -r line; do
             ;;
         "locked"*)
             current_locked=1
+            current_lock_reason="${line#locked}"
+            current_lock_reason="${current_lock_reason# }"
             ;;
         "")
             flush_record
@@ -1108,9 +1196,56 @@ commits_not_on_main() {
 
 LOCAL_KEPT=0
 LOCAL_UNKNOWN=0
+CLASS_N_t3=0; CLASS_N_outside=0; CLASS_N_live=0; CLASS_N_dirty=0; CLASS_N_unpushed=0
+CLASS_N_open_pr=0; CLASS_N_merged=0; CLASS_N_closed=0; CLASS_N_no_pr=0
+bump_class() {
+    case "$1" in
+        t3) CLASS_N_t3=$((CLASS_N_t3+1)) ;;
+        outside) CLASS_N_outside=$((CLASS_N_outside+1)) ;;
+        live) CLASS_N_live=$((CLASS_N_live+1)) ;;
+        dirty) CLASS_N_dirty=$((CLASS_N_dirty+1)) ;;
+        unpushed) CLASS_N_unpushed=$((CLASS_N_unpushed+1)) ;;
+        open-pr) CLASS_N_open_pr=$((CLASS_N_open_pr+1)) ;;
+        merged) CLASS_N_merged=$((CLASS_N_merged+1)) ;;
+        closed) CLASS_N_closed=$((CLASS_N_closed+1)) ;;
+        *) CLASS_N_no_pr=$((CLASS_N_no_pr+1)) ;;
+    esac
+}
+kept_class() {
+    local wt="$1" branch="$2" tip="$3" locked="$4" ahead="$5" rec tracked
+    if t3_tree "$wt"; then echo t3; return 0; fi
+    if ! counted_tree "$wt"; then echo outside; return 0; fi
+    rec=$(awk -F'\t' -v p="$wt" '$1 == p { c = $2 } END { print c }' <<<"$KEPT_CLASSES")
+    if [ -n "$rec" ]; then echo "$rec"; return 0; fi
+    if worktree_held "$wt" "$locked" 0; then echo live; return 0; fi
+    if [ $((WT_DIRTY_COUNT + WT_UNTRACKED_COUNT)) -gt 0 ]; then echo dirty; return 0; fi
+    if [ "$ahead" != "0" ] && [ "$ahead" != "?" ] && ! { [ "$PR_STATE" = "merged" ] && [ "${PR_HEAD_MATCH:-0}" = "1" ]; }; then
+        if [ -z "$branch" ]; then echo unpushed; return 0; fi
+        tracked=$(git -C "$PRIMARY_WORKTREE" rev-parse -q --verify "refs/remotes/origin/$branch" 2>/dev/null || true)
+        if [ "$tracked" != "$tip" ]; then echo unpushed; return 0; fi
+    fi
+    case "$PR_STATE" in
+        open) echo open-pr; return 0 ;;
+        merged) echo merged; return 0 ;;
+        closed) echo closed; return 0 ;;
+    esac
+    if [ "$ahead" = "0" ]; then echo merged; else echo no-pr; fi
+}
+print_classes_line() {
+    local room
+    read_room
+    if [ "$ROOM_OK" -eq 1 ]; then
+        room="$ROOM_LIVE/$ROOM_CEILING (from --room)"
+    else
+        room="unknown (--room failed)"
+    fi
+    printf 'clean-garden: classes — t3=%s outside=%s live=%s dirty=%s unpushed=%s open-pr=%s merged=%s closed=%s no-pr=%s; counted toward the ceiling: %s\n' \
+        "$CLASS_N_t3" "$CLASS_N_outside" "$CLASS_N_live" "$CLASS_N_dirty" "$CLASS_N_unpushed" \
+        "$CLASS_N_open_pr" "$CLASS_N_merged" "$CLASS_N_closed" "$CLASS_N_no_pr" "$room"
+}
 report_kept_worktree() {
     local wt="$1" branch="$2" tip="$3" locked="$4"
-    local branch_label ahead age verdict why wt_norm
+    local branch_label ahead age verdict why wt_norm kclass
     LOCAL_KEPT=$((LOCAL_KEPT+1))
     branch_label="$branch"
     [ -n "$branch_label" ] || branch_label="(detached:${tip:0:12})"
@@ -1183,9 +1318,15 @@ report_kept_worktree() {
     fi
     [ "$locked" -eq 0 ] || why="$why; worktree locked"
     [ "$verdict" != "UNKNOWN" ] || LOCAL_UNKNOWN=$((LOCAL_UNKNOWN+1))
-    printf 'KEEP clean-garden: branch=%s pr=%s commits-not-main=%s dirty=%s untracked=%s age=%s verdict=%s why=%s path=%s\n' \
+    if [ "$wt_norm" = "$PRIMARY_WORKTREE" ]; then
+        kclass=primary
+    else
+        kclass=$(kept_class "$wt" "$branch" "$tip" "$locked" "$ahead")
+        bump_class "$kclass"
+    fi
+    printf 'KEEP clean-garden: branch=%s pr=%s commits-not-main=%s dirty=%s untracked=%s age=%s verdict=%s why=%s class=%s path=%s\n' \
         "$branch_label" "$PR_STATE" "$ahead" "$WT_DIRTY_COUNT" "$WT_UNTRACKED_COUNT" \
-        "$age" "$verdict" "$why" "$wt"
+        "$age" "$verdict" "$why" "$kclass" "$wt"
 }
 
 report_kept_worktrees() {
@@ -1229,46 +1370,24 @@ REMOTE_CLOSED_UNMERGED=0
 REMOTE_NO_PR=0
 REMOTE_UNKNOWN=0
 
-# `refs/remotes/<remote>/*` is a LOCAL CACHE, and nothing here
-# ever refreshed it. This repo has deleteBranchOnMerge=true, and merge-on-green
-# no longer passes `gh pr merge --delete-branch` — that flag's
-# `git push origin --delete` was what used to drop the local ref as a side
-# effect. So a squash-merged branch now vanishes server-side while its
-# remote-tracking ref lives on forever, and the classifier below re-reports it
-# as MERGED-CLEAN on every run (19 of them on 2026-08-20 — read by a human as
-# "19 worktrees were kept and none pruned", which the prune loop never claimed:
-# these counters are about REMOTE BRANCHES, never worktrees). Drop the dead
-# refs before classifying. Fail-OPEN: a stale ref only inflates a report, so an
-# unreachable remote just leaves the cache alone and everything is classified
-# as before.
 REMOTE_LIVE_HEADS=""
 REMOTE_LIVE_OK=0
 refresh_remote_tracking() {
     local remote="$1" heads
     REMOTE_LIVE_HEADS=""
     REMOTE_LIVE_OK=0
-    # Non-interactive: an https remote without cached credentials would
-    # otherwise sit on a username prompt and hang /clean (which runs unattended
-    # from cadences), and an ssh remote would hang on a host-key/passphrase
-    # prompt. Both are turned into a fast failure, which is the fail-open path.
     if ! heads=$(GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh -o BatchMode=yes}" \
             git -C "$PRIMARY_WORKTREE" ls-remote --heads "$remote" 2>/dev/null); then
-        # Unconditional, not log(): a DEFAULT run must carry the marker that
-        # the remote-branch counters below may be stale.
         echo "clean-garden: remote-tracking refresh skipped ($remote unreachable) — the remote-branch counters below may include branches the remote no longer has"
         return 0
     fi
     REMOTE_LIVE_HEADS=$(printf '%s\n' "$heads" | sed -n 's#^[0-9a-f]*[[:space:]]*refs/heads/##p')
     REMOTE_LIVE_OK=1
-    # --dry-run must not touch refs; the skip below still keeps the REPORT
-    # honest in that mode, so both modes classify identically.
     [ "$DRY_RUN" -eq 1 ] && return 0
     git -C "$PRIMARY_WORKTREE" remote prune "$remote" >/dev/null 2>&1 || true
     return 0
 }
 
-# Is this remote-tracking branch still on the remote? Unknown (refresh failed)
-# counts as live — never drop a row on missing evidence.
 remote_branch_is_live() {
     [ "$REMOTE_LIVE_OK" -eq 1 ] || return 0
     grep -qxF "$1" <<EOF
@@ -1320,22 +1439,12 @@ report_remote_orphans() {
         --format='%(refname:strip=3) %(objectname)' "refs/remotes/$remote")
 }
 
-# ---------------------------------------------------------------------------
-# Leftover-worktree invariant: every registered worktree is, within
-# WORKTREE_ORPHAN_HOURS of its last git activity, either backing an open PR,
-# held (worktree_held), reclaimed by this prune, or reported by
-# `prune --orphans`, which the chief tick surfaces; and the live count under
-# .claude/worktrees alarms from HIMMEL_WORKTREE_ALARM, well below the
-# HIMMEL_WORKTREE_CEILING that _new-worktree.sh refuses at.
 num_or() {
     case "$1" in ''|*[!0-9]*) printf '%s' "$2" ;; *) printf '%s' "$((10#$1))" ;; esac
 }
 ORPHAN_SECS=$(( $(num_or "${WORKTREE_ORPHAN_HOURS:-}" 6) * 3600 ))
 RESUME_HOLD_DAYS=$(num_or "${WORKTREE_RESUME_HOLD_DAYS:-}" 7)
 
-# wt_idle_secs <wt> — seconds since the newest of the tree's directory and its
-# git admin files (index, HEAD, logs/HEAD) changed. 0 when none can be read,
-# so an unreadable age counts as fresh (held), never as idle.
 wt_idle_secs() {
     local wt="$1" gd f m newest=0 now
     gd=$(git -C "$wt" rev-parse --absolute-git-dir 2>/dev/null) || gd=""
@@ -1348,8 +1457,6 @@ wt_idle_secs() {
     if [ "$newest" -eq 0 ] || [ "$now" -le "$newest" ]; then echo 0; else echo $((now - newest)); fi
 }
 
-# load_resume_hold_cwds — the resume_cwd of every *RESUME*.md under the known
-# handover roots modified within RESUME_HOLD_DAYS, one normalized path a line.
 load_resume_hold_cwds() (
     # shellcheck source=handover/queue-lock.sh
     # shellcheck disable=SC1091
@@ -1377,8 +1484,6 @@ resume_held() {
     grep -qxF -- "$wt_norm" <<<"$RESUME_HOLD_CWDS"
 }
 
-# worktree_held <wt> <locked> <check_idle> — 0 and WORKTREE_HOLD=<why> while
-# something still owns the tree. The open-PR hold is the caller's.
 WORKTREE_HOLD=""
 worktree_held() {
     local wt="$1" locked="$2" check_idle="$3" idle
@@ -1394,13 +1499,6 @@ worktree_held() {
     return 1
 }
 
-# reclaim_detached <wt> <head> <locked> — the prune arm for a detached HEAD
-# tree (shepherd, judge, lane-quality runs). No PR ever merges one, so the
-# merged-PR gate cannot apply: it is reclaimed once nothing holds it (the idle
-# gate is skipped under --only, which names the tree on purpose) and it holds
-# no work. A dirty tree is checkpointed and kept; a tip no ref reaches is
-# pinned to refs/heads/wip/detached-<sha12> before the remove. No branch is
-# deleted.
 reclaim_detached() {
     local wt="$1" head="$2" locked="$3" check_idle=1 verdict ig strays="" pin="" have
     local label="detached ${head:0:12}" remove_args=()
@@ -1410,6 +1508,7 @@ reclaim_detached() {
         return 0
     fi
     if worktree_held "$wt" "$locked" "$check_idle"; then
+        keep_class "$wt" live
         log "  keep $label ($WORKTREE_HOLD): $wt"
         [ -z "$ONLY_TARGET" ] || echo "WARN clean-garden: $label is held ($WORKTREE_HOLD) — skipped ($wt)" >&2
         return 0
@@ -1419,6 +1518,7 @@ reclaim_detached() {
         clean) ;;
         "strays "*) strays="${verdict#strays }"; remove_args=(--force) ;;
         *)
+            keep_class "$wt" dirty
             [ "$verdict" = "scanfail" ] || checkpoint_worktree "$wt" "$label" || true
             echo "WARN clean-garden: $label has uncommitted work ($verdict) — kept ($wt)" >&2
             note_stuck "$wt" "detached, and the worktree has uncommitted work"
@@ -1428,10 +1528,17 @@ reclaim_detached() {
     case "$ig" in
         clean|disposable) ;;
         *)
+            keep_class "$wt" dirty
             echo "WARN clean-garden: $label holds ignored files that may be user data ($ig) — kept ($wt)" >&2
             note_stuck "$wt" "detached, and the worktree holds ignored files that may be user data"
             SKIPPED=$((SKIPPED+1)); return 0 ;;
     esac
+    if ! tip_preserved - "$head"; then
+        keep_class "$wt" unpushed
+        log "  keep $label (commits on no remote and not on main): $wt"
+        [ -z "$ONLY_TARGET" ] || echo "WARN clean-garden: $label has commits on no remote and not on main — kept ($wt)" >&2
+        return 0
+    fi
     if [ -z "$(git -C "$PRIMARY_WORKTREE" for-each-ref --contains "$head" --count=1 --format=x refs/heads refs/remotes refs/tags 2>/dev/null)" ]; then
         pin="refs/heads/wip/detached-${head:0:12}"
     fi
@@ -1447,7 +1554,6 @@ reclaim_detached() {
             SKIPPED=$((SKIPPED+1)); return 0
         fi
     fi
-    # Re-classify right before a forced remove, as the branch arm does.
     if [ -n "$strays" ]; then
         verdict=$(classify_worktree "$wt") || verdict="scanfail"
         case "$verdict" in
@@ -1459,8 +1565,6 @@ reclaim_detached() {
                 SKIPPED=$((SKIPPED+1)); return 0 ;;
         esac
     fi
-    # The pin and the reachability check above are for $head; a commit or checkout
-    # since the worktree list was read would leave the new tip unpinned.
     if git -C "$wt" symbolic-ref -q HEAD >/dev/null 2>&1 || [ "$(git -C "$wt" rev-parse -q --verify HEAD 2>/dev/null)" != "$head" ]; then
         echo "WARN clean-garden: $label moved during prune — kept ($wt)" >&2
         note_stuck "$wt" "detached, and its HEAD moved during the prune"
@@ -1480,8 +1584,6 @@ reclaim_detached() {
     fi
 }
 
-# load_fresh_lock_docs — every handover doc whose queue lock is FRESH, one path
-# a line. A branch such a doc names belongs to a live worker.
 load_fresh_lock_docs() (
     # shellcheck source=handover/queue-lock.sh
     # shellcheck disable=SC1091
@@ -1506,8 +1608,6 @@ load_fresh_lock_docs() (
 FRESH_LOCK_DOCS=""
 FRESH_LOCK_DOCS_LOADED=0
 FRESH_LOCK_DOCS_FAILED=0
-# branch_in_fresh_lock_doc <branch> — 0 when a FRESH-locked worker doc names it,
-# and also when the docs cannot be listed or read: a delete path fails closed.
 branch_in_fresh_lock_doc() {
     local pat doc rc
     if [ "$FRESH_LOCK_DOCS_LOADED" -eq 0 ]; then
@@ -1526,47 +1626,67 @@ branch_in_fresh_lock_doc() {
     return 1
 }
 
-# reclaim_parked <wt> <br> <locked> — the prune arm for a branch tree whose PR
-# is not merged at its tip (closed, none, or merged elsewhere): nothing ever
-# prunes it, so it would sit until the 100 ceiling. Only the WORKTREE goes: the
-# branch ref is kept, so its commits stay reachable, and the log line names how
-# many are on no remote. Anything not provably idle, held, clean (untracked
-# files included) or PR-free is left for `prune --orphans` to report.
 reclaim_parked() {
-    local wt="$1" br="$2" locked="$3" br_tip unpushed ig
+    local wt="$1" br="$2" locked="$3" br_tip unpushed
     [ -z "$ONLY_TARGET" ] || return 0
     [ "$HAVE_FORGE" -eq 1 ] && [ "$FORGE_KIND" = "github" ] && [ "$ORIGIN_PR_CACHE_OK" -eq 1 ] || return 0
     case "$PR_STATE" in closed|none|merged) ;; *) return 0 ;; esac
     if [ "$locked" -eq 1 ] || worktree_held "$wt" "$locked" 1; then
+        keep_class "$wt" live
         log "  keep parked ${br} (${WORKTREE_HOLD:-git worktree lock}): $wt"
         return 0
     fi
     if branch_in_fresh_lock_doc "$br"; then
+        keep_class "$wt" live
         log "  keep parked $br (named by a live worker doc): $wt"
         return 0
     fi
     br_tip=$(git -C "$PRIMARY_WORKTREE" rev-parse -q --verify "refs/heads/$br^{commit}" 2>/dev/null) || return 0
-    [ "$(classify_worktree "$wt")" = "clean" ] || return 0
-    [ "$(git -C "$wt" status --porcelain 2>/dev/null | wc -l)" -eq 0 ] || return 0
-    ig=$(stray_ignored_verdict "$wt") || ig="scanfail"
-    case "$ig" in
-        clean|disposable) ;;
-        *)
-            log "  keep parked $br (ignored files that may be user data: $ig): $wt"
-            return 0 ;;
-    esac
+    [ "$(classify_worktree "$wt")" = "clean" ] || { keep_class "$wt" dirty; return 0; }
+    [ "$(git -C "$wt" status --porcelain 2>/dev/null | wc -l)" -eq 0 ] || { keep_class "$wt" dirty; return 0; }
+    if ! superseded_ignored_ok "$wt"; then
+        keep_class "$wt" dirty
+        log "  keep parked $br (ignored files that may be user data): $wt"
+        return 0
+    fi
+    if ! tip_preserved "$br" "$br_tip"; then
+        keep_class "$wt" unpushed
+        log "  keep parked $br (commits on no remote and not on main): $wt"
+        return 0
+    fi
     unpushed=$(git -C "$PRIMARY_WORKTREE" rev-list --count "$br_tip" --not --remotes 2>/dev/null) || unpushed="?"
     if [ "$DRY_RUN" -eq 1 ]; then
+        if ! checkpoint_reclaim "$wt" "$br pr=$PR_STATE" "$br_tip"; then
+            SKIPPED=$((SKIPPED+1)); return 0
+        fi
         echo "DRY clean-garden: would reclaim parked $br ($wt); branch kept, $unpushed unpushed commit(s)"
         PRUNED=$((PRUNED+1)); return 0
     fi
-    # The checks above were for $br_tip; a commit or change since would be left behind.
     if [ "$(git -C "$wt" symbolic-ref -q HEAD 2>/dev/null)" != "refs/heads/$br" ] \
         || [ "$(git -C "$PRIMARY_WORKTREE" rev-parse -q --verify "refs/heads/$br^{commit}" 2>/dev/null)" != "$br_tip" ] \
         || [ -n "$(git -C "$wt" status --porcelain 2>/dev/null)" ] \
-        || ! case "$(stray_ignored_verdict "$wt")" in clean|disposable) true ;; *) false ;; esac; then
+        || ! superseded_ignored_ok "$wt"; then
         echo "WARN clean-garden: parked $br changed during prune — kept ($wt)" >&2
         note_stuck "$wt" "parked, and the worktree changed during the prune"
+        SKIPPED=$((SKIPPED+1)); return 0
+    fi
+    if ! checkpoint_reclaim "$wt" "$br pr=$PR_STATE" "$br_tip"; then
+        note_stuck "$wt" "parked, and its reclaim checkpoint could not be written"
+        SKIPPED=$((SKIPPED+1)); return 0
+    fi
+    RESUME_HOLD_LOADED=0
+    FRESH_LOCK_DOCS_LOADED=0
+    FRESH_LOCK_DOCS_FAILED=0
+    if worktree_held "$wt" 0 0 || branch_in_fresh_lock_doc "$br"; then
+        keep_class "$wt" live
+        echo "WARN clean-garden: parked $br gained a hold during prune (${WORKTREE_HOLD:-named by a live worker doc}) — kept ($wt)" >&2
+        note_stuck "$wt" "parked, and a hold appeared during the prune"
+        SKIPPED=$((SKIPPED+1)); return 0
+    fi
+    if [ "$(git -C "$PRIMARY_WORKTREE" rev-parse -q --verify "refs/heads/$br^{commit}" 2>/dev/null)" != "$br_tip" ] \
+        || [ "$(git -C "$wt" symbolic-ref -q HEAD 2>/dev/null)" != "refs/heads/$br" ]; then
+        echo "WARN clean-garden: parked $br moved during prune — kept ($wt)" >&2
+        note_stuck "$wt" "parked, and its branch moved during the prune"
         SKIPPED=$((SKIPPED+1)); return 0
     fi
     if git -C "$PRIMARY_WORKTREE" worktree remove "$wt" >/dev/null 2>&1; then
@@ -1598,24 +1718,10 @@ wt_head_age_secs() {
 }
 
 superseded_ignored_ok() {
-    local out u e
-    out=$(git -C "$1" ls-files --others --ignored --exclude-standard --directory 2>/dev/null) || return 1
-    while IFS= read -r u; do
-        [ -n "$u" ] || continue
-        case "$u" in
-            .claude/logs/|.claude/settings.local.json|__pycache__/|*/__pycache__/) ;;
-            # git collapses a wholly-ignored .claude/ into one entry: look inside.
-            .claude/)
-                for e in "$1"/.claude/* "$1"/.claude/.[!.]* "$1"/.claude/..?*; do
-                    [ -e "$e" ] || [ -L "$e" ] || continue
-                    case "${e##*/}" in logs|settings.local.json) ;; *) return 1 ;; esac
-                done ;;
-            *) is_ignorable_ignored_stray "$u" || return 1 ;;
-        esac
-    done <<EOF
-$out
-EOF
-    return 0
+    case "$(stray_ignored_verdict "$1")" in
+        clean|disposable) return 0 ;;
+    esac
+    return 1
 }
 
 superseded_still_unchanged() {
@@ -1646,10 +1752,12 @@ reclaim_superseded() {
         return 1
     fi
     if worktree_held "$wt" 0 0; then
+        keep_class "$wt" live
         log "  keep superseded $br (${WORKTREE_HOLD}): $wt"
         return 1
     fi
     if branch_in_fresh_lock_doc "$br"; then
+        keep_class "$wt" live
         log "  keep superseded $br (named by a live worker doc): $wt"
         return 1
     fi
@@ -1686,11 +1794,19 @@ reclaim_superseded() {
     return 0
 }
 
-# orphans_report — `prune --orphans`: alarm lines only, never mutates.
 orphans_report() {
     local i wt br tip wt_norm label dirty live=0 alarms=0 ceiling alarm
-    ceiling=$(num_or "${HIMMEL_WORKTREE_CEILING:-}" 100)
-    alarm=$(num_or "${HIMMEL_WORKTREE_ALARM:-}" 70)
+    alarm=$(bash "$SCRIPT_DIR/lib/worktree-ceiling.sh" alarm)
+    read_room
+    if [ "$ROOM_OK" -eq 1 ]; then
+        live="$ROOM_LIVE"
+        ceiling="$ROOM_CEILING"
+    else
+        echo "SWEEP-ERROR (orphans) the worktree room could not be read — CEILING not checked"
+        live=0
+        ceiling=0
+        alarms=1
+    fi
     if [ "$HAVE_FORGE" -eq 0 ] || [ "$FORGE_KIND" != "github" ] || [ "$ORIGIN_PR_CACHE_OK" -eq 0 ]; then
         echo "SWEEP-ERROR (orphans) the open-PR list is unavailable — branch worktrees not checked"
         alarms=1
@@ -1699,7 +1815,6 @@ orphans_report() {
         wt="${WT_PATHS[$i]}"; br="${WT_BRANCHES[$i]}"; tip="${WT_HEADS[$i]}"
         wt_norm=$(cd "$wt" 2>/dev/null && pwd || echo "$wt")
         [ "$wt_norm" != "$PRIMARY_WORKTREE" ] || continue
-        case "$wt" in "$PRIMARY_WORKTREE/.claude/worktrees/"*) live=$((live+1)) ;; esac
         if [ -n "$br" ]; then
             [ "$ORIGIN_PR_CACHE_OK" -eq 1 ] || continue
             resolve_pr_state origin "$br" "$tip"
@@ -1727,13 +1842,22 @@ if [ "$ORPHANS" -eq 1 ]; then
     if orphans_report; then exit 0; else exit 1; fi
 fi
 
+CALLER_CWD=$(pwd -P)
+ancestor_inside() {
+    local pid=$$ dir
+    [ -d /proc/self ] || return 1
+    while [ -n "$pid" ] && [ "$pid" -gt 1 ] 2>/dev/null; do
+        dir=$(readlink "/proc/$pid/cwd" 2>/dev/null) || dir=""
+        case "$dir/" in "$1"/*) return 0 ;; esac
+        pid=$(awk '{ sub(/^.*\) /, ""); print $2 }' "/proc/$pid/stat" 2>/dev/null) || pid=""
+    done
+    return 1
+}
 PRUNED=0
 PARTIAL=0
 SKIPPED=0
 FAILED=0
 ONLY_MATCHED=0
-# --only must name exactly ONE worktree: a value that is one worktree's path and
-# another's branch name would otherwise prune both. Count before any removal.
 if [ -n "$ONLY_TARGET" ]; then
     only_norm=$(cd "$ONLY_TARGET" 2>/dev/null && pwd || echo "$ONLY_TARGET")
     only_hits=0
@@ -1757,12 +1881,19 @@ if [ "$NO_PRUNE" -eq 0 ]; then
         wt="${WT_PATHS[$i]}"
         br="${WT_BRANCHES[$i]}"
         locked="${WT_LOCKED[$i]}"
+        MERGED_SCRATCH_OK=0
 
-        # Normalize path comparison (Windows can return /c/ vs C:/ variants).
+        if [ -n "$VISITED_KEYS" ] && budget_spent; then
+            break
+        fi
+        if [ -n "$MAX_REMOVALS" ] && [ $((PRUNED + PARTIAL)) -ge "$MAX_REMOVALS" ]; then
+            echo "clean-garden: --max $MAX_REMOVALS removals reached — the rest wait for the next run"
+            BUDGET_STOPPED=1
+            break
+        fi
+        [ -n "$ONLY_TARGET" ] || [ "$wt" = "$PRIMARY_WORKTREE" ] || VISITED_KEYS="${VISITED_KEYS}${wt}"$'\n'"${br}"$'\n'
+
         wt_norm=$(cd "$wt" 2>/dev/null && pwd || echo "$wt")
-        # --only narrows the sweep to ONE worktree (matched by
-        # path or branch). Everything below is unchanged, so the target still
-        # passes every prune gate; a sibling is never even considered.
         if [ -n "$ONLY_TARGET" ]; then
             only_norm=$(cd "$ONLY_TARGET" 2>/dev/null && pwd || echo "$ONLY_TARGET")
             if [ "$wt_norm" != "$only_norm" ] && [ "$br" != "$ONLY_TARGET" ]; then
@@ -1775,73 +1906,158 @@ if [ "$NO_PRUNE" -eq 0 ]; then
             log "  skip primary: $wt"
             continue
         fi
+        if case "$CALLER_CWD/" in "$wt_norm"/*) true ;; *) ancestor_inside "$wt_norm" ;; esac; then
+            keep_class "$wt" live
+            echo "KEEP clean-garden: ${br:-detached} ($wt): the caller's own working directory, or one of its parent processes, is inside it"
+            SKIPPED=$((SKIPPED+1))
+            continue
+        fi
+        if t3_tree "$wt" && [ "$(uname -s)" = "Darwin" ]; then
+            keep_class "$wt" t3
+            echo "KEEP clean-garden: ${br:-detached} ($wt): T3 worktree, and macOS cannot prove no live process is inside"
+            SKIPPED=$((SKIPPED+1))
+            continue
+        fi
+        if t3_tree "$wt" && [ -z "$br" ]; then
+            keep_class "$wt" t3
+            echo "KEEP clean-garden: ${br:-detached} ($wt): T3 thread worktree without a merged-PR proof is never reclaimed"
+            SKIPPED=$((SKIPPED+1))
+            continue
+        fi
         if [ -z "$br" ]; then
+            if [ -z "$ONLY_TARGET" ] && ! counted_tree "$wt"; then
+                keep_class "$wt" outside
+                log "  keep detached (outside .claude/worktrees): $wt"
+                continue
+            fi
             reclaim_detached "$wt" "${WT_HEADS[$i]}" "$locked"
             continue
         fi
+        unlock_pending=0
         if [ "$locked" -eq 1 ]; then
-            echo "WARN clean-garden: $br is locked — skipped ($wt); unlock with: git worktree unlock $wt" >&2
-            SKIPPED=$((SKIPPED+1))
-            if is_branch_mergeable_for_prune "$br"; then note_stuck "$wt" "merged, but the worktree is locked"; fi
-            continue
+            if is_branch_mergeable_for_prune "$br" && tier_a_proven && lock_reason_stale "${WT_LOCK_REASONS[$i]}"; then
+                unlock_pending=1
+            else
+                keep_class "$wt" live
+                echo "WARN clean-garden: $br is locked — skipped ($wt); unlock with: git worktree unlock $wt" >&2
+                SKIPPED=$((SKIPPED+1))
+                if is_branch_mergeable_for_prune "$br"; then note_stuck "$wt" "merged, but the worktree is locked"; fi
+                continue
+            fi
         fi
 
         br_tip=$(git -C "$PRIMARY_WORKTREE" rev-parse -q --verify "refs/heads/$br^{commit}" 2>/dev/null || true)
+        tier_b=0
+        mergeable=1
         if ! is_branch_mergeable_for_prune "$br"; then
+            mergeable=0
+            if [ "$INCLUDE_LANDED" -eq 1 ] && [ "$locked" -eq 0 ] && [ -n "$br_tip" ] \
+                && [ "$FORGE_KIND" = "github" ] && [ "$ORIGIN_PR_CACHE_OK" -eq 1 ] \
+                && case "$PR_STATE" in none|closed|merged) true ;; *) false ;; esac \
+                && landed_enough "$br_tip"; then
+                tier_b=1
+            fi
+        fi
+        if [ "$tier_b" -eq 0 ] && [ "$mergeable" -eq 0 ]; then
             log "  keep (PR not merged): $br @ $wt"
+            if t3_tree "$wt"; then
+                keep_class "$wt" t3
+                echo "KEEP clean-garden: $br ($wt): T3 worktree, PR is ${PR_STATE:-unknown} / not merged at this head"
+                SKIPPED=$((SKIPPED+1))
+                continue
+            fi
+            if [ -z "$ONLY_TARGET" ] && ! counted_tree "$wt"; then
+                keep_class "$wt" outside
+                continue
+            fi
             reclaim_superseded "$wt" "$br" || reclaim_parked "$wt" "$br" "$locked"
             continue
         fi
 
-        # Working-tree check. Base the prune decision on TRACKED
-        # changes only: a merged worktree's real work is already in main, so its
-        # untracked files are strays. Known-regenerable strays (bun lockfile,
-        # codex files) are discarded with the prune; tracked WIP or an unknown
-        # untracked file (possible forgotten work) keeps the worktree + warns.
-        # `|| verdict=scanfail` backstops the rc-always-0 contract: if a future
-        # edit ever lets classify_worktree exit non-zero, degrade to the safe
-        # skip rather than aborting the whole sweep under `set -e`.
+        MERGED_SCRATCH_OK=0
+        if [ "$tier_b" -eq 0 ] && [ "$WORKER_SESSION_SCRATCH_OK" -eq 1 ] && tier_a_proven; then MERGED_SCRATCH_OK=1; fi
         verdict=$(classify_worktree "$wt") || verdict="scanfail"
         case "$verdict" in
             scanfail)
+                keep_class "$wt" dirty
                 echo "WARN clean-garden: $br working-tree scan failed — skipped ($wt)" >&2
                 note_stuck "$wt" "merged, but the working-tree scan failed"
                 SKIPPED=$((SKIPPED+1)); continue ;;
             tracked)
+                keep_class "$wt" dirty
                 checkpoint_worktree "$wt" "$br" || true
                 echo "WARN clean-garden: $br has uncommitted changes — skipped ($wt)" >&2
                 note_stuck "$wt" "merged, but the worktree has uncommitted changes"
                 SKIPPED=$((SKIPPED+1)); continue ;;
             "forgotten "*)
+                keep_class "$wt" dirty
                 checkpoint_worktree "$wt" "$br" || true
-                echo "WARN clean-garden: $br has untracked files that are not known strays (possible forgotten work) — skipped ($wt): ${verdict#forgotten }" >&2
+                echo "WARN clean-garden: $br has untracked files that are not known strays — skipped ($wt): ${verdict#forgotten }" >&2
                 note_stuck "$wt" "merged, but the worktree has untracked files that are not known strays"
                 SKIPPED=$((SKIPPED+1)); continue ;;
         esac
-        # verdict is "clean" or "strays <paths>".
         strays=""
         case "$verdict" in "strays "*) strays="${verdict#strays }" ;; esac
+        if [ "$tier_b" -eq 1 ] && { [ -n "$strays" ] || ! superseded_ignored_ok "$wt"; }; then
+            keep_class "$wt" dirty
+            echo "KEEP clean-garden: $br ($wt): landed, but it holds untracked or ignored files that a backup ref would not save" >&2
+            SKIPPED=$((SKIPPED+1)); continue
+        fi
+        if [ "$tier_b" -eq 0 ] && t3_tree "$wt" && ! tier_a_proven; then
+            keep_class "$wt" t3
+            echo "KEEP clean-garden: $br ($wt): T3 worktree without an exact-head merged-PR proof" >&2
+            SKIPPED=$((SKIPPED+1)); continue
+        fi
+        if [ "$tier_b" -eq 0 ] && { t3_tree "$wt" || [ "$unlock_pending" -eq 1 ]; } && ! superseded_ignored_ok "$wt"; then
+            keep_class "$wt" dirty
+            echo "KEEP clean-garden: $br ($wt): worktree holding ignored files that may be user data" >&2
+            SKIPPED=$((SKIPPED+1)); continue
+        fi
+        if [ "$tier_b" -eq 1 ] && { [ "$(wt_idle_secs "$wt")" -lt "$ORPHAN_SECS" ] || resume_held "$wt" || branch_in_fresh_lock_doc "$br"; }; then
+            keep_class "$wt" live
+            echo "KEEP clean-garden: $br ($wt): landed, but it had git activity within WORKTREE_ORPHAN_HOURS or a RESUME brief or live worker doc names it" >&2
+            SKIPPED=$((SKIPPED+1)); continue
+        fi
+
+        if worktree_fresh_locked "$wt"; then
+            keep_class "$wt" live
+            echo "WARN clean-garden: $br could not be safely removed ($WORKTREE_FRESH_LOCK_DETAIL) — skipped ($wt)" >&2
+            [ "$DRY_RUN" -eq 1 ] || note_stuck "$wt" "merged, but its worker still holds a FRESH queue lock"
+            SKIPPED=$((SKIPPED+1))
+            continue
+        fi
+
+        if worktree_in_use "$wt"; then
+            keep_class "$wt" live
+            echo "WARN clean-garden: $br could not be safely removed (likely in use by a live process) — skipped ($wt); $WORKTREE_INUSE_DETAIL" >&2
+            [ "$DRY_RUN" -eq 1 ] || note_stuck "$wt" "merged, but the worktree is in use by a live process"
+            SKIPPED=$((SKIPPED+1))
+            continue
+        fi
 
         if [ "$DRY_RUN" -eq 1 ]; then
+            if [ "$WORKER_SESSION_SCRATCH_OK" -eq 0 ] && ! checkpoint_reclaim "$wt" "$br pr=$PR_STATE" "$br_tip"; then
+                SKIPPED=$((SKIPPED+1))
+                continue
+            fi
+            dry_note=""
+            [ "$unlock_pending" -eq 0 ] || dry_note=" after unlocking it (merged PR at the exact head, no live process, no FRESH lock)"
+            [ "$tier_b" -eq 0 ] || dry_note="$dry_note, first writing refs/himmel-prune-backup/$PRUNE_TS/$br (Tier B: >=95% of added lines already on main)"
             if [ -n "$strays" ]; then
-                echo "DRY clean-garden: would prune $br ($wt), discarding untracked strays: $strays"
+                echo "DRY clean-garden: would prune $br ($wt)$dry_note, discarding untracked strays: $strays"
             else
-                echo "DRY clean-garden: would prune $br ($wt)"
+                echo "DRY clean-garden: would prune $br ($wt)$dry_note"
             fi
             PRUNED=$((PRUNED+1))
             continue
         fi
 
-        # `git worktree remove` (no --force) refuses on untracked files, so the
-        # strays case needs --force. Re-classify immediately before forcing so a
-        # tracked change OR a new non-stray untracked file appearing in the window
-        # still aborts (restores the defense-in-depth the plain path gets free).
         remove_args=()
         if [ -n "$strays" ]; then
             verdict2=$(classify_worktree "$wt") || verdict2="scanfail"
             case "$verdict2" in
-                "strays "*) ;;         # still only strays — safe to force
-                "clean") strays="" ;;  # strays vanished; plain remove now works
+                "strays "*) ;;
+                "clean") strays="" ;;
                 *)
                     echo "WARN clean-garden: $br changed during prune ($verdict2) — skipped ($wt)" >&2
                     note_stuck "$wt" "merged, but the worktree changed during the prune ($verdict2)"
@@ -1853,61 +2069,66 @@ if [ "$NO_PRUNE" -eq 0 ]; then
             fi
         fi
 
-        # a live worker's cwd can fall back to the
-        # primary while it is still mid-wrap, so worktree_in_use's /proc scan
-        # below can miss it; the worker's own queue-lock.sh lock on its handover
-        # doc is the real "done with it" signal and is checked BEFORE the
-        # in-use probe for the same reason: never touch the tree if either
-        # says no.
-        if worktree_fresh_locked "$wt"; then
-            echo "WARN clean-garden: $br could not be safely removed ($WORKTREE_FRESH_LOCK_DETAIL) — skipped ($wt)" >&2
-            note_stuck "$wt" "merged, but its worker still holds a FRESH queue lock"
-            SKIPPED=$((SKIPPED+1))
-            continue
-        fi
-
-        # in-use probe BEFORE the remove, plain or --force alike:
-        # the remove is NOT atomic on Windows, and --force strips git's own
-        # up-front refusal, so without this probe a forced remove on an
-        # in-use tree is guaranteed to gut it (see worktree-inuse.sh's header
-        # for the measured repro).
-        if worktree_in_use "$wt"; then
-            echo "WARN clean-garden: $br could not be safely removed (likely in use by a live process) — skipped ($wt); $WORKTREE_INUSE_DETAIL" >&2
-            note_stuck "$wt" "merged, but the worktree is in use by a live process"
-            SKIPPED=$((SKIPPED+1))
-            continue
-        fi
-
-        # The merged check was for $br_tip; a commit since would go with the branch delete.
         if [ "$(git -C "$PRIMARY_WORKTREE" rev-parse -q --verify "refs/heads/$br^{commit}" 2>/dev/null)" != "$br_tip" ]; then
             echo "WARN clean-garden: $br moved during prune — kept ($wt)" >&2
             note_stuck "$wt" "merged, but its branch moved during the prune"
             SKIPPED=$((SKIPPED+1)); continue
         fi
 
+        if [ "$tier_b" -eq 1 ] && ! write_prune_backup "$br" "$br_tip"; then
+            echo "WARN clean-garden: $br backup ref could not be written — kept ($wt)" >&2
+            note_stuck "$wt" "landed, but its backup ref could not be written"
+            SKIPPED=$((SKIPPED+1)); continue
+        fi
+
+        if [ "$WORKER_SESSION_SCRATCH_OK" -eq 0 ] && ! checkpoint_reclaim "$wt" "$br pr=$PR_STATE" "$br_tip"; then
+            note_stuck "$wt" "unmerged, and its reclaim checkpoint could not be written"
+            SKIPPED=$((SKIPPED+1)); continue
+        fi
+
+        if [ "$WORKER_SESSION_SCRATCH_OK" -eq 0 ]; then
+            FRESH_LOCK_DOCS_LOADED=0
+            FRESH_LOCK_DOCS_FAILED=0
+            if worktree_fresh_locked "$wt" || worktree_in_use "$wt"; then
+                keep_class "$wt" live
+                echo "WARN clean-garden: $br gained a hold during prune — kept ($wt)" >&2
+                note_stuck "$wt" "unmerged, and a hold appeared during the prune"
+                SKIPPED=$((SKIPPED+1)); continue
+            fi
+            if [ "$(git -C "$PRIMARY_WORKTREE" rev-parse -q --verify "refs/heads/$br^{commit}" 2>/dev/null)" != "$br_tip" ]; then
+                echo "WARN clean-garden: $br moved during prune — kept ($wt)" >&2
+                note_stuck "$wt" "unmerged, and its branch moved during the prune"
+                SKIPPED=$((SKIPPED+1)); continue
+            fi
+        fi
+
+        if [ "$unlock_pending" -eq 1 ]; then
+            if ! claim_stale_lock "$wt" "${WT_LOCK_REASONS[$i]}"; then
+                keep_class "$wt" live
+                echo "WARN clean-garden: $br lock changed during the prune — kept ($wt)" >&2
+                note_stuck "$wt" "merged, but its lock changed during the prune"
+                SKIPPED=$((SKIPPED+1)); continue
+            fi
+            echo "NOTE clean-garden: $br — released stale lock (merged PR at the exact head, no live process, no FRESH lock) ($wt)" >&2
+        fi
         if git -C "$PRIMARY_WORKTREE" worktree remove ${remove_args[@]+"${remove_args[@]}"} "$wt" >/dev/null 2>&1; then
-            if git -C "$PRIMARY_WORKTREE" branch -D "$br" >/dev/null 2>&1; then
+            if delete_branch_at "$br" "$br_tip"; then
                 echo "OK clean-garden: pruned $br ($wt)"
                 PRUNED=$((PRUNED+1))
             else
-                echo "WARN clean-garden: worktree removed but branch delete failed for $br — counted as partial" >&2
+                echo "WARN clean-garden: worktree removed but branch delete failed for $br (still there if it gained a commit during the prune) — counted as partial" >&2
                 note_stuck "$br" "worktree removed but the branch delete failed"
                 PARTIAL=$((PARTIAL+1))
             fi
-            # Delete the CR-pending marker for this branch now that the PR is merged.
             cr_marker="${COMMON_DIR}/cr-pending/${br}"
             if [ -f "$cr_marker" ]; then
                 rm -f "$cr_marker"
                 log "  deleted cr-pending marker for $br"
             fi
         else
-            # never report a removal outcome without LOOKING. A
-            # refusal git makes up front leaves the tree whole; a failure
-            # part-way through (only reachable via --force here, since a
-            # plain remove already refuses up front on real dirt) leaves a
-            # gutted tree that still answers `git ls-files` with confident
-            # zeroes.
             if worktree_intact "$PRIMARY_WORKTREE" "$wt"; then
+                [ "$unlock_pending" -eq 0 ] || restore_lock \
+                    || echo "WARN clean-garden: $br could not be re-locked after a failed removal ($wt); lock it again by hand" >&2
                 note_stuck "$wt" "merged, but git refused the worktree removal"
                 echo "ERR clean-garden: failed to remove worktree $wt (re-dirtied? locked?) — git refused the removal; the worktree is still registered with its .git link present. Run with --verbose to investigate." >&2
             else
@@ -1918,12 +2139,21 @@ if [ "$NO_PRUNE" -eq 0 ]; then
         fi
     done
     WORKER_SESSION_SCRATCH_OK=1
+    MERGED_SCRATCH_OK=0
     echo "clean-garden: prune summary — $PRUNED pruned, $PARTIAL partial, $SKIPPED skipped, $FAILED failed"
+    dedupe_scratch=0
+    dedupe_tmp="${TMPDIR:-}"
+    dedupe_tmp="${dedupe_tmp%/}"
+    case "$PRIMARY_WORKTREE" in */himmel_tmp/*) dedupe_scratch=1 ;; esac
+    if [ -n "$dedupe_tmp" ]; then
+        case "$PRIMARY_WORKTREE" in "$dedupe_tmp"/*) dedupe_scratch=1 ;; esac
+    fi
+    if [ "$DRY_RUN" -eq 0 ] && [ -f "$SCRIPT_DIR/setup/dedupe-plugin-installs.sh" ] \
+        && { [ -n "${HIMMEL_INSTALLED_PLUGINS_JSON:-}" ] || [ "$dedupe_scratch" -eq 0 ]; }; then
+        bash "$SCRIPT_DIR/setup/dedupe-plugin-installs.sh" --prune-gone --apply >/dev/null 2>&1 || true
+    fi
+    [ ! -s "$WT_DETAIL_LOG" ] || echo "clean-garden: full file lists: $WT_DETAIL_LOG"
 
-    # --only is a one-worktree prune: report and exit here so the
-    # fleet-wide stray-husk sweep, marker sweep and checkpoint prune below never
-    # run. Non-zero unless the one target was actually pruned (or, under
-    # --dry-run, would be).
     if [ -n "$ONLY_TARGET" ]; then
         stuck_state_update || true
         if [ "$ONLY_MATCHED" -eq 0 ]; then
@@ -1942,11 +2172,8 @@ if [ "$NO_PRUNE" -eq 0 ]; then
     fi
 
     STRAY_HOME="$PRIMARY_WORKTREE/.claude/worktrees"
-    # Sibling of sweep-health/ (STUCK_DIR above) under the same common dir —
-    # always the primary checkout's own filesystem, so the `mv` below (and a
-    # later restore `mv` back) is a same-filesystem rename, never a copy.
     STRAY_QUARANTINE_DIR="$(cd "$COMMON_DIR" 2>/dev/null && pwd || printf '%s' "$COMMON_DIR")/stray-quarantine"
-    if [ -d "$STRAY_HOME" ]; then
+    if [ -d "$STRAY_HOME" ] && ! budget_spent; then
         STRAY_FOUND=0
         STRAY_SWEPT=0
         STRAY_FAILED=0
@@ -1954,6 +2181,8 @@ if [ "$NO_PRUNE" -eq 0 ]; then
         STRAY_RECLAIMED_KIB=0
         while IFS= read -r -d '' stray_dir; do
             [ -n "$stray_dir" ] || continue
+            budget_spent && break
+            VISITED_KEYS="${VISITED_KEYS}${stray_dir}"$'\n'
             stray_norm=$(cd "$stray_dir" 2>/dev/null && pwd || echo "$stray_dir")
             if [ "$stray_norm" = "$PRIMARY_WORKTREE" ]; then
                 log "  stray-sweep skip primary-looking path: $stray_dir"
@@ -1963,44 +2192,13 @@ if [ "$NO_PRUNE" -eq 0 ]; then
                 log "  stray-sweep keep registered worktree: $stray_dir"
                 continue
             fi
-            # Fresh = ANY entry inside the husk modified in the last 24h, not
-            # just the top-level dir mtime (nested writes by an in-flight
-            # session don't touch the top dir's mtime).
-            if find "$stray_dir" -mmin -1440 -print 2>/dev/null | grep -q .; then
+            if [ -n "$(find "$stray_dir" -mmin -1440 -print -quit 2>/dev/null)" ]; then
                 log "  stray-sweep skip fresh husk: $stray_dir"
                 continue
             fi
 
             STRAY_FOUND=$((STRAY_FOUND+1))
 
-            # this is the one unconditional `rm -rf` in the
-            # script, so classify before destroying. A husk here can be a
-            # REAL worktree whose admin record died mid-`git worktree remove`
-            # (see the ERR path above — "failed to remove worktree" — that
-            # leaves exactly this shape: directory present, `git worktree
-            # list` blind to it; unguarded, this loop would have destroyed it
-            # 24h later). Reuse classify_worktree/checkpoint_worktree rather
-            # than re-deriving worktree state here.
-            #
-            # but classify_worktree only describes THIS directory
-            # when it IS one. On a plain leftover directory (no .git of its own)
-            # `git -C` does not fail: it walks UP to the enclosing checkout and
-            # answers about the PARENT's working tree, so the husk inherited the
-            # parent's verdict. Wherever `.claude/worktrees` is not gitignored —
-            # any adopter clone whose .gitignore lacks the entry — a husk's own
-            # contents then read back as "forgotten <path>" and the sweep
-            # refused them forever. Settle "is this a worktree at all" FIRST;
-            # only a real one is worth classifying; `find -maxdepth 1 -name
-            # .git` is the presence check.
-            #
-            # this presence check must distinguish find FAILING
-            # (permissions, a transient I/O error, an exotic path) from find
-            # RUNNING and finding no .git: `2>/dev/null` on an emptiness test
-            # alone makes both look like "no .git", which fails OPEN into the
-            # unconditional `rm -rf` below. Capture find's own exit status; on
-            # failure we cannot prove this ISN'T a worktree, so route to the
-            # existing "scanfail" verdict (below), which already refuses to
-            # sweep rather than guess.
             if stray_git_marker=$(find "$stray_dir" -maxdepth 1 -name .git 2>/dev/null); then  # gnu-ok: -maxdepth is also POSIX-supported by BSD find
                 if [ -z "$stray_git_marker" ]; then
                     verdict="nonworktree"
@@ -2008,18 +2206,10 @@ if [ "$NO_PRUNE" -eq 0 ]; then
                     verdict=$(classify_worktree "$stray_dir") || verdict="scanfail"
                 fi
             else
-                # find itself failed — we cannot prove this is NOT a worktree,
-                # so fail closed rather than delete something uninspectable.
-                # distinct from "scanfail" below: this is the
-                # presence PROBE failing, before we even know whether a .git
-                # exists, so it gets its own verdict and message rather than
-                # being blamed on classify_worktree/git.
                 verdict="probefail"
             fi
             case "$verdict" in
                 nonworktree)
-                    # No .git at all — a plain leftover directory, never a
-                    # worktree, so there is no uncommitted work to preserve.
                     log "  stray-sweep plain leftover directory (no .git): $stray_dir"
                     ;;
                 tracked|"forgotten "*)
@@ -2030,49 +2220,26 @@ if [ "$NO_PRUNE" -eq 0 ]; then
                     continue
                     ;;
                 probefail)
-                    # The .git presence check itself failed (permissions, a
-                    # transient I/O error, an exotic path) — we never even
-                    # learned whether $stray_dir has a .git, so it is unknown
-                    # whether this is a worktree at all. Fail closed rather
-                    # than assume it's safe.
                     echo "WARN clean-garden: stray husk's .git presence check could not be completed (unknown whether it is a worktree) — refusing to sweep $stray_dir (inspect by hand, then rm -rf it yourself once satisfied)" >&2
                     note_stuck "$stray_dir" "stray husk refused: its .git presence check failed"
                     STRAY_REFUSED=$((STRAY_REFUSED+1))
                     continue
                     ;;
                 scanfail)
-                    # The presence check above already peeled off the no-.git
-                    # case as "nonworktree", so reaching here means $stray_dir
-                    # DOES have a .git — but classify_worktree's own git
-                    # status/ls-files call still failed to read it. Fail
-                    # closed on the evidence that it WAS a worktree rather
-                    # than assume it's safe.
                     echo "WARN clean-garden: stray husk looks like a broken/orphaned worktree whose contents git could not inspect — refusing to sweep $stray_dir (inspect by hand, then rm -rf it yourself once satisfied)" >&2
                     note_stuck "$stray_dir" "stray husk refused: git could not inspect its contents"
                     STRAY_REFUSED=$((STRAY_REFUSED+1))
                     continue
                     ;;
                 clean|"strays "*)
-                    : ;;   # the two known-disposable verdicts — sweep below
+                    : ;;
                 *)
-                    # Unknown verdict. classify_worktree's vocabulary is closed
-                    # today, so this is unreachable — which is exactly why it
-                    # must be explicit: the arm below this case is an
-                    # unconditional `rm -rf`, so a verdict added later without
-                    # updating this switch would silently DEFAULT TO DELETING.
-                    # Fail closed, matching the prune loop's own `*)` skip.
                     echo "WARN clean-garden: stray husk got an unrecognized classify verdict ('$verdict') — refusing to sweep $stray_dir (fail-closed; teach this case statement the new verdict)" >&2
                     note_stuck "$stray_dir" "stray husk refused: unrecognized classify verdict ($verdict)"
                     STRAY_REFUSED=$((STRAY_REFUSED+1))
                     continue
                     ;;
             esac
-            # verdict is "nonworktree", "clean", or "strays ..." — safe on
-            # tracked/non-ignored state. A real worktree ($stray_git_marker
-            # non-empty) still needs the ignored-content check below:
-            # classify_worktree never sees ignored paths.
-            # A "nonworktree" leftover has no .git, so git has no gitignore
-            # semantics to ask it about — nothing to check.
             if [ -n "$stray_git_marker" ]; then
                 ignored_verdict=$(stray_ignored_verdict "$stray_dir") || ignored_verdict="scanfail"
                 case "$ignored_verdict" in
@@ -2102,16 +2269,6 @@ if [ "$NO_PRUNE" -eq 0 ]; then
                 STRAY_RECLAIMED_KIB=$((STRAY_RECLAIMED_KIB+stray_kib))
                 continue
             fi
-            # a write landing between the
-            # classification above and a destructive `rm -rf` here used to be
-            # lost outright. `mv` is a single rename() on the same filesystem
-            # (quarantine lives under COMMON_DIR, alongside sweep-health/,
-            # which is always on the primary checkout's own filesystem): it
-            # atomically carries along whatever is on disk at that instant,
-            # so a racing write either lands in the quarantined copy or fails
-            # to write at all (the path is simply gone) — never silently
-            # discarded. Permanent deletion is deferred to the reap pass
-            # below, on a LATER run.
             if ! mkdir -p "$STRAY_QUARANTINE_DIR" 2>/dev/null; then
                 echo "WARN clean-garden: could not create quarantine dir $STRAY_QUARANTINE_DIR — refusing to sweep $stray_dir" >&2
                 note_stuck "$stray_dir" "stray husk refused: quarantine dir unavailable"
@@ -2120,11 +2277,6 @@ if [ "$NO_PRUNE" -eq 0 ]; then
             fi
             stray_q_dest="$STRAY_QUARANTINE_DIR/$(basename "$stray_dir").$(date +%s).$$"
             if mv "$stray_dir" "$stray_q_dest" 2>/dev/null; then
-                # The quarantine timestamp is a SIDECAR next to the moved dir,
-                # never inside it: a marker file placed inside would itself
-                # show up as untracked content to classify_worktree on the
-                # reap pass below, permanently blocking reap of an otherwise
-                # clean husk.
                 if ! date +%s > "$stray_q_dest.himmel-quarantined-at" 2>/dev/null; then
                     echo "WARN clean-garden: failed to write quarantine timestamp for $stray_q_dest — it may not be reaped automatically (if the sidecar is absent it never will be; inspect by hand, then add the sidecar or rm -rf it yourself once satisfied)" >&2
                 fi
@@ -2144,35 +2296,22 @@ if [ "$NO_PRUNE" -eq 0 ]; then
         fi
     fi
 
-    # reap quarantined husks on a LATER run. The quarantine
-    # timestamp lives in a SIDECAR file next to the moved dir, not inside it
-    # (a marker inside would show up to classify_worktree as untracked
-    # content and block reap forever). A quarantine entry is deleted only if
-    # its sidecar is older than the freshness window (quarantined long enough
-    # ago) AND nothing inside the dir is newer than the sidecar (nothing
-    # wrote there since) — mirroring the sweep's own fresh-husk gate. Only
-    # then is it re-classified; anything that no longer reads clean/disposable
-    # (real work landed, or a formerly-disposable ignored path turned into
-    # real user data) is left in quarantine rather than guessed away.
-    if [ -d "$STRAY_QUARANTINE_DIR" ]; then
+    if [ -d "$STRAY_QUARANTINE_DIR" ] && ! budget_spent; then
         QUAR_REAPED=0
         while IFS= read -r -d '' quar_dir; do
             [ -n "$quar_dir" ] || continue
+            budget_spent && break
+            VISITED_KEYS="${VISITED_KEYS}${quar_dir}"$'\n'
             quar_sidecar="$quar_dir.himmel-quarantined-at"
             if [ ! -f "$quar_sidecar" ]; then
-                continue   # no timestamp — fail closed, keep it
+                continue
             fi
-            # Captured via $( ) rather than piped into `grep -q` (which can
-            # SIGPIPE `find` under `set -o pipefail` and flip the verdict on
-            # a busy directory) —. A failed `find` here must
-            # NOT read as "nothing found" (that would treat a scan failure as
-            # permission to reap): check its own exit status and fail closed.
             if quar_age_out=$(find "$quar_sidecar" -mmin -1440 -print 2>/dev/null); then
                 if [ -n "$quar_age_out" ]; then
-                    continue   # quarantined too recently
+                    continue
                 fi
             else
-                continue   # age scan failed — fail closed, keep it
+                continue
             fi
             if quar_git_marker=$(find "$quar_dir" -maxdepth 1 -name .git 2>/dev/null); then  # gnu-ok: -maxdepth is also POSIX-supported by BSD find
                 if [ -n "$quar_git_marker" ]; then
@@ -2204,21 +2343,14 @@ if [ "$NO_PRUNE" -eq 0 ]; then
                     esac
                 fi
             else
-                continue   # presence probe failed — fail closed, keep it
+                continue
             fi
-            # Re-check "nothing wrote here
-            # since quarantining" AGAIN here, immediately before the delete,
-            # rather than only before the classify above: classify_worktree
-            # and stray_ignored_verdict run real `git` status/ls-files scans
-            # that take wall-clock time, and a write landing during that scan
-            # would be invisible to a check made only beforehand. Checking
-            # again right here shrinks the window to the rm -rf call itself.
             if quar_newer_out=$(find "$quar_dir" -newer "$quar_sidecar" -print 2>/dev/null); then
                 if [ -n "$quar_newer_out" ]; then
-                    continue   # something wrote here since quarantining
+                    continue
                 fi
             else
-                continue   # tamper scan failed — fail closed, keep it
+                continue
             fi
             if [ "$DRY_RUN" -eq 1 ]; then
                 echo "DRY clean-garden: would delete quarantined stray husk $quar_dir"
@@ -2239,33 +2371,19 @@ if [ "$NO_PRUNE" -eq 0 ]; then
 
     stuck_state_update || true
 
-    # CR-pending marker sweep: remove stale markers for branches that no
-    # longer exist locally AND have no open PR. Markers for branches that are
-    # gone locally but still have an open PR are always kept (fail-safe).
-    # If gh is unavailable we fall back to a local-branch-only check (markers
-    # for non-existent branches are swept even without gh confirmation).
     CR_DIR="${COMMON_DIR}/cr-pending"
     if [ -d "$CR_DIR" ]; then
         CR_SWEPT=0
         CR_KEPT=0
         CR_NOTED=0
-        # Walk every regular file under cr-pending/ — branch name is the
-        # path relative to cr-pending/ (may contain '/' for scoped branches).
         while IFS= read -r marker_file; do
-            # Reconstruct branch name: strip leading cr-pending/ prefix.
             marker_branch="${marker_file#"${CR_DIR}"/}"
-            # Skip if the branch still exists locally — marker is live.
             if git -C "$PRIMARY_WORKTREE" rev-parse --verify --quiet \
                     "refs/heads/${marker_branch}" >/dev/null 2>&1; then
                 log "  cr-pending keep (branch exists): $marker_branch"
                 CR_KEPT=$((CR_KEPT+1))
                 continue
             fi
-            # Branch is gone locally. Check for an open PR via the forge seam if
-            # the forge CLI is available. forge_pr_find_open prints the open PR
-            # number (→ keep) or empty (→ sweep); a non-zero exit is a real query
-            # failure (network/auth) — unknown state must KEEP the marker, else a
-            # transient error sweeps a marker whose branch still has an open PR.
             if [ "$HAVE_FORGE" -eq 1 ]; then
                 open_pr=""
                 if ! open_pr=$(forge_in_primary forge_pr_find_open "$marker_branch" 2>/dev/null); then
@@ -2279,10 +2397,6 @@ if [ "$NO_PRUNE" -eq 0 ]; then
                     continue
                 fi
             fi
-            # HAVE_FORGE=0: forge unavailable; can't confirm no open PR — sweep
-            # anyway since the branch is gone locally (same signal as [gone]
-            # fallback used by is_branch_mergeable_for_prune).
-            # Branch gone locally, no open PR (or forge unavailable) — sweep.
             if [ "$DRY_RUN" -eq 1 ]; then
                 echo "DRY clean-garden: would sweep stale cr-pending marker for $marker_branch"
                 CR_SWEPT=$((CR_SWEPT+1))
@@ -2297,42 +2411,26 @@ if [ "$NO_PRUNE" -eq 0 ]; then
 
     echo "clean-garden: full accounting — kept worktrees"
     report_kept_worktrees
-    echo "clean-garden: full accounting — remote orphans"
-    report_remote_orphans origin
-    # name the second population. These four counters come from
-    # report_remote_orphans (refs/remotes/*), NOT from the kept worktrees — a
-    # bare "N MERGED-CLEAN" next to "N kept worktrees" was read as "N merged
-    # worktrees were kept but not pruned", which the prune loop never said.
-    echo "clean-garden: accounting summary — $LOCAL_KEPT kept worktrees; remote branches: $REMOTE_MERGED_CLEAN MERGED-CLEAN, $REMOTE_TIP_DIFFERS TIP-DIFFERS, $REMOTE_CLOSED_UNMERGED CLOSED-UNMERGED, $REMOTE_NO_PR NO-PR"
-    ACCOUNTING_UNKNOWN=$((LOCAL_UNKNOWN + REMOTE_UNKNOWN))
-    if [ "$ACCOUNTING_UNKNOWN" -gt 0 ] || [ "$REMOTE_TIP_DIFFERS" -gt 0 ] || [ "$REMOTE_NO_PR" -gt 0 ]; then
-        echo "ALERT clean-garden: attention required — $ACCOUNTING_UNKNOWN UNKNOWN, $REMOTE_TIP_DIFFERS TIP-DIFFERS, $REMOTE_NO_PR NO-PR (the last two count remote branches, not worktrees)"
+    print_classes_line
+    if [ "$REPORT" -eq 1 ]; then
+        echo "clean-garden: full accounting — remote orphans"
+        report_remote_orphans origin
+        echo "clean-garden: accounting summary — $LOCAL_KEPT kept worktrees; remote branches: $REMOTE_MERGED_CLEAN MERGED-CLEAN, $REMOTE_TIP_DIFFERS TIP-DIFFERS, $REMOTE_CLOSED_UNMERGED CLOSED-UNMERGED, $REMOTE_NO_PR NO-PR"
+        ACCOUNTING_UNKNOWN=$((LOCAL_UNKNOWN + REMOTE_UNKNOWN))
+        if [ "$ACCOUNTING_UNKNOWN" -gt 0 ] || [ "$REMOTE_TIP_DIFFERS" -gt 0 ] || [ "$REMOTE_NO_PR" -gt 0 ]; then
+            echo "ALERT clean-garden: attention required — $ACCOUNTING_UNKNOWN UNKNOWN, $REMOTE_TIP_DIFFERS TIP-DIFFERS, $REMOTE_NO_PR NO-PR (the last two count remote branches, not worktrees)"
+        fi
+    else
+        echo "clean-garden: remote-orphan accounting skipped (pass --report for the full dump)"
+        if [ "$LOCAL_UNKNOWN" -gt 0 ]; then
+            echo "ALERT clean-garden: attention required — $LOCAL_UNKNOWN UNKNOWN kept worktrees"
+        fi
     fi
 
-    # which LOCAL BRANCHES (not just kept
-    # worktrees) are ahead of main with no PR at all. This is the gap the
-    # prune loop above never covers: it only drops a branch whose PR already
-    # MERGED, so a squash-merged branch under a DIFFERENT head (a squash
-    # rewrites the patch-id — the accounting above is blind to it), or one
-    # that never got a PR opened, is invisible to it by design. Delegates
-    # entirely to scripts/unlanded-work.sh's classification; never re-derives
-    # it here. Read-only: prints DROP commands for the one class that is safe
-    # to force through — it never runs them, and never touches a worktree
-    # with uncommitted changes itself (unlanded-work.sh never touches a
-    # worktree at all).
     report_unlanded_work() {
         local script="$PRIMARY_WORKTREE/scripts/unlanded-work.sh"
         [ -f "$script" ] || return 0
         echo "clean-garden: full accounting — unlanded local work (never a PR)"
-        # Capture stderr separately and cd into PRIMARY_WORKTREE first:
-        # unlanded-work.sh always
-        # exits 0 by contract even on a scan failure (an unresolvable
-        # --base), writing the diagnostic to stderr instead — a discarded
-        # stderr made a failed scan print the same all-zero accounting as a
-        # genuinely clean repo. The explicit cd (rather than trusting
-        # whatever cwd this function happened to be called from) guarantees
-        # the detector resolves ITS repo as this checkout, not wherever the
-        # caller's shell cwd is.
         local stderr_tmp; stderr_tmp="$(mktemp)" || exit 1
         local tsv; tsv="$(cd "$PRIMARY_WORKTREE" && bash "$script" --tsv 2>"$stderr_tmp")"
         local scan_stderr; scan_stderr="$(cat "$stderr_tmp" 2>/dev/null)"; rm -f "$stderr_tmp"
@@ -2346,22 +2444,18 @@ if [ "$NO_PRUNE" -eq 0 ]; then
         n_unlanded="$(printf '%s\n' "$tsv" | awk -F'\t' '$1=="UNLANDED-LIVE"' | grep -c . || true)"
         echo "  LANDED-ELSEWHERE=${n_landed:-0} (safe to drop)  STALE=${n_stale:-0} (review before dropping)  UNLANDED-LIVE=${n_unlanded:-0} (never opened as a PR)"
         if [ "${n_landed:-0}" -gt 0 ]; then
-            echo "  LANDED-ELSEWHERE drop commands:"
-            printf '%s\n' "$tsv" | awk -F'\t' '$1=="LANDED-ELSEWHERE"' | while IFS="$(printf '\t')" read -r _ branch _ _ _ _ wt; do
+            local drop_cmds drop_log=""
+            drop_cmds="$(printf '%s\n' "$tsv" | awk -F'\t' '$1=="LANDED-ELSEWHERE"' | while IFS="$(printf '\t')" read -r _ branch _ _ _ _ wt; do
                 [ -n "$branch" ] || continue
-                # %q, not a double-quoted %s:
-                # a git ref name may legally contain "$(...)"/backticks/quotes,
-                # which a double-quoted printed command does not neutralize.
-                # No --force -- matches
-                # this script's own documented policy above ("this command
-                # never uses `git worktree remove --force`"). Plain `git
-                # worktree remove` already refuses on any uncommitted or
-                # untracked change, which is the safety check --force exists
-                # to bypass; advertising --force by default in a "safe to
-                # drop" command could discard real uncommitted work.
-                [ -n "$wt" ] && printf '    git worktree remove %q\n' "$wt"
-                printf '    git branch -D %q\n' "$branch"
-            done
+                [ -n "$wt" ] && printf 'git worktree remove %q\n' "$wt"
+                printf 'git branch -D %q\n' "$branch"
+            done)"
+            if [ "$(wt_detail_sink)" != /dev/null ]; then
+                drop_log="${WT_DETAIL_LOG%.log}-drop-commands.sh"
+                printf '%s\n' "$drop_cmds" >"$drop_log" 2>/dev/null || drop_log=""
+            fi
+            echo "  LANDED-ELSEWHERE drop commands ($(printf '%s\n' "$drop_cmds" | grep -c '^git branch') branches, first $STRAY_LIST_HEAD below${drop_log:+; full list: $drop_log}):"
+            printf '%s\n' "$drop_cmds" | awk -v n="$STRAY_LIST_HEAD" 'done { next } { print "    " $0 } /^git branch/ { if (++c >= n) done = 1 }'
         fi
         if [ "${n_stale:-0}" -gt 0 ]; then
             echo "  STALE: no ready-to-run destructive command here on purpose — a STALE branch may carry never-landed work that merely no longer applies against main; review by hand (bash scripts/unlanded-work.sh --class STALE)."
@@ -2370,36 +2464,7 @@ if [ "$NO_PRUNE" -eq 0 ]; then
     report_unlanded_work
 fi
 
-# ---------------------------------------------------------------------------
-# reap stale worker checkpoints.
-#
-# The spawner snapshots a worker's uncommitted work to refs/checkpoints/<slug>
-# so a worker that dies mid-run does not take its work with it. Those refs live
-# OUTSIDE refs/heads/ deliberately — no branch push can carry them — but that
-# also means nothing has ever removed them, and an unreferenced-but-reachable
-# ref PINS ITS WHOLE OBJECT GRAPH AGAINST gc. A checkpoint is a safety net with
-# a short useful life: once the work is harvested (or the run is long dead) it
-# is pure ballast, and shared-branch mode reuses the slug, so the pile grows
-# with dispatch volume — the direction parallel wave 1 is pushing.
-#
-# Age is the right predicate, and the only honest one available. "Was it
-# harvested?" cannot be answered from here: a harvest is `git restore --source`
-# into someone's tree, which leaves no mark on the ref. So this reaps by the
-# checkpoint COMMIT's own date, generously, rather than guessing at intent.
-# Deliberately NOT tied to whether the worktree or branch still exists — a
-# checkpoint outliving its worktree is precisely the case worth keeping.
-#
-# checkpoint_worktree writes into this SAME refs/checkpoints/
-# namespace when the prune loop refuses a dirty worktree, so those autosave
-# refs age out under this same TTL sweep — no separate lifecycle needed.
 CHECKPOINT_TTL_DAYS="${CHECKPOINT_TTL_DAYS:-14}"
-# Validate BEFORE the arithmetic: a leading-zero value like 08 is read as OCTAL
-# by `$(( ))` and dies "value too great for base" (under this script's `set -e`,
-# aborting the whole reap); a negative value makes the cutoff a FUTURE time, so
-# every checkpoint reads as stale and FRESH work is deleted. Accept only a
-# non-negative decimal, else fall back to the 14 default with a warning — the
-# same shape critic-panel.sh / pr-check.md use for their timeout knobs.
-# (`*[!0-9]*` rejects a leading `-` too, since `-` is not a digit.)
 case "$CHECKPOINT_TTL_DAYS" in
     ''|*[!0-9]*)
         echo "WARN clean-garden: CHECKPOINT_TTL_DAYS=\"$CHECKPOINT_TTL_DAYS\" is not a non-negative decimal — using 14" >&2
@@ -2409,15 +2474,7 @@ esac
 prune_checkpoint_refs() {
     local cutoff now ref ts oid pruned=0 kept=0
     now=$(date +%s)
-    # 10# forces base 10 so a (now-valid) leading-zero value like 08 reads as
-    # decimal 8, not octal — belt-and-braces alongside the case guard above.
     cutoff=$(( now - 10#$CHECKPOINT_TTL_DAYS * 86400 ))
-    # Capture the object ID in the SAME for-each-ref that lists the ref, and pass
-    # it as the expected old value to `update-ref -d`: a worker can REPLACE
-    # refs/checkpoints/<slug> between this enumerate and the delete (shared-branch
-    # mode reuses the slug), so a plain `update-ref -d` would destroy a FRESH
-    # checkpoint. With the expected value, git refuses the delete if the ref
-    # moved under us — the same compare-and-swap shape update-ref accepts.
     while IFS="$(printf '\t')" read -r ref ts oid; do
         if [ -z "$ref" ] || [ -z "$ts" ] || [ -z "$oid" ]; then continue; fi
         if [ "$ts" -ge "$cutoff" ]; then
@@ -2430,10 +2487,6 @@ prune_checkpoint_refs() {
             [ "$VERBOSE" -eq 1 ] && echo "clean-garden: deleted $ref (older than ${CHECKPOINT_TTL_DAYS}d)"
             pruned=$((pruned + 1))
         else
-            # A refused delete is the live race worth warning about: the ref
-            # moved between enumerate and delete (a fresh checkpoint replaced the
-            # stale one we judged eligible), or the delete otherwise failed —
-            # either way the ref is left in place rather than destroyed blindly.
             echo "WARN clean-garden: could not delete stale checkpoint $ref (moved or failed — left in place)" >&2
         fi
     done < <(git -C "$PRIMARY_WORKTREE" for-each-ref \
@@ -2452,7 +2505,6 @@ if [ "$PRUNE_ONLY" -eq 1 ] || [ -z "$BRANCH" ]; then
     exit 0
 fi
 
-# Create phase — delegate to _new-worktree.sh.
 NW_ARGS=("$BRANCH")
 [ "$SUBCMD" = "resume" ] && NW_ARGS+=("--resume")
 [ "$RESUME_CHECK" -eq 1 ] && NW_ARGS+=("--check")
@@ -2460,8 +2512,6 @@ NW_ARGS=("$BRANCH")
 [ "$NO_FETCH" -eq 1 ] && NW_ARGS+=("--no-fetch")
 [ "$VERBOSE" -eq 1 ] && NW_ARGS+=("--verbose")
 
-# Dry-run is intentionally NOT forwarded — _new-worktree.sh has no --dry-run
-# flag, and forwarding would error out. Print the plan here and exit instead.
 if [ "$DRY_RUN" -eq 1 ]; then
     echo "DRY clean-garden: would run scripts/_new-worktree.sh ${NW_ARGS[*]}"
     exit 0

@@ -1,0 +1,1 @@
+--mirror <mirror> --doc <doc> --dispositions --queue

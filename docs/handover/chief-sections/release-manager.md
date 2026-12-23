@@ -44,6 +44,14 @@ release is declared (`jira release state <R>` prints a status other than
   needs none), or hands the exact `--decision --words` line back to you, because
   the subagent fence refuses a command that carries both options. A worker's request that the
   RM refuses comes back to you as a refusal.
+- **A bridge filing gets the operator's words from you.** `release state` counts
+  them as `words_pending`. Run `jira release operator bridge-words <R>` (`--max`,
+  default 3; `--dry-run`) within 2 hours of the filing, with the RM lease free. It
+  checks each named update against the poller's log, records the words (no
+  placement) and comments them on the ticket. A `BRIDGE-WORDS-REFUSED` line (exit
+  3) leaves that filing as it was; record it by hand if the words are real. The
+  verb refuses every filing until the bridge's live proof has passed and
+  `scripts/telegram/bridge-envelope-epoch.txt` is 1.
 - **A ruled-away ask wakes you once.** A refused ask is a key whose latest
   receipted ruling, on a request from the backlog into a version, left it outside
   that version (`BACKLOG`, or `KEEP` on such a REVERSION); a demotion is never one.
@@ -120,10 +128,10 @@ release is declared (`jira release state <R>` prints a status other than
   `jira release request <R> --verb REVERSION --key <KEY> --from <later v> --to <current v> --why "<line>" --chief-reason "<reason>"`.
   A priority lowering is not a placement; only an operator record moves a key out.
 - **Unplaced tickets show in the tick.** `unplaced=<new>[,pending=<n>][,legacy=<n>][,stale-label=<n>]`
-  counts the open tickets with no version and no backlog label (`intake-backfill.sh --unplaced --list --since-door --state <state.json>`,
+  counts the open tickets with no version and not in Backlog (`intake-backfill.sh --unplaced --list --since-door --state <state.json>`,
   with the output of `jira release state <R> --json` as the state file, shows each key and bucket as the tick sees it). `new` is a ticket filed since the door shipped: it needs your look,
   because the door should have placed it. `pending` has an open request, `legacy` predates the door,
-  `stale-label` holds a version and the backlog label. The field is absent at zero and never wakes you.
+  `stale-label` holds a version and either the status Backlog or the legacy label. The field is absent at zero and never wakes you.
 - **A worker's FINDING that asks "file it where?"** is a request. So is a
   follow-up you file yourself: file it to backlog, then request its INTAKE.
 - **A launch on a ticket outside the current version is refused** (`brief-lint.sh`
@@ -156,7 +164,7 @@ release is declared (`jira release state <R>` prints a status other than
   also withdraw it with `jira release withdraw`. `PENDING <id>` is a ruling Jira did not fully take. If
   Jira took none of it, the next run finishes it by readback. If Jira took part
   of it, the ruling stays `PENDING` on every run until the key's fixVersions
-  are fixed by hand in Jira. A run that dies (bank-preflight not
+  are fixed by hand in Jira. A run that dies (usage-preflight not
   `PROCEED`, a failed model call) rules nothing and releases the lease.
 - **Disputes go to the operator, not back to the RM.** Relay both reasons;
   the ruling stands until an operator record supersedes it. Never re-run a
@@ -169,7 +177,11 @@ release is declared (`jira release state <R>` prints a status other than
   request. `--verbatim-file <f>` is the legacy form, exactly one of the two: it
   stores the file unchecked, without `words: 1`, and the RM reads it as before.
   The writer refuses inside any worker the chief spawned. A bare decision number
-  authorizes nothing.
+  authorizes nothing. A placement decision (`add`, `remove`, `move`) applies in
+  the same command, so the chief files no request after it. On exit 2 read the
+  `UNAPPLIED` reason, wait out a held lease or fix the cause, then run
+  `jira release decision-apply <R> <O-id>`; `jira release drift <R>` lists what is
+  still unapplied.
 - **Declaring a release and freezing a baseline are operator acts**, done by
   you on an operator decision: `jira release operator declare <R> --versions
   <current>,<next> --decision <n> --verbatim-file <f>` (mode `observe` by
@@ -270,7 +282,7 @@ release is declared (`jira release state <R>` prints a status other than
   run. The apply files at most 20 requests and 20 folds per run, each only after a
   live Jira read agrees with the mirror, so a long fold lane takes many runs. It
   writes `repair-held.json`, and on a clean finish the `repair-reviewed` marker,
-  which turns the tick's own runs on. Run it from your console: a worker you
+  which turns the tick's own runs on. Run it from the chief session: a worker you
   spawned is refused. With the marker the tick launches the apply itself, detached, only when
   the run signature (leak set plus the operator, requests, journal and mirror
   heads) changed, or when the last launch left no end record; it never writes a Fix Version. What you do: put the held batch
@@ -309,15 +321,16 @@ release is declared (`jira release state <R>` prints a status other than
   The RM still decides version versus backlog; no fixVersion is written by this
   tool and there is no bulk override.
 - **File a signed plan's slices.** Once the spec and plan are signed, a haiku helper runs
-  `bash scripts/handover/chief-kit/file-slices.sh <plan> --parent <KEY> [--skip <id>,...]`, which only
-  reads Jira, and posts the output. You read the rows: add a slice filed by hand without its `(<id>)`
+  `bash scripts/handover/chief-kit/file-slices.sh --plan <plan> --parent <KEY> [--skip <id>,...]`, which only
+  reads Jira, and posts the output. `<plan>` is the signed plan path the PLAN line prints, never a copy.
+  You read the rows: add a slice filed by hand without its `(<id>)`
   title suffix to `--skip`, and check the header's Sector, version and `spec-check` line. Then the
   helper runs the same command once with `--apply`. On exit 3 it re-runs nothing and reports to you.
   On success, run the printed `NEXT chief:` line so the new slice keys pass the core brief gate.
 - **STATUS, BURN-DOWN and READY** remain release-manager verbs, run by an
-  on-demand session armed from `docs/handover/rm-brief-template.md` only when
+  on-demand session launched from `docs/handover/rm-brief-template.md` only when
   you need one of them. That session does the verb, reports, releases the
-  lease and wraps. Before you arm READY, run `jira version-ready <v> --sha <full sha> --out <bucket>/release/<R>/version-ready-<v>-<sha7>.txt`; READY row 3 reads that file.
+  lease and wraps. Before you launch READY, run `jira version-ready <v> --sha <full sha> --out <bucket>/release/<R>/version-ready-<v>-<sha7>.txt`; READY row 3 reads that file.
 - **The board's release manager panel** (`board.mjs`, from the `release:`
   line) shows M4 burn-down per version, the leaks and the M1 trend; a leak (`leaks:` non-empty) is a mismatch to request a ruling
   for, never a number to manage down. No line is a count gate (decision 104).

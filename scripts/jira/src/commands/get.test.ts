@@ -35,7 +35,7 @@ describe('get labels', () => {
 
   it('requests the labels field alongside the existing fields', async () => {
     mockRequest.mockResolvedValue({
-      key: 'HIMMEL-1',
+      key: 'ACME-1',
       fields: {
         summary: 'S',
         status: { name: 'To Do' },
@@ -45,7 +45,7 @@ describe('get labels', () => {
       },
     });
     const p = freshProgram();
-    await p.parseAsync(['node', 'jira', 'get', 'HIMMEL-1']);
+    await p.parseAsync(['node', 'jira', 'get', 'ACME-1']);
     expect(mockRequest).toHaveBeenCalledTimes(1);
     const [method, path] = mockRequest.mock.calls[0];
     expect(method).toBe('GET');
@@ -54,7 +54,7 @@ describe('get labels', () => {
 
   it('prints a Labels line when the issue has labels', async () => {
     mockRequest.mockResolvedValue({
-      key: 'HIMMEL-1',
+      key: 'ACME-1',
       fields: {
         summary: 'S',
         status: { name: 'To Do' },
@@ -64,14 +64,14 @@ describe('get labels', () => {
       },
     });
     const p = freshProgram();
-    await p.parseAsync(['node', 'jira', 'get', 'HIMMEL-1']);
+    await p.parseAsync(['node', 'jira', 'get', 'ACME-1']);
     const printed = logSpy.mock.calls.map((c) => c[0]).join('\n');
     expect(printed).toContain('Labels: a, b');
   });
 
   it('prints no Labels line when the issue has no labels', async () => {
     mockRequest.mockResolvedValue({
-      key: 'HIMMEL-1',
+      key: 'ACME-1',
       fields: {
         summary: 'S',
         status: { name: 'To Do' },
@@ -81,14 +81,14 @@ describe('get labels', () => {
       },
     });
     const p = freshProgram();
-    await p.parseAsync(['node', 'jira', 'get', 'HIMMEL-1']);
+    await p.parseAsync(['node', 'jira', 'get', 'ACME-1']);
     const printed = logSpy.mock.calls.map((c) => c[0]).join('\n');
     expect(printed).not.toContain('Labels:');
   });
 
   it('prints no Labels line when the field is absent (undefined)', async () => {
     mockRequest.mockResolvedValue({
-      key: 'HIMMEL-1',
+      key: 'ACME-1',
       fields: {
         summary: 'S',
         status: { name: 'To Do' },
@@ -97,14 +97,14 @@ describe('get labels', () => {
       },
     });
     const p = freshProgram();
-    await p.parseAsync(['node', 'jira', 'get', 'HIMMEL-1']);
+    await p.parseAsync(['node', 'jira', 'get', 'ACME-1']);
     const printed = logSpy.mock.calls.map((c) => c[0]).join('\n');
     expect(printed).not.toContain('Labels:');
   });
 
   it('--short never prints a Labels line (one-line header only, consumed by pr-open.sh)', async () => {
     mockRequest.mockResolvedValue({
-      key: 'HIMMEL-1',
+      key: 'ACME-1',
       fields: {
         summary: 'S',
         status: { name: 'To Do' },
@@ -114,9 +114,9 @@ describe('get labels', () => {
       },
     });
     const p = freshProgram();
-    await p.parseAsync(['node', 'jira', 'get', 'HIMMEL-1', '--short']);
+    await p.parseAsync(['node', 'jira', 'get', 'ACME-1', '--short']);
     expect(logSpy).toHaveBeenCalledTimes(1);
-    expect(logSpy).toHaveBeenNthCalledWith(1, 'HIMMEL-1\tTask\tTo Do\tS');
+    expect(logSpy).toHaveBeenNthCalledWith(1, 'ACME-1\tTask\tTo Do\tS');
   });
 });
 
@@ -131,7 +131,7 @@ describe('get fix versions', () => {
 
   it('requests the fixVersions field alongside the existing fields', async () => {
     mockRequest.mockResolvedValue({
-      key: 'HIMMEL-1',
+      key: 'ACME-1',
       fields: {
         summary: 'S',
         status: { name: 'To Do' },
@@ -141,7 +141,7 @@ describe('get fix versions', () => {
       },
     });
     const p = freshProgram();
-    await p.parseAsync(['node', 'jira', 'get', 'HIMMEL-1']);
+    await p.parseAsync(['node', 'jira', 'get', 'ACME-1']);
     const [, path] = mockRequest.mock.calls[0];
     expect(path).toContain(
       'fields=summary,status,issuetype,parent,assignee,description,labels,fixVersions,versions,priority',
@@ -150,7 +150,7 @@ describe('get fix versions', () => {
 
   it('prints a Fix versions line when the issue has fixVersions', async () => {
     mockRequest.mockResolvedValue({
-      key: 'HIMMEL-1',
+      key: 'ACME-1',
       fields: {
         summary: 'S',
         status: { name: 'To Do' },
@@ -160,14 +160,14 @@ describe('get fix versions', () => {
       },
     });
     const p = freshProgram();
-    await p.parseAsync(['node', 'jira', 'get', 'HIMMEL-1']);
+    await p.parseAsync(['node', 'jira', 'get', 'ACME-1']);
     const printed = logSpy.mock.calls.map((c) => c[0]).join('\n');
     expect(printed).toContain('Fix versions: v1.0.0, v1.0.1');
   });
 
   it('prints no Fix versions line when the issue has no fixVersions', async () => {
     mockRequest.mockResolvedValue({
-      key: 'HIMMEL-1',
+      key: 'ACME-1',
       fields: {
         summary: 'S',
         status: { name: 'To Do' },
@@ -177,14 +177,14 @@ describe('get fix versions', () => {
       },
     });
     const p = freshProgram();
-    await p.parseAsync(['node', 'jira', 'get', 'HIMMEL-1']);
+    await p.parseAsync(['node', 'jira', 'get', 'ACME-1']);
     const printed = logSpy.mock.calls.map((c) => c[0]).join('\n');
     expect(printed).not.toContain('Fix versions:');
   });
 
   it('prints no Fix versions line when the field is absent (undefined)', async () => {
     mockRequest.mockResolvedValue({
-      key: 'HIMMEL-1',
+      key: 'ACME-1',
       fields: {
         summary: 'S',
         status: { name: 'To Do' },
@@ -193,14 +193,14 @@ describe('get fix versions', () => {
       },
     });
     const p = freshProgram();
-    await p.parseAsync(['node', 'jira', 'get', 'HIMMEL-1']);
+    await p.parseAsync(['node', 'jira', 'get', 'ACME-1']);
     const printed = logSpy.mock.calls.map((c) => c[0]).join('\n');
     expect(printed).not.toContain('Fix versions:');
   });
 
   it('--short never prints a Fix versions line', async () => {
     mockRequest.mockResolvedValue({
-      key: 'HIMMEL-1',
+      key: 'ACME-1',
       fields: {
         summary: 'S',
         status: { name: 'To Do' },
@@ -210,16 +210,16 @@ describe('get fix versions', () => {
       },
     });
     const p = freshProgram();
-    await p.parseAsync(['node', 'jira', 'get', 'HIMMEL-1', '--short']);
+    await p.parseAsync(['node', 'jira', 'get', 'ACME-1', '--short']);
     expect(logSpy).toHaveBeenCalledTimes(1);
-    expect(logSpy).toHaveBeenNthCalledWith(1, 'HIMMEL-1\tTask\tTo Do\tS');
+    expect(logSpy).toHaveBeenNthCalledWith(1, 'ACME-1\tTask\tTo Do\tS');
   });
 });
 
 describe('get browse link', () => {
   let logSpy: ReturnType<typeof vi.spyOn>;
   const issue = {
-    key: 'HIMMEL-1',
+    key: 'ACME-1',
     fields: { summary: 'S', status: { name: 'To Do' }, issuetype: { name: 'Task' }, description: null },
   };
 
@@ -233,21 +233,21 @@ describe('get browse link', () => {
 
   it('prints a browse: line with the site URL and the key', async () => {
     vi.stubEnv('JIRA_BASE_URL', 'https://station.atlassian.net');
-    await freshProgram().parseAsync(['node', 'jira', 'get', 'HIMMEL-1']);
+    await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1']);
     const printed = logSpy.mock.calls.map((c) => c[0]).join('\n');
-    expect(printed).toContain('browse: https://station.atlassian.net/browse/HIMMEL-1');
+    expect(printed).toContain('browse: https://station.atlassian.net/browse/ACME-1');
   });
 
   it('control: --short stays one line with no browse: line', async () => {
     vi.stubEnv('JIRA_BASE_URL', 'https://station.atlassian.net');
-    await freshProgram().parseAsync(['node', 'jira', 'get', 'HIMMEL-1', '--short']);
+    await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1', '--short']);
     expect(logSpy).toHaveBeenCalledTimes(1);
-    expect(logSpy).toHaveBeenNthCalledWith(1, 'HIMMEL-1\tTask\tTo Do\tS');
+    expect(logSpy).toHaveBeenNthCalledWith(1, 'ACME-1\tTask\tTo Do\tS');
   });
 
   it('control: no site URL set prints no browse: line and does not fail', async () => {
     vi.stubEnv('JIRA_BASE_URL', undefined as unknown as string);
-    await freshProgram().parseAsync(['node', 'jira', 'get', 'HIMMEL-1']);
+    await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1']);
     const printed = logSpy.mock.calls.map((c) => c[0]).join('\n');
     expect(printed).not.toContain('browse:');
   });
@@ -263,6 +263,7 @@ describe('get several keys', () => {
     fields: { summary: `S ${key} ${description ?? ''}`, status: { name: 'To Do' }, issuetype: { name: 'Task' }, description: null },
   });
   const out = () => outSpy.mock.calls.map((c) => String(c[0])).join('');
+  const keyOfPath = (path: string) => /\/issue\/([^?]+)/.exec(path)?.[1] ?? '';
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -286,9 +287,9 @@ describe('get several keys', () => {
 
   it('two keys print the marker then one frame per key, length in bytes, in argument order', async () => {
     mockRequest
-      .mockResolvedValueOnce(issueOf('HIMMEL-1', 'plain'))
-      .mockResolvedValueOnce(issueOf('HIMMEL-2', 'café 日本'));
-    await freshProgram().parseAsync(['node', 'jira', 'get', 'HIMMEL-1', 'HIMMEL-2']);
+      .mockResolvedValueOnce(issueOf('ACME-1', 'plain'))
+      .mockResolvedValueOnce(issueOf('ACME-2', 'café 日本'));
+    await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1', 'ACME-2']);
     const buf = Buffer.from(out(), 'utf8');
     const marker = Buffer.from('\x1Ebatch\n');
     expect(buf.subarray(0, marker.length).equals(marker)).toBe(true);
@@ -303,7 +304,7 @@ describe('get several keys', () => {
       at = nl + 1 + Number(len);
     }
     expect(at).toBe(buf.length);
-    expect(seen.map((s) => s[0])).toEqual(['HIMMEL-1', 'HIMMEL-2']);
+    expect(seen.map((s) => s[0])).toEqual(['ACME-1', 'ACME-2']);
     expect(seen[1][1]).toContain('café 日本');
     expect(Buffer.byteLength(seen[1][1])).toBeGreaterThan(seen[1][1].length);
     expect(seen[0][1].endsWith('\n')).toBe(true);
@@ -312,39 +313,107 @@ describe('get several keys', () => {
   });
 
   it('one key prints exactly what it prints today, with no marker', async () => {
-    mockRequest.mockResolvedValue(issueOf('HIMMEL-1', null));
-    await freshProgram().parseAsync(['node', 'jira', 'get', 'HIMMEL-1']);
+    mockRequest.mockResolvedValue(issueOf('ACME-1', null));
+    await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1']);
     expect(out()).toBe('');
     expect(logSpy.mock.calls.map((c) => c[0]).join('\n')).not.toContain('\x1E');
     expect(logSpy).toHaveBeenCalled();
   });
 
-  it('stops at the first failed key: marker, one frame, the stderr line, exit 1, no request for the third key', async () => {
-    mockRequest
-      .mockResolvedValueOnce(issueOf('HIMMEL-1', 'a'))
-      .mockRejectedValueOnce(new Error('404 not found'))
-      .mockResolvedValueOnce(issueOf('HIMMEL-3', 'c'));
-    await freshProgram().parseAsync(['node', 'jira', 'get', 'HIMMEL-1', 'HIMMEL-2', 'HIMMEL-3']);
-    expect(mockRequest).toHaveBeenCalledTimes(2);
+  it('stops at the first failed key: marker, one frame, the stderr line, exit 1', async () => {
+    mockRequest.mockImplementation(async (_method: string, path: string) => {
+      const key = keyOfPath(path);
+      if (key === 'ACME-2') throw new Error('404 not found');
+      return issueOf(key, key === 'ACME-1' ? 'a' : 'c');
+    });
+    await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1', 'ACME-2', 'ACME-3']);
+    expect(mockRequest).toHaveBeenCalledTimes(3);
     expect(process.exitCode).toBe(1);
     expect(exitSpy).not.toHaveBeenCalled();
     const text = out();
-    expect(text.startsWith('\x1Ebatch\n\x1EHIMMEL-1 ')).toBe(true);
-    expect(text.match(/\x1EHIMMEL-/g)).toHaveLength(1);
-    expect(errSpy.mock.calls.map((c) => String(c[0])).join('')).toContain('jira: get HIMMEL-2 failed: 404 not found\n');
+    expect(text.startsWith('\x1Ebatch\n\x1EACME-1 ')).toBe(true);
+    expect(text.match(/\x1EACME-/g)).toHaveLength(1);
+    expect(errSpy.mock.calls.map((c) => String(c[0])).join('')).toContain('jira: get ACME-2 failed: 404 not found\n');
   });
 
   it('the first key failing prints the marker alone', async () => {
-    mockRequest.mockRejectedValueOnce(new Error('boom'));
-    await freshProgram().parseAsync(['node', 'jira', 'get', 'HIMMEL-1', 'HIMMEL-2']);
+    mockRequest.mockImplementation(async (_method: string, path: string) => {
+      const key = keyOfPath(path);
+      if (key === 'ACME-1') throw new Error('boom');
+      return issueOf(key, 'b');
+    });
+    await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1', 'ACME-2']);
     expect(process.exitCode).toBe(1);
     expect(exitSpy).not.toHaveBeenCalled();
     expect(out()).toBe('\x1Ebatch\n');
-    expect(mockRequest).toHaveBeenCalledTimes(1);
+    expect(mockRequest).toHaveBeenCalledTimes(2);
+  });
+
+  const expectedFrame = (key: string) => {
+    const block = `${key}\tTask\tTo Do\tS ${key} a\n`;
+    return `\x1E${key} ${Buffer.byteLength(block)}\n${block}`;
+  };
+
+  it('G1: five keys, all OK, print the serial framing byte for byte with no stderr', async () => {
+    mockRequest.mockImplementation(async (_method: string, path: string) => issueOf(keyOfPath(path), 'a'));
+    const keys = ['ACME-1', 'ACME-2', 'ACME-3', 'ACME-4', 'ACME-5'];
+    await freshProgram().parseAsync(['node', 'jira', 'get', ...keys]);
+    expect(out()).toBe('\x1Ebatch\n' + keys.map(expectedFrame).join(''));
+    expect(errSpy).not.toHaveBeenCalled();
+    expect(process.exitCode).toBeUndefined();
+  });
+
+  it('G2: five keys with key 3 failing print the marker, blocks 1-2 and one stderr line, exit 1', async () => {
+    mockRequest.mockImplementation(async (_method: string, path: string) => {
+      const key = keyOfPath(path);
+      if (key === 'ACME-3' || key === 'ACME-4' || key === 'ACME-5') throw new Error(`down ${key}`);
+      return issueOf(key, 'a');
+    });
+    await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1', 'ACME-2', 'ACME-3', 'ACME-4', 'ACME-5']);
+    expect(out()).toBe('\x1Ebatch\n' + expectedFrame('ACME-1') + expectedFrame('ACME-2'));
+    expect(errSpy.mock.calls.map((c) => String(c[0]))).toEqual(['jira: get ACME-3 failed: down ACME-3\n']);
+    expect(process.exitCode).toBe(1);
+    expect(exitSpy).not.toHaveBeenCalled();
+  });
+
+  describe('overlap', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('G3: four keys finish after one delay of fake time, not four', async () => {
+      vi.useFakeTimers();
+      mockRequest.mockImplementation(
+        (_method: string, path: string) =>
+          new Promise((resolve) => setTimeout(() => resolve(issueOf(keyOfPath(path), 'a')), 100)),
+      );
+      const keys = ['ACME-1', 'ACME-2', 'ACME-3', 'ACME-4'];
+      const done = freshProgram().parseAsync(['node', 'jira', 'get', ...keys]);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(out()).toBe('\x1Ebatch\n' + keys.map(expectedFrame).join(''));
+      await done;
+    });
+  });
+
+  it('G4: ten keys never have more than four requests in flight, and do overlap', async () => {
+    let inFlight = 0;
+    let maxInFlight = 0;
+    mockRequest.mockImplementation(async (_method: string, path: string) => {
+      inFlight++;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      inFlight--;
+      return issueOf(keyOfPath(path), 'a');
+    });
+    const keys = Array.from({ length: 10 }, (_, i) => `ACME-${i + 1}`);
+    await freshProgram().parseAsync(['node', 'jira', 'get', ...keys]);
+    expect(maxInFlight).toBeLessThanOrEqual(4);
+    expect(maxInFlight).toBeGreaterThan(1);
+    expect(out()).toBe('\x1Ebatch\n' + keys.map(expectedFrame).join(''));
   });
 
   it.each(['--json', '--short'])('%s with two keys is a usage error with nothing on stdout', async (flag) => {
-    await expect(freshProgram().parseAsync(['node', 'jira', 'get', 'HIMMEL-1', 'HIMMEL-2', flag])).rejects.toThrow('exit 1');
+    await expect(freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1', 'ACME-2', flag])).rejects.toThrow('exit 1');
     expect(out()).toBe('');
     expect(logSpy).not.toHaveBeenCalled();
     expect(mockRequest).not.toHaveBeenCalled();
@@ -447,5 +516,241 @@ describe('get several keys through a real pipe', () => {
   it('delivers every earlier frame whole, then exits non-zero, when a later key cannot be rendered', async () => {
     const stderr = await runBatch('TST-98', 'Cannot read properties');
     expect(stderr).toContain("Cannot read properties of undefined (reading 'name')");
+  });
+});
+
+describe('get comments', () => {
+  let logSpy: ReturnType<typeof vi.spyOn>;
+  const adf = (t: string) => ({ type: 'doc', version: 1, content: [{ type: 'paragraph', content: [{ type: 'text', text: t }] }] });
+  const issueWith = (n: number) => ({
+    key: 'ACME-1',
+    fields: {
+      summary: 'S',
+      status: { name: 'To Do' },
+      issuetype: { name: 'Task' },
+      description: null,
+      comment: {
+        total: n,
+        comments: Array.from({ length: n }, (_, i) => ({
+          id: String(i),
+          author: { displayName: 'Carbon' },
+          created: `2026-12-${String(i + 1).padStart(2, '0')}T10:00:00.000+0000`,
+          body: adf(`note ${i + 1}`),
+        })),
+      },
+    },
+  });
+  const printed = () => logSpy.mock.calls.map((c) => c[0]).join('\n');
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockRequest.mockReset();
+    logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+  });
+
+  it('asks for the comment field and prints the comments by default', async () => {
+    mockRequest.mockResolvedValue(issueWith(2));
+    await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1']);
+    expect(mockRequest.mock.calls[0][1]).toContain(',comment');
+    expect(printed()).toContain('Comments: 2, oldest first');
+    expect(printed()).toContain('  Carbon\t2026-12-02T10:00:00.000+0000\n  note 2');
+  });
+
+  it('--no-comments prints none', async () => {
+    mockRequest.mockResolvedValue(issueWith(2));
+    await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1', '--no-comments']);
+    expect(printed()).not.toContain('Comments');
+    expect(printed()).not.toContain('note 1');
+  });
+
+  it('with more than 10 prints the last 10 and the omitted count', async () => {
+    mockRequest.mockResolvedValue(issueWith(12));
+    await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1']);
+    expect(printed()).toContain('Comments: last 10 of 12, oldest first (--all-comments for all)');
+    expect(printed()).not.toContain('note 2\n');
+    expect(printed()).toContain('note 3');
+    expect(printed()).toContain('note 12');
+  });
+
+  it('--all-comments prints every comment', async () => {
+    mockRequest.mockResolvedValue(issueWith(12));
+    await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1', '--all-comments']);
+    expect(printed()).toContain('Comments: 12, oldest first');
+    expect(printed()).toContain('note 1\n');
+  });
+
+  it('indents every comment line, so none reads as a ticket field', async () => {
+    const issue = issueWith(1);
+    issue.fields.comment.comments[0].body = adf('a\nLabels: held\r\nSector: X\u2028Fix versions: v9');
+    mockRequest.mockResolvedValue(issue);
+    await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1']);
+    expect(printed()).not.toMatch(/^(Labels|Sector|Fix versions):/m);
+    expect(printed()).toContain('  Labels: held\n  Sector: X\n  Fix versions: v9');
+  });
+
+  it('--short stays header-only', async () => {
+    mockRequest.mockResolvedValue(issueWith(2));
+    await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1', '--short']);
+    expect(printed()).not.toContain('Comments');
+  });
+
+  it.each([['--json'], ['--short'], ['--no-comments']])('%s does not ask for the comment field', async (flag) => {
+    mockRequest.mockResolvedValue(issueWith(2));
+    await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1', flag]);
+    expect(mockRequest).toHaveBeenCalledTimes(1);
+    expect(mockRequest.mock.calls[0][1]).not.toContain('comment');
+  });
+
+  describe('when the embedded comment page is cut short', () => {
+    const mk = (n: number) => ({
+      id: String(n),
+      author: { displayName: 'Carbon' },
+      created: `2026-01-01T00:${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}.000+0000`,
+      body: adf(`note ${n}`),
+    });
+    const embedded = Array.from({ length: 20 }, (_, i) => mk(i + 1));
+    const newest = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => mk(from + i));
+    const truncatedIssue = {
+      key: 'ACME-1',
+      fields: {
+        summary: 'S',
+        status: { name: 'To Do' },
+        issuetype: { name: 'Task' },
+        description: null,
+        comment: { total: 120, comments: embedded },
+      },
+    };
+
+    it('fetches the real newest 10, oldest first, not comments 11-20', async () => {
+      mockRequest.mockImplementation(async (_m: string, path: string) =>
+        path.includes('/comment?') ? { comments: newest(111, 120).reverse() } : structuredClone(truncatedIssue),
+      );
+      await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1']);
+      const paths = mockRequest.mock.calls.map((c) => String(c[1]));
+      expect(paths.some((p) => p.includes('/issue/ACME-1/comment?orderBy=-created&maxResults=10'))).toBe(true);
+      expect(printed()).toContain('Comments: last 10 of 120, oldest first');
+      expect(printed()).toContain('note 111');
+      expect(printed()).toContain('note 120');
+      expect(printed()).not.toMatch(/note 20$/m);
+      expect(printed().indexOf('note 111')).toBeLessThan(printed().indexOf('note 120'));
+    });
+
+    it.each([['500 server error'], ['429 rate limited']])(
+      'still prints the issue with a warning line when the comment endpoint fails (%s)',
+      async (reason) => {
+        mockRequest.mockImplementation(async (_m: string, path: string) => {
+          if (path.includes('/comment?')) throw new Error(reason);
+          return structuredClone(truncatedIssue);
+        });
+        await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1']);
+        expect(printed()).toContain('ACME-1\tTask\tTo Do\tS');
+        expect(printed()).toContain(`Comments: unavailable (${reason})`);
+        expect(printed()).not.toContain('note 1\n');
+        expect(process.exitCode).not.toBe(1);
+      },
+    );
+
+    it('--all-comments pages through every comment', async () => {
+      mockRequest.mockImplementation(async (_m: string, path: string) => {
+        if (!path.includes('/comment?')) return structuredClone(truncatedIssue);
+        const startAt = Number(/startAt=(\d+)/.exec(path)?.[1]);
+        return { total: 120, comments: newest(startAt + 1, Math.min(startAt + 100, 120)) };
+      });
+      await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1', '--all-comments']);
+      expect(printed()).toContain('Comments: 120, oldest first');
+      expect(printed()).toContain('note 1\n');
+      expect(printed()).toContain('note 120');
+    });
+  });
+});
+
+describe('get slices', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  it('asks for the subtasks field and prints each child slice Sub-task', async () => {
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    mockRequest.mockImplementation(async (_m: string, path: string) => {
+      if (path.startsWith('/search/jql')) {
+        return { issues: [
+          { key: 'ACME-2', fields: { summary: 'first', status: { name: 'Done' }, labels: ['slice:S1'] } },
+          { key: 'ACME-3', fields: { summary: 'second', status: { name: 'To Do' } } },
+        ] };
+      }
+      return {
+        key: 'ACME-1',
+        fields: {
+          summary: 'S', status: { name: 'To Do' }, issuetype: { name: 'Task' }, description: null,
+          subtasks: [{ key: 'ACME-2', fields: { summary: 'first', status: { name: 'Done' } } }, { key: 'ACME-3', fields: { summary: 'second', status: { name: 'To Do' } } }],
+        },
+      };
+    });
+    await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1']);
+    expect(mockRequest.mock.calls[0][1]).toContain('subtasks');
+    const out = logSpy.mock.calls.map((c) => String(c[0]));
+    expect(out).toContain('Slices: 2');
+    expect(out).toContain('  ACME-2\tS1\tDone\tfirst');
+    expect(out).toContain('  ACME-3\tTo Do\tsecond');
+  });
+
+  it('keeps every embedded Sub-task and its fields when the search has not indexed one yet', async () => {
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    mockRequest.mockImplementation(async (_m: string, path: string) => {
+      if (path.startsWith('/search/jql')) {
+        return { issues: [{ key: 'ACME-2', fields: { summary: 'first', status: { name: 'Done' }, labels: ['slice:S1'] } }] };
+      }
+      return {
+        key: 'ACME-1',
+        fields: {
+          summary: 'S', status: { name: 'To Do' }, issuetype: { name: 'Task' }, description: null,
+          subtasks: [
+            { key: 'ACME-2', fields: { summary: 'first', status: { name: 'Done' }, priority: { name: 'High' } } },
+            { key: 'ACME-3', fields: { summary: 'new', status: { name: 'To Do' }, priority: { name: 'Low' } } },
+          ],
+        },
+      };
+    });
+    await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1']);
+    const out = logSpy.mock.calls.map((c) => String(c[0]));
+    expect(out).toContain('Slices: 2');
+    expect(out).toContain('  ACME-2\tS1\tDone\tfirst');
+    expect(out).toContain('  ACME-3\tTo Do\tnew');
+    logSpy.mockClear();
+    await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1', '--json']);
+    const json = JSON.parse(String(logSpy.mock.calls[0][0]));
+    expect(json.fields.subtasks.map((s: { fields: { priority: { name: string } } }) => s.fields.priority.name)).toEqual(['High', 'Low']);
+  });
+
+  it('prints no Slices line for a ticket without Sub-tasks', async () => {
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    mockRequest.mockResolvedValue({
+      key: 'ACME-1',
+      fields: { summary: 'S', status: { name: 'To Do' }, issuetype: { name: 'Task' }, description: null, subtasks: [] },
+    });
+    await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1']);
+    expect(logSpy.mock.calls.map((c) => String(c[0])).some((l) => l.startsWith('Slices:'))).toBe(false);
+  });
+
+  it('prints the Slices block and the proof metadata lines together', async () => {
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    mockRequest.mockImplementation(async (_m: string, path: string) => {
+      if (path.startsWith('/search/jql')) return { issues: [{ key: 'ACME-2', fields: { labels: ['slice:S1'] } }] };
+      return {
+        key: 'ACME-1',
+        fields: {
+          summary: 'S', status: { name: 'To Do' }, issuetype: { name: 'Task' },
+          description: 'Body\nneeds_model_call: no\nproof_target: sandbox',
+          subtasks: [{ key: 'ACME-2', fields: { summary: 'first', status: { name: 'Done' } } }],
+        },
+      };
+    });
+    await freshProgram().parseAsync(['node', 'jira', 'get', 'ACME-1']);
+    const out = logSpy.mock.calls.map((c) => String(c[0]));
+    expect(out.indexOf('Slices: 1')).toBeGreaterThanOrEqual(0);
+    expect(out).toContain('  ACME-2\tS1\tDone\tfirst');
+    expect(out.indexOf('Needs model call: no')).toBeGreaterThan(out.indexOf('Slices: 1'));
+    expect(out).toContain('Proof target: sandbox');
   });
 });

@@ -37,12 +37,6 @@ command -v git >/dev/null 2>&1 || exit 0
 payload="$(cat)"
 session_id="$(printf '%s' "$payload" | jq -r '.session_id // empty' 2>/dev/null)"
 [ -n "$session_id" ] || exit 0
-# session_id is used below to build a filesystem path
-# ($out_dir/$session_id.primary-baseline) and comes straight off stdin JSON
-# with no shape guarantee from this hook's own contract. Restrict it to the
-# token shape a real session id actually is (alnum/hyphen/underscore) before
-# it ever reaches a path — same guard as record-hook-integrity.sh, same
-# reasoning.
 case "$session_id" in
     *[!A-Za-z0-9_-]*) exit 0 ;;
 esac
@@ -58,10 +52,6 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 primary="$(primary_checkout_root "$CLAUDE_PROJECT_DIR" 2>/dev/null)" || exit 0
 [ -n "$primary" ] || exit 0
 
-# A failed status invocation is never interpreted — no output is not "clean".
-# If the call fails, write nothing and exit 0; this hook has no once-per-
-# session failure log of its own (the detector owns that half — it is the
-# one whose silence would otherwise hide a real dirty write).
 status_out="$(git --no-optional-locks -C "$primary" status --porcelain -uno 2>/dev/null)"
 rc=$?
 [ "$rc" -eq 0 ] || exit 0
@@ -69,10 +59,6 @@ rc=$?
 out_dir="${HIMMEL_PRIMARY_BASELINE_DIR:-$HOME/.claude/himmel/primary-baseline}"
 mkdir -p "$out_dir" 2>/dev/null || exit 0
 
-# atomic_write stages its temp file beside the destination (inside out_dir, not
-# ${TMPDIR:-/tmp}), so the rename stays on one filesystem and a reader
-# (detect-dirty-primary.sh, possibly running concurrently in another
-# PostToolUse invocation) never sees a partial file.
 dest="$out_dir/$session_id.primary-baseline"
 printf '%s' "$status_out" | atomic_write "$dest" 2>/dev/null || exit 0
 exit 0

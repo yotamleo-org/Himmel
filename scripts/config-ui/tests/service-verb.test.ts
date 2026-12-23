@@ -47,7 +47,7 @@ test("--service install writes the unit and a mode-600 token, url prints the boo
 
     const again = await s.run("--service", "install");
     expect(again.rc).toBe(0);
-    expect(readFileSync(s.token, "utf8").trim()).toBe(tok); // a re-install keeps the bookmark
+    expect(readFileSync(s.token, "utf8").trim()).toBe(tok);
 
     expect((await s.run("--service", "status")).out).toContain("himmel-ui.service: active (enabled)");
 

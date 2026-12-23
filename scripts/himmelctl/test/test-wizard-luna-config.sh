@@ -1,74 +1,5 @@
 #!/usr/bin/env bash
-# test-wizard-luna-config.sh: hermetic tests for
-# scripts/himmelctl/lib/luna-config.js (externalization Stage 1
-# PR-B): the adopter's shared config document at ~/.himmel/config.json.
-# Mirrors sibling test-wizard-*.sh suites: node launched by absolute path,
-# winpath for node.exe's MSYS-path blindness, HIMMEL_LUNA_CONFIG_PATH
-# (luna-config.js's own env-override seam, mirroring HIMMELCTL_CACHE_DIR in
-# lib/state.js) so nothing ever touches the real ~/.himmel/config.json.
-#
-# Covers design §7 V7 (all four mandatory) + the chief's validator ruling:
-#   A. round-trip: save() then load() returns an equivalent document.
-#   B. atomic-write interruption: a deterministic fs.renameSync failure
-#      (monkey-patched, NOT a real signal) between the temp write and the
-#      rename leaves the ORIGINAL file byte-identical, exactly ONE .bak
-#      present, and NO leftover.tmp-* file.
-#   B2. atomic-write interruption, the WRITE itself: a deterministic
-#      fs.writeFileSync failure (3, retask
-#      stage1-build-6d2e: the write sat outside the cleanup handling B
-#      landed) proves the same three properties for a failed write, not just
-#      a failed rename.
-#   B3. PARTIAL write interruption (9, retask
-#      stage1-build-6d2e): writeFileSync actually CREATES the tmp file (a
-#      real O_CREAT|O_EXCL success) and only then throws, distinct from B2,
-#      whose stub throws before anything lands on disk. The old cleanup
-#      flag was set true only after writeFileSync returned, so this exact
-#      shape leaked the tmp file.
-#   C. version:99 refusal: load() throws loudly naming the version, and the
-#      file is byte-identical afterwards (load() never writes on any path).
-#   D. malformed JSON refusal: the thrown error names the offending file
-#      path.
-#   E. validator: a valid fixture passes (zero errors); a deliberately
-#      invalid fixture is rejected with a message naming the offending field.
-#   F. symlink guard: a
-#      pre-existing symlink at the predictable `.tmp-<pid>` path must NOT be
-#      followed: save() refuses, the original config and the symlink's
-#      target both stay untouched. SKIPS with an explicit message (never a
-#      silent pass) if this host can't create filesystem symlinks (observed:
-#      EPERM on this Windows checkout without Developer Mode / the
-#      SeCreateSymbolicLinkPrivilege).
-#   G. stale temp file recovery (5, retask
-#      stage1-build-6d2e): a plain leftover regular file already sitting at
-#      the tmp path (simulating a previous crashed save() run, e.g. a reused
-#      pid) must NOT permanently wedge save() with EEXIST. It is cleared and
-#      the write retried once.
-#   H. backup-before-prune:
-#      a deterministic fs.copyFileSync failure while backupExisting() is
-#      taking the fresh backup must leave the PREVIOUS .bak intact and the
-#      original config untouched. backupExisting() now creates the new .bak
-#      before pruning older ones, so a failed copy can never destroy the last
-#      good backup.
-#   I. exactly ONE .bak survives a successful save (the steady-state case H's
-#      failure path is contrasted against).
-#   J. non-object parsed JSON (null, an array, a bare scalar), all valid
-#      JSON, none a valid config document, must produce this module's named,
-#      file-identifying schema error from migrate(), not a raw TypeError.
-#   K. backup-path symlink guard (11, retask
-#      stage1-build-6d2e): a pre-existing symlink at the predictable backup
-#      path (freshPath in backupExisting()) must NOT be followed, mirrors
-#      case F, but for the backup path rather than the temp path. SKIPS with
-#      an explicit message if this host can't create filesystem symlinks.
-#   L. same-timestamp backup collision (11, retask
-#      stage1-build-6d2e): two saves whose backup stamp collides against a
-#      PLAIN regular file (not a symlink) must refresh that backup to the
-#      pre-collision snapshot rather than erroring or silently keeping the
-#      stale one, and must never leave zero (or more than one) .bak file.
-#   M. same-timestamp collision whose REPLACEMENT copy fails
-# retask stage1-build-6d2e): the earlier collision handling
-#      unlinked the stale backup before retrying the copy at the same name.
-#      If that retry failed, the adopter was left with ZERO backups. Proves
-#      the round-12 fix (stage-then-rename) never reaches that state: the
-#      pre-collision backup must survive a failed replacement copy intact.
+# test-wizard-luna-config.sh: hermetic tests for scripts/himmelctl/lib/luna-config.js, the shared config document at ~/.himmel/config.json.
 
 set -euo pipefail
 
@@ -81,17 +12,13 @@ fail() { echo "FAIL: $1" >&2; exit 1; }
 
 node_bin=$(command -v node)
 
-# Templated mktemp with failure capture (/ known-findings
-# gate): a bare `mktemp -d` that fails leaves an empty var, and a later
-# `rm -rf "$empty/..."` then targets the filesystem root.
 work=$(mktemp -d "${TMPDIR:-/tmp}/luna-config-test.XXXXXX") || fail "mktemp -d failed"
 cleanup() { rm -rf "$work"; }
 trap cleanup EXIT
-. "$repo_root/scripts/himmelctl/test/_hermetic-home.sh"  # shared winpath() -- dies loud on empty input/output instead of silently falling through to the operator's real home
+. "$repo_root/scripts/himmelctl/test/_hermetic-home.sh"
 
 lib_w="$(winpath "$lib")"
 
-# ── Case A: round-trip, save() then load() returns an equivalent doc ──────
 caseA_dir="$work/caseA"; mkdir -p "$caseA_dir"
 cfgA="$caseA_dir/config.json"
 cfgA_w="$(winpath "$cfgA")"
@@ -109,14 +36,6 @@ grep -q '"same":true' <<<"$outA" || fail "caseA: save()->load() should round-tri
 [ -f "$cfgA" ] || fail "caseA: config.json should exist after save() (got: missing at $cfgA)"
 echo "ok: caseA save()->load() round-trips an equivalent document"
 
-# ── Case B: atomic-write interruption, deterministic renameSync failure ──
-# Simulated by monkey-patching fs.renameSync (same require-cache singleton
-# luna-config.js itself uses) to throw BEFORE it ever runs, deterministic,
-# no reliance on real signal timing. Proves: (1) the ORIGINAL file survives
-# byte-identical, (2) EXACTLY ONE .bak of the pre-interruption content is
-# present, (3) no PID-named.tmp-* file is left
-# behind. renameSync used to sit OUTSIDE the cleanup handling, so a failed
-# rename leaked the temp file.
 caseB_dir="$work/caseB"; mkdir -p "$caseB_dir"
 cfgB="$caseB_dir/config.json"
 cfgB_w="$(winpath "$cfgB")"
@@ -163,14 +82,6 @@ grep -q '"bakCount":1' <<<"$outB" || fail "caseB: exactly ONE .bak must remain a
 grep -q '"hasTmp":false' <<<"$outB" || fail "caseB: a failed rename must not leave a PID-named .tmp-* file behind (got: $outB)"
 echo "ok: caseB interrupted save() leaves the original intact with a .bak present"
 
-# ── Case B2: atomic-write interruption, deterministic writeFileSync failure ─
-# an earlier fix wrapped the
-# RENAME in cleanup handling (case B above) but left the temp-file WRITE
-# itself outside it. A failure mid-write (ENOSPC, permission-denied) still
-# left a partial .tmp-<pid> file behind, contradicting save()'s own "cleaned
-# up on any failure" contract. Same structure as case B, but monkey-patches
-# fs.writeFileSync (not fs.renameSync) to throw BEFORE it ever writes a byte,
-# deterministic, no reliance on real disk-full timing.
 caseB2_dir="$work/caseB2"; mkdir -p "$caseB2_dir"
 cfgB2="$caseB2_dir/config.json"
 cfgB2_w="$(winpath "$cfgB2")"
@@ -216,15 +127,6 @@ grep -q '"bakCount":1' <<<"$outB2" || fail "caseB2: exactly ONE .bak must remain
 grep -q '"hasTmp":false' <<<"$outB2" || fail "caseB2: a failed WRITE must not leave a PID-named .tmp-* file behind (got: $outB2)"
 echo "ok: caseB2 interrupted (write-failure) save() leaves the original intact with a .bak present, no leftover .tmp-*"
 
-# ── Case B3: PARTIAL write interruption, writeFileSync creates the tmp file
-# then throws. Distinct
-# from B2: B2's stub throws BEFORE anything is created (e.g. EACCES on the
-# directory); this stub calls through to the REAL writeFileSync first (so the
-# temp file genuinely exists on disk, mirroring O_CREAT|O_EXCL succeeding)
-# and only then throws, the exact shape of an ENOSPC/I/O error mid-flush.
-# save()'s old `tmpIsOurs` flag was set true only AFTER writeFileSync
-# returned, so this shape slipped past the cleanup guard and leaked the tmp
-# file; this case is RED against that code and GREEN after the round-9 fix.
 caseB3_dir="$work/caseB3"; mkdir -p "$caseB3_dir"
 cfgB3="$caseB3_dir/config.json"
 cfgB3_w="$(winpath "$cfgB3")"
@@ -281,7 +183,6 @@ grep -q '"bakCount":1' <<<"$outB3" || fail "caseB3: exactly ONE .bak must remain
 grep -q '"hasTmp":false' <<<"$outB3" || fail "caseB3: a write that CREATES the tmp file then throws must not leak it — the old tmpIsOurs-gated cleanup missed exactly this case (got: $outB3)"
 echo "ok: caseB3 a write that creates the tmp file and then throws (partial write) leaves the original intact, no leftover .tmp-*"
 
-# ── Case C: version:99 refusal, loud throw, no write ──────────────────────
 caseC_dir="$work/caseC"; mkdir -p "$caseC_dir"
 cfgC="$caseC_dir/config.json"
 cfgC_w="$(winpath "$cfgC")"
@@ -303,7 +204,6 @@ after_hash=$(cksum "$cfgC")
 [ "$before_hash" = "$after_hash" ] || fail "caseC: config.json must be byte-identical after a version:99 refusal"
 echo "ok: caseC version:99 refuses loudly and writes nothing"
 
-# ── Case D: malformed JSON refusal, error names the file path ────────────
 caseD_dir="$work/caseD"; mkdir -p "$caseD_dir"
 cfgD="$caseD_dir/config.json"
 cfgD_w="$(winpath "$cfgD")"
@@ -322,7 +222,6 @@ grep -q '"threw":true' <<<"$outD" || fail "caseD: load() on malformed JSON shoul
 grep -q '"namesPath":true' <<<"$outD" || fail "caseD: thrown error should name the offending file path (got: $outD)"
 echo "ok: caseD malformed JSON refusal names the offending file path"
 
-# ── Case E: validator, valid fixture passes, invalid fixture names field ──
 outE=$(HIMMEL_LUNA_CONFIG_PATH="$(winpath "$work/caseE-unused.json")" HIMMEL_LUNA_CONFIG_LIB="$lib_w" "$node_bin" -e "
 const lc = require(process.env.HIMMEL_LUNA_CONFIG_LIB);
 
@@ -344,9 +243,6 @@ grep -q '"invalidCount":0' <<<"$outE" && fail "caseE: a deliberately-invalid fix
 grep -q '"namesField":true' <<<"$outE" || fail "caseE: the invalid-fixture error should name the offending field 'luna.cadence.enabled' (got: $outE)"
 echo "ok: caseE validator passes a valid fixture and names the offending field on an invalid one"
 
-# ── Case F: symlink guard, a pre-existing symlink at the tmp path must NOT
-# be followed. Skips
-# loudly (not a silent pass) if this host can't create symlinks at all.
 caseF_dir="$work/caseF"; mkdir -p "$caseF_dir"
 cfgF="$caseF_dir/config.json"
 cfgF_w="$(winpath "$cfgF")"
@@ -406,9 +302,6 @@ else
   echo "ok: caseF save() refuses a pre-existing symlink at the predictable tmp path rather than writing through it"
 fi
 
-# ── Case G: stale temp file recovery, a plain leftover regular file at the
-# tmp path (simulating a previous crashed save() run) must not permanently
-# wedge save. ─────────
 caseG_dir="$work/caseG"; mkdir -p "$caseG_dir"
 cfgG="$caseG_dir/config.json"
 cfgG_w="$(winpath "$cfgG")"
@@ -447,9 +340,6 @@ grep -q '"recoveredVaultPath":"/recovered-after-stale-tmp"' <<<"$outG" || fail "
 grep -q '"tmpLeftBehind":false' <<<"$outG" || fail "caseG: the stale tmp file must not be left behind after a successful recovery save() (got: $outG)"
 echo "ok: caseG a stale regular leftover at the tmp path is cleared and retried, not a permanent wedge"
 
-# ── Case H: backup-before-prune, a failed fs.copyFileSync during
-# backupExisting() must leave the PREVIOUS .bak intact and the original
-# config untouched. ─────
 caseH_dir="$work/caseH"; mkdir -p "$caseH_dir"
 cfgH="$caseH_dir/config.json"
 cfgH_w="$(winpath "$cfgH")"
@@ -507,7 +397,6 @@ grep -q '"previousBakSurvived":true' <<<"$outH" || fail "caseH: a failed fs.copy
 grep -q '"bakCountAfter":1' <<<"$outH" || fail "caseH: exactly ONE .bak (the previous one) must remain after a failed backup attempt (got: $outH)"
 echo "ok: caseH a failed backup copy leaves the previous .bak and the original config intact"
 
-# ── Case I: exactly ONE .bak survives a successful save (steady state) ─────
 caseI_dir="$work/caseI"; mkdir -p "$caseI_dir"
 cfgI="$caseI_dir/config.json"
 cfgI_w="$(winpath "$cfgI")"
@@ -533,9 +422,6 @@ console.log(JSON.stringify({ bakCount }));
 grep -q '"bakCount":1' <<<"$outI" || fail "caseI: exactly ONE .bak should remain after repeated successful saves (got: $outI)"
 echo "ok: caseI exactly one .bak survives repeated successful saves"
 
-# ── Case J: non-object parsed JSON (null, an array, a bare scalar) must
-# raise this module's named schema error, not a raw TypeError
-# retask stage1-build-6d2e). ────────────────────────────────────
 for shape in null array scalar; do
   caseJ_dir="$work/caseJ-$shape"; mkdir -p "$caseJ_dir"
   cfgJ="$caseJ_dir/config.json"
@@ -565,13 +451,6 @@ try {
 done
 echo "ok: caseJ null/array/scalar JSON documents raise the module's named schema error, not a TypeError"
 
-# ── Case K: backup-path symlink guard, a pre-existing symlink at the
-# predictable backup path must NOT be followed (11,
-# retask stage1-build-6d2e). Mirrors case F, but for backupExisting()'s
-# freshPath rather than save()'s tmp path. The clock is frozen so the test
-# knows the exact freshPath backupExisting() will compute, ahead of calling
-# it, to plant the symlink there first. Skips loudly (never a
-# silent pass) if this host can't create symlinks at all.
 caseK_dir="$work/caseK"; mkdir -p "$caseK_dir"
 cfgK="$caseK_dir/config.json"
 cfgK_w="$(winpath "$cfgK")"
@@ -645,14 +524,6 @@ else
   echo "ok: caseK save() refuses a pre-existing symlink at the predictable backup path rather than backing up through it"
 fi
 
-# ── Case L: same-timestamp backup collision, two saves whose backup stamp
-# collides against a PLAIN regular file, not a symlink
-# 11, retask stage1-build-6d2e). Now that backupExisting() refuses to
-# overwrite via COPYFILE_EXCL, this collision must still resolve: the stale
-# file at that name is removed and the copy retried, so the single surviving
-# .bak is refreshed to the pre-collision snapshot rather than left stale,
-# erroring, or (worst case) deleted with nothing put back. Clock frozen so
-# both saves compute the identical stamp deterministically.
 caseL_dir="$work/caseL"; mkdir -p "$caseL_dir"
 cfgL="$caseL_dir/config.json"
 cfgL_w="$(winpath "$cfgL")"
@@ -711,20 +582,6 @@ grep -q '"sameName":true' <<<"$outL" || fail "caseL: the collided backup keeps t
 grep -q '"refreshedToSecond":true' <<<"$outL" || fail "caseL: a same-timestamp collision against a plain file must refresh the backup to the pre-collision snapshot, not silently keep the stale one (got: $outL)"
 echo "ok: caseL a same-timestamp backup collision refreshes the single .bak rather than erroring or leaving zero backups"
 
-# ── Case M: same-timestamp collision whose REPLACEMENT copy fails,
-# retask stage1-build-6d2e. the earlier collision
-# handling unlinked the stale backup at freshPath BEFORE retrying the copy at
-# that same name; if the retry then failed (ENOSPC, permissions, a transient
-# I/O error), the adopter was left with ZERO backups, the exact defect round
-# 7 already closed one layer up, reintroduced inside the EEXIST branch. Clock
-# frozen so the mid-save backup and the failing third save compute the
-# identical stamp deterministically, exactly like case L. The mock lets the
-# FIRST copyFileSync call in the failing backupExisting() invocation run for
-# real (so the collision's initial EEXIST occurs naturally against the real
-# freshPath) and only fails the SECOND call (the collision-retry copy,
-# wherever it targets), so the same test body reproduces the round-11 defect
-# unmodified (RED) and proves the round-12 fix (GREEN) without hardcoding
-# either version's staging-path naming.
 caseM_dir="$work/caseM"; mkdir -p "$caseM_dir"
 cfgM="$caseM_dir/config.json"
 cfgM_w="$(winpath "$cfgM")"
@@ -800,16 +657,6 @@ grep -q '"bakCountAfter":1' <<<"$outM" || fail "caseM: a failed collision-retry 
 grep -q '"previousBakSurvived":true' <<<"$outM" || fail "caseM: the pre-collision backup must survive a failed collision-retry copy untouched (got: $outM)"
 echo "ok: caseM a same-timestamp collision whose replacement copy fails leaves the pre-collision backup intact, never zero"
 
-# ── Case N: staged-rename failure, deterministic renameSync failure during
-# the collision-handling staged rename.
-# After the staged copy succeeds, backupExisting() renames the stage file to
-# freshPath. If that rename fails (locked destination, permissions, transient
-# I/O), the staging file must be cleaned up (never left behind) while the
-# pre-existing backup must survive intact. The mock intercepts the RENAME
-# (distinct from M's copyFileSync interception) to fail deterministically on
-# the second renameSync call, the first one being save()'s own temp->real
-# rename, which we allow to succeed so the test focus stays on the backup's
-# staged rename.
 caseN_dir="$work/caseN"; mkdir -p "$caseN_dir"
 cfgN="$caseN_dir/config.json"
 cfgN_w="$(winpath "$cfgN")"
@@ -886,5 +733,40 @@ grep -q '"stageFilesLeft":0' <<<"$outN" || fail "caseN (retask stage1-build-6d2e
 grep -q '"bakCountAfter":1' <<<"$outN" || fail "caseN: exactly ONE .bak must remain after a failed staged rename (got: $outN)"
 grep -q '"previousBakSurvived":true' <<<"$outN" || fail "caseN: the pre-collision backup must survive a failed staged rename untouched (got: $outN)"
 echo "ok: caseN a failed staged-rename during backup collision cleanup leaves no .stage-* artifact and the pre-existing backup intact"
+
+export HIMMEL_ROUTE_LEDGER="$work/route-ledger.jsonl"
+route_ask() { "$node_bin" "$repo_root/scripts/lanes/route.mjs" ask --kind "$1" --no-lanes; }
+want_draft=$(route_ask draft | "$node_bin" -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0,"utf8")).model)')
+want_extract=$(route_ask extract | "$node_bin" -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0,"utf8")).model)')
+[ -n "$want_draft" ] && [ -n "$want_extract" ] || fail "caseR: the router named no draft or extract model to compare with"
+
+outR1=$(HIMMEL_LUNA_CONFIG_PATH="$(winpath "$work/caseR1.json")" HIMMEL_LUNA_CONFIG_LIB="$lib_w" "$node_bin" -e "
+const m = require(process.env.HIMMEL_LUNA_CONFIG_LIB).defaultConfig().luna.cadence.models;
+console.log(JSON.stringify(m));
+")
+[ "$outR1" = "{\"harvest\":\"$want_draft\",\"synthesize\":\"$want_draft\",\"health\":\"$want_extract\"}" ] \
+  || fail "caseR1: the default cadence models are not the router's draft and extract models (got: $outR1)"
+echo "ok: caseR1 the default cadence models are the router's answer for draft and extract"
+
+printf 'process.stdout.write(JSON.stringify({ model: "stub-" + process.argv[4] }));\n' > "$work/route-stub.mjs"
+outR2=$(LUNA_CONFIG_ROUTE_MJS="$(winpath "$work/route-stub.mjs")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$work/caseR2.json")" HIMMEL_LUNA_CONFIG_LIB="$lib_w" "$node_bin" -e "
+const m = require(process.env.HIMMEL_LUNA_CONFIG_LIB).defaultConfig().luna.cadence.models;
+console.log(JSON.stringify(m));
+")
+[ "$outR2" = '{"harvest":"stub-draft","synthesize":"stub-draft","health":"stub-extract"}' ] \
+  || fail "caseR2: the default models do not follow a stubbed router, so a model is still pinned here (got: $outR2)"
+echo "ok: caseR2 the default cadence models follow the router, not a pinned copy"
+
+printf 'process.exit(3);\n' > "$work/route-fail.mjs"
+outR3=$(LUNA_CONFIG_ROUTE_MJS="$(winpath "$work/route-fail.mjs")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$work/caseR3.json")" HIMMEL_LUNA_CONFIG_LIB="$lib_w" "$node_bin" -e "
+try { require(process.env.HIMMEL_LUNA_CONFIG_LIB).defaultConfig(); console.log('no-throw'); }
+catch (e) { console.log(String(e.message)); }
+")
+case "$outR3" in
+  *"route.mjs gave no model"*) ;;
+  *) fail "caseR3: a router that names no model must stop the default config, naming the router (got: $outR3)" ;;
+esac
+echo "ok: caseR3 a router that names no model stops the default config instead of falling back to a pinned model"
+unset HIMMEL_ROUTE_LEDGER
 
 echo "PASS"

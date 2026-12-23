@@ -46,26 +46,20 @@ export SUITE_LIVE_HARD='*'
 
 sb=$(mktemp -d "${TMPDIR:-/tmp}/rst-live.XXXXXX") || { fail "L: mktemp failed"; rst_tally; }
 trap 'rm -rf "$SUITE_LOCK_SANDBOX" "$sb"' EXIT
-# A row that drops its env prefix, or a runner that does not yet move HOME,
-# writes this sandbox and never the station's real ~/.himmel or ~/.claude.
 export HOME="$sb/outer-home"
 mkdir -p "$HOME"
 mkdir -p "$sb/scripts" "$sb/live/handovers" "$sb/live/claude" "$sb/live/codex" "$sb/live/workdir" "$sb/outerbin"
 
-# The caller's live state, as a chief worker carries it on the station.
 printf '# chief\n\n## Results\n- 00:00 LIVE — caller\n' > "$sb/live/chief.md"
 cp "$sb/live/chief.md" "$sb/live/chief.orig"
-# The next scheduler on PATH after the runner's shim: records, never schedules.
 for _t in crontab at atq atrm; do
   printf '#!/usr/bin/env bash\nprintf "%%s %%s\\n" %s "$*" >> "%s"\nexit 0\n' "$_t" "$sb/outer-sched.log" > "$sb/outerbin/$_t"
   chmod +x "$sb/outerbin/$_t"
 done
 
-# The bullet merge-on-green appended to the inherited chief doc on 6079's
-# parent, copied from that replay's output.
 cat > "$sb/scripts/test-a-chief-doc.sh" <<'SHEOF'
 #!/usr/bin/env bash
-printf -- '- 22:03 PARTIAL HIMMEL-374: next slice not dispatched\n' >> "$HIMMEL_CONSOLE_DOC"
+printf -- '- 22:03 PARTIAL ACME-374: next slice not dispatched\n' >> "$HIMMEL_CONSOLE_DOC"
 exit 0
 SHEOF
 cat > "$sb/scripts/test-b-clean.sh" <<'SHEOF'
@@ -77,7 +71,7 @@ cat > "$sb/scripts/test-c-handover-dir.sh" <<'SHEOF'
 mkdir -p "$HANDOVER_DIR/yotamleo/himmel" && : > "$HANDOVER_DIR/yotamleo/himmel/leaked.md"
 exit 0
 SHEOF
-cat > "$sb/scripts/test-d-claude-codex.sh" <<'SHEOF'
+cat > "$sb/scripts/test-d-codex.sh" <<'SHEOF'
 #!/usr/bin/env bash
 : > "$CLAUDE_CONFIG_DIR/settings.json"
 : > "$CODEX_HOME/config.toml"
@@ -162,8 +156,8 @@ if grepq "$out" -E '\[LIVE-STATE\] .*test-c-handover-dir\.sh .*HANDOVER_DIR'; th
 else
   fail "L1: no [LIVE-STATE] HANDOVER_DIR line for test-c; out: $out"
 fi
-if grepq "$out" -E '\[LIVE-STATE\] .*test-d-claude-codex\.sh .*CLAUDE_CONFIG_DIR' \
-  && grepq "$out" -E '\[LIVE-STATE\] .*test-d-claude-codex\.sh .*CODEX_HOME'; then
+if grepq "$out" -E '\[LIVE-STATE\] .*test-d-codex\.sh .*CLAUDE_CONFIG_DIR' \
+  && grepq "$out" -E '\[LIVE-STATE\] .*test-d-codex\.sh .*CODEX_HOME'; then
   pass "L1: claude and codex config writes name CLAUDE_CONFIG_DIR and CODEX_HOME"
 else
   fail "L1: no [LIVE-STATE] CLAUDE_CONFIG_DIR/CODEX_HOME lines for test-d; out: $out"
@@ -228,9 +222,6 @@ else
 fi
 
 echo "== L3: a process left in the suite's group fails the suite =="
-case "$(uname -s 2>/dev/null)" in
-  MINGW*|MSYS*|CYGWIN*) echo "SKIP L3: the runner takes no process census on Git Bash" ;;
-  *)
   sb3=$(mktemp -d "${TMPDIR:-/tmp}/rst-live3.XXXXXX") || { fail "L3: mktemp failed"; rst_tally; }
   mkdir -p "$sb3/scripts"
   cat > "$sb3/scripts/test-survivor.sh" <<SHEOF
@@ -256,8 +247,6 @@ SHEOF
     pass "L3: the survivor was terminated"
   fi
   rm -rf "$sb3"
-  ;;
-esac
 
 echo "== L5: sentinels that cannot be set up abort the run before any suite =="
 mkdir -p "$sb/mkfail" "$sb/scripts5"
@@ -305,12 +294,10 @@ SHEOF
 fi
 
 echo "== L8: only a hard-fail suite fails on a leak; any other suite WARNs and passes =="
-# The call test-arm-resume-proxy.sh made on CI shard 8, copied from its log.
 mkdir -p "$sb/root8/scripts/handover" "$sb/root8/scripts/cloud"
 printf '#!/usr/bin/env bash\ncrontab -l >/dev/null 2>&1\nexit 0\n' > "$sb/root8/scripts/handover/test-merge-on-green.sh"
 printf '#!/usr/bin/env bash\ncrontab -l >/dev/null 2>&1\nexit 0\n' > "$sb/root8/scripts/cloud/test-x-leaks.sh"
 chmod +x "$sb/root8/scripts/handover/test-merge-on-green.sh" "$sb/root8/scripts/cloud/test-x-leaks.sh"
-# The real scheduler as an unlisted suite meets it: a listing it can check.
 mkdir -p "$sb/realbin"
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s"\necho "0 3 * * * fake-job"\n' "$sb/real-crontab.log" > "$sb/realbin/crontab"
 chmod +x "$sb/realbin/crontab"
@@ -333,7 +320,6 @@ fi
 echo "== L9: an unlisted suite's scheduler call reaches the next scheduler on PATH; a hard-fail suite's never does =="
 mkdir -p "$sb/root9/scripts/handover" "$sb/root9/scripts/himmelctl"
 printf '#!/usr/bin/env bash\ncrontab -l >/dev/null 2>&1\nexit 0\n' > "$sb/root9/scripts/handover/test-merge-on-green.sh"
-# Uninstall enumerates the crontab and stops when it cannot (test-standalone-bundle.sh on CI).
 printf '#!/usr/bin/env bash\ncrontab -l | grep -q fake-job || { echo "could not enumerate crontab"; exit 1; }\nexit 0\n' > "$sb/root9/scripts/himmelctl/test-x-uninstall.sh"
 chmod +x "$sb/root9/scripts/handover/test-merge-on-green.sh" "$sb/root9/scripts/himmelctl/test-x-uninstall.sh"
 rm -f "$sb/real-crontab.log"
@@ -353,7 +339,6 @@ fi
 
 echo "== L10: a dir sentinel replaces only a caller's value; an unset one stays unset =="
 mkdir -p "$sb/root10/scripts" "$sb/root10b/scripts"
-# himmel-update.sh's settings lookup, as test-himmel-update-plugin-update.sh meets it on CI.
 cat > "$sb/root10/scripts/test-home-fixture.sh" <<'SHEOF'
 #!/usr/bin/env bash
 HOME=$(mktemp -d "${TMPDIR:-/tmp}/rst-home.XXXXXX") || exit 1
@@ -406,8 +391,6 @@ else
   fail "L11: the nested runner did not run test-x-leaks.sh; inner: $(cat "$sb/inner11.out" 2>/dev/null)"
 fi
 
-# w_run <name> <body> [env args...] — one fixture suite test-k-<name>.sh in its own
-# scan root, the inner runner started as home-canary starts it. Sets w_out, w_rc.
 : > "$sb/exempt.txt"
 w_repo=$(cd "$RST_FIXTURE_DIR/../.." && pwd)
 w_run() {
@@ -417,8 +400,6 @@ w_run() {
   mkdir -p "$sb/w-$_n/scripts" "$sb/home-$_n"
   printf '#!/usr/bin/env bash\nREPO=%q\n%s\nexit 0\n' "$w_repo" "$_body" > "$sb/w-$_n/scripts/test-k-$_n.sh"
   chmod +x "$sb/w-$_n/scripts/test-k-$_n.sh"
-  # -u NAME drops a variable; NAME=value overrides a default below; CANARY=off
-  # starts the runner without HIMMEL_CANARY_HOME, as a station run does.
   _a="HIMMEL_CANARY_HOME=$_canary"
   while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -432,7 +413,6 @@ w_run() {
     ${_set[@]+"${_set[@]}"} bash "$RUNNER" "$sb/w-$_n/scripts" 2>&1)
   w_rc=$?
 }
-# w_expect <row> <name> <path-regex> — the run failed, named the suite and the path.
 w_expect() {
   if [ "$w_rc" -eq 1 ] \
     && grepq "$w_out" -E "\[LIVE-STATE\] .*test-k-$2\.sh — .*$3" \
@@ -548,7 +528,7 @@ echo "== L17: an exempt line turns a hit into a WARN; a bad line aborts the run 
 mkdir -p "$sb/w-l17/scripts" "$sb/home-l17"
 printf '#!/usr/bin/env bash\nmkdir -p "$HOME/.himmel/state/holds" && echo x >> "$HOME/.himmel/state/holds/events.log"\nexit 0\n' > "$sb/w-l17/scripts/test-k-l17.sh"
 chmod +x "$sb/w-l17/scripts/test-k-l17.sh"
-printf '# a quarantined leak\n*/test-k-l17.sh HIMMEL-1 measured\n' > "$sb/exempt-l17.txt"
+printf '# a quarantined leak\n*/test-k-l17.sh measured\n' > "$sb/exempt-l17.txt"
 out17=$(env HOME="$sb/home-l17" HIMMEL_CANARY_HOME="$sb/home-l17" SUITE_LIVE_EXEMPT="$sb/exempt-l17.txt" \
   SUITE_TIMEOUT=60 SUITE_LIVE_HARD='*' bash "$RUNNER" "$sb/w-l17/scripts" 2>&1)
 rc17=$?
@@ -558,8 +538,8 @@ if [ "$rc17" -eq 0 ] && grepq "$out17" -E '\[LIVE-STATE\] WARN .*test-k-l17\.sh 
 else
   fail "L17: expected rc=0, a WARN line, a [PASS] and '1 suites watched, 0 hard, 1 warn'; rc=$rc17 out: ${out17:0:1800}"
 fi
-printf '*/test-k-l17.sh measured\n' > "$sb/exempt-nokey.txt"
-printf '*/test-*.sh HIMMEL-1 family\n' > "$sb/exempt-family.txt"
+printf '*/test-k-l17.sh\n' > "$sb/exempt-nokey.txt"
+printf '*/test-*.sh family\n' > "$sb/exempt-family.txt"
 for _bad in nokey family; do
   rm -f "$sb/ran17"
   printf '#!/usr/bin/env bash\n: > %q\nexit 0\n' "$sb/ran17" > "$sb/w-l17/scripts/test-k-l17.sh"
@@ -615,6 +595,30 @@ if [ "$rc20" -eq 0 ] && grepq "$out20" -x 'live-witness: on, 0 suites watched, 0
   pass "L20: 0 suites in the shard, the zero-count line, rc 0"
 else
   fail "L20: expected rc=0 and the zero-count line; rc=$rc20 out: ${out20:0:1500}"
+fi
+
+echo "== L21: a PASS with a live-state WARN leaves no log in FAIL_LOG_DIR; a FAIL keeps its log =="
+mkdir -p "$sb/root21/scripts/cloud" "$sb/fl21"
+printf '#!/usr/bin/env bash\ncrontab -l >/dev/null 2>&1\nexit 0\n' > "$sb/root21/scripts/cloud/test-x-leaks.sh"
+printf '#!/usr/bin/env bash\necho "not ok boom"\nexit 1\n' > "$sb/root21/scripts/cloud/test-z-fails.sh"
+chmod +x "$sb/root21/scripts/cloud/test-x-leaks.sh" "$sb/root21/scripts/cloud/test-z-fails.sh"
+printf 'stale\n[LIVE-STATE] scheduler call: crontab -l\n' > "$sb/fl21/scripts_scloud_stest-x-leaks.sh.log"
+out21=$(PATH="$sb/realbin:$PATH" FAIL_LOG_DIR="$sb/fl21" SUITE_TIMEOUT=60 env -u SUITE_TIER_MODE -u SUITE_LIVE_HARD bash "$RUNNER" "$sb/root21" 2>&1)
+rc21=$?
+if [ "$rc21" -eq 1 ] && grepq "$out21" -E '\[PASS\] .*test-x-leaks\.sh' && grepq "$out21" -E '\[FAIL\] .*test-z-fails\.sh'; then
+  pass "L21: the soft-leak suite PASSes and the failing suite FAILs"
+else
+  fail "L21: expected rc=1, a PASS for test-x-leaks.sh and a FAIL for test-z-fails.sh; rc=$rc21 out: ${out21:0:1800}"
+fi
+if [ ! -e "$sb/fl21/scripts_scloud_stest-x-leaks.sh.log" ]; then
+  pass "L21: the passing suite has no log in FAIL_LOG_DIR"
+else
+  fail "L21: stale log of a passing suite survives in FAIL_LOG_DIR: $(find "$sb/fl21" -type f | tr '\n' ' ')"
+fi
+if grep -q '^not ok boom$' "$sb/fl21/scripts_scloud_stest-z-fails.sh.log" 2>/dev/null && [ -f "$sb/fl21/.run-complete" ]; then
+  pass "L21: the failing suite keeps its log and the run is complete"
+else
+  fail "L21: the failing suite's log or .run-complete is missing: $(find "$sb/fl21" -type f | tr '\n' ' ')"
 fi
 
 rst_tally

@@ -1,20 +1,28 @@
 #!/usr/bin/env python3
 """Move an install's own files to the renamed names of slice W (the console to chief, leg to worker rename).
 
-  migrate-renamed-names.py [--check | --dry-run | --apply] [--registry FILE] FILE...
+  migrate-renamed-names.py [--check | --dry-run | --apply] [--registry FILE] [--backup-dir DIR [--relative-to ROOT]] FILE...
 
-A settings file (*.json) has every slice W `path` row rewritten in its hook commands: an old script or hook
+A fleet manifest (*.fleet.json) has its pre-rename worker array renamed to `workers`, rows and key order kept;
+one that already carries `workers` loses the old array, which no reader took over `workers`. --apply rewrites a
+manifest under its own lock (<manifest>.lock, the one fleet-manifest.sh takes) and skips, with a warning, one whose
+lock is a link or is held. himmel-update runs --apply on the handover root's manifests itself.
+Any other *.json FILE is a settings file: every slice W `path` row is rewritten in its hook commands: an old script or hook
 path becomes its new path, matched as a whole path run (the rule of move-renamed-dirs.sh). A permissions rule
 naming an old path stays and gains the renamed rule beside it. A script name the registry marks for
 removal (remove-at X) whose file is gone from this checkout is renamed the same way. Any other FILE is an env file: a line
 that assigns an old slice W `env` name (`NAME=` or `export NAME=`) is renamed to the new name, value kept.
   --check    print "<count>\t<file>" for each file with old names; exit 1 when any is pending.
   --dry-run  print the lines it would change as a diff with no context; change nothing. (default) An env
-             file's values, and a settings file's "env" values, print as <masked>.
+             file's values, a settings file's "env" values, and fleet manifest values print as <masked>.
   --apply    copy FILE to FILE.bak-renamed-names first, then rewrite it in place.
+  --backup-dir DIR  with --apply: copy each FILE to DIR/<FILE's path under ROOT> instead (its absolute path without
+             the leading / when it is not under ROOT, or when no --relative-to is given), so the backup stays out of
+             the tree FILE lives in.
 A missing FILE is skipped. Exit 0 done or nothing pending, 1 --check found work, 2 usage or a bad registry.
 """
 import difflib
+import fcntl
 import json
 import os
 import re
@@ -24,6 +32,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT_EXT = (".sh", ".ts", ".mjs", ".js", ".py")
 SKIP_DIRS = {"fixtures", "node_modules", "testdata", "dist", ".git"}
+OLD_ROWS_KEY = "legs"  # old-term-ok: the pre-rename fleet manifest key this migration rewrites
 
 
 def live_names(root):
@@ -60,7 +69,6 @@ def rows(registry):
 def rename_paths(s, paths):
     n = 0
     for old, new, *anchored in paths:
-        # A bare script name is renamed only inside this checkout's scripts/ path: relative, under its root, or under $HIMMEL_REPO.
         if anchored:
             prefix = "(?:" + re.escape(anchored[0] + "/") + r"|\$HIMMEL_REPO/|\$\{HIMMEL_REPO\}/|\./)?"
             head = r"(?<![A-Za-z0-9_./+-])(" + prefix + r"scripts/(?:(?!\.\./)[A-Za-z0-9_.-]+/)*)"
@@ -109,6 +117,21 @@ def rewrite_settings(text, paths):
     return (json.dumps(data, indent=2, ensure_ascii=False) + "\n" if n else text), n
 
 
+def rewrite_manifest(text):
+    data = json.loads(text)
+    if not isinstance(data, dict) or OLD_ROWS_KEY not in data:
+        return text, 0
+    out = {}
+    for k, v in data.items():
+        if k == "workers" and (v is None or v is False):
+            out[k] = data[OLD_ROWS_KEY]
+        elif k != OLD_ROWS_KEY:
+            out[k] = v
+        elif "workers" not in data:
+            out["workers"] = v
+    return json.dumps(out, indent=2, ensure_ascii=False) + "\n", 1
+
+
 def rewrite_env(text, envs):
     n = 0
     for old, new in envs:
@@ -136,21 +159,30 @@ def mask_settings(text):
     return json.dumps(walk(json.loads(text), False), indent=2, ensure_ascii=False) + "\n"
 
 
+def mask_manifest(text):
+    return json.dumps({k: "<masked>" for k in json.loads(text)}, indent=2) + "\n"
+
+
 def main(argv):
-    usage = "usage: migrate-renamed-names.py [--check | --dry-run | --apply] [--registry FILE] FILE..."
+    usage = "usage: migrate-renamed-names.py [--check | --dry-run | --apply] [--registry FILE] [--backup-dir DIR [--relative-to ROOT]] FILE..."
     mode, registry, files = "dry-run", os.path.join(HERE, "..", "lib", "rename-aliases.tsv"), []
+    backup_dir, relative_to = "", ""
     it = iter(argv)
     for a in it:
         if a in ("--check", "--dry-run", "--apply"):
             mode = a[2:]
         elif a == "--registry":
             registry = next(it, "")
+        elif a == "--backup-dir":
+            backup_dir = next(it, "")
+        elif a == "--relative-to":
+            relative_to = next(it, "")
         elif a.startswith("-"):
             print(usage, file=sys.stderr)
             return 2
         else:
             files.append(a)
-    if not files:
+    if not files or (relative_to and not backup_dir):
         print(usage, file=sys.stderr)
         return 2
     try:
@@ -165,28 +197,63 @@ def main(argv):
     for f in files:
         if not os.path.isfile(f) or os.path.islink(f):
             continue
-        with open(f, encoding="utf-8") as fh:
-            before = fh.read()
-        try:
-            after, n = (rewrite_settings(before, paths) if f.endswith(".json") else rewrite_env(before, envs))
-        except ValueError as e:
-            print(f"migrate-renamed-names: {f}: not valid JSON ({e}); skipped", file=sys.stderr)
+        locked = f.endswith(".fleet.json") and mode == "apply"
+        if locked and os.path.islink(f + ".lock"):
+            print(f"migrate-renamed-names: {f}: its lock is a link; skipped", file=sys.stderr)
             continue
-        if not n:
-            continue
-        pending = 1
-        if mode == "check":
-            print(f"{n}\t{f}")
-        elif mode == "dry-run":
-            mask = mask_settings if f.endswith(".json") else mask_env
-            old, new = mask(before).splitlines(True), mask(after).splitlines(True)
-            sys.stdout.writelines(difflib.unified_diff(old, new, f, f + " (renamed)", n=0))
-        else:
-            shutil.copy2(f, f + ".bak-renamed-names")
-            with open(f, "w", encoding="utf-8") as fh:
-                fh.write(after)
-            print(f"rewrote {n} old names in {f} (backup {f}.bak-renamed-names)")
+        with open(f + ".lock", "a") if locked else open(os.devnull) as lock:
+            if locked:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    print(f"migrate-renamed-names: {f}: its lock is held; skipped", file=sys.stderr)
+                    continue
+            pending |= migrate_file(f, mode, paths, envs, backup_path(f, backup_dir, relative_to))
     return 1 if (mode == "check" and pending) else 0
+
+
+def backup_path(f, backup_dir, relative_to):
+    if not backup_dir:
+        return f + ".bak-renamed-names"
+    full = os.path.abspath(f)
+    root = os.path.abspath(relative_to) if relative_to else ""
+    rel = os.path.relpath(full, root) if root and os.path.commonpath([full, root]) == root else full.lstrip(os.sep)
+    return os.path.join(backup_dir, rel)
+
+
+def migrate_file(f, mode, paths, envs, backup):
+    with open(f, encoding="utf-8") as fh:
+        before = fh.read()
+    try:
+        if f.endswith(".fleet.json"):
+            after, n = rewrite_manifest(before)
+        elif f.endswith(".json"):
+            after, n = rewrite_settings(before, paths)
+        else:
+            after, n = rewrite_env(before, envs)
+    except ValueError as e:
+        print(f"migrate-renamed-names: {f}: not valid JSON ({e}); skipped", file=sys.stderr)
+        return 0
+    if not n:
+        return 0
+    if mode == "check":
+        print(f"{n}\t{f}")
+    elif mode == "dry-run":
+        if f.endswith(".fleet.json"):
+            mask = mask_manifest
+        else:
+            mask = mask_settings if f.endswith(".json") else mask_env
+        old, new = mask(before).splitlines(True), mask(after).splitlines(True)
+        sys.stdout.writelines(difflib.unified_diff(old, new, f, f + " (renamed)", n=0))
+    else:
+        os.makedirs(os.path.dirname(backup) or ".", exist_ok=True)
+        shutil.copy2(f, backup)
+        with open(f + ".tmp-renamed-names", "w", encoding="utf-8") as fh:
+            fh.write(after)
+        shutil.copymode(f, f + ".tmp-renamed-names")
+        os.replace(f + ".tmp-renamed-names", f)
+        print(f"rewrote {n} old names in {f} (backup {backup})")
+    return 1
 
 
 if __name__ == "__main__":

@@ -49,7 +49,6 @@ fi
 printf '20\n' > "$CLONE/.nvmrc"
 printf '1.4.4\n' > "$CLONE/.bun-version"
 
-# vm.mode=local so the VM-first gate lets a roll through; a separate case holds it.
 export HIMMEL_VM_MODE_CONFIG="$TMP/config.json"
 printf '{"vm":{"mode":"local"}}\n' > "$HIMMEL_VM_MODE_CONFIG"
 
@@ -59,14 +58,11 @@ mkdir -p "$STUBS" "$NPMROOT" || exit 1
 STATE="$TMP/state"
 mkdir -p "$STATE" || exit 1
 
-# codex lives under an npm node_modules tree, as on a real npm-global install.
 cat > "$NPMROOT/codex.js" <<'EOF'
 #!/bin/sh
 printf 'codex-cli %s\n' "$(cat "$STUB_STATE/codex.ver")"
 EOF
 ln -s "$NPMROOT/codex.js" "$STUBS/codex"
-# Output shape copied from this station's real `claude --version`:
-# "2.1.296 (Claude Code)"; `update` is the native self-updater.
 cat > "$STUBS/claude" <<'EOF'
 #!/bin/sh
 case "$1" in
@@ -103,11 +99,10 @@ printf '#!/bin/sh\nprintf "v20.1.0\\n"\n' > "$STUBS/node"
 chmod +x "$STUBS/claude" "$STUBS/npm" "$STUBS/bun" "$STUBS/node" "$NPMROOT/codex.js"
 export STUB_STATE="$STATE"
 
-# run_only <item> — output of `himmel-update.sh --only <item>`, rc in $RC
 RC=0
 run_only() {
     RC=0
-    OUT="$(cd "$CLONE" && PATH="$STUBS:/usr/bin:/bin" bash scripts/himmel-update.sh --only "$1" 2>&1)" || RC=$?
+    OUT="$(cd "$CLONE" && PATH="${PATH_PRE:-}$STUBS:/usr/bin:/bin" bash scripts/himmel-update.sh --only "$1" 2>&1)" || RC=$?
 }
 has() { grep -qE -- "$1" <<< "$OUT"; }
 
@@ -183,6 +178,45 @@ else
     assert_fail "BSD readlink → npm owner and upgrade: $OUT"
 fi
 rm -f "$STUBS/readlink"
+
+echo "codex CLI: a worker's codex-exec shim on PATH is skipped, the real install is judged"
+mkdir -p "$CLONE/scripts/codex" "$TMP/shimdir" || exit 1
+printf '#!/bin/sh\necho "codex-cli 9.9.9"\n' > "$CLONE/scripts/codex/codex-exec-shim.sh"
+chmod +x "$CLONE/scripts/codex/codex-exec-shim.sh"
+ln -s "$CLONE/scripts/codex/codex-exec-shim.sh" "$TMP/shimdir/codex"
+reset_state
+PATH_PRE="$TMP/shimdir:" run_only clis
+if [ "$RC" -eq 0 ] && has '^    codex +updated +0\.100\.0 -> 0\.200\.0' \
+    && grep -q 'install -g @openai/codex@latest' "$STATE/npm.log" 2>/dev/null; then
+    assert_pass "shim first on PATH: the real npm codex behind it is upgraded"
+else
+    assert_fail "shim first on PATH → real codex upgraded (rc=$RC): $OUT"
+fi
+
+reset_state
+CODEX_BIN="$TMP/shimdir/codex" PATH_PRE="$TMP/shimdir:" run_only clis
+if [ "$RC" -eq 0 ] && has '^    codex +updated +0\.100\.0 -> 0\.200\.0'; then
+    assert_pass "CODEX_BIN pointing at the shim falls through to the real codex"
+else
+    assert_fail "CODEX_BIN = shim → real codex upgraded (rc=$RC): $OUT"
+fi
+
+reset_state
+PATH_PRE="relative-dir:$TMP/shimdir:" run_only clis
+if [ "$RC" -eq 0 ] && has '^    codex +updated +0\.100\.0 -> 0\.200\.0'; then
+    assert_pass "a relative PATH entry before the shim does not stop the walk"
+else
+    assert_fail "relative PATH entry + shim → real codex upgraded (rc=$RC): $OUT"
+fi
+
+reset_state
+rm -f "$TMP/shimdir/codex"
+PATH_PRE="$TMP/shimdir:" run_only clis
+if [ "$RC" -eq 0 ] && has '^    codex +updated +0\.100\.0 -> 0\.200\.0'; then
+    assert_pass "no shim on PATH: behaviour unchanged (negative control)"
+else
+    assert_fail "no shim → unchanged npm upgrade (rc=$RC): $OUT"
+fi
 
 echo "claude CLI: held to the chief-launch floor and brought current"
 reset_state
@@ -269,7 +303,6 @@ fi
 
 reset_state
 RC=0
-# --check needs a reachable origin: a throwaway bare repo with the clone's HEAD pushed.
 git -C "$CLONE" -c user.name=t -c user.email=t@t commit --quiet --allow-empty -m init >/dev/null 2>&1
 git init --quiet --bare "$TMP/origin.git" >/dev/null 2>&1
 git -C "$CLONE" remote add origin "$TMP/origin.git" >/dev/null 2>&1
@@ -302,7 +335,7 @@ case "$1" in
 esac
 EOF
 chmod +x "$STUBS/pacman"
-STUB_CLAUDE_PATH="$(cd "$STUBS" && pwd -P)/claude" || exit 1  # the updater asks pacman about the physical path (/tmp is /private/tmp on macOS)
+STUB_CLAUDE_PATH="$(cd "$STUBS" && pwd -P)/claude" || exit 1
 export STUB_CLAUDE_PATH
 run_only clis
 if has 'needs you.*sudo pacman -Syu claude-code' && [ ! -f "$STATE/pm.log" ] \
@@ -324,7 +357,6 @@ else
     assert_fail "off-pin bun → NOT self-upgrading + remedy + skipped row, no upgrade run: $OUT"
 fi
 
-# bun owned by the system package manager: say who updates it, never the curl installer.
 cat > "$STUBS/pacman" <<'EOF'
 #!/bin/sh
 [ "$1" = "-Qo" ] && { echo "$2 is owned by bun 1.2.3-1"; exit 0; }
@@ -456,6 +488,33 @@ if has '^    plugins +up-to-date'; then
 else
     assert_fail "all installed → up-to-date row: $OUT"
 fi
+
+echo ""
+echo "Test: the version-compare helper is _semver_cmp, shared by the codex and claude syncs"
+SEMVER_FN="$TMP/semver-fn.sh"
+awk '/^_semver_cmp\(\) \{/{p=1} p{print} p&&/^\}/{exit}' "$SCRIPT" > "$SEMVER_FN"
+if [ -s "$SEMVER_FN" ]; then assert_pass "himmel-update.sh defines _semver_cmp"; else assert_fail "himmel-update.sh defines _semver_cmp"; fi
+if grep -q '_cli_proxy_version_cmp' "$SCRIPT"; then assert_fail "the old _cli_proxy_version_cmp name is gone"; else assert_pass "the old _cli_proxy_version_cmp name is gone"; fi
+for fn in _sync_codex_cli _sync_claude_cli; do
+    body="$(awk -v f="$fn" 'index($0, f "() {") == 1 {p=1} p{print} p&&/^\}/{exit}' "$SCRIPT")"
+    if grep -q '_semver_cmp "' <<< "$body"; then assert_pass "$fn compares through _semver_cmp"; else assert_fail "$fn compares through _semver_cmp"; fi
+done
+# shellcheck disable=SC1090  # the function file is extracted at run time
+semver_rc() { ( . "$SEMVER_FN" 2>/dev/null && _semver_cmp "$1" "$2" ); echo $?; }
+while IFS='|' read -r a b want desc; do
+    got="$(semver_rc "$a" "$b")"
+    if [ "$got" = "$want" ]; then assert_pass "_semver_cmp '$a' '$b' = $want ($desc)"; else assert_fail "_semver_cmp '$a' '$b' expected $want, got $got ($desc)"; fi
+done <<'CASES'
+1.2.3|1.2.4|0|older is behind
+1.2.4|1.2.3|1|newer is not behind
+1.2.3|1.2.3|1|equal is not behind
+v1.2.3|1.2.4|0|a leading v is ignored
+1.2.3-rc1|1.2.3|0|a prerelease is behind its stable
+1.2.3+b1|1.2.3|1|build metadata is not ordering
+custom|1.2.3|2|an unparseable version cannot compare
+1.2.3.4|1.2.3.5|2|a four-part core cannot compare
+|1.2.3|2|an empty side cannot compare
+CASES
 
 echo ""
 echo "Results: $pass passed, $fail failed"

@@ -1,23 +1,10 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2034  # LEDGER_* are set for the sourcing script
 # scripts/ledger/ledger-lib.sh - shared by ceiling-add.sh and ceiling-lookup.sh.
-# Sourced; defines functions only. Bash 3.2+.
-#
-# The ceilings ledger is <bucket>/specs/ledgers/ceilings.tsv, one per bucket,
-# where <bucket> is keyed on the repo under review (the cwd's checkout, or
-# --repo <owner/name>), never on where this script lives:
-#   HIMMEL_CEILINGS_LEDGER  the ledger file itself (tests point it at a fixture)
-#   HIMMEL_BUCKET_DIR       <bucket>, so the file is <bucket>/specs/ledgers/ceilings.tsv
-#   else                    go_resolve_root <this checkout> + go_verdict_scope <cwd's checkout> [<owner/name>]
-#
-# Rows: TSV, one header row, append-only, ten fields; a state change appends a
-# row with the same id and the newest row per id is that id's state.
+# Sourced; defines functions only. Bash 3.2+. Ledger: <bucket>/specs/ledgers/ceilings.tsv, keyed on the repo under review (cwd checkout or --repo), never on this script's location; override with HIMMEL_CEILINGS_LEDGER (the file; tests) or HIMMEL_BUCKET_DIR (<bucket>). Rows: TSV, one header, append-only, ten fields; the newest row per id is its state.
 
 LEDGER_HEADER=$'id\tfile\tanchor\tceiling\ttrigger\tticket\tstate\tdate\tpr\tnote'
 
-# ledger_resolve [<owner/name>]: set LEDGER_PATH and LEDGER_REPO (the bucket name
-# for messages) and return 0; on failure set LEDGER_WHY and return 1. The file
-# itself may not exist.
 ledger_resolve() {
     local repo="${1:-}" lib_dir anchor root scope top
     LEDGER_PATH="" LEDGER_REPO="" LEDGER_WHY=""
@@ -55,11 +42,6 @@ ledger_resolve() {
     return 0
 }
 
-# ledger_current <file>: print the newest row per id, in the order each id
-# first appeared. A row that is not ten fields, or a header that differs,
-# prints only `malformed ...` and returns 1. The file is read once; a last
-# line with no newline is an append still in progress and is left out, so a
-# reader racing a writer sees whole rows.
 ledger_current() {
     local snap
     snap=$(cat -- "$1" && printf x) || { echo "malformed ledger (unreadable)"; return 1; }
@@ -74,7 +56,6 @@ ledger_current() {
     '
 }
 
-# ledger_chars <text>: its length in characters (UTF-8 continuation bytes not counted).
 ledger_chars() {
     printf '%s' "$1" | LC_ALL=C tr -d '\200-\277' | wc -c | tr -d ' '
 }

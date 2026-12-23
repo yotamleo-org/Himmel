@@ -12,7 +12,7 @@ feedback loop that looks like a transcription bug. The physical jack is
 loopback blend and cannot pick up playback at all.
 
 Audio never leaves the machine — whisper.cpp is local, and the egress matrix
-classifies captured audio as voice-audio (local-speech only, HIMMEL-1522).
+classifies captured audio as voice-audio (local-speech only).
 The recording is deleted after transcription.
 
 Env:

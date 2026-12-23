@@ -82,19 +82,6 @@
 # version-specific behaviour the way a version check would.
 set -uo pipefail
 
-# looks_like_absolute_path VALUE -- true only if VALUE is a plausible
-# absolute path (POSIX /... or a Windows drive-letter form), used to
-# validate every `git rev-parse --path-format=absolute ...` result before
-# trusting it (see the GIT VERSION note above for why exit status alone is
-# not proof: older git echoes an unrecognised --path-format back as output
-# and still exits 0). Deliberately NOT also rejecting embedded newlines --
-# a worktree whose own path legitimately contains one is already covered
-# elsewhere in this installer and in check-main-ref-transaction.sh's test
-# suite (the newline-worktree-path case), and a genuine absolute path
-# still starts with `/` (or a drive letter) regardless of what it
-# contains further in -- while the garbage this validates against starts
-# with the echoed option text itself (`-`), which this prefix check alone
-# already rejects.
 looks_like_absolute_path() {
     case "$1" in
         /*|[A-Za-z]:[/\\]*) return 0 ;;
@@ -114,23 +101,11 @@ git rev-parse --show-toplevel >/dev/null 2>&1 || {
     exit 2
 }
 
-# THE single authoritative value (see DESIGN RULE above): stored ONCE via git
-# config, shared automatically by every linked worktree of this repo
-# (`--local` writes the shared repo config, not a per-worktree override --
-# proven empirically; `extensions.worktreeConfig` does not change this
-# unless `--worktree` is explicitly requested, which this never does).
-# Idempotent: setting the same key to the same value twice is a no-op as
-# far as anything downstream can observe.
 if ! git config --local himmel-main-ref.target "$check_script"; then
     echo "install-main-ref-transaction: could not record the target in git config (himmel-main-ref.target) -- refusing to install" >&2
     exit 2
 fi
 
-# install_one_hook HOOK_PATH -- idempotent single-location installer for the
-# STATIC shim (see DESIGN RULE above: no per-checkout data is interpolated into
-# it at all, so the same bytes are written everywhere). Prints its own
-# diagnostics; returns 0 on success, nonzero on failure (a foreign hook
-# already there, or a write/chmod failure).
 install_one_hook() {
     local hook_path="$1"
     local owner_marker="# himmel-main-ref-transaction-v1"
@@ -143,16 +118,6 @@ install_one_hook() {
         echo "install-main-ref-transaction: cannot create hooks directory for $hook_path" >&2
         return 2
     fi
-    # Write the shim to a SAME-DIRECTORY temp file, then `mv` it over
-    # hook_path -- never a direct `cat > hook_path` (a plain redirect opens
-    # the target O_TRUNC before a single byte of the new content is
-    # written, so a concurrent `git` operation racing this reinstall -- and
-    # reference-transaction fires on EVERY ref update -- can observe an
-    # empty or partially-written hook and proceed unprotected). A rename
-    # within one filesystem is atomic: any reader sees either the complete
-    # old hook or the complete new one, never a truncated file in between.
-    # Same directory (not $TMPDIR) so the rename cannot cross filesystems,
-    # which would make it a copy, not a rename.
     local tmp_path
     tmp_path=$(mktemp "$(dirname "$hook_path")/.himmel-main-ref-transaction.XXXXXX" 2>/dev/null) || {
         echo "install-main-ref-transaction: cannot create a temp file next to $hook_path" >&2
@@ -223,11 +188,6 @@ HOOK
         rm -f "$tmp_path"
         return 2
     fi
-    # Verify the bit actually took -- git silently ignores a non-executable
-    # hook on Unix, so a chmod that reported success but didn't stick (an
-    # unusual filesystem/mount) must not be reported as installed. Checked
-    # on the TEMP file, before the rename -- the live hook_path (if any)
-    # must never be touched by a write that ends up failing here.
     if [ ! -x "$tmp_path" ]; then
         echo "install-main-ref-transaction: $tmp_path is not executable after chmod +x -- refusing to report success" >&2
         rm -f "$tmp_path"
@@ -243,68 +203,16 @@ HOOK
     return 0
 }
 
-# ALWAYS enumerate and resolve EVERY EXISTING linked worktree individually
-# -- never assume core.hooksPath is shared just because THIS invocation's
-# own value is unset or absolute: `extensions.
-# worktreeConfig` lets any ONE worktree override core.hooksPath
-# independently of the others, so "usually shared" is not the same fact as
-# "always shared" -- this is a security guard, and an earlier version's
-# single-install shortcut for the unset/absolute case silently trusted that
-# assumption. `git worktree list` always lists every worktree regardless of
-# which one is invoking (including this one), and `git -C <worktree>
-# rev-parse --path-format=absolute --git-path hooks` resolves EACH
-# worktree's own hooks directory correctly no matter how core.hooksPath
-# ended up set there (shared, absolute, or a per-worktree override) -- so
-# looping unconditionally is both simpler and correct, replacing what used
-# to be a hookspath-value classification plus two separate code paths.
-#
-# SCOPE, stated plainly (a Suggestion this installer accepts as a real,
-# documented limitation rather than silently ignoring): this only covers
-# worktrees that exist AT INSTALL TIME. A worktree created afterwards has
-# no shim of its own and can move refs/heads/main unguarded until this
-# installer is re-run. There is no git hook for "a worktree was just
-# created" to hang an automatic re-install off; the honest fix is
-# operational, not code -- re-run this installer (or scripts/setup.sh /
-# scripts/setup-hooks.sh, which call it) after `git worktree add`. See
-# enforcement.md.
 ok_count=0
 fail_count=0
 enumeration_failed=0
 
-# `-z`: plain `git worktree list --porcelain`
-# newline-delimited output treats a worktree path that itself contains a
-# literal newline byte (legal on POSIX filesystems) as if it ended at that
-# newline -- the SAME "parse structured git output as plain text and get
-# bitten by an embedded newline" lesson the DESIGN RULE above designs OUT of
-# the target path, reappearing on the enumeration side. `-z`
-# NUL-terminates each field instead, so `read -r -d ''` below reads a
-# worktree path's embedded newline as ordinary path content rather than a
-# field boundary. Fed via process substitution, NOT captured into a
-# variable first -- `x=$(cmd -z)` truncates at the first NUL byte (bash
-# cannot store one in a variable), which would silently re-break this the
-# same way capturing into a plain `worktree_list` variable used to.
-# Process substitution alone discards the producer's exit status (`$?`
-# after the loop would be `read`'s, not `git worktree list`'s) -- so an
-# enumeration that emits SOME entries and then fails partway (a transient
-# git error mid-listing) used to be indistinguishable from one that
-# completed: the entries already seen install fine, ok_count/fail_count
-# both end up looking like full coverage, and the caller never learns that
-# worktrees beyond the failure point were never even seen. Captured here by
-# appending the producer's own exit status as one more NUL-terminated field
-# after its real output, in the SAME process-substitution subshell that ran
-# it -- so the loop below sees it as an ordinary extra record, matched by
-# its own case arm. Process substitution is kept (not a `| while` pipe) so
-# ok_count/fail_count still mutate the caller's own shell variables rather
-# than a subshell's copy.
 wt_enum_status=""
 while IFS= read -r -d '' wt_field; do
     case "$wt_field" in
         "worktree "*)
             wt_path="${wt_field#worktree }"
             wt_hooks_dir=$(git -C "$wt_path" rev-parse --path-format=absolute --git-path hooks 2>/dev/null) || wt_hooks_dir=""
-            # Validate the VALUE, not just the exit status -- see the GIT
-            # VERSION note above: git < 2.31 echoes an unrecognised
-            # --path-format=absolute back as output and still exits 0.
             if ! looks_like_absolute_path "$wt_hooks_dir"; then
                 echo "install-main-ref-transaction: could not resolve an absolute hooks directory for worktree $wt_path (got: '$wt_hooks_dir') -- skipping (NOT covered; this repo needs git >= 2.31 for --path-format, see this installer's own GIT VERSION note)" >&2
                 fail_count=$((fail_count + 1))
@@ -321,38 +229,14 @@ while IFS= read -r -d '' wt_field; do
 done < <(git worktree list --porcelain -z 2>/dev/null; printf 'wt_enum_status=%s\0' "$?")
 
 if [ "$wt_enum_status" != "0" ]; then
-    # Some (possibly zero) entries were processed above, but the producer
-    # itself did not report success -- coverage of anything beyond what was
-    # actually seen is unknown, the same "partial reported as complete"
-    # class the ok_count/fail_count bookkeeping below already guards for
-    # the per-location case. Reusing enumeration_failed (rather than a new
-    # flag) folds this into the SAME non-zero-exit policy that flag already
-    # drives further down.
     echo "install-main-ref-transaction: git worktree list --porcelain -z exited non-zero (status=${wt_enum_status:-unknown}) -- coverage of any worktree not already processed above is UNKNOWN" >&2
     enumeration_failed=1
 fi
 
 if [ "$ok_count" -eq 0 ] && [ "$fail_count" -eq 0 ]; then
-    # Enumeration itself produced nothing at all (old git without -z
-    # support, or some other failure) -- fall back to installing only into
-    # this worktree, so a genuine enumeration failure still leaves SOME
-    # protection rather than none. This is ITSELF the partial-coverage case
-    # Enumeration failing means this script has
-    # NO IDEA whether other worktrees exist, so even a successful install
-    # here can only ever mean "this one location is covered" -- never
-    # "every location is covered". Recorded via enumeration_failed, not
-    # fail_count (there was no per-location failure to count -- the failure
-    # is that enumeration could not tell us how many locations there are),
-    # but it must drive the SAME non-zero-exit-on-anything-less-than-full-
-    # coverage policy the fail_count>0 branch below enforces, or this path
-    # keeps the exact "partial coverage indistinguishable from full
-    # coverage" property that policy exists to prevent.
     echo "install-main-ref-transaction: could not enumerate worktrees (git worktree list --porcelain -z produced no output) -- installing only into this worktree; others are NOT covered" >&2
     enumeration_failed=1
     this_hooks_dir=$(git rev-parse --path-format=absolute --git-path hooks 2>/dev/null) || this_hooks_dir=""
-    # Validate the VALUE, not just the exit status -- see the GIT VERSION
-    # note above: git < 2.31 echoes an unrecognised --path-format=absolute
-    # back as output and still exits 0.
     if ! looks_like_absolute_path "$this_hooks_dir"; then
         echo "install-main-ref-transaction: could not resolve an absolute hooks directory for this worktree (got: '$this_hooks_dir') -- refusing to install (this repo needs git >= 2.31 for --path-format, see this installer's own GIT VERSION note)" >&2
         exit 2
@@ -369,15 +253,6 @@ if [ "$ok_count" -eq 0 ]; then
     exit 2
 fi
 if [ "$fail_count" -gt 0 ]; then
-    # Partial failure: some location(s) DID get the
-    # guard installed -- those are kept, there is no rollback -- but a
-    # caller that only checks this script's exit code must be able to tell
-    # "every location is protected" apart from "some are, some are not".
-    # Reporting exit 0 here made that impossible: a partially-covered repo
-    # looked identical to a fully-covered one to anything scripting against
-    # this installer. Exit non-zero so partial coverage is never
-    # indistinguishable from complete coverage, while still leaving every
-    # successfully-installed hook in place.
     echo "install-main-ref-transaction: WARNING: $fail_count of $((ok_count + fail_count)) location(s) did NOT get the guard installed (see above) -- those are NOT protected" >&2
     exit 1
 fi

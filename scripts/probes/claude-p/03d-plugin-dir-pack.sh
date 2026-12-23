@@ -2,9 +2,6 @@
 # launch-profile-ok-file: experiment probe; it measures a specific headless claude config, so a role profile would change the measurement
 # Probe 3d: --plugin-dir as the
 # pack mechanism. A minimal plugin (.claude-plugin/plugin.json + skills/) loaded
-# via --plugin-dir, no --bare, no --add-dir. Reports whether the skill is listed
-# under the namespaced name (probe-plugin:probe-skill), the bare name, or both.
-# Verified by ARTIFACT: the stream-json init event.
 # shellcheck source=./common.sh
 # shellcheck disable=SC1091
 . "$(dirname "${BASH_SOURCE[0]}")/common.sh"
@@ -31,4 +28,4 @@ fakekey_run "$RUN" --plugin-dir "$PLUGINDIR" --output-format stream-json --verbo
 echo "03d rc=$(cat "$RUN/rc")"
 probe_skill_discovered "$RUN" probe-plugin:probe-skill; ns=$?
 probe_skill_discovered "$RUN" probe-skill; bare=$?
-[ "$ns" = 0 ] || [ "$bare" = 0 ] # either supported name counts as discovered
+[ "$ns" = 0 ] || [ "$bare" = 0 ]

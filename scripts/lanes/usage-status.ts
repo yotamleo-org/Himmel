@@ -7,7 +7,7 @@
 // PER-BANK READER CONTRACT. Each bank is measured or unmeasurable
 // (with the reason):
 //
-//   claude — readClaudeBank, live-window gated (unchanged). omitReason or zero
+//   claude — readClaudeBank, live-window gated (idle empty 5h: 0%). omitReason or zero
 //            readings => unmeasurable; never a fabricated number.
 //   codex  — readCodexDisplay, a TTL-gated CACHE read. The
 //            source of truth is `codex app-server`
@@ -31,8 +31,7 @@
 // (a reading with no window attribution is incomparable across a weekly
 // reset) is now closed structurally: the probe captures resetsAt per
 // limit, and readCodexBankCache drops any limit whose window already reset.
-// spawn-claudex's dispatch preflight read the same file the same way and was
-// therefore refusing EVERY claudex dispatch; it now reads this cache too.
+// The codex dispatch preflight reads this cache too.
 // readCodexBank (sessions rollouts, quota-sources.ts) and scripts/lanes/bench/*
 // are DIFFERENT consumers of ~/.codex and are intentionally untouched here.
 // Do NOT read "mis-route" as "and then it falls through" (still
@@ -40,7 +39,7 @@
 // guard-implementor-dispatch.sh lane_funded() "skipping it, not refusing
 // toward it" — fires only on `spent`. A `funded` verdict does the OPPOSITE:
 // it refuses the in-process Agent dispatch and names that lane.
-// The codex funded threshold and spawn-claudex's refuse point are now ONE
+// The codex funded threshold and the dispatch refuse point are now ONE
 // value (funded-max-pct.mjs, default 90), so no 90-98% disagreement band
 // remains for codex; other banks keep their 99 default.
 import { spawnSync } from "node:child_process";
@@ -48,7 +47,6 @@ import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } 
 import { dirname, join } from "node:path";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { createHash } from "node:crypto";
 import {
   defaultClaudeCachePath,
   readClaudeBank,
@@ -60,6 +58,7 @@ import {
 import { fundedMaxPctForBank } from "./funded-max-pct.mjs";
 import {
   CODEX_USAGE_PROBE_REMEDY,
+  currentAccountHash,
   formatMeasured,
   formatUnmeasurable,
   guardState,
@@ -71,12 +70,7 @@ const BANK_IDS = ["claude", "codex"] as const;
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const LANES_PATH = process.env.LANES_REGISTRY || join(SCRIPT_DIR, "lanes.json");
-// the machine-local overlay resolve.mjs loadRegistry() layers on
-// top of the base registry. The bank probe must read the SAME overlay so an
-// overlay-only quota bank gets a real status instead of "no status returned".
 const LOCAL_LANES_PATH = join(SCRIPT_DIR, "lanes.local.json");
-// codex bank read comes from the probe's TTL'd cache (default
-// TTL 6h). See the header for why bank-status only ever READS this file.
 const CODEX_USAGE_TTL_DEFAULT_SECONDS = 6 * 60 * 60;
 const nowMs = Date.now();
 const env = process.env;
@@ -90,23 +84,6 @@ function positiveEnvNumber(v: string | undefined): number | null {
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
-// mirrors scripts/lib/usage-cache-identity.sh's
-// current_account_hash — same source (.oauthAccount.accountUuid), same
-// 16-hex sha256 prefix — so a bash-produced cache and this TS reader agree.
-function currentAccountHash(env: NodeJS.ProcessEnv): string | null {
-  const configPath = env.CLAUDE_ACCOUNT_CONFIG?.trim() || join(env.HOME ?? homedir(), ".claude.json");
-  try {
-    const parsed = JSON.parse(readFileSync(configPath, "utf8"));
-    const uuid = parsed?.oauthAccount?.accountUuid;
-    if (typeof uuid !== "string" || !uuid) return null;
-    return createHash("sha256").update(uuid).digest("hex").slice(0, 16);
-  } catch {
-    return null;
-  }
-}
-
-// One short field, appended only when the cache is new enough to carry
-// derived_at (legacy caches stay silent - see the "shipped lanes" test).
 function claudeProvenanceSuffix(): string {
   const provenance = readClaudeCacheProvenance(claudeCache);
   if (!provenance) return "";
@@ -122,16 +99,6 @@ type DisplayResult =
   | { kind: "measured"; readings: CodexCacheReading[] }
   | { kind: "unmeasurable"; reason: string };
 
-// a stale or missing codex cache is refreshed by ONE bounded probe
-// run, so the chief's bank line stops reading codex=? for days. Guards:
-//   - one refresher at a time (mkdir lock beside the cache); a concurrent
-//     caller waits inside the same box, then re-reads the cache;
-//   - the whole attempt is time-boxed (CODEX_USAGE_REFRESH_BOX_MS, default 30s);
-//     the probe gets SIGTERM, whose handler reaps the codex app-server tree;
-//   - a failed or hung attempt is not retried for CODEX_USAGE_REFRESH_BACKOFF_MS
-//     (attempt stamp), so a broken codex costs one box, not one box per call;
-//   - an overridden CODEX_USAGE_CACHE without CODEX_USAGE_PROBE_CMD is a test/ops
-//     seam and never spawns the real codex.
 const REFRESH_BOX_MS = positiveEnvNumber(env.CODEX_USAGE_REFRESH_BOX_MS) ?? 30_000;
 const REFRESH_BACKOFF_MS = positiveEnvNumber(env.CODEX_USAGE_REFRESH_BACKOFF_MS) ?? 300_000;
 const REFRESH_LOCK_STALE_MS = REFRESH_BOX_MS + 30_000;
@@ -147,26 +114,21 @@ function refreshCodexCache(cachePath: string): void {
   const deadline = Date.now() + REFRESH_BOX_MS;
   try {
     mkdirSync(dirname(cachePath), { recursive: true });
-    // the backoff only covers a FINISHED attempt: while a lock is held the stamp is the
-    // active refresher's, and this caller waits for it instead of reading it as a failure
     const stampAt = (): number => { try { return statSync(stamp).mtimeMs; } catch { return 0; } };
     const stampOnEntry = stampAt();
     if (!existsSync(lock) && Date.now() - stampOnEntry < REFRESH_BACKOFF_MS) return;
     for (;;) {
       try {
         mkdirSync(lock);
-        // a refresher finished while this caller waited: its result is re-read, not re-probed
         if (stampAt() !== stampOnEntry) { rmSync(lock, { recursive: true, force: true }); return; }
         break;
       } catch (error) {
-        // anything but "someone holds the lock" (unwritable dir, ...) cannot be waited out
         if (!(typeof error === "object" && error && "code" in error && error.code === "EEXIST")) return;
         if (Date.now() >= deadline) return;
         try {
           if (Date.now() - statSync(lock).mtimeMs > REFRESH_LOCK_STALE_MS) { rmSync(lock, { recursive: true, force: true }); continue; }
-        } catch { continue; } // lock vanished between the two calls: retry the mkdir
+        } catch { continue; }
         sleepMs(200);
-        // the holder may have finished: the cache is re-read by the caller either way
         if (!existsSync(lock)) return;
       }
     }
@@ -183,9 +145,8 @@ function refreshCodexCache(cachePath: string): void {
       killSignal: "SIGTERM",
     });
   } catch {
-    /* a failed refresh leaves the cache as it was: the caller reports unmeasurable */
   } finally {
-    try { rmSync(lock, { recursive: true, force: true }); } catch { /* best effort */ }
+    try { rmSync(lock, { recursive: true, force: true }); } catch {}
   }
 }
 
@@ -223,10 +184,6 @@ function detail(result: DisplayResult): string {
   return formatMeasured(result.readings);
 }
 
-// load the base registry and, when no explicit LANES_REGISTRY
-// override is set, the lanes.local.json overlay — the same gating resolve.mjs
-// loadRegistry() uses (LANES_REGISTRY replaces wholesale; no overlay on top).
-// resolveBankTargets merges the two so an overlay-only quota bank is probed.
 function readLaneRegistry(): { base: object; local: object | null } {
   let base: object = {};
   try { base = JSON.parse(readFileSync(LANES_PATH, "utf8")); } catch { base = {}; }
@@ -253,10 +210,6 @@ for (const { lane, bank, quota } of targets.withBank) {
     }
     bankCache.set(bank, result);
   }
-  // resolve the ACTIVE access path explicitly. A failed
-  // selection (missing paths, out-of-range index) is a registry ERROR, not a
-  // paths[0] fallback — the verdict goes unknown and the diagnostic lands on
-  // stderr, keeping stdout the machine surface (<lane> <state> <detail>).
   const active = resolveActiveAccessPath(quota);
   if (!active.ok) {
     process.stderr.write(`bank-status: lane '${lane}': ${active.reason} — guard unknown\n`);

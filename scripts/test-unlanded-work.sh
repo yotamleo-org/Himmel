@@ -2,21 +2,21 @@
 # Smoke test for scripts/unlanded-work.sh — hermetic: builds a
 # throwaway git repo per case, stubs gh via GH_CMD so no test hits the network.
 # Usage: bash scripts/test-unlanded-work.sh
+KP=HIMMEL
+kp=$(printf "%s" "$KP" | tr '[:upper:]' '[:lower:]')
 set -uo pipefail
 
-# grepq <text> [grep-args...] — a here-string, not a pipeline: grep -q under pipefail SIGPIPEs the producer.
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"
-SCRIPT="$REPO_ROOT/scripts/unlanded-work.sh"
+. "$REPO_ROOT/scripts/lib/prim.sh" || exit 1
+SCRIPT="${UNLANDED_WORK_SCRIPT:-$REPO_ROOT/scripts/unlanded-work.sh}"
 [ -f "$SCRIPT" ] || { echo "FAIL: $SCRIPT not found"; exit 1; }
 
 failures=0
 pass() { printf '  PASS  %s\n' "$1"; }
 fail() { printf '  FAIL  %s\n' "$1"; failures=$((failures+1)); }
 
-# make_repo <dir> — a base "main" (also aliased as origin/main, so the
-# script's default --base origin/main resolves without a real remote).
 make_repo() {
     local d="$1"
     mkdir -p "$d"
@@ -30,28 +30,6 @@ make_repo() {
     git -C "$d" update-ref refs/remotes/origin/main refs/heads/main
 }
 
-# commit_dated <dir> <hours-ago> <file> <content> [message] — commit on the
-# CURRENT branch with an explicit author/committer date <hours-ago> hours
-# before now (0 = now). Uses git's "@<unix-ts> +0000" date form — the one
-# format every git build parses unconditionally (unlike the approxidate
-# keywords "now" / "N hours ago", which this git build's GIT_AUTHOR_DATE
-# parser rejects outright: `fatal: invalid date format: now`) — so no
-# `date -d` dependency and no cross-platform/cross-git-version guessing.
-#
-# [message] defaults to "work: $f" (every pre-existing call site is
-# unaffected). Pass a distinct one whenever two commit_dated calls would
-# otherwise be IDENTICAL commit objects: same file, same content, same
-# hours_ago, same default message, AND the same parent (e.g. a branch-side
-# commit and a main-side commit made right after `checkout main`, before
-# main has diverged). If both calls also land in the same wall-clock second
-# (ts collision — a real risk on a fast machine, not a hypothetical), every
-# field git hashes — tree, parent, message, author date, committer date — is
-# equal, so git produces the SAME SHA for both: main and the branch become
-# literally the same commit. `rev-list --count BASE..branch` is then 0, the
-# `[ "$ahead" -gt 0 ] || continue` guard in unlanded-work.sh skips the branch
-# entirely, and the fixture's row goes MISSING (not misclassified) — the
-# "reverse-applies"/"human report" flake. Give the second commit
-# a distinct message to force a distinct object.
 commit_dated() {
     local d="$1" hours_ago="$2" f="$3" content="$4" msg="${5:-work: $3}" ts
     ts=$(( $(date +%s) - hours_ago * 3600 ))
@@ -60,32 +38,83 @@ commit_dated() {
     GIT_AUTHOR_DATE="@$ts +0000" GIT_COMMITTER_DATE="@$ts +0000" git -C "$d" commit -q -m "$msg"
 }
 
-# make_gh_stub <dir> <branch:state:number[:sha[:base]] ...> — a gh stub
-# answering `gh pr list --state all --limit 1000 --json
-# headRefName,number,state,headRefOid,baseRefName` with a fixed JSON array
-# built from the given rows (state is OPEN|MERGED|CLOSED). sha is optional
-# (defaults to empty, i.e. never matches a real tip) — a MERGED row only
-# counts when its sha equals the branch's CURRENT tip.
-# The base is optional (defaults to "main", matching every existing
-# test's --base main) — a MERGED row only counts when its base equals the
-# script's configured base.
 make_gh_stub() {
     local d="$1"; shift
     mkdir -p "$d"
-    local rows="" row branch state number sha base sep=""
+    local row branch state number sha base
+    : > "$d/rows.ndjson"
     for row in "$@"; do
         IFS=: read -r branch state number sha base <<< "$row"
-        rows="${rows}${sep}{\"headRefName\":\"$branch\",\"state\":\"$state\",\"number\":$number,\"headRefOid\":\"${sha:-}\",\"baseRefName\":\"${base:-main}\"}"
-        sep=","
+        jq -nc --arg b "$branch" --arg s "$state" --argjson n "$number" --arg o "${sha:-}" --arg base "${base:-main}" \
+            '{headRefName:$b,state:$s,number:$n,headRefOid:$o,baseRefName:$base}' >> "$d/rows.ndjson"
     done
-    cat > "$d/gh" <<EOF
+    jq -s . "$d/rows.ndjson" > "$d/rows.json"
+    : > "$d/calls.log"
+    : > "$d/assoc.tsv"
+    cat > "$d/gh" <<'STUB'
 #!/bin/sh
-echo '[$rows]'
-EOF
+# Answers only `gh api graphql`; every call is logged. $d/mode picks a failure:
+# fail (exit 1), ratelimit / partial (GraphQL errors), truncated / truncated-assoc (hasNextPage), garbage.
+# A query whose structure does not match its variables is refused like GitHub would.
+d=$(dirname "$0")
+echo "$1 $2" >> "$d/calls.log"
+[ "$1" = api ] && [ "$2" = graphql ] || exit 1
+mode=$(cat "$d/mode" 2>/dev/null)
+[ "$mode" = fail ] && exit 1
+names=""; oids=""; q=""
+nl='
+'
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -f)
+            case "$2" in
+                n[0-9]*=*) names="$names$2$nl"; printf '%s\n' "$2" >> "$d/args.log" ;;
+                o[0-9]*=*) oids="$oids$2$nl" ;;
+                query=*) q="${2#query=}"; printf '%s\n' "$q" >> "$d/query.log" ;;
+            esac
+            shift 2 ;;
+        *) shift ;;
+    esac
+done
+gql_validate() {
+    printf '%s\n' "$3" | grep -qF 'query($owner:String!,$name:String!' || return 1
+    n=$(printf '%s\n' "$1" | grep -c .); [ "$n" -gt 0 ] || return 1
+    [ "$n" = "$(printf '%s\n' "$2" | grep -c .)" ] || return 1
+    while IFS= read -r l; do
+        [ -n "$l" ] || continue
+        k=${l%%=*}; k=${k#n}
+        printf '%s\n' "$3" | grep -qF "b$k:pullRequests(headRefName:\$n$k," || return 1
+        printf '%s\n' "$3" | grep -qF "t$k:object(oid:\$o$k){" || return 1
+        printf '%s\n' "$3" | grep -qF "\$o$k:GitObjectID!" || return 1
+        o=$(printf '%s\n' "$2" | grep "^o$k=" | head -1); o=${o#o$k=}
+        printf '%s' "$o" | grep -qE '^[0-9a-f]{40}$' || return 1
+    done <<GQLEOF
+$1
+GQLEOF
+}
+gql_validate "$names" "$oids" "$q" || exit 1
+printf '%s\n' "$q" | grep -qF 'associatedPullRequests(first:10){pageInfo{hasNextPage}' || exit 1
+case "$mode" in
+    ratelimit) echo '{"errors":[{"type":"RATE_LIMITED","message":"API rate limit exceeded"}]}'; exit 0 ;;
+    garbage) echo 'not json'; exit 0 ;;
+    nulls) echo '{"data":{"repository":{"b0":null}}}'; exit 0 ;;
+    empty) echo '{"data":{"repository":{}}}'; exit 0 ;;
+esac
+jq -n --slurpfile rows "$d/rows.json" --arg names "$names" --arg oids "$oids" --rawfile assoc "$d/assoc.tsv" --arg mode "$mode" '
+    $rows[0] as $r
+    | ($names | split("\n") | map(select(length > 0) | capture("^n(?<k>[0-9]+)=(?<v>.*)$"))) as $n
+    | ($oids | split("\n") | map(select(length > 0) | capture("^o(?<k>[0-9]+)=(?<v>.*)$"))) as $o
+    | ($assoc | split("\n") | map(select(length > 0) | split("\t"))) as $a
+    | {data: {repository: ([$n[] | . as $x
+          | ($o | map(select(.k == $x.k))[0].v) as $sha
+          | {key: "b\($x.k)", value: {pageInfo: {hasNextPage: ($mode == "truncated")}, nodes: [$r[] | select(.headRefName == $x.v)]}},
+            {key: "t\($x.k)", value: {associatedPullRequests: {pageInfo: {hasNextPage: ($mode == "truncated-assoc")},
+                nodes: [$r[] | . as $pr | select($pr.headRefOid == $sha or any($a[]; .[0] == $sha and (.[1] | tonumber) == $pr.number))]}}}] | from_entries)}}
+    + (if $mode == "partial" then {errors: [{message: "partial"}]} else {} end)'
+STUB
     chmod +x "$d/gh"
 }
 
-# tsv_row <tsv> <branch> — the matching TSV row (empty if none).
 tsv_row() { printf '%s\n' "$1" | awk -F'\t' -v b="$2" '$2==b'; }
 
 echo "== --help exits 0 =="
@@ -111,10 +140,6 @@ t="$(mktemp -d)"; make_repo "$t/repo"
 git -C "$t/repo" checkout -q -b feat/reverse-applies
 commit_dated "$t/repo" 0 extra.md "reverse-apply me"
 git -C "$t/repo" checkout -q main
-# Land the SAME content on main (a different commit, same net diff) so the
-# branch's delta reverse-applies against main's current tree. Distinct
-# message (see commit_dated) so this doesn't collapse to the branch-side
-# commit's exact SHA when both land in the same wall-clock second.
 commit_dated "$t/repo" 0 extra.md "reverse-apply me" "landed on main: extra.md"
 out="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main --tsv 2>&1)"
 row="$(tsv_row "$out" feat/reverse-applies)"
@@ -127,14 +152,14 @@ rm -rf "$t"
 
 echo "== branch conflicts with main, ticket key ON main -> LANDED-ELSEWHERE =="
 t="$(mktemp -d)"; make_repo "$t/repo"
-git -C "$t/repo" checkout -q -b fix/himmel-9101-thing
+git -C "$t/repo" checkout -q -b "fix/${kp}-9101-thing"
 commit_dated "$t/repo" 0 conflict.md "branch version"
 git -C "$t/repo" checkout -q main
 commit_dated "$t/repo" 0 conflict.md "main version, different content"
-git -C "$t/repo" commit -q --amend -m "fix: [HIMMEL-9101] landed a different way"
+git -C "$t/repo" commit -q --amend -m "fix: [${KP}-9101] landed a different way"
 out="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main --tsv 2>&1)"
-row="$(tsv_row "$out" fix/himmel-9101-thing)"
-if grepq "$row" '^LANDED-ELSEWHERE' && grepq "$row" -F 'HIMMEL-9101 landed on main as'; then
+row="$(tsv_row "$out" "fix/${kp}-9101-thing")"
+if grepq "$row" '^LANDED-ELSEWHERE' && grepq "$row" -F ''"${KP}"'-9101 landed on main as'; then
     pass "conflict + key-on-main -> LANDED-ELSEWHERE"
 else
     fail "conflict + key-on-main -> $row"
@@ -143,13 +168,13 @@ rm -rf "$t"
 
 echo "== branch conflicts with main, key on main but landing covers only part of the branch's files -> UNLANDED-LIVE =="
 t="$(mktemp -d)" || exit 1; make_repo "$t/repo"
-git -C "$t/repo" checkout -q -b fix/himmel-9103-thing
+git -C "$t/repo" checkout -q -b "fix/${kp}-9103-thing"
 commit_dated "$t/repo" 0 conflict.md "branch version"
 commit_dated "$t/repo" 0 extra-only-on-branch.md "never landed"
 git -C "$t/repo" checkout -q main
-commit_dated "$t/repo" 0 conflict.md "main version, different content" "fix: [HIMMEL-9103] first slice only"
+commit_dated "$t/repo" 0 conflict.md "main version, different content" "fix: [${KP}-9103] first slice only"
 out="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main --tsv 2>&1)"
-row="$(tsv_row "$out" fix/himmel-9103-thing)"
+row="$(tsv_row "$out" "fix/${kp}-9103-thing")"
 if grepq "$row" '^UNLANDED-LIVE' && grepq "$row" -F 'extra-only-on-branch.md'; then
     pass "conflict + key-on-main covering only part of the delta -> UNLANDED-LIVE"
 else
@@ -159,13 +184,13 @@ rm -rf "$t"
 
 echo "== branch conflicts with main, ticket key NOT on main -> STALE =="
 t="$(mktemp -d)"; make_repo "$t/repo"
-git -C "$t/repo" checkout -q -b fix/himmel-9102-thing
+git -C "$t/repo" checkout -q -b "fix/${kp}-9102-thing"
 commit_dated "$t/repo" 0 conflict.md "branch version"
 git -C "$t/repo" checkout -q main
 commit_dated "$t/repo" 0 conflict.md "unrelated main version"
 out="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main --tsv 2>&1)"
-row="$(tsv_row "$out" fix/himmel-9102-thing)"
-if grepq "$row" '^STALE' && grepq "$row" -F 'no HIMMEL-9102 commit on main'; then
+row="$(tsv_row "$out" "fix/${kp}-9102-thing")"
+if grepq "$row" '^STALE' && grepq "$row" -F 'no '"${KP}"'-9102 commit on main'; then
     pass "conflict + no key-on-main -> STALE"
 else
     fail "conflict + no key-on-main -> $row"
@@ -174,11 +199,11 @@ rm -rf "$t"
 
 echo "== branch applies cleanly, no PR -> UNLANDED-LIVE =="
 t="$(mktemp -d)"; make_repo "$t/repo"
-git -C "$t/repo" checkout -q -b feat/himmel-9103-clean
+git -C "$t/repo" checkout -q -b "feat/${kp}-9103-clean"
 commit_dated "$t/repo" 0 newfile.md "brand new content"
 git -C "$t/repo" checkout -q main
 out="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main --tsv 2>&1)"
-row="$(tsv_row "$out" feat/himmel-9103-clean)"
+row="$(tsv_row "$out" "feat/${kp}-9103-clean")"
 if grepq "$row" '^UNLANDED-LIVE'; then
     pass "clean apply, no PR -> UNLANDED-LIVE"
 else
@@ -188,11 +213,11 @@ rm -rf "$t"
 
 echo "== same branch backdated past the threshold -> AGED flag set =="
 t="$(mktemp -d)"; make_repo "$t/repo"
-git -C "$t/repo" checkout -q -b feat/himmel-9104-old
+git -C "$t/repo" checkout -q -b "feat/${kp}-9104-old"
 commit_dated "$t/repo" 50 newfile.md "old content"
 git -C "$t/repo" checkout -q main
 out="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main --tsv 2>&1)"
-row="$(tsv_row "$out" feat/himmel-9104-old)"
+row="$(tsv_row "$out" "feat/${kp}-9104-old")"
 aged="$(printf '%s' "$row" | awk -F'\t' '{print $5}')"
 if grepq "$row" '^UNLANDED-LIVE' && [ "$aged" = "1" ]; then
     pass "backdated branch -> AGED=1"
@@ -203,11 +228,11 @@ rm -rf "$t"
 
 echo "== --age-hours raises the threshold -> same branch no longer AGED =="
 t="$(mktemp -d)"; make_repo "$t/repo"
-git -C "$t/repo" checkout -q -b feat/himmel-9105-old2
+git -C "$t/repo" checkout -q -b "feat/${kp}-9105-old2"
 commit_dated "$t/repo" 50 newfile.md "old content"
 git -C "$t/repo" checkout -q main
 out="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main --age-hours 100 --tsv 2>&1)"
-row="$(tsv_row "$out" feat/himmel-9105-old2)"
+row="$(tsv_row "$out" "feat/${kp}-9105-old2")"
 aged="$(printf '%s' "$row" | awk -F'\t' '{print $5}')"
 if grepq "$row" '^UNLANDED-LIVE' && [ "$aged" = "0" ]; then
     pass "--age-hours 100 -> AGED=0 for a 50h-old branch"
@@ -218,12 +243,12 @@ rm -rf "$t"
 
 echo "== forge: open PR -> ACTIVE =="
 t="$(mktemp -d)"; make_repo "$t/repo"
-git -C "$t/repo" checkout -q -b feat/himmel-9106-active
+git -C "$t/repo" checkout -q -b "feat/${kp}-9106-active"
 commit_dated "$t/repo" 0 newfile.md "content"
 git -C "$t/repo" checkout -q main
-make_gh_stub "$t/stub" "feat/himmel-9106-active:OPEN:42"
+make_gh_stub "$t/stub" "feat/${kp}-9106-active:OPEN:42"
 out="$(cd "$t/repo" && GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main --tsv 2>&1)"
-row="$(tsv_row "$out" feat/himmel-9106-active)"
+row="$(tsv_row "$out" "feat/${kp}-9106-active")"
 if grepq "$row" '^ACTIVE' && grepq "$row" -F 'open PR #42'; then
     pass "forge open PR -> ACTIVE"
 else
@@ -233,14 +258,14 @@ rm -rf "$t"
 
 echo "== forge: merged PR at the CURRENT tip -> LANDED-ELSEWHERE (even though the delta still conflicts) =="
 t="$(mktemp -d)"; make_repo "$t/repo"
-git -C "$t/repo" checkout -q -b feat/himmel-9107-merged
+git -C "$t/repo" checkout -q -b "feat/${kp}-9107-merged"
 commit_dated "$t/repo" 0 conflict.md "branch version"
 git -C "$t/repo" checkout -q main
 commit_dated "$t/repo" 0 conflict.md "unrelated main version"
-tip9107="$(git -C "$t/repo" rev-parse feat/himmel-9107-merged)"
-make_gh_stub "$t/stub" "feat/himmel-9107-merged:MERGED:43:$tip9107"
+tip9107="$(git -C "$t/repo" rev-parse "feat/${kp}-9107-merged")"
+make_gh_stub "$t/stub" "feat/${kp}-9107-merged:MERGED:43:$tip9107"
 out="$(cd "$t/repo" && GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main --tsv 2>&1)"
-row="$(tsv_row "$out" feat/himmel-9107-merged)"
+row="$(tsv_row "$out" "feat/${kp}-9107-merged")"
 if grepq "$row" '^LANDED-ELSEWHERE' && grepq "$row" -F 'merged PR #43'; then
     pass "forge merged PR (tip match) -> LANDED-ELSEWHERE"
 else
@@ -248,18 +273,14 @@ else
 fi
 rm -rf "$t"
 
-# a MERGED PR recorded against a branch
-# name whose CURRENT tip has since moved (reused/rewound branch name) must
-# NOT be trusted as forge evidence — it falls through to the git-based rules
-# instead of asserting LANDED-ELSEWHERE off a stale tip.
 echo "== forge: merged PR at a STALE (non-current) tip -> NOT LANDED-ELSEWHERE via forge =="
 t="$(mktemp -d)"; make_repo "$t/repo"
-git -C "$t/repo" checkout -q -b feat/himmel-9115-stale-tip
+git -C "$t/repo" checkout -q -b "feat/${kp}-9115-stale-tip"
 commit_dated "$t/repo" 0 newfile.md "fresh content, never landed"
 git -C "$t/repo" checkout -q main
-make_gh_stub "$t/stub" "feat/himmel-9115-stale-tip:MERGED:99:0000000000000000000000000000000000000000"
+make_gh_stub "$t/stub" "feat/${kp}-9115-stale-tip:MERGED:99:0000000000000000000000000000000000000000"
 out="$(cd "$t/repo" && GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main --tsv 2>&1)"
-row="$(tsv_row "$out" feat/himmel-9115-stale-tip)"
+row="$(tsv_row "$out" "feat/${kp}-9115-stale-tip")"
 if grepq "$row" '^UNLANDED-LIVE'; then
     pass "forge merged PR (stale tip) -> falls through to UNLANDED-LIVE, not forge-asserted LANDED-ELSEWHERE"
 else
@@ -267,19 +288,15 @@ else
 fi
 rm -rf "$t"
 
-# a MERGED PR recorded against a DIFFERENT
-# base branch (never necessarily landed on the configured --base at all)
-# must not be trusted as forge evidence either -- same fall-through as a
-# stale tip.
 echo "== forge: merged PR against a DIFFERENT base branch -> NOT LANDED-ELSEWHERE via forge =="
 t="$(mktemp -d)"; make_repo "$t/repo"
-git -C "$t/repo" checkout -q -b feat/himmel-9117-wrong-base
+git -C "$t/repo" checkout -q -b "feat/${kp}-9117-wrong-base"
 commit_dated "$t/repo" 0 newfile2.md "fresh content, never landed on main"
 git -C "$t/repo" checkout -q main
-tip9117="$(git -C "$t/repo" rev-parse feat/himmel-9117-wrong-base)"
-make_gh_stub "$t/stub" "feat/himmel-9117-wrong-base:MERGED:100:$tip9117:some-other-branch"
+tip9117="$(git -C "$t/repo" rev-parse "feat/${kp}-9117-wrong-base")"
+make_gh_stub "$t/stub" "feat/${kp}-9117-wrong-base:MERGED:100:$tip9117:some-other-branch"
 out="$(cd "$t/repo" && GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main --tsv 2>&1)"
-row="$(tsv_row "$out" feat/himmel-9117-wrong-base)"
+row="$(tsv_row "$out" "feat/${kp}-9117-wrong-base")"
 if grepq "$row" '^UNLANDED-LIVE'; then
     pass "forge merged PR (wrong base) -> falls through to UNLANDED-LIVE, not forge-asserted LANDED-ELSEWHERE"
 else
@@ -289,11 +306,11 @@ rm -rf "$t"
 
 echo "== forge unavailable (--no-forge) -> classification stays LOUD, no crash, exit 0 =="
 t="$(mktemp -d)"; make_repo "$t/repo"
-git -C "$t/repo" checkout -q -b feat/himmel-9108-noforge
+git -C "$t/repo" checkout -q -b "feat/${kp}-9108-noforge"
 commit_dated "$t/repo" 0 newfile.md "content"
 git -C "$t/repo" checkout -q main
 out="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main --tsv 2>&1)"; rc=$?
-row="$(tsv_row "$out" feat/himmel-9108-noforge)"
+row="$(tsv_row "$out" "feat/${kp}-9108-noforge")"
 if [ "$rc" -eq 0 ] && grepq "$row" '^UNLANDED-LIVE'; then
     pass "--no-forge -> UNLANDED-LIVE (louder class), rc0"
 else
@@ -303,12 +320,12 @@ rm -rf "$t"
 
 echo "== stub gh FAILS -> fail-OPEN: treated as forge-unknown, classes stay LOUD, no crash =="
 t="$(mktemp -d)"; make_repo "$t/repo"
-git -C "$t/repo" checkout -q -b feat/himmel-9109-ghfail
+git -C "$t/repo" checkout -q -b "feat/${kp}-9109-ghfail"
 commit_dated "$t/repo" 0 newfile.md "content"
 git -C "$t/repo" checkout -q main
 mkdir -p "$t/stub"; printf '#!/bin/sh\nexit 1\n' > "$t/stub/gh"; chmod +x "$t/stub/gh"
 out="$(cd "$t/repo" && GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main --tsv 2>&1)"; rc=$?
-row="$(tsv_row "$out" feat/himmel-9109-ghfail)"
+row="$(tsv_row "$out" "feat/${kp}-9109-ghfail")"
 if [ "$rc" -eq 0 ] && grepq "$row" '^UNLANDED-LIVE'; then
     pass "gh failure -> fail-open, UNLANDED-LIVE, rc0"
 else
@@ -318,17 +335,17 @@ rm -rf "$t"
 
 echo "== --tsv column count and ordering =="
 t="$(mktemp -d)"; make_repo "$t/repo"
-git -C "$t/repo" checkout -q -b feat/himmel-9110-cols
+git -C "$t/repo" checkout -q -b "feat/${kp}-9110-cols"
 commit_dated "$t/repo" 0 newfile.md "content"
 git -C "$t/repo" checkout -q main
-git -C "$t/repo" worktree add -q "$t/wt-cols" feat/himmel-9110-cols
+git -C "$t/repo" worktree add -q "$t/wt-cols" "feat/${kp}-9110-cols"
 out="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main --tsv 2>&1)"
-row="$(tsv_row "$out" feat/himmel-9110-cols)"
+row="$(tsv_row "$out" "feat/${kp}-9110-cols")"
 ncols="$(printf '%s' "$row" | awk -F'\t' '{print NF}')"
 cls="$(printf '%s' "$row" | awk -F'\t' '{print $1}')"
 branch="$(printf '%s' "$row" | awk -F'\t' '{print $2}')"
 wt="$(printf '%s' "$row" | awk -F'\t' '{print $7}')"
-if [ "$ncols" -eq 7 ] && [ "$cls" = "UNLANDED-LIVE" ] && [ "$branch" = "feat/himmel-9110-cols" ] && [ -n "$wt" ]; then
+if [ "$ncols" -eq 7 ] && [ "$cls" = "UNLANDED-LIVE" ] && [ "$branch" = "feat/${kp}-9110-cols" ] && [ -n "$wt" ]; then
     pass "--tsv: 7 columns, CLASS first, BRANCH second, worktree path populated"
 else
     fail "--tsv columns -> ncols=$ncols cls=$cls branch=$branch wt=$wt"
@@ -338,15 +355,15 @@ rm -rf "$t"
 
 echo "== --class filters the TSV to one class =="
 t="$(mktemp -d)"; make_repo "$t/repo"
-git -C "$t/repo" checkout -q -b feat/himmel-9111-a
+git -C "$t/repo" checkout -q -b "feat/${kp}-9111-a"
 commit_dated "$t/repo" 0 a.md "a"
 git -C "$t/repo" checkout -q main
-git -C "$t/repo" checkout -q -b fix/himmel-9112-b
+git -C "$t/repo" checkout -q -b "fix/${kp}-9112-b"
 commit_dated "$t/repo" 0 b.md "b conflict"
 git -C "$t/repo" checkout -q main
 commit_dated "$t/repo" 0 b.md "unrelated"
 out="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main --class STALE --tsv 2>&1)"
-if grepq "$out" -F 'fix/himmel-9112-b' && ! grepq "$out" -F 'feat/himmel-9111-a'; then
+if grepq "$out" -F "fix/${kp}-9112-b" && ! grepq "$out" -F "feat/${kp}-9111-a"; then
     pass "--class STALE -> only STALE rows"
 else
     fail "--class STALE -> $out"
@@ -355,18 +372,16 @@ rm -rf "$t"
 
 echo "== human report: LANDED-ELSEWHERE drop commands present, STALE has none =="
 t="$(mktemp -d)"; make_repo "$t/repo"
-git -C "$t/repo" checkout -q -b glm/himmel-9113-landed
+git -C "$t/repo" checkout -q -b "glm/${kp}-9113-landed"
 commit_dated "$t/repo" 0 same.md "content"
 git -C "$t/repo" checkout -q main
-# Distinct message (see commit_dated) — same file/content/hours_ago as the
-# branch-side commit above would otherwise collapse to the same SHA.
 commit_dated "$t/repo" 0 same.md "content" "landed on main: same.md"
-git -C "$t/repo" checkout -q -b fix/himmel-9114-stale
+git -C "$t/repo" checkout -q -b "fix/${kp}-9114-stale"
 commit_dated "$t/repo" 0 conflict2.md "branch"
 git -C "$t/repo" checkout -q main
 commit_dated "$t/repo" 0 conflict2.md "unrelated"
 out="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main 2>&1)"
-if grepq "$out" -F 'git branch -D glm/himmel-9113-landed' \
+if grepq "$out" -F "git branch -D glm/${kp}-9113-landed" \
    && grepq "$out" -F 'No ready-to-run destructive command here on purpose'; then
     pass "human report: drop command for LANDED-ELSEWHERE, none for STALE"
 else
@@ -374,28 +389,14 @@ else
 fi
 rm -rf "$t"
 
-# the printed drop command must be
-# shell-safe-quoted (bash's own %q), not merely wrapped in "..." — a
-# double-quoted ref name does NOT neutralize "$(...)"/backticks, and git ref
-# names may legally contain either. Exercise a path with a literal space (the
-# cheapest real case: a Windows username with a space) to prove %q actually
-# escapes rather than passing through unquoted.
 echo "== human report: worktree path is shell-safe-quoted (%q) in the drop command (codex-5) =="
 t="$(mktemp -d)"; make_repo "$t/repo"
-git -C "$t/repo" checkout -q -b glm/himmel-9116-quoted
+git -C "$t/repo" checkout -q -b "glm/${kp}-9116-quoted"
 commit_dated "$t/repo" 0 same2.md "content"
 git -C "$t/repo" checkout -q main
-# Distinct message (see commit_dated) — same file/content/hours_ago as the
-# branch-side commit above would otherwise collapse to the same SHA.
 commit_dated "$t/repo" 0 same2.md "content" "landed on main: same2.md"
 mkdir -p "$t/with space"
-git -C "$t/repo" worktree add -q "$t/with space/wt-quoted" glm/himmel-9116-quoted
-# Derive the expected path from the script's OWN --tsv output, not from the
-# raw $t shell variable: on Windows Git Bash, `git worktree list` normalizes
-# a POSIX-form mktemp path (/tmp/tmp.XXXXX) to its Windows form
-# (C:/Users/.../AppData/Local/Temp/tmp.XXXXX) -- comparing against $t
-# directly would compare two different string representations of the same
-# location and never match, regardless of whether %q is correct.
+git -C "$t/repo" worktree add -q "$t/with space/wt-quoted" "glm/${kp}-9116-quoted"
 actual_wt="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main --tsv 2>&1 | awk -F'\t' '$1=="LANDED-ELSEWHERE"{print $7; exit}')"
 out="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main 2>&1)"
 expected_q="$(printf '%q' "$actual_wt")"
@@ -407,33 +408,31 @@ fi
 git -C "$t/repo" worktree remove --force "$t/with space/wt-quoted" >/dev/null 2>&1 || true
 rm -rf "$t"
 
-# ── pr<N> review refs classified by tip; readable SWEEP-ERROR;
-# --health alarms (LOST-COMMITS / SWEEP-ERROR). ────────────────────────────
-
 echo "== pr<N> review ref at or behind a MERGED PR's head -> LANDED-ELSEWHERE (matched by tip, not name) =="
 t="$(mktemp -d)"; make_repo "$t/repo"
-git -C "$t/repo" checkout -q -b feat/himmel-9200-prref
+git -C "$t/repo" checkout -q -b "feat/${kp}-9200-prref"
 commit_dated "$t/repo" 0 conflict.md "branch v1" "feat: first"
 mid9200="$(git -C "$t/repo" rev-parse HEAD)"
 commit_dated "$t/repo" 0 conflict.md "branch v2" "feat: second"
 head9200="$(git -C "$t/repo" rev-parse HEAD)"
-git -C "$t/repo" branch pr77 "$head9200"          # review snapshot AT the merged head
-git -C "$t/repo" branch pr78 "$mid9200"           # review snapshot BEHIND the merged head
+git -C "$t/repo" branch pr77 "$head9200"
+git -C "$t/repo" branch pr78 "$mid9200"
 git -C "$t/repo" checkout -q pr77
 commit_dated "$t/repo" 0 conflict.md "branch v3" "feat: post-merge extra"
-git -C "$t/repo" branch pr79 HEAD                 # review snapshot AHEAD of the merged head
+git -C "$t/repo" branch pr79 HEAD
 git -C "$t/repo" checkout -q main
 commit_dated "$t/repo" 0 conflict.md "unrelated main version" "main: unrelated"
 git -C "$t/repo" branch -f pr77 "$head9200"
-git -C "$t/repo" branch -D feat/himmel-9200-prref >/dev/null 2>&1
-make_gh_stub "$t/stub" "feat/himmel-9200-prref:MERGED:77:$head9200"
+git -C "$t/repo" branch -D "feat/${kp}-9200-prref" >/dev/null 2>&1
+make_gh_stub "$t/stub" "feat/${kp}-9200-prref:MERGED:77:$head9200"
+printf '%s\t77\n' "$mid9200" >> "$t/stub/assoc.tsv"
 out="$(cd "$t/repo" && GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main --tsv 2>&1)"
 r77="$(tsv_row "$out" pr77)"; r78="$(tsv_row "$out" pr78)"; r79="$(tsv_row "$out" pr79)"
 if grepq "$r77" '^LANDED-ELSEWHERE' && grepq "$r77" -F 'merged PR #77'; then pass "pr ref AT the merged head -> LANDED-ELSEWHERE"; else fail "pr ref at merged head -> $r77"; fi
 if grepq "$r78" '^LANDED-ELSEWHERE'; then pass "pr ref BEHIND the merged head -> LANDED-ELSEWHERE"; else fail "pr ref behind merged head -> $r78"; fi
 if grepq "$r79" '^STALE'; then pass "control: pr ref AHEAD of the merged head stays STALE (unlanded commits are never called landed)"; else fail "pr ref ahead of merged head -> $r79"; fi
-# A merged PR whose base is NOT the configured base proves nothing about landing on it.
-make_gh_stub "$t/stub" "feat/himmel-9200-prref:MERGED:77:$head9200:develop"
+make_gh_stub "$t/stub" "feat/${kp}-9200-prref:MERGED:77:$head9200:develop"
+printf '%s\t77\n' "$mid9200" >> "$t/stub/assoc.tsv"
 out="$(cd "$t/repo" && GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main --tsv 2>&1)"
 r77="$(tsv_row "$out" pr77)"
 if grepq "$r77" '^STALE'; then pass "control: merged PR into another base does not classify a pr ref LANDED"; else fail "pr ref, other-base PR -> $r77"; fi
@@ -443,15 +442,15 @@ echo "== tip lookup over many merged heads: same answer, no merge-base fork per 
 t="$(mktemp -d "${TMPDIR:-/tmp}/unlanded-tip.XXXXXX")" || exit 1; make_repo "$t/repo"
 rows=(); heads=()
 for i in 1 2 3 4 5 6; do
-    git -C "$t/repo" checkout -q -b "feat/himmel-930$i-m" main
+    git -C "$t/repo" checkout -q -b "feat/${kp}-930$i-m" main
     commit_dated "$t/repo" 0 "m$i.md" "merged $i" "feat: merged $i"
     heads[i]="$(git -C "$t/repo" rev-parse HEAD)"
-    rows+=("feat/himmel-930$i-m:MERGED:90$i:${heads[$i]}")
+    rows+=("feat/${kp}-930$i-m:MERGED:90$i:${heads[$i]}")
     git -C "$t/repo" checkout -q main
-    git -C "$t/repo" branch -q -D "feat/himmel-930$i-m"
+    git -C "$t/repo" branch -q -D "feat/${kp}-930$i-m"
 done
 git -C "$t/repo" branch pr90 "${heads[4]}"
-git -C "$t/repo" checkout -q -b feat/himmel-9390-ahead main
+git -C "$t/repo" checkout -q -b "feat/${kp}-9390-ahead" main
 commit_dated "$t/repo" 0 ahead.md "never merged" "feat: never merged"
 git -C "$t/repo" checkout -q main
 make_gh_stub "$t/stub" "${rows[@]}"
@@ -463,7 +462,7 @@ chmod +x "$t/bin/git"
 if ! out="$(cd "$t/repo" && PATH="$t/bin:$PATH" GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main --tsv 2>&1)"; then
     fail "tip lookup command exited nonzero -> $out"
 fi
-r90="$(tsv_row "$out" pr90)"; rahead="$(tsv_row "$out" feat/himmel-9390-ahead)"
+r90="$(tsv_row "$out" pr90)"; rahead="$(tsv_row "$out" "feat/${kp}-9390-ahead")"
 if grepq "$r90" '^LANDED-ELSEWHERE' && grepq "$r90" -F 'merged PR #904'; then pass "tip lookup: pr ref at the 4th of 6 merged heads -> merged PR #904"; else fail "tip lookup answer -> $r90"; fi
 if [ -n "$rahead" ] && ! grepq "$rahead" '^LANDED-ELSEWHERE'; then pass "tip lookup control: an ahead, unmerged branch is not called landed"; else fail "tip lookup ahead control -> $rahead"; fi
 n_fork="$(grep -c -F -e '--is-ancestor' "$t/mb.log" 2>/dev/null || true)"
@@ -472,19 +471,19 @@ rm -rf "$t"
 
 echo "== no merge base with base -> readable cause, never a raw rc =="
 t="$(mktemp -d)"; make_repo "$t/repo"
-git -C "$t/repo" checkout -q --orphan fix/himmel-9210-unrelated
+git -C "$t/repo" checkout -q --orphan "fix/${kp}-9210-unrelated"
 git -C "$t/repo" rm -rq -f . >/dev/null 2>&1
 commit_dated "$t/repo" 0 other-root.md "unrelated history" "root: unrelated"
 git -C "$t/repo" checkout -q main
 out="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main --tsv 2>&1)"
-row="$(tsv_row "$out" fix/himmel-9210-unrelated)"
+row="$(tsv_row "$out" "fix/${kp}-9210-unrelated")"
 if grepq "$row" -F 'no merge base with main' && ! grepq "$row" -F 'rc='; then
     pass "no-merge-base branch -> evidence names the cause, no raw rc"
 else
     fail "no-merge-base evidence -> $row"
 fi
 out="$(cd "$t/repo" && bash "$SCRIPT" --no-forge --base main --health 2>&1)"; rc=$?
-if [ "$rc" -eq 1 ] && grepq "$out" -E '^SWEEP-ERROR fix/himmel-9210-unrelated no merge base with main' && ! grepq "$out" -F 'rc='; then
+if [ "$rc" -eq 1 ] && grepq "$out" -E "^SWEEP-ERROR fix/${kp}-9210-unrelated no merge base with main" && ! grepq "$out" -F 'rc='; then
     pass "--health: no-merge-base -> SWEEP-ERROR line with the cause, rc1"
 else
     fail "--health no-merge-base -> rc=$rc out=$out"
@@ -493,58 +492,58 @@ rm -rf "$t"
 
 echo "== --health: LOST-COMMITS when a MERGED PR's branch tip is AHEAD of the merged head =="
 t="$(mktemp -d)"; make_repo "$t/repo"
-git -C "$t/repo" checkout -q -b feat/himmel-9220-lost
+git -C "$t/repo" checkout -q -b "feat/${kp}-9220-lost"
 commit_dated "$t/repo" 0 lost.md "shipped" "feat: shipped"
 head9220="$(git -C "$t/repo" rev-parse HEAD)"
 commit_dated "$t/repo" 0 lost2.md "post-merge commit that never landed" "feat: after merge"
-git -C "$t/repo" checkout -q -b feat/himmel-9221-clean "$head9220"      # control: exactly at the merged head
-git -C "$t/repo" checkout -q -b feat/himmel-9222-active "$head9220"     # control: ahead but an OPEN PR exists
+git -C "$t/repo" checkout -q -b "feat/${kp}-9221-clean" "$head9220"
+git -C "$t/repo" checkout -q -b "feat/${kp}-9222-active" "$head9220"
 commit_dated "$t/repo" 0 active.md "wip" "feat: wip"
 git -C "$t/repo" checkout -q main
-git -C "$t/repo" update-ref refs/remotes/origin/feat/himmel-9223-remote "$(git -C "$t/repo" rev-parse feat/himmel-9220-lost)"
+git -C "$t/repo" update-ref "refs/remotes/origin/feat/${kp}-9223-remote" "$(git -C "$t/repo" rev-parse "feat/${kp}-9220-lost")"
 make_gh_stub "$t/stub" \
-    "feat/himmel-9220-lost:MERGED:220:$head9220" \
-    "feat/himmel-9221-clean:MERGED:221:$head9220" \
-    "feat/himmel-9222-active:MERGED:222:$head9220" "feat/himmel-9222-active:OPEN:223" \
-    "feat/himmel-9223-remote:MERGED:224:$head9220"
+    "feat/${kp}-9220-lost:MERGED:220:$head9220" \
+    "feat/${kp}-9221-clean:MERGED:221:$head9220" \
+    "feat/${kp}-9222-active:MERGED:222:$head9220" "feat/${kp}-9222-active:OPEN:223" \
+    "feat/${kp}-9223-remote:MERGED:224:$head9220"
 out="$(cd "$t/repo" && GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main --health 2>&1)"; rc=$?
-if [ "$rc" -eq 1 ] && grepq "$out" -x 'LOST-COMMITS feat/himmel-9220-lost pr#220 ahead=1'; then pass "local merged branch ahead of its merged head -> LOST-COMMITS ... ahead=1, rc1"; else fail "LOST-COMMITS local -> rc=$rc out=$out"; fi
-if grepq "$out" -x 'LOST-COMMITS origin/feat/himmel-9223-remote pr#224 ahead=1'; then pass "remote-tracking branch ahead of its merged head -> LOST-COMMITS origin/..."; else fail "LOST-COMMITS remote -> $out"; fi
-if ! grepq "$out" -F 'himmel-9221-clean' && ! grepq "$out" -F 'himmel-9222-active'; then pass "controls: branch at the merged head and branch with an open PR raise no alarm"; else fail "controls raised an alarm -> $out"; fi
+if [ "$rc" -eq 1 ] && grepq "$out" -x "LOST-COMMITS feat/${kp}-9220-lost pr#220 ahead=1"; then pass "local merged branch ahead of its merged head -> LOST-COMMITS ... ahead=1, rc1"; else fail "LOST-COMMITS local -> rc=$rc out=$out"; fi
+if grepq "$out" -x "LOST-COMMITS origin/feat/${kp}-9223-remote pr#224 ahead=1"; then pass "remote-tracking branch ahead of its merged head -> LOST-COMMITS origin/..."; else fail "LOST-COMMITS remote -> $out"; fi
+if ! grepq "$out" -F "${kp}-9221-clean" && ! grepq "$out" -F "${kp}-9222-active"; then pass "controls: branch at the merged head and branch with an open PR raise no alarm"; else fail "controls raised an alarm -> $out"; fi
 rm -rf "$t"
 
 echo "== --health: healthy repo -> empty output, rc0 =="
 t="$(mktemp -d)"; make_repo "$t/repo"
-git -C "$t/repo" checkout -q -b feat/himmel-9230-fine
+git -C "$t/repo" checkout -q -b "feat/${kp}-9230-fine"
 commit_dated "$t/repo" 0 fine.md "fine" "feat: fine"
 head9230="$(git -C "$t/repo" rev-parse HEAD)"
 git -C "$t/repo" checkout -q main
-make_gh_stub "$t/stub" "feat/himmel-9230-fine:MERGED:230:$head9230"
+make_gh_stub "$t/stub" "feat/${kp}-9230-fine:MERGED:230:$head9230"
 out="$(cd "$t/repo" && GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main --health 2>&1)"; rc=$?
 if [ "$rc" -eq 0 ] && [ -z "$out" ]; then pass "clean merged branch -> no alarm output, rc0"; else fail "healthy --health -> rc=$rc out=$out"; fi
 rm -rf "$t"
 
 echo "== --health: post-merge commits whose content is already on main are NOT lost =="
 t="$(mktemp -d)"; make_repo "$t/repo"
-git -C "$t/repo" checkout -q -b feat/himmel-9240-dup
+git -C "$t/repo" checkout -q -b "feat/${kp}-9240-dup"
 commit_dated "$t/repo" 0 dup.md "shipped" "feat: shipped"
 head9240="$(git -C "$t/repo" rev-parse HEAD)"
 commit_dated "$t/repo" 0 dup2.md "landed via another PR" "feat: follow-up"
 git -C "$t/repo" checkout -q main
 commit_dated "$t/repo" 0 dup2.md "landed via another PR" "main: follow-up landed under another sha"
-make_gh_stub "$t/stub" "feat/himmel-9240-dup:MERGED:240:$head9240"
+make_gh_stub "$t/stub" "feat/${kp}-9240-dup:MERGED:240:$head9240"
 out="$(cd "$t/repo" && GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main --health 2>&1)"; rc=$?
 if [ "$rc" -eq 0 ] && [ -z "$out" ]; then pass "follow-up commit already on main under another sha -> no LOST-COMMITS"; else fail "dup follow-up -> rc=$rc out=$out"; fi
 rm -rf "$t"
 
 echo "== --health: merged head not fetched locally -> SWEEP-ERROR, never a silent pass =="
 t="$(mktemp -d)"; make_repo "$t/repo"
-git -C "$t/repo" checkout -q -b feat/himmel-9250-nohead
+git -C "$t/repo" checkout -q -b "feat/${kp}-9250-nohead"
 commit_dated "$t/repo" 0 nohead.md "unpushed tail" "feat: tail"
 git -C "$t/repo" checkout -q main
-make_gh_stub "$t/stub" "feat/himmel-9250-nohead:MERGED:250:1111111111111111111111111111111111111111"
+make_gh_stub "$t/stub" "feat/${kp}-9250-nohead:MERGED:250:1111111111111111111111111111111111111111"
 out="$(cd "$t/repo" && GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main --health 2>&1)"; rc=$?
-if [ "$rc" -eq 1 ] && grepq "$out" -E '^SWEEP-ERROR feat/himmel-9250-nohead .*not present locally'; then pass "unfetched merged head -> SWEEP-ERROR with the cause"; else fail "unfetched head -> rc=$rc out=$out"; fi
+if [ "$rc" -eq 1 ] && grepq "$out" -E "^SWEEP-ERROR feat/${kp}-9250-nohead .*not present locally"; then pass "unfetched merged head -> SWEEP-ERROR with the cause"; else fail "unfetched head -> rc=$rc out=$out"; fi
 rm -rf "$t"
 
 echo "== --health: stale remote ref of a merged, deleted branch -> head fetched by sha, no alarm (#2453) =="
@@ -552,19 +551,19 @@ t="$(mktemp -d "${TMPDIR:-/tmp}/unlanded-9260.XXXXXX")" || exit 1; make_repo "$t
 git init -q --bare "$t/origin.git"
 git -C "$t/origin.git" config uploadpack.allowReachableSHA1InWant true
 git -C "$t/repo" remote add origin "$t/origin.git"
-git -C "$t/repo" checkout -q -b feat/himmel-9260-stale
+git -C "$t/repo" checkout -q -b "feat/${kp}-9260-stale"
 commit_dated "$t/repo" 0 stale.md "first push" "feat: first push"
-git -C "$t/repo" update-ref refs/remotes/origin/feat/himmel-9260-stale HEAD   # the last tip this clone fetched
+git -C "$t/repo" update-ref "refs/remotes/origin/feat/${kp}-9260-stale" HEAD
 commit_dated "$t/repo" 0 stale2.md "pushed before merge" "feat: second push"
 head9260="$(git -C "$t/repo" rev-parse HEAD)"
-git -C "$t/repo" push -q origin "HEAD:refs/pull/260/head"                     # the forge keeps the PR head; the branch is gone
+git -C "$t/repo" push -q origin "HEAD:refs/pull/260/head"
 git -C "$t/repo" checkout -q main
-git -C "$t/repo" branch -q -D feat/himmel-9260-stale
+git -C "$t/repo" branch -q -D "feat/${kp}-9260-stale"
 git -C "$t/repo" reflog expire --expire=now --all
 git -C "$t/repo" gc -q --prune=now
 refs_before="$(git -C "$t/repo" for-each-ref)"
 if git -C "$t/repo" cat-file -e "${head9260}^{commit}" 2>/dev/null; then fail "fixture: merged head should be absent locally"; fi
-make_gh_stub "$t/stub" "feat/himmel-9260-stale:MERGED:260:$head9260"
+make_gh_stub "$t/stub" "feat/${kp}-9260-stale:MERGED:260:$head9260"
 out="$(cd "$t/repo" && GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main --health 2>&1)"; rc=$?
 if [ "$rc" -eq 0 ] && [ -z "$out" ]; then pass "stale remote ref behind its merged head -> head fetched, no SWEEP-ERROR, rc0"; else fail "stale remote ref -> rc=$rc out=$out"; fi
 if [ "$(git -C "$t/repo" for-each-ref)" = "$refs_before" ] && [ ! -e "$t/repo/.git/FETCH_HEAD" ]; then pass "prefetch writes no ref and no FETCH_HEAD"; else fail "prefetch changed refs or wrote FETCH_HEAD"; fi
@@ -577,16 +576,15 @@ out="$(cd "$t/repo" && GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main --health 2
 if [ "$rc" -eq 1 ] && grepq "$out" -E '^SWEEP-ERROR \(forge\) '; then pass "forge outage -> SWEEP-ERROR (forge), rc1"; else fail "forge outage --health -> rc=$rc out=$out"; fi
 rm -rf "$t"
 
-# ── SUPERSEDED (closed-PR head) and FIXTURE (lane-quality lq- backup) ────────
 echo "== CLOSED PR whose head is the branch tip -> SUPERSEDED with the PR number, never aged =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/unlanded.XXXXXX")" || exit 1; make_repo "$t/repo"
-git -C "$t/repo" checkout -q -b docs/himmel-6645-prose-terms-d1
+git -C "$t/repo" checkout -q -b "docs/${kp}-6645-prose-terms-d1"
 commit_dated "$t/repo" 7000 recut.md "left out of the recut"
 tip6645="$(git -C "$t/repo" rev-parse HEAD)"
 git -C "$t/repo" checkout -q main
-make_gh_stub "$t/stub" "docs/himmel-6645-prose-terms-d1:CLOSED:3494:$tip6645"
+make_gh_stub "$t/stub" "docs/${kp}-6645-prose-terms-d1:CLOSED:3494:$tip6645"
 out="$(cd "$t/repo" && GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main --tsv 2>&1)"
-row="$(tsv_row "$out" docs/himmel-6645-prose-terms-d1)"
+row="$(tsv_row "$out" "docs/${kp}-6645-prose-terms-d1")"
 if grepq "$row" -E "^SUPERSEDED"$'\t' && grepq "$row" -F 'PR #3494' && [ "$(printf '%s' "$row" | cut -f5)" = 0 ]; then
     pass "closed-PR head at the tip -> SUPERSEDED, PR #3494, aged=0"
 else
@@ -596,74 +594,59 @@ out="$(cd "$t/repo" && GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main --class UN
 if [ -z "$out" ]; then pass "the SUPERSEDED branch is out of UNLANDED-LIVE"; else fail "still UNLANDED-LIVE: $out"; fi
 rm -rf "$t"
 
-echo "== CLOSED PR older than the 1000-PR cache, found by a per-branch lookup -> SUPERSEDED =="
+echo "== CLOSED PR from long ago (any age), found by the batched name lookup -> SUPERSEDED =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/unlanded.XXXXXX")" || exit 1; make_repo "$t/repo"
-git -C "$t/repo" checkout -q -b fix/himmel-7622-old-closed
+git -C "$t/repo" checkout -q -b "fix/${kp}-7622-old-closed"
 commit_dated "$t/repo" 7000 old.md "closed long ago"
 tipold="$(git -C "$t/repo" rev-parse HEAD)"
 git -C "$t/repo" checkout -q main
-mkdir -p "$t/stub"
-cat > "$t/stub/gh" <<EOF
-#!/bin/sh
-case " \$* " in
-  *" --head fix/himmel-7622-old-closed --state closed "*) echo '[{"number":3957,"state":"CLOSED","headRefOid":"$tipold"}]' ;;
-  *) echo '[]' ;;
-esac
-EOF
-chmod +x "$t/stub/gh"
+make_gh_stub "$t/stub" "fix/${kp}-7622-old-closed:CLOSED:3957:$tipold"
 out="$(cd "$t/repo" && GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main --tsv 2>&1)"; rc=$?
-row="$(tsv_row "$out" fix/himmel-7622-old-closed)"
+row="$(tsv_row "$out" "fix/${kp}-7622-old-closed")"
 if [ "$rc" -eq 0 ] && grepq "$row" -E "^SUPERSEDED"$'\t' && grepq "$row" -F 'PR #3957' && [ "$(printf '%s' "$row" | cut -f5)" = 0 ]; then
-    pass "closed PR outside the cache -> SUPERSEDED, PR #3957, aged=0"
+    pass "old closed PR -> SUPERSEDED, PR #3957, aged=0"
 else
-    fail "closed PR outside the cache -> rc=$rc $row"
+    fail "old closed PR -> rc=$rc $row"
 fi
 rm -rf "$t"
 
-echo "== --health: the per-branch closed-PR lookup fails -> SWEEP-ERROR, the branch stays loud =="
+echo "== --health: the GitHub lookup fails -> SWEEP-ERROR (forge), the branch stays loud =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/unlanded.XXXXXX")" || exit 1; make_repo "$t/repo"
-git -C "$t/repo" checkout -q -b fix/himmel-7623-lookup-fails
+git -C "$t/repo" checkout -q -b "fix/${kp}-7623-lookup-fails"
 commit_dated "$t/repo" 7000 fails.md "closed long ago"
 git -C "$t/repo" checkout -q main
-mkdir -p "$t/stub"
-cat > "$t/stub/gh" <<'EOF'
-#!/bin/sh
-case " $* " in
-  *" --head "*) exit 1 ;;
-  *) echo '[]' ;;
-esac
-EOF
-chmod +x "$t/stub/gh"
+make_gh_stub "$t/stub"
+printf fail > "$t/stub/mode"
 out="$(cd "$t/repo" && GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main --health 2>&1)"; rc=$?
-if [ "$rc" -eq 1 ] && grepq "$out" -E '^SWEEP-ERROR fix/himmel-7623-lookup-fails .*closed PR lookup failed'; then pass "failed per-branch lookup -> SWEEP-ERROR, rc1"; else fail "failed per-branch lookup -> rc=$rc out=$out"; fi
+if [ "$rc" -eq 1 ] && grepq "$out" -F 'SWEEP-ERROR (forge)'; then pass "failed lookup -> SWEEP-ERROR (forge), rc1"; else fail "failed lookup -> rc=$rc out=$out"; fi
 out="$(cd "$t/repo" && GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main --tsv 2>&1)"
-row="$(tsv_row "$out" fix/himmel-7623-lookup-fails)"
-if grepq "$row" -E "^UNLANDED-LIVE"$'\t'; then pass "failed per-branch lookup keeps UNLANDED-LIVE"; else fail "failed per-branch lookup -> $row"; fi
+row="$(tsv_row "$out" "fix/${kp}-7623-lookup-fails")"
+if grepq "$row" -E "^UNLANDED-LIVE"$'\t'; then pass "failed lookup keeps UNLANDED-LIVE"; else fail "failed lookup -> $row"; fi
 rm -rf "$t"
 
 echo "== CLOSED PR but the branch moved on after it (tip is not the PR head) -> stays UNLANDED-LIVE =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/unlanded.XXXXXX")" || exit 1; make_repo "$t/repo"
-git -C "$t/repo" checkout -q -b feat/himmel-9301-closed-then-more
+git -C "$t/repo" checkout -q -b "feat/${kp}-9301-closed-then-more"
 commit_dated "$t/repo" 0 first.md "closed with this"
 closedhead="$(git -C "$t/repo" rev-parse HEAD)"
 commit_dated "$t/repo" 0 second.md "work after the PR closed"
 git -C "$t/repo" checkout -q main
-make_gh_stub "$t/stub" "feat/himmel-9301-closed-then-more:CLOSED:301:$closedhead"
+make_gh_stub "$t/stub" "feat/${kp}-9301-closed-then-more:CLOSED:301:$closedhead"
 out="$(cd "$t/repo" && GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main --tsv 2>&1)"
-row="$(tsv_row "$out" feat/himmel-9301-closed-then-more)"
+row="$(tsv_row "$out" "feat/${kp}-9301-closed-then-more")"
 if grepq "$row" -E "^UNLANDED-LIVE"$'\t'; then pass "commits past the closed head -> UNLANDED-LIVE (fail-loud)"; else fail "closed + later commits -> $row"; fi
 rm -rf "$t"
 
 echo "== CLOSED PR head whose content is already on main -> stays LANDED-ELSEWHERE (keeps its drop command) =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/unlanded.XXXXXX")" || exit 1; make_repo "$t/repo"
-git -C "$t/repo" checkout -q -b feat/himmel-9302-closed-landed
+git -C "$t/repo" checkout -q -b "feat/${kp}-9302-closed-landed"
 commit_dated "$t/repo" 0 extra.md "landed another way"
 closedlanded="$(git -C "$t/repo" rev-parse HEAD)"
 git -C "$t/repo" checkout -q main
 commit_dated "$t/repo" 0 extra.md "landed another way" "landed on main: extra.md"
-make_gh_stub "$t/stub" "feat/himmel-9302-closed-landed:CLOSED:302:$closedlanded"
+make_gh_stub "$t/stub" "feat/${kp}-9302-closed-landed:CLOSED:302:$closedlanded"
 out="$(cd "$t/repo" && GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main --tsv 2>&1)"
-row="$(tsv_row "$out" feat/himmel-9302-closed-landed)"
+row="$(tsv_row "$out" "feat/${kp}-9302-closed-landed")"
 if grepq "$row" -E "^LANDED-ELSEWHERE"$'\t'; then pass "closed head + content on main -> LANDED-ELSEWHERE"; else fail "closed head, landed -> $row"; fi
 rm -rf "$t"
 
@@ -671,7 +654,7 @@ echo "== lane-quality lq- backup branch with a pinned 2026-01-01 commit date -> 
 t="$(mktemp -d "${TMPDIR:-/tmp}/unlanded.XXXXXX")" || exit 1; make_repo "$t/repo"
 lqbranch="claude/backup-6584-lq-20261009T001656Z-api-claude-sonnet-5-5-doc-plus-code"
 git -C "$t/repo" checkout -q -b "$lqbranch"
-ts=1767225600   # 2026-01-01T00:00:00Z
+ts=1767225600
 printf 'fixture\n' > "$t/repo/lq-work.md"; git -C "$t/repo" add lq-work.md
 GIT_AUTHOR_DATE="@$ts +0000" GIT_COMMITTER_DATE="@$ts +0000" git -C "$t/repo" commit -q -m "lane-quality fixture: doc-plus-code"
 git -C "$t/repo" checkout -q main
@@ -696,12 +679,12 @@ rm -rf "$t"
 
 echo "== human report: SUPERSEDED and FIXTURE get their own sections and no drop command; counts show them =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/unlanded.XXXXXX")" || exit 1; make_repo "$t/repo"
-git -C "$t/repo" checkout -q -b docs/himmel-6645-prose-terms-d1
+git -C "$t/repo" checkout -q -b "docs/${kp}-6645-prose-terms-d1"
 commit_dated "$t/repo" 0 recut.md "left out of the recut"
 tipsup="$(git -C "$t/repo" rev-parse HEAD)"
 git -C "$t/repo" checkout -q main
 git -C "$t/repo" branch "$lqbranch" "$tipsup"
-make_gh_stub "$t/stub" "docs/himmel-6645-prose-terms-d1:CLOSED:3494:$tipsup"
+make_gh_stub "$t/stub" "docs/${kp}-6645-prose-terms-d1:CLOSED:3494:$tipsup"
 out="$(cd "$t/repo" && GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main 2>&1)"
 if grepq "$out" -F 'SUPERSEDED=1' && grepq "$out" -F 'FIXTURE=1' && grepq "$out" -F 'UNLANDED-LIVE=0 (aged=0)' \
    && grepq "$out" -F '== SUPERSEDED' && grepq "$out" -F '== FIXTURE' && ! grepq "$out" -F 'git branch -D'; then
@@ -710,8 +693,105 @@ else
     fail "report -> $out"
 fi
 out="$(cd "$t/repo" && GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main --class SUPERSEDED --tsv 2>&1)"
-if [ "$(printf '%s\n' "$out" | wc -l)" -eq 1 ] && grepq "$out" -E "^SUPERSEDED"$'\t'"docs/himmel-6645-prose-terms-d1"$'\t' && ! grepq "$out" -F 'FIXTURE'; then pass "--class SUPERSEDED filters the TSV"; else fail "--class SUPERSEDED -> $out"; fi
+if [ "$(printf '%s\n' "$out" | wc -l)" -eq 1 ] && grepq "$out" -E "^SUPERSEDED"$'\t'"docs/${kp}-6645-prose-terms-d1"$'\t' && ! grepq "$out" -F 'FIXTURE'; then pass "--class SUPERSEDED filters the TSV"; else fail "--class SUPERSEDED -> $out"; fi
 rm -rf "$t"
+
+echo "== batched lookup: 50 branches, half merged >1000 PRs ago -> <=3 gh calls, none serial, merged ones LANDED-ELSEWHERE =="
+t="$(tmpdir)" || exit 1; make_repo "$t/repo"
+rows=()
+for i in $(seq 1 50); do
+    git -C "$t/repo" checkout -q -b "feat/${kp}-940$i-b" main
+    commit_dated "$t/repo" 0 "b$i.md" "branch $i" "feat: $i"
+    if [ "$i" -le 25 ]; then rows+=("feat/${kp}-940$i-b:MERGED:$((i + 10)):$(git -C "$t/repo" rev-parse HEAD)"); fi
+    git -C "$t/repo" checkout -q main
+done
+make_gh_stub "$t/stub" "${rows[@]}"
+out="$(cd "$t/repo" && FORGE_BATCH=20 GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main --tsv 2>&1)"
+ncalls="$(grep -c . "$t/stub/calls.log")"
+nserial="$(grep -c -v '^api graphql' "$t/stub/calls.log" || true)"
+nland="$(printf '%s\n' "$out" | awk -F'\t' '$1=="LANDED-ELSEWHERE" && $6 ~ /^merged PR #/' | grep -c .)"
+nlive="$(printf '%s\n' "$out" | awk -F'\t' '$1=="UNLANDED-LIVE"' | grep -c .)"
+if [ "$ncalls" -eq 3 ] && [ "${nserial:-0}" -eq 0 ]; then pass "50 branches -> $ncalls batched gh call(s) (batch size 20), no serial pr list"; else fail "50 branches -> $ncalls calls, $nserial non-graphql"; fi
+if [ "$nland" -eq 25 ] && [ "$nlive" -eq 25 ]; then pass "25 old merged branches LANDED-ELSEWHERE, 25 unmerged UNLANDED-LIVE"; else fail "classification -> landed=$nland live=$nlive"; fi
+rm -rf "$t"
+
+echo "== GitHub failure modes fail CLOSED: a branch only the forge could call landed stays UNLANDED-LIVE =="
+t="$(tmpdir)" || exit 1; make_repo "$t/repo"
+git -C "$t/repo" checkout -q -b "feat/${kp}-9450-fc"
+commit_dated "$t/repo" 0 conflict.md "branch version"
+tip9450="$(git -C "$t/repo" rev-parse HEAD)"
+git -C "$t/repo" checkout -q main
+commit_dated "$t/repo" 0 conflict.md "different main version" "main: different"
+make_gh_stub "$t/stub" "feat/${kp}-9450-fc:MERGED:450:$tip9450"
+out="$(cd "$t/repo" && GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main --tsv 2>&1)"
+row="$(tsv_row "$out" "feat/${kp}-9450-fc")"
+if grepq "$row" '^LANDED-ELSEWHERE' && grepq "$row" -F 'merged PR #450'; then pass "control: healthy lookup -> LANDED-ELSEWHERE"; else fail "control -> $row"; fi
+for mode in fail ratelimit partial truncated truncated-assoc garbage nulls empty; do
+    printf '%s' "$mode" > "$t/stub/mode"
+    out="$(cd "$t/repo" && GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main --tsv 2>&1)"; rc=$?
+    row="$(tsv_row "$out" "feat/${kp}-9450-fc")"
+    if [ "$rc" -eq 0 ] && grepq "$row" -E '^(STALE|UNLANDED-LIVE)'; then pass "$mode -> forge unknown, never LANDED-ELSEWHERE"; else fail "$mode -> rc=$rc $row"; fi
+    out="$(cd "$t/repo" && GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main --health 2>&1)"; rc=$?
+    if [ "$rc" -eq 1 ] && grepq "$out" -F 'SWEEP-ERROR (forge)'; then pass "$mode --health -> SWEEP-ERROR (forge), rc1"; else fail "$mode --health -> rc=$rc $out"; fi
+done
+rm -rf "$t"
+
+echo "== odd branch names travel as variables, never inside the query text =="
+t="$(tmpdir)" || exit 1; make_repo "$t/repo"
+rows=()
+# shellcheck disable=SC2016
+names=("feat/x\"y'z" 'fix/a.b-c' 'feat/q"}){a}#' 'feat/$(>touch-pwned)')
+i=0
+for nm in "${names[@]}"; do
+    i=$((i + 1))
+    if ! git -C "$t/repo" checkout -q -b "$nm" main 2>/dev/null; then fail "git refused branch name $nm"; continue; fi
+    commit_dated "$t/repo" 0 "o$i.md" "odd $i" "feat: odd $i"
+    rows+=("$nm:MERGED:$((960 + i)):$(git -C "$t/repo" rev-parse HEAD)")
+    git -C "$t/repo" checkout -q main
+done
+make_gh_stub "$t/stub" "${rows[@]}"
+out="$(cd "$t/repo" && GH_CMD="$t/stub/gh" bash "$SCRIPT" --base main --tsv 2>&1)"
+nland="$(printf '%s\n' "$out" | awk -F'\t' '$1=="LANDED-ELSEWHERE" && $6 ~ /^merged PR #96/' | grep -c .)"
+if [ "$nland" -eq 4 ]; then pass "4 odd-named branches resolved to their own merged PR"; else fail "odd names -> landed=$nland out=$out"; fi
+leak=0
+for nm in "${names[@]}"; do
+    ! grep -qF -e "$nm" "$t/stub/query.log" || leak=1
+done
+if [ "$leak" -eq 0 ] && [ -s "$t/stub/query.log" ]; then pass "no branch name appears in the GraphQL query text"; else fail "a branch name leaked into the query"; fi
+if grep -q -F -e "=feat/x\"y'z" "$t/stub/args.log" && grep -q -F -e '=feat/q"}){a}#' "$t/stub/args.log"; then pass "names passed verbatim as -f variables"; else fail "variables missing: $(cat "$t/stub/args.log")"; fi
+if [ ! -e "$t/repo/touch-pwned" ]; then pass "no shell expansion of a name"; else fail "name was executed"; fi
+rm -rf "$t"
+
+echo "== the branch tip moves during the lookup: OPEN PR stays ACTIVE, a PR merged at the OLD tip is not landed =="
+for state in OPEN MERGED; do
+    t="$(tmpdir)" || exit 1; make_repo "$t/repo"
+    git -C "$t/repo" checkout -q -b "feat/${kp}-9500-race"
+    commit_dated "$t/repo" 0 race.md "branch v1" "feat: v1"
+    tip1="$(git -C "$t/repo" rev-parse HEAD)"
+    git -C "$t/repo" checkout -q main
+    commit_dated "$t/repo" 0 race.md "main differs" "main: differs"
+    make_gh_stub "$t/stub" "feat/${kp}-9500-race:$state:500:$tip1"
+    cat > "$t/gh-race" <<EOF
+#!/bin/sh
+if [ ! -e "$t/moved" ]; then
+    : > "$t/moved"
+    git -C "$t/repo" worktree add -q "$t/side" "feat/${kp}-9500-race" >/dev/null 2>&1
+    printf 'v2\n' > "$t/side/race2.md"; git -C "$t/side" add race2.md; git -C "$t/side" commit -qm 'feat: v2 during lookup'
+fi
+exec "$t/stub/gh" "\$@"
+EOF
+    chmod +x "$t/gh-race"
+    out="$(cd "$t/repo" && GH_CMD="$t/gh-race" bash "$SCRIPT" --base main --tsv 2>&1)"
+    row="$(tsv_row "$out" "feat/${kp}-9500-race")"
+    if [ "$(git -C "$t/repo" rev-parse "feat/${kp}-9500-race")" = "$tip1" ]; then fail "$state race: the tip never moved"; fi
+    if [ "$state" = OPEN ]; then
+        if grepq "$row" -E '^ACTIVE' && grepq "$row" -F 'open PR #500'; then pass "tip moved + OPEN PR -> ACTIVE"; else fail "tip moved + OPEN PR -> $row"; fi
+    else
+        if grepq "$row" -E '^(STALE|UNLANDED-LIVE)'; then pass "tip moved + PR merged at the old tip -> not landed"; else fail "tip moved + MERGED at old tip -> $row"; fi
+    fi
+    git -C "$t/repo" worktree remove --force "$t/side" >/dev/null 2>&1 || true
+    rm -rf "$t"
+done
 
 echo "== --health cannot combine with --tsv/--class =="
 bash "$SCRIPT" --health --tsv >/dev/null 2>&1; rc=$?

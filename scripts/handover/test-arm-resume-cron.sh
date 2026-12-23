@@ -2,58 +2,8 @@
 # test-arm-resume-cron.sh — crontab entry: a defined, runnable
 # execution shape on a TTY-less scheduler.
 #
-# Adopter issue himmel#774 (macOS 26): the crontab entry arm-resume.sh
-# installed ran a BARE `claude` under cron's PATH=/usr/bin:/bin, so it exited
-# 127 at fire time and self-removed while the arm had reported success; even
-# with PATH fixed it launched an interactive claude with no stdin/log redirect
-# into a job that has no TTY; and the H1 ticket-inference sed used the GNU-only
-# `{p;q}` form that BSD sed rejects. macOS always takes the crontab branch (`at`
-# is deliberately avoided there), so /handover-arm-resume had no working mode.
-#
-# Revised (fold of Goomal's fix/arm-resume-macos-cron, commit
-# 122659613fe458649327075a9fbda9cc6a8ee15f): the deeper root cause is
-# Vixie/BSD cron's ~1000-byte MAX_COMMAND -- inlining the whole self-clean +
-# launch on the crontab line (this suite's original shape) silently truncates
-# on a real macOS box once the rendered command passes that cap, and because
-# self-clean and launch were part of the SAME truncated line, the entry never
-# removed itself either. The crontab line now carries only a fixed, short
-# `/bin/sh <runner-path> # <TASK_NAME>` command; the self-clean + launch body
-# moved into a generated runner FILE under
-# `${ARM_RUNNER_DIR:-$HOME/.claude/handover/arm-runners}` (mode 700). This
-# suite forces ARM_TERMINAL_APP=none throughout (the headless inline runner
-# shape) so self-clean and launch stay in ONE file to assert on; the headed
-# `open -a`/.command-file path is covered separately in test-arm-resume.sh's
-# "774 (arm-macos-cron)" section.
-#
-# This suite pins the fix on the ONLY part of that path provable on Linux —
-# the rendered entry + runner text and the arm-time refusal:
-#   (a) the dry-run entry is a short, fixed-shape `/bin/sh <runner> #
-#       <TASK_NAME>` line, and the previewed runner body resolves claude
-#       ABSOLUTELY, exports the arm-time PATH snapshot inline, and gives the
-#       fired job an explicit stdin (`< /dev/null`) and an append-only log;
-#   (b) an arm whose `claude` does not resolve refuses rc 2 (fail LOUD) instead
-#       of arming an entry that would exit 127 and vanish;
-#   (c) the REAL (non-dry) macOS arm installs that same shape through a
-#       stateful crontab stub, writes the runner file (mode 700) and creates
-#       the log directory;
-#   (d) the H1 sed is the portable `{p;q;}` form, and it still infers the
-#       ticket under GNU sed here.
-# NOT proven here: that the entry actually fires under macOS cron (no macOS
-# host in this fleet), and the headed `open -a` launch (covered in
-# test-arm-resume.sh). What would prove the former: arm a throwaway resume on
-# a Mac, wait for the minute, and read ~/.himmel/arm-resume/<task>.log.
-#
-# The crontab branch is forced on any host via OSTYPE=darwin23 + a PATH-stubbed
-# at/atq/crontab/claude — the same technique as test-arm-resume.sh's mac_env()
-# and test-arm-resume-proxy.sh's T5. Uses --dry-run except for (c). Harness
-# shields, helpers and fixtures are copied from test-arm-resume-context.sh (do
-# not invent a new hermetic pattern).
-#
-# Platform guard: the suite itself runs under any POSIX bash
-# 3.2+; its assertions target arm-resume.sh's POSIX crontab emitter
-# specifically (forced via OSTYPE), so they hold on a Windows host too — the
-# Windows .bat branch is never entered here.
 set -uo pipefail
+export HEADED_ARM_CPUSLICE=off
 
 ARM="$(cd "$(dirname "$0")" && pwd)/arm-resume.sh"
 [ -x "$ARM" ] || chmod +x "$ARM"
@@ -63,27 +13,17 @@ TMP=$(mktemp -d "${TMPDIR:-/tmp}/arm-resume-cron.XXXXXX") || {
     exit 1
 }
 trap 'rm -rf "$TMP"' EXIT
-# every case in this suite stubs crontab/at via mac_env, but the
-# suite-level guard is defense-in-depth against a case that doesn't. Snapshot
-# now, before any case runs, and diff again right before the summary. Under run-shell-tests.sh the
-# snapshot reads past the runner's recording shim (HIMMEL_SUITE_SHIM_DIR): the
-# shim sees only PATH lookups, this diff also sees an absolute or reset-PATH one.
 SCHED_REAL_PATH=":$PATH:"
 [ -z "${HIMMEL_SUITE_SHIM_DIR:-}" ] || SCHED_REAL_PATH="${SCHED_REAL_PATH//":$HIMMEL_SUITE_SHIM_DIR:"/:}"
 SCHED_REAL_PATH="${SCHED_REAL_PATH#:}"
 SCHED_REAL_PATH="${SCHED_REAL_PATH%:}"
 CRONTAB_SNAPSHOT_BEFORE=$(PATH="$SCHED_REAL_PATH" crontab -l 2>/dev/null || true)
 ATQ_SNAPSHOT_BEFORE=$(PATH="$SCHED_REAL_PATH" atq 2>/dev/null || true)
-# every non-dry-run arm reserves a FLEET_CAP slot; redirect it off
-# the production dir the live fleet counts, and fail the suite if it could leak.
 . "$(dirname "$ARM")/../lib/fleet-slots-shield.sh"
 fleet_slots_shield "$TMP" || exit 1
 # shellcheck source=../lib/host-caps.sh
 . "$(dirname "$ARM")/../lib/host-caps.sh"
 
-# ---------------------------------------------------------------------------
-# Hermetic shields — copied verbatim from test-arm-resume-context.sh.
-# ---------------------------------------------------------------------------
 export SKILL_TELEMETRY_DIR="$TMP/telemetry-default"
 unset SKILL_TELEMETRY_DISABLE 2>/dev/null || true
 unset ARM_NAME_TEMPLATE 2>/dev/null || true
@@ -97,32 +37,20 @@ export UNGUARDED_LAUNCH_OK=1
 export ARM_RESUME_DOTENV_ROOT="$TMP/dotenv-shield"
 mkdir -p "$ARM_RESUME_DOTENV_ROOT"
 unset ARMAUTOMERGE CR_MERGE_GATE_OK HIMMEL_HEADROOM_PROXY 2>/dev/null || true
-# The log-directory seam under test: keep every fixture log under $TMP so
-# the suite never writes into the operator's real $HOME/.himmel.
+export HIMMEL_POLICY_FOLLOWS_HOME=1
+export HIMMEL_CONFIG_DIR="$TMP/himmel-config-shield"
+mkdir -p "$HIMMEL_CONFIG_DIR" "$TMP/policy-home/.himmel"
+export HOME="$TMP/policy-home"
 export ARM_RESUME_LOG_DIR="$TMP/arm-logs"
-# a real arm runs the REAL bank-preflight; keep its usage-cache
-# refresh off the live /tmp/claude/statusline-usage-cache.json.
 export CADENCE_USAGE_CACHE="$TMP/bank-cache.json" CLAUDE_USAGE_CACHE="$TMP/bank-cache.json"
-# Runner-file seam (fold of Goomal's fix/arm-resume-macos-cron): every REAL
-# (non-dry-run) arm below now writes a generated runner file under
-# ${ARM_RUNNER_DIR:-$HOME/.claude/handover/arm-runners} -- point it at a
-# throwaway dir so this suite never writes into the operator's real $HOME.
 export ARM_RUNNER_DIR="$TMP/arm-runners"
 
-# hermetic identity so every raw usage-cache fixture below can
-# stamp a matching account hash — resume-slot.sh now refuses (rc=2) a cache
-# whose .account doesn't match the current session, and CLAUDE_ACCOUNT_CONFIG
-# overrides current_account_hash's HOME lookup regardless of which g_env/
-# mac_env HOME override a given section below applies.
 export CLAUDE_ACCOUNT_CONFIG="$TMP/claude-account.json"
 printf '%s' '{"oauthAccount":{"accountUuid":"uuid-arm-resume-cron-test"}}' > "$CLAUDE_ACCOUNT_CONFIG"
 # shellcheck source=../lib/usage-cache-identity.sh
 . "$(dirname "$ARM")/../lib/usage-cache-identity.sh"
 ACCT="$(current_account_hash)"
 
-# ---------------------------------------------------------------------------
-# Helpers — same idiom as test-arm-resume-context.sh
-# ---------------------------------------------------------------------------
 assert_rc() {
     local label="$1" expected="$2" actual="$3"
     if [ "$actual" = "$expected" ]; then
@@ -139,6 +67,7 @@ assert_contains() {
         *) echo "FAIL $label — output missing: $needle"; FAILED=$((FAILED + 1)) ;;
     esac
 }
+assert_eq() { if [ "$3" = "$2" ]; then echo "PASS $1"; else echo "FAIL $1 -- expected [$2], got [$3]"; FAILED=$((FAILED + 1)); fi; }
 assert_not_contains() {
     local label="$1" needle="$2" haystack="$3"
     case "$haystack" in
@@ -149,9 +78,6 @@ assert_not_contains() {
 
 FAILED=0
 
-# ---------------------------------------------------------------------------
-# Fixtures — same shape as test-arm-resume-context.sh
-# ---------------------------------------------------------------------------
 WORK_REPO="$TMP/work-repo"
 mkdir -p "$WORK_REPO"
 git init -q "$WORK_REPO"
@@ -174,8 +100,6 @@ future_time() {
     printf '%s' "$_value"
 }
 
-# make_handover [basename] [h1] — minimal valid handover; the H1 is the
-# ticket-inference src-3 surface (d) exercises.
 make_handover() {
     local base="${1:-handover-$RANDOM.md}" h1="${2:-# Test handover}"
     local path="$HANDOVER_DIR/$base"
@@ -189,17 +113,10 @@ make_handover() {
     printf '%s' "$path"
 }
 
-# task_name_from_entry — pulls <TASK_NAME> off a rendered/installed crontab
-# line shaped `<mm> <hh> * * * /bin/sh <runner-path> # <TASK_NAME>`.
 task_name_from_entry() {
     printf '%s\n' "$1" | sed 's/.*# //'
 }
 
-# ---------------------------------------------------------------------------
-# macOS stub bin — at MUST NOT be called (arm-resume.sh routes Darwin through
-# crontab only); crontab is file-backed so (c) can read back what was
-# installed; claude is a stub at a KNOWN absolute path the entry must bake.
-# ---------------------------------------------------------------------------
 MACBIN="$TMP/macbin"; mkdir -p "$MACBIN"
 CRON_STORE="$TMP/cron.store"; : > "$CRON_STORE"
 printf '#!/bin/sh\necho "at MUST NOT be called on macOS" >&2; exit 1\n' > "$MACBIN/at"
@@ -212,10 +129,6 @@ case "\$1" in
   *)  exit 0 ;;
 esac
 CRONEOF
-# claude stub: records that it was INVOKED (marker file, independent of any
-# log redirect) and what it saw -- tty-ness and stdin byte count on stdout,
-# one line on stderr -- so case (c-exec) can prove the entry's shape by
-# execution, not by string-matching.
 cat > "$MACBIN/claude" <<CLAUDEEOF
 #!/bin/sh
 # version probe (arm-time claude_floor_gate): not a launch, no marker
@@ -228,22 +141,12 @@ exit 0
 CLAUDEEOF
 printf '#!/bin/sh\nexit 1\n' > "$MACBIN/powershell"
 chmod +x "$MACBIN/at" "$MACBIN/atq" "$MACBIN/crontab" "$MACBIN/claude" "$MACBIN/powershell"
-# ARM_TERMINAL_APP=none: forces the headless inline runner (self-clean AND
-# launch in ONE generated file) so this suite's assertions can read a single
-# artifact -- the headed open -a/.command-file split is test-arm-resume.sh's
-# "774" section's job.
 mac_env() { env PATH="$MACBIN:$PATH" OSTYPE="darwin23" ARM_TERMINAL_APP=none "$@"; }
 
-# Expected renderings: arm-resume.sh %q-quotes what it bakes, so compare
-# against printf %q of the same values (the arm-time PATH IS "$MACBIN:$PATH").
 EXPECTED_CLAUDE_Q=$(printf '%q' "$MACBIN/claude")
 EXPECTED_PATH_Q=$(printf '%q' "$MACBIN:$PATH")
 EXPECTED_LOGDIR_Q=$(printf '%q' "$ARM_RESUME_LOG_DIR")
 
-# ---------------------------------------------------------------------------
-# (a) dry-run: short fixed-shape entry; previewed runner resolves claude
-#     absolutely, exports the inline PATH snapshot, and redirects stdin+log.
-# ---------------------------------------------------------------------------
 HO_A=$(make_handover)
 out=$(mac_env bash "$ARM" --time "$(future_time)" --handover "$HO_A" --dry-run 2>&1)
 rc=$?
@@ -252,11 +155,6 @@ assert_contains "a: renders a crontab entry" "would add crontab entry" "$out"
 entry_line=$(printf '%s\n' "$out" | sed -n 's/^    \(.*\/bin\/sh .*# HIMMEL-Resume-.*\)$/\1/p' | head -1)
 assert_contains "a: crontab entry is the fixed /bin/sh <runner> shape" "/bin/sh $ARM_RUNNER_DIR/" "$entry_line"
 assert_contains "a: entry keeps its trailing dedup marker" "# HIMMEL-Resume-" "$entry_line"
-# Threshold is generous (500, not a tight bound) -- the entry's length rides
-# on $ARM_RUNNER_DIR's own path length (here, mktemp's $TMPDIR), not on the
-# handover path or prompt content, so there's no principled "exact" number;
-# what matters is that it stays far under Vixie/BSD cron's ~1000-byte
-# MAX_COMMAND regardless of handover length (proven independently below).
 if [ -n "$entry_line" ] && [ "${#entry_line}" -lt 500 ]; then
     echo "PASS a: crontab entry stays short (${#entry_line} bytes), far under MAX_COMMAND"
 else
@@ -277,13 +175,16 @@ else
     # shellcheck disable=SC2012  # HIMMEL-Resume-*.sh/.command names are ours (alnum); ls-over-glob is fine here
     echo "FAIL a: --dry-run wrote into $ARM_RUNNER_DIR: $(ls -A "$ARM_RUNNER_DIR" | tr '\n' ' ')"; FAILED=$((FAILED + 1))
 fi
+POLICY_SEED="$TMP/policy-home/.himmel/config.json"
+if [ "$HOME" != "$TMP/policy-home" ]; then
+    echo "FAIL a: RED CONTROL needs HOME=$TMP/policy-home, got HOME=$HOME; refusing to touch it"; FAILED=$((FAILED + 1))
+else
+    printf '{"policy":{"ARMAUTOMERGE":"1"}}\n' > "$POLICY_SEED"
+    out_leak=$(mac_env bash "$ARM" --time "$(future_time)" --handover "$HO_A" --dry-run 2>&1)
+    assert_contains "a: RED CONTROL — a policy granting ARMAUTOMERGE in the shielded policy home reaches the armed line" "HIMMEL_ARMED_RELAUNCH=1 && ARMAUTOMERGE=1 $EXPECTED_CLAUDE_Q " "$out_leak"
+    rm -f "$POLICY_SEED"
+fi
 
-# ---------------------------------------------------------------------------
-# (a-headed) the headed `.command` launch must NOT inherit
-# the headless runner's stdin/log redirect. The `.command` file owns a real
-# Terminal TTY; redirecting stdin to /dev/null gives claude immediate EOF and
-# hiding stdout in the log defeats the whole point of opening the window.
-# ---------------------------------------------------------------------------
 HO_A2=$(make_handover)
 out=$(env PATH="$MACBIN:$PATH" OSTYPE="darwin23" ARM_TERMINAL_APP=Terminal bash "$ARM" --time "$(future_time)" --handover "$HO_A2" --dry-run 2>&1)
 rc=$?
@@ -293,15 +194,6 @@ assert_contains "a-headed: dry-run names the headed execution shape" "headed lau
 assert_contains "a-headed: headed launch still resolves claude absolutely" "CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 HIMMEL_ARMED_RELAUNCH=1 && $EXPECTED_CLAUDE_Q " "$out"
 assert_not_contains "a-headed: RED CONTROL — headed .command body carries no stdin/log redirect" "< /dev/null" "$out"
 
-# ---------------------------------------------------------------------------
-# (a-appresolve) arm-resume.sh's headed macOS launch resolves
-# ARM_TERMINAL_APP / ARM_APP_DIRS through the SAME shared
-# scripts/lib/macos-app-resolve.sh konsole-macos.sh uses (see
-# scripts/handover/test-konsole-macos.sh's own cases 5a-5c for that caller).
-# Nothing exercised the fail-open-to-Terminal.app case through THIS caller
-# before -- these two rows pin behavior-equivalence: same resolution order,
-# same WARN text, same fallback, through both callers of one function.
-# ---------------------------------------------------------------------------
 appdirs="$TMP/apps"; mkdir -p "$appdirs/iTerm.app" "$appdirs/Terminal.app"
 HO_APP1=$(make_handover)
 out=$(env PATH="$MACBIN:$PATH" OSTYPE="darwin23" ARM_TERMINAL_APP=iTerm ARM_APP_DIRS="$appdirs" \
@@ -319,17 +211,8 @@ assert_rc "a-appresolve: missing app dry-run still exits 0 (fail open)" 0 "$rc"
 assert_contains "a-appresolve: missing app WARNs, same text as konsole-macos.sh's own" "WARN arm-resume: terminal app 'Ghostty' not found under ARM_APP_DIRS; falling back to Terminal" "$out"
 assert_contains "a-appresolve: missing app falls open to Terminal.app" "headed launch via 'open -a Terminal'" "$out"
 
-# (a-long) empirical proof of the actual bug fix: an artificially long
-# handover PATH (~950 chars, built as nested subdirs to stay under each
-# filesystem's per-component NAME_MAX) would, under the OLD design
-# (self-clean + launch inlined on the crontab line, including the resume
-# prompt's embedded handover path -- see RESUME_PROMPT's `load $HANDOVER_PATH`
-# in arm-resume.sh), push the rendered command well past Vixie/BSD cron's
-# ~1000-byte MAX_COMMAND and silently truncate. The entry now stays short
-# regardless -- the long path lives only in the runner FILE, which /bin/sh
-# parses with no such limit.
 LONGDIR="$HANDOVER_DIR"
-for _seg in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17; do  # 17 not 18: macOS PATH_MAX 1024 counted after /tmp -> /private/tmp
+for _seg in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17; do
     LONGDIR="$LONGDIR/$(printf 's%.0s' $(seq 1 50))$_seg"
 done
 mkdir -p "$LONGDIR"
@@ -358,15 +241,6 @@ fi
 assert_contains "a-long: the long path DOES appear, just in the runner preview, not the entry" "$HO_LONG" "$out"
 assert_not_contains "a-long: the long path is NOT on the crontab entry line itself" "$HO_LONG" "$entry_line_long"
 
-# ---------------------------------------------------------------------------
-# (a-percent) CR round on #780: ARM_RUNNER_DIR is a test seam / operator
-# override, and cron reads a bare `%` as end-of-command + stdin -- `%q`
-# quoting (shell metacharacters) does not cover that, so arm-resume.sh applies
-# a SECOND, cron-specific escape: `q_runner=${q_runner//%/\\%}`. Assert the
-# escape on the crontab ENTRY itself: executing the generated runner FILE
-# would not exercise cron's percent parsing, since only the crontab line goes
-# through cron's own parser.
-# ---------------------------------------------------------------------------
 PCTDIR="$TMP/arm%runners"; mkdir -p "$PCTDIR"
 HO_PCT=$(make_handover)
 out=$(ARM_RUNNER_DIR="$PCTDIR" mac_env bash "$ARM" --time "$(future_time)" --handover "$HO_PCT" --dry-run 2>&1)
@@ -376,12 +250,6 @@ entry_line_pct=$(printf '%s\n' "$out" | sed -n 's/^    \(.*\/bin\/sh .*# HIMMEL-
 assert_contains "a-percent: crontab entry escapes the literal % as \\%" "arm\\%runners" "$entry_line_pct"
 assert_not_contains "a-percent: RED CONTROL -- entry never carries an unescaped %" "arm%runners" "$entry_line_pct"
 
-# ---------------------------------------------------------------------------
-# (b) fail LOUD: no resolvable claude → rc 2, no entry rendered.
-#     PATH = the stub bin WITHOUT claude + every arm-time PATH dir that carries
-#     no claude executable, so the tools arm-resume.sh needs stay reachable
-#     while claude does not.
-# ---------------------------------------------------------------------------
 NOCLAUDE="$TMP/noclaude"; mkdir -p "$NOCLAUDE"
 cp "$MACBIN/at" "$MACBIN/atq" "$MACBIN/crontab" "$MACBIN/powershell" "$NOCLAUDE/"
 _stripped=""
@@ -399,11 +267,6 @@ assert_rc "b: unresolvable claude refuses rc 2 (not a silent self-removing entry
 assert_contains "b: refusal names the cause" "'claude' not on PATH at arm time" "$out"
 assert_not_contains "b: RED CONTROL — no entry rendered on refusal" "would add crontab entry" "$out"
 
-# ---------------------------------------------------------------------------
-# (c) REAL macOS arm through the stateful crontab stub: the installed line
-#     is the short fixed shape, the runner file (mode 700) carries the launch
-#     shape, and the log dir exists.
-# ---------------------------------------------------------------------------
 RUNNERDIR_C="$TMP/arm-runners-c"
 HO_C=$(make_handover)
 out=$(FLEET_CAP_OK=1 ARM_WITH_LIVE_WORKERS=1 ARM_RUNNER_DIR="$RUNNERDIR_C" mac_env bash "$ARM" --time "$(future_time)" --handover "$HO_C" 2>&1)
@@ -421,7 +284,6 @@ else
 fi
 _mode_c=$(host_mode_of "$RUNNER_PATH_C")
 if ! host_modes_stick; then
-    # NTFS/MSYS keeps the file at 755 whatever the script chmods
     host_skip "c: runner file mode 700: chmod does not stick on this host (read back $_mode_c)"
 elif [ "$_mode_c" = "700" ]; then
     echo "PASS c: runner file mode 700"
@@ -440,26 +302,11 @@ else
     echo "FAIL c: log directory not created: $ARM_RESUME_LOG_DIR"; FAILED=$((FAILED + 1))
 fi
 assert_contains "c: success output names the log path" "$ARM_RESUME_LOG_DIR/" "$out"
-# the arm probes the log FILE for append (`: >> $log_file`),
-# not just the dir -- a dir that exists with a file that cannot be opened for
-# append fails at fire time AFTER self_clean, the same silent no-op. The
-# probe's artifact is the (empty) log file it leaves behind.
 if ls "$ARM_RESUME_LOG_DIR"/HIMMEL-Resume-*.log >/dev/null 2>&1; then
     echo "PASS c: log file probed for append at arm time (exists after the arm)"
 else
     echo "FAIL c: no log file under $ARM_RESUME_LOG_DIR after a successful arm -- append was not probed"; FAILED=$((FAILED + 1))
 fi
-# (c-exec) EXECUTE the generated runner FILE the way cron would (on
-#     #780: an artifact that is only string-matched cannot fail on a quoting,
-#     grouping or redirect regression). Run it under /bin/sh with cron's PATH
-#     (/usr/bin:/bin) plus the stub dir WITHOUT claude in front -- so the stub
-#     crontab shadows the real one, and the real claude is unreachable: the
-#     launch can only be the baked absolute stub, and the tools it needs
-#     beyond /usr/bin:/bin are reachable only through the runner's own inline
-#     PATH export (its FIRST line, restoring the arm-time snapshot).
-#     Preconditions ASSERTED, not assumed (N279: an un-stubbed arm launches a
-#     REAL session). The rest of the test env (HIMMEL_FLOW_RUNS_LEDGER,
-#     ARM_RESUME_LOG_DIR, ...) is kept so nothing writes outside $TMP.
 EXEC_PATH="$NOCLAUDE:/usr/bin:/bin"
 _pre_claude=$(env PATH="$EXEC_PATH" /bin/sh -c 'command -v claude' 2>/dev/null || true)
 if [ -z "$_pre_claude" ]; then
@@ -502,9 +349,6 @@ if [ -z "$_pre_claude" ] && [ "$_pre_crontab" = "$NOCLAUDE/crontab" ] && [ -f "$
 else
     echo "FAIL c-exec: preconditions not met -- runner NOT executed"; FAILED=$((FAILED + 1))
 fi
-# (c2) fail LOUD when the log file cannot be opened for append: plant a
-#      DIRECTORY at the log path (deterministic, works as root too) and expect
-#      rc 4 with no entry installed.
 : > "$CRON_STORE"
 LOGDIR_C2="$TMP/arm-logs-c2"
 RUNNERDIR_C2="$TMP/arm-runners-c2"
@@ -520,23 +364,6 @@ assert_contains "c2: refusal names the log file" "cannot create or append the ar
 installed=$(cat "$CRON_STORE" 2>/dev/null || true)
 assert_not_contains "c2: RED CONTROL -- no entry installed on refusal" "# HIMMEL-Resume-" "$installed"
 
-# ---------------------------------------------------------------------------
-# (e) a `crontab -l` failure that is NOT the trusted
-#     "no crontab yet" signature must never be treated as an empty crontab,
-#     at arm time OR at fire time -- either would wipe every unrelated cron
-#     job. Two sub-cases, each with its own stub so the failure is genuinely
-#     exercised (not a blanket fixture):
-#       (e1) arm-time snapshot (_crontab_schedule): crontab -l fails with a
-#            real error (permission denied) -> abort rc 4 BEFORE the rewrite,
-#            unrelated job untouched. Runs before any runner file is written,
-#            so the runner-file split does not change this half.
-#       (e2) fire-time self_clean: the SAME crontab binary baked into the
-#            runner's own PATH= (so a real PATH cannot mask the failure)
-#            starts failing -l only after arm time, simulating a transient
-#            read failure at the moment cron actually fires the runner -> the
-#            runner's self_clean `if`/`else`/`exit 1` block must refuse to
-#            launch claude this tick, and must not wipe the unrelated job.
-# ---------------------------------------------------------------------------
 : > "$CRON_STORE"
 echo "0 3 * * * /usr/bin/true # unrelated-job" > "$CRON_STORE"
 FAILREAD="$TMP/failread"; mkdir -p "$FAILREAD"
@@ -589,9 +416,6 @@ else
     echo "FAIL e2: PRECONDITION runner file missing: $RUNNER_PATH_E2"; FAILED=$((FAILED + 1))
 fi
 touch "$FAIL_FLAG"
-# The runner's OWN first line resets PATH to its arm-time snapshot (which
-# already includes $TOGGLE), so the toggle's failure is exercised through the
-# runner's own baked PATH, not this outer env override.
 exec_out=$(env HIMMEL_FLOW_RUNS_LEDGER="$HIMMEL_FLOW_RUNS_LEDGER" /bin/sh "$RUNNER_PATH_E2" 2>&1)
 if [ -s "$TMP/claude-invoked" ]; then
     echo "FAIL e2: claude was invoked despite the fire-time crontab -l failure -- self_clean fails open"; FAILED=$((FAILED + 1))
@@ -600,33 +424,6 @@ else
 fi
 assert_contains "e2: RED CONTROL -- unrelated job survives a failed self-clean" "unrelated-job" "$(cat "$CRON_STORE" 2>/dev/null)"
 
-# ---------------------------------------------------------------------------
-# (f) the age-gated stale-runner prune (HIMMEL-Resume-*.sh/
-#     .command, mtime +7) ran BEFORE the runner write. A --force re-arm of a
-#     task whose OWN prior runner had gone stale (parked, not yet fired)
-#     pruned that file first; if the replacement write then failed for a
-#     reason unrelated to the prune, schedule_arm exited 4 having already
-#     deleted the runner -- and because schedule_arm defers the old crontab
-#     entry's replacement until the NEW job is registered, that untouched old
-#     entry is left installed pointing at a now-missing file.
-#
-# Reproduced with a stubbed `rm` -- found first on PATH, the exact external
-# command find's `-exec rm -f` in the prune loop shells out to -- that
-# performs the REAL delete and only THEN (so the delete itself still
-# happens, exactly as it would on main) revokes write on the runner dir.
-# NOT a blanket read-only ARM_RUNNER_DIR (that would block the FIRST,
-# unforced arm's own write too, and is a vacuous control): the stub only
-# trips once armed via a flag file set right before the second call, so it
-# strikes only the prune's own delete, nothing earlier. The stub also only
-# ever acts on the ONE path it targets (compared by exact string, never a
-# blind `dirname` of every argument): arm-resume.sh's own bank-preflight
-# call shells out to `rm` too (fleet-reservation cleanup), so a stub that
-# chmods any rm'd path's parent would reach into that reservation dir --
-# which lives under the REAL $XDG_RUNTIME_DIR unless overridden, not $TMP.
-# A dedicated throwaway XDG_RUNTIME_DIR keeps that reservation path (and
-# every other real-host runtime path bank-preflight touches) off the host
-# filesystem entirely, so the stub has nothing but the runner file to see.
-# ---------------------------------------------------------------------------
 : > "$CRON_STORE"
 REAL_RM=$(command -v rm)
 RUNNERDIR_F="$TMP/arm-runners-f"
@@ -663,9 +460,6 @@ if [ -f "$RUNNER_PATH_F" ]; then
 else
     echo "FAIL f: PRECONDITION runner file missing after the first arm: $RUNNER_PATH_F"; FAILED=$((FAILED + 1))
 fi
-# Backdate the runner past the 7-day prune gate (portable: touch -d is
-# GNU-only, BSD/macOS touch rejects it -- same fallback idiom as test-cap-
-# reset-time.sh and test-arm-resume.sh's 1606 sibling fixture).
 touch -d "8 days ago" "$RUNNER_PATH_F" 2>/dev/null \
     || touch -t "$(date -v -8d +%Y%m%d%H%M 2>/dev/null)" "$RUNNER_PATH_F"
 printf '%s' "$RUNNER_PATH_F" > "$RUNNER_PATH_F_FLAG"
@@ -678,23 +472,19 @@ assert_rc "f: forced re-arm of a task whose own runner had gone stale survives a
 if [ -f "$RUNNER_PATH_F" ]; then
     echo "PASS f: runner file exists after the forced re-arm (not pruned out from under its own replacement write)"
 else
-    echo "FAIL f: HIMMEL-3122 -- runner file is GONE after the forced re-arm ($RUNNER_PATH_F); rc=$rc2, output: $out2"; FAILED=$((FAILED + 1))
+    echo "FAIL f: ACME-3122 -- runner file is GONE after the forced re-arm ($RUNNER_PATH_F); rc=$rc2, output: $out2"; FAILED=$((FAILED + 1))
 fi
 installed2=$(cat "$CRON_STORE" 2>/dev/null || true)
 if grep -qF "# $TASK_NAME_F" <<<"$installed2"; then
     if [ -f "$RUNNER_PATH_F" ]; then
         echo "PASS f: the installed crontab entry's runner exists (not dangling)"
     else
-        echo "FAIL f: HIMMEL-3122 RED CONTROL -- crontab entry for $TASK_NAME_F is installed but its runner is MISSING (the exact dangling-entry bug)"; FAILED=$((FAILED + 1))
+        echo "FAIL f: ACME-3122 RED CONTROL -- crontab entry for $TASK_NAME_F is installed but its runner is MISSING (the exact dangling-entry bug)"; FAILED=$((FAILED + 1))
     fi
 else
     echo "FAIL f: no crontab entry for $TASK_NAME_F survives the forced re-arm attempt"; FAILED=$((FAILED + 1))
 fi
 
-# ---------------------------------------------------------------------------
-# (d) sed portability: no GNU-only `{p;q}` left in the script; the portable
-#     form works under the sed on THIS host; H1 ticket inference still works.
-# ---------------------------------------------------------------------------
 gnu_only=$(grep -c '{p;q}' "$ARM" || true)
 if [ "${gnu_only:-0}" = "0" ]; then
     echo "PASS d: no GNU-only sed '{p;q}' left in arm-resume.sh"
@@ -705,11 +495,6 @@ printf '# ABC-1 title\nbody\n' > "$TMP/h1.md"
 h1=$(sed -n '/^# /{p;q;}' "$TMP/h1.md" 2>&1); rc=$?
 assert_rc "d: portable '{p;q;}' form runs under this host's sed" 0 "$rc"
 assert_contains "d: portable form prints the H1" "# ABC-1 title" "$h1"
-# `notes.md`: a basename with no key, no ticket: frontmatter, no --worktree —
-# so ONLY src-3 (the H1 sed) can supply the ticket in the task name.
-# Case (c) left a real entry at future_time in the crontab store; the
-# exact-minute collision check (rc 6) would refuse this dry-run on that seat,
-# which is not what (d) measures — empty the store first.
 : > "$CRON_STORE"
 HO_D=$(make_handover "notes.md" "# ABC-1 cron portability fixture")
 out=$(mac_env bash "$ARM" --time "$(future_time)" --handover "$HO_D" --dry-run 2>&1)
@@ -718,24 +503,6 @@ assert_rc "d: H1-keyed dry-run exits 0" 0 "$rc"
 assert_contains "d: ticket inferred from the H1 via the portable sed" "HIMMEL-Resume-ABC-1" "$out"
 assert_not_contains "d: no sed diagnostic on stderr" "extra characters at the end of q command" "$out"
 
-# ---------------------------------------------------------------------------
-# (g) `--time` defaults to `smart`, and the post-arm banner states
-#     only what is true.
-#
-#   g1  --handover with NO --time reaches the smart path (dry-run, bank-free
-#       fixture cache -> the ASAP slot). Pre-fix this died on the
-#       "--time and --handover are required" refusal (rc=1).
-#   g2  a missing --handover still refuses rc=1 -- the default covers --time only.
-#   g3  regression control: an explicit past HH:MM is NEVER routed to smart.
-#       It rolls to tomorrow and the >60-min guard refuses it (rc=9), exactly as
-#       before this ticket.
-#   g4  a REAL arm (stateful crontab stub, never a real scheduler) prints the
-#       self-resume NOTE and no longer orders /exit. Pre-fix it printed
-#       "PLEASE /exit YOUR CURRENT CLAUDE SESSION NOW." on every platform.
-#
-# Hermetic: a throwaway HOME + CLAUDE_CONFIG_DIR so nothing under the real
-# ~/.claude is read or written; the usage cache is the RESUME_SLOT_CACHE fixture.
-# ---------------------------------------------------------------------------
 G_HOME="$TMP/g-home"; mkdir -p "$G_HOME/.claude"
 g_env() { mac_env HOME="$G_HOME" CLAUDE_CONFIG_DIR="$G_HOME/.claude" "$@"; }
 SLOT_FREE_3121="$TMP/usage-free-3121.json"
@@ -760,14 +527,11 @@ assert_rc "g2: no --handover still refuses rc=1" 1 "$rc"
 assert_contains "g2: the refusal names --handover" "--handover is required" "$out"
 assert_not_contains "g2: RED CONTROL -- a missing --handover never reaches smart" "--time smart -> " "$out"
 
-# An explicit-but-empty --time is malformed, not "omitted": it keeps refusing.
 out=$(RESUME_SLOT_CACHE="$SLOT_FREE_3121" SLOT_MAX_AGE=0 g_env bash "$ARM" --time "" --handover "$HO_G1" --dry-run 2>&1)
 rc=$?
 assert_rc "g2b: an explicit empty --time still refuses rc=1" 1 "$rc"
 assert_not_contains "g2b: RED CONTROL -- an empty --time never falls into smart" "--time smart -> " "$out"
 
-# g3: a HH:MM that is already past today (1 minute ago) -- the exact minute
-# rolls to tomorrow, ~24h out, which the long-gap guard refuses.
 _past_hhmm=$(python3 -c "import datetime; print((datetime.datetime.now()-datetime.timedelta(minutes=1)).strftime('%H:%M'))")
 out=$(RESUME_SLOT_CACHE="$SLOT_FREE_3121" SLOT_MAX_AGE=0 g_env bash "$ARM" --time "$_past_hhmm" --handover "$HO_G1" --dry-run 2>&1)
 rc=$?
@@ -775,7 +539,6 @@ assert_rc "g3: an explicit past HH:MM is refused, not defaulted (rc=9 long-gap)"
 assert_contains "g3: the refusal is the long-gap guard, not a smart resolution" "Refusing without --long-gap (rc=9)" "$out"
 assert_not_contains "g3: RED CONTROL -- an explicit HH:MM never reaches smart" "--time smart -> " "$out"
 
-# g4: REAL arm, no --time. Self-resume NOTE present; the imperative /exit gone.
 : > "$CRON_STORE"
 HO_G4=$(make_handover)
 out=$(FLEET_CAP_OK=1 ARM_WITH_LIVE_WORKERS=1 ARM_RUNNER_DIR="$TMP/arm-runners-g" \
@@ -789,9 +552,6 @@ assert_not_contains "g4: the imperative /exit order is gone" "PLEASE /exit YOUR 
 assert_contains "g4: the self-resume NOTE replaces it" "NOTE (self-resume only):" "$out"
 assert_contains "g4: the NOTE names the different-handover case" "different handover" "$out"
 
-# g5: the same banner on an EXPLICIT-time real arm -- the imperative is gone
-# there too. This is the assertion that is RED on the pre-fix banner even on a
-# tree where g4's default cannot arm at all.
 : > "$CRON_STORE"
 HO_G5=$(make_handover)
 out=$(FLEET_CAP_OK=1 ARM_WITH_LIVE_WORKERS=1 ARM_RUNNER_DIR="$TMP/arm-runners-g" g_env \
@@ -802,10 +562,6 @@ assert_contains "g5: it armed" "RESUME ARMED" "$out"
 assert_not_contains "g5: the imperative /exit order is gone" "PLEASE /exit YOUR CURRENT CLAUDE SESSION NOW." "$out"
 assert_contains "g5: the self-resume NOTE is present" "NOTE (self-resume only):" "$out"
 
-# the real crontab/at queue must be byte-identical to what this
-# run started with -- any case that reached the real scheduler despite its
-# stub is a leak into the operator's own crontab/at, not a test failure to
-# shrug off.
 CRONTAB_SNAPSHOT_AFTER=$(PATH="$SCHED_REAL_PATH" crontab -l 2>/dev/null || true)
 if [ "$CRONTAB_SNAPSHOT_AFTER" != "$CRONTAB_SNAPSHOT_BEFORE" ]; then
     echo "FAIL the real crontab changed during this run -- a case leaked into the operator's live crontab:"
@@ -818,6 +574,172 @@ if [ "$ATQ_SNAPSHOT_AFTER" != "$ATQ_SNAPSHOT_BEFORE" ]; then
     diff <(printf '%s\n' "$ATQ_SNAPSHOT_BEFORE") <(printf '%s\n' "$ATQ_SNAPSHOT_AFTER") || true
     FAILED=$((FAILED + 1))
 fi
+
+CS_BASH=""
+for _b in /usr/bin/bash /bin/bash; do [ -x "$_b" ] && { CS_BASH="$_b"; break; }; done
+CS="$TMP/cs"
+mkdir -p "$CS/cg/user.slice/user-$UID.slice/user@$UID.service"
+printf '%s\n' "cpuset cpu io memory pids" > "$CS/cg/user.slice/user-$UID.slice/user@$UID.service/cgroup.controllers"
+printf '#!%s\nprintf "%%s\\n" "$*" >> "%s/busctl-calls"\nexit 0\n' "$CS_BASH" "$CS" > "$CS/busctl"
+# shellcheck disable=SC2016  # the stub's $ expands when the stub runs
+printf '#!%s\nprintf "x\\n" >> "%s/timeout-calls"\nwhile [ "${1:-}" = -k ]; do shift 3; done\nexec "$@"\n' "$CS_BASH" "$CS" > "$CS/timeout"
+chmod 755 "$CS/busctl" "$CS/timeout"
+CS_SD="$(cd -P "$(dirname "$ARM")" && pwd -P)"
+CS_WRAP="$CS_SD/fleet-slice-exec.sh"
+cs_tree() {
+    local t="$1" e b
+    mkdir -p "$t/scripts/handover"
+    for e in "$CS_SD/../.."/* "$CS_SD/../.."/.[!.]*; do b="${e##*/}"; [ "$b" = scripts ] || [ -e "$t/$b" ] || ln -s "$e" "$t/$b"; done
+    for e in "$CS_SD/.."/*; do b="${e##*/}"; [ "$b" = handover ] || ln -s "$e" "$t/scripts/$b"; done
+    for e in "$CS_SD"/*; do
+        b="${e##*/}"
+        case "$b" in arm-resume.sh|headed-arm.sh|fleet-slice-exec.sh) ;; *) ln -s "$e" "$t/scripts/handover/$b" ;; esac
+    done
+    cp "$CS_SD/arm-resume.sh" "$CS_SD/headed-arm.sh" "$t/scripts/handover/"
+    [ "${2:-}" = nowrapper ] || [ ! -e "$CS_WRAP" ] || cp "$CS_WRAP" "$t/scripts/handover/"
+    return 0
+}
+
+NOAT="$TMP/noat"; mkdir -p "$NOAT"
+for _f in /usr/bin/* /bin/*; do
+    case "${_f##*/}" in at|atq|atrm|batch|crontab|claude) ;; *) ln -sf "$_f" "$NOAT/${_f##*/}" 2>/dev/null ;; esac
+done
+LINBIN="$TMP/linbin"; mkdir -p "$LINBIN"
+CS_REC="$TMP/cs-claude-rec"
+cp "$MACBIN/crontab" "$MACBIN/powershell" "$LINBIN/"
+cat > "$LINBIN/claude" <<CLAUDEEOF
+#!/bin/sh
+if [ "\$1" = "--version" ]; then echo "2.1.296 (Claude Code)"; exit 0; fi
+printf 'run armauto=%s argc=%s\n' "\${ARMAUTOMERGE-unset}" "\$#" >> "$CS_REC"
+exit \${CS_CLAUDE_RC:-0}
+CLAUDEEOF
+chmod +x "$LINBIN/claude"
+ln -sf "$(command -v python3)" "$NOAT/python3"
+ln -sf "$(command -v node)" "$NOAT/node"
+ln -sf "$(command -v jq)" "$NOAT/jq"
+CS_PATH="$LINBIN:$NOAT"
+cs_lin() { env -u HEADED_ARM_CPUSLICE HEADED_ARM_BUSCTL="$CS/busctl" HEADED_ARM_TIMEOUT="$CS/timeout" HEADED_ARM_CGROUP_ROOT="$CS/cg" \
+    PATH="$CS_PATH" OSTYPE=linux-gnu ARM_TERMINAL_APP=none "$@"; }
+CS_CLAUDE_Q=$(printf '%q' "$LINBIN/claude")
+cs_runs() { if [ -f "$CS_REC" ]; then awk '/^run /{n++} END{print n+0}' "$CS_REC"; else echo 0; fi; }
+CS_FLEET_DEF="_himmel_fleet() { if [ -r $CS_WRAP ]; then $CS_BASH -p $CS_WRAP $CS/busctl $CS/timeout $ARM_RESUME_LOG_DIR/HIMMEL-Resume-"
+
+: > "$CRON_STORE"
+HO_CS=$(make_handover)
+out=$(cs_lin bash "$ARM" --time "$(future_time)" --handover "$HO_CS" --dry-run --no-automerge 2>&1)
+rc=$?
+assert_rc "CS1 a Linux crontab dry-run exits 0" 0 "$rc"
+assert_contains "CS1 the tail opens with the _himmel_fleet definition" "$CS_FLEET_DEF" "$out"
+assert_contains "CS1 the else branch runs the command as it was" "else \"\$@\"; fi; }" "$out"
+assert_contains "CS1 the claude call goes through _himmel_fleet" "_himmel_fleet $CS_CLAUDE_Q " "$out"
+assert_not_contains "CS1 no bare claude call is left" "HIMMEL_ARMED_RELAUNCH=1 && $CS_CLAUDE_Q " "$out"
+
+cs_fire() {
+    local tag="$1" crc="$2"; shift 2
+    local rdir="$TMP/cs-runners-$tag" ho
+    : > "$CRON_STORE"; rm -f "$CS_REC" "$CS/busctl-calls"
+    ho=$(make_handover)
+    FLEET_CAP_OK=1 ARM_WITH_LIVE_WORKERS=1 ARM_RUNNER_DIR="$rdir" cs_lin bash "$ARM" --time "$(future_time)" --handover "$ho" "$@" >"$TMP/cs-arm-$tag.out" 2>&1
+    CS_ARM_RC=$?
+    CS_TASK=$(task_name_from_entry "$(grep -F '# HIMMEL-Resume-' "$CRON_STORE" | head -1)")
+    CS_RUNNER="$rdir/$CS_TASK.sh"
+    env PATH="$CS_PATH" CS_CLAUDE_RC="$crc" HIMMEL_FLOW_RUNS_LEDGER="$HIMMEL_FLOW_RUNS_LEDGER" /bin/sh "$CS_RUNNER" >"$TMP/cs-run-$tag.out" 2>&1
+    CS_RUN_RC=$?
+}
+cs_fire plain 3 --no-automerge
+assert_rc "CS2 the Linux arm through the stub crontab succeeds" 0 "$CS_ARM_RC"
+assert_contains "CS2 the runner carries the _himmel_fleet definition" "_himmel_fleet() {" "$(cat "$CS_RUNNER" 2>/dev/null)"
+assert_eq "CS2 the stub claude ran once through the fire-check block" "1" "$(cs_runs)"
+assert_rc "CS2 the tail sees claude's rc through the wrapper" 3 "$CS_RUN_RC"
+assert_contains "CS2 the stub busctl was called by the wrapper" "StartTransientUnit" "$(cat "$CS/busctl-calls" 2>/dev/null)"
+cs_fire auto 0 --automerge
+assert_contains "CS2 the env prefix (ARMAUTOMERGE=1) reaches the stub claude through the wrapper" "armauto=1" "$(cat "$CS_REC" 2>/dev/null)"
+assert_eq "CS2 an automerge arm ran claude once" "1" "$(cs_runs)"
+
+MANPY="$TMP/cs-manpy"; mkdir -p "$MANPY"
+REAL_PY3=$(command -v python3)
+cat > "$MANPY/python3" <<PYEOF
+#!/bin/sh
+case " \$* " in
+    *fleet_runtime.py*" resolve "*) printf '{"managed":true,"manifest":"","slots":"$TMP/cs-slots"}\n'; exit 0 ;;
+    *fleet_runtime.py*" run "*) while [ "\$#" -gt 0 ] && [ "\$1" != -- ]; do shift; done; shift; exec "\$@" ;;
+esac
+exec "$REAL_PY3" "\$@"
+PYEOF
+chmod +x "$MANPY/python3"
+CS_PATH_SAVE="$CS_PATH"; CS_PATH="$MANPY:$CS_PATH"
+cs_fire managed 0 --automerge
+CS_PATH="$CS_PATH_SAVE"
+assert_contains "CS2 managed: the runner hands the launch to the runtime's bash -c" "fleet_runtime.py run" "$(cat "$CS_RUNNER" 2>/dev/null)"
+assert_contains "CS2 managed: the definition travels inside the bash -c body (quoted, so no bare parentheses)" "_himmel_fleet" "$(cat "$CS_RUNNER" 2>/dev/null)"
+assert_eq "CS2 managed: the stub claude ran once" "1" "$(cs_runs)"
+assert_contains "CS2 managed: the env prefix reaches the stub claude" "armauto=1" "$(cat "$CS_REC" 2>/dev/null)"
+
+cs_tree "$TMP/cs-tree"
+cs_tree_fire() {
+    local tag="$1" tree="$2" rdir ho
+    rdir="$TMP/cs-runners-$tag"
+    : > "$CRON_STORE"; rm -f "$CS_REC"
+    ho=$(make_handover)
+    FLEET_CAP_OK=1 ARM_WITH_LIVE_WORKERS=1 ARM_RUNNER_DIR="$rdir" cs_lin bash "$tree/scripts/handover/arm-resume.sh" --time "$(future_time)" --handover "$ho" >/dev/null 2>&1
+    CS_TASK=$(task_name_from_entry "$(grep -F '# HIMMEL-Resume-' "$CRON_STORE" | head -1)")
+    rm -f "$tree/scripts/handover/fleet-slice-exec.sh"
+    env PATH="$CS_PATH" HIMMEL_FLOW_RUNS_LEDGER="$HIMMEL_FLOW_RUNS_LEDGER" /bin/sh "$rdir/$CS_TASK.sh" >/dev/null 2>&1
+}
+cs_tree_fire del "$TMP/cs-tree"
+assert_eq "CS3 the wrapper deleted after the arm: the stub claude still runs once" "1" "$(cs_runs)"
+cs_tree "$TMP/cs-mut"
+# shellcheck disable=SC2016  # the pattern is literal text
+sed 's/if \[ -r \$q_cs_wrap \]; then/if true; then/g' "$TMP/cs-mut/scripts/handover/arm-resume.sh" > "$TMP/cs-mut/mut.new" && mv "$TMP/cs-mut/mut.new" "$TMP/cs-mut/scripts/handover/arm-resume.sh"
+if cmp -s "$ARM" "$TMP/cs-mut/scripts/handover/arm-resume.sh"; then echo "FAIL CS3 mutation (ii) changed nothing"; FAILED=$((FAILED + 1)); fi
+cs_tree_fire mut "$TMP/cs-mut"
+assert_eq "CS3 mutation (ii): without the [ -r ] guard the deleted-wrapper row goes RED (claude never runs)" "0" "$(cs_runs)"
+
+TCC="$TMP/tcc"; mkdir -p "$TCC"
+TCC_FLAG="$TMP/tcc-deny-write"; rm -f "$TCC_FLAG"
+cat > "$TCC/crontab" <<CRONEOF
+#!/bin/sh
+case "\$1" in
+  -l) if [ -s "$CRON_STORE" ]; then cat "$CRON_STORE"; exit 0; else exit 1; fi ;;
+  -)  if [ -e "$TCC_FLAG" ]; then cat >/dev/null; echo "crontab: Operation not permitted" >&2; exit 1; fi; cat > "$CRON_STORE" ;;
+  *)  exit 0 ;;
+esac
+CRONEOF
+chmod +x "$TCC/crontab"
+: > "$CRON_STORE"; rm -f "$TMP/claude-invoked"
+TCC_RUNNERS="$TMP/tcc-arm-runners"
+HO_T=$(make_handover)
+tcc_arm() {
+    FLEET_CAP_OK=1 ARM_WITH_LIVE_WORKERS=1 env PATH="$TCC:$MACBIN:$PATH" OSTYPE="darwin23" ARM_TERMINAL_APP=none ARM_RUNNER_DIR="$TCC_RUNNERS" bash "$ARM" --time "$(future_time)" --handover "$HO_T" >/dev/null 2>&1
+}
+tcc_fire() { env PATH="$TCC:$PATH" HIMMEL_FLOW_RUNS_LEDGER="$HIMMEL_FLOW_RUNS_LEDGER" /bin/sh "$TCC_RUNNERS/$TCC_TASK.sh" 2>&1; }
+tcc_runs() { if [ -f "$TMP/claude-invoked" ]; then grep -c STUB-CLAUDE-INVOKED "$TMP/claude-invoked"; else echo 0; fi; }
+tcc_arm
+assert_rc "t: PRECONDITION the arm succeeds" 0 "$?"
+TCC_TASK=$(task_name_from_entry "$(grep -F '# HIMMEL-Resume-' "$CRON_STORE" | head -1)")
+touch "$TCC_FLAG"
+if [ "$(id -u)" -eq 0 ]; then
+    echo "SKIP t: running as root, a read-only dir does not stop the marker"
+else
+    chmod 555 "$TCC_RUNNERS"
+    tcc_fire >/dev/null
+    chmod 700 "$TCC_RUNNERS"
+    assert_eq "t: no launch when the entry can be neither removed nor marked" "0" "$(tcc_runs)"
+fi
+tcc_out=$(tcc_fire)
+assert_eq "t: the first fire launches even when the entry cannot be removed" "1" "$(tcc_runs)"
+assert_contains "t: the failed removal is reported" "could not remove" "$tcc_out"
+assert_contains "t: the failed removal is recorded in the arm log" "could not remove" "$(cat "$ARM_RESUME_LOG_DIR/$TCC_TASK.log" 2>/dev/null)"
+tcc_out=$(tcc_fire)
+assert_rc "t: the refused re-launch exits 0" 0 "$?"
+assert_eq "t: the next day's fire does not launch again" "1" "$(tcc_runs)"
+assert_contains "t: the refused re-launch says why" "already fired" "$tcc_out"
+rm -f "$TCC_FLAG"
+: > "$CRON_STORE"
+tcc_arm
+assert_rc "t: PRECONDITION the same handover re-arms" 0 "$?"
+tcc_fire >/dev/null
+assert_eq "t: a re-arm launches again" "2" "$(tcc_runs)"
 
 if [ "$FAILED" -gt 0 ]; then
     echo "---"

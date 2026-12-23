@@ -2,23 +2,6 @@
 # install-stack.sh — run the flow exporter as a user service on
 # Linux (systemd --user) and macOS (launchd agent).
 #
-# WHY: the flow exporter (scripts/observability/flow-exporter.ts) only helps if
-# it is up when the operator looks; a hand-started `bun run` dies with the
-# terminal. A user-level service restarts it on failure and at login, with no
-# root and no repo-owned daemon state.
-#
-#   install-stack.sh [install|status|uninstall]     (default: install)
-#
-# Scope: the EXPORTER ONLY. Prometheus + Grafana are a separate opt-in tier
-# and are not installed here.
-#
-# The unit/plist points at the PRIMARY checkout (via git-common-dir, as
-# doctor-cadence.sh does), never a worktree: a worktree is prunable and would
-# leave the service pointing at a deleted path.
-#
-#   Linux : ~/.config/systemd/user/himmel-flow-exporter.service
-#   macOS : ~/Library/LaunchAgents/himmel-flow-exporter.plist
-#
 set -uo pipefail
 
 NAME="himmel-flow-exporter"
@@ -52,14 +35,10 @@ resolve_root() {
 . "$SCRIPT_DIR/../lib/resolve-bun.sh"
 find_bun() { resolve_bun; }
 
-# sed, not ${s//x/&y}: bash 5.2 patsub_replacement treats a bare & in the replacement as the match
 xml_escape() { printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
 
-# systemd expands % specifiers in unit values, even inside quotes
 unit_escape() { printf '%s' "$1" | sed -e 's/%/%%/g'; }
 
-# probe: one pass over /healthz, then /metrics if /healthz is a 404.
-# Sets HEALTH_URL to the URL that answered 200.
 probe() {
     local code path
     HEALTH_URL=""
@@ -124,6 +103,12 @@ write_plist() {
 EOF
 }
 
+lint_plist() {
+    if command -v plutil >/dev/null 2>&1; then
+        plutil -lint "$PLIST" >/dev/null || die "generated plist failed plutil -lint: $PLIST"
+    fi
+}
+
 cmd_install() {
     ROOT="$(resolve_root)"
     BUN="$(find_bun)" || true
@@ -135,9 +120,11 @@ cmd_install() {
         systemctl --user restart "$UNIT" || die "systemctl restart failed"
     else
         write_plist
-        launchctl bootout "gui/$UID_N/$NAME" >/dev/null 2>&1 || true   # not loaded yet is fine
-        launchctl bootstrap "gui/$UID_N" "$PLIST" || die "launchctl bootstrap failed"
+        lint_plist
+        launchctl bootout "gui/$UID_N/$NAME" >/dev/null 2>&1 || true
+        launchctl bootstrap "gui/$UID_N" "$PLIST" || die "launchctl bootstrap failed" # t13b-ok: opt-in installer the operator runs by hand
         launchctl enable "gui/$UID_N/$NAME" || die "launchctl enable failed"
+        launchctl kickstart -k "gui/$UID_N/$NAME" || die "launchctl kickstart failed"
     fi
     wait_healthy
 }
@@ -161,7 +148,6 @@ cmd_status() {
 
 cmd_uninstall() {
     if [ "$PLATFORM" = linux ]; then
-        # nothing installed = nothing to stop; a registered unit that will not stop is an error
         if [ -f "$UNIT_DIR/$UNIT" ]; then
             systemctl --user disable --now "$UNIT" >/dev/null 2>&1 || die "systemctl disable --now failed; unit file left in place"
         fi

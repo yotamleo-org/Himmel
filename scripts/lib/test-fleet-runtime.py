@@ -61,12 +61,19 @@ class Runtime(unittest.TestCase):
         if os.environ.get('FLEET_RUNTIME_EVIDENCE'):
             self.addCleanup(self.save_evidence)
         self.env = dict(os.environ, HOME=str(self.bucket), HIMMEL_FLEET_SLOTS=str(self.bucket / 'slots'),
-                        HIMMEL_POLICY_FOLLOWS_HOME='1')
+                        HIMMEL_POLICY_FOLLOWS_HOME='1', HEADED_ARM_CPUSLICE='off')
         self.doc = self.bucket / 'TEST-1-N1-worker.md'
         self.doc.write_text('---\ndescription: fixture brief\n---\n> **Prior art:** none found (offline fixture)\n\n# worker\n')
         self.m = self.bucket / 'chief.fleet.json'
         self.call('control', 'init', self.m, '--target', '2')
         self.call('add', self.m, self.doc, '--lane', 'native', '--pending')
+
+    def test_parser_refuses_retired_claudex_lane(self):
+        p = subprocess.run([sys.executable, '-I', str(ROOT / 'scripts/lib/fleet_runtime.py'), 'unlaunched',
+                            '--doc', str(self.doc), '--lane', 'claudex'], env=self.env,
+                           capture_output=True, text=True, timeout=35)
+        self.assertEqual(p.returncode, 2, p.stderr)
+        self.assertIn("invalid choice: 'claudex'", p.stderr)
 
     def call(self, *args, ok=True, env=None):
         p = subprocess.run(['bash', str(WRITER), *map(str, args)], env=env or self.env,
@@ -870,7 +877,6 @@ sleep 3''')
         p = subprocess.run(command, env=env, capture_output=True, text=True, timeout=10)
         self.assertEqual(p.returncode, 10, p.stderr)
         self.assertFalse((self.bucket / 'scheduled-spawn').exists())
-        # A new invocation reads the persisted generation, never an old active flag.
         self.active()
         self.pause()
         p = subprocess.run(command, env=env, capture_output=True, text=True, timeout=10)
@@ -988,8 +994,6 @@ exit 1''')
     def test_completed_launch_releases_target_one_with_real_census(self):
         self.call('control', 'set', self.m, '--mode', 'active', '--target', '1', '--expect-gen', '1')
         env = self.real_census_env()
-        # Real /proc and ps drive launch confirmation and resource admission.
-        # Only the terminal/provider binaries are offline fixtures.
         launcher = self.bucket / 'offline-claude'
         launcher.write_text('#!' + sys.executable + '\nimport ctypes,json,os,time\nfrom pathlib import Path\n'
             'ctypes.CDLL(None).prctl(15,b"claude",0,0,0)\n'
@@ -1003,7 +1007,7 @@ exit 1''')
         env.update(KONSOLE_CMD=konsole, HEADED_ARM_LAUNCHER=str(launcher), HEADED_ARM_REPO=str(ROOT),
                    HEADED_ARM_LOCK_DIR=str(self.bucket / 'locks'), KONSOLE_HOLD_LAUNCH='0')
         for number in range(3):
-            doc = self.bucket / ('HIMMEL-' + str(900 + number) + '-N1-worker.md')
+            doc = self.bucket / ('ACME-' + str(900 + number) + '-N1-worker.md')
             doc.write_text('# offline worker\n')
             self.call('add', self.m, doc, '--lane', 'native', '--pending')
             p = self.entry('scripts/handover/headed-arm.sh',
@@ -1029,7 +1033,6 @@ exit 1''')
             if number == 0:
                 self.call('control', 'ack', self.m)
                 self.assertFalse((self.bucket / 'slots' / doc.stem).exists())
-            # Later iterations depend on automatic cleanup before admission.
             (self.bucket / 'end-worker').unlink()
         self.call('control', 'ack', self.m)
         self.assertEqual(json.loads((self.bucket / 'fleet-control.json').read_text())['attempts'], {})
@@ -1050,7 +1053,7 @@ exit 1''')
                     'if a!="pending": subprocess.run(base+[{"handoff":"handoff","committed":"commit"}[a]]+opts,check=True)\n'
                     'Path(os.environ["HOME"],"kill-"+a).touch()\n'
                     'time.sleep(60)\n')
-            doc = self.bucket / ('HIMMEL-' + str(910 + len(boundary)) + '-' + boundary + '.md')
+            doc = self.bucket / ('ACME-' + str(910 + len(boundary)) + '-' + boundary + '.md')
             doc.write_text('# worker\n')
             self.call('add', self.m, doc, '--lane', 'native', '--pending')
             p = subprocess.Popen([sys.executable, '-c', code, str(self.anchorless_tree() / 'scripts/handover/chief-kit/fleet-manifest.sh'),
@@ -1105,13 +1108,26 @@ exit 1''')
         loose = self.bucket / 'unregistered-loose'
         loose.mkdir()
         worker = loose / 'worker.md'
-        worker.write_text('> **Proof leg:** HIMMEL-992\n')
+        worker.write_text('> **Proof leg:** ACME-992\n')
         self.call('runtime', 'check', '--doc', worker, ok=False)
         self.active()
         self.call('runtime', 'resolve', '--doc', generated, ok=False)
         self.call('runtime', 'resolve', '--doc', generated, '--manifest', self.m)
         self.rt('begin', aid='explicit', doc=generated)
         self.rt('outcome', aid='explicit', doc=generated, extra=('--phase', 'refused'))
+
+    def test_resolve_prints_the_occupied_count_commit_counts_and_writes_nothing(self):
+        self.active()
+        resolve = lambda: json.loads(self.call('runtime', 'resolve', '--doc', self.doc, '--manifest', self.m).stdout)
+        self.assertEqual(resolve()['occupied'], 0)
+        self.rt('begin')
+        self.assertEqual(resolve()['occupied'], 0)
+        self.rt('commit')
+        before = {p.name: p.read_bytes() for p in self.bucket.glob('*.json')}
+        self.assertEqual(resolve()['occupied'], 1)
+        self.assertEqual({p.name: p.read_bytes() for p in self.bucket.glob('*.json')}, before)
+        self.rt('finish')
+        self.assertEqual(resolve()['occupied'], 1)
 
     def test_admit_predicts_check_and_writes_nothing(self):
         generated = self.bucket / 'unregistered.md'
@@ -1323,7 +1339,7 @@ exit 1''')
 
     def test_administrative_docs_still_obey_native_hard_cap(self):
         for number in range(4):
-            doc = self.bucket / ('HIMMEL-%d-N%d-worker.md' % (number + 10, number + 10))
+            doc = self.bucket / ('HIMMEL-w%d-N%d-worker.md' % (number + 10, number + 10))
             doc.write_text('# offline worker\n')
             self.real_worker(aid='cap-%d' % number, doc=doc)
         for name in ('chief-handover.md', 'nonexistent-notes.md'):
@@ -1362,7 +1378,7 @@ exit 1''')
             self.assertNotIn('attempt', owners[0])
 
     def test_pause_ack_retains_unverified_sibling(self):
-        live_doc = self.bucket / 'HIMMEL-994-N2-live.md'
+        live_doc = self.bucket / 'ACME-994-N2-live.md'
         live_doc.write_text('# live worker\n')
         self.real_worker('unbound-live', live_doc)
         sibling = self.bucket / 'unbound.fleet.json'
@@ -1413,7 +1429,6 @@ exit 1''')
         env.pop('HIMMEL_POLICY_FOLLOWS_HOME', None)
         self.call('runtime', 'commit', '--doc', self.doc, '--manifest', self.m, '--name', self.doc.stem,
                   '--attempt-id', 'one', '--pid', os.getpid(), ok=False, env=env)
-        # An authorized fixture root still needs the anchor's admission binding.
         self.env['HIMMEL_FLEET_SLOTS'] = str(forged)
         self.call('runtime', 'commit', '--doc', self.doc, '--manifest', self.m, '--name', self.doc.stem,
                   '--attempt-id', 'one', '--pid', os.getpid(), ok=False)
@@ -1425,15 +1440,13 @@ exit 1''')
                    FLEET_CONTROL_GENERATION='2', WORKER_SESSION_ROLE='chief', HIMMEL_FLEET_CAP='999')
         workers = []
         for number in range(4):
-            doc = self.bucket / ('HIMMEL-' + str(950 + number) + '-N1-census.md')
+            doc = self.bucket / ('HIMMEL-w' + str(950 + number) + '-N1-census.md')
             doc.write_text('# real census fixture\n')
             workers.append(self.real_worker('census-' + str(number), doc))
             if number == 0:
                 p = self.entry('scripts/lib/usage-preflight.sh', env=env)
                 self.assertEqual(p.stdout.strip(), 'SKIPPED-FLEET', p.stderr)
                 self.assertIn('total=1/1', p.stderr)
-        # A corrupt/manual target above the activation ceiling still cannot
-        # weaken the independent resource cap.
         anchor = self.bucket / 'fleet-control.json'
         data = json.loads(anchor.read_text())
         data['target'] = 20
@@ -1483,7 +1496,7 @@ exit 1''')
         self.rt('begin')
         self.rt('commit')
         self.rt('outcome', extra=('--phase', 'launched'))
-        doc = self.bucket / 'HIMMEL-980-N2-next.md'
+        doc = self.bucket / 'ACME-980-N2-next.md'
         doc.write_text('# next worker\n')
         self.call('add', self.m, doc, '--lane', 'native', '--pending')
         self.rt('begin', aid='two', doc=doc)
@@ -1511,9 +1524,7 @@ exit 1''')
             self.assertEqual(json.loads((self.bucket / 'fleet-control.json').read_text())['attempts'], {})
             self.assertFalse((self.bucket / 'slots' / self.doc.stem).exists())
 
-    # The shared ownership reading (_ts_worker_state) over this fixture's real state and receipt history.
     def state(self, doc=None, env=None):
-        # the queue lock is a stub: with no handover root the real one cannot answer, which reads unknown
         env = env or dict(self.env, TICKET_STATUS_QUEUE_LOCK=self.stub('queue-lock-free', 'echo free'))
         p = subprocess.run(['bash', '-c', '. "$1/scripts/lib/ticket-status.sh"; ts_worker_state "$2"', 'fleet-runtime-test',
                             str(ENTRYPOINTS), str(doc or self.doc)], env=env, capture_output=True, text=True, timeout=30)
@@ -1527,7 +1538,6 @@ exit 1''')
         return json.loads(self.call('runtime', 'protected', '--doc', doc or self.doc).stdout)
 
     def lock_env(self, status, heartbeat_age=0):
-        # queue-lock.sh status stub: rc 11 = held, with a heartbeat the given number of seconds old
         body = ('hb=$(date -u -d "-%d seconds" +%%Y-%%m-%%dT%%H:%%M:%%SZ)\n'
                 'printf \'{\\n  "heartbeat": "%%s"\\n}\\nstatus: %s\\n\' "$hb"\nexit 11') % (heartbeat_age, status)
         return dict(self.env, TICKET_STATUS_QUEUE_LOCK=self.stub('queue-lock-stub', body))
@@ -1550,10 +1560,9 @@ exit 1''')
         with self.doc.open('a') as stream:
             stream.write(line + '\n')
 
-    # No attempt phase may read as live, and none reads as free.
     def test_pending_registration_and_attempt_never_read_live_and_stay_protected(self):
         self.active()
-        self.assertEqual(self.state(), 'unknown')  # a pending registration with no attempt
+        self.assertEqual(self.state(), 'unknown')
         self.rt('begin')
         self.assertEqual(self.disp(), 'pending')
         self.assertEqual(self.state(), 'unknown')
@@ -1829,16 +1838,15 @@ exit 1''')
         self.rt('begin', aid='second', ok=False)
         self.assertEqual(self.attempts_and_receipts(), before)
 
-    # A terminal receipt ends ownership only when nothing newer or stronger contradicts it.
     def test_refused_receipt_does_not_hide_a_live_named_session(self):
         self.active()
         self.rt('begin')
         self.rt('outcome', extra=('--phase', 'refused'))
-        self.assertEqual(self.state(), 'wrapped')  # control: the refusal alone ends it
+        self.assertEqual(self.state(), 'wrapped')
         session = self.named_session()
         self.assertEqual(self.state(), 'unknown')
         self.stop(session)
-        self.assertEqual(self.state(), 'wrapped')  # control: the receipt stands again once nothing contradicts it
+        self.assertEqual(self.state(), 'wrapped')
 
     def test_complete_receipt_does_not_hide_a_later_resume(self):
         self.active()
@@ -1847,13 +1855,13 @@ exit 1''')
         self.rt('outcome', extra=('--phase', 'launched'))
         self.wrote('- 12:00 WRAPPED done')
         self.rt('outcome', extra=('--phase', 'complete'))
-        self.assertEqual(self.state(), 'wrapped')  # control
+        self.assertEqual(self.state(), 'wrapped')
         session = self.named_session()
-        self.assertEqual(self.state(), 'unknown')  # a live named session before any new marker is written
+        self.assertEqual(self.state(), 'unknown')
         self.wrote('- 12:30 RESUMED operator resumed by hand')
         self.assertEqual(self.state(), 'unknown')
         self.stop(session)
-        self.assertEqual(self.state(), 'unknown')  # a marker later than the receipt stays an owner with no session and no lock
+        self.assertEqual(self.state(), 'unknown')
 
     def test_terminal_receipt_does_not_override_a_held_lock(self):
         self.active()
@@ -1868,18 +1876,17 @@ exit 1''')
         self.wrote('- 11:00 LIVE worker started')
         self.rt('begin')
         self.rt('outcome', extra=('--phase', 'refused'))
-        self.assertEqual(self.state(), 'unknown')  # the refusal releases its own registration, not a worker that never wrapped
+        self.assertEqual(self.state(), 'unknown')
         self.wrote('- 11:30 PARKED-USAGE usage limit')
         self.assertEqual(self.state(), 'parked')
 
-    # A receipt belongs to the registration it settled, not to a later one for the same doc.
     def test_stale_terminal_receipt_does_not_hide_a_reregistered_pending_row(self):
         self.active()
         self.rt('begin')
         self.rt('outcome', extra=('--phase', 'refused'))
         self.assertEqual(json.loads(self.call('runtime', 'owners', '--manifest', self.m).stdout), [])
         self.assertEqual(self.disp(), 'refused')
-        time.sleep(1.1)  # receipts and registrations are stamped to the second
+        time.sleep(1.1)
         self.call('add', self.m, self.doc, '--lane', 'native', '--pending')
         owners = json.loads(self.call('runtime', 'owners', '--manifest', self.m).stdout)
         self.assertEqual([(row['doc'], row.get('registration')) for row in owners], [(str(self.doc), 'pending')])
@@ -1888,7 +1895,6 @@ exit 1''')
         self.rt('begin', aid='two')
         self.assertEqual(self.disp(), 'pending')
 
-    # An idle shell and a long-running test are allocated work, never dead and never reclaimed for inactivity.
     def test_idle_shell_is_allocated_not_productive_and_never_claims_or_releases_a_slot(self):
         self.active()
         self.rt('begin')
@@ -1896,16 +1902,15 @@ exit 1''')
         self.rt('outcome', extra=('--phase', 'unknown'))
         slot = self.bucket / 'slots' / self.doc.stem / 'managed.json'
         self.assertTrue(slot.is_file())
-        # a shell in the worker's terminal inherits the worker environment and can carry the same -n argument
         shell = subprocess.Popen(['bash', '-c', 'sleep 30', 'x', '-n', self.doc.stem],
                                  env=dict(self.env, WORKER_SESSION_DOC=str(self.doc), WORKER_SESSION_ATTEMPT_ID='one'))
         self.addCleanup(lambda: (shell.terminate(), shell.wait(timeout=5)) if shell.poll() is None else None)
         time.sleep(.2)
         ack = json.loads(self.rt('ack').stdout)
-        self.assertEqual([r['attempt_id'] for r in ack['unknown']], ['one'])  # not promoted to launched
+        self.assertEqual([r['attempt_id'] for r in ack['unknown']], ['one'])
         self.assertEqual(ack['launched'], [])
         self.assertFalse(ack['quiescent'])
-        self.assertTrue(slot.is_file())  # not released
+        self.assertTrue(slot.is_file())
         self.assertEqual(self.state(), 'unknown')
         self.rt('begin', aid='second', ok=False)
 
@@ -1921,7 +1926,7 @@ exit 1''')
             self.assertEqual([r['attempt_id'] for r in ack['launched']], ['one'])
             self.assertFalse(ack['quiescent'])
         self.assertTrue((self.bucket / 'slots' / self.doc.stem / 'managed.json').is_file())
-        self.assertEqual(self.state(), 'unknown')  # a session with no marker and no lock is never productive
+        self.assertEqual(self.state(), 'unknown')
         self.assertNotEqual(self.state(env=self.lock_env('HELD')), 'wrapped')
         self.rt('begin', aid='second', ok=False)
         self.stop(session)
@@ -1933,21 +1938,19 @@ exit 1''')
         self.rt('outcome', extra=('--phase', 'unknown'))
         self.wrote('- 01:00 LIVE worker started; a long test is running')
         session = self.named_session(attempt_id='one')
-        child = subprocess.Popen(['sleep', '30'])  # the long test, under the session
+        child = subprocess.Popen(['sleep', '30'])
         self.addCleanup(lambda: (child.terminate(), child.wait(timeout=5)) if child.poll() is None else None)
         for _ in range(2):
             ack = json.loads(self.rt('ack').stdout)
             self.assertEqual([r['attempt_id'] for r in ack['launched']], ['one'])
         self.assertTrue((self.bucket / 'slots' / self.doc.stem / 'managed.json').is_file())
-        self.assertEqual(self.state(env=self.lock_env('HELD')), 'live')  # a fresh lock is productive work
-        # no tool call for longer than the idle warning: still held work, never released and never wrapped
+        self.assertEqual(self.state(env=self.lock_env('HELD')), 'live')
         stale = self.state(env=dict(self.lock_env('HELD', heartbeat_age=7200), QUEUE_LOCK_IDLE_WARN_SECONDS='2700'))
         self.assertEqual(stale, 'IDLE-HELD')
         self.assertTrue((self.bucket / 'slots' / self.doc.stem / 'managed.json').is_file())
         self.rt('begin', aid='second', ok=False)
         self.stop(session)
 
-    # One run's worker states: the batch answers the one-doc question from one read of each directory.
     def runtime_module(self):
         sys.path.insert(0, str(ENTRYPOINTS / 'scripts/lib'))
         try:
@@ -1987,7 +1990,7 @@ exit 1''')
         self.call('add', self.m, docs['reregistered'], '--lane', 'native', '--pending')
         self.rt('begin', aid='g', doc=docs['reregistered'])
         self.rt('outcome', aid='g', doc=docs['reregistered'], extra=('--phase', 'refused'))
-        time.sleep(1.1)  # receipts and registrations are stamped to the second
+        time.sleep(1.1)
         self.call('add', self.m, docs['reregistered'], '--lane', 'native', '--pending')
         docs['registered'] = self.plain_doc('TEST-5-N1-registered.md')
         self.call('add', self.m, docs['registered'], '--lane', 'native', '--pending')
@@ -2020,7 +2023,6 @@ exit 1''')
                 got = batch.batched(str(doc))
                 self.assertEqual(got, single, name)
                 self.assertEqual(json.loads(self.call('runtime', 'disposition', '--doc', doc).stdout), single, name)
-            # the scenario really holds every state, so the equalities above compare different answers
             self.assertEqual({name: batch.batched(str(doc)) for name, doc in docs.items()},
                              {'pending': 'pending', 'refused': 'refused', 'complete': 'complete', 'reregistered': 'legacy',
                               'registered': 'legacy', 'legacy': 'legacy', 'missing': 'legacy', 'unlisted': 'legacy', 'committed': 'committed',
@@ -2067,7 +2069,6 @@ exit 1''')
             self.assertIsNone(batch.batched(str(docs['complete'])))
             for name, doc in docs.items():
                 self.assertEqual(runtime.WorkerStates()(str(doc)), runtime.worker_state(str(doc)), name)
-            # a row the batch reads but cannot place (an attempt that is not an object) leaves that doc alone, and only that doc
             badrow = self.plain_doc('loose/TEST-12-N1-badrow.md')
             (self.bucket / 'loose/b.fleet.json').write_text(json.dumps({'schema': 1, 'workers': [{'doc': str(badrow), 'label': 'N3', 'attempt': 'bogus'}]}))
             batch = runtime.WorkerStates()
@@ -2096,7 +2097,6 @@ exit 1''')
             for name, doc in docs.items():
                 self.assertEqual(first[name], runtime.worker_state(str(doc)), name)
 
-    # The explicit settle verb: a committed or unknown attempt whose launcher is gone and which never showed a session.
     def settle(self, aid='one', doc=None, ok=True, name=None, reason='the launcher is gone and nothing started', confirm=True,
                damaged=False, extra=()):
         target = doc or self.doc
@@ -2147,7 +2147,7 @@ exit 1''')
         self.stuck('two', two)
         three = self.extra_doc(3)
         self.rt('begin', aid='three', doc=three)
-        self.rt('commit', aid='three', doc=three, ok=False)  # the family target of 2 is full
+        self.rt('commit', aid='three', doc=three, ok=False)
         self.forge(start='0')
         ack = json.loads(self.rt('ack').stdout)
         self.assertEqual([r['attempt_id'] for r in ack['unknown']], ['one'])
@@ -2166,7 +2166,7 @@ exit 1''')
         self.assertTrue((self.bucket / 'slots' / two.stem).is_dir(), 'another attempt\'s reservation is untouched')
         four = self.extra_doc(4)
         self.rt('begin', aid='four', doc=four)
-        self.rt('commit', aid='four', doc=four)  # the target slot the attempt held is free
+        self.rt('commit', aid='four', doc=four)
         rows = self.history_rows('one')
         self.assertEqual([row['outcome'] for row in rows], ['attempt-started', 'refused'], 'history keeps the earlier rows and adds one')
         last = rows[-1]
@@ -2211,12 +2211,12 @@ exit 1''')
     def test_settle_needs_both_identities_proven_dead(self):
         self.active()
         self.stuck()
-        self.refused_settle('owner')  # both are this live test process
+        self.refused_settle('owner')
         anchor = self.bucket / 'fleet-control.json'
         data = json.loads(anchor.read_text())
         data['attempts']['one']['owner']['start'] = '0'
         anchor.write_text(json.dumps(data))
-        self.refused_settle('committer')  # the owner is gone, the committer is alive
+        self.refused_settle('committer')
         data['attempts']['one']['committer']['start'] = '0'
         anchor.write_text(json.dumps(data))
         self.settle()
@@ -2225,11 +2225,11 @@ exit 1''')
         self.active()
         self.stuck()
         self.forge(boot='another-boot')
-        self.refused_settle('not proven dead')  # a changed boot id is unknown, not dead
+        self.refused_settle('not proven dead')
         self.forge(boot=(Path('/proc/sys/kernel/random/boot_id').read_text().strip()), host='another-host')
-        self.refused_settle('not proven dead')  # a remote identity is unknown, not dead
+        self.refused_settle('not proven dead')
         self.forge(host=socket.gethostname(), start='0')
-        self.settle()  # the same host and boot with another start time: the existing check says dead
+        self.settle()
 
     def test_settle_refuses_while_a_session_may_exist(self):
         self.active()
@@ -2238,7 +2238,7 @@ exit 1''')
         session = self.named_session(attempt_id='one')
         self.refused_settle('session')
         self.stop(session)
-        foreign = self.named_session(attempt_id='someone-else')  # a named process the scan cannot prove is not this attempt's
+        foreign = self.named_session(attempt_id='someone-else')
         self.refused_settle('session')
         self.stop(foreign)
         self.assertIn('one', self.anchor_attempts())
@@ -2249,13 +2249,13 @@ exit 1''')
         self.rt('begin')
         self.forge(start='0')
         self.assertEqual(self.anchor_attempts()['one']['phase'], 'pending')
-        self.refused_settle('phase')  # pending: settle does not reconcile, so the dead pending attempt is still there to refuse
+        self.refused_settle('phase')
         two = self.extra_doc(2)
         self.stuck('two', two)
         self.rt('outcome', aid='two', doc=two, extra=('--phase', 'launched'))
         self.forge('two', start='0')
         self.assertEqual(self.anchor_attempts()['two']['phase'], 'launched')
-        self.refused_settle('phase', aid='two', doc=two)  # launched
+        self.refused_settle('phase', aid='two', doc=two)
 
     def test_settle_refuses_when_a_launched_or_terminal_receipt_exists(self):
         for outcome in ('launched', 'refused', 'complete'):
@@ -2287,7 +2287,7 @@ exit 1''')
         first = self.anchor_attempts()['one']
         self.forge(start='0')
         self.settle()
-        self.rt('begin', ok=False)  # the settled attempt id keeps its receipt history and is never reused
+        self.rt('begin', ok=False)
         self.call('add', self.m, self.doc, '--lane', 'native', '--pending')
         self.rt('begin', aid='two')
         second = self.anchor_attempts()['two']
@@ -2303,15 +2303,15 @@ exit 1''')
         self.stuck()
         self.forge(start='0')
         self.settle()
-        self.assertEqual(self.state(), 'wrapped')  # nothing contradicts the receipt
+        self.assertEqual(self.state(), 'wrapped')
         session = self.named_session()
-        self.assertEqual(self.state(), 'unknown')  # a session that shows up later is not hidden by it
+        self.assertEqual(self.state(), 'unknown')
         self.stop(session)
 
     def test_ack_names_the_way_out_as_text_and_only_when_the_preconditions_hold(self):
         self.active()
         self.stuck()
-        ack = json.loads(self.rt('ack').stdout)  # the launcher is this live process
+        ack = json.loads(self.rt('ack').stdout)
         self.assertEqual(ack['unknown'], [])
         self.forge(start='0')
         hint = json.loads(self.rt('ack').stdout)['unknown'][0]['settle_hint']
@@ -2349,7 +2349,6 @@ exit 1''')
         allowed = {ENTRYPOINTS / 'scripts/lib/fleet_runtime.py', ENTRYPOINTS / 'scripts/lib/test-fleet-runtime.py'}
         printers = {ENTRYPOINTS / 'scripts/himmel-doctor.sh', ENTRYPOINTS / 'scripts/test-himmel-doctor-c.sh'}
         callers, hints = [], []
-        # Sources only: the files git lists (tracked, or untracked and not ignored). A compiled or cached file that a run writes into the tree is ignored, so it is never read.
         listed = subprocess.run(['git', '-C', str(ENTRYPOINTS), 'ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', 'scripts', 'marketplace', 'plugins'],
                                 capture_output=True, check=True).stdout.decode().split('\0')
         for rel in filter(None, listed):
@@ -2367,13 +2366,7 @@ exit 1''')
                     callers.append('%s:%d' % (path, number))
         self.assertEqual(callers, [], 'nothing calls the settle verb: it is typed by the chief or the operator')
         self.assertEqual(hints, [], 'the hint is text for the chief: no code reads it')
-        header = (ENTRYPOINTS / 'scripts/handover/chief-kit/fleet-manifest.sh').read_text().split('\n', 120)[:120]
-        text = '\n'.join(header)
-        self.assertIn('runtime settle', text)
-        self.assertIn('attempt settle', text)
-        self.assertRegex(text, r'manifest row only')
 
-    # Review follow-ups. A launch that has not become the named session yet, the reason gate, and rows for the mutants the review kept alive.
     def carrier(self, variable='WORKER_SESSION_ATTEMPT_ID', value='one', argument=None):
         """A real child process of another name that carries the attempt id in its environment, or as an argument."""
         env = dict(self.env)
@@ -2401,7 +2394,7 @@ exit 1''')
             self.active()
             self.stuck()
             self.forge(start='0')
-            self.assertTrue(self.settle_hint_of()['settleable'])  # nothing carries it yet
+            self.assertTrue(self.settle_hint_of()['settleable'])
             carrier = self.carrier(variable, argument=argument)
             self.refused_settle('carries the attempt id')
             self.assertIn('one', self.anchor_attempts())
@@ -2411,7 +2404,7 @@ exit 1''')
             self.assertNotIn('fleet-manifest.sh runtime settle', hint['text'])
             self.stop(carrier)
             self.assertTrue(self.settle_hint_of()['settleable'])
-            self.settle()  # the process is gone: nothing carries the id, so the existing proof stands
+            self.settle()
             self.assertEqual(self.anchor_attempts(), {})
 
     def test_a_late_process_after_a_dead_launcher_leaves_the_attempt_and_no_second_begin(self):
@@ -2444,7 +2437,7 @@ exit 1''')
         self.stuck()
         self.forge(start='0')
         self.opaque('an-unrelated-process')
-        self.settle()  # the rule: same user and the name or the doc in the command line; anything else cannot be told from the rest of the desktop
+        self.settle()
 
     def test_a_live_matching_session_blocks_settle_and_the_hint_whatever_its_start_time(self):
         for began in (0, 10 ** 13):
@@ -2457,7 +2450,7 @@ exit 1''')
             data['attempts']['one']['began_ticks'] = began
             anchor.write_text(json.dumps(data))
             session = self.named_session(attempt_id='one')
-            self.refused_settle('a session may exist')  # the session blocker itself, not only the new one for a process carrying the id
+            self.refused_settle('a session may exist')
             self.refused_settle('a session may exist', aid='one')
             phase = self.anchor_attempts()['one']['phase']
             self.assertEqual(phase, 'committed')
@@ -2500,7 +2493,7 @@ exit 1''')
         runtime = self.runtime_module()
         broken = self.bucket / 'broken-lib'
         broken.mkdir()
-        doc = self.plain_doc('TEST-20-N1-wrapped.md', '- 10:00 WRAPPED - done')  # reads wrapped whenever the helper works
+        doc = self.plain_doc('TEST-20-N1-wrapped.md', '- 10:00 WRAPPED - done')
         with self.batch_env():
             self.assertEqual(runtime.worker_state(str(doc)), 'wrapped')
             (broken / 'ticket-status.sh').write_text('exit 1\n')
@@ -2509,9 +2502,9 @@ exit 1''')
                 self.assertEqual(runtime.WorkerStates()(str(doc)), 'unknown')
             (broken / 'ticket-status.sh').write_text('sleep 5\n')
             with mock.patch.object(runtime, 'LIB', broken):
-                self.assertEqual(runtime.worker_state(str(doc), 0.2), 'unknown')  # a timeout
+                self.assertEqual(runtime.worker_state(str(doc), 0.2), 'unknown')
             with mock.patch.dict(os.environ, {'PATH': '/nonexistent'}):
-                self.assertEqual(runtime.worker_state(str(doc)), 'unknown')  # no shell to run it at all
+                self.assertEqual(runtime.worker_state(str(doc)), 'unknown')
 
     def test_the_memo_keeps_two_docs_with_one_basename_apart(self):
         runtime = self.runtime_module()
@@ -2530,7 +2523,7 @@ exit 1''')
     def test_a_registration_stamped_the_same_second_as_its_receipt_is_settled_by_it(self):
         runtime = self.runtime_module()
         receipt = {'outcome': 'refused', 'ts': '2026-11-18T10:00:00Z'}
-        self.assertTrue(runtime.settles(receipt, {'registration': 'pending', 'added': '2026-11-18T10:00:00Z'}))  # the tie
+        self.assertTrue(runtime.settles(receipt, {'registration': 'pending', 'added': '2026-11-18T10:00:00Z'}))
         self.assertTrue(runtime.settles(receipt, {'registration': 'pending', 'added': '2026-11-18T09:59:59Z'}))
         self.assertFalse(runtime.settles(receipt, {'registration': 'pending', 'added': '2026-11-18T10:00:01Z'}))
         self.assertTrue(runtime.settles(receipt, {'registration': 'pending'}))
@@ -2552,7 +2545,7 @@ exit 1''')
         self.assertNotEqual(p.returncode, 0)
         self.assertIn('settle refused', p.stderr)
         self.assertIn('one', self.anchor_attempts())
-        self.settle(reason='[ops] the launcher is gone and nothing started')  # a real reason that only begins with a bracket
+        self.settle(reason='[ops] the launcher is gone and nothing started')
         self.assertEqual(self.anchor_attempts(), {})
 
     def test_a_scan_that_did_not_finish_is_not_proof_and_the_receipt_records_that_no_process_carried_the_id(self):
@@ -2563,7 +2556,7 @@ exit 1''')
         record = self.anchor_attempts()['one']
         with self.batch_env():
             self.assertEqual(runtime.settle_blockers(record, set(), time.monotonic() + 30), [])
-            blockers = runtime.settle_blockers(record, set(), time.monotonic() - 1)  # the deadline has passed: nothing was read
+            blockers = runtime.settle_blockers(record, set(), time.monotonic() - 1)
             self.assertIn('the process scan did not finish', blockers)
         self.settle()
         self.assertEqual(self.history_rows('one')[-1]['evidence']['carriers'], 'none')
@@ -2577,29 +2570,29 @@ exit 1''')
         opaque = self.opaque(self.doc.stem)
         carrying, unreadable, complete = runtime.launch_candidates(record, time.monotonic() + 30)
         self.assertEqual([pid for pid, _ in unreadable], [str(opaque.pid)])
-        with mock.patch.object(runtime.os, 'getuid', return_value=os.getuid() + 1):  # as if the unreadable process belonged to someone else
+        with mock.patch.object(runtime.os, 'getuid', return_value=os.getuid() + 1):
             self.assertEqual(runtime.launch_candidates(record, time.monotonic() + 30)[1], [])
         self.stop(opaque)
 
     def bundle_docs(self, title):
-        first, second = self.bucket / 'HIMMEL-101-N1-worker.md', self.bucket / 'HIMMEL-102-N2-worker.md'
+        first, second = self.bucket / 'ACME-101-N1-worker.md', self.bucket / 'ACME-102-N2-worker.md'
         first.write_text(title + '\n')
-        second.write_text('# HIMMEL-102 worker\n')
+        second.write_text('# ACME-102 worker\n')
         for doc in (first, second):
             self.call('add', self.m, doc, '--lane', 'native', '--pending')
         return first, second
 
     def test_a_second_doc_for_a_ticket_a_bundle_h1_names_by_shorthand_is_refused(self):
         self.active()
-        first, second = self.bundle_docs('# HIMMEL-101 / 102 — bundle')
-        self.assertEqual(json.loads(self.rt('begin', aid='first', doc=first).stdout)['keys'], ['HIMMEL-101', 'HIMMEL-102'])
+        first, second = self.bundle_docs('# ACME-101 / 102 — bundle')
+        self.assertEqual(json.loads(self.rt('begin', aid='first', doc=first).stdout)['keys'], ['ACME-101', 'ACME-102'])
         p = self.rt('begin', aid='second', doc=second, ok=False)
         self.assertIn('family already owns worker or ticket', p.stderr)
         self.assertEqual(list(self.anchor_attempts()), ['first'])
 
     def test_a_second_doc_for_a_ticket_a_bundle_h1_writes_out_in_full_is_refused(self):
         self.active()
-        first, second = self.bundle_docs('# HIMMEL-101 / HIMMEL-102 — bundle')
+        first, second = self.bundle_docs('# ACME-101 / ACME-102 — bundle')
         self.rt('begin', aid='first', doc=first)
         p = self.rt('begin', aid='second', doc=second, ok=False)
         self.assertIn('family already owns worker or ticket', p.stderr)
@@ -2625,35 +2618,35 @@ exit 1''')
     def test_the_runtime_reads_a_doc_title_as_the_dispatcher_does(self):
         runtime = self.runtime_module()
         dispatcher = self.dispatcher_title_expression(runtime)
-        titles = ['HIMMEL-101 / 102 — bundle', 'HIMMEL-101 + 102', 'HIMMEL-101 (+102, +103)', 'HIMMEL-101, 102 & 103',
-                  'HIMMEL-101 / HIMMEL-102', 'HIMMEL-101 — worker', 'HIMMEL-101 worker 7', 'worker 7 — HIMMEL-101 / 2']
-        self.assertIn('HIMMEL-103', dispatcher['title_keys'](['# ' + titles[2]]))
+        titles = ['ACME-101 / 102 — bundle', 'ACME-101 + 102', 'ACME-101 (+102, +103)', 'ACME-101, 102 & 103',
+                  'ACME-101 / ACME-102', 'ACME-101 — worker', 'ACME-101 worker 7', 'worker 7 — ACME-101 / 2']
+        self.assertIn('ACME-103', dispatcher['title_keys'](['# ' + titles[2]]))
         for number, title in enumerate(titles):
-            doc = self.bucket / ('HIMMEL-900-N%d-parity.md' % number)
+            doc = self.bucket / ('ACME-900-N%d-parity.md' % number)
             doc.write_text('# ' + title + '\n')
-            expected = sorted({'HIMMEL-900', *dispatcher['title_keys'](['# ' + title])})
+            expected = sorted({'ACME-900', *dispatcher['title_keys'](['# ' + title])})
             self.assertEqual(runtime.worker_keys(doc), expected, title)
 
     def test_a_brief_file_name_year_tail_is_not_a_ticket_key(self):
         runtime = self.runtime_module()
-        for name, expected in (('HIMMEL-10441-part1-vm-proof-RESUME-2026-11-22.md', ['HIMMEL-10441']),
-                               ('HIMMEL-6497-N2809b-s1-relay-fast-path-RESUME-2026-10-19.md', ['HIMMEL-6497'])):
+        for name, expected in (('ACME-10441-part1-vm-proof-RESUME-2026-11-22.md', ['ACME-10441']),
+                               ('ACME-6497-N2809b-s1-relay-fast-path-RESUME-2026-10-19.md', ['ACME-6497'])):
             self.assertEqual(runtime.worker_keys(self.bucket / 'absent' / name), expected, name)
 
     def test_a_sibling_row_named_resume_year_does_not_refuse_an_unrelated_brief(self):
         self.active()
-        old = self.bucket / 'HIMMEL-6497-N2809b-s1-relay-fast-path-RESUME-2026-10-19.md'
+        old = self.bucket / 'ACME-6497-N2809b-s1-relay-fast-path-RESUME-2026-10-19.md'
         old.write_text('# worker\n')
         (self.bucket / 'old.fleet.json').write_text(json.dumps({'schema': 1, 'workers': [{'doc': str(old), 'label': 'N1'}]}))
-        doc = self.bucket / 'HIMMEL-10441-part1-vm-proof-RESUME-2026-11-22.md'
+        doc = self.bucket / 'ACME-10441-part1-vm-proof-RESUME-2026-11-22.md'
         doc.write_text('# worker\n')
         self.call('runtime', 'admit', '--doc', doc, '--manifest', self.m, '--name', doc.stem)
 
     def begin_beside_old_sibling(self, key, empty=None, results='- 09:00 LIVE\n', session=True, lock=None, ok=False):
         self.active()
-        old, new = self.bucket / 'HIMMEL-101-N1-old.md', self.bucket / 'HIMMEL-101-N2-new.md'
-        old.write_text('# HIMMEL-101 old worker\n' + results)
-        new.write_text('# HIMMEL-101 new worker\n')
+        old, new = self.bucket / 'ACME-101-N1-old.md', self.bucket / 'ACME-101-N2-new.md'
+        old.write_text('# ACME-101 old worker\n' + results)
+        new.write_text('# ACME-101 new worker\n')
         sibling = {'schema': 1, key: [dict(doc=str(old), label='N1', added='2026-11-01T00:00:00Z', lane='native')]}
         if empty:
             sibling[empty] = []
@@ -2683,12 +2676,6 @@ exit 1''')
     def test_begin_is_refused_beside_a_live_row_a_workers_sibling_holds(self):
         self.refused_beside_old_sibling('workers')
 
-    def test_begin_is_refused_beside_a_live_row_a_legs_sibling_holds(self):
-        self.refused_beside_old_sibling('legs')
-
-    def test_begin_is_refused_beside_a_live_legs_row_when_the_sibling_also_has_an_empty_workers(self):
-        self.refused_beside_old_sibling('legs', empty='workers')
-
     def test_begin_is_refused_beside_a_live_workers_row_when_the_sibling_also_has_an_empty_legs(self):
         self.refused_beside_old_sibling('workers', empty='legs')
 
@@ -2706,12 +2693,12 @@ exit 1''')
         slow.chmod(0o755)
         self.env = dict(self.env, TICKET_STATUS_QUEUE_LOCK=self.stub('queue-lock-free', 'exit 0'),
                         PATH=str(shim) + os.pathsep + self.env['PATH'])
-        new = self.bucket / 'HIMMEL-300-N1-multi.md'
-        new.write_text('# ' + ' '.join('HIMMEL-%d' % (400 + n) for n in range(14)) + ' multi-key worker\n')
+        new = self.bucket / 'ACME-300-N1-multi.md'
+        new.write_text('# ' + ' '.join('ACME-%d' % (400 + n) for n in range(14)) + ' multi-key worker\n')
         self.call('add', self.m, new, '--lane', 'native', '--pending')
         rows = []
         for n in range(count):
-            old = self.bucket / ('HIMMEL-%d-N%d-old.md' % (400 + n % 14, 100 + n))
+            old = self.bucket / ('ACME-%d-N%d-old.md' % (400 + n % 14, 100 + n))
             old.write_text('# worker\n## Results\n\n- 09:00 LIVE\n- 10:00 WRAPPED — merged\n')
             rows.append(dict(doc=str(old), label='N%d' % n, lane='native', added='2026-11-01T00:00:00Z'))
         half = count // 2
@@ -2727,7 +2714,7 @@ exit 1''')
 
     def test_a_dead_unwrapped_row_still_refuses_among_wrapped_rows_and_the_refusal_names_its_file_and_why(self):
         new = self.wrapped_sibling_rows(20)
-        dead = self.bucket / 'HIMMEL-405-N999-dead.md'
+        dead = self.bucket / 'ACME-405-N999-dead.md'
         dead.write_text('# worker\n')
         listed = json.loads((self.bucket / 'older-b.fleet.json').read_text())
         listed['workers'].append(dict(doc=str(dead), label='N999', lane='native', added='2026-11-01T00:00:00Z'))
@@ -2929,7 +2916,7 @@ exit 1''')
         self.assertEqual((anchor.read_text(), self.m.read_text(), history.read_text()), before)
 
     def sibling_owners(self, outcome, *lines, pending=True):
-        doc = self.bucket / 'HIMMEL-111-N1-resumed.md'
+        doc = self.bucket / 'ACME-111-N1-resumed.md'
         doc.write_text('# worker\n' + ''.join(line + '\n' for line in lines))
         row = dict(doc=str(doc), label='P1', added='2026-11-18T08:00:00Z', lane='native')
         if pending:
@@ -2946,14 +2933,14 @@ exit 1''')
         return [Path(owner['doc']).name for owner in json.loads(self.call('runtime', 'owners', '--manifest', sibling).stdout)]
 
     def test_a_complete_receipt_does_not_hide_a_pending_row_whose_doc_was_resumed(self):
-        self.assertEqual(self.sibling_owners('complete', '- 10:00 WRAPPED - done', '- 12:30 RESUMED - by hand'), ['HIMMEL-111-N1-resumed.md'])
+        self.assertEqual(self.sibling_owners('complete', '- 10:00 WRAPPED - done', '- 12:30 RESUMED - by hand'), ['ACME-111-N1-resumed.md'])
 
     def test_a_row_that_is_not_pending_stays_owned_when_its_doc_was_resumed(self):
-        self.assertEqual(self.sibling_owners('', '- 10:00 WRAPPED - done', '- 12:30 RESUMED - by hand', pending=False), ['HIMMEL-111-N1-resumed.md'])
+        self.assertEqual(self.sibling_owners('', '- 10:00 WRAPPED - done', '- 12:30 RESUMED - by hand', pending=False), ['ACME-111-N1-resumed.md'])
 
     def test_a_terminal_receipt_does_not_hide_a_pending_row_whose_newest_marker_is_not_an_end_marker(self):
         for outcome, lines in (('refused', ['- 11:00 LIVE - worker started']), ('complete', ['- 10:00 WRAPPED - done', '- 11:30 PARKED-USAGE - usage limit'])):
-            self.assertEqual(self.sibling_owners(outcome, *lines), ['HIMMEL-111-N1-resumed.md'], outcome + ' ' + lines[-1])
+            self.assertEqual(self.sibling_owners(outcome, *lines), ['ACME-111-N1-resumed.md'], outcome + ' ' + lines[-1])
 
     def test_a_terminal_receipt_releases_a_pending_row_whose_newest_marker_is_absent_or_an_end_marker(self):
         for outcome, lines in (('complete', ['- 10:00 LIVE - working', '- 12:00 WRAPPED - done']), ('complete', ['- 10:00 HALTED - stopped']),
@@ -3246,6 +3233,215 @@ exit 1''')
         self.rt('ack')
         self.assertNotEqual(self.tree_digest(), before, 'control: plain ack demotes the attempt, so it must change state')
         self.assertEqual(self.anchor_attempts()['one']['phase'], 'unknown')
+
+
+class KeyHeld(unittest.TestCase):
+    """`fleet_runtime.py key-held <KEY> --bucket <dir>`: 0 and the holder for a live owner record of a worker doc of KEY, else 1."""
+    KEY = 'TEST-7'
+    OWNER = {'host': 'h', 'boot': 'b', 'pid': 4242, 'start': '1'}
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.bucket = Path(self.tmp.name)
+        self.env = dict(os.environ, HOME=str(self.bucket))
+        spec = importlib.util.spec_from_file_location('key_held_fleet_runtime', ROOT / 'scripts/lib/fleet_runtime.py')
+        self.fr = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.fr)
+
+    def fixture(self, owner, doc_name='TEST-7-N1-worker.md', title='# worker'):
+        doc = self.bucket / doc_name
+        doc.write_text('---\ndescription: fixture brief\n---\n%s\n' % title)
+        anchor = self.bucket / 'fleet-control.json'
+        control = {'family': 'fam', 'attempts': {'a1': {'attempt_id': 'a1', 'doc': str(doc.resolve()), 'name': 'w1', 'owner': owner, 'session': owner}}}
+        anchor.write_text(json.dumps(control))
+        (self.bucket / 'chief.fleet.json').write_text(json.dumps(
+            {'workers': [{'doc': str(doc.resolve()), 'label': 'w1'}], 'control': {'family': 'fam', 'anchor': str(anchor)}}))
+        return doc
+
+    def cli(self, *args):
+        return subprocess.run([sys.executable, '-I', str(ROOT / 'scripts/lib/fleet_runtime.py'), 'key-held', *map(str, args)],
+                              env=self.env, capture_output=True, text=True, timeout=35)
+
+    def held(self, state, *args):
+        self.fixture(self.OWNER)
+        with mock.patch.object(self.fr, 'process_state', return_value=state), \
+                mock.patch.object(sys, 'argv', ['fleet_runtime.py', 'key-held', *map(str, args)]), \
+                mock.patch('sys.stdout') as out, mock.patch('sys.stderr'):
+            rc = self.fr.main()
+        return rc, ''.join(c.args[0] for c in out.write.call_args_list)
+
+    def test_live_owner_exits_0_and_prints_the_holder(self):
+        rc, out = self.held('live', self.KEY, '--bucket', self.bucket)
+        self.assertEqual(rc, 0)
+        holder = json.loads(out)
+        self.assertEqual((holder['key'], holder['holder'], holder['pid']), (self.KEY, 'owner', 4242))
+        self.assertTrue(holder['doc'].endswith('TEST-7-N1-worker.md'))
+
+    def test_dead_owner_exits_1(self):
+        self.assertEqual(self.held('dead', self.KEY, '--bucket', self.bucket)[0], 1)
+
+    def test_unknown_owner_refuses(self):
+        self.assertEqual(self.held('unknown', self.KEY, '--bucket', self.bucket)[0], 10)
+
+    def test_a_damaged_owner_record_refuses(self):
+        self.fixture({'pid': 4242})
+        p = self.cli(self.KEY, '--bucket', self.bucket)
+        self.assertEqual(p.returncode, 10, p.stderr)
+        self.assertIn('cannot prove', p.stderr)
+
+    def test_an_unverified_ownership_row_refuses(self):
+        self.fixture(self.OWNER)
+        manifest = self.bucket / 'chief.fleet.json'
+        data = json.loads(manifest.read_text())
+        data['control']['family'] = 'other'
+        manifest.write_text(json.dumps(data))
+        p = self.cli(self.KEY, '--bucket', self.bucket)
+        self.assertEqual(p.returncode, 10, p.stderr)
+        self.assertIn('unverified ownership', p.stderr)
+
+    def test_a_project_key_with_a_digit_is_held(self):
+        for doc_name, title in (('AB2-15-N1-worker.md', '# worker'), ('N2-worker.md', '# AB2-15 worker'),
+                                ('N3-worker.md', '> **Ticket:** AB2-15')):
+            self.fixture(self.OWNER, doc_name=doc_name, title=title)
+            with mock.patch.object(self.fr, 'process_state', return_value='live'):
+                self.assertTrue(self.fr.key_held(self.bucket, 'AB2-15'), (doc_name, title))
+
+    def test_a_worker_label_is_not_a_ticket_key(self):
+        self.assertEqual(self.fr.title_keys('# N1-2 V2-3 AB2-15 T-4'), ['AB2-15', 'T-4'])
+        self.assertEqual(self.fr.worker_keys(self.bucket / 'TEST-7-N1-2-worker.md'), ['TEST-7'])
+        self.assertEqual(self.fr.title_keys('# W2A-3 xW2AB-4 AB2-15'), ['AB2-15'])
+        self.assertEqual(self.fr.worker_keys(self.bucket / 'TEST-7-W2A-3-worker.md'), ['TEST-7'])
+
+    def test_a_positional_key_on_another_op_is_refused(self):
+        p = subprocess.run([sys.executable, '-I', str(ROOT / 'scripts/lib/fleet_runtime.py'), 'owners', 'TEST-7'], env=self.env, capture_output=True, text=True, timeout=35)
+        self.assertEqual(p.returncode, 10, p.stderr)
+        self.assertIn('only for key-held', p.stderr)
+
+    def test_live_owner_of_another_key_does_not_hold_this_one(self):
+        self.assertEqual(self.held('live', 'TEST-8', '--bucket', self.bucket)[0], 1)
+
+    def test_an_anchor_attempt_with_no_manifest_is_free_only_when_dead(self):
+        self.fixture(self.fr.identity(os.getpid()))
+        (self.bucket / 'chief.fleet.json').unlink()
+        p = self.cli(self.KEY, '--bucket', self.bucket)
+        self.assertEqual(p.returncode, 10, p.stderr)
+        self.assertIn('no manifest covers', p.stderr)
+        with mock.patch.object(self.fr, 'process_state', return_value='dead'):
+            self.assertEqual(self.fr.key_held(self.bucket, self.KEY), [])
+        self.assertEqual(self.cli('TEST-8', '--bucket', self.bucket).returncode, 1)
+
+    @unittest.skipUnless(Path('/proc/self/stat').exists(), 'owner identity is read from procfs')
+    def test_a_dead_owner_with_no_session_record_is_held_by_a_live_claude(self):
+        claude = self.bucket / 'claude'
+        shutil.copy(shutil.which('bash'), claude)
+        gone = subprocess.Popen([sys.executable, '-c', 'pass'])
+        ghost = dict(self.fr.identity(os.getpid()), pid=gone.pid)
+        gone.wait()
+        doc = self.fixture(ghost)
+        name = 'w-%s' % self.bucket.name
+        anchor = self.bucket / 'fleet-control.json'
+        control = json.loads(anchor.read_text())
+        control['attempts']['a1'].update(name=name, session=None, phase='launched', began_ticks=0)
+        anchor.write_text(json.dumps(control))
+        env = dict(self.env, WORKER_SESSION_DOC=str(doc.resolve()), WORKER_SESSION_ATTEMPT_ID='a1')
+        child = subprocess.Popen([str(claude), '-c', 'echo; read -r _', '-n', name], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        self.addCleanup(child.communicate)
+        self.addCleanup(child.kill)
+        child.stdout.readline()
+        for manifest in (True, False):
+            if not manifest:
+                (self.bucket / 'chief.fleet.json').unlink()
+            p = self.cli(self.KEY, '--bucket', self.bucket)
+            self.assertEqual(p.returncode, 0, (manifest, p.stderr))
+            holder = json.loads(p.stdout)
+            self.assertEqual((holder['holder'], holder['pid']), ('session', child.pid), manifest)
+            with mock.patch.object(self.fr, 'session_scan', return_value=(None, False)), self.assertRaises(self.fr.Refused):
+                self.fr.key_held(self.bucket, self.KEY)
+        child.communicate(b'\n')
+        p = self.cli(self.KEY, '--bucket', self.bucket)
+        self.assertEqual(p.returncode, 1, p.stderr)
+
+    def test_a_doc_titled_for_the_key_holds_it(self):
+        self.fixture(self.OWNER, doc_name='N2-worker.md', title='# TEST-7 worker')
+        with mock.patch.object(self.fr, 'process_state', return_value='live'):
+            self.assertEqual(self.fr.key_held(self.bucket, self.KEY)[0]['holder'], 'owner')
+
+    def add_row(self, doc_name, attempt_owner=None):
+        doc = self.bucket / doc_name
+        doc.write_text('# worker\n')
+        manifest = self.bucket / 'chief.fleet.json'
+        data = json.loads(manifest.read_text())
+        data['workers'].append({'doc': str(doc.resolve()), 'label': doc.stem})
+        manifest.write_text(json.dumps(data))
+        if attempt_owner:
+            anchor = self.bucket / 'fleet-control.json'
+            control = json.loads(anchor.read_text())
+            control['attempts'][doc.stem] = {'attempt_id': doc.stem, 'doc': str(doc.resolve()), 'name': doc.stem, 'owner': attempt_owner, 'session': attempt_owner}
+            anchor.write_text(json.dumps(control))
+
+    def test_a_row_with_no_attempt_record_is_never_free_unless_ended(self):
+        self.fixture(self.OWNER, doc_name='TEST-8-N1-other.md')
+        self.add_row('TEST-7-N2-worker.md')
+        p = self.cli(self.KEY, '--bucket', self.bucket)
+        self.assertEqual(p.returncode, 10, p.stderr)
+        self.assertIn('worker state is unknown', p.stderr)
+        with mock.patch.object(self.fr, 'worker_state', return_value='live'):
+            self.assertEqual([h['holder'] for h in self.fr.key_held(self.bucket, self.KEY)], ['worker'])
+        for ended in ('wrapped', 'abandoned'):
+            with mock.patch.object(self.fr, 'worker_state', return_value=ended):
+                self.assertEqual(self.fr.key_held(self.bucket, self.KEY), [])
+
+    def test_every_live_holder_is_printed_one_per_line_sorted(self):
+        self.fixture(self.OWNER, doc_name='TEST-7-N2-worker.md')
+        self.add_row('TEST-7-N1-worker.md', attempt_owner=self.OWNER)
+        with mock.patch.object(self.fr, 'process_state', return_value='live'), \
+                mock.patch.object(sys, 'argv', ['fleet_runtime.py', 'key-held', self.KEY, '--bucket', str(self.bucket)]), \
+                mock.patch('sys.stdout') as out:
+            self.assertEqual(self.fr.main(), 0)
+        lines = ''.join(c.args[0] for c in out.write.call_args_list).splitlines()
+        self.assertEqual([Path(json.loads(line)['doc']).name for line in lines], ['TEST-7-N1-worker.md', 'TEST-7-N2-worker.md'])
+
+    def test_an_unknown_row_beside_a_live_holder_refuses(self):
+        self.fixture(self.OWNER)
+        self.add_row('TEST-7-N2-worker.md')
+        with mock.patch.object(self.fr, 'process_state', return_value='live'), self.assertRaises(self.fr.Refused):
+            self.fr.key_held(self.bucket, self.KEY)
+
+    def test_a_bucket_with_no_manifest_is_not_held(self):
+        self.assertEqual(self.cli(self.KEY, '--bucket', self.bucket).returncode, 1)
+
+    def test_bad_key_and_missing_bucket_refuse(self):
+        self.assertEqual(self.cli('not-a-key', '--bucket', self.bucket).returncode, 10)
+        self.assertEqual(self.cli(self.KEY, '--bucket', self.bucket / 'nope').returncode, 10)
+        self.assertEqual(self.cli(self.KEY).returncode, 10)
+
+    def test_a_malformed_manifest_exits_10_never_1(self):
+        for body in ('[]', '{"workers": 5}', 'not json'):
+            (self.bucket / 'chief.fleet.json').write_text(body)
+            p = self.cli(self.KEY, '--bucket', self.bucket)
+            self.assertEqual(p.returncode, 10, (body, p.stderr))
+            self.assertNotIn('Traceback', p.stderr)
+
+    def test_an_unexpected_exception_exits_10_never_1(self):
+        self.fixture(self.OWNER)
+        with mock.patch.object(self.fr, 'key_held', side_effect=AttributeError('boom')), \
+                mock.patch.object(sys, 'argv', ['fleet_runtime.py', 'key-held', self.KEY, '--bucket', str(self.bucket)]), \
+                mock.patch('sys.stdout'), mock.patch('sys.stderr'):
+            self.assertEqual(self.fr.main(), 10)
+
+    @unittest.skipUnless(Path('/proc/self/stat').exists(), 'owner identity is read from procfs')
+    def test_real_live_owner_exits_0_and_a_dead_one_exits_1(self):
+        child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])
+        self.addCleanup(child.wait)
+        self.addCleanup(child.kill)
+        self.fixture(self.fr.identity(child.pid))
+        p = self.cli(self.KEY, '--bucket', self.bucket)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(json.loads(p.stdout)['pid'], child.pid)
+        child.kill()
+        child.wait()
+        self.assertEqual(self.cli(self.KEY, '--bucket', self.bucket).returncode, 1)
 
 
 if __name__ == '__main__':

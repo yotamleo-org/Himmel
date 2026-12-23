@@ -11,15 +11,72 @@
 #
 # A comment line is a whole-line `#` or `//` comment, a line of a `/* */` block, or a
 # trailing comment after code. Kept, so never counted (docs/internals/code-comments.md):
-#   the leading comment block of a file, before its first code line
+#   the first three leading comment lines of a file, before its first code line
 #   a license or copyright line
 #   a lint suppression directive
 #   a comment carrying an http(s) link
 #   a `/** */` doc block
-# Detection is line-based: a heredoc body and a Python triple-quoted string are skipped,
-# a `#` inside any other multi-line string is not.
+#   in YAML, a `# vN` tag after a 40-hex `@sha` action pin
 
 function is_js(p) { return p ~ /\.(js|mjs|cjs|ts|tsx|mts|cts)$/ }
+function is_yaml(p) { return p ~ /\.(yml|yaml)$/ }
+function is_sh(p) { return p ~ /\.(sh|bash|zsh)$/ }
+
+function push(c) { stk = stk c }
+function pop() { stk = substr(stk, 1, length(stk) - 1) }
+function top() { return substr(stk, length(stk), 1) }
+function string_open(   t) { t = top(); return t == sq || t == "\"" || t == "$" }
+
+function heredoc_open(s, i,   r, e) {
+    r = substr(s, i)
+    match(r, /^<<-?[ \t]*/)
+    r = substr(r, RLENGTH + 1)
+    e = substr(r, 1, 1)
+    if (e == sq || e == "\"") {
+        e = index(substr(r, 2), e)
+        return e > 1 ? substr(r, 2, e - 1) : ""
+    }
+    sub(/^\\/, "", r)
+    if (match(r, /^[A-Za-z_][A-Za-z0-9_-]*/)) return substr(r, 1, RLENGTH)
+    return ""
+}
+
+function sh_scan(s, heredocs,   i, n, c, nx, t, tag) {
+    n = length(s)
+    for (i = 1; i <= n; i++) {
+        c = substr(s, i, 1)
+        nx = substr(s, i + 1, 1)
+        t = top()
+        if (t == sq) { if (c == sq) pop(); continue }
+        if (c == "\\") { i++; continue }
+        if (t == "$") { if (c == sq) pop(); continue }
+        if (t == "\"") {
+            if (c == "\"") pop()
+            else if (c == "$" && nx == "(") { push("("); i++ }
+            else if (c == "$" && nx == "{") { push("{"); i++ }
+            else if (c == "`") push("`")
+            continue
+        }
+        if (c == sq || c == "\"") push(c)
+        else if (c == "$" && nx == sq) { push("$"); i++ }
+        else if (c == "$" && nx == "(") { push("("); i++ }
+        else if (c == "$" && nx == "{") { push("{"); i++ }
+        else if (c == "`") { if (t == "`") pop(); else push("`") }
+        else if (t == "(" && c == "(") push("(")
+        else if (t == "(" && c == ")") pop()
+        else if (t == "{" && c == "}") pop()
+        else if (c == "<" && nx == "<" && t != "{") {
+            if (substr(s, i + 2, 1) == "<") { i += 2; continue }
+            if (heredocs && pending == "") {
+                tag = heredoc_open(s, i)
+                if (tag != "") pending = tag
+            }
+            i++
+        }
+        else if (c == "#" && t != "{" && (i == 1 || substr(s, i - 1, 1) ~ /[ \t;&|]/)) return i
+    }
+    return 0
+}
 
 function ltrim(s) { sub(/^[ \t]+/, "", s); return s }
 
@@ -42,8 +99,13 @@ function comment_start(s, kind,   i, c, q, n, prev, js, j) {
     n = length(s)
     for (i = 1; i <= n; i++) {
         c = substr(s, i, 1)
-        if (c == "\\" && (q != sq || kind != "sh")) { i++; continue }
-        if (q != "") { if (c == q) q = ""; continue }
+        if (c == "\\" && (q != sq || (kind != "sh" && kind != "yaml"))) { i++; continue }
+        if (q != "") {
+            if (c == q && q == sq && kind == "yaml" && substr(s, i + 1, 1) == sq) i++
+            else if (c == q) q = ""
+            continue
+        }
+        if (kind == "yaml" && c == sq && i > 1 && substr(s, i - 1, 1) !~ /[ \t:,\[{-]/) continue
         if (c == sq || c == "\"" || (c == "`" && js)) { q = c; continue }
         prev = substr(s, i - 1, 1)
         if (js) {
@@ -53,6 +115,7 @@ function comment_start(s, kind,   i, c, q, n, prev, js, j) {
             if (j) i = j
             continue
         }
+        if (kind == "yaml") { if (c == "#" && (i == 1 || prev ~ /[ \t]/)) return i; continue }
         if (c == "#" && (kind == "py" || i == 1 || prev ~ /[ \t;&|]/)) return i
     }
     return 0
@@ -62,37 +125,9 @@ function kept(c,   l) {
     l = tolower(c)
     if (l ~ /https?:\/\//) return 1
     if (l ~ /copyright|spdx-license-identifier|licensed under|license:/) return 1
-    if (l ~ /shellcheck (disable|source|shell|enable)=|eslint-(disable|enable)|prettier-ignore|biome-ignore|@ts-(ignore|expect-error|nocheck)|noqa|type: ignore|pylint: (disable|enable)|pragma: no cover/) return 1
+    if (l ~ /shellcheck (disable|source|shell|enable)=|eslint-(disable|enable)|oxlint-(disable|enable)|leak-allow|leak-pattern-allow|gitleaks:allow|old-term-ok|billed-(exempt|opt-in|daemon)|promoted-ok|prettier-ignore|biome-ignore|@ts-(ignore|expect-error|nocheck)|noqa|type: ignore|pylint: (disable|enable)|pragma: no cover/) return 1 # t13b-ok: marker names in a regex, not a background service
     if (l ~ /(^|[^a-z0-9-])(swallow|prim|gnu|fail-open|read-sink|git-env|tail-pipe|old-term|env-literal|install-scripts|launch-guard|launch-profile|headless-gemini|t13b|vacuous-path|mktemp-unchecked|cr-best-effort|gh-main|pipefail|jq-alt|non-ascii|octal|kill-after|hf)-ok:/) return 1
     return 0
-}
-
-function heredoc_tag(t,   i, c, q, n, r, e, depth) {
-    n = length(t)
-    for (i = 1; i <= n; i++) {
-        c = substr(t, i, 1)
-        if (c == "\\" && q != sq) { i++; continue }
-        if (q == "\"" && c == "$" && substr(t, i + 1, 1) == "(") { q = ""; depth = 1; i++; continue }
-        if (q != "") { if (c == q) q = ""; continue }
-        if (depth && c == "(") depth++
-        if (depth && c == ")" && --depth == 0) { q = "\""; continue }
-        if (c == sq || c == "\"") { q = c; continue }
-        if (c == "#" && (i == 1 || substr(t, i - 1, 1) ~ /[ \t;&|]/)) return ""
-        if (c != "<" || substr(t, i + 1, 1) != "<") continue
-        if (substr(t, i + 2, 1) == "<") { i += 2; continue }
-        r = substr(t, i)
-        match(r, /^<<-?[ \t]*/)
-        r = substr(r, RLENGTH + 1)
-        e = substr(r, 1, 1)
-        if (e == sq || e == "\"") {
-            e = index(substr(r, 2), e)
-            return e > 1 ? substr(r, 2, e - 1) : ""
-        }
-        sub(/^\\/, "", r)
-        if (match(r, /^[A-Za-z_][A-Za-z0-9_-]*/)) return substr(r, 1, RLENGTH)
-        i++
-    }
-    return ""
 }
 
 function triple_open(s,   i, c, n, d, e) {
@@ -115,10 +150,29 @@ function triple_open(s,   i, c, n, d, e) {
     return ""
 }
 
-function counted(p, t,   s, i, j, js, c, code, e, rest) {
+function yaml_open(code, ind,   d) {
+    if (code !~ /[:-][ \t]+[|>][1-9+-]*[ \t]*$/) return
+    match(code, /^[ \t]*(-[ \t]+)?/)
+    yblk = (code ~ /^[ \t]*-[ \t]+[|>]/) ? ind : RLENGTH
+    ycont = -1
+    match(code, /[|>][1-9+-]*[ \t]*$/)
+    d = substr(code, RSTART)
+    if (match(d, /[1-9]/)) ycont = yblk + substr(d, RSTART, 1)
+}
+
+function yaml_pin(pre, c,   h) {
+    if (pre !~ /^[ \t]*(-[ \t]+)?["']?uses["']?[ \t]*:/) return 0
+    if (c !~ /^#[ \t]*v[0-9][0-9A-Za-z._-]*[ \t]*$/) return 0
+    if (!match(pre, /@[0-9a-f]+["']?[ \t]+$/)) return 0
+    h = substr(pre, RSTART + 1)
+    sub(/[^0-9a-f].*$/, "", h)
+    return length(h) == 40
+}
+
+function counted(p, t,   s, i, j, js, c, code, e, rest, instr) {
     s = ltrim(t)
     js = is_js(p)
-    if (FNR == 1 && s ~ /^#!/) return ""
+    if (lineno == 1 && s ~ /^#!/) return ""
     if (js) {
         if (blk) {
             e = index(t, "*/")
@@ -148,6 +202,13 @@ function counted(p, t,   s, i, j, js, c, code, e, rest) {
             if (ltrim(substr(t, 1, i - 1)) != "") header = 0
         }
     } else {
+        if (is_yaml(p) && yblk >= 0) {
+            if (s == "") return ""
+            ind = length(t) - length(s)
+            if (ycont < 0 && ind > yblk) ycont = ind
+            if (ycont >= 0 && ind >= ycont) return ""
+            yblk = -1
+        }
         if (heredoc != "") {
             if (s == heredoc || t == heredoc) heredoc = ""
             return ""
@@ -165,18 +226,32 @@ function counted(p, t,   s, i, j, js, c, code, e, rest) {
             pydoc = triple_open(code)
             if (pydoc != "") { header = 0; return "" }
         }
-        if (s ~ /^#/) {
+        if (is_sh(p)) {
+            if (!trk) stk = ""
+            instr = string_open()
+            pending = ""
+            if (!instr && s ~ /^#/) {
+                c = s
+            } else {
+                if (s != "") header = 0
+                i = sh_scan(t, !index(t, "(("))
+                if (pending != "") heredoc = pending
+                if (i == 0) return ""
+                c = substr(t, i)
+            }
+        } else if (s ~ /^#/) {
             c = s
         } else {
             if (s != "") header = 0
-            if (p !~ /\.py$/ && !index(t, "((")) heredoc = heredoc_tag(t)
-            i = comment_start(t, (p ~ /\.py$/) ? "py" : "sh")
+            i = comment_start(t, is_yaml(p) ? "yaml" : (p ~ /\.py$/) ? "py" : "sh")
+            if (is_yaml(p)) yaml_open(i ? substr(t, 1, i - 1) : t, length(t) - length(s))
             if (i == 0) return ""
             c = substr(t, i)
+            if (is_yaml(p) && yaml_pin(substr(t, 1, i - 1), c)) return ""
         }
     }
-    if (header) return ""
     if (kept(c)) return ""
+    if (header && ++lead <= 3) return ""
     return c
 }
 
@@ -186,8 +261,28 @@ function in_ranges(n,   i) {
     return 0
 }
 
-function flush() {
-    if (mode == "tree" && cur != "" && cnt > 0) printf "%s\t%d\n", cur, cnt
+function run_file(track,   k, c) {
+    header = 1; lead = 0; blk = 0; blkdoc = 0; heredoc = ""; pydoc = ""; stk = ""; yblk = -1; ycont = -1
+    trk = track
+    nres = 0
+    for (k = 1; k <= nbuf; k++) {
+        lineno = k
+        c = counted(cur, buf[k])
+        if (c == "") continue
+        nres++
+        resn[nres] = k; rest_[nres] = c
+    }
+}
+
+function finish_file(   k) {
+    if (cur == "") return
+    run_file(1)
+    if (stk != "") run_file(0)
+    cnt = nres
+    if (mode == "tree" && cnt > 0) printf "%s\t%d\n", cur, cnt
+    if (mode == "list")
+        for (k = 1; k <= nres; k++)
+            if (in_ranges(resn[k])) printf "%s:%d: %s\n", cur, resn[k], rest_[k]
 }
 
 BEGIN {
@@ -208,20 +303,15 @@ BEGIN {
 }
 
 FNR == 1 {
-    flush()
+    finish_file()
     cur = (mode == "tree" || path == "") ? FILENAME : path
-    cnt = 0; header = 1; blk = 0; blkdoc = 0; heredoc = ""; pydoc = ""
+    cnt = 0; nbuf = 0
 }
 
-{
-    c = counted(cur, $0)
-    if (c == "") next
-    cnt++
-    if (mode == "list" && in_ranges(FNR)) printf "%s:%d: %s\n", cur, FNR, c
-}
+{ buf[++nbuf] = $0 }
 
 END {
     if (failed) exit failed
-    flush()
+    finish_file()
     if (mode == "count") print cnt + 0
 }

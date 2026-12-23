@@ -64,7 +64,6 @@ SHELL:scripts/hooks/check-commit-msg.sh
 SHELL:scripts/hooks/check-cr-before-push.sh
 SHELL:scripts/hooks/check-cr-best-effort.sh
 SHELL:scripts/hooks/check-cr-marker-on-pr-create.sh
-SHELL:scripts/hooks/check-debrand-coverage.sh
 SHELL:scripts/hooks/check-doc-guard.sh
 SHELL:scripts/hooks/check-doctor-check-ids.sh
 SHELL:scripts/hooks/check-fail-open-lint.sh
@@ -99,7 +98,6 @@ SHELL:scripts/hooks/guard-pr-check-literal.sh
 SHELL:scripts/hooks/inject-doc-freshness.sh
 SHELL:scripts/hooks/inject-initiative.sh
 SHELL:scripts/hooks/inject-where-are-we.sh
-SHELL:scripts/hooks/inject-worktree-nudge.sh
 SHELL:scripts/hooks/install-cr-pre-push-legacy.sh
 SHELL:scripts/hooks/install-main-ref-transaction.sh
 SHELL:scripts/hooks/jira-nudge-on-end.sh

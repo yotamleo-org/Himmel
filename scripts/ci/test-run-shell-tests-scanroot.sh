@@ -48,17 +48,13 @@ SCANDIR="$(fixture_mktemp_dir)" || exit 1
 PLAIN="$(fixture_mktemp_dir)" || exit 1
 trap 'rm -rf "$FOREIGN" "$SCANDIR" "$PLAIN" "$SUITE_LOCK_SANDBOX"' EXIT
 
-# A second, unrelated git repo: the caller's cwd.
 (
   fixture_enter_git_init_dir "$FOREIGN" || exit 1
   git init -q
 ) || exit 1
 
-# One trivial suite to scan; it lives outside both repos, so only the cwd
-# differs between the cases.
 printf '#!/usr/bin/env bash\nexit 0\n' > "$SCANDIR/test-trivial.sh"
 
-# --- 26a. foreign git cwd is refused ---------------------------------------
 out=$(cd "$FOREIGN" && env -u SUITE_TIER_MODE bash "$RUNNER" "$SCANDIR" 2>&1); rc=$?
 if [ "$rc" -eq 6 ] && grepq "$out" -- '--scan-repo-of-script' && ! grepq "$out" '\[PASS\]'; then
   pass "26a: foreign git cwd -> rc 6, names --scan-repo-of-script, ran nothing"
@@ -72,7 +68,6 @@ else
   fail "26a: --list rc=$rc output: $out"
 fi
 
-# --- 26b. the explicit opt-in -----------------------------------------------
 out=$(cd "$FOREIGN" && env -u SUITE_TIER_MODE bash "$RUNNER" --scan-repo-of-script "$SCANDIR" 2>&1); rc=$?
 if [ "$rc" -eq 0 ] && grepq "$out" 'test-trivial\.sh'; then
   pass "26b: --scan-repo-of-script from a foreign git cwd runs (rc 0)"
@@ -80,7 +75,6 @@ else
   fail "26b: rc=$rc output: $out"
 fi
 
-# --- 26c. cwd in the script's own repo is untouched ---------------------------
 out=$(cd "$SRC_ROOT" && env -u SUITE_TIER_MODE bash "$RUNNER" "$SCANDIR" 2>&1); rc=$?
 if [ "$rc" -eq 0 ] && grepq "$out" 'test-trivial\.sh'; then
   pass "26c: cwd inside the script's repo -> no refusal (rc 0)"
@@ -94,7 +88,6 @@ else
   fail "26c: subdir rc=$rc output: $out"
 fi
 
-# --- 26d. cwd outside any git work tree is untouched --------------------------
 out=$(cd "$PLAIN" && env -u SUITE_TIER_MODE GIT_CEILING_DIRECTORIES="$PLAIN/.." bash "$RUNNER" "$SCANDIR" 2>&1); rc=$?
 if [ "$rc" -eq 0 ] && grepq "$out" 'test-trivial\.sh'; then
   pass "26d: cwd outside any git work tree -> no refusal (rc 0)"
@@ -102,7 +95,6 @@ else
   fail "26d: rc=$rc output: $out"
 fi
 
-# --- 26e. the plan header names the scanned tree ------------------------------
 want_root="$(cd "$SRC_ROOT" && pwd -P)"
 want_sha=$(git -C "$SRC_ROOT" rev-parse --short HEAD)
 for mode in "--list" ""; do
@@ -116,7 +108,6 @@ for mode in "--list" ""; do
   fi
 done
 
-# --- 26f. the --pr SUMMARY body names the scanned tree ------------------------
 GH_STUB="$PLAIN/gh-stub.sh"
 GH_BODY="$PLAIN/gh-body.txt"
 cat > "$GH_STUB" <<'EOF'
@@ -133,7 +124,6 @@ else
   fail "26f: rc=$rc body: $body output: $out"
 fi
 
-# --- 26g. an absolute scan root inside another work tree --------
 mkdir -p "$FOREIGN/suites"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$FOREIGN/suites/test-trivial.sh"
 out=$(cd "$SRC_ROOT" && env -u SUITE_TIER_MODE bash "$RUNNER" "$FOREIGN/suites" 2>&1); rc=$?
@@ -149,7 +139,6 @@ else
   fail "26g: flag rc=$rc output: $out"
 fi
 
-# --- 26h. an exported GIT_DIR cannot redirect the head or the scanning line ----
 git -C "$FOREIGN" -c user.name=t -c user.email=t@t commit -q --allow-empty -m x
 rm -f "$GH_BODY"
 want_head=$(git -C "$SRC_ROOT" rev-parse HEAD)
@@ -161,7 +150,6 @@ else
   fail "26h: rc=$rc body: $body output: $out"
 fi
 
-# --- 26i. an exported GIT_COMMON_DIR cannot redirect them either ----------------
 rm -f "$GH_BODY"
 out=$(cd "$SRC_ROOT" && env -u SUITE_TIER_MODE GIT_COMMON_DIR="$FOREIGN/.git" GH_CMD="$GH_STUB" GH_BODY_FILE="$GH_BODY" bash "$RUNNER" --pr 1 "$SCANDIR" 2>&1); rc=$?
 body=$(cat "$GH_BODY" 2>/dev/null || true)
@@ -171,10 +159,6 @@ else
   fail "26i: rc=$rc body: $body output: $out"
 fi
 
-# --- 26j. a git that names no toplevel is "no tree known", never a mismatch -----
-# CI's case 22f puts a fake git on PATH: `git -C <dir> rev-parse --show-toplevel`
-# prints nothing (rc 0) and the plain call exits 1. An empty answer used to be
-# cd'd into in place and compared against the empty root top -> a false refusal.
 FAKEBIN="$PLAIN/fakebin"
 mkdir -p "$FAKEBIN"
 cat > "$FAKEBIN/git" <<'EOF'
@@ -193,10 +177,6 @@ else
 fi
 rm -f "$GH_STUB" "$GH_BODY"
 
-# --- 26k. caller_top: a git that prints nothing is "no tree known" -
-# `rev-parse --show-toplevel` printing nothing at rc 0 used to be cd'd into in
-# place, so the caller's own cwd became its "work tree" and was refused against
-# the script's repo. From a cwd outside every tree that must be no mismatch.
 cat > "$FAKEBIN/git" <<'EOF'
 #!/usr/bin/env bash
 exit 0
@@ -209,7 +189,6 @@ else
   fail "26k: rc=$rc output: $out"
 fi
 
-# --- 26m. GIT_INDEX_FILE / GIT_OBJECT_DIRECTORY (+ ALTERNATE, CEILING) do not reach the suites
 ENVPROBE="$(fixture_mktemp_dir)" || exit 1
 ENVOUT="$ENVPROBE/seen.txt"
 cat > "$ENVPROBE/test-envprobe.sh" <<'EOF'
@@ -226,9 +205,6 @@ else
 fi
 rm -rf "$ENVPROBE"
 
-# --- 26n. a runner outside any work tree, scan root inside one -----
-# A tarball install has no tree; a scan root that DOES name one is a mismatch
-# (fail-closed). A scan root outside every tree stays allowed.
 TARBALL="$PLAIN/tarball"
 mkdir -p "$TARBALL/scripts/ci" "$TARBALL/scripts/lib"
 cp "$SRC_ROOT/scripts/ci/run-shell-tests.sh" "$TARBALL/scripts/ci/"
@@ -246,10 +222,6 @@ else
   fail "26n: outside-tree rc=$rc output: $out"
 fi
 
-# --- 26l. CDPATH cannot steer the guard's or the resolution's cd ---
-# The same runner copy, now inside its own work tree. CDPATH=<foreign tree> and a
-# relative root named like a dir under it: the cd used to land in the foreign
-# tree, so the guard refused (or the scan ran there).
 git -C "$TARBALL" init -q
 mkdir -p "$TARBALL/cdp-probe" "$FOREIGN/cdp-probe"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$TARBALL/cdp-probe/test-trivial.sh"
@@ -262,10 +234,6 @@ else
 fi
 rm -rf "$TARBALL"
 
-# (4) the default scan root is applied before the guard: `cd ""` succeeds in
-# place, so a guard run on an empty root checked the cwd, not `scripts`. In the
-# runner's own tree the two coincide, so no behavioural row can tell them apart;
-# the ordering is a source fact, pinned here.
 # shellcheck disable=SC2016  # the patterns are literal source text, not expansions
 rootline=$(grep -n '^scan="${scan:-scripts}"' "$RUNNER" | head -1 | cut -d: -f1)
 # shellcheck disable=SC2016

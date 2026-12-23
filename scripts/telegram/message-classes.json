@@ -142,13 +142,9 @@
     },
     {
       "kind": "afk-grant-approved",
-      "class": "monitor",
+      "class": "silent",
       "sender": "scripts/lib/afk-sudo-request",
-      "pin": "next identical call runs once\" afk-grant-approved",
-      "on-alert": {
-        "do": "info",
-        "why": "an outcome the operator just caused; the chief gets the same line in its bridge inbox"
-      }
+      "pin": "next identical call runs once\" afk-grant-approved"
     },
     {
       "kind": "afk-grant-denied",
@@ -172,13 +168,9 @@
     },
     {
       "kind": "claude-only-clear",
-      "class": "monitor",
+      "class": "silent",
       "sender": "scripts/cr/clear-review-marker.sh",
-      "pin": "_mba_send \"$_fca_chat\" \"$_fca_msg\" claude-only-clear",
-      "on-alert": {
-        "do": "info",
-        "why": "a record of a completed action"
-      }
+      "pin": "_mba_send \"$_fca_chat\" \"$_fca_msg\" claude-only-clear"
     },
     {
       "kind": "cache-health",
@@ -192,12 +184,8 @@
     },
     {
       "kind": "failure-review",
-      "class": "monitor",
-      "sender": "scripts/eval/worker-digest/failure_review.py",
-      "on-alert": {
-        "do": "info",
-        "why": "the daily digest; its router already files the tickets"
-      }
+      "class": "silent",
+      "sender": "scripts/eval/worker-digest/failure_review.py"
     },
     {
       "kind": "upstream-watch",
@@ -267,6 +255,16 @@
       "kind": "cadence:judge-accuracy",
       "class": "monitor",
       "sender": "scripts/eval/judge-accuracy/judge-accuracy-cadence.sh",
+      "on-alert": {
+        "do": "escalate",
+        "to": "chief",
+        "reason": "no allow-listed repair exists for this fault, and a guessed command is outside the mapped path"
+      }
+    },
+    {
+      "kind": "cadence:guard-fp-eval",
+      "class": "monitor",
+      "sender": "scripts/eval/guard-fp-cadence.sh",
       "on-alert": {
         "do": "escalate",
         "to": "chief",
@@ -371,6 +369,26 @@
       }
     },
     {
+      "kind": "cadence:station-pulse",
+      "class": "monitor",
+      "sender": "scripts/observability/station-state-pulse.sh",
+      "on-alert": {
+        "do": "escalate",
+        "to": "chief",
+        "reason": "no allow-listed repair exists for this fault, and a guessed command is outside the mapped path"
+      }
+    },
+    {
+      "kind": "cadence:state-ledger",
+      "class": "monitor",
+      "sender": "scripts/state/state-ledger.sh",
+      "on-alert": {
+        "do": "escalate",
+        "to": "chief",
+        "reason": "no allow-listed repair exists for this fault, and a guessed command is outside the mapped path"
+      }
+    },
+    {
       "kind": "cadence:vault-stall",
       "class": "monitor",
       "sender": "scripts/luna/vault-stall-cadence.sh",
@@ -428,6 +446,26 @@
       }
     },
     {
+      "kind": "cadence:state-feed",
+      "class": "monitor",
+      "sender": "scripts/state/state-feed-cadence.sh",
+      "on-alert": {
+        "do": "escalate",
+        "to": "chief",
+        "reason": "no allow-listed repair exists for this fault, and a guessed command is outside the mapped path"
+      }
+    },
+    {
+      "kind": "cadence:state-chores",
+      "class": "monitor",
+      "sender": "scripts/state/state-feed-cadence.sh",
+      "on-alert": {
+        "do": "escalate",
+        "to": "chief",
+        "reason": "no allow-listed repair exists for this fault, and a guessed command is outside the mapped path"
+      }
+    },
+    {
       "kind": "cadence:qmd-outage",
       "class": "monitor",
       "sender": "scripts/himmel-doctor.sh",
@@ -454,6 +492,16 @@
       "on-alert": {
         "do": "repair",
         "verb": "rerun:rollup"
+      }
+    },
+    {
+      "kind": "cadence:himmel-update",
+      "class": "monitor",
+      "sender": "scripts/himmel-update-cadence.sh",
+      "on-alert": {
+        "do": "escalate",
+        "to": "chief",
+        "reason": "no allow-listed repair exists for this fault, and a guessed command is outside the mapped path"
       }
     },
     {
@@ -634,18 +682,18 @@
     },
     {
       "kind": "bypass-result",
+      "class": "silent",
+      "sender": "scripts/station-ops/bypass-launchd.sh"
+    },
+    {
+      "kind": "bypass-refusal",
       "class": "monitor",
       "sender": "scripts/station-ops/bypass-launchd.sh",
       "on-alert": [
         {
-          "match": "bypass launch \\S+: launched with ",
-          "do": "info",
-          "why": "a record of a launch the operator approved"
-        },
-        {
           "do": "escalate",
           "to": "chief",
-          "reason": "the line reports a decision (a denial, a refusal, a merge, a launch policy) only an agent with context may make"
+          "reason": "the line reports a refused, voided or expired bypass request; only an agent with context may decide whether to file it again"
         }
       ]
     },
@@ -656,6 +704,14 @@
       "sender": "scripts/handover/chief-kit/version-approval-alert.sh",
       "pin": "_mba_send \"$chat\" \"$text\" version-approval",
       "sample": "An out-of-version approval was signed for a ticket in the current version, for 14 days; 3 approvals are open. Blocks: nothing. Do: check you gave this approval, else revoke it"
+    },
+    {
+      "kind": "codex-reset-ready",
+      "class": "escalate",
+      "group": "needs-you",
+      "sender": "scripts/telegram/codex-reset-alert.ts",
+      "pin": "_mba_send \"$chat\" \"$2\" \"$3\"",
+      "sample": "Codex weekly bank reached 100% (resets 2026-12-12T09:00:00.000Z) — ready for manual reset. Blocks: nothing. Do: trigger the Codex weekly reset"
     },
     {
       "kind": "cadence:graph-semantic-*",
@@ -885,21 +941,17 @@
     },
     {
       "kind": "critic-floor-only",
-      "class": "monitor",
+      "class": "silent",
       "sender": "scripts/cr/critic-panel.sh",
-      "pin": "critic_loud_alert codex-exhausted critic-floor-only",
-      "on-alert": {
-        "do": "info",
-        "why": "the Claude floor reviewed the PR, so the review counts; the line records that no other critic answered"
-      }
+      "pin": "critic_loud_alert \"$_fl_class\" critic-floor-only"
     },
     {
       "kind": "critic-no-review",
       "class": "escalate",
       "group": "errors",
       "sender": "scripts/cr/critic-panel.sh",
-      "pin": "critic_loud_alert codex-exhausted critic-no-review",
-      "sample": "PR 6231 got no review: no critic answered on fix/himmel-11499-peer-bridge-tap-delivery (codex reason=auth); the Claude floor ran rc=1.\nHIMMEL-11499\nBlocks: the merge of PR 6231. Do: run codex login on the station, then rerun the critic panel"
+      "pin": "critic_loud_alert \"$_fl_class\" critic-no-review",
+      "sample": "PR 6231 got no review: no critic answered on fix/peer-bridge-tap-delivery (codex reason=auth); the Claude floor ran rc=1.\nBlocks: the merge of PR 6231. Do: run codex login on the station, then rerun the critic panel"
     },
     {
       "kind": "doctor-fail",

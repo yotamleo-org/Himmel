@@ -1,23 +1,5 @@
 #!/usr/bin/env bash
-# followup-report.sh -- per-version follow-up report. Read-only.
-#
-# Usage: followup-report.sh --version <fixVersion> [--store <usage dir>]
-#                           [--project KEY] [--cap-pct N]
-#
-# Prints, for one fixVersion (see docs/release/follow-up-triage.md):
-#   - follow-ups created/done per class (labels fu-escape, fu-hardening, fu-polish)
-#   - follow-ups with no class label yet (unclassified-followups): an ESTIMATE,
-#     found by summary keyword (follow-up, deferred, residual); there is no
-#     explicit marker yet, so load is an estimate too
-#   - deferred escapes (label deferred-escape): claim B's countable signal
-#   - hardening share of the version's load against the cap
-#   - claim A: mean CR rounds and token sums over the version's tickets, from
-#     the usage records (scripts/usage/usage-read.sh, read only)
-#
-# Jira is read through FOLLOWUP_JIRA_CMD (default: the primary checkout's jira
-# CLI); the usage store through usage-read.sh. Exit 0 report printed, 1 usage,
-# 2 the Jira read failed (never an empty report).
-#
+# followup-report.sh -- per-version follow-up report. Read-only. Usage: --version <fixVersion> [--store <usage dir>] [--project KEY] [--cap-pct N]. Jira is read through FOLLOWUP_JIRA_CMD (default: the primary checkout's jira CLI), the usage store through usage-read.sh. Exit 0 report printed, 1 usage, 2 the Jira read failed (never an empty report).
 # Platform guard: bash 3.2-safe + jq + awk.
 set -euo pipefail
 
@@ -34,13 +16,12 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$VERSION" ] || { echo "followup-report: --version is required" >&2; exit 1; }
 case "$CAP" in ''|*[!0-9]*) echo "followup-report: --cap-pct must be an integer" >&2; exit 1 ;; esac
-CAP=$((10#$CAP))  # a leading zero (08, 09) must not read as octal
+CAP=$((10#$CAP))
 case "$VERSION$PROJECT" in *'"'*|*\\*) echo "followup-report: refusing a quote or backslash in --version/--project" >&2; exit 1 ;; esac
 
 if [ -n "${FOLLOWUP_JIRA_CMD:-}" ]; then
   jira_list() { "$FOLLOWUP_JIRA_CMD" list "$@"; }
 else
-  # dist/ is an untracked build artifact: resolve the primary checkout, not this tree.
   PRIMARY="$(dirname "$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir)")"
   jira_list() { node "$PRIMARY/scripts/jira/dist/index.js" list "$@"; }
 fi
@@ -48,7 +29,6 @@ fi
 rows="$(jira_list --jql "project = $PROJECT AND fixVersion = \"$VERSION\"" --labels --limit 1000)" || {
   echo "followup-report: the Jira read failed" >&2; exit 2; }
 
-# key \t type \t status \t summary \t labels
 counts="$(printf '%s\n' "$rows" | awk -F'\t' '
   NF >= 4 {
     n = split($5, l, ","); cls = ""; dfe = 0
@@ -81,14 +61,12 @@ hard="$(printf '%s\n' "$counts" | awk '$1=="hardening"{print $2}')"
 load="$(printf '%s\n' "$counts" | awk '$1=="load"{print $2}')"
 pct=0
 if [ "$load" -gt 0 ]; then pct=$(( hard * 100 / load )); elif [ "$hard" -gt 0 ]; then pct=100; fi
-# Cross-multiplied, so a truncated percentage never hides a share just over the cap.
 status=ok
 if [ $(( hard * 100 )) -gt $(( CAP * load )) ]; then status=OVER; fi
 n_rows="$(printf '%s\n' "$rows" | awk -F'\t' 'NF >= 4' | wc -l | tr -d ' ')"
 [ "$n_rows" -lt 1000 ] || echo "followup-report: WARNING the Jira read hit its 1000-row limit; counts may be incomplete" >&2
 echo "hardening-share ${pct}% cap ${CAP}% ${status} (hardening ${hard} of load ${load}; load is an estimate, unlabelled follow-ups are found by keyword)"
 
-# Claim A: join the usage records to this version's tickets (read only).
 keys="$(printf '%s\n' "$rows" | awk -F'\t' 'NF >= 4 {print $1}')"
 usage_args=(); [ -z "$STORE" ] || usage_args=(--store "$STORE")
 if ! recs="$(bash "$HERE/../usage/usage-read.sh" ${usage_args[@]+"${usage_args[@]}"} 2>/dev/null)"; then

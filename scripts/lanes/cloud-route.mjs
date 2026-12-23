@@ -43,8 +43,6 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, '..', '..');
 const REPO_SLUG = 'yotamleo-org/Himmel'; // env-literal-ok: the canonical slug; --search does not follow a repo rename, and the dispatcher's own reads use this one
 const HOOKS = /^scripts\/hooks\//;
-// What the cloud lane can and cannot do is data: every matrix row with a `match`
-// is a run-time need that keeps a ticket on the station, and max_asks caps asks.
 export const MATRIX_PATH = join(HERE, 'cloud-capabilities.json');
 export function loadMatrix(path = MATRIX_PATH) { return JSON.parse(readFileSync(path, 'utf8')); }
 const compiled = new WeakMap();
@@ -52,33 +50,30 @@ let defaultMatrix;
 function needsOf(matrix) {
   if (!compiled.has(matrix)) {
     const rows = matrix.rows.filter((r) => r.match).map((r) => ({ ...r, re: new RegExp(r.match, 'iy') }));
-    // no match rows: a pattern that never matches, not the empty one that matches everything
     const re = rows.length ? new RegExp(rows.map((r) => r.match).join('|'), 'i') : /(?!)/;
     compiled.set(matrix, { rows, re, max: matrix.max_asks });
   }
   return compiled.get(matrix);
 }
-// the row whose own pattern produced the combined match: same start, same text
 function rowOf(needs, m) {
   return needs.rows.find((r) => { r.re.lastIndex = m.index; return r.re.exec(m.input)?.[0] === m[0]; });
 }
 const BARE_RE = /(?<![\w./-])([a-z][a-z0-9]*(?:-[a-z0-9]+)+)(?:\.(?:sh|mjs|js|py|ps1))?(?![\w/-]|\.\w)/g;
 const FILE_RE = /(?<![\w./-])((?:scripts|docs|marketplace|templates|tools|skills|plugins|packaging|tests|\.agents|\.claude|\.github|\.codex)\/[\w.+@-]+(?:\/[\w.+@-]+)*\/?|CLAUDE\.md|AGENTS\.md|\.pre-commit-config\.yaml)/g;
 
-// The trust list is read as data, one extended regex per line (ci-trust-paths.txt).
 export function loadTrust(path = join(REPO, 'scripts', 'ci', 'ci-trust-paths.txt')) {
   return readFileSync(path, 'utf8').split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#')).map((l) => new RegExp(l));
 }
 
+const COMMENTS_BLOCK = /\nComments: (?:\d+, oldest first|last \d+ of \d+, oldest first \(--all-comments for all\)|unavailable \([^\n]*\))(?:\n(?: {2}[^\n]*)?)*$/;
+
 export function parseJiraGet(raw) {
-  const text = raw.trimEnd();
+  const text = raw.trimEnd().replace(COMMENTS_BLOCK, '').trimEnd();
   const nl = text.indexOf('\n');
   const [key, type, status, ...title] = (nl < 0 ? text : text.slice(0, nl)).split('\t');
   return { key, type, status, title: title.join('\t'), description: nl < 0 ? '' : text.slice(nl + 1).trim(), raw: text };
 }
 
-// a slashed path (ending in an extension or a trailing slash) that FILE_RE does
-// not recognise is silently dropped from the file list, so it cannot be checked against held
 const PATH_RE = /(?<![\w./:@-])((?:[\w.+@-]+\/)+(?:[\w.+@-]*\.[A-Za-z][A-Za-z0-9]{0,11})?)(?![\w+@-]|\.\w)/g;
 const KNOWN_ROOT = new RegExp(`^${FILE_RE.source}`);
 export function unrecognisedPaths(text) {
@@ -99,9 +94,6 @@ export function extractFiles(text) {
   return out;
 }
 
-// a ticket may name a hook or script by its bare name (guard-pr-check-literal,
-// not scripts/hooks/guard-pr-check-literal.sh), so the hook, trust and held checks never saw
-// it. A hyphenated token that is the stem of a script under scripts/ at the base resolves to
 const SCRIPT_EXT = /\.(?:sh|mjs|js|py|ps1)$/;
 export function bareNames(text, tree) {
   const stems = new Map();
@@ -115,8 +107,6 @@ export function bareNames(text, tree) {
   return out;
 }
 
-// A named path the router cannot place: not in the tree and no sibling under its
-// directory either (a typo or a moved file; a new file in a known directory is placed).
 export function unresolved(files, tree) {
   const set = new Set(tree);
   const dirs = new Set(tree.map((p) => posix.dirname(p)));
@@ -127,8 +117,6 @@ export function unresolved(files, tree) {
   });
 }
 
-// Ask lines: the numbered or bulleted lines under an "Asks:" header, else any
-// numbered line, else any bulleted line; a ticket with none is one ask.
 export function askLines(description) {
   const lines = description.split('\n');
   const pick = (ls, re) => ls.filter((l) => re.test(l)).map((l) => l.trim());
@@ -142,11 +130,8 @@ export function askLines(description) {
 const overlaps = (a, b) => a === b || b.startsWith(a.replace(/\/?$/, '/')) || a.startsWith(b.replace(/\/?$/, '/'));
 
 const STALE_DAYS = 14;
-const MERGED_PAGE = 30; // the per-ticket merged search reads this many; a full page may hide more matches
+const MERGED_PAGE = 30;
 
-// fixedBy(ticket, files, ctx) -> [{number, why, mergedAt}]: merged PRs that cite the key
-// (not a longer key sharing its prefix) or touch a named file, merged after the ticket was
-// created. Jira's `get` carries no creation date, so without ticket.created (chief spec)
 export function fixedBy(t, files, ctx) {
   const parsed = Date.parse(t.created ?? '');
   const cutoff = Number.isNaN(parsed) ? (ctx.now ?? Date.now()) - STALE_DAYS * 86400e3 : parsed;
@@ -163,13 +148,25 @@ export function fixedBy(t, files, ctx) {
   return out;
 }
 
-// classifyTicket(ticket, {trust, held, merged, mergedUnknown, tree, treeUnknown, now}) -> {class, reason, files, asks, prs?}. Pure.
-// held is [{file, why}], information only: it adds an `overlaps ...` clause to the reason, it never picks a class.
-// ticket.files (chief-supplied) overrides text extraction.
+const mergeText = (a, b) => [...new Set([...String(a ?? '').split('\n'), ...String(b ?? '').split('\n')].filter(Boolean))].join('\n');
+const pathOf = (f) => (typeof f === 'string' ? f : f?.path);
+
+function absorb(ctx, prs) {
+  ctx.merged ??= [];
+  for (const pr of prs) {
+    const prev = ctx.merged.find((m) => m.number === pr.number);
+    if (!prev) { ctx.merged.push({ ...pr }); continue; }
+    const have = new Set((prev.files ?? []).map(pathOf));
+    prev.files = [...(prev.files ?? []), ...(pr.files ?? []).filter((f) => !have.has(pathOf(f)))];
+    prev.title = mergeText(prev.title, pr.title);
+    prev.body = mergeText(prev.body, pr.body);
+    if (Date.parse(pr.mergedAt ?? '') > Date.parse(prev.mergedAt ?? '')) prev.mergedAt = pr.mergedAt;
+  }
+}
+
 export function classifyTicket(t, ctx) {
   const text = `${t.title}\n${t.description}`;
   const named = t.files?.length ? t.files : [...extractFiles(text), ...bareNames(text, ctx.tree ?? [])];
-  // a directory in the tree is named with its slash, whatever punctuation followed it in the text
   const asDir = (f) => (!f.endsWith('/') && (ctx.tree ?? []).some((p) => p.startsWith(`${f}/`)) ? `${f}/` : f);
   const files = [...new Set(named.map((f) => asDir(posix.normalize(f))))];
   const asks = Math.max(1, askLines(t.description).length);
@@ -185,7 +182,6 @@ export function classifyTicket(t, ctx) {
   const needs = needsOf(ctx.matrix ?? (defaultMatrix ??= loadMatrix()));
 
   if (!/^(to do|backlog|open)$/i.test(t.status ?? '')) return v('BLOCKED', `status is '${t.status}', not To Do/Backlog/Open — already in flight or done`);
-  // a run-time need (state-repo spec paths and the like) is the more specific LOCAL-NATIVE reason
   const strange = t.files?.length || needs.re.test(text) ? [] : unrecognisedPaths(text);
   const hook = files.find((f) => HOOKS.test(f));
   if (hook) return v('HOOK-BYPASS', `touches ${hook} — hooks do not run in the cloud and edits need the hook-integrity bypass`);
@@ -203,7 +199,11 @@ export function classifyTicket(t, ctx) {
   const lost = ctx.tree ? unresolved(files, ctx.tree) : [];
   if (lost.length) return v('LOCAL-NATIVE', `cannot resolve ${lost.join(', ')} at the base — no such file or directory, so the hook, trust and held checks cannot be trusted (pass files)`);
   if (ctx.mergedUnknown) return v('BLOCKED', 'merged-PR list unavailable (gh failed) — cannot prove the ticket is not already fixed');
-  if (ctx.mergedTruncated?.has(t.key)) return v('BLOCKED', `merged-PR list unavailable for ${t.key} (${MERGED_PAGE} merged PRs match it, so the search may be truncated) — cannot prove the ticket is not already fixed`);
+  const more = ctx.mergedFor ? ctx.mergedFor(t.key) : { prs: [] };
+  if (more.failed) return v('BLOCKED', `merged-PR search for ${t.key} failed (gh failed) — cannot prove the ticket is not already fixed`);
+  if (more.deferred) return v('BLOCKED', `merged-PR search for ${t.key} deferred (this run spent its ${searchBudget()} live searches; the answer is cached for the next run) — cannot prove the ticket is not already fixed`);
+  absorb(ctx, more.prs);
+  if (ctx.mergedTruncated?.has(t.key) || more.truncated) return v('BLOCKED', `merged-PR list unavailable for ${t.key} (${MERGED_PAGE} merged PRs match it, so the search may be truncated) — cannot prove the ticket is not already fixed`);
   const fixed = fixedBy(t, files, ctx);
   if (fixed.length) return { ...v('VERIFY-LOCAL', `may already be fixed on main — ${fixed.map((f) => `PR ${f.number} (${f.why}, merged ${String(f.mergedAt).slice(0, 10)})`).join('; ')}; verify locally before any cloud session`), prs: fixed.map((f) => f.number) };
   return v('CLOUD-OK', `${files.length} file(s), ${asks} ask(s), no hook, trust path or run-time need${shared.size ? '' : ', none held'}`);
@@ -217,7 +217,6 @@ function requireCompletes(key, completes) {
   }
 }
 
-// buildBrief(ticket, opts) -> string, following docs/handover/cloud-brief-template.md.
 export function buildBrief(t, o = {}) {
   const n = t.key.replace(/^HIMMEL-/, '');
   const date = o.date ?? new Date().toISOString().slice(0, 10);
@@ -261,7 +260,7 @@ ${named}
     Platforms tested: linux
     Security reviewed: manual — confirm the change only does what the ticket asks and widens no permission or check
 
-7. Push the branch and open a PR to \`main\` titled \`${subject}\`. The body must include a summary, the files changed, the test/shellcheck/impacted-suite results, the line \`cloud-pilot: ${t.key} (console ${o.consoleId ?? 'unknown'})\`, the line \`completes-ticket: ${completes}\` a \`## Jira steps not done\` section listing each Jira step you skipped (write "none" if you did them all), and a \`## Ticket coverage\` section: one line per ask of the ticket, each ending \`done\` or \`deferred → HIMMEL-<n>\`. The asks:
+7. Push the branch and open a PR to \`main\` titled \`${subject}\`. The body must include a summary, the files changed, the test/shellcheck/impacted-suite results, the line \`cloud-pilot: ${t.key} (chief ${o.chiefId ?? 'unknown'})\`, the line \`completes-ticket: ${completes}\` a \`## Jira steps not done\` section listing each Jira step you skipped (write "none" if you did them all), and a \`## Ticket coverage\` section: one line per ask of the ticket, each ending \`done\` or \`deferred → HIMMEL-<n>\`. The asks:
 
 ${coverage}
 
@@ -278,7 +277,6 @@ export function launchLine(briefPath) {
   return `konsole --separate -e claude --cloud "$(cat ${p})" --permission-mode auto`;
 }
 
-// ---- I/O (CLI only) ----
 let primaryRoot;
 function primaryCheckout() {
   if (primaryRoot === undefined) {
@@ -337,17 +335,14 @@ export function fetchTickets(keys) {
   return { blocks: parsed.blocks, count: parsed.count, failedAt: error ? keys[parsed.count] : null, error, supported: true };
 }
 
-// The file tree at the base: origin/main of the primary checkout, else its HEAD.
 function baseTree() {
   const cwd = primaryCheckout();
   for (const ref of ['origin/main', 'HEAD']) {
-    try { return gitClean(['ls-tree', '-r', '--name-only', ref], { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).split('\n').filter(Boolean); } catch { /* try the next ref */ }
+    try { return gitClean(['ls-tree', '-r', '--name-only', ref], { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).split('\n').filter(Boolean); } catch {}
   }
   throw new Error('git ls-tree failed at origin/main and HEAD');
 }
 
-// Can an empty `git log --grep` on this ref show a key is absent? Only when its history is whole and recent: a shallow clone
-// stops at its boundary, and a ref last updated more than the window ago lacks every merge since. Either reads as unknown.
 const refProof = new Map();
 function refProvesAbsence(cwd, ref) {
   const k = `${cwd}\0${ref}`;
@@ -363,10 +358,6 @@ function refProvesAbsence(cwd, ref) {
   return refProof.get(k);
 }
 
-// Does the local main ref carry a commit whose message (subject and body, a squash merge keeps the PR body) names the key?
-// true; false when it does not and the ref's history can show that; null when it cannot be told (no such ref, git failed or
-// timed out, a shallow or stale ref with no match). A superset screen: a short key also
-// matches a longer one, which only costs one search that the cites test then filters.
 function citedOnMain(key) {
   try {
     const cwd = process.env.CLOUD_ROUTE_GIT_DIR || primaryCheckout();
@@ -376,17 +367,13 @@ function citedOnMain(key) {
   } catch { return null; }
 }
 
-// One shared list of PRs merged since STALE_DAYS ago (the file-overlap rule) plus one
-// search per ticket (PRs citing the key, any age), through the same gh the open-PR list
-// uses. Deduplicated by number. Returns { prs, truncated }.
-// The per-ticket search was the dispatcher's largest GraphQL cost, so a key no commit on the local main ref
-// names is not searched. Fails closed: a local answer of unknown (null) still searches. What a lagging ref can hide is a
-// merge of the last STALE_DAYS, and the shared window list above reads exactly those from GitHub, so only the key search
-// is skipped, never the window.
-// A key whose search fills the page is `truncated`: that ticket alone is BLOCKED, the other tickets of the run still classify.
 const searchTtlMs = () => {
   const s = process.env.CLOUD_ROUTE_SEARCH_TTL;
-  return /^\d+$/.test(s ?? '') ? Number(s) * 1000 : 3600e3;
+  return /^\d+$/.test(s ?? '') ? Number(s) * 1000 : 6 * 3600e3;
+};
+const searchBudget = () => {
+  const s = process.env.CLOUD_ROUTE_SEARCH_BUDGET;
+  return /^\d+$/.test(s ?? '') ? Number(s) : 30;
 };
 const PLAIN_KEY = /^[A-Za-z][A-Za-z0-9]*-\d+$/;
 const searchCacheFile = (key) => !PLAIN_KEY.test(key) ? null : join(process.env.CLOUD_ROUTE_CACHE_DIR || join(homedir(), '.himmel', 'state', 'cloud-route-search'), `${REPO_SLUG.replace('/', '_')}__${key}.json`);
@@ -411,34 +398,52 @@ function writeSearchCache(key, hits) {
     renameSync(tmp, f);
   } catch { return; }
 }
-function mergedPrs(keys) {
+function ghMerged() {
   const readHelper = join(REPO, 'scripts', 'lib', 'gh-read.sh');
   const gh = process.env.CLOUD_ROUTE_GH_CMD || (existsSync(readHelper) ? readHelper : 'gh');
-  const run = (extra) => JSON.parse(execFileSync(gh, ['pr', 'list', '--repo', REPO_SLUG, '--state', 'merged', '--json', 'number,title,body,mergedAt,files', ...extra], { encoding: 'utf8', timeout: 60000, maxBuffer: 64 * 1024 * 1024 }) || '[]');
+  return (extra) => {
+    const raw = execFileSync(gh, ['pr', 'list', '--repo', REPO_SLUG, '--state', 'merged', '--json', 'number,title,body,mergedAt,files', ...extra], { encoding: 'utf8', timeout: 60000, maxBuffer: 64 * 1024 * 1024 }).trim();
+    if (!raw) throw new Error('empty gh response');
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) throw new Error('non-array gh response');
+    return parsed;
+  };
+}
+function mergedWindow(run) {
   const since = new Date(Date.now() - STALE_DAYS * 86400e3).toISOString().slice(0, 10);
-  const all = new Map();
-  const truncated = new Set();
-  for (const pr of run(['--limit', '200', '--search', `merged:>=${since}`])) all.set(pr.number, pr);
-  for (const k of keys) {
-    if (citedOnMain(k) === false) continue;
-    let hits = readSearchCache(k);
-    if (hits === null) {
-      hits = run(['--limit', String(MERGED_PAGE), '--search', `${k} in:title,body`]);
-      writeSearchCache(k, hits);
+  return run(['--limit', '200', '--search', `merged:>=${since}`]);
+}
+function keySearch(run) {
+  const memo = new Map();
+  let live = 0;
+  return (k) => {
+    if (memo.has(k)) return memo.get(k);
+    let r;
+    if (citedOnMain(k) === false) r = { prs: [] };
+    else {
+      let hits = readSearchCache(k);
+      if (hits === null && live >= searchBudget()) r = { prs: [], deferred: true };
+      else {
+        if (hits === null) {
+          live++;
+          try { hits = run(['--limit', String(MERGED_PAGE), '--search', `${k} in:title,body`]); } catch (e) { process.stderr.write(`cloud-route: gh search for ${k} failed — ${e.message.split('\n')[0]}\n`); }
+          if (hits) writeSearchCache(k, hits);
+        }
+        r = hits ? { prs: hits, truncated: hits.length >= MERGED_PAGE } : { prs: [], failed: true };
+      }
     }
-    if (hits.length >= MERGED_PAGE) truncated.add(k);
-    for (const pr of hits) all.set(pr.number, pr);
-  }
-  return { prs: [...all.values()], truncated };
+    memo.set(k, r);
+    return r;
+  };
 }
 
 function main(argv) {
-  const opt = { bucket: null, console: null, held: null, spec: null, classifyOnly: false };
+  const opt = { bucket: null, chief: null, held: null, spec: null, classifyOnly: false };
   const keys = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--bucket') opt.bucket = argv[++i];
-    else if (a === '--chief') opt.console = argv[++i];
+    else if (a === '--chief') opt.chief = argv[++i];
     else if (a === '--held') opt.held = argv[++i];
     else if (a === '--spec') opt.spec = argv[++i];
     else if (a === '--classify-only') opt.classifyOnly = true;
@@ -447,7 +452,7 @@ function main(argv) {
       return 2;
     } else keys.push(a);
   }
-  if (!keys.length || (!opt.classifyOnly && (!opt.bucket || !opt.console))) {
+  if (!keys.length || (!opt.classifyOnly && (!opt.bucket || !opt.chief))) {
     process.stderr.write('usage: cloud-route.mjs [--classify-only] --bucket <dir> --chief <id> [--held <file>] [--spec <json>] HIMMEL-<n>...\n');
     return 2;
   }
@@ -455,12 +460,12 @@ function main(argv) {
   const held = opt.held ? readFileSync(opt.held, 'utf8').split('\n').map((l) => l.trim()).filter(Boolean).map((file) => ({ file, why: 'chief held list' })) : [];
   let merged = [];
   let mergedUnknown = false;
-  let mergedTruncated = new Set();
-  try { ({ prs: merged, truncated: mergedTruncated } = mergedPrs(keys)); } catch (e) { mergedUnknown = true; process.stderr.write(`cloud-route: gh failed, merged PRs unknown — ${e.message.split('\n')[0]}\n`); }
+  const run = ghMerged();
+  try { merged = mergedWindow(run); } catch (e) { mergedUnknown = true; process.stderr.write(`cloud-route: gh failed, merged PRs unknown — ${e.message.split('\n')[0]}\n`); }
   let tree = [];
   let treeUnknown = false;
   try { tree = baseTree(); } catch (e) { treeUnknown = true; process.stderr.write(`cloud-route: git failed, file tree unknown — ${e.message.split('\n')[0]}\n`); }
-  const ctx = { trust: loadTrust(), held, merged, mergedUnknown, mergedTruncated, tree, treeUnknown };
+  const ctx = { trust: loadTrust(), held, merged, mergedUnknown, mergedFor: keySearch(run), tree, treeUnknown };
   const date = new Date().toISOString().slice(0, 10);
   const launches = [];
   const pending = [];
@@ -480,7 +485,7 @@ function main(argv) {
         requireCompletes(key, s.completes);
         brief = join(resolve(opt.bucket), `cloud-brief-${key}.md`);
         const exists = (f) => existsSync(join(REPO, f));
-        text = buildBrief({ ...t, files: v.files }, { consoleId: opt.console, date, exists, change: s.change, branchType: s.branchType, completes: s.completes });
+        text = buildBrief({ ...t, files: v.files }, { chiefId: opt.chief, date, exists, change: s.change, branchType: s.branchType, completes: s.completes });
         launches.push(launchLine(brief));
       }
       pending.push({ brief, text, record: JSON.stringify({ ticket: key, class: v.class, reason: v.reason, files: v.files, brief, time: new Date().toISOString() }) + '\n' });

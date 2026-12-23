@@ -39,29 +39,32 @@ moves it, for tests and non-default installs.
 | The Claude Code plugins of your plugin set | recorded in `.claude/settings.json`, or in `~/.claude/settings.json` at user scope | project or user | himmel | Removed, the ones the install record lists | `plugins` |
 | The marketplaces those plugins come from | `~/.claude/plugins/` | user | himmel | Removed once no installed plugin needs them | `marketplaces` |
 | himmel's hooks, status line and `env` keys (user scope) | `~/.claude/settings.json` | user | himmel | Removed; a status line or `HANDOVER_DIR` the install record does not list is kept, with the command to remove it by hand | `user-settings` |
-| A working-principles block appended to Claude Code's user rules (user scope) | `~/.claude/CLAUDE.md` | user | himmel | Stripped; the rest of the file is untouched and a copy as found is kept beside it | `user-claude-md` |
-| The same block in Codex's user rules (user scope) | `~/.codex/AGENTS.md` | user | himmel | Stripped the same way | `user-agents-md` |
+| Optional working principles installed with `--with-user-rules` | `~/.claude/CLAUDE.md` | user | himmel | Stripped; the rest of the file is untouched and a copy as found is kept beside it | `user-claude-md` |
+| The same optional block for Codex | `~/.codex/AGENTS.md` | user | himmel | Stripped the same way | `user-agents-md` |
+| The same optional block for Gemini CLI or Antigravity | `~/.gemini/GEMINI.md` | user | himmel | Strip the recorded managed block; keep files with no install record | `user-gemini-md` |
 | The status-line config | `~/.claude/claude-hud.json` | user | himmel | Removed while it is still himmel's | `hud-config` |
-| A trust entry for the project, so Claude Code does not ask again | `~/.claude.json` | user | himmel | Removed while it is still himmel's own; an entry you had before is kept | `workspace-trust` |
+| A trust entry for the project, so Claude Code does not ask again | `~/.claude.json` | user | himmel | Removed while it is still himmel's own, with the entry itself when install created it and nothing but these Claude Code defaults remains in it (an empty `allowedTools`, `mcpContextUris`, `mcpServers`, `enabledMcpjsonServers` or `disabledMcpjsonServers`, `projectOnboardingSeenCount` at 0, either `hasClaudeMdExternalIncludes…` flag at false), so any other key or value keeps the entry; an entry you had before is kept | `workspace-trust` |
+| The `himmelctl` and `himmel` commands on your PATH, small launchers install writes | `~/.local/bin/himmelctl`, `~/.local/bin/himmelctl.js`, `~/.local/bin/himmel` | user | himmel | Removed while each still carries himmel's marker; a file or link of the same name that is not himmel's is left alone | `himmelctl-shims` |
 | The installer's cache: your install answers, update-check stamps and launch records | `~/.claude/himmel/` | user | himmel | Removed | `himmelctl-cache` |
 | The install record: every write, and a backup of each file it replaced | `~/.himmel/provenance.jsonl`, `~/.himmel/provenance-backups/` | user | you | Kept; `--purge-state` removes them | `provenance-ledger` |
 | A copy of the uninstaller, so undo still works after you delete the download | `~/.himmel/uninstall/` | user | himmel | Kept; `--purge-state` removes it, last | `standalone-uninstaller` |
-
-The install also writes a `himmelctl` launcher and a `himmel` alias to
-`~/.local/bin`. Neither is a manifest row. After a successful teardown,
-`himmelctl uninstall` removes the `himmelctl` launcher if it carries himmel's
-marker, and never touches one it did not write. It leaves the `himmel` alias
-in place: delete `~/.local/bin/himmel` yourself.
 
 ## Only if `bun` is installed
 
 | What | Path | Where | Owner | Uninstall | Row |
 |---|---|---|---|---|---|
 | The qmd search tool and an index of your himmel download | `~/.himmel/qmd-fork` | user | himmel | Kept; `--purge-state` removes what this install created | `qmd-fork` |
-| The `qmd` command on your PATH, a small wrapper that hands qmd its search key | `~/.local/bin/qmd` | user | himmel | Not removed yet: uninstall leaves it in place | `qmd-wrapper` |
+| The `qmd` command on your PATH, a small wrapper that hands qmd its search key | `~/.local/bin/qmd` | user | himmel | Removed while it still carries himmel's marker; a `qmd` that is not himmel's is left alone | `qmd-wrapper` |
+| The qmd search server's login unit, so qmd starts when you log in (Linux) | `~/.config/systemd/user/qmd-daemon.service` and its enable link | user | himmel | Kept; `--purge-state` removes it and its link while it is still himmel's; a `qmd-daemon.service` that is not himmel's is left alone | `qmd-boot-unit` |
 
-qmd's search models (about 2 GB) live in qmd's own cache and are listed under
-[Never touched](#never-touched).
+With `bun`, the starter install downloads about 3 GB in all: the qmd clone
+above (~1 GB) and the search models (about 2 GB). The models live in qmd's own
+cache and are listed under [Never touched](#never-touched). The install also
+registers a `himmel` collection in `~/.config/qmd` and leaves the qmd search
+server running on port 8181; the qmd plugin starts it again at each Claude Code
+session where that plugin is enabled. A starter project enables only the
+`himmel-ops` plugin. `himmelctl status` shows `qmd-binary`, `qmd-himmel-collection` and
+`qmd-daemon` for the project.
 
 When the qmd plugin's launcher in `~/.claude/plugins/cache/qmd/qmd/<version>/bin/qmd`
 is broken, setup patches it in place and keeps the original beside it as
@@ -71,7 +74,7 @@ launcher back.
 ## Only when you turn it on
 
 A starter install leaves these off. Each appears once you set up the Telegram
-bridge, arm a scheduled job, declare a personal or medical vault in setup, or
+bridge, schedule a job, declare a personal or medical vault in setup, or
 let setup save your commit rules and other answers.
 
 | What | Path | Where | Owner | Uninstall | Row |
@@ -81,7 +84,7 @@ let setup save your commit rules and other answers.
 | Your Telegram pairing: the bot token and the access list | `~/.claude/channels/telegram/` | user | you | Kept; `--purge-state` removes it, never while the bridge is running | `telegram-channel` |
 | The bridge's sessions, inbox and outbox | `~/.claude/handover/bridge/` | user | you | Kept; `--purge-state` removes it, never while the bridge is running | `telegram-bridge` |
 | `HIMMEL-Resume-*` jobs that resume a session later | your cron and `at` queue | user | himmel | Removed | `scheduled-jobs` |
-| The scheduled jobs you armed | your crontab | user | himmel | Removed, by the exact names the install record holds | `cadence-jobs` |
+| The scheduled jobs you added | your crontab | user | himmel | Removed, by the exact names the install record holds | `cadence-jobs` |
 | The pipeline job's runner scripts | `~/.claude/pipeline-cadence/` | user | himmel | Removed | `cadence-pipeline-dir` |
 | The qmd refresh job's runner scripts | `~/.claude/qmd-cadence/` | user | himmel | Removed | `cadence-qmd-dir` |
 | The graph-map job's runner scripts | `~/.claude/graphmap-cadence/` | user | himmel | Removed | `cadence-graphmap-dir` |

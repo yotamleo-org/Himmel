@@ -27,7 +27,6 @@ chmod 0755 "$TMP/bin/sudo"
 CMD='npx --yes cowsay@1.6.0 N4198-probe'
 SHA=$(printf '%s' "$CMD" | sha256sum | cut -d' ' -f1)
 
-# run <tool> <command> [marks-dir]: OUT = hook stdout, CALLS = stub sudo argv lines.
 run() {
     jq -n --arg t "$1" --arg c "$2" '{tool_name:$t,tool_input:{command:$c},session_id:"S1",cwd:"/w"}' > "$TMP/payload.json"
     : > "$TMP/argv"

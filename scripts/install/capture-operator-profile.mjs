@@ -42,17 +42,9 @@ import { isMain } from '../lib/is-main.mjs';
 import { createRequire } from 'node:module';
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
-// HIMMEL_CAPTURE_REPO_ROOT overrides the repo root the capture reads
-// everything REPO_ROOT-relative from (.env.example, docs/setup/
-// settings-template.json, scripts/lanes/*, scripts/himmelctl/lib/
-// adopter-profile.js, scripts/guardrails/lib.sh, and — via
-// primaryCheckoutRoot() — the primary checkout's .env). Same idiom as
-// scripts/lib/load-dotenv.sh's own `--root` override: the test suite points
-// this at a fixture tree instead of copying the script itself.
 const REPO_ROOT = process.env.HIMMEL_CAPTURE_REPO_ROOT ? resolve(process.env.HIMMEL_CAPTURE_REPO_ROOT) : resolve(SCRIPT_DIR, '..', '..');
 const require = createRequire(import.meta.url);
 
-// ── generic helpers ─────────────────────────────────────────────────────
 function readJsonSafe(path) {
   try { return JSON.parse(readFileSync(path, 'utf8')); } catch { return null; }
 }
@@ -66,11 +58,6 @@ function sortKeysDeep(v) {
   return v;
 }
 
-// ── scrub pass (never emit a real path/username) ───────────────────────
-// Each regex carries a safe LABEL (never the regex source, never the
-// matched text) — assertScrubbed's failure message names only the label
-// and the JSON path of the offending field, since the regex source IS the
-// escaped real home path/username and must never itself reach stderr.
 function escapeRe(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
 function resolveUser() {
   try { return userInfo().username || ''; } catch { return process.env.USERNAME || process.env.USER || ''; }
@@ -80,15 +67,7 @@ function buildScrubRegexes(home, user) {
   if (home) {
     variants.add(home);
     variants.add(home.replace(/\\/g, '/'));
-    // The backslash form too: captured data can carry a backslash path
-    // (an old observability.json scriptPath). Without this reverse variant,
-    // only a home path's USERNAME segment would get redacted out of such a
-    // string, not the full path.
     variants.add(home.replace(/\//g, '\\'));
-    // assertScrubbed tests JSON.stringify(obj) output, which doubles every
-    // backslash — a raw single-backslash home regex can silently fail to
-    // match its own doubled-up form there. Add that form too, for
-    // every backslash-bearing variant above.
     for (const v of [...variants]) if (v.includes('\\')) variants.add(v.replace(/\\/g, '\\\\'));
   }
   const regexes = [...variants].filter(Boolean).map((v) => ({ re: new RegExp(escapeRe(v), 'gi'), label: 'home-directory path' }));
@@ -109,21 +88,11 @@ function scrubDeep(v, regexes) {
   }
   return v;
 }
-// scrubText(s) — the single scrubbed-emit boundary for every human-facing
-// stdout/stderr string that isn't already covered by the machine JSON emit
-// paths (--profile-out/--delta-out/--json go through scrubDeep+assertScrubbed
-// structurally, as before). Every --check/drift/error/diagnostic string must
-// route through this before it reaches process.stdout/stderr.
 function scrubText(s) {
   if (typeof s !== 'string') return s;
   return scrubDeep(s, buildScrubRegexes(homedir(), resolveUser()));
 }
 
-// findLeaks() walks the (already-scrubbed, but still-failing) object to name
-// WHERE a leak lives — a JSON path plus a label — never the matched text. The
-// object KEY itself can carry a leak — scrub it before it's
-// interpolated into the reported path, since that path is exactly what the
-// caller sees on the failure it's meant to protect against.
 function findLeaks(v, regexes, path, out) {
   if (Array.isArray(v)) {
     v.forEach((x, i) => findLeaks(x, regexes, path ? `${path}[${i}]` : `[${i}]`, out));
@@ -131,10 +100,6 @@ function findLeaks(v, regexes, path, out) {
   }
   if (v && typeof v === 'object') {
     for (const [k, val] of Object.entries(v)) {
-      // Scrub with the SAME regexes the caller passed in — those define what
-      // counts as a leak for this call; scrubText()'s own (real-machine)
-      // regexes would be the wrong criteria for a caller checking against a
-      // different home/user (e.g. a test fixture identity).
       const safeKey = scrubDeep(k, regexes);
       for (const { re, label } of regexes) {
         re.lastIndex = 0;
@@ -161,31 +126,17 @@ function assertScrubbed(obj, regexes) {
   throw new Error(`capture-operator-profile: SCRUB FAILED — unscrubbed ${detail} — refusing to emit (this is a bug, not a warning)`);
 }
 
-// ── .env helpers ─────────────────────────────────────────────────────────
-// normalizeDotenvValue(raw) — the single accepted-grammar parser for a
-// dotenv line's raw right-hand-side text (everything after the first '='),
-// used by both parseDotenv (repo/primary .env) and captureBridge (the
-// bridge .env's TELEGRAM_BOT_TOKEN line) so every dotenv value-grammar
-// corner (quoted-empty, quoted-whitespace, inline '#' comment, a bare
-// '#...' value, '= # unset') is handled exactly once instead of drifting
-// per call site across CR rounds. Order: (a) trim; (b) a matching quote
-// pair (single OR double) spanning to a closing quote takes the quoted
-// CONTENT verbatim — no inline-comment stripping inside quotes, and
-// anything after the closing quote (e.g. a trailing ' #...' comment) is
-// discarded; (c) otherwise (unquoted), strip from the first whitespace+'#'
-// to end of line, and a value that IS just '#...' is empty; (d) final
-// trim. Returns '' for "unset".
 function normalizeDotenvValue(raw) {
-  const s = String(raw ?? '').trim(); // (a)
+  const s = String(raw ?? '').trim();
   const quote = s[0];
   if (quote === '"' || quote === "'") {
     const closeIdx = s.indexOf(quote, 1);
-    if (closeIdx !== -1) return s.slice(1, closeIdx).trim(); // (b) + (d)
+    if (closeIdx !== -1) return s.slice(1, closeIdx).trim();
   }
-  if (s.startsWith('#')) return ''; // (c) bare-comment value
+  if (s.startsWith('#')) return '';
   const commentIdx = s.search(/\s#/);
   const stripped = commentIdx === -1 ? s : s.slice(0, commentIdx);
-  return stripped.trim(); // (c) + (d)
+  return stripped.trim();
 }
 function primaryCheckoutRoot(repoRoot) {
   try {
@@ -204,7 +155,6 @@ function parseDotenv(file) {
   return map;
 }
 
-// ── plugins (delta only — profile carries pluginSet:"lean") ────────────
 function capturePlugins(configDir, repoRoot) {
   const base = readJsonSafe(join(configDir, 'settings.json'))?.enabledPlugins;
   const local = readJsonSafe(join(configDir, 'settings.local.json'))?.enabledPlugins;
@@ -213,19 +163,9 @@ function capturePlugins(configDir, repoRoot) {
     ...(local && typeof local === 'object' && !Array.isArray(local) ? local : {}),
   };
   const templateJson = readJsonSafe(join(repoRoot, 'docs', 'setup', 'settings-template.json'));
-  // readJsonSafe returns null for missing/corrupt JSON — distinct from a
-  // validly-parsed template that simply has no enabledPlugins. Only the
-  // former is a read failure; don't silently render it as "nothing beyond
-  // template" (a false-clean diff).
   const templateReadFailed = templateJson === null;
   const template = (templateJson && typeof templateJson.enabledPlugins === 'object' && templateJson.enabledPlugins !== null && !Array.isArray(templateJson.enabledPlugins))
     ? templateJson.enabledPlugins : {};
-  // onDemandPlugins keys are the ON-DEMAND tier — installed,
-  // shipped disabled (template[k] === false). An operator who has legitimately
-  // enabled one is not drift; it's reported separately in onDemandEnabled.
-  // Same defensive shape-check as `template` above: a malformed onDemandPlugins
-  // (non-object/null/array) degrades to {} — no keys exempted from the classic
-  // drift buckets — rather than throwing or silently exempting everything.
   const onDemand = (templateJson && typeof templateJson.onDemandPlugins === 'object' && templateJson.onDemandPlugins !== null && !Array.isArray(templateJson.onDemandPlugins))
     ? templateJson.onDemandPlugins : {};
   const onDemandKeys = new Set(Object.keys(onDemand));
@@ -235,7 +175,6 @@ function capturePlugins(configDir, repoRoot) {
   return { delta: { enabledBeyondTemplate, templateTrueButDisabled, onDemandEnabled, templateReadFailed } };
 }
 
-// ── cadences (scheduled tasks / cron) ───────────────────────────────────
 const CADENCE_TASK_GROUPS = {
   pipeline: ['HIMMEL-Pipeline-FetchHealth', 'HIMMEL-Pipeline-Harvest', 'HIMMEL-Pipeline-Synthesize', 'HIMMEL-Pipeline-Health'],
   graphmap: { prefix: 'HIMMEL-GraphMap-' },
@@ -243,31 +182,14 @@ const CADENCE_TASK_GROUPS = {
   'drift-fix': ['HIMMEL-DriftFix'],
   ggs: ['HIMMEL-Graphify-GgsUpdate'],
 };
-// Known scheduled tasks that exist but are not covered by any of the
-// cadence ids above — surfaced in delta only (the
-// wizard's binary luna-cadence question cannot select/report these).
 const EXTRA_KNOWN_TASKS = ['HIMMEL-ForkResync'];
 
-// ── cadence-registry schema boundary ────────────────────────────────────
-// Schema ruling (locked, chief-approved): the v2
-// profile's `cadences` section carries ONLY ids from
-// scripts/himmelctl/lib/cadence-registry.json (pipeline|qmd|graphmap|
-// and the rest, read from the file — never hardcoded — since
-// himmelctl's loadProfile validates a committed profile against that same
-// registry). Every other known/armed cadence (drift-fix, ggs, ...)
-// belongs in delta.cadences.nonRegistryCadences instead — the delta object
-// exists precisely for what the wizard cannot yet ask about.
 function readCadenceRegistryIds(repoRoot) {
   const registry = readJsonSafe(join(repoRoot, 'scripts', 'himmelctl', 'lib', 'cadence-registry.json'));
-  if (!registry || !Array.isArray(registry.cadences)) return null; // read/shape failure
+  if (!registry || !Array.isArray(registry.cadences)) return null;
   return new Set(registry.cadences.map((c) => c?.id).filter((id) => typeof id === 'string'));
 }
 
-// splitCadencesByRegistry(cadences, registryIds) -> { registryCadences, nonRegistryCadences }
-// Pure (no I/O) so it's unit-testable. registryIds === null means the
-// registry itself couldn't be read/parsed — both outputs collapse to null
-// rather than guessing a split (same never-fabricate convention as
-// templateReadFailed/registryReadFailed elsewhere in this file).
 function splitCadencesByRegistry(cadences, registryIds) {
   if (!registryIds) return { registryCadences: null, nonRegistryCadences: null };
   const registryCadences = {};
@@ -279,23 +201,6 @@ function splitCadencesByRegistry(cadences, registryIds) {
   return { registryCadences, nonRegistryCadences };
 }
 
-// classifyCrontabError(e) -> { ok:true, text:'' } | { ok:false, reason }
-// Distinguishes a genuinely empty scheduler (rc=1 with empty stderr,
-// or the well-known "no crontab for <user>" message — the same trusted
-// signature scripts/luna/pipeline-cadence.sh's cron_read() already uses)
-// from every other failure (binary missing, spawn error, unexpected
-// rc/stderr), which must be reported as queryFailed rather than silently
-// rendered as "off".
-//
-// Uncertainty convention: a TOTAL probe failure
-// (no data — devOverlay probe degraded, scheduler query failed) fails strict
-// capture loudly (exit 2), never fabricates a boolean. A single-attribute
-// AMBIGUITY on otherwise-good data (unknown systemd unit state) resolves
-// conservative-toward-armed WITH a visible delta flag
-// (bridgeUnitStateUnknown): for a migration-loss-prevention artifact,
-// overstating an obligation is recoverable, silently dropping one is not.
-// Exported (pure, no spawn) so the test suite can exercise each signature
-// on a synthetic error object.
 function classifyCrontabError(e) {
   const stderr = e && e.stderr ? String(e.stderr).trim() : '';
   if (e && e.status === 1 && (!stderr || /no crontab/i.test(stderr))) return { ok: true, text: '' };
@@ -311,15 +216,7 @@ function crontabResult() {
   }
 }
 
-// computeCadences() -> { cadences, taskDetail, extraArmedTasks, queryFailed, statusUnrecognized }
-// cadences is null (not an empty map) when the query itself failed, so the
-// caller can omit the whole optional `cadences` profile field rather than
-// fabricate an "off" map from a query that never ran.
 function computeCadences() {
-  // Best-effort: crontab has no discrete task "names". Fixed-name
-  // groups match by substring; prefix-based groups (graphmap/qmd) match any
-  // crontab line carrying the prefix, extracting just the prefixed token
-  // (up to the next whitespace) — never a full cron line — into taskDetail.
   const crontab = crontabResult();
   if (!crontab.ok) return { cadences: null, taskDetail: {}, extraArmedTasks: [], queryFailed: crontab.reason, statusUnrecognized: [] };
   const { cadences, taskDetail } = matchCadenceGroups(crontab.text);
@@ -328,26 +225,11 @@ function computeCadences() {
   return { cadences, taskDetail, extraArmedTasks, queryFailed: null, statusUnrecognized: [] };
 }
 
-// filterCommentedLines(text) -> string[] — splits text into lines and filters
-// out commented-out lines (first non-whitespace char is '#'). Used to skip
-// whole-text substring matches that would otherwise count a commented-out
-// cron/crontab line as armed. Extracted as a reusable helper for both
-// matchCadenceGroups and extraArmedTasks computation.
 function filterCommentedLines(text) {
   return text.split(/\r?\n/).filter((line) => !/^\s*#/.test(line));
 }
 
-// matchCadenceGroups(text) -> { cadences, taskDetail } — the POSIX crontab
-// matcher: fixed-name groups match by substring; prefix-based groups
-// (graphmap/qmd) match any line carrying the prefix, extracting just the
-// prefixed token (up to the next whitespace) into taskDetail — never a full
-// cron line. Pulled out (pure, no spawn) so the test suite can unit-test it
-// on synthetic crontab text without spawning a real crontab binary (same
-// rationale as classifyCrontabError above).
 function matchCadenceGroups(text) {
-  // Per-line, skipping commented-out lines (first non-whitespace char '#') —
-  // a whole-text substring/regex match previously counted a commented-out
-  // cron line as armed.
   const activeLines = filterCommentedLines(text);
   const activeText = activeLines.join('\n');
   const cadences = {};
@@ -366,9 +248,6 @@ function matchCadenceGroups(text) {
   return { cadences, taskDetail };
 }
 
-// ── devOverlay: reuse scripts/guardrails/lib.sh's is_himmel_dev_repo() ──
-// (worktree-aware — resolves to the PRIMARY checkout's .himmel-dev marker),
-// the same probe scripts/himmelctl/lib/probes.js's cmd:is_himmel_dev uses.
 function detectDevOverlay(repoRoot) {
   try {
     execFileSync('/bin/bash', ['-c', '. "$HIMMEL_PROBE_RESOLVER" || exit 3; is_himmel_dev_repo'], {
@@ -376,14 +255,13 @@ function detectDevOverlay(repoRoot) {
       env: { ...process.env, HIMMEL_PROBE_RESOLVER: resolve(repoRoot, 'scripts', 'guardrails', 'lib.sh') },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
-    return true; // rc 0 — marker present
+    return true;
   } catch (e) {
-    if (e && e.status === 1) return false; // clean "not a dev checkout"
-    return null; // degraded/unknown (wiring problem) — never fabricate a yes/no
+    if (e && e.status === 1) return false;
+    return null;
   }
 }
 
-// ── lanes ────────────────────────────────────────────────────────────────
 function captureLanes(repoRoot) {
   let liveIds = null;
   try {
@@ -393,17 +271,6 @@ function captureLanes(repoRoot) {
     liveIds = JSON.parse(out).map((l) => l?.id).filter((id) => typeof id === 'string').sort();
   } catch { liveIds = null; }
 
-  // Wizard-askable registry ids, AND a registryId->short-id map — read-only
-  // require of adopter-profile.js (V1_LANES), the same table the himmelctl
-  // v1 lane question offers (rows carry both `id` short and `registryId`).
-  // Schema ruling (2026-08-31, locked): install-profile `lanes`
-  // carries SHORT canonical ids, not registry ids; delta.liveLaneIds/
-  // wizardAskableIds stay REGISTRY ids (delta is diagnostics, not schema).
-  // Ruling 34: V1_LANES — and therefore askableIds/
-  // registryToShort below — is codex/hermes ONLY as of this ticket; ollama
-  // and copilot are no longer wizard-askable, so a live ollama-local/
-  // copilot-cli lane now falls into delta.unmappedLiveLanes rather than
-  // profile.lanes, same as any other registry lane this wizard never offers.
   let askableIds = [];
   let registryToShort = new Map();
   let askableReadFailed = false;
@@ -415,8 +282,6 @@ function captureLanes(repoRoot) {
 
   const registryPath = process.env.LANES_REGISTRY || join(repoRoot, 'scripts', 'lanes', 'lanes.json');
   const registry = readJsonSafe(registryPath);
-  // readJsonSafe returns null for missing/corrupt JSON — a genuine read
-  // failure, distinct from a validly-parsed registry with no lanes.
   const registryReadFailed = registry === null;
   const registryLanes = Array.isArray(registry?.lanes) ? registry.lanes : [];
   const dormantLanes = registryReadFailed ? null : registryLanes.filter((l) => l && l.dormant)
@@ -426,9 +291,6 @@ function captureLanes(repoRoot) {
     .map((l) => ({ id: l.id, passesRequired: l.readiness.passesRequired ?? null }))
     .sort((a, b) => a.id.localeCompare(b.id));
 
-  // A live lane with no short mapping must NOT silently vanish nor leak into
-  // profile.lanes — it goes to delta.lanes.unmappedLiveLanes; rc stays 0
-  // (has-it-or-not, absence representable — no exit 2).
   const unmappedLiveLanes = liveIds ? liveIds.filter((id) => !registryToShort.has(id)).sort() : [];
   const profileLanes = liveIds
     ? [...new Set(liveIds.filter((id) => registryToShort.has(id)).map((id) => registryToShort.get(id)))].sort()
@@ -450,16 +312,12 @@ function captureLanes(repoRoot) {
   };
 }
 
-// ── handover ─────────────────────────────────────────────────────────────
 function captureHandover(primaryEnv, configDir) {
   const dirVal = (process.env.HANDOVER_DIR && process.env.HANDOVER_DIR.trim())
     || (primaryEnv.HANDOVER_DIR && primaryEnv.HANDOVER_DIR.trim()) || '';
   const mode = dirVal ? 'external' : 'inline';
   const registryPath = join(configDir, 'handover', 'registry.json');
   const registry = readJsonSafe(registryPath);
-  // readJsonSafe returns null for missing/corrupt JSON — a genuine read
-  // failure, distinct from a validly-parsed registry with zero repos (same
-  // pattern as capturePlugins' templateReadFailed).
   const registryReadFailed = registry === null;
   const repoNames = registryReadFailed ? null : (registry.repos && typeof registry.repos === 'object' && !Array.isArray(registry.repos)
     ? Object.keys(registry.repos).sort() : []);
@@ -474,14 +332,12 @@ function captureHandover(primaryEnv, configDir) {
   };
 }
 
-// ── vault ────────────────────────────────────────────────────────────────
 function captureVault(primaryEnv) {
   const val = (process.env.LUNA_VAULT_PATH && process.env.LUNA_VAULT_PATH.trim())
     || (primaryEnv.LUNA_VAULT_PATH && primaryEnv.LUNA_VAULT_PATH.trim()) || '';
   return val ? { mode: 'existing', path: '<LUNA_VAULT_PATH>' } : { mode: 'none' };
 }
 
-// ── env-key NAMES vs. the generated secrets-manifest block + SESSION-ONLY section ──
 function sliceBetween(text, startMarker, endMarker) {
   const s = text.indexOf(startMarker);
   if (s === -1) return '';
@@ -495,12 +351,6 @@ function extractManifestNames(section) {
 }
 function extractSessionOnlyNames(section) {
   const names = new Set();
-  // Real entries are tabular: NAME[=value] then 2+ spaces before a
-  // description ("EDIT_ON_MAIN_OK=1            allow Edit/Write ...",
-  // "AUTO_ARM_THRESHOLD           utilization % ..."). Requiring the
-  // trailing 2+ spaces excludes prose CONTINUATION lines that merely start
-  // (after wrapping indent) with an uppercase word followed by a single
-  // space, e.g. "...already\n#                                PENDING elsewhere\"".
   for (const m of section.matchAll(/^#\s{2,}([A-Z][A-Z0-9_]{2,})(?:=\S*)?\s{2,}\S/gm)) names.add(m[1]);
   return names;
 }
@@ -512,8 +362,6 @@ function captureEnvKeys(repoRoot, primaryEnvKeys) {
   const sessionOnlyNames = extractSessionOnlyNames(sessionSection);
   const known = new Set([...generatedNames, ...sessionOnlyNames]);
   const keysBeyondGeneratedBlock = [...primaryEnvKeys].filter((k) => !known.has(k)).sort();
-  // Guardrail env posture: presence only, never values — and shell-dependent
-  // (whatever launched THIS process), noted in the delta doc.
   const guardrailEnvPosture = {};
   for (const name of [...sessionOnlyNames].sort()) {
     guardrailEnvPosture[name] = Boolean(process.env[name] && process.env[name].trim() !== '');
@@ -521,14 +369,10 @@ function captureEnvKeys(repoRoot, primaryEnvKeys) {
   return { delta: { keysBeyondGeneratedBlock, guardrailEnvPosture } };
 }
 
-// ── HUD ──────────────────────────────────────────────────────────────────
 function captureHud(configDir) {
   const hudPath = join(configDir, 'claude-hud.json');
   const present = existsSync(hudPath);
   const cfg = present ? readJsonSafe(hudPath) : null;
-  // readJsonSafe returns null for missing/corrupt JSON — file-absent stays
-  // represented as empty; present-but-unparseable is a genuine read failure
-  // (same convention as templateReadFailed/registryReadFailed/observabilityReadFailed).
   const hudReadFailed = present && cfg === null;
   const settings = readJsonSafe(join(configDir, 'settings.json'));
   const statusLineReferencesHud = typeof settings?.statusLine?.command === 'string'
@@ -543,23 +387,14 @@ function captureHud(configDir) {
   };
 }
 
-// ── observability ────────────────────────────────────────────────────────
 function captureObservability() {
   const path = process.env.HIMMEL_OBSERVABILITY_CONFIG || join(homedir(), '.himmel', 'observability.json');
   const present = existsSync(path);
   const cfg = present ? readJsonSafe(path) : null;
-  // readJsonSafe returns null for missing/corrupt JSON — file-absent (not
-  // installed) is legitimate and stays represented as empty; present-but-
-  // unparseable is a genuine read failure and must not silently read the
-  // same as empty (same convention as templateReadFailed/registryReadFailed).
   const observabilityReadFailed = present && cfg === null;
-  // Names only — never the whole flow object (it can carry fields like a
-  // scriptPath that have no business leaving this machine).
   const flowNames = observabilityReadFailed ? null : (Array.isArray(cfg?.flows)
     ? [...new Set(cfg.flows.map((f) => f?.name).filter((n) => typeof n === 'string'))].sort()
     : []);
-  // Names-only contract: a non-string entry (e.g. an accidental object) must
-  // never leak its nested fields into output — drop it and count it instead.
   const stringEntries = (arr) => {
     if (!Array.isArray(arr)) return { values: [], dropped: 0 };
     const values = arr.filter((v) => typeof v === 'string').sort();
@@ -580,13 +415,6 @@ function captureObservability() {
   };
 }
 
-// ── bridge (Telegram) ────────────────────────────────────────────────────
-// checkSystemdUnitEnabled() -> 'enabled' | 'disabled' | 'unknown' — read-only
-// probe (never installs/uninstalls). Mirrors scripts/himmelctl/lib/
-// bridge-persistence.js's systemdUnitInstalled() is-enabled semantics (exit
-// 0=enabled, exit 1=disabled, anything else=unknown), reimplemented here
-// (not imported) to keep this script's dependency surface flat. systemctl
-// missing on PATH throws ENOENT, which also collapses to 'unknown'.
 function checkSystemdUnitEnabled() {
   try {
     execFileSync('systemctl', ['--user', 'is-enabled', 'telegram-bridge.service'], {
@@ -595,21 +423,10 @@ function checkSystemdUnitEnabled() {
     return 'enabled';
   } catch (e) {
     if (e && e.status === 1) return 'disabled';
-    return 'unknown'; // systemctl absent, or an unexpected exit code
+    return 'unknown';
   }
 }
 
-// decideBridgePersistence(fileExists, unitState) — pure decision function
-// (no spawn) for the POSIX branch, so it can be unit-tested on synthetic
-// inputs (same pattern as classifyCrontabError). unit-file existence alone
-// used to mark installPersistence true even when the unit was disabled;
-// installPersistence now requires BOTH fileExists AND enabled;
-// fileExists-but-disabled is surfaced via bridgeUnitDisabled instead of
-// silently reading as persisted. When systemctl can't answer definitively
-// (absent or an unrecognized exit code), this fails toward the OLD
-// file-exists-only behavior (never a false negative) but flags
-// bridgeUnitStateUnknown so the delta can say so.
-// (See the uncertainty convention comment near classifyCrontabError.)
 function decideBridgePersistence(fileExists, unitState) {
   if (unitState === 'unknown') {
     return { installPersistence: fileExists, bridgeUnitDisabled: false, bridgeUnitStateUnknown: true };
@@ -623,12 +440,6 @@ function captureBridge(configDir, usesCustomConfigDir) {
   let enabled = false;
   if (existsSync(envFile)) {
     const content = readFileSync(envFile, 'utf8');
-    // Key presence via regex on the line — the captured value is used only
-    // to test non-emptiness through normalizeDotenvValue's shared dotenv
-    // grammar; it is NEVER stored, logged, or included in output. Capture
-    // the WHOLE rest of the line after '=' (not just the first \S+
-    // fragment) so a quoted-whitespace or inline-comment value normalizes
-    // correctly instead of being truncated before normalization runs.
     const m = content.match(/^TELEGRAM_BOT_TOKEN\s*=(.*)$/m);
     enabled = m ? normalizeDotenvValue(m[1]).length > 0 : false;
   }
@@ -639,9 +450,6 @@ function captureBridge(configDir, usesCustomConfigDir) {
   const cliPresent = existsSync(cliFile);
   const unitFileExists = existsSync(join(homedir(), '.config', 'systemd', 'user', 'telegram-bridge.service'));
   const { installPersistence, bridgeUnitDisabled, bridgeUnitStateUnknown } = decideBridgePersistence(unitFileExists, checkSystemdUnitEnabled());
-  // The state above is read under CLAUDE_CONFIG_DIR (configDir) — when that
-  // differs from the default ~/.claude, the emitted path must say so,
-  // still as a non-personal placeholder token, never the real resolved path.
   const envPath = usesCustomConfigDir ? '<CLAUDE_CONFIG_DIR>/channels/telegram/.env' : '~/.claude/channels/telegram/.env';
   return {
     profile: {
@@ -655,14 +463,6 @@ function captureBridge(configDir, usesCustomConfigDir) {
   };
 }
 
-// ── main capture ─────────────────────────────────────────────────────────
-// strict (default true) governs devOverlay/alwaysOn: when their underlying
-// probe is degraded/unknown, strict mode throws (the caller's mode is one
-// that EMITS the profile — --profile-out, --check's fresh capture, --json —
-// and a fabricated false there would be a lie a committed/consumed file
-// carries forward). Non-strict callers (the human summary, --delta-out,
-// which never touch these two profile fields) keep the old collapse-to-false
-// display behavior.
 function capture(strict = true) {
   const home = homedir();
   const user = resolveUser();
@@ -691,7 +491,6 @@ function capture(strict = true) {
   if (strict && cadenceRegistryIds === null) {
     throw new Error('capture-operator-profile: cannot capture cadences: cadence-registry.json read failed (scripts/himmelctl/lib/cadence-registry.json) — refusing to fabricate the registry-scoped profile.cadences filter');
   }
-  // HANDOVER_DIR and LUNA_VAULT_PATH are behaviour keys: himmel.conf.local, then himmel.conf, then the legacy .env (config-layers.md).
   const behaviourEnv = { ...primaryEnv };
   for (const file of ['himmel.conf', 'himmel.conf.local']) {
     for (const [k, v] of Object.entries(parseDotenv(join(home, '.himmel', file)))) if (v) behaviourEnv[k] = v;
@@ -703,8 +502,6 @@ function capture(strict = true) {
   const observability = captureObservability();
   const bridge = captureBridge(configDir, usesCustomConfigDir);
 
-  // A failed scheduler query must not read as alwaysOn:false — unless bridge
-  // persistence alone already proves it true (that proof stands on its own).
   const alwaysOnUnknown = Boolean(cadenceInfo.queryFailed) && !bridge.profile.installPersistence;
   if (strict && alwaysOnUnknown) {
     throw new Error(`capture-operator-profile: cannot capture alwaysOn: scheduler query failed (${cadenceInfo.queryFailed}) and bridge persistence not detected — refusing to fabricate a boolean`);
@@ -747,7 +544,7 @@ function capture(strict = true) {
     observability: observability.delta,
     bridge: bridge.delta,
     devOverlayDetection: devOverlay === null ? 'degraded — could not determine via is_himmel_dev_repo probe wiring' : 'ok',
-    alwaysOnInferred: true, // heuristic (any cadence/bridge-persistence armed), never asked
+    alwaysOnInferred: true,
   };
 
   const regexes = buildScrubRegexes(home, user);
@@ -758,7 +555,6 @@ function capture(strict = true) {
   return { profile: scrubbedProfile, delta: scrubbedDelta };
 }
 
-// ── diff (for --check) ──────────────────────────────────────────────────
 function diffPaths(a, b, path, out) {
   const p = path || '(root)';
   const aIsObj = a !== null && typeof a === 'object';
@@ -771,10 +567,6 @@ function diffPaths(a, b, path, out) {
   if (JSON.stringify(a) !== JSON.stringify(b)) out.push(`${p}: ${JSON.stringify(a)} -> ${JSON.stringify(b)}`);
 }
 
-// displayPath(p) — the caller-supplied --check path must never be echoed
-// unscrubbed: repo-relative when it's under REPO_ROOT (the common
-// case — e.g. docs/setup/profiles/operator.install-profile.json), otherwise
-// scrubbed through the same home/user regexes as the rest of the output.
 function displayPath(p) {
   const abs = resolve(p);
   const rel = relative(REPO_ROOT, abs);
@@ -782,7 +574,6 @@ function displayPath(p) {
   return scrubText(abs);
 }
 
-// ── CLI ──────────────────────────────────────────────────────────────────
 function usage() {
   return [
     'usage: capture-operator-profile.mjs [--json | --profile-out <path> | --delta-out <path> | --check <committed-profile-path>]',
@@ -798,10 +589,6 @@ function usage() {
 
 function renderSummary(profile, delta) {
   const lines = [];
-  // capture(false) (non-strict) never throws on a degraded probe, but it
-  // still collapses profile.devOverlay/alwaysOn to a fabricated `false` —
-  // the delta signals (unaffected by strict) are the only honest source for
-  // the human summary, which must show "unknown" rather than repeat that lie.
   const devOverlayUnknown = delta.devOverlayDetection !== 'ok';
   const alwaysOnUnknown = Boolean(delta.cadences.queryFailed) && !profile.bridge.installPersistence;
   const devOverlayDisplay = devOverlayUnknown ? 'unknown (probe degraded)' : profile.devOverlay;
@@ -851,7 +638,7 @@ function main(argv) {
   if (mode === '--delta-out') {
     const out = argv[1];
     if (!out || argv.length !== 2) { process.stderr.write(usage() + '\n'); return 2; }
-    const { delta } = capture(false); // delta never carries profile.devOverlay/alwaysOn — no need to be strict
+    const { delta } = capture(false);
     writeFileSync(out, JSON.stringify(delta, null, 2) + '\n');
     return 0;
   }

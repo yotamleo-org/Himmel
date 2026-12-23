@@ -2,18 +2,57 @@
 # translate-tool-call.sh <guard.sh>: runs <guard.sh> on the hook payload in Claude's shape.
 set -u
 
-guard=${1:-}
-if [ -z "$guard" ]; then
-    echo "translate-tool-call: missing guard path" >&2
-    exit 2
-fi
-table="$(cd "$(dirname "$0")" && pwd)/lib/harness-tool-map.json"
+wired_by_project() {
+    local tool
+    tool=$(printf '%s' "$2" | jq -r '.tool_name | strings' 2>/dev/null) || return 1
+    jq -e --arg n "$1" --arg t "$tool" '[.hooks.PreToolUse[]?
+        | select((.matcher // "") as $m | $m == "" or $m == "*" or ($t | test("^(" + $m + ")$")))
+        | .hooks[]? | select(has("if") | not) | .command | strings | select(contains($n))] != []' \
+        "$CLAUDE_PROJECT_DIR/.claude/settings.json" >/dev/null 2>&1
+}
+
+himmel_ops_active() {
+    local f files=() config="${CLAUDE_CONFIG_DIR:-${HOME:-}/.claude}"
+    jq -e --arg p "$CLAUDE_PROJECT_DIR" '[.plugins["himmel-ops@himmel"][]? | select(.scope == "user" or .scope == "managed" or .projectPath == $p)] != []' "$config/plugins/installed_plugins.json" >/dev/null 2>&1 || return 1
+    for f in "$config/settings.json" \
+        "$CLAUDE_PROJECT_DIR/.claude/settings.json" "$CLAUDE_PROJECT_DIR/.claude/settings.local.json"; do
+        [ ! -f "$f" ] || files+=("$f")
+    done
+    [ "${#files[@]}" -gt 0 ] || return 1
+    jq -es '[.[] | .enabledPlugins // {} | select(has("himmel-ops@himmel")) | .["himmel-ops@himmel"]] | last == true' \
+        "${files[@]}" >/dev/null 2>&1
+}
 
 input=$(cat && printf x) || {
     echo "translate-tool-call: could not read the hook payload; refusing the tool call" >&2
     exit 2
 }
 input=${input%x}
+
+if [ "${1:-}" = --himmel-skip ]; then
+    shift
+    name=${1##*/}
+    if [ -n "${CLAUDE_PROJECT_DIR:-}" ]; then
+        if wired_by_project "$name" "$input"; then exit 0; fi
+        scope=out
+        if himmel_ops_active; then scope=$(sh "${0%/*}/lib/himmel-scope.sh" scope "$CLAUDE_PROJECT_DIR"); fi
+        case "$scope" in
+            himmel | adopted)
+                case "$name" in
+                    block-docker-privesc.sh | block-infra-destroy.sh)
+                        if [ -f "$CLAUDE_PROJECT_DIR/scripts/hooks/$name" ]; then exit 0; fi ;;
+                    *) exit 0 ;;
+                esac ;;
+        esac
+    fi
+fi
+
+guard=${1:-}
+if [ -z "$guard" ]; then
+    echo "translate-tool-call: missing guard path" >&2
+    exit 2
+fi
+table="$(cd "$(dirname "$0")" && pwd)/lib/harness-tool-map.json"
 
 if ! command -v jq >/dev/null 2>&1; then
     echo "translate-tool-call: jq not found; refusing the tool call" >&2

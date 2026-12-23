@@ -12,14 +12,14 @@ const fix = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'sample.js
 
 test('global md output lists awaiting + in-flight', () => {
   const out = run(['--ledger', fix]);
-  assert.ok(out.includes('HIMMEL-2'));
+  assert.ok(out.includes('ACME-2'));
   assert.ok(out.includes('finish fold'));
 });
 
 test('--for KEY --json returns that item', () => {
-  const out = run(['--ledger', fix, '--for', 'HIMMEL-9', '--json']);
+  const out = run(['--ledger', fix, '--for', 'ACME-9', '--json']);
   const obj = JSON.parse(out);
-  assert.equal(obj.item.key, 'HIMMEL-9');
+  assert.equal(obj.item.key, 'ACME-9');
 });
 
 test('--branch main falls back to global json', () => {
@@ -36,8 +36,8 @@ test('--for a missing key falls back to the global digest (md)', () => {
 });
 
 test('--for KEY md renders an item-card with status and next', () => {
-  const out = run(['--ledger', fix, '--for', 'HIMMEL-9']);
-  assert.ok(out.startsWith('# HIMMEL-9'));
+  const out = run(['--ledger', fix, '--for', 'ACME-9']);
+  assert.ok(out.startsWith('# ACME-9'));
   assert.ok(out.includes('status: in-progress'));
   assert.ok(out.includes('next: finish fold'));
 });
@@ -45,14 +45,13 @@ test('--for KEY md renders an item-card with status and next', () => {
 test('--for KEY md uses the dash fallback when the item has no status', () => {
   const dir = makeTmpDir('waw-cli-');
   const p = join(dir, 'l.jsonl');
-  writeFileSync(p, JSON.stringify({ ts: '1', source: 'handover', key: 'HIMMEL-3', kind: 'ticket', next_action: 'do thing' }) + '\n');
-  const out = run(['--ledger', p, '--for', 'HIMMEL-3']);
-  assert.ok(out.startsWith('# HIMMEL-3'));
+  writeFileSync(p, JSON.stringify({ ts: '1', source: 'handover', key: 'ACME-3', kind: 'ticket', next_action: 'do thing' }) + '\n');
+  const out = run(['--ledger', p, '--for', 'ACME-3']);
+  assert.ok(out.startsWith('# ACME-3'));
   assert.ok(out.includes('status: —'));
   assert.ok(out.includes('next: do thing'));
 });
 
-// CLI error hygiene — UsageError for expected user-input errors
 test('run([]) throws a UsageError with the --ledger-required message', () => {
   let thrown = null;
   try { run([]); } catch (e) { thrown = e; }

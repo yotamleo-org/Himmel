@@ -15,7 +15,7 @@ command -v jq >/dev/null 2>&1 || { echo "FAIL: jq required" >&2; exit 1; }
 fails=0
 pass() { echo "  ok: $1"; }
 fail() { echo "  FAIL: $1" >&2; fails=$((fails + 1)); }
-chk() { # chk <desc> <expected> <actual>
+chk() {
   if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (expected '$2', got '$3')"; fi
 }
 
@@ -27,7 +27,7 @@ CFG="$TMP/.claude"
 BASE="$CFG/plugins/cache/openai-codex/codex"
 mkdir -p "$BASE/1.0.5/hooks" "$BASE/1.0.6/hooks" "$BASE/1.0.7/hooks" "$BASE/bad/hooks"
 
-mk() { # mk <dir> <sessionend-timeout>
+mk() {
   cat > "$BASE/$1/hooks/hooks.json" <<JSON
 {
   "description": "Optional stop-time review gate for Codex Companion.",
@@ -47,12 +47,10 @@ printf '{ not json' > "$BASE/bad/hooks/hooks.json"
 end_t() { jq -r '.hooks.SessionEnd[0].hooks[0].timeout' "$BASE/$1/hooks/hooks.json"; }
 start_t() { jq -r '.hooks.SessionStart[0].hooks[0].timeout' "$BASE/$1/hooks/hooks.json"; }
 
-# --- dry-run mutates nothing -------------------------------------------------
 out=$(CLAUDE_CONFIG_DIR="$CFG" bash "$BUMPER" --dry-run 2>&1 || true)
 chk "dry-run leaves timeout 5" "5" "$(end_t 1.0.6)"
 chk "dry-run reports WOULD BUMP" "yes" "$(grep -q "WOULD BUMP" <<< "$out" && echo yes || echo no)"
 
-# --- real run ----------------------------------------------------------------
 run_rc=0
 CLAUDE_CONFIG_DIR="$CFG" bash "$BUMPER" > "$TMP/run.out" 2>&1 || run_rc=$?
 chk "skipped (unparseable) file makes the run exit 1" "1" "$run_rc"
@@ -66,7 +64,6 @@ chk "Stop untouched" "900" "$(jq -r '.hooks.Stop[0].hooks[0].timeout' "$BASE/1.0
 chk "top-level description preserved" "Optional stop-time review gate for Codex Companion." "$(jq -r '.description' "$BASE/1.0.6/hooks/hooks.json")"
 chk "malformed file untouched" "{ not json" "$(cat "$BASE/bad/hooks/hooks.json")"
 
-# --- file mode preserved, symlink kept, entry without .hooks -----------------
 mkdir -p "$BASE/mode/hooks" "$BASE/sym/hooks" "$BASE/nokey/hooks" "$TMP/real"
 mk mode 5
 chmod 0644 "$BASE/mode/hooks/hooks.json"
@@ -84,19 +81,16 @@ chk "symlink target patched" "30" "$(jq -r '.hooks.SessionEnd[0].hooks[0].timeou
 chk "entry without .hooks kept" "x" "$(jq -r '.hooks.SessionEnd[0].matcher' "$BASE/nokey/hooks/hooks.json")"
 chk "entry without .hooks does not block bump" "30" "$(jq -r '.hooks.SessionEnd[1].hooks[0].timeout' "$BASE/nokey/hooks/hooks.json")"
 
-# --- idempotent --------------------------------------------------------------
-rm -rf "$BASE/bad"   # the unparseable fixture has done its job; a clean cache lets the rerun reach "nothing to bump"
+rm -rf "$BASE/bad"
 before=$(cat "$BASE/1.0.6/hooks/hooks.json")
 out2=$(CLAUDE_CONFIG_DIR="$CFG" bash "$BUMPER" 2>&1 || true)
 chk "rerun is a no-op" "$before" "$(cat "$BASE/1.0.6/hooks/hooks.json")"
 chk "rerun reports nothing to bump" "yes" "$(grep -q "nothing to bump" <<< "$out2" && echo yes || echo no)"
 
-# --- no cache ----------------------------------------------------------------
 empty_rc=0
 CLAUDE_CONFIG_DIR="$TMP/empty" bash "$BUMPER" >/dev/null 2>&1 || empty_rc=$?
 chk "missing cache exits 0" "0" "$empty_rc"
 
-# --- MIN_TIMEOUT must be a positive integer ----------------------------------
 for bad in '"30"' 'abc' '0' '-5' '1.5' ''; do
   bad_rc=0
   MIN_TIMEOUT="$bad" CLAUDE_CONFIG_DIR="$CFG" bash "$BUMPER" >/dev/null 2>&1 || bad_rc=$?

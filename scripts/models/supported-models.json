@@ -1,15 +1,52 @@
 {
   "version": 1,
-  "updated": "2026-12-01",
+  "updated": "2026-12-22",
   "family_defaults": {
     "haiku": "claude-haiku-5-5",
-    "sonnet": "claude-sonnet-5-5",
-    "opus": "claude-opus-5-5",
+    "sonnet": "claude-sonnet-5-6",
+    "opus": "claude-opus-5-6",
     "fable": "claude-fable-5-2",
-    "gpt": "gpt-6.2-sol",
+    "gpt": "gpt-6.3-astra",
     "gemini": "gemini-4-neon",
-    "deepseek": "deepseek-flash"
+    "deepseek": "deepseek-flash",
+    "grok": "grok-4.7",
+    "copilot": "auto"
   },
+  "bands": [
+    { "name": "leaf",     "from": 0,  "efforts": ["low", "medium"] },
+    { "name": "standard", "from": 25, "efforts": ["medium", "high"] },
+    { "name": "deep",     "from": 50, "efforts": ["medium", "high"] },
+    { "name": "top",      "from": 75, "efforts": ["medium", "high", "xhigh"] }
+  ],
+  "lines": {
+    "claude:haiku":  { "rank": 20 },
+    "claude:sonnet": { "rank": 40 },
+    "claude:opus":   { "rank": 65 },
+    "claude:fable":  { "rank": 90 },
+    "gpt:luna":      { "rank": 20 },
+    "gpt:terra":     { "rank": 40 },
+    "gpt:sol":       { "rank": 65 },
+    "gpt:astra":     { "rank": 90 },
+    "gemini:helium":   { "rank": 20 },
+    "gemini:hydrogen": { "rank": 20 },
+    "gemini:neon":     { "rank": 40 },
+    "gemini:carbon":   { "rank": 65 },
+    "grok:fast":     { "rank": 20 },
+    "grok:flagship": { "rank": 60 },
+    "deepseek:flash": { "rank": 35, "provisional": "no benchmark row yet" },
+    "copilot:auto":  { "rank": 5 },
+    "gemini:flash":  { "rank": null, "why": "decision 1328: unranked" },
+    "gemini:orchestrator-neon":   { "rank": null, "why": "a team, fixed effort, unpriced (ticket 12248)" },
+    "gemini:orchestrator-carbon": { "rank": null, "why": "a team, fixed effort, unpriced (ticket 12248)" },
+    "gemini:orchestrator-argon":  { "rank": null, "why": "a team, fixed effort, unpriced (ticket 12248)" }
+  },
+  "family_patterns": [
+    { "re": "^(claude-|anthropic/)", "family": "claude" },
+    { "re": "^gpt-",                 "family": "gpt" },
+    { "re": "^gemini-",              "family": "gemini" },
+    { "re": "^grok-",                "family": "grok" },
+    { "re": "^deepseek-",            "family": "deepseek" }
+  ],
   "models": [
     {
       "id": "claude-haiku-5-5",
@@ -17,23 +54,44 @@
       "line": "claude:haiku",
       "version": "5.5",
       "status": "current",
-      "provider_slugs": { "openrouter": "anthropic/claude-haiku-5.5" }
+      "provider_slugs": { "openrouter": "anthropic/claude-haiku-5.5" },
+      "context_window": 1000000
+    },
+    {
+      "id": "claude-sonnet-5-6",
+      "family": "sonnet",
+      "line": "claude:sonnet",
+      "version": "5.6",
+      "status": "current",
+      "provider_slugs": { "openrouter": "anthropic/claude-sonnet-5.6" },
+      "context_window": 1000000
     },
     {
       "id": "claude-sonnet-5-5",
       "family": "sonnet",
       "line": "claude:sonnet",
       "version": "5.5",
+      "status": "selectable",
+      "provider_slugs": { "openrouter": "anthropic/claude-sonnet-5.5" },
+      "context_window": 1000000
+    },
+    {
+      "id": "claude-opus-5-6",
+      "family": "opus",
+      "line": "claude:opus",
+      "version": "5.6",
       "status": "current",
-      "provider_slugs": { "openrouter": "anthropic/claude-sonnet-5.5" }
+      "provider_slugs": { "openrouter": "anthropic/claude-opus-5.6" },
+      "context_window": 1000000
     },
     {
       "id": "claude-opus-5-5",
       "family": "opus",
       "line": "claude:opus",
       "version": "5.5",
-      "status": "current",
-      "provider_slugs": { "openrouter": "anthropic/claude-opus-5.5" }
+      "status": "selectable",
+      "provider_slugs": { "openrouter": "anthropic/claude-opus-5.5" },
+      "context_window": 1000000
     },
     {
       "id": "claude-fable-5-2",
@@ -49,20 +107,28 @@
       "version": "5.1",
       "status": "selectable",
       "lanes": ["openrouter"],
-      "provider_slugs": { "openrouter": "anthropic/claude-fable-5.1" }
+      "provider_slugs": { "openrouter": "anthropic/claude-fable-5.1" },
+      "context_window": 1000000
     },
-    { "id": "gpt-6.2-sol",   "family": "gpt", "line": "gpt:sol",   "version": "6.2", "status": "current" },
-    { "id": "gpt-6.2-astra", "family": "gpt", "line": "gpt:astra", "version": "6.2", "status": "current" },
+    { "id": "gpt-6.2-sol",   "family": "gpt", "line": "gpt:sol",   "version": "6.2", "status": "current", "provider_slugs": { "openrouter": "openai/gpt-6.2-sol" }, "context_window": 400000 },
+    { "id": "gpt-6.3-astra", "family": "gpt", "line": "gpt:astra", "version": "6.3", "status": "current", "provider_slugs": { "openrouter": "openai/gpt-6.3-astra" }, "context_window": 400000 },
+    { "id": "gpt-6.2-astra", "family": "gpt", "line": "gpt:astra", "version": "6.2", "status": "selectable" },
     { "id": "gpt-6.1-sol",   "family": "gpt", "line": "gpt:sol",   "version": "6.1", "status": "selectable" },
     { "id": "gpt-6.1-terra", "family": "gpt", "line": "gpt:terra", "version": "6.1", "status": "current" },
     { "id": "gpt-6-sol",     "family": "gpt", "line": "gpt:sol",   "version": "6",   "status": "selectable" },
     { "id": "gpt-6-astra",   "family": "gpt", "line": "gpt:astra", "version": "6",   "status": "selectable" },
     { "id": "gpt-6-luna",    "family": "gpt", "line": "gpt:luna",  "version": "6",   "status": "current" },
-    { "id": "gemini-4-neon",     "family": "gemini", "line": "gemini:neon",     "version": "4",   "status": "current" },
-    { "id": "gemini-4-carbon",   "family": "gemini", "line": "gemini:carbon",   "version": "4",   "status": "current" },
-    { "id": "gemini-4-argon",    "family": "gemini", "line": "gemini:argon",    "version": "4",   "status": "current" },
-    { "id": "gemini-4-hydrogen", "family": "gemini", "line": "gemini:hydrogen", "version": "4",   "status": "current" },
+    { "id": "gemini-4-neon",     "family": "gemini", "line": "gemini:neon",     "version": "4",   "status": "current", "provider_slugs": { "openrouter": "google/gemini-4-neon" }, "context_window": 1000000 },
+    { "id": "gemini-4-carbon",   "family": "gemini", "line": "gemini:carbon",   "version": "4",   "status": "current", "provider_slugs": { "openrouter": "google/gemini-4-carbon" }, "context_window": 1000000 },
+    { "id": "gemini-helium",     "family": "gemini", "line": "gemini:helium",   "version": null,  "status": "current" },
+    { "id": "gemini-4-hydrogen", "family": "gemini", "line": "gemini:hydrogen", "version": "4",   "status": "selectable" },
     { "id": "gemini-3.8-flash",  "family": "gemini", "line": "gemini:flash",    "version": "3.8", "status": "current" },
-    { "id": "deepseek-flash",    "family": "deepseek", "line": "deepseek:flash", "version": null, "status": "current", "priced": false }
+    { "id": "gemini-pro-orchestrator-neon",  "family": "gemini", "line": "gemini:orchestrator-neon",   "version": null, "status": "selectable", "lanes": ["antigravity-t3"], "priced": false },
+    { "id": "gemini-pro-orchestrator",       "family": "gemini", "line": "gemini:orchestrator-carbon", "version": null, "status": "selectable", "lanes": ["antigravity-t3"], "priced": false },
+    { "id": "gemini-pro-orchestrator-argon", "family": "gemini", "line": "gemini:orchestrator-argon",  "version": null, "status": "selectable", "lanes": ["antigravity-t3"], "priced": false },
+    { "id": "deepseek-flash",   "family": "deepseek", "line": "deepseek:flash", "version": null, "status": "current", "priced": false },
+    { "id": "grok-4.7",            "family": "grok", "line": "grok:flagship", "version": "4.7", "status": "current", "priced": false },
+    { "id": "grok-4.7-build-fast", "family": "grok", "line": "grok:fast",     "version": "4.7", "status": "current", "priced": false },
+    { "id": "auto",                "family": "copilot", "line": "copilot:auto", "version": null,  "status": "current", "priced": false }
   ]
 }

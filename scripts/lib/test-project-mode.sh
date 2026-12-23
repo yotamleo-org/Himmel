@@ -22,10 +22,6 @@ trap 'rm -rf "$T"' EXIT
 PASS=0
 FAIL=0
 
-# make_dir <origin> <gitconfig> — prints a fresh directory in the state the
-# row describes: NOGIT = plain dir; `-` = repo with no remote; else that origin.
-# Returns non-zero when any step fails, so a fixture that was not built can
-# never back an assertion. `%20` in a config value stands for a space.
 make_dir() {
     local origin="$1" cfg="$2" d kv v
     d=$(mktemp -d "$T/row.XXXXXX") || return 1
@@ -42,13 +38,11 @@ make_dir() {
     printf '%s\n' "$d"
 }
 
-# fixture_fail <what> — a fixture that could not be built is a failure.
 fixture_fail() {
     FAIL=$((FAIL + 1))
     printf '  FAIL  fixture not built: %s\n' "$1"
 }
 
-# resolve <dir> <env> <fn> — the resolver's answer, in the fixture's encoding.
 resolve() {
     local d="$1" envs="$2" fn="$3" out rc=0
     local -a call envarr=()
@@ -119,7 +113,6 @@ case "$msg" in
 esac
 
 echo "TEST: the JS twin agrees (node --test project-mode.test.mjs walks the same tables)"
-# CI has no glob for scripts/lib/*.test.mjs, so this suite carries the twin.
 if command -v node >/dev/null 2>&1; then
     if node --test "$SCRIPT_DIR/project-mode.test.mjs" >"$T/node.log" 2>&1; then
         PASS=$((PASS + 1))

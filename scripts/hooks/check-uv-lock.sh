@@ -6,7 +6,6 @@
 # Soft-fail when `uv` is missing so contributors who don't touch Python aren't blocked.
 set -euo pipefail
 
-# bash 3.2-safe (macOS): no mapfile.
 projects=()
 while IFS= read -r _line; do projects+=("$_line"); done < <(find . -maxdepth 4 -name pyproject.toml \
     -not -path '*/.venv/*' \
@@ -21,7 +20,6 @@ fi
 if ! command -v uv >/dev/null 2>&1; then
     echo "→ uv-lock-integrity: 'uv' not installed — skipping drift check"
     echo "  Install: https://docs.astral.sh/uv/getting-started/installation/"
-    # Still verify uv.lock presence + tracking (does not require uv binary).
 fi
 
 fail=0

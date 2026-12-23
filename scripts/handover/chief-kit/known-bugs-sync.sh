@@ -11,10 +11,10 @@
 # jira-write.ts (the plan's Q2, the chief's default).
 #
 # Usage: known-bugs-sync.sh --checker <KEY> [--tsv <file>] [--log <file>]
-#   --tsv defaults to known-checker-bugs.tsv beside this script (rows: checker, class, key, edited-at)
+#   --tsv defaults to $HOME/.himmel/state/known-checker-bugs.tsv (rows: checker, class, key, edited-at)
 # Env: KBS_JIRA (an executable standing in for the Jira CLI, tests), JIRA_PROJECT_KEY (default HIMMEL).
 # Exit: 0 synced, 1 a Jira read or write failed or the file could not be read or staged (the file is
-# then left as it was), 2 usage.
+# then left as it was) or there is no file path (HOME unset with no --tsv, or an empty one), 2 usage.
 # One sync at a time: focus-refresh runs it inside its own exclusive refresh lock; a hand run needs
 # no refresh in flight.
 #
@@ -31,7 +31,7 @@ git_env_scrub
 export LC_ALL=C
 
 usage() { echo "usage: known-bugs-sync.sh --checker <KEY> [--tsv <file>] [--log <file>]" >&2; exit 2; }
-CHECKER="" TSV="$HERE/known-checker-bugs.tsv" LOG=""
+CHECKER="" TSV="${HOME:+$HOME/.himmel/state/known-checker-bugs.tsv}" LOG=""
 while [ "$#" -gt 0 ]; do
     [ "$#" -ge 2 ] || usage
     case "$1" in
@@ -43,6 +43,7 @@ while [ "$#" -gt 0 ]; do
     shift 2
 done
 [[ "$CHECKER" =~ ^[A-Z][A-Z0-9]*-[0-9]+$ ]] || usage
+[ -n "$TSV" ] || { echo "known-bugs-sync: no file path (HOME is unset or --tsv is empty)" >&2; exit 1; }
 command -v jq >/dev/null 2>&1 || { echo "known-bugs-sync: jq not found" >&2; exit 1; }
 
 if [ -n "${KBS_JIRA:-}" ]; then
@@ -53,13 +54,13 @@ else
 fi
 export JIRA_PROJECT_KEY="${JIRA_PROJECT_KEY:-HIMMEL}"
 
-log() { # <message>
+log() {
     local line
     line="$(date -u +%Y-%m-%dT%H:%M:%SZ) known-bugs-sync $CHECKER: $1"
     printf '%s\n' "$line"
     [ -z "$LOG" ] || printf '%s\n' "$line" >> "$LOG"
 }
-epoch() { # <time>; an empty time is no time. GNU date -d first, then BSD date -j -f (fraction dropped, Z read as +0000)
+epoch() {
     [ -n "$1" ] || return 1
     date -d "$1" +%s 2>/dev/null && return 0 # gnu-ok: tried first, BSD falls through
     local t="${1%Z}"
@@ -72,10 +73,8 @@ iso() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -r "$1" +%Y-
 links=$("${JIRA[@]}" links "$CHECKER" 2>/dev/null) || { echo "known-bugs-sync: jira links $CHECKER failed" >&2; exit 1; } # swallow-ok: a failed read exits 1 by name, nothing is written
 hist=$("${JIRA[@]}" history "$CHECKER" --json 2>/dev/null) || { echo "known-bugs-sync: jira history $CHECKER failed" >&2; exit 1; } # swallow-ok: a failed read exits 1 by name, nothing is written
 
-# the other end of every Relates link
 jira_keys=$(printf '%s\n' "$links" | awk -F'\t' -v c="$CHECKER" '
     $2 == "Relates" { for (i = 3; i <= 4; i++) { sub(/^(inward|outward)=/, "", $i); if ($i != c) print $i } }')
-# the last Link event per key: key<TAB>added|removed<TAB>created
 events=$(printf '%s' "$hist" | jq -r '
     [.[] | .created as $c | .items[]? | select((.field | ascii_downcase) == "link")
      | (.toString // .fromString // "") as $t | select($t | test("relates to"))
@@ -87,8 +86,7 @@ event_of() { printf '%s\n' "$events" | awk -F'\t' -v k="$1" '$1 == k { print $2 
 
 tmp="$TSV.sync.$$"
 trap 'rm -f "$tmp"' EXIT
-: > "$tmp" || { echo "known-bugs-sync: cannot stage $tmp" >&2; exit 1; }
-# a staging write that fails stops the sync before anything is published
+{ mkdir -p "$(dirname "$TSV")" && : > "$tmp"; } || { echo "known-bugs-sync: cannot stage $tmp" >&2; exit 1; }
 emit() { printf '%s\n' "$1" >> "$tmp" || { echo "known-bugs-sync: cannot write $tmp" >&2; exit 1; }; }
 file_keys=""
 if [ -f "$TSV" ]; then
@@ -109,7 +107,7 @@ if [ -f "$TSV" ]; then
             continue
         fi
         "${JIRA[@]}" link "$CHECKER" "$key" --type Relates >/dev/null 2>&1 || { echo "known-bugs-sync: jira link $CHECKER $key failed" >&2; exit 1; }
-        jira_keys="$jira_keys"$'\n'"$key" # later rows of the same key see the link
+        jira_keys="$jira_keys"$'\n'"$key"
         log "$key linked in Jira: the file row's edit at $edited is newer than the Jira side"
         emit "$line"
     done < "$TSV"

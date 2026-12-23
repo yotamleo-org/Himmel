@@ -22,7 +22,7 @@ class Remainders(unittest.TestCase):
             state = Path(directory)
             body = '## Ticket coverage\n- run proof: owed -> proof by 2026-11-20\n- rotate token: owed -> operator by 2026-11-21\n'
             command = ('. "$1/scripts/lib/ticket-status.sh"\n' + function
-                       + '\nhimmel_repo=$1\npartial_body=$2\n_merge_owe_spool HIMMEL-10220 77 o/r\necho "OWE_RESULT=$OWE_RESULT"\n')
+                       + '\nhimmel_repo=$1\npartial_body=$2\n_merge_owe_spool ACME-10220 77 o/r\necho "OWE_RESULT=$OWE_RESULT"\n')
             env = {**os.environ, 'TICKET_STATUS_STATE_DIR': str(state)}
             for _ in range(2):
                 result = subprocess.run(['bash', '-c', command, '_', str(root), body], env=env, text=True, capture_output=True)
@@ -37,7 +37,7 @@ class Remainders(unittest.TestCase):
             spool.mkdir()
             result = subprocess.run(['bash', '-c', command, '_', str(root), body], env=env, text=True, capture_output=True)
             self.assertIn('OWE_RESULT=miss:2:write', result.stdout)
-            self.assertIn('the owed lines of HIMMEL-10220 PR #77 were not spooled', result.stderr)
+            self.assertIn('the owed lines of ACME-10220 PR #77 were not spooled', result.stderr)
 
     def test_proof_owner_and_mixed_units(self):
         body = '## Ticket coverage\n- run the live proof: owed -> proof by 2026-11-20\n'
@@ -73,7 +73,6 @@ class Remainders(unittest.TestCase):
                 answer = pr_remainder_units('## Ticket coverage\n' + mark + ' run the live proof: owed -> proof by 2026-11-20\n')
                 self.assertEqual((answer['kind'], answer['handed']), ('owed', ['proof', '2026-11-20']))
                 self.assertTrue(answer['nowrite'])
-        # a marker is stripped once: a number that belongs to the text stays
         answer = pr_remainder_units('## Ticket coverage\n- 2. sign the spec: owed -> chief by 2026-11-20\n')
         self.assertEqual(answer['chief_invalid'], ['2. sign the spec: owed -> chief by 2026-11-20'])
 
@@ -91,7 +90,7 @@ class Remainders(unittest.TestCase):
                            input=body, text=True, capture_output=True, check=True)
         self.assertEqual(r.stdout.splitlines(), ['proof\t2026-11-20\trun proof\trun proof: owed -> proof by 2026-11-20',
                                                'operator\t2026-11-21\trotate token\trotate token: owed -> operator by 2026-11-21'])
-        self.assertEqual(pr_remainder_units('## Ticket coverage\n- x: deferred -> HIMMEL-99\n')['kind'], 'handed-off')
+        self.assertEqual(pr_remainder_units('## Ticket coverage\n- x: deferred -> ACME-99\n')['kind'], 'handed-off')
 
     SIGN = 'sign the spec: owed -> chief by 2026-11-20'
     PROOF = 'run proof with a guest credential: owed -> proof by 2026-11-18'
@@ -103,7 +102,7 @@ class Remainders(unittest.TestCase):
     OPER = 'rotate the token: owed -> operator by 2026-11-20'
     FULL = ('kind', 'handed', 'text', 'nowrite', 'chief_owed', 'chief_invalid', 'owed_lines')
 
-    def cli(self, mode, body, key='HIMMEL-303'):
+    def cli(self, mode, body, key='ACME-303'):
         args = ['python3', '-I', str(HERE / 'pr_remainder.py')] + ([mode] if mode else []) + [key]
         return subprocess.run(args, input=body.encode('utf-8'), capture_output=True, check=True).stdout.decode('utf-8')
 
@@ -155,11 +154,11 @@ class Remainders(unittest.TestCase):
 
     def test_code_remaining_and_handoff_precedence(self):
         self.assertEqual(pr_remainder_units(self.A + '\nRemaining: S1 fix scripts/x.py\n')['kind'], 'remaining')
-        self.assertEqual(pr_remainder_units(self.A + '- the rest: deferred -> HIMMEL-303\n', ['HIMMEL-303'])['kind'], 'remaining')
+        self.assertEqual(pr_remainder_units(self.A + '- the rest: deferred -> ACME-303\n', ['ACME-303'])['kind'], 'remaining')
         self.assertEqual(pr_remainder_units(self.A + '- broken: owed -> chief by 2026-13-40\n')['kind'], 'remaining')
-        a = pr_remainder_units(self.A + '- the rest: deferred -> HIMMEL-9\n')
+        a = pr_remainder_units(self.A + '- the rest: deferred -> ACME-9\n')
         self.assertEqual((a['kind'], a['handed']), ('owed', ['chief', '2026-11-20']))
-        self.assertEqual(pr_remainder_units('## Ticket coverage\n- the rest: deferred -> HIMMEL-9\n')['kind'], 'handed-off')
+        self.assertEqual(pr_remainder_units('## Ticket coverage\n- the rest: deferred -> ACME-9\n')['kind'], 'handed-off')
 
     def test_original_text_and_unit_metadata_unchanged(self):
         self.assertEqual(pr_remainder_units(self.A)['owed_lines'], self.A_ROWS)
@@ -169,13 +168,13 @@ class Remainders(unittest.TestCase):
 
     def test_full_units_cli_round_trip(self):
         tab_body = '## Ticket coverage\n- a\tb: owed -> chief by 2026-11-20\n'
-        for body in (self.A, self.A_REV, self.B, 'nothing\n', 'Remaining: S1 no code\n', '## Ticket coverage\n- x: deferred -> HIMMEL-9\n', tab_body):
+        for body in (self.A, self.A_REV, self.B, 'nothing\n', 'Remaining: S1 no code\n', '## Ticket coverage\n- x: deferred -> ACME-9\n', tab_body):
             with self.subTest(body=body):
-                out = subprocess.run(['python3', '-I', str(HERE / 'pr_remainder.py'), '--full-units', 'HIMMEL-303'],
+                out = subprocess.run(['python3', '-I', str(HERE / 'pr_remainder.py'), '--full-units', 'ACME-303'],
                                      input=body.encode('utf-8'), capture_output=True).stdout.decode('utf-8')
                 self.assertTrue(out.endswith('\n') and out.count('\n') == 1, out)
                 got = json.loads(out)
-                a = pr_remainder_units(body, ['HIMMEL-303'])
+                a = pr_remainder_units(body, ['ACME-303'])
                 self.assertEqual(got, {'schema': 1, 'answer': {f: a[f] for f in self.FULL}})
                 self.assertEqual(tuple(got['answer']), self.FULL)
         tab = json.loads(self.cli('--full-units', tab_body))['answer']
@@ -203,7 +202,7 @@ class Remainders(unittest.TestCase):
                                ('## Ticket coverage\n- ' + self.PROOF + '\n- ' + self.OPER + '\n', 'owed|operator|2026-11-20')):
                 with self.subTest(body=body):
                     env = dict(os.environ, TEST_BODY=body, himmel_repo=str(root), GH_READ_BIN=str(gh),
-                               fresh_title='fix: [HIMMEL-10220] fixture', pr_num='77', nwo='fixture/repo')
+                               fresh_title='fix: [ACME-10220] fixture', pr_num='77', nwo='fixture/repo')
                     r = subprocess.run(['bash', '-c', command, '_', str(root)], env=env, text=True, capture_output=True)
                     self.assertEqual(r.returncode, 0, r.stderr)
                     self.assertEqual(r.stdout, want)
@@ -221,7 +220,7 @@ class Remainders(unittest.TestCase):
         second = pr_remainder_units(self.A + '- a throwaway repo PR check: owed -> proof by 2026-11-30\n')
         self.assertEqual(names([second, b]), ['guest-credential', 'throwaway-repo'])
         self.assertEqual(names([a, pr_remainder_units('nothing\n')]), ['guest-credential'])
-        handed = pr_remainder_units('## Ticket coverage\n- the rest: deferred -> HIMMEL-9\n')
+        handed = pr_remainder_units('## Ticket coverage\n- the rest: deferred -> ACME-9\n')
         old_code = pr_remainder_units('Remaining: S1 in a VM guest session, no code\n')
         self.assertEqual(names([old_code, handed]), [])
         self.assertEqual(names([pr_remainder_units('## Ticket coverage\n- sign the GO file: owed -> chief by 2026-11-20\n')]), ['go-file'])
@@ -240,7 +239,7 @@ class Remainders(unittest.TestCase):
         a = pr_remainder_units(self.A)
         self.assertEqual(a['owed_lines'], self.A_ROWS)
         self.assertEqual(self.cli('--owed-lines', self.A), 'chief\t2026-11-20\tsign the spec\t' + self.SIGN + '\nproof\t2026-11-18\trun proof with a guest credential\t' + self.PROOF + '\n')
-        self.assertEqual(pr_remainder_units('## Ticket coverage\n- the rest: deferred -> HIMMEL-9\n')['kind'], 'handed-off')
+        self.assertEqual(pr_remainder_units('## Ticket coverage\n- the rest: deferred -> ACME-9\n')['kind'], 'handed-off')
         self.assertEqual(pr_remainder_units('Remaining: S1 fix code (scripts/x.py)\n')['kind'], 'remaining')
 
     def test_missing_units_is_unknown(self):
@@ -254,37 +253,131 @@ class Remainders(unittest.TestCase):
         got = [n[0] for n in ps.needs('', [missing, thr])]
         self.assertIn('throwaway-repo', got)
         self.assertIn('unknown', got)
-        self.assertNotIn('unknown', [n[0] for n in ps.needs('', [pr_remainder_units('## Ticket coverage\n- x: deferred -> HIMMEL-9\n')])])
+        self.assertNotIn('unknown', [n[0] for n in ps.needs('', [pr_remainder_units('## Ticket coverage\n- x: deferred -> ACME-9\n')])])
+
+    def test_remaining_heading_is_read_only_where_nothing_else_is_recorded(self):
+        listed = '## Remaining\n- docs page\n- VM proof\n\n'
+        self.assertEqual(self.cli(None, listed), 'remaining\tdocs page; VM proof\n')
+        for head in ('## Remaining (not blocking)', '## Remaining, not in this PR', '## Remaining steps', '## remaining:'):
+            with self.subTest(head=head):
+                self.assertEqual(pr_remainder_units(head + '\n1. docs page\n')['text'], 'docs page')
+        self.assertEqual(pr_remainder_units('## Remaining\n- x\n### Later\n- y\n## Test plan\n- z\n')['text'], 'x; y')
+        self.assertEqual(pr_remainder_units('## Remaining\n- x: deferred -> ACME-9\n')['kind'], 'remaining')
+        for rest in ('## Ticket coverage\n- run it: owed -> proof by 2026-12-05\n', '## Ticket coverage\n- x: deferred -> ACME-9\n',
+                     '## Ticket coverage\n- run it: owed -> nobody\n', 'Remaining: S1 code\n'):
+            with self.subTest(rest=rest):
+                self.assertEqual(pr_remainder_units(listed + rest), pr_remainder_units(rest))
+                self.assertEqual(pr_remainder_units(rest + '\n' + listed), pr_remainder_units(rest))
+        for body in ('## Remaining\n- none\n- N/A.\n', '## Remaining\n\nNothing left.\n', '### Remaining\n- x\n',
+                     '## Ticket coverage\n- x: done\n', '## Remaining\n## Notes\n- x\n'):
+            with self.subTest(body=body):
+                self.assertEqual(pr_remainder_units(body)['kind'], 'none')
+
+    def test_a_remaining_list_is_no_write_only_when_every_item_is(self):
+        self.assertFalse(pr_remainder_units('## Remaining\n- the chief-run VM proof\n- fix the parser\n')['nowrite'])
+        self.assertTrue(pr_remainder_units('## Remaining\n- the chief-run VM proof\n- no code: run the station check\n')['nowrite'])
 
     def test_coverage_done_10944(self):
         body = (
-            'Remaining: the HIMMEL-8731 seven-key build, the HIMMEL-10220 mixed-owner\n'
-            'build and the HIMMEL-10012 refill follow in later pull requests (the\n'
-            'second pull request carries HIMMEL-9335 and HIMMEL-10228). This merge\n'
+            'Remaining: the ACME-8731 seven-key build, the ACME-10220 mixed-owner\n'
+            'build and the ACME-10012 refill follow in later pull requests (the\n'
+            'second pull request carries ACME-9335 and ACME-10228). This merge\n'
             'completes no ticket; each ticket closes on its own proof.\n'
             '\n## Ticket coverage\n\n'
             'One line per ask.\n\n'
-            '- HIMMEL-10215 one readiness check that lists every hold and dependency\n'
+            '- ACME-10215 one readiness check that lists every hold and dependency\n'
             'reason: done\n'
-            '- HIMMEL-10012 the chief round-extension, the lagging kind\'s refused\n'
+            '- ACME-10012 the chief round-extension, the lagging kind\'s refused\n'
             'review round and the review approval replay guard: done\n'
             '- sign the spec: owed -> chief by 2026-12-03\n')
-        self.assertTrue(coverage_done(body, 'HIMMEL-10215'))
-        self.assertFalse(coverage_done(body, 'HIMMEL-10012'))
-        self.assertFalse(coverage_done(body, 'HIMMEL-10220'))
+        self.assertTrue(coverage_done(body, 'ACME-10215'))
+        self.assertFalse(coverage_done(body, 'ACME-10012'))
+        self.assertFalse(coverage_done(body, 'ACME-10220'))
         head = '## Ticket coverage\n'
-        self.assertTrue(coverage_done(head + '- HIMMEL-5 ask\n  more: done\n', 'HIMMEL-5'))
-        for second in ('- HIMMEL-5 other ask\n', '- HIMMEL-5 other: deferred -> HIMMEL-9\n',
-                       '- HIMMEL-5 other: owed -> proof by 2026-12-01\n', '- the rest: deferred -> HIMMEL-5\n'):
+        self.assertTrue(coverage_done(head + '- ACME-5 ask\n  more: done\n', 'ACME-5'))
+        for second in ('- ACME-5 other ask\n', '- ACME-5 other: deferred -> ACME-9\n',
+                       '- ACME-5 other: owed -> proof by 2026-12-01\n', '- the rest: deferred -> ACME-5\n'):
             with self.subTest(second=second):
-                self.assertFalse(coverage_done(head + '- HIMMEL-5 ask: done\n' + second, 'HIMMEL-5'))
-        self.assertFalse(coverage_done('- HIMMEL-5 ask: done\n\n## Ticket coverage\n- other: done\n', 'HIMMEL-5'))
-        self.assertFalse(coverage_done(head + '- x: done\n## Notes\n- HIMMEL-5 ask: done\n', 'HIMMEL-5'))
-        self.assertFalse(coverage_done(head + '- HIMMEL-123 ask: done\n', 'HIMMEL-12'))
-        for left in ('Remaining: the himmel-5 rest\n\n', ''):
-            tail = '- HIMMEL-5 ask: done\n' + ('' if left else '- himmel-5 rest: deferred -> HIMMEL-9\n')
+                self.assertFalse(coverage_done(head + '- ACME-5 ask: done\n' + second, 'ACME-5'))
+        self.assertFalse(coverage_done('- ACME-5 ask: done\n\n## Ticket coverage\n- other: done\n', 'ACME-5'))
+        self.assertFalse(coverage_done(head + '- x: done\n## Notes\n- ACME-5 ask: done\n', 'ACME-5'))
+        self.assertFalse(coverage_done(head + '- ACME-123 ask: done\n', 'ACME-12'))
+        for left in ('Remaining: the acme-5 rest\n\n', ''):
+            tail = '- ACME-5 ask: done\n' + ('' if left else '- acme-5 rest: deferred -> ACME-9\n')
             with self.subTest(left=left):
-                self.assertFalse(coverage_done(left + head + tail, 'HIMMEL-5'))
+                self.assertFalse(coverage_done(left + head + tail, 'ACME-5'))
+
+
+class ProofBar(unittest.TestCase):
+    ROOT = str(HERE.parents[1])
+    HEAD = '## Ticket coverage\n- run the live proof: owed -> proof by 2026-12-20\n'
+    OK = ('Proof-command: bash scripts/lib/pr_remainder.py --units ACME-1\n'
+          'Proof-pass: the first field of the output is owed\n'
+          'Proof-fail: the first field of the output is none\n')
+
+    def bar(self, body, tree=None):
+        import pr_remainder
+        return pr_remainder.pr_proof_bar(body, self.ROOT if tree is None else tree)
+
+    def has(self, result, text):
+        self.assertTrue(any(text in p for p in result['problems']), (text, result['problems']))
+
+    def test_body_without_an_owed_proof_unit_is_unaffected(self):
+        for body in ('', 'Remaining: S2 more code\n', '## Ticket coverage\n- sign the spec: owed -> chief by 2026-12-20\n',
+                     '## Ticket coverage\n- x: owed -> operator by 2026-12-20\n' + self.OK):
+            with self.subTest(body=body):
+                self.assertEqual(self.bar(body), {'applies': False, 'proofs': [], 'problems': []})
+
+    def test_missing_or_empty_fields_are_problems(self):
+        r = self.bar(self.HEAD)
+        self.assertTrue(r['applies'])
+        for f in ('Proof-command', 'Proof-pass', 'Proof-fail'):
+            self.has(r, 'missing ' + f)
+        r = self.bar(self.HEAD + 'Proof-command: bash scripts/lib/pr_remainder.py\nProof-pass:\nProof-fail: it is none\n')
+        self.has(r, 'missing Proof-pass')
+        self.assertFalse(any('Proof-command' in p or 'Proof-fail' in p for p in r['problems']), r['problems'])
+
+    def test_pass_equal_to_fail_is_a_problem(self):
+        r = self.bar(self.HEAD + 'Proof-command: bash scripts/lib/pr_remainder.py\nProof-pass: It  Is none\nProof-fail: it is NONE\n')
+        self.has(r, 'Proof-pass equals Proof-fail')
+
+    def test_command_path_must_exist_at_the_tree(self):
+        body = self.HEAD + 'Proof-command: `bash scripts/lib/no-such-script.sh --x`\nProof-pass: a\nProof-fail: b\n'
+        self.has(self.bar(body), 'scripts/lib/no-such-script.sh does not exist')
+        self.assertEqual(self.bar(self.HEAD + self.OK)['problems'], [])
+        self.assertEqual(self.bar(body, lambda path: True)['problems'], [])
+
+    def test_valid_global_fields(self):
+        r = self.bar(self.HEAD + self.OK)
+        self.assertEqual(r['problems'], [])
+        self.assertEqual(r['proofs'], [{'due': '2026-12-20', 'ask': 'run the live proof',
+                                        'command': 'bash scripts/lib/pr_remainder.py --units ACME-1',
+                                        'pass': 'the first field of the output is owed',
+                                        'fail': 'the first field of the output is none'}])
+
+    def test_valid_per_proof_fields_override_the_global_ones(self):
+        body = ('## Ticket coverage\n'
+                '- first proof: owed -> proof by 2026-12-20\n'
+                '  Proof-command: bash scripts/lib/pr_remainder.py one\n'
+                '  Proof-pass: pass one\n'
+                '  Proof-fail: fail one\n'
+                '- second proof: owed -> proof by 2026-12-21\n'
+                '  Proof-pass: pass two\n' + self.OK)
+        r = self.bar(body)
+        self.assertEqual(r['problems'], [])
+        self.assertEqual([(x['ask'], x['command'], x['pass'], x['fail']) for x in r['proofs']],
+                         [('first proof', 'bash scripts/lib/pr_remainder.py one', 'pass one', 'fail one'),
+                          ('second proof', 'bash scripts/lib/pr_remainder.py --units ACME-1', 'pass two',
+                           'the first field of the output is none')])
+
+    def test_a_field_line_with_a_long_space_run_parses_in_bounded_time(self):
+        import time
+        line = 'Proof-command: bash scripts/lib/pr_remainder.py' + ' ' * 64000 + 'x\n'
+        started = time.monotonic()
+        r = self.bar(self.HEAD + line + 'Proof-pass: a\nProof-fail: b   \t\n')
+        self.assertLess(time.monotonic() - started, 0.5)
+        self.assertEqual(r['proofs'][0]['command'], 'bash scripts/lib/pr_remainder.py' + ' ' * 64000 + 'x')
+        self.assertEqual((r['proofs'][0]['pass'], r['proofs'][0]['fail']), ('a', 'b'))
 
 
 if __name__ == '__main__':

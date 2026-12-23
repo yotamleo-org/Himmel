@@ -16,6 +16,13 @@ BL=scripts/lint/comment-baseline.tsv
 PASS=0; FAIL=0
 pass() { PASS=$((PASS + 1)); echo "  PASS: $1"; }
 fail() { FAIL=$((FAIL + 1)); echo "  FAIL: $1"; }
+push=$(awk '$1=="-" && $2=="id:" {show=($3=="comment-gates-push")} show' "$SELF_DIR/../../.pre-commit-config.yaml")
+# shellcheck disable=SC2016
+case "$push" in
+    *'check-new-comments.sh --range "$base" --tip "$tip"'*"always_run: true"*"stages: [pre-push]"*) pass "comment range gate at push" ;;
+    *) fail "missing pre-push comment gate" ;;
+esac
+
 
 T="$(mktemp -d "${TMPDIR:-/tmp}/new-comment-gate.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
 trap 'rm -rf "$T"' EXIT
@@ -32,6 +39,8 @@ N=0
 mkrepo() {
     N=$((N + 1)); R="$T/r$N"
     mkdir -p "$R/scripts/lint" "$R/src"
+    mkdir -p "$R/scripts/lib"
+    cp "$SELF_DIR/../lib/staged-net-diff.sh" "$R/scripts/lib/"
     cp "$GATE" "$SELF_DIR/comment-count.awk" "$SELF_DIR/ticket-refs.awk" "$SELF_DIR/ticket-ref-allow.tsv" "$R/scripts/lint/"
     git -C "$R" init -q -b main
     git -C "$R" config user.email t@example.invalid
@@ -75,6 +84,12 @@ mkrepo
 printf '%s https://example.invalid/issues/7 caps the page at 100\necho u\n' "$HASH" >> "$R/src/a.sh"; stage; want "comment with a link" 0
 mkrepo
 printf '%s shellcheck disable=SC2086\necho x\n' "$HASH" >> "$R/src/a.sh"; stage; want "suppression directive" 0
+mkrepo
+printf 'tok=fixture %s leak-allow: a fixture value\n' "$HASH" >> "$R/src/a.sh"; stage; want "a leak-gate marker" 0
+mkrepo
+printf 'export const x = 1; // oxlint-disable-line no-unused-vars\n' > "$R/src/n.ts"; stage; want "an oxlint directive" 0
+mkrepo
+printf 'name=old %s old-term-ok\n' "$HASH" >> "$R/src/a.sh"; stage; want "an old-term marker without a colon" 0
 mkrepo
 printf 'export const id = setInterval(tick, 50); // t13b-ok: cleared by stop()\n' > "$R/src/n.ts"; stage; want "a lint marker whose name has a digit" 0
 mkrepo
@@ -157,6 +172,30 @@ git -C "$R" checkout -q main
 gate --range main; want "--range on an empty range" 0
 gate --range main --tip topic; want "--tip judges a branch HEAD is not on" 1
 
+echo "== comment-gates-push on divergent branches =="
+entry=$(awk '/^          / { printf "%s ", $0 }' <<< "$push")
+push_gate() {
+    OUT=$(cd "$R" && PRE_COMMIT_TO_REF="${1:-}" bash -c "$entry" 2>&1); RC=$?
+}
+mkrepo
+cp "$SELF_DIR/check-history-comments.sh" "$SELF_DIR/check-new-ticket-ids.sh" "$R/scripts/lint/"
+git -C "$R" branch topic
+echo 'echo ok' > "$R/src/a.sh"
+git -C "$R" commit -qam "remove old comments upstream"
+git -C "$R" checkout -q topic
+echo 'echo topic' > "$R/src/b.sh"
+git -C "$R" add src/b.sh
+git -C "$R" commit -qm topic
+push_gate
+if [ "$RC" -ne 0 ]; then pass "missing merge base blocks push"; else fail "missing merge base accepted"; fi
+git -C "$R" update-ref refs/remotes/origin/main main
+push_gate; want "upstream-only comment removals are outside the push" 0
+printf '%s print it again\necho again\n' "$HASH" >> "$R/src/a.sh"
+git -C "$R" commit -qam "add a comment on topic"
+push_gate
+if [ "$RC" -eq 1 ] && has "src/a.sh:6: $HASH print it again"; then pass "comment added on topic refused"; else fail "topic comment -> rc=$RC: $OUT"; fi
+push_gate HEAD^; want "the pushed tip selects the clean parent" 0
+
 echo "== 8. heredoc bodies and triple-quoted strings =="
 mkrepo
 printf 'cat <<EOF\n%s Title\n%s not a comment\nEOF\necho after\n' "$HASH" "$HASH" >> "$R/src/a.sh"
@@ -172,7 +211,7 @@ echo "== 9. paths that are not judged =="
 mkrepo
 mkdir -p "$R/src/fixtures"
 printf 'echo f\n%s a fixture comment\n' "$HASH" > "$R/src/fixtures/f.sh"
-printf 'key: v\n%s a yaml comment\n' "$HASH" > "$R/src/c.yaml"
+printf 'key: v\n%s a yaml comment\n' "$HASH" > "$R/src/c.toml"
 stage; want "fixtures path and a non-code file" 0
 
 echo "== 10. cannot evaluate =="
@@ -189,7 +228,7 @@ printf '%s third\necho t\n' "$HASH" >> "$R/src/a.sh"
 printf 'echo n\n%s a note\n' "$HASH" > "$R/src/n.sh"
 git -C "$R" add -A
 gate --write-baseline
-if [ "$RC" -eq 0 ] && [ "$(cat "$R/$BL")" = "$(rows src/a.sh 3 src/n.sh 1 | LC_ALL=C sort)" ] && ! grep -q src/ "$R/$BL"; then pass "baseline rows are the counts"; else fail "write-baseline -> rc=$RC: $OUT; $(cat "$R/$BL")"; fi
+if [ "$RC" -eq 0 ] && grep -qxF "$(rows src/a.sh 3)" "$R/$BL" && grep -qxF "$(rows src/n.sh 1)" "$R/$BL" && ! grep -q src/ "$R/$BL"; then pass "baseline rows are the counts"; else fail "write-baseline -> rc=$RC: $OUT; $(cat "$R/$BL")"; fi
 stage; want "the gate still refuses the rows --write-baseline raised" 1
 
 echo "== 12. a base without a baseline =="
@@ -363,12 +402,19 @@ git -C "$R" commit -q -am "a base row that is no count"
 echo 'echo more' >> "$R/src/a.sh"
 rows src/a.sh 2 > "$R/$BL"
 stage; want "a base baseline row that is no count" 2
-mkrepo
-base="$(git -C "$R" rev-parse HEAD)"
-printf 'echo n\n%s body note\necho m\n' "$HASH" > "$R/src/caf$(printf '\351').sh"
-git -C "$R" add -A; git -C "$R" commit -q -m "a file name that is not UTF-8"
-OUT="$(cd "$R" && LC_ALL=C.UTF-8 bash scripts/lint/check-new-comments.sh --range "$base" 2>&1)"; RC=$?
-want "a comment in a file whose name is not UTF-8, under a UTF-8 locale" 1
+raw_name="caf$(printf '\351').sh"
+mkdir -p "$T/namefs" || fail "could not create the probe directory for the non-UTF-8 file name row"
+: > "$T/namefs/$raw_name" 2>/dev/null
+if [ "$(QUOTING_STYLE=literal LC_ALL=C ls -1 "$T/namefs" 2>/dev/null)" = "$raw_name" ]; then
+    mkrepo
+    base="$(git -C "$R" rev-parse HEAD)"
+    printf 'echo n\n%s body note\necho m\n' "$HASH" > "$R/src/$raw_name"
+    git -C "$R" add -A; git -C "$R" commit -q -m "a file name that is not UTF-8"
+    OUT="$(cd "$R" && LC_ALL=C.UTF-8 bash scripts/lint/check-new-comments.sh --range "$base" 2>&1)"; RC=$?
+    want "a comment in a file whose name is not UTF-8, under a UTF-8 locale" 1
+else
+    echo "  SKIP: a comment in a file whose name is not UTF-8 - this $(uname -s) file system ($(df -P "$T" | awk 'NR==2 {print $1}')) does not keep a non-UTF-8 file name byte-exact"
+fi
 
 echo "== 18. a touched file is held to the lower of its row and the base's count =="
 settle() {
@@ -493,6 +539,51 @@ printf '%s third\necho t\n' "$HASH" >> "$R/src/a.sh"
 rows src/a.sh 3 > "$R/$BL"
 stage; want "a merge that adds a comment neither parent has" 1
 mkrepo
+git -C "$R" checkout -qb topic
+git -C "$R" commit --allow-empty -qm topic
+git -C "$R" checkout -q main
+git -C "$R" commit --allow-empty -qm main
+git -C "$R" checkout -q topic
+git -C "$R" merge -q --no-ff --no-commit main || exit 2
+git -C "$R" mv src/a.sh src/resolution.sh
+printf 'true\n' >> "$R/src/resolution.sh"
+rows src/resolution.sh 2 > "$R/$BL"
+stage; want "a merge-only rename inherits the source comment budget" 0
+printf '%s new prose\n' "$HASH" >> "$R/src/resolution.sh"
+stage; want "a merge-only rename still rejects a higher count" 1
+mkrepo
+git -C "$R" checkout -qb topic
+git -C "$R" commit --allow-empty -qm topic
+git -C "$R" checkout -q main
+cp "$R/src/a.sh" "$R/src/incoming.sh" || exit 2
+printf 'echo first\necho next\necho last\n' > "$R/src/second.sh"
+git -C "$R" config diff.renameLimit 1
+rows src/a.sh 2 src/incoming.sh 3 > "$R/$BL"
+git -C "$R" add -A && git -C "$R" commit -qm incoming || exit 2
+git -C "$R" checkout -q topic
+git -C "$R" merge -q --no-ff --no-commit main || exit 2
+git -C "$R" mv src/incoming.sh src/resolution.sh || exit 2
+git -C "$R" mv src/second.sh src/second-resolution.sh || exit 2
+printf 'true\n' >> "$R/src/second-resolution.sh"
+printf 'true\n' >> "$R/src/resolution.sh"
+rows src/a.sh 2 src/resolution.sh 3 > "$R/$BL"
+stage; want "a renamed incoming-only file retains its parent's baseline" 0
+printf '%s new prose\n' "$HASH" >> "$R/src/resolution.sh"
+stage; want "an inherited allowance does not buy an extra comment" 1
+mkrepo
+git -C "$R" checkout -qb topic
+git -C "$R" commit --allow-empty -qm topic
+git -C "$R" checkout -q main
+git -C "$R" mv src/a.sh src/inherited.sh || exit 2
+rows src/inherited.sh 2 > "$R/$BL"
+git -C "$R" add -A && git -C "$R" commit -qm rename || exit 2
+git -C "$R" checkout -q topic
+git -C "$R" merge -q --no-ff --no-commit main || exit 2
+cp "$R/src/inherited.sh" "$R/src/extra.sh" || exit 2
+printf 'true\n' >> "$R/src/extra.sh" || exit 2
+rows src/inherited.sh 2 src/extra.sh 2 > "$R/$BL"
+stage; want "an inherited rename keeps its source away from a merge-only copy" 1
+mkrepo
 git -C "$R" checkout -q -b topic
 git -C "$R" mv src/a.sh src/b.sh
 printf '%s!/usr/bin/env bash\n%s a.sh: prints ok\nset -u\n%s first old note, reworded\necho ok  %s second old note\n' "$HASH" "$HASH" "$HASH" "$HASH" > "$R/src/b.sh"
@@ -510,6 +601,176 @@ git -C "$R" show "HEAD:$BL" > "$R/$BL"
 git -C "$R" rm -q --cached -f src/a.sh > /dev/null 2>&1
 rm -f "$R/src/a.sh"
 stage; want "a merge that keeps a comment of a file only HEAD renamed" 0
+
+echo "== 20. quoting that spans lines or nests =="
+mkrepo
+printf 'awk %s\n%s one\n  %s two\n%s f\n' "$SQ" "$HASH" "$HASH" "$SQ" > "$R/src/q.sh"
+stage; want "a # inside a multi-line single-quoted string" 0
+mkrepo
+printf 'msg="\n%s%s Heading\n"\n' "$HASH" "$HASH" > "$R/src/q.sh"
+stage; want "a # heading inside a multi-line double-quoted string" 0
+mkrepo
+printf 'x=%s%sa\\%sb %s c%s\n' "$D" "$SQ" "$SQ" "$HASH" "$SQ" > "$R/src/q.sh"
+stage; want "an escaped quote inside a dollar-quoted string" 0
+mkrepo
+printf 'n="%s(jq -r %sif 1 then "PR %s\\(.n)" end%s f)"\n' "$D" "$SQ" "$HASH" "$SQ" > "$R/src/q.sh"
+stage; want "a # in a quoted jq program inside a double-quoted command substitution" 0
+mkrepo
+printf 'n="%s(echo "a %s b")"\n' "$D" "$HASH" > "$R/src/q.sh"
+stage; want "a # in a quoted word inside a double-quoted command substitution" 0
+mkrepo
+printf 'awk %s\n%s one\n%s f %s real note\n' "$SQ" "$HASH" "$SQ" "$HASH" > "$R/src/q.sh"
+stage; refused_at "a comment after a multi-line string closes is counted" "src/q.sh:3: $HASH real note"
+mkrepo
+printf 'n="%s(echo "a")"  %s real note\n' "$D" "$HASH" > "$R/src/q.sh"
+stage; refused_at "a comment after a nested command substitution is counted" "src/q.sh:1: $HASH real note"
+mkrepo
+printf 'echo it%ss fine\n%s real note\n' "$SQ" "$HASH" > "$R/src/q.sh"
+stage; refused_at "a file whose quotes never balance is counted line by line" "src/q.sh:2: $HASH real note"
+
+echo "== 21. trees the gate does not judge =="
+mkrepo
+mkdir -p "$R/marketplace/plugins/claude-hud/dist"
+printf 'f();\n// upstream note\n' > "$R/marketplace/plugins/claude-hud/dist/x.js"
+stage; want "a comment in a vendor row's tree is not judged" 0
+mkrepo
+mkdir -p "$R/marketplace/plugins/himmel-ops"
+printf 'f();\n// own note\n' > "$R/marketplace/plugins/himmel-ops/x.js"
+stage; refused_at "the same comment in a tree of ours is refused" "marketplace/plugins/himmel-ops/x.js:2: // own note"
+mkrepo
+mkdir -p "$R/scripts/guardrails/git-env-scrub-cases"
+printf 'echo x\n%s case input\n' "$HASH" > "$R/scripts/guardrails/git-env-scrub-cases/x.sh"
+stage; want "a scrub case whose comment is the input is not judged" 0
+KEY="HIMM""EL-12"
+OUT="$(printf '+++ b/marketplace/plugins/claude-hud/dist/x.js\n@@ -0,0 +1 @@\n+f(); // see %s here\n' "$KEY" | awk -f "$SELF_DIR/ticket-refs.awk" -v allow="$SELF_DIR/ticket-ref-allow.tsv" -v mode=diff 2>&1)"; RC=$?
+refused_at "a vendor row leaves the ticket key refusal in force" "ticket id"
+OUT="$(printf 'marketplace/plugins/claude-hud/dist/x.js\nsrc/a.sh\n' | awk -f "$SELF_DIR/ticket-refs.awk" -v allow="$SELF_DIR/ticket-ref-allow.tsv" -v mode=comment-exempt 2>&1)"
+if [ "$OUT" = "marketplace/plugins/claude-hud/dist/x.js" ]; then pass "comment-exempt lists the vendor tree and nothing else"; else fail "comment-exempt printed: $OUT"; fi
+OUT="$(printf 'marketplace/plugins/claude-hud/dist/x.js\n' | awk -f "$SELF_DIR/ticket-refs.awk" -v allow="$SELF_DIR/ticket-ref-allow.tsv" -v mode=exempt 2>&1)"
+if [ -z "$OUT" ]; then pass "exempt keeps the vendor tree under the other refusals"; else fail "exempt printed: $OUT"; fi
+
+echo "== 22. the leading comment block is capped at three lines =="
+mkrepo
+printf '%s!/usr/bin/env bash\n%s one\n%s two\n%s three\n\necho n\n' "$HASH" "$HASH" "$HASH" "$HASH" > "$R/src/n.sh"; stage; want "three leading lines in a new file" 0
+mkrepo
+printf '%s!/usr/bin/env bash\n%s one\n%s two\n%s three\n%s four\n\necho n\n' "$HASH" "$HASH" "$HASH" "$HASH" "$HASH" > "$R/src/n.sh"; stage; refused_at "a fourth leading line in a new file" "src/n.sh:5: $HASH four"
+mkrepo
+printf '%s!/usr/bin/env bash\n%s Copyright (c) 2026 Example, MIT license\n%s shellcheck disable=SC2086\n%s https://example.invalid/spec\n%s one\n%s two\n%s three\n\necho n\n' "$HASH" "$HASH" "$HASH" "$HASH" "$HASH" "$HASH" "$HASH" > "$R/src/n.sh"; stage; want "a shebang, a license, a pragma and a link keep their three prose lines" 0
+mkrepo
+printf '%s!/usr/bin/env bash\n%s one\n%s Copyright (c) 2026 Example, MIT license\n%s two\n%s three\n%s four\necho n\n' "$HASH" "$HASH" "$HASH" "$HASH" "$HASH" "$HASH" > "$R/src/n.sh"; stage; refused_at "a kept line between prose lines does not widen the budget" "src/n.sh:6: $HASH four"
+mkrepo
+printf '%s!/usr/bin/env bash\n%s one\n\n%s two\n\n%s three\n%s four\necho n\n' "$HASH" "$HASH" "$HASH" "$HASH" "$HASH" > "$R/src/n.sh"; stage; refused_at "blank lines inside the leading block do not reset the budget" "src/n.sh:7: $HASH four"
+mkrepo
+printf '// one\n// two\n// three\n// four\nconsole.log(1);\n' > "$R/src/n.mjs"; stage; refused_at "a fourth leading line in a JS file" "src/n.mjs:4: // four"
+mkrepo
+printf '/** Returns the sum. */\n// one\n// two\n// three\nexport const f = (a, b) => a + b;\n' > "$R/src/n.mjs"; stage; want "a doc block does not use the JS file's three lines" 0
+mkrepo
+printf '%s one\n%s two\n%s three\n%s four\nx = 1\n' "$HASH" "$HASH" "$HASH" "$HASH" > "$R/src/n.py"; stage; refused_at "a fourth leading line in a Python file" "src/n.py:4: $HASH four"
+mkrepo
+printf '%s!/usr/bin/env bash\n%s one\n%s two\n%s three\necho n\n%s body\n' "$HASH" "$HASH" "$HASH" "$HASH" "$HASH" > "$R/src/n.sh"; stage; refused_at "the budget does not cover a comment after the first code line" "src/n.sh:6: $HASH body"
+verbose_base() {
+    mkrepo
+    printf '%s!/usr/bin/env bash\n%s one\n%s two\n%s three\n%s four\n%s five\n%s six\n\necho v\n' "$HASH" "$HASH" "$HASH" "$HASH" "$HASH" "$HASH" "$HASH" > "$R/src/v.sh"
+    rows src/a.sh 2 > "$R/$BL"
+    git -C "$R" add -A
+    git -C "$R" commit -q -m verbose
+}
+verbose_base
+printf 'echo more\n' >> "$R/src/v.sh"; stage; want "a verbose header the change leaves alone passes" 0
+verbose_base
+printf '%s!/usr/bin/env bash\n%s one\n%s two\n%s three\n%s four\n%s five\n%s six\n%s seven\n\necho v\n' "$HASH" "$HASH" "$HASH" "$HASH" "$HASH" "$HASH" "$HASH" "$HASH" > "$R/src/v.sh"; stage; refused_at "a verbose header cannot gain a line" "src/v.sh: 4 comment lines outside the keep list"
+verbose_base
+printf '%s!/usr/bin/env bash\n%s one\n%s two\n%s three\n%s four\n\necho v\n' "$HASH" "$HASH" "$HASH" "$HASH" "$HASH" > "$R/src/v.sh"; stage; want "a verbose header can shrink" 0
+
+echo "== 23. --code-re and --proposed =="
+mkrepo
+mkdir -p "$T/outside"
+OUT="$(cd "$T/outside" && bash "$R/scripts/lint/check-new-comments.sh" --code-re 2>&1)"; RC=$?
+if [ "$RC" -eq 0 ] && [ "$OUT" = '\.(sh|bash|zsh|ps1|psm1|py|js|mjs|cjs|ts|tsx|mts|cts|yml|yaml)$' ]; then pass "--code-re prints CODE_RE from a directory outside any repo"; else fail "--code-re outside a repo -> rc=$RC: $OUT"; fi
+OUT="$(cd "$R" && bash scripts/lint/check-new-comments.sh --code-re --staged 2>&1)"; RC=$?
+want "--code-re takes no other mode" 2
+propose() {
+    local path="$1" file="$T/proposed.$N"
+    cat > "$file"
+    OUT="$(cd "$R" && bash scripts/lint/check-new-comments.sh --proposed "$path" "$file" 2>&1)"; RC=$?
+}
+mkrepo
+{ cat "$R/src/a.sh"; printf '%s print it again\necho again\n' "$HASH"; } > "$T/in"; propose src/a.sh < "$T/in"
+if [ "$RC" -eq 1 ] && has "src/a.sh: 3 comment lines outside the keep list, the base's version of the file holds 2" && has "src/a.sh:6: $HASH print it again" && has "commit message" && has "code-comments.md"; then pass "--proposed refuses an added comment with the finding, the line and the remedy"; else fail "--proposed refuse -> rc=$RC: $OUT"; fi
+mkrepo
+{ cat "$R/src/a.sh"; printf 'echo again\n'; } > "$T/in"; propose src/a.sh < "$T/in"
+want "--proposed allows an edit that adds no comment" 0
+mkrepo
+{ cat "$R/src/a.sh"; printf '%s print it again\n' "$HASH"; } > "$T/in"; propose README.md < "$T/in"
+want "--proposed does not judge a path outside the code files" 0
+mkrepo
+printf 'echo x\n%s one\n' "$HASH" > "$T/in"; propose src/new.sh < "$T/in"
+if [ "$RC" -eq 1 ] && has "src/new.sh: 1 comment lines outside the keep list, the base's version of the file holds 0"; then pass "--proposed refuses a comment in a new file"; else fail "--proposed new file -> rc=$RC: $OUT"; fi
+mkrepo
+printf '%s!/usr/bin/env bash\n%s one\n%s two\n%s three\n%s four\n%s five\n%s six\n\necho v\n' "$HASH" "$HASH" "$HASH" "$HASH" "$HASH" "$HASH" "$HASH" > "$R/src/v.sh"
+{ cat "$R/src/v.sh"; printf 'echo more\n'; } > "$T/in"; propose src/v.sh < "$T/in"
+want "--proposed passes a file already over its limit when the edit adds no comment" 0
+mkrepo
+{ cat "$R/src/a.sh"; printf '%s print it again\n' "$HASH"; } > "$R/src/a.sh.new"
+mv "$R/src/a.sh.new" "$R/src/a.sh"
+{ cat "$R/src/a.sh"; printf 'echo more\n'; } > "$T/in"; propose src/a.sh < "$T/in"
+want "--proposed passes when the working file already holds the comment" 0
+mkrepo
+{ cat "$R/src/a.sh"; printf '%s print it again\n' "$HASH"; } > "$R/src/a.sh.new"
+mv "$R/src/a.sh.new" "$R/src/a.sh"
+{ cat "$R/src/a.sh"; printf '%s and another\n' "$HASH"; } > "$T/in"; propose src/a.sh < "$T/in"
+want "--proposed refuses a further comment on a file already over its limit" 1
+mkrepo
+git -C "$R" rm -q --cached "$BL"
+rm -f "$R/$BL"
+git -C "$R" commit -q -m nobl
+{ cat "$R/src/a.sh"; printf '%s print it again\n' "$HASH"; } > "$T/in"; propose src/a.sh < "$T/in"
+want "--proposed with no baseline at HEAD or in the index cannot evaluate" 2
+mkrepo
+printf '%s print it again\necho again\n' "$HASH" >> "$R/src/a.sh"
+stage
+if [ "$RC" -eq 1 ] && has "commit message"; then pass "a --staged refusal carries the commit-message line"; else fail "--staged remedy -> rc=$RC: $OUT"; fi
+
+echo "== 24. YAML comments =="
+mkrepo
+CRE="$(cd "$R" && bash scripts/lint/check-new-comments.sh --code-re 2>&1)"
+case "$CRE" in *'yml|yaml)$') pass "--code-re matches .yml and .yaml" ;; *) fail "--code-re lacks yml|yaml: $CRE" ;; esac
+printf 'name: x\non: push\n' > "$R/src/w.yml"; git -C "$R" add -A; git -C "$R" commit -q -m y
+printf '%s restates the next line\njobs: {}\n' "$HASH" >> "$R/src/w.yml"; stage
+if [ "$RC" -eq 1 ] && has "src/w.yml:3: $HASH restates the next line"; then pass "new prose comment in a .yml refused with path:line"; else fail "yml comment -> rc=$RC: $OUT"; fi
+mkrepo
+printf 'name: x\n' > "$R/src/w.yaml"; git -C "$R" add -A; git -C "$R" commit -q -m y
+printf 'k: v %s trailing prose\n' "$HASH" >> "$R/src/w.yaml"; stage; want "new trailing comment in a .yaml refused" 1
+mkrepo
+printf 'steps:\n' > "$R/src/w.yml"; git -C "$R" add -A; git -C "$R" commit -q -m y
+printf '  - uses: actions/checkout@0123456789abcdef0123456789abcdef01234567 %s v4.2.2\n' "$HASH" >> "$R/src/w.yml"; stage; want "SHA-pin version tag passes" 0
+mkrepo
+printf 'steps:\n' > "$R/src/w.yml"; git -C "$R" add -A; git -C "$R" commit -q -m y
+printf '  - uses: actions/checkout@abc123 %s v4.2.2\n' "$HASH" >> "$R/src/w.yml"; stage; want "a version tag after a short ref is refused" 1
+mkrepo
+printf 'steps:\n' > "$R/src/w.yml"; git -C "$R" add -A; git -C "$R" commit -q -m y
+printf 'url: https://example.test%sfrag\nkey: foo%sbar\ncolor: a%sfff\n' "$HASH" "$HASH" "$HASH" >> "$R/src/w.yml"; stage; want "a # with no preceding whitespace is not a comment" 0
+mkrepo
+printf 'name: x\n%s old note\n' "$HASH" > "$R/src/old.yaml"; git -C "$R" add -A; git -C "$R" commit -q -m y
+printf 'more: 1\n' >> "$R/src/old.yaml"; stage; want "existing YAML comments at the base count pass" 0
+mkrepo
+printf 'steps:\n' > "$R/src/w.yml"; git -C "$R" add -A; git -C "$R" commit -q -m y
+printf '  body: |\n    %s Heading\n\n    text\n' "$HASH" >> "$R/src/w.yml"; stage; want "a # line inside a block scalar is content" 0
+mkrepo
+printf 'steps:\n' > "$R/src/w.yml"; git -C "$R" add -A; git -C "$R" commit -q -m y
+printf '  body: |\n    text\n  %s prose after dedent\n' "$HASH" >> "$R/src/w.yml"; stage; want "a comment after the block scalar dedents is refused" 1
+mkrepo
+printf 'name: x\n' > "$R/src/w.yml"; git -C "$R" add -A; git -C "$R" commit -q -m y
+printf "name: don't merge  %s prose\n" "$HASH" >> "$R/src/w.yml"; stage; want "an apostrophe in a plain scalar does not hide a trailing comment" 1
+mkrepo
+printf 'steps:\n' > "$R/src/w.yml"; git -C "$R" add -A; git -C "$R" commit -q -m y
+printf '      - run: |\n          echo hi\n        %s why env is set\n        env:\n          FOO: bar\n' "$HASH" >> "$R/src/w.yml"; stage; want "a comment at the key indent after a sequence-item block scalar is refused" 1
+mkrepo
+printf 'steps:\n' > "$R/src/w.yml"; git -C "$R" add -A; git -C "$R" commit -q -m y
+printf '  note: x@0123456789abcdef0123456789abcdef01234567 %s v2 explains retry\n' "$HASH" >> "$R/src/w.yml"; stage; want "a version-looking comment on a non-uses line is refused" 1
+mkrepo
+printf 'steps:\n' > "$R/src/w.yml"; git -C "$R" add -A; git -C "$R" commit -q -m y
+printf '  - uses: actions/checkout@0123456789abcdef0123456789abcdef01234567 %s v4.2.2 and more prose\n' "$HASH" >> "$R/src/w.yml"; stage; want "a pin tag followed by prose is refused" 1
 
 echo
 echo "test-check-new-comments: $PASS passed, $FAIL failed"

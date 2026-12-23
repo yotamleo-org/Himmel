@@ -18,6 +18,7 @@ note() { echo "guard-merge-compound: $1 - not checked (fail open)" >&2; exit 0; 
 payload=""
 IFS= read -r -d '' payload 2>/dev/null || true # swallow-ok: read returns 1 at EOF by design; an unreadable stdin leaves payload empty and the fast path passes it
 case "$payload" in *merge-on-green*) ;; *) exit 0 ;; esac
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "guard-merge-compound.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 command -v jq >/dev/null 2>&1 || note "jq not on PATH"
 cmd=$(printf '%s' "$payload" | jq -r '.tool_input.command // empty' 2>/dev/null) || note "unparseable hook input" # swallow-ok: a jq failure fails open with a note
 case "$cmd" in *merge-on-green.sh*) ;; *) exit 0 ;; esac
@@ -77,8 +78,6 @@ W=(); WN=0; cur=""; inword=0
 end_word() { if [ "$inword" = 1 ]; then W[WN]=$cur; WN=$((WN + 1)); fi; cur=""; inword=0; }
 end_segment() { end_word; eval_segment; W=(); WN=0; }
 
-# scan_line: tokenize one line L (no newline) into W, carrying quote state q and a
-# pending heredoc delimiter hd across lines. Sets cont=1 on a trailing backslash.
 scan_line() {
     local n=${#L} j=0 c
     cont=0

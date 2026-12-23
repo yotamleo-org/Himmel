@@ -15,7 +15,6 @@ has(){ grep -qF -- "$3" "$2" && ok "$1" || bad "$1: [$3] not in $2"; }
 lacks(){ grep -qF -- "$3" "$2" && bad "$1: [$3] still in $2" || ok "$1"; }
 pad(){ printf '%s %s\n' "$1" "$(printf '%*s' $(( $2 - ${#1} - 1 )) '' | tr ' ' x)"; }
 
-# answer <file> <should-count> <appendix-count> <line-bytes> [blocking-count]
 answer(){
     {
         echo "## Page verdicts"
@@ -45,12 +44,10 @@ answer(){
 
 run(){ python3 "$tool" "$1" >"$1.out" 2>"$1.err"; echo $?; }
 
-# under the limit: unchanged
 answer "$td/small.md" 2 2 100
 check "small: exit 0" "$(run "$td/small.md")" 0
 cmp -s "$td/small.md" "$td/small.md.out" && ok "small: unchanged" || bad "small: changed"
 
-# over only by the appendix: appendix lines go from the bottom, must-fix stays
 answer "$td/app.md" 3 12 200
 check "appendix: exit 0" "$(run "$td/app.md")" 0
 check "appendix: fits" "$(( $(wc -c <"$td/app.md.out") <= 3072 ))" 1
@@ -60,7 +57,6 @@ check "appendix: every SHOULD kept" "$(grep -c '^- \[SHOULD\]' "$td/app.md.out")
 has "appendix: summary kept" "$td/app.md.out" "docs-review: 9 findings"
 has "appendix: block still closed" "$td/app.md.out" "</details>"
 
-# over above the appendix (the run-6 B shape): appendix gone, last SHOULD cut, BLOCKING kept
 answer "$td/must.md" 7 4 400
 check "must-fix: exit 0" "$(run "$td/must.md")" 0
 check "must-fix: fits" "$(( $(wc -c <"$td/must.md.out") <= 3072 ))" 1
@@ -72,7 +68,6 @@ has "must-fix: pre-existing line kept" "$td/must.md.out" "2 pre-existing (see ap
 has "must-fix: summary kept" "$td/must.md.out" "docs-review: 9 findings"
 has "must-fix: stderr counts the cut" "$td/must.md.err" "SHOULD line(s)"
 
-# only BLOCKING left and still over: exit 1, sent back once
 answer "$td/block.md" 1 1 600 6
 check "blocking: exit 1" "$(run "$td/block.md")" 1
 check "blocking: all six kept" "$(grep -c '^- \[BLOCKING\]' "$td/block.md.out")" 6

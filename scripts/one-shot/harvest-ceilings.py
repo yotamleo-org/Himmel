@@ -652,7 +652,7 @@ def directive_in(line):
 def whole_file_rows(paths):
     lint = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lint")
     r = subprocess.run(["awk", "-f", os.path.join(lint, "ticket-refs.awk"),
-                        "-v", "allow=" + os.path.join(lint, "ticket-ref-allow.tsv"), "-v", "mode=exempt"],
+                        "-v", "allow=" + os.path.join(lint, "ticket-ref-allow.tsv"), "-v", "mode=comment-exempt"],
                        input="\n".join(paths) + "\n", capture_output=True, text=True, env=dict(os.environ, LC_ALL="C"))
     if r.returncode != 0:
         die("ticket-refs.awk exempt mode failed: %s" % r.stderr.strip())

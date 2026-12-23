@@ -1,4 +1,7 @@
+import { ISSUE_KEY } from '../release/operator-acts.js';
+import { placeBacklog } from '../backlog.js';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -9,10 +12,11 @@ import { refuseTestJiraPost } from '../live-test-guard.js';
 import { writeJiraBreadcrumb } from '../breadcrumb.js';
 import { markdownToAdf } from '../adf.js';
 import { pinnedSha } from '../release/pinned.js';
-import { newestFixVersionEntry, type Getter } from '../release/version-writes.js';
+import { boundWriter, newestFixVersionEntry, type Getter } from '../release/version-writes.js';
 import { repairRun, RequestRefused } from '../release/repair-run.js';
 import { doorJudge, earlierThan } from '../release/door.js';
 import { bucketGitleaks, goAnswer } from '../release/go-answer.js';
+import { bridgeWords } from '../release/bridge-words.js';
 import { verifyUpdate } from '../release/operator-words-spawn.js';
 import { readBodyFile } from './body-file.js';
 import { defaultRoot } from './mirror.js';
@@ -22,31 +26,34 @@ import { checkConsoleOverride } from './intake-gate.js';
 import { attemptLaunch, repairStateOf } from '../release/repair-state.js';
 import { readAdmissions, underTmp } from './admissions-ledger.js';
 import { parseFrozen } from './version-freeze.js';
+import { specSignerPolicy } from '../../../lib/policy.mjs';
 import { coreCheckBatch, coreGroupLines, loadCoreInputs } from './core-check.js';
 import {
-  ack, apply, bucketCheck, clearProposedLabels, coreBypass, coreSnapshot, declare, decisionWords, fold, freeze, operatorFence, JudgeReplyError, leaseAcquire, leaseRelease, operatorDecision, outOfVersion, OUT_OF_VERSION_MS, PLACEHOLDER, PULL_MAX, pull, readMirror, releaseForProject, reopen, request as releaseRequest, requestWithWords, reviewed, rmRun, rmRunSummary, signSpec, specCheck, specReview, standing, state, takeover, withdraw,
+  ack, apply, bucketCheck, chainFault, clearProposedLabels, coreBypass, coreSnapshot, declare, decisionWords, fold, freeze, operatorFence, JudgeReplyError, LIVE_LOOKUP_MS, LIVE_READS, leaseAcquire, leaseRelease, operatorDecision, outOfVersion, repin, repinReview, pinCheck, OUT_OF_VERSION_MS, PLACEHOLDER, PULL_MAX, pull, readMirror, releaseForProject, reopen, request as releaseRequest, requestWithWords, reviewed, rmRun, rmRunSummary, signSpec, specCheck, specReview, standing, state, takeover, withdraw,
   type ApprovalAlert, type Ctx, type FoldItem, type JiraPort, type Judge, type RunRecord, type StateOut,
 } from '../release/engine.js';
+import { allowance, allowanceStatus, anchorOnly, AnchorError } from '../release/allowance.js';
 import { signCheck, signerCheck, specSigner, type SignerAlert } from '../release/spec-sign.js';
 import { admissionBudget, commentLeaks, leakDiff, leakLine } from '../release/leaks.js';
 import { releaseDir, releaseKeyPath, releaseRoot } from '../release/paths.js';
 import { terminalOf } from '../release/reducer.js';
+import { decisionDrift, decisionStatus, type StatusRow } from '../release/decision-drift.js';
+import { applyDecision, type ApplyOptions } from '../release/decision-apply.js';
+import { loadOrThrow, vName } from '../release/engine-core.js';
 import type { VersionLines } from '../release/lines.js';
 import { mergedPrOf } from '../release/close-placement.js';
 import { isSerious, type TicketFacts } from '../release/operator-work.js';
 import type { IssueSnap, Op, OperatorKind, Verb } from '../release/types.js';
 
-// `jira release <sub>`: the CLI face of the release engine.
-// Callers in other languages read `jira release state <R> --json`.
-
 export const liveJira: JiraPort & { addLabels(key: string, labels: string[]): Promise<void>; issue(key: string, opts?: { signal?: AbortSignal }): Promise<IssueSnap | null> } = {
+  placeBacklog,
   async fixVersions(key) {
     const got = await request<{ fields?: { fixVersions?: Array<{ name?: string }> } }>('GET', `/issue/${key}?fields=fixVersions`);
     return (got.fields?.fixVersions ?? []).map((v) => v.name ?? '');
   },
   newestFixVersionEntry: (key) => newestFixVersionEntry(<T>(path: string) => request<T>('GET', path), key),
-  async setFixVersion(key, op, version, leave) {
-    await setFixVersion(key, op, version, 'rm-apply', leave);
+  async setFixVersion(key, op, version, leave, bound) {
+    await setFixVersion(key, op, version, bound ? boundWriter('rm-apply', bound) : 'rm-apply', leave);
     writeJiraBreadcrumb(key);
   },
   async findComment(key, marker) {
@@ -134,7 +141,6 @@ export function ctxFor(release: string, mirrorRoot?: string): Ctx {
   if (!/^[A-Za-z0-9._-]+$/.test(release) || release === '.' || release === '..') throw new Error(`release: bad release name '${release}'`);
   const dir = releaseDir(release);
   const keyPath = releaseKeyPath(release);
-  // A test run never writes the operator's live release state.
   for (const p of process.env.VITEST ? [dir, keyPath] : []) {
     if (!underTmp(p)) throw new Error(`release: ${p} is outside the temp dir under vitest; set HIMMEL_RELEASE_STATE_DIR and HIMMEL_RELEASE_KEY_DIR`);
   }
@@ -226,7 +232,7 @@ function linesText(v: string, l: VersionLines): string[] {
     const from = l.days.length > 7 ? l.days[l.days.length - 8] : null;
     const rise = (f: 'came_in' | 'done') => last[f] - (from ? from[f] : 0);
     const notOperator = l.left.filter((x) => x.authority !== 'operator').length;
-    out.push(`${v} as of ${l.as_of}: came in ${last.came_in} (+${rise('came_in')} in ${n} days), done ${last.done} (+${rise('done')}; ${last.closed_undelivered} closed without delivery), left ${last.left} (${notOperator} not by the operator), open ${last.open} (came in, not done, not left)`);
+    out.push(`${v} as of ${l.as_of}: came in ${last.came_in} (+${rise('came_in')} in ${n} days), done ${last.done} (+${rise('done')}; ${last.closed_undelivered} closed without delivery), left ${last.left} (${notOperator} not by the operator), open ${last.open} (came in, not done, not left), Jira open ${l.jira.open}`);
     const arrived: Record<string, number> = {};
     let serious = 0;
     for (const d of l.days.slice(-n)) {
@@ -236,16 +242,15 @@ function linesText(v: string, l: VersionLines): string[] {
     const reasons = Object.entries(arrived).sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0])).map(([why, k]) => `${why} ${k}`);
     out.push(`${v} arrived in ${n} days: ${reasons.join(', ') || 'none'}`, `${v} arrived serious in ${n} days: ${serious}`);
   } else {
-    out.push(`${v} as of ${l.as_of}: came in 0, done 0, left 0, open 0 (came in, not done, not left)`);
+    out.push(`${v} as of ${l.as_of}: came in 0, done 0, left 0, open 0 (came in, not done, not left), Jira open ${l.jira.open}`);
   }
   const named = [...PRIORITY_ORDER, ...Object.keys(l.open_by_priority).filter((p) => !PRIORITY_ORDER.includes(p) && p !== 'none').sort(), 'none'];
   const byPriority = named.filter((p) => l.open_by_priority[p]).map((p) => `${p} ${l.open_by_priority[p]}`);
   out.push(`${v} open by priority: ${byPriority.join(', ') || 'none'}`);
   const o = l.oldest_untouched;
   out.push(o ? `${v} oldest untouched: ${o.key}, waiting ${o.days} days since ${o.since}` : `${v} oldest untouched: none`);
-  if (l.unrecorded.open.length || l.unrecorded.closed.length) {
-    out.push(`${v} in Jira with no ledger record: ${l.unrecorded.open.length} open, ${l.unrecorded.closed.length} closed (keys in --json)`);
-  }
+  const a = l.apart;
+  out.push(`${v} against Jira (mirror ${l.jira.synced}): open ${l.jira.open} = ${last?.open ?? 0} counted + ${l.unrecorded.open.length} with no ledger record (${a.admitted.open.length} with a counted admissions row) + ${a.left_member.open.length} left (by a ruling or a re-freeze), still in Jira - ${a.counted_not_member.open.length} counted, no longer in Jira; closed ${l.jira.closed} = ${last?.done ?? 0} + ${l.unrecorded.closed.length} (${a.admitted.closed.length}) + ${a.left_member.closed.length} - ${a.counted_not_member.closed.length}`);
   if (l.done_undated) out.push(`${v} done with no date: ${l.done_undated}`);
   return out;
 }
@@ -275,7 +280,6 @@ export function renderState(s: StateOut, budgets: Record<string, number> = {}): 
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
 
-// The owner/name of this checkout's origin remote, or null: the slug the repair's gh lookups name.
 function originSlug(): string | null {
   const r = spawnSync('git', ['-C', repoRoot, 'remote', 'get-url', 'origin'], { encoding: 'utf8', timeout: 10_000 });
   const slug = r.status === 0 ? r.stdout.trim().replace(/(\.git)?\/?$/, '').replace(/^.*[:/]([^:/]+\/[^:/]+)$/, '$1') : '';
@@ -316,14 +320,24 @@ export function sendSignerAlert(a: SignerAlert, timeoutMs = SIGNER_ALERT_TIMEOUT
   }
 }
 
+const readbackScript = () => join(repoRoot, 'scripts', 'handover', 'chief-kit', 'reply-readback.sh');
+
+export function runReadbackGate(script = readbackScript()): void {
+  const hookRunner = createRequire(import.meta.url)(join(repoRoot, 'scripts', 'hooks', 'run-hook-with-bash.js')) as { resolveBash: () => string | null };
+  const bash = hookRunner.resolveBash();
+  if (!bash) throw new Error('release operator spec: the read-back gate cannot run (no usable bash); no record written');
+  const r = spawnSync(bash, [script, 'gate'], { encoding: 'utf8', timeout: 30_000, shell: false });
+  if (r.status === 0) return;
+  const why = r.error ? r.error.message : r.signal ? `killed by ${r.signal}` : `exit ${r.status}`;
+  throw new Error(`release operator spec: the operator read-back gate refused (${why}); no record written\n${(r.stderr ?? '').trim()}`.trimEnd());
+}
+
 export const SPEC_CC_TIMEOUT_MS = 60_000;
 
 export interface SpecCopyArgs { oid: string; keys: string; spec: string; sha: string; page: string }
 
 const specCopyScript = () => join(repoRoot, 'scripts', 'handover', 'chief-kit', 'spec-cc.sh');
 
-// The minerva page of a signed row, only when the row's SPEC verdict seals it (CONTENT-SHA256 <sha> <page>) and
-// the page on disk still hashes to that sha; null otherwise, and the copy goes as a text line.
 export function sealedPage(row: { spec_path?: string | null; verdicts?: Array<{ path: string; sha256: string }> }): string | null {
   if (!row.spec_path) return null;
   const page = row.spec_path.replace(/\.md$/, '.html');
@@ -348,7 +362,6 @@ export function runSpecCopy(a: SpecCopyArgs, timeoutMs = SPEC_CC_TIMEOUT_MS): nu
     console.error(`release: ${seam} is set outside a test fixture (HIMMEL_TEST_FIXTURE is not 1); the spec copy is not sent`);
     return 1;
   }
-  // GNU timeout signals its whole process group, so a send the script started (bun, the sender) dies with it; spawnSync's own timeout reaches only bash.
   const args = [specCopyScript(), a.oid, a.keys, a.spec, a.sha, a.page];
   const opts = { stdio: ['ignore', 'inherit', 'inherit'] as ['ignore', 'inherit', 'inherit'], timeout: timeoutMs + 5_000, killSignal: 'SIGKILL' as const };
   const bounded = spawnSync('timeout', ['-k', '2', String(timeoutMs / 1000), 'bash', ...args], opts);
@@ -374,7 +387,6 @@ export function judgeFor(_ctx: Ctx): Judge {
   return doorJudge;
 }
 
-// The budget lives on the Jira version; an unreachable Jira shows the count alone.
 async function admissionBudgets(versions: string[]): Promise<Record<string, number>> {
   const out: Record<string, number> = {};
   const project = projectKey();
@@ -384,11 +396,11 @@ async function admissionBudgets(versions: string[]): Promise<Record<string, numb
       const budget = admissionBudget(known.find((k) => k.name === v)?.description);
       if (budget !== undefined) out[v] = budget;
     }
-  } catch { /* count only */ }
+  } catch { }
   return out;
 }
 
-const READ_ONLY_VERBS = new Set(['state', 'leaks', 'spec-check', 'signer-check', 'sign-check', 'core-check', 'core-check-batch', 'bucket-check']);
+const READ_ONLY_VERBS = new Set(['state', 'drift', 'leaks', 'spec-check', 'signer-check', 'sign-check', 'core-check', 'core-check-batch', 'bucket-check', 'allowance-status']);
 
 /** Each repair read carries its own deadline: the fetch has none, so a hung read must end the run, not hang it. */
 export const REPAIR_READ_DEADLINE_MS = 5000;
@@ -423,7 +435,7 @@ function refuseTestWrite(verb: string): void {
   try {
     root = releaseRoot();
   } catch {
-    return; // the verb reports the unset state itself
+    return;
   }
   const r = spawnSync('bash', [TEST_RUN_GUARD, 'check', `jira-release-${verb}`, root], { stdio: ['ignore', 'inherit', 'inherit'] });
   if (r.status === 77) throw new Error(`release ${verb}: refused, nothing was written`);
@@ -443,18 +455,91 @@ export function refuseTestKeyMint(release: string): void {
 }
 
 /** The release verbs that write to Jira: apply sets fix versions and posts the receipt; rm-run applies. */
-const JIRA_POSTING_VERBS = new Set(['apply', 'rm-run']);
+const JIRA_POSTING_VERBS = new Set(['apply', 'rm-run', 'decision-apply']);
+
+async function applyAndReport(ctx: Ctx, oId: string, o: ApplyOptions): Promise<void> {
+  const got = await applyDecision(ctx, oId, judgeFor(ctx), o);
+  for (const l of got.lines) (l.startsWith('UNAPPLIED ') ? console.error : console.log)(l);
+  for (const h of got.hints) console.error(`hint: ${h}`);
+  if (got.unapplied.length) process.exitCode = 2;
+}
+
+const PLACEMENT_OPS = new Set(['add', 'remove', 'move']);
+
+const driftLine = (r: StatusRow): string =>
+  `DRIFT ${r.o} ${r.key} ${r.op} ${vName(r.from)}→${vName(r.to)} jira=${r.jira === 'unknown' ? 'unknown' : r.jira.join(',') || 'none'} `
+  + (r.request ?? (r.ruling ? `${r.ruling.id} ${r.ruling.phase}` : 'unfiled'));
+
+async function liveVersions(ctx: Ctx, keys: string[]): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
+  const queue = [...keys];
+  const read = async (key: string): Promise<void> => {
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      const got = await Promise.race([
+        ctx.jira.fixVersions(key),
+        new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('timeout')), LIVE_LOOKUP_MS); }),
+      ]);
+      out.set(key, got);
+    } catch {
+      out.delete(key);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  const worker = async (): Promise<void> => {
+    for (let key = queue.shift(); key !== undefined; key = queue.shift()) await read(key);
+  };
+  await Promise.all(Array.from({ length: Math.min(LIVE_READS, queue.length) }, worker));
+  return out;
+}
+
+async function driftOf(release: string, o: { version?: string; keys?: string; mirrorRoot?: string }): Promise<void> {
+  const ctx = ctxFor(release, o.mirrorRoot);
+  const fault = chainFault(ctx);
+  if (fault !== undefined) {
+    console.log(`UNKNOWN ${fault}`);
+    process.exitCode = 1;
+    return;
+  }
+  const l = loadOrThrow(ctx);
+  const issues = readMirror(ctx.mirrorRoot).issues;
+  if (issues === null) {
+    console.log('UNKNOWN mirror');
+    process.exitCode = 1;
+    return;
+  }
+  const terminal = (k: string): string | null => terminalOf(issues.get(k));
+  const open = decisionStatus(l, () => undefined, terminal).filter((r) => !r.terminal).map((r) => r.key);
+  const held = await liveVersions(ctx, open);
+  const rows = decisionStatus(l, (k) => held.get(k), terminal);
+  const drift = decisionDrift(rows, o.version);
+  for (const r of drift) console.log(driftLine(r));
+  for (const key of list(o.keys)) {
+    const r = rows.find((x) => x.key === key);
+    if (!r) console.log(`NONE ${key}`);
+    else if (r.terminal) console.log(`TERMINAL ${key}`);
+    else if (r.landed === true) console.log(`OK ${r.o} ${key}`);
+  }
+  console.log(`DRIFT ${release}${o.version ? ` ${o.version}` : ''}: ${drift.length} rows`);
+  if (drift.length) process.exitCode = 1;
+}
 
 export function registerRelease(program: Command): void {
   const rel = program.command('release').description('Release ledger: placement rulings, lease and burn-down state');
+  rel.command('repair-backlog <keys...>')
+    .description('Preview legacy backlog label repairs for explicit issue keys')
+    .option('--apply', 'Perform the reported transitions and label removals')
+    .action(async (keys: string[], o: { apply?: boolean }) => {
+      if (keys.some((key) => !ISSUE_KEY.test(key))) throw new Error('Expected Jira issue keys');
+      for (const key of new Set(keys)) console.log(await placeBacklog(key, 'repair', !!o.apply));
+    });
   rel.hook('preAction', (_release, action) => {
-    // leaks reads unless --comment is set: that posts a real Jira comment and updates the breadcrumb state.
     const verb = action.name();
     const postsToJira = action.parent === rel
-      && ((verb === 'leaks' && Boolean(action.opts().comment)) || JIRA_POSTING_VERBS.has(verb));
+      && ((verb === 'leaks' && Boolean(action.opts().comment)) || (verb === 'repair-backlog' && Boolean(action.opts().apply)) || JIRA_POSTING_VERBS.has(verb));
     if (postsToJira) refuseTestJiraPost(`release ${verb}`);
-    // repair reads unless --apply is set: that files requests and writes ledger rows, so it is read-only by option, not by verb.
-    const readOnly = action.parent === rel && (READ_ONLY_VERBS.has(verb) || (verb === 'repair' && !action.opts().apply)) && !postsToJira;
+    const readOnly = action.parent === rel && (READ_ONLY_VERBS.has(verb) || ((verb === 'repair' || verb === 'repair-backlog') && !action.opts().apply)) && !postsToJira;
     if (!readOnly) refuseTestWrite(verb);
   });
 
@@ -468,6 +553,13 @@ export function registerRelease(program: Command): void {
       console.log(o.json ? JSON.stringify({ ...s, admission_budget: budgets }, null, 2) : renderState(s, budgets));
       if (s.status !== 'OK') process.exitCode = 3;
     });
+
+  rel.command('drift <release>')
+    .description('Placement decisions Jira does not match, read live: DRIFT lines then a count; exit 1 on any row, a chain fault or an unreadable mirror. Read-only')
+    .option('--version <v>', 'Only rows that move into or out of this version')
+    .option('--keys <list>', 'Comma-separated keys; each also prints OK, NONE or TERMINAL')
+    .option('--mirror-root <dir>', 'Jira mirror directory (default: the JIRA_PROJECT_KEY mirror)')
+    .action((release: string, o: { version?: string; keys?: string; mirrorRoot?: string }) => driftOf(release, o));
 
   rel.command('leaks <version>')
     .description('Open tickets in a frozen version that are in neither its frozen set nor the admissions ledger')
@@ -490,25 +582,42 @@ export function registerRelease(program: Command): void {
     .description('Per key: SPEC ok, SPEC-STALE or NO-SPEC from the signed spec records of every declared release; exit 1 unless all are SPEC ok')
     .option('--mirror <dir>', 'Jira mirror directory, for a sub-task\'s parent (default: the JIRA_PROJECT_KEY mirror)')
     .option('--kinds <list>', 'Comma-separated record kinds that count: spec, spec-review', 'spec')
-    .action((keys: string[], o: { mirror?: string; kinds: string }) => {
+    .option('--plan <file>', 'A plan file each SPEC ok key\'s live record must bind by realpath and sha256; a key that does not prints PLAN-UNBOUND on stderr, and the exit is 1')
+    .action((keys: string[], o: { mirror?: string; kinds: string; plan?: string }) => {
       const kinds = list(o.kinds);
       const bad = kinds.filter((k) => k !== 'spec' && k !== 'spec-review');
       if (!kinds.length || bad.length) throw new Error(`release spec-check: --kinds takes spec and spec-review, not '${o.kinds}'`);
       const mirror = o.mirror ?? (process.env.JIRA_PROJECT_KEY ? defaultRoot(process.env.JIRA_PROJECT_KEY) : null);
-      const r = specCheck(process.env, keys, mirror, { kinds: kinds as OperatorKind[] });
+      const r = specCheck(process.env, keys, mirror, { kinds: kinds as OperatorKind[], plan: o.plan });
       for (const l of r.lines) console.log(l);
+      for (const n of r.notes) console.error(n);
       for (const warning of r.warnings) console.error(`WARN ${warning}`);
       if (!r.ok) process.exitCode = 1;
     });
 
   rel.command('signer-check <keys...>')
-    .description('Per key: SIGNER <K> chief|operator <governing id|default>, SIGNER <K> operator <id> via <V>, or UNKNOWN <K> <why>; who must sign its spec now. Read-only; exit 0')
+    .description('Per key: SIGNER <K> chief|operator <governing id|policy:always-operator|default>, SIGNER <K> operator <id> via <V>, or UNKNOWN <K> <why>; who must sign its spec now. The answer follows policy.specSignerPolicy in ~/.himmel/config.json. Read-only; exit 0')
     .option('--spec <file>', 'A spec file: a ticket its header names at operator voids the chief for every key')
     .option('--mirror <dir>', 'Jira mirror directory, for a sub-task\'s parent (default: the JIRA_PROJECT_KEY mirror)')
     .action((keys: string[], o: { spec?: string; mirror?: string }) => {
       const mirror = o.mirror ?? (process.env.JIRA_PROJECT_KEY ? defaultRoot(process.env.JIRA_PROJECT_KEY) : null);
       const specText = o.spec === undefined ? undefined : readFileSync(o.spec, 'utf8');
-      for (const l of signerCheck(process.env, keys, mirror, { specText })) console.log(l);
+      const policy = specSignerPolicy();
+      console.error(`signer policy: ${policy.value} (${policy.layer})${policy.value === 'invalid' ? ': ' + policy.reason : ''}`);
+      for (const l of signerCheck(process.env, keys, mirror, { specText, policy })) console.log(l);
+    });
+
+  rel.command('allowance-status')
+    .description('A version\'s live-proof spend allowance, read fail-closed from every declared release\'s signed operator chain, with the release root, its bucket and seam_moved. Read-only')
+    .requiredOption('--version <v>', 'The version whose allowance to read')
+    .requiredOption('--json', 'Print the result as JSON')
+    .action((o: { version: string }) => {
+      try {
+        console.log(JSON.stringify(allowanceStatus(o.version)));
+      } catch (e) {
+        console.error((e as Error).message.replace(/[\r\n]+/g, ' '));
+        process.exitCode = 2;
+      }
     });
 
   rel.command('sign-check')
@@ -622,7 +731,7 @@ export function registerRelease(program: Command): void {
     .option('--decision <n>', 'The operator decision whose words this request records (its specs/decisions verbatim file); optional for every filer, since the door rules the request')
     .option('--words <text>', 'The operator\'s exact words in that file; with --decision, recorded as an O- record the request cites')
     .option('--required-by <key>', 'The open current-version ticket that cannot close without this one: records the remainder in the evidence (follow_up_of, remainder)')
-    .option('--chief-reason <reason>', 'The chief places the ticket at --to with this reason (console session only, never from a worker); never later than a version the key holds')
+    .option('--chief-reason <reason>', 'The chief places the ticket at --to with this reason (chief session only, never from a worker); never later than a version the key holds')
     .option('--mirror-root <dir>', 'Jira mirror directory (default: the JIRA_PROJECT_KEY mirror)')
     .action(async (release: string, o: { verb: string; key: string; from: string; to: string; why: string; evidence: string; decision?: string; words?: string; requiredBy?: string; chiefReason?: string; mirrorRoot?: string }) => {
       if (!['INTAKE', 'REVERSION', 'DISCHARGE'].includes(o.verb)) throw new Error('release request: --verb is INTAKE, REVERSION or DISCHARGE');
@@ -642,17 +751,18 @@ export function registerRelease(program: Command): void {
         await neverOut(ctx, o.key, ver(o.to));
         Object.assign(evidence, { chief_placement: { reason, ts: ctx.now().toISOString() } });
       }
-      // An out-of-version approval is work permission only (the repair's work check reads it); it files no placement and is no authority for one.
-      // A placement is queued, or refused, by the same checks with or without it.
       if (o.decision !== undefined && o.words === undefined) throw new RequestRefused('release request: --decision needs --words "<the operator\'s exact words>"');
       if (o.words !== undefined && o.decision === undefined) throw new RequestRefused('release request: --words needs --decision <n>, the decision whose file holds them');
       const row = { verb: o.verb as Verb, key: o.key, from_v: ver(o.from), to_v: ver(o.to), why: o.why };
       refuseRequest(ctx, { ...row, evidence: evidence as Record<string, unknown>, origin: 'cli' });
       if (o.decision !== undefined && o.words !== undefined) {
-        const got = requestWithWords(ctx, { ...row, evidence: evidence as Record<string, unknown>, from: 'console' }, { decision: o.decision, words: o.words });
+        const applies = o.verb === 'INTAKE' || o.verb === 'REVERSION';
+        if (applies) refuseTestJiraPost('release request');
+        const got = requestWithWords(ctx, { ...row, evidence: evidence as Record<string, unknown>, from: 'console' }, { decision: o.decision, words: o.words, pointer: applies });
         console.log(`OPERATOR ${got.operator.id} (decision ${o.decision}, the operator's words)`);
         if (got.withdrawn) console.log(`WITHDRAWN ${got.withdrawn.req} (${got.withdrawn.state})`);
         console.log(`REQ ${got.request.req}`);
+        if (applies) await applyAndReport(ctx, got.operator.id, { justRecorded: true });
         return;
       }
       const r = releaseRequest(ctx, { ...row, evidence: evidence as Record<string, unknown>, from: 'console' });
@@ -660,6 +770,15 @@ export function registerRelease(program: Command): void {
       if (r.state !== 'open' && !r.state.startsWith('claimed:')) {
         console.error(`release request: ${r.req} is already ${r.state} and nothing in this ask is new, so none was queued; \`jira release state ${release} --json\` lists its refused_asks remedy (new facts or evidence, the operator's words, or an ack)`);
       }
+    });
+
+  rel.command('decision-apply <release> <oid>')
+    .description('Apply a recorded placement decision to Jira now: the same step as `operator decision`, for a row that is still unapplied (the chief)')
+    .option('--mirror-root <dir>', 'Jira mirror directory (default: the JIRA_PROJECT_KEY mirror)')
+    .action(async (release: string, oid: string, o: { mirrorRoot?: string }) => {
+      const ctx = ctxFor(release, o.mirrorRoot);
+      operatorFence(ctx);
+      await applyAndReport(ctx, oid, { onWill: (line) => console.log(line) });
     });
 
   rel.command('pull <release>')
@@ -688,7 +807,6 @@ export function registerRelease(program: Command): void {
       const ctx = ctxFor(release);
       const r = withdraw(ctx, o);
       console.log(`WITHDRAWN ${r.req} (${r.state}): ${r.reason}`);
-      // Withdraw is ledger-only; an INTAKE's proposal ends here, so its proposed-* label goes. The request is already withdrawn if this throws.
       if (r.verb === 'INTAKE') await clearProposedLabels(ctx.jira, r.key);
     });
 
@@ -720,7 +838,6 @@ export function registerRelease(program: Command): void {
     .action(async (release: string, o: { doc?: string; mirrorRoot?: string }) => {
       const ctx = ctxFor(release, o.mirrorRoot);
       const stop = new AbortController();
-      // With its last listener gone, Node restores the default action, so a second signal kills as before.
       const signals: NodeJS.Signals[] = ['SIGTERM', 'SIGINT', 'SIGHUP'];
       const onSignal = (sig: NodeJS.Signals) => {
         for (const s of signals) process.off(s, onSignal);
@@ -855,11 +972,13 @@ export function registerRelease(program: Command): void {
     .option('--to <version>', 'Target version, or backlog', 'backlog')
     .option('--words <text>', 'The operator\'s exact words, checked against the --decision verbatim file; the row is a words record')
     .option('--verbatim-file <path>', 'Legacy form: the operator\'s words, verbatim, unchecked (never a words record)')
-    .action((release: string, o: { decision: string; keys: string; op: string; from: string; to: string; words?: string; verbatimFile?: string }) => {
+    .action(async (release: string, o: { decision: string; keys: string; op: string; from: string; to: string; words?: string; verbatimFile?: string }) => {
       if ((o.words === undefined) === (o.verbatimFile === undefined)) {
         throw new Error('release operator decision: give --words or --verbatim-file, exactly one');
       }
       const ctx = ctxFor(release);
+      const applies = PLACEMENT_OPS.has(op(o.op, o.from, o.to).kind);
+      if (applies) refuseTestJiraPost('release operator decision');
       const r = operatorDecision(ctx, {
         decision: o.decision, keys: list(o.keys), op: op(o.op, o.from, o.to).kind, from_v: ver(o.from), to_v: ver(o.to),
         ...(o.words !== undefined
@@ -867,6 +986,32 @@ export function registerRelease(program: Command): void {
           : { verbatim: readBodyFile(o.verbatimFile as string, '--verbatim-file').trim() }),
       });
       console.log(`${r.id} recorded; cite it as --authority operator --ref ${r.id}`);
+      if (applies) await applyAndReport(ctx, r.id, { justRecorded: true });
+    });
+  operator.command('repin <release>')
+    .description('Record that a pinned decision file drifted; appends a row, never replaces the original pin')
+    .requiredOption('--row <id>', 'The operator row whose pin drifted')
+    .requiredOption('--class <class>', 'header | framing | superseding (superseding is flagged for chief review)')
+    .requiredOption('--reason <text>', 'Why the file drifted')
+    .option('--prior-bytes <path>', 'The bytes the row was signed on (mandatory)')
+    .action((release: string, o: { row: string; class: string; reason: string; priorBytes?: string }) => {
+      const r = repin(ctxFor(release), { row: o.row, cls: o.class, reason: o.reason, priorBytes: o.priorBytes });
+      console.log(`${r.id} repin of ${o.row} (${o.class})${o.class === 'superseding' ? '; flagged for chief review' : ''}`);
+    });
+  operator.command('repin-review <release>')
+    .description('Record the chief\'s review of a superseding repin row; until then pin-check fails closed on PIN REVIEW')
+    .requiredOption('--row <id>', 'The superseding repin row (from `repin`)')
+    .requiredOption('--note <text>', 'What the chief reviewed')
+    .action((release: string, o: { row: string; note: string }) => {
+      const r = repinReview(ctxFor(release), { row: o.row, note: o.note });
+      console.log(`${r.id} review of ${o.row}`);
+    });
+  operator.command('pin-check <release>')
+    .description('Check every decision-file pin resolves to the bytes it was signed on; exit 1 on drift')
+    .action((release: string) => {
+      const r = pinCheck(ctxFor(release));
+      for (const l of r.lines) console.log(l);
+      if (!r.ok) process.exitCode = 1;
     });
   operator.command('go-answer')
     .description('Record the operator\'s Telegram answer to a go-code ask (the bypass service only; refused in any Claude session)')
@@ -891,6 +1036,23 @@ export function registerRelease(program: Command): void {
       } catch (e) {
         console.error((e as Error).message.replace(/[\r\n]+/g, ' '));
         process.exitCode = 2;
+      }
+    });
+  operator.command('bridge-words <release>')
+    .description('Record the operator\'s Telegram line on each ticket the bridge filed (exit 3 on any refusal)')
+    .option('--max <n>', 'Candidates per run', '3')
+    .option('--dry-run', 'Run every check and write nothing')
+    .action(async (release: string, o: { max: string; dryRun?: boolean }) => {
+      try {
+        if (!/^[1-9]\d*$/.test(o.max)) throw new Error('--max is a positive number');
+        const out = await bridgeWords(ctxFor(release), { max: Number(o.max), dryRun: o.dryRun }, {
+          verify: (id) => verifyUpdate(id), gitleaks: (file) => bucketGitleaks(file, process.env),
+        });
+        for (const l of out.lines) console.log(l);
+        if (out.refused) process.exitCode = 3;
+      } catch (e) {
+        console.error((e as Error).message.replace(/[\r\n]+/g, ' '));
+        process.exitCode = 3;
       }
     });
   operator.command('standing <release>')
@@ -926,8 +1088,10 @@ export function registerRelease(program: Command): void {
       if (o.signer === 'chief' && (o.verbatimFile === undefined || o.words !== undefined)) {
         throw new Error('release operator spec: a chief signature needs --decision and --verbatim-file, not --words');
       }
+      runReadbackGate();
       const r = signSpec(ctxFor(release), {
         keys: list(o.keys), spec: o.spec, plan: o.plan, sourceRoot: o.sourceRoot, verdicts: o.verdict, decision: o.decision, supersedes: o.supersedes,
+        policy: specSignerPolicy(),
         ...(o.signer === 'operator'
           ? { signer: 'operator' as const, words: o.words, alert: (a: SignerAlert) => sendSignerAlert(a) }
           : { signer: 'chief' as const, verbatim: readBodyFile(o.verbatimFile as string, '--verbatim-file').trim() }),
@@ -975,8 +1139,9 @@ export function registerRelease(program: Command): void {
     .requiredOption('--keys <list>', 'Comma-separated keys the bypass covers')
     .requiredOption('--decision <n>', 'Operator decision number')
     .requiredOption('--verbatim-file <path>', 'The operator\'s words, verbatim')
-    .action((release: string, o: { keys: string; decision: string; verbatimFile: string }) => {
-      const r = coreBypass(ctxFor(release), { keys: list(o.keys), decision: o.decision, verbatim: readBodyFile(o.verbatimFile, '--verbatim-file').trim() });
+    .option('--waive-spec', 'The operator waives the signed-spec requirement for these keys')
+    .action((release: string, o: { keys: string; decision: string; verbatimFile: string; waiveSpec?: boolean }) => {
+      const r = coreBypass(ctxFor(release), { keys: list(o.keys), decision: o.decision, verbatim: readBodyFile(o.verbatimFile, '--verbatim-file').trim(), waiveSpec: o.waiveSpec });
       console.log(`${r.id} core-bypass for ${(r.keys ?? []).join(', ')}`);
     });
   operator.command('out-of-version <release>')
@@ -997,6 +1162,32 @@ export function registerRelease(program: Command): void {
       const keys = readFileSync(o.keysFile, 'utf8').split('\n').map((l) => l.trim()).filter((l) => l !== '' && !l.startsWith('#'));
       const r = coreSnapshot(ctxFor(release), { keys });
       console.log(`${r.id} core-snapshot of ${(r.keys ?? []).length} keys`);
+    });
+  operator.command('allowance <release>')
+    .description('Set a version\'s live-proof spend allowance: the operator at a terminal no Claude session started (refused in any agent session and on macOS)')
+    .requiredOption('--version <v>', 'A version of this release')
+    .option('--usd <n>', 'The allowance in USD, at most 6 decimals')
+    .option('--proof <keys...>', 'The proof tickets that may draw on it')
+    .option('--decision <n>', 'Operator decision number')
+    .option('--words <text>', 'The operator\'s words')
+    .option('--anchor-only', 'Write no row: re-read the verified chain and reset the ledger anchor to it')
+    .option('--carry-usd <n>', 'With --anchor-only, book this much as already spent on the version')
+    .action((release: string, o: { version: string; usd?: string; proof?: string[]; decision?: string; words?: string; anchorOnly?: boolean; carryUsd?: string }) => {
+      try {
+        if (o.anchorOnly) {
+          anchorOnly(ctxFor(release), { version: o.version, carryUsd: o.carryUsd });
+          console.log(`ledger anchor for ${o.version} reset to the verified chain of ${release}`);
+          return;
+        }
+        if (o.carryUsd !== undefined) throw new Error('release operator allowance: --carry-usd goes with --anchor-only');
+        const missing = (['usd', 'proof', 'decision', 'words'] as const).filter((k) => o[k] === undefined);
+        if (missing.length) throw new Error(`release operator allowance: missing ${missing.map((k) => `--${k}`).join(', ')}`);
+        const r = allowance(ctxFor(release), { version: o.version, usd: o.usd as string, proofs: o.proof as string[], decision: o.decision as string, words: o.words as string });
+        console.log(`${r.id} allowance $${r.usd} for ${r.version}: ${(r.proofs ?? []).join(', ')}`);
+      } catch (e) {
+        console.error((e as Error).message.replace(/[\r\n]+/g, ' '));
+        process.exitCode = e instanceof AnchorError ? e.exitCode : 2;
+      }
     });
   operator.command('takeover <release>')
     .requiredOption('--epoch <n>', 'The epoch being taken over')

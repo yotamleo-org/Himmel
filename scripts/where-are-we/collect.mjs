@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { isMain } from '../lib/is-main.mjs';
 import { jiraRecords, prRecords, gitRecords } from './lib/collect.mjs';
 import { branchToKey } from './lib/query.mjs';
-import { appendRecords } from './lib/append.mjs';
+import { appendRecords, compactLedger, LEDGER_BOUND_BYTES } from './lib/append.mjs';
 import { readRecords } from './lib/ledger.mjs';
 import { fold, inFlight } from './lib/fold.mjs';
 import { UsageError } from './lib/errors.mjs';
@@ -15,9 +15,6 @@ import { validateRecord } from './lib/schema.mjs';
 import { Diagnostics, diagnostic } from './lib/health.mjs';
 import { collectionLock, createBudget, spawnBounded } from './lib/runtime.mjs';
 
-// Well-formed Jira ticket key, e.g. PROJ-567. Used to filter the
-// active-key set passed into the by-key status query (no JQL injection) and to
-// keep PR keys (#7) out of it.
 const TICKET_KEY_RE = /^[A-Z][A-Z0-9]+-\d+$/;
 
 const JIRA_PAGE = 100;
@@ -25,18 +22,8 @@ const PR_BATCH = 25;
 const MAX_JIRA_PAGES = 100;
 const chunks = (values, size) => Array.from({ length: Math.ceil(values.length / size) }, (_, i) => values.slice(i * size, (i + 1) * size));
 
-// ---------------------------------------------------------------------------
-// Live readers (impure — partial observations carry their errors)
-// ---------------------------------------------------------------------------
-
-// Depth assumption: this file is scripts/where-are-we/collect.mjs, so the two
-// '..' hops on the next line reach the repo root. If this file moves, recount
-// those hops.
 const _repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
-// Keep the exported CLI query shapes compatible. Each all-status key query fits
-// a page; the live reader follows cursors for both discovery and key reads.
-// To-Do tickets enter only through a footprint, never the whole project backlog.
 export function jiraQueries(activeKeys = []) {
   const queries = [
     ['list', '--status', 'In Progress', '--limit', String(JIRA_PAGE)],
@@ -48,8 +35,6 @@ export function jiraQueries(activeKeys = []) {
   return queries;
 }
 
-// Use the installed Jira client's credential loading, deadline and read guard.
-// list's TSV drops statusCategory, so read status JSON through that same client.
 function readJiraPage(request, budget) {
   const common = budget.run('git', ['-C', _repoRoot, 'rev-parse', '--path-format=absolute', '--git-common-dir'], { encoding: 'utf8' }).trim();
   const client = pathToFileURL(join(dirname(common), 'scripts', 'jira', 'dist', 'client.js')).href;
@@ -75,7 +60,9 @@ export function readJira(activeKeys = [], options = {}) {
   const diagnostics = new Diagnostics();
   const query = (args, keys) => {
     let nextPageToken;
+    let failed = false;
     const seen = new Set();
+    const found = [];
     try {
       for (let pageNumber = 0; ; pageNumber++) {
         if (pageNumber >= MAX_JIRA_PAGES) throw new Error('Jira page budget exhausted');
@@ -89,7 +76,7 @@ export function readJira(activeKeys = [], options = {}) {
             diagnostics.add(`invalid Jira observation: ${issue.key ?? 'missing key'}`);
             continue;
           }
-          rows.push({ key: issue.key, status: status.name, statusCategory: status.statusCategory?.key ?? status.statusCategory?.name });
+          found.push({ key: issue.key, status: status.name, statusCategory: status.statusCategory?.key ?? status.statusCategory?.name });
         }
         nextPageToken = page.nextPageToken;
         if (!nextPageToken) {
@@ -100,11 +87,20 @@ export function readJira(activeKeys = [], options = {}) {
         seen.add(nextPageToken);
       }
     } catch (err) {
+      failed = true;
       if (!nextPageToken && keys?.length > 1 && err.identityFailure === true && [400, 404].includes(err.httpStatus)) {
         const middle = Math.ceil(keys.length / 2);
         for (const half of [keys.slice(0, middle), keys.slice(middle)]) query(['list', '--jql', `key in (${half.join(',')})`], half);
       } else diagnostics.add(err);
     }
+    if (!keys) { rows.push(...found); return; }
+    const asked = new Set(keys);
+    rows.push(...found.filter((row) => asked.has(row.key)));
+    const foreign = found.filter((row) => !asked.has(row.key));
+    const unmatched = keys.filter((key) => !found.some((row) => row.key === key));
+    if (failed || !found.length || !unmatched.length) return;
+    if (keys.length === 1) rows.push({ key: keys[0], status: `Moved to ${foreign[0].key}`, statusCategory: 'done' });
+    else for (const key of unmatched) query(['list', '--jql', `key in (${key})`], [key]);
   };
   for (const args of jiraQueries(activeKeys)) query(args, args.includes('--jql') ? args[args.indexOf('--jql') + 1].match(/[A-Z][A-Z0-9]+-\d+/g) : undefined);
   return { rows, errors: diagnostics.errors, error_count: diagnostics.error_count };
@@ -174,7 +170,7 @@ export function readPRBatch(numbers, run = execFileSync, repo) {
       delete pr.mergeable;
     } else if (contexts?.pageInfo?.hasNextPage) {
       diagnostics.add(`PR #${n}: incomplete check rollup`);
-      delete pr.mergeable; // preserve the last obligation when checks are unknown
+      delete pr.mergeable;
     } else {
       pr.statusCheckRollup = contexts?.nodes ?? [];
     }
@@ -215,10 +211,6 @@ function readWorktrees(budget = createBudget()) {
   return budget.run('git', ['-C', _repoRoot, 'worktree', 'list', '--porcelain'], { encoding: 'utf8' });
 }
 
-// ---------------------------------------------------------------------------
-// collectAll — wiring (exported for testing with injected readers)
-// ---------------------------------------------------------------------------
-
 function collectPass(now, readers, activeKeys = [], activePRs = []) {
   const health = {};
   const read = (source, fn, fallback) => {
@@ -240,11 +232,6 @@ function collectPass(now, readers, activeKeys = [], activePRs = []) {
       return false;
     });
   const git = gitRecords(read('git', () => readers.readWorktrees(), ''), now);
-  // Cross-project harness tickets: a LUNA ticket carrying an OPEN
-  // himmel PR is harness work and must show its real Jira status, even though it
-  // never appears in the HIMMEL-project status lists. Seed those branch keys into
-  // the active set so jiraQueries reads them by key. OPEN only — merged/closed
-  // history would re-query hundreds of terminal tickets every pass.
   const prKeys = prList
     .filter((p) => String(p.state).toUpperCase() === 'OPEN')
     .map((p) => branchToKey(p.headRefName))
@@ -275,10 +262,6 @@ function liveReaders(budget) {
   return { readJira: (keys) => readJira(keys, { budget }), readPRs: (numbers) => readPRs(numbers, { budget }), readWorktrees: () => readWorktrees(budget) };
 }
 
-// ---------------------------------------------------------------------------
-// main — parse args, collect, append, return summary (exported for testing)
-// ---------------------------------------------------------------------------
-
 function parseArgs(argv) {
   const a = { ledger: null, now: null, marker: null };
   for (let i = 0; i < argv.length; i++) {
@@ -289,22 +272,20 @@ function parseArgs(argv) {
   return a;
 }
 
-export function main(argv, { readers, strict = false, ...limits } = {}) {
+export function main(argv, { readers, strict = false, ledgerBound = LEDGER_BOUND_BYTES, ...limits } = {}) {
   const a = parseArgs(argv);
   if (!a.ledger) throw new UsageError('--ledger <path> is required');
   const lock = collectionLock(a.ledger, limits.outerDeadlineAt);
   try {
     const budget = createBudget({ ...limits, lockFd: lock.fd });
-    return collectLocked(a, { readers, strict, budget });
+    return collectLocked(a, { readers, strict, budget, ledgerBound });
   } finally { lock.release(); }
 }
 
-function collectLocked(a, { readers, strict, budget }) {
+function collectLocked(a, { readers, strict, budget, ledgerBound }) {
   const now = a.now ?? new Date().toISOString();
   const effectiveReaders = readers ?? liveReaders(budget);
 
-  // An unreadable ledger cannot establish the identities needing reconciliation.
-  // Refuse the refresh rather than silently certifying an empty active set.
   const prior = readRecords(a.ledger);
   if (prior.some((record) => !record || !validateRecord(record).ok)) throw new Error('ledger contains invalid records; repair before refreshing');
   const active = inFlight(fold(prior));
@@ -342,15 +323,17 @@ function collectLocked(a, { readers, strict, budget }) {
       } finally { try { unlinkSync(tmp); } catch (error) { if (error.code !== 'ENOENT') throw error; } }
     }
   }
+  try {
+    if (statSync(a.ledger).size > ledgerBound) {
+      budget.remaining();
+      compactLedger(a.ledger, { held: true });
+    }
+  } catch (error) { console.error(`[where-are-we] compaction skipped: ${diagnostic(error)}`); }
   if (strict && (r.dropped || Object.values(health).some((h) => h.error_count))) {
     throw new Error('collection incomplete; evidence persisted, freshness unchanged');
   }
   return summary;
 }
-
-// ---------------------------------------------------------------------------
-// CLI entry
-// ---------------------------------------------------------------------------
 
 export function runCLI(argv, { deadlineMs = 90000 } = {}) {
   const ms = Math.max(1, Math.min(90000, deadlineMs));
@@ -360,8 +343,6 @@ export function runCLI(argv, { deadlineMs = 90000 } = {}) {
     const {diagnostic} = await import(new URL('./lib/health.mjs', process.argv[1]));
     try { console.log(main(JSON.parse(process.argv[2]), {strict:true,deadlineAt:Number(process.argv[3]),outerDeadlineAt:Number(process.argv[4])})); }
     catch(error) { console.error(diagnostic(error)); process.exitCode=1; }`;
-  // This outer watchdog also bounds local parsing/persistence and a stuck
-  // append lock. An interrupted pass retains its pre-read pending evidence.
   const result = spawnBounded(spawnSync, '0.2', `${ms / 1000}s`, process.execPath, ['--input-type=module', '-e', code, import.meta.url, JSON.stringify(argv), String(deadlineAt), String(outerDeadlineAt)], {
     encoding: 'utf8', timeout: Math.ceil(ms + 1000), maxBuffer: 1024 * 1024,
   });

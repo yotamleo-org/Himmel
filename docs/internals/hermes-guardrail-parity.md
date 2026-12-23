@@ -2,7 +2,7 @@
 
 Question: before the hermes lane spends idle codex budget on himmel work, does
 `scripts/hermes/assets/parity_guard.py` hold the same line as the Claude Code
-PreToolUse hook chain — or does hermes need its own sandbox, as claudex did?
+PreToolUse hook chain — or does hermes need its own sandbox?
 
 **Verdict: safe after named fixes.** The guard is real and covers the
 catastrophic classes (recursive delete, force-push, secret reads, edit-on-main,

@@ -70,34 +70,15 @@ set -u
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
-# TOTAL budget shared across every subprocess this hook calls (root
-# resolution, usage-preflight.sh, queue-lock.sh status --sweep), not a
-# per-call allowance -- three sequential 6s-per-call timeouts could sum past
-# the harness's own 10s Stop timeout, killing the hook before it ever
-# printed a decision. Left with ~2s margin
-# under that 10s ceiling for the cheap work (payload parse, JSON build) on
-# either side of the bounded calls.
 GUARD_TIMEOUT_SECS="${HIMMEL_STOP_GUARD_TIMEOUT:-8}"
 GUARD_DEADLINE_EPOCH=$(( $(date +%s) + GUARD_TIMEOUT_SECS ))
-# Test seams (default: the real scripts) -- so the fault-injection tests can
-# point these at a stub without PATH tricks, the same convention as tick.sh's
-# TICK_BANK_CACHE_FILE / FLEET_PS_CMD.
 BANK_PREFLIGHT_SH="${HIMMEL_STOP_GUARD_USAGE_PREFLIGHT:-$REPO/scripts/lib/usage-preflight.sh}"
 QUEUE_LOCK_SH="${HIMMEL_STOP_GUARD_QUEUE_LOCK:-$REPO/scripts/handover/queue-lock.sh}"
 
-# _bounded <cmd...> -- run under whatever remains of the SHARED
-# GUARD_DEADLINE_EPOCH budget when `timeout` exists; best-effort (unbounded)
-# when it does not -- same degrade-gracefully posture as the rest of this
-# fail-open hook (a host with no `timeout` binary was already unbounded
-# before this change; it stays that way rather than failing closed on a
-# missing tool).
 _bounded() {
     if command -v timeout >/dev/null 2>&1; then
         local remaining
         remaining=$(( GUARD_DEADLINE_EPOCH - $(date +%s) ))
-        # `timeout 0` means NO limit (GNU coreutils), so a spent or negative
-        # budget must floor at 1s, never pass through as 0 -- the one shape
-        # that would turn "out of time" into "unbounded".
         [ "$remaining" -ge 1 ] || remaining=1
         timeout "$remaining" "$@"
     else
@@ -105,24 +86,16 @@ _bounded() {
     fi
 }
 
-# handover_root reads only the live env; feed it the .env HANDOVER_DIR first.
 # shellcheck disable=SC1091
 if . "$HERE/../lib/load-dotenv.sh" 2>/dev/null; then load_dotenv HANDOVER_DIR 2>/dev/null || true; fi
 # shellcheck source=../lib/handover-path.sh
 . "$HERE/../lib/handover-path.sh" 2>/dev/null || exit 0
 
-# --- read the hook payload -------------------------------------------------
-# -d '' slurps all of stdin (Claude Code hook JSON may be pretty-printed
-# across multiple lines) until EOF; that always leaves a nonzero `read`
-# status with $payload populated, so the status is deliberately not checked.
 payload=""
 IFS= read -r -t 5 -d '' payload
 
 [ -n "$payload" ] || exit 0
 
-# stop_hook_active is a JSON boolean, not a quoted string, so
-# _hp_json_field (string-field only) cannot read it — this is the loop
-# guard and it must fire on the very first check, unconditionally.
 case "$payload" in
     *'"stop_hook_active"'*)
         stop_active_match="$(printf '%s' "$payload" | grep -E '"stop_hook_active"[[:space:]]*:[[:space:]]*true')"
@@ -134,7 +107,6 @@ _hp_json_field "$payload" session_id
 session_id="$_HP_FIELD"
 [ -n "$session_id" ] || exit 0
 
-# --- is the stopping session holding a *-chief.md / *-console.md queue-lock? -
 # shellcheck disable=SC2016  # $1 is meant for the inner bash -c, not this shell
 root="$(_bounded bash -c '. "$1/../lib/handover-path.sh" 2>/dev/null && handover_root 2>/dev/null' _ "$HERE")" || exit 0
 [ -n "$root" ] || exit 0
@@ -160,9 +132,6 @@ for lockdir in "$lockdir_root"/*-console.lock "$lockdir_root"/*-chief.lock; do
     _hp_json_field "$owner_raw" handover
     candidate_doc="$_HP_FIELD"
     [ -n "$candidate_doc" ] || continue
-    # Same backslash->slash normalization queue-lock.sh's own
-    # _ql_token_digest applies before hashing, so a Git-Bash-acquired lock's
-    # digest still matches here.
     candidate_doc="${candidate_doc//\\//}"
     digest="$(digest_of "$session_id|$candidate_doc")"
     [ -n "$digest" ] || continue
@@ -178,10 +147,6 @@ done
 
 [ -n "$chief_doc" ] || exit 0
 
-# --- confirmed: chief session, first stop this turn, lock still held ----
-# Gather the state a useful reason names. Any failure here allows the stop
-# outright rather than blocking with an empty/generic reason:
-# "a reason that only says do not idle is not acceptable".
 bank_err_file="$(mktemp "${TMPDIR:-/tmp}/stop-chief-idle-guard-bank.XXXXXX" 2>/dev/null)" || exit 0
 bank_token="$(_bounded env CADENCE_USAGE_WORKER=stop-chief-idle-guard bash "$BANK_PREFLIGHT_SH" 2>"$bank_err_file")"
 bank_rc=$?
@@ -194,8 +159,6 @@ bank_fleet_line="${bank_fleet_line#bank-preflight: }"
 
 sweep_out="$(_bounded bash "$QUEUE_LOCK_SH" status --sweep "$root" 2>/dev/null)"
 sweep_rc=$?
-# 0 = clean/no-flags, 20 = at least one flagged lock (still a VALID sweep,
-# not a fault) -- any other code (including a timeout's 124) is a real fault.
 case "$sweep_rc" in
     0|20) ;;
     *) exit 0 ;;
@@ -205,9 +168,7 @@ worker_count=0
 worker_names=""
 while IFS= read -r line; do
     case "$line" in
-        slug=*-console\ *|slug=*-chief\ *) continue ;;   # the chief's own lock, not a worker
-        # past the TTL with a provably dead owner -- a lock nobody holds,
-        # not a worker that could wake this chief. (IDLE-HELD? stays counted, below.)
+        slug=*-console\ *|slug=*-chief\ *) continue ;;
         slug=*status=STALE-DEAD*) continue ;;
         slug=*)
             worker_count=$((worker_count + 1))
@@ -223,15 +184,6 @@ SWEEP
 
 chief_doc_name="${chief_doc##*/}"
 
-# is a chief-wait.sh waiter armed? It is the chief's one
-# wake source for Telegram lines and tick changes, and it exits after every
-# WAKE, so a chief that ends its turn without re-arming it stays deaf
-# whatever its worker count. Its heartbeat sits next to the chief's inbox,
-# <bridge>/consoles/<session>.md.wait, the path chief.sh renders (the
-# session name is the chief doc's basename). Live = state waiting|sampling,
-# heartbeat under WAITER_MAX_AGE_SECS (one sample may take 2 x 125 s), and its
-# pid alive. No bridge root to look in (HOME and BRIDGE_ROOT both unset)
-# leaves the waiter unknown, which counts as live: fail open to the worker rule.
 WAITER_MAX_AGE_SECS=300
 waiter_live=1
 waiter_note=""
@@ -241,7 +193,7 @@ if [ -n "$bridge_root" ]; then
     waiter_live=0
     hb_file="$bridge_root/consoles/$chief_doc_name.wait"
     hb_epoch=""; hb_pid=""; hb_state=""
-    if [ -r "$hb_file" ]; then   # unreadable = no waiter = block (restrictive)
+    if [ -r "$hb_file" ]; then
         read -r -a hb_words < "$hb_file"
         for kv in ${hb_words[@]+"${hb_words[@]}"}; do
             case "$kv" in
@@ -251,11 +203,8 @@ if [ -n "$bridge_root" ]; then
             esac
         done
     fi
-    # Each field digits-only, the epoch read as decimal (10#): a malformed
-    # value must never reach arithmetic, where it aborts with no note.
     hb_ok=1
     case "$hb_epoch" in ''|*[!0-9]*) hb_ok=0 ;; esac
-    # past 12 digits (or zero) is no sane epoch and can overflow the age sum.
     if [ "$hb_ok" -eq 1 ] && { [ "${#hb_epoch}" -gt 12 ] || [ "$((10#$hb_epoch))" -eq 0 ]; }; then hb_ok=0; fi
     case "$hb_pid" in ''|*[!0-9]*) hb_ok=0 ;; esac
     case "$hb_ok" in
@@ -264,8 +213,6 @@ if [ -n "$bridge_root" ]; then
             hb_age=$(( $(date +%s) - 10#$hb_epoch ))
             case "$hb_state" in
                 waiting|sampling)
-                    # A future heartbeat is malformed, not fresh: the waiter
-                    # stamps its own clock, and the hook reads the same one.
                     if [ "$hb_age" -lt -60 ]; then
                         waiter_note="waiter heartbeat is $(( -hb_age ))s in the future"
                     elif [ "$hb_age" -gt "$WAITER_MAX_AGE_SECS" ]; then
@@ -282,14 +229,6 @@ if [ -n "$bridge_root" ]; then
     esac
 fi
 
-# one or more held worker locks IS the wake path -- a worker's own
-# SendMessage back to this chief starts a new turn, structurally, so the
-# stop is not terminal. Only the zero-worker case (D1 verbatim: chief F sat
-# 58 minutes dead with an empty fleet) has nothing to wake it, and blocks.
-# Deliberately not gated on status/age (chief ruling):
-# IDLE-HELD? is heartbeat age, not death -- a worker parked on an external
-# event is correctly silent, not correctly forgotten. A missing waiter
-# blocks whatever the worker count.
 [ "$worker_count" -eq 0 ] || [ "$waiter_live" -eq 0 ] || exit 0
 
 waiter_clause=""

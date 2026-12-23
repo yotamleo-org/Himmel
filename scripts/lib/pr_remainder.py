@@ -6,7 +6,8 @@ next-dispatchable.sh, merge-on-green.sh (both run this file as a script) and gen
 the anchor's scripts/lib, never from the branch under review: the answer decides a merge.
 
 A remainder is a `Remaining:` line, or a `deferred -> <KEY>` line under `## Ticket coverage` (the form ready-check.sh makes
-workers write; `->` and the arrow are both read). A deferred line hands its work to another ticket only in ready-check.sh's
+workers write; `->` and the arrow are both read). When a body has neither and no owed line, the list lines under a `## Remaining`
+heading are the remainder; prose there is not read. A deferred line hands its work to another ticket only in ready-check.sh's
 own grammar: the key comes right after the arrow and nothing but punctuation follows it. Any other deferred line stays
 remaining work on the ticket.
 
@@ -23,6 +24,7 @@ An owed line owed to chief or operator is selected before any proof line; the ea
 """
 import datetime
 import json
+import os
 import re
 import sys
 
@@ -33,17 +35,21 @@ OWED_FIELDS = ('who', 'due', 'text', 'ask')
 
 REMAINING_RE = re.compile(r'^[ \t]*remaining:[ \t]*(.*\S)', re.I | re.M)
 HEADING_RE = re.compile(r'^(#{1,6})(?:[ \t]+\S|[ \t]*$)')
+REMAINING_HEAD_RE = re.compile(r'^#{2}[ \t]+remaining\b', re.I)
+NONE_ITEM_RE = re.compile(r'^(?:none|nothing|n/a)\.?$', re.I)
 COVERAGE_HEAD_RE = re.compile(r'^#{2}[ \t]+ticket coverage[ \t]*$', re.I)
 DEFERRED_RE = re.compile(r'\bdeferred[ \t]*(?:→|->)', re.I)
-# ready-check.sh check 7: the key follows the arrow and ends the line, up to punctuation
 HANDOFF_RE = re.compile(r'\bdeferred[ \t]*(?:→|->)[^A-Za-z0-9]*([A-Za-z][A-Za-z0-9]*-[0-9]+)[^A-Za-z0-9]*$', re.I)
 LIST_RE = re.compile(r'^(?:[-*+]|[0-9]+[.)])[ \t]')
-MARK_RE = re.compile(r'^(?:[-*+]|[0-9]+[.)])[ \t]+')  # the same marker grammar as LIST_RE, stripped once
+MARK_RE = re.compile(r'^(?:[-*+]|[0-9]+[.)])[ \t]+')
 OWED_ANY_RE =re.compile(r'\bowed[ \t]*(?:→|->)', re.I)
 OWED_RE = re.compile(r'\bowed[ \t]*(?:→|->)[ \t]*(' + '|'.join(OWED_ACTORS) + r')[ \t]+by[ \t]+(\d{4}-\d{2}-\d{2})[^A-Za-z0-9]*$', re.I)
 CHIEF_ONLY_RE = re.compile(r'^(?:sign (?:the |a )?(?:spec|GO|release)|(?:chief )?signature|release operator step|station step (?:a |the )?worker is refused)[ .:;-]*$', re.I)
 NO_WRITE_RE = re.compile(r'(?<![\w-])no (?:code(?! path)|repo(?:sitory)? (?:write|change|edit)s?)\b|(?<![\w-])chief-run\b|\bstate repo\b', re.I)
 SLICE_LABEL_RE = re.compile(r'[ \t]*S\d+[A-Za-z]?\b')
+PROOF_FIELD_RE = re.compile(r'^[ \t]*(?:(?:[-*+]|[0-9]+[.)])[ \t]+)?Proof-(command|pass|fail):[ \t]*(.*)$', re.I)
+PROOF_FIELDS = ('command', 'pass', 'fail')
+REPO_PATH_RE = re.compile(r'^(?:\./)?(scripts/[^\s\'"`;|&<>()]+)')
 
 
 def slices(line):
@@ -72,7 +78,8 @@ def pr_remainder_units(body, own_keys=()):
       'chief_owed'  the text of every valid owed line whose who is chief, in body order
     pr_remainder's (kind, handed_keys, text):
       ('none', [], '')                no remainder recorded in either form
-      ('remaining', [], text)         the remainder stays on the ticket
+      ('remaining', [], text)         the remainder stays on the ticket; also the list under a `## Remaining` heading, one work
+                                      unit per item, but only in a body that would answer none without it
       ('handed-off', [keys], text)    no Remaining: line, and every deferred line names one other ticket
       ('owed', [who, date], text)     no Remaining: line, and an owed line beats a hand-off: the earliest chief or
                                       operator line, else the earliest proof line"""
@@ -84,18 +91,25 @@ def pr_remainder_units(body, own_keys=()):
     owed, owed_bad = [], []
     in_coverage = False
     owed_open = False
+    in_remaining = False
+    listed = []
     for raw in body.splitlines():
         line = raw.strip()
         heading = HEADING_RE.match(line)
         if raw.startswith('#'):
             owed_open = False
         if heading:
-            # the coverage section runs to the next heading of level two or higher; a `###` inside it stays in scope
+            if len(heading.group(1)) <= 2:
+                in_remaining = bool(REMAINING_HEAD_RE.match(line))
             if COVERAGE_HEAD_RE.match(line):
                 in_coverage = owed_open = True
             elif len(heading.group(1)) <= 2:
                 in_coverage = False
             continue
+        if in_remaining and LIST_RE.match(line):
+            item = MARK_RE.sub('', line, count=1)
+            if not NONE_ITEM_RE.match(item):
+                listed.append(item)
         if not in_coverage:
             continue
         if not DEFERRED_RE.search(line) and OWED_ANY_RE.search(line):
@@ -122,6 +136,7 @@ def pr_remainder_units(body, own_keys=()):
         elif key not in handed:
             handed.append(key)
     units = [s for r in remaining for s in slices(r)] + staying + owed_bad
+    if listed and not (remaining or deferred or owed or owed_bad): units, remaining = listed, ['; '.join(listed)]
     chief = [re.sub(r'[\t\r\n]+', ' ', t) for _, who, t in owed if who == 'chief']
     nonproof = [o for o in owed if o[1] != 'proof']
     extra = {'nowrite': (bool(units) and all(NO_WRITE_RE.search(u) for u in units)) or
@@ -132,13 +147,73 @@ def pr_remainder_units(body, own_keys=()):
                              'ask': OWED_RE.sub('', text).rstrip(' \t:')} for due, who, text in owed]}
     if not remaining and not deferred and not owed and not owed_bad:
         return dict(kind='none', handed=[], text='', **extra)
-    if not remaining and not owed_bad and whole and owed:  # a deferred line that stays on this ticket is remaining work, and beats an owed step
-        due, who, line = min(nonproof or owed, key=lambda o: o[0])  # min keeps the first of equal dates
+    if not remaining and not owed_bad and whole and owed:
+        due, who, line = min(nonproof or owed, key=lambda o: o[0])
         return dict(kind='owed', handed=[who, due], text=re.sub(r'[\t\r\n]+', ' ', line), **extra)
-    text = re.sub(r'[\t\r\n]+', ' ', '; '.join(p for p in (' '.join(remaining), '; '.join(deferred + owed_bad + [o[2] for o in owed])) if p))  # the answer line is tab-separated
+    text = re.sub(r'[\t\r\n]+', ' ', '; '.join(p for p in (' '.join(remaining), '; '.join(deferred + owed_bad + [o[2] for o in owed])) if p))
     if not remaining and not owed_bad and whole:
         return dict(kind='handed-off', handed=handed, text=text, **extra)
     return dict(kind='remaining', handed=[], text=text, **extra)
+
+
+def pr_proof_bar(body, tree=None):
+    """The executable proof bar of every `owed -> proof` unit of a PR body, read with pr_remainder_units' owed grammar.
+    Each unit's `Proof-command:`, `Proof-pass:` and `Proof-fail:` come from the lines indented under its owed line, else
+    from the body's unindented lines. tree is a directory, or a callable taking a repo-relative path, that the command's
+    leading `scripts/...` path must exist in; None skips that check.
+    Returns {'applies': bool, 'proofs': [{'due', 'ask', 'command', 'pass', 'fail'}], 'problems': [str]}; a body with no
+    owed -> proof unit is {'applies': False, 'proofs': [], 'problems': []}. A problem is a field missing or empty,
+    Proof-pass equal to Proof-fail, or a command path absent from tree."""
+    body = body.replace('\r', '')
+    units = [(o['due'], o['text'], o['ask']) for o in pr_remainder_units(body)['owed_lines'] if o['who'] == 'proof']
+    if not units:
+        return {'applies': False, 'proofs': [], 'problems': []}
+    found, shared, seen, current = {}, {}, set(), None
+    for raw in body.splitlines():
+        line = raw.strip()
+        indent = len(raw) - len(raw.lstrip())
+        field = PROOF_FIELD_RE.match(raw)
+        if field:
+            name, value = field.group(1).lower(), field.group(2).rstrip(' \t')
+            if current is not None and indent > current[1]:
+                found.setdefault((current[0], name), value)
+            elif indent == 0:
+                shared.setdefault(name, value)
+            continue
+        if not line:
+            continue
+        if HEADING_RE.match(line) or (current is not None and indent <= current[1]):
+            current = None
+        m = OWED_RE.search(line)
+        if m and m.group(1).lower() == 'proof':
+            text = re.sub(r'[\t\r\n]+', ' ', MARK_RE.sub('', line, count=1))
+            for n, (due, unit_text, _) in enumerate(units):
+                if n not in seen and due == m.group(2) and unit_text == text:
+                    seen.add(n)
+                    current = (n, indent)
+                    break
+    if tree is None or callable(tree):
+        exists = tree
+    else:
+        exists = lambda rel: os.path.exists(os.path.join(tree, rel))
+    proofs, problems = [], []
+    for n, (due, _, ask) in enumerate(units):
+        proof = {'due': due, 'ask': ask}
+        for name in PROOF_FIELDS:
+            proof[name] = (found[(n, name)] if (n, name) in found else shared.get(name, '')).strip()
+        proof['command'] = proof['command'].strip('`').strip()
+        proofs.append(proof)
+        for name in PROOF_FIELDS:
+            if not proof[name]:
+                problems.append('%s: missing Proof-%s' % (ask, name))
+        if proof['pass'] and ' '.join(proof['pass'].split()).lower() == ' '.join(proof['fail'].split()).lower():
+            problems.append('%s: Proof-pass equals Proof-fail, so no output can tell them apart' % ask)
+        path = REPO_PATH_RE.match(next((t for t in proof['command'].split() if REPO_PATH_RE.match(t)), ''))
+        if path and exists is not None and not re.search(r'[$*?{]', path.group(1)):
+            rel = os.path.normpath(path.group(1))
+            if rel.startswith('..') or not exists(rel):
+                problems.append('%s: Proof-command path %s does not exist' % (ask, path.group(1)))
+    return {'applies': True, 'proofs': proofs, 'problems': problems}
 
 
 DONE_ITEM_RE = re.compile(r':[ \t]*done[ \t.]*$', re.I)

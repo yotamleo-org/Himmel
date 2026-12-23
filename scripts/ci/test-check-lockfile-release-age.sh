@@ -27,12 +27,12 @@ fail() { printf '  FAIL  %s\n' "$1"; failures=$((failures + 1)); }
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/h7173a.XXXXXX") || exit 1
 trap 'rm -rf "$tmp"' EXIT
 
-run() { # <label> <want-rc> <lint args...>
+run() {
   local label="$1" want="$2"; shift 2
   node "$LINT" --now "$NOW" "$@" >"$tmp/out" 2>&1; rc=$?
   if [ "$rc" -eq "$want" ]; then pass "$label -> exit $want"; else fail "$label -> expected $want got $rc"; sed -n '1,6p' "$tmp/out"; fi
 }
-says() { # <label> <fixed string the last run must have printed>
+says() {
   if grep -qF -- "$2" "$tmp/out"; then pass "$1"; else fail "$1 (missing: $2)"; sed -n '1,6p' "$tmp/out"; fi
 }
 
@@ -44,7 +44,6 @@ run "an entry without a publish time is UNKNOWN" 2 --times "$tmp/empty.json" --a
 says "npm entry is named" "UNKNOWN: scripts/himmel-run/package-lock.json: "
 says "scoped bun entry is named" "@types/bun@"
 
-# Every entry of both lockfiles, published long ago.
 ids=$(sed -n 's/^UNKNOWN: [^:]*: \(.*\) has no publish time$/\1/p' "$tmp/out" | sort -u)
 [ -n "$ids" ] || { fail "no entries parsed from the real lockfiles"; exit 1; }
 printf '%s\n' "$ids" | awk 'BEGIN { printf "{" } { printf "%s\"%s\":\"2020-01-01T00:00:00Z\"", (NR > 1 ? "," : ""), $0 } END { print "}" }' > "$tmp/old.json"
@@ -83,7 +82,6 @@ run "an allowlist line without a reason is a run failure" 2 --times "$tmp/plante
 says "the reasonless line is named" "needs a reason"
 
 echo "== timeboxed allowlist (until=) =="
-# NOW is 2026-10-23T00:00:00Z; the planted entry is 1 day old, so only the allowlist can pass it.
 printf '%s  until=2026-10-24  operator exception\n' "$victim" > "$tmp/allow-until-ok.txt"
 run "an unexpired until= entry allowlists" 0 --times "$tmp/planted.json" --allow "$tmp/allow-until-ok.txt" "$NPM_LOCK" "$BUN_LOCK"
 says "it counts as allowlisted" "1 allowlisted"
@@ -141,7 +139,6 @@ oldid=$(printf '%s\n' "$ids" | grep -v '^@types/' | head -1)
 run "no change since the base has nothing to check" 0 --root "$repo" --base "$base" --times "$tmp/empty.json" --allow "$tmp/noallow.txt"
 says "no entry is examined" "0 unique entries in 1 lockfile(s)"
 
-# One new registry entry, added the way npm writes it.
 node -e '
   const fs = require("fs"); const f = process.argv[1];
   const lock = JSON.parse(fs.readFileSync(f, "utf8"));
@@ -160,11 +157,9 @@ run "a new entry that is 22 days old passes" 0 --root "$repo" --base "$base" --t
 printf 'freshpkg@9.9.9  GHSA-test\n' > "$tmp/allow-fresh.txt"
 run "a new allowlisted security fix passes" 0 --root "$repo" --base "$base" --times "$tmp/fresh.json" --allow "$tmp/allow-fresh.txt"
 
-# An entry already on the base is not this change's to answer for, however young.
 printf '{"freshpkg@9.9.9":"2026-10-01T00:00:00Z","%s":"2026-10-22T12:00:00Z"}\n' "$oldid" > "$tmp/base-young.json"
 run "an entry already on the base is not checked" 0 --root "$repo" --base "$base" --times "$tmp/base-young.json" --allow "$tmp/noallow.txt"
 
-# An npm alias is looked up under the package it installs, not its install name.
 node -e '
   const fs = require("fs"); const f = process.argv[1];
   const lock = JSON.parse(fs.readFileSync(f, "utf8"));
@@ -175,20 +170,17 @@ printf '{"freshpkg@9.9.9":"2026-10-01T00:00:00Z","actualpkg@1.2.3":"2026-10-22T1
 run "an aliased entry is checked under its real package name" 1 --root "$repo" --base "$base" --times "$tmp/alias.json" --allow "$tmp/noallow.txt"
 says "the real name is reported" "actualpkg@1.2.3 published 2026-10-22T12:00:00Z"
 
-# A lockfile the base does not have: every entry is new.
 mkdir -p "$repo/other" && cp "$BUN_LOCK" "$repo/other/bun.lock"
 run "a lockfile new since the base is checked whole" 2 --root "$repo" --base "$base" --times "$tmp/aged.json" --allow "$tmp/noallow.txt" "$repo/other/bun.lock"
 says "its entries are examined" "UNKNOWN: other/bun.lock: "
 
 echo "== lockfile shapes =="
-# A registry entry without `resolved` (omit-lockfile-registry-resolved) is still checked.
 nores="$tmp/nores"; mkdir -p "$nores"
 printf '{"lockfileVersion":3,"packages":{"":{},"node_modules/noresolved":{"version":"2.0.0"},"node_modules/gitdep":{"version":"1.0.0","resolved":"git+ssh://git@github.com/x/y.git#abc"},"node_modules/bundled":{"version":"3.0.0","inBundle":true},"node_modules/tarball":{"version":"4.0.0","resolved":"https://codeload.github.com/x/y/tar.gz/abc"}}}\n' > "$nores/package-lock.json"
 printf '{"noresolved@2.0.0":"2026-10-22T12:00:00Z"}\n' > "$tmp/nores-times.json"
 run "an entry without resolved is checked" 1 --times "$tmp/nores-times.json" --allow "$tmp/noallow.txt" "$nores/package-lock.json"
 says "only the registry entry is examined" "1 unique entry in 1 lockfile(s)"
 
-# A version-1 lockfile (entries under `dependencies`) is refused, not read as empty.
 v1="$tmp/v1"; mkdir -p "$v1"
 printf '{"lockfileVersion":1,"dependencies":{"foo":{"version":"1.0.0"}}}\n' > "$v1/package-lock.json"
 run "a version-1 lockfile is a usage error" 2 --times "$tmp/empty.json" --allow "$tmp/noallow.txt" "$v1/package-lock.json"

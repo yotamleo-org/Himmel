@@ -1,12 +1,13 @@
 // GET /api/projects and GET /api/feed?project= — the Health page's picker and all-projects view.
 // Nothing runs a doctor: each project answers from its own cached feed, or "not checked".
 import { test, expect, afterEach } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer, projectFlags } from "../server";
 import { readProjects } from "../projects";
 import { stubKeyring } from "./keyring-stub";
+const KP = "HIMMEL";
 
 const STUB = join(import.meta.dir, "stub-himmelctl.js");
 const TOKEN = "t".repeat(64);
@@ -70,7 +71,7 @@ test("a malformed cache marks that project not checked and never fails the list"
   const by = Object.fromEntries((await res.json()).projects.map((p: { name: string }) => [p.name, p]));
   expect(by.luna.checkedAt).toBeNull();
   expect(by.salus.counts.project).toEqual({ fail: 0, warn: 1 });
-  const opened = await get(port, "/api/feed?project=luna"); // opening it answers as the picker does: not checked
+  const opened = await get(port, "/api/feed?project=luna");
   expect(opened.status).toBe(404);
   expect(await opened.json()).toMatchObject({ state: "not-checked" });
 });
@@ -82,7 +83,7 @@ test("an unregistered checkout named like a registered project gets its own name
   writeFileSync(reg, JSON.stringify({ repos: { himmel: { path: "/elsewhere/himmel" } } }));
   const a = readProjects({ HANDOVER_REGISTRY: reg }, "/work/himmel"), b = readProjects({ HANDOVER_REGISTRY: reg }, "/other/himmel");
   expect(a.current).toMatch(/^himmel\.[0-9a-f]{6}$/);
-  expect(b.current).not.toBe(a.current); // the same basename in another place is another project
+  expect(b.current).not.toBe(a.current);
   expect(a.list.map((p) => p.name)).toContain("himmel");
   expect(a.list.length).toBe(2);
 });
@@ -103,16 +104,14 @@ test("a cached feed saved before a value was stored is masked when it is served"
   cleanups.push(() => rmSync(kdir, { recursive: true, force: true }));
   const kr = "kr-only-" + "q7x2".repeat(2);
   const k = stubKeyring(kdir);
-  k.put("JIRA_API_TOKEN", kr);
-  const { port, feeds } = boot({ ...k.env, HIMMEL_SECRETS_KEYRING: "", JIRA_API_TOKEN: "" });
+  k.put("FIRECRAWL_API_KEY", kr);
+  const { port, feeds } = boot({ ...k.env, HIMMEL_SECRETS_KEYRING: "", FIRECRAWL_API_KEY: "" });
   writeFileSync(join(feeds, "luna.json"), JSON.stringify({ rows: [row("lunabad", "fail", "project")].map((r) => ({ ...r, installed: { detail: `d ${kr}` } })) }));
   const text = await (await get(port, "/api/feed?project=luna")).text();
   expect(text).toContain("lunabad");
   expect(text).not.toContain(kr);
 });
 
-// HIMMEL_SECRETS_KEYRING matches the secret-name pattern, but its value ("off") is a mode, not a credential: masking it
-// would blank every "off" state the feed shows.
 test("the keyring mode switch's value is not a redaction literal", async () => {
   const { port, feeds } = boot({ HIMMEL_SECRETS_KEYRING: "off" });
   writeFileSync(join(feeds, "luna.json"), JSON.stringify({ rows: [{ ...row("flag", "ok", "project"), installed: { detail: "48 off" } }] }));
@@ -133,11 +132,30 @@ test("/api/projects masks a cached feed's detail and remedy with the keyring's s
   expect(text).not.toContain(kr);
 });
 
-// ---- the Board default is every project with a mirror, wherever config-ui is launched ----
+test("8922: a 40-character project name is shown whole in /api/projects, its feed link answers, and its broken detail is still masked", async () => {
+  const kr = "kr-only-" + "q7x2".repeat(2);
+  const long = "projectAlpha7Beta9Gamma3Delta1Omega5xyza";
+  expect(long.length).toBe(40);
+  const { port, feeds, dir } = boot({ HIMMEL_SECRETS_KEYRING: "off", FIRECRAWL_API_KEY: kr });
+  const reg = join(dir, "home", ".claude", "handover", "registry.json");
+  const repos = JSON.parse(readFileSync(reg, "utf8")).repos;
+  writeFileSync(reg, JSON.stringify({ repos: { ...repos, [long]: { path: join(dir, long) } } }));
+  writeFileSync(join(feeds, `${long}.json`), JSON.stringify({ rows: [{ ...row("longbad", "fail", "project"), installed: { detail: `d ${kr}` } }] }));
+  const j = await (await get(port, "/api/projects")).json();
+  const p = j.projects.find((x: { name: string }) => x.name === long);
+  expect(p).toBeDefined();
+  expect(p.checkedAt).not.toBeNull();
+  expect(p.broken.map((r: { id: string }) => r.id)).toEqual(["longbad"]);
+  expect(JSON.stringify(p)).not.toContain(kr);
+  const feed = await get(port, "/api/feed?project=" + encodeURIComponent(long));
+  expect(feed.status).toBe(200);
+  expect((await feed.json()).rows.map((r: { id: string }) => r.id)).toContain("longbad");
+});
+
 test("5494: the --project flag is read repeated and as --project=KEY, and a launch with none narrows nothing", () => {
   expect(projectFlags(["bun", "server.ts", "--project", "SALUS", "--port", "0", "--project=HIMMEL"])).toEqual(["SALUS", "HIMMEL"]);
   expect(projectFlags(["bun", "server.ts", "--port", "0"])).toEqual([]);
-  expect(projectFlags(["bun", "server.ts", "--project"])).toEqual([]); // a flag with no value is dropped, not an empty project
+  expect(projectFlags(["bun", "server.ts", "--project"])).toEqual([]);
 });
 
 test("5494 launch place: from an adopter repo cwd naming its own JIRA_PROJECT_KEY, /api/roadmap still lists every mirrored project", async () => {
@@ -157,6 +175,6 @@ test("5494 launch place: from an adopter repo cwd naming its own JIRA_PROJECT_KE
   cleanups.push(() => s.stop());
   const r = await (await get(s.port, "/api/roadmap")).json();
   expect(r.projects).toEqual(["ABC", "HIMMEL"]);
-  expect(r.tickets.map((t: { id: string }) => t.id)).toEqual(["ABC-1", "HIMMEL-1"]);
-  expect((await (await get(s.port, "/api/sources")).json()).sources).toEqual(["jira"]); // the rail link: without it the page is unreachable
+  expect(r.tickets.map((t: { id: string }) => t.id)).toEqual(["ABC-1", `${KP}-1`]);
+  expect((await (await get(s.port, "/api/sources")).json()).sources).toEqual(["jira"]);
 });

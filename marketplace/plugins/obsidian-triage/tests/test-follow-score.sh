@@ -27,17 +27,13 @@ assert() {
 node --check "$LIB" 2>/dev/null && s=ok || s=fail
 assert "follow-score.mjs parses" ok "$s"
 
-# -- Test 0: crypto-neutrality (M2(a) code-level check) ----------------------
 echo "Test 0: crypto-neutrality"
 
 grep -qi "crypto" "$LIB" && r=yes || r=no
 assert "follow-score.mjs source contains no 'crypto' token" no "$r"
 
-# NB: fixture paths go through env vars (not embedded literally in a
-# heredoc-generated file) -- MSYS/Git-Bash path-mangling trap.
 lib_url="$(node -e 'console.log(require("url").pathToFileURL(process.argv[1]).href)' "$LIB")"
 
-# -- Test 1: composite/adjusted/tierOf pinned math ---------------------------
 echo "Test 1: composite/adjusted/tierOf"
 
 cat > "$tmpdir/math.mjs" <<EOF
@@ -58,7 +54,6 @@ grep -q '^TIER_2_8=2$' <<<"$out1" && r=yes || r=no; assert "tierOf(2.8) === 2" y
 grep -q '^TIER_1_8=3$' <<<"$out1" && r=yes || r=no; assert "tierOf(1.8) === 3" yes "$r"
 grep -q '^TIER_1_79=exclude$' <<<"$out1" && r=yes || r=no; assert "tierOf(1.79) === \"exclude\"" yes "$r"
 
-# -- Test 2: rankAccounts overrides -------------------------------------------
 echo "Test 2: rankAccounts overrides"
 
 cat > "$tmpdir/rank.mjs" <<EOF
@@ -130,10 +125,6 @@ grep -q '^PLAIN_TIER=exclude$' <<<"$out2" && r=yes || r=no; assert "non-whitelis
 grep -q '^PLAIN_NOTE=null$' <<<"$out2" && r=yes || r=no; assert "non-overridden handle carries no override note" yes "$r"
 grep -q '^TIE_ORDER=c,d$' <<<"$out2" && r=yes || r=no; assert "tie-break: equal adjusted -> higher factual_reliability sorts first" yes "$r"
 
-# -- Test 3: renderScorecard grounding-invariant WARNING ---------------------
-# Spec invariant: every visible (Tier 1/2/3) entry must cite >=1 verified
-# claim OR carry confidence:low. renderScorecard must WARN (stderr, non-fatal)
-# when a visible entry violates it, and stay silent when it doesn't.
 echo "Test 3: renderScorecard grounding-invariant warning"
 
 cat > "$tmpdir/warn.mjs" <<EOF
@@ -179,7 +170,6 @@ out3="$(node "$tmpdir/warn.mjs" 2>&1 1>/dev/null)"
 grep -q 'WARN.*violator' <<<"$out3" && r=yes || r=no; assert "WARN fires for ungrounded visible entry" yes "$r"
 grep -q 'WARN.*compliant' <<<"$out3" && r=yes || r=no; assert "WARN does NOT fire for grounded entry" no "$r"
 
-# -- Results summary -----------------------------------------------------
 total=$((pass + fail))
 echo ""
 echo "Results: $pass / $total passed, $fail failed."

@@ -1,22 +1,6 @@
 #!/usr/bin/env bash
-# Migrate handovers/<user>/ from v1 (#N-slug/) to v2 (<JIRA-KEY>-slug/).
-#
-# Idempotent — re-runs are safe; already-migrated items are skipped.
-#
-# Usage:
-#   migrate-v1-to-v2.sh [--root <path>] [--user <name>] [--no-jira-create] [--dry-run] [--quiet]
-#
-# Flags:
-#   --root <path>       repo root (default: git rev-parse --show-toplevel)
-#   --user <name>       user slug (default: derive from handovers/ subdir)
-#   --no-jira-create    do NOT call jira create for unkeyed items; mark pending_jira_link: true
-#   --dry-run           print what would change; do not modify filesystem
-#   --quiet             suppress progress output
-#
-# Exit codes:
-#   0 — success (or dry-run with no errors)
-#   1 — fatal error (e.g. root not a git repo, no handovers/ dir)
-#   2 — partial success (some items renamed, some failed; see stderr)
+# Migrate handovers/<user>/ from v1 (#N-slug/) to v2 (<JIRA-KEY>-slug/). Idempotent.
+# Usage: migrate-v1-to-v2.sh [--root <path>] [--user <name>] [--no-jira-create] [--dry-run] [--quiet]
 set -uo pipefail
 
 ROOT=""
@@ -52,14 +36,11 @@ log() {
 extract_jira() {
   local f="$1"
   local key
-  # 1. Prefer YAML frontmatter `jira:` field (set by v2 upgrade_frontmatter)
-  #    -- read only the frontmatter block (between leading --- markers).
   key="$(awk 'NR==1 && /^---$/ {in_fm=1; next} in_fm && /^---$/ {exit} in_fm && /^jira:[[:space:]]/ {print; exit}' "$f" 2>/dev/null \
          | sed -E 's/^jira:[[:space:]]*//' \
          | grep -oE '[A-Z][A-Z0-9]+-[0-9]+' \
          | head -1)"
 
-  # 2. Fall back to the body `**Jira:**` line; extract the first KEY-N token.
   if [ -z "$key" ]; then
     key="$(grep -m1 -E '^\*\*Jira:\*\*' "$f" 2>/dev/null \
            | grep -oE '[A-Z][A-Z0-9]+-[0-9]+' \
@@ -83,11 +64,9 @@ now_utc() {
 
 ensure_template_version() {
   local file="$1"
-  # If file already has template_version: 2, no-op.
   if head -3 "$file" | grep -q '^template_version: 2$'; then
     return 0
   fi
-  # If has template_version: 1, sed it.
   if head -3 "$file" | grep -q '^template_version: 1$'; then
     if [ "$DRY_RUN" -eq 0 ]; then
       local tmp
@@ -98,7 +77,6 @@ ensure_template_version() {
     fi
     return 0
   fi
-  # If has no template_version field at all, prepend frontmatter.
   if ! head -1 "$file" | grep -q '^---$'; then
     if [ "$DRY_RUN" -eq 0 ]; then
       local tmp
@@ -109,7 +87,6 @@ ensure_template_version() {
       mv "$tmp" "$file"
     fi
   fi
-  # Edge case: has frontmatter but no template_version line — leave for now (rare).
 }
 
 upgrade_frontmatter() {
@@ -153,8 +130,6 @@ new_fm = '\n'.join(f"{k}: {fields[k]}" for k in order + remaining)
 p.write_text(f"---\n{new_fm}\n---\n{body}", encoding='utf-8')
 PY
 
-  # Also update the body **Jira:** line so subsequent parent lookups
-  # and human readers see the v2 key.
   if [ "$jira" != "—" ]; then
     if grep -q '^\*\*Jira:\*\*' "$file"; then
       local tmp
@@ -171,7 +146,6 @@ process_item() {
   local n_slug
   n_slug="$(basename "$dir")"
 
-  # Already v2? (dir starts with project prefix, not #)
   case "$n_slug" in
     '#'*) ;;
     *) log "  skip (already v2): $dir"; return 1 ;;
@@ -212,7 +186,6 @@ process_item() {
       status="$(extract_status "$plan")"
       local slug
       slug="${n_slug#\#*-}"
-      # A Story or Task is filed to the backlog with a why (its INTAKE is queued); an Epic needs no placement.
       local bl=()
       [ "$placed" -eq 1 ] && bl=(--backlog --proposed-version backlog --why "the v1 to v2 handover migration retro-filed this item, $slug")
 
@@ -250,8 +223,6 @@ BODY
         fi
         rm -f "$body"
         if [ "$create_rc" -ne 0 ]; then
-          # create prints the key before its post-POST steps, so a non-zero exit may still have filed the issue:
-          # keep that key (a rerun must not file a duplicate) and report the failure after the item is renamed to it.
           jira="$(echo "$out" | sed -n 's/^Created \([A-Z][A-Z]*-[0-9][0-9]*\).*/\1/p' | head -1)"
           if [ -z "$jira" ]; then
             echo "ERR: jira create failed for $dir: $out" >&2
@@ -288,7 +259,6 @@ BODY
 
   if [ "$DRY_RUN" -eq 0 ]; then
     upgrade_frontmatter "$plan" "$jira" "$pending"
-    # The plan file got the full v2 frontmatter; remaining .md files just need version stamp.
     for aux in "$dir"/*.md; do
       [ -f "$aux" ] || continue
       [ "$aux" = "$plan" ] && continue
@@ -302,7 +272,6 @@ BODY
 errors=0
 log "Migrating $STATE → v2 (dry_run=$DRY_RUN, no_jira_create=$NO_JIRA_CREATE)"
 
-# Epics first.
 for d in "$STATE"/epics/*/; do
   [ -d "$d" ] || continue
   process_item "$d" epic
@@ -310,7 +279,6 @@ for d in "$STATE"/epics/*/; do
   [ "$rc" -eq 2 ] && errors=$((errors+1))
 done
 
-# Tasks under epics.
 for d in "$STATE"/epics/*/tasks/*/; do
   [ -d "$d" ] || continue
   process_item "$d" task
@@ -318,7 +286,6 @@ for d in "$STATE"/epics/*/tasks/*/; do
   [ "$rc" -eq 2 ] && errors=$((errors+1))
 done
 
-# Standalones.
 for d in "$STATE"/standalones/*/; do
   [ -d "$d" ] || continue
   process_item "$d" standalone
@@ -326,8 +293,6 @@ for d in "$STATE"/standalones/*/; do
   [ "$rc" -eq 2 ] && errors=$((errors+1))
 done
 
-# One-shot aux-file stamp: already-v2 items skipped by process_item still need their
-# non-plan .md files stamped (bugs.md, context.md, plan.md, extra-rules.md, etc.).
 if [ "$DRY_RUN" -eq 0 ]; then
   for d in "$STATE"/epics/*/; do
     [ -d "$d" ] || continue
@@ -353,7 +318,6 @@ if [ "$DRY_RUN" -eq 0 ]; then
   log "Stamped all item aux .md files to template_version: 2"
 fi
 
-# One-shot _templates/ refresh: every template must be v2.
 if [ "$DRY_RUN" -eq 0 ] && [ -d "$STATE/_templates" ]; then
   for f in "$STATE"/_templates/*.md; do
     [ -f "$f" ] || continue

@@ -223,11 +223,6 @@ broker's pending payload, not next to the record.
   larger file is hashed only (`shown: false`). A file the operator could not read
   themselves (not world-readable, not theirs) is hashed and never copied. File bodies
   therefore live in root-only state, never in the ledger.
-- Stdin is read from the helper's stdin, at most 64 KiB (`stdin-too-large`).
-- Root runs use cwd `/`. Env values are computed by the executor (HOME from passwd,
-  USER, LOGNAME, the fixed PATH, `LANG=C.UTF-8`, `XDG_RUNTIME_DIR`,
-  `DBUS_SESSION_BUS_ADDRESS`), never taken from the caller.
-- At most the last 20 finished ids keep their record, copies and result.
 
 ## What runs after the code is accepted
 
@@ -244,9 +239,6 @@ goes through `setpriv --reuid --regid --init-groups --no-new-privs --inh-caps=-a
 (`no-setpriv` at request time and again at exec when it is missing); a root run executes
 directly. `--no-new-privs` also means a setuid or setgid tool (`crontab`, `sudo`) fails
 closed in an operator-mode run.
-Output is captured to 256 KiB per stream (the rest is counted and hashed), the
-timeout is `run.timeout_s` (default 300, max 1800; exit 124), and the result lands in
-`STATE/results/<id>.json` for `run-result`.
 
 The code is spent whatever happens next: a refusal after the code still consumed it.
 
@@ -432,7 +424,7 @@ approval, and the worker's retry passes the classifier for that one call.
      or carries a quote), never an argument. A never-remote result says its rule and
      that the call can never be approved from the phone, so the worker must take another
      route.
-   - no chief: with `HIMMEL_CONSOLE_NAME` unset, a session whose own console inbox
+   - no chief: with `HIMMEL_CONSOLE_NAME` unset, a session whose own chief inbox
      `~/.claude/handover/bridge/consoles/<its -n name>.md` exists is a chief and routes
      its own ask. Any other session files nothing; it gets one `afk-grant-refused` line
      saying no ask was sent, naming it, the command head and the category, only when
@@ -498,10 +490,7 @@ run kind's frozen argv for anything that needs more):
 
 ## Config keys
 
-`mode`, `operator_user`, `max_per_hour` (default 6, max 30), `run.enabled` (default
-false), `classifier_requests` (default false; see "A classifier refusal files its own request"), `run.ttl_s` (default 900, max 3600), `run.timeout_s` (default 300, max 1800),
-`grant.enabled` (default false), `grant.ttl_s` (default 900, 30 to 3600),
-`ops.enabled` (default false), `ops.ttl_s` (default 900, 30 to 3600), `never_remote_extra`. `install.sh` writes them with the safe defaults on first
+Keys and defaults: `scripts/lib/afk-sudo/afk-sudo.json.template`; ranges: the `cfg_int` calls in `scripts/lib/afk-sudo/afk_sudo.py`. `install.sh` writes them with the safe defaults on first
 install from `afk-sudo.json.template` (beside it). Over an existing config it adds the keys the template has and the
 config lacks, nested ones too, changes no existing value, keeps the file's mode and owner, and prints key names only.
 The installer refuses what the helper refuses: a config that is a link or not a regular file, not owned by root, or
@@ -584,12 +573,10 @@ OPS-2 adds three more, each `<op>.sh` plus `<op>.json`:
 
 | op | runs as | what it does |
 | --- | --- | --- |
-| `autologin` (`autologin.sh`; `action=enable\|disable`, `session` with enable) | root | Turns the display manager's automatic login for the operator user on or off; enable names an installed desktop session (LightDM's own default is a distro session that may be missing). It follows `/etc/systemd/system/display-manager.service` to SDDM (`/etc/sddm.conf.d/himmel-autologin.conf`), LightDM (`/etc/lightdm/lightdm.conf.d/50-himmel-autologin.conf`) or GDM (the two `[daemon]` keys in `custom.conf`); any other display manager, or none, is refused. Its detail ends `keyring=present-locked-at-autologin` (an automatic login never types the login password, so an existing login keyring stays locked) or `keyring=none`. |
-| `reboot-recover` (`action=arm\|disarm`, `doc`, `repo`) | root | `arm` writes the root-owned marker `/var/lib/himmel/reboot-recover.json` and the user unit `/etc/systemd/user/himmel-recover.service` (enabled through `default.target.wants`, `ConditionPathExists` on the marker). At the next login `scripts/station-ops/recover.sh` runs as the operator, once per arming: it checks the services, verifies the bridge, re-arms the chief from `doc` with `arm-resume.sh --handover` and sends a status through the bridge bot. With no marker it does nothing. |
-| `chief-restart` (`chief-restart.sh`; `chief`, `doc`, `repo`) | operator user | Stops the operator's running session named `chief` (SIGTERM, SIGKILL after 15 s) and re-arms it from `doc`; its stale queue lock passes to the re-armed session. A chief cannot restart itself. |
+| `autologin`, `reboot-recover`, `chief-restart` | root, root, operator user | What each does, its parameters and its guards: the header of `scripts/station-ops/<op>.sh` (`recover.sh` for the login-time half of `reboot-recover`) and the `effect` in `<op>.json`. |
 | `size-approval` (`size-approval.sh`; `key`, `label`, `files` of 1 to 3 digits, `scope` of 32 hex, `reason` one word of `A-Za-z0-9,.:_-`, all required) | root | The operator keeps one oversized brief whole: writes `/var/lib/himmel/size-approvals/<key>.<label>.<files>.<scope>` (root, 0644, in a root 0755 directory), one line `SIZE-APPROVAL <expires> <key> <label> <files> <scope> <id> <reason>`. `<expires>` is the run plus 7 days, and every run renews it (`changed`). Nothing reads the file now: `size-override.sh` has no operator route and the chief decides every size case, so this op is unused. |
 | `helper-update` (`helper-update.sh`; `commit` of 40 hex) | root | Re-installs the helper, broker, floor and ops by running the commit's own `install.sh` from a root stage, after the approval. The commit must be on GitHub's main (by main's sha) with a successful `ci.yml` run at that sha, not older than the installed commit (`/var/lib/himmel/afk-sudo/helper-commit`), and the checkout named in `helper_update.checkout` must hold the same files. At the request it fetches metadata only and runs nothing from GitHub; the notice names the PR, its merger and approvers, a compare link from the installed commit and a `WARN` for `install.sh`, `ci.yml` or `never_remote.py`. A changed `never_remote.py` or sudoers file needs a terminal. It snapshots libexec, the sudoers files and the config, restores them on any failure or after an interrupted run, and is off until `helper_update.enabled`. It checks only honest changes: a merged helper that skips the floor installs like any other. |
-| `docker` (`docker.sh`; `action=start\|stop`) | root | Starts or stops `containerd.service`, `docker.socket` and `docker.service` for the current boot (start in that order; stop the socket first, then the service and containerd, so a client cannot re-activate the service while it stops). It runs only `systemctl is-active`, `start` and `stop`: it never enables or disables a unit, so a Docker that is off at boot stays off at boot. With every unit already in the target state it reports `unchanged`; `--check` names the units it would change. A failing `systemctl`, a state it cannot read, or a unit not in the target state when the run ends is `failed`. |
+| `docker` (`docker.sh`; `action=start\|stop`) | root | Starts or stops the three Docker units for the current boot and never enables or disables one: the header and body of `scripts/station-ops/docker.sh` and the `effect` in `docker.json`. |
 
 An op whose schema says `"run_as": "operator-user"` runs as `operator_user` under `setpriv` (uid, gid and groups
 dropped, no new privileges, no capabilities, a fixed environment with that user's `HOME`) and its notice says "Run as: the
@@ -669,29 +656,11 @@ nonce and code out of argv. The spec is amended by the chief, not here.
 
 ## Verbs
 
-`request` (sudo kind, allowlist), `run-request`, `op-request`, `grant-request` (the command's bytes on
-stdin), `grant-spend`, `approve`, `deny`, `lockdown`, `status`
-(`run-status` is an alias; both still answer on a locked-down station), `run-result ID [--stream stdout|stderr]` and `mode`
-(`result=mode mode=… enabled=… run_enabled=… classifier_requests=… grant_enabled=…`, the effective flags; answered before the
-`enabled` check).
+See the verb parsers and the `mode` reply in `scripts/lib/afk-sudo/afk_sudo.py`.
 
 ## afk-run
 
-```text
-afk-run --session S --ticket T --blocked-by classifier|hook:<guard>|prompt|operator-step \
-        [--as root] [--cwd DIR] [--stdin-file F] [--why W] [--no-wait] -- ARGV...
-afk-run wait <id>
-```
-
-Files the request, polls `run-status` (first poll before any sleep), prints the captured
-stdout and stderr and exits with the command's status. Other exits: 3 denied or burned,
-4 expired, 5 refused (`refused:<result>`), 75 still pending (re-attach with
-`afk-run wait <id>`), 76 the helper stayed busy and nothing was filed. The last stderr
-line is `afk-run: status=ran:<exit>|denied|expired|refused:<result>|pending|busy …`,
-with ` id=<id>` when one exists. Timing: `AFK_RUN_WAIT_S` (540), `AFK_RUN_POLL_S` (3),
-`AFK_RUN_BUSY_EVERY_S` (15); they are also the test seams. `--no-wait` files once, sends the
-control message and ends at once: 75 `pending id=<id>`, or 76 busy with nothing filed and no
-retry. It never polls; the operator's code still runs the command.
+See the header of `scripts/lib/afk-run`.
 
 ### A classifier refusal files its own request
 

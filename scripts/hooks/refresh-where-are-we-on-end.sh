@@ -34,53 +34,32 @@
 
 set -euo pipefail
 
-# Setup fails open; the queued child explicitly reports its collector result.
 trap 'exit 0' ERR
 
-# --- Full-body detach ------------------------------------------
-# Re-exec ourselves DETACHED and return 0 instantly so the synchronous preamble
-# below (git rev-parse, .env load, node resolution) runs in the detached child
-# and can never race Claude Code's SessionEnd teardown timer — the residual
-# "Hook cancelled" left behind by detaching only the collect
-# sub-step while the preamble still ran in the foreground. The child writes only
-# files (ledger + freshness marker), so deferring it loses no operator-visible
-# surface; such a child survives the hook's process-group
-# teardown.
 if [ "${1:-}" != "__himmel_detached" ]; then
-    # Drain stdin (SessionEnd pipes a JSON payload) so the contract doesn't break.
     if [ -t 0 ]; then :; else cat >/dev/null 2>&1 || true; fi
     # shellcheck source=/dev/null
     . "$(dirname "${BASH_SOURCE[0]}")/../lib/detach.sh"
-    # Through the BOUNDED Stop queue, not a per-session tree. Same
-    # instant return; one worker drains it. detach_queued falls back to
-    # detach_run wherever the queue is unavailable.
     detach_queued where-are-we-on-end bash "$0" __himmel_detached
     exit 0
 fi
 
-# === Detached child: the real refresh (parent already returned 0) ===========
-
-# Test-only preamble-latency seam (see header). if-guarded, not `&& sleep`, so an
-# unset value can't trip `set -e` + the ERR trap into a premature exit 0.
 if [ -n "${HIMMEL_WHERE_ARE_WE_TEST_DELAY:-}" ]; then
     sleep "$HIMMEL_WHERE_ARE_WE_TEST_DELAY"
 fi
 
-# --- Resolve the himmel root (never trust CWD) ------------------------------
 _wa_root="${HIMMEL_REPO:-}"
 if [ -z "$_wa_root" ]; then
     _wa_root=$(cd "$(dirname "${BASH_SOURCE[0]}")" && git rev-parse --show-toplevel 2>/dev/null) || _wa_root=""
 fi
 [ -n "$_wa_root" ] || exit 0
 
-# Source the clone's .env for the gate vars (non-clobbering; process env wins).
 if [ -f "$_wa_root/.env" ]; then
     # shellcheck source=/dev/null
     . "$(dirname "${BASH_SOURCE[0]}")/../lib/load-dotenv.sh"
     load_dotenv --root "$_wa_root" HIMMEL_WHERE_ARE_WE HIMMEL_WHERE_ARE_WE_STALE_HOURS || true
 fi
 
-# --- Gate: OFF unless HIMMEL_WHERE_ARE_WE is truthy -------------------------
 _wa_truthy() {
     case "$(printf '%s' "${1:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')" in
         ""|0|false|off|no) return 1 ;;
@@ -89,19 +68,15 @@ _wa_truthy() {
 }
 _wa_truthy "${HIMMEL_WHERE_ARE_WE:-}" || exit 0
 
-# --- Resolve node at runtime (PATH-less GUI launch safe) --------------------
 # shellcheck source=/dev/null
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/resolve-node.sh"
 _wa_node="$(resolve_node)" || exit 0
 
-# --- Paths ------------------------------------------------------------------
 _wa_dir="${WHERE_ARE_WE_STATE_DIR:-$_wa_root/.where-are-we}"
 _wa_ledger="$_wa_dir/ledger.jsonl"
 _wa_marker="$_wa_dir/.refreshed-at"
 mkdir -p "$_wa_dir" 2>/dev/null || exit 0
 
-# The queued child runs the collector to completion. Only the collector can
-# certify freshness; exit zero from an advisory wrapper is not that evidence.
 _wa_rc=0
 if [ -n "${HIMMEL_WHERE_ARE_WE_COLLECT_CMD:-}" ]; then
     bash -c "$HIMMEL_WHERE_ARE_WE_COLLECT_CMD" || _wa_rc=$?

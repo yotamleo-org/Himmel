@@ -20,12 +20,11 @@ export type Quota = {
 const unknown = (reason: string): QuotaWindow =>
   ({ used_pct: null, resets_at: null, captured_at: null, age_s: null, state: "unknown", possibly_reset: false, reason });
 
-// A bare number is epoch seconds (ms when huge); a string is ISO. null = unusable.
 function ms(v: unknown): number | null {
   let t: number | null = null;
   if (typeof v === "number" && Number.isFinite(v) && v > 0) t = v > 1e12 ? v : v * 1000;
   else if (typeof v === "string") { const p = Date.parse(v); if (Number.isFinite(p)) t = p; }
-  return t !== null && Math.abs(t) <= 8.64e15 ? t : null; // outside the Date range, toISOString() would throw
+  return t !== null && Math.abs(t) <= 8.64e15 ? t : null;
 }
 const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString());
 
@@ -35,14 +34,13 @@ function read(file: string, what: string): { json: Record<string, unknown> } | {
   try {
     const j = JSON.parse(text);
     if (j && typeof j === "object" && !Array.isArray(j)) return { json: j as Record<string, unknown> };
-  } catch { /* fall through */ }
+  } catch { }
   return { reason: `${what} cache unreadable` };
 }
 
 function window(used: unknown, resets: unknown, capturedMs: number | null, now: number, maxAgeS: number, notReported = "window not reported"): QuotaWindow {
   if (capturedMs === null) return unknown("cache has no capture time");
   const age = Math.max(0, Math.floor((now - capturedMs) / 1000));
-  // An unreported window still says how old the cache holding that gap is.
   if (typeof used !== "number" || !Number.isFinite(used) || used < 0 || used > 100)
     return { ...unknown(notReported), captured_at: iso(capturedMs), age_s: age };
   const r = ms(resets);
@@ -79,7 +77,6 @@ function codex(env: Env, now: number): Quota["codex"] {
     return { five_hour: unknown(why), weekly: unknown(why) };
   }
   const captured = ms(j.capturedAt);
-  // Several limitIds can share a window label; the governing one is the highest used%, as bank-status reads it.
   const best = new Map<string, { used: number; resets: unknown }>();
   for (const l of j.limits as Record<string, unknown>[]) {
     if (!l || typeof l !== "object") continue;

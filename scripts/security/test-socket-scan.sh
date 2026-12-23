@@ -1,13 +1,5 @@
 #!/usr/bin/env bash
-# test-socket-scan.sh - socket-scan.sh and .github/workflows/socket-scan.yml: the manifest
-# and lock-file gate, the one-scan rule, the quota-reply skip, the key handling and the
-# workflow shape. Hermetic: socket and the secrets resolver are stubs, HOME and every dir
-# live in a mktemp dir; the real Socket API is never called and no real key is read.
-# Fixtures: MANIFESTS below is `git ls-files` of the dependency manifests and lock files
-# at 2f3d9f2ea (the real names and depths); the quota reply follows the 429 response of
-# the Socket OpenAPI (docs.socket.dev/reference/getquota): a JSON error object
-# {error:{message,details}} described as "Insufficient quota for API route", with a
-# Retry-After header. No real reply was captured: that needs a live key at quota.
+# test-socket-scan.sh: socket-scan.sh and its workflow: manifest gate, one-scan rule, quota skip, key handling; hermetic, stubs only.
 # Exit: 0 = all pass, 1 = a case failed.
 # shellcheck disable=SC2015  # `A && pass || fail`: pass always succeeds
 set -uo pipefail
@@ -21,7 +13,7 @@ pass() { echo "PASS $1"; PASSED=$((PASSED + 1)); }
 fail() { echo "FAIL $1"; FAILED=$((FAILED + 1)); }
 check() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (want '$2', got '$3')"; fi; }
 has() { if grep -qF -- "$2" "$3" 2>/dev/null; then pass "$1"; else fail "$1 (no '$2' in $3)"; fi; }
-hasnt() { # a missing or unreadable file is a failure, never proof of absence
+hasnt() {
     if [ ! -r "$3" ]; then fail "$1 ($3 is unreadable)"; return; fi
     if grep -qF -- "$2" "$3" 2>/dev/null; then fail "$1 ('$2' present in $3)"; else pass "$1"; fi
 }
@@ -71,27 +63,21 @@ scripts/luna-vitals/bun.lock
 scripts/luna-vitals/package.json
 site/package-lock.json
 site/package.json'
-# the tracked manifests under a directory the scan leaves out (fixtures)
 FIXTURE_MANIFESTS='scripts/lanes/bench/fixtures/T6/input/examples/demo-app/package.json
 scripts/lanes/bench/fixtures/T6/input/package-lock.json
 scripts/lanes/bench/fixtures/T6/input/package.json
 scripts/lanes/bench/fixtures/T6/input/packages/core/package.json
 scripts/lanes/bench/fixtures/T6/input/packages/utils/package.json
 scripts/lanes/bench/fixtures/T6/input/tools/codegen/scripts/package.json'
-# tracked files that are not dependency manifests
 NOISE='README.md
 .github/workflows/snyk-weekly.yml
 scripts/security/snyk-scan.sh
 scripts/ci/suite-tiers.tsv
 docs/internals/enforcement.md'
 
-# The repo the scan runs in: every manifest exists on disk, the noise files too.
 R="$W/repo"; mkdir -p "$R"
 for f in $MANIFESTS $FIXTURE_MANIFESTS $NOISE; do mkdir -p "$R/$(dirname "$f")"; printf '{}\n' > "$R/$f"; done
 
-# Stub socket: records the argv and whether the token env was set (never its value on
-# the argv). STUB_RC / STUB_OUT / STUB_ERR shape the reply; STUB_ECHO_KEY=1 makes the
-# stub print the token it was given, to prove the script redacts it.
 BIN="$W/bin"; mkdir -p "$BIN"
 cat > "$BIN/socket" <<'SH'
 #!/usr/bin/env bash
@@ -103,7 +89,6 @@ printf '%s' "${SOCKET_CLI_API_TOKEN:-}" > "$STUB_DIR/token.seen"
 exit "${STUB_RC:-0}"
 SH
 chmod +x "$BIN/socket"
-# Stub secrets resolver: prints NAME=value like `himmel-secrets get`.
 cat > "$BIN/secrets" <<'SH'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$STUB_DIR/secrets.log"
@@ -114,7 +99,7 @@ chmod +x "$BIN/secrets"
 export STUB_DIR="$W" SOCKET_BIN="$BIN/socket" SOCKET_SCAN_SECRETS_BIN="$BIN/secrets"
 QUOTA_BODY='{"error":{"message":"Insufficient quota for API route","details":null}}'
 
-run() { # <name> <changed-list> [extra env via the caller]; sets OUT, RC, CALLS
+run() {
     local n="$1" list="$2"
     OUT="$W/$n.log"; SUMMARY="$W/$n.summary"; : > "$W/calls.log"; : > "$SUMMARY"; rm -f "$W/secrets.log" "$W/token.seen"
     printf '%s\n' "$list" > "$W/$n.list"
@@ -124,7 +109,6 @@ run() { # <name> <changed-list> [extra env via the caller]; sets OUT, RC, CALLS
 }
 export SOCKET_DEV_API_KEY="$KEY"
 
-# --- the gate: no manifest or lock file starts no scan --------------------------
 run nomanifest "$NOISE"
 check "a change set with no manifest or lock file exits 0" 0 "$RC"
 check "a change set with no manifest or lock file starts no scan" 0 "$CALLS"
@@ -138,7 +122,6 @@ check "an empty change set exits 0" 0 "$RC"
 run deleted "gone/package-lock.json"
 check "a deleted lock file (not on disk) starts no scan" 0 "$CALLS"
 
-# --- the gate: a lock file starts exactly one scan ------------------------------
 run onelock "$(printf '%s\n%s' "$NOISE" "site/package-lock.json")"
 check "a change set with a lock file exits 0 on a passing scan" 0 "$RC"
 check "a change set with a lock file starts exactly one scan" 1 "$CALLS"
@@ -148,7 +131,6 @@ has "the scan is a report scan" "scan create --report" "$W/calls.log"
 has "the result line says OK" "OK" "$OUT"
 has "the result shows in the job summary" "socket-scan: OK" "$SUMMARY"
 
-# every real manifest and lock-file name in the repo: one scan, all of them as targets
 run allmanifests "$(printf '%s\n%s\n%s' "$MANIFESTS" "$FIXTURE_MANIFESTS" "$NOISE")"
 check "the whole repo's manifests start exactly one scan" 1 "$CALLS"
 check "every real manifest outside fixtures is a target" "$(printf '%s\n' "$MANIFESTS" | wc -l | tr -d ' ')" \
@@ -160,7 +142,6 @@ for name in package.json package-lock.json bun.lock bun.lockb uv.lock requiremen
     check "$name is a manifest name" 1 "$CALLS"
 done
 
-# --- the scan result: policy failure is red, quota is a skip --------------------
 STUB_RC=1 STUB_ERR="Socket scan is not healthy: 1 alert with policy action error" run policy "site/package-lock.json"
 check "a policy failure exits 1" 1 "$RC"
 has "a policy failure is named" "FAIL" "$OUT"
@@ -178,17 +159,14 @@ STUB_RC=3 STUB_ERR="HTTP/1.1 429" run http11 "site/package-lock.json"
 check "an HTTP/1.1 429 status line reads as a skip" 0 "$RC"
 STUB_RC=3 STUB_ERR="request failed, status code: 429" run statuscode "site/package-lock.json"
 check "a status code: 429 reply reads as a skip" 0 "$RC"
-# a policy report that merely mentions a rate-limit package, a count of 429 or the word quota stays a failure
 STUB_RC=1 STUB_ERR="Socket scan is not healthy: package rate-limit-redis has 1 alert with policy action error; 429 files scanned; quota of 500 noted" run policyquota "site/package-lock.json"
 check "a policy failure that mentions rate-limit, 429 and quota exits 1, not a skip" 1 "$RC"
 hasnt "that policy failure is not read as a quota skip" "SKIP quota" "$OUT"
-# package names that embed the quota phrases without a separator are findings, never a skip
 STUB_RC=1 STUB_ERR="$(printf 'npm/http429@1.0.0 has 1 alert with policy action error\n@http/429 deprecated\nstatus429 has 1 alert with policy action error')" run pkg429 "site/package-lock.json"
 check "a policy failure naming http429, @http/429 and status429 packages exits 1" 1 "$RC"
 hasnt "package names with 429 are not read as a quota skip" "SKIP quota" "$OUT"
 STUB_RC=1 STUB_ERR="$(printf 'too-many-requests@2.0.0 has 1 alert with policy action error\ninsufficient-quota-check@1.0.0 flagged')" run pkgphrase "site/package-lock.json"
 check "a policy failure naming too-many-requests and insufficient-quota packages exits 1" 1 "$RC"
-# a policy exit (rc 1) is never a skip, whatever the report text says: the quota reply is read only for an rc other than 0/1
 STUB_RC=1 STUB_ERR="lib/(HTTP 429).js has 1 alert with policy action error" run rc1paren "site/package-lock.json"
 check "rc 1 with a report path holding (HTTP 429) exits 1" 1 "$RC"
 has "that report is printed" "lib/(HTTP 429).js has 1 alert" "$OUT"
@@ -208,7 +186,6 @@ hasnt "rc 1 is never a quota skip" "SKIP quota" "$OUT"
 STUB_RC=2 STUB_ERR="getaddrinfo ENOTFOUND api.socket.dev" run neterr "site/package-lock.json"
 check "a network error exits 2, not a skip" 2 "$RC"
 
-# --- the key ------------------------------------------------------------------
 STUB_ECHO_KEY=1 STUB_RC=1 STUB_ERR="rejected token $KEY" run echokey "site/package-lock.json"
 cat "$W/echokey.log" "$W/echokey.summary" > "$W/all-echo.txt"
 hasnt "the key never reaches the output or the summary" "$KEY" "$W/all-echo.txt"
@@ -233,19 +210,16 @@ hasnt "a resolver key is never printed" "$KEY" "$W/all-res.txt"
 run nogate_nokey ""
 check "a no-manifest change set never asks the resolver for the key" 0 "$([ -f "$W/secrets.log" ] && echo 1 || echo 0)"
 
-# --- a local run: no --repo, no GITHUB_* variables --------------------------------
 printf 'site/package-lock.json\n' > "$W/local.list"; : > "$W/calls.log"
 SOCKET_DEV_API_KEY="$KEY" env -u GITHUB_REPOSITORY -u GITHUB_HEAD_REF bash "$SCAN" --files "$W/local.list" --root "$R" > "$W/local.log" 2>&1
 check "a local run without --repo and GITHUB_REPOSITORY exits 0" 0 "$?"
 has "the repo name falls back to the root directory's name" "--repo repo " "$W/calls.log"
 
-# --- usage ----------------------------------------------------------------------
 bash "$SCAN" --bogus > "$W/bogus.log" 2>&1
 check "an unknown flag exits 2" 2 "$?"
 bash "$SCAN" --files "$W/does-not-exist" > "$W/nofile.log" 2>&1
 check "a missing change list exits 2" 2 "$?"
 
-# --- the workflow ---------------------------------------------------------------
 [ -r "$WF" ] && pass "socket-scan.yml exists" || fail "socket-scan.yml exists"
 has "workflow runs on pull_request" "pull_request:" "$WF"
 has "workflow has a manual dispatch" "workflow_dispatch:" "$WF"
@@ -259,7 +233,6 @@ has "workflow skips with the gh secret set command" "gh secret set SOCKET_DEV_AP
 has "workflow reads the key from the repo secret" "secrets.SOCKET_DEV_API_KEY" "$WF"
 has "workflow runs the gate script" "scripts/security/socket-scan.sh" "$WF"
 hasnt "workflow never puts the key in a with: block" "token: \${{ secrets.SOCKET_DEV_API_KEY" "$WF"
-# --- socket.yml: the GitHub app scans a pull request only when the same files change ------
 SY="$ROOT/socket.yml"
 [ -r "$SY" ] && pass "socket.yml exists at the repo root" || fail "socket.yml exists at the repo root"
 has "socket.yml is version 2" "version: 2" "$SY"

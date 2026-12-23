@@ -11,15 +11,18 @@ The ten steps below are the same sequence as the
 sequence is the canonical one. On 2026-10-23 it was run end to end on a clean
 Linux virtual machine with a sandboxed home folder: install, commit, worktree
 and undo. The editor refusal in step 7 was checked by calling the edit hook
-directly, not in a live Claude Code session, and macOS was not part of that
-run. Each step says which folder to run it from and what you should see, and
+directly, not in a live Claude Code session. The steps work on a Mac with Apple Silicon too;
+Intel Macs are not supported. Each step says which folder to run it from and what you should see, and
 step 10 undoes the install. A different result means stop and read
 [setup/install.md](setup/install.md). The
 [daily-loop walkthrough](daily-loop.md), which narrates every hook, is
 *optional depth*; the steps below stand on their own.
 
-> **What is himmel?** A control plane for coding agents, running on Claude
-> Code today. Each change is built
+> **What is himmel?** The control plane for AI workflows: it governs and
+> watches the coding agents you already run (Claude Code, and Codex for the
+> guardrails), and
+> each part turns on or off on its own. It is not itself a harness, the program
+> that runs the agent. Each change is built
 > in its own worktree, passes git gates and tests, is reviewed (by a second
 > model too, once you add one), and merges through one gate. Hooks refuse
 > risky actions before they run, so the rules hold even when nobody remembers
@@ -50,9 +53,13 @@ curl -fsSL https://claude.ai/install.sh | bash
 brew install node git jq python bash uv
 curl -fsSL https://claude.ai/install.sh | bash
 uv tool install pre-commit
+# claude and pre-commit land in ~/.local/bin. Put that folder on your PATH.
+echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zprofile
 ```
 
-You should see: `claude` is found in a new terminal.
+You should see: `claude` is found in a new terminal. On a Mac, open a new terminal after the
+last line. Before it, the terminal says `claude: command not found`. Why `~/.zprofile`:
+[Put `~/.local/bin` on your `PATH`](setup/new-machine.md#put-localbin-on-your-path-macos).
 
 ### 2. Sign in to Claude Code
 
@@ -65,7 +72,40 @@ claude --version
 
 You should see: a version number followed by `(Claude Code)`.
 
+**No browser? Use an API key.** On a machine with no browser, such as one you reach over SSH,
+you can run `claude` against OpenRouter with an OpenRouter key. Keep the key in a file that only
+you can read. That also keeps it out of your shell history. Create the file, then open it in an
+editor and paste the key on one line:
+
+```bash
+(umask 077; touch ~/.openrouter-key) && chmod 600 ~/.openrouter-key
+```
+
+Then set these variables in the shell that runs `claude`:
+
+```bash
+export ANTHROPIC_BASE_URL=https://openrouter.ai/api
+export ANTHROPIC_AUTH_TOKEN="$(cat ~/.openrouter-key)"
+export ANTHROPIC_API_KEY=
+export ANTHROPIC_MODEL=anthropic/claude-haiku-5.5
+```
+
+`ANTHROPIC_API_KEY` stays empty on purpose. You should see `claude` start and answer without
+opening a browser. For himmel's own OpenRouter launcher, see
+[launchers](launchers.md#claude-openrouter).
+
 ### 3. Make a spare project and name the folder you are in
+
+On a Mac that has never run git, set your name and email first. You do this once per user account.
+Without them, the commit below stops with `Author identity unknown` or uses a made-up
+`user@host.local` address.
+
+```bash
+git config --global user.name "Your Name"
+git config --global user.email "you@example.com"
+```
+
+Then the project:
 
 ```bash
 mkdir ~/try-himmel && cd ~/try-himmel && git init -b main
@@ -102,7 +142,9 @@ You should see: both change nothing. The first prints a summary of what the
 install would run, its list headed
 `would install (--dry-run — NOTHING below was executed):`; the second prints
 one `DRY:` line for each file and setting it would write. `git status` is
-still clean. Node-less machine? Run
+still clean. Without `bun` installed, the second also prints
+`WARN: 'bun' not found — qmd search will be skipped`. That is fine for this trial. No Node on the
+machine? Run
 `bash ~/himmel/scripts/himmelctl/bootstrap.sh` first.
 
 ### 6. Install
@@ -114,14 +156,37 @@ node ~/himmel/scripts/himmelctl/bin.js install --scope project
 git status --short
 ```
 
-These steps were run with project scope only. A `--scope user` install wires the
-harness for every project on the machine instead (see
+These steps were run with project scope only. A `--scope user` install wires
+himmel for every project on the machine instead (see
 [setup/install.md](setup/install.md)); steps 8 to 10 are not written for it.
 This install uses the starter answers; the other answers, and how to move
 between them later, are on [Install profiles](setup/profiles/README.md).
 
-You should see: in `~/try-himmel`, `git status` lists `.claude/`, `scripts/`
-and `.gitignore` as **untracked**. The install is on disk but not yet in your
+Project scope keeps this project's own settings in this project, but it does
+not keep every write there. Even this install writes to your home folder: the
+plugin cache and the marketplace list under `~/.claude/plugins/`, the
+status-line config `~/.claude/claude-hud.json`, a trust entry for the project
+in `~/.claude.json`, the `himmelctl` and `himmel` launchers in `~/.local/bin`,
+the installer's cache in `~/.claude/himmel/`, and the install record and a copy
+of the uninstaller in `~/.himmel/`.
+[What changes on your machine](setup/footprint.md) lists every path and what
+uninstall does with it.
+
+If `bun` is installed, the starter install also sets up qmd, the local search
+tool. That is the longest part of this step and downloads about 3 GB: a
+~1 GB clone of the qmd source in `~/.himmel/qmd-fork` and about 2.1 GB of
+search models in `~/.cache/qmd`. It is not limited to this project: the
+download and a `himmel` search collection in `~/.config/qmd` live in your home
+folder, and the qmd search server on port 8181 serves every project on the
+machine. The server
+keeps running after the install finishes, and the qmd plugin starts it again
+at each Claude Code session. Without `bun` the install skips all of it.
+[What changes on your machine](setup/footprint.md#only-if-bun-is-installed)
+lists each path and how to remove it, and `himmelctl status` shows `qmd-binary`,
+`qmd-himmel-collection` and `qmd-daemon` for this project.
+
+You should see: in `~/try-himmel`, `git status` lists `.claude/`, `scripts/`,
+`.gitignore` and `.worktreeinclude` as **untracked**. The install is on disk but not yet in your
 project's history. That matters in step 9. In your own repository, a path it
 already tracks shows as modified instead, or not at all.
 
@@ -207,7 +272,13 @@ node ~/himmel/scripts/himmelctl/bin.js uninstall --yes       # --yes is required
 You should see: it removes the files the install recorded (git shows them
 as deleted), keeps your own files and any copy it does not recognize, and
 prints `verified: no himmel wiring left in …`. Your Telegram pairing and
-bridge state stay unless you add `--purge-state`.
+bridge state stay unless you add `--purge-state`. The worktree from step 9 keeps its
+own copy of the install. To remove it, run `git worktree remove --force
+.claude/worktrees/feat+try-himmel`. `--force` also drops any uncommitted work in it.
+
+On a Mac, the undo also prints `himmelctl: WARN: 1 himmel-owned item(s) still present after
+uninstall: wiring-pretooluse (present, user)`. If your `~/.claude/settings.json` holds no himmel
+hook, ignore it. The project files are removed all the same.
 
 That is the whole install for the common case. **The full guide is
 [setup/install.md](setup/install.md)**: prerequisites, what each scope and
@@ -215,8 +286,8 @@ install profile lands, the Windows caveat, and the adaptation checklist for a
 repo that is not himmel. Already have himmel wired some older way? See
 [setup/migrating.md](setup/migrating.md).
 
-> **Developing himmel itself** (running the repo standalone, hacking on the
-> harness) is a different path: see
+> **Developing himmel itself** (running the repo standalone, hacking on its
+> code) is a different path: see
 > [setup/new-machine.md](setup/new-machine.md#4-himmel-repo).
 
 ## Minimal config
@@ -275,11 +346,9 @@ bash scripts/clean.sh        # prune merged-PR worktrees
 > commands that create an item or write a note (`new-*`, end-session). The scripts
 > that open, merge and flush a handover branch's PR (`pr-open.sh`, `pr-merge.sh`,
 > `flush.sh`) are not copied. `/handover-resume` here picks up an item already in
-> this repo's bucket of the store you chose. In a himmel checkout with the inline
-> folder, the note lands in a `handover/<slug>` worktree off `main`, not in the
-> folder you are in, and `/handover-resume` sees it from that worktree, or from the
-> main folder once the branch merges. With `HANDOVER_DIR`, the note goes under that
-> folder.
+> this repo's bucket of the store you chose. Where a note lands and how
+> `/handover-resume` reads it are in
+> [the daily-loop handover step](daily-loop.md#10-handover).
 
 **How to tell it's working:** if you try to edit a file on `main` you'll get a
 `block-edit-on-main` message pointing you back into a worktree
@@ -319,17 +388,13 @@ profile, the `all` master switch runs four auto-ship steps, in order:
 
 > **Merging is opt-in.** None of the four interactive auto-ship steps
 > merges. The full grammar does include `merge` and `public` auto-ship steps,
-> used by the overnight profile or an explicit subset. Know what `merge`
+> used by the AFK profile or an explicit subset. Know what `merge`
 > means before enabling it: **the auto-ship step itself authorizes an autonomous private
-> merge**. `ARMAUTOMERGE` only selects *which* merge path it takes (the
-> CI-certified sanctioned script vs a plain squash-merge); it is not an extra
-> on/off gate. To turn merging off, do not enable the step. With `ARMAUTOMERGE=1` that
-> script can also merge the one configured public origin, but only after a live read
-> shows branch protection with `enforce_admins` and a non-empty required-status-checks
-> list; any other public repo, or an unreadable protection read, is refused. The
-> `public` auto-ship step is retired and does nothing. See
-> [configuration.md](configuration.md) for the complete grammar and gate
-> conditions. The directive also can't relax any safety rail. Every gate in
+> merge**. `ARMAUTOMERGE` only selects *which* merge path it takes; it is not
+> an extra on/off gate. To turn merging off, do not enable the step. The merge
+> paths and the retired `public` step are in
+> [configuration.md](configuration.md#41-env--the-file-based-config). The
+> directive also can't relax any safety rail. Every gate in
 > [configuration.md](configuration.md) still applies: the review-owed marker
 > still gates `gh pr create`, the attestation commit-lines
 > (`Platforms tested:` / `Security reviewed:`) are still required, and
@@ -342,20 +407,15 @@ HIMMEL_INITIATIVE=all claude        # the four interactive steps
 HIMMEL_INITIATIVE=prcheck,pr claude # just CR + open the PR
 ```
 
-Grammar: a master switch `1`/`true`/`on`/`yes`/`all` (= the four auto-ship steps above),
-or a comma-separated subset of the full vocabulary
-`plan,execute,prcheck,pr,ticket,merge,public,handover`. Case-insensitive,
-whitespace-tolerant; an unset/falsy/typo value is **OFF** (the default), a
-byte-identical no-op. A separate afk profile (`HIMMEL_AFK` +
-`HIMMEL_INITIATIVE_AFK`) widens `all` to six auto-ship steps for
-unattended runs. Grammar, per-step semantics, and profiles are in
-[configuration.md](configuration.md).
+An unset, falsy or typo value is **OFF** (the default). The full grammar (a
+comma-subset of eight steps), the per-step semantics and the unattended profile
+are in [configuration.md](configuration.md#41-env--the-file-based-config).
 
 **Most people should leave the aggressive auto-ship steps OFF.** It is the
 default because auto-opening PRs and transitioning tickets is a lot of
 initiative. If you want some of it, start conservative (`prcheck`, or
-`prcheck,handover`) and reserve `all` (or the overnight profile) for
-trusted/overnight contexts.
+`prcheck,handover`) and reserve `all` (or the AFK profile) for
+trusted/AFK contexts.
 
 **Per-project override (user default + per-repo tightening).** Beyond the
 launching-shell variable, you can set it via the `env` block in

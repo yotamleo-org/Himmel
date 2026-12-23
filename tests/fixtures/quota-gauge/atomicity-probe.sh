@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tests/fixtures/quota-gauge/atomicity-probe.sh
-# WS9 (HIMMEL-654) — BLOCKING atomicity gate (AC0/T0).
+# WS9 — BLOCKING atomicity gate (AC0/T0).
 #
 # The entire single-file quota-gauge ledger design (D2 primary) rests on
 # atomic single-line O_APPEND. POSIX guarantees a single write < PIPE_BUF

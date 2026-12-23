@@ -1,9 +1,4 @@
 // The daily tool-health record: one UTC day of the Tool health page's counts as the body of an eval-run row.
-//
-// The counts are the page's own (rollupToolHealth over a one-day window), so the page and the eval share one counting
-// implementation. This module is pure: it reads nothing and writes nothing. tool_health_record.py wraps the body in the
-// validated eval-runs envelope and appends it once per day. Record first, audit read-only: no rule reads this eval, so
-// nothing changes because of it.
 import { OUTCOMES, rollupToolHealth } from './tool-health.mjs';
 
 export const RECORD_VERSION = 2;
@@ -12,24 +7,28 @@ const ratio = (n, d) => num(n) && num(d) && d > 0 ? n / d : null;
 const GUARD = /^denied\/(?!classifier|other$|permission-prompt$)(.+)$/;
 const REASONS = ['rule', 'timeout', 'deadline', 'buffer', 'other'];
 
-// The page's roll-up over exactly one UTC day: window = [day, day].
 export function recordRollup(evals, failures, day, { eligible, chain } = {}) {
   return rollupToolHealth(evals, failures, new URLSearchParams({ since: day }), Date.parse(`${day}T23:59:59.999Z`), {}, { eligible, chain });
 }
 
-// Pooled rate over several days: sum the counts, then divide. Zero or an unknown denominator, or an unknown count, gives null.
 export function poolRate(pairs) {
   if (!pairs.length || pairs.some(([n, d]) => !num(n) || !num(d))) return null;
   return ratio(pairs.reduce((s, [n]) => s + n, 0), pairs.reduce((s, [, d]) => s + d, 0));
 }
 
-// The same over daily records of one series. Only an ok record enters the pool: a partial day is not a count to sum.
 export function poolRecords(records, caseId, numField, denField) {
   const rows = records.filter((r) => r && r.status === 'ok' && r.cases && r.cases[caseId]);
   return poolRate(rows.map((r) => [r.cases[caseId][numField], r.cases[caseId][denField]]));
 }
 
-// rollup: recordRollup's result. Returns the record body, or null when nobody ran that day.
+const DAY_MS = 86400000;
+export function telemetryCovers(rollup, day) {
+  if (!rollup || !rollup.telemetry) return true;
+  const end = Date.parse(`${day}T00:00:00.000Z`) + DAY_MS;
+  const spans = (c) => !!c && (c.state === 'ok' || c.state === 'stale') && Date.parse(c.at) >= end;
+  return spans(rollup.telemetry.ledgers?.['eval-runs']) && (rollup.coverage?.t3?.state !== 'ok' || spans(rollup.telemetry.t3));
+}
+
 export function buildRecord(rollup, { day }) {
   if (!rollup || rollup.state !== 'ok') return null;
   const chain = rollup.chain || {}, tools = rollup.tools || [];
@@ -64,6 +63,7 @@ export function buildRecord(rollup, { day }) {
   for (const k of OUTCOMES) metrics[`outcome.${k}`] = rollup.outcomes ? rollup.outcomes[k] : null;
 
   const missing = [];
+  if (!telemetryCovers(rollup, day)) missing.push('telemetry coverage of the day');
   if (rollup.eligible_fingerprint == null) missing.push('wiring');
   if (chain.state !== 'ok') missing.push('hook-chain log');
   if (!totalKnown) missing.push('call denominators');
@@ -73,7 +73,6 @@ export function buildRecord(rollup, { day }) {
   const a = chain.audit || {};
   return {
     day, status, n: totalKnown ? rollup.totalCalls : null,
-    // What a count MEANS, never the day or a measured count: a changed wiring starts a new series.
     config: { count_definition_version: RECORD_VERSION, day_window: 'utc-day', population: 'all-production-sessions', selection: { model: '', lane: '', role: '', profile: '', team: '' }, denominator_policy: 'option-b-effective-matchers', wiring: rollup.eligible_fingerprint ?? null },
     metrics, cases,
     meta: { day, record_version: RECORD_VERSION, n_is: 'scored tool-call attempts',

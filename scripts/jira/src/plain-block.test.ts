@@ -8,7 +8,11 @@ import {
   titleVerdict,
   TITLE_TEMPLATE,
   PLAIN_BLOCK_TEMPLATE,
+  bodyDiagnostics,
+  renderTicketSkeleton,
+  reproVerdict,
 } from './plain-block.js';
+import { markdownToAdf } from './adf.js';
 
 const OK =
   '## Impact\nOperators lose X.\n\n## What\nFix X.\n\n## Why\nIt hurts.\n\n## Plan\n1. Edit a.ts.\n\n## DoD\n- A test fails before and passes after.\n\n## Proof\nRun the suite: red before, green after.\n\n## Agent detail\nfiles: a.ts';
@@ -133,6 +137,31 @@ describe('lintPlainBlockAdf', () => {
   });
 });
 
+describe('a Bug states whether it was reproduced', () => {
+  const bug = OK.replace('Run the suite: red before, green after.', 'Repro: unverified — no rig');
+  const rules = (body: string, type: string) => bodyDiagnostics({ format: 'markdown', body }, type).map((d) => d.rule);
+
+  it('asks a Bug only', () => {
+    expect(rules(OK, 'Bug')).toEqual(['proof.repro']);
+    expect(rules(OK, 'Task')).toEqual([]);
+    expect(rules(OK, 'Story')).toEqual([]);
+  });
+
+  it('reads the verdict from markdown and ADF alike', () => {
+    expect(reproVerdict({ format: 'markdown', body: bug })).toBe('unverified');
+    expect(reproVerdict({ format: 'adf', body: markdownToAdf(bug) })).toBe('unverified');
+    expect(reproVerdict({ format: 'markdown', body: OK })).toBeUndefined();
+  });
+
+  it('the refusal prints both forms and the Bug skeleton, which never files as is', () => {
+    const v = plainBlockVerdict('Bug', bodyDiagnostics({ format: 'markdown', body: OK }, 'Bug').map((d) => d.message));
+    expect(v.message).toContain('Repro: reproduced — <command and observed failure>');
+    expect(v.message).toContain('Repro: unverified — <why>');
+    expect(rules(renderTicketSkeleton('Bug'), 'Bug')).toContain('proof.repro');
+    expect(renderTicketSkeleton('Task')).not.toContain('Repro:');
+  });
+});
+
 describe('plainBlockVerdict', () => {
   it('refuses Task/Story/Bug, warns Epic/Subtask, passes when nothing is missing', () => {
     expect(plainBlockVerdict('Task', ['missing "## Why"']).action).toBe('refuse');
@@ -176,7 +205,7 @@ describe('titleSector', () => {
 });
 
 describe('homeVerdict', () => {
-  const home = { sector: 'Ship loop', parent: 'HIMMEL-1', labels: [] as string[] };
+  const home = { sector: 'Ship loop', parent: 'ACME-1', labels: [] as string[] };
 
   it('refuses a Task, Story or Bug with no Sector, naming the field and the fix', () => {
     for (const t of ['Task', 'Story', 'bug']) {
@@ -187,7 +216,7 @@ describe('homeVerdict', () => {
   });
 
   it('drops the Sector check when sectors are not configured, keeping the epic-or-standalone check', () => {
-    expect(homeVerdict('Task', { parent: 'HIMMEL-1', labels: [] }).action).toBe('ok');
+    expect(homeVerdict('Task', { parent: 'ACME-1', labels: [] }).action).toBe('ok');
     const v = homeVerdict('Task', { labels: [] });
     expect(v.action).toBe('refuse');
     expect(v.message).not.toMatch(/Sector/);
@@ -203,7 +232,6 @@ describe('homeVerdict', () => {
   it('passes with a Sector and a parent, or with a Sector and the standalone label', () => {
     expect(homeVerdict('Task', home).action).toBe('ok');
     expect(homeVerdict('Task', { sector: 'Ship loop', labels: ['a', 'standalone'] }).action).toBe('ok');
-    // Jira labels are case-sensitive, so a differently cased label is a different label.
     expect(homeVerdict('Task', { sector: 'Ship loop', labels: ['Standalone'] }).action).toBe('refuse');
   });
 
@@ -230,7 +258,7 @@ describe('titleVerdict', () => {
   const BREAKING: Array<[string, string, RegExp]> = [
     ['a conventional-commit prefix', 'feat(jira): add a title check', /commit prefix/],
     ['a bare commit prefix', 'fix: stale lock', /commit prefix/],
-    ['a ticket id', 'Stop retrying HIMMEL-6778 twice', /ticket id/],
+    ['a ticket id', 'Stop retrying ACME-6778 twice', /ticket id/],
     ['a --flag', 'Create warns when --sector is missing', /internal name/],
     ['a snake_case field name', 'Read the fix_versions list', /internal name/],
     ['a backticked name', 'Rename `resolveTitle`', /internal name/],
@@ -268,7 +296,7 @@ describe('titleVerdict', () => {
 
   it('exempts Epic and Subtask silently', () => {
     expect(titleVerdict('Epic', 'feat(jira): x')).toEqual({ action: 'ok', message: '' });
-    expect(titleVerdict('Subtask', 'HIMMEL-1 --flag')).toEqual({ action: 'ok', message: '' });
+    expect(titleVerdict('Subtask', 'ACME-1 --flag')).toEqual({ action: 'ok', message: '' });
     expect(titleVerdict('Sub-task', 'fix: x').action).toBe('ok');
   });
 });

@@ -59,14 +59,8 @@ export function registerComment(program: Command): void {
           const created = await request<{ id?: string }>('POST', `/issue/${key}/comment`, { body });
           id = created?.id;
         }
-        // Breadcrumb BEFORE attachments: the comment mutation has landed even
-        // if a later attachment upload fails and we exit 1.
         writeJiraBreadcrumb(key);
 
-        // Print the success indicator to STDOUT immediately, BEFORE
-        // attempting attachments. Scripted callers piping stdout still
-        // see the comment landed even if a subsequent attachment fails
-        // and we exit 1. Attachment-failure message goes to stderr.
         const done = options.edit ? `Comment ${options.edit} edited on ${key}` : `Comment added to ${key}`;
         if (options.printId) {
           console.error(done);

@@ -48,25 +48,20 @@
 #
 # MEMDIR override (also the test seam) mirrors scripts/memory/audit-memory-capture.sh.
 set -uo pipefail
-export LC_ALL=C   # byte locale; chars are counted explicitly below (see the guard)
+export LC_ALL=C
 
 LINE_MAX="${MEMORY_LINE_MAX:-200}"
 LINE_CEIL="${MEMORY_LINE_CEIL:-60}"
 TOPIC_MAX="${MEMORY_TOPIC_MAX:-8192}"
 LOAD_LINES="${MEMORY_LOAD_LINES:-200}"
 BUDGET="${MEMORY_BUDGET_BYTES:-24400}"
-case "$LINE_MAX$LINE_CEIL$TOPIC_MAX$LOAD_LINES$BUDGET" in ''|*[!0-9]*) exit 0 ;; esac  # garbage knob: stay silent, never fail
-# All-digit is not enough: `[ "$n" -gt "$LINE_CEIL" ]` below prints "integer
-# expected" to stderr past the shell's integer range. Clamp — a ceiling that
-# large is "never exceeded" — so the healthy path stays silent on stderr too.
+case "$LINE_MAX$LINE_CEIL$TOPIC_MAX$LOAD_LINES$BUDGET" in ''|*[!0-9]*) exit 0 ;; esac
 [ "${#LINE_CEIL}" -le 9 ] || LINE_CEIL=999999999
 [ "${#TOPIC_MAX}" -le 9 ] || TOPIC_MAX=999999999
 [ "${#LOAD_LINES}" -le 9 ] || LOAD_LINES=999999999
 [ "${#BUDGET}" -le 9 ] || BUDGET=999999999
 
 if [ -z "${MEMDIR:-}" ]; then
-    # Memory lives under the PRIMARY checkout's project slug, not a worktree's:
-    # --git-common-dir points every worktree back at the shared .git dir.
     gcd="$(git -C "${CLAUDE_PROJECT_DIR:-$PWD}" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || exit 0
     [ -n "$gcd" ] || exit 0
     slug="$(printf '%s' "$(dirname "$gcd")" | sed 's/[^A-Za-z0-9]/-/g')"
@@ -75,9 +70,6 @@ fi
 idx="$MEMDIR/MEMORY.md"
 [ -f "$idx" ] && [ -r "$idx" ] || exit 0
 
-# `- ` pointer lines, exactly the guard's definition; CRLF stripped first so a
-# CRLF index does not read 1 char longer; continuation bytes dropped so the
-# length is characters, not bytes. Prints: <pointers> <n-too-long> <first line numbers…>
 res="$(head -c 262144 "$idx" 2>/dev/null | awk -v m="$LINE_MAX" '
     { sub(/\r$/, "") }
     /^- / {
@@ -95,13 +87,10 @@ case "$n$k" in ''|*[!0-9]*) exit 0 ;; esac
 
 over_ceil=0; [ "$n" -gt "$LINE_CEIL" ] && over_ceil=1
 
-# The harness loads only the first 200 lines / 25 KB of the index: a different
-# (and harder) limit than himmel's 60-line routing ceiling.
 idx_lines="$(head -c 262144 "$idx" 2>/dev/null | awk 'END{print NR+0}')"; idx_bytes="$(head -c 262144 "$idx" 2>/dev/null | wc -c | tr -d ' ')"  # swallow-ok: a non-numeric count resets to 0 on the next line; the notice fails open
 case "$idx_lines$idx_bytes" in ''|*[!0-9]*) idx_lines=0; idx_bytes=0 ;; esac
 over_load=0; { [ "$idx_lines" -gt "$LOAD_LINES" ] || [ "$idx_bytes" -gt "$BUDGET" ]; } 2>/dev/null && over_load=1
 
-# One top-level listing: topic files (*.md other than the index) past the cap.
 topics="$(find -H "$MEMDIR" -maxdepth 1 -type f -name '*.md' ! -name MEMORY.md -size +"$TOPIC_MAX"c 2>/dev/null | sort)"  # swallow-ok: a failed listing reads as no oversized topic files; the notice fails open
 n_topic=0; [ -n "$topics" ] && n_topic="$(printf '%s\n' "$topics" | awk 'END{print NR+0}')"
 case "$n_topic" in ''|*[!0-9]*) n_topic=0 ;; esac

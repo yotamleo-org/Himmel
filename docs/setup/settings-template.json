@@ -52,11 +52,11 @@
   "_enabledPluginsComment": "Two-tier profile (always vs on-demand). This map carries the ALWAYS tier (`true` — installed AND enabled on every himmel machine) plus every spec the installers must NOT enable (`false`). A `false` entry is one of two things, and `onDemandPlugins` below is what tells them apart: a spec LISTED there is the ON-DEMAND tier (installed by the installers, written here as `false`, reachable via `/profile enable <spec>`); a spec absent from it is simply NOT INSTALLED. Keep every on-demand spec present here as `false` — reconcile-enabled-plugins.sh writes this map verbatim, so an omitted spec would be appended as false anyway, and the presence-verify in install-plugins.sh reads this key.",
   "enabledPlugins": {
     "lean-skills@himmel": true,
-    "i-have-adhd@himmel": false,
     "pstack@himmel": true,
     "plannotator-effective-html@himmel": false,
     "impeccable@himmel": false,
     "ui-ux-pro-max@himmel": false,
+    "cook@himmel": false,
     "taste-skill-core@himmel": false,
     "animejs-skills@himmel": false,
     "gsap-skills@himmel": false,
@@ -66,8 +66,10 @@
     "ai-image-prompts@himmel": false,
     "platform-design-skills@himmel": false,
     "diagram-design@himmel": false,
+    "archify@himmel": false,
     "builder-visual@himmel": false,
     "higgsfield-skills@himmel": false,
+    "higgsfield-prompting@himmel": false,
     "frontend-slides@himmel": false,
     "design-dna@himmel": false,
     "anydesign@himmel": false,
@@ -98,26 +100,26 @@
     "agent-sdk-dev@claude-plugins-official": false,
     "hookify@claude-plugins-official": false,
     "playground@claude-plugins-official": false,
-    "obsidian@obsidian-skills": false,
     "codex@openai-codex": false,
     "qmd@himmel": true,
     "handover@himmel": true,
     "himmel-ops@himmel": true,
-    "claude-obsidian@himmel": false,
     "find-docs@himmel": true,
     "graphify@himmel": true,
     "luna-correlate@himmel": false,
     "obsidian-triage@himmel": false,
     "telegram-himmel@himmel": false,
     "himmel-bus@himmel": false,
-    "himmel-guard@himmel": true,
+    "himmel-guard@himmel": false,
     "humanizer@himmel": false,
     "domain-modeling@himmel": false
   },
+  "_starterPluginsComment": "The ALWAYS tier a starter (profile core) project install uses instead of the true-flagged ids above: install-plugins.sh --plugin-set starter installs and enables only these; status checks a core project against them.",
+  "starterPlugins": ["himmel-ops@himmel"],
   "_onDemandPluginsComment": "ON-DEMAND tier: INSTALLED by install-plugins.sh but left DISABLED, so the plugin is reachable (`/profile enable <spec>`, or a cadence's own force-enable fragment) without costing session-start context on every launch. `neededBy` names WHO wants it, so discovery can say 'enable X for Y'. Every key here MUST also appear in enabledPlugins as `false` (check-template-himmel-plugins.sh enforces that), and its marketplace MUST be in extraKnownMarketplaces.",
   "onDemandPlugins": {
-    "i-have-adhd@himmel": {
-      "neededBy": "an operator who wants the ADHD reading-style ruleset in their own sessions (about 1.75k tokens at every session start); the telegram profile enables it itself."
+    "himmel-guard@himmel": {
+      "neededBy": "optional global safety layer for non-himmel projects."
     },
     "context7@claude-plugins-official": {
       "neededBy": "/find-docs and the context7-mcp skill — live library/API documentation lookups."
@@ -127,9 +129,6 @@
     },
     "playwright@claude-plugins-official": {
       "neededBy": "Browser-driven e2e work; the /run skill's browser-driven fallback."
-    },
-    "claude-obsidian@himmel": {
-      "neededBy": "The obsidian-vault MCP used by /obsidian-health. Disabling the plugin is what disables that MCP."
     },
     "luna-correlate@himmel": {
       "neededBy": "Cross-vault correlation over luna (HIMMEL_MCP_LUNA_CORRELATE workflows)."
@@ -188,17 +187,26 @@
     "diagram-design@himmel": {
       "neededBy": "Design kit via the `design-diagram` lane profile (scripts/lanes/plugin-profiles.json). Installed but disabled by default - reachable via `/profile enable diagram-design@himmel`."
     },
+    "archify@himmel": {
+      "neededBy": "Design kit via the `design-diagram` and `creative` lane profiles (scripts/lanes/plugin-profiles.json). Installed but disabled by default - reachable via `/profile enable archify@himmel`."
+    },
     "builder-visual@himmel": {
       "neededBy": "Design kit via the `design` core (it ships the OAuth-hosted `agent-native-dispatch` MCP) and the `design-diagram` lane profile (scripts/lanes/plugin-profiles.json). Installed but disabled by default - reachable via `/profile enable builder-visual@himmel`."
     },
     "higgsfield-skills@himmel": {
       "neededBy": "Design kit via the `design-imagegen` lane profile (scripts/lanes/plugin-profiles.json): loads the Higgsfield image and video skills, which run the `higgsfield` CLI through Bash (egress to Higgsfield; the operator installs the CLI with `npm i -g @higgsfield/cli@1.2.2` and signs in once with `higgsfield auth login`). Installed but disabled by default - reachable via `/profile enable higgsfield-skills@himmel`."
     },
+    "higgsfield-prompting@himmel": {
+      "neededBy": "Design kit via the `design-imagegen` lane profile (scripts/lanes/plugin-profiles.json): loads the himmel-authored Higgsfield general and per-model prompting guide. Installed but disabled by default - reachable via `/profile enable higgsfield-prompting@himmel`."
+    },
     "frontend-slides@himmel": {
       "neededBy": "Design kit via the `design-slides` lane profile (scripts/lanes/plugin-profiles.json). Installed but disabled by default - reachable via `/profile enable frontend-slides@himmel`."
     },
     "design-dna@himmel": {
       "neededBy": "Design kit via the `design-reference` lane profile (scripts/lanes/plugin-profiles.json). Installed but disabled by default - reachable via `/profile enable design-dna@himmel`."
+    },
+    "cook@himmel": {
+      "neededBy": "Design kit via the `design` lane profile (scripts/lanes/plugin-profiles.json). Installed but disabled by default - reachable via `/profile enable cook@himmel`."
     },
     "unslop-ui@himmel": {
       "neededBy": "Design kit via the `design` lane profile (scripts/lanes/plugin-profiles.json). Installed but disabled by default - reachable via `/profile enable unslop-ui@himmel`."
@@ -240,10 +248,6 @@
     }
   },
   "extraKnownMarketplaces": {
-    "obsidian-skills": {
-      "source": { "source": "url", "url": "https://github.com/kepano/obsidian-skills.git" },
-      "autoUpdate": true
-    },
     "himmel": {
       "source": { "source": "directory", "path": "<himmel-path>/marketplace" },
       "autoUpdate": true

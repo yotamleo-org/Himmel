@@ -21,7 +21,7 @@ index 4f993f943..21c039750 100755
 +        && [ -d "$_iso_root/.git" ] && [ -d "$_iso_cwd" ] \
 +        && [ "$(_arm_realpath "$_iso_cwd")" = "$(_arm_realpath "$_iso_root")" ]; then
 +        WORKTREE_BRANCH="fix/$(printf '%s' "$_iso_tkt" | tr '[:upper:]' '[:lower:]')-arm"
-+        echo "arm-resume: himmel code arm ($_iso_tkt) -> default worktree isolation '$WORKTREE_BRANCH' (HIMMEL-1332; set 'resume_isolation: primary' to opt out)" >&2
++        echo "arm-resume: himmel code arm ($_iso_tkt) -> default worktree isolation '$WORKTREE_BRANCH' (ACME-1332; set 'resume_isolation: primary' to opt out)" >&2
 +    fi
 +    unset _iso_fm _iso_mode _iso_cwd _iso_tkt _iso_root
 +fi
@@ -46,12 +46,12 @@ index c87814b84..8a8aca333 100755
 +    printf '%s' "$f"
 +}
 +_w9_run() { SCHTASKS_CMD="$SCHED_STUB_T17/schtasks" PATH="$SCHED_STUB_T17:$PATH" ARM_ISOLATION_ROOT="$W9_ROOT" bash "$ARM" --time "$(future_time)" --handover "$1" --dry-run 2>&1; echo "arm-rc=$?"; }
-+out=$(_w9_run "$(_w9_ho HIMMEL-1332-w9.md "$W9_ROOT")")
-+assert_contains "W9 himmel code arm defaults to a worktree" "would create worktree 'fix/himmel-1332-arm'" "$out"
-+out=$(_w9_run "$(_w9_ho HIMMEL-1332-w10.md "$W9_ROOT" "resume_isolation: primary")")
++out=$(_w9_run "$(_w9_ho ACME-1332-w9.md "$W9_ROOT")")
++assert_contains "W9 himmel code arm defaults to a worktree" "would create worktree 'fix/acme-1332-arm'" "$out"
++out=$(_w9_run "$(_w9_ho ACME-1332-w10.md "$W9_ROOT" "resume_isolation: primary")")
 +assert_not_contains "W10 resume_isolation: primary opts out" "would create worktree" "$out"
 +assert_contains "W10 exits 0" "arm-rc=0" "$out"
-+out=$(_w9_run "$(_w9_ho HIMMEL-1332-w11.md "$TMP/w9-other")")
++out=$(_w9_run "$(_w9_ho ACME-1332-w11.md "$TMP/w9-other")")
 +assert_not_contains "W11 a non-himmel resume_cwd (vault arm) is untouched" "would create worktree" "$out"
 +assert_contains "W11 exits 0" "arm-rc=0" "$out"
 +out=$(_w9_run "$(_w9_ho luna-note-w12.md "$W9_ROOT")")

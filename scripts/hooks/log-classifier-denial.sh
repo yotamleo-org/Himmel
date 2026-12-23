@@ -27,9 +27,6 @@
 # the raw bytes.
 set -uo pipefail
 trap 'exit 0' EXIT
-# The log holds redacted-but-still-sensitive command text: nothing this hook
-# creates (the state dir, the log, its rotated generation) may be group- or
-# world-readable. Set before ANY write.
 umask 077
 
 OUT="${HIMMEL_CLASSIFIER_DENIALS_LOG:-$HOME/.himmel/state/classifier-denials.jsonl}"
@@ -43,13 +40,7 @@ IFS= read -r -d '' input 2>/dev/null || true
 session_id=$(printf '%s' "$input" | jq -r '.session_id // ""' 2>/dev/null) || exit 0
 tool=$(printf '%s' "$input" | jq -r '.tool_name // ""' 2>/dev/null) || exit 0
 cwd=$(printf '%s' "$input" | jq -r '.cwd // ""' 2>/dev/null) || exit 0
-# The PermissionDenied payload carries the denial text in `reason` (Claude Code
-# hooks reference); `denial_reason` is the name this hook wrongly read, kept as
-# A fallback.
 denial_reason=$(printf '%s' "$input" | jq -r '.reason // .denial_reason // ""' 2>/dev/null) || exit 0
-# WebFetch and Agent carry a free-text `prompt` that is not a target: log the
-# url, or the subagent_type + description, and never the prompt body. Every
-# other tool keeps the all-strings flatten.
 tool_input_flat=$(printf '%s' "$input" | jq -r '
     if .tool_name == "WebFetch" then [.tool_input.url? | strings]
     elif .tool_name == "Agent" or .tool_name == "Task" then [(.tool_input.subagent_type? | strings), (.tool_input.description? | strings)]
@@ -57,19 +48,9 @@ tool_input_flat=$(printf '%s' "$input" | jq -r '
 
 [ -n "$tool" ] || exit 0
 
-# redact() (scripts/lib/redact.sh) masks common secret shapes before ANY of this text is
-# written to disk. A missing lib logs nothing rather than unredacted text.
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 0
 { [ -r "$here/../lib/redact.sh" ] && . "$here/../lib/redact.sh"; } 2>/dev/null || exit 0  # swallow-ok: fail-open tap, a missing lib logs nothing
 
-# The reason tag is the bracketed classifier category, e.g.
-# "[Out-of-Place Publication]" — observed empirically across the 172 mined
-# denials (design doc §4c). Redact the WHOLE denial_reason first (a
-# classifier denial_reason, bracketed or not, can itself quote the offending
-# command text back — a secret can land inside the brackets too), then
-# extract the bracket from the redacted copy, falling back to the redacted
-# text capped like input_head, then to "unknown", so an unrecognised shape
-# still lands a row instead of vanishing.
 denial_reason_redacted=$(redact "$denial_reason")
 reason_tag=$(printf '%s' "$denial_reason_redacted" | grep -oE '\[[^]]+\]' | head -1)
 if [ -z "$reason_tag" ]; then
@@ -78,14 +59,7 @@ fi
 if [ -z "$reason_tag" ]; then
     reason_tag="unknown"
 fi
-# Cap every field going into the row, not just input_head: denial_reason (and
-# so a bracket match on it) is classifier/reviewer text, not bounded by us,
-# and the row-fits-in-PIPE_BUF atomic-append claim below only holds if every
-# field is actually short.
-# cwd, session_id and tool are session/harness text, not ours either: they
-# go through the same redact() (a secret can sit in a directory name or a
-# spoofed tool name), THEN the cap, so a cut can never leave half a secret.
-capped() {  # capped <max-chars> <text>
+capped() {
     local r
     r=$(redact "$2")
     printf '%s' "$r" | tr '\n\r' '  ' | cut -c1-"$1"
@@ -95,11 +69,7 @@ cwd=$(capped 400 "$cwd")
 session_id=$(capped 200 "$session_id")
 tool=$(capped 200 "$tool")
 
-# Collapses git-SHA-shaped tokens and squeezes whitespace so two calls that
-# differ only by a commit sha or incidental spacing hash identically — this is
-# what lets tick.sh's REPEAT class notice "this exact call already ran once".
 normalize() {
-    # perl lookarounds, not sed \b: BSD sed (macOS) has no \b; same 40-hex boundary rule.
     printf '%s' "$1" | perl -pe 's/(?<![A-Za-z0-9_])[0-9a-f]{40}(?![A-Za-z0-9_])/<SHA>/g' | tr -s '[:space:]' ' '
 }
 
@@ -110,10 +80,6 @@ input_head=$(printf '%s' "$redacted" | tr '\n\r' '  ' | cut -c1-200)
 input_sha=$(printf '%s' "$normalized" | sha256sum 2>/dev/null | cut -d' ' -f1)
 [ -n "$input_sha" ] || exit 0
 
-# Best-effort worker name: a worktree cwd carries its own slug
-# (.claude/worktrees/<slug>); anything else falls back to the cwd's basename.
-# No lookup against the session registry — this tap must stay cheap and fail
-# open, never shell out to something that can hang.
 case "$cwd" in
     */worktrees/*)
         session_title=$(printf '%s' "${cwd##*/worktrees/}" | cut -d/ -f1)
@@ -127,14 +93,8 @@ ts=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 
 mkdir -p "$(dirname "$OUT")" 2>/dev/null || exit 0
 
-# umask only governs files created from here on; a log a phase-1 hook left at
-# 0644 (and its rotated generation) is tightened too. Best-effort, fail open.
 chmod 600 "$OUT" "$OUT.1" 2>/dev/null || true
 
-# Rotation: past MAX_BYTES the log renames to <log>.1 (replacing the previous
-# generation, so at most two files ever exist) and a fresh log starts with
-# this row. Best-effort: a failed rename never skips the append. tick.sh reads
-# <log>.1 then the live file, so a window straddling a rotation still counts.
 max_bytes="${HIMMEL_CLASSIFIER_DENIALS_MAX_BYTES:-1048576}"
 case "$max_bytes" in ''|*[!0-9]*) max_bytes=1048576 ;; esac
 if [ -f "$OUT" ]; then  # fail-open-ok: observability tap, not a guard; an unreadable log reads size 0 so it only skips rotation
@@ -145,11 +105,6 @@ if [ -f "$OUT" ]; then  # fail-open-ok: observability tap, not a guard; an unrea
     fi
 fi
 
-# A single jq -c line stays well under PIPE_BUF (4096 bytes) in the normal
-# case: input_head, reason_tag, cwd, session_id and tool are all explicitly
-# capped above (not just "usually short" — denial_reason and cwd are
-# classifier/session text, not bounded by us), so a plain O_APPEND >> is
-# atomic against concurrent workers without needing a lock.
 jq -n -c \
     --arg ts "$ts" \
     --arg session_id "$session_id" \

@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
 # selector: tree-scan
 # Platform guard (posix-bash): pure POSIX bash 3.2+ plus awk/find/mktemp.
-#
-# Usage: bash scripts/docs/test-vendored-skill-links.sh
-# Exit:  0 = every case passed, 1 = at least one failed (all are reported).
+# Usage: bash scripts/docs/test-vendored-skill-links.sh — exit 0 = every case passed, 1 = at least one failed.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"

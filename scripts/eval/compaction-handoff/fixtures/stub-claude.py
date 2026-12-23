@@ -1,22 +1,6 @@
 #!/usr/bin/env python3
-# Stub `claude` for test-compaction-ab.sh: emits stream-json shaped like a headless run,
-# no model call. Every invocation appends {"args": [...], "cwd": ...} to $AB_STUB_LOG.
-#   AB_STUB_TASK/SEED/SCALE  the task it "solves" in its cwd (ab_tasks.py solve)
-#   AB_STUB_MSGS, AB_STUB_STEP  assistant messages per run, context growth per message
-#   AB_STUB_HANG=1  sleep once the context passes 337500, so the driver must stop it
-#   AB_STUB_SKIP_SOLVE=1  leave the workspace unsolved
-#   AB_STUB_PRE  pre_tokens to report on a compaction (default: the context that crossed the line)
-#   AB_STUB_NOBOUNDARY=1  drop the context without a compact_boundary event
-#   AB_STUB_RESUME_FAIL=1 / AB_STUB_NOWRITE=1  the --resume segment errors / writes no HANDOFF.md
-#   AB_STUB_STALE=1  the first segment leaves a HANDOFF.md behind
-#   AB_STUB_NOSCORE=1  the judge replies without a SCORE line
-#   AB_STUB_SCORE=N  the judge's SCORE line (default 8); "error" is an errored result that still says SCORE: 9
-#   AB_STUB_NOREAD=1  a stdin prompt is not read for 60 s (the driver's timer must stop it)
-#   AB_STUB_BIGDIFF=N  the solving run also leaves a file of about N chars ending in BIGDIFF-END-MARKER
-# The judge sends its prompt on stdin (no argument after -p); the log entry carries "prompt".
-# A compaction fires when the next context would pass 85 % of --autocompact; the
-# context then restarts at 20000. --resume writes HANDOFF.md; a prompt starting
-# "Load HANDOFF.md" is the successor; "Rate the work" is the judge.
+# Stub `claude` for test-compaction-ab.sh: emits stream-json shaped like a headless run, no model call.
+# Every invocation appends {"args": [...], "cwd": ...} to $AB_STUB_LOG; AB_STUB_* env vars steer the run.
 import json
 import os
 import subprocess

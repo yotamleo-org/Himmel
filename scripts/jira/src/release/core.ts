@@ -14,15 +14,12 @@ export function parseCorePatterns(text: string): string[] {
   return text.split('\n').map((l) => l.trim()).filter((l) => l !== '' && !l.startsWith('#'));
 }
 
-// An empty list would read every path as NOT-CORE, so it refuses instead.
 export function loadCorePatterns(file: string): string[] {
   const patterns = parseCorePatterns(readFileSync(file, 'utf8'));
   if (!patterns.length) throw new Error(`core-paths list ${file} has no patterns; an empty list would read every path as NOT-CORE`);
   return patterns;
 }
 
-// The one readable shape is prefix(a|b|...)suffix: one group, no nesting. Anything else
-// throws, so the list stays in a form the alternatives test can fully read.
 export function alternativesOf(line: string): string[] {
   const opens: number[] = [];
   const closes: number[] = [];
@@ -41,13 +38,10 @@ export function alternativesOf(line: string): string[] {
   return inner.split('|').map((a) => line.slice(0, opens[0]) + a + line.slice(closes[0] + 1));
 }
 
-// Test suites and fixtures are never core, even under a whole-directory core line.
 const TEST_PATH = /(^|\/)(test-[^/]*|[^/]*\.(test|spec)\.[a-z]+|tests?\/.*|fixtures?\/.*)$/;
 
 const matchesAny =(res: RegExp[], p: string): boolean => res.some((re) => re.test(p));
 
-// `<line> :: <alternative>` for each alternative no tracked non-test file matches: a core
-// line kept alive only by a test file names nothing core.
 export function deadAlternatives(patterns: string[], tracked: string[]): string[] {
   const live = tracked.filter((f) => !TEST_PATH.test(f));
   return patterns.flatMap((line) => alternativesOf(line)
@@ -55,8 +49,6 @@ export function deadAlternatives(patterns: string[], tracked: string[]): string[
     .map((alt) => `${line} :: ${alt}`));
 }
 
-// The paths core-check matches: a directory becomes the tracked files under it; a glob, an
-// absolute path or one outside the repository is refused, since each would read NOT-CORE.
 export function expandPaths(paths: string[], tracked: string[]): string[] {
   return paths.flatMap((raw) => {
     if (posix.isAbsolute(raw)) throw new Error(`release core-check: --paths takes repository-relative paths; ${raw} is absolute`);
@@ -69,8 +61,6 @@ export function expandPaths(paths: string[], tracked: string[]): string[] {
   });
 }
 
-// Alert, not a wall: more than 2 % of tracked files matching stops the check, and an
-// explicit reason lets a legitimate widening proceed with the reason on the record.
 export function sizeGuard(
   patterns: string[], tracked: string[], reason?: string,
 ): { matched: number; total: number; line: string | null } {
@@ -90,32 +80,45 @@ export function sizeGuard(
 export interface CoreCtx {
   patterns: string[];
   changeClass?: ChangeClass;
-  // The caller's own docs-only test passed: a key core by its label alone is a design leg.
   docsOnly?: boolean;
-  // The mirror's issues, null when no mirror is readable. Left out (jira create, before the
-  // key exists), every key is decided by the paths alone.
   issues?: Map<string, IssueSnap> | null;
-  // The verified core-bypass and core-snapshot records of every declared release.
   records?: OperatorRow[];
   signer?: SignerState;
   specFor?: (k: string) => { ok: true } | { missing: string };
+}
+
+/** Labels that put a ticket under the spec gate: core by path or design, spec-required by size. */
+export const SPEC_LABELS = ['core', 'spec-required'];
+
+const SIZES = ['XS', 'S', 'M', 'L', 'XL'];
+
+/** What a --size range asks of the spec gate: its top end L or above needs a spec, M suggests one. */
+export function specGateForSize(size: string | undefined): { kind: 'spec-required' | 'suggest' | 'none' } {
+  if (size === undefined) return { kind: 'none' };
+  const ends = size.split('..');
+  const [lo, hi] = ends.length === 1 ? [ends[0]!, ends[0]!] : ends;
+  const a = SIZES.indexOf(lo ?? '');
+  const b = SIZES.indexOf(hi ?? '');
+  if (ends.length > 2 || a < 0 || b < 0 || a > b) {
+    throw new Error(`--size is XS, S, M, L or XL, or a range low..high with low not above high (got "${size}")`);
+  }
+  if (b >= SIZES.indexOf('L')) return { kind: 'spec-required' };
+  return { kind: b === SIZES.indexOf('M') ? 'suggest' : 'none' };
 }
 
 export const SPEC_GATED_KINDS = ['operator', 'bug', 'grandfathered'];
 
 const EMERGENCY_LABELS = ['red-main', 'regression'];
 
-// gen-briefs' docs_only test, per path: a path under docs/ or a .md file.
 const isDocsPath = (p: string) => p.startsWith('docs/') || p.endsWith('.md');
 
-// The spec §4 bypass table, for a key that is core: `<kind> <reason>`, or null.
-// A design leg needs the caller's --docs-only and every path a docs path: it never writes code.
-function emergencyOrBug(snap: IssueSnap): string | null {
-  if (snap.type === 'Bug' && (snap.priority === 'Highest' || snap.priority === 'Blocker')) return `emergency Bug at ${snap.priority}`;
+function emergencyOf(snap: IssueSnap): string | null {
   const label = EMERGENCY_LABELS.find((l) => snap.labels?.includes(l));
-  if (label) return `emergency label ${label}`;
-  if (snap.type === 'Bug') return 'bug issue type Bug';
-  return null;
+  return label ? `emergency label ${label}` : null;
+}
+
+function emergencyOrBug(snap: IssueSnap): string | null {
+  return emergencyOf(snap) ?? (snap.type === 'Bug' ? 'bug issue type Bug' : null);
 }
 
 export function pathIndependentBypass(key: string, snap: IssueSnap, records: OperatorRow[]): string | null {
@@ -135,7 +138,7 @@ function bypassOf(k: string, snap: IssueSnap, labelOnly: boolean, docsPaths: boo
     return 'unreadable' in e || e.signer === 'operator';
   };
   const op = records.filter((r) => r.kind === 'core-bypass' && r.keys?.includes(k) && !voided(r)).at(-1);
-  if (op && !emergencyOrBug(snap)) return `operator ${op.id} decision ${op.decision}`;
+  if (op && !emergencyOf(snap) && (snap.type !== 'Bug' || op.waiveSpec === true)) return `${op.waiveSpec === true ? 'operator-waive-spec' : 'operator'} ${op.id} decision ${op.decision}`;
   return pathIndependentBypass(k, snap, records);
 }
 
@@ -148,11 +151,6 @@ function bypassLine(k: string, bypass: string, o: CoreCtx): string {
   return `BYPASS-NEEDS-SPEC ${k} ${kind} ${missing || 'no reviewed spec'} (bypass: ${bypass.slice(kind.length + 1)})`;
 }
 
-// Per key: CORE <K> <first matched path | label core> | REVIEW <K> <path> <class> | BYPASS <K> <kind> <reason> |
-// BYPASS-NEEDS-SPEC <K> <kind> <missing> (bypass: <reason>) | UNKNOWN <K> (no mirror file) | NOT-CORE <K>.
-// A path match makes every key core unless the key has its own bypass; the `core` label
-// makes only its own key core. A rename or bulk-mechanical change that touches a core path
-// is REVIEW: the chief or a judge rules it per slice (operator 10-31).
 export function coreMatch(paths: string[], keys: string[], o: CoreCtx): string[] {
   if (o.records && !o.signer) throw new Error('core-check: the operator records came without the signer state, so the core gate cannot run');
   const res = o.patterns.map((p) => new RegExp(p));
@@ -164,9 +162,10 @@ export function coreMatch(paths: string[], keys: string[], o: CoreCtx): string[]
     if (o.issues === undefined) return hit === undefined ? `NOT-CORE ${k}` : byPath(k);
     const snap = o.issues?.get(k);
     if (!snap) return `UNKNOWN ${k}`;
-    if (hit === undefined && !snap.labels?.includes('core')) return `NOT-CORE ${k}`;
+    const specLabel = SPEC_LABELS.find((l) => snap.labels?.includes(l));
+    if (hit === undefined && specLabel === undefined) return `NOT-CORE ${k}`;
     const bypass = bypassOf(k, snap, hit === undefined, docsPaths, o);
     if (bypass) return bypassLine(k, bypass, o);
-    return hit === undefined ? `CORE ${k} label core` : byPath(k);
+    return hit === undefined ? `CORE ${k} label ${specLabel}` : byPath(k);
   });
 }

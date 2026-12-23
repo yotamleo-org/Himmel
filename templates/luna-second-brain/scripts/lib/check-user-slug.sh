@@ -1,20 +1,7 @@
 #!/usr/bin/env bash
-# check-user-slug.sh — USER_SLUG resolve-or-advise (template
-# twin of himmel's scripts/setup/check-user-slug.sh, same disposition).
-#
-# Usage: bash scripts/lib/check-user-slug.sh
-#
-#   resolved     stdout = the bare slug, stderr = its source line, rc=0
-#   unresolved   stderr = a WARN diagnostic + the consequence, rc=3
-#   usage error  stderr = the usage line, rc=2
-#
-# The himmel rationale was re-verified against this template
-# from scratch rather than assumed to transfer: no step after [2/6] in
-# setup.sh reads USER_SLUG, nothing setup writes embeds it,
-# the export dies with the process, and the template's own user-slug.sh has
-# no forge lookup or --dotenv-root bridge to carry over (env var + git
-# config only — porting those in is explicitly out of scope). So the
-# disposition stays advisory, not fatal, same as himmel's own installer.
+# check-user-slug.sh — USER_SLUG resolve-or-advise, the template twin of himmel's scripts/setup/check-user-slug.sh. Usage: bash scripts/lib/check-user-slug.sh
+# resolved → stdout = bare slug, stderr = its source, rc=0; unresolved → stderr WARN + consequence, rc=3; usage error → rc=2.
+# Advisory, not fatal: no step after setup.sh [2/6] reads USER_SLUG, and this twin's user-slug.sh has only env var + git config.
 set -uo pipefail
 
 if [ "$#" -gt 0 ]; then

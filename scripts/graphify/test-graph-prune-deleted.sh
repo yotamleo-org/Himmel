@@ -37,7 +37,7 @@ unset CLAUDE_USAGE_CACHE CLAUDE_ACCOUNT_CONFIG
 export GIT_AUTHOR_NAME="himmel test" GIT_AUTHOR_EMAIL="test@himmel.invalid"
 export GIT_COMMITTER_NAME="himmel test" GIT_COMMITTER_EMAIL="test@himmel.invalid"
 
-git_repo() { # <dir> <files...> — a git repo with one commit holding the named files
+git_repo() {
   local d="$1"; shift
   mkdir -p "$d"
   git -C "$d" init -q 2>/dev/null
@@ -47,13 +47,11 @@ git_repo() { # <dir> <files...> — a git repo with one commit holding the named
   git -C "$d" add -A >/dev/null 2>&1
   git -C "$d" -c core.hooksPath=/dev/null commit -qm init >/dev/null 2>&1
 }
-# gcount <graph> <python predicate over n> — how many nodes match
 gcount() { python3 -I -c 'import json,sys; g=json.load(open(sys.argv[1])); print(sum(1 for n in g["nodes"] if eval(sys.argv[2])))' "$1" "$2" 2>/dev/null; }
 
 OLD="docs/handover/console-sections/waiter.md"
 NEW="docs/handover/chief-sections/waiter.md"
 
-# --- ast-update: the stub `graphify update` rewrites graph.json AST-only, as a topology rebuild does ---
 BIN="$WS/bin"; mkdir -p "$BIN"
 cat > "$BIN/graphify" <<'STUB'
 #!/usr/bin/env bash
@@ -70,8 +68,6 @@ exit 0
 STUB
 chmod +x "$BIN/graphify"
 
-# seed_graph <corpus> — the live-graph sample, plus a semantic node on a tracked file, an external
-# import node and a hyperedge over the old path's semantic nodes
 seed_graph() {
   mkdir -p "$1/graphify-out"
   python3 -I - "$FIXTURE" "$1/graphify-out/graph.json" "$OLD" <<'PY'
@@ -117,7 +113,6 @@ out2=$( PATH="$BIN:$PATH" bash "$AST" "$C2" 2>&1 ); rc2=$?
 [ "$rc2" -eq 0 ] && [ "$(gcount "$C2/graphify-out/graph.json" "n.get('source_file')=='$OLD'")" = "6" ] \
   && pass "T2 the 6 semantic nodes are restored untouched outside a git work tree" || fail "T2 (rc=$rc2): $out2"
 
-# --- the promote shrink guard, through refresh-graph-map.sh --merge-into-live ---
 REPORT="$WS/report.md"
 cat > "$REPORT" <<'RPT'
 # Graph Report - X
@@ -161,9 +156,6 @@ exit 0
 STUB
 chmod +x "$MGBIN/graphify"
 MAPS="$WS/maps"; mkdir -p "$MAPS"
-# guard_corpus <dir> <ast nodes> <semantic nodes of tracked.md> <semantic nodes of gone.md>
-# gone.md is in the semantic manifest and in no commit: the corpus deleted it. code.py is tracked,
-# and the stub graphify re-extracts its 30 nodes, so losing them would be an unexplained loss.
 guard_corpus() {
   git_repo "$1" tracked.md code.py
   mkdir -p "$1/graphify-out"
@@ -177,7 +169,7 @@ json.dump({"nodes": nodes, "links": []}, open(os.path.join(d, "graph.json"), "w"
 json.dump({"version": 1, "files": {"gone.md": "x"}}, open(os.path.join(d, "semantic-manifest.json"), "w"))
 PY
 }
-guard_run() { # <name> <corpus> [extra flags]
+guard_run() {
   local name="$1" corpus="$2"; shift 2
   GRAPHIFY_MAP_BIN="$MGBIN/graphify" PATH="$MGBIN:$PATH" \
     bash "$REFRESH" --name "$name" --corpus-root "$corpus" --backend claude-cli "$@" \

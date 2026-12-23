@@ -1,9 +1,6 @@
 import { describe, test, expect } from "vitest";
 import { loadMatrix, loadIntentionallyAbsent } from "../src/act-matrix.js";
 
-// Full ci.yml job-set coverage (every job present or intentionally-absent) is
-// tests/ci-coverage.test.ts's job — this file only checks the SHAPE of what's
-// modeled, not which jobs are.
 describe("act-matrix", () => {
   test("loadMatrix returns a well-formed entry for every modeled job", () => {
     const m = loadMatrix();

@@ -25,7 +25,6 @@ test('T8.1 a RETASK token in a body with no summary never reaches the summary', 
   const { store, agui, root } = await fixture(t);
   const token = `R-${mintRetaskNonce()}`;
   await store.append(root, 'worker', rec({ c: 1, b: `RETASK EXPANSION token \`${token}\` widen scope` }));
-  // The span form is caught by the token-span pattern; the bare form is the one only the R- pattern catches.
   await store.append(root, 'worker', rec({ c: 1, b: `RETASK EXPANSION quoting ${token} widen scope` }));
   const events = await collect(agui, root);
   assert.ok(events.length >= 2);
@@ -44,7 +43,6 @@ test('T8.2 a nonce straddling byte 120 is redacted before the clip', async t => 
 
 test('T8.2b a token cut by the 119-char clip is redacted first, not fragmented', async t => {
   const { store, agui, root } = await fixture(t);
-  // Clip-then-redact would leave "BP-X" / "R-0123456789ab": the cut drops the token below its pattern minimum.
   await store.append(root, 'worker', rec({ b: 'x'.repeat(110) + ' BP-X-1234abcd tail' }));
   await store.append(root, 'worker', rec({ b: 'x'.repeat(104) + ' R-' + '0123456789abcdef'.repeat(2) + ' tail' }));
   const text = JSON.stringify(await collect(agui, root));

@@ -1,20 +1,4 @@
 #!/usr/bin/env bash
-# untaint.sh — a human at a terminal clears one session's peer taint.
-#
-# Usage: bash scripts/peer-bridge/untaint.sh <session_id>
-#
-# Removes ~/.himmel/peer-bridge/taint/<session_id> and every
-# taint/<session_id>.pending.* left by a mark hook, then appends
-# {"sid","by","at"} to taint/cleared.log. Exit 0 when cleared and logged, 3 otherwise.
-#
-# Refuses (exit 3) when CLAUDECODE or CLAUDE_CODE_SESSION_ID is set (a Claude
-# session's Bash), when the id fails ^[A-Za-z0-9-]{1,64}$, when there is no taint
-# dir, when /dev/tty cannot be opened, or when the answer typed there is not
-# `yes`. Also exit 3, after the answer, when a taint file survives the removal
-# or the log line cannot be appended.
-#
-#
-# Bash 3.2-compatible.
 set -u
 
 refuse() {

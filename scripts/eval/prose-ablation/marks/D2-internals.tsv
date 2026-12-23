@@ -1,0 +1,168 @@
+docs/internals/afk-sudo.md	# AFK sudo and the `run` kind	`scripts/lib/test-afk-sudo.sh`.	16	1043	156cdce5abb4	scripts/lib/afk-sudo/afk_sudo.py, install.sh
+docs/internals/afk-sudo.md	## The compiled switch		9	513	baa836227dc5	afk_sudo.py RUN_KIND_SHIPPED
+docs/internals/afk-sudo.md		which are `no-setpriv` and `no-notice-bot`.	5	290	de9f6a146be6	afk_sudo.py RUN_KIND_SHIPPED
+docs/internals/afk-sudo.md	## The notice bot and the nonce (slice 1b)	the code says `not run: <result>`. The bridge acknowledges a	76	6443	9d31cf7004ae	afk_sudo.py, approval_broker.py
+docs/internals/afk-sudo.md	## Mode switch	never reaches the operator either way); an argv a class name	12	694	a2f1c87cfb49	afk_sudo.py mode handling
+docs/internals/afk-sudo.md	## The frozen record	- At most the last 20 finished ids keep their record, copies	102	8732	4863855617de	afk_sudo.py open_regular / executor
+docs/internals/afk-sudo.md	## What runs after the code is accepted	The code is spent whatever happens next: a refusal after the	20	1394	0549485a84f3	afk_sudo.py executor
+docs/internals/afk-sudo.md	## Never-remote floor	notice. It runs at request time and again at exec time.	47	3950	69a759f33678	scripts/lib/afk-sudo/never_remote.py
+docs/internals/afk-sudo.md	### The Does line		28	2424	f402ea1a93e6	afk_sudo.py describe()
+docs/internals/afk-sudo.md	## Ledger		127	9554	543cb1323c23	approval_broker.py ledger writers; test-afk-sudo.sh, scripts/hooks/approval-grant-request.sh, approval-grant-check.sh
+docs/internals/afk-sudo.md	## Config keys	restored by the next call of the op, unless someone has inst	33	3267	68035c055c07	afk-sudo.json.template, install.sh, scripts/himmel-update.sh, station-ops/helper-update.sh
+docs/internals/afk-sudo.md	## Turning it off	the bridge's own lockdown switch is on, the poller does not	37	2756	e8eba36ec3d5	afk_sudo.py config reads, lockdown verb
+docs/internals/afk-sudo.md	## The `op` kind: station ops	pending op request like any other.	52	7308	98724ec21c33	scripts/station-ops/*.json and *.sh
+docs/internals/afk-sudo.md	## Approving over SSH		39	2922	dfdaae9cf7e9	himmelctl approve, afk_sudo.py approve
+docs/internals/afk-sudo.md	## Verbs	retry. It never polls; the operator's code still runs the co	25	1438	9d742e7af8d5	scripts/lib/afk-run
+docs/internals/chief-ops-lane.md		every time, and the ops lane's context stays small (a verdic	3	160	37b5dec9e041	scripts/chief-kit/ops-run.sh
+docs/internals/chief-ops-lane.md	## What moves to the ops lane	| `check-ci.sh <pr>` (CI polling) | `PASS` / `FAIL` / `TIMEO	14	608	268de0264639	chief-kit/ops-run.sh allowlist
+docs/internals/chief-ops-lane.md	## Hand-back format	turn: the verdict wake.	14	652	c96fa26fd306	chief-kit/ops-run.sh hand-back
+docs/internals/chief-ops-lane.md	## Trust rules	  `action-zero.sh --acquire` (a lock the ops session took wo	6	319	4aaae28ffe67	chief-kit/ops-run.sh refusal list
+docs/internals/chief-ops-lane.md	- Foreground on the chief stays allowed only for runs under	  steers the chief to the ops lane.	5	339	4f770c29fde4	scripts/hooks/guard-chief-foreground.sh, long-running.txt
+docs/internals/ci-merge-flow.md	## Main red after a green merge	and never fails the merge. An ordinary merge onto a green ma	31	2471	1f2062196259	scripts/cr/merge-on-green.sh
+docs/internals/ci-merge-flow.md	- **Mechanism.** `SKIP_LIST` in `scripts/ci/run-shell-tests.	  verifier records its `ran rc!=0` line as a NOTE, never as	13	1052	3b4a4a662a8b	scripts/ci/run-shell-tests.sh SKIP_LIST, scripts/ci/test-ci-quick.sh, scripts/ci/suite-tiers.tsv
+docs/internals/ci-merge-flow.md	## Shadow aggregate gates	  optional job (`plan`, `ci-quick`, the two sentinels, `plug	7	342	cb36bd07af94	scripts/ci/ship-loop-measure.py
+docs/internals/colab-gpu-lane.md	## Architecture Overview	3. **Post-Critic Shadow Annotator (`scripts/cr/prefilter-rer	7	1860	85142eb62be1	scripts/colab/colab-mcp-stdio.py, scripts/cr/export-cr-training-data.py, prefilter-rerank.py
+docs/internals/colab-gpu-lane.md	## Authentication and Quota Hygiene	  - Never read or log raw credential files on disk; `AdcToke	5	567	de55e7347d3c	colab-mcp-stdio.py AdcTokenProvider, redact_secrets
+docs/internals/colab-gpu-lane.md	  - Orphan reaping deletes only runtime ids recorded in the	  - Orphan reaping deletes only runtime ids recorded in the	1	471	97057434a079	colab-mcp-stdio.py ColabRuntimeSession
+docs/internals/colab-gpu-lane.md	- `scripts/cr/export-cr-training-data.py` requires an output	```	5	447	ee55937ccf66	export-cr-training-data.py
+docs/internals/colab-gpu-lane.md	## Local Weights Cache and Shadow Scoring	- `.venv/` — optional isolated Python environment (`uv venv	8	1130	3618557b4d2b	scripts/cr/prefilter-rerank.py
+docs/internals/environment-gotchas.md	- **Portability is one row.** `documents.path` is RELATIVE t	  with no config entry will empty `store_collections`.)	6	421	3bda4b052ca1	qmd sqlite schema (documents.path, store_collections.path)
+docs/internals/environment-gotchas.md	widens a trust boundary (a caller who can set them can alrea	reach the deadline at the first check.	6	346	eca26cf44636	scripts/check-ci.sh CHECK_CI_SLEEP_CMD, scripts/handover/merge-on-green.sh
+docs/internals/environment-gotchas.md	Bounds are the backstop for everything the seam does not cov	  the top; `SUITE_ROTATE_STATE` overrides the cursor path.	24	1639	52262884e8b0	scripts/test-check-ci.sh, scripts/ci/run-shell-tests.sh
+docs/internals/environment-gotchas.md	- **A git hook is on the invisible layer by default.** A hoo	  nobody reads.**	22	1509	f9b15b6b80b4	scripts/hooks/check-lockfile-integrity.sh, scripts/uninstall.sh
+docs/internals/environment-gotchas.md	**Scope.** The bypass is anchored to `CLAUDE_PROJECT_DIR`, n	cwd inside it.	32	2148	1cbdc8b6cfc8	scripts/hooks/hook-integrity.js, run-hook-with-bash.js, block-worker-write-fence.sh
+docs/internals/environment-gotchas.md	## `load-dotenv.sh` strips a trailing comment — but only whe	rejected every commit, correct ones included.	13	812	30ee1f98a064	scripts/lib/load-dotenv.sh
+docs/internals/environment-gotchas.md	## `.env`: the FIRST occurrence of a key wins, and an export		31	1929	9428dddb712b	scripts/lib/load-dotenv.sh, scripts/luna/fetch-health.py load_repo_env
+docs/internals/environment-gotchas.md	**`load_dotenv` takes the KEY NAMES as arguments.** A bare `	`firecrawl` and the since-removed X cookie probe were red on	24	1093	c63acc1d8172	scripts/lib/load-dotenv.sh, scripts/luna/fetch-health.py build_probe_registry
+docs/internals/environment-gotchas.md		visible in `queue.jsonl`.	9	567	ab77ef6e5960	scripts/hooks/test-session-end-timeout-budget.sh, stop-queue.mjs
+docs/internals/fork-precommit.md	## The core	| `himmel-ticket-id` | commit subject is conventional and ca	7	877	af46024c0f80	templates/fork-precommit/pre-commit-config.yaml
+docs/internals/fork-precommit.md	## Delivery	```	14	272	b23fcacbc0e1	templates/fork-precommit/
+docs/internals/graph-cadence.md	## What it does, in order	   from `ggs-cadence.sh`'s convention of running every step	36	2403	6d88c75dfb66	scripts/graphify/graph-cadence.sh
+docs/internals/graph-cadence.md	## Where it runs — the dedicated worktree		19	1101	af7659162717	scripts/graphify/graph-cadence.sh worktree sync
+docs/internals/graph-cadence.md	## Arm / inspect / remove	tick, so no offset is kept clear for it.	47	3162	b7a7b062517c	scripts/luna/graphmap-cadence.sh
+docs/internals/graph-cadence.md	Two fires of this step itself are serialized by `graph-caden	failed row. A run re-checks its owner token right before its	14	1109	5e104cb9ad52	scripts/graphify/graph-cadence.sh pipeline lock
+docs/internals/graph-cadence.md	## The post-merge tick	- **Lock alerts name the holder.** The 30-minute lock alert	16	2687	69f69f88132b	scripts/luna/post-merge-refresh.sh, graphmap-cadence.sh post-merge
+docs/internals/graph-cadence.md	## The ledger	   blind to this step.	36	2102	20f22e0f8bec	scripts/graphify/graph-cadence.sh ledger, scripts/lib/flow-run-ledger.sh
+docs/internals/graph-cadence.md	**`HANDOVER_DIR` is required, not optional**: cron gives	[`docs/internals/handover-system.md`](handover-system.md).	9	614	f0d17fd22576	scripts/graphify/graph-cadence.sh
+docs/internals/graph-cadence.md	## The standing ticket	ticket change without editing code.	8	473	682dd2364842	scripts/graphify/graph-publish.sh --ticket
+docs/internals/graph-cadence.md	## The `--semantic` step: which exit codes alert	explicit `GRAPHIFY_MAX_CONCURRENCY` wins, and an ollama-clou	49	5575	29015c64f32e	scripts/graphify/semantic-update.sh, scripts/lib/llm-backend.sh
+docs/internals/graph-cadence.md	## Where failures show up	  never render as "healthy").	29	1865	05eddc6af136	scripts/luna/graphmap-cadence.sh status, himmel-doctor.sh C33
+docs/internals/graph-cadence.md	## Sharing the graph — the graph-data branch	publisher, so it never fetches.	92	5134	5368610d1d47	scripts/graphify/publish-graph-channel.sh, graph-data-status.sh, himmel-update.sh sync_graph
+docs/internals/graph-cadence.md	### The graph role and the graph choice	`publisher-key-lost`), because its publish runner holds the	38	2618	0373f2175590	scripts/himmelctl/lib/graph-choices.js
+docs/internals/graph-cadence.md	### Repairing an unreadable graph config	backup, and prints the fixed fix line for the cause. A sessi	16	1182	0f6bf00691de	scripts/himmelctl/lib/graph-choices.js check
+docs/internals/graph-cadence.md		stays stopped until the file reads again.	24	2233	6a33d44ac898	scripts/himmelctl/lib/graph-choices.js check
+docs/internals/graph-cadence.md	### How far behind the published graph is	`--now` ends the window at a fixed time instead of the prese	38	2081	8cf2a2ef67ce	scripts/graphify/graph-lag-report.py
+docs/internals/graph-cadence.md	### The daily graph pass	subscription fallback uses the same shape.	28	1922	a094889f826f	scripts/graphify/graph-choices-pass.sh, graph-choices-cadence.sh
+docs/internals/graph-cadence.md	## Luna graph freshness	claude-api row there has never had semantic extraction.	13	951	c7bb42b77c29	scripts/luna/graphmap-cadence.sh, scripts/graphify/semantic-update.sh
+docs/internals/handover-token-grammar.md	## The rule	The rule is anchored, so a secret with a token prefix or suf	25	1185	44df2e377967	templates/luna-second-brain/.gitleaks.toml
+docs/internals/handover-token-grammar.md	## Minting sites	| briefs, GO and verdict lines | commit shas, sha256 digests	9	470	43692f5e955b	scripts/handover/queue-lock.sh, scripts/handover/chief-kit/gen-briefs.py
+docs/internals/handover-token-grammar.md	## Where the rule lives	  refuses a finding with exit 7.	11	590	bf62963faccd	scripts/luna/vault-stall-cadence.sh CLOSED_SHAPES, bucket-gitleaks.sh
+docs/internals/harness-compat.md	## Frame matrix	  `~/.gemini/GEMINI.md`.	9	514	2d86729a3b4e	AGENTS.md, GEMINI.md, scripts/guardrails/ load map
+docs/internals/harness-compat.md	## Turn-0 load (probed 2026-12-01)	| **turn-0 load: Antigravity** | In a checkout and in a T3-s	17	2917	d5a82142b26a	policy/load-map.json
+docs/internals/harness-compat.md	## T3 harness configuration paths	| Antigravity | `${T3CODE_HOME:-$HOME/.t3}/userdata/provider	11	949	4b3e00c46b01	scripts/t3/harness-homes.json
+docs/internals/harness-compat.md	## Hook-chain smoke demo — run after any hook/runner change	```	14	777	a54d95a2f00d	scripts/codex/hook-smoke-demo.sh
+docs/internals/harness-compat.md	It clones the checkout under test into a throwaway dir under	stubbed `claude`/`codex`/`	34	2532	9c070a0261f7	scripts/codex/hook-smoke-demo.sh, test-hook-smoke-demo.sh
+docs/internals/harness-compat.md	Side effects are held off two ways. The feature flags are do	untracked, so the clone itself carries no credentials and no	9	691	41e75d6e8aa1	scripts/codex/hook-smoke-demo.sh
+docs/internals/harness-compat.md	**The fix.** Tracked	`permissionDecision:"deny"` — reaches Codex, as deny JSON.	17	1203	03cab3d51137	.codex/hooks.json, .codex/run-hook.sh, .codex/codex-hook-adapter.sh
+docs/internals/harness-compat.md	**Lifecycle exit-2 contract.** Exit 2 on a **non-permission*	emits it; a live Codex runtime probe of the auto-arm path (d	8	606	4a5cbe3feac5	.codex/codex-hook-adapter.sh, scripts/hooks/test-codex-run-hook.sh, test-codex-sessionstart-hooks.sh
+docs/internals/harness-compat.md		now passed.	9	589	0f157081578c	.codex/codex-hook-adapter.sh, scripts/hooks/test-codex-run-hook.sh, test-codex-sessionstart-hooks.sh
+docs/internals/harness-compat.md	**Headless `codex exec` must fail LOUD.**	crosses on `<&0` (the lane's `briefDelivery: "stdin"` depend	20	1514	82548d4f1484	scripts/codex/dispatch-codex-exec.sh, scripts/lib/proc-tree.sh
+docs/internals/harness-compat.md	**SessionEnd → Codex `Stop`.** himmel's three	non-mirrored basename listed in a declared exemption table.	22	1694	0a50cf548f3b	.codex/hooks.json Stop key, scripts/hooks/test-codex-stop-hooks.sh
+docs/internals/harness-compat.md	**Session notes on Linux and macOS.** Claude Code captures a	for the same session.	11	721	bec3ab2d19e3	scripts/lib/session-transcript.sh, Stop hooks
+docs/internals/harness-compat.md	**Backfill (`scripts/luna/backfill-sessions.sh`).** `--sourc	Hermes store reads require POSIX directory-relative, no-foll	20	3162	d3758eada738	scripts/luna/backfill-sessions.sh
+docs/internals/harness-compat.md	The scope check runs first and fails closed (`scope-skip`):		7	421	ca5ed89dd6fd	scripts/luna/backfill-sessions.sh scope check
+docs/internals/harness-compat.md	#### hermes end-side hooks	| `shadow-ledger.mjs notify`, `telegram-notification.sh` | N	23	1750	e0f26593edef	scripts/hermes/install-himmel-profile.sh, scripts/hermes/test-hook-inventory.sh
+docs/internals/harness-compat.md	**A parity_guard DENY is not terminal upstream.** hermes'	(unbounded) behavior in that case.	22	1594	dfd78bbb9fd1	scripts/hermes/invoke.sh, scripts/hermes/assets/parity_guard.py
+docs/internals/harness-compat.md	**A hermes run can hit its OWN iteration budget and still ex	runaway task burn more budget silently before this detection	22	1578	af685bf0b7b2	scripts/hermes/invoke.sh, scripts/hermes/test-invoke.sh
+docs/internals/harness-compat.md	**hermes exposes no live agent cwd to that hook.** The paylo	**Residual:** `$TERMINAL_CWD` is a session-START signal, not	21	1619	e42406c83fe5	scripts/hermes/assets/parity_guard.py
+docs/internals/harness-compat.md	**Shell-surface guards mirrored.** `block-git-stash`,	wires through the real adapter.	13	923	cef6387b4ee0	.codex/hooks.json, scripts/codex/test-codex-hook-parity.sh chain_deny rows
+docs/internals/harness-compat.md	**Hook-set prune + the exit-code contract (2026-08-21).** Th	  env var — and for the same reason both wrappers CLEAR any	40	3003	eaa6f3a0fb7d	.codex/run-hook.cmd, codex-hook-adapter.sh, scripts/codex/test-codex-hook-parity.sh
+docs/internals/harness-compat.md	  Batch trap found doing this: `exit /b <code>` from a **dou	  trap — so the branches are flat.	3	191	7dbc6ab19a36	.codex/run-hook.cmd, codex-hook-adapter.sh, scripts/codex/test-codex-hook-parity.sh
+docs/internals/harness-compat.md	**PreToolUse dispatcher (RAM program P0-2).** Codex launched	`peer-taint-gate`). SessionStart is one 6-member chain.	18	1062	d45559379ac3	.codex/hooks.json, .codex/run-hook.sh chain syntax
+docs/internals/harness-compat.md	### 2. Instruction file — CLAUDE.md is invisible; AGENTS.md	Edit the root `AGENTS.md` directly for portable instructions	8	471	fadb0962e619	AGENTS.md, CLAUDE.md
+docs/internals/harness-compat.md	### 3. Plugins / marketplace — works	already recommends upgrading).	17	1149	df059eb86e23	scripts/codex/sanitize-plugin-hooks.sh, scripts/codex/install-himmel-codex.sh
+docs/internals/harness-compat.md	### 5. Subagents	and hook wiring live here, not in `.claude/`.	14	597	2b0d5d6ce866	.codex/agents/, ~/.codex/config.toml
+docs/internals/harness-compat.md	### CR gate in an adopter's own repo	[`enforcement.md`](enforcement.md#cr-gate-outside-the-himmel	12	829	27b475703eb4	scripts/cr/install-cr-gate.sh
+docs/internals/hermes-guardrail-parity.md	## How it was measured	`gh auth token` becomes a GAP).	28	1597	374f97efb066	scripts/hermes/parity-measure.py, scripts/hermes/test-parity-measure.sh
+docs/internals/hermes-guardrail-parity.md	## OVER-DENYs — hermes denies, Claude Code allows	| `self-write-claude-md` | any write under `~/.claude` | Str	7	549	e84ccbd578fa	scripts/hermes/parity_guard.py
+docs/internals/hermes-guardrail-parity.md	## CR gate enforcement matrix		13	916	e04b9c6729a4	scripts/hooks/check-cr-marker-on-pr-create.sh, scripts/hermes/assets/parity_guard.py
+docs/internals/known-findings.md	## The artifact	| `evidence` | `learnings_uses` (CodeRabbit export), `cr_app	17	2113	26ad8be23915	scripts/cr/known-findings.json; scripts/cr/known-findings.sh
+docs/internals/known-findings.md	## Where it feeds	   Nothing is deleted or written beyond the summary counts.	41	3287	1c351cbcb195	scripts/cr/critic-first-pass.sh, scripts/cr/known-findings.sh --diff --area, scripts/cr/known-findings.sh --refresh
+docs/internals/known-findings.md	`known-findings.sh --list` prints the class table; `--json`	verdict history, most first, then the `PROPOSE` lines.	5	380	bd78687304b8	scripts/cr/known-findings.sh --list --json --ladder
+docs/internals/known-findings.md	`scripts/cr/class-recurrence.sh` is the restructure trigger	`scripts/cr/test-class-recurrence.sh`.	11	884	4ac2129a83ed	scripts/cr/class-recurrence.sh; test-class-recurrence.sh
+docs/internals/known-findings.md	Attribution and proposal rules (print-only; no rung is ever	prompt-injection block in `scripts/cr/test-critic-first-pass	15	1029	2293096e389c	scripts/cr/known-findings.sh --ladder
+docs/internals/known-findings.md	`bash scripts/cr/standards-cadence.sh --since 7d` (run from		5	290	0eb7f0b056dc	scripts/cr/standards-cadence.sh; test-standards-cadence.sh
+docs/internals/known-findings.md	- Approval: CodeRabbit rule and critic rule edit `.coderabbi	  or removed since the proposal.	8	634	40de4ff8b2f9	scripts/cr/standards-cadence.sh; test-standards-cadence.sh
+docs/internals/known-findings.md	## Docs remarks — the docs-side counterpart	in `scripts/eval/docs-review/`.	9	563	562fb73b7d1e	marketplace/plugins/himmel-ops/skills/docs-reviewer/remarks.tsv
+docs/internals/macos-local-lane.md	## Resource budget	- Do not start it while the fleet is near the RAM ceiling; t	7	414	474f4c699a2f	scripts/macos/macos-lane.sh (HIMMEL_MACOS_LANE_RAM_GB, _CPUS)
+docs/internals/macos-local-lane.md	## Per run	real container, KVM or network).	21	939	d9c4474e2aca	scripts/macos/macos-lane.sh, scripts/macos/test-macos-lane.sh
+docs/internals/model-check.md	## Optional prerequisites	uses Pele 1.13.0; `chart.mmd` is the portable artifact.	53	3334	685529cfce50	scripts/machine-setup/setup-statechart.sh, scripts/handover/chief-kit/model-check-report.sh, test-model-check-report.sh
+docs/internals/model-check.md	With the prerequisite variables set:	trace: do not mistake partial evidence for a clean result.	38	2267	09c81638d885	scripts/handover/chief-kit/model-check-report.sh
+docs/internals/model-check.md	## Ticket ownership model	and fidelity/replay evidence before adoption.	16	1192	35cfd0a96e22	<bucket>/specs/models/ticket-ownership/, status-drift.sh
+docs/internals/pr-snapshot.md	# Shared PR snapshots	Arguments are the repository, TTL in seconds (`0` forces ref	9	804	8dae03bd0eb7	scripts/lib/gh-pr-snapshot.sh
+docs/internals/pr-snapshot.md	## Cache and freshness	- A repository-scoped atomic mkdir serializes fetches/cache	6	1025	8f5daa1f7595	scripts/lib/gh-pr-snapshot.sh, test-gh-pr-snapshot.sh
+docs/internals/pr-snapshot.md	## Query cost and pagination	Tick and board migration is a separate follow-up slice: thei	9	1331	fa538867de96	scripts/lib/gh-pr-snapshot.sh, scripts/handover/chief-kit/ready-check.sh
+docs/internals/pr-snapshot.md	## Offline verification	The shim counts calls without live GitHub access. Coverage i	8	595	8eac9e635a2f	scripts/lib/test-gh-pr-snapshot.sh
+docs/internals/rename-procedure.md	## The gates	| `scripts/ci/check-doc-literals.sh` | `docs/**/*.md`, `mark	7	729	c8828b0ccc81	scripts/ci/check-rename-diff.sh, scripts/docs/check-old-terms.sh, scripts/ci/check-doc-literals.sh
+docs/internals/rename-procedure.md	**Registry direction as mode.** `check-rename-diff.sh` scans	evaluate (a missing registry or baseline, or a git or awk fa	30	2047	5f9ca1eef81c	scripts/lib/rename-aliases.tsv, scripts/docs/old-terms-baseline.tsv
+docs/internals/rename-procedure.md	## The doc-literal accept row	row from the parser's option table.	14	804	b29963610976	scripts/ci/check-doc-literals.sh --list-accept
+docs/internals/retask-channel.md	## 3. The RETASK block (verbatim dispatch-brief template)	sealed scope and reports).	25	1355	3c285182fc6a	scripts/telegram/spawn-common.ts composeRetaskBlock
+docs/internals/retask-channel.md	**The sealed scope is not a write fence.** A worker's write	one held file or free trust path and widens nothing else; on	7	625	3abd17cae5bc	scripts/ci/ci-trust-paths.txt, holds.py
+docs/internals/retask-channel.md	**In this repo:** `composeRetaskBlock`/`mintRetaskNonce` in	a directly Telegram-relayed one.	8	518	c2afc00120bc	scripts/telegram/spawn-common.ts, bus.ts sendToSession
+docs/internals/retask-channel.md	**Claudex file inbox:** a claudex worker (a GPT model via	like a bus message would.	19	1335	0e4701a8fb5f	scripts/hooks/claudex-inbox-hook.sh, scripts/handover/chief-kit/inbox-send.sh
+docs/internals/retask-channel.md	- **Cursor locking:** a session-keyed `flock` beside the cur	- **Document mirroring:** `--doc` writers serialize on a can	3	635	a05fa68fb9d8	scripts/lib/claudex-inbox.sh
+docs/internals/retask-channel.md	**Rule** (worker side, `docs/handover/worker-sections/succes	(`scripts/handover/test-succession-docs.sh`), refuse and acc	13	1065	cd5b6b42766e	docs/handover/worker-sections/succession.md; scripts/handover/test-succession-docs.sh
+docs/internals/retask-channel.md	**Order** (chief side): the successor mints the fresh tokens	stranded, which it cannot observe, and both reads are self-r	14	1211	c16decfafed5	scripts/handover/chief-kit/tick.sh, chief.sh next
+docs/internals/retask-channel.md	**Where a worker's current token lives.** For a worker whose	any generation, the same class as forging a GO mac (a ceilin	14	1350	7f36f400600d	scripts/handover/chief-kit/worker-token.sh
+docs/internals/retask-channel.md	**After a compaction.** The worker's chief and token come fr	binds the chief again at launch.	16	1388	ca623f5c50f7	scripts/handover/compact-restore.py, scripts/lib/transcript_deliveries.py
+docs/internals/retask-channel.md	- **`bus-deliver-hook` delivery is the only bus authority pa	  existing semantics and its stated weakness.	34	2388	e4b050d6508b	scripts/hooks/bus-deliver-hook.sh, marketplace/plugins/himmel-bus
+docs/internals/retask-channel.md	- **Structural enforcement.** `scripts/hooks/guard-retask-ch	    **held**.	25	1914	0205ab253184	scripts/hooks/guard-retask-channel.sh
+docs/internals/retask-channel.md	- **The store guard is a soft block, not a fence.**	  it did.	9	588	20511dda3673	scripts/hooks/guard-bus-store.sh
+docs/internals/stuck-playbook.md	The `auto-approve-safe-bash` PreToolUse hook auto-grants rea	operator, don't reshape to dodge it.	10	610	968232de3b06	auto-approve-safe-bash hook
+docs/internals/stuck-playbook.md	## Symptom: a worker needs a tracked file back at HEAD and `	to a fresh `${TMPDIR:-	14	878	65ccd63b8b2d	scripts/git/restore-to-head.sh
+docs/internals/stuck-playbook.md		Never try bare `git checkout -- <path>` or `git restore` you	2	88	d4889bb237d9	scripts/git/restore-to-head.sh
+docs/internals/stuck-playbook.md	## Symptom: a Jira write fell through to the classifier and		13	691	71d7873129f2	scripts/hooks/block-jira-compound-write.sh; auto-approve-safe-bash
+docs/internals/stuck-playbook.md	## Symptom: `merge-on-green.sh` exits 22 — "main-red gate: c		20	1297	6b905e612a88	scripts/handover/merge-on-green.sh
+docs/internals/stuck-playbook.md		merge proceeds with an audit line `main-red=no-completed-run	4	222	eeb972b6205e	scripts/handover/merge-on-green.sh
+docs/internals/stuck-playbook.md	## Symptom: `/worktree` refuses the branch, or a stale workt		16	912	799ebedb2934	scripts/worktree.sh; himmel-doctor C7
+docs/internals/stuck-playbook.md	## Symptom: `git commit`/`git push` to main is refused even		21	1035	4611cb16c8fa	scripts/hooks/check-main-ref-transaction.sh
+docs/internals/stuck-playbook.md		same way as every other main-branch guard: `touch <repo-root	15	684	9bacb0d1a9d0	scripts/hooks/check-main-ref-transaction.sh
+docs/internals/stuck-playbook.md	## Symptom: every Write/Edit under `		18	886	fd8529d177b1	himmel-doctor C36-stray-tmp-git
+docs/internals/stuck-playbook.md	## Symptom: every `git` call is refused — "runs rtk with a g	cause is not identified, so do not spend the session diagnos	67	4280	fa9da2e3648f	scripts/hooks/rtk-hook-guard.sh
+docs/internals/stuck-playbook.md	## Symptom: `/pr-check` step 0's canonical fence is refused		23	1434	fd9705325843	scripts/handover/chief-kit/headed-arm-worker.sh
+docs/internals/stuck-playbook.md	A worker's writes to its own handover doc are a common sourc		17	1150	2b2f746b18c4	scripts/handover/chief-kit/headed-arm-worker.sh; go-gate.sh
+docs/internals/stuck-playbook.md	## Symptom: a worker's `queue-lock.sh release` is denied `[M	  from the worktree root). Re-issue the one bare literal — d	17	1150	e2bea4d8b786	auto-approve-safe-bash; scripts/handover/queue-lock.sh
+docs/internals/stuck-playbook.md	## Symptom: `check-ci.sh --pr N` prints usage and stops — no		14	816	7d3bf5abd02e	scripts/check-ci.sh
+docs/internals/stuck-playbook.md	## Symptom: `wrap-subtree-check.sh` prints `WITHHELD:` altho	so an arm that "went through" is not evidence the brief was	8	554	32876e91c6d6	scripts/handover/chief-kit/wrap-subtree-check.sh; headed-arm.sh
+docs/internals/stuck-playbook.md	`pre-commit install`'s generated `pre-commit` hook stashes e		26	1719	b65a0c512403	scripts/hooks/install-nostash-hooks.sh; pre_commit run.py
+docs/internals/telegram-bridge.md	# Telegram bridge		10	488	80b42a9b355d	scripts/telegram/poller.ts
+docs/internals/telegram-bridge.md	## Cold-spawn-per-message delivery		10	594	b6002f3d117f	scripts/telegram/poller.ts makeRunFn
+docs/internals/telegram-bridge.md	### Reply flush timer (T4)	`context.md` were already atomic.)	26	1583	fab9e15d062e	scripts/telegram/poller.ts, bus.ts
+docs/internals/telegram-bridge.md	## Hardening	  is a log line only.	44	2989	f5a292e43853	scripts/telegram/poller.ts, supervisor.ts
+docs/internals/telegram-bridge.md	## Components	`/handover-resume-armed`.	35	2155	80685b4c7a73	scripts/telegram/{poller,supervisor,bus,run,onboard}.ts
+docs/internals/telegram-bridge.md	## Message classes		4	764	35844eaf3bb9	scripts/telegram/message-classes.json
+docs/internals/telegram-bridge.md	A message with no kind is an `unclassified` escalate and goe	Every `monitor` row also carries an `on-alert` field that sa	3	1468	f4aff648977e	scripts/telegram/message-classes.json; test-message-classes.sh
+docs/internals/telegram-bridge.md	### Reply chats	A re-routed line keeps its console in the send receipt, so a	11	2480	1f865c62722e	scripts/telegram/reply-chat.ts
+docs/internals/telegram-bridge.md	### Profiles	Every bounded run calls `scripts/lib/usage-preflight.sh` fir	16	2075	14bea7da8d90	scripts/telegram/profiles.json
+docs/internals/telegram-bridge.md	### Sudo asks	`bun scripts/telegram/routes.ts show [--json]` shows each gr	9	2102	4b1340d522e0	/etc/himmel/afk-sudo.json; routes.ts; doctor C118 C117
+docs/internals/telegram-bridge.md	## Ops runbook	scripts/telegram/restart-bridge.sh stop`.	21	813	86e6764cd175	scripts/telegram/restart-bridge.sh
+docs/internals/telegram-bridge.md	**Required config:**		14	674	50b13fc6bfec	scripts/telegram/onboard.ts
+docs/internals/telegram-bridge.md		- anything else → chat.	7	212	f64387348af1	scripts/telegram/onboard.ts
+docs/internals/telegram-bridge.md	## WS-D — auto-mode	unattended autonomy.	7	334	8d49018c4632	scripts/telegram/poller.ts
+docs/internals/upstream-watch.md	# Upstream watch	the state file and costs zero tokens.	18	1116	bdbf57debacd	scripts/upstreams/upstream-watch.sh
+docs/internals/upstream-watch.md	## Report location	with no report ever written for it.	35	1954	5cd1d5c7acea	scripts/upstreams/upstream-watch.sh
+docs/internals/upstream-watch.md	## Exit codes	  being permanently marked "seen" with no report ever writte	13	805	a89bff7c4311	scripts/upstreams/upstream-watch.sh
+docs/internals/upstream-watch.md	## A single `jq` wrapper strips CR	even from a capture path the wrapper does not cover.	14	797	cad74d2f6fb3	scripts/upstreams/upstream-watch.sh
+docs/internals/upstream-watch.md	## Test seams	  `scripts/handover/resolve-active-item.sh`.	15	697	b23d0549f8a7	scripts/upstreams/test-upstream-watch.sh
+docs/internals/usage-records.md	## Commands	outside the tree.	22	1223	044914460f9c	scripts/usage/usage-compute.sh
+docs/internals/usage-records.md	## Join keys	  under that ticket, in `totals.console`.	12	740	6bc4ed25d4a8	scripts/usage/usage-compute.sh
+docs/internals/usage-records.md	## Record (one JSON object per line, keys sorted)	Numbers and ids only: neither `records.jsonl` nor the `phase	12	1029	bd6eacc1b44b	scripts/usage/usage-compute.sh
+docs/internals/usage-records.md	## Phase-cost rows (`kind: "phase-cost"`)	`scripts/usage/usage-compute.sh`, rather than "no data yet".	48	3701	976d474efa8a	scripts/usage/usage-compute.sh, scripts/usage/usage-read.sh
+docs/internals/usage-records.md	## The build: windows, checkpoint, budget and resume	  the gh join keeps its all-or-nothing contract.	50	3817	0032f5b84f6f	scripts/usage/usage-compute.sh
+docs/internals/usage-records.md	## Call state, corrected usage and old states	checkpoint lists it in `pending_legacy` and counts it in `pe	37	2806	ea16697bd64a	scripts/usage/phase-call-state.mjs
+docs/internals/usage-records.md	## PR/CI join (`--repo OWNER/NAME [--gh <executable>]`)	not end in a newline.	29	1761	d65b45b956cf	scripts/usage/usage-compute.sh
+docs/internals/usage-records.md	## Idempotency and append-only	run fail rather than store incomplete totals.	8	471	66fcd0b9a360	scripts/usage/usage-compute.sh
+docs/internals/usage-records.md	## Per-call export and validator (`scripts/lanes/model-price		55	4497	b2ba45988ce3	scripts/lanes/model-price.mjs
+docs/internals/usage-records.md		`inconclusive` with `footer-missing`, never `complete`.	26	2384	5b15a6b20ffd	scripts/lanes/model-price.mjs
+docs/internals/usage-records.md	## Consumers	(`unavailable` availability rows are not rounds).	24	1361	a67916c02be5	scripts/usage/usage-compute.sh
+docs/internals/usage-records.md	## CI minutes (billed beside wall)	`timing` call per new run.	38	2261	c8b60e197aff	scripts/usage/ci-minutes.sh

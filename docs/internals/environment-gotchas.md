@@ -1,6 +1,6 @@
 # Environment & tool-delivery gotchas
 
-> **Platform tier:** Linux and macOS are the **Supported** tier, see the
+> **Platform tier:** Linux is **Supported** and macOS is **Beta**, see the
 > [README support matrix](../../README.md#support-matrix).
 
 Platform and harness-tool traps that bite when running himmel or when
@@ -71,8 +71,8 @@ Those reach their sources by repo-root-relative paths, so running them
 from their own directory fails every wired case:
 
 ```chief
-$ cd scripts/telegram && bun test spawn-claudex.test.ts
-error: ENOENT: no such file or directory, open 'scripts/telegram/spawn-claudex.ts'   (x12; 33 fail)
+$ cd scripts/telegram && bun test <suite>.test.ts
+error: ENOENT: no such file or directory, open 'scripts/telegram/<source>.ts'
 ```
 
 From the repo root the same suite runs normally.
@@ -81,7 +81,7 @@ Why it costs time rather than just failing: the errors name the *source* file th
 wiring points at, not the cwd, so it reads as a broken import or a missing build
 artifact. The instinct is to go looking for a wiring bug that does not exist.
 
-Found by the wave-1 orchestration-MVP session, which recorded it as
+Found by the first parallel wave's orchestration-MVP session, which recorded it as
 a trap after the generalisation bit it.
 
 ## Anthropic output content-filter trips on policy text and minified blobs
@@ -116,7 +116,7 @@ Distinct from the output content-filter above: when a safeguards refusal fires
 the session to a fallback model — and the fallback map picks the **bare** model
 id, never the `[1m]` long-context variant. A session running a `[1m]` model
 drops to the fallback's plain 200k window; a context already past 200k then
-overflows the new window → `<synthetic>` API errors → an unattended/armed
+overflows the new window → `<synthetic>` API errors → an unattended/scheduled
 session stalls mid-queue, with no unattended automatic recovery path if
 auto-compact is off.
 
@@ -131,15 +131,15 @@ Mitigations:
   subagent whose distilled summary the parent consumes. A model drop then
   costs a disposable child, never the parent loop's accumulated context.
 - After any unattended-session stall, grep the transcript for
-  `model_refusal_fallback` before blaming the arm environment — refusal flags
+  `model_refusal_fallback` before blaming the launch environment — refusal flags
   on routine harness code are typically false positives.
 
 Preserved-thinking cost (read matrix reported by the ticket from
 the Anthropic preserved-thinking docs, not independently verified): the
 fallback continues the **same** session on another model, and a model can only
 read some other models' thinking blocks — Opus 5.5 can't read Fable blocks,
-Sonnet 5.5 can't read Opus 5.5 or Fable blocks, and nothing reads Sonnet 5.5
-blocks (Sonnet 5.5 thinking is also account-bound). After a cross-model
+Sonnet 5.6 reads blocks from Sonnet, Opus and Haiku 5.5 or earlier, and only
+Opus 5.6 reads Sonnet 5.6 blocks (Sonnet thinking is also account-bound). After a cross-model
 fallback the earlier thinking is **silently dropped** and may be re-thought,
 costing tokens; auto-compact does not restore it. Nothing breaks — Claude Code
 handles the drop internally — so this is a cost, not an error.
@@ -268,7 +268,7 @@ before acting on it; a silent wrong-branch review is the failure mode.
 A Read/Grep/Glob whose target resolves outside the session's cwd and
 `permissions.additionalDirectories` always prompts interactively — even in
 `auto` mode, since the classifier doesn't cover this tool-call class (public
-docs confirm: no `auto`-mode carve-out is documented for it). An armed/
+docs confirm: no `auto`-mode carve-out is documented for it). A scheduled/
 overnight session has nobody to answer that prompt (a worker once hung
 on `Allow reads outside the working directories?` until the operator
 happened to be at the terminal). Fix: pre-list the known-safe outside paths
@@ -466,14 +466,13 @@ Bounds are the backstop for everything the seam does not cover:
   measured slow suites) and `SUITE_RUN_BUDGET` (default 7200s) in
   `scripts/ci/run-shell-tests.sh` already cap each suite and the whole run; an
   expired suite is reported `rc=124` and counted under `TIMED OUT`.
-- The whole-run budget does **not** fit a full corpus on this workstation, and
-  saying so is the point: 397 suites are discovered, 381 run, and
-  the 2026-08-29 reference run spent all 7200s on real work while reaching 174
-  of them. A truncated run exits 1 rather than reporting green,
-  and `SUITE_ROTATE` (default on) leaves a cursor so the NEXT run resumes at the
-  suite the budget cut off and wraps — otherwise the sorted walk order drops the
-  identical 207-suite tail every time. Set `SUITE_ROTATE=0` to always start at
-  the top; `SUITE_ROTATE_STATE` overrides the cursor path.
+- The whole-run budget can run out before a full corpus has run on a slow or
+  loaded host, and a run it truncates is not reported green: it exits 1 and
+  names the suites that did not run. `SUITE_ROTATE` (default on) leaves a
+  cursor so the NEXT run resumes at the suite the budget cut off and wraps —
+  otherwise the sorted walk order drops the identical tail every time. Set
+  `SUITE_ROTATE=0` to always start at the top; `SUITE_ROTATE_STATE` overrides
+  the cursor path.
 
 Note GNU `timeout 0` DISABLES the limit rather than expiring instantly, so
 every **duration** knob above (`SUITE_TIMEOUT`, `SUITE_RUN_BUDGET`,
@@ -507,15 +506,8 @@ quarantine as a signal to inspect the skill's scripts/prose, then reword.
 **Hermes has no per-project allowlist for project skills** — rewording the
 flagged pattern is the only local lever; do not blanket-disable the scanner.
 
-Accepted policy (operator ruling 2026-08-22): the scanner stays
-ON; a quarantine is a signal to inspect, never a reason to disable the guard.
-False positives are tracked upstream: hermes-agent issue
-[#92021](https://github.com/NousResearch/hermes-agent/issues/92021) is the
-canonical dup (our [#92446](https://github.com/NousResearch/hermes-agent/issues/92446)
-closed as a dup of it; [#92478](https://github.com/NousResearch/hermes-agent/issues/92478)
-tracks the denylist-literal FP), and PR
-[#92249](https://github.com/NousResearch/hermes-agent/pull/92249) (tiered-v2
-scanner) is the fix to watch.
+Policy: the scanner stays ON; a quarantine is a signal to inspect, never a
+reason to disable the guard.
 
 Separately, himmel's `worktree` skill does NOT auto-register as `/worktree` in
 Hermes: core Hermes owns that command and skips colliding registrations. In a
@@ -713,8 +705,7 @@ append one line per tool call the bypass is consulted for, and a symlink or
 non-regular audit file refuses it by an lstat check before a plain append (not an
 `O_NOFOLLOW` open). Its git calls are bounded by `timeout` at the launcher's
 `HIMMEL_HOOK_INTEGRITY_GIT_TIMEOUT_MS` budget, and a missing `timeout` or a timed-out
-git refuses the bypass (the hook entry itself fails open on a hang). The worker spawners (`sessionEnv`,
-`claudexChildEnv`) also strip the variable from every worker child env, so a
+git refuses the bypass (the hook entry itself fails open on a hang). The worker spawner (`sessionEnv`) also strips the variable from every worker child env, so a
 worker never inherits it. So do the hook edit in a worktree, with the session's
 cwd inside it.
 
@@ -906,7 +897,7 @@ tree.
 refusal path can target the session. Prefer running it detached/backgrounded
 so a stray kill can't take the launching session with it. After any
 unexpected session restart, check for an orphaned runner still holding a
-suite's lock before re-arming.
+suite's lock before relaunching.
 
 <!-- mem:42c19cedf5fd -->
 ## `git branch -d` DOES delete a squash-merged branch
@@ -1100,7 +1091,7 @@ start or return from the detached parent. The lost work is classified:
 | `telegram-session-end.sh` | best-effort | one Telegram end message |
 | `session-lifecycle-hook.mjs` (openai-codex plugin, not ours) | best-effort | the Codex broker and job state are not torn down; nothing himmel reads (no ledger, no HUD, no `HimmelSessionDead` input). `bump-codex-sessionend-timeout.sh` cannot raise it, because plugin timeouts do not raise the budget |
 
-Guaranteed regardless of a cancel: the armed-resume launcher's own end path
+Guaranteed regardless of a cancel: the resume launcher's own end path
 (flow-run ledger `--classify` / `--append-end`, `scripts/handover/arm-resume.sh`)
 runs from the launcher, not a hook, so the flow ledger is intact. Not guaranteed:
 the session-runs end row (`session-run-hook.ts`, enqueued through

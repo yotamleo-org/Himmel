@@ -13,7 +13,6 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 pass=0
 fail=0
 
-# assert_eq <desc> <got> <expected>
 assert_eq() {
   local desc="$1" got="$2" want="$3"
   if [ "$got" = "$want" ]; then
@@ -42,11 +41,6 @@ assert_eq "retired-format-only directory is not armed" "$_stamp_rc" "1"
 rm -rf "$_stamp_tmp"
 
 echo "[test-cadence-format] runner format stamp"
-# Pinned to the exact current value, not merely "is an integer" — an
-# any-integer assertion can never fail, so it pinned nothing. The point of a
-# literal here is the tripwire: a version bump is a deliberate act (it nudges
-# every armed operator to `arm --force`), so it should require touching this
-# line. Bump it in the same commit that bumps cadence-format.sh.
 if [ "$CADENCE_RUNNER_FORMAT_VERSION" = 30 ]; then
   pass=$((pass + 1)); echo "  ok: CADENCE_RUNNER_FORMAT_VERSION is the expected 30"
 else
@@ -62,9 +56,6 @@ case " $CADENCE_RUNNER_BASENAMES " in
 esac
 
 echo "[test-cadence-format] cadence_runner_stamp sees armed graphmap AST/publish runners"
-# The weekly semantic runners (graphmap-luna/-himmel) are NOT armed here: only
-# the three structural .sh runners exist, which is the live shape the probe
-# missed ("not armed — no runner files found" while they sat in the crontab).
 _ast_tmp="$(mktemp -d -t cadence-ast.XXXXXX)" || exit 1
 for _n in graphmap-ast-luna graphmap-ast-himmel graphmap-publish-himmel; do
   printf '#!/usr/bin/env bash\n# %s 17\n' "$CADENCE_FORMAT_MARKER" > "$_ast_tmp/$_n.sh"
@@ -75,8 +66,6 @@ if [ "$_ast_rc" -eq 0 ] && [ "$_ast_got" = 17 ]; then
 else
   fail=$((fail + 1)); echo "  FAIL: AST/publish-only .sh runners not seen (rc=$_ast_rc stamp='$_ast_got', want rc=0 stamp=17)"
 fi
-# Each basename alone must be seen: one row per runner, so a missing entry in
-# CADENCE_RUNNER_BASENAMES names the exact runner.
 for _n in graphmap-ast-luna graphmap-ast-himmel graphmap-publish-himmel graphmap-semantic-luna doctor-cadence; do
   _one_tmp="$(mktemp -d -t cadence-one.XXXXXX)" || exit 1
   printf '#!/usr/bin/env bash\n# %s 17\n' "$CADENCE_FORMAT_MARKER" > "$_one_tmp/$_n.sh"
@@ -88,7 +77,6 @@ for _n in graphmap-ast-luna graphmap-ast-himmel graphmap-publish-himmel graphmap
   fi
   rm -rf "$_one_tmp"
 done
-# One stale runner among them must pull the minimum down, not be masked.
 printf '#!/usr/bin/env bash\n# %s 12\n' "$CADENCE_FORMAT_MARKER" > "$_ast_tmp/graphmap-publish-himmel.sh"
 _ast_got="$(CADENCE_RUNNER_PLATFORM_OS=linux cadence_runner_stamp "$_ast_tmp")"
 if [ "$_ast_got" = 12 ]; then
@@ -122,8 +110,6 @@ case " $CADENCE_RUNNER_BASENAMES " in
     fail=$((fail + 1)); echo "  FAIL: rollup-cadence missing from CADENCE_RUNNER_BASENAMES: '$CADENCE_RUNNER_BASENAMES'" ;;
 esac
 
-# S8: cadence_prov_record records a `job register` row (ours,
-# scheduler cron) and never fails an arm when the ledger cannot be written.
 _prov_tmp=$(mktemp -d "${TMPDIR:-/tmp}/cadence-prov.XXXXXX") || { echo "FAIL: mktemp" >&2; exit 1; }
 HIMMEL_PROVENANCE_DIR="$_prov_tmp/ledger" cadence_prov_record HIMMEL-Fmt-Probe; _prc=$?
 _prow=$(grep '"op":"register"' "$_prov_tmp/ledger/provenance.jsonl" 2>/dev/null)
@@ -143,10 +129,6 @@ else
 fi
 rm -rf "$_prov_tmp"
 
-# S18: with a real (fake) crontab on PATH holding the just-armed
-# line, cadence_prov_record reads its own identity straight back and records
-# --post-text <token> --field identity_v=1, so uninstall can tell this exact
-# line apart from an edited one later.
 _prov_tmp2=$(mktemp -d "${TMPDIR:-/tmp}/cadence-prov2.XXXXXX") || { echo "FAIL: mktemp" >&2; exit 1; }
 _cron_bin="$_prov_tmp2/bin"; mkdir -p "$_cron_bin"
 cat > "$_cron_bin/crontab" <<'CRON_STUB'
@@ -165,11 +147,6 @@ else
 fi
 rm -rf "$_prov_tmp2"
 
-# --- cadence_posix_worker_start / cadence_posix_worker_end ---------
-# The shared POSIX emitter every generated cadence runner inherits: flow-run
-# start/end rows plus `cadence-alert.sh fail` on a failed worker and `clear` on a
-# completed one. Each row generates the snippet, wraps it in a throwaway script
-# around a stub flow lib and a stub alert lib, and runs it with a chosen _rc.
 echo "[test-cadence-format] cadence_posix_worker_* — alert + flow rows"
 _worker_tmp=$(mktemp -d "${TMPDIR:-/tmp}/cadence-worker.XXXXXX") || { echo "FAIL: mktemp" >&2; exit 1; }
 cat > "$_worker_tmp/flow-lib.sh" <<'STUB'
@@ -185,7 +162,6 @@ exit 0
 STUB
 chmod 755 "$_worker_tmp/flow-lib.sh" "$_worker_tmp/alert-lib.sh"
 
-# run_worker <rc> <ok_rcs> <skip_rcs> -> runs the emitted snippet, prints calls
 # shellcheck disable=SC2016  # $_rc is emitted literally for the generated script
 run_worker() {
   local rc="$1" ok="$2" skip="$3"
@@ -226,8 +202,6 @@ case "$_out" in
   *) pass=$((pass + 1)); echo "  ok: rc 0 never alerts fail" ;;
 esac
 
-# An expected non-zero exit (upstream-watch's rc 10 = delta handled) is a
-# success, not a page.
 _out=$(run_worker 10 "0 10" "")
 case "$_out" in
   *"alert clear demo-flow"*) pass=$((pass + 1)); echo "  ok: an ok-listed rc clears, never fails" ;;
@@ -238,8 +212,6 @@ case "$_out" in
   *) pass=$((pass + 1)); echo "  ok: an ok-listed rc never alerts fail" ;;
 esac
 
-# A benign skip (ast-update.sh rc 4 = promote lock held) neither alerts nor
-# clears an outstanding alert, and is recorded as skipped.
 _out=$(run_worker 4 "" "4")
 case "$_out" in
   *"alert "*) fail=$((fail + 1)); echo "  FAIL: skip rc 4 touched the alert sink: $_out" ;;
@@ -249,9 +221,6 @@ case "$_out" in
   *" 4 skipped"*) pass=$((pass + 1)); echo "  ok: a skip-listed rc is recorded as skipped" ;;
   *) fail=$((fail + 1)); echo "  FAIL: skip rc 4 not recorded skipped: $_out" ;;
 esac
-# Under cron the runner's PATH is the minimal /usr/bin:/bin, but the alert
-# sender needs bun (~/.bun/bin): the alert call must carry the ARM-time PATH
-# snapshot (shape), never the fire-time one.
 mkdir -p "$_worker_tmp/bunbin"
 printf '#!/bin/sh\nexit 0\n' > "$_worker_tmp/bunbin/bun"
 chmod 755 "$_worker_tmp/bunbin/bun"
@@ -273,12 +242,6 @@ case "$(cat "$_worker_tmp/calls")" in
 esac
 rm -rf "$_worker_tmp"
 
-# --- cadence_oauth_token_lines (SCRUM-4) -------------------------------
-# On macOS the interactive login lives in the Keychain, which a cron job cannot
-# read, so scheduled claude runs fail "Not logged in". The runner loads
-# CLAUDE_CODE_OAUTH_TOKEN from an operator-owned token file instead. Each row
-# generates the snippet, then runs it ALONE under /bin/sh with a minimal env and
-# a probe that prints what a child process would inherit.
 echo "[test-cadence-format] cadence_oauth_token_lines — token file load"
 _tok_tmp=$(mktemp -d "${TMPDIR:-/tmp}/cadence-token.XXXXXX") || { echo "FAIL: mktemp" >&2; exit 1; }
 _tok_die() { echo "FAIL: cannot create a token fixture" >&2; exit 1; }
@@ -297,7 +260,6 @@ cat > "$_tok_tmp/probe.sh" <<'PROBE' || _tok_die
 . "$1"
 exec /bin/sh -c 'printf "<%s>" "${CLAUDE_CODE_OAUTH_TOKEN-UNSET}"'
 PROBE
-# run_token_snippet [VAR=value ...] — the snippet alone, minimal env.
 run_token_snippet() { env -i PATH=/usr/bin:/bin "$@" /bin/sh "$_tok_tmp/probe.sh" "$_tok_tmp/snippet.sh"; }
 printf 'fake-token-123\r\nsecond-line\n' > "$_tok_tmp/tok" || _tok_die
 assert_eq "token file: first line is exported, CR/LF stripped, nothing printed" \
@@ -336,8 +298,6 @@ printf 'fake-token-123\n' > "$_tok_tmp/home/.himmel/secrets/claude-oauth-token" 
 assert_eq "default path is used when HIMMEL_CLAUDE_TOKEN_FILE is unset" \
   "$(run_token_snippet)" "<fake-token-123>"
 
-# The default lives under .himmel/secrets so an agent session cannot read it:
-# run the existing block-read-secrets hook on the default path, a Read and a cat.
 _tok_hook="$SCRIPT_DIR/../hooks/block-read-secrets.sh"
 _tok_default="$_tok_tmp/home/.himmel/secrets/claude-oauth-token"
 if command -v jq >/dev/null 2>&1 && [ -f "$_tok_hook" ]; then
@@ -347,7 +307,6 @@ if command -v jq >/dev/null 2>&1 && [ -f "$_tok_hook" ]; then
   assert_eq "block-read-secrets refuses a Read of the default token path" "$?" "2"
   printf '%s' "$_tok_cat" | bash "$_tok_hook" >/dev/null 2>&1
   assert_eq "block-read-secrets refuses a cat of the default token path" "$?" "2"
-  # Control: the same hook lets an unfenced path through, so the refusals above come from the path.
   _tok_ctl=$(printf '{"tool_name":"Read","tool_input":{"file_path":%s}}' "$(printf '%s' "$_tok_tmp/home/.config/himmel/claude-oauth-token" | jq -Rs .)")
   printf '%s' "$_tok_ctl" | bash "$_tok_hook" >/dev/null 2>&1
   assert_eq "control: block-read-secrets lets an unfenced token path through" "$?" "0"

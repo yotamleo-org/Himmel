@@ -51,7 +51,12 @@ export TZ=UTC HOME="$TMP/home"; mkdir -p "$HOME"
 export CLIP_RELEVANCE_CRONTAB="$STUB/crontab" CLIP_RELEVANCE_RUNNER_DIR="$TMP/runner" CLIP_RELEVANCE_NOTE_DIR="$TMP/notes"
 export CLIP_RELEVANCE_SEND_CMD="$STUB/send" CLIP_RELEVANCE_TODAY=2026-11-20 CLIP_RELEVANCE_PREFLIGHT="$STUB/preflight"
 export CLIP_RELEVANCE_ROOT="$REPO" CLIP_RELEVANCE_CLAUDE="$STUB/claude" JIRA_PROJECT_KEY=HIMMEL
+printf 'process.stdout.write(JSON.stringify({ model: "stub-routed-model" }));\n' >"$STUB/route-ok.mjs"
+printf 'process.exit(3);\n' >"$STUB/route-fail.mjs"
+export CLIP_RELEVANCE_ROUTE_MJS="$STUB/route-ok.mjs"
 export CADENCE_ALERT_FILE="$TMP/alerts.log" CADENCE_ALERT_DEDUPE_DIR="$TMP/alert-sent" CADENCE_ALERT_SEND_CMD="$STUB/send" CADENCE_ALERT_SEND_FAILED_MARK="$TMP/alert-send-failed"
+export CADENCE_ALERT_STREAK_DIR="$TMP/skip-streak"
+export HIMMEL_JOBS_DIR="$TMP/jobs"
 RUNNER="$TMP/runner/clip-relevance-cadence.sh"
 sort_lines() { python3 -I -c 'import sys; print("\n".join(sorted(sys.stdin.read().splitlines())))'; }
 allowed_in_runner() { sed -n 's/.*--allowedTools //p' "$1" | sed 's/ < \/dev\/null.*$//' | python3 -I -c 'import shlex,sys; print("\n".join(sorted(shlex.split(sys.stdin.read()))))'; }
@@ -69,6 +74,8 @@ bash "$CAD" arm --dry-run >"$TMP/arm-dry.out" 2>&1
 check "arm --dry-run writes nothing" '[ ! -f "$CR/tab" ] && [ ! -e "$RUNNER" ] && grep -q "^DRY clip-relevance-cadence" "$TMP/arm-dry.out"'
 env -u JIRA_PROJECT_KEY bash "$CAD" arm >"$TMP/arm-nokey.out" 2>&1; rc=$?
 check "arm with no JIRA_PROJECT_KEY refuses (rc 2) and changes nothing" '[ "$rc" = 2 ] && grep -q JIRA_PROJECT_KEY "$TMP/arm-nokey.out" && [ ! -f "$CR/tab" ]'
+CLIP_RELEVANCE_ROUTE_MJS="$STUB/route-fail.mjs" bash "$CAD" arm >"$TMP/arm-noroute.out" 2>&1; rc=$?
+check "arm with a failing router refuses (rc 2), names route.mjs and changes nothing" '[ "$rc" = 2 ] && grep -q "route.mjs gave no model" "$TMP/arm-noroute.out" && [ ! -f "$CR/tab" ] && [ ! -e "$RUNNER" ]'
 bash "$CAD" arm >"$TMP/arm.out" 2>&1; rc=$?
 check "arm exits 0 and installs one tagged weekly row (Monday 08:15)" '[ "$rc" = 0 ] && [ "$(grep -c "# HIMMEL-ClipRelevance$" "$CR/tab")" = 1 ] && grep -q "^15 08 \* \* 1 " "$CR/tab"'
 check "the runner is executable" '[ -x "$RUNNER" ]'
@@ -103,7 +110,7 @@ bash "$CAD" arm >/dev/null 2>&1
 REAL_PF="$TMP/real-pf-runner"
 env -u CLIP_RELEVANCE_PREFLIGHT bash "$CAD" arm --force >/dev/null 2>&1; cp "$RUNNER" "$REAL_PF"
 check "it asks scripts/lib/usage-preflight.sh before it spends" 'grep -q "scripts/lib/usage-preflight.sh" "$REAL_PF"'
-check "the model is pinned" 'grep -q -- "--model claude-sonnet-5-5" "$REAL_PF"'
+check "the model is the routed one" 'grep -q -- "--model stub-routed-model" "$REAL_PF" && ! grep -q -- "claude-sonnet" "$REAL_PF"'
 check "the permission mode is explicit and is not bypass" 'grep -q -- "--permission-mode dontAsk" "$REAL_PF" && ! grep -q -i "bypassPermissions" "$REAL_PF" && ! grep -q -- "--dangerously-skip-permissions" "$REAL_PF"'
 check "the result is JSON" 'grep -q -- "--output-format json" "$REAL_PF"'
 check "a looping agent is bounded by a turn cap" 'grep -q -E -- "--max-turns [0-9]+" "$REAL_PF"'
@@ -111,7 +118,7 @@ check "the weekly runbook is the prompt" 'grep -q -- "/clip-relevance-weekly" "$
 check "repo search is the Grep tool: no Bash git grep, whose -O flag runs a command" 'grep -q -- "--tools Read,Grep,Write,Bash" "$REAL_PF" && ! grep -q "Bash(git" "$REAL_PF"'
 check "the Jira key is baked, since cron has none" 'grep -q "JIRA_PROJECT_KEY=HIMMEL" "$REAL_PF"'
 check "the runner's --allowedTools is exactly the expected eight entries: Jira list and get only, writes allowed by an Edit rule on the note folder (Write(path) rules match nothing), no bare Edit, Write or Bash(node ...)" \
-    '[ "$(allowed_in_runner "$REAL_PF")" = "$ALLOWED_EXPECT" ] && [ "$(allowed_in_runner "$REAL_PF" | wc -l)" = 8 ]'
+    '[ "$(allowed_in_runner "$REAL_PF")" = "$ALLOWED_EXPECT" ] && [ "$(allowed_in_runner "$REAL_PF" | wc -l | tr -d " ")" = 8 ]'
 check "the runner's --tools is exactly Read,Grep,Write,Bash" '[ "$(sed -n "s/.*--tools \([^ ]*\) --allowedTools.*/\1/p" "$REAL_PF")" = "Read,Grep,Write,Bash" ]'
 check "the runner hands the result to finish" 'grep -q "clip-relevance-cadence.sh.* finish " "$REAL_PF"'
 LUNA_VAULT_PATH=/data/luna bash "$CAD" arm --force >/dev/null 2>&1
@@ -143,6 +150,26 @@ echo "3. firing the runner"
 printf 'SKIPPED-BANK\n' >"$TMP/verdict"
 bash "$RUNNER" >"$TMP/fire-skip.out" 2>&1; rc=$?
 check "SKIPPED-BANK skips: rc 0, claude never called" '[ "$rc" = 0 ] && [ ! -f "$TMP/claude.calls" ] && grep -q "skipped" "$TMP/runner/clip-relevance-cadence.log"'
+echo "3a. a skipped run writes an alert row"
+skip_rows() { local n; n="$(grep -c "clip-relevance-skip" "$TMP/alerts.log" 2>/dev/null)"; echo "${n:-0}"; }
+skip_sends() { local n; n="$(grep -c "clip-relevance-skip" "$TMP/send.log" 2>/dev/null)"; echo "${n:-0}"; }
+skip_fire() { printf '%s\n' "$1" >"$TMP/verdict"; rm -f "$TMP/claude.calls"; bash "$RUNNER" >"$TMP/fire-skip.out" 2>&1; }
+for v in PROCEED BANK-STALE BANK-UNKNOWN; do
+    reset_run; rm -rf "$TMP/skip-streak"; skip_fire "$v"
+    check "verdict '$v' runs claude and writes no skip alert row" '[ -f "$TMP/claude.calls" ] && [ "$(skip_rows)" = 0 ]'
+done
+reset_run; rm -rf "$TMP/skip-streak" "$HIMMEL_JOBS_DIR"; skip_fire SKIPPED-BANK
+check "a skipped run writes status SKIPPED-BANK with exit 0 to the job file" 'grep -q "\"status\": \"SKIPPED-BANK\"" "$HIMMEL_JOBS_DIR/clip-relevance.json" && grep -q "\"exit_code\": 0" "$HIMMEL_JOBS_DIR/clip-relevance.json"'
+reset_run; rm -rf "$TMP/skip-streak" "$HIMMEL_JOBS_DIR"; skip_fire BANK-STALE
+check "a BANK-STALE verdict records BANK-STALE before the run, so a run that dies leaves it for doctor" 'grep -q "BANK-STALE" "$TMP/runner/clip-relevance-cadence.log" && [ -f "$HIMMEL_JOBS_DIR/clip-relevance.json" ]'
+for v in SKIPPED-BANK SKIPPED-FLEET ""; do
+    reset_run; rm -rf "$TMP/skip-streak"; skip_fire "$v"; rc=$?
+    check "verdict '${v:-<empty>}': rc 0, claude never called, one skip alert row, nothing sent to the chief" \
+        '[ "$rc" = 0 ] && [ ! -f "$TMP/claude.calls" ] && [ "$(skip_rows)" = 1 ] && [ "$(skip_sends)" = 0 ] && grep -q "skipped, no run this week" "$TMP/runner/clip-relevance-cadence.log"'
+done
+reset_run; rm -rf "$TMP/skip-streak"; skip_fire SKIPPED-BANK; skip_fire SKIPPED-BANK
+check "two skips in a row write two rows and reach the chief once, at CRITICAL" '[ "$(skip_rows)" = 2 ] && [ "$(skip_sends)" = 1 ] && grep -q "^cadence:clip-relevance-skip|\[CRITICAL\] clip-relevance-skip" "$TMP/send.log"'
+reset_run; rm -rf "$TMP/skip-streak"
 cat >"$TMP/note.fixture" <<'EOF'
 # Clip relevance, week ending 2026-11-20
 
@@ -172,12 +199,18 @@ printf 'PROCEED\n' >"$TMP/verdict"; rm -f "$TMP/send.log" "$TMP/alerts.log"
 export ANTHROPIC_API_KEY=sk-test-sentinel ANTHROPIC_AUTH_TOKEN=tok-test-sentinel
 bash "$RUNNER" >"$TMP/fire-ok.out" 2>&1; rc=$?
 unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN
-check "PROCEED runs claude once, rc 0" '[ "$rc" = 0 ] && [ "$(wc -l <"$TMP/claude.calls")" = 1 ]'
+check "PROCEED runs claude once, rc 0" '[ "$rc" = 0 ] && [ "$(wc -l <"$TMP/claude.calls" | tr -d " ")" = 1 ]'
+check "PROCEED writes no skip alert row" '[ "$(skip_rows)" = 0 ]'
+cp "$TMP/runner/clip-relevance-cadence.log" "$TMP/fire-ok.log.keep"
+printf 'SKIPPED-BANK\n' >"$TMP/verdict"; bash "$RUNNER" >/dev/null 2>&1
+cp "$TMP/fire-ok.log.keep" "$TMP/runner/clip-relevance-cadence.log"
+check "a run between skips resets the streak: the next single skip sends nothing to the chief" '[ "$(skip_rows)" = 1 ] && [ "$(skip_sends)" = 0 ]'
+printf 'PROCEED\n' >"$TMP/verdict"; rm -f "$TMP/alerts.log"; rm -rf "$TMP/skip-streak"
 check "claude never sees an exported ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN (env -u): both read unset" '[ "$(cat "$TMP/claude.env")" = "unset|unset" ]'
 check "claude is handed exactly the expected --allowedTools set and --tools list" \
     '[ "$(allowed_in_argv "$TMP/claude.argv")" = "$ALLOWED_EXPECT" ] && [ "$(sed -n "/^--tools\$/{n;p;}" "$TMP/claude.argv")" = "Read,Grep,Write,Bash" ]'
 check "claude gets the runbook, the pinned model, the explicit mode and JSON output" \
-    'grep -q -- "/clip-relevance-weekly" "$TMP/claude.args" && grep -q -- "--model claude-sonnet-5-5" "$TMP/claude.args" && grep -q -- "--permission-mode dontAsk" "$TMP/claude.args" && grep -q -E -- "--max-turns [0-9]+" "$TMP/claude.args" && grep -q -- "--output-format json" "$TMP/claude.args" && grep -q -E -- "(^| )-p( |$)" "$TMP/claude.args"'
+    'grep -q -- "/clip-relevance-weekly" "$TMP/claude.args" && grep -q -- "--model stub-routed-model" "$TMP/claude.args" && grep -q -- "--permission-mode dontAsk" "$TMP/claude.args" && grep -q -E -- "--max-turns [0-9]+" "$TMP/claude.args" && grep -q -- "--output-format json" "$TMP/claude.args" && grep -q -E -- "(^| )-p( |$)" "$TMP/claude.args"'
 check "the note's Telegram block is sent once, as a cadence:clip-relevance message" \
     '[ "$(grep -c "^cadence:clip-relevance|" "$TMP/send.log")" = 1 ] && head -1 "$TMP/send.log" | grep -q "^cadence:clip-relevance|Clip relevance, week to 2026-11-20: 1 new of 2 candidates.$" && grep -q "1. Cap native message volume per session pair" "$TMP/send.log" && ! grep -q "^## " "$TMP/send.log"'
 check "a good run raises no alert" '[ ! -s "$TMP/alerts.log" ]'
@@ -204,7 +237,7 @@ check "claude is told the note path it must write, and the primary checkout whos
 rm -f "$TMP/send.log"
 bash "$RUNNER" >"$TMP/fire-third.out" 2>&1
 check "a third run writes 2026-11-20-3.md and leaves the first two alone" \
-    '[ -s "$TMP/notes/2026-11-20-3.md" ] && [ "$(cksum "$TMP/notes/2026-11-20.md")" = "$first_sum" ] && [ "$(ls "$TMP/notes" | wc -l)" = 3 ] && grep -q "^Note: specs/audits/clip-relevance/2026-11-20-3.md$" "$TMP/send.log"'
+    '[ -s "$TMP/notes/2026-11-20-3.md" ] && [ "$(cksum "$TMP/notes/2026-11-20.md")" = "$first_sum" ] && [ "$(ls "$TMP/notes" | wc -l | tr -d " ")" = 3 ] && grep -q "^Note: specs/audits/clip-relevance/2026-11-20-3.md$" "$TMP/send.log"'
 rm -f "$TMP/notes/2026-11-20-2.md" "$TMP/notes/2026-11-20-3.md"
 dups=0; bad_rep=""
 for rep in $(seq 1 20); do
@@ -305,7 +338,7 @@ cat >"$good" <<'EOF'
 - Search: git grep -n x returned nothing.
 
 ### 2. Another [already-tracked]
-- Search: Jira text ~ "y" returned HIMMEL-1.
+- Search: Jira text ~ "y" returned ACME-1.
 
 ## Telegram message
 One line.
@@ -418,6 +451,9 @@ check "it ends every run with a note and marks a candidate it could not check un
     'grep -qi "always end with a note" "$RB" && grep -q "\[unchecked\]" "$RB" && grep -qi "never .*new.* on a search that did not run" "$RB"'
 check "it says a candidate must come from at least one clip, and an empty week writes nothing new at once" \
     'grep -qi "must come from at least one clip" "$RB" && grep -q "clips: 0 shown" "$RB" && grep -q "Nothing new this week" "$RB"'
+
+check "the runs above left a clip-relevance job status file in the jobs dir" 'grep -q "\"status\": \"" "$HIMMEL_JOBS_DIR/clip-relevance.json"'
+check "no skip-streak state lands under the home directory" '[ -z "$(find "$HOME/.himmel" -type f 2>/dev/null)" ]'
 
 echo "test-clip-relevance-cadence: $PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]

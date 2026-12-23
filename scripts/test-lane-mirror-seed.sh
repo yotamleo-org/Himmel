@@ -4,10 +4,8 @@
 # nested content stranded by mtimes, live-lock theft, and dead-owner/PID reuse.
 set -eu
 HERE="$(cd "$(dirname "$0")" && pwd)"
-# Own the clean-sandbox parent as well as its fixtures, including failure exits.
 SCRATCH=$(mktemp -d "${TMPDIR:-/tmp}/clean-sandbox.XXXXXX") || { echo 'FAIL: scratch mktemp failed' >&2; exit 1; }
 trap 'chmod -R u+rwX "$SCRATCH"; rm -rf "$SCRATCH"' EXIT
-# Optional scripts copy lets mutation checks leave the real helper untouched.
 bash "$HERE/lib/clean-sandbox.sh" --scratch "$SCRATCH" -- node - "${1:-$HERE}" <<'NODE'
 const fs=require('fs'), path=require('path'), cp=require('child_process'), assert=require('assert');
 const scripts=process.argv[2], roots=[];
@@ -33,7 +31,7 @@ process.stdout.write(last.endsWith('/user/balance')?JSON.stringify({is_available
 `,{mode:0o755});
  const matrix=path.join(root,'matrix.json');
  fs.writeFileSync(matrix,JSON.stringify({providers:{openrouter:{region:'US'},deepseek:{region:'CN'}},rules:['openrouter','deepseek'].map(provider=>({corpus:'himmel-code',provider,purpose:'inference',verdict:'allow'})),default:'deny'}));
- const env={...process.env,HOME:home,PATH:bin+':'+process.env.PATH,CLIPROXY_API_KEY:'fixture',OPENROUTER_API_KEY:'fixture',DEEPSEEK_API_KEY:'fixture',HIMMEL_DEEPSEEK_INFERENCE_OK:'1',CLAUDE_CODEX_DOTENV_ROOT:work,CLAUDE_OPENROUTER_DOTENV_ROOT:work,CLAUDE_DEEPSEEK_DOTENV_ROOT:work,CLAUDE_OPENROUTER_EGRESS_MATRIX:matrix,CLAUDE_DEEPSEEK_EGRESS_MATRIX:matrix,CLAUDE_LANE_SEED_LOCK_TIMEOUT:'0',CLAUDE_LANE_SEED_LOCK_STALE:'60',CHILD_MARKER:path.join(root,'child')};
+ const env={...process.env,HOME:home,PATH:bin+':'+process.env.PATH,OPENROUTER_API_KEY:'fixture',DEEPSEEK_API_KEY:'fixture',HIMMEL_DEEPSEEK_INFERENCE_OK:'1',CLAUDE_OPENROUTER_DOTENV_ROOT:work,CLAUDE_DEEPSEEK_DOTENV_ROOT:work,CLAUDE_OPENROUTER_EGRESS_MATRIX:matrix,CLAUDE_DEEPSEEK_EGRESS_MATRIX:matrix,CLAUDE_LANE_SEED_LOCK_TIMEOUT:'0',CLAUDE_LANE_SEED_LOCK_STALE:'60',CHILD_MARKER:path.join(root,'child')};
  return {root,home,lane,env,dir:path.join(home,'.claude-'+lane)};
 }
 function run(f, want=0) {
@@ -204,6 +202,24 @@ seed_lock_is_stale`,1);
    assert(fs.existsSync(path.join(p,'owner')),'fresh acquisition lost');
   });
  }
+ for(const always of [false,true]) {
+  test('helper: an absent source settings.json '+(always?'is sanitized when the launcher opts in':'is left unsanitized by default'),()=>{
+   const f=mirrorSetup();
+   fs.unlinkSync(path.join(f.home,'.claude','settings.json'));
+   fs.writeFileSync(path.join(f.dir,'settings.json'),'stale\n');
+   const r=cp.spawnSync('bash',['-eu','-c',`
+. "$1" # read-sink-ok: the repo's own lane-mirror-seed.sh passed by the test, never caller text
+seed_fail() { echo "$1" >&2; exit 4; }
+sanitize_settings() { printf 'sanitized-from-absent\\n' > "$2"; }
+seed_stamp() { printf 'fixture\\n'; }
+seed_config_dir
+`,'mirror-test',path.join(scripts,'lane-mirror-seed.sh')],{env:{...f.env,CONFIG_DIR:f.dir,...(always?{SEED_ALWAYS_SANITIZE_SETTINGS:'1'}:{})},encoding:'utf8',timeout:15000});
+   assert.strictEqual(r.status,0,'exit '+r.status+'; '+r.stderr);
+   const dst=path.join(f.dir,'settings.json');
+   if(always) assert.strictEqual(fs.readFileSync(dst,'utf8'),'sanitized-from-absent\n','sanitize_settings was not called');
+   else assert(!fs.existsSync(dst),'default launchers must keep deleting the stale settings.json');
+  });
+ }
  test('helper: copied private directories retain source access restrictions',()=>{
   const f=mirrorSetup(),src=path.join(f.home,'.claude','hooks');
   fs.chmodSync(src,0o700);fs.chmodSync(path.join(src,'sub'),0o500);
@@ -268,7 +284,7 @@ seed_lock_is_stale`,1);
   test('helper: tolerates '+kind+' seed entry with a diagnostic',()=>{
    const f=mirrorSetup(),p=path.join(f.home,'.claude','hooks',kind);
    if(kind==='fifo')assert.strictEqual(cp.spawnSync('mkfifo',[p]).status,0);
-   if(kind==='socket')assert.strictEqual(cp.spawnSync(process.execPath,['-e','require("net").createServer().listen(process.argv[1],()=>process.exit(0))',p]).status,0);
+   if(kind==='socket')assert.strictEqual(cp.spawnSync(process.execPath,['-e','process.chdir(require("path").dirname(process.argv[1]));require("net").createServer().listen(require("path").basename(process.argv[1]),()=>process.exit(0))',p]).status,0);
    if(kind==='cycle')fs.symlinkSync('.',p,'dir');
    if(kind==='unreadable') {
     fs.writeFileSync(p,'private');
@@ -302,7 +318,7 @@ seed_lock_is_stale`,1);
   test('helper: deleted source removes target '+rel,()=>{const f=mirrorSetup();mirrorRun(f);assert(fs.existsSync(path.join(f.dir,rel)),'target must exist before deletion');fs.rmSync(path.join(f.home,'.claude',rel),{recursive:true});mirrorRun(f);assert(!fs.existsSync(path.join(f.dir,rel)),'stale target '+rel);assert(fs.existsSync(path.join(f.dir,'.seeded')),'deletion reseed completed');});
  }
  test('helper: a source changed during copy refuses completion',()=>{const f=mirrorSetup();mirrorRun(f);const r=mirrorRun(f,4,true);assert(r.stderr.includes('source that changed during seeding'));assert(!fs.existsSync(path.join(f.dir,'.seeded')),'failed copy published completion');});
- for(const lane of ['codex','openrouter','deepseek']) {
+ for(const lane of ['openrouter','deepseek']) {
   test(lane+': two delayed stale contenders preserve a fresh acquisition',()=>raceRun(setup(lane)));
   test(lane+': two contenders delayed after final stat cannot rename the fresh lock',()=>raceRun(setup(lane),'rename'));
   test(lane+': empty legacy retirement stays non-empty across delayed renames',()=>raceRun(setup(lane),'rename',true));

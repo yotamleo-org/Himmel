@@ -19,7 +19,7 @@ function envWithFakeGh(extras = {}) {
     ...extras,
   };
   env.XDG_CACHE_HOME = cacheRoot;
-  delete env.HOME; // force XDG path
+  delete env.HOME;
   return env;
 }
 
@@ -80,8 +80,6 @@ describe('repo-context-cli', () => {
   });
 
   it('writeCache failure → still exits 0, prints owner=... + stderr warn', () => {
-    // Force writeCache to fail by making the himmel-cli child path a regular
-    // file (so mkdirSync recursive inside writeCache hits ENOTDIR).
     writeFakeGh(`process.stdout.write(JSON.stringify({ owner: { login: 'a' }, name: 'b' })); process.exit(0);`);
     const collision = join(cacheRoot, 'himmel-cli');
     writeFileSync(collision, 'blocker');

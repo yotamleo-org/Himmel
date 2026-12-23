@@ -23,8 +23,6 @@ describe('formatTransitions', () => {
       { id: '31', name: 'Done' },
       { id: '11', name: 'To Do' },
     ];
-    // API may return transitions in a workflow-defined order that the
-    // operator cares about; do not sort.
     expect(formatTransitions(transitions)).toBe('31\tDone\n11\tTo Do');
   });
 });

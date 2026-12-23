@@ -2,7 +2,7 @@
 
 himmel is a control plane for coding agents, on Claude Code today. **Jarvis**
 is the optional part that runs several sessions as one team: a coordinating
-session, the chief, plans the work, hands each ticket to a worker session in
+session, the chief, plans the work, hands each ticket to a worker in
 its own worktree, has the result judged, and merges it. You give the chief
 the queue and make the calls it escalates; the sessions run the commands. You
 watch and steer from **the surface**: the himmel UI and the other views of the
@@ -15,7 +15,7 @@ deep doc lives.
 |---|---|---|---|
 | [The surface](#the-surface-the-himmel-ui-and-other-views) | the himmel UI's Fleet page, the chief's board, Telegram, the statusline, the morning report and the metrics | each piece opt-in | `himmelctl ui`, `board.mjs`, `bun supervisor.ts` |
 | [The fleet](#the-fleet-the-engine) | the chief, its workers, the judge and the GO that gates a merge | opt-in | `/chief new` |
-| [Unattended runs](#unattended-runs-the-driver) | arming, relaunch on a usage cap, AFK shifts | off | `/afk-shift` |
+| [Unattended runs](#unattended-runs-the-driver) | scheduled launch, relaunch on a usage cap, AFK shifts | off | `/afk-shift` |
 | [Quota-gauge](#quota-gauge--cross-lane-quota-observability) | how much quota each lane has left | **on** (passive) | no setup; lanes fill its ledger as they run |
 | [Statusline](#statusline) | session context in the terminal | opt-in | `bash scripts/lib/wire-statusline.sh <settings-json-path> <himmel-path>` |
 
@@ -60,7 +60,7 @@ steer the fleet by messaging the chief.
   [internals/lane-calibration.md](internals/lane-calibration.md).
 - **The fleet cap** bounds how many workers run at once (default 4).
   Set it by hand in `~/.himmel/config.json` `.policy.HIMMEL_FLEET_CAP`; the
-  himmel UI's Configure page (Project scope tile) shows it read-only.
+  himmel UI shows it read-only ([ui.md](ui.md)).
 - **The judge.** Before a merge, the chief has the diff judged at the
   cheapest tier that can rule on it (`scripts/handover/chief-kit/judge-ladder.sh`).
   A worker merges only on the chief's signed `GO`, through
@@ -73,10 +73,10 @@ steer the fleet by messaging the chief.
 
 ## Unattended runs: the driver
 
-- **Arming.** `scripts/handover/arm-resume.sh` starts a session from its
+- **Scheduled launch.** `scripts/handover/arm-resume.sh` starts a session from its
   handover doc at a set time.
 - **Usage caps.** When a session nears its usage cap,
-  `scripts/hooks/auto-arm-on-cap.sh` arms it again for the reset.
+  `scripts/hooks/auto-arm-on-cap.sh` schedules a relaunch for the reset.
 - **Shifts.** `/afk-shift` works through a ticket list while you are away and
   stops when it hits a blocker only you can resolve:
   [handover/afk-mode.md](handover/afk-mode.md).
@@ -95,7 +95,7 @@ steer the fleet by messaging the chief.
 left per lane?", where a lane is one agent backend such as Claude or Codex
 (the full set is in `scripts/telegram/quota-gauge.ts`). It is an append-only JSONL
 ledger. It fails open, so a write failure never breaks a session. It **never**
-routes, arms, spawns or blocks.
+routes, schedules, spawns or blocks.
 
 **Where it lives.** The ledger, the path resolver and the row-builders are in
 **`scripts/telegram/quota-gauge.ts`** (the TS twin) and
@@ -132,7 +132,7 @@ removed or absent, the statusline silently disappears and reports no error.
   by messaging the chief, from a terminal or from Telegram.
 - **One harness.** The fleet runs Claude Code sessions plus Codex lanes. A
   bridge that drives other agent harnesses is planned.
-- **No single autonomy loop.** Arming, cap relaunch, shifts, initiative and
+- **No single autonomy loop.** Scheduled launch, cap relaunch, shifts, initiative and
   lessons are separate parts that you turn on one by one. A unified loop is
   planned.
 

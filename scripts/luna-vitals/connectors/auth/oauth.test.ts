@@ -7,7 +7,6 @@ import {
   ReconsentNeededError,
 } from "./oauth";
 
-// Fake fetchImpl helper: returns a Response-like object
 function makeFetch(body: unknown, ok = true, status = 200) {
   return async (_url: string, _init: RequestInit) => ({
     ok,
@@ -16,8 +15,6 @@ function makeFetch(body: unknown, ok = true, status = 200) {
   });
 }
 
-// Fake fetchImpl that captures the request body so a test can assert on what
-// was actually SUBMITTED, not just what the (unconditional) response claims.
 function capturingFetch(body: unknown, captured: { init?: RequestInit }) {
   return async (_url: string, init: RequestInit) => {
     captured.init = init;
@@ -51,7 +48,6 @@ describe("getAccessToken", () => {
     expect(err.exitCode).toBe(RECONSENT_EXIT);
     expect(err.exitCode).toBe(75);
     expect(err.message).toContain("re-consent");
-    // Must not leak the refresh token
     expect(err.message).not.toContain("super-secret-rtoken");
   });
 
@@ -79,7 +75,6 @@ describe("buildAuthUrl", () => {
     const url = buildAuthUrl("my-client-id");
     expect(url).toContain("accounts.google.com/o/oauth2/v2/auth");
     expect(url).toContain("my-client-id");
-    // redirect_uri URL-encoded
     expect(url).toContain("redirect_uri=http");
     expect(url).toContain("localhost");
     expect(url).toContain("access_type=offline");
@@ -88,10 +83,6 @@ describe("buildAuthUrl", () => {
   });
 
   test("requests exactly the required Google Health scope set", () => {
-    // Pinned independently of GH_SCOPES — iterating the production export would
-    // let a removed scope shrink both the requested URL and this check together
-    // and still pass. This is the actual contract: what googlehealth.* read
-    // scopes the app needs.
     const REQUIRED_SCOPES = [
       "https://www.googleapis.com/auth/googlehealth.health_metrics_and_measurements.readonly",
       "https://www.googleapis.com/auth/googlehealth.sleep.readonly",

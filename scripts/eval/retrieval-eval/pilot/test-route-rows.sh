@@ -1,9 +1,5 @@
 #!/usr/bin/env bash
-# test-route-rows.sh -- B3 of the RAG pilot: arm-tagged trace/route rows from a session
-# transcript plus the host broker's private events, and the shared design section 5
-# skip/service classifier. Fixture transcripts only (fixtures/route/build.py): no session,
-# no model, no network.
-#
+# test-route-rows.sh -- B3 of the RAG pilot: arm-tagged trace/route rows from a transcript plus broker events, and the skip/service classifier.
 # Platform guard: any bash with python3.
 set -uo pipefail
 
@@ -18,7 +14,7 @@ fail() { printf 'FAIL - %s\n' "$1"; fails=$((fails + 1)); }
 eq() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (expected '$2', got '$3')"; fi; }
 
 python3 -I "$HERE/fixtures/route/build.py" "$W/fx"
-row() { # <scenario> <arm> -> row JSON in $W/<scenario>.json, rc in $W/<scenario>.rc
+row() {
   python3 -I "$RR" row --arm "$2" --transcript "$W/fx/$1/transcript.jsonl" --meta "$W/fx/$1/meta" \
     --result "$W/fx/$1/result.json" --policy "$POL" > "$W/$1.json" 2>"$W/$1.err"
   echo $? > "$W/$1.rc"

@@ -16,7 +16,7 @@ Run:
 bash scripts/handover/auto-commit.sh $ARGUMENTS
 ```
 
-`$ARGUMENTS` is forwarded UNQUOTED so trailing flags (`--push`, `--dry-run`) are parsed as flags, not appended to the commit message. The script accepts the message as a positional arg.
+`$ARGUMENTS` is forwarded unquoted so trailing flags (`--push`, `--dry-run`) are parsed as flags, not appended to the commit message. The script accepts the message as a positional arg.
 
 Common invocations:
 - `/handover-commit epic #5 status update` — commit only, no push.
@@ -24,13 +24,5 @@ Common invocations:
 - `/handover-commit what would happen --dry-run` — show the plan, do nothing.
 
 If your message would otherwise collide with a flag name, use the explicit form: `/handover-commit --message "--push is in the message" --push`.
-
-Exit codes (surfaced by the underlying script):
-- `0` committed (or no changes — nothing to do)
-- `1` usage / input error
-- `2` required tool missing or environment unusable
-- `3` Mode A (inline) refused — move handover state to an external repo + set `HANDOVER_DIR` first
-- `4` commit failed (git error)
-- `5` push failed (commit landed locally, push didn't)
 
 Branching + PR flow are deliberately deferred to a follow-up wedge — they need per-operator workflow preference that's not yet captured by the resolver.

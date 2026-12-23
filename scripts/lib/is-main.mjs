@@ -17,6 +17,6 @@ export function isMain(importMetaUrl) {
   try {
     return realpathSync(fileURLToPath(importMetaUrl)) === realpathSync(argv1);
   } catch {
-    return false; // argv[1] not a real path (node -e, REPL) or url not file:
+    return false;
   }
 }

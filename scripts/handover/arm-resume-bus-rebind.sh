@@ -31,11 +31,11 @@ PROC="${ARM_RESUME_PROC:-/proc}"
 
 warn() { echo "$(date +%F_%T) WARN: bus rebind of $NAME $1" >> "$LOG" 2>/dev/null; }
 
-matches() { # matches <pid-dir>: a claude whose argv has -n <name>
+matches() {
     [ "$(cat "$1/comm" 2>/dev/null)" = claude ] && _argv_has_n_name "${1##*/}"
 }
 
-start_of() { # start_of <pid-dir>: field 22 of stat (start time), empty if unreadable
+start_of() {
     local s f
     s="$(cat "$1/stat" 2>/dev/null)" || return 0
     s="${s##*) }"
@@ -43,14 +43,10 @@ start_of() { # start_of <pid-dir>: field 22 of stat (start time), empty if unrea
     printf '%s' "${f[19]:-}"
 }
 
-# The resumed child starts AFTER this helper (it is backgrounded just before
-# the launch), so a matching claude that started before us is the OLD session.
-# No ordering race: compares kernel start times, not a snapshot. An unreadable
-# start time on either side fails open to "eligible".
 self_start="$(start_of /proc/$$)"
 [ -n "${ARM_RESUME_PROC:-}" ] && self_start="${ARM_RESUME_SELF_START:-$self_start}"
 
-find_child() { # prints the first NEW claude pid whose argv has -n <name>
+find_child() {
     local d pid st
     for d in "$PROC"/[0-9]*; do
         pid="${d##*/}"

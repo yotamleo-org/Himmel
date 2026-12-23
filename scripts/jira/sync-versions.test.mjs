@@ -16,11 +16,6 @@ import {
   makeJira,
 } from './sync-versions.mjs';
 
-// I/O-boundary functions this file does NOT cover (loadReleases, loadPrs,
-// gitReach, makeJira, main): each needs `gh`, a git repo with the release tags,
-// or a live Jira endpoint. The pure planner and the runSync orchestration are
-// covered below through injected fakes.
-
 const RELEASES = [
   { tagName: 'v0.1.0-pre.1', name: 'first', isPrerelease: true, isDraft: false, publishedAt: '2026-09-08T09:55:39Z' },
   { tagName: 'v0.1.0', name: 'himmel v1 (Linux)', isPrerelease: false, isDraft: false, publishedAt: '2026-09-09T14:50:47Z' },
@@ -29,7 +24,7 @@ const RELEASES = [
 
 describe('parseArgs', () => {
   it('defaults to dry-run; --apply turns writes on, a later --dry-run turns them off', () => {
-    process.env.JIRA_PROJECT_KEY = 'HIMMEL';
+    process.env.JIRA_PROJECT_KEY = 'ACME';
     expect(parseArgs([]).apply).toBe(false);
     expect(parseArgs(['--apply']).apply).toBe(true);
     expect(parseArgs(['--apply', '--dry-run']).apply).toBe(false);
@@ -45,18 +40,18 @@ describe('parseArgs', () => {
 
 describe('extractKeys', () => {
   it('takes every bracketed key of the project, once each, in order', () => {
-    expect(extractKeys('fix(x): [HIMMEL-3290] a; [HIMMEL-3304] b [HIMMEL-3290]', 'HIMMEL')).toEqual([
-      'HIMMEL-3290',
-      'HIMMEL-3304',
+    expect(extractKeys('fix(x): [ACME-3290] a; [ACME-3304] b [ACME-3290]', 'ACME')).toEqual([
+      'ACME-3290',
+      'ACME-3304',
     ]);
   });
 
   it('ignores unbracketed keys and other projects', () => {
-    expect(extractKeys('HIMMEL-1 and [LUNA-2] and [HIMMEL-3]', 'HIMMEL')).toEqual(['HIMMEL-3']);
+    expect(extractKeys('ACME-1 and [GAMMA-2] and [ACME-3]', 'ACME')).toEqual(['ACME-3']);
   });
 
   it('returns nothing for a title with no key', () => {
-    expect(extractKeys('chore: bump', 'HIMMEL')).toEqual([]);
+    expect(extractKeys('chore: bump', 'ACME')).toEqual([]);
   });
 
   it('reads the project literally, never as a pattern', () => {
@@ -107,18 +102,18 @@ describe('assignFirstTags', () => {
 
 describe('planSync', () => {
   const base = {
-    project: 'HIMMEL',
+    project: 'ACME',
     releases: RELEASES,
     prs: [
-      { number: 1, title: 'feat: [HIMMEL-10] one', sha: 'a' },
-      { number: 2, title: 'feat: [HIMMEL-11] [HIMMEL-12] two', sha: 'b' },
+      { number: 1, title: 'feat: [ACME-10] one', sha: 'a' },
+      { number: 2, title: 'feat: [ACME-11] [ACME-12] two', sha: 'b' },
       { number: 3, title: 'chore: no ticket', sha: 'a' },
-      { number: 4, title: 'fix: [HIMMEL-99] ghost', sha: 'b' },
-      { number: 5, title: 'fix: [HIMMEL-13] not yet tagged', sha: 'zzz' },
+      { number: 4, title: 'fix: [ACME-99] ghost', sha: 'b' },
+      { number: 5, title: 'fix: [ACME-13] not yet tagged', sha: 'zzz' },
     ],
     shaToTag: new Map([['a', 'v0.1.0-pre.1'], ['b', 'v0.1.0']]),
     jiraVersions: [],
-    jiraKeys: new Set(['HIMMEL-10', 'HIMMEL-11', 'HIMMEL-12', 'HIMMEL-13']),
+    jiraKeys: new Set(['ACME-10', 'ACME-11', 'ACME-12', 'ACME-13']),
     carriers: new Map(),
   };
 
@@ -130,20 +125,20 @@ describe('planSync', () => {
   it('adds the first-tag version to each cited key that exists in Jira', () => {
     const p = planSync(base);
     expect(p.addFix).toEqual([
-      { key: 'HIMMEL-10', version: 'v0.1.0-pre.1' },
-      { key: 'HIMMEL-11', version: 'v0.1.0' },
-      { key: 'HIMMEL-12', version: 'v0.1.0' },
+      { key: 'ACME-10', version: 'v0.1.0-pre.1' },
+      { key: 'ACME-11', version: 'v0.1.0' },
+      { key: 'ACME-12', version: 'v0.1.0' },
     ]);
   });
 
   it('reports keys cited by PRs that Jira does not have, with the PR numbers', () => {
-    expect(planSync(base).unknownKeys).toEqual([{ key: 'HIMMEL-99', prs: [4] }]);
+    expect(planSync(base).unknownKeys).toEqual([{ key: 'ACME-99', prs: [4] }]);
   });
 
   it('counts PRs with no tagged merge commit as untagged and leaves their keys alone', () => {
     const p = planSync(base);
     expect(p.counts.prsUntagged).toBe(1);
-    expect(p.addFix.some((a) => a.key === 'HIMMEL-13')).toBe(false);
+    expect(p.addFix.some((a) => a.key === 'ACME-13')).toBe(false);
   });
 
   it('is idempotent: existing versions and carriers produce no writes', () => {
@@ -154,8 +149,8 @@ describe('planSync', () => {
         { name: 'v0.1.0', released: true, releaseDate: '2026-09-09' },
       ],
       carriers: new Map([
-        ['v0.1.0-pre.1', new Set(['HIMMEL-10'])],
-        ['v0.1.0', new Set(['HIMMEL-11', 'HIMMEL-12'])],
+        ['v0.1.0-pre.1', new Set(['ACME-10'])],
+        ['v0.1.0', new Set(['ACME-11', 'ACME-12'])],
       ]),
     });
     expect(p.createVersions).toEqual([]);
@@ -183,28 +178,28 @@ describe('planSync', () => {
     const p = planSync({
       ...base,
       prs: [
-        { number: 1, title: '[HIMMEL-10] slice 1', sha: 'a' },
-        { number: 2, title: '[HIMMEL-10] slice 2', sha: 'b' },
+        { number: 1, title: '[ACME-10] slice 1', sha: 'a' },
+        { number: 2, title: '[ACME-10] slice 2', sha: 'b' },
       ],
     });
     expect(p.addFix).toEqual([
-      { key: 'HIMMEL-10', version: 'v0.1.0-pre.1' },
-      { key: 'HIMMEL-10', version: 'v0.1.0' },
+      { key: 'ACME-10', version: 'v0.1.0-pre.1' },
+      { key: 'ACME-10', version: 'v0.1.0' },
     ]);
   });
 });
 
 describe('v1.0.0 scope (--v1-keys)', () => {
   const base = {
-    project: 'HIMMEL',
+    project: 'ACME',
     releases: [],
     prs: [],
     shaToTag: new Map(),
     jiraVersions: [],
-    jiraKeys: new Set(['HIMMEL-374', 'HIMMEL-1084']),
+    jiraKeys: new Set(['ACME-374', 'ACME-1084']),
     carriers: new Map(),
   };
-  const v1 = { version: 'v1.0.0', description: 'Linux GA; scope = the v1 milestone tickets', keys: ['HIMMEL-374', 'HIMMEL-1084', 'HIMMEL-5'] };
+  const v1 = { version: 'v1.0.0', description: 'Linux GA; scope = the v1 milestone tickets', keys: ['ACME-374', 'ACME-1084', 'ACME-5'] };
 
   it('creates v1.0.0 unreleased and adds it to every listed key that exists', () => {
     const p = planSync({ ...base, v1 });
@@ -212,13 +207,13 @@ describe('v1.0.0 scope (--v1-keys)', () => {
       { name: 'v1.0.0', released: false, description: v1.description },
     ]);
     expect(p.addFix).toEqual([
-      { key: 'HIMMEL-374', version: 'v1.0.0' },
-      { key: 'HIMMEL-1084', version: 'v1.0.0' },
+      { key: 'ACME-374', version: 'v1.0.0' },
+      { key: 'ACME-1084', version: 'v1.0.0' },
     ]);
   });
 
   it('reports a listed key that Jira does not have', () => {
-    expect(planSync({ ...base, v1 }).unknownKeys).toEqual([{ key: 'HIMMEL-5', prs: [] }]);
+    expect(planSync({ ...base, v1 }).unknownKeys).toEqual([{ key: 'ACME-5', prs: [] }]);
   });
 
   it('is idempotent once the version exists and carries the keys', () => {
@@ -226,7 +221,7 @@ describe('v1.0.0 scope (--v1-keys)', () => {
       ...base,
       v1,
       jiraVersions: [{ name: 'v1.0.0', released: false }],
-      carriers: new Map([['v1.0.0', new Set(['HIMMEL-374', 'HIMMEL-1084'])]]),
+      carriers: new Map([['v1.0.0', new Set(['ACME-374', 'ACME-1084'])]]),
     });
     expect(p.createVersions).toEqual([]);
     expect(p.addFix).toEqual([]);
@@ -240,15 +235,15 @@ describe('v1.0.0 scope (--v1-keys)', () => {
   });
 
   it('parseArgs takes --v1-keys <file>', () => {
-    expect(parseArgs(['--project', 'HIMMEL', '--v1-keys', '/tmp/k.txt']).v1KeysFile).toBe('/tmp/k.txt');
+    expect(parseArgs(['--project', 'ACME', '--v1-keys', '/tmp/k.txt']).v1KeysFile).toBe('/tmp/k.txt');
   });
 
   it('parseKeyFile keeps one key per line, skipping blanks and # comments', () => {
-    expect(parseKeyFile('HIMMEL-1\n\n# note\n  HIMMEL-2  \nHIMMEL-1\n')).toEqual(['HIMMEL-1', 'HIMMEL-2']);
+    expect(parseKeyFile('ACME-1\n\n# note\n  ACME-2  \nACME-1\n')).toEqual(['ACME-1', 'ACME-2']);
   });
 
   it('parseKeyFile rejects a line that is not a Jira key', () => {
-    expect(() => parseKeyFile('HIMMEL-1\nnot a key\n')).toThrow(/not a Jira key/);
+    expect(() => parseKeyFile('ACME-1\nnot a key\n')).toThrow(/not a Jira key/);
   });
 
   it('creates v1.0.0 once when it is ALSO a published GitHub release', () => {
@@ -262,10 +257,10 @@ describe('v1.0.0 scope (--v1-keys)', () => {
       loadReleases: async () => [],
       loadPrs: async () => [],
     });
-    await runSync({ project: 'HIMMEL', apply: true, v1Keys: ['HIMMEL-10'] }, deps);
+    await runSync({ project: 'ACME', apply: true, v1Keys: ['ACME-10'] }, deps);
     expect(writes).toEqual([
       ['create', 'v1.0.0'],
-      ['fix', 'HIMMEL-10', 'v1.0.0'],
+      ['fix', 'ACME-10', 'v1.0.0'],
     ]);
   });
 });
@@ -274,7 +269,7 @@ function fakeDeps(over = {}) {
   const writes = [];
   const jira = {
     versions: async () => [],
-    keys: async () => new Set(['HIMMEL-10']),
+    keys: async () => new Set(['ACME-10']),
     carriers: async () => new Set(),
     createVersion: async (spec) => writes.push(['create', spec.name]),
     releaseVersion: async (name) => writes.push(['release', name]),
@@ -285,7 +280,7 @@ function fakeDeps(over = {}) {
     writes,
     deps: {
       loadReleases: async () => [RELEASES[0]],
-      loadPrs: async () => [{ number: 1, title: '[HIMMEL-10] x', sha: 'a' }],
+      loadPrs: async () => [{ number: 1, title: '[ACME-10] x', sha: 'a' }],
       reach: async () => new Set(['a']),
       jira,
       log: () => {},
@@ -298,7 +293,7 @@ function fakeDeps(over = {}) {
 describe('runSync', () => {
   it('dry-run plans but performs no Jira write', async () => {
     const { writes, deps } = fakeDeps();
-    const report = await runSync({ project: 'HIMMEL', apply: false }, deps);
+    const report = await runSync({ project: 'ACME', apply: false }, deps);
     expect(writes).toEqual([]);
     expect(report.counts.versionsCreate).toBe(1);
     expect(report.counts.fixAdd).toBe(1);
@@ -306,10 +301,10 @@ describe('runSync', () => {
 
   it('--apply performs the writes: create the version first, then add the fixVersion', async () => {
     const { writes, deps } = fakeDeps();
-    await runSync({ project: 'HIMMEL', apply: true }, deps);
+    await runSync({ project: 'ACME', apply: true }, deps);
     expect(writes).toEqual([
       ['create', 'v0.1.0-pre.1'],
-      ['fix', 'HIMMEL-10', 'v0.1.0-pre.1'],
+      ['fix', 'ACME-10', 'v0.1.0-pre.1'],
     ]);
   });
 
@@ -317,11 +312,11 @@ describe('runSync', () => {
     const { writes, deps } = fakeDeps({
       jira: {
         versions: async () => [{ name: 'v0.1.0-pre.1', released: true, releaseDate: '2026-09-08' }],
-        keys: async () => new Set(['HIMMEL-10']),
-        carriers: async () => new Set(['HIMMEL-10']),
+        keys: async () => new Set(['ACME-10']),
+        carriers: async () => new Set(['ACME-10']),
       },
     });
-    const report = await runSync({ project: 'HIMMEL', apply: true }, deps);
+    const report = await runSync({ project: 'ACME', apply: true }, deps);
     expect(writes).toEqual([]);
     expect(report.counts.fixAlready).toBe(1);
   });
@@ -329,19 +324,19 @@ describe('runSync', () => {
   it('a failing write is recorded and the run continues; report.failed counts it', async () => {
     const { deps } = fakeDeps({
       loadPrs: async () => [
-        { number: 1, title: '[HIMMEL-10] x', sha: 'a' },
-        { number: 2, title: '[HIMMEL-11] y', sha: 'a' },
+        { number: 1, title: '[ACME-10] x', sha: 'a' },
+        { number: 2, title: '[ACME-11] y', sha: 'a' },
       ],
       jira: {
-        keys: async () => new Set(['HIMMEL-10', 'HIMMEL-11']),
+        keys: async () => new Set(['ACME-10', 'ACME-11']),
         fixVersion: async (key) => {
-          if (key === 'HIMMEL-10') throw new Error('HTTP 400');
+          if (key === 'ACME-10') throw new Error('HTTP 400');
         },
       },
     });
-    const report = await runSync({ project: 'HIMMEL', apply: true }, deps);
+    const report = await runSync({ project: 'ACME', apply: true }, deps);
     expect(report.failed).toHaveLength(1);
-    expect(report.failed[0]).toMatch(/HIMMEL-10/);
+    expect(report.failed[0]).toMatch(/ACME-10/);
   });
 
   it('--apply refuses (zero writes) when a published tag is missing from the local clone', async () => {
@@ -349,7 +344,7 @@ describe('runSync', () => {
       loadReleases: async () => [RELEASES[0], RELEASES[1]],
       reach: async (tag) => (tag === RELEASES[0].tagName ? null : new Set(['a'])),
     });
-    await expect(runSync({ project: 'HIMMEL', apply: true }, deps)).rejects.toThrow(/git fetch --tags/);
+    await expect(runSync({ project: 'ACME', apply: true }, deps)).rejects.toThrow(/git fetch --tags/);
     expect(writes).toEqual([]);
   });
 
@@ -358,7 +353,7 @@ describe('runSync', () => {
       loadReleases: async () => [RELEASES[0], RELEASES[1]],
       reach: async (tag) => (tag === RELEASES[0].tagName ? null : new Set(['a'])),
     });
-    const report = await runSync({ project: 'HIMMEL', apply: false }, deps);
+    const report = await runSync({ project: 'ACME', apply: false }, deps);
     expect(report.missingTags).toEqual([RELEASES[0].tagName]);
   });
 });
@@ -373,9 +368,6 @@ describe('checkNotTruncated', () => {
   });
 });
 
-// Real fixture git repos on disk. A shallow clone's tag
-// refs exist but `git rev-list` from them may not reach the true root, so the
-// guard has to observe real git shallow-clone behavior, not a fake.
 function gitRepo(dir, args) {
   return execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8' });
 }
@@ -397,8 +389,6 @@ describe('isShallowClone', () => {
   gitRepo(origin, ['commit', '-q', '-m', 'two']);
   gitRepo(origin, ['tag', 'v0.2.0']);
   execFileSync('git', ['clone', '-q', origin, full], { encoding: 'utf8' });
-  // --depth is silently ignored on a local-path clone unless --no-local
-  // forces the network-clone codepath that actually honors it.
   execFileSync('git', ['clone', '-q', '--no-local', '--depth', '1', origin, shallow], { encoding: 'utf8' });
 
   it('is false for a full clone', () => {
@@ -415,26 +405,23 @@ describe('isShallowClone', () => {
 describe('runSync — shallow-clone guard', () => {
   it('--apply refuses (zero writes) when deps.isShallow reports true, naming the shallow clone', async () => {
     const { writes, deps } = fakeDeps({ isShallow: async () => true });
-    await expect(runSync({ project: 'HIMMEL', apply: true }, deps)).rejects.toThrow(/shallow clone/);
+    await expect(runSync({ project: 'ACME', apply: true }, deps)).rejects.toThrow(/shallow clone/);
     expect(writes).toEqual([]);
   });
 
   it('dry-run does not throw when shallow, but the report says so', async () => {
     const { deps } = fakeDeps({ isShallow: async () => true });
-    const report = await runSync({ project: 'HIMMEL', apply: false }, deps);
+    const report = await runSync({ project: 'ACME', apply: false }, deps);
     expect(report.shallow).toBe(true);
   });
 
   it('a full clone (isShallow false) applies normally', async () => {
     const { writes, deps } = fakeDeps({ isShallow: async () => false });
-    await runSync({ project: 'HIMMEL', apply: true }, deps);
+    await runSync({ project: 'ACME', apply: true }, deps);
     expect(writes.length).toBeGreaterThan(0);
   });
 });
 
-// A trailing option with no value must be rejected, not
-// silently fall back (a trailing --repo used to fall back to the local repo
-// even under --apply; a trailing --v1-keys used to silently skip the v1 step).
 describe('CLI option-value validation', () => {
   const SCRIPT = join(import.meta.dirname, 'sync-versions.mjs');
   const run = (args) => execFileSync('node', [SCRIPT, ...args], { encoding: 'utf8' });
@@ -444,7 +431,7 @@ describe('CLI option-value validation', () => {
     it(`rejects a trailing --repo (no value), ${label}`, () => {
       expect.assertions(2);
       try {
-        run(['--project', 'HIMMEL', ...apply, '--repo']);
+        run(['--project', 'ACME', ...apply, '--repo']);
       } catch (e) {
         expect(e.status).not.toBe(0);
         expect(e.stderr.toString()).toMatch(/--repo/);
@@ -454,7 +441,7 @@ describe('CLI option-value validation', () => {
     it(`rejects a trailing --v1-keys (no value), ${label}`, () => {
       expect.assertions(2);
       try {
-        run(['--project', 'HIMMEL', ...apply, '--v1-keys']);
+        run(['--project', 'ACME', ...apply, '--v1-keys']);
       } catch (e) {
         expect(e.status).not.toBe(0);
         expect(e.stderr.toString()).toMatch(/--v1-keys/);
@@ -465,7 +452,7 @@ describe('CLI option-value validation', () => {
   it('rejects --repo followed by another option instead of a value (codex-1)', () => {
     expect.assertions(2);
     try {
-      run(['--project', 'HIMMEL', '--repo', '--apply']);
+      run(['--project', 'ACME', '--repo', '--apply']);
     } catch (e) {
       expect(e.status).not.toBe(0);
       expect(e.stderr.toString()).toMatch(/--repo/);
@@ -483,8 +470,8 @@ describe('makeJira names its writer', () => {
       writeFileSync(cli, "import { appendFileSync } from 'node:fs';\nappendFileSync(process.env.SYNC_OUT, process.argv.slice(2).join(' ') + '|' + process.env.HIMMEL_VERSION_WRITER + '\\n');\n");
       process.env.SYNC_OUT = out;
       process.env.HIMMEL_VERSION_WRITER = 'merge-stamp';
-      await makeJira(cli, 'HIMMEL').fixVersion('HIMMEL-1', 'v1.1.3');
-      expect(readFileSync(out, 'utf8')).toBe('fix-version HIMMEL-1 --add v1.1.3|sync-versions\n');
+      await makeJira(cli, 'ACME').fixVersion('ACME-1', 'v1.1.3');
+      expect(readFileSync(out, 'utf8')).toBe('fix-version ACME-1 --add v1.1.3|sync-versions\n');
     } finally {
       for (const [name, value] of Object.entries(before)) {
         if (value === undefined) delete process.env[name];

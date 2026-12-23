@@ -14,11 +14,6 @@ set -uo pipefail
 # shellcheck disable=SC1091
 . "$(cd "$(dirname "$0")" && pwd)/run-shell-tests-fixture.sh"
 
-# --------------------------------------------------------------------------
-# Case 26 — SUITE_STOP_ON_FAIL=1 ends the shard at its first
-# failing suite; unset, every suite still runs. ci.yml passes it on
-# pull_request only.
-# --------------------------------------------------------------------------
 echo "== Case 26: SUITE_STOP_ON_FAIL stops a shard at its first failing suite =="
 sb26=$(mktemp -d "${TMPDIR:-/tmp}/rst-case26.XXXXXX") || { fail "26: mktemp failed"; sb26=""; }
 if [ -n "$sb26" ]; then
@@ -29,7 +24,7 @@ SHEOF
 cat > "$sb26/test-b-after.sh" <<'SHEOF'
 #!/usr/bin/env bash
 touch "$(dirname "$0")/after.sentinel"
-exit 0
+exit 1
 SHEOF
 chmod +x "$sb26/test-a-fail.sh" "$sb26/test-b-after.sh"
 
@@ -44,8 +39,10 @@ rm -f "$sb26/after.sentinel"
 
 out26=$(env -u SUITE_STOP_ON_FAIL bash "$RUNNER" "$sb26" 2>&1)
 rc26=$?
-if [ "$rc26" -eq 1 ] && [ -e "$sb26/after.sentinel" ]; then
-  pass "26b: SUITE_STOP_ON_FAIL unset -> every suite still runs after a failure"
+if [ "$rc26" -eq 1 ] && [ -e "$sb26/after.sentinel" ] &&
+  grepq "$out26" '^\[FAIL\] .*test-a-fail.sh ' && grepq "$out26" '^\[FAIL\] .*test-b-after.sh ' &&
+  grepq "$out26" '^ FAIL: 2$'; then
+  pass "26b: SUITE_STOP_ON_FAIL unset -> both seeded failures are reported in one run"
 else
   fail "26b: expected exit 1 with after.sentinel present; rc=$rc26 output: $out26"
 fi
@@ -53,35 +50,21 @@ rm -rf "$sb26"
 fi
 
 ci_yml26="$RST_FIXTURE_DIR/../../.github/workflows/ci.yml"
-stop_line26="          SUITE_STOP_ON_FAIL: \${{ github.event_name == 'pull_request' && '1' || '' }}"
 shard_step26() {
   awk '/^      - run: bash scripts\/ci\/home-canary\.sh --shard / {in_step=1; next} in_step && /^      - / {exit} in_step' "$1"
 }
-stop_on_fail_set26() { shard_step26 "$1" | grep -qxF "$stop_line26"; }
-if stop_on_fail_set26 "$ci_yml26"; then
-  pass "26c: ci.yml passes SUITE_STOP_ON_FAIL on pull_request only"
+step26=$(shard_step26 "$ci_yml26")
+# shellcheck disable=SC2016
+if grep -qxF '          KEEP_FLOOR_GROUP2: names' <<< "$step26" &&
+  grep -qxF '          KEEP_FLOOR_MANIFEST: shard-manifest/manifest-shard${{ matrix.shard }}.txt' <<< "$step26"; then
+  pass "26c: keep-floor sees this shard's selection"
 else
-  fail "26c: ci.yml does not set SUITE_STOP_ON_FAIL to '1' on pull_request only"
+  fail "26c: keep-floor lacks the shard manifest"
 fi
-
-sb26c=$(mktemp -d "${TMPDIR:-/tmp}/rst-case26c.XXXXXX") || { fail "26c: mktemp failed"; sb26c=""; }
-if [ -n "$sb26c" ]; then
-# Fixtures are the real ci.yml with one mutation each.
-awk -v l="$stop_line26" '$0 == l {next} {print} /- name: Upload shard manifest/ {print "        env:"; print l}' "$ci_yml26" > "$sb26c/moved.yml"
-awk '{print} /^          FAIL_LOG_DIR: failed-suite-logs$/ {print "          UNRELATED_26C: x"}' "$ci_yml26" > "$sb26c/unrelated.yml"
-if ! grep -qxF "$stop_line26" "$sb26c/moved.yml"; then
-  fail "26c-moved: the fixture mutation did not move the line (it is gone from moved.yml)"
-elif stop_on_fail_set26 "$sb26c/moved.yml"; then
-  fail "26c-moved: SUITE_STOP_ON_FAIL moved out of the shard run step still passes 26c"
+if grep -Eq '^[[:space:]]+SUITE_STOP_ON_FAIL:' "$ci_yml26"; then
+  fail "26c: CI must leave SUITE_STOP_ON_FAIL unset"
 else
-  pass "26c-moved: SUITE_STOP_ON_FAIL moved to another step fails 26c"
-fi
-if shard_step26 "$sb26c/unrelated.yml" | grep -qxF "          UNRELATED_26C: x" && stop_on_fail_set26 "$sb26c/unrelated.yml"; then
-  pass "26c-unrelated: an unrelated env change in the shard step still passes 26c"
-else
-  fail "26c-unrelated: an unrelated env change broke 26c or did not apply"
-fi
-rm -rf "$sb26c"
+  pass "26c: stopping on the first failure is local opt-in only"
 fi
 
 # shellcheck disable=SC2016
@@ -111,9 +94,57 @@ fi
 rm -rf "$sb26e"
 fi
 
-# --- 27. SUITE_TIER_MODE=pr: tier in {pr, flow} + impacted + unlisted -------
-# A copy of the runner in a throwaway repo reads that repo's suite-tiers.tsv.
-# thing.sh changes; test-local-hit.sh references it, test-local-miss.sh does not.
+sb26f=$(tmpdir) ||{ fail "26f: mktemp failed"; sb26f=""; }
+if [ -n "$sb26f" ]; then
+mkdir -p "$sb26f/outer" "$sb26f/inner"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$sb26f/inner/test-x.sh"
+printf '#!/usr/bin/env bash\necho "$*" >> %q\n' "$sb26f/gh.log" > "$sb26f/gh"
+cat > "$sb26f/outer/test-env.sh" <<'SHEOF'
+#!/usr/bin/env bash
+d="$(dirname "$0")/.."
+for v in SUITE_TIER_MODE SUITE_CHANGED_SINCE SUITE_REPORT_PR SUITE_TIER SUITE_CONDITIONAL \
+         SUITE_REQUIRE_TOOL SUITE_TIERS_TSV; do
+  [ -z "${!v+x}" ] || printf '%s ' "$v"
+done > "$d/leaked"
+printf '%s|%s|%s|%s|%s|%s|%s' "${SUITE_TIMEOUT-}" "${KEEP_FLOOR_MANIFEST-}" "${SUITE_LOCK_WAIT-}" \
+  "${SUITE_LOCK_DIR%.fast}" "${SUITE_HOST_LOCK-}" "${SUITE_FLAKE_LEDGER-}" "${SUITE_FLAKE_REPO_ID-}" > "$d/kept"
+printf '%s' "${GUARD_CORPUS_TIER-unset}" > "$d/corpus"
+bash "$RST_RUNNER" --list "$d/inner" > "$d/inherit" 2>&1
+env -u SUITE_CHANGED_SINCE SUITE_TIER_MODE=daily bash "$RST_RUNNER" --list "$d/inner" > "$d/own" 2>&1
+exit 0
+SHEOF
+chmod +x "$sb26f/gh" "$sb26f"/*/*.sh
+run26f() {
+  rm -f "$sb26f/leaked" "$sb26f/kept" "$sb26f/corpus" "$sb26f/inherit" "$sb26f/own" "$sb26f/gh.log"
+  env -u GUARD_CORPUS_TIER RST_RUNNER="$RUNNER" GH_CMD="$sb26f/gh" SUITE_TIMEOUT=77 KEEP_FLOOR_MANIFEST=m \
+    SUITE_LOCK_WAIT=7 SUITE_FLAKE_LEDGER="$sb26f/ledger.jsonl" SUITE_FLAKE_REPO_ID=case26g \
+    SUITE_TIER='test-x.sh  extended' SUITE_TIERS_TSV="$RST_FIXTURE_DIR/suite-tiers.tsv" \
+    SUITE_CONDITIONAL='test-none.sh  ^none$' SUITE_REQUIRE_TOOL='test-none.sh  bash' \
+    "$@" bash "$RUNNER" "$sb26f/outer" > "$sb26f/out" 2>&1
+  rc26f=$?
+}
+run26f SUITE_TIER_MODE=pr SUITE_CHANGED_SINCE=HEAD SUITE_REPORT_PR=1
+if [ "$rc26f" -eq 0 ] && [ -f "$sb26f/leaked" ] && [ ! -s "$sb26f/leaked" ]; then
+  pass "26f: a suite the runner launches inherits no selection variable"
+else fail "26f: rc=$rc26f leaked=[$(cat "$sb26f/leaked" 2>&1)] out: $(tail -5 "$sb26f/out")"; fi
+want26g="77|m|7|$SUITE_LOCK_DIR|$SUITE_HOST_LOCK|$sb26f/ledger.jsonl|case26g"
+if [ "$(cat "$sb26f/kept" 2>&1)" = "$want26g" ] && [ "$(cat "$sb26f/corpus" 2>&1)" = unset ]; then
+  pass "26g: cap, keep-floor, lock and ledger settings still reach the suite"
+else fail "26g: corpus=[$(cat "$sb26f/corpus" 2>&1)] kept=[$(cat "$sb26f/kept" 2>&1)] want=[$want26g]"; fi
+if grepq "$(cat "$sb26f/own")" 'tier: not daily (SUITE_TIER_MODE=daily'; then
+  pass "26h: a mode the suite sets itself still reaches its nested runner"
+else fail "26h: $(cat "$sb26f/own")"; fi
+run26f SUITE_TIER_MODE=fast
+if [ "$rc26f" -eq 0 ] && grepq "$(cat "$sb26f/inherit" 2>&1)" '^\[RUN \] .*test-x\.sh' && [ "$(cat "$sb26f/corpus" 2>&1)" = fast ]; then
+  pass "26i: under an outer fast run a nested plan is unfiltered and the guard corpus stays fast"
+else fail "26i: rc=$rc26f corpus=[$(cat "$sb26f/corpus" 2>&1)] nested: $(grep -E 'RUN|SKIP' "$sb26f/inherit" 2>&1)"; fi
+run26f SUITE_TIER_MODE=all GUARD_CORPUS_TIER=fast
+if [ "$rc26f" -eq 0 ] && [ "$(cat "$sb26f/corpus" 2>&1)" = fast ]; then
+  pass "26j: an explicit GUARD_CORPUS_TIER=fast reaches the suite outside a fast run"
+else fail "26j: rc=$rc26f corpus=[$(cat "$sb26f/corpus" 2>&1)]"; fi
+rm -rf "$sb26f"
+fi
+
 # shellcheck source=../lib/fixture-tempdir.sh
 # shellcheck disable=SC1091
 . "$RST_FIXTURE_DIR/../lib/fixture-tempdir.sh"
@@ -129,7 +160,7 @@ if [ -n "$sb27" ]; then
 mkdir -p "$sb27/scripts/ci" "$sb27/scripts/lib" "$sb27/scripts/cr" "$sb27/docs"
 cp "$RUNNER" "$sb27/scripts/ci/run-shell-tests.sh"
 cp "$src27/scripts/cr/impacted-suites.sh" "$src27/scripts/cr/anchor-handoff.sh" "$sb27/scripts/cr/"
-for lib27 in chokepoint-seam-guard.sh proc-tree.sh git-test-env.sh override-env.sh runtime-preflight.sh suite-semaphore.sh himmel-tmp.sh; do
+for lib27 in chokepoint-seam-guard.sh proc-tree.sh git-test-env.sh override-env.sh runtime-preflight.sh suite-semaphore.sh himmel-tmp.sh suite-bwrap.sh; do
   cp "$src27/scripts/lib/$lib27" "$sb27/scripts/lib/$lib27"
 done
 T27_LOG="$sb27/ran.log"
@@ -251,8 +282,6 @@ else
   fail "27g: rc=$rc27 ran='$ran27' (want pr quar unlisted) output: $out27"
 fi
 
-# The sandbox has no impacted-selection.sh, so a base-sourced run takes the
-# selector's fail-open `mode full` header.
 : > "$T27_LOG"
 out27=$(cd "$sb27" && SUITE_TIER_MODE="pr" SUITE_IMPACTED_FROM_BASE="$base27" bash "$run27" --scan-repo-of-script 2>&1); rc27=$?
 ran27=$(sort -u "$T27_LOG" | tr '\n' ' ')
@@ -359,7 +388,6 @@ exit 0
 SHEOF
 chmod +x "$sb28/scripts/test-envleak.sh"
 
-# Control: the leak does reach the suite when the runner is not in the way.
 WORKER_SESSION_ID=leaked-28 HIMMEL_WORKER_SESSION_PROFILE=leaked-28 ENVLEAK_LOG="$sb28/direct.log" \
   env -u HIMMEL_TEST_FIXTURE bash "$sb28/scripts/test-envleak.sh"
 WORKER_SESSION_ID=leaked-28 HIMMEL_WORKER_SESSION_PROFILE=leaked-28 ENVLEAK_LOG="$sb28/runner.log" \
@@ -380,21 +408,18 @@ echo "== Case 29: a suite that overran its cap is rerun exactly once before it c
 sb29=$(mktemp -d -t himmel-suite-caprerun.XXXXXX) || { fail "29: mktemp failed"; sb29=""; }
 if [ -n "$sb29" ]; then
 mkdir -p "$sb29/scripts"
-# test-capslow.sh overruns the 2 s cap on its first attempt and finishes on the second.
 cat > "$sb29/scripts/test-capslow.sh" <<'SHEOF'
 #!/usr/bin/env bash
 echo run >> "$CAP29_DIR/slow.runs"
 [ "$(wc -l < "$CAP29_DIR/slow.runs")" -ge 2 ] && exit 0
 sleep 30
 SHEOF
-# test-capstuck.sh overruns the cap on every attempt.
 cat > "$sb29/scripts/test-capstuck.sh" <<'SHEOF'
 #!/usr/bin/env bash
 echo run >> "$CAP29_DIR/stuck.runs"
 echo "FAIL: a row of its own (want 'a' got 'b')"
 sleep 30
 SHEOF
-# test-capskip.sh overruns the cap on its first attempt and exits 0 through a SKIP line on the second.
 cat > "$sb29/scripts/test-capskip.sh" <<'SHEOF'
 #!/usr/bin/env bash
 echo run >> "$CAP29_DIR/skip.runs"
@@ -402,8 +427,6 @@ echo run >> "$CAP29_DIR/skip.runs"
 sleep 30
 SHEOF
 chmod +x "$sb29/scripts/test-capslow.sh" "$sb29/scripts/test-capstuck.sh" "$sb29/scripts/test-capskip.sh"
-# Real run 40035630814 (shell-unit-shard 3, main, 2026-10-24) printed:
-#   [CAP EXCEEDED] scripts/test-adopt.sh (ran 1203s, cap 1200s) — killed by the runner's watchdog at the cap, no exit status observed
 real29='\[CAP EXCEEDED\] [^ ]*test-capstuck\.sh \(ran [0-9]+s, cap 2s\) — killed by the runner.s watchdog at the cap, no exit status observed'
 
 mkdir -p "$sb29/slowdir" "$sb29/stuckdir" "$sb29/skipdir"
@@ -445,7 +468,7 @@ fi
 rm -rf "$sb29"
 fi
 
-echo "== Case 30: a suite never sees the operator's OS keyring (HIMMEL-7576) =="
+echo "== Case 30: a suite never sees the operator's OS keyring =="
 sb30=$(mktemp -d -t himmel-suite-keyring.XXXXXX) || { fail "30: mktemp failed"; sb30=""; }
 if [ -n "$sb30" ]; then
 mkdir -p "$sb30/scripts"
@@ -456,7 +479,6 @@ exit 0
 SHEOF
 chmod +x "$sb30/scripts/test-keyring.sh"
 
-# Negative control: plain bash, no runner, leaves the variable unset.
 KEYRING_LOG="$sb30/direct.log" env -u HIMMEL_SECRETS_KEYRING bash "$sb30/scripts/test-keyring.sh"
 directrc30=$?
 KEYRING_LOG="$sb30/runner.log" env -u HIMMEL_SECRETS_KEYRING -u SUITE_TIER_MODE bash "$RUNNER" "$sb30/scripts" >/dev/null 2>&1
@@ -471,14 +493,32 @@ fi
 rm -rf "$sb30"
 fi
 
-# --------------------------------------------------------------------------
-# Case 31 — listing forks no `tr` per skip-list line per suite.
-# Over the runner's real SKIP_LIST that fork is tens of thousands of processes
-# per `--list`, and Case 22-fresh makes 32 of them: the CI runner needs well
-# over 1300s for this file when it is paid, against a 1500s cap. The fixture is
-# the runner's own SKIP_LIST; a PATH shim counts every `tr` the runner starts.
-# --------------------------------------------------------------------------
-echo "== Case 31 (HIMMEL-8312): listing forks no tr per skip-list line per suite (129 before, a fixed few after) =="
+echo "== Case 30b: a suite never launches a real CPU slice (HEADED_ARM_CPUSLICE=off, set after the env scrub) =="
+sb30b=$(mktemp -d -t himmel-suite-cpuslice.XXXXXX) || { fail "30b: mktemp failed"; sb30b=""; }
+if [ -n "$sb30b" ]; then
+mkdir -p "$sb30b/scripts"
+cat > "$sb30b/scripts/test-cpuslice.sh" <<'SHEOF'
+#!/usr/bin/env bash
+printf 'HEADED_ARM_CPUSLICE=%s\n' "${HEADED_ARM_CPUSLICE-unset}" > "$CPUSLICE_LOG"
+exit 0
+SHEOF
+chmod +x "$sb30b/scripts/test-cpuslice.sh"
+
+CPUSLICE_LOG="$sb30b/direct.log" env -u HEADED_ARM_CPUSLICE bash "$sb30b/scripts/test-cpuslice.sh"
+directrc30b=$?
+CPUSLICE_LOG="$sb30b/runner.log" env -u SUITE_TIER_MODE HEADED_ARM_CPUSLICE=on bash "$RUNNER" "$sb30b/scripts" >/dev/null 2>&1
+rc30b=$?
+direct30b=$(cat "$sb30b/direct.log" 2>/dev/null)
+runner30b=$(cat "$sb30b/runner.log" 2>/dev/null)
+if [ "$directrc30b" -eq 0 ] && [ "$direct30b" = "HEADED_ARM_CPUSLICE=unset" ] && [ "$rc30b" -eq 0 ] && [ "$runner30b" = "HEADED_ARM_CPUSLICE=off" ]; then
+  pass "30b: the runner exports HEADED_ARM_CPUSLICE=off to a suite after the scrub; plain bash leaves it unset"
+else
+  fail "30b: directrc=$directrc30b rc=$rc30b direct=[$direct30b] runner=[$runner30b] (want 0, HEADED_ARM_CPUSLICE=unset direct, HEADED_ARM_CPUSLICE=off via the runner)"
+fi
+rm -rf "$sb30b"
+fi
+
+echo "== Case 31: listing forks no tr per skip-list line per suite (129 before, a fixed few after) =="
 sb31=$(mktemp -d "${TMPDIR:-/tmp}/rst-case31.XXXXXX") || { fail "31: mktemp failed"; sb31=""; }
 if [ -n "$sb31" ]; then
 mkdir -p "$sb31/scripts" "$sb31/fakebin"
@@ -490,7 +530,6 @@ real_tr31=$(command -v tr)
 printf '#!/usr/bin/env bash\necho x >> "%s/tr.calls"\nexec "%s" "$@"\n' "$sb31" "$real_tr31" > "$sb31/fakebin/tr"
 chmod +x "$sb31/fakebin/tr"
 
-# Negative control: the shim counts a direct call, so the bound below is real.
 # shellcheck disable=SC2031
 PATH="$sb31/fakebin:$PATH" tr -d x <<< "x" > /dev/null
 ctl31=$(grep -c . "$sb31/tr.calls" 2>/dev/null || true)
@@ -509,15 +548,7 @@ fi
 rm -rf "$sb31"
 fi
 
-# --------------------------------------------------------------------------
-# Case 32 — a cap overrun is not rerun when the rerun cannot fit the run's
-# outer budget. Real run 41154955844 (shell-unit-shard 1, 2026-10-31) printed:
-#   [TIME] scripts/ci/test-run-shell-tests.sh — exceeded 1500s; suite and its descendants terminated
-#   [RETRY] scripts/ci/test-run-shell-tests.sh exceeded its 1500s cap; re-running it once
-#   home-canary: FAIL runner timed out after 3300s (rc=124)
-# so the rerun of one overrun spent the shard's 3300s and no summary printed.
-# --------------------------------------------------------------------------
-echo "== Case 32 (HIMMEL-8341): a cap overrun is not rerun past the outer budget =="
+echo "== Case 32: a cap overrun is not rerun past the outer budget =="
 sb32=$(mktemp -d "${TMPDIR:-/tmp}/rst-case32.XXXXXX") || { fail "32: mktemp failed"; sb32=""; }
 if [ -n "$sb32" ]; then
 mkdir -p "$sb32/scripts"
@@ -566,14 +597,12 @@ else
   fail "32d: ci.yml's shard run step no longer sets HOME_CANARY_TIMEOUT"
 fi
 
-echo "== Case 33 (HIMMEL-8378): a retried suite's seconds are the sum of every attempt =="
+echo "== Case 33: a retried suite's seconds are the sum of every attempt =="
 sb33=$(mktemp -d -t himmel-suite-retrysum.XXXXXX) || { fail "33: mktemp failed"; sb33=""; }
-# the runner keys the tier row by the physical path (/private/var on macOS); a failed resolve stops the case
 [ -z "$sb33" ] || sb33_phys=$(cd "$sb33" && pwd -P) || { fail "33: cannot resolve the sandbox path $sb33"; sb33_phys=""; }
 [ -z "$sb33" ] || sb33="$sb33_phys"
 if [ -n "$sb33" ]; then
 mkdir -p "$sb33/scripts" "$sb33/flakedir" "$sb33/home"
-# Both suites spend 3 s per attempt, so a runner that times only the last attempt reports 3-4 s and the sum is 6-7 s.
 cat > "$sb33/scripts/test-fail33.sh" <<'SHEOF'
 #!/usr/bin/env bash
 sleep 3
@@ -604,16 +633,10 @@ fi
 rm -rf "$sb33"
 fi
 
-# --------------------------------------------------------------------------
-# Case 34: a retry that exits 0 through a SKIP line the FIRST attempt also
-# printed is evidence of a flake; one whose SKIP is new on the retry is not.
-# The stop-guard suite prints a constant RED-control SKIP on every run.
-# --------------------------------------------------------------------------
 echo "== Case 34: a SKIP that also fired on the first attempt does not defeat the retry =="
 sb34=$(mktemp -d "${TMPDIR:-/tmp}/rst-case34.XXXXXX") || { fail "34: mktemp failed"; sb34=""; }
 if [ -n "$sb34" ]; then
 mkdir -p "$sb34/constdir" "$sb34/newdir"
-# Fails on its first attempt after printing the same SKIP the retry prints, then exits 0.
 cat > "$sb34/constdir/test-constskip.sh" <<'SHEOF'
 #!/usr/bin/env bash
 echo run >> "$C34_DIR/const.runs"
@@ -621,7 +644,6 @@ echo "  SKIP could not extract the pre-fix hook - RED control skipped"
 [ "$(wc -l < "$C34_DIR/const.runs")" -ge 2 ] && exit 0
 exit 1
 SHEOF
-# Fails quietly on its first attempt and exits 0 through a SKIP on the second.
 cat > "$sb34/newdir/test-newskip.sh" <<'SHEOF'
 #!/usr/bin/env bash
 echo run >> "$C34_DIR/new.runs"
@@ -642,7 +664,6 @@ else
   fail "34b: rc=$rc34b (want rc 1 and a [RETRY-SKIP] line) output: $out34b"
 fi
 mkdir -p "$sb34/moredir"
-# Prints the same SKIP once on its first attempt and twice on the retry: the retry skipped more than the first.
 cat > "$sb34/moredir/test-moreskip.sh" <<'SHEOF'
 #!/usr/bin/env bash
 echo run >> "$C34_DIR/more.runs"

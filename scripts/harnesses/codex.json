@@ -22,5 +22,27 @@
   "token_paths": ["~/.codex/auth.json"],
   "egress_provider": "openai-codex",
   "lane": "codex-t3",
-  "quota_source": "pending"
+  "quota_source": "pending",
+  "plugins": {
+    "pstack": "himmel copy",
+    "unslop": "himmel copy",
+    "no-comments": "himmel copy",
+    "comment-sicko": "himmel copy",
+    "technical-writing": "himmel copy",
+    "humanizer": "himmel copy",
+    "i-have-adhd": "native @ 1ecea199",
+    "superpowers": "native @ 7.0.2",
+    "domain-modeling": "unavailable",
+    "writing-for-agents": "himmel copy",
+    "test-audit": "himmel copy",
+    "claude-hud": "unavailable",
+    "telegram-himmel": "unavailable",
+    "qmd": "himmel copy",
+    "graphify": "himmel copy",
+    "cr-floor-reviewer": "himmel copy",
+    "coderabbit": "native @ 13c46c8f",
+    "find-docs": "native @ b1e3611e",
+    "impeccable": "native @ skill-v4.10.0",
+    "obsidian-skills": "native @ 1.2.1"
+  }
 }

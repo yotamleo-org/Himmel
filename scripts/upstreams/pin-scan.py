@@ -37,7 +37,6 @@ import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 
-# `fixtures` holds deliberately stale test inputs (scripts/lanes/bench/fixtures).
 SKIP_DIRS = {"node_modules", ".git", "dist", ".claude", "graphify-out", "vendor", "fixtures"}
 STABLE = re.compile(r"^v?\d+(\.\d+){0,3}$")
 ELIGIBLE_FORMAT = "%Y-%m-%dT%H:%MZ"
@@ -83,8 +82,8 @@ def is_vendored(root, dirpath):
 
 
 def discover(root):
-    pins = {}  # (eco, key, current) -> set(where)
-    vendored = {}  # same key -> set(where) found inside vendored upstream trees
+    pins = {}
+    vendored = {}
 
     def add(eco, key, current, where, vend=False):
         (vendored if vend else pins).setdefault((eco, key, current), set()).add(where)
@@ -113,12 +112,9 @@ def discover(root):
                 add("gh", m.group(1), m.group(2), r)
         elif r.startswith(".github/workflows/") and name.endswith((".yml", ".yaml")):
             text = open(p).read()
-            # `uses: o/r@ref` is deliberately NOT scanned: Dependabot's
-            # github-actions ecosystem owns action bumps (one owner per pin).
             for pm in re.finditer(r"pip install\b[^\n]*", text):
                 for m in re.finditer(r"(?<![\w.=-])([A-Za-z0-9_.-]+)==(\d+(?:\.\d+)*)(?![\w.+!-])", pm.group(0)):
                     add("pypi", m.group(1), m.group(2), r)
-            # Only a `ver=` whose own step downloads gitleaks: the next `ver=` (another tool's) ends the search.
             for m in re.finditer(
                 r"^[ \t]*ver=(\d+\.\d+\.\d+)[ \t]*\n(?:(?![ \t]*ver=).*\n)*?.*gitleaks/gitleaks/releases/download", text, re.M
             ):
@@ -131,7 +127,7 @@ def discover(root):
     return pins, vendored
 
 
-TAG_PREFIX = {}  # gh key -> tag prefix stripped before comparing (bun-v)
+TAG_PREFIX = {}
 
 
 def literal_pins(root):
@@ -243,14 +239,13 @@ def hold_in_force(hold):
 def main():
     root = sys.argv[1]
     holds_path = sys.argv[2] if len(sys.argv) > 2 else ""
-    # How a "release": "vm-proof" hold is lifted, as vm.mode resolves it.
     vm_release = sys.argv[3] if len(sys.argv) > 3 else "vm-proof"
     holds = []
     if holds_path and os.path.exists(holds_path):
         try:
             holds = [h for h in json.load(open(holds_path)).get("holds", []) if isinstance(h, dict)]
         except (OSError, ValueError, AttributeError, TypeError):
-            holds = []  # an unreadable file holds nothing: every row reads BEHIND
+            holds = []
     found, vend_found = discover(root)
     pins = sorted(found.items())
 
@@ -263,8 +258,6 @@ def main():
         results = list(ex.map(check, pins))
 
     rc = 0
-    # A vendored tree's pins are upstream's: never compared to npm-latest, never
-    # bumped here. Upstream advance is watched by its scripts/upstreams.json row.
     for (eco, key, current), where in sorted(vend_found.items()):
         if (eco, key, current) not in found:
             print(f"  {eco}:{key} {current} ({', '.join(sorted(where))}): VENDORED (upstream-owned pin; "

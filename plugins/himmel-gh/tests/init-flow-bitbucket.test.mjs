@@ -65,7 +65,6 @@ describe('runInit — github default on undetermined forge', () => {
       stderr: '',
       exitCode: 0,
     });
-    // No `forge`, no FORGE env → detectForge falls back to github.
     const r = await runInit({ execGh, env: {} });
     expect(r.mode).toBe('keyring');
     expect(r.user).toBe('yotamleo');

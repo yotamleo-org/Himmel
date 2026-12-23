@@ -48,9 +48,11 @@ function warn(msg) {
   process.stdout.write(`::warning title=js-suite-manifest::${msg}\n`);
 }
 
+let reportCwd = '';
+
 function count(tally, absPath, kind, n = 1) {
   if (!absPath || n <= 0) return;
-  const t = tally.get(absPath) || { pass: 0, skip: 0, fail: 0 };
+  const t = tally.get(absPath) || { pass: 0, skip: 0, fail: 0, cwd: reportCwd };
   t[kind] += n;
   tally.set(absPath, t);
 }
@@ -155,6 +157,23 @@ function safeRealpath(p) {
   }
 }
 
+function sourceOf(abs, cwd) {
+  try {
+    const map = JSON.parse(readFileSync(`${abs}.map`, 'utf8'));
+    if (!map || typeof map !== 'object' || Array.isArray(map)) return '';
+    if (!Array.isArray(map.sources) || map.sources.length !== 1 || typeof map.sources[0] !== 'string') return '';
+    if ('sourceRoot' in map && typeof map.sourceRoot !== 'string') return '';
+    const src = resolve(dirname(abs), map.sourceRoot || '', map.sources[0]);
+    const realSrc = safeRealpath(src);
+    const realCwd = safeRealpath(cwd);
+    if (!realSrc || !realCwd) return '';
+    const rel = relative(realCwd, realSrc);
+    return rel && !rel.startsWith('..') && !isAbsolute(rel) ? src : '';
+  } catch {
+    return '';
+  }
+}
+
 function main() {
   const args = parseArgs(process.argv.slice(2));
   if (!args) {
@@ -178,14 +197,19 @@ function main() {
         continue;
       }
       try {
-        READERS[r.kind](text, resolve(r.cwd), tally);
+        reportCwd = resolve(r.cwd);
+        READERS[r.kind](text, reportCwd, tally);
       } catch {
         warn(`cannot parse the ${r.kind} report ${r.file}, so its suites go local`);
       }
     }
     const byPath = new Map();
     for (const [abs, t] of tally) {
-      const rel = repoRelative(root, tracked, abs);
+      let rel = repoRelative(root, tracked, abs);
+      if (!rel) {
+        const src = sourceOf(abs, t.cwd);
+        rel = src ? repoRelative(root, tracked, src) : '';
+      }
       if (!rel) continue;
       const s = byPath.get(rel) || { pass: 0, skip: 0, fail: 0 };
       s.pass += t.pass;

@@ -1,24 +1,6 @@
 #!/usr/bin/env bash
 # vm-ssh-opts.sh — the ssh options and probe messages the host-driven VM suites share.
 #
-# After a snapshot restore the guest has a new host key. vmsdk and launch-guest.sh keep
-# one known_hosts file per VM (~/.himmel/vm/known_hosts/<vm>) that a restore resets; the
-# suites pin the same file so a restore never needs a hand edit of ~/.ssh/known_hosts,
-# and their connectivity probe names the real ssh error instead of "publickey rejected".
-#
-# Source it and call:
-#   vm_ssh_vm_for_port <port>   prints the vms.json VM whose ssh_port is <port> (rc 1: none)
-#   vm_ssh_guest_user <vm>      prints that VM's guest user (rc 1: none)
-#   vm_ssh_opts <port> <host>   prints the host-key ssh options, ready to word-split into
-#                               SSH_OPTS: -o UserKnownHostsFile=$HOME/.himmel/vm/known_hosts/<vm>
-#                               -o StrictHostKeyChecking=accept-new; the file is pinned only
-#                               when <host> (after any user@) is localhost or 127.0.0.1 and a
-#                               VM owns the port, else accept-new alone; creates the file, 0600
-#   vm_ssh_probe_report <ssh stderr> <host> <port> <identity>
-#                               prints one message naming the class (host key changed |
-#                               key refused | no route or timeout) and ssh's own text
-#
-# Seam: HIMMEL_VMS_JSON overrides scripts/lib/vms.json. Bash 3.2-safe.
 
 VM_SSH_OPTS_VMS_JSON_DEFAULT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/vms.json"
 

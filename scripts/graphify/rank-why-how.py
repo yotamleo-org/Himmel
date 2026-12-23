@@ -110,8 +110,6 @@ def rank(lines, graph, question, budget=None):
         if m:
             shown.add((m.group("label"), m.group("src")))
 
-    # A rare question word counts for more than a common one, and a word in the label (the
-    # node's topic) for twice one found only in the rationale text.
     qwords = words(question)
     df = dict.fromkeys(qwords, 0)
     candidates = []
@@ -140,7 +138,6 @@ def rank(lines, graph, question, budget=None):
         )
         added.append([line + " WHY " + why if why else line])
 
-    # The first block for each given start label stays on top: the caller named that node.
     pinned, wanted = set(), given_labels(lines[:start])
     for block in blocks:
         m = NODE_LINE.match(block[0])
@@ -162,8 +159,6 @@ def rank(lines, graph, question, budget=None):
     ordered = sorted(added + blocks, key=tier)
     head = lines[:start]
     if budget and added:
-        # Added nodes take the room of trailing code nodes, then of the weakest added ones, so the
-        # answer never grows past the budget graphify was given (it counts 3 chars per token).
         limit = max(len("\n".join(lines)), budget * 3)
 
         def size():
@@ -193,7 +188,7 @@ def main():
         with open(sys.argv[1], encoding="utf-8") as fh:
             graph = json.load(fh)
         lines = rank(raw.split("\n"), graph, question, budget)
-    except Exception as exc:  # fail open: the plain answer beats no answer
+    except Exception as exc:
         print(f"rank-why-how: {exc}; printing the answer unranked", file=sys.stderr)
         sys.stdout.write(raw)
         return

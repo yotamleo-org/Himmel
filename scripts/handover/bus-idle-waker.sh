@@ -2,7 +2,7 @@
 # bus-idle-waker.sh — wake an idle headed session that has unread himmel mail.
 #
 #   bus-idle-waker.sh --name <session> --service <konsole dbus service>
-#       --session </Sessions/n> [--pid <konsole pid>] [--poll 5] [--grace 20] [--rewake 120] [--max-wakes 5] [--max-polls 0]
+#       --session </Sessions/n> [--pid <konsole pid>] [--poll 5] [--grace 2] [--rewake 120] [--max-wakes 5] [--max-polls 0]
 #
 # Bus and inbox delivery ride hooks, so a session with no tool call and no prompt
 # never sees a message. This watches the session's unread count (bus log via
@@ -21,10 +21,10 @@
 # the context fill line, finished) would otherwise be re-woken every --rewake seconds
 # for hours at full context cost. At the cap the waker stops typing,
 # keeps polling, and says so once on stderr and in <state dir>/<name> as `capped`
-# (the chief tick reads it). A set ends when the unread count changes (an inbox line
-# raises it, a read lowers it), falls to 0, or, once capped, the newest bus record
-# number (`bus tip`) advances (a broken log reads 0 and never resets it), because `bus unread` is a 0/1 flag and cannot show a
-# second bus message: the count restarts and `capped` clears.
+# (the chief tick reads it). A set ends when the unread count changes or falls to 0, or, once capped, when
+# `bus tip` rises above its baseline (`bus unread` is a 0/1 flag and cannot show a second bus message): `capped`
+# clears. The baseline is read before the capping wake is typed; a tip of 0 or no number (a broken log reads 0) is
+# none. A `bus unread` with no number keeps the last count and types no wake on a stale bus count (inbox lines still wake).
 # Before every wake the screen (getAllDisplayedText) must show the idle input
 # box: a `❯` line between two `─` rules. A permission dialog or any menu
 # replaces that box, and Enter there would confirm its highlighted option, so
@@ -55,10 +55,10 @@
 # Seams: BUS_WAKER_QDBUS (default qdbus6), BUS_WAKER_BUS (default the himmel-bus CLI),
 # BUS_WAKER_PROC (default /proc; <pid>/cmdline and <pid>/task/*/children are read),
 # BUS_WAKER_BUS_ROOT (default ${XDG_STATE_HOME:-~/.local/state}/himmel/bus, the CLI's root).
-# Node starts per poll cost 0.15 CPU-s each, so `bus unread` runs only when a shell
-# stat (size, mtime, names) of the live log, the cursor, the read-by-hand marks (seen/<name>) and the closed segments differs from
-# the stamp of the last numeric answer; that answer is reused while the stamp holds. A
-# missing root or a failed stat means changed: node runs every poll, as before.
+# Node starts cost 0.15 CPU-s each, so `bus unread` runs only when a shell stat (size, mtime, names) of the log, cursor,
+# read-by-hand marks (seen/<name>) and closed segments differs from the stamp of the last numeric answer, and a capped
+# waker reads `bus tip` only on its first capped poll and when that stamp moved since its last good tip read. A missing
+# root or a failed stat means changed: node runs every poll.
 set -uo pipefail
 export LC_NUMERIC=C
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -71,7 +71,7 @@ QDBUS="${BUS_WAKER_QDBUS:-qdbus6}"
 BUS="${BUS_WAKER_BUS:-$HERE/../../marketplace/plugins/himmel-bus/bin/bus}"
 PROC="${BUS_WAKER_PROC:-/proc}"
 BUS_ROOT="${BUS_WAKER_BUS_ROOT:-${XDG_STATE_HOME:-${HOME:-/nonexistent}/.local/state}/himmel/bus}"
-NAME="" SERVICE="" SESSION="" PID="" POLL=5 GRACE=20 REWAKE=120 MAX=0 MAX_WAKES=5
+NAME="" SERVICE="" SESSION="" PID="" POLL=5 GRACE=2 REWAKE=120 MAX=0 MAX_WAKES=5
 COMPACT_DIR="" COMPACT_DOC="" COMPACT_WORKTREE=""
 while [ $# -gt 0 ]; do
     [ $# -ge 2 ] || { echo "bus-idle-waker: $1 needs a value" >&2; exit 64; }
@@ -104,11 +104,11 @@ MAX_WAKES=$((10#$MAX_WAKES))
 
 STATE_DIR="${BUS_WAKER_STATE_DIR:-${XDG_STATE_HOME:-${HOME:-/nonexistent}/.local/state}/himmel/bus-waker}"
 rm -f "$STATE_DIR/$NAME" 2>/dev/null # swallow-ok: a state file that cannot be cleared only leaves a stale tick flag
-end_state() { # end_state <rc3|rc4>: leave the reason for the chief tick; the waker's log is not read by it
+end_state() {
     { mkdir -p "$STATE_DIR" && printf '%s\n' "$1" > "$STATE_DIR/$NAME"; } 2>/dev/null || true # swallow-ok: the state file is advisory, the exit code still ends the waker
 }
 
-clear_capped() { # a read or a new message ends the capped set; an rc3/rc4 end state is left alone
+clear_capped() {
     [ -f "$STATE_DIR/$NAME" ] || return 0
     slurp "$STATE_DIR/$NAME"
     [ "$READ_OUT" = capped ] && rm -f "$STATE_DIR/$NAME" 2>/dev/null # swallow-ok: a stale advisory flag at worst
@@ -160,7 +160,6 @@ unread() {
     local b i=0 off
     scan
     BUS_STALE=0
-    # An unreadable count means no wake: sending nothing is the safe side.
     if [ -n "$BUS_STAMP" ] && [ "$BUS_STAMP" = "$last_stamp" ] && [ -n "$last_b" ]; then
         b="$last_b"
     else
@@ -180,7 +179,7 @@ unread() {
 }
 last_stamp="" last_b="" UNREAD_N=0 bus_seen=0 BUS_STALE=0
 
-konsole() { # konsole <method> [args]: one Session call into $out; a failure ends the waker
+konsole() {
     if ! out="$("$QDBUS" "$SERVICE" "$SESSION" "org.kde.konsole.Session.$1" "${@:2}" 2>&1)"; then
         case "$out" in *org.freedesktop.DBus.Error.AccessDenied*)
             echo "bus-idle-waker: sendText denied (konsole security-sensitive D-Bus API is disabled, or this window predates enabling it; enable it, then relaunch the window): $NAME" >&2
@@ -192,9 +191,9 @@ konsole() { # konsole <method> [args]: one Session call into $out; a failure end
     fi
 }
 
-is_named_claude() { # is_named_claude <pid>: argv0 basename is claude and it was launched with -n/--name <name>
+is_named_claude() {
     local arg prev="" first=1 claude=0 named=0
-    while IFS= read -r -d '' arg; do # NUL-separated, so a newline inside an argument stays inside it
+    while IFS= read -r -d '' arg; do
         if [ "$first" -eq 1 ]; then first=0; [ "${arg##*/}" = claude ] && claude=1; fi
         if [ "$prev" = -n ] || [ "$prev" = --name ]; then [ "$arg" = "$NAME" ] && named=1; fi
         prev="$arg"
@@ -202,7 +201,7 @@ is_named_claude() { # is_named_claude <pid>: argv0 basename is claude and it was
     [ "$claude" -eq 1 ] && [ "$named" -eq 1 ]
 }
 
-in_foreground() { # in_foreground <pid>: its process group is the terminal's foreground group (stat fields pgrp and tpgid, read after the comm's closing paren)
+in_foreground() {
     local rest pgrp tpgid
     rest="$(cat "$PROC/$1/stat" 2>/dev/null)" || return 1 # swallow-ok: an unreadable stat means not provably foreground, the caller refuses
     rest="${rest##*) }"
@@ -210,7 +209,7 @@ in_foreground() { # in_foreground <pid>: its process group is the terminal's for
     num "$pgrp" && num "$tpgid" && [ "$pgrp" -gt 0 ] && [ "$pgrp" = "$tpgid" ]
 }
 
-named_target() { # exactly one process, the session's or up to 3 levels below it through foreground processes only (each below the session holds its own terminal's foreground), must be the claude launched as `-n <name>`; checked before every wake
+named_target() {
     local level=0 layer next p matches=0
     konsole processId
     layer="$out"
@@ -234,8 +233,7 @@ named_target() { # exactly one process, the session's or up to 3 levels below it
 }
 named_target
 
-at_prompt() { # the screen shows the idle, empty input box (a bare ❯ line between two ─ rules) and no running turn's spinner above it
-    # The top rule is a line starting with ─ (it carries the session name); a name wider than the window truncates it to ` <name>… ─`.
+at_prompt() {
     konsole getAllDisplayedText true
     printf '%s\n' "$out" | awk '
         { line[NR] = $0 }
@@ -424,7 +422,7 @@ compact_step_result() {
     printf '%s\n' "$step_rc"
 }
 
-since=0 last=0 polls=0 wakes=0 prev_n=-1 cap_tip="" compact_warning=""
+since=0 last=0 polls=0 wakes=0 prev_n=-1 cap_tip="" tip_stamp="" compact_warning=""
 while :; do
     polls=$((polls + 1))
     if [ -n "$PID" ] && ! kill -0 "$PID" 2>/dev/null; then
@@ -462,12 +460,14 @@ while :; do
     if [ "${n:-0}" -gt 0 ]; then
         if [ "$n" != "$prev_n" ]; then wakes=0; clear_capped; fi
         prev_n="$n"
-        # `bus unread` is a 0/1 presence flag, so a second bus message leaves n at 1: once capped, the newest bus record number tells a new message from the old set.
-        if [ "$wakes" -ge "$MAX_WAKES" ]; then
+        if [ "$wakes" -ge "$MAX_WAKES" ] && { [ -z "$BUS_STAMP" ] || [ "$BUS_STAMP" != "$tip_stamp" ]; }; then
             tip_now="$("$BUS" tip "$NAME" 2>/dev/null)" # swallow-ok: an unreadable tip keeps the set capped, never wakes on a guess
             if ! num "$tip_now" || [ "$tip_now" -eq 0 ]; then :
-            elif [ -z "$cap_tip" ]; then cap_tip="$tip_now"
-            elif [ "$tip_now" -gt "$cap_tip" ]; then wakes=0; clear_capped; fi
+            else
+                tip_stamp="$BUS_STAMP"
+                if [ -z "$cap_tip" ]; then cap_tip="$tip_now"
+                elif [ "$tip_now" -gt "$cap_tip" ]; then wakes=0; clear_capped; fi
+            fi
         fi
         [ "$since" = 0 ] && since="$now"
         waited="$(awk -v a="$now" -v b="$since" 'BEGIN{printf "%d", (a-b)*1000}')"
@@ -481,14 +481,12 @@ while :; do
                 tip_pre="$("$BUS" tip "$NAME" 2>/dev/null)" # swallow-ok: an unreadable tip leaves no baseline, the next good read becomes it
                 { num "$tip_pre" && [ "$tip_pre" -gt 0 ]; } || tip_pre=""
             fi
-            # a dialog can open between the first read and the keystroke: read the screen again right before sending
             if at_prompt; then
-                # the TUI treats a \r glued to pasted text as part of the paste, so the Enter is its own call
                 type_line "$WAKE_TEXT"
                 last="$now"
                 wakes=$((wakes + 1))
                 if [ "$wakes" -ge "$MAX_WAKES" ]; then
-                    cap_tip="$tip_pre"
+                    cap_tip="$tip_pre" tip_stamp=""
                     echo "bus-idle-waker: rewake cap reached ($MAX_WAKES wakes for the same unread mail), no more wakes until a new message arrives or the unread count changes: $NAME" >&2
                     { mkdir -p "$STATE_DIR" && printf '%s\n' capped > "$STATE_DIR/$NAME"; } 2>/dev/null || true # swallow-ok: the state file is advisory, the stderr line above still reports
                 fi

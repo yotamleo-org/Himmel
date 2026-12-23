@@ -16,7 +16,6 @@ test("stdio start refreshes an old dependency directory and preserves the v1 con
   for (const file of ["package.json", "bun.lock", "server.ts", "src"]) {
     await cp(join(ROOT, file), join(installed, file), { recursive: true });
   }
-  // An existing directory is not proof that the newly pinned SDK is installed.
   await mkdir(join(installed, "node_modules"));
   const child = Bun.spawn([process.execPath, "run", "--cwd", installed, "--silent", "start"], {
     stdin: "pipe", stdout: "pipe", stderr: "pipe",
@@ -53,7 +52,6 @@ test("stdio start refreshes an old dependency directory and preserves the v1 con
     child.stdin.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) + "\n");
     await child.stdin.flush();
     const listed = await request("tools/list", {});
-    // v1 1.32.1 baseline: full names, descriptions and JSON schemas, not live source.
     expect(createHash("sha256").update(JSON.stringify(listed.tools)).digest("hex")).toBe(
       "4ebc62e55013784ada653ca4da11272aec08aa08fea0d079763ddf850a05537c",
     );
@@ -85,6 +83,5 @@ test("stdio start refreshes an old dependency directory and preserves the v1 con
     child.kill();
     await child.exited;
     lines.releaseLock();
-    // Leave the isolated upgrade fixture for host temporary-directory cleanup.
   }
 }, 30000);

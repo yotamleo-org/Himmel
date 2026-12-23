@@ -27,13 +27,8 @@ assert() {
 node --check "$LIB" 2>/dev/null && s=ok || s=fail
 assert "follow-verify.mjs parses" ok "$s"
 
-# NB: fixture paths go through env vars (not embedded literally in the
-# .mjs source) — MSYS/Git-Bash auto-converts POSIX paths in argv/env when
-# invoking a native Windows node.exe, but NOT plain text written into a
-# heredoc-generated file.
 lib_url="$(node -e 'console.log(require("url").pathToFileURL(process.argv[1]).href)' "$LIB")"
 
-# -- Test 1: extractClaims ----------------------------------------------------
 echo "Test 1: extractClaims"
 
 cat > "$tmpdir/extract.mjs" <<EOF
@@ -56,7 +51,6 @@ grep -q 'HAS_COURSE=true' <<<"$out1" && r=yes || r=no; assert "extractClaims: co
 grep -q 'ALL_HAVE_TEXT=true' <<<"$out1" && r=yes || r=no; assert "extractClaims: every claim carries raw text" yes "$r"
 grep -qi 'FOLLOWERS_TEXT=120k followers' <<<"$out1" && r=yes || r=no; assert "extractClaims: followers claim text captures '120k followers'" yes "$r"
 
-# -- Test 2: resolveGithub + fetchRepos (stubbed ghFn) -----------------------
 echo "Test 2: resolveGithub + fetchRepos"
 
 cat > "$tmpdir/repos.mjs" <<EOF
@@ -96,7 +90,6 @@ grep -q 'SAMPLE_DESC_LEN_GE1=true' <<<"$out2" && r=yes || r=no; assert "fetchRep
 grep -q 'STATUS=ok' <<<"$out2" && r=yes || r=no; assert "fetchRepos: status==ok" yes "$r"
 grep -q 'NULL_LOGIN=null' <<<"$out2" && r=yes || r=no; assert "resolveGithub: login null when no github.com mention" yes "$r"
 
-# -- Test 3: verifyClaims ------------------------------------------------------
 echo "Test 3: verifyClaims"
 
 cat > "$tmpdir/verify.mjs" <<EOF
@@ -157,7 +150,6 @@ grep -q 'A_MISMATCH_FOLLOWERS_STATUS=contradicted' <<<"$out3" && r=yes || r=no; 
 grep -q 'A_MATCH_FOLLOWERS_STATUS=verified' <<<"$out3" && r=yes || r=no; assert "verifyClaims: spike_result A + close match -> verified" yes "$r"
 grep -q 'B_FOLLOWERS_STATUS=unverified' <<<"$out3" && r=yes || r=no; assert "verifyClaims: spike_result B -> unverified (never contradicted)" yes "$r"
 
-# -- Test 4: extractClaims role/mention discipline + byline + stars ----------
 echo "Test 4: extractClaims role-mention discipline"
 
 cat > "$tmpdir/roles.mjs" <<EOF
@@ -188,7 +180,6 @@ grep -q 'FOUNDER_TWEET_ROLE=true' <<<"$out4" && r=yes || r=no; assert "extractCl
 grep -q 'NO_BYLINE_CLAIM=true' <<<"$out4" && r=yes || r=no; assert "extractClaims: '# Tweet by @handle' byline never produces a claim" yes "$r"
 grep -qi 'STARS_TEXT=96k stars' <<<"$out4" && r=yes || r=no; assert "extractClaims: stars claim text captures '96k stars'" yes "$r"
 
-# -- Test 5: resolveGithub handle-as-login fallback (guarded) -----------------
 echo "Test 5: resolveGithub handle-as-login fallback"
 
 cat > "$tmpdir/resolve-fallback.mjs" <<EOF
@@ -218,7 +209,6 @@ grep -q 'DIRECT_LOGIN=realone' <<<"$out5b" && r=yes || r=no; assert "resolveGith
 grep -q 'COMPAT_LOGIN=x' <<<"$out5b" && r=yes || r=no; assert "resolveGithub: backward-compat 2-arg opts still extracts from bio" yes "$r"
 grep -q 'COMPAT_NULL=null' <<<"$out5b" && r=yes || r=no; assert "resolveGithub: backward-compat 2-arg opts still returns null when no mention" yes "$r"
 
-# -- Test 6: verifyClaims — resolved-URL repo + star capture/contradiction ----
 echo "Test 6: verifyClaims stars + resolved-URL repo"
 
 cat > "$tmpdir/verify-stars.mjs" <<EOF
@@ -261,7 +251,6 @@ grep -q 'STAR_MATCH_STATUS=verified' <<<"$out6" && r=yes || r=no; assert "verify
 grep -q 'STAR_CONTRADICT_STATUS=contradicted' <<<"$out6" && r=yes || r=no; assert "verifyClaims: star claim far from verified repo count -> contradicted" yes "$r"
 grep -q 'STAR_UNTIED_STATUS=unverified' <<<"$out6" && r=yes || r=no; assert "verifyClaims: star claim with no verifiable repo -> unverified" yes "$r"
 
-# -- Test 7: repo ownership + course HEAD status grounding --------------------
 echo "Test 7: repo null-login + course HEAD status"
 
 cat > "$tmpdir/verify-grounding.mjs" <<EOF
@@ -302,7 +291,6 @@ grep -q 'COURSE_BLOCKED=unverified' <<<"$out7" && r=yes || r=no; assert "verifyC
 grep -q 'COURSE_LIMITED=unverified' <<<"$out7" && r=yes || r=no; assert "verifyClaims: course HEAD 429 -> unverified" yes "$r"
 grep -q 'COURSE_ERR=unverified' <<<"$out7" && r=yes || r=no; assert "verifyClaims: course HEAD 500 -> unverified" yes "$r"
 
-# -- Results summary -----------------------------------------------------
 total=$((pass + fail))
 echo ""
 echo "Results: $pass / $total passed, $fail failed."

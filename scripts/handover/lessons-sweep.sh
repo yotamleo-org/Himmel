@@ -6,7 +6,6 @@
 # operator promotes what's worth keeping (no auto-write to vault / CLAUDE.md).
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-# handover_root reads only the live env; feed it the .env HANDOVER_DIR first.
 # shellcheck disable=SC1091
 if . "$HERE/../lib/load-dotenv.sh" 2>/dev/null; then load_dotenv HANDOVER_DIR 2>/dev/null || true; fi
 # shellcheck source=/dev/null
@@ -21,22 +20,18 @@ root="${root_override:-$(handover_root)}" || { echo "lessons-sweep.sh: handover 
 [ -d "$root" ] || { echo "lessons-sweep.sh: handover root not found ($root)" >&2; exit 2; }
 
 TAB="$(printf '\t')"
-# norm: lowercase + whitespace-collapse — the recurrence key.
 norm(){ printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -s '[:space:]' ' ' | sed 's/^ //; s/ $//'; }
 
-digest=""   # pre-formatted "- bug · …" / "- cr · …" lines
-pairs=""    # "<item><TAB><key><TAB><display>" rows for recurrence detection
+digest=""
+pairs=""
 
-# Resolved/wontfix bug symptoms (via bug.sh — the single bugs.md parser).
-# No 2>/dev/null on the subcalls/find: a genuine parser or permission failure must
-# surface on stderr rather than read as "no lessons" (bug.sh self-guards missing files).
 while IFS= read -r bf; do
   [ -n "$bf" ] || continue
   item="${bf%/bugs.md}"; label="${item#"$root"}"; label="${label#/}"
   while IFS="$TAB" read -r id st nf sym; do
     [ -n "$id" ] || continue
     case "$st" in resolved|wontfix) :;; *) continue;; esac
-    : "$nf"   # nfixes unused here; symptom is the recurrence signal
+    : "$nf"
     key="$(norm "$sym")"
     digest="${digest}- bug · ${label} · ${id} · ${sym}
 "
@@ -45,7 +40,6 @@ while IFS= read -r bf; do
   done < <(bash "$HERE/bug.sh" list --porcelain --bugs "$bf")
 done < <(find "$root" -type f -name bugs.md | LC_ALL=C sort)
 
-# CR-finding titles: bullet "… — <title> (<verdict>) <!-- cr:… -->" under "## CR Findings".
 while IFS= read -r nf2; do
   [ -n "$nf2" ] || continue
   item="${nf2%/reviewer-notes.md}"; label="${item#"$root"}"; label="${label#/}"
@@ -61,14 +55,13 @@ while IFS= read -r nf2; do
     incr && /^## / && !/^### / { incr=0 }
     incr && /^- / {
       t=$0
-      sep=" — "; ix=index(t, sep); if (ix > 0) t=substr(t, ix+length(sep))  # content after the FIRST " — "
-      sub(/ \([^)]*\)[[:space:]]*<!--.*$/,"",t)    # drop " (verdict) <!-- … -->"
+      sep=" — "; ix=index(t, sep); if (ix > 0) t=substr(t, ix+length(sep))
+      sub(/ \([^)]*\)[[:space:]]*<!--.*$/,"",t)
       print t
     }
   ' "$nf2")
 done < <(find "$root" -type f -name reviewer-notes.md | LC_ALL=C sort)
 
-# Lessons workers write: bullets under "## Lessons" in a next-session file.
 while IFS= read -r ns; do
   [ -n "$ns" ] || continue
   item="$(dirname "$ns")"; label="${item#"$root"}"; label="${label#/}"
@@ -86,7 +79,6 @@ while IFS= read -r ns; do
   ' "$ns")
 done < <(find "$root" -type f -name 'next-session-*.md' | LC_ALL=C sort)
 
-# Recurring: a norm-key appearing in >=2 DISTINCT items.
 recurring="$(printf '%s' "$pairs" | awk -F"$TAB" '
   NF>=3 {
     key=$2
@@ -103,7 +95,6 @@ printf '## Digest\n'
 if [ -z "$digest" ]; then
   printf '_No resolved bugs or CR findings yet._\n'
 else
-  # Check share: lessons carrying "check: <name>" / "guardrail: <name>"; "none" names no check.
   total="$(printf '%s' "$digest" | grep -c '^- ')"
   named="$(printf '%s' "$digest" | grep -Ei '(check|guardrail): *[^ )]' | grep -Eivc '(check|guardrail): *none\b')"
   printf 'Check share: %s/%s lessons (%s%%) name a check or guardrail\n\n' "$named" "$total" "$((named * 100 / total))"

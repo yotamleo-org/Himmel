@@ -1,4 +1,4 @@
-// Fake stdio MCP server for the credential-free startup suite (HIMMEL-4410).
+// Fake stdio MCP server for the credential-free startup suite.
 // Zero-dep JSON-RPC over newline-delimited stdio: answers initialize, tools/list
 // and tools/call, so a Claude session can connect it without qmd or a network.
 // FAKE_MCP_MODE=broken exits before answering, the RED control for the harness.

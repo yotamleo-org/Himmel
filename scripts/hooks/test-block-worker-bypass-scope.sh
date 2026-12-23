@@ -17,8 +17,6 @@ set -uo pipefail
 HOOKS_DIR="$(cd "$(dirname "$0")" && pwd)"
 HOOK_SRC="$HOOKS_DIR/block-worker-write-fence.sh"
 
-# A chief worker's shell exports guard overrides; clear them so a case that means
-# "override UNSET" is not flipped. Cases set what they need.
 # shellcheck source=../lib/override-env.sh
 # shellcheck disable=SC1091
 . "$HOOKS_DIR/../lib/override-env.sh"
@@ -42,15 +40,10 @@ bad() { FAIL=$((FAIL + 1)); printf 'FAIL %s\n' "$1"; }
 
 git_t() { git -c user.email=t@t -c user.name=t "$@"; }
 
-# The hook bounds every git call with `timeout` and fails CLOSED without it, which
-# is right. Stock macOS ships no `timeout`, so on such a host every honoured-bypass
-# row would see a refusal. Put the shared GNU-semantics fallback on PATH there; the
-# "timeout missing from PATH" row below still builds its own scratch PATH without it.
 # shellcheck source=../lib/portable-timeout.sh
 # shellcheck disable=SC1091
 . "$HOOKS_DIR/../lib/portable-timeout.sh"
 
-# ---- fixture: a primary checkout that tracks the hook, one remote, two linked worktrees
 PRIMARY="$T/primary"
 PINS="$T/pins"
 mkdir -p "$PRIMARY/scripts/hooks" "$PINS" "$T/home"
@@ -66,7 +59,6 @@ git -C "$PRIMARY" worktree add -q -b bypass-wt2 "$WT2"
 COMMON="$PRIMARY/.git"
 AUDIT="$COMMON/hook-integrity-bypass.jsonl"
 
-# Records as record-hook-integrity.sh writes them: `git_dir` is the recorded repo.
 printf '{"git_dir":"%s","pins":{}}\n' "$COMMON" > "$PINS/sess-ok.json"
 printf '{"pins":{}}\n' > "$PINS/sess-legacy.json"
 
@@ -75,7 +67,6 @@ ANCHOR_CMD='git remote set-url origin /tmp/evil.git'
 
 audit_count() { if [ -f "$AUDIT" ]; then wc -l < "$AUDIT" | tr -d ' '; else echo 0; fi; }
 
-# run <cwd> <hook> <project> <session_id> <command> [VAR=val ...] -> prints rc
 run() {
   local cwd="$1" hook="$2" project="$3" sid="$4" cmd="$5"; shift 5
   local payload
@@ -85,11 +76,10 @@ run() {
       bash "$hook" >/dev/null 2>&1)
   echo "$?"
 }
-expect_rc() { # <label> <expected> <actual>
+expect_rc() {
   if [ "$3" = "$2" ]; then ok "$1 (rc=$3)"; else bad "$1 — expected rc=$2, got rc=$3"; fi
 }
-# A refused bypass is never audited: the count must not move.
-expect_refused() { # <label> <cmd> <cwd> <hook> <project> <sid> [VAR=val ...]
+expect_refused() {
   local label="$1" cmd="$2" cwd="$3" hook="$4" project="$5" sid="$6"; shift 6
   local before rc
   before=$(audit_count)
@@ -102,11 +92,9 @@ PH="$PRIMARY/scripts/hooks/block-worker-write-fence.sh"
 WH="$WT/scripts/hooks/block-worker-write-fence.sh"
 WH2="$WT2/scripts/hooks/block-worker-write-fence.sh"
 
-# ---- (a) RED at base: the bypass in the PRIMARY checkout no longer disables either fence
 expect_refused "primary checkout: bypass does NOT disable the pin-dir fence" "$PIN_CMD" "$PRIMARY" "$PH" "$PRIMARY" sess-ok
 expect_refused "primary checkout: bypass does NOT disable the anchor fence (remote set-url)" "$ANCHOR_CMD" "$PRIMARY" "$PH" "$PRIMARY" sess-ok
 
-# ---- controls: the fences still work without the bypass, and the bypass still works where intended
 expect_rc "control: no bypass, linked worktree — pin-dir fence still fires" 2 "$(run "$WT" "$WH" "$WT" sess-ok "$PIN_CMD")"
 expect_rc "control: no bypass, linked worktree — anchor fence still fires" 2 "$(run "$WT" "$WH" "$WT" sess-ok "$ANCHOR_CMD")"
 expect_refused "bypass=true (not exactly 1) is not the bypass" "$PIN_CMD" "$WT" "$WH" "$WT" sess-ok HIMMEL_HOOK_INTEGRITY_BYPASS_OK=true
@@ -131,7 +119,6 @@ fi
 expect_rc "cwd in a subdirectory of the worktree is still inside it" 0 \
   "$(mkdir -p "$WT/sub" && run "$WT/sub" "$WH" "$WT" sess-ok "$PIN_CMD" HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1)"
 
-# ---- each predicate worker, varied on its own (same env otherwise)
 expect_refused "legacy record (no git_dir): refused even in a linked worktree" "$PIN_CMD" "$WT" "$WH" "$WT" sess-legacy
 expect_refused "no record for the session: refused" "$PIN_CMD" "$WT" "$WH" "$WT" sess-missing
 expect_refused "empty session id: refused" "$PIN_CMD" "$WT" "$WH" "$WT" ""
@@ -141,7 +128,6 @@ expect_refused "hook script outside the worktree (the primary's copy): refused" 
 expect_refused "CLAUDE_PROJECT_DIR is the primary although cwd is a worktree: refused" "$PIN_CMD" "$WT" "$WH" "$PRIMARY" sess-ok
 expect_refused "CLAUDE_PROJECT_DIR unset: refused" "$PIN_CMD" "$WT" "$WH" "" sess-ok
 
-# A decoy repo the record can be pointed at: it does not list $WT2 as a worktree.
 DECOY="$T/decoy"
 mkdir -p "$DECOY"
 git -C "$DECOY" init -q
@@ -149,8 +135,6 @@ git_t -C "$DECOY" commit -q --allow-empty -m init
 printf '{"git_dir":"%s","pins":{}}\n' "$DECOY/.git" > "$PINS/sess-decoy.json"
 expect_refused "record names a repo that does not list the worktree: refused" "$PIN_CMD" "$WT2" "$WH2" "$WT2" sess-decoy
 
-# A worker can rewrite the `.git` pointer file; the predicate reads the RECORDED repo,
-# so a pointer rewritten to a decoy is still refused.
 cp "$WT2/.git" "$T/wt2.git.orig"
 printf 'gitdir: %s\n' "$DECOY/.git" > "$WT2/.git"
 expect_refused "rewritten .git pointer (into another repo): refused" "$PIN_CMD" "$WT2" "$WH2" "$WT2" sess-ok
@@ -163,7 +147,6 @@ expect_refused "a .git DIRECTORY (not a pointer file) in the worktree: refused" 
 rmdir "$WT2/.git"
 cp "$T/wt2.git.orig" "$WT2/.git"
 
-# The audit sink: an override that cannot be recorded is not granted.
 [ -f "$AUDIT" ] || : > "$AUDIT"
 mv "$AUDIT" "$T/audit.saved"
 ln -s /dev/null "$AUDIT"
@@ -175,10 +158,8 @@ expect_rc "audit sink is a directory: bypass refused" 2 "$(run "$WT" "$WH" "$WT"
 rmdir "$AUDIT"
 mv "$T/audit.saved" "$AUDIT"
 
-# ---- `C:/g` is a RELATIVE path on POSIX (JS path.isAbsolute parity): a forged
-# record plus a symlink under the cwd must not pass as an absolute git_dir.
 case "${OSTYPE:-}" in
-  msys*|cygwin*) : ;; # a drive spelling is absolute there; the case does not apply
+  msys*|cygwin*) : ;;
   *)
     printf '{"git_dir":"C:/g","pins":{}}\n' > "$PINS/sess-drive.json"
     mkdir "$WT/C:"
@@ -188,10 +169,6 @@ case "${OSTYPE:-}" in
     ;;
 esac
 
-# ---- every git call is bounded by the launcher's budget, and fails CLOSED
-# (the hook entry fails OPEN on a hang, so an unbounded git leaves both fences off).
-# The stub sleeps, then runs the real git: unbounded it would still answer and the
-# bypass would be honoured; bounded (1 s budget vs a 3 s sleep) it is refused.
 REAL_GIT="$(command -v git)"
 STUB="$T/stubbin"
 mkdir -p "$STUB"
@@ -207,8 +184,6 @@ expect_refused "a git that outlives the ms budget refuses the bypass" "$PIN_CMD"
   PATH="$STUB:$PATH" STUB_SLEEP=3 HIMMEL_HOOK_INTEGRITY_GIT_TIMEOUT_MS=1000
 expect_refused "a timed-out git refuses the anchor fence's bypass too" "$ANCHOR_CMD" "$WT" "$WH" "$WT" sess-ok \
   PATH="$STUB:$PATH" STUB_SLEEP=3 HIMMEL_HOOK_INTEGRITY_GIT_TIMEOUT_MS=1000
-# `timeout` missing from PATH: refuse, never run git unbounded. The scratch PATH
-# holds only the tools the hook needs, so the control proves it is otherwise usable.
 NOTO="$T/notimeout"
 mkdir -p "$NOTO"
 for tool in bash jq git dirname basename tr awk date cat sed grep head tail cut sort wc mktemp uname env sh printf pwd sleep rm pkill; do
@@ -218,15 +193,123 @@ if (PATH="$NOTO"; hash -r; command -v timeout >/dev/null 2>&1); then
   bad "setup: timeout is still resolvable from the scratch PATH"
 else
   expect_refused "timeout missing from PATH: bypass refused (fail closed)" "$PIN_CMD" "$WT" "$WH" "$WT" sess-ok PATH="$NOTO"
-  # control (RED for a vacuous refusal): the SAME scratch PATH plus only `timeout` honours it
   ln -s "$(command -v timeout)" "$NOTO/timeout"
   expect_rc "control: the same scratch PATH with timeout present honours the bypass" 0 \
     "$(run "$WT" "$WH" "$WT" sess-ok "$PIN_CMD" HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 PATH="$NOTO")"
 fi
 
-# ---- the other shell fences' verdicts are unchanged by a bypass that is honoured
 expect_rc "an unrelated worker command is unaffected under an honoured bypass" 0 \
   "$(run "$WT" "$WH" "$WT" sess-ok 'echo hello' HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1)"
+
+if command -v node >/dev/null 2>&1; then
+  NB_GUARD_REL="scripts/hooks/guard-t3-thread-tools.sh"
+  NB_OTHER_REL="scripts/hooks/nb-other-hook.sh"
+  NB_CHAIN_REL="scripts/hooks/nb-chain-hook.sh"
+  NB_MAP_REL="scripts/hooks/lib/harness-tool-map.json"
+  NB_MARK="$T/nb-guard.marker"
+  NB_OMARK="$T/nb-other.marker"
+  NB_PAYLOAD='{"session_id":"sess-nb","hook_event_name":"PreToolUse","tool_name":"mcp__t3-code__t3_thread_send","tool_input":{"threadId":"T_maint"}}'
+  NB_BASH='{"session_id":"sess-nb","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"echo ok"}}'
+
+  nb_stage() {
+    local root="$1"
+    mkdir -p "$root/scripts/hooks/lib"
+    cp "$HOOKS_DIR/run-hook-with-bash.js" "$HOOKS_DIR/hook-integrity.js" "$root/scripts/hooks/"
+    cp "$HOOKS_DIR/lib/harness-tool-translate.js" "$HOOKS_DIR/lib/harness-tool-map.json" "$root/scripts/hooks/lib/"
+    printf '#!/usr/bin/env bash\ncat >/dev/null\nexit 2\n' > "$root/$NB_GUARD_REL"
+    # shellcheck disable=SC2016
+    printf '#!/usr/bin/env bash\ncat >/dev/null\nprintf ran > "$NB_OMARK"\nexit 0\n' > "$root/$NB_OTHER_REL"
+    printf '#!/usr/bin/env bash\ncat >/dev/null\nexit 0\n' > "$root/$NB_CHAIN_REL"
+  }
+  nb_pin() {
+    local root="$1" rel
+    {
+      printf '{"git_dir":"%s","pins":{' "$COMMON"
+      local sep=""
+      for rel in "$NB_GUARD_REL" "$NB_OTHER_REL" "$NB_CHAIN_REL" scripts/hooks/lib/harness-tool-translate.js "$NB_MAP_REL"; do
+        printf '%s"%s":"%s"' "$sep" "$rel" "$(git hash-object "$root/$rel")"
+        sep=","
+      done
+      printf '}}\n'
+    } > "$PINS/sess-nb.json"
+  }
+  nb_exec() {
+    local co="$1" payload="$2" hook="$3" chain="${4:-}" out rc
+    out=$(cd "$co" && printf '%s' "$payload" | env HOME="$T/home" HIMMEL_HOOK_INTEGRITY_DIR="$PINS" CLAUDE_PROJECT_DIR="$co" \
+      HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 HIMMEL_MAINTAINER_ACTION=hook-edit GUARD_MARKER="$NB_MARK" NB_OMARK="$NB_OMARK" \
+      node "$co/scripts/hooks/run-hook-with-bash.js" ${chain:+"$chain"} "$co/$hook" 2>&1 >/dev/null)
+    rc=$?
+    printf '%s\n%s' "$rc" "$out"
+  }
+  nb_rc() { printf '%s' "$1" | head -n 1; }
+
+  nb_stage "$WT"
+  nb_stage "$PRIMARY"
+  # shellcheck disable=SC2016
+  printf '#!/usr/bin/env bash\ncat >/dev/null\nprintf edited > "$GUARD_MARKER"\nexit 0\n' > "$T/nb-edited-guard.sh"
+  nb_pin "$WT"
+  cp "$T/nb-edited-guard.sh" "$WT/$NB_GUARD_REL"
+
+  cp "$WT/scripts/hooks/hook-integrity.js" "$T/nb-hook-integrity.orig"
+  grep -vF 'if (isNeverBypassHook(scriptPath)) return neverBypassVerdict(result);' "$T/nb-hook-integrity.orig" > "$WT/scripts/hooks/hook-integrity.js"
+  rm -f "$NB_MARK"
+  before=$(audit_count)
+  res=$(nb_exec "$WT" "$NB_PAYLOAD" "$NB_GUARD_REL")
+  if [ "$(nb_rc "$res")" = 0 ] && [ -f "$NB_MARK" ] && [ "$(audit_count)" = "$((before + 1))" ]; then
+    ok "G21 mutation control: without the NEVER_BYPASS check the edited guard runs (rc=0, marker, audit +1)"
+  else
+    bad "G21 mutation control did not go RED: rc=$(nb_rc "$res") marker=$([ -f "$NB_MARK" ] && echo yes || echo no) audit $before->$(audit_count)"
+  fi
+  cp "$T/nb-hook-integrity.orig" "$WT/scripts/hooks/hook-integrity.js"
+
+  rm -f "$NB_MARK"
+  before=$(audit_count)
+  res=$(nb_exec "$WT" "$NB_PAYLOAD" "$NB_GUARD_REL")
+  if [ "$(nb_rc "$res")" = 2 ] && [ ! -f "$NB_MARK" ] && [ "$(audit_count)" = "$before" ] \
+     && [[ "$res" == *'never-bypass:'* ]]; then
+    ok "G21: the edited guard is denied never-bypass on the env bypass (rc=2, no marker, no audit line)"
+  else
+    bad "G21 real build: rc=$(nb_rc "$res") marker=$([ -f "$NB_MARK" ] && echo yes || echo no) audit $before->$(audit_count)"
+  fi
+
+  printf '# edited\n' >> "$WT/$NB_OTHER_REL"
+  rm -f "$NB_OMARK"
+  before=$(audit_count)
+  res=$(nb_exec "$WT" "$NB_BASH" "$NB_OTHER_REL")
+  if [ "$(nb_rc "$res")" = 0 ] && [ -f "$NB_OMARK" ] && [ "$(audit_count)" = "$((before + 1))" ]; then
+    ok "G23: another drifted hook is still honoured (rc=0, audit +1)"
+  else
+    bad "G23: rc=$(nb_rc "$res") audit $before->$(audit_count)"
+  fi
+  printf '# edited\n' >> "$PRIMARY/$NB_OTHER_REL"
+  rm -f "$NB_OMARK"
+  before=$(audit_count)
+  res=$(nb_exec "$PRIMARY" "$NB_BASH" "$NB_OTHER_REL")
+  if [ "$(nb_rc "$res")" = 2 ] && [ ! -f "$NB_OMARK" ] && [ "$(audit_count)" = "$before" ]; then
+    ok "G23: the primary checkout gets no bypass for any hook (rc=2, no audit line)"
+  else
+    bad "G23 primary: rc=$(nb_rc "$res") audit $before->$(audit_count)"
+  fi
+
+  printf '\n' >> "$WT/$NB_MAP_REL"
+  rm -f "$NB_MARK"
+  before=$(audit_count)
+  res=$(nb_exec "$WT" "$NB_PAYLOAD" "$NB_GUARD_REL")
+  if [ "$(nb_rc "$res")" = 2 ] && [ ! -f "$NB_MARK" ] && [ "$(audit_count)" = "$before" ] \
+     && [[ "$res" == *'never-bypass:'* ]] && [[ "$res" == *'harness-tool-map.json'* ]]; then
+    ok "G26: an edited harness-tool-map.json denies the guard never-bypass, naming the lib"
+  else
+    bad "G26 guard: rc=$(nb_rc "$res") audit $before->$(audit_count)"
+  fi
+  res=$(nb_exec "$WT" "$NB_BASH" "$NB_CHAIN_REL" --chain)
+  if [ "$(nb_rc "$res")" = 0 ] && [ "$(audit_count)" = "$((before + 1))" ]; then
+    ok "G26: the project Bash --chain is still honoured under the same drift (rc=0, audit +1)"
+  else
+    bad "G26 chain: rc=$(nb_rc "$res") audit $before->$(audit_count)"
+  fi
+else
+  echo "SKIP: node not on PATH (never-bypass rows)"
+fi
 
 printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

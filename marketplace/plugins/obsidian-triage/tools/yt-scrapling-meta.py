@@ -7,7 +7,9 @@ is the fallback). Two sources, NO cookie for either:
 
 - metadata + description: the watch page via Scrapling's stealth fetcher
   (ytInitialPlayerResponse);
-- transcript: yt-dlp subtitles (json3, manual or auto captions). The page's own
+- transcript: yt-dlp subtitles (json3, manual or auto captions), the
+  original-language track and the English one in separate runs, so a refused
+  (HTTP 429) translated track leaves the original one. The page's own
   timedtext URLs are PO-token gated and come back empty outside the player, so
   the transcript never comes from the page.
 
@@ -37,6 +39,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -45,11 +48,8 @@ YTDLP_TIMEOUT = int(os.environ.get("YT_SCRAPLING_YTDLP_TIMEOUT", "180"))
 VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{6,20}$")
 PLAYER_KEY = "ytInitialPlayerResponse = "
 LOGIN_HOSTS = ("consent.youtube.com", "accounts.google.com")
-# Sub tracks in preference order: English as authored (or YouTube's own "en"
-# auto track), then the original-language auto track; any other English track
-# next, and a non-English original-language auto track last.
 SUB_PREFERENCE = (".en.json3", ".en-orig.json3")
-SUB_LANGS = "en.*,en,.*-orig"
+SUB_LANG_RUNS = (".*-orig", "en.*,en")
 
 
 def _batch_module():
@@ -132,13 +132,10 @@ def extract_meta(page_html, video_id, final_url=None):
     if play == "LOGIN_REQUIRED":
         return {"status": "login_wall", "detail": "LOGIN_REQUIRED"}
     if play == "ERROR" and _is_private(ps):
-        # A private video also reports ERROR: the logged-in
-        # fallback may still read it, so it is a login wall, never removed.
         return {"status": "login_wall", "detail": "ERROR: private video"}
     if play == "ERROR":
         return {"status": "removed", "detail": play}
     if play == "UNPLAYABLE":
-        # Region, age or members-only: recoverable, so the fallback may still run.
         return {"status": "error", "detail": play}
     vd = pr.get("videoDetails")
     if not vd:
@@ -192,19 +189,27 @@ def fetch_transcript(video_id):
     if not ytdlp:
         return None, "yt_dlp_missing", None
     with tempfile.TemporaryDirectory(prefix="yt-subs-") as d:
-        cmd = [ytdlp, "--no-config", "--skip-download", "--no-playlist",
-               "--write-subs", "--write-auto-subs", "--sub-langs", SUB_LANGS,
-               "--sub-format", "json3", "-o", str(Path(d) / "%(id)s.%(ext)s"),
-               "--", f"https://www.youtube.com/watch?v={video_id}"]
-        try:
-            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=YTDLP_TIMEOUT)
-        except subprocess.TimeoutExpired:
-            return None, "yt_dlp_timeout", None
-        except OSError:
-            return None, "yt_dlp_missing", None
+        error = None
+        deadline = time.monotonic() + YTDLP_TIMEOUT
+        for langs in SUB_LANG_RUNS:
+            cmd = [ytdlp, "--no-config", "--skip-download", "--no-playlist",
+                   "--write-subs", "--write-auto-subs", "--sub-langs", langs,
+                   "--sub-format", "json3", "-o", str(Path(d) / "%(id)s.%(ext)s"),
+                   "--", f"https://www.youtube.com/watch?v={video_id}"]
+            try:
+                proc = subprocess.run(cmd, capture_output=True, text=True,
+                                      timeout=max(1, deadline - time.monotonic()))
+            except subprocess.TimeoutExpired:
+                error = "yt_dlp_timeout"
+                continue
+            except OSError:
+                error = "yt_dlp_missing"
+                break
+            if proc.returncode != 0:
+                error = "yt_dlp_error"
         subs = _pick_subs(Path(d), video_id)
         if subs is None:
-            return None, "transcript_empty" if proc.returncode == 0 else "yt_dlp_error", None
+            return None, error or "transcript_empty", None
         return (*_segments(subs.read_text(encoding="utf-8")), _sub_lang(subs, video_id))
 
 
@@ -246,12 +251,7 @@ def main(argv=None):
     args = ap.parse_args(argv)
     if not VIDEO_ID_RE.match(args.video_id):
         ap.error("--video-id must be a YouTube video id")
-    # Route rules match the canonical URL; the hl pin is fetch-only, or an
-    # exact-video skip/only rule would stop matching.
     canon = f"https://www.youtube.com/watch?v={args.video_id}"
-    # hl=en: _is_private reads the English reason text, so ask for English;
-    # playabilityStatus has no language-independent private signal, so the
-    # locale is pinned. Revisit if YouTube ignores hl.
     url = f"{canon}&hl=en"
     if not scrapling_permitted(args.vault, canon):
         out = {"status": "skipped", "detail": "local-headless denied by route or kill switch"}

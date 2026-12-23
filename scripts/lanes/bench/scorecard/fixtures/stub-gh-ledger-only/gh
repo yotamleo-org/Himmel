@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Deterministic gh stub for test-ledger-metrics.sh's artifact-default check
-# (HIMMEL-2981): one merged PR for the one branch in that fixture's ledger.
+# (ACME-2981): one merged PR for the one branch in that fixture's ledger.
 set -u
 case "$*" in
     "pr list "*)

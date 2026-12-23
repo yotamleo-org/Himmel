@@ -2,15 +2,22 @@
 // Breaks caught: a request without the roster, key-file or bound checks, a cost that is not the priced usage
 // (cached input and thinking tokens included), a batch not priced at the table's batch rate, a key in any output,
 // on a URL, or taken from the environment, a rejected key left unmarked.
-import { test } from 'node:test';
+import { test as nodeTest } from 'node:test';
+import { shard } from './testlib-shard.mjs';
+const test = shard(nodeTest);
 import assert from 'node:assert/strict';
+import { gitClean } from '../lanes/git-clean.mjs';
 import { spawn } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { admitPrivate } from '../lib/google-private-egress.mjs';
+import * as geminiApi from './gemini-api.mjs';
+import * as budget from '../verify/llm-health-budget.mjs';
 import { grantFixtureHome } from './testlib-gemini-station.mjs';
+import { apiPriceFor, loadPrices } from '../lanes/model-price.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SUT = join(HERE, 'gemini-api.mjs');
@@ -74,9 +81,10 @@ function answer(text = 'hello from the stub', { usage = USAGE, finishReason = 'S
     usageMetadata: usage, modelVersion: MODEL, responseId: 'resp_test_1',
   };
 }
-const PRICES = JSON.parse(readFileSync(join(HERE, 'gemini-prices.json'), 'utf8')).models[MODEL];
-const NANO = { input: PRICES.input * 1000, cached: PRICES.cached_input * 1000, output: PRICES.output * 1000,
-  bInput: PRICES.batch_input * 1000, bOutput: PRICES.batch_output * 1000 };
+const PRICE_ROWS = loadPrices();
+const PRICES = apiPriceFor('gemini', MODEL, PRICE_ROWS);
+const NANO = { input: PRICES.input * 1000, cached: PRICES.cacheRead * 1000, output: PRICES.output * 1000,
+  bInput: PRICES.api.batchInput * 1000, bOutput: PRICES.api.batchOutput * 1000 };
 const micro = (nano) => `0.${String(Math.ceil(nano / 1000)).padStart(6, '0')}`;
 const COST = micro(800 * NANO.input + 200 * NANO.cached + 500 * NANO.output);
 
@@ -89,9 +97,11 @@ async function withFixture(opts, fn) {
 const onlyJob = (ledger) => Object.values(ledger.accounts.A.jobs).at(-1);
 
 test('the price table batch rate is half the standard rate for every model', () => {
-  for (const [name, p] of Object.entries(JSON.parse(readFileSync(join(HERE, 'gemini-prices.json'), 'utf8')).models)) {
-    assert.equal(p.batch_input * 2, p.input, `${name} input`);
-    assert.equal(p.batch_output * 2, p.output, `${name} output`);
+  const lane = PRICE_ROWS.filter((r) => r.api?.lane === 'gemini');
+  assert.ok(lane.length > 0, 'no gemini lane row');
+  for (const p of lane) {
+    assert.equal(p.api.batchInput * 2, p.input, `${p.prefix} input`);
+    assert.equal(p.api.batchOutput * 2, p.output, `${p.prefix} output`);
   }
 });
 
@@ -174,6 +184,7 @@ test('success prints the text, bounds the request and settles the exact cost', (
   assert.equal(r.stdout.trim(), 'hello from the stub');
   assert.equal(f.requests.length, 1);
   const q = f.requests[0];
+  assert.equal('tools' in q.body, false);
   assert.equal(q.method, 'POST');
   assert.equal(q.url, `/v1beta/models/${MODEL}:generateContent`);
   assert.equal(q.headers['x-goog-api-key'], KEY);
@@ -294,6 +305,111 @@ test('a response cut at the token limit settles its cost, prints what exists and
   assert.equal(r.stdout.trim(), 'partial');
   assert.match(r.stderr, /gemini-api: incomplete: MAX_TOKENS/);
   assert.equal(onlyJob(f.readLedger()).actual_usd, COST);
+}));
+
+const BIG = 'gemini-4-carbon';
+const HOP = 32768;
+const BIG_PRICES = apiPriceFor('gemini', BIG, PRICE_ROWS);
+const thinkingHop = (token, { prompt = 1000, thoughts = HOP } = {}) => ({
+  candidates: [{ finishReason: 'CONTINUATION', ...(token ? { continuationToken: token } : {}) }],
+  usageMetadata: { promptTokenCount: prompt, thoughtsTokenCount: thoughts }, modelVersion: BIG, responseId: 'hop_1',
+});
+const bigArgs = (budget) => ['-p', 'say hello', '--model', BIG, '--max-budget-usd', budget, '--corpus', 'himmel-code', '--purpose', 'inference', '--effort', 'high', '--output-format', 'json'];
+const usd = (input, output) => Number((input * BIG_PRICES.input + output * BIG_PRICES.output) / 1e6).toFixed(6);
+
+test('a CONTINUATION response with no output is resumed with its token and every request is billed', () => withFixture({
+  cap: '5.000000',
+  responder: (_req, all) => [200, all.length === 1 ? thinkingHop('tok-1')
+    : answer('the verdict', { usage: { promptTokenCount: 1200, candidatesTokenCount: 300, thoughtsTokenCount: 700 } })],
+}, async (f) => {
+  const r = await f.run(bigArgs('2.00'));
+  assert.equal(r.code, 0, r.stderr);
+  const out = JSON.parse(r.stdout);
+  assert.equal(out.result, 'the verdict');
+  assert.deepEqual(out.usage, { input_tokens: 2200, cached_input_tokens: 0, output_tokens: 300, reasoning_tokens: HOP + 700 });
+  assert.equal(out.total_cost_usd, Number(usd(2200, HOP + 1000)));
+  assert.equal(f.requests.length, 2);
+  const [first, second] = f.requests.map((q) => q.body);
+  assert.equal(first.generationConfig.maxOutputTokens, 65536);
+  assert.deepEqual(second, { ...first, continuationToken: 'tok-1' });
+  assert.equal(onlyJob(f.readLedger()).actual_usd, usd(2200, HOP + 1000));
+}));
+
+test('the output bound leaves room to pay the input again for the second request', () => withFixture({
+  cap: '5.000000',
+}, async (f) => {
+  const r = await f.run(bigArgs('1.00'));
+  assert.equal(r.code, 0, r.stderr);
+  const inputs = 2 * (Buffer.byteLength('say hello') + 256) + HOP;
+  assert.equal(f.requests[0].body.generationConfig.maxOutputTokens, Math.floor((1e6 - inputs * BIG_PRICES.input) / BIG_PRICES.output));
+}));
+
+test('a model that never continues keeps its whole output bound', () => withFixture({
+  cap: '5.000000',
+}, async (f) => {
+  const r = await f.run(['-p', 'say hello', '--model', MODEL, '--max-budget-usd', '0.06', '--corpus', 'himmel-code', '--purpose', 'inference']);
+  assert.equal(r.code, 0, r.stderr);
+  const inputs = Buffer.byteLength('say hello') + 256;
+  assert.equal(f.requests[0].body.generationConfig.maxOutputTokens, Math.floor((6e7 - inputs * NANO.input) / NANO.output));
+}));
+
+test('a request the remaining budget cannot cover is not sent', () => withFixture({
+  cap: '5.000000',
+  responder: () => [200, thinkingHop('tok-1', { prompt: 60000 })],
+}, async (f) => {
+  const r = await f.run(bigArgs('1.00'));
+  assert.equal(r.code, 1);
+  assert.equal(f.requests.length, 1);
+  assert.match(r.stderr, /^gemini-api: incomplete: CONTINUATION \(no visible output; 32768 thinking tokens; not resumed: the budget cannot cover another request\)\n$/);
+  assert.equal(onlyJob(f.readLedger()).actual_usd, usd(60000, HOP));
+}));
+
+test('continuation stops after six requests', () => withFixture({
+  cap: '5.000000',
+  responder: (_req, all) => [200, thinkingHop(`tok-${all.length}`, { thoughts: 10 })],
+}, async (f) => {
+  const r = await f.run(bigArgs('2.00'));
+  assert.equal(r.code, 1);
+  assert.equal(f.requests.length, 6);
+  assert.match(r.stderr, /incomplete: CONTINUATION \(.*not resumed: request limit reached\)/);
+}));
+
+test('a generation is not sent through fetch, which gives up after 300 s without response headers', () => withFixture({}, async (f) => {
+  const preload = join(f.dir, 'no-long-fetch.mjs');
+  writeFileSync(preload, `globalThis.fetch = async () => { throw new TypeError('fetch failed', { cause: { code: 'UND_ERR_HEADERS_TIMEOUT' } }); };\n`);
+  const r = await f.run(args(), { preload });
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(r.stdout.trim(), 'hello from the stub');
+}));
+
+test('a CONTINUATION without a token is reported, not resent', () => withFixture({
+  cap: '5.000000',
+  responder: () => [200, thinkingHop('')],
+}, async (f) => {
+  const r = await f.run(bigArgs('2.00'));
+  assert.equal(r.code, 1);
+  assert.equal(f.requests.length, 1);
+  assert.match(r.stderr, /incomplete: CONTINUATION \(.*not resumed: no continuation token\)/);
+}));
+
+test('a resumed request that fails with a 500 leaves the reservation unknown', () => withFixture({
+  cap: '5.000000',
+  responder: (_req, all) => (all.length === 1 ? [200, thinkingHop('tok-1')] : [500, { error: { message: 'boom' } }]),
+}, async (f) => {
+  const r = await f.run(bigArgs('2.00'));
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /HTTP 500.*cost is unknown/);
+  assert.equal(onlyJob(f.readLedger()).status, 'unknown');
+}));
+
+test('a resumed request refused with a 429 settles what the earlier request cost', () => withFixture({
+  cap: '5.000000',
+  responder: (_req, all) => (all.length === 1 ? [200, thinkingHop('tok-1')] : [429, { error: { message: 'slow down' } }]),
+}, async (f) => {
+  const r = await f.run(bigArgs('2.00'));
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /HTTP 429/);
+  assert.equal(onlyJob(f.readLedger()).actual_usd, usd(1000, HOP));
 }));
 
 test('a blocked prompt with usage settles its cost and exits 1', () => withFixture({
@@ -564,9 +680,9 @@ test('batch: an inherited property name is not a flag', () => withBatch({}, ['x'
 }));
 
 test('price table note states only text rates are listed', () => {
-  const table = JSON.parse(readFileSync(join(HERE, 'gemini-prices.json'), 'utf8'));
-  assert.match(table.note, /only text rates are listed/i);
-  assert.doesNotMatch(table.note, /billed per modality are left out/i);
+  const note = readFileSync(join(HERE, '..', 'lanes', 'lib', 'model-prices.tsv'), 'utf8').split('\n').filter((l) => l.startsWith('#')).join(' ');
+  assert.match(note, /only text rates\s+(#\s+)?are listed/i);
+  assert.doesNotMatch(note, /billed per modality are left out/i);
 });
 
 test('missing --corpus or --purpose refuses before any reservation or request', () => withBatch({}, ['x'], async (f, file) => {
@@ -621,6 +737,9 @@ for (const sender of ['api', 'batch']) {
     { name: 'logs before the first request', corpora: ['salus'], code: 0 },
     { name: 'retains the line on provider failure', corpora: ['salus'], code: 1, fail: true },
     { name: 'allows two granted corpora', corpora: ['salus', 'gmail'], code: 0 },
+    { name: 'logs a granted gmail corpus alone', corpora: ['gmail'], code: 0 },
+    { name: 'refuses an existing ledger readable by others', corpora: ['salus'], code: 2, looseLedger: true },
+    { name: 'refuses when the classifier stalls', corpora: ['himmel-code'], code: 2, stall: true },
     { name: 'logs granted and public corpora together', corpora: ['salus', 'himmel-code'], code: 0 },
     { name: 'refuses a denied corpus anywhere in the list', corpora: ['luna-personal', 'salus'], code: 2 },
     { name: 'refuses without a grant', corpora: ['salus'], code: 2, off: true },
@@ -652,6 +771,11 @@ for (const sender of ['api', 'batch']) {
         if (!row.off) grantFixtureHome(T, f.dir);
         ledgerPath = privateLedger(f.dir);
         if (row.unwritable) mkdirSync(ledgerPath);
+        if (row.looseLedger) {
+          mkdirSync(dirname(ledgerPath), { recursive: true });
+          writeFileSync(ledgerPath, '', { mode: 0o644 });
+          chmodSync(ledgerPath, 0o644);
+        }
         const ledgerTarget = join(f.dir, 'invented-ledger-target');
         if (row.symlinkLedger) {
           writeFileSync(ledgerTarget, 'invented sentinel\n');
@@ -663,30 +787,32 @@ for (const sender of ['api', 'batch']) {
         const input = join(row.markedFile ? marked : f.dir, PATH_CANARY);
         writeFileSync(input, isBatch ? JSON.stringify({ key: REQUEST_CANARY, prompt: PROMPT_CANARY }) : SYSTEM_CANARY);
         const extraEnv = {};
-        if (row.crash) {
+        if (row.crash || row.stall) {
           const bin = join(f.dir, 'bin');
           mkdirSync(bin);
-          writeFileSync(join(bin, 'python3'), '#!/bin/sh\n[ "$1" = -I ] && exit 42\nexit 10\n', { mode: 0o700 });
+          const classifierStub = row.stall ? 'exec sleep 60' : 'exit 42';
+          writeFileSync(join(bin, 'python3'), `#!/bin/sh\n[ "$1" = -I ] && ${classifierStub}\nexit 10\n`, { mode: 0o700 });
           extraEnv.PATH = `${bin}:${process.env.PATH}`;
         }
         const common = ['--model', MODEL, '--max-budget-usd', '0.01', '--purpose', row.purpose ?? 'inference',
           ...row.corpora.flatMap((corpus) => ['--corpus', corpus])];
-        const opts = { cwd: row.markedCwd ? marked : f.dir, extraEnv };
+        const opts = { cwd: row.markedCwd ? marked : f.dir, extraEnv, ...(row.stall ? { timeout: 30000 } : {}) };
         const result = isBatch ? await f.batch(['--requests-file', input, ...common], opts)
           : await f.run(['-p', PROMPT_CANARY, '--append-system-prompt-file', input, ...common], opts);
         assert.equal(result.code, row.code, result.stderr);
         if (row.code === 2) {
           assert.match(result.stderr, /refused: egress/);
-          if (row.unwritable || row.symlinkLedger) assert.match(result.stderr, /ledger/);
-          if (row.crash) assert.match(result.stderr, /classifier/);
+          if (row.unwritable || row.symlinkLedger || row.looseLedger) assert.match(result.stderr, /ledger/);
+          if (row.crash || row.stall) assert.match(result.stderr, /classifier/);
           assert.equal(f.requests.length, 0);
           assert.equal(existsSync(f.ledger), false);
           if (row.symlinkLedger) assert.equal(readFileSync(ledgerTarget, 'utf8'), 'invented sentinel\n');
+          else if (row.looseLedger) assert.equal(readFileSync(ledgerPath, 'utf8'), '');
           else if (!row.unwritable) assert.equal(existsSync(ledgerPath), false);
           return;
         }
         assert.ok(f.requests.length > 0);
-        if (!row.corpora.includes('salus')) {
+        if (!row.corpora.some((corpus) => ['salus', 'gmail'].includes(corpus))) {
           assert.equal(existsSync(ledgerPath), false);
           return;
         }
@@ -753,13 +879,10 @@ for (const sender of ['api', 'batch']) {
   }
 }
 
-async function privateAdmission() {
-  const module = await import('../lib/google-private-egress.mjs').catch((error) => {
-    if (error.code !== 'ERR_MODULE_NOT_FOUND' || !error.message.includes('google-private-egress.mjs')) throw error;
-    return {};
-  });
-  return module.admitPrivate;
-}
+test('the pre-reservation path scan is exported under a name that says so, and checkEgress is gone', () => {
+  assert.equal(typeof geminiApi.preReservationPathScan, 'function');
+  assert.equal(geminiApi.checkEgress, undefined);
+});
 
 const admitOptions = (home, passwdHome, baseUrl = GOOGLE_BASE) => ({
   corpora: ['salus'], provider: 'google-gemini-api', purpose: 'inference',
@@ -772,8 +895,7 @@ test('private admission ignores a planted HOME for the built-in Google endpoint'
   const home = mkdtempSync(join(T, 'planted-'));
   const passwdHome = mkdtempSync(join(T, 'account-'));
   grantFixtureHome(T, home);
-  const admit = await privateAdmission();
-  assert.throws(() => admit?.(admitOptions(home, passwdHome)), /station grant/);
+  assert.throws(() => admitPrivate(admitOptions(home, passwdHome)), /station grant/);
   assert.equal(existsSync(privateLedger(home)), false);
   assert.equal(existsSync(privateLedger(passwdHome)), false);
 });
@@ -788,8 +910,7 @@ for (const harness of ['claude-codex', 'claude-glm']) {
     const opts = admitOptions(home, passwdHome);
     opts.corpora = ['himmel-code'];
     if (harness === 'claude-glm') opts.env.CLAUDE_GLM_CONFIG_DIR = home;
-    const admit = await privateAdmission();
-    assert.throws(() => admit?.(opts), /marked.*salus/);
+    assert.throws(() => admitPrivate(opts), /marked.*salus/);
   });
 }
 
@@ -798,17 +919,16 @@ test('private admission restricts the endpoint even with a valid account grant',
   const passwdHome = mkdtempSync(join(T, 'account-'));
   grantFixtureHome(T, passwdHome);
   const ledger = privateLedger(passwdHome);
-  const admit = await privateAdmission();
   for (const url of [
     'http://127.0.0.1.evil.example', 'http://127.0.0.1@evil.example',
     'http://localhost:1', 'http://[::1]:1', 'http://generativelanguage.googleapis.com/v1beta',
     'https://generativelanguage.googleapis.com.evil.example/v1beta',
     'https://user@generativelanguage.googleapis.com/v1beta',
   ]) {
-    assert.throws(() => admit?.(admitOptions(home, passwdHome, url)), /base URL/, url);
+    assert.throws(() => admitPrivate(admitOptions(home, passwdHome, url)), /base URL/, url);
     assert.equal(existsSync(ledger), false, url);
   }
-  admit(admitOptions(home, passwdHome));
+  admitPrivate(admitOptions(home, passwdHome));
   assert.equal(JSON.parse(readFileSync(ledger, 'utf8')).job_id, 'invented-job');
 });
 
@@ -941,7 +1061,7 @@ test('a symlinked key file is refused without following the symlink', () => with
   assert.match(rBadUtf8.stderr, /refused: --append-system-prompt-file is not valid UTF-8/);
 }));
 
-test('Google roster requires enforce_budget true and cap_usd at or under 75.000000', async () => {
+test('Google roster requires top-level enforce_budget true', async () => {
   await withFixture({ enforceBudget: false }, async (f) => {
     const r = await f.run(args());
     assert.equal(r.code, 2);
@@ -954,17 +1074,7 @@ test('Google roster requires enforce_budget true and cap_usd at or under 75.0000
     assert.match(r.stderr, /refused: roster: enforce_budget must be true/);
     assert.equal(f.requests.length, 0);
   });
-  await withFixture({ cap: '75.000001', enforceBudget: true }, async (f) => {
-    const r = await f.run(args());
-    assert.equal(r.code, 2);
-    assert.match(r.stderr, /refused: roster: cap_usd must be at most 75\.000000/);
-    assert.equal(f.requests.length, 0);
-  });
-  await withFixture({ cap: '75.000000', enforceBudget: true }, async (f) => {
-    const r = await f.run(args());
-    assert.equal(r.code, 0, r.stderr);
-  });
-  await withFixture({ enforceBudget: false }, async (f) => {
+  await withFixture({ enforceBudget: null }, async (f) => {
     const cfgPath = join(f.dir, 'config.json');
     const cfg = JSON.parse(readFileSync(cfgPath, 'utf8'));
     cfg.accounts.A.enforce_budget = true;
@@ -975,6 +1085,23 @@ test('Google roster requires enforce_budget true and cap_usd at or under 75.0000
     assert.equal(f.requests.length, 0);
   });
 });
+
+for (const cap of ['0', '0.000000', '-1', 'invalid']) {
+  test(`Google roster refuses cap_usd ${cap} before sending a request`, () => withFixture({ cap, enforceBudget: true }, async (f) => {
+    const r = await f.run(args());
+    assert.equal(r.code, 2, r.stderr);
+    assert.match(r.stderr, cap.startsWith('0') ? /refused: --max-budget-usd must be positive/ : /refused: roster: invalid-money/);
+    assert.equal(f.requests.length, 0);
+  }));
+}
+
+for (const cap of ['75.000000', '125.000000']) {
+  test(`Google roster accepts cap_usd ${cap}`, () => withFixture({ cap, enforceBudget: true }, async (f) => {
+    const r = await f.run(args());
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal(f.requests.length, 1);
+  }));
+}
 
 test('batch: reserves as batch kind with intent, persists provider batch name on create, and blocks duplicate unsettled intent', async () => {
   let midJob = null;
@@ -1465,3 +1592,205 @@ test('F3: marker root followed by backslash-n escape refused', () => withFixture
   const ctrl = await f.run(args());
   assert.equal(ctrl.code, 0, ctrl.stderr);
 }));
+
+const keepArgs = (extra = []) => ['-p', 'say hello', '--model', MODEL, '--max-budget-usd', '1', '--corpus', 'himmel-code', '--purpose', 'inference', ...extra];
+const jobsOf = (f) => (existsSync(f.ledger) ? Object.keys(f.readLedger().accounts.A?.jobs ?? {}).length : 0);
+
+test('QR1 --keep-headroom-usd refuses ledger: reserve-floor before any HTTP call and reserves at 26.50', async () => {
+  await withFixture({ cap: '25.500000' }, async (f) => {
+    const r = await f.run(keepArgs(['--keep-headroom-usd', '25']));
+    assert.equal(r.code, 2);
+    assert.match(r.stderr, /^gemini-api: refused: ledger: reserve-floor/);
+    assert.equal(f.requests.length, 0);
+    assert.equal(jobsOf(f), 0);
+  });
+  await withFixture({ cap: '26.500000' }, async (f) => {
+    const r = await f.run(keepArgs(['--keep-headroom-usd', '25']));
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal(f.requests.length, 1);
+    assert.equal(onlyJob(f.readLedger()).maximum_usd, '1.000000');
+  });
+});
+
+test('QR1 a malformed --keep-headroom-usd refuses before any reservation', () => withFixture({ cap: '26.500000' }, async (f) => {
+  for (const bad of ['1.1234567', 'abc']) {
+    const r = await f.run(keepArgs(['--keep-headroom-usd', bad]));
+    assert.equal(r.code, 2);
+    assert.match(r.stderr, /refused: --keep-headroom-usd/);
+  }
+  assert.equal(f.requests.length, 0);
+  assert.equal(jobsOf(f), 0);
+}));
+
+test('QR2 without --keep-headroom-usd the lane reserves into the reserve as before', () => withFixture({ cap: '25.500000' }, async (f) => {
+  const r = await f.run(keepArgs());
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(f.requests.length, 1);
+}));
+
+const PROBE_HEAD = 'a'.repeat(40);
+const PROBE_NOW = Date.parse('2026-12-13T12:00:00Z');
+const PROBE_MODEL = 'gemini-2.5-flash-lite';
+
+function probeEnv(f) {
+  const dir = join(f.dir, 'budget');
+  budget.init(dir, PROBE_NOW);
+  budget.reserve(dir, { run: 'run-1', head: PROBE_HEAD, providers: ['gemini'] }, PROBE_NOW);
+  return { HIMMEL_API_KIND: 'probe', HIMMEL_PROBE_RUN: 'run-1', HIMMEL_PROBE_HEAD: PROBE_HEAD, HIMMEL_PROBE_BUDGET_DIR: dir, HIMMEL_PROBE_NOW: String(PROBE_NOW) };
+}
+const probeArgs = (usd = '0.0025') => ['-p', 'reply NONCE', '--model', PROBE_MODEL, '--max-budget-usd', usd, '--corpus', 'himmel-code', '--purpose', 'inference', '--output-format', 'json'];
+const probeClaim = (f) => Object.values(JSON.parse(readFileSync(join(f.dir, 'budget', 'ledger.json'), 'utf8')).runs['run-1'].lines.gemini.claims)[0];
+const good = (over = {}) => ({ ...answer('NONCE', { usage: { promptTokenCount: 20, candidatesTokenCount: 5 } }), modelVersion: PROBE_MODEL, ...over });
+
+test('probe: 64-token body cap, job id, returned model and a settled claim', () => withFixture({ responder: () => [200, good()] }, async (f) => {
+  const r = await f.run(probeArgs(), { extraEnv: probeEnv(f) });
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(f.requests[0].body.generationConfig.maxOutputTokens, 64);
+  assert.match(JSON.parse(r.stdout).job_id, /^gemini-/);
+  assert.equal(probeClaim(f).status, 'settled');
+}));
+
+const continued = good({ candidates: [{ content: { parts: [{ text: 'N' }] }, finishReason: 'CONTINUATION', continuationToken: 't1' }] });
+for (const [name, reply, code] of [
+  ['401', [401, { error: { message: 'no' } }], 6],
+  ['403', [403, { error: { message: 'forbidden' } }], 6],
+  ['429', [429, { error: { message: 'quota' } }], 1],
+  ['5xx', [503, 'busy'], 1],
+  ['redirect', [307, '', { location: 'http://127.0.0.1:1/x' }], 1],
+  ['continuation', [200, continued], 1],
+  ['malformed success', [200, 'not json'], 1],
+  ['missing usage', [200, good({ usageMetadata: undefined })], 1],
+  ['wrong model', [200, good({ modelVersion: 'gemini-3.1-flash-lite' })], 1],
+  ['no model', [200, good({ modelVersion: undefined })], 1],
+  ['no response id', [200, good({ responseId: undefined })], 1],
+]) {
+  test(`probe: ${name} exits ${code} after one request, prints no result and retains both reservations`, () => withFixture({ responder: () => reply }, async (f) => {
+    const r = await f.run(probeArgs(), { extraEnv: probeEnv(f) });
+    assert.equal(r.code, code, r.stderr);
+    assert.equal(r.stdout, '');
+    assert.equal(f.requests.length, 1);
+    assert.equal(onlyJob(f.readLedger()).status, 'unknown');
+    assert.equal(probeClaim(f).status, 'unknown');
+  }));
+}
+
+test('probe: over budget or with no reserved run sends nothing', () => withFixture({}, async (f) => {
+  const env = probeEnv(f);
+  for (const [usd, extra] of [['0.0026', env], ['0.0025', { ...env, HIMMEL_PROBE_RUN: 'other' }]]) {
+    const r = await f.run(probeArgs(usd), { extraEnv: extra });
+    assert.equal(r.code, 2, r.stderr);
+  }
+  assert.equal(f.requests.length, 0);
+}));
+
+function toolArgs(f, text = 'pinned') {
+  const git = (...a) => gitClean(['-c', 'commit.gpgsign=false', ...a], { cwd: f.dir, encoding: 'utf8' }).trim();
+  git('init', '-q');
+  writeFileSync(join(f.dir, 'code'), text);
+  git('add', 'code');
+  git('-c', 'user.name=test', '-c', 'user.email=test@example.test', 'commit', '-qm', 'fixture');
+  writeFileSync(join(f.dir, 'code'), 'uncommitted');
+  return args(['--output-format', 'json', '--tools', 'Read,Glob,Grep', '--tool-root', f.dir, '--tool-ref', git('rev-parse', 'HEAD')]);
+}
+
+function readRequest() {
+  const data = answer('intermediate');
+  data.candidates[0].content.parts.push({ thoughtSignature: 'opaque', functionCall: { id: 'fc1', name: 'Read', args: { path: 'code' } } });
+  return data;
+}
+
+test('tool rounds keep signatures, shrink the budget and settle one job', () => withFixture({
+  responder: ({ body }) => [200, body.contents.length === 1 ? readRequest() : answer('final')],
+}, async (f) => {
+  const r = await f.run(toolArgs(f));
+  assert.equal(r.code, 0, r.stderr);
+  const [a, b] = f.requests.map(q => q.body);
+  assert.deepEqual(a.tools[0].functionDeclarations.map(t => t.name), ['Read', 'Glob', 'Grep']);
+  assert.deepEqual(b.contents[1], readRequest().candidates[0].content);
+  assert.deepEqual(b.contents[2].parts[0].functionResponse, { id: 'fc1', name: 'Read', response: { output: 'pinned' } });
+  assert.ok(b.generationConfig.maxOutputTokens < a.generationConfig.maxOutputTokens);
+  assert.equal(JSON.parse(r.stdout).result, 'final');
+  assert.deepEqual(JSON.parse(r.stdout).usage, { input_tokens: 2000, cached_input_tokens: 400, output_tokens: 800, reasoning_tokens: 200 });
+  assert.equal(Object.keys(f.readLedger().accounts.A.jobs).length, 1);
+  assert.equal(Number(onlyJob(f.readLedger()).actual_usd), 2 * Number(COST));
+}));
+
+test('tool flags require a complete pin and refuse probe and batch before spend', () => withFixture({}, async f => {
+  const a = toolArgs(f);
+  for (const kind of ['probe', 'batch']) {
+    const r = await f.run(a, { extraEnv: { HIMMEL_API_KIND: kind } });
+    assert.equal(r.code, 2);
+    assert.match(r.stderr, /probe|batch/);
+  }
+  assert.equal((await f.run(a.slice(0, -2))).code, 2);
+  assert.equal((await f.run(a.map(x => x === 'Read,Glob,Grep' ? 'Bash' : x))).code, 2);
+  assert.equal(f.requests.length, 0);
+  assert.equal(existsSync(f.ledger), false);
+}));
+
+test('tool output failing egress stops before replay, settling the first response', () => withFixture({
+  responder: () => [200, readRequest()],
+}, async f => {
+  const r = await f.run(toolArgs(f, 'corpus: salus'));
+  assert.match(r.stderr, /tool round.*egress denied.*salus/);
+  assert.equal(r.code, 1, r.stderr);
+  assert.equal(f.requests.length, 1);
+  assert.equal(onlyJob(f.readLedger()).actual_usd, COST);
+}));
+
+test('tool replay that no longer fits stops before a second request', () => withFixture({
+  responder: () => [200, readRequest()],
+}, async f => {
+  const a = toolArgs(f, 'x'.repeat(16000)).map(v => v === '0.01' ? '0.002' : v);
+  const r = await f.run(a);
+  assert.equal(r.code, 1, r.stderr);
+  assert.match(r.stderr, /budget/);
+  assert.equal(f.requests.length, 1);
+  assert.equal(onlyJob(f.readLedger()).actual_usd, COST);
+}));
+
+test('Carbon can continue after two tool rounds and drops the spent token on a fresh round', () => withFixture({
+  cap: '5.000000',
+  responder: (_req, all) => [200, all.length === 3 ? thinkingHop('resume')
+    : all.length === 5 ? answer('verdict') : readRequest()],
+}, async f => {
+  const r = await f.run([...bigArgs('2.00'), ...toolArgs(f).slice(-6)]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(JSON.parse(r.stdout).result, 'verdict');
+  assert.equal(f.requests[3].body.continuationToken, 'resume');
+  assert.equal(f.requests[4].body.continuationToken, undefined);
+  assert.equal(JSON.parse(r.stdout).usage.reasoning_tokens, HOP + 400);
+  assert.equal(Object.keys(f.readLedger().accounts.A.jobs).length, 1);
+}));
+
+test('completed tool turns spend money but leave the next generation its own output allowance', () => withFixture({
+  cap: '5.000000',
+  responder: (_req, all) => {
+    if (all.length === 3) return [200, thinkingHop('later')];
+    if (all.length === 4) return [200, answer('verdict')];
+    return [200, { ...readRequest(), usageMetadata: { promptTokenCount: 1000, candidatesTokenCount: 17000 } }];
+  },
+}, async f => {
+  const r = await f.run([...bigArgs('4.00'), ...toolArgs(f).slice(-6)]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(f.requests[3].body.continuationToken, 'later');
+  assert.equal(JSON.parse(r.stdout).usage.output_tokens, 34400);
+}));
+
+test('a tool continuation rechecks admission before sending the token and settles on refusal', () => {
+  let root;
+  return withFixture({
+    cap: '5.000000',
+    responder: () => {
+      writeFileSync(join(root, '.salus'), '');
+      return [200, thinkingHop('blocked')];
+    },
+  }, async f => {
+    root = f.dir;
+    const r = await f.run([...bigArgs('2.00'), ...toolArgs(f).slice(-6)]);
+    assert.equal(r.code, 1, r.stderr);
+    assert.match(r.stderr, /marked input requires/);
+    assert.equal(f.requests.length, 1);
+    assert.equal(onlyJob(f.readLedger()).actual_usd, usd(1000, HOP));
+  });
+});

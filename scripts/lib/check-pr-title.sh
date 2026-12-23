@@ -3,7 +3,7 @@
 #
 # WHY. The squash merge makes the PR TITLE main's commit subject, but no gate
 # checked the title itself: check-commit-msg.sh runs at author time on local
-# COMMITS, and the commit-lint CI job re-lints the same commit RANGE — neither
+# COMMITS, and the CI commit-message check re-lints the same commit RANGE — neither
 # ever looks at the title a worker typed into worker-pr-open.sh's title file. On
 # 2026-09-25, 4 of 5 worker PRs opened with a type-less title even though every
 # commit in the branch was conventional.
@@ -12,7 +12,7 @@
 # ticket regex check-commit-msg.sh enforces, by invoking that script on a
 # synthesized one-line message — the same reuse check-commit-range.sh already
 # uses for a commit range (scripts/ci/check-commit-range.sh). The regex stays
-# in ONE place (check-commit-msg.sh); worker-pr-open.sh, the commit-lint CI job
+# in ONE place (check-commit-msg.sh); worker-pr-open.sh, the CI commit-message check
 # and merge-on-green.sh all call through this wrapper instead of re-deriving
 # it.
 #
@@ -35,12 +35,6 @@ case "$TITLE" in
         ;;
 esac
 
-# Accept GitHub's own revert-button
-# title shape, e.g. `Revert "fix(x): [KEY-1] foo"`. check-commit-msg.sh's
-# own revert exemption requires a `This reverts commit <hash>.` line whose
-# hash resolves to a real commit object -- a bare title never has one, so
-# that exemption can never fire here; refusing a legitimate merge path is
-# worse than accepting this shape without ticket traceability.
 if grep -Eq '^Revert ".+"$' <<< "$TITLE"; then
     exit 0
 fi
@@ -52,9 +46,6 @@ if [ ! -f "$CHECK_MSG" ]; then
     exit 2
 fi
 
-# an external PR author (not on the internal allowlist) skips only
-# the ticket-ID requirement; the conventional shape is still checked. An empty
-# TICKET_ID_TRUSTED_AUTHOR keeps the ID required. See ticket-id-internal.sh.
 # shellcheck source=scripts/lib/ticket-id-internal.sh
 . "$HERE/ticket-id-internal.sh"
 ticket_args=()

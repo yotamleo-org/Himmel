@@ -33,9 +33,22 @@ cd <your-project>                                           # the install acts o
 hints: `git`, `bash` 3.2+, `node`, `jq`, `python3`, and the Claude Code CLI on
 your `PATH`. `gh` is optional for the install but used by the PR and
 worktree-prune steps; `bun` is needed only for the optional extras (companion
-vault tooling, qmd search, the Telegram bridge, armed resume). No `node` on the
+vault tooling, qmd search, the Telegram bridge, scheduled resume). No `node` on the
 machine yet? Run `bash ~/himmel/scripts/himmelctl/bootstrap.sh` first; it
-installs Node.
+installs Node (on a Mac it runs `brew install node bun`, so Homebrew must be there first).
+
+**On a Mac**, get the tools from Homebrew: `brew install node git jq python bash uv`. Add `gh`
+and `bun` if you want them. A new Mac leaves three things for you to do:
+
+- The Claude installer and `uv tool install` put commands in `~/.local/bin`. That folder is not
+  on your `PATH`. See [Put `~/.local/bin` on your `PATH`](new-machine.md#put-localbin-on-your-path-macos).
+- A new Mac has no git identity. Set `git config --global user.name` and `user.email` before
+  your first commit.
+- Sign in to `claude` and `gh` in the desktop session, not over SSH. Over SSH the login
+  Keychain is locked, and `gh auth status` reports a valid login as invalid.
+
+The full run is in [Getting started](../getting-started.md#1-install-the-tools); the contributor
+setup, with the doctor check, is [new-machine.md](new-machine.md#macos-clean-install-end-to-end).
 
 > **Windows is not supported**. himmel runs on Linux and macOS.
 
@@ -264,9 +277,9 @@ deal, and every guard has an off switch (see
 |---|---|---|---|---|
 | **Scope** | `project` | The harness is wired in **this repo's** `.claude/settings.json` | Nothing extra | Everyone who clones the repo inherits it — commit the file deliberately |
 | | `user` | The harness is wired in **`~/.claude/settings.json`** | Nothing extra | Applies to *every* project you open on this machine, including ones you did not mean to gate |
-| **Install profile** | `starter` → `core` | 46 items: hooks, git gates, worktree commands, statusline (claude-hud, cache-expiry line on; legacy bash bar stays opt-in/rollback — [tooling-catalog.md](../tooling-catalog.md#claude-statusline-vendored)), marketplace plugins, the Jira CLI build, and, when qmd is already on the machine, the himmel search collection (no qmd shows a hint, not an error) | `git`, `bash`, `node`, `jq`, `python3` | When your project has no `.pre-commit-config.yaml`, the plain git hooks the installer places refuse a commit on `main` or `master` and a commit message with no ticket reference, so commits move to a branch — that is the point, and it is the thing to try on one repo first |
+| **Install profile** | `starter` → `core` | 49 items: hooks, git gates, worktree commands, statusline (claude-hud, cache-expiry line on; legacy bash bar stays opt-in/rollback — [tooling-catalog.md](../tooling-catalog.md#claude-statusline-vendored)), marketplace plugins. Opt-in on top: the Jira CLI build (`--with-jira`) and qmd search (`--with-qmd`): a download of about 3 GB, the himmel search collection and a qmd server left running on port 8181 (without `bun` there is no qmd and a hint, not an error) | `git`, `bash`, `node`, `jq`, `python3`; `bun` for qmd search | When your project has no `.pre-commit-config.yaml`, the plain git hooks the installer places refuse a commit on `main` or `master` and a commit message with no ticket reference, so commits move to a branch — that is the point, and it is the thing to try on one repo first |
 | | `luna` | `core` plus the second-brain surface: vault scaffold, qmd index, graphify MCP, the clip cadences | `bun`, plus disk for the qmd index | A vault you now have to maintain; the cadences run on a schedule |
-| | `operator` / `custom` | `all` (60 items) / whatever you answer | Everything above | The maintainer's full machine — not an adopter starting point |
+| | `operator` / `custom` | `all` (61 items) / whatever you answer | Everything above | The maintainer's full machine — not an adopter starting point |
 | **Release channel** | unset (no recorded channel) | `git pull --ff-only` on your branch | Nothing | You track the tip, including work in progress — this is the *fallback*, not what a fresh install records |
 | | `stable` | The highest `vX.Y.Z` tag | Nothing | You update only when a release is cut |
 | | `pre` | The highest tag including `-pre.N` | Nothing | Prereleases, so earlier fixes and earlier breakage |
@@ -289,8 +302,13 @@ written tracks the tip.
   `git config user.name`. That is the whole required configuration.
 - **Everything else is opt-in.** The companion vault, Telegram, hermes and Jira
   are all absent until you configure them; the harness runs fully without any of
-  them. Add Jira later by filling the `JIRA_*` values in `.env`; the local CLI
-  needs four values and no cloud ID.
+  them. A core install neither sets up qmd search nor builds the Jira CLI
+  unless asked: `adopt.sh` takes `--with-qmd` and `--with-jira`. The wizard adds
+  them for you: `--with-qmd` for the `luna` and `operator` presets, `--with-jira`
+  for `operator` or a Jira tracker. Add Jira later by filling the `JIRA_*` values
+  in `.env` (the local CLI needs four values and no cloud ID), then re-running
+  from your project root:
+  `bash ~/himmel/scripts/adopt.sh --profile core --scope project --with-jira`.
 - **Handover state:** the install copies the resume and storage-setup scripts,
   so `/handover-setup` and `/handover-resume` run in your project.
   `/handover-setup` asks where cross-session notes live: a folder in your vault
@@ -364,14 +382,20 @@ wired, or the hook id from `.pre-commit-config.yaml`.
   trailers, the doc-freshness warn-only hook, and the backend-routing guard
   (`block-backend-tier.sh`) if you have no Jira.
 - **Keep:** `block-read-secrets.sh` (stops `.env`, `*.pem`, `id_rsa` and
-  friends from reaching the model as tool results) and
-  `block-destructive-commands.sh`. These are the two that fail *closed* around
+  friends from reaching the model as tool results). To block destructive commands
+  too, turn on the `himmel-guard` plugin (next bullet): its
+  `block-destructive-commands.sh` is off by default. Both fail *closed* around
   irreversible harm, and they cost nothing when nothing dangerous is happening.
-- **The `himmel-guard` plugin is on by default.** The starter install enables
-  `himmel-guard@himmel`, which carries the same destructive-command guard as a
-  plugin. To opt out run `/profile disable himmel-guard@himmel`; the
-  [plugin README](../../marketplace/plugins/himmel-guard/README.md#on-by-default-and-how-to-opt-out)
-  covers keeping it off across a reconcile.
+- **The `himmel-guard` plugin is optional.** It is installed but disabled; it
+  carries five safety guards for projects outside himmel. To turn it on for one
+  project, answer `yes` to the wizard's `himmel-guard` question (project scope
+  only, default `no`) or pass `--with-guard-plugin` to `adopt.sh --scope project`;
+  either writes to `settings.local.json` in that project's `.claude/`. You can also run
+  `/profile enable himmel-guard@himmel`; the
+  [plugin README](../../marketplace/plugins/himmel-guard/README.md#optional-how-to-turn-it-on)
+  lists the guards and how to keep it on across a reconcile. If you relied on
+  `himmel-ops` for the busy-loop or web-token guard outside himmel, enable
+  `himmel-guard` to keep it.
 
 **6. Optional subsystems: skip these on a first install.** None of them is part of
 the portable core, and skipping them changes nothing about the hooks or the
@@ -392,7 +416,7 @@ A guard hook wired from two settings layers (user settings, project settings, an
 
 | Where the session runs | Owner | How the other layer stays quiet |
 |---|---|---|
-| Inside a himmel checkout | The project layer (`.claude/settings.json`) | A user layer wired through `scripts/setup-hooks.sh --guardrail-mode global` carries the wrapped form, which goes quiet where a project layer covers the script. `himmelctl install` reads that form as the trio being present and wires nothing more at the user level. The `himmel-guard` plugin command exits 0 when the project settings name `block-destructive-commands.sh`. |
+| Inside a himmel checkout | The project layer (`.claude/settings.json`) | A user layer wired through `scripts/setup-hooks.sh --guardrail-mode global` carries the wrapped form, which goes quiet where a project layer covers the script. `himmelctl install` reads that form as the trio being present and wires nothing more at the user level. An enabled `himmel-guard` plugin guard exits 0 when the project settings name it, or when `himmel-ops` is enabled and himmel already runs the same guard there. |
 | An adopted repo with no project entry | The user layer | The install wires the hooks there, and they run in every repo. |
 
 A machine with the raw user-level wire, not the wrapped form, still guards every repo, and inside a himmel checkout each trio hook runs twice per call. The doctor reports that as a WARN: drop the raw user entry with `scripts/lib/unwire-pretooluse-hooks.sh`. `himmelctl ensure` never asks about a machine-wide guardrail install; `scripts/setup-hooks.sh --guardrail-mode global` remains a manual option.
@@ -423,38 +447,13 @@ installer cannot run and you need the portable core anyway. If you end up here,
 that is a bug worth reporting, not a supported second path, and
 `/himmel-doctor` is the first thing to try instead.
 
-The portable core needs `bash` 3.2+, `git`, `jq`, `python3`. Copy these files
-from the himmel clone into your repo, **keeping the relative paths** (the hooks
-source their libraries relative to their own location):
+The portable core needs `bash` 3.2+, `git`, `jq`, `python3`. Copy every file
+named in the `PORTABLE_FILES` array of `scripts/adopt.sh` from the himmel clone
+into your repo, **keeping the relative paths** (the hooks source their libraries
+relative to their own location). That array is the installer's own list, so it
+carries every library the three hooks below load.
 
-```text
-scripts/hooks/auto-approve-safe-bash.sh
-scripts/hooks/block-edit-on-main.sh
-scripts/hooks/block-read-secrets.sh
-scripts/hooks/lib/guard-unwrap.sh
-scripts/hooks/lib/shell-tokenize.sh
-scripts/lib/guard-empty-expansion.sh
-scripts/lib/bash-ast.sh
-scripts/guardrails/lib.sh
-scripts/lib/py-armor.sh
-scripts/lib/prim.sh
-scripts/lib/canon-path.sh
-scripts/lib/project-mode.sh
-scripts/lib/forge.sh
-scripts/lib/forge-github.sh
-scripts/lib/forge-bitbucket.sh
-scripts/lib/coderabbit-trigger-ledger.sh
-scripts/lib/coderabbit-available.sh
-scripts/lib/branch-shipped.sh
-scripts/lib/worktree-inuse.sh
-scripts/lib/worktree-fresh-lock.sh
-scripts/clean-garden.sh
-scripts/worktree.sh
-scripts/clean.sh
-scripts/_new-worktree.sh
-```
-
-Make them executable, then wire the three hooks into your repo's
+Make the scripts executable, then wire the three hooks into your repo's
 `.claude/settings.json`:
 
 ```json

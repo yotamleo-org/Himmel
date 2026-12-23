@@ -3,234 +3,234 @@
 ## input sha256: 1b5537a4cde979e7331982ea72082b7a1254ea61c7a52884f511da8d0320c320 (the full tick-pool-336207876.rows)
 ## The capture's own chief doc is unknown, so the doc is a stub with no pool-disposition lines.
 ## Plan finding P29 is answered by the chief's ruling (DZ 2026-11-27).
-# pool-dispatchable HIMMEL-10012
-# pool-dispatchable HIMMEL-10069
-# pool-dispatchable HIMMEL-10205
-# pool-dispatchable HIMMEL-10215
-# pool-dispatchable HIMMEL-10216
-# pool-dispatchable HIMMEL-10222
-# pool-dispatchable HIMMEL-10240
-# pool-dispatchable HIMMEL-10246
-# pool-dispatchable HIMMEL-10256
-# pool-dispatchable HIMMEL-10258
-# pool-dispatchable HIMMEL-10260
-# pool-dispatchable HIMMEL-10264
-# pool-dispatchable HIMMEL-10265
-# pool-dispatchable HIMMEL-6546
-# pool-dispatchable HIMMEL-7490
-# pool-dispatchable HIMMEL-7637
-# pool-dispatchable HIMMEL-8020
-# pool-dispatchable HIMMEL-8139
-# pool-dispatchable HIMMEL-8247
-# pool-dispatchable HIMMEL-8691
-# pool-dispatchable HIMMEL-8967
-# pool-dispatchable HIMMEL-9246
-# pool-dispatchable HIMMEL-9423
-# pool-dispatchable HIMMEL-9432
-# pool-dispatchable HIMMEL-9467
-# pool-dispatchable HIMMEL-9503
-# pool-dispatchable HIMMEL-9560
-# pool-dispatchable HIMMEL-9564
-# pool-dispatchable HIMMEL-9603
-# pool-dispatchable HIMMEL-9680
-# pool-dispatchable HIMMEL-9716
-# pool-dispatchable HIMMEL-9723
-# pool-dispatchable HIMMEL-9816
-# pool-dispatchable HIMMEL-9823
-# pool-dispatchable HIMMEL-9824
-# pool-dispatchable HIMMEL-9837
-# pool-dispatchable HIMMEL-9840
-# pool-dispatchable HIMMEL-9844
-# pool-dispatchable HIMMEL-9848
-# pool-dispatchable HIMMEL-9849
-# pool-dispatchable HIMMEL-9856
-# pool-dispatchable HIMMEL-9885
-# pool-dispatchable HIMMEL-9914
-# pool-dispatchable HIMMEL-9915
-# pool-dispatchable HIMMEL-9945
-# pool-dispatchable HIMMEL-9970
-# pool-dispatchable HIMMEL-9975
-# pool-dispatchable HIMMEL-9980
+# pool-dispatchable @@KP@@-10012
+# pool-dispatchable @@KP@@-10069
+# pool-dispatchable @@KP@@-10205
+# pool-dispatchable @@KP@@-10215
+# pool-dispatchable @@KP@@-10216
+# pool-dispatchable @@KP@@-10222
+# pool-dispatchable @@KP@@-10240
+# pool-dispatchable @@KP@@-10246
+# pool-dispatchable @@KP@@-10256
+# pool-dispatchable @@KP@@-10258
+# pool-dispatchable @@KP@@-10260
+# pool-dispatchable @@KP@@-10264
+# pool-dispatchable @@KP@@-10265
+# pool-dispatchable @@KP@@-6546
+# pool-dispatchable @@KP@@-7490
+# pool-dispatchable @@KP@@-7637
+# pool-dispatchable @@KP@@-8020
+# pool-dispatchable @@KP@@-8139
+# pool-dispatchable @@KP@@-8247
+# pool-dispatchable @@KP@@-8691
+# pool-dispatchable @@KP@@-8967
+# pool-dispatchable @@KP@@-9246
+# pool-dispatchable @@KP@@-9423
+# pool-dispatchable @@KP@@-9432
+# pool-dispatchable @@KP@@-9467
+# pool-dispatchable @@KP@@-9503
+# pool-dispatchable @@KP@@-9560
+# pool-dispatchable @@KP@@-9564
+# pool-dispatchable @@KP@@-9603
+# pool-dispatchable @@KP@@-9680
+# pool-dispatchable @@KP@@-9716
+# pool-dispatchable @@KP@@-9723
+# pool-dispatchable @@KP@@-9816
+# pool-dispatchable @@KP@@-9823
+# pool-dispatchable @@KP@@-9824
+# pool-dispatchable @@KP@@-9837
+# pool-dispatchable @@KP@@-9840
+# pool-dispatchable @@KP@@-9844
+# pool-dispatchable @@KP@@-9848
+# pool-dispatchable @@KP@@-9849
+# pool-dispatchable @@KP@@-9856
+# pool-dispatchable @@KP@@-9885
+# pool-dispatchable @@KP@@-9914
+# pool-dispatchable @@KP@@-9915
+# pool-dispatchable @@KP@@-9945
+# pool-dispatchable @@KP@@-9970
+# pool-dispatchable @@KP@@-9975
+# pool-dispatchable @@KP@@-9980
 # readiness v1.1.3 blocked=0 chief-sign=0 rows-stale=0
 # pool-counts 120/8/17/103
-# pool-unresolved classification HIMMEL-10033 classification none (cloud-route gave no verdict)
-# pool-unresolved classification HIMMEL-10210 classification none (cloud-route gave no verdict)
-# pool-unresolved classification HIMMEL-10227 classification none (cloud-route gave no verdict)
-# pool-unresolved classification HIMMEL-10278 classification none (cloud-route gave no verdict)
-# pool-unresolved classification HIMMEL-10321 classification none (cloud-route gave no verdict)
-# pool-unresolved classification HIMMEL-10322 classification none (cloud-route gave no verdict)
-# pool-unresolved classification HIMMEL-10325 classification none (cloud-route gave no verdict)
-# pool-unresolved classification HIMMEL-10329 classification none (cloud-route gave no verdict)
-# pool-unresolved classification HIMMEL-8674 classification none (cloud-route gave no verdict)
-# pool-unresolved classification HIMMEL-8935 classification none (cloud-route gave no verdict)
-# pool-unresolved classification HIMMEL-9029 classification none (cloud-route gave no verdict)
-# pool-unresolved classification HIMMEL-9082 classification none (cloud-route gave no verdict)
-# pool-unresolved classification HIMMEL-9190 classification none (cloud-route gave no verdict)
-# pool-unresolved classification HIMMEL-9201 classification none (cloud-route gave no verdict)
-# pool-unresolved classification HIMMEL-9335 classification none (cloud-route gave no verdict)
-# pool-unresolved classification HIMMEL-9818 classification none (cloud-route gave no verdict)
-# pool-unresolved classification HIMMEL-9932 classification none (cloud-route gave no verdict)
-# pool-unresolved label HIMMEL-9252 label held
-# pool-unresolved listed HIMMEL-10012 listed RESUME
-# pool-unresolved listed HIMMEL-10069 listed RESUME
-# pool-unresolved listed HIMMEL-10215 listed RESUME
-# pool-unresolved listed HIMMEL-10216 listed RESUME
-# pool-unresolved listed HIMMEL-10222 listed RESUME
-# pool-unresolved listed HIMMEL-10240 listed RESUME
-# pool-unresolved listed HIMMEL-10246 listed RESUME
-# pool-unresolved listed HIMMEL-10256 listed RESUME
-# pool-unresolved listed HIMMEL-10258 listed RESUME
-# pool-unresolved listed HIMMEL-10260 listed RESUME
-# pool-unresolved listed HIMMEL-10264 listed RESUME
-# pool-unresolved listed HIMMEL-10282 listed MERGED-NOT-CLOSED
-# pool-unresolved listed HIMMEL-7490 listed RESUME
-# pool-unresolved listed HIMMEL-8020 listed RESUME
-# pool-unresolved listed HIMMEL-8139 listed RESUME
-# pool-unresolved listed HIMMEL-8247 listed RESUME
-# pool-unresolved listed HIMMEL-8691 listed RESUME
-# pool-unresolved listed HIMMEL-8967 listed RESUME
-# pool-unresolved listed HIMMEL-9246 listed RESUME
-# pool-unresolved listed HIMMEL-9423 listed RESUME
-# pool-unresolved listed HIMMEL-9432 listed RESUME
-# pool-unresolved listed HIMMEL-9467 listed RESUME
-# pool-unresolved listed HIMMEL-9503 listed RESUME
-# pool-unresolved listed HIMMEL-9560 listed RESUME
-# pool-unresolved listed HIMMEL-9564 listed RESUME
-# pool-unresolved listed HIMMEL-9603 listed RESUME
-# pool-unresolved listed HIMMEL-9680 listed RESUME
-# pool-unresolved listed HIMMEL-9716 listed RESUME
-# pool-unresolved listed HIMMEL-9816 listed RESUME
-# pool-unresolved listed HIMMEL-9823 listed RESUME
-# pool-unresolved listed HIMMEL-9824 listed RESUME
-# pool-unresolved listed HIMMEL-9837 listed RESUME
-# pool-unresolved listed HIMMEL-9840 listed RESUME
-# pool-unresolved listed HIMMEL-9844 listed RESUME
-# pool-unresolved listed HIMMEL-9848 listed RESUME
-# pool-unresolved listed HIMMEL-9849 listed RESUME
-# pool-unresolved listed HIMMEL-9856 listed RESUME
-# pool-unresolved listed HIMMEL-9885 listed RESUME
-# pool-unresolved listed HIMMEL-9914 listed RESUME
-# pool-unresolved listed HIMMEL-9915 listed RESUME
-# pool-unresolved listed HIMMEL-9945 listed RESUME
-# pool-unresolved listed HIMMEL-9975 listed RESUME
-# pool-unresolved listed HIMMEL-9980 listed RESUME
-# pool-unresolved no-scope HIMMEL-10259 no-scope (nothing says what it writes: a chief question)
-# pool-unresolved no-scope HIMMEL-9953 no-scope (nothing says what it writes: a chief question)
-# pool-unresolved partial-merge HIMMEL-10043 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
-# pool-unresolved partial-merge HIMMEL-10088 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
-# pool-unresolved partial-merge HIMMEL-10194 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
-# pool-unresolved partial-merge HIMMEL-10253 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
-# pool-unresolved partial-merge HIMMEL-6829 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
-# pool-unresolved partial-merge HIMMEL-7006 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
-# pool-unresolved partial-merge HIMMEL-8823 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
-# pool-unresolved partial-merge HIMMEL-9080 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
-# pool-unresolved partial-merge HIMMEL-9166 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
-# pool-unresolved partial-merge HIMMEL-9342 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
-# pool-unresolved partial-merge HIMMEL-9422 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
-# pool-unresolved partial-merge HIMMEL-9525 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
-# pool-unresolved partial-merge HIMMEL-9556 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
-# pool-unresolved partial-merge HIMMEL-9725 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
-# pool-unresolved partial-merge HIMMEL-9916 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
-# pool-unresolved partial-merge HIMMEL-9917 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
-# pool-unresolved partial-merge HIMMEL-9935 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
-# pool-unresolved partial-merge HIMMEL-9973 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
-# pool-unresolved proof HIMMEL-10228 proof missing: DoD, Proof (the ticket-standard checker could not read the body: rc 2)
-# pool-unresolved proof HIMMEL-10229 proof missing: DoD, Proof (the ticket-standard checker could not read the body: rc 2)
-# pool-unresolved proof HIMMEL-10231 proof missing: DoD, Proof (the ticket-standard checker could not read the body: rc 2)
-# pool-unresolved proof HIMMEL-10239 proof missing: DoD, Proof (the ticket-standard checker could not read the body: rc 2)
-# pool-unresolved proof HIMMEL-10241 proof missing: DoD, Proof (the ticket-standard checker could not read the body: rc 2)
-# pool-unresolved proof HIMMEL-10255 proof missing: DoD, Proof (the ticket-standard checker could not read the body: rc 2)
-# pool-unresolved proof HIMMEL-10257 proof missing: DoD, Proof (the ticket-standard checker could not read the body: rc 2)
-# pool-unresolved proof HIMMEL-10261 proof missing: DoD, Proof (the ticket-standard checker could not read the body: rc 2)
-# pool-unresolved proof HIMMEL-10311 proof missing: DoD, Proof (the ticket-standard checker could not read the body: rc 2)
-# pool-unresolved proof HIMMEL-10315 proof missing: DoD, Proof (the ticket-standard checker could not read the body: rc 2)
-# pool-unresolved proof HIMMEL-10318 proof missing: DoD, Proof (the ticket-standard checker could not read the body: rc 2)
-# pool-unresolved proof HIMMEL-10319 proof missing: DoD, Proof (the ticket-standard checker could not read the body: rc 2)
-# pool-unresolved proof HIMMEL-10332 proof missing: DoD, Proof (the ticket-standard checker could not read the body: rc 2)
-# pool-unresolved proof HIMMEL-8474 proof missing: DoD, Proof (the ticket-standard checker could not read the body: rc 2)
-# pool-unresolved proof HIMMEL-8915 proof missing: DoD, Proof (the ticket-standard checker could not read the body: rc 2)
-# pool-unresolved proof HIMMEL-9174 proof missing: Proof
-# pool-unresolved proof HIMMEL-9668 proof missing: Proof
-# pool-unresolved type HIMMEL-9330 type Epic
-# pool-unresolved type HIMMEL-9426 type Epic
-# pool-unresolved unowned HIMMEL-10208 unowned In Progress (no worker, no open PR; not listed: held, blocked, parked or unread)
-# pool-unresolved unowned HIMMEL-9001 unowned In Progress (no worker, no open PR; not listed: held, blocked, parked or unread)
-# pool-unresolved unowned HIMMEL-9229 unowned In Progress (no worker, no open PR; not listed: held, blocked, parked or unread)
-# pool-left-out HIMMEL-10011 blocker HIMMEL-10216 (In Progress, live)
-# pool-left-out HIMMEL-10033 classification none (cloud-route gave no verdict)
-# pool-left-out HIMMEL-10043 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
-# pool-left-out HIMMEL-10088 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
-# pool-left-out HIMMEL-10091 blocker HIMMEL-10033 (To Do, live)
-# pool-left-out HIMMEL-10194 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
-# pool-left-out HIMMEL-10208 unowned In Progress (no worker, no open PR; not listed: held, blocked, parked or unread)
-# pool-left-out HIMMEL-10210 classification none (cloud-route gave no verdict)
-# pool-left-out HIMMEL-10217 blocker HIMMEL-10215 (In Progress, live), HIMMEL-10264 (In Progress, live)
-# pool-left-out HIMMEL-10218 blocker HIMMEL-10215 (In Progress, live), HIMMEL-10216 (In Progress, live), HIMMEL-10264 (In Progress, live)
-# pool-left-out HIMMEL-10219 blocker HIMMEL-10218 (To Do, live), HIMMEL-10216 (In Progress, live)
-# pool-left-out HIMMEL-10220 blocker HIMMEL-10194 (To Do, live)
-# pool-left-out HIMMEL-10227 classification none (cloud-route gave no verdict)
-# pool-left-out HIMMEL-10228 proof missing: DoD, Proof (the ticket-standard checker could not read the body: rc 2)
-# pool-left-out HIMMEL-10229 proof missing: DoD, Proof (the ticket-standard checker could not read the body: rc 2)
-# pool-left-out HIMMEL-10231 proof missing: DoD, Proof (the ticket-standard checker could not read the body: rc 2)
-# pool-left-out HIMMEL-10239 proof missing: DoD, Proof (the ticket-standard checker could not read the body: rc 2)
-# pool-left-out HIMMEL-10241 proof missing: DoD, Proof (the ticket-standard checker could not read the body: rc 2)
-# pool-left-out HIMMEL-10253 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
-# pool-left-out HIMMEL-10255 proof missing: DoD, Proof (the ticket-standard checker could not read the body: rc 2)
-# pool-left-out HIMMEL-10257 proof missing: DoD, Proof (the ticket-standard checker could not read the body: rc 2)
-# pool-left-out HIMMEL-10259 no-scope (nothing says what it writes: a chief question)
-# pool-left-out HIMMEL-10261 proof missing: DoD, Proof (the ticket-standard checker could not read the body: rc 2)
-# pool-left-out HIMMEL-10278 classification none (cloud-route gave no verdict)
-# pool-left-out HIMMEL-10282 listed MERGED-NOT-CLOSED
-# pool-left-out HIMMEL-10309 in-flight owned by open PR 5570
-# pool-left-out HIMMEL-10310 in-flight owned by the --owners list
-# pool-left-out HIMMEL-10311 proof missing: DoD, Proof (the ticket-standard checker could not read the body: rc 2)
-# pool-left-out HIMMEL-10312 in-flight owned by open PR 5564
-# pool-left-out HIMMEL-10315 proof missing: DoD, Proof (the ticket-standard checker could not read the body: rc 2)
-# pool-left-out HIMMEL-10317 owned by open PR 5565
-# pool-left-out HIMMEL-10318 proof missing: DoD, Proof (the ticket-standard checker could not read the body: rc 2)
-# pool-left-out HIMMEL-10319 proof missing: DoD, Proof (the ticket-standard checker could not read the body: rc 2)
-# pool-left-out HIMMEL-10321 classification none (cloud-route gave no verdict)
-# pool-left-out HIMMEL-10322 classification none (cloud-route gave no verdict)
-# pool-left-out HIMMEL-10323 in-flight owned by open PR 5571
-# pool-left-out HIMMEL-10324 owned by open PR 5565
-# pool-left-out HIMMEL-10325 classification none (cloud-route gave no verdict)
-# pool-left-out HIMMEL-10329 classification none (cloud-route gave no verdict)
-# pool-left-out HIMMEL-10331 in-flight owned by open PR 5572
-# pool-left-out HIMMEL-10332 proof missing: DoD, Proof (the ticket-standard checker could not read the body: rc 2)
-# pool-left-out HIMMEL-6829 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
-# pool-left-out HIMMEL-7006 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
-# pool-left-out HIMMEL-7691 in-flight owned by the --owners list
-# pool-left-out HIMMEL-8474 proof missing: DoD, Proof (the ticket-standard checker could not read the body: rc 2)
-# pool-left-out HIMMEL-8674 classification none (cloud-route gave no verdict)
-# pool-left-out HIMMEL-8731 blocker HIMMEL-10278 (To Do, live)
-# pool-left-out HIMMEL-8823 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
-# pool-left-out HIMMEL-8915 proof missing: DoD, Proof (the ticket-standard checker could not read the body: rc 2)
-# pool-left-out HIMMEL-8935 classification none (cloud-route gave no verdict)
-# pool-left-out HIMMEL-9001 unowned In Progress (no worker, no open PR; not listed: held, blocked, parked or unread)
-# pool-left-out HIMMEL-9029 classification none (cloud-route gave no verdict)
-# pool-left-out HIMMEL-9080 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
-# pool-left-out HIMMEL-9082 classification none (cloud-route gave no verdict)
-# pool-left-out HIMMEL-9166 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
-# pool-left-out HIMMEL-9174 proof missing: Proof
-# pool-left-out HIMMEL-9190 classification none (cloud-route gave no verdict)
-# pool-left-out HIMMEL-9201 classification none (cloud-route gave no verdict)
-# pool-left-out HIMMEL-9229 unowned In Progress (no worker, no open PR; not listed: held, blocked, parked or unread)
-# pool-left-out HIMMEL-9252 label held
-# pool-left-out HIMMEL-9330 type Epic
-# pool-left-out HIMMEL-9335 classification none (cloud-route gave no verdict)
-# pool-left-out HIMMEL-9342 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
-# pool-left-out HIMMEL-9422 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
-# pool-left-out HIMMEL-9426 type Epic
-# pool-left-out HIMMEL-9525 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
-# pool-left-out HIMMEL-9556 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
-# pool-left-out HIMMEL-9668 proof missing: Proof
-# pool-left-out HIMMEL-9725 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
-# pool-left-out HIMMEL-9763 blocker HIMMEL-8474 (To Do, live)
-# pool-left-out HIMMEL-9800 blocker HIMMEL-9844 (To Do, live)
-# pool-left-out HIMMEL-9818 classification none (cloud-route gave no verdict)
-# pool-left-out HIMMEL-9916 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
-# pool-left-out HIMMEL-9917 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
-# pool-left-out HIMMEL-9932 classification none (cloud-route gave no verdict)
-# pool-left-out HIMMEL-9935 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
-# pool-left-out HIMMEL-9953 no-scope (nothing says what it writes: a chief question)
-# pool-left-out HIMMEL-9973 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
+# pool-unresolved classification @@KP@@-10033 classification none (cloud-route gave no verdict)
+# pool-unresolved classification @@KP@@-10210 classification none (cloud-route gave no verdict)
+# pool-unresolved classification @@KP@@-10227 classification none (cloud-route gave no verdict)
+# pool-unresolved classification @@KP@@-10278 classification none (cloud-route gave no verdict)
+# pool-unresolved classification @@KP@@-10321 classification none (cloud-route gave no verdict)
+# pool-unresolved classification @@KP@@-10322 classification none (cloud-route gave no verdict)
+# pool-unresolved classification @@KP@@-10325 classification none (cloud-route gave no verdict)
+# pool-unresolved classification @@KP@@-10329 classification none (cloud-route gave no verdict)
+# pool-unresolved classification @@KP@@-8674 classification none (cloud-route gave no verdict)
+# pool-unresolved classification @@KP@@-8935 classification none (cloud-route gave no verdict)
+# pool-unresolved classification @@KP@@-9029 classification none (cloud-route gave no verdict)
+# pool-unresolved classification @@KP@@-9082 classification none (cloud-route gave no verdict)
+# pool-unresolved classification @@KP@@-9190 classification none (cloud-route gave no verdict)
+# pool-unresolved classification @@KP@@-9201 classification none (cloud-route gave no verdict)
+# pool-unresolved classification @@KP@@-9335 classification none (cloud-route gave no verdict)
+# pool-unresolved classification @@KP@@-9818 classification none (cloud-route gave no verdict)
+# pool-unresolved classification @@KP@@-9932 classification none (cloud-route gave no verdict)
+# pool-unresolved label @@KP@@-9252 label held
+# pool-unresolved listed @@KP@@-10012 listed RESUME
+# pool-unresolved listed @@KP@@-10069 listed RESUME
+# pool-unresolved listed @@KP@@-10215 listed RESUME
+# pool-unresolved listed @@KP@@-10216 listed RESUME
+# pool-unresolved listed @@KP@@-10222 listed RESUME
+# pool-unresolved listed @@KP@@-10240 listed RESUME
+# pool-unresolved listed @@KP@@-10246 listed RESUME
+# pool-unresolved listed @@KP@@-10256 listed RESUME
+# pool-unresolved listed @@KP@@-10258 listed RESUME
+# pool-unresolved listed @@KP@@-10260 listed RESUME
+# pool-unresolved listed @@KP@@-10264 listed RESUME
+# pool-unresolved listed @@KP@@-10282 listed MERGED-NOT-CLOSED
+# pool-unresolved listed @@KP@@-7490 listed RESUME
+# pool-unresolved listed @@KP@@-8020 listed RESUME
+# pool-unresolved listed @@KP@@-8139 listed RESUME
+# pool-unresolved listed @@KP@@-8247 listed RESUME
+# pool-unresolved listed @@KP@@-8691 listed RESUME
+# pool-unresolved listed @@KP@@-8967 listed RESUME
+# pool-unresolved listed @@KP@@-9246 listed RESUME
+# pool-unresolved listed @@KP@@-9423 listed RESUME
+# pool-unresolved listed @@KP@@-9432 listed RESUME
+# pool-unresolved listed @@KP@@-9467 listed RESUME
+# pool-unresolved listed @@KP@@-9503 listed RESUME
+# pool-unresolved listed @@KP@@-9560 listed RESUME
+# pool-unresolved listed @@KP@@-9564 listed RESUME
+# pool-unresolved listed @@KP@@-9603 listed RESUME
+# pool-unresolved listed @@KP@@-9680 listed RESUME
+# pool-unresolved listed @@KP@@-9716 listed RESUME
+# pool-unresolved listed @@KP@@-9816 listed RESUME
+# pool-unresolved listed @@KP@@-9823 listed RESUME
+# pool-unresolved listed @@KP@@-9824 listed RESUME
+# pool-unresolved listed @@KP@@-9837 listed RESUME
+# pool-unresolved listed @@KP@@-9840 listed RESUME
+# pool-unresolved listed @@KP@@-9844 listed RESUME
+# pool-unresolved listed @@KP@@-9848 listed RESUME
+# pool-unresolved listed @@KP@@-9849 listed RESUME
+# pool-unresolved listed @@KP@@-9856 listed RESUME
+# pool-unresolved listed @@KP@@-9885 listed RESUME
+# pool-unresolved listed @@KP@@-9914 listed RESUME
+# pool-unresolved listed @@KP@@-9915 listed RESUME
+# pool-unresolved listed @@KP@@-9945 listed RESUME
+# pool-unresolved listed @@KP@@-9975 listed RESUME
+# pool-unresolved listed @@KP@@-9980 listed RESUME
+# pool-unresolved no-scope @@KP@@-10259 no-scope (nothing says what it writes: a chief question)
+# pool-unresolved no-scope @@KP@@-9953 no-scope (nothing says what it writes: a chief question)
+# pool-unresolved partial-merge @@KP@@-10043 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
+# pool-unresolved partial-merge @@KP@@-10088 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
+# pool-unresolved partial-merge @@KP@@-10194 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
+# pool-unresolved partial-merge @@KP@@-10253 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
+# pool-unresolved partial-merge @@KP@@-6829 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
+# pool-unresolved partial-merge @@KP@@-7006 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
+# pool-unresolved partial-merge @@KP@@-8823 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
+# pool-unresolved partial-merge @@KP@@-9080 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
+# pool-unresolved partial-merge @@KP@@-9166 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
+# pool-unresolved partial-merge @@KP@@-9342 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
+# pool-unresolved partial-merge @@KP@@-9422 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
+# pool-unresolved partial-merge @@KP@@-9525 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
+# pool-unresolved partial-merge @@KP@@-9556 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
+# pool-unresolved partial-merge @@KP@@-9725 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
+# pool-unresolved partial-merge @@KP@@-9916 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
+# pool-unresolved partial-merge @@KP@@-9917 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
+# pool-unresolved partial-merge @@KP@@-9935 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
+# pool-unresolved partial-merge @@KP@@-9973 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
+# pool-unresolved proof @@KP@@-10228 proof missing: DoD, Proof (the ticket-standard checker could not read the body: rc 2)
+# pool-unresolved proof @@KP@@-10229 proof missing: DoD, Proof (the ticket-standard checker could not read the body: rc 2)
+# pool-unresolved proof @@KP@@-10231 proof missing: DoD, Proof (the ticket-standard checker could not read the body: rc 2)
+# pool-unresolved proof @@KP@@-10239 proof missing: DoD, Proof (the ticket-standard checker could not read the body: rc 2)
+# pool-unresolved proof @@KP@@-10241 proof missing: DoD, Proof (the ticket-standard checker could not read the body: rc 2)
+# pool-unresolved proof @@KP@@-10255 proof missing: DoD, Proof (the ticket-standard checker could not read the body: rc 2)
+# pool-unresolved proof @@KP@@-10257 proof missing: DoD, Proof (the ticket-standard checker could not read the body: rc 2)
+# pool-unresolved proof @@KP@@-10261 proof missing: DoD, Proof (the ticket-standard checker could not read the body: rc 2)
+# pool-unresolved proof @@KP@@-10311 proof missing: DoD, Proof (the ticket-standard checker could not read the body: rc 2)
+# pool-unresolved proof @@KP@@-10315 proof missing: DoD, Proof (the ticket-standard checker could not read the body: rc 2)
+# pool-unresolved proof @@KP@@-10318 proof missing: DoD, Proof (the ticket-standard checker could not read the body: rc 2)
+# pool-unresolved proof @@KP@@-10319 proof missing: DoD, Proof (the ticket-standard checker could not read the body: rc 2)
+# pool-unresolved proof @@KP@@-10332 proof missing: DoD, Proof (the ticket-standard checker could not read the body: rc 2)
+# pool-unresolved proof @@KP@@-8474 proof missing: DoD, Proof (the ticket-standard checker could not read the body: rc 2)
+# pool-unresolved proof @@KP@@-8915 proof missing: DoD, Proof (the ticket-standard checker could not read the body: rc 2)
+# pool-unresolved proof @@KP@@-9174 proof missing: Proof
+# pool-unresolved proof @@KP@@-9668 proof missing: Proof
+# pool-unresolved type @@KP@@-9330 type Epic
+# pool-unresolved type @@KP@@-9426 type Epic
+# pool-unresolved unowned @@KP@@-10208 unowned In Progress (no worker, no open PR; not listed: held, blocked, parked or unread)
+# pool-unresolved unowned @@KP@@-9001 unowned In Progress (no worker, no open PR; not listed: held, blocked, parked or unread)
+# pool-unresolved unowned @@KP@@-9229 unowned In Progress (no worker, no open PR; not listed: held, blocked, parked or unread)
+# pool-left-out @@KP@@-10011 blocker @@KP@@-10216 (In Progress, live)
+# pool-left-out @@KP@@-10033 classification none (cloud-route gave no verdict)
+# pool-left-out @@KP@@-10043 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
+# pool-left-out @@KP@@-10088 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
+# pool-left-out @@KP@@-10091 blocker @@KP@@-10033 (To Do, live)
+# pool-left-out @@KP@@-10194 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
+# pool-left-out @@KP@@-10208 unowned In Progress (no worker, no open PR; not listed: held, blocked, parked or unread)
+# pool-left-out @@KP@@-10210 classification none (cloud-route gave no verdict)
+# pool-left-out @@KP@@-10217 blocker @@KP@@-10215 (In Progress, live), @@KP@@-10264 (In Progress, live)
+# pool-left-out @@KP@@-10218 blocker @@KP@@-10215 (In Progress, live), @@KP@@-10216 (In Progress, live), @@KP@@-10264 (In Progress, live)
+# pool-left-out @@KP@@-10219 blocker @@KP@@-10218 (To Do, live), @@KP@@-10216 (In Progress, live)
+# pool-left-out @@KP@@-10220 blocker @@KP@@-10194 (To Do, live)
+# pool-left-out @@KP@@-10227 classification none (cloud-route gave no verdict)
+# pool-left-out @@KP@@-10228 proof missing: DoD, Proof (the ticket-standard checker could not read the body: rc 2)
+# pool-left-out @@KP@@-10229 proof missing: DoD, Proof (the ticket-standard checker could not read the body: rc 2)
+# pool-left-out @@KP@@-10231 proof missing: DoD, Proof (the ticket-standard checker could not read the body: rc 2)
+# pool-left-out @@KP@@-10239 proof missing: DoD, Proof (the ticket-standard checker could not read the body: rc 2)
+# pool-left-out @@KP@@-10241 proof missing: DoD, Proof (the ticket-standard checker could not read the body: rc 2)
+# pool-left-out @@KP@@-10253 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
+# pool-left-out @@KP@@-10255 proof missing: DoD, Proof (the ticket-standard checker could not read the body: rc 2)
+# pool-left-out @@KP@@-10257 proof missing: DoD, Proof (the ticket-standard checker could not read the body: rc 2)
+# pool-left-out @@KP@@-10259 no-scope (nothing says what it writes: a chief question)
+# pool-left-out @@KP@@-10261 proof missing: DoD, Proof (the ticket-standard checker could not read the body: rc 2)
+# pool-left-out @@KP@@-10278 classification none (cloud-route gave no verdict)
+# pool-left-out @@KP@@-10282 listed MERGED-NOT-CLOSED
+# pool-left-out @@KP@@-10309 in-flight owned by open PR 5570
+# pool-left-out @@KP@@-10310 in-flight owned by the --owners list
+# pool-left-out @@KP@@-10311 proof missing: DoD, Proof (the ticket-standard checker could not read the body: rc 2)
+# pool-left-out @@KP@@-10312 in-flight owned by open PR 5564
+# pool-left-out @@KP@@-10315 proof missing: DoD, Proof (the ticket-standard checker could not read the body: rc 2)
+# pool-left-out @@KP@@-10317 owned by open PR 5565
+# pool-left-out @@KP@@-10318 proof missing: DoD, Proof (the ticket-standard checker could not read the body: rc 2)
+# pool-left-out @@KP@@-10319 proof missing: DoD, Proof (the ticket-standard checker could not read the body: rc 2)
+# pool-left-out @@KP@@-10321 classification none (cloud-route gave no verdict)
+# pool-left-out @@KP@@-10322 classification none (cloud-route gave no verdict)
+# pool-left-out @@KP@@-10323 in-flight owned by open PR 5571
+# pool-left-out @@KP@@-10324 owned by open PR 5565
+# pool-left-out @@KP@@-10325 classification none (cloud-route gave no verdict)
+# pool-left-out @@KP@@-10329 classification none (cloud-route gave no verdict)
+# pool-left-out @@KP@@-10331 in-flight owned by open PR 5572
+# pool-left-out @@KP@@-10332 proof missing: DoD, Proof (the ticket-standard checker could not read the body: rc 2)
+# pool-left-out @@KP@@-6829 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
+# pool-left-out @@KP@@-7006 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
+# pool-left-out @@KP@@-7691 in-flight owned by the --owners list
+# pool-left-out @@KP@@-8474 proof missing: DoD, Proof (the ticket-standard checker could not read the body: rc 2)
+# pool-left-out @@KP@@-8674 classification none (cloud-route gave no verdict)
+# pool-left-out @@KP@@-8731 blocker @@KP@@-10278 (To Do, live)
+# pool-left-out @@KP@@-8823 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
+# pool-left-out @@KP@@-8915 proof missing: DoD, Proof (the ticket-standard checker could not read the body: rc 2)
+# pool-left-out @@KP@@-8935 classification none (cloud-route gave no verdict)
+# pool-left-out @@KP@@-9001 unowned In Progress (no worker, no open PR; not listed: held, blocked, parked or unread)
+# pool-left-out @@KP@@-9029 classification none (cloud-route gave no verdict)
+# pool-left-out @@KP@@-9080 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
+# pool-left-out @@KP@@-9082 classification none (cloud-route gave no verdict)
+# pool-left-out @@KP@@-9166 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
+# pool-left-out @@KP@@-9174 proof missing: Proof
+# pool-left-out @@KP@@-9190 classification none (cloud-route gave no verdict)
+# pool-left-out @@KP@@-9201 classification none (cloud-route gave no verdict)
+# pool-left-out @@KP@@-9229 unowned In Progress (no worker, no open PR; not listed: held, blocked, parked or unread)
+# pool-left-out @@KP@@-9252 label held
+# pool-left-out @@KP@@-9330 type Epic
+# pool-left-out @@KP@@-9335 classification none (cloud-route gave no verdict)
+# pool-left-out @@KP@@-9342 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
+# pool-left-out @@KP@@-9422 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
+# pool-left-out @@KP@@-9426 type Epic
+# pool-left-out @@KP@@-9525 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
+# pool-left-out @@KP@@-9556 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
+# pool-left-out @@KP@@-9668 proof missing: Proof
+# pool-left-out @@KP@@-9725 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
+# pool-left-out @@KP@@-9763 blocker @@KP@@-8474 (To Do, live)
+# pool-left-out @@KP@@-9800 blocker @@KP@@-9844 (To Do, live)
+# pool-left-out @@KP@@-9818 classification none (cloud-route gave no verdict)
+# pool-left-out @@KP@@-9916 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
+# pool-left-out @@KP@@-9917 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
+# pool-left-out @@KP@@-9932 classification none (cloud-route gave no verdict)
+# pool-left-out @@KP@@-9935 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)
+# pool-left-out @@KP@@-9953 no-scope (nothing says what it writes: a chief question)
+# pool-left-out @@KP@@-9973 partial-merge (a merged contract=no PR: RESUME row, HANDED-OFF, or needs a chief note)

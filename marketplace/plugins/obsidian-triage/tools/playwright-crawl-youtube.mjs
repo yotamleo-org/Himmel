@@ -39,6 +39,7 @@ import { join, relative, sep } from "node:path";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { trackClipWrite } from "./lib/clip-queue.mjs";
 
 const TODAY = new Date().toISOString().slice(0, 10);
 const NOW_ISO = new Date().toISOString();
@@ -97,15 +98,13 @@ function findClips(vault) {
             out.push(join(sub, s.name));
           }
         }
-      } catch { /* skip */ }
+      } catch { }
     }
   }
   return out.sort();
 }
 
 function parseFrontmatter(text) {
-  // CRLF → LF normalisation: see crawl-x.mjs parseFrontmatter docs. Without
-  // this, Windows-edited clips skip silently as 'no closing ---'.
   const normalized = text.includes("\r\n") ? text.replace(/\r\n/g, "\n") : text;
   if (!normalized.startsWith("---\n")) return { fm: null, fmRaw: "", body: normalized, present: false };
   const end = normalized.indexOf("\n---\n", 4);
@@ -308,7 +307,6 @@ async function processClip(crawler, clipPath, vault, dryRun) {
 
   const scrape = scrapeViaScrapling(crawler.py, url, vault);
   if (!scrape.ok && !scrape.final) {
-    // Leave the clip unmarked so a later run retries it.
     if (scrape.skipped) return { glyph: "o", message: `${rel} -- skipped (scrapling route denied)` };
     return { glyph: "x", message: `${rel} -- failed (retryable, not marked): ${scrape.error}` };
   }
@@ -327,7 +325,6 @@ async function processClip(crawler, clipPath, vault, dryRun) {
     section = null;
   }
 
-  // Stale-read guard.
   let nowText;
   try {
     nowText = readFileSync(clipPath, "utf-8");
@@ -421,7 +418,7 @@ async function main() {
 
   for (const clip of clips) {
     if (args.limit > 0 && processed >= args.limit) break;
-    const { glyph, message } = await processClip(crawler, clip, args.vault, args.dryRun);
+    const { glyph, message } = await trackClipWrite(clip, () => processClip(crawler, clip, args.vault, args.dryRun), { dryRun: args.dryRun });
     const prefix =
       glyph === "v" ? "OK  " :
       glyph === "o" ? "SKIP" :

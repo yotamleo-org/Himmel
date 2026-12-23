@@ -1,0 +1,68 @@
+export const HEARTBEAT_URL = "/api/mode";
+const FAST_MS = 5_000, SLOW_MS = 30_000, HIDDEN_MS = 60_000, IDLE_AFTER_MS = 5 * 60_000;
+
+export type PollEnv = {
+  fetch: (url: string, init: RequestInit) => Promise<Response>;
+  setTimeout: (run: () => void, ms: number) => unknown;
+  clearTimeout: (id: unknown) => void;
+  now: () => number;
+  hidden: () => boolean;
+  focused: () => boolean;
+  on: (event: "visibilitychange" | "focus" | "blur" | "pointerdown" | "keydown", run: () => void) => () => void;
+};
+
+const browser = (): PollEnv => ({
+  fetch: (url, init) => fetch(url, init),
+  setTimeout: (run, ms) => setTimeout(run, ms),
+  clearTimeout: (id) => clearTimeout(id as ReturnType<typeof setTimeout>),
+  now: Date.now,
+  hidden: () => document.visibilityState === "hidden",
+  focused: () => document.hasFocus(),
+  on: (event, run) => {
+    const target: EventTarget = event === "visibilitychange" ? document : window;
+    target.addEventListener(event, run);
+    return () => target.removeEventListener(event, run);
+  },
+});
+
+export function startPoll<T>(o: {
+  url: string; token: string; onData: (data: T) => void; onFresh: () => void; onError: (message: string) => void; describe: (status: number) => string;
+}, env: PollEnv = browser()): () => void {
+  let live = true, busy = false, etag: string | null = null, timer: unknown, used = env.now();
+  const idle = () => !env.focused() || env.now() - used >= IDLE_AFTER_MS;
+  const arm = () => {
+    env.clearTimeout(timer);
+    if (live) timer = env.setTimeout(tick, env.hidden() ? HIDDEN_MS : idle() ? SLOW_MS : FAST_MS);
+  };
+  const tick = async () => {
+    if (busy || !live) return;
+    busy = true;
+    env.clearTimeout(timer);
+    const headers = { "X-Himmel-Token": o.token };
+    try {
+      if (env.hidden()) await env.fetch(HEARTBEAT_URL, { headers, cache: "no-store" });
+      else {
+        const r = await env.fetch(o.url, { headers: etag ? { ...headers, "If-None-Match": etag } : headers, cache: "no-store" });
+        if (r.status === 304) { if (live) o.onFresh(); }
+        else if (!r.ok) throw new Error(o.describe(r.status));
+        else {
+          const data = (await r.json()) as T;
+          if (live) o.onData(data);
+          etag = r.headers.get("etag");
+        }
+      }
+    } catch (e) { etag = null; if (live) o.onError(String((e as Error).message ?? e)); }
+    busy = false;
+    arm();
+  };
+  const wake = () => {
+    if (env.hidden()) { if (!busy) arm(); return; }
+    if (env.focused()) used = env.now();
+    void tick();
+  };
+  const rest = () => { if (!busy) arm(); };
+  const use = () => { const was = idle(); used = env.now(); if (was) wake(); };
+  const off = [env.on("visibilitychange", wake), env.on("focus", wake), env.on("blur", rest), env.on("pointerdown", use), env.on("keydown", use)];
+  void tick();
+  return () => { live = false; env.clearTimeout(timer); for (const f of off) f(); };
+}

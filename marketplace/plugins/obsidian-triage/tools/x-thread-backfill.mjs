@@ -16,6 +16,8 @@
  * Per clip it prints  <rel path>\t<verdict>\t<chars>  with verdict one of
  *   adds-text    the thread holds text the clip lacks (chars = how much)
  *   no-new-text  fetched fine, nothing to add (also: already applied)
+ *                A clip still flagged needs_thread whose post the endpoint
+ *                returned with no continuation by its author is cleared.
  *   fetch-failed endpoint and Scrapling both failed, or only Scrapling answered
  *                and showed no continuation; the clip is left as is
  * A guarded write that was reverted, or an injection flag that could not be
@@ -24,6 +26,7 @@
  * clips count in neither bucket below. The run ends with
  *   non-x skipped: N
  *   write-failed: W          (only when W is not 0)
+ *   thread flags cleared: F  (only when F is not 0; "to clear" in a dry run)
  *   mode: apply | dry-run
  *   summary: seen=N adds-text=A no-new-text=B fetch-failed=C
  * where N = A + B + C + W.
@@ -41,8 +44,6 @@ import { existsSync, readdirSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { rethreadClip } from "./fxtwitter-enrich.mjs";
 
-// Every .md under Clippings/ at any depth (archived clips live in _done/YYYY-MM/).
-// _media holds downloaded media and _synthesis holds notes, not clips.
 const SKIP_DIRS = new Set(["_media", "_synthesis"]);
 const walkErrors = [];
 function findAllClips(dir, out = []) {
@@ -95,6 +96,7 @@ if (!existsSync(join(args.vault, "Clippings"))) { console.error(`x-thread-backfi
 
 const counts = { seen: 0, "adds-text": 0, "no-new-text": 0, "fetch-failed": 0 };
 let writeFailed = 0;
+let flagsCleared = 0;
 let skippedNonX = 0;
 let done = 0;
 const relOf = (p) => relative(args.vault, p).split(sep).join("/");
@@ -113,10 +115,12 @@ for (const { p: clip, rel } of clips) {
   counts.seen++;
   if (res.kind === "write-failed") { writeFailed++; console.error(`${rel}\twrite-failed\t0\t${res.message}`); continue; }
   counts[res.kind]++;
+  if (res.cleared) flagsCleared++;
   console.log(`${rel}\t${res.kind}\t${res.chars}`);
 }
 console.log(`non-x skipped: ${skippedNonX}`);
 if (writeFailed) console.log(`write-failed: ${writeFailed}`);
+if (flagsCleared) console.log(`thread flags ${args.apply ? "cleared" : "to clear"}: ${flagsCleared}`);
 for (const w of walkErrors) console.error(`unreadable directory (its clips were NOT seen): ${w}`);
 console.log(`mode: ${args.apply ? "apply" : "dry-run"}`);
 console.log(`summary: seen=${counts.seen} adds-text=${counts["adds-text"]} no-new-text=${counts["no-new-text"]} fetch-failed=${counts["fetch-failed"]}`);

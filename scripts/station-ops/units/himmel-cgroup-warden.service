@@ -1,0 +1,15 @@
+[Unit]
+Description=himmel cgroup warden: chief protection and worker caps on T3 scopes
+
+[Service]
+Slice=app.slice
+Environment=HOME=%h
+Environment=PATH=%h/.bun/bin:%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/env bun @HIMMEL_ROOT@/scripts/station-ops/cgroup-warden.ts
+Restart=on-failure
+RestartSec=30s
+CPUWeight=100
+MemoryMax=128M
+
+[Install]
+WantedBy=default.target

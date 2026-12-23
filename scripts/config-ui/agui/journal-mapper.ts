@@ -69,16 +69,13 @@ import type { AgentInfo, AgentRole, AguiEvent, Failure, JsonPatchOp, ToolOutcome
 import { commandVerdicts, extractHead, extractLedgerRows, parsePanelReport, type ReviewState, type VerdictUpdate } from "./review-panel.ts";
 
 export type MapperStats = {
-  lines: number; // non-blank lines seen
-  events: number; // events emitted
-  ignored: number; // known records that carry no agent output (and duplicates)
-  unknown: number; // well-formed records of a type this mapper does not know
-  malformed: number; // unparseable lines, non-objects, or known types of the wrong shape
+  lines: number;
+  events: number;
+  ignored: number;
+  unknown: number;
+  malformed: number;
 };
 
-// `lane` stamps every RUN_STARTED with metadata { lane } (the journal's config dir says which lane wrote it).
-// `redact` masks what the stream's id-field exemption would pass unmasked (the main agent's prompt-derived name) and
-// a tool call's input as parsed values, since stringifying escapes a quote, a backslash or a newline.
 export type MapperOptions = { threadId?: string; lane?: string; redact?: (value: unknown) => unknown };
 
 export type JournalMapper = {
@@ -89,7 +86,6 @@ export type JournalMapper = {
   readonly state: { review: ReviewState } | undefined;
 };
 
-// Record types seen in real journals that never produce events.
 const SILENT_TYPES = new Set([
   "attachment", "permission-mode", "mode", "last-prompt", "atis-latch", "agent-name",
   "custom-title", "ai-title", "file-history-snapshot", "file-history-delta", "pr-link",
@@ -97,26 +93,16 @@ const SILENT_TYPES = new Set([
   "artifact-autoreact-ledger", "artifact-comment-monitor",
 ]);
 const INTERRUPT = /^\[Request interrupted by user/;
-// Bumped when a failure's classification changes, so an eval-runs series never mixes two meanings.
 export const MAPPER_SCHEMA = 2;
-// The auto-mode classifier's no-verdict refusal, on any tool: the call never ran. Anchored on the trimmed result, so a
-// successful output that quotes the message elsewhere stays ok (all three wordings start with this sentence).
 const NO_VERDICT = /^The server-side auto mode classifier gave no verdict\b/;
 const TOOL_INTERRUPT = /^\[Request interrupted by user/;
-// A refusal by a PreToolUse/permission hook, by the operator's permission prompt, or by the auto-mode classifier.
 const DENIED = /^(PreToolUse|PermissionRequest):\w+ hook error|permission to use .* has been denied|doesn't want to proceed|tool use was rejected|was denied by the Claude Code auto mode classifier/i;
 export const SUITE =/quiet-run\.sh suite|\bbun test\b|run-shell-tests\.sh|\btest-[\w.-]+\.sh\b|\bplaywright test\b|\bpytest\b|\bnpm (run )?test\b/;
-// A status line that leads with BLOCKED: a message, or a Results bullet ("- 12:00 BLOCKED ...").
 const BLOCKED = /^\s*(?:-\s+(?:\d\d:\d\d\s+)?)?BLOCKED\b/m;
-// the bus delivery hook's header lines (every body line is `| `-prefixed, so none can forge one) and
-// the two names the send tool goes by (bare, and the plugin-prefixed form).
 const BUS_HEADER = /^bus #(\d+) (?:data )?from /gm;
 const BUS_SEND = /^mcp__(?:plugin_himmel-bus_)?himmel-bus__send$/;
 const busDeliveries = (text: string) => [...text.matchAll(BUS_HEADER)].map((m) => Number(m[1]));
 
-// ledger-append.sh prints one line per row it wrote: `amended <id>` for the amend verb,
-// `appended finding <id>` for a fresh finding row, `appended verdict amend for <id>` for a finding whose verdict
-// went onto an existing row. A row with no line of its own was not written.
 const LEDGER_CONFIRMED = /^ledger-append\.sh: (amended|appended finding|appended verdict amend for) (\S+) at ([0-9a-f]+)(?: -> (\{.*\}))?/gm;
 
 const roleOfName = (name: string): AgentRole =>
@@ -125,16 +111,15 @@ const roleOfKind = (kind: string): AgentRole => (/critic|review/i.test(kind) ? "
 
 type Rec = Record<string, unknown>;
 type Block = Rec & { type?: unknown };
-// What a tool call does to review state once it succeeds.
 type LedgerRow = VerdictUpdate & { amend: boolean };
 type PendingCall = {
   name?: string;
   input?: Rec;
-  verdicts: VerdictUpdate[]; // recorded by a Bash command's write-verdicts.sh run
-  ledger: LedgerRow[]; // ledger-append.sh rows, applied once the result confirms them
-  head?: string; // the --head a Bash command names
-  write?: { path: string; text: string }; // a Write call: its file and text, so a later Edit can add the first VERDICT line
-  edit?: { path: string; old: string; next: string; all: boolean }; // an Edit call's replacement
+  verdicts: VerdictUpdate[];
+  ledger: LedgerRow[];
+  head?: string;
+  write?: { path: string; text: string };
+  edit?: { path: string; old: string; next: string; all: boolean };
 };
 
 const isObject = (v: unknown): v is Rec => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -145,8 +130,6 @@ function epochMs(rec: Rec): { timestamp?: number } {
   return Number.isFinite(ms) ? { timestamp: ms } : {};
 }
 
-// Tool-result content is a string or an array of content parts; flatten to text.
-// A prompt's text, joined as mapUser joins it (a string, or its text blocks).
 function promptText(content: unknown): string | undefined {
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return undefined;
@@ -161,7 +144,6 @@ function resultText(content: unknown): string {
     .join("\n");
 }
 
-// An amend's confirmation line echoes the fields it set; when that names a verdict it must be this row's.
 function sameVerdict(set: string | undefined, row: LedgerRow): boolean {
   if (!set) return true;
   try {
@@ -172,10 +154,6 @@ function sameVerdict(set: string | undefined, row: LedgerRow): boolean {
   }
 }
 
-// The ledger rows a tool result confirms: one whose own confirmation line the output carries (kind, id, and head
-// when the row has one). An amend verb is confirmed only by an `amended` line, a finding verb by `appended finding`
-// or `appended verdict amend`, so a finding and an amend of one id each need their own. Each line backs one row, so
-// a repeated row counts only as many times as the ledger said so.
 function confirmedRows(rows: LedgerRow[], text: string): VerdictUpdate[] {
   if (!rows.length) return [];
   const said = [...text.matchAll(LEDGER_CONFIRMED)];
@@ -197,19 +175,18 @@ export function createJournalMapper(opts: MapperOptions = {}): JournalMapper {
   let runId: string | undefined;
   let review: ReviewState | undefined;
   let tail = "";
-  const seen = new Set<string>(); // record uuids already mapped
-  const pending = new Map<string, PendingCall>(); // tool calls awaiting their result
-  const verdictFiles = new Map<string, string>(); // path → text with VERDICT lines a successful Write left there
-  const firstText = new Map<string, string>(); // API message.id → messageId of its first emitted text
+  const seen = new Set<string>();
+  const pending = new Map<string, PendingCall>();
+  const verdictFiles = new Map<string, string>();
+  const firstText = new Map<string, string>();
   let main: AgentInfo = { id: "main", name: "session", role: "agent" };
-  let named = false; // an agent-name record, or a fallback name, has fixed main's name
-  const agents = new Map<string, AgentInfo>(); // sidechain agentId → identity
-  const spawns = new Map<string, AgentInfo & { prompt?: string }>(); // Agent toolCallId → the subagent it asked for
+  let named = false;
+  const agents = new Map<string, AgentInfo>();
+  const spawns = new Map<string, AgentInfo & { prompt?: string }>();
 
   const clean = (a: AgentInfo & { prompt?: string }): AgentInfo =>
     Object.fromEntries(Object.entries(a).filter(([k, v]) => v !== undefined && k !== "prompt")) as AgentInfo;
 
-  // Masks the parsed values, before JSON.stringify escapes them; non-strings pass unchanged.
   function maskValues(v: unknown): unknown {
     if (!opts.redact) return v;
     if (typeof v === "string") return String(opts.redact(v));
@@ -218,7 +195,6 @@ export function createJournalMapper(opts: MapperOptions = {}): JournalMapper {
     return v;
   }
 
-  // The agent a record belongs to, learning what the record says about it.
   function agentOf(rec: Rec): AgentInfo {
     const model = isObject(rec.message) ? str(rec.message.model) : undefined;
     const known = model && model !== "<synthetic>" ? model : undefined;
@@ -240,8 +216,6 @@ export function createJournalMapper(opts: MapperOptions = {}): JournalMapper {
     return a;
   }
 
-  // An Agent call's result names the subagent it ran: bind it if its prompt did not. The identity it learns
-  // rides that result as `subagent`, since the subagent may already have sent its last START.
   function bindResult(rec: Rec, toolCallId: string): AgentInfo | undefined {
     const spawn = spawns.get(toolCallId);
     if (!spawn) return undefined;
@@ -260,7 +234,7 @@ export function createJournalMapper(opts: MapperOptions = {}): JournalMapper {
     const reported = call?.name === "SendMessage" ? BLOCKED.test(str(input.message) ?? "")
       : call?.name === "Bash" && /append-results\.sh/.test(command) && /["'\s]BLOCKED\b/.test(command);
     if (!isError) return reported ? "blocked" : undefined;
-    if (DENIED.test(text.slice(0, 2000))) return "denied"; // a refusal says so up front; never scan a huge output
+    if (DENIED.test(text.slice(0, 2000))) return "denied";
     if (call?.name === "Bash" && SUITE.test(command)) return "suite";
     return reported ? "blocked" : "error";
   }
@@ -280,9 +254,6 @@ export function createJournalMapper(opts: MapperOptions = {}): JournalMapper {
     runId = undefined;
   }
 
-  // A subagent still working after its session's turn ended (a background agent) has no run to join and no
-  // turn end of its own: its record gets a run of its own, closed once the record is mapped (mapRecord), and
-  // RUN_STARTED names that agent so a reader can tell it from a turn.
   let sideRun = false;
   function ensureRun(rec: Rec, out: AguiEvent[]) {
     if (runId !== undefined) return;
@@ -301,7 +272,6 @@ export function createJournalMapper(opts: MapperOptions = {}): JournalMapper {
     out.push({ type: "TEXT_MESSAGE_END", messageId, ...ts });
   }
 
-  // Returns false when the record has the wrong shape (counted as malformed).
   function mapUser(rec: Rec, out: AguiEvent[]): boolean {
     const message = rec.message;
     if (!isObject(message)) return false;
@@ -325,7 +295,7 @@ export function createJournalMapper(opts: MapperOptions = {}): JournalMapper {
       } else stats.ignored++;
       return true;
     }
-    if (rec.isSidechain === true) { // a subagent's brief: never a run boundary
+    if (rec.isSidechain === true) {
       if (INTERRUPT.test(text)) stats.ignored++;
       else {
         ensureRun(rec, out);
@@ -374,9 +344,6 @@ export function createJournalMapper(opts: MapperOptions = {}): JournalMapper {
     if (verdicts.length && review) applyVerdicts(rec, verdicts, out);
   }
 
-  // A successful Edit of a staged verdict file: apply its replacement to the cached text, or drop the entry when
-  // the replacement cannot be followed, so a later --from-file shows nothing rather than something stale. A followed
-  // Edit that leaves no VERDICT line keeps its text, so a later Edit can put verdicts back.
   function followEdit({ path, old, next, all }: NonNullable<PendingCall["edit"]>) {
     const cached = verdictFiles.get(path);
     if (cached === undefined) return;
@@ -389,9 +356,9 @@ export function createJournalMapper(opts: MapperOptions = {}): JournalMapper {
     const delta: JsonPatchOp[] = [];
     const head = review!.head;
     for (const v of verdicts) {
-      if (v.head && head && !head.startsWith(v.head) && !v.head.startsWith(head)) continue; // another review's row
+      if (v.head && head && !head.startsWith(v.head) && !v.head.startsWith(head)) continue;
       const i = review!.findings.findIndex((f) => f.id === v.id);
-      if (i < 0) continue; // a verdict for a finding this journal never showed
+      if (i < 0) continue;
       const finding = review!.findings[i];
       finding.verdict = v.verdict;
       delta.push({ op: "add", path: `/review/findings/${i}/verdict`, value: v.verdict });
@@ -403,10 +370,6 @@ export function createJournalMapper(opts: MapperOptions = {}): JournalMapper {
     if (delta.length) out.push({ type: "STATE_DELTA", delta, ...epochMs(rec) });
   }
 
-  // Only a Bash command records verdicts or names a panel head; a Write only
-  // stages the VERDICT lines a later write-verdicts.sh --from-file reads, and an
-  // Edit changes what it staged. A ledger row's kind decides how it is confirmed:
-  // the amend rows are what the parser finds with every finding verb masked.
   function reviewEffect(name: string, input: unknown): PendingCall {
     const args = isObject(input) ? input : {};
     const command = str(args.command);
@@ -438,7 +401,7 @@ export function createJournalMapper(opts: MapperOptions = {}): JournalMapper {
     const blocks = message.content.filter(isObject) as Block[];
     if (rec.isApiErrorMessage === true) {
       const text = blocks.map((b) => str(b.text) ?? "").join("\n") || "API error";
-      if (rec.isSidechain === true) { // a subagent's failure, not the run's
+      if (rec.isSidechain === true) {
         ensureRun(rec, out);
         textMessage(rec, out, str(rec.uuid) ?? `error-${stats.lines}`, "assistant", text, "error");
         return true;
@@ -460,7 +423,6 @@ export function createJournalMapper(opts: MapperOptions = {}): JournalMapper {
         ensureRun(rec, out);
         const toolCallId = str(block.id)!;
         const toolCallName = BUS_SEND.test(str(block.name)!) ? "mcp__himmel-bus__send" : str(block.name)!;
-        // The text the same API message streamed before this call, if any.
         const parentMessageId = messageId ? firstText.get(messageId) : undefined;
         const ts = epochMs(rec);
         const agent = agentOf(rec);
@@ -479,12 +441,10 @@ export function createJournalMapper(opts: MapperOptions = {}): JournalMapper {
         mapped = true;
       }
     });
-    if (!mapped) stats.ignored++; // thinking, empty text
+    if (!mapped) stats.ignored++;
     return true;
   }
 
-  // The name of a session with no agent-name record: the first main-thread record to
-  // supply a branch, a cwd or a prompt fixes it, so replays agree.
   function nameFromRecord(rec: Rec): void {
     if (named || rec.isSidechain === true) return;
     const branch = str(rec.gitBranch)?.trim();
@@ -495,7 +455,7 @@ export function createJournalMapper(opts: MapperOptions = {}): JournalMapper {
       prompt = typeof c === "string" ? c : Array.isArray(c) && !c.some((b) => isObject(b) && b.type === "tool_result")
         ? c.filter(isObject).filter((b) => b.type === "text").map((b) => str(b.text) ?? "").join(" ") : undefined;
       if (prompt && INTERRUPT.test(prompt)) prompt = undefined;
-      if (prompt && opts.redact) prompt = String(opts.redact(prompt)); // before tidy: a literal holding a tab or straddling the cut still matches. Branch and cwd stay as they are: the stream keeps the main agent's name.
+      if (prompt && opts.redact) prompt = String(opts.redact(prompt));
     }
     const tidy = (t: string | undefined, max = 80) => t?.replace(/[\u0000-\u001f\u007f-\u009f]+/g, (m) => (/\s/.test(m) ? " " : "")).replace(/\s+/g, " ").trim().slice(0, max);
     const name = [branch && !/^(main|master|HEAD)$/.test(branch) ? tidy(branch) : undefined, tidy(cwd), tidy(prompt, 40)].find(Boolean);

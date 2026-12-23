@@ -12,8 +12,6 @@ import { trailingPasses, laneStates, remedyFor, REMEDY_HINTS } from '../lane-rea
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '../lane-readiness.mjs');
 
-// Build one verify-return end-row as verify-return.mjs writes it; only the
-// fields the probe reads are load-bearing.
 function row(note, extra = {}) {
   return JSON.stringify({
     v: 1, ev: 'end', flow: 'verify-return',
@@ -24,8 +22,8 @@ function row(note, extra = {}) {
   });
 }
 
-const pass = (branch) => row(`PASS HIMMEL-1 ${branch}`);
-const failed = (branch) => row(`FAILED HIMMEL-1 ${branch} no-pr`);
+const pass = (branch) => row(`PASS ACME-1 ${branch}`);
+const failed = (branch) => row(`FAILED ACME-1 ${branch} no-pr`);
 
 function gated(id, passesRequired) {
   return { id, readiness: { passesRequired } };
@@ -38,13 +36,13 @@ test('trailing consecutive passes count from the tail, FAILED resets', () => {
 
 test('rows of other lanes and other flows never count', () => {
   const ledger = [
-    pass('claudex/a'),
-    row('PASS HIMMEL-1 glm/x', { flow: 'other-flow' }),
-    row('PASS HIMMEL-1 glm/y', { ev: 'start' }),
+    pass('openrouter/a'),
+    row('PASS ACME-1 glm/x', { flow: 'other-flow' }),
+    row('PASS ACME-1 glm/y', { ev: 'start' }),
     pass('glm/z'),
   ].join('\n');
   assert.equal(trailingPasses(ledger, 'glm'), 1);
-  assert.equal(trailingPasses(ledger, 'claudex'), 1);
+  assert.equal(trailingPasses(ledger, 'openrouter'), 1);
 });
 
 test('lane attribution is a branch-PREFIX match: glm-subagent/x is not glm', () => {
@@ -85,10 +83,10 @@ test('a FAILED row mid-streak keeps a gated lane down', () => {
 });
 
 test('gates are per-lane: one lane down never affects the other', () => {
-  const ledger = [pass('claudex/a'), pass('claudex/b')].join('\n');
-  const states = laneStates({ lanes: [gated('claudex', 2), gated('glm', 2)] }, ledger);
+  const ledger = [pass('openrouter/a'), pass('openrouter/b')].join('\n');
+  const states = laneStates({ lanes: [gated('openrouter', 2), gated('glm', 2)] }, ledger);
   assert.deepEqual(states, [
-    { lane: 'claudex', state: 'ready' },
+    { lane: 'openrouter', state: 'ready' },
     { lane: 'glm', state: 'down' },
   ]);
 });
@@ -105,11 +103,9 @@ test('a registry without a lanes array yields no states', () => {
   assert.deepEqual(laneStates(null, ''), []);
 });
 
-// --- remedy hints --------------------------------------------
-
-test('remedyFor names the claudex-on-Linux fix verbatim', () => {
-  assert.equal(remedyFor('claudex'), 'bash scripts/setup/cli-proxy-lane.sh --status');
-  assert.equal(REMEDY_HINTS.claudex, 'bash scripts/setup/cli-proxy-lane.sh --status');
+test('no lane carries a remedy hint', () => {
+  assert.deepEqual(REMEDY_HINTS, {});
+  assert.equal(remedyFor('openrouter'), undefined);
 });
 
 test('remedyFor a lane with no hint returns undefined', () => {
@@ -117,17 +113,17 @@ test('remedyFor a lane with no hint returns undefined', () => {
   assert.equal(remedyFor('sonnet'), undefined);
 });
 
-test('CLI: down lane with a hint prints the hint on stderr, not stdout, and the stdout line stays a clean two-token verdict', () => {
+test('CLI: a down lane prints a clean two-token verdict on stdout and no hint on stderr', () => {
   const dir = makeTmpDir('lane-readiness-');
   const registryPath = join(dir, 'lanes.json');
-  writeFileSync(registryPath, JSON.stringify({ lanes: [gated('claudex', 10), { id: 'sonnet' }] }));
+  writeFileSync(registryPath, JSON.stringify({ lanes: [gated('impl-fixture', 10), { id: 'sonnet' }] }));
   const result = spawnSync(process.execPath, [SCRIPT], {
     env: { ...process.env, LANES_REGISTRY: registryPath, HIMMEL_FLOW_RUNS_LEDGER: join(dir, 'no-such-ledger.jsonl') },
     encoding: 'utf8',
   });
   assert.equal(result.status, 0);
-  assert.equal(result.stdout, 'claudex down\nsonnet ready\n');
-  assert.match(result.stderr, /lane-readiness: claudex is down — remedy: bash scripts\/setup\/cli-proxy-lane\.sh --status/);
+  assert.equal(result.stdout, 'impl-fixture down\nsonnet ready\n');
+  assert.equal(result.stderr, '');
 });
 
 test('CLI: down lane with no registered hint prints nothing extra on stderr', () => {
@@ -140,18 +136,5 @@ test('CLI: down lane with no registered hint prints nothing extra on stderr', ()
   });
   assert.equal(result.status, 0);
   assert.equal(result.stdout, 'glm down\n');
-  assert.equal(result.stderr, '');
-});
-
-test('CLI: a ready lane never prints a remedy hint even if one is registered', () => {
-  const dir = makeTmpDir('lane-readiness-');
-  const registryPath = join(dir, 'lanes.json');
-  writeFileSync(registryPath, JSON.stringify({ lanes: [{ id: 'claudex' }] }));
-  const result = spawnSync(process.execPath, [SCRIPT], {
-    env: { ...process.env, LANES_REGISTRY: registryPath, HIMMEL_FLOW_RUNS_LEDGER: join(dir, 'no-such-ledger.jsonl') },
-    encoding: 'utf8',
-  });
-  assert.equal(result.status, 0);
-  assert.equal(result.stdout, 'claudex ready\n');
   assert.equal(result.stderr, '');
 });

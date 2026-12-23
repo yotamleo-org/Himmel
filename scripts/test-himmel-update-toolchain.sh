@@ -30,7 +30,6 @@ fail=0
 assert_pass() { pass=$((pass + 1)); echo "  PASS: $1"; }
 assert_fail() { fail=$((fail + 1)); echo "  FAIL: $1"; }
 
-# Mock clone: the script resolves its ROOT from its own location.
 CLONE="$TMP/clone"
 mkdir -p "$CLONE/scripts/guardrails" "$CLONE/scripts/lib" || exit 1
 src_scripts="$(dirname "$SCRIPT")"
@@ -56,7 +55,6 @@ printf '#!/bin/sh\nprintf "1.0.0\\n"\n' > "$STUBS/npm"
 printf '#!/bin/sh\nprintf "1.0.0\\n"\n' > "$STUBS/bun"
 chmod +x "$STUBS/node" "$STUBS/npm" "$STUBS/bun"
 
-# run_case <desc> <pin-file-content> <installed-node> <expected-pattern> [<forbidden-pattern>]
 run_case() {
     local desc="$1" pin="$2" installed="$3" want="$4" forbid="${5:-}" out rc
     printf '%s\n' "$pin" > "$CLONE/.nvmrc"

@@ -42,11 +42,13 @@
 # every other marker (a LIVE after the halt too) is a worker still going.
 #
 # Source this file; it defines functions, runs nothing. Bash 3.2-compatible.
-worker_tail_status() {  # worker_tail_status <worker doc> -- prints the marker, or nothing
+worker_tail_status() {
     local marker_re='^- ([0-9]{1,2}:[0-9]{2}[[:space:]]+)?(\*\*)?(WRAPPED|READY|RESOLVED|BLOCKED|HALTED|FINDING|LIVE|PARKED-BANK|PARKED-USAGE|RESUMED)([^A-Za-z0-9_].*)?$'
     local wrap_re='(^|[^A-Za-z0-9_])WRAPPED([^A-Za-z0-9_]|$)'
-    local line final='' final_marker='' marker=''
+    local line final='' final_marker='' marker='' nocase=0 rc=0
     [ -f "$1" ] && [ -r "$1" ] || return 0
+    ! shopt -q nocasematch || nocase=1
+    shopt -u nocasematch
     {
         while IFS= read -r line || [ -n "$line" ]; do
             case "$line" in '- '*) ;; *) continue ;; esac
@@ -57,10 +59,12 @@ worker_tail_status() {  # worker_tail_status <worker doc> -- prints the marker, 
                 marker="$final_marker"
             fi
         done
-    } 2>/dev/null < "$1" || return 0  # read-sink-ok: caller-supplied worker document, read-only
-    if [ -z "$final_marker" ] && [[ $final =~ $wrap_re ]]; then
+    } 2>/dev/null < "$1" || rc=1  # read-sink-ok: caller-supplied worker document, read-only
+    if [ "$rc" = 0 ] && [ -z "$final_marker" ] && [[ $final =~ $wrap_re ]]; then
         marker=WRAPPED
     fi
+    [ "$nocase" = 0 ] || shopt -s nocasematch
+    [ "$rc" = 0 ] || return 0
     printf '%s' "$marker"
 }
 
@@ -71,12 +75,6 @@ worker_terminal_tail() {
     return 1
 }
 
-# worker_actionable_status <worker doc> -- prints `<MARKER>#<n>`, or nothing: the marker of the
-# newest READY / BLOCKED / FINDING / MERGED bullet and how many such bullets the doc holds.
-# worker_tail_status above names only the newest marker, so a READY that a later LIVE, RESOLVED
-# or SUCCESSION bullet buries reads as that later one, and a second BLOCKED after a first
-# reads the same as the first. The count moves on every new actionable bullet, which is what
-# the chief waiter keys on (tick.sh acts=). Same leading-token rule as the regex above.
 worker_actionable_status() {
     sed -nE '/^- /p' "$1" 2>/dev/null | awk '
         match($0, /^- ([0-9]{1,2}:[0-9]{2}[[:space:]]+)?(\*\*)?(READY|BLOCKED|FINDING|MERGED)([^A-Za-z0-9_]|$)/) {
@@ -88,7 +86,6 @@ worker_actionable_status() {
         END { if (n) printf "%s#%d", m, n }'
 }
 
-# worker_actionable_bullet <worker doc> -- prints the newest actionable bullet's whole line, or nothing.
 worker_actionable_bullet() {
     sed -nE '/^- ([0-9]{1,2}:[0-9]{2}[[:space:]]+)?(\*\*)?(READY|BLOCKED|FINDING|MERGED)([^A-Za-z0-9_].*)?$/p' "$1" 2>/dev/null | tail -n 1
 }

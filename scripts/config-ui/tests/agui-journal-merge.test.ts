@@ -5,8 +5,6 @@ import { join, relative } from "node:path";
 import { createJournalMapper, mapFile } from "../agui/journal-mapper.ts";
 import { MAX_SUBAGENTS, mergeJournalFiles, sessionFiles } from "../agui/journal-merge.ts";
 
-// the journal + subagent merge that journalStream follows live, as one batch function
-// the worker digest calls, so both order a session's lines the same way.
 const FIX = join(import.meta.dir, "fixtures", "agui");
 const RUN = "0b6e1c2a-3f4d-4e5f-8a9b-0c1d2e3f4a5b";
 
@@ -78,7 +76,7 @@ test("sessionFiles follows subagents of a journal given by a relative path", asy
 
 test("mergeJournalFiles takes a file of more lines than a call can spread", async () => {
   const s = session();
-  writeFileSync(s.journal, "{}\n".repeat(1_000_000)); // bun's spread limit is below 1M arguments
+  writeFileSync(s.journal, "{}\n".repeat(1_000_000));
   expect((await mergeJournalFiles([s.journal])).lines.length).toBe(1_000_000);
 });
 

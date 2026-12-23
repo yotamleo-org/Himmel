@@ -22,7 +22,6 @@ ASSUME_YES=0
 [ -f "$SETTINGS" ] || { echo "  ERROR: settings.json not found: $SETTINGS" >&2; exit 1; }
 command -v jq >/dev/null 2>&1 || { echo "  ERROR: jq required" >&2; exit 1; }
 
-# Idempotent: already registered → no-op.
 if jq -e '.hooks.PreToolUse // [] | map(.hooks // [] | map(.command) | join(" ")) | join(" ") | contains("auto-arm-on-cap.sh")' "$SETTINGS" >/dev/null 2>&1; then
     echo "  Already registered — skipping (idempotent)."
     exit 0

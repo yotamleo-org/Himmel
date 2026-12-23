@@ -22,7 +22,7 @@
 # (same as the guard).
 set -uo pipefail
 
-payload="$(cat)"   # drain stdin before any early exit (no SIGPIPE on the writer)
+payload="$(cat)"
 [ "${MEMORY_CAPTURE_OK:-0}" = "1" ] && exit 0
 case "$payload" in */memory/*.md*) ;; *) exit 0 ;; esac
 command -v jq >/dev/null 2>&1 || exit 0
@@ -34,13 +34,7 @@ LINE_MAX="${MEMORY_LINE_MAX:-200}"
 TOPIC_MAX="${MEMORY_TOPIC_MAX:-8192}"
 bad=""
 big=""
-# Every absolute auto-memory .md path the command names (a `~` or `$HOME`
-# spelling expands to one in the shell, so only the literal path is matched here
-# plus the two common home spellings, resolved below).
-# Read line by line (an unquoted $(...) would glob a `*` in the command text) and
-# dedupe, so a command naming one path 5000 times checks it once.
 paths="$(printf '%s' "$cmd" | grep -oE '[^[:space:]"'"'"'=<>|;&()]*/\.claude/projects/[^[:space:]"'"'"'/]+/memory/[^[:space:]"'"'"'/]+\.md')"
-# The guard also covers $CLAUDE_CONFIG_DIR/projects/*/memory/*; match that store too.
 cfg="${CLAUDE_CONFIG_DIR:-}"; cfg="${cfg%/}"
 if [ -n "$cfg" ]; then
     more="$(printf '%s' "$cmd" | grep -oE '[^[:space:]"'"'"'=<>|;&()]*/projects/[^[:space:]"'"'"'/]+/memory/[^[:space:]"'"'"'/]+\.md' | grep -F "$cfg/projects/")"

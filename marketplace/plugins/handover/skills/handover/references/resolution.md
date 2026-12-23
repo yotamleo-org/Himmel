@@ -56,7 +56,7 @@ Top-level files (`status.md`, `roadmap.md`, `backlog.md`, `tech-debt.md`, `count
 
 Each source bucket also holds a `specs/<type>/` subtree — the single home for **internal, non-customer-facing** design artifacts that aren't handover items: design docs, implementation plans, decision records. Path: `<state-root>/<bucket>/specs/<type>/` (e.g. `…/himmel/specs/design/`, `…/himmel/specs/plan/`).
 
-These live in the **state repo**, never in the code repo's `docs/` (which is for operator-facing reference + any OSS-public docs). This rule travels with the handover skill, so it holds while working in **any** registered repo — not only where that repo's `CLAUDE.md` is loaded. The `<type>` set is **operator-controlled and extensible**: add a subfolder (`decision/`, `research/`, `adr/`, …) as needed; the two defaults are `design/` and `plan/`. `specs/` is NOT scanned by `update-status` / roadmap (these are reference artifacts, not tracked items).
+These live in the **state repo**, never in the code repo's `docs/` (which is for operator-facing reference + any OSS-public docs). This rule travels with the handover skill, so it holds while working in **any** registered repo — not only where that repo's `CLAUDE.md` is loaded. The `<type>` set is **operator-controlled and extensible**: add a subfolder (`decision/`, `research/`, `adr/`, …) as needed; the two defaults are `design/` and `plan/`. `specs/` is NOT scanned by `update-status` / roadmap (these are reference artifacts, not tracked items). In himmel, a decision record that can be public is the one exception: it goes in the code repo's `docs/decisions/` with Context, Decision and Consequences sections and no rejected options. [enforced: docs-decision-records]
 
 ## Registry
 

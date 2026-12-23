@@ -1,15 +1,15 @@
 {
   "source": "AgriciDaniel/claude-obsidian",
-  "ref": "v3.0.1",
+  "ref": "v3.1.0",
   "note": "vault-lint generalizes this; drift = review for new checks",
   "files": [
     {
       "path": "skills/wiki-lint/SKILL.md",
-      "sha256": "a660684a0b1cb5ea1382556922976b1abafa19e77992e694a7d8d9496d8a8215"
+      "sha256": "9140db077b40082caab8c11c0b08ba522df20b6cb31ebaf5340af7a12e376859"
     },
     {
       "path": "agents/wiki-lint.md",
-      "sha256": "7abb46a3ed549cc83a70a8d2d4096a4ceed58f7617a81441c786be6734df233f"
+      "sha256": "c28cc2312d70dc2735fc6c737069438a5757d9bd4b8bf52f991174654611bcea"
     }
   ]
 }

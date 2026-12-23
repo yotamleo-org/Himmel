@@ -2,47 +2,6 @@
 # not-ready.sh — the one reason the launcher would refuse each open ticket.
 #
 #   not-ready.sh --doc <chief doc> --keys <file> --version <v> [--mirror DIR] [--specs DIR] [--chains FILE]
-#
-# Read-only: it writes nothing but stdout, runs no dispatcher pass, starts no loop or daemon and keeps no
-# cache. It orders the answers other tools already give and computes one rule of its own: which holder of a
-# shared file blocks a launch (a live worker, an open PR, the held list or a series ledger).
-# PLATFORM GUARD: Linux-only chief kit, bash 3.2-safe wrapper around a `python3 -I` body (stdlib only).
-#
-# Sources: the dispatcher pass the chief's tick keeps (<state>/tick-pool-<cksum of "<doc>\n<mirror>">.rows
-# and .fp), the tick's own reading of it (tick.sh --pool-dispositions), one release bucket-check, at most one
-# chief-route.ts round-status (only when a DESIGN row names a requested key) and focus-chains.json.
-# As in the tick, TICK_POOL_TTL (default 1800 s) ages the .rows file; the header's pass age is the .fp's.
-#
-# Defaults: mirror ${NEXT_DISPATCH_MIRROR:-$(jira_mirror_dir)}; specs <handover_root>/<user_slug>/himmel/specs;
-# chains focus-chains.json beside the doc; the children come from the primary checkout (the parent of git's
-# common dir), because a worktree has no built Jira CLI.
-#
-# Output: one header line, one `<KEY>\t<class>\t<detail>` line per key in --keys order (a repeated key once),
-# and as the LAST line exactly one trailer:
-#   # not-ready version=<v> pass_age_s=<n> owner_unknown=<workers> blind=<marker>[,<marker>]|-
-#   not-ready: complete|partial n=<keys> refused=<r> not_judged=<c> running=<u> ready=<a>
-# With no usable pass there are no key lines: the header ends banner=<reason> and the trailer is
-# `not-ready: unavailable <reason>`. owner_unknown counts the distinct workers the `# owner unknown:` lines
-# name. `ready` needs a listed disposition, no refusal and no kept blind marker; unknown text is cannot-judge.
-# Class order: cannot-judge, running, needs-closing, dispatch:<word>, unsigned-design (operator), held,
-# round-cap, unsigned-design, chain, file-held, status, version, ready. A source that is blind for one key
-# (a bucket-check FAILED, an unknown chain step, an unknown overlap holder) only stops `ready`.
-# `version` can only fire when Jira changed between the caller's key listing and this read.
-#
-# Exit 0 on any trailer, 2 on usage (including a --keys line that is not a key), 3 when the doc, the mirror
-# or the keys file cannot be read.
-#
-# Test seams, honoured only under HIMMEL_TEST_FIXTURE=1:
-#   NOT_READY_PRIMARY     the primary checkout the children are resolved from
-#   NOT_READY_STATE_DIR   replaces ${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}
-#   NOT_READY_NOW         the clock, epoch seconds
-#   NOT_READY_DEADLINE    the 90 s run deadline
-#   NOT_READY_TICK_CMD    replaces `bash <primary>/scripts/handover/chief-kit/tick.sh`;
-#                         argv --pool-dispositions --doc <doc>, the snapshot on stdin
-#   NOT_READY_JIRA_CLI    replaces `node <primary>/scripts/jira/dist/index.js`;
-#                         argv release bucket-check --mirror <mirror> <keys...>
-#   NOT_READY_ROUNDS_CMD  replaces `bun <primary>/scripts/telegram/chief-route.ts`;
-#                         argv round-status --all --specs <specs> --json
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -159,7 +118,6 @@ MARKERS = {
     'blocker': ('dispatcher', 'blocker ', ("'blocker ' + ', '.join(known)",)),
     'partial-merge': ('dispatcher', 'partial-merge', ("r = 'partial-merge (",)),
     'resume-brief': ('dispatcher', 'resume-brief', ("r = 'resume-brief (",)),
-    'no-scope': ('dispatcher', 'no-scope', ("'no-scope (nothing says what it writes: a chief question)'",)),
     'proof-missing': ('dispatcher', 'proof missing', ("'proof missing: ' + miss",)),
     'label': ('dispatcher', 'label ', ("'label ' + ','.join(",)),
     'type': ('dispatcher', 'type ', ("'type ' + i['type']",)),
@@ -211,6 +169,7 @@ MARKERS = {
     'rounds-error': ('rounds', 'error', ('({ key, error: e.message })',)),
     'quota-pause': ('dispatcher', '# quota-pause', ("printf '# quota-pause %s\\n'",)),
     'gh-stall': ('dispatcher', '# gh-stall', ("printf '# gh-stall %s\\n'",)),
+    'pool-timeout': ('tick', '# pool-timeout', ('printf "# pool-timeout POOL-TIMEOUT ',)),
     'dropped-from': ('dispatcher', '# dropped from ', ("'# dropped from %s: %d of %d To Do (%s)'",)),
 }
 
@@ -293,7 +252,7 @@ def read_snapshot(now):
     if now - written >= int(os.environ['NR_TTL']):
         raise Unusable('dispatcher pass %ds old' % (now - written))
     lines = data.decode('utf-8', 'replace').split('\n')
-    if lines[0].startswith((M('quota-pause'), M('gh-stall'))):
+    if lines[0].startswith((M('quota-pause'), M('gh-stall'), M('pool-timeout'))):
         raise Unusable(lines[0])
     for line in lines:
         m = re.match(re.escape(M('dropped-from')) + r'(\S+):', line)
@@ -306,7 +265,7 @@ def read_snapshot(now):
 
 KEY = r'[A-Z][A-Z0-9_]*-[0-9]+'
 DISPATCH = (('blocker', 'blocker'), ('partial-merge', 'partial-merge'), ('resume-brief', 'resume-brief'),
-            ('no-scope', 'no-scope'), ('proof-missing', 'proof'), ('label', 'label'), ('type', 'type'),
+            ('proof-missing', 'proof'), ('label', 'label'), ('type', 'type'),
             ('platform', 'platform'), ('residual-depth', 'residual-depth'), ('cloud-only', 'cloud-only'),
             ('classification-blocked', 'classifier'), ('owed-step', 'owed'), ('stackable', 'stackable'),
             ('unowned', 'unowned'))

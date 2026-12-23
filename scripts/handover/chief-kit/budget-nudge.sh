@@ -24,9 +24,7 @@ if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then echo "usage: budget-nudge.sh <fleet man
 manifest="$1"
 # shellcheck source=../../lib/worker-identity.sh
 . "$HERE/../../lib/worker-identity.sh"
-# shellcheck source=../../lib/legacy-names.sh
-. "$HERE/../../lib/legacy-names.sh"
-if legacy_names_on; then JQ_W='def W: (.workers // .legs);'; else JQ_W='def W: .workers;'; fi
+JQ_W='def W: .workers;'
 # shellcheck source=../../lib/worker-tail-status.sh
 . "$HERE/../../lib/worker-tail-status.sh"
 # shellcheck source=../../lib/prim.sh

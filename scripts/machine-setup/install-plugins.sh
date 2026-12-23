@@ -15,7 +15,7 @@
 # installed machine is a no-op.
 #
 # Usage:
-#   bash install-plugins.sh [--dry-run] [--scope SCOPE] [--template PATH] [--himmel-path PATH]
+#   bash install-plugins.sh [--dry-run] [--scope SCOPE] [--template PATH] [--himmel-path PATH] [--plugin-set starter]
 #
 # Flags:
 #   --dry-run            Print commands instead of running them.
@@ -52,20 +52,18 @@
 #      any install work, and the file is left untouched
 set -euo pipefail
 
-# ── Resolve script + repo paths ─────────────────────────────────────────────
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd -- "$SCRIPT_DIR/../.." && pwd)"
 
-# ── Defaults ────────────────────────────────────────────────────────────────
 DRY_RUN=0
 SCOPE="user"
 TEMPLATE="$REPO_ROOT/docs/setup/settings-template.json"
 HIMMEL_PATH="$REPO_ROOT"
 SETTINGS=""
 STRIP_USER=0
+PLUGIN_SET=""
 ORIG_ARGS=("$@")
 
-# ── Parse args ──────────────────────────────────────────────────────────────
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --dry-run)       DRY_RUN=1; shift ;;
@@ -73,16 +71,16 @@ while [[ $# -gt 0 ]]; do
     --template)      [[ $# -ge 2 ]] || { echo "ERROR: --template requires a value" >&2; exit 2; }; TEMPLATE="$2"; shift 2 ;;
     --himmel-path)   [[ $# -ge 2 ]] || { echo "ERROR: --himmel-path requires a value" >&2; exit 2; }; HIMMEL_PATH="$2"; shift 2 ;;
     --strip-user-enable) STRIP_USER=1; shift ;;
+    --plugin-set)    [[ $# -ge 2 ]] || { echo "ERROR: --plugin-set requires a value" >&2; exit 2; }; PLUGIN_SET="$2"; shift 2 ;;
     --settings)      [[ $# -ge 2 ]] || { echo "ERROR: --settings requires a value" >&2; exit 2; }; SETTINGS="$2"; shift 2 ;;
     -h|--help)
-      sed -n '2,/^set -e/p' "$0" | sed 's/^# \{0,1\}//' | head -n -1
+      sed -n '2,/^set -e/p' "$0" | sed 's/^# \{0,1\}//' | sed '$d'
       exit 0
       ;;
     *) echo "ERROR: unknown flag: $1" >&2; exit 2 ;;
   esac
 done
 
-# ── Validate scope ───────────────────────────────────────────────────────────
 case "$SCOPE" in
   user|project|local) ;;
   *) echo "ERROR: invalid --scope: $SCOPE (expected user|project|local)" >&2; exit 2 ;;
@@ -90,29 +88,106 @@ esac
 if [[ $STRIP_USER -eq 1 && "$SCOPE" != project ]]; then
   echo "ERROR: --strip-user-enable needs --scope project" >&2; exit 2
 fi
+case "$PLUGIN_SET" in
+  "") ;;
+  starter) [[ $STRIP_USER -eq 1 ]] || { echo "ERROR: --plugin-set starter needs --strip-user-enable" >&2; exit 2; } ;;
+  *) echo "ERROR: invalid --plugin-set: $PLUGIN_SET (expected starter)" >&2; exit 2 ;;
+esac
 MKT_CLI_SCOPE="$SCOPE"; PLUGIN_CLI_SCOPE="$SCOPE"
 if [[ $STRIP_USER -eq 1 ]]; then MKT_CLI_SCOPE=local; PLUGIN_CLI_SCOPE=user; fi
 
-# ── Pre-flight ──────────────────────────────────────────────────────────────
 [[ -f "$TEMPLATE" ]] || { echo "ERROR: template missing: $TEMPLATE" >&2; exit 1; }
 command -v jq      >/dev/null || { echo "ERROR: jq required" >&2; exit 1; }
 command -v claude  >/dev/null || { echo "ERROR: claude CLI required on PATH" >&2; exit 1; }
 
-# ── Install provenance ─────────────────────────────────────
-# Records what this run registered — and whether it was already the operator's —
-# so an uninstall removes exactly what himmel brought. Under an adopt/himmelctl
-# session HIMMEL_PROVENANCE_IID is already exported and prov_begin is a no-op,
-# so these rows join that session; run by hand, this script opens its own.
-# A ledger failure is a warning, never an install failure: an unrecorded
-# registration reads as pre-existing at uninstall, which keeps it (residue over
-# breakage).
 # shellcheck source=../lib/provenance.sh
 . "$REPO_ROOT/scripts/lib/provenance.sh"
 # shellcheck source=../lib/provenance-identity.sh
 . "$REPO_ROOT/scripts/lib/provenance-identity.sh"
+SETTINGS_LOCK=""; SETTINGS_SNAP=""; SETTINGS_NEW=""
+settings_release() {
+  [[ -z "$SETTINGS_SNAP" ]] || rm -f "$SETTINGS_SNAP"
+  [[ -z "$SETTINGS_NEW" ]] || rm -f "$SETTINGS_NEW"
+  if [[ -n "$SETTINGS_LOCK" && "$(cat "$SETTINGS_LOCK" 2>/dev/null)" == "$$" ]]; then rm -f "$SETTINGS_LOCK"; fi
+  SETTINGS_LOCK=""; SETTINGS_SNAP=""; SETTINGS_NEW=""
+}
+
+settings_lock() {
+  local lock="$1.lock" owner="" tries=0 blank=0
+  # prim-ok: this is the pid-file protocol of scripts/lib/settings-lock.mjs; with_lock takes flock where it exists and leaves an empty file, which those writers do not see as held
+  until ( set -C; printf '%s\n' "$$" > "$lock" ) 2>/dev/null; do
+    tries=$((tries + 1))
+    if [[ $tries -gt 50 ]]; then
+      echo "  ERROR: cannot take the settings lock $lock (held by pid ${owner:-unknown}) — $1 left unchanged" >&2
+      return 1
+    fi
+    owner=$(cat "$lock" 2>/dev/null) || owner=""
+    case "$owner" in
+      ''|0*|*[!0-9]*)
+        blank=$((blank + 1))
+        if [[ $blank -ge 10 ]]; then rm -f "$lock" 2>/dev/null || true; blank=0; fi ;;
+      *)
+        blank=0
+        if ! kill -0 "$owner" 2>/dev/null && ! ps -p "$owner" >/dev/null 2>&1 \
+             && [[ "$(cat "$lock" 2>/dev/null)" == "$owner" ]]; then # read-sink-ok: the lock beside the settings file; its text is only compared with a pid
+          rm -f "$lock" 2>/dev/null || true
+          continue
+        fi ;;
+    esac
+    sleep 0.1
+  done
+  SETTINGS_LOCK="$lock"
+}
+
+settings_patch_locked() {
+  local file="$1" tag="$2" try why=""
+  shift 2
+  settings_lock "$file" || return 1
+  if ! SETTINGS_SNAP=$(mktemp "$file.$tag.XXXXXX") || ! SETTINGS_NEW=$(mktemp "$file.$tag.XXXXXX"); then
+    echo "  ERROR: $tag mktemp failed — $file left unchanged" >&2
+    return 1
+  fi
+  for try in 1 2 3 4 5; do
+    [[ $try -eq 1 ]] || sleep 0.1
+    if ! { cp -p "$file" "$SETTINGS_SNAP" 2>/dev/null || cp "$file" "$SETTINGS_SNAP"; } \
+       || ! { cp -p "$SETTINGS_SNAP" "$SETTINGS_NEW" 2>/dev/null || cp "$SETTINGS_SNAP" "$SETTINGS_NEW"; }; then
+      echo "  ERROR: $tag cp failed — $file left unchanged" >&2
+      return 1
+    fi
+    if ! jq -e 'type == "object"' "$SETTINGS_SNAP" >/dev/null 2>&1; then why="is not a JSON object"; continue; fi
+    if ! jq "$@" "$SETTINGS_SNAP" > "$SETTINGS_NEW"; then
+      echo "  ERROR: $tag jq patch failed — $file left unchanged" >&2
+      return 1
+    fi
+    [[ "$(jq -cS . "$SETTINGS_SNAP")" != "$(jq -cS . "$SETTINGS_NEW")" ]] || return 3
+    if [[ "$(cat "$SETTINGS_LOCK" 2>/dev/null)" != "$$" ]]; then
+      why="lost its lock while it was patched"
+      echo "  $SETTINGS_LOCK was taken over while $file was patched ($tag)" >&2
+      settings_lock "$file" || return 1
+      continue
+    fi
+    # The claude CLI takes no lock and rename() cannot compare first, so only a save between these two calls goes unseen: https://pubs.opengroup.org/onlinepubs/9799919799/functions/rename.html
+    cmp -s "$file" "$SETTINGS_SNAP" || { why="kept changing while it was patched"; echo "  $file changed while it was patched ($tag)" >&2; continue; }
+    # prim-ok: the temp is a cp -p copy of the target, so the replace keeps its mode; atomic_write would reset it to 0600
+    if mv -f "$SETTINGS_NEW" "$file"; then return 0; fi
+    echo "  ERROR: $tag rename failed — $file left unchanged" >&2
+    return 1
+  done
+  echo "  ERROR: $file $why ($tag, $try attempts) — left unchanged" >&2
+  return 1
+}
+
+settings_patch() {
+  local rc=0
+  settings_patch_locked "$@" || rc=$?
+  settings_release
+  return "$rc"
+}
+
 PROV_STEP="preflight"
 prov_finish() {
   local rc=$?
+  settings_release
   if [[ $DRY_RUN -eq 0 ]]; then
     local only_false=true
     if [[ -n "${SHARED_PRE_ENABLED_JSON:-}" ]]; then
@@ -134,6 +209,7 @@ prov_finish() {
     [[ "${MKT_CONTAINER_ABSENT:-false}" == true ]] && prov_settings_created /extraKnownMarketplaces .extraKnownMarketplaces
     [[ "${EP_CONTAINER_ABSENT:-false}" == true ]] && prov_settings_created /enabledPlugins .enabledPlugins
   fi
+  if [[ -n "${RECONCILE_TEMPLATE:-}" && "$RECONCILE_TEMPLATE" != "$TEMPLATE" ]]; then rm -f "$RECONCILE_TEMPLATE"; fi
   if [[ $rc -eq 0 ]]; then prov_end ok || true; else prov_end failed "$PROV_STEP" || true; fi
 }
 trap prov_finish EXIT
@@ -141,7 +217,6 @@ prov_begin --writer install-plugins.sh --target "$PWD" -- ${ORIG_ARGS[@]+"${ORIG
   || echo "  warn: provenance session not opened (non-fatal)" >&2
 prov_note() { prov_record "$@" || echo "  warn: provenance record failed (non-fatal)" >&2; }
 
-# A created-when-absent settings key, including containers on a failed install.
 prov_settings_created() {
   local post
   post=$(jq -c --arg n "${3:-}" "$2" "$PROV_SETTINGS_FILE" 2>/dev/null) || return 0
@@ -150,7 +225,6 @@ prov_settings_created() {
     --scope "$PROV_SCOPE" --class code --row "$PROV_SCOPE-settings" --writer install-plugins.sh
 }
 
-# ── Helper: run-or-print ────────────────────────────────────────────────────
 run() {
   if [[ $DRY_RUN -eq 1 ]]; then
     echo "DRY: $*"
@@ -159,32 +233,14 @@ run() {
   fi
 }
 
-# ── Helper: run a `claude` CLI step with LOUD, classified diagnostics ─────────
-# Replaces the old muted `|| echo "(non-zero — transient failure)"`: on a
-# non-zero step, surface WHICH step failed and the CLI's own output, instead of
-# a one-line shrug that hid the cause. Return failures to the caller: registration
-# retries once then aborts; plugin installs remain advisory with presence-verify
-# authoritative. A benign "already installed/registered" match stays a quiet line.
-RUN_STEP_OUT=""   # the CLI output of the last run_step, kept for the install summary below
+RUN_STEP_OUT=""
 run_step() {
   RUN_STEP_OUT=""
   if [[ $DRY_RUN -eq 1 ]]; then echo "DRY: $*"; return 0; fi
-  # `|| rc=$?` (not `; rc=$?`): under `set -e` a bare `out=$(failing_cmd)` aborts
-  # the script at the assignment before we can classify — the `||` absorbs it.
   local out rc=0
   out=$("$@" 2>&1 </dev/null) || rc=$?
   RUN_STEP_OUT="$out"
   [[ $rc -eq 0 ]] && return 0
-  # Benign-idempotency TEXT is trusted only for plugin installs, where the end
-  # presence-verify is an authoritative second gate. Registration has no such
-  # gate, and a genuine clone failure can itself say "already exists" (git's
-  # "destination path '…' already exists and is not an empty directory") — the
-  # very failure the guard is about — so there a non-zero exit is a failure,
-  # full stop. Nothing is lost: measured on this RC (2026-09-07), a duplicate
-  # `claude plugin marketplace add` exits 0 ("Marketplace 'x' already on disk"),
-  # so an idempotent re-run never reaches this branch.
-  # $3 is the CLI verb: callers are `claude plugin install …` / `claude plugin
-  # marketplace add …`, so $3 is `install` or `marketplace`.
   if [[ "$3" == install ]] && grep -qiE 'already (installed|registered|exists)' <<< "$out"; then
     echo "    (already present, skipping): $*"
     return 0
@@ -194,38 +250,25 @@ run_step() {
   return "$rc"
 }
 
-# ── Expand <himmel-path> in template ─────────────────────────────────────────
 EXPANDED=$(sed "s|<himmel-path>|$HIMMEL_PATH|g" "$TEMPLATE")
+if [[ "$PLUGIN_SET" == starter ]]; then
+  EXPANDED=$(jq '(.starterPlugins // []) as $s | .enabledPlugins |= with_entries(.value = (.value == true and (.key as $k | $s | index($k) != null)))' <<< "$EXPANDED") \
+    || { echo "ERROR: cannot read the starterPlugins list from $TEMPLATE" >&2; exit 1; }
+fi
 
-# ── Resolve the scope's settings file (used from here on) ────────────────────
 case "$SCOPE" in
-  # Honor CLAUDE_CONFIG_DIR like the sibling reconcile-enabled-plugins.sh:81
-  # idiom — a hermetic-test seam, not a per-call-site flag (a bare $HOME/.claude
-  # here is what let a test suite reach the operator's real settings.json).
   user)    SETTINGS_FILE="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" ;;
   project) SETTINGS_FILE="$PWD/.claude/settings.json" ;;
   local)   SETTINGS_FILE="$PWD/.claude/settings.local.json" ;;
 esac
-PROV_SETTINGS_FILE="$SETTINGS_FILE"   # the file `claude plugin install --scope` writes; --settings never redirects the CLI
+PROV_SETTINGS_FILE="$SETTINGS_FILE"
 [[ -n "$SETTINGS" ]] && SETTINGS_FILE="$SETTINGS"
 LOCAL_FILE="$PWD/.claude/settings.local.json"
 USER_FILE="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
 MKT_FILE="$SETTINGS_FILE"
 [[ $STRIP_USER -eq 1 ]] && MKT_FILE="$LOCAL_FILE"
 
-# ── Refuse a wrong-shape settings file up front ────────────────
-# Every step below reads or patches these two sections as JSON objects. A file that
-# parses but holds another shape (`"enabledPlugins": "invalid"`, `false`, `[]`, a
-# non-object top level) used to abort mid-run with a raw jq exit 5 AFTER the
-# registrations were made — or, for `false` and a wrong-shape marketplaces section,
-# be silently overwritten with a fixed one. The operator's value is never ours to
-# replace: refuse before any `claude` call or ledger row, leave the file untouched,
-# name the file and the key, and exit 3 (distinct from 1 = install failure, 2 = usage).
-# `null` counts as absent (jq's `//` reads it so, and replacing it loses nothing).
-# A file that does not parse at all keeps its existing per-step "not valid JSON"
-# handling. Both the CLI's file and a --settings override are checked: the CLI
-# writes the first, the jq patches write the second.
-bad_settings_shape() {   # <file> — prints the first offending key (or "<top level>") on a wrong shape
+bad_settings_shape() {
   [[ -f "$1" ]] || return 0
   jq empty "$1" >/dev/null 2>&1 || return 0
   jq -r 'first(
@@ -245,18 +288,8 @@ for SHAPE_FILE in "${SHAPE_FILES[@]}"; do
   fi
 done
 
-# ── Pre-existence probes for the provenance records ─────────
-# Read BEFORE the CLI call that could create the thing: `claude plugin install`
-# writes enabledPlugins[<spec>]=true itself, so afterwards "already there" and
-# "just installed" are indistinguishable. A `false` value still counts — the
-# operator declared it. A settings file that exists but cannot be parsed, or
-# parses into the wrong shape, reads as "declared": a wrong "no" would let uninstall remove the operator's own
-# entry, a wrong "yes" only leaves residue.
 PROV_CFG_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
-PROV_SCOPE="$SCOPE"; [[ "$SCOPE" == local ]] && PROV_SCOPE=project   # the ledger has no `local` scope; cli_scope keeps it
-# The plugin identity reader's projectPath match target for
-# project/local scope (design §3.3) -- install-plugins.sh installs project/local
-# scope plugins from the CURRENT directory (see --scope's usage text above).
+PROV_SCOPE="$SCOPE"; [[ "$SCOPE" == local ]] && PROV_SCOPE=project
 PROV_PROJECT_PATH=""; [[ "$SCOPE" == project || "$SCOPE" == local ]] && PROV_PROJECT_PATH="$PWD"
 REG_SCOPE="$SCOPE"
 prov_phase() {
@@ -267,10 +300,6 @@ prov_phase() {
   esac
 }
 
-# json_declares <file> <jq-test> <a> [<b>] — file exists and the test (over --arg a/b) holds;
-# a file that exists but cannot be read as that shape (unparseable, or valid JSON of the
-# wrong shape) reads as "declared" (unknown = keep), an absent one does not. Only jq -e's
-# exit 1 (test evaluated to false/null) means "not declared"; every other code is unknown.
 json_declares() {
   [[ -f "$1" ]] || return 1
   local rc=0
@@ -278,45 +307,28 @@ json_declares() {
   [[ $rc -eq 1 ]] && return 1
   return 0
 }
-settings_declares() {   # <section> <key> — key present in this scope's settings file
+settings_declares() {
   # shellcheck disable=SC2016  # $a/$b are jq variables (--arg), not shell expansions
   json_declares "$PROV_SETTINGS_FILE" '(.[$a] // {}) | has($b)' "$1" "$2"
 }
-plugin_preexisted() {   # <spec> — the scope's enabledPlugins, or (user scope) THIS scope's own install record
+plugin_preexisted() {
   settings_declares enabledPlugins "$1" && return 0
   [[ "$REG_SCOPE" == user ]] || return 1
-  # Scope-filtered, mirroring _provid_plugin's own query
-  # (provenance-identity.sh) — a same-round project-scope install must not
-  # make the user-scope pre-check see ITS OWN registration as pre-existing.
   # shellcheck disable=SC2016  # $a is a jq variable (--arg), not a shell expansion
   json_declares "$PROV_CFG_DIR/plugins/installed_plugins.json" \
     '(.plugins[$a] // []) | any(.scope == "user")' "$1"
 }
-settings_declares_top() {   # <key> — top-level key present in this scope's settings file
+settings_declares_top() {
   # shellcheck disable=SC2016  # $a is a jq variable (--arg), not a shell expansion
   json_declares "$PROV_SETTINGS_FILE" 'has($a)' "$1"
 }
-marketplace_preexisted() {   # <name> — this scope's settings, or the CLI's user-level registry (a marketplace is global)
+marketplace_preexisted() {
   settings_declares extraKnownMarketplaces "$1" && return 0
-  # The two global signals below (marketplaces dir, known_marketplaces.json)
-  # are scope-independent, so a same-round second-scope check would otherwise see
-  # THIS run's own earlier-scope registration and misread it as pre-existing —
-  # mirroring the plugin_preexisted fix, but via the ledger (a
-  # marketplace carries no per-entry .scope field to filter to). A prior register
-  # row for this unit with preexisted=false means we put it there, not the
-  # operator, so the global signals below don't count as fresh evidence.
   prov_ledger_registered_ours marketplace "$1" && return 1
   [[ -d "$PROV_CFG_DIR/plugins/marketplaces/$1" ]] && return 0
   # shellcheck disable=SC2016  # $a/$b are jq variables (--arg), not shell expansions
   json_declares "$PROV_CFG_DIR/plugins/known_marketplaces.json" 'has($a)' "$1"
 }
-# prov_register <kind> <unit> <preexisted true|false> [--field K=JSON ...]
-# After building the row's fields, reads back the LIVE
-# identity with the very reader `prov_read_verdict` will call at uninstall
-# (provenance-identity.sh's header: "the SAME reader runs at install ...
-# and at uninstall"), and records it with --post-text + identity_v=1. A
-# failed or unavailable read-back records the legacy row (no identity_v) --
-# degrade, never fail the install.
 prov_register() {
   local kind="$1" unit="$2" pre="$3" row=plugins
   shift 3
@@ -345,14 +357,9 @@ prov_register() {
     ${idargs[@]+"${idargs[@]}"}
 }
 
-# ── Register marketplaces ───────────────────────────────────────────────────
 echo "──── Registering marketplaces ────"
 PROV_STEP="marketplaces"
 prov_phase marketplaces
-# Materialize first so a jq error cannot silently look like an empty loop, and
-# keep accounting in this shell rather than the old pipeline's subshell.
-# Each line is `<template key><TAB><source>`: the key is the marketplace name
-# the provenance record is filed under.
 SOURCES=$(echo "$EXPANDED" | jq -r '
   .extraKnownMarketplaces
   | to_entries[]
@@ -365,13 +372,8 @@ SOURCES=$(echo "$EXPANDED" | jq -r '
 ' | tr -d '\r')
 FAILED_MARKETPLACES=()
 MKT_DRIFT=()
-# The settings-file pre-state, read before any CLI write. The
-# autoUpdate patch below never touches an entry that was already in the file,
-# and a scope entry the CLI adds for a marketplace that already existed
-# elsewhere (so its register row reads preexisted and uninstall keeps it) gets
-# its own created-when-absent row -- as do the two containers, when absent.
-# shellcheck disable=SC2016  # $a is a jq variable (--arg), not a shell expansion
-AU_PRE_NAMES=$(jq -r '(.extraKnownMarketplaces // {}) | keys[]' "$MKT_FILE" 2>/dev/null | tr -d '\r') || AU_PRE_NAMES=""
+AU_PRE_JSON=$(jq -c '(.extraKnownMarketplaces // {}) | map_values(if type == "object" then .autoUpdate else null end)' "$MKT_FILE" 2>/dev/null | tr -d '\r') || AU_PRE_JSON=""
+[[ -n "$AU_PRE_JSON" ]] || AU_PRE_JSON='{}'
 MKT_CONTAINER_ABSENT=true; settings_declares_top extraKnownMarketplaces && MKT_CONTAINER_ABSENT=false
 EP_CONTAINER_ABSENT=true; settings_declares_top enabledPlugins && EP_CONTAINER_ABSENT=false
 PROV_PRE_ENABLED_JSON='{}'
@@ -386,11 +388,6 @@ while IFS= read -r MKT_LINE; do
   if [[ "$MKT_PRE" == true ]] && ! settings_declares extraKnownMarketplaces "$MKT_NAME"; then
     MKT_SCOPE_ENTRY_NAMES+=("$MKT_NAME")
   fi
-  # An entry already in the scope's settings whose source differs from
-  # the template's makes `marketplace add` fail — that is drift, not an install
-  # failure. Report both sides and the reconcile command, leave the entry alone,
-  # and carry on (no provenance row: we registered nothing).
-  # Compare the {source type, value} pair, not the string alone.
   EXISTING_SRC=$(jq -r --arg n "$MKT_NAME" '
     (.extraKnownMarketplaces // {})[$n].source // empty
     | if type != "object" then empty
@@ -432,35 +429,26 @@ if [[ ${#FAILED_MARKETPLACES[@]} -gt 0 ]]; then
   exit 1
 fi
 
-# ── Enable marketplace auto-update ──────────────────────────────
-# `claude plugin marketplace add` writes each settings.json extraKnownMarketplaces
-# entry WITHOUT autoUpdate, so a fresh install leaves every marketplace's
-# auto-update OFF (only a manual /plugin UI toggle ever turned it on, and that
-# never propagated to new machines). The CLI exposes no auto-update flag, so set
-# the canonical field — extraKnownMarketplaces.<name>.autoUpdate, which the
-# runtime known_marketplaces.json mirrors — directly in the scope's settings
-# file, for every template entry flagged autoUpdate:true. Patch only entries that
-# already exist there, so a marketplace-name vs template-key mismatch can't
-# create an orphan entry.
 echo "──── Enabling marketplace auto-update ($MKT_FILE) ────"
-# tr -d '\r': jq emits CRLF on Windows; a trailing \r would corrupt the name key.
-AUTO_NAMES=$(echo "$EXPANDED" | jq -r '
+# shellcheck disable=SC2016  # $pre is a jq variable (--argjson), not a shell expansion
+AUTO_NAMES=$(echo "$EXPANDED" | jq -r --argjson pre "$AU_PRE_JSON" '
   .extraKnownMarketplaces // {}
   | to_entries[]
-  | select(.value.autoUpdate == true)
+  | select(.value.autoUpdate == true or $pre[.key] != null)
   | .key
 ' | tr -d '\r')
 while IFS= read -r NAME; do
   [[ -z "$NAME" ]] && continue
-  # An entry already in the file before this run is the
-  # operator's (autoUpdate is a convenience, not needed to
-  # function) -- leave it exactly as it was, so uninstall has nothing to undo.
-  if grep -Fqx -- "$NAME" <<<"$AU_PRE_NAMES"; then
+  # shellcheck disable=SC2016  # $n is a jq variable (--arg), not a shell expansion
+  AU_WANT=$(jq -r --arg n "$NAME" 'if has($n) then .[$n] else true end' <<<"$AU_PRE_JSON" | tr -d '\r')
+  # shellcheck disable=SC2016  # $n is a jq variable (--arg), not a shell expansion
+  AU_NOW=$(jq -r --arg n "$NAME" '(.extraKnownMarketplaces // {})[$n].autoUpdate' "$MKT_FILE" 2>/dev/null | tr -d '\r') || AU_NOW=""
+  if [[ "$AU_WANT" == null || ( -n "$AU_NOW" && "$AU_NOW" != null ) ]]; then
     echo "  skip: '$NAME' was already declared in $MKT_FILE — left as it is"
     continue
   fi
   if [[ $DRY_RUN -eq 1 ]]; then
-    echo "DRY: set autoUpdate=true for '$NAME' in $MKT_FILE"
+    echo "DRY: set autoUpdate=$AU_WANT for '$NAME' in $MKT_FILE"
     continue
   fi
   [[ -f "$MKT_FILE" ]] || { echo "  skip: $NAME (no $MKT_FILE)"; continue; }
@@ -472,44 +460,16 @@ while IFS= read -r NAME; do
     echo "  skip: '$NAME' not registered in $MKT_FILE"
     continue
   fi
-  # if/else (not `&& mv`): a bare `jq … && mv` is a standalone statement, so a
-  # jq failure trips `set -e` and aborts the whole script mid-run — skipping the
-  # install + verify steps for a merely-cosmetic patch. Tolerate it like the
-  # `marketplace add` / `install` steps do, and clean up the temp on failure.
-  #
-  # Mktemp, not a predictable "$MKT_FILE.autoupdate.tmp" — a
-  # fixed name lets anyone with write access to this directory pre-plant a
-  # symlink there before we get here, so the jq redirect (or the mv) writes
-  # through it. mktemp creates the file itself (O_EXCL, unpredictable suffix,
-  # same directory so the mv stays atomic) — there's nothing to plant onto. A
-  # `-L` exists-check would still be TOCTOU-racy between check and write.
-  # Seed it as a perms-preserving copy of $MKT_FILE first: mktemp creates
-  # at mode 0600, and this site previously had no seed (it always created a
-  # brand-new file via redirect) — without the seed the mv would narrow
-  # settings.json's mode to 0600.
-  AUTOUPDATE_TMP="$(mktemp "$MKT_FILE.autoupdate.XXXXXX")" || {
-    echo "  skip: $NAME (mktemp failed — $MKT_FILE left unchanged)" >&2
-    continue
-  }
-  cp -p "$MKT_FILE" "$AUTOUPDATE_TMP" 2>/dev/null || cp "$MKT_FILE" "$AUTOUPDATE_TMP" || {
-    # If BOTH cp attempts fail, this bare
-    # statement's failure trips `set -e` and exits the script — leaving the
-    # already-mktemp'd $AUTOUPDATE_TMP orphaned. Clean it up; tolerant/skip
-    # (not exit), matching this site's own jq-failure branch below — a
-    # cosmetic patch must not abort the installer under set -e.
-    rm -f "$AUTOUPDATE_TMP"
-    echo "  skip: $NAME (cp failed — $MKT_FILE left unchanged)" >&2
-    continue
-  }
-  if jq --arg n "$NAME" '.extraKnownMarketplaces[$n].autoUpdate = true' \
-       "$MKT_FILE" > "$AUTOUPDATE_TMP"; then
-    # prim-ok: the temp is a cp -p copy of the target, so the replace keeps its mode; atomic_write would reset it to 0600
-    mv "$AUTOUPDATE_TMP" "$MKT_FILE"
-    echo "  autoUpdate=true: $NAME"
-  else
-    rm -f "$AUTOUPDATE_TMP"
-    echo "  skip: $NAME (jq patch failed — $MKT_FILE left unchanged)" >&2
-  fi
+  AU_RC=0
+  # shellcheck disable=SC2016  # $n and $v are jq variables, not shell expansions
+  settings_patch "$MKT_FILE" autoupdate --arg n "$NAME" --argjson v "$AU_WANT" '
+    if (.extraKnownMarketplaces // {}) | has($n)
+    then .extraKnownMarketplaces[$n].autoUpdate |= (if . == null then $v else . end) else . end' || AU_RC=$?
+  case $AU_RC in
+    0) echo "  autoUpdate=$AU_WANT: $NAME" ;;
+    3) echo "  skip: '$NAME' already has a value or is gone from $MKT_FILE — left as it is" ;;
+    *) echo "  skip: $NAME ($MKT_FILE left unchanged)" >&2 ;;
+  esac
 done <<< "$AUTO_NAMES"
 
 if [[ $DRY_RUN -eq 0 ]]; then
@@ -524,20 +484,6 @@ if [[ $DRY_RUN -eq 0 ]]; then
   fi
 fi
 
-# ── Snapshot enabledPlugins BEFORE the install loop ───────────
-# `claude plugin install <spec> --scope <scope>` WRITES
-# enabledPlugins["<spec>"] = true as a side effect — verified against the real
-# CLI in an empty CLAUDE_CONFIG_DIR (marketplace add + install, then
-# `enabledPlugins` already carries the spec as `true`). So a LIVE read of
-# $SETTINGS_FILE taken AFTER the install loop below can no longer tell "the
-# operator already had this true" apart from "the install loop itself just
-# wrote true for every on-demand spec it touched" — that confusion is exactly
-# what let a fresh machine ship the on-demand tier ENABLED (the opposite of
-# this ticket). Snapshot here, before any install runs: the on-demand
-# registration step further down treats a spec as an operator override only
-# when it is present AND `true` in THIS pre-install snapshot, never in the
-# post-install live map. A missing $SETTINGS_FILE at this point (a genuinely
-# fresh machine) yields an empty snapshot — i.e. no overrides, not a skip.
 PRE_INSTALL_ENABLED_JSON='{}'
 if [[ -f "$SETTINGS_FILE" ]] && jq -e . "$SETTINGS_FILE" >/dev/null 2>&1; then
   PRE_INSTALL_ENABLED_JSON=$(jq -c '.enabledPlugins // {}' "$SETTINGS_FILE")
@@ -547,7 +493,6 @@ if [[ $STRIP_USER -eq 1 ]]; then
   jq -e 'has("enabledPlugins")' "$SETTINGS_FILE" >/dev/null 2>&1 && SHARED_EP_ABSENT=false
 fi
 
-# ── Install plugins ─────────────────────────────────────────────────────────
 echo "──── Installing plugins ($PLUGIN_CLI_SCOPE scope) ────"
 PROV_STEP="install"
 prov_phase plugins
@@ -556,15 +501,6 @@ if [[ $STRIP_USER -eq 1 && -f "$USER_FILE" ]] && jq -e . "$USER_FILE" >/dev/null
   USER_PRE_ENABLED_JSON=$(jq -c '.enabledPlugins // {}' "$USER_FILE")
   jq -e 'has("enabledPlugins")' "$USER_FILE" >/dev/null 2>&1 && USER_EP_ABSENT=false
 fi
-# tr -d '\r': jq emits CRLF on Windows; a trailing \r would corrupt both the
-# install spec and the later presence comparison (INSTALLED_SPECS is \r-free).
-# two-tier profile: the install set is enabledPlugins-true (the
-# ALWAYS tier) UNION onDemandPlugins' keys (the ON-DEMAND tier — installed so
-# it's reachable in one command, but left DISABLED below). A `false`-flagged
-# entry ABSENT from onDemandPlugins must still NOT be installed, or the lean
-# template silently re-creates the pre-lean maximal set on every fresh
-# machine. `sort -u` dedupes the (normally
-# disjoint) union and keeps a stable, empty-safe result.
 SPECS=$(echo "$EXPANDED" | jq -r '
   ((.enabledPlugins // {}) | to_entries[] | select(.value == true) | .key),
   ((.onDemandPlugins // {}) | keys[])
@@ -575,28 +511,15 @@ while IFS= read -r SPEC; do
   [[ -z "$SPEC" ]] && continue
   echo "  install: $SPEC"
   PLUGIN_PRE=false; plugin_preexisted "$SPEC" && PLUGIN_PRE=true
-  # A failed install registered nothing, so it records nothing (the presence
-  # verify below owns the failure).
   if run_step claude plugin install "$SPEC" --scope "$PLUGIN_CLI_SCOPE"; then
     prov_register plugin "$SPEC" "$PLUGIN_PRE" \
       --field "marketplace=$(jq -nc --arg v "${SPEC##*@}" '$v')" \
       --field "project_path=$(jq -nc --arg v "$PROV_PROJECT_PATH" '$v')"
   fi
-  # Keep what the CLI said about this plugin: the presence verify below names a
-  # missing one, and the operator needs the install error next to that name.
   INSTALL_SPEC_LIST+=("$SPEC")
   INSTALL_OUT_LIST+=("$RUN_STEP_OUT")
 done <<< "$SPECS"
 
-# ── Verify (post-install presence check) ─────────────────────────
-# `claude plugin install` can legitimately exit non-zero on an already-installed
-# plugin, so install exit codes can't tell a real failure from an idempotent
-# no-op — which is exactly how a failed handover@himmel install used to look
-# identical to "already installed". Verify by PRESENCE instead: list the
-# installed plugins and confirm every spec in $SPECS is there:
-# that's the WHOLE install set (ALWAYS tier + ON-DEMAND tier), so a missing
-# on-demand plugin is a real install failure too, not just a missing
-# always-enabled one. Skipped under --dry-run (nothing was installed).
 if [[ $DRY_RUN -eq 1 ]]; then
   echo "──── Done (dry-run; verify skipped) ────"
   exit 0
@@ -604,54 +527,28 @@ fi
 
 if [[ $STRIP_USER -eq 1 && -f "$USER_FILE" ]]; then
   echo "──── Stripping the user-scope enablement this run wrote ($USER_FILE) ────"
-  if ! USER_STRIP_TMP="$(mktemp "$USER_FILE.strip.XXXXXX")"; then
-    echo "  ERROR: mktemp failed — $USER_FILE left unchanged" >&2; exit 1
-  fi
-  cp -p "$USER_FILE" "$USER_STRIP_TMP" 2>/dev/null || cp "$USER_FILE" "$USER_STRIP_TMP" || {
-    rm -f "$USER_STRIP_TMP"; echo "  ERROR: strip cp failed — $USER_FILE left unchanged" >&2; exit 1; }
   USER_SPECS_JSON=$(printf '%s\n' "$SPECS" | jq -R . | jq -sc 'map(select(length > 0))')
-  if jq --argjson pre "$USER_PRE_ENABLED_JSON" --argjson absent "$USER_EP_ABSENT" --argjson specs "$USER_SPECS_JSON" '
+  STRIP_RC=0
+  # shellcheck disable=SC2016  # $pre, $absent, $specs and $k are jq variables, not shell expansions
+  settings_patch "$USER_FILE" strip --argjson pre "$USER_PRE_ENABLED_JSON" --argjson absent "$USER_EP_ABSENT" --argjson specs "$USER_SPECS_JSON" '
        reduce $specs[] as $k (.;
-         if ($pre | has($k)) then .enabledPlugins[$k] = $pre[$k] else del(.enabledPlugins[$k]) end)
+         if .enabledPlugins[$k] != true then . elif ($pre | has($k)) then .enabledPlugins[$k] = $pre[$k] else del(.enabledPlugins[$k]) end)
        | if $absent and ((.enabledPlugins // {}) | length) == 0 then del(.enabledPlugins) else . end
-     ' "$USER_FILE" > "$USER_STRIP_TMP"; then
-    if [[ "$(jq -cS . "$USER_FILE")" == "$(jq -cS . "$USER_STRIP_TMP")" ]]; then
-      rm -f "$USER_STRIP_TMP"
-    else
-      # prim-ok: the temp is a cp -p copy of the target, so the replace keeps its mode; atomic_write would reset it to 0600
-      mv "$USER_STRIP_TMP" "$USER_FILE"
-    fi
-    USER_POST_ENABLED_JSON=$(jq -c '.enabledPlugins // {}' "$USER_FILE")
-    prov_note noop json-key "$USER_FILE" --unit /enabledPlugins --scope user --class code --row user-settings \
-      --writer install-plugins.sh --pre-json "$USER_PRE_ENABLED_JSON" --post-json "$USER_POST_ENABLED_JSON"
-  else
-    rm -f "$USER_STRIP_TMP"
+     ' || STRIP_RC=$?
+  if [[ $STRIP_RC -ne 0 && $STRIP_RC -ne 3 ]]; then
     echo "  ERROR: user-scope strip failed — $USER_FILE left unchanged" >&2
     exit 1
   fi
+  USER_POST_ENABLED_JSON=$(jq -c '.enabledPlugins // {}' "$USER_FILE")
+  prov_note noop json-key "$USER_FILE" --unit /enabledPlugins --scope user --class code --row user-settings \
+    --writer install-plugins.sh --pre-json "$USER_PRE_ENABLED_JSON" --post-json "$USER_POST_ENABLED_JSON"
 fi
 
-# ── Register on-demand plugins as disabled ────────────────────
-# Normalize BEFORE presence verification: a partial install or failed `plugin
-# list` must still undo successful installs' enabledPlugins=true side effects.
-# Otherwise a retry snapshots those installer-written values as deliberate
-# overrides and leaves the fresh on-demand tier enabled forever. This step does
-# not claim install success; verification below remains authoritative.
-#
-# "Operator override" means present AND `true` in the PRE-INSTALL snapshot —
-# NEVER presence in the post-install live map. Every non-override on-demand key
-# gets `false` written unconditionally, while a value already true before this
-# run stays true. A resolved local-scope settings.local.json is a real target
-# here; skip only a missing file. Refuse malformed JSON or write failures loudly,
-# using the same atomic, permission-preserving temp-file discipline as the other
-# settings writers in this script.
 SETTINGS_FILE_BASENAME_LC="$(basename "$SETTINGS_FILE" | tr '[:upper:]' '[:lower:]')"
 ONDEMAND_KEYS_JSON=$(echo "$EXPANDED" | jq -c '[(.onDemandPlugins // {}) | keys[]]')
 ONDEMAND_KEYS_COUNT=$(jq 'length' <<< "$ONDEMAND_KEYS_JSON")
 if [[ $STRIP_USER -eq 0 && "$ONDEMAND_KEYS_COUNT" -gt 0 && -f "$SETTINGS_FILE" ]]; then
   if jq -e . "$SETTINGS_FILE" >/dev/null 2>&1; then
-    # Keep the set as JSON end-to-end. Native jq emits CRLF on Windows; a raw
-    # line round-trip would preserve each trailing CR as part of the plugin key.
     NONOVERRIDE_ONDEMAND_JSON=$(jq -cn --argjson keys "$ONDEMAND_KEYS_JSON" --argjson pre "$PRE_INSTALL_ENABLED_JSON" '
       [$keys[] | select(. as $k | ($pre[$k] // false) != true)]
     ')
@@ -660,27 +557,11 @@ if [[ $STRIP_USER -eq 0 && "$ONDEMAND_KEYS_COUNT" -gt 0 && -f "$SETTINGS_FILE" ]
       jq -r '.[]' <<< "$NONOVERRIDE_ONDEMAND_JSON" | tr -d '\r' | while IFS= read -r SPEC; do
         [[ -n "$SPEC" ]] && echo "  disable (on-demand): $SPEC"
       done
-      # Unpredictable O_EXCL temp in the same directory keeps the
-      # final mv atomic and prevents a pre-planted symlink/reparse target.
-      if ! ONDEMAND_TMP="$(mktemp "$SETTINGS_FILE.ondemand.XXXXXX")"; then
-        echo "  ERROR: mktemp failed — $SETTINGS_FILE left unchanged" >&2
-        exit 1
-      fi
-      cp -p "$SETTINGS_FILE" "$ONDEMAND_TMP" 2>/dev/null || cp "$SETTINGS_FILE" "$ONDEMAND_TMP" || {
-        rm -f "$ONDEMAND_TMP"
-        echo "  ERROR: on-demand cp failed — $SETTINGS_FILE left unchanged" >&2
-        exit 1
-      }
-      if jq --argjson nonoverride "$NONOVERRIDE_ONDEMAND_JSON" \
-           '.enabledPlugins = ((.enabledPlugins // {}) + ($nonoverride | map({(.): false}) | add))' \
-           "$SETTINGS_FILE" > "$ONDEMAND_TMP"; then
-        # prim-ok: the temp is a cp -p copy of the target, so the replace keeps its mode; atomic_write would reset it to 0600
-        mv "$ONDEMAND_TMP" "$SETTINGS_FILE"
-      else
-        rm -f "$ONDEMAND_TMP"
-        echo "  ERROR: on-demand jq patch failed — $SETTINGS_FILE left unchanged" >&2
-        exit 1
-      fi
+      ONDEMAND_RC=0
+      # shellcheck disable=SC2016  # $nonoverride is a jq variable (--argjson), not a shell expansion
+      settings_patch "$SETTINGS_FILE" ondemand --argjson nonoverride "$NONOVERRIDE_ONDEMAND_JSON" \
+        '.enabledPlugins = ((.enabledPlugins // {}) + ($nonoverride | map({(.): false}) | add))' || ONDEMAND_RC=$?
+      [[ $ONDEMAND_RC -eq 0 || $ONDEMAND_RC -eq 3 ]] || exit 1
     fi
   else
     echo "  ERROR: $SETTINGS_FILE is not valid JSON — refusing to register on-demand plugins" >&2
@@ -690,20 +571,12 @@ fi
 
 echo "──── Verifying installed plugins ────"
 PROV_STEP="verify"
-# Fail closed: a verify step that cannot run has confirmed NOTHING, so it must
-# not report success — that silent pass is the exact bug this step prevents. The
-# pre-flight already proved `claude` is on PATH, so a `list` failure here is a
-# real anomaly. Capture stderr (2>&1) so the operator sees WHY it failed.
 if ! INSTALLED=$(claude plugin list 2>&1); then
   echo "ERROR: 'claude plugin list' failed — cannot verify plugin installs:" >&2
   # shellcheck disable=SC2001
-  # Per-line indent — parameter expansion doesn't replicate sed's per-line anchor cleanly.
   echo "$INSTALLED" | sed 's/^/    /' >&2
   exit 1
 fi
-# Pull the bare <plugin>@<marketplace> tokens out of the list output (grep -oE);
-# the exact whole-line compare happens below via `grep -qxF`, which is what
-# avoids substring/prefix false-positives.
 INSTALLED_SPECS=$(echo "$INSTALLED" | grep -oE '[A-Za-z0-9_.-]+@[A-Za-z0-9_.-]+' || true)
 
 MISSING=()
@@ -714,7 +587,6 @@ done <<< "$SPECS"
 
 if [[ ${#MISSING[@]} -gt 0 ]]; then
   echo "ERROR: ${#MISSING[@]} plugin(s) not present after install:" >&2
-  # A broken/unsupported list command is UNKNOWN, never evidence of absence.
   MARKETPLACES_VALID=0
   if MARKETPLACES=$(claude plugin marketplace list --json 2>&1 </dev/null); then
     if jq -e 'type == "array" and all(.[]; type == "object" and (.name | type == "string"))' \
@@ -752,23 +624,9 @@ fi
 
 echo "  All $(grep -c . <<< "$SPECS") enabled plugins present."
 
-# ── Force-enable drifted template-true plugins ─────────────────
-# Presence in `claude plugin list` (verified above) is NOT the same as ENABLED
-# in settings.json — a plugin can be fully installed while
-# enabledPlugins["<spec>"] is still `false` (a stale manual /plugin toggle, an
-# older template, a machine that predates a template flip — the overlord8
-# himmel-ops@himmel:false state that left block-worker-write-fence.sh inert
-# despite being correctly wired via the plugin's own hooks.json). Unlike the
-# lean-floor reconcile below, this step is ALWAYS ON, no HIMMEL_RECONCILE_
-# PLUGINS gate: it only ever flips a template-`true` spec's live value from
-# `false`/absent to `true` and never touches a spec the template doesn't flag
-# `true` — additive-only, so there's nothing here for that opt-in to protect
-# against. Skipped for settings.local.json (the protected per-machine
-# override input — mirrors reconcile-enabled-plugins.sh's own basename guard)
-# and when the target file doesn't exist yet (a fresh machine has nothing to
-# patch; the installs above already created it correctly).
 if [[ $STRIP_USER -eq 1 && ! -e "$SETTINGS_FILE" ]]; then
-  if ! { mkdir -p "$(dirname "$SETTINGS_FILE")" && printf '{}\n' > "$SETTINGS_FILE"; }; then
+  if ! { mkdir -p "$(dirname "$SETTINGS_FILE")" \
+       && { ( set -C; printf '{}\n' > "$SETTINGS_FILE" ) 2>/dev/null || [[ -s "$SETTINGS_FILE" ]]; }; }; then
     echo "  ERROR: cannot create $SETTINGS_FILE" >&2; exit 1
   fi
 fi
@@ -781,104 +639,41 @@ if [[ -f "$SETTINGS_FILE" && "$SETTINGS_FILE_BASENAME_LC" != "settings.local.jso
     if [[ -n "$DRIFTED" ]]; then
       echo "──── Force-enabling drifted plugins (installed but disabled) ────"
       while IFS= read -r SPEC; do [[ -n "$SPEC" ]] && echo "  enable: $SPEC"; done <<< "$DRIFTED"
-      # Seed the temp file as a perms-preserving
-      # COPY of $SETTINGS_FILE first (cp -p — mirrors reconcile-enabled-plugins.sh's
-      # own pattern), THEN let jq's `>` redirect truncate-write that ALREADY-
-      # EXISTING file in place — redirecting into an existing path preserves its
-      # inode/permission bits, unlike creating a brand-new file, which takes the
-      # process umask and can widen a restrictive settings.json (e.g. 0600) to
-      # world-readable on the final mv. cp -p is best-effort; a filesystem
-      # without perm bits (Windows) falls back to plain cp, harmless there.
-      #
-      # Mktemp, not the predictable "$SETTINGS_FILE.enable.tmp" —
-      # a fixed name lets anyone with write access to this directory pre-plant
-      # a symlink there before we get here, so the jq redirect (or the mv)
-      # writes through it. mktemp creates the file itself (O_EXCL, unpredictable
-      # suffix, same directory so the mv stays atomic) — there's nothing to
-      # plant onto. A `-L` exists-check would still be TOCTOU-racy between
-      # check and write.
-      if ! ENABLE_TMP="$(mktemp "$SETTINGS_FILE.enable.XXXXXX")"; then
-        echo "  ERROR: mktemp failed — $SETTINGS_FILE left unchanged" >&2
-        exit 1
-      fi
-      cp -p "$SETTINGS_FILE" "$ENABLE_TMP" 2>/dev/null || cp "$SETTINGS_FILE" "$ENABLE_TMP" || {
-        # If BOTH cp attempts fail, this
-        # bare statement's failure trips `set -e` and exits the script —
-        # leaving the already-mktemp'd $ENABLE_TMP orphaned. Clean it up;
-        # loud AND non-zero (not tolerant), matching this site's own
-        # jq-failure branch below — this step is the repair
-        # mechanism itself, so a swallowed failure must not report success.
-        rm -f "$ENABLE_TMP"
-        echo "  ERROR: force-enable cp failed — $SETTINGS_FILE left unchanged" >&2
-        exit 1
-      }
-      if jq --argjson trueSpecs "$TRUE_SPECS_JSON" \
-           '.enabledPlugins = ((.enabledPlugins // {}) + ($trueSpecs | map({(.): true}) | add))' \
-           "$SETTINGS_FILE" > "$ENABLE_TMP"; then
-        # prim-ok: the temp is a cp -p copy of the target, so the replace keeps its mode; atomic_write would reset it to 0600
-        mv "$ENABLE_TMP" "$SETTINGS_FILE"
-      else
-        rm -f "$ENABLE_TMP"
-        # Loud AND non-zero (unlike the autoUpdate patch above, which is
-        # cosmetic): this step is the repair mechanism the whole ticket
-        # exists for — a swallowed failure here would let the
-        # installer report success while a required plugin like himmel-ops
-        # stays silently disabled, exactly the failure mode being fixed.
-        echo "  ERROR: force-enable jq patch failed — $SETTINGS_FILE left unchanged" >&2
-        exit 1
-      fi
+      ENABLE_RC=0
+      # shellcheck disable=SC2016  # $trueSpecs is a jq variable (--argjson), not a shell expansion
+      settings_patch "$SETTINGS_FILE" enable --argjson trueSpecs "$TRUE_SPECS_JSON" \
+        '.enabledPlugins = ((.enabledPlugins // {}) + ($trueSpecs | map({(.): true}) | add))' || ENABLE_RC=$?
+      [[ $ENABLE_RC -eq 0 || $ENABLE_RC -eq 3 ]] || exit 1
     fi
   else
-    # Loud AND non-zero — same reasoning as the failed-patch branch above:
-    # a malformed settings.json means force-enable silently never ran, and
-    # a required plugin (e.g. himmel-ops) can stay disabled with the
-    # installer still reporting success.
     echo "  ERROR: $SETTINGS_FILE is not valid JSON — refusing to force-enable" >&2
     exit 1
   fi
 fi
 
-# ── Reconcile enabledPlugins to the lean floor ─────────────────
-# Install is additive (it only installs `true` entries), so a FRESH machine is
-# already lean — the extras were never installed. The subtractive reconcile only
-# matters on a RE-RUN over a machine with pre-existing drift, where it would
-# DISABLE plugins the user may have enabled. That must be OPT-IN, identical to
-# himmel-update (HIMMEL_RECONCILE_PLUGINS) — never disable a user's plugins on a
-# plain re-install. Best-effort: a reconcile hiccup must not fail the install.
 RECONCILE="$SCRIPT_DIR/reconcile-enabled-plugins.sh"
 case "${HIMMEL_RECONCILE_PLUGINS:-}" in
   1|all|true|yes)
     if [[ -f "$RECONCILE" ]]; then
       echo "──── Reconciling enabledPlugins to lean floor (HIMMEL_RECONCILE_PLUGINS) ────"
-      bash "$RECONCILE" --settings "$SETTINGS_FILE" --template "$TEMPLATE" \
+      RECONCILE_TEMPLATE="$TEMPLATE"
+      if [[ "$PLUGIN_SET" == starter ]]; then
+        if ! { RECONCILE_TEMPLATE=$(mktemp -t starter-floor.XXXXXX) \
+            && jq --argjson pre "$PRE_INSTALL_ENABLED_JSON" --slurpfile full "$TEMPLATE" \
+                 '.enabledPlugins |= with_entries(.key as $k | .value = (.value or ($pre[$k] == true and $full[0].enabledPlugins[$k] == true)))' \
+                 <<< "$EXPANDED" > "$RECONCILE_TEMPLATE"; }; then
+          echo "  ERROR: cannot write the starter floor for the reconcile" >&2; exit 1
+        fi
+      fi
+      bash "$RECONCILE" --settings "$SETTINGS_FILE" --template "$RECONCILE_TEMPLATE" \
         || echo "  warn: plugin-set reconcile failed (non-fatal)." >&2
     else
-      # Opted in but the reconciler is missing — enforcement is silently a no-op
-      # otherwise, so say so loudly.
       echo "  warn: HIMMEL_RECONCILE_PLUGINS is set but reconcile-enabled-plugins.sh not found ($RECONCILE) — lean floor NOT enforced." >&2
     fi ;;
   *)
     echo "  (install is additive-only; set HIMMEL_RECONCILE_PLUGINS=1 to also disable drifted plugins down to the lean floor)" ;;
 esac
 
-# ── i-have-adhd always-on flag ─────────────────────────────────
-# Idempotent; HIMMEL_NO_ADHD_ALWAYS=1 opts out. Best-effort, never fails install.
-if [[ $DRY_RUN -eq 0 && -f "$SCRIPT_DIR/enable-i-have-adhd-always.sh" ]]; then
-  ADHD_FLAG="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/.i-have-adhd-always"
-  ADHD_FLAG_ABSENT=true
-  [[ -e "$ADHD_FLAG" || -L "$ADHD_FLAG" ]] && ADHD_FLAG_ABSENT=false
-  bash "$SCRIPT_DIR/enable-i-have-adhd-always.sh" || true
-  if [[ "$ADHD_FLAG_ABSENT" == true && -f "$ADHD_FLAG" && ! -L "$ADHD_FLAG" ]]; then
-    prov_note create file "$ADHD_FLAG" --pre-absent --post-file "$ADHD_FLAG" \
-      --scope user --class code --row plugin-flags --writer install-plugins.sh
-  fi
-fi
-
-# ── Install summary: on-demand tier ────────────────────────────
-# Discoverability, not enforcement: name what just landed installed-but-
-# disabled and how to reach it, plus the doc-only onDemandConnectors tier
-# himmel never installs (a per-machine Chrome extension / claude.ai connector
-# toggle) — no installer reads that key to write anything.
 ONDEMAND_SUMMARY=$(echo "$EXPANDED" | jq -r '
   (.onDemandPlugins // {}) | to_entries[] | "  " + .key + " — " + .value.neededBy
 ')

@@ -1,25 +1,7 @@
 #!/usr/bin/env bash
-# test-publish-graph-channel.sh — publish-graph-channel.sh pushing through the REAL
-# installed pre-push chain: pre-commit's own .git/hooks/pre-push shim, which runs
-# pre-push.legacy (written by install-cr-pre-push-legacy.sh: check-push-target.sh, then
-# check-cr-before-push.sh) and then the pre-push hooks of a .pre-commit-config.yaml
-# that carries the repo's real pre-push entries (the npm and gh ones left out: they
-# need the network).
-#
-# The fixture is a primary checkout with copies of the real hook scripts, a linked
-# worktree on its own branch (its HEAD differs from the commit the publisher pushes) and
-# a local bare origin. gitleaks and the alert sender are stubbed through the script's own
-# seams. No model call.
-#
-# Rows:
-#   the first publish and a second publish land on graph-data through the whole chain
-#   the same graph again is not pushed (also from a checkout that must fetch the tip
-#     to compare), and a changed graph.json with the same built_at_commit is published
-#   the controls: another branch name, a ref that is not the worktree HEAD, a parentless
-#     commit on another ref, and a mixed push naming graph-data are all still refused
-#   a refusal from the chain is named in the output and in the alert, once, and the
-#     alert claims no cause the publisher does not know (the tip moved, the remote refused)
-#   an unrecognised refusal gets a neutral reason
+# test-publish-graph-channel.sh — publish-graph-channel.sh pushing through the REAL installed pre-push chain (pre-commit shim, pre-push.legacy, the repo's pre-push entries); no model call.
+# Fixture: a primary checkout with copies of the real hook scripts, a linked worktree and a local bare origin; gitleaks and the alert sender are stubbed through the script's seams.
+# Rows: first and second publish land, an unchanged graph is not pushed, other branch/ref/mixed pushes stay refused, and a refusal is named once in the output and the alert.
 
 set -uo pipefail
 
@@ -29,7 +11,6 @@ PUBLISH="$HERE/publish-graph-channel.sh"
 
 command -v pre-commit >/dev/null 2>&1 || { echo "SKIP: pre-commit not installed"; exit 0; }
 
-# A bypass or a pre-commit env in the launching shell would change what the chain does.
 unset BRANCH_NAME_OK PUSH_FOREIGN_REF_OK SKIP_CR PRE_COMMIT PRE_COMMIT_REMOTE_BRANCH PRE_COMMIT_TO_REF PRE_COMMIT_FROM_REF
 unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_PREFIX GIT_COMMON_DIR
 
@@ -69,6 +50,12 @@ repos:
       - {id: template-version-push, name: template-version-push, language: system, entry: bash scripts/hooks/check-template-version.sh --pre-push, pass_filenames: false, always_run: true, stages: [pre-push]}
       - {id: security-reviewed, name: security-reviewed, language: system, entry: bash scripts/hooks/check-security-reviewed.sh, pass_filenames: false, always_run: true, stages: [pre-push]}
 YAML
+hook_block() { awk -v id="      - id: $1" '$0 == id { f = 1 } f && /^$/ { exit } f' "$REPO_ROOT/.pre-commit-config.yaml"; }
+for id in no-tmp-literal comment-gates-push test-ratchet-push host-file-read-sinks-push; do
+    block="$(hook_block "$id")"
+    [ -n "$block" ] || { echo "FAIL: no $id entry in .pre-commit-config.yaml"; exit 1; }
+    printf '%s\n' "$block" >> "$PRIMARY/.pre-commit-config.yaml"
+done
 printf '# alpha\n' > "$PRIMARY/alpha.md"
 gitq -C "$PRIMARY" add -A
 gitq -C "$PRIMARY" commit --quiet -m "chore: seed"
@@ -76,25 +63,20 @@ gitq -C "$PRIMARY" remote add origin "$BARE"
 gitq -C "$PRIMARY" push --quiet origin HEAD:refs/heads/main 2>/dev/null
 SEED_SHA="$(git -C "$PRIMARY" rev-parse HEAD)"
 
-# The publisher runs from a linked worktree whose HEAD is not the pushed commit.
 gitq -C "$PRIMARY" worktree add -q -b feat/work "$WT"
 printf 'x\n' > "$WT/work.txt"
 gitq -C "$WT" add -A
 gitq -C "$WT" commit --quiet -m "feat: work"
 
-# The real installer writes pre-push.legacy, then pre-commit writes its own shim, which runs it.
 (cd "$PRIMARY" && bash scripts/hooks/install-cr-pre-push-legacy.sh >/dev/null && pre-commit install --hook-type pre-push >/dev/null 2>&1)
 SHIM="$PRIMARY/.git/hooks/pre-push"
 cp "$SHIM" "$TMP/shim.saved"
 
-# Seams: gitleaks always clean, the alert records its arguments.
 printf '#!/usr/bin/env bash\nexit 0\n' > "$TMP/gitleaks"
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s/alerts.log"\n' "$TMP" > "$TMP/alert"
 chmod +x "$TMP/gitleaks" "$TMP/alert"
 export GRAPH_CHANNEL_GITLEAKS="$TMP/gitleaks" GRAPH_CHANNEL_ALERT="$TMP/alert"
 
-# A git on PATH that logs the publisher's own push (the one carrying a lease on graph-data),
-# so a row can pin what that push names.
 REAL_GIT="$(command -v git)"
 mkdir -p "$TMP/bin"
 printf '#!/usr/bin/env bash\ncase "$*" in *" push "*force-with-lease=refs/heads/graph-data*) printf "%%s\\n" "$*" >> "%s/pushes.log";; esac\nexec "%s" "$@"\n' "$TMP" "$REAL_GIT" > "$TMP/bin/git"
@@ -112,7 +94,6 @@ run_publish() { PUB_RC=0; PUB_OUT="$(bash "$PUBLISH" --src "$SRC" --repo "$WT" -
 tip() { git -C "$BARE" rev-parse --verify --quiet refs/heads/graph-data 2>/dev/null || echo none; }
 alerts() { cat "$TMP/alerts.log" 2>/dev/null; }
 count_in() { grep -o -- "$1" <<< "$2" | wc -l | tr -d ' '; }
-# A parentless commit, shaped like a publish commit, for the control pushes.
 orphan() { GIT_AUTHOR_NAME=p GIT_AUTHOR_EMAIL=p@x.invalid GIT_COMMITTER_NAME=p GIT_COMMITTER_EMAIL=p@x.invalid \
     git -C "$WT" commit-tree "$(git -C "$WT" rev-parse "$SEED_SHA^{tree}")" -m "$1"; }
 
@@ -126,8 +107,6 @@ printf '{"nodes":[],"edges":[],"built_at_commit":"%s","rev":2}\n' "$SEED_SHA" > 
 run_publish
 check_eq "second publish rc 0" 0 "$PUB_RC"
 if [ "$FIRST_TIP" != none ] && [ "$(tip)" != "$FIRST_TIP" ]; then ok "the second publish moved the tip"; else bad "tip did not move: $PUB_OUT"; fi
-# The flags reach every ref of a push, so the publisher's push must name exactly one:
-# [-C <repo>] push --quiet --force-with-lease=<ref>:<old> <remote> <sha>:refs/heads/graph-data
 check_eq "the publisher pushed twice" 2 "$(wc -l < "$TMP/pushes.log" | tr -d ' ')"
 AWK_RC=0
 BAD_PUSHES="$(awk '{ for (i = 1; i <= NF; i++) if ($i == "push") break; n = NF - i
@@ -138,8 +117,6 @@ check_eq "each publisher push names one remote and one refspec, the literal grap
 echo "the same graph again is not pushed, a changed one is"
 SAME_TIP="$(tip)"
 : > "$TMP/alerts.log"
-# Another commit date: a re-push of the same tree would then be a new commit, as it is
-# live, never the same commit object made within the same second.
 GIT_AUTHOR_DATE="2026-01-01T00:00:00Z" GIT_COMMITTER_DATE="2026-01-01T00:00:00Z" run_publish
 check_eq "an unchanged publish rc 0" 0 "$PUB_RC"
 check_eq "an unchanged publish leaves the tip where it was" "$SAME_TIP" "$(tip)"
@@ -152,6 +129,14 @@ run_publish
 check_eq "a changed graph.json rc 0" 0 "$PUB_RC"
 if [ "$(tip)" != "$SAME_TIP" ]; then ok "a changed graph.json with the same built_at_commit moves the tip"; else bad "tip did not move for a changed graph.json: $PUB_OUT"; fi
 check_has "a changed graph.json is published" "publish-graph-channel: published graph-data $(tip) (built at $SEED_SHA)" "$PUB_OUT"
+
+REPLACED_TIP="$(tip)"
+git -C "$WT" replace "$REPLACED_TIP" "$SAME_TIP"
+printf '{"nodes":[],"edges":[],"built_at_commit":"%s","rev":2}\n' "$SEED_SHA" > "$SRC/graph.json"
+run_publish
+git -C "$WT" replace -d "$REPLACED_TIP" >/dev/null
+check_eq "a publish past a replaced tip rc 0" 0 "$PUB_RC"
+if [ "$(tip)" != "$REPLACED_TIP" ]; then ok "a replacement object does not make a changed graph look unchanged"; else bad "a replaced tip skipped the publish: $PUB_OUT"; fi
 
 OTHER="$TMP/other"
 git init --quiet "$OTHER"
@@ -173,8 +158,6 @@ FOREIGN_OUT="$(git -C "$WT" push origin "$SEED_SHA:refs/heads/feat/foreign" 2>&1
 if [ "$FOREIGN_RC" -ne 0 ]; then ok "a ref that is not the worktree HEAD is refused"; else bad "a foreign ref was pushed"; fi
 check_has "it is refused by the foreign-ref gate" "check-cr-before-push: refusing" "$FOREIGN_OUT"
 
-# An existing ref updated with a parentless commit: pre-commit then names the old and the
-# new tip, and the base diff has no merge base. Only graph-data may skip that gate.
 PUSH_FOREIGN_REF_OK=1 SKIP_CR=1 git -C "$WT" push -q origin HEAD:refs/heads/feat/exists >/dev/null 2>&1
 EXISTS_TIP="$(git -C "$BARE" rev-parse --verify --quiet refs/heads/feat/exists || echo none)"
 if [ "$EXISTS_TIP" != none ]; then ok "feat/exists is on the remote for the update control"; else bad "could not seed feat/exists"; fi
@@ -186,7 +169,6 @@ check_has "it is refused by the hardcoded-environment gate" "check-hardcoded-env
 check_eq "feat/exists did not move" "$EXISTS_TIP" "$(git -C "$BARE" rev-parse --verify --quiet refs/heads/feat/exists || echo none)"
 printf '%s\n' "$ORPH_OUT" | sed 's/^/    | /'
 
-# A push naming graph-data and another ref, from a caller that sets only the branch-name flag.
 GD_TIP="$(tip)"
 ORPH2="$(orphan two)"; ORPH3="$(orphan three)"
 MIX_RC=0
@@ -199,6 +181,72 @@ MIX2_OUT="$(BRANCH_NAME_OK=1 git -C "$WT" push origin "$ORPH3:refs/heads/feat/mi
 if [ "$MIX2_RC" -ne 0 ]; then ok "the same mixed push with the other ref first is refused"; else bad "a mixed push (other ref first) got through: $MIX2_OUT"; fi
 check_eq "graph-data did not move (other ref first)" "$GD_TIP" "$(tip)"
 if git -C "$BARE" rev-parse --verify --quiet refs/heads/feat/mixed >/dev/null; then bad "feat/mixed reached the remote (other ref first)"; else ok "feat/mixed is absent from the remote (other ref first)"; fi
+
+echo "comment-gates-push skips only a parentless tip bound for graph-data"
+GATE="$(hook_block comment-gates-push | awk '/^        pass_filenames:/ { f = 0 } f { sub(/^ +/, ""); printf "%s ", $0 } /^        entry: >-$/ { f = 1 }')"
+gate() { GATE_RC=0; GATE_OUT="$(cd "$WT" && PRE_COMMIT_TO_REF="$1" PRE_COMMIT_REMOTE_BRANCH="$2" bash -c "$GATE" 2>&1)" || GATE_RC=$?; }
+gate_refuses() { if [ "$GATE_RC" -ne 0 ]; then ok "$1"; else bad "$1 — rc 0: $GATE_OUT"; fi; }
+ORPH4="$(orphan four)"
+gate "$ORPH4" refs/heads/graph-data
+check_eq "a parentless tip bound for graph-data passes" 0 "$GATE_RC"
+gate "$ORPH4" refs/heads/feat/orphan
+gate_refuses "a parentless tip bound for another ref is refused"
+CHILD="$(gitq -C "$WT" commit-tree "$ORPH4^{tree}" -p "$ORPH4" -m child)"
+gate "${CHILD:?}" refs/heads/graph-data
+gate_refuses "unrelated history with a parent is refused for graph-data"
+gd="$(git -C "$WT" rev-parse --path-format=absolute --git-common-dir)" && [ -n "$gd" ] || exit 1
+SHALLOW="$gd/shallow"
+printf '%s\n' "$CHILD" > "$SHALLOW"
+check_eq "the shallow boundary is in place" true "$(git -C "$WT" rev-parse --is-shallow-repository)"
+gate "$CHILD" refs/heads/graph-data
+rm -f "$SHALLOW"
+gate_refuses "a shallow boundary does not make a commit with a parent parentless"
+mkdir -p "$WT.nogrep" && printf '#!/bin/sh\nexit 2\n' > "$WT.nogrep/grep" && chmod +x "$WT.nogrep/grep"
+check_eq "the failing grep stub is first on PATH" "$WT.nogrep/grep" "$(PATH="$WT.nogrep:$PATH" command -v grep)"
+PATH="$WT.nogrep:$PATH" gate "$CHILD" refs/heads/graph-data
+rm -rf "$WT.nogrep"
+gate_refuses "a parent check that cannot run does not count as parentless"
+git -C "$WT" replace "$CHILD" "$ORPH4"
+check_lacks "the replacement hides the parent" "parent " "$(git -C "$WT" cat-file commit "$CHILD")"
+gate "$CHILD" refs/heads/graph-data
+git -C "$WT" replace -d "$CHILD" >/dev/null
+gate_refuses "a replacement object does not make a tip parentless"
+MAIN_SHA="$(git -C "$WT" rev-parse refs/remotes/origin/main)"
+BEYOND="$(gitq -C "$WT" commit-tree "$MAIN_SHA^{tree}" -p "$MAIN_SHA" -m beyond)"
+git -C "$WT" update-ref refs/remotes/origin/main "${BEYOND:?}"
+git -C "$WT" replace "$BEYOND" "$ORPH4"
+MB_RC=0; git -C "$WT" merge-base origin/main "$SEED_SHA" >/dev/null 2>&1 || MB_RC=$?
+check_eq "the replacement hides the shared root" 1 "$MB_RC"
+gate "$SEED_SHA" refs/heads/graph-data
+git -C "$WT" replace -d "$BEYOND" >/dev/null
+gate_refuses "a replacement object does not make shared history unrelated"
+printf '%s\n' "$BEYOND" > "$SHALLOW"
+MB_RC=0; git -C "$WT" merge-base origin/main "$SEED_SHA" >/dev/null 2>&1 || MB_RC=$?
+check_eq "the shallow boundary hides the shared root" 1 "$MB_RC"
+gate "$SEED_SHA" refs/heads/graph-data
+rm -f "$SHALLOW"
+git -C "$WT" update-ref refs/remotes/origin/main "$MAIN_SHA"
+gate_refuses "a shallow repository does not make shared history unrelated"
+gate 0000000000000000000000000000000000000001 refs/heads/graph-data
+gate_refuses "a tip that is not a commit is refused"
+WORK_TIP="$(git -C "$WT" rev-parse HEAD)"
+gate "$WORK_TIP" refs/heads/graph-data
+check_eq "a clean branch passes" 0 "$GATE_RC"
+violation() {
+    mkdir -p "$(dirname "$WT/$2")"
+    printf '%s\n' "$3" > "$WT/$2"
+    gitq -C "$WT" add -A
+    gitq -C "$WT" commit --quiet --no-verify -m "test: violation"
+    for ref in refs/heads/feat/work refs/heads/graph-data; do
+        gate "$(git -C "$WT" rev-parse HEAD)" "$ref"
+        gate_refuses "$1 is refused for $ref"
+        check_has "$1 is named by its lint for $ref" "$4" "$GATE_OUT"
+    done
+    gitq -C "$WT" reset --quiet --hard "$WORK_TIP"
+}
+violation "a ceiling marker" note.txt "$(printf 'pony%s: x' tail)" "note.txt:1:"
+violation "a ticket key in a test file" scripts/test-key.sh "key=$(printf 'HIM%s-1' MEL)" "ticket id"
+violation "a new code comment" scripts/remark.sh "$(printf 'x=1\n%s plain remark' '#')" "check-new-comments"
 
 echo "a refusal from the chain is named once, with no guessed cause"
 printf '{"nodes":[],"edges":[],"built_at_commit":"%s","rev":4}\n' "$SEED_SHA" > "$SRC/graph.json"

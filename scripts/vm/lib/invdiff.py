@@ -2,7 +2,6 @@
 """invdiff.py A B — diff two /tmp/inv-<label> dirs (home.meta + home.sha + others)."""
 import sys, os, re, collections
 
-# INVDIFF_BASE: the dir holding inv-<label>/ (S9a seam; unset = <script dir>/inv, the 3324 layout).
 base = os.environ.get("INVDIFF_BASE") or os.path.dirname(os.path.abspath(__file__)) + "/inv"
 a, b = sys.argv[1], sys.argv[2]
 NOISE = [r"^/tmp/node-compile-cache", r"^/tmp/systemd-private-", r"/\.npm/_logs/"]
@@ -23,7 +22,6 @@ def meta(label, name="home.meta"):
 
 
 def unescape(p):
-    # sha256sum escapes \ as \\, newline as \n and CR as \r in the name of an escaped record.
     return re.sub(r"\\(.)", lambda m: {"n": "\n", "r": "\r"}.get(m.group(1), m.group(1)), p)
 
 
@@ -31,7 +29,7 @@ def sha(label, name="home.sha"):
     d = {}
     for line in open(f"{base}/inv-{label}/{name}", errors="replace"):
         h, _, p = line.rstrip("\n").partition("  ")
-        if h.startswith("\\"):  # a leading backslash marks a record whose name is escaped
+        if h.startswith("\\"):
             h, p = h[1:], unescape(p)
         d[p] = h
     return d

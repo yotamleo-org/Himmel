@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # selector: tree-scan
+KP=HIMMEL
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$HERE/../../.." && pwd)"
@@ -22,6 +23,13 @@ export TZ=UTC HIMMEL_TEST_FIXTURE=1
 unset JUDGE_DESK_GEN JUDGE_DESK_LIVE JUDGE_DESK_NOW JUDGE_DESK_PREFLIGHT DNOW DSESS
 NOW="$(python3 -I -c 'from datetime import datetime, timezone; print(int(datetime(2026, 11, 28, 12, 0, 0, tzinfo=timezone.utc).timestamp()))')"
 SINCE=2026-11-28T00:00:00+00:00
+cat > "$WORK/gh-stub.sh" <<'STUB'
+#!/usr/bin/env bash
+[ "$1 $2 $4 ${5%%,*}" = "pr view --json headRefOid" ] && [ -f "${0%/*}/live-head.$3" ] && exec cat "${0%/*}/live-head.$3"
+exit 1
+STUB
+chmod +x "$WORK/gh-stub.sh"
+export GEN_JUDGE_BRIEF_GH="$WORK/gh-stub.sh"
 S0=11111111-1111-4111-8111-111111111111
 S1=22222222-2222-4222-8222-222222222222
 SX=33333333-3333-4333-8333-333333333333
@@ -78,11 +86,12 @@ spec() {
     python3 -I -c '
 import json, sys
 f, qid, pr, head, dc = sys.argv[1:6]
-s = {"qid": qid, "ticket": "HIMMEL-11268", "question": "Does the change hold?", "reason": "shadow", "prior": "no prior desk judge on this PR",
+s = {"qid": qid, "ticket": "'"$KP"'-11268", "question": "Does the change hold?", "reason": "shadow", "prior": "no prior desk judge on this PR",
      "tier": {"category": "design", "reason": "fixture"}, "pr": int(pr), "head": head, "evidence": [{"item": "diff", "for": "the change"}]}
 if dc:
     s["delta_class"] = dc
 json.dump(s, open(f, "w"))' "$1" "$2" "$3" "$4" "${5:-}"
+    printf '%s\n' "$4" > "$WORK/live-head.$3"
 }
 rowf() {
     python3 -I -c '
@@ -197,7 +206,7 @@ eq "row 4: run id is <pr>-<head7>-<n>" "$RUN" "6139-${H:0:7}-1"
 if [ -f "$B/judge-desk/runs/$RUN/spec.json" ] && [ -f "$DJ" ]; then pass "row 4: spec and dispatch copied into runs/<run>/"; else fail "row 4: runs/<run> files"; fi
 eq "row 4: the claim row's qid" "$(rowf "$(RUNS)" claim "$RUN" qid)" "dsk6139a"
 eq "row 4: the claim row's class" "$(rowf "$(RUNS)" claim "$RUN" class)" "first"
-eq "row 4: the claim row's model" "$(rowf "$(RUNS)" claim "$RUN" model)" "claude-opus-5-5"
+eq "row 4: the claim row's model" "$(rowf "$(RUNS)" claim "$RUN" model)" "claude-opus-5-6"
 eq "row 4: the claim row's route" "$(rowf "$(RUNS)" claim "$RUN" route)" "agent"
 eq "row 4: the claim row's desk session" "$(rowf "$(RUNS)" claim "$RUN" desk_session)" "$S1"
 eq "row 4: spec sha256" "$(rowf "$(RUNS)" claim "$RUN" spec_sha256)" "$(sha256sum "$B/judge-desk/runs/$RUN/spec.json" | cut -d' ' -f1)"
@@ -224,6 +233,14 @@ spec "$C/spec.json" dsk6139a 6139 "$H"
 touch "$B/judge-desk/STOP"
 out="$(D claim "$C/spec.json" 2>&1)"; rc=$?
 eq "row 4: claim with STOP present is refused (rc 1)" "$rc" 1
+newcase
+req 6139 "$H"
+spec "$C/spec.json" dsk6139a 6139 "$H"
+printf '%s\n' "$J2" > "$WORK/live-head.6139"
+out="$(D claim "$C/spec.json" 2>&1)"; rc=$?
+eq "row 4: a head that is not the PR's live head is refused (rc 1)" "$rc" 1
+has "row 4: the refusal names the live head" "$out" "is not the live head of PR 6139: the live head is $J2"
+eq "row 4: no claim row for the moved head" "$(nrows "$(RUNS)" claim)" 0
 
 newcase
 newrun 6139 "$H" a

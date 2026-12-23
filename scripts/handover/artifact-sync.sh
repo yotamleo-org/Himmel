@@ -13,7 +13,6 @@
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-# handover_root reads only the live env; feed it the .env HANDOVER_DIR first.
 # shellcheck disable=SC1091
 if . "$SCRIPT_DIR/../lib/load-dotenv.sh" 2>/dev/null; then load_dotenv HANDOVER_DIR 2>/dev/null || true; fi
 # shellcheck source=../lib/handover-path.sh
@@ -49,10 +48,6 @@ EOF
 
 _af_die() { echo "artifact-sync.sh: $*" >&2; exit 2; }
 
-# _af_file_hash <path> -- full sha256 hex of a file's content into stdout.
-# Degrades the same way arm-resume.sh's _arm_path_hash does (sha256sum ->
-# shasum -> python), but keeps the full 64 hex chars: this hash gates
-# republish-corruption, not identity dedup, so truncation is not appropriate.
 _af_file_hash() {
     local _h=""
     if command -v sha256sum >/dev/null 2>&1; then
@@ -69,11 +64,6 @@ _af_file_hash() {
     printf '%s' "$_h"
 }
 
-# _af_lock <registry> -- atomic mkdir mutex around record's read-modify-write
-# (codex panel finding: two concurrent `record` calls on the same registry
-# race and can drop each other's row). mkdir is atomic (like queue-lock.sh's
-# convention) and portable to git-bash, unlike flock. Retries for up to ~10s;
-# a worker-publish cadence is human-paced, so real contention is rare and brief.
 _af_lock() {
     local _lockdir="${1}.lock" _tries=0
     # prim-ok: with_lock waits without a deadline; record must give up after ~10s so a stalled holder cannot hang publishing
@@ -92,8 +82,6 @@ _af_registry_path() {
 }
 
 _af_assert_clean() {
-    # Forbidden-token guard shared by slice (post-strip) and record (pre-hash):
-    # a local copy carrying any of these would nest a second runtime on republish.
     if grep -qiE '_FRAMEPREAMBLE|frame-runtime|<base[[:space:]]+href' "$1" 2>/dev/null; then
         echo "artifact-sync.sh: $1 still contains frame-runtime markup (_FRAMEPREAMBLE/frame-runtime/<base href) -- refusing, this would nest a second runtime on republish" >&2
         exit 3
@@ -111,25 +99,15 @@ cmd_slice() {
     tail -n +2 "$raw" > "$tmpf" || _af_die "slice: strip failed"
     _af_assert_clean "$tmpf"
     atomic_write "$out" < "$tmpf" || _af_die "slice: write failed"
-    rm -f "$tmpf"   # atomic_write copies $tmpf; a rename used to consume it
+    rm -f "$tmpf"
     trap - EXIT
     echo "$out"
 }
 
-# _af_record_locked <registry> <url_esc> <row> -- body of record's critical
-# section, run between _af_lock and _af_unlock. It sets no EXIT trap (cmd_record
-# owns the one that releases the lock) and reports through its return code, so
-# the temp file is removed on every path.
 _af_record_locked() {
     local registry="$1" url_esc="$2" row="$3" tmpf grc
     [ -f "$registry" ] || : > "$registry"
     tmpf="$(mktemp "${registry}.record.XXXXXX")" || { echo "artifact-sync.sh: record: cannot create temp file" >&2; return 2; }
-    # Drop any existing row for this URL, then append the fresh one -- one row
-    # per URL, always the latest publish. grep -v exits 1 when EVERY line
-    # matched (nothing survives the filter) -- that's a normal outcome, not
-    # an error, so treat it like a clean empty result. Any OTHER nonzero exit
-    # is a genuine read error and must abort rather than silently truncate
-    # the registry to just the new row (codex panel finding).
     if [ -s "$registry" ]; then
         grc=0
         grep -vF "\"url\":\"$url_esc\"" "$registry" > "$tmpf" || grc=$?
@@ -167,7 +145,6 @@ cmd_record() {
 
     local registry
     registry=$(_af_registry_path) || exit 2
-    # A test on the station never writes a real registry; any other guard failure records.
     local guard_rc=0
     bash "$SCRIPT_DIR/../lib/test-run-guard" check artifact-sync "$registry" || guard_rc=$?
     [ "$guard_rc" != 77 ] || exit 77
@@ -180,8 +157,6 @@ cmd_record() {
     row=$(printf '{"url":"%s","local":"%s","title":"%s","sha256":"%s","recorded_at":"%s"}' \
         "$url_esc" "$path_esc" "$title_esc" "$hash" "$(date -u +%Y-%m-%dT%H:%M:%SZ)")
 
-    # Locked read-modify-write: two concurrent `record` calls must not race
-    # and drop each other's row (codex panel finding).
     local rc=0
     _af_lock "$registry"
     trap '_af_unlock "$registry"' EXIT

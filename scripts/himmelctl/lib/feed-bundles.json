@@ -15,8 +15,8 @@
       "title": "Vault & capture",
       "rows": [
         "luna-vault-scaffold", "luna-sources", "pipeline-cadence",
-        "doctor:C3-luna", "doctor:C26-salus-marker", "doctor:C51-firecrawl-parked", "doctor:C105-memory-truth",
-        "plugin:claude-obsidian@himmel", "plugin:luna-correlate@himmel", "plugin:obsidian-triage@himmel",
+        "doctor:C3-luna", "doctor:C26-salus-marker", "doctor:C51-firecrawl-parked", "doctor:C105-memory-truth", "doctor:C139-memory-structure",
+        "plugin:luna-correlate@himmel", "plugin:obsidian-triage@himmel",
         "secret:FIRECRAWL_*", "secret:WHISPER_MODEL",
         "secret:GEMINI_API_KEY", "secret:PERPLEXITY_API_KEY", "secret:XAI_API_KEY"
       ]
@@ -25,7 +25,7 @@
       "id": "bridge",
       "title": "Telegram bridge",
       "rows": [
-        "telegram-bridge", "bridge-health", "bridge-persistence", "distinct-tokens", "remote-peer",
+        "telegram-bridge", "bridge-health", "bridge-persistence", "distinct-tokens",
         "doctor:C30-bridge-liveness", "probe-disagree:C30-bridge-liveness", "doctor:C77-bridge-stale",
         "doctor:C117-telegram-old-keys", "doctor:C118-sudo-chat",
         "plugin:telegram-himmel@himmel", "secret:TELEGRAM_BOT_TOKEN",
@@ -39,7 +39,7 @@
         "initiative:*", "handover-wiring", "jira-cli-dist-build", "jira-env-keys", "bitbucket-cli-build",
         "secret:BITBUCKET_*", "secret:JIRA_*", "doctor:C4-forge", "doctor:C5-handover", "doctor:C7-shipped",
         "doctor:C23-unlanded", "doctor:C29-child-session", "doctor:C42-sweep-health",
-        "doctor:C55-project-mode", "doctor:C71-verdict-scratch", "doctor:C80-status-drift", "doctor:C84-release-queue",
+        "doctor:C55-project-mode", "doctor:C71-verdict-scratch", "doctor:C80-status-drift", "doctor:C84-release-queue", "doctor:C127-pin-check", "doctor:C128-agent-faults", "doctor:C129-state-health",
         "doctor:C85-self-heartbeat", "doctor:C86-morning-report",
         "doctor:C87-stub-handover-state", "doctor:C98-wrapped-window", "doctor:C100-fleet",
         "doctor:C119-unsigned-ready", "doctor:C120-build-unsigned"
@@ -50,9 +50,9 @@
       "title": "Guards & safety",
       "rows": [
         "wiring-pretooluse", "wiring-statusline", "guardrail-scope", "pre-commit-hooks",
-        "doc-guard-map", "engine-allowlist", "phi-coherence",
+        "doc-guard-map", "engine-allowlist", "phi-coherence", "station-env-keys",
         "doctor:C1-guardrail", "doctor:C6-hooks", "doctor:C13-plugin-hooks", "doctor:C14-ollama-no-cloud", "doctor:C81-hook-layers",
-        "doctor:C22-chain-skips", "doctor:C27-guard-signals",
+        "doctor:C27-guard-signals",
         "probe-disagree:C28-guardrail-consent", "doctor:C32-main-ref-guard", "doctor:C34-cost-guards",
         "doctor:C41-mcp-argv-key", "doctor:C43-rtk-hook", "doctor:C57-dotenv-allowlists", "doctor:C58-mcp-sdk-v1", "doctor:C82-mcp-sources", "doctor:C102-lane-grants",
         "doctor:C65-git-hooks", "doctor:C65-branch-protection", "doctor:C65-gate-deps",
@@ -70,10 +70,8 @@
       "title": "Lanes & models",
       "rows": [
         "lane:*", "hermes-checkout", "hermes-lanes", "codex-*",
-        "plugin:codex@openai-codex", "doctor:C12-codex", "doctor:C21-hermes-profile",
-        "doctor:C31-tokensave-dropped", "doctor:C59-codex-bank-cache",
-        "doctor:C60-hermes-origin", "doctor:C61-codex-cli", "doctor:C63-claude-cli",
-        "doctor:C66-hermes-cron-hooks", "doctor:C67-hermes-fail-open", "doctor:C90-effort-pin", "doctor:C91-api-policy-refusals", "doctor:C99-gemini-local", "doctor:C104-agy-profiles", "doctor:C106-untracked-agent-files", "doctor:C121-reviewer-effort", "doctor:C123-harness-sources"
+        "plugin:codex@openai-codex", "doctor:C12-codex", "doctor:C59-codex-quota-cache",
+        "doctor:C61-codex-cli", "doctor:C63-claude-cli", "doctor:C90-effort-pin", "doctor:C91-api-policy-refusals", "doctor:C99-gemini-local", "doctor:C104-agy-profiles", "doctor:C106-untracked-agent-files", "doctor:C107-codex-profiles", "doctor:C140-profile-e2e", "doctor:C121-reviewer-effort", "doctor:C123-harness-sources"
       ]
     },
     {
@@ -83,18 +81,20 @@
         "claude-plugins-pluginSet", "himmel-ops-plugin", "plugin:run",
         "plugin:context7@claude-plugins-official", "plugin:typescript-lsp@claude-plugins-official",
         "plugin:playwright@claude-plugins-official",
-        "plugin:plannotator-effective-html@himmel", "plugin:impeccable@himmel", "plugin:ui-ux-pro-max@himmel",
+        "plugin:plannotator-effective-html@himmel", "plugin:impeccable@himmel", "plugin:ui-ux-pro-max@himmel", "plugin:cook@himmel",
         "plugin:taste-skill-core@himmel", "plugin:animejs-skills@himmel", "plugin:gsap-skills@himmel",
         "plugin:lottie-motion-design@himmel", "plugin:motion-lexicon@himmel", "plugin:threejs-skills@himmel",
-        "plugin:ai-image-prompts@himmel", "plugin:platform-design-skills@himmel", "plugin:diagram-design@himmel",
+        "plugin:ai-image-prompts@himmel", "plugin:platform-design-skills@himmel", "plugin:diagram-design@himmel", "plugin:archify@himmel",
         "plugin:builder-visual@himmel", "plugin:frontend-slides@himmel", "plugin:design-dna@himmel",
         "plugin:anydesign@himmel", "plugin:popular-web-designs@himmel", "plugin:design-md@himmel", "plugin:hermes-artifact-design@himmel", "plugin:anthropic-design-skills@himmel", "plugin:hallmark@himmel", "plugin:unslop-ui@himmel",
-        "plugin:shadcn-mcp@himmel", "plugin:higgsfield-skills@himmel", "plugin:emilkowalski-skills@himmel", "plugin:himmel-bus@himmel",
-        "plugin:humanizer@himmel", "plugin:domain-modeling@himmel", "plugin:i-have-adhd@himmel",
-        "doctor:C2-obsidian", "doctor:C6-mcp", "doctor:C15-plugins", "doctor:C15-plugins-ondemand",
+        "plugin:shadcn-mcp@himmel", "plugin:higgsfield-skills@himmel", "plugin:higgsfield-prompting@himmel", "plugin:emilkowalski-skills@himmel", "plugin:himmel-bus@himmel",
+        "plugin:humanizer@himmel", "plugin:domain-modeling@himmel", "plugin:himmel-guard@himmel",
+        "doctor:C6-mcp", "doctor:C15-plugins", "doctor:C15-plugins-ondemand",
         "doctor:C17-dep-readiness", "doctor:C37-vendored-skill-dupes",
         "doctor:C46-plugin-enabled-missing", "doctor:C72-design-mcp-auth",
-        "doctor:C76-duplicate-plugin-installs", "doctor:C79-plugin-cache-drift"
+        "doctor:C76-duplicate-plugin-installs", "doctor:C79-plugin-cache-drift",
+        "doctor:C130-dist", "doctor:C130-service", "doctor:C130-himmelctl", "doctor:C130-station-sync", "doctor:C130-freshness",
+        "doctor:C131-state-ledger", "doctor:C131-state-db", "doctor:C131-state-chain", "doctor:C131-state-export", "doctor:C131-state-backup"
       ]
     },
     {
@@ -103,7 +103,7 @@
       "rows": [
         "scheduler-backend", "cadence-armed", "cadence-runs-*", "doctor-cadence", "rollup-cadence",
         "doctor:C8-cadence", "doctor:C9-scheduler", "probe-disagree:C9-scheduler",
-        "doctor:C24-cadence-registry"
+        "doctor:C24-cadence-registry", "doctor:C146-cronie-compat"
       ]
     },
     {
@@ -112,7 +112,7 @@
       "rows": [
         "observability-stack", "observability-grafana", "doctor:C19-observability", "probe-disagree:C19-observability",
         "doctor:run", "doctor:C16-status", "probe-disagree:C16-status",
-        "doctor:C25-orphans", "doctor:C35-vm-ar", "doctor:C53-vm-mode", "doctor:C36-stray-tmp-git", "doctor:C47-runaway-procs",
+        "doctor:C25-orphans", "doctor:C35-vm-ar", "doctor:C124-vm-orphan", "doctor:C126-worktree-ceiling", "doctor:C141-unlisted-t3-worktrees", "doctor:C143-agent-store-sizes", "doctor:C53-vm-mode", "doctor:C36-stray-tmp-git", "doctor:C47-runaway-procs",
         "doctor:C48-tmp-usage", "doctor:C54-hook-copy-reaper", "doctor:C64-vm-runner", "doctor:C68-konsole-dbus"
       ]
     },

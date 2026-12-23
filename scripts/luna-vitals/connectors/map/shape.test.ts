@@ -14,8 +14,6 @@ const findByTypeId = (dataTypeId: string) =>
 const findByMetric = (metricName: string) =>
   MAPPINGS.find((mp) => mp.metric === metricName)!;
 
-// ── Daily category ────────────────────────────────────────────────────────────
-
 describe('extractRows — daily category', () => {
   test('daily-resting-heart-rate: 2 rows, value 77 (string→number), date "2024-09-16", FITBIT source', async () => {
     const fixture = await loadFixture('daily-resting-heart-rate');
@@ -27,7 +25,6 @@ describe('extractRows — daily category', () => {
     const row = rows.find((r) => r.date === '2024-09-16');
     expect(row).toBeDefined();
     expect(row!.metric).toBe('daily_rhr_bpm');
-    // value comes from the string "77" — assert numeric type and value
     expect(typeof row!.value).toBe('number');
     expect(row!.value).toBe(77);
     expect(row!.date).toBe('2024-09-16');
@@ -35,15 +32,12 @@ describe('extractRows — daily category', () => {
   });
 
   test('daily dates are exact ISO strings — no host-TZ dependence', async () => {
-    // Civil dates come from {year, month, day} — no timezone arithmetic.
     const fixture = await loadFixture('daily-resting-heart-rate');
     const rows = extractRows(findByTypeId('daily-resting-heart-rate'), fixture);
     const dates = rows.map((r) => r.date).sort();
     expect(dates).toEqual(['2024-09-15', '2024-09-16']);
   });
 });
-
-// ── Sample category ───────────────────────────────────────────────────────────
 
 describe('extractRows — sample category', () => {
   test('weight: weightGrams 94300 (number) → 94.3 kg', async () => {
@@ -68,11 +62,8 @@ describe('extractRows — sample category', () => {
   });
 
   test('missing dataSource.platform → source ends ":unknown"', () => {
-    // heart-rate (rhr_bpm) has aggregate:'derive' so extractRows returns [] (R4).
-    // Demonstrate the :unknown fallback via an inline heart-rate-variability point
-    // (sample category, scalar valuePath, aggregate:'mean') without a platform field.
     const inlinePoint = {
-      dataSource: { recordingMethod: 'DERIVED' }, // no platform
+      dataSource: { recordingMethod: 'DERIVED' },
       heartRateVariability: {
         sampleTime: {
           physicalTime: '2024-09-15T11:35:00Z',
@@ -95,11 +86,8 @@ describe('extractRows — sample category', () => {
   });
 });
 
-// ── Interval category ─────────────────────────────────────────────────────────
-
 describe('extractRows — interval category', () => {
   test('distance: millimeters "5000000" (string) → 5 km', () => {
-    // No distance fixture on disk — craft an inline point to verify km conversion.
     const distancePoint = {
       dataSource: { platform: 'HEALTH_CONNECT' },
       distance: {
@@ -117,12 +105,10 @@ describe('extractRows — interval category', () => {
     expect(rows.length).toBe(1);
     expect(rows[0].metric).toBe('distance_km');
     expect(rows[0].value).toBe(5);
-    // endTime 09:00Z + 7200s → local 11:00 → 2026-06-28
     expect(rows[0].date).toBe('2026-06-28');
   });
 
   test('steps: count "6" (string) → 6 (number)', () => {
-    // Inline point to verify string-to-number coercion on the count field.
     const stepsPoint = {
       dataSource: { platform: 'HEALTH_CONNECT' },
       steps: {
@@ -147,18 +133,12 @@ describe('extractRows — interval category', () => {
     const rows = extractRows(findByTypeId('steps'), fixture);
 
     expect(rows.length).toBe(2);
-    // endTime "2026-06-28T09:00:00Z" + 7200s → local 11:00 → 2026-06-28
     expect(rows.some((r) => r.date === '2026-06-28')).toBe(true);
-    // endTime "2026-06-27T11:00:00Z" + 7200s → local 13:00 → 2026-06-27
     expect(rows.some((r) => r.date === '2026-06-27')).toBe(true);
-    // all values are finite numbers (coerced from strings)
     expect(rows.every((r) => typeof r.value === 'number' && Number.isFinite(r.value))).toBe(true);
   });
 
   test('active-minutes: nested activeMinutesByActivityLevel[] sums string values to 8', () => {
-    // Exercises the special branch in extractValue that sums array elements.
-    // A field typo (e.g. activeMinutes vs activeMin) would silently drop all rows and still
-    // pass without this test.
     const activeMinutesPoint = {
       dataSource: { platform: 'HEALTH_CONNECT' },
       activeMinutes: {
@@ -189,12 +169,9 @@ describe('extractRows — interval category', () => {
     expect(rows.length).toBe(1);
     expect(rows[0].metric).toBe('exercise_minutes');
     expect(rows[0].value).toBe(30);
-    // endTime "2026-06-28T17:30:00Z" + 7200s → local 19:30 → 2026-06-28
     expect(rows[0].date).toBe('2026-06-28');
   });
 });
-
-// ── R4 deferred (returns []) ──────────────────────────────────────────────────
 
 describe('extractRows — R4 deferred (returns [])', () => {
   test('heart-rate (aggregate:derive) → []', async () => {
@@ -214,12 +191,9 @@ describe('extractRows — R4 deferred (returns [])', () => {
 
   test('dailyRollUp method mapping (floors) → []', () => {
     const floorsMapping = findByTypeId('floors');
-    // dataPoints content is irrelevant — short-circuits on method check.
     expect(extractRows(floorsMapping, { dataPoints: [{}] })).toEqual([]);
   });
 });
-
-// ── pointDate (single-point civil date; used by fetch early-stop) ─────────────
 
 describe('pointDate', () => {
   test('daily category: dailyRestingHeartRate.date → "2024-09-16"', async () => {
@@ -237,13 +211,10 @@ describe('pointDate', () => {
   test('interval category: steps endTime + endUtcOffset → "2026-06-28"', async () => {
     const fixture = await loadFixture('steps');
     const mapping = findByTypeId('steps');
-    // No civilEndTime on the fixture — falls back to endTime "2026-06-28T09:00:00Z"
-    // + "7200s" → local 11:00 → 2026-06-28.
     expect(pointDate(mapping, fixture.dataPoints![0])).toBe('2026-06-28');
   });
 
   test('malformed point (no field object) → undefined', () => {
-    // {} has no metric-object key → getFieldKey returns undefined → pointDate undefined.
     expect(pointDate(findByTypeId('weight'), {})).toBeUndefined();
   });
 });

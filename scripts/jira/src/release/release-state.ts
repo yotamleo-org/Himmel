@@ -1,18 +1,22 @@
 import { appendChain, type Chain } from './ledger.js';
-import { type Admission } from '../commands/admissions-ledger.js';
+import { type Admission, readAdmissionsTolerant } from '../commands/admissions-ledger.js';
 import { terminalOf, unknownState, type ReleaseState } from './reducer.js';
+import { decisionDrift, decisionStatus, type StatusRow } from './decision-drift.js';
 import { asksOperator } from './operator-work.js';
 import type { EventRow, IssueSnap, Lease, OperatorRow, RequestRow, RulingRow } from './types.js';
-import { factsOf, latestOrEmpty, ownerGone, type RefusedAsk, refusedAsks } from './request-queue.js';
+import { factsOf, latestOrEmpty, ownerGone, type RefusedAsk, refusedAsks, removedSince, requiredParent, voidedRequests } from './request-queue.js';
 import { boundAdd, boundRemoval, holdsBoth, keyNewestDecision, landed, newerElsewhere, observedOf, reached, repairOf, routeOf, untouched, type VoidRow } from './rule-apply.js';
 import { admissionsOrNull, type Ctx, f, load, type Loaded, loadOrThrow, locked, operatorFence, readLease, readMirror, reduceLoaded, ts, vName } from './engine-core.js';
+import { wordsCandidates } from './bridge-words.js';
 
 export interface StateOut extends ReleaseState {
   /** Per version: the keys of today's (UTC) operator decisions that add or move into it. */
   admissions_today: Record<string, number>;
   /** owner_gone is present (true) only for a held lease whose recorded owner pid is absent on this host: the proof rm-run's own reclaim uses. */
   lease: (Omit<Lease, 'mac'> & { owner_pid?: number; owner_host?: string; owner_gone?: true }) | null;
-  requests: { open: string[]; claimed: string[]; /** ts of the oldest open request, null with none. */ oldest_open: string | null; pending_keys: string[] };
+  requests: { open: string[]; claimed: string[]; /** ts of the oldest open request, null with none. */ oldest_open: string | null; pending_keys: string[];
+    /** Bridge filings whose operator words `release operator bridge-words` can still record; absent with none. */
+    words_pending?: number };
   current: string | null;
   heads: { rulings: string; operator: string; events: string; requests: string; mirror: string | null };
   priority_review: PriorityReview[];
@@ -27,6 +31,8 @@ export interface StateOut extends ReleaseState {
   unfinished_rulings: UnfinishedRuling[];
   /** Required-remainder children (request evidence `remainder: true`) of an open current-version parent that are open outside the version. A read of existing evidence: it admits nothing. */
   remainder_conflicts: RemainderConflict[];
+  /** Placement decisions the mirror shows unmatched; null when the mirror or a ledger cannot be read. A mirror read, not live: `jira release drift` reads Jira. */
+  decision_drift: StatusRow[] | null;
 }
 
 export interface PriorityReview { key: string; ruling: string; ground: string }
@@ -150,11 +156,12 @@ export function state(ctx: Ctx): StateOut {
   const empty = {
     admissions_today: {}, lease: null, requests: { open: [], claimed: [], oldest_open: null, pending_keys: [] }, current: null,
     heads: { rulings: '', operator: '', events: '', requests: '', mirror: null }, priority_review: [], chief_placements: [], asks_apart: [],
-    refused_asks: [], words_records: [], asks_operator_keys: [], unfinished_rulings: [], remainder_conflicts: [],
+    refused_asks: [], words_records: [], asks_operator_keys: [], unfinished_rulings: [], remainder_conflicts: [], decision_drift: null,
   };
   if ('unknown' in l) return { ...unknownState(ctx.release, l.unknown), ...empty };
   const mirror = readMirror(ctx.mirrorRoot);
   const s = reduceLoaded(l, mirror);
+  const issues = mirror.issues;
   let lease: Lease | null = null;
   try {
     lease = readLease(ctx, l.k);
@@ -166,8 +173,9 @@ export function state(ctx: Ctx): StateOut {
   let oldestOpen: string | null = null;
   const pendingKeys = new Set<string>();
   if (l.requests.bad.length) s.integrity.push(...l.requests.bad.map((b) => `requests.jsonl ${b}`));
+  const voided = new Set(voidedRequests(l).map((q) => q.req));
   for (const r of latestOrEmpty(l.requests).values()) {
-    if (r.state === 'open') {
+    if (r.state === 'open' || voided.has(r.req)) {
       open.push(r.req);
       pendingKeys.add(r.key);
       if (oldestOpen === null || r.ts < oldestOpen) oldestOpen = r.ts;
@@ -178,13 +186,14 @@ export function state(ctx: Ctx): StateOut {
   }
   const { listed: _listed, ...lists } = reviewLists(l);
   const { mac: _m, ...leaseOut } = lease ?? ({} as Lease);
+  const wordsPending = wordsCandidates(l, readAdmissionsTolerant(), ctx.now()).length;
   const unfinished = unfinishedOf(l.rulings, l.events.verified, l.operator.verified, ctx, mirror.issues, lease, l.decl.versions);
   return {
     ...s,
     status: lease ? s.status : 'UNKNOWN',
     admissions_today: admissionsToday(ctx, l),
     lease: lease ? { ...leaseOut, ...(!lease.released && ownerGone(lease) ? { owner_gone: true as const } : {}) } : null,
-    requests: { open, claimed, oldest_open: oldestOpen, pending_keys: [...pendingKeys].sort((a, b) => a.localeCompare(b, 'en', { numeric: true })) },
+    requests: { open, claimed, oldest_open: oldestOpen, pending_keys: [...pendingKeys].sort((a, b) => a.localeCompare(b, 'en', { numeric: true })), ...(wordsPending ? { words_pending: wordsPending } : {}) },
     current: l.decl.current,
     heads: { rulings: l.rulings.head, operator: l.operator.head, events: l.events.head, requests: l.requests.head, mirror: mirror.sync },
     ...lists,
@@ -193,6 +202,8 @@ export function state(ctx: Ctx): StateOut {
     asks_operator_keys: asksOperatorKeys(mirror.issues),
     unfinished_rulings: unfinished,
     remainder_conflicts: remainderConflicts(l, mirror.issues, ctx.release, unfinished),
+    decision_drift: issues === null || s.status === 'UNKNOWN' ? null
+      : decisionDrift(decisionStatus(l, (k) => issues.get(k)?.fixVersions, (k) => terminalOf(issues.get(k)))),
   };
 }
 
@@ -202,14 +213,13 @@ function remainderConflicts(l: Loaded, issues: Map<string, IssueSnap> | null, re
   const rulingOf = new Map<string, RulingRow>();
   for (const r of l.rulings.verified) rulingOf.set(r.req, r);
   const newest = new Map<string, RequestRow>();
-  for (const q of [...latestOrEmpty(l.requests).values()].sort((a, b) => a.ts.localeCompare(b.ts))) {
+  for (const q of latestOrEmpty(l.requests).values()) {
     if (q.verb === 'INTAKE' && q.to_v === current && !q.state.startsWith('withdrawn:')) newest.set(q.key, q);
   }
   const out: RemainderConflict[] = [];
   for (const q of newest.values()) {
-    const ev = (q.evidence ?? {}) as { follow_up_of?: unknown; remainder?: unknown };
-    if (ev.remainder !== true || typeof ev.follow_up_of !== 'string') continue;
-    const parentKey = ev.follow_up_of;
+    const parentKey = requiredParent(q);
+    if (parentKey === null || removedSince(q, l.requests.verified, l.rulings.verified)) continue;
     const parent = issues?.get(parentKey);
     const child = issues?.get(q.key);
     if (issues && parent && (terminalOf(parent) !== null || !parent.fixVersions.includes(current))) continue;
@@ -262,7 +272,7 @@ function unfinishedOf(rulings: Chain<RulingRow>, events: EventRow[], operator: O
     const refused = events.some((e) => e.kind === 'ruled' && e.ruling === r.id && e.readback === 'mismatch');
     const newer = newerElsewhere(operator, r);
     const both = holdsBoth(r, snap.fixVersions);
-    if (!refused && !newer && (both ? boundAdd : boundRemoval)(ctx.env, r, snap.fixVersions)) return replay;
+    if (!refused && !newer && (both ? boundAdd : boundRemoval)(ctx.env, ctx.release, r, snap.fixVersions)) return replay;
     const route = routeOf(ctx.release, r, snap.fixVersions, newer, declared);
     const next = route?.void ? (route.repair?.line ?? `${route.why}; the replay voids it and writes nothing`) : route ? route.why : repairOf(ctx.release, r, false, snap.fixVersions);
     return { ...base, status: 'blocked', owner: 'chief', next, observed: observedOf(r, snap.fixVersions, 'mirror') };

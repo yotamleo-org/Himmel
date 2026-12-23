@@ -1,23 +1,7 @@
 #!/usr/bin/env bash
-# adopted-features-e2e.sh -- host-driven adopted-features stage of the VM e2e.
-#
-# Takes the vm-lock on <vm>, restores it to the clean snapshot, stages THIS worktree's
-# tracked scripts/.claude tree onto it, and runs scripts/vm/adopted-features-guest.sh
-# there: himmel is adopted into scratch git projects (adopt.sh) and each of the thirteen
-# features (ten clone-only ones, then handover resume, the session end hook and the Fleet
-# page) is checked from the project, never from the clone. The VM is
-# restored and powered off afterwards, and the lock released, on every exit path.
-#
-# Usage: bash scripts/vm/adopted-features-e2e.sh [--expect-red] <vm>
-#   <vm>          a himmel-ar-N / himmel-ci-N clone (never the golden image)
-#   --expect-red  RED control: the guest deletes the adopted no-force-push gate before
-#                 row 3, and the driver exits 0 only when the stage FAILS on row 3.
-#
-# Env (test seams): HIMMEL_ADOPTED_VMSDK, HIMMEL_ADOPTED_GUEST_EXEC, HIMMEL_ADOPTED_STAGE_TMP,
-#   HIMMEL_VM_LOCK_DIR, HIMMEL_ADOPTED_E2E_SNAPSHOT (default suite-ready-v4).
-#
-# Exit: 0 passed (or, with --expect-red, failed on row 3 as expected); 1 a row failed
-# (or --expect-red did not fail on row 3); 2 bad inputs; 3 lock or VM lifecycle failed.
+# adopted-features-e2e.sh -- host-driven adopted-features stage of the VM e2e, run on a restored VM.
+# Usage: adopted-features-e2e.sh [--expect-red] <vm>; --expect-red passes only when row 3 fails.
+# Exit: 0 passed; 1 a row failed; 2 bad inputs; 3 lock or VM lifecycle failed.
 set -uo pipefail
 
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -40,12 +24,12 @@ vmsdk() {
   elif command -v uv >/dev/null 2>&1; then uv run "$REPO/scripts/lib/vmsdk.py" "$VM" "$@"
   else python3 "$REPO/scripts/lib/vmsdk.py" "$VM" "$@"; fi
 }
-gx() { # guest-exec has no stdin: one command string per call
+gx() {
   if [ -n "${HIMMEL_ADOPTED_GUEST_EXEC:-}" ]; then "$HIMMEL_ADOPTED_GUEST_EXEC" "$VM" "$@"
   else bash "$REPO/scripts/vm/guest-exec.sh" "$VM" "$@"; fi
 }
 # shellcheck disable=SC2329  # passed to vm_guest_assert_clean as its runner
-gx_run() { gx -- "$1"; } # runner for vm_guest_assert_clean: <command string>
+gx_run() { gx -- "$1"; }
 
 # shellcheck source=vm-lock.sh
 . "$HERE/vm-lock.sh" || { echo "adopted-features-e2e: cannot load vm-lock.sh" >&2; exit 3; }
@@ -77,12 +61,8 @@ BOOTED=1
 vmsdk restore "$SNAPSHOT" >/dev/null || { echo "adopted-features-e2e: restore $SNAPSHOT failed" >&2; exit 3; }
 vmsdk up >/dev/null || { echo "adopted-features-e2e: up failed" >&2; exit 3; }
 
-# Stage: a host-built tarball of the tracked files (secret globs excluded), pushed over
-# SFTP and unpacked by guest-exec (which cannot take stdin, so the tar-over-ssh path of
-# vm_stage_tree does not apply).
 TARBALL="$(mktemp "$STAGE_TMP/adopted-features-tree.XXXXXX")" || exit 3
 tar_excl=(); while IFS= read -r _x; do tar_excl+=("$_x"); done < <(vm_guest_tar_excludes)
-# Symlinks stay out of the tarball: a dangling fixture link makes the guest secret scan refuse the tree.
 { git -C "$REPO" ls-files -z --cached --others --exclude-standard -- "${STAGE_PATHS[@]}" \
     | while IFS= read -r -d '' _f; do [ -L "$REPO/$_f" ] || printf '%s\0' "$_f"; done; } \
   | tar -C "$REPO" "${tar_excl[@]}" -czf "$TARBALL" --null -T - \

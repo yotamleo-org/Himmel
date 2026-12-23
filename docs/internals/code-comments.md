@@ -53,25 +53,41 @@ file name for a tree-wide name scan to count:
   row, then the added comment lines as `path:line: text`. A raised row whose key matches
   no file at the tip or the base is refused by its key.
 
-What the classifier keeps, because a line-based check can recognise it: the leading
-comment block of a file before its first code line (purpose, usage, exit codes); a
-license or copyright line; a lint suppression directive (`shellcheck`, `eslint`,
-`prettier-ignore`, `@ts-…`, `noqa`, `type: ignore`, `pylint`, and the `<name>-ok:`
-markers this repo's own lints read); a comment carrying an `http(s)` link; a `/** */`
+What the classifier keeps, because a line-based check can recognise it: the first three
+comment lines of a file before its first code line (a one-line purpose and a usage line;
+the fourth and later leading lines count like body comments, a blank line inside the
+block does not reset the budget, and a shebang, a kept line below or a `/** */` block
+does not use it up); a license or copyright line; a lint suppression directive (`shellcheck`, `eslint`,
+`oxlint`, `prettier-ignore`, `biome-ignore`, `@ts-…`, `noqa`, `type: ignore`, `pylint`, `pragma: no cover`, the leak-gate
+markers `leak-allow`, `leak-pattern-allow` and `gitleaks:allow`, and the `<name>-ok:`,
+`old-term-ok`, `billed-exempt:`, `billed-opt-in:`, `billed-daemon:` and `promoted-ok` markers this repo's own lints read, a fixed list in the classifier); a comment carrying an `http(s)` link; a `/** */`
 doc block. There is no keep marker. A comment about behaviour forced by an external
 dependency, platform or protocol stays by carrying the link to that constraint.
-Detection is line-based: a heredoc body and a Python triple-quoted string are skipped;
-a `#` inside any other multi-line string is not tracked. A changed path git has to
+Detection is line-based, and a shell file's quoting is tracked across lines: a heredoc
+body, a Python triple-quoted string and a shell string that spans lines (single or double
+quoted, `$'...'`, a command substitution nested inside a double-quoted string) are skipped,
+so a `#` heading in a quoted markdown block, a `#` in an embedded awk, jq or sed program and
+a `#` in a data row never count. A shell file whose quotes do not balance at its end is
+counted line by line instead, so a misread string cannot hide a comment. A `#` inside a JS
+template literal that spans lines is not tracked. A changed path git has to
 quote (a double quote, backslash or control character in its name), a classifier
 that prints no count, or a baseline row whose count is not a plain number of at most
 nine digits makes the gate exit 2 (cannot evaluate), as does any lookup or compare
 that itself fails. The paths left out are the
-whole-file rows of `scripts/lint/ticket-ref-allow.tsv` (fixtures, archives, generated
-and vendored trees).
+whole-file rows of `scripts/lint/ticket-ref-allow.tsv` and its `vendor` rows: verbatim
+upstream trees whose comments are upstream's, not ours (the claude-hud fork,
+lean-skills, the pstack skills), and fixtures, test data,
+archives and generated trees, whose comments are input a test reads or output a tool
+wrote. A `vendor` row leaves the new-comment gate only; the ticket-key refusal still
+reads the tree. A tree joins by a `vendor` row when `VENDORED.md` records it as copied unchanged
+apart from the listed deviations; a tree we modified freely (telegram-himmel,
+`scripts/statusline`) does not.
 
 `bash scripts/lint/check-new-comments.sh --write-baseline` rewrites the baseline from
 the working tree, and handles a root file named like an awk assignment (`a=b.sh`) as a
-file. A sweep PR leaves the baseline alone; run it in its own PR after sweeps
+file. The baseline carries no row for a leading block past three lines: such a file is held to the count
+of the base's version, so it cannot gain a line, and the sweeps that trim those blocks never
+write a row. A sweep PR leaves the baseline alone; run it in its own PR after sweeps
 merge, and in the PR that renames a file so the row moves with the file. The sweep itself is the `/no-comments` skill
 (`.claude/skills/no-comments/SKILL.md`).
 
@@ -89,6 +105,33 @@ it does not leave out the whole-file rows of `scripts/lint/ticket-ref-allow.tsv`
 git ls-files -z --format='./%(path)' '*.sh' '*.bash' '*.zsh' '*.py' '*.js' '*.mjs' '*.cjs' '*.ts' '*.tsx' '*.mts' '*.cts' | xargs -0 awk -f scripts/lint/comment-count.awk -v mode=tree | sort -t "$(printf '\t')" -k2,2nr
 ```
 
+### The edit-time check
+
+`scripts/hooks/block-new-comment-edit.sh` runs the same gate before an Edit, Write or
+MultiEdit lands, so an added comment is refused when it is typed, not at the commit.
+It builds the post-edit content of the file, then runs
+`bash scripts/lint/check-new-comments.sh --proposed <path> <content-file>` in the edited
+file's own repo and denies on exit 1. The hook counts nothing itself, so it cannot
+disagree with the pre-commit gate: both read the same classifier, the same keep list and
+the same limit (the lower of the baseline row and the base's count).
+
+- A file already over its limit passes an edit that adds no comment.
+- To move a comment, delete it first, or make the move one MultiEdit; an insert before
+  the delete is refused.
+- It judges only the paths `--code-re` selects, a path through a symlinked directory by
+  its physical path, and never a `file_path` that is itself a symlink.
+- It runs a repository's own gate script only for a file in the session's own repository
+  (a work tree listed by `git worktree list` in `CLAUDE_PROJECT_DIR`), so an edit in a repository the
+  session did not start in never executes that repository's code.
+- It fails open: no `jq` or `node`, an edit whose `old_string` does not match, a gate copy
+  without `--code-re`, or `--proposed` exiting 2 passes the call, and the pre-commit gate
+  still judges the commit.
+- Bypass: `NEW_COMMENT_EDIT_OK=1 claude`, set in the launching shell.
+
+It runs on the native Claude lane. Codex and Antigravity edit through `apply_patch` and
+`edit_file`, which the hook does not read yet; their lane-parity cells are
+`gap-ticketed`, and the pre-commit gate is their check.
+
 ### The history-comment gate
 
 `scripts/lint/check-history-comments.sh` enforces this at pre-commit (`--staged`)
@@ -97,17 +140,16 @@ and in CI (`--range <base>`, run from the BASE copies). It reads one classifier,
 `scripts/lint/ticket-ref-allow.tsv`, which owns the ticket-key pattern in its `key`
 row. An added line carrying a key in any tracked text file (code, comments, output,
 Markdown, YAML, JSON, TSV) is refused unless a row of the list covers it. The
-other rows are kinds of kept text: K1 dated history records (changelog, release and
-migration docs), K2 fixture inputs a test reads verbatim, K3 ticket mirror copies,
-K4 provenance records and generated trees, K6 data a program reads (one row per
-file and line shape, found by tracing which program parses the key), K7 the list
-itself. A key a program reads needs a K6 row, landed in its own change before the
+only other rows are K6, data a program reads (one row per file and line shape, found by
+tracing which program parses the key), and `vendor` rows, which leave the comment gate
+only. Fixtures, mirror copies, changelogs, release and migration docs, archives and
+the list itself carry no key row: a key there is refused like any other. A key a program reads needs a K6 row, landed in its own change before the
 change that needs it, because CI judges a PR with the base list. In a test file a
 key is data (K5), refused only on a whole-line comment and in four citation shapes:
 keys in parentheses right before a closing quote, `SKIP` or `FAIL` followed by a
 key, a quoted message that opens with a key and a colon, and a trailing comment
 outside every quote. The escape for a test that asserts product text carrying a key
-is a fixture file or a key built at runtime. Review-round, "CR fix" and judge-qid
+is a key built at runtime. Review-round, "CR fix" and judge-qid
 wording is refused on whole-line comments in code files only. Binary files are
 skipped by content; there is no `history-ok` or `ticket-ok` exemption. Detection is
 line-based, not a language parser: split calls and strings on continuation lines
@@ -124,9 +166,10 @@ a change that adds a ticket key to any tracked file, or adds a file name that ca
 one, is refused, with no allow list (a test file, a fixture, a changelog and a data file
 are judged like any other text). It judges added lines only and skips binary files.
 Run it by hand with `--staged` (the index against HEAD) or `--range <base> [--tip <ref>]`;
-it exits 0 clean, 1 on findings, 2 when it cannot evaluate. It is not yet a pre-commit
-entry or a CI step: that waits until the test files stop carrying keys, because about three
-in ten merged changes today add a key to a test file. Its suite is
+it exits 0 clean, 1 on findings, 2 when it cannot evaluate. It runs as the
+`no-new-ticket-ids` pre-commit hook (`--staged`) and as the `lint` job step "new-ticket-key
+gate (PR range)" (`--range <base>`, run from the BASE copy; a missing base sha or base copy
+is a red job). Its suite is
 `scripts/lint/test-check-new-ticket-ids.sh`.
 
 ## Ceilings
@@ -147,9 +190,9 @@ limitation notes and review still sees them.
 - **Reading it in review.** `/pr-check` prints a `CEILINGS:` header on stderr with
   the open rows for the files a diff touches, and the judge agents and the API
   judge read the same lookup, `scripts/ledger/ceiling-lookup.sh --range
-  <base>...<head>`. Row text is shown only in a Claude session. A Codex build
-  worker gets each row's id, file, anchor and ticket, the `--ids` lines; any
-  other session sees `CEILINGS: withheld`. A verdict record carries row ids only.
+  <base>...<head>`. Row text is shown only in a Claude session. A verified Codex or
+  Antigravity session, or a verified non-Claude T3 provider session, gets each row's id, file, anchor and ticket, the `--ids` lines;
+  any other session sees `CEILINGS: withheld`. A verdict record carries row ids only.
 - **Citing a row.** A review finding that restates an open row at its anchor is
   answered with the row id. A ceiling never excuses a defect the change
   introduces, and a row that no longer matches the code is itself a finding.

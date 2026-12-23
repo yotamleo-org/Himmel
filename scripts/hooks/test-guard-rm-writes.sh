@@ -28,7 +28,6 @@ REL="$ROOT/u/himmel/release/R113"
 mkdir -p "$FAKE_HOME/.config/himmel/release" "$REL/proposals" "$ROOT/u/himmel/release/R200" "$TMP/repo"
 RM_DOC="$ROOT/u/himmel/PROJ-1-rm-2026-10-21.md"
 JIRA='node /repo/scripts/jira/dist/index.js'
-# The session scratchpad lives under /tmp/claude-<uid>.
 TMP_SCRATCH="/tmp/claude-$(id -u)"
 mkdir -p "$TMP_SCRATCH"
 chmod 700 "$TMP_SCRATCH"
@@ -36,7 +35,6 @@ chmod 700 "$TMP_SCRATCH"
 pass=0
 fail=0
 
-# check <label> <want rc> <payload> <env...> — runs the hook under env.
 check() {
     local label="$1" want="$2" payload="$3" got
     shift 3
@@ -49,16 +47,13 @@ check() {
         echo "FAIL $label — expected rc=$want, got rc=$got"; fail=$((fail + 1))
     fi
 }
-# rm <label> <want> <payload> — the release-manager session (mode 2).
 rm_row() { check "rm: $1" "$2" "$3" HIMMEL_RELEASE_MANAGER=1 HIMMEL_RM_DOC="$RM_DOC" HIMMEL_RM_RELEASE=R113; }
-# any <label> <want> <payload> — an ordinary session (mode 1 only).
 any_row() { check "any session: $1" "$2" "$3" PATH="$PATH"; }
 
 bash_payload() { jq -nc --arg c "$1" '{tool_name:"Bash", tool_input:{command:$c}}'; }
 file_payload() { jq -nc --arg t "$1" --arg p "$2" '{tool_name:$t, tool_input:{file_path:$p}}'; }
 mcp_payload() { jq -nc --arg t "$1" '{tool_name:$t, tool_input:{}}'; }
 
-# --- mode 2: denied ---
 rm_row "jira create" 2 "$(bash_payload "$JIRA create --type Task --title x")"
 rm_row "release operator" 2 "$(bash_payload "$JIRA release operator R113 --decision 1 --keys PROJ-1 --op add")"
 rm_row "release request" 2 "$(bash_payload "$JIRA release request R113 --verb INTAKE --key PROJ-1")"
@@ -111,7 +106,6 @@ rm_row "mcp__x__create_issue" 2 "$(mcp_payload 'mcp__x__create_issue')"
 rm_row "mcp__atlassian__editJiraIssue" 2 "$(mcp_payload 'mcp__atlassian__editJiraIssue')"
 rm_row "an unparseable payload" 2 "not json"
 
-# --- mode 2: allowed ---
 rm_row "release rule" 0 "$(bash_payload "$JIRA release rule R113 --req Q-R113-0001 --outcome ADMIT")"
 rm_row "release state" 0 "$(bash_payload "JIRA_PROJECT_KEY=HIMMEL $JIRA release state R113 --json")"
 rm_row "release claim / apply / lease" 0 "$(bash_payload "$JIRA release claim R113 && $JIRA release apply R113 R-R113-0001 && $JIRA release lease acquire R113")"
@@ -134,7 +128,6 @@ rm_row "the session scratchpad" 0 "$(file_payload Write "$TMP_SCRATCH/rm-guard-t
 rm_row "qmd MCP" 0 "$(mcp_payload 'mcp__qmd__query')"
 rm_row "a read-shaped MCP tool" 0 "$(mcp_payload 'mcp__context7__query-docs')"
 
-# --- mode 1 (no env): denied ---
 any_row "an Edit of .../release/R113/rulings.jsonl" 2 "$(file_payload Edit "$REL/rulings.jsonl")"
 any_row "a Write of a baseline" 2 "$(file_payload Write "$REL/baseline-v1.1.3-g1.json")"
 any_row "a Write of the release key" 2 "$(file_payload Write "$FAKE_HOME/.config/himmel/release/R113.key")"
@@ -158,7 +151,6 @@ any_row "cp onto lease.json with a trailing -S suffix" 2 "$(bash_payload "cp /tm
 any_row "cp onto lease.json with an attached -S suffix" 2 "$(bash_payload "cp /tmp/x $REL/lease.json -Stuff")"
 any_row "cp -ft into a release state directory" 2 "$(bash_payload "cp -ft $REL /tmp/lease.json")"
 
-# --- mode 1: allowed ---
 any_row "release state" 0 "$(bash_payload "$JIRA release state R113")"
 any_row "the release CLI writing its own files" 0 "$(bash_payload "$JIRA release rule R113 --verbatim-file $REL/proposals/x.md | tee /tmp/out")"
 any_row "the release CLI under an env prefix" 0 "$(bash_payload "JIRA_PROJECT_KEY=HIMMEL $JIRA release rule R113 --note tee $REL/rulings.jsonl")"

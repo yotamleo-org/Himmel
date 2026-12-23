@@ -10,11 +10,6 @@
 # denial. There is deliberately NO env bypass - a bypass an agent can request is
 # the thing this hook exists to remove.
 #
-# WIRING: listed in EXPECTED_SCRIPT_ORDER in wire-hook-bash.mjs
-# (Bash chain and Edit|Write chain, right after block-bank-lift-writes.sh) and
-# wired in .claude/settings.json and .codex/hooks.json. `node
-# scripts/hooks/wire-hook-bash.mjs --check` proves the three agree.
-#
 # DENIES
 #   Bash - the command text names the config file (`.himmel` and `config.json`
 #     both present, in any quoting/spelling that keeps the two literals) unless
@@ -77,16 +72,12 @@
 # (failing closed on every unparseable call would lock a session out of every
 # tool for a hook bug; scripts/hooks/CLAUDE.md fail-open-vs-closed rule).
 #
-#
 # Hook I/O: JSON on stdin; exit 0 = allow, exit 2 = block (stderr shown).
 # Platform guard: bash 3.2-safe (no mapfile, no associative arrays).
 set -uo pipefail
 # shellcheck disable=SC2154 # rc is assigned inside the trap string
 trap 'rc=$?; if [ "$rc" != 0 ] && [ "$rc" != 2 ]; then exit 2; fi' EXIT
 
-# A refused rm or mv of a guarded file leaves a row in the config audit log
-# with the file, action, session, never the command text. Best effort:
-# the row never changes the refusal.
 ATTEMPT="" ATTEMPT_FILE="" SESSION="" REMEDY=""
 deny() {
     if [ -n "$ATTEMPT" ]; then
@@ -104,6 +95,7 @@ deny() {
             echo "    .himmel/project.conf sets that repo's settings and gate policy, so"
             echo "    changing them is operator-only. himmel.conf, himmel.conf.local and"
             echo "    station profiles also choose credential destinations (JIRA_BASE_URL)."
+            echo "    Only the operator edits state/lane-policy.json at their own prompt."
             echo "    The API role map (state/api-credit/roles.json) picks which paid account"
             echo "    serves a role; the operator maps roles in the config UI or with"
             echo "    node scripts/lib/api-roles.mjs write at their own prompt."
@@ -119,14 +111,17 @@ input=$(cat)
 # shellcheck source=lib/resolve-path.sh
 { [ -r "${BASH_SOURCE[0]%/*}/lib/resolve-path.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/resolve-path.sh"; } 2>/dev/null \
     || deny "the portable path resolver (lib/resolve-path.sh) is missing (fail-closed)"
-# Station config now chooses credential destinations too. Resolve paths, never
-# contents: luna links himmel.conf into its station directory, beside profiles/.
 STATION_DIR="${HIMMEL_CONFIG_DIR:-${HOME:-/nonexistent}/.himmel}"
 STATION_CONF=$(hook_resolve_m "$STATION_DIR/himmel.conf") || deny "station config path could not be resolved (fail-closed)"
 STATION_LOCAL=$(hook_resolve_m "$STATION_DIR/himmel.conf.local") || deny "station local path could not be resolved (fail-closed)"
 STATION_PROFILES=$(hook_resolve_m "${STATION_CONF%/*}/profiles") || deny "station profile directory could not be resolved (fail-closed)"
 STATION_DIR_R=$(hook_resolve_m "$STATION_DIR") || deny "station directory could not be resolved (fail-closed)"
 
+POLICY_HOME=$(unset HOME; printf '%s' ~)
+case "$POLICY_HOME" in /*) ;; *) deny "cannot determine the lane policy home (fail-closed)" ;; esac
+ACCOUNT_POLICY=$(hook_resolve_m "$POLICY_HOME/.himmel/state/lane-policy.json") || deny "cannot resolve the account lane policy (fail-closed)"
+POLICY_RAW="${HIMMEL_LANE_POLICY_PATH:-${HOME:-/nonexistent}/.himmel/state/lane-policy.json}"
+POLICY_CFG=$(hook_resolve_m "$POLICY_RAW") || deny "the lane policy path could not be resolved (fail-closed)"
 ROLES_RAW="" ROLES_CFG=""
 if [ -n "${HIMMEL_API_CREDIT_CONFIG:-}" ]; then
     case "$HIMMEL_API_CREDIT_CONFIG" in */*) ROLES_RAW="${HIMMEL_API_CREDIT_CONFIG%/*}/roles.json" ;; *) ROLES_RAW="roles.json" ;; esac
@@ -140,6 +135,10 @@ fold_to() {
     FOLDED="$1"
     [ "$DARWIN" = 1 ] || return 0
     local pair u l
+    for pair in $'\xc3\x9f=ss' $'\xe1\xba\x9e=ss' $'\xc5\xbf=s' $'\xe2\x84\xaa=k' $'\xef\xac\x80=ff' $'\xef\xac\x81=fi' $'\xef\xac\x82=fl' $'\xef\xac\x83=ffi' $'\xef\xac\x84=ffl' $'\xef\xac\x85=st' $'\xef\xac\x86=st'; do
+        u="${pair%=*}"; l="${pair#*=}"
+        case "$FOLDED" in *"$u"*) FOLDED="${FOLDED//$u/$l}" ;; esac
+    done
     for pair in Aa Bb Cc Dd Ee Ff Gg Hh Ii Jj Kk Ll Mm Nn Oo Pp Qq Rr Ss Tt Uu Vv Ww Xx Yy Zz; do
         u="${pair%?}"; l="${pair#?}"
         case "$FOLDED" in *"$u"*) FOLDED="${FOLDED//$u/$l}" ;; esac
@@ -151,6 +150,8 @@ fold_to "$STATION_CONF"; F_STATION_CONF="$FOLDED"
 fold_to "$STATION_LOCAL"; F_STATION_LOCAL="$FOLDED"
 fold_to "$STATION_PROFILES"; F_STATION_PROFILES="$FOLDED"
 fold_to "$STATION_DIR_R"; F_STATION_DIR_R="$FOLDED"
+fold_to "$ACCOUNT_POLICY"; F_ACCOUNT_POLICY="$FOLDED"
+fold_to "$POLICY_CFG"; F_POLICY_CFG="$FOLDED"
 fold_to "$ROLES_CFG"; F_ROLES_CFG="$FOLDED"
 
 lexnorm() {
@@ -187,6 +188,7 @@ roles_path() {
 station_path() {
     fold_to "$1"
     case "$FOLDED" in
+        */.himmel/state/lane-policy.json|.himmel/state/lane-policy.json|"$F_POLICY_CFG"|"$F_ACCOUNT_POLICY") return 0 ;;
         */.himmel/himmel.conf|.himmel/himmel.conf|*/.himmel/himmel.conf.local|.himmel/himmel.conf.local|*/.himmel/profiles/*.conf|.himmel/profiles/*.conf) return 0 ;;
         "$F_STATION_DIR/himmel.conf"|"$F_STATION_DIR/himmel.conf.local"|"$F_STATION_DIR"/profiles/*.conf|"$F_STATION_DIR_R"/himmel.conf|"$F_STATION_DIR_R"/himmel.conf.local|"$F_STATION_DIR_R"/profiles/*.conf|"$F_STATION_CONF"|"$F_STATION_LOCAL"|"$F_STATION_PROFILES"/*.conf) return 0 ;;
     esac
@@ -198,9 +200,10 @@ names_guarded_file() {
     case "$text" in
         *.himmel*)
             case "$text" in
-                *config.json*|*config.j\**|*config.\**|*conf\**|*project.conf*|*project.c\**|*project.\**|*proj\**|*himmel.conf*|*profiles/*.conf*|*outside-pr-approvals.jsonl*|*outside-contributors.json*|*outside-\**|*outside-pr-approvals.\**|*outside-contributors.\**|*api-credit/roles*) return 0 ;;
+                *config.json*|*config.j\**|*config.\**|*conf\**|*project.conf*|*project.c\**|*project.\**|*proj\**|*himmel.conf*|*profiles/*.conf*|*outside-pr-approvals.jsonl*|*outside-contributors.json*|*outside-\**|*outside-pr-approvals.\**|*outside-contributors.\**|*api-credit/roles*|*lane-policy*) return 0 ;;
             esac ;;
     esac
+    case "$text" in *"$ACCOUNT_POLICY"*|*"$POLICY_CFG"*|*"$POLICY_RAW"*) return 0 ;; esac
     if [ -n "$ROLES_CFG" ]; then
         case "$text" in *"$ROLES_CFG"*|*"$ROLES_RAW"*) return 0 ;; esac
     fi
@@ -211,6 +214,27 @@ names_guarded_file() {
 }
 
 CFG_REAL="${HOME:-/nonexistent}/.himmel/config.json"
+
+PASSWD_CFG="" PASSWD_DONE=0
+passwd_cfg_lookup() {
+    [ "$PASSWD_DONE" = 0 ] || return 0
+    PASSWD_DONE=1
+    local raw
+    raw=$(node "${BASH_SOURCE[0]%/*}/../lib/policy-home.cjs" path 2>/dev/null) || raw="" # swallow-ok: an empty result leaves the $HOME comparison, which already ran
+    [ -n "$raw" ] || return 0
+    raw=$(hook_resolve_m "$raw" 2>/dev/null) || return 0 # swallow-ok: as above; the textual .himmel/config.json rules still deny
+    fold_to "$raw"; PASSWD_CFG="$FOLDED"
+}
+is_passwd_cfg() {
+    case "$1" in */.himmel/config.json) ;; *) return 1 ;; esac
+    passwd_cfg_lookup
+    [ -n "$PASSWD_CFG" ] && [ "$1" = "$PASSWD_CFG" ]
+}
+deny_passwd_cfg() {
+    ATTEMPT=edit ATTEMPT_FILE="$PASSWD_CFG"
+    SESSION=$(printf '%s' "$input" | jq -r '.session_id // ""' 2>/dev/null) || SESSION="" # swallow-ok: audit-row metadata; the deny never reads it
+    deny "$1"
+}
 
 operand_clean() {
     local w="${1//[\"\']/}" re='^[0-9]*[<>(]+(.*)$'
@@ -284,7 +308,6 @@ fi
 tool=$(printf '%s' "$input" | jq -r '.tool_name // ""' 2>/dev/null) || tool=""
 CFG_REAL="${HOME:-/nonexistent}/.himmel/config.json"
 MAX_FILE_PATH_BYTES=4096
-# Caps on an apply_patch payload; see the apply_patch branch.
 MAX_PATCH_BYTES=524288
 MAX_PATCH_HEADERS=1000
 MAX_HEADER_LINE_BYTES=4096
@@ -333,6 +356,7 @@ check_one() {
     if [ -n "$fr" ] && [ "$fr" = "$FOLDED" ]; then
         deny "$t target $p resolves to ~/.himmel/config.json"
     fi
+    is_passwd_cfg "$fr" && deny_passwd_cfg "$t target $p resolves to the passwd-home config.json"
     case "$fr" in */.himmel/project.conf) deny "$t target $p resolves to a project file ($r)" ;; esac
     case "$fr" in */.himmel/outside-pr-approvals.jsonl|*/.himmel/outside-contributors.json) deny "$t target $p resolves to an outside-review store ($r)" ;; esac
     deny_station_env "$t" "$p" "$r"
@@ -363,32 +387,16 @@ case "$tool" in
         exit 0
         ;;
     apply_patch)
-        # Codex edits only through apply_patch; the paths are the header lines
-        # of the patch text (same parse as block-bank-lift-writes.sh).
         patch=$(printf '%s' "$input" | jq -r '(.tool_input.command // .tool_input.patch // .tool_input.input // "") | if type == "array" then join("\n") else tostring end' 2>/dev/null) || patch=""
         pcwd=$(printf '%s' "$input" | jq -r '.cwd // ""' 2>/dev/null) || pcwd=""
-        # Whole-patch rule (codex trims Unicode White_Space, so a
-        # header-parse match was a second NO-GO; stop mirroring its parser):
-        # deny when the patch text ANYWHERE carries `.himmel` and a config
-        # name, whatever the headers, whitespace or encoding. The deny is
-        # issued after the header checks below, and only the canonical
-        # Add-File-only grammar proved there can lift it.
         lp=$(printf '%s' "$patch$input" | LC_ALL=C tr '[:upper:]' '[:lower:]')
         guarded_mention=0
         if names_guarded_file "$patch$input" || names_guarded_file "$lp"; then
             guarded_mention=1
         fi
-        # Additional deny: a header path that RESOLVES to the config without
-        # naming .himmel (a symlinked directory or alias).
-        # codex trims Unicode White_Space, bash's
-        # [[:space:]] does not: strip the multi-byte members too, from header
-        # lines and from the extracted path, until stable.
         uni_trim() {
             local v="$1" prev="" u passes=0
             while [ "$v" != "$prev" ]; do
-                # Each pass costs O(length) x ~40 expansions, so a header padded
-                # with alternating space/NBSP runs is quadratic (7.5 KB took 17 s,
-                # 15 KB 98 s): a real header needs two passes at most.
                 passes=$((passes + 1))
                 if [ "$passes" -gt 8 ]; then
                     deny "apply_patch header is padded with alternating whitespace runs (the guard cannot trim it inside the hook budget); remove the padding"
@@ -403,29 +411,14 @@ case "$tool" in
             done
             UNI_TRIMMED="$v"
         }
-        # Bounded cost: the Codex PreToolUse budget is 60 s and
-        # its behaviour on a hook timeout is undocumented (the docs only say an
-        # MCP hook error/timeout "can fail the hook without blocking"), so a
-        # padded patch must DENY here instead of running out the clock. The
-        # header loop is fork-free (a case glob pre-filters header lines before
-        # the pure-bash trim; paths are collected and resolved by ONE
-        # hook_resolve_m call afterwards) and the caps bound what is left.
-        # Byte length, not ${#patch}: under a multibyte locale that counts characters.
         plen=$(printf '%s' "$patch" | LC_ALL=C wc -c 2>/dev/null) || plen=$((MAX_PATCH_BYTES + 1))
         plen=$((plen + 0))
         if [ "$plen" -gt "$MAX_PATCH_BYTES" ]; then
             deny "apply_patch payload is $plen bytes, over the $MAX_PATCH_BYTES cap (the guard cannot finish inside the hook budget; split the patch)"
         fi
-        # Byte semantics for the per-line cap below (${#ln} counts characters
-        # under a multibyte locale); uni_trim matches byte sequences anyway.
         LC_ALL=C
         nhdr=0
         cand=()
-        # Canonical Add-File-only grammar (the one exception to the whole-patch
-        # rule): a single string `command` field with only LF control characters,
-        # a null or string `.cwd` without control characters, and no guarded name
-        # in any other payload field. The line scan below proves the rest in one
-        # forward pass, so an unknown form never earns the exception.
         canonical_add=0 rel_seen=0 hdr_all="" add_state=begin
         hdrs=()
         if printf '%s' "$input" | jq -e '
@@ -437,9 +430,6 @@ case "$tool" in
             if ! names_guarded_file "$metadata" && ! names_guarded_file "$metadata_lc"; then canonical_add=1; fi
         fi
         while IFS= read -r ln; do
-            # Exact outer markers and exact Add File headers; a +-prefixed line is
-            # inert body, including any header-looking text after the +. The
-            # header path is kept for the case-folded name check after the scan.
             case "$add_state" in
                 begin)
                     if [ "$ln" = '*** Begin Patch' ]; then add_state=header; else canonical_add=0; fi ;;
@@ -462,15 +452,10 @@ case "$tool" in
                 end) [ -z "$ln" ] || canonical_add=0 ;;
                 *) canonical_add=0 ;;
             esac
-            # A header, after trimming only OUTER whitespace, starts with
-            # `*** <Verb>: `, so the untrimmed line contains it (sound pre-filter).
             case "$ln" in
                 *'*** Add File: '*|*'*** Update File: '*|*'*** Delete File: '*|*'*** Move to: '*) ;;
                 *) continue ;;
             esac
-            # One pass of uni_trim is O(length) x ~40 removals, so a long header
-            # line costs about length squared (200 KB: 40 s, 400 KB: 186 s).
-            # No real path exceeds PATH_MAX; deny before any per-line work.
             if [ "${#ln}" -gt "$MAX_HEADER_LINE_BYTES" ]; then
                 deny "apply_patch header line is ${#ln} bytes, over the $MAX_HEADER_LINE_BYTES cap (the guard cannot trim it inside the hook budget)"
             fi
@@ -487,10 +472,6 @@ case "$tool" in
             if [ "$nhdr" -gt "$MAX_PATCH_HEADERS" ]; then
                 deny "apply_patch carries more than $MAX_PATCH_HEADERS file headers (the guard cannot finish inside the hook budget; split the patch)"
             fi
-            # A relative patch path (a `~`-led one included, codex does not
-            # expand it) resolves against the payload cwd. The path is checked
-            # as written AND Unicode-trimmed (codex trims; a file literally
-            # named with a trailing NBSP is the as-written variant).
             uni_trim "$p"
             trimmed="$UNI_TRIMMED"
             for p in "$p" "$trimmed"; do
@@ -510,8 +491,6 @@ $patch
 EOF
         if [ "${#cand[@]}" -gt 0 ]; then
             cfg_res=$(hook_resolve_m "$CFG_REAL" 2>/dev/null) || deny "the config path could not be resolved (fail-closed)"
-            # A failed batch (e.g. one path over the OS argument limit) must
-            # DENY: an empty result would read as "nothing resolves to it".
             resolved=$(hook_resolve_m "${cand[@]}" 2>/dev/null) || deny "apply_patch paths could not be resolved (an oversized path?); split the patch"
             fold_to "$cfg_res"; f_cfg_res="$FOLDED"
             while IFS= read -r r; do
@@ -519,6 +498,7 @@ EOF
                 roles_path "$r" && deny "an apply_patch target resolves to the API role map ($r)"
                 fold_to "$r"; f_r="$FOLDED"
                 [ "$f_r" = "$f_cfg_res" ] && deny "an apply_patch target resolves to ~/.himmel/config.json"
+                is_passwd_cfg "$f_r" && deny_passwd_cfg "an apply_patch target resolves to the passwd-home config.json"
                 case "$f_r" in */.himmel/project.conf) deny "an apply_patch target resolves to a project file ($r)" ;; esac
                 case "$f_r" in */.himmel/outside-pr-approvals.jsonl|*/.himmel/outside-contributors.json) deny "an apply_patch target resolves to an outside-review store ($r)" ;; esac
                 deny_station_env apply_patch "$r" "$r"
@@ -527,9 +507,6 @@ $resolved
 EOF
         fi
         if [ "$guarded_mention" = 1 ]; then
-            # The exception needs the whole grammar proved: closed by End Patch,
-            # a string absolute cwd for any relative target, and no header path
-            # (joined with the cwd) naming a guarded file in any letter case.
             if [ "$canonical_add" = 1 ]; then
                 [ "$add_state" = end ] || canonical_add=0
                 if [ "$rel_seen" = 1 ]; then case "$pcwd" in /*) ;; *) canonical_add=0 ;; esac; fi
@@ -548,16 +525,7 @@ esac
 cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // ""' 2>/dev/null) || cmd=""
 [ -n "$cmd" ] || exit 0
 
-# CR is stripped ONLY for the substring detection below. The command-word
-# allowlist sees the raw text, so a program named `cat<CR>` is not `cat`.
 lc=$(printf '%s' "${cmd//$'\r'/}" | tr '[:upper:]' '[:lower:]')
-# The restore writes the whole config set and accept silences the watcher; both,
-# and a new restore seed, are the operator's (Telegram bridge or their own prompt),
-# never a session's. list and check stay allowed. ANSI-C escapes are decoded and
-# quotes and backslashes stripped first, so $'\x72estore', 'restore' or acc\ept is
-# still the verb; so is the sourced form (config_audit_main, _ca_node, _ca_restore).
-# Decoding runs on the case-kept text (\u and \U differ) and must shrink it each
-# pass; an escape that does not decode (a shell without \u) is refused.
 lcv="${cmd//$'\r'/}"; lcv="${lcv//\$\'/\'}"; lcv="${lcv//\$\"/\"}"
 while [[ "$lcv" =~ \\(x[0-9a-fA-F]{1,2}|u[0-9a-fA-F]{1,4}|U[0-9a-fA-F]{1,8}|[0-7]{1,3}) ]]; do
     _e="${BASH_REMATCH[1]}"
@@ -566,10 +534,12 @@ while [[ "$lcv" =~ \\(x[0-9a-fA-F]{1,2}|u[0-9a-fA-F]{1,4}|U[0-9a-fA-F]{1,8}|[0-7
     lcv=${lcv/"\\$_e"/"$_ch"}
     [ "${#lcv}" -lt "$_n" ] || deny "the command carries an escape (\\$_e) the guard cannot decode"
 done
+_bsnl=$'\\\n'
+_joined="${lcv//"$_bsnl"/}"
+_decoded="$lcv"
 lcv=$(printf '%s' "$lcv" | tr -d "\"'\\\\" | tr '[:upper:]' '[:lower:]')
-# A command naming the audit or restore helper is spelled plainly: the shell
-# would otherwise build the verb the guard reads (a variable, $'..', $(..),
-# backticks, brace expansion). A $NAME/ path prefix is the one expansion kept.
+cfg_text="$lcv"
+[ "$_joined" = "$_decoded" ] || cfg_text=$(printf '%s' "$_joined" | tr -d "\"'\\\\" | tr '[:upper:]' '[:lower:]')
 _ckw='(config-audit|config_audit|config-restore|_ca_(js|node|restore))'
 if [[ "$lc" =~ $_ckw ]] || [[ "$lcv" =~ $_ckw ]]; then
     _plain="the config audit or restore helper is named with shell expansion; spell it plainly (a \$NAME/ path prefix is fine), e.g. bash \"\$HIMMEL_REPO/scripts/lib/config-audit.sh\" list"
@@ -587,15 +557,122 @@ elif [[ "$lcv" =~ (^|[^a-z0-9_])_ca_restore([^a-z0-9_]|$) ]]; then
     _verb=restore
 fi
 [ -z "$_verb" ] || deny "a session runs the config $_verb verb. Only the operator restores (from Telegram: /config restore <id> <code>) or accepts a config change at their own prompt; read-only: config-audit.sh list"
+if [[ "$lcv" =~ (^|[^a-z0-9_])himmel_lane_policy_path[+]?= ]]; then
+    deny "only the operator selects the lane policy file"
+fi
 if [[ "$lcv" =~ api-roles\.mjs[^\|\;\&]*[[:space:]]write([^a-z0-9_-]|$) ]]; then
     deny "a session runs api-roles.mjs write. Only the operator maps API roles (the config UI, or node scripts/lib/api-roles.mjs write at their own prompt); read-only: api-roles.mjs check"
 fi
 
+deny_cli() {
+    ATTEMPT=config-cli ATTEMPT_FILE="$STATION_DIR/config.json"
+    SESSION=$(printf '%s' "$input" | jq -r '.session_id // ""' 2>/dev/null) || SESSION="" # swallow-ok: audit-row metadata; the deny never reads it
+    REMEDY="    Run it in your own terminal, not through a session or a ! prefix.
+    himmelctl config list and get stay allowed. Text that only mentions such a
+    command is passed from a file (a commit -F or --body-file)."
+    deny "$1"
+}
+
+OPEN_PATHS="" OPEN_LOADED=0
+open_paths_load() {
+    [ "$OPEN_LOADED" = 0 ] || return 0
+    OPEN_LOADED=1
+    OPEN_PATHS=$(jq -r 'if (.sections | type) == "array" and (.sections | length) > 0 then .sections[] | select(.protected == false) | .path | ascii_downcase else error("no sections") end' \
+        "${BASH_SOURCE[0]%/*}/../himmelctl/lib/config-keys.json" 2>/dev/null) || OPEN_PATHS=""
+}
+config_path_open() {
+    local path="$1" entry
+    case "$path" in critics|critics.*) path="overlays.$path" ;; esac
+    for entry in $OPEN_PATHS; do
+        case "$path" in "$entry"|"$entry".*) return 0 ;; esac
+    done
+    return 1
+}
+
+check_config_segment() {
+    local seg="$1" w base seg_cut=0 first=1 position=1 previous="" invoker=0 seen=0 verb="" path="" dry=0 yes=0
+    case "$seg" in *$'\001'*) seg_cut=1; seg="${seg//$'\001'/}" ;; esac
+    for w in $seg; do
+        if [ "$seen" = 0 ]; then
+            if [ "$first" = 1 ]; then
+                while :; do case "$w" in "("*|"{"*) w="${w#?}" ;; *) break ;; esac; done
+                [ -n "$w" ] || continue
+                first=0
+            fi
+            if [ "$invoker" = 1 ]; then
+                [ "$w" != config ] || seen=1
+                continue
+            fi
+            base="${w##*/}"
+            case "$base" in
+                himmelctl|himmelctl.js|bin.js|standalone.js) invoker=1 ;;
+                himmel) [ "$position" = 0 ] || invoker=1 ;;
+            esac
+            case "$w" in
+                exec|command|env) position=1 ;;
+                -c) case "${previous##*/}" in bash|sh) position=1 ;; *) position=0 ;; esac ;;
+                *=*) ;;
+                -*) ;;
+                *) position=0 ;;
+            esac
+            case "$w" in -*) ;; *) previous="$w" ;; esac
+            continue
+        fi
+        case "$w" in
+            --dry-run) dry=1 ;;
+            --yes) yes=1 ;;
+            -*) ;;
+            *) if [ -z "$verb" ]; then verb="$w"; elif [ -z "$path" ]; then path="$w"; fi ;;
+        esac
+    done
+    [ "$seen" = 1 ] || return 0
+    case "$verb" in list|get) return 0 ;; esac
+    open_paths_load
+    [ -n "$OPEN_PATHS" ] || deny_cli "config-keys.json has no readable sections, so only himmelctl config list and get are allowed (fail-closed)"
+    case "$verb" in
+        "") [ "$seg_cut" = 0 ] || deny_cli "a himmelctl config verb built by a command substitution"; return 0 ;;
+        migrate) { [ "$dry" = 1 ] && [ "$yes" = 0 ]; } || deny_cli "himmelctl config migrate without --dry-run alone"; return 0 ;;
+        *'$'*|*'*'*|*'?'*|*'['*|*'{'*|*'('*) deny_cli "a himmelctl config verb that the guard cannot read" ;;
+        set|reset) [ -n "$path" ] || deny_cli "himmelctl config $verb with no readable path" ;;
+    esac
+    [ -n "$path" ] || return 0
+    case "$path" in *'$'*|*'*'*|*'?'*|*'['*|*'{'*|*'('*) deny_cli "a himmelctl config path that the guard cannot read" ;; esac
+    config_path_open "$path" || deny_cli "himmelctl config $verb on a protected path ($path)"
+}
+
+check_config_cli() {
+    # shellcheck disable=SC2016
+    local t="$cfg_text" seg redirect nl=$'\n' cut=$'\001\n' sub='$(' tick='`'
+    case "$t" in *config*) ;; *) return 0 ;; esac
+    for redirect in '>&' '&>' '>|'; do t="${t//"$redirect"/>}"; done
+    t="${t//"$sub"/$cut}"
+    t="${t//"$tick"/$cut}"
+    t="${t//[;&|)]/$nl}"
+    set -f
+    while IFS= read -r seg; do
+        check_config_segment "$seg"
+    done <<EOF
+$t
+EOF
+    set +f
+}
+check_config_cli
+
 cmd_cwd=$(printf '%s' "$input" | jq -r '.cwd // ""') || deny "the payload cwd could not be read (fail-closed)"
 [ -n "$cmd_cwd" ] || cmd_cwd="$PWD"
 
+himmel_config_dir() {
+    case "$1" in .himmel|*/.himmel) return 0 ;; esac
+    case "${1%/*}" in
+        .himmel|*/.himmel)
+            # shellcheck disable=SC2053 # The final component is intentionally a glob.
+            [[ state == ${1##*/} ]] && return 0 ;;
+    esac
+    return 1
+}
+
 config_dir_operand() {
-    local o="$1" f r
+    local o="$1" mode="${2:-dest}" f r home_r
     while :; do
         case "$o" in
             ?*/.|?*/\*) o="${o%/?}" ;;
@@ -604,31 +681,64 @@ config_dir_operand() {
         esac
     done
     fold_to "$o"; f="$FOLDED"
-    case "$f" in .himmel|*/.himmel) return 0 ;; esac
+    himmel_config_dir "$f" && return 0
     case "$o" in /*) ;; *) o="$cmd_cwd/$o" ;; esac
     r=$(hook_resolve_m "$o") || deny "a destination ($o) could not be resolved (fail-closed)"
     fold_to "$r"; f="$FOLDED"
-    case "$f" in */.himmel) return 0 ;; esac
+    himmel_config_dir "$f" && return 0
+    [ "$f" = "${F_POLICY_CFG%/*}" ] && return 0
+    [ "$f" = "${F_ACCOUNT_POLICY%/*}" ] && return 0
     [ "$f" = "$F_STATION_DIR_R" ] && return 0
     [ "$f" = "${F_STATION_CONF%/*}" ] && return 0
     [ "$f" = "$F_STATION_PROFILES" ] && return 0
+    if [ "$mode" = remove ] && [ "$f" != / ]; then
+        home_r=$(hook_resolve_m "${HOME:-/nonexistent}") || deny "the home directory could not be resolved (fail-closed)"
+        fold_to "$home_r"
+        if [ "$f" != "$FOLDED" ]; then
+            case "$F_POLICY_CFG" in "${f%/}"/*) return 0 ;; esac
+            case "$F_ACCOUNT_POLICY" in "${f%/}"/*) return 0 ;; esac
+        fi
+    fi
     return 1
 }
 
-config_dir_destination() {
-    local t w o seg_verb="" last="" tdir="" expect_t=0 skip_next=0 re_op='^[0-9]*[<>]+$' re_red='^[0-9]*[<>]'
+config_dir_mutation() {
+    local t w o seg_verb="" last="" tdir="" expect_t=0 skip_next=0 end_opts=0 wrap_cmd="" wrap_pos=0 mv_i mv_n
+    local re_op='^[0-9]*[<>]+$' re_red='^[0-9]*[<>]'
+    local -a mv_args
+    mv_args=()
     DEST_VERB=""
-    case "$cmd" in *cp*|*mv*|*rsync*|*install*) ;; *) return 1 ;; esac
+    case "$cmd" in *cp*|*mv*|*rsync*|*install*|*ln*|*rm*|*unlink*) ;; *) return 1 ;; esac
     t="${cmd//[;&|]/ ; }"; t="${t//$'\n'/ ; }"
     set -f
     for w in $t ";"; do
         if [ "$w" = ";" ]; then
             case "$seg_verb" in
-                cp|mv|rsync|install)
+                cp|rsync|install|ln)
                     o="${tdir:-$last}"
-                    if [ -n "$o" ] && config_dir_operand "$o"; then DEST_VERB="$seg_verb"; set +f; return 0; fi ;;
+                    if [ -n "$o" ] && config_dir_operand "$o" dest; then DEST_VERB="$seg_verb"; set +f; return 0; fi ;;
+                mv)
+                    if [ -n "$tdir" ]; then
+                        if config_dir_operand "$tdir" dest; then DEST_VERB="$seg_verb"; set +f; return 0; fi
+                        mv_i=0
+                        while [ "$mv_i" -lt "${#mv_args[@]}" ]; do
+                            if config_dir_operand "${mv_args[$mv_i]}" remove; then DEST_VERB="$seg_verb"; set +f; return 0; fi
+                            mv_i=$((mv_i + 1))
+                        done
+                    elif [ "${#mv_args[@]}" -eq 1 ]; then
+                        if config_dir_operand "${mv_args[0]}" remove; then DEST_VERB="$seg_verb"; set +f; return 0; fi
+                    elif [ "${#mv_args[@]}" -gt 1 ]; then
+                        mv_n=$((${#mv_args[@]} - 1))
+                        mv_i=0
+                        while [ "$mv_i" -lt "$mv_n" ]; do
+                            if config_dir_operand "${mv_args[$mv_i]}" remove; then DEST_VERB="$seg_verb"; set +f; return 0; fi
+                            mv_i=$((mv_i + 1))
+                        done
+                        if config_dir_operand "${mv_args[$mv_n]}" dest; then DEST_VERB="$seg_verb"; set +f; return 0; fi
+                    fi ;;
             esac
-            seg_verb="" last="" tdir="" expect_t=0 skip_next=0
+            seg_verb="" last="" tdir="" expect_t=0 skip_next=0 end_opts=0 wrap_cmd="" wrap_pos=0
+            mv_args=()
             continue
         fi
         if [ "$skip_next" = 1 ]; then skip_next=0; continue; fi
@@ -638,42 +748,84 @@ config_dir_destination() {
         [ -n "$o" ] || continue
         if [ -z "$seg_verb" ]; then
             case "$o" in
-                *=*|-*|sudo|env|command|nohup|time|exec|nice|if|then|else|elif|while|until|do|\!|\{) continue ;;
+                *=*) continue ;;
+                -*)
+                    case "$wrap_cmd:$o" in
+                        sudo:-u|sudo:-g|sudo:-C|sudo:-h|sudo:-p|sudo:-r|sudo:-t|sudo:-T|sudo:-U|\
+                        env:-u|env:-C|env:-S|\
+                        nice:-n|\
+                        ionice:-c|ionice:-n|ionice:-p|\
+                        stdbuf:-i|stdbuf:-o|stdbuf:-e|\
+                        timeout:-k|timeout:-s|timeout:--kill-after|timeout:--signal|\
+                        sh:-o)
+                            skip_next=1 ;;
+                        taskset:-c|taskset:--cpu-list)
+                            skip_next=1; wrap_pos=0 ;;
+                        taskset:-c?*|taskset:--cpu-list=*)
+                            wrap_pos=0 ;;
+                    esac
+                    continue ;;
+            esac
+            if [ "$wrap_pos" -gt 0 ]; then
+                wrap_pos=$((wrap_pos - 1))
+                [ "$wrap_pos" = 0 ] && wrap_cmd=""
+                continue
+            fi
+            case "${o##*/}" in
+                if|then|else|elif|while|until|do|\!|\{)
+                    wrap_cmd=""; continue ;;
+                sudo|env|command|nohup|time|exec|nice|ionice|stdbuf|setsid)
+                    wrap_cmd="${o##*/}"; continue ;;
+                timeout|chrt|taskset)
+                    wrap_cmd="${o##*/}"; wrap_pos=1; continue ;;
+                bash|sh|zsh|dash|ksh|eval)
+                    wrap_cmd="sh"; continue ;;
             esac
             seg_verb="${o##*/}"
+            wrap_cmd=""
             continue
         fi
         if [ "$expect_t" = 1 ]; then tdir="$o"; expect_t=0; continue; fi
-        if [ "$seg_verb" != rsync ]; then
-            case "$w" in
-                -t|--target-directory) expect_t=1; continue ;;
-                --target-directory=*) tdir="$o"; continue ;;
-                -t?*) tdir="${o#-t}"; continue ;;
-                -[!-]*t) expect_t=1; continue ;;
+        if [ "$end_opts" = 0 ]; then
+            if [ "$seg_verb" != rsync ]; then
+                case "${w//[\"\']/}" in
+                    --target-directory=*) tdir="$o"; continue ;;
+                esac
+                case "$o" in
+                    -t|--target-directory) expect_t=1; continue ;;
+                    -t?*) operand_clean "${o#-t}"; tdir="$OPERAND"; continue ;;
+                    -[!-]*t) expect_t=1; continue ;;
+                esac
+            fi
+            case "$o" in
+                --) end_opts=1; continue ;;
+                -*) continue ;;
             esac
         fi
-        case "$w" in -*) continue ;; esac
+        case "$seg_verb" in
+            mv) mv_args[${#mv_args[@]}]="$o" ;;
+            rm|rmdir|unlink)
+                if config_dir_operand "$o" remove; then DEST_VERB="$seg_verb"; set +f; return 0; fi ;;
+        esac
         last="$o"
     done
     set +f
     return 1
 }
 
-if config_dir_destination; then
-    deny "$DEST_VERB onto a config directory replaces the files in it without naming one (the operator's ~/.himmel holds config.json and the station config): copy single named files with the file tools, or ask the operator to do it at their own prompt"
+if config_dir_mutation; then
+    deny "$DEST_VERB can replace or remove a config directory containing protected files: copy single named files with the file tools, or ask the operator to do it at their own prompt"
 fi
 
 if ! names_guarded_file "$cmd" && ! names_guarded_file "$lc"; then
     names_guarded_physically "$cmd" "$cmd_cwd" || exit 0
 fi
-# rm/mv/unlink as a command word: every such command denies below, so the row is
-# written from deny(). The first word naming a guarded file is the row's path.
 if [[ "$lc" =~ (^|[^a-z0-9_.-])(rm|mv|unlink)([[:space:]]|$) ]]; then
     ATTEMPT="${BASH_REMATCH[2]}" ATTEMPT_FILE="$STATION_DIR"
     set -f
     for _w in $(printf '%s' "$cmd" | tr -d "\"'"); do
         names_guarded_file "$_w" || continue
-        _w="${_w%%[;&|<>)]*}" # an attached separator is not part of the path
+        _w="${_w%%[;&|<>)]*}"
         case "$_w" in \~/*) _w="$HOME/${_w#\~/}" ;; /*) ;; *) _w="$(printf '%s' "$input" | jq -r '.cwd // "."' 2>/dev/null)/$_w" ;; esac # swallow-ok: the audit row's path only; the deny below never reads it
         ATTEMPT_FILE="$_w"; break
     done
@@ -681,16 +833,6 @@ if [[ "$lc" =~ (^|[^a-z0-9_.-])(rm|mv|unlink)([[:space:]]|$) ]]; then
     SESSION=$(printf '%s' "$input" | jq -r '.session_id // ""' 2>/dev/null) || SESSION="" # swallow-ok: audit-row metadata; the deny never reads it
 fi
 
-# The command names the file. Structural allow-list (no shell splitter): ALLOW only when
-#   1. every character is in [A-Za-z0-9 _./~:=,@+-] - no quote, $, backtick,
-#      brace, paren, ; & | < > * ? [ ] # ! backslash, tab, CR or newline, so
-#      there is nothing to parse: no chaining, redirect, substitution, glob;
-#   2. the first word is a bare reader name (a path or VAR= prefix is not);
-#   3. no option can put a file in an output position (-o/-O in any short
-#      cluster, --output*, jq --arg*/--rawfile/--slurpfile) and no +command
-#      argument. less is NOT a listed reader: +v launches an editor, -O logs
-#      to a file, and interactive less has shell escapes.
-# LC_ALL=C keeps the character ranges byte-exact under a UTF-8 locale.
 LC_ALL=C
 export LC_ALL
 case "$cmd" in

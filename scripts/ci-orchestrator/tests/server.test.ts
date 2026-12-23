@@ -86,8 +86,8 @@ describe("VM queue HTTP API", () => {
     expect(b.status).toBe(200);
     const gotJob = [a, b].filter((r) => r.json.job !== null);
     const gotNull = [a, b].filter((r) => r.json.job === null);
-    expect(gotJob).toHaveLength(1); // exactly one carries the job
-    expect(gotNull).toHaveLength(1); // the other carries none
+    expect(gotJob).toHaveLength(1);
+    expect(gotNull).toHaveLength(1);
     expect(gotJob[0].json.job.id).toBe("j1");
   });
 
@@ -97,7 +97,7 @@ describe("VM queue HTTP API", () => {
     clockNow += 14 * 60_000;
     const renew = await call("POST", "/renew", { jobId: "j1", ...as("A") }, TOKEN);
     expect(renew.status).toBe(200);
-    clockNow += 2 * 60_000; // past the ORIGINAL 15-minute lease
+    clockNow += 2 * 60_000;
     expect((await claimAs("B")).json.job).toBeNull();
   });
 
@@ -120,7 +120,7 @@ describe("VM queue HTTP API", () => {
   test("an expired holder's /complete cannot overwrite the claimant's conclusion", async () => {
     await call("POST", "/submit", { job: job() }, TOKEN);
     await claimAs("A");
-    clockNow += 16 * 60_000; // A's lease lapses
+    clockNow += 16 * 60_000;
     await claimAs("B");
     const ok = await call("POST", "/complete", { jobId: "j1", ...as("B"), conclusion: "success" }, TOKEN);
     expect(ok.status).toBe(200);

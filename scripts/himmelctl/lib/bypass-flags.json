@@ -6,7 +6,7 @@
       "hooks": [
         "scripts/hooks/check-agents-md-fresh.sh"
       ],
-      "bypasses": "Skips the \"check agents md fresh\" guard (scripts/hooks/check-agents-md-fresh.sh).",
+      "bypasses": "Skips the root AGENTS.md byte budget (scripts/hooks/check-agents-md-fresh.sh).",
       "remedy": "AGENTS_MD_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
     },
     {
@@ -50,6 +50,14 @@
       "remedy": "CADENCE_POWERSHELL_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
     },
     {
+      "name": "CHIEF_CTL_ROLE_OK",
+      "hooks": [
+        "scripts/hooks/guard-chief-ctl-role.sh"
+      ],
+      "bypasses": "Proves the chief role for chief-ctl authority verbs, chief-target.sh register and retire, and chief.sh new|next (scripts/hooks/guard-chief-ctl-role.sh).",
+      "remedy": "CHIEF_CTL_ROLE_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
+    },
+    {
       "name": "CHIEF_DISPATCH_DISABLE",
       "hooks": [
         "scripts/hooks/guard-chief-dispatch.sh"
@@ -80,6 +88,14 @@
       ],
       "bypasses": "Skips the \"guard chief foreground\" guard (scripts/hooks/guard-chief-foreground.sh).",
       "remedy": "CHIEF_FG_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
+    },
+    {
+      "name": "CHIEF_KILL_OK",
+      "hooks": [
+        "scripts/hooks/guard-chief-kill.sh"
+      ],
+      "bypasses": "Skips the \"guard chief kill\" guard (scripts/hooks/guard-chief-kill.sh).",
+      "remedy": "CHIEF_KILL_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
     },
     {
       "name": "CODEX_EXEC_RAW_OK",
@@ -408,12 +424,28 @@
       "remedy": "MILESTONE_MESSAGE_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
     },
     {
+      "name": "NEW_COMMENT_EDIT_OK",
+      "hooks": [
+        "scripts/hooks/block-new-comment-edit.sh"
+      ],
+      "bypasses": "Skips the \"block new comment edit\" check: an Edit, Write or MultiEdit that adds a code comment the pre-commit gate would refuse goes through (scripts/hooks/block-new-comment-edit.sh); the commit-time gate still judges it.",
+      "remedy": "NEW_COMMENT_EDIT_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
+    },
+    {
       "name": "ORCH_GUARD_DISABLE",
       "hooks": [
         "scripts/hooks/orchestrator-inline-guard.sh"
       ],
       "bypasses": "Skips the orchestrator inline guard (scripts/hooks/orchestrator-inline-guard.sh), the same guard as INLINE_IMPL_OK.",
       "remedy": "ORCH_GUARD_DISABLE=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
+    },
+    {
+      "name": "OUTSIDE_ISSUE_SEARCH_OK",
+      "hooks": [
+        "scripts/hooks/guard-outside-issue-create.sh"
+      ],
+      "bypasses": "Skips the outside issue create guard (scripts/hooks/guard-outside-issue-create.sh), which refuses an issue create on an outside github.com repo without a fresh duplicate search.",
+      "remedy": "OUTSIDE_ISSUE_SEARCH_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
     },
     {
       "name": "PLATFORMS_TESTED_OK",
@@ -510,8 +542,16 @@
       "hooks": [
         "scripts/hooks/guard-subagent-model.sh"
       ],
-      "bypasses": "Skips the two model denies of the \"guard subagent model\" guard (no model named; a Haiku child on a spawning type), not its route check (scripts/hooks/guard-subagent-model.sh).",
+      "bypasses": "Skips the unnamed-model deny of the \"guard subagent model\" guard, not its route check (scripts/hooks/guard-subagent-model.sh).",
       "remedy": "SUBAGENT_MODEL_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
+    },
+    {
+      "name": "RETASK_GUARD_OK",
+      "hooks": [
+        "scripts/hooks/guard-retask-channel.sh"
+      ],
+      "bypasses": "Skips the \"guard retask channel\" guard: an Agent or T3 delegate_task call with no RETASK block, or one reusing a nonce, goes through, and no record row is written (scripts/hooks/guard-retask-channel.sh).",
+      "remedy": "RETASK_GUARD_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
     },
     {
       "name": "ROUTE_GUARD_OK",
@@ -550,7 +590,7 @@
       "hooks": [
         "scripts/hooks/guard-t3-thread-tools.sh"
       ],
-      "bypasses": "Lets a T3 Code MCP tool call name a provider instance off .t3.instance_allowlist, set a -chief/-console thread title, or create a bound interval schedule without a fresh session (rule non-fresh-bound-interval), and lifts the refusal of T3's pull_request_create, pull_request_review and pull_request_merge tools (rule t3-pr-route), including a merge the GO and trust-path gates would refuse (scripts/hooks/guard-t3-thread-tools.sh; the allow is printed to stderr).",
+      "bypasses": "Lets a T3 Code MCP tool call name a provider instance off .t3.instance_allowlist, set a -chief/-console thread title, or create a bound interval schedule without a fresh session (rule non-fresh-bound-interval), and lifts the refusal of T3's pull_request_create, pull_request_review and pull_request_merge tools (rule t3-pr-route), including a merge the GO and trust-path gates would refuse, and lifts the maintainer-thread, maintainer-schedule, maintainer-inherit and maintainer-chief-* refusals (scripts/hooks/guard-t3-thread-tools.sh; the allow is printed to stderr).",
       "remedy": "T3_THREAD_TOOLS_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
     },
     {

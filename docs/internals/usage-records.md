@@ -21,10 +21,7 @@ bash scripts/usage/usage-read.sh [--ticket KEY] [--all]                # latest 
 bash scripts/usage/reread-report.sh --day YYYY-MM-DD [--json]          # cache re-read tokens per session, hour and role
 ```
 
-`reread-report.sh` only reads the transcripts and stores nothing: one row per
-session and local hour with cache-read tokens, turns, average context per turn
-and role, then the shares by role and the top three sources. Its other flags are
-`--projects` and `--top`.
+See the header of `scripts/usage/reread-report.sh` for its flags; the flags below are `usage-compute.sh`'s.
 
 Flags: `--projects` (default `~/.claude/projects`), `--ledger` (default the
 repo's `cr-critic-scores.jsonl`), `--store` (default `~/.himmel/state/usage`,
@@ -48,14 +45,20 @@ outside the tree.
   holds neither `console` nor `chief` go to `_unattributed`. A chief titled with a ticket key stays
   under that ticket, in `totals.console`.
 
+## Leg kind
+
+`leg_kind` comes from the session's worker doc, never from words in its title: a session titled `closure` whose doc says `> **Leg kind:** build` is `build`. `usage-compute.sh` looks for `<session name>.md` under `--handover-dir` (default `$HANDOVER_DIR`, searched to six levels, first path in sorted order wins) and reads every kind in one `python3` pass through `gen-briefs.py`'s `writer_keys_of_doc`, which parses the `Leg kind` line. A session with no doc, a doc with no `Leg kind` line, a doc `gen-briefs.py` refuses or no `python3` gets `leg_kind` `null` and counts in `totals.leg` only. A run with no handover dir (no flag, `$HANDOVER_DIR` unset or not a directory) reuses the kinds already stored for each leg name, so it never re-appends a classified record. The field is additive: `schema` stays `1`, and a record's digest changes the first time it is recomputed with the field.
+
 ## Record (one JSON object per line, keys sorted)
 
 | Field | Meaning |
 |---|---|
 | `schema` | `1` |
 | `ticket` | `KEY-n`, `_chief` or `_unattributed` |
-| `legs[]` | per session: `name`, `kind`, `turns`, `input`, `cache_read`, `cache_create`, `output`, `sub_*` (same five for its subagents) |
+| `legs[]` | per session: `name`, `kind`, `leg_kind`, `turns`, `input`, `cache_read`, `cache_create`, `output`, `sub_*` (same five for its subagents) |
 | `totals.leg`, `totals.console`, `totals.judge` | the same ten counters summed per kind, as separate fields |
+| `legs[].leg_kind` | `design`, `build` or `null`. Only a `kind` `leg` session can carry `design` or `build`; every other session is `null`. See [Leg kind](#leg-kind) |
+| `totals.design`, `totals.build` | the same ten counters summed over the `leg` sessions whose `leg_kind` is that value. `totals.leg` is unchanged and still holds every `leg` session, so `totals.design` plus `totals.build` is at most `totals.leg` (a `null` leg is in `totals.leg` only) |
 | `cr` | `rounds` (distinct reviewed heads), `findings` (count by final verdict after amends; `open` when none), `est_tokens` (the ledger's estimated critic tokens) |
 | `digest` | sha256 of the record without this field |
 
@@ -63,7 +66,7 @@ Numbers and ids only: neither `records.jsonl` nor the `phase-cost-state/` direct
 
 ## Phase-cost rows (`kind: "phase-cost"`)
 
-The same run also appends one row per **(day, session, phase)** to `records.jsonl`,
+The same run also appends one row per **(day, session, phase, account)** to `records.jsonl`,
 the one record a cost view reads. A phase-cost row has **no `ticket`**; readers that
 want ticket records skip rows without one (`usage-read.sh` does).
 
@@ -77,6 +80,7 @@ want ticket records skip rows without one (`usage-read.sh` does).
 | `class` | `chief`, `worker`, `judge`, `brief-drafter`, `subagent`, `critic`, `release-mgr`, `other` |
 | `model` | the models of the row's calls, sorted, comma-joined |
 | `phase` | see below |
+| `account` | the login in use at each call's time: 16 hex, or `unknown` (see "Login on a row") |
 | `phase_rule` | `v1`: the rule set of the cost-page audit |
 | `role_rule` | `launch-shape-v2`: the class comes from the title's launch shape and the first prompt (see "Title classes"); `legacy-v1` on a row written before it |
 | `usage_rule` | `final-v2`: each call counts once at its final usage (see "Call state, corrected usage and old states") |
@@ -94,21 +98,25 @@ before any tool; `compaction` after a compaction boundary until the next tool):
 session has that one phase; a chief or brief-drafter (and a subagent of a chief) has
 `chief-turns`; a subagent of a worker has phase `agent`. All of these are mark `counted`. Classes `graph-eval` and `bots` are not detected yet (class `other`).
 
+**Login on a row.** Each call is stamped with the login whose verdict-ledger interval holds the call's time. The verdict ledger is the preflight's (`--verdict-ledger`, else `$CADENCE_USAGE_LEDGER`, else `~/.himmel/cadence-ledger.jsonl`), read only. Its rows are sorted by time; a run of consecutive rows with one 16-hex `account` is one interval, from its first row to the first row of the next run; the last run is open-ended; a row whose account is `?` ends the run before it and starts no interval. A call before the first interval, inside a `?` run, or with no ledger is `unknown`. A session whose calls span a login switch gets one row per login for the same (day, session, phase). The stamp is fixed when a call is first read; a call counted before this field existed stays `unknown` until its state is rebuilt. The first run after the field lands appends each row once more with `account`. The row's emitted key is `day|session|phase` for `unknown` and `day|session|phase|account` otherwise; readers key on (day, session, phase, account), a row without the field reading as `unknown`.
+
 **Rows are cumulative.** Each run reads every changed transcript from its saved byte offset
 (`<store>/phase-cost-state/`, one state file per transcript, named by a checksum of its path, the offset inside it), complete lines only (a last line with no newline waits), and appends a key's row only when
-its totals changed; the latest row for a (day, session, phase) is the total. What was
+its totals changed; the latest row for a (day, session, phase, account) is the total. What was
 emitted is kept per session in `<store>/phase-cost-state/emitted/`, one file per session.
 A key that disappears (a class change moved it) is closed with a zero row. The whole run
 renices itself to 19 and, where `ionice` exists, to the idle io class. `--since` and
 the ticket selectors do not apply to phase-cost rows.
 
 **Reading them.** `usage-read.sh --phase-cost` prints the latest row per (day, session,
-phase), in key order; `--day YYYY-MM-DD` keeps one day, `--all` prints every stored
+phase, account), in key order; `--day YYYY-MM-DD` keeps one day, `--all` prints every stored
 version in append order. It does not combine with `--ticket`, and without `--phase-cost`
 the reader still prints ticket records only. A row the writer closed with zero calls is
 still a row; the Cost page (`scripts/config-ui/cost.ts`) drops it. With no
 `records.jsonl` at all, the page says the usage store has not been built yet and names
 `scripts/usage/usage-compute.sh`, rather than "no data yet".
+
+**Fable by login.** The Cost model's `fable` section (`buildFableByLogin` in `cost.ts`, read from the phase-cost store, not the telemetry store) has one line per (login, week). The week is the login's own reset: the first `seven_day_reset` in the verdict ledger at or after the row's day that is within 7 days of it. Its dollars are the rows whose every model is Fable; a row mixing Fable with another model is `mixed_*`, never priced as Fable. A run is counted once, as `spare` (its route id names a route-ledger `ask` or `step` row with a `spare` field), `routed` (a ledger row without one) or `unrouted`; `spare_usd` is the Fable dollars of the worker runs on a spare route (a helper's dollars are in `fable_usd` only: no record joins a helper's phase rows to its route row). `used_at_reset` is the last verdict-ledger reading of the login at or before its reset (`fable_used` when the row has it, else `seven_day`). The page reads the same verdict ledger the collector stamped from (`$CADENCE_USAGE_LEDGER`, else the home ledger), so a collector run with a custom `--verdict-ledger` needs that path in `CADENCE_USAGE_LEDGER` for the page too. The section's `reading` is always `null` from the readers (a page read never runs the preflight). The page does not draw the section yet.
 
 **What the Cost page's dollars are.** The collector reads Claude transcripts only (by
 default `$HOME/.claude/projects`), and prices each call at list price, so every figure on
@@ -169,16 +177,7 @@ runs in windows rather than all at once.
   them in `unreadable` with the count in `unreadable_files`. A session whose transcript is
   whole again drops out of the list when it is read next. Any other failure of the
   attribution still stops the run.
-- **The budget.** `--budget-seconds` (default 240, `0` = no bound) stops a run from
-  starting another window once that time has passed. The window in flight always
-  finishes, so every run commits at least one. `--max-windows <n>` stops after `n`
-  windows. A stopped run exits 0 and prints
-  `stopped by the budget of 240s after K window(s), N window(s) remain; rerun to continue`.
-- **The resume rule.** The next run begins at the first window that was not committed.
-  Committed sessions are not read again unless their files grew. A rerun with nothing
-  new builds `0 window(s)` and appends nothing.
-- `--print` and `--repo` run as one window over everything that changed. With `--repo`,
-  the gh join keeps its all-or-nothing contract.
+- **Budget, resume and one-window mode.** `--budget-seconds`, `--max-windows`, the resume point and the single window of `--print` and `--repo` are in the header of `scripts/usage/usage-compute.sh`; its build loop runs at least one window (a rerun with nothing new reports `0 window(s) to build`) and prints the stop line only when a limit ends the run.
 
 **Stopping a run.** A plain `timeout` (SIGTERM) or Ctrl-C ends the run through its exit
 trap, which releases `<store>/.lock`. A cadence caller must use plain `timeout <secs>`,
@@ -204,9 +203,9 @@ fnm) before it takes the lock or writes anything, so a scheduled run with no `PA
 and a missing runtime fails closed (exit 1, nothing written), never open.
 
 **State schema 2** (`<store>/phase-cost-state/<key>.json`): `schema`, `off` (the saved
-byte offset), `last` (the last-tool cursor), `agg` (`day|phase` to `calls, i, o, cr, c5,
-c1, nano, unp, models`), `seen`, `meta`, `role`, `fp`, `tc_class`, `ac_class`, `refused`.
-`seen` holds, for each call, its ids, model, normalized counters, the `day|phase` of its
+byte offset), `last` (the last-tool cursor), `agg` (`day|phase|account` to `calls, i, o, cr, c5,
+c1, nano, unp, models`; `day|phase` in a state written before the account, read as `unknown`), `seen`, `meta`, `role`, `fp`, `tc_class`, `ac_class`, `refused`.
+`seen` holds, for each call, its ids, model, normalized counters, the `day|phase|account` of its
 first usage and its contribution in integer nanodollars. It holds no message text and no
 title; a title is reduced to a class word (`chief`, `worker`, `other`) as it is read.
 
@@ -238,7 +237,7 @@ checkpoint lists it in `pending_legacy` and counts it in `pending_legacy_files`.
 chief launcher's shape, `<KEY>-nextleg-<date><letters>-<name>-chief` or `<KEY>-<n>-chief`), makes it `chief`; else a
 leading `HIMMEL-<n>` makes it `worker`; anything else, free text with "Chief" in it included, is
 `other`. The per-ticket `kind` in `usage-compute.sh` (`console`, `judge` or `leg`) tests the worker id
-first for `console`, so a `...-chief-duty-sweep` worker is a leg of its ticket, not `totals.console`
+first for `console`, so a `...-chief-duty-sweep` worker gets the stored `leg` kind and counts under its ticket's worker total, not `totals.console` <!-- old-term-ok: `totals.console` is the stored field name -->
 (a title that also holds `judge` is still `judge`, as before).
 
 **A store written under `legacy-v1`.** The earlier rule classed any title holding
@@ -385,6 +384,31 @@ Two exports with different manifest hashes pass together only when their price h
 no call id or source overlaps. A mixed price revision is `price-mismatch`, never a partial sum. A declared source that
 was read and holds zero calls is in `complete_sessions`. An EXPORT_SET with `exports: []` has no footer to check, so it is
 `inconclusive` with `footer-missing`, never `complete`.
+
+## Route-call rows (`kind: "route-call"`)
+
+The same run appends one row per launched session or helper call to `records.jsonl`, keyed by `session` and `tool_use_id`
+(a later row for the same key replaces the earlier one). It sets what was **asked** against what **ran**:
+
+| Field | Meaning |
+|---|---|
+| `day`, `session`, `tool_use_id` | the day, the session and the helper call's id (empty for the session itself) |
+| `call` | `session` or `helper`; `agent_type` names a helper's agent |
+| `ask_source` | where the ask came from: `ledger` (the route ledger's ask row), `launch` (the launch line), `call` (the call's own model and effort), `pin` (the agent definition's pin), or `none` |
+| `route_id` | the 12-hex route id, or `none` |
+| `rule`, `asked_model`, `asked_effort` | the ledger row's rule and the asked model and effort, when known |
+| `effective_model`, `effective_effort` | what the transcript shows ran |
+| `drift` | `none`, `model`, `effort`, `both`, `unasked` or `unknown`; a call that cannot be joined to its transcript is `unknown`, never no drift |
+| `calls`, `calls_over_100k` | read by the cost page when present; the collector does not write them yet |
+
+**The route ledger** is `route-ledger.jsonl` beside `records.jsonl` (override with `HIMMEL_ROUTE_LEDGER`). It is append-only,
+one JSON object per line, keyed by `event`: `ask`, `step`, `t3-launch`. Each carries the `route_id` and, where it applies, the
+`rule`, `authority`, the asked model, effort and kind, and the `time`. A launch whose `route_id` has no ledger row counts as
+no route; launches before the ledger's first row are baseline.
+
+**The launch line** (`launch-record.sh`) carries two route fields, both optional: `route_id=<12 hex>` and
+`asked_effort=<effort word>`. The collector joins the launch line to the ledger by `route_id`; the Cost page draws the result
+as a table per rule (asked, effective, drift and unknown counts), a steps-by-authority table and the count of launches with no route.
 
 ## Consumers
 

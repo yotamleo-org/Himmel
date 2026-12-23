@@ -24,23 +24,10 @@
 #   KEPT_COMMANDS       — filtered command list (may be empty)
 
 render_session_note() {
-    # Summary: distil the last assistant turn into its first 4 substantive lines.
-    # The opening lines are often throwaway preamble — a reaction to an injected
-    # system reminder ("I'll ignore the TaskCreate reminder…") or a bare
-    # acknowledgment ("Sure.", "Got it.") — not a distillation.
-    # Drop those LEADING meta lines, then take the first few substantive lines.
-    # The reminder match requires `reminder` to CO-OCCUR with the injected
-    # `TaskCreate` marker (or the literal `system-reminder` tag), so it drops a
-    # reaction line ("I'll ignore the TaskCreate reminder…") but NOT a substantive
-    # line that merely names one token (e.g. "TaskCreate was wired into the queue"
-    # or "Reminder banner implemented"). Case-insensitive + trailing-whitespace-
-    # tolerant.
-    # Crystallization (when claude is available) is the real quality path; this
-    # only sharpens the mechanical fallback, and never drops content once a
-    # substantive line begins.
-    local summary=""
-    if [ -n "${LAST_ASSISTANT:-}" ]; then
-        summary="$(printf '%s\n' "$LAST_ASSISTANT" | awk '
+    local summary="" summary_src="${FINAL_TURN:-}"
+    [ -n "$summary_src" ] || summary_src="${LAST_ASSISTANT:-}"
+    if [ -n "$summary_src" ]; then
+        summary="$(printf '%s\n' "$summary_src" | awk '
             NF == 0 { next }
             seen == 0 && ((tolower($0) ~ /reminder/ && tolower($0) ~ /taskcreate/) || tolower($0) ~ /system-reminder/) { next }
             seen == 0 && (tolower($0) ~ /^(sure|okay|ok|alright|got it|understood|perfect|great|done)[[:punct:][:space:]]*$/) { next }
@@ -48,10 +35,6 @@ render_session_note() {
         ' | head -n 4)"
     fi
     if [ -z "$summary" ]; then
-        # A thinking/tool-only session (no final prose turn) still did real work —
-        # surface the command activity instead of claiming the transcript was
-        # unavailable. Only fall back to "unavailable" when there is
-        # genuinely nothing.
         if [ -n "${KEPT_COMMANDS:-}" ]; then
             local _ncmd
             _ncmd="$(printf '%s\n' "$KEPT_COMMANDS" | awk 'NF' | wc -l | tr -d ' ')"
@@ -64,24 +47,31 @@ render_session_note() {
     local preamble
     preamble="Auto-captured Claude Code session in repo [[${REPO_NAME}]] on branch \`${BRANCH}\`. Filed by the end-session-wiki hook (epic #7 / task #26)."
 
-    # Files section
+    local files_raw="${FILES_RAW:-}" files_count="${FILES_COUNT:-0}"
+    if [ -z "$files_raw" ] && [ -n "${EDITED_PATHS:-}" ]; then
+        files_raw="$EDITED_PATHS"
+        files_count="$(printf '%s\n' "$files_raw" | grep -c '.')"
+    fi
     local files_section=""
-    if [ "${FILES_COUNT:-0}" -eq 0 ]; then
-        files_section="_None._"
-    else
+    if [ "$files_count" -gt 0 ]; then
         local shown
         # shellcheck disable=SC2016  # backtick chars in sed replacement are literal markdown
-        shown="$(printf '%s\n' "${FILES_RAW:-}" | head -n 50 | sed 's/^/- `/; s/$/`/')"
+        shown="$(printf '%s\n' "$files_raw" | head -n 50 | sed 's/^/- `/; s/$/`/')"
         files_section="$shown"
-        if [ "${FILES_COUNT:-0}" -gt 50 ]; then
+        if [ "$files_count" -gt 50 ]; then
             local remain
-            remain=$(( FILES_COUNT - 50 ))
+            remain=$(( files_count - 50 ))
             files_section="${files_section}
 - _+${remain} more (use git log to inspect)_"
         fi
     fi
+    if [ -n "${COMMITS_RAW:-}" ]; then
+        # shellcheck disable=SC2016  # backtick chars in sed replacement are literal markdown
+        files_section="${files_section:+${files_section}
+}$(printf '%s\n' "$COMMITS_RAW" | sed 's/`/'"'"'/g; s/^\([^ ]*\) \(.*\)$/- commit `\1` `\2`/')"
+    fi
+    [ -n "$files_section" ] || files_section="_None._"
 
-    # Commands fenced block
     local cmds_section
     cmds_section='```bash'
     if [ -n "${KEPT_COMMANDS:-}" ]; then
@@ -91,7 +81,6 @@ ${KEPT_COMMANDS}"
     cmds_section="${cmds_section}
 \`\`\`"
 
-    # Raw conversation callout
     local raw_section=""
     if [ "${TRANSCRIPT_READABLE:-0}" -eq 1 ] && [ -n "${LAST_ASSISTANT:-}" ]; then
         local raw_body
@@ -111,7 +100,7 @@ repo: ${REPO_NAME}
 branch: ${BRANCH}
 worktree: ${WORKTREE_ABS}
 duration_minutes: ${DURATION_MINUTES}
-files_touched: ${FILES_COUNT}
+files_touched: ${files_count}
 tags:
   - session
   - autocapture

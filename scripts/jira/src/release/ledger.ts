@@ -5,8 +5,6 @@ import {
 } from 'node:fs';
 import { dirname } from 'node:path';
 
-// The signed, hash-chained store behind every authority file (design §5.2).
-
 export const GENESIS = 'genesis';
 
 export function canonical(v: unknown): string {
@@ -44,8 +42,6 @@ export interface Chain<T> {
   head: string;
 }
 
-// From the first row that fails its signature or its prev link, every later
-// row is unverified too: a broken chain is UNKNOWN from that row onward.
 export function parseChain<T>(text: string, key: Buffer): Chain<T> {
   const out: Chain<T> = { rows: [], verified: [], bad: [], badKeys: new Set(), unparseable: false, head: GENESIS };
   let prev = GENESIS;
@@ -86,8 +82,6 @@ export function readChain<T>(path: string, key: Buffer): Chain<T> {
   return parseChain<T>(existsSync(path) ? readFileSync(path, 'utf8') : '', key);
 }
 
-// The caller holds the file's lock (withLock). A chain that no longer verifies
-// is never extended: the writer refuses rather than build on an unknown head.
 export function appendChain<T>(path: string, key: Buffer, fields: object): T {
   const chain = readChain<T>(path, key);
   if (chain.bad.length) throw new Error(`release: ${path} does not verify (${chain.bad[0]}); refusing to append`);
@@ -134,16 +128,8 @@ export function loadKey(path: string): Buffer {
 
 const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
-// One O_EXCL lock file per release directory serializes every writer. A lock
-// older than staleMs is a crashed writer's and is broken; a live async holder
-// keeps its lock fresh, and a release unlinks only the lock it created.
 interface LockHandle { lock: string; fd: number; ino: number }
 
-// Breaks a crashed writer's lock. Breakers are serialized by an O_EXCL mutex file, and
-// under it the lock is unlinked only if it is still the file whose staleness was judged:
-// the lock name is never vacated for anyone but its own breaker. A breaker that finds the
-// mutex held leaves the lock alone and lets the acquire loop retry. `beforeBreak` is a
-// test seam: it runs under the mutex, between the staleness decision and the recheck.
 export function breakStaleLock(lock: string, staleMs: number, beforeBreak?: () => void): void {
   let seen;
   try {
@@ -155,21 +141,20 @@ export function breakStaleLock(lock: string, staleMs: number, beforeBreak?: () =
   try {
     fd = openSync(mutex, 'wx');
   } catch {
-    // a breaker that crashed holding the mutex must not wedge every later break
     try {
       if (Date.now() - statSync(mutex).mtimeMs > staleMs) unlinkSync(mutex);
-    } catch { /* released meanwhile */ }
+    } catch { }
     return;
   }
   try {
     beforeBreak?.();
     const now = statSync(lock);
     if (now.ino === seen.ino && Date.now() - now.mtimeMs > staleMs) unlinkSync(lock);
-  } catch { /* the lock is already gone */ } finally {
+  } catch { } finally {
     closeSync(fd);
     try {
       unlinkSync(mutex);
-    } catch { /* already gone */ }
+    } catch { }
   }
 }
 
@@ -194,7 +179,7 @@ function releaseLock(h: LockHandle): void {
   closeSync(h.fd);
   try {
     if (statSync(h.lock).ino === h.ino) unlinkSync(h.lock);
-  } catch { /* already broken and gone */ }
+  } catch { }
 }
 
 export function withLock<T>(dir: string, fn: () => T, waitMs = 10_000, staleMs = 60_000): T {
@@ -212,7 +197,7 @@ export async function withLockAsync<T>(dir: string, fn: () => Promise<T>, waitMs
     const now = new Date();
     try {
       futimesSync(h.fd, now, now);
-    } catch { /* the fd closes with the release */ }
+    } catch { }
   }, Math.max(10, Math.floor(staleMs / 3)));
   try {
     return await fn();

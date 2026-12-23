@@ -1,44 +1,7 @@
 #!/usr/bin/env bash
-# vault-autosync.sh — OPT-IN auto-commit + push for a luna-brain vault.
-#
-# OFF by default. A vault's content IS the product, so when enabled this stages
-# everything (`git add -A`) and commits THROUGH pre-commit — NEVER `--no-verify`
-# — so the vault's gitleaks + secret hooks BLOCK any commit containing an API
-# key BEFORE it can be committed or pushed. `.gitignore` (.env, .single-writer,
-# …) is the second layer. Push targets the configured remote only.
-#
-# Enable explicitly (the operator sets the flag; it is never defaulted on):
-#   LUNA_VAULT_AUTOSYNC=1 bash scripts/vault-autosync.sh
-#
-# Behaviour:
-#   OFF                  → no commit, no push, no network.
-#   ON  + no remote      → logged no-op (autosync = push; nothing to push to).
-#   ON  + remote         → git add -A; commit (through pre-commit); push.
-#
-# Stall alert: a pre-commit hook that keeps refusing the pending
-# changes stops the vault committing without a word. Once the refusals have
-# gone on for LUNA_VAULT_STALL_THRESHOLD_MIN minutes (default 30) the operator
-# is alerted ONCE per stall episode, naming the failing hook, file and reason (the
-# linter's code, a gitleaks rule id or pre-commit's exit code; never a source line). An
-# episode starts at the first refused run and ends at the next commit or clean
-# tree. Delivery is pluggable: LUNA_VAULT_ALERT_CMD names an executable that is
-# called with one argument, the message. Unset → the stall is only logged. A
-# sink that exits non-zero leaves the episode un-alerted, so the next run retries;
-# exit 77 means the sink refused to send from a test, and is logged as that.
-#
-# Push stall: a push that fails on two runs in a row alerts through the same sink,
-# ONCE per episode, saying to pull the remote branch and then push. Each branch has
-# its own line in <git-dir>/vault-autosync-push-stall, and a run with nothing to
-# commit pushes each one. An episode ends when its branch pushes or is gone.
-#
-# Stall reason + tool-state self-heal: every refused run records
-# `<hook id>:<first file>` in <git-dir>/vault-autosync-reason (cleared with the
-# episode) so vault-status.sh can print STALL:<age>,<n>,<reason>. When EVERY file
-# the hooks refused is browser-profile / tool state that is new to the vault
-# (a Chrome Default/Preferences holds tokens), those files and any other staged
-# tool state are unstaged, moved to LUNA_VAULT_QUARANTINE_DIR (default
-# ~/.himmel/state/vault-quarantine)/<utc-stamp>/, and the commit is retried
-# once. Anything else stays a STALL for the operator.
+# vault-autosync.sh — OPT-IN auto-commit + push for a luna-brain vault (LUNA_VAULT_AUTOSYNC=1); OFF → no commit, push or network; no remote → logged no-op.
+# Commits THROUGH pre-commit, never --no-verify, so the gitleaks and secret hooks block a key before it is committed or pushed.
+# Stall and push-stall alerts go to LUNA_VAULT_ALERT_CMD once per episode; tool-state files are quarantined to LUNA_VAULT_QUARANTINE_DIR.
 set -uo pipefail
 
 log() { echo "[vault-autosync] $*"; }
@@ -50,9 +13,7 @@ _stall_clear() {
   [ -z "$_reason_file" ] || rm -f "$_reason_file"
 }
 
-# pre-commit prints `- hook id: <id>` per failing hook; a hook that reports the
-# file says `In <file> line N:` (shellcheck) or `File: <file>` (gitleaks).
-_refused_files() { # <captured output>: every file the hooks named, one per line
+_refused_files() {
   printf '%s\n' "$1" | sed -n -e 's/^In \(.*\) line [0-9]*:$/\1/p' -e 's/^File:[[:space:]]*//p'
 }
 _refusal_reason() {
@@ -65,7 +26,7 @@ _refusal_reason() {
   fi
   printf '%s' "${r:-none reported}"
 }
-_stall_reason() { # <captured output>: record `<hook>:<first file>` for vault-status.sh
+_stall_reason() {
   local hook file
   hook="$(printf '%s\n' "$1" | sed -n 's/^- hook id: //p' | head -n1)"
   file="$(_refused_files "$1" | head -n1)"
@@ -73,8 +34,7 @@ _stall_reason() { # <captured output>: record `<hook>:<first file>` for vault-st
   printf '%s:%s\n' "${hook:-none}" "${file:-none}" | tr -c 'A-Za-z0-9._/:+\n-' '_' >"$_reason_file"
 }
 
-# Browser-profile / tool state that never belongs in a vault.
-_tool_state() { # <repo-relative path>
+_tool_state() {
   case "/$1" in
     */Default/Preferences | */Default/Secure\ Preferences | */Local\ State | \
       */Default/Cache/* | */Default/Code\ Cache/* | */Default/GPUCache/* | */Default/*-journal) return 0 ;;
@@ -82,16 +42,14 @@ _tool_state() { # <repo-relative path>
   return 1
 }
 
-# Heal a refusal caused only by new tool-state files: unstage them and move them
-# out of the vault. Returns 0 when something was quarantined, 1 otherwise.
-_heal_tool_state() { # <captured output of the refused commit>
+_heal_tool_state() {
   local refused f stamp dest n=0
   local -a move=()
   refused="$(_refused_files "$1")"
   [ -n "$refused" ] || return 1
   while IFS= read -r f; do
     _tool_state "$f" || return 1
-    ! git cat-file -e "HEAD:$f" 2>/dev/null || return 1 # a tracked file is not ours to move
+    ! git cat-file -e "HEAD:$f" 2>/dev/null || return 1
   done <<EOF
 $refused
 EOF
@@ -112,14 +70,18 @@ EOF
 }
 
 _is_lane() { [[ "$1" =~ $lane ]] && ! [[ "$1" =~ $churn ]]; }
-_unstage_pr_lane() {
-  local hook="$REPO_ROOT/scripts/hooks/check-pr-lane-staged.sh" lane churn list st p q names="" rc=0
-  local -a held=()
-  [ "$(git symbolic-ref -q HEAD)" = refs/heads/main ] || return 0
-  [ -f "$hook" ] && grep -q 'id: pr-lane-isolation' "$REPO_ROOT/.pre-commit-config.yaml" 2>/dev/null || return 0
+_lane_load() {
+  local hook="$REPO_ROOT/scripts/hooks/check-pr-lane-staged.sh"
+  [ -f "$hook" ] && grep -q 'id: pr-lane-isolation' "$REPO_ROOT/.pre-commit-config.yaml" 2>/dev/null || return 1
   lane="$(sed -n "s/^lane='\(.*\)'\$/\1/p" "$hook")"
   churn="$(sed -n "s/^churn='\(.*\)'\$/\1/p" "$hook")"
-  [ -n "$lane" ] && [ -n "$churn" ] || return 0
+  [ -n "$lane" ] && [ -n "$churn" ]
+}
+_unstage_pr_lane() {
+  local lane churn list st p q names="" rc=0
+  local -a held=()
+  [ "$(git symbolic-ref -q HEAD)" = refs/heads/main ] || return 0
+  _lane_load || return 0
   list="$(mktemp "${TMPDIR:-/tmp}/vault-lane.XXXXXX")" || return 1
   git diff --cached --name-status -M -z >"$list" || { rm -f "$list"; return 1; }
   while IFS= read -r -d '' st && IFS= read -r -d '' p; do
@@ -148,8 +110,6 @@ _operation_in_progress() {
     git rev-parse -q --verify CHERRY_PICK_HEAD >/dev/null 2>&1
 }
 
-# Called with the refused commit's captured output. Records the episode's start,
-# and once it is older than the threshold alerts through LUNA_VAULT_ALERT_CMD.
 _stall_note() {
   local out="$1" now first="" alerted="" thr hook file msg
   now="$(date +%s)"
@@ -166,7 +126,7 @@ _stall_note() {
 
   thr="${LUNA_VAULT_STALL_THRESHOLD_MIN:-30}"
   case "$thr" in '' | *[!0-9]*) thr=30 ;; esac
-  thr=$((10#$thr)) # a zero-padded value (08) is decimal, not an invalid octal
+  thr=$((10#$thr))
   [ $((now - first)) -ge $((thr * 60)) ] || return 0
 
   hook="$(printf '%s\n' "$out" | sed -n 's/^- hook id: //p' | head -n1)"
@@ -238,11 +198,49 @@ EOF
   return 0
 }
 
+_sync_remote() {
+  local remote="$1" branch="$2" up="refs/remotes/$1/$2" lane churn p blob mb restored=1
+  local -a dropped=()
+  [ "$(git symbolic-ref -q HEAD)" = "refs/heads/$branch" ] || return 0
+  git fetch -q "$remote" || {
+    log "fetch from $remote failed." >&2
+    return 1
+  }
+  git rev-parse -q --verify "$up^{commit}" >/dev/null || return 0
+  ! git merge-base --is-ancestor "$up" HEAD || return 0
+  if [ "$branch" = main ] && _lane_load && mb="$(git merge-base HEAD "$up")"; then
+    while IFS= read -r -d '' p; do
+      _is_lane "$p" && [ -f "$p" ] && [ ! -L "$p" ] || continue
+      blob="$(git rev-parse -q --verify "$up:$p" 2>/dev/null)" || continue
+      [ "$blob" = "$(git hash-object --no-filters -- "$p")" ] || continue
+      [ "$blob" != "$(git rev-parse -q --verify "$mb:$p" 2>/dev/null)" ] || continue
+      if git cat-file -e "HEAD:$p" 2>/dev/null; then
+        git --literal-pathspecs checkout -q HEAD -- "$p" || continue
+      else
+        rm -f -- "$p" || continue
+      fi
+      dropped+=("$p")
+    done < <(git diff HEAD --name-only -z; git ls-files -o --exclude-standard -z)
+  fi
+  git merge -q --no-edit "$up" && return 0
+  ! git rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1 || git merge --abort >/dev/null 2>&1 || restored=0
+  for p in ${dropped[@]+"${dropped[@]}"}; do
+    [ ! -e "$p" ] || [ "$(git hash-object -- "$p")" = "$(git rev-parse -q --verify "HEAD:$p" 2>/dev/null)" ] || continue
+    git cat-file blob "$up:$p" >"$p" || restored=0
+  done
+  if [ "$restored" = 1 ]; then
+    log "merge of $up failed - aborted, the working tree is as it was." >&2
+  else
+    log "merge of $up failed and the working tree could not be fully restored - check git status." >&2
+  fi
+  return 1
+}
+
 _push() {
   local remote branch="${1:-}"
   remote="$(git remote | head -n1)"
   [ -n "$branch" ] || branch="$(git rev-parse --abbrev-ref HEAD)"
-  if git push "$remote" "$branch"; then
+  if _sync_remote "$remote" "$branch" && git push "$remote" "$branch"; then
     [ ! -f "$_push_file" ] || _push_record "$branch"
     log "pushed to $remote/$branch."
     return 0
@@ -269,7 +267,6 @@ EOF
   exit "$rc"
 }
 
-# --- flag gate (default OFF) -------------------------------------------------
 _flag="$(printf '%s' "${LUNA_VAULT_AUTOSYNC:-}" | tr '[:upper:]' '[:lower:]')"
 case "$_flag" in
   1 | true | on | yes) ;;
@@ -279,7 +276,6 @@ case "$_flag" in
     ;;
 esac
 
-# Resolve repo root (works from anywhere in the vault).
 REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || {
   log "not inside a git repo — nothing to sync."
   exit 0
@@ -289,30 +285,20 @@ _stall_file="$(git rev-parse --git-dir 2>/dev/null)/vault-autosync-stall"
 _reason_file="$(git rev-parse --git-dir 2>/dev/null)/vault-autosync-reason"
 _push_file="$(git rev-parse --git-dir 2>/dev/null)/vault-autosync-push-stall"
 
-# github-sync races this script's own commits — both stage,
-# commit and push the same vault on their own schedules. Mutually exclusive;
-# refuse to run rather than let two writers fight over the same tree.
 if [ -f "$REPO_ROOT/.obsidian/community-plugins.json" ] && grep -q '"github-sync"' "$REPO_ROOT/.obsidian/community-plugins.json"; then
   log "github-sync is enabled in this vault — refusing to run (both commit the same tree, so they are mutually exclusive). Disable one of the two sync mechanisms."
   exit 0
 fi
 
-# ON requires a remote — autosync's whole job is to push. No remote → no-op.
 if [ -z "$(git remote)" ]; then
   log "enabled but no remote is configured — nothing to push (no-op)."
   exit 0
 fi
 
-# Nothing staged/unstaged/untracked → nothing to do.
 if [ -z "$(git status --porcelain)" ]; then
   _done_nothing_to_commit "working tree clean — nothing to commit."
 fi
 
-# The commit lands on `main` (a vault is single-writer by design); the
-# worktree-isolation guard requires the `.single-writer` marker for that.
-# Enabling LUNA_VAULT_AUTOSYNC is the operator's explicit opt-in to autosync,
-# so ensure the marker exists — a clone WITH a remote won't have one (setup
-# leaves clones as-is), and without it this commit would be hard-blocked.
 if [ ! -f "$REPO_ROOT/.single-writer" ]; then
   touch "$REPO_ROOT/.single-writer"
   log "created .single-writer (autosync commits to main; the flag is your opt-in)."
@@ -326,7 +312,6 @@ if _operation_in_progress; then
   exit 1
 fi
 
-# Stage the whole vault — its content is the product.
 if ! _stage_all; then
   log "staging failed — NOT committing or pushing." >&2
   exit 1
@@ -335,17 +320,6 @@ if _nothing_staged; then
   _done_nothing_to_commit "nothing to commit outside the PR lane — no-op."
 fi
 
-# Commit THROUGH pre-commit (NEVER --no-verify): the gitleaks/secret hooks are
-# the egress guard. A blocked commit (e.g. an API key slipped in) exits non-zero
-# here, and because the push below is gated on this success, nothing leaves.
-#
-# A pre-commit AUTO-FIXER (e.g. end-of-file-fixer on a staged code/config file) may
-# modify a staged file, which aborts the commit and leaves the tree dirty — at a
-# glance indistinguishable from a real block. So retry ONCE: re-stage the fixer's
-# changes and commit again. A genuine gitleaks/secret rejection survives both
-# passes (gitleaks never auto-fixes, so the second commit fails too) and still
-# aborts the push — the egress guard is fully preserved.
-# The output is captured so a stall alert can name the hook and file, then shown.
 _commit_out=""
 _commit() {
   local rc
@@ -358,7 +332,6 @@ if ! _commit; then
   if [ -z "$(git status --porcelain)" ]; then
     _done_nothing_to_commit "nothing to commit after hooks ran — no-op."
   fi
-  # A hook auto-fixed files — re-stage and retry once.
   if ! _stage_all; then
     log "staging failed — NOT committing or pushing." >&2
     exit 1
@@ -367,7 +340,6 @@ if ! _commit; then
     if _nothing_staged; then
       _done_nothing_to_commit "nothing to commit after retry — no-op."
     fi
-    # Tool state only (a browser profile)? Quarantine it and commit the rest, once.
     _blocked=1
     if _heal_tool_state "$_commit_out"; then
       if _nothing_staged; then

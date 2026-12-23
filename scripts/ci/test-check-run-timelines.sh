@@ -38,9 +38,6 @@ TMP="$(mktemp -d "${TMPDIR:-/tmp}/check-run-timelines.XXXXXX")" || { echo "mktem
 trap 'rm -rf "$TMP"' EXIT
 BIN="$TMP/bin"; mkdir -p "$BIN" "$TMP/home"
 
-# The one gh stub. It answers from $CASE (a copy of one incident dir plus the
-# rules file) and applies the caller's own --jq with real jq, so each consumer
-# parses exactly the bytes GitHub sent. A call it does not recognise fails loud.
 cat > "$BIN/gh" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$CASE/calls"
@@ -128,14 +125,12 @@ exit 1
 STUB
 chmod +x "$BIN/gh"
 
-# new_case <incident dir> -- fresh $CASE holding that incident's recorded files.
 new_case() {
     CASE="$(mktemp -d "$TMP/case.XXXXXX")" || exit 1; export CASE
     cp "$CORPUS/$1"/*.json "$CASE/"
     : > "$CASE/calls"
 }
 
-# run_check_ci -- the real check-ci.sh against the current $CASE.
 run_check_ci() {
     local of="$CASE/out" ef="$CASE/err"
     PATH="$BIN:$PATH" HOME="$TMP/home" GH_REPO=octo/demo \
@@ -148,8 +143,6 @@ run_check_ci() {
     OUT=$(cat "$of"); ERR=$(cat "$ef")
 }
 
-# green_iff_clean <label> -- the consumer's verdict equals GitHub's: exit 0 when
-# the recorded mergeStateStatus is CLEAN, non-zero otherwise.
 green_iff_clean() {
     local want rec
     rec=$(jq -r .mergeStateStatus "$CASE/pr.json")
@@ -161,8 +154,6 @@ green_iff_clean() {
     fi
 }
 
-# run_ready_check -- the real ready-check.sh (items 1-3 read the PR snapshot)
-# against the current $CASE.
 run_ready_check() {
     local of="$CASE/rc-out" sha
     sha=$(jq -r .headRefOid "$CASE/pr.json")
@@ -172,10 +163,8 @@ run_ready_check() {
     RC_OUT=$(cat "$of")
 }
 
-# line_of <n> -- ready-check's verdict line for item <n>.
 line_of() { printf '%s\n' "$RC_OUT" | grep -E "^\[(PASS|FAIL)\] $1\. " | head -n 1; }
 
-# want_rc <incident> -- the exit code check-ci.sh gives today.
 want_rc() {
     case "$1" in
         3473-*) echo 6 ;;
@@ -188,7 +177,6 @@ want_rc() {
     esac
 }
 
-# want_item2 <incident> -- ready-check item 2 (latest run per check name).
 want_item2() {
     case "$1" in
         3473-*|3434-*|3690-*|3588-*) echo PASS ;;
@@ -222,10 +210,6 @@ for dir in "$CORPUS"/[0-9]*/; do
     esac
 done
 
-# The sweep-red reporter: schedule run 39029239710 was cancelled
-# by an operator (its shard 4 annotation says so, no job failed red) and the
-# newer schedule run 39032362864 went green. Neither may open, refresh or close
-# the main-red issue; a stub issue 2999 is open, so any mutation shows in calls.
 run_sweep() {
     new_case sweep-6122
     PATH="$BIN:$PATH" HOME="$TMP/home" GITHUB_REPOSITORY=octo/demo \
@@ -247,23 +231,20 @@ else
     bad "sweep-red run 39032362864: rc=$RC; calls: $(grep '^issue' "$CASE/calls" | tr '\n' ';'); err: $ERR"
 fi
 
-# lint-required-check-cancel.sh: the real workflow text of two incidents is
-# flagged, every current workflow is clean, and a mutated current workflow is
-# flagged (so a clean run is not a lint that finds no provider).
 LINT="$ROOT/scripts/ci/lint-required-check-cancel.sh"
 RULES="$CORPUS/rules-main.json"
 if python3 -I -c 'import yaml' 2>/dev/null; then
     lint_out=$(bash "$LINT" --required "$RULES" "$CORPUS/lint/3588-pr1226-codeowner-review-gate.yml.txt" 2>&1); lint_rc=$?
     if [ "$lint_rc" -eq 1 ] && grep -q ': cancel: ' <<< "$lint_out"; then
-        ok "lint flags the HIMMEL-3588 workflow (cancel-in-progress on the required codeowner-review-gate)"
+        ok "lint flags the cancel-in-progress workflow (cancel-in-progress on the required codeowner-review-gate)"
     else
-        bad "lint on the HIMMEL-3588 workflow: rc=$lint_rc, out: $lint_out"
+        bad "lint on the cancel-in-progress workflow: rc=$lint_rc, out: $lint_out"
     fi
     lint_out=$(bash "$LINT" --required "$RULES" "$CORPUS/lint/6562-pr3194-codeowner-review-gate.yml.txt" 2>&1); lint_rc=$?
     if [ "$lint_rc" -eq 1 ] && grep -q ': shared: ' <<< "$lint_out"; then
-        ok "lint flags the HIMMEL-6562 workflow (review event shares the pull_request group)"
+        ok "lint flags the shared-group workflow (review event shares the pull_request group)"
     else
-        bad "lint on the HIMMEL-6562 workflow: rc=$lint_rc, out: $lint_out"
+        bad "lint on the shared-group workflow: rc=$lint_rc, out: $lint_out"
     fi
     lint_out=$(bash "$LINT" --required "$RULES" "$ROOT"/.github/workflows/*.yml 2>&1); lint_rc=$?
     if [ "$lint_rc" -eq 0 ]; then ok "lint: every current workflow is clean"; else bad "lint on current workflows: rc=$lint_rc, out: $lint_out"; fi

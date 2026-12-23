@@ -2,33 +2,6 @@
 # scripts/lib/launch-guard-check.sh - does a folder a claude session would launch in
 # load himmel's guard hooks? Read-only: writes nothing, runs no code from <dir>.
 #
-# Usage: launch-guard-check.sh <dir>
-#        launch-guard-check.sh --state-repo <dir>
-#
-# --state-repo is a query mode: is <dir>'s primary checkout (<dir> itself outside git)
-# a state repo, by the Layer U test below? Exit 0 yes, 1 no, 2 unresolvable dir;
-# prints nothing on stdout.
-#
-# Layer P (himmel tree: <toplevel>/scripts/hooks/wire-hook-bash.mjs exists): the
-# folder's .claude/settings.json must carry the full chain (launch-guard-p.mjs), or be
-# byte-equal to a blob on the anchor's origin/main since the folder's merge-base (a
-# worktree cut before main added hooks). A subdirectory of the tree needs its own file.
-# The full-chain check sets aside the wiring of a hook the folder's own branch adds
-# (in its diff since the merge-base, executable in <dir>); see hooks_added_by_branch.
-# Layer U (anything else): the user guard layer is complete, <dir> is in a git work
-# tree whose primary checkout is registered, and that checkout is not a state repo: one
-# carrying .single-writer AND any of a .vault-template.json stamp, an .obsidian/ directory,
-# or a non-empty HANDOVER_DIR that is, or sits inside, the checkout (one that does not
-# resolve refuses; an empty one skips this test). .single-writer alone is only the
-# block-edit-on-main opt-out and passes.
-#
-# Env: HIMMEL_REPO (trust anchor; default the primary checkout of this script's tree),
-#      CLAUDE_CONFIG_DIR, HANDOVER_REGISTRY. An inherited CLAUDE_USER_SETTINGS is ignored.
-#
-# Exit codes:
-#   0  guarded - stdout "guarded: project <dir>" or "guarded: user-layer <dir>"
-#   1  not guarded - stdout one reason string
-#   2  usage / unresolvable dir
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -38,10 +11,20 @@ git_env_scrub
 # shellcheck source=claude-config-dir.sh
 . "$HERE/claude-config-dir.sh"
 
+usage="usage: launch-guard-check.sh [--state-repo] <dir> | --himmel-tree-verdict <dir> [--ref <ref>]"
 mode=check
+ref=""
 if [ "${1:-}" = "--state-repo" ]; then mode=state-repo; shift; fi
-[ "$#" -eq 1 ] && [ -n "$1" ] || { echo "usage: launch-guard-check.sh [--state-repo] <dir>" >&2; exit 2; }
-dir="$(cd -P -- "$1" 2>/dev/null && pwd)" || { echo "launch-guard-check: cannot resolve: $1" >&2; exit 2; }
+if [ "${1:-}" = "--himmel-tree-verdict" ]; then
+  [ "$mode" = check ] || { echo "$usage" >&2; exit 2; }
+  mode=himmel-tree; shift
+  if [ "$#" -eq 3 ] && [ "$2" = "--ref" ] && [ -n "$3" ]; then ref="$3"; set -- "$1"; fi
+fi
+[ "$#" -eq 1 ] && [ -n "$1" ] || { echo "$usage" >&2; exit 2; }
+case "$1" in *$'\n'*) echo "launch-guard-check: newline in path" >&2; exit 2 ;; esac
+dir="$(cd -P -- "$1" 2>/dev/null && { pwd; printf x; })" || { echo "launch-guard-check: cannot resolve: $1" >&2; exit 2; }
+dir="${dir%x}"; dir="${dir%$'\n'}"
+case "$dir" in *$'\n'*) echo "launch-guard-check: newline in path" >&2; exit 2 ;; esac
 
 refuse() { printf '%s\n' "$1"; exit 1; }
 
@@ -55,7 +38,6 @@ is_state_repo() {
   return 1
 }
 
-# Trust anchor (A20): HIMMEL_REPO, else the primary checkout of this script's tree.
 anchor="${HIMMEL_REPO:-}"
 if [ -z "$anchor" ]; then
   common="$(git -C "$HERE" rev-parse --git-common-dir 2>/dev/null)" || common=""
@@ -82,16 +64,13 @@ fi
 
 top="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" || top=""
 
-# settings_on_main_history <file>: is the file byte-equal to a .claude/settings.json blob on
-# the anchor's origin/main (else main) at or after the folder's merge-base with it? Git
-# plumbing against the ANCHOR repo only; the candidate file is hashed, never run or parsed.
 settings_on_main_history() {
-  local f="$1" ref="" r mb head want
+  local f="$1" rev="${2:-HEAD}" ref="" r mb head want
   for r in refs/remotes/origin/main refs/heads/main; do
     if git -C "$anchor" rev-parse --verify -q "$r^{commit}" >/dev/null 2>&1; then ref="$r"; break; fi
   done
   [ -n "$ref" ] || return 1
-  head="$(git -C "$top" rev-parse HEAD 2>/dev/null)" || return 1
+  head="$(git -C "$top" rev-parse --verify -q --end-of-options "$rev^{commit}" 2>/dev/null)" || return 1
   mb="$(git -C "$anchor" merge-base "$ref" "$head" 2>/dev/null)" || return 1
   [ -n "$mb" ] || return 1
   want="$(git -C "$anchor" hash-object --no-filters -- "$f" 2>/dev/null)" || return 1
@@ -100,34 +79,35 @@ settings_on_main_history() {
     git -C "$anchor" rev-parse --verify -q "$mb:.claude/settings.json" 2>/dev/null
     git -C "$anchor" log --format= --raw --no-abbrev "$mb..$ref" -- .claude/settings.json 2>/dev/null \
       | awk '/^:/ { print $4 }'
-  } | grep -xF "$want" >/dev/null  # no -q: an early-exiting grep would SIGPIPE the writers under pipefail
+  } | grep -xF "$want" >/dev/null
 }
 
 hooks_added_by_branch() {
-  local ref="" r head mb p name f
+  local rev="${1:-HEAD}" tree="${2:-}" ref="" r head mb p name f
   for r in refs/remotes/origin/main refs/heads/main; do
     if git -C "$anchor" rev-parse --verify -q "$r^{commit}" >/dev/null 2>&1; then ref="$r"; break; fi
   done
   [ -n "$ref" ] || return 0
-  head="$(git -C "$top" rev-parse HEAD 2>/dev/null)" || return 0
+  head="$(git -C "$top" rev-parse --verify -q --end-of-options "$rev^{commit}" 2>/dev/null)" || return 0
   mb="$(git -C "$anchor" merge-base "$ref" "$head" 2>/dev/null)" || return 0
   [ -n "$mb" ] || return 0
   git -C "$anchor" diff-tree -r --no-renames --name-only --diff-filter=A "$mb" "$head" -- scripts/hooks/ 2>/dev/null \
     | while IFS= read -r p; do
         name="${p#scripts/hooks/}"
         printf '%s\n' "$name" | grep -xE '[A-Za-z0-9._-]+\.sh' >/dev/null || continue
-        f="$dir/scripts/hooks/$name"
-        [ -f "$f" ] && [ ! -L "$f" ] && [ -x "$f" ] && printf '%s\n' "$name"
+        if [ -z "$tree" ]; then
+          f="$dir/scripts/hooks/$name"
+          [ -f "$f" ] && [ ! -L "$f" ] && [ -x "$f" ] && printf '%s\n' "$name"
+        else
+          case "$(git -C "$top" ls-tree "$head" -- "scripts/hooks/$name" 2>/dev/null)" in
+            100755*) printf '%s\n' "$name" ;;
+          esac
+        fi
       done
 }
 
-# Layer P: a himmel tree must pass P, with no fallback to U. The file judged is the one the
-# session loads, <dir>/.claude/settings.json (a subdirectory without one is refused). P passes
-# when the anchor's own checker finds nothing to rewrite once the branch's added hooks are set
-# aside, or when the file is byte-equal to a
-# blob main carried since the folder's merge-base (a worktree cut before main added hooks).
-if [ -n "$top" ] && [ -f "$top/scripts/hooks/wire-hook-bash.mjs" ]; then
-  settings="$dir/.claude/settings.json"
+himmel_tree_verdict() {
+  local settings="$dir/.claude/settings.json" name added
   if [ "$dir" != "$top" ] && [ ! -f "$settings" ]; then
     refuse "not a git work tree root (launch from $top)"
   fi
@@ -140,9 +120,41 @@ if [ -n "$top" ] && [ -f "$top/scripts/hooks/wire-hook-bash.mjs" ]; then
     exit 0
   fi
   refuse "himmel hook chain differs from main (rebase onto main, or launch with UNGUARDED_LAUNCH_OK=1)"
+}
+
+himmel_ref_verdict() {
+  local name added work ok=1 sha
+  sha="$(git -C "$top" rev-parse --verify -q --end-of-options "$ref^{commit}" 2>/dev/null)" || refuse "cannot resolve ref to a commit: $ref"
+  case "$sha" in *[!0-9a-f]*) refuse "cannot resolve ref to a commit: $ref" ;; esac
+  [ "${#sha}" = 40 ] || refuse "cannot resolve ref to a commit: $ref"
+  [ "$(git -C "$top" cat-file -t "$sha" 2>/dev/null)" = commit ] || refuse "cannot resolve ref to a commit: $ref"
+  [ "$(git -C "$top" cat-file -t "$sha:scripts/hooks/wire-hook-bash.mjs" 2>/dev/null)" = blob ] || refuse "not a himmel tree: $dir at $ref"
+  added=()
+  while IFS= read -r name; do added+=("$name"); done < <(hooks_added_by_branch "$sha" tree)
+  work="$(mktemp -d -t launch-guard-ref.XXXXXX)" || refuse "mktemp failed" # prim-ok: removed below on every path
+  if git -C "$top" show "$sha:.claude/settings.json" >"$work/settings.json" 2>/dev/null; then
+    if node "$HERE/launch-guard-p.mjs" "$anchor" "$work/settings.json" ${added[@]+"${added[@]}"} >/dev/null 2>&1 \
+       || settings_on_main_history "$work/settings.json" "$sha"; then
+      ok=0
+    fi
+  fi
+  rm -rf -- "$work"
+  [ "$ok" = 0 ] || refuse "himmel hook chain at $ref differs from main"
+  echo "guarded: project $dir at $ref"
+  exit 0
+}
+
+if [ "$mode" = himmel-tree ]; then
+  [ -n "$top" ] || refuse "not a himmel tree: $dir"
+  [ -z "$ref" ] || himmel_ref_verdict
+  [ -f "$top/scripts/hooks/wire-hook-bash.mjs" ] || refuse "not a himmel tree: $dir"
+  himmel_tree_verdict
 fi
 
-# Layer U.
+if [ -n "$top" ] && [ -f "$top/scripts/hooks/wire-hook-bash.mjs" ]; then
+  himmel_tree_verdict
+fi
+
 [ -n "$top" ] || refuse "not a git work tree"
 primary="$(primary_checkout_root "$dir" 2>/dev/null)" || primary=""
 [ -n "$primary" ] || refuse "not a git work tree"

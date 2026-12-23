@@ -7,7 +7,6 @@ rs_begin drive "run one lib function"
 # shellcheck disable=SC2034  # read by rs_tg in the sourced lib
 RS_TOKEN=${DRIVE_TOKEN:-}
 
-# drive_parse <file>: runs rs_parse_onboard and prints what it decided.
 drive_parse() {
     local rc
     rs_parse_onboard "$1"

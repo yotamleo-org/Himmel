@@ -177,7 +177,7 @@ export function discoverText(infos: ChatInfo[], operator: number | null, default
   const chats: Record<string, object> = {};
   for (const key of CHAT_KEYS) if (byKey.has(key)) chats[key] = { id: byKey.get(key), ...ACCESS_SHAPE[key] };
   const op = operator === null ? "<your Telegram user id>" : String(operator);
-  const out = ["# 1. ~/.himmel/config.json: the telegram section", JSON.stringify({ telegram: { default_chief: defaultChief ?? "<the chief console name>", chats } }, null, 2), "",
+  const out = ["# 1. ~/.himmel/config.json: the telegram section", JSON.stringify({ telegram: { default_chief: defaultChief ?? "<the chief name>", chats } }, null, 2), "",
     "# 2. access.json: these lines under \"groups\""];
   for (const key of CHAT_KEYS) {
     if (!byKey.has(key) || key === "spec-copy") continue;

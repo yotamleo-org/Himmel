@@ -69,12 +69,12 @@
 # deduped, same posture as `attempt`: each run owns its own raw file. Readers
 # key on `kind`, so the row is ignored by every gate/scorecard reader.
 set -uo pipefail
-# A relative-entry copy that is not the anchor's hands off to it.
 case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
 . "$_ah_d/anchor-handoff.sh" || exit 2
 _kf_default="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/known-findings.json"
 kind="${1:-}"; shift || true
-la_kinds="finding avail usage amend rekey attempt delegation score ci-red-unlock preflight blast comments disposition dependabot-go round-scope impacted security-audit lineage"
+la_kinds="finding avail usage amend rekey attempt delegation score ci-red-unlock preflight blast comments disposition dependabot-go round-scope impacted security-audit lineage pair loop-stop suggestion-check station-import"
+reason_codes=("scope-creep:disproved,deferred,pushback" "by-design:disproved,pushback" "pre-existing:deferred,disproved" "wrong:disproved,pushback" "duplicate:disproved,deferred,pushback" "polish:deferred" "post-cap:deferred" "dismissed-unverified:disproved")
 case "$kind" in *[!a-z-]*) _kind_chk="" ;; *) _kind_chk="$kind" ;; esac
 case " $la_kinds batch " in
   *" $_kind_chk "*) ;;
@@ -89,6 +89,8 @@ target_head="" disposition="" source="" attest="" pr="" mac=""
 scope="" base_sha="" from_sha="" impacted_n="" unverdicted_n="" skip_n="" rc_n="" hard="-" critic_exit="" persp_sha="" report="" report_sha=""
 local_pass_file="" ruled_skip_file="" count_n="" rekey_mode=0
 suites_blob="" list_mb="" lister_id="" ops_file="" lineage_kind="" family="" actor=""
+reason_code="" stop_kind="" size0_n="" size_n="" ratio_v="" key_v="" heads_v=""
+bundle_file="" run_id="" dispatch_sha="" pair_result="" pair_base="" diff_sha="" ctx_sha="" slot_sha="" authors_csv="" first_j="" second_j="" floor_j="" cands_j="" verify_j="" paid_j=""
 while [ $# -gt 0 ]; do case "$1" in
   --branch) branch="$2"; shift 2;; --head) head="$2"; shift 2;;
   --model) model="$2"; shift 2;; --responding-model) responding_model="$2"; shift 2;;
@@ -100,6 +102,9 @@ while [ $# -gt 0 ]; do case "$1" in
   --prompt-chars) prompt_chars="$2"; shift 2;; --response-chars) response_chars="$2"; shift 2;;
   --reason) reason="$2"; shift 2;; --detail) detail="$2"; shift 2;;
   --deferred-to) deferred_to="$2"; shift 2;;
+  --reason-code) reason_code="$2"; shift 2;;
+  --stop) stop_kind="$2"; shift 2;; --size0) size0_n="$2"; shift 2;; --size) size_n="$2"; shift 2;;
+  --ratio) ratio_v="$2"; shift 2;; --key) key_v="$2"; shift 2;; --heads) heads_v="$2"; shift 2;;
   --fu-class) fu_class="$2"; shift 2;;
   --fu-why) fu_why="$2"; shift 2;;
   --text) text="$2"; shift 2;;
@@ -124,6 +129,23 @@ while [ $# -gt 0 ]; do case "$1" in
     fi
     case "$1" in --kind-of) lineage_kind="$2" ;; --family) family="$2" ;; --actor) actor="$2" ;; esac
     shift 2;;
+  --run|--dispatch|--result|--base|--diff-sha256|--context-sha256|--slot-sha256|--authors|--first|--second|--floor|--candidates|--verify|--paid-calls)
+    if [ "$#" -lt 2 ] || { [ "$kind" != pair ] && { [ "$kind" != attempt ] || { [ "$1" != --run ] && [ "$1" != --dispatch ]; }; } && { [ "$kind" != loop-stop ] || [ "$1" != --floor ]; }; }; then
+      echo "ledger-append.sh: $1 requires a value and the pair kind (the attempt kind takes --run and --dispatch)" >&2
+      exit 2
+    fi
+    case "$1" in
+      --run) run_id="$2" ;; --dispatch) dispatch_sha="$2" ;; --result) pair_result="$2" ;; --base) pair_base="$2" ;;
+      --diff-sha256) diff_sha="$2" ;; --context-sha256) ctx_sha="$2" ;; --slot-sha256) slot_sha="$2" ;;
+      --authors) authors_csv="$2" ;; --first) first_j="$2" ;; --second) second_j="$2" ;; --floor) floor_j="$2" ;;
+      --candidates) cands_j="$2" ;; --verify) verify_j="$2" ;; --paid-calls) paid_j="$2" ;;
+    esac
+    shift 2;;
+  --bundle)
+    if [ "$kind" != station-import ] || [ "$#" -lt 2 ]; then
+      echo "ledger-append.sh: --bundle requires a value and the station-import kind" >&2; exit 2
+    fi
+    bundle_file="$2"; shift 2;;
   --pr) pr="$2"; shift 2;; --mac) mac="$2"; shift 2;;
   --scope) scope="$2"; shift 2;; --base-sha) base_sha="$2"; shift 2;; --from) from_sha="$2"; shift 2;;
   --impacted) impacted_n="$2"; shift 2;; --unverdicted) unverdicted_n="$2"; shift 2;;
@@ -137,6 +159,24 @@ while [ $# -gt 0 ]; do case "$1" in
   --count) count_n="$2"; shift 2;;
   *) echo "ledger-append.sh: unknown $1" >&2; exit 2;;
 esac; done
+
+if [ "$kind" = station-import ]; then
+  [ -n "$bundle_file" ] || { echo "ledger-append.sh: station-import requires --bundle <file>" >&2; exit 2; }
+  ledger="${CR_LEDGER:-}"
+  if [ -z "$ledger" ]; then
+    common=$(git rev-parse --path-format=absolute --git-common-dir) || exit 2
+    ledger="$common/cr-critic-scores.jsonl"
+  fi
+  exec node "${_kf_default%/*}/claude-floor.mjs" station-import "$bundle_file" "$ledger"
+fi
+
+STATION=""
+case "$kind" in
+  suggestion-check|station-import|batch) ;;
+  *) STATION="$(node "${_kf_default%/*}/../lib/station-id.cjs" id)" || {
+       echo "ledger-append.sh: cannot resolve this station's id - NOTHING was written" >&2; exit 2; } ;;
+esac
+export STATION
 
 if [ "$kind" = lineage ]; then
   git check-ref-format "refs/heads/$branch" >/dev/null &&
@@ -164,7 +204,7 @@ if [ "$kind" = lineage ]; then
       process.exit(2);
     }
     const row = signLineage({ kind: "lineage", branch: e.BRANCH, kind_of: e.KIND_OF,
-      family: e.FAMILY, model: e.MODEL, source: e.SOURCE, actor: e.ACTOR });
+      family: e.FAMILY, model: e.MODEL, source: e.SOURCE, actor: e.ACTOR, station_id: e.STATION });
     if (!row) {
       console.error("ledger-append.sh: lineage cannot be signed (no readable GO key)");
       process.exit(14);
@@ -175,10 +215,88 @@ if [ "$kind" = lineage ]; then
   exit $?
 fi
 
+if [ "$kind" = pair ]; then
+  _pr_die() { echo "ledger-append.sh: pair $1 - NOTHING was written" >&2; exit 2; }
+  _pr_hex() { LC_ALL=C expr "$2" : "^[0-9a-f]\{$1\}\$" >/dev/null 2>&1; }
+  pair_hit="${hit_pairs%$'\n'}"; pair_hit="${pair_hit##*$'\n'}"
+  { [ -n "$branch" ] && git check-ref-format "refs/heads/$branch" >/dev/null 2>&1; } || _pr_die "needs a valid --branch"
+  _pr_hex 40 "$head" || _pr_die "--head must be a full 40-hex sha (got '$head')"
+  _pr_hex 32 "$run_id" || _pr_die "--run must be 32 hex (got '$run_id')"
+  case "$scope" in blast|trust|refused) ;; *) _pr_die "--scope must be blast|trust|refused (got '$scope')" ;; esac
+  case "$pair_result" in met|degraded|incomplete) ;; *) _pr_die "--result must be met|degraded|incomplete (got '$pair_result')" ;; esac
+  [ -z "$pair_base" ] || _pr_hex 40 "$pair_base" || _pr_die "--base must be a full 40-hex sha (got '$pair_base')"
+  for _pr_d in "--diff-sha256:$diff_sha" "--context-sha256:$ctx_sha" "--slot-sha256:$slot_sha"; do
+    [ -z "${_pr_d#*:}" ] || _pr_hex 64 "${_pr_d#*:}" || _pr_die "${_pr_d%%:*} must be 64 hex (got '${_pr_d#*:}')"
+  done
+  case "$pair_result" in
+    incomplete)
+      case "$reason" in
+        no-base|inputs-changed|pair-row-disabled|none-accepted|unfinished|config-error) ;;
+        *) _pr_die "--reason must be no-base|inputs-changed|pair-row-disabled|none-accepted|unfinished|config-error for an incomplete record (got '$reason')" ;;
+      esac ;;
+    met|degraded)
+      for _pr_f in "--hit:$pair_hit" "--base:$pair_base" "--diff-sha256:$diff_sha" "--context-sha256:$ctx_sha" "--slot-sha256:$slot_sha" \
+                   "--authors:$authors_csv" "--candidates:$cands_j" "--verify:$verify_j" "--paid-calls:$paid_j"; do
+        [ -n "${_pr_f#*:}" ] || _pr_die "a $pair_result row needs ${_pr_f%%:*}"
+      done
+      if [ "$pair_result" = met ]; then
+        [ -n "$first_j" ] || _pr_die "a met row needs --first"
+        [ -n "$second_j" ] || _pr_die "a met row needs --second"
+      else
+        [ -z "$second_j" ] || _pr_die "a degraded row takes no --second"
+        case "$reason" in
+          one-family|members-failed) [ -n "$first_j" ] || _pr_die "a degraded $reason row needs --first" ;;
+          floor-only) [ -n "$floor_j" ] || _pr_die "a degraded floor-only row needs --floor" ;;
+          *) _pr_die "--reason must be one-family|members-failed|floor-only for a degraded row (got '$reason')" ;;
+        esac
+      fi ;;
+  esac
+  case "$pair_hit" in *[[:cntrl:]]*) _pr_die "--hit holds a control character" ;; esac
+  common=""
+  if [ -z "${CR_LEDGER:-}" ]; then
+    common=$(git rev-parse --path-format=absolute --git-common-dir) || exit 2
+  fi
+  LEDGER="${CR_LEDGER:-$common/cr-critic-scores.jsonl}" BRANCH="$branch" HEAD_="$head" RUN="$run_id" SCOPE="$scope" HIT="$pair_hit" \
+    BASE="$pair_base" DIFF="$diff_sha" CTX="$ctx_sha" SLOT="$slot_sha" AUTHORS="$authors_csv" FIRST="$first_j" SECOND="$second_j" \
+    FLOOR="$floor_j" CANDS="$cands_j" VERIFY="$verify_j" PAID="$paid_j" RESULT="$pair_result" REASON="$reason" node -e '
+    const fs = require("node:fs"), e = process.env;
+    const die = (m) => { console.error("ledger-append.sh: pair " + m + " - NOTHING was written"); process.exit(2); };
+    const json = (flag, text, ok, what) => {
+      if (text === "") return undefined;
+      let v;
+      try { v = JSON.parse(text); } catch { die(flag + " is not valid JSON"); }
+      if (!ok(v)) die(flag + " must be " + what);
+      return v;
+    };
+    const member = (v) => v !== null && typeof v === "object" && !Array.isArray(v) && typeof v.slug === "string" && v.slug !== "";
+    const row = { kind: "pair", ts: new Date().toISOString().replace(/\.\d+Z$/, "Z"), branch: e.BRANCH, head: e.HEAD_,
+      run: e.RUN, scope: e.SCOPE };
+    const set = (k, v) => { if (v !== undefined && v !== "") row[k] = v; };
+    set("hit", e.HIT); set("base", e.BASE); set("diff_sha256", e.DIFF); set("context_sha256", e.CTX); set("slot_sha256", e.SLOT);
+    if (e.AUTHORS !== "") {
+      const a = e.AUTHORS.split(",");
+      if (a.some((x) => !/^[A-Za-z0-9._-]+$/.test(x))) die("--authors must be a comma list of family names");
+      row.authors = a;
+    }
+    set("first", json("--first", e.FIRST, member, "an object with a slug"));
+    set("second", json("--second", e.SECOND, member, "an object with a slug"));
+    set("floor", json("--floor", e.FLOOR, member, "an object with a slug"));
+    set("candidates", json("--candidates", e.CANDS, Array.isArray, "a JSON array"));
+    set("verify", json("--verify", e.VERIFY, (v) => v !== null && typeof v === "object", "a JSON array or object"));
+    set("paid_calls", json("--paid-calls", e.PAID, (v) => v !== null && typeof v === "object", "a JSON object or array"));
+    row.result = e.RESULT;
+    set("reason", e.REASON);
+    row.station_id = e.STATION;
+    fs.appendFileSync(e.LEDGER, JSON.stringify(row) + "\n");
+    process.stdout.write(JSON.stringify(row) + "\n");
+  '
+  exit $?
+fi
+
 if [ "$kind" = "batch" ]; then
   [ -n "$ops_file" ] || { echo "ledger-append.sh: batch requires --ops-file <path> (one JSON array of argv strings per line)" >&2; exit 2; }
   [ -f "$ops_file" ] && [ ! -L "$ops_file" ] || { echo "ledger-append.sh: --ops-file '$ops_file' is not a regular file" >&2; exit 2; }
-  OPS_KINDS="$la_kinds" OPS_FILE="$ops_file" SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")" node - <<'JS'
+  OPS_KINDS="${la_kinds% station-import}" OPS_FILE="$ops_file" SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")" node - <<'JS'
 const fs = require("fs"), cp = require("child_process"), e = process.env;
 let text;
 try { text = fs.readFileSync(e.OPS_FILE, "utf8"); } catch (_) {
@@ -231,11 +349,6 @@ if [ "$kind" = "rekey" ]; then
   kind=amend
 fi
 
-# --batch-file: one node process + one ledger read/dedup-scan for
-# N finding rows instead of N. The single-row-per-invocation shape above is
-# unchanged; this is purely additive. Restricted to `finding` because that is
-# the only kind a panel writes in bulk (avail/usage/attempt are one row per
-# critic per PR, not per-finding) — see the node block for the write loop.
 if [ -n "$batch_file" ]; then
   [ "$kind" = "finding" ] || { echo "ledger-append.sh: --batch-file is only supported for the finding kind" >&2; exit 2; }
   [ -f "$batch_file" ] || { echo "ledger-append.sh: --batch-file '$batch_file' not found" >&2; exit 2; }
@@ -257,15 +370,6 @@ normalize_head_arg() {
 
 if [ -n "$head" ]; then
   if [ "$kind" = "amend" ]; then
-    # amend's --head is a LOOKUP key, not a write key (the emitted target_head
-    # is copied from the row it finds, never from this value) - the
-    # re-key escape hatch deliberately allows `--set head=` to point at a sha
-    # this repo cannot resolve, so a follow-up amend must still be able to
-    # locate it by that same literal spelling. Fall back to the raw value on
-    # an unresolvable abbreviation instead of refusing; headsMatch below still
-    # matches it via its plain string-equality fast path (resolving an
-    # unresolvable value would only ever fail, so the exact-match check runs
-    # first and is all a foreign, unresolvable spelling can ever hit).
     head=$(normalize_head_arg "--head" "$head" 2>/dev/null) || head="$raw_head"
   else
     head=$(normalize_head_arg "--head" "$head")
@@ -274,7 +378,11 @@ if [ -n "$head" ]; then
   fi
 fi
 
-case "$artifact" in diff|spec|plan) ;; *) echo "ledger-append.sh: --artifact must be diff|spec|plan" >&2; exit 2;; esac
+case "$artifact" in
+  diff|spec|plan) ;;
+  pair-verify) [ "$kind" = usage ] || { echo "ledger-append.sh: --artifact must be diff|spec|plan (pair-verify is for usage rows only)" >&2; exit 2; } ;;
+  *) echo "ledger-append.sh: --artifact must be diff|spec|plan" >&2; exit 2;;
+esac
 case "$perspective" in on|off) ;; *) echo "ledger-append.sh: --perspective must be on|off" >&2; exit 2;; esac
 for _round_value in "$round" "$disposition_round"; do
   if [ -n "$_round_value" ] && ! expr "$_round_value" : '^[1-9][0-9]*$' >/dev/null 2>&1; then
@@ -283,38 +391,24 @@ for _round_value in "$round" "$disposition_round"; do
   fi
 done
 
-# An adjudication written during a /pr-check pass belongs to THAT
-# round, not to the round that produced the finding. --disposition-round states
-# it explicitly; CR_REVIEW_ROUND is the ambient fallback for the amend verb, so
-# a gate that already exports the round does not have to thread a flag through.
-# Ambient input is not a flag: an unusable value is ignored, never a refusal.
 if [ "$kind" = "amend" ] && [ -z "$disposition_round" ] &&
    expr "${CR_REVIEW_ROUND:-}" : '^[1-9][0-9]*$' >/dev/null 2>&1; then
   disposition_round="$CR_REVIEW_ROUND"
 fi
 
-# A deferral is only honest if it is TRACKED. Validate the ticket key here so a
-# typo cannot silently produce a deferral the gate then rejects for reasons the
-# caller has to reverse-engineer.
-#
-# grep -E, NOT a case glob (codex-1). A shell glob is not a regex: in
-# `[A-Z][A-Z0-9]*-[0-9]*` the trailing `*` means ANY characters, not "more
-# digits", so `HI-1x` matches here and is then rejected by the gate's real
-# anchored regex — the exact split-validation this check exists to prevent.
-# One definition, shared with clear-cr-marker gate 4.
+if [ -n "$reason_code" ] && { [ "$kind" != finding ] || [ -n "$batch_file" ]; }; then
+  echo "ledger-append.sh: --reason-code applies to a single finding row (amend takes --set reason_code=, a batch row carries reason_code) - NOTHING was written" >&2
+  exit 2
+fi
+
 valid_ticket() { printf '%s' "$1" | grep -qE '^[A-Z][A-Z0-9]*-[0-9]+$'; }
 if [ -n "$deferred_to" ] && ! valid_ticket "$deferred_to"; then
   echo "ledger-append.sh: --deferred-to must be a ticket key like PROJ-123 (got '$deferred_to')" >&2
   exit 2
 fi
 
-# Every deferral carries a follow-up class so deferrals are
-# countable per version (docs/release/follow-up-triage.md). The argv `finding`
-# path and `amend` enforce it; a batch spec row (panel output) does not --
 valid_fu_class() { case "$1" in escape|hardening|polish) return 0;; *) return 1;; esac; }
-# A hardening deferral names its reason code (plan 10.1), the same five as `jira create --fu-why`.
 valid_fu_why() { case "$1" in unseen-failure|no-check|vacuous-check|no-recovery|silent-rot) return 0;; *) return 1;; esac; }
-# A class id is a known-findings.json id; new:<slug> names a class the catalog lacks.
 valid_class() { [[ "$1" =~ ^(new:)?[a-z0-9][a-z0-9-]*$ ]]; }
 if [ -n "$fu_class" ] && ! valid_fu_class "$fu_class"; then
   echo "ledger-append.sh: --fu-class must be escape|hardening|polish (got '$fu_class')" >&2
@@ -336,15 +430,10 @@ if [ "$kind" = "finding" ] && [ -z "$batch_file" ] && [ "$fu_class" = "hardening
   echo "ledger-append.sh: a hardening deferral needs --fu-why unseen-failure|no-check|vacuous-check|no-recovery|silent-rot - NOTHING was written" >&2
   exit 2
 fi
-# The single-row finding verb is held to the batch writers' bar.
-# clear-review-marker.sh compares verdicts lowercase, so only the lowercase set is
-# a verdict; and a row with no branch stamp is exempt from gate 4d, so a
-# missing --branch is stamped with the current branch, and refused when there
-# is none (detached HEAD) rather than written unstamped.
 if [ "$kind" = "finding" ] && [ -z "$batch_file" ]; then
   case "$verdict" in
-    ""|agreed|disproved|conflict|unaddressed|deferred|fixed) ;;
-    *) echo "ledger-append.sh: --verdict must be agreed|disproved|conflict|unaddressed|deferred|fixed (got '$verdict') - NOTHING was written" >&2
+    ""|agreed|disproved|pushback|conflict|unaddressed|deferred|fixed) ;;
+    *) echo "ledger-append.sh: --verdict must be agreed|disproved|pushback|conflict|unaddressed|deferred|fixed (got '$verdict') - NOTHING was written" >&2
        exit 2 ;;
   esac
   [ -n "$branch" ] || branch=$(git symbolic-ref --short -q HEAD 2>/dev/null || true)
@@ -352,48 +441,18 @@ if [ "$kind" = "finding" ] && [ -z "$batch_file" ]; then
     echo "ledger-append.sh: finding needs --branch (no current branch to stamp: detached HEAD or not a repo) - NOTHING was written" >&2
     exit 2
   fi
-  # A row with no head can be neither promoted (review-round.sh) nor amended
-  # (amend looks a row up by head), so it would sit in the ledger for good.
   if [ -z "${head//[[:space:]]/}" ]; then
     echo "ledger-append.sh: finding needs --head <sha> (a row with no head can be neither promoted nor amended) - NOTHING was written" >&2
     exit 2
   fi
 fi
 
-# The evidentiary bar for `disproved`. A wrong `agreed` costs a
-# wasted fix; a wrong `disproved` closes the question for good (it stops a class
-# reaching known-findings and scores the critic as wrong), so it takes a higher
-# bar. When the evidence text reports a MEASUREMENT (measured/probed/reproduced/
-# tested on...) and names a shell or platform, every such name must be paired
-# with a version ("dash 0.5.13.4-1.1", "busybox ash 1.36.1") - four rows were
-# disproved on "busybox ash" for a claim about dash, and one version line would
-# have caught it. Names match as WHOLE words (dashboard/hash/crash/flash are not
-# shells) and multi-word names are ONE name, longest first, so "busybox ash 1.36"
-# is a single versioned name. Prints the unversioned names and returns 1.
-#
-# The version check is per OCCURRENCE, not per name ("measured on
-# bash 5.3 locally; reproduced on bash remotely" names bash twice and only the
-# first carries a version, so it is refused; so is a bare name closing a list,
-# "dash 0.5.13 and bash"). A version line for one occurrence no longer vouches
-# for the rest. The same text test serves three callers: the bash function
-# below (single-row finding, amend), the batch loop in the node block, and the
-# amend claim check (a disproved amend whose FINDING names a shell/platform must
-# carry evidence naming each such shell with a version), so it lives in ONE
-# string handed to node as DISPROVAL_JS - the writer stays a single file.
-#
-# The claim check also compares VERSIONS. When the finding text
-# names a version for a shell, the evidence covers it iff it names the same
-# shell with a version whose major.minor equals the finding's (bash 3.2 <=
-# bash 3.2.57); a finding naming only a major (bash 3, bash 3.x) is covered by
-# any 3.x. Otherwise the evidence must carry an explicit `version-irrelevant:
-# <reason>`. Every version a finding names must be covered. A finding naming no
-# version keeps the name-only rule. scan() reports each occurrence's version as
-# `vers`: [major, minor] for a major.minor, [major, null] for a major alone.
 # shellcheck disable=SC2016  # JS source, not shell expansions
 DISPROVAL_JS='
   const NAMES = ["busybox ash","busybox sh","git-bash","busybox","freebsd","openbsd","netbsd","macos","darwin","bsd","msys","mingw","wsl","alpine","zsh","ksh","mksh","yash","posh","dash","bash","ash"];
   const VER = "[^A-Za-z0-9]{0,3}(?:v|version )?([0-9]+)\\.([0-9]+)", PRE = "(?<![A-Za-z0-9_-])";
   const MAJOR = "(?:[ \\t]{1,2}(?:v|version )?([0-9]+)(?![0-9]|\\.[0-9]))?";
+  const concrete = (t) => /[A-Za-z0-9_.\/-]+\.[A-Za-z0-9]+:[0-9]+|(?<![A-Za-z0-9_.-])(?:Makefile|Dockerfile|Justfile|Rakefile|Gemfile):[0-9]+|(?<![A-Za-z0-9_])cmd:\s*(?:\S*\/\S*|\S+\s+\S+)/.test(String(t || ""));
   const measured = (t) => /measured|probed|reproduc|empiric|re-?verified|tested (on|under|against)|(on|under) (a )?real/i.test(t);
   const scan = (t) => {
     let rest = String(t || ""); const named = [], bare = [], versioned = [], vers = {};
@@ -424,8 +483,19 @@ disproval_bar_ok() {
   echo "ledger-append.sh: a disproved verdict resting on a shell/platform measurement must name the binary and version it ran against (e.g. 'measured on dash 0.5.13.4-1.1'); no version given for: $unver" >&2
   return 1
 }
+pushback_bar_ok() {
+  EVIDENCE="$1" DISPROVAL_JS="$DISPROVAL_JS" node -e '
+    const { concrete } = new Function(process.env.DISPROVAL_JS + "; return { concrete };")();
+    process.exit(concrete(process.env.EVIDENCE) ? 0 : 1);
+  ' && return 0
+  echo "ledger-append.sh: a pushback verdict must carry concrete counter-evidence in the reason: a file:line citation (e.g. scripts/x.sh:42) or 'cmd: <command>' that shows the finding is wrong - NOTHING was written" >&2
+  return 1
+}
 if [ "$kind" = "finding" ] && [ "$verdict" = "disproved" ]; then
   disproval_bar_ok "$reason" || exit 2
+fi
+if [ "$kind" = "finding" ] && [ -z "$batch_file" ] && [ "$verdict" = "pushback" ]; then
+  pushback_bar_ok "$reason" || exit 2
 fi
 
 if [ "$kind" = "amend" ]; then
@@ -433,40 +503,21 @@ if [ "$kind" = "amend" ]; then
   [ -n "$head" ] || { echo "ledger-append.sh: amend requires --head (the head the finding is CURRENTLY recorded at). $amend_usage" >&2; exit 2; }
   [ -n "$id" ]   || { echo "ledger-append.sh: amend requires --id. $amend_usage" >&2; exit 2; }
   [ -n "$set_pairs" ] || { echo "ledger-append.sh: amend requires at least one --set <key>=<value>. $amend_usage" >&2; exit 2; }
-  # A correction without a stated reason is indistinguishable from tampering.
   [ -n "$reason" ] || { echo "ledger-append.sh: amend requires --reason (why the original record was wrong). $amend_usage" >&2; exit 2; }
-  _disproving=0 _evidence="$reason"
+  _disproving=0 _pushing=0 _pb_evidence="" _evidence="$reason"
   while IFS= read -r _pair; do
     [ -n "$_pair" ] || continue
     case "$_pair" in
       verdict=disproved) _disproving=1 ;;
-      reason=*) _evidence="$_evidence ${_pair#reason=}" ;;
+      verdict=pushback) _pushing=1 ;;
+      reason=*) _evidence="$_evidence ${_pair#reason=}"; _pb_evidence="${_pair#reason=}" ;;
     esac
     case "$_pair" in
-      # `reason` is amendable (glm-3). Gate 4 accepts a deferral only when the
-      # FINDING carries a reason, and an amend's own --reason documents why the
-      # RECORD was wrong — a different field. Without this key, the deferral
-      # path clear-cr-marker itself recommends is a dead end for any finding
-      # originally recorded without a reason, which is most of them.
-      severity=*|head=*|verdict=*|deferred_to=*|fu_class=*|fu_why=*|class=*|reason=*|file=*|line=*|pre_existing=*) ;;
+      severity=*|head=*|verdict=*|deferred_to=*|fu_class=*|fu_why=*|class=*|reason=*|file=*|line=*|pre_existing=*|reason_code=*|increment=*) ;;
       rekey=true) [ "$rekey_mode" = 1 ] || { echo "ledger-append.sh: amend cannot set 'rekey' (use the rekey verb)" >&2; exit 2; } ;;
-      *=*) echo "ledger-append.sh: amend cannot set '${_pair%%=*}' (allowed: severity, head, verdict, deferred_to, fu_class, fu_why, class, reason, file, line, pre_existing)" >&2; exit 2;;
+      *=*) echo "ledger-append.sh: amend cannot set '${_pair%%=*}' (allowed: severity, head, verdict, deferred_to, fu_class, fu_why, class, reason, file, line, pre_existing, reason_code, increment)" >&2; exit 2;;
       *)   echo "ledger-append.sh: --set expects <key>=<value> (got '$_pair')" >&2; exit 2;;
     esac
-    # Same eager validation as --deferred-to (glm-5): otherwise a typo'd ticket
-    # is only caught at gate time, on the path this verb exists to unblock.
-    #
-    # severity/verdict are validated too (codex-1). Gate 4 blocks on
-    # `severity in (crit, imp)`, so a typo like `severity=suq` matches NEITHER
-    # and silently makes a blocking finding non-blocking — a fail-OPEN on the
-    # one verb that can change a gate verdict. (Verdict typos already fail
-    # closed: anything unrecognised is neither `disproved` nor a valid
-    # `deferred`, so it keeps blocking. Validated anyway, so a typo is a clear
-    # error instead of a silently-ignored amend.)
-    #
-    # Scope: the AMEND surface only. The `finding` verb has always accepted
-    # free-form severity strings and existing callers/tests rely on that;
-    # tightening it is a separate, wider change.
     case "$_pair" in
       deferred_to=*)
         if ! valid_ticket "${_pair#deferred_to=}"; then
@@ -479,9 +530,6 @@ if [ "$kind" = "amend" ]; then
           exit 2
         fi ;;
       pre_existing=*)
-        # The field critic-pre-existing-tag.py sets after git blame places the
-        # cited line before the PR; review-round.sh defer reads it. Only true:
-        # any other value would read as "not pre-existing" and do nothing.
         if [ "${_pair#pre_existing=}" != true ]; then
           echo "ledger-append.sh: --set pre_existing= must be true (got '${_pair#pre_existing=}')" >&2
           exit 2
@@ -503,27 +551,16 @@ if [ "$kind" = "amend" ]; then
         esac ;;
       verdict=*)
         case "${_pair#verdict=}" in
-          agreed|disproved|conflict|unaddressed|deferred|fixed) ;;
-          *) echo "ledger-append.sh: --set verdict= must be agreed|disproved|conflict|unaddressed|deferred|fixed (got '${_pair#verdict=}')" >&2; exit 2;;
+          agreed|disproved|pushback|conflict|unaddressed|deferred|fixed) ;;
+          *) echo "ledger-append.sh: --set verdict= must be agreed|disproved|pushback|conflict|unaddressed|deferred|fixed (got '${_pair#verdict=}')" >&2; exit 2;;
         esac ;;
       head=*)
-        # Re-keying is the point of this key (a finding mis-keyed onto the head
-        # that FIXES it must be movable to the head it was RAISED against), so
-        # the value cannot be constrained to one sha. What it CAN be constrained
-        # to is the shape gate 4 will actually accept: clear-cr-marker's isHex
-        # takes 7-64 hex chars (a SHA-256 repo's full head is 64
-        # hex, not 40) and silently ignores anything else. Validating a
-        # narrower shape here than the gate consumes is the split-validation
-        # trap codex-1 already caught once on --deferred-to — so the two agree
-        # exactly. Without this, `--set head=HEAD~1` re-keys a blocking finding
-        # into nowhere and gate 4 fails OPEN.
         if ! printf '%s' "${_pair#head=}" | grep -qE '^[0-9a-fA-F]{7,64}$'; then
           echo "ledger-append.sh: --set head= must be a 7-64 char hex sha (got '${_pair#head=}') — anything else is not recognised as a head by the gate, so the finding would silently vanish from it" >&2
           exit 2
         fi ;;
     esac
   done <<< "$set_pairs"
-  # An amend that makes a finding a deferral must classify it.
   if grep -qE '^(verdict=deferred|deferred_to=)' <<< "$set_pairs" && ! grep -q '^fu_class=' <<< "$set_pairs"; then
     echo "ledger-append.sh: an amend that defers a finding needs --set fu_class=escape|hardening|polish (see docs/release/follow-up-triage.md) - NOTHING was written" >&2
     exit 2
@@ -537,26 +574,12 @@ if [ "$kind" = "amend" ]; then
     exit 2
   fi
   if [ "$_disproving" = 1 ]; then disproval_bar_ok "$_evidence" || exit 2; fi
-  # --branch is optional. When
-  # omitted, the TARGET's own branch wins over the caller's checkout branch -
-  # an escalation amend run from the primary checkout (branch `main`) for a
-  # finding raised on `feat/x` must stamp `feat/x`, not `main` (defaulting to
-  # the caller's checkout would silently drop exactly this
-  # escalation). The lookup against the ledger runs inside the node block
-  # below, where the head-resolution machinery (resolveHead/keyForHead)
-  # already lives - duplicating it here in shell would drift. caller_branch is
-  # captured now (possibly empty on detached HEAD) and handed to node as the
-  # fallback for when NO finding row matches at all; node still refuses loudly
-  # when the match is ambiguous across more than one branch (never guesses),
-  # and refuses when neither a unique match nor a caller branch is available.
+  if [ "$_pushing" = 1 ]; then pushback_bar_ok "$_pb_evidence" || exit 2; fi
   if [ -z "$branch" ]; then
     caller_branch="$(git symbolic-ref --short -q HEAD 2>/dev/null || true)"
   fi
 fi
 
-# preflight: one row per /pr-check step 2.8 pass, never deduped.
-# --hit <class>=<fixed|checked|waived:<reason>> repeats once per class hit; zero
-# --hit records a clean pass. --duration-secs is the pass's wall time.
 if [ "$kind" = "preflight" ]; then
   [ -n "$head" ] || { echo "ledger-append.sh: preflight requires --head" >&2; exit 2; }
   [ -n "$branch" ] || branch=$(git symbolic-ref --short -q HEAD 2>/dev/null || true) # swallow-ok: empty is refused on the next line
@@ -580,10 +603,6 @@ if [ "$kind" = "preflight" ]; then
   done <<< "$hit_pairs"
 fi
 
-# blast: one row per blast-radius pass on a guard or gate diff (/pr-check step
-# 3.5), never deduped. --status ran (the default) records that the pass ran;
-# --status off is the audited opt-out and needs --reason. Gate 4f of
-# clear-review-marker.sh reads it.
 if [ "$kind" = "blast" ]; then
   [ -n "$head" ] || { echo "ledger-append.sh: blast requires --head" >&2; exit 2; }
   [ -n "$branch" ] || branch=$(git symbolic-ref --short -q HEAD 2>/dev/null || true) # swallow-ok: empty is refused on the next line
@@ -613,9 +632,6 @@ if [ "$kind" = "comments" ]; then
   esac
 fi
 
-# round-scope / impacted / security-audit: the records ready-check
-# item 16 reads for an outside PR. One row per call, never deduped; every bad
-# field refuses with exit 2 and writes nothing.
 _la9050_die() { echo "ledger-append.sh: $kind $1 - NOTHING was written" >&2; exit 2; }
 _la9050_hex() { LC_ALL=C expr "$2" : "^[0-9a-f]\{$1\}\$" >/dev/null 2>&1; }
 _la9050_num() { LC_ALL=C expr "$1" : '^[0-9][0-9]*$' >/dev/null 2>&1; }
@@ -640,7 +656,6 @@ fi
 if [ "$kind" = "impacted" ]; then
   for _v in "$impacted_n" "$unverdicted_n" "$skip_n"; do _la9050_num "$_v" || _la9050_die "--impacted, --unverdicted and --skip must be non-negative integers"; done
   case "$rc_n" in 0|1|2|3) ;; *) _la9050_die "--rc must be 0-3 (got '$rc_n')" ;; esac
-  # --local-pass-file / --ruled-skip-file: one repo-relative path per line, both or neither
   if [ -n "$local_pass_file" ] || [ -n "$ruled_skip_file" ]; then
     [ -n "$local_pass_file" ] && [ -n "$ruled_skip_file" ] || _la9050_die "--local-pass-file and --ruled-skip-file go together"
     for _f in "$local_pass_file" "$ruled_skip_file"; do
@@ -686,11 +701,29 @@ if [ "$kind" = "security-audit" ]; then
   [ "$verdict" = "$_la9050_want" ] || _la9050_die "--verdict $verdict does not follow the counts (they give $_la9050_want)"
 fi
 
-# disposition: cr-disposition.sh record's signed row. It is an `amend` row
-# (set.disposition) on the finding at --target-head, bound to the PR (--pr) and
-# the PR head (--head) it was recorded at; cr-disposition.sh computes --mac over
-# those fields, so this writer only stamps and appends. NEVER deduped: the
-# latest row for the PR head wins.
+if [ "$kind" = "loop-stop" ]; then
+  [ -n "$branch" ] || _la9050_die "needs --branch"
+  [ -n "$head" ] || _la9050_die "needs --head"
+  case "$stop_kind" in
+    growth)
+      for _ls in "--size0:$size0_n" "--size:$size_n" "--floor:$floor_j"; do
+        _la9050_num "${_ls#*:}" || _la9050_die "--stop growth needs ${_ls%%:*} as a non-negative integer (got '${_ls#*:}')"
+      done
+      LC_ALL=C expr "$ratio_v" : '^[0-9][0-9]*\(\.[0-9][0-9]*\)\{0,1\}$' >/dev/null 2>&1 || _la9050_die "--stop growth needs --ratio as a number (got '$ratio_v')" ;;
+    repeat)
+      [ -n "$key_v" ] && [[ "$key_v" != *[[:cntrl:]]* ]] || _la9050_die "--stop repeat needs --key without control characters"
+      [[ "$heads_v" =~ ^[0-9A-Za-z]+(,[0-9A-Za-z]+)*$ ]] || _la9050_die "--stop repeat needs --heads as a comma list of shas (got '$heads_v')" ;;
+    *) _la9050_die "--stop must be growth|repeat (got '$stop_kind')" ;;
+  esac
+fi
+
+if [ "$kind" = "suggestion-check" ]; then
+  for _sc in "branch:$branch" "head:$head" "id:$id"; do
+    [ -n "${_sc#*:}" ] || { echo "ledger-append.sh: suggestion-check requires --${_sc%%:*}" >&2; exit 2; }
+  done
+  case "$severity" in ""|crit|imp|sug) ;; *) echo "ledger-append.sh: suggestion-check --severity must be crit|imp|sug (got '$severity')" >&2; exit 2;; esac
+fi
+
 if [ "$kind" = "disposition" ]; then
   for _dp in "branch:$branch" "head:$head" "id:$id" "target-head:$target_head" "disposition:$disposition" "source:$source" "pr:$pr" "mac:$mac"; do
     [ -n "${_dp#*:}" ] || { echo "ledger-append.sh: disposition requires --${_dp%%:*}" >&2; exit 2; }
@@ -699,10 +732,6 @@ if [ "$kind" = "disposition" ]; then
   expr "$pr" : '^[1-9][0-9]*$' >/dev/null 2>&1 || { echo "ledger-append.sh: disposition --pr must be a positive integer (got '$pr')" >&2; exit 2; }
 fi
 
-# dependabot-go: dependabot-go.sh's row, the review a Dependabot dependency-only
-# PR gets from a signed judge GO at its head. The caller (dependabot-go.sh) has
-# already checked the author, the files and the GO; this writer only stamps and
-# appends, once per (branch, head, source, pr).
 if [ "$kind" = "dependabot-go" ]; then
   for _dg in "branch:$branch" "head:$head" "source:$source" "pr:$pr"; do
     [ -n "${_dg#*:}" ] || { echo "ledger-append.sh: dependabot-go requires --${_dg%%:*}" >&2; exit 2; }
@@ -712,17 +741,24 @@ if [ "$kind" = "dependabot-go" ]; then
   LC_ALL=C expr "$source" : '^judge:[A-Za-z0-9._-][A-Za-z0-9._-]*$' >/dev/null 2>&1 || { echo "ledger-append.sh: dependabot-go --source must be judge:<qid> (got '$source')" >&2; exit 2; }
 fi
 
-# attempt: one row per invocation ATTEMPT (primary + each
-# fallback candidate), never deduped — unlike avail (one authoritative row per
-# head+model), the point of this kind is to keep every attempt's own timing,
-# so a chain of N tries at one head produces N rows, not one.
 if [ "$kind" = "attempt" ]; then
   [ -n "$head" ]  || { echo "ledger-append.sh: attempt requires --head" >&2; exit 2; }
   [ -n "$model" ] || { echo "ledger-append.sh: attempt requires --model" >&2; exit 2; }
   case "$status" in
     ok|timeout|error|skipped) ;;
-    *) echo "ledger-append.sh: attempt --status must be ok|timeout|error|skipped (got '$status')" >&2; exit 2;;
+    stopped)
+      case "$reason" in
+        panel-deadline|fallback-budget) ;;
+        *) echo "ledger-append.sh: attempt --status stopped needs --reason panel-deadline|fallback-budget (got '$reason') - NOTHING was written" >&2; exit 2;;
+      esac ;;
+    *) echo "ledger-append.sh: attempt --status must be ok|timeout|error|skipped|stopped (got '$status')" >&2; exit 2;;
   esac
+  if [ -n "$run_id" ] && ! LC_ALL=C expr "$run_id" : '^[0-9a-f]\{32\}$' >/dev/null 2>&1; then
+    echo "ledger-append.sh: attempt --run must be 32 hex (got '$run_id') - NOTHING was written" >&2; exit 2
+  fi
+  if [ -n "$dispatch_sha" ] && ! LC_ALL=C expr "$dispatch_sha" : '^[0-9a-f]\{64\}$' >/dev/null 2>&1; then
+    echo "ledger-append.sh: attempt --dispatch must be 64 hex (got '$dispatch_sha') - NOTHING was written" >&2; exit 2
+  fi
   if [ -n "$attempt_num" ] && ! expr "$attempt_num" : '^[0-9][0-9]*$' > /dev/null 2>&1; then
     echo "ledger-append.sh: attempt --attempt must be a non-negative integer (got '$attempt_num')" >&2; exit 2
   fi
@@ -742,9 +778,6 @@ if [ -n "$effort" ]; then
   esac
 fi
 
-# score: a row with no head cannot be joined to a run, one with no
-# model cannot say whose verdict it is, and one with no raw path or no counts is
-# exactly the unauditable verdict this kind exists to replace.
 if [ "$kind" = "score" ]; then
   [ -n "$head" ]     || { echo "ledger-append.sh: score requires --head" >&2; exit 2; }
   [ -n "$model" ]    || { echo "ledger-append.sh: score requires --model" >&2; exit 2; }
@@ -757,36 +790,16 @@ if [ "$kind" = "score" ]; then
   fi
 fi
 
-# delegation: --head and --reason are both required - a
-# delegation record with no head cannot be correlated to a run, and one with
-# no reason is indistinguishable from an unexplained hand-off.
 if [ "$kind" = "delegation" ]; then
   [ -n "$head" ]   || { echo "ledger-append.sh: delegation requires --head" >&2; exit 2; }
   [ -n "$reason" ] || { echo "ledger-append.sh: delegation requires --reason" >&2; exit 2; }
 fi
 
-# ci-red-unlock: review-round.sh granted the one CI-red post-cap
-# delta round. --head is the CI-red reviewed head, --reason the failing check
-# names (comma list), --detail the head the round runs on. NEVER deduped.
 if [ "$kind" = "ci-red-unlock" ]; then
   [ -n "$head" ]   || { echo "ledger-append.sh: ci-red-unlock requires --head" >&2; exit 2; }
   [ -n "$reason" ] || { echo "ledger-append.sh: ci-red-unlock requires --reason" >&2; exit 2; }
 fi
 
-# Secret scrub (shared by --detail and --text):
-# lightweight, anchored redaction — not a full gitleaks scan (this is a hot
-# per-call path with no external deps) — covering the common credential
-# shapes gitleaks' default ruleset + this repo's own telegram-bot-token rule
-# (.gitleaks.toml) flag. ONE definition shared by --detail (provider error
-# bodies can echo request fragments/credentials) and --text (critic review
-# prose can quote a secret straight out of the reviewed diff).
-# The flatten below maps each \r and \n to its OWN space, so a
-# scheme word split from its secret by a CR/LF run ("Bearer\r\n<tok>") reaches
-# the scrub as "Bearer  <tok>" (2+ spaces). The patterns therefore take
-# whitespace RUNS after the scheme word and around the telegram ':' (the
-# token/secret/api-key pattern below already did) — rather than collapsing the
-# run in the flatten, which would change the stored bytes of every non-secret
-# row containing a blank line. The JS twin below mirrors this in lockstep.
 scrub_secrets() {
   printf '%s' "$1" | sed -E \
     -e 's/[0-9]{8,10}[[:space:]]*:[[:space:]]*[A-Za-z0-9_-]{35}/[REDACTED]/g' \
@@ -795,41 +808,19 @@ scrub_secrets() {
     -e 's/AKIA[0-9A-Z]{16}/[REDACTED]/g' \
     -e 's/([Aa][Pp][Ii][_-]?[Kk]ey|[Tt]oken|[Ss]ecret)[[:space:]]*[:=][[:space:]]*[A-Za-z0-9._-]{12,}/\1=[REDACTED]/g'
 }
-# Flatten embedded newlines BEFORE the
-# scrub, not after. sed processes one line at a time, so a token+value pair
-# an embedded newline happens to split (e.g. "Token:\nabcdefghijklmnop")
-# never matches within a single sed cycle — flattening first joins it back
-# into one line the scrub regexes can actually see. Truncate LAST, so a
-# secret cannot survive by being cut in half either.
 if [ -n "$detail" ]; then
-  # tr '\n\r' (not just '\n'): a LONE carriage return (old-Mac line ending,
-  # or a stray \r in provider output) also splits a token from its value
-  # across a sed line-cycle boundary the same way \n does.
   detail="$(printf '%s' "$detail" | tr '\n\r' '  ')"
   detail="$(scrub_secrets "$detail")"
   detail="$(printf '%s' "$detail" | cut -c1-200)"
 fi
 
-# --reason is free text too (workers write whole
-# dispositions into it) and is mirrored into handover notes, so it takes the
-# same flatten -> scrub as --detail. NOT capped: unlike a provider error
-# fragment a disposition is legitimately long, and the cap only ever mattered
-# to a secret cut in half AFTER the scrub had already missed it. --deferred-to
-# is validated as a ticket key above, so it cannot carry a secret.
 if [ -n "$reason" ]; then
   reason="$(printf '%s' "$reason" | tr '\n\r' '  ')"
   reason="$(scrub_secrets "$reason")"
 fi
 
-# Fingerprints use the complete scrubbed claim before the persisted display
-# text is capped. Only the digest is retained; the uncapped value never reaches
-# the ledger.
 raw_text=""
 
-# --text: the panel's own one-line prose bullet for a finding, so
-# an unadjudicated finding is still legible after the panel transcript is
-# gone. Same flatten-then-scrub-then-cap shape as --detail above, just a
-# longer cap (a bullet is a whole rendered line, not a short error fragment).
 if [ -n "$text" ]; then
   text="$(printf '%s' "$text" | tr '\n\r' '  ')"
   text="$(scrub_secrets "$text")"
@@ -839,33 +830,50 @@ fi
 
 ledger="${CR_LEDGER:-$(git rev-parse --git-common-dir 2>/dev/null)/cr-critic-scores.jsonl}"
 [ -n "$ledger" ] || { echo "ledger-append.sh: cannot resolve ledger path (not a git repo? set CR_LEDGER)" >&2; exit 2; }
-touch "$ledger" || { echo "ledger-append.sh: cannot write $ledger" >&2; exit 2; }
+[ "$kind" = suggestion-check ] || touch "$ledger" || { echo "ledger-append.sh: cannot write $ledger" >&2; exit 2; }
 
 ts="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-# Build the record + a dedup grep key via node (safe JSON + escaping).
-# The program goes to node on STDIN (`node -` + heredoc), never as
-# `node -e '<program>'` argv — on Windows a command line is capped at 32,767
-# chars and this ~37 KB program made every ledger write die "Argument list too
-# long". Consequence: node's stdin IS the program, so nothing inside may read
-# stdin (it does not; both child processes get an explicit stdin — git
-# cat-file is handed `input:`, git branch uses stdio "ignore").
 # shellcheck disable=SC2016  # the $-refs inside are a JS heredoc (process.env), not shell expansions
 KIND="$kind" BRANCH="$branch" CALLER_BRANCH="$caller_branch" HEAD_="$head" RAW_HEAD="$raw_head" MODEL="$model" RESPONDING_MODEL="$responding_model" ID="$id" SEV="$severity" \
 FILE="$file" LINE="$line" VERDICT="$verdict" STATUS="$status" BATCH_FILE="$batch_file" \
 PROMPT_CHARS="$prompt_chars" RESPONSE_CHARS="$response_chars" TS="$ts" LEDGER="$ledger" ARTIFACT="$artifact" PERSPECTIVE="$perspective" \
 ATTEMPT_NUM="$attempt_num" DURATION_SECS="$duration_secs" ROUND="$round" DISPOSITION_ROUND="$disposition_round" \
 CRIT_N="$crit_n" IMP_N="$imp_n" SUG_N="$sug_n" DROPPED_N="$dropped_n" RAW_PATH="$raw_path" EFFORT="$effort" \
-REASON="$reason" DETAIL="$detail" DEFERRED_TO="$deferred_to" FU_CLASS="$fu_class" FU_WHY="$fu_why" TEXT="$text" RAW_TEXT="$raw_text" SET_PAIRS="$set_pairs" HIT_PAIRS="$hit_pairs" TARGET_HEAD="$target_head" DISPOSITION="$disposition" SOURCE="$source" ATTEST="$attest" PR="$pr" MAC="$mac" SCOPE="$scope" BASE_SHA="$base_sha" FROM_SHA="$from_sha" IMPACTED_N="$impacted_n" UNVERDICTED_N="$unverdicted_n" SKIP_N="$skip_n" RC_N="$rc_n" LOCAL_PASS_FILE="$local_pass_file" RULED_SKIP_FILE="$ruled_skip_file" SUITES_BLOB="$suites_blob" LIST_MB="$list_mb" LISTER_ID="$lister_id" HARD="$hard" CRITIC_EXIT="$critic_exit" PERSP_SHA="$persp_sha" REPORT="$report" REPORT_SHA="$report_sha" COUNT_N="$count_n" REKEY="$rekey_mode" KF_FILE="${KNOWN_FINDINGS_FILE:-$_kf_default}" AMEND_AUTH="${_kf_default%/*}/ledger-amend-auth.js" DISPROVAL_JS="$DISPROVAL_JS" node - <<'JS'
+RUN_ID="$run_id" DISPATCH_SHA="$dispatch_sha" REASON="$reason" DETAIL="$detail" DEFERRED_TO="$deferred_to" FU_CLASS="$fu_class" FU_WHY="$fu_why" TEXT="$text" RAW_TEXT="$raw_text" SET_PAIRS="$set_pairs" HIT_PAIRS="$hit_pairs" TARGET_HEAD="$target_head" DISPOSITION="$disposition" SOURCE="$source" ATTEST="$attest" PR="$pr" MAC="$mac" SCOPE="$scope" BASE_SHA="$base_sha" FROM_SHA="$from_sha" IMPACTED_N="$impacted_n" UNVERDICTED_N="$unverdicted_n" SKIP_N="$skip_n" RC_N="$rc_n" LOCAL_PASS_FILE="$local_pass_file" RULED_SKIP_FILE="$ruled_skip_file" SUITES_BLOB="$suites_blob" LIST_MB="$list_mb" LISTER_ID="$lister_id" HARD="$hard" CRITIC_EXIT="$critic_exit" PERSP_SHA="$persp_sha" REPORT="$report" REPORT_SHA="$report_sha" COUNT_N="$count_n" REKEY="$rekey_mode" REASON_CODE="$reason_code" REASON_CODES="${reason_codes[*]}" STOP_KIND="$stop_kind" SIZE0_N="$size0_n" SIZE_N="$size_n" RATIO_V="$ratio_v" FLOOR_J="$floor_j" KEY_V="$key_v" HEADS_V="$heads_v" KF_FILE="${KNOWN_FINDINGS_FILE:-$_kf_default}" AMEND_AUTH="${_kf_default%/*}/ledger-amend-auth.js" DISPROVAL_JS="$DISPROVAL_JS" node - <<'JS'
   const fs=require("fs"), cp=require("child_process"), crypto=require("crypto"), e=process.env;
   // The disproved-verdict bar's text test (see DISPROVAL_JS above).
-  const {measured,scan}=new Function(e.DISPROVAL_JS+"; return {measured,scan};")();
+  const {measured,scan,concrete}=new Function(e.DISPROVAL_JS+"; return {measured,scan,concrete};")();
   // Every amend is signed so the gate readers honour it (ledger-amend-auth.js);
   // a fixture copy run without that helper writes it unsigned.
   const signAmend=(rec)=>{
+    rec.station_id=e.STATION;
     try { require(e.AMEND_AUTH).sign(rec); }
     catch(err){ process.stderr.write("ledger-append.sh: amend written unsigned ("+err.message.split("\n")[0]+")\n"); }
     return rec;
   };
+  const reasonAllowed=new Map(e.REASON_CODES.split(" ").map(x=>{const i=x.indexOf(":");return [x.slice(0,i),x.slice(i+1).split(",")];}));
+  const reasonCodeError=(code,verdict)=>{
+    if(!reasonAllowed.has(code)) return "reason_code must be one of "+[...reasonAllowed.keys()].join("|")+" (got "+JSON.stringify(code)+")";
+    if(verdict&&!reasonAllowed.get(code).includes(verdict)) return "reason_code "+code+" is not allowed for verdict "+verdict+" (allowed: "+reasonAllowed.get(code).join("|")+")";
+    return "";
+  };
+  const refuseEarly=(m)=>{ process.stderr.write("ledger-append.sh: "+m+" - NOTHING was written\n"); process.exit(2); };
+  const needsReasonCode=(v)=>v==="disproved"||v==="deferred"||v==="pushback";
+  const missingReasonCode=(v)=>"a "+v+" verdict needs a reason_code ("+[...reasonAllowed.keys()].filter(c=>reasonAllowed.get(c).includes(v)).join("|")+")";
+  if(e.KIND==="finding"&&!e.BATCH_FILE){
+    if(e.REASON_CODE){
+      const m=reasonCodeError(e.REASON_CODE,e.VERDICT);
+      if(m) refuseEarly(m);
+    } else if(needsReasonCode(e.VERDICT)) refuseEarly(missingReasonCode(e.VERDICT)+": pass --reason-code <code>");
+  }
+  if(e.KIND==="amend"){
+    const pairs=(e.SET_PAIRS||"").split("\n").filter(Boolean).map(p=>[p.slice(0,p.indexOf("=")),p.slice(p.indexOf("=")+1)]);
+    const lastOf=(k)=>{ const hit=pairs.filter(p=>p[0]===k).pop(); return hit?hit[1]:undefined; };
+    const rc=lastOf("reason_code");
+    if(rc!==undefined){ const m=reasonCodeError(rc,lastOf("verdict")||""); if(m) refuseEarly(m); }
+    const inc=lastOf("increment");
+    if(inc!==undefined&&!["in","outside-delta","pre-existing"].includes(inc)) refuseEarly("--set increment= must be in|outside-delta|pre-existing (got "+JSON.stringify(inc)+")");
+  }
   // Keep this small inline copy in parity with finding-fingerprint.js. The
   // writer is intentionally standalone: anchor/fixture flows copy this one
   // script without adjacent JS files. test-ledger-append.sh locks single/batch
@@ -926,7 +934,16 @@ REASON="$reason" DETAIL="$detail" DEFERRED_TO="$deferred_to" FU_CLASS="$fu_class
   // the shell block): a ticket key like ABC-1234 matches no pattern, so it
   // passes through byte-identical.
   const cleanFree=(s)=>scrubSecrets(String(s).replace(/[\r\n]/g," "));
-  const existing=fs.existsSync(led)?fs.readFileSync(led,"utf8").split("\n").filter(Boolean):[];
+  let ledgerText="";
+  try{ ledgerText=fs.readFileSync(led,"utf8"); }
+  catch(err){
+    if(err.code!=="ENOENT"){
+      if(e.KIND!=="suggestion-check") throw err;
+      process.stderr.write("ledger-append.sh: suggestion-check cannot read "+led+" ("+err.code+") - failing closed\n");
+      process.exit(2);
+    }
+  }
+  const existing=ledgerText.split("\n").filter(Boolean);
   const parsed=existing.map(l=>{try{return JSON.parse(l);}catch{return null;}}).filter(Boolean);
   // Resolve-then-compare head matching -
   // the SAME posture clear-review-marker.sh already takes on READ (its atHead()
@@ -1036,6 +1053,70 @@ REASON="$reason" DETAIL="$detail" DEFERRED_TO="$deferred_to" FU_CLASS="$fu_class
     return s?Object.assign({},o,s):o;
   };
 
+  const suggestionCheck=(rows,q)=>{
+    const auth=require(e.AMEND_AUTH);
+    const sevRank={crit:3,critical:3,imp:2,important:2,sug:1,suggestion:1};
+    const rankOf=(v)=>sevRank[String(v==null?"":v).trim().toLowerCase()]||0;
+    const codeLocated=(f)=>{ const t=String(f==null?"":f).trim(); return t!==""&&!/^\(.*\)$/.test(t); };
+    const panelCritic=(m)=>m!=="claude"&&m!=="claude-floor"&&m!=="codex-adv";
+    const kept=new Set(auth.filterRows(rows));
+    const onBranch=(o)=>(o.branch||"")===""||o.branch===q.branch;
+    const byBucket=new Map();
+    const bucketKey=(b,h,id,a,p)=>[b,h,id,a,p].join(SEP);
+    for(const a of rows){
+      if(a.kind!=="amend"||!a.set||typeof a.set!=="object"||!kept.has(a)) continue;
+      const k=bucketKey(a.branch||"",a.target_head,a.finding_id,a.artifact||"diff",a.perspective||"off");
+      byBucket.set(k,Object.assign({},byBucket.get(k)||{},a.set));
+    }
+    const effOf=(o)=>{
+      const art=o.artifact||"diff", per=o.perspective||"off";
+      const legacy=byBucket.get(bucketKey("",o.head,o.finding_id,art,per));
+      const scoped=q.branch?byBucket.get(bucketKey(q.branch,o.head,o.finding_id,art,per)):undefined;
+      return (legacy||scoped)?Object.assign({},o,legacy||{},scoped||{}):o;
+    };
+    const routing=(o)=>Math.max(rankOf(o.severity),rankOf(effOf(o).severity));
+    const atHead=(o)=>headsMatch(o.head,q.head)||headsMatch(effOf(o).head,q.head);
+    const findings=rows.filter(o=>o.kind==="finding"&&onBranch(o));
+    const matches=findings.filter(o=>o.finding_id===q.id&&(o.artifact||"diff")===q.artifact&&(o.perspective||"off")===q.perspective&&atHead(o));
+    let file, rank;
+    if(matches.length>1) return {code:2,msg:"suggestion-check: finding "+q.id+" matches "+matches.length+" distinct rows at "+q.head+" - refusing to guess"};
+    if(matches.length===1){
+      file=effOf(matches[0]).file;
+      rank=routing(matches[0]);
+    } else if(q.severity&&q.file){
+      file=q.file;
+      rank=rankOf(q.severity);
+    } else {
+      return {code:2,msg:"suggestion-check: unknown finding "+q.id+"@"+q.head};
+    }
+    if(!codeLocated(file)||rank!==1) return {code:0};
+    const signedVerdict=(c)=>{
+      let v="";
+      for(const a of rows){
+        if(a.kind!=="amend"||!a.set||typeof a.set.verdict!=="string"||!onBranch(a)) continue;
+        if(a.target_head!==c.head||a.finding_id!==c.finding_id||(a.artifact||"diff")!==(c.artifact||"diff")||(a.perspective||"off")!==(c.perspective||"off")) continue;
+        if(auth.isSignedAmend(a)) v=a.set.verdict;
+      }
+      return v;
+    };
+    const reviewed=(model)=>{
+      if(!panelCritic(model)) return false;
+      const last=rows.filter(a=>a.kind==="avail"&&a.model===model&&onBranch(a)&&headsMatch(a.head,q.head)).pop();
+      return Boolean(last)&&last.status==="ok";
+    };
+    const qualifies=findings.some(c=>routing(c)>=2&&atHead(c)&&reviewed(c.model)&&["agreed","fixed"].includes(signedVerdict(c)));
+    return qualifies?{code:0}:{code:3,msg:"SUGGESTION-DEFER "+q.id+"@"+q.head};
+  };
+  if(e.KIND==="suggestion-check"){
+    let res;
+    try{
+      res=suggestionCheck(parsed,{branch:e.BRANCH,head:e.HEAD_,id:e.ID,artifact:e.ARTIFACT,perspective:e.PERSPECTIVE,severity:e.SEV,file:e.FILE});
+    }catch(err){
+      res={code:2,msg:"suggestion-check: "+String(err.message).split("\n")[0]};
+    }
+    if(res.msg) process.stderr.write(res.msg+(res.code===3?" - a code-located Suggestion is not recorded fixed alone: revert the change and run review-round.sh defer, or escalate with a signed amend --set severity=imp --reason <why>":"")+"\n");
+    process.exit(res.code);
+  }
   // BATCH: --batch-file writes N finding rows in ONE process -
   // one ledger read, one head-candidate resolution (above), N in-memory dedup
   // checks - instead of paying that fixed per-invocation cost N times over. A
@@ -1098,6 +1179,10 @@ REASON="$reason" DETAIL="$detail" DEFERRED_TO="$deferred_to" FU_CLASS="$fu_class
       }
       // The same bar the single-row path applies in bash. A refused
       // row is skipped like any other refusal (exit 3, siblings still written).
+      if(spec.verdict==="pushback"&&!concrete(spec.reason)){
+        process.stderr.write("ledger-append.sh: batch row "+sid+": a pushback verdict must carry concrete counter-evidence in the reason (a file:line citation or 'cmd: <command>') - refusing this row.\n");
+        anyFail=true; continue;
+      }
       if(spec.verdict==="disproved"&&measured(String(spec.reason||""))){
         const unver=scan(String(spec.reason)).bare;
         if(unver.length){
@@ -1124,6 +1209,14 @@ REASON="$reason" DETAIL="$detail" DEFERRED_TO="$deferred_to" FU_CLASS="$fu_class
         }
         rec.fu_why=spec.fu_why;
       }
+      if(spec.reason_code!==undefined&&spec.reason_code!==null&&spec.reason_code!==""){
+        const m=reasonCodeError(String(spec.reason_code),String(spec.verdict||""));
+        if(m){
+          process.stderr.write("ledger-append.sh: batch row "+sid+": "+m+" - refusing this row.\n");
+          anyFail=true; continue;
+        }
+        rec.reason_code=String(spec.reason_code);
+      }
       if(spec.round) rec.round=Number(spec.round);
       if(spec.disposition_round) rec.disposition_round=Number(spec.disposition_round);
       else if(spec.verdict&&spec.round) rec.disposition_round=Number(spec.round);
@@ -1136,6 +1229,21 @@ REASON="$reason" DETAIL="$detail" DEFERRED_TO="$deferred_to" FU_CLASS="$fu_class
         const fullText=scrubSecrets(String(spec.text).replace(/[\r\n]/g," "));
         rec.fingerprint=findingFingerprint(spec.model,spec.file,fullText);
         rec.text=fullText.length>500?fullText.slice(0,500):fullText;
+      }
+
+      if(!rec.reason_code&&needsReasonCode(String(spec.verdict||""))){
+        const sameKind=(r)=>(r.artifact||"diff")===artifact&&(r.perspective||"off")===perspective;
+        const lastRuled=(o)=>parsed.reduce((at,a,i)=>a===o||(a.kind==="amend"&&a.set&&a.set.verdict
+            &&a.finding_id===o.finding_id&&headsMatch(a.target_head,o.head)&&sameKind(a))?i:at,-1);
+        const earlier=spec.disposition_round&&rec.fingerprint&&parsed.filter(o=>o.kind==="finding"&&o.branch===spec.branch
+            &&sameKind(o)&&(o.fingerprint||(o.text&&findingFingerprint(o.model,o.file,o.text)))===rec.fingerprint)
+          .sort((a,b)=>lastRuled(a)-lastRuled(b))
+          .map(o=>effective(o,spec.branch)).filter(o=>o.verdict).pop();
+        if(!earlier||earlier.verdict!==spec.verdict){
+          process.stderr.write("ledger-append.sh: batch row "+sid+": "+missingReasonCode(String(spec.verdict))+" - refusing this row.\n");
+          anyFail=true; continue;
+        }
+        if(earlier.reason_code&&!reasonCodeError(earlier.reason_code,String(spec.verdict))) rec.reason_code=earlier.reason_code;
       }
 
       const priorMatches=parsed.filter(o=>keyRow(o)||keyRow(effective(o,spec.branch)));
@@ -1168,16 +1276,18 @@ REASON="$reason" DETAIL="$detail" DEFERRED_TO="$deferred_to" FU_CLASS="$fu_class
         // ignored when either side predates fingerprints or omits text.
         const compareFingerprint=("fingerprint" in priorEff)&&("fingerprint" in rec);
         const compareDispositionSeverity=("disposition_severity" in priorEff)&&("disposition_severity" in rec);
-        const norm=(o)=>{const c={...o}; delete c.ts; if(!compareFingerprint) delete c.fingerprint; if(!compareDispositionSeverity) delete c.disposition_severity; delete c.round; delete c.disposition_round; if(ignoreText) delete c.text; return JSON.stringify(Object.keys(c).sort().map(k=>[k,c[k]]));};
+        const norm=(o)=>{const c={...o}; delete c.ts; delete c.station_id; if(!compareFingerprint) delete c.fingerprint; if(!compareDispositionSeverity) delete c.disposition_severity; delete c.round; delete c.disposition_round; if(ignoreText) delete c.text; return JSON.stringify(Object.keys(c).sort().map(k=>[k,c[k]]));};
         if(norm(priorEff)!==norm(rec)){
           const priorWithVerdict={...priorEff,verdict:rec.verdict};
           if(rec.reason) priorWithVerdict.reason=rec.reason;
           if(rec.deferred_to) priorWithVerdict.deferred_to=rec.deferred_to;
+          if(rec.reason_code) priorWithVerdict.reason_code=rec.reason_code;
           const verdictOnly=String(priorEff.verdict||"")===""&&String(rec.verdict||"")!==""&&norm(priorWithVerdict)===norm(rec);
           if(verdictOnly){
             const set={verdict:rec.verdict};
             if(rec.reason) set.reason=rec.reason;
             if(rec.deferred_to) set.deferred_to=rec.deferred_to;
+            if(rec.reason_code) set.reason_code=rec.reason_code;
             const amend={kind:"amend",ts:spec.ts||e.TS,branch:spec.branch,target_head:prior.head,finding_id:sid,
                          artifact,perspective,set,reason:"verdict appended after adjudication"};
             fs.appendFileSync(led, JSON.stringify(signAmend(amend))+"\n");
@@ -1197,6 +1307,7 @@ REASON="$reason" DETAIL="$detail" DEFERRED_TO="$deferred_to" FU_CLASS="$fu_class
         // identical content: quiet no-op success, same as the single-row path.
         continue;
       }
+      rec.station_id=e.STATION;
       fs.appendFileSync(led, JSON.stringify(rec)+"\n");
       parsed.push(rec);
       // One confirmation per fresh finding row, same shape as the amend lines, so a
@@ -1331,6 +1442,14 @@ REASON="$reason" DETAIL="$detail" DEFERRED_TO="$deferred_to" FU_CLASS="$fu_class
       if(k==="reason") v=cleanFree(v);
       set[k]=v;
     }
+    if(needsReasonCode(set.verdict)){
+      const code=set.reason_code||effective(target).reason_code;
+      const m=code?reasonCodeError(code,set.verdict):missingReasonCode(set.verdict);
+      if(m){
+        process.stderr.write("ledger-append.sh: finding "+e.ID+": "+m+": pass --set reason_code=<code> - NOTHING was written\n");
+        process.exit(2);
+      }
+    }
     // The generic /pr-check step-4.5 reason carries no measurement,
     // so the text test in the bash pre-check never fires on it. When the FINDING
     // itself names a shell/platform, the disproving evidence must name each such
@@ -1413,6 +1532,7 @@ REASON="$reason" DETAIL="$detail" DEFERRED_TO="$deferred_to" FU_CLASS="$fu_class
     if(e.DEFERRED_TO) rec.deferred_to=e.DEFERRED_TO;
     if(e.FU_CLASS) rec.fu_class=e.FU_CLASS;
     if(e.FU_WHY) rec.fu_why=e.FU_WHY;
+    if(e.REASON_CODE) rec.reason_code=e.REASON_CODE;
     if(e.ROUND) rec.round=Number(e.ROUND);
     if(e.DISPOSITION_ROUND) rec.disposition_round=Number(e.DISPOSITION_ROUND);
     else if(e.VERDICT&&e.ROUND) rec.disposition_round=Number(e.ROUND);
@@ -1481,16 +1601,18 @@ REASON="$reason" DETAIL="$detail" DEFERRED_TO="$deferred_to" FU_CLASS="$fu_class
       // ignored when either side predates fingerprints or omits text.
       const compareFingerprint=("fingerprint" in priorEff)&&("fingerprint" in rec);
       const compareDispositionSeverity=("disposition_severity" in priorEff)&&("disposition_severity" in rec);
-      const norm=(o)=>{const c={...o}; delete c.ts; if(!compareFingerprint) delete c.fingerprint; if(!compareDispositionSeverity) delete c.disposition_severity; delete c.round; delete c.disposition_round; if(ignoreText) delete c.text; return JSON.stringify(Object.keys(c).sort().map(k=>[k,c[k]]));};
+      const norm=(o)=>{const c={...o}; delete c.ts; delete c.station_id; if(!compareFingerprint) delete c.fingerprint; if(!compareDispositionSeverity) delete c.disposition_severity; delete c.round; delete c.disposition_round; if(ignoreText) delete c.text; return JSON.stringify(Object.keys(c).sort().map(k=>[k,c[k]]));};
       if(norm(priorEff)!==norm(rec)){
         const priorWithVerdict={...priorEff,verdict:rec.verdict};
         if(rec.reason) priorWithVerdict.reason=rec.reason;
         if(rec.deferred_to) priorWithVerdict.deferred_to=rec.deferred_to;
+        if(rec.reason_code) priorWithVerdict.reason_code=rec.reason_code;
         const verdictOnly=String(priorEff.verdict||"")===""&&String(rec.verdict||"")!==""&&norm(priorWithVerdict)===norm(rec);
         if(verdictOnly){
           const set={verdict:rec.verdict};
           if(rec.reason) set.reason=rec.reason;
           if(rec.deferred_to) set.deferred_to=rec.deferred_to;
+          if(rec.reason_code) set.reason_code=rec.reason_code;
           const amend={kind:"amend",ts:e.TS,branch:e.BRANCH,target_head:prior.head,finding_id:e.ID,
                        artifact:e.ARTIFACT,perspective:e.PERSPECTIVE,set,
                        reason:"verdict appended after adjudication"};
@@ -1534,6 +1656,9 @@ REASON="$reason" DETAIL="$detail" DEFERRED_TO="$deferred_to" FU_CLASS="$fu_class
     if(e.ATTEMPT_NUM) rec.attempt=Number(e.ATTEMPT_NUM);
     if(e.DURATION_SECS!=="") rec.duration_secs=Number(e.DURATION_SECS)||0;
     if(e.DETAIL) rec.detail=e.DETAIL;
+    if(e.RUN_ID) rec.run=e.RUN_ID;
+    if(e.DISPATCH_SHA) rec.dispatch=e.DISPATCH_SHA;
+    if(e.REASON) rec.reason=e.REASON;
     dup=false;
   } else if(e.KIND==="score"){
     // One row per COMPLETED critic run. Never deduped: each run
@@ -1614,6 +1739,14 @@ REASON="$reason" DETAIL="$detail" DEFERRED_TO="$deferred_to" FU_CLASS="$fu_class
     // another kind or branch at that head never suppresses it.
     rec={kind:"dependabot-go",ts:e.TS,branch:e.BRANCH,head:e.HEAD_,status:"ok",source:e.SOURCE,pr:Number(e.PR)};
     dup=parsed.some(o=>o.kind==="dependabot-go"&&o.branch===rec.branch&&o.head===rec.head&&o.status==="ok"&&o.source===rec.source&&o.pr===rec.pr);
+  } else if(e.KIND==="loop-stop"){
+    rec={kind:"loop-stop",ts:e.TS,branch:e.BRANCH,head:e.HEAD_,stop:e.STOP_KIND};
+    if(e.STOP_KIND==="growth"){
+      rec.size0=Number(e.SIZE0_N); rec.size=Number(e.SIZE_N); rec.ratio=Number(e.RATIO_V); rec.floor=Number(e.FLOOR_J);
+    } else {
+      rec.key=e.KEY_V; rec.heads=e.HEADS_V.split(",");
+    }
+    dup=false;
   } else if(e.KIND==="delegation"){
     // One row per anchor->branch delegation event. NEVER
     // deduped, same posture as `attempt` - a repeat run at the same head
@@ -1689,6 +1822,7 @@ REASON="$reason" DETAIL="$detail" DEFERRED_TO="$deferred_to" FU_CLASS="$fu_class
       +showHead(e.HEAD_)+" already exists - nothing written (dedup on head+model).\n");
     process.exit(0);
   }
+  rec.station_id=e.STATION;
   fs.appendFileSync(led, JSON.stringify(rec)+"\n");
   // A finding append confirms itself (the batch loop above prints the same line).
   if(e.KIND==="finding") process.stderr.write("ledger-append.sh: appended finding "+e.ID+" at "+showHead(e.HEAD_)

@@ -25,7 +25,6 @@ TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/himmel-install-stack-test.XXXXXX")" || ex
 cleanup() { rm -rf "$TMP_ROOT" 2>/dev/null; return 0; }
 trap cleanup EXIT
 
-# setup <uname-s> <healthz-code> <metrics-code> <cron-armed:0|1>
 setup() {
     local case_dir="$TMP_ROOT/$RANDOM$RANDOM"
     BIN="$case_dir/bin"; HOME_DIR="$case_dir/home"; LOG="$case_dir/calls.log"
@@ -95,8 +94,24 @@ assert_contains "plist label" "<string>himmel-flow-exporter</string>" "$plist"
 assert_contains "plist runs bun" "<string>$BIN/bun</string>" "$plist"
 assert_contains "plist KeepAlive" "<key>KeepAlive</key>" "$plist"
 calls="$(cat "$LOG")"
-assert_contains "bootstrap" "launchctl bootstrap gui/$(id -u) $HOME_DIR/$PLIST_REL" "$calls"
+assert_contains "bootstrap" "launchctl bootstrap gui/$(id -u) $HOME_DIR/$PLIST_REL" "$calls" # t13b-ok: assertion on a stub launchctl log
 assert_contains "enable" "launchctl enable gui/$(id -u)/himmel-flow-exporter" "$calls"
+
+echo "case 4a: macOS install lints the plist and kickstarts the agent"
+setup Darwin 200 200 1
+printf '#!/bin/sh\necho "plutil $*" >> "%s"\n' "$LOG" > "$BIN/plutil"; chmod +x "$BIN/plutil"
+run install
+assert_eq "darwin lint install rc" 0 "$RC"
+calls="$(cat "$LOG")" # read-sink-ok: test stub log created inside scratch TMPDIR
+assert_contains "plutil lints the plist" "plutil -lint $HOME_DIR/$PLIST_REL" "$calls"
+assert_contains "kickstart restarts the agent" "launchctl kickstart -k gui/$(id -u)/himmel-flow-exporter" "$calls"
+
+echo "case 4b: a plist that fails plutil -lint aborts before launchctl"
+setup Darwin 200 200 1
+printf '#!/bin/sh\nexit 1\n' > "$BIN/plutil"; chmod +x "$BIN/plutil"
+run install
+assert_eq "bad plist rc" 1 "$RC"
+case "$(cat "$LOG")" in *"launchctl bootstrap"*) fail "no bootstrap after failed lint" ;; *) pass "no bootstrap after failed lint" ;; esac # t13b-ok: assertion on a stub launchctl log
 
 echo "case 5: status — enabled + healthy + cadence armed is green"
 setup Linux 200 200 1
@@ -160,8 +175,6 @@ assert_contains "says unsupported" "Windows is not supported" "$OUT"
 echo "case 9: missing bun fails before writing anything"
 setup Linux 200 200 1
 rm -f "$BIN/bun"
-# a system-installed bun must not rescue the negative control: expose every
-# system tool except bun through a private dir
 SYSBIN="$BIN/../sysbin"; mkdir -p "$SYSBIN"
 for f in /usr/bin/* /bin/*; do
     [ "${f##*/}" = bun ] || ln -sf "$f" "$SYSBIN/${f##*/}" 2>/dev/null

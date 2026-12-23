@@ -1,56 +1,7 @@
 #!/usr/bin/env bash
-# Decoupled audit of the auto-memory capture discipline.
-#
-# Runs OFF the compound cadence on purpose: compound now runs weeks-to-months
-# apart, so a detector riding it would grow its own latency in proportion to
-# the design working (D1). This script is the standalone detector for the
-# design's worst failure mode — silent fact loss — plus the index hygiene the
-# capture hook (scripts/hooks/guard-memory-capture.sh) enforces structurally.
-#
-# Reads the capture log the hook appends to MEMORY_CAPTURE_LOG (default
-# $MEMDIR/.capture-log.jsonl): one JSON object per line, fields
-# {ts,event,rule,hash,excerpt,target,lines_delta,lane}. 'deny' = a capture the
-# hook rejected; 'write' = an allowed MEMORY.md pointer-line delta.
-#
-# Usage: audit-memory-capture.sh                      plain audit (checks 1-5)
-#        audit-memory-capture.sh --structure          structure checks 2,4,6,7,8 (+9 WARN)
-#        audit-memory-capture.sh --lost-lines <dir>   print every line in snapshot <dir> now gone
-#        ... --lost-lines <dir> --explained <file>    drop the lines <file> explains, one
-#            `<exact lost line> :: <reason, where the fact now lives>` per entry; exit 0 when none is left
-#
-# Checks (Rev2-amended — base was PRE-Rev2, do NOT ship the plan's base as-is):
-#   1. ORPHANED DENIES (P2-13/P2-14) — a fact the model was denied and never
-#      re-landed in the substrate. Windowed to a trailing epoch window so a
-#      reworded/re-landed fact stops ringing once its deny ages out. If denies
-#      exist but the substrate is genuinely unresolvable, emits a WARN rather
-#      than silently reporting 'clean'.
-#   2. UNREACHABLE TOPIC FILES (Rev2 INVERTS the old '>2 topic files = drift'
-#      check — topic files ARE the design now, accumulation is expected) — a
-#      topic file not reachable from MEMORY.md by following ](x.md) and [[x]]
-#      links through any store file (a hub's sub-files are reachable).
-#   3. LINE-COUNT TRIPWIRE — net MEMORY.md pointer-line growth over the
-#      trailing window.
-#   4. INDEX BUDGET + over-length-line discipline (length in CHARACTERS via
-#      scripts/hooks/memory-line-check.sh).
-#   5. COLLECTION FRESHNESS (best-effort, Rev2 D8) — if the qmd CLI is on
-#      PATH, warn when the luna collection is absent; skip cleanly
-#      otherwise (never hard-fails on qmd absence).
-#   6. TOPIC CAP — a top-level *.md other than MEMORY.md over MEMORY_TOPIC_MAX
-#      (8192) bytes.
-#   7. DEAD LINK — a ](x.md) whose target is not in the store; a [[x]] with no
-#      x.md in the store and no vault note x. The wikilink half needs the vault:
-#      --structure exits 2 when it does not resolve, the plain audit WARNs.
-#   8. LOAD LIMIT — MEMORY.md over MEMORY_LOAD_LINES (200) lines, over
-#      MEMORY_BUDGET_BYTES, or over MEMORY_LINE_CEIL (60) pointer lines.
-#   9. STALE (WARN, never changes the exit code) — modified under metadata:
-#      older than 30 days, or none ("unknown").
-#
-# Counting rules (links, code stripping, reachability) are pinned to the
-# memory epic's P0 baseline link script; sizes are bytes, so invalid UTF-8 is
-# sized and scanned (LC_ALL=C).
-#
-# Exit: 0 clean, 1 findings, 2 cannot run (missing memory dir, --structure
-# without a resolvable vault). bash 3.2-safe; no `date -d` (Git-Bash-unreliable).
+# audit-memory-capture.sh — decoupled audit of the auto-memory capture discipline. Reads the hook's log (MEMORY_CAPTURE_LOG, default $MEMDIR/.capture-log.jsonl). Usage: no flag = plain audit (orphaned denies, index growth tripwire, index budget, over-length index lines, unreachable topic files, qmd collection freshness) | --structure (topic-file size cap, unreachable topic files, dead links, over-length index lines, index load limits) | --lost-lines <dir> [--explained <file>] (print every line in snapshot <dir> now gone, minus those `<exact lost line> :: <reason>` entries explain; exit 0 when none is left).
+# Limits: MEMORY_TOPIC_MAX (8192 bytes per topic file), MEMORY_LOAD_LINES (200), MEMORY_BUDGET_BYTES, MEMORY_LINE_CEIL (60 pointer lines); stale = modified under metadata: older than 30 days (WARN, never changes the exit code); the [[x]] dead-link half needs the vault (--structure exits 2 without it, the plain audit WARNs); sizes are bytes (LC_ALL=C).
+# Exit: 0 clean, 1 findings, 2 cannot run (missing memory dir, --structure without a resolvable vault). bash 3.2-safe; no `date -d`.
 set -uo pipefail
 export LC_ALL=C
 
@@ -73,11 +24,17 @@ done
 # shellcheck source=../lib/prim.sh
 . "$HERE/../lib/prim.sh" || exit 2
 . "$HERE/../lib/memory-slug.sh"
+# shellcheck source=../lib/git-clean.sh
+. "$HERE/../lib/git-clean.sh" || exit 2
 if [ -z "${MEMDIR:-}" ]; then
     MEMDIR="$(memory_resolve_memdir)" || exit 2
 fi
 if [ ! -d "$MEMDIR" ]; then
     printf 'memory-capture audit: memory dir not found: %s\n' "$MEMDIR" >&2
+    exit 2
+fi
+if [ "$MODE" = structure ] && [ -L "$MEMDIR/MEMORY.md" ]; then
+    printf 'memory-capture audit: MEMORY.md is a symlink and --structure does not follow symlinks: %s\n' "$MEMDIR" >&2
     exit 2
 fi
 LOG="${MEMORY_CAPTURE_LOG:-$MEMDIR/.capture-log.jsonl}"
@@ -91,9 +48,6 @@ QMD_SKIP="${MEMORY_AUDIT_SKIP_QMD:-0}"
 findings=0
 cannot=0
 
-# Fail fast on a non-numeric override before it reaches the arithmetic below
-# (a garbage WINDOW_DAYS would break the epoch cutoff; a garbage LINE_MAX/BUDGET
-# the [ -gt ] comparisons). These are operator-set env knobs — reject, don't guess.
 is_uint() { case "$1" in ''|*[!0-9]*) return 1 ;; *) return 0 ;; esac; }
 for _v in "$LINE_MAX" "$LINE_CEIL" "$TOPIC_MAX" "$LOAD_LINES" "$BUDGET" "$WINDOW_DAYS"; do
     is_uint "$_v" || {
@@ -102,24 +56,37 @@ for _v in "$LINE_MAX" "$LINE_CEIL" "$TOPIC_MAX" "$LOAD_LINES" "$BUDGET" "$WINDOW
     }
 done
 
+secret_named() {
+    local lower
+    lower="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
+    grep -Eq 'secret|token|credential|password|passwd|keyring|private|(^|[-_.])(keys?|env)([-_.]|$)' <<< "$lower"
+}
+
 note() { printf '%s\n' "$1"; findings=$((findings+1)); }
 warn() { printf '%s\n' "$1"; }
 
-# Top-level regular files of a memory dir, one name per line, minus the capture
-# log and the snapshot manifest (never part of the store's content).
 store_files() {
     ( cd "$1" && find . -maxdepth 1 -type f | sed 's|^\./||' \
         | { grep -vxF -e .capture-log.jsonl -e .snapshot-manifest; [ "$?" -le 1 ]; } )
 }
 
-# ---- --lost-lines: every non-blank, non-frontmatter line of the snapshot that
-# no current file still holds (multiset: a line held twice with one copy gone
-# prints once; a line that only moved to another file prints nothing). ----
 if [ "$MODE" = lost ]; then
-    [ -d "$SNAP" ] || { printf 'memory-capture audit: snapshot dir not found: %s\n' "$SNAP" >&2; exit 2; }
     [ -z "${EXPLAINED+x}" ] || [ -f "$EXPLAINED" ] || { printf 'memory-capture audit: explained-drops file not found: %s\n' "$EXPLAINED" >&2; exit 2; }
     TMP="$(tmpdir)" || exit 2
     trap 'rm -rf "$TMP"' EXIT
+    if [ ! -d "$SNAP" ]; then
+        top="$(git_clean -C "$MEMDIR" rev-parse --show-toplevel 2>/dev/null)" || top=""
+        { [ -n "$top" ] && [ "$(cd "$top" && pwd -P)" = "$(cd "$MEMDIR" && pwd -P)" ] \
+            && git_clean -C "$MEMDIR" rev-parse --verify --quiet "$SNAP^{commit}" >/dev/null 2>&1; } \
+            || { printf 'memory-capture audit: snapshot dir not found, and not a commit of the store'"'"'s own git repository: %s\n' "$SNAP" >&2; exit 2; }
+        mkdir -p "$TMP/base" || exit 2
+        git_clean -C "$MEMDIR" ls-tree -z --name-only "$SNAP" | while IFS= read -r -d '' n; do
+            t="$(git_clean -C "$MEMDIR" cat-file -t "$SNAP:$n")" || exit 1
+            [ "$t" = blob ] || continue
+            git_clean -C "$MEMDIR" show "$SNAP:$n" > "$TMP/base/$n" || exit 1
+        done || { printf 'memory-capture audit: cannot read commit %s\n' "$SNAP" >&2; exit 2; }
+        SNAP="$TMP/base"
+    fi
     body_lines() {
         local d="$1" n
         store_files "$d" | while IFS= read -r n; do
@@ -154,11 +121,6 @@ if [ "$MODE" = lost ]; then
 fi
 
 if [ "$MODE" = plain ]; then
-    # Fail CLOSED when jq is unavailable: the orphaned-deny (check 1) and tripwire
-    # (check 3) detectors parse the JSONL log with jq. Without jq those `jq … 2>/dev/null`
-    # calls yield empty, and the audit would report "clean" having never run its two
-    # most important silent-fact-loss detectors — the exact false-clean this script exists
-    # to prevent. Refuse rather than pass blind.
     command -v jq >/dev/null 2>&1 || {
         printf '%s\n' 'memory-capture audit: jq not found — the orphaned-deny and tripwire detectors cannot run; refusing to report clean (fail-closed)' >&2
         exit 1
@@ -167,14 +129,13 @@ else
     printf 'store: %s\n' "$MEMDIR"
 fi
 
-# Fixed once: the trailing-window cutoff. Epoch math without `date -d`.
 now_s="$(date -u +%s)"
 cutoff=$((now_s - WINDOW_DAYS * 24 * 3600))
 
-# Resolve the substrate to grep for re-landed facts. Mirrors graphmap-cadence /
-# pipeline-cadence default_vault: LUNA_VAULT_PATH first, else <home>/Documents/luna.
-# Empty when genuinely unresolvable — drives the P2-13 WARN path (never silent).
 SUB=""
+if [ -z "${LUNA_VAULT_PATH:-}" ] && . "$HERE/../lib/load-dotenv.sh" 2>/dev/null; then
+    load_dotenv --no-env LUNA_VAULT_PATH || true
+fi
 if [ -n "${LUNA_VAULT_PATH:-}" ]; then
     SUB="$LUNA_VAULT_PATH"
 else
@@ -187,15 +148,10 @@ substrate_ok=0
 TMP="$(tmpdir)" || exit 2
 trap 'rm -rf "$TMP"' EXIT
 
-# 1. Orphaned denies — the ONLY detector for silent fact loss: a capture the
-#    hook denied and the model never re-landed.
 if [ "$MODE" = plain ] && [ -f "$LOG" ]; then
     n_inwin=0
     while IFS= read -r rec; do
         [ -n "$rec" ] || continue
-        # P2-14: window to the trailing N days. jq fromdateiso8601 parses the
-        # hook's `date -u +%Y-%m-%dT%H:%M:%SZ`; `try` drops a malformed ts
-        # (null >= number is false in jq, so bad rows are skipped, not rung).
         ex="$(printf '%s' "$rec" | jq -r --argjson c "$cutoff" '
             select(.event=="deny")
             | (.ts | try fromdateiso8601) as $t
@@ -204,38 +160,15 @@ if [ "$MODE" = plain ] && [ -f "$LOG" ]; then
         [ -n "$ex" ] || continue
         n_inwin=$((n_inwin+1))
         [ "$substrate_ok" -eq 1 ] || continue
-        # -F: excerpts carry regex metachars (em-dashes, ../..).
-        #
-        # KNOWN MATCHING LIMIT (P2-14): the hook stores the excerpt of the
-        # DENIED capture (the attempted memory line); rewording on re-landing
-        # changes the wording, so a substring match CAN MISS a genuinely
-        # re-landed fact. The time window above bounds how long such a miss
-        # rings — it does not eliminate it.
-        #
-        # Why `hash` is written by the hook but never read here: it is the
-        # sha256 of the denied CONTENT. There is no re-landed body to hash-match
-        # against, and a reword changes any would-be hash too — so hash cannot
-        # confirm resolution. Resolution is detected by substance (substring),
-        # which is inherently fuzzy; the window — not the hash — is the
-        # resolution-aging mechanism.
         if ! grep -rqF -- "$ex" "$SUB" 2>/dev/null; then
             note "ORPHANED DENY (in-window): $ex"
         fi
     done < "$LOG"
-    # P2-13: denies exist but the substrate is genuinely unresolvable -> WARN,
-    # never a silent 'clean'. The check must NOT disable itself when
-    # LUNA_VAULT_PATH is unset; it surfaces that re-landing could not be verified.
     if [ "$substrate_ok" -eq 0 ] && [ "$n_inwin" -gt 0 ]; then
         note "WARN: $n_inwin in-window deny(ies) but substrate unresolvable (LUNA_VAULT_PATH unset and no <home>/Documents/luna) — cannot verify re-landing"
     fi
 fi
 
-# Link scan (checks 2, 7, 9): one awk pass over every top-level *.md. The
-# counting rules are the P0 baseline link script's: fenced blocks and inline
-# `code` spans are stripped first; a markdown link is [text](target) with the
-# target cut at '#' and whitespace; url/anchor/path-bearing targets are not
-# store links; a wikilink drops |alias and #heading; reachability is a walk
-# from MEMORY.md over every store file's links.
 cat > "$TMP/scan.awk" <<'AWK'
 function strip_inline(t,   res, p, k, run, mk, i, rest, q, matched) {
     res = ""
@@ -341,9 +274,19 @@ END {
 AWK
 ls -A "$MEMDIR" > "$TMP/listing"
 set --
+n_sensitive=0
+: > "$TMP/unopened"
 while IFS= read -r _f; do
-    # ./ keeps awk from reading a name shaped like var=value as an assignment
-    [ -f "$MEMDIR/$_f" ] && set -- "$@" "./$_f"
+    [ -f "$MEMDIR/$_f" ] || continue
+    if [ "$MODE" = structure ] && [ "$_f" != MEMORY.md ]; then
+        if [ -L "$MEMDIR/$_f" ]; then
+            printf '%s\n' "$_f" >> "$TMP/unopened"; continue
+        fi
+        if secret_named "$_f"; then
+            printf '%s\n' "$_f" >> "$TMP/unopened"; n_sensitive=$((n_sensitive+1)); continue
+        fi
+    fi
+    set -- "$@" "./$_f"
 done < <(grep '\.md$' "$TMP/listing")
 ( cd "$MEMDIR" && awk -v LIST="$TMP/listing" -f "$TMP/scan.awk" "$TMP/listing" "$@" ) > "$TMP/scan.out" || {
     printf '%s\n' 'memory-capture audit: link scan failed (awk) — refusing to report clean' >&2
@@ -358,14 +301,11 @@ while IFS="$TAB" read -r kind a b; do
         UNREACHABLE) n_unreach=$((n_unreach+1)); note "UNREACHABLE: $a" ;;
         DEADLINK) if [ "$MODE" = structure ]; then n_deadmd=$((n_deadmd+1)); note "DEAD LINK: $a -> $b"; fi ;;
         DEADWIKI) printf '%s\t%s\n' "$a" "$b" >> "$TMP/deadwiki" ;;
-        MOD) printf '%s\t%s\n' "$a" "$b" >> "$TMP/mods" ;;
+        MOD) grep -qxF -- "$a" "$TMP/unopened" || printf '%s\t%s\n' "$a" "$b" >> "$TMP/mods" ;;
         LINKS) n_md_links="$a"; n_wiki_links="$b" ;;
     esac
 done < "$TMP/scan.out"
 
-# 7 (wikilink half). A [[x]] with no store file is dead only when the vault has
-# no note x either; without a resolvable vault that cannot be told, so the plain
-# audit WARNs and --structure refuses to pass unchecked (exit 2).
 n_deadwiki=0
 if [ -s "$TMP/deadwiki" ]; then
     if [ "$substrate_ok" -eq 1 ]; then
@@ -391,7 +331,6 @@ if [ -s "$TMP/deadwiki" ]; then
     fi
 fi
 
-# 6. TOPIC CAP (sizes in bytes: a topic file is read whole on a keyword match).
 n_cap=0
 if [ "$MODE" = structure ]; then
     if ! find "$MEMDIR" -maxdepth 1 -name '*.md' ! -name MEMORY.md ! -type d -size +"$TOPIC_MAX"c | sort > "$TMP/caps"; then
@@ -400,14 +339,12 @@ if [ "$MODE" = structure ]; then
     fi
     while IFS= read -r f; do
         [ -n "$f" ] || continue
+        ! grep -qxF -- "$(basename "$f")" "$TMP/unopened" || continue
         n_cap=$((n_cap+1))
         note "TOPIC CAP: $(basename "$f") $(wc -c < "$f" | tr -d ' ')B > ${TOPIC_MAX}B"
     done < "$TMP/caps"
 fi
 
-# 3. Line-count tripwire — net MEMORY.md pointer-line growth over the trailing
-#    window. >1 line of net growth means themes may be degenerating into
-#    per-fact lines (the O(themes) guard).
 if [ "$MODE" = plain ] && [ -f "$LOG" ]; then
     delta="$(jq -r --argjson c "$cutoff" '
         select(.event=="write")
@@ -419,12 +356,9 @@ if [ "$MODE" = plain ] && [ -f "$LOG" ]; then
     fi
 fi
 
-# 4. Index budget + over-length-line discipline (length in characters, shared
-#    with the capture guard), and 8. the load limit.
 n_topic="$(grep -c '\.md$' "$TMP/listing")"; [ -f "$MEMDIR/MEMORY.md" ] && n_topic=$((n_topic-1))
 if [ -f "$MEMDIR/MEMORY.md" ]; then
     b="$(wc -c < "$MEMDIR/MEMORY.md" | tr -d ' ')"
-    # The checker exits 1 when it prints offending lines; anything above 1 is a failure.
     MEMORY_LINE_MAX="$LINE_MAX" bash "$HERE/../hooks/memory-line-check.sh" < "$MEMDIR/MEMORY.md" > "$TMP/overlines"
     if [ "$?" -gt 1 ]; then
         printf '%s\n' 'memory-capture audit: the line-length checker failed — refusing to report clean' >&2
@@ -443,7 +377,6 @@ if [ -f "$MEMDIR/MEMORY.md" ]; then
     fi
 fi
 
-# 9. STALE — WARN only, never a finding: modified under metadata: older than 30 days.
 if [ "$MODE" = structure ]; then
     days_from_civil() {
         local y=$1 m=$((10#$2)) d=$((10#$3)) era yoe doy doe
@@ -463,19 +396,10 @@ if [ "$MODE" = structure ]; then
         esac
     done < "$TMP/mods"
     [ "$n_unknown" -gt 0 ] && warn "modified unknown: $n_unknown topic file(s) have no parseable modified under metadata: (first:$unknown_names)"
-    printf 'structure: over-cap=%s unreachable=%s dead-md=%s dead-wiki=%s (links: md %s, wiki %s)\n' "$n_cap" "$n_unreach" "$n_deadmd" "$n_deadwiki" "$n_md_links" "$n_wiki_links"
+    printf 'structure: over-cap=%s unreachable=%s dead-md=%s dead-wiki=%s (links: md %s, wiki %s) skipped-sensitive=%s\n' "$n_cap" "$n_unreach" "$n_deadmd" "$n_deadwiki" "$n_md_links" "$n_wiki_links" "$n_sensitive"
 fi
 
-# 5. Collection freshness (best-effort, Rev2 D8). The orphaned-deny verdict is
-#    only as good as the substrate it greps; qmd findability of the luna
-#    collection is the structural guarantee that re-landed facts are
-#    discoverable. If the qmd CLI is present, warn when luna is absent. Skips
-#    cleanly on any failure or MEMORY_AUDIT_SKIP_QMD=1 (tests set the latter for
-#    hermeticity). Staleness (updated-age parsing) is a future refinement — only
-#    absence here.
 if [ "$MODE" = plain ] && [ "$QMD_SKIP" != "1" ] && command -v qmd >/dev/null 2>&1; then
-    # Group-bounded: a plain `qmd status` can wedge, and
-    # timeout(1) would orphan qmd's bun child.
     # shellcheck source=../lib/qmd-bounded.sh
     . "$HERE/../lib/qmd-bounded.sh"
     if qmd_status="$(qmd_bounded "${QMD_TIMEOUT_SECS:-60}" qmd status 2>/dev/null)"; then
@@ -484,14 +408,6 @@ if [ "$MODE" = plain ] && [ "$QMD_SKIP" != "1" ] && command -v qmd >/dev/null 2>
         fi
     fi
 fi
-
-# Deliberate omission (recorded, not forgotten — P2-12): criterion-3's
-# NORMALIZED ratio (lines-added / facts-captured, valid only in a >=10-fact
-# window) is NOT implemented. The raw weekly line-delta tripwire (check 3) is
-# the primary degeneration signal; the normalized ratio is second-order, and
-# its >=10-fact 7-day window is rarely met on this personal store, so it would
-# be a mostly-dormant soft signal adding noise. Raw weekly delta only. (Mirrors
-# the plan's existing omission note for criterion-5's after-day-30 sub-checks.)
 
 [ "$cannot" -eq 1 ] && { echo "memory-capture audit: $findings finding(s), and a check could not run"; exit 2; }
 [ "$findings" -eq 0 ] && { echo "memory-capture audit: clean"; exit 0; }

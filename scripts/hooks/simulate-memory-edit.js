@@ -16,9 +16,10 @@
 
 const fs = require('node:fs');
 
-// EOT. Terminates stdout so the caller's `$( )` capture has no trailing
-// newline to strip; the caller removes it again before validating.
 const SENTINEL = String.fromCharCode(4);
+
+const outIndex = process.argv.indexOf('--out');
+const outPath = outIndex > -1 ? process.argv[outIndex + 1] : null;
 
 let raw = '';
 process.stdin.on('data', (d) => { raw += d; });
@@ -26,31 +27,31 @@ process.stdin.on('end', () => {
   const payload = JSON.parse(raw);
   const input = payload.tool_input || {};
   let content = '';
-  // ENOENT = the index does not exist yet (a legitimate new file). Anything
-  // else (EACCES, EISDIR, EIO) means we cannot know the current content, so
-  // fail CLOSED — exit non-zero and let the caller deny as undecidable rather
-  // than simulating against a phantom empty file.
   try {
     content = fs.readFileSync(input.file_path, 'utf8');
   } catch (e) {
     if (e.code !== 'ENOENT') process.exit(1);
   }
 
-  const edits = Array.isArray(input.edits) ? input.edits : [input];
-  for (const e of edits) {
-    const oldStr = e.old_string;
-    const newStr = e.new_string;
-    if (!content.includes(oldStr)) process.exit(3);
-    // Literal splice, NOT String.replace(str, str): the latter expands `$&`,
-    // `$$`, "$`" and `$'` in the REPLACEMENT, so a new_string carrying any of
-    // them would simulate content the Edit tool never produces -> a false
-    // allow or deny. split/join is already literal; match it here.
-    if (e.replace_all) {
-      content = content.split(oldStr).join(newStr);
-    } else {
-      const i = content.indexOf(oldStr);
-      content = content.slice(0, i) + newStr + content.slice(i + oldStr.length);
+  if (payload.tool_name === 'Write') {
+    content = String(input.content);
+  } else {
+    const edits = Array.isArray(input.edits) ? input.edits : [input];
+    for (const e of edits) {
+      const oldStr = e.old_string;
+      const newStr = e.new_string;
+      if (!content.includes(oldStr)) process.exit(3);
+      if (e.replace_all) {
+        content = content.split(oldStr).join(newStr);
+      } else {
+        const i = content.indexOf(oldStr);
+        content = content.slice(0, i) + newStr + content.slice(i + oldStr.length);
+      }
     }
+  }
+  if (outPath) {
+    fs.writeFileSync(outPath, content);
+    return;
   }
   process.stdout.write(content + SENTINEL);
 });

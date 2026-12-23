@@ -9,16 +9,10 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/../guardrails/lib.sh"
 
-# Branch explicitly on rc so rc=2 (e.g., shallow clone with no local `main`)
-# fails closed rather than being silently demoted to "not merged".
 is_merged_into_main
 rc=$?
 case "$rc" in
     0)
-        # Use lib's _branch (single shared branch-read path) rather than
-        # `git branch --show-current`; show-current is worktree-correct under
-        # normal invocation but misreads the PRIMARY worktree's HEAD when
-        # GIT_DIR is aimed at the shared .git.
         branch=$(_branch)
         echo "WARNING: Branch '${branch}' appears to be already merged into 'main' (direct or squash)."
         echo "         You may be editing stale code. Check out a fresh branch off main if so."

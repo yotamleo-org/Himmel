@@ -17,7 +17,7 @@ index 482e1f0de..452e2370b 100644
    }
  });
 
-+test("button: HIMMEL-8365 a reply to a non-sudo bot message whose six digits exist only split by spaces or hyphens inside words is ordinary text", async () => {
++test("button: ACME-8365 a reply to a non-sudo bot message whose six digits exist only split by spaces or hyphens inside words is ordinary text", async () => {
 +  for (const text of ["do 8276 8277 next", "ticket 123-456 is done"]) {
 +    const b = buttons();
 +    expect(b.gate(reply(text, 99, { reply_to_bot: true }))).toBe(false);

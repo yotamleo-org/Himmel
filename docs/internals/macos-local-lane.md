@@ -83,12 +83,7 @@ bash $L fetch-results <dest>     # <suite>.log + <suite>.rc per suite
 bash $L stop
 ```
 
-Every call is bounded by `timeout` (start 120 s, boot 600 s, sync 300 s, suite 900 s,
-fetch 120 s, stop 60 s; override via `HIMMEL_MACOS_LANE_T_*`). Suite paths must be
-repo-relative `scripts/**/*.sh` with no `..` or shell metacharacters. The runner
-never reads or writes the real HOME or handover state: ssh runs with `-F /dev/null`,
-a lane-private key and `known_hosts`, and SSH is published on `127.0.0.1` only.
-`bash scripts/macos/macos-lane.sh plan` prints the effective settings.
+The timeouts (the `T_*` defaults, overridden via `HIMMEL_MACOS_LANE_T_*`), the suite-path rule, the private-HOME and ssh isolation and the `127.0.0.1`-only SSH port are in `scripts/macos/macos-lane.sh` (header, `run-suites`); `bash scripts/macos/macos-lane.sh plan` prints the effective settings.
 
 Tested by `scripts/macos/test-macos-lane.sh` (stubbed docker/ssh/rsync/timeout; no
 real container, KVM or network).

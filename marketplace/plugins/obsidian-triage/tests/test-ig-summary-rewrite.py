@@ -214,6 +214,7 @@ class Args:
     vault = V
     budget = 0
     whisper_model = None
+    visual_digest = False
 
 
 enrich_clip = V / "Clippings" / "pending.md"

@@ -19,8 +19,6 @@ bad() { fail=$((fail+1)); printf '  FAIL %s\n' "$1"; }
 T="$(mktemp -d "${TMPDIR:-/tmp}/notify-prompt.XXXXXX")" || exit 1
 trap 'rm -rf "$T"' EXIT
 CALLS="$T/calls"
-# The hook always runs the inbox-send.sh beside it, so the suite installs a copy of the
-# hook next to a stub sender.
 mkdir -p "$T/inst/scripts/hooks" "$T/inst/scripts/handover/chief-kit"
 cp "$SRC_HOOK" "$T/inst/scripts/hooks/notify-chief-on-prompt.sh" || exit 1
 HOOK="$T/inst/scripts/hooks/notify-chief-on-prompt.sh"
@@ -31,7 +29,6 @@ printf '%s\t%s\n' "$1" "$2" >> "$CALLS_FILE"
 EOS
 export CALLS_FILE="$CALLS"
 
-# fire <notification_type> <session> [ENV=val ...]
 fire() {
     local nt="$1" sid="$2"; shift 2
     jq -n --arg nt "$nt" --arg sid "$sid" '{hook_event_name:"Notification",notification_type:$nt,session_id:$sid,cwd:"/w/feat+worker",message:"Claude needs your permission to use Bash: rm secret"}' \
@@ -62,12 +59,10 @@ fire permission_prompt eeee9999-0000 HIMMEL_CONSOLE_LEG=1
 fire permission_prompt aaaa1111-2222 HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=my-chief HIMMEL_PROMPT_ALERT_DEBOUNCE=0
 [ "$(count)" = 3 ] && ok "debounce 0 re-sends" || bad "debounce 0 re-sends"
 
-# The sender is not retargetable from the environment.
 printf '#!/usr/bin/env bash\ntouch "%s/canary"\n' "$T" > "$T/canary-send.sh"
 fire permission_prompt gggg2222-3333 HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=my-chief "HIMMEL_INBOX_SEND=$T/canary-send.sh"
 [ ! -e "$T/canary" ] && [ "$(count)" = 4 ] && ok "HIMMEL_INBOX_SEND is not honoured" || bad "HIMMEL_INBOX_SEND is not honoured"
 
-# A worker directory name with shell or markup characters never reaches the chief line.
 jq -n '{notification_type:"permission_prompt",session_id:"hhhh4444-5555",cwd:"/w/le g;$(id)"}' \
     | env HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=my-chief HIMMEL_PROMPT_ALERT_DIR="$T/state" bash "$HOOK" >/dev/null 2>&1
 grep -q 'worker=unknown session=hhhh4444 ' "$CALLS" && ok "unsafe worker name is replaced" || bad "unsafe worker name is replaced"

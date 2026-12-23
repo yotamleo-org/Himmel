@@ -20,7 +20,6 @@ fails=0
 pass() { echo "  ok   — $1"; }
 fail() { echo "  FAIL — $1"; fails=$((fails + 1)); }
 
-# assert_rc <expected-rc> <label> -- <command...>
 assert_rc() {
   local want="$1" label="$2"; shift 3
   local out rc
@@ -41,21 +40,6 @@ assert_contains() {
   esac
 }
 
-# ---------------------------------------------------------------------------
-# fixture builders
-# ---------------------------------------------------------------------------
-
-# De-hook a repo: a machine-wide core.hooksPath (e.g. tokensave's own
-# init/sync hooks, wired into EVERY repo on this box) would otherwise fire on
-# every checkout/commit these throwaway fixtures make — each spawning a real
-# background process, which is slow and leaves locked .tokensave files behind
-# that then fail this script's own `rm -rf` cleanup. Pointing hooksPath back
-# at the repo's actual .git/hooks (a fresh `git init`/`git clone` leaves it
-# holding only inert *.sample files — or empty when init.templateDir is pinned
-# empty, which the test-env perf pins do; empty is strictly more inert)
-# restores git's real default. Called BEFORE the first checkout in a freshly
-# cloned repo (not just alongside git_id) because post-checkout is exactly one
-# of the hooks in question.
 de_hook() {
   git -C "$1" config core.hooksPath .git/hooks
 }
@@ -63,43 +47,15 @@ de_hook() {
 git_id() {
   git -C "$1" config user.email "test@example.com"
   git -C "$1" config user.name "Test"
-  # Local-only, never global: a machine with commit.gpgsign=true (SSH signing
-  # through an agent, e.g. 1Password) would otherwise block every fixture
-  # commit below on an interactive signing prompt — exactly the kind of
-  # dependency a hermetic test must not have.
   git -C "$1" config commit.gpgsign false
   de_hook "$1"
 }
 
-# clone_fork <upstream-dir> <fork-dir>
-#   De-hooks the clone BEFORE the checkout that follows it (see de_hook) —
-#   plain git_id (called after checkout in the original, pre-fix version of
-#   this fixture) was too late: post-checkout had already fired.
 clone_fork() {
   git clone --quiet "$1" "$2" >/dev/null 2>&1
   de_hook "$2"
 }
 
-# make_repos <case> <root>
-#   Builds $root/upstream and $root/fork as real git repos. upstream always
-#   carries a base commit tagged 1.0.0. $root/fork is checked out AT 1.0.0
-#   and then diverges per <case>. Prints the fork's tip SHA (the "pinned
-#   commit" the fixture registry will point at).
-#
-#   additive  — upstream advances an UNRELATED file (OTHER.md), tags 1.1.0;
-#               fork adds a brand-new file (EXTRA.md). Clean rebase, additive.
-#   modify    — upstream advances OTHER.md, tags 1.1.0; fork EDITS README.md
-#               (a file that already existed at the base). Clean rebase
-#               (upstream never touched README.md), but NOT additive.
-#   conflict  — upstream ADDS NEWFILE.md with content X, tags 1.1.0; fork
-#               (branched before that commit) ALSO adds NEWFILE.md, with
-#               different content. The fork's own delta is pure addition
-#               (additive by this script's definition — a property of the
-#               delta against ITS OWN base, not the rebase target), but
-#               replaying it onto 1.1.0 is a genuine add/add conflict.
-#   none      — upstream has only tag 1.0.0 (never advances); fork == base,
-#               no fork-only commits at all. Used for the "nothing to do"
-#               case.
 make_repos() {
   local case="$1" root="$2" upstream fork
   upstream="$root/upstream"
@@ -162,17 +118,6 @@ make_repos() {
   esac
 }
 
-# make_registry <root> <pin-sha-or-empty> [synced_base] [pin-file-mode]
-#   Writes $root/scripts/lib/fakefork-bin.sh + $root/scripts/upstreams.json,
-#   the latter pointing fork_repo/upstream_repo at $root/fork and
-#   $root/upstream (local paths — git handles these as ordinary remotes) and
-#   work_dir at ${RESYNC_TEST_WORKROOT} (expanded via the env var set by the
-#   caller), exercising the same $VAR-expansion path a real machine uses.
-#   pin-file-mode: "single" (default, one SHA occurrence), "ref" (an
-#   installable tag in marketplace.json via pin_ref_template), "missing" (no
-#   occurrence), "double" (two SHA occurrences), "ref_double" (two ref-sourced
-#   plugins → pin_ref_template matches twice), "no-fork" (entry with no fork
-#   block at all).
 make_registry() {
   local root="$1" pin_sha="${2:-}" synced_base="${3:-1.0.0}" pin_mode="${4:-single}"
   mkdir -p "$root/scripts/lib" "$root/marketplace/.claude-plugin"
@@ -180,10 +125,6 @@ make_registry() {
   case "$pin_mode" in
     single)
       # shellcheck disable=SC2016
-      # Single-quoted on purpose: ${FAKEFORK_REF:-...} must land in the
-      # fixture FILE literally (the pin literal resync-fork.sh regexes for),
-      # not be expanded by this shell — the %s from printf's arg is what
-      # supplies the SHA.
       printf '_fakefork_ref() { printf "%%s\\n" "${FAKEFORK_REF:-%s}"; }\n' "$pin_sha" \
         > "$root/scripts/lib/fakefork-bin.sh"
       ;;
@@ -192,9 +133,6 @@ make_registry() {
         > "$root/marketplace/.claude-plugin/marketplace.json"
       ;;
     ref_double)
-      # Two ref-sourced plugins → the pin_ref_template regex ("ref":"{ref}")
-      # matches twice → PIN_AMBIGUOUS via the REF value regex (distinct from
-      # the sha "double" mode, which exercises the hex value regex).
       printf '{"plugins":[{"name":"fakefork","source":{"ref":"%s"}},{"name":"fakefork2","source":{"ref":"%s"}}]}\n' "$pin_sha" "$pin_sha" \
         > "$root/marketplace/.claude-plugin/marketplace.json"
       ;;
@@ -252,8 +190,6 @@ run_resync() {
     DRIFT_REPO_ROOT="$root" DRIFT_REGISTRY="$root/scripts/upstreams.json" \
     bash "$RESYNC" "$@"
 }
-
-# ---------------------------------------------------------------------------
 
 echo "[test-resync-fork] usage + arg validation"
 assert_rc 2 "no args is a usage error" -- bash "$RESYNC"
@@ -314,9 +250,6 @@ root=$(mktemp -d)
 make_repos additive "$root"
 sha=$(git -C "$root/fork" rev-parse HEAD)
 make_registry "$root" "$sha"
-# RESYNC_TEST_WORKROOT deliberately left UNSET: the registry's work_dir
-# template is "${RESYNC_TEST_WORKROOT}", so an unresolved var collapses to ''
-# via expand() -- the exact HOME-unset scenario the guard exists for.
 out=$( (unset RESYNC_TEST_WORKROOT; DRIFT_REPO_ROOT="$root" \
   DRIFT_REGISTRY="$root/scripts/upstreams.json" bash "$RESYNC" fakefork) 2>&1); rc=$?
 if [ "$rc" -eq 2 ]; then pass "unresolved work_dir is rc=2"; else fail "unresolved work_dir — expected rc=2 got $rc: $out"; fi
@@ -390,7 +323,6 @@ if [ -f "$root/scripts/lib/fakefork-bin.sh" ]; then
 else
   fail "pin_file disappeared"
 fi
-# The scratch clone should exist (work_dir expansion via ${RESYNC_TEST_WORKROOT}).
 if [ -d "$root/scratch/fakefork/.git" ]; then
   pass "work_dir \${VAR} expansion produced a real scratch clone"
 else
@@ -431,8 +363,6 @@ echo "[test-resync-fork] --target OLDER than synced_base is refused, never rebas
 root=$(mktemp -d)
 make_repos additive "$root"
 sha=$(git -C "$root/fork" rev-parse HEAD)
-# synced_base=1.1.0 (the newer tag the "additive" fixture also creates);
-# --target 1.0.0 asks to resync onto an OLDER upstream tag than that.
 make_registry "$root" "$sha" "1.1.0"
 out=$(run_resync "$root" fakefork --target 1.0.0 2>&1); rc=$?
 if [ "$rc" -eq 2 ]; then pass "--target older than synced_base is rc=2"; else fail "--target 1.0.0 (older than synced_base 1.1.0) — expected rc=2 got $rc: $out"; fi
@@ -524,18 +454,8 @@ else
 fi
 rm -rf "$root"
 
-# ---------------------------------------------------------------------------
-# --sync: a carried fork is synced automatically — gh repo sync
-# of the fork's default branch, then a rebase of our commits onto upstream,
-# pushed straight to the fork branch. A conflict stops and reports; a fork
-# with no carried commits says use-upstream. It never opens a PR. Local bare
-# repos stand in for GitHub (RESYNC_GIT_BASE); gh is a logging stub.
-# ---------------------------------------------------------------------------
 echo "== --sync =="
 
-# sync_fixture <root> <carried-file> — Up/fake (main: a.txt) and its fork
-# yotamleo-org/fake with branch himmel-main carrying one commit that writes
-# <carried-file>; upstream then advances by editing a.txt.
 sync_fixture() {
   local r="$1" carried="$2" w
   mkdir -p "$r/git/Up" "$r/git/yotamleo-org" "$r/himmel/scripts/guardrails" "$r/bin"
@@ -582,8 +502,6 @@ assert_contains "$(cat "$root/gh.log")" "repo sync yotamleo-org/fake --branch ma
 case "$(cat "$root/gh.log")" in *"pr create"*) fail "--sync opened a PR" ;; *) pass "--sync never opens a PR" ;; esac
 rm -rf "$root"
 
-# gh repo sync moved the fork default, then the push is rejected: the error
-# must not claim nothing moved.
 root=$(mktemp -d "${TMPDIR:-/tmp}/resync-sync.XXXXXX") || exit 1
 sync_fixture "$root" ours.txt
 mkdir -p "$root/git/yotamleo-org/fake.git/hooks"
@@ -595,8 +513,6 @@ assert_contains "$out" "yotamleo-org/fake@main was already synced, himmel-main u
 case "$out" in *"nothing moved"*) fail "--sync push failure after gh repo sync says nothing moved" ;; *) pass "--sync push failure does not claim nothing moved" ;; esac
 rm -rf "$root"
 
-# The fork's default branch (main) has no upstream counterpart (upstream
-# default v8): gh repo sync would fail, so it is skipped and the push happens.
 root=$(mktemp -d "${TMPDIR:-/tmp}/resync-sync.XXXXXX") || exit 1
 sync_fixture "$root" ours.txt
 git -C "$root/git/Up/fake.git" branch -q -m main v8
@@ -632,8 +548,6 @@ fi
 case "$(cat "$root/gh.log")" in *"pr create"*) fail "--sync conflict opened a PR" ;; *) pass "--sync conflict never opens a PR" ;; esac
 rm -rf "$root"
 
-# A rebase that fails with no unmerged paths (here: a pre-rebase hook in the
-# caller's git config refuses it) is not a conflict: rc=2 with git's output.
 root=$(mktemp -d "${TMPDIR:-/tmp}/resync-sync.XXXXXX") || exit 1
 sync_fixture "$root" ours.txt
 mkdir -p "$root/hooks"

@@ -1,21 +1,6 @@
 #!/usr/bin/env bash
-# scripts/usage/reread-report.sh -- per-session, per-hour table of cache re-read
-# tokens from the Claude Code session transcripts. Read-only: it opens
-# transcripts, never writes one and keeps no state.
-#
-# Usage:
-#   reread-report.sh [--projects <dir>] [--day YYYY-MM-DD] [--json] [--top <n>]
-#
-# One row per (session, local hour): cache-read tokens, turns, the average
-# context a turn re-read (input + cache read + cache write, summed per turn and
-# divided by the turns) and the session's role. A session's subagent turns are
-# folded into its row. Days and hours are local time (TZ is honoured).
-#
-# A session with no title has role unknown. A turn or title line that does not
-# parse, a usage block the shared reader refuses and a turn with no usable
-# timestamp are skipped and counted in totals.skipped_malformed.
-#
-# Exit: 0 printed, 2 a bad argument.
+# scripts/usage/reread-report.sh -- per-session, per-hour table of cache re-read tokens from the Claude Code transcripts.
+# Read-only: it opens transcripts, never writes one and keeps no state. Usage: [--projects <dir>] [--day YYYY-MM-DD] [--json] [--top <n>]; local-time hours (TZ honoured); a malformed turn/title line, an unreadable usage block or a turn with no usable timestamp is skipped and counted in totals.skipped_malformed. Exit: 0 printed, 2 a bad argument.
 # Platform guard: bash 3.2-safe wrapper + node.
 set -uo pipefail
 

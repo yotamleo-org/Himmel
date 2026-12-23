@@ -1,11 +1,5 @@
 #!/usr/bin/env bash
-# test-rerun-hybrid.sh -- B7 of the RAG pilot: the separately capped old-75 S rerun (R5). The
-# queries go through the real S wrapper path (preflight, target checks, key injected into the
-# qmd child only, the shared classifier, the pin filter) on fresh disposable copies, but the qmd
-# is a fake (fixtures/rerun/fake-qmd-rerun) and the key meter a fixture command: no network, no
-# model, fetchOpenRouterKey is never reached. HIMMEL_BILLED_OK is never set: the run path is
-# driven through the library; the CLI is checked only for its refusal.
-#
+# test-rerun-hybrid.sh -- B7 of the RAG pilot: the separately capped old-75 S rerun (R5) against a fake qmd; no network, no model, never billed.
 # Platform guard: Linux bash; SKIPs loudly without the pinned qmd (its config loader) or bwrap.
 set -uo pipefail
 
@@ -176,7 +170,7 @@ printf 'r5 go\n' > "$W/r5-go"
 printf '{"g3": "PASS"}\n' > "$W/g3.json"; printf '{"g3": "INCOMPLETE"}\n' > "$W/g3-incomplete.json"
 gates() { python3 -I -c 'import json,sys; g={"g0": "READY", "g0_stance": "eval-only-reachable", "g1": True, "g1_evidence": "fixture: the free fixes are merged", "g3_report": sys.argv[2], "r5_go": sys.argv[3]}; [g.__setitem__(*kv.split("=",1)) for kv in sys.argv[4:]]; json.dump(g, open(sys.argv[1],"w"))' "$@"; }
 gates "$W/gates.json" "$W/g3.json" "$W/r5-go"
-lib() { # <name> <questions> <price> [gates] [settle seconds] -- the run path through the library (no opt-in set)
+lib() {
   rm -f "$W/fake/calls.log" "$W/fake/reads.log"; printf '%s\n' "$3" > "$W/fake/price.txt"
   python3 -I - "$RH" "$1" "$2" "$W" "${4:-$W/gates.json}" "${5:-0}" "$FX/meter" <<'EOF'
 import argparse, importlib.machinery, importlib.util, json, sys

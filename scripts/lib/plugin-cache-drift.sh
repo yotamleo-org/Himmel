@@ -2,20 +2,6 @@
 # plugin-cache-drift.sh — the one place that decides whether an installed
 # plugin cache differs from the checkout's plugin tree at the same version.
 # Sourced by himmel-update.sh and himmel-doctor.sh. Bash 3.2 and BSD tools safe.
-#
-# plugin_cache_drift <checkout plugin dir> <cache dir>
-#   Compares the whole tree, both directions. A completed compare prints one line
-#   per drifting path and returns 0, with or without drift:
-#     D <path>  in both trees, bytes differ or the cache lost the executable bit
-#     M <path>  the checkout ships it, the cache lacks it
-#     X <path>  only the cache has it
-#   Any read or git error, or a path with a newline (or one git quotes), returns
-#   non-zero and prints nothing: the caller treats that as drift of unknown files.
-#   The checkout ships its files and symlinks; under a .git entry, only those git lists as
-#   tracked or unignored, and a cache-only path the checkout's ignore rules cover
-#   is not drift. Skipped in both trees: node_modules/, __pycache__/, .git/, and
-#   Claude Code's own cache files .in_use/ and .orphaned_at. The body is a
-#   subshell with one locale, so sort and comm order the same way.
 
 _pcd_walk() {
     local nl='

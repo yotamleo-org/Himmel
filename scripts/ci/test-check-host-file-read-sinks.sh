@@ -28,7 +28,6 @@ if [ ! -f "$CHECK" ]; then
   exit 1
 fi
 
-# case_repo <base-fixture> <added-fixture>; leaves cwd in the repo.
 n=0
 case_repo() {
   n=$((n + 1))
@@ -45,7 +44,6 @@ case_repo() {
 
 run_check() { OUT="$(timeout 10 bash "$CHECK" --range HEAD~1 2>&1)"; RC=$?; }
 
-# --- must-flag: the PR 2878 launcher shape (a host file read as a prompt) --------
 case_repo base flag-argv-cat
 run_check
 [ "$RC" -eq 1 ] && ok "cat \"\$1\" is flagged" || bad "cat \"\$1\" not flagged (rc=$RC): $OUT"
@@ -139,8 +137,6 @@ case_repo base flag-env-prefix-stub
 run_check
 [ "$RC" -eq 1 ] && ok "the PR 3461 stub line (assignment as a run argument) is flagged and needs a read-sink-ok marker" || bad "run-argument assignment hid the read (rc=$RC): $OUT"
 
-# --- must-pass --------------------------------------------------------------------
-# Real lines from PRs 3460 and 3461 (each needed a read-sink-ok marker before).
 case_repo base pass-tempdir-multi-export
 run_check
 [ "$RC" -eq 0 ] && ok "a name assigned second on an export line is assigned" || bad "multi-export temp read flagged (rc=$RC): $OUT"
@@ -177,12 +173,10 @@ case_repo base pass-clean
 run_check
 [ "$RC" -eq 0 ] && ok "a clean diff passes" || bad "clean diff flagged (rc=$RC): $OUT"
 
-# Only ADDED lines count: a pre-existing sink in the base must not block.
 case_repo pass-preexisting.base pass-preexisting
 run_check
 [ "$RC" -eq 0 ] && ok "a pre-existing sink is not re-flagged" || bad "pre-existing sink flagged (rc=$RC): $OUT"
 
-# A moved file keeps its old lines: only the line added in the move is read.
 n=$((n + 1))
 {
   mkdir -p "$SCRATCH/r$n/old" && cd "$SCRATCH/r$n" &&
@@ -199,7 +193,6 @@ case "$RC:$OUT" in
   *) bad "the line added in a move is not flagged (rc=$RC): $OUT" ;;
 esac
 
-# --- a reader operand with no variable name must not hang the gate ------------------
 case_repo base pass-length-control
 run_check
 [ "$RC" -eq 0 ] && ok "a C-style loop bounded by a plain variable passes" || bad "length-loop control rc=$RC: $OUT"
@@ -213,9 +206,31 @@ case_repo base nameless-length-loop
 run_check
 [ "$RC" -eq 0 ] && ok "a loop bounded by a length expansion passes" || bad "length-expansion loop rc=$RC: $OUT"
 
-# --- fail-closed---------------------------------------------------------------------
 OUT="$(timeout 10 bash "$CHECK" --range no-such-ref 2>&1)"; RC=$?
 [ "$RC" -ne 0 ] && ok "an unresolvable base fails closed" || bad "unresolvable base passed"
+
+hook="$(awk '$1 == "-" && $2 == "id:" { on = ($3 == "host-file-read-sinks-push") } NF == 0 { on = 0 } on' "$ROOT/.pre-commit-config.yaml")"
+entry="$(sed -n 's/^ *entry: //p' <<< "$hook")"
+case "$hook" in
+  *"always_run: true"*"stages: [pre-push]"*) ok "the pre-push hook always runs" ;;
+  *) bad "no always_run pre-push hook host-file-read-sinks-push: $hook" ;;
+esac
+push_hook() {
+  case_repo base "$1"
+  {
+    mkdir -p scripts/ci && cp "$CHECK" scripts/ci/ &&
+    git update-ref refs/remotes/origin/main HEAD~1
+  } || { echo "FAIL - push repo setup failed ($1)" >&2; exit 1; }
+  if [ -z "$entry" ]; then OUT="no hook entry"; RC=127; return; fi
+  OUT="$(timeout 10 bash -c "$entry" 2>&1)"; RC=$?
+}
+push_hook flag-argv-cat
+case "$RC:$OUT" in
+  1:*"launch.sh:3"*) ok "pre-push refuses an unannotated read sink" ;;
+  *) bad "pre-push let the sink through (rc=$RC): $OUT" ;;
+esac
+push_hook pass-length-control
+[ "$RC" -eq 0 ] && ok "pre-push passes a branch that adds no sink" || bad "clean push refused (rc=$RC): $OUT"
 
 [ "$fails" -eq 0 ] && { echo "all passed"; exit 0; }
 echo "$fails failed" >&2

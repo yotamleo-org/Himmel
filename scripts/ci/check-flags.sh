@@ -4,12 +4,9 @@
 #   unregistered a flag read in code (himmel_flag <n>, himmel_flag("n"), himmelFlag('n'),
 #                HIMMEL_FLAG_<N>) that the registry does not list
 #   unread       a registered flag that no code reads
-#   forbidden    a flag read under scripts/hooks/, in a gate script (scripts/cr/,
-#                merge-on-green.sh, go.sh, merge-forward-check.sh) or on a path in ci-trust-paths.txt or
-#                ci-trust-paths-core.txt, or in a file one of those sources or execs by a literal
-#                path (one level down): a flag never wraps a safety rail
-#   malformed / duplicate   a registry row that is not 7 columns, has a default other than
-#                on|off, a kind other than feature|content, a bad date, or repeats a name
+#   forbidden    a behaviour flag read on a trust path or one of its literal helpers,
+#                an operator flag read via env, or a behaviour flag read via policy
+#   malformed / duplicate   invalid lifecycle, expiry, scope, name, default or duplicate
 #
 # Usage: check-flags.sh [--root DIR] [--today YYYY-MM-DD]
 # Not a read: the readers (scripts/lib/flags.{sh,py,mjs}), the registry, this script, markdown,
@@ -45,7 +42,6 @@ REG="$ROOT/scripts/lib/flags.tsv"
 SCRATCH="$(tmpdir)" || { echo "check-flags: cannot allocate scratch (fail-closed)" >&2; exit 2; }
 trap 'rm -rf "$SCRATCH"' EXIT
 findings=0
-# real_date YYYY-MM-DD: month 01-12 and a day that month has (leap years counted)
 real_date() {
   local y="${1%%-*}" m d max
   m=$((10#${1:5:2})); d=$((10#${1:8:2}))
@@ -58,7 +54,6 @@ real_date() {
   [ "$d" -le "$max" ]
 }
 finding() { printf 'FAIL %s\n' "$1"; findings=$((findings + 1)); }
-# day_num YYYY-MM-DD: a day count (days from civil), so two dates subtract to the days between them
 day_num() {
   local y m d
   y=$((10#${1:0:4})); m=$((10#${1:5:2})); d=$((10#${1:8:2}))
@@ -66,33 +61,39 @@ day_num() {
   echo $((365 * y + y / 4 - y / 100 + y / 400 + (153 * (m - 3) + 2) / 5 + d))
 }
 
-# --- registry ---
 NAMES="$SCRATCH/names"; : > "$NAMES"
+OPERATORS="$SCRATCH/operators"; : > "$OPERATORS"
 while IFS= read -r line || [ -n "$line" ]; do
   case "$line" in ''|'#'*) continue ;; esac
   name="$(printf '%s' "$line" | cut -f1)"
   ncols="$(printf '%s' "$line" | awk -F'\t' '{print NF}')"
   default="$(printf '%s' "$line" | cut -f2)"
   kind="$(printf '%s' "$line" | cut -f3)"
-  owner="$(printf '%s' "$line" | cut -f4)"
-  removal="$(printf '%s' "$line" | cut -f5)"
-  expires="$(printf '%s' "$line" | cut -f6)"
-  if [ "$ncols" -ne 7 ] || ! printf '%s' "$name" | grep -Eq '^[a-z][a-z0-9_]*$' \
+  expires="$(printf '%s' "$line" | cut -f4)"
+  scope="$(printf '%s' "$line" | cut -f5)"
+  case "$ncols:$kind" in
+    5:feature|5:content) kind=rollout; scope=behaviour ;;
+    6:rollout|6:permanent) ;;
+    *) kind=invalid ;;
+  esac
+  if ! grep -Eq '^[a-z][a-z0-9_]*$' <<< "$name" \
      || { [ "$default" != on ] && [ "$default" != off ]; } \
-     || { [ "$kind" != feature ] && [ "$kind" != content ]; } \
-     || [ -z "$owner" ] || [ -z "$removal" ] \
-     || ! printf '%s' "$expires" | grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' || ! real_date "$expires"; then
-    finding "malformed: ${name:-?} (want 7 tab-separated columns: name, default on|off, kind feature|content, owner, removal, expires YYYY-MM-DD, description)"
+     || { [ "$scope" != operator ] && [ "$scope" != behaviour ]; } \
+     || [ "$kind" = invalid ] || { [ "$kind" = permanent ] && [ "$expires" != - ]; } \
+     || { [ "$kind" = rollout ] && { ! grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' <<< "$expires" || ! real_date "$expires"; }; }; then
+    finding "malformed: ${name:-?} (want name, on|off, rollout|permanent, YYYY-MM-DD|-, operator|behaviour, description)"
     continue
   fi
   if grep -qxF "$name" "$NAMES"; then finding "duplicate: $name"; continue; fi
   printf '%s\n' "$name" >> "$NAMES"
+  [ "$scope" != operator ] || printf '%s\n' "$name" >> "$OPERATORS"
+  [ "$kind" != permanent ] || continue
   [ "$expires" \< "$TODAY" ] && finding "expired: $name (expires $expires, today $TODAY; remove the flag or file the flip)"
   left=$(($(day_num "$expires") - $(day_num "$TODAY")))
+  [ "$left" -le 14 ] || finding "expiry: $name (rollout exceeds 14 days)"
   if [ "$left" -ge 0 ] && [ "$left" -le 3 ]; then printf 'WARN flag %s expires %s (in %d days)\n' "$name" "$expires" "$left"; fi
 done < "$REG"
 
-# --- code reads ---
 FILES="$SCRATCH/files"
 if git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1; then
   git -C "$ROOT" ls-files -z -co --exclude-standard
@@ -107,22 +108,22 @@ fi | while IFS= read -r -d '' f; do
   | grep -Ev '^scripts/lib/flags\.(sh|py|mjs|tsv)$|^scripts/ci/(check-flags|test-check-flags)\.sh$|^scripts/lib/test-flags\.sh$|\.md$|(^|/)test-[^/]*$|\.test\.[a-z]+$|(^|/)(fixtures|tests|test|node_modules)/' > "$FILES"
 [ ! -e "$SCRATCH/newline-name" ] || { echo "check-flags: a file name holds a newline and cannot be scanned (fail-closed)" >&2; exit 2; }
 
-READS="$SCRATCH/reads"; : > "$READS"   # <name>\t<file>
+READS="$SCRATCH/reads"; : > "$READS"
 if [ -s "$FILES" ]; then
   PATS="$SCRATCH/patterns"; RAW="$SCRATCH/raw"
   printf '%s\n' \
-    'himmel_flag[[:space:]]+["'"'"']?[a-z][a-z0-9_]*' \
-    'himmel_?[fF]lag\([[:space:]]*["'"'"'][a-z][a-z0-9_]*' \
+    '(himmel_flag|policy_feature)[[:space:]]+["'"'"']?[a-z][a-z0-9_]*' \
+    '(himmel_?[fF]lag|policyFeature)\([[:space:]]*["'"'"'][a-z][a-z0-9_]*' \
     'HIMMEL_FLAG_[A-Z][A-Z0-9_]*' > "$PATS"
-  # grep exits 1 for "no match" (fine) and 2 for an error (unreadable file): only 2 fails the scan
   # shellcheck disable=SC2016  # the sh -c body is literal; $0 and "$@" expand in the child
   tr '\n' '\0' < "$FILES" | (cd "$ROOT" && xargs -0 sh -c 'grep -IHoE -f "$0" -- "$@"; [ "$?" -le 1 ]' "$PATS") > "$RAW" \
     || { echo "check-flags: the source scan failed (an unreadable file?) (fail-closed)" >&2; exit 2; }
   awk -F: '{
       file = $1; m = substr($0, length(file) + 2)
+      source = (m ~ /^HIMMEL_FLAG_/ ? "env" : (m ~ /^policy/ ? "policy" : "reader"))
       if (m ~ /^HIMMEL_FLAG_/) { sub(/^HIMMEL_FLAG_/, "", m); n = tolower(m) }
-      else { sub(/^himmel_?[fF]lag/, "", m); sub(/^[^a-z]+/, "", m); n = m }
-      print n "\t" file
+      else { sub(/^(himmel_?[fF]lag|policy_feature|policyFeature)/, "", m); sub(/^[^a-z]+/, "", m); n = m }
+      print n "\t" file "\t" source
     }' "$RAW" | sort -u > "$READS"
 fi
 
@@ -135,21 +136,21 @@ GATE_RE='^scripts/hooks/|^scripts/cr/|(^|/)merge-on-green\.sh$|(^|/)go\.sh$|(^|/
 GATES="$SCRATCH/gates"
 { grep -E "$GATE_RE" "$FILES"; [ -s "$TRUST" ] && grep -E -f "$TRUST" "$FILES"; } | sort -u > "$GATES"
 
-while IFS="$(printf '\t')" read -r name file; do
+while IFS="$(printf '\t')" read -r name file source; do
   [ -n "$name" ] || continue
   if ! grep -qxF "$name" "$NAMES"; then
     finding "unregistered: $name read in $file (add a row to scripts/lib/flags.tsv)"
   fi
-  if printf '%s\n' "$file" | grep -Eq "$GATE_RE" \
-     || { [ -s "$TRUST" ] && printf '%s\n' "$file" | grep -Eq -f "$TRUST"; }; then
-    finding "forbidden: $name read in $file (a flag never wraps a hook, a gate or a ci-trust-paths path)"
+  if grep -qxF "$name" "$OPERATORS"; then
+    [ "$source" != env ] || finding "forbidden: $name read in $file (operator flags require the policy reader)"
+    continue
+  fi
+  if [ "$source" = policy ] || grep -Eq "$GATE_RE" <<< "$file" \
+     || { [ -s "$TRUST" ] && grep -Eq -f "$TRUST" <<< "$file"; }; then
+    finding "forbidden: $name read in $file (behaviour flags cannot control policy or trust paths)"
   fi
 done < "$READS"
 
-# one level down: a file a gate sources or execs by a literal path is checked as that gate.
-# A settings.json permission row (`"Bash(bash scripts/x.sh:*)"`) names a script without running it, so it is no reach.
-# The path is read after `.`, source, bash, sh, exec or python3 (options skipped): a bare relative path
-# resolves against the gate's directory, `scripts/...` against the root, and `"$VAR/x"` against both.
 norm_path() {
   local IFS=/ p o=""
   for p in $1; do
@@ -161,7 +162,6 @@ norm_path() {
 while IFS= read -r gate; do
   [ -r "$ROOT/$gate" ] || continue
   gdir="$(dirname "$gate")"
-  # a settings.json `"Bash(...)"` permission row (one per line) names a script without running it
   grep -vE '^[[:space:]]*"Bash\(' "$ROOT/$gate" 2>/dev/null \
     | grep -oE '(^|[;&|({[:space:]])((\.|source|bash|sh|exec|python3)([[:space:]]+-[A-Za-z]+)*[[:space:]]+)+"?(\$\{?[A-Za-z_][A-Za-z0-9_]*\}?/)?[A-Za-z0-9_./-]+' \
     | sed -E 's/.*[[:space:]]"?//' | sort -u | while IFS= read -r ref; do
@@ -174,6 +174,7 @@ while IFS= read -r gate; do
       [ "$helper" != "$gate" ] || continue
       grep -qxF "$helper" "$GATES" && continue
       awk -F'\t' -v f="$helper" '$2 == f {print $1}' "$READS" | while IFS= read -r name; do
+        grep -qxF "$name" "$OPERATORS" && continue
         printf 'forbidden: %s read in %s (reached from %s)\n' "$name" "$helper" "$gate"
       done
     done
@@ -182,7 +183,7 @@ done < "$GATES" | sort -u > "$SCRATCH/reached"
 while IFS= read -r line; do finding "$line"; done < "$SCRATCH/reached"
 
 while IFS= read -r name; do
-  cut -f1 "$READS" | grep -qxF "$name" || finding "unread: $name (registered, but no code reads it; delete the row or add the read)"
+  grep -q "^$name$(printf '\t')" "$READS" || finding "unread: $name (registered, but no code reads it; delete the row or add the read)"
 done < "$NAMES"
 
 [ "$findings" = 0 ] && { echo "check-flags: OK ($(wc -l < "$NAMES" | tr -d ' ') flag(s) registered)"; exit 0; }

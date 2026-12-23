@@ -19,6 +19,7 @@
 # quoted --only arguments in each wrapper's source is equivalent to what the
 # suite would actually accept.
 set -uo pipefail
+export HEADED_ARM_CPUSLICE=off
 cd "$(dirname "$0")" || exit 1
 
 all_sections=$(bash test-arm-resume.sh --list) || {

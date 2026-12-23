@@ -90,7 +90,7 @@ expect_rc "whitespace-only model exits 0" 0
 expect_silent "whitespace-only model silent"
 
 echo "== normalization, aliases, and provider slugs =="
-for m in opus sonnet haiku fable OPUS "opus[1m]" "claude-opus-5-5[1m]" "CLAUDE-SONNET-5-5" "anthropic/claude-opus-5.5" "anthropic/claude-haiku-5.5"; do
+for m in opus sonnet haiku fable OPUS "opus[1m]" "claude-opus-5-5[1m]" "CLAUDE-SONNET-5-5" "CLAUDE-SONNET-5-6" "anthropic/claude-sonnet-5.6" "anthropic/claude-opus-5.5" "anthropic/claude-haiku-5.5"; do
   run_sh check --model "$m"
   expect_rc "normalized $m passes" 0
   expect_silent "normalized $m silent"
@@ -98,9 +98,12 @@ done
 run_sh resolve --model "anthropic/claude-sonnet-5.5"
 expect_rc "resolve openrouter slug exits 0" 0
 expect_eq "resolve openrouter slug returns canonical id" "claude-sonnet-5-5"
+run_sh resolve --model "anthropic/claude-sonnet-5.6"
+expect_rc "resolve Sonnet 5.6 openrouter slug exits 0" 0
+expect_eq "resolve Sonnet 5.6 openrouter slug returns canonical id" "claude-sonnet-5-6"
 run_sh resolve --model "opus[1m]"
 expect_rc "resolve alias[1m] exits 0" 0
-expect_eq "resolve alias[1m] returns canonical id" "claude-opus-5-5"
+expect_eq "resolve alias[1m] returns canonical id" "claude-opus-5-6"
 
 echo "== lane restriction (I6 / R7 unit) =="
 for m in claude-fable-5-1 anthropic/claude-fable-5.1; do
@@ -109,36 +112,36 @@ for m in claude-fable-5-1 anthropic/claude-fable-5.1; do
   expect_silent "$m on openrouter silent"
 
   run_sh check --model "$m" --lane native
-  expect_rc "$m on native refuses" 3
+  expect_rc "$m on native warns" 0
   expect_contains "$m on native names nearest claude-fable-5-2" "Nearest supported model: claude-fable-5-2."
-  expect_contains "$m on native names SUPPORTED_MODEL_OK=1" "SUPPORTED_MODEL_OK=1"
+  expect_contains "$m on native says warning" "supported-models: warning:"
 
   run_sh check --model "$m"
-  expect_rc "$m with no lane refuses" 3
+  expect_rc "$m with no lane warns" 0
   expect_contains "$m with no lane names claude-fable-5-2" "Nearest supported model: claude-fable-5-2."
 done
 
 echo "== nearest supported model (Steps A, B, C, D) =="
 for pair in \
-  "claude-opus-5=claude-opus-5-5" \
-  "claude-opus-4-8=claude-opus-5-5" \
-  "claude-opus-4-7-20260101=claude-opus-5-5" \
-  "claude-sonnet-4-6=claude-sonnet-5-5" \
+  "claude-opus-5=claude-opus-5-6" \
+  "claude-opus-4-8=claude-opus-5-6" \
+  "claude-opus-4-7-20260101=claude-opus-5-6" \
+  "claude-sonnet-4-6=claude-sonnet-5-6" \
   "claude-haiku-4-5=claude-haiku-5-5" \
   "gpt-5.6-sol=gpt-6.2-sol" \
   "gpt-5.6-terra=gpt-6.1-terra" \
   "gpt-5.6-luna=gpt-6-luna" \
   "gemini-2.5-flash-lite=gemini-3.8-flash" \
   "gemini-2.5-pro=gemini-4-neon" \
-  "gpt-4o=gpt-6.2-sol" \
-  "gpt-5.5=gpt-6.2-sol" \
+  "gpt-4o=gpt-6.3-astra" \
+  "gpt-5.5=gpt-6.3-astra" \
   "deepseek-v4=deepseek-flash"; do
   given="${pair%%=*}"
   want="${pair#*=}"
   run_sh check --model "$given"
-  expect_rc "unlisted $given refuses exit 3" 3
+  expect_rc "unlisted $given warns, exit 0 (G12)" 0
   expect_eq "Case A exact wording for $given" \
-    "supported-models: refused: $given is not a supported model. Nearest supported model: $want. Launch $want, or start the launching shell with SUPPORTED_MODEL_OK=1 to run it anyway."
+    "supported-models: warning: $given is not a supported model. Nearest supported model: $want."
   run_sh nearest --model "$given"
   expect_rc "nearest $given exits 0" 0
   expect_eq "nearest $given returns $want" "$want"
@@ -209,15 +212,17 @@ expect_rc "canonical constructor id resolves cleanly" 0
 expect_eq "canonical constructor id not shadowed by Object.prototype" "constructor"
 
 echo "== Case B: unknown family =="
-run_sh check --model grok-4.7
-expect_rc "Case B unknown family exits 3" 3
-expect_contains "Case B names family grok" "(no supported model in family grok)"
+run_sh check --model mistral-9
+expect_rc "Case B unknown family warns, exit 0" 0
+expect_contains "Case B names family mistral" "(no supported model in family mistral)"
 expect_contains "Case B lists current models" "Supported current models:"
 expect_contains "Case B points at list" "Add it to scripts/models/supported-models.json"
-expect_contains "Case B names SUPPORTED_MODEL_OK=1" "SUPPORTED_MODEL_OK=1"
+run_cjs check --model gemini-9-zircon
+expect_rc "G12: an unknown gemini id exits 0" 0
+expect_contains "G12: with a warning" "supported-models: warning: gemini-9-zircon"
 
 run_sh check --model 12345
-expect_rc "Case B numeric-only exits 3" 3
+expect_rc "Case B numeric-only warns, exit 0" 0
 expect_contains "Case B numeric-only uses unknown" "(no supported model in family unknown)"
 
 echo "== Case C: missing, malformed, empty list fail closed (exit 2) =="
@@ -238,13 +243,13 @@ expect_contains "empty list reason" "$tmp/empty.json lists no models. Fix the li
 
 echo "== I3: reader NEVER reads SUPPORTED_MODEL_OK =="
 out="$(SUPPORTED_MODEL_OK=1 bash "$SH_READER" check --model gpt-5.6-sol 2>&1)"; rc=$?
-expect_rc "reader ignores SUPPORTED_MODEL_OK=1" 3
-expect_contains "reader still emits refusal" "supported-models: refused: gpt-5.6-sol"
+expect_rc "reader ignores SUPPORTED_MODEL_OK=1" 0
+expect_contains "reader still emits its warning" "supported-models: warning: gpt-5.6-sol"
 
 echo "== list filters =="
 run_sh list --current --family gpt
 expect_rc "list --current --family gpt exits 0" 0
-expect_eq "list --current --family gpt prints 4 current gpt ids" "$(printf 'gpt-6.2-sol\ngpt-6.2-astra\ngpt-6.1-terra\ngpt-6-luna')"
+expect_eq "list --current --family gpt prints 4 current gpt ids" "$(printf 'gpt-6.2-sol\ngpt-6.3-astra\ngpt-6.1-terra\ngpt-6-luna')"
 
 run_sh list --lane native
 expect_rc "list --lane native exits 0" 0
@@ -281,6 +286,40 @@ expect_contains "R6 missing reader Case C text" "cannot verify claude-opus-5-5: 
 out="$(SUPPORTED_MODEL_OK=1 bash "$tmp/caller.sh" "$tmp/deleted-reader.sh" "claude-opus-5-5" 2>&1)"; rc=$?
 expect_rc "R6 missing reader with SUPPORTED_MODEL_OK=1 exits 0" 0
 expect_contains "R6 missing reader prints Case D stderr notice" "supported-models: off (SUPPORTED_MODEL_OK=1): claude-opus-5-5 bypassed"
+
+echo "== ladder keys =="
+want_ids="$(jq -r '.models[] | select(.status == "current") | .id' "$LIST")"
+run_cjs list --current
+expect_rc "list --current on the extended file exits 0" 0
+expect_eq "list --current on the extended file answers every current id" "$want_ids"
+if jq -e 'has("bands") and has("lines") and has("family_patterns")' "$LIST" >/dev/null; then ok "shipped list carries bands, lines and family_patterns"; else bad "shipped list lacks a ladder key"; fi
+
+variant() {
+  jq "$2" "$LIST" > "$tmp/$1.json" || bad "variant $1: jq failed"
+  out="$(SUPPORTED_MODELS_FILE="$tmp/$1.json" bash "$SH_READER" list --current 2>&1)"; rc=$?
+}
+variant v2 '.version = 2'
+expect_rc "version 2 stays refused" 2
+expect_contains "version 2 answers malformed" "is malformed"
+variant model-rank '(.models[] | select(.id == "gpt-6.1-sol") | .rank) = 58'
+expect_rc "a model rank override of 58 is accepted" 0
+for bad_shape in \
+  'band-from=.bands[3].from = 140' \
+  'band-order=.bands[2].from = 25' \
+  'band-dup=.bands[1].name = "leaf"' \
+  'band-effort=.bands[0].efforts = ["huge"]' \
+  'band-empty-efforts=.bands[0].efforts = []' \
+  'band-key=.bands[0].x = 1' \
+  'line-rank-string=.lines["claude:opus"].rank = "high"' \
+  'line-rank-range=.lines["claude:opus"].rank = 101' \
+  'line-key=.lines["opus"] = {rank: 1}' \
+  'line-extra=.lines["claude:opus"].x = 1' \
+  're-bad=.family_patterns[0].re = "("' \
+  'model-rank-string=.models[0].rank = "high"'; do
+  variant "${bad_shape%%=*}" "${bad_shape#*=}"
+  expect_rc "shape violation ${bad_shape%%=*} exits 2" 2
+  expect_contains "shape violation ${bad_shape%%=*} is malformed" "is malformed"
+done
 
 echo "== summary: $passes passed, $fails failed =="
 [ "$fails" -eq 0 ]

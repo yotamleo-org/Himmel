@@ -2,131 +2,6 @@
 # fleet-manifest.sh — The one writer for a chief's fleet
 # manifest: the JSON file `tick.sh --workers-from` (and so chief-wait.sh) reads
 # on every sample, so a dispatch or a wrap edits one file instead of the chief
-# restarting its waiter with a new 10-15 path --workers argv.
-#
-#   fleet-manifest.sh add    <manifest> <worker doc>... --lane <lane> [--pending] [--lockless] [--arm 200k|400k]
-#   fleet-manifest.sh remove <manifest> <worker doc | label>...
-#   fleet-manifest.sh list   <manifest>                      one doc per line
-#   fleet-manifest.sh watch  <manifest> add    <pr> [--repo <owner/name>] [--head <sha>] [--comments <n>] [--reviews <n>] [--state open|closed|merged]
-#   fleet-manifest.sh watch  <manifest> set    <pr> [--repo <owner/name>] [same seen-values]   (an existing row only)
-#   fleet-manifest.sh watch  <manifest> remove <pr> [--repo <owner/name>]
-#   fleet-manifest.sh watch  <manifest> list                 pr<TAB>head<TAB>comments<TAB>reviews<TAB>repo<TAB>state, `-` for unset
-#   fleet-manifest.sh control init <manifest> --target N
-#   fleet-manifest.sh control show <manifest>
-#   fleet-manifest.sh control set <manifest> --mode paused|shadow|active [--target N] --expect-gen G
-#   fleet-manifest.sh attempt bind <manifest> <doc> --attempt-id A
-#   fleet-manifest.sh attempt settle <manifest> <doc> --attempt-id A --phase launched|refused|unknown
-#   fleet-manifest.sh runtime settle --manifest M --doc D --name N --attempt-id A --reason "<text>" --confirm-no-session
-#   fleet-manifest.sh attempt end <manifest> --attempt-id A --reason <word>
-#   fleet-manifest.sh t3 set    <manifest> <worker doc> [--thread <threadId|pending>] [--kind ask|task] [--notice pending:0..3|sent|failed]
-#   fleet-manifest.sh t3 unbind <manifest> <threadId> [--reason <word>]
-#   fleet-manifest.sh retire <manifest> [--apply]
-#
-# `retire` sweeps every *.fleet.json in the manifest's directory (the rows the fleet's doctor C100 reads) and retires
-# each row whose worker is proven gone: its doc is not an attempt in the bucket's fleet-control.json, its queue lock is
-# free, no live claude session carries it as WORKER_SESSION_DOC, and the doc is gone or ends WRAPPED or HALTED and has
-# not changed for 1 h. A doc whose newest marker is anything else (or none) is also proven gone when it has not changed for
-# FLEET_RETIRE_STALE_DAYS days (default 3) and no open PR in the bucket's registered repo has a head branch naming its ticket key (the dry run prints that
-# evidence per row; unreadable PRs keep the row). Every other row is kept, with why. It prints one line per row, <verdict>\t<manifest>\t<label>\t<doc>\t<proof
-# or why>: a dry run by default (would-retire | keep, nothing written); --apply takes each manifest's lock, re-reads each
-# candidate's proof under it and rewrites (retired | keep). A summary goes to stderr; rc 1 when a manifest is skipped.
-#
-# `t3 set` and `t3 unbind` (scripts/t3/relay-bind.sh) carry a T3 thread's binding on its fleet row: the row's
-# t3_thread / t3_kind / t3_notice fields, and a top-level t3_tombstones array of {thread, reason, at}. `t3 set` edits a listed
-# row only (rc 1 for a doc not listed); `t3 unbind` removes every row whose t3_thread is the id AND appends the tombstone in one
-# atomic rewrite (a thread with no row still gets its tombstone; one already tombstoned gets no second). Both hold the manifest
-# lock, so a copy of the manifest (chief.sh next) carries every binding. `t3 set --thread <id>` refuses (rc 1) an id that is
-# tombstoned or already held by another row.
-#
-# `attempt settle` settles the manifest row only: it sets the row's .attempt phase and, for refused, removes the row and keeps
-# .last_refused_attempt. It does NOT touch the control anchor's attempt record, the family target slot, the reservation
-# directory or the launch-refusals.jsonl history, so `attempt settle --phase refused` on a committed or unknown attempt
-# exits 0 while the attempt still holds its slot and reservation and `control ack` still lists it as unknown.
-# `runtime settle` (fleet_runtime.py, reached through the `runtime` pass-through below) is the one explicit exit for
-# that state, an attempt whose launcher died after commit with no session ever seen. Only the chief or the operator types
-# it; nothing calls it (tick, the cadence, the doctor, ack and reconcile do not) and `control ack` only prints a
-# hint text for each unknown attempt. It needs: the attempt committed or unknown with the exact attempt id, doc and name; its owner and
-# committer proven dead by the existing process-identity check (another host, boot or an unreadable identity refuses);
-# a full readable scan for a session finding none; no launched or terminal receipt in the history; --confirm-no-session
-# and a non-empty --reason. It then writes one typed `refused` receipt (cause settled-no-session, the reason, the
-# evidence, who settled), releases the attempt's own reservation, frees its target slot and removes its manifest row;
-# every earlier history row stays. It reads no age, timestamp or elapsed time.
-#
-# `attempt end` (fleet_runtime.py `end`) releases ONE launched attempt named by its attempt id alone, for an attempt whose doc
-# path is damaged (a NUL byte cannot be typed on argv, so `runtime settle`, which takes the doc, cannot name it). Only the chief
-# or the operator types it; nothing calls it. It refuses (rc 10, `end refused: <why>`) an id that is not found, an attempt that
-# is not launched, an id already ended, an attempt recorded under another manifest, a live worker (owner or committer not
-# proven dead, a session that may exist, a process carrying the attempt id; only the queue-lock check is skipped, as it needs
-# the doc) and a --reason that is not one word [a-z0-9:_-]{1,40}. It then writes one typed
-# `refused` receipt (cause ended-by-id, the reason), releases the attempt's own reservation, frees its target slot and removes
-# its manifest row by attempt id; no other attempt and no earlier history row changes.
-#
-# Control init creates one paused generation-1 anchor in the manifest's physical
-# bucket and stores only .control={family,anchor}. A copied successor reference
-# keeps that anchor. Init never repairs/resets a broken bound anchor; conflicting
-# target/family/path refuses. Set uses the anchor lock and compare-generation;
-# active targets must fit the existing load_policy hard cap (no env override).
-# Locks are bounded and ordered manifest fd9 -> anchor fd8. No subprocess calls
-# this writer under those locks. Init writes anchor then reference: interruption
-# can leave a paused orphan anchor, which an unbound init can safely adopt.
-#
-# Worker .attempt={attempt_id,phase,control_generation,receipt:{v:2,
-# kind:"launch-attempt",attempt_id}} references existing typed launch receipts.
-# Bind requires exactly one registered doc with its matching worker label; no
-# legacy/unrecognized attempt is adopted. Pending -> unknown|launched|refused;
-# unknown -> launched|refused; launched is terminal. Same phase/id is idempotent.
-# Definite refused removes only the matched row, retaining .last_refused_attempt
-# ={doc,receipt} as one bounded pointer, not history. Replay after replacement
-# refuses. Existing launch-refusals.jsonl remains the history/evidence owner.
-# Runtime operations below verify exact attempt and host/boot/start identity;
-# `control ack` reports current in-flight/unknown/launched attempts separately.
-# Snapshot and bind metadata grant no spawn authority. Settle
-# remains safe bookkeeping if the anchor is missing; bind needs valid control,
-# but may register intent while paused. Runtime commitment serializes with set
-# through these same manifest/anchor locks. --pending marks a new preregistration,
-# never a live owner or permission; unrecognized legacy ownership stays protected.
-#
-# Location: next to the chief doc, named after it —
-# <chief doc stem>.fleet.json.
-#
-# Schema 1:
-#   {"schema": 1,
-#    "workers": [{"doc": "<absolute worker doc>", "label": "N<k>", "added": "<ISO-8601>"}]}
-# Every write emits `workers` and drops the pre-rename `legs` array, so an old manifest is
-# rewritten on its next add/remove with the same entries in the same order. The readers still
-# take `legs` while legacy names are on (scripts/lib/legacy-names.sh).
-# add requires --lane (native|claudex|openrouter|deepseek; a missing one is a usage error,
-# rc 2, before any lock or write) and stores it, and with --lockless stores `lockless: true`
-# (an eval/pilot row that holds no queue lock: tick reports NOLOCK and judges it by
-# tail marker only). A manifest written before this carries neither key and reads
-# as lane `unknown`, not lockless. A doc already listed is left alone, flags and all,
-# except for an arm it lacks (below).
-# add also stores an optional `arm` (200k|400k, the autocompact A/B
-# arm the worker launched on); a worker added with no --arm carries no `arm` key.
-# A listed row with no arm takes the arm of a later add (the chief or the launch
-# runtime registers the row before the launcher knows its arm); a different arm
-# than the stored one is refused.
-# Only `workers[].doc` drives tick; label (worker-identity.sh's N<k>) is what remove
-# matches and what a human reads. Any other key, top-level or per worker, is
-# carried through every rewrite untouched, so a wider worker manifest
-# (chains, lanes, write-sets) can grow in the same object.
-#
-# add is idempotent (a doc already listed is left alone, an arm it lacks aside); removing a worker that is
-# not listed is not an error. A doc must be absolute: tick resolves a relative
-# one against the handover root, the writer's cwd would be a different one. It
-# must also carry no whitespace or glob character, which tick's word-split worker
-# list cannot hold.
-#
-# Writes hold an exclusive flock on <manifest>.lock and replace the file with a
-# temp file renamed into place in the same directory (the inbox-send.sh
-# pattern), so two dispatches at once lose no entry and a reader never sees a
-# torn file. An existing manifest that is not valid schema-1 JSON is refused,
-# never overwritten.
-#
-# Exit: 0 ok; 1 missing/invalid manifest, lock or write failure; 2 usage.
-#
-# PLATFORM GUARD: the chief kit is Linux-only
-# (util-linux flock). bash 3.2-safe; needs jq.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -145,12 +20,13 @@ fi
 # shellcheck source=../../lib/prim.sh
 # shellcheck disable=SC1091
 . "$HERE/../../lib/prim.sh" || exit 2
+# shellcheck source=../../lib/flock.sh
+. "$HERE/../../lib/flock.sh" || exit 2
 # shellcheck source=../../lib/worker-identity.sh
 . "$HERE/../../lib/worker-identity.sh"
-# shellcheck source=../../lib/legacy-names.sh
-. "$HERE/../../lib/legacy-names.sh"
-# the worker array is `workers`; a manifest not yet rewritten holds the pre-rename `legs`, read only while legacy names are on
-if legacy_names_on; then JQ_W='def W: (.workers // .legs);'; else JQ_W='def W: .workers;'; fi
+# shellcheck source=../../lib/proc-query.sh
+. "$HERE/../../lib/proc-query.sh" || exit 2
+JQ_W='def W: .workers;'
 
 usage() {
     cat <<'USAGE'
@@ -170,16 +46,12 @@ usage: fleet-manifest.sh add    <manifest> <worker doc>... --lane <lane> [--pend
        fleet-manifest.sh t3 set    <manifest> <worker doc> [--thread <threadId|pending>] [--kind ask|task] [--notice pending:0..3|sent|failed]
        fleet-manifest.sh t3 unbind <manifest> <threadId> [--reason <word>]
        fleet-manifest.sh retire <manifest> [--apply]
+       fleet-manifest.sh census <doc>
 --lane is any lowercase word: native, claudex, openrouter, deepseek, t3 (a thread bound by scripts/t3/relay-bind.sh), ...
 add writes a pending row for a doc no session ever ran on (no marker bullet, free lock, no claude on it), with or without --pending
 USAGE
 }
 
-# Every worker's doc is an absolute path with no whitespace or glob character:
-# tick word-splits its worker list, so anything else would silently shrink the
-# fleet it judges. Run with `jq -s`: the file must hold exactly one top-level
-# value — jq reads a stream, so two concatenated objects would
-# otherwise pass per value and list/add would act on a multi-object file.
 VALID="$JQ_W"'length == 1 and (.[0] | type == "object" and .schema == 1 and (W | type == "array")
     and all(W[]; type == "object" and (.doc | type == "string" and test("^/[^[:space:]*?\\[]+$"))))'
 
@@ -233,10 +105,10 @@ fleet_metadata() (
     fi
     [ ! -L "$manifest" ] && [ ! -L "$manifest.lock" ] || exit 1
     # prim-ok: bounded lock on fd9, matching the public legacy writer.
-    exec 9>>"$manifest.lock" && flock -x -w 30 9 || exit 1
+    exec 9>>"$manifest.lock" && himmel_flock -x -w 30 9 || exit 1
     if [ -e "$manifest" ]; then
         fleet_control_manifest_valid "$manifest" || { echo 'fleet-manifest: invalid manifest' >&2; exit 1; }
-        cur=$(jq 'if has("legs") then .workers = (.workers // .legs) | del(.legs) else . end' "$manifest") || exit 1
+        cur=$(jq . "$manifest") || exit 1
     elif [ "$kind:$sub" = control:init ]; then cur='{"schema":1,"workers":[]}'
     else echo 'fleet-manifest: missing manifest' >&2; exit 1
     fi
@@ -245,7 +117,7 @@ fleet_metadata() (
     if [ "$kind" = control ] || [ "$sub" = bind ]; then
         [ ! -L "$anchor" ] && [ ! -L "$anchor.lock" ] || exit 1
         # prim-ok: distinct anchor lock, always after manifest; no reacquisition.
-        exec 8>>"$anchor.lock" && flock -x -w 30 8 || exit 1
+        exec 8>>"$anchor.lock" && himmel_flock -x -w 30 8 || exit 1
         if [ "$kind:$sub" = control:init ] && ! printf '%s\n' "$cur" | jq -e 'has("control")' >/dev/null; then
             if [ -e "$anchor" ]; then
                 fleet_control_anchor_valid "$anchor" || { echo 'fleet-manifest: invalid anchor' >&2; exit 1; }
@@ -253,7 +125,7 @@ fleet_metadata() (
                 [ "$(printf '%s\n' "$control" | jq -r .target)" = "$target" ] || { echo 'fleet-manifest: conflicting target' >&2; exit 1; }
                 family=$(printf '%s\n' "$control" | jq -r .family) || exit 1
             else
-                family=$(cat /proc/sys/kernel/random/uuid) || exit 1
+                family=$(proc_uuid) || exit 1
                 control=$(jq -nc --arg f "$family" --arg t "$now" --argjson n "$target" \
                     '{schema:1,family:$f,mode:"paused",generation:1,target:$n,updated:$t,reason:"initialized"}') || exit 1
                 printf '%s\n' "$control" | atomic_write "$anchor" || { echo 'fleet-manifest: cannot write anchor' >&2; exit 1; }
@@ -273,7 +145,6 @@ fleet_metadata() (
         [ "$(printf '%s\n' "$control" | jq -r .generation)" = "$gen" ] || { echo 'fleet-manifest: stale control generation' >&2; exit 1; }
         [ -n "$target" ] || target=$(printf '%s\n' "$control" | jq -r .target) || exit 1
         if [ "$mode" = active ]; then
-            # Same trusted cap reader and conservative fallback as usage-preflight.
             # shellcheck source=../../lib/load-dotenv.sh
             . "$HERE/../../lib/load-dotenv.sh" || exit 1
             root=$(cd "$HERE/../../.." && pwd) || exit 1
@@ -288,8 +159,6 @@ fleet_metadata() (
         exit 0
     elif [ "$kind" = attempt ]; then
         label=$(worker_label "$doc") || exit 1
-        # The jq error branch refuses without publishing any output. Foreign
-        # attempt metadata remains protected; only this contract is mutable.
         result=$(printf '%s\n' "$cur" | jq --arg d "$doc" --arg l "$label" --arg a "$aid" --arg sub "$sub" --arg p "$phase" --argjson c "${control:-null}" '
             def refuse: error("attempt identity or transition conflict");
             def valid_attempt:
@@ -336,7 +205,7 @@ fleet_t3() (
                 [ "$#" -ge 2 ] || { usage >&2; exit 2; }
                 case "$1" in
                     --thread) [ -z "$thread" ] || exit 2
-                        [[ $2 =~ ^[A-Za-z0-9:_-]{1,64}$ ]] || { echo "fleet-manifest: --thread must be pending or [A-Za-z0-9:_-]{1,64}" >&2; exit 2; }
+                        { [[ $2 =~ ^[A-Za-z0-9:_%-]+$ ]] && [ "${#2}" -le 256 ]; } || { echo "fleet-manifest: --thread must be pending or 1..256 of [A-Za-z0-9:_%-]" >&2; exit 2; }
                         thread="$2" ;;
                     --kind) [ -z "$kind" ] || exit 2
                         case "$2" in ask|task) kind="$2" ;; *) echo "fleet-manifest: --kind must be ask or task: $2" >&2; exit 2 ;; esac ;;
@@ -351,7 +220,7 @@ fleet_t3() (
         unbind)
             [ "$#" -ge 1 ] || { usage >&2; exit 2; }
             tid="$1"; shift
-            { [[ $tid =~ ^[A-Za-z0-9:_-]{1,64}$ ]] && [ "$tid" != pending ]; } || { echo "fleet-manifest: unbind needs a threadId ([A-Za-z0-9:_-]{1,64}, not pending): $tid" >&2; exit 2; }
+            { [[ $tid =~ ^[A-Za-z0-9:_%-]+$ ]] && [ "${#tid}" -le 256 ] && [ "$tid" != pending ]; } || { echo "fleet-manifest: unbind needs a threadId (1..256 of [A-Za-z0-9:_%-], not pending): $tid" >&2; exit 2; }
             while [ "$#" -gt 0 ]; do
                 { [ "$#" -ge 2 ] && [ "$1" = --reason ] && [ -z "$reason" ]; } || { usage >&2; exit 2; }
                 [[ $2 =~ ^[a-z0-9:_-]{1,40}$ ]] || { echo "fleet-manifest: --reason must be [a-z0-9:_-]{1,40}: $2" >&2; exit 2; }
@@ -362,10 +231,10 @@ fleet_t3() (
     esac
     { [ ! -L "$manifest" ] && [ ! -L "$manifest.lock" ]; } || exit 1
     # prim-ok: a 30 s bounded flock on fd 9, as the other manifest writers.
-    { exec 9>>"$manifest.lock" && flock -x -w 30 9; } || { echo "fleet-manifest: cannot lock $manifest.lock" >&2; exit 1; }
+    { exec 9>>"$manifest.lock" && himmel_flock -x -w 30 9; } || { echo "fleet-manifest: cannot lock $manifest.lock" >&2; exit 1; }
     [ -e "$manifest" ] || { echo "fleet-manifest: missing manifest: $manifest" >&2; exit 1; }
     jq -e -s "$VALID" "$manifest" >/dev/null 2>&1 || { echo "fleet-manifest: refusing to rewrite an invalid manifest: $manifest" >&2; exit 1; }
-    cur=$(jq 'if has("legs") then .workers = (.workers // .legs) | del(.legs) else . end' "$manifest") || exit 1
+    cur=$(jq . "$manifest") || exit 1
     now=$(date -u +%Y-%m-%dT%H:%M:%SZ) || exit 1
     if [ "$sub" = set ]; then
         printf '%s\n' "$cur" | jq -e --arg d "$doc" 'any(.workers[]; .doc == $d)' >/dev/null || { echo "fleet-manifest: not a listed worker doc: $doc" >&2; exit 1; }
@@ -460,17 +329,20 @@ retire_prs_load() {
 }
 
 retire_sessions() {
-    local p comm st kv
+    local p comm st kv proc="${FLEET_MANIFEST_PROC_ROOT:-/proc}"
     RETIRE_SESSIONS=$'\n'
-    [ -d /proc/self ] || { RETIRE_SESSIONS=unreadable; return 0; }
-    for p in /proc/[0-9]*; do
+    [ -d "$proc/self" ] || { RETIRE_SESSIONS=unreadable; return 0; }
+    for p in "$proc"/[0-9]*; do
         IFS= read -r comm 2>/dev/null < "$p/comm" || { [ -d "$p" ] && { RETIRE_SESSIONS=unreadable; return 0; }; continue; }
         [ "$comm" = claude ] || continue
         IFS= read -r st 2>/dev/null < "$p/stat" || { [ -d "$p" ] && { RETIRE_SESSIONS=unreadable; return 0; }; continue; }
         st=${st##*) }
         case "${st%% *}" in Z|X) continue ;; esac
         { while IFS= read -r -d '' kv; do
-            case "$kv" in WORKER_SESSION_DOC=*) RETIRE_SESSIONS="$RETIRE_SESSIONS${kv#WORKER_SESSION_DOC=}"$'\n' ;; esac
+            case "$kv" in
+                WORKER_SESSION_DOC=*) RETIRE_SESSIONS="$RETIRE_SESSIONS${kv#WORKER_SESSION_DOC=}"$'\n' ;;
+                HIMMEL_SIGNER_DOC=*) RETIRE_SESSIONS="$RETIRE_SESSIONS${kv#HIMMEL_SIGNER_DOC=}"$'\n' ;;
+            esac
         done; } 2>/dev/null < "$p/environ" && continue
         IFS= read -r st 2>/dev/null < "$p/stat" || { [ -d "$p" ] || continue; RETIRE_SESSIONS=unreadable; return 0; }
         st=${st##*) }
@@ -538,7 +410,7 @@ fleet_retire() (
         [ -s "$work/cands" ] || continue
         (
             # prim-ok: a 30 s bounded flock on fd 9, as the other manifest writers.
-            { exec 9>>"$m.lock" && flock -x -w 30 9; } || { echo "fleet-manifest: cannot lock $m.lock" >&2; exit 1; }
+            { exec 9>>"$m.lock" && himmel_flock -x -w 30 9; } || { echo "fleet-manifest: cannot lock $m.lock" >&2; exit 1; }
             jq -e -s "$VALID" "$m" >/dev/null 2>&1 || { echo "fleet-manifest: refusing to rewrite an invalid manifest: $m" >&2; exit 1; }
             retire_managed "$dir/fleet-control.json" 9>&- || { echo "fleet-manifest: cannot read $dir/fleet-control.json" >&2; exit 1; }
             retire_sessions
@@ -568,8 +440,7 @@ fleet_retire() (
                 esac
             done < "$work/checked"
             [ -n "$drop" ] || exit 0
-            result=$(jq --arg drop "$drop" 'if has("legs") then .workers = (.workers // .legs) | del(.legs) else . end
-                | ($drop | split("\n")) as $D | .workers |= map(select(.doc as $d | any($D[]; . == $d) | not))' "$m" 9>&-) \
+            result=$(jq --arg drop "$drop" '($drop | split("\n")) as $D | .workers |= map(select(.doc as $d | any($D[]; . == $d) | not))' "$m" 9>&-) \
                 || { echo "fleet-manifest: cannot write $m" >&2; exit 1; }
             printf '%s\n' "$result" | atomic_write "$m" || { echo "fleet-manifest: cannot write $m" >&2; exit 1; }
             printf '%s' "$done_rows"
@@ -588,6 +459,16 @@ fleet_retire() (
 case "${1:-}" in control|attempt) fleet_metadata "$@"; exit $? ;; esac
 case "${1:-}" in t3) fleet_t3 "$@"; exit $? ;; esac
 case "${1:-}" in retire) fleet_retire "$@"; exit $? ;; esac
+if [ "${1:-}" = census ]; then
+    [ "$#" -eq 2 ] || { usage >&2; exit 2; }
+    retire_sessions
+    case "$RETIRE_SESSIONS" in
+        unreadable) echo unreadable ;;
+        *$'\n'"$2"$'\n'*) echo live ;;
+        *) echo dead ;;
+    esac
+    exit 0
+fi
 
 [ "$#" -ge 2 ] || { usage >&2; exit 2; }
 verb="$1"; manifest="$2"; shift 2
@@ -649,8 +530,6 @@ esac
 
 lane=unknown; lockless=false; lane_given=false; arm=""; pending=false
 if [ "$verb" = add ]; then
-    # --lane/--lockless may sit anywhere among the docs; the docs are re-collected
-    # one per line so a doc with whitespace is refused below, not word-split.
     docs_only=""
     while [ "$#" -gt 0 ]; do
         case "$1" in
@@ -705,7 +584,7 @@ EOD
 fi
 
 # prim-ok: a 30 s bounded flock held on fd 9 for the rest of the script; with_lock waits without limit and wraps one command
-if ! exec 9>>"$manifest.lock" || ! flock -x -w 30 9; then  # gnu-ok: Linux-only kit (util-linux flock, PLATFORM GUARD)
+if ! exec 9>>"$manifest.lock" || ! himmel_flock -x -w 30 9; then  # gnu-ok: Linux-only kit (util-linux flock, PLATFORM GUARD)
     echo "fleet-manifest: cannot lock $manifest.lock" >&2
     exit 1
 fi
@@ -716,9 +595,7 @@ if [ -e "$manifest" ]; then
         echo "fleet-manifest: refusing to rewrite an invalid manifest: $manifest" >&2
         exit 1
     fi
-    # every write says `workers` and drops the pre-rename `legs`: an old manifest keeps its entries and order
-    # (`workers` wins when a manifest holds both, as it does for the readers)
-    cur="$(jq 'if has("legs") then .workers = (.workers // .legs) | del(.legs) else . end' "$manifest")" || exit 1
+    cur="$(jq . "$manifest")" || exit 1
 else
     cur="{\"schema\":1,\"$wk\":[]}"
 fi
@@ -743,9 +620,6 @@ for arg in "$@"; do
         esac
     elif [ "$verb" = add ]; then
         label="$(worker_label "$arg")"
-        # Re-adding a listed doc never rewrites its row: flags that would change the
-        # stored lane, lockless or arm are refused, not silently ignored. The one write
-        # is an arm onto a row that has none (the row exists before the launcher knows its arm).
         conflict="$(printf '%s\n' "$cur" | jq -r --arg wk "$wk" --arg d "$arg" --arg ln "$lane" --argjson lg "$lane_given" --argjson ll "$lockless" --arg ar "$arm" \
             '[.[$wk][] | select(.doc == $d) | select(($lg and ((.lane // "unknown") != $ln)) or ($ll and (.lockless != true)) or ($ar != "" and (.arm // "") != "" and .arm != $ar))] | length')" || exit 1
         if [ "$conflict" -gt 0 ]; then

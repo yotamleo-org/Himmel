@@ -23,9 +23,7 @@
 # shellcheck disable=SC2034 # CAF_* globals are the sourced function output contract.
 
 # The context tiers a dispatch may buy, cheapest first, and their window. Input
-# past 272k bills at a higher rate, so 272k is the default. Twin of
-# CODEX_CONTEXT_TIER_WINDOW in scripts/telegram/spawn-claudex.ts; the filter
-# suite fails if the two maps disagree.
+# past 272k bills at a higher rate, so 272k is the default.
 CAF_CONTEXT_TIERS="272k 353k 900k"
 caf_context_window() {
     case "$1" in
@@ -36,15 +34,21 @@ caf_context_window() {
     esac
 }
 
-caf_set_context_tier() {  # caf_set_context_tier <self> <value>
+caf_set_context_tier() {
     local w
     if ! w="$(caf_context_window "$2")"; then
-        echo "$1: --context-tier must be one of 272k|353k|900k (got \"$2\"); see docs/tooling-catalog.md#claude-codex" >&2
+        echo "$1: --context-tier must be one of 272k|353k|900k (got \"$2\")" >&2
         return 1
     fi
     CAF_CONTEXT_TIER="$2"
     CAF_CONTEXT_WINDOW="$w"
 }
+
+# shellcheck source=../lib/codex-unsafe-flags.sh
+if ! { [ -r "$(dirname "${BASH_SOURCE[0]}")/../lib/codex-unsafe-flags.sh" ] && . "$(dirname "${BASH_SOURCE[0]}")/../lib/codex-unsafe-flags.sh"; }; then
+    echo "codex-arg-filter.sh: cannot load lib/codex-unsafe-flags.sh" >&2
+    return 1
+fi
 
 codex_filter_passthrough_args() {
     local self="${CAF_SELF_NAME:-dispatch-codex-exec.sh}"
@@ -61,8 +65,6 @@ codex_filter_passthrough_args() {
     CAF_NEW_ARGS=()
 
     local a prev="" rev_val
-    # codex-adv r5/r6: 'codex exec resume' (esp. resume --all) selects
-    # sessions ACROSS cwds. Refuse the bare tokens anywhere.
     for a in "$@"; do
         case "$a" in
             resume|review) echo "$self: 'codex exec $a' refused - the lane dispatches fresh runs only (resume/review can escape the preflighted $noun)" >&2; return 1 ;;
@@ -90,9 +92,6 @@ codex_filter_passthrough_args() {
                 continue
                 ;;
         esac
-        # ALLOW-LIST (codex-adv final round): deny-listing clap's option
-        # surface is unwinnable. Specific deny cases stay for their
-        # actionable messages; EVERYTHING ELSE dash-prefixed is refused.
         case "$a" in
             --reasoning-effort) prev="$a"; continue ;;
             --reasoning-effort=*)
@@ -127,14 +126,12 @@ codex_filter_passthrough_args() {
             -o*|--output-last-message|--output-last-message=*) echo "$self: output-file flag '$a' refused - a CLI-level write to a caller-supplied path can escape the $noun" >&2; return 1 ;;
             --model|--model=*|-m|-m?*) CAF_HAVE_MODEL=1 ;;
             --sandbox|--sandbox=*|-s|-s=*|-s?*) CAF_HAVE_SANDBOX=1 ;;
-            --json) ;;  # structured output - inert
+            --json) ;;
             -*) echo "$self: flag '$a' is not in the lane allow-list (--model/-m, --sandbox/-s safe values, --reasoning-effort, --context-tier, --json) - refused" >&2; return 1 ;;
         esac
         CAF_NEW_ARGS+=("$a")
         prev="$a"
     done
-    # Trailing bare --reasoning-effort (nothing follows): without this guard
-    # the flag vanishes silently and the run proceeds at default effort.
     if [ "$prev" = "--reasoning-effort" ]; then
         echo "$self: --reasoning-effort requires a value (none|low|medium|high|xhigh|max)" >&2
         return 1

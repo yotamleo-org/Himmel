@@ -130,7 +130,9 @@ PROJ="$TMP/no-checkout" run_case "$(search_payload "x $tok")"
 refused "a checkout without detect-token-in-output.sh still refuses (built-in regex)"
 
 mkdir -p "$TMP/zerowidth/scripts/hooks"
-printf "tok_re='(\\\\b)'\n" >"$TMP/zerowidth/scripts/hooks/detect-token-in-output.sh"
+zero_width_re='\b'
+[ "$(uname -s)" = "Darwin" ] && zero_width_re='[[:<:]]'
+printf "tok_re='(%s)'\n" "$zero_width_re" >"$TMP/zerowidth/scripts/hooks/detect-token-in-output.sh"
 mkdir -p "$TMP/narrowed/scripts/hooks" "$TMP/invalid/scripts/hooks" "$TMP/wider/scripts/hooks" "$TMP/empty/scripts/hooks" "$TMP/plain/scripts/hooks" "$TMP/nullable/scripts/hooks" "$TMP/nojq"
 printf "tok_re='(zzq_[0-9]{4}|)'\n" >"$TMP/nullable/scripts/hooks/detect-token-in-output.sh"
 printf "tok_re='(ghp_[0-9A-Za-z]{99})'\n" >"$TMP/narrowed/scripts/hooks/detect-token-in-output.sh"

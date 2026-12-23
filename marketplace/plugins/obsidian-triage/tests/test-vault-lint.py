@@ -3,9 +3,6 @@ import os, sys, unittest, copy, shutil, subprocess, json, tempfile, pathlib
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "skills", "vault-lint"))
 import vault_lint as vl
 
-# VAULT_LINT_ENGINE override is the containment-falsification seam:
-# point the subprocess tests at a scratch engine copy with the containment check
-# stripped — the refusal tests must go RED against it.
 _ENGINE = os.environ.get("VAULT_LINT_ENGINE") or os.path.join(
     os.path.dirname(__file__), "..", "skills", "vault-lint", "vault_lint.py"
 )
@@ -17,7 +14,6 @@ class TestCliEncoding(unittest.TestCase):
     def test_non_ascii_output_survives_cp1252_stdout(self):
         d = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, d, ignore_errors=True)
-        # Hebrew filename + content + em-dash → forces non-ASCII into JSON output
         p = pathlib.Path(d, "שלום.md")
         p.write_text("# כותרת — [[שלום]]\n", encoding="utf-8")
         env = {**os.environ, "PYTHONIOENCODING": "cp1252"}
@@ -37,8 +33,6 @@ class TestExtraction(unittest.TestCase):
         self.assertEqual(vl.link_target("Note#Heading"), "Note")
         self.assertEqual(vl.link_target("Note^block1"), "Note")
         self.assertEqual(vl.link_target("  Note  "), "Note")
-        # Table-escaped alias pipe (`[[target\|alias]]` inside a markdown table)
-        # must not leave a trailing backslash on the target.
         self.assertEqual(vl.link_target(r"path/Note\|Alias"), "path/Note")
         self.assertEqual(
             vl.extract_links(r"| [[30-Resources/Tech/rtk\|rtk]] | x |"),
@@ -67,8 +61,8 @@ class TestResolution(unittest.TestCase):
         w("B.md", "")
         w("data.json", "{}")
         w("_done/2026-01/Old.md", "")
-        w("refs-old.md", "see [[Old]]")          # basename resolves into _done/
-        w("שלום.md", "[[B]]")                      # Hebrew filename
+        w("refs-old.md", "see [[Old]]")
+        w("שלום.md", "[[B]]")
         self.cfg = copy.deepcopy(vl.DEFAULTS)
         self.idx = vl.build_index(self.d, self.cfg)
     def test_relpath_and_basename_resolve(self):
@@ -94,10 +88,10 @@ class TestLint(unittest.TestCase):
         w("Home.md", "[[Hub]]")
         w("Hub.md", "---\ntype: x\n---\n[[Real]]")
         w("Real.md", "---\ntype: x\n---\nbody")
-        w("Orphan.md", "---\ntype: x\n---\nnobody links here")     # real orphan
-        w("_raw/dump.md", "raw [[Nowhere]]")                        # by-design: bulk dir
-        w("_index.md", "no frontmatter hub")                        # by-design: orphan_exempt + fm_exempt
-        w("60-Maps/old-lint.md", "[[GhostFromReport]]")             # link_scan_exclude: its links are data
+        w("Orphan.md", "---\ntype: x\n---\nnobody links here")
+        w("_raw/dump.md", "raw [[Nowhere]]")
+        w("_index.md", "no frontmatter hub")
+        w("60-Maps/old-lint.md", "[[GhostFromReport]]")
         self.cfg = copy.deepcopy(vl.DEFAULTS)
         self.res = vl.lint(self.d, self.cfg, "2026-06-19")
     def _kinds(self, bucket): return {(f["kind"], f["path"]) for f in self.res[bucket]}
@@ -121,7 +115,7 @@ class TestCliReport(unittest.TestCase):
         pathlib.Path(d, ".vault-lint.json").write_text(j.dumps({"stale_task_days": 7}), encoding="utf-8")
         cfg = vl.load_config(d, None)
         self.assertEqual(cfg["stale_task_days"], 7)
-        self.assertIn("bulk_dirs", cfg)                 # defaults still present
+        self.assertIn("bulk_dirs", cfg)
     def test_render_report_has_sections(self):
         res = {"summary": {"pages": 5, "real_count": 1, "by_design_count": 2, "date": "2026-06-19"},
                "real": [{"kind": "orphan", "path": "X.md", "detail": "no inbound link", "bucket": "(root)"}],
@@ -155,7 +149,6 @@ class TestFindingEmission(unittest.TestCase):
 
     def test_frontmatter_emitted_real(self):
         d = self._vault()
-        # Hub links to Note so Note has an inbound link (avoids being only an orphan)
         self._w(d, "Hub.md", "---\ntype: x\n---\n[[Note]]")
         self._w(d, "Note.md", "no fm here")
         cfg = copy.deepcopy(vl.DEFAULTS)
@@ -164,7 +157,6 @@ class TestFindingEmission(unittest.TestCase):
 
     def test_duplicate_emitted_real(self):
         d = self._vault()
-        # Two non-bulk files sharing basename "Dup"
         self._w(d, "a/Dup.md", "---\ntype: x\n---\nbody")
         self._w(d, "b/Dup.md", "---\ntype: x\n---\nbody")
         cfg = copy.deepcopy(vl.DEFAULTS)
@@ -181,7 +173,6 @@ class TestFindingEmission(unittest.TestCase):
         cfg = copy.deepcopy(vl.DEFAULTS)
         cfg["known_unbuilt_links"] = ["Stub"]
         res = vl.lint(d, cfg, "2026-06-19")
-        # dead_link for [[Stub]] must be in by_design, NOT real
         real_dl = [(f["kind"], f["path"]) for f in res["real"] if f["kind"] == "dead_link"]
         bd_dl = [(f["kind"], f["path"]) for f in res["by_design"] if f["kind"] == "dead_link"]
         self.assertNotIn(("dead_link", "X.md"), real_dl)
@@ -266,11 +257,9 @@ class TestDuplicateExempt(unittest.TestCase):
     def test_exempt_hubs_not_flagged_real_dup_still_flagged(self):
         d = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, d, ignore_errors=True)
-        # Intentional per-folder hubs — same basename, should be exempt
         self._w(d, "a/_index.md", "# hub a")
         self._w(d, "b/_index.md", "# hub b")
         self._w(d, "c/_index.md", "# hub c")
-        # Genuine accidental duplicate — must still be flagged
         self._w(d, "x/Real.md", "---\ntype: x\n---\nbody")
         self._w(d, "y/Real.md", "---\ntype: x\n---\nbody")
         cfg = copy.deepcopy(vl.DEFAULTS)
@@ -291,10 +280,8 @@ class TestDotDirSkip(unittest.TestCase):
         def w(rel, body=""):
             p = pathlib.Path(self.d, rel); p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text(body, encoding="utf-8")
-        # A normal note with an inbound link so it's not an orphan
         w("Hub.md", "---\ntype: x\n---\n[[Real]]")
         w("Real.md", "---\ntype: x\n---\nbody")
-        # Dot-dir files — must never appear in the index or findings
         w(".obsidian/workspace.md", "obsidian config")
         w(".pytest_cache/README.md", "pytest cache")
         w(".trash/Deleted.md", "deleted note")
@@ -356,15 +343,13 @@ class TestReportPathContainment(unittest.TestCase):
         self._assert_refused(r, outside / "pwned.md")
 
     def test_symlink_or_junction_escape_refused(self):
-        # A `..`-free report_path that escapes via a reparse point: the
-        # containment proof must follow the link, not trust the string shape.
         _, vault, outside = self._dirs()
         link = vault / "linked"
         try:
-            os.symlink(outside, link)                    # POSIX + privileged Windows
+            os.symlink(outside, link)
         except OSError:
             try:
-                import _winapi                           # junction: no privilege needed
+                import _winapi
                 _winapi.CreateJunction(str(outside), str(link))
             except (ImportError, OSError) as e:
                 raise unittest.SkipTest(
@@ -374,9 +359,6 @@ class TestReportPathContainment(unittest.TestCase):
         self._assert_refused(r, outside / "pwned.md")
 
     def test_absolute_inside_vault_allowed(self):
-        # Containment is about location, not syntax: an absolute path that
-        # resolves INTO the vault is legitimate. Built from realpath(vault) so
-        # it holds even when the vault root is itself reached via a symlink.
         _, vault, _ = self._dirs()
         abs_inside = pathlib.Path(os.path.realpath(vault), "abs-report.md").as_posix()
         r = self._run_engine(vault, abs_inside)
@@ -385,7 +367,7 @@ class TestReportPathContainment(unittest.TestCase):
 
     def test_default_report_path_still_writes_in_vault(self):
         _, vault, _ = self._dirs()
-        r = self._run_engine(vault)                      # no config file → DEFAULTS
+        r = self._run_engine(vault)
         self.assertEqual(r.returncode, 0, msg=r.stderr.decode("utf-8", errors="replace"))
         import datetime
         today = datetime.date.today().isoformat()

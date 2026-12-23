@@ -8,10 +8,10 @@
 > registered repos, paths, and routing — inspect/change via the
 > `/handover repos|register|init` slash commands, not by editing docs.
 
-**Since 2026-05-25:** all personal handover state has been
-centralized in your handover state repo (configured via `/handover-setup`
-/ `$HANDOVER_DIR`). himmel `handovers/<USER_SLUG>/` is
-empty except for a README pointer. Three resolution layers — the v2
+Personal handover state lives in your handover state repo when `$HANDOVER_DIR`
+is set (configured via `/handover-setup`); otherwise it sits inline under
+`<repo>/handovers/`. himmel tracks none of it. Three
+resolution layers — the v2
 handover skill's multi-repo registry (preferred for skills), the
 single-root resolver (still wired for scripts), and a
 recommended `HANDOVER_DIR` bridge for non-skill consumers.
@@ -126,8 +126,7 @@ skips the PR layer entirely (no-op exit 0).
 `gh pr merge <N> --squash --delete-branch`. It retries with `--admin` only
 when the plain merge fails for a non-cosmetic reason and `GH_ADMIN_MERGE_OK=1`
 is set; otherwise it exits 4. Squash is the
-only allowed mode — repo settings forbid merge-commits (operator
-confirmed 2026-05-25). The script suppresses the cosmetic
+only allowed mode — repo settings forbid merge-commits. The script suppresses the cosmetic
 `failed to run git: fatal: 'main' is already used by worktree` error
 when the local branch-delete trips on a held worktree (remote PR is
 merged either way).
@@ -225,17 +224,17 @@ Consumed by `scripts/handover/auto-commit.sh`,
 `docs/handover/afk-mode.md` Phase 1 (plans-root resolution).
 
 `arm-resume.sh --automerge` opt-in wires `ARMAUTOMERGE=1` and
-`CR_MERGE_GATE_OK=1` into the relaunched session's environment, so an armed
+`CR_MERGE_GATE_OK=1` into the relaunched session's environment, so a scheduled
 chain's `merge` auto-ship step can actually reach `merge-on-green.sh`; omitted (both
 vars absent) by default.
 
 <!-- mem:242a7f8d6a74 -->
 **The live-worker guard is scoped to the bridge root, not the caller**
 (#1551).
-Before arming, `arm-resume.sh` census-checks for live lane workers and
-refuses to arm (`rc=10`) while any are running or unprobeable — but that
+Before scheduling the launch, `arm-resume.sh` census-checks for live lane workers and
+refuses to schedule the launch (`rc=10`) while any are running or unprobeable — but that
 census reads a SHARED bridge root with no per-session scoping, so a second,
-unrelated concurrent dependency chain's workers can block an arm that has nothing to
+unrelated concurrent dependency chain's workers can block a scheduled launch that has nothing to
 do with them. `ARM_WITH_LIVE_WORKERS=1` bypasses the refusal (and the
 worker-reconciliation/list failure cases that hit the same code path) —
 trace the blocking pid up to its root process before reaching for the
@@ -251,9 +250,9 @@ misconfiguration).
 
 ## Durable resume breadcrumb + resolver (C3)
 
-`scripts/handover/breadcrumb.sh` makes an interrupted/armed resume
-failure-survivable. Twice an armed overnight resume found "no captured
-stop-point" and silently grounded in raw repo state, losing the armed work.
+`scripts/handover/breadcrumb.sh` makes an interrupted/scheduled resume
+failure-survivable. Twice a scheduled overnight resume found "no captured
+stop-point" and silently grounded in raw repo state, losing that run's work.
 C3 closes that: the loop drops a versioned breadcrumb after each pipeline
 stage, and the resolver REFUSES to silently degrade.
 
@@ -284,10 +283,9 @@ flagged recovery; valid → deterministic).
 
 ## Operator-gated wrap + resume briefs
 
-On 2026-09-01 a worker sat idle for ~1.5h waiting on an operator settings edit,
-holding its queue lock and burning its prompt cache, until the chief woke
-it (a cold re-prime) just to produce a state summary the chief could have
-written from git. The `## Operator-Gated Wrap` clause now carried verbatim in
+A worker that idle-waits on an operator action holds its queue lock and burns
+its prompt cache, and the chief must wake it (a cold re-prime) just to produce a
+state summary the chief could have written from git. The `## Operator-Gated Wrap` clause carried verbatim in
 every `*-next-session.md` template (`marketplace/plugins/handover/templates/`,
 asserted byte-identical by `scripts/handover/test-template-operator-gated-clause.sh`)
 tells a worker to wrap at once when its only remaining dependency is an operator
@@ -296,12 +294,12 @@ instead of idle-waiting.
 
 **`## Chief Rulings` clause:** the same templates also carry a
 `## Chief Rulings` clause, asserted byte-identical by the same test suite,
-prefacing every worker brief with how rulings actually reach it — a claudex worker
+prefacing every worker brief with how rulings actually reach it — a file-inbox worker
 via the file inbox hook (`scripts/hooks/claudex-inbox-hook.sh`), a native worker
 via a direct `SendMessage` — so the doc's own `## Chief Rulings` section is
 what a worker checks, not something it idle-waits or gets pasted. See
-[`lane-calibration.md`](lane-calibration.md#non-claude-lane-calibration)'s
-`claudex` chief reachability note for the delivery mechanism itself.
+[`retask-channel.md`](retask-channel.md)'s file inbox note for the delivery
+mechanism itself.
 
 `scripts/handover/worker-resume-brief.sh <worker-doc> [--branch <name>] [--repo <path>] [--dry-run]`
 is the chief-side half of that clause: it reconstructs everything about a
@@ -324,14 +322,14 @@ for a fresh cold-start. Test: `bash scripts/handover/test-worker-resume-brief.sh
 
 ## Periodic seat-liveness reconcile
 
-`scripts/handover/reconcile-workers.sh` used to run only when a dispatch or an
-arm triggered it, so an idle fleet never noticed a dead worker seat.
+`scripts/handover/reconcile-workers.sh` used to run only when a dispatch or a
+scheduled launch triggered it, so an idle fleet never noticed a dead worker seat.
 `scripts/handover/reconcile-cadence.sh arm [--interval-min N]` (cron) runs
 `reconcile-workers.sh --report` every N minutes (default 10; N must divide 60,
-and arm requires `timeout` so a hung tick cannot overlap the next), appending to
-`~/.claude/handover/reconcile-cadence.log`; arming twice replaces the one
-tagged job, and `disarm`/`status` manage it. Arm from the primary checkout:
-the job runs the script path it was armed from. Every running seat gets one
+and scheduling requires `timeout` so a hung tick cannot overlap the next), appending to
+`~/.claude/handover/reconcile-cadence.log`; scheduling twice replaces the one
+tagged job, and `disarm`/`status` manage it. Schedule it from the primary checkout:
+the job runs the script path it was scheduled from. Every running seat gets one
 `SEAT` line in one of three states. **DIED**: the recorded pid is confirmed
 dead and `meta.json` is older than `RECONCILE_GRACE_SECS`, so the row is
 orphaned and a dead holder's shared lock released (`detail=confirmed-dead`);
@@ -344,22 +342,6 @@ unprobeable inside the ceiling), and it is never reaped. A pid recycled to an un
 toward never reaping. A dead seat is reported within one interval, plus the grace if it died
 within the grace of its last `meta.json` write. Test:
 `bash scripts/handover/test-reconcile-cadence.sh`.
-
-## Migration timeline + open work
-
-- **Initial migration** (done) — cross-project subset
-  (luna/, manual_notes.md, random_dreams.md) from himmel/handovers/
-  → <state-repo>/handovers/.
-- **Full centralization** (in progress). 234 files
-  migrated from himmel/handovers/<USER_SLUG>/* → <state-repo>/handovers/<USER_SLUG>/
-  (PR #138). himmel side reduced to a stub README. **Remaining:**
-  registry.json + SKILL.md updates to make <state-repo> the resolved
-  default for personal-state ops.
-- **Bucket layout** (done 2026-05-25) — split flat
-  `<state-repo>/handovers/<USER_SLUG>/` layout into `cross/himmel/luna/luna_brain/`
-  subfolders. 17 standalones + 15 epics routed by ticket prefix.
-  `<state-repo>/README.md` + SKILL.md resolver updated; bucket layer is
-  opt-in (activated by presence of any bucket dir under `<state-root>`).
 
 ## User-slug resolution
 

@@ -12,7 +12,6 @@
     { "spec": "code-simplifier@claude-plugins-official" },
     { "spec": "commit-commands@claude-plugins-official" },
     { "spec": "playground@claude-plugins-official" },
-    { "spec": "skill-creator@claude-plugins-official" },
-    { "spec": "obsidian@obsidian-skills", "marketplaceAdd": "kepano/obsidian-skills" }
+    { "spec": "skill-creator@claude-plugins-official" }
   ]
 }

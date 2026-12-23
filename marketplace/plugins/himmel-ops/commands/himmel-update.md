@@ -51,18 +51,12 @@ migrate commands for any gap) — a **lean plugin-set reconcile**
 **guardrail-mode block** drift checks, and a **dependency-readiness check**
 — surfaces an enabled skill missing its declared API key, or
 an enabled+keyed skill whose docs still mark its toolkit disabled
-(presence-only, no key values read), a **cli-proxy-api host roll** and an
-**installed-marketplaces catch-up** (both below), and a **qmd
+(presence-only, no key values read), an
+**installed-marketplaces catch-up** (below), and a **qmd
 daemon-restart notice** when the qmd step installed new code under a live
 daemon.
 
-**Gap-audit offer.** The run ends with a print-only offer: the
-read-only checks that came back non-green (qmd pin / embed backlog / collections
-unscanned for over 3 days, AST graph age and the semantic manifest's age,
-in-work tickets with no session or PR, open ceilings-ledger rows whose ticket
-is Done, whose file is gone or whose anchor no longer matches), each with its
-remedy, via `scripts/lib/gap-audit.sh`. Nothing runs until you say yes; the
-full audit is `bash scripts/himmel-doctor.sh`.
+**Gap-audit offer.** The run ends with a print-only offer of the read-only checks that came back non-green, each with its remedy (`scripts/lib/gap-audit.sh`). Nothing runs until you say yes; the full audit is `bash scripts/himmel-doctor.sh`.
 
 **Machine-local catch-up.** Three advisory steps close the gap
 where a merged pin bump reached this checkout's *repo* but never reached the
@@ -72,21 +66,6 @@ a `tag_release`/`mode: base` entry the guard reads `synced_base` — a literal i
 pin — never the installed artifact, so the row reads `CURRENT` the instant the
 bump merges while the host still runs the old build.
 
-- **cli-proxy-api host roll** — compares the machine's version stamp against the
-  `VERSION` pin in `scripts/setup/cli-proxy-lane.sh` and runs
-  `cli-proxy-lane.sh --roll` **only when the stamp is strictly OLDER than the pin**. A
-  host at or ahead of the pin is left alone (himmel-update never downgrades), and
-  a version that cannot be compared at all — no `python3`, or a stamp like
-  `custom` that is not a version — is also left alone, with the manual roll
-  command printed instead. The only path to a roll is a positively established
-  "behind". Semver-aware: a prerelease (`7.2.142-rc1`) sorts below the same
-  stable core, so it IS behind a stable pin and rolls forward; build metadata
-  (`+build17`) carries no ordering and reads as equal. When it does roll, the lane script owns the dangerous parts: it
-  is pin-aware, refuses to bounce the proxy while a codex-lane client is actively
-  connected, stages the swap with a rollback copy, and
-  health-gates on `/v1/models`. A refused bounce is a correct safety refusal,
-  but it exits nonzero: himmel-update prints a `warn:` that the roll did not
-  complete and carries on, and `--only cli_proxy` exits nonzero — re-run when idle.
 - **installed-marketplaces catch-up** —
   `scripts/upstreams/update-marketplaces.sh` re-syncs the `mkt-manual`
   marketplaces (`autoUpdate` off) that nothing else updates. `himmel` is
@@ -143,15 +122,7 @@ bash "$REPO/scripts/himmel-update.sh" --only <item>   # run ONE step and stop; s
 node "$REPO/scripts/himmelctl/bin.js" update          # same engine, thin wrapper
 ```
 
-`--only <item>` runs a single step and stops — for re-running the one thing that
-did not land (a cli-proxy roll that correctly refused to bounce a live render, a
-qmd step after you restarted the daemon by hand) without paying for a full pull
-+ marketplace + jira-dist + luna-template cycle. Items: `pull`, `marketplace`,
-`jira_cli`, `qmd_fork`, `hermes`, `luna_template`, `graphify`, `cli_proxy`,
-`marketplaces`, `toolchain`, `t3_providers` (one T3 Code provider instance per
-launch profile; also run by every full update). It does NOT walk the chain (whose abort-on-first-failure
-ordering exists because those items genuinely depend on each other); `--only
-pull` still honours the dirty-tree pre-check. An unknown item exits 2.
+`--only <item>` runs a single step and stops, for re-running the one thing that did not land (a qmd step after you restarted the daemon by hand). The items are listed in the unknown-item error of `scripts/himmel-update.sh` (exit 2). It does NOT walk the chain; `--only pull` still honours the dirty-tree pre-check.
 
 After it finishes: hooks are live immediately; **restart any running Claude
 session** to pick up plugin / slash-command / skill changes. To act on a

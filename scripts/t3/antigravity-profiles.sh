@@ -3,7 +3,7 @@
 # profile (antigravity_<name>), with a private agy home that already has the himmel hooks and a
 # skills.json pointing at the profile's plugin skills.
 #
-# Usage: antigravity-profiles.sh [--dry-run | --apply | --check | --list] [--profile <name>]...
+# Usage: antigravity-profiles.sh [--dry-run | --apply | --check | --list | --resolve] [--profile <name>]...
 #   --list     print the registry's profile names, one per line, and nothing else. rc 2 on a malformed
 #              registry or a profile named relay or ending _relay (a relay copy id would collide).
 #   --dry-run  (default) print, per profile, the instance id, home, whether the himmel backstop
@@ -56,26 +56,27 @@ REGISTRY="${T3_AP_REGISTRY:-$HERE/antigravity-profiles.json}"
 PLUGIN_PROFILES="${T3_AP_PLUGIN_PROFILES:-$REPO_ROOT/scripts/lanes/plugin-profiles.json}"
 BACKSTOP="${T3_AP_BACKSTOP:-$REPO_ROOT/scripts/antigravity/install-antigravity-backstop.sh}"
 ADAPTER="${T3_AP_ADAPTER:-$REPO_ROOT/scripts/hooks/antigravity-hook-adapter.sh}"
-CACHE_ROOT="${HIMMEL_AGY_SKILL_CACHE:-$HOME/.himmel/cache/agy-skills}"
 T3_HOME="${T3CODE_HOME:-$HOME/.t3}"
+# shellcheck disable=SC2034  # read by lib/profile-skills.sh
 INSTALLED_PLUGINS="$HOME/.claude/plugins/installed_plugins.json"
+# shellcheck disable=SC2034  # read by lib/profile-skills.sh
 KNOWN_MARKETPLACES="$HOME/.claude/plugins/known_marketplaces.json"
 BACKSTOP_KEY="himmel-antigravity-backstop"
-SPEC_NORM='if type == "string" then [.] elif type == "array" then map(select(type == "string")) else empty end'
 die() { echo "antigravity-profiles: $2" >&2; exit "$1"; }
 
 MODE=""
 SELECTED=""
 while [ $# -gt 0 ]; do
     case "$1" in
-        --dry-run|--apply|--check|--list|--flag-on|--smoke)
-            [ -z "$MODE" ] || [ "$MODE" = "${1#--}" ] || die 2 "only one of --dry-run, --apply, --check, --list, --smoke, --flag-on"
+        --dry-run|--apply|--check|--list|--purposes|--flag-on|--smoke|--resolve)
+            [ -z "$MODE" ] || [ "$MODE" = "${1#--}" ] || die 2 "only one of --dry-run, --apply, --check, --list, --purposes, --smoke, --resolve, --flag-on"
             MODE="${1#--}"; shift ;;
         --profile) [ $# -ge 2 ] || die 2 "--profile needs a name"; SELECTED="$SELECTED $2"; shift 2 ;;
-        *) die 2 "usage: antigravity-profiles.sh [--dry-run | --apply | --check | --list | --smoke | --flag-on] [--profile <name>]... (got '$1')" ;;
+        *) die 2 "usage: antigravity-profiles.sh [--dry-run | --apply | --check | --list | --purposes | --smoke | --resolve | --flag-on] [--profile <name>]... (got '$1')" ;;
     esac
 done
 MODE="${MODE:-dry-run}"
+[ "$MODE" != resolve ] || [ "$(printf '%s' "$SELECTED" | wc -w | tr -d ' ')" -eq 1 ] || die 2 "--resolve needs exactly one --profile <name>"
 
 if [ "$MODE" = flag-on ]; then
     [ -z "$SELECTED" ] || die 2 "--flag-on takes no --profile"
@@ -94,6 +95,29 @@ command -v jq >/dev/null 2>&1 || die 2 "jq is required"
 
 [ -f "$REGISTRY" ] || die 2 "registry not found: $REGISTRY"
 jq -e '(.profiles | type) == "object"' "$REGISTRY" >/dev/null 2>&1 || die 2 "registry is not a JSON object with an object .profiles: $REGISTRY"
+DENIED="$(jq -er '.deniedRoles | select(type == "array" and length > 0 and all(.[]; type == "string" and test("^[a-z0-9-]+$"))) | join("|")' "$HERE/antigravity-profiles.json")" || die 2 "cannot load denied roles"
+denied_role="$(jq -r --arg re "^($DENIED|chief|chief_relay|maintainer-[a-z0-9.-]+)(_relay)?$" '
+    .profiles | to_entries[] | .key as $k | (.key, (.value.fromProfiles // [])[])
+    | select(test($re; "i") and (. == "chief" and $k == "chief" | not))' "$REGISTRY")" || die 2 "malformed registry fromProfiles"
+[ -z "$denied_role" ] || die 2 "malformed registry: denied role $denied_role"
+jq -e '.profiles | all(.[];
+    ((has("purpose") | not) or (.purpose | type == "string" and (gsub("^\\s+|\\s+$"; "") | length > 0) and length <= 140 and (test("[\u0000-\u001f\u007f|]") | not)))
+    and ((has("uiProfile") | not) or (.uiProfile | type == "boolean")))' "$REGISTRY" >/dev/null 2>&1 \
+    || die 2 "malformed registry purpose or uiProfile: $REGISTRY"
+jq -e '.profiles | all(.[];
+    ((has("generated") | not) or (.generated | type == "boolean"))
+    and ((has("resolve") | not) or .resolve == "role" or .resolve == "addon")
+    and ((has("allowPluginSkills") | not) or (.allowPluginSkills | type == "array" and all(.[]; type == "string" and test("^[A-Za-z0-9._@-]+$"))))
+    and (.generated != true or (has("fromProfiles") and has("resolve"))))' "$REGISTRY" >/dev/null 2>&1 \
+    || die 2 "malformed registry generated, resolve or allowPluginSkills: $REGISTRY"
+noresolve="$(jq -r '[.profiles | to_entries[] | select((.value.fromProfiles // [] | length) > 0 and (.value | has("resolve") | not)) | .key] | join(" ")' "$REGISTRY")" \
+    || die 2 "malformed registry profiles: $REGISTRY"
+[ -z "$noresolve" ] || die 2 "profile(s) $noresolve: fromProfiles without resolve; add \"resolve\": \"role\" (base and floor plugins) or \"addon\" (enabled plugins only) to each in $REGISTRY"
+if [ "$MODE" = purposes ]; then
+    [ -z "$SELECTED" ] || die 2 "--purposes takes no --profile"
+    jq -c '[.profiles | to_entries[] | select(.value.purpose != null) | {key: .key, value: .value.purpose}] | from_entries' "$REGISTRY" || die 2 "cannot list profile purposes"
+    exit 0
+fi
 if [ "$MODE" = list ]; then
     [ -z "$SELECTED" ] || die 2 "--list takes no --profile"
     names="$(jq -r '.profiles | keys_unsorted[]' "$REGISTRY")" || die 2 "cannot list registry profiles"
@@ -119,6 +143,12 @@ for p in $SELECTED; do
     case "$p" in ''|*[!A-Za-z0-9._-]*) die 2 "bad profile name '$p'" ;; esac
 done
 
+# shellcheck disable=SC2034  # read by lib/profile-skills.sh
+PS_NAME=antigravity-profiles
+# shellcheck source=lib/profile-skills.sh
+. "$HERE/lib/profile-skills.sh" || die 2 "cannot load lib/profile-skills.sh"
+# shellcheck disable=SC2034  # read by lib/profile-skills.sh
+CACHE_ROOT="$(ps_cache_root)"
 WORK="$(tmpdir)" || die 2 "cannot create a scratch dir"
 trap 'rm -rf "$WORK"' EXIT
 
@@ -165,198 +195,28 @@ fence_pairs() {
     done < "$1"  # read-sink-ok: the caller's own scratch pairs file under $WORK, never caller text
 }
 
-install_path() {
-    jq -r --arg id "$1" '(.plugins[$id] // []) as $e
-        | (($e | map(select(.scope == "user")) | first) // ($e | first) // {}) | .installPath // empty' "$INSTALLED_PLUGINS"
-}
-
-skill_specs() {
-    local id="$1" ip="$2" name mkt spec="" mloc mf
-    name="${id%%@*}"; mkt="${id#*@}"
-    if [ -f "$ip/.claude-plugin/plugin.json" ]; then
-        spec="$(jq -c "(.skills // empty) | $SPEC_NORM" "$ip/.claude-plugin/plugin.json")" || die 2 "malformed JSON: $ip/.claude-plugin/plugin.json"
-    fi
-    if [ -z "$spec" ] && [ -f "$KNOWN_MARKETPLACES" ]; then
-        mloc="$(jq -r --arg m "$mkt" '.[$m].installLocation // empty' "$KNOWN_MARKETPLACES")" || die 2 "malformed JSON: $KNOWN_MARKETPLACES"
-        mf="$mloc/.claude-plugin/marketplace.json"
-        if [ -n "$mloc" ] && [ -f "$mf" ]; then
-            spec="$(jq -c --arg n "$name" "[.plugins[]? | select(.name == \$n)] | first | (.skills // empty) | $SPEC_NORM" "$mf")" || die 2 "malformed JSON: $mf"
-        fi
-    fi
-    [ -n "$spec" ] || spec='["./skills"]'
-    printf '%s' "$spec" | jq -r '.[]'
-}
-
-add_skill_dirs() {
-    local out="$1" spec="$2" ip="$3" rel d dc c
-    case "$spec" in /*) return 0 ;; esac
-    rel="${spec#./}"; [ "$rel" = "." ] && rel=""; rel="${rel%/}"
-    case "/$rel/" in */../*) echo "antigravity-profiles: skip skill path '$spec': outside the plugin" >&2; return 0 ;; esac
-    d="$ip"; [ -z "$rel" ] || d="$ip/$rel"
-    [ -d "$d" ] || return 0
-    dc="$(cd -P "$d" && pwd -P)" || return 0
-    if [ -f "$dc/SKILL.md" ]; then
-        printf '%s\t%s\n' "$(dirname "$dc")" "$(basename "$dc")" >> "$out"
-        return 0
-    fi
-    for c in "$dc"/*; do
-        [ -d "$c" ] && [ -f "$c/SKILL.md" ] || continue
-        printf '%s\t%s\n' "$dc" "$(basename "$c")" >> "$out"
-    done
-}
-
-resolve_plugins() {
-    local p="$1" out="$2" froms f ids id ip spec ex
-    froms="$(jq -c --arg p "$p" '.profiles[$p].fromProfiles // []' "$REGISTRY")" || die 2 "malformed fromProfiles for '$p'"
-    for f in $(printf '%s' "$froms" | jq -r '.[]'); do
-        jq -e --arg f "$f" '.profiles | has($f)' "$PLUGIN_PROFILES" >/dev/null 2>&1 || die 2 "profile '$p': unknown fromProfile '$f' (not in $PLUGIN_PROFILES)"
-    done
-    ex="$(jq -c --arg p "$p" '.profiles[$p] | if has("excludePlugins") then .excludePlugins else [] end' "$REGISTRY")" || die 2 "malformed excludePlugins for '$p'"
-    printf '%s' "$ex" | jq -e 'type == "array" and all(.[]; type == "string")' >/dev/null 2>&1 || die 2 "profile '$p': excludePlugins must be a list of plugin ids"
-    ids="$(jq -r --argjson froms "$froms" --argjson ex "$ex" '. as $d | [$froms[] | $d.profiles[.].enable // []] | add // []
-        | reduce .[] as $x ([]; if index($x) then . else . + [$x] end)
-        | map(select(. as $i | $ex | index($i) | not)) | .[]' "$PLUGIN_PROFILES")" || die 2 "malformed plugin profiles: $PLUGIN_PROFILES"
-    : > "$out"
-    for id in $ids; do
-        ip=""
-        if [ -f "$INSTALLED_PLUGINS" ]; then
-            ip="$(install_path "$id")" || die 2 "malformed JSON: $INSTALLED_PLUGINS"
-        fi
-        case "$ip" in /*) ;; *) ip="" ;; esac
-        if [ -z "$ip" ]; then echo "antigravity-profiles: skip plugin '$id': not installed" >&2; continue; fi
-        if [ ! -d "$ip" ]; then echo "antigravity-profiles: skip plugin '$id': install path missing: $ip" >&2; continue; fi
-        skill_specs "$id" "$ip" > "$WORK/specs"
-        while IFS= read -r spec; do
-            add_skill_dirs "$out" "$spec" "$ip"
-        done < "$WORK/specs"
-    done
-    filter_skills "$p" "$out"
-}
-
-name_list() {
-    local p="$1" key="$2"
-    jq -e --arg p "$p" --arg k "$key" '.profiles[$p] | if has($k) then (.[$k] | type == "array" and all(.[]; type == "string" and test("^[A-Za-z0-9._-]+$"))) else true end' "$REGISTRY" >/dev/null 2>&1 \
-        || die 2 "profile '$p': $key must be a list of skill names made of letters, digits, . _ -"
-    jq -r --arg p "$p" --arg k "$key" '.profiles[$p][$k] // [] | .[]' "$REGISTRY"
-}
-
-warn_unmatched() {
-    awk -F'\t' -v p="$1" -v k="$2" 'FILENAME == ARGV[1] { want[++c] = $0; next } { have[$2] = 1 } END { for (i = 1; i <= c; i++) if (!(want[i] in have)) printf "antigravity-profiles: profile %c%s%c: %s name %c%s%c matched no skill\n", 39, p, 39, k, 39, want[i], 39 > "/dev/stderr" }' "$WORK/skill-names" "$3"
-}
-
-filter_skills() {
-    local p="$1" out="$2"
-    : > "$WORK/skill-names"
-    if jq -e --arg p "$p" '.profiles[$p] | has("skillAllow")' "$REGISTRY" >/dev/null 2>&1; then
-        name_list "$p" skillAllow > "$WORK/skill-names"
-        warn_unmatched "$p" skillAllow "$out"
-        awk -F'\t' 'FILENAME == ARGV[1] { keep[$0] = 1; next } ($2 in keep)' "$WORK/skill-names" "$out" > "$WORK/skill-filtered" || die 2 "profile '$p': skillAllow filter failed"
-        cat "$WORK/skill-filtered" > "$out"
-    fi
-    name_list "$p" excludeSkills > "$WORK/skill-names"
-    warn_unmatched "$p" excludeSkills "$out"
-    awk -F'\t' 'FILENAME == ARGV[1] { drop[$0] = 1; next } !($2 in drop)' "$WORK/skill-names" "$out" > "$WORK/skill-filtered" || die 2 "profile '$p': excludeSkills filter failed"
-    cat "$WORK/skill-filtered" > "$out"
-}
-
-resolve_locals() {
-    local p="$1" out="$2" US row rpath names dir name n i=0
-    US="$(printf '\037')"
-    jq -e --arg p "$p" '.profiles[$p] | if has("localSkills") then (.localSkills | type == "array" and all(.[]; type == "object" and (.path | type == "string") and (.include | type == "array" and length > 0 and all(.[]; type == "string" and test("^[A-Za-z0-9._-]+$"))))) else true end' "$REGISTRY" >/dev/null 2>&1 \
-        || die 2 "profile '$p': localSkills must be a list of {path, include:[names]}"
-    n="$(jq -r --arg p "$p" '(.profiles[$p].localSkills // []) | length' "$REGISTRY")" || die 2 "malformed localSkills for '$p'"
-    while [ "$i" -lt "$n" ]; do
-        row="$(jq -r --arg p "$p" --argjson i "$i" '.profiles[$p].localSkills[$i] | [.path, (.include | join(","))] | join("\u001f")' "$REGISTRY")" || die 2 "malformed localSkills[$i] for '$p'"
-        i=$((i+1))
-        IFS="$US" read -r rpath names <<EOF
-$row
-EOF
-        case "$rpath" in ''|/*|.|..|*/../*|../*|*/..) die 2 "profile '$p': localSkills path must be a relative path inside the repo without '..': $rpath" ;; esac
-        dir="$REPO_ROOT/$rpath"
-        [ -d "$dir" ] || die 2 "profile '$p': localSkills path is not a directory: $dir"
-        dir="$(cd -P "$dir" && pwd -P)" || die 2 "cannot resolve $dir"
-        case "$dir" in "$REPO_ROOT"/*) ;; *) die 2 "profile '$p': localSkills path resolves outside the repo: $dir" ;; esac
-        for name in $(printf '%s' "$names" | tr ',' ' '); do
-            case "$name" in ''|.|..|*[!A-Za-z0-9._-]*) die 2 "profile '$p': bad local skill name '$name'" ;; esac
-            [ -f "$dir/$name/SKILL.md" ] || die 2 "profile '$p': local skill '$name' has no SKILL.md under $dir"
-            [ ! -L "$dir/$name" ] && [ ! -L "$dir/$name/SKILL.md" ] || die 2 "profile '$p': local skill '$name' must not be a symlink"
-            printf '%s\t%s\n' "$dir" "$name" >> "$out"
-        done
-    done
-}
-
-fetch_pin() {
-    local repo="$1" commit="$2" dir="$3" tmp
-    mkdir -p "$CACHE_ROOT" || die 2 "cannot create $CACHE_ROOT"
-    # prim-ok: sibling of the cache dir so the rename into place stays on one filesystem
-    tmp="$(mktemp -d "$CACHE_ROOT/.fetch.XXXXXX")" || die 2 "cannot create a temp dir in $CACHE_ROOT"
-    if ! { git -C "$tmp" init -q && GIT_TERMINAL_PROMPT=0 git -C "$tmp" fetch -q --depth 1 "$repo" "$commit" && git -C "$tmp" checkout -q FETCH_HEAD; } >"$WORK/git.out" 2>&1; then
-        cat "$WORK/git.out" >&2
-        rm -rf "$tmp"
-        die 2 "cannot fetch $repo@$commit"
-    fi
-    if [ -e "$dir" ]; then
-        rm -rf "$tmp"
-    else
-        # prim-ok: rename of a private temp checkout into a path that does not exist yet
-        mv "$tmp" "$dir" || { rm -rf "$tmp"; die 2 "cannot move the fetched checkout into $dir"; }
-    fi
-}
-
-resolve_pins() {
-    local p="$1" out="$2" notes="$3" US row repo commit rpath names dir name n
-    US="$(printf '\037')"
-    n="$(jq -r --arg p "$p" '(.profiles[$p].pinnedSkills // []) | length' "$REGISTRY")" || die 2 "malformed pinnedSkills for '$p'"
-    local i=0
-    while [ "$i" -lt "$n" ]; do
-        row="$(jq -r --arg p "$p" --argjson i "$i" '.profiles[$p].pinnedSkills[$i]
-            | [.repo, .commit, .path, (.include | join(","))] | join("\u001f")' "$REGISTRY")" || die 2 "malformed pinnedSkills[$i] for '$p'"
-        IFS="$US" read -r repo commit rpath names <<EOF
-$row
-EOF
-        i=$((i+1))
-        [ -n "$repo" ] && [ -n "$rpath" ] && [ -n "$names" ] || die 2 "profile '$p': pinnedSkills[$((i-1))] needs repo, commit, path and include"
-        printf '%s' "$commit" | grep -Eq '^[0-9a-f]{40}$' || die 2 "profile '$p': pin commit must be a full 40-hex sha: $commit"
-        case "/$rpath/" in */../*|//*) die 2 "profile '$p': pin path must be relative without '..': $rpath" ;; esac
-        dir="$CACHE_ROOT/$(basename "$repo" .git)@$commit"
-        fence_check "$dir"
-        if [ ! -d "$dir" ]; then
-            if [ "$MODE" = apply ]; then
-                fetch_pin "$repo" "$commit" "$dir"
-            else
-                printf 'would fetch %s@%s -> %s\n' "$repo" "$commit" "$dir" >> "$notes"
-                for name in $(printf '%s' "$names" | tr ',' ' '); do
-                    printf '%s\t%s\n' "$dir/$rpath" "$name" >> "$out"
-                done
-                continue
-            fi
-        fi
-        [ "$(git -C "$dir" rev-parse HEAD 2>/dev/null)" = "$commit" ] || die 2 "pinned checkout $dir is not at $commit"
-        pin_state="$(git --no-optional-locks -C "$dir" status --porcelain 2>/dev/null)" || die 2 "cannot read the state of pinned checkout $dir"
-        [ -z "$pin_state" ] || die 2 "pinned checkout $dir has local changes"
-        for name in $(printf '%s' "$names" | tr ',' ' '); do
-            case "$name" in ''|*[!A-Za-z0-9._-]*) die 2 "profile '$p': bad pinned skill name '$name'" ;; esac
-            [ -f "$dir/$rpath/$name/SKILL.md" ] || die 2 "pinned skill '$name' has no SKILL.md under $dir/$rpath"
-            printf '%s\t%s\n' "$(cd -P "$dir/$rpath" && pwd -P)" "$name" >> "$out"
-        done
-    done
-}
-
 build_mcp_json() {
     local p="$1" out="$2" n
     jq -e --arg p "$p" '.profiles[$p]
         | (if has("mcpServers") then (.mcpServers | type == "object" and all(.[]; type == "object") and all(keys[]; test("^[A-Za-z0-9._-]+$"))) else true end)
         and (if has("optionalMcpServers") then (.optionalMcpServers | type == "array" and all(.[]; type == "string" and test("^[A-Za-z0-9._-]+$"))) else true end)
+        and (if has("catalogMcpServers") then (.catalogMcpServers | type == "array" and all(.[]; type == "string" and test("^[A-Za-z0-9._-]+$"))) else true end)
         and (if has("mcpEnv") then (.mcpEnv | type == "object" and all(.[]; type == "object" and all(.[]; type == "string") and all(keys[]; test("^[A-Za-z_][A-Za-z0-9_]*$")))) else true end)' "$REGISTRY" >/dev/null 2>&1 \
-        || die 2 "profile '$p': mcpServers must be an object of server objects and optionalMcpServers a list of names, every name made of letters, digits, . _ -; mcpEnv must map a server name to an object of string variables"
+        || die 2 "profile '$p': mcpServers must be an object of server objects, optionalMcpServers and catalogMcpServers lists of names, every name made of letters, digits, . _ -; mcpEnv must map a server name to an object of string variables"
     for n in $(jq -r --arg p "$p" --slurpfile pp "$PLUGIN_PROFILES" '(.profiles[$p].optionalMcpServers // [])[] as $n
         | select((($pp[0].mcpCatalog // {})[$n]) == null or ((($pp[0].mcpCatalog // {})[$n] | tostring) | contains("${"))) | $n' "$REGISTRY"); do
         echo "antigravity-profiles: skip optional MCP server '$n': not in mcpCatalog, or it needs a checkout path" >&2
     done
+    for n in $(jq -r --arg p "$p" '(.profiles[$p].catalogMcpServers // [])[]' "$REGISTRY"); do
+        jq -e --arg n "$n" '(.mcpCatalog // {})[$n] != null' "$PLUGIN_PROFILES" >/dev/null 2>&1 \
+            || die 2 "profile '$p': catalogMcpServers names '$n', which is not in mcpCatalog"
+        jq -e --arg n "$n" '.mcpCatalog[$n] | tostring | gsub("\\$\\{HIMMEL_REPO\\}"; "") | contains("${") | not' "$PLUGIN_PROFILES" >/dev/null 2>&1 \
+            || die 2 "profile '$p': catalogMcpServers '$n' carries a placeholder other than HIMMEL_REPO"
+    done
     local tmp_root=""
     if jq -e --arg p "$p" --slurpfile pp "$PLUGIN_PROFILES" '
         .profiles[$p] as $prof | ($pp[0].mcpCatalog // {}) as $cat
-        | ([($prof.optionalMcpServers // [])[] | select($cat[.] != null and (($cat[.] | tostring) | contains("${") | not))] + (($prof.mcpServers // {}) | keys)) as $on
+        | ([($prof.optionalMcpServers // [])[] | select($cat[.] != null and (($cat[.] | tostring) | contains("${") | not))] + ($prof.catalogMcpServers // []) + (($prof.mcpServers // {}) | keys)) as $on
         | [($prof.mcpEnv // {}) | to_entries[] | select(.key as $k | ($on | index($k)) != null) | .value[]] | any(contains("@HIMMEL_TMP@"))' "$REGISTRY" >/dev/null 2>&1; then
         local sock_probe
         # shellcheck source=../lib/himmel-tmp.sh
@@ -374,13 +234,15 @@ build_mcp_json() {
             [ ! -L "$tmp_root/pw" ] || die 2 "$tmp_root/pw is a symlink; refusing to use it as a TMPDIR"
         fi
     fi
-    jq -S --arg p "$p" --arg tmp "$tmp_root" --slurpfile pp "$PLUGIN_PROFILES" '
+    jq -S --arg p "$p" --arg tmp "$tmp_root" --arg repo "$REPO_ROOT" --slurpfile pp "$PLUGIN_PROFILES" '
         .profiles[$p] as $prof
         | (($pp[0].mcpCatalog // {}) as $cat
            | [($prof.optionalMcpServers // [])[] | select($cat[.] != null and (($cat[.] | tostring) | contains("${") | not)) | {(.): $cat[.]}] | add // {})
+          + (($pp[0].mcpCatalog // {}) as $cat
+           | [($prof.catalogMcpServers // [])[] | {(.): ($cat[.] | walk(if type == "string" then gsub("\\$\\{HIMMEL_REPO\\}"; $repo) else . end))}] | add // {})
           + ($prof.mcpServers // {})
         | with_entries(.key as $k | if (($prof.mcpEnv // {}) | has($k)) then .value.env = ((.value.env // {}) + ($prof.mcpEnv[$k] | map_values(gsub("@HIMMEL_TMP@"; $tmp)))) else . end)
-        | if ($prof | has("mcpServers") or has("optionalMcpServers")) then {mcpServers: .} else empty end' "$REGISTRY" > "$out" || die 2 "cannot build mcp_config.json for '$p'"
+        | if ($prof | has("mcpServers") or has("optionalMcpServers") or has("catalogMcpServers")) then {mcpServers: .} else empty end' "$REGISTRY" > "$out" || die 2 "cannot build mcp_config.json for '$p'"
 }
 
 build_skills_json() {
@@ -582,11 +444,29 @@ for p in $SELECTED; do
     resolve_plugins "$p" "$WORK/$p.pairs"
     fence_pairs "$WORK/$p.pairs"
     : > "$WORK/$p.notes"
+    keep_listed_links "$WORK/$p.pairs" "$WORK/$p.pairs.links"
+    { [ "$MODE" != apply ] && [ "$MODE" != resolve ]; } || link_root_skills "$WORK/$p.pairs.links"
     resolve_pins "$p" "$WORK/$p.pairs" "$WORK/$p.notes"
+    resolve_root_pins "$p" "$WORK/$p.pairs" "$WORK/$p.notes"
+    { [ "$MODE" != apply ] && [ "$MODE" != resolve ]; } || link_root_skills "$WORK/$p.pairs.links"
     resolve_locals "$p" "$WORK/$p.pairs"
     fence_pairs "$WORK/$p.pairs"
+    if [ "$MODE" = resolve ]; then
+        missing="$(jq -r --arg p "$p" '(.profiles[$p].skillAllow // [])[]' "$REGISTRY" | awk -F'\t' 'FILENAME == ARGV[1] { have[$2] = 1; next } !($0 in have)' "$WORK/$p.pairs" - | tr '\n' ' ')"
+        [ -z "$missing" ] || die 2 "profile '$p': skillAllow names with no skill on disk: $missing(install the plugin that carries each, or pin it in pinnedSkills or rootPinnedSkills)"
+        cat "$WORK/$p.notes" >&2
+        cat "$WORK/$p.pairs"
+        exit 0
+    fi
     build_skills_json "$WORK/$p.pairs" > "$WORK/$p.skills.json" || die 2 "cannot build skills.json for '$p'"
     build_mcp_json "$p" "$WORK/$p.mcp.json"
+    if { [ "$p" = worker ] || [ "$p" = chief ]; } && ! jq -e --arg p "$p" --slurpfile reg "$REGISTRY" '
+        [.entries[].include_only[]] | sort as $actual
+        | ($reg[0].profiles[$p] | (.skillAllow + [.localSkills[]?.include[]]) | sort) as $wanted
+        | $actual == $wanted and ($actual | length > 0 and length <= 22 and length == (unique | length))' "$WORK/$p.skills.json" >/dev/null; then
+        [ "$MODE" != apply ] || die 2 "worker operational skills are missing, duplicated or exceed the ceiling"
+        printf '%s\n' "worker operational skills are missing, duplicated or exceed the ceiling" > "$WORK/$p.incomplete"
+    fi
 done
 
 RC=0
@@ -601,6 +481,7 @@ for p in $SELECTED; do
             hooks=absent; hooks_present "$home" && hooks=present
             printf '== %s\nhome: %s\nhooks: backstop %s\n' "$id" "$home" "$hooks"
             cat "$WORK/$p.notes"
+            plan_root_links "$WORK/$p.pairs.links"
             login_plan "$home"
             printf 'skills.json (%s):\n' "$cur"
             cat "$new"
@@ -615,6 +496,8 @@ for p in $SELECTED; do
             if [ -L "$home" ] || [ -L "$home/config" ]; then why="$why; home or its config dir is a symlink"; fi
             hooks_present "$home" || why="$why; hooks.json lacks $BACKSTOP_KEY"
             [ -s "$WORK/$p.notes" ] && why="$why; pinned checkout not fetched"
+            [ -z "$(plan_root_links "$WORK/$p.pairs.links")" ] || why="$why; root skill link missing or stale (run --apply)"
+            if [ -s "$WORK/$p.incomplete" ]; then why="$why; $(cat "$WORK/$p.incomplete")"; fi
             if bare_login_present && ! login_ok "$home"; then
                 why="$why; login not shared (run --apply to link the bare antigravity login)"
             fi

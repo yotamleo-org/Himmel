@@ -130,7 +130,7 @@ function ctx(env: Record<string, string> = consoleEnv): Ctx {
 }
 
 async function setup() {
-  declare(ctx(), { project: 'HIMMEL', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2', mode: 'observe' });
+  declare(ctx(), { project: 'ACME', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2', mode: 'observe' });
   freeze(ctx(), { version: 'v1', keys: ['K-1'], decision: '104', verbatim: 'frozen at 1' });
   leaseAcquire(ctx(rmEnv), { expectEpoch: 0, doc: DOC, session: 'rm-1' });
 }
@@ -152,6 +152,21 @@ afterEach(() => {
   vi.unstubAllEnvs();
   if (savedLedger === undefined) delete process.env.HIMMEL_ADMISSIONS_LEDGER;
   else process.env.HIMMEL_ADMISSIONS_LEDGER = savedLedger;
+});
+
+describe('12509: rm-apply files no request for its own ruling', () => {
+  it('applying an ADMIT adds no request row, from arrive or any other source', async () => {
+    await setup();
+    const q = request(ctx(), { verb: 'INTAKE', key: 'K-9', from_v: null, to_v: 'v1', why: 'found work', evidence: {}, from: 'console' });
+    claim(ctx(rmEnv));
+    const rows = () => readChain<RequestRow>(join(ctx().dir, 'requests.jsonl'), loadKey(ctx().keyPath)).verified;
+    const reqs = () => [...new Set(rows().map((x) => x.req))];
+    const before = reqs();
+    const r = admit(q.req);
+    expect((await apply(ctx(rmEnv), r.id)).phase).toBe('receipted');
+    expect(reqs()).toEqual(before);
+    expect(rows().some((x) => x.from === 'arrive')).toBe(false);
+  });
 });
 
 describe('version-repair entry check and held state', () => {
@@ -336,7 +351,7 @@ describe('version-repair entry check and held state', () => {
 
   describe('held', () => {
     const repairAsk = (evidence: Record<string, unknown>) => {
-      declare(ctx(), { project: 'HIMMEL', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2', mode: 'observe' });
+      declare(ctx(), { project: 'ACME', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2', mode: 'observe' });
       return request(ctx(), { verb: 'INTAKE', key: 'K-2', from_v: null, to_v: 'v1', why: 'w', evidence, from: 'console' });
     };
     const holdAll: Judge = async (input) => input.requests.map((q) => ({ req: q.req, outcome: 'HOLD', reason: 'no sector' }));
@@ -375,7 +390,7 @@ describe('version-repair entry check and held state', () => {
 });
 
 describe('10944 apply asks the dispatcher about a ticket admitted into current', () => {
-  const KEY = 'HIMMEL-2';
+  const KEY = 'ACME-2';
   const gateLine = (name: string) => `GATE ${KEY} ${name}: x`;
   const door = () => jira as DoorJiraPort;
   const readinessComments = () => (jira.comments.get(KEY) ?? []).filter((c) => c.body.startsWith('readiness-check:')).map((c) => c.body);
@@ -395,7 +410,7 @@ describe('10944 apply asks the dispatcher about a ticket admitted into current',
   beforeEach(() => {
     const conf = join(root, 'conf');
     mkdirSync(conf, { recursive: true });
-    writeFileSync(join(conf, 'himmel.conf'), 'JIRA_PROJECT_KEY=HIMMEL\n');
+    writeFileSync(join(conf, 'himmel.conf'), 'JIRA_PROJECT_KEY=ACME\n');
     vi.stubEnv('HIMMEL_CONFIG_DIR', conf);
     door().addLabels = async (key, labels) => { jira.lbl.set(key, [...new Set([...(jira.lbl.get(key) ?? []), ...labels])]); };
   });
@@ -484,14 +499,14 @@ describe('10944 apply asks the dispatcher about a ticket admitted into current',
     const posted = comment(readinessComments()[0]!, '2026-10-22T00:00:00.000Z');
     const judge = async () => {
       vi.stubEnv('JIRA_READINESS_CHECK', DISPATCHER);
-      const got = await runReadiness({ key: KEY }, 'HIMMEL', undefined, fixture);
+      const got = await runReadiness({ key: KEY }, 'ACME', undefined, fixture);
       expect(got.warning).toBeUndefined();
-      return got.gates.map((g) => g.name);
+      return got.lines.includes(`# scope ${KEY} unknown`);
     };
     ticket([comment('readiness: ruled Writes: scripts/lib/a.sh', '2026-10-21T00:00:00.000Z'), posted]);
-    expect(await judge()).not.toContain('no-scope');
+    expect(await judge()).toBe(false);
     ticket([posted]);
-    expect(await judge()).toContain('no-scope');
+    expect(await judge()).toBe(true);
   });
 
   it('10944 A6 a port that cannot add labels still gets the comment, and the note names the label', async () => {
@@ -515,5 +530,42 @@ describe('10944 apply asks the dispatcher about a ticket admitted into current',
     const got = await apply(ctx(rmEnv), r.id);
     expect(got.phase).toBe('receipted');
     expect(got.note).toContain(`readiness on ${KEY}: the readiness comment failed: comment down`);
+  });
+});
+
+describe('8420 C3 claim takes onlyKeys', () => {
+  const rows = () => readChain<RequestRow>(join(ctx().dir, 'requests.jsonl'), loadKey(ctx().keyPath)).verified;
+  const next = { ...rmEnv, HIMMEL_RM_DOC: '/abs/b.md' };
+  const ask = (key: string, to_v: string) => request(ctx(), { verb: 'INTAKE', key, from_v: null, to_v, why: 'w', evidence: {}, from: 'console' });
+
+  it('C3 claim(ctx, []) claims nothing, and claim(ctx, [K-1]) claims only K-1 and writes no K-9 row', async () => {
+    await setup();
+    const stale = ask('K-9', 'v1');
+    claim(ctx(rmEnv));
+    leaseRelease(ctx(rmEnv));
+    leaseAcquire(ctx(next), { expectEpoch: 1, doc: '/abs/b.md', session: 'b' });
+    const k1 = ask('K-1', 'v1');
+    const k9 = ask('K-9', 'v2');
+    const before = rows().length;
+    const k9Before = rows().filter((r) => r.key === 'K-9').length;
+    expect(claim(ctx(next), [])).toEqual([]);
+    expect(rows().length).toBe(before);
+    expect(claim(ctx(next), ['K-1']).map((r) => r.req)).toEqual([k1.req]);
+    expect(rows().length).toBe(before + 1);
+    const latest = (req: string) => rows().filter((r) => r.req === req).at(-1)?.state;
+    expect(latest(k1.req)).toBe('claimed:2');
+    expect(latest(k9.req)).toBe('open');
+    expect(latest(stale.req)).toBe('claimed:1');
+    expect(rows().filter((r) => r.key === 'K-9').length).toBe(k9Before);
+  });
+
+  it('claim without onlyKeys claims every open and stale request, as at the base', async () => {
+    await setup();
+    const stale = ask('K-9', 'v1');
+    claim(ctx(rmEnv));
+    leaseRelease(ctx(rmEnv));
+    leaseAcquire(ctx(next), { expectEpoch: 1, doc: '/abs/b.md', session: 'b' });
+    const k1 = ask('K-1', 'v1');
+    expect(claim(ctx(next)).map((r) => r.req).sort()).toEqual([k1.req, stale.req].sort());
   });
 });

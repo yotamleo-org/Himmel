@@ -46,6 +46,27 @@ expect "a hook that matches on the tool name passes" 0 "$(run "$T/h-match.sh")"
 
 expect "a missing file is rc 2" 2 "$(run "$T/none.md")"
 
+note='inject-search-tools-note.sh'
+entry() { printf '{"hooks":{"%s":[{"matcher":"%s","hooks":[{"command":"if x; then run %s; else run %s; fi"}]}]}}\n' "$@"; }
+entry PostToolUse Bash "$note" "$note" >"$T/ok-settings.json"
+entry PostToolUse Bash "$note" other.sh >"$T/branch-settings.json"
+entry PostToolUse Bash other.sh other.sh >"$T/none-settings.json"
+entry PostToolUse Edit "$note" "$note" >"$T/matcher-settings.json"
+entry SessionStart Bash "$note" "$note" >"$T/event-settings.json"
+printf 'not json\n' >"$T/broken-settings.json"
+expect "PostToolUse on Bash running the note in both branches passes" 0 "$(run "$T/ok-settings.json")"
+expect "a note missing from one branch is refused" 1 "$(run "$T/branch-settings.json")"
+expect "settings without the note are refused" 1 "$(run "$T/none-settings.json")"
+expect "a note on another matcher is refused" 1 "$(run "$T/matcher-settings.json")"
+expect "a note on another event is refused" 1 "$(run "$T/event-settings.json")"
+expect "unreadable JSON is rc 2" 2 "$(run "$T/broken-settings.json")"
+
+mkdir "$T/always" "$T/never" || exit 1
+printf '%s\n' "echo '{\"additionalContext\":\"x\"}'" >"$T/always/$note"
+printf '%s\n' 'exit 0' >"$T/never/$note"
+expect "a note that prints on every call is refused" 1 "$(run "$T/always/$note")"
+expect "a note that never prints is refused" 1 "$(run "$T/never/$note")"
+
 if [ "$FAILED" -gt 0 ]; then
     echo "$FAILED failed"
     exit 1

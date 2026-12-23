@@ -26,10 +26,6 @@
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# Sourced GUARDED (CR finding, mirrors block-edit-on-main.sh's py-armor
-# pattern): without -e a failed source would fall through to an undefined
-# `is_on_main` (rc=127) and only fail closed by accident of the `*)` arm.
-# Make the fail-closed explicit instead.
 # shellcheck source=../guardrails/lib.sh
 # shellcheck disable=SC1091
 if ! . "$SCRIPT_DIR/../guardrails/lib.sh" 2>/dev/null; then
@@ -37,20 +33,10 @@ if ! . "$SCRIPT_DIR/../guardrails/lib.sh" 2>/dev/null; then
     exit 1
 fi
 
-# No filenames: only reachable when a consumer adds `always_run: true`
-# (pre-commit then fires the hook even though no staged file matched its
-# `files:` filter — without always_run, a no-match commit skips the hook
-# entirely and never enters this script). Exit 0 = allow: safe ONLY because
-# there are no matched PR-lane files to gate, not because anything was
-# checked. Do NOT combine this hook with `always_run: true` or
-# `pass_filenames: false` in a consuming config — both degrade it to a
-# no-op (see .pre-commit-hooks.yaml).
 if [ "$#" -eq 0 ]; then
     exit 0
 fi
 
-# Branch explicitly on rc so internal errors (rc=2) fail closed rather than
-# being silently demoted to "not on main" by bash `if`.
 is_on_main
 rc=$?
 case "$rc" in

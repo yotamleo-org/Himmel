@@ -1,0 +1,9 @@
+# Read by hook-paired-suites.test.mjs
+block-destructive-commands.sh
+bus-deliver-sessionstart.sh
+claudex-inbox-hook.sh
+claudex-inbox-sessionstart.sh
+memory-index-state-notice.sh
+peer-taint-gate.sh
+peer-taint-mark.sh
+peer-taint-resume.sh

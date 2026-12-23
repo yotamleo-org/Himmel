@@ -1,10 +1,4 @@
 // Probe MCP server: which Claude launch modes get MCP tasks and elicitation.
-// Zero-dep JSON-RPC over newline-delimited stdio (spec 2025-11-25), so it runs on a bare
-// test VM. Two tools: probe_task (execution.taskSupport optional) and probe_elicit (sends
-// elicitation/create). Every observation goes to the JSONL file in MCP_PROBE_LOG, which
-// probe.sh summarize turns into one row per launch mode.
-// MCP_PROBE_ELICIT_TIMEOUT_MS: how long an unanswered elicitation is left before it is
-// recorded as parked (default 20000).
 import { createInterface } from 'node:readline';
 import { appendFileSync } from 'node:fs';
 
@@ -24,7 +18,7 @@ let clientCaps = {};
 let pending = 0;
 let stdinClosed = false;
 const tasks = new Map();
-const waiters = new Map(); // elicitation request id -> resolver
+const waiters = new Map();
 let elicitSeq = 0;
 
 const text = (t) => ({ content: [{ type: 'text', text: t }] });
@@ -110,7 +104,7 @@ const rl = createInterface({ input: process.stdin });
 rl.on('line', (line) => {
   let m;
   try { m = JSON.parse(line); } catch { return; }
-  if (m.method === undefined) { // a response to one of our requests
+  if (m.method === undefined) {
     const w = waiters.get(m.id);
     if (w) { waiters.delete(m.id); w(m); }
     return;

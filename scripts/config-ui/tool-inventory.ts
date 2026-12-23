@@ -20,11 +20,7 @@ export const CLIS = ["rtk", "qmd", "graphify", "gh", "bun", "node", "codex", "sk
 const RUNNERS = new Set(["run-hook-with-bash.js", "run-node.sh", "translate-tool-call.sh"]);
 const SCRIPT = /^[\w.-]+\.(?:sh|bash|js|mjs|cjs|py|ts)$/;
 const NAME = /^[\w.:-]{1,120}$/;
-// A wiring that skips itself when the project layer covers the script (the user-level guardrail-skip-in-himmel.js wrapper,
-// or a plugin entry that greps the project's .claude/settings.json) never runs twice; same rule as doctor C81.
 const SKIPS = /guardrail-skip-in-himmel|grep -qs [^;]*CLAUDE_PROJECT_DIR\/\.claude\/settings\.json"?; then exit 0/;
-// Wired in the project AND the himmel-ops plugin on purpose: a deny still fires and logs with the plugin
-// disabled or cached older, and the tool_use_id claim writes one row. A declared dual, not a double.
 const DECLARED_DUALS = new Set(["redirect-webfetch-walled-hosts.sh"]);
 
 function readJson(file: string): Read {
@@ -33,7 +29,6 @@ function readJson(file: string): Read {
   try { return { state: "ok", v: JSON.parse(text) }; } catch { return { state: "error" }; }
 }
 const isObj = (v: unknown): v is Record<string, any> => !!v && typeof v === "object" && !Array.isArray(v);
-// A listing or stat that fails for any reason but a missing path marks its source error, never a scan of zero.
 type Bad = { hit: boolean };
 const missing = (e: any) => !!e && (e.code === "ENOENT" || e.code === "ENOTDIR");
 const ls = (dir: string, bad: Bad) => { try { return readdirSync(dir).filter((n) => NAME.test(n)).sort(); } catch (e) { if (!missing(e)) bad.hit = true; return []; } };
@@ -41,7 +36,6 @@ const isFile = (file: string, bad: Bad) => { try { return statSync(file).isFile(
 const stem = (n: string) => n.replace(/\.[^.]+$/, "");
 const mcpKeys = (v: unknown) => isObj(v) && isObj(v.mcpServers) ? Object.keys(v.mcpServers).filter((k) => NAME.test(k)) : [];
 
-// The hook scripts of one settings "hooks" object: basenames only, the chain runners left out.
 function wirings(hooks: unknown) {
   const out: { event: string; matcher: string; scripts: string[]; skips: boolean }[] = [];
   if (!isObj(hooks)) return out;
@@ -68,7 +62,7 @@ function cliRow(name: string, env: Env, home: string): Cli {
   } catch { return { name, path: shown, version: null, state: "error" }; }
 }
 
-export function scanToolInventory(env: Env, now: number): Inventory {
+export function scanToolInventory(env: Env, now: number, { clis: probe = true }: { clis?: boolean } = {}): Inventory {
   const home = env.HOME || homedir(), repo = env.HIMMEL_REPO || process.cwd(), claude = join(home, ".claude");
   const sources: Source[] = [], tools: InvTool[] = [], hookRows = new Map<string, InvHook>(), skipping = new Map<string, boolean>();
   const source = (id: string, reads: string, state: State, found: Record<string, number> | null, reason?: string) =>
@@ -82,24 +76,23 @@ export function scanToolInventory(env: Env, now: number): Inventory {
     }
   };
 
-  // Settings hooks: project, then user.
-  const settings: Record<string, Read> = { project: readJson(join(repo, ".claude", "settings.json")), user: readJson(join(claude, "settings.json")) };
-  for (const scope of ["project", "user"]) {
+  const settings: Record<string, Read> = { project: readJson(join(repo, ".claude", "settings.json")), user: readJson(join(claude, "settings.json")), local: readJson(join(repo, ".claude", "settings.local.json")) };
+  const reads: Record<string, string> = { project: "$HIMMEL_REPO/.claude/settings.json → .hooks", user: "~/.claude/settings.json → .hooks", local: "$HIMMEL_REPO/.claude/settings.local.json → .hooks" };
+  for (const scope of ["project", "user", "local"]) {
     const s = settings[scope], list = s.state === "ok" ? wirings(s.v?.hooks) : [];
     if (s.state === "ok") addHooks(scope, list);
-    source(`hooks-${scope}`, scope === "project" ? "$HIMMEL_REPO/.claude/settings.json → .hooks" : "~/.claude/settings.json → .hooks", s.state,
+    source(`hooks-${scope}`, reads[scope], s.state,
       { wirings: list.length, scripts: new Set(list.flatMap((w) => w.scripts)).size });
   }
 
-  // Plugins: installed, then enabled (user settings, a project setting wins).
   const installed = readJson(join(claude, "plugins", "installed_plugins.json"));
   const enabled: Record<string, boolean> = {};
-  for (const scope of ["user", "project"]) { const e = settings[scope].v?.enabledPlugins; if (isObj(e)) for (const [id, on] of Object.entries(e)) enabled[id] = on === true; }
+  for (const scope of ["user", "project", "local"]) { const e = settings[scope].v?.enabledPlugins; if (isObj(e)) for (const [id, on] of Object.entries(e)) enabled[id] = on === true; }
   const plugins = installed.state === "ok" && isObj(installed.v?.plugins) ? installed.v.plugins : {};
   const ids = Object.keys(plugins).filter((id) => /^[\w.-]+@[\w.-]+$/.test(id)).sort();
   const pathOf = (id: string) => { const e = Array.isArray(plugins[id]) ? plugins[id].filter((x: any) => isObj(x) && typeof x.installPath === "string") : []; return e.length ? e[e.length - 1].installPath as string : null; };
   const on = ids.filter((id) => enabled[id] && pathOf(id));
-  source("plugins", "~/.claude/plugins/installed_plugins.json · ~/.claude/settings.json → .enabledPlugins", installed.state, { on: on.length, installed: ids.length });
+  source("plugins", "~/.claude/plugins/installed_plugins.json · user, project and local settings → .enabledPlugins", installed.state, { on: on.length, installed: ids.length });
   const items = { skills: 0, commands: 0, agents: 0, hook_wirings: 0 }, pluginMcp = new Map<string, string>();
   let offMcp = 0;
   const itemsBad: Bad = { hit: false }, mcpBad: Bad = { hit: false };
@@ -122,7 +115,6 @@ export function scanToolInventory(env: Env, now: number): Inventory {
   }
   source("plugin-items", "<installPath>/skills/*/SKILL.md · commands/*.md · agents/*.md · hooks/hooks.json", installed.state === "ok" && itemsBad.hit ? "error" : installed.state, items);
 
-  // Project and user .claude/.
   const local = (root: string, src: string, skillDirs: string[], withWorkflows: boolean, bad: Bad) => {
     const skills = new Set(skillDirs.flatMap((d) => ls(d, bad).filter((n) => isFile(join(d, n, "SKILL.md"), bad))));
     const commands = ls(join(root, "commands"), bad).filter((n) => n.endsWith(".md")).map(stem), agents = ls(join(root, "agents"), bad).filter((n) => n.endsWith(".md")).map(stem);
@@ -140,7 +132,6 @@ export function scanToolInventory(env: Env, now: number): Inventory {
   const userFound = existsSync(claude) ? local(claude, "user", [join(claude, "skills"), ...synced], false, userBad) : null;
   source("user-claude", "~/.claude/skills/synced/<bucket>/<name>/SKILL.md · ~/.claude/skills/*/SKILL.md · commands/*.md · agents/*.md", !userFound ? "absent" : userBad.hit ? "error" : "ok", userFound);
 
-  // MCP servers, keys only.
   const configured = new Map<string, Set<string>>();
   const note = (server: string, src: string) => { const s = configured.get(server) || new Set(); s.add(src); configured.set(server, s); };
   const user = readJson(join(home, ".claude.json"));
@@ -155,7 +146,7 @@ export function scanToolInventory(env: Env, now: number): Inventory {
   for (const d of profileDirs) for (const f of ls(join(profileRoot, d), profileBad).filter((n) => n.endsWith(".mcp.json"))) {
     const r = readJson(join(profileRoot, d, f));
     if (r.state === "error") profileState = "error";
-    for (const k of mcpKeys(r.v)) { profileServers.add(k); if (f === "chief.mcp.json" || f === "console.mcp.json") chiefServers.add(k); }
+    for (const k of mcpKeys(r.v)) { profileServers.add(k); if (f === "chief.mcp.json") chiefServers.add(k); }
   }
   if (profileBad.hit) profileState = "error";
   if (profileState === "ok") for (const k of profileServers) note(k, "mcp-profiles");
@@ -173,7 +164,7 @@ export function scanToolInventory(env: Env, now: number): Inventory {
   source("mcp-runtime", "a live session's tool list (mcp__<server>__*)", "absent", null, "source unknown: read from recorded calls");
   source("core", "a recorded session's tool, skill and agent lists", "absent", null, "needs a session record");
 
-  const clis = CLIS.map((name) => cliRow(name, env, home));
+  const clis = probe ? CLIS.map((name) => cliRow(name, env, home)) : [];
   source("clis", "command -v <cli> · <cli> --version (5 s timeout)", clis.some((c) => c.state !== "absent") ? "ok" : "absent",
     { found: clis.filter((c) => c.state !== "absent").length, missing: clis.filter((c) => c.state === "absent").length });
   const db = join(home, ".local", "share", "rtk", "history.db");
@@ -181,8 +172,6 @@ export function scanToolInventory(env: Env, now: number): Inventory {
   try { bytes = statSync(db).size; } catch (e) { dbState = missing(e) ? "absent" : "error"; }
   source("rtk-history", "~/.local/share/rtk/history.db, opened read-only", dbState, { bytes });
 
-  // A hook script wired in more than one place runs twice on the same call.
-  // A row whose every wiring skips itself under the project layer counts toward no double; a declared dual is named, not doubled.
   const hooks = [...hookRows.values()], counts = (h: InvHook) => !skipping.get(`${h.source}\0${h.name}`);
   for (const h of hooks) {
     const peer = hooks.some((x) => x.name === h.name && x.source !== h.source && counts(x));
@@ -194,9 +183,6 @@ export function scanToolInventory(env: Env, now: number): Inventory {
   return { state, scanned_at: new Date(now).toISOString(), sources, tools, hooks: hooks.sort((a, b) => a.source.localeCompare(b.source) || a.name.localeCompare(b.name)), clis };
 }
 
-// The tools each guard is wired to check, for the option-B guard rate: {hook name without .sh: [PreToolUse / PermissionRequest
-// matchers]}, the union over every source that wires it. null when no settings source was read or one was unreadable,
-// so a half-read wiring never yields a denominator.
 export function eligibleFromInventory(inv: Inventory): Record<string, string[]> | null {
   const sources = inv.sources.filter((s) => s.id.startsWith("hooks-"));
   if (!sources.some((s) => s.state === "ok") || sources.some((s) => s.state === "error")) return null;
@@ -209,7 +195,6 @@ export function eligibleFromInventory(inv: Inventory): Record<string, string[]> 
   return out;
 }
 
-// One scan per station, re-read on ?rescan=1 (as /api/feed?refresh=1 does).
 const cache = new Map<string, Inventory>();
 export function readToolInventory(env: Env, now: number, rescan = false): Inventory {
   const key = `${env.HOME || homedir()}\0${env.HIMMEL_REPO || process.cwd()}`;

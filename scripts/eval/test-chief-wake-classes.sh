@@ -1,17 +1,5 @@
 #!/usr/bin/env bash
 # scripts/eval/test-chief-wake-classes.sh - hermetic suite for chief-wake-classes.py.
-# Fixture: scripts/eval/fixtures/chief-wake-classes/ - one chief of 2026-10-19 (letter A) with five wakes,
-# a second chief (B) that --exclude drops, and a non-chief title that is ignored. Every request costs 250
-# (100 input + 1000 cache_read x 0.1 + 10 output x 5). Known wakes:
-#   operator text (1 request) | worker READY + go.sh (2 requests, escalate) | worker LIVE (1, relay-only)
-#   bg leg-event.sh notification (1, relay-only) | console-wait.sh notification, WAKE tick + Agent (3, escalate;
-#   the repeated message id counts once).
-# No model call, no bank.
-#  1. class rows print the known wake, request and eq counts;
-#  2. kind rows print the known per-kind counts, the waiter kind read from its output file;
-#  3. --exclude and the title match pick the consoles; no match exits 2.
-#
-# check() evals its condition, so the single quotes are deliberate.
 # shellcheck disable=SC2016,SC2034
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -50,14 +38,14 @@ printf '\377\nWAKE tick acts=none\n' >"$TMP/fx/wait.out"
 cw --date 2026-10-19 --exclude B >"$TMP/f.out" 2>"$TMP/f.err"; rc=$?
 check "still exits 0 and reads waiter:tick" '[ "$rc" = 0 ] && grep -q "^KIND waiter:tick wakes=1 " "$TMP/f.out"'
 
-echo "3. console selection"
+echo "3. chief selection"
 cw --date 2026-10-19 >"$TMP/b.out" 2>&1
 check "without --exclude both consoles count (B adds a wake)" 'grep -qx "consoles=2 A,B" "$TMP/b.out" && grep -q "^CLASS ALL wakes=6 " "$TMP/b.out"'
 cw --date 2026-10-20 >"$TMP/c.out" 2>"$TMP/c.err"; rc=$?
-check "no console on the date exits 2 with a message" '[ "$rc" = 2 ] && grep -q "no consoles" "$TMP/c.err"'
+check "no chief on the date exits 2 with a message" '[ "$rc" = 2 ] && grep -q "no chiefs" "$TMP/c.err"'
 mkdir "$TMP/empty" && printf '%s\n' '{"type":"custom-title","customTitle":"HIMMEL-nextleg-2026-10-19Z-roadmap-console"}' >"$TMP/empty/z.jsonl"
 python3 "$CW" --dir "$TMP/empty" --date 2026-10-19 >"$TMP/e.out" 2>"$TMP/e.err"; rc=$?
-check "a console with no wakes prints zero rows, not a ZeroDivisionError" '[ "$rc" = 0 ] && grep -qx "CLASS ALL wakes=0 pct_wakes=0.0 reqs=0 eq=0 pct_eq=0.0" "$TMP/e.out"'
+check "a chief with no wakes prints zero rows, not a ZeroDivisionError" '[ "$rc" = 0 ] && grep -qx "CLASS ALL wakes=0 pct_wakes=0.0 reqs=0 eq=0 pct_eq=0.0" "$TMP/e.out"'
 python3 "$CW" --dir "$TMP/nope" --date 2026-10-19 >"$TMP/d.out" 2>"$TMP/d.err"; rc=$?
 check "an unreadable dir exits 2" '[ "$rc" = 2 ]'
 

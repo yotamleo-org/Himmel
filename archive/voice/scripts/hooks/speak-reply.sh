@@ -1,21 +1,6 @@
 #!/usr/bin/env bash
-# Stop hook: speak the reply through the local voice daemon. BETA.
-#
-# OFF BY DEFAULT, and deliberately so. This is a FEATURE GATE, not a setting we
-# expect to leave on: it exists so voice can be tried per-session while the real
-# wake-word mechanism is still being built, and it is expected to be replaced by
-# proper configuration when that lands (operator, 2026-08-04). Nothing here runs
-# unless VOICE_SPEAK=1 is set in the shell that LAUNCHED claude — a hook reads
-# its own environment, so a per-call prefix cannot work:
-#
-#     VOICE_SPEAK=1 claude          # replies spoken for this session only
-#     claude                        # silent, exactly as before
-#
-# The primary path is the /speak slash command, which needs none of this and is
-# always available. Prefer it. This hook only removes the need to ask.
-#
-# Zero token cost: it reads the transcript the harness already wrote and POSTs
-# to a local daemon. No model call.
+# Stop hook: speak the reply through the local voice daemon. BETA, OFF unless VOICE_SPEAK=1 is set in the shell that launched claude.
+# Zero token cost: reads the transcript the harness wrote and POSTs to the local daemon; /speak is the primary path.
 set -uo pipefail
 
 # GATE FIRST, before any work at all. A Stop hook runs on every single turn of

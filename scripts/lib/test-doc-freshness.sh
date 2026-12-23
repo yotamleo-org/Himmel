@@ -11,9 +11,6 @@ LIB="$LIBDIR/doc-freshness.sh"
 _fail=0
 run_test() { local name="$1" body="$2" rc=0; ( eval "$body" ) || rc=$?; if [ "$rc" -eq 0 ]; then printf '  PASS  %s\n' "$name"; else printf '  FAIL  %s (rc=%s)\n' "$name" "$rc"; _fail=$((_fail+1)); fi; }
 
-# A repo carrying himmel's 4-col map (BOTH advise rows, critic #1) at
-# scripts/hooks/doc-guard-map.tsv and the mapped advise docs, so project-relative
-# resolution works. init -b main for portability (critic #6).
 setup_repo() {
   R=$(fixture_mktemp_dir) || return 1; git -C "$R" init -q -b main
   git -C "$R" config user.email t@t; git -C "$R" config user.name t
@@ -69,8 +66,6 @@ run_test "SECOND advise row fires under set -e (critic #1): jira change → jira
   setup_repo || exit 1
   echo x >> "$R/scripts/jira/thing.ts"
   git -C "$R" add -A; git -C "$R" commit -q -m "feat: jira thing"
-  # Run the detect under set -e exactly like the real consumers, to prove the
-  # first (non-matching ^scripts/hooks/) row does not abort the loop.
   out=$( cd "$R" && ( set -euo pipefail; . "$LIB"; df_detect "$BASE..HEAD" ) ); rc=$?
   [ "$rc" -eq 0 ] || exit 1
   printf "%s" "$out" | grep -q "docs/internals/jira-plugin.md" || exit 1
@@ -104,17 +99,13 @@ run_test "range parameterization: three-dot range works" '
 
 run_test "three-dot range: main-side feat commit is NOT a false positive (critic #3)" '
   setup_repo || exit 1
-  # Branch off BASE (behind the main-only feat commit below).
   git -C "$R" checkout -q -b feat/x
   echo b >> "$R/scripts/hooks/branch.sh"
   git -C "$R" add -A; git -C "$R" commit -q -m "chore: branch-only tweak"
-  # Add a feat commit to MAIN touching a DIFFERENT mapped source.
   git -C "$R" checkout -q main
   echo m >> "$R/scripts/hooks/main-only.sh"
   git -C "$R" add -A; git -C "$R" commit -q -m "feat: main-only hook"
   git -C "$R" checkout -q feat/x
-  # git log main...HEAD includes the main-side feat (symmetric diff), but
-  # git diff main...HEAD (merge-base) does NOT → no finding after intersection.
   out=$(cd "$R" && detect "main...HEAD")
   [ -z "$out" ] || exit 1
 '
@@ -132,14 +123,14 @@ run_test "worker gate: HIMMEL_DOC_FRESHNESS grammar" '
 
 run_test "df_worker_active extra grammar: 0/false/no off, true/on/yes on, UPPERCASE normalised" '
   ( . "$LIB"
-    HIMMEL_DOC_FRESHNESS=0     df_worker_active advise   && exit 1   # 0 → off
-    HIMMEL_DOC_FRESHNESS=false df_worker_active advise   && exit 1   # false → off
-    HIMMEL_DOC_FRESHNESS=no    df_worker_active advise   && exit 1   # no → off
-    HIMMEL_DOC_FRESHNESS=true  df_worker_active advise   || exit 1   # true → on
-    HIMMEL_DOC_FRESHNESS=on    df_worker_active advise   || exit 1   # on → on
-    HIMMEL_DOC_FRESHNESS=yes   df_worker_active morning  || exit 1   # yes → on
-    HIMMEL_DOC_FRESHNESS=ALL   df_worker_active morning  || exit 1   # uppercase ALL → on (_df_norm lowers)
-    HIMMEL_DOC_FRESHNESS=OFF   df_worker_active advise   && exit 1   # uppercase OFF → off
+    HIMMEL_DOC_FRESHNESS=0     df_worker_active advise   && exit 1
+    HIMMEL_DOC_FRESHNESS=false df_worker_active advise   && exit 1
+    HIMMEL_DOC_FRESHNESS=no    df_worker_active advise   && exit 1
+    HIMMEL_DOC_FRESHNESS=true  df_worker_active advise   || exit 1
+    HIMMEL_DOC_FRESHNESS=on    df_worker_active advise   || exit 1
+    HIMMEL_DOC_FRESHNESS=yes   df_worker_active morning  || exit 1
+    HIMMEL_DOC_FRESHNESS=ALL   df_worker_active morning  || exit 1
+    HIMMEL_DOC_FRESHNESS=OFF   df_worker_active advise   && exit 1
     exit 0 )
 '
 

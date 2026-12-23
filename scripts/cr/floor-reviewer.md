@@ -39,8 +39,8 @@ including 51-75.** Do NOT withhold a finding because it is low-impact or
 because you are unsure it will be acted on.
 
 Filtering happens in a SEPARATE, later pass, not here: `/pr-check` gates the
-merge on Critical + Important only, and auto-files the rest as deferred issues
-(`scripts/cr/file-deferred-issues.sh`). A finding you suppress is not "filtered"
+merge on Critical + Important only, and records the rest in the CR ledger for a
+verdict. A finding you suppress is not "filtered"
 — it is destroyed before the pass that would have triaged it.
 
 This is deliberate. A confidence floor in the reviewer prompt
@@ -76,7 +76,7 @@ file at the cited line. The verification protocol:
      `verify-before-critical: cited content not in diff`.
    - **Do NOT report the finding at Critical severity even if you
      "remember" or "infer" the issue should be there.** Fabricated
-     Critical findings cause overnight-mode fix batches to do nothing
+     Critical findings cause AFK-mode fix batches to do nothing
      — operator + Claude burn tokens chasing issues that don't exist.
 
 **Why this rule exists:** work on the PR-opening finisher surfaced two CR
@@ -88,7 +88,7 @@ hallucinations:
   variable being undefined that was actually defined upstream).
 
 At low-volume review (1 reviewer × 1 PR), these are noise. At
-overnight-mode scale (~6 reviewers/PR × 50-60 dispatches/session),
+AFK-mode scale (~6 reviewers/PR × 50-60 dispatches/session),
 fabricated Criticals derail fix batches: operator + Claude follow
 the finding into the code, fail to find the issue, and spend tokens
 debating whether the reviewer is right or wrong rather than fixing

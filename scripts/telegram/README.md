@@ -25,7 +25,7 @@ serializes start/stop and sweeps stale pollers per instance; it cannot see a
 ## Typed privileged Telegram ops
 
 The delta-grant op is **off by default** and requires its individual name in
-`TELEGRAM_AUTO_ACTIONS`; `1`, `all`, `on` and `yes` never enable it. The legacy
+`TELEGRAM_AUTO_ACTIONS`; `1`, `all`, `on`, `yes` and `true` never enable it. The legacy
 launch op is retired and refuses regardless of configuration.
 Only a whole, typed, non-forwarded message from the allowlisted operator in
 an allowed chat enters the trusted bridge path. Captions, forwarded commands,
@@ -42,7 +42,9 @@ upgrade; delta grants stay default-off, with an independent Opus judge before me
   workers at the station; a Telegram line never authorizes a hook-bypass launch.
 - `/cr-grant-delta <pr> <full-reviewed-head-sha>` grants the operator's
   **post-cap fix delta**, not fresh full review rounds. The SHA must be a prior
-  ancestor of the live PR head, with a successful critic review and a fixed
+  ancestor of the live PR head, or the live PR head itself when the branch's
+  unpushed local tip descends from it (review runs before a push); any other
+  SHA exits 15. It also needs a successful critic review and a fixed
   (not deferred/disproved) finding on that PR's branch in the CR ledger.
   The PR must be in this repository (not a fork), and its branch must already
   have `.round` and `.head` state. An unspent/pending `.delta` refuses.
@@ -422,6 +424,10 @@ a caption or voice transcript, and an empty text. Run it with an allow-listed en
 (`PATH`, `HOME`, `LANG`, `TZ`) so `BRIDGE_ROOT`, `TELEGRAM_ACCESS_PATH` and `BUN_*`
 cannot reach it; `test-bridge-words-seams.sh` shows that spawn.
 
+`jira release operator bridge-words <R>` (the chief's act) records that line for
+each ticket the bridge filed with `create --operator-update`: an `O-` words record
+that grants no placement, and a comment on the ticket quoting the words.
+
 ---
 
 ## Groups & channels
@@ -604,12 +610,13 @@ TELEGRAM_AUTO_ACTIONS=arm-resume,merge-public
 
 Rules worth knowing before you edit that line:
 
-- The op names are exactly `arm-resume`, `merge-public` and `restart`. Unknown tokens are
-  dropped, so `TELEGRAM_AUTO_ACTIONS=arm` enables **nothing**. The poller now
+- The ops this section covers are `arm-resume`, `merge-public` and `restart`; the
+  delta-grant and break-glass names above are also valid, and every explicit-only one must be
+  named. Unknown tokens are dropped, so `TELEGRAM_AUTO_ACTIONS=arm` enables **nothing**. The poller now
   logs a startup `WARNING: … enables NOTHING` naming the bad tokens (before
   that it was silent and indistinguishable from "off").
-- `=1`/`all`/`on`/`yes` enable the non-merge ops (`arm-resume` + `restart`)
-  but **never** `merge-public`. The
+- `=1`/`all`/`on`/`yes`/`true` enable the non-explicit ops (`arm-resume` + `restart`)
+  but **never** `merge-public`, the delta grant or a break-glass op. The
   public merge is `EXPLICIT_ONLY`. It must be named, so an operator running `=1`
   cannot silently inherit the capability.
 - `/mergepub` needs a **12+ hex** SHA (`[0-9a-f]{12,40}`). A 7-hex one fails the
@@ -876,9 +883,9 @@ For long notes (>90s of audio), medium on CPU can approach the 120s
 operator's default model (which may be Fable, whose time-limited quota is
 reserved for interactive work). `TELEGRAM_CLAUDE_MODEL` (poller env)
 overrides the model; blank/unset falls back to the baked-in default
-(`claude-opus-5-5`, a full id so it survives the alias moving). A `model:opus` /
-`model:sonnet` tag is pinned to `claude-opus-5-5` / `claude-sonnet-5-5` the same
-way; `model:haiku` stays the alias (no 5.5 twin). Channel-mode (`claude --channels`, operator-launched in a
+(`claude-opus-5-6`, a full id so it survives the alias moving). A `model:opus` /
+`model:sonnet` / `model:haiku` / `model:fable` tag is pinned to the id the `alias` map of
+`scripts/lanes/routing-table.json` names, the same way. Channel-mode (`claude --channels`, operator-launched in a
 terminal) inherits that terminal's model and is intentionally NOT pinned.
 
 **Restart required:** all env vars above are read at poller start, not
@@ -909,6 +916,8 @@ under the same load before concluding the branch broke it. This family has a
 measured history of failing purely with ambient load.
 
 ## Files
+
+The core files. The directory also holds the route and guard modules (`auto-action.ts`/`.sh`, `break-glass.sh`, `chief-route.ts`, `triage.ts`, `lockdown.ts`, `profiles.ts`, `quota-gauge*.ts`, `launchd/`), most with a sibling `*.test.ts` or `test-*.sh`.
 
 | File | Role |
 |------|------|

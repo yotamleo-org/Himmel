@@ -67,7 +67,7 @@ PIN="$(git -C "$T/pinsrc.git" rev-parse HEAD)"
 REPO="file://$T/pinsrc.git"
 write_registry() {
     jq -n --arg repo "$REPO" --arg c "$1" --argjson from "$2" \
-      '{profiles:{design:{fromProfiles:$from,pinnedSkills:[{repo:$repo,commit:$c,path:"skills",include:["gemini-frontend-design"],license:"Apache-2.0"}]}}}' > "$T/registry.json"
+      '{profiles:{design:{resolve:"addon",fromProfiles:$from,pinnedSkills:[{repo:$repo,commit:$c,path:"skills",include:["gemini-frontend-design"],license:"Apache-2.0"}]}}}' > "$T/registry.json"
 }
 write_registry "$PIN" '["design","design-imagegen"]'
 
@@ -112,7 +112,7 @@ expect_eq "2b plugin.json dir spec" "$(entry_of "$S" "$T/plug/b/skills")" '["b1"
 expect_eq "2b plugin.json .claude/skills dir spec" "$(entry_of "$S" "$T/plug/g/.claude/skills")" '["g1"]'
 expect_eq "2c plugin.json single-skill list" "$(entry_of "$S" "$T/plug/c/skills")" '["design-artifact","html"]'
 expect_eq "2d marketplace root-level single skills in one entry" "$(entry_of "$S" "$T/plug/d")" '["higgsfield-generate","higgsfield-soul-id"]'
-expect_eq "2e root SKILL.md: parent dirname, include basename" "$(entry_of "$S" "$T/plug")" '["e-root"]'
+expect_eq "2e root SKILL.md: staged under the plugin name, not the install dir name" "$(entry_of "$S" "$HIMMEL_AGY_SKILL_CACHE/plugin-roots/e@mp")" '["e"]'
 expect_eq "2 pinned gemini-frontend-design entry" "$(entry_of "$S" "$CACHE_DIR/skills")" '["gemini-frontend-design"]'
 expect_eq "2f plugin without skills contributes nothing" "$(jq -r '[.entries[].path | select(contains("/plug/f"))] | length' "$S")" 0
 expect_eq "2 entries sorted by path" "$(jq -c '[.entries[].path]' "$S")" "$(jq -c '[.entries[].path] | sort' "$S")"
@@ -280,10 +280,122 @@ out="$(bash "$GEN" --apply --profile design 2>&1)"; rc=$?
 expect_eq "18 a pinned checkout whose state cannot be read exits 2" "$rc" 2
 expect_ok "18 the refusal says the state cannot be read" grep -q 'cannot read the state of pinned checkout' <<<"$out"
 
+fresh
+bash "$GEN" --apply --profile design >/dev/null 2>&1; expect_eq "P1 the setup apply exits 0" "$?" 0
+PINDIR="$HIMMEL_AGY_SKILL_CACHE/pinsrc@$PIN"
+MARK="$T/fsmonitor-ran-$N"
+printf '#!/bin/sh\ntouch "%s"\nexit 0\n' "$MARK" > "$T/fsmon-$N.sh"; chmod +x "$T/fsmon-$N.sh"
+git -C "$PINDIR" config core.fsmonitor "$T/fsmon-$N.sh"
+git -C "$PINDIR" status --porcelain >/dev/null 2>&1
+expect_ok "P1 control: the hostile core.fsmonitor does run under plain git" test -e "$MARK"
+rm -f "$MARK"
+bash "$GEN" --apply --profile design >/dev/null 2>&1; rc=$?
+expect_eq "P1 a hostile core.fsmonitor in a cache checkout is refused on apply" "$rc" 2
+expect_ok "P1 a hostile core.fsmonitor in a cache checkout runs no code" test ! -e "$MARK"
+bash "$GEN" --check --profile design >/dev/null 2>&1; rc=$?
+expect_eq "P1 a hostile core.fsmonitor is refused on --check" "$rc" 2
+expect_ok "P1 a hostile core.fsmonitor runs no code on --check either" test ! -e "$MARK"
+
+fresh
+bash "$GEN" --apply --profile design >/dev/null 2>&1; expect_eq "P2 the setup apply exits 0" "$?" 0
+PINDIR="$HIMMEL_AGY_SKILL_CACHE/pinsrc@$PIN"
+MARK="$T/filter-ran-$N"
+printf '#!/bin/sh\ntouch "%s"\ncat\n' "$MARK" > "$T/filt-$N.sh"; chmod +x "$T/filt-$N.sh"
+git -C "$PINDIR" config filter.x.clean "$T/filt-$N.sh"
+mkdir -p "$PINDIR/.git/info"
+printf '* filter=x\n' > "$PINDIR/.git/info/attributes"
+touch -t 200101010000 "$PINDIR/skills/gemini-frontend-design/SKILL.md" || exit 1
+git -C "$PINDIR" status --porcelain >/dev/null 2>&1
+expect_ok "P2 control: the planted clean filter does run under plain git" test -e "$MARK"
+rm -f "$MARK"
+bash "$GEN" --apply --profile design >/dev/null 2>&1; rc=$?
+expect_eq "P2 a planted clean filter plus info/attributes is refused on apply" "$rc" 2
+expect_ok "P2 the planted filter never runs on apply" test ! -e "$MARK"
+bash "$GEN" --check --profile design >/dev/null 2>&1; rc=$?
+expect_eq "P2 a planted clean filter is refused on --check" "$rc" 2
+expect_ok "P2 the planted filter never runs on --check" test ! -e "$MARK"
+
+fresh
+bash "$GEN" --apply --profile design >/dev/null 2>&1; expect_eq "P3 the setup apply exits 0" "$?" 0
+PINDIR="$HIMMEL_AGY_SKILL_CACHE/pinsrc@$PIN"
+mkdir -p "$PINDIR/.git/info"
+printf '* text\n' > "$PINDIR/.git/info/attributes"
+bash "$GEN" --check --profile design >/dev/null 2>&1; rc=$?
+expect_eq "P3 a non-empty info/attributes alone is refused" "$rc" 2
+
+fresh
+bash "$GEN" --apply --profile design >/dev/null 2>&1; expect_eq "P4 the setup apply exits 0" "$?" 0
+PINDIR="$HIMMEL_AGY_SKILL_CACHE/pinsrc@$PIN"
+MARK="$T/commondir-ran-$N"
+printf '#!/bin/sh\ntouch "%s"\ncat\n' "$MARK" > "$T/cfilt-$N.sh"; chmod +x "$T/cfilt-$N.sh"
+git init -q "$T/planted-$N" || exit 1
+git -C "$T/planted-$N" config filter.x.clean "$T/cfilt-$N.sh"
+mkdir -p "$T/planted-$N/.git/info"
+printf '* filter=x\n' > "$T/planted-$N/.git/info/attributes"
+printf '%s\n' "$T/planted-$N/.git" > "$PINDIR/.git/commondir"
+touch -t 200101010000 "$PINDIR/skills/gemini-frontend-design/SKILL.md" || exit 1
+git -C "$PINDIR" status --porcelain >/dev/null 2>&1
+expect_ok "P4 control: a commondir redirect runs the planted filter under plain git" test -e "$MARK"
+rm -f "$MARK"
+bash "$GEN" --apply --profile design >/dev/null 2>&1; rc=$?
+expect_eq "P4 a .git/commondir redirect is refused on apply" "$rc" 2
+expect_ok "P4 the redirected filter never runs on apply" test ! -e "$MARK"
+bash "$GEN" --check --profile design >/dev/null 2>&1; rc=$?
+expect_eq "P4 a .git/commondir redirect is refused on --check" "$rc" 2
+expect_ok "P4 the redirected filter never runs on --check" test ! -e "$MARK"
+
+fresh
+bash "$GEN" --apply --profile design >/dev/null 2>&1; expect_eq "P5 the setup apply exits 0" "$?" 0
+PINDIR="$HIMMEL_AGY_SKILL_CACHE/pinsrc@$PIN"
+MARK="$T/parent-ran-$N"
+printf '#!/bin/sh\ntouch "%s"\ncat\n' "$MARK" > "$T/pfilt-$N.sh"; chmod +x "$T/pfilt-$N.sh"
+git init -q "$HIMMEL_AGY_SKILL_CACHE" || exit 1
+git -C "$HIMMEL_AGY_SKILL_CACHE" config filter.x.clean "$T/pfilt-$N.sh"
+mkdir -p "$HIMMEL_AGY_SKILL_CACHE/.git/info"
+printf '* filter=x\n' > "$HIMMEL_AGY_SKILL_CACHE/.git/info/attributes"
+printf 'x\n' > "$HIMMEL_AGY_SKILL_CACHE/tracked"
+git -C "$HIMMEL_AGY_SKILL_CACHE" add tracked
+git -C "$HIMMEL_AGY_SKILL_CACHE" -c user.name=t -c user.email=t@example.invalid commit -q -m p || exit 1
+touch -t 200101010000 "$HIMMEL_AGY_SKILL_CACHE/tracked" || exit 1
+rm -f "$PINDIR/.git/HEAD"
+git -C "$PINDIR" status --porcelain >/dev/null 2>&1
+expect_ok "P5 control: without HEAD plain git falls through to the parent repo and runs its filter" test -e "$MARK"
+rm -f "$MARK"
+bash "$GEN" --apply --profile design >/dev/null 2>&1; rc=$?
+expect_eq "P5 a .git without HEAD under a hostile parent repo is refused on apply" "$rc" 2
+expect_ok "P5 the parent repo filter never runs on apply" test ! -e "$MARK"
+bash "$GEN" --check --profile design >/dev/null 2>&1; rc=$?
+expect_eq "P5 a .git without HEAD is refused on --check" "$rc" 2
+expect_ok "P5 the parent repo filter never runs on --check" test ! -e "$MARK"
+
+fresh
+bash "$GEN" --apply --profile design >/dev/null 2>&1; expect_eq "P6 the setup apply exits 0" "$?" 0
+PINDIR="$HIMMEL_AGY_SKILL_CACHE/pinsrc@$PIN"
+MARK="$T/submodule-ran-$N"
+printf '#!/bin/sh\ntouch "%s"\ncat\n' "$MARK" > "$T/sfilt-$N.sh"; chmod +x "$T/sfilt-$N.sh"
+git init -q "$PINDIR/S" || exit 1
+printf 'x\n' > "$PINDIR/S/f"
+git -C "$PINDIR/S" add f
+git -C "$PINDIR/S" -c user.name=t -c user.email=t@example.invalid commit -q -m s || exit 1
+git -C "$PINDIR/S" config filter.x.clean "$T/sfilt-$N.sh"
+mkdir -p "$PINDIR/S/.git/info"
+printf '* filter=x\n' > "$PINDIR/S/.git/info/attributes"
+git -C "$PINDIR" update-index --add --cacheinfo "160000,$(git -C "$PINDIR/S" rev-parse HEAD),S"
+touch -t 200101010000 "$PINDIR/S/f" || exit 1
+git -C "$PINDIR" status --porcelain >/dev/null 2>&1
+expect_ok "P6 control: a submodule filter runs under plain git status" test -e "$MARK"
+rm -f "$MARK"
+bash "$GEN" --apply --profile design >/dev/null 2>&1; rc=$?
+expect_eq "P6 a submodule entry in a cache checkout is refused on apply" "$rc" 2
+expect_ok "P6 the submodule filter never runs on apply" test ! -e "$MARK"
+bash "$GEN" --check --profile design >/dev/null 2>&1; rc=$?
+expect_eq "P6 a submodule entry is refused on --check" "$rc" 2
+expect_ok "P6 the submodule filter never runs on --check" test ! -e "$MARK"
+
 out="$(bash "$GEN" --list 2>"$T/err-l1")"; rc=$?
 expect_eq "L1 --list exits 0" "$rc" 0
 expect_eq "L1 --list prints the registry's profile names" "$out" design
-expect_eq "L1 --list on the shipped registry prints design and creative" "$(env T3_AP_REGISTRY="$REAL_REGISTRY" bash "$GEN" --list 2>/dev/null | tr '\n' ' ')" "design creative "
+expect_eq "L1 --list on the shipped registry prints the hand profiles then the generated ones" "$(env T3_AP_REGISTRY="$REAL_REGISTRY" bash "$GEN" --list 2>/dev/null | tr '\n' ' ')" "design creative worker chief design-a11y design-reference design-trial code-ui lane-impl worker-eval worker-docs worker-bus worker-vm worker-e2e worker-gcp lane-content "
 env T3_AP_REGISTRY="$T/badreg.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
 expect_eq "L1 --list on a malformed registry exits 2" "$rc" 2
 env T3_AP_REGISTRY="$T/none.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
@@ -294,8 +406,33 @@ expect_eq "L1 --list on a profile named relay exits 2" "$rc" 2
 printf '{"profiles":{"design":{},"x_relay":{}}}\n' > "$T/reg-relay2.json"
 env T3_AP_REGISTRY="$T/reg-relay2.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
 expect_eq "L1 --list on a profile ending _relay exits 2" "$rc" 2
+for role in signer maintainer-hooks maintainer-billed chief-relay t3-relay release-manager operator user console-judge; do
+    jq -n --arg role "$role" '{profiles:{($role):{resolve:"addon",fromProfiles:["design"]}}}' > "$T/denied-reg.json"
+    env T3_AP_REGISTRY="$T/denied-reg.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
+    expect_eq "denied Antigravity registry role $role" "$rc" 2
+    jq -n --arg role "$role" '{profiles:{worker:{resolve:"addon",fromProfiles:[$role]}}}' > "$T/denied-reg.json"
+    env T3_AP_REGISTRY="$T/denied-reg.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
+    expect_eq "denied Antigravity source role $role" "$rc" 2
+    jq -n --arg role "${role}_relay" '{profiles:{worker:{resolve:"addon",fromProfiles:[$role]}}}' > "$T/denied-reg.json"
+    env T3_AP_REGISTRY="$T/denied-reg.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
+    expect_eq "denied Antigravity relay source role $role" "$rc" 2
+done
+expect_ok "worker is slim and only inherits worker-impl" jq -e '.profiles.worker | .fromProfiles == ["worker-impl"] and (.skillAllow | length > 0 and length <= 22) and .mcpServers == {} and (has("pinnedSkills") | not) and (has("optionalMcpServers") | not)' "$REAL_REGISTRY"
 bash "$GEN" --list --apply >/dev/null 2>&1; rc=$?
 expect_eq "L1 --list with another mode exits 2" "$rc" 2
+
+expect_eq "worker carries the 6 Minerva planning skills among exactly 16" "$(jq -c '.profiles.worker.skillAllow as $s | [($s | length), (["minerva","effort-assess","ticket-standard","grilling","brainstorming","writing-plans"] - $s)]' "$REAL_REGISTRY")" '[16,[]]'
+expect_ok "every shipped profile has a purpose; among hand profiles uiProfile is design and creative only" jq -e '(.profiles | all(.[]; .purpose | type == "string" and length > 0)) and ([.profiles | to_entries[] | select(.value.uiProfile == true and .value.generated != true) | .key] == ["design","creative"])' "$REAL_REGISTRY"
+out="$(env T3_AP_REGISTRY="$REAL_REGISTRY" bash "$GEN" --purposes 2>"$T/err-p1")"; rc=$?
+expect_eq "P1 --purposes exits 0" "$rc" 0
+expect_eq "P1 --purposes maps every shipped profile to its purpose" "$(printf '%s' "$out" | jq -cS .)" "$(jq -cS '.profiles | map_values(.purpose)' "$REAL_REGISTRY")"
+env T3_AP_REGISTRY="$REAL_REGISTRY" bash "$GEN" --purposes --profile design >/dev/null 2>&1; rc=$?
+expect_eq "P1 --purposes takes no --profile" "$rc" 2
+for bad_field in '"purpose":""' '"purpose":"   "' '"purpose":"a|b"' '"uiProfile":"yes"'; do
+    printf '{"profiles":{"design":{%s}}}\n' "$bad_field" > "$T/bad-purpose.json"
+    env T3_AP_REGISTRY="$T/bad-purpose.json" bash "$GEN" --purposes >/dev/null 2>&1; rc=$?
+    expect_eq "P1 --purposes refuses $bad_field" "$rc" 2
+done
 
 BARE_HEX="ac0a3dfd6dddb20962cecff6ee5fe65e19d3923be20e52c5ab52ff877f7e4c32"
 TOK_REL="antigravity-acp/antigravity-oauth-token"
@@ -531,7 +668,7 @@ fresh
 env T3_AP_REGISTRY="$T/registry-excl.json" bash "$GEN" --apply --profile design >/dev/null 2>&1; rc=$?
 S="$(home_of)/config/skills.json"
 expect_eq "38 apply with excludeSkills exits 0" "$rc" 0
-expect_eq "38 excluded names are gone, others and the pin stay" "$(names_of "$S")" "a1,b1,design-artifact,e-root,gemini-frontend-design,higgsfield-generate,higgsfield-soul-id,html"
+expect_eq "38 excluded names are gone, others and the pin stay" "$(names_of "$S")" "a1,b1,design-artifact,e,gemini-frontend-design,higgsfield-generate,higgsfield-soul-id,html"
 jq '.profiles.design.skillAllow = ["a1"] | .profiles.design.excludeSkills = ["a1"]' "$REG_ORIG" > "$T/registry-both.json"
 fresh
 env T3_AP_REGISTRY="$T/registry-both.json" bash "$GEN" --apply --profile design >/dev/null 2>&1
@@ -696,6 +833,11 @@ env HIMMEL_TMP_ROOT="$HT" T3_AP_REGISTRY="$T/registry-sock.json" T3_AP_PLUGIN_PR
 expect_eq "41 apply with the design mcpEnv exits 0" "$rc" 0
 expect_eq "41 the token resolves under himmel_tmp_root" "$(jq -r '.mcpServers.playwright.env.TMPDIR' "$(home_of)/config/mcp_config.json")" "$HT/pw"
 expect_ok "41 apply creates the TMPDIR directory" test -d "$HT/pw"
+jq '.profiles.design.optionalMcpServers -= ["playwright"] | .profiles.design.catalogMcpServers = ["playwright"]' "$T/registry-sock.json" > "$T/registry-sock-cat.json"
+fresh
+env HIMMEL_TMP_ROOT="$HT" T3_AP_REGISTRY="$T/registry-sock-cat.json" T3_AP_PLUGIN_PROFILES="$T/plugin-profiles-mcp.json" bash "$GEN" --apply --profile design >/dev/null 2>&1; rc=$?
+expect_eq "41 apply with a catalogMcpServers server exits 0" "$rc" 0
+expect_eq "41 the token resolves for a catalogMcpServers server" "$(jq -r '.mcpServers.playwright.env.TMPDIR' "$(home_of)/config/mcp_config.json")" "$HT/pw"
 env HIMMEL_TMP_ROOT="$HT" HIMMEL_TMP_FSTYPE_UNKNOWN=1 T3_AP_REGISTRY="$T/registry-sock.json" T3_AP_PLUGIN_PROFILES="$T/plugin-profiles-mcp.json" bash "$GEN" --dry-run --profile design >/dev/null 2>&1; rc=$?
 expect_eq "41 a RAM-backed himmel_tmp root exits 2" "$rc" 2
 HT2="$(himmel_tmp_mkdir t3ap-sym)"; sym_ok=no
@@ -795,6 +937,364 @@ seam_list ap "$AP_KEY" "$AP_SEAMS" "$AP_SCAN"
 seam_list backstop "$BS_KEY" "$BS_SEAMS" "$BS_SCAN"
 seam_gate ap "$AP_KEY" "$AP_SEAMS"
 seam_gate backstop "$BS_KEY" "$BS_SEAMS"
+
+fresh
+jq -n '{floor:["a@mp"],base:["b@mp"],profiles:{"worker-impl":{enable:[]}}}' > "$T/worker-plugin-profiles.json"
+jq -n '{profiles:{worker:{resolve:"role",fromProfiles:["worker-impl"],skillAllow:["a1","b1"],mcpServers:{}}}}' > "$T/worker-registry.json"
+worker_env() { env T3_AP_REGISTRY="$T/worker-registry.json" T3_AP_PLUGIN_PROFILES="$T/worker-plugin-profiles.json" "$@"; }
+worker_hex="455aa9657cbf7f0ca824078f3fab17bb18da1b015be20e690508f262c0a5a6e1"
+worker_home="$T3CODE_HOME/userdata/providers/antigravity/$worker_hex"
+expect_ok "worker apply uses inherited operational plugins" worker_env bash "$GEN" --apply --profile worker
+expect_eq "worker resolves only allowed operational skills" "$(jq -c '[.entries[].include_only[]] | sort' "$worker_home/config/skills.json")" '["a1","b1"]'
+expect_eq "worker materializes an explicit empty external MCP config" "$(jq -c . "$worker_home/config/mcp_config.json")" '{"mcpServers":{}}'
+expect_ok "worker home passes check" worker_env bash "$GEN" --check --profile worker
+if jq '.profiles.worker.skillAllow += ["missing-mandatory"]' "$T/worker-registry.json" > "$T/worker-registry-new.json" &&
+    mv "$T/worker-registry-new.json" "$T/worker-registry.json"; then
+    out="$(worker_env bash "$GEN" --check --profile worker 2>/dev/null)"; rc=$?
+    expect_eq "worker with missing operational skill does not qualify" "$rc" 1
+    expect_ok "missing worker skill gets the expected NOT OK diagnosis" grep -q '^NOT OK antigravity_worker;.*worker operational skills are missing' <<<"$out"
+else
+    bad "cannot prepare missing worker skill fixture"
+fi
+
+CHIEF_SKILLS="effort-assess,handover,minerva,pr-check,qmd,release-manager,stuck-playbook,ticket-standard"
+CHIEF_RESOLVED="effort-assess,gemini-prompting,handover,minerva,pr-check,qmd,release-manager,stuck-playbook,ticket-standard"
+for sk in $(printf '%s' "$CHIEF_SKILLS" | tr ',' ' '); do mkskill "$T/plug/h/skills/$sk"; done
+jq --arg r "$T/plug" '.plugins["h@mp"] = [{scope:"user",installPath:($r+"/h"),version:"1"}]' "$P/installed_plugins.json" > "$T/installed-chief.json" && cp "$T/installed-chief.json" "$P/installed_plugins.json"
+jq -n --slurpfile real "$REAL_PLUGIN_PROFILES" '{profiles:{chief:{enable:["h@mp"]}},mcpCatalog:$real[0].mcpCatalog}' > "$T/pp-chief.json"
+jq '{deniedRoles: .deniedRoles, profiles: {chief: .profiles.chief}}' "$REAL_REGISTRY" > "$T/chief-registry.json"
+chief_env() { env T3_AP_REGISTRY="${CHIEF_REG:-$T/chief-registry.json}" T3_AP_PLUGIN_PROFILES="${CHIEF_PP:-$T/pp-chief.json}" "$@"; }
+chief_hex="$(printf '%s' antigravity_chief | { sha256sum 2>/dev/null || shasum -a 256; } | cut -d' ' -f1)"
+
+expect_eq "chief-not-denied: chief is not in the shipped deniedRoles" "$(jq -c '.deniedRoles | index("chief")' "$REAL_REGISTRY")" null
+expect_eq "chief-not-denied: the shipped registry names a chief profile" "$(jq -r '.profiles | has("chief")' "$REAL_REGISTRY")" true
+expect_eq "chief-not-denied: --list on the shipped registry names it" "$(env T3_AP_REGISTRY="$REAL_REGISTRY" bash "$GEN" --list 2>/dev/null | tr '\n' ' ')" "design creative worker chief design-a11y design-reference design-trial code-ui lane-impl worker-eval worker-docs worker-bus worker-vm worker-e2e worker-gcp lane-content "
+jq -n '{profiles:{chief:{resolve:"addon",fromProfiles:["design"]}}}' > "$T/chief-ok-reg.json"
+env T3_AP_REGISTRY="$T/chief-ok-reg.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
+expect_eq "chief-not-denied: a registry role chief is accepted" "$rc" 0
+expect_eq "denied-kept: deniedRoles is the base list minus chief" "$(jq -c '.deniedRoles' "$REAL_REGISTRY")" '["signer","maintainer-hooks","chief-relay","t3-relay","release-manager","operator","user","console-judge"]'
+for role in signer maintainer-hooks maintainer-billed chief-relay t3-relay release-manager operator user console-judge chief_relay; do
+    jq -n --arg role "$role" '{profiles:{worker:{resolve:"addon",fromProfiles:[$role]}}}' > "$T/denied-kept.json"
+    env T3_AP_REGISTRY="$T/denied-kept.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
+    expect_eq "denied-kept: $role as a fromProfile" "$rc" 2
+    jq -n --arg role "$role" '{profiles:{($role):{resolve:"addon",fromProfiles:["design"]}}}' > "$T/denied-kept.json"
+    env T3_AP_REGISTRY="$T/denied-kept.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
+    expect_eq "denied-kept: $role as a registry role" "$rc" 2
+done
+jq -n '{profiles:{worker:{resolve:"addon",fromProfiles:["signer"]}}}' > "$T/denied-kept.json"
+env T3_AP_REGISTRY="$T/denied-kept.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
+expect_eq "denied-kept: signer in fromProfiles" "$rc" 2
+for prof in design creative worker other; do
+    jq -n --arg p "$prof" '{profiles:{($p):{resolve:"addon",fromProfiles:["chief"]}}}' > "$T/chief-only.json"
+    env T3_AP_REGISTRY="$T/chief-only.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
+    expect_eq "chief-only: profile '$prof' with fromProfiles chief is refused" "$rc" 2
+    jq --arg p "$prof" '.profiles[$p] = {resolve:"addon",fromProfiles:["chief"]}' "$REAL_REGISTRY" > "$T/chief-only-real.json"
+    env T3_AP_REGISTRY="$T/chief-only-real.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
+    expect_eq "chief-only: the shipped registry plus '$prof' fromProfiles chief is refused" "$rc" 2
+done
+jq '.profiles.design.fromProfiles += ["chief"]' "$REAL_REGISTRY" > "$T/chief-only-design.json"
+env T3_AP_REGISTRY="$T/chief-only-design.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
+expect_eq "chief-only: the shipped design profile gaining fromProfiles chief is refused" "$rc" 2
+jq -n '{profiles:{chief:{resolve:"addon",fromProfiles:["chief"]}}}' > "$T/chief-only.json"
+env T3_AP_REGISTRY="$T/chief-only.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
+expect_eq "chief-only: the profile named chief may use fromProfiles chief" "$rc" 0
+jq -n '{profiles:{chief:{resolve:"addon",fromProfiles:["chief","signer"]}}}' > "$T/chief-only.json"
+env T3_AP_REGISTRY="$T/chief-only.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
+expect_eq "chief-only: the chief profile still refuses a denied role beside chief" "$rc" 2
+
+fresh
+chief_home="$T3CODE_HOME/userdata/providers/antigravity/$chief_hex"
+chief_env bash "$GEN" --apply --profile chief >/dev/null 2>"$T/chief-err"; rc=$?
+expect_eq "chief-skills: apply exits 0" "$rc" 0
+expect_eq "chief-skills: the home carries the eight chief skills plus local gemini-prompting" "$(names_of "$chief_home/config/skills.json")" "$CHIEF_RESOLVED"
+expect_eq "chief-skills: gemini-prompting resolves from the repo localSkills directory" "$(entry_of "$chief_home/config/skills.json" "$(cd "$HERE/../.." && pwd -P)/scripts/t3/agy-skills/skills")" '["gemini-prompting"]'
+jq '.profiles.chief.skillAllow -= ["qmd"]' "$T/chief-registry.json" > "$T/chief-registry-drop.json"
+fresh
+chief_home="$T3CODE_HOME/userdata/providers/antigravity/$chief_hex"
+CHIEF_REG="$T/chief-registry-drop.json" chief_env bash "$GEN" --apply --profile chief >/dev/null 2>&1; expect_eq "chief-skills mutation: the drop apply exits 0" "$?" 0
+dropped="$(names_of "$chief_home/config/skills.json")"
+# shellcheck disable=SC2015  # A && B || C is a pass/fail row here
+[ "$dropped" != "$CHIEF_RESOLVED" ] && ok "chief-skills mutation: a registry that drops one skill is caught by the exact-list row" || bad "chief-skills mutation: dropping qmd did not change the resolved set"
+jq '.profiles.chief.skillAllow += ["gemini-prompting"]' "$T/chief-registry.json" > "$T/chief-registry-dup.json"
+mkskill "$T/plug/h/skills/gemini-prompting"
+fresh
+CHIEF_REG="$T/chief-registry-dup.json" chief_env bash "$GEN" --apply --profile chief >/dev/null 2>&1; rc=$?
+expect_eq "chief-skills duplicate: plugin+local duplicate name is refused (rc 2)" "$rc" 2
+rm -rf "$T/plug/h/skills/gemini-prompting"
+fresh
+chief_home="$T3CODE_HOME/userdata/providers/antigravity/$chief_hex"
+chief_env bash "$GEN" --apply --profile chief >/dev/null 2>&1; expect_eq "chief-mcp: the apply exits 0" "$?" 0
+REPO_PHYS="$(cd "$HERE/../.." && pwd -P)"
+expect_eq "chief-mcp: mcp_config.json holds only himmel-bus with the repo path filled" "$(jq -S -c . "$chief_home/config/mcp_config.json" 2>/dev/null)" "$(jq -n -S -c --arg r "$REPO_PHYS" '{mcpServers:{"himmel-bus":{command:"npm",args:["--prefix",($r+"/marketplace/plugins/himmel-bus"),"run","--silent","start"]}}}')"
+# shellcheck disable=SC2016  # a grep pattern: its $ is literal
+expect_eq "chief-mcp: no placeholder is left in the file" "$(grep -c '\${' "$chief_home/config/mcp_config.json" 2>/dev/null)" 0
+chief_env bash "$GEN" --check --profile chief >/dev/null 2>&1; rc=$?
+expect_eq "chief-mcp: --check passes after apply" "$rc" 0
+chief_bad() {
+    local name="$1" reg="$2" pp="$3" rc
+    CHIEF_REG="$reg" CHIEF_PP="$pp" chief_env bash "$GEN" --dry-run --profile chief >/dev/null 2>&1; rc=$?
+    expect_eq "catalog-bad: $name exits 2" "$rc" 2
+}
+jq '.profiles.chief.catalogMcpServers = ["no-such-server"]' "$T/chief-registry.json" > "$T/chief-reg-unknown.json"
+chief_bad "an unknown catalog name" "$T/chief-reg-unknown.json" "$T/pp-chief.json"
+jq '.profiles.chief.catalogMcpServers = "himmel-bus"' "$T/chief-registry.json" > "$T/chief-reg-string.json"
+chief_bad "a string instead of a list" "$T/chief-reg-string.json" "$T/pp-chief.json"
+jq '.mcpCatalog["himmel-bus"].args[1] = "${OTHER}/x"' "$T/pp-chief.json" > "$T/pp-chief-other.json"
+chief_bad "a placeholder other than HIMMEL_REPO" "$T/chief-registry.json" "$T/pp-chief-other.json"
+jq '.profiles.chief.catalogMcpServers = ["bad name"]' "$T/chief-registry.json" > "$T/chief-reg-space.json"
+chief_bad "a name with a space" "$T/chief-reg-space.json" "$T/pp-chief.json"
+
+jq '.deniedRoles += ["chief"] | del(.profiles.chief)' "$REAL_REGISTRY" > "$T/reg-base-equiv.json"
+jq -n '{floor:["a@mp"],base:["b@mp"],profiles:{"worker-impl":{enable:[]}}}' > "$T/others-pp.json"
+for sk in $(jq -r '.profiles.worker.skillAllow[]' "$REAL_REGISTRY"); do mkskill "$T/plug/a/skills/$sk"; done
+for variant in shipped base-equiv; do
+    fresh
+    reg="$REAL_REGISTRY"; [ "$variant" = base-equiv ] && reg="$T/reg-base-equiv.json"
+    env T3_AP_REGISTRY="$reg" T3_AP_PLUGIN_PROFILES="$T/others-pp.json" bash "$GEN" --apply --profile worker >/dev/null 2>&1; expect_eq "others-unchanged: the $variant worker apply exits 0" "$?" 0
+    (cd "$T3CODE_HOME" && find . -type f | LC_ALL=C sort | while IFS= read -r f; do printf '%s %s\n' "$f" "$(cksum < "$f")"; done) > "$T/others-$variant.sum"
+done
+expect_eq "others-unchanged: the worker home is byte-identical with and without the chief profile in the registry" "$(cksum < "$T/others-shipped.sum")" "$(cksum < "$T/others-base-equiv.sum")"
+expect_eq "shipped worker resolves 17 skills (16 operational plus local gemini-prompting)" "$(jq '[.entries[].include_only[]] | length' "$T3CODE_HOME/userdata/providers/antigravity/$worker_hex/config/skills.json")" 17
+expect_eq "shipped worker loads gemini-prompting from the repo localSkills directory" "$(entry_of "$T3CODE_HOME/userdata/providers/antigravity/$worker_hex/config/skills.json" "$REPO_PHYS/scripts/t3/agy-skills/skills")" '["gemini-prompting"]'
+# shellcheck disable=SC2015  # A && B || C is a pass/fail row here
+[ -s "$T/others-shipped.sum" ] && ok "others-unchanged: the worker home was written" || bad "others-unchanged: the worker apply wrote nothing"
+write_installed
+
+rootskill() { mkdir -p "$1/references"; printf -- '---\nname: %s\ndescription: x\n---\n# skill\n' "$2" > "$1/SKILL.md"; printf 'ref\n' > "$1/references/r.md"; }
+rootskill "$T/plug/h/1796674a0e73" "root-skill-name # shown in the skill list"
+rootskill "$T/plug/h/2222222222ab" "root-skill-name # shown in the skill list"
+rootskill "$T/plug/k/aaaaaaaaaaaa" "bad name!"
+rootskill "$T/plug/m/named" "named"
+jq '.plugins += [{"name":"h","skills":["./"]},{"name":"k","skills":["./"]},{"name":"m","skills":["./"]}]' "$T/mp/.claude-plugin/marketplace.json" > "$T/mp-roots.json" && mv "$T/mp-roots.json" "$T/mp/.claude-plugin/marketplace.json"
+write_installed_roots() {
+    jq -n --arg r "$T/plug" --arg h "${1:-h/1796674a0e73}" '{version:2,plugins:({
+      "h@mp":[{scope:"user",installPath:($r+"/"+$h),version:"1"}],
+      "k@mp":[{scope:"user",installPath:($r+"/k/aaaaaaaaaaaa"),version:"1"}],
+      "m@mp":[{scope:"user",installPath:($r+"/m/named"),version:"1"}]})}' > "$P/installed_plugins.json"
+}
+printf '{"profiles":{"roots":{"enable":["h@mp","k@mp","m@mp"]}}}\n' > "$T/pp-roots.json"
+jq -n '{profiles:{design:{resolve:"addon",fromProfiles:["roots"]}}}' > "$T/reg-roots.json"
+roots_gen() { env T3_AP_REGISTRY="$T/reg-roots.json" T3_AP_PLUGIN_PROFILES="$T/pp-roots.json" bash "$GEN" "$@"; }
+
+write_installed_roots
+fresh
+RLINKS="$HIMMEL_AGY_SKILL_CACHE/plugin-roots"
+out="$(roots_gen --dry-run --profile design 2>&1)"; rc=$?
+expect_eq "R1 dry-run exits 0" "$rc" 0
+expect_ok "R1 dry-run lists no bare 12-hex include_only name" test -z "$(printf '%s\n' "$out" | grep -E '^ +"[0-9a-f]{12}"')"
+expect_ok "R1 dry-run names the real skill name" grep -q '"root-skill-name"' <<<"$out"
+expect_ok "R1 dry-run says it would link" grep -q "would link $RLINKS/h@mp/root-skill-name -> $T/plug/h/1796674a0e73" <<<"$out"
+expect_ok "R1 dry-run creates no cache" test ! -e "$HIMMEL_AGY_SKILL_CACHE"
+roots_gen --apply --profile design >/dev/null 2>&1; rc=$?
+expect_eq "R2 apply exits 0" "$rc" 0
+RS="$(home_of)/config/skills.json"
+expect_eq "R2 hash-dir root skill: staged parent, include the SKILL.md name" "$(entry_of "$RS" "$RLINKS/h@mp")" '["root-skill-name"]'
+expect_eq "R2 an unusable SKILL.md name falls back to the plugin name" "$(entry_of "$RS" "$RLINKS/k@mp")" '["k"]'
+expect_eq "R2 a root dir already named like its skill keeps the plain entry" "$(entry_of "$RS" "$T/plug/m")" '["named"]'
+expect_eq "R2 no include_only is a bare 12-hex name" "$(jq -r '[.entries[].include_only[] | select(test("^[0-9a-f]{12}$"))] | length' "$RS")" 0
+expect_eq "R3 the staged name is a link to the version dir" "$(readlink "$RLINKS/h@mp/root-skill-name")" "$T/plug/h/1796674a0e73"
+expect_ok "R3 the skill and its files are readable through the staged name" test -f "$RLINKS/h@mp/root-skill-name/SKILL.md" -a -f "$RLINKS/h@mp/root-skill-name/references/r.md"
+roots_gen --check --profile design >/dev/null 2>&1; expect_eq "R4 check passes after apply" "$?" 0
+roots_gen --apply --profile design >/dev/null 2>&1; expect_eq "R4 a second apply exits 0" "$?" 0
+write_installed_roots h/2222222222ab
+roots_gen --check --profile design >/dev/null 2>&1; expect_eq "R5 check fails when the plugin moved to a new version dir" "$?" 1
+roots_gen --apply --profile design >/dev/null 2>&1; expect_eq "R5 apply after a plugin update exits 0" "$?" 0
+expect_eq "R5 the staged name now follows the new version dir" "$(readlink "$RLINKS/h@mp/root-skill-name")" "$T/plug/h/2222222222ab"
+roots_gen --check --profile design >/dev/null 2>&1; expect_eq "R5 check passes after the re-link" "$?" 0
+rm "$RLINKS/h@mp/root-skill-name"
+roots_gen --check --profile design >/dev/null 2>&1; expect_eq "R6 check fails when the staged link is missing" "$?" 1
+mkdir "$RLINKS/h@mp/root-skill-name"
+roots_gen --apply --profile design >/dev/null 2>&1; expect_eq "R6 apply refuses a real directory at the staged name" "$?" 2
+rmdir "$RLINKS/h@mp/root-skill-name"
+roots_gen --apply --profile design >/dev/null 2>&1; expect_eq "R6 apply restores the staged link" "$?" 0
+write_installed_roots
+fresh
+env GIT_TEMPLATE_DIR= T3_AP_REGISTRY="$T/reg-roots.json" T3_AP_PLUGIN_PROFILES="$T/pp-roots.json" bash "$GEN" --apply --profile design >/dev/null 2>&1; expect_eq "R7 apply with an empty GIT_TEMPLATE_DIR exits 0" "$?" 0
+expect_eq "R7 the root skill is staged under its name with an empty GIT_TEMPLATE_DIR" "$(entry_of "$(home_of)/config/skills.json" "$HIMMEL_AGY_SKILL_CACHE/plugin-roots/h@mp")" '["root-skill-name"]'
+fresh
+jq '.profiles.design.excludeSkills = ["root-skill-name"]' "$T/reg-roots.json" > "$T/reg-roots-ex.json"
+mkdir -p "$HIMMEL_AGY_SKILL_CACHE/plugin-roots/h@mp"
+mkdir "$HIMMEL_AGY_SKILL_CACHE/plugin-roots/h@mp/root-skill-name"
+rex() { env T3_AP_REGISTRY="$T/reg-roots-ex.json" T3_AP_PLUGIN_PROFILES="$T/pp-roots.json" bash "$GEN" "$@"; }
+rex --dry-run --profile design > "$T/rex.out" 2>&1; expect_eq "R8 dry-run with the root skill excluded exits 0" "$?" 0
+expect_ok "R8 an excluded root skill plans no link" test -z "$(grep 'would link .*root-skill-name' "$T/rex.out")"
+rex --apply --profile design >/dev/null 2>&1; expect_eq "R8 apply is not blocked by a directory at an excluded skill's link path" "$?" 0
+rex --check --profile design >/dev/null 2>&1; expect_eq "R8 check ignores an excluded root skill's link" "$?" 0
+expect_ok "R8 the excluded skill's directory is left alone" test -d "$HIMMEL_AGY_SKILL_CACHE/plugin-roots/h@mp/root-skill-name" -a ! -L "$HIMMEL_AGY_SKILL_CACHE/plugin-roots/h@mp/root-skill-name"
+
+fresh
+mkdir -p "$HIMMEL_AGY_SKILL_CACHE" "$T/elsewhere-$N"
+ln -s "$T/elsewhere-$N" "$HIMMEL_AGY_SKILL_CACHE/plugin-roots"
+roots_gen --apply --profile design >/dev/null 2>&1; expect_eq "R9 apply refuses a symlinked plugin-roots" "$?" 2
+expect_ok "R9 nothing was created through the symlinked plugin-roots" test -z "$(ls -A "$T/elsewhere-$N")"
+write_installed
+
+write_installed
+fresh
+out="$(bash "$GEN" --resolve --profile design 2>"$T/rs.err")"; rc=$?
+expect_eq "RS1 resolve exits 0" "$rc" 0
+expect_ok "RS1 every stdout line is dir TAB name" test -z "$(printf '%s\n' "$out" | awk -F'\t' 'NF != 2')"
+expect_ok "RS1 a default skills dir pair" grep -qxF "$(printf '%s\t%s' "$T/plug/a/skills" a1)" <<<"$out"
+expect_ok "RS1 a marketplace root-level pair" grep -qxF "$(printf '%s\t%s' "$T/plug/d" higgsfield-generate)" <<<"$out"
+expect_ok "RS1 an unfetched pin is named on stderr" grep -q "would fetch" "$T/rs.err"
+expect_ok "RS1 resolve writes nothing under T3 home" test ! -e "$T3CODE_HOME"
+expect_ok "RS1 resolve fetched no pin" test ! -e "$HIMMEL_AGY_SKILL_CACHE/pinsrc@$PIN"
+bash "$GEN" --apply --profile design >/dev/null 2>&1
+out="$(bash "$GEN" --resolve --profile design 2>"$T/rs.err")"; rc=$?
+expect_eq "RS2 resolve after apply exits 0" "$rc" 0
+expect_ok "RS2 the pinned skill is listed" grep -qxF "$(printf '%s\t%s' "$HIMMEL_AGY_SKILL_CACHE/pinsrc@$PIN/skills" gemini-frontend-design)" <<<"$out"
+expect_ok "RS2 stderr is empty once the pin is fetched" test ! -s "$T/rs.err"
+miss=0
+while read -r d n; do [ -f "$d/$n/SKILL.md" ] || miss=$((miss+1)); done <<<"$out"
+expect_eq "RS2 every printed dir/name has a SKILL.md" "$miss" 0
+bash "$GEN" --resolve >/dev/null 2>&1; expect_eq "RS3 resolve without --profile exits 2" "$?" 2
+bash "$GEN" --resolve --profile design --profile design >/dev/null 2>&1; expect_eq "RS3 resolve with two profiles exits 2" "$?" 2
+bash "$GEN" --resolve --apply --profile design >/dev/null 2>&1; expect_eq "RS3 resolve with --apply exits 2" "$?" 2
+bash "$GEN" --resolve --profile nope >/dev/null 2>&1; expect_eq "RS3 resolve of an unknown profile exits 2" "$?" 2
+write_installed_roots
+fresh
+out="$(roots_gen --resolve --profile design 2>/dev/null)"; rc=$?
+expect_eq "RS4 resolve of root skills exits 0" "$rc" 0
+expect_ok "RS4 a root skill is listed by its SKILL.md name under the staging dir" grep -qxF "$(printf '%s\t%s' "$HIMMEL_AGY_SKILL_CACHE/plugin-roots/h@mp" root-skill-name)" <<<"$out"
+expect_ok "RS4 the staging link exists so the pair resolves" test -f "$HIMMEL_AGY_SKILL_CACHE/plugin-roots/h@mp/root-skill-name/SKILL.md"
+write_installed
+
+git init -q "$T/rootsrc.git" || exit 1
+printf -- '---\nname: rootsk\ndescription: a root skill\n---\n# root\n' > "$T/rootsrc.git/SKILL.md"
+mkdir -p "$T/rootsrc.git/scripts"; printf 'x\n' > "$T/rootsrc.git/scripts/run.sh"
+git -C "$T/rootsrc.git" add -A
+git -C "$T/rootsrc.git" -c user.name=t -c user.email=t@example.invalid commit -q -m root || exit 1
+RPIN="$(git -C "$T/rootsrc.git" rev-parse HEAD)"
+jq -n --arg repo "file://$T/rootsrc.git" --arg c "$RPIN" \
+  '{profiles:{design:{resolve:"addon",fromProfiles:["design"],skillAllow:["a1","rootsk"],rootPinnedSkills:[{repo:$repo,commit:$c,name:"rootsk",license:"MIT"}]}}}' > "$T/reg-rootpin.json"
+rp() { env T3_AP_REGISTRY="$T/reg-rootpin.json" bash "$GEN" "$@"; }
+fresh
+out="$(rp --resolve --profile design 2>"$T/rp.err")"; rc=$?
+expect_eq "RP1 resolve before the fetch exits 0" "$rc" 0
+expect_ok "RP1 the root pin is named as a fetch to come" grep -q "would fetch" "$T/rp.err"
+expect_ok "RP1 the root skill is listed under its staging dir" grep -qxF "$(printf '%s\t%s' "$HIMMEL_AGY_SKILL_CACHE/plugin-roots/rootsrc@$RPIN" rootsk)" <<<"$out"
+rp --apply --profile design >/dev/null 2>&1; expect_eq "RP2 apply fetches the root pin: rc 0" "$?" 0
+out="$(rp --resolve --profile design 2>"$T/rp.err")"; rc=$?
+expect_eq "RP2 resolve after the fetch exits 0" "$rc" 0
+expect_ok "RP2 stderr is empty" test ! -s "$T/rp.err"
+expect_ok "RP2 the staged skill reaches the pinned SKILL.md" test -f "$HIMMEL_AGY_SKILL_CACHE/plugin-roots/rootsrc@$RPIN/rootsk/SKILL.md"
+expect_ok "RP2 and the pinned checkout's other files" test -f "$HIMMEL_AGY_SKILL_CACHE/plugin-roots/rootsrc@$RPIN/rootsk/scripts/run.sh"
+rp --check --profile design >/dev/null 2>&1; expect_eq "RP2 check is OK after apply" "$?" 0
+jq '.profiles.design.rootPinnedSkills[0].name = "othername" | .profiles.design.skillAllow = ["a1","othername"]' "$T/reg-rootpin.json" > "$T/reg-rootpin-bad.json"
+env T3_AP_REGISTRY="$T/reg-rootpin-bad.json" bash "$GEN" --resolve --profile design >/dev/null 2>"$T/rp.err"; expect_eq "RP3 a root pin whose SKILL.md names another skill: rc 2" "$?" 2
+expect_ok "RP3 and says so" grep -q "is not 'othername'" "$T/rp.err"
+jq '.profiles.design.rootPinnedSkills[0].commit = "abc"' "$T/reg-rootpin.json" > "$T/reg-rootpin-bad2.json"
+env T3_AP_REGISTRY="$T/reg-rootpin-bad2.json" bash "$GEN" --resolve --profile design >/dev/null 2>&1; expect_eq "RP3 a root pin without a full sha: rc 2" "$?" 2
+jq '.profiles.design.skillAllow = ["a1","nowhere-skill"] | del(.profiles.design.rootPinnedSkills)' "$T/reg-rootpin.json" > "$T/reg-missing.json"
+out="$(env T3_AP_REGISTRY="$T/reg-missing.json" bash "$GEN" --resolve --profile design 2>"$T/rp.err")"; rc=$?
+expect_eq "RP4 resolve of an allowed skill that is on no disk: rc 2" "$rc" 2
+expect_ok "RP4 and names it" grep -q "nowhere-skill" "$T/rp.err"
+expect_eq "RP4 and prints no partial list" "$out" ""
+env T3_AP_REGISTRY="$T/reg-missing.json" bash "$GEN" --dry-run --profile design >/dev/null 2>&1; expect_eq "RP4 dry-run keeps warning only: rc 0" "$?" 0
+
+write_installed
+printf '%s\n' '{"base":["c@mp","b@mp"],"floor":["g@mp"],"profiles":{"worker-docs":{"drop":["b@mp"],"enable":["d@mp"]},"signer":{}}}' > "$T/pp-resolve.json"
+res() { env T3_AP_REGISTRY="$1" T3_AP_PLUGIN_PROFILES="$T/pp-resolve.json" bash "$GEN" --resolve --profile "$2" 2>/dev/null | cut -f2 | LC_ALL=C sort | tr '\n' ' '; }
+printf '%s\n' '{"profiles":{"zeta":{"resolve":"role","fromProfiles":["worker-docs"]},"worker":{"resolve":"addon","fromProfiles":["worker-docs"]}}}' > "$T/reg-resolve.json"
+fresh
+expect_eq "role resolve by field: resolve role is base minus drop, plus enable, plus floor" "$(res "$T/reg-resolve.json" zeta)" "design-artifact g1 higgsfield-generate higgsfield-soul-id html "
+expect_eq "role resolve by field: an addon entry named worker resolves enable only" "$(res "$T/reg-resolve.json" worker)" "higgsfield-generate higgsfield-soul-id "
+jq 'del(.profiles.worker.resolve)' "$T/reg-resolve.json" > "$T/reg-old.json"
+env T3_AP_REGISTRY="$T/reg-old.json" T3_AP_PLUGIN_PROFILES="$T/pp-resolve.json" bash "$GEN" --resolve --profile worker >"$T/old.out" 2>"$T/old.err"; expect_eq "a registry from before the resolve key is refused" "$?" 2
+expect_ok "a registry from before the resolve key: the refusal names the profile and the key" grep -q 'worker.*resolve' "$T/old.err"
+expect_eq "a registry from before the resolve key: no partial skill list" "$(cat "$T/old.out")" ""
+expect_eq "shipped hand entries carry an explicit resolve" "$(jq -rc '[.profiles | to_entries[] | select(.value.generated != true) | "\(.key)=\(.value.resolve)"] | sort' "$REAL_REGISTRY")" '["chief=role","creative=addon","design=addon","worker=role"]'
+
+jq '.profiles.zeta += {skillAllow:["html"],allowPluginSkills:["d@mp"],generated:true}' "$T/reg-resolve.json" > "$T/reg-allow.json"
+fresh
+expect_eq "allowPluginSkills: the named plugin's skills pass the skillAllow filter" "$(res "$T/reg-allow.json" zeta)" "higgsfield-generate higgsfield-soul-id html "
+
+cp "$T/plug/c/.claude-plugin/plugin.json" "$T/c-plugin.keep"
+mkskill "$T/plug/c/skills/higgsfield-generate"
+printf '{"name":"c","skills":["./skills/html","./skills/design-artifact","./skills/higgsfield-generate"]}\n' > "$T/plug/c/.claude-plugin/plugin.json"
+fresh
+expect_eq "allowPluginSkills: a same-named skill of another plugin stays out" "$(res "$T/reg-allow.json" zeta)" "higgsfield-generate higgsfield-soul-id html "
+expect_eq "allowPluginSkills: the admitted copy is the named plugin's" "$(env T3_AP_REGISTRY="$T/reg-allow.json" T3_AP_PLUGIN_PROFILES="$T/pp-resolve.json" bash "$GEN" --resolve --profile zeta 2>/dev/null | awk -F'\t' '$2 == "higgsfield-generate" { print $1 }')" "$(cd "$T/plug/d" && pwd -P)"
+cp "$T/c-plugin.keep" "$T/plug/c/.claude-plugin/plugin.json"; rm -rf "$T/plug/c/skills/higgsfield-generate"
+
+git init -q "$T/clean-co" || exit 1
+fresh
+(cd "$T/clean-co" && env T3_AP_REGISTRY="$T/reg-allow.json" T3_AP_PLUGIN_PROFILES="$T/pp-resolve.json" bash "$GEN" --apply --profile zeta >/dev/null 2>&1); expect_eq "no untracked profile file: apply of a generated entry exits 0" "$?" 0
+expect_eq "no untracked profile file: the checkout stays clean" "$(git -C "$T/clean-co" status --porcelain --untracked-files=all)" ""
+expect_eq "no untracked profile file: the home is under T3CODE_HOME" "$(find "$T3CODE_HOME" -name skills.json | wc -l | tr -d ' ')" 1
+
+vrow() {
+    local rc
+    jq "$2" "$T/reg-allow.json" > "$T/reg-v.json"
+    env T3_AP_REGISTRY="$T/reg-v.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
+    expect_eq "validator: $1" "$rc" "$3"
+}
+vrow "generated, resolve and allowPluginSkills pass" '.' 0
+vrow "resolve other exits 2" '.profiles.zeta.resolve = "other"' 2
+vrow "a non-boolean generated exits 2" '.profiles.zeta.generated = "yes"' 2
+vrow "a string allowPluginSkills exits 2" '.profiles.zeta.allowPluginSkills = "d@mp"' 2
+vrow "a generated entry without fromProfiles exits 2" 'del(.profiles.zeta.fromProfiles)' 2
+vrow "a generated entry without resolve exits 2" 'del(.profiles.zeta.resolve)' 2
+vrow "denied generated entry refused" '.profiles.zeta.fromProfiles = ["signer"]' 2
+
+M="$T/mirror"
+mkdir -p "$M/scripts/lanes" "$M/scripts/t3" "$M/scripts/codex" "$M/scripts/verify" "$M/scripts/docs" "$M/.agents/skills"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$M/scripts/docs/gen-profiles-catalog.sh"
+printf 'TC_VERSION="1"\n' > "$M/scripts/verify/t3code-on-vm.sh"
+printf 'w\n' > "$M/wiring"
+printf '{"exclude":[]}\n' > "$M/.agents/skills.json"
+printf '%s\n' '{"lanes":[{"id":"antigravity-t3","models":[{"id":"m"}]},{"id":"codex-t3","models":[{"id":"m"}]}]}' > "$M/scripts/lanes/lanes.json"
+printf '%s\n' '{"base":["a@mp"],"floor":["b@mp"],"profiles":{"design":{"purpose":"d","enable":["d@mp","g@mp"]},"worker-impl":{"purpose":"w","enable":["d@mp"]},"worker-docs":{"purpose":"wd","enable":["d@mp"]}}}' > "$M/scripts/lanes/plugin-profiles.json"
+jq -n '
+  def hv($lane; $emit): {emit:$emit,version:"1",sweepModel:"m",lane:$lane,wiringFiles:["wiring"],restrictionMap:{}};
+  def row($s): {skills:$s,claudeOnly:[],mcp:[]};
+  def off: {state:"not-applicable",reason:"r"};
+  {harnesses:{antigravity:hv("antigravity-t3"; true), codex:hv("codex-t3"; false)},
+   decisions:{design:{antigravity:{state:"hand",via:"design"},codex:off},
+              "worker-impl":{antigravity:{state:"hand",via:"worker"},codex:off},
+              "worker-docs":{antigravity:{state:"generate",resolve:"role"},codex:off}},
+   pluginPortability:{"a@mp":row(["a1","a2"]),"b@mp":row(["b1"]),"d@mp":row(["higgsfield-generate","higgsfield-soul-id"]),"g@mp":row(["g1"])}}' > "$M/scripts/lanes/profile-matrix.json"
+printf '%s\n' '{"deniedRoles":["signer"],"profiles":{"design":{"resolve":"addon","fromProfiles":["design"],"excludeSkills":["higgsfield-soul-id"],"localSkills":[{"path":"scripts/t3/agy-skills/skills","include":["gemini-prompting"]}]},"worker":{"resolve":"role","fromProfiles":["worker-impl"],"skillAllow":["a1","b1"],"localSkills":[{"path":"scripts/t3/agy-skills/skills","include":["gemini-prompting"]}]}}}' > "$M/scripts/t3/antigravity-profiles.json"
+printf '{"profiles":{}}\n' > "$M/scripts/codex/codex-profiles.json"
+node "$HERE/../lanes/profile-matrix.mjs" --write --root "$M" >/dev/null 2>"$T/mirror.err"; expect_eq "generator mirror equals resolver: the fixture matrix writes" "$?" 0
+node "$HERE/../lanes/profile-matrix.mjs" --json --root "$M" > "$T/mirror.json" 2>>"$T/mirror.err"
+for pair in design:design worker-impl:worker worker-docs:worker-docs; do
+    cell="${pair%%:*}" entry="${pair#*:}"
+    fresh
+    staged="$(env T3_AP_REGISTRY="$M/scripts/t3/antigravity-profiles.json" T3_AP_PLUGIN_PROFILES="$M/scripts/lanes/plugin-profiles.json" bash "$GEN" --resolve --profile "$entry" 2>/dev/null | cut -f2 | LC_ALL=C sort -u | tr '\n' ' ')"
+    want="$(jq -r --arg p "$cell" --arg e "$entry" --slurpfile reg "$M/scripts/t3/antigravity-profiles.json" '[(.cells[] | select(.profile == $p and .harness == "antigravity") | .expected.skills[]), ($reg[0].profiles[$e] | (.localSkills[]?.include[]), (.pinnedSkills[]?.include[]))] | unique | .[]' "$T/mirror.json" | LC_ALL=C sort -u | tr '\n' ' ')"
+    expect_eq "generator mirror equals resolver: $entry" "$staged" "$want"
+done
+
+cat > "$T/lib-stub.sh" <<'STUB'
+set -u
+die() { echo "stub: $2" >&2; exit "$1"; }
+fence_check() { :; }
+REPO_ROOT="$1" REGISTRY="$2" PLUGIN_PROFILES="$3" WORK="$4" MODE=apply PS_NAME=stub
+INSTALLED_PLUGINS="$HOME/.claude/plugins/installed_plugins.json"
+KNOWN_MARKETPLACES="$HOME/.claude/plugins/known_marketplaces.json"
+case "$5" in */scripts/t3/lib/profile-skills.sh) . "$5" || exit 9 ;; *) exit 9 ;; esac
+CACHE_ROOT="$(ps_cache_root)"
+resolve_plugins p "$WORK/pairs"
+keep_listed_links "$WORK/pairs" "$WORK/pairs.links"
+link_root_skills "$WORK/pairs.links"
+: > "$WORK/notes"
+resolve_pins p "$WORK/pairs" "$WORK/notes"
+resolve_root_pins p "$WORK/pairs" "$WORK/notes"
+link_root_skills "$WORK/pairs.links"
+resolve_locals p "$WORK/pairs"
+for f in die canon fence_check valid_name; do declare -F "$f" >/dev/null && echo "has $f"; done
+exit 0
+STUB
+fresh
+mkdir -p "$T/lib-work"
+printf '{"profiles":{"p":{"resolve":"role","fromProfiles":["r"]}}}\n' > "$T/reg-lib.json"
+printf '{"profiles":{"r":{"enable":["e@mp"]}}}\n' > "$T/pp-lib.json"
+out="$(bash "$T/lib-stub.sh" "$T" "$T/reg-lib.json" "$T/pp-lib.json" "$T/lib-work" "$HERE/lib/profile-skills.sh" 2>"$T/lib.err")"; rc=$?
+expect_eq "lib contract under set -u: the fixed order runs" "$rc" 0
+expect_eq "lib contract under set -u: no unbound variable" "$(grep -c 'unbound variable' "$T/lib.err")" 0
+expect_ok "lib contract under set -u: the root skill is linked" test -f "$HIMMEL_AGY_SKILL_CACHE/plugin-roots/e@mp/e/SKILL.md"
+expect_eq "lib contract under set -u: the lib defines no caller function" "$(printf '%s' "$out" | tr '\n' ' ')" "has die has fence_check"
 
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" = 0 ]

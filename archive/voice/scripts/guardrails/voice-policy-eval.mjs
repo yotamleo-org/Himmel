@@ -1,17 +1,6 @@
 #!/usr/bin/env node
-// voice-policy-eval.mjs — CLI over voice-policy.json.
-//
-// Deliberately shaped like egress-matrix-eval.mjs: same first-match-wins walk,
-// same one-line tab-separated output, same "unknown fails to the safe side"
-// posture. A consumer that already speaks to one can speak to the other.
-//
-// The safe side differs, though, and the difference is intentional:
-//   egress   unknown -> deny    (sending the wrong thing is unrecoverable)
-//   voice    unknown -> confirm (asking is safe AND keeps the assistant usable)
-//
-// Usage: node voice-policy-eval.mjs <action>
-// Prints ONE line: "<verdict>\t<why>". Exit 0 on a clean evaluation,
-// 2 on bad args or an unreadable policy (caller must fail safe).
+// voice-policy-eval.mjs — CLI over voice-policy.json, first-match-wins like egress-matrix-eval.mjs; unknown -> confirm.
+// Usage: node voice-policy-eval.mjs <action>; prints "<verdict>\t<why>", exit 0 clean, 2 on bad args or unreadable policy.
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";

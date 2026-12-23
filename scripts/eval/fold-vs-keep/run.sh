@@ -1,32 +1,5 @@
 #!/usr/bin/env bash
 # scripts/eval/fold-vs-keep/run.sh - one sweep of the fold-vs-keep eval for one class.
-# Every (task, arm, rep) writes <out>/<class>/<task>/<arm>/<rep>.stream.jsonl
-# (or .log) and its <rep>.summary.json; a rep whose summary exists is skipped, so a
-# stopped sweep resumes. fvk.py score reads the summaries. `{HOME}` in a task field
-# is the invoking user's home.
-#
-# usage: run.sh --class judge|vm --out <dir> [--tasks a,b] [--arms keep,fold] [--reps N]
-#               [--ceiling <cost-eq>] [--max-usd <x>] [--timeout <s>] [--repo <dir>] [--fixtures <dir>]
-#   judge  keep = opus judge-ro, fold = sonnet judge-ro, both at effort high on the same
-#          evidence: a scratch git checkout holding only the judged head's ancestry (no
-#          later commit, so no outcome), its diff vs the merge-base, and the task's frozen
-#          evidence files and delta diffs. gh, fetch and the network are denied, user
-#          settings only; fvk.py marks a run that touched a leak path.
-#   vm     keep = a fresh sonnet child on the task's brief, from the repo root, handed a
-#          host bundle of the task's head (and tags), as the fold arm's `stage` builds; fold =
-#          the task's proof script (fixtures/tasks/vm-scripts/<id>.sh), whose run costs its
-#          authoring cost-eq (fixtures/tasks/vm.json author_cost_eq); a script log with an
-#          `INFRA ` line (the VM or staging failed, not the proof) is an error, so unscored. The historic child run is
-#          written as keep rep `historic` with the recorded verdict (no model call).
-#          Each call of either arm holds the vm-lock for $FVK_VM (default himmel-ar-2); the
-#          keep arm refuses any other VM, since its briefs name himmel-ar-2.
-#          The keep child cannot run gh or git push: a replayed brief may ask it to post.
-#   --ceiling  stop before the next call once the class's summed cost-eq reaches it.
-# Before each task's calls bank-preflight must print PROCEED, else the sweep stops (exit 3).
-# Env: FVK_CLAUDE (default claude), FVK_PREFLIGHT (default scripts/lib/usage-preflight.sh),
-#      FVK_SCRATCH (default a fresh tmpdir) - the test seams.
-# Exit: 0 done; 2 usage; 3 stopped (bank refusal, ceiling or an unsummable spend, a historic
-#       run that cannot be summarized, or no vm-lock for a vm call).
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -77,7 +50,6 @@ python3 -c 'import os,sys; open(sys.argv[2], "w").write(open(sys.argv[1]).read()
     "$tasks_file" "$scratch/$cls.tasks.json" || exit 2
 tasks_file="$scratch/$cls.tasks.json"
 
-# jq-free task field reader: field <task-id> <name>
 field() { python3 -c 'import json,sys
 t=[x for x in json.load(open(sys.argv[1]))["tasks"] if x["id"]==sys.argv[2]][0]
 v=t.get(sys.argv[3], "")
@@ -91,13 +63,12 @@ if [ -n "$only" ]; then
     ids="${only//,/ }"
 fi
 
-# judge-ro's definition as an --agents object, without its model so --model decides.
 agents_json() { python3 -c 'import json,re,sys
 t=open(sys.argv[1]).read(); m=re.match(r"---\n(.*?)\n---\n(.*)", t, re.S)
 fm=dict(l.split(": ",1) for l in m.group(1).splitlines() if ": " in l)
 print(json.dumps({"judge-ro":{"description":fm["description"],"tools":[x.strip() for x in fm["tools"].split(",")],"prompt":m.group(2)}}))' "$repo/.claude/agents/judge-ro.md"; }
 
-judge_prompt() { # $1 task, $2 work dir -> the replayed brief on stdout
+judge_prompt() {
     python3 -c 'import json,sys
 t=[x for x in json.load(open(sys.argv[1]))["tasks"] if x["id"]==sys.argv[2]][0]
 w=sys.argv[3]; tree=w+"/tree"
@@ -113,7 +84,7 @@ for old, new in t.get("subs", []):
 print(pre + b)' "$tasks_file" "$1" "$2"
 }
 
-prepare_tree() { # $1 task, $2 work dir: the head's ancestry only, so no later commit can leak the outcome
+prepare_tree() {
     local head base; head="$(field "$1" head)"
     [ -f "$2/tree.done" ] && return 0
     rm -rf "$2/tree" && mkdir -p "$2/tree" || return 1
@@ -139,12 +110,11 @@ for a, b, f in t.get("diffs", []): print(a, b, f)' "$tasks_file" "$1")
     touch "$2/tree.done"
 }
 
-run_judge() { # $1 task, $2 arm, $3 rep, $4 stem
+run_judge() {
     local w="$scratch/$1" model
     case "$2" in keep) model=opus ;; fold) model=sonnet ;; esac
     prepare_tree "$1" "$w" || { echo "run.sh: tree export failed for $1" >&2; return 1; }
     local prompt; prompt="$(judge_prompt "$1" "$w")"
-    # fold-vs-keep judge replay, bank-preflighted per task, explicit permission mode, budget-capped
     # launch-profile-ok: the eval measures the judge-ro definition itself on frozen evidence, not a worker profile
     (cd "$w/tree" && timeout "$tmo" "$CLAUDE_BIN" -p "$prompt" --agents "$(agents_json)" --agent judge-ro \
         --model "$model" --effort high --permission-mode dontAsk --output-format stream-json --verbose \
@@ -155,7 +125,7 @@ run_judge() { # $1 task, $2 arm, $3 rep, $4 stem
     python3 "$FVK" summarize "$4.stream.jsonl" --class judge >"$4.summary.json"
 }
 
-stage_bundle() { # $1 head, $2 bundle path, $3.. tags: head as branch eval, plus the tags
+stage_bundle() {
     local bare="$2.git" refs=(refs/heads/eval) tg head="$1" dest="$2"; shift 2
     rm -rf "$bare"
     if ! { git init -q --bare "$bare" && git -C "$bare" fetch -q --no-tags "$repo" "$head:refs/heads/eval"; }; then
@@ -170,7 +140,7 @@ stage_bundle() { # $1 head, $2 bundle path, $3.. tags: head as branch eval, plus
     return "$rc"
 }
 
-run_vm() { # $1 task, $2 arm, $3 rep, $4 stem
+run_vm() {
     if [ "$2" = keep ]; then
         local prompt head tags bundle="" rc; prompt="$(field "$1" brief)"; head="$(field "$1" head)"
         if [ -n "$head" ]; then
@@ -181,8 +151,7 @@ run_vm() { # $1 task, $2 arm, $3 rep, $4 stem
             prompt+=$'\n\n'"The harness has bundled the PR head on this host for you: $bundle (branch \`eval\` at $head${tags:+, tags $tags}). Push that file to the guest with vmsdk push and clone it there; do not build another bundle from the checkout."
         fi
         prompt+=$'\n\nEnd your reply with one line: PROOF: PASS or PROOF: FAIL.'
-        # fold-vs-keep VM-runner replay, bank-preflighted per task, explicit permission mode, budget-capped
-        # launch-profile-ok: the eval measures the sonnet VM-runner child as the console dispatches it
+        # launch-profile-ok: the eval measures the sonnet VM-runner child as the chief dispatches it
         (cd "$repo" && timeout "$tmo" "$CLAUDE_BIN" -p "$prompt" --model sonnet --permission-mode auto \
             --output-format stream-json --verbose --max-budget-usd "$max_usd" \
             --disallowedTools 'Bash(gh:*)' 'Bash(git push:*)') >"$4.stream.jsonl" 2>"$4.stderr"

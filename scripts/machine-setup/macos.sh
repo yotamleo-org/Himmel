@@ -1,54 +1,16 @@
 #!/usr/bin/env bash
-# macos.sh — ALPHA macOS installer for the himmel auto-arm chain,
-# plus the uv + bun toolchain.
-#
-# *** ALPHA — UNVALIDATED ON REAL macOS ***
-# There is no macOS CI/VM in the himmel project (the operator is on Windows), so
-# this path is exercised only by mocked unit tests. Please VALIDATE that auto-arm
-# actually fires, and that uv/bun resolve, and FILE AN ISSUE if either does not.
-#
-# Scope (explicit NON-GOAL: full ubuntu.sh parity — node/Claude CLI/clone/vault
-# are still assumed to already exist). uv and bun are NOT optional extras,
-# though, so this script installs both via Homebrew:
-#   - uv is a HARD dependency of graphify (scripts/lib/graphify-bin.sh —
-#     /graphify, graph-cadence.sh, the graphify MCP server all need it), and
-#     macOS previously had no install path for it at all.
-#   - bun is a HARD dependency of himmel-update.sh's qmd fork updater
-#     (update_qmd_fork) and the jira CLI dist rebuild's npm-absent fallback.
-# Homebrew (not a curl-pipe installer) is the idiomatic macOS path here, and it
-# is what lets himmel-update.sh's toolchain step offer a real
-# upgrade route later (`brew upgrade uv` / `brew upgrade oven-sh/bun/bun`)
-# instead of freezing these tools at whatever version this script happened to
-# install. Wires:
-#   0. Homebrew presence (precondition for the uv/bun steps below — fails
-#      LOUD via the same non-fatal fail_nonfatal() every other step in this
-#      file already uses, never a silent skip into a `brew` command that
-#      cannot resolve)
-#   1. uv + uvx (`brew install uv` — homebrew-core, no tap needed)
-#   2. bun (`brew install oven-sh/bun/bun` — bun is NOT in homebrew-core as of
-#      2026-09; the oven-sh/bun tap is still required. Verified against
-#      github.com/oven-sh/homebrew-bun and bun.com/docs/installation, both
-#      current as of this writing — re-check before assuming this is stale.)
-#   3. the statusline (the cap TRIGGER — without it the usage cache never exists
-#      and the hook no-ops)
-#   4. the auto-arm-on-cap PreToolUse hook (the cap ACTION)
-#   5. verifies crontab (the macOS scheduler backend — arm-resume uses crontab,
-#      NOT at/atrun, which is off-by-default / SIP-fragile; see arm-resume.sh +
-#      scripts/lib/scheduler-backend.sh)
-#   6. hands off to the himmelctl install wizard — arming a
-#      cadence (drift-fix/upstream-watch/pull-cadence/...) was
-#      previously reachable only by separately running himmelctl, so this is
-#      where arming stops being undiscoverable, same as ubuntu.sh
-#      already does at the end of its own run.
-# Idempotent. Honors CLAUDE_DIR (default ~/.claude), HIMMEL_PATH (default: the
-# clone this script lives in), and MACOS_ASSUME_YES=1 (skip the hook prompt).
+# macos.sh — ALPHA macOS installer for the himmel auto-arm chain, plus the brew dev toolchain (git node jq python bash coreutils shfmt shellcheck gitleaks gh) and uv + bun.
+# --toolchain-only: install just the brew toolchain, uv and bun, then exit (non-zero if any of them failed).
 set -euo pipefail
 
 HIMMEL_PATH="${HIMMEL_PATH:-$(cd "$(dirname "$0")/../.." && pwd)}"
 CLAUDE_DIR="${CLAUDE_DIR:-$HOME/.claude}"
 SETTINGS="$CLAUDE_DIR/settings.json"
 
-TOTAL_STEPS=9
+TOOLCHAIN_ONLY=0
+[ "${1:-}" = "--toolchain-only" ] && TOOLCHAIN_ONLY=1
+TOTAL_STEPS=10
+[ "$TOOLCHAIN_ONLY" -eq 1 ] && TOTAL_STEPS=4
 STEP=0
 FAILURES=()
 step() {
@@ -63,12 +25,10 @@ fail_nonfatal() {
   FAILURES+=("Step $STEP: $1")
 }
 
-# Homebrew verifies each bottle against its own checksum but cannot pin a
-# version, so the installed uv/bun must be at least the pinned patch release:
-# an older one carries the advisory that pin was raised for.
 # shellcheck source=installer-pins.sh
 . "$HIMMEL_PATH/scripts/machine-setup/installer-pins.sh"
-version_ge() {   # <have> <want>: dotted numeric compare, no GNU sort -V (bash 3.2 safe)
+shq() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
+version_ge() {
   local IFS=. i a b
   local -a have want
   read -r -a have <<< "$1"
@@ -81,7 +41,7 @@ version_ge() {   # <have> <want>: dotted numeric compare, no GNU sort -V (bash 3
   done
   return 0
 }
-require_min_version() {   # <tool> <have> <want>
+require_min_version() {
   if ! version_ge "$2" "$3"; then
     echo "  $1 $2 is older than the pinned $3 — run: brew upgrade $1" >&2
     return 1
@@ -90,7 +50,7 @@ require_min_version() {   # <tool> <have> <want>
 
 echo "════════════════════════════════════════"
 echo "himmel macOS installer — *** ALPHA (unvalidated) ***"
-echo "  Assumes git / node / Claude CLI / himmel clone already installed."
+echo "  Assumes the Claude CLI and a himmel clone are already installed."
 echo "  Please validate auto-arm fires, uv/bun resolve, and file an issue if not."
 echo "════════════════════════════════════════"
 
@@ -107,6 +67,16 @@ step "Verify Homebrew is present (installs uv + bun below)"
   fi
 } || fail_nonfatal "Homebrew not found — uv/bun install skipped"
 
+step "Install the dev toolchain via Homebrew (git node jq python bash coreutils shfmt shellcheck gitleaks gh)"
+{
+  if [ "$HAVE_BREW" -eq 1 ]; then
+    brew install git node jq python bash coreutils shfmt shellcheck gitleaks gh
+  else
+    echo "  skipped: Homebrew not found (see previous step) — install the tools with Homebrew and re-run." >&2
+    false
+  fi
+} || fail_nonfatal "install dev toolchain"
+
 step "Install uv + uvx via Homebrew (graphify hard dependency)"
 {
   if [ "$HAVE_BREW" -eq 1 ]; then
@@ -122,12 +92,6 @@ step "Install uv + uvx via Homebrew (graphify hard dependency)"
 step "Install bun via Homebrew (qmd fork updater + jira CLI hard dependency)"
 {
   if [ "$HAVE_BREW" -eq 1 ]; then
-    # bun is NOT in homebrew-core (verified 2026-09 against
-    # github.com/oven-sh/homebrew-bun + bun.com/docs/installation) — the
-    # oven-sh/bun tap is still required. `brew tap` is idempotent (a no-op if
-    # already tapped); the fully-qualified formula name (tap/formula) works
-    # whether or not a bare `bun` name is already resolvable from some other
-    # tap, and is what upstream's own docs give as the install command.
     brew tap oven-sh/bun
     brew install oven-sh/bun/bun
     bun --version
@@ -138,10 +102,14 @@ step "Install bun via Homebrew (qmd fork updater + jira CLI hard dependency)"
   fi
 } || fail_nonfatal "install bun"
 
+if [ "$TOOLCHAIN_ONLY" -eq 1 ]; then
+  [ ${#FAILURES[@]} -eq 0 ] || { printf '%s\n' "${FAILURES[@]}" >&2; exit 1; }
+  echo "toolchain installed."
+  exit 0
+fi
+
 step "Wire the himmel statusline (the cap trigger)"
 {
-  # MUST run first: it creates settings.json from {} if absent, and the usage
-  # cache the auto-arm hook reads only exists once the statusline runs.
   bash "$HIMMEL_PATH/scripts/lib/wire-statusline.sh" "$SETTINGS" "$HIMMEL_PATH"
 } || fail_nonfatal "wire statusline"
 
@@ -157,7 +125,12 @@ step "Register auto-arm-on-cap PreToolUse hook"
   else
     REG_ARGS=("$SETTINGS" "bash \"$ARM_HOOK\"")
     [ "${MACOS_ASSUME_YES:-0}" = "1" ] && REG_ARGS+=("--assume-yes")
-    bash "$HIMMEL_PATH/scripts/lib/register-auto-arm-hook.sh" "${REG_ARGS[@]}"
+    if [ "${MACOS_ASSUME_YES:-0}" != "1" ] && [ ! -t 0 ]; then
+      echo "  skipped: no terminal on stdin to confirm, so the hook is not registered unasked."
+      echo "  Register it later: MACOS_ASSUME_YES=1 bash \"$HIMMEL_PATH/scripts/machine-setup/macos.sh\" (or run it from a terminal)."
+    else
+      bash "$HIMMEL_PATH/scripts/lib/register-auto-arm-hook.sh" "${REG_ARGS[@]}"
+    fi
   fi
 } || fail_nonfatal "register auto-arm hook"
 
@@ -185,27 +158,18 @@ step "Report scheduler-backend status"
 
 step "Seed operator leak denylist (private tooling — skipped if absent)"
 {
-  # Private-only helper (in PRIVATE_PATHS): present on the operator's mirror,
-  # absent on adopter clones → guarded skip. Idempotent.
   SEEDER="$HIMMEL_PATH/scripts/lib/seed-leak-denylist.sh"
   if [ -f "$SEEDER" ]; then bash "$SEEDER"; else echo "  skipped: $SEEDER not present (public/adopter clone)"; fi
 } || fail_nonfatal "seed leak denylist"
 
 step "Hand off to the himmelctl install wizard (cadences, plugins, hooks)"
 {
-  # Arming a cadence (drift-fix, upstream-watch,
-  # pull-cadence, ...) was previously reachable only by separately running
-  # himmelctl, so it never happened on a fresh machine unless the operator
-  # remembered to. ubuntu.sh already ends by delegating to this
-  # same wizard via `exec` -- deliberately NOT an exec here,
-  # since macos.sh (unlike those two) still wants to print its own summary
-  # below afterward. Bootstrap.sh short-circuits straight to `node bin.js
-  # install` when node is already on PATH (true here per this file's own
-  # assumptions), so this is the same wizard those installers hand off to,
-  # not a second implementation. Interactive; a non-interactive/no-TTY run
-  # refuses loudly (the wizard's own documented contract) rather than hang
-  # or silently no-op -- caught by fail_nonfatal like every other step here.
-  HIMMELCTL_REPO_ROOT="$HIMMEL_PATH" bash "$HIMMEL_PATH/scripts/himmelctl/bootstrap.sh" --default-scope user
+  if [ ! -t 0 ] && [ "${HIMMELCTL_INTERACTIVE:-}" != "1" ]; then
+    echo "  skipped: no terminal on stdin, and the wizard needs one (or --from-profile)."
+    printf '  Run it later from a terminal: HIMMELCTL_REPO_ROOT=%s bash %s --default-scope user\n' "$(shq "$HIMMEL_PATH")" "$(shq "$HIMMEL_PATH/scripts/himmelctl/bootstrap.sh")"
+  else
+    HIMMELCTL_REPO_ROOT="$HIMMEL_PATH" bash "$HIMMEL_PATH/scripts/himmelctl/bootstrap.sh" --default-scope user
+  fi
 } || fail_nonfatal "himmelctl install wizard hand-off"
 
 echo ""

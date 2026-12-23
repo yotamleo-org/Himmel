@@ -10,7 +10,6 @@
 # Usage: bash scripts/ci/test-check-rename-diff.sh
 # shellcheck disable=SC2016  # fixture lines are literal text, nothing should expand
 set -uo pipefail
-# the gate reads this hook variable as its tip; an inherited one would aim the fixtures elsewhere
 unset PRE_COMMIT_TO_REF
 
 GATE="$(cd "$(dirname "$0")" && pwd)/check-rename-diff.sh"
@@ -22,7 +21,6 @@ fail() { printf '  FAIL  %s\n' "$1"; failures=$((failures+1)); }
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/h8302.XXXXXX") || { echo "setup: mktemp -d failed" >&2; exit 2; }
 trap 'rm -rf "$tmp"' EXIT
 
-# A tab-separated mini registry in the real column order.
 reg="$tmp/registry.tsv"
 {
     printf '# fixture registry\n'
@@ -51,8 +49,6 @@ git -C "$repo" add -A
 git -C "$repo" -c core.hooksPath=/dev/null commit -q -m base || { echo "FAIL: base commit failed"; exit 1; }
 base=$(git -C "$repo" rev-parse HEAD) || { echo "FAIL: base HEAD lookup failed"; exit 1; }
 
-# run_case <name> <want rc> <path> <content> [gate args...]: commit <content>
-# at <path> on a fresh branch off base, run the gate from the repo cwd.
 run_case() {
     local name="$1" want="$2" path="$3" content="$4" rc out head
     shift 4
@@ -124,7 +120,6 @@ if [ "$rc" -eq 2 ]; then pass "failing awk exits 2 even with --warn (rc=2)"; els
 out=$(cd "$repo" && PATH="$tmp/badbin:$PATH" bash "$GATE" --registry "$reg" --report "$tmp/badreport" 2>&1); rc=$?
 if [ "$rc" -eq 2 ]; then pass "failing awk exits 2 in report mode (rc=2)"; else fail "failing awk, report: want rc=2 got rc=$rc: $out"; fi
 
-# a git grep that prints a hit and then dies must not read as "found hits"
 mkdir -p "$tmp/badgit"
 {
     printf '#!/bin/sh\n'
@@ -166,7 +161,6 @@ printf 'export HIMMEL_WORKER_SESSION_PROFILE=x\n' > "$repo/real.sh"
 git -C "$repo" add -A && git -C "$repo" -c core.hooksPath=/dev/null commit -q -m "real new name"
 out=$(cd "$repo" && bash "$GATE" "$real_base" 2>&1); rc=$?
 if [ "$rc" -eq 0 ]; then pass "real registry passes the new name (rc=0)"; else fail "real registry new name: rc=$rc $out"; fi
-# the registry's own prose row for the chief word (V5): the word is covered, code is not
 printf 'Ask the %s about it\n' "conso""le" > "$repo/real.md"
 git -C "$repo" add -A && git -C "$repo" -c core.hooksPath=/dev/null commit -q -m "real prose"
 out=$(cd "$repo" && bash "$GATE" "$real_base" 2>&1); rc=$?

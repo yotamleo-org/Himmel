@@ -91,13 +91,6 @@ if [ -z "$disc_lines" ]; then
   exit 2
 fi
 
-# Suite paths are carried as the space-delimited fields above, so one holding
-# whitespace would be split and mis-accounted: refuse it, naming the path
-#
-# A `[SKIP]` line carries ` — <reason>` after its path, so the reason's own
-# spaces must not read as path whitespace: past the first field only empty or a
-# ` — ` reason is legal there. Byte-literal `case` matches, so the check does
-# not depend on the runner's locale.
 ws_bad=$(sed -n -e 's/^suite //p' "$selection" | grep -E '[[:space:]]' | sed 's/^/selection: /' || true)
 while IFS= read -r l; do
   case "$l" in
@@ -161,8 +154,6 @@ while [ "$k" -le "$shards" ]; do
   k=$((k + 1))
 done
 
-# Accounting across every shard. Input: "sel <path>", "drun <path>", "dlocal
-# <path>" and "dskip <path>" lines, then "<k> <body>".
 acct=$( { grep '^suite ' "$selection" | sed 's/^suite /sel /'
           [ -z "$pr_lines" ] || printf '%s\n' "$pr_lines"
           printf '%s\n' "$disc_lines"
@@ -208,8 +199,6 @@ acct=$( { grep '^suite ' "$selection" | sed 's/^suite /sel /'
     print "ACCOUNTED"
   }')
 acct_rc=$?
-# Fail closed: a crashed or truncated accounting pass (non-zero rc, or no
-# closing sentinel line) must never read as OK.
 if [ "$acct_rc" -ne 0 ] || [ "$(tail -n 1 <<< "$acct")" != ACCOUNTED ]; then
   echo "FAIL: suite accounting failed (rc $acct_rc) — coverage was not checked"
   echo "shard-manifest-verify: REFUSED — the shards did not run the selection ($mode mode)"

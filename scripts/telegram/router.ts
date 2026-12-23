@@ -26,58 +26,12 @@ export type Route =
   | { kind: "lockdown" }
   | { kind: "chat"; text: string };
 
-// Structured auto-command: `/arm <ticket|path> [at HH:MM|auto|smart]`.
-// Anchored on the WHOLE trimmed message so a mid-text `/arm` never matches. SECURITY:
-// the bridge invokes this op directly (agent OUT of the trust path), so the command
-// must be a deliberate, message-fact-authenticated instruction, never text embedded
-// in chat. `arg` is freeform (ticket OR path); it is validated/resolved downstream by
-// auto-action.sh, NOT here. `time` defaults to "smart"; an unrecognized trailing
-// modifier (e.g. "now", "at 99:99") fails the match → falls through to chat. `/arm`
-// is the v1 alias for op `arm-resume` (the closed op allow-list at the parse layer).
 const ARM = /^\/arm\s+(\S+)(?:\s+(?:at\s+((?:[01][0-9]|2[0-3]):[0-5][0-9])|(auto|smart)))?$/;
 
-// Structured merge-authorization auto-command:
-// `/mergepub <pr> <sha12>`. Anchored on the WHOLE trimmed message, same as /arm,
-// so a mid-text or malformed `/mergepub` never matches, falls through to chat.
-// SECURITY: the bridge invokes auto-action.sh directly on a match (agent OUT of
-// the trust path). This is the ONLY way a public squash-merge gets authorized.
-// `<pr>` is 1-6 digits (optional leading `#`); `<sha>` is >=12 hex chars (up to a
-// full 40-char SHA), matched case-insensitively but the operator's ready report
-// always prints lowercase. The 12-hex floor (48 bits, was 7=28 bits) blunts a
-// prefix-grinding attack: the agent may push fix-commits to the public branch, so
-// a 7-hex prefix could be ground (~2^28) to a malicious commit sharing the
-// operator-approved prefix and pass both the SHA gates and --match-head-commit,
-// defeating even a diligent operator. This Route
-// variant reuses arm-resume's EXACT shape (`arg`/`time`, not `pr`/`sha`) so
-// poller.ts's generic auto-command plumbing (handleAutoCommand's audit-line
-// construction reads route.arg/route.time for either op) needs no change: here
-// `arg` carries the PR number, `time` carries the operator-approved head SHA.
-// Per-shape validation of PR/SHA beyond this regex lives in auto-action.sh +
-// merge-public-on-green.sh, not here.
 const MERGEPUB = /^\/mergepub\s+#?(\d{1,6})\s+([0-9a-f]{12,40})$/i;
 
-// Structured self-restart auto-command: `/restart` (rung 1, poller
-// bounce) or `/restart full` (rung 2, unsupported: poller.ts answers rc 20). Anchored on the WHOLE trimmed message like /arm and /mergepub,
-// so `/restart now` or a mid-text `/restart` falls through to chat rather than
-// bouncing the bridge on a stray word. The RUNG rides in `arg` (the Route variant
-// reuses the same {arg,time} shape as the other two ops so poller.ts's generic
-// auto-command plumbing (the audit-line builder in particular) needs no change);
-// `time` is the fixed placeholder "-" since a restart has no schedule.
-// The supervisor respawns an exited poller, but that respawn INHERITS the
-// supervisor's environment, frozen at its launching shell. So rung 1 picks up
-// anything re-read from a file (that includes TELEGRAM_AUTO_ACTIONS) but NOT a
-// changed env var.
 const RESTART = /^\/restart(?:\s+(full))?$/i;
 
-// Operator -> running chief: `/chief <session-name> <text>` .
-// Slash-prefixed and anchored on the whole message like /arm, so prose such as
-// "chief output: foo" never matches. The router only checks SHAPE (name charset,
-// non-empty text); the path-safety refusal and the sender gate live downstream
-// (chief-route.ts, poller.ts handleInbound), where a non-operator's match falls
-// back to ordinary chat.
-// the verb is case-insensitive and may carry Telegram's `/cmd@<bot>`
-// addressing; a suffix naming another bot (when `botUsername` is known) is chat.
-// Only the leading verb is matched, so a mid-text or trailing /chief stays chat.
 const CONSOLE_VERB = /^\/(chiefs?)(?:@([A-Za-z0-9_]+))?(?=\s|$)/i;
 
 const APPROVE = /^approve\s+#?([1-9][0-9]{0,5})\s+([0-9a-f]{1,40})$/i;
@@ -86,11 +40,6 @@ const FLEET_VERB = /^\/(lockdown|fleet|workers|legs|halt|go|push)(?:@([A-Za-z0-9
 
 export function classify(raw: string, botUsername?: string | null): Route {
   const t = raw.trim();
-  // fleet verbs and /lockdown take the same case-insensitive verb and
-  // `/cmd@<bot>` addressing as /chief; a suffix naming another bot (when
-  // `botUsername` is known) is chat. With no known bot name an `@` suffix cannot
-  // be checked, so only the fail-safe verbs (/halt, /lockdown) accept it. The worker
-  // label stays case-exact. The auto ops below are deliberately NOT loosened.
   const fv = t.match(FLEET_VERB);
   const fvVerb = fv ? fv[1].toLowerCase() : "";
   const fvAddressed = !fv || !fv[2] || (botUsername ? fv[2].toLowerCase() === botUsername.toLowerCase() : fvVerb === "halt" || fvVerb === "lockdown");
@@ -105,10 +54,6 @@ export function classify(raw: string, botUsername?: string | null): Route {
     }
     const label = rest.match(/^ ([A-Za-z0-9_.-]{1,64})$/);
     if (label && !label[1].includes("..") && (verb === "go" || verb === "push" || verb === "halt")) return { kind: "fleet", verb: verb === "go" ? "go?" : verb, worker: label[1] };
-    // a reserved fleet verb with any other shape (bad/oversized/
-    // traversal label, control char, extra args, missing label) is a terminal
-    // refusal, never agent chat. FLEET_VERB's lookahead keeps `/gopher` and
-    // `/legsx` ordinary chat; /lockdown with trailing text is chat.
     if (verb !== "lockdown") return { kind: "fleet-malformed" };
   }
   if (t === "status" || t === "sessions") return { kind: "control", verb: t as "status" | "sessions" };
@@ -119,19 +64,11 @@ export function classify(raw: string, botUsername?: string | null): Route {
   const arm = t.match(ARM);
   if (arm) return { kind: "auto", op: "arm-resume", arg: arm[1], time: arm[2] ?? arm[3] ?? "smart" };
   const mergepub = t.match(MERGEPUB);
-  // Lowercase the captured SHA: the verb+hex match case-insensitively (/i) for a
-  // forgiving paste, but git oids are lowercase and auto-action.sh + the
-  // chokepoint validate/compare lowercase-only, so an uppercase paste must be
-  // normalized HERE, else it classifies as executable then fails downstream
-  // validation. arg (PR digits) has no case.
   if (mergepub) return { kind: "auto", op: "merge-public", arg: mergepub[1], time: mergepub[2].toLowerCase() };
-  // Closed typed ops; the shell half validates containment and the live PR head.
   const launch = t.match(/^\/launch-bypass-(?:worker|leg)\s+(\S+)\s+([A-Z][A-Z0-9_]+)$/);
   if (launch) return { kind: "auto", op: "launch-bypass-worker", arg: launch[1], time: launch[2] };
   const grant = t.match(/^\/cr-grant-delta\s+#?(\d{1,6})\s+([0-9a-f]{40})$/i);
   if (grant) return { kind: "auto", op: "cr-grant-delta", arg: grant[1], time: grant[2].toLowerCase() };
-  // Break-glass ops: whole-message, closed shapes; "-" fills an
-  // absent arg/time because auto-action.sh requires all three argv slots.
   if (/^\/(?:station-status|repin-hooks|restart-bridge)$/.test(t)) return { kind: "auto", op: t.slice(1) as "station-status", arg: "-", time: "-" };
   const pr = t.match(/^\/(revert-main|cr-reset)\s+#?(\d{1,6})$/);
   if (pr) return { kind: "auto", op: pr[1] as "revert-main" | "cr-reset", arg: pr[2], time: "-" };
@@ -146,7 +83,6 @@ export function classify(raw: string, botUsername?: string | null): Route {
   const confirmCode = t.match(/^\/confirm\s+([0-9a-f]{8})$/);
   if (confirmCode) return { kind: "auto", op: "confirm", arg: confirmCode[1], time: "-" };
   const restart = t.match(RESTART);
-  // Bare `/restart` => rung 1 ("poller"); `/restart full` => rung 2 ("full").
   if (restart) return { kind: "auto", op: "restart", arg: restart[1] ? "full" : "poller", time: "-" };
   const approve = t.match(APPROVE);
   if (approve) return { kind: "approve", pr: Number(approve[1]), prefix: approve[2].toLowerCase() };

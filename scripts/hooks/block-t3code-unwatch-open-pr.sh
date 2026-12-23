@@ -8,6 +8,7 @@ set -uo pipefail
 
 warn() { echo "block-t3code-unwatch-open-pr: WARNING: $* - allowing the unwatch (fail open)" >&2; }
 
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "block-t3code-unwatch-open-pr.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 command -v jq >/dev/null 2>&1 || { warn "jq missing"; exit 0; }
 
 input=""
@@ -16,19 +17,37 @@ IFS= read -r -d '' input 2>/dev/null || true  # swallow-ok: read -d '' returns 1
 tool=$(jq -r '.tool_name // ""' <<<"$input") || { warn "hook input is not JSON"; exit 0; }
 case "$tool" in
     *unwatch_pull_request) ;;
+    mcp__t3-code__tool_call | mcp__t3_code__tool_call | mcp__t3_code_direct__tool_call)
+        if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/t3-tool-call.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/t3-tool-call.sh"; } 2>/dev/null; then
+            warn "lib/t3-tool-call.sh missing; guard-t3-thread-tools judges the wrapped call"; exit 0
+        fi
+        t3_tool_call_unwrap "${tool%tool_call}" || { warn "the tool_call wrapper is unreadable ($T3_UNWRAP_WHY); guard-t3-thread-tools refuses it"; exit 0; }
+        case "$tool" in *__unwatch_pull_request) ;; *) exit 0 ;; esac
+        ;;
     *) exit 0 ;;
 esac
 
-strings=$(jq -r '[.tool_input | .. | strings] | join("\n")' <<<"$input") || strings=""
-repo=""; num=""
-url=$(printf '%s\n' "$strings" | grep -Eo 'github\.com/[^/[:space:]]+/[^/[:space:]]+/pull/[0-9]+' | head -n 1)
-if [ -n "$url" ]; then
-    repo=${url%%/pull/*}
-    num=${url##*/}
+pr_in=$(jq -c --arg w "${T3_WRAPPED:-0}" '
+    .tool_input | objects | del(.toolSummary)
+    | if $w == "1" then del(._wrapper) else . end
+' <<<"$input") || pr_in=""
+[ -n "$pr_in" ] || pr_in='{}'
+
+target=$(jq -r '
+    def pr_url: strings | match("github[.]com/[^/[:space:]]+/[^/[:space:]]+/pull/[0-9]+").string;
+    first(
+        ((.url, .pullRequest, .pr, .pullRequestUrl) | pr_url),
+        ((.number // .prNumber // .pullRequestNumber // .pr // .pullRequest) | tostring | select(test("^[0-9]+$"))),
+        (.. | pr_url)
+    )
+' <<<"$pr_in") || target=""
+if [[ "$target" == github.com/* ]]; then
+    repo=${target%%/pull/*}
+    num=${target##*/}
 else
-    num=$(jq -r '.tool_input | (.number // .prNumber // .pullRequestNumber // .pr // .pullRequest // "") | tostring' <<<"$input")
-    repo=$(jq -r '.tool_input | (.repo // .repository // "") | tostring' <<<"$input")
-    owner=$(jq -r '.tool_input | (.owner // "") | tostring' <<<"$input")
+    num=$target
+    repo=$(jq -r '(.repository // .repo // "") | tostring' <<<"$pr_in")
+    owner=$(jq -r '(.owner // "") | tostring' <<<"$pr_in")
     case "$repo" in
         */*) ;;
         '') ;;

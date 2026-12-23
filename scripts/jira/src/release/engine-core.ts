@@ -6,13 +6,16 @@ import { appendChain, contentSha, loadKey, readChain, readSigned, withLock, type
 import { FENCE_MARKERS, walk } from './fence-ancestry.js';
 import { readAdmissions, type Admission } from '../commands/admissions-ledger.js';
 import { reduce, type ReleaseState } from './reducer.js';
+import { sealRowPins } from './pin-seal.js';
 import type { SignerState } from './signer.js';
+import type { WriteBinding } from './version-writes.js';
 import type { Baseline, Declaration, EventRow, IssueSnap, Lease, Op, OperatorKind, OperatorRow, RequestRow, RulingRow } from './types.js';
 
 export interface JiraPort {
+  placeBacklog?(key: string, target: 'Backlog' | 'To Do'): Promise<string>;
   fixVersions(key: string): Promise<string[]>;
   newestFixVersionEntry(key: string): Promise<{ id: string; ts: string }>;
-  setFixVersion(key: string, op: 'add' | 'remove', version: string, leave?: { by: string; op?: Op }): Promise<void>;
+  setFixVersion(key: string, op: 'add' | 'remove', version: string, leave?: { by: string; op?: Op }, bound?: WriteBinding): Promise<void>;
   findComment(key: string, marker: string): Promise<string | null>;
   addComment(key: string, markdown: string): Promise<string>;
   labels(key: string): Promise<string[]>;
@@ -48,7 +51,9 @@ const FENCE_HEAD = 'release operator: a chief act on an operator decision; refus
 
 const fenceWhere = (marker: string) => (marker === 'HIMMEL_BRIDGE_SESSION'
   ? `${FENCE_HEAD} inside a Telegram bridge session or a process it started (the bridge names the operator's update, the chief's tick records it)`
-  : `${FENCE_HEAD} inside a chief-spawned worker`);
+  : marker === 'ANTIGRAVITY_WORKER'
+    ? `${FENCE_HEAD} inside an Antigravity worker thread`
+    : `${FENCE_HEAD} inside a chief-spawned worker`);
 
 export function operatorFence(ctx: Ctx): void {
   const own = FENCE_MARKERS.find((m) => ctx.env[m] === '1');
@@ -181,6 +186,7 @@ export function readMirror(root: string | null): { issues: Map<string, IssueSnap
 function appendOperator<R extends OperatorRow = OperatorRow>(ctx: Ctx, k: Buffer, row: Omit<R, 'id' | 'ts'> & { id?: string }): R {
   const chain = readChain<OperatorRow>(f(ctx, 'operator.jsonl'), k);
   const id = row.id ?? seq(`O-${ctx.release}`, chain.rows.map((o) => o.id));
+  sealRowPins(ctx, row);
   return appendChain<R>(f(ctx, 'operator.jsonl'), k, { ...row, id, ts: ts(ctx) });
 }
 

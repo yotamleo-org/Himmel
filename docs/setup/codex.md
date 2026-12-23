@@ -7,7 +7,7 @@ differences), see [`docs/internals/harness-compat.md`](../internals/harness-comp
 This guide is the operational checklist; that doc is the reference.
 
 > **Status:** Codex is the primary non-Claude harness. The hook adapter,
-> AGENTS.md rule file, plugins, `.agents/skills` driver wrappers, and the two
+> AGENTS.md rule file, plugins, the `.agents/skills` pointer stubs, and the two
 > plugin-delivered security guards are all live-verified under **codex-cli
 > 0.142.0**. Grok Build/Copilot/Gemini are lower-priority; see harness-compat.md.
 > Grok Build's compatibility claims carry the 2026-06-21 audit under its former
@@ -24,11 +24,7 @@ This guide is the operational checklist; that doc is the reference.
 
 ## 2. Instruction file — `AGENTS.md` (not `CLAUDE.md`)
 
-Codex does not read `CLAUDE.md`; it reads **`AGENTS.md`**. himmel generates a real
-repo `AGENTS.md` from `CLAUDE.md`, adapted to GPT anatomy. It's
-tracked and kept fresh by the `agents-md-fresh` pre-commit gate. Nothing to do at
-setup: it's already in the repo. (If you edit `CLAUDE.md`, regenerate with
-`node scripts/agents-md/generate.mjs`.)
+Codex loads the repository’s `AGENTS.md`. Edit that file directly when changing portable instructions. Claude Code has its own `CLAUDE.md`.
 
 ## 3. Plugins / marketplace — `~/.codex/config.toml`
 
@@ -71,17 +67,16 @@ own auto-mode classifier unless explicitly authorized).
 
 **Sandbox.** Hook *side effects* are suppressed under `-s read-only`; the
 interactive default `workspace-write` is needed for guards that write (e.g.
-auto-arm). The PreToolUse *block* decision fires in any sandbox mode.
+auto-relaunch). The PreToolUse *block* decision fires in any sandbox mode.
 
 ## 5. Skills — `.agents/skills/`
 
-himmel's driver commands load natively under Codex as thin `.agents/skills/<name>/SKILL.md`
-wrappers that shell the same `scripts/` the Claude `.claude/commands/` use: `worktree`, `clean`, `clean-garden`, `shell-lint`,
-`pr-check`, the handover-flow cluster (`handover-commit`,
-`handover-flush`, `handover-arm-resume`, `context-hop`, `handover-link`,
-`handover-pr-open`, `handover-pr-merge`), and `cr-scores`, `retitle`, `quiet-run`,
-`pipeline-cadence`, `luna-backfill`, `skill-find`. Tier-A skills
-(minerva, handover, stuck-playbook, vm, himmel-update) load from the plugins.
+himmel's project commands and skills load under Codex as `.agents/skills/<name>/SKILL.md`
+pointer stubs. Each stub names the Claude file that holds the steps; Codex reads it and follows it.
+The folders are generated, and the agents-skills table in `docs/internals/harness-compat.md` lists
+which skills Codex gets. After a command or skill changes, run `node scripts/agents-md/skills.mjs --write`.
+Tier-A skills
+(minerva, handover, stuck-playbook, vm, himmel-update) also load from the plugins.
 minerva needs `HIMMEL_REPO` set to the absolute path of your himmel clone in the
 shell that starts codex (`export HIMMEL_REPO=<path>`); without it, it stops at its
 first step with that hint.
@@ -106,6 +101,29 @@ access`. A `git commit` on a merged-PR branch should likewise hit
 `⛔ block-merged-pr-commit`. If a command runs instead of blocking, the hooks
 aren't trusted/loaded. Re-check §3/§4.
 
+### Optional: a floor Codex itself enforces
+
+Hooks can only judge the command text they see. To stop
+`danger-full-access`, `approval_policy = "never"` and disabled hooks no matter
+how Codex is launched, install himmel's `requirements.toml`. It applies to every
+Codex run on the host, T3 Code full-access threads included, and moves
+`codex exec` from `never` to `on-request`, so test your lanes before installing.
+If `/etc/codex/requirements.toml` already exists, merge by hand. From the repo root:
+
+```bash
+sudo install -d -m 0755 /etc/codex && sudo install -m 0644 scripts/codex/codex-requirements.toml /etc/codex/requirements.toml
+```
+
+Details and limits:
+[`scripts/codex/README.md`](../../scripts/codex/README.md#sandbox-approval-and-hooks-floor-install-codex-floorsh).
+
+### Design and creative profiles in T3 Code
+
+T3 Code can start a Codex thread on `codex_design` or `codex_creative`, with the design, motion, 3D,
+diagram, slide and video skills of the Antigravity profiles. Each profile is its own Codex home under
+`~/.himmel/codex-profiles/<profile>/`; the default `codex` thread does not see these skills. Setup,
+modes and the first sign-in: [`docs/internals/codex-profiles.md`](../internals/codex-profiles.md).
+
 ## 7. Known Claude-only / degraded surfaces under Codex
 
 - **`AskUserQuestion`** is a Claude-only interactive tool. Under Codex it
@@ -116,7 +134,7 @@ aren't trusted/loaded. Re-check §3/§4.
   refresh, the Jira nudge and `end-session-wiki` capture are wired under
   `Stop` in `.codex/hooks.json`; Codex's own `SessionEnd` key carries only
   the Telegram session-end notice.
-- **Live runtime probes** for some lifecycle events (auto-arm PostToolUse,
+- **Live runtime probes** for some lifecycle events (auto-relaunch PostToolUse,
   `Stop` on `codex exec`) remain follow-ups; the security guards in §6 *are*
   live-verified.
 

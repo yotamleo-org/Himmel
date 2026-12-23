@@ -1,20 +1,5 @@
 #!/usr/bin/env bash
 # failure-route-notify.sh — the failure router's door to the running chief and the release manager.
-#
-# WHY: a ticket the daily failure review files (or a class it comments on) must never die silently in
-# Jira. failure_router.py calls this once per live run for the chief line and once per filed ticket
-# for its release-manager INTAKE; it files into the backlog, so the RM places it, never a fixVersion.
-#
-#   failure-route-notify.sh chief <text>        one line into the live chief's inbox
-#   failure-route-notify.sh intake <key> <why>    `jira release request <R> --verb INTAKE`, backlog to <R>
-#   failure-route-notify.sh live-chief            print the live chief's session name; exit 1 when none is live
-#
-# The live chief is resolved at RUN time like cache-health-cadence.sh: the newest held `*-chief`
-# queue lock from `queue-lock.sh status --sweep`. No live chief, or a failed send, alerts through
-# cadence-alert.sh. <R> is the earliest unreleased Jira version (the declared release).
-#
-# Seams (tests): FAILURE_ROUTE_SWEEP_CMD, FAILURE_ROUTE_INBOX_SEND, FAILURE_ROUTE_JIRA, plus
-# cadence-alert.sh's CADENCE_ALERT_*. Platform: Linux/macOS (cron), like the review it serves.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -25,14 +10,12 @@ LOG="${HOME:-}/.claude/failure-review-cadence/failure-review-cadence.log"
 
 alert() { bash "$ALERT" fail failure-review-route "$1" "$LOG" "$2" "$3" >/dev/null 2>&1 || true; }
 
-# refused_as_test <label>: a test on the station never reaches the live chief or queue.
 refused_as_test() {
     local rc=0
     bash "$HERE/../../lib/test-run-guard" check --real "$1" || rc=$?
     [ "$rc" = 77 ]
 }
 
-# live_chief: newest held *-chief / *-console queue lock's session name ("" if none).
 live_chief() {
     local line slug age st best="" best_age=-1
     while IFS= read -r line; do
@@ -49,10 +32,25 @@ live_chief() {
     printf '%s' "$best"
 }
 
+t3_chief_send() {
+    local text="$1" dir f thread send
+    if [ -z "${FAILURE_ROUTE_T3_SEND:-}" ] && refused_as_test failure-route-notify-t3; then return 1; fi
+    send="${FAILURE_ROUTE_T3_SEND:-$ROOT/scripts/t3/t3-send.sh}"
+    dir="${FAILURE_ROUTE_CONSOLES_DIR:-${BRIDGE_ROOT:-${HOME:-}/.claude/handover/bridge}/consoles}"
+    for f in "$dir"/*.t3.json; do
+        [ -f "$f" ] || continue
+        thread="$(sed -n 's/.*"thread" *: *"\([0-9a-f-]\{36\}\)".*/\1/p' "$f" | head -n 1)"
+        [ -n "$thread" ] || continue
+        if printf '%s' "$text" | bash "$send" "$thread" - >/dev/null 2>&1; then return 0; fi
+    done
+    return 1
+}
+
 cmd_chief() {
     local text="${1:-}" chief
     [ -n "$text" ] || { echo "ERR failure-route-notify: chief needs a text" >&2; return 64; }
     if [ -z "${FAILURE_ROUTE_INBOX_SEND:-}" ] && refused_as_test failure-route-notify-chief; then return 77; fi
+    if t3_chief_send "$text"; then return 0; fi
     chief="$(live_chief)"
     if [ -z "$chief" ]; then
         alert "no chief is live to tell: $text" "no held *-chief or *-console queue lock" "read the digest and the router log"

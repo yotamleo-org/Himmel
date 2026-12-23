@@ -1,24 +1,17 @@
 // scripts/ci-orchestrator/src/adapters/act-exec.ts
-// The act-exec backbone adapter (dispatched).
-//
-// Shells to scripts/ci-orchestrator/bin/act-run.sh (the P1.2 executor) to run one
-// workflow job via nektos/act in Docker, GitHub-independently. `exec` is injected
-// so this file is hermetic — the adapter test asserts the composed command +
-// status parsing, never runs Docker. available() reflects Docker/act presence
-// (injected probe) + the enforced per-lane cap.
+// The act-exec backbone adapter (dispatched): shells to scripts/ci-orchestrator/bin/act-run.sh to run one job via nektos/act in Docker.
+// `exec` is injected, so tests assert the composed command and status parsing and never run Docker; available() reflects Docker/act presence plus the per-lane cap.
 import { type JobAttrs } from "../ledger.js";
 import { type LaneAdapter, type ExecFn, type PollStatus } from "./types.js";
 
 export type ActExecOptions = {
   exec: ExecFn;
-  actRunPath: string; // absolute path to bin/act-run.sh
-  cap?: number; // per-lane concurrency cap (default 1 — one VM)
-  dockerAvailable: () => Promise<boolean>; // injected Docker/act probe
-  inFlight?: () => number; // best-effort in-flight (scheduler recomputes from ledger)
+  actRunPath: string;
+  cap?: number;
+  dockerAvailable: () => Promise<boolean>;
+  inFlight?: () => number;
 };
 
-// act-run.sh prints one JSON line: {"job","runId","status"}. poll reads the
-// recorded exit-status file via act-run.sh's status subcommand.
 export function makeActExecAdapter(opts: ActExecOptions): LaneAdapter {
   const cap = opts.cap ?? 1;
   return {
@@ -42,11 +35,10 @@ export function makeActExecAdapter(opts: ActExecOptions): LaneAdapter {
   };
 }
 
-// act-run.sh --status prints one of: queued|running|success|failure|cancelled.
 export function parseActStatus(s: string): PollStatus {
   const last = s.split("\n").filter(Boolean).pop() ?? "";
   if (last === "success" || last === "failure" || last === "cancelled" || last === "running" || last === "queued") {
     return last;
   }
-  return "failure"; // unknown/garbled status → conservative failure (never silently green)
+  return "failure";
 }

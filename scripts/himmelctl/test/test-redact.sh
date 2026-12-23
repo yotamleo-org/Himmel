@@ -1,11 +1,5 @@
 #!/usr/bin/env bash
-# test-redact.sh: redact.js keeps hyphen-separated session names
-# readable (a chief or worker name is 32+ chars of word segments), while every
-# token shape, secret assignment, .env literal and random run still masks.
-#
-# WHY: LONG_RUN masked any 32+ char mixed letter+digit run, so every full session
-# name showed as the redaction marker in the config UI. Nothing token-shaped is
-# committed: the 40-char random runs are fixed non-secret strings built here.
+# test-redact.sh: redact.js keeps hyphen-separated session names readable while every token shape, secret assignment and random run still masks.
 set -uo pipefail
 
 root="$(git rev-parse --show-toplevel)"
@@ -22,8 +16,8 @@ function eq(a, b, m) { if (a !== b) throw new Error((m || 'eq') + ': got ' + JSO
 
 const NAMES = [
   'HIMMEL-nextleg-2026-11-04RD-roadmap-chief',
-  'HIMMEL-9152-N4748-hud-no-economics-lines-2026-11-04',
-  'HIMMEL-9176-N4750-redactor-keeps-session-names-2026-11-05',
+  'ACME-9152-N4748-hud-no-economics-lines-2026-11-04',
+  'ACME-9176-N4750-redactor-keeps-session-names-2026-11-05',
 ];
 const RAND40 = 'aB3dE5fG7hI9jK1lM3nO5pQ7rS9tU1vW3xY5zA7c';
 
@@ -48,9 +42,9 @@ row('control: a UUID-shaped run of non-hex words inside a longer name masks (onl
 });
 row('control: mixed-case junk segments mask (the word rule is lower, Capitalised or ALL-CAPS only)', () => eq(redact('aBcDeFgHiJ-kLmNoPqRsT-2026-11-05'), REDACTED));
 row('control: three short letter+digit ids mask (cap is two)', () => eq(redact('HIMMEL-a1B2c-D3e4F-g5H6i-roadmap-chief'), REDACTED));
-row('control: a 6-char letter+digit id masks (id limit is 5)', () => eq(redact('HIMMEL-9176-aB3dE5-roadmap-chief-2026'), REDACTED));
-row('control: an 8-hex worker nonce inside a name masks (digits only)', () => eq(redact('HIMMEL-9176-V-N255-93727264-roadmap-chief'), REDACTED));
-row('control: an 8-hex worker nonce inside a name masks (letters and digits)', () => eq(redact('HIMMEL-9176-V-N255-93f72f64-roadmap-chief'), REDACTED));
+row('control: a 6-char letter+digit id masks (id limit is 5)', () => eq(redact('ACME-9176-aB3dE5-roadmap-chief-2026'), REDACTED));
+row('control: an 8-hex worker nonce inside a name masks (digits only)', () => eq(redact('ACME-9176-V-N255-93727264-roadmap-chief'), REDACTED));
+row('control: an 8-hex worker nonce inside a name masks (letters and digits)', () => eq(redact('ACME-9176-V-N255-93f72f64-roadmap-chief'), REDACTED));
 row('control: a run with an underscore masks', () => eq(redact('aB3dE5fG7hI9_jK1lM3nO5pQ7_rS9tU1vW3xY5zA7'), REDACTED));
 row('control: a hyphenated run of many short mixed chunks masks', () => eq(redact('a1B2c-D3e4F-g5H6i-J7k8L-m9N0o-P1q2R-s3T4u'), REDACTED));
 row('control: a two-segment hyphenated random run masks', () => eq(redact('aB3dE5fG7hI9jK1lM3nO5pQ7-rS9tU1vW3xY5zA7'), REDACTED));
@@ -58,13 +52,13 @@ row('control: a pure-hex digest stays', () => eq(redact('828e3341329be53caec9326
 
 row('control: an .env literal inside a session-name-shaped string masks', () => {
   const lit = 'hunter9zebraquartz';
-  const out = redact('HIMMEL-9152-N4748-' + lit + '-hud-no-economics-2026-11-04', { literals: [lit] });
-  eq(out, 'HIMMEL-9152-N4748-' + REDACTED + '-hud-no-economics-2026-11-04');
+  const out = redact('ACME-9152-N4748-' + lit + '-hud-no-economics-2026-11-04', { literals: [lit] });
+  eq(out, 'ACME-9152-N4748-' + REDACTED + '-hud-no-economics-2026-11-04');
   eq(out.includes(lit), false, 'literal gone');
 });
 row('control: a token shape inside a session-name-shaped string masks', () => {
   const tok = 'ghp_' + 'aB3dE5fG7hI9jK1lM3nO5pQ7';
-  const out = redact('HIMMEL-9152-N4748-' + tok + '-hud-2026-11-04');
+  const out = redact('ACME-9152-N4748-' + tok + '-hud-2026-11-04');
   eq(out.includes(tok), false, 'token gone');
   eq(out.includes(REDACTED), true, 'marker present');
 });
@@ -74,8 +68,21 @@ row('control: an sk- token inside a session-name-shaped string masks', () => {
   eq(out.includes('aB3dE5fG7hI9'), false, 'token gone');
 });
 row('control: a secret assignment with a session-name-shaped value masks', () => {
-  eq(redact('API_TOKEN=HIMMEL-9152-N4748-hud-no-economics-lines-2026-11-04'), 'API_TOKEN=' + REDACTED);
+  eq(redact('API_TOKEN=ACME-9152-N4748-hud-no-economics-lines-2026-11-04'), 'API_TOKEN=' + REDACTED);
 });
+
+const MCP_NAMES = ['mcp__t3-code__t3_thread_organize', 'mcp__t3-code__watch_pull_request', 'mcp__t3-code__pull_request_checks', 'mcp__t3-code__t3_background_wait'];
+for (const name of MCP_NAMES) {
+  row('an MCP tool name stays readable: ' + name, () => eq(redact(name), name));
+  row('an MCP tool name stays readable inside prose: ' + name, () => eq(redact('denied ' + name + ' twice'), 'denied ' + name + ' twice'));
+}
+row('redactDeep keeps an MCP tool name in a nested value', () => eq(redactDeep({ tool: { name: MCP_NAMES[0] } }).tool.name, MCP_NAMES[0]));
+row('an MCP tool name stays readable beside a masked secret', () => eq(redact(MCP_NAMES[1] + ' ' + RAND40), MCP_NAMES[1] + ' ' + REDACTED));
+row('near miss: an mcp__ prefix on a random run with no server/tool split masks', () => eq(redact('mcp__' + RAND40), REDACTED));
+row('near miss: an mcp__ name with a random 40-char tool segment masks', () => eq(redact('mcp__srv__' + RAND40), REDACTED));
+row('near miss: an mcp__ name with a random 40-char server segment masks', () => eq(redact('mcp__' + RAND40 + '__tool'), REDACTED));
+row('near miss: an MCP name with a trailing random suffix masks', () => eq(redact('mcp__t3-code__t3_thread_organize-' + RAND40), REDACTED));
+row('control: an .env literal inside an MCP tool name still masks', () => eq(redact('mcp__t3-code__watch_pull_request', { literals: ['watch_pull'] }), 'mcp__t3-code__' + REDACTED + '_request'));
 
 console.log(fails ? fails + ' failure(s)' : 'all rows passed');
 process.exit(fails ? 1 : 0);

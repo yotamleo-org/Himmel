@@ -13,6 +13,7 @@ tmpdir="$(mktemp -d "${TMPDIR:-/tmp}/feed-clip-test.XXXXXX")" || exit 1
 SRV_PID=""
 cleanup() { [ -n "$SRV_PID" ] && kill "$SRV_PID" 2>/dev/null; rm -rf "$tmpdir"; }
 trap cleanup EXIT
+export LUNA_STATE_DIR="$tmpdir/luna-state"
 
 pass=0
 fail=0
@@ -119,6 +120,8 @@ run_tool --vault "$V"
 assert "first run exits 0" 0 "$rc"
 assert "first run wrote 4 clips (2 atom + 2 rss; no-link and script-link entries skipped)" 4 "$(nclips "$V")"
 assert "seen file has 4 lines" 4 "$(seen_lines)"
+assert "each written clip is queued for the fast index" 4 "$(grep -c '/Clippings/feed-' "$LUNA_STATE_DIR/qmd-dirty-paths.queue")"
+assert "each written clip carries enrichment_state" 4 "$(grep -l '^enrichment_state: ' "$V"/Clippings/feed-*.md | wc -l | tr -d ' ')"
 run_tool --vault "$V"
 assert "second run exits 0" 0 "$rc"
 assert "second run wrote no clip" 4 "$(nclips "$V")"
@@ -150,7 +153,8 @@ const keys = (t) => t.split('\n---')[0].split('\n').filter((l) => /^[A-Za-z_]+:/
 const url = 'https://github.com/example-org/example-repo/releases/tag/v1.2.0';
 const tg = lib.buildClip({ sender: 's', ts: 't', msgId: '1', chatId: 'c', text: url, type: 'research', source: url, today: '2026-11-20' });
 const a = keys(tg).filter((k) => !k.startsWith('telegram_')).join(',');
-const b = keys(readFileSync(process.env.CLIPF, 'utf8')).join(',');
+const stateKeys = ['enrichment_state', 'pending_stages', 'state_updated_at', 'ingested_at'];
+const b = keys(readFileSync(process.env.CLIPF, 'utf8')).filter((k) => !stateKeys.includes(k)).join(',');
 console.log(a === b ? 'same' : a + ' != ' + b);
 " >"$tmpdir/_keys" 2>&1
 assert "front-matter keys + order match a Telegram clip (telegram_* aside)" same "$(cat "$tmpdir/_keys")"

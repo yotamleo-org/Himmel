@@ -51,8 +51,7 @@ resolve_primary() {
     (cd "$(dirname "$common")" 2>/dev/null && pwd) # swallow-ok: caller checks for an empty result
 }
 
-# The handover root: the shell's value wins, else the primary checkout's .env.
-resolve_root() { # <primary>
+resolve_root() {
     if [ -z "${HANDOVER_DIR:-}" ]; then load_dotenv --root "$1" HANDOVER_DIR >/dev/null 2>&1 || true; fi
     [ -n "${HANDOVER_DIR:-}" ] && printf '%s\n' "$HANDOVER_DIR"
 }
@@ -81,10 +80,7 @@ cron_read() {
 }
 cron_entry() { printf '%s\n' "$CRON_TAB" | grep -F "# $TASK_NAME" || true; }
 
-# The edit steps run under crontab_locked_rmw on the table it just read;
-# $force, $auto and $entry are cmd_arm's locals, visible because cmd_arm is on the call stack.
 arm_edit() {
-    # --auto never fails on an armed table: another run armed it since the early check.
     if [ -n "$(cron_entry)" ] && [ "$auto" -eq 1 ]; then printf '%s\n' "$CRON_TAB"; return 0; fi
     if [ -n "$(cron_entry)" ] && [ "$force" -eq 0 ]; then
         echo "ERR morning-report-cadence: already armed: $TASK_NAME (use --force to replace)" >&2
@@ -120,13 +116,11 @@ cmd_arm() {
         return 3
     fi
     runner="$RUNNER_DIR/morning-report-cadence.sh"
-    # cron reads an unescaped % as a newline, even inside quotes.
     entry="${time#*:} ${time%:*} * * * \"${runner//%/\\%}\" # $TASK_NAME"
     if [ "$dry" -eq 1 ]; then
         echo "DRY morning-report-cadence: would write $runner and install: $entry"
         return 0
     fi
-    # A test on the station never writes the real crontab or a runner under the real home; only exit 77 refuses.
     local guard_rc=0
     bash "$SCRIPT_DIR/../lib/test-run-guard" check --tool "$CRONTAB_BIN" morning-report-cadence-arm "$RUNNER_DIR" || guard_rc=$?
     [ "$guard_rc" -ne 77 ] || return 77
@@ -180,7 +174,6 @@ cmd_disarm() {
     local guard_rc=0
     bash "$SCRIPT_DIR/../lib/test-run-guard" check --tool "$CRONTAB_BIN" morning-report-cadence-disarm "$RUNNER_DIR" || guard_rc=$?
     [ "$guard_rc" -ne 77 ] || return 77
-    # A disarm before the first arm still counts: the marker stops the update step from arming it.
     if [ -z "$(cron_entry)" ]; then
         mkdir -p "$RUNNER_DIR" || return 4
         : > "$RUNNER_DIR/.operator-disarmed" || { echo "ERR morning-report-cadence: cannot write the disarm marker in $RUNNER_DIR" >&2; return 4; }

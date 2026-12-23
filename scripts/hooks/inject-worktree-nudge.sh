@@ -38,27 +38,56 @@
 set -euo pipefail
 trap 'exit 0' ERR
 
-# Drain stdin so the hook contract doesn't break the runtime if it pipes a payload.
 if [ -t 0 ]; then :; else cat >/dev/null 2>&1 || true; fi
 
-# --- Resolve the launched repo (the session's checkout) ----------------------
-# Anchor to CLAUDE_PROJECT_DIR (the launched project) so a session started inside
-# a worktree resolves to the worktree, and one started in the primary checkout
-# resolves there. Fall back to the process CWD.
-_wn_anchor="${CLAUDE_PROJECT_DIR:-}"
-[ -n "$_wn_anchor" ] || _wn_anchor="$(pwd)"
-_wn_root="$(git -C "$_wn_anchor" rev-parse --show-toplevel 2>/dev/null || true)"
-[ -n "$_wn_root" ] || exit 0     # not inside a git repo → nothing to nudge
-_wn_root="${_wn_root%/}"
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_PREFIX GIT_IMPLICIT_WORK_TREE GIT_GRAFT_FILE GIT_REPLACE_REF_BASE GIT_SHALLOW_FILE GIT_CONFIG GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
 
-# Source the clone's .env for the gate var (non-clobbering; process env wins).
+_wn_anchor="${CLAUDE_PROJECT_DIR:-.}"
+if _wn_root="$(git -C "$_wn_anchor" rev-parse --show-toplevel 2>/dev/null && printf x)"; then
+    _wn_root="${_wn_root%x}"; _wn_root="${_wn_root%$'\n'}"
+else
+    exit 0
+fi
+[ -n "$_wn_root" ] || exit 0
+_wn_root="${_wn_root%/}"
+_wn_helper="$(CDPATH='' cd -P -- "$(dirname "${BASH_SOURCE[0]}")/../setup" && pwd -P)/refresh-worktree-plugins.sh"
+
+_wn_format_root() {
+    local LC_ALL=C _sq="'" _esc
+    _esc="'\\''"
+    case "$_wn_root" in
+        *[![:print:]]*|*"<"*|*">"*)
+            _wn_arg="--path followed by the absolute directory of this worktree (its name has control or markup characters, so it is not repeated here)"
+            _wn_disp="(path withheld: its name has control or markup characters)" ;;
+        *)
+            _wn_disp="'${_wn_root//$_sq/$_esc}'"
+            _wn_arg="--path $_wn_disp" ;;
+    esac
+}
+_wn_format_root
+
+if [ -f "$_wn_root/.git" ]; then
+    if _wn_note="$(bash "$_wn_helper" --status-only --path "$_wn_root" 2>&1)"; then _wn_rc=0; else _wn_rc=1; fi
+    _wn_clean=""
+    if [ "$_wn_rc" != 0 ]; then
+        _wn_clean="[refresh-worktree-plugins] could not refresh this worktree's plugin entries; run refresh-worktree-plugins.sh $_wn_arg (the path of this linked worktree; another path targets another worktree)."$'\n'
+    else
+        case $'\n'"${_wn_note:-}"$'\n' in
+            *$'\nPRUNED\n'*) _wn_clean="[refresh-worktree-plugins] pruned stale project-scope entries for this worktree; the user-scope install applies from the next session."$'\n' ;;
+        esac
+        case $'\n'"${_wn_note:-}"$'\n' in
+            *$'\nSTALE\n'*) _wn_clean="${_wn_clean}[refresh-worktree-plugins] a project-scope plugin entry for this worktree is behind and has no user-scope install; run refresh-worktree-plugins.sh --check $_wn_arg (the path of this linked worktree; another path targets another worktree)."$'\n' ;;
+        esac
+    fi
+    [ -z "$_wn_clean" ] || printf '<system-reminder>\n%s</system-reminder>\n' "$_wn_clean"
+fi
+
 if [ -f "$_wn_root/.env" ]; then
     # shellcheck source=/dev/null
     . "$(dirname "${BASH_SOURCE[0]}")/../lib/load-dotenv.sh"
     load_dotenv --root "$_wn_root" HIMMEL_WORKTREE_NUDGE || true
 fi
 
-# --- Gate: OFF unless HIMMEL_WORKTREE_NUDGE is truthy ------------------------
 _wn_truthy() {
     case "$(printf '%s' "${1:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')" in
         ""|0|false|off|no) return 1 ;;
@@ -67,13 +96,9 @@ _wn_truthy() {
 }
 _wn_truthy "${HIMMEL_WORKTREE_NUDGE:-}" || exit 0
 
-# --- Mirror block-edit-on-main's silence conditions -------------------------
-# Session bypass set → the guard won't fire → stay silent.
 [ "${EDIT_ON_MAIN_OK:-0}" = "1" ] && exit 0
-# single-writer opt-in → the guard won't fire → stay silent.
 [ -f "$_wn_root/.single-writer" ] && exit 0
 
-# --- Would block-edit-on-main fire? (shared branch predicate) ---------------
 # shellcheck source=../guardrails/lib.sh
 # shellcheck disable=SC1091
 . "$(dirname "${BASH_SOURCE[0]}")/../guardrails/lib.sh" 2>/dev/null || exit 0
@@ -84,15 +109,11 @@ is_on_main "$_wn_root" || _wn_rc=$?
 if [ "$_wn_rc" -eq 0 ]; then
     _wn_frame="on main/master"
 elif [ "$_wn_rc" -eq 1 ]; then
-    # Feature branch. A linked worktree (its `.git` is a FILE) is where feature
-    # work belongs (the guard allows it) so stay silent. Only a feature branch
-    # in the PRIMARY checkout (its `.git` is a DIRECTORY) is blocked.
     [ -d "$_wn_root/.git" ] || exit 0
     _wn_frame="on a feature branch in the PRIMARY checkout"
 else
-    exit 0   # branch unreadable: stay silent (the guard fails closed on its own)
+    exit 0
 fi
 
-# --- Inject the up-front nudge ----------------------------------------------
-printf '<system-reminder>\n[worktree-nudge] advisory (gh#230): the launched checkout %s is %s, where block-edit-on-main will REFUSE the first Edit/Write. Plan feature work in a worktree BEFORE editing, not after the block:\n    /worktree feat/<scope>          # create an isolated worktree\n    /clean_garden feat/<scope>      # prune merged worktrees + create in one shot\nExempt: edits under handovers/, single-writer repos, or an emergency hotfix relaunched with EDIT_ON_MAIN_OK=1. Advisory only, not a blocker.\n</system-reminder>\n' "$_wn_root" "$_wn_frame"
+printf '<system-reminder>\n[worktree-nudge] advisory (gh#230): the launched checkout %s is %s, where block-edit-on-main will REFUSE the first Edit/Write. Plan feature work in a worktree BEFORE editing, not after the block:\n    /worktree feat/<scope>          # create an isolated worktree\n    /clean_garden feat/<scope>      # prune merged worktrees + create in one shot\nExempt: edits under handovers/, single-writer repos, or an emergency hotfix relaunched with EDIT_ON_MAIN_OK=1. Advisory only, not a blocker.\n</system-reminder>\n' "$_wn_disp" "$_wn_frame"
 exit 0

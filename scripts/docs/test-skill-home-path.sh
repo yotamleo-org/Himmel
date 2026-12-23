@@ -1,14 +1,7 @@
 #!/usr/bin/env bash
 # selector: tree-scan
 # Platform guard (posix-bash): pure POSIX bash 3.2+ plus git/grep/awk/sed.
-#
-# Tripwire for one literal: a skill or command file naming the author's home
-# checkout path. It does not parse shell, so other spellings are out of reach
-# by design. A hit passes only when its trimmed line text equals a row of
-# skill-home-path-allow.tsv for the same path.
-#
-# Usage: bash scripts/docs/test-skill-home-path.sh
-# Exit:  0 = no unallowed hit, 1 = at least one FAIL line.
+# Tripwire for one literal: a skill or command file naming the author's home checkout path.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"

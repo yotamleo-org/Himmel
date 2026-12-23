@@ -24,11 +24,11 @@ assumption: "<what must be true for the claim to hold, one line>"
 
 Both values MUST be quoted YAML strings (unquoted, a claim like `Adopt storage: use SQLite` breaks
 the frontmatter parse and a `#` preceded by a space silently truncates the value). Duplicate
-`claim:`/`assumption:` keys within one note are malformed — reject/repair the note before any
-contradiction pass consumes it (last-wins parsing would compare an unintended value).
+`claim:`/`assumption:` keys within one note are malformed — repair the note before anything
+compares its claims (last-wins parsing would read an unintended value).
 
 The body section `## The Critical Assumption` stays (nuance, confidence, recency); the frontmatter
-is the machine-tractable index that contradiction passes compare across notes. The producing layer
+is the machine-readable index of what each decision asserts. The producing layer
 is `[[_Templates/Decision]]` — instantiate the template, never freeform a decision note. Some
 external commands do not emit these fields, so a Claude session authoring a decision note directly
 must apply this contract itself.

@@ -1,14 +1,19 @@
 // OpenAI API launcher fixtures: a local stub server, dummy keys and a temp roster. No live call.
 // Breaks caught: a request without the roster, key-file or bound checks, a cost that is not the priced usage,
 // a key in any output, an ambient OPENAI_API_KEY used, a rejected key or empty credit left unmarked.
-import { test } from 'node:test';
+import { test as nodeTest } from 'node:test';
+import { shard } from './testlib-shard.mjs';
+const test = shard(nodeTest);
 import assert from 'node:assert/strict';
+import { gitClean } from '../lanes/git-clean.mjs';
 import { spawn } from 'node:child_process';
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import * as budget from '../verify/llm-health-budget.mjs';
+import { apiPriceFor, loadPrices } from '../lanes/model-price.mjs';
 
 const SUT = join(dirname(fileURLToPath(import.meta.url)), 'openai-api.mjs');
 const KEY = 'sk-test-dummy-00000000000000000000';
@@ -33,19 +38,19 @@ async function fixture({ cap = '1.000000', key = true, keyMode = 0o600, responde
     req.on('data', (c) => { raw += c; });
     req.on('end', () => {
       requests.push({ url: req.url, headers: req.headers, body: JSON.parse(raw) });
-      const [status, payload] = responder ? responder(requests.at(-1)) : [200, completed()];
-      res.writeHead(status, { 'Content-Type': 'application/json' });
+      const [status, payload, headers] = responder ? responder(requests.at(-1)) : [200, completed()];
+      res.writeHead(status, { 'Content-Type': 'application/json', ...headers });
       res.end(typeof payload === 'string' ? payload : JSON.stringify(payload));
     });
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}/v1`;
   const env = { PATH: process.env.PATH, HOME: dir, TMPDIR: dir, HIMMEL_API_LANE: 'on', HIMMEL_OPENAI_ACCOUNT: 'A',
-    HIMMEL_OPENAI_CREDIT_CONFIG: config, HIMMEL_OPENAI_BASE_URL: base };
-  const run = (args, { stdin = '', extraEnv = {}, dropEnv = [] } = {}) => new Promise((resolve) => {
+    HIMMEL_OPENAI_CREDIT_CONFIG: config, HIMMEL_OPENAI_BASE_URL: base, HIMMEL_DOTENV_FILE: join(dir, 'absent.env') };
+  const run = (args, { stdin = '', extraEnv = {}, dropEnv = [], cwd } = {}) => new Promise((resolve) => {
     const e = { ...env, ...extraEnv };
     for (const k of dropEnv) delete e[k];
-    const child = spawn(process.execPath, [SUT, ...args], { env: e, stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, [SUT, ...args], { env: e, stdio: ['pipe', 'pipe', 'pipe'], cwd: cwd ?? dir });
     let stdout = '', stderr = '';
     child.stdout.on('data', (c) => { stdout += c; });
     child.stderr.on('data', (c) => { stderr += c; });
@@ -53,7 +58,7 @@ async function fixture({ cap = '1.000000', key = true, keyMode = 0o600, responde
     child.stdin.end(stdin);
   });
   const readLedger = () => JSON.parse(readFileSync(ledger, 'utf8'));
-  return { dir, run, requests, readLedger, close: () => server.close() };
+  return { dir, ledger, run, requests, readLedger, close: () => server.close() };
 }
 
 function completed(text = 'hello from the stub', usage) {
@@ -65,8 +70,8 @@ function completed(text = 'hello from the stub', usage) {
       output_tokens_details: { reasoning_tokens: 120 } },
   };
 }
-const PRICES = JSON.parse(readFileSync(join(dirname(SUT), 'openai-prices.json'), 'utf8')).models[MODEL];
-const NANO = { input: PRICES.input * 1000, cached: PRICES.cached_input * 1000, output: PRICES.output * 1000 };
+const PRICES = apiPriceFor('openai', MODEL, loadPrices());
+const NANO = { input: PRICES.input * 1000, cached: PRICES.cacheRead * 1000, output: PRICES.output * 1000 };
 const COST = `0.${String(Math.ceil((800 * NANO.input + 200 * NANO.cached + 500 * NANO.output) / 1000)).padStart(6, '0')}`;
 
 const args = (extra = [], model = MODEL) => ['-p', 'say hello', '--model', model, '--max-budget-usd', '0.01', ...extra];
@@ -147,6 +152,7 @@ test('success prints the text, bounds the request and settles the exact cost', (
   assert.equal(r.stdout.trim(), 'hello from the stub');
   assert.equal(f.requests.length, 1);
   const q = f.requests[0];
+  assert.equal('tools' in q.body, false);
   assert.equal(q.url, '/v1/responses');
   assert.equal(q.headers.authorization, `Bearer ${KEY}`);
   assert.equal(q.body.store, false);
@@ -172,6 +178,44 @@ test('legacy models keep top-level instructions and count them toward the bound'
   assert.equal(f.requests[0].body.max_output_tokens, Math.floor((10000000 - (8 + 9 + 256) * 250) / 2000));
 }));
 
+for (const row of [
+  { name: 'a system-prompt file in a salus-marked folder', code: 2, markedFile: true },
+  { name: 'an unreadable system-prompt file in a salus-marked folder', code: 2, markedFile: true, unreadable: true },
+  { name: 'a salus-marked working directory', code: 2, markedCwd: true },
+  { name: 'a prompt naming a salus-marked path', code: 2, markedPrompt: true },
+  { name: 'an unmarked himmel-code system-prompt file and folder', code: 0 },
+]) {
+  test(`egress: ${row.name} ${row.code === 2 ? 'refuses before any reservation or request' : 'is sent'}`, (t) => withFixture({}, async (f) => {
+    const marked = join(f.dir, 'invented-clinic');
+    mkdirSync(marked);
+    writeFileSync(join(marked, '.salus'), '');
+    const plain = join(f.dir, 'invented-code');
+    mkdirSync(plain);
+    const file = join(row.markedFile ? marked : plain, 'sys.txt');
+    writeFileSync(file, 'be brief');
+    if (row.unreadable) {
+      chmodSync(file, 0o000);
+      let readable = true;
+      try { readFileSync(file); } catch { readable = false; }
+      if (readable) {
+        t.skip('this process reads a mode-000 file');
+        return;
+      }
+    }
+    const prompt = row.markedPrompt ? `summarise ${join(marked, 'invented-note.md')}` : 'say hello';
+    const r = await f.run(['-p', prompt, ...args(['--append-system-prompt-file', file]).slice(2)],
+      { cwd: row.markedCwd ? marked : plain });
+    assert.equal(r.code, row.code, r.stderr);
+    if (row.code === 0) {
+      assert.equal(f.requests.length, 1);
+      return;
+    }
+    assert.match(r.stderr, /^openai-api: refused: egress denied .*salus x openai-api x inference/);
+    assert.equal(f.requests.length, 0);
+    assert.equal(existsSync(f.ledger), false);
+  }));
+}
+
 for (const model of ['gpt-6.2-sol', 'gpt-6.2-astra']) {
   test(`${model} gets a developer prefix and maps none to low`, () => withFixture({}, async (f) => {
     const file = join(f.dir, 'sys.txt');
@@ -186,6 +230,42 @@ for (const model of ['gpt-6.2-sol', 'gpt-6.2-astra']) {
     ]);
     assert.equal('instructions' in body, false);
     assert.deepEqual(body.reasoning, { effort: 'low' });
+  }));
+}
+
+test('gpt-6.3-astra gets a developer prefix first in input[] and accepts max effort', () => withFixture({}, async (f) => {
+  const file = join(f.dir, 'sys.txt');
+  writeFileSync(file, 'be brief');
+  for (const effort of ['medium', 'max']) {
+    const r = await f.run(args(['--effort', effort, '--append-system-prompt-file', file], 'gpt-6.3-astra'));
+    assert.equal(r.code, 0, r.stderr);
+    const { body } = f.requests.at(-1);
+    assert.equal(body.model, 'gpt-6.3-astra');
+    assert.deepEqual(body.input, [
+      { role: 'developer', content: 'be brief' },
+      { role: 'user', content: 'say hello' },
+    ]);
+    assert.equal('instructions' in body, false);
+    assert.deepEqual(body.reasoning, { effort });
+  }
+}));
+
+test('gpt-6.3-astra refuses none and minimal effort before any request', () => withFixture({}, async (f) => {
+  for (const effort of ['none', 'minimal']) {
+    const r = await f.run(args(['--effort', effort], 'gpt-6.3-astra'));
+    assert.notEqual(r.code, 0);
+    assert.match(r.stderr, /^openai-api: refused: .*effort/);
+  }
+  assert.equal(f.requests.length, 0);
+}));
+
+for (const model of ['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6.1-sol', 'gpt-6-astra']) {
+  test(`${model} refuses max effort before any reservation or request`, () => withFixture({}, async (f) => {
+    const r = await f.run(args(['--effort', 'max'], model));
+    assert.equal(r.code, 2, r.stderr);
+    assert.match(r.stderr, /^openai-api: refused: --effort max is only supported on gpt-6\.3-astra/);
+    assert.equal(f.requests.length, 0);
+    assert.equal(existsSync(f.ledger), false);
   }));
 }
 
@@ -331,14 +411,203 @@ test('an ambient OPENAI_API_KEY is not used', () => withFixture({}, async (f) =>
   assert.equal(f.requests[0].headers.authorization, `Bearer ${KEY}`);
 }));
 
-test('prices file: every model it lists is priced by the lanes table at the same rates', async () => {
-  const { loadPrices, priceFor } = await import('../lanes/model-price.mjs');
-  const rows = loadPrices();
-  const file = JSON.parse(readFileSync(join(dirname(SUT), 'openai-prices.json'), 'utf8'));
-  assert.ok('gpt-daybreak-blue-latest' in file.models, 'gpt-daybreak-blue-latest is listed');
-  for (const [id, p] of Object.entries(file.models)) {
-    const row = priceFor(id, rows);
-    assert.ok(row, `${id} is not priced by model-prices.tsv`);
-    assert.deepEqual([row.input, row.cacheRead, row.output], [p.input, p.cached_input, p.output], id);
+const NAMED = 'sk-named-dummy-1111111111111111111';
+const dotenv = (f, text) => { const p = join(f.dir, 'named.env'); writeFileSync(p, text); return p; };
+
+test('with no key file the key is read by name from the .env and never printed', () => withFixture({ key: false }, async (f) => {
+  const file = dotenv(f, `OTHER=1\nOPEN_AI_API_ACCOUNT_A=${NAMED}\nOPEN_AI_API_ACCOUNT_B=sk-not-this-one-22222222\n`);
+  const r = await f.run(args(['--output-format', 'json']), { extraEnv: { HIMMEL_DOTENV_FILE: file } });
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(f.requests[0].headers.authorization, `Bearer ${NAMED}`);
+  for (const text of [r.stdout, r.stderr, JSON.stringify(f.readLedger())]) assert.ok(!text.includes(NAMED));
+}));
+
+test('a key file wins over the named .env key', () => withFixture({}, async (f) => {
+  const file = dotenv(f, `OPEN_AI_API_ACCOUNT_A=${NAMED}\n`);
+  const r = await f.run(args(), { extraEnv: { HIMMEL_DOTENV_FILE: file } });
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(f.requests[0].headers.authorization, `Bearer ${KEY}`);
+}));
+
+test('no key file and no named .env key refuses before any request', () => withFixture({ key: false }, async (f) => {
+  const file = dotenv(f, 'OPEN_AI_API_ACCOUNT_B=sk-other-account-3333333333\n');
+  const r = await f.run(args(), { extraEnv: { HIMMEL_DOTENV_FILE: file } });
+  assert.equal(r.code, 2);
+  assert.match(r.stderr, /refused: no key file/);
+  assert.equal(f.requests.length, 0);
+}));
+
+const PROBE_HEAD = 'a'.repeat(40);
+const PROBE_NOW = Date.parse('2026-12-13T12:00:00Z');
+const PROBE_MODEL = 'gpt-5.4-nano';
+
+function probeEnv(f) {
+  const dir = join(f.dir, 'budget');
+  budget.init(dir, PROBE_NOW);
+  budget.reserve(dir, { run: 'run-1', head: PROBE_HEAD, providers: ['openai'] }, PROBE_NOW);
+  return { HIMMEL_API_KIND: 'probe', HIMMEL_PROBE_RUN: 'run-1', HIMMEL_PROBE_HEAD: PROBE_HEAD, HIMMEL_PROBE_BUDGET_DIR: dir,
+    HIMMEL_PROBE_NOW: String(PROBE_NOW) };
+}
+const probeArgs = (usd = '0.0025') => ['-p', 'reply NONCE', '--model', PROBE_MODEL, '--max-budget-usd', usd, '--output-format', 'json'];
+const probeClaim = (f) => Object.values(JSON.parse(readFileSync(join(f.dir, 'budget', 'ledger.json'), 'utf8')).runs['run-1'].lines.openai.claims)[0];
+const good = (over = {}) => ({ ...completed('NONCE', { input_tokens: 20, output_tokens: 5 }), model: PROBE_MODEL, service_tier: 'default', ...over });
+
+test('probe: 64-token body cap, job id, returned model and a settled claim; the run cannot be replayed', () => withFixture({
+  responder: () => [200, good({ model: `${PROBE_MODEL}-2026-03-17` })],
+}, async (f) => {
+  const env = probeEnv(f);
+  const r = await f.run(probeArgs(), { extraEnv: env });
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(f.requests[0].body.max_output_tokens, 64);
+  assert.equal(f.requests[0].body.service_tier, 'default');
+  assert.match(JSON.parse(r.stdout).job_id, /^openai-/);
+  assert.match(r.stderr, /llm-health-receipt: .*"status":"settled"/);
+  assert.equal(probeClaim(f).status, 'settled');
+  const again = await f.run(probeArgs(), { extraEnv: env });
+  assert.equal(again.code, 2);
+  assert.match(again.stderr, /no send left/);
+  assert.equal(f.requests.length, 1);
+}));
+
+for (const [name, reply, code] of [
+  ['401', [401, { error: { code: 'invalid_api_key', message: 'no' } }], 6],
+  ['403', [403, { error: { message: 'forbidden' } }], 1],
+  ['403 naming the key invalid', [403, { error: { code: 'invalid_api_key', message: 'no' } }], 6],
+  ['429 rate limit', [429, { error: { code: 'rate_limit_exceeded', message: 'slow' } }], 1],
+  ['credit exhaustion', [429, { error: { code: 'insufficient_quota', message: 'empty' } }], 6],
+  ['5xx', [503, 'busy'], 1],
+  ['malformed success', [200, 'not json'], 1],
+  ['missing usage', [200, good({ usage: null })], 1],
+  ['wrong model', [200, good({ model: 'gpt-5.4-mini' })], 1],
+  ['no response id', [200, good({ id: undefined })], 1],
+  ['incomplete', [200, good({ status: 'incomplete' })], 1],
+  ['output over the cap', [200, good({ usage: { input_tokens: 20, output_tokens: 65 } })], 1],
+  ['another service tier', [200, good({ service_tier: 'priority' })], 1],
+  ['no service tier', [200, good({ service_tier: undefined })], 1],
+]) {
+  test(`probe: ${name} exits ${code}, prints no result and retains both reservations`, () => withFixture({ responder: () => reply }, async (f) => {
+    const r = await f.run(probeArgs(), { extraEnv: probeEnv(f) });
+    assert.equal(r.code, code, r.stderr);
+    assert.equal(r.stdout, '');
+    assert.equal(f.requests.length, 1);
+    assert.equal(onlyJob(f.readLedger()).status, 'unknown');
+    assert.equal(probeClaim(f).status, 'unknown');
+    assert.equal(f.readLedger().accounts.A.key_rejected_at === undefined, code !== 6 || name === 'credit exhaustion');
+  }));
+}
+
+test('probe: a redirect is not followed and retains both reservations', () => withFixture({
+  responder: (req) => (req.url === '/v1/second' ? [200, good()] : [307, '', { Location: `http://${req.headers.host}/v1/second` }]),
+}, async (f) => {
+  const r = await f.run(probeArgs(), { extraEnv: probeEnv(f) });
+  assert.equal(r.code, 1, r.stderr);
+  assert.equal(r.stdout, '');
+  assert.deepEqual(f.requests.map((q) => q.url), ['/v1/responses']);
+  assert.equal(onlyJob(f.readLedger()).status, 'unknown');
+  assert.equal(probeClaim(f).status, 'unknown');
+}));
+
+test('probe: a reservation overrun records the verified cost, flags the discrepancy and refuses the result', () => withFixture({
+  responder: () => [200, good({ usage: { input_tokens: 100000, output_tokens: 5 } })],
+}, async (f) => {
+  const r = await f.run(probeArgs(), { extraEnv: probeEnv(f) });
+  assert.equal(r.code, 1, r.stderr);
+  assert.equal(r.stdout, '');
+  assert.match(r.stderr, /reservation-overrun/);
+  assert.equal(probeClaim(f).status, 'settled');
+  assert.ok(probeClaim(f).actual > 2500, `actual ${probeClaim(f).actual}`);
+  assert.equal(JSON.parse(readFileSync(join(f.dir, 'budget', 'ledger.json'), 'utf8')).discrepancy, true);
+}));
+
+test('probe: over budget, no reserved run or a real-looking key over the seam sends nothing', () => withFixture({}, async (f) => {
+  const env = probeEnv(f);
+  for (const [usd, extra] of [['0.0026', env], ['0.0025', { ...env, HIMMEL_PROBE_RUN: 'other' }], ['0.0025', { ...env, HIMMEL_PROBE_HEAD: 'b'.repeat(40) }]]) {
+    const r = await f.run(probeArgs(usd), { extraEnv: extra });
+    assert.equal(r.code, 2, r.stderr);
   }
-});
+  const big = await f.run(['-p', 'x'.repeat(7000), '--model', PROBE_MODEL, '--max-budget-usd', '0.0025', '--output-format', 'json'], { extraEnv: env });
+  assert.equal(big.code, 2, big.stderr);
+  assert.match(big.stderr, /over budget/);
+  writeFileSync(join(f.dir, 'key-A.env'), 'OPENAI_API_KEY=sk-proj-looks-real-000000000000\n');
+  const real = await f.run(probeArgs(), { extraEnv: env });
+  assert.equal(real.code, 2);
+  assert.match(real.stderr, /loopback test with a dummy key/);
+  assert.equal(f.requests.length, 0);
+}));
+
+function toolArgs(f, text = 'pinned') {
+  const git = (...a) => gitClean(['-c', 'commit.gpgsign=false', ...a], { cwd: f.dir, encoding: 'utf8' }).trim();
+  git('init', '-q');
+  writeFileSync(join(f.dir, 'code'), text);
+  git('add', 'code');
+  git('-c', 'user.name=test', '-c', 'user.email=test@example.test', 'commit', '-qm', 'fixture');
+  writeFileSync(join(f.dir, 'code'), 'uncommitted');
+  return args(['--output-format', 'json', '--tools', 'Read,Glob,Grep', '--tool-root', f.dir, '--tool-ref', git('rev-parse', 'HEAD')]);
+}
+
+const readRequest = () => ({ ...completed(), output: [
+  { type: 'reasoning', id: 'rs1', summary: [], encrypted_content: 'opaque' },
+  { type: 'function_call', name: 'Read', arguments: '{"path":"code"}', call_id: 'fc1' },
+] });
+
+test('tool rounds replay the call and reasoning, shrink the budget and settle one job', () => withFixture({
+  responder: ({ body }) => [200, body.input.length === 1 ? readRequest() : completed()],
+}, async (f) => {
+  const r = await f.run(toolArgs(f));
+  assert.equal(r.code, 0, r.stderr);
+  const [a, b] = f.requests.map(q => q.body);
+  assert.deepEqual(a.tools.map(t => t.name), ['Read', 'Glob', 'Grep']);
+  assert.deepEqual(b.input.slice(1, 3), readRequest().output);
+  assert.deepEqual(b.input.at(-1), { type: 'function_call_output', call_id: 'fc1', output: 'pinned' });
+  assert.ok(b.max_output_tokens < a.max_output_tokens);
+  assert.deepEqual(JSON.parse(r.stdout).usage, { input_tokens: 2000, cached_input_tokens: 400, output_tokens: 1000, reasoning_tokens: 240 });
+  assert.equal(Object.keys(f.readLedger().accounts.A.jobs).length, 1);
+  assert.equal(Number(onlyJob(f.readLedger()).actual_usd), 2 * Number(COST));
+}));
+
+test('tool flags require a complete pin and refuse probe and batch before spend', () => withFixture({}, async f => {
+  const a = toolArgs(f);
+  for (const kind of ['probe', 'batch']) {
+    const r = await f.run(a, { extraEnv: { HIMMEL_API_KIND: kind } });
+    assert.equal(r.code, 2);
+    assert.match(r.stderr, /probe|batch/);
+  }
+  assert.equal((await f.run(a.slice(0, -2))).code, 2);
+  assert.equal((await f.run(a.map(x => x === 'Read,Glob,Grep' ? 'Bash' : x))).code, 2);
+  assert.equal(f.requests.length, 0);
+  assert.equal(existsSync(f.ledger), false);
+}));
+
+test('tool output failing egress stops before replay, settling the first response', () => withFixture({
+  responder: () => [200, readRequest()],
+}, async f => {
+  const r = await f.run(toolArgs(f, 'corpus: salus'));
+  assert.match(r.stderr, /tool round.*egress denied.*salus/);
+  assert.equal(r.code, 1, r.stderr);
+  assert.equal(f.requests.length, 1);
+  assert.equal(onlyJob(f.readLedger()).actual_usd, COST);
+}));
+
+test('tool replay that no longer fits stops before a second request', () => withFixture({
+  responder: () => [200, readRequest()],
+}, async f => {
+  const a = toolArgs(f, 'x'.repeat(16000)).map(v => v === '0.01' ? '0.002' : v);
+  const r = await f.run(a);
+  assert.equal(r.code, 1, r.stderr);
+  assert.match(r.stderr, /budget/);
+  assert.equal(f.requests.length, 1);
+  assert.equal(onlyJob(f.readLedger()).actual_usd, COST);
+}));
+
+test('a missing path returns a recoverable function output', () => withFixture({
+  responder: ({ body }) => [200, body.input.length === 1 ? {
+    ...completed(), output: [
+      { ...readRequest().output[1], arguments: '{"path":"missing"}' },
+      { ...readRequest().output[1], call_id: 'fc2', arguments: '{' },
+    ],
+  } : completed()],
+}, async f => {
+  const r = await f.run(toolArgs(f));
+  assert.equal(r.code, 0, r.stderr);
+  for (const item of f.requests[1].body.input.slice(-2)) assert.match(item.output, /^TOOL-ERROR: /);
+}));

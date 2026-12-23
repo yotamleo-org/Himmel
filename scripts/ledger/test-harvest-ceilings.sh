@@ -2,17 +2,6 @@
 # test-harvest-ceilings.sh - tests for scripts/one-shot/harvest-ceilings.py
 # (harvest, strip, verify) on throwaway git repos. The marker token is built at
 # runtime ($TOK), so this file carries none. Bash 3.2-safe.
-#
-#   harvest  one row per form (#, //, JSDoc, docstring, JSON string, Markdown);
-#            a block stops before a directive line; a file-header block and a
-#            Markdown line get an anchor import --check accepts; a code or data
-#            hit is pre-set dropped; a bare back-reference is listed
-#   --carry  a triaged row keeps its state, a changed block resets to open, a
-#            new block is added open
-#   strip    deletes comment blocks and trailing comments, leaves a token in a
-#            quoted string or a heredoc body and lists it
-#   verify   passes on comment-only cuts; fails on a deleted code line, a deleted
-#            heredoc data line and a deleted directive line
 set -u
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
@@ -33,7 +22,7 @@ TOK="pony""tail:"; BARE="pony""tail"
 newrepo() { rm -rf "$1"; mkdir -p "$1"; git -C "$1" init -q; git -C "$1" config user.email t@t; git -C "$1" config user.name t; git -C "$1" config commit.gpgsign false; }
 commit() { git -C "$1" add -A; git -C "$1" commit -q --no-verify -m "$2"; }
 hv() { (cd "$R" && python3 -I "$PY" "$@" 2>"$W/err"); }
-row() { # row <file> -> the draft row of that file (first)
+row() {
     awk -F '\t' -v f="$1" '$1 == f { print; exit }' "$W/draft.tsv"
 }
 col() { printf '%s' "$1" | awk -F '\t' -v n="$2" '{ print $n }'; }
@@ -124,7 +113,7 @@ printf '# Doc\n\ntext\n' > "$R/README.md"
 mkdir -p "$R/fixtures"; printf 'echo one\n' > "$R/fixtures/f.sh"
 commit "$R" base
 base="$(git -C "$R" rev-parse HEAD)"
-vcase() { # vcase <name> <v.sh content>
+vcase() {
     git -C "$R" checkout -q -B "$1" "$base"
     printf '%b' "$2" > "$R/v.sh"
     printf 'x = 1\ny = 2\n' > "$R/v.py"

@@ -2,65 +2,6 @@
 # hop.sh — invocable mid-session jump to a fresh claude session.
 #
 # Sibling of scripts/handover/arm-resume.sh. arm-resume is *cron-armed*
-# (`at` ONCE at a future time, operator chooses the time, dedup-
-# guarded). hop is *operator-invoked NOW* — used when the current
-# session approaches the context-window budget (typically 75-80%) and
-# the operator wants to /exit and pick up in a clean session without
-# losing state.
-#
-# Two execution modes, both produce + save a snapshot handover file
-# first:
-#
-#   --schedule [--delay <minutes>]  (DEFAULT)
-#       Hand off to arm-resume.sh --time <now+delay> --force, which
-#       spawns the new claude via the OS scheduler. Default delay is 2
-#       minutes — gives the operator time to /exit the current session
-#       cleanly before the new one fires. Reuses arm-resume's tested
-#       cd-into-repo + dedup path (PRs #137, #139).
-#
-#   --print
-#       Don't schedule anything. Just write the snapshot + print the
-#       claude command the operator should run in a fresh terminal.
-#       Use this when the operator wants to start the new session
-#       interactively in a separate terminal tab/window.
-#
-# Snapshot:
-#   Written to <handover-root>/context-hop-<UTC-timestamp>.md. Includes
-#   only the metadata + the cold-start prompt — the operator is
-#   expected to update the snapshot with the current todo state before
-#   hopping (the slash command at .claude/commands/context-hop.md
-#   prompts for this). If --message <text> is passed, the text is
-#   embedded into the snapshot body.
-#
-# --handover <path> skips the snapshot: the relaunch loads that existing
-# named handover directly (arm-resume keeps the delay, dedup, --force and
-# cd contract). Use it when a real handover already exists; the snapshot
-# path stays for the no-handover-yet case. Not combinable with --message.
-#
-# Usage:
-#   bash scripts/handover/hop.sh [--message "what to pick up"] [--delay 2] [--print] [--dry-run]
-#   bash scripts/handover/hop.sh --handover <path> [--delay 2] [--print] [--dry-run]
-#
-# Optional:
-#   --handover-root <dir>  Override snapshot destination. Default: the shared
-#                          resolver (HANDOVER_DIR Mode B, else <repo>/handovers)
-#                          joined to your USER_SLUG.
-#   --handover <path>      Arm at this existing handover; write no snapshot.
-#   --message <text>       Text embedded into the snapshot body.
-#                          Use this for "load this todo list" handoffs.
-#   --delay <minutes>      Schedule mode only. Default 2.
-#   --print                Don't schedule; print command to run manually.
-#   --dry-run              Print what would be written + the command,
-#                          touch no files.
-#   --force                Pass --force through to arm-resume.sh
-#                          (replace an existing HIMMEL-Resume-* job).
-#
-# Exit codes:
-#   0  hop initiated (snapshot written + scheduled/printed)
-#   1  usage / input error
-#   2  env unusable (no claude on PATH, no handover root resolvable)
-#   3  dedup block (existing HIMMEL-Resume-* and --force not passed)
-#   4  scheduler invocation failed
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -74,12 +15,6 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/../lib/handover-path.sh"
 
-# pull HANDOVER_DIR / USER_SLUG from <repo>/.env when the
-# launching shell didn't export them (a live env value still wins). Makes
-# .env a real config source for the handover root instead of a hardcode.
-# pin to this script's OWN checkout, never the caller's CWD repo
-# (load_dotenv with no --root resolves via the process CWD's git repo — see
-# usage-preflight.sh for the failure mode).
 load_dotenv --root "$(_load_dotenv_primary_for "$SCRIPT_DIR/../..")" HANDOVER_DIR USER_SLUG
 
 MESSAGE=""
@@ -92,11 +27,6 @@ HOP_DOC=""
 NAMED_HANDOVER=""
 HANDOVER_GIVEN=0
 
-# Capture ORIGIN repo BEFORE any work — this is the repo claude should
-# run from in the relaunched session. The snapshot lives under the
-# handover root (often a separate state repo), but arm-resume's default
-# RESUME_CWD derivation would land claude in that repo (wrong repo). Pass
-# through arm-resume's --cwd flag to override.
 if ! ORIGIN_REPO=$(git rev-parse --show-toplevel 2>/dev/null); then
     ORIGIN_REPO="$(pwd)"
 fi
@@ -160,10 +90,6 @@ if [ "$HANDOVER_GIVEN" -eq 1 ]; then
     fi
 fi
 
-# Resolve handover root. Priority:
-#   1. --handover-root flag (explicit override; used verbatim)
-#   2. shared resolver (HANDOVER_DIR Mode B, else <repo>/handovers inline)
-#      joined to the operator's user slug — <state-root> = <root>/<slug>.
 if [ -z "$HANDOVER_ROOT" ]; then
     if ! _hop_root=$(handover_root); then
         echo "ERR hop: cannot resolve handover root." >&2
@@ -189,13 +115,6 @@ if ! command -v claude >/dev/null 2>&1; then
     exit 2
 fi
 
-# the hopped-to session runs under the profile of the role that is
-# hopping, not the operator's full plugin set. Precedence:
-# HOP_PROFILE; else the role read from the hopping session's handover doc (--doc,
-# or HIMMEL_CONSOLE_DOC when it is a file) via role-profile.sh, so a design or
-# reviewer worker keeps its profile; else role env: a chief session
-# (HIMMEL_CONSOLE_DOC) hops as `console`, a worker (HIMMEL_CONSOLE_LEG) as
-# `worker-impl`, anything else as `user`.
 [ -z "$HOP_DOC" ] && [ -f "${HIMMEL_CONSOLE_DOC:-}" ] && HOP_DOC="$HIMMEL_CONSOLE_DOC"
 if [ -n "$HOP_DOC" ] && [ ! -f "$HOP_DOC" ]; then
     echo "ERR hop: --doc is not a file: $HOP_DOC" >&2
@@ -213,7 +132,6 @@ hop_settings=$(bash "$(dirname "${BASH_SOURCE[0]}")/../lanes/profile-settings.sh
     exit 2
 }
 
-# UTC timestamp for the snapshot filename. Avoid colons (Windows-hostile).
 TS=$(date -u +%Y%m%dT%H%M%SZ)
 SNAPSHOT="$HANDOVER_ROOT/context-hop-$TS.md"
 RESUME_PROMPT="load $SNAPSHOT context-hop mode"
@@ -272,8 +190,6 @@ if [ "$DRY_RUN" -eq 1 ]; then
             local_hh_mm=$(date -d "+$DELAY_MINUTES minutes" +%H:%M 2>/dev/null \
                 || date -v "+${DELAY_MINUTES}M" +%H:%M 2>/dev/null \
                 || echo "now+${DELAY_MINUTES}m")
-            # FORCE defaults to "0" (non-empty), so `${FORCE:+ --force}`
-            # always expands — use an explicit integer check.
             force_flag=""
             [ "$FORCE" -eq 1 ] && force_flag=" --force"
             echo "DRY hop: would invoke: bash scripts/handover/arm-resume.sh --time $local_hh_mm --handover '$SNAPSHOT' --cwd '$ORIGIN_REPO' --profile $hop_profile$force_flag"
@@ -287,11 +203,6 @@ if [ "$DRY_RUN" -eq 1 ]; then
     exit 0
 fi
 
-# best-effort flush pass before snapshot so cap-resume
-# hand-off cannot leave un-pushed handover state. Failures inside
-# flush.sh are absorbed (`|| true`) — hop must never fail because of
-# a flush-layer issue. The snapshot write below is the load-bearing
-# step.
 flush_script="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/flush.sh"
 if [ -f "$flush_script" ]; then
     echo "hop: running handover-flush sweep before snapshot..."
@@ -305,8 +216,6 @@ fi
 
 case "$MODE" in
     schedule)
-        # Compute now+delay in HH:MM. date -d works on GNU coreutils
-        # (Linux, Git Bash); date -v works on BSD (macOS).
         if hop_time=$(date -d "+$DELAY_MINUTES minutes" +%H:%M 2>/dev/null); then
             :
         elif hop_time=$(date -v "+${DELAY_MINUTES}M" +%H:%M 2>/dev/null); then
@@ -319,8 +228,6 @@ case "$MODE" in
         echo "hop: relaunched session will cd into origin repo: $ORIGIN_REPO"
         arm_args=(--time "$hop_time" --handover "$SNAPSHOT" --cwd "$ORIGIN_REPO" --profile "$hop_profile")
         [ "$FORCE" -eq 1 ] && arm_args+=(--force)
-        # `if ! cmd; then rc=$?` would capture the negation's status (0), hiding
-        # a refusal — take the real status first.
         rc=0
         bash "$ORIGIN_REPO/scripts/handover/arm-resume.sh" "${arm_args[@]}" || rc=$?
         if [ "$rc" -ne 0 ]; then

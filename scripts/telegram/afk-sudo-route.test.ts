@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { dispatchAfkCallbacks, noticeChatFromConfig, screenSudoCode, makeAfkSudoCallback, makeAfkSudoGate, makeAfkSudoPrompts, parseAfkSudo, type AfkSudoCallbackDeps, type AfkSudoDeps } from "./afk-sudo-route";
+import { dispatchAfkCallbacks, noticeChatFromConfig, assertSudoChatNotReplyChat, screenSudoCode, makeAfkSudoCallback, makeAfkSudoGate, makeAfkSudoPrompts, parseAfkSudo, type AfkSudoCallbackDeps, type AfkSudoDeps } from "./afk-sudo-route";
 import { GROUP_ANONYMOUS_BOT_ID, isOperatorIdentity } from "./gate";
 import { afkTapUnlessLocked, handleInbound, ingestBatch, ingestUpdates, inboundToDelivered, type AutoGate } from "./poller";
 import { sessionDir } from "./bus";
@@ -292,14 +292,12 @@ test("a spaced or hyphenated six or seven digit code sent as a new message with 
     expect(replies[0]).toContain("held");
     expect([...replies, ...logs].join("\n")).not.toContain("456");
   }
-  // Fail closed only on what is wholly a code: words, other characters or a different digit count pass.
   for (const text of ["123 45", "123 456 78 9", "do 123 456", "123 456 ok", "text: 123456", "number 123456"]) {
     const { deps } = fake();
     expect(makeAfkSudoGate(deps, makeAfkSudoPrompts())(dm(text))).toBe(false);
   }
 });
 
-// Every shape below is an obviously fake code; each is held, never forwarded.
 const held = (msg: ReturnType<typeof dm>) => {
   const { deps, calls, replies, logs } = fake();
   expect(makeAfkSudoGate(deps, makeAfkSudoPrompts())(msg)).toBe(true);
@@ -343,8 +341,6 @@ test("handleInbound: under lockdown an approve line never reaches the helper", a
   expect(ran).toEqual([]);
   expect(existsSync(join(sessionDir(r, "__chat__"), "inbox.jsonl"))).toBe(false);
 });
-
-// --- Approve / Deny buttons, then a ForceReply code prompt ---
 
 function buttons(opts: { operator?: number | null; promptId?: number | null; promptIds?: number[]; allowFrom?: string[]; helper?: { code: number; stdout: string } } = {}) {
   const base = fake();
@@ -536,7 +532,7 @@ test("button: with no installed helper a tap is not consumed", () => {
   expect(off(tapOf("afk:approve:abcdefgh"))).toBe(false);
 });
 
-test("button: HIMMEL-8375 a code-only reply to a message that is not the bot's is held, not forwarded; other replies stay ordinary text", async () => {
+test("button: a code-only reply to a message that is not the bot's is held, not forwarded; other replies stay ordinary text", async () => {
   for (const text of ["123456", "123 456", "123-456"]) {
     const none = buttons();
     expect(none.gate(reply(text, 77))).toBe(true);
@@ -560,7 +556,7 @@ test("button: a reply to a code prompt the map does not know holding a standalon
   }
 });
 
-test("button: HIMMEL-8365 a reply to a non-sudo bot message whose six digits exist only split by spaces or hyphens inside words is ordinary text", async () => {
+test("button: a reply to a non-sudo bot message whose six digits exist only split by spaces or hyphens inside words is ordinary text", async () => {
   for (const text of ["do 8276 8277 next", "ticket 123-456 is done"]) {
     const b = buttons();
     expect(b.gate(reply(text, 99, { reply_to_bot: true }))).toBe(false);
@@ -581,7 +577,6 @@ test("button: while a code prompt is live, a code-shaped message sent without re
     expect(b.replies.at(-1)).toContain("abcdefgh");
     expect([...b.replies, ...b.logs].join("\n")).not.toContain("456");
   }
-  // Without a live prompt, a bare code is held rather than forwarded.
   for (const text of ["123456", "K7QF 123456", "k7qf123456"]) {
     const none = buttons();
     expect(none.gate(dm(text))).toBe(true);
@@ -614,7 +609,6 @@ test("button: a code buried in words or punctuation is consumed while a prompt i
     expect(gone.calls).toEqual([]);
     expect(live.calls).toEqual([]);
   }
-  // control: a five-digit run is not a code
   for (const text of ["12345", "call 12345 now", "12 345", "see 1234 and 56 tomorrow"]) {
     const gone = buttons();
     expect(gone.gate(reply(text, 99, { reply_to_bot: true }))).toBe(false);
@@ -711,7 +705,7 @@ test("button: a reply that is forwarded, from another chat or from another sende
   }
 });
 
-test("button: HIMMEL-8375 a spaced or hyphenated code replying to a live prompt is still answered by the prompt, never held", async () => {
+test("button: a spaced or hyphenated code replying to a live prompt is still answered by the prompt, never held", async () => {
   for (const text of ["123 456", "123-456"]) {
     const b = buttons();
     b.tap(tapOf("afk:approve:abcdefgh"));
@@ -854,7 +848,7 @@ test("a Telegram-started op request is answered with the run request's Approve a
   const sent: { text: string; markup?: object }[] = [];
   deps.reply = async (_chat, text, markup) => { sent.push({ text, markup }); };
   deps.runHelper = async () => ({ code: 0, stdout: "result=pending id=abcdefgh expires=1 operator=4242\n" });
-  expect(makeAfkSudoGate(deps)(dm("/op size-approval key=HIMMEL-1 files=300"))).toBe(true);
+  expect(makeAfkSudoGate(deps)(dm("/op size-approval key=ACME-1 files=300"))).toBe(true);
   await settle();
   expect(sent.length).toBe(1);
   expect(JSON.stringify(sent[0].markup)).toBe(runRequestKeyboard());
@@ -873,7 +867,7 @@ test("an op the helper refused, or whose id is not the helper's 8 base32 charact
     const sent: (object | undefined)[] = [];
     deps.reply = async (_chat, _text, markup) => { sent.push(markup); };
     deps.runHelper = async () => ({ code, stdout });
-    makeAfkSudoGate(deps)(dm("/op size-approval key=HIMMEL-1 files=300"));
+    makeAfkSudoGate(deps)(dm("/op size-approval key=ACME-1 files=300"));
     await settle();
     expect(sent).toEqual([undefined]);
   }
@@ -888,7 +882,7 @@ test("a tap on the op request's Approve button still only prompts and never reac
 });
 
 test("the size-approval line gen-briefs prints reaches the helper as exactly its words; from anyone else, a group or a forward it reaches nothing", async () => {
-  const line = readFileSync(join(import.meta.dir, "../handover/chief-kit/fixtures/size-approval-op-line.txt"), "utf8").split("\n")[0];
+  const line = readFileSync(join(import.meta.dir, "../handover/chief-kit/fixtures/size-approval-op-line.txt"), "utf8").replaceAll("@@KP@@", "ACME").split("\n")[0];
   const { deps, calls } = fake();
   deps.runHelper = async (args, stdin) => { calls.push({ args, stdin }); return { code: 0, stdout: "result=pending id=abcdefgh expires=1 operator=4242\n" }; };
   expect(makeAfkSudoGate(deps)(dm(line))).toBe(true);
@@ -905,9 +899,9 @@ test("the size-approval line gen-briefs prints reaches the helper as exactly its
 test("an /op ending in the operator's six-digit code files it with --proof and the code on stdin, never in argv", async () => {
   const { deps, calls, replies } = fake();
   deps.runHelper = async (args, stdin) => { calls.push({ args, stdin }); return { code: 0, stdout: "result=pending id=abcdefgh expires=1 operator=4242\n" }; };
-  expect(makeAfkSudoGate(deps)(dm("/op size-approval key=HIMMEL-1 files=300 482913"))).toBe(true);
+  expect(makeAfkSudoGate(deps)(dm("/op size-approval key=ACME-1 files=300 482913"))).toBe(true);
   await settle();
-  expect(calls).toEqual([{ args: ["op-request", "--session", "telegram-op", "--ticket", "operator", "--proof", "--", "size-approval", "key=HIMMEL-1", "files=300"], stdin: "482913\n" }]);
+  expect(calls).toEqual([{ args: ["op-request", "--session", "telegram-op", "--ticket", "operator", "--proof", "--", "size-approval", "key=ACME-1", "files=300"], stdin: "482913\n" }]);
   expect(calls[0].args.join(" ")).not.toContain("482913");
   expect(replies.join("\n")).not.toContain("482913");
 });
@@ -942,8 +936,6 @@ test("/op from a forwarded message, a group or another sender is consumed and ru
   const on = fake();
   for (const text of ["/ops system-update", "please /op system-update", "op system-update"]) expect(makeAfkSudoGate(on.deps)(dm(text))).toBe(false);
 });
-
-// --- the prompt and every refusal say what to type and why a reply was refused ---
 
 const NONCE_HINT = "4-character nonce from the notice bot's message";
 
@@ -1287,13 +1279,34 @@ test("noticeChatFromConfig reads only a JSON integer -[1-9][0-9]{0,15}; a string
 });
 
 test("screenSudoCode: only an exact label word or a hash before six digits makes them a number", () => {
-  const passes = ["pid 414524", "PID 414524", "PR 414524", "decision 414524", "see #414524", "kill the process (pid 414524)", "HIMMEL-414524"];
+  const passes = ["pid 414524", "PID 414524", "PR 414524", "decision 414524", "see #414524", "kill the process (pid 414524)", "ACME-414524"];
   for (const t of passes) expect(screenSudoCode(t), t).toEqual({ hold: false, text: t, masked: [] });
   for (const t of ["pids 414524 ok", "xpr 414524", "pid: 414524", "pid=414524", "the 414524 one", "pid  414524"]) {
     const s = screenSudoCode(t);
     expect(s.hold, t).toBe(false);
     expect(s.hold ? [] : s.masked, t).toEqual(["••••24"]);
   }
+});
+
+test("screenSudoCode: a lowercase nonce-shaped word never lets the code or the nonce through (glued, trailing, fullwidth, zero-width, alone)", () => {
+  const redacted = (t: string, out: string) => expect(screenSudoCode(t)).toEqual({ hold: false, text: out, masked: ["••••56"] });
+  redacted("ok abcd123456 ok", "ok [number held] ok");
+  redacted("x wxyz123-456 y", "x [number held] y");
+  redacted("ok ｗｘｙｚ123456 ok", "ok [number held] ok");
+  redacted("ok wxyz​123456 ok", "ok [number held] ok");
+  redacted("wxyz 123456x", "[number held]x");
+  expect(screenSudoCode("wxyz 123456-")).toEqual({ hold: true });
+  expect(screenSudoCode("wxyz 123456_")).toEqual({ hold: true });
+  expect(screenSudoCode("abcd123456")).toEqual({ hold: true });
+  expect(screenSudoCode("wxyz 123456")).toEqual({ hold: true });
+});
+
+test("screenSudoCode: a hyphen-joined pair or a leading-hyphen code is redacted, a command word is kept", () => {
+  expect(screenSudoCode("here K7QF-123456 ok")).toEqual({ hold: false, text: "here [number held] ok", masked: ["••••56"] });
+  expect(screenSudoCode("use -123456 now")).toEqual({ hold: false, text: "use -[number held] now", masked: ["••••56"] });
+  expect(screenSudoCode("then kill 414524 now")).toEqual({ hold: false, text: "then kill [number held] now", masked: ["••••24"] });
+  expect(screenSudoCode("then k7qf 414524 now")).toEqual({ hold: false, text: "then [number held] now", masked: ["••••24"] });
+  expect(screenSudoCode("then K7QF 414524 now")).toEqual({ hold: false, text: "then [number held] now", masked: ["••••24"] });
 });
 
 test("screenSudoCode: a command shape or a text of only codes is held, one code among words is redacted", () => {
@@ -1305,7 +1318,15 @@ test("screenSudoCode: a command shape or a text of only codes is held, one code 
   expect(screenSudoCode("x\uFE0FPR 414524 is open")).toEqual({ hold: false, text: "x\uFE0FPR [number held] is open", masked: ["••••24"] });
   expect(screenSudoCode("xpr 414524 ok")).toEqual({ hold: false, text: "xpr [number held] ok", masked: ["••••24"] });
   expect(screenSudoCode("x\u200dPR 414524 ok")).toEqual({ hold: false, text: "x\u200dPR [number held] ok", masked: ["••••24"] });
-  expect(screenSudoCode("see PR １２３４５６ and kill 414524 now")).toEqual({ hold: false, text: "see PR １２３４５６ and [number held] now", masked: ["••••24"] });
+  expect(screenSudoCode("see PR １２３４５６ and kill 414524 now")).toEqual({ hold: false, text: "see PR １２３４５６ and kill [number held] now", masked: ["••••24"] });
   const s = screenSudoCode("done 123456 ok");
-  expect(s).toEqual({ hold: false, text: "[number held] ok", masked: ["••••56"] });
+  expect(s).toEqual({ hold: false, text: "done [number held] ok", masked: ["••••56"] });
+});
+
+test("a sudo chat that is also a reply chat is refused naming the chat; disjoint chats load", () => {
+  expect(() => assertSudoChatNotReplyChat(-5333001590, { groups: { "-5333001590": { mode: "reply" } } })).toThrow(/sudo chat -5333001590.*reply chat/);
+  expect(() => assertSudoChatNotReplyChat(-5333001590, { groups: { "-777": { mode: "reply" }, "-5333001590": { mode: "off" } } })).not.toThrow();
+  expect(() => assertSudoChatNotReplyChat(-5333001590, { groups: { "-777": { mode: "reply" } } })).not.toThrow();
+  expect(() => assertSudoChatNotReplyChat(null, { groups: { "-777": { mode: "reply" } } })).not.toThrow();
+  expect(() => assertSudoChatNotReplyChat(-5, null)).not.toThrow();
 });

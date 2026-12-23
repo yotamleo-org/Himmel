@@ -5,6 +5,7 @@
 #
 # Usage: bash scripts/testing/test-check-added-unwired.sh
 # shellcheck disable=SC2015  # ok/no never fail, so A && ok || no is a safe if/else here
+# shellcheck disable=SC2016  # the printf bodies are literal fixture text, not expansions
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -40,12 +41,11 @@ jobs:
         env:
           run: bash wyoming/test-x.sh'
 
-# mkrepo <dir> <workflow-or-empty> — a base commit, then a branch adding wyoming/test-x.sh
-# (outside the scan roots, no scripts/ci/run-shell-tests.sh) and the workflow when given
 mkrepo() {
   local R="$1" wf="$2" sub="${3:-}"
   mkdir -p "$R/scripts/testing" "$R/scripts/lint" "$R/wyoming"
   cp "$CHECK" "$R/scripts/testing/check-added-unwired.sh"
+  cp "$HERE/check-live-caller.sh" "$R/scripts/testing/check-live-caller.sh"
   cp "$HERE/../lint/ticket-ref-allow.tsv" "$R/scripts/lint/"
   git init -q -b main "$R" || exit 1
   git -C "$R" config user.email t@t || exit 1
@@ -83,11 +83,11 @@ rc=0; out=$(cd "$R" && bash scripts/testing/check-added-unwired.sh HEAD wyoming/
 
 echo "== R runner classification =="
 # shellcheck disable=SC2016 # literal runner source lines
-# mkrunnerrepo <dir> <header> — a runner whose case header is <header>, then a branch adding scripts/foo/test-y.sh
 mkrunnerrepo() {
   local R="$1" hdr="$2"
   mkdir -p "$R/scripts/testing" "$R/scripts/lint" "$R/scripts/handover" "$R/scripts/ci"
   cp "$CHECK" "$R/scripts/testing/check-added-unwired.sh"
+  cp "$HERE/check-live-caller.sh" "$R/scripts/testing/check-live-caller.sh"
   cp "$HERE/../lint/ticket-ref-allow.tsv" "$R/scripts/lint/"
   cp "$HERE/../handover/suite-coverage.sh" "$R/scripts/handover/suite-coverage.sh"
   {
@@ -122,6 +122,7 @@ mkhelperrepo() {
   local R="$1" helper="$2" suite="$3"
   mkdir -p "$R/scripts/testing" "$R/scripts/lint" "$R/${helper%/*}"
   cp "$CHECK" "$R/scripts/testing/check-added-unwired.sh"
+  cp "$HERE/check-live-caller.sh" "$R/scripts/testing/check-live-caller.sh"
   cp "$HERE/../lint/check-history-comments.sh" "$HERE/../lint/ticket-refs.awk" "$HERE/../lint/ticket-ref-allow.tsv" "$R/scripts/lint/"
   git init -q -b main "$R" || exit 1
   git -C "$R" config user.email t@t || exit 1
@@ -161,10 +162,11 @@ rc=0; out=$(cd "$R" && bash scripts/testing/check-added-unwired.sh HEAD scripts/
 echo "== P proof runner wiring =="
 R="$T/proof-wiring"; mkrepo "$R" ""
 proof=scripts/proof/checks
-ticket=AB9-42
+ticket=ab9/42
+flat=AB9-42
 ordinary=scripts/ordinary.sh
-mkdir -p "$R/$proof/nested" || exit 1
-for path in "$proof/$ticket.sh" "$proof/other.sh" "$proof/nested/$ticket.sh" "$proof/$ticket.mjs" "$ordinary"; do
+mkdir -p "$R/$proof/ab9/nested" "$R/$proof/AB9" || exit 1
+for path in "$proof/$ticket.sh" "$proof/ab9/other.sh" "$proof/ab9/nested/42.sh" "$proof/$ticket.mjs" "$proof/$flat.sh" "$proof/AB9/42.sh" "$ordinary"; do
   printf '\n' > "$R/$path" || exit 1
 done
 git -C "$R" add -A && git -C "$R" commit -qm "feat: add proof cases" || exit 1
@@ -180,7 +182,7 @@ git -C "$R" add -A && git -C "$R" commit -qm "fix: point runner at proof checks"
 
 rc=0; out=$(cd "$R" && bash scripts/testing/check-added-unwired.sh HEAD "$proof/$ticket.sh" 2>&1) || rc=$?
 { [ "$rc" -eq 0 ] && grep -qx 'ADDED-UNWIRED OK' <<<"$out"; } \
-  && ok "P1 the runner discovers an exact ticket-key check" || no "P1 (rc=$rc): $out"
+  && ok "P1 the runner discovers a check at project/number" || no "P1 (rc=$rc): $out"
 
 unwired_proof_case() {
   local ref="$1" path="$2" label="$3" rc=0 out
@@ -188,13 +190,104 @@ unwired_proof_case() {
   { [ "$rc" -eq 1 ] && grep -qF "UNWIRED $path (script)" <<<"$out"; } \
     && ok "$label" || no "$label (rc=$rc): $out"
 }
-unwired_proof_case HEAD "$proof/other.sh" "P2 a non-ticket name is still UNWIRED"
-unwired_proof_case HEAD "$proof/nested/$ticket.sh" "P3 a nested check is still UNWIRED"
+unwired_proof_case HEAD "$proof/ab9/other.sh" "P2 a non-numeric name is still UNWIRED"
+unwired_proof_case HEAD "$proof/ab9/nested/42.sh" "P3 a deeper nested check is still UNWIRED"
 unwired_proof_case HEAD "$proof/$ticket.mjs" "P4 a non-shell script is still UNWIRED"
 unwired_proof_case "$without_runner" "$proof/$ticket.sh" "P5 a check without a runner at the ref is still UNWIRED"
 unwired_proof_case HEAD "$ordinary" "P6 an ordinary unwired script is still UNWIRED"
 unwired_proof_case "$wrong_directory" "$proof/$ticket.sh" "P7 a runner for a different directory leaves the check UNWIRED"
 unwired_proof_case "$commented_directory" "$proof/$ticket.sh" "P8 a commented runner directory leaves the check UNWIRED"
+unwired_proof_case HEAD "$proof/$flat.sh" "P9 the old flat key name is still UNWIRED"
+unwired_proof_case HEAD "$proof/AB9/42.sh" "P10 an upper-case project directory is still UNWIRED"
+
+echo "== Z evidence driver wiring =="
+R="$T/driver-wiring"; mkrepo "$R" ""
+drv=scripts/evidence/drivers
+mkdir -p "$R/$drv/test" || exit 1
+printf '\n' > "$R/$drv/test/1.sh" || exit 1
+printf '\n' > "$R/$drv/x.sh" || exit 1
+git -C "$R" add -A && git -C "$R" commit -qm "feat: add drivers" || exit 1
+without_record=$(git -C "$R" rev-parse HEAD) || exit 1
+mkdir -p "$R/scripts/evidence" || exit 1
+printf '%s\n' 'DRIVERS=scripts/evidence/drivers' > "$R/scripts/evidence/record.sh" || exit 1
+git -C "$R" add -A && git -C "$R" commit -qm "feat: add record" || exit 1
+
+rc=0; out=$(cd "$R" && bash scripts/testing/check-added-unwired.sh HEAD "$drv/test/1.sh" 2>&1) || rc=$?
+{ [ "$rc" -eq 0 ] && grep -qx 'ADDED-UNWIRED OK' <<<"$out"; } \
+  && ok "z1 a driver at project/number is wired by the DRIVERS line" || no "z1 (rc=$rc): $out"
+unwired_proof_case "$without_record" "$drv/test/1.sh" "z2 a driver without the DRIVERS line is UNWIRED"
+unwired_proof_case HEAD "$drv/x.sh" "z3 a driver not at project/number is UNWIRED"
+
+echo "== C live executable callers only =="
+R="$T/live"
+mkdir -p "$R/scripts/testing" "$R/scripts/lint" "$R/scripts/ci" "$R/scripts/handover" "$R/scripts/cr" "$R/scripts/tools" \
+  "$R/scripts/observability" "$R/docs" "$R/marketplace/plugins/p/skills/s"
+cp "$CHECK" "$R/scripts/testing/check-added-unwired.sh"
+cp "$HERE/check-live-caller.sh" "$R/scripts/testing/check-live-caller.sh"
+cp "$HERE/../lint/ticket-ref-allow.tsv" "$R/scripts/lint/"
+printf 'bash scripts/handover/wired.sh\nnode scripts/handover/wired.mjs\nbash scripts/cr/panel-first-pass.sh\n' > "$R/scripts/ci/run-shell-tests.sh"
+printf '#!/usr/bin/env bash\n# bash scripts/tools/cmt.sh\nbash "$dir/real.sh"\n. scripts/tools/libreal.sh\nbash scripts/ci/check-foo.sh\nbash scripts/tools/lonely-gate.sh\nbash scripts/tools/gate-x.sh\n' > "$R/scripts/handover/wired.sh"
+printf '// scripts/tools/jscmt.mjs\nexport {}\n' > "$R/scripts/handover/wired.mjs"
+printf '#!/usr/bin/env bash\npython3 scripts/cr/prefilter-rerank.py\n' > "$R/scripts/cr/panel-first-pass.sh"
+printf '#!/usr/bin/env bash\nbash scripts/tools/testonly.sh\n' > "$R/scripts/handover/test-wired.sh"
+printf 'scripts/tools/mdonly.sh scripts/tools/mdonly.mjs scripts/cr/prefilter-rerank2.py\n' > "$R/docs/runbook.md"
+printf 'x\tscripts/tools/mdonly.sh\n' > "$R/docs/reg.tsv"
+printf '{"a":"scripts/tools/mdonly.mjs","b":"scripts/cr/prefilter-rerank2.py"}\n' > "$R/scripts/observability/ledgers.json"
+printf '```bash\nbash scripts/tools/skillfence.sh\n```\nThe `scripts/tools/skillprose.sh` helper and scripts/tools/skillbare.sh here.\n' > "$R/marketplace/plugins/p/skills/s/SKILL.md"
+git init -q -b main "$R" || exit 1
+git -C "$R" config user.email t@t || exit 1
+git -C "$R" config user.name t || exit 1
+git -C "$R" add -A && git -C "$R" commit -q -m "chore: base" || exit 1
+git -C "$R" checkout -q -b feat/x || exit 1
+for n in mdonly cmt real libreal testonly skillfence skillprose skillbare opcli opcli2 gate-x islandA islandB; do
+  printf '#!/usr/bin/env bash\n:\n' > "$R/scripts/tools/$n.sh"
+done
+printf '#!/usr/bin/env bash\n# standalone-cli: operator — run by hand when rotating keys\n:\n' > "$R/scripts/tools/opcli.sh"
+printf '#!/usr/bin/env bash\n# standalone-cli: operator — run by hand when rotating keys\n:\n' > "$R/scripts/tools/opcli2.sh"
+printf '#!/usr/bin/env bash\n# standalone-cli: chief — run by hand\n:\n' > "$R/scripts/tools/lonely-gate.sh"
+printf '#!/usr/bin/env bash\n# standalone-cli: chief — run by hand\n:\n' > "$R/scripts/tools/gate-x.sh"
+printf '#!/usr/bin/env bash\n# standalone-cli: operator — run by hand\n:\n' > "$R/scripts/ci/check-foo.sh"
+printf '#!/usr/bin/env bash\nbash scripts/tools/islandB.sh\n' > "$R/scripts/tools/islandA.sh"
+printf 'export {}\n' > "$R/scripts/tools/mdonly.mjs"
+printf 'export {}\n' > "$R/scripts/tools/jscmt.mjs"
+printf 'x\n' > "$R/scripts/cr/prefilter-rerank.py"
+printf 'x\n' > "$R/scripts/cr/prefilter-rerank2.py"
+git -C "$R" add -A && git -C "$R" commit -q -m "feat: add tools" || exit 1
+
+added() {
+  local want="$1" label="$2" rc=0 out
+  shift 2
+  out=$(cd "$R" && bash scripts/testing/check-added-unwired.sh HEAD "$@" 2>&1) || rc=$?
+  [ "$rc" -eq "$want" ] && ok "$label" || no "$label (rc=$rc want $want): $out"
+}
+added 1 "C1 RED: an added .sh named only by an existing .md, .tsv and ledgers.json is UNWIRED" scripts/tools/mdonly.sh
+added 1 "C2 RED: an added .mjs named only by an existing .md and ledgers.json is UNWIRED" scripts/tools/mdonly.mjs
+added 1 "C3 RED: the prefilter-rerank2.py shape (named only by ledgers.json) is UNWIRED" scripts/cr/prefilter-rerank2.py
+added 1 "C4 RED: a mention only in a # comment of a wired .sh is UNWIRED" scripts/tools/cmt.sh
+added 1 "C5 RED: a mention only in a // comment of a wired .mjs is UNWIRED" scripts/tools/jscmt.mjs
+added 1 "C6 GUARD (passes on main too): a caller found only in a test-*.sh is UNWIRED" scripts/tools/testonly.sh
+added 1 "C7 RED: a SKILL.md prose mention is UNWIRED" scripts/tools/skillprose.sh
+added 1 "C8 RED: a SKILL.md bare mention is UNWIRED" scripts/tools/skillbare.sh
+added 1 "C9 GUARD (passes on main too): a dead island A -> B fails both" scripts/tools/islandA.sh scripts/tools/islandB.sh
+added 0 "C10 GREEN: panel-first-pass.sh -> prefilter-rerank.py is wired" scripts/cr/prefilter-rerank.py
+added 0 "C11 GREEN: a real invocation line in a wired script" scripts/tools/real.sh
+added 0 "C12 GREEN: a sourced line in a wired script" scripts/tools/libreal.sh
+added 0 "C13 GREEN: a SKILL.md fenced shell block" scripts/tools/skillfence.sh
+added 0 "C14 GREEN: a standalone-cli: operator declaration on an ordinary name" scripts/tools/opcli.sh
+added 1 "C15 RED: standalone-cli on scripts/ci/check-foo.sh is refused" scripts/ci/check-foo.sh
+added 1 "C16b RED: standalone-cli on a gate- prefixed name is refused" scripts/tools/gate-x.sh
+added 1 "C16 RED: standalone-cli on a *-gate.sh name is refused" scripts/tools/lonely-gate.sh
+rc=0; out=$(cd "$R" && ADDED_UNWIRED_PR_BODY=$'## Summary\nx\n\nRemaining: the shadow rows accumulate after merge\n' bash scripts/testing/check-added-unwired.sh HEAD scripts/tools/opcli2.sh 2>&1) || rc=$?
+{ [ "$rc" -eq 1 ] && grep -q 'accumulation' <<<"$out"; } \
+  && ok "C17 RED: standalone-cli is refused when Remaining: promises accumulation" || no "C17 (rc=$rc): $out"
+rc=0; out=$(cd "$R" && ADDED_UNWIRED_PR_BODY=$'Remaining: S3b judge proof bar and S3c ready-check wiring\n' bash scripts/testing/check-added-unwired.sh HEAD scripts/tools/opcli2.sh 2>&1) || rc=$?
+[ "$rc" -eq 0 ] && ok "C18 GREEN: a plain Remaining: leaves the declaration valid" || no "C18 (rc=$rc): $out"
+
+rc=0; out=$(cd "$R" && ADDED_UNWIRED_PR_BODY=$'## Summary\nx\n\n## Remaining:\n\nThe shadow rows accumulate after merge.\n\n## Notes\nok\n' bash scripts/testing/check-added-unwired.sh HEAD scripts/tools/opcli2.sh 2>&1) || rc=$?
+{ [ "$rc" -eq 1 ] && grep -q 'accumulation' <<<"$out"; } \
+  && ok "C19 RED: a ## Remaining: heading followed by a blank line still carries the accumulation promise" || no "C19 (rc=$rc): $out"
+rc=0; out=$(cd "$R" && ADDED_UNWIRED_PR_BODY=$'## Remaining:\n\nS3b and S3c.\n\n## Notes\nshadow rows accumulate in a later PR\n' bash scripts/testing/check-added-unwired.sh HEAD scripts/tools/opcli2.sh 2>&1) || rc=$?
+[ "$rc" -eq 0 ] && ok "C20 GREEN: text under a later heading is not the Remaining: section" || no "C20 (rc=$rc): $out"
 
 echo
 echo "pass=$pass fail=$fail"

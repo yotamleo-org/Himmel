@@ -28,6 +28,7 @@ import { homedir } from "node:os";
 import { classifyMessage, buildClip, clipFilename, deriveTitle } from "./lib/telegram-clip.mjs";
 import { unquote } from "./lib/url-canonical.mjs";
 import { clipUrlKeys, matchesUrl } from "./lib/clip-lookup.mjs";
+import { queueClipNote } from "./lib/clip-queue.mjs";
 
 const TODAY = process.env.TELEGRAM_CLIP_TODAY || new Date().toISOString().slice(0, 10);
 
@@ -87,7 +88,6 @@ function frontmatterOf(content) {
  * deduped downstream by canonical URL) but a recurring fault must be visible. */
 function alreadyFiled(clippingsDir, msgId) {
   const id = escapeRe(String(msgId));
-  // Balanced quoting only: `"<id>"` or bare `<id>`, never an unbalanced `"<id>`.
   const want = new RegExp(`^telegram_msg_id:\\s*(?:"${id}"|${id})\\s*$`, "m");
   const skip = new Set(["_synthesis", "_done"]);
   const scan = (dir, depth) => {
@@ -152,7 +152,7 @@ function fmValue(fm, key) {
  */
 export function alreadyFiledByUrl(clippingsDir, source) {
   const keys = clipUrlKeys(source);
-  if (!keys.statusId && !keys.canon) return null; // no usable URL key (e.g. a note)
+  if (!keys.statusId && !keys.canon) return null;
 
   const matches = (val) => matchesUrl(val, keys);
   const fileMatches = (p) => {
@@ -168,8 +168,6 @@ export function alreadyFiledByUrl(clippingsDir, source) {
     const fm = frontmatterOf(content);
     return matches(fmValue(fm, "source")) || matches(fmValue(fm, "harvest_url_canonical"));
   };
-  // shouldEnter(name, depth) → recurse into this subdir? Lets one walker serve
-  // both the depth-capped inbox and the unbounded _done pass.
   const scan = (dir, depth, shouldEnter) => {
     let entries;
     try {
@@ -193,10 +191,8 @@ export function alreadyFiledByUrl(clippingsDir, source) {
     return null;
   };
 
-  // Inbox: depth ≤2, _synthesis + _done excluded (mirrors the alreadyFiled scope).
   const inboxHit = scan(clippingsDir, 1, (name, depth) => depth < 2 && name !== "_synthesis" && name !== "_done");
   if (inboxHit) return inboxHit;
-  // _done: recursive — graduated clips live at _done/YYYY-MM/<file>.md.
   return scan(join(clippingsDir, "_done"), 1, (name) => name !== "_synthesis");
 }
 
@@ -215,7 +211,6 @@ async function main() {
   }
   if (text == null || text === "") die(1, `--text or --text-file required (the message body).\n${USAGE}`);
 
-  // Access-gating: delegated to telegram:access; refuse without provenance.
   if (!args.sender) die(2, "refusing to write without --sender (access-gating delegated to telegram:access).");
 
   const vault = resolveVault(args.vault);
@@ -230,7 +225,6 @@ async function main() {
   const fname = clipFilename({ msgId: args.msgId, title });
   const dest = resolve(clippings, fname);
 
-  // Vault-containment: dest must live inside Clippings/.
   const rel = relative(clippings, dest);
   if (rel.startsWith("..") || resolve(clippings, rel) !== dest) {
     die(2, `path-safety: refusing to write outside Clippings/: ${dest}`);
@@ -248,9 +242,6 @@ async function main() {
     process.exit(0);
   }
 
-  // URL/tweet dedup: a DIFFERENT message sharing this URL (or the same tweet via
-  // a different X path form) is skipped here, after the msg-id check, before the
-  // write. A note (no source) skips this entirely.
   const priorUrl = source && existsSync(clippings) ? alreadyFiledByUrl(clippings, source) : null;
   if (priorUrl) {
     process.stdout.write(`⊘ telegram-clip: skipped (dup-url): ${source} matches ${relative(vault, priorUrl)}\n`);
@@ -259,11 +250,6 @@ async function main() {
 
   try {
     if (!existsSync(clippings)) mkdirSync(clippings, { recursive: true });
-    // Exclusive-create (`wx`) closes the dedup→write race: if a concurrent run
-    // for the same msg-id (same deterministic dest) wrote first, both can pass
-    // alreadyFiled() above, but only one create wins — the loser sees EEXIST and
-    // skips instead of clobbering. Serial channel processing rarely triggers it;
-    // this makes the no-duplicate guarantee structural rather than timing-based.
     writeFileSync(dest, clip, { encoding: "utf8", flag: "wx" });
   } catch (e) {
     if (e.code === "EEXIST") {
@@ -272,19 +258,12 @@ async function main() {
     }
     die(2, `failed to write Clippings/${fname}: ${e.code || e.message}`);
   }
+  queueClipNote(dest);
   process.stdout.write(`✓ telegram-clip: wrote Clippings/${fname} (type=${type}, source=${source || "none"})\n`);
 
-  // Best-effort inline enrichment (with fxtwitter body-fill): for an X
-  // (tweet) clip, fill `## The Idea` from the tweet text so the clip is born
-  // rich instead of a thin stub. NEVER blocks filing — any failure (network,
-  // fxt error) is swallowed; the harvest/enrich pipeline stage retries later.
   if (type === "tweet") {
     try {
       const { processClip } = await import("./fxtwitter-enrich.mjs");
-      // skipRateLimit: single serial inline call — the 1s politeness sleep
-      // only matters for the batch loop. processClip reports its common
-      // failures by RETURNING {glyph:"x"|"~"} (it does NOT throw), so surface
-      // those in-band so the clip-kept-as-stub case is visible.
       const res = await processClip(dest, vault, false, { skipRateLimit: true });
       if (res && (res.glyph === "x" || res.glyph === "~")) {
         process.stderr.write(`telegram-clip: WARN inline enrich incomplete (clip kept as stub): ${res.message}\n`);
@@ -296,9 +275,6 @@ async function main() {
   process.exit(0);
 }
 
-// Run as a CLI only — importers (e.g. the clip-lookup equivalence test) reuse
-// the exported alreadyFiledByUrl without triggering main().
-// import.meta.main is bun-only; fall back to argv[1] basename match for node.
 const _argv1 = (process.argv[1] || "").replace(/\\/g, "/");
 const _isMain = import.meta.main === true || _argv1.endsWith("telegram-clip.mjs");
 

@@ -70,15 +70,14 @@ async function withLock(path, fn) {
           unlinkSync(lock);
           continue;
         }
-      } catch { /* lock vanished between the open and the stat */ }
+      } catch { }
       await sleepMs(100);
     }
   }
   try {
     return await fn(held);
   } finally {
-    // never unlink a lock another caller owns
-    if (held) try { unlinkSync(lock); } catch { /* already gone */ }
+    if (held) try { unlinkSync(lock); } catch { }
   }
 }
 
@@ -114,7 +113,7 @@ export async function acquire(env = process.env, { now = nowSeconds, sleep = sle
   let t;
   let slot;
   const denied = await withLock(path, (held) => {
-    if (!held) return "lock-busy"; // fail closed: never share a budget unlocked
+    if (!held) return "lock-busy";
     t = now();
     const data = load(path, t);
     if (data.cooldown_until > t) return "cooldown";
@@ -131,12 +130,11 @@ export async function acquire(env = process.env, { now = nowSeconds, sleep = sle
   const wait = Math.max(0, slot - t);
   if (wait > 0) {
     await sleep(wait * 1000);
-    // A 429/challenge recorded by another caller while we slept still stops us.
     const again = status(env, { now });
     if (again.state === "cooldown" && again.reason !== "daily-cap") {
       return { ok: false, reason: again.reason, waited: wait };
     }
-    if (again.backoff_until > now()) return { ok: false, reason: "backoff", waited: wait }; // a failure recorded meanwhile postpones us
+    if (again.backoff_until > now()) return { ok: false, reason: "backoff", waited: wait };
   }
   return { ok: true, reason: "", waited: wait };
 }

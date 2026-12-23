@@ -20,6 +20,18 @@ check "a yes with a question mark is mixed" 0 "$(classify_rc 'yes?')"
 check "a yes with 'but' is mixed" 0 "$(classify_rc 'Yes, but only for High bugs')"
 check "a no that argues for it is mixed" 0 "$(classify_rc "no, we said ship it instead")"
 check "a yes with a contraction is mixed" 0 "$(classify_rc "yeah don't extend it")"
+check "2026-11-30 GX audit: 'Yes because ...' is mixed" 0 \
+    "$(classify_rc "Yes because it's effectively blocked the cost without nudge")"
+check "2026-11-30 GX audit: 'yes and <new request>' is mixed" 0 "$(classify_rc 'yes and explain more')"
+check "2026-11-30 GX audit: a number-led reply with a 'but' item is mixed" 0 \
+    "$(classify_rc "1 yes but didn't got the card 2. yes it was fine")"
+check "2026-11-30 GX audit: '2. yes 3. yes and explain more 4 yes?' is mixed" 0 \
+    "$(classify_rc '2. yes 3. yes and explain more 4 yes?')"
+check "a mixed item that is not first still marks the numbered reply" 0 "$(classify_rc '1 yes 2 yes but later')"
+check "a qualified yes above a numbered list is mixed (the preamble is not dropped)" 0 \
+    "$(classify_rc "$(printf 'Yes, but only for High bugs\n1. yes\n2. yes')")"
+check "control: '2. yes 3. yes 4 yes' is not mixed" 1 "$(classify_rc '2. yes 3. yes 4 yes')"
+check "control: a lone numbered '1 recommended' is not mixed" 1 "$(classify_rc '1 recommended')"
 check "control: 'yes' is not mixed" 1 "$(classify_rc 'yes')"
 check "control: 'yes merge it' is not mixed" 1 "$(classify_rc 'yes merge it')"
 check "control: '1 yes 2 no' is not mixed" 1 "$(classify_rc '1 yes 2 no')"
@@ -81,6 +93,34 @@ check "open lists nothing once confirmed" "" "$(bash "$RB" open "$I")"
 J="$WORK/inbox/none.md"; : > "$J"
 bash "$RB" check "$J" >/dev/null 2>&1; rc=$?
 check "check passes on an inbox with no marks" 0 "$rc"
+
+G="$WORK/inbox/gate.md"; : > "$G"
+bash "$RB" scan "$G" 0 "$line" >/dev/null
+gate() { env -u HIMMEL_CHIEF_INBOX -u CHIEF_NAME "$@"; }
+gate bash "$RB" gate >/dev/null 2>&1; rc=$?
+check "gate is a no-op (rc 0) when no chief inbox resolves" 0 "$rc"
+gate bash "$RB" gate --inbox "$G" >/dev/null 2>"$WORK/err"; rc=$?
+check "gate --inbox refuses (rc 3) while a mark is open" 3 "$rc"
+check "the gate refusal names the read-back" 1 "$(grep -c 'read-back owed.*rb=1' "$WORK/err")"
+gate env HIMMEL_CHIEF_INBOX="$G" bash "$RB" gate >/dev/null 2>&1; rc=$?
+check "gate reads HIMMEL_CHIEF_INBOX" 3 "$rc"
+mkdir -p "$WORK/bridge/consoles"
+cp "$G" "$WORK/bridge/consoles/neon.md"; cp "$G.readback" "$WORK/bridge/consoles/neon.md.readback"
+gate env CHIEF_NAME=neon BRIDGE_ROOT="$WORK/bridge" bash "$RB" gate >/dev/null 2>&1; rc=$?
+check "gate resolves <bridge root>/consoles/<CHIEF_NAME>.md" 3 "$rc"
+gate env CHIEF_NAME=quiet BRIDGE_ROOT="$WORK/bridge" bash "$RB" gate >/dev/null 2>&1; rc=$?
+check "gate passes when that chief's inbox has no marks" 0 "$rc"
+gate env CHIEF_NAME=../neon BRIDGE_ROOT="$WORK/bridge" bash "$RB" gate >/dev/null 2>&1; rc=$?
+check "gate refuses (rc 3) when CHIEF_NAME names no inbox" 3 "$rc"
+gate env HIMMEL_CHIEF_INBOX="$WORK/bridge/consoles/neon.md" CHIEF_NAME=quiet BRIDGE_ROOT="$WORK/bridge" bash "$RB" gate --inbox "$WORK/inbox/none.md" >/dev/null 2>&1; rc=$?
+check "gate --inbox wins over the env" 0 "$rc"
+gate env HIMMEL_CHIEF_INBOX="$G" CHIEF_NAME=quiet BRIDGE_ROOT="$WORK/bridge" bash "$RB" gate >/dev/null 2>&1; rc=$?
+check "gate HIMMEL_CHIEF_INBOX wins over CHIEF_NAME" 3 "$rc"
+bash "$RB" confirm "$G" 1 --words "no" >/dev/null
+gate bash "$RB" gate --inbox "$G" >/dev/null 2>&1; rc=$?
+check "gate passes once the mark is confirmed" 0 "$rc"
+gate bash "$RB" gate --inbox >/dev/null 2>&1; rc=$?
+check "gate --inbox with no path is a usage error" 2 "$rc"
 
 if [ "$fails" -ne 0 ]; then
     printf '%d FAILED\n' "$fails"

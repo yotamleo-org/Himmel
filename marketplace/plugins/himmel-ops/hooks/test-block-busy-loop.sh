@@ -22,7 +22,6 @@ plugin_cmd=$(jq -r '.hooks.PreToolUse[].hooks[].command | select(contains("block
 
 j_bash() { printf '{"tool_name":"Bash","tool_input":{"command":%s}}' "$(printf '%s' "$1" | jq -Rs .)"; }
 
-# run_case <payload> <project dir> [VAR=value]: sets RC and ERR.
 run_case() {
     rm -f "$LOG"
     ERR=$(cd "$2" && printf '%s' "$1" | env CLAUDE_PLUGIN_ROOT="$PLUGIN_DIR" \
@@ -51,7 +50,6 @@ assert_contains() {
 
 rows() { wc -l <"$LOG" 2>/dev/null | tr -d ' '; }
 
-# An adopter repo (not himmel) gets the guard from the plugin.
 busy_payload='{"session_id":"s-busy","tool_name":"Bash","tool_input":{"command":"until [ -f /tmp/x ]; do :; done"}}'
 run_case "$busy_payload" "$TMP/repo"
 assert_eq "adopter: busy loop denied" 2 "$RC"
@@ -220,8 +218,6 @@ assert_eq "deny: a symlinked script whose target is inside the cwd" 2 "$RC"
 run_case "$(j_bash "bash link-out.sh")" "$TMP/repo"
 assert_eq "allow: a symlinked script whose target is outside the cwd is not read" 0 "$RC"
 
-# A himmel session: the project chain's require-quiet-run.sh leaves the busy
-# loop alone and the plugin hook refuses it, one deny and one JSONL row.
 quiet_run="$HIMMEL_ROOT/scripts/hooks/require-quiet-run.sh"
 if [ -f "$quiet_run" ]; then
     printf '%s' "$busy_payload" | bash "$quiet_run" >/dev/null 2>&1

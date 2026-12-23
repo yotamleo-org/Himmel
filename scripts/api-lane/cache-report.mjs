@@ -3,7 +3,7 @@
 // Groups are "<kind> | <model> | <organization_id>": each model has its own cache and a cache never crosses organizations.
 // Gaps are between launch records (completion time), so a long call can make an expired prefix look reusable.
 // Hit rate = cache_read / (input + cache_creation + cache_read), the same share docs/internals/prompt-cache.md uses.
-// TTL pick, in base-input-token equivalents (write 5m 1.25x, write 1h 2x, read per model: 0.05x Opus and Sonnet 5.5, 0.025x Fable 5.1, else 0.1x): a run whose gap since the previous run
+// TTL pick, in base-input-token equivalents (write 5m 1.25x, write 1h 2x, read per model: 0.05x Opus and Sonnet 5.5 and 5.6, 0.025x Fable 5.1, else 0.1x): a run whose gap since the previous run
 // of its kind is within the TTL reads its prefix P (cache_creation + cache_read) at that read price, otherwise it writes it again.
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -17,7 +17,6 @@ for (const line of readFileSync(file, 'utf8').split('\n')) {
   try { r = JSON.parse(line); } catch { continue; }
   if (![r.input_tokens, r.cache_creation_tokens, r.cache_read_tokens].every(Number.isInteger)) continue;
   if (r.lane === 'native') continue;
-  // Only runs of one kind on one model in one organization can read each other's prefix.
   (kinds[`${r.kind ?? 'other'} | ${r.model ?? '?'} | ${r.organization_id ?? '?'}`] ??= []).push({ ...r, t: Date.parse(r.ts) });
 }
 

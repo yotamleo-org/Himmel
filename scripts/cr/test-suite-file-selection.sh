@@ -32,7 +32,6 @@ selector = root / 'scripts/cr/impacted-suites.sh'
 WHOLE_REPO = {
     'scripts/agents-md/test-pointers.sh': 'pointers.sh inventories every tracked path to find CLAUDE.md siblings',
     'scripts/ci/test-tier-replay.sh': 'tier-replay.sh inventories every tracked suite for its trust-tier floor',
-    'scripts/claudex/test-probe-chunk.sh': 'reference stream reads the repository-wide tracked *.md pathspec',
     'scripts/guardrails/test-leak-classes.sh': 'executed leak-classes.sh inventories the tracked git root in tree/ignore-removal modes; suite uses fixture repos',
     'scripts/himmelctl/test/test-versioned-layout.sh': 'fixture copies the tracked and untracked working tree',
     'scripts/hooks/test-check-npm-audit.sh': 'check-npm-audit.sh inventories *package.json throughout the repository',
@@ -498,7 +497,7 @@ def historical():
         term = 'scripts/ci/test-check-cr-terminology.sh'
         probe = '.claude/commands/zz-oracle-probe.html'
         assert probe in oracle['probes'][term], 'historical .html probe missing'
-        for ticket, path, suite in [('HIMMEL-4453', target, walker), ('HIMMEL-4488', probe, term)]:
+        for ticket, path, suite in [('ACME-4453', target, walker), ('ACME-4488', probe, term)]:
             before = git('rev-parse', 'HEAD')
             changed = repo / path
             changed.parent.mkdir(parents=True, exist_ok=True)
@@ -519,7 +518,7 @@ common = run('git', 'rev-parse', '--path-format=absolute', '--git-common-dir', c
 assert common.returncode == 0, common.stderr
 replay = run('bash', str(root / 'scripts/lib/sandbox-run.sh'), '--read-only', common.stdout.strip(), '--', 'bash', str(root / 'scripts/cr/test-suite-file-selection.sh'), '--historical-inside', cwd=root)
 print(replay.stdout, end='', flush=True)
-assert replay.returncode == 1 and all(marker in replay.stdout for marker in ('MINIMAL-PARENT-FIXTURE', 'RED HIMMEL-4453:', 'RED HIMMEL-4488:')), replay.stderr + replay.stdout
+assert replay.returncode == 1 and all(marker in replay.stdout for marker in ('MINIMAL-PARENT-FIXTURE', 'RED ACME-4453:', 'RED ACME-4488:')), replay.stderr + replay.stdout
 if '--historical' in sys.argv[2:]:
     sys.exit(1)
 

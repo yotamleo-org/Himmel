@@ -59,7 +59,6 @@ async function execOnce(
     proc.on('close', (code: number | null, signal: NodeJS.Signals | null) => {
       let exitCode = code ?? 0;
       if (code === null && signal) {
-        // Process killed by signal: use POSIX 128+signum convention
         exitCode = signal === 'SIGKILL' ? 137 : signal === 'SIGTERM' ? 143 : 128;
       }
       settle({ stdout, stderr, exitCode });
@@ -68,17 +67,14 @@ async function execOnce(
 }
 
 export async function run(input: RunInput): Promise<RunResult> {
-  // B10: guard against path traversal via tag
   if (!input.tag || /[/\\]|^\.\.?$/.test(input.tag)) {
     throw new Error(`himmel-run: invalid tag "${input.tag}" (no path separators or '..' allowed)`);
   }
 
-  // B11: runtime guard for empty cmd (TypeScript erases tuple type at runtime)
   if (input.cmd.length === 0) {
     throw new Error('himmel-run: cmd must be non-empty');
   }
 
-  // Validate retryJitterMs before any side effects (log dirs, execution)
   if (input.retryJitterMs) {
     const [base, cap] = input.retryJitterMs;
     if (base >= cap) throw new Error('himmel-run: retryJitterMs base must be < cap');
@@ -90,10 +86,8 @@ export async function run(input: RunInput): Promise<RunResult> {
   const err = join(tDir, 'error.log');
   const idx = join(tDir, 'index');
 
-  // Ensure tDir exists before withLock (proper-lockfile requires target to exist)
   mkdirSync(tDir, { recursive: true, mode: 0o700 });
 
-  // B2: lock on a per-tag file (not the directory) so sibling tags don't share one lock
   const lockFile = join(tDir, '.lock');
   if (!existsSync(lockFile)) {
     const fd = openSync(lockFile, 'a');
@@ -107,16 +101,11 @@ export async function run(input: RunInput): Promise<RunResult> {
 
   let { stdout, stderr, exitCode } = await execOnce(input.cmd, env);
 
-  // Execution flow: 1 initial attempt → optional 1 recovery retry → up to 2
-  // exit-code retries = max 4 executions. Recovery happens before the retry loop.
-
-  // Recovery hook: if stderr matches pattern, run recovery cmd then retry once
   if (
     input.onStderrMatch &&
     input.thenCmd &&
     shouldRunRecovery(stderr, input.onStderrMatch)
   ) {
-    // B9: capture recovery result; surface failure in stderr
     const rec = await execOnce(input.thenCmd, env);
     if (rec.exitCode !== 0) {
       stderr += `\n[recovery exit=${rec.exitCode}] ${rec.stderr}`;
@@ -128,7 +117,6 @@ export async function run(input: RunInput): Promise<RunResult> {
     stderr = (stderr + nextStderr).trim();
   }
 
-  // Exit-code retry: up to 2 retries (3 total attempts)
   let attempts = 1;
   while (exitCode !== 0 && shouldRetryExit(exitCode, input.retryOn) && attempts < 3) {
     const [base, cap] = input.retryJitterMs ?? [200, 800];
@@ -140,7 +128,6 @@ export async function run(input: RunInput): Promise<RunResult> {
   const redactedOut = redact(stdout, patterns);
   const redactedErr = redact(stderr, patterns);
 
-  // B6: rotate logs AND capture offsets INSIDE the lock to prevent concurrent races
   let logStart = 0, logEnd = 0, errStart = 0, errEnd = 0;
   await withLock(lockFile, async () => {
     rotateIfLarge(normal);
@@ -162,9 +149,6 @@ export async function run(input: RunInput): Promise<RunResult> {
   });
 
   const finishedAt = new Date().toISOString();
-  // bytesToClient = length of the formatted summary line AFTER
-  // the 200-char cap applied at index.ts:59. This must mirror the index.ts
-  // slice exactly so the cached entry agrees with what Claude actually received.
   const rawLine = `exit=${exitCode} | ${summary} | run=${runId}`;
   const bytesToClient = rawLine.slice(0, 200).length;
   const result: RunResult = { runId, exitCode, summary, bytesToClient, startedAt, finishedAt };

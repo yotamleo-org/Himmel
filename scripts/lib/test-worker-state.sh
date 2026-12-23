@@ -172,7 +172,7 @@ check 'precedence control: a WRAPPED doc with a free lock reads WRAPPED' "$(jget
 selfh="$(mkdoc free-selfhalt.md '- 10:00 LIVE — working' '- 10:30 HALTED — stopped by the chief')"
 o="$(cli --json "$selfh")"
 check 'cli: a self-halted doc with a free lock reads HALTED-SWEPT' "$(jget "$o" state)" HALTED-SWEPT
-check 'cli: ... and its reason does not say swept' "$(r="$(jget "$o" reason)"; case "$r" in '') echo none ;; *swept*) echo swept ;; *) echo other ;; esac)" other
+check 'cli: ... and its reason does not say swept' "$(r="$(jget "$o" reason)"; case "$r" in ('') echo none ;; (*swept*) echo swept ;; (*) echo other ;; esac)" other
 
 for cls in stale-dead stale unver corrupt odd; do
     case "$cls" in stale-dead) want=STALE-DEAD ;; stale) want=STALE ;; unver) want=UNVERIFIED ;; corrupt) want=CORRUPT ;; odd) want=UNKNOWN ;; esac
@@ -190,9 +190,9 @@ check 'gather: a self-halt leaves halt_swept 0' "$(lib ws_gather "$selfh" | tr "
 check 'gather: a doc with no marker has the tail ?' "$(lib ws_gather "$tmp/docs/free-empty.md" | tr "$tab" ' ')" '1 0 FREE ? 0 0 - - - -'
 check 'gather: a missing doc' "$(lib ws_gather "$tmp/docs/nope.md" | tr "$tab" ' ')" '0 0 UNKNOWN ? 0 0 - - - -'
 check 'gather: a NOLOCK label takes no lock reading' "$(lib ws_gather "$tmp/docs/lock-fresh-swept.md" NOLOCK | tr "$tab" ' ')" '1 1 FREE HALTED 0 1 - - - -'
-succ="$tmp/docs/HIMMEL-9001-N660b-handoff-2026-11-04-RESUME.md"
+succ="$tmp/docs/ACME-9001-N660b-handoff-2026-11-04-RESUME.md"
 printf '%s\n' '# successor' '' '## Results' '' '- 13:05 LIVE — resumed' > "$succ"
-ho="$tmp/docs/HIMMEL-9001-N660-handoff-2026-11-04.md"
+ho="$tmp/docs/ACME-9001-N660-handoff-2026-11-04.md"
 printf '%s\n' '# worker' '' '## Results' '' '- 12:00 LIVE — working' "- 13:00 BLOCKED — context 80 %, RESUME written: $succ" > "$ho"
 check 'gather: a BLOCKED hand-off naming its successor sets handoff' "$(lib ws_gather "$ho" | tr "$tab" ' ')" '1 0 FREE BLOCKED 1 0 - - - -'
 check 'cli: a BLOCKED hand-off with a free lock reads WRAPPED' "$(jget "$(cli --json "$ho")" state)" WRAPPED
@@ -259,7 +259,7 @@ check 'fill: <doc> in a remedy is the realpath' "$(jget "$o" remedy)" "${rem//<d
 cl="$(printf '%s\t%s\n' "$tmp/link/via-link.md" CLOSABLE | cli --json --stdin)"
 check 'fill: a doc given through a symlink reports its realpath' "$(jget "$cl" doc)" "$tmp/real/via-link.md"
 fh="$(mkdoc free-held-check.md '- 10:00 WRAPPED — done')"
-check 'fill: the filled remedy has no <doc> left' "$(r="$(printf '%s\t%s\n' "$fh" CLOSABLE | cli --json --stdin | jq -r '.remedy')"; case "$r" in '') echo none ;; *'<doc>'*) echo literal ;; *) echo filled ;; esac)" filled
+check 'fill: the filled remedy has no <doc> left' "$(r="$(printf '%s\t%s\n' "$fh" CLOSABLE | cli --json --stdin | jq -r '.remedy')"; case "$r" in ('') echo none ;; (*'<doc>'*) echo literal ;; (*) echo filled ;; esac)" filled
 
 o="$(printf '%s\t%s\n%s\t%s\n' "$d" NOLIVE "$fr" FRESH | cli --json --stdin)"
 l1="$(printf '%s\n' "$o" | sed -n 1p)"; l2="$(printf '%s\n' "$o" | sed -n 2p)"

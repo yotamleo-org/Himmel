@@ -41,24 +41,4 @@ Common invocations:
 - `/graph-publish --dry-run` — preview what would happen without running anything.
 - `/graph-publish --base develop` — tracked-graph repo only: target a non-default base branch.
 
-Environment:
-- `GH_CMD=<cmd>` — override the gh binary (tracked-graph path; tests use a fake).
-- `GRAPH_PUBLISH_BASE=<ref>` — default base branch. Default: `main`.
-- `GRAPH_PUBLISH_CADENCE=<path>` — the `graph-cadence.sh` the untracked-graph path runs (tests use a recorder).
-
-Exit codes:
-- Untracked-graph repo (graph-data path): the exit code of `graph-cadence.sh` (`0` published or skipped, `3` a worker failed, see its header); `--dry-run` always exits `0`.
-- `0` tracked-graph path: published — commit pushed AND the PR was opened/refreshed
-- `1` usage error
-- `2` required tool missing (git or gh)
-- `3` no local graphify-out/graph.json on disk
-- `4` no longer returned: a repo that doesn't track graphify-out/graph.json runs graph-cadence.sh instead
-- `5` nothing newer to publish (local graph == shipped graph)
-- `6` working tree has uncommitted changes outside graphify-out/{graph.json,GRAPH_REPORT.md}
-- `7` cannot resolve a base ref
-- `8` checkout/commit/push failed
-- `9` pushed, but the PR step did NOT complete (forge undetectable, or `gh pr create`/`gh pr edit` failed) — branch is pushed; open the PR manually
-- `10` graphify-out/manifest.json is missing — refresh-graph-map.sh's transaction marker is absent, so graph.json/GRAPH_REPORT.md may be an inconsistent pair; re-run refresh-graph-map.sh first
-- `11` graphify-out/GRAPH_REPORT.md is missing while graph.json is present — refresh-graph-map.sh always promotes both together, so this is anomalous (report deleted after a completed refresh?); restore GRAPH_REPORT.md or re-run refresh-graph-map.sh, then retry
-
 On the tracked-graph path `--dry-run` implies `--no-fetch` (no git/gh calls at all, network included).

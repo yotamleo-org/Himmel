@@ -5,9 +5,6 @@ import { isAbsolute, resolve } from "node:path";
 import { readCriticBudget } from "../../telegram/chief-route";
 import { gitCleanEnv } from "../../lanes/git-clean.mjs";
 
-//   bun critic-policy.ts check REQUEST.json                  exit 0 eligible, 3 operator-required, 4 refused, 2 malformed
-//   bun critic-policy.ts routing-diff --base <40 hex>        exit 0 clear, 1 violations, 2 invalid
-
 type Kind = "spec" | "plan";
 type Artifact = { path: string; sha256: string };
 type LedgerRound = { round: number; path: string };

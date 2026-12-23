@@ -1,32 +1,5 @@
 #!/usr/bin/env bash
 # cache-health-cadence.sh — hourly scripted prompt-cache health check.
-#
-# WHY: a prompt-cache break silently multiplies cost until someone runs a probe
-# by hand. This runs cache-health.py (no LLM, no claude -p) on a cron cadence,
-# writes ~/.himmel/state/cache-health/metrics.json, and notifies ONLY on a real
-# threshold crossing: one Telegram DM and one line in the live chief's bridge
-# inbox. Hysteresis and thresholds live in cache-health.py.
-#
-#   cache-health-cadence.sh run     [--repo <path>] [--chief <session>] [--dry-run]
-#   cache-health-cadence.sh notify  <message>      (what cache-health.py calls)
-#   cache-health-cadence.sh arm     [--minute 0-59] [--every-hours 1|2|3|4|6|8|12] [--force] [--dry-run]
-#   cache-health-cadence.sh status
-#   cache-health-cadence.sh disarm  [--dry-run]
-#
-# The live chief is resolved at RUN time: the newest held
-# `*-chief` queue lock from `queue-lock.sh status --sweep`; --chief pins one.
-# Delivery: Telegram via vault-stall-alert.sh and the inbox
-# `<bridge root>/consoles/<session>.md` (append-only, never created). `notify`
-# exits 0 when EITHER channel delivered; a failed run alerts via cadence-alert.sh.
-#
-#
-# OFF by default: only `arm` installs it; arming on a station is an operator step
-# after a VM proof.
-#
-# Seams (tests): CACHE_HEALTH_STATE_DIR, CACHE_HEALTH_ROOT (transcripts),
-# CACHE_HEALTH_NOW, CACHE_HEALTH_CRONTAB, CACHE_HEALTH_RUNNER_DIR,
-# CACHE_HEALTH_SWEEP_CMD, CACHE_HEALTH_TELEGRAM_CMD, BRIDGE_ROOT, plus
-# cadence-alert.sh's CADENCE_ALERT_*. Platform: cron (Linux/macOS).
 set -uo pipefail
 
 TASK_NAME="HIMMEL-CacheHealth"
@@ -43,7 +16,6 @@ resolve_primary() {
     (cd "$(dirname "$common")" 2>/dev/null && pwd)
 }
 
-# live_chief <repo>: newest held *-chief / *-console queue lock's session name ("" if none).
 live_chief() {
     local line slug age st best="" best_age=-1
     while IFS= read -r line; do
@@ -60,7 +32,6 @@ live_chief() {
     printf '%s' "$best"
 }
 
-# cmd_notify <message>: Telegram + chief inbox; 0 when either delivered.
 cmd_notify() {
     local msg="${1:-}" repo chief root inbox ok=1 tg tg_rc=0
     [ -n "$msg" ] || { echo "ERR cache-health: notify needs a message" >&2; return 64; }
@@ -77,7 +48,6 @@ cmd_notify() {
     root="${BRIDGE_ROOT:-${HOME:-}/.claude/handover/bridge}"
     if [ -n "$chief" ]; then
         inbox="$root/consoles/$chief.md"
-        # A test on the station never writes a real bridge inbox; only exit 77 refuses.
         guard_rc=0
         bash "$SCRIPT_DIR/../lib/test-run-guard" check cache-health-inbox "$inbox" || guard_rc=$?
         if [ "$guard_rc" = 77 ]; then

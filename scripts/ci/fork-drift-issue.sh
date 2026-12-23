@@ -38,8 +38,6 @@ if [ ! -f "$REPORT" ]; then
   exit 2
 fi
 
-# DRY_RUN prints the command instead of executing — lets the test harness
-# assert behaviour with no gh, no auth, no network.
 run() {
   if [ "${DRY_RUN:-0}" = "1" ]; then
     printf 'DRY: %s\n' "$*"
@@ -48,17 +46,10 @@ run() {
   "$@"
 }
 
-# UTC stamp — plain `date` (this runs in CI / a shell, not a Workflow script).
 now() { date -u +'%Y-%m-%d %H:%M UTC' 2>/dev/null || echo "unknown-time"; }
 
-# Newest open issue carrying the marker label. Prints the number (empty when
-# there is none) on a SUCCESSFUL lookup; returns nonzero when the lookup itself
-# fails (network/auth) so callers can distinguish "no issue" from "don't know" —
-# a swallowed failure would let the rc=2 branch open a DUPLICATE when an issue
-# already exists but the query transiently failed (breaks the one-issue contract).
 find_open_issue() {
   if [ "${DRY_RUN:-0}" = "1" ]; then
-    # Test hook: simulate a failed gh lookup (returns nonzero, no output).
     [ "${DRY_RUN_LOOKUP_FAIL:-0}" = "1" ] && return 1
     printf '%s' "${DRY_RUN_OPEN_ISSUE:-}"
     return 0
@@ -70,11 +61,6 @@ find_open_issue() {
   printf '%s' "$out"
 }
 
-# Parse the guard's report into the pieces the issue body is built from
-# Writes behind.tsv (name|kind|current|target|action), vendored.txt,
-# other.txt (every remaining row, CURRENT included) and behind-names.txt
-# (sorted — the delta key). Reads only the guard's row shapes; the guard's
-# output and exit codes are unchanged.
 parse_report() {
   local wd="$1" line sec="" name rest detail cur tgt kind action files
   local re_arrow='([^ ]+) -> ([^ )]+)'
@@ -82,8 +68,6 @@ parse_report() {
   local re_latest='latest ([^ )]+)'
   local re_fork='fork-behind upstream=([^ ]+) behind=([0-9]+) ahead=([0-9]+) action=(.+)\)$'
   : > "$wd/behind.tsv"; : > "$wd/vendored.txt"; : > "$wd/other.txt"
-  # A fork is kept when ANY of its branch rows is ahead of upstream (BEHIND or
-  # CURRENT) or HELD, so its default branch with ahead=0 never reads use-upstream.
   local carried held
   carried="$(sed -n 's/^  \([^@ ]*\)@[^:]*: .*fork-behind upstream=[^ ]* behind=[0-9]* ahead=[1-9][0-9]*.*/\1/p' "$REPORT" | sort -u)"
   held="$(sed -n 's/^  \([^@ :]*\/[^@ :]*\)@[^: ]*: HELD .*/\1/p' "$REPORT" | sort -u)"
@@ -106,8 +90,6 @@ parse_report() {
         name="${rest%%: *}"
         tgt="${BASH_REMATCH[1]}"
         cur="behind=${BASH_REMATCH[2]} ahead=${BASH_REMATCH[3]}"
-        # A sync is upkeep, never a PR. No carried commits →
-        # drop the fork for its upstream; carried → the automatic resync.
         if printf '%s\n' "$held" | grep -qxF "${name%@*}"; then
           action="none: another branch of ${name%@*} is HELD, so no sync and no use-upstream until the hold lifts"
         elif [ "${BASH_REMATCH[3]}" = 0 ] && ! printf '%s\n' "$carried" | grep -qxF "${name%@*}"; then
@@ -201,13 +183,11 @@ build_body() {
   } > "$body_file"
 }
 
-# Previous run's BEHIND names, read from the marker in the open issue's body.
 old_body() {
   if [ "${DRY_RUN:-0}" = "1" ]; then printf '%s' "${DRY_RUN_OLD_BODY:-}"; return 0; fi
   gh issue view "$1" --json body --jq .body 2>/dev/null
 }
 
-# One-line per-run comment: count plus what changed since the last run.
 delta_comment() {
   local num="$1" wd="$2" n added cleared d prev
   n="$(wc -l < "$wd/behind.tsv" | tr -d ' ')"
@@ -227,20 +207,11 @@ delta_comment() {
 
 case "$RC" in
   2)
-    # A failed lookup (not "no issue") must NOT fall through to `gh issue create`
-    # — that would open a duplicate when an issue already exists. Bail loudly; the
-    # workflow step goes red so the transient failure is visible, and the next
-    # nightly retries.
     if ! num="$(find_open_issue)"; then
       echo "fork-drift: could not query existing issues (gh lookup failed) — not creating/refreshing to avoid a duplicate. Retrying next run." >&2
       exit 1
     fi
-    # Propagate EVERY mutation failure (mut=1) so a failed create/edit turns the
-    # workflow step RED — a silent green run that failed to open the drift issue
-    # would hide real drift. Cleanup runs before the exit either way.
     mut=0
-    # Ensure the marker label exists (idempotent). --force updates an existing
-    # label rather than erroring, so a re-run never fails here.
     run gh label create "$LABEL" --color B60205 \
         --description "Nightly upstream fork-drift tracking" --force || mut=1
     # shellcheck source=../lib/prim.sh
@@ -253,7 +224,6 @@ case "$RC" in
     fi
     if [ -n "$num" ]; then
       echo "fork-drift: refreshing existing issue #$num"
-      # Read the previous body (its marker) before the edit overwrites it.
       comment="$(delta_comment "$num" "$wd")"
       run gh issue edit "$num" --body-file "$body_file" || mut=1
       run gh issue comment "$num" --body "$comment" || mut=1
@@ -268,9 +238,6 @@ case "$RC" in
     fi
     ;;
   0)
-    # A failed lookup here means we can't verify/close a possibly-open drift
-    # issue — propagate it (red) for consistency with the rc=2 path rather than
-    # exiting green on an unverified reconciliation. The next run retries.
     if ! num="$(find_open_issue)"; then
       echo "fork-drift: all current, but could not query existing issues (gh lookup failed) — failing so the unresolved reconciliation is visible. Retries next run." >&2
       exit 1
@@ -289,15 +256,9 @@ case "$RC" in
     fi
     ;;
   3)
-    # INCOMPLETE — a documented, benign steady state in CI (the probe/checkout
-    # registry entries have no local install). Proved nothing about drift, so
-    # leave issue state as-is and exit 0.
     echo "fork-drift: guard exit 3 (incomplete — expected in CI) — leaving issue state unchanged."
     ;;
   *)
-    # Any OTHER code (1 usage error, 127 not-found, a crash) is NOT the guard's
-    # documented 0/2/3 contract — the guard is broken. Fail (red) rather than
-    # exit green, so a broken nightly is visible instead of silently passing.
     echo "fork-drift: guard exited $RC (unexpected — not the documented 0/2/3; crash/usage error?) — failing so a broken guard is not silently green." >&2
     exit 1
     ;;

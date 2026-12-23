@@ -27,18 +27,18 @@
 #          marketplace/.claude-plugin/marketplace.json), or under .claude/skills/ or
 #          .agents/skills/ (discovered by directory).
 #   script a .sh/.mjs/.js/.ts/.py file under scripts/, or any scripts/ file with the
-#          executable bit: some OTHER file at <ref> names its basename (settings,
-#          runner, CI job, doctor check, caller, a sourcing script, or a runbook/
-#          cadence doc already in the tree: operator-run tools are wired by the doc
-#          that says when to run them). Never counted: a test or suite (test-*,
-#          *.test.*), a handovers/ file, a fixtures/testdata/node_modules file.
-#          A referencer that is itself an unwired added file does not count, nor does
-#          a .md/.txt/.rst/.adoc doc the same PR adds. A generic TS/JS stem (index, utils) is matched by
+#          executable bit: a live executable caller names its basename, as
+#          check-live-caller.sh defines it (settings, workflow run step, runner, a wired
+#          script's code line, a SKILL.md shell block). Never counted: prose or a
+#          registry (.md .tsv ledgers.json), a comment line, a test or suite, a
+#          handovers/ file, a fixtures/testdata/node_modules file.
+#          A referencer that is itself an unwired added file does not count.
+#          A "# standalone-cli: <operator|chief> — <when>" line (lines 2-8) exempts a manual CLI, never a check/guard/gate/policy/drift/budget name or scripts/{ci,hooks,lint}, nor under a Remaining: promising accumulation (ADDED_UNWIRED_PR_BODY). A generic TS/JS stem (index, utils) is matched by
 #          directory/stem in an extensionless import, not the bare stem.
 #          A test helper (a path the test row of scripts/lint/ticket-ref-allow.tsv
 #          matches, the row the ticket-key gate reads) is also wired by a suite that
 #          names it; an added suite still unwired does not count.
-#          A ticket-key proof check is discovered by scripts/proof/run.sh.
+#          A proof check at scripts/proof/checks/<project>/<number>.sh is discovered by scripts/proof/run.sh.
 # Standalone by design (no reference needed): fixtures/testdata paths, ALLOW_PATH_RE.
 #
 # Usage: check-added-unwired.sh <ref> <added-file>...   (run inside the repo)
@@ -48,8 +48,6 @@
 # Exit: 0 clean, 1 unwired file(s), 2 usage / unreadable ref / no test row beside the script.
 # Platform guard: POSIX bash 3.2+, no mapfile.
 set -uo pipefail
-
-ALLOW_PATH_RE='(^|/)(fixtures|testdata|node_modules)/'
 
 if [ "${1:-}" = "--branch-diff" ] && [ "$#" -eq 1 ]; then
   bd_tip="${PRE_COMMIT_TO_REF:-HEAD}"
@@ -80,98 +78,59 @@ ref="$1"; shift
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 top=$(git rev-parse --show-toplevel) || exit 2
 
-TEST_HELPER_RE=$(awk -F'\t' '$1 == "test" { print $2; exit }' "$HERE/../lint/ticket-ref-allow.tsv" 2>/dev/null)
-[ -n "$TEST_HELPER_RE" ] || { echo "check-added-unwired: no test row in $HERE/../lint/ticket-ref-allow.tsv, cannot evaluate" >&2; exit 2; }
+. "$HERE/check-live-caller.sh" || exit 2
+lc_load_test_row || exit 2
 
 # prim-ok: the suite copies this script into fixture trees that carry no scripts/lib, so it cannot source prim.sh
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/added-unwired.XXXXXX") || exit 2
 trap 'rm -rf "$tmp"' EXIT
 
-show() { git show "$ref:$1" 2>/dev/null; }
-exists() { git cat-file -e "$ref:$1" 2>/dev/null; }
-# whole-basename match: not-foo.sh must not reference foo.sh
-bn_re() { printf '(^|[^A-Za-z0-9._-])%s([^A-Za-z0-9._-]|$)' "${1//./\\.}"; }
+show() { lc_show "$@"; }
+exists() { lc_exists "$@"; }
+bn_re() { lc_bn_re "$@"; }
+is_pending() { lc_is_pending "$@"; }
 
-# is_pending <path> — the path is an added file still judged unwired (literal match)
-is_pending() { P="$1" awk -F'|' '$2 == ENVIRON["P"] {f=1} END {exit !f}' "$tmp/pending"; }
-
-# brace_expand <word> — the word's {a,b} alternatives one per line (call under set -f);
-# a word with no comma group, or a nested one, is printed unchanged
 brace_expand() {
   local w="$1" pre rest in post a
   case "$w" in *\{*,*\}*) ;; *) printf '%s\n' "$w"; return ;; esac
   pre="${w%%\{*}"; rest="${w#*\{}"; in="${rest%%\}*}"; post="${rest#*\}}"
   case "$in" in *\{*) printf '%s\n' "$w"; return ;; esac
-  while :; do  # parameter-expansion split keeps an empty alternative ({,src/})
+  while :; do
     a="${in%%,*}"; brace_expand "$pre$a$post"
     case "$in" in *,*) in="${in#*,}" ;; *) break ;; esac
   done
 }
 
-# workflow_runs <path> — a .github/workflows file at <ref> names <path> in a run step:
-# on the step's own run: line, or on a line of its block scalar (run: |)
-workflow_runs() {
-  local esc wf
-  esc=$(printf '%s' "$1" | sed 's/[][\.*^$+?(){}|]/\\&/g')
-  while IFS= read -r wf; do
-    case "$wf" in *.yml|*.yaml) ;; *) continue ;; esac
-    show "$wf" | RE="(^|[ '\"(=])(\./)?$esc([^A-Za-z0-9._/-]|\$)" awk '
-      function ind(s) { match(s, /^ */); return RLENGTH }
-      { c = $0; sub(/[ \t]#.*/, "", c) }
-      envk && /^ *[^ #]/ && ind($0) <= envk { envk = 0 }
-      envk { next }
-      /^ *(env|with|defaults|inputs|outputs|secrets):[ \t]*$/ { envk = ind($0); inrun = 0; next }
-      /^ *(- +)?run:/ {
-        k = index($0, "run:") - 1
-        if (substr(c, k + 5) ~ ENVIRON["RE"]) found = 1
-        inrun = 1; next
-      }
-      inrun && /^ *$/ { next }
-      inrun && /^ *#/ { next }
-      inrun && ind($0) > k { if (c ~ ENVIRON["RE"]) found = 1; next }
-      { inrun = 0 }
-      END { exit !found }' && return 0
-  done < <(git ls-tree --name-only "$ref" -- .github/workflows/)
-  return 1
-}
-
-# one flag before node's --test: only these take a value word (--import tsx, -r ./x.js);
-# any other flag is bare, so `node --no-warnings build.js --test` is not a runner
 node_flag='(--(import|loader|experimental-loader|require|conditions)([ =][^ -][^ ]*)|-r +[^ -][^ ]*|--[a-z-]+(=[^ ]*)?)'
 
-# pkg_runs <pkg dir, "" = root> <file> — the package.json test script runs a known
-# runner whose discovery reaches <file> (path args narrow it; bare = whole package)
 pkg_runs() {
   local pd="$1" f="$2" ts rel tok tok0 prev="" pre reach have=0 hit=0 pj="package.json"
   [ -z "$pd" ] || pj="$pd/package.json"
   ts=$(show "$pj" | jq -r '.scripts.test // empty' 2>/dev/null)
-  # a runner counts only as the start of a command (echo bun test runs nothing)
   printf '%s\n' "$ts" | sed -E 's/&&|;|\|\|?/\n/g' \
     | sed -E 's/^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]+[[:space:]]+)*((npx|bunx|pnpm exec|yarn)[[:space:]]+)?//' \
     | grep -qE "^(bun test|node( +$node_flag)* +--test|vitest|jest)([[:space:]]|\$)" || return 1
-  case "$ts" in  # node --test globs only reach JS unless the script loads a TS transform
+  case "$ts" in
     *"bun test"*|*vitest*|*jest*) ;;
     *) case "${f##*/}" in *.js|*.mjs|*.cjs) ;; *) case "$ts" in *strip-types*|*tsx*|*--import*|*--loader*) ;; *) return 1 ;; esac ;; esac ;;
   esac
   rel="$f"; [ -z "$pd" ] || rel="${f#"$pd"/}"
-  # only the words after the runner, up to the next command, can narrow discovery
   ts=$(printf '%s' "$ts" | sed -E "s/.*(bun test|node( +$node_flag)* +--test([[:space:]]|\$)|vitest( run)?|jest)//; s/(&&|;|\\|).*//")
   set -f
   for tok0 in $ts; do for tok in $(brace_expand "${tok0//[\"\']/}"); do
     tok="${tok#./}"
     case "$tok" in -*|'&&'|';'|'|'|'||'|'') prev="$tok"; continue ;; esac
-    # a bare word is a path when it exists, or when it is not an option's value (--reporter dot)
     case "$tok" in *[/*?\{[]*) ;; *) exists "${pd:+$pd/}$tok" || case "$prev" in -*) prev="$tok"; continue ;; esac ;; esac
     prev="$tok"
     have=1
-    case "$tok" in  # a glob narrows to the directory before its first wildcard segment
+    case "$tok" in
       *[*?\{[]*) pre="${tok%%[*?\{[]*}"; case "$pre" in */) pre="${pre%/}" ;; */*) pre="${pre%/*}" ;; *) pre="" ;; esac ;;
       *) pre="${tok%/}" ;;
     esac
     [ "$pre" != . ] || pre=""
     case "$rel" in "$pre"|"$pre"/*) reach=1 ;; *) reach=0 ;; esac
     [ -n "$pre" ] || reach=1
-    case "$tok" in  # a glob must also match the file itself (braces: directory narrowing only)
+    case "$tok" in
       *\{*) ;;
       *[*?[]*)
         # shellcheck disable=SC2254  # the glob is the point: the arg's wildcards match the file
@@ -183,7 +142,6 @@ pkg_runs() {
   [ "$have" -eq 0 ] || [ "$hit" -eq 1 ]
 }
 
-# kind_of <path> — hook|hooklib|suite|skill|script|none
 kind_of() {
   local p="$1" b="${1##*/}"
   case "$p" in *SKILL.md) printf skill; return ;; esac
@@ -214,8 +172,8 @@ hook_allow=$(show scripts/testing/unwired-hooks-allowlist.txt | awk -F'|' '$1 !~
 runner="$tmp/run-shell-tests.sh"
 show scripts/ci/run-shell-tests.sh > "$runner"
 
-judge() {  # <path> <kind> -> prints a reason when unwired
-  local p="$1" k="$2" b="${1##*/}" d plug imp generic_pat
+judge() {
+  local p="$1" k="$2" b="${1##*/}" d plug sa
   case "$k" in
     hook)
       grep -qE -- "$(bn_re "$b")" <<<"$wiring_text" && return 0
@@ -227,17 +185,14 @@ judge() {  # <path> <kind> -> prints a reason when unwired
           case "$p" in scripts/*|templates/*|marketplace/*|packaging/*) ;; *) workflow_runs "$p" && return 0; echo "outside the runner's scan roots, so run-shell-tests.sh never finds it"; return 0 ;; esac
           [ -s "$runner" ] || { echo "cannot read scripts/ci/run-shell-tests.sh at $ref"; return 0; }
           crc=0; cov=$(bash "$HERE/../handover/suite-coverage.sh" --runner "$runner" --root "$top" "$p" 2>&1) || crc=$?
-          # the helper's own exit status decides: its error text can itself contain "nightly only"
           { [ "$crc" -eq 0 ] && printf '%s\n' "$cov" | grep -qE 'runs in PR CI|nightly only|superseded by'; } \
             || echo "run-shell-tests.sh skips it (SKIP_LIST) or cannot classify it (suite-coverage.sh rc=$crc: ${cov%%$'\n'*})" ;;
         *)
-          # a node/bun test file is run by a wrapper that names it, when that wrapper is itself wired
           git grep -lIE -e "$(bn_re "$b")" "$ref" -- . ':(exclude)handovers' 2>/dev/null | sed "s#^$ref:##" | grep -vxF "$p" > "$tmp/refs" || true
           while IFS= read -r r; do
             [ -n "$r" ] || continue
             is_pending "$r" || return 0
           done < "$tmp/refs"
-          # a CI job that runs the test command on a directory above it
           d="${p%/*}"
           while :; do
             dre=$(printf '%s' "$d" | sed 's/[.+]/\\&/g')
@@ -255,7 +210,6 @@ judge() {  # <path> <kind> -> prints a reason when unwired
           echo "no wired file names it and no package.json test script above it runs a runner that discovers it" ;;
       esac ;;
     hooklib)
-      # a library under scripts/hooks/<subdir>/ is sourced by a wired hook (or another live library)
       pat="$(bn_re "$b")"
       git grep -lIE -e "$pat" "$ref" -- scripts/hooks 2>/dev/null | sed "s#^$ref:##" | grep -vxF "$p" > "$tmp/refs" || true
       while IFS= read -r r; do
@@ -281,48 +235,40 @@ judge() {  # <path> <kind> -> prints a reason when unwired
         esac
       fi ;;
     script)
-      local LC_ALL=C proof_path='^scripts/proof/checks/[A-Z][A-Z0-9]*-[0-9]+[.]sh$'
+      local LC_ALL=C proof_path='^scripts/proof/checks/[a-z][a-z0-9]*/[0-9]+[.]sh$'
       if [[ $p =~ $proof_path ]] &&
          show scripts/proof/run.sh | grep -Fx 'CHECKS=scripts/proof/checks' >/dev/null; then
         return 0
       fi
-      pat="$(bn_re "$b")"; generic_pat=""
-      case "$b" in  # TS/JS import without the extension: from './sector.js', require('./sector')
-        *.ts|*.tsx|*.js|*.mjs)
-          # a generic stem (index, utils) also needs its directory: any './index' would wire it
-          case "${b%.*}" in
-            index|utils|util|helpers|types|main|config|constants|common)
-              imp="${p%/*}"; imp="${imp##*/}/${b%.*}"; imp="${imp//./\\.}"
-              pat="$pat|/${imp}(\\.[jt]sx?|\\.mjs)?['\"]"
-              # a sibling's ./index is this file; any other ./index is not
-              generic_pat="['\"]\\./${b%.*}(\\.[jt]sx?|\\.mjs)?['\"]" ;;
-            *) imp="${b%.*}"; imp="${imp//./\\.}"; pat="$pat|/${imp}(\\.[jt]sx?|\\.mjs)?['\"]" ;;
-          esac ;;
-      esac
-      if printf '%s\n' "$p" | grep -qE "$TEST_HELPER_RE"; then
-        # a test helper is reached by the suite that uses it
-        git grep -lIE -e "$pat" "$ref" -- . ':(exclude)handovers' 2>/dev/null
-      else
-        git grep -lIE -e "$pat" "$ref" -- . ':(exclude)handovers' ':(exclude,glob)**/test-*' ':(exclude,glob)**/*.test.*' 2>/dev/null
-      fi | sed "s#^$ref:##" | grep -vxF "$p" > "$tmp/refs" || true
-      if [ -n "$generic_pat" ]; then
-        if printf '%s\n' "$p" | grep -qE "$TEST_HELPER_RE"; then
-          git grep -lIE -e "$generic_pat" "$ref" -- "${p%/*}" 2>/dev/null
-        else
-          git grep -lIE -e "$generic_pat" "$ref" -- "${p%/*}" ':(exclude,glob)**/test-*' ':(exclude,glob)**/*.test.*' 2>/dev/null
-        fi | sed "s#^$ref:##" | while IFS= read -r r; do [ "${r%/*}" = "${p%/*}" ] && [ "$r" != "$p" ] && printf '%s\n' "$r"; done >> "$tmp/refs"
+      local driver_path='^scripts/evidence/drivers/[a-z][a-z0-9]*/[0-9]+[.]sh$'
+      if [[ $p =~ $driver_path ]] &&
+         show scripts/evidence/record.sh | grep -Fx 'DRIVERS=scripts/evidence/drivers' >/dev/null; then
+        return 0
       fi
-      # an added referencer still unwired itself does not count
-      while IFS= read -r r; do
-        [ -n "$r" ] || continue
-        # sample data names scripts without running them
-        printf '%s\n' "$r" | grep -qE "$ALLOW_PATH_RE" && continue
-        # a doc the same PR adds only describes the file; it is not independent wiring
-        case "$r" in *.md|*.txt|*.rst|*.adoc) grep -qxF -- "$r" "$tmp/added" && continue ;; esac
-        is_pending "$r" || return 0
-      done < "$tmp/refs"
-      echo "no wiring, runner, CI job or wired script names it" ;;
+      sa=$(standalone_verdict "$p")
+      case "$sa" in ok) return 0 ;; refused:*) echo "${sa#refused:}"; return 0 ;; esac
+      lc_live "$p" && return 0
+      echo "no live executable caller names it (prose, comments, tests and dead islands do not count)" ;;
   esac
+}
+
+standalone_verdict() {
+  local p="$1" b="${1##*/}" decl rem
+  decl=$(show "$p" | sed -n '2,8p' | grep -E '^#[[:space:]]*standalone-cli:[[:space:]]*(operator|chief)[[:space:]]+(—|–|-+)[[:space:]]*[^[:space:]]') || return 0
+  [ -n "$decl" ] || return 0
+  case "$b" in
+    check-*|guard-*|block-*|gate-*|policy-*|drift-*|budget-*|*-check.*|*-guard.*|*-block.*|*-gate.*|*-policy.*|*-drift.*|*-budget.*)
+      echo "refused:a standalone-cli declaration is refused on check/guard/block/gate/policy/drift/budget scripts ($b): give it a live caller"; return 0 ;;
+  esac
+  case "$p" in
+    scripts/ci/*|scripts/hooks/*|scripts/lint/*)
+      echo "refused:a standalone-cli declaration is refused under scripts/ci, scripts/hooks and scripts/lint ($p): give it a live caller"; return 0 ;;
+  esac
+  rem=$(printf '%s\n' "${ADDED_UNWIRED_PR_BODY:-}" | awk 'f && /^[[:space:]]*#/ {f=0} tolower($0) ~ /^[[:space:]>*#-]*remaining:/ {f=1; h=($0 ~ /^[[:space:]]*#/ && tolower($0) ~ /remaining:[[:space:]]*$/)} f && !h && /^[[:space:]]*$/ {f=0} f' | tr '[:upper:]' '[:lower:]')
+  if grep -qE '(^|[^a-z0-9])(accumulat[a-z]*|shadow[- ]?(log|eval|rows?|runs?|scor[a-z]*)|collect[a-z]* (rows|samples|data|telemetry)|telemetry rows|cutover once|after .* rows)([^a-z0-9]|$)' <<<"$rem"; then
+    echo "refused:a standalone-cli declaration is refused when the PR's Remaining: line promises runtime accumulation ($p): wire a caller so rows can accumulate"; return 0
+  fi
+  echo ok
 }
 
 git cat-file -e "$ref^{commit}" 2>/dev/null || { echo "check-added-unwired: cannot read $ref" >&2; exit 2; }
@@ -338,7 +284,6 @@ for f in "$@"; do
   printf '%s|%s\n' "$k" "$f" >> "$tmp/pending"
 done
 
-# Fixpoint: an added library counts once a wired added script sources it.
 report=""
 changed=1
 while [ "$changed" -eq 1 ]; do

@@ -20,26 +20,26 @@ git -C "$REPO" config user.name t
 git -C "$REPO" config commit.gpgsign false
 
 n=0
-merge() { # <date> <subject> [body]
+merge() {
   n=$((n + 1))
   GIT_AUTHOR_DATE="$1T12:00:00Z" GIT_COMMITTER_DATE="$1T12:00:00Z" \
     git -C "$REPO" commit -q --allow-empty -m "$2 (#$n)" -m "${3:-body}"
 }
 
-merge 2026-08-01 'fix(hooks): [HIMMEL-1] outside the window' 'main is red
+merge 2026-08-01 'fix(hooks): [ACME-1] outside the window' 'main is red
 worker-burn: calls=1 avg-ctx=1k first-turn=1k compactions=5'
-merge 2026-09-02 'fix(hooks): [HIMMEL-10] tighten the write fence' 'worker-burn: calls=9 avg-ctx=1k first-turn=1k compactions=2'
-merge 2026-09-03 'fix: [HIMMEL-10] guard misses a shape' 'worker-burn: calls=9 avg-ctx=1k first-turn=1k compactions=0'
-merge 2026-09-04 'fix(docs): [HIMMEL-10] prune history comments' 'fixes-main-red: #2
+merge 2026-09-02 'fix(hooks): [ACME-10] tighten the write fence' 'worker-burn: calls=9 avg-ctx=1k first-turn=1k compactions=2'
+merge 2026-09-03 'fix: [ACME-10] guard misses a shape' 'worker-burn: calls=9 avg-ctx=1k first-turn=1k compactions=0'
+merge 2026-09-04 'fix(docs): [ACME-10] prune history comments' 'fixes-main-red: #2
 worker-burn: calls=9 avg-ctx=1k first-turn=1k compactions=1'
-merge 2026-09-05 'feat(chief): [HIMMEL-11] new verb' 'worker-burn: calls=9 avg-ctx=1k first-turn=1k compactions=0'
-merge 2026-09-06 'chore: [HIMMEL-12] bump' 'no burn line here'
-merge 2026-09-07 'Revert "feat(x): [HIMMEL-11] new verb"' 'red main after merge'
-merge 2026-09-08 'feature-flag: [HIMMEL-13] not a feat prefix'
+merge 2026-09-05 'feat(chief): [ACME-11] new verb' 'worker-burn: calls=9 avg-ctx=1k first-turn=1k compactions=0'
+merge 2026-09-06 'chore: [ACME-12] bump' 'no burn line here'
+merge 2026-09-07 'Revert "feat(x): [ACME-11] new verb"' 'red main after merge'
+merge 2026-09-08 'feature-flag: [ACME-13] not a feat prefix'
 
 out="$(bash "$SCRIPT" --repo "$REPO" --ref main --since 2026-09-01 --until 2026-09-30 2>&1)"
 rc=$?
-check() { # <name> <cmd...>
+check() {
   local name="$1"; shift
   if "$@"; then ok "$name"; else bad "$name: $out"; fi
 }
@@ -49,7 +49,7 @@ check "counts only in-window merges" grepq "$out" -x 'merges: 7'
 check "fix share counts fix vs feat subjects" grepq "$out" -x 'fix-share: fix=3 feat=1 share=42%'
 check "guard churn counts fix(hooks) and guard subjects" grepq "$out" -x 'guard-churn: 2'
 check "compaction share reads compactions= from bodies" grepq "$out" -x 'compaction-share: compacted=2 runs=4 share=50%'
-check "sprawl names the ticket with the most merges" grepq "$out" -x 'sprawl: HIMMEL-10 merges=3'
+check "sprawl names the ticket with the most merges" grepq "$out" -x 'sprawl: ACME-10 merges=3'
 check "red-main counts bodies that mention a red main" grepq "$out" -x 'red-main: 2'
 
 out="$(bash "$SCRIPT" --repo "$REPO" --ref main --since 2026-07-01 --until 2026-08-31 2>&1)"
@@ -65,9 +65,9 @@ git init -q -b main "$REPO"
 git -C "$REPO" config user.email t@example.com
 git -C "$REPO" config user.name t
 git -C "$REPO" config commit.gpgsign false
-merge 2026-09-10 'feat: [HIMMEL-20] in the window, under skewed history'
-for i in $(seq 1 8); do merge 2020-01-01 "chore: [HIMMEL-21] skewed date $i"; done
-merge 2026-09-20 'feat: [HIMMEL-22] in the window at the tip'
+merge 2026-09-10 'feat: [ACME-20] in the window, under skewed history'
+for i in $(seq 1 8); do merge 2020-01-01 "chore: [ACME-21] skewed date $i"; done
+merge 2026-09-20 'feat: [ACME-22] in the window at the tip'
 out="$(bash "$SCRIPT" --repo "$REPO" --ref main --since 2026-09-01 --until 2026-09-30 2>&1)"
 check "a run of skewed older dates does not stop the walk" grepq "$out" -x 'merges: 2'
 

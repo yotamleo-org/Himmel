@@ -91,7 +91,7 @@ cmd_run() {
     if ! live="$(live_workers)"; then
         say "DEFERRED station-update: the live-worker census failed, so a worker may be live; the next pass retries"
     elif [ -n "$live" ]; then
-        say "DEFERRED station-update: worker sessions are live; the next pass retries"
+        say "DEFERRED station-update: workers are live; the next pass retries"
         printf '  %s\n' "$live"
     else
         if [ -n "${VMCAD_UPDATE_CMD:-}" ]; then out="$("$VMCAD_UPDATE_CMD" 2>&1)"; rc=$?
@@ -104,8 +104,6 @@ cmd_run() {
     return 0
 }
 
-# "no crontab for <user>" is an empty table; any other read failure is an error
-# (installing over it would drop the operator's other jobs).
 cron_read() {
     local err
     CRON_TAB=""
@@ -147,7 +145,6 @@ cmd_arm() {
     command -v "$CRONTAB_BIN" >/dev/null 2>&1 || { echo "ERR vm-maintain-cadence: '$CRONTAB_BIN' not on PATH" >&2; return 2; }
     root="$(resolve_primary)" || { echo "ERR vm-maintain-cadence: cannot resolve the primary checkout" >&2; return 2; }
     bash_bin="$(command -v bash)"
-    # cron has no HANDOVER_DIR (the live-worker census needs it): the shell's value wins, else the primary checkout's .env
     if [ -z "${HANDOVER_DIR:-}" ]; then load_dotenv --root "$root" HANDOVER_DIR >/dev/null 2>&1 || true; fi
     cron_read || return 4
     if [ -n "$(cron_entry)" ] && [ "$ARM_FORCE" -eq 0 ]; then
@@ -155,7 +152,6 @@ cmd_arm() {
         return 3
     fi
     runner="$RUNNER_DIR/vm-maintain-cadence.sh"
-    # cron reads an unescaped % as a newline, even inside quotes.
     ARM_ENTRY="${time#*:} ${time%:*} * * $day \"${runner//%/\\%}\" # $TASK_NAME"
     if [ "$dry" -eq 1 ]; then
         echo "DRY vm-maintain-cadence: would write $runner and install: $ARM_ENTRY"

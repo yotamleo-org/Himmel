@@ -49,7 +49,6 @@
 #
 # bash 3.2-safe.
 set -uo pipefail
-# a relative-entry copy that is not the anchor's hands off to it.
 case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; esac
 . "$_ah_d/anchor-handoff.sh" || exit 2
 
@@ -61,10 +60,6 @@ while [ $# -gt 0 ]; do case "$1" in
   *) echo "orphan-check.sh: unknown arg $1" >&2; exit 2 ;;
 esac; done
 
-# Derived EXACTLY like write-verdicts.sh and the runbook fences:
-# --git-common-dir is the SHARED git dir across every worktree in the checkout,
-# so both scratch files are branch-scoped -- himmel runs
-# concurrent /pr-check by design and unscoped files would race.
 gd=$(git rev-parse --git-common-dir 2>/dev/null) || gd=""
 [ -n "$gd" ] || { echo "orphan-check.sh: not a git repository (cannot resolve --git-common-dir) -- refusing." >&2; exit 3; }
 
@@ -78,7 +73,6 @@ orphan_count=0
 if [ -s "$prior_file" ]; then
     orphan_out=$(awk -v agg="$agg_file" '
         BEGIN {
-            # Build set B (aggregate IDs) from the file the session wrote.
             while ((getline line < agg) > 0)
                 if (line ~ /^VERDICT \[/) {
                     id = line
@@ -87,7 +81,6 @@ if [ -s "$prior_file" ]; then
                 }
             close(agg)
         }
-        # Main input = prior-blocking (phase-A) file. SAME parse as step 4.
         /^VERDICT \[/ {
             id = $(0)
             sub(/^VERDICT \[/, "", id); sub(/\].*/, "", id)
@@ -97,8 +90,6 @@ if [ -s "$prior_file" ]; then
     ' "$prior_file" 2>/dev/null) || orphan_out=""
     orphan_count=$(printf '%s\n' "$orphan_out" | awk -F'=' '/^ORPHAN_COUNT=/{print $(2); exit}')
     case "$orphan_count" in ''|*[!0-9]*) orphan_count=0 ;; esac
-    # Surface each orphan ID to the operator (stderr diagnostics) -- a
-    # phase-A candidate dropped from the carry-forward.
     printf '%s\n' "$orphan_out" | while read -r oline; do
         case "$oline" in
             ORPHAN_COUNT=*) ;;

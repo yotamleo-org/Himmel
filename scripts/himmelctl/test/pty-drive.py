@@ -1,11 +1,6 @@
 #!/usr/bin/env python3
 # pty-drive.py <transcript> <rules.json> -- <cmd> [args...]
-#
-# Runs <cmd> on a real PTY (so the kernel line discipline echoes typed bytes,
-# exactly like a terminal) and answers each prompt from rules.json:
-# [[regex, reply], ...], first match on the output since the last reply wins,
-# no match replies with a bare Enter. Everything the terminal showed is written
-# to <transcript>. Exit status is the child's.
+# Runs <cmd> on a real PTY, answers each prompt from rules.json ([[regex, reply], ...]) and writes the terminal output to <transcript>.
 import json
 import os
 import pty

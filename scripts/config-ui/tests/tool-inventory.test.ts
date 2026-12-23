@@ -45,7 +45,7 @@ function station() {
     mcpServers: { graphify: { args: ["SECRET-ARG-3"], env: { K: "SECRET-ENV-2" } }, context7: { url: "https://SECRET-URL.invalid" } },
     projects: { [repo]: { disabledMcpServers: ["context7"] } },
   });
-  json(join(home, ".himmel", "launch-profiles", "mcp-aaa", "console.mcp.json"), { mcpServers: { qmd: { env: { Q: "SECRET-ENV-3" } }, "himmel-bus": {} } });
+  json(join(home, ".himmel", "launch-profiles", "mcp-aaa", "chief.mcp.json"), { mcpServers: { qmd: { env: { Q: "SECRET-ENV-3" } }, "himmel-bus": {} } });
   json(join(home, ".himmel", "launch-profiles", "mcp-bbb", "chief.mcp.json"), { mcpServers: { qmd: {} } });
   put(join(home, "bin", "rtk"), "#!/bin/sh\necho 'rtk 9.9.9'\n"); chmodSync(join(home, "bin", "rtk"), 0o755);
   return { home, repo, env: { HOME: home, HIMMEL_REPO: repo, PATH: join(home, "bin") } };
@@ -160,7 +160,6 @@ test("a malformed plugin MCP or hooks file reads error with no count, never a sc
   for (const id of ["mcp-plugins", "plugin-items"]) expect(src[id]).toMatchObject({ state: "error", found: null });
 });
 
-// A hook that skips itself is not a double, a declared dual is not a false one, a real duplicate still is.
 function layered() {
   const dir = mkdtempSync(join(tmpdir(), "tool-inventory-layers-")); dirs.push(dir);
   const home = join(dir, "home"), repo = join(dir, "repo"), guard = join(dir, "guard"), ops = join(dir, "ops");
@@ -218,4 +217,17 @@ test("a third wiring of the declared dual, or a command that only names the proj
   const rows = (name: string) => scanToolInventory(env, 0).hooks.filter((h: any) => h.name === name);
   expect(rows("redirect-webfetch-walled-hosts.sh").map((h: any) => [h.runs_twice, h.declared_dual])).toEqual([[true, undefined], [true, undefined], [true, undefined]]);
   expect(rows("real-twin.sh").map((h: any) => h.runs_twice)).toEqual([true, true]);
+});
+
+test("the local settings file is a layer: its hook is listed and its enabledPlugins count", async () => {
+  const { scanToolInventory } = await import("../tool-inventory");
+  const { env, repo } = station();
+  json(join(repo, ".claude", "settings.local.json"), {
+    enabledPlugins: { "beta@mk": true },
+    hooks: { PreToolUse: [{ matcher: "Read", hooks: [{ type: "command", command: "bash scripts/hooks/local-only.sh" }] }] },
+  });
+  const inv = scanToolInventory(env, 0);
+  expect(inv.sources.find((s: any) => s.id === "hooks-local")).toMatchObject({ state: "ok", found: { wirings: 1, scripts: 1 } });
+  expect(inv.hooks.find((h: any) => h.name === "local-only.sh")).toMatchObject({ source: "local", wired: [["PreToolUse", "Read"]] });
+  expect(inv.tools.find((t: any) => t.name === "beta:two")).toMatchObject({ source: "beta@mk" });
 });

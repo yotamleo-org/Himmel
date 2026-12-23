@@ -1,36 +1,118 @@
+import { stripBacklog } from '../backlog.js';
 import type { Command } from 'commander';
 import { request } from '../client.js';
 import { browseLine } from '../browse-line.js';
 import { writeJiraBreadcrumb } from '../breadcrumb.js';
 import type { JiraTransition } from '../types.js';
 import { readAdmissions } from './admissions-ledger.js';
-import { parseFrozen } from './version-freeze.js';
+import { parseFrozen, probes, type OwedRow } from './version-freeze.js';
+import { statSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { earliestUnreleased, fetchVersions, projectFromKey, setFixVersion } from './versions.js';
 import { admits } from '../release/admits.js';
 import { fileCloseIntake, mergedPrOf, requestLine } from '../release/close-placement.js';
 import { isPhaseLabel, phaseSwap } from '../phase.js';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { renderIssue, type MirrorIssue } from './mirror.js';
+import { defaultRoot, renderIssue, type MirrorIssue } from './mirror.js';
 import { DROP_ONLY, isDropClose, keepCheck, KeepRecordRefused, KeepUsage, openOnly } from './keep-gate.js';
 
-// Jira's transitions list names the status each one lands on; the shared
-// JiraTransition type does not declare it.
 type TargetedTransition = JiraTransition & { to?: { name?: string } };
+const destination = (t: TargetedTransition) => t.to?.name ?? t.name;
+const isDone = (t: TargetedTransition) =>
+  t.name.toLowerCase() === 'done' || destination(t).toLowerCase() === 'done';
 
 export function findTransition(
   transitions: JiraTransition[],
   name: string,
+  destinationOnly = false,
 ): JiraTransition | undefined {
-  return transitions.find(
-    (t) => t.name.toLowerCase() === name.toLowerCase(),
-  );
+  const target = name.toLowerCase();
+  const action = transitions.find((t) => t.name.toLowerCase() === target);
+  if (!destinationOnly && action) return action;
+  return transitions.find((t: TargetedTransition) => t.to?.name?.toLowerCase() === target);
 }
 
 export class TransitionNotFound extends Error {
   constructor(readonly status: string, readonly available: string[]) {
     super(`Transition "${status}" not found. Available:\n${available.map((n) => `- ${n}`).join('\n')}`);
   }
+}
+
+export class OpenProofRefused extends Error {}
+
+const CLOSE_FACTS = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'handover', 'chief-kit', 'close-facts.sh');
+const UNFULFILLED = new Set(['wont do', "won't do", 'wont fix', "won't fix", 'closed', 'cancelled', 'duplicate', 'rejected']);
+export const isUnfulfilled = (t: { name: string; to?: { name?: string } }): boolean =>
+  UNFULFILLED.has(t.name.toLowerCase()) || UNFULFILLED.has((t.to?.name ?? '').toLowerCase());
+
+function ledgerPath(): string {
+  try {
+    return join(probes.bucket(), 'owed.jsonl');
+  } catch {
+    return '';
+  }
+}
+
+function unfulfilledGuard(key: string, match: TargetedTransition, already: boolean, o: { rehomeTo?: string; operatorWaive?: string; guarded?: boolean }): string[] {
+  if (!isUnfulfilled(match)) {
+    if (o.rehomeTo !== undefined || o.operatorWaive !== undefined) throw new KeepUsage('--rehome-to and --operator-waive apply only to a wont do, wont fix, Closed, cancelled, duplicate or rejected close');
+    return [];
+  }
+  return already || o.guarded ? [] : closeTargetGuard(key, unfulfilledStatus(match), o);
+}
+
+export const unfulfilledStatus = (t: { name: string; to?: { name?: string } }): string =>
+  UNFULFILLED.has(t.name.toLowerCase()) ? t.name : t.to?.name ?? t.name;
+
+const TRANSITION_HINT = 'Move them with --rehome-to <KEY>, or have the operator waive them with --operator-waive "<reason>". The transition was not sent.';
+
+export function closeTargetGuard(key: string, status: string, o: { rehomeTo?: string; operatorWaive?: string }, hint: string = TRANSITION_HINT): string[] {
+  const mirror = process.env.TICK_TRACKER_MIRROR_DIR || defaultRoot(projectFromKey(key));
+  const flags = [...(o.rehomeTo === undefined ? [] : ['--rehome-to', o.rehomeTo]), ...(o.operatorWaive === undefined ? [] : ['--operator-waive', o.operatorWaive])];
+  const r = spawnSync('bash', ['-c', '. "$1" || exit 3; shift; close_target_guard "$@"', 'bash', CLOSE_FACTS, key, status, ledgerPath(), mirror, ...flags], { encoding: 'utf8' });
+  const lines = (r.stdout ?? '').split('\n').filter(Boolean);
+  if (r.status === 0) return lines;
+  if (r.status === 1) {
+    throw new KeepRecordRefused([
+      ...lines,
+      `REFUSED ${key} → ${status}: open deferrals or proofs point at this ticket.`,
+      hint,
+    ].join('\n'));
+  }
+  if (r.status === 2) throw new KeepUsage(o.rehomeTo === undefined ? '--operator-waive takes a non-empty reason' : '--rehome-to takes another ticket key and --operator-waive takes a non-empty reason');
+  throw new Error(`close guard did not run (exit ${r.status ?? r.signal}): ${(r.stderr ?? '').trim().split('\n')[0]}`);
+}
+
+function openProofRows(key: string): string | undefined {
+  let bucket: string;
+  try {
+    bucket = probes.bucket();
+  } catch {
+    return undefined;
+  }
+  const ledger = join(bucket, 'owed.jsonl');
+  try {
+    statSync(ledger);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    return `the owed ledger is unreadable (${(e as Error).message.split('\n')[0]}), so open proof rows cannot be ruled out`;
+  }
+  let rows: OwedRow[];
+  try {
+    rows = probes.owedOpen(bucket);
+  } catch (e) {
+    return `the owed ledger is unreadable (${(e as Error).message.split('\n')[0]}), so open proof rows cannot be ruled out`;
+  }
+  const open = rows.filter((r) => r.kind === 'proof' && r.action !== 'notify' && r.key === key);
+  if (open.length === 0) return undefined;
+  return `open proof owed: ${open.map((r) => `${r.id} "${(r.text ?? '').replace(/\s+/g, ' ').trim()}"`).join('; ')}`;
+}
+
+function refuseOpenProof(key: string, match: TargetedTransition, exempt: boolean): void {
+  if (exempt || !isDone(match)) return;
+  const owed = openProofRows(key);
+  if (owed) throw new OpenProofRefused(`${key} stays open: ${owed}. Close each with its PROOF result, or bind the decision with --proof.`);
 }
 
 export interface TransitionResult {
@@ -54,18 +136,16 @@ export interface TransitionResult {
 export async function transitionIssue(
   key: string,
   status: string,
-  options: { version: boolean; recover?: boolean; ruling?: string; dryRun?: boolean },
+  options: { version: boolean; destinationOnly?: boolean; beforePost?: () => Promise<void>; backlogLabel?: 'retain' | 'require-removal'; recover?: boolean; ruling?: string; dryRun?: boolean; proofBound?: boolean; rehomeTo?: string; operatorWaive?: string; guarded?: boolean },
   req: typeof request = request,
 ): Promise<TransitionResult> {
-  // `recover` is set only by `jira transition --proof`: the chief's decision settles after the status is actually where it asked,
-  // so a ticket already there (a lost response, a restart, a KEEP on a To Do ticket) is not transitioned again. Every other caller
-  // keeps the original behavior: a status the transitions list lacks is TransitionNotFound and a POST error is the error.
   const readStatus = () => req<{ key?: string; fields?: { status?: { name?: string; statusCategory?: { key?: string } } } }>('GET', `/issue/${key}?fields=status`);
   const before = options.recover ? await readStatus() : undefined;
   const already = before?.fields?.status?.name?.toLowerCase() === status.toLowerCase();
   const { transitions } = await req<{ transitions: JiraTransition[] }>('GET', `/issue/${key}/transitions`);
-  const match = findTransition(transitions, status) ?? (already ? { id: '', name: before?.fields?.status?.name ?? status } : undefined);
+  const match = findTransition(transitions, status, options.destinationOnly) ?? (already ? { id: '', name: before?.fields?.status?.name ?? status } : undefined);
   if (!match) throw new TransitionNotFound(status, transitions.map((t) => t.name));
+  refuseOpenProof(key, match, already || Boolean(options.proofBound));
   const drop = isDropClose(match);
   if ((options.ruling !== undefined || options.dryRun) && !drop) throw new KeepUsage(DROP_ONLY);
   let cleared: string | undefined;
@@ -78,9 +158,10 @@ export async function transitionIssue(
       throw new KeepUsage(openOnly(key, now.name));
     }
   }
+  for (const line of unfulfilledGuard(key, match, already, options)) console.log(line);
   if (options.dryRun) return { name: match.name, dryRun: true };
   let unstamped: string | undefined;
-  if (options.version && match.name.toLowerCase() === 'done') {
+  if (options.version && isDone(match)) {
     const fixVersions = (
       await req<{ fields: { fixVersions?: Array<{ name?: string }> } }>('GET', `/issue/${key}?fields=fixVersions`)
     ).fields.fixVersions;
@@ -106,19 +187,17 @@ export async function transitionIssue(
       }
     }
   }
-  // Read first on recovery; a status already confirmed is never transitioned twice.
   let lost: Error | undefined;
   if (!already) {
     try {
+      await options.beforePost?.();
       await req('POST', `/issue/${key}/transitions`, { transition: { id: match.id } });
     } catch (e) {
-      // Only a transport failure is ambiguous (the POST may have landed); the readback below decides. A server answer
-      // (HTTP 4xx/5xx, a refused token) is definite and surfaces unchanged.
       if (!options.recover || !isAmbiguous(e)) throw e;
       lost = e as Error;
     }
   }
-  const target = (match as TargetedTransition).to?.name ?? match.name;
+  const target = destination(match);
   let actual: string | undefined;
   let category: string | undefined;
   let labels: string[] = [];
@@ -137,11 +216,16 @@ export async function transitionIssue(
     );
   }
   writeJiraBreadcrumb(key);
+  if (options.backlogLabel !== 'retain') {
+    await stripBacklog(key, labels, req).catch((e: Error) => {
+      if (options.backlogLabel === 'require-removal') throw e;
+      console.error(`WARN ${key} transitioned to ${target} but could not remove the backlog label (${e.message})`);
+    });
+  }
   const phaseLeft = category === 'done' ? await clearPhase(key, labels, req) : undefined;
   return { name: match.name, unstamped, phaseLeft, cleared };
 }
 
-// A POST that got no answer: a deadline, a dropped connection. An HTTP status, a refused token or a refused write is an answer.
 function isAmbiguous(e: unknown): boolean {
   const message = (e as Error)?.message ?? '';
   if (/^HTTP \d{3}\b|did not accept the API token|refused, nothing was posted/.test(message)) return false;
@@ -237,13 +321,16 @@ export function registerTransition(program: Command): void {
   program
     .command('transition <key> <status>')
     .description('Transition a Jira issue to a new status')
+    .option('--destination', 'Select by destination status instead of workflow action name')
     .option('--no-version', 'Do not stamp the current fixVersion on a versionless Done close')
     .option('--proof <id>', 'Bind a chief proof decision to an existing owed validation action')
     .option('--proof-bucket <path>', 'Existing owed bucket for --proof')
     .option('--proof-decision <path>', 'Explicit chief evidence decision JSON; grants no permission')
     .option('--ruling <ref>', 'The operator disposition ref that lets a wont do, wont fix or Closed close of a kept ticket through')
+    .option('--rehome-to <key>', 'Ticket that takes over the deferrals and proofs pointing at an unfulfilled close')
+    .option('--operator-waive <reason>', 'The operator-given reason to close an unfulfilled ticket that deferrals or proofs still point at')
     .option('--dry-run', 'Run the checks of a wont do, wont fix or Closed close and send nothing')
-    .action(async (key: string, status: string, options: { version: boolean; proof?: string; proofBucket?: string; proofDecision?: string; ruling?: string; dryRun?: boolean }) => {
+    .action(async (key: string, status: string, options: { version: boolean; destination?: boolean; proof?: string; proofBucket?: string; proofDecision?: string; ruling?: string; dryRun?: boolean; rehomeTo?: string; operatorWaive?: string }) => {
       const proofArgs = [options.proof, options.proofBucket, options.proofDecision];
       if (proofArgs.some(Boolean) && !proofArgs.every(Boolean)) throw new Error('--proof, --proof-bucket and --proof-decision are required together');
       const proof = async (mode: '--check' | '--settle', unstamped?: string, decisionHash?: string) => {
@@ -254,7 +341,7 @@ export function registerTransition(program: Command): void {
         const output = execFileSync('python3', [fileURLToPath(new URL('../../../handover/chief-kit/proof-validate.py', import.meta.url)),
           '--bucket', options.proofBucket!, mode, options.proof!, '--decision', options.proofDecision!, '--current-stdin',
           ...(decisionHash ? ['--decision-hash', decisionHash] : [])],
-          { input: JSON.stringify({ key, mirror, status: issue.fields.status?.name, category: issue.fields.status?.statusCategory?.key, unstamped }), encoding: 'utf8', timeout: 100_000 }); // the validator's remainder read has one 90 s budget (PROOF_REMAINDER_BUDGET_SECS); it refuses inside it, so the wait must outlast it
+          { input: JSON.stringify({ key, mirror, status: issue.fields.status?.name, category: issue.fields.status?.statusCategory?.key, unstamped }), encoding: 'utf8', timeout: 100_000 });
         return JSON.parse(output) as { closed?: boolean; verdict?: string; decision_hash?: string; reconciliation?: string | null; remainder?: string[] };
       };
       let checkedHash: string | undefined;
@@ -267,8 +354,13 @@ export function registerTransition(program: Command): void {
       }
       let result: TransitionResult;
       try {
-        result = await transitionIssue(key, status, { version: options.version, recover: Boolean(options.proof), ruling: options.ruling, dryRun: options.dryRun });
+        result = await transitionIssue(key, status, { version: options.version, destinationOnly: options.destination, recover: Boolean(options.proof), ruling: options.ruling, dryRun: options.dryRun, rehomeTo: options.rehomeTo, operatorWaive: options.operatorWaive, proofBound: Boolean(options.proof) });
       } catch (e) {
+        if (e instanceof OpenProofRefused) {
+          console.error(e.message);
+          process.exitCode = 4;
+          return;
+        }
         if (e instanceof KeepRecordRefused || e instanceof KeepUsage) {
           console.error(e.message);
           process.exitCode = e instanceof KeepUsage ? 2 : 4;
@@ -290,7 +382,6 @@ export function registerTransition(program: Command): void {
         try {
           settled = await proof('--settle', result.unstamped, checkedHash);
         } catch (e) {
-          // The move already happened and nothing moves back: say where the ticket stands, why the validation did not settle, and the command that finishes it.
           const why = String((e as { stderr?: unknown }).stderr || (e as Error).message).trim();
           const quote = (arg: string) => (/^[\w@%+=:,./-]+$/.test(arg) ? arg : `'${arg.replace(/'/g, `'\\''`)}'`);
           const again = ['node', process.argv[1] ?? 'jira', 'transition', key, status, ...(options.version ? [] : ['--no-version']),

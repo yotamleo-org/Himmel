@@ -35,7 +35,7 @@ the flag in a worker's launch script. Both shapes are now refused. Instead:
 
    ```text
    brief=<absolute brief path, directly in the bucket>
-   model=claude-sonnet-5-5
+   model=claude-sonnet-5-6
    chief=<chief session name>
    flags=HIMMEL_BILLED_OK
    effort=high
@@ -43,6 +43,7 @@ the flag in a worker's launch script. Both shapes are now refused. Instead:
    api_account=<A, B, C, D or auto>   # optional; launches with the API lane on for that account
    blocks=#5700 #5699                 # optional; the pull requests the work blocks, "#<n>" tokens, single spaces
    recommend=go                       # required: go, no, or no:<reason of at most 60 characters>
+   brake=off                          # optional; lifts the hourly spending brake for this one launch only
    ```
 
 3. The daemon sends the operator a short ask on Telegram, the code first:
@@ -58,23 +59,51 @@ the flag in a worker's launch script. Both shapes are now refused. Instead:
    Line 1 is the code and the reply to send. Line 2 is the ticket, the worker,
    the model and the effort. Line 3 names every granted flag, and the hook it
    skips when the registry names one. The hook names are dropped when the line
-   would pass 200 characters. Decision, paid and API grants and `blocks=` add one
-   line before the chief's word, such as
-   `DECISION 921 · PAID RUN · API account A · Blocks PRs: #5700 #5699`. The
+   would pass 200 characters. Decision, paid and API grants, `blocks=` and
+   `brake=off` add one line before the chief's word, such as
+   `DECISION 921 · PAID RUN · API account A · Blocks PRs: #5700 #5699 · HOURLY BRAKE OFF (this launch only)`. The
    chief's word is `Chief: GO`, or `Chief: NO — <reason>` when the chief thinks
    the operator should refuse. The brief's description is not in the ask.
    The request therefore needs a `recommend=` line: `recommend=go`, `recommend=no`, or
    `recommend=no:<reason of at most 60 characters>`. A request without one is refused as
    `malformed: recommend`. A `blocks=` that is not `#<n>` tokens separated by
-   single spaces is refused `malformed: blocks`.
+   single spaces is refused `malformed: blocks`, and a `brake=` with any value
+   other than `off` is refused `malformed: brake`.
 4. The operator replies `go <code>` and the daemon launches the worker with
    `headed-arm-worker.sh`. A reply of `no <code>` launches nothing, and so do
    6 h with no reply.
 
 No CI check requires a reviewer eval sweep: the critic-eval merge gate was
-removed (decisions 1251 and 1252, `scripts/eval/review-panel/README.md`). A
+removed (decisions 1251 and 1252). A
 paid sweep runs only on an operator decision, and its go code authorises the
 flag for that one launch.
+
+## Lifting the hourly spending brake for one launch
+
+A launch request may carry `brake=off`. The daemon accepts the line absent or
+exactly `off`; any other value (`on`, `0`, `100`, `OFF`) refuses the request
+before any ask as `malformed: brake`. With `off`, the ask's tags line names
+`HOURLY BRAKE OFF (this launch only)`, and the daemon passes `--brake-off` to
+the launcher's dry-runs and to that one launch. It is an argument, never an
+environment name. `daemon.log` adds ` brake=off` to the `ASK` and `GRANT`
+lines, the `LAUNCHED` line reads `LAUNCHED <brief> (hourly brake off for this
+launch)`, and the result card says `hourly brake off for this launch`.
+
+The lift covers the usage preflight calls of that one launch: the launcher's own
+preflight and the commit preflight of its `headed-arm.sh` hop. It never reaches
+the worker's own session: the worker's environment carries neither
+`CADENCE_USAGE_BURST_CAP` nor `HEADED_ARM_BRAKE_OFF`. The request ends `.done`
+with the launch, so a second launch needs a new request and a new go code; the
+same code sent again launches nothing. A `brake=off` written into the request
+after the ask lifts nothing, because the daemon launches what it parsed at ask
+time and a held go re-checks the request's hash.
+
+A session cannot use `--brake-off` itself. The launcher refuses it (exit 2)
+unless the launch is a headed, native-lane `worker-impl` launch whose
+exec-time environment carries no Claude Code marker, and the seam guard still
+refuses a per-call `CADENCE_USAGE_BURST_CAP` from a session (exit 96), which now
+refuses the launch. A forged go can lift the brake for the one launch it
+approves; see "Limits".
 
 ## Approving one route step
 
@@ -114,6 +143,136 @@ The daemon and router use the same fixed grant path. Tests can supply
 refuses the request, and restart recovery leaves the pending request in place
 if it cannot read the grant file.
 
+## Clearing a peer taint by go code
+
+A session that read peer text is restricted until its taint is cleared. A chief
+can ask the operator to clear one session by queueing
+`<bucket>/bypass-queue/<id>.req` with these lines:
+
+```text
+kind=peer-untaint
+session=<session id>
+class=provisional | hard
+ticket=<ticket key>
+chief=<chief session name>
+reason=<one line, at most 120 printable characters>
+recommend=go | no | no:<reason>
+```
+
+Any other line refuses the request with `malformed peer-untaint: <field>`. The
+request skips launch preflight and needs no brief or model. A tainted session
+cannot file it, because the peer-taint gate denies it every call except the two
+bridge shapes. The chief files it.
+
+**The class is the daemon's, not the request's.** The daemon computes it from
+the same two names the gate tests. `hard` means `taint/<session>` exists.
+`provisional` means only `taint/<session>.pending.*` marks exist. A request whose
+`class=` disagrees is refused with `class mismatch: the session holds <class>`,
+and a session the gate would not restrict is refused with `nothing to clear`.
+Neither produces an ask or a go code. The operator gets only a `bypass-result`
+refusal notice. `--check --request` checks the fields only and never reads the
+taint state.
+
+**The ask** names the full session id, the class, how many taint files exist and
+how old the oldest is, what each file records (`verified read`, `Antigravity
+assumed taint (<tool>)`, `Antigravity step <n>`, or `no record` for a pending mark the hook left empty,
+which is every pending mark the shipped hooks write; the reasons `rc=<n>`,
+`runner-missing`, `taint-write-failed` and `uninspectable` appear only once the
+hooks' change ships), how many signed envelopes the session
+recorded, the chief's reason and the chief's recommendation. The reason is the
+only request text it shows, so a "false positive" story cannot hide a `verified
+read`.
+
+**After `go <code>`**, in this order:
+
+1. The daemon takes the snapshot again. If any taint file's name, inode, size or
+   content, the class, or the set of recorded envelopes changed since the ask, it
+   refuses with `REFUSED after go: the taint changed since the ask`, and removes
+   and approves nothing.
+2. It appends `granted_at=`, `go=` and `snap=` to the request before it writes
+   anything. A restart after that point ends the request as `.failed` with a card
+   saying the taint may be partly cleared.
+3. It approves the session's envelope pairs, then removes the taint files, then
+   appends the `taint/cleared.log` line (`by` is `telegram`, with `go`, `class`,
+   `files`, `pairs` and `chief` added to the keys `untaint.sh` writes). A failure
+   at any step ends the request as `.failed` with a `bypass-failed` card naming
+   the cause. The approval always runs before the removal, so a failed removal
+   never leaves a session unapproved and half cleared.
+
+**A clear is durable and exact.** The hooks record each signed envelope they see
+in `nonces/<session>` as a `<nonce> <mac>` pair. The go copies those pairs into
+`approved/<session>`, and the mark and resume hooks drop an envelope whose exact
+pair is there. A resume of the cleared session, or a re-read of its own old
+peer text, therefore does not taint it again. An envelope with a new nonce, or
+the same nonce with another MAC, still taints. Only this daemon writes
+`approved/`. The hooks' half (recording pairs, honoring approvals) ships as a
+separate change of the same ticket; until an install carries it, a go still clears
+the files, and the clear is not yet durable there.
+
+**What it refuses.** A taint, nonces or approved directory that is a symlink; a
+taint file that is a symlink, a directory or named outside
+`<session>[.pending.<tag>]`; a record line that is not a pair; or an existing
+`approved/<session>` that is not a regular file. Each refuses with `taint state
+unexpected`, or a `.failed` before anything is removed, and every file stays.
+
+**A check in flight at the clear.** A mark or resume check that started before
+the snapshot can still finish after it and mark the session again. The result
+card says so. If the session is still restricted, file a new request. The daemon
+does not coordinate with the hooks: a live provisional mark looks like an
+abandoned one, so a go can remove a restriction a hook is still verifying, and a
+hook that finishes against an already-snapshotted hard mark writes the same
+pathname the daemon then removes. The go-time digest catches only changes it
+sees at the re-snapshot. Treat a go as an operator decision that the session is
+safe, taken with that window open.
+
+The terminal command `scripts/peer-bridge/untaint.sh` stays as it is. Its clears
+are not durable: a resume can taint the session again, and the operator follows
+it with a go-code clear or a `/clear` of the session.
+
+## Hook workers in T3 Code: launch and send on a go
+
+Two request kinds put a hook-edit worker, or a message to one, into T3 Code on the operator's go code. Both run on the
+`claudeAgent_maintainer-hooks` instance and need `scripts/hooks/t3-maintainer-lib.sh` committed at HEAD. The daemon reads
+the lib from its HEAD blob (a copy in its work dir), never from the working tree, so a change to it puts a running daemon
+on hold like the script and tier file, and a unit restarts itself onto it (see "Run it as a service").
+
+**When a chief files one.** The chief's direct route (`t3_thread_launch`, `delegate_task`, `t3_thread_send`) needs no go
+while `.t3.maintainer_hooks_require_telegram` is unset. File these kinds when the flag is `true` (or `config.json` is
+unreadable), or when the chief is not one the guard verifies.
+
+**Pre-check.** `bypass-launchd.sh --check --bucket <bucket> --request <file>` runs the request check, probe included.
+A daemon that predates these kinds refuses them (`unknown kind`); it never asks them as a Konsole launch. Any other
+non-empty `kind=` is refused the same way.
+
+**`kind=t3-maintainer-launch`.** Fields: `ticket`, `brief` (directly in the bucket), `model`, `effort`, `branch`,
+`chief`, `recommend`, and optionally `blocks` and `decision`. A `flags=` line is refused. The brief must have `ROUTE:` as
+its first line, a `> **Maintainer:** hook-edit — <reason>` line in its first 60 lines, the ticket key of `ticket=` in its
+file name, at most 100,000 bytes, and this line exactly:
+
+```text
+> RETASK (maintainer): himmel-bus carries halt or narrow only; anything wider arrives as a message in this T3 thread
+```
+
+The branch must not exist locally or on origin. The instance must verify, launch preflight must pass and the T3 server
+must answer a `t3 thread list` within 10 s. The ask names the instance, the branch, `origin/<default>` and its sha, and
+the brief's sha. After the go the daemon re-checks the files, the request hash and the code, and runs
+one `t3 thread start --worktree <the asked sha> --branch <b> …` with the byte copy on stdin. The thread id comes from
+`--json` `threadId`. When the call times out or fails, it waits `BYPASSD_T3_SETTLE` and reads the thread list back
+(title, instance, `createdAt` at or after the go, and the branch). `LAUNCHED (read back)`, `LAUNCH-FAILED` (the call exited
+alone with an error and nothing appeared) or `LAUNCH-UNKNOWN` (check the T3 UI before filing again).
+
+**`kind=t3-maintainer-send`.** Fields: `ticket`, `thread`, `message` (directly in the bucket, 1 to 100,000 bytes),
+`chief`, `recommend`, optionally `decision`. The thread must be on the maintainer-hooks instance, on a linked worktree,
+with a branch. The ask shows the thread, branch, worktree name and the message sha. If the thread's branch or worktree
+changes before the go, the go is refused. One `t3 thread send <thread> -` follows, with `SENT`, `SEND-FAILED` or
+`SEND-UNKNOWN` (check the T3 thread before filing again).
+
+**Guarantees.** The daemon calls `t3` with no `*_OK` or `*BYPASS*` name, runs every call in its own process group (the
+`t3` wrapper ignores TERM, so a call past its bound gets TERM, then KILL to the group, logged as `KILLED-GROUP`), makes at
+most one start or send per go, and never retries. A restart after `granted_at=` ends the request `.failed` and tells you to
+check T3 first. `BYPASSD_T3_BIN`, `BYPASSD_T3_PROJECT`, `BYPASSD_T3_SETTLE`, `BYPASSD_T3_TIMEOUT`, `T3M_DB`,
+`T3CODE_HOME` and `HIMMEL_PROFILE_SETTINGS_DIR` are ignored under the unit.
+
 ## How the flag list is built
 
 The list of hook flags is `scripts/himmelctl/lib/bypass-flags.json`, the
@@ -149,12 +308,13 @@ shell): `EDIT_LIVE_SETTINGS_OK` (a live settings edit outlives the launch),
 `SUBAGENT_RELEASE_OPERATOR_GUARD_DISABLE` (a subagent could write an
 operator-chain row), `MAIN_REF_TRANSACTION_OK` (a commit on local main),
 `DOCKER_PRIVESC_OK` (root-equivalent), `READ_SECRETS_OK`, `ROGUE_SCHEDULE_OK`
-(arms a scheduler entry whose launch outlives this one), `HOOKSPATH_OK` (a wrong
+(adds a scheduler entry whose launch outlives this one), `HOOKSPATH_OK` (a wrong
 `core.hooksPath` silently skips every git hook), `EDIT_ON_MAIN_OK` (edits the
 primary checkout, which holds the daemon and the live hooks) and
 `UNEXPANDED_FILE_PATH_OK` (it turns off the raw-path check every file guard behind
 it relies on, so a go would grant the other floor guards' targets by a padded
-path). Seven more floor rows
+path) and `FLEET_CAP_OK` (a seam of the usage preflight, so a go-launched
+preflight refuses it beside the launcher's own marker; ruling b). Seven more floor rows
 name switches outside the registry: `GH_ADMIN_MERGE_OK`,
 `GRAPHIFY_SALUS_LOCAL_OK`, `PROMPT_TARGET_OK` and the four offline-mode switches
 `SECURITY_REVIEW_NO_FETCH`, `PLATFORMS_TESTED_NO_FETCH`,
@@ -165,7 +325,7 @@ registered later.
 
 **Decision, needs `decision=`:** `CI_MERGE_GATE_OK`, `CR_MERGE_GATE_OK`,
 `SKIP_PR_MERGEABLE`, `PUSH_FOREIGN_REF_OK`, `SKIP_CR`, `SKIP_SECURITY_REVIEW`,
-`CODEX_EXEC_RAW_OK`, `WRITE_HOLD_OK`, `INFRADESTROYOK`, `FLEET_CAP_OK` and
+`CODEX_EXEC_RAW_OK`, `WRITE_HOLD_OK`, `INFRADESTROYOK` and
 `HIMMEL_BILLED_OK` (source `eval`: read by the eval runner, not a hook).
 
 **None, refused as not a switch:** `HOOK_OK`, `INPLACE_OK`, `BWIMC_ENGINE`
@@ -199,7 +359,9 @@ does, the command waits for the operator.
   registry holds with a `grant` or `decision` tier row (or the eval row); a
   floor, `none`, unknown or sixth flag refuses the request before any ask. A
   decision flag, the billed one included, without a numeric `decision=` is
-  refused the same way.
+  refused the same way. `FLEET_CAP_OK` is floor because it is a seam of the
+  usage preflight: a direct launcher run with it gets exit 96 from the seam
+  guard at the preflight, and the launch is refused.
 - **Only the operator's reply counts.** The go must come from the operator's
   own chat (`from` and `chat_id` both equal `allowFrom[0]` of the bridge's
   `access.json`) and must not be forwarded.
@@ -233,10 +395,12 @@ does, the command waits for the operator.
 - **A go code is asked only for a launch that can start.** Before it sends the
   ask, the daemon runs the launcher's own `headed-arm-worker.sh --dry-run` with
   the request's brief, model, chief and fleet manifest, in the launch's
-  environment: the same admission a real launch makes (fleet manifest rows, a
-  paused fleet, the fleet cap, the bank). Nothing is claimed or started. On a
+  environment: the admission a real launch makes (fleet manifest rows, a
+  paused fleet, the fleet cap), except usage: the dry-run runs no usage
+  preflight, so a usage or hourly brake that would block shows only at the real
+  launch. Nothing is claimed or started. On a
   refusal it logs `REFUSED-PREFLIGHT <brief> rc=<n> <reason>`, appends the
-  same line to the chief's console inbox
+  same line to the chief's inbox
   (`<bridge root>/consoles/<chief>.md`, when that file exists), sends the
   operator nothing, and the request ends `<name>.req.refused`; the chief fixes
   the cause and files a new request. After the go, the daemon runs the dry-run
@@ -306,8 +470,12 @@ To replace a running instance, `touch <bucket>/bypass-queue/stop`, wait for
 holds the loop it parsed, and the daemon holds the registry and tiers it read at
 start, so a new flag or tier reaches a running instance only after a restart.
 
-A merged change to the daemon script, the tier file or the flag registry puts a
-running daemon on hold. Telegram tells you at once with a `bypass-failed` card:
+A merged change to a file the daemon holds in memory puts a running daemon on
+hold. The `WATCHED` list in `bypass-launchd.sh` is the one list of those files:
+the daemon script, the tier file, the flag registry, `t3-maintainer-lib.sh`,
+the four secret-sync files and `portable-timeout.sh`. A daemon under the unit
+then restarts itself (see "Run it as a service"). The rest of this section is
+about one you started by hand. Telegram tells you at once with a `bypass-failed` card:
 "bypass-launchd runs older code than its checkout (<cause>). It reads no request
 until you restart it: touch <queue>/stop, wait for `stop file` in daemon.log,
 remove stop, start it again." Each waiting request gets one more card. Until you
@@ -315,12 +483,8 @@ restart it, no queued request is read or launched; the new instance removes
 `.hold` at start and asks each waiting request. A hold that begins while the
 daemon waits on a go is written and told when that wait ends, at most 6 h later.
 
-On a Linux chief station that card can still fire, within the daemon's poll interval of the pull, because the daemon
-cannot know the station sync is about to restart it, and the card's text says to restart by hand. When the merge was
-one the chief's waiter handled you can ignore it: the sync restarts the daemon, and a hand `himmelctl bypass restart`
-before it spends one of the unit's start-limit slots (five starts within 600 s use up the allowance, and the next start
-is refused). A merge the waiter never handled (the GitHub UI, Dependabot, by hand) runs no sync, so run
-`bash <primary checkout>/scripts/himmel-update.sh --only bypass_daemon` instead. Do not ignore the card when the tick's
+Under the unit no such card comes, whether or not a sync runs after the merge. A unit sends a card when the new
+code fails its start check, and says why; each request that waits then gets one more card. Act on that card, and act when the tick's
 `station=BEHIND:` list (comma-separated, other components may sit beside it) names `bypass_daemon-failed` or
 `bypass_daemon-inactive`, or `himmelctl bypass status` shows `active: no`. `-inactive` means the unit is enabled but not
 running. `-failed` means the step itself returned an error, so read its line in `~/.himmel/state/station-sync.out` and
@@ -344,7 +508,7 @@ runs forever (`--until forever`, accepted only for the service manager's own mai
 
 | command | what it does |
 |---|---|
-| `himmelctl bypass on [--bucket <dir>]` | writes the unit, enables and starts it (Linux also enables lingering); the bucket (the directory holding `bypass-queue/`) is remembered; it also records `worker_tabs=1` when your shell has `HIMMEL_WORKER_SESSION_TABS=1` |
+| `himmelctl bypass on [--bucket <dir>]` | writes the unit, enables and starts it (Linux also enables lingering); the bucket (the directory holding `bypass-queue/`) is remembered; it also records `worker_tabs=1`, so the service's launches open as tabs, unless your shell has `HIMMEL_WORKER_SESSION_TABS=0`, which records none |
 | `himmelctl bypass off` | writes the stop file, disables and stops the unit, so a reboot does not bring it back; when the bucket cannot be written (moved, or its volume gone) it prints that, still disables the unit and exits 0 |
 | `himmelctl bypass restart` | clears a failed state and restarts it now; it needs an enabled service with no stop file, so after `off` it exits 2 and names `himmelctl bypass on` |
 | `himmelctl bypass status` | read only: enabled, active, pid, linger, `unit: current\|STALE`, `code: current\|STALE`, heartbeat age |
@@ -370,20 +534,34 @@ macOS the daemon starts a small watcher (`bypass-launchd.sh --watch`) that kills
 goes stale. On macOS the agent loads at your login, so a reboot only brings it back once the station logs in; the plist
 and the watcher were tested on Linux and `launchctl` has not been run on a Mac.
 
-**An update restarts it.** himmel-update runs `bypass-service.sh restart-if-changed`: when the unit is enabled and
-running and the daemon's recorded code ids (`bypass-queue/.loaded`) differ from the checkout, it `try-restart`s it
+**It restarts itself onto changed code.** On every loop pass the daemon compares the blob ids of the `WATCHED` files at
+HEAD with the ones it started on. When one differs it stops reading requests, runs the new code's own start check
+(`--check`), and exits 75. Both managers restart it on that code. It does this only between requests: a request that
+waits for your go, or that is running after it, is finished first. A go that arrives after the change is not used; the
+request stays queued and the new daemon asks it again. It waits until it has been up for 150 s, so its own restarts stay
+under the unit's limit of five starts in 600 s. When the start check fails (an uncommitted edit, no operator id), it
+stays up, sends one card with the reason and tries again every 150 s. The files it runs fresh for each request (the
+launcher, the sender, the fleet manifest, the T3 preflight) need no restart and are not on the list.
+
+**An update restarts it too.** himmel-update runs `bypass-service.sh restart-if-changed`: when the unit is enabled and
+running and the daemon's recorded code ids (`bypass-queue/.loaded`) differ from what `bypass-launchd.sh --code-ids`
+prints for the checkout, it runs the new code's start check and `try-restart`s it. When that check fails it leaves the
+running daemon alone and reports `failed:` with the reason. It restarts it
 through the service manager and checks it came back on the new code. On Linux it only issues `is-enabled`,
 `is-active`, `show` and `try-restart`; on macOS it checks the job with `launchctl print` and restarts it with
 `launchctl kickstart -k`. It never writes a unit, never enables or starts one, never clears a failed state, so it is
 safe from a Claude-run update, and the manager starts the process with the unit's own environment, so the
 `CLAUDECODE` refusal in the script is untouched. An off or stopped unit is left alone and the update names the
 command to run (`himmelctl bypass on` or `himmelctl bypass restart`). A request that was waiting for your go when the
-daemon restarts is asked again with a new code; one that already carried your go is moved to `.failed` and not re-run.
+daemon restarts is asked again with a new code. While a request that carries your go is running, the update prints
+`deferred:` and restarts nothing; the daemon restarts itself when that request is done. If the daemon dies in the middle
+of one, the request is moved to `.failed` and not re-run. When the daemon has just exited to restart itself
+(`bypass-queue/.restarting`), the update waits up to 30 s for it instead of calling it inactive.
 On a Linux chief station the station sync runs the same step after each handled merge, and marks a unit that is enabled
 but not running `bypass_daemon-inactive` in the station state until it is up. A heal runs the step only when the state
 carries a `bypass_daemon-*` marker, and rewrites the marker from the step's fresh output, so it clears at the first
 heal after the launcher is up. That heal waits out the 30-minute heal back-off like any other. An unchanged launcher
-costs one `is-enabled`, one `is-active`, three `git rev-parse` and one file read per run of the step.
+costs one `is-enabled`, one `is-active`, two `git` calls and one file read per run of the step.
 
 **The manager's environment is not trusted.** Any process of your user can change the user manager's environment
 (`systemctl --user set-environment`, `launchctl setenv`) and a restart makes it live. So the unit starts bash as
@@ -392,7 +570,7 @@ without it), pins `HOME`, `PATH` (system directories only), the operator id file
 test seams. The script takes `HOME` from the passwd entry and refuses a different one, ignores its own test seams, and
 runs every child (launcher, preflight, fleet manifest, sender) from an empty environment plus an allowlist: `HOME`,
 `USER`, `LOGNAME`, `PATH` (system directories, then your `~/.local/bin` and `~/.bun/bin`), a shaped `LANG`,
-the runtime dir, `HANDOVER_DIR` when pinned, `HIMMEL_WORKER_SESSION_TABS` when pinned (`worker_tabs=1`), set to `join` for a launch that carries granted bypass flags (the daemon decides, in the service and in hand-start mode alike: any granted flag, `HIMMEL_BILLED_OK` included, turns a switch of `1` into `join`; such a launch joins an existing shared workers window as a tab, with the flags only in that tab's command, and never creates, records or gets adopted as that window: with none open it opens a window of its own), the two bridge paths, a pinned bus address, the granted flags and the
+the runtime dir, `HANDOVER_DIR` when pinned, `HIMMEL_WORKER_SESSION_TABS` (`1` when pinned with `worker_tabs=1`, else `0`, so a service with no pin opens windows of its own), set to `join` for a launch that carries granted bypass flags (the daemon decides, in the service and in hand-start mode alike: any granted flag, `HIMMEL_BILLED_OK` included, turns a pinned `1` in the service, and any hand-start switch but `0` or `join`, unset included, into `join`; such a launch joins an existing shared workers window as a tab, with the flags only in that tab's command, and never creates, records or gets adopted as that window: with none open it opens a window of its own), the two bridge paths, a pinned bus address, the granted flags and the
 worker effort and API names. The session names a headed terminal needs (`DISPLAY`, `WAYLAND_DISPLAY`, `XAUTHORITY`,
 `XDG_SESSION_TYPE`, `XDG_CURRENT_DESKTOP`) are read by name as data and checked (`DISPLAY` must equal logind's;
 the Wayland socket must exist; `XAUTHORITY` must be a file you own); a failed check, or no graphical session at all,
@@ -408,7 +586,7 @@ can write (a forged heartbeat keeps a hung daemon alive, a forged `.loaded` only
 the daemon's own stale-code hold reads git, not the file); a name a worker needs later (`SSH_AUTH_SOCK`, proxy
 settings) is not on the allowlist, so a launched worker runs without it.
 
-Exit codes: 0 stopped or expired, 1 any other failure, 2 refused to start, 3 already running.
+Exit codes: 0 stopped or expired, 1 any other failure, 2 refused to start, 3 already running, 75 restarting onto changed code.
 
 ## Limits
 
@@ -419,7 +597,8 @@ shape, the flag and model allowlists and the 7-day bound limit the damage.
 They do not prevent it. With the full flag list, a forged go can grant any
 grant-tier flag, or a decision-tier flag with a made-up decision number; for
 `CODEX_EXEC_RAW_OK` that lets the launched session start raw `codex exec`,
-which runs under no Claude hook. What runs otherwise is still a Claude session
+which runs under no Claude hook. A forged go on a `brake=off` request also
+lifts the hourly spending brake for the one launch it approves. What runs otherwise is still a Claude session
 under every other hook and the classifier. The daemon's check for uncommitted
 changes runs inside the script it checks, so it stops an accidental edit or a
 half-applied update, not a deliberate edit that removes the check; the floor

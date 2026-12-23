@@ -34,11 +34,15 @@ MODE=settings
 case "$PROFILE" in
     ''|*[!A-Za-z0-9._-]*) echo "profile-settings: usage: profile-settings.sh <profile> [--mcp-config] (got '${PROFILE}')" >&2; exit 2 ;;
 esac
-case "${2:-}" in
-    '') ;;
-    --mcp-config) MODE=mcp-config ;;
-    *) echo "profile-settings: unknown argument '$2'" >&2; exit 2 ;;
-esac
+ALLOW_MAINTAINER=0
+[ $# -eq 0 ] || shift
+case "${1:-}" in --mcp-config) MODE=mcp-config; shift ;; esac
+case "${1:-}" in --allow-maintainer) ALLOW_MAINTAINER=1; shift ;; esac
+[ $# -eq 0 ] || { echo "profile-settings: unknown argument '$1'" >&2; exit 2; }
+if [ "$ALLOW_MAINTAINER" = 1 ] && [ -n "${CLAUDECODE:-}" ]; then
+    echo "profile-settings: --allow-maintainer refused inside a Claude session" >&2
+    exit 4
+fi
 DIR="${HIMMEL_PROFILE_SETTINGS_DIR:-${HOME:-/tmp}/.himmel/launch-profiles}"
 CWD="${HIMMEL_PROFILE_REPO:-$HERE/../..}"
 mkdir -p "$DIR" 2>/dev/null || { echo "profile-settings: cannot create $DIR" >&2; exit 2; }
@@ -49,7 +53,7 @@ fi
 case "$JSON" in '{'*) ;; *) echo "profile-settings: profile '$PROFILE' resolver output is not JSON: $JSON" >&2; exit 2 ;; esac
 printf '%s' "$JSON" | node -e 'process.exit(Object.hasOwn(JSON.parse(require("fs").readFileSync(0, "utf8")), "env") ? 10 : 11)' 2>/dev/null
 case $? in
-    10) echo "profile-settings: profile '$PROFILE' carries a maintainer grant; only headed-arm-worker.sh launches it, so this path refuses it" >&2; exit 4 ;;
+    10) [ "$ALLOW_MAINTAINER" = 1 ] || { echo "profile-settings: profile '$PROFILE' carries a maintainer grant; only headed-arm-worker.sh or an operator's --allow-maintainer run outside a Claude session writes it, so this path refuses it" >&2; exit 4; } ;;
     11) ;;
     *) echo "profile-settings: profile '$PROFILE' settings could not be checked for a maintainer grant" >&2; exit 2 ;;
 esac
@@ -64,9 +68,6 @@ DIR="$DIR/$HASH"
 mkdir -p "$DIR" 2>/dev/null || { echo "profile-settings: cannot create $DIR" >&2; exit 2; }
 OUT="$DIR/$PROFILE.json"
 if [ "$MODE" = mcp-config ]; then
-    # The profile's mcpServers allowlist as a --mcp-config file, for
-    # a launch that passes it with --strict-mcp-config. Empty output, rc 0: the
-    # profile declares no allowlist, so the launch adds nothing.
     if ! NAMES="$(cd "$CWD" && node "$HERE/plugin-profiles.mjs" "$PROFILE" --mcp-servers 2>&1)"; then
         echo "profile-settings: profile '$PROFILE' mcp-servers did not resolve: $NAMES" >&2
         exit 2
@@ -77,12 +78,10 @@ if [ "$MODE" = mcp-config ]; then
         exit 2
     fi
     case "$MCP" in '{'*) ;; *) echo "profile-settings: profile '$PROFILE' mcp-config output is not JSON: $MCP" >&2; exit 2 ;; esac
-    # Own hash: the file's content depends on ~/.claude.json, not only the registry.
     if command -v sha256sum >/dev/null 2>&1; then HASH="$(printf '%s\n' "$MCP" | sha256sum | cut -c1-12)"
     else HASH="$(printf '%s\n' "$MCP" | shasum -a 256 | cut -c1-12)"; fi
     DIR="${DIR%/*}/mcp-$HASH"
     mkdir -p "$DIR" 2>/dev/null || { echo "profile-settings: cannot create $DIR" >&2; exit 2; }
-    # The servers' env/headers come from ~/.claude.json and may carry credentials.
     chmod 700 "$DIR" 2>/dev/null || { echo "profile-settings: cannot restrict $DIR to 0700" >&2; exit 2; }
     OUT="$DIR/$PROFILE.mcp.json"
     JSON="$MCP"
@@ -99,4 +98,5 @@ if [ "$MODE" = mcp-config ] && ! chmod 600 "$OUT" 2>/dev/null; then
     echo "profile-settings: cannot restrict $OUT to 0600" >&2
     exit 2
 fi
+[ "${HIMMEL_TEST_FIXTURE:-}" = 1 ] || bash "$HERE/gc-launch-profiles.sh" --auto >/dev/null 2>&1 </dev/null || true
 printf '%s\n' "$(cd "$DIR" && pwd)/${OUT##*/}"

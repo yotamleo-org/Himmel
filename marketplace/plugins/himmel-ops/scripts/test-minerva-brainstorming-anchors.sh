@@ -16,7 +16,6 @@ brain="$here/../../lean-skills/skills/brainstorming/SKILL.md"
 [ -f "$brain" ] || { echo "FATAL: $brain not found"; exit 2; }
 fails=0
 
-# Stage 1b only: from its heading up to the next H2.
 stage="$(awk '/^### 1b\./{f=1} f&&/^## /{exit} f{print}' "$skill")"
 [ -n "$stage" ] || { echo "FAIL - minerva SKILL.md has no '### 1b.' section"; exit 1; }
 
@@ -26,8 +25,6 @@ if [ -z "$anchors" ]; then
 fi
 while IFS= read -r a; do
   [ -n "$a" ] || continue
-  # A step is defined, not merely mentioned: a heading, a bold lead-in or a
-  # table row's first cell. A prose mention of a removed step does not count.
   if awk -v a="$a" '
     /^#+ / { h=$0; sub(/^#+ /,"",h); if (h==a) f=1 }
     index($0,"**" a "**")==1 || index($0,"**" a ":**")==1 || index($0,"| " a " |")==1 { f=1 }
@@ -37,31 +34,25 @@ done <<EOF
 $anchors
 EOF
 
-# Stage 1a asks an eighth grill question after the seven sizing questions: the
-# class of each follow-up. A re-word that drops it turns this RED.
 grill="$(awk '/^### 1a\./{f=1} f&&/^### 1b\./{exit} f{print}' "$skill" | tr '\n' ' ')"
 case "$grill" in
   *"Is each follow-up an escape, hardening or polish, and why?"*) echo "ok - Stage 1a asks the follow-up class question" ;;
   *) echo "FAIL - Stage 1a has no 'Is each follow-up an escape, hardening or polish, and why?' question"; fails=$((fails+1)) ;;
 esac
 
-# Stage 3 halts writing-plans at a named step, the same way Stage 1b halts
-# brainstorming; the step must still be a heading in the vendored writing-plans.
 plans="$here/../../lean-skills/skills/writing-plans/SKILL.md"
 stage3="$(awk '/^## Stage 3/{f=1;next} f&&/^## /{exit} f{print}' "$skill" | tr '\n' ' ')"
 case "$stage3" in
-  *'HALT it before its writing-plans step "Execution Handoff"'*)
+  *'Halt it before its writing-plans step "Execution Handoff"'*)
     if grep -qx '## Execution Handoff' "$plans"; then echo "ok - Stage 3 halts writing-plans before \"Execution Handoff\""
     else echo "FAIL - writing-plans step \"Execution Handoff\" is not a heading in the vendored writing-plans/SKILL.md"; fails=$((fails+1)); fi ;;
   *) echo "FAIL - Stage 3 does not HALT writing-plans before its \"Execution Handoff\""; fails=$((fails+1)) ;;
 esac
 
-# The text minerva adds on top of superpowers 7.x. A re-word that
-# drops one turns this RED.
 flat="$(tr '\n' ' ' <"$skill")"
 stage2="$(awk '/^## Stage 2/{f=1;next} f&&/^## /{exit} f{print}' "$skill" | tr '\n' ' ')"
 stage4="$(awk '/^## Stage 4/{f=1;next} f&&/^## /{exit} f{print}' "$skill" | tr '\n' ' ')"
-want(){ # <label> <haystack> <needle>
+want(){
   case "$2" in *"$3"*) echo "ok - $1" ;; *) echo "FAIL - $1: no '$3'"; fails=$((fails+1)) ;; esac
 }
 want "spec goes to the state repo" "$flat" 'state repo `specs/<type>/`'
@@ -83,6 +74,10 @@ want "Stage 1a looks facts up inline" "$grill" 'it up inline when a handful of t
 want "Stage 1a has a stop condition" "$grill" '**Stop condition:** the frontier is empty'
 want "Stage 1a self-answers in autonomous mode" "$grill" 'explicit ASSUMPTIONS section'
 want "the front door finishes a grilling run as Stage 1a" "$flat" 'finish its rounds as Stage 1a'
+want "the front door takes new work with no approved plan" "$flat" 'more than a small change and has no approved plan'
+want "the front door takes work sent to minerva" "$flat" 'work that a brief, a repo rule or the user sends to minerva'
+want "an approved spec with no plan starts at Stage 3" "$flat" 'With an approved spec and no plan, start at Stage 3.'
+want "the second front-door rule is the complement of the first" "$flat" 'Anything else (a bug fix, a small change, work with an approved plan) goes straight to implementation.'
 want "Stage 1a waits for the operator's confirmation" "$grill" 'Do not advance to 1b until the operator confirms you have reached a shared understanding.'
 want "Stage 1a has the eight standing questions" "$grill" '**The eight standing questions.**'
 want "standing question 1" "$grill" '**Smallest shippable slice and its size**'
@@ -92,11 +87,11 @@ want "standing question 4" "$grill" '**Can a RED be written now, or is it plan-f
 want "standing question 5" "$grill" '**Is any unknown wide enough to span two steps?**'
 want "standing question 6" "$grill" '**Which open PRs or single-writer groups does it collide with?**'
 want "standing question 7" "$grill" '**Which version does it land in, and does that version still pass P90 <= 0.8?**'
-want "autonomous mode auto-advances past the confirmation" "$flat" 'do NOT pause; the critics are the gate'
-lic="$here/../../../../docs/third-party-licenses.md"
+want "autonomous mode auto-advances past the confirmation" "$flat" 'do not pause; the critics are the gate'
+lic="$here/../../../../scripts/docs/licence-records.md"
 [ -f "$lic" ] || { echo "FATAL: $lic not found"; exit 2; }
 if grep -F '99743e9c151c8537cbbf1f98bb38f34ef3368453/pstack/skills/arena' "$lic" | grep -qF '| Lauren Tan | MIT | inspired by | marketplace/plugins/himmel-ops/skills/minerva/SKILL.md |'; then echo "ok - the arena credit row names minerva"
-else echo "FAIL - docs/third-party-licenses.md has no arena passage row for minerva SKILL.md"; fails=$((fails+1)); fi
+else echo "FAIL - scripts/docs/licence-records.md has no arena passage row for minerva SKILL.md"; fails=$((fails+1)); fi
 
 gflat="$(tr '\n' ' ' <"$here/../../lean-skills/skills/grilling/SKILL.md")"
 want "grilling maps a design tree" "$gflat" 'Map this as a **design tree**'

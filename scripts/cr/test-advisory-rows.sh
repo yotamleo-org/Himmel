@@ -18,7 +18,6 @@ check() {
         echo "FAIL - $1: got [$2] want [$3]"; fails=$((fails + 1)); fi
 }
 
-# Paid-only registry → paid rows enumerated (the real himmel case: codex+glm).
 printf '%s' '{"panel":[
   {"slug":"codex","model":"gpt-5.5","tier":"paid"},
   {"slug":"glm","model":"glm-5.2","tier":"paid"}]}' > "$tmp/paid.json"
@@ -27,7 +26,6 @@ check "paid-only: codex enumerated" "$(printf '%s\n' "$out_paid" | grep -c '^cod
 check "paid-only: glm enumerated"   "$(printf '%s\n' "$out_paid" | grep -c '^glm	glm-5.2$')" "1"
 check "paid-only: exactly 2 rows"   "$(printf '%s\n' "$out_paid" | grep -c '	')" "2"
 
-# Registry WITH a free row → only the free row(s), paid suppressed.
 printf '%s' '{"panel":[
   {"slug":"codex","model":"gpt-5.5","tier":"paid"},
   {"slug":"glm","model":"glm-5.2","tier":"paid"},
@@ -37,7 +35,6 @@ check "free-present: free row enumerated"  "$(printf '%s\n' "$out_mixed" | grep 
 check "free-present: paid codex suppressed" "$(printf '%s\n' "$out_mixed" | grep -c 'codex')" "0"
 check "free-present: paid glm suppressed"   "$(printf '%s\n' "$out_mixed" | grep -c 'glm')" "0"
 
-# Empty / unreadable registry → empty output (no crash).
 printf '%s' '{"panel":[]}' > "$tmp/empty.json"
 out_empty="$(bash "$HELPER" "$tmp/empty.json")"
 check "empty registry: no rows" "$(printf '%s' "$out_empty" | wc -c | tr -d '[:space:]')" "0"

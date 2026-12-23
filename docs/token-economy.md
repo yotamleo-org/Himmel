@@ -24,25 +24,28 @@ can still draw on extra usage if your plan has it turned on.
 
 ## What a run checks before heavy work
 
-- **Before it launches.** Every scheduled or armed run, and every worker the
+- **Before it launches.** Every scheduled run, every scheduled launch, and every worker the
   chief starts, first runs `scripts/lib/usage-preflight.sh`. It refuses to start
   when either window is at or over the ceiling (`CADENCE_USAGE_MAX_PCT`, 100 % by
-  default). Armed runs and workers the chief starts are also refused when
+  default). Scheduled launches and workers the chief starts are also refused when
   `HIMMEL_FLEET_CAP` sessions are already running; other scheduled runs check
   only usage. When it cannot read fresh figures it lets the run go ahead and
   says so.
-- **Before it hands out implementation work.** A session that dispatches a
-  `general-purpose`, `claude`, `Plan`, `brief-drafter` or `edit-runner` subagent on sonnet, opus or fable, or
-  with no model named, is refused at 80 % of the 5-hour window or 85 % of the
-  weekly one (`IMPL_GUARD_HARD`, `IMPL_GUARD_WEEKLY_HARD`). Other subagent types
-  and haiku are exempt. When it cannot see when the window resets, it only warns.
-- **A usage lift you set** lets runs spend the weekly window up to 100 %; a
-  standing lift does the same for the 5-hour window unless you set
-  `CADENCE_USAGE_MAX_PCT`. Even then a run does not start on a full window.
+- **Before it hands out implementation work.** A session that dispatches an
+  implementation-shaped task to a `general-purpose`, `claude`, `Plan`,
+  `brief-drafter`, `edit-runner`, `closure-writer` or `closure-critic` subagent
+  on sonnet, opus or fable, or with no model named, is refused at 80 % of the
+  5-hour window or 85 % of the weekly one (`IMPL_GUARD_HARD`,
+  `IMPL_GUARD_WEEKLY_HARD`). Other subagent types and haiku are not refused.
+  When it cannot see when the window resets, it only warns.
+- **A usage lift you set** raises both ceilings above: the weekly window to
+  100 % (the 85 % implementation ceiling included), and, for a standing lift,
+  the 5-hour window to `CADENCE_USAGE_MAX_PCT` if you set it, else 100 %. Even
+  then a run does not start on a full window.
 
 Run `bash scripts/lib/usage-preflight.sh` yourself to see both figures and the
 usage verdict a run would get now. A manual run reports how many sessions are
-running but is never refused at `HIMMEL_FLEET_CAP`; only an armed run or a
+running but is never refused at `HIMMEL_FLEET_CAP`; only a scheduled launch or a
 worker launch is, so compare that count with the cap yourself.
 
 ## For maintainers
@@ -70,7 +73,7 @@ same one (then pick the stronger and disable the loser).
 | Dev command output | **RTK (hooked)**, which keeps the boundary | a challenger clears invariant 2 (license) then beats RTK on a measured real-session delta (invariant 3) |
 | Conversational / verbose output | **unowned** | the boundary is deliberately empty: a candidate enters through invariant 2 (license) then invariant 3 (measured delta) |
 | MCP / tool output | **open; the MCP eval decides** (Headroom lead candidate, Apache-2.0) | adoption gate = measured token delta on a real himmel workday + outcome-per-session verdict |
-| Stable prefixes (prompt cache) | **owner = the operator** (as `/morning-report` reviewer), responder path below | cheapest lever, least instrumented. **monitored by `scripts/eval/cache-health-cadence.sh`** ([`docs/internals/cache-health.md`](internals/cache-health.md)): hourly, no model, per-role hit rate against a 7-day baseline, one Telegram + chief message only on a real threshold crossing (baseline 2026-10-14: 97.9 % overall, chiefs 99.3, workers 97.8, subagents 94.9). The circulating 76.5% read-ratio / "<40% = structural issue" figures are one-tweet heuristics from someone else's workspace, flagged non-representative by the source note itself; himmel's own read-ratio was first measured 2026-09-29: 98.2% over 1,210 session first-turns and 36.0G tokens of a single project's transcripts (`scripts/eval/cache-probe.sh first-turn`, [`docs/internals/prompt-cache.md`](internals/prompt-cache.md)) |
+| Stable prefixes (prompt cache) | **chief**, responder path below | cheapest lever, least instrumented. **monitored by `scripts/eval/cache-health-cadence.sh`** ([`docs/internals/cache-health.md`](internals/cache-health.md)): hourly, no model, per-role hit rate against a 7-day baseline, one Telegram + chief message only on a real threshold crossing (baseline 2026-10-14: 97.9 % overall, chiefs 99.3, workers 97.8, subagents 94.9). The circulating 76.5% read-ratio / "<40% = structural issue" figures are one-tweet heuristics from someone else's workspace, flagged non-representative by the source note itself; himmel's own read-ratio was first measured 2026-09-29: 98.2% over 1,210 session first-turns and 36.0G tokens of a single project's transcripts (`scripts/eval/cache-probe.sh first-turn`, [`docs/internals/prompt-cache.md`](internals/prompt-cache.md)) |
 | Context bloat | **CLAUDE.md hygiene** | with the Vercel passive-beats-on-demand caveat baked into its acceptance (always-on beat on-demand 100% vs 79% for general knowledge; don't blanket-move content out of always-on) |
 | Whole task (routing) | **lane selection** ([`lane-calibration.md`](internals/lane-calibration.md)); this doc only states the policy: trivial→cheap is the biggest lever | seam: this doc = policy + measurement bar; lane selection = mechanism (lane table, model defaults, fallback chains) |
 | Downgraded bulk output (validation) | **the sampling rule** (below) | every downgraded task class names its validation sampling rule: rate, judge, escalation trigger (sampled failure ⇒ batch escalates to the frontier lane). Proposed as an acceptance criterion on the bulk-downgrade routing work; cheap routing that silently degrades outcome-per-session is the named failure |
@@ -157,7 +160,7 @@ perturbs the auto-ship step set. This is the same listing-sum method as the
 |---|---:|---:|---:|
 | `prcheck,pr` | 1,707 | 350 | −1,357 (−80%) |
 | `all` (interactive: 4 auto-ship steps) | 1,803 | 366 | −1,437 (−80%) |
-| `all` (overnight: 6 auto-ship steps) | 2,477 | 376 | −2,101 (−85%) |
+| `all` (AFK: 6 auto-ship steps) | 2,477 | 376 | −2,101 (−85%) |
 | all 8 auto-ship steps (widest) | 3,155 | 378 | −2,777 (−88%) |
 
 After-figures are for a **canonical install** (a primary checkout, whose
@@ -175,7 +178,7 @@ fixed content at `400 − 74 = 326 B`, so a canonical install always fits the
 unusually long path stays visible without failing the budget.
 
 Paid on **both** harnesses, on every session start the gate is on, whether or not
-a completion point is ever reached, so the operator's overnight profile saves
+a completion point is ever reached, so the operator's AFK profile saves
 ~2.2 KB × 2 per session. The step bodies moved to
 [`scripts/hooks/initiative-runbook.md`](../scripts/hooks/initiative-runbook.md);
 the enforcement sentence and the no-merge guard stayed inline because a rail is
@@ -203,7 +206,7 @@ default change (see
 that does not turn it off on a machine where it is already on. Neither changes this machine's
 current listing sum.
 
-### Skill/command descriptions → a 120-char cap (measured 2026-08-23), then a when rule
+### Skill/command descriptions → a 120-char cap (measured 2026-08-23)
 
 Audit O4. Every `description:` byte in a skill or command frontmatter is paid on
 every session start, and Claude Code's own cap is 1,536 chars, so nothing
@@ -240,8 +243,7 @@ sentence starting `Use when`, `Use for` or `Use to` (the `WHEN_TAG` constant in
 `skill-cost.mjs` lists every joining word), matched as written and never judged.
 A manual-only entry (`disable-model-invocation: true`) and the `.agents/skills/`
 Codex mirror keep the 120 cap with no tag; a vendored file stays skipped unless a
-`VENDORED.md` `local=` line claims it. The 59 rewrites spent 2,532 of the 2,565
-listed characters freed by marking 30 commands manual-only.
+`VENDORED.md` `local=` line claims it.
 
 **No cap on `when_to_use`, and none needed:** himmel uses the field in zero
 entries; the audit's warning about it came from measuring other harnesses.
@@ -258,20 +260,18 @@ ticket IDs, wrapper plumbing, sub-flag enumerations) that a reader only needs
 
 ### `CLAUDE.md` lean-invoke (measured 2026-08-23)
 
-Audit O5. The root `CLAUDE.md` is the one preload block every harness pays
-(Claude Code loads it directly, Codex and Hermes load the `AGENTS.md` generated
-from it), and it had grown to 19,018 B. Every rule was re-sorted by layer
+Audit O5. At the time of this audit, Claude Code loaded `CLAUDE.md` directly and Codex and Hermes loaded its generated projection. The source had grown to 19,018 B. Every rule was re-sorted by layer
 (hook/gate → one line naming the enforcer; reference detail → `docs/internals/`;
 recovery → the stuck-playbook; general engineering defaults → a user-scope
 block installed once by `adopt.sh`/`himmel-update`), and a
-pre-commit byte gate (`scripts/ci/check-claude-md-budget.sh`, ≤ 6,144 B since the lean steering bench) keeps
+pre-commit byte gate (`scripts/ci/check-claude-md-budget.sh`, ≤ 4,470 B, held in `limits/soft.tsv`) keeps
 it from re-accreting.
 
 **Method.** Tracked bytes straight from the object store (`git show <rev>:<path> | wc -c`)
 for the rule files; the skill/command listing rows reuse the skill/command description figures
 above (name + description chars, `scripts/lanes/skill-cost.mjs` arithmetic) so
-the two audits add without double counting. Tokens are estimated at 4 B/token,
-the same divisor `skill-cost.mjs` prints. "Before" is `main@6215f5e8`, the last
+the two audits add without double counting. Tokens are estimated at 4 B/token;
+`skill-cost.mjs` now prints chars/3.54, the divisor measured since. "Before" is `main@6215f5e8`, the last
 commit before the description cap landed; "after" is this branch.
 
 | Harness | Always-loaded set (himmel's share) | Before (B) | After (B) | Delta | ≈ tokens |
@@ -321,7 +321,10 @@ fails on a bare form in the section and `scripts/ci/test-check-claude-md-budget.
 on a sentence query, so the rewrite is redone in that PR.
 `scripts/ci/check-taught-search-forms.sh` keeps every other taught file on a working form. Likewise
 `scripts/ci/check-no-absent-search-tools.sh` fails when an agent `tools:` line
-or a hook refusal names the Grep or Glob tool, which sessions here do not load.
+or a hook refusal names the Grep or Glob tool, which sessions here do not load,
+and when the conditional `inject-search-tools-note.sh` note on `PostToolUse`
+(Bash) is unwired or stops being conditional. That note costs a tool-equipped
+session no context bytes.
 The budget gate
 (`scripts/ci/check-claude-md-budget.sh`) counts ONLY himmel's bytes (it
 excludes the section using the installer's own boundary rule) and asserts

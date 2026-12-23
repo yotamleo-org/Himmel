@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 # frozen snapshot of this script at commit
-# 5e8e4cca8ecafa2864e8f4aa97c06012ab33e6cc (post-HIMMEL-2705-step-2,
-# pre-HIMMEL-2831-item-1 -- quoted-path parsing had landed, path-name
+# 5e8e4cca8ecafa2864e8f4aa97c06012ab33e6cc (post-ACME-2705-step-2,
+# pre-ACME-2831-item-1 -- quoted-path parsing had landed, path-name
 # scanning had not). Committed statically, not `git show <sha>`'d at test
 # time: that commit is reachable from main today, but a `git show` extraction
-# still fails on a shallow clone or a source archive (HIMMEL-3154's class,
-# re-scoped to this suite by HIMMEL-3018). Used by test-leak-classes.sh's RED
+# still fails on a shallow clone or a source archive (ACME-3154's class,
+# re-scoped to this suite by ACME-3018). Used by test-leak-classes.sh's RED
 # controls T13a and T13c.
 # ---
 # scripts/guardrails/leak-classes.sh — commit-time + CI leak-class gate
 #
 # WHY: propagate-public.sh's scan_sensitive() only ran at propagation time,
-# the moment a private branch was carved out for the public mirror. HIMMEL-2705
+# the moment a private branch was carved out for the public mirror. ACME-2705
 # moves development onto the public repo directly, so a leak has to be caught
 # BEFORE it lands — at commit time (pre-commit, --staged) and again on the
 # whole tree in public CI (--tree, a backstop for anything that slipped past
@@ -38,7 +38,7 @@
 #                         the next '/' or '\', so a space only ever extends
 #                         within the same path segment. The name-char class is
 #                         negated ([^/\space]-style, not an ASCII whitelist —
-#                         HIMMEL-2828), so a non-ASCII username like
+#                         ACME-2828), so a non-ASCII username like
 #                         /home/élodie/ is matched too. # leak-allow: home-path doc example
 #                         Only '/', '\' and whitespace end a segment/word.
 #   mac-address           six hex pairs joined by a SINGLE consistent
@@ -66,7 +66,7 @@
 #                         an error) and the script says so on stdout.
 #   telegram-bot-token     [0-9]{8,10}:[A-Za-z0-9_-]{35}, copied verbatim
 #                         from scan_sensitive() in propagate-public.sh (that
-#                         file is being retired under HIMMEL-2705 — copying
+#                         file is being retired under ACME-2705 — copying
 #                         the regex text, not sourcing it).
 #
 # Same-line allow convention (mirrors gitleaks:allow): a trailing
@@ -86,7 +86,7 @@
 # `/Users/<name>/` survey actually found in tracked test fixtures (confirmed
 # NOT the real operator identity — a separate grep for the live station's
 # actual $HOME basename came back clean):
-#   HIMMEL-2825 removed 7 of the human-shaped names formerly enumerated here
+#   ACME-2825 removed 7 of the human-shaped names formerly enumerated here
 #   (alice, bob, diane, jose, claude, jane, john) -- a real adopter whose
 #   actual username matches one of these is common enough that a global
 #   exemption was a genuine false-negative risk. The fixture files that
@@ -94,10 +94,10 @@
 #   <reason>` marker instead (scripts/telegram/spawn-glm.test.ts, scripts/
 #   trust/shadow-ledger.mjs + its test, scripts/himmelctl/lib/install-engine.js,
 #   scripts/parity/test-ps-twin-oem-encoding.ps1, docs/internals/
-#   environment-gotchas.md, and this file's own doc comments). HIMMEL-2951
+#   environment-gotchas.md, and this file's own doc comments). ACME-2951
 #   removed 3 more (ada, somebody, yotamleo -- yotamleo being the operator's
 #   real username, the highest-value one) the same way, across scripts/hooks/,
-#   scripts/lanes/tests/, and scripts/test-uninstall-guard.sh. HIMMEL-2958
+#   scripts/lanes/tests/, and scripts/test-uninstall-guard.sh. ACME-2958
 #   removed the last one, jarrod: its only fixture dependents (13 lines in
 #   the vendored marketplace/plugins/claude-hud/tests/render.test.js) now
 #   carry their own same-line `// leak-allow: home-path <reason>` marker,
@@ -125,8 +125,8 @@
 #                         scripts/codex/reap-mcp-fleet.ps1).
 #   parity, mismatched, plainhome, whoever, msysuser, fixture, runner, other,
 #   current-user
-#                        - added post-HIMMEL-2835 (the first real --tree run
-#                         against this tree's content, HIMMEL-2705's public
+#                        - added post-ACME-2835 (the first real --tree run
+#                         against this tree's content, ACME-2705's public
 #                         CI job): fixture/placeholder names in
 #                         ledger-path-parity.test.ts, test-resolve-user-home.sh,
 #                         test-pipeline-cadence.sh, test-host-detectors.ps1,
@@ -139,7 +139,7 @@
 # A name exactly one character long, or starting with '.', is excluded
 # structurally (see above) rather than enumerated — bash 3.2-safe, no
 # associative arrays.
-# HIMMEL-2954 (two narrower refinements to the 0cbd3f6/#664 heuristic,
+# ACME-2954 (two narrower refinements to the 0cbd3f6/#664 heuristic,
 # both filed as follow-on panel findings against that fix rather than
 # widening it further):
 #   dotted usernames    the name class is `<seg>(\.<seg>)*`, where <seg> is
@@ -440,12 +440,12 @@ check_home_path() {
     # The two forms are two separate alternatives, not one greedy class: a
     # multi-word name (embedded space) may ONLY terminate at a real '/' or
     # '\' -- so it can never swallow trailing prose that isn't itself a path
-    # segment (HIMMEL-2835: the earlier single shared terminator, which also
+    # segment (ACME-2835: the earlier single shared terminator, which also
     # accepted end-of-line/non-name-char for the space-carrying form, let an
     # unterminated /home/... or C:\Users\... reference run to end-of-line and
     # capture every following word as part of the "name"). A single-word name
     # keeps the permissive terminator (end-of-line, '/', '\', or whitespace --
-    # a space simply ends the word, it does not extend it; HIMMEL-2828 widened
+    # a space simply ends the word, it does not extend it; ACME-2828 widened
     # the name-char class itself from an ASCII whitelist to this negated form
     # so a non-ASCII username, e.g. élodie, is part of the word too).
     # Both the leading "C:\Users\" and trailing separator also match a
@@ -530,7 +530,7 @@ check_home_path() {
         # skipped when the name itself looks like a Windows 8.3 short name
         # (ends "~<digits>", e.g. "RUNNER~1") -- a genuine leaked path that
         # happens to sit before a literal "..." in truncated tool output is
-        # NOT a placeholder and must still be reported (HIMMEL-2954 finding 2;
+        # NOT a placeholder and must still be reported (ACME-2954 finding 2;
         # an allowlisted name, e.g. the documented "<prefix>/<name>/..." doc-
         # elision shape, is already suppressed below by home_name_allowed
         # regardless of the ellipsis). name/term/prefix are captured above,
@@ -655,7 +655,7 @@ scan_line() {
 }
 
 # unquote_diff_path <token> -- reverses the two things git's "+++ b/<path>"
-# header can do to a path that a plain ${f#b/} strip does not undo (HIMMEL-2831
+# header can do to a path that a plain ${f#b/} strip does not undo (ACME-2831
 # #2): a bare disambiguating TAB appended after an otherwise-unquoted path
 # that contains a space, and full C-style quoting ("b/name" -> a double-quoted,
 # backslash-escaped string) for a path containing a ", \, or control
@@ -665,7 +665,7 @@ scan_line() {
 # those. Decodes every NAMED C-style escape git's quote_c_style() can emit
 # (\\ \" \t \n \r \a \b \v \f); an octal \NNN escape for a control byte with
 # no named form (e.g. NUL, ESC, DEL) is not decoded -- deferred, tracked on
-# HIMMEL-2831 alongside item #1, since such raw bytes are not representable
+# ACME-2831 alongside item #1, since such raw bytes are not representable
 # in a POSIX filename or are otherwise vanishingly unlikely (/pr-check panel
 # round 2, codex-1).
 unquote_diff_path() {

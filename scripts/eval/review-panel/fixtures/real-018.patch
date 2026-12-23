@@ -136,7 +136,7 @@ index c72bdf93a..f333cb636 100755
  check_both "96h fromP: false && cd wt; env -C scripts tee ../a.txt denies" block \
      "{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"false && cd $FIX/wt; env -C scripts tee ../a.txt </dev/null\",\"cwd\":\"$FIX/primary\"}}"
 
-+echo "== HIMMEL-8200 (a relative write after a plain cd into a scratch folder resolves against the cd target) =="
++echo "== ACME-8200 (a relative write after a plain cd into a scratch folder resolves against the cd target) =="
 +
 +# 97: from a PRIMARY payload cwd, a cd that is the FIRST command of the line
 +# always runs (a failing one is caught by the exists check, or ends the && chain),

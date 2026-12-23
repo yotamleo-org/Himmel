@@ -1,16 +1,6 @@
 #!/usr/bin/env bash
-# Release notes in the user-facing shape (docs/release/changelog-shape.md).
-#
-# Usage:
-#   gen-release-notes.sh --prs <prs.json> --version <vX.Y.Z> [--date <YYYY-MM-DD>]
-#       Render notes from merged PRs. <prs.json> is the output of
-#         gh pr list --state merged --limit 2000 --search 'merged:>=<date>' --json number,title,body
-#       A PR is user-facing when its body has a `## Release note` block of
-#       `- new|changed|update|known: <text>` lines; every other PR is internal
-#       and is folded into one count line, never listed.
-#   gen-release-notes.sh --check <notes.md>
-#       Exit 1 unless the file has the five sections in order, no ticket key or
-#       PR number in a user section, and exactly one line under Internal.
+# Release notes in the user-facing shape (docs/release/changelog-shape.md). Usage: --prs <prs.json> --version <vX.Y.Z> [--date <YYYY-MM-DD>] renders merged PRs (<prs.json> = `gh pr list --state merged --limit 2000 --search 'merged:>=<date>' --json number,title,body`); a PR is user-facing when its body has a `## Release note` block of `- new|changed|update|known: <text>` lines, every other PR is folded into one internal count line.
+# --check <notes.md> exits 1 unless the file has the five sections in order, no ticket key or PR number in a user section, and exactly one line under Internal.
 set -uo pipefail
 
 H_NEW="What you can now do"
@@ -20,7 +10,7 @@ H_KNOWN="Known issues"
 H_INTERNAL="Internal"
 # shellcheck disable=SC1091
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lib/commit-class.sh"
-LEAK_RE="$CC_KEY_RE|#[0-9]+"   # both greps below pass -i: a key in any case leaks
+LEAK_RE="$CC_KEY_RE|#[0-9]+"
 
 die() { echo "gen-release-notes: $*" >&2; exit 1; }
 
@@ -54,7 +44,6 @@ $H_INTERNAL"
 render() {
     local prs="$1" version="$2" date="$3" items kind text n_internal=0 line plural
     local new="" changed="" update="" known=""
-    # one `INTERNAL` per PR with no Release note block, else one `- kind: text` per item
     items="$(jq -r '
         .[] | ((.body // "") | gsub("\r"; "") | split("\n")) as $l
         | (reduce $l[] as $x ({in: false, items: []};

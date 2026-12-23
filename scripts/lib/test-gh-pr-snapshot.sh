@@ -26,7 +26,7 @@ export PATH="$W/bin:$PATH"
 fails=0
 check() { if [ "$2" = "$3" ]; then printf 'ok - %s\n' "$1"; else printf 'FAIL - %s: [%s] != [%s]\n' "$1" "$2" "$3"; fails=$((fails+1)); fi; }
 fixture() {
-    jq -n --arg h "$1" '{data:{repository:{p77:{number:77,headRefOid:$h,mergeStateStatus:"CLEAN",reviewDecision:"APPROVED",body:"## Ticket coverage\n- ask: done",state:"OPEN",title:"test",headRefName:"fix/test",isDraft:false,mergedAt:null,commits:{nodes:[{commit:{oid:$h,messageHeadline:"fix: [HIMMEL-1] test",messageBody:"",parents:{totalCount:1}}}],pageInfo:{hasNextPage:false,endCursor:null}},author:{__typename:"User",login:"Goomal",id:"U_kgDOBieNbw"},isCrossRepository:true,reviewThreads:{nodes:[{isResolved:true,resolvedBy:{login:"yotamleo"}}],pageInfo:{hasNextPage:false,endCursor:null}},statusCheckRollup:{contexts:{nodes:[{__typename:"CheckRun",name:"build",status:"COMPLETED",conclusion:"SUCCESS",startedAt:null,completedAt:null,checkSuite:{workflowRun:{workflow:{name:"CI"}}}}],pageInfo:{hasNextPage:false,endCursor:null}}}}}}}' > "$REPLY_FILE"
+    jq -n --arg h "$1" '{data:{repository:{p77:{number:77,headRefOid:$h,mergeStateStatus:"CLEAN",reviewDecision:"APPROVED",body:"## Ticket coverage\n- ask: done",state:"OPEN",title:"test",headRefName:"fix/test",isDraft:false,mergedAt:null,commits:{nodes:[{commit:{oid:$h,messageHeadline:"fix: [ACME-1] test",messageBody:"",parents:{totalCount:1}}}],pageInfo:{hasNextPage:false,endCursor:null}},author:{__typename:"User",login:"Goomal",id:"U_kgDOBieNbw"},isCrossRepository:true,reviewThreads:{nodes:[{id:"PRRT_a",isResolved:true,resolvedBy:{login:"yotamleo"},path:"a.sh",line:3,originalLine:3,comments:{nodes:[{author:{login:"coderabbitai"}}]},lastComments:{nodes:[{author:{login:"coderabbitai"}}]}}],pageInfo:{hasNextPage:false,endCursor:null}},statusCheckRollup:{contexts:{nodes:[{__typename:"CheckRun",name:"build",status:"COMPLETED",conclusion:"SUCCESS",startedAt:null,completedAt:null,checkSuite:{workflowRun:{workflow:{name:"CI"}}}}],pageInfo:{hasNextPage:false,endCursor:null}}}}}}}' > "$REPLY_FILE"
 }
 run() { bash "$HERE/gh-pr-snapshot.sh" acme/repo 60 "$@"; }
 fixture "$SHA"
@@ -62,7 +62,6 @@ rc=0; out=$(run 77 88) || rc=$?
 check 'batch succeeds' "$rc" 0
 check 'batch returns both PRs' "$(printf '%s' "$out" | jq -c 'map(.number)' 2>/dev/null)" '[77,88]'
 check 'batch uses one query' "$(grep -c '^api graphql' "$GH_LOG" 2>/dev/null || true)" 1
-# A missing alias is not a successful empty PR.
 printf '%s\n' "$NEW" > "$HEAD_FILE"
 fixture "$NEW"
 rc=0; out=$(run 77 88) || rc=$?
@@ -82,11 +81,10 @@ export PAGE_FILE="$W/page"
 fixture "$NEW"
 jq '.data.repository.p77.reviewThreads.pageInfo = {hasNextPage:true,endCursor:"next"}' "$REPLY_FILE" > "$W/start"
 mv "$W/start" "$REPLY_FILE"
-jq -n --arg h "$NEW" '{data:{repository:{pullRequest:{headRefOid:$h,reviewThreads:{nodes:[{isResolved:false}],pageInfo:{hasNextPage:false,endCursor:null}}}}}}' > "$PAGE_FILE"
+jq -n --arg h "$NEW" '{data:{repository:{pullRequest:{headRefOid:$h,reviewThreads:{nodes:[{id:"PRRT_b",isResolved:false,comments:{nodes:[]},lastComments:{nodes:[]}}],pageInfo:{hasNextPage:false,endCursor:null}}}}}}' > "$PAGE_FILE"
 rc=0; out=$(run 77) || rc=$?
 check 'continuation thread page succeeds' "$rc" 0
 check 'unresolved thread after page one is retained' "$(printf '%s' "$out" | jq -r '.[0].reviewThreads.nodes | map(select(.isResolved == false)) | length' 2>/dev/null)" 1
-# Force a miss, then a cycling cursor must never return partial success.
 rc=0; out=$(run 77) || rc=$?
 check 'paginated result cache succeeds' "$rc" 0
 jq '.data.repository.pullRequest.reviewThreads.pageInfo = {hasNextPage:true,endCursor:"next"}' "$PAGE_FILE" > "$W/cycle"
@@ -104,13 +102,11 @@ for field in commits statusCheckRollup; do
     check "$field continuation retains both pages" "$(printf '%s' "$out" | jq -r --arg f "$field" '.[0][$f] | length' 2>/dev/null)" 2
     check "$field continuation costs two queries" "$(grep -c '^api graphql' "$GH_LOG" 2>/dev/null || true)" 2
 done
-# A cache hit must not hide an unreadable authoritative head.
 printf '\n' > "$HEAD_FILE"
 rc=0; out=$(run 77) || rc=$?
 check 'unreadable head refuses cached data' "$rc" 1
 check 'unreadable head returns no cached data' "$out" ''
 printf '%s\n' "$NEW" > "$HEAD_FILE"
-# A live fetch lock must not be stolen or bypassed.
 locks=("$GH_PR_SNAPSHOT_CACHE_DIR"/*.json)
 key=${locks[0]##*/}; key=${key%%-*}
 lock="$GH_PR_SNAPSHOT_CACHE_DIR/$key.lock"
@@ -159,7 +155,6 @@ check 'no pid file: fails closed' "$rc" 1
 check 'no pid file: stderr says pid ?' "$(grep -c 'still held by pid ?' "$W/err")" 1
 check 'no pid file: no shell redirect error leaks' "$(grep -c 'No such file' "$W/err")" 0
 rmdir "$lock"
-# A colliding/foreign entry with the same PR and head must not be a hit.
 for f in "$GH_PR_SNAPSHOT_CACHE_DIR"/*.json; do
     jq '.repository = "github.com/foreign/repo"' "$f" > "$W/foreign"
     mv "$W/foreign" "$f"
@@ -172,7 +167,6 @@ fixture "$NEW"
 rc=0; out=$(FAIL_FINAL_HEAD=1 bash "$HERE/gh-pr-snapshot.sh" acme/repo 0 77) || rc=$?
 check 'failed final head read with valid stdout still fails closed' "$rc" 1
 check 'failed final head read publishes nothing' "$out" ''
-# author class inputs (author, its type and node id, the fork flag, thread resolvers)
 fixture "$NEW"
 : > "$GH_LOG"
 rc=0; out=$(bash "$HERE/gh-pr-snapshot.sh" acme/repo 0 77) || rc=$?
@@ -180,6 +174,12 @@ check 'author fields: snapshot succeeds' "$rc" 0
 check 'author fields: query selects author type, login and node id' "$(grep -c 'author{__typename login ...on User{id} ...on Bot{id}} isCrossRepository' "$GH_LOG")" 1
 check 'author fields: projected' "$(printf '%s' "$out" | jq -c '.[0] | [.author, .authorIsBot, .authorId, .isCrossRepository]' 2>/dev/null)" '["Goomal",false,"U_kgDOBieNbw",true]'
 check 'author fields: thread resolver projected' "$(printf '%s' "$out" | jq -c '.[0].reviewThreads.nodes[0].resolvedBy' 2>/dev/null)" '{"login":"yotamleo"}'
+check 'thread fields: id, path, line and both comment reads projected' "$(printf '%s' "$out" | jq -c '.[0].reviewThreads.nodes[0] | [.id, .path, .line, .comments.nodes[0].author.login, .lastComments.nodes[0].author.login]' 2>/dev/null)" '["PRRT_a","a.sh",3,"coderabbitai","coderabbitai"]'
+check 'thread fields: query selects id, the first comment and the last five' "$(grep -c 'nodes{id isResolved resolvedBy{login} path line originalLine comments(first:1){nodes{author{login}}} lastComments:comments(last:5){totalCount nodes{author{__typename login}}}}' "$GH_LOG")" 1
+fixture "$NEW"
+jq 'del(.data.repository.p77.reviewThreads.nodes[0].lastComments)' "$REPLY_FILE" > "$W/bad"; mv "$W/bad" "$REPLY_FILE"
+rc=0; out=$(bash "$HERE/gh-pr-snapshot.sh" acme/repo 0 77) || rc=$?
+check 'thread fields: a thread without its last comments is unreadable, not silent-free' "$rc" 1
 fixture "$NEW"
 jq '.data.repository.p77.author = {__typename:"Bot",login:"github-actions",id:"BOT_kgDOx"}' "$REPLY_FILE" > "$W/bot"; mv "$W/bot" "$REPLY_FILE"
 rc=0; out=$(bash "$HERE/gh-pr-snapshot.sh" acme/repo 0 77) || rc=$?

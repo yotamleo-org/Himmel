@@ -1,8 +1,6 @@
 import { rmSync } from 'node:fs';
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
 
-// env.ts (imported by client.js) shells out to git, which reads the global config under HOME and
-// XDG_CONFIG_HOME. vi.hoisted runs before the static imports below, so point both at an empty temp dir first.
 const sandboxHome = await vi.hoisted(async () => {
   const { mkdtempSync } = await import('node:fs');
   const { tmpdir } = await import('node:os');
@@ -39,7 +37,6 @@ function jsonRes(status: number, body: unknown, headers: Record<string, string> 
   });
 }
 
-// Captures the URL of each fetch call (Request object or string).
 function reqUrl(arg: unknown): string {
   return arg instanceof Request ? arg.url : String(arg);
 }
@@ -58,7 +55,7 @@ describe('bitbucket client', () => {
     process.env.BITBUCKET_API_TOKEN = 'secret';
     process.env.BITBUCKET_WORKSPACE = 'myws';
     process.env.BITBUCKET_REPO_SLUG = 'myrepo';
-    process.env.BITBUCKET_RETRY_BASE_MS = '0'; // no real delay in tests
+    process.env.BITBUCKET_RETRY_BASE_MS = '0';
     _resetClient();
   });
 
@@ -344,7 +341,6 @@ describe('bitbucket client', () => {
     const fetchMock = vi.fn(async () => jsonRes(404, { type: 'error', error: { message: 'Resource not found' } }));
     vi.stubGlobal('fetch', fetchMock);
     await expect(createIssue({ title: 'T', body: 'B' })).rejects.toThrowError(BitbucketHttpError);
-    // deterministic — a single attempt, never retried.
     expect(fetchMock.mock.calls.length).toBe(1);
     try {
       await createIssue({ title: 'T', body: 'B' });
@@ -362,8 +358,6 @@ describe('bitbucket client', () => {
     await expect(createIssue({ title: 'T', body: 'B' })).rejects.toThrowError(/numeric id/);
   });
 
-  // ── PR review threads (spec §5.3) ──────────────────────────────────────────
-
   it('listPrComments maps top-level inline comments into threads, follows pagination', async () => {
     const urls: string[] = [];
     const fetchMock = vi.fn(async (arg: unknown) => {
@@ -377,7 +371,6 @@ describe('bitbucket client', () => {
               user: { nickname: 'rev' },
               inline: { path: 'src/x.ts', from: null, to: 42 },
             },
-            // a reply (has parent) — NOT a thread root
             { id: 11, content: { raw: 'ok' }, user: { nickname: 'me' }, parent: { id: 10 } },
           ],
           next: 'https://api.bitbucket.org/2.0/repositories/myws/myrepo/pullrequests/5/comments?page=2',
@@ -392,9 +385,7 @@ describe('bitbucket client', () => {
             inline: { path: 'src/y.ts', from: 7, to: null },
             resolution: { type: 'resolved' },
           },
-          // a general (non-inline) PR comment — NOT a review thread
           { id: 21, content: { raw: 'general note' }, user: { nickname: 'x' } },
-          // a deleted comment — skipped
           { id: 22, deleted: true, inline: { path: 'z', to: 1 } },
         ],
       });
@@ -406,7 +397,6 @@ describe('bitbucket client', () => {
       { id: 10, path: 'src/x.ts', line: 42, isResolved: false, author: 'rev', body: 'fix this' },
       { id: 20, path: 'src/y.ts', line: 7, isResolved: true, author: 'acc-1', body: 'resolved one' },
     ]);
-    // A complete (non-capped) walk: truncated false, two pages fetched.
     expect(result.truncated).toBe(false);
     expect(result.pages).toBe(2);
     expect(reqUrl(fetchMock.mock.calls[0][0])).toContain(
@@ -416,9 +406,6 @@ describe('bitbucket client', () => {
   });
 
   it('listPrComments sets truncated when it hits PAGE_CAP', async () => {
-    // Every page advertises a next link, so the walk hits the 20-page cap and
-    // breaks with truncated=true rather than looping forever or silently
-    // returning a partial list as if it were complete.
     const fetchMock = vi.fn(async () =>
       jsonRes(200, {
         values: [{ id: 1, inline: { path: 'a', to: 1 }, content: { raw: 'x' } }],
@@ -429,9 +416,8 @@ describe('bitbucket client', () => {
     const errSpy = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     const result = await listPrComments(5);
     expect(result.truncated).toBe(true);
-    expect(result.pages).toBe(21); // first page + PAGE_CAP (20) follow-ups
+    expect(result.pages).toBe(21);
     expect(result.threads.length).toBe(21);
-    // The human-facing stderr warning fires alongside the stdout `truncated` flag.
     expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('truncated at 20 pages'));
     errSpy.mockRestore();
   });
@@ -572,8 +558,6 @@ describe('bitbucket client', () => {
     expect(fetchMock.mock.calls.length).toBe(1);
   });
 
-  // ── ingestion read verbs (luna-ingest) ──────────────────────────
-
   it('getRepoForIngest maps metadata, fetches README on the default branch, honors --repo', async () => {
     const urls: string[] = [];
     const fetchMock = vi.fn(async (arg: unknown) => {
@@ -607,7 +591,6 @@ describe('bitbucket client', () => {
       is_private: false,
       readme: '# Hello\n\nworld',
     });
-    // --repo targets otherws/otherrepo, NOT the env myws/myrepo.
     expect(urls[0]).toBe('https://api.bitbucket.org/2.0/repositories/otherws/otherrepo');
     expect(urls[1]).toBe(
       'https://api.bitbucket.org/2.0/repositories/otherws/otherrepo/src/main/README.md',
@@ -630,7 +613,6 @@ describe('bitbucket client', () => {
     const r = await getRepoForIngest();
     expect(r.default_branch).toBeNull();
     expect(r.readme).toBeNull();
-    // only the metadata call — no src fetch attempted.
     expect(fetchMock.mock.calls.length).toBe(1);
   });
 
@@ -776,8 +758,6 @@ describe('bitbucket client', () => {
     try {
       await getIssue(Number('foo'));
     } catch (e) {
-      // status 0 (input error), NOT 404 — so the command layer maps it to exit 1,
-      // keeping exit 3 reserved for a genuinely disabled tracker.
       expect((e as BitbucketHttpError).status).toBe(0);
     }
   });

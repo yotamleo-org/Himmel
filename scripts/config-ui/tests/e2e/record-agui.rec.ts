@@ -10,7 +10,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { bootAgui, play } from "./agui-fixtures";
 
-export const FRAME_MS = 125; // record-agui-gif.sh encodes at 1000 / FRAME_MS = 8 fps
+export const FRAME_MS = 125;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const CAPTION = "himmel · a live Claude Code run, streamed as AG-UI events over SSE: who did what, and where it failed";
 
@@ -24,7 +24,6 @@ test("record the AG-UI page streaming a live run", async ({ browser }) => {
     const page = await ctx.newPage();
     await page.goto(h.url);
     await page.getByText("Waiting for the agent's first event.").waitFor();
-    // The caption is the recorder's, not the page's: a fixed strip along the bottom edge.
     await page.evaluate((text) => {
       const c = document.createElement("div");
       c.textContent = text;
@@ -45,7 +44,7 @@ test("record the AG-UI page streaming a live run", async ({ browser }) => {
     const follow = () => page.evaluate(() => window.scrollTo({ top: document.body.scrollHeight })).catch(() => {});
     let step = 0;
     await play(h, undefined, async (ms) => {
-      if (++step === 2) { // the prompt is in: frames start with its first paint
+      if (++step === 2) {
         await page.locator(".msg").first().waitFor();
         capturing = true;
         frames = capture();
@@ -53,10 +52,10 @@ test("record the AG-UI page streaming a live run", async ({ browser }) => {
       await follow();
       await sleep(ms);
     });
-    await page.getByRole("status").filter({ hasText: "idle" }).waitFor(); // a live page never says "finished"
+    await page.getByRole("status").filter({ hasText: "idle" }).waitFor();
     await sleep(1200);
     await page.evaluate(() => window.scrollTo({ top: 0 }));
-    await sleep(2400); // the closing frame: the strip, the agents, the filled review panel
+    await sleep(2400);
     capturing = false;
     await frames;
   } finally {

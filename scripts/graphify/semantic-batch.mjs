@@ -1,32 +1,6 @@
-// semantic-batch.mjs — Message Batches API client for the graphify claude-api extraction.
-//
-// WHY: nothing waits on the graph refresh in real time, so its extraction calls go through the Message Batches
-// API at 50 % of the list price. One batch per run, one request per chunk prompt; the batch id is persisted in
-// <dir>/batch.json so a later run resumes it and never resubmits.
-//
-//   submit  --dir D --prompts P --account <letter> --model M --effort E [--max-tokens N] [--max-usd U]
-//           P holds one file per chunk prompt, named <sha256 of the prompt>.txt (the custom_id), and optionally a
-//           <sha256>.key sidecar with the shim's chunk-body key (kept in batch.json, written back by results as
-//           R/bodies.json for the replay shim). Refuses when
-//           D/batch.json exists. Prints {batch_id, request_count, status}.
-//   poll    --dir D
-//           Prints {batch_id, status: in_progress|ended, counts}; exit 0 either way.
-//   results --dir D --out R
-//           Needs an ended batch (exit 4 otherwise). Writes R/<custom_id>.json, a `claude -p --output-format
-//           json` envelope, for each succeeded request; errored, canceled and expired ones leave no file.
-//           Prints {batch_id, succeeded, missing, cost_usd} and records the cost in D/batch.json.
-//
-//   bound   --bytes B --model M [--max-tokens N]
-//           Prints the most one request of B bytes can bill, in USD: the figure submit's budget gate sums, shared so the
-//           caller that sizes a batch uses the same bound.
-//
-// Exit: 0 ok; 2 usage or refusal; 3 API or network failure (retry next run); 4 batch not ended;
-//       5 credit exhausted, 6 API key rejected (HTTP 401 or 403); on either the caller rotates account;
-//       7 the batch estimate is over the budget (nothing was sent; re-size the batch, do not rotate account).
-// Key: read here from <state_dir>/key-<account>.env (mode 600, the lane's own file), never printed or put on argv.
-// Endpoint: https://api.anthropic.com, or HIMMEL_BATCH_BASE_URL when it is a loopback http(s) URL (test stub).
-// Budget: submit needs --max-usd (or GRAPHIFY_API_RUN_BUDGET_USD); it refuses before the POST when requests x the
-// per-request bound is over it (exit 7), or when no budget is given (exit 2). The actual cost lands in the run row and the provider's report.
+// semantic-batch.mjs — Message Batches API client for the graphify claude-api extraction (50 % of list price): one batch per run, its id kept in <dir>/batch.json so a later run resumes it.
+// Subcommands submit, poll, results, bound. Exit: 0 ok; 2 usage or refusal; 3 API failure; 4 batch not ended; 5 credit exhausted; 6 key rejected; 7 estimate over budget.
+// Key from <state_dir>/key-<account>.env, never printed or put on argv; submit needs --max-usd or GRAPHIFY_API_RUN_BUDGET_USD.
 import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -35,13 +9,11 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const API = 'https://api.anthropic.com';
 const ID = /^[a-f0-9]{64}$/;
-// Batch price, USD per million tokens (input, output, cache-read multiplier of input): half the list price. Cache reads
-// bill at 0.1 x input (0.05 x on Sonnet 5.5 and Opus 5.5), 5-minute cache writes at 1.25 x input, 1h cache writes at 2 x.
 const PRICE = {
-  'claude-sonnet-5-5': [1, 5, 0.05], 'claude-sonnet-5': [1, 5], 'claude-sonnet-4-6': [1.5, 7.5],
-  'claude-haiku-5-5': [0.05, 0.25], 'claude-opus-5-5': [2, 10, 0.05],
+  'claude-sonnet-5-6': [1, 5, 0.05], 'claude-sonnet-5-5': [1, 5, 0.05], 'claude-sonnet-5': [1, 5], 'claude-sonnet-4-6': [1.5, 7.5],
+  'claude-haiku-5-5': [0.05, 0.25], 'claude-opus-5-6': [2, 10, 0.05], 'claude-opus-5-5': [2, 10, 0.05],
 };
-const ALIAS = { sonnet: 'claude-sonnet-5-5', haiku: 'claude-haiku-5-5', opus: 'claude-opus-5-5' };
+const ALIAS = { sonnet: 'claude-sonnet-5-6', haiku: 'claude-haiku-5-5', opus: 'claude-opus-5-6' };
 const EFFORT = ['low', 'medium', 'high', 'xhigh', 'max'];
 
 class Refusal extends Error {
@@ -49,13 +21,6 @@ class Refusal extends Error {
 }
 const refuse = (m, code = 2) => { throw new Refusal(code, m); };
 
-// Every chunk prompt opens with graphify's fixed extraction instructions, so the prompts of one batch share a long
-// prefix. It goes once as a cached system block and each chunk alone as the user message. A batch runs
-// long, so the block asks for the 1h tier (write 2 x input, read a tenth or less), which pays once items share it.
-// The system block ends where graphify's instructions end (its "Now extract ..." paragraph), never later: source text
-// that happens to open every chunk alike stays in the user message and is not promoted to the system role.
-// Fails closed to the unsplit prompt, which is still correct: a lone prompt, no instruction boundary in the shared
-// head, a prefix under the cache minimum, or a prompt that is nothing but the prefix.
 const CACHE_TTL = '1h';
 const MIN_PREFIX = 4000;
 const INSTRUCTION_END = /^Now extract the knowledge graph from the following source file[^\n]*\n\n/m;
@@ -120,7 +85,6 @@ async function call(key, method, path, body) {
   } catch (e) { refuse(`network failure: ${e.name}`, 3); }
   const text = await res.text();
   if (!res.ok) {
-    // only a client error other than a rate limit is a credit answer; a server error or a 429 with billing text must not walk the accounts
     if (res.status < 500 && res.status !== 429 && /credit balance|insufficient.{0,20}credit|billing/i.test(text)) refuse(`credit exhausted (HTTP ${res.status})`, 5);
     if (res.status === 401 || res.status === 403) refuse(`API key rejected (HTTP ${res.status}): ${text.slice(0, 300).replace(/\s+/g, ' ')}`, 6);
     refuse(`HTTP ${res.status}: ${text.slice(0, 300).replace(/\s+/g, ' ')}`, 3);
@@ -159,15 +123,12 @@ async function submit(o) {
     if (createHash('sha256').update(text).digest('hex') !== id) refuse(`prompt file '${f}' does not hash to its name`);
     return { id, text };
   });
-  // The shim's chunk-body key per prompt (sidecar <sha>.key), kept so a replay after a template or addendum change
-  // still finds the answer; a prompt recorded without one (no instruction boundary) is matched by its hash alone.
   const bodies = {};
   for (const { id } of prompts) {
     const side = join(o.prompts, `${id}.key`);
     const key = existsSync(side) ? readFileSync(side, 'utf8').trim() : '';
     if (ID.test(key)) bodies[key] = id;
   }
-  // The hash above covers the whole recorded text; the split below only changes how the same bytes are carried.
   const prefix = sharedPrefix(prompts.map((p) => p.text));
   const requests = prompts.map(({ id, text }) => ({ custom_id: id, params: { model, max_tokens: maxTokens, output_config: { effort },
     ...(prefix && { system: [{ type: 'text', text: prefix, cache_control: { type: 'ephemeral', ttl: CACHE_TTL } }] }),
@@ -200,7 +161,6 @@ async function poll(o) {
 
 function cost(model, u) {
   const [pin, pout, readMult = 0.1] = PRICE[model];
-  // a cache write bills 1.25 x input at the 5-minute tier and 2 x at the 1h tier; the split is in usage.cache_creation
   const write = u.cache_creation
     ? 1.25 * (u.cache_creation.ephemeral_5m_input_tokens ?? 0) + 2 * (u.cache_creation.ephemeral_1h_input_tokens ?? 0)
     : 1.25 * (u.cache_creation_input_tokens ?? 0);
@@ -246,7 +206,6 @@ async function results(o) {
     writeFileSync(join(o.out, `${r.custom_id}.json`), `${JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: text,
       stop_reason: m?.stop_reason ?? '', usage, modelUsage: { [m?.model ?? state.model]: {} }, total_cost_usd: Number(usd.toFixed(6)) })}\n`, { mode: 0o600 });
   }
-  // the chunk-body key map for the replay shim, limited to chunks that have an answer file
   const answered = Object.fromEntries(Object.entries(state.bodies ?? {}).filter(([, id]) => existsSync(join(o.out, `${id}.json`))));
   if (Object.keys(answered).length > 0) writeFileSync(join(o.out, 'bodies.json'), `${JSON.stringify(answered)}\n`, { mode: 0o600 });
   state.cost_usd = total.toFixed(6);

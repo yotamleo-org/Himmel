@@ -75,9 +75,6 @@
 
 CSG_DENY_RC=96
 
-# _csg_bin <tool> - print the tool's path from the fixed system dirs, never
-# PATH: a PATH-shadowed (or exported-function) jq/git/readlink could forge an
-# empty seam list or a foreign anchor, and a curated PATH must not break it.
 _csg_bin() {
     local d
     for d in /usr/bin /bin /usr/local/bin; do
@@ -87,7 +84,6 @@ _csg_bin() {
     return 1
 }
 
-# _csg_env_get <nul-separated-environ-file> <name> - print the value; rc 0 set, 1 unset.
 _csg_env_get() {
     local kv
     while IFS= read -r -d '' kv; do
@@ -98,9 +94,6 @@ _csg_env_get() {
     return 1
 }
 
-# _csg_settings_get <settings.json> <name> - print env[name]; rc 0 set, 1 unset
-# (missing file, bad JSON or no such key all read as unset, which can only
-# make a differing seam DENY).
 _csg_settings_get() {
     local out
     [ -r "$1" ] || return 1
@@ -112,10 +105,6 @@ _csg_settings_get() {
     return 1
 }
 
-# _csg_verdict <environ-file> <anchor> <root> "<seam ...>" [settings-file ...]
-# Settings files are given highest precedence first. Prints each mismatched
-# seam NAME (never a value), one per line.
-# rc 0 allow, 1 mismatch, 2 baseline unreadable or empty.
 _csg_verdict() {
     local base="$1" anchor="$2" root="$3" seams="$4" kv n=0 seam bset bval sf v rc=0
     shift 4
@@ -132,7 +121,6 @@ _csg_verdict() {
         case "$seam" in
             *[!A-Za-z0-9_]*) printf '%s\n' "$seam"; rc=1; continue ;;
         esac
-        # The trailing x keeps a value's trailing newlines through $(...).
         bset=0; bval=""
         if v=$(_csg_env_get "$base" "$seam"; r=$?; printf x; exit "$r"); then
             bset=1; bval="${v%x}"
@@ -154,10 +142,6 @@ _csg_verdict() {
     return "$rc"
 }
 
-# _csg_is_claude <proc-root> <pid> - rc 0 when exe or argv[0] basename is
-# `claude`, the exe is a native install's versioned binary
-# (.../claude/versions/<v>, whose comm and argv[0] can be the version string),
-# or a node process runs @anthropic-ai/claude-code's cli (npm install).
 _csg_is_claude() {
     local exe a0="" a1=""
     exe=$("$(_csg_bin readlink)" "$1/$2/exe" 2>/dev/null) || exe=""
@@ -175,13 +159,6 @@ _csg_is_claude() {
     return 1
 }
 
-# _csg_is_bg_service <proc-root> <pid> - rc 0 when a claude pid is the background
-# service: the subcommand `daemon run` right after the program - argv[1..2]
-# for a native install (argv[0] may be the versioned binary, so argv[0] is not
-# checked), argv[2..3] behind `node <cli.js>` for an npm install. Fixed
-# positions, so a prompt or a later argv word reading "daemon run" is not it.
-# A daemon this misses is still the outermost claude, so its seams still
-# refuse; only the message is the generic one.
 _csg_is_bg_service() {
     local a0="" a1="" a2="" a3=""
     [ -r "$1/$2/cmdline" ] || return 1
@@ -191,9 +168,6 @@ _csg_is_bg_service() {
     return 1
 }
 
-# _csg_has_marker <nul-separated-environ-file> - rc 0 when the environ carries
-# a non-empty Claude Code marker: CLAUDECODE, any CLAUDE_CODE_*, or
-# HIMMEL_CONSOLE_LEG.
 _csg_has_marker() {
     local kv
     [ -r "$1" ] || return 1
@@ -205,8 +179,6 @@ _csg_has_marker() {
     return 1
 }
 
-# _csg_find_outermost <proc-root> <start-pid> - print the outermost claude
-# ancestor pid (nothing when none); rc 0 walked cleanly, 2 walk error.
 _csg_find_outermost() {
     local proc="$1" pid="$2" found="" stat rest ppid i=0
     case "$pid" in
@@ -219,7 +191,6 @@ _csg_find_outermost() {
         [ -r "$proc/$pid/stat" ] || return 2
         IFS= read -r stat < "$proc/$pid/stat" || [ -n "$stat" ] || return 2
         if _csg_is_claude "$proc" "$pid"; then found="$pid"; fi
-        # comm may hold spaces or parens: the fields after the LAST ") ".
         rest="${stat##*) }"
         [ "$rest" != "$stat" ] || return 2
         ppid=""
@@ -236,17 +207,11 @@ EOF
     return 0
 }
 
-# _csg_registry_seams <chokepoints.json> <key> - print the key's enforced seams
-# (seam_env_vars minus internal_seams), space-joined; rc!=0 when unreadable or
-# the key is absent.
 _csg_registry_seams() {
     # shellcheck disable=SC2016 # a jq program, not shell
     "$(_csg_bin jq)" -er --arg k "$2" '.[$k] | select(. != null) | ((.seam_env_vars // []) - (.internal_seams // [])) | join(" ")' "$1" 2>/dev/null
 }
 
-# _csg_overlay_files <claude-cwd> <anchor> <environ-file> - print the settings
-# files to overlay, highest precedence first, one per line. Never the
-# `--settings` file (see the header).
 _csg_overlay_files() {
     local home
     if [ "$1" -ef "$2" ]; then
@@ -259,7 +224,6 @@ _csg_overlay_files() {
     return 0
 }
 
-# _csg_valid_anchor <path> - print it when absolute and an existing dir, else nothing.
 _csg_valid_anchor() {
     case "$1" in
         /*) [ -d "$1" ] && printf '%s' "$1" ;;
@@ -267,8 +231,6 @@ _csg_valid_anchor() {
     return 0
 }
 
-# _csg_primary_of <dir> - print the primary checkout of dir's repo, else nothing.
-# env -i: no caller GIT_* (config, ceiling, dir) can blank or move it.
 _csg_primary_of() {
     local common
     common=$("$(_csg_bin env)" -i "$(_csg_bin git)" -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common=""
@@ -278,12 +240,6 @@ _csg_primary_of() {
     return 0
 }
 
-# _csg_orphan <proc-root> <start-pid> <key> <name> <root> - no claude ancestor.
-# Allowed, except on the anchor copy (this tree is its own primary checkout)
-# when this process's exec-time environ carries a Claude Code marker AND one of
-# the chokepoint's registered seams is set: a session that lost its ancestry
-# (setsid, a daemon not recognised) must not pass a seam that way. An at job
-# armed from a session carries the markers but no seam, so it still runs.
 _csg_orphan() {
     local primary seams seam set=""
     _csg_has_marker "$1/$2/environ" || return 0
@@ -300,7 +256,6 @@ _csg_orphan() {
         case "$seam" in
             *[!A-Za-z0-9_]*) continue ;;
         esac
-        # Presence, not non-emptiness: an empty seam can still change behaviour.
         [ -n "${!seam+x}" ] && set="$set $seam"
     done
     [ -z "$set" ] && return 0
@@ -312,19 +267,13 @@ _csg_deny() {
     exit "$CSG_DENY_RC"
 }
 
-# chokepoint_seam_guard <registry key> - the gate. No env or arg knobs: the
-# proc root and start pid are fixed here; _csg_gate takes them only so the
-# suite can drive the whole gate on a fake /proc tree.
 chokepoint_seam_guard() {
-    # on Linux /proc must be a real procfs, not a tmpfs with a few
-    # written stat files (unshare -rm). A missing /proc is _csg_gate's case.
     if [ -r /proc/self/stat ] && [ "$("$(_csg_bin uname)" -s 2>/dev/null)" = Linux ]; then
         _csg_procfs /proc || _csg_deny "${1##*/}" "/proc is not a procfs mount on a Linux host"
     fi
     _csg_gate /proc "$$" "$1"
 }
 
-# _csg_procfs <proc-root> - rc 0 when <proc-root> is a procfs mount.
 _csg_procfs() {
     [ "$("$(_csg_bin stat)" -f -c %T "$1" 2>/dev/null)" = proc ]
 }
@@ -332,16 +281,13 @@ _csg_procfs() {
 _csg_gate() {
     local proc="$1" start="$2" key="$3" name="${3##*/}" os="${4:-}" pid env cwd anchor="" root seams bad files f home bgsvc=0
     if [ ! -r "$proc/self/stat" ]; then
-        # a Linux host with no readable /proc (unshare -rm + a tmpfs
-        # over /proc) is not a real platform - deny. Genuine non-Linux stays allowed.
-        [ -n "$os" ] || os=$("$(_csg_bin uname)" -s 2>/dev/null) || os=Linux # unknown platform fails closed
+        [ -n "$os" ] || os=$("$(_csg_bin uname)" -s 2>/dev/null) || os=Linux
         [ "$os" != Linux ] || _csg_deny "$name" "no readable /proc on a Linux host"
         return 0
     fi
     if pid=$(_csg_find_outermost "$proc" "$start"); then :; else
         _csg_deny "$name" "cannot walk this process's ancestry in /proc"
     fi
-    # readlink -f from a fixed dir, not cd/pwd: both are shadowable builtins.
     root=$("$(_csg_bin readlink)" -f "${BASH_SOURCE[0]%/*}/../.." 2>/dev/null) || root=""
     [ -n "$root" ] || _csg_deny "$name" "cannot resolve this copy's tree"
     if [ -z "$pid" ]; then
@@ -362,9 +308,6 @@ _csg_gate() {
         fi
         anchor=$(_csg_valid_anchor "$anchor")
     fi
-    # A daemon's cwd is wherever its spawner ran (another repo, or none), so it
-    # never names the anchor: use this copy's own primary instead, and the
-    # headless refusal cannot fail open on an unrelated daemon cwd.
     if [ -z "$anchor" ] && [ "$bgsvc" -eq 1 ]; then
         anchor=$(_csg_primary_of "$root")
     fi

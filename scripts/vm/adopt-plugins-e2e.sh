@@ -1,30 +1,9 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2015
+# shellcheck disable=SC2015,SC2016
 # billed-opt-in: --billed|HIMMEL_BILLED_OK
-# adopt-plugins-e2e.sh - VM proof for a project adopt that keeps plugin enablement out of
-# the user file (given scopes slice S2b-1, spec A26).
-#
-# Takes the vm-lock on <vm>, restores it to the clean snapshot, stages THIS worktree's tracked
-# tree onto it and, on the guest, adopts a sandbox repo with adopt.sh --scope project. It then
-# checks the files (the floor ids in the shared file, the statusLine and marketplace entries in
-# the local file, no user-scope enablement) and runs the one live-session probe in the sandbox:
-# `claude -p --output-format stream-json --verbose --permission-mode default`, whose init
-# message must list himmel-ops. The guest must be a VM that never had a user-scope plugin
-# enablement. The VM is restored and powered off afterwards, and the lock released, on every
-# exit path.
-#
-# Usage: bash scripts/vm/adopt-plugins-e2e.sh [--billed] <vm>
-#   --billed  required (or HIMMEL_BILLED_OK=1): the guest probe is a real claude -p call
-#   <vm>  a himmel-ar-N / himmel-ci-N clone (never the golden image)
-#
-# Env (test seams): HIMMEL_ADOPT_PLUGINS_VMSDK, HIMMEL_ADOPT_PLUGINS_GUEST_EXEC,
-#   HIMMEL_ADOPT_PLUGINS_STAGE_TMP, HIMMEL_VM_LOCK_DIR, HIMMEL_ADOPT_PLUGINS_SNAPSHOT
-#   (default suite-ready-v4).
-#
-# Exit: 0 passed; 1 a check failed (the init message lacks himmel-ops: apply the spec's A26
-# fallback, per-worktree `claude plugin install --scope local`, before merging); 2 bad inputs;
-# 3 lock or VM lifecycle failed; 4 the guest cannot run a live session (claude missing or not
-# signed in).
+# adopt-plugins-e2e.sh - VM proof that a project adopt keeps plugin enablement out of the user file (spec A26).
+# Usage: adopt-plugins-e2e.sh [--billed] <vm>; --billed (or HIMMEL_BILLED_OK=1) allows the live claude -p probe.
+# Exit: 0 passed; 1 a check failed; 2 bad inputs; 3 lock or VM lifecycle failed; 4 guest cannot run a live session.
 set -uo pipefail
 
 if [ "${1:-}" = --billed ]; then shift; HIMMEL_BILLED_OK=1; fi
@@ -44,7 +23,9 @@ if [ "${HIMMEL_ADOPT_PLUGINS_GUEST:-}" = 1 ]; then
   fail() { echo "FAIL - $1${2:+: $2}"; fails=$((fails + 1)); }
   command -v jq >/dev/null 2>&1 || { echo "FAIL: jq missing on the guest" >&2; exit 1; }
   user_file="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
-  floor_ids=$(jq -c '[.enabledPlugins | to_entries[] | select(.value == true) | .key]' "$clone/docs/setup/settings-template.json")
+  FLOOR_IDS_JQ='(.starterPlugins // []) as $s | [.enabledPlugins | to_entries[] | select(.value == true and (.key as $k | $s | index($k) != null)) | .key]'
+  floor_ids=$(jq -c "$FLOOR_IDS_JQ" "$clone/docs/setup/settings-template.json")
+  [ -n "$floor_ids" ] && [ "$floor_ids" != "[]" ] || { echo "FAIL: the template yields no starter plugin ids" >&2; exit 1; }
 
   if [ -s "$user_file" ] && jq -e '(.enabledPlugins // {}) | length > 0' "$user_file" >/dev/null 2>&1; then
     echo "FAIL: this guest already has a user-scope plugin enablement: $(jq -c .enabledPlugins "$user_file")" >&2

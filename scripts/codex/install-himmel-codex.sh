@@ -9,9 +9,8 @@
 #
 # It drives the `codex` CLI (codex plugin marketplace add / codex plugin add) —
 # never hand-edits config.toml — so Codex owns all config writes (trust hashes,
-# MCP secrets, long-path marketplace sources). NON-DESTRUCTIVE + idempotent: it
-# only registers the himmel marketplace when absent and enables the himmel plugin
-# set; it never removes or disables a himmel plugin, and re-runs are no-ops. The
+# MCP secrets, long-path marketplace sources). Idempotent: it only registers
+# the himmel marketplace when absent and enables the himmel plugin set. The
 # removals are upstream's qmd@qmd plugin + marketplace, replaced by an MCP entry for
 # the shared qmd daemon (token via $QMD_HTTP_TOKEN, never in config), and the
 # claude-obsidian-marketplace entry once no Codex plugin still comes from it.
@@ -43,19 +42,16 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 MARKET_PATH="$REPO_ROOT/marketplace"
 
-# The marketplace name + plugin sets live in ONE data file, shared with
-# startup-health (which asserts they are still registered).
 PLUGIN_SET_FILE="$SCRIPT_DIR/himmel-plugin-set.conf"
 plugin_set_field() { tr -d '\r' < "$PLUGIN_SET_FILE" | awk -F': *' -v k="$1" '$1==k{print $2; exit}'; }
 [ -r "$PLUGIN_SET_FILE" ] || { echo "ERR: plugin set file not found at $PLUGIN_SET_FILE" >&2; exit 1; }
-MARKET="$(plugin_set_field marketplace)"   # the himmel marketplace name (per marketplace/.claude-plugin/marketplace.json)
+MARKET="$(plugin_set_field marketplace)"
 [ -n "$MARKET" ] || { echo "ERR: no 'marketplace:' in $PLUGIN_SET_FILE" >&2; exit 1; }
 
-# --- resolve the codex CLI ---------------------------------------------------
 resolve_codex() {
   if [ -n "${CODEX_BIN:-}" ]; then
     [ -x "$CODEX_BIN" ] && { echo "$CODEX_BIN"; return 0; }
-    return 1   # explicitly overridden but unusable -> hard error (no silent PATH fallback)
+    return 1
   fi
   command -v codex 2>/dev/null && return 0
   return 1
@@ -64,7 +60,6 @@ CODEX="$(resolve_codex)" || { echo "ERR: codex CLI not found (set CODEX_BIN, or 
 
 [ -d "$MARKET_PATH" ] || { echo "ERR: himmel marketplace dir not found at $MARKET_PATH" >&2; exit 1; }
 
-# --- resolve the plugin set --------------------------------------------------
 if [ -n "$PLUGINS_OVERRIDE" ]; then
   PLUGINS="$(printf '%s' "$PLUGINS_OVERRIDE" | tr ',' ' ')"
 else
@@ -79,7 +74,6 @@ echo "marketplace : $MARKET ($MARKET_PATH)"
 
 changed=0
 
-# --- 1. register the himmel marketplace if absent ----------------------------
 if "$CODEX" plugin marketplace list 2>/dev/null | awk -v n="$MARKET" '$1==n{f=1} END{exit f?0:1}'; then
   echo "UNCHANGED   : marketplace '$MARKET' already registered"
 else
@@ -92,16 +86,76 @@ else
   changed=$((changed + 1))
 fi
 
-# --- 2. enable each plugin in the set if not already installed+enabled --------
-# `codex plugin list` groups rows per-marketplace; each plugin row's first column
-# is the FULL selector `name@marketplace` (verified live: `himmel-ops@himmel`),
-# and the status column reads "installed, enabled". Match the exact selector
-# (so a same-named plugin in another marketplace can't false-match) AND enabled.
+MANIFEST="$MARKET_PATH/.claude-plugin/marketplace.json"
+HAVE_JQ=0
+if ! command -v jq >/dev/null 2>&1; then
+  echo "NOTE        : jq not found; skipping the Codex cache refresh and the plugin prune"
+elif [ -f "$MANIFEST" ]; then
+  HAVE_JQ=1
+fi
+CODEX_ROOT="${CODEX_HOME:-$HOME/.codex}"
+CODEX_CACHE="$CODEX_ROOT/plugins/cache/$MARKET"
+
+configured_plugins() {
+  [ -f "$CODEX_ROOT/config.toml" ] || return 0
+  python3 -I - "$CODEX_ROOT/config.toml" "$MARKET" <<'PY'
+import re, sys
+try:
+    import tomllib
+except ImportError:
+    import tomli as tomllib
+
+with open(sys.argv[1], "rb") as config:
+    plugins = tomllib.load(config).get("plugins", {})
+for key in plugins:
+    if re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]*@" + re.escape(sys.argv[2]), key):
+        print(key)
+PY
+}
+
+plugin_repo_version() {
+  local src
+  src="$(jq -r --arg n "$1" '[.plugins[]? | select(.name == $n) | .source | select(type == "string")][0] // empty' "$MANIFEST" 2>/dev/null)" || src=""
+  [ -n "$src" ] || src="./plugins/$1"
+  jq -r '.version // empty' "$MARKET_PATH/$src/.claude-plugin/plugin.json" 2>/dev/null || true
+}
+
+plugin_cached_versions() {
+  local d="$CODEX_CACHE/$1" v out=""
+  [ -d "$d" ] || return 0
+  for v in "$d"/*/; do
+    v="${v%/}"; v="${v##*/}"
+    case "$v" in ''|*[!0-9.]*|.*) continue ;; esac
+    out="$out $v"
+  done
+  printf '%s\n' "${out# }"
+}
+
 plugin_list="$("$CODEX" plugin list 2>/dev/null || true)"
 for p in $PLUGINS; do
   sel="$p@$MARKET"
   if printf '%s\n' "$plugin_list" | awk -v s="$sel" '$1==s && index($0,"installed, enabled"){f=1} END{exit f?0:1}'; then
-    echo "UNCHANGED   : $sel (installed, enabled)"
+    want=""; have=""
+    if [ "$HAVE_JQ" = "1" ]; then
+      want="$(plugin_repo_version "$p")"
+      have="$(plugin_cached_versions "$p")"
+    fi
+    if [ -n "$want" ] && [ -n "$have" ] && ! grep -qF " $want " <<< " $have "; then
+      if [ "$DRY_RUN" = "1" ]; then
+        echo "WOULD REFRESH: $sel (cached $have, repo $want)"
+      else
+        "$CODEX" plugin remove "$sel" >/dev/null
+        "$CODEX" plugin add "$sel" >/dev/null || { echo "ERR: $sel was removed but re-adding failed — run: codex plugin add $sel" >&2; exit 1; }
+        if ! grep -qF " $want " <<< " $(plugin_cached_versions "$p") "; then
+          echo "ERR: $sel cache still lacks $want after re-add. Check the registered marketplace path." >&2
+          exit 1
+        fi
+        echo "CHANGED     : refreshed $sel (cached $have -> repo $want)"
+      fi
+      changed=$((changed + 1))
+    else
+      echo "UNCHANGED   : $sel (installed, enabled)"
+    fi
   else
     if [ "$DRY_RUN" = "1" ]; then
       echo "WOULD ADD   : $sel"
@@ -113,14 +167,32 @@ for p in $PLUGINS; do
   fi
 done
 
-# --- 3. qmd: the shared daemon, never upstream's per-thread stdio qmd --------
-# Upstream's qmd@qmd plugin declares a stdio `qmd mcp` server, so every Codex
-# thread starts a private runtime that skips the daemon's bearer token, egress
-# gate and post-bump restart. Drop that plugin + its marketplace
-# and point Codex at the daemon. Codex reads a bearer only from an env var NAME
-# (no headers helper), so the token is never written to config.toml: the
-# launching environment must export $QMD_TOKEN_ENV.
-QMD_URL="${QMD_MCP_URL:-http://localhost:8181/mcp}"   # same override the qmd launch scripts read
+if [ "$HAVE_JQ" = "1" ]; then
+  if known="$(jq -ers --arg market "$MARKET" '
+      select(length == 1) | .[0] | select(.name == $market)
+      | .plugins | select(type == "array" and all(.[]; .name | type == "string" and test("^[A-Za-z0-9_][A-Za-z0-9_.-]*\\z")))
+      | .[].name' "$MANIFEST" 2>/dev/null)"; then
+    if ! configured="$(configured_plugins 2>/dev/null)"; then
+      echo "WARN        : cannot read plugin keys from config.toml (python3 -I needs tomllib or a system installation of tomli). Pruning listed plugins only." >&2
+      configured=""
+    fi
+    gone="$(printf '%s\n' "$plugin_list" "$configured" | awk -v m="@$MARKET" 'length($1) > length(m) && substr($1, length($1) - length(m) + 1) == m && !seen[$1]++ {print $1}' \
+      | while IFS= read -r sel; do grep -qxF -- "${sel%@"$MARKET"}" <<< "$known" || echo "$sel"; done)"
+    for sel in $gone; do
+      if [ "$DRY_RUN" = "1" ]; then
+        echo "WOULD REMOVE: plugin $sel (absent from the $MARKET marketplace)"
+      else
+        "$CODEX" plugin remove "$sel" >/dev/null
+        echo "CHANGED     : removed plugin $sel (absent from the $MARKET marketplace)"
+      fi
+      changed=$((changed + 1))
+    done
+  else
+    echo "WARN        : incomplete marketplace manifest. Skipping plugin removal." >&2
+  fi
+fi
+
+QMD_URL="${QMD_MCP_URL:-http://localhost:8181/mcp}"
 QMD_TOKEN_ENV="QMD_HTTP_TOKEN"
 QMD_PLUGIN="qmd@qmd"
 QMD_MARKET="qmd"
@@ -142,25 +214,21 @@ if "$CODEX" plugin marketplace list 2>/dev/null | awk -v n="$QMD_MARKET" '$1==n{
   fi
   changed=$((changed + 1))
 fi
-# Under --dry-run the plugin is still present, and it is what makes `mcp get qmd`
-# answer, so the dry run reports the add on its own.
 if [ "$DRY_RUN" != "1" ] && qmd_cfg="$("$CODEX" mcp get qmd 2>/dev/null)" && grep -qxF "  enabled: true" <<< "$qmd_cfg" && grep -qxF "  url: $QMD_URL" <<< "$qmd_cfg" && grep -qxF "  bearer_token_env_var: $QMD_TOKEN_ENV" <<< "$qmd_cfg"; then
   echo "UNCHANGED   : mcp server qmd -> $QMD_URL"
 else
   if [ "$DRY_RUN" = "1" ]; then
     echo "WOULD ADD   : mcp server qmd -> $QMD_URL (bearer from \$$QMD_TOKEN_ENV)"
   else
-    [ -n "${qmd_cfg:-}" ] && "$CODEX" mcp remove qmd >/dev/null   # a stale stdio/other-URL qmd entry
+    [ -n "${qmd_cfg:-}" ] && "$CODEX" mcp remove qmd >/dev/null
     "$CODEX" mcp add qmd --url "$QMD_URL" --bearer-token-env-var "$QMD_TOKEN_ENV" >/dev/null
     echo "CHANGED     : mcp server qmd -> $QMD_URL (bearer from \$$QMD_TOKEN_ENV)"
   fi
   changed=$((changed + 1))
 fi
 
-# Without the export Codex's qmd server answers 401 and qmd silently vanishes
-# from Codex: warn with the exact launch-env line (path only, never the value).
 if [ -z "${QMD_HTTP_TOKEN:-}" ]; then
-  QMD_TOKEN_FILE="${QMD_HTTP_AUTH_FILE:-${QMD_HTTP_TOKEN_FILE:-${XDG_CONFIG_HOME:-$HOME/.config}/qmd/http-token}}"   # same resolution as qmd-auth-headers.sh
+  QMD_TOKEN_FILE="${QMD_HTTP_AUTH_FILE:-${QMD_HTTP_TOKEN_FILE:-${XDG_CONFIG_HOME:-$HOME/.config}/qmd/http-token}}"
   echo "WARN        : $QMD_TOKEN_ENV is not set in this environment; Codex's qmd server needs it at launch or qmd answers 401."
   echo "              Add to the environment that launches Codex: export $QMD_TOKEN_ENV=\"\$(cat $(printf '%q' "$QMD_TOKEN_FILE"))\""
 fi
@@ -181,10 +249,6 @@ if "$CODEX" plugin marketplace list 2>/dev/null | awk -v n="$OBS_MARKET" '$1==n{
     changed=$((changed + 1))
   fi
 fi
-
-# (No phase for third-party plugin hooks.json: codex < rust-v0.143.0 rejects a
-# top-level `description` in them; installs pinned that low run
-# scripts/codex/sanitize-plugin-hooks.sh by hand.)
 
 echo ""
 if [ "$DRY_RUN" = "1" ]; then

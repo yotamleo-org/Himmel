@@ -1,5 +1,8 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, it, expect } from 'vitest';
-import { effectiveSigner, outranks, parentOf, signerOf, voidingTicket, type SignerState } from './signer.js';
+import { effectiveSigner, outranks, parentOf, policySigner, signerOf, voidingTicket, type Effective, type SignerPolicy, type SignerState } from './signer.js';
 import type { IssueSnap, OperatorRow } from './types.js';
 
 const snap = (key: string, type = 'Task', parent?: string): IssueSnap => ({
@@ -115,5 +118,51 @@ describe('signer precedence (I5, I7, I11, I12, I18)', () => {
     const signed = sig('O-3', T1, ['V-1', 'K-3'], { signer: 'operator', operator_keys: ['V-1'] });
     expect(voidingTicket(signed, ['V-1', 'K-3'], T1, s, () => false)).toBeNull();
     expect(voidingTicket(row, ['K-3', 'X-9'], T1, s, () => false)).toEqual({ unreadable: expect.stringMatching(/X-9/) });
+  });
+});
+
+describe('policySigner', () => {
+  const chiefAnswer: Effective = effectiveSigner('K-1', T1, state([]));
+  const markRow = rec('O-9', T0, 'operator', '1104', ['K-1']);
+  const operatorAnswer: Effective = effectiveSigner('K-1', T1, state([markRow]));
+  const unreadableAnswer: Effective = { unreadable: 'the chain is broken' };
+  const policy = (value: 'chief-default' | 'explicit-only' | 'always-operator'): SignerPolicy => ({ value, layer: 'test' });
+  const invalid: SignerPolicy = { value: 'invalid', layer: 'error', reason: 'it is "nobody"' };
+
+  it('starts from a chief default and an operator mark', () => {
+    expect(chiefAnswer).toEqual({ signer: 'chief', governing: 'default' });
+    expect(operatorAnswer).toEqual({ signer: 'operator', governing: markRow });
+  });
+
+  it('policySigner: chief-default and explicit-only return the record answer unchanged', () => {
+    for (const v of ['chief-default', 'explicit-only'] as const) {
+      for (const e of [chiefAnswer, operatorAnswer, unreadableAnswer]) expect(policySigner(e, policy(v))).toBe(e);
+    }
+  });
+
+  it('policySigner: always-operator turns a chief answer into operator policy:always-operator', () => {
+    expect(policySigner(chiefAnswer, policy('always-operator'))).toEqual({ signer: 'operator', governing: 'policy:always-operator' });
+    expect(policySigner(unreadableAnswer, policy('always-operator'))).toBe(unreadableAnswer);
+  });
+
+  it('policySigner keeps an operator record answer under every value', () => {
+    for (const p of [policy('chief-default'), policy('explicit-only'), policy('always-operator')]) {
+      expect(policySigner(operatorAnswer, p)).toBe(operatorAnswer);
+    }
+  });
+
+  it('policySigner: invalid is unreadable, never chief', () => {
+    const want = { unreadable: 'policy.specSignerPolicy: it is "nobody"' };
+    expect(policySigner(chiefAnswer, invalid)).toEqual(want);
+    expect(policySigner(operatorAnswer, invalid)).toEqual(want);
+    expect(policySigner(unreadableAnswer, invalid)).toBe(unreadableAnswer);
+  });
+
+  it('only commands/release.ts under scripts/jira/src imports lib/policy.mjs', () => {
+    const src = join(dirname(fileURLToPath(import.meta.url)), '..');
+    const importers = (readdirSync(src, { recursive: true, encoding: 'utf8' }) as string[])
+      .filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'))
+      .filter((f) => /lib\/policy\.mjs/.test(readFileSync(join(src, f), 'utf8')));
+    expect(importers).toEqual([join('commands', 'release.ts')]);
   });
 });

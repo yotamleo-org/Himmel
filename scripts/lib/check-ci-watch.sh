@@ -79,9 +79,6 @@ else
     fi
 fi
 
-# Run mode filters after the shared read: job and whole-run waiters use the
-# same cache entry. A selected job not yet registered is pending, unless the
-# workflow has already completed (then the selector cannot be evaluated).
 _classify() {
     ROWS="$CIC_ROWS"
     if [ "$RUN_MODE" = 0 ]; then ROWS=$(printf '%s\n' "$CIC_ROWS" | ngc_drop_rows | awk -F'\t' -v x="$EXCEPT_CTX" 'x == "" || $2 != x'); fi

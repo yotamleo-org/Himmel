@@ -55,21 +55,25 @@ llm_backend_provider_ready() {
     llm_backend_api_account_ok "$acct" || return 1
     [ -n "$cfg" ] || cfg="${HOME:-}/.himmel/state/api-credit-$1/config.json"
     # shellcheck disable=SC2016  # the ${...} in the script is JavaScript, not a shell expansion
-    node -e '
-      const { readFileSync, lstatSync } = require("node:fs");
-      const { dirname, join } = require("node:path");
+    node --input-type=module -e '
+      import { readFileSync, lstatSync } from "node:fs";
+      import { dirname, join } from "node:path";
+      import { pathToFileURL } from "node:url";
+      const [cfg, acct, provider, lib] = process.argv.slice(1);
       try {
-        const roster = JSON.parse(readFileSync(process.argv[1], "utf8"));
-        if (!roster.accounts || !Object.hasOwn(roster.accounts, process.argv[2])) process.exit(1);
+        const roster = JSON.parse(readFileSync(cfg, "utf8"));
+        if (!roster.accounts || !Object.hasOwn(roster.accounts, acct)) process.exit(1);
         const dir = dirname(roster.ledger_path);
-        const st = lstatSync(join(dir, `key-${process.argv[2]}.env`));
-        process.exit(st.isFile() && (st.mode & 0o777) === 0o600 && st.uid === process.getuid() ? 0 : 1);
+        let st = null;
+        try { st = lstatSync(join(dir, `key-${acct}.env`)); } catch {}
+        if (st) process.exit(st.isFile() && (st.mode & 0o777) === 0o600 && st.uid === process.getuid() ? 0 : 1);
+        if (provider !== "openai") process.exit(1);
+        const { namedKey } = await import(pathToFileURL(lib).href);
+        process.exit(/^[\x21-\x7e]+$/.test(namedKey(process.env, `OPEN_AI_API_ACCOUNT_${acct}`)) ? 0 : 1);
       } catch { process.exit(1); }
-    ' "$cfg" "$acct" >/dev/null 2>&1
+    ' "$cfg" "$acct" "$1" "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/api-credit-state.mjs" >/dev/null 2>&1
 }
 
-# The API account letters. This is the bash owner of the account set; scripts/lib/api-credit-state.mjs
-# ACCOUNTS is the other, and test-llm-backend.sh pins the two equal. Every form below derives from it.
 # shellcheck disable=SC2034  # read by the scripts that source this file
 LLM_API_ACCOUNTS="A B C D"
 # shellcheck disable=SC2034
@@ -85,38 +89,29 @@ for _llm_l in $LLM_API_ACCOUNTS; do
 done
 unset _llm_l
 
-# llm_backend_api_account_ok <acct> -> rc 0 for a named API account, rc 1 otherwise. `auto` is not one.
 llm_backend_api_account_ok() {
     case "${1:-}" in ""|*[!A-Z]*) return 1 ;; esac
     case " $LLM_API_ACCOUNTS " in *" $1 "*) return 0 ;; esac
     return 1
 }
 
-# llm_backend_api_account_list_ok <list> -> rc 0 for a comma-joined list of account letters (a graph walk).
 llm_backend_api_account_list_ok() {
     local re="^${LLM_API_ACCOUNT_CLASS}(,${LLM_API_ACCOUNT_CLASS})*\$"
     [[ "${1:-}" =~ $re ]]
 }
 
-# llm_backend_pick_account: stdin is an api-credit-state.mjs pick answer; prints its account letter, or nothing.
 llm_backend_pick_account() {
     sed -n "s/.*\"account\":\"\\(${LLM_API_ACCOUNT_CLASS}\\)\".*/\\1/p"
 }
 
-# llm_backend_key_tail <key> -> "key ...<last 4 characters>", or "key: none" for an empty key. Never more of it.
 llm_backend_key_tail() {
     if [ -n "${1:-}" ]; then printf 'key ...%s' "${1: -4}"; else printf 'key: none'; fi
 }
 
-# llm_backend_api_ready -> rc 0 when the API lane is on and HIMMEL_API_ACCOUNT names an
-# account. Never `auto`: operator decision 525 limits auto routing to the himmel
-# graph pass, which asks llm_backend_api_ready_graph instead.
 llm_backend_api_ready() {
     [ "${HIMMEL_API_LANE:-}" = "on" ] && llm_backend_api_account_ok "${HIMMEL_API_ACCOUNT:-}"
 }
 
-# llm_backend_api_ready_graph -> as llm_backend_api_ready, but `auto` is accepted. Only the
-# himmel graph semantic pass may call this.
 llm_backend_api_ready_graph() {
     [ "${HIMMEL_API_LANE:-}" = "on" ] \
         && { llm_backend_api_account_ok "${HIMMEL_API_ACCOUNT:-}" || [ "${HIMMEL_API_ACCOUNT:-}" = "auto" ]; }

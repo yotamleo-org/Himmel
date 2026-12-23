@@ -397,11 +397,11 @@ case "$out" in *"3 of 5 questions qualify"*"below the floor of 15"*) pass "::bel
 case "$out" in *zzq-secret*|*notes/a.md*|*notes/new.md*) fail "::below_floor_prints_count (the output carries counts only, no question or gold text): $out" ;; *) pass "::below_floor_prints_count (the output carries counts only, no question or gold text)" ;; esac
 eq "::below_floor_prints_count (pair.json records the count)" "3" "$(pj "$W/luna-fl" qualifying)"
 mkbank 14 "$W/state/bank-14.jsonl"
-out="$(fx build "${LUNA[@]}" --bank "$W/state/bank-14.jsonl" --out "$W/luna-14" 2>&1)"; rc=$?
+out="$(fx build "${LUNA[@]}" --bank "$W/state/bank-14.jsonl" --out "$W/out-14" 2>&1)"; rc=$?
 eq "::below_floor_prints_count (14 qualifying: exit 0)" "0" "$rc"
 case "$out" in *"14 of 14 questions qualify"*"below the floor of 15"*) pass "::below_floor_prints_count (14 qualifying is below the floor)" ;; *) fail "::below_floor_prints_count (14 qualifying is below the floor): $out" ;; esac
 mkbank 15 "$W/state/bank-15.jsonl"
-out="$(fx build "${LUNA[@]}" --bank "$W/state/bank-15.jsonl" --out "$W/luna-15" 2>&1)"; rc=$?
+out="$(fx build "${LUNA[@]}" --bank "$W/state/bank-15.jsonl" --out "$W/out-15" 2>&1)"; rc=$?
 eq "::below_floor_prints_count (15 qualifying: exit 0)" "0" "$rc"
 for bad in '"notes/a.md"' '{"notes/a.md": 1}' '[1]'; do
     printf '{"id": "x", "gold": %s}\n' "$bad" > "$W/state/bank-bad.jsonl"

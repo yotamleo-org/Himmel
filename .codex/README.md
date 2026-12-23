@@ -54,48 +54,18 @@ full compat matrix.
   propagated). This keeps the guardrails single-sourced: they run verbatim under
   Claude Code, which never invokes the adapter.
 
-## Tests
-- `scripts/hooks/test-codex-run-hook.sh` — the `run-hook.sh` wrapper. It
-  asserts: `CLAUDE_PROJECT_DIR` derived+exported, stdin forwarded, a normal
-  non-block outcome proceeds cleanly, an **exit-2 block translated to a JSON
-  `deny`** (stderr → reason), and fail-closed JSON denies for wrapper/adapter
-  precondition failures.
-- `scripts/hooks/test-codex-sessionstart-hooks.sh` — asserts the three advisory
-  SessionStart hooks are wired through the wrapper, the
-  strict schema holds, and `inject-initiative` fires end-to-end through the
-  adapter as `additionalContext` JSON (gate ON) / no-op (gate OFF).
-- `scripts/hooks/test-codex-hook-root-resolution.sh` — asserts every command in
-  `hooks.json` finds its launcher from the git root (a nested folder, a linked
-  worktree) under each installed shell, and fails closed when it cannot.
-
 ## Setup modes
 - **Sandboxed project hooks (recommended):** use the tracked `.codex/hooks.json`
   as-is. Every entry passes `--sandbox`, which `run-hook.sh` accepts and
   ignores. Codex needs a writable sandbox (`workspace-write` or wider); `read-only` can suppress hook
   side effects.
 
-## Live-verified (codex-cli 0.141.0, Windows)
-Confirmed against a real `codex exec` run: `.codex/hooks.json` parses (no
-`deny_unknown_fields` rejection), the guardrails **fire and block** —
-`block-read-secrets` denies a secret read (`PreToolUse Blocked`), and a benign
-command is allowed. The exit-2→`deny` translation in `codex-hook-adapter.sh` is
-what makes the block land (codex-cli 0.141.0 ignored exit 2). Caveats observed live:
-- Codex runs hooks **inside the tool sandbox**; a `read-only` sandbox suppresses
-  their side effects, so the interactive default (`workspace-write`) or wider is
-  needed for them to act.
-- Run from a git **worktree**, Codex loads project hooks from the **main
-  checkout** (the worktree's `.git` is a file) — trust/edit hooks there.
-- New project hooks are trust-hashed on first use; interactive Codex prompts to
-  trust them once (non-interactive `codex exec` needs
-  `--dangerously-bypass-hook-trust`).
-See `docs/internals/harness-compat.md` §"Codex deep-dive → Hooks" for detail.
-
 ## codex-cli 0.142.0 note
 Once the project hooks are **already trusted** (persisted from a prior
 interactive trust, or this checkout's hooks already hashed), plain
 `codex exec "<prompt>"` runs **without** `--dangerously-bypass-hook-trust` — the
 flag is only the first-run / still-untrusted non-interactive path. (The flag
-still exists in 0.142.0; this README's live-verified block above is 0.141.0.)
+still exists in 0.142.0; the first-check section above is 0.141.0.)
 Skill discovery: Codex reads **project-local `.agents/skills/<name>/SKILL.md`**
 from the run cwd — live-verified under 0.142.0 (himmel ships its
 driver skills there).

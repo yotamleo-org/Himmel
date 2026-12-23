@@ -28,9 +28,6 @@ export function readCache(cacheRootOverride, cwd) {
   if (data.schema_version !== 1) return null;
   if (typeof data.owner !== 'string' || data.owner.length === 0) return null;
   if (typeof data.name !== 'string' || data.name.length === 0) return null;
-  // Strict string compare — case-folding and symlink resolution
-  // are NOT normalized here. False-negative (cwd looks different than cached)
-  // is safe: worst case is one extra `gh repo view` call.
   if (data.cwd !== cwd) return null;
   return data;
 }

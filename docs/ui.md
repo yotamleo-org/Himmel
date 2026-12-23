@@ -10,7 +10,7 @@ they almost always mean the first one.
 
 | Surface | What it is | Start it | Needs |
 |---|---|---|---|
-| Config UI | One local web app: Shift, Morning report, Fleet, Health, Tool health, Configure, Board, Workflow and Cost pages and the AG-UI run view | `node scripts/himmelctl/bin.js ui` | `bun`, a terminal outside Claude |
+| Config UI | One local web app. Its top bar has three areas: Status (Status, Board), Configuration (Configure, Agent setup) and Telemetry (Shift, Morning report, Fleet, Tool health, Workflow, Cost, Health); Shift, Morning report, Fleet, Tool health, Workflow and Cost show only when their data is on this machine. Plus the AG-UI run view | `node scripts/himmelctl/bin.js ui` | `bun`, a terminal outside Claude |
 | Chief board | The Fleet page: the fleet, each worker's phase, what needs the chief. `board.mjs` writes only its json, `<chief doc>.board.json` | `node scripts/himmelctl/bin.js ui`, then the Fleet page | a running himmel chief |
 | Roadmap tracker | One generated HTML page: release panels and a kanban by version | `python3 scripts/handover/chief-kit/tracker.py --plan-dir <dir> --out <file>` | `python3`, the Jira mirror |
 
@@ -31,9 +31,9 @@ dry-run first, then, once confirmed, runs the `himmelctl` command printed under 
 | Scheduled jobs | the job's crontab entry, through its `*-cadence.sh arm` or `disarm` | at the next scheduled run |
 | Commit rules (Configure, Tracker tile) | `TRACKER` and `TICKET_ID_REQUIRED` in `~/.himmel/himmel.conf`, through `himmelctl config set commit.<key>` | your next commit |
 | Setup choices (Configure, Project scope tile) | `HANDOVER_DIR` and `LUNA_VAULT_PATH` in `~/.himmel/himmel.conf`, through `himmelctl config set handover.root` or `luna.vaultPath`; an absolute path with no `.` or `..` part, quote, `#`, `$`, backslash or control character | next Claude launch |
-| Fleet cap (Configure, Project scope tile) | nothing: the tile is read-only. It shows the cap the preflight applies (default 4) and names the key to edit by hand, `~/.himmel/config.json` `.policy.HIMMEL_FLEET_CAP`; a legacy `.env` line still applies until that key is set, and a value exported in the shell that launches a worker is ignored. An empty-string cap or a non-object `.policy` shows 4, the cap the preflight applies | the next worker launch |
+| Fleet cap (Configure, Project scope tile) | nothing: the tile is read-only. It shows the cap the preflight applies (default 4) and names the key to edit by hand, `~/.himmel/config.json` `.policy.HIMMEL_FLEET_CAP`; a legacy `.env` line still applies until that key is set, and a value exported in the shell that launches a worker is ignored | the next worker launch |
 | VM mode (Configure, Project scope tile) | the `vm` section of the himmel config file in `~/.himmel`: `local`, `remote` (ssh target, port, identity) or `none`; validated before the write | the next VM proof run |
-| Code graph (Configure, Project scope tile) | `graphify.choices` in `~/.himmel/config.json`, through `POST /api/graph-choices`: the repos to graph, who pays first (`none`, `subscription` or a configured API account), the fallbacks in order and the most USD per pass. The save runs the shape, repo and API roster checks and writes nothing when one refuses; a save that drops an account from the route clears that account's `graph-key-<L>` alert. Read-only, with the reason, on a station that publishes the himmel graph or whose config cannot be read | the next daily graph pass |
+| Code graph (Configure, Project scope tile) | `graphify.choices` in `~/.himmel/config.json`, through `POST /api/graph-choices`: the repos to graph, who pays first (`none`, `subscription` or a configured API account), the fallbacks in order and the most USD per pass. A save the checks refuse writes nothing, and a save that drops an account from the route clears that account's `graph-key-<L>` alert. Read-only, with the reason, on a station that publishes the himmel graph or whose config cannot be read | the next daily graph pass |
 | Review gate (Configure, Review tile) | the per-machine overlay `critics.local.json` only, through `POST /api/review-gate`: each reviewer's `mode`, `required` and on/off (`drop`). The shared `scripts/cr/critics.json` is never written | the next review round |
 
 The Review gate card lists the reviewers in the order they run, says in plain words what `hard`, `best-effort` and `advisory`
@@ -62,10 +62,10 @@ secret store only and is never shown, logged or returned). The always-on service
 you log in at `/login`; an ad-hoc `himmelctl ui` needs no login. Each secret form shows an example value under it (a shape, never a working value).
 
 The Review tile also has a CodeRabbit step. It says what CodeRabbit is, that it is an optional add-on (himmel
-works without it), and the steps to install the GitHub App on the repo and arm the gates
+works without it), and the steps to install the GitHub App on the repo and switch on the gates
 (`git config --local himmel.coderabbit true`). The installed check runs `gh pr list` over the last 10 PRs and looks
 for a `CodeRabbit` check: seen is `installed`; not seen is `not detected` (a new install, a repo with no PRs or skipped
-reviews look the same); no `gh`, no sign-in or no remote is `not checked`. Both of those show a manual confirm. The check only reads; it never installs or arms anything.
+reviews look the same); no `gh`, no sign-in or no remote is `not checked`. Both of those show a manual confirm. The check only reads; it never installs or switches anything on.
 
 The Project scope tile has Setup choices: the handover root and the luna vault path, each prefilled from
 `~/.himmel/himmel.conf` (or marked `not set` with the default that applies) and changed through a dry run you
@@ -79,8 +79,8 @@ the install's prerequisites, hook and consent wiring, configuration files, track
 one row per setup warning or failure, its remedy, and an Open in Health link to that check's row. The findings outside
 the list are counted on the strip too ("Not setup, so only on the Health page: 1 fail, 2 warn"), so a clean setup never
 sits beside a failure you cannot see. The Health page lists every check, so a worktree or search-index warning shows
-there and not in the rows here. The Git host check (C4) and the registry check (C5) only ever report information, which
-the strip does not show, so they are not on the list. It takes a minute or two and stops at 200 seconds. The run publishes nothing
+there and not in the rows here. The Git host check and the registry check only ever report information. The strip does not show
+information rows, so they are not on the list. It takes a minute or two and stops at 200 seconds. The run publishes nothing
 (no statusline counts), and any secret value in a row is redacted before the page sees it. The result lives in the
 page only, so press run again any time to re-check. It is `POST /api/setup/verify`, handled by `verifyDoctor` in `scripts/config-ui/setup.ts`.
 
@@ -107,6 +107,7 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
 | Save or remove a file-stored secret | `/api/setup/secret` | `secretWrite` in `scripts/config-ui/setup.ts` |
 | Create the UI login once (Account step) | `/api/setup/account` | `accountCreate` in `scripts/config-ui/setup.ts` |
 | Run the doctor's read-only checks (Verify step) | `/api/setup/verify` | `verifyDoctor` in `scripts/config-ui/setup.ts` |
+| Set a Telegram routing group's chat id (Telegram step) | `/api/setup/telegram-group` | `telegramGroupWrite` in `scripts/config-ui/telegram-groups.ts` |
 | Re-run the status drift check (Board, Tidy up) | `/api/board/drift-refresh` | `refreshDrift` in `scripts/config-ui/board.ts` |
 | Review gate reviewers | `/api/review-gate` | `scripts/config-ui/review-gate.ts` |
 | Fleet cap (refused: answers 405, the cap is edited by hand) | `/api/fleet-cap` | `writeCap` in `scripts/config-ui/fleet-cap.ts` |
@@ -116,12 +117,7 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
 | Role map for the API accounts (Configure, Secrets, Multi accounts) | `/api/api-roles` | `saveRoles` in `scripts/config-ui/api-roles-settings.ts` |
 | Board lane move, card Sector | `/api/roadmap/write` | `roadmapWriteRoute` in `scripts/config-ui/server.ts` (a local card: `localWriteRoute` in the same file, store logic in `scripts/config-ui/local-tracker.ts`) |
 
-```bash
-node scripts/himmelctl/bin.js ui              # prints ONE URL carrying the token
-node scripts/himmelctl/bin.js ui --port 0     # pick a free port
-node scripts/himmelctl/bin.js ui --agui latest   # URL of the newest session's run page
-node scripts/himmelctl/bin.js ui --agui <session-id>
-```
+`node scripts/himmelctl/bin.js ui --help` lists the flags; [himmelctl.md](himmelctl.md) tabulates them.
 
 - **Install hands off to the Configure page.** Run `himmelctl install` in your terminal
   first ([install.md](setup/install.md)); when it finishes it prints
@@ -150,12 +146,18 @@ node scripts/himmelctl/bin.js ui --agui <session-id>
   with no idle exit, restarts on failure and rebuilds `agui-web/dist` at start when its
   sources are newer. The token is a mode-600 file, `~/.himmel/state/ui-token`, created once,
   so the URL survives restarts: `--service url` prints the bookmark, `status` and
-  `uninstall` do what they say (uninstall also deletes the token file). It needs
+  `uninstall` do what they say (uninstall also deletes the token file). The service's own
+  output shows the address without the token; `--service url` prints the full link. It needs
   `HANDOVER_DIR` in the shell that runs `install`. The Chief board on the Fleet page is read from
   `<chief doc>.board.json`, which the waiter's sample tick has `board.mjs` rewrite beside the doc (no chief turn does), and
   reaches the page within about 5 s; with no such file the route answers HTTP 503 (no board file for this chief).
-- **Pages** (the left rail): `#/shift` (the Shift page, first in the rail, with a badge counting
-  the rows that wait on you: a shift is the whole fleet between cuts, never one chief's run. It
+- **Top bar**: the same on every page and on the AG-UI run view. A click on an area opens its first
+  page; the second row lists only the pages of the open area. Docs and the light theme switch are
+  always there. On the right, **Needs you** counts the items that are ready for you and opens them on
+  the Status page, the bell counts those you have not marked as seen, and **View settings**
+  holds the display choices of the Status page. A count reads `?` when the owed ledger cannot be
+  read, never zero. The counts are read again every minute while the tab is visible.
+- **Pages**: `#/shift` (the Shift page, first under Telemetry: a shift is the whole fleet between cuts, never one chief's run. It
   shows the chiefs with their span and PR credit, Waiting on you (links out; nothing here acts),
   Running now and Shipped; a closed shift adds Carried to the next shift and a pager. A shift
   closes at the last queue-lock release once nothing was held for 60 minutes, or at the 08:00 and
@@ -186,7 +188,7 @@ node scripts/himmelctl/bin.js ui --agui <session-id>
   What is broken and Every item checked as two tabs, the checks grouped by bundle; each failing row and each firing
   alert has one answer to who fixes it, and a chief row says **chief is on it** only while a chief session is live
   (**for the chief · none running** when none is). There is no Project mode card on Health. A Trends section with
-  Velocity, Cost and Health cards from the weekly roll-up follows, see below; the rail's project picker
+  Velocity, Cost and Health cards from the weekly roll-up follows, see below; the page's project picker
   switches to another registered project or to **All my projects**, where the Shared problems (the machine, not a
   project) show once above each project worst first; a legacy Inventory stays below until its tests move), `#/toolhealth` (tool-call failure and
   denial rates by model and lane), `#/agentsetup` (read-only: each user-scope item of your Claude Code setup with an
@@ -208,7 +210,16 @@ node scripts/himmelctl/bin.js ui --agui <session-id>
   is not added, and days are UTC. T3's Claude sessions write the transcripts the phase table already
   counts, so the Claude line shows tokens only, marked "in the phase table", and its dollars are not
   added a second time. With no T3 Code store the card is absent. The page only reads:
-  `GET /api/cost`; with no usage records it says "no data yet"), and **Fleet** at `/agui/`.
+  `GET /api/cost`; with no usage records it says "no data yet"), `#/soaks` (Soaks & Rollouts: every
+  soak and shadow-to-primary rollout with its target, how long it has been clean, its errors and
+  differences, its state (`running`, `errored`, `ready-to-flip` or `promoted`) and the exact next step.
+  It starts with the himmel-state shadow rollout, read through the state CLI's `status` and
+  `shadow-status` verbs, never the database, and adds the soaks listed in `~/.himmel/state/soaks.json`
+  (`HIMMEL_SOAKS_FILE` points elsewhere), each with an `id`, an optional `name`, `startedAt`,
+  `targetHours`, `errors`, `diffs`, `promoted` and `flipAction`. `HIMMEL_SOAK_TARGET_HOURS`
+  (default 24) sets the target a soak without its own uses, and the shadow rollout's target is never
+  under 24h, since himmel-state counts clean time in whole days. The feed's `summary` carries
+  `erroredCount` and `readyToFlipCount`. The page only reads: `GET /api/soaks`), and **Fleet** at `/agui/`.
 - **Fleet and run view (AG-UI).** `/agui/` lists every live Claude session
   with its ticket, PR and state; clicking one opens its run page: assistant
   text, tool-call cards, subagents, failures. The first `himmelctl ui` builds the page
@@ -242,8 +253,33 @@ node scripts/himmelctl/bin.js ui --agui <session-id>
 - **How good are our reviewers?** The Health page shows the reviewer page the weekly judge-accuracy
   cadence renders: how often the codex critic, CodeRabbit and the judges are right, with ranges, the
   five open evals questions and each change with its before and after. The server serves it read-only at
-  `GET /api/reviewers` from `~/.himmel/state/review-page/review-page.md` (`REVIEW_PAGE_FILE` overrides); without the
-  file the section says "No data: no review page yet (arm scripts/eval/judge-accuracy/judge-accuracy-cadence.sh)".
+  `GET /api/reviewers`: by default it builds the report with `scripts/eval/review-page.py` from the eval and
+  CodeRabbit ledgers, and with no evidence the section says "No reviewer evidence yet". With `REVIEW_PAGE_FILE` set it
+  serves that file instead (`scripts/eval/judge-accuracy/judge-accuracy-cadence.sh` writes it, by default to
+  `~/.himmel/state/review-page/review-page.md`); without the file the section says "No review page yet".
+
+The Status page (`#/status`, first in the bar) shows one version at a time and writes nothing. The local Jira copy
+(`~/.himmel/state/jira-mirror/<KEY>`) decides which tickets a version holds and which are done. The state database,
+the T3 sessions and the worker records say which step an open ticket is in, and the fetched main branch names its
+merged pull requests. `gh` tells, at most once a minute, whether the checks of an open pull request pass and whether
+it conflicts; without it the page says "CI not known" instead of a zero. Four views draw the same data: **Breakdown**
+(promises or priorities against the steps, with filters), **Live** (what is worked on now, what waits and what is
+next), **Waves** (open tickets ordered by what blocks them) and **Workflow** (each step of one ticket, with the number
+of tickets in it now). A click on a ticket opens its own page. A dash marks a step that nothing reports yet, and a
+line under the heading gives the age of the Jira copy.
+
+**Needs you** (`#/status?view=needs`) holds one card for each item that is ready for you: an operator row of the owed
+ledger where the chief has written what you should do, why it has to be you and by when. A card can also name what
+else is open on the same ticket. An item that is marked for you but is not ready is not counted. The bell lists the
+ready items you have not marked as seen; **Mark as seen** removes one from the bell only, and it comes back if its
+title, its step or its date changes or it becomes overdue. **Fleet health**, a closed line under the heading of the four views,
+holds what is the chief's to act on, such as failing checks or an open pull request that no ticket, thread or bot
+has, and the items that are not ready yet, each group with the reason. None of it is counted. When the ledger cannot
+be read the page says so and keeps the last good cards.
+
+With no Jira copy the page falls back to the state database, and
+with neither it says so and shows no ticket. A state bucket may hold extra notes for the Workflow view; `GET
+/api/status?part=chain` answers `null` when it has none.
 
 Full reference, endpoints and environment overrides:
 [scripts/config-ui/README.md](../scripts/config-ui/README.md).

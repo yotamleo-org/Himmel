@@ -37,7 +37,6 @@ describe("reporter.postVerdict", () => {
 
 describe("reporter.retryUnposted", () => {
   test("drains the verdict-known, required, unposted backlog when GitHub returns", async () => {
-    // Build a state with one required verdict-known job (unposted).
     const J = job({ id: "backlog" });
     const events: CiEvent[] = [
       { t: "submit", ts: T0, job: J },
@@ -65,13 +64,12 @@ describe("reporter.retryUnposted", () => {
   });
 });
 
-// Error classification + bounded backoff + dead-letter.
 describe("classifyGhError", () => {
   test("4xx (except 429) is permanent; 5xx / 429 / unknown-shape is transient", () => {
     expect(classifyGhError(Object.assign(new Error(), { status: 404 }))).toBe("permanent");
     expect(classifyGhError(Object.assign(new Error(), { status: 403 }))).toBe("permanent");
     expect(classifyGhError(Object.assign(new Error(), { httpStatus: 422 }))).toBe("permanent");
-    expect(classifyGhError(Object.assign(new Error(), { status: 429 }))).toBe("transient"); // rate-limit retries
+    expect(classifyGhError(Object.assign(new Error(), { status: 429 }))).toBe("transient");
     expect(classifyGhError(Object.assign(new Error(), { status: 503 }))).toBe("transient");
     expect(classifyGhError(new Error("network down, no status"))).toBe("transient");
     expect(classifyGhError(Object.assign(new Error(), { permanent: true }))).toBe("permanent");
@@ -89,22 +87,21 @@ describe("reporter dead-letter + backoff", () => {
     expect(res.posted).toBe(false);
     expect(res.deadLettered).toBe(true);
     expect(gh).toHaveBeenCalledTimes(1);
-    // dead-lettered → subsequent calls short-circuit without hitting gh
     await r.postVerdict(job(), "failure", gh);
     expect(gh).toHaveBeenCalledTimes(1);
   });
 
   test("transient failures dead-letter after maxAttempts, then stop hitting gh", async () => {
     const gh = vi.fn<GhStatusFn>(async () => {
-      throw new Error("network down"); // no status → transient
+      throw new Error("network down");
     });
     const r = makeReporter({ now: () => 0, baseBackoffMs: 0, maxAttempts: 3 });
     const j = job();
-    expect((await r.postVerdict(j, "failure", gh)).deadLettered).toBeUndefined(); // attempt 1
-    expect((await r.postVerdict(j, "failure", gh)).deadLettered).toBeUndefined(); // attempt 2
-    expect((await r.postVerdict(j, "failure", gh)).deadLettered).toBe(true); // attempt 3 → cap
+    expect((await r.postVerdict(j, "failure", gh)).deadLettered).toBeUndefined();
+    expect((await r.postVerdict(j, "failure", gh)).deadLettered).toBeUndefined();
+    expect((await r.postVerdict(j, "failure", gh)).deadLettered).toBe(true);
     expect(gh).toHaveBeenCalledTimes(3);
-    await r.postVerdict(j, "failure", gh); // dead-lettered — no further gh
+    await r.postVerdict(j, "failure", gh);
     expect(gh).toHaveBeenCalledTimes(3);
   });
 
@@ -115,11 +112,11 @@ describe("reporter dead-letter + backoff", () => {
     });
     const r = makeReporter({ now: () => t, baseBackoffMs: 1000, maxAttempts: 10 });
     const j = job();
-    expect((await r.postVerdict(j, "success", failing)).posted).toBe(false); // attempt 1 → nextRetryAt = 2000
+    expect((await r.postVerdict(j, "success", failing)).posted).toBe(false);
     expect(failing).toHaveBeenCalledTimes(1);
-    await r.postVerdict(j, "success", failing); // still t=1000 < 2000 → in backoff, no gh
+    await r.postVerdict(j, "success", failing);
     expect(failing).toHaveBeenCalledTimes(1);
-    t = 2000; // backoff elapsed
+    t = 2000;
     const recovered = vi.fn<GhStatusFn>(async () => {});
     expect((await r.postVerdict(j, "success", recovered)).posted).toBe(true);
     expect(recovered).toHaveBeenCalledTimes(1);
@@ -132,24 +129,21 @@ describe("reporter dead-letter + backoff", () => {
     });
     const r = makeReporter({ now: () => 0, baseBackoffMs: 0, maxAttempts: 2 });
     const j = job();
-    await r.postVerdict(j, "failure", gh); // attempt 1 (attempts=1)
+    await r.postVerdict(j, "failure", gh);
     fail = false;
-    expect((await r.postVerdict(j, "failure", gh)).posted).toBe(true); // recovers → clears
+    expect((await r.postVerdict(j, "failure", gh)).posted).toBe(true);
     fail = true;
-    const res = await r.postVerdict(j, "failure", gh); // fresh attempt 1, NOT immediately dead-lettered
+    const res = await r.postVerdict(j, "failure", gh);
     expect(res.deadLettered).toBeUndefined();
   });
 
   test("per-job attempt state is isolated — one job dead-lettering does not affect another", async () => {
-    // The in-memory attempt map is keyed by job.id; a poison verdict on job A must
-    // not consume job B's attempt budget or dead-letter it.
     const poison = job({ id: "poison", job: "scan-a" });
     const healthy = job({ id: "healthy", job: "scan-b" });
     const gh = vi.fn<GhStatusFn>(async (arg) => {
       if (arg.context === checkContext(poison)) {
-        throw Object.assign(new Error("bad sha"), { status: 422 }); // A: permanent
+        throw Object.assign(new Error("bad sha"), { status: 422 });
       }
-      // B (scan-b): succeeds
     });
     const r = makeReporter({ now: () => 0 });
     const a = await r.postVerdict(poison, "failure", gh);

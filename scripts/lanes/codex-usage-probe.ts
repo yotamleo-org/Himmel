@@ -36,9 +36,6 @@ const env = process.env;
 const home = env.HOME ?? homedir();
 const cachePath = env.CODEX_USAGE_CACHE || join(home, ".himmel", "cache", "codex-bank.json");
 const timeoutMs = positiveInt(env.CODEX_USAGE_PROBE_TIMEOUT_MS) ?? 20_000;
-// Test/ops hook (CODEX_USAGE_PROBE_CMD): a space-split command (e.g. `node <stub path>`) replacing
-// `codex`; the codex args are still appended. No spaces inside the command
-// itself. Default is the real `codex` on PATH.
 const [cmd, ...cmdPrefix] = (env.CODEX_USAGE_PROBE_CMD || "codex").split(" ");
 const args = [...cmdPrefix, "app-server"];
 
@@ -47,38 +44,17 @@ function positiveInt(v: string | undefined): number | null {
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
-// This was a private third copy of the tree-stop helper,
-// carrying the same three holes -- POSIX signalled only the direct child
-// (orphaning the app-server's MCP fleet), it returned early once the child had
-// exited (the case where reaping descendants matters MOST), and it discarded
-// taskkill's rc so a failed tree stop looked identical to a successful one.
-// All three are handled in the shared helper now. The exited flag is still
-// passed because on WINDOWS a recycled pid is not ours to aim a tree stop at;
-// POSIX reaps the group either way.
-// Reaping runs from the finally, from the SIGINT/SIGTERM handlers, AND from
-// the process-'exit' backstop -- and a signal handler calls process.exit, so
-// two of them ALWAYS fire (CodeRabbit, PR #1751). The second run is not a
-// harmless repeat: by then the first has emptied the group, so the pid is
-// released and a POSIX group signal could land on a RECYCLED pgid -- the exact
-// boundary kill-tree.mjs documents. The flag is set BEFORE the stop, so a
-// signal arriving mid-reap cannot re-enter either.
 let reapedTree = false;
 function reapProbeTree(child: ChildProcess): void {
   if (reapedTree) return;
   reapedTree = true;
   const exited = child.exitCode !== null || child.signalCode !== null;
-  const r = killTree(child.pid, (sig) => { try { child.kill(sig); } catch { /* already gone */ } }, { exited });
-  // Nothing here awaits the descendants, so an unreported failure would stay
-  // invisible until reap-mcp-fleet.sh found the leak days later.
+  const r = killTree(child.pid, (sig) => { try { child.kill(sig); } catch {} }, { exited });
   if (!r.ok) process.stderr.write(`codex-bank-probe: WARNING - could not reap the app-server tree (pid ${child.pid}): ${r.detail}\n`);
 }
 
 async function main(): Promise<void> {
-  // SPAWN_OWN_GROUP: `codex app-server` supervises an MCP fleet,
-  // and the group has to exist at spawn time for the reap below to reach it.
   const child = spawn(cmd, args, { ...SPAWN_OWN_GROUP, stdio: ["pipe", "pipe", "ignore"], windowsHide: true });
-  // stdin EPIPE (child died first) must not crash the probe — the exit
-  // watcher below is the signal that matters.
   child.stdin!.on("error", () => {});
 
   for (const sig of ["SIGINT", "SIGTERM"] as const) {
@@ -87,7 +63,6 @@ async function main(): Promise<void> {
       process.exit(sig === "SIGINT" ? 130 : 143);
     });
   }
-  // Backstop for any exotic exit path that bypasses the finally below.
   process.on("exit", () => reapProbeTree(child));
 
   let buffer = Buffer.alloc(0);
@@ -100,7 +75,7 @@ async function main(): Promise<void> {
       buffer = taken.rest;
       let message: unknown;
       try { message = JSON.parse(taken.text); } catch { continue; }
-      if (!message || typeof message !== "object" || !("id" in message)) continue; // notifications/logs: ignored
+      if (!message || typeof message !== "object" || !("id" in message)) continue;
       const id = (message as { id?: unknown }).id;
       if (typeof id !== "number") continue;
       const waiter = responders.get(id);
@@ -111,9 +86,6 @@ async function main(): Promise<void> {
     }
   });
 
-  // Each of these rejects at most once while awaited; the .catch marks the
-  // promise handled so a LATE rejection (child exiting after success, the
-  // deadline firing after the finally) cannot become an unhandledRejection.
   const childFailed = (async () => {
     try {
       await new Promise<never>((_, reject) => child.on("error", reject));
@@ -148,8 +120,6 @@ async function main(): Promise<void> {
       childFailed,
       childExited,
     ]);
-    // Standard handshake-completion notification; servers that do not expect
-    // it ignore notifications (no response is awaited).
     child.stdin!.write(encodeJsonRpcLine({ jsonrpc: "2.0", method: "initialized" }));
     const result = await Promise.race([
       request(2, "account/rateLimits/read", {}),
@@ -169,8 +139,8 @@ async function main(): Promise<void> {
       .join("; ");
     process.stdout.write(`codex bank: plan=${planType ?? "unknown"} — ${rendered}\n`);
   } finally {
-    cancelDeadline(); // else the timer holds the event loop open past success
-    reapProbeTree(child); // success path included: the server would otherwise linger
+    cancelDeadline();
+    reapProbeTree(child);
     child.stdin!.end();
   }
 }

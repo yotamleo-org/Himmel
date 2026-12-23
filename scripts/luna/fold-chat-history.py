@@ -24,14 +24,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal, NamedTuple
 
-if hasattr(sys.stdout, "reconfigure"):  # Windows cp1252 trap
+if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
     sys.stderr.reconfigure(encoding="utf-8")
 
-# provider-id -> vault subdir under chats/ (spec: stated once)
 PROVIDER_DIRS = {"chatgpt": "gpt", "gemini": "gemini", "telegram": "telegram"}
 
-# provider-id -> (source: value, tags: gpt-style second tag) for render_note
 _SOURCE_TAGS = {"chatgpt": ("chatgpt", "gpt"), "gemini": ("gemini", "gemini")}
 
 RENDER_ROLES = ("user", "assistant")
@@ -129,8 +127,6 @@ def parse_conversation(raw):
     updated = raw.get("update_time")
     cid = raw.get("conversation_id") or ""
     if not cid or not _SAFE_CONV_ID.fullmatch(cid):
-        # full-record hash: only byte-identical records share an id, and
-        # deduping those is correct; reruns stay idempotent
         seed = json.dumps(raw, sort_keys=True, ensure_ascii=False)
         cid = "synthetic-" + hashlib.sha1(seed.encode("utf-8")).hexdigest()[:16]
     model = raw.get("default_model_slug")
@@ -190,10 +186,6 @@ def parse_gemini(export_dir):
                 turns.append(Turn(role, [("text", content.strip())]))
         if not turns:
             continue
-        # Hash only the STABLE identifying fields, not the whole record: the
-        # export carries volatile per-export fields (exported_at) that would
-        # otherwise change the id on every re-export and defeat idempotent
-        # dedup, duplicating notes when the full history is re-exported later.
         seed = json.dumps(
             {"title": raw.get("title"),
              "updated_at": updated_at,
@@ -211,7 +203,6 @@ def parse_gemini(export_dir):
     return conversations
 
 
-# Windows-unsafe + Obsidian-link-breaking chars, stripped from slugs
 _SLUG_STRIP = re.compile(r'[<>:"/\\|?*#^\[\]]')
 _ROLE_HEADINGS = {"user": "## 🧑 User", "assistant": "## 🤖 Assistant"}
 
@@ -317,21 +308,12 @@ def asset_ext(export_dir, file_id):
     return None
 
 
-# file_id comes from export data (asset_pointer) and is interpolated into
-# src/dest paths below — reject anything but a bare filename-safe token
-# (blocks path traversal via a crafted "sediment://../../evil" pointer).
 _SAFE_ASSET_ID = re.compile(r"[A-Za-z0-9_-]+\Z")
 
-# extension from the name map must also be safe (1-8 lowercase alphanumeric)
-# to prevent smuggled path separators (e.g., "photo.png/../../evil" -> "png/../../evil")
 _SAFE_EXT = re.compile(r"[a-z0-9]{1,8}\Z")
 
-# conversation_id must be safe for YAML frontmatter and filenames
-# (blocks newlines, colons, and other problematic chars that corrupt YAML)
 _SAFE_CONV_ID = re.compile(r"[A-Za-z0-9_-]{1,64}\Z")
 
-# model slug must be safe for YAML frontmatter
-# (blocks newlines, colons, and other problematic chars)
 _SAFE_MODEL = re.compile(r"[A-Za-z0-9._-]{1,64}\Z")
 
 
@@ -379,7 +361,6 @@ class Report:
     assets_unrecognized: int = 0
     audio_placeholders: int = 0
     dry_run: bool = False
-    # telegram-only; unused for chatgpt/gemini
     provider: str = ""
     tg_group: str = ""
     tg_months: int = 0
@@ -472,12 +453,6 @@ def write_index(chats_dir, dry_run):
                                              encoding="utf-8")
 
 
-# --------------------------------------------------------------------------
-# Telegram Desktop HTML group export
-# One chronological group log -> monthly notes. It has no user/assistant
-# turns, so it does NOT go through render_note; it has its own parse+render.
-# --------------------------------------------------------------------------
-
 _TG_TS_RE = re.compile(r'title="(\d{2})\.(\d{2})\.(\d{4}) (\d{2}):(\d{2}):(\d{2})')
 _TG_FROM_RE = re.compile(r'<div class="from_name">\s*(.*?)\s*</div>', re.S)
 _TG_TEXT_RE = re.compile(r'<div class="text">(.*?)</div>', re.S)
@@ -526,7 +501,6 @@ def parse_telegram(export_dir):
             m = _TG_HEADER_RE.search(text)
             if m:
                 group_name = _tg_strip_text(m.group(1))
-        # split on message-div boundaries; keep the delimiter with the block
         blocks += re.split(r'(?=<div class="message )', text)[1:]
     msgs = []
     last_sender = None
@@ -599,7 +573,7 @@ def _tg_asset_name(group_slug, ref, content_hash=None):
     return f"{group_slug}__{p.name}"
 
 
-_TG_CHUNK_SIZE = 1 << 20  # 1 MiB — bounds memory for large media (videos)
+_TG_CHUNK_SIZE = 1 << 20
 
 
 def _tg_same_bytes(a, b):
@@ -648,19 +622,16 @@ def _tg_copy_media(refs, export_dir, assets_dir, group_slug, dry_run):
     for ref in refs:
         try:
             resolved = (export_dir / ref).resolve()
-            resolved.relative_to(export_root)  # containment guard
+            resolved.relative_to(export_root)
         except (ValueError, OSError):
             missing += 1
             continue
         if not resolved.exists():
             missing += 1
             continue
-        name = _tg_asset_name(group_slug, ref)  # group-scoped basename -> no traversal + no cross-group alias
+        name = _tg_asset_name(group_slug, ref)
         dest = assets_dir / name
         if dest.exists() and not _tg_same_bytes(dest, resolved):
-            # same basename, DIFFERENT bytes (Telegram renumbers per export, so a
-            # partial re-export can reuse photo_N for other content) -> keep both
-            # under a content-hashed name; the note embeds this one, not the stale.
             digest = _tg_sha256_file(resolved)[:12]
             name = _tg_asset_name(group_slug, ref, digest)
             dest = assets_dir / name
@@ -685,8 +656,6 @@ def _tg_month_note(group_name, group_slug, month, entries, assets_dir_rel,
     first = entries[0].ts
     group_fm = re.sub(r"\s+", " ", group_name).strip()
     display = group_fm or "Telegram"
-    # escape for a double-quoted YAML scalar — a `"` or `\` in the group name
-    # would otherwise break the frontmatter (invalid YAML / Obsidian props)
     group_yaml = group_fm.replace("\\", "\\\\").replace('"', '\\"')
     lines = [
         "---",
@@ -750,7 +719,6 @@ def _fold_telegram(export_dir, vault_dir, dry_run, group_slug_override=None):
         by_month.setdefault(f"{msg.ts:%Y-%m}", []).append(msg)
     report.tg_months = len(by_month)
 
-    # unique media refs across all messages (deduped, order-preserving)
     uniq_refs, seen = [], set()
     for msg in msgs:
         for ref in msg.media:
@@ -763,28 +731,14 @@ def _fold_telegram(export_dir, vault_dir, dry_run, group_slug_override=None):
     report.assets_skipped_existing = skipped
     report.assets_missing = missing
 
-    # monthly notes — idempotent re-import: a re-run overwrites the month note
-    # with THIS export's messages, but only when doing so can't lose data.
-    # Message COUNT alone doesn't prove that: Telegram HTML carries no stable
-    # message id, so an equal-or-larger-count re-export could still be a
-    # different/disjoint set for that month. Instead compare rendered content:
-    # skip + warn unless the incoming render reproduces the existing note
-    # verbatim (identical re-import) or as a prefix (a fuller, later export) —
-    # to force a replace, delete the month note first.
     written = 0
     for month, entries in sorted(by_month.items()):
         dest = group_dir / f"{month}.md"
         note_text = _tg_month_note(group_name, group_slug, month, entries,
                                    assets_dir_rel, ref_to_name)
-        if dest.exists():  # guard runs in dry-run too, so the reported count
+        if dest.exists():
             existing_sig = _tg_note_signature(dest.read_text(encoding="utf-8"))
             new_sig = _tg_note_signature(note_text)
-            # Require the existing signature to be a COMPLETE-line prefix of
-            # the incoming one (boundary at "\n"), not a mid-message character
-            # prefix: "foo" is a str-prefix of an edited "foobar", but that is
-            # a changed last message, and overwriting would drop it (codex CR
-            # #470). Equal ⇒ identical re-import; prefix+"\n" ⇒ a strictly
-            # fuller later export that preserves every existing message whole.
             if not (new_sig == existing_sig or new_sig.startswith(existing_sig + "\n")):
                 print(f"warning: {dest.relative_to(vault_dir)} holds messages "
                       f"not reproduced by this import — skipping to avoid "
@@ -820,8 +774,6 @@ def fold(provider, export_dir, vault_dir, dry_run, group_slug=None):
     else:
         all_raw_count = 0
         conversations = []
-        # Keep this loop aligned with parse_chatgpt(): sorted files, then records
-        # in file order. It is duplicated here only so the report retains raw count.
         for jf in sorted(export_dir.glob("conversations-*.json")):
             for raw in json.loads(jf.read_text(encoding="utf-8")):
                 all_raw_count += 1
@@ -847,8 +799,6 @@ def fold(provider, export_dir, vault_dir, dry_run, group_slug=None):
     report.assets_skipped_existing = skipped
     report.assets_missing = missing
     report.assets_unrecognized = unrecognized
-    # named audio ids only — user-side real_time parts carry no top-level
-    # asset_pointer and emit ("audio", ""); they still render placeholders
     report.audio_placeholders = len({value
                                      for conv in conversations
                                      for turn in conv.turns

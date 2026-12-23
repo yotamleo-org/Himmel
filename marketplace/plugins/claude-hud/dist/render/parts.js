@@ -2,7 +2,7 @@ import { DEFAULT_CONFIG } from '../config.js';
 import { formatAuthSegment } from '../auth.js';
 import { formatEffort } from '../effort.js';
 import { formatUsd } from '../cost.js';
-import { formatModelName, getProviderLabel, isClaudexLane, resolveModelName } from '../stdin.js';
+import { formatModelName, getProviderLabel, resolveModelName } from '../stdin.js';
 import { t } from '../i18n/index.js';
 import { formatTokens } from '../utils/format.js';
 import { getFileHref, safeHyperlink } from '../utils/hyperlinks.js';
@@ -152,10 +152,7 @@ export function extraPart(f) {
 export function costPart(f) {
     const display = f.config?.display;
     const costUsd = display?.showCost === true ? sessionCostUsd(f) : null;
-    // himmel delta: under the claudex lane the cost slot says so instead of vanishing.
-    const unmeasured = display?.showCost === true && isClaudexLane();
     const parts = [
-        unmeasured ? `${t('label.cost')} ${t('status.unmeasured')}` : null,
         costUsd !== null ? `${t('label.cost')} ${formatUsd(costUsd)}` : null,
         display?.showDailyCost === true && f.costTotals ? `${t('label.today')} ${formatUsd(f.costTotals.todayUsd)}` : null,
         display?.showWeeklyCost === true && f.costTotals?.weekUsd != null ? `${t('label.week')} ${formatUsd(f.costTotals.weekUsd)}` : null,

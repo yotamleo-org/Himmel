@@ -57,9 +57,6 @@ elif command -v gtimeout >/dev/null 2>&1; then
     tmo="gtimeout 2"
 fi
 
-# Output: line 1 the audit JSON, line 2 "<apply> <max_bytes>" where apply is
-# deny only when the verdict is deny AND the mode is enforce, then the
-# refusal text.
 # shellcheck disable=SC2016  # jq program, not shell expansion
 out=$(printf '%s' "$input" | $tmo jq -Rsr --arg host "${HOSTNAME:-}" --slurpfile reg "$registry" --slurpfile mx "$matrix" '
     . as $raw
@@ -74,7 +71,11 @@ out=$(printf '%s' "$input" | $tmo jq -Rsr --arg host "${HOSTNAME:-}" --slurpfile
           | ($rest | index("__")) as $i
           | if $i == null or $i == 0 or ($rest[$i+2:] == "") then null
             else {server: $rest[:$i], tool: $rest[$i+2:]} end
-       else null end) as $p
+       else null end) as $p0
+    | (if $p0 != null and ($p0.server | IN("t3-code", "t3_code", "t3_code_direct")) and $p0.tool == "tool_call"
+       then (($o.tool_input | objects | .name | strings | select(test("\\A[a-z0-9_]+\\z") and . != "tool_call")) as $n
+             | {server: $p0.server, tool: $n, wrapped: true}) // null
+       else $p0 end) as $p
     | (if $p == null then null else $servers[$p.server] end) as $s
     | ($s | if type == "object" then . else null end) as $s
     | (if $p == null then "malformed"
@@ -105,7 +106,8 @@ out=$(printf '%s' "$input" | $tmo jq -Rsr --arg host "${HOSTNAME:-}" --slurpfile
        else "" end) as $reason
     | (if $reason == "" then "allow" else "deny" end) as $verdict
     | ({v: 1, ts: (now | todate), host: $host, source: "mcp-policy", kind: "mcp-call", session: $sess, server: $p.server, tool: $p.tool,
-        class: $class, egress: $egress, mode: $mode, verdict: $verdict, reason: $reason} | tojson),
+        class: $class, egress: $egress, mode: $mode, verdict: $verdict, reason: $reason}
+        + (if $p.wrapped == true then {wrapped: true} else {} end) | tojson),
       ((if $verdict == "deny" and $mode == "enforce" then "deny" else "allow" end)
        + " " + (($r.audit.max_bytes // 1048576) | tostring)),
       (if $verdict == "deny" and $mode == "enforce" then

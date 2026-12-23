@@ -10,7 +10,6 @@ const ENV_FILE_KEYS = new Set([
 
 export function loadEnvIntoProcess(envPath) {
   loadConfIntoProcess();
-  // Keyring before .env: a keyring value beats a .env line; an exported value beats both.
   fillFromKeyring();
   if (!existsSync(envPath)) return;
   for (const line of readFileSync(envPath, 'utf8').split('\n')) {
@@ -20,7 +19,6 @@ export function loadEnvIntoProcess(envPath) {
     const key = k.trim();
     if (!ENV_FILE_KEYS.has(key)) continue;
     const value = rest.join('=').trim();
-    // Strip optional surrounding quotes
     const unquoted = value.replace(/^"(.*)"$/, '$1').replace(/^'(.*)'$/, '$1');
     if (!process.env[key]) process.env[key] = unquoted;
   }
@@ -33,13 +31,6 @@ export function ensureEnvKeys(envPath, keys) {
   return keys.filter((k) => !current[k] && !served[k] && !(CONF_KEYS.includes(k) && process.env[k]));
 }
 
-// Resolve the project key(s) to discover, in precedence order:
-//   --projects flag  >  JIRA_PROJECTS (comma-list)  >  JIRA_PROJECT_KEY
-// Returns a clean array (whitespace trimmed, empties dropped). An empty array
-// means "nothing configured" — the caller must fail loud, never default to a
-// project. `rawArg` may be the boolean `true` when `--projects` is passed with
-// no value (arg parser quirk); coerce non-strings to '' so that misuse routes
-// to the empty-array path instead of a TypeError.
 export function resolveProjects({ rawArg, env = process.env } = {}) {
   const raw = (typeof rawArg === 'string' ? rawArg : '')
     || env.JIRA_PROJECTS || env.JIRA_PROJECT_KEY || '';
@@ -67,8 +58,6 @@ export function appendEnvKeys(envPath, kvs) {
   }
 }
 
-// The setup flow's write: the token goes to the keyring when it is unlocked (no .env line). The email,
-// the base URL and a token the keyring did not take go to .env as before.
 export function writeCredentials(envPath, kvs) {
   const stored = storeInKeyring(kvs);
   const rest = Object.fromEntries(Object.entries(kvs).filter(([k]) => !stored.includes(k)));
@@ -89,17 +78,10 @@ export async function discoverMetadata(projectsToTrack) {
     process.stderr.write('[jira-init] warning: /project/search returned no projects\n');
     return out;
   }
-  // Order by the configured projectsToTrack (not the API's response order) so
-  // default_project is deterministic — it must equal the first configured key
-  // (= JIRA_PROJECT_KEY for single-project users) since check-required now
-  // resolves to default_project when --project is omitted.
   const tracked = projectsToTrack
     .map((k) => {
       const found = allProjects.find((p) => p.key === k);
       if (!found) {
-        // Don't silently drop a configured key — every other degraded path in
-        // this function warns; a typo'd/no-access key would otherwise cache 0
-        // projects with no clue why.
         process.stderr.write(`[jira-init] warning: configured project '${k}' not found via /project/search (typo or no access?) — skipping; it will NOT be cached\n`);
       }
       return found;
@@ -107,8 +89,6 @@ export async function discoverMetadata(projectsToTrack) {
     .filter(Boolean);
   out.default_project = tracked[0]?.key;
   for (const p of tracked) {
-    // Use paginated createmeta endpoints (old combined endpoint deprecated June 2024).
-    // Default page size (50 types, 50 fields) is sufficient for v1.
     const typesRes = await jiraFetch('GET', `/issue/createmeta/${p.key}/issuetypes`);
     if (!typesRes.issueTypes) {
       process.stderr.write(`[jira-init] warning: no issueTypes in createmeta response for ${p.key}\n`);
@@ -126,9 +106,6 @@ export async function discoverMetadata(projectsToTrack) {
     }
     let transitions = {};
     try {
-      // Enhanced JQL search endpoint — the old /search?jql= was removed
-      // (Atlassian CHANGE-2046, HTTP 410); /search/jql returns the same
-      // `issues` shape.
       const search = await jiraFetch('GET', `/search/jql?jql=project=${p.key}&maxResults=1&fields=summary`);
       if (search.issues?.[0]) {
         const tx = await jiraFetch('GET', `/issue/${search.issues[0].key}/transitions`);

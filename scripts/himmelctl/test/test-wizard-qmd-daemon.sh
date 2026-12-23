@@ -1,9 +1,5 @@
 #!/usr/bin/env bash
-# test-wizard-qmd-daemon.sh: hermetic tests for the himmelctl `qmd-daemon`
-# status item: the qmd daemon's initialize round-trip, judged in
-# himmelctl status (one owner per fact) instead of doctor C40.
-# The probe runs against a stubbed curl through the doctor's own seams
-# (HIMMEL_DOCTOR_QMD_CURL / _URL / _INIT_TIMEOUT), read from ctx.env.
+# test-wizard-qmd-daemon.sh: hermetic tests for the himmelctl `qmd-daemon` status item (initialize round-trip).
 
 set -euo pipefail
 
@@ -19,7 +15,6 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 work=$(mktemp -d "${TMPDIR:-/tmp}/qmd-daemon-test.XXXXXX") || exit 1
 trap 'rm -rf "$work"' EXIT
 
-# Stub curl: answers by QD_MODE, mirrors the real `-w %{http_code}` framing.
 cat > "$work/curl" <<'STUB'
 #!/usr/bin/env bash
 w=""; cfg=""
@@ -41,7 +36,7 @@ finish 200
 STUB
 chmod +x "$work/curl"
 
-probe() { # <mode> -> JSON verdict of the real manifest's qmd-daemon item
+probe() {
   QD_MODE="$1" "$node_bin" -e "
 const { runProbe } = require('$(winpath "$probes_lib")');
 const manifest = JSON.parse(require('fs').readFileSync('$(winpath "$manifest_path")', 'utf8'));
@@ -66,11 +61,8 @@ out=$(BUN_INSTALL="$work/nobun" PATH="$nq_path" probe down)
 echo "$out" | jq -e '.actual == "absent" and (.detail | test("qmd is optional"))' >/dev/null || fail "refused (rc 7), no qmd setup -> absent, optional (got: $out)"
 echo "ok: qmd probe present / slow / wedged / foreign / refused (set up vs not)"
 
-# a daemon that requires the bearer token must not
-# read as "NOT qmd". With the token file the probe authenticates (present);
-# without it the 401 is named as a missing token, not a foreign listener.
 printf 'tok-for-the-test-only\n' > "$work/http-token"; chmod 600 "$work/http-token"
-probe_auth() { # <mode> <token-file> [ss-stub] -> JSON verdict
+probe_auth() {
   QMD_HTTP_AUTH_FILE="$2" HIMMEL_DOCTOR_QMD_SS="${3:-ss-absent}" probe "$1"
 }
 out=$(probe_auth auth "$work/http-token")
@@ -109,7 +101,6 @@ for bad in 'tok"quote' 'tok\back' $'tok\001ctl'; do
 done
 echo "ok: the qmd status probe sends the token only to loopback, without a proxy, and refuses an unsafe token"
 
-# A non-qmd listener is named by pid and command, from ss + /proc (read only).
 cat > "$work/ss" <<'SSSTUB'
 #!/usr/bin/env bash
 printf 'LISTEN 0 512 [::1]:1 [::]:* users:(("fake-listener",pid=%s,fd=3))\n' "$FAKE_LISTENER_PID"
@@ -137,15 +128,15 @@ out=$(marker_probe "$(( $(date +%s) + 3600 ))")
 echo "$out" | jq -e '.actual == "degraded"' >/dev/null || fail "a marker dated in the future is not a start signal (got: $out)"
 echo "ok: refused inside the start grace reads starting; past the grace, no marker, or a future marker reads degraded"
 
-# not wanted: desired follows the qmd items' profiles (luna, all). Core wants none of them.
 want=$("$node_bin" -e "
 const m = JSON.parse(require('fs').readFileSync('$(winpath "$manifest_path")', 'utf8'));
 for (const id of ['qmd-binary', 'qmd-index', 'qmd-daemon']) {
   const it = m.items.find((i) => i.id === id);
   console.log(id, it ? JSON.stringify(it.profiles) : 'MISSING');
 }")
-grep -q '^qmd-daemon \["luna","all"\]$' <<< "$want" || fail "qmd-daemon profiles must equal qmd-index's [luna,all] so desired=false under core (got: $want)"
-echo "ok: qmd-daemon not wanted outside luna/all"
+grep -q '^qmd-daemon \["core","luna","all"\]$' <<< "$want" || fail "qmd-daemon profiles must be [core,luna,all]: a starter install runs adopt.sh's qmd wiring (got: $want)" # t13b-ok: asserts a manifest row's profiles, starts nothing
+grep -q '^qmd-index \["luna","all"\]$' <<< "$want" || fail "qmd-index profiles must stay [luna,all]: it probes collections a core install never registers (got: $want)"
+echo "ok: qmd-daemon is wanted by a starter install, qmd-index only by luna/all" # t13b-ok: prints a manifest row's profiles, starts nothing
 
 node "$repo_root/scripts/install/manifest-lint.mjs" "$manifest_path" >/dev/null || fail "manifest-lint rejects the manifest"
 echo "ok: manifest-lint passes"

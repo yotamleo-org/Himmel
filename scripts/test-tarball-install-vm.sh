@@ -25,19 +25,14 @@
 # or vm.mode=none (SKIP) (not a code failure -- re-run once the VM is up).
 set -uo pipefail
 
-# The default target is vm.mode's VM, not a hardcoded local one; vm.mode=none
-# SKIPs.
 # shellcheck source=lib/vm-mode.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/lib/vm-mode.sh"
-# rc 1 = a configured none: SKIP (exit 3); rc 2 = a resolver error: a loud
-# config error (exit 2), never a SKIP.
 vm_mode_e2e_guard "$(basename -- "$0")" || { vm_guard_rc=$?; [ "$vm_guard_rc" = 1 ] && exit 3; exit "$vm_guard_rc"; }
 HOSTSPEC="${1:-$VM_MODE_HOST}"
 PORT="${2:-$VM_MODE_PORT}"
 IDENT="${3:-$VM_MODE_IDENT}"
 SSH_OPTS="-p $PORT -i $IDENT -o BatchMode=yes -o ConnectTimeout=10 $(vm_ssh_opts "$PORT" "$HOSTSPEC")"
 REPO="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-# Unique per run: two drivers against one guest must not delete each other's artifacts.
 REMOTE_DIR="/tmp/himmel-tarball-vm-$$-$RANDOM"
 VERSION="0.0.0-acceptance"
 
@@ -46,14 +41,11 @@ ssh_vm() { ssh $SSH_OPTS "$HOSTSPEC" "$@"; }
 
 echo "==> tarball-install VM acceptance: $HOSTSPEC:$PORT (HEAD of $REPO)"
 
-# 0. connectivity (fail soft with rc 3 -- an unreachable VM is not a code defect).
 if ! PROBE_ERR="$(ssh_vm 'echo connected' 2>&1 >/dev/null)"; then
   vm_ssh_probe_report "$PROBE_ERR" "$HOSTSPEC" "$PORT" "$IDENT"
   exit 3
 fi
 
-# 1. build the two artifacts from the SAME commit: the release tarball (with the
-#    real node builds) and a bundle for the clone path.
 stage="$(mktemp -d "${TMPDIR:-/tmp}/himmel-tarball-vm.XXXXXX")" || { echo "test-tarball-install-vm: cannot create a staging dir" >&2; exit 1; }
 trap 'rm -rf "$stage"' EXIT
 bash "$REPO/scripts/release/build-tarball.sh" --version "$VERSION" --src "$REPO" --out "$stage" >"$stage/build.log" 2>&1 \
@@ -63,8 +55,6 @@ git -C "$REPO" bundle create "$stage/himmel.bundle" HEAD >/dev/null 2>&1 \
 cp "$REPO/scripts/release/converge-check.sh" "$REPO/scripts/release/tarball-vs-clone.sh" "$stage/"
 rm -f "$stage/build.log"
 
-# 2. ship, then assert the guest holds no secrets before anything runs there
-#    Only git-tracked content + the built tarball travel.
 # shellcheck source=lib/vm-guest-excludes.sh
 . "$REPO/scripts/lib/vm-guest-excludes.sh" \
   || { echo "==> REFUSING: cannot load scripts/lib/vm-guest-excludes.sh; nothing was copied" >&2; exit 1; }
@@ -73,7 +63,6 @@ tar -C "$stage" -cf - . | ssh_vm "tar -C $REMOTE_DIR -xf -" \
   || { echo "==> STAGE FAILED: the copy to the guest did not complete" >&2; exit 1; }
 vm_guest_assert_clean ssh_vm "$REMOTE_DIR" full || exit 1
 
-# 3. run the acceptance body on the guest.
 ssh_vm "cd $REMOTE_DIR && bash tarball-vs-clone.sh --work $REMOTE_DIR/work --tarball $REMOTE_DIR/himmel-$VERSION-linux.tar.gz --bundle $REMOTE_DIR/himmel.bundle"
 rc=$?
 echo "==> guest run exit=$rc"

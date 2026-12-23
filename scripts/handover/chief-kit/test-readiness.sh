@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2059
 # scripts/handover/chief-kit/test-readiness.sh - readiness.sh append and read rows R1-R14
+KP=HIMMEL
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 RD="${READINESS_SH:-$HERE/readiness.sh}"
@@ -23,15 +25,15 @@ export HIMMEL_RELEASE_STATE_DIR="$REL"
 unset CLAUDE_PID SESSION_NAME_CMDLINE_FILE
 
 T_STATUS="To Do"; T_CAT="To Do"; T_LABELS='["standalone","backlog","phase:design"]'; T_FIX='["v1"]'
-T_BLOCKS='[]'; T_BY='["HIMMEL-8102"]'; T_BODY=$'Impact\nfixture body'; T_UPD="2026-11-15T11:00:00.000+0100"; T_COMMENT='_(none)_'
+T_BLOCKS='[]'; T_BY='["'"$KP"'-8102"]'; T_BODY=$'Impact\nfixture body'; T_UPD="2026-11-15T11:00:00.000+0100"; T_COMMENT='_(none)_'
 deft() { T_STATUS="To Do"; T_CAT="To Do"; T_LABELS='["standalone","backlog","phase:design"]'; T_FIX='["v1"]'
-    T_BLOCKS='[]'; T_BY='["HIMMEL-8102"]'; T_BODY=$'Impact\nfixture body'; T_UPD="2026-11-15T11:00:00.000+0100"; T_COMMENT='_(none)_'; }
+    T_BLOCKS='[]'; T_BY='["'"$KP"'-8102"]'; T_BODY=$'Impact\nfixture body'; T_UPD="2026-11-15T11:00:00.000+0100"; T_COMMENT='_(none)_'; }
 writet() {
-    printf -- '---\nkey: "%s"\ntype: "Task"\nstatus: "%s"\nstatusCategory: "%s"\npriority: "High"\nlabels: %s\nfixVersions: %s\nparent: null\ncreated: "2026-11-15T10:00:00.000+0100"\nupdated: "%s"\nresolution: null\nresolved: null\nlinks:\n  blocks: %s\n  blocked_by: %s\n  relates: ["relates to HIMMEL-8103"]\n---\n\n# %s: fixture ticket\n\n## Description\n\n%s\n\n## Comments\n\n%s\n' \
+    printf -- '---\nkey: "%s"\ntype: "Task"\nstatus: "%s"\nstatusCategory: "%s"\npriority: "High"\nlabels: %s\nfixVersions: %s\nparent: null\ncreated: "2026-11-15T10:00:00.000+0100"\nupdated: "%s"\nresolution: null\nresolved: null\nlinks:\n  blocks: %s\n  blocked_by: %s\n  relates: ["relates to '"$KP"'-8103"]\n---\n\n# %s: fixture ticket\n\n## Description\n\n%s\n\n## Comments\n\n%s\n' \
         "$1" "$T_STATUS" "$T_CAT" "$T_LABELS" "$T_FIX" "$T_UPD" "$T_BLOCKS" "$T_BY" "$1" "$T_BODY" "$T_COMMENT" > "$M/$1.md"
 }
-blocker_open() { printf -- '---\nkey: "HIMMEL-8102"\ntype: "Task"\nstatus: "To Do"\nstatusCategory: "To Do"\npriority: "High"\nlabels: []\nfixVersions: ["v1"]\nparent: null\ncreated: "x"\nupdated: "x"\nresolution: null\nresolved: null\nlinks:\n  blocks: []\n  blocked_by: []\n  relates: []\n---\n\n# HIMMEL-8102: blocker\n\n## Description\n\nb\n\n## Comments\n\n_(none)_\n' > "$M/HIMMEL-8102.md"; }
-blocker_done() { sed -i 's/^status: "To Do"/status: "Done"/; s/^statusCategory: "To Do"/statusCategory: "Done"/' "$M/HIMMEL-8102.md"; } # gnu-ok: the chief kit is Linux-only
+blocker_open() { printf -- '---\nkey: "'"$KP"'-8102"\ntype: "Task"\nstatus: "To Do"\nstatusCategory: "To Do"\npriority: "High"\nlabels: []\nfixVersions: ["v1"]\nparent: null\ncreated: "x"\nupdated: "x"\nresolution: null\nresolved: null\nlinks:\n  blocks: []\n  blocked_by: []\n  relates: []\n---\n\n# '"$KP"'-8102: blocker\n\n## Description\n\nb\n\n## Comments\n\n_(none)_\n' > "$M/$KP-8102.md"; }
+blocker_done() { sed -i 's/^status: "To Do"/status: "Done"/; s/^statusCategory: "To Do"/statusCategory: "Done"/' "$M/$KP-8102.md"; } # gnu-ok: the chief kit is Linux-only
 fresh() { deft; writet FIXT-101; writet FIXT-102; blocker_open; rm -rf "$REL"; mkdir -p "$REL/v1"; }
 
 ap() { bash "$RD" append "$@" --by fixture --mirror "$M"; }
@@ -42,13 +44,13 @@ tree() { find "$W" -type f -not -path "$W/fxrepo/*" -not -path "$W/home/*" -not 
 fresh
 ap v1 FIXT-101 a --evidence x >"$W/o" 2>"$W/e"; rc=$?
 check "R1: append a exits 0" "$rc" "0"
-ap v1 FIXT-101 c --evidence y --blocker HIMMEL-8102 >"$W/o" 2>"$W/e"; rc=$?
+ap v1 FIXT-101 c --evidence y --blocker $KP-8102 >"$W/o" 2>"$W/e"; rc=$?
 check "R1: append c exits 0" "$rc" "0"
 out="$(rd v1)"; rc=$?
 check "R1: read exits 0" "$rc" "0"
 check "R1: read prints exactly one line for the key" "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" "1"
 check "R1: the latest row wins (decision c)" "$(printf '%s' "$out" | jq -r .decision)" "c"
-check "R1: blocker" "$(printf '%s' "$out" | jq -r .blocker)" "HIMMEL-8102"
+check "R1: blocker" "$(printf '%s' "$out" | jq -r .blocker)" "$KP-8102"
 check "R1: state live" "$(printf '%s' "$out" | jq -r .state)" "live"
 check "R1: cat To Do" "$(printf '%s' "$out" | jq -r .cat)" "To Do"
 check "R1: why null" "$(printf '%s' "$out" | jq -r .why)" "null"
@@ -72,7 +74,7 @@ ap v1 FIXT-101 a --evidence x >/dev/null 2>&1
 before="$(sha "$REC")"
 ap v1 FIXT-101 c --evidence y >/dev/null 2>&1; rc=$?
 check "R3: c without --blocker exits 2" "$rc" "2"
-ap v1 FIXT-101 a --evidence y --blocker HIMMEL-8102 >/dev/null 2>&1; rc=$?
+ap v1 FIXT-101 a --evidence y --blocker $KP-8102 >/dev/null 2>&1; rc=$?
 check "R3: a with --blocker exits 2" "$rc" "2"
 ap v1 FIXT-101 b --evidence y --blocker 964 >/dev/null 2>&1; rc=$?
 check "R3: b with --blocker exits 2" "$rc" "2"
@@ -112,7 +114,7 @@ check "R4: a body change is stale" "$(rd v1 | jq -r .state)" "stale"
 check "R4: with why stamp" "$(rd v1 | jq -r .why)" "stamp"
 ap v1 FIXT-101 a --evidence again >/dev/null 2>&1
 check "R4: the changed body stamps s1:96ebce484c63f8d3" "$(sed -n 2p "$REC" | jq -r .stamp)" "s1:96ebce484c63f8d3"
-deft; T_BLOCKS='["HIMMEL-8104"]'; writet FIXT-101
+deft; T_BLOCKS='["'"$KP"'-8104"]'; writet FIXT-101
 check "R4: a blocks link is stale" "$(rd v1 | jq -r .state)" "stale"
 
 FXR="$W/fxrepo"; mkdir -p "$FXR/scripts/handover/chief-kit" "$W/home"
@@ -138,7 +140,7 @@ contains "R5c: and stderr names USER_SLUG" "$(cat "$W/e")" "USER_SLUG"
 check "R5c: no file is written under the scratch tree" "$(tree)" "$snap"
 
 fresh
-ap v1 FIXT-101 c --evidence y --blocker HIMMEL-8102 >/dev/null 2>&1
+ap v1 FIXT-101 c --evidence y --blocker $KP-8102 >/dev/null 2>&1
 blocker_done
 out="$(rd v1)"
 check "R6: a Done blocker makes the c row stale" "$(printf '%s' "$out" | jq -r .state)" "stale"
@@ -149,11 +151,11 @@ check "R6: a Done ticket is omitted" "$(rd v1 | wc -l | tr -d ' ')" "0"
 deft; T_FIX='["v2"]'; writet FIXT-101
 check "R6: a ticket that left the version is omitted" "$(rd v1 | wc -l | tr -d ' ')" "0"
 deft; writet FIXT-101
-READINESS_NOW_EPOCH=$((E0 + 3600)) ap v1 FIXT-101 c --evidence y2 --blocker HIMMEL-8102 >/dev/null 2>&1
+READINESS_NOW_EPOCH=$((E0 + 3600)) ap v1 FIXT-101 c --evidence y2 --blocker $KP-8102 >/dev/null 2>&1
 out="$(READINESS_NOW_EPOCH=$((E0 + 7200)) rd v1)"
 check "R6: an identical re-append keeps since at the first row's ts" "$(printf '%s' "$out" | jq -r .since)" "2027-01-15T08:00:00Z"
 check "R6: age_s is 7200 at +7200" "$(printf '%s' "$out" | jq -r .age_s)" "7200"
-T_BLOCKS='["HIMMEL-8104"]'; writet FIXT-101
+T_BLOCKS='["'"$KP"'-8104"]'; writet FIXT-101
 check "R6: a blocks link makes the row stale" "$(rd v1 | jq -r .state)" "stale"
 deft; writet FIXT-101
 out="$(READINESS_NOW_EPOCH=$((E0 + 7200)) rd v1)"

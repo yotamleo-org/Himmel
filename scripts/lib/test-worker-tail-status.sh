@@ -32,5 +32,23 @@ check "WRAPPED then HALTED doc reads HALTED" "$tail_marker" HALTED
 check "that doc's tail with the lock free is finished" "$(term "$tail_marker" free)" 0
 check "that doc's tail with the lock held is not finished" "$(term "$tail_marker" held)" 1
 
+LOW="$W/lower.md"
+printf '# t\n\n- 09:00 live - go\n- 10:00 wrapped - done\n' > "$LOW"
+check "nocasematch caller: lower-case markers are not markers" "$(bash -c 'shopt -s nocasematch; . "$1" && worker_tail_status "$2"' _ "$HELPER" "$LOW")" "" # read-sink-ok: sources the repo's own worker-tail-status.sh helper under test
+check "nocasematch caller: the option is restored after a read" "$(bash -c 'shopt -s nocasematch; . "$1" && worker_tail_status "$2" >/dev/null; shopt -q nocasematch && echo on || echo off' _ "$HELPER" "$DOC")" on # read-sink-ok: sources the repo's own worker-tail-status.sh helper under test
+check "nocasematch caller: the option is restored on a missing file" "$(bash -c 'shopt -s nocasematch; . "$1" && worker_tail_status "$2" >/dev/null; shopt -q nocasematch && echo on || echo off' _ "$HELPER" "$W/none.md")" on # read-sink-ok: sources the repo's own worker-tail-status.sh helper under test
+check "a caller without nocasematch keeps it off" "$(bash -c '. "$1" && worker_tail_status "$2" >/dev/null; shopt -q nocasematch && echo on || echo off' _ "$HELPER" "$DOC")" off
+
+check "a directory prints nothing, rc 0" "$(bash -c '. "$1" && worker_tail_status "$2"; echo "rc=$?"' _ "$HELPER" "$W")" "rc=0"
+FIFO="$W/pipe.md"
+if mkfifo "$FIFO" 2>/dev/null && [ -p "$FIFO" ]; then
+    # shellcheck disable=SC2016
+    check "a FIFO prints nothing, rc 0, and does not block" "$(timeout 5 bash -c '. "$1" && worker_tail_status "$2"; echo "rc=$?"' _ "$HELPER" "$FIFO")" "rc=0"
+else echo "skip - no FIFO support on this filesystem"; fi
+NOREAD="$W/noread.md"
+printf -- '- 09:00 LIVE - go\n- 10:00 WRAPPED - x\n' > "$NOREAD"; chmod 000 "$NOREAD"
+if [ -r "$NOREAD" ]; then echo "skip - unreadable file (this user reads mode 000)"
+else check "an unreadable file prints nothing, rc 0" "$(bash -c '. "$1" && worker_tail_status "$2"; echo "rc=$?"' _ "$HELPER" "$NOREAD")" "rc=0"; fi
+
 [ "$fails" -eq 0 ] || { echo "$fails check(s) failed"; exit 1; }
 echo "all ok"

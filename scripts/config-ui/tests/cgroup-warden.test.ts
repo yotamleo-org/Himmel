@@ -1,0 +1,434 @@
+import { describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { homeGrants, main, sliceCaps, tick, type Options } from "../../station-ops/cgroup-warden";
+
+const G = 1024 ** 3;
+const M = 1024 ** 2;
+const FLEET = JSON.parse(readFileSync(join(import.meta.dir, "fixtures", "agui", "cgroup-warden-fleet.json"), "utf8"));
+
+const SCOPES: Record<string, number[]> = {
+  "t3code-claude-c1.scope": [1101, 1102],
+  "t3code-claude-s1.scope": [1201],
+  "t3code-claude-b1.scope": [1301, 1302],
+  "t3code-claude-j1.scope": [1401],
+  "t3code-claude-o1.scope": [1501],
+  "t3code-claude-m1.scope": [1601],
+  "t3code-claude-r1.scope": [1701],
+  "t3code-codex-sh.scope": [1801, 1802],
+  "t3code-claude-big.scope": [1901],
+  "t3code-acp-1.scope": [2001],
+  "t3code-claude-none.scope": [9999],
+};
+
+type BoxOpts = { batch?: boolean; homes?: Record<string, string[]>; observe?: boolean; chiefs?: unknown; usage?: Record<string, [number, number]> };
+
+function box(opts: BoxOpts = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "warden-"));
+  const root = join(dir, "cg");
+  const agents = join(root, "app.slice", "app-t3code.slice", "app-t3code-agents.slice");
+  const homes = opts.homes ?? { aa: Object.keys(SCOPES) };
+  const where: Record<string, string> = {};
+  for (const [h, units] of Object.entries(homes)) {
+    const slice = join(agents, `app-t3code-agents-${h}.slice`);
+    mkdirSync(slice, { recursive: true });
+    writeFileSync(join(slice, "memory.low"), "0\n");
+    where[`app-t3code-agents-${h}.slice`] = slice;
+    for (const u of units) {
+      const d = join(slice, u);
+      mkdirSync(d, { recursive: true });
+      const [cur, swap] = opts.usage?.[u] ?? [G, 0];
+      for (const [f, v] of [["memory.current", cur], ["memory.swap.current", swap], ["memory.max", "max"], ["memory.low", 0]] as const) writeFileSync(join(d, f), `${v}\n`);
+      writeFileSync(join(d, "cgroup.procs"), `${SCOPES[u].join("\n")}\n`);
+      where[u] = d;
+    }
+  }
+  if (opts.batch) {
+    where["himmel-batch.slice"] = join(root, "himmel.slice", "himmel-batch.slice");
+    mkdirSync(where["himmel-batch.slice"], { recursive: true });
+  }
+  mkdirSync(join(dir, ".himmel", "state", "cp"), { recursive: true });
+  const chiefs = opts.chiefs === undefined ? { v: 1, chiefs: { x: { threadId: "fx-registry", state: "active" } }, epochs: {} } : opts.chiefs;
+  if (chiefs !== null) writeFileSync(join(dir, ".himmel", "state", "cp", "chief-target.json"), typeof chiefs === "string" ? chiefs : JSON.stringify(chiefs));
+  if (opts.observe) writeFileSync(join(dir, ".himmel", "state", "cgroup-warden.observe"), "");
+  const calls: string[][] = [];
+  const adj: Record<number, string> = {};
+  const o: Options = {
+    env: { HOME: dir },
+    cgroupRoot: root,
+    host: { cpus: 32, mem: 46 * G },
+    fleet: async () => FLEET,
+    systemctl: (args) => {
+      calls.push(args);
+      const [unit, ...props] = args.slice(args.indexOf("--runtime") + 1);
+      for (const p of props) {
+        const [k, v] = p.split("=");
+        if (k === "MemoryMax") writeFileSync(join(where[unit], "memory.max"), `${v === "infinity" ? "max" : v}\n`);
+        if (k === "MemoryHigh" && unit.endsWith(".slice")) writeFileSync(join(where[unit], "memory.high"), `${v}\n`);
+        if (k === "CPUWeight" && unit.endsWith(".slice")) writeFileSync(join(where[unit], "cpu.weight"), `${v}\n`);
+        if (k === "IOWeight") writeFileSync(join(where[unit], "io.weight"), `default ${v}\n`);
+        if (k === "CPUQuota") writeFileSync(join(where[unit], "cpu.max"), `${Number(v.slice(0, -1)) * 1000} 100000\n`);
+        if (k === "MemoryLow") writeFileSync(join(where[unit], "memory.low"), `${v}\n`);
+      }
+      return true;
+    },
+    setOomAdj: (pid, v) => { adj[pid] = v; },
+    journal: () => [],
+  };
+  const read = (f: string) => readFileSync(join(dir, ".himmel", f), "utf8");
+  const rows = (f: string) => read(f).trim().split("\n").map((l) => JSON.parse(l));
+  return { dir, calls, adj, o, read, rows, at: (u: string) => where[u] };
+}
+
+const propsOf = (b: ReturnType<typeof box>, unit: string) => {
+  const out: Record<string, string> = {};
+  for (const c of b.calls) if (c.includes(unit)) for (const p of c.slice(c.indexOf(unit) + 1)) out[p.split("=")[0]] = p.split("=")[1];
+  return out;
+};
+const CAPPED = ["t3code-claude-b1.scope", "t3code-claude-j1.scope", "t3code-claude-big.scope", "t3code-claude-o1.scope"];
+const CHIEFS = ["t3code-claude-c1.scope", "t3code-claude-s1.scope", "t3code-claude-r1.scope"];
+const UNTOUCHED = ["t3code-claude-m1.scope", "t3code-codex-sh.scope", "t3code-acp-1.scope", "t3code-claude-none.scope"];
+const WORKER = { MemoryHigh: `${12 * G}`, MemoryMax: `${16 * G}`, MemorySwapMax: `${2 * G}`, CPUWeight: "30" };
+
+describe("cgroup warden", () => {
+  test("observe mode applies no caps, protects chiefs and writes classes.json", async () => {
+    const b = box({ observe: true });
+    await tick(b.o);
+    expect(b.calls.flat().filter((a) => /^Memory(Max|High|SwapMax)=|^CPUWeight=/.test(a))).toEqual([]);
+    expect(b.adj).toEqual({});
+    for (const u of CHIEFS) expect(Number(propsOf(b, u).MemoryLow)).toBeGreaterThan(0);
+    const classes = JSON.parse(b.read("state/cgroup-warden/classes.json"));
+    expect(classes["t3code-claude-b1.scope"]).toBe("worker");
+    expect(classes["t3code-claude-c1.scope"]).toBe("chief");
+    expect(classes["t3code-claude-o1.scope"]).toBe("worker");
+    expect(b.read("state/cgroup-warden/classes.json")).toContain('\n  "t3code-claude-b1.scope": "worker"');
+  });
+
+  test("enforce caps builder and judge children and protects chief, sub-chief and registry chiefs", async () => {
+    const b = box();
+    await tick(b.o);
+    for (const u of CAPPED) expect(propsOf(b, u)).toEqual(WORKER);
+    for (const u of CHIEFS) expect(Object.keys(propsOf(b, u))).toEqual(["MemoryLow"]);
+    for (const u of UNTOUCHED) expect(propsOf(b, u)).toEqual({});
+    expect(b.adj).toEqual({ 1301: "700", 1302: "700", 1401: "700", 1501: "700", 1901: "700" });
+    const touched = b.rows("state/cgroup-warden/touched.jsonl").find((t) => t.unit === CAPPED[0]);
+    expect(touched).toMatchObject({ oom_adj: true, dir: b.at(CAPPED[0]), class: "worker" });
+  });
+
+  test("top-level builder and judge threads with no parent are capped, and every protected class stays uncapped", async () => {
+    const b = box();
+    const top = new Map([["fx-builder", "builder"], ["fx-judge", "judge"]]);
+    const nodes = FLEET.t3Tree.nodes.map((n: { threadId: string }) => (top.has(n.threadId) ? { ...n, parent: null, role: top.get(n.threadId), title: `mcp:launch:${n.threadId}` } : n));
+    await tick({ ...b.o, fleet: async () => ({ ...FLEET, t3Tree: { ...FLEET.t3Tree, nodes } }) });
+    for (const u of ["t3code-claude-b1.scope", "t3code-claude-j1.scope"]) expect(propsOf(b, u)).toEqual(WORKER);
+    for (const u of CHIEFS) expect(Object.keys(propsOf(b, u))).toEqual(["MemoryLow"]);
+    for (const u of ["t3code-claude-m1.scope", "t3code-codex-sh.scope", "t3code-acp-1.scope", "t3code-claude-none.scope"]) expect(propsOf(b, u)).toEqual({});
+  });
+
+  test("a cap is never set below usage + 1G or swap + 512M, and the raise is ledgered", async () => {
+    const b = box({ usage: { "t3code-claude-big.scope": [13 * G, 2 * G], "t3code-claude-b1.scope": [5 * G, 0] } });
+    await tick(b.o);
+    expect(propsOf(b, "t3code-claude-big.scope")).toEqual({ MemoryHigh: `${14 * G}`, MemoryMax: `${18 * G}`, MemorySwapMax: `${2 * G + 512 * M}`, CPUWeight: "30" });
+    expect(propsOf(b, "t3code-claude-b1.scope").MemoryHigh).toBe(`${12 * G}`);
+    expect(b.rows("cgroup-events.jsonl").map((r) => [r.unit, r.cause, r.threadId])).toEqual([["t3code-claude-big.scope", "late-classified", "fx-big"]]);
+  });
+
+  test("a scope whose usage cannot be read is never capped", async () => {
+    const b = box();
+    writeFileSync(join(b.at("t3code-claude-b1.scope"), "memory.current"), "nonsense\n");
+    await tick(b.o);
+    expect(propsOf(b, "t3code-claude-b1.scope")).toEqual({});
+  });
+
+  const mib = (f: number) => `${Math.floor((46 * G * f) / M) * M}`;
+  const AGENT_SLICE = { CPUWeight: "15", CPUQuota: "2400%", IOWeight: "20", MemoryHigh: mib(0.55), MemoryMax: mib(0.7) };
+  const BATCH_SLICE = { CPUWeight: "10", CPUQuota: "1600%", IOWeight: "15", MemoryHigh: mib(0.26), MemoryMax: mib(0.35) };
+
+  test("agent home slices and himmel-batch.slice get host-scaled parent caps, applied once, and no scope gets them", async () => {
+    const b = box({ batch: true, homes: { aa: ["t3code-claude-c1.scope", "t3code-claude-b1.scope"], bb: ["t3code-claude-j1.scope"] } });
+    await tick(b.o);
+    for (const u of ["app-t3code-agents-aa.slice", "app-t3code-agents-bb.slice"]) expect(propsOf(b, u)).toMatchObject(AGENT_SLICE);
+    expect(propsOf(b, "himmel-batch.slice")).toEqual(BATCH_SLICE);
+    for (const u of ["t3code-claude-c1.scope", "t3code-claude-b1.scope", "t3code-claude-j1.scope"]) expect(propsOf(b, u)).not.toHaveProperty("CPUQuota");
+    const slices = b.rows("state/cgroup-warden/touched.jsonl").filter((r) => r.class === "slice");
+    expect(slices.map((r) => r.unit).sort()).toEqual(["app-t3code-agents-aa.slice", "app-t3code-agents-bb.slice", "himmel-batch.slice"]);
+    expect(slices[0].props).toContain("CPUQuota=2400%");
+    expect(Object.keys(propsOf(b, "t3code-claude-c1.scope"))).toEqual(["MemoryLow"]);
+    const n = b.calls.length;
+    await tick(b.o);
+    expect(b.calls.length).toBe(n);
+  });
+
+  test("a slice whose live values drift is capped again, an observe-mode warden caps no slice", async () => {
+    const b = box({ batch: true });
+    await tick(b.o);
+    writeFileSync(join(b.at("himmel-batch.slice"), "cpu.max"), "max 100000\n");
+    b.calls.length = 0;
+    await tick(b.o);
+    expect(b.calls.map((c) => c[3])).toEqual(["himmel-batch.slice"]);
+    const o = box({ batch: true, observe: true });
+    await tick(o.o);
+    expect(o.calls.flat().some((a) => a.startsWith("CPUQuota="))).toBe(false);
+  });
+
+  test("a host without the io controller does not get its slice re-capped every pass", async () => {
+    const b = box({ batch: true });
+    await tick(b.o);
+    rmSync(join(b.at("himmel-batch.slice"), "io.weight"));
+    rmSync(join(b.at("app-t3code-agents-aa.slice"), "io.weight"));
+    b.calls.length = 0;
+    await tick(b.o);
+    expect(b.calls).toEqual([]);
+  });
+
+  test("a slice with no readable cpu files is re-capped when a readable limit drifts, and left alone otherwise", async () => {
+    const b = box({ batch: true });
+    await tick(b.o);
+    rmSync(join(b.at("himmel-batch.slice"), "cpu.max"));
+    b.calls.length = 0;
+    await tick(b.o);
+    expect(b.calls).toEqual([]);
+    writeFileSync(join(b.at("himmel-batch.slice"), "memory.max"), "max\n");
+    await tick(b.o);
+    expect(b.calls.map((c) => c[3])).toEqual(["himmel-batch.slice"]);
+  });
+
+  test("parent caps scale to the host and keep at least two cores and real RAM headroom", () => {
+    expect(sliceCaps("agents", { cpus: 32, mem: 46 * G })).toMatchObject({ CPUQuota: 2400, CPUWeight: 15, IOWeight: 20 });
+    expect(sliceCaps("batch", { cpus: 32, mem: 46 * G })).toMatchObject({ CPUQuota: 1600, CPUWeight: 10, IOWeight: 15 });
+    expect(sliceCaps("agents", { cpus: 4, mem: 8 * G }).CPUQuota).toBe(200);
+    expect(sliceCaps("agents", { cpus: 2, mem: 4 * G }).CPUQuota).toBe(100);
+    expect(sliceCaps("agents", { cpus: 1, mem: 2 * G }).CPUQuota).toBe(100);
+    const big = sliceCaps("agents", { cpus: 64, mem: 128 * G });
+    expect(big.CPUQuota).toBe(4800);
+    expect(big.MemoryMax).toBeLessThan(128 * G * 0.71);
+    expect(big.MemoryHigh).toBeLessThan(big.MemoryMax);
+  });
+
+  test("a second pass over applied scopes changes nothing", async () => {
+    const b = box();
+    await tick(b.o);
+    const n = b.calls.length;
+    await tick(b.o);
+    expect(b.calls.length).toBe(n);
+  });
+
+  for (const [name, chiefs] of [["unparsable", "{"], ["the wrong shape", { v: 2 }]] as const) {
+    test(`a registry that is ${name} pauses classification`, async () => {
+      const b = box({ chiefs });
+      await tick(b.o);
+      expect(b.calls).toEqual([]);
+      expect(existsSync(join(b.dir, ".himmel", "state", "cgroup-warden", "classes.json"))).toBe(false);
+    });
+  }
+
+  for (const [name, fleet] of [["does not answer", null], ["has no tree", { t3Tree: null, t3Threads: [] }], ["has no threads", { t3Tree: { nodes: [] }, t3Threads: null }]] as const) {
+    test(`a fleet API that ${name} pauses classification`, async () => {
+      const b = box();
+      await tick({ ...b.o, fleet: async () => fleet });
+      expect(b.calls).toEqual([]);
+    });
+  }
+
+  test("an absent registry is an empty one", async () => {
+    const b = box({ chiefs: null });
+    await tick(b.o);
+    expect(propsOf(b, "t3code-claude-r1.scope")).toEqual(WORKER);
+    expect(Number(propsOf(b, "t3code-claude-c1.scope").MemoryLow)).toBeGreaterThan(0);
+  });
+
+  test("a capped worker that turns out to be a chief is uncapped and protected", async () => {
+    const b = box({ chiefs: null });
+    await tick(b.o);
+    writeFileSync(join(b.dir, ".himmel", "state", "cp", "chief-target.json"), JSON.stringify({ v: 1, chiefs: { x: { threadId: "fx-builder" } } }));
+    b.calls.length = 0;
+    await tick(b.o);
+    const p = propsOf(b, "t3code-claude-b1.scope");
+    expect([p.MemoryMax, p.MemoryHigh, p.MemorySwapMax, p.CPUWeight]).toEqual(["infinity", "infinity", "infinity", "100"]);
+    expect(Number(p.MemoryLow)).toBeGreaterThan(0);
+    expect(b.adj[1301]).toBe("300");
+  });
+
+  test("per-home grants: two homes with one, two and four chiefs clamp at 9G", () => {
+    expect(homeGrants({ a: 1, b: 1 })).toEqual({ a: { share: 3 * G, low: 3 * G }, b: { share: 3 * G, low: 3 * G } });
+    expect(homeGrants({ a: 1, b: 2 })).toEqual({ a: { share: 3 * G, low: 3 * G }, b: { share: 6 * G, low: 3 * G } });
+    const four = homeGrants({ a: 1, b: 4 });
+    expect(four.a.share + four.b.share).toBeLessThanOrEqual(9 * G);
+    expect(four.b.share).toBe(Math.floor((9 * G * 4) / 5 / M) * M);
+    expect(four.a.low).toBeLessThan(3 * G);
+    expect(homeGrants({ a: 4 })).toEqual({ a: { share: 9 * G, low: (9 * G) / 4 } });
+  });
+
+  test("each home slice holds its chiefs' claim, and a home without chiefs holds none", async () => {
+    const b = box({ homes: { aa: ["t3code-claude-c1.scope", "t3code-claude-s1.scope"], bb: ["t3code-claude-b1.scope"] } });
+    writeFileSync(join(b.at("app-t3code-agents-bb.slice"), "memory.low"), `${G}\n`);
+    await tick(b.o);
+    expect(propsOf(b, "app-t3code-agents-aa.slice").MemoryLow).toBe(`${6 * G}`);
+    expect(propsOf(b, "app-t3code-agents-bb.slice").MemoryLow).toBe("0");
+  });
+
+  test("an OOM-killed worker gives one journal-sourced row", async () => {
+    const b = box();
+    const o: Options = { ...b.o, state: {}, journal: () => [{ unit: "t3code-claude-b1.scope", ts: Date.parse("2026-12-14T10:00:00Z") }] };
+    await tick(o);
+    await tick(o);
+    const rows = b.rows("cgroup-events.jsonl").filter((r) => r.cause === "cgroup-oom");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ unit: "t3code-claude-b1.scope", source: "journal", class: "worker", threadId: "fx-builder", ticket: "FIXTURE-1", ts: "2026-12-14T10:00:00.000Z" });
+  });
+
+  test("a capped worker scope that becomes shared is uncapped, one whose threads are not seen keeps its caps", async () => {
+    const b = box();
+    await tick(b.o);
+    b.calls.length = 0;
+    await tick({ ...b.o, fleet: async () => ({ t3Tree: FLEET.t3Tree, t3Threads: [] }) });
+    expect(propsOf(b, "t3code-claude-b1.scope")).toEqual({});
+    writeFileSync(join(b.at("t3code-claude-b1.scope"), "cgroup.procs"), "1301\n1302\n1801\n");
+    await tick(b.o);
+    expect(propsOf(b, "t3code-claude-b1.scope")).toEqual({ MemoryHigh: "infinity", MemoryMax: "infinity", MemorySwapMax: "infinity", CPUWeight: "100" });
+    expect(b.adj[1301]).toBe("300");
+  });
+
+  test("an OOM kill that takes its scope with it still names the thread and ticket", async () => {
+    const b = box();
+    const ooms: { unit: string; ts: number }[] = [];
+    const o: Options = { ...b.o, state: {}, journal: () => ooms };
+    await tick(o);
+    rmSync(b.at("t3code-claude-b1.scope"), { recursive: true });
+    ooms.push({ unit: "t3code-claude-b1.scope", ts: Date.parse("2026-12-14T10:00:00Z") });
+    await tick(o);
+    const rows = b.rows("cgroup-events.jsonl").filter((r) => r.cause === "cgroup-oom");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ class: "worker", threadId: "fx-builder", ticket: "FIXTURE-1" });
+  });
+
+  test("an OOM kill in a scope that became shared is not charged to its former worker", async () => {
+    const b = box();
+    const ooms: { unit: string; ts: number }[] = [];
+    const o: Options = { ...b.o, state: {}, journal: () => ooms };
+    await tick(o);
+    writeFileSync(join(b.at("t3code-claude-b1.scope"), "cgroup.procs"), "1301\n1302\n1801\n");
+    ooms.push({ unit: "t3code-claude-b1.scope", ts: Date.parse("2026-12-14T10:00:00Z") });
+    await tick(o);
+    const row = b.rows("cgroup-events.jsonl").find((r) => r.cause === "cgroup-oom");
+    expect([row.class, row.threadId, row.ticket]).toEqual(["unknown", undefined, undefined]);
+  });
+
+  test("an ACP scope holding the chief is protected in observe mode, a shared non-chief one is left alone", async () => {
+    const b = box({ observe: true, homes: { aa: ["t3code-acp-1.scope"] } });
+    await tick({ ...b.o, fleet: async () => ({ t3Tree: FLEET.t3Tree, t3Threads: [{ threadId: "fx-registry", pids: [2001] }] }) });
+    expect(propsOf(b, "t3code-acp-1.scope")).toEqual({ MemoryLow: `${3 * G}` });
+    const s = box({ homes: { aa: ["t3code-acp-1.scope"] } });
+    await tick({ ...s.o, fleet: async () => ({ t3Tree: FLEET.t3Tree, t3Threads: [{ threadId: "fx-shared-a", pids: [2001], sharedPids: [2001] }, { threadId: "fx-shared-b", pids: [2001], sharedPids: [2001] }] }) });
+    expect(propsOf(s, "t3code-acp-1.scope")).toEqual({});
+  });
+
+  test("a Codex scope of one builder is capped, and uncapped once it serves another thread", async () => {
+    const b = box({ homes: { aa: ["t3code-codex-sh.scope"] } });
+    const run = (t3Threads: unknown[]) => tick({ ...b.o, fleet: async () => ({ t3Tree: FLEET.t3Tree, t3Threads }) });
+    const one = { threadId: "fx-builder", pids: [1801, 1802] };
+    await run([one]);
+    expect(propsOf(b, "t3code-codex-sh.scope")).toEqual(WORKER);
+    await run([{ ...one, sharedPids: [1801, 1802] }]);
+    expect(propsOf(b, "t3code-codex-sh.scope").MemoryMax).toBe("infinity");
+    await run([one]);
+    writeFileSync(join(b.at("t3code-codex-sh.scope"), "memory.max"), `${8 * G}\n`);
+    b.calls.length = 0;
+    await run([{ threadId: "fx-maintainer", pids: [1801, 1802] }]);
+    expect(propsOf(b, "t3code-codex-sh.scope").MemoryMax).toBe("infinity");
+    await run([one]);
+    writeFileSync(join(b.at("t3code-codex-sh.scope"), "memory.max"), `${8 * G}\n`);
+    b.calls.length = 0;
+    await run([]);
+    expect(propsOf(b, "t3code-codex-sh.scope").MemoryMax).toBe("infinity");
+  });
+
+  test("a Codex app-server shared by two listed threads under the same pid stays uncapped", async () => {
+    const b = box({ homes: { aa: ["t3code-codex-sh.scope"] } });
+    await tick({ ...b.o, fleet: async () => ({ t3Tree: FLEET.t3Tree, t3Threads: [{ threadId: "fx-builder", pids: [1801] }, { threadId: "fx-judge", pids: [1801] }] }) });
+    expect(propsOf(b, "t3code-codex-sh.scope")).toEqual({});
+  });
+
+  const CHROME = ["app-com.google.Chrome-1234.scope", "app-com.google.Chrome-5678.scope"];
+  const NOT_CHROME = ["app-google\\x2dchrome@abc.service", "app-com.google.Chrome-9.service", "app-org.kde.konsole-1.scope"];
+
+  function desktop(b: ReturnType<typeof box>, units: string[], flag: boolean) {
+    const app = join(b.o.cgroupRoot!, "app.slice");
+    const dirs: Record<string, string> = {};
+    const add = (names: string[]) => {
+      for (const u of names) {
+        dirs[u] = join(app, u);
+        mkdirSync(dirs[u], { recursive: true });
+        writeFileSync(join(dirs[u], "memory.low"), "0\n");
+      }
+    };
+    add(units);
+    if (flag) writeFileSync(join(b.dir, ".himmel", "state", "cgroup-warden.desktop-on"), "");
+    const desk: string[][] = [];
+    b.o.systemctl = (args) => {
+      const [unit, ...props] = args.slice(args.indexOf("--runtime") + 1);
+      if (!dirs[unit]) return true;
+      desk.push(args);
+      for (const p of props) if (p.startsWith("MemoryLow=")) writeFileSync(join(dirs[unit], "memory.low"), `${p.split("=")[1]}\n`);
+      return true;
+    };
+    return { desk, add, low: (u: string) => readFileSync(join(dirs[u], "memory.low"), "utf8").trim() };
+  }
+
+  test("with the desktop flag a Chrome scope gets MemoryLow=4G on the next pass, and a scope started later too", async () => {
+    const b = box();
+    const d = desktop(b, [...CHROME.slice(0, 1), ...NOT_CHROME], true);
+    await tick(b.o);
+    expect(d.low(CHROME[0])).toBe(`${4 * G}`);
+    expect(d.desk).toEqual([["--user", "set-property", "--runtime", CHROME[0], `MemoryLow=${4 * G}`]]);
+    d.add([CHROME[1]]);
+    await tick(b.o);
+    expect(d.low(CHROME[1])).toBe(`${4 * G}`);
+    expect(d.desk.length).toBe(2);
+    for (const u of NOT_CHROME) expect(d.low(u)).toBe("0");
+  });
+
+  test("a protected Chrome scope is left alone on later passes, and the touched row lets reset --class desktop undo it", async () => {
+    const b = box();
+    const d = desktop(b, CHROME, true);
+    await tick(b.o);
+    await tick(b.o);
+    expect(d.desk.length).toBe(2);
+    const touched = readFileSync(join(b.dir, ".himmel", "state", "cgroup-warden", "touched.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)).filter((r) => r.class === "desktop");
+    expect(touched.map((r) => r.unit).sort()).toEqual(CHROME);
+    expect(touched[0]).toMatchObject({ dir: join(b.o.cgroupRoot!, "app.slice", touched[0].unit), props: [`MemoryLow=${4 * G}`], oom_adj: false });
+  });
+
+  test("without the desktop flag the warden sets nothing on Chrome", async () => {
+    const b = box();
+    const d = desktop(b, CHROME, false);
+    await tick(b.o);
+    expect(d.desk).toEqual([]);
+    expect(d.low(CHROME[0])).toBe("0");
+    expect(existsSync(join(b.dir, ".himmel", "state", "cgroup-warden", "touched.jsonl"))).toBe(true);
+    expect(readFileSync(join(b.dir, ".himmel", "state", "cgroup-warden", "touched.jsonl"), "utf8")).not.toContain('"desktop"');
+  });
+
+  test("Chrome is protected while the fleet API is down, and observe mode does not stop it", async () => {
+    const b = box({ observe: true });
+    const d = desktop(b, CHROME.slice(0, 1), true);
+    await tick({ ...b.o, fleet: async () => null });
+    expect(d.low(CHROME[0])).toBe(`${4 * G}`);
+  });
+
+  test("a Chrome scope whose memory.low cannot be read is still protected", async () => {
+    const b = box();
+    const d = desktop(b, CHROME.slice(0, 1), true);
+    rmSync(join(b.o.cgroupRoot!, "app.slice", CHROME[0], "memory.low"));
+    await tick(b.o);
+    expect(d.desk.length).toBe(1);
+  });
+
+  test("with no armed unit file the warden does nothing", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "warden-"));
+    expect(await main({ env: { HOME: dir }, once: true })).toBe(0);
+    expect(existsSync(join(dir, ".himmel"))).toBe(false);
+  });
+});

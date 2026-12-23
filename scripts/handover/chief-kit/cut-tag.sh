@@ -2,75 +2,6 @@
 # scripts/handover/chief-kit/cut-tag.sh - chief-run pre-release tag cut
 # A chief's `git -C <primary> tag` is refused by
 # block-write-into-main-checkout's arm (g) - this script never
-# calls `git tag` at all: the tag is created through the GitHub API
-# (`gh api .../git/refs`), which the ref-write fence does not intercept
-# because it never touches the primary checkout's own refs, so the chief
-# can run this literal without a `!` operator step.
-#
-# Usage:
-#   cut-tag.sh <version> <sha> [--dry-run]
-#   cut-tag.sh <version> <sha> --version-override <reason> [--dry-run]
-#
-# <sha> is the full 40-lowercase-hex commit sha (same shape go.sh requires).
-# <version> is either:
-#   - v<X>.<Y>.<Z>-pre.<N>, where N is exactly one more than the highest N
-#     already tagged on origin for that same v<X>.<Y>.<Z>-pre. series (series
-#     is derived from the version arg itself, not hardcoded, so a future
-#     v0.4.0-pre.1 needs no script change); or
-#   - a bare v<X>.<Y>.<Z> release, allowed only when at least one
-#     v<X>.<Y>.<Z>-pre.<N> tag already exists on origin for that same X.Y.Z
-# unless --version-override <reason> is given, which accepts any next
-# pre-release value, or a bare release with no pre-release history, and
-# records the reason in its stdout/PR-body trail.
-#
-# Refuses (nothing written on origin) unless, after a fetch:
-#   - gh's default repo (from `gh repo view`) is the SAME repo as the `origin`
-#     remote git itself resolves - the ancestor/tag checks below run against
-#     origin, so a gh context pointed elsewhere would check one repo and tag
-#     another;
-#   - <sha> is an ancestor of (or equal to) origin/main;
-#   - <version> does not already exist as a tag on origin;
-#   - <version> is the next in-sequence pre-release (or carries
-#     --version-override --reason);
-#   - every check-run at <sha> is status=completed with a conclusion in
-#     {success,skipped,neutral}, at least one check-run exists, and the
-#     combined commit status (when it has any statuses at all) is not
-#     failure/error. check-runs is the authoritative read (the
-#     combined-status endpoint alone can read `pending` with
-#     zero statuses while Actions check-runs are red) - the combined-status
-#     read is a second, belt-and-suspenders refusal, never the primary one;
-#   - the commit's `CI` workflow run (read via the Actions API, not
-#     check-runs) exists and is status=completed conclusion=success
-#     (on a commit whose CI run has not started, the only
-#     check-runs are the unrelated Pages ones, which check-runs above would
-#     pass vacuously).
-#
-# Every read that feeds a refusal decision (git remote/ls-remote, gh api) is
-# itself fail-closed: a transient failure of the READ refuses with a plain
-# "could not confirm" message, never falls through as if the read had come
-# back clean (a failed `git ls-remote` used to read as
-# "no tags exist", and a failed `gh api` used to read as "nothing to flag").
-#
-# --dry-run runs every check and prints the plan; no origin write, no tag.
-#
-# Exit codes:
-#   0  success (or a clean --dry-run)
-#   1  gh/git failure (repo resolution, origin/gh repo mismatch, fetch,
-#      ls-remote, or the ref-create call itself)
-#   2  usage
-#   3  <sha> is not an ancestor of origin/main
-#   4  check-runs / combined status / CI workflow run not green, or unreadable
-#   5  <version> already exists as a tag on origin
-#   6  <version> is out of sequence (pre-release) or has no matching
-#      pre-release history (bare release), and no --version-override was
-#      given
-#   7  VERSION at <sha> does not read the tag's X.Y.Z (or is unreadable);
-#      NOT waived by --version-override
-#
-# GH is overridable (GH_BIN) for hermetic PATH-stub tests, same seam shape as
-# go.sh's HERE-relative sourcing.
-#
-# Platform guard: Linux/macOS bash 3.2+ (gh + git only, no /proc dependency).
 set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -149,17 +80,12 @@ case "$VERSION" in
         echo "cut-tag: version must be v<X>.<Y>.<Z> or v<X>.<Y>.<Z>-pre.<N> (got '$VERSION')" >&2
         exit 2 ;;
 esac
-# The case glob above only anchors the literal "-pre." - a bare `[0-9]*` glob
-# lets `*` swallow non-digit characters too (e.g. "v0a.3.0-pre.9" would pass),
-# so each component is re-checked as ALL-DIGIT below rather than trusting the
-# glob shape alone.
-_vrest="${VERSION#v}"              # X.Y.Z[-pre.N]
+_vrest="${VERSION#v}"
 if [ "$IS_PRE" -eq 1 ]; then
-    _vcore="${_vrest%-pre.*}"          # X.Y.Z
+    _vcore="${_vrest%-pre.*}"
     _vn="${_vrest##*-pre.}"
 else
-    _vcore="$_vrest"                   # X.Y.Z - must be the WHOLE rest, so a
-                                        # trailing suffix (v1.0.0-rc1) refuses
+    _vcore="$_vrest"
     case "$_vcore" in
         *-*)
             usage
@@ -174,7 +100,6 @@ _vy="${_vyz%%.*}"
 _vz="${_vyz#*.}"
 if [ "$IS_PRE" -ne 1 ]; then
     if [ "$_vy" = "$_vyz" ] || [ "$_vz" = "$_vyz" ]; then
-        # fewer than 3 dot-separated components (e.g. "v1.0")
         usage
         echo "cut-tag: version must be v<X>.<Y>.<Z> or v<X>.<Y>.<Z>-pre.<N> (got '$VERSION')" >&2
         exit 2
@@ -186,9 +111,6 @@ case "$_vz" in
         echo "cut-tag: version must be v<X>.<Y>.<Z> or v<X>.<Y>.<Z>-pre.<N> (got '$VERSION')" >&2
         exit 2 ;;
 esac
-# Checked individually, quoted, rather than word-split over a joined string -
-# an empty component (e.g. the leading "" in "v.1.2") would silently vanish
-# from an unquoted `for _vcomp in $_vcomps` loop instead of being rejected.
 case "$_vx" in
     ''|*[!0123456789]*)
         usage
@@ -225,11 +147,9 @@ if [ "$SHA_OK" -ne 1 ] || [ "${#SHA}" -ne 40 ]; then
     exit 2
 fi
 
-SERIES="v${_vx}.${_vy}.${_vz}-pre."   # "v0.3.0-pre." - the pre-release series
-                                       # for this X.Y.Z, whether VERSION itself
-                                       # is a pre-release or a bare release
+SERIES="v${_vx}.${_vy}.${_vz}-pre."
 if [ "$IS_PRE" -eq 1 ]; then
-    N="$_vn"                          # "9"
+    N="$_vn"
 fi
 
 NWO=$("$GH_RD" repo view --json owner,name --jq '"\(.owner.login)/\(.name)"' 2>/dev/null)  # swallow-ok: an empty result is refused on the next line
@@ -258,15 +178,11 @@ if ! git merge-base --is-ancestor "$SHA" origin/main 2>/dev/null; then
     exit 3
 fi
 
-# the tagged commit's VERSION file must already read the tag's
-# X.Y.Z, or himmelctl --version and the config feed's himmel.version
-# mis-attribute the build. Not waived by --version-override (that flag is about
-# tag sequence only); the bump lands by PR BEFORE the cut.
 if ! sha_version=$(git show "$SHA:VERSION" 2>/dev/null); then
     echo "cut-tag: refusing - could not read VERSION at $SHA" >&2
     exit 7
 fi
-sha_version="${sha_version%$'\r'}"   # $(...) already dropped trailing newlines; internal whitespace must fail the compare
+sha_version="${sha_version%$'\r'}"
 if [ "$sha_version" != "${_vx}.${_vy}.${_vz}" ]; then
     echo "cut-tag: refusing - VERSION at $SHA is ${sha_version:-empty} but $VERSION is ${_vx}.${_vy}.${_vz} - land the VERSION bump (release step 1) on main first" >&2
     exit 7
@@ -357,10 +273,6 @@ if [ "${combined_count:-0}" -gt 0 ] 2>/dev/null; then
     esac
 fi
 
-# check-runs above can pass vacuously on a commit whose CI workflow run has
-# not started yet - e.g. only the Pages check-runs (build/deploy/
-# report-build-status) exist and are green. The CI workflow
-# run itself, read via the Actions API, is the authoritative signal.
 if ! ci_runs_json=$("$GH_RD" api "repos/$NWO/actions/runs?head_sha=$SHA&per_page=100" 2>/dev/null); then  # swallow-ok: the failed read is refused below (exit 4)
     echo "cut-tag: refusing - gh api actions/runs failed at $SHA" >&2
     exit 4
@@ -376,8 +288,6 @@ ci_run=$(printf '%s' "$ci_runs_json" | jq -r '
 case "$ci_run" in
     completed/success) : ;;
     missing/*)
-        # main runs CI on a cron, not per merge, so a sha with no
-        # run is expected; the cron run covers it only if it started after.
         echo "cut-tag: refusing - no CI workflow run found at $SHA" >&2
         echo "cut-tag: dispatch one on the tip, wait for green, retry: gh workflow run ci.yml --ref main" >&2
         exit 4 ;;

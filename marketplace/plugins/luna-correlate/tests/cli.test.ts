@@ -2,8 +2,6 @@ import { test, expect } from "bun:test";
 import { join } from "path";
 import { runCorrelate } from "../src/cli";
 
-// Resolve paths against this file's dir (not cwd) so the suite passes from any
-// working directory (#541 nit).
 const ROOT = join(import.meta.dir, "..");
 const FIXTURES = join(import.meta.dir, "fixtures");
 

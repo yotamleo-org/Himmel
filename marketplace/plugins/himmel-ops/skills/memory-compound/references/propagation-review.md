@@ -63,3 +63,27 @@ propagation class above — decide *where recall happens*:
   user-scope skill or a resident line). Do **not** mint a per-theme memory skill
   (rejected — ~516B/skill of always-loaded catalog re-creates the index-bloat
   problem in a worse surface).
+
+## Dated records keep their words (steps 1–3)
+
+A dated record, a quote and pasted output keep their old text word for word, in
+the readers' output and in the writer's synthesis. A name that changed since is
+added after the old text (`old-name (now new-name)`), never swapped in. Put this
+rule in every reader brief: a reader told only to "correct names" rewrites
+history. A corrected old fact is kept as a line starting `Incident YYYY-MM-DD:`,
+where the date is the day the event happened, never the day of the pass.
+
+## Hub split (a topic file over 8192 bytes)
+
+A keyword match reads the whole topic file, so an over-cap file becomes a hub
+plus sub-files:
+
+- Each sub-file is at most about 5 KB (never over 8192 bytes), lives flat in the
+  memory dir (no subdirectories), carries its own frontmatter, and is linked
+  from the hub as `[title](file.md)`.
+- Take the step-5 snapshot first. Do a **pure move first**: sections go to
+  sub-files verbatim, and the audit shows no lost line
+  (`bash <himmel>/scripts/memory/audit-memory-capture.sh --lost-lines <snap>`).
+  Only then strip status chrome (PR numbers, dates, "merged") in a second step.
+- A section is a unit and moves whole; one over about 2 KB splits at paragraph
+  or bullet boundaries.

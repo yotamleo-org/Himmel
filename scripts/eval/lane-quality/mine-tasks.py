@@ -46,10 +46,8 @@ TEST = re.compile(r"(^|/)test-[^/]*\.sh$")
 FIXTURE = re.compile(r"(^|/)fixtures/")
 EXCLUDE = re.compile(r"^(scripts/hooks/|\.github/|scripts/eval/lane-quality/)")
 FAILURE = re.compile(r"\bFAIL(ED)?\b|^\s*not ok\b|Traceback|\bexit (code|status) \d|\brc[= ]\d|^\s*\$ ")
-# a user's home directory name in ticket text, replaced by <user> in the prompt
 HOME_PATH = re.compile(r"(/home/|/Users/|[A-Za-z]:[\\/]Users[\\/])(?!\.)([^/\\\s]{2,})")
 ESCAPE = re.compile(r"\b(escape[sd]?|regression|post-merge|broke|broken)\b", re.I)
-# an added line calling a test helper with a prose label: check "…", eq "…", contains "…"
 CHECK = re.compile(r"""^\+\s*([a-z_][a-z0-9_]*)\s+(?:"([^"$`]*\s[^"$`]*)"|'([^'$`]*\s[^'$`]*)')""")
 NOT_CHECK = re.compile(r"^(echo|printf|bash|sh|cp|mv|rm|mkdir|cat|trap|local|export|declare|readonly|read|cd|source"
                        r"|grep|sed|awk|jq|git|exit|return|die|fail|bad|warn|log|note|info|err|error|python3|node|env"
@@ -179,7 +177,7 @@ def cmd_candidates(a):
         try:
             rec = describe(a.repo, sha, a.mirror, a.specs, trust, a.max_files, a.max_lines)
         except subprocess.CalledProcessError:
-            continue  # a root commit has no parent
+            continue
         if rec and (not a.cls or rec["class"] == a.cls):
             print(json.dumps(rec))
             n += 1
@@ -233,7 +231,7 @@ def cmd_emit(a):
             print("emit: %s has no ticket text in %s" % (rec["ticket"], a.mirror), file=sys.stderr)
             rc = 1
             continue
-        tid = "real-%s-%d" % (rec["ticket"].lower(), rec["pr"])
+        tid = "real-%d" % rec["pr"]
         d = os.path.join(a.tasks_dir, tid)
         if os.path.exists(d):
             shutil.rmtree(d)
@@ -374,7 +372,6 @@ def run_hidden(task_dir, tree, timeout):
         dst = os.path.join(work, "t")
         shutil.copytree(tree, dst, symlinks=True)
         if os.path.isfile(os.path.join(dst, ".git")):
-            # a linked worktree's .git points at the agent's repo: give the copy its own
             os.unlink(os.path.join(dst, ".git"))
             commit_tree(dst)
         hidden = os.path.join(task_dir, "hidden")

@@ -31,10 +31,11 @@
 #     <handover_root>/inbox/, under a .../himmel-chief/... or .../himmel-console/... rundir,
 #     under ${TMPDIR:-/tmp}/himmel-chief-* or himmel-console-*, or its basename matches
 #     *-legN*-RESUME.md.
-#   Bash — the command text contains HIMMEL_CONSOLE_RELAY, HIMMEL_CONSOLE_LEG,
-#     SESSION_NAME_CMDLINE_FILE, CLAUDE_PID, CHIEF_SESSION_NAME (an
-#     env-prefix override, `unset`, or `env -u` of an identity/marker
-#     variable); or contains "inbox-send" AND "--token"; or contains a
+#   Bash — the text or its quote-removed words name HIMMEL_CONSOLE_RELAY,
+#     HIMMEL_CONSOLE_LEG, SESSION_NAME_CMDLINE_FILE, CLAUDE_PID or
+#     CHIEF_SESSION_NAME; or a variable name, command word, sh/bash -c string or env -S body is built
+#     at run time (unset, read, printf -v, declare/export/env operands, ${!...}, eval, source, wait -p,
+#     coproc, arithmetic), or env -i/-u or exec -c drops the environment; or contains "inbox-send" AND "--token"; or contains a
 #     write-shaped verb (">", or the command WORD "tee", "cp", "cpio", "mv",
 #     "rm", "rmdir", "rsync", "dd", "ddrescue", "truncate", "sed", "install",
 #     "chmod", "chown" —
@@ -50,14 +51,13 @@
 # failure all DENY (opposite of a workflow-nudge hook's fail-open default —
 # see scripts/hooks/CLAUDE.md's fail-open-vs-closed rule).
 #
-# RESIDUAL (spec R2, deliberately not closed here): these are textual checks
-# over the tool_input fields, not a shell parser — a command built through
-# `eval`, a wrapper script file that itself performs the write, or a
-# heredoc-assembled command string can still reach a guarded path without
-# ever containing the literal substrings this hook matches on. The Bash
-# write-verb list is a fixed vocabulary, not a shell grammar — a write
-# performed through an uncommon utility not on that list (e.g. `tar`,
-# `ln`, `cat >>` masked some other way) is not caught either.
+# RESIDUAL (spec R2, deliberately not closed here): the path checks are textual, so a
+# wrapper script or a heredoc-assembled command can reach a guarded path unseen, as can a
+# write utility outside the fixed verb list (`tar`, `ln`). The run-time name and command
+# checks also stay open to: interpreter one-liners (python3 -c, node -e); text fed to a
+# shell on stdin (a pipe, `<<<`, a heredoc) or to `trap`; substitutions in an unquoted
+# heredoc body; and a run-time command word or env -S body in a command the tokenizer
+# cannot read (`;;`, over 8 KiB). An unquoted `$DIR/script` is refused: quote it.
 #
 # RESIDUAL (guarded-prefix canonicalization, deliberately not closed):
 # the DESTINATION path is fully resolved
@@ -90,31 +90,23 @@
 # permissionDecisionReason starting "relay write-deny: ").
 set -uo pipefail
 
-# Zero-cost no-op for every non-relay session: no stdin read, no jq, no
-# sourcing — before anything else runs.
 [ "${HIMMEL_CONSOLE_RELAY:-}" = "1" ] || exit 0
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# handover_root reads only the live env; feed it the .env HANDOVER_DIR first.
 # shellcheck disable=SC1091
 if . "$HERE/../lib/load-dotenv.sh" 2>/dev/null; then load_dotenv HANDOVER_DIR 2>/dev/null || true; fi
 # shellcheck source=../lib/handover-path.sh
 . "$HERE/../lib/handover-path.sh"
 
 deny() {
-    # deny <rule> <fragment>
     local rule="$1" frag="$2" reason
     reason=$(printf '%s' "relay write-deny: ${rule} (${frag})" | jq -Rs . 2>/dev/null) \
         || reason='"relay write-deny: denied"'
     printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":%s}}\n' "$reason"
+    printf '%s\n' "relay write-deny: ${rule} (${frag})" >&2
     exit 2
 }
 
-# One-time capability probe: does this readlink -f resolve a
-# missing final component under an existing directory (GNU) or refuse it
-# (BSD/macOS realpath(3))? Succeeds only on an exact, positive GNU answer;
-# any error or ambiguity is "no", which merely lets the fail-closed fallback
-# below run. Called at most once, and only after readlink -f has failed.
 readlink_resolves_missing_leaf() {
     local d d_resolved got
     # prim-ok: capability probe of readlink -f itself; this fail-closed fence must not depend on sourcing prim.sh
@@ -128,16 +120,6 @@ readlink_resolves_missing_leaf() {
     [ -n "$d_resolved" ] && [ "$got" = "$d_resolved/probe-leaf" ]
 }
 
-# BSD fallback: resolve <parent>/<leaf> when ONLY the final
-# component is missing. Prints the resolved path, or returns 1 for every case
-# it cannot prove: a relative path, a trailing slash, a newline anywhere in
-# the path (command substitution would strip it), an empty/"."/".." leaf,
-# a parent that is not an existing traversable directory (a missing
-# intermediate dir, or a chmod-000 parent hiding a symlink), a leaf that
-# exists in any form (a dangling symlink included), a leaf longer than
-# NAME_MAX, or a result longer than PATH_MAX. Every path it resolves is one
-# GNU readlink -f resolves to the same string, so even a probe that wrongly
-# says "BSD" on GNU cannot widen an allow.
 resolve_missing_leaf() {
     local p="$1" parent leaf parent_resolved name_max path_max leaf_len out out_len
     case "$p" in
@@ -175,6 +157,400 @@ resolve_missing_leaf() {
     [ "$leaf_len" -le "$name_max" ] || return 1
     [ "$out_len" -lt "$path_max" ] || return 1
     printf '%s\n' "$out"
+}
+
+ARITH_RE='\(\(|\$\[|(^|[^[:alnum:]_./-])let[[:space:]]|\[\[[^]]*[[:space:]]-(eq|ne|lt|le|gt|ge)[[:space:]]|[[:alpha:]_][[:alnum:]_]*\[[^]]*\]\+?=|\$\{[[:alpha:]_][[:alnum:]_]*(\[|:[^-=?+])'
+SUBSCRIPT_RE='^[[:alpha:]_][[:alnum:]_]*\[[^]]*\]\+?='
+NAME_VERB_RE='(^|[^[:alnum:]_./-])(unset|export|declare|typeset|readonly|local|read|mapfile|readarray|getopts|printf|env|exec|eval|source|let|coproc)([^[:alnum:]_./-]|$)|(^|[;&|(`[:space:]])\.[[:space:]]|(^|[^[:alnum:]_./-])wait[[:space:]]+(-[[:alpha:]]+[[:space:]]+)*-[[:alpha:]]*p'
+
+check_arith_text() {
+    case "$1" in
+        *"\${!"*) deny "computed-name" "an indirect \${!...} expansion names a variable at run time" ;;
+    esac
+    [[ $1 =~ $ARITH_RE ]] && deny "computed-name" "arithmetic evaluation reads a variable's value as a name: ${BASH_REMATCH[0]}"
+    return 0
+}
+
+computed_word() {
+    [ "${ST_X[$1]}" = 1 ] || [ "${ST_G[$1]}" = 1 ]
+}
+
+computed_name() {
+    local w=${ST_W[$1]}
+    computed_word "$1" || return 1
+    case "${w%%=*}" in
+        *[\$\`*?[\{]*) return 0 ;;
+    esac
+    return 1
+}
+
+split_body() {
+    case "${ST_W[$1]}" in
+        *'$'* | *'`'*) deny "computed-name" "env -S expands its body when it runs: ${ST_W[$1]}" ;;
+    esac
+}
+
+check_computed_names() {
+    local s k p n core w b wrap pv sv wv
+    local -a idx
+    s=0
+    while [ "$s" -lt "$ST_NSEG" ]; do
+        idx=()
+        read -r -a idx <<<"${GU_SW[s]:-}"
+        n=${#idx[@]}
+        core=${GU_CORE[s]:-0}
+        wrap=''
+        sv=0
+        p=0
+        while [ "$p" -lt "$core" ] && [ "$p" -lt "$n" ]; do
+            k=${idx[p]}
+            w=${ST_W[k]}
+            case "${w##*/}" in
+                env | exec | command | builtin | nohup | setsid | nice | ionice | timeout | time | stdbuf | sudo | doas | xargs)
+                    wrap=${w##*/}; p=$((p + 1)); continue ;;
+                '!' | '{' | if | then | else | elif | while | until | do)
+                    wrap=''; p=$((p + 1)); continue ;;
+            esac
+            case "$wrap" in
+                env)
+                    if [ "$sv" = 1 ]; then sv=0; split_body "$k"; fi
+                    case "$w" in
+                        --s*=*) split_body "$k" ;;
+                        --s* | -S | -[!-]*S) sv=1 ;;
+                        -S?* | -[!-]*S?*) split_body "$k" ;;
+                    esac
+                    case "$w" in
+                        - | --ignore-environment* | --unset*) deny "env-wipe" "env -u/-i is refused in relay sessions: env $w" ;;
+                        --*) ;;
+                        -*[iu]*) deny "env-wipe" "env -u/-i is refused in relay sessions: env $w" ;;
+                    esac
+                    computed_name "$k" && deny "computed-name" "env operand built at run time: $w"
+                    ;;
+                exec)
+                    case "$w" in
+                        --*) ;;
+                        -*c*) deny "env-wipe" "exec $w runs the command with an empty environment" ;;
+                    esac
+                    ;;
+            esac
+            p=$((p + 1))
+        done
+        if [ "$sv" = 1 ] && [ "$core" -lt "$n" ]; then split_body "${idx[core]}"; fi
+        if [ "$wrap" = env ] && [ "$core" -lt "$n" ] && computed_word "${idx[core]}"; then
+            deny "computed-name" "a word env reads as NAME=VALUE or as the command is built at run time: ${ST_W[idx[core]]}"
+        fi
+        if [ "$core" -lt "$n" ]; then
+            b=${ST_W[idx[core]]##*/}
+            case "$b" in
+                source | .) deny "computed-name" "a sourced file can set an identity variable unseen: $b" ;;
+                let) deny "computed-name" "let evaluates arithmetic" ;;
+                coproc) deny "computed-name" "coproc sets NAME_PID for a name it takes unseen" ;;
+            esac
+            pv=0
+            wv=0
+            p=$((core + 1))
+            while [ "$p" -lt "$n" ]; do
+                k=${idx[p]}
+                w=${ST_W[k]}
+                case "$b" in
+                    '[[')
+                        case "$w" in
+                            -eq | -ne | -lt | -le | -gt | -ge) deny "computed-name" "[[ $w ]] evaluates its operands as arithmetic" ;;
+                        esac
+                        ;;
+                    trap | bind | complete | compgen) check_arith_text "$w" ;;
+                    eval)
+                        computed_word "$k" && deny "computed-name" "eval of a string built at run time: $w" ;;
+                    wait)
+                        if [ "$wv" = 1 ]; then
+                            computed_word "$k" && deny "computed-name" "wait -p name built at run time: $w"
+                            wv=0
+                        else
+                            case "$w" in
+                                -*p) wv=1 ;;
+                                -*p?*) computed_word "$k" && deny "computed-name" "wait -p name built at run time: $w" ;;
+                            esac
+                        fi
+                        ;;
+                    unset | read | mapfile | readarray | getopts)
+                        case "$b" in
+                            unset | read | getopts) ;;
+                            *) check_arith_text "$w" ;;
+                        esac
+                        computed_word "$k" && deny "computed-name" "$b operand built at run time: $w" ;;
+                    export | declare | typeset | readonly | local)
+                        case "$w" in
+                            -*=*) ;;
+                            -*i*) deny "computed-name" "$b $w makes later assignments evaluate arithmetic" ;;
+                        esac
+                        case "$b:$w" in
+                            declare:-*=* | typeset:-*=* | local:-*=*) ;;
+                            declare:-*n* | typeset:-*n* | local:-*n*) deny "computed-name" "$b $w makes a nameref, whose target is set unseen" ;;
+                        esac
+                        [[ $w =~ $SUBSCRIPT_RE ]] && deny "computed-name" "$b operand subscript evaluates arithmetic: $w"
+                        computed_name "$k" && deny "computed-name" "$b operand built at run time: $w"
+                        ;;
+                    printf)
+                        if [ "$pv" = 1 ]; then
+                            computed_word "$k" && deny "computed-name" "printf -v name built at run time: $w"
+                            pv=0
+                        else
+                            case "$w" in
+                                -v) pv=1 ;;
+                                -v?*) computed_word "$k" && deny "computed-name" "printf -v name built at run time: $w" ;;
+                            esac
+                        fi
+                        ;;
+                esac
+                p=$((p + 1))
+            done
+        fi
+        s=$((s + 1))
+    done
+}
+
+check_arith_words() {
+    local i s w
+    i=0
+    while [ "$i" -lt "$ST_N" ]; do
+        w=${ST_W[i]}
+        if [ "${ST_X[i]}" = 1 ]; then
+            case "$w" in
+                *"\${!"*) deny "computed-name" "an indirect \${!...} expansion names a variable at run time: $w" ;;
+                *'$['*) deny "computed-name" "\$[...] evaluates arithmetic: $w" ;;
+            esac
+        fi
+        if [ "${ST_G[i]}" = 1 ] && [[ $w =~ $SUBSCRIPT_RE ]]; then
+            deny "computed-name" "an array subscript evaluates arithmetic: $w"
+        fi
+        i=$((i + 1))
+    done
+    s=0
+    while [ "$((s + 1))" -lt "$ST_NSEG" ]; do
+        case "${ST_SEP[s]}" in
+            '(' | "\$(")
+                if [ "${ST_SEP[s + 1]}" = '(' ] && [ -z "${GU_SW[s + 1]:-}" ]; then
+                    deny "computed-name" "a (( )) or \$(( )) arithmetic context reads a variable's value as a name"
+                fi
+                ;;
+        esac
+        s=$((s + 1))
+    done
+}
+
+# shellcheck disable=SC1003,SC2016 # literal \ and ${_S} bytes, expanded by nobody
+outline_substitutions() {
+    local LC_ALL=C
+    local s=$1 n i=0 c d=0 dq=0 par=0 close='' buf='' bodies='' rest body line t h=0
+    local -a sb sq sp sc hd
+    local re_hd="^<<(-?)[[:space:]]*[\"'\\]?([A-Za-z_][A-Za-z0-9_]*)[\"']?"
+    n=${#s}
+    [ "$n" -le 65536 ] || return 1
+    while [ "$i" -lt "$n" ]; do
+        c=${s:i:1}
+        case "$c" in
+            '\') buf=$buf${s:i:2}; i=$((i + 2)); continue ;;
+            "'")
+                if [ "$dq" = 0 ]; then
+                    if [ "$i" -gt 0 ] && [ "${s:i-1:1}" = '$' ]; then
+                        t=$((i + 1))
+                        while [ "$t" -lt "$n" ] && [ "${s:t:1}" != "'" ]; do
+                            [ "${s:t:1}" != '\' ] || t=$((t + 1))
+                            t=$((t + 1))
+                        done
+                        [ "$t" -lt "$n" ] || return 1
+                        body=${s:i:t-i+1}
+                    else
+                        rest=${s:i+1}
+                        case "$rest" in *"'"*) ;; *) return 1 ;; esac
+                        body="'${rest%%\'*}'"
+                    fi
+                    buf=$buf$body; i=$((i + ${#body})); continue
+                fi
+                ;;
+            '"') dq=$((1 - dq)) ;;
+            '$' | '`')
+                if [ "$c" = '`' ] && [ "$close" = '`' ]; then
+                    bodies=$bodies$'\n'$buf
+                    d=$((d - 1))
+                    buf=${sb[d]}'${_S}'; dq=${sq[d]}; par=${sp[d]}; close=${sc[d]}
+                    i=$((i + 1)); continue
+                fi
+                if [ "$c" = '`' ] || [ "${s:i+1:1}" = '(' ]; then
+                    sb[d]=$buf; sq[d]=$dq; sp[d]=$par; sc[d]=$close
+                    d=$((d + 1)); buf=''; dq=0; par=0
+                    if [ "$c" = '`' ]; then close='`'; i=$((i + 1)); else close=')'; i=$((i + 2)); fi
+                    continue
+                fi
+                ;;
+            '(') [ "$dq" = 1 ] || par=$((par + 1)) ;;
+            ')')
+                if [ "$dq" = 0 ]; then
+                    if [ "$par" -gt 0 ]; then
+                        par=$((par - 1))
+                    elif [ "$close" = ')' ]; then
+                        bodies=$bodies$'\n'$buf
+                        d=$((d - 1))
+                        buf=${sb[d]}'${_S}'; dq=${sq[d]}; par=${sp[d]}; close=${sc[d]}
+                        i=$((i + 1)); continue
+                    fi
+                fi
+                ;;
+            '#')
+                if [ "$dq" = 0 ]; then
+                    case "${buf:${#buf}>0?${#buf}-1:0}" in
+                        '' | ' ' | $'\t' | $'\n' | ';' | '&' | '|' | '(')
+                            rest=${s:i}; body=${rest%%$'\n'*}; i=$((i + ${#body})); continue ;;
+                    esac
+                fi
+                ;;
+            '<')
+                if [ "$dq" = 0 ] && [ "${s:i:3}" = '<<<' ]; then
+                    buf=$buf'<<<'; i=$((i + 3)); continue
+                fi
+                if [ "$dq" = 0 ] && [[ ${s:i:80} =~ $re_hd ]]; then
+                    hd[h]=${BASH_REMATCH[1]}${BASH_REMATCH[2]}; h=$((h + 1))
+                    buf=$buf${BASH_REMATCH[0]}; i=$((i + ${#BASH_REMATCH[0]})); continue
+                fi
+                ;;
+            $'\n')
+                if [ "$dq" = 0 ] && [ "$h" -gt 0 ]; then
+                    buf=$buf$c; i=$((i + 1)); t=0
+                    while [ "$t" -lt "$h" ] && [ "$i" -lt "$n" ]; do
+                        rest=${s:i}
+                        line=${rest%%$'\n'*}
+                        i=$((i + ${#line} + 1))
+                        case "${hd[t]}" in -*) line=${line#"${line%%[!$'\t']*}"} ;; esac
+                        if [ "$line" = "${hd[t]#-}" ]; then buf=$buf$line$'\n'; t=$((t + 1)); fi
+                    done
+                    h=0; continue
+                fi
+                ;;
+        esac
+        buf=$buf$c
+        i=$((i + 1))
+    done
+    [ "$d" = 0 ] && [ "$dq" = 0 ] || return 1
+    OUTLINE=$buf$bodies
+}
+
+quoted_path() {
+    local w=$1 re='/[A-Za-z0-9_.-]*[A-Za-z0-9_-]$' re_var='^\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?(/.*)$' v rest
+    [[ $w =~ $re ]] || return 1
+    case "$OUTLINE" in *"\"$w\""*) return 0 ;; esac
+    [[ $w =~ $re_var ]] || return 1
+    v=${BASH_REMATCH[1]} rest=${BASH_REMATCH[2]}
+    case "$OUTLINE" in
+        *"\"\$$v\"$rest"* | *"\"\${$v}\"$rest"*) return 0 ;;
+    esac
+    return 1
+}
+
+check_runtime_words() {
+    local s=0 arr=0 p q n core k w b l nval found
+    local re_append='^[A-Za-z_][A-Za-z0-9_]*\+=' re_arr='^[A-Za-z_][A-Za-z0-9_]*\+?=$'
+    local -a idx
+    while [ "$s" -lt "$ST_NSEG" ]; do
+        idx=()
+        read -r -a idx <<<"${GU_SW[s]:-}"
+        n=${#idx[@]}
+        core=${GU_CORE[s]:-0}
+        if [ "$arr" = 0 ]; then
+            while [ "$core" -lt "$n" ] && [[ ${ST_W[idx[core]]} =~ $re_append ]]; do
+                core=$((core + 1))
+            done
+            if [ "$core" -lt "$n" ]; then
+                k=${idx[core]}
+                w=${ST_W[k]}
+                case "$w" in
+                    '[' | '[[') ;;
+                    *)
+                        if computed_word "$k" && ! quoted_path "$w"; then
+                            deny "computed-name" "the command word is built at run time: $w"
+                        fi
+                        ;;
+                esac
+                if [ "${w##*/}" = eval ]; then
+                    l=''
+                    q=$((core + 1))
+                    while [ "$q" -lt "$n" ]; do l="$l${l:+ }${ST_W[idx[q]]}"; q=$((q + 1)); done
+                    [ -z "$l" ] || RB[${#RB[@]}]=$l
+                fi
+                case "$w" in echo | printf | : | true | false | test | '[') n=0 ;; esac
+            fi
+            p=0
+            while [ "$p" -lt "$n" ]; do
+                b=${ST_W[idx[p]]##*/}
+                p=$((p + 1))
+                case "$GU_SHELLS" in *" $b "*) ;; *) continue ;; esac
+                found=0
+                q=$p
+                while [ "$q" -lt "$n" ]; do
+                    w=${ST_W[idx[q]]}
+                    case "$w" in
+                        --) q=$((q + 1)); break ;;
+                        --rcfile | --init-file) q=$((q + 2)) ;;
+                        --*) q=$((q + 1)) ;;
+                        [-+]?*)
+                            l=${w:1}
+                            case "$l" in *c*) found=1 ;; esac
+                            nval=${l//[!oO]/}
+                            q=$((q + 1 + ${#nval}))
+                            ;;
+                        *) break ;;
+                    esac
+                done
+                if [ "$found" = 1 ] && [ "$q" -lt "$n" ]; then
+                    computed_word "${idx[q]}" \
+                        && deny "computed-name" "$b -c runs a string built at run time: ${ST_W[idx[q]]}"
+                    RB[${#RB[@]}]=${ST_W[idx[q]]}
+                fi
+            done
+        fi
+        case "${ST_SEP[s]}" in
+            '(') [ "$n" = 0 ] || ! [[ ${ST_W[idx[n - 1]]} =~ $re_arr ]] || arr=1 ;;
+            ')') arr=0 ;;
+        esac
+        s=$((s + 1))
+    done
+}
+
+# shellcheck disable=SC2034 # the GU_* arrays are read by _gu_core
+check_outline() {
+    local text=$1 strict=$2 depth=$3 k s
+    local -a bodies
+    [ "$depth" -le "$GU_MAX_DEPTH" ] || deny "computed-name" "shell bodies nested too deep"
+    if ! outline_substitutions "$text"; then
+        [ "$strict" = 0 ] || deny "computed-name" "cannot match the quotes and substitutions of this command"
+        return 0
+    fi
+    if ! st_tokenize "$OUTLINE"; then
+        _gu_flatten_params "$OUTLINE"
+        if ! st_tokenize "$GU_FLAT"; then
+            [ "$strict" = 0 ] || deny "computed-name" "cannot read this command with its substitutions set aside"
+            return 0
+        fi
+    fi
+    GU_SW=() GU_CORE=() GU_LOOKUP=() GU_XA=() GU_V=() GU_VS=()
+    k=0
+    while [ "$k" -lt "$ST_N" ]; do
+        s=${ST_S[k]}
+        [ -n "${ST_RO[k]}" ] || GU_SW[s]="${GU_SW[s]:-} $k"
+        k=$((k + 1))
+    done
+    s=0
+    while [ "$s" -lt "$ST_NSEG" ]; do
+        : "${GU_SW[s]:=}"
+        _gu_core "$s"
+        s=$((s + 1))
+    done
+    RB=()
+    check_computed_names
+    check_runtime_words
+    bodies=("${RB[@]+"${RB[@]}"}")
+    for text in "${bodies[@]+"${bodies[@]}"}"; do
+        check_outline "$text" 0 $((depth + 1))
+    done
 }
 
 command -v jq >/dev/null 2>&1 || deny "unparseable-payload" "jq not on PATH"
@@ -224,17 +600,6 @@ case "$tool" in
         root_resolved="$(readlink -f -- "$root" 2>/dev/null)" || deny "handover-root-unresolved" "handover_root does not resolve: $root"
         [ -n "$root_resolved" ] || deny "handover-root-unresolved" "handover_root does not resolve: $root"
 
-        # Physically resolve the WHOLE path — every "./" segment, and every
-        # symlink in every component including the final one (`readlink -f`)
-        # — before matching against a guarded prefix. A dir-only resolution
-        # still lets an innocuously-named symlink whose FINAL component points
-        # into a guarded dir slip past a literal-string glob (codex-1). GNU
-        # readlink -f only requires the path up to the last component to
-        # exist, so a brand-new file under an existing directory resolves
-        # cleanly; BSD/macOS readlink -f (realpath(3)) refuses a missing final
-        # component. Only when resolution fails AND the one-time
-        # probe says this readlink is the BSD kind does the fallback run — on
-        # GNU it never runs, so GNU enforcement is identical by construction.
         path_resolved=""
         # prim-ok: this fail-closed fence denies on an unresolvable path, and canon_path would change that decision
         if path_resolved="$(readlink -f -- "$path" 2>/dev/null)" && [ -n "$path_resolved" ]; then
@@ -255,14 +620,9 @@ case "$tool" in
             /run/user/*/himmel-console/* | /run/user/*/himmel-chief/*) deny "chief-rundir-write" "$path" ;;
         esac
 
-        # The destination is physical, so the temp base is compared both as
-        # written (trailing slash trimmed, macOS $TMPDIR ends in one) and
-        # resolved (macOS /var/folders sits under the /var symlink).
         # prim-ok: the same readlink -f as the destination above.
         tmp_resolved="$(readlink -f -- "${TMPDIR:-/tmp}" 2>/dev/null)" || tmp_resolved="" # gnu-ok: the same readlink -f as the destination above; swallow-ok: an unresolvable base leaves the as-written base, which still denies
         for tmp_base in "${TMPDIR:-/tmp}" "$tmp_resolved"; do
-            # "/" trims to "", the filesystem root: "/himmel-console-*" must still match,
-            # so only an empty RAW base (an unresolved one) is skipped.
             [ -n "$tmp_base" ] || continue
             tmp_base="${tmp_base%/}"
             case "$path_resolved" in
@@ -288,29 +648,46 @@ case "$tool" in
             || deny "unparseable-payload" "cannot read command"
         [ -n "$cmd" ] || exit 0
 
+        # shellcheck source=lib/guard-unwrap.sh
+        { [ -r "$HERE/lib/guard-unwrap.sh" ] && . "$HERE/lib/guard-unwrap.sh"; } 2>/dev/null \
+            || deny "unparseable-payload" "cannot load lib/guard-unwrap.sh"
+        guard_unwrap "${BASH_SOURCE[0]}" "$cmd" \
+            || deny "unwrapped-form" "a form of this command the shell would run (quotes removed, wrappers stripped, eval or bash -c bodies read) was refused"
+
+        words="$cmd"
+        if [ "$GU_TOKENIZED" = 1 ] && [ "$GU_FLATTENED" = 0 ]; then
+            words="$cmd ${ST_W[*]-}"
+            check_computed_names
+            check_arith_words
+            if [ "$ST_HEREDOC" = 1 ] && [ "$ST_SUBST" = 1 ]; then
+                check_arith_text "$cmd"
+            fi
+        else
+            check_arith_text "$cmd"
+            if [[ $cmd =~ $NAME_VERB_RE ]]; then
+                deny "computed-name" "this guard cannot tokenize a command that runs a name-taking builtin: ${BASH_REMATCH[0]}"
+            fi
+        fi
+        if [ "${GUARD_UNWRAP_DEPTH:-0}" = 0 ]; then
+            strict=0
+            if [ "$GU_TOKENIZED" = 1 ] && [ "$GU_FLATTENED" = 0 ]; then strict=1; fi
+            check_outline "$cmd" "$strict" 0
+        fi
+
         for needle in HIMMEL_CONSOLE_RELAY HIMMEL_CONSOLE_LEG SESSION_NAME_CMDLINE_FILE CLAUDE_PID CHIEF_SESSION_NAME; do
-            case "$cmd" in
+            case "$words" in
                 *"$needle"*) deny "env-override" "$needle" ;;
             esac
         done
 
-        case "$cmd" in
+        case "$words" in
             *inbox-send*)
-                case "$cmd" in
+                case "$words" in
                     *--token*) deny "inbox-send-token" "$cmd" ;;
                 esac
                 ;;
         esac
 
-        # A write verb counts only as a command WORD: not embedded in a longer
-        # alphanumeric word ("address", "form", a mktemp suffix
-        # like "mVddVZ"). The boundary is "any char that is not [[:alnum:]_]"
-        # (or the string edge), so `/bin/rm`, `sudo rm`, `xargs rm`, `(cp`,
-        # `;mv` and a newline-separated `rm` all still match. Kept in a variable:
-        # bash 3.2 needs the ERE unquoted on the right of =~. `rmdir`, `cpio`
-        # and `ddrescue` are listed because each is a real write utility whose
-        # name STARTS with a listed verb and so used to be caught only as a
-        # substring of it — the word boundary would otherwise flip them to allow.
         write_verb_re='(^|[^[:alnum:]_])(tee|cp|cpio|mv|rm|rmdir|rsync|dd|ddrescue|truncate|sed|install|chmod|chown)([^[:alnum:]_]|$)'
         write_shaped=0
         case "$cmd" in

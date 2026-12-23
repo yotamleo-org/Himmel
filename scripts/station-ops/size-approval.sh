@@ -25,7 +25,7 @@ DIR="$ROOT/var/lib/himmel/size-approvals"
 
 id=- check=0
 key='' label='' files='' scope='' reason=''
-say() { # result [name] detail
+say() {
     if [ $# -eq 3 ]; then printf 'op=size-approval id=%s result=%s name=%s detail=%s\n' "$id" "$1" "$2" "$3"
     else printf 'op=size-approval id=%s result=%s detail=%s\n' "$id" "$1" "$2"; fi
 }

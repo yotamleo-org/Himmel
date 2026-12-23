@@ -23,7 +23,7 @@
 # HIMMEL_INSTALLED_PLUGINS_JSON (the file the plugin entries are dropped from, default
 # ${CLAUDE_CONFIG_DIR:-~/.claude}/plugins/installed_plugins.json).
 #
-# Platform guard: Linux bash 3.2+ (flock, /proc; git 2.38+ for the merged proof).
+# Platform guard: bash 3.2+ (flock or its perl fallback, /proc or ps/lsof via lib/proc-query.sh; git 2.38+ for the merged proof).
 set -u
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -69,6 +69,10 @@ esac
 . "$HERE/close-facts.sh" || { echo "close-sweep: cannot load close-facts.sh" >&2; exit 1; }
 # shellcheck source=scripts/handover/chief-kit/worker-transcripts.sh
 . "$HERE/worker-transcripts.sh" || { echo "close-sweep: cannot load worker-transcripts.sh" >&2; exit 1; }
+# shellcheck source=../../lib/flock.sh
+. "$HERE/../../lib/flock.sh" || exit 2
+# shellcheck source=../../lib/proc-query.sh
+. "$HERE/../../lib/proc-query.sh" || exit 2
 # shellcheck source=scripts/lib/git-clean.sh
 . "$HERE/../../lib/git-clean.sh" || { echo "close-sweep: cannot load git-clean.sh" >&2; exit 1; }
 # shellcheck source=scripts/lib/prim.sh
@@ -80,7 +84,7 @@ COST_LIB_OK=1
 
 mkdir -p "$STATE/pending" "$STATE/done" "$STATE/failed" || { echo "close-sweep: cannot create $STATE" >&2; exit 1; }
 exec 9>"$STATE/sweep.lock"
-flock -n 9 || exit 0 # prim-ok: the sweep holds this lock on fd 9 across its whole drain and releases it between scans; with_lock cannot hold a lock across a loop
+himmel_flock -n 9 || exit 0 # prim-ok: the sweep holds this lock on fd 9 across its whole drain and releases it between scans; with_lock cannot hold a lock across a loop
 
 for stale in "$STATE"/run.*; do
     [ -d "$stale" ] || continue
@@ -130,10 +134,16 @@ proc_start_time() { sed -E 's/^.*\) //' "$1" | awk '{print $20}'; }
 pid_gone() {
     local cur
     case "$1" in ''|0|null|*[!0-9]*) return 0 ;; esac
-    [ -d "$PROC_ROOT/$1" ] || return 0
-    [ -n "$2" ] && [ -r "$PROC_ROOT/$1/stat" ] || return 1
-    cur=$(proc_start_time "$PROC_ROOT/$1/stat")
-    [ -n "$cur" ] && [ "$cur" != "$2" ]
+    if [ -n "${CLAUDE_SESSIONS_PROC:-}" ]; then
+        [ -d "$PROC_ROOT/$1" ] || return 0
+        [ -n "$2" ] && [ -r "$PROC_ROOT/$1/stat" ] || return 1
+        cur=$(proc_start_time "$PROC_ROOT/$1/stat")
+        [ -n "$cur" ] && [ "$cur" != "$2" ]
+        return
+    fi
+    cur=$(proc_start "$1") || { cur=$(LC_ALL=C; kill -0 "$1" 2>&1) && return 1; [[ $cur == *'No such process'* ]]; return; }
+    [ -n "$2" ] || return 1
+    [ "$cur" != "$2" ]
 }
 
 capture_slot() {
@@ -438,9 +448,11 @@ while :; do
         : > "$CLOSE_SWEEP_TEST_PAUSE_FILE.blocked"
         while [ -e "$CLOSE_SWEEP_TEST_PAUSE_FILE" ]; do sleep 0.2; done
     fi
-    flock -u 9 # prim-ok: release between scans, see the lock above
+    himmel_flock -u 9 # prim-ok: release between scans, see the lock above
     [ -n "$(unseen)" ] || break
-    flock -n 9 || exit 0 # prim-ok: retake after the release, see the lock above
+    himmel_flock -n 9 || exit 0 # prim-ok: retake after the release, see the lock above
 done
+PRUNE_GONE_BIN="${DEDUPE_PLUGIN_INSTALLS_BIN:-$HERE/../../setup/dedupe-plugin-installs.sh}"
+[ ! -f "$PRUNE_GONE_BIN" ] || timeout -k 5 30 bash "$PRUNE_GONE_BIN" --prune-gone --apply >/dev/null 2>&1 9>&- || log "WARN the gone-path plugin prune failed"
 now > "$STATE/last"
 exit 0

@@ -5,6 +5,12 @@ No LLM, no claude -p: reads session transcripts under <projects-root>, writes a
 metrics JSON plus a rolling history under <state-dir>, and notifies only on a
 real threshold crossing.
 
+<state-dir>/cache.json keeps each transcript's parsed numbers, keyed on its
+device, inode, size and mtime, so only new or changed files are read. It holds
+the files of the current window only, and is discarded whole when this script
+changes. A missing or unreadable cache means a full read, and a malformed entry
+means a read of that file. report and --dry-run read it, never write.
+
   cache-health.py check  --state-dir D [--root R] [--now EPOCH] [--notify-cmd CMD] [--dry-run]
   cache-health.py report [--root R] [--now EPOCH]        # print today's numbers, write nothing
 
@@ -25,15 +31,13 @@ session leaves the window.
 The notify command is called with ONE argument (the message); exit 0 = delivered.
 State is committed only for delivered messages, so a failed send retries next run.
 """
-import argparse, fcntl, json, os, re, subprocess, sys, time
+import argparse, fcntl, hashlib, json, math, os, re, subprocess, sys, time
 from collections import defaultdict
 from datetime import datetime
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
-from env_alias import legacy_names_on
 
 ROLES = ["console", "worker", "subagent", "bridge", "other"]
-HISTORY_KEEP = 24 * 30  # hourly runs, 30 days
+HISTORY_KEEP = 24 * 30
 
 
 def ts(s):
@@ -103,7 +107,7 @@ def parse_session(path):
                 turns.append((ts(d.get("timestamp", "")), u.get("input_tokens", 0) or 0,
                               u.get("cache_read_input_tokens", 0) or 0, c5, c1))
     except FileNotFoundError:
-        return None  # pruned between the glob and the read
+        return None
     return title, classify(path, title, first), turns, comps
 
 
@@ -121,7 +125,36 @@ def agg(rows):
                 excess=cost - 0.1 * den)
 
 
-def compute(root, now, recent_h, baseline_d, offender_min, top_n):
+def code_key():
+    with open(__file__, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
+def load_cache(path, key):
+    c = load_json(path, None)
+    if isinstance(c, dict) and c.get("key") == key and isinstance(c.get("files"), dict):
+        return c["files"]
+    return {}
+
+
+def cached(row, stamp):
+    def when(v):
+        return v is None or (type(v) is int and abs(v) <= 10**18) or (type(v) is float and math.isfinite(v))
+
+    def num(v):
+        return (type(v) is int and 0 <= v < 10**18) or (type(v) is float and math.isfinite(v) and 0 <= v < 1e18)
+    if not (isinstance(row, list) and len(row) == 8 and row[:4] == stamp):
+        return None
+    title, role, turns, comps = row[4:]
+    ok = ((title is None or (isinstance(title, str) and "\x00" not in title)) and role in ROLES
+          and isinstance(turns, list) and isinstance(comps, list)
+          and all(map(when, comps))
+          and all(isinstance(t, list) and len(t) == 5 and when(t[0]) and all(map(num, t[1:]))
+                  for t in turns))
+    return row[4:] if ok else None
+
+
+def compute(root, now, recent_h, baseline_d, offender_min, top_n, cache):
     r0 = now - recent_h * 3600
     b0 = r0 - baseline_d * 86400
     def walk_err(e):
@@ -132,19 +165,27 @@ def compute(root, now, recent_h, baseline_d, offender_min, top_n):
             if fn.endswith(".jsonl"):
                 p = os.path.join(dp, fn)
                 try:
-                    if os.path.getmtime(p) >= b0:
-                        files.append(p)
+                    st = os.stat(p)
                 except FileNotFoundError:
-                    pass  # pruned between the walk and the stat
-    rec = defaultdict(list)    # role -> turn tuples in the recent window
-    base = defaultdict(list)   # role -> turn tuples in the baseline window
+                    continue
+                if st.st_mtime >= b0:
+                    files.append((p, [st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns]))
+    rec = defaultdict(list)
+    base = defaultdict(list)
     sess_n = defaultdict(set)
-    comp = defaultdict(lambda: defaultdict(int))  # role -> session -> count (recent)
+    comp = defaultdict(lambda: defaultdict(int))
     offenders = []
-    for p in files:
-        parsed = parse_session(p)
+    rows = {}
+    read_n = read_bytes = 0
+    for p, stamp in files:
+        parsed = cached(cache.get(p), stamp)
         if not parsed:
-            continue
+            parsed = parse_session(p)
+            if not parsed:
+                continue
+            read_n += 1
+            read_bytes += stamp[2]
+        rows[p] = stamp + list(parsed)
         title, role, turns, comps = parsed
         mine = [t for t in turns if t[0] and t[0] >= r0]
         for t in turns:
@@ -182,30 +223,20 @@ def compute(root, now, recent_h, baseline_d, offender_min, top_n):
                 window=dict(recent_hours=recent_h, baseline_days=baseline_d),
                 overall=dict(tokens=allr["tokens"], hit_pct=allr["hit_pct"], baseline_hit_pct=allb["hit_pct"],
                              write_share_pct=allr["write_share_pct"], w1h_pct=allr["w1h_pct"]),
-                roles=roles, top_offenders=offenders[:top_n]), offenders
-
-
-def legacy_role(role):
-    """The pre-rename role name `leg` reads as `worker` while legacy names are on."""
-    return "worker" if role == "leg" and legacy_names_on() else role
-
-
-def legacy_key(key):
-    """An alert key persisted before the rename (`role-drop:leg`) reads as the worker key."""
-    return re.sub(r"^(role-drop|compactions):leg$", r"\1:worker", key) if legacy_names_on() else key
+                roles=roles, top_offenders=offenders[:top_n]), offenders, rows, (read_n, read_bytes)
 
 
 def evaluate(metrics, offenders, a):
     """-> {key: (kind, text)} for every rule currently crossed (entering threshold)
     and {key: kind} for those still inside the clear margin."""
     cross, holding = {}, {}
-    alert_roles = [legacy_role(x) for x in a.alert_roles.split(",")]
+    alert_roles = a.alert_roles.split(",")
     for role, r in metrics["roles"].items():
         d = r["delta_pts"]
         if role not in alert_roles:
             continue
         if d is None or r["tokens"] < a.role_min_tokens or r["baseline_tokens"] < a.role_min_tokens:
-            holding["role-drop:" + role] = True  # too little data to judge: keep an active alert, raise none
+            holding["role-drop:" + role] = True
             continue
         if d < -a.drop_pts:
             cross["role-drop:" + role] = "%s hit rate %.1f%% is %.1f pts below its %.1f%% baseline" % (
@@ -229,7 +260,7 @@ def notify(cmd, msg, dry):
         return True
     try:
         return subprocess.run(cmd + [msg], stdin=subprocess.DEVNULL).returncode == 0
-    except OSError as e:
+    except (OSError, ValueError) as e:
         print("cache-health: notify failed: %s" % e, file=sys.stderr)
         return False
 
@@ -238,7 +269,7 @@ def load_json(path, default):
     try:
         with open(path) as f:
             return json.load(f)
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return default
 
 
@@ -249,7 +280,7 @@ def write_atomic(path, text):
     os.replace(tmp, path)
 
 
-def cmd_check(a, metrics, offenders):
+def cmd_check(a, metrics, offenders, cache):
     sd = a.state_dir
     if not a.dry_run:
         if not a.notify_cmd:
@@ -263,10 +294,9 @@ def cmd_check(a, metrics, offenders):
             print("cache-health: another check holds the lock, skipping", file=sys.stderr)
             return 0
     st_path = os.path.join(sd, "alert-state.json")
-    active = {legacy_key(k): v for k, v in load_json(st_path, {}).get("active", {}).items()}  # key -> text at crossing
+    active = dict(load_json(st_path, {}).get("active", {}))
     cross, holding = evaluate(metrics, offenders, a)
     new = {k: v for k, v in cross.items() if k not in active}
-    # An active key stays active while crossed or inside the clear margin.
     gone = [k for k in active if k not in cross and k not in holding]
     recovered = [k for k in gone if not k.startswith("session-low:")]
     cmd = shlex_split(a.notify_cmd)
@@ -284,7 +314,7 @@ def cmd_check(a, metrics, offenders):
         msg = "cache-health RECOVERED: " + ", ".join(k.split(":", 1)[0] + " " + k.split(":", 1)[1] for k in recovered)
         if not notify(cmd, msg, a.dry_run):
             send_failed = True
-            for k in recovered:  # retry the recovery message next run
+            for k in recovered:
                 next_active[k] = active[k]
     metrics["alerts"] = dict(active=sorted(next_active), new=sorted(new), recovered=sorted(recovered))
     if a.dry_run:
@@ -302,7 +332,8 @@ def cmd_check(a, metrics, offenders):
     hist.append(json.dumps(dict(ts=metrics["generated_at"], overall=metrics["overall"]["hit_pct"],
                                 roles={r: metrics["roles"][r]["hit_pct"] for r in ROLES})))
     write_atomic(hp, "\n".join(hist[-HISTORY_KEEP:]) + "\n")
-    return 3 if send_failed else 0  # state is saved above, so the next run retries
+    write_atomic(os.path.join(sd, "cache.json"), json.dumps(cache, separators=(",", ":")) + "\n")
+    return 3 if send_failed else 0
 
 
 def shlex_split(s):
@@ -342,19 +373,26 @@ def main():
     p.add_argument("--session-min-tokens", type=float, default=1e6)
     p.add_argument("--session-hit", type=float, default=90.0)
     p.add_argument("--compactions-max", type=float, default=4.0)
-    p.add_argument("--alert-roles", default="console,worker")  # subagent/other/bridge hit rates swing with cold starts: metrics only
+    p.add_argument("--alert-roles", default="console,worker")
     p.add_argument("--top", type=int, default=10)
     a = p.parse_args()
     now = a.now if a.now is not None else time.time()
-    if not os.path.isdir(a.root):  # an absent input is not "no data": never clear alerts on it
+    if not os.path.isdir(a.root):
         print("cache-health: transcript root not found: %s" % a.root, file=sys.stderr)
         return 2
     try:
-        metrics, offenders = compute(a.root, now, a.recent_hours, a.baseline_days, a.session_min_tokens, a.top)
-    except OSError as e:  # unreadable input is incomplete data: fail rather than clear alerts on it
+        key = code_key()
+        metrics, offenders, rows, (read_n, read_bytes) = compute(
+            a.root, now, a.recent_hours, a.baseline_days, a.session_min_tokens, a.top,
+            load_cache(os.path.join(a.state_dir, "cache.json"), key))
+    except OSError as e:
         print("cache-health: cannot read transcripts: %s" % e, file=sys.stderr)
         return 2
-    return cmd_check(a, metrics, offenders) if a.cmd == "check" else cmd_report(metrics)
+    if a.cmd != "check":
+        return cmd_report(metrics)
+    print("cache-health: %s read %d of %d transcripts (%d bytes)" % (
+        time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)), read_n, len(rows), read_bytes), file=sys.stderr)
+    return cmd_check(a, metrics, offenders, dict(key=key, files=rows))
 
 
 if __name__ == "__main__":

@@ -31,9 +31,6 @@ assert() {
 sha_of() { python3 -c 'import hashlib,sys;print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$1"; }
 has_line() { if grep -qxF -- "$2" "$1"; then echo yes; else echo no; fi; }
 
-# make_vault <dir>: a vault with a metachar clip id in a date subfolder, an
-# inbound daily-note backref (plain + .md forms), a prefix sibling, and the
-# Phase-6 self-ref.
 ID='@karpathy – 2026-05-25T031232+0200'
 make_vault() {
     local v="$1"

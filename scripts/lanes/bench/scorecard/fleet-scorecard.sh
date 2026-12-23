@@ -186,7 +186,7 @@ def workers_of(a, since):
             data = json.loads(read(m))
         except (OSError, ValueError) as e:
             refuse("unreadable manifest %s: %s" % (m, e))
-        for wk in data.get("workers") or data.get("legs") or []:
+        for wk in data.get("workers") or []:
             doc = wk.get("doc") or ""
             if doc and not os.path.isabs(doc):
                 doc = os.path.join(os.path.dirname(os.path.abspath(m)), doc)

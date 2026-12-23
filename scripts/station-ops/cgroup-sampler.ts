@@ -1,0 +1,451 @@
+#!/usr/bin/env bun
+import { spawn, spawnSync } from "node:child_process";
+import { chmodSync, closeSync, existsSync, fchmodSync, fstatSync, fsyncSync, mkdirSync, openSync, readFileSync, readSync, renameSync, writeFileSync, writeSync } from "node:fs";
+import { homedir, hostname } from "node:os";
+import { dirname, join } from "node:path";
+
+import cgroup from "../himmelctl/lib/cgroup.js";
+import { CHROME_UNIT, defaultProbes, parsePsi, readGroupDetail, readSampleHistory, userServiceRoot, type GroupDetail, type Probes } from "../config-ui/station-pressure";
+import { readPrivateFile } from "../config-ui/token-file";
+
+type Env = Record<string, string | undefined>;
+export type Class = "chief" | "worker" | "unknown";
+export type Group = Partial<GroupDetail> & { class?: Class };
+export type Row = { ts: string; boot_id: string | null; psi: { memory?: { full?: number | null }; io?: unknown; cpu?: unknown }; groups: Record<string, Group>; [k: string]: unknown };
+export type Event = { ts: string; cause: string; unit: string; class?: string };
+export type Abort = { unit: string; class: string; reason: string };
+export type Cron = { state: string; restarts: number | null; oom_policy: string | null };
+export type Peak = (dir: string, cgroupId: number | null) => number | null;
+export type Options = { lagMs?: number | null; env: Env; probes?: Probes; notify?: (argv: string[]) => void; stopped?: string[]; journal?: (unit: string, since: string) => string | null; fleet?: boolean | null; peak?: Peak };
+
+const SOURCE = "sampler";
+const UI_UNIT = "himmel-ui.service";
+const CRON_HISTORY_ROWS = 30;
+const FLEET_SILENT_MS = 5 * 60_000;
+const DEFAULT_PORT = 47391;
+const INTERVAL_MS = 60_000;
+const STOP_WINDOW_MS = 5_000;
+const PRUNE_EVERY = 60;
+const RUN_GAP_MS = 3 * INTERVAL_MS;
+const DEDUP_MS = 10 * INTERVAL_MS;
+const KEEP_DAYS = { samples: 14, events: 90 };
+const CHUNK_BYTES = 64 * 1024;
+const LOCK_WAIT_S = 30;
+const TS_KEY = Buffer.from('"ts":"');
+const SIGNAL_CAUSES = ['"cgroup-oom"', '"abort"'];
+
+const home = (env: Env) => env.HOME || homedir();
+const samplesFile = (env: Env) => env.HIMMEL_CGROUP_SAMPLES || join(home(env), ".himmel", "cgroup-samples.jsonl");
+const eventsFile = (env: Env) => env.HIMMEL_CGROUP_EVENTS_LEDGER || join(home(env), ".himmel", "cgroup-events.jsonl");
+const unitFile = (env: Env) => join(env.XDG_CONFIG_HOME || join(home(env), ".config"), "systemd", "user", "himmel-cgroup-sampler.service");
+
+function readClasses(env: Env): Record<string, Class> {
+  try {
+    return JSON.parse(readFileSync(join(home(env), ".himmel", "state", "cgroup-warden", "classes.json"), "utf8"));
+  } catch {
+    return {};
+  }
+}
+
+function layout(p: Probes) {
+  const root = userServiceRoot(p);
+  const app = `${root}/app.slice`;
+  const agents = `${app}/app-t3code.slice/app-t3code-agents.slice`;
+  const scopes: Array<{ unit: string; dir: string }> = [];
+  for (const slice of p.listDir(agents) ?? []) {
+    if (!/^app-t3code-agents-[\w-]+\.slice$/.test(slice)) continue;
+    for (const unit of p.listDir(`${agents}/${slice}`) ?? []) if (/^t3code-[\w.-]+\.scope$/.test(unit)) scopes.push({ unit, dir: `${agents}/${slice}/${unit}` });
+  }
+  const chrome = (p.listDir(app) ?? []).filter((n) => CHROME_UNIT.test(n)).map((unit) => ({ unit, dir: `${app}/${unit}` }));
+  const batch = `${root}/himmel.slice/himmel-batch.slice`;
+  const fixed = [
+    ...["plasma-kwin_wayland.service", "plasma-kwin_x11.service"].map((unit) => ({ unit, dir: `${root}/session.slice/${unit}` })),
+    { unit: "app-t3code.slice", dir: `${app}/app-t3code.slice` },
+    { unit: "app-t3code-agents.slice", dir: agents },
+    { unit: "himmel-batch.slice", dir: batch },
+    { unit: "himmel-ui.service", dir: `${app}/himmel-ui.service` },
+    { unit: "cronie.service", dir: "/sys/fs/cgroup/system.slice/cronie.service" },
+  ];
+  return { fixed: fixed.concat(chrome), scopes, batch };
+}
+
+function holdsRunner(p: Probes, dir: string): boolean {
+  return (p.readText(`${dir}/cgroup.procs`) ?? "").split("\n").filter(Boolean).some((pid) => {
+    const argv = (p.readText(`/proc/${pid}/cmdline`) ?? "").split("\0").filter(Boolean);
+    const script = /(^|\/)(ba)?sh$/.test(argv[0] ?? "") ? argv.slice(1).find((a) => !a.startsWith("-")) : argv[0];
+    return /(^|\/)run-shell-tests\.sh$/.test(script ?? "");
+  });
+}
+
+const peakFds = new Map<string, { id: number | null; fd: number }>();
+
+export function windowPeak(dir: string, cgroupId: number | null): number | null {
+  const file = `${dir}/memory.peak`;
+  let h = peakFds.get(file);
+  try {
+    if (h && h.id !== cgroupId) {
+      closeSync(h.fd);
+      peakFds.delete(file);
+      h = undefined;
+    }
+    const first = !h;
+    if (!h) {
+      h = { id: cgroupId, fd: openSync(file, "r+") };
+      peakFds.set(file, h);
+    }
+    let value: number | null = null;
+    if (!first) {
+      const buf = Buffer.alloc(32);
+      const n = Number(buf.toString("utf8", 0, readSync(h.fd, buf, 0, buf.length, 0)).split("\n")[0]);
+      value = Number.isFinite(n) ? n : null;
+    }
+    writeSync(h.fd, "0\n", 0);
+    return value;
+  } catch {
+    if (h) {
+      try { closeSync(h.fd); } catch {}
+      peakFds.delete(file);
+    }
+    return null;
+  }
+}
+
+function readCron(p: Probes): Cron | null {
+  const text = p.run("systemctl", ["show", "cronie.service", "-p", "ActiveState", "-p", "NRestarts", "-p", "OOMPolicy"]);
+  if (text === null) return null;
+  const kv = Object.fromEntries(text.split("\n").filter((l) => l.includes("=")).map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]));
+  const restarts = /^\d+$/.test(kv.NRestarts ?? "") ? Number(kv.NRestarts) : null;
+  return { state: kv.ActiveState ?? "unknown", restarts, oom_policy: kv.OOMPolicy ?? null };
+}
+
+const PSI_KINDS = ["cpu", "memory", "io"] as const;
+type PsiTotals = Record<string, { some: number | null; full: number | null }>;
+type Btrfs = { last_commit_ms: number; max_commit_ms: number };
+
+function readBtrfs(p: Probes): Btrfs | null {
+  let out: Btrfs | null = null;
+  for (const fs of p.listDir("/sys/fs/btrfs") ?? []) {
+    const kv = Object.fromEntries((p.readText(`/sys/fs/btrfs/${fs}/commit_stats`) ?? "").split("\n").map((l) => l.trim().split(/\s+/)));
+    if (!/^\d+$/.test(kv.last_commit_ms ?? "") || !/^\d+$/.test(kv.max_commit_ms ?? "")) continue;
+    out = { last_commit_ms: Math.max(out?.last_commit_ms ?? 0, Number(kv.last_commit_ms)), max_commit_ms: Math.max(out?.max_commit_ms ?? 0, Number(kv.max_commit_ms)) };
+  }
+  return out;
+}
+
+export function advanceDeadline(nextDue: number | null, wakeNow: number): { lagMs: number | null; nextDue: number } {
+  const base = nextDue === null || wakeNow - nextDue >= INTERVAL_MS ? wakeNow : nextDue;
+  return { lagMs: nextDue === null ? null : Math.max(0, wakeNow - nextDue), nextDue: base + INTERVAL_MS };
+}
+
+export function collectSample(p: Probes, classes: Record<string, Class>, before: string[], peak?: Peak, prev?: Row): Row & { batch_capped: boolean; counts: Record<string, number> } {
+  const { fixed, scopes, batch } = layout(p);
+  const groups: Record<string, Group> = {};
+  for (const { unit, dir } of fixed) {
+    const g = readGroupDetail(p, dir);
+    if (g) groups[unit] = g;
+    if (g && peak && unit === UI_UNIT) g.peak = peak(dir, g.cgroup_id);
+  }
+  const counts = { capped: 0, protected: 0, unknown: 0, runner_scopes: 0, batch_suite_units: 0, stopped_workers: 0 };
+  for (const { unit, dir } of scopes) {
+    const g = readGroupDetail(p, dir);
+    if (!g) continue;
+    const cls: Class = classes[unit] === "chief" || classes[unit] === "worker" ? classes[unit] : "unknown";
+    groups[unit] = { class: cls, ...g };
+    if (g.capped) counts.capped++;
+    if ((g.low ?? 0) > 0) counts.protected++;
+    if (cls === "unknown") counts.unknown++;
+    if (holdsRunner(p, dir)) counts.runner_scopes++;
+  }
+  counts.batch_suite_units = (p.listDir(batch) ?? []).filter((n) => n.startsWith("himmel-batch-suite-")).length;
+  const live = new Set(scopes.map((s) => s.unit));
+  counts.stopped_workers = before.filter((u) => !live.has(u) && classes[u] !== "chief").length;
+  const totals: PsiTotals = {};
+  const psi = (kind: string) => {
+    const parsed = parsePsi(p.readText(`/proc/pressure/${kind}`));
+    totals[kind] = { some: parsed?.some?.total ?? null, full: parsed?.full?.total ?? null };
+    return { some: parsed?.some?.avg10 ?? null, full: parsed?.full?.avg10 ?? null };
+  };
+  const psiRow = { cpu: psi("cpu"), memory: psi("memory"), io: psi("io") };
+  const boot_id = p.readText("/proc/sys/kernel/random/boot_id")?.trim() ?? null;
+  const prevTotals = prev && boot_id !== null && prev.boot_id === boot_id ? (prev.psi_total_us as PsiTotals | undefined) : undefined;
+  const delta = (kind: string, side: "some" | "full"): number | null => {
+    const a = prevTotals?.[kind]?.[side];
+    const b = totals[kind][side];
+    return typeof a === "number" && b !== null && b >= a ? b - a : null;
+  };
+  const psi_total_delta_us = Object.fromEntries(PSI_KINDS.map((k) => [k, { some: delta(k, "some"), full: delta(k, "full") }]));
+  return {
+    v: 1,
+    ts: new Date(p.now()).toISOString(),
+    host: hostname(),
+    source: SOURCE,
+    kind: "cgroup-sample",
+    boot_id,
+    psi: psiRow,
+    psi_total_us: totals,
+    psi_total_delta_us,
+    btrfs: readBtrfs(p),
+    batch_capped: groups["himmel-batch.slice"]?.capped === true,
+    groups,
+    counts,
+    cron: readCron(p),
+  };
+}
+
+const watched = (unit: string, cls: string | undefined) => cls === "chief" || CHROME_UNIT.test(unit) || /^plasma-kwin_/.test(unit) || unit === "himmel-ui.service";
+
+export function abortSignals(history: Row[], cur: Row, events: Event[], recent: Event[], journal: (unit: string, since: string) => string | null = () => ""): Abort[] {
+  const prev = history[history.length - 1];
+  const out = new Map<string, Abort>();
+  const add = (a: Abort) => {
+    if (!recent.some((r) => r.cause === "abort" && r.unit === a.unit && Date.parse(cur.ts) - Date.parse(r.ts) < DEDUP_MS)) out.set(a.unit, a);
+  };
+  for (const [unit, g] of Object.entries(cur.groups)) {
+    if (watched(unit, g.class) && (cgroup.groupDelta(prev, cur, unit, "oom_kill") ?? 0) > 0) add({ unit, class: g.class ?? "unknown", reason: `oom_kill on ${unit}` });
+  }
+  for (const [unit, g] of prev && prev.boot_id === cur.boot_id ? Object.entries(prev.groups) : []) {
+    if (!watched(unit, g.class) || cur.groups[unit]?.cgroup_id === g.cgroup_id) continue;
+    const log = journal(unit, prev.ts);
+    if (log === null) add({ unit, class: g.class ?? "unknown", reason: `${unit} is gone and its journal cannot be read` });
+    else if (log.includes("killed by the OOM killer")) add({ unit, class: g.class ?? "unknown", reason: `oom_kill on ${unit}` });
+  }
+  const since = (prev ? Date.parse(prev.ts) : Date.parse(cur.ts) - INTERVAL_MS) - 1000;
+  for (const e of events) {
+    if (e.cause === "cgroup-oom" && Date.parse(e.ts) > since && watched(e.unit, e.class)) add({ unit: e.unit, class: e.class ?? "unknown", reason: `cgroup-oom for ${e.unit}` });
+  }
+  const { psi_full_avg10: limit, psi_samples: need } = cgroup.loadValues().class_values.gate;
+  const rows = history.concat([cur]);
+  let run = 0;
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const newer = rows[i + 1];
+    if ((rows[i].psi.memory?.full ?? 0) <= limit) break;
+    if (newer && (newer.boot_id !== rows[i].boot_id || Date.parse(newer.ts) - Date.parse(rows[i].ts) > RUN_GAP_MS)) break;
+    run++;
+  }
+  if (run === need) add({ unit: "station", class: "unknown", reason: `PSI memory full avg10 above ${limit}% for ${need} samples` });
+  const crond = cur.cron as Cron | null | undefined;
+  const sameBoot = history.filter((r) => r.boot_id === cur.boot_id);
+  const lastKnown = <T,>(pick: (c: Cron | null | undefined) => T | null | undefined): T | null => {
+    for (let i = sameBoot.length - 1; i >= 0; i--) {
+      const v = pick(sameBoot[i].cron as Cron | null | undefined);
+      if (v !== null && v !== undefined) return v;
+    }
+    return null;
+  };
+  if (crond?.oom_policy === "continue") {
+    const was = lastKnown((c) => c?.restarts);
+    if (crond.state !== "active") add({ unit: "cronie.service", class: "unknown", reason: `cronie.service is ${crond.state}` });
+    else if (was !== null && typeof crond.restarts === "number" && crond.restarts > was) add({ unit: "cronie.service", class: "unknown", reason: `cronie.service NRestarts rose from ${was} to ${crond.restarts}` });
+  } else if ((crond == null || crond.oom_policy === null) && lastKnown((c) => c?.oom_policy) === "continue") {
+    add({ unit: "cronie.service", class: "unknown", reason: "cronie.service OOMPolicy is unreadable while the fence is on" });
+  }
+  if (fleetSilent(history, cur)) add({ unit: UI_UNIT, class: "unknown", reason: "/api/agui/fleet unanswered for 5 min" });
+  return [...out.values()];
+}
+
+function fleetSilent(history: Row[], cur: Row): boolean {
+  const unanswered = (r: Row) => r.fleet_ok === false || r.fleet_ok === null;
+  if (cur.groups[UI_UNIT]?.capped !== true || !unanswered(cur)) return false;
+  const rows = history.concat([cur]);
+  let first = rows.length - 1;
+  while (first > 0 && unanswered(rows[first - 1]) && rows[first - 1].groups[UI_UNIT]?.capped === true && rows[first - 1].boot_id === cur.boot_id && Date.parse(rows[first].ts) - Date.parse(rows[first - 1].ts) <= RUN_GAP_MS) first--;
+  const span = (to: Row) => Date.parse(to.ts) - Date.parse(rows[first].ts);
+  return span(cur) >= FLEET_SILENT_MS && span(rows[rows.length - 2]) < FLEET_SILENT_MS;
+}
+
+export const telegramArgv = (text: string): string[] => ["reply", "operator", text];
+
+function sendTelegram(argv: string[]) {
+  const child = spawn(process.execPath, [join(import.meta.dir, "..", "telegram", "chief-route.ts"), ...argv], { stdio: ["ignore", "ignore", "inherit"] });
+  child.on("error", (e) => console.error(`cgroup-sampler: Telegram line not sent: ${e.message}`));
+  child.on("exit", (code) => { if (code !== 0) console.error(`cgroup-sampler: Telegram line not sent: chief-route exit ${code}`); });
+}
+
+function withLock(path: string, fn: () => void) {
+  if (mkdirSync(dirname(path), { recursive: true, mode: 0o700 })) chmodSync(dirname(path), 0o700);
+  const flock = Bun.which("flock");
+  if (!flock) throw new Error(`cannot lock ${path}.lock: flock not found on PATH`);
+  const lockFd = openSync(`${path}.lock`, "a", 0o600);
+  try {
+    fchmodSync(lockFd, 0o600);
+    const r = Bun.spawnSync([flock,"-x", "-w", String(LOCK_WAIT_S), "3"], { stdio: ["ignore", "ignore", "inherit", lockFd] });
+    if (!r.success) throw new Error(`cannot lock ${path}.lock: flock exit ${r.exitCode}`);
+    fn();
+  } finally {
+    closeSync(lockFd);
+  }
+}
+
+export function append(path: string, row: unknown) {
+  withLock(path, () => {
+    const fd = openSync(path, "a+", 0o600);
+    try {
+      fchmodSync(fd, 0o600);
+      const size = fstatSync(fd).size;
+      const last = Buffer.alloc(1);
+      const torn = size > 0 && readSync(fd, last, 0, 1, size - 1) === 1 && last[0] !== 10;
+      writeFileSync(fd, `${torn ? "\n" : ""}${JSON.stringify(row)}\n`);
+    } finally {
+      closeSync(fd);
+    }
+  });
+}
+
+function eachBlock(path: string, visit: (buf: Buffer, end: number) => "stop" | void) {
+  const fd = openSync(path, "r");
+  try {
+    let buf = Buffer.alloc(CHUNK_BYTES);
+    let len = 0;
+    for (;;) {
+      if (len === buf.length) buf = Buffer.concat([buf], len * 2);
+      const n = readSync(fd, buf, len, buf.length - len, null);
+      len += n;
+      if (!len) return;
+      const end = n ? buf.lastIndexOf(10, len - 1) + 1 : len;
+      if (end && visit(buf, end) === "stop") return;
+      if (!n) return;
+      buf.copyWithin(0, end, len);
+      len -= end;
+    }
+  } finally {
+    closeSync(fd);
+  }
+}
+
+function eachExpired(buf: Buffer, end: number, cutoff: Buffer, visit: (from: number, to: number) => "stop" | void) {
+  for (let from = 0, to; from < end; from = to) {
+    const nl = buf.indexOf(10, from);
+    to = nl < 0 || nl >= end ? end : nl + 1;
+    const value = buf.indexOf(TS_KEY, from) + TS_KEY.length;
+    let expired = false;
+    if (value >= TS_KEY.length && value + cutoff.length <= to && buf[value + 4] === 45 && buf[value + 10] === 84) {
+      expired = buf.compare(cutoff, 0, cutoff.length, value, value + cutoff.length) < 0;
+    } else {
+      try {
+        expired = Date.parse(JSON.parse(buf.toString("utf8", from, to)).ts) < Date.parse(`${cutoff}Z`);
+      } catch {}
+    }
+    if (expired && visit(from, to) === "stop") return;
+  }
+}
+
+function signalEvents(path: string): Event[] {
+  const out: Event[] = [];
+  if (!existsSync(path)) return out;
+  eachBlock(path, (buf, end) => {
+    for (const cause of SIGNAL_CAUSES) {
+      for (let at = buf.indexOf(cause); at >= 0 && at < end; ) {
+        const next = buf.indexOf(10, at);
+        const to = next < 0 || next >= end ? end : next;
+        try {
+          const e = JSON.parse(buf.toString("utf8", buf.lastIndexOf(10, at) + 1, to));
+          if (!Number.isNaN(Date.parse(e.ts))) out.push(e);
+        } catch {}
+        at = buf.indexOf(cause, to);
+      }
+    }
+  });
+  return out;
+}
+
+export function prune(env: Env, now: number) {
+  for (const [path, days] of [[samplesFile(env), KEEP_DAYS.samples], [eventsFile(env), KEEP_DAYS.events]] as const) {
+    if (!existsSync(path)) continue;
+    const cutoff = Buffer.from(new Date(now - days * 86_400_000).toISOString().slice(0, 19));
+    withLock(path, () => {
+      chmodSync(path, 0o600);
+      let stale = false;
+      eachBlock(path, (buf, end) => {
+        eachExpired(buf, end, cutoff, () => {
+          stale = true;
+          return "stop";
+        });
+        if (stale) return "stop";
+      });
+      if (!stale) return;
+      const tmp = `${path}.tmp`;
+      const out = openSync(tmp, "w", 0o600);
+      try {
+        fchmodSync(out, 0o600);
+        let torn = false;
+        eachBlock(path, (buf, end) => {
+          let kept = 0;
+          eachExpired(buf, end, cutoff, (from, to) => {
+            if (from > kept) writeFileSync(out, buf.subarray(kept, from));
+            kept = to;
+          });
+          if (end > kept) writeFileSync(out, buf.subarray(kept, end));
+          torn = end > kept && buf[end - 1] !== 10;
+        });
+        if (torn) writeFileSync(out, "\n");
+        fsyncSync(out);
+      } finally {
+        closeSync(out);
+      }
+      renameSync(tmp, path);
+    });
+  }
+}
+
+function readJournal(unit: string, since: string): string | null {
+  const from = `@${Math.floor(Date.parse(since) / 1000)}`;
+  const r = spawnSync("journalctl", ["--user", `--unit=${unit}`, `--since=${from}`, "--output=cat", "--no-pager"], { encoding: "utf8", timeout: 5000 });
+  return r.status === 0 ? r.stdout : null;
+}
+
+export function tick(o: Options): Row {
+  const p = o.probes ?? defaultProbes();
+  const history = readSampleHistory<Row>(samplesFile(o.env), Math.max(cgroup.loadValues().class_values.gate.psi_samples, 2 * (FLEET_SILENT_MS / INTERVAL_MS) + 2, CRON_HISTORY_ROWS));
+  const row = collectSample(p, readClasses(o.env), o.stopped ?? [], o.peak ?? windowPeak, history[history.length - 1]);
+  row.lag_ms = o.lagMs ?? null;
+  row.fleet_ok = o.fleet ?? null;
+  const events = signalEvents(eventsFile(o.env));
+  for (const a of abortSignals(history, row, events, events.filter((e) => e.cause === "abort"), o.journal ?? readJournal)) {
+    append(eventsFile(o.env), { v: 1, ts: row.ts, host: hostname(), source: SOURCE, kind: "cgroup-event", unit: a.unit, class: a.class, cause: "abort", reason: a.reason });
+    (o.notify ?? sendTelegram)(telegramArgv(`cgroup ABORT: ${a.reason}. Run himmelctl cgroup status and the rollback block it prints.`));
+  }
+  append(samplesFile(o.env), row);
+  return row;
+}
+
+export async function fleetAnswers(env: Env, doFetch: typeof fetch = fetch): Promise<boolean | null> {
+  let token: string | undefined;
+  try {
+    token = readPrivateFile(join(home(env), ".himmel", "state", "ui-token"), "token file", "delete it")?.trim();
+  } catch {
+    return null;
+  }
+  if (!token) return null;
+  let unit = "";
+  try { unit = readFileSync(join(env.XDG_CONFIG_HOME || join(home(env), ".config"), "systemd", "user", UI_UNIT), "utf8"); } catch {}
+  const port = Number(/--service --port (\d+)/.exec(unit)?.[1] ?? DEFAULT_PORT);
+  try {
+    return (await doFetch(`http://127.0.0.1:${port}/api/agui/fleet`, { headers: { "x-himmel-token": token }, signal: AbortSignal.timeout(4_000), redirect: "error" })).ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function main(o: { env: Env; once?: boolean }): Promise<number> {
+  if (!existsSync(unitFile(o.env))) {
+    console.error(`cgroup-sampler: not armed (${unitFile(o.env)} is missing): nothing sampled`);
+    return 0;
+  }
+  let nextDue: number | null = null;
+  for (let n = 0; ; n++) {
+    const woke = advanceDeadline(nextDue, Math.trunc(performance.now()));
+    nextDue = woke.nextDue;
+    try {
+      if (n % PRUNE_EVERY === 0) prune(o.env, Date.now());
+      const before = layout(defaultProbes()).scopes.map((s) => s.unit);
+      await Bun.sleep(o.once || n === 0 ? 0 : STOP_WINDOW_MS);
+      tick({ env: o.env, stopped: before, fleet: await fleetAnswers(o.env), lagMs: o.once ? null : woke.lagMs });
+    } catch (e) {
+      console.error(`cgroup-sampler: sample failed: ${e instanceof Error ? e.message : e}`);
+    }
+    if (o.once) return 0;
+    await Bun.sleep(Math.max(0, nextDue - Math.trunc(performance.now())));
+  }
+}
+
+if (import.meta.main) process.exit(await main({ env: process.env, once: process.argv.includes("--once") }));

@@ -3,15 +3,11 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-// The docs site and the config chief share one token file. The site holds the canonical
-// site/src/styles/tokens.css; the chief serves only public/, so it carries a byte-identical copy. These pin the
-// copy, the sync and the rule that theme.css reads its colours and fonts from the shared tokens.
 const PUBLIC = join(import.meta.dir, "../public");
 const TWIN = join(import.meta.dir, "../../../site/src/styles/tokens.css");
 const COPY = join(PUBLIC, "tokens.css");
 const read = (f: string) => readFileSync(f, "utf8");
 
-// null when the two files are byte-identical, else why not.
 export function syncFault(canon: string, copy: string): string | null {
   if (!existsSync(canon)) return `missing ${canon}`;
   if (!existsSync(copy)) return `missing ${copy}`;
@@ -71,14 +67,11 @@ test("the tokens define light and dark values for the ten colours the console re
   expect(css).toContain("--font-mono:");
 });
 
-// with no saved choice the page is dark whatever the system prefers; only a saved light choice
-// ([data-theme="light"]) turns it light. A prefers-color-scheme query would let a light system preference win.
 const lum = (hex: string) => {
   const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((x) => (x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4));
   return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
 };
 const contrast = (a: string, b: string) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
-// the colour a token resolves to in the rule that begins with `selector`, following var(--x) references through :root
 function resolve(css: string, selector: string, token: string): string {
   const body = (sel: string) => new RegExp(`${sel.replace(/[[\]().]/g, "\\$&")}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? "";
   const raw = (name: string, ...sels: string[]) => {

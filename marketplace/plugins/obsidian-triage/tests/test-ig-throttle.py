@@ -23,7 +23,6 @@ sys.path.insert(0, str(TOOLS / "lib"))
 import ig_throttle  # noqa: E402
 
 NODE = shutil.which("node")
-# 2026-10-04 12:00:00 UTC
 T0 = datetime(2026, 10, 4, 12, 0, 0, tzinfo=timezone.utc).timestamp()
 MIDNIGHT = datetime(2026, 10, 5, 0, 0, 0, tzinfo=timezone.utc).timestamp()
 
@@ -127,11 +126,11 @@ class ThrottleTests(unittest.TestCase):
         self.clock.slept.clear()
         self.env["HIMMEL_IG_DAILY_CAP"] = "99"
         self.assertTrue(self.acquire().ok)
-        self.assertEqual(self.clock.slept, [240.0])  # 60 * 2**(3-1)
+        self.assertEqual(self.clock.slept, [240.0])
         ig_throttle.record(self.env, ok=True, now=self.clock.now)
         self.clock.slept.clear()
         self.acquire()
-        self.assertEqual(self.clock.slept, [30.0])  # back to the plain gap
+        self.assertEqual(self.clock.slept, [30.0])
 
     def test_backoff_longer_than_the_wait_ceiling_is_denied_not_slept(self):
         for _ in range(6):
@@ -161,7 +160,7 @@ class ThrottleTests(unittest.TestCase):
             d = self.acquire()
         self.assertFalse(d.ok)
         self.assertEqual(d.reason, "lock-busy")
-        self.assertTrue(lock.exists())   # another caller's lock is left alone
+        self.assertTrue(lock.exists())
         self.assertFalse(Path(self.env["HIMMEL_IG_THROTTLE_STATE"]).exists())
 
     def test_a_cooldown_recorded_while_we_sleep_stops_the_request(self):

@@ -1,26 +1,6 @@
 #!/usr/bin/env node
-// follow-score.mjs — X-follow-list scorer: deterministic
-// scoring/tiering math + ranking + render. Pure (no filesystem, no
-// network) — the assemble subcommand (follow-list-score.mjs) is the only
-// caller that touches disk.
-//
-// Pinned constants (Global Constraints — do not vary without a spec
-// change):
-//   composite(scores) = 0.25*factual_reliability + 0.25*resources
-//     + 0.25*focus_fit + 0.15*substance + 0.10*reach   (each 0-5 -> 0-5)
-//   adjusted(composite, confidence) = composite * {high:1.0, med:0.85, low:0.70}[confidence]
-//   tierOf(adjusted): >=3.8 -> 1; >=2.8 -> 2; >=1.8 -> 3; else "exclude"
-//
-// Every dimension is scored on exactly the same axes regardless of topic
-// (the judge charter's neutrality rule) -- this file has no notion of
-// topic at all, only the five numeric dimensions above.
-//
-// rankAccounts sorts by (tier, adjusted desc, factual_reliability desc,
-// resources desc, canonical handle lexical asc), THEN applies overrides:
-//   - force-exclude removes the handle regardless of score.
-//   - whitelist ensures presence -- if the computed tier is "exclude", the
-//     handle is placed at Tier 3 (lowest visible tier) with an override
-//     note. No promotion beyond Tier 3.
+// follow-score.mjs — X-follow-list scorer: deterministic scoring/tiering math,
+// ranking and render. Pure (no filesystem, no network).
 
 import { normalizeHandle } from "./follow-roster.mjs";
 
@@ -51,7 +31,6 @@ export function tierOf(adjustedScore) {
   return "exclude";
 }
 
-// "exclude" sorts after every numbered tier.
 function tierRank(tier) {
   return tier === "exclude" ? 4 : tier;
 }
@@ -83,12 +62,8 @@ export function rankAccounts(judgments, overrides = {}) {
     };
   });
 
-  // Force-exclude: removes the handle regardless of score.
   entries = entries.filter((e) => !excludeSet.has(e.handle));
 
-  // Whitelist: ensures presence -- if the computed tier is "exclude",
-  // force it to Tier 3 (lowest visible) with an override note. No
-  // promotion beyond Tier 3.
   entries = entries.map((e) => {
     if (whitelist.has(e.handle) && e.tier === "exclude") {
       return {
@@ -115,10 +90,6 @@ export function rankAccounts(judgments, overrides = {}) {
 
   return entries;
 }
-
-// ---------------------------------------------------------------------------
-// Render: ai-x-follow-list.md (tier sections only) + ai-x-follow-scores.md.
-// ---------------------------------------------------------------------------
 
 function isTierHeading(line) {
   return /^## Tier \d+/i.test(line) || /^## Excluded/i.test(line);
@@ -174,12 +145,6 @@ export function renderList(ranked, existingFileContent = "") {
     }
   }
 
-  // The regenerated span ends at the FIRST of: a non-tier `## ` heading, a
-  // blockquote line (`> ...`), or a bare `---` line -- whichever comes
-  // first. Real vault files have no trailing `## ` heading (their tail is
-  // an operator blockquote + `---` + footer prose + a `Related:` line), so
-  // relying on a heading alone would fall through to EOF and destroy that
-  // tail.
   let spanEnd = lines.length;
   for (let i = spanStart + 1; i < lines.length; i++) {
     const line = lines[i];
@@ -230,10 +195,6 @@ export function renderScorecard(ranked, dossiers = {}) {
     if (dossier && dossier.roster && dossier.roster.clip_count === 0) {
       lines.push("- low_sample: true (roster.clip_count == 0)");
     }
-    // Spec invariant: every visible (Tier 1/2/3) entry must cite >=1
-    // verified claim OR carry confidence:low. This is only true by judge
-    // discipline, not enforced elsewhere -- surface a loud (non-fatal)
-    // warning so a bad judge pass is visible instead of silently shipping.
     if ((e.tier === 1 || e.tier === 2 || e.tier === 3) && verified.length === 0 && e.confidence !== "low") {
       console.error(
         `WARN: ${e.handle} in Tier ${e.tier} has no verified evidence and confidence=${e.confidence} — violates grounding invariant`

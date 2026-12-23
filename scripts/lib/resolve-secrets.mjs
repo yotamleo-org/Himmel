@@ -17,14 +17,6 @@ export const timeoutMs = (env) => {
   return Number.isInteger(n) && n > 0 && n <= 2147483647 ? n : TIMEOUT_MS;
 };
 
-// `env` is the caller's own environment choice (a test's env map, the UI server's env). It is laid over
-// the process's environment, so a pin the process carries (HIMMEL_SECRETS_KEYRING=off) survives a map
-// that omits it, and a name the map sets wins. Omitted, the child inherits as before.
-// Fail closed under a test runner: bun and vitest set NODE_ENV=test in the process, and a test that names no
-// stub keyring (KSTUB_STORE) never reaches a real one, whatever its cwd, bunfig or env map. The process marker
-// counts even when the map sets another NODE_ENV. Exported so the other door to himmel-secrets,
-// scripts/config-ui/login.ts, shares the one rule.
-// `childOnly`: the child gets `env` alone (login.ts), so a stub the process names but the map omits is no stub.
 export function testKeyringOff(env, childOnly) {
   const e = { ...(childOnly ? {} : process.env), ...(env || {}) };
   return (process.env.NODE_ENV === 'test' || e.NODE_ENV === 'test') && !e.KSTUB_STORE;
@@ -45,7 +37,6 @@ function run(args, input, env) {
     });
     return { status: 0, stdout: String(stdout ?? '') };
   } catch (e) {
-    // A non-zero exit throws; its stdout (a partial `get` hit) is still usable.
     return { status: typeof e?.status === 'number' ? e.status : 2, stdout: String(e?.stdout ?? '') };
   }
 }

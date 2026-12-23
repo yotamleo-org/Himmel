@@ -4,7 +4,7 @@
   "title": "fixture 9001",
   "createdAt": "2026-11-26T09:50:00Z",
   "mergedAt": "2026-11-26T11:10:00Z",
-  "headRefName": "fix/himmel-9001-fixture",
+  "headRefName": "fix/acme-9001-fixture",
   "headRefOid": "a300000000000000000000000000000000000000",
   "baseRefOid": "0f00000000000000000000000000000000000000",
   "mergeCommit": {
@@ -55,7 +55,7 @@
   "title": "fixture 9002",
   "createdAt": "2026-11-26T09:00:00Z",
   "mergedAt": "2026-11-26T09:40:00Z",
-  "headRefName": "fix/himmel-9002-fixture",
+  "headRefName": "fix/acme-9002-fixture",
   "headRefOid": "b100000000000000000000000000000000000000",
   "baseRefOid": "0f00000000000000000000000000000000000000",
   "mergeCommit": {
@@ -106,7 +106,7 @@
   "title": "fixture 9003",
   "createdAt": "2026-11-26T12:00:00Z",
   "mergedAt": "2026-11-27T14:00:00Z",
-  "headRefName": "fix/himmel-9003-fixture",
+  "headRefName": "fix/acme-9003-fixture",
   "headRefOid": "c300000000000000000000000000000000000000",
   "baseRefOid": "0f00000000000000000000000000000000000000",
   "mergeCommit": {
@@ -168,7 +168,7 @@
   "title": "fixture 9004",
   "createdAt": "2026-11-26T11:00:00Z",
   "mergedAt": "2026-11-26T13:30:00Z",
-  "headRefName": "fix/himmel-9004-fixture",
+  "headRefName": "fix/acme-9004-fixture",
   "headRefOid": "d100000000000000000000000000000000000000",
   "baseRefOid": "0f00000000000000000000000000000000000000",
   "mergeCommit": {
@@ -203,7 +203,7 @@
   "title": "fixture 9005",
   "createdAt": "2026-11-26T11:30:00Z",
   "mergedAt": "2026-11-26T14:30:00Z",
-  "headRefName": "fix/himmel-9005-fixture",
+  "headRefName": "fix/acme-9005-fixture",
   "headRefOid": "e200000000000000000000000000000000000000",
   "baseRefOid": "0f00000000000000000000000000000000000000",
   "mergeCommit": {
@@ -252,7 +252,7 @@
   "title": "fixture 9006",
   "createdAt": "2026-11-26T19:00:00Z",
   "mergedAt": "2026-11-27T20:00:00Z",
-  "headRefName": "fix/himmel-9006-fixture",
+  "headRefName": "fix/acme-9006-fixture",
   "headRefOid": "f600000000000000000000000000000000000000",
   "baseRefOid": "0f00000000000000000000000000000000000000",
   "mergeCommit": {

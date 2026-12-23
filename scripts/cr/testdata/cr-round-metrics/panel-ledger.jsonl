@@ -1,0 +1,6 @@
+{"kind":"attempt","ts":"2026-11-03T20:00:00Z","branch":"fix/p","head":"p0","model":"codex","status":"ok","hour_utc":0,"artifact":"diff","perspective":"off","attempt":1,"duration_secs":500}
+{"kind":"attempt","ts":"2026-11-04T10:00:00Z","branch":"fix/p","head":"p1","model":"codex","status":"ok","hour_utc":0,"artifact":"diff","perspective":"off","attempt":1,"duration_secs":38}
+{"kind":"attempt","ts":"2026-11-04T10:01:00Z","branch":"fix/p","head":"p1","model":"codex","status":"error","hour_utc":0,"artifact":"diff","perspective":"off","attempt":1,"duration_secs":12}
+{"kind":"attempt","ts":"2026-11-04T10:02:00Z","branch":"fix/p","head":"p1","model":"claude","status":"skipped","hour_utc":0,"artifact":"diff","perspective":"off","attempt":1}
+{"kind":"attempt","ts":"2026-11-05T10:00:00Z","branch":"fix/p","head":"p2","model":"codex","status":"ok","hour_utc":0,"artifact":"diff","perspective":"off","attempt":1,"duration_secs":20}
+{"kind":"attempt","ts":"2026-11-06T10:00:00Z","branch":"fix/q","head":"q1","model":"codex","status":"ok","hour_utc":0,"artifact":"diff","perspective":"off","attempt":1,"duration_secs":30}

@@ -72,7 +72,6 @@ export async function exchangeCode(
 ): Promise<{ refreshToken: string; scope: string }> {
   const redirectUri = cfg.redirectUri ?? "http://localhost";
 
-  // Accept a full redirect URL or a bare code
   let code = cfg.code;
   const match = cfg.code.match(/[?&]code=([^&]+)/);
   if (match) {

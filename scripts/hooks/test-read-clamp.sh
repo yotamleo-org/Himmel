@@ -22,14 +22,14 @@ seq 1 10 > "$BIG_FILE"
 
 LINES_ENV="HIMMEL_READ_CLAMP_LINES=5"
 
-run_case() {  # $1 = json, $2 = extra env assigns (space-separated VAR=val), $3 = xdg runtime dir override
+run_case() {
     local json="$1" extra_env="${2:-}" runtime="${3:-$RUNTIME_DIR}"
     # shellcheck disable=SC2086 # intentional word-splitting: LINES_ENV/extra_env carry space-separated VAR=val assignments for env
     printf '%s' "$json" | env $LINES_ENV XDG_RUNTIME_DIR="$runtime" $extra_env bash "$HOOK" >"$WORK/stdout" 2>"$WORK/stderr"
     echo "$?"
 }
 
-run_case_default() {  # $1 = json; runs with HIMMEL_READ_CLAMP_LINES unset, exercising the shipped default
+run_case_default() {
     printf '%s' "$1" | env -u HIMMEL_READ_CLAMP_LINES XDG_RUNTIME_DIR="$RUNTIME_DIR" HIMMEL_CONSOLE_LEG=1 bash "$HOOK" >"$WORK/stdout" 2>"$WORK/stderr"
     echo "$?"
 }
@@ -55,18 +55,16 @@ assert_stderr_contains() {
     fi
 }
 
-j_read() {  # $1 = path, $2 = session_id
+j_read() {
     printf '{"tool_name":"Read","tool_input":{"file_path":%s},"session_id":%s}' \
         "$(printf '%s' "$1" | jq -Rs .)" "$(printf '%s' "$2" | jq -Rs .)"
 }
 
-j_read_ranged() {  # $1 = path, $2 = offset, $3 = limit, $4 = session_id, [$5 = tool_use_id]
+j_read_ranged() {
     printf '{"tool_name":"Read","tool_input":{"file_path":%s,"offset":%s,"limit":%s},"session_id":%s,"tool_use_id":%s}' \
         "$(printf '%s' "$1" | jq -Rs .)" "$2" "$3" "$(printf '%s' "$4" | jq -Rs .)" "$(printf '%s' "${5:-tu-$2-$3}" | jq -Rs .)"
 }
 
-# read_ok <path> <offset> <limit> <session> <total lines>: the successful PostToolUse
-# record-read-clamp.sh needs before a range counts as read (himmel-read-clamp/v2).
 read_ok() {
     jq -cn --arg p "$1" --argjson o "$2" --argjson l "$3" --arg s "$4" --arg t "tu-$2-$3" --argjson tot "$5" '
         {tool_name:"Read", session_id:$s, tool_use_id:$t, tool_input:{file_path:$p, offset:$o, limit:$l},
@@ -75,18 +73,16 @@ read_ok() {
         | env XDG_RUNTIME_DIR="$RUNTIME_DIR" HIMMEL_CONSOLE_LEG=1 bash "$HERE/record-read-clamp.sh" >/dev/null 2>&1
 }
 
-j_bash() {  # $1 = command, $2 = session_id
+j_bash() {
     printf '{"tool_name":"Bash","tool_input":{"command":%s},"session_id":%s}' \
         "$(printf '%s' "$1" | jq -Rs .)" "$(printf '%s' "$2" | jq -Rs .)"
 }
 
 echo "=== read-clamp.sh test suite ==="
 
-# 1. gate off -> allow, even for a whole-file read of a big file.
 rc=$(run_case "$(j_read "$BIG_FILE" sess-gate)" "HIMMEL_CONSOLE_LEG=0")
 assert_rc "gate off allows whole-file read" 0 "$rc"
 
-# 2. whole-file read > N lines -> deny with line-count + range-shape message.
 rc=$(run_case "$(j_read "$BIG_FILE" sess-wholefile)" "HIMMEL_CONSOLE_LEG=1")
 assert_rc "whole-file read over limit denies" 2 "$rc"
 assert_stderr_contains "whole-file deny names line count" "10 lines"
@@ -96,50 +92,37 @@ assert_stderr_contains "whole-file deny names the first page" "offset=1 limit=5"
 assert_stderr_contains "whole-file deny names the second page" "offset=6 limit=5"
 assert_stderr_contains "whole-file deny says read in pages, not stop" "read it in pages"
 
-# 3. whole-file read <= N lines -> allow.
 rc=$(run_case "$(j_read "$SMALL_FILE" sess-smallfile)" "HIMMEL_CONSOLE_LEG=1")
 assert_rc "whole-file read under limit allows" 0 "$rc"
 
-# 4. ranged read -> allow; only a pending record until the Read succeeds.
 rc=$(run_case "$(j_read_ranged "$BIG_FILE" 1 5 sess-range)" "HIMMEL_CONSOLE_LEG=1")
 assert_rc "ranged read allows" 0 "$rc"
 rc=$(run_case "$(j_read_ranged "$BIG_FILE" 1 5 sess-range)" "HIMMEL_CONSOLE_LEG=1")
 assert_rc "a repeat before the first Read succeeded still allows" 0 "$rc"
 read_ok "$BIG_FILE" 1 5 sess-range 10
 
-# 5. identical repeat of the same (path, offset, limit) after a successful Read -> deny.
 rc=$(run_case "$(j_read_ranged "$BIG_FILE" 1 5 sess-range)" "HIMMEL_CONSOLE_LEG=1")
 assert_rc "identical repeat read denies" 2 "$rc"
 assert_stderr_contains "repeat deny names 'already read'" "already read"
 
-# 6. a different range of the same file -> allow.
 rc=$(run_case "$(j_read_ranged "$BIG_FILE" 6 5 sess-range)" "HIMMEL_CONSOLE_LEG=1")
 assert_rc "different range of same file allows" 0 "$rc"
 
-# 7. Bash cat of a big file -> deny with the same message.
 rc=$(run_case "$(j_bash "cat $BIG_FILE" sess-bash-cat)" "HIMMEL_CONSOLE_LEG=1")
 assert_rc "bash cat over limit denies" 2 "$rc"
 assert_stderr_contains "bash cat deny names line count" "10 lines"
 
-# 7b. Bash cat of a big file with a double-quoted path -> deny (quotes must
-# not defeat the clamp).
 rc=$(run_case "$(j_bash "cat \"$BIG_FILE\"" sess-bash-cat-quoted)" "HIMMEL_CONSOLE_LEG=1")
 assert_rc "bash cat of a quoted path over limit denies" 2 "$rc"
 
-# 8. an unrecognised Bash shape -> allow (never deny on a guess).
 rc=$(run_case "$(j_bash "cat $BIG_FILE | wc -l" sess-bash-unrec)" "HIMMEL_CONSOLE_LEG=1")
 assert_rc "unrecognised bash shape allows" 0 "$rc"
 
-# 9. uncreatable runtime dir -> allow (fail-open on state), the size clamp included. A path nested
-# under a plain FILE guarantees mkdir fails regardless of privilege --
-# unlike a path under /, which root can create.
 BLOCKER_FILE="$WORK/blocker"
 : > "$BLOCKER_FILE"
 rc=$(run_case "$(j_read "$BIG_FILE" sess-noruntime)" "HIMMEL_CONSOLE_LEG=1" "$BLOCKER_FILE/nested")
 assert_rc "uncreatable runtime dir allows" 0 "$rc"
 
-# 9b. Read of a nonexistent file -> allow, and not recorded, so a retry after
-# the file is created is not falsely denied as "already read".
 MISSING_FILE="$WORK/not-yet-created.txt"
 rc=$(run_case "$(j_read "$MISSING_FILE" sess-missing)" "HIMMEL_CONSOLE_LEG=1")
 assert_rc "read of nonexistent file allows" 0 "$rc"
@@ -147,8 +130,6 @@ echo hello > "$MISSING_FILE"
 rc=$(run_case "$(j_read "$MISSING_FILE" sess-missing)" "HIMMEL_CONSOLE_LEG=1")
 assert_rc "retry after file is created still allows" 0 "$rc"
 
-# 9c. unreadable (permission-denied) file -> allow (fail-open on state), not
-# recorded, so a retry after chmod is fixed is not falsely denied.
 if [ "$(id -u)" -ne 0 ]; then
     UNREADABLE_FILE="$WORK/unreadable.txt"
     seq 1 10 > "$UNREADABLE_FILE"
@@ -160,25 +141,18 @@ else
     echo "SKIP read of unreadable file allows (running as root; permission bits do not deny)"
 fi
 
-# 9d. a FIFO whole-file read -> allow, and must not block on wc reading it
-# (file_line_count is restricted to regular files).
 FIFO_PATH="$WORK/fifo"
 mkfifo "$FIFO_PATH"
-# stock macOS ships neither timeout nor gtimeout: run unbounded there (the bound
-# only turns a would-be hang into a failure), shared resolver scripts/lib/timeout-bin.sh.
 # shellcheck source=scripts/lib/timeout-bin.sh
 . "$HERE/../lib/timeout-bin.sh"
 # shellcheck disable=SC2086 # intentional word-splitting: LINES_ENV carries a space-separated VAR=val assignment for env
 rc=$(printf '%s' "$(j_read "$FIFO_PATH" sess-fifo)" | ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 5} env $LINES_ENV XDG_RUNTIME_DIR="$RUNTIME_DIR" HIMMEL_CONSOLE_LEG=1 bash "$HOOK" >"$WORK/stdout" 2>"$WORK/stderr"; echo "$?")
 assert_rc "read of a FIFO allows without blocking" 0 "$rc"
 
-# 10. escape hatch HIMMEL_READ_CLAMP_OK=1 -> allow, logged to stderr.
 rc=$(run_case "$(j_read "$BIG_FILE" sess-escape)" "HIMMEL_CONSOLE_LEG=1 HIMMEL_READ_CLAMP_OK=1")
 assert_rc "escape env allows" 0 "$rc"
 assert_stderr_contains "escape env logs bypass" "HIMMEL_READ_CLAMP_OK=1"
 
-# 11. the shipped default: a 1613-line file (the docs mockup) is
-# readable whole; a file over 2000 lines is denied with the exact page ranges.
 MOCKUP_FILE="$WORK/mockup.txt"
 seq 1 1613 > "$MOCKUP_FILE"
 rc=$(run_case_default "$(j_read "$MOCKUP_FILE" sess-default-mockup)")
@@ -193,8 +167,6 @@ assert_stderr_contains "default deny names page 1" "offset=1 limit=2000"
 assert_stderr_contains "default deny names page 2" "offset=2001 limit=2000"
 assert_stderr_contains "default deny names page 3" "offset=4001 limit=2000"
 
-# 11b. more pages than fit in one message: the first 8 are listed, then the
-# continuation step.
 PAGED_FILE="$WORK/paged.txt"
 seq 1 100 > "$PAGED_FILE"
 rc=$(run_case "$(j_read "$PAGED_FILE" sess-paged)" "HIMMEL_CONSOLE_LEG=1")
@@ -202,7 +174,6 @@ assert_rc "many-page file denies" 2 "$rc"
 assert_stderr_contains "page 8 is listed" "offset=36 limit=5"
 assert_stderr_contains "continuation names the next offset" "then offset=41 limit=5"
 
-# 11c. the repeated-read deny is unchanged under the default.
 rc=$(run_case_default "$(j_read_ranged "$MOCKUP_FILE" 1 800 sess-default-repeat)")
 assert_rc "default: first ranged read allows" 0 "$rc"
 read_ok "$MOCKUP_FILE" 1 800 sess-default-repeat 1613

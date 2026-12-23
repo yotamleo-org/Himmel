@@ -1,10 +1,10 @@
-# suite	seconds — the shell-unit shard bin-pack ledger (HIMMEL-2894, refreshed HIMMEL-3881).
+# suite	seconds — the shell-unit shard bin-pack ledger.
 #
 # source: per-suite MAX of two green Linux main CI runs of yotamleo/Himmel (max, not mean:
 #   the packer is judged on the slowest shard, so a suite's cost is its worst observed):
 #   run 36623531534 (head 835e6dd8a) and run 36600992642 (head b9af4b7e3), shell-unit-shard
 #   (ubuntu-latest, 1..8), full run (no SUITE_CHANGED_SINCE). 700 suites, no row is local-measured.
-# The quarantined suites (SKIP_LIST, HIMMEL-3196) have no row.
+# The quarantined suites (SKIP_LIST) have no row.
 #
 # Read by scripts/ci/run-shell-tests.sh to assign --shard <i>/<n> by a greedy
 # longest-first bin-pack instead of round-robin ($SUITE_DURATIONS overrides this

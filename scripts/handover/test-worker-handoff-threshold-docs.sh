@@ -30,16 +30,16 @@ fails=0
 
 pass() { printf 'ok - %s\n' "$1"; }
 fail() { printf 'FAIL - %s\n' "$1"; fails=$((fails + 1)); }
-has() {  # has <label> <file> <fixed needle>
+has() {
     if grep -qF -- "$3" "$2"; then pass "$1"; else fail "$1 (missing '$3')"; fi
 }
-lacks() {  # lacks <label> <file> <extended regex>
+lacks() {
     local hit rc
     hit="$(grep -nE -m 1 -- "$3" "$2")"; rc=$?
     case "$rc" in
         1) pass "$1" ;;
         0) fail "$1 (found: $hit)" ;;
-        *) fail "$1 (grep rc=$rc)" ;;  # a grep error is never a clean absence
+        *) fail "$1 (grep rc=$rc)" ;;
     esac
 }
 
@@ -47,7 +47,6 @@ for f in "$PREFACE" "$BRIEF" "$CALIB" "$GUARD"; do
     [ -s "$f" ] || { echo "FAIL - missing $f"; exit 1; }
 done
 
-# The backticks in these needles are literal Markdown.
 # shellcheck disable=SC2016
 has   "preface states the ceiling-derived threshold" "$PREFACE" '**Context past 75 % of your `--autocompact` ceiling'
 has   "preface says the guard is off by default" "$PREFACE" 'off by default'
@@ -72,8 +71,6 @@ lacks "calibration drops the 75 % worker rule"  "$CALIB"   'Worker handover is a
 has   "preface names close-wrapped-worker.sh as the session end" "$PREFACE" "the chief's \`close-wrapped-worker.sh\` ends the session"
 lacks "preface does not tell a worker to exit its own session" "$PREFACE" 'closable-window banner, and \*\*exit\*\*'
 lacks "calibration drops the 45 % worker rule"  "$CALIB"   'Worker handover is whichever limit arrives first: 45%'
-# The one reference: every fact a worker or a chief
-# needs, in one place.
 has   "guard doc: off by default"            "$GUARD"   'off by default'
 has   "guard doc: how to turn it on"         "$GUARD"   '--context-guard compact'
 has   "guard doc: the share override"        "$GUARD"   'HIMMEL_WORKER_SESSION_CONTEXT_SHARE'

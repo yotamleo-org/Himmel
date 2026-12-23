@@ -17,10 +17,10 @@ git_env_scrub
 fails=0
 pass() { printf 'PASS: %s\n' "$1"; }
 fail() { printf 'FAIL: %s\n' "$1"; fails=$((fails + 1)); }
-check() { # <name> <expected> <actual>
+check() {
     if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (want '$2' got '$3')"; fi
 }
-has() { # <name> <pattern> <text>
+has() {
     if printf '%s\n' "$3" | grep -Eq -- "$2"; then pass "$1"; else fail "$1 (no match for '$2' in: $3)"; fi
 }
 
@@ -41,8 +41,6 @@ cat > "$WORK/runs.json" <<EOF
  {"databaseId":106,"status":"completed","headSha":"$OTHER","headBranch":"feat/c","event":"pull_request"}
 ]
 EOF
-# the same plus 5 protected non-completed runs: 107 push to main, 108 schedule,
-# 109 workflow_dispatch on a branch, 110 push of a tag, 111 a pull_request run whose branch is main
 jq --arg o "$OTHER" '. + [
  {"databaseId":107,"status":"queued","headSha":$o,"headBranch":"main","event":"push"},
  {"databaseId":108,"status":"queued","headSha":$o,"headBranch":"main","event":"schedule"},
@@ -50,7 +48,6 @@ jq --arg o "$OTHER" '. + [
  {"databaseId":110,"status":"queued","headSha":$o,"headBranch":"v1.2.3","event":"push"},
  {"databaseId":111,"status":"queued","headSha":$o,"headBranch":"main","event":"pull_request"}
 ]' "$WORK/runs.json" > "$WORK/runs-prot.json"
-# 120 queued PR runs on one head, for the per-invocation cap
 jq -n --arg o "$OTHER" '[range(1000;1120) | {databaseId:., status:"queued", headSha:$o, headBranch:"feat/z", event:"pull_request"}]' > "$WORK/runs-many.json"
 
 mkdir -p "$WORK/bin"
@@ -84,11 +81,10 @@ esac
 STUB
 chmod +x "$WORK/bin/gh"
 
-# a throwaway repo whose origin is o/r, and one with no origin at all
 mkdir -p "$WORK/repo" "$WORK/norepo"
 ( cd "$WORK/repo" && git init -q . && git remote add origin https://github.com/o/r.git ) || { echo "git fixture failed" >&2; exit 1; }
 ( cd "$WORK/norepo" && git init -q . ) || { echo "git fixture failed" >&2; exit 1; }
-mk_origin() { # <dir> <url>
+mk_origin() {
     mkdir -p "$WORK/$1"
     ( cd "$WORK/$1" && git init -q . && git remote add origin "$2" ) || { echo "git fixture failed" >&2; exit 1; }
 }
@@ -104,7 +100,6 @@ mk_origin gh-alias ssh://git@ssh.github.com:443/o/r.git
 export PATH="$WORK/bin:$PATH"
 export STUB_RUNS="$WORK/runs.json" STUB_CANCEL_LOG="$WORK/cancel.log"
 export STUB_KEEP_SHA="$KEEP" STUB_KEEP2_SHA="$KEEP2"
-# a fake clock: cancel-runs.sh reads the time from this file and "sleeps" by advancing it, so no test waits for real
 export CANCEL_RUNS_FAKE_CLOCK="$WORK/clock" STUB_TIME_LOG="$WORK/times.log" CANCEL_RUNS_PACE_STATE="$WORK/pace"
 unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_RELAY
 
@@ -116,13 +111,11 @@ ln -s "$HERE/fixtures/gh-two-token-stub.sh" "$WORK/tt/gh"
 export GH_READ_ENV_ROOT="$WORK/emptyroot" HIMMEL_SECRETS_KEYRING=off HIMMEL_CONFIG_DIR="$WORK/himmelcfg"
 unset GH_TOKEN GITHUB_TOKEN himmel_github_token_vm2 CREDENTIALS_DIRECTORY
 
-# run <args>: dry by default. T_WORKER=1 / T_RELAY=1 set the worker / relay markers; T_DIR the cwd.
 run() {
     : > "$STUB_CANCEL_LOG"
     : > "$STUB_TIME_LOG"
     echo 1000 > "$CANCEL_RUNS_FAKE_CLOCK"
     if [ -n "${T_BAD_CLOCK:-}" ]; then echo abc > "$CANCEL_RUNS_FAKE_CLOCK"; fi
-    # T_PACE_SEED: cancel times (seconds) a previous invocation left in the pacing state
     printf '%s' "${T_PACE_SEED:-}" | tr ' ' '\n' | grep . > "$CANCEL_RUNS_PACE_STATE" || : > "$CANCEL_RUNS_PACE_STATE"
     (
         unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_RELAY
@@ -210,7 +203,6 @@ out="$(STUB_GH_FAIL=1 live --keep-pr 3221)"; rc=$?
 check "gh down refuses, exit 1" "1" "$rc"
 check "gh down cancels nothing" "" "$(cancelled)"
 
-# a chief-spawned worker or a relay never cancels (same predicate go.sh uses), dry or live
 out="$(T_WORKER=1 live --keep-pr 3221)"; rc=$?
 check "a chief-spawned worker is refused, exit 3" "3" "$rc"
 check "the worker refusal cancels nothing" "" "$(cancelled)"
@@ -224,7 +216,6 @@ check "a chief relay is refused, exit 3" "3" "$rc"
 check "the relay refusal cancels nothing" "" "$(cancelled)"
 has "the relay refusal names HIMMEL_CONSOLE_RELAY" "HIMMEL_CONSOLE_RELAY" "$out"
 
-# the worker check fails closed: a tree without scripts/lib/go-gate.sh refuses
 mkdir -p "$WORK/k/scripts/handover/chief-kit" "$WORK/k/scripts/lib"
 cp "$CR" "$WORK/k/scripts/handover/chief-kit/cancel-runs.sh"
 cp "$HERE/../../lib/git-clean.sh" "$WORK/k/scripts/lib/git-clean.sh"
@@ -232,7 +223,6 @@ out="$(T_CR="$WORK/k/scripts/handover/chief-kit/cancel-runs.sh" live --keep-pr 3
 check "a missing go-gate.sh refuses (fail closed), exit 1" "1" "$rc"
 check "the missing go-gate.sh cancels nothing" "" "$(cancelled)"
 
-# the repo is pinned to origin
 out="$(live --repo o/r --keep-pr 3221)"; rc=$?
 check "--repo equal to origin is accepted" "0" "$rc"
 check "--repo equal to origin cancels" "103 104 105 " "$(cancelled)"
@@ -249,7 +239,6 @@ check "no origin cancels nothing" "" "$(cancelled)"
 out="$(live --repo not-a-slug --keep-pr 3221)"; rc=$?
 check "a malformed --repo is a usage error" "2" "$rc"
 
-# gh -R OWNER/REPO targets the default host, so only a github.com origin is accepted
 out="$(T_DIR="$WORK/ghe" live --keep-pr 3221)"; rc=$?
 check "an https origin on another host refuses, exit 2" "2" "$rc"
 check "an other-host https origin cancels nothing" "" "$(cancelled)"
@@ -280,7 +269,6 @@ check "a userinfo spoof cancels nothing" "" "$(cancelled)"
 out="$(T_DIR="$WORK/gh-alias" live --keep-pr 3221)"; rc=$?
 check "an ssh.github.com:443 origin refuses (fail closed), exit 2" "2" "$rc"
 
-# every gh call names github.com, so an exported GH_HOST cannot redirect the cancels
 export STUB_ARGS_LOG="$WORK/gh-args.log"
 : > "$STUB_ARGS_LOG"
 out="$(GH_HOST=ghe.example.com live --keep-pr 3221)"; rc=$?
@@ -289,7 +277,6 @@ check "GH_HOST set: every call has a -R argument (pr view, run list, run cancel)
 check "GH_HOST set: every -R argument is github.com/o/r" "0" "$(grep -e ' -R ' "$STUB_ARGS_LOG" | grep -vcE ' -R github\.com/o/r( |$)')"
 unset STUB_ARGS_LOG
 
-# main, tags and push/schedule/workflow_dispatch runs are protected
 export STUB_RUNS="$WORK/runs-prot.json"
 out="$(live --keep-pr 3221)"; rc=$?
 check "protected runs: exits 0" "0" "$rc"
@@ -307,7 +294,6 @@ out="$(run --keep-pr 3221)"; rc=$?
 has "a dry run reports the protected count" "would-cancel=3 protected=5\$" "$out"
 export STUB_RUNS="$WORK/runs.json"
 
-# a hard cap on cancels per invocation
 out="$(live --keep-pr 3221 --max-cancels 2)"; rc=$?
 # read-sink-ok: STUB_CANCEL_LOG is the stub log this suite exports under its own $WORK
 check "--max-cancels stops at the cap" "2" "$(wc -l < "$STUB_CANCEL_LOG" | tr -d ' ')"
@@ -336,7 +322,6 @@ check "--max-cancels 500 raises the cap to cancel all 120" "120" "$(wc -l < "$ST
 check "an uncapped run exits 0" "0" "$rc"
 export STUB_RUNS="$WORK/runs.json"
 
-# pacing: at most 10 cancels per minute and 30 per 10 minutes (the fake clock starts at 1000)
 times_at() { awk -v t="$1" '$2 == t' "$STUB_TIME_LOG" | wc -l | tr -d ' '; }
 time_of() { awk -v id="$1" '$1 == id {print $2}' "$STUB_TIME_LOG"; }
 export STUB_RUNS="$WORK/runs-many.json"

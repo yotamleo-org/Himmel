@@ -147,7 +147,7 @@ test('a writer killed inside the append leaves no lock and the next append succe
   assert.equal(signal, 'SIGKILL');
   assert.equal(existsSync(ledger + '.lock'), false, 'no directory lock');
   const began = Date.now();
-  const rec = { ts: '2026-11-24T00:00:00Z', source: 'jira', key: 'HIMMEL-1', kind: 'ticket' };
+  const rec = { ts: '2026-11-24T00:00:00Z', source: 'jira', key: 'ACME-1', kind: 'ticket' };
   assert.equal(appendRecords(ledger, [rec], { timeoutMs: 1000 }).appended, 1);
   assert.ok(Date.now() - began < 1000);
   assert.equal(existsSync(ledger + '.lock'), false);

@@ -32,8 +32,6 @@ if [ "$tracker" = jira ]; then
   exit 0
 fi
 note="  (tracker resolved to '$tracker' — scripts/lib/project-mode.sh: TRACKER, git config himmel.tracker, else jira when JIRA_PROJECT_KEY is set)"
-# A placeholder key separates "no key" (detection says local) from an
-# explicit TRACKER / himmel.tracker of local or none, which a key never beats.
 if [ "$(JIRA_PROJECT_KEY=X project_mode_tracker)" != jira ]; then
   if [ "$mode" = "required" ]; then
     echo "ERROR: --with-jira needs the jira tracker, but JIRA_PROJECT_KEY is overridden." >&2

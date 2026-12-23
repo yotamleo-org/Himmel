@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2059
 # shellcheck disable=SC2015  # A && B || C is intentional in check()
 # scripts/handover/chief-kit/test-chain-add.sh - suite for chain-add.sh. PLATFORM GUARD: Linux-only kit.
+KP=HIMMEL
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -23,41 +25,41 @@ issue() {
     printf -- '---\nkey: "%s"\ntype: "Task"\nstatus: "%s"\nstatusCategory: "%s"\nlabels: %s\nfixVersions: %s\nparent: null\nresolved: null\nlinks:\n  blocks: []\n  blocked_by: %s\n  relates: []\n---\n\n# %s: title of %s\n' \
         "$key" "$status_category" "$status_category" "$labels_json" "$versions_json" "$blocked_by_json" "$key" "$key" > "$M/$key.md"
 }
-issue HIMMEL-1 "To Do" '["v1"]' '[]'
-issue HIMMEL-2 "In Progress" '["v1"]' '["is blocked by HIMMEL-1"]'
-issue HIMMEL-3 "To Do" '["v1"]' '["is blocked by HIMMEL-2"]'
-issue HIMMEL-4 "Done" '["v1"]' '["is blocked by HIMMEL-1"]'
-issue HIMMEL-5 "To Do" '["v2"]' '["is blocked by HIMMEL-1"]'
-issue HIMMEL-6 "To Do" '["v1"]' '[]' '["standalone"]'
-issue HIMMEL-7 "To Do" '["v1"]' '["is blocked by HIMMEL-9"]' '["standalone"]'
-issue HIMMEL-9 "To Do" '["v1"]' '[]'
-printf '{"schema":"himmel.chain-registry/1","chains":[{"id":"other-work","goal":"Other work lands before the rest","members":["HIMMEL-9"]}]}\n' > "$R"
+issue $KP-1 "To Do" '["v1"]' '[]'
+issue $KP-2 "In Progress" '["v1"]' '["is blocked by '"$KP"'-1"]'
+issue $KP-3 "To Do" '["v1"]' '["is blocked by '"$KP"'-2"]'
+issue $KP-4 "Done" '["v1"]' '["is blocked by '"$KP"'-1"]'
+issue $KP-5 "To Do" '["v2"]' '["is blocked by '"$KP"'-1"]'
+issue $KP-6 "To Do" '["v1"]' '[]' '["standalone"]'
+issue $KP-7 "To Do" '["v1"]' '["is blocked by '"$KP"'-9"]' '["standalone"]'
+issue $KP-9 "To Do" '["v1"]' '[]'
+printf '{"schema":"himmel.chain-registry/1","chains":[{"id":"other-work","goal":"Other work lands before the rest","members":["'"$KP"'-9"]}]}\n' > "$R"
 
 add() { bash "$SUT" "$@" --registry "$R" --mirror "$M" > "$tmp/out" 2> "$tmp/err"; }
 unchained() { node "$HERE/chain-state.mjs" --json --registry "$R" --mirror "$M" --state "$S" --version v1 2>&1 >/dev/null | sed -n 's/^WARN unchained=//p'; }
 
-check '0. control: before chain-add the keys read unchained' '3 HIMMEL-1 HIMMEL-2 HIMMEL-3' "$(unchained)"
+check '0. control: before chain-add the keys read unchained' '3 '"$KP"'-1 '"$KP"'-2 '"$KP"'-3' "$(unchained)"
 
-add HIMMEL-1 HIMMEL-2 --goal "The waiter wakes once before the drain line"; rc=$?
+add $KP-1 $KP-2 --goal "The waiter wakes once before the drain line"; rc=$?
 check '1. a new chain is opened (rc 0)' 0 "$rc"
-check '1. it holds both keys' 'HIMMEL-1,HIMMEL-2' "$(jq -r '.chains[] | select(.members | index("HIMMEL-1")) | .members | join(",")' "$R")"
-check '1. it carries the goal' 'The waiter wakes once before the drain line' "$(jq -r '.chains[] | select(.members | index("HIMMEL-1")) | .goal' "$R")"
-check '1. its id is the goal, slugged' 'the-waiter-wakes-once-before' "$(jq -r '.chains[] | select(.members | index("HIMMEL-1")) | .id' "$R")"
-check '1. the other chain is kept' 'Other work lands before the rest|HIMMEL-9' "$(jq -r '.chains[] | select(.id == "other-work") | .goal + "|" + (.members | join(","))' "$R")"
-check '1. chain-state.mjs no longer lists the two keys unchained' '1 HIMMEL-3' "$(unchained)"
+check '1. it holds both keys' ''"$KP"'-1,'"$KP"'-2' "$(jq -r '.chains[] | select(.members | index("'"$KP"'-1")) | .members | join(",")' "$R")"
+check '1. it carries the goal' 'The waiter wakes once before the drain line' "$(jq -r '.chains[] | select(.members | index("'"$KP"'-1")) | .goal' "$R")"
+check '1. its id is the goal, slugged' 'the-waiter-wakes-once-before' "$(jq -r '.chains[] | select(.members | index("'"$KP"'-1")) | .id' "$R")"
+check '1. the other chain is kept' 'Other work lands before the rest|'"$KP"'-9' "$(jq -r '.chains[] | select(.id == "other-work") | .goal + "|" + (.members | join(","))' "$R")"
+check '1. chain-state.mjs no longer lists the two keys unchained' '1 '"$KP"'-3' "$(unchained)"
 
-add HIMMEL-2 HIMMEL-3; rc=$?
+add $KP-2 $KP-3; rc=$?
 check '2. a key joins the existing chain (rc 0)' 0 "$rc"
 check '2. no new chain is opened' 2 "$(jq '.chains | length' "$R")"
-check '2. the chain holds the three keys' 'HIMMEL-1,HIMMEL-2,HIMMEL-3' "$(jq -r '.chains[] | select(.members | index("HIMMEL-1")) | .members | join(",")' "$R")"
-check '2. the chain keeps its goal' 'The waiter wakes once before the drain line' "$(jq -r '.chains[] | select(.members | index("HIMMEL-3")) | .goal' "$R")"
+check '2. the chain holds the three keys' ''"$KP"'-1,'"$KP"'-2,'"$KP"'-3' "$(jq -r '.chains[] | select(.members | index("'"$KP"'-1")) | .members | join(",")' "$R")"
+check '2. the chain keeps its goal' 'The waiter wakes once before the drain line' "$(jq -r '.chains[] | select(.members | index("'"$KP"'-3")) | .goal' "$R")"
 check '2. chain-state.mjs prints unchained=0' 0 "$(unchained)"
-add HIMMEL-7 HIMMEL-9; rc=$?
+add $KP-7 $KP-9; rc=$?
 check '2. a key joins a chain that holds its blocker (rc 0)' 0 "$rc"
-check '2. that key joined other-work' 'HIMMEL-9,HIMMEL-7' "$(jq -r '.chains[] | select(.id == "other-work") | .members | join(",")' "$R")"
+check '2. that key joined other-work' ''"$KP"'-9,'"$KP"'-7' "$(jq -r '.chains[] | select(.id == "other-work") | .members | join(",")' "$R")"
 
 cp "$R" "$tmp/before"
-add HIMMEL-1 HIMMEL-2 --goal "The waiter wakes once before the drain line"; rc=$?
+add $KP-1 $KP-2 --goal "The waiter wakes once before the drain line"; rc=$?
 check '3. a pair already in one chain exits 0' 0 "$rc"
 check '3. and changes nothing' "$(cat "$tmp/before")" "$(cat "$R")"
 
@@ -70,28 +72,28 @@ refused() {
     check "4. $label is refused for its own reason ($why)" own "$r"
     check "4. $label leaves the registry unchanged" "$(cat "$tmp/before")" "$(cat "$R")"
 }
-issue HIMMEL-11 "To Do" '["v1"]' '[]'
-issue HIMMEL-12 "To Do" '["v1"]' '["is blocked by HIMMEL-11"]'
+issue $KP-11 "To Do" '["v1"]' '[]'
+issue $KP-12 "To Do" '["v1"]' '["is blocked by '"$KP"'-11"]'
 long="$(printf 'word %.0s' $(seq 1 18))end"
-refused 'a goal over 90 characters' 'at most 90 characters' HIMMEL-11 HIMMEL-12 --goal "$long"
-refused 'a goal under 3 words' 'at least 3 words' HIMMEL-11 HIMMEL-12 --goal "Two words"
-refused 'a new chain with no goal' 'a new chain needs --goal' HIMMEL-11 HIMMEL-12
-refused 'a key that is not open' 'HIMMEL-4 is not open' HIMMEL-1 HIMMEL-4 --goal "A done key joins nothing"
-refused 'a key outside the version' 'are not both in v1' HIMMEL-1 HIMMEL-5 --version v1 --goal "A later key joins nothing"
-refused 'two keys in no shared version' 'share no fixVersion' HIMMEL-1 HIMMEL-5 --goal "A later key joins nothing"
-refused 'an unlinked pair' 'no Jira Blocks link' HIMMEL-1 HIMMEL-6 --goal "Unlinked keys join nothing here"
-issue HIMMEL-9 "To Do" '["v1"]' '["is blocked by HIMMEL-3"]'
-refused 'linked keys held by two chains' 'merge them by hand' HIMMEL-3 HIMMEL-9 --goal "Two chains are never merged here"
-refused 'a key missing from the mirror' 'HIMMEL-99 is not in the Jira mirror' HIMMEL-11 HIMMEL-99 --goal "An unknown key joins nothing"
-refused 'a new chain whose id is taken' 'chain id other-work is taken' HIMMEL-11 HIMMEL-12 --id other-work --goal "A taken id opens nothing"
-printf '{"schema":"himmel.chain-registry/1","chains":[{"id":"x","goal":"short","members":["HIMMEL-9"]}]}\n' > "$R"
-refused 'an invalid registry' 'the registry is invalid' HIMMEL-11 HIMMEL-12 --goal "A valid goal for a new chain"
+refused 'a goal over 90 characters' 'at most 90 characters' $KP-11 $KP-12 --goal "$long"
+refused 'a goal under 3 words' 'at least 3 words' $KP-11 $KP-12 --goal "Two words"
+refused 'a new chain with no goal' 'a new chain needs --goal' $KP-11 $KP-12
+refused 'a key that is not open' ''"$KP"'-4 is not open' $KP-1 $KP-4 --goal "A done key joins nothing"
+refused 'a key outside the version' 'are not both in v1' $KP-1 $KP-5 --version v1 --goal "A later key joins nothing"
+refused 'two keys in no shared version' 'share no fixVersion' $KP-1 $KP-5 --goal "A later key joins nothing"
+refused 'an unlinked pair' 'no Jira Blocks link' $KP-1 $KP-6 --goal "Unlinked keys join nothing here"
+issue $KP-9 "To Do" '["v1"]' '["is blocked by '"$KP"'-3"]'
+refused 'linked keys held by two chains' 'merge them by hand' $KP-3 $KP-9 --goal "Two chains are never merged here"
+refused 'a key missing from the mirror' ''"$KP"'-99 is not in the Jira mirror' $KP-11 $KP-99 --goal "An unknown key joins nothing"
+refused 'a new chain whose id is taken' 'chain id other-work is taken' $KP-11 $KP-12 --id other-work --goal "A taken id opens nothing"
+printf '{"schema":"himmel.chain-registry/1","chains":[{"id":"x","goal":"short","members":["'"$KP"'-9"]}]}\n' > "$R"
+refused 'an invalid registry' 'the registry is invalid' $KP-11 $KP-12 --goal "A valid goal for a new chain"
 
-bash "$SUT" HIMMEL-1 >/dev/null 2>&1; rc=$?
+bash "$SUT" $KP-1 >/dev/null 2>&1; rc=$?
 check '5. one key is a usage error' 2 "$rc"
-bash "$SUT" HIMMEL-1 HIMMEL-1 --goal "The same key twice here" --registry "$R" --mirror "$M" >/dev/null 2>&1; rc=$?
+bash "$SUT" $KP-1 $KP-1 --goal "The same key twice here" --registry "$R" --mirror "$M" >/dev/null 2>&1; rc=$?
 check '5. the same key twice is a usage error' 2 "$rc"
-bash "$SUT" HIMMEL-1 HIMMEL-2 --bogus >/dev/null 2>&1; rc=$?
+bash "$SUT" $KP-1 $KP-2 --bogus >/dev/null 2>&1; rc=$?
 check '5. an unknown option is a usage error' 2 "$rc"
 
 H="$tmp/home"; C="$tmp/conf"; K="$tmp/cache"; JM="$H/.himmel/state/jira-mirror"
@@ -101,8 +103,8 @@ dflt() {
     local name="$1"; shift
     cp "$tmp/empty.json" "$R"
     env -u HIMMEL_JIRA_MIRROR -u JIRA_PROJECT_KEY HOME="$H" HIMMEL_CONFIG_DIR="$C" HIMMELCTL_CACHE_DIR="$K" "$@" \
-        bash "$SUT" HIMMEL-1 HIMMEL-2 --goal "The waiter wakes once before the drain line" --registry "$R" > "$tmp/out" 2> "$tmp/err"
-    check "6. $name" 'HIMMEL-1,HIMMEL-2' "$(jq -r '.chains[0].members | join(",")' "$R" 2>/dev/null)"
+        bash "$SUT" $KP-1 $KP-2 --goal "The waiter wakes once before the drain line" --registry "$R" > "$tmp/out" 2> "$tmp/err"
+    check "6. $name" ''"$KP"'-1,'"$KP"'-2' "$(jq -r '.chains[0].members | join(",")' "$R" 2>/dev/null)"
 }
 cp -R "$M" "$JM/ACME"
 dflt 'default dir: JIRA_PROJECT_KEY=ACME reads jira-mirror/ACME' JIRA_PROJECT_KEY=ACME

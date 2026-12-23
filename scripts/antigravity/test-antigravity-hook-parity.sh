@@ -73,11 +73,14 @@ const claudeBashExempt = {
   "allow-thread-resolve.sh": "Claude permission auto-approver; Antigravity forbids emitting allow",
   "approval-grant-check.sh": "Claude permission-grant helper, not a deny guard",
   "auto-arm-on-cap.sh": "Claude subscription usage-cap auto-arm (Claude-only)",
-  "block-unresolved-cr-merge.sh": "Subsumed by block-terminal-write-fence.sh (denies gh pr merge)",
   "guard-worker-context-handoff.sh": "Worker role only; no Antigravity worker role is wired yet (Decision 1306: one shared trust model; the role guards land with that role)",
   "block-worker-write-fence.sh": "Worker role only; no Antigravity worker role is wired yet (Decision 1306: one shared trust model; the role guards land with that role)",
   "block-station-load-test.sh": "Worker role only; no Antigravity worker role is wired yet (Decision 1306: one shared trust model; the role guards land with that role)",
+  "block-unbounded-tmp-walk.sh": "Antigravity run_command chain does not carry the guard yet; gap-ticketed in docs/internals/lane-parity.md",
   "guard-chief-foreground.sh": "Chief role only; no Antigravity chief role is wired yet (Decision 1306: one shared trust model; the role guards land with that role)",
+  "guard-chief-kill.sh": "Chief role only; no Antigravity chief role is wired yet (Decision 1306: one shared trust model; the role guards land with that role)",
+  "guard-chief-ctl-role.sh": "Chief role proof reads the Claude session id and role token; the Antigravity adapter passes its session id with the S6 wiring",
+  "guard-outside-issue-create.sh": "Antigravity run_command chain does not carry the guard yet; gap-ticketed in docs/internals/lane-parity.md",
   "guard-relay-writes.sh": "Chief relay role only; no Antigravity chief relay role is wired yet (Decision 1306: one shared trust model; the role guards land with that role)",
   "guard-judge-writes.sh": "Judge role only (plugin-local); no Antigravity judge role is wired yet (Decision 1306: one shared trust model; the role guards land with that role)",
   "guard-rm-writes.sh": "Release-manager role only (plugin-local); no Antigravity release-manager role is wired yet (Decision 1306: one shared trust model; the role guards land with that role)",
@@ -124,7 +127,7 @@ const adapterSrc = fs.readFileSync("scripts/hooks/antigravity-hook-adapter.sh", 
 const agyGuards = new Set();
 for (const m of adapterSrc.matchAll(/\b([a-z][a-z0-9-]*\.sh)\b/g)) {
   const s = m[1];
-  if (s === "antigravity-hook-adapter.sh" || s === "run-node.sh" || s === "hook-jq.sh") continue;
+  if (s === "antigravity-hook-adapter.sh" || s === "run-node.sh" || s === "hook-jq.sh" || s === "himmel-scope.sh" || s === "workflow-guards.sh") continue;
   agyGuards.add(s);
 }
 const runCmdBlock = adapterSrc.match(/^\s*run_command\)([\s\S]*?)^\s*;;/m);
@@ -163,7 +166,7 @@ for (const src of sources) {
     if (!/(^|\|)Bash(\||$)|^\*$/.test(matcher)) continue;
     for (const h of g.hooks || []) {
       for (const m of String(h.command || "").matchAll(/([\w.-]+\.sh)/g)) {
-        if (m[1] === "run-node.sh" || m[1] === "translate-tool-call.sh") continue;
+        if (m[1] === "run-node.sh" || m[1] === "translate-tool-call.sh" || m[1] === "himmel-scope.sh") continue;
         claudeBash.add(m[1]);
       }
     }

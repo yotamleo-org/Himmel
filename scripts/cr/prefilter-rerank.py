@@ -3,6 +3,7 @@
 
 import argparse
 import collections
+import hashlib
 import importlib.util
 import json
 import math
@@ -10,6 +11,7 @@ import os
 import re
 import socket
 import sys
+import tempfile
 import time
 
 os.environ["CUDA_VISIBLE_DEVICES"] = ""
@@ -39,15 +41,34 @@ PANEL_SECTION_SEV = {
 PANEL_BULLET_RE = re.compile(
     r"^-\s*\[([A-Za-z0-9._-]+)-(\d+)\]:\s*(.*?)\s*\[([^\]\s]+):(\d+(?:-\d+)?)\]\s*$"
 )
+CITATION_RE = re.compile(r"\s*\[[^\]\s]+:\d+(?:-\d+)?\]\s*$")
+MODE_ENV = "HIMMEL_CR_PREFILTER_MODE"
+DEMOTE_TAG = "[prefilter-demoted]"
+DEMOTE_ACTIONS = ("shadow_demote_sug", "shadow_suppress_reraise")
 
 
 def block_outbound_network():
-    """Block all outbound socket connections to enforce strict zero-network execution."""
-
     def _denied(*_args, **_kwargs):
         raise OSError("prefilter-rerank: outbound network access is forbidden at runtime")
 
     socket.create_connection = _denied
+    socket.socket.connect = _denied
+    socket.socket.connect_ex = _denied
+
+
+def valid_threshold(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def load_calibration(model_dir):
+    cal_path = os.path.join(model_dir, "calibration.json")
+    if not os.path.isfile(cal_path):
+        return {}, "uncalibrated"
+    with open(cal_path, encoding="utf-8") as fh:
+        cal = json.load(fh)
+    if not isinstance(cal, dict):
+        return {}, "uncalibrated"
+    return cal, "calibrated" if valid_threshold(cal.get("threshold")) else "uncalibrated"
 
 
 def default_model_dir():
@@ -109,7 +130,7 @@ def parse_panel_markdown(md_path):
     rows = []
     cur_sev = None
     with open(md_path, encoding="utf-8") as fh:
-        for raw_line in fh:
+        for line_idx, raw_line in enumerate(fh):
             line = raw_line.rstrip("\r\n")
             sec_m = PANEL_SECTION_RE.match(line)
             if sec_m:
@@ -132,9 +153,27 @@ def parse_panel_markdown(md_path):
                     "file_path": fpath,
                     "line": first_line,
                     "claim_text": body.strip(),
+                    "md_line": line_idx,
                 }
             )
     return rows
+
+
+def tag_markdown_lines(md_path, line_indexes):
+    with open(md_path, encoding="utf-8") as fh:
+        lines = fh.readlines()
+    for idx in line_indexes:
+        text = lines[idx].rstrip("\n")
+        cite = CITATION_RE.search(text)
+        lines[idx] = f"{text[:cite.start()]} {DEMOTE_TAG}{text[cite.start():]}" + lines[idx][len(text):]
+    fd, tmp_path = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(md_path)))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.writelines(lines)
+        os.replace(tmp_path, md_path)
+    finally:
+        if os.path.exists(tmp_path):
+            os.remove(tmp_path)
 
 
 def enrich_rows_from_git(rows, repo, head_sha, exp_mod):
@@ -192,6 +231,9 @@ class StubBackend:
             with open(cfg_path, encoding="utf-8") as fh:
                 cfg = json.load(fh)
         self.model_id = cfg.get("model_id", "linear_stub")
+        self.calibration_status = (
+            "calibrated" if valid_threshold(cfg.get("threshold")) and threshold_override is None else "uncalibrated"
+        )
         self.threshold = (
             float(threshold_override)
             if threshold_override is not None
@@ -214,6 +256,25 @@ class StubBackend:
         return 1.0 / (1.0 + math.exp(-logit))
 
 
+class ScopeCreepHead:
+    """Shadow-only scope-creep scorer: a linear term head read from <model-dir>/scope_creep.json."""
+
+    def __init__(self, cfg_path):
+        with open(cfg_path, encoding="utf-8") as fh:
+            cfg = json.load(fh)
+        self.bias = float(cfg.get("bias", 0.0))
+        self.pos_terms = [t.lower() for t in cfg.get("positive_terms", [])]
+        self.neg_terms = [t.lower() for t in cfg.get("negative_terms", [])]
+
+    def score_one(self, row):
+        q, d = format_encoder_inputs(row)
+        combined = f"{q}\n{d}".lower()
+        logit = self.bias
+        logit += 1.2 * sum(1 for t in self.pos_terms if t in combined)
+        logit -= 1.5 * sum(1 for t in self.neg_terms if t in combined)
+        return 1.0 / (1.0 + math.exp(-logit))
+
+
 class OnnxCrossEncoderBackend:
     """Local INT8 ONNX CPU cross-encoder backend."""
 
@@ -223,14 +284,14 @@ class OnnxCrossEncoderBackend:
         from tokenizers import Tokenizer
 
         self._np = np
-        cal_path = os.path.join(model_dir, "calibration.json")
-        cal = {}
-        if os.path.isfile(cal_path):
-            with open(cal_path, encoding="utf-8") as fh:
-                cal = json.load(fh)
+        cal, self.calibration_status = load_calibration(model_dir)
+        if threshold_override is not None:
+            self.calibration_status = "uncalibrated"
 
         self.model_id = cal.get("model_id", "local-int8-onnx")
         self.max_length = int(cal.get("max_length", 768))
+        if self.max_length < 1:
+            raise RuntimeError(f"calibration max_length must be >= 1, got {self.max_length}")
         self.threshold = (
             float(threshold_override)
             if threshold_override is not None
@@ -240,6 +301,7 @@ class OnnxCrossEncoderBackend:
         tok_path = os.path.join(model_dir, "tokenizer.json")
         onnx_path = os.path.join(model_dir, "model_int8.onnx")
         self.tokenizer = Tokenizer.from_file(tok_path)
+        self.tokenizer.no_padding()
         self.tokenizer.enable_truncation(max_length=self.max_length)
 
         opts = ort.SessionOptions()
@@ -257,6 +319,12 @@ class OnnxCrossEncoderBackend:
         np = self._np
         q, d = format_encoder_inputs(row)
         enc = self.tokenizer.encode(q, d)
+        n_ids, n_mask = len(enc.ids), len(enc.attention_mask)
+        if n_ids > self.max_length or n_mask > self.max_length or n_ids != n_mask:
+            raise RuntimeError(
+                f"tokenizer encoding exceeds max_length={self.max_length} "
+                f"(ids={n_ids}, attention_mask={n_mask}); refusing to run ONNX"
+            )
         ids = np.array([enc.ids], dtype=np.int64)
         mask = np.array([enc.attention_mask], dtype=np.int64)
         feed = {"input_ids": ids}
@@ -282,12 +350,13 @@ def is_escape_protected(row):
             return True
         if isinstance(val, str) and val.strip():
             return True
-    tags = row.get("tags") or row.get("labels") or []
-    if isinstance(tags, list):
-        for t in tags:
-            s = str(t).lower()
-            if "escape" in s or s.startswith("class-"):
-                return True
+    for key in ("tags", "labels"):
+        tags = row.get(key)
+        if isinstance(tags, list):
+            for t in tags:
+                s = str(t).lower()
+                if "escape" in s or s.startswith("class-"):
+                    return True
     return False
 
 
@@ -297,6 +366,8 @@ def decide_shadow_action(sev, escape_flag, is_reraise, score, threshold, backend
         return "keep_blocking", "blocking_severity"
     if escape_flag:
         return "keep_protected", "escape_class"
+    if sev is None:
+        return "keep_unscored", "unknown_severity"
     if not backend_active or score is None:
         return "keep_unscored", None
     if is_reraise and score < threshold:
@@ -304,6 +375,160 @@ def decide_shadow_action(sev, escape_flag, is_reraise, score, threshold, backend
     if score < threshold:
         return "shadow_demote_sug", None
     return "keep_sug", None
+
+
+SHADOW_LEDGER_ENV = "HIMMEL_CR_PREFILTER_SHADOW_LOG"
+REAL_VERDICTS = frozenset(("agreed", "fixed", "deferred"))
+FP_VERDICTS = frozenset(("disproved",))
+
+
+def file_sha256(path):
+    if not path or not os.path.isfile(path):
+        return None
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def model_weights_path(model_dir, backend_status):
+    if backend_status == "active_onnx_int8_cpu":
+        return os.path.join(model_dir, "model_int8.onnx")
+    if backend_status == "active_stub":
+        return os.path.join(model_dir, "stub_weights.json")
+    return None
+
+
+def predicted_action(score, threshold):
+    if score is None or threshold is None:
+        return "unscored"
+    return "keep" if score >= threshold else "demote"
+
+
+def build_shadow_row(row, pr, head, model_sha, backend, score, sev, calibration, ts, mode):
+    threshold = backend.threshold if backend is not None else None
+    return {
+        "v": 1,
+        "ts": ts,
+        "host": socket.gethostname(),
+        "source": "prefilter-rerank",
+        "kind": "prefilter-shadow",
+        "mode": mode,
+        "pr": row.get("pr") if row.get("pr") is not None else pr,
+        "head": row.get("head") or head,
+        "finding_id": row.get("finding_id"),
+        "model_sha256": model_sha,
+        "threshold": threshold,
+        "raw_score": score,
+        "predicted_action": predicted_action(score, threshold),
+        "severity": sev,
+        "calibration_status": calibration if backend is not None else "uncalibrated",
+    }
+
+
+def append_shadow_rows_or_warn(path, rows):
+    if not rows:
+        return
+    try:
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+        payload = "".join(json.dumps(r, sort_keys=True) + "\n" for r in rows)
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write(payload)
+    except OSError as exc:
+        sys.stderr.write(f"prefilter-rerank: shadow log not written ({exc})\n")
+
+
+def _head_key(head):
+    return str(head or "").strip().lower()[:12]
+
+
+def _read_jsonl(path):
+    out = []
+    with open(path, encoding="utf-8") as fh:
+        for ln in fh:
+            if not ln.strip():
+                continue
+            try:
+                obj = json.loads(ln)
+            except ValueError:
+                continue
+            if isinstance(obj, dict):
+                out.append(obj)
+    return out
+
+
+def load_ledger_verdicts(ledger_path):
+    rows = _read_jsonl(ledger_path)
+    found = {}
+    for r in rows:
+        if r.get("kind") == "finding":
+            found[(_head_key(r.get("head")), r.get("finding_id"))] = {
+                "verdict": r.get("verdict") or "",
+                "severity": SEVERITY_MAP.get(str(r.get("severity") or "").strip().lower()),
+            }
+    amends = [r for r in rows if r.get("kind") == "amend" and isinstance(r.get("set"), dict)]
+    amends.sort(key=lambda r: str(r.get("ts") or ""))
+    for r in amends:
+        cur = found.get((_head_key(r.get("target_head") or r.get("head")), r.get("finding_id")))
+        if cur is not None and "verdict" in r["set"]:
+            cur["verdict"] = r["set"]["verdict"] or ""
+    return found
+
+
+def _ratio(num, den, scale=1.0, digits=4):
+    return round(scale * num / den, digits) if den else None
+
+
+def eval_shadow(shadow_path, ledger_path):
+    verdicts = load_ledger_verdicts(ledger_path)
+    latest = {}
+    c = collections.Counter()
+
+    def _usable(r):
+        return r.get("calibration_status") == "calibrated" and r.get("predicted_action") in ("keep", "demote")
+
+    for r in sorted(_read_jsonl(shadow_path), key=lambda r: (_usable(r), str(r.get("ts") or ""))):
+        if not _head_key(r.get("head")) or r.get("finding_id") is None:
+            c["excluded_unkeyed"] += 1
+            continue
+        latest[(_head_key(r.get("head")), r.get("finding_id"))] = r
+    crit_real = crit_kept = 0
+    for key, r in latest.items():
+        c["shadow_rows"] += 1
+        if r.get("calibration_status") != "calibrated":
+            c["excluded_uncalibrated"] += 1
+            continue
+        if r.get("predicted_action") not in ("keep", "demote"):
+            c["excluded_unscored"] += 1
+            continue
+        led = verdicts.get(key)
+        if led is None:
+            c["unmatched_in_ledger"] += 1
+            continue
+        verdict = led["verdict"]
+        if verdict in REAL_VERDICTS:
+            real = True
+        elif verdict in FP_VERDICTS:
+            real = False
+        else:
+            c["unresolved_verdict"] += 1
+            continue
+        kept = r["predicted_action"] == "keep"
+        c["joined"] += 1
+        c[("tp" if real else "fp") if kept else ("fn" if real else "tn")] += 1
+        if real and (led["severity"] or r.get("severity")) == "crit":
+            crit_real += 1
+            crit_kept += kept
+    return {
+        "counts": dict(c),
+        "precision": _ratio(c["tp"], c["tp"] + c["fp"]),
+        "recall": _ratio(c["tp"], c["tp"] + c["fn"]),
+        "fp_cut_pct": _ratio(c["tn"], c["tn"] + c["fp"], scale=100.0, digits=2),
+        "critical_defect_recall": _ratio(crit_kept, crit_real),
+        "critical_defects_joined": crit_real,
+        "note": "real = agreed|fixed|deferred, false positive = disproved; calibrated rows only",
+    }
 
 
 def percentile(sorted_vals, pct):
@@ -317,7 +542,21 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--input-jsonl", default=None, help="Input findings JSONL file (or - for stdin).")
     ap.add_argument("--panel-markdown", default=None, help="Parse findings from critic-panel Markdown file.")
-    ap.add_argument("--output-jsonl", required=True, help="Output path for shadow-annotated JSONL (or -).")
+    ap.add_argument("--output-jsonl", default=None, help="Output path for shadow-annotated JSONL (or -).")
+    ap.add_argument(
+        "--shadow-log",
+        default=os.environ.get(SHADOW_LEDGER_ENV) or None,
+        help="Append one content-free score/decision row per finding to this JSONL (opt-in; env "
+        + SHADOW_LEDGER_ENV + ").",
+    )
+    ap.add_argument(
+        "--tag-in-place",
+        action="store_true",
+        help="In active mode (the default; env " + MODE_ENV + "=shadow turns it off), tag demoted sug bullets in the --panel-markdown file.",
+    )
+    ap.add_argument("--pr", default=None, help="PR number recorded on shadow-log rows.")
+    ap.add_argument("--eval-shadow", default=None, help="Shadow-log JSONL to join against --ledger and report on.")
+    ap.add_argument("--ledger", default=None, help="CR ledger JSONL holding the author verdicts (with --eval-shadow).")
     ap.add_argument("--model-dir", default=None, help="Override model weights directory.")
     ap.add_argument("--backend", choices=("auto", "onnx", "stub"), default="auto")
     ap.add_argument("--threshold", type=float, default=None, help="Override confidence threshold for sug.")
@@ -335,7 +574,21 @@ def main(argv=None):
         help="Optional JSONL of prior disproved findings for re-raise tagging.",
     )
     args = ap.parse_args(argv)
+    mode = os.environ.get(MODE_ENV, "active")
+    if mode not in ("active", "shadow"):
+        sys.stderr.write("prefilter-rerank: unknown " + MODE_ENV + " (want active or shadow); using shadow mode\n")
+        mode = "shadow"
 
+    if args.eval_shadow:
+        if not args.ledger:
+            sys.stderr.write("prefilter-rerank: --eval-shadow needs --ledger\n")
+            return 2
+        sys.stdout.write(json.dumps(eval_shadow(args.eval_shadow, args.ledger), indent=2, sort_keys=True) + "\n")
+        return 0
+
+    if not args.output_jsonl:
+        sys.stderr.write("prefilter-rerank: --output-jsonl is required\n")
+        return 2
     if not args.input_jsonl and not args.panel_markdown:
         sys.stderr.write("prefilter-rerank: one of --input-jsonl or --panel-markdown is required\n")
         return 2
@@ -402,22 +655,43 @@ def main(argv=None):
             sys.stderr.write(f"prefilter-rerank: missing model_int8.onnx or tokenizer.json in {model_dir}\n")
             return 2
 
+    scope_cfg = os.path.join(model_dir, "scope_creep.json")
+    scope_head = None
+    if os.path.isfile(scope_cfg):
+        try:
+            scope_head = ScopeCreepHead(scope_cfg)
+        except (OSError, ValueError, TypeError, AttributeError):
+            sys.stderr.write("prefilter-rerank: scope_creep.json unreadable; shadow_scope_creep stays null\n")
+
+    backend_calibration = backend.calibration_status if backend is not None else "not_scored"
     latencies_ms = []
     action_counts = collections.Counter()
     annotated = []
+    shadow_rows = []
+    demoted_lines = []
+    shadow_head = args.head
+    if args.shadow_log and args.repo and args.head and exp_mod is not None:
+        shadow_head = exp_mod.batch_resolve_commits(args.repo, [args.head]).get(args.head) or args.head
+    model_sha = None
+    if args.shadow_log:
+        try:
+            model_sha = file_sha256(model_weights_path(model_dir, backend_status))
+        except OSError as exc:
+            sys.stderr.write(f"prefilter-rerank: model hash unavailable for the shadow log ({exc})\n")
+    shadow_ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
     for row in rows:
+        md_line = row.pop("md_line", None)
         out_row = dict(row)
-        raw_sev = str(row.get("severity") or "sug").lower()
-        sev = SEVERITY_MAP.get(raw_sev, "sug")
-        out_row["severity"] = sev
+        sev = SEVERITY_MAP.get(str(row.get("severity") or "").strip().lower())
+        out_row["severity"] = sev if sev else row.get("severity")
         fpath = row.get("file_path") or row.get("file") or ""
         ctext = row.get("claim_text") or row.get("text") or ""
         is_reraise = normalize_claim_pair_key(fpath, ctext, exp_mod) in prior_disproved
         esc_flag = is_escape_protected(row)
 
         score = None
-        if backend is not None:
+        if backend is not None and sev is not None:
             t0 = time.perf_counter()
             score = round(float(backend.score_one(row)), 6)
             latencies_ms.append((time.perf_counter() - t0) * 1000.0)
@@ -432,12 +706,32 @@ def main(argv=None):
         )
         action_counts[action] += 1
         out_row["confidence_score"] = score
-        out_row["shadow_mode"] = True
+        out_row["shadow_mode"] = mode != "active"
+        demoted = mode == "active" and backend_calibration == "calibrated" and action in DEMOTE_ACTIONS
+        out_row["prefilter_demoted"] = demoted
+        if demoted and md_line is not None:
+            demoted_lines.append(md_line)
         out_row["shadow_action"] = action
         out_row["protected_reason"] = prot_reason
         out_row["prior_disproved_reraise"] = is_reraise
+        out_row["shadow_scope_creep"] = (
+            round(float(scope_head.score_one(row)), 6) if scope_head is not None else None
+        )
         out_row["backend_status"] = backend_status
+        out_row["calibration_status"] = backend_calibration if score is not None else "not_scored"
         annotated.append(out_row)
+        if args.shadow_log:
+            shadow_rows.append(
+                build_shadow_row(
+                    row, args.pr, shadow_head, model_sha, backend, score, sev,
+                    backend_calibration, shadow_ts, mode,
+                )
+            )
+
+    if args.shadow_log:
+        append_shadow_rows_or_warn(args.shadow_log, shadow_rows)
+    if args.tag_in_place and demoted_lines:
+        tag_markdown_lines(args.panel_markdown, demoted_lines)
 
     if args.output_jsonl == "-":
         for r in annotated:
@@ -449,9 +743,10 @@ def main(argv=None):
         sorted_lat = sorted(latencies_ms)
         summary = {
             "backend_status": backend_status,
+            "calibration_status": backend_calibration if latencies_ms else "not_scored",
             "model_id": backend.model_id if backend is not None else None,
             "threshold": backend.threshold if backend is not None else None,
-            "shadow_mode": True,
+            "shadow_mode": mode != "active",
             "total_findings": len(annotated),
             "actions": dict(action_counts),
             "latency_ms": {

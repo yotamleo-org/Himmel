@@ -1,13 +1,6 @@
 #!/usr/bin/env bash
-# vault-autosync.sh must ALERT the operator when a pre-commit hook
-# keeps refusing the vault's pending changes (a "stall"), once per stall
-# episode, naming the failing hook and the offending file. A stall is silent
-# otherwise: the vault stops committing and nobody is told.
-#
-# Hermetic: a scratch repo with a LOCAL pre-commit hook that fails on a marker
-# file, a local bare remote, and a stubbed alert sink (LUNA_VAULT_ALERT_CMD).
-# SKIPs loud (never false-greens) without git or pre-commit.
-#
+# vault-autosync.sh must alert the operator once per stall episode when a pre-commit hook keeps refusing pending changes, naming the hook and file.
+# Hermetic: scratch repo with a failing local hook, local bare remote, stub alert sink (LUNA_VAULT_ALERT_CMD). SKIPs loud without git or pre-commit.
 # Usage: bash scripts/test-vault-autosync-stall.sh
 set -uo pipefail
 
@@ -37,7 +30,6 @@ export GIT_COMMITTER_NAME=luna-test GIT_COMMITTER_EMAIL=luna-test@example.com
 
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/vault-autosync-stall.XXXXXX")
 trap 'rm -rf "$TMP"' EXIT
-# Keep the host's global git config (core.hooksPath, templatedir) out of the fixture.
 export GIT_CONFIG_GLOBAL="$TMP/gitconfig-isolated"
 : >"$GIT_CONFIG_GLOBAL"
 
@@ -50,8 +42,6 @@ git init -q -b main "$V"
 git init -q --bare -b main "$BARE"
 git -C "$V" remote add origin "$BARE"
 
-# A hook that refuses any staged file named bad-*.sh, printing shellcheck-style
-# `In <file> line N:` output like the real shellcheck hook does.
 cat >"$V/refuse-bad.sh" <<'EOF'
 #!/usr/bin/env bash
 rc=0
@@ -62,9 +52,6 @@ for f in "$@"; do
 done
 exit "$rc"
 EOF
-# A second hook standing in for the gitleaks scan: refuses a browser-profile
-# Preferences / Local State file or a note named leak-*.md, and prints the same
-# `File:  <path>` lines gitleaks does.
 cat >"$V/refuse-secret.sh" <<'EOF'
 #!/usr/bin/env bash
 rc=0
@@ -115,7 +102,6 @@ git -C "$V" commit -q -m "seed" --no-verify
 git -C "$V" push -q origin main
 (cd "$V" && pre-commit install >/dev/null 2>&1)
 
-# Stub sink: appends its single message argument, one line per alert.
 cat >"$SINK" <<EOF
 #!/usr/bin/env bash
 printf '%s\n' "\$1" >>"$ALERTS"
@@ -128,23 +114,19 @@ run_sync() {
     LUNA_VAULT_STALL_THRESHOLD_MIN="${THRESHOLD:-30}" bash "$SCRIPT") >/dev/null 2>&1
 }
 alert_count() { if [ -f "$ALERTS" ]; then wc -l <"$ALERTS" | tr -d ' '; else echo 0; fi; }
-# Pretend the episode began an hour ago (line 1 of the state file = first-blocked epoch).
 backdate() { printf '%s\n' "$(($(date +%s) - 3600))" >"$STATE"; }
 
-# --- S1: a healthy commit alerts nobody and leaves no stall state -----------
 printf 'note\n' >"$V/note.md"
 run_sync
 assert_eq "S1 healthy commit: no alert" "0" "$(alert_count)"
 assert_eq "S1b healthy commit: no stall state" "no" "$([ -e "$STATE" ] && echo yes || echo no)"
 
-# --- S2: a refused commit inside the threshold records the episode, no alert -
 mkdir -p "$V/handovers/x/logs"
 printf 'echo scratch\n' >"$V/handovers/x/logs/bad-scratch.sh"
 run_sync
 assert_eq "S2 refused commit under threshold: no alert yet" "0" "$(alert_count)"
 assert_eq "S2b stall episode recorded" "yes" "$([ -e "$STATE" ] && echo yes || echo no)"
 
-# --- S3: past the threshold the operator is alerted, naming hook and file ---
 backdate
 run_sync
 assert_eq "S3 stall past threshold: exactly one alert" "1" "$(alert_count)"
@@ -153,12 +135,10 @@ assert_has "S3b alert names the failing hook" "fake-shellcheck" "$msg"
 assert_has "S3c alert names the offending file" "handovers/x/logs/bad-scratch.sh" "$msg"
 assert_has "S3d alert names the shellcheck code as the reason" "reason: SC2148)" "$msg"
 
-# --- S4: further refused retries in the SAME episode stay silent ------------
 run_sync
 run_sync
 assert_eq "S4 same episode, more retries: still one alert" "1" "$(alert_count)"
 
-# --- S5: recovery clears the episode; a NEW stall alerts again --------------
 rm -f "$V/handovers/x/logs/bad-scratch.sh"
 run_sync
 assert_eq "S5 recovery: stall state cleared" "no" "$([ -e "$STATE" ] && echo yes || echo no)"
@@ -169,7 +149,6 @@ run_sync
 assert_eq "S5b second episode: a second alert" "2" "$(alert_count)"
 assert_has "S5c second alert names the second file" "bad-second.sh" "$(tail -n 1 "$ALERTS")"
 
-# --- S6: a sink that fails does not mark the episode alerted (retried) ------
 rm -f "$V/handovers/x/logs/bad-second.sh"
 run_sync
 printf 'echo scratch3\n' >"$V/handovers/x/logs/bad-third.sh"
@@ -182,7 +161,6 @@ assert_eq "S6 failing sink: no alert recorded" "2" "$(alert_count)"
 run_sync
 assert_eq "S6b next run with a working sink delivers it" "3" "$(alert_count)"
 
-# --- S6c: a sink exiting 77 was refused, not failed: logged as such, retried --
 rm -f "$V/handovers/x/logs/bad-third.sh"
 run_sync
 printf 'echo scratch-refused\n' >"$V/handovers/x/logs/bad-refused.sh"
@@ -201,7 +179,6 @@ assert_eq "S6f control: the next run with a working sink delivers" "yes" "$([ -s
 rm -f "$V/handovers/x/logs/bad-refused.sh"
 run_sync
 
-# --- S7: no sink configured must not crash the sync -------------------------
 rm -f "$V/handovers/x/logs/bad-third.sh"
 run_sync
 printf 'echo scratch4\n' >"$V/handovers/x/logs/bad-fourth.sh"
@@ -210,12 +187,10 @@ s7_out="$(cd "$V" && env -u LUNA_VAULT_ALERT_CMD LUNA_VAULT_AUTOSYNC=1 LUNA_VAUL
 assert_has "S7 no sink configured: stall is logged, sync does not crash" "no operator alert sent" "$s7_out"
 assert_eq "S7b no sink configured: no alert delivered" "3" "$(alert_count)"
 
-# --- S8: a zero-padded threshold (08) is decimal, not an invalid octal ------
 THRESHOLD=08 run_sync
 assert_eq "S8 threshold 08: alert delivered, no arithmetic abort" "4" "$(alert_count)"
 assert_has "S8b alert names the file" "bad-fourth.sh" "$(tail -n 1 "$ALERTS")"
 
-# --- S9: a staged browser profile is quarantined outside the vault, the rest commits
 rm -f "$V/handovers/x/logs/bad-fourth.sh"
 run_sync
 P="$V/specs/shots/chrome"
@@ -236,7 +211,6 @@ assert_eq "S9e the profile is gone from the vault" "no" "$([ -e "$P/Default/Pref
 assert_eq "S9f nothing left in the stall state" "no" "$([ -e "$STATE" ] && echo yes || echo no)"
 assert_eq "S9g pushed to the remote" "$(git -C "$V" rev-parse HEAD)" "$(git -C "$BARE" rev-parse main)"
 
-# --- S10: a secret-shaped note is NOT healed; the stall names the path -------
 mkdir -p "$V/handovers/n"
 printf 'secret\n' >"$V/handovers/n/leak-note.md"
 run_sync
@@ -247,19 +221,16 @@ backdate
 run_sync
 assert_has "S10d the alert names the gitleaks rule id as the reason" "reason: generic-api-key)" "$(tail -n 1 "$ALERTS")"
 
-# --- S11: tool state mixed with a real secret: nothing is moved (all or nothing)
 mkdir -p "$V/specs/shots2/Default"
 printf 'p\n' >"$V/specs/shots2/Default/Preferences"
 run_sync
 assert_eq "S11 mixed refusal: tool state not quarantined" "yes" "$([ -e "$V/specs/shots2/Default/Preferences" ] && echo yes || echo no)"
 
-# --- S12: recovery clears the reason ----------------------------------------
 rm -f "$V/handovers/n/leak-note.md"
 rm -rf "$V/specs/shots2"
 run_sync
 assert_eq "S12 recovery: reason cleared" "no" "$([ -e "$V/.git/vault-autosync-reason" ] && echo yes || echo no)"
 
-# --- S12b: a TRACKED tool-state file is never quarantined (its deletion would be committed)
 mkdir -p "$V/x/Default"
 printf 'v1\n' >"$V/x/Default/Preferences"
 git -C "$V" add -A
@@ -275,7 +246,6 @@ assert_eq "S12d it is not quarantined" "" "$(find "$TMP/quarantine" -path '*x/De
 git -C "$V" checkout -q -- x/Default/Preferences
 run_sync
 
-# --- S12e: a refused file named like a journal OUTSIDE a browser profile is not tool state
 mkdir -p "$V/notes"
 printf 'diary\n' >"$V/notes/dev-journal"
 head_before="$(git -C "$V" rev-parse HEAD)"
@@ -309,6 +279,7 @@ remote_moves() {
   git -C "$OTHER" commit -q -m "$1" --no-verify
   git -C "$OTHER" push -q origin main
 }
+git -C "$V" config merge.ff only
 base="$(alert_count)"
 remote_moves other-one
 printf 'mine\n' >"$V/mine-one.md"
@@ -323,7 +294,7 @@ assert_has "S14e alert dates the episode, so a later one is not the same finding
 run_sync
 assert_eq "S14f third refused push: no second alert" "$((base + 1))" "$(alert_count)"
 
-git -C "$V" pull -q --no-rebase --no-edit origin main
+git -C "$V" pull -q --no-rebase --ff --no-edit origin main
 run_sync
 assert_eq "S15 the pending commits reach the remote" "$(git -C "$V" rev-parse HEAD)" "$(git -C "$BARE" rev-parse main)"
 assert_eq "S15b push-stall state cleared" "no" "$([ -e "$PSTATE" ] && echo yes || echo no)"
@@ -336,7 +307,7 @@ SINK_OVERRIDE="$TMP/failing-sink.sh" run_sync
 assert_eq "S16 failing sink: nothing delivered" "$((base + 1))" "$(alert_count)"
 run_sync
 assert_eq "S16b the next run delivers the new episode's alert" "$((base + 2))" "$(alert_count)"
-git -C "$V" pull -q --no-rebase --no-edit origin main
+git -C "$V" pull -q --no-rebase --ff --no-edit origin main
 run_sync
 assert_eq "S16c recovery clears the state again" "no" "$([ -e "$PSTATE" ] && echo yes || echo no)"
 
@@ -355,7 +326,7 @@ run_sync
 assert_eq "S17c a commit on the other branch pushes as before" "yes" "$(on_remote side)"
 assert_eq "S17d and leaves the stalled branch's episode open" "yes" "$([ -e "$PSTATE" ] && echo yes || echo no)"
 git -C "$V" checkout -q main
-git -C "$V" pull -q --no-rebase --no-edit origin main
+git -C "$V" pull -q --no-rebase --ff --no-edit origin main
 run_sync
 assert_eq "S17e the stalled branch then pushes and clears" "no" "$([ -e "$PSTATE" ] && echo yes || echo no)"
 
@@ -375,7 +346,7 @@ printf 'mine\n' >"$V/mine-five.md"
 run_sync
 run_sync
 assert_eq "S18 another branch's open stall does not hide a stall on main" "$((before_main + 1))" "$(main_alerts)"
-git -C "$V" pull -q --no-rebase --no-edit origin main
+git -C "$V" pull -q --no-rebase --ff --no-edit origin main
 run_sync
 assert_eq "S18b main recovers and the other branch's stall stays" "gone" "$(cut -d' ' -f1 "$PSTATE" 2>/dev/null)"
 git -C "$V" branch -q -D gone
@@ -398,7 +369,7 @@ else
   run_sync
   chmod 644 "$PSTATE"
   assert_eq "S20 an unreadable record file is left as it was" "other 2026-01-03T00:00:00Z 1" "$(cat "$PSTATE" 2>/dev/null)"
-  git -C "$V" pull -q --no-rebase --no-edit origin main
+  git -C "$V" pull -q --no-rebase --ff --no-edit origin main
 fi
 rm -f "$PSTATE"
 git -C "$V" branch -q -D 01
@@ -412,7 +383,116 @@ assert_eq "S21 the alert's pull command works where pull.ff is only" "0" "$(git 
 git -C "$V" config --unset pull.ff
 run_sync
 
-# --- S13: the template .gitignore hides tool state, not ordinary notes -------
+FX_OUT="$TMP/fx-out.log"
+mkfix() {
+  FV="$TMP/$1/vault"
+  FB="$TMP/$1/bare.git"
+  FO="$TMP/$1/other"
+  mkdir -p "$TMP/$1"
+  git init -q -b main "$FV"
+  git init -q --bare -b main "$FB"
+  git -C "$FV" remote add origin "$FB"
+  mkdir -p "$FV/scripts/hooks" "$FV/docs"
+  cp "$HERE/hooks/check-pr-lane-staged.sh" "$FV/scripts/hooks/"
+  printf 'repos:\n  - repo: local\n    hooks:\n      - id: pr-lane-isolation\n' >"$FV/.pre-commit-config.yaml"
+  printf 'v1\n' >"$FV/docs/guide.md"
+  printf 'base\n' >"$FV/notes.md"
+  git -C "$FV" add -A
+  git -C "$FV" commit -q -m seed --no-verify
+  git -C "$FV" push -q origin main
+  git clone -q "$FB" "$FO"
+}
+fx_remote() {
+  mkdir -p "$(dirname "$FO/$1")"
+  printf '%s\n' "$2" >"$FO/$1"
+  git -C "$FO" add -A
+  git -C "$FO" commit -q -m "remote $1" --no-verify
+  git -C "$FO" push -q origin main
+}
+fx_sync() { (cd "$FV" && LUNA_VAULT_AUTOSYNC=1 LUNA_VAULT_ALERT_CMD="$SINK" LUNA_VAULT_STALL_THRESHOLD_MIN=30 bash "$SCRIPT") >"$FX_OUT" 2>&1; }
+fx_synced() { [ "$(git -C "$FV" rev-parse HEAD)" = "$(git -C "$FB" rev-parse main)" ] && echo yes || echo no; }
+fx_has_remote() { git -C "$FV" merge-base --is-ancestor "$1" HEAD && echo yes || echo no; }
+fx_merge_open() { git -C "$FV" rev-parse -q --verify MERGE_HEAD >/dev/null && echo yes || echo no; }
+
+mkfix s22
+fx_remote docs/guide.md v2
+printf 'v2\n' >"$FV/docs/guide.md"
+printf 'mine\n' >"$FV/mine.md"
+before="$(alert_count)"
+remote_tip="$(git -C "$FB" rev-parse main)"
+fx_sync
+assert_eq "S22 remote ahead, identical dirty PR-lane copy: the push succeeds" "yes" "$(fx_synced)"
+assert_eq "S22b the local branch holds the remote commit" "yes" "$(fx_has_remote "$remote_tip")"
+assert_eq "S22c no alert" "$before" "$(alert_count)"
+assert_eq "S22d the lane file is the merged blob and the tree is clean" "" "$(git -C "$FV" status --porcelain)"
+assert_eq "S22e no merge left open" "no" "$(fx_merge_open)"
+
+mkfix s22n
+fx_remote docs/new.md fresh
+printf 'fresh\n' >"$FV/docs/new.md"
+printf 'mine\n' >"$FV/mine.md"
+fx_sync
+assert_eq "S22f an untracked PR-lane copy identical to the remote blob: the push succeeds" "yes" "$(fx_synced)"
+assert_eq "S22g and the file holds the merged bytes" "fresh" "$(cat "$FV/docs/new.md")"
+
+mkfix s23
+fx_remote docs/guide.md v2
+printf 'my own edit\n' >"$FV/docs/guide.md"
+printf 'mine\n' >"$FV/mine.md"
+before="$(alert_count)"
+fx_sync
+fx_sync
+assert_eq "S23 a dirty PR-lane file that differs from the remote blob is never touched" "my own edit" "$(cat "$FV/docs/guide.md")"
+assert_eq "S23b the push does not happen" "no" "$(fx_synced)"
+assert_eq "S23c the stall alert fires as for a refused push" "$((before + 1))" "$(alert_count)"
+assert_has "S23d and says the push failed" "push to origin/main failed" "$(tail -n 1 "$ALERTS")"
+assert_eq "S23e no merge left open" "no" "$(fx_merge_open)"
+
+mkfix s24
+fx_remote notes.md theirs
+fx_remote docs/guide.md v2
+printf 'v2\n' >"$FV/docs/guide.md"
+printf 'ours\n' >"$FV/notes.md"
+before="$(alert_count)"
+fx_sync
+fx_sync
+assert_eq "S24 a conflicting merge is aborted: no merge left open" "no" "$(fx_merge_open)"
+assert_eq "S24b my committed bytes are as they were" "ours" "$(cat "$FV/notes.md")"
+assert_eq "S24c the identical PR-lane copy is back as it was" "v2" "$(cat "$FV/docs/guide.md")"
+assert_eq "S24d only the lane file is dirty" " M docs/guide.md" "$(git -C "$FV" status --porcelain)"
+assert_eq "S24e the push does not happen" "no" "$(fx_synced)"
+assert_eq "S24f the stall alert fires" "$((before + 1))" "$(alert_count)"
+
+mkfix s24x
+git -C "$FV" config core.autocrlf true
+fx_remote notes.md theirs
+fx_remote docs/guide.md v2
+printf 'v2\n' >"$FV/docs/guide.md"
+printf 'ours\n' >"$FV/notes.md"
+fx_sync
+assert_eq "S24g a conflicting merge on a CRLF checkout: the dropped copy is back as it was" "v2" "$(tr -d '\r' <"$FV/docs/guide.md")"
+assert_eq "S24h and holds no CRLF it was never given" "0" "$(grep -c "$(printf '\r')" "$FV/docs/guide.md")"
+
+mkfix s25
+printf 'local-committed\n' >"$FV/docs/guide.md"
+git -C "$FV" commit -q -am "lane edit committed locally" --no-verify
+fx_remote notes.md theirs
+printf 'v1\n' >"$FV/docs/guide.md"
+fx_sync
+assert_eq "S25 a dirty PR-lane copy the remote never changed is not dropped" "v1" "$(cat "$FV/docs/guide.md")"
+assert_eq "S25b the sync still merges and pushes" "yes" "$(fx_synced)"
+
+mkfix s26
+git -C "$FV" remote set-url origin "$TMP/s26/nowhere.git"
+git -C "$FV" remote set-url --push origin "$FB"
+printf 'mine\n' >"$FV/mine.md"
+before="$(alert_count)"
+fx_sync
+assert_has "S26 a failed fetch is logged" "fetch from origin failed" "$(cat "$FX_OUT")"
+assert_eq "S26b and nothing is pushed" "no" "$(fx_synced)"
+fx_sync
+assert_eq "S26c the stall alert fires on the second run" "$((before + 1))" "$(alert_count)"
+
 G="$TMP/gi"
 git init -q -b main "$G"
 cp "$HERE/../.gitignore" "$G/.gitignore"

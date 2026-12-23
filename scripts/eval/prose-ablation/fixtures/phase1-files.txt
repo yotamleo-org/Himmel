@@ -1,0 +1,13 @@
+docs/internals/api-lane.md
+docs/internals/enforcement.md
+scripts/hooks/CLAUDE.md
+scripts/hooks/hook-paired-suites.test.mjs
+scripts/hooks/hook-path-forms.test.mjs
+scripts/hooks/lib/test-path-forms.sh
+scripts/hooks/lib/testlib-path-forms.sh
+scripts/hooks/paired-suite-baseline.txt
+scripts/hooks/path-forms-baseline.txt
+scripts/hooks/test-guard-decision-number.sh
+scripts/hooks/wire-hook-bash.mjs
+scripts/hooks/wire-hook-bash.test.mjs
+scripts/jira/CLAUDE.md

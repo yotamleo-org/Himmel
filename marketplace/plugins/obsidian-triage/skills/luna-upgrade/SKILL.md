@@ -6,14 +6,14 @@ argument-hint: "[--check] [--vault <path>] [--template-dir <path>]"
 
 # luna-upgrade — content-preserving vault/template upgrade
 
-You bring an EXISTING luna-second-brain vault up to the current himmel template
+You bring an existing luna-second-brain vault up to the current himmel template
 without clobbering the user's own content. Vaults are scaffolded once and never
 re-read the template; this is the upgrade path. The engine that does all the
 work is `templates/luna-second-brain/scripts/upgrade.sh` — this skill is the
-ergonomic **dry-run → confirm → apply** surface around it. ALL classification,
+ergonomic **dry-run → confirm → apply** surface around it. All classification,
 3-way merge, conflict handling, and fail-closed recovery logic lives in
 `upgrade.sh`; this runbook only orchestrates the preview/confirm/apply sequence
-and surfaces the engine's output. Do NOT reimplement any merge logic here.
+and surfaces the engine's output. Do not reimplement any merge logic here.
 
 ## Invocation surfaces
 
@@ -42,7 +42,7 @@ string supplied via either path.
 
 When `--check` is in `$ARGUMENTS`, do Steps 0 and 1 (locate himmel + the vault),
 then run the engine in check mode and surface its single-line result verbatim —
-do NOT run the dry-run/confirm/apply sequence:
+do not run the dry-run/confirm/apply sequence:
 
 ```bash
 bash "$UPGRADE" --template-dir "$TEMPLATE" --vault-dir "$VAULT" --check
@@ -50,12 +50,12 @@ bash "$UPGRADE" --template-dir "$TEMPLATE" --vault-dir "$VAULT" --check
 
 It prints either `luna-second-brain: template vX.Y.Z available …` (an upgrade
 exists — tell the operator they can run `/luna-upgrade` to apply it) or
-`luna-second-brain: vault is current …`. It changes nothing and exits 0. STOP
+`luna-second-brain: vault is current …`. It changes nothing and exits 0. Stop
 after surfacing the line.
 
 ## Step 0 — Locate himmel's upgrade.sh
 
-A vault scaffolded BEFORE this feature has no `scripts/upgrade.sh` of its own
+A vault scaffolded before this feature has no `scripts/upgrade.sh` of its own
 yet, so always invoke **himmel's** copy (the first upgrade then installs
 `upgrade.sh` into the vault — it is overwrite-class). Resolve the himmel
 checkout the same way the engine resolves the template (explicit config wins,
@@ -73,7 +73,7 @@ done
 If `--template-dir <path>` was passed, set `HIMMEL` so that
 `$HIMMEL/templates/luna-second-brain` equals that path (or pass the flag
 straight through). If `HIMMEL` stays empty, stop and tell the operator to set
-`HIMMEL_DIR` or pass `--template-dir` — do NOT guess a path. Define:
+`HIMMEL_DIR` or pass `--template-dir` — do not guess a path. Define:
 
 ```bash
 TEMPLATE="$HIMMEL/templates/luna-second-brain"
@@ -111,12 +111,12 @@ versions). Call out explicitly if the plan includes:
 - a changed `.obsidian/PLUGINS-SETUP.md` (the manual-install list reprints on apply).
 
 If the dry-run reports the vault is already current (exit 0, "already current"),
-say so and STOP — nothing to do.
+say so and stop — nothing to do.
 
 ## Step 4 — Confirm
 
 Ask the operator to confirm they want to apply this plan to `$VAULT`. Wait for
-an explicit yes. If they decline, STOP — make no changes.
+an explicit yes. If they decline, stop — make no changes.
 
 ## Step 5 — Apply
 
@@ -130,7 +130,7 @@ bash "$UPGRADE" --template-dir "$TEMPLATE" --vault-dir "$VAULT" --yes
 
 Report the engine's outcome, preserving its loud signals:
 - **Success (exit 0):** "Upgrade complete — vault is now vX.Y.Z."
-- **`_CLAUDE.md` conflict / write failure (non-zero exit):** the engine did NOT
+- **`_CLAUDE.md` conflict / write failure (non-zero exit):** the engine did not
   write the version stamp (fail-closed) and printed the reason. Surface that
   loud alert verbatim — on a `_CLAUDE.md` conflict the original is kept and the
   conflicted 3-way merge is in `_CLAUDE.md.template-merge`; the operator
@@ -139,13 +139,13 @@ Report the engine's outcome, preserving its loud signals:
   pass it through so the operator can install/update the AGPL/proprietary
   plugins (Charts, Templater, …) that cannot be bundled.
 
-Do NOT attempt to resolve a conflict or re-run automatically — the
+Do not attempt to resolve a conflict or re-run automatically — the
 content-preserving contract is the engine's; your job is to surface its result.
 
 ## Step 7 — Offer to commit (single-writer vaults only)
 
 `upgrade.sh` writes template files but never commits — and the vault's
-`vault-autosync.sh` is opt-in (default OFF) and wired to no trigger, so a fresh
+`vault-autosync.sh` is opt-in (default off) and wired to no trigger, so a fresh
 upgrade leaves a dirty working tree that silently never lands (the "N uncommitted
 changes after /luna-upgrade" surprise). On a **successful apply (exit 0)**, close
 that gap:
@@ -155,7 +155,7 @@ that gap:
 [ -f "$VAULT/.single-writer" ] && [ -n "$(git -C "$VAULT" status --porcelain)" ] && echo offer
 ```
 
-If both hold, OFFER to commit (operator confirms — do not auto-commit). The
+If both hold, offer to commit (operator confirms — do not auto-commit). The
 upgrade writes PR-lane files (`CLAUDE.md`, `_CLAUDE.md`, `docs/`, `.gitignore`,
 `.obsidian/`), which the vault's `pr-lane-isolation` hook refuses on `main`, so
 commit on a branch. Stage only the paths the plan wrote or merged, plus
@@ -184,7 +184,7 @@ run it under
 - **With a remote:** `git -C "$VAULT" push -u origin chore/luna-upgrade-vX.Y.Z`,
   open a PR, and pull `main` once it merges.
 
-If the vault is not single-writer (no `.single-writer`), do NOT offer — those
+If the vault is not single-writer (no `.single-writer`), do not offer — those
 vaults gate vault writes through a PR lane; just tell the operator the upgrade
 left uncommitted changes to review. (`/himmel-doctor` C3 is the standing backstop
 that flags a dirty single-writer vault later.)
@@ -192,12 +192,13 @@ that flags a dirty single-writer vault later.)
 ## Exit codes (from the engine)
 
 - `0` — applied (or dry-run completed, or already current).
-- `1` — a partial upgrade: write failure or `_CLAUDE.md` conflict — stamp NOT
+- `1` — a partial upgrade: write failure or `_CLAUDE.md` conflict — stamp not
   written, re-run after resolving.
 - `3` — needs reconcile: every other file was applied, but local edits were
-  withheld (no write failure) — stamp NOT written. Stdout carries one stable
+  withheld (no write failure) — stamp not written. Stdout carries one stable
   `upgrade: NEEDS-RECONCILE — …` line. Reconcile each withheld file: take the
-  template copy, or re-run with `--keep <rel>` (repeatable) to
+  template copy with `--take <rel>` (repeatable; `--take-template` for all),
+  or re-run with `--keep <rel>` (repeatable) to
   explicitly keep the vault's content — this records which template version
   the decision was made against, so a later run that finds the template
   unchanged for that file does not re-prompt, but a later run where the
@@ -209,7 +210,7 @@ that flags a dirty single-writer vault later.)
 
 ## Notes
 
-- The build of this skill was autonomous; its USE is interactive (the confirm
+- The build of this skill was autonomous; its use is interactive (the confirm
   in Step 4 is the load-bearing safety gate).
 - Never edit user content. The engine only ever enumerates template-owned files;
   this skill never writes vault files directly.
