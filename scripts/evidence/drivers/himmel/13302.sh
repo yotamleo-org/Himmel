@@ -21,7 +21,9 @@ echo "   exit $rc"
 [ -s "$tmp/rows.json" ] || fail "no result file: $(head -c 400 "$tmp/err")"
 jq -r '.[] | "   \(.id) \(.status)"' "$tmp/rows.json"
 [ "$rc" -eq 0 ] || fail "a row failed"
-[ "$(jq '[.[].id] | unique | length' "$tmp/rows.json")" -ge 31 ] || fail "a path is missing from the table"
+for id in 1.1 1.2 1.3 1.4a 1.4b 1.4c 1.4d 1.5 1.6 1.7 1.8 1.9 1.10 1.11 1.12 1.13 1.14 1.15 1.16 M1 M2 2.1 2.2 2.3 2.4 2.5 2.6 2.7 2.8 2.9 2.10; do
+  jq -e --arg id "$id" 'any(.[]; .id == $id)' "$tmp/rows.json" >/dev/null || fail "path $id is missing from the table"
+done
 [ "$(jq '[.[] | select(.id == "1.6" or .id == "1.13") | select(.status != "fail")] | length' "$tmp/rows.json")" = 2 ] || fail "the command or approval row failed"
 [ "$(jq '[.[] | select(.id == "1.6") | .ms.thread | select(. != null)] | length' "$tmp/rows.json")" = 1 ] || fail "the command was not delivered to the thread"
 echo "2. the HTTP front and the poller behind it"

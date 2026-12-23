@@ -26,7 +26,7 @@ const withRegistry = (w: World, defaultChief = CHIEF) => w.setup({ defaultChief,
 
 const has = (d: Delivery, w: World, marker: string, thread = w.thread): boolean => d.sends.some((s) => s.rc === 0 && s.id === thread && s.text.includes(marker));
 const delivered = (d: Delivery, w: World, marker: string, thread = w.thread): string | undefined =>
-  has(d, w, marker, thread) ?undefined : `not in the thread (bot said: ${d.lines.join(" / ").slice(0, 120) || "nothing"})`;
+  has(d, w, marker, thread) ? undefined : `not in the thread (bot said: ${d.lines.join(" / ").slice(0, 120) || "nothing"})`;
 
 async function typed(w: World, chat: number, text: string, extra: Record<string, unknown> = {}) {
   const d = await w.say(chat, { text, ...extra });
@@ -44,7 +44,7 @@ async function chiefAsks(w: World, chat: number, name: string, text: string, kin
 async function media(w: World, marker: string, fields: Record<string, unknown>, wants: RegExp): Promise<Outcome> {
   withRegistry(w);
   const d = await w.say(DIRECT, fields);
-  const line = d.sends.find((s) => s.rc === 0 && s.text.includes(marker))?.text ?? "";
+  const line = d.sends.find((s) => s.rc === 0 && s.id === w.thread && s.text.includes(marker))?.text ?? "";
   return { target: line === "" ? delivered(d, w, marker) : wants.test(line) && line.includes(String(d.messageId)) ? undefined : "delivered without its path or message id", trace: d };
 }
 
@@ -154,7 +154,7 @@ export const ROWS: Row[] = [
   { id: "1.12", title: "fleet command with a T3 chief", slice: ["G"], run: async (w) => {
     withRegistry(w);
     const d = await w.say(OPERATOR, { text: "/halt" });
-    return { baseline: d.lines.length ? undefined : "a fleet command was met with silence", target: d.sends.some((s) => s.rc === 0) || d.lines.some((l) => /removed|no longer/i.test(l)) ? undefined : "terminal chiefs only", note: "removal waits on question 3", trace: d };
+    return { baseline: d.lines.length ? undefined : "a fleet command was met with silence", target: d.sends.some((s) => s.rc === 0) || d.lines.some((l) => /(\/halt|command)[^.]*\b(removed|no longer)\b/i.test(l)) ? undefined : "terminal chiefs only", note: "removal waits on question 3", trace: d };
   } },
   { id: "1.13", title: "approve reply in a reply group", slice: [], run: (w) => approve(w, NEEDS_YOU, 4242, "b") },
   { id: "1.14", title: "a bare six-digit number is replaced", slice: [], run: async (w) => {
@@ -197,7 +197,7 @@ export const ROWS: Row[] = [
     withRegistry(w);
     const d = await w.say(DIRECT, { text: "e2e-M2 words" });
     const ack = await w.chiefSends(["ack"], { T3CODE_THREAD_ID: w.thread });
-    const mark = ack.sent.find((c) => c.method === "setMessageReaction" && c.body.message_id === d.messageId && c.body.reaction?.length);
+    const mark = ack.sent.find((c) => c.method === "setMessageReaction" && c.chat === DIRECT && c.body.message_id === d.messageId && c.body.reaction?.length);
     const texts = ack.sent.filter((c) => c.method === "sendMessage").length;
     return { target: ack.rc !== 0 ? "ack is not a chief-route verb" : !mark ? "no second reaction" : texts ? "ack sent a text line" : undefined, trace: { ...d, answered: mark?.ts } };
   } },
@@ -266,8 +266,8 @@ export const ROWS: Row[] = [
     w.setup({ registry: { "chief-neon": OLD_THREAD, [CHIEF]: w.thread } });
     const calls = w.t3Calls().length;
     await w.run(["bash", join(REPO, "scripts", "eval", "worker-digest", "failure-route-notify.sh"), "chief", "e2e-2.9 failure"], { FAILURE_ROUTE_T3_SEND: join(REPO, "scripts", "t3", "t3-send.sh") });
-    const to = w.t3Calls().slice(calls).find((c) => c.verb === "send" && c.rc === 0)?.id;
-    return { target: to === w.thread ? undefined : to ? "sent to a stale registration" : "nothing sent" };
+    const to = w.t3Calls().slice(calls).filter((c) => c.verb === "send" && c.rc === 0).map((c) => c.id);
+    return { target: to.length && to.every((id) => id === w.thread) ? undefined : to.length ?"sent to a stale registration" : "nothing sent" };
   } },
   { id: "2.10", title: "no extra \"-> chief\" line on success", slice: ["C"], run: async (w) => {
     withRegistry(w);

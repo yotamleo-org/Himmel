@@ -83,7 +83,7 @@ export function makeWorld(dir: string, tg: FakeTelegram, thread: string, real?: 
     return {
       ...p, sends, listCalls: calls.filter((c) => c.verb === "list").length,
       lines: out.filter((c) => c.method === "sendMessage").map((c) => String(c.body.text)),
-      marked: mark?.ts, first: out.find((c) => /^(sendMessage|sendDocument|setMessageReaction)$/.test(c.method))?.ts, thread: sends.find((s) => s.rc === 0)?.ts,
+      marked: mark?.ts, first: out.find((c) => c === mark || /^(sendMessage|sendDocument)$/.test(c.method))?.ts, thread: sends.find((s) => s.rc === 0)?.ts,
     };
   }
 
