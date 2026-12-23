@@ -568,7 +568,7 @@ test('the proxy refuses a registry name that resolves to a private or loopback a
   const registry = await listening(t, { port: 0, host: '127.0.0.1' }, (c) => c.end('registry-banner'));
   for (const address of ['127.0.0.1', '10.1.2.3', '192.168.1.1', '169.254.169.254', '::1', '::ffff:127.0.0.1', 'fd00::1']) { // leak-allow: private-lan-ip made-up addresses the proxy must refuse
     const dir = scratch(t);
-    const proxy = await serveProxy(dir, { resolve: (host, options, done) => done(null, [{ address, family: address.includes(':') ? 6 : 4 }]), dial: (o) => createConnection({ ...o, port: registry.address().port }) });
+    const proxy = await serveProxy(dir, { resolve: (host, options, done) => done(null, [{ address, family: address.includes(':') ? 6 : 4 }]), dial: ({ host, lookup }) => createConnection({ host, port: registry.address().port, family: 4, autoSelectFamily: false, lookup: (name, options, done) => lookup(name, options, (err) => (err ? done(err) : done(null, '127.0.0.1', 4))) }) });
     const said = await new Promise((done) => {
       let got = '';
       const c = createConnection(relative(process.cwd(), proxy.socket), () => c.write('CONNECT registry.npmjs.org:443 HTTP/1.1\r\n\r\n'));
