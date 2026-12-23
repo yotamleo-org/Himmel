@@ -40,6 +40,7 @@ case "$word" in
   hangs) sleep 30 ;;
   dies) echo "java.lang.OutOfMemoryError"; exit 1 ;;
   short) echo "stopped"; exit 0 ;;
+  floods) echo "Error: Invariant OneOwner is violated."; head -c 17000000 /dev/zero; exit 12 ;;
 esac
 `;
 

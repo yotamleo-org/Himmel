@@ -7,8 +7,9 @@ import { resolveInput } from './qa-registry.mjs';
 const WITNESS_EXIT = new Set([11, 12, 13]);
 const infra = (kind, detail) => ({ status: 'infra', infra: kind, detail });
 
-export function classifyTlc({ exit, timedOut, error, output }) {
+export function classifyTlc({ exit, timedOut, error, logLimitHit, output }) {
   if (error) return infra('tlc-error', `java did not start (${error})`);
+  if (logLimitHit) return infra('tlc-error', 'TLC hit the log limit');
   if (timedOut) return infra('tlc-timeout', 'TLC ran out of time');
   const violated = [...output.matchAll(/(?:Invariant|[Pp]roperty) (\S+) (?:is|was) violated/g)].map((m) => m[1]);
   const states = output.match(/([0-9,]+) distinct states found/g)?.pop()?.split(' ')[0].replaceAll(',', '') ?? null;
