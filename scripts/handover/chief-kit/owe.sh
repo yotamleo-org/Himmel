@@ -122,6 +122,7 @@ on_origin_main() {
     [[ $1 =~ ^[0-9a-fA-F]{7,40}$ ]] || return 1
     key="$(printf '%s' "$1" | tr 'A-F' 'a-f')"
     id="$(git_clean -C "$KIT" rev-parse --disambiguate="$key" 2>/dev/null)"  # swallow-ok: a failed lookup leaves no id, so the key is refused
+    git_clean -C "$KIT" show-ref --verify --quiet refs/remotes/origin/main || return 1
     git_clean -C "$KIT" merge-base --is-ancestor "$id" refs/remotes/origin/main 2>/dev/null  # swallow-ok: not on main, or no such ref, refuses the key
 }
 mirror_status() {
@@ -364,7 +365,7 @@ case "$CMD" in
         case "$KEY" in ''|*[[:space:]]*|*$'\037'*) echo "owe: close needs --key (a ticket key, sha or decision id), one word" >&2; exit 2 ;; esac
         ! not_a_commit "$KEY" || refuse_not_a_commit "$KEY"
         if [ "$MERGED" -eq 1 ] && ! on_origin_main "$KEY"; then
-            echo "owe: --merged claims a merge, but '$KEY' is not a commit reachable from origin/main in this checkout; run git fetch origin main:refs/remotes/origin/main and pass the sha the merge put on main (a squash merge has its own sha)" >&2
+            echo "owe: --merged claims a merge, but '$KEY' is not a commit reachable from origin/main in this checkout; run git fetch origin refs/heads/main:refs/remotes/origin/main and pass the sha the merge put on main (a squash merge has its own sha)" >&2
             exit 2
         fi
         case "$KEY" in rewake:*) echo "owe: a 'rewake:' key is written only by owe.sh rewake" >&2; exit 2 ;; esac
