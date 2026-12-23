@@ -958,14 +958,13 @@ is never replaced or committed by the installer. A project that has `codex` on `
 at install time gets no overlay and keeps codex `hard` and `required: true`. To make
 codex a hard reviewer again after you install it, delete `scripts/cr/critics.local.json`.
 
-**Migration: rows that ran through hermes.** The critic panel no longer routes through
-hermes. A row in your `critics.local.json` whose `provider` is not one of `openai-codex`,
-`claude-api`, `claude-subscription` or `gemini-api` (for example an `openrouter` free row
-that used to run via hermes) now makes `critic-first-pass.sh` skip that critic with exit 5
-and the line `no launcher for it`; the panel carries on with its remaining critics. Drop the
-row (`"drop": true`) or give it a supported provider; a `route_provider` on the row wins over
-`provider`, so change it too. `critic-panel.sh --check` reports such a
-row as `dead` and exits 1.
+**Rows whose provider has no launcher.** The supported providers are `openai-codex`,
+`claude-api`, `claude-subscription` and `gemini-api`. For a `critics.local.json` row with
+any other provider, `critic-first-pass.sh` skips that critic with exit 5 and the line
+`no launcher for it`; the panel carries on with its remaining critics. Drop the row
+(`"drop": true`) or give it a supported provider; a `route_provider` on the row wins over
+`provider`, so change it too. `critic-panel.sh --check` reports such a row as `dead` and
+exits 1.
 
 A repo with no code review at all says so explicitly:
 

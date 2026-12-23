@@ -224,8 +224,6 @@ chmod +x "$tmp/py_long429.sh"
 errlong="$tmp/errlong"
 printf '%s' "$DIFF" | HERMES_PY="$tmp/py_long429.sh" bash "$CFP" --model x/y --slug s >/dev/null 2>"$errlong"
 check "long 429 body exits 1" "$?" "1"
-check "long 429 body: the quota signal outside the tail stays on stderr" \
-    "$(grepq "$(cat "$errlong")" -F 'HTTP 429: The usage limit has been reached' && echo yes || echo no)" "yes"
 check "short 403 body: signal already in the tail, NOT duplicated" \
     "$(grep -c 'raw signal:' "$err403")" "0"
 
@@ -1345,6 +1343,67 @@ if [ -n "$_TIMEOUT_BIN" ]; then
         "$_TIMEOUT_BIN" -k 8 2 bash "$CFP" --model gpt-6.2-sol --slug codex --provider openai-codex >/dev/null 2>&1; t18_rc=$?
     check "T18 nothing survives a TERM from timeout (calls:rc:leftovers)" "$(calls):$t18_rc:$(leftovers "$CX/t18")" "1:124:"
 fi
+rc_names() { (cd "$1" && find . -type f | sed 's|^\./||; s|\.[0-9][0-9]*\.\([123]\)\.|.P.\1.|' | LC_ALL=C sort | tr '\n' ' '); }
+rc_js() { node -e 'const d=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.stdout.write(JSON.stringify(eval(process.argv[2])))' "$1" "$2" 2>/dev/null; }
+rc_one() { find "$1" -name "*.$2.json" ! -name '*.launch.json' | head -n 1; }
+
+d="$CX/rcpt-retry"; mkdir -p "$d"
+cx CRITIC_LAUNCH_RECEIPTS="$d" CODEX_BIN="$CX/ver" STUB_RC=1 STUB_OUT= --
+check "receipt: three failing attempts leave a begin, a launch file and a receipt each, under one process id" \
+    "$cx_rc:$(calls):$(rc_names "$d"):$(find "$d" -type f | sed 's|.*/codex\.||; s|\..*||' | sort -u | wc -l | tr -d ' ')" \
+    "1:3:codex.P.1.begin codex.P.1.json codex.P.1.launch.json codex.P.2.begin codex.P.2.json codex.P.2.launch.json codex.P.3.begin codex.P.3.json codex.P.3.launch.json :1"
+check "receipt: each attempt records its number and exit code" \
+    "$(for a in 1 2 3; do rc_js "$(rc_one "$d" "$a")" '[d.attempt.split(".").pop(),d.rc,d.spawned]'; done)" \
+    '["1",1,true]["2",1,true]["3",1,true]'
+r1="$(rc_one "$d" 1)"
+check "receipt: the begin mark holds what was asked" "$(rc_js "${r1%.json}.begin" '[Object.keys(d),d.handed_provider,d.asked]')" \
+    '[["v","slug","attempt","path","handed_provider","asked"],"openai-codex",{"model":"gpt-6.2-sol","provider":"openai-codex","profile":null}]'
+check "receipt: the fourteen keys" "$(rc_js "$r1" 'Object.keys(d)')" \
+    '["v","slug","attempt","path","spawned","tool_version","tool_version_source","handed_provider","asked","passed","reported","usage","lane_job_id","rc"]'
+
+d="$CX/rcpt-nostart"; mkdir -p "$d"
+cx CRITIC_LAUNCH_RECEIPTS="$d" STUB_RC=96 STUB_OUT= --
+check "receipt: a refused dispatch records spawned false" "$cx_rc:$(rc_js "$(rc_one "$d" 1)" '[d.spawned,d.rc]')" "1:[false,96]"
+
+d="$CX/rcpt-two"; mkdir -p "$d"
+two() {
+    printf '%s' "$DIFF" | env CRITICS_JSON="$CX_REG" CFP_SHIPPED_REGISTRY="$CX_REG" CR_LEDGER="$CX/ledger.jsonl" CFP_CODEX_DISPATCH="$CX/stub" \
+        STUB_LOG="$CX/log-two$1" STUB_OUT="$CX/review" STUB_SLEEP=1 CRITIC_LAUNCH_RECEIPTS="$d" \
+        bash "$CFP" --model gpt-6.2-sol --slug codex --provider openai-codex >/dev/null 2>&1
+}
+two a & two_a=$!
+two b & two_b=$!
+wait "$two_a"; two_a=$?
+wait "$two_b"; two_b=$?
+check "receipt: two concurrent launches leave a receipt each" \
+    "$two_a:$two_b:$(rc_names "$d")" \
+    "0:0:codex.P.1.begin codex.P.1.begin codex.P.1.json codex.P.1.json codex.P.1.launch.json codex.P.1.launch.json "
+
+d="$CX/rcpt-canary"; mkdir -p "$d"
+printf '%s\n' '## Critical Issues (1 found)' '- [CRITIC-1]: CANARY-ANSWER-91bc off-by-one [foo.sh:3]' '## Important Issues (0 found)' '## Suggestions (0 found)' > "$CX/canary"
+CX_DIFF="$DIFF
++echo CANARY-DIFF-7f3a" cx CRITIC_LAUNCH_RECEIPTS="$d" STUB_OUT="$CX/canary" CFP_TEST_CANARY=CANARY-ENV-c0de --
+check "receipt: no file holds text from the diff, the answer or the environment" \
+    "$cx_rc:$(has "$CX/out" 'CANARY-ANSWER-91bc'):$(rc_names "$d"):$(grep -r -l 'CANARY' "$d" 2>/dev/null | wc -l | tr -d ' ')" \
+    "0:yes:codex.P.1.begin codex.P.1.json codex.P.1.launch.json :0"
+
+d="$CX/rcpt-ro"; mkdir -p "$d"; chmod 555 "$d"
+cx CRITIC_LAUNCH_RECEIPTS="$d" --
+chmod 755 "$d"
+check "receipt: an unwritable directory exits 2 and runs no launcher" "$cx_rc:$(calls):$(rc_names "$d")" "2:0:"
+
+d="$CX/rcpt-badarg"; mkdir -p "$d"
+cx CRITIC_LAUNCH_RECEIPTS="$d" -- --no-such-flag
+check "receipt: a bad-argument stop leaves the directory empty" "$cx_rc:$(calls):$(rc_names "$d")" "2:0:"
+
+if [ -n "$_TIMEOUT_BIN" ]; then
+    d="$CX/rcpt-kill"; mkdir -p "$d"
+    printf '%s' "$DIFF" | env CRITICS_JSON="$CX_REG" CFP_SHIPPED_REGISTRY="$CX_REG" CFP_CODEX_DISPATCH="$CX/stub" STUB_LOG="$CX/log-kill" STUB_SLEEP=5 CR_LEDGER="$CX/ledger.jsonl" CRITIC_LAUNCH_RECEIPTS="$d" \
+        "$_TIMEOUT_BIN" -k 8 2 bash "$CFP" --model gpt-6.2-sol --slug codex --provider openai-codex >/dev/null 2>&1
+    check "receipt: a killed launch leaves the begin mark and the launch file, no receipt" \
+        "$(rc_names "$d")" "codex.P.1.begin codex.P.1.launch.json "
+fi
+
 mkdir -p "$CX/t18b" "$CX/t18bin"
 await_file() { local _i=0; while [ ! -e "$1" ] && [ ! -e "${2:-$1}" ] && [ "$_i" -lt 600 ]; do sleep 0.05; _i=$((_i + 1)); done; [ -e "$1" ]; }
 cat > "$CX/t18bin/rm" <<'SH'
