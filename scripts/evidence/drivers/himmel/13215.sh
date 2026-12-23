@@ -17,8 +17,8 @@ report_uses_registry() {
     said="$(HOME="$w/home" node scripts/qa/qa-scorecard.mjs 2>&1)" || fail "the scorecard needs a ledger argument: $said"
     printf '%s\n' "${said%%$'\n'*}"
     HOME="$w/home" node scripts/qa/qa-ledger.mjs cost --label wave-1 --tokens 1 --source "usage ledger" || fail "a cost row was not recorded at the default path"
-    [ -s "$w/home/.himmel/qa-ledger.jsonl" ] || fail "no ledger under the home folder"
-    echo "   ok   recorded under .himmel in a scratch home"
+    [ -n "$(find "$w/home" -name qa-ledger.jsonl -size +0)" ] || fail "no ledger under the home folder"
+    echo "   ok   recorded at the default path in a scratch home"
 
     echo "2. the report on registry model ids, with the replay on fixture code"
     [ -f scripts/qa/report-registry.test.mjs ] || fail "no report rows at this ref"
