@@ -1890,6 +1890,13 @@ check "--dry-run, good HANDOVER_DIR: exit 0" "$rc" "0"
 contains "--dry-run, good HANDOVER_DIR: the env line shows the root" "$(printf '%s\n' "$out17ph" | grep '^headed-arm-worker: env ')" "HANDOVER_DIR=$HANDOVER_DIR "
 contains "--dry-run, good HANDOVER_DIR: launcher-env= shows the root" "$(printf '%s\n' "$out17ph" | grep '^headed-arm-worker: lane=')" "HANDOVER_DIR=$HANDOVER_DIR"
 
+d28g="$tmp/c28g"; mk_launch_stubs "$d28g" "PROJ-3270-N7-nohome"; mkdir -p "$tmp/repo28g"
+rc=0
+HOME='' HIMMELCTL_CACHE_DIR='' run_worker "$d28g" "$tmp/repo28g" "PROJ-3270-N7-nohome" "claude-sonnet-5" >/dev/null 2>&1 || rc=$?
+wait_record "$d28g" || true
+check "28i no resolvable cache dir: launch still exits 0" "$rc" "0"
+check "28i no resolvable cache dir: nothing written under /tmp/.claude" "$([ -e /tmp/.claude/himmel/launch-logs/PROJ-3270-N7-nohome.log ] && echo wrote || echo none)" "none"
+
 echo "---"
 if [ "$fails" -eq 0 ]; then
   echo "PASS - test-headed-arm-worker.sh"

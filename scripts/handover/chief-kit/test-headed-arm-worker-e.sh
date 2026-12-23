@@ -113,7 +113,7 @@ node -e 'const j=require(process.argv[1]); if (!j.permissions?.allow.includes("B
 check "--dry-run worker-impl: resolved settings carry permissions.allow" "$rc" "0"
 
 rc=0
-bareprof="$(bash "$SCRIPT" --dry-run --profile bare PROJ-9999-bare some/doc.md /tmp/nosig 99999999999 "$tmp/bare.log" claude-sonnet-5 2>&1)" || rc=$?
+bareprof="$(bash "$SCRIPT" --dry-run --profile bare PROJ-9999-bare some/doc.md "$tmp/nosig" 99999999999 "$tmp/bare.log" claude-sonnet-5 2>&1)" || rc=$?
 check "--dry-run bare: exit 0" "$rc" "0"
 contains "--dry-run bare: names profile and settings" "$bareprof" \
   "profile=bare settings=$tmp/PROJ-9999-bare.leg-settings.json"
@@ -124,10 +124,10 @@ rc=0
 node -e 'const j=require(process.argv[1]); if (JSON.stringify(j.permissions) !== "{\"deny\":[\"Artifact\"]}") process.exit(1)' "$tmp/resolved-bare.json" || rc=$?
 check "--dry-run bare: resolved settings carry only the default Artifact deny" "$rc" "0"
 
-envprof="$(WORKER_SESSION_PROFILE=worker-impl bash "$SCRIPT" --dry-run PROJ-9999-leg some/doc.md /tmp/nosig 99999999999 "$tmp/worker.log" claude-sonnet-5 2>&1)"
+envprof="$(WORKER_SESSION_PROFILE=worker-impl bash "$SCRIPT" --dry-run PROJ-9999-leg some/doc.md "$tmp/nosig" 99999999999 "$tmp/worker.log" claude-sonnet-5 2>&1)"
 contains "WORKER_SESSION_PROFILE=worker-impl is honoured like the flag" "$envprof" "profile=worker-impl"
 
-rc=0; out="$(bash "$SCRIPT" --dry-run --profile no-such-profile PROJ-9999-leg some/doc.md /tmp/nosig 99999999999 "$tmp/worker.log" claude-sonnet-5 2>&1)" || rc=$?
+rc=0; out="$(bash "$SCRIPT" --dry-run --profile no-such-profile PROJ-9999-leg some/doc.md "$tmp/nosig" 99999999999 "$tmp/worker.log" claude-sonnet-5 2>&1)" || rc=$?
 check "an unknown profile name is refused with exit 2" "$rc" "2"
 
 if [ -n "$_TIMEOUT_BIN" ]; then
@@ -148,7 +148,7 @@ switch (process.argv[3]) {
   default: appendFileSync(new URL('./calls', import.meta.url), process.argv.slice(2).join(' ') + '\n'); console.log('{"enabledPlugins":{}}');
 }
 PROFILE_EOF
-HEADED_ARM_WORKER_PROFILES="$lane17e/profiles.mjs" bash "$SCRIPT" --dry-run --lane native --profile worker-impl PROJ-9998-leg some/doc.md /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5-5 >/dev/null 2>&1 || true
+HEADED_ARM_WORKER_PROFILES="$lane17e/profiles.mjs" bash "$SCRIPT" --dry-run --lane native --profile worker-impl PROJ-9998-leg some/doc.md "$tmp/nosig" 99999999999 "$tmp/worker.log" claude-sonnet-5-5 >/dev/null 2>&1 || true
 check "17e launcher passes its lane to the resolver" "$(cat "$lane17e/calls" 2>/dev/null)" "worker-impl --lane native"
 
 
@@ -270,13 +270,13 @@ fi
 env18d="$(cat "$tmp/c18d/env-record" 2>/dev/null || true)"
 not_contains "no mcpServers field: no WORKER_SESSION_PROFILE_MCP_CONFIG in the launched environment" "$env18d" "WORKER_SESSION_PROFILE_MCP_CONFIG="
 
-rc=0; out="$(PLUGIN_PROFILES_REGISTRY="$mcpreg" HOME="$mcphome" bash "$SCRIPT" --dry-run --profile mcp-missing PROJ-9999-leg some/doc.md /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)" || rc=$?
+rc=0; out="$(PLUGIN_PROFILES_REGISTRY="$mcpreg" HOME="$mcphome" bash "$SCRIPT" --dry-run --profile mcp-missing PROJ-9999-leg some/doc.md "$tmp/nosig" 99999999999 "$tmp/worker.log" claude-sonnet-5 2>&1)" || rc=$?
 check "dry-run: an unresolvable mcpServers name is refused with exit 2" "$rc" "2"
 
-dryempty="$(PLUGIN_PROFILES_REGISTRY="$mcpreg" HOME="$mcphome" bash "$SCRIPT" --dry-run --profile mcp-empty PROJ-9999-leg some/doc.md /tmp/nosig 99999999999 "$tmp/worker.log" claude-sonnet-5 2>&1)"
+dryempty="$(PLUGIN_PROFILES_REGISTRY="$mcpreg" HOME="$mcphome" bash "$SCRIPT" --dry-run --profile mcp-empty PROJ-9999-leg some/doc.md "$tmp/nosig" 99999999999 "$tmp/worker.log" claude-sonnet-5 2>&1)"
 contains "dry-run mcpServers=[]: reports mcp=[] and the would-be mcp-config path" "$dryempty" "mcp=[] mcp-config=$tmp/PROJ-9999-leg.leg-mcp.json"
 
-drynone="$(PLUGIN_PROFILES_REGISTRY="$mcpreg" bash "$SCRIPT" --dry-run --profile mcp-none PROJ-9999-leg some/doc.md /tmp/nosig 99999999999 "$tmp/worker.log" claude-sonnet-5 2>&1)"
+drynone="$(PLUGIN_PROFILES_REGISTRY="$mcpreg" bash "$SCRIPT" --dry-run --profile mcp-none PROJ-9999-leg some/doc.md "$tmp/nosig" 99999999999 "$tmp/worker.log" claude-sonnet-5 2>&1)"
 contains "dry-run: no mcpServers field reports mcp=null mcp-config=<none>" "$drynone" "mcp=null mcp-config=<none>"
 
 doc_no_tier="$tmp/tier-doc-none.md"
@@ -284,7 +284,7 @@ fx_brief '# fixture brief' '> no tier line here' > "$doc_no_tier"
 doc_tier_fable="$tmp/tier-doc-fable.md"
 fx_brief '# fixture brief' '> **Tier:** fable — tier-return: a Sonnet worker returned the work as above its tier' > "$doc_tier_fable"
 
-rc=0; out="$(bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_no_tier" /tmp/nosig 99999999999 /tmp/worker.log claude-opus-5 2>&1)" || rc=$?
+rc=0; out="$(bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_no_tier" "$tmp/nosig" 99999999999 "$tmp/worker.log" claude-opus-5 2>&1)" || rc=$?
 check "tier gate: opus without a Tier line is refused with exit 2" "$rc" "2"
 contains "tier gate: refusal names the CLAUDE.md sentence" "$out" "raise effort before tier"
 contains "tier gate: refusal names reason 1 (multi-step design)" "$out" "multi-step design"
@@ -292,11 +292,11 @@ contains "tier gate: refusal names reason 2 (unverifiable FINDING)" "$out" "a FI
 contains "tier gate: refusal names reason 3 (above-tier return)" "$out" "a Sonnet worker returned the work as above its tier"
 contains "tier gate: refusal names the three category tags" "$out" "design|unverified-finding|tier-return"
 
-rc=0; out="$(bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_no_tier" /tmp/nosig 99999999999 /tmp/worker.log "claude-opus-5[1m]" 2>&1)" || rc=$?
+rc=0; out="$(bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_no_tier" "$tmp/nosig" 99999999999 "$tmp/worker.log" "claude-opus-5[1m]" 2>&1)" || rc=$?
 check "tier gate: a [1m] suffix does not dodge the opus match" "$rc" "2"
 contains "tier gate: [1m]-suffixed refusal still names the sentence" "$out" "raise effort before tier"
 
-rc=0; out="$(bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_no_tier" /tmp/nosig 99999999999 /tmp/worker.log claude-fable-5-1 2>&1)" || rc=$?
+rc=0; out="$(bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_no_tier" "$tmp/nosig" 99999999999 "$tmp/worker.log" claude-fable-5-1 2>&1)" || rc=$?
 check "tier gate: fable without a Tier line is refused with exit 2" "$rc" "2"
 contains "tier gate: fable refusal names the CLAUDE.md sentence" "$out" "raise effort before tier"
 
@@ -305,12 +305,12 @@ check "tier gate: opus with a design: Tier line proceeds (dry-run exit 0)" "$rc"
 contains "tier gate: dry-run report carries tier-category=design for opus" "$out" "tier-category=design"
 contains "tier gate: dry-run report carries tier-reason= for opus" "$out" "tier-reason=multi-step design"
 
-rc=0; out="$(bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_tier_fable" /tmp/nosig 99999999999 /tmp/worker.log claude-fable-5-1 2>&1)" || rc=$?
+rc=0; out="$(bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_tier_fable" "$tmp/nosig" 99999999999 "$tmp/worker.log" claude-fable-5-1 2>&1)" || rc=$?
 check "tier gate: fable with a tier-return: Tier line proceeds (dry-run exit 0)" "$rc" "0"
 contains "tier gate: dry-run report carries tier-category=tier-return for fable" "$out" "tier-category=tier-return"
 contains "tier gate: dry-run report carries tier-reason= for fable" "$out" "tier-reason=a Sonnet worker returned the work as above its tier"
 
-rc=0; out="$(bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_no_tier" /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)" || rc=$?
+rc=0; out="$(bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_no_tier" "$tmp/nosig" 99999999999 "$tmp/worker.log" claude-sonnet-5 2>&1)" || rc=$?
 check "tier gate: sonnet without a Tier line is unaffected (dry-run exit 0)" "$rc" "0"
 not_contains "tier gate: sonnet dry-run report carries no tier-reason=" "$out" "tier-reason="
 
@@ -318,13 +318,13 @@ not_contains "tier gate: sonnet dry-run report carries no tier-reason=" "$out" "
 doc_tier_opus_blank="$tmp/tier-doc-opus-blank.md"
 fx_brief '# fixture brief' '> **Tier:** opus —    ' > "$doc_tier_opus_blank"
 
-rc=0; out="$(bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_tier_opus_blank" /tmp/nosig 99999999999 /tmp/worker.log claude-opus-5 2>&1)" || rc=$?
+rc=0; out="$(bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_tier_opus_blank" "$tmp/nosig" 99999999999 "$tmp/worker.log" claude-opus-5 2>&1)" || rc=$?
 check "tier gate: a whitespace-only Tier reason is refused with exit 2" "$rc" "2"
 contains "tier gate: whitespace-only refusal names the CLAUDE.md sentence" "$out" "raise effort before tier"
 
 doc_tier_opus_bare="$tmp/tier-doc-opus-bare.md"
 fx_brief '# fixture brief' '> **Tier:** opus — because I prefer it' > "$doc_tier_opus_bare"
-rc=0; out="$(bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_tier_opus_bare" /tmp/nosig 99999999999 /tmp/worker.log claude-opus-5 2>&1)" || rc=$?
+rc=0; out="$(bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_tier_opus_bare" "$tmp/nosig" 99999999999 "$tmp/worker.log" claude-opus-5 2>&1)" || rc=$?
 check "tier gate (a): bare free text with no category tag is refused with exit 2" "$rc" "2"
 contains "tier gate (a): refusal names the three category tags" "$out" "design|unverified-finding|tier-return"
 
@@ -342,51 +342,51 @@ contains "tier gate (d): dry-run report carries tier-category=tier-return" "$out
 
 doc_tier_opus_wrongcase="$tmp/tier-doc-opus-wrongcase.md"
 fx_brief '# fixture brief' '> **Tier:** opus — Design: multi-step design' > "$doc_tier_opus_wrongcase"
-rc=0; out="$(bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_tier_opus_wrongcase" /tmp/nosig 99999999999 /tmp/worker.log claude-opus-5 2>&1)" || rc=$?
+rc=0; out="$(bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_tier_opus_wrongcase" "$tmp/nosig" 99999999999 "$tmp/worker.log" claude-opus-5 2>&1)" || rc=$?
 check "tier gate (e): wrong-case category tag (Design:) is refused with exit 2" "$rc" "2"
 contains "tier gate (e): refusal names the three category tags" "$out" "design|unverified-finding|tier-return"
 
 doc_tier_opus_emptytext="$tmp/tier-doc-opus-emptytext.md"
 fx_brief '# fixture brief' '> **Tier:** opus — design:' > "$doc_tier_opus_emptytext"
-rc=0; out="$(bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_tier_opus_emptytext" /tmp/nosig 99999999999 /tmp/worker.log claude-opus-5 2>&1)" || rc=$?
+rc=0; out="$(bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_tier_opus_emptytext" "$tmp/nosig" 99999999999 "$tmp/worker.log" claude-opus-5 2>&1)" || rc=$?
 check "tier gate (f): a category tag with empty free text is refused with exit 2" "$rc" "2"
 contains "tier gate (f): refusal names the empty-text problem" "$out" "no free text after"
 
 doc_tier_opus_notag_colon="$tmp/tier-doc-opus-notag-colon.md"
 fx_brief '# fixture brief' '> **Tier:** opus — design' > "$doc_tier_opus_notag_colon"
-rc=0; out="$(bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_tier_opus_notag_colon" /tmp/nosig 99999999999 /tmp/worker.log claude-opus-5 2>&1)" || rc=$?
+rc=0; out="$(bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_tier_opus_notag_colon" "$tmp/nosig" 99999999999 "$tmp/worker.log" claude-opus-5 2>&1)" || rc=$?
 check "tier gate (g): a bare sanctioned tag with no colon is refused with exit 2" "$rc" "2"
 contains "tier gate (g): refusal names the three category tags" "$out" "design|unverified-finding|tier-return"
 
 doc_tier_opus_ruling="$tmp/tier-doc-opus-ruling.md"
 fx_brief '# fixture brief' '> **Tier:** opus — operator-ruling: run only Opus 5.5 (operator 2026-09-22, chief A)' > "$doc_tier_opus_ruling"
-rc=0; out="$(bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_tier_opus_ruling" /tmp/nosig 99999999999 /tmp/worker.log claude-opus-5-5 2>&1)" || rc=$?
+rc=0; out="$(bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_tier_opus_ruling" "$tmp/nosig" 99999999999 "$tmp/worker.log" claude-opus-5-5 2>&1)" || rc=$?
 check "tier gate (h): operator-ruling: Tier line proceeds (dry-run exit 0)" "$rc" "0"
 contains "tier gate (h): dry-run report carries tier-category=operator-ruling" "$out" "tier-category=operator-ruling"
 contains "tier gate (h): dry-run report carries the ruling as tier-reason=" "$out" "tier-reason=run only Opus 5.5 (operator 2026-09-22, chief A)"
 
 doc_tier_opus_ruling_blank="$tmp/tier-doc-opus-ruling-blank.md"
 fx_brief '# fixture brief' '> **Tier:** opus — operator-ruling:   ' > "$doc_tier_opus_ruling_blank"
-rc=0; out="$(bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_tier_opus_ruling_blank" /tmp/nosig 99999999999 /tmp/worker.log claude-opus-5-5 2>&1)" || rc=$?
+rc=0; out="$(bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_tier_opus_ruling_blank" "$tmp/nosig" 99999999999 "$tmp/worker.log" claude-opus-5-5 2>&1)" || rc=$?
 check "tier gate (i): operator-ruling: with blank free text is refused with exit 2" "$rc" "2"
 contains "tier gate (i): refusal names the empty-text problem" "$out" "no free text after"
 
 doc_tier_opus_ruling_case="$tmp/tier-doc-opus-ruling-case.md"
 fx_brief '# fixture brief' '> **Tier:** opus — Operator-ruling: run only Opus 5.5' > "$doc_tier_opus_ruling_case"
-rc=0; out="$(bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_tier_opus_ruling_case" /tmp/nosig 99999999999 /tmp/worker.log claude-opus-5-5 2>&1)" || rc=$?
+rc=0; out="$(bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_tier_opus_ruling_case" "$tmp/nosig" 99999999999 "$tmp/worker.log" claude-opus-5-5 2>&1)" || rc=$?
 check "tier gate (j): wrong-case Operator-ruling: is refused with exit 2" "$rc" "2"
 contains "tier gate (j): refusal lists the four category tags" "$out" "design|unverified-finding|tier-return|operator-ruling"
 
-rc=0; out="$(bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_no_tier" /tmp/nosig 99999999999 /tmp/worker.log claude-opus-5-5 2>&1)" || rc=$?
+rc=0; out="$(bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_no_tier" "$tmp/nosig" 99999999999 "$tmp/worker.log" claude-opus-5-5 2>&1)" || rc=$?
 check "tier gate (k): opus-5-5 without a Tier line is still refused with exit 2" "$rc" "2"
 contains "tier gate (k): missing-line refusal lists the four category tags" "$out" "design|unverified-finding|tier-return|operator-ruling"
 contains "tier gate (k): missing-line refusal names the operator-ruling reason" "$out" "a standing operator ruling on model choice"
 
-rc=0; out="$(bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_no_tier" /tmp/nosig 99999999999 /tmp/worker.log 2>&1)" || rc=$?
+rc=0; out="$(bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_no_tier" "$tmp/nosig" 99999999999 "$tmp/worker.log" 2>&1)" || rc=$?
 check "tier gate (l): a native launch with no model and no Tier line runs Sonnet (dry-run exit 0)" "$rc" "0"
 contains "tier gate (l): the no-model launch names claude-sonnet-5-6" "$out" "claude-sonnet-5-6"
 not_contains "tier gate (l): the no-model launch is not Opus" "$out" "claude-opus-"
-rc=0; out="$(bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_tier_opus" /tmp/nosig 99999999999 /tmp/worker.log 2>&1)" || rc=$?
+rc=0; out="$(bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_tier_opus" "$tmp/nosig" 99999999999 "$tmp/worker.log" 2>&1)" || rc=$?
 check "tier gate (l): a native launch with no model and an opus Tier line proceeds (dry-run exit 0)" "$rc" "0"
 contains "tier gate (l): a no-model launch with a Tier line still runs Sonnet" "$out" "claude-sonnet-5-6"
 not_contains "tier gate (l): a no-model launch with a Tier line is still not Opus" "$out" "claude-opus-"
@@ -544,7 +544,7 @@ rc2=0
 check "HANDOVER_DIR e2e: go.sh wrote the GO from the chief cwd" "${go_out26##*$'\n'}" "$primary26/handovers/.locks/go/26260.$sha26"
 check "HANDOVER_DIR e2e: go_gate resolved from a linked worktree (HANDOVER_DIR only) finds the GO" "$rc2" "0"
 
-args27=(PROJ-9999-leg some/doc.md /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5)
+args27=(PROJ-9999-leg some/doc.md "$tmp/nosig" 99999999999 "$tmp/worker.log" claude-sonnet-5)
 rc=0; out="$(bash "$SCRIPT" --dry-run "${args27[@]}" 2>&1)" || rc=$?
 check "27a no profile, no opt-out (dry-run): refused with exit 2" "$rc" "2"
 contains "27a refusal names --profile" "$out" "--profile"
@@ -579,9 +579,9 @@ check "27e --no-profile with --profile: refused with exit 2" "$rc" "2"
 # shellcheck disable=SC2086
 rc=0; out="$(WORKER_SESSION_PROFILE=worker-impl bash "$SCRIPT" --dry-run --no-profile "${args27[@]}" 2>&1)" || rc=$?
 check "27e --no-profile with WORKER_SESSION_PROFILE: refused with exit 2" "$rc" "2"
-rc=0; out="$(bash "$SCRIPT" --dry-run --no-profile --relay PROJ-9999-leg some/doc.md /tmp/nosig 99999999999 /tmp/worker.log 2>&1)" || rc=$?
+rc=0; out="$(bash "$SCRIPT" --dry-run --no-profile --relay PROJ-9999-leg some/doc.md "$tmp/nosig" 99999999999 "$tmp/worker.log" 2>&1)" || rc=$?
 check "27e --no-profile with --relay: refused with exit 2" "$rc" "2"
-rc=0; out="$(bash "$SCRIPT" --dry-run --no-profile --judge PROJ-9999-leg "$doc_tier_judge" /tmp/nosig 99999999999 /tmp/worker.log 2>&1)" || rc=$?
+rc=0; out="$(bash "$SCRIPT" --dry-run --no-profile --judge PROJ-9999-leg "$doc_tier_judge" "$tmp/nosig" 99999999999 "$tmp/worker.log" 2>&1)" || rc=$?
 check "27e --no-profile with --judge: refused with exit 2" "$rc" "2"
 contains "27e --no-profile with --judge: the refusal names --no-profile (not the Tier gate)" "$out" "--no-profile"
 
@@ -595,10 +595,10 @@ contains "27f WORKER_SESSION_PROFILE=worker-impl: profile applied" "$out" "profi
 # shellcheck disable=SC2086
 rc=0; out="$(WORKER_SESSION_PROFILE=worker-impl bash "$SCRIPT" --dry-run --profile bare "${args27[@]}" 2>&1)" || rc=$?
 contains "27f flag wins over WORKER_SESSION_PROFILE" "$out" "profile=bare"
-rc=0; out="$(bash "$SCRIPT" --dry-run --relay PROJ-9999-leg some/doc.md /tmp/nosig 99999999999 /tmp/worker.log 2>&1)" || rc=$?
+rc=0; out="$(bash "$SCRIPT" --dry-run --relay PROJ-9999-leg some/doc.md "$tmp/nosig" 99999999999 "$tmp/worker.log" 2>&1)" || rc=$?
 check "27f --relay alone (forces chief-relay): launches" "$rc" "0"
 contains "27f --relay: forced profile applied" "$out" "profile=chief-relay"
-rc=0; out="$(bash "$SCRIPT" --dry-run --judge PROJ-9999-leg "$doc_tier_judge" /tmp/nosig 99999999999 /tmp/worker.log 2>&1)" || rc=$?
+rc=0; out="$(bash "$SCRIPT" --dry-run --judge PROJ-9999-leg "$doc_tier_judge" "$tmp/nosig" 99999999999 "$tmp/worker.log" 2>&1)" || rc=$?
 check "27f --judge alone (forces console-judge): launches" "$rc" "0"
 contains "27f --judge: forced profile applied" "$out" "profile=console-judge"
 
@@ -612,7 +612,7 @@ check "27g --profile '' is not a profile: refused with exit 2" "$rc" "2"
 
 check "28a no launch record exists for a session that was never launched" "$([ -e "$LL_DIR/PROJ-3270-N1-dry.log" ] && echo present || echo none)" "none"
 
-rc=0; out="$(bash "$SCRIPT" --dry-run --profile worker-impl PROJ-3270-N1-dry "$some_doc" /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5-5 2>&1)" || rc=$?
+rc=0; out="$(bash "$SCRIPT" --dry-run --profile worker-impl PROJ-3270-N1-dry "$some_doc" "$tmp/nosig" 99999999999 "$tmp/worker.log" claude-sonnet-5-5 2>&1)" || rc=$?
 check "28b --dry-run exits 0" "$rc" "0"
 check "28b --dry-run writes no launch record" "$([ -e "$LL_DIR/PROJ-3270-N1-dry.log" ] && echo present || echo none)" "none"
 
@@ -684,14 +684,14 @@ contains "28f --judge launch is recorded role=judge" "$rec28d" " role=judge "
 
 d28e="$tmp/c28e"; mk_launch_stubs "$d28e" "PROJ-3795-N1-binleak"; mkdir -p "$tmp/repo28e"
 rc=0
-HIMMEL_CONSOLE_JUDGE_QID=ambient-sibling HIMMEL_CONSOLE_JUDGE_DOC=/tmp/ambient-sibling-judge-1.md \
-WORKER_SESSION_CLAUDE_BIN=/tmp/stale-claude-codex-bin \
+HIMMEL_CONSOLE_JUDGE_QID=ambient-sibling HIMMEL_CONSOLE_JUDGE_DOC="$tmp/ambient-sibling-judge-1.md" \
+WORKER_SESSION_CLAUDE_BIN="$tmp/stale-claude-codex-bin" \
   RUN_WORKER_ARGS='--judge' run_worker "$d28e" "$tmp/repo28e" "PROJ-3795-N1-binleak" "claude-sonnet-5" >/dev/null 2>&1 || rc=$?
 wait_record "$d28e" || true
 env28e="$(cat "$d28e/env-record" 2>/dev/null || true)"
 check "full --judge launch, ambient WORKER_SESSION_CLAUDE_BIN: exit 0" "$rc" "0"
 contains "full --judge launch, ambient WORKER_SESSION_CLAUDE_BIN: env-record was actually produced (judge still gets its medium default)" "$(cat "$d28e/record" 2>/dev/null || true)" "--effort medium"
-not_contains "full --judge launch, ambient WORKER_SESSION_CLAUDE_BIN: does not reach the armed process env" "$env28e" "WORKER_SESSION_CLAUDE_BIN=/tmp/stale-claude-codex-bin"
+not_contains "full --judge launch, ambient WORKER_SESSION_CLAUDE_BIN: does not reach the armed process env" "$env28e" "WORKER_SESSION_CLAUDE_BIN=$tmp/stale-claude-codex-bin"
 contains "full --judge launch exports HIMMEL_CONSOLE_JUDGE=1 (guard-judge-writes.sh marker)" "$env28e" "HIMMEL_CONSOLE_JUDGE=1"
 mkdir -p "$tmp/home4608/.cache/himmel/verdicts/Q4608/scratch"
 printf -- '---\nresume_cwd: %s\ndescription: x\ntemplate_version: 3\n---\n> **Prior art:** none found (qmd -c jira-himmel "fixture")\n' "$tmp/home4608/.cache/himmel/verdicts/Q4608/scratch" > "$tmp/c4608-doc.md"
@@ -706,17 +706,17 @@ contains "--judge launch exports its qid" "$env4608" "HIMMEL_CONSOLE_JUDGE_QID=Q
 contains "PROJ-4608 control: the env-record was produced by a judge launch" "$env4608" "HIMMEL_CONSOLE_JUDGE=1"
 not_contains "full --judge launch (other doc) carries no binding to a qid it cannot derive" "$env28e" "HIMMEL_CONSOLE_JUDGE_QID="
 not_contains "an ambient sibling qid never reaches a judge whose qid is underivable" "$env28e" "ambient-sibling"
-not_contains "an ambient sibling doc never reaches the armed judge" "$env28e" "HIMMEL_CONSOLE_JUDGE_DOC=/tmp/ambient-sibling-judge-1.md"
+not_contains "an ambient sibling doc never reaches the armed judge" "$env28e" "HIMMEL_CONSOLE_JUDGE_DOC=$tmp/ambient-sibling-judge-1.md"
 
 d28f="$tmp/c28f"; mk_launch_stubs "$d28f" "PROJ-3795-N2-binleak-profile"; mkdir -p "$tmp/repo28f"
 rc=0
-WORKER_SESSION_CLAUDE_BIN=/tmp/stale-claude-codex-bin \
+WORKER_SESSION_CLAUDE_BIN="$tmp/stale-claude-codex-bin" \
   RUN_WORKER_ARGS='--profile worker-impl' run_worker "$d28f" "$tmp/repo28f" "PROJ-3795-N2-binleak-profile" "claude-sonnet-5" >/dev/null 2>&1 || rc=$?
 wait_record "$d28f" || true
 env28f="$(cat "$d28f/env-record" 2>/dev/null || true)"
 check "full --profile worker-impl launch, ambient WORKER_SESSION_CLAUDE_BIN: exit 0" "$rc" "0"
 contains "full --profile worker-impl launch, ambient WORKER_SESSION_CLAUDE_BIN: env-record was actually produced (WORKER_SESSION_PROFILE_SETTINGS still resolved)" "$env28f" "WORKER_SESSION_PROFILE_SETTINGS="
-not_contains "full --profile worker-impl launch, ambient WORKER_SESSION_CLAUDE_BIN: does not reach the armed process env" "$env28f" "WORKER_SESSION_CLAUDE_BIN=/tmp/stale-claude-codex-bin"
+not_contains "full --profile worker-impl launch, ambient WORKER_SESSION_CLAUDE_BIN: does not reach the armed process env" "$env28f" "WORKER_SESSION_CLAUDE_BIN=$tmp/stale-claude-codex-bin"
 
 # shellcheck disable=SC2317,SC2329  # _as_claude is invoked indirectly, through RUN_WORKER_WRAP
 _as_claude() { (exec -a claude bash -c '"$@"; exit $?' _ "$@"); }
@@ -758,12 +758,12 @@ not_contains "full worker launch, ambient HIMMEL_CONSOLE=1: the chief marker nev
 
 d28i="$tmp/c28i"; mk_launch_stubs "$d28i" "PROJ-3795-N5-seamscrub"; mkdir -p "$tmp/repo28i"
 rc=0
-HEADED_ARM_WORKER_CLAUDE_BIN=/tmp/test-claude-stub HIMMEL_CONSOLE_JUDGE_EFFORT=medium \
+HEADED_ARM_WORKER_CLAUDE_BIN="$tmp/test-claude-stub" HIMMEL_CONSOLE_JUDGE_EFFORT=medium \
   RUN_WORKER_ARGS='--judge' run_worker "$d28i" "$tmp/repo28i" "PROJ-3795-N5-seamscrub" "claude-sonnet-5" >/dev/null 2>&1 || rc=$?
 wait_record "$d28i" || true
 env28i="$(cat "$d28i/env-record" 2>/dev/null || true)"
 check "full --judge launch, both seams set: exit 0" "$rc" "0"
-contains "full --judge launch, both seams set: WORKER_SESSION_CLAUDE_BIN takes the seam's value" "$env28i" "WORKER_SESSION_CLAUDE_BIN=/tmp/test-claude-stub"
+contains "full --judge launch, both seams set: WORKER_SESSION_CLAUDE_BIN takes the seam's value" "$env28i" "WORKER_SESSION_CLAUDE_BIN=$tmp/test-claude-stub"
 contains "full --judge launch, both seams set: effort override applied" "$(cat "$d28i/record" 2>/dev/null || true)" "--effort medium"
 not_contains "full --judge launch, both seams set: HEADED_ARM_WORKER_CLAUDE_BIN itself never reaches the armed process (cannot leak into a nested arm)" "$env28i" "HEADED_ARM_WORKER_CLAUDE_BIN="
 not_contains "full --judge launch, both seams set: HIMMEL_CONSOLE_JUDGE_EFFORT itself never reaches the armed process (cannot leak into a nested arm)" "$env28i" "HIMMEL_CONSOLE_JUDGE_EFFORT="
@@ -804,13 +804,6 @@ wait_record "$d28f" || true
 check "28h an unwritable record dir does not stop the launch (exit 0)" "$rc" "0"
 check "28h ... and the launch still reached konsole" "$([ -s "$d28f/record" ] && echo launched || echo none)" "launched"
 contains "28h ... and the launch log says the record was not written" "$(cat "$d28f/log" 2>/dev/null || true)" "launch record NOT written"
-
-d28g="$tmp/c28g"; mk_launch_stubs "$d28g" "PROJ-3270-N7-nohome"; mkdir -p "$tmp/repo28g"
-rc=0
-HOME='' HIMMELCTL_CACHE_DIR='' run_worker "$d28g" "$tmp/repo28g" "PROJ-3270-N7-nohome" "claude-sonnet-5" >/dev/null 2>&1 || rc=$?
-wait_record "$d28g" || true
-check "28i no resolvable cache dir: launch still exits 0" "$rc" "0"
-check "28i no resolvable cache dir: nothing written under /tmp/.claude" "$([ -e /tmp/.claude/himmel/launch-logs/PROJ-3270-N7-nohome.log ] && echo wrote || echo none)" "none"
 
 lr_bucket="$tmp/lr-bucket"; mkdir -p "$lr_bucket"
 printf '{"family":"lr"}\n' > "$lr_bucket/fleet-control.json"

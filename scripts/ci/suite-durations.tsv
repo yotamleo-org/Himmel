@@ -494,7 +494,7 @@ scripts/handover/chief-kit/test-headed-arm-worker-env.sh	18
 scripts/handover/chief-kit/test-headed-arm-worker.sh	289
 scripts/handover/chief-kit/test-headed-arm-worker-b.sh	208
 scripts/handover/chief-kit/test-headed-arm-worker-c.sh	236
-scripts/handover/chief-kit/test-headed-arm-worker-d.sh	200
+scripts/handover/chief-kit/test-headed-arm-worker-d.sh	194
 scripts/handover/chief-kit/test-headed-arm-worker-e.sh	245
 scripts/handover/chief-kit/test-himmel-gate.sh	1
 scripts/handover/chief-kit/test-hook-copy-reaper.sh	0

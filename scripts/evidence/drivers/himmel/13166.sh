@@ -1,21 +1,38 @@
 #!/usr/bin/env bash
-# evidence: the shard duration rows of worker launch parts b, c and d carry their measured CI means (208, 236, 309 seconds).
+# evidence: the worker launch suite runs as one more part — test-headed-arm-worker-e.sh takes later sections of the first part and the signal rows of part d, is listed on the PR tier and has a duration row.
 # verify: fix
-# mutate: scripts/ci/suite-durations.tsv::scripts/handover/chief-kit/test-headed-arm-worker-d.sh	309
-# not-shown: the first part and the env part keep their earlier rows, which the Case 22w fixture pins (https://github.com/yotamleo-org/Himmel/actions/runs/51274661147)
+# mutate: scripts/ci/suite-tiers.tsv::scripts/handover/chief-kit/test-headed-arm-worker-e.sh
+# not-shown: the CI time of each part, which only CI runs after the merge can measure (https://github.com/yotamleo-org/Himmel/actions/runs/51274661147)
 set -u
 
-tsv="scripts/ci/suite-durations.tsv"
-[ -f "$tsv" ] || { echo "EVIDENCE-CLAIM fails: $tsv is absent at this commit"; exit 1; }
+kit="scripts/handover/chief-kit"
+a="$kit/test-headed-arm-worker.sh"
+d="$kit/test-headed-arm-worker-d.sh"
+e="$kit/test-headed-arm-worker-e.sh"
+for f in "$a" "$d" "$e"; do
+    [ -f "$f" ] || { echo "EVIDENCE-CLAIM fails: $f is absent at this commit"; exit 1; }
+done
 
 bad=""
-for want in b:208 c:236 d:309; do
-    part=${want%:*}
-    suite="scripts/handover/chief-kit/test-headed-arm-worker-$part.sh"
-    got=$(awk -F'\t' -v k="$suite" '$1 == k { print $2 }' "$tsv")
-    echo "part $part: ${got:-no row} s"
-    [ "$got" = "${want#*:}" ] || bad="$bad $part"
+for tsv in scripts/ci/suite-tiers.tsv scripts/ci/suite-durations.tsv; do
+    if [ "$(awk -F'\t' -v k="$e" '$1 == k { n++ } END { print n+0 }' "$tsv")" = 1 ]; then
+        echo "$tsv: one row for part e"
+    else
+        echo "$tsv: no single row for part e"
+        bad="$bad ${tsv##*/}"
+    fi
 done
+moved() {
+    local from="$1" mark="$2"
+    if grep -qF -- "$mark" "$e" && ! grep -qF -- "$mark" "$from"; then
+        echo "moved from ${from##*/} to part e: $mark"
+    else
+        echo "not moved from ${from##*/}: $mark"
+        bad="$bad moved"
+    fi
+}
+moved "$a" 'primary26='
+moved "$d" 'capture-signal.sh'
 
 if [ -n "$bad" ]; then echo "EVIDENCE-CLAIM fails:$bad"; exit 1; fi
 echo "EVIDENCE-CLAIM holds"
