@@ -36,7 +36,6 @@ fields="$(printf '%s' "$payload" | _bounded jq -r '
     (.transcript_path // "" | tostring)' 2>/dev/null)" || exit 0  # swallow-ok: an unreadable payload is let through
 needs_you="${fields%%$'\n'*}"
 transcript="${fields#*$'\n'}"
-[ "$needs_you" = 0 ] || exit 0
 [ -n "$transcript" ] && [ "$transcript" != "$fields" ] || exit 0
 [ -f "$transcript" ] && [ -r "$transcript" ] || exit 0
 
@@ -51,6 +50,14 @@ JQ_PASS='
   def rtext: if (.content | type) == "string" then .content
              elif (.content | type) == "array" then (.content[] | objects | ptext)
              else empty end;
+  def ran:
+    gsub("<<-?[ \\t]*[\"\u0027]?(?<d>[A-Za-z_][A-Za-z0-9_]*)[\"\u0027]?(?<rest>[^\\n]*)\\n(?:[^\\n]*\\n)*?[ \\t]*\\k<d>(?![A-Za-z0-9_])"; .rest)
+    | gsub("\\\\\\n"; " ")
+    | gsub("[\"\u0027](?<p>[^\"\u0027\\s]*chief-route\\.ts|[^\"\u0027\\s]*/bun|bun)[\"\u0027]"; .p)
+    | gsub("\"(?:\\\\.|[^\"\\\\])*\"|\u0027[^\u0027]*\u0027"; "")
+    | any(split("[;&|()`{\\n]"; "")[];
+          test("^\\s*(?:(?:then|do|else|!|time|nohup|command|exec|env|timeout(?:\\s+-\\S+)*\\s+[0-9]+[smh]?|-u\\s+\\S+|[A-Za-z_][A-Za-z0-9_]*=\\S*)\\s+)*(?:\\S*/)?bun(?:\\s+run)?\\s+(?:\\S*/)?chief-route\\.ts\\s+(?:reply|send-file|ack)(?!\\S)"));
+  def t3: test("^\\[T3 Code: this message came through T3 Code.s tools, not from the user typing in this chat\\.\\]\\s*\\n\\s*\\[telegram from=-?[0-9]+ chat=-?[0-9]+");
   [ inputs | fromjson? | objects
     | if .type == "user" then
         (parts) as $p
@@ -60,11 +67,12 @@ JQ_PASS='
             tr: ([$p[] | select(.type == "tool_result")] | length > 0),
             prompts: ( if (.message.content | type) == "string" then [.message.content]
                        else [$p[] | select(.type == "text") | ptext] end ),
-            results: [$p[] | select(.type == "tool_result") | rtext] }
+            results: [$p[] | select(.type == "tool_result") | rtext],
+            failed: [$p[] | select(.type == "tool_result" and .is_error == true) | .tool_use_id | strings] }
       elif .type == "assistant" then
         { k: "assistant",
           cmds: [parts[] | select(.type == "tool_use" and .name == "Bash")
-                 | .input | objects | .command | strings] }
+                 | { id: (.id // "" | tostring), c: (.input | objects | .command | strings) }] }
       elif .type == "system" and .subtype == "stop_hook_summary" then { k: "boundary" }
       elif .type == "attachment" and ((.attachment | if type == "object" then .type else null end) == "queued_command") then
         { k: "queued", meta: false, peer: false, tr: false,
@@ -79,8 +87,10 @@ JQ_PASS='
   | range($s; length) as $i
   | $r[$i] as $e
   | if $e.k == "assistant" then
-      $e.cmds[] | select(contains("chief-route.ts")) | "route\t\($i)\t\(gsub("[\n\r\t]"; " "))"
+      $e.cmds[] | select((.c | contains("chief-route.ts")) and (.c | ran)) | "route\t\($i)\t\(.id)"
     elif $e.k == "user" or $e.k == "queued" then
+      ( $e.failed // [] | .[] | "failed\t\($i)\t\(.)" ),
+      ( select(($e.meta | not) and ($e.tr | not) and any($e.prompts[]; t3)) | "t3\t\($i)\t-" ),
       ( $e.prompts[] | scan("<output-file>([^<]*)</output-file>") | "file\t\($i)\t\(.[0])" ),
       ( ($e.prompts + $e.results)[] | select(contains("WAKE telegram"))
         | ((split("\n")[] | "line\t\($i)\t\(gsub("\r"; "") | gsub("\t"; " "))"), "end\t\($i)") )
@@ -102,7 +112,6 @@ is_operator_line() {
     esac
     [[ $1 =~ $OPERATOR_RE ]]
 }
-REPLY_RE='chief-route\.ts.*[[:space:]"'"'"'](reply|send-file)([[:space:]"'"'"']|$)'
 
 first_block=""
 note_block() {
@@ -124,7 +133,9 @@ file_block_has_operator() {
     return 1
 }
 
-reply_idx=""
+routes=""
+failed=" "
+t3_idx=""
 in_block=0
 while IFS=$'\t' read -r kind idx rest; do
     case "$idx" in ''|*[!0-9]*) continue ;; esac
@@ -139,18 +150,31 @@ while IFS=$'\t' read -r kind idx rest; do
             if [ "$in_block" -eq 1 ] && is_operator_line "$rest"; then note_block "$idx"; fi
             ;;
         end) in_block=0 ;;
-        route)
-            [[ $rest =~ $REPLY_RE ]] && reply_idx="$reply_idx $idx"
-            ;;
+        t3) t3_idx="$idx" ;;
+        failed) failed="$failed$rest " ;;
+        route) routes="$routes $idx:$rest" ;;
     esac
 done < <(printf '%s\n' "$records")
 
-[ -n "$first_block" ] || exit 0
-for r in $reply_idx; do
-    [ "$r" -gt "$first_block" ] && exit 0
-done
+answered_after() {
+    local r
+    for r in $routes; do
+        [ "${r%%:*}" -gt "$1" ] || continue
+        case "$failed" in *" ${r#*:} "*) continue ;; esac
+        return 0
+    done
+    return 1
+}
 
-reason="A Telegram line reached you this turn (WAKE telegram) and no routed reply followed it. The operator sees nothing that stays in this session. Answer now: bun \"$REPO/scripts/telegram/chief-route.ts\" reply --kind chief-reply <chat_id|operator> \"<text>\" (the chat id is the line's chat=; a from=__chat__ line is answered to operator; a voice line: chief-sections/voice-lines.md). If no answer is owed, stop again."
+route="bun \"$REPO/scripts/telegram/chief-route.ts\""
+if [ -n "$t3_idx" ] && ! answered_after "$t3_idx"; then
+    reason="A Telegram line reached this thread and was neither answered nor acknowledged. The operator sees nothing that stays in this session. To answer: $route reply --kind chief-reply <chat_id> \"<text>\" (the chat id is the line's chat=). If there is nothing to add: $route ack"
+elif [ -n "$first_block" ] && [ "$needs_you" = 0 ] && ! answered_after "$first_block"; then
+    reason="A Telegram line reached you this turn (WAKE telegram) and no routed reply followed it. The operator sees nothing that stays in this session. Answer now: $route reply --kind chief-reply <chat_id|operator> \"<text>\" (the chat id is the line's chat=; a from=__chat__ line is answered to operator; a voice line: chief-sections/voice-lines.md). If no answer is owed, stop again."
+else
+    exit 0
+fi
+
 # shellcheck disable=SC2016  # $r belongs to jq
 block="$(_bounded jq -cn --arg r "$reason" '{decision:"block",reason:$r}' 2>/dev/null)" || exit 0  # swallow-ok: no block line is printed when jq fails
 printf '%s\n' "$block"

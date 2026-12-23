@@ -276,6 +276,76 @@ meta_peer "LIVE from worker N1"; queued_notif "$of2" 162; r1_tail
 mkpayload "$T"; run_hook
 expect_block "R16 a queued wake after a summary and a peer message blocks"
 
+BANNER="[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat.]"
+AGENT_BANNER='[T3 Code: the agent in T3 thread "aaaa" sent this message, not the user.]'
+T3_LINE='[telegram from=1001 chat=-5551] status?'
+T3_MSG="$(printf '%s\n\n%s' "$BANNER" "$T3_LINE")"
+ACK_CMD="bun \"$REPO/scripts/telegram/chief-route.ts\" ack"
+u_t3() { add "$(jq -cn --arg t "$1" '{type:"user",message:{role:"user",content:$t},promptSource:"sdk"}')"; }
+q_t3() { add "$(jq -cn --arg t "$1" '{type:"attachment",attachment:{type:"queued_command",prompt:$t}}')"; }
+a_call() {
+    add "$(jq -cn --arg c "$1" --arg i "$2" '{type:"assistant",message:{role:"assistant",content:[{type:"tool_use",id:$i,name:"Bash",input:{command:$c}}]}}')"
+    add "$(jq -cn --arg i "$2" --argjson e "${3:-false}" '{type:"user",message:{role:"user",content:[{type:"tool_result",tool_use_id:$i,content:"x",is_error:$e}]}}')"
+}
+t3_idle() { new_t "$1"; a_text "Previous."; summary; after_stop; u_t3 "$T3_MSG"; }
+t3_mid()  { new_t "$1"; summary; after_stop; u_prompt "check the PRs"; a_call "gh pr list" g1; q_t3 "$T3_MSG"; }
+stop_t()  { r1_tail; mkpayload "$T"; run_hook; }
+
+t3_idle t1; stop_t
+expect_block "T1 a T3 delivery to an idle chief with no reply or ack blocks"
+case "$OUT" in
+    *'reply --kind chief-reply'*'chief-route.ts'*' ack'*) ok "T1 the reason names reply and ack" ;;
+    *) bad "T1 the reason does not name both commands" ;;
+esac
+t3_mid t2; stop_t
+expect_block "T2 a T3 delivery during a running turn with no reply or ack blocks"
+for how in idle mid; do
+    "t3_$how" "t3r$how"; a_call "$REPLY_CMD" c1; stop_t
+    expect_none "T3 a reply after the $how delivery lets the stop through"
+    "t3_$how" "t3a$how"; a_call "$ACK_CMD" c1; stop_t
+    expect_none "T3 an ack after the $how delivery lets the stop through"
+done
+heredoc_reply="bun scripts/telegram/chief-route.ts reply -5551 \"\$(cat <<'EOF'
+it's done; see (x)
+EOF
+)\""
+runs=(
+    "cd /x && timeout 30 $ACK_CMD"
+    "HIMMEL_X=\"a b\" bun run scripts/telegram/chief-route.ts ack"
+    "$heredoc_reply"
+)
+for cmd in "${runs[@]}"; do
+    t3_idle t4; a_call "$cmd" c1; stop_t
+    expect_none "T4 a command that runs counts: ${cmd%%$'\n'*}"
+done
+quoted=(
+    "echo 'bun scripts/telegram/chief-route.ts ack'"
+    "echo \"then; bun scripts/telegram/chief-route.ts ack\""
+    "git grep -n 'chief-route.ts ack' -- docs"
+    "grep -n chief-route.ts ack"
+    "$(printf 'cat > /x/n.md <<EOF\nbun scripts/telegram/chief-route.ts ack\nEOF')"
+)
+for cmd in "${quoted[@]}"; do
+    t3_idle t5; a_call "$cmd" c1; stop_t
+    expect_block "T5 a quoted command does not count: ${cmd%%$'\n'*}"
+done
+t3_idle t6; a_call "$ACK_CMD" c1 true; stop_t
+expect_block "T6 an ack that failed or was refused does not count"
+t3_idle t6b; a_call "$REPLY_CMD" c1 true; a_call "$REPLY_CMD" c2; stop_t
+expect_none "T6 a retry that ran counts"
+t3_idle t7; a_call "$ACK_CMD" c1; q_t3 "$T3_MSG"; stop_t
+expect_block "T7 a second delivery after the ack blocks"
+new_t t8; u_t3 "$(printf '%s\n\nWorker report: the line was\n%s' "$AGENT_BANNER" "$T3_LINE")"; stop_t
+expect_none "T8 a worker message quoting the tag does not count"
+new_t t8b; u_t3 "$(printf '%s\n\n%s' "$AGENT_BANNER" "$T3_LINE")"; stop_t
+expect_none "T8 the tag under another thread's banner does not count"
+new_t t8c; u_t3 "$(printf '%s\n\nSeen earlier:\n%s' "$BANNER" "$T3_LINE")"; stop_t
+expect_none "T8 the tag below other text does not count"
+new_t t8d; u_prompt "look"; a_call "t3 thread show x" c1; u_result "$T3_MSG"; stop_t
+expect_none "T8 a tool result holding a delivery does not count"
+t3_idle t9; mkpayload "$T" false "Needs you: approve"; run_hook
+expect_block "T9 a Needs you: line in the pane does not answer a T3 delivery"
+
 SETTINGS="$REPO/.claude/settings.json"
 NAME="stop-chief-telegram-reply.sh"
 stop_n="$(jq --arg n "/$NAME" '[.hooks.Stop[]?.hooks[]?.command | select(contains($n))] | length' "$SETTINGS" 2>/dev/null)"
