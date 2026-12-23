@@ -21,7 +21,7 @@ run() {
 }
 
 run "poller: marks, media records, reaction rows, the drain" scripts/telegram/poller.test.ts \
-    'is marked|are marked|one plain line, never silence|carry message id|reaction row|refuses the reaction|drain never overlaps|reaches the code gates|audio is kept|told once'
+    'is marked|are marked|one plain line, never silence|carry message id|reaction row|refuses the reaction|drain never overlaps|reaches the code gates|audio is kept|told once|told again'
 run "reply chats: /chief, voice, photo, file, forward" scripts/telegram/reply-chat.test.ts \
     'chief chat|reach the chief with their path|/halt|file path is not|caption is refused|captioned with a path|quotes a transcript tag'
 run "telegram client: the reaction call" scripts/telegram/telegram-api.test.ts 'setMessageReaction'

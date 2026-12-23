@@ -207,7 +207,7 @@ export function makeMark(d: { allow: AllowFn; operator: () => number | null; chi
   const seen = async (chat: number, id: number) => {
     if (await d.react(chat, id, SEEN_REACTION) || noReactions.has(chat)) return;
     noReactions.add(chat);
-    await d.say(chat, SEEN_NOTE, id);
+    if (typeof await d.say(chat, SEEN_NOTE, id) !== "number") noReactions.delete(chat);
   };
   return (m) => {
     const chat = m?.chat?.id, id = m?.message_id, from = m?.from?.id;

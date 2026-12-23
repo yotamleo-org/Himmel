@@ -4317,6 +4317,22 @@ test("a chat that refuses the first mark is told once, in words, that the messag
   expect(said).toEqual([SEEN_NOTE]);
 });
 
+test("a chat whose words could not be delivered either is told again on its next message", async () => {
+  const said: string[] = [];
+  let twice = () => {};
+  const both = new Promise<void>((done) => { twice = done; });
+  const mark = makeMark({
+    allow: () => true, operator: () => 7, chiefChat: () => true,
+    react: async () => false,
+    say: async (_chat, text) => { if (said.push(text) === 2) twice(); return undefined; },
+  });
+  mark(fromOp({ text: "a" }));
+  await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
+  mark(fromOp({ text: "b", message_id: 6 }));
+  await both;
+  expect(said).toEqual([SEEN_NOTE, SEEN_NOTE]);
+});
+
 test("every message of a batch is marked before the first transcription starts", async () => {
   const r = root(), order: string[] = [];
   const up = (update_id: number, over: object) => ({ update_id, message: { chat: { id: 7 }, from: { id: 7 }, message_id: update_id, ...over } });

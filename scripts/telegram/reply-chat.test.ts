@@ -412,7 +412,7 @@ test("an approve line that is a caption is refused out loud and stores nothing",
   expect(inbox(r, NAME) + inbox(r, OTHER)).toBe("");
 });
 
-test("a file captioned with a path is delivered, and one captioned with a command is still refused", async () => {
+test("a photo captioned with a path is delivered, and one captioned with a command is still refused", async () => {
   const media = { caption: true, image_path: "/att/2.jpg" };
   for (const x of await bothChiefChats(media, "/tmp/report.pdf looks wrong")) {
     expect(x.inbox, x.path).toContain("path=/att/2.jpg] /tmp/report.pdf looks wrong\n");
