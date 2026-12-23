@@ -27,7 +27,7 @@ const { env, truth } = JSON.parse(readFileSync(built, "utf8"));
 Object.assign(process["env"], env);
 const { startServer } = await import(join(repo, "scripts/config-ui/server.ts"));
 const token = "e".repeat(64);
-const s = startServer({ onIdle: () => {}, port: 0, token, env: Object.assign({ PATH: process["env"].PATH, CONFIG_UI_IDLE_MS: "60000" }, env) });
+const s = startServer({ onIdle: () => {}, port: 0, token, env: Object.assign({ PATH: process["env"].PATH, CONFIG_UI_IDLE_MS: "60000", GH_CMD: join(built, "..", "no-gh") }, env) });
 let bad = 0;
 const check = (name: string, got: unknown, want: unknown) => {
   const ok = JSON.stringify(got) === JSON.stringify(want);
@@ -36,11 +36,13 @@ const check = (name: string, got: unknown, want: unknown) => {
 };
 try {
   const j: any = await (await fetch(`http://127.0.0.1:${s.port}/api/status`, { headers: { "X-Himmel-Token": token } })).json();
-  check("source", j.source.state, "ok");
-  check("tickets", j.counts.total, truth.tickets.total);
-  check("open pull requests", j.counts.openPrs, truth.prs.open);
-  check("open holds", j.counts.activeHolds, truth.holds.open);
-  check("old data flag", j.source.stale, truth.ingest.stale);
+  check("sources", [j.sources.jira.state, j.sources.db.state], ["ok", "ok"]);
+  check("tickets", j.counts.total + j.counts.dropped, truth.issues.total);
+  check("closed tickets", j.counts.done + j.counts.dropped, truth.issues.by_category.Done);
+  check("open pull requests", j.counts.openPrs + j.counts.elsewhere.prs + j.loosePrs.length, truth.prs.open);
+  check("pull requests without a ticket", j.loosePrs.filter((p: any) => !p.ticket).length, truth.prs.orphan);
+  check("holds past their date", j.notes.find((n: any) => n.id === "expired-holds")?.n ?? 0, truth.holds.overdue);
+  check("old data flag", j.sources.db.stale, truth.ingest.stale);
 } finally { s.stop(); }
 process.exit(bad ? 1 : 0);
 TS
@@ -96,8 +98,10 @@ echo "4. the verdict contract"
 bundle="$w/case-1/out/thing/bundle.json"
 node scripts/qa/qa-verdict.mjs "$bundle" || fail "a complete bundle was refused"
 node -e 'const fs=require("fs");const b=JSON.parse(fs.readFileSync(process.argv[1]));for(const k of ["repro","control","artifacts","oracle"])delete b[k];b.reason="I read the code and it is wrong";fs.writeFileSync(process.argv[2],JSON.stringify(b))' "$bundle" "$w/prose.json" || fail "the prose bundle was not written"
-node scripts/qa/qa-verdict.mjs "$w/prose.json"
-[ $? -eq 1 ] || fail "a verdict made of prose was not refused"
+said="$(node scripts/qa/qa-verdict.mjs "$w/prose.json")"
+rc=$?
+echo "$said"
+[ "$rc" -eq 1 ] && [ "${said%%$'\n'*}" = refused ] || fail "a verdict made of prose was not refused"
 
 echo "5. record the run, rule it and score it"
 root="$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1])).root' "$bundle")"
