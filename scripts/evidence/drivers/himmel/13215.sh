@@ -2,7 +2,7 @@
 # verify: fix
 # mutate: scripts/qa/qa-install-proxy.mjs::if (req.url !== `
 # evidence: the model replay stops a run at its log limit and calls it an infrastructure fault, the boxed install reaches neither this machine's loopback nor an abstract socket and its proxy tunnels only to the npm registry, and a node_modules link left by an install is refused
-# not-shown: a real npm ci against the public registry (https://registry.npmjs.org/, no network here), a real TLC run (https://github.com/tlaplus/tlaplus), and macOS, where there is no bwrap (https://github.com/containers/bubblewrap)
+# not-shown: the 16 MiB default limit (this sandbox caps a file at 10 MiB, https://man7.org/linux/man-pages/man2/setrlimit.2.html), a real npm ci against the public registry (https://registry.npmjs.org/, no network here), a real TLC run (https://github.com/tlaplus/tlaplus), and macOS, where there is no bwrap (https://github.com/containers/bubblewrap)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -41,10 +41,14 @@ async function once(name, files, step) {
   return got;
 }
 
-console.log('1. a suite that writes 40 MB of log');
-const noisy = await once('noisy', { 'test.sh': 'echo "FAIL early"; head -c 40000000 /dev/zero; exit 1\n' }, { cmd: ['bash', 'test.sh'] });
-const size = statSync(noisy.runs[0].log).size;
-check('the log stays at the limit', size <= 16 * 1024 * 1024, `${size} bytes`);
+console.log('1. a command that writes 4 MB of log under a 1 MiB limit');
+const { cleanEnv, runBounded } = await load('scripts/qa/qa-lib.mjs');
+const { classifyReplay } = await load('scripts/qa/qa-replay-side.mjs');
+const log = join(w, 'noisy.log');
+const ran = await runBounded(['bash', '-c', 'echo "FAIL early"; head -c 4000000 /dev/zero; exit 1'], { cwd: w, env: cleanEnv(), timeoutS: 60, log, logLimit: 1024 * 1024 });
+const noisy = classifyReplay(ran, /^FAIL/);
+const size = statSync(log).size;
+check('the log stays at the limit', size <= 1024 * 1024, `${size} bytes`);
 check('the run is an infrastructure fault', noisy.outcome === 'error' && /log limit/.test(noisy.lines.join()), `${noisy.outcome}: ${noisy.lines.join()}`);
 
 const listen = async (address) => {
