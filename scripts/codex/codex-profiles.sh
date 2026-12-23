@@ -101,9 +101,7 @@ PROFILE_ROOT="${PROFILE_ROOT%/}"
 
 launch_args() {
     local ro='[]'
-    if jq -e --arg p "$1" '.profiles[$p].sandbox == "read-only"' "$REGISTRY" >/dev/null 2>&1; then
-        ro='[["-c", "sandbox_mode=\"read-only\""]]'
-    fi
+    jq -e --arg p "$1" '.profiles[$p].sandbox == "read-only"' "$REGISTRY" >/dev/null 2>&1 && ro='[["-c", "sandbox_mode=\"read-only\""]]'
     jq -r --argjson ro "$ro" --arg p "$1" --arg q "'" --arg repo "$REPO_ROOT" '.profiles[$p] |= walk(if type == "string" then gsub("\\$\\{HIMMEL_REPO\\}"; $repo) else . end) | $ro + ((.profiles[$p].mcpServers // {}) | to_entries | map(
         if .value | has("url") then ["-c", ("mcp_servers." + .key + ".url=" + (.value.url | tojson))]
         else ["-c", ("mcp_servers." + .key + ".command=" + (.value.command | tojson))]
