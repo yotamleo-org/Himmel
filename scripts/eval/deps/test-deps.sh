@@ -172,21 +172,123 @@ wk() {
 }
 out="$(wk "$TMP/week")"; rc=$?
 eq "week: exit 0" "$rc" 0
-eq "week: the count line" "$(printf '%s\n' "$out" | sed -n 1p)" "deps 7d: waits ended 2 (median 6 h; on the fleet 1, on others 1); still waiting 1 (oldest ACME-3 on ACME-4, 2 d); GO refused 1 (unreadable 0); overrides 1; merged out of order 1 of 2 (link age unknown 1); found late 2; false blocks 2"
+eq "week: the count line" "$(printf '%s\n' "$out" | sed -n 1p)" "deps 7d: waits ended 2 (median 6 h; on the fleet 1, on others 1); still waiting 1 (oldest ACME-3 on ACME-4, 2 d); GO refused 1 (unreadable 0); overrides 1; merged out of order 1 of 2 (link age unknown 1); found late 2; false blocks 2; unreadable rows 0; blocker not in mirror 0"
 eq "week: the fail line" "$(printf '%s\n' "$out" | sed -n 2p)" 'fail: ACME-7 out-of-order after ACME-8; ACME-30 found-late on ACME-31 ("needs unmerged work"); #501 found-late (origin #400); ACME-20 false-block on ACME-21 (wrong link); ACME-7 false-block on ACME-8 (Won'"'"'t Do)'
 out="$(wk "$TMP/clean")"; rc=$?
 eq "week, clean: exit 0" "$rc" 0
-eq "week, clean: the count line" "$(printf '%s\n' "$out" | sed -n 1p)" "deps 7d: waits ended 0 (median - h; on the fleet 0, on others 0); still waiting 0; GO refused 0 (unreadable 0); overrides 0; merged out of order 0 of 0 (link age unknown 0); found late 0; false blocks 0"
+eq "week, clean: the count line" "$(printf '%s\n' "$out" | sed -n 1p)" "deps 7d: waits ended 0 (median - h; on the fleet 0, on others 0); still waiting 0; GO refused 0 (unreadable 0); overrides 0; merged out of order 0 of 0 (link age unknown 0); found late 0; false blocks 0; unreadable rows 0; blocker not in mirror 0"
 eq "week, clean: fail none" "$(printf '%s\n' "$out" | sed -n 2p)" "fail: none"
 
-python3 -I "$TMP/fixture.py" "$TMP/bad" clean
-printf '{"kind":"override","key":"ACME-20","on":"ACME-21","why":"wrong link","recorded_at":"2026-03-09T00:00:00Z"}\n' > "$TMP/bad/ledger/deps/override-good.json"
-printf '{"kind":"override","recorded_at":"2026-03-09T00:00:00Z"}\n' > "$TMP/bad/ledger/deps/override-bare.json"
-printf '{"kind":"override","key":"ACME-22","on":5,"recorded_at":"2026-03-09T00:00:00Z"}\n' > "$TMP/bad/ledger/deps/override-number.json"
-out="$(wk "$TMP/bad")"; rc=$?
-eq "week, an override row with no key or blocker: exit 0" "$rc" 0
-has "week, an override row with no key or blocker: it is not counted" "$out" "overrides 1;"
-eq "week, an override row with no key or blocker: the good one is on the fail line" "$(printf '%s\n' "$out" | sed -n 2p)" "fail: ACME-20 false-block on ACME-21 (wrong link)"
+cat > "$TMP/table.py" <<'PY'
+import json, os, subprocess, sys
+deps, root = sys.argv[1], sys.argv[2]
+NOW, GOOD = "2026-03-10T00:00:00Z", "2026-03-09T01:00:00Z"
+GONE = object()
+BAD_DATE = (("missing", GONE), ("wrong type", 1773018000000), ("unreadable", "Mon, 09 Mar 2026 01:00:00 GMT"))
+BAD_KEY = (("missing", GONE), ("wrong type", ["ACME-1"]), ("unreadable", "no key"))
+
+def row(base, **change):
+    return {k: v for k, v in dict(base, **change).items() if v is not GONE}
+
+def ticket(name, **fm):
+    lines = ["%s: %s" % (k, json.dumps(v)) for k, v in row({"key": name, "status": fm.get("statusCategory", "To Do"), "statusCategory": "To Do", "fixVersions": []}, **fm).items()]
+    return "---\n%s\n---\n# t\n" % "\n".join(lines)
+
+def done(name, **fm):
+    return ticket(name, **dict({"statusCategory": "Done", "resolution": "Done", "resolved": "2026-03-09T06:00:00Z"}, **fm))
+
+# ACME-7 merged before its blocker ACME-8 closed, after the link was seen
+MIRROR = {"mirror/ACME-8.md": done("ACME-8"),
+          "mirror/ACME-7.md": done("ACME-7", resolved=GOOD, blocked_by=["ACME-8"], link_seen={"ACME-8": "2026-03-08T18:00:00Z"})}
+MERGE = {"event": "merge", "key": "ACME-7", "contract": "yes", "result": "moved", "pr": 70, "ts": GOOD}
+HOLD = {"change": "hold", "key": "ACME-7", "on": "ACME-8", "kind": "ticket", "ts": "2026-03-08T00:00:00Z"}
+BUG = '---\npr: 501\norigin: "#400"\nclass: "trigger:missing-prerequisite"\nreason: "x"\n---\n'
+
+cases = []
+def case(name, files, *want):
+    cases.append((name, files, want))
+
+for kind, shown in (("go-refused", "GO refused 1 "), ("override", "overrides 1;"), ("found-late", "found late 1;")):
+    base = {"kind": kind, "key": "ACME-1", "on": "ACME-2", "why": "w", "recorded_at": "2026-03-09T00:00:00Z"}
+    for label, value in BAD_DATE[:2] + (("unreadable", "garbage"),):
+        case("%s, date %s" % (kind, label), {"ledger/deps/a.json": json.dumps(row(base, recorded_at=value))}, "unreadable rows 1;")
+    for field in ("key", "on"):
+        for label, value in BAD_KEY:
+            want = [shown] + (["false blocks 1;"] if kind == "override" else [])
+            case("%s, %s %s" % (kind, field, label), {"ledger/deps/a.json": json.dumps(row(base, **{field: value}))}, *want)
+bare = json.dumps({"kind": "override", "recorded_at": "2026-03-09T00:00:00Z"})
+case("two override rows that name no pair", {"ledger/deps/a.json": bare, "ledger/deps/b.json": bare},
+     "overrides 2;", "false blocks 2;", "None false-block on None (None); None false-block on None (None)")
+for label, text in (("not JSON", "not json\n"), ("not an object", "[1]\n"),
+                    ("of no known kind", json.dumps({"recorded_at": "2026-03-09T00:00:00Z"}))):
+    case("event file " + label, {"ledger/deps/a.json": text}, "unreadable rows 1;")
+
+def log(name, *rows):
+    return {name: "".join(json.dumps(r) + "\n" for r in rows)}
+
+for label, value in BAD_DATE + (("unreadable text", "garbage"), ("null", None)):
+    case("merge row, date " + label, dict(MIRROR, **log("state/status-events.jsonl", row(MERGE, ts=value))), "unreadable rows 1;")
+for label, value in BAD_KEY:
+    case("merge row, key " + label, dict(MIRROR, **log("state/status-events.jsonl", row(MERGE, key=value))), "unreadable rows 1;")
+case("status-events line not JSON", {"state/status-events.jsonl": "{oops\n"}, "unreadable rows 1;")
+for name, field, base in (("state/status-events.jsonl", "hold row in status-events", {"event": "hold", "result": "moved", "key": "ACME-7", "ts": GOOD}),
+                          ("state/chain-log.jsonl", "hold row in chain-log", HOLD),
+                          ("state/chain-log.jsonl", "release row in chain-log", dict(HOLD, change="release"))):
+    for what, key, values in (("date", "ts", BAD_DATE), ("key", "key", BAD_KEY)):
+        for label, value in values:
+            case("%s, %s %s" % (field, what, label), log(name, row(base, **{key: value})), "unreadable rows 1;")
+for label, value in (("missing", GONE), ("wrong type", 5), ("unreadable", "no key")):
+    files = dict(MIRROR, **log("state/chain-log.jsonl", row(HOLD, on=value, kind="operator" if value is GONE else 7)))
+    files.update(log("state/status-events.jsonl", MERGE))
+    case("hold row, blocker %s, on an out-of-order merge" % label, files, "merged out of order 1 of 1", "fail: ACME-7 out-of-order after ")
+two = done("ACME-7", resolved=GOOD, blocked_by=["ACME-8", "ACME-9"],
+           link_seen={"ACME-8": "2026-03-08T18:00:00Z", "ACME-9": "+020000-01-01T00:00:00Z"})
+case("a link time past year 9999 beside a good one", dict(
+    {"mirror/ACME-8.md": done("ACME-8"), "mirror/ACME-9.md": done("ACME-9"), "mirror/ACME-7.md": two},
+    **log("state/status-events.jsonl", MERGE)), "merged out of order 1 of 1", "unreadable rows 1;")
+
+def waits(seen, blocker=ticket("ACME-2")):
+    return {"mirror/ACME-1.md": ticket("ACME-1", link_seen=seen), "mirror/ACME-2.md": blocker}
+
+for label, value in (("missing", None), ("wrong type", 5), ("unreadable", "soon")):
+    case("link time " + label, waits({"ACME-2": value}), "unreadable rows 1;")
+for label, value in (("wrong type", ["ACME-2"]), ("unreadable", "x")):
+    case("link list " + label, waits(value), "unreadable rows 1;")
+case("link blocker unreadable", waits({"no key": GOOD}), "unreadable rows 1;")
+case("link blocker not in the mirror", waits({"OTHER-9": GOOD}), "blocker not in mirror 1")
+for label, value in (("missing", GONE), ("wrong type", 5), ("unreadable", "soon")):
+    case("closed blocker, resolved " + label, waits({"ACME-2": GOOD}, done("ACME-2", resolved=value)), "unreadable rows 1;")
+for label, value in BAD_KEY:
+    case("ticket file, key " + label, {"mirror/ACME-1.md": ticket("ACME-1", key=value)}, "unreadable rows 1;")
+case("ticket file with no front matter", {"mirror/ACME-1.md": "text\n"}, "unreadable rows 1;")
+
+for label, text in (("pr missing", BUG.replace("pr: 501\n", "")), ("pr wrong type", BUG.replace("501", '"x"')),
+                    ("pr unreadable", BUG.replace("501", "502")), ("origin missing", BUG.replace('origin: "#400"\n', "")),
+                    ("not a row", "text\n")):
+    case("bug-origin row, " + label, {"ledger/bug-origin/501.md": text}, "unreadable rows 1;")
+
+failed = 0
+for i, (name, files, want) in enumerate(cases):
+    d = os.path.join(root, str(i))
+    for sub in ("mirror", "ledger/deps", "ledger/bug-origin", "state"):
+        os.makedirs(os.path.join(d, sub))
+    files = dict(files, **{"registry.json": json.dumps({"schema": "himmel.chain-registry/1", "chains": []})})
+    for path, text in files.items():
+        with open(os.path.join(d, path), "w") as fh:
+            fh.write(text)
+    p = subprocess.run([sys.executable, "-I", deps, "week", "--now", NOW, "--mirror", d + "/mirror", "--registry", d + "/registry.json",
+                        "--ledger-dir", d + "/ledger"], capture_output=True, text=True, env=dict(os.environ, TICKET_STATUS_STATE_DIR=d + "/state"))
+    missing = [w for w in want if w not in p.stdout]
+    if p.returncode != 0 or missing:
+        failed += 1
+        print("  %s: rc=%d, no %s in: %s" % (name, p.returncode, missing, (p.stdout + p.stderr).strip()[-300:]))
+print("%d of %d cases wrong" % (failed, len(cases)))
+PY
+mkdir "$TMP/table"
+out="$(cd "$R" && python3 -I "$TMP/table.py" "$DEPS" "$TMP/table" 2>&1)"
+last="$(printf '%s\n' "$out" | sed -n '$p')"
+eq "week, a malformed row of any type: no crash and no silent loss" "${last%% of *}" 0
+printf '%s\n' "$out"
 
 cat > "$TMP/bulk.py" <<'PY'
 import json, sys
