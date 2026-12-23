@@ -133,3 +133,9 @@ test('a git configuration that cannot be read stops the scan instead of passing 
   process.env.GIT_CONFIG_GLOBAL = put(scratch(t), 'gitconfig', '[user\n');
   assert.throws(() => stationIdentity(), /cannot read git user/);
 });
+
+test('an email with letters outside ASCII is found on either side of the @', () => {
+  for (const [name, host] of [['anna', 'm\u00fcnchen.example'], ['j\u00fcrgen', 'example.org'], ['anna', '\u4f8b\u3048.\u30c6\u30b9\u30c8'], ['anna', 'mu\u0308nchen.example']]) {
+    assert.deepEqual(scanTexts([{ file: 'x', text: `mail ${[name, host].join('@')} now` }], []).map((f) => f.class), ['email'], host);
+  }
+});

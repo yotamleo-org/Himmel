@@ -182,3 +182,11 @@ test('a writer told to stop finishes its row and leaves no lock', async (t) => {
   assert.throws(() => statSync(`${file}.lock`), /ENOENT/);
   assert.equal(readLedger(file)[0].label, 'wave');
 });
+
+test('a ledger whose last row has no line end is refused before anything is added', (t) => {
+  const ledger = put(scratch(t), 'l.jsonl', '{"v":1,"kind":"qa-cost","label":"a"}');
+  assert.throws(() => readLedger(ledger), /last ledger line is cut short/);
+  const r = spawnSync(process.execPath, [join(HERE, 'qa-ledger.mjs'), 'cost', '--ledger', ledger, '--label', 'b', '--source', 'x', '--usd', '1'], { encoding: 'utf8' });
+  assert.equal(r.status, 2);
+  assert.equal(readFileSync(ledger, 'utf8'), '{"v":1,"kind":"qa-cost","label":"a"}');
+});

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /*
 # standalone-cli: chief — recheck the TLA+ models a change touches and replay them on the real code
-usage: qa-model-replay.mjs (--base <rev> --head <rev> | --files <path>...) [--model <id>...] [--bucket <dir>] [--out <dir>] [--pr <n>] [--json] | audit --bucket <dir> | sync --model <id> --note <text> [--bucket <dir>]; exit 0 clear or out, 1 confirmed defect, 2 model-only, inconclusive or error */
+usage: qa-model-replay.mjs (--base <rev> --head <rev> | --files <path>...) [--model <id>...] [--bucket <dir>] [--out <dir>] [--pr <n>] [--json] | audit --bucket <dir> | sync --model <id> --note <text> [--bucket <dir>]; exit 0 clear or out, 1 confirmed defect, 2 preexisting, model-only, inconclusive or error */
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -10,7 +10,7 @@ import { REPO, blobOf, cli, commitOf, fail, git, mapLimit, parseFlags, runBounde
 import { validateBundle } from './qa-verdict.mjs';
 import { selectInput } from './qa-select.mjs';
 import { REGISTRY, auditBucket, loadRegistry, modelsFor, resolveInput, saveRegistry, sourcesOf } from './qa-registry.mjs';
-import { replayer } from './qa-replay-side.mjs';
+import { isConfirmed, replayer } from './qa-replay-side.mjs';
 import { checkModel, toolchain } from './qa-tlc.mjs';
 
 export const EXIT = { 'CLEAR-BOUNDED': 0, OUT: 0, CONFIRMED: 1, PREEXISTING: 2, 'MODEL-ONLY': 2, INCONCLUSIVE: 2 };
@@ -27,6 +27,8 @@ function decideReplay(tlc, broken) {
   return { verdict: 'INCONCLUSIVE', reason: `the real-code replay did not run: ${broken.lines[0]}`, infra: broken.infra };
 }
 
+const brokenOf = (steps) => steps.find(isConfirmed) ?? steps.find((s) => s.outcome === 'breach') ?? steps.find((s) => s.outcome !== 'pass');
+
 export function decide({ model, tlc, drift, steps }) {
   if (tlc.status === 'infra') return { verdict: 'INCONCLUSIVE', reason: tlc.detail, infra: tlc.infra };
   const idle = tlc.controls.findIndex((c) => c.status !== 'witness');
@@ -34,7 +36,7 @@ export function decide({ model, tlc, drift, steps }) {
     const c = tlc.controls[idle];
     return { verdict: 'INCONCLUSIVE', reason: `planted control ${idle + 1} no longer breaks, so the model proves nothing`, infra: c.infra };
   }
-  const broken = steps.find((s) => s.outcome !== 'pass');
+  const broken = brokenOf(steps);
   if (broken) return decideReplay(tlc, broken);
   if (tlc.status === 'witness') {
     const known = tlc.rules.every((r) => model.violates.includes(r)) ? 'known' : 'NEW';
@@ -59,7 +61,7 @@ function keep(out, files) {
 
 export function bundleFor({ model, matched, tlc, drift, steps, ctx, started, out }) {
   const d = decide({ model, tlc, drift, steps });
-  const broken = steps.find((s) => s.outcome !== 'pass');
+  const broken = brokenOf(steps);
   const last = broken ?? steps.at(-1);
   const breach = ['CONFIRMED', 'PREEXISTING'].includes(d.verdict);
   const ran = steps.flatMap((s) => [...s.runs, s.base]).filter((r) => r?.boxed !== undefined);
@@ -180,6 +182,7 @@ async function run(argv) {
   if (picked.length > 0) {
     const out = o.out ? resolve(o.out) : mkdtempSync(join(tmpdir(), 'qa-replay-'));
     mkdirSync(out, { recursive: true, mode: 0o700 });
+    for (const { model } of picked) if (existsSync(join(out, model.id, 'bundle.json'))) fail(`${join(out, model.id)} already holds a bundle: name a new --out`);
     const work = mkdtempSync(join(out, 'work-'));
     try {
       const bundles = await checkAll({ picked, registry, ctx, out, work });
@@ -225,8 +228,9 @@ async function sync(argv) {
     const d = decide({ model, tlc, drift: [], steps });
     process.stdout.write(`${d.verdict} ${model.id}: ${d.reason}\n`);
     if (d.verdict !== 'CLEAR-BOUNDED') return 2;
-    model.synced = { commit: head, blobs: Object.fromEntries(sourcesOf(model).map((p) => [p, blobOf(repo, head, p)])), note: o.note.trim() };
-    saveRegistry(registry, path);
+    const latest = loadRegistry(path);
+    latest.models.find((m) => m.id === model.id).synced = { commit: head, blobs: Object.fromEntries(sourcesOf(model).map((p) => [p, blobOf(repo, head, p)])), note: o.note.trim() };
+    saveRegistry(latest, path);
     return 0;
   } finally { rmSync(work, { recursive: true, force: true }); }
 }

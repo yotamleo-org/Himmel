@@ -6,7 +6,8 @@
 (*   Lock    takeLock(lock, env)                                           *)
 (*   Read    state = read(statePath)                                       *)
 (*   Write   the headroom check, then save(statePath, state, ...): one     *)
-(*           rename, so the write is atomic but the read before it is not  *)
+(*           rename, so the write is atomic but the read before it is not. *)
+(*           It saves the whole file as read: a change made since is lost  *)
 (*   Unlock  releaseLock(lock)                                             *)
 (*   Settle  settle: a.jobs[id].status = 'settled', the unused part of the *)
 (*           reservation returns to the account that reserved it           *)
@@ -55,7 +56,7 @@ Read(p) ==
 Admit(p) ==
   /\ pc[p] = "write"
   /\ seen[p][want[p]] + Cost <= Cap
-  /\ booked' = [booked EXCEPT ![want[p]] = @ + Cost]
+  /\ booked' = [seen[p] EXCEPT ![want[p]] = @ + Cost]
   /\ account' = [account EXCEPT ![p] = want[p]]
   /\ status' = [status EXCEPT ![p] = "reserved"]
   /\ pc' = [pc EXCEPT ![p] = "unlock"]

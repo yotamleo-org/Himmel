@@ -9,8 +9,8 @@ const RULES = [
   ['home-path', /(?:^|[^A-Za-z0-9])\/(?:home|Users)\/[A-Za-z0-9._-]+/],
   ['home-path', /(?:^|[^A-Za-z0-9])\/root\//],
   ['home-path', /[A-Za-z]:\\{1,2}Users\\{1,2}[^\\\s"]+/i],
-  ['email', /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/],
 ];
+const EMAIL = /[\p{L}\p{M}\p{N}._%+-]+@[\p{L}\p{M}\p{N}-]+(?:\.[\p{L}\p{M}\p{N}-]+)*\.[\p{L}\p{M}]{2,}/u;
 
 export function stationIdentity(extraFile = null) {
   const terms = [userInfo().username, basename(homedir()), hostname(), hostname().split('.')[0]];
@@ -72,9 +72,10 @@ export function scanTexts(texts, identity) {
       const at = { file, line: i + 1 };
       const spelled = /[^\x20-\x7e]/.test(raw) ? forms(raw) : [raw];
       if (named.some((re) => spelled.some((s) => re.test(s)))) found.push({ class: 'identity', ...at });
-      if (line.trim() === '') return;
-      for (const [cls, re] of RULES) if (!(binary && cls === 'email') && re.test(line)) found.push({ class: cls, ...at });
+      if (raw.trim() === '') return;
+      for (const [cls, re] of RULES) if (re.test(line)) found.push({ class: cls, ...at });
       if (binary) return;
+      if (EMAIL.test(raw)) found.push({ class: 'email', ...at });
       lines.push(line);
       where.push(at);
     });

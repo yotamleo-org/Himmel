@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { put, repoWith, scratch, station } from './qa-fixtures.mjs';
-import { HERE, blobOf } from './qa-lib.mjs';
+import { HERE, blobOf, git, runBounded } from './qa-lib.mjs';
 import * as runner from './qa-model-replay.mjs';
 import { validateBundle } from './qa-verdict.mjs';
 import { auditBucket, loadRegistry, modelsFor, sourcesOf } from './qa-registry.mjs';
@@ -16,13 +17,13 @@ const GOOD = { 'thing.sh': 'echo good\n', 'test-thing.sh': 'test "$(bash thing.s
 const BAD = { 'thing.sh': 'echo bad\n' };
 const NOTE = { 'thing.sh': 'echo good # same\n' };
 
-function replay(t, commits, options = {}, { env = {}, args = null } = {}) {
+function replay(t, commits, options = {}, { env = {}, args = null, out = null } = {}) {
   const dir = scratch(t);
   const repo = join(dir, 'repo');
   const shas = repoWith(repo, commits);
   const head = shas.at(-1), base = shas.at(-2) ?? head;
   const s = station(dir, { blob: options.synced === false ? 'f'.repeat(40) : blobOf(repo, head, 'thing.sh'), ...options });
-  const out = join(dir, 'out');
+  out ??= join(dir, 'out');
   const r = spawnSync(process.execPath, [join(HERE, 'qa-model-replay.mjs'), ...(args ?? ['--base', base, '--head', head]), '--repo', repo, '--registry', s.registry, '--bucket', s.bucket, '--out', out, '--json'], { encoding: 'utf8', env: { ...s.env, ...env } });
   const result = r.stdout === '' ? null : JSON.parse(r.stdout);
   const file = result?.models[0]?.bundle;
@@ -192,7 +193,8 @@ test('a model kept in the repository is read from the selected head', (t) => {
   const text = readFileSync(s.registry, 'utf8').replaceAll('"model/', '"scripts/m/');
   put(dir, 'registry.json', text);
   const run = (to) => JSON.parse(spawnSync(process.execPath, [join(HERE, 'qa-model-replay.mjs'), '--base', base, '--head', to, '--model', 'thing', '--repo', repo, '--registry', s.registry, '--bucket', s.bucket, '--out', join(dir, to), '--json'], { encoding: 'utf8', env: s.env }).stdout).models[0];
-  assert.equal(run(head).verdict, 'CLEAR-BOUNDED', run(head).reason);
+  const first = run(head);
+  assert.equal(first.verdict, 'CLEAR-BOUNDED', first.reason);
   assert.equal(run(later).infra, 'model-mismatch');
 });
 
@@ -403,4 +405,50 @@ test('a committed node_modules link is replaced, and the packages are not copied
   const [step] = await direct(t, { repo, base: null, head, work, settings: { breach: '^FAIL', timeout_s: 60 } }, { replay: [{ cmd: ['test', '-e', 'node_modules/dep/package.json'], npm: true }] });
   assert.equal(step.outcome, 'pass', step.lines.join());
   assert.deepEqual(readdirSync(target), ['keep']);
+});
+
+test('a crash exits 2, never the 1 that means a confirmed defect', (t) => {
+  const file = put(scratch(t), 'taken', 'x');
+  const r = replay(t, [GOOD, NOTE], {}, { out: file });
+  assert.deepEqual([r.status, r.result], [2, null]);
+  assert.match(r.stderr, /EEXIST/);
+});
+
+test('a second run into the same directory is refused and leaves the first bundle as it was', (t) => {
+  const first = replay(t, [GOOD, NOTE]);
+  const file = first.result.models[0].bundle;
+  const before = readFileSync(file, 'utf8');
+  const second = replay(t, [GOOD, BAD], {}, { out: join(first.dir, 'out') });
+  assert.deepEqual([second.status, second.result], [2, null]);
+  assert.match(second.stderr, /already holds a bundle/);
+  assert.equal(readFileSync(file, 'utf8'), before);
+});
+
+test('a suite that could not run does not hide a defect that a later suite confirms', (t) => {
+  const steps = [{ cmd: ['bash', 'test-broken.sh'] }, { cmd: ['bash', 'test-thing.sh'] }];
+  const r = replay(t, [{ ...GOOD, 'test-broken.sh': 'exit 3\n' }, BAD], { replay: steps });
+  assert.deepEqual([r.status, r.result.verdict], [1, 'CONFIRMED'], r.stderr);
+  assert.match(r.bundle.repro.cmd, /test-thing/);
+  const both = replay(t, [{ ...GOOD, 'test-broken.sh': 'echo FAIL always; exit 1\n' }, BAD], { replay: steps });
+  assert.deepEqual([both.status, both.result.verdict], [1, 'CONFIRMED'], both.stderr);
+  const clear = replay(t, [{ ...GOOD, 'test-broken.sh': 'exit 3\n' }, NOTE], { replay: steps });
+  assert.deepEqual([clear.status, clear.result.verdict, clear.bundle.infra], [2, 'INCONCLUSIVE', 'replay-error'], clear.stderr);
+});
+
+test('a process that a finished suite left behind is stopped', async (t) => {
+  const dir = scratch(t);
+  const pipe = join(dir, 'held');
+  assert.equal(spawnSync('mkfifo', [pipe]).status, 0);
+  const closed = readFile(pipe, 'utf8');
+  const r = await runBounded(['bash', '-c', 'exec 3>held; (sleep 3; echo survived >&3) & exit 0'], { cwd: dir, env: process.env, timeoutS: 5, log: join(dir, 'log') });
+  assert.deepEqual([r.exit, r.timedOut, await closed], [0, false, '']);
+});
+
+test('a test repository ignores the git directory a hook exports', (t) => {
+  const dir = scratch(t);
+  repoWith(join(dir, 'caller'), [{ a: '1' }]);
+  const saved = process.env.GIT_DIR;
+  process.env.GIT_DIR = join(dir, 'caller', '.git');
+  try { repoWith(join(dir, 'fixture'), [{ b: '2' }]); } finally { if (saved === undefined) delete process.env.GIT_DIR; else process.env.GIT_DIR = saved; }
+  assert.deepEqual([git(join(dir, 'caller'), ['rev-list', '--count', 'HEAD']), existsSync(join(dir, 'fixture', '.git'))], ['1', true]);
 });

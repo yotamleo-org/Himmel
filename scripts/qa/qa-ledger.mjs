@@ -15,7 +15,9 @@ export const CAUGHT_BY = ['none', 'tests', 'review', 'judge', 'unknown'];
 
 export function readLedger(path) {
   if (!existsSync(path)) return [];
-  return readFileSync(path, 'utf8').split('\n').filter(Boolean).map((line, i) => {
+  const text = readFileSync(path, 'utf8');
+  if (text !== '' && !text.endsWith('\n')) fail('the last ledger line is cut short: finish or remove it');
+  return text.split('\n').filter(Boolean).map((line, i) => {
     let row;
     try { row = JSON.parse(line); } catch { return fail(`ledger line ${i + 1} is not JSON`); }
     if (!isObject(row) || row.v !== 1 || !['qa-run', 'qa-ruling', 'qa-cost'].includes(row.kind)) fail(`ledger line ${i + 1} is not a v1 row`);

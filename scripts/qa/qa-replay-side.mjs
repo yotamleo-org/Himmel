@@ -12,6 +12,7 @@ const ANSI = /\x1b\[[0-9;]*m/g;
 const RANDOM_NAME = /(RUN\/scratch\/[^/\s:'"]*)(\.[A-Za-z0-9]{6,}|[_-](?=[A-Za-z0-9]*[A-Z]|[a-z]+[0-9]|[0-9]+[a-z])[A-Za-z0-9]{6,})(?=[/\s:'"]|$)/g;
 
 const keyOf = (line) => line.replace(RANDOM_NAME, '$1*').replace(/\b\d+(\.\d+)?\s?m?s\b/g, 'TIME');
+export const isConfirmed = (step) => step.outcome === 'breach' && step.base?.outcome === 'pass';
 export const shared = (a, b) => a.keys.filter((k) => b.keys.includes(k));
 
 export function sandbox({ writable, readable, network = false }) {
@@ -125,7 +126,7 @@ export function replayer({ repo, base, head, work, settings }) {
       if (!cache.has(key)) cache.set(key, step(s));
       const r = await cache.get(key);
       steps.push(r);
-      if (r.outcome !== 'pass') break;
+      if (isConfirmed(r)) break;
     }
     return steps;
   };

@@ -78,15 +78,14 @@ export async function runBounded(cmd, { cwd, env, timeoutS, log }) {
   await new Promise((ok, no) => sink.once('open', ok).once('error', no));
   const child = spawn(cmd[0], cmd.slice(1), { cwd, env, detached: true, stdio: ['ignore', sink, sink] });
   let timedOut = false;
-  const timer = setTimeout(() => {
-    timedOut = true;
-    try { process.kill(-child.pid, 'SIGKILL'); } catch (e) { if (e.code !== 'ESRCH') throw e; }
-  }, timeoutS * 1000);
+  const killGroup = () => { try { process.kill(-child.pid, 'SIGKILL'); } catch (e) { if (e.code !== 'ESRCH') throw e; } };
+  const timer = setTimeout(() => { timedOut = true; killGroup(); }, timeoutS * 1000);
   const end = await new Promise((done) => {
     child.once('error', (e) => done({ exit: null, signal: null, error: e.code }));
     child.once('exit', (exit, signal) => done({ exit, signal, error: null }));
   });
   clearTimeout(timer);
+  if (child.pid !== undefined) killGroup();
   await new Promise((ok) => sink.end(ok));
   return { ...end, timedOut, wallS: (Date.now() - started) / 1000, output: readFileSync(log, 'utf8') };
 }
@@ -105,8 +104,7 @@ export async function cli(meta, main) {
   try {
     process.exitCode = await main(process.argv.slice(2));
   } catch (e) {
-    if (!(e instanceof QaError)) throw e;
-    process.stderr.write(`${process.argv[1].split('/').pop()}: ${e.message}\n`);
+    process.stderr.write(`${process.argv[1].split('/').pop()}: ${e instanceof QaError ? e.message : e.stack}\n`);
     process.exitCode = 2;
   }
 }
