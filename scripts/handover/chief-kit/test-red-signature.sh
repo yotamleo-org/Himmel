@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Promise: red-signature.sh never says SAME for two failed CI jobs whose fail lines or canary lines differ, or for a case it did not read.
+# Promise: red-signature.sh never says SAME for two failed CI jobs whose failure blocks differ outside PASS, SKIP and ok lines, or that it could not read.
 set -u
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -34,6 +34,9 @@ is() {
   if [ "$rc" = "$2" ] && [ "$(printf '%s\n' "$out" | head -n 1)" = "$3" ]; then ok "$1"; else no "$1 (rc=$rc)"; fi
 }
 has() { if printf '%s\n' "$out" | grep -qF -- "$2"; then ok "$1"; else no "$1"; fi; }
+starts() {
+  if [ "$rc" = "$2" ] && [ "${out#"$3"}" != "$out" ]; then ok "$1"; else no "$1 (rc=$rc)"; fi
+}
 exits() { if [ "$rc" = "$2" ]; then ok "$1"; else no "$1 (rc=$rc)"; fi; }
 cut_line='unknown: case cut off, read the failed-logs artifact'
 
@@ -62,9 +65,6 @@ run $bait --against $lock
 is "the bait-file failure against the older lock failure is DIFFERENT" 1 DIFFERENT
 has "the canary line is named" "home-canary: FAIL honeytoken .env was read (access time moved)"
 has "the older failure's line is shown" "40: two lanes, W-first rc=0/0"
-grep -q 'runner exited' <<< "$out"
-if [ "$?" -eq 1 ]; then ok "another stream's line is not a reason"; else no "another stream's line is not a reason"; fi
-
 run $bait --against $written
 is "the same case number with another failure is DIFFERENT" 1 DIFFERENT
 if [ "$(printf '%s\n' "$out" | awk -F'\t' -v a="$bait" -v b="$written" '$1==a||$1==b {print $3}' | uniq)" = '40a(b)' ]; then
@@ -93,7 +93,7 @@ is "a full tail with no failure count is unknown" 2 "23	$suite	$cut_line"
 sed -i.bak '$d' "$T/x"
 joblog 24 "$T/x" "$suite"
 run 24
-is "control: a short dump with no count is read" 0 "24	$suite	1	1: a	-"
+starts "control: a short dump with no count is read" 0 "24	$suite	1	1: a	#"
 
 printf '%s\n' '  FAIL  1: a' 'FAIL: 1 case(s) failed' > "$T/x"
 joblog 31 "$T/x" scripts/a/test-a.sh scripts/b/test-b.sh
@@ -157,7 +157,7 @@ capped 41 601 600 ', assertions passing'
 capped 42 605 600 ', assertions passing'
 capped 43 301 300 ', assertions passing'
 run 41
-is "a capped suite with passing assertions names the cap" 0 "41	scripts/a/test-a.sh	-	CAP EXCEEDED, cap 600s, assertions passing	-"
+starts "a capped suite with passing assertions names the cap" 0 "41	scripts/a/test-a.sh	-	CAP EXCEEDED, cap 600s, last: ok 2	#"
 run 41 --against 42
 is "another run time under the same cap is SAME" 0 SAME
 run 41 --against 43
@@ -176,7 +176,7 @@ bad = [c for c in sys.stdin.buffer.read().decode() if c not in "\t\n" and unicod
 sys.exit(1 if bad else 0)' <<< "$out"
 }
 run 61
-is "control bytes and escape sequences are removed whole" 0 "61	scripts/a/test-a.sh	1	1: abcdefgh	-"
+starts "control bytes and escape sequences are removed whole" 0 "61	scripts/a/test-a.sh	1	1: abcdefgh	#"
 if clean; then ok "nothing printed holds a control character"; else no "nothing printed holds a control character"; fi
 mkdir "$T/err" "$T/nopy" || exit 1
 printf '#!/usr/bin/env bash\nprintf "gh: \\033]0;owned\\007 not found\\n" >&2\nexit 1\n' > "$T/err/gh"
@@ -221,10 +221,10 @@ retried() {
 }
 retried 73 1 '  FAIL  1: a' > "$T/jobs/73.log"
 run 73
-is "two attempts that agree are read" 0 "73	$suite	1	1: a	-"
+starts "two attempts that agree are read" 0 "73	$suite	1	1: a	#"
 retried 74 1 '  PASS  9' > "$T/jobs/74.log"
 run 74
-is "a first attempt whose case was cut leaves the last one" 0 "74	$suite	1	1: a	-"
+starts "a first attempt whose case was cut leaves the last one" 0 "74	$suite	1	1: a	#"
 retried 75 1 '  FAIL  2: b' > "$T/jobs/75.log"
 run 75
 is "a first attempt that failed another case is unknown" 2 "$(unk 75)"
@@ -298,6 +298,50 @@ is "a tail with another stream's line in it still counts as full" 2 "$(unk 83)"
 joblog 84 "$T/x" "$suite"
 run 84
 is "a full tail with another number of case lines than counted is unknown" 2 "$(unk 84)"
+
+pair "other hit lines above the same fail line are DIFFERENT" 1 \
+  "$(printf '  docs/a.md:3: hit\n  FAIL: hits in docs/ (listed above)')" \
+  "$(printf '  docs/b.md:9: hit\n  FAIL: hits in docs/ (listed above)')"
+pair "another summary of an inner run is DIFFERENT" 1 \
+  '  FAIL  9: rc=1 ==> /ci/a.out <== == Summary ==  PASS: 1  FAIL: 0' \
+  '  FAIL  9: rc=1 ==> /ci/a.out <== == Summary ==  PASS: 0  FAIL: 1 lock dir left behind'
+pair "another detail line under the fail line is DIFFERENT" 1 \
+  "$(printf "  FAIL: 3 keeps the header\n    got: 'b'")" "$(printf "  FAIL: 3 keeps the header\n    got: 'TypeError'")"
+pair "another detail line under a bare not ok is DIFFERENT" 1 \
+  "$(printf '  not ok\n  # disk full')" "$(printf '  not ok\n  # permission denied')"
+has "the first line that differs is shown" '# disk full'
+
+capped 46 601 600 ', assertions passing' '    TEST: waits for the lock'
+sed -i.bak 's/^    ok 2$/    PASS: one/;s/^    ok 1$/    TEST: waits for the lock/' "$T/jobs/46.log"
+sed 's/waits for the lock/talks to the network/' "$T/jobs/46.log" > "$T/jobs/47.log"
+run 46 --against 47
+is "a capped suite that hung in another test is DIFFERENT" 1 DIFFERENT
+capped 48 601 600 ', assertions passing' '    PASS: two'
+capped 49 601 600 ', assertions passing' '    PASS: three'
+run 48 --against 49
+is "a capped suite whose last test line differs is DIFFERENT" 1 DIFFERENT
+capped 50 601 600 ', assertions passing' '    noise'
+sed -i.bak '/^    ok 1$/d' "$T/jobs/50.log"
+run 50
+starts "a capped suite that shows no test line is unknown" 2 "50	scripts/a/test-a.sh	$cut_line"
+
+{ seq 1 98 | sed 's/^/  hit /'; printf '%s\n' '  FAIL: hits (listed above)' 'FAIL: 1 case(s) failed'; } > "$T/x"
+joblog 85 "$T/x" "$suite"
+run 85
+is "a full tail that starts inside the failing case is unknown" 2 "$(unk 85)"
+
+{ block 1 '  FAIL  1: a'; summary; } > "$T/jobs/81.log"
+inside '  PASS  a line of another stream' > "$T/jobs/82.log"
+two "a foreign line inside a block is never skipped" 1 DIFFERENT
+
+printf '%s\n' '  FAIL  1: a' '  detail one' 'FAIL: 1 case(s) failed' > "$T/x"
+printf '%s\n' '  FAIL  1: a' '  detail two' 'FAIL: 1 case(s) failed' > "$T/y"
+joblog 86 "$T/x" "$suite"
+joblog 87 "$T/y" "$suite"
+run 86
+one=$(printf '%s\n' "$out" | cut -f3-)
+run 87
+if [ "$one" != "$(printf '%s\n' "$out" | cut -f3-)" ]; then ok "two signature lines differ when a detail line does"; else no "two signature lines differ when a detail line does"; fi
 
 run 99 --against $bait
 exits "an unreadable job is exit 2" 2

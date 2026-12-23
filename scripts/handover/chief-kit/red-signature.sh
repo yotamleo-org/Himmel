@@ -3,9 +3,7 @@
 set -u
 
 usage() {
-  echo "usage: red-signature.sh <job-id> [--against <job-id>]" >&2
-  echo "  one job: one line per failed suite, job/suite/case/failing line/reason, tab-separated" >&2
-  echo "  exit: 0 read (with --against: same), 1 different, 2 unreadable or unknown" >&2
+  echo "usage: red-signature.sh <job-id> [--against <job-id>]  (exit 0 read or same, 1 different, 2 unknown)" >&2
   exit 2
 }
 
@@ -22,6 +20,8 @@ done
 command -v python3 >/dev/null 2>&1 || { echo "unreadable: python3 is not installed" >&2; exit 2; }
 
 python3 -I - "${ids[@]}" <<'PY'
+import hashlib
+import itertools
 import re
 import subprocess
 import sys
@@ -37,13 +37,12 @@ ESCAPE = re.compile(
 HEADER = re.compile(r'^\[(FAIL|CAP EXCEEDED)\] (\S+) (.*)$')
 ROW = re.compile(r'^\s*(?:not ok\b|FAIL\b|\[FAIL\])[\s:]*')
 COUNT = re.compile(r'^\s*FAIL\s*[:=]\s*(\d+)(\s+(case|test|check|assertion)\S*(\s+failed)?)?\s*$')
-NEXT = re.compile(r'^\s*(PASS|FAIL|SKIP|ok|not ok|\[FAIL\]|==)(\W|$)')
-TAIL = re.compile(r'(?:\s\|)?\s==> \S+ <==')
-REASON = re.compile(r'(?:home-canary: FAIL|CAP EXCEEDED).*?(?=(?:\s\|)?\s==> \S+ <==|$)')
+PASSING = re.compile(r'\s*(?:\[(?:PASS|SKIP)\]|(?:PASS|SKIP|ok)(?=[\s:]|$))')
+SECTION = re.compile(r'\s*(?:==|TEST\b|Case\b)')
 RETRY = re.compile(r'^\[RETRY\] (\S+) (?:failed \(rc=(\d+)\)|exceeded its \d+s cap)')
-RANDOM = r'(?=[A-Za-z0-9]*\d|[A-Za-z0-9][A-Za-z0-9]*[A-Z])'
-
-RANDOM_LONG = r'(?=[A-Za-z0-9]*\d[0-9]*[A-Za-z]|(?=[A-Za-z0-9]*[a-z])[A-Za-z0-9][A-Za-z0-9]*[A-Z])'
+OUTSIDE = re.compile(r'\[LIVE-STATE\] (?!WARN )|home-canary: FAIL (?!runner exited)')
+NAMED = re.compile(r'home-canary: FAIL (?!runner exited).*?(?=\s+==>\s|$)')
+RANDOM = r'(?=[A-Za-z0-9]*\d[0-9]*[A-Za-z]|(?=[A-Za-z0-9]*[a-z])[A-Za-z0-9][A-Za-z0-9]*[A-Z])'
 
 
 def clean(line):
@@ -52,9 +51,8 @@ def clean(line):
 
 
 def normalize(text):
-    text = re.sub(r'(?<=/)(run|stmp|prim|tmp)([.-])' + RANDOM + r'[A-Za-z0-9]{6}(?![\w.])', r'\1\2X', text)
-    text = re.sub(r'(?<=/)tmp\.' + RANDOM_LONG + r'[A-Za-z0-9]{10}(?![\w.])', 'tmp.X', text)
-    text = re.sub(r'(?<=/)([\w-]+)\.(?=[A-Za-z0-9]*\d)(?=[A-Za-z0-9]*[A-Z])[A-Za-z0-9]{6}(?=/)', r'\1.X', text)
+    text = re.sub(r'(?<=/)(run|stmp|prim)\.[A-Za-z0-9]{6}(?=/)', r'\1.X', text)
+    text = re.sub(r'(?<=/)tmp\.' + RANDOM + r'(?:[A-Za-z0-9]{10}|[A-Za-z0-9]{6})(?![\w.])', 'tmp.X', text)
     text = re.sub(r'\b1[6-9]\d{8}\.\d+ ?', '', text)
     text = re.sub(r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d+(Z|[+-]\d\d:?\d\d)?', 'T', text)
     text = re.sub(r'\b(pid[ =])\d{3,}', r'\1N', text)
@@ -64,89 +62,44 @@ def normalize(text):
     return text.strip()
 
 
-def case_rows(body):
-    return [i for i, l in enumerate(body) if ROW.match(l) and not COUNT.match(l)]
-
-
-def declared_count(body):
-    return max([int(m.group(1)) for m in map(COUNT.match, body) if m], default=0)
-
-
-def read_case(body, i):
-    text = ROW.sub('', body[i])
-    used = [i]
-    for j in range(i + 1, len(body)):
-        if NEXT.match(body[j]):
-            break
-        used.append(j)
-    dump = [text] + [body[j] for j in used[1:]]
-    own = [normalize(found) for line in dump for found in REASON.findall(line)]
-    return normalize(TAIL.split(text)[0]) or '-', ' + '.join(own) or '-', used
+def compared(body):
+    return [normalize(l) for l in body if l.strip() and not PASSING.match(l)]
 
 
 def sign(kind, rest, body, full):
-    # None: the dump is not all there
-    capped = kind == 'CAP EXCEEDED'
-    limit = re.search(r'\bcap (\d+s)\b', rest)
-    cap = 'CAP EXCEEDED, cap %s' % (limit.group(1) if limit else 'not shown')
-    rows = case_rows(body)
-    declared = declared_count(body)
-    passing = capped and not rows and 'assertions passing' in rest
-    if not passing:
-        if not rows or len(rows) < declared or (full and len(rows) != declared):
-            return None
-    cases, lines, reasons, used = [], [], [], set()
+    # (case, fail line, compared lines); None when not all of it is there
+    rows = [i for i, l in enumerate(body) if ROW.match(l) and not COUNT.match(l)]
+    declared = max([int(m.group(1)) for m in map(COUNT.match, body) if m], default=0)
+    cases, heads = [], []
     for i in rows:
-        head, reason, own = read_case(body, i)
+        head = normalize(ROW.sub('', body[i])) or '-'
         label = re.match(r'([^:]{1,40}):', head)
         cases.append(label.group(1) if label else head.split(' ')[0])
-        lines.append(head)
-        reasons.append(reason)
-        used.update(own)
+        heads.append(head)
+    capped = kind == 'CAP EXCEEDED'
     if capped:
-        reasons.append(cap + (', assertions passing' if passing else ''))
+        limit = re.search(r'\bcap (\d+s)\b', rest)
+        hung = [l for l in body if PASSING.match(l) or SECTION.match(l) or ROW.match(l)]
+        if not limit or not hung:
+            return None
+        heads.append('CAP EXCEEDED, cap %s, last: %s' % (limit.group(1), normalize(hung[-1])))
+    if not (capped and not rows and 'assertions passing' in rest):
+        if not rows or len(rows) < declared or (full and len(rows) != declared):
+            return None
+        if full and not any(PASSING.match(l) or SECTION.match(l) for l in body[:rows[0]]):
+            return None
     rc = re.search(r'\brc=(\d+)', rest)
-    if rc and rc.group(1) != '1':
-        reasons.append('rc=' + rc.group(1))
-    reasons.extend('other: ' + found for found in stray_reasons(body, used))
-    if all(r == '-' for r in reasons):
-        reasons = ['-']
-    if passing:
-        return ('-', reasons[0], ' ;; '.join(reasons[1:]) or '-')
-    return (' ;; '.join(cases), ' ;; '.join(lines), ' ;; '.join(reasons))
-
-
-def stray_reasons(body, used=()):
-    return [normalize(found) for j, line in enumerate(body)
-            if j not in used and not re.match(r'\s*(PASS|SKIP|ok)\b', line)
-            for found in REASON.findall(line)]
-
-
-def agrees(first, final):
-    # what the first attempt's short tail shows must also be in the final dump
-    rc, body = first
-    final_rc, final_capped, final_body = final
-    if (rc is None) != final_capped or (rc is not None and rc != final_rc):
-        return False
-    count, final_count = declared_count(body), declared_count(final_body)
-    if count and final_count and count != final_count:
-        return False
-    if not set(stray_reasons(body)) <= set(stray_reasons(final_body)):
-        return False
-    seen = [read_case(final_body, i)[:2] for i in case_rows(final_body)]
-    for i in case_rows(body):
-        head, reason, _ = read_case(body, i)
-        if not any(head == h and reason in ('-', r) for h, r in seen):
-            return False
-    return True
+    lines = compared(body) + (['rc=' + rc.group(1)] if rc and rc.group(1) != '1' else [])
+    return (' ;; '.join(cases) or '-', ' ;; '.join(heads), tuple(lines))
 
 
 def block(log, i):
-    # the runner indents a dump by four; an unindented line in it is another stream's
+    # the runner indents a dump by four; an unindented line in it is another stream's and is marked
     end = i
     while end < len(log) and log[end] != '-' * 26:
         end += 1
-    return ([l[4:] for l in log[i:end] if l.startswith('    ')] if end < len(log) else None), end
+    body = [l[4:] if l.startswith('    ') else '| ' + l for l in log[i:end]]
+    return (body if end < len(log) else None), end
 
 
 def fetch(job):
@@ -158,19 +111,14 @@ def fetch(job):
         return None
     for line in got.stderr.decode('utf-8', 'replace').split('\n'):
         if line:
-            print(clean(line), file=sys.stderr)
+            print('gh: ' + clean(line), file=sys.stderr)
     return got.stdout.decode('utf-8', 'replace') if got.returncode == 0 else None
 
 
 def read(text):
     log = [clean(STAMP.sub('', l, count=1)) for l in text.split('\n')]
-    found, firsts, finals, live, shard = {}, {}, {}, {}, []
-    for line in log:
-        state = re.match(r'^\[LIVE-STATE\] (?!WARN )(\S+) \u2014 (.*)$', line)
-        if state:
-            live.setdefault(state.group(1), []).append(normalize(state.group(2)))
-        elif line.startswith('home-canary: FAIL') and not line.startswith('home-canary: FAIL runner exited'):
-            shard.append(normalize(line))
+    found, firsts, finals = {}, {}, {}
+    shard = [normalize(l) for l in log if OUTSIDE.match(l)]
     listed, odd, errors, i = None, [], 0, 0
     while i < len(log):
         line = log[i]
@@ -186,7 +134,7 @@ def read(text):
                 if body is not None:
                     signature = sign(kind, rest, body, end - j - 1 >= 100)
                     rc = re.search(r'\brc=(\d+)', rest)
-                    finals[suite] = (rc and rc.group(1), kind == 'CAP EXCEEDED', body)
+                    finals[suite] = (rc and rc.group(1), set(compared(body)))
                 i = end
             found.setdefault(suite, []).append(signature)
         elif retry:
@@ -194,7 +142,7 @@ def read(text):
             body = []
             if i + 1 < len(log) and log[i + 1].startswith('----- first attempt'):
                 body, i = block(log, i + 2)
-            firsts.setdefault(suite, []).append((rc, body or []))
+            firsts.setdefault(suite, []).append((rc, set(compared(body or []))))
         elif line.startswith('##[error]'):
             errors += 1
         elif line == 'Failed suites:':
@@ -211,10 +159,10 @@ def read(text):
     for suite in set(found) | set(listed or []):
         signatures = found.get(suite, [None])
         signature = signatures[0] if all(s == signatures[0] for s in signatures) else None
-        if signature and not all(agrees(first, finals[suite]) for first in firsts.get(suite, [])):
+        # what the first attempt's short tail shows must also be in the last dump
+        if signature and not all(rc == finals[suite][0] and seen <= finals[suite][1]
+                                 for rc, seen in firsts.get(suite, [])):
             signature = None
-        if signature and suite in live:
-            signature = signature[:2] + (' ;; '.join([signature[2]] + live[suite]),)
         suites[suite] = signature
     if listed is None:
         odd.append('no summary, a failed suite may be missing')
@@ -223,10 +171,29 @@ def read(text):
     return suites, odd, sorted(set(shard))
 
 
+def clip(text, start=0):
+    start = max(0, start - 80)
+    return ('...' if start else '') + text[start:start + 300] + ('...' if len(text) > start + 300 else '')
+
+
 def show(job, suites):
     for suite in sorted(suites):
-        fields = suites[suite] or (CUT,)
-        print('\t'.join((job, suite) + fields))
+        sig = suites[suite]
+        if not sig:
+            print('\t'.join((job, suite, CUT)))
+            continue
+        digest = hashlib.sha256('\n'.join(sig[:2] + sig[2]).encode('utf-8', 'replace')).hexdigest()
+        fields = [job, suite, clip(sig[0]), clip(sig[1]), '#' + digest[:12]]
+        # shown only: the line compared can be too long to reach its canary text
+        named = dict.fromkeys(found for line in sig[2] for found in NAMED.findall(line))
+        print('\t'.join(fields + ([clip(' + '.join(named))] if named else [])))
+
+
+def first_difference(x, y):
+    pairs = itertools.zip_longest(x[:2] + x[2], y[:2] + y[2], fillvalue='(no line)')
+    n, p, q = next((n, p, q) for n, (p, q) in enumerate(pairs) if p != q)
+    at = next((i for i, (c, d) in enumerate(zip(p, q)) if c != d), min(len(p), len(q)))
+    return ('case', 'line', 'detail')[min(n, 2)], clip(p, at), clip(q, at)
 
 
 def main(argv):
@@ -269,11 +236,11 @@ def main(argv):
             notes.append('SAME\t%s' % suite)
         else:
             different = True
-            part, x, y = next(t for t in zip(('case', 'line', 'reason'), sa[suite], sb[suite]) if t[1] != t[2])
+            part, x, y = first_difference(sa[suite], sb[suite])
             notes.append('DIFFERENT\t%s\t%s: job %s "%s" / job %s "%s"' % (suite, part, a, x, b, y))
     if ha != hb and not (oa or ob):
         different = True
-        notes.append('DIFFERENT\tshard\tcanary: job %s "%s" / job %s "%s"' % (a, ' + '.join(ha), b, ' + '.join(hb)))
+        notes.append('DIFFERENT\tshard\tjob %s "%s" / job %s "%s"' % (a, ' + '.join(ha), b, ' + '.join(hb)))
     for job, odd in ((a, oa), (b, ob)):
         notes.extend('unknown\tjob %s\t%s' % (job, why) for why in odd)
     print('DIFFERENT' if different else CUT if unknown else 'SAME')
