@@ -4,15 +4,17 @@
 # verify: fix
 # mutate: scripts/handover/pr-merge.sh::_pm_base_check "$num" || return 1
 set -u
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars)
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 merge="$PWD/scripts/handover/pr-merge.sh"
 [ -f "$merge" ] || fail "scripts/handover/pr-merge.sh is absent"
 
-scratch="${TMPDIR:?}/ev13379.$$"
-mkdir -p "$scratch/bin" "$scratch/repo" "$scratch/handover" "$scratch/config" || fail "no scratch directory"
+scratch=$(mktemp -d "${TMPDIR:?}/ev13379.XXXXXX") || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$scratch"' EXIT
+mkdir "$scratch/bin" "$scratch/repo" "$scratch/handover" "$scratch/config" || fail "no scratch directory"
 log="$scratch/gh.log"
 
 cat > "$scratch/bin/gh" <<'STUB'

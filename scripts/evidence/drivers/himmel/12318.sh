@@ -3,14 +3,15 @@
 # not-shown: the interaction gate itself, the pr-merge and sweep callers, and a live GitHub merge; only the forge seam is driven, with a stub gh
 # mutate: scripts/lib/forge-github.sh:132
 set -u
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars)
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 lib="$PWD/scripts/lib/forge-github.sh"
 [ -f "$lib" ] || fail "scripts/lib/forge-github.sh is absent"
 
-scratch="${TMPDIR:?}/ev12318.$$"
-mkdir -p "$scratch" || fail "no scratch directory"
+scratch=$(mktemp -d "${TMPDIR:?}/ev12318.XXXXXX") || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$scratch"' EXIT
 log="$scratch/gh.log"
 : > "$log"
