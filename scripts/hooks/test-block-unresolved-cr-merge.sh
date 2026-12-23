@@ -15,8 +15,8 @@ HOOK="$SCRIPT_DIR/block-unresolved-cr-merge.sh"
 # shellcheck source=../lib/portable-timeout.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/../lib/portable-timeout.sh"
-ROOT="$(mktemp -d)" || exit 1
-trap 'rm -rf "$ROOT"' EXIT
+ALL_TMP="$(mktemp -d)" || exit 1
+trap 'rm -rf "$ALL_TMP"' EXIT
 
 new_fixture() {
 TMP="$1"; mkdir -p "$TMP"
@@ -221,7 +221,7 @@ GO_MAC_42="$(bash -c '. "$1"; go_mac 42 abc123 o/r' _ "$SCRIPT_DIR/../lib/go-gat
 }
 
 if [ "${HIMMEL_1495_SELF:-0}" = "1" ]; then
-    new_fixture "$ROOT/self"
+    new_fixture "$ALL_TMP/self"
     export GH_STUB_LOG="$TMP/armed-probe.log"; : > "$GH_STUB_LOG"
     export GH_STUB_MODE=unresolved
     probe_rc=0
@@ -1492,12 +1492,12 @@ t bb-pr-merge-sh-not-denied 0 Bash "bash scripts/handover/pr-merge.sh"
 
 run_group() {
   local t0=$SECONDS
-  new_fixture "$ROOT/$1"
+  new_fixture "$ALL_TMP/$1"
   "g_$1"
   echo "group $1: $((SECONDS - t0))s"
-  echo "$pass $fail" > "$ROOT/$1.count"
+  echo "$pass $fail" > "$ALL_TMP/$1.count"
 }
-lane() { local g; for g in "$@"; do (run_group "$g") > "$ROOT/$g.out" 2>&1; done; }
+lane() { local g; for g in "$@"; do (run_group "$g") > "$ALL_TMP/$g.out" 2>&1; done; }
 lane slow_gh &
 lane hang &
 lane pool xrepo &
@@ -1511,8 +1511,8 @@ lane trust_path &
 lane trust_read harness &
 wait
 for g in $(declare -F | sed -n 's/^declare -f g_//p'); do
-    cat "$ROOT/$g.out"
-    if read -r g_pass g_fail 2>/dev/null < "$ROOT/$g.count"; then
+    cat "$ALL_TMP/$g.out"
+    if read -r g_pass g_fail 2>/dev/null < "$ALL_TMP/$g.count"; then
         pass=$((pass+g_pass))
         fail=$((fail+g_fail))
     else
@@ -1520,14 +1520,14 @@ for g in $(declare -F | sed -n 's/^declare -f g_//p'); do
     fi
 done
 
-shim_libs=$(find "$ROOT" -name cr-merge-gate.sh) # old-term-ok: the retired name is the input under test
-if [ -n "$(find "$ROOT" -name review-merge-gate.sh | head -n 1)" ] && [ -z "$shim_libs" ]; then
+shim_libs=$(find "$ALL_TMP" -name cr-merge-gate.sh) # old-term-ok: the retired name is the input under test
+if [ -n "$(find "$ALL_TMP" -name review-merge-gate.sh | head -n 1)" ] && [ -z "$shim_libs" ]; then
     pass=$((pass+1)); echo "ok   no-fixture-lib-dir-holds-a-retired-gate-shim"
 else
     fail=$((fail+1)); echo "FAIL no-fixture-lib-dir-holds-a-retired-gate-shim: $shim_libs"
 fi
-shim_fns=$(find "$ROOT" -name go-gate.sh -exec grep -l '^console_leg()' {} +) # old-term-ok: the retired name is the input under test
-if [ -n "$(find "$ROOT" -name go-gate.sh | head -n 1)" ] && [ -z "$shim_fns" ]; then
+shim_fns=$(find "$ALL_TMP" -name go-gate.sh -exec grep -l '^console_leg()' {} +) # old-term-ok: the retired name is the input under test
+if [ -n "$(find "$ALL_TMP" -name go-gate.sh | head -n 1)" ] && [ -z "$shim_fns" ]; then
     pass=$((pass+1)); echo "ok   no-fixture-go-gate-defines-the-retired-function"
 else
     fail=$((fail+1)); echo "FAIL no-fixture-go-gate-defines-the-retired-function: $shim_fns"
