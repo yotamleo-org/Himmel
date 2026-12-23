@@ -244,6 +244,7 @@ scripts/cr/test-file-deferred-issues.sh	pr	trust-path
 scripts/cr/test-finding-reraise.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 scripts/cr/test-handover-bridge.sh	pr	trust-path
 scripts/cr/test-hermes-critic.sh	local	new since the audit, behaviour suite
+scripts/cr/test-impacted-suites-b.sh	pr	trust-path
 scripts/cr/test-impacted-suites.sh	pr	trust-path
 scripts/cr/test-install-cr-gate.sh	pr	trust-path
 scripts/cr/test-known-findings.sh	pr	trust-path
@@ -393,6 +394,7 @@ scripts/handover/chief-kit/test-append-results.sh	local	behaviour suite, 0 catch
 scripts/handover/chief-kit/test-auto-go-b.sh	pr	trust-path
 scripts/handover/chief-kit/test-auto-go-c.sh	pr	trust-path
 scripts/handover/chief-kit/test-auto-go-d.sh	pr	trust-path
+scripts/handover/chief-kit/test-auto-go-e.sh	pr	trust-path
 scripts/handover/chief-kit/test-auto-go.sh	pr	trust-path
 scripts/handover/chief-kit/test-board-section.sh	local	behaviour suite, new
 scripts/handover/chief-kit/test-board.sh	local	behaviour suite, 0 catches in the 400-PR audit window
