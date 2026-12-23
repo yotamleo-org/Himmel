@@ -298,7 +298,7 @@ case "$1" in
     --check)
         for s in $OX_LIST; do grep -Eq "^SUITE scripts/t/test-$s\.sh = (PASS|SKIP .+)\$" "$4" || exit 1; done
         printf '{"kind":"impacted","head":"%s","branch":"topic","status":"ok"}\n' "$(git rev-parse HEAD)" >> .git/cr-critic-scores.jsonl
-        cat "$4" ;;
+        cat "$4" ;; # read-sink-ok: test stub; $4 is the verdicts file the script under test wrote in its own scratch folder
     *) for s in $OX_LIST; do echo "scripts/t/test-$s.sh"; done ;;
 esac
 OXLIST
