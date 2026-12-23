@@ -1,0 +1,102 @@
+[
+  {"name": "a ready row", "id": "o1", "group": "ready", "rows": [
+    {"op": "add", "id": "o1", "kind": "step", "key": "PROJ-1", "text": "t", "actor": "operator", "action": "next-step", "next_action": "send it", "capability": "own-account", "due": "2027-02-01"}]},
+  {"name": "kind is not step", "id": "o1", "group": "notReady", "missing": "a step row", "rows": [
+    {"op": "add", "id": "o1", "kind": "ruling", "text": "t", "actor": "operator", "action": "next-step", "next_action": "send it", "capability": "own-account", "due": "2027-02-01"}]},
+  {"name": "actor is not operator", "id": "o1", "group": "none", "rows": [
+    {"op": "add", "id": "o1", "kind": "step", "text": "t", "actor": "chief", "action": "next-step", "next_action": "send it", "capability": "own-account", "due": "2027-02-01"}]},
+  {"name": "no action", "id": "o1", "group": "notReady", "missing": "action next-step", "rows": [
+    {"op": "add", "id": "o1", "kind": "step", "text": "t", "actor": "operator", "next_action": "send it", "capability": "own-account", "due": "2027-02-01"}]},
+  {"name": "another action", "id": "o1", "group": "notReady", "missing": "action next-step", "rows": [
+    {"op": "add", "id": "o1", "kind": "step", "text": "t", "actor": "operator", "action": "version-reconciliation", "next_action": "send it", "capability": "own-account", "due": "2027-02-01"}]},
+  {"name": "no next_action", "id": "o1", "group": "notReady", "missing": "next_action", "rows": [
+    {"op": "add", "id": "o1", "kind": "step", "text": "t", "actor": "operator", "action": "next-step", "capability": "own-account", "due": "2027-02-01"}]},
+  {"name": "an empty next_action", "id": "o1", "group": "notReady", "missing": "next_action", "rows": [
+    {"op": "add", "id": "o1", "kind": "step", "text": "t", "actor": "operator", "action": "next-step", "next_action": " ", "capability": "own-account", "due": "2027-02-01"}]},
+  {"name": "no reason", "id": "o1", "group": "notReady", "missing": "a reason", "rows": [
+    {"op": "add", "id": "o1", "kind": "step", "text": "t", "actor": "operator", "action": "next-step", "next_action": "send it", "due": "2027-02-01"}]},
+  {"name": "an unknown reason", "id": "o1", "group": "notReady", "missing": "a reason", "rows": [
+    {"op": "add", "id": "o1", "kind": "step", "text": "t", "actor": "operator", "action": "next-step", "next_action": "send it", "capability": "approval", "due": "2027-02-01"}]},
+  {"name": "no due", "id": "o1", "group": "notReady", "missing": "a due date", "rows": [
+    {"op": "add", "id": "o1", "kind": "step", "text": "t", "actor": "operator", "action": "next-step", "next_action": "send it", "capability": "own-account"}]},
+  {"name": "a due that is no date", "id": "o1", "group": "notReady", "missing": "a due date", "rows": [
+    {"op": "add", "id": "o1", "kind": "step", "text": "t", "actor": "operator", "action": "next-step", "next_action": "send it", "capability": "own-account", "due": "soon"}]},
+  {"name": "a closed source", "id": "o2", "group": "notReady", "missing": "its question is closed", "rows": [
+    {"op": "add", "id": "o1", "kind": "ruling", "text": "q", "actor": "operator"},
+    {"op": "close", "ref": "o1", "key": "PROJ-2"},
+    {"op": "add", "id": "o2", "kind": "step", "text": "t", "actor": "operator", "action": "next-step", "next_action": "send it", "capability": "own-account", "due": "2027-02-01", "answers": "o1"}]},
+  {"name": "a replaced source keeps the step ready", "id": "o2", "group": "ready", "rows": [
+    {"op": "add", "id": "o1", "kind": "ruling", "text": "q", "actor": "operator"},
+    {"op": "add", "id": "o2", "kind": "step", "text": "t", "actor": "operator", "action": "next-step", "next_action": "send it", "capability": "own-account", "due": "2027-02-01", "answers": "o1"},
+    {"op": "add", "id": "o3", "kind": "ruling", "text": "q again", "actor": "operator"},
+    {"op": "close", "ref": "o1", "key": "o3", "superseded_by": "o3"}]},
+  {"name": "a replaced source is covered under its new id", "id": "o3", "group": "covered", "rows": [
+    {"op": "add", "id": "o1", "kind": "ruling", "text": "q", "actor": "operator"},
+    {"op": "add", "id": "o2", "kind": "step", "text": "t", "actor": "operator", "action": "next-step", "next_action": "send it", "capability": "own-account", "due": "2027-02-01", "answers": "o1"},
+    {"op": "add", "id": "o3", "kind": "ruling", "text": "q again", "actor": "operator"},
+    {"op": "close", "ref": "o1", "key": "o3", "superseded_by": "o3"}]},
+  {"name": "a rewoken source keeps the step ready", "id": "o1", "group": "ready", "rows": [
+    {"op": "add", "id": "o2", "kind": "proof", "text": "p", "actor": "chief"},
+    {"op": "add", "id": "o1", "kind": "step", "text": "t", "actor": "operator", "action": "next-step", "next_action": "send it", "capability": "own-account", "due": "2027-02-01", "answers": "o2"},
+    {"op": "add", "id": "o3", "kind": "proof", "text": "p", "actor": "chief"},
+    {"op": "close", "ref": "o2", "key": "rewake:o3"}]},
+  {"name": "a covered operator row", "id": "o1", "group": "covered", "rows": [
+    {"op": "add", "id": "o1", "kind": "step", "text": "q", "actor": "operator"},
+    {"op": "add", "id": "o2", "kind": "step", "text": "t", "actor": "operator", "action": "next-step", "next_action": "send it", "capability": "own-account", "due": "2027-02-01", "answers": "o1"}]},
+  {"name": "a covered ruling row", "id": "o1", "group": "covered", "rows": [
+    {"op": "add", "id": "o1", "kind": "ruling", "text": "q", "actor": "operator"},
+    {"op": "add", "id": "o2", "kind": "step", "text": "t", "actor": "operator", "action": "next-step", "next_action": "send it", "capability": "own-account", "due": "2027-02-01", "answers": "o1"}]},
+  {"name": "a covered proof row that has a notice", "id": "o1", "group": "covered", "rows": [
+    {"op": "add", "id": "o1", "kind": "proof", "text": "p", "actor": "chief"},
+    {"op": "add", "id": "o2", "kind": "ruling", "text": "n", "actor": "operator", "action": "notify", "source_id": "o1"},
+    {"op": "add", "id": "o3", "kind": "step", "text": "t", "actor": "operator", "action": "next-step", "next_action": "send it", "capability": "own-account", "due": "2027-02-01", "answers": "o1"}]},
+  {"name": "an uncovered proof row with two notices is one item", "id": "o1", "group": "notReady", "missing": "a step row", "rows": [
+    {"op": "add", "id": "o1", "kind": "proof", "text": "p", "actor": "chief"},
+    {"op": "add", "id": "o2", "kind": "ruling", "text": "week 1", "actor": "operator", "action": "notify", "source_id": "o1"},
+    {"op": "add", "id": "o3", "kind": "ruling", "text": "week 2", "actor": "operator", "action": "notify", "source_id": "o1"}]},
+  {"name": "a notice without a source", "id": "o1", "group": "notReady", "missing": "a step row", "rows": [
+    {"op": "add", "id": "o1", "kind": "ruling", "text": "n", "actor": "operator", "action": "notify"}]},
+  {"name": "a notice about an operator row belongs to it", "id": "o1", "group": "notReady", "missing": "a step row", "rows": [
+    {"op": "add", "id": "o1", "kind": "ruling", "text": "q", "actor": "operator"},
+    {"op": "add", "id": "o2", "kind": "ruling", "text": "n", "actor": "operator", "action": "notify", "source_id": "o1"}]},
+  {"name": "a notice about a ticket key", "id": "PROJ-3", "group": "notReady", "missing": "a step row", "rows": [
+    {"op": "add", "id": "o1", "kind": "ruling", "text": "n", "actor": "operator", "action": "notify", "source_id": "PROJ-3"}]},
+  {"name": "a notice about the ready row's ticket key", "id": "PROJ-3", "group": "covered", "rows": [
+    {"op": "add", "id": "o1", "kind": "ruling", "text": "n", "actor": "operator", "action": "notify", "source_id": "PROJ-3"},
+    {"op": "add", "id": "o2", "kind": "step", "key": "PROJ-3", "text": "t", "actor": "operator", "action": "next-step", "next_action": "send it", "capability": "own-account", "due": "2027-02-01"}]},
+  {"name": "a step as the proof check writes it", "id": "o2", "group": "notReady", "missing": "next_action", "rows": [
+    {"op": "add", "id": "o1", "kind": "proof", "text": "v", "actor": "chief", "action": "validate-proof"},
+    {"op": "add", "id": "o2", "kind": "step", "key": "PROJ-4", "text": "t", "actor": "operator", "action": "next-step", "capability": "own-account", "wake": "w", "due": "2027-02-01", "source_id": "o1"},
+    {"op": "close", "ref": "o1", "key": "PROJ-4"}]},
+  {"name": "the same step with next_action and a reason", "id": "o2", "group": "ready", "rows": [
+    {"op": "add", "id": "o1", "kind": "proof", "text": "v", "actor": "chief", "action": "validate-proof"},
+    {"op": "add", "id": "o2", "kind": "step", "key": "PROJ-4", "text": "t", "actor": "operator", "action": "next-step", "next_action": "run it", "capability": "agents-refused", "wake": "w", "due": "2027-02-01", "source_id": "o1"},
+    {"op": "close", "ref": "o1", "key": "PROJ-4"}]},
+  {"name": "a ready row another ready row names is covered", "id": "o1", "group": "covered", "rows": [
+    {"op": "add", "id": "o1", "kind": "step", "text": "a", "actor": "operator", "action": "next-step", "next_action": "send it", "capability": "own-account", "due": "2027-02-01"},
+    {"op": "add", "id": "o2", "kind": "step", "text": "b", "actor": "operator", "action": "next-step", "next_action": "send it", "capability": "own-account", "due": "2027-02-01", "answers": "o1"}]},
+  {"name": "the ready row that names it stays ready", "id": "o2", "group": "ready", "rows": [
+    {"op": "add", "id": "o1", "kind": "step", "text": "a", "actor": "operator", "action": "next-step", "next_action": "send it", "capability": "own-account", "due": "2027-02-01"},
+    {"op": "add", "id": "o2", "kind": "step", "text": "b", "actor": "operator", "action": "next-step", "next_action": "send it", "capability": "own-account", "due": "2027-02-01", "answers": "o1"}]},
+  {"name": "rows that name each other: the first stays ready", "id": "o1", "group": "ready", "rows": [
+    {"op": "add", "id": "o1", "kind": "step", "text": "a", "actor": "operator", "action": "next-step", "next_action": "send it", "capability": "own-account", "due": "2027-02-01", "answers": "o2"},
+    {"op": "add", "id": "o2", "kind": "step", "text": "b", "actor": "operator", "action": "next-step", "next_action": "send it", "capability": "own-account", "due": "2027-02-01", "answers": "o1"}]},
+  {"name": "rows that name each other: the second stays ready", "id": "o2", "group": "ready", "rows": [
+    {"op": "add", "id": "o1", "kind": "step", "text": "a", "actor": "operator", "action": "next-step", "next_action": "send it", "capability": "own-account", "due": "2027-02-01", "answers": "o2"},
+    {"op": "add", "id": "o2", "kind": "step", "text": "b", "actor": "operator", "action": "next-step", "next_action": "send it", "capability": "own-account", "due": "2027-02-01", "answers": "o1"}]},
+  {"name": "a notice whose source is closed", "id": "o1", "group": "none", "rows": [
+    {"op": "add", "id": "o1", "kind": "proof", "text": "p", "actor": "chief"},
+    {"op": "add", "id": "o2", "kind": "ruling", "text": "n", "actor": "operator", "action": "notify", "source_id": "o1"},
+    {"op": "close", "ref": "o1", "key": "PROJ-5"}]},
+  {"name": "a notice whose source was rewoken", "id": "o3", "group": "notReady", "missing": "a step row", "rows": [
+    {"op": "add", "id": "o1", "kind": "proof", "text": "p", "actor": "chief"},
+    {"op": "add", "id": "o2", "kind": "ruling", "text": "n", "actor": "operator", "action": "notify", "source_id": "o1"},
+    {"op": "add", "id": "o3", "kind": "proof", "text": "p", "actor": "chief"},
+    {"op": "close", "ref": "o1", "key": "rewake:o3"}]},
+  {"name": "a rewoken source that a ready step answers", "id": "o3", "group": "covered", "rows": [
+    {"op": "add", "id": "o1", "kind": "proof", "text": "p", "actor": "chief"},
+    {"op": "add", "id": "o2", "kind": "ruling", "text": "n", "actor": "operator", "action": "notify", "source_id": "o1"},
+    {"op": "add", "id": "o3", "kind": "proof", "text": "p", "actor": "chief"},
+    {"op": "close", "ref": "o1", "key": "rewake:o3"},
+    {"op": "add", "id": "o4", "kind": "step", "text": "t", "actor": "operator", "action": "next-step", "next_action": "send it", "capability": "own-account", "due": "2027-02-01", "answers": "o3"}]}
+]
