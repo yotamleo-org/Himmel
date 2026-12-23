@@ -355,7 +355,7 @@ before="$(cat "$MB/owed.jsonl")"
 out="$(bash "$TOWE" close --bucket "$MB" --id o1 --key "$C2" --merged 2>&1)"; rc=$?
 check "11781 a merge claim with a commit that is not on origin/main exits 2" "$rc" "2"
 contains "11781 the refusal names origin/main" "$out" "not a commit reachable from origin/main"
-git_t branch origin/main "$C2"
+git_t branch origin/main "$C2" || fail "11781 fixture: no local branch named origin/main"
 bash "$TOWE" close --bucket "$MB" --id o1 --key "$C2" --merged >/dev/null 2>&1; rc=$?
 check "11781 a local branch named origin/main does not stand in for it" "$rc" "2"
 bash "$TOWE" close --bucket "$MB" --id o1 --key ACME-1 --merged >/dev/null 2>&1; rc=$?
@@ -365,6 +365,8 @@ bash "$TOWE" close --bucket "$MB" --id o1 --key "$(printf '%s' "$C1" | cut -c1-1
 check "11781 control: a merge claim with a commit on origin/main closes" "$rc" "0"
 bash "$TOWE" close --bucket "$MB" --id o2 --key "$C2" >/dev/null 2>&1; rc=$?
 check "11781 control: without --merged a commit off main still closes" "$rc" "0"
+bash "$TOWE" correct --bucket "$MB" --id o2 --field key --value "$C1" --reason r --merged >/dev/null 2>&1; rc=$?
+check "11781 --merged on another command than close exits 2" "$rc" "2"
 
 S2="$WORK/s2-bucket"; mkdir -p "$S2"
 S2F="$S2/owed.jsonl"

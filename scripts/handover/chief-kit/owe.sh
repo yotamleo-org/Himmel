@@ -53,6 +53,7 @@ while [ "$#" -gt 0 ]; do
         *) usage ;;
     esac
 done
+[ "$MERGED" -eq 0 ] || [ "$CMD" = close ] || usage
 if [ "$METADATA_STDIN" -eq 1 ]; then
     { [ "$CMD" = add ] || [ "$CMD" = close ] || [ "$CMD" = replace ]; } && [ "$HAVE_METADATA" -eq 0 ] || usage
     if ! METADATA=$(python3 -c 'import json,sys
@@ -363,7 +364,7 @@ case "$CMD" in
         case "$KEY" in ''|*[[:space:]]*|*$'\037'*) echo "owe: close needs --key (a ticket key, sha or decision id), one word" >&2; exit 2 ;; esac
         ! not_a_commit "$KEY" || refuse_not_a_commit "$KEY"
         if [ "$MERGED" -eq 1 ] && ! on_origin_main "$KEY"; then
-            echo "owe: --merged claims a merge, but '$KEY' is not a commit reachable from origin/main in this checkout; run git fetch origin main and pass the sha the merge put on main (a squash merge has its own sha)" >&2
+            echo "owe: --merged claims a merge, but '$KEY' is not a commit reachable from origin/main in this checkout; run git fetch origin main:refs/remotes/origin/main and pass the sha the merge put on main (a squash merge has its own sha)" >&2
             exit 2
         fi
         case "$KEY" in rewake:*) echo "owe: a 'rewake:' key is written only by owe.sh rewake" >&2; exit 2 ;; esac
