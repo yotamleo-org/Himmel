@@ -789,12 +789,12 @@ describe('signed minerva specs', () => {
       expect(sections[1], 'the two sections are byte-equal').toBe(sections[0]);
     });
 
-    it('capped carry v2 docs: each chief doc section opens with the imperative not-yet sentence, in its first paragraph (a driver-ruled row beyond the frozen matrix)', () => {
-      const notYet = '**Do not use this route for any real signing until the operator has approved live issuance (item 6); until then every command below is for fixtures only.**';
+    it('capped carry v2 docs: each chief doc section opens with the gate-status sentence, in its first paragraph (a driver-ruled row beyond the frozen matrix)', () => {
+      const gate = '**This route is live for real signing: the issuance gate (item 6) is met.**';
       for (const rel of CHIEF_DOCS) {
         const lines = (docSection(chiefDoc(rel)) as string).split('\n');
         const first = lines.slice(2, lines.findIndex((l, i) => i > 2 && l === '')).join(' ');
-        expect(first.startsWith(notYet), `${rel}: the first paragraph of the section opens with the sentence`).toBe(true);
+        expect(first.startsWith(gate), `${rel}: the first paragraph of the section opens with the sentence`).toBe(true);
       }
     });
   });
