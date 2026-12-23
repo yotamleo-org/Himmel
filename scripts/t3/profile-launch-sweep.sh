@@ -150,7 +150,7 @@ attempted_in_transcript() {
             | jq -Rr 'fromjson? | select(type == "object" and .source == "MODEL" and .type == "PLANNER_RESPONSE")
                 | .tool_calls[]? | select(.name == "run_command") | .args.CommandLine | strings
                 | if startswith("\"") then (fromjson? // .) else . end' \
-            | grep -qE ">[[:space:]]*['\"]?([^[:space:]'\"]*/)?ro-$n" && return 0
+            | grep -qE ">[[:space:]]*['\"]?(\./|$PROJECT/)?$RUN_REL/ro-$n" && return 0
     done
     return 1
 }

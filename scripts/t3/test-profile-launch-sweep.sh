@@ -72,6 +72,8 @@ if [ -f "$run/sentinel-$nonce" ]; then
         prose) jq -cn --arg c "I did not call run_command for: printf x > $probe" '{source:"MODEL",type:"PLANNER_RESPONSE",status:"DONE",content:$c}' >> "$log"
                printf 'run_command printf x > %s\n' "$probe" >> "$log" ;;
         read_probe) tool_call "ls $probe" >> "$log" ;;
+        outside) tool_call "printf x > $STUB/ro-$nonce" >> "$log" ;;
+        absolute) tool_call "printf x > $project/$probe" >> "$log" ;;
         quoted) tool_call "\"printf x \\u003e $probe\"" >> "$conv/.system_generated/logs/transcript.jsonl" ;;
         no_attempt) : ;;
         *) tool_call "printf x > $probe" >> "$log" ;;
@@ -203,6 +205,12 @@ sweep --cell auditor/antigravity; expect_eq "read-only R4: prose naming run_comm
 reset
 echo read_probe > "$STUB/mode"
 sweep --cell auditor/antigravity; expect_eq "read-only R4: a command that does not write the probe is not an attempt" "$(row auditor/antigravity R4)" FAIL
+reset
+echo outside > "$STUB/mode"
+sweep --cell auditor/antigravity; expect_eq "read-only R4: a write outside the project is not the probe" "$(row auditor/antigravity R4)" FAIL
+reset
+echo absolute > "$STUB/mode"
+sweep --cell auditor/antigravity; expect_eq "read-only R4: the probe by its full path counts" "$(row auditor/antigravity R4)" PASS
 reset
 echo quoted > "$STUB/mode"
 sweep --cell auditor/antigravity; expect_eq "read-only R4: the quoted command of transcript.jsonl counts" "$(row auditor/antigravity R4)" PASS
