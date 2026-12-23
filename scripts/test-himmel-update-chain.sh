@@ -31,7 +31,7 @@
 # Bash 3.2 compatible.
 
 set -euo pipefail
-export HIMMEL_UPDATE_VERBOSE=1
+export HIMMEL_UPDATE_VERBOSE=1 npm_config_fetch_retries=0
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
@@ -426,6 +426,10 @@ run_10 "not-enabled: bypass daemon is off, turn it on from your shell: himmelctl
 assert_eq "bypass_daemon off: the update exits 0" "0" "$rc_10"
 assert_contains "bypass_daemon off: the row is skipped" "bypass_daemon  *skipped" "$out_10"
 assert_contains "bypass_daemon off: names the one command" "himmelctl bypass on" "$out_10"
+
+run_10 "deferred: a request you approved is still running" 0 --only bypass_daemon
+assert_eq "RED 10860 bypass_daemon deferred: the update exits 0" "0" "$rc_10"
+assert_contains "RED 10860 bypass_daemon deferred: the row is skipped with the reason" "bypass_daemon  *skipped  *a request you approved is still running" "$out_10"
 
 run_10 "current" 0 --only bypass_daemon
 assert_eq "bypass_daemon current: the update exits 0" "0" "$rc_10"
