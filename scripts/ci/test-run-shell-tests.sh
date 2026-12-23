@@ -3239,7 +3239,7 @@ SHEOF
   done
 }
 pj_run() {
-  (cd "$pj/tree" && env -u SUITE_JOBS -u SUITE_SANDBOX -u SUITE_PARALLEL_DENY -u GITHUB_ACTIONS -u HIMMEL_CANARY_HOME \
+  (cd "$pj/tree" && env -u SUITE_JOBS -u SUITE_SANDBOX -u SUITE_PARALLEL_DENY -u SUITE_LOCK_WAIT -u SUITE_TIMEOUT -u GITHUB_ACTIONS -u HIMMEL_CANARY_HOME \
     HOME="$pj/home" PATH="$pj/bin:$PATH" PJ_CPUS="${pj_cpus:-4}" HIMMEL_SUITE_SEMAPHORE_DIR="$pj/sem" SUITE_SLOTS=1 "$@")
 }
 pj_runner=scripts/ci/run-shell-tests.sh
