@@ -44,10 +44,29 @@ node scripts/qa/qa-verdict.mjs <bundle.json> [--json]    # 0 valid, 1 refused, 2
 | `MODEL-ONLY` | A model witness that real code does not show, or that was not replayed | 0 |
 | `INCONCLUSIVE` | A reason | 0 |
 | `OUT` | Nothing in the change is covered | 0 |
+| `NOT-REPRODUCED` | The command, the expected behaviour and the symptom, two finished runs from a clean checkout without the symptom, the full commit and a hashed log for each run. It names no root cause | 0 |
 
 A verdict made of prose is refused. A missing or wrong Java, jar or model, a timeout, a crash or a full suite queue is an infrastructure fault. It gives `INCONCLUSIVE`, or `MODEL-ONLY` with `not-replayed` when the model already had a witness. It is never a product failure.
 
 A run that writes more than 16 MiB of log is stopped with its process group. It is an infrastructure fault, even when the captured part holds failure lines or a model witness.
+
+## Reproduce first
+
+Before a fix starts, run the reported failure on unpatched code.
+
+```bash
+node scripts/qa/qa-reproduce.mjs --ticket <KEY> --rev <rev> --expected <text> --symptom <regex> --class <class> --out <new dir> [--cwd <dir>] [--timeout <s>] [--json] -- <command...>
+```
+
+The command runs twice, each time in its own clean checkout of the commit with its own home and scratch, and uncommitted edits never reach it. `--class` is the caller's reading of the kind of bug.
+
+| Exit | Verdict | What the worker does |
+|---|---|---|
+| 0 | `PREEXISTING`, with `base` and `head` both that commit | The bug is real there and a fix may start. The root cause is not diagnosed |
+| 1 | `NOT-REPRODUCED` | Stop and write no fix |
+| 2 | `INCONCLUSIVE`, or an error | Flaky, cannot start, killed, out of time or no suite slot. Never read it as not reproduced |
+
+A command that fails for a reason other than the symptom still counts as finished. The verdict then says so, and its logs must be read before it is accepted.
 
 ## Model replay
 

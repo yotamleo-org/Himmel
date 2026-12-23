@@ -9,7 +9,7 @@ import { followDuplicates, ledgerPath, readLedger } from './qa-ledger.mjs';
 export const BREAKER = { window_prs: 20, false_alerts: 2 };
 export const ENOUGH = { prs: 20, confirmed: 3 };
 
-const CONCLUSIVE = ['CONFIRMED', 'PREEXISTING', 'CLEAR-BOUNDED'];
+const CONCLUSIVE = ['CONFIRMED', 'PREEXISTING', 'CLEAR-BOUNDED', 'NOT-REPRODUCED'];
 const ratio = (n, d) => (d === 0 ? null : n / d);
 export function percentile(values, p) {
   if (values.length === 0) return null;
