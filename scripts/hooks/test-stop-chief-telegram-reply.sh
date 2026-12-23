@@ -317,6 +317,7 @@ runs=(
     "$ACK_CMD 2>&1 && echo ok"
     "git status; $ACK_CMD > /x/o.log"
     "$ACK_CMD;"
+    "result=\$($ACK_CMD)"
     "$REPLY_CMD 2>&1 | grep -v usage | tail -3 | cut -c1-200"
 )
 for cmd in "${runs[@]}"; do
@@ -336,7 +337,7 @@ for cmd in "${quoted[@]}"; do
 done
 t3_idle t6; a_call "$ACK_CMD" c1 true; stop_t
 expect_block "T6 an ack that failed or was refused does not count"
-for cmd in "$ACK_CMD || true" "$ACK_CMD; echo done" "$ACK_CMD | grep -q ok" "$ACK_CMD &" "true || $ACK_CMD" "true || ($ACK_CMD)"; do
+for cmd in "$ACK_CMD || true" "$ACK_CMD; echo done" "$ACK_CMD | grep -q ok" "$ACK_CMD &" "true || $ACK_CMD" "true || ($ACK_CMD)" "! $ACK_CMD;"; do
     t3_idle t6c; a_call "$cmd" c1; stop_t
     expect_block "T6 an ack whose failure the call would hide does not count: ${cmd##*chief-route.ts}"
 done
