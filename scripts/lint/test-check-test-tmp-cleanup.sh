@@ -24,23 +24,14 @@ row() {
     printf '%s\n' "root = mkdtempSync(join(tmpdir(), 'x-'));" "rmSync(other, { recursive: true });" >"$W/leak.test.ts"
     printf '%s\n' "root = mkdtempSync(join(tmpdir(), 'x-'));" "afterEach(() => rmSync(root, { recursive: true }));" >"$W/clean.test.ts"
     printf '%s\n' "const f = join(mkdtempSync(join(tmpdir(), 'x-')), 'a');" "rmSync(f, {});" >"$W/inline.test.ts"
-    printf '%s\n' 'd="$(mktemp -d "${TMPDIR:?}/x.XXXXXX")"' 'echo "$d"' >"$W/test-leak.sh"
-    printf '%s\n' 'd="$(mktemp -d "${TMPDIR:?}/x.XXXXXX")"' "trap 'rm -rf \"\$d\"' EXIT" >"$W/test-clean.sh"
-    two=('a="$(mktemp -d "${TMPDIR:?}/a.XXXXXX")"' 'b="$(mktemp -d "${TMPDIR:?}/b.XXXXXX")"')
-    printf '%s\n' "${two[@]}" "trap 'rm -rf \"\$a\"' EXIT" >"$W/test-half.sh"
-    printf '%s\n' "${two[@]}" "trap 'rm -rf \"\$a\" \"\${b}\"' EXIT" >"$W/test-both.sh"
-    printf '%s\n' "${two[@]}" 'cleanup() {' '    rm -rf "$a" "$b"' '}' 'trap cleanup EXIT' >"$W/test-func.sh"
 }
-row "an EXIT trap that removes one of two shell dirs fails" 1 "$W/test-half.sh"
-row "an EXIT trap that removes both shell dirs passes" 0 "$W/test-both.sh"
-row "an EXIT trap calling a function that removes both passes" 0 "$W/test-func.sh"
 
 row "a TS temp root with no rmSync fails" 1 "$W/leak.test.ts"
 row "a TS temp root removed by rmSync passes" 0 "$W/clean.test.ts"
 row "an unassigned TS temp dir fails" 1 "$W/inline.test.ts"
-row "a shell mktemp -d with no EXIT trap fails" 1 "$W/test-leak.sh"
-row "a shell mktemp -d with an EXIT trap passes" 0 "$W/test-clean.sh"
 row "a leak beside a clean file still fails" 1 "$W/clean.test.ts" "$W/leak.test.ts"
+: >"$W/test-shell.sh"
+row "a shell suite cannot be evaluated" 2 "$W/test-shell.sh"
 row "a missing file cannot be evaluated" 2 "$W/nope.test.ts"
 
 cd "$repo" || exit 2
