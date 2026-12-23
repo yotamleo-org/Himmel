@@ -61,6 +61,7 @@ age_file() {
 }
 
 mkdir -p "$W/proc" "$W/bin" "$W/wt" "$W/handover-root"
+export HANDOVER_DIR="$W/handover-root"
 CALLS="$W/calls.log"
 
 REPO_ROOT="$(git -C "$HERE" rev-parse --show-toplevel 2>/dev/null)" || REPO_ROOT=""
@@ -70,6 +71,8 @@ if [ -z "$REPO_ROOT" ]; then
 fi
 pre_handovers=absent
 [ -n "$REPO_ROOT" ] && [ -e "$REPO_ROOT/handovers" ] && pre_handovers=present
+CWD_REPO="$W/cwd-repo"
+{ git init -q "$CWD_REPO" && cd "$CWD_REPO"; } || { echo "FAIL - no-leak: cannot enter a fresh repo at $CWD_REPO"; exit 1; }
 
 mkcmdline() {
     local pid="$1"; shift
@@ -2658,7 +2661,12 @@ rm -f "$O9662" "$R9662"
 
 post_handovers=absent
 [ -n "$REPO_ROOT" ] && [ -e "$REPO_ROOT/handovers" ] && post_handovers=present
-check "no-leak: this suite left no handovers/ dir behind in the repo root" "$post_handovers" "$pre_handovers"
+check "no-leak: this suite made no handovers/ dir in the repo it runs from" "$([ -e "$CWD_REPO/handovers" ] && echo present || echo absent)" "absent"
+if [ "$pre_handovers" = present ]; then
+    echo "skip - no-leak: the checkout already had handovers/, so this run cannot judge it"
+else
+    check "no-leak: this suite left no handovers/ dir behind in the repo root" "$post_handovers" "$pre_handovers"
+fi
 
 echo "----"
 PKEY=ACME-9848
