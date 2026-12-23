@@ -70,7 +70,6 @@ const big = await server(60_000);
 const before = await big.peak(), res = await big.get("/api/tool-health", 60_000), body: any = res && await res.json(), grown = await big.peak() - before;
 ok = verdict("every refusal is joined to its transcript", body?.guard_fp?.joined === chain.length, `${body?.guard_fp?.joined ?? "none"} of ${chain.length}`) && ok;
 ok = verdict("the server stays small at its peak", grown < 100, grown < 100 ? "grew by less than 100 MB" : "grew by more than 100 MB") && ok;
-console.log(`     measured peak growth: ${Math.round(grown)} MB`);
 big.end();
 
 if (spawnSync("mkfifo", [ledger]).status !== 0) { console.log("no fifo"); process.exit(2); }
