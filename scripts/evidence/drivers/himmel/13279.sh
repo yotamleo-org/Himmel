@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# verify: feature
 # evidence: Each config watcher pass counts in one row per day with its first and last run, failures and alerts, so a quiet week and a stopped watcher no longer look the same; the week command names each gap of more than ten minutes, a real loss still alerts, and no setting's value is recorded. https://github.com/yotamleo-org/Himmel
 # not-shown: seven full days of passes on the operator's station, which need the merged watcher to run for a week
 # mutate: scripts/lib/config-audit.sh:747
