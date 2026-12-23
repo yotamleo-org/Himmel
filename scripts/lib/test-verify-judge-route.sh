@@ -209,6 +209,27 @@ out=$(nopr --branch-disposition false); check 'a disposition flag other than tru
 has 'disposition flag reason' "$out" 'invalid branch-disposition'
 out=$(verify --bound-from branch/judge.md --branch-disposition true); check 'the disposition flag with a PR is refused' "$?" 2
 has 'disposition with PR reason' "$out" 'invalid branch-disposition'
+disp() {
+    ( cd "$FX" && node "$VERIFY" "$ROUTE" "$SHA" "$CLAUDE_CODE_SESSION_ID" --branch "${DBRANCH:-feat/codex-work}" \
+        --model gemini-4-carbon --provider gemini --effort high --repo "${DREPO:-$NWO}" --bound-from branch/judge.md --branch-disposition true 2>&1 )
+}
+out=$(DREPO=github.com/nobody/other disp); check 'the disposition refuses another repo' "$?" 2
+has 'other repo reason' "$out" 'repo or PR does not match'
+out=$(DBRANCH=feat/gemini-work disp); check 'the disposition refuses another branch' "$?" 2
+has 'other branch reason' "$out" 'branch'
+cp "$src" "$TMP/src.bak"; echo x >> "$src"
+out=$(disp); check 'the disposition refuses an edited verdict' "$?" 2
+has 'edited verdict reason' "$out" 'digest'
+cp "$TMP/src.bak" "$src"
+cp "$LOGS/judge-question-branch.txt" "$TMP/q.bak"; echo x >> "$LOGS/judge-question-branch.txt"
+out=$(disp); check 'the disposition refuses an edited question' "$?" 2
+has 'edited question reason' "$out" 'question is missing or was changed'
+cp "$TMP/q.bak" "$LOGS/judge-question-branch.txt"
+sign_record "${v2/scope=branch pr=- head=$SHA branch=feat\/codex-work base=main/scope=pr pr=201 head=$SHA branch=feat\/codex-work base=-}" 2
+out=$(disp); check 'the disposition refuses a PR-scoped record' "$?" 2
+has 'PR-scoped reason' "$out" 'repo or PR does not match'
+sign_record "$v2" 2
+out=$(disp); check 'the restored branch record verifies' "$?" 0
 out=$(cd "$FX" && node "$VERIFY" --bind-check "$ROUTE" "$SHA" 201 "$NWO" feat/codex-work main "$src")
 check 'v2 bind-check' "$?" 0
 sign_record "$v2" 1
@@ -368,6 +389,17 @@ check "26. a verdict that is not the recorded source is refused" "$rc" 2
 has "26b. names bound-from" "$out" "bound-from"
 out="$(route_check "$PSNAP")"; rc=$?
 check "27. without the disposition mode it stays refused" "$rc" 2
+printf 'VETO-FIXTURE: rule.\n' > "$TMP/qveto.md"
+VPREPR="$(mk_route "$SHA")"
+out="$(cd "$FX" && PATH="$TMP/bin:$PATH" bash "$JUDGE_CALL" --qid prepr-veto --base main --head "$SHA" --question-file "$TMP/qveto.md" \
+    --model gemini-4-carbon --max-budget-usd 0.10 --effort high --branch feat/codex-work --route-id "$VPREPR" 2>&1)"; rc=$?
+check "28. judge-call records a PR-less branch NO-GO" "$rc" 0
+[ "$rc" -eq 0 ] || echo "$out"
+VFILE="$(jq -r .verdict_path "$LOGS/judge-call-prepr-veto.json" 2>/dev/null)"
+# shellcheck source=scripts/lib/go-gate.sh
+out="$(cd "$FX" && . "$GO_GATE" && go_check_verdict_route "$(cat "$VFILE")" "$REPO" "$SHA" prepr-veto cross-family "$FX" branch-disposition "prepr-veto/${VFILE##*/}" 2>&1)"; rc=$?
+check "29. the disposition refuses a NO-GO" "$rc" 2
+has "29b. names the NO-GO" "$out" "NO-GO"
 
 echo "pass=$pass fail=$fail"
 [ "$fail" -eq 0 ]
