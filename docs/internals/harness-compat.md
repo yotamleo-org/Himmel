@@ -115,17 +115,15 @@ bash scripts/codex/hook-smoke-demo.sh --codex-only --keep   # one harness, keep 
 ```
 
 It clones the checkout under test into a throwaway dir under the scratch root —
-so a broken hook set can never touch the real checkout — and runs four checks:
+so a broken hook set can never touch the real checkout — and runs three checks:
 
 | check | what it proves |
 |---|---|
-| `codex-exec` | a real `codex exec` turn (a shell call plus a file read) exits 0, proves both tool calls, and emits no hook-failure banner in stdout/stderr or the session rollout |
-| `codex-replay` | **unavailable**: it needs the hook-replay probe, which was Windows-only and is removed with Windows. It was the positive control that every project hook **executes** (separating "clean" from "never fired") |
+| `codex-exec` | a real `codex exec` turn (a shell call plus a file read) exits 0, proves both tool calls, and emits no hook-failure banner in stdout/stderr or the session rollout. A project hook must also have fired: the runner adds a witness line, stamped with a per-run token, to the clone's `.codex/run-hook.sh`, and that line is the positive control. No witness, only another run's witness, or one naming no hook of `.codex/hooks.json` is a FAIL saying which |
 | `claude-print` | the same turn under `claude -p --model haiku` (gated on the subscription usage budget via `usage-preflight.sh`; skips on `SKIPPED-BANK`/`BANK-STALE`) |
 | `claude-replay` | every `run-hook-with-bash.js` PreToolUse entry in `.claude/settings.json` is fed a canned benign payload and must exit **0** |
 
-The two replay checks are deliberately asymmetric. `codex-replay` covers every
-event; `claude-replay` covers PreToolUse only — that is where the guardrails
+`claude-replay` covers PreToolUse only — that is where the guardrails
 live, and it is the one event whose payload can be synthesised without side
 effects (a Stop/SessionEnd replay would drive `speak-reply` and the wiki writer
 against a fabricated session). The other Claude events are still exercised:
@@ -141,11 +139,8 @@ check does not care *which* tool did the read: Codex has no `Read` tool at all
 (see the Codex deep-dive below), and either route fires the PreToolUse chain,
 which is what is under test.
 
-Exit 0 = all ran checks clean, 1 = a check failed, 2 = nothing ran, or an agent check
-ran without its replay check (both vacuous-pass guards), or a usage error.
-While `codex-replay` is unavailable (a later cleanup removes it), any run in which
-`codex-exec` actually runs exits 2, since it has no positive control; a skipped
-`codex-exec` does not count.
+Exit 0 = all ran checks clean, 1 = a check failed, 2 = nothing ran, `claude-print`
+ran without `claude-replay` (both vacuous-pass guards), or a usage or setup error.
 `scripts/codex/test-hook-smoke-demo.sh` pins the runner's own contract with
 stubbed `claude`/`codex`/`pwsh` — it never spends a token.
 
@@ -157,7 +152,10 @@ Three non-obvious things the runner depends on, in both directions:
   fresh clone at a fresh path is untrusted and its hooks would silently **not
   run** — a vacuous pass. That is why the codex check passes
   `--dangerously-bypass-hook-trust`: the hook source is one the runner just
-  cloned itself from the checkout under test.
+  cloned itself from the checkout under test. Folder trust is separate: Codex
+  lists no project hooks for an untrusted folder, so the runner also passes
+  `-c projects={"<clone>"={trust_level="trusted"}}` on that one command line and
+  saves nothing.
 - **The Claude check's untrusted workspace is a feature.** Claude prints
   `Ignoring N permissions.allow entries … not been trusted` and runs with no
   allow-list, so the only thing left that can approve the `git log` call is
