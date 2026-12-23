@@ -2,7 +2,7 @@
 # evidence: the history-comment gate refuses an added history comment and an added Himmel release number, and still passes an action pin tag and an issue number inside data.
 # verify: fix
 # mutate: scripts/lint/check-history-comments.sh::release=$(git show "$spec")
-# not-shown: CI's base-copy run of the gate and the whole-tree one-shot check
+# not-shown: CI's base-copy run of the gate and the whole-tree one-shot check (https://github.com/yotamleo-org/Himmel)
 set -uo pipefail
 
 cd "${EVIDENCE_REPO:-.}" || exit 2
