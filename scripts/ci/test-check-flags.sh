@@ -60,8 +60,9 @@ fi
 
 t="$(tree latin1)"
 latin1="scripts/handover/chief-kit/$(printf '\374').sh"
-printf '#!/usr/bin/env bash\nhimmel_flag alpha\nhimmel_flag beta\n' > "$t/$latin1"
-if git -C "$t" init -q && git -C "$t" add "$latin1"; then
+if [ "$(uname -s)" = Darwin ]; then
+    printf 'SKIP: a tracked name that is not valid UTF-8 is scanned under a UTF-8 locale (APFS rejects non-UTF-8 names)\n'
+elif printf '#!/usr/bin/env bash\nhimmel_flag alpha\nhimmel_flag beta\n' > "$t/$latin1" && git -C "$t" init -q && git -C "$t" add "$latin1"; then
     LC_ALL=C.UTF-8 expect_rc "a tracked name that is not valid UTF-8 is scanned under a UTF-8 locale" "$t" 1 "unregistered: beta"
 else
     fail "a tracked name that is not valid UTF-8 is scanned under a UTF-8 locale (fixture git setup failed)"

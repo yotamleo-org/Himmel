@@ -1,0 +1,11 @@
+[Unit]
+Description=himmel merge runner, 60 seconds after the last pass ended
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=60s
+AccuracySec=5s
+Unit=himmel-merge-runner.service
+
+[Install]
+WantedBy=timers.target
