@@ -119,7 +119,7 @@ case "$mergeable" in
         fi
         if [ "$mergeable_rc" -eq 0 ]; then
             diff_rc=0
-            push_diff=$(git diff "origin/$base...$head" --no-color --no-ext-diff 2>/dev/null) || diff_rc=$?
+            push_diff=$(git diff "origin/$base...$head" --no-color --no-ext-diff --no-textconv 2>/dev/null) || diff_rc=$?
             if [ "$diff_rc" -eq 0 ] \
                && ! { grep -qE '^\+<{7,} ' <<< "$push_diff" \
                       && grep -qE '^\+>{7,} ' <<< "$push_diff"; }; then

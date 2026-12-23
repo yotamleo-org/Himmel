@@ -117,7 +117,7 @@ cat >"$FAKE_GIT_BIN/git" <<EOF
 if [ "\$1" = "fetch" ]; then
     [ "\${FAKE_GIT_FETCH_FAIL:-0}" = "1" ] && exit 1
     [ -z "\${FAKE_GIT_FETCH_MOVES_TO:-}" ] || [[ "\$*" != *:refs/remotes/origin/main ]] \
-        || exec "$REAL_GIT" update-ref refs/remotes/origin/main "\$FAKE_GIT_FETCH_MOVES_TO"
+        || "$REAL_GIT" update-ref refs/remotes/origin/main "\$FAKE_GIT_FETCH_MOVES_TO"
     exit 0
 fi
 if [ "\$1" = "merge-tree" ] && [[ "\$3" == origin/* ]] && [ -n "\${FAKE_GIT_MERGE_TREE_RC:-}" ]; then
@@ -301,9 +301,8 @@ hook_case "base moved in an unrelated file -> allowed" 0 feat/resolved
 assert_contains "unrelated-move allow says provably stale" "provably stale" "$out"
 hook_case "base moved, pushed change has markers -> refused" 1 feat/resolved-markers
 hook_case "base moved, pushed change has longer markers -> refused" 1 feat/resolved-long-markers
-git -C "$REPO" config color.diff always
-hook_case "base moved, markers in a colored diff -> refused" 1 feat/resolved-markers
-git -C "$REPO" config --unset color.diff
+hook_case "base moved, markers in a colored diff -> refused" 1 feat/resolved-markers \
+    GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=color.diff GIT_CONFIG_VALUE_0=always
 hook_case "base moved, fetch fails -> refused" 1 feat/resolved FAKE_GIT_FETCH_FAIL=1
 hook_case "base moved, merge test errors -> refused" 1 feat/resolved FAKE_GIT_MERGE_TREE_RC=2
 hook_case "base moved, git without merge-tree --write-tree -> refused" 1 feat/resolved FAKE_GIT_MERGE_TREE_RC=128
