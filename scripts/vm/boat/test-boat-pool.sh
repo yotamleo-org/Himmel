@@ -542,6 +542,12 @@ differences() {
     check "a linked folder, a hard link and a folder beside the checkout: nothing outside is changed" rc_is 0
     check "a file nobody can read: no full copy" not_said "copying the whole checkout"
 
+    two_trees "halfway-$1"
+    run -- sh -c 'mkdir ../.pool-old-half && echo x >../.pool-old-half/f'
+    jq '.sandboxes[].worktree = ""' "$CASE/pool/default/pool.json" >"$CASE/pool.tmp" && mv "$CASE/pool.tmp" "$CASE/pool/default/pool.json"
+    other -- sh -c 'test ! -e ../.pool-old-half'
+    check "a full copy removes the old checkout a failed rebuild left" rc_is 0
+
     two_trees "linked-root-$1"
     run -- sh -c 'cd .. && mv himmel-wt moved && ln -s moved himmel-wt'
     other -- sh -c 'test ! -L ../himmel-wt && cat a.txt'

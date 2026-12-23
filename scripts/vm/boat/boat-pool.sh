@@ -535,7 +535,7 @@ sync_difference() {
 }
 sync_whole() {
     local id="$1" wt="$2" w="$SCRATCH/sync.$1" p n=0
-    boat_cli exec "$id" --timeout 120 -- rm -rf "$DEST" </dev/null >/dev/null 2>&1 || { log "cannot clear the checkout on $id"; return 1; }
+    boat_cli exec "$id" --timeout 120 -- sh -c 'rm -rf "$1" "${1%/*}"/.pool-old-*' sh "$DEST" </dev/null >/dev/null 2>&1 || { log "cannot clear the checkout on $id"; return 1; }
     while IFS= read -r -d '' p; do printf './%s\0' "$p" || return 1; n=$((n + 1)); done <"$w.paths" >"$w.all"
     send_files "$id" "$wt" "$w.all" || return 1
     record_checkout "$id" || return 1
