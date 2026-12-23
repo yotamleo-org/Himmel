@@ -316,20 +316,17 @@ class Fence(unittest.TestCase):
         self.assertFalse(self.marker.exists())
         self.assertFalse(self.family_marker.exists())
 
-    def test_hermes_marker_contract(self):
-        self.args[1] = "hermes"
-        hermes = self.work / "hermes-family.marker"
-        self.env["HERMES_MAINTENANCE_MARKER"] = str(hermes)
+    def test_manual_step_markers(self):
         self.expect(0, self.command("enter", "--approval", "fixture"))
-        for marker in (hermes, self.marker):
+        for marker in (self.family_marker, self.marker):
             meta = json.loads(marker.read_text())
-            self.assertEqual("hermes", meta["family"])
+            self.assertEqual("qmd", meta["family"])
             self.assertEqual(str(self.db.resolve()), meta["db"])
             self.assertEqual(0o600, marker.stat().st_mode & 0o777)
         self.expect(0, self.command("backup"))
         self.expect(0, self.command("verify"))
         self.expect(0, self.command("leave"))
-        self.assertFalse(hermes.exists() or self.marker.exists())
+        self.assertFalse(self.family_marker.exists() or self.marker.exists())
 
     def test_success_and_scheduler(self):
         state = self.work / "scheduler"
