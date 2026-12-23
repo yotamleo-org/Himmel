@@ -123,6 +123,36 @@ export async function setupState(o: SetupOpts & AccountOpts) {
   };
 }
 
+export type RemoteOpts = { env: Env; script: string; cwd: string; timeoutMs: number; redact: <T>(v: T) => T };
+type RemoteKind = "spawn" | "timeout" | "exit" | "parse";
+const PART_STATES = new Set(["ok", "partial", "not set", "off", "skipped", "error"]);
+const CALM_STATES = new Set(["ok", "off", "skipped"]);
+const BOT_TOKEN_SHAPE = /\d{6,}:[A-Za-z0-9_-]{30,}/g;
+const GUIDE_SHAPE = /^[A-Za-z0-9_./#-]{1,120}$/;
+const unavailable = (kind: RemoteKind) => ({ unavailable: { kind } });
+const remoteText = (v: unknown, max: number): string => (typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(BOT_TOKEN_SHAPE, REDACTED).slice(0, max) : "");
+
+export async function remoteSetup(o: RemoteOpts): Promise<Record<string, unknown>> {
+  let r;
+  try { r = await runChild(["bash", o.script, "status", "--json"], { cwd: o.cwd, env: { ...o.env }, timeoutMs: o.timeoutMs }); }
+  catch { return unavailable("spawn"); }
+  if (r.timedOut) return unavailable("timeout");
+  if (r.rc !== 0 && r.rc !== 3) return unavailable("exit");
+  let doc: any;
+  try { doc = JSON.parse(r.stdout); } catch { return unavailable("parse"); }
+  if (!doc || !Array.isArray(doc.parts) || doc.parts.length === 0 || doc.parts.length > 12) return unavailable("parse");
+  const parts: { part: number; name: string; state: string; detail: string; command: string | null; guide: string }[] = [];
+  for (const p of doc.parts) {
+    if (!p || !Number.isInteger(p.part) || p.part < 1 || p.part > 99 || typeof p.name !== "string" || !PART_STATES.has(p.state)) return unavailable("parse");
+    parts.push({
+      part: p.part, name: remoteText(p.name, 60), state: p.state, detail: remoteText(p.detail, 300),
+      command: typeof p.command === "string" && p.command ? remoteText(p.command, 200) : null,
+      guide: typeof p.guide === "string" && GUIDE_SHAPE.test(p.guide) ? p.guide : "",
+    });
+  }
+  return o.redact({ parts, ok: parts.every((p) => CALM_STATES.has(p.state)) });
+}
+
 export type VerifyOpts = { env: Env; doctor: string; cwd: string; timeoutMs: number; redact: <T>(v: T) => T };
 type Sev = "OK" | "INFO" | "WARN" | "FAIL";
 

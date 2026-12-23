@@ -436,6 +436,19 @@ does, the command waits for the operator.
   service"). `<bucket>/bypass-queue/stop` stops the daemon. It refuses to
   start inside a Claude session (`CLAUDECODE` set) and holds one instance per
   queue (a pid lock in `bypass-queue/.lock.pid`, so it needs no `flock`).
+- **It renews, if you ask it to.** A hand-started daemon ends at its `--until` date. `--renew auto|tap` keeps the 7-day
+  limit on every lease and moves the end forward before it arrives: in the last `BYPASSD_RENEW_WINDOW` seconds (default
+  86400, always shorter than the lease) `auto` sets the end to now plus 7 days and tells the operator
+  (`RENEWED auto until=…`); `tap` sends a go-code ask first (`go <code> → renew away launches for 7 days`), asks again
+  every `BYPASSD_TTL` seconds while unanswered, and stops asking after a `no`. The go is read from the operator's own
+  chat only, as for a launch, and a renewal go is taken while a launch is waiting for its own. The stop file always ends
+  the daemon, and a daemon that is not running renews nothing, so a tap left unanswered ends the lease for good: nothing
+  can restart it from Telegram, so choose `auto` when nobody can reach a terminal. `--renew` needs a dated `--until`;
+  the service's `--until forever` has no end to renew. Every run writes `bypass-queue/.expiry` (0600: `expires=` epoch or
+  `forever`, `until=`, `renew=none|auto|tap`, `pid=`), which `remote-setup.sh status` reads to show when away launches end. It finds the file through the bucket in the service config (`himmelctl bypass on`); it reads only that bucket, so a daemon started by hand on another bucket is not seen, and a configured bucket with no expiry record shows as partly set up.
+  A renewed end lives only in the running process. The restart onto changed code is the unit's alone, so it never drops
+  one; a hand-started daemon on hold for changed code keeps renewing, and when you restart it yourself the end is the
+  `--until` you give, and an open renew ask is gone (the new daemon asks again with a new code).
 
 ## Starting and stopping it
 

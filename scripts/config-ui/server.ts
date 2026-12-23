@@ -60,7 +60,7 @@ import { applyWrite, KEY_RE, parseWrite, projectKeyOf, type WriteResult } from "
 import { applyLocalWrite, parseLocalWrite, readLocalItems } from "./local-tracker";
 import { telegramGroupWrite } from "./telegram-groups";
 import * as operatorGate from "../himmelctl/lib/operator-gate.js";
-import { accountCreate, secretWrite, setupState, verifyDoctor, type SecretResult } from "./setup";
+import { accountCreate, remoteSetup, secretWrite, setupState, verifyDoctor, type SecretResult } from "./setup";
 import { clearedCookie, createAuth, sessionCookie, writeLogin } from "./login";
 
 const LOOPBACK = "127.0.0.1";
@@ -79,6 +79,7 @@ export const IDLE_TIMEOUT_S = 255;
 const IDLE_MARGIN_S = 10;
 const PREVIEW_TTL_MS = 5 * 60 * 1000;
 const VERIFY_TIMEOUT_MS = 200_000;
+const REMOTE_TIMEOUT_MS = 15_000;
 export const REPROBE_BUDGET_MS = 60_000;
 const MAX_BODY = 16 * 1024;
 const HISTORY_MS = 30_000;
@@ -217,7 +218,7 @@ function devGraphFile(dir: string, path: string): Response {
 type Env = Record<string, string | undefined>;
 export type ServerOpts = {
   port?: number; token?: string; hostname?: string; env?: Env; onIdle?: () => void;
-  root?: string; projectRoot?: string; projects?: string[]; now?: () => number; actionTimeoutMs?: number; reprobeBudgetMs?: number; feedWaitMs?: number; feedTimeoutMs?: number; verifyTimeoutMs?: number;
+  root?: string; projectRoot?: string; projects?: string[]; now?: () => number; actionTimeoutMs?: number; reprobeBudgetMs?: number; feedWaitMs?: number; feedTimeoutMs?: number; verifyTimeoutMs?: number; remoteTimeoutMs?: number;
   noIdle?: boolean; fleetTtlMs?: number; fleetMaxAgeMs?: number;
   readOnly?: boolean;
   legsScript?: string; legsTimeoutMs?: number; fleetScript?: string; aguiPollMs?: number; aguiIdleMs?: number; aguiMaxMs?: number; aguiDist?: string; aguiWeb?: string;
@@ -530,6 +531,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     return driftRefreshing.then((body) => json(redactOut(body)), () => json({ state: "failed", reason: "internal error" }, 500));
   }
 
+  let remoting: Promise<Record<string, unknown>> | null = null;
   let verifying: Promise<Record<string, unknown>> | null = null;
   function verifyRoute(): Promise<Response> {
     verifying ??= verifyDoctor({ env, doctor: env.HIMMEL_REPORT_DOCTOR || join(stationRoot(root), "scripts", "himmel-doctor.sh"), cwd: root, timeoutMs: opts.verifyTimeoutMs ?? VERIFY_TIMEOUT_MS, redact: redactOut })
@@ -1024,6 +1026,11 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         const state = await setupState({ ...setupOpts, ...accountOpts });
         if (state.choices.forge.error) state.choices.forge.error = redactOut(state.choices.forge.error);
         return json(state);
+      }
+      if (path === "/api/setup/remote" && req.method === "GET") {
+        remoting ??= remoteSetup({ env, script: env.CONFIG_UI_REMOTE_SETUP || join(stationRoot(root), "scripts", "remote-setup", "remote-setup.sh"), cwd: env.CONFIG_UI_REMOTE_SETUP ? root : stationRoot(root), timeoutMs: opts.remoteTimeoutMs ?? REMOTE_TIMEOUT_MS, redact: redactOut })
+          .finally(() => { remoting = null; });
+        return remoting.then((b) => json(b), () => json({ unavailable: { kind: "spawn" } }));
       }
       if (path === "/api/vm" && req.method === "GET") { const v = readVm(); return json(redactOut(v.body), v.status); }
       if (path === "/api/review-gate" && req.method === "GET") { const g = readGate(env); return json(redactOut(g.body), g.status); }

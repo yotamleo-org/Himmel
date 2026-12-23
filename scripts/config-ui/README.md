@@ -642,12 +642,16 @@ imports, so its suite runs in CI without an install.
   grandchild writing into the dir must not leave it behind, and a child that exits promptly is not made to wait.
 - Configure e2e (`settings.e2e.ts`, journey J3, same opt-in suite): Configure is
   the one rail entry (it replaced Settings and Setup; `#/setup` and the install
-  hand-off's `page=setup` land on it with the Secrets tile open) with four tiles
+  hand-off's `page=setup` land on it with the Secrets tile open) with five tiles
   in order, one open at a time, and the Check this install strip under them (hidden while a tile is open).
   Every Project scope row shows its command, when it takes effect and a Learn
   more link to the docs site, the Tracker tile points commit rules at
   `~/.himmel/himmel.conf`, a switch previews its dry-run first, and the Board
   follows the tracker source. Triage and the inventory render on Health.
+  The Remote setup tile is a read: `GET /api/setup/remote` runs `remote-setup.sh
+  status --json` (`remoteSetup` in `setup.ts`), passes on only the named fields of
+  each part, and shows its state, detail, next command and guide. Tests:
+  `tests/setup-remote.test.ts` and the J3 tile journey.
 - Fleet cap and reviewer settings (`fleet-cap.ts`, `review-gate.ts`; `GET` and `POST
   /api/fleet-cap`, `/api/review-gate`): the cap goes to the station `.env`, a reviewer's
   model and effort to the `critics.local.json` overlay only. Tests:
