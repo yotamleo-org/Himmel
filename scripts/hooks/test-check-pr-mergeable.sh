@@ -24,6 +24,7 @@
 #      (the pre-ancestor-check `git fetch`) FAILS -> exit 1 (a stale cached
 #      remote-tracking ref is inconclusive evidence, not proof of staleness).
 set -uo pipefail
+unset PRE_COMMIT_TO_REF
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
@@ -116,6 +117,9 @@ cat >"$FAKE_GIT_BIN/git" <<EOF
 if [ "\$1" = "fetch" ]; then
     [ "\${FAKE_GIT_FETCH_FAIL:-0}" = "1" ] && exit 1
     exit 0
+fi
+if [ "\$1" = "merge-tree" ] && [[ "\$3" == origin/* ]] && [ -n "\${FAKE_GIT_MERGE_TREE_RC:-}" ]; then
+    exit "\$FAKE_GIT_MERGE_TREE_RC"
 fi
 if [ "\$1" = "diff" ] && [[ "\$2" == *...* ]] && [ "\${FAKE_GIT_DIFF_FAIL:-0}" = "1" ]; then
     exit 1
@@ -266,6 +270,54 @@ assert_contains "stderr names sanctioned recovery" "Sanctioned recovery" "$out"
     cd "$REPO" || exit 99
     git checkout -q feat/test
 )
+
+hook_case() {
+    local n="$1" want="$2" ref="$3" rc=0
+    shift 3
+    git -C "$REPO" checkout -q "$ref"
+    # shellcheck disable=SC2030,SC2031,SC2163
+    out=$(export FAKE_GH_HEAD="$CONFLICT_OID"; [ $# -eq 0 ] || export "$@"; run 2>&1) || rc=$?
+    assert_rc "$n" "$want" "$rc"
+}
+
+echo "TEST: resolved head, base moved since the resolution"
+(
+    cd "$REPO" || exit 99
+    git checkout -q -b feat/resolved main
+    printf 'a\nBOTH\nc\n' > f; git commit -q -am resolved
+    git checkout -q -b feat/resolved-markers
+    printf '<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> branch\n' > mc2.txt
+    git add mc2.txt; git commit -q -m markers
+    git checkout -q -b moved-unrelated main
+    echo u > unrelated; git add unrelated; git commit -q -m unrelated
+    git update-ref refs/remotes/origin/main HEAD
+)
+hook_case "base moved in an unrelated file -> allowed" 0 feat/resolved
+assert_contains "unrelated-move allow says provably stale" "provably stale" "$out"
+hook_case "base moved, pushed change has markers -> refused" 1 feat/resolved-markers
+hook_case "base moved, fetch fails -> refused" 1 feat/resolved FAKE_GIT_FETCH_FAIL=1
+hook_case "base moved, merge test errors -> refused" 1 feat/resolved FAKE_GIT_MERGE_TREE_RC=2
+hook_case "base moved, git without merge-tree --write-tree -> refused" 1 feat/resolved FAKE_GIT_MERGE_TREE_RC=128
+
+echo "TEST: the pushed head is judged, not the checked-out one"
+RES_OID=$(git -C "$REPO" rev-parse feat/resolved)
+hook_case "clean pushed head, conflicting checkout -> allowed" 0 feat/conflict PRE_COMMIT_TO_REF="$RES_OID"
+
+(
+    cd "$REPO" || exit 99
+    git checkout -q -b moved-same-line main
+    printf 'a\nAGAIN\nc\n' > f; git commit -q -am again
+    git update-ref refs/remotes/origin/main HEAD
+)
+hook_case "base moved on the same line -> refused" 1 feat/resolved
+assert_contains "same-line refusal names the conflict test" "merge-tree --write-tree origin/main" "$out"
+(
+    cd "$REPO" || exit 99
+    git update-ref refs/remotes/origin/main main
+)
+hook_case "conflicting pushed head, clean checkout -> refused" 1 feat/resolved PRE_COMMIT_TO_REF="$CONFLICT_OID"
+hook_case "merge test errors, base IS an ancestor -> ancestor fallback allows" 0 feat/resolved FAKE_GIT_MERGE_TREE_RC=128
+git -C "$REPO" checkout -q feat/test
 
 ts() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -r "$1" +%Y-%m-%dT%H:%M:%SZ; }
 NOW=$(date +%s)
