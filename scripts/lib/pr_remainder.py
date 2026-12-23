@@ -6,7 +6,8 @@ next-dispatchable.sh, merge-on-green.sh (both run this file as a script) and gen
 the anchor's scripts/lib, never from the branch under review: the answer decides a merge.
 
 A remainder is a `Remaining:` line, or a `deferred -> <KEY>` line under `## Ticket coverage` (the form ready-check.sh makes
-workers write; `->` and the arrow are both read). A deferred line hands its work to another ticket only in ready-check.sh's
+workers write; `->` and the arrow are both read). When a body has neither and no owed line, the list lines under a `## Remaining`
+heading are the remainder; prose there is not read. A deferred line hands its work to another ticket only in ready-check.sh's
 own grammar: the key comes right after the arrow and nothing but punctuation follows it. Any other deferred line stays
 remaining work on the ticket.
 
@@ -34,6 +35,8 @@ OWED_FIELDS = ('who', 'due', 'text', 'ask')
 
 REMAINING_RE = re.compile(r'^[ \t]*remaining:[ \t]*(.*\S)', re.I | re.M)
 HEADING_RE = re.compile(r'^(#{1,6})(?:[ \t]+\S|[ \t]*$)')
+REMAINING_HEAD_RE = re.compile(r'^#{2}[ \t]+remaining\b', re.I)
+NONE_ITEM_RE = re.compile(r'^(?:none|nothing|n/a)\.?$', re.I)
 COVERAGE_HEAD_RE = re.compile(r'^#{2}[ \t]+ticket coverage[ \t]*$', re.I)
 DEFERRED_RE = re.compile(r'\bdeferred[ \t]*(?:→|->)', re.I)
 HANDOFF_RE = re.compile(r'\bdeferred[ \t]*(?:→|->)[^A-Za-z0-9]*([A-Za-z][A-Za-z0-9]*-[0-9]+)[^A-Za-z0-9]*$', re.I)
@@ -75,7 +78,8 @@ def pr_remainder_units(body, own_keys=()):
       'chief_owed'  the text of every valid owed line whose who is chief, in body order
     pr_remainder's (kind, handed_keys, text):
       ('none', [], '')                no remainder recorded in either form
-      ('remaining', [], text)         the remainder stays on the ticket
+      ('remaining', [], text)         the remainder stays on the ticket; also the list under a `## Remaining` heading, one work
+                                      unit per item, but only in a body that would answer none without it
       ('handed-off', [keys], text)    no Remaining: line, and every deferred line names one other ticket
       ('owed', [who, date], text)     no Remaining: line, and an owed line beats a hand-off: the earliest chief or
                                       operator line, else the earliest proof line"""
@@ -87,17 +91,25 @@ def pr_remainder_units(body, own_keys=()):
     owed, owed_bad = [], []
     in_coverage = False
     owed_open = False
+    in_remaining = False
+    listed = []
     for raw in body.splitlines():
         line = raw.strip()
         heading = HEADING_RE.match(line)
         if raw.startswith('#'):
             owed_open = False
         if heading:
+            if len(heading.group(1)) <= 2:
+                in_remaining = bool(REMAINING_HEAD_RE.match(line))
             if COVERAGE_HEAD_RE.match(line):
                 in_coverage = owed_open = True
             elif len(heading.group(1)) <= 2:
                 in_coverage = False
             continue
+        if in_remaining and LIST_RE.match(line):
+            item = MARK_RE.sub('', line, count=1)
+            if not NONE_ITEM_RE.match(item):
+                listed.append(item)
         if not in_coverage:
             continue
         if not DEFERRED_RE.search(line) and OWED_ANY_RE.search(line):
@@ -124,6 +136,7 @@ def pr_remainder_units(body, own_keys=()):
         elif key not in handed:
             handed.append(key)
     units = [s for r in remaining for s in slices(r)] + staying + owed_bad
+    if listed and not (remaining or deferred or owed or owed_bad): units, remaining = listed, ['; '.join(listed)]
     chief = [re.sub(r'[\t\r\n]+', ' ', t) for _, who, t in owed if who == 'chief']
     nonproof = [o for o in owed if o[1] != 'proof']
     extra = {'nowrite': (bool(units) and all(NO_WRITE_RE.search(u) for u in units)) or

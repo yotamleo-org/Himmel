@@ -373,7 +373,7 @@ tries to close.
 | `hookspath-misconfig` — a `core.hooksPath` that would silently skip the hooks | pre-commit | HARD | fix the setting; `HOOKSPATH_OK=1` (`scripts/hooks/check-hookspath.sh`) |
 | drift guards (`doc-guard`, `agents-md-fresh`, `lanes-inventory-guard`, `hud-drift`, `telegram-fork-drift`, `template-himmel-plugins`) | pre-commit (all but `hud-drift` carry no `stages:` pin, so they fire at every installed stage; `doc-guard-push` runs `doc-guard` at pre-push) | HARD | fix the finding, or for that command `DOC_GUARD_OK=1` / `AGENTS_MD_OK=1` / `LANES_GUARD_OK=1` / `HUD_DRIFT_OK=1` |
 | `template-version` / `template-version-push` — a change to a template-owned file under `templates/luna-second-brain/` must bump the template's `metadata.version` | pre-commit / pre-push | HARD | bump the version; `TEMPLATE_VERSION_OK=1` |
-| `write-hold-commit` / `write-hold-push` — the single-writer barrier: a staged or branch-added file another live worker or open PR holds | pre-commit / pre-push | HARD | wait for the holder's release; `WRITE_HOLD_OK=1`, or the file `~/.himmel/state/holds/OFF` |
+| `write-hold-commit` / `write-hold-push` — the single-writer barrier: a staged or branch-added file another live worker or open PR holds in the same working tree | pre-commit / pre-push | HARD | wait for the holder's release; `WRITE_HOLD_OK=1`, or the file `~/.himmel/state/holds/OFF` |
 | `no-new-hardcoded-env-values-staged` / `no-new-hardcoded-env-values` | pre-commit / pre-push | HARD | read the value from config (`scripts/lib/env-value.sh`); a same-line `env-literal-ok: <reason>` marker |
 | `graph-artifact-branch` — a change to the tracked graph outside a `chore/graph-publish-*` branch | pre-commit | HARD | ship it through `/graph-publish`; `GRAPH_COMMIT_OK=1` |
 | `doctor-check-ids` (a colliding `himmel-doctor` check id), `unchecked-mktemp` (an added `mktemp` capture with no guard) | pre-commit | HARD | fix the finding; `DOCTOR_CHECK_IDS_OK=1` / `UNCHECKED_MKTEMP_OK=1` (`unchecked-mktemp` also takes a `mktemp-unchecked-ok:` marker) |
@@ -449,7 +449,7 @@ plugin is installed. Scripts live under `scripts/hooks/`, or under
 | `guard-bus-store` | a Bash or file write into the himmel-bus store | auth-gated | `BUS_STORE_GUARD_OK=1` |
 | `block-subagent-release-operator` | a subagent Bash command that carries both `--decision` and `--words`, or that names both `release` and `operator` and is neither a plain read nor a quoted-heredoc write | auth-gated (fail-closed) | `SUBAGENT_RELEASE_OPERATOR_GUARD_DISABLE=1` |
 | `guard-judge-write-scope` | a `judge-ro` subagent call other than one Write of its evidence file | auth-gated (fail-closed) | `JUDGE_WRITE_SCOPE_OK=1` |
-| `check-write-hold` | an Edit/Write onto a file another live worker or open PR holds (the single-writer barrier) | auth-gated (fail-open on its own errors) | `WRITE_HOLD_OK=1` |
+| `check-write-hold` | an Edit/Write onto a file another live worker holds in the same working tree (the single-writer barrier; separate worktrees may overlap, except on a claim row that names no tree) | auth-gated (fail-open on its own errors) | `WRITE_HOLD_OK=1` |
 | `orchestrator-inline-guard` | a chief session (`HIMMEL_CONSOLE=1` or `HIMMEL_ORCHESTRATOR_GUARD=1`, any model tier; a standalone Opus session is not gated) editing an implementation file directly past the per-PR budget, and any chief fork editing one | auth-gated | `INLINE_IMPL_OK=1` (audited override) / `ORCH_GUARD_DISABLE=1` (kill switch) |
 | `guard-worker-context-handoff` (also PreCompact) | a chief-spawned worker launched with the guard on, past its context threshold: every non-hand-off call and its auto-compaction | auth-gated (off by default) | `WORKER_SESSION_CONTEXT_HANDOFF_OK=1` |
 | `guard-worker-context-handoff`, the restore gate | a worker launched with `HIMMEL_WORKER_RESTORE_GATE=1`, after a compaction: every call but the hand-off calls and a Read of its two restore files, until it has read both whole | auth-gated (set by the launcher) | `WORKER_RESTORE_GATE_OK=1` |
@@ -551,7 +551,8 @@ in `.env` or the launching shell):
 | `GH_READ_NO_MAIN_FALLBACK` | (unset) | `1` = a rate-limited read is not retried on the main token (scans); a bad, missing or 404 read token still falls back |
 | `GH_READ_OFF` | (unset) | `1` = every read fails at once with exit 124 and a stall row; writes are untouched |
 | `HIMMEL_QUOTA_DIR` | `$HOME/.himmel/state/quota` | where `scripts/lib/gh-quota.sh` keeps `quota.tsv` (one row per token and bucket) and `blocked/` markers. `quiet-run.sh suite` points it at a scratch dir unless you set it |
-| `GHQ_SCAN_FLOOR` | `500` | a scan (not a gate) pauses when the bucket it would spend has fewer points left, and prints one `QUOTA-PAUSE` line. The bucket is the read token's when the scan's reads ride it (`ghq_routes`, below) and a read token is configured, else main's |
+| `GHQ_SCAN_FLOOR` | `500` | a scan pauses when the bucket it would spend has fewer points left, and prints one `QUOTA-PAUSE` line. The bucket is the read token's when the scan's reads ride it (`ghq_routes`, below) and a read token is configured, else main's. It is also the floor the GraphQL budget wait of a gate (check-ci, clear-review-marker) and chief-wait's quota-back test use |
+| `GH_BUDGET_FLOOR` | unset | overrides `GHQ_SCAN_FLOOR` for the GraphQL bucket only, for scans, gate waits and chief-wait's quota-back test. Unset, the GraphQL floor is `GHQ_SCAN_FLOOR` (500; gate waits used 200 before) |
 | `GHQ_PROBE_TIMEOUT` | `10` | seconds one quota probe may take; a timed-out probe pauses scans with a `GH-STALL` line |
 | `GHQ_GH_CMD` | `gh` | the gh the quota probes run (a test seam) |
 | `GHQ_REPO` | (the `origin` remote) | the `owner/name` a `blocked/` marker records |
@@ -643,6 +644,7 @@ not under an unprotected path below is protected.
 | `features` | yes | `scripts/lib/policy.mjs` | Operator feature switches. |
 | `t3` | yes | `scripts/hooks/guard-t3-thread-tools.sh` | T3 Code instance settings. |
 | `egress` | yes | `scripts/guardrails/egress-matrix-eval.mjs` | Egress consents and endpoints. |
+| `egress.openrouter_salus_blocked` | yes | `scripts/lib/salus-model-blocklist.mjs` | Model vendors or models that never see salus content through OpenRouter. |
 | `graphify` | yes | `scripts/himmelctl/lib/graph-choices.js` | Graph consents and the station's graph choice. |
 | `telegram` | yes | `scripts/telegram/routes.ts` | Telegram chats and routing. |
 | `api_lane` | yes | `scripts/api-lane/station-fallback.mjs` | Station owner's API spend grants. |
@@ -919,7 +921,7 @@ configured, with no per-run alert, and the floor stays off:
 
 ```json
 { "panel": [
-  { "slug": "claude", "model": "claude-opus-5-5", "provider": "claude-subscription", "effort": "medium", "mode": "best-effort" }
+  { "slug": "claude", "model": "claude-opus-5-6", "provider": "claude-subscription", "effort": "medium", "mode": "best-effort" }
 ] }
 ```
 
@@ -945,7 +947,7 @@ the merge gate asks for the Claude review `/pr-check` records instead of a Codex
 ```json
 { "panel": [
   { "slug": "codex", "mode": "best-effort", "required": false },
-  { "slug": "claude", "model": "claude-opus-5-5", "provider": "claude-subscription", "effort": "medium", "mode": "hard" }
+  { "slug": "claude", "model": "claude-opus-5-6", "provider": "claude-subscription", "effort": "medium", "mode": "hard" }
 ] }
 ```
 
@@ -1088,7 +1090,7 @@ change; token and access config live *outside* the repo):
 | `TELEGRAM_MONITOR_BOT_TOKEN` | unset | bridge .env only | token of a second bot that posts monitor-class lines to the monitoring group. It must differ from `TELEGRAM_BOT_TOKEN` (the same token is refused). Unset or refused: monitor lines stay on the station in `<bridge root>/monitor/outbox.jsonl`, and escalations still reach the operator. The poller logs `monitoring: ok`, `unset` or `refused <reason>` at start. Set it and the chat id together with `bash scripts/remote-setup/remote-setup.sh monitor`, never by hand: it asks for both without showing them, checks that the bot works and can read the group, writes neither unless both pass, and ends with `monitoring: ok <group>` or the reason. Restart the bridge after it. See [message classes](internals/telegram-bridge.md#message-classes) |
 | `TELEGRAM_MONITOR_CHAT_ID` | unset | bridge .env only | the monitoring group's chat id (a group or supergroup, negative; a channel or private chat is refused). Needs `TELEGRAM_MONITOR_BOT_TOKEN` too, and is set with it by `remote-setup.sh monitor` |
 | `TELEGRAM_AUTO_ACTIONS` | OFF | bridge .env *or* process env (process wins) | enables privileged bridge ops one by one, e.g. `/arm` (`arm-resume`), `/restart` (`restart`), `/mergepub` (`merge-public`) and the break-glass ops; the full op list is in the [bridge guide](telegram-bridge.md#slash-chief-requests-and-emergency-lockdown) and [`scripts/telegram/README.md`](../scripts/telegram/README.md#break-glass-ops). The whole-value aliases `1`/`all`/`on`/`yes`/`true` enable only `arm-resume` + `restart`; every other op, `merge-public` included, must be named explicitly. An unrecognized token parses to nothing (the poller warns at startup, naming the dropped tokens) |
-| `TELEGRAM_CLAUDE_MODEL` | `claude-opus-5-5` | own .env | model pin for bounded bridge runs (never inherits your default) |
+| `TELEGRAM_CLAUDE_MODEL` | `claude-opus-5-6` | own .env | model pin for bounded bridge runs (never inherits your default) |
 | `TELEGRAM_MAX_CONCURRENT_RUNS` / `TELEGRAM_RETRY_MS` / `TELEGRAM_MAX_RETRIES` / `RUN_TIMEOUT_MS` | 2 / 15min / 3 / 30min | own .env | run concurrency/retry/deadline |
 | `TELEGRAM_TRIAGE` (+ `_MODEL`, `_PROVIDER`, `_TIMEOUT_MS`) | on (`deepseek-v4-flash`) | own .env | cheap group-message triage classifier; `TELEGRAM_TRIAGE=off` disables |
 | `WHISPER_MODEL` (+ `WHISPER_DIR`, `WHISPER_CLI`, `FFMPEG_BIN`, `TRANSCRIBE_TIMEOUT_MS`) | `ggml-small.bin` inside `WHISPER_DIR` (default `~/.himmel/whisper`) | own .env | local voice transcription (whisper.cpp — audio never leaves the machine) |

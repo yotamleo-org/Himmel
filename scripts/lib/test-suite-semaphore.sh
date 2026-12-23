@@ -195,42 +195,42 @@ stop_holder
 
 new_sem
 DEF_HOLDERS=''; DEF_SLEEPERS=''
-for t in a b c d e f; do
+for t in a b c; do
     start_holder "$SEM" "def-$t"
     DEF_HOLDERS="$DEF_HOLDERS $HOLDER"; DEF_SLEEPERS="$DEF_SLEEPERS $SLEEPER_FILE"
 done
-if [ -e "$SEM/slot-1" ] && [ -e "$SEM/slot-6" ] && [ ! -e "$SEM/slot-7" ]; then
-    pass "default HIMMEL_SUITE_SLOTS admits 6 concurrent suites"
+if [ -e "$SEM/slot-1" ] && [ -e "$SEM/slot-3" ] && [ ! -e "$SEM/slot-4" ]; then
+    pass "default HIMMEL_SUITE_SLOTS admits 3 concurrent suites"
 else
-    fail "default HIMMEL_SUITE_SLOTS did not admit exactly 6 concurrent suites"
+    fail "default HIMMEL_SUITE_SLOTS did not admit exactly 3 concurrent suites"
 fi
 qr "$SEM" -- true >/dev/null 2>&1; RC=$?
 if [ "$RC" = "75" ]; then
-    pass "default HIMMEL_SUITE_SLOTS refuses the 7th (rc 75)"
+    pass "default HIMMEL_SUITE_SLOTS refuses the 4th (rc 75)"
 else
-    fail "default HIMMEL_SUITE_SLOTS 7th suite -- expected rc 75, got rc=$RC"
+    fail "default HIMMEL_SUITE_SLOTS 4th suite -- expected rc 75, got rc=$RC"
 fi
 for sp in $DEF_SLEEPERS; do kill -TERM "$(cat "$sp" 2>/dev/null)" 2>/dev/null; done
 for h in $DEF_HOLDERS; do wait "$h" 2>/dev/null || true; done
 
 new_sem
 OLD_HOLDERS=''; OLD_SLEEPERS=''
-for t in a b c; do
-    start_holder "$SEM" "old-$t" HIMMEL_SUITE_SLOTS=3
+for t in a b; do
+    start_holder "$SEM" "old-$t" HIMMEL_SUITE_SLOTS=2
     OLD_HOLDERS="$OLD_HOLDERS $HOLDER"; OLD_SLEEPERS="$OLD_SLEEPERS $SLEEPER_FILE"
     [ -n "${OLD1_HOLDER:-}" ] || { OLD1_HOLDER=$HOLDER; OLD1_SLEEPER=$SLEEPER_FILE; }
 done
 start_holder "$SEM" new-a
 NEW_HOLDER=$HOLDER; NEW_SLEEPER=$SLEEPER_FILE
-qr "$SEM" HIMMEL_SUITE_SLOTS=3 -- true >/dev/null 2>&1; RC_OLD=$?
-if [ -e "$SEM/slot-4" ] && [ "$RC_OLD" = "75" ]; then
-    pass "mixed fleet: new process takes slot-4, an old 3-slot process is refused (rc 75, no hang)"
+qr "$SEM" HIMMEL_SUITE_SLOTS=2 -- true >/dev/null 2>&1; RC_OLD=$?
+if [ -e "$SEM/slot-3" ] && [ "$RC_OLD" = "75" ]; then
+    pass "mixed fleet: new process takes slot-3, an old 2-slot process is refused (rc 75, no hang)"
 else
-    fail "mixed fleet -- expected slot-4 held and old rc 75, got slot-4=$([ -e "$SEM/slot-4" ] && echo present || echo absent) rc=$RC_OLD"
+    fail "mixed fleet -- expected slot-3 held and old rc 75, got slot-3=$([ -e "$SEM/slot-3" ] && echo present || echo absent) rc=$RC_OLD"
 fi
 kill -TERM "$(cat "$OLD1_SLEEPER")" 2>/dev/null
 wait "$OLD1_HOLDER" 2>/dev/null || true
-qr "$SEM" HIMMEL_SUITE_SLOTS=3 -- true >/dev/null 2>&1; RC_OLD=$?
+qr "$SEM" HIMMEL_SUITE_SLOTS=2 -- true >/dev/null 2>&1; RC_OLD=$?
 if [ "$RC_OLD" = "0" ]; then
     pass "mixed fleet: an old process proceeds once an old holder releases (no deadlock)"
 else
@@ -1431,6 +1431,34 @@ sq9() {
     rq_end
 }
 
+sq15() {
+    rq_new SQ15; rq_mut ''
+    local dead dident live lident old=202001010000
+    mkdir -p "$QD"
+    sleep 120 & dead=$!
+    dident=$(rq_ident "$dead")
+    kill "$dead"; wait "$dead" 2>/dev/null || true
+    rq_sleeper; live=$RQ_SLEEPER
+    lident=$(rq_ident "$live")
+    printf 'pid=%s\nidentity=%s\n' "$dead" "$dident" >"$QD/t.0.0000000001.deadold-1-1"
+    printf 'pid=%s\nidentity=%s\n' "$dead" "$dident" >"$QD/t.0.0000000002.deadnew-1-1"
+    printf 'garbage\n' >"$QD/t.0.0000000003.junkold-1-1"
+    printf 'garbage\n' >"$QD/t.0.0000000004.junknew-1-1"
+    printf 'pid=%s\nidentity=%s\n' "$live" "$lident" >"$QD/t.0.0000000005.liveold-1-1"
+    touch -t "$old" "$QD/t.0.0000000001.deadold-1-1" "$QD/t.0.0000000003.junkold-1-1" "$QD/t.0.0000000005.liveold-1-1"
+    rq_hold
+    rq_start W 9 SQ_POINTS=enqueued
+    rq_wait_visit W enqueued 1
+    rq_check 'dead old ticket reaped' test ! -e "$QD/t.0.0000000001.deadold-1-1"
+    rq_check 'ownerless old ticket reaped' test ! -e "$QD/t.0.0000000003.junkold-1-1"
+    rq_check 'dead fresh ticket kept' test -e "$QD/t.0.0000000002.deadnew-1-1"
+    rq_check 'ownerless fresh ticket kept' test -e "$QD/t.0.0000000004.junknew-1-1"
+    rq_check 'live old ticket kept' test -e "$QD/t.0.0000000005.liveold-1-1"
+    rq_go W enqueued 1
+    rq_open W enqueued 1
+    rq_end
+}
+
 sq10() {
     rq_new SQ10; rq_mut ''
     local n i=1
@@ -1756,6 +1784,7 @@ rq_pass_row "SQ6 malformed tickets are ignored and kept" sq6
 rq_pass_row "SQ7 the deadline gives 75, one busy report, one queue line" sq7
 rq_pass_row "SQ8 outputs and contracts: waited, deadline, slots, subshell" sq8
 rq_pass_row "SQ9 a plain acquire ignores the queue" sq9
+rq_pass_row "SQ15 an old dead or ownerless ticket is reaped on enqueue, live and fresh ones are kept" sq15
 rq_pass_row "SQ10 six ranked drivers are mutually exclusive" sq10
 rq_pass_row "SQ14a two slots: two holders at once, a third queues and enters on a release" sq14a
 rq_pass_row "SQ14b two slots: rank 1 beats rank 5 when one slot frees" sq14b
@@ -1792,7 +1821,7 @@ if [ "$RC" = 75 ] && [ "$(grep -c 'SUITE_LOCK_WAIT' <<<"$ERR")" = 1 ] \
     && [ "$HINT_LINE" = "SUITE_LOCK_WAIT=60 $HR_CMD" ] \
     && ! grep -qF 'e.g. 1800' <<<"$ERR" \
     && grep -qF 'do not loop on rc 75' <<<"$ERR" \
-    && grep -qF 'HIMMEL_SUITE_SLOTS (default 6)' <<<"$ERR"; then
+    && grep -qF 'HIMMEL_SUITE_SLOTS (default 3)' <<<"$ERR"; then
     pass "busy hint: busy report emits exactly one SUITE_LOCK_WAIT=60 command without the old 1800 example"
 else
     fail "busy hint: busy report -- expected rc 75 and one 60s command, got rc=$RC err: $ERR"

@@ -1,8 +1,10 @@
+import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, realpathSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { AGENT_COMMANDS, AGENT_MARKERS, passwdHome, walk } from './fence-ancestry.js';
-import { appendOperator, locked, operatorFence, type Ctx } from './engine-core.js';
-import { loadKey, readChain } from './ledger.js';
+import { appendOperator, loadOrThrow, locked, operatorFence, type Ctx, type Loaded } from './engine-core.js';
+import { loadKey, readChain, sha256, withLock } from './ledger.js';
 import { releaseKeyPath, releaseRoot } from './paths.js';
 import type { OperatorRow } from './types.js';
 
@@ -27,32 +29,101 @@ export interface AllowanceInput {
   words: string;
 }
 
-export function allowance(ctx: Ctx, o: AllowanceInput, opts: { platform?: NodeJS.Platform } = {}): OperatorRow {
-  const platform = opts.platform ?? process.platform;
+const LEDGER = fileURLToPath(new URL('../../../lib/api-credit-state.mjs', import.meta.url));
+
+const MAX_ALLOWANCE_ROWS = 2000;
+
+export class AnchorError extends Error {
+  readonly exitCode = 3;
+}
+
+function operatorOnly(ctx: Ctx, platform: NodeJS.Platform): void {
   if (platform === 'darwin') throw new Error('release operator allowance: Linux only (no process ancestry to check)');
   operatorFence(ctx);
   if (ctx.env.CLAUDECODE === '1') throw new Error(AGENT_REFUSAL);
   const w = walk({ procRoot: ctx.procRoot, hostNsPath: ctx.hostNsPath, platform, markers: AGENT_MARKERS, commands: AGENT_COMMANDS });
   if (w.stop !== 'allow') throw new Error(`${AGENT_REFUSAL}: ${w.why}`);
+}
+
+const ledgerEnv = (ctx: Ctx): NodeJS.ProcessEnv => ({ ...process.env, CLAUDECODE: ctx.env.CLAUDECODE, HIMMEL_RELEASE_STATE_DIR: dirname(ctx.dir), HIMMEL_RELEASE_KEY_DIR: dirname(ctx.keyPath) });
+
+function anchorLedger(ctx: Ctx, version: string, reset: { carryUsd?: string } | null, written: string): void {
+  const remedy = `run: release operator allowance ${ctx.release} --version ${version} --anchor-only`;
+  const env = ledgerEnv(ctx);
+  const read = readAllowance(version, env);
+  if (read.state !== 'valid') {
+    const why = read.state === 'unreadable' ? read.why : 'no allowance row for this version';
+    throw new AnchorError(`release operator allowance: the ledger anchor was not set${written} (${why}); fix that, then ${remedy}`);
+  }
+  const args = [LEDGER, 'proof-anchor', ...(reset ? ['--reset'] : []), '--version', version, '--rows', String(read.anchor.rows), '--last', read.anchor.last, '--chain', read.anchor.chain.join(','),
+    ...(reset?.carryUsd === undefined ? [] : ['--carry-usd', reset.carryUsd])];
+  const r = spawnSync(process.execPath, args, { env, encoding: 'utf8', timeout: 30_000 });
+  let answer: { verdict?: string; reason?: string } = {};
+  try {
+    answer = JSON.parse(r.stdout);
+  } catch {
+    answer = { reason: (r.stderr || r.error?.message || 'no answer').trim().slice(0, 120) };
+  }
+  if (r.status !== 0 || answer.verdict !== 'PROCEED') {
+    throw new AnchorError(`release operator allowance: the ledger anchor was not set${written} (${answer.reason ?? answer.verdict ?? 'no answer'}); ${remedy}`);
+  }
+}
+
+export function anchorOnly(ctx: Ctx, o: { version: string; carryUsd?: string }, opts: { platform?: NodeJS.Platform } = {}): void {
+  operatorOnly(ctx, opts.platform ?? process.platform);
+  if (o.carryUsd !== undefined && (toMicros(o.carryUsd) ?? 0n) === 0n) throw new Error('release operator allowance: --carry-usd must be a positive amount of at most 6 decimals');
+  locked(ctx, (l) => {
+    if (!l.decl.versions.includes(o.version)) throw new Error(`release operator allowance: ${o.version} is not a version of ${ctx.release}`);
+  });
+  anchorLedger(ctx, o.version, { carryUsd: o.carryUsd }, '');
+}
+
+function lockedWithSiblings<T>(ctx: Ctx, fn: (l: Loaded) => T): T {
+  loadOrThrow(ctx);
+  return withLock(dirname(ctx.dir), () => locked(ctx, fn));
+}
+
+export function allowance(ctx: Ctx, o: AllowanceInput, opts: { platform?: NodeJS.Platform; maxRows?: number } = {}): OperatorRow {
+  operatorOnly(ctx, opts.platform ?? process.platform);
   const micros = toMicros(o.usd);
   if (micros === null || micros === 0n) throw new Error('release operator allowance: --usd must be a positive amount of at most 6 decimals');
   const bad = o.proofs.find((k) => !TICKET.test(k));
   if (bad !== undefined) throw new Error(`release operator allowance: --proof ${bad} is not a ticket key`);
   if (!o.words.trim()) throw new Error('release operator allowance: --words carries the operator\'s words');
-  return locked(ctx, (l) => {
+  const row = lockedWithSiblings(ctx, (l) => {
     if (!l.decl.versions.includes(o.version)) throw new Error(`release operator allowance: ${o.version} is not a version of ${ctx.release}`);
+    const held = readAllowance(o.version, ledgerEnv(ctx));
+    const cap = opts.maxRows ?? MAX_ALLOWANCE_ROWS;
+    if (held.state === 'unreadable') throw new Error(`release operator allowance: the allowance rows of ${o.version} cannot be counted (${held.why}); no row is written, fix that and rerun`);
+    if (held.anchor.rows >= cap) throw new Error(`release operator allowance: ${o.version} already has ${held.anchor.rows} allowance rows, the most the proof anchor can carry (${cap})`);
     return appendOperator(ctx, l.k, {
       kind: 'allowance', decision: o.decision, version: o.version, usd: fromMicros(micros), proofs: [...new Set(o.proofs)], verbatim: o.words.trim(),
     });
   });
+  anchorLedger(ctx, o.version, null, `; the row ${row.id} is written`);
+  return row;
 }
 
 export type AllowanceRead =
   | { state: 'absent'; anchor: { rows: 0 } }
-  | { state: 'valid'; usd: string; proofs: string[]; base_id: string | null; topups: string[]; anchor: { rows: number; last: string } }
+  | { state: 'valid'; usd: string; proofs: string[]; base_id: string | null; topups: string[]; anchor: { rows: number; last: string; chain: string[] } }
   | { state: 'unreadable'; why: string };
 
 const unreadable = (why: string): AllowanceRead => ({ state: 'unreadable', why });
+
+/**
+ * One digest per allowance row, each over the one before and over the row's release, id and signature, so the
+ * digest at row n binds the content of rows 1..n: a rewritten or deleted earlier row changes every digest after it.
+ */
+function chainDigests(found: Array<{ r: OperatorRow; release: string }>): string[] {
+  const out: string[] = [];
+  let prev = 'allowance-chain';
+  for (const { r, release } of found) {
+    prev = sha256(`${prev}\n${release}\n${r.id}\n${(r as { mac?: string }).mac ?? ''}`);
+    out.push(prev);
+  }
+  return out;
+}
 
 export function readAllowance(version: string, env: Env = process.env): AllowanceRead {
   const root = releaseRoot(env);
@@ -88,7 +159,7 @@ export function readAllowance(version: string, env: Env = process.env): Allowanc
   }
   return {
     state: 'valid', usd: fromMicros(total), proofs, base_id: base?.id ?? null, topups: later.map((r) => r.id),
-    anchor: { rows: found.length, last: found[found.length - 1].r.id },
+    anchor: { rows: found.length, last: found[found.length - 1].r.id, chain: chainDigests(found) },
   };
 }
 

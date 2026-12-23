@@ -19,4 +19,4 @@ Run:
 bash scripts/handover-link.sh $ARGUMENTS
 ```
 
-Migration of `handovers/<owner>/` to `$HANDOVER_DIR` is intentionally NOT in this command — it's a separate manual step (or a follow-up PR adding a `migrate` verb) so the link mechanism can ship and be exercised before any content moves.
+Migration of `handovers/<owner>/` to `$HANDOVER_DIR` is intentionally not in this command — it's a separate manual step (or a follow-up PR adding a `migrate` verb) so the link mechanism can ship and be exercised before any content moves.

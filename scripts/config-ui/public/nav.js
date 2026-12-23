@@ -7,20 +7,28 @@ export const GROUPS = [
   { id: "maintainer", label: "Maintainer" },
   { id: "system", label: "System" },
 ];
-export const PAGES = [
-  { id: "config", label: "Configure", group: "project" },
-  { id: "board", label: "Board", group: "project" },
-  { id: "shift", label: "Shift", group: "chief" },
-  { id: "report", label: "Morning report", group: "chief" },
-  { id: "fleet", label: "Fleet", group: "chief" },
-  { id: "toolhealth", label: "Tool health", group: "maintainer" },
-  { id: "workflow", label: "Workflow", group: "maintainer" },
-  { id: "cost", label: "Cost", group: "maintainer" },
-  { id: "health", label: "Health", group: "system" },
-  { id: "agentsetup", label: "Agent setup", group: "system" },
+export const AREAS = [
+  { id: "status", label: "Status" },
+  { id: "configuration", label: "Configuration" },
+  { id: "telemetry", label: "Telemetry" },
 ];
+export const PAGES = [
+  { id: "status", label: "Status", group: "project", area: "status" },
+  { id: "config", label: "Configure", group: "project", area: "configuration" },
+  { id: "board", label: "Board", group: "project", area: "status" },
+  { id: "shift", label: "Shift", group: "chief", area: "telemetry" },
+  { id: "report", label: "Morning report", group: "chief", area: "telemetry" },
+  { id: "fleet", label: "Fleet", group: "chief", area: "telemetry" },
+  { id: "toolhealth", label: "Tool health", group: "maintainer", area: "telemetry" },
+  { id: "workflow", label: "Workflow", group: "maintainer", area: "telemetry" },
+  { id: "cost", label: "Cost", group: "maintainer", area: "telemetry" },
+  { id: "health", label: "Health", group: "system", area: "telemetry" },
+  { id: "agentsetup", label: "Agent setup", group: "system", area: "configuration" },
+];
+const areaOf = (id) => PAGES.find((p) => p.id === id)?.area ?? "telemetry";
+const WORST_FIRST = ["fail", "warn", "off", "ok"];
 const LAYERED = ["chief", "maintainer"];
-const LANDS = ["shift", "report", "config", "health", "toolhealth", "agentsetup", "board", "workflow", "cost", "soaks"];
+const LANDS = ["status", "shift", "report", "config", "health", "toolhealth", "agentsetup", "board", "workflow", "cost", "soaks"];
 
 export const TILES = ["secrets", "review", "tracker", "scope"];
 const OLD_PAGE = { setup: { id: "config", tile: "secrets" }, configure: { id: "config" }, roadmap: { id: "board" }, kanban: { id: "board", q: "v=all" } };
@@ -31,10 +39,11 @@ export const docsHref = (path) => DOCS_URL + path.replace(/^\//, "");
 
 const frag = (o) => "#" + new URLSearchParams(o).toString();
 
-export function pageHref({ here, token, id, run }) {
+export function pageHref({ here, token, id, run, view }) {
   if (id === "fleet") return "/agui/" + frag({ t: token });
   if (id === "run") return "/agui/" + frag({ t: token, run });
-  return here === "console" ? "#/" + id : "/" + frag({ t: token, page: id });
+  if (here === "console") return "#/" + id + (view ? "?view=" + view : "");
+  return "/" + frag({ t: token, page: id, ...(view ? { view } : {}) });
 }
 
 const TRACKER_PAGES = ["board"];
@@ -46,19 +55,120 @@ export function navLinks({ here, token, current, run, sources, layers }) {
   const link = (p) => ({ ...p, href: pageHref({ here, token, id: p.id, run }), current: p.id === current });
   const kept = current === "run" && !layers ? "fleet" : current;
   const shown = PAGES.filter((p) => shownPage(p, { sources, layers }) || (p.id === kept && LAYERED.includes(p.group))).map(link);
-  if (run) shown.splice(shown.findLastIndex((p) => p.group === "chief" || p.group === "project") + 1, 0, link({ id: "run", label: "Run", group: "chief" }));
+  if (run) shown.splice(shown.findLastIndex((p) => p.group === "chief" || p.group === "project") + 1, 0, link({ id: "run", label: "Run", group: "chief", area: "telemetry" }));
   return [...shown, { id: "docs", label: "Docs", group: "system", href: docsHref("/"), current: false, external: true }];
 }
 
 export const railItems = (current, sources, layers) =>
   navLinks({ here: "console", token: "", current, run: current === "run" ? "run" : null, sources, layers }).map((l) => l.id);
 
-export function railMarkup({ here = "console", token, current, sources, layers, run, dots = {}, waiting = 0, theme = "dark" }) {
+export function railMarkup({ here = "console", token, current, sources, layers, run, dots = {}, waiting = 0, needs = 0, theme = "dark" }) {
   const links = navLinks({ here, token, current, run, sources, layers });
-  const a = (l) => `<a href="${l.href}" data-page="${l.id}"${l.current ? ' aria-current="page"' : ""}${l.external ? ' target="_blank" rel="noopener noreferrer"' : ""}>${l.label}${dots[l.id] ? `<span class="st-dot ${dots[l.id].cls}" title="${dots[l.id].title}"></span>` : ""}${l.id === "shift" && waiting ? `<span class="sh-badge" title="${waiting} waiting on you">${waiting}</span>` : ""}</a>`;
-  const groups = GROUPS.map((g) => [g, links.filter((l) => l.group === g.id)]).filter(([, ls]) => ls.length)
-    .map(([g, ls]) => `<div class="rail-group" role="group" aria-label="${g.label}" data-group="${g.id}"><span class="rail-group-label">${g.label}</span>${ls.map(a).join("")}</div>`);
-  return groups.join("") + `<button type="button" class="theme-toggle" data-theme-toggle aria-pressed="${theme === "light"}">Light theme</button>`;
+  const open = areaOf(current);
+  const dot = (d) => (d ? `<span class="st-dot ${d.cls}" title="${d.title}"></span>` : "");
+  const worst = (area) => links.filter((l) => l.area === area && dots[l.id]).map((l) => dots[l.id]).sort((x, y) => WORST_FIRST.indexOf(x.cls) - WORST_FIRST.indexOf(y.cls))[0];
+  const button = ({ id, label }) => `<button type="button" class="w21-area" data-open-area="${id}"${id === open ? ' aria-current="true"' : ""}>${label}${id === open ? "" : dot(worst(id))}</button>`;
+  const a = (l) => `<a href="${l.href}" data-page="${l.id}"${l.area ? ` data-area="${l.area}"` : ""}${l.current ? ' aria-current="page"' : ""}${l.external ? ' target="_blank" rel="noopener noreferrer"' : ""}${l.area && l.area !== open ? " hidden" : ""}>${l.label}${dot(dots[l.id])}${l.id === "shift" && waiting ? `<span class="sh-badge" title="${waiting} waiting on you">${waiting}</span>` : ""}${l.id === "status" && needs ? `<span class="sh-badge" data-needs-badge title="${needs} open notifications">${needs}</span>` : ""}</a>`;
+  return `<div class="w21-areas" role="group" aria-label="Areas">${AREAS.map(button).join("")}</div>`
+    + `<div class="w21-links">${links.map(a).join("")}<button type="button" class="theme-toggle" data-theme-toggle aria-pressed="${theme === "light"}">Light theme</button></div>`;
+}
+
+export function openArea(target) {
+  const b = target.closest?.("[data-open-area]");
+  if (b) document.querySelector(`#pages a[data-area="${b.dataset.openArea}"]`)?.click();
+}
+
+export function scrollLinks(row, left) {
+  if (row) row.scrollLeft = left ?? (row.querySelector?.("[aria-current]")?.offsetLeft ?? 0) - 20;
+}
+
+const ICONS = `
+<symbol id="emblem" viewBox="0 0 48 48"><path d="M8 33a16 16 0 0 1 32 0" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" opacity=".38"/><path d="M13.5 33a10.5 10.5 0 0 1 21 0" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" opacity=".68"/><path d="M19 33a5 5 0 0 1 10 0" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/><path d="M4 33h40" stroke="var(--c-amber)" stroke-width="3.2" stroke-linecap="round"/></symbol>
+<symbol id="wordmark" viewBox="-3 -4 141 37"><g fill="none" stroke="currentColor" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"><path d="M0 0V30M0 30V18a8 8 0 0 1 16 0V30"/><path d="M24 11V30"/><path d="M32 30V17a7 7 0 0 1 14 0V30M46 17a7 7 0 0 1 14 0V30"/><path d="M68 30V17a7 7 0 0 1 14 0V30M82 17a7 7 0 0 1 14 0V30"/><path d="M103 20H123A10 10 0 1 0 120.07 27.07"/><path d="M132 0V30"/></g><circle cx="24" cy="2.6" r="3.1" fill="var(--c-amber)"/></symbol>
+<symbol id="chev" viewBox="0 0 12 12"><path d="M4 2l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="bell" viewBox="0 0 16 16"><path d="M8 2.2a4 4 0 0 0-4 4v2.5L2.8 11h10.4L12 8.7V6.2a4 4 0 0 0-4-4zM6.6 13.2a1.5 1.5 0 0 0 2.8 0" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="env-sandbox" viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="11" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-dasharray="2.4 1.9"/></symbol>
+<symbol id="env-micro" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2.5" y="2.5" width="11" height="11" rx="2"/><rect x="6" y="6" width="4" height="4" rx=".8"/></g></symbol>
+<symbol id="env-vm" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><rect x="2.5" y="2.8" width="11" height="4.4" rx="1.2"/><rect x="2.5" y="8.8" width="11" height="4.4" rx="1.2"/><path d="M5 5h.01M5 11h.01"/></g></symbol>`;
+
+export const drawIcons = (svg) => { svg.innerHTML = ICONS; };
+
+export function barTools({ open, asks, panel = null, here = "console", token }) {
+  const n = (count) => (count == null ? "" : ` <b>${Number(count)}</b>`);
+  const button = (id, inner) => `<button type="button" class="w21-btn" id="${id}" aria-expanded="${panel === id}" aria-controls="w21-pop">${inner}</button>`;
+  return button("w21-bell", `<svg class="w21-ic" aria-hidden="true"><use href="#bell"/></svg><span class="w21-sr">Notifications</span>${n(open)}`)
+    + `<a class="w21-btn w21-ask" id="w21-needs" href="${pageHref({ here, token, id: "status", view: "needs" })}">Needs you${n(asks)}</a>`
+    + button("w21-view", "View settings");
+}
+
+const NEEDS_MS = 60_000;
+
+export function barControls({ icons, tools, pop, storage, here = "console", token, notes, onCount = () => {}, onStatus = () => false }) {
+  let needs = null, panel = null, drawn = null, stopped = false;
+  const count = () => (needs ? notes.openNotes(needs.notes, storage).length : null);
+  const draw = () => {
+    const html = barTools({ open: count(), asks: needs ? needs.asks.length : null, panel, here, token: token() });
+    if (html === drawn) return;
+    const focused = tools.contains(document.activeElement) ? document.activeElement.id : null;
+    drawn = html;
+    tools.innerHTML = html;
+    if (focused) document.getElementById(focused)?.focus();
+  };
+  const recount = () => { draw(); onCount(count() ?? 0); };
+  const unread = () => {
+    const el = document.createElement("div");
+    el.className = "w21-panel";
+    el.textContent = "The notifications have not been read yet.";
+    return el;
+  };
+  const content = () => {
+    if (panel === "w21-view") return notes.settingsPanel(storage, recount);
+    return needs ? notes.bellPanel(needs.notes, storage, recount) : unread();
+  };
+  const show = (id) => {
+    if (!id && !panel) return;
+    panel = id;
+    draw();
+    pop.replaceChildren(...(panel ? [content()] : []));
+  };
+  const set = (next) => {
+    const changed = JSON.stringify(next) !== JSON.stringify(needs);
+    needs = next;
+    recount();
+    if (changed && panel === "w21-bell") show(panel);
+  };
+  const read = async () => {
+    if (document.visibilityState !== "visible" || onStatus()) return;
+    const asked = token(), next = await notes.loadNeeds(asked);
+    if (next && !stopped && asked === token() && !onStatus()) set(next);
+  };
+  const onClick = (e) => {
+    const b = e.target.closest("button");
+    if (b) show(b.id === panel ? null : b.id);
+  };
+  const onKey = (e) => {
+    if (e.key !== "Escape" || !panel) return;
+    const id = panel;
+    show(null);
+    document.getElementById(id)?.focus();
+  };
+  const onRoute = () => show(null);
+  tools.addEventListener("click", onClick);
+  document.addEventListener("keydown", onKey);
+  addEventListener("hashchange", onRoute);
+  const timer = setInterval(read, NEEDS_MS); // t13b-ok: a bounded 60 s tick that lives and dies with the open page
+  drawIcons(icons);
+  draw();
+  read();
+  const stop = () => {
+    stopped = true;
+    clearInterval(timer);
+    tools.removeEventListener("click", onClick);
+    document.removeEventListener("keydown", onKey);
+    removeEventListener("hashchange", onRoute);
+    show(null);
+  };
+  return { set, read, stop };
 }
 
 export function parseLanding(hash) {
@@ -67,7 +177,8 @@ export function parseLanding(hash) {
   if (!token || !/^[0-9a-f]+$/.test(token)) return null;
   const old = OLD_PAGE[p.get("page")];
   if (old) return { token, page: old.id, ...(old.tile ? { tile: old.tile } : {}), ...(old.q ? { q: old.q } : {}) };
-  return { token, page: LANDS.includes(p.get("page")) ? p.get("page") : "config" };
+  const page = LANDS.includes(p.get("page")) ? p.get("page") : "config", view = p.get("view");
+  return { token, page, ...(page === "status" && /^\w+$/.test(view ?? "") ? { q: "view=" + view } : {}) };
 }
 
 export function landingPage(page, layers) {

@@ -118,7 +118,12 @@ scripts/ci/run-shell-tests.sh -> scripts/handover/test-arm-resume.sh x1
 scripts/ci/run-shell-tests.sh -> scripts/handover/test-arm-resume-cron.sh x1
 scripts/ci/run-shell-tests.sh -> scripts/handover/test-merge-on-green.sh x1
 scripts/ci/run-shell-tests.sh -> scripts/handover/test-merge-on-green-b.sh x1
-scripts/hooks/check-commit-msg.sh -> scripts/graphify/graph-publish.sh x1"
+scripts/hooks/check-commit-msg.sh -> scripts/graphify/graph-publish.sh x1
+scripts/lanes/worker-pr-open.sh -> scripts/t3/ready-wake.sh x2
+scripts/cr/pr-check-offbox.sh -> scripts/vm/boat/boat-pool.sh x1
+scripts/cr/pr-check-offbox.sh -> scripts/vm/boat/lib/boat-fence.sh x1
+scripts/cr/pr-check-offbox.sh -> scripts/machine-setup/installer-pins.sh x2
+scripts/cr/pr-check-offbox.sh -> scripts/station-ops/gcp-worker.sh x2"
 
 DIST_PRIMARY="scripts/lib/ticket-status.sh::dirname \"\\\$common\"\\)/scripts/jira/dist/index\\.js
 scripts/handover/merge-on-green.sh::(\\\$repo_root/|cd \"\\\$repo_root\" && (HIMMEL_VERSION_WRITER=merge-stamp )?node )scripts/jira/dist/index\\.js
@@ -129,6 +134,7 @@ scripts/cr/mark-deferred-escape.sh::\\(cd \"\\\$\\(dirname \"\\\$common\"\\)\" &
 scripts/cr/known-findings.sh::path\\.dirname\\(common\\), \"scripts/jira/dist/index\\.js
 scripts/cr/review-round.sh::\\\$primary_root/scripts/jira/dist/index\\.js
 scripts/lib/tracker-jira.sh::dirname \"\\\$common\"\\)/scripts/jira/dist/index\\.js
+scripts/api-lane/claude-api.sh::dirname \"\\\$common\"\\)/scripts/jira/dist/index\\.js
 scripts/lib/jira-cli-path.sh::cli=\"\\\$root/scripts/jira/dist/index\\.js
 scripts/lib/preflight-adopter.sh::scripts/jira/dist/index\\.js not built"
 
@@ -279,6 +285,16 @@ prepublish="$DIR/pr-check-prepublish.sh"
 check "$(grep -cF 'node "$HIMMEL_REPO/marketplace/plugins/himmel-ops/scripts/ticket-policy-cli.mjs"' "$prepublish")" 1 "prepublish uses anchor ticket policy"
 # shellcheck disable=SC2016
 check "$(grep -cF 'bash "$HIMMEL_REPO/scripts/testing/test-documented-commands.sh"' "$prepublish")" 1 "prepublish uses anchor command harness"
+offbox="$DIR/pr-check-offbox.sh"
+while read -r sites target; do
+  # shellcheck disable=SC2016
+  check "$(grep -cF '"$HIMMEL_REPO/'"$target"'"' "$offbox") $(grep -cF "$target" "$offbox")" "$sites $sites" "offbox names $target only through the anchor"
+done <<'EOF'
+1 scripts/vm/boat/boat-pool.sh
+1 scripts/vm/boat/lib/boat-fence.sh
+2 scripts/machine-setup/installer-pins.sh
+2 scripts/station-ops/gcp-worker.sh
+EOF
 
 reached="$(closure)"
 echo "closure ($(printf '%s\n' "$reached" | grep -c .) files reached from the runbook and scripts/cr):"

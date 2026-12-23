@@ -8,7 +8,7 @@
 # -> /synthesize-clips + /archive-clips), and HIMMEL-Pipeline-Health (daily
 # 04:00 -> vault-lint / obsidian-triage:vault-lint).
 # The three Claude workers launch with explicit --model pins
-# (harvest/synth=claude-sonnet-5-5, health=haiku); fetch health is a plain
+# (harvest/synth and health, routed); fetch health is a plain
 # Python script. All four workers are exercised throughout the dry-run / arm /
 # shape / status / dedup / force / disarm / rollback tests below.
 #
@@ -120,6 +120,12 @@ export CADENCE_USAGE_CACHE="$TMP_ROOT/no-such-usage-cache.json"
 export CADENCE_USAGE_LEDGER="$TMP_ROOT/cadence-ledger.jsonl"
 
 mkdir -p "$TMP_ROOT/bin"
+cat > "$TMP_ROOT/route-ok.mjs" <<'JS'
+const kind = process.argv[4];
+process.stdout.write(JSON.stringify({ model: kind === 'extract' ? 'stub-extract-model' : 'stub-draft-model' }));
+JS
+printf 'process.exit(3);\n' > "$TMP_ROOT/route-fail.mjs"
+export PIPELINE_ROUTE_MJS="$TMP_ROOT/route-ok.mjs"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$TMP_ROOT/bin/claude"
 chmod +x "$TMP_ROOT/bin/claude"
 export PATH="$TMP_ROOT/bin:$PATH"
@@ -578,9 +584,18 @@ else
 fi
 
 echo "TEST: cron runners carry the per-worker --model pin"
-assert_contains "harvest runner pins --model claude-sonnet-5-5" "--model claude-sonnet-5-5" "$harvest_sh"
-assert_contains "synth runner pins --model claude-sonnet-5-5"   "--model claude-sonnet-5-5" "$synth_sh"
-assert_contains "health runner pins --model haiku"    "--model haiku"  "$health_sh"
+assert_contains "harvest runner pins --model stub-draft-model" "--model stub-draft-model" "$harvest_sh"
+assert_contains "synth runner pins --model stub-draft-model"   "--model stub-draft-model" "$synth_sh"
+assert_contains "health runner pins --model stub-extract-model"    "--model stub-extract-model"  "$health_sh"
+
+echo "TEST: a failing router arms nothing and falls back to no model"
+NR_DIR="$TMP_ROOT/noroute-runners"
+rc=0; out=$(env OSTYPE=linux-gnu PIPELINE_CRONTAB="$FAKE_CRONTAB" PIPELINE_BAT_DIR="$NR_DIR" PIPELINE_ROUTE_MJS="$TMP_ROOT/route-fail.mjs" bash "$SCRIPT" arm --vault "$VAULT" 2>&1) || rc=$?
+assert_rc "arm with a failing router exits 1" 1 "$rc"
+assert_contains "the refusal names route.mjs" "route.mjs gave no model" "$out"
+assert_not_contains "no runner is written for a failed route" "--model" "$(cat "$NR_DIR"/* 2>/dev/null)"
+rc=0; out=$(env OSTYPE=linux-gnu PIPELINE_CRONTAB="$FAKE_CRONTAB" PIPELINE_BAT_DIR="$NR_DIR" PIPELINE_ROUTE_MJS="$TMP_ROOT/route-fail.mjs" bash "$SCRIPT" arm --vault "$VAULT" --harvest-model sonnet --synth-model sonnet --health-model haiku --dry-run --force 2>&1) || rc=$?
+assert_rc "explicit operator model flags need no router" 0 "$rc"
 
 echo "TEST: cron runners omit the print-only bg-wait ceiling override"
 assert_not_contains "harvest runner omits bg-wait ceiling override" "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS" "$harvest_sh"
@@ -725,9 +740,9 @@ harvest_line=$(printf '%s\n' "$out" | grep 'HIMMEL-Pipeline-Harvest')
 synth_line=$(printf '%s\n' "$out"   | grep 'HIMMEL-Pipeline-Synthesize')
 health_line=$(printf '%s\n' "$out"  | grep 'HIMMEL-Pipeline-Health')
 assert_contains "cron harvest status line armed"      "ARMED"           "$harvest_line"
-assert_contains "cron harvest status shows model pin" "[model: claude-sonnet-5-5]" "$harvest_line"
-assert_contains "cron synth status shows model pin"   "[model: claude-sonnet-5-5]" "$synth_line"
-assert_contains "cron health status shows model pin"  "[model: haiku]"  "$health_line"
+assert_contains "cron harvest status shows model pin" "[model: stub-draft-model]" "$harvest_line"
+assert_contains "cron synth status shows model pin"   "[model: stub-draft-model]" "$synth_line"
+assert_contains "cron health status shows model pin"  "[model: stub-extract-model]"  "$health_line"
 
 echo "TEST: status_log shows 'rotated' when .log absent but .log.prev present"
 printf 'prev run output\n' > "$CRON_DIR/pipeline-synthesize.log.prev"
@@ -750,7 +765,7 @@ synth_line=$(printf '%s\n' "$out" | grep 'HIMMEL-Pipeline-Synthesize')
 assert_contains "cron synth runner-missing shows [runner missing]" "[runner missing]" "$synth_line"
 assert_not_contains "cron synth runner-missing has no [model:] suffix" "[model:" "$synth_line"
 harvest_line=$(printf '%s\n' "$out" | grep 'HIMMEL-Pipeline-Harvest')
-assert_contains "cron harvest still pinned while synth runner missing" "[model: claude-sonnet-5-5]" "$harvest_line"
+assert_contains "cron harvest still pinned while synth runner missing" "[model: stub-draft-model]" "$harvest_line"
 mv "$CRON_DIR/pipeline-synthesize.sh.bak" "$CRON_DIR/pipeline-synthesize.sh"
 
 echo "TEST: cron re-arm without --force blocked (rc 3)"
@@ -1034,7 +1049,7 @@ fi
 recdata=$(cat "$REC" 2>/dev/null || echo MISSING)
 assert_contains "claude invoked with --model + --permission-mode + --settings injection" "argc=7" "$recdata"
 assert_contains "model flag passed to claude" "arg=--model" "$recdata"
-assert_contains "model value (claude-sonnet-5-5) passed to claude" "arg=claude-sonnet-5-5" "$recdata"
+assert_contains "model value (stub-draft-model) passed to claude" "arg=stub-draft-model" "$recdata"
 assert_contains "settings flag passed to claude" "arg=--settings" "$recdata"
 assert_contains "settings fragment path passed to claude" "cadence-settings.json" "$recdata"
 assert_contains "chained prompt intact as a SINGLE argv" \

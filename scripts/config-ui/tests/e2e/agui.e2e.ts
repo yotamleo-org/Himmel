@@ -10,8 +10,8 @@ import { stubKeyring } from "../keyring-stub";
 import { CLOUD, FLEET, PRIOR_CHIEF } from "../agui-fleet-fixture";
 import { aguiBuilt, bootAgui, denseRun, J, play, type AguiHarness } from "./agui-fixtures";
 import { shortName } from "../../agui-web/src/fleet-model";
+import { computedToken, openPage, railLabels, tokenValue } from "./nav-helper";
 import type { Page } from "@playwright/test";
-const railLabels = async (page: Page) => (await page.locator("nav.pages a").allTextContents()).filter((l) => !["Tool health", "Workflow", "Cost"].includes(l));
 const KP = "ACME";
 
 const card = (page: Page, name: string) => page.locator(`[id="fleet-${name}"]`);
@@ -336,14 +336,14 @@ test("10. console to Fleet to a run view and back: one rail, the token in the fr
   page.on("request", (r) => lines.push(r.url()));
   await page.goto(h.url.replace("/agui/#t=", "/#t="));
   const rail = page.locator("nav.pages a");
-  await expect.poll(() => railLabels(page)).toEqual(["Configure", "Board", "Shift", "Morning report", "Fleet", "Health", "Agent setup", "Docs"]);
+  await expect.poll(() => railLabels(page)).toEqual(["Status", "Configure", "Board", "Shift", "Morning report", "Fleet", "Health", "Agent setup", "Docs"]);
   await expect(page.locator('nav.pages a[aria-current="page"]')).toHaveText("Configure");
   expect(await page.evaluate(() => location.hash)).toBe("#/config");
   await expect(rail.filter({ hasText: "Fleet" }).locator(".st-dot")).toHaveClass(/\bok\b/);
 
-  await rail.filter({ hasText: "Fleet" }).click();
+  await openPage(page, "fleet");
   await expect(page).toHaveURL(new RegExp(`/agui/#t=${tok}$`));
-  await expect.poll(() => railLabels(page)).toEqual(["Configure", "Board", "Shift", "Morning report", "Fleet", "Health", "Agent setup", "Docs"]);
+  await expect.poll(() => railLabels(page)).toEqual(["Status", "Configure", "Board", "Shift", "Morning report", "Fleet", "Health", "Agent setup", "Docs"]);
   await expect(page.locator('nav.pages a[aria-current="page"]')).toHaveText("Fleet");
   const worker = card(page, FLEET.worker.name);
   await expand(page, FLEET.worker.name);
@@ -351,11 +351,11 @@ test("10. console to Fleet to a run view and back: one rail, the token in the fr
 
   await worker.locator("a.fleet-head").click();
   await expect(page).toHaveURL(new RegExp(`&run=${FLEET.worker.run}$`));
-  await expect.poll(() => railLabels(page)).toEqual(["Configure", "Board", "Shift", "Morning report", "Fleet", "Run", "Health", "Agent setup", "Docs"]);
+  await expect.poll(() => railLabels(page)).toEqual(["Status", "Configure", "Board", "Shift", "Morning report", "Fleet", "Run", "Health", "Agent setup", "Docs"]);
   await expect(page.locator('nav.pages a[aria-current="page"]')).toHaveText("Run");
   await expect(page.locator(".call", { hasText: "Push" })).toBeVisible();
 
-  await rail.filter({ hasText: "Configure" }).click();
+  await openPage(page, "config");
   await expect(page).toHaveURL(/\/#\/config$/);
   await expect(page.locator('nav.pages a[aria-current="page"]')).toHaveText("Configure");
   await page.goBack();
@@ -544,16 +544,15 @@ test("15. a fleet census refresh keeps the live transcript and its one stream; a
 test("J2. the AG-UI rail's Docs link opens the public site in a new tab, no session token, and the page wears the shared tokens", async ({ page }) => {
   h = await bootAgui(J.prompt("hi") + J.text("hello") + J.end());
   await page.goto(h.url);
-  const docs = page.locator(".rail .pages a", { hasText: "Docs" });
+  const docs = page.locator(".w21-top .pages a", { hasText: "Docs" });
   await expect(docs).toHaveCount(1);
   await expect(docs).toHaveAttribute("href", "https://yotamleo-org.github.io/Himmel/");
   await expect(docs).toHaveAttribute("target", "_blank");
   await expect(docs).toHaveAttribute("rel", "noopener noreferrer");
-  await expect(page.locator(".rail .pages a").first()).not.toHaveAttribute("target", /./);
-  const panelVar = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--panel").trim());
-  expect(await panelVar()).toMatch(/^#121b23$/i);
+  await expect(page.locator(".w21-top .pages a").first()).not.toHaveAttribute("target", /./);
+  expect(await computedToken(page, "--panel")).toBe(tokenValue("--c-surface"));
   await page.evaluate(() => document.documentElement.setAttribute("data-theme", "light"));
-  expect(await panelVar()).toMatch(/^#(fff|ffffff)$/i);
+  expect((await computedToken(page, "--panel")).replace(/^#(.)(.)(.)$/, "#$1$1$2$2$3$3")).toBe(tokenValue("--l-surface"));
 });
 
 const WORKER2 = `${KP}-902-N9002-second-worker-2026-10-07`, JUDGE = `${KP}-901-J9001-judge-2026-10-07`;
@@ -653,7 +652,7 @@ test("19. a reload keeps Fleet open live: the tab kept its token, and no request
   expect(await page.evaluate(() => location.hash)).toBe("#/config");
   const fleet = page.locator("nav.pages a", { hasText: "Fleet" });
   await expect(fleet).toHaveAttribute("href", `/agui/#t=${tok}`);
-  await fleet.click();
+  await openPage(page, "fleet");
   await expect(page).toHaveURL(new RegExp(`/agui/#t=${tok}$`));
   await expect(card(page, FLEET.worker.name)).toBeVisible();
   for (const u of lines) expect(new URL(u).pathname + new URL(u).search).not.toContain(tok);
@@ -672,7 +671,7 @@ test("20. a tab with no token and no session is told to log in; after signing in
     const origin = new URL(h.url).origin;
     await page.goto(origin + "/");
     const fleet = page.locator("nav.pages a", { hasText: "Fleet" });
-    await fleet.click();
+    await page.locator('#pages [data-open-area="telemetry"]').click();
     await expect(page.locator("#toast")).toContainText("log in");
     await expect(page.locator("#toast")).not.toContainText("himmelctl ui");
     await expect(page).toHaveURL(origin + "/#/config");
@@ -682,7 +681,7 @@ test("20. a tab with no token and no session is told to log in; after signing in
     await page.locator('button[type="submit"]').click();
     await page.waitForURL(origin + "/");
     await expect(fleet).toHaveAttribute("href", /\/agui\/#t=[0-9a-f]{64}$/);
-    await fleet.click();
+    await openPage(page, "fleet");
     await expect(page).toHaveURL(/\/agui\/#t=[0-9a-f]{64}$/);
     await expect(card(page, FLEET.worker.name)).toBeVisible();
   } finally {

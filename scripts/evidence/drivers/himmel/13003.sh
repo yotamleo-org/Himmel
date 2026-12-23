@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a signed-out config UI tab keeps Fleet on the rail and hides Cost and Shift, and signing in loads GET /api/layers again so Cost and Shift appear without a reload.
 # not-shown: a real browser, the running server's /api/layers answer and login flow, the AG-UI Shell, and the light theme (the real app.js and nav.js run in node against a stubbed page and server)
-# mutate: scripts/config-ui/public/app.js:181
+# mutate: scripts/config-ui/public/app.js::if (r.status === 401) { layers = { fleet: true }; return renderPages(); }
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -39,6 +39,8 @@ Object.assign(globalThis, {
   boardRefreshDue: () => false, driftSince: () => null, placeRows: () => () => {}, renderBoard: none, pinsFromSearch: () => [], searchWithPins: none, togglePin: () => ({ pins: [], msg: "" }),
   renderWorkflow: none, parseWorkflowRoute: () => null, renderCost: none, renderSoaks: none, renderAgentSetup: none,
   apiRolesDraft: () => null, render: none, renderShift: none, renderReport: none, reportBar: none,
+  statusPage: () => ({ render: none, mount: () => () => {}, load: async () => {} }), openNotes: () => [], loadNeeds: async () => null, bellPanel: () => null, settingsPanel: () => null,
+  sizeBars: () => {}, barControls: () => ({ set() {}, read() {}, stop() {} }), openArea: () => {}, scrollLinks: () => {},
   fleetDot: () => ({ cls: "off", title: "" }), healthDot: () => ({ cls: "off", title: "" }),
   navLinks: nav.navLinks, parseLanding: nav.parseLanding, railMarkup: nav.railMarkup, landingPage: nav.landingPage,
   applyTheme: () => "dark", storedTheme: () => "dark", themeStorage: () => null, toggleTheme: () => "dark",

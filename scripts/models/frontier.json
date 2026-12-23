@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-12-20",
+  "updated": "2026-12-22",
   "notes": ["FrontierCode 2.0: Fable 5.2 at high scored 45.3% against Opus 5.5 at max at 45.5%, at about half the cost (docs/internals/lane-calibration.md); relative, so not a point"],
   "benchmarks": {
     "terminal-bench-4.1": { "label": "Terminal-Bench 4.1", "higher_is_better": true },
@@ -17,7 +17,10 @@
     "vals-index": { "label": "Vals Index (version not stated)", "higher_is_better": true },
     "arena-webdev": { "label": "Arena WebDev", "higher_is_better": true },
     "arena-text": { "label": "Arena Text", "higher_is_better": true },
-    "swe-sweep-antigravity-cli": { "label": "SWE-sweep (Antigravity CLI harness)", "higher_is_better": true }
+    "swe-sweep-antigravity-cli": { "label": "SWE-sweep (Antigravity CLI harness)", "higher_is_better": true },
+    "frontiercode-2.0-main": { "label": "FrontierCode 2.0 Main (Anthropic announcement)", "higher_is_better": true },
+    "terminal-bench-4.1-anthropic": { "label": "Terminal-Bench 4.1 (Anthropic announcement)", "higher_is_better": true },
+    "aa-index-5.1": { "label": "AA Intelligence Index v5.1 (Anthropic announcement chart)", "higher_is_better": true }
   },
   "points": [
     { "model": "gpt-6.3-astra", "effort": "medium", "effort_source": "vendor-claim", "benchmark": "terminal-bench-4.1", "score": 67.3, "cost_per_task_usd": 4.40, "source": "https://openai.com/index/introducing-gpt-6-3-astra/", "retrieved": "2026-12-12", "vendor_sourced": true },
@@ -104,6 +107,24 @@
     { "model": "claude-opus-5-5", "effort": "top", "effort_source": "top", "benchmark": "arena-text", "score": 1507, "cost_per_task_usd": null, "source": "https://arena.ai/leaderboard", "retrieved": "2026-11-22", "vendor_sourced": false },
 
     { "model": "gemini-helium", "effort": "xhigh", "effort_source": "vendor-claim", "benchmark": "swe-sweep-antigravity-cli", "score": 18.9, "cost_per_task_usd": null, "source": "https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-helium/", "retrieved": "2026-12-20", "vendor_sourced": true, "kinds": [] },
-    { "model": "gemini-helium", "effort": null, "effort_source": "unstated", "benchmark": "arena-webdev", "score": 1755, "cost_per_task_usd": null, "source": "https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-helium/", "retrieved": "2026-12-20", "vendor_sourced": true, "kinds": [] }
+    { "model": "gemini-helium", "effort": null, "effort_source": "unstated", "benchmark": "arena-webdev", "score": 1755, "cost_per_task_usd": null, "source": "https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-helium/", "retrieved": "2026-12-20", "vendor_sourced": true, "kinds": [] },
+    { "model": "claude-opus-5-6", "effort": "xhigh", "effort_source": "vendor-claim", "benchmark": "frontiercode-2.0-main", "score": 57.6, "cost_per_task_usd": null, "source": "https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6", "retrieved": "2026-12-21", "vendor_sourced": true },
+    { "model": "claude-opus-5-5", "effort": "top", "effort_source": "top", "benchmark": "frontiercode-2.0-main", "score": 47.3, "cost_per_task_usd": null, "source": "https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6", "retrieved": "2026-12-21", "vendor_sourced": true },
+    { "model": "claude-opus-5-6", "effort": "top", "effort_source": "top", "benchmark": "terminal-bench-4.1-anthropic", "score": 73.0, "cost_per_task_usd": null, "source": "https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6", "retrieved": "2026-12-21", "vendor_sourced": true },
+    { "model": "claude-opus-5-5", "effort": "top", "effort_source": "top", "benchmark": "terminal-bench-4.1-anthropic", "score": 69.2, "cost_per_task_usd": null, "source": "https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6", "retrieved": "2026-12-21", "vendor_sourced": true },
+    { "model": "claude-opus-5-6", "effort": "medium", "effort_source": "vendor-claim", "benchmark": "aa-index-5.1", "score": 59, "cost_per_task_usd": null, "source": "https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6", "retrieved": "2026-12-21", "vendor_sourced": true },
+    { "model": "claude-opus-5-5", "effort": "medium", "effort_source": "vendor-claim", "benchmark": "aa-index-5.1", "score": 45, "cost_per_task_usd": null, "source": "https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6", "retrieved": "2026-12-21", "vendor_sourced": true },
+    { "model": "claude-opus-5-6", "effort": "max", "effort_source": "vendor-claim", "benchmark": "aa-index-5.1", "score": 65, "cost_per_task_usd": null, "source": "https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6", "retrieved": "2026-12-21", "vendor_sourced": true },
+    { "model": "claude-sonnet-5-6", "effort": "xhigh", "effort_source": "vendor-claim", "benchmark": "frontiercode-2.0-main", "score": 52.1, "cost_per_task_usd": null, "source": "https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6", "retrieved": "2026-12-22", "vendor_sourced": true },
+    { "model": "claude-sonnet-5-5", "effort": "top", "effort_source": "top", "benchmark": "frontiercode-2.0-main", "score": 42.2, "cost_per_task_usd": null, "source": "https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6", "retrieved": "2026-12-22", "vendor_sourced": true },
+    { "model": "claude-sonnet-5-6", "effort": "medium", "effort_source": "vendor-claim", "benchmark": "frontiercode-2.0-main", "score": 47, "cost_per_task_usd": 0.59, "source": "https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6", "retrieved": "2026-12-22", "vendor_sourced": true },
+    { "model": "claude-sonnet-5-5", "effort": "medium", "effort_source": "vendor-claim", "benchmark": "frontiercode-2.0-main", "score": 15, "cost_per_task_usd": 0.37, "source": "https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6", "retrieved": "2026-12-22", "vendor_sourced": true },
+    { "model": "claude-sonnet-5-6", "effort": "low", "effort_source": "vendor-claim", "benchmark": "frontiercode-2.0-main", "score": 42, "cost_per_task_usd": 0.48, "source": "https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6", "retrieved": "2026-12-22", "vendor_sourced": true },
+    { "model": "claude-sonnet-5-6", "effort": "top", "effort_source": "top", "benchmark": "terminal-bench-4.1-anthropic", "score": 67.9, "cost_per_task_usd": null, "source": "https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6", "retrieved": "2026-12-22", "vendor_sourced": true },
+    { "model": "claude-sonnet-5-5", "effort": "top", "effort_source": "top", "benchmark": "terminal-bench-4.1-anthropic", "score": 68.8, "cost_per_task_usd": null, "source": "https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6", "retrieved": "2026-12-22", "vendor_sourced": true },
+    { "model": "claude-sonnet-5-6", "effort": "top", "effort_source": "top", "benchmark": "aa-index-5.1", "score": 59, "cost_per_task_usd": null, "source": "https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6", "retrieved": "2026-12-22", "vendor_sourced": true },
+    { "model": "claude-sonnet-5-5", "effort": "top", "effort_source": "top", "benchmark": "aa-index-5.1", "score": 52, "cost_per_task_usd": null, "source": "https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6", "retrieved": "2026-12-22", "vendor_sourced": true },
+    { "model": "claude-sonnet-5-6", "effort": "medium", "effort_source": "vendor-claim", "benchmark": "aa-index-5.1", "score": 49, "cost_per_task_usd": null, "source": "https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6", "retrieved": "2026-12-22", "vendor_sourced": true },
+    { "model": "claude-sonnet-5-5", "effort": "medium", "effort_source": "vendor-claim", "benchmark": "aa-index-5.1", "score": 28, "cost_per_task_usd": null, "source": "https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6", "retrieved": "2026-12-22", "vendor_sourced": true }
   ]
 }

@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-20.1",
+  "version": "2026-12-22.1",
   "decisions": {
     "1589": "the operator asked for one modular router for model, effort and lane",
     "1618": "the operator answered rules 2 to 8 as recommended; rule 1 (which builds start on Opus) waits on the eval ticket 11710",
@@ -10,7 +10,7 @@
   "classes": ["leaf", "standard", "deep", "top"],
   "spare_cap_6h": 2,
   "$class-map": "lanes.json says which model of each provider fills each class on each chain (model_class, chains, efforts, evidence); this table says which lanes serve each chain and in what order. route.mjs table --lint fails a model ranked for a chain whose lanes here leave out its lane.",
-  "alias": { "haiku": "claude-haiku-5-5", "sonnet": "claude-sonnet-5-5", "opus": "claude-opus-5-5", "fable": "claude-fable-5-2" },
+  "alias": { "haiku": "claude-haiku-5-5", "sonnet": "claude-sonnet-5-6", "opus": "claude-opus-5-6", "fable": "claude-fable-5-2" },
   "efforts": ["low", "medium", "high", "xhigh", "max", "persistent"],
   "ladder": ["leaf:low", "leaf:medium", "standard:medium", "standard:high", "deep:medium", "deep:high", "top:medium", "top:high", "top:xhigh"],
   "chains": {
@@ -69,10 +69,10 @@
   },
   "$claude-instances": "the T3 instances (worker profiles) a Claude launch of a kind may run on, enforced by scripts/hooks/guard-t3-route.sh. The bare claudeAgent instance is never one of them. A kind absent here is unrestricted.",
   "claude_instances": {
-    "build": ["claudeAgent_worker-impl", "claudeAgent_lane-impl", "claudeAgent_worker-vm", "claudeAgent_worker-e2e", "claudeAgent_worker-bus", "claudeAgent_worker-eval", "claudeAgent_maintainer-hooks"],
-    "implement": ["claudeAgent_worker-impl", "claudeAgent_lane-impl", "claudeAgent_worker-vm", "claudeAgent_worker-e2e", "claudeAgent_worker-bus", "claudeAgent_worker-eval", "claudeAgent_maintainer-hooks"],
-    "ship-only-resume": ["claudeAgent_worker-impl", "claudeAgent_lane-impl", "claudeAgent_worker-vm", "claudeAgent_worker-e2e", "claudeAgent_worker-bus", "claudeAgent_worker-eval", "claudeAgent_maintainer-hooks"],
-    "proof-run": ["claudeAgent_worker-impl", "claudeAgent_lane-impl", "claudeAgent_worker-vm", "claudeAgent_worker-e2e", "claudeAgent_worker-bus", "claudeAgent_worker-eval", "claudeAgent_maintainer-hooks"],
+    "build": ["claudeAgent_worker-impl", "claudeAgent_lane-impl", "claudeAgent_worker-vm", "claudeAgent_worker-e2e", "claudeAgent_worker-gcp","claudeAgent_worker-bus", "claudeAgent_worker-eval", "claudeAgent_maintainer-hooks"],
+    "implement": ["claudeAgent_worker-impl", "claudeAgent_lane-impl", "claudeAgent_worker-vm", "claudeAgent_worker-e2e", "claudeAgent_worker-gcp","claudeAgent_worker-bus", "claudeAgent_worker-eval", "claudeAgent_maintainer-hooks"],
+    "ship-only-resume": ["claudeAgent_worker-impl", "claudeAgent_lane-impl", "claudeAgent_worker-vm", "claudeAgent_worker-e2e", "claudeAgent_worker-gcp","claudeAgent_worker-bus", "claudeAgent_worker-eval", "claudeAgent_maintainer-hooks"],
+    "proof-run": ["claudeAgent_worker-impl", "claudeAgent_lane-impl", "claudeAgent_worker-vm", "claudeAgent_worker-e2e", "claudeAgent_worker-gcp","claudeAgent_worker-bus", "claudeAgent_worker-eval", "claudeAgent_maintainer-hooks"],
     "spec": ["claudeAgent_worker-docs", "claudeAgent_signer"],
     "design": ["claudeAgent_worker-docs", "claudeAgent_signer"],
     "plan-writing": ["claudeAgent_worker-docs", "claudeAgent_signer"],
@@ -174,6 +174,11 @@
       "today": { "class": "leaf", "effort": "low", "review": false, "agent_type": null, "top_rung": "leaf:medium" },
       "proposed": { "class": "leaf", "effort": "low", "review": false, "agent_type": null, "top_rung": "leaf:medium" },
       "pending": {}, "ruling": {} },
+    { "id": "H16", "kinds": ["vault-enrich"], "family": "helper", "chain": "helper",
+      "why": "vault-enrich: scripts/luna/enrich-chat-notes.py annotates vault notes and runs on Haiku by default; the lane guide's verdict table (docs/internals/lane-calibration.md, row 'Trust paths, hooks, judge, vault, PHI') says NEVER for vault work, so the row keeps Haiku until the chief rules, then Sonnet at medium",
+      "today": { "class": "leaf", "effort": "medium", "review": false, "agent_type": null, "top_rung": "standard:high" },
+      "proposed": { "class": "standard", "effort": "medium", "review": false, "agent_type": null, "top_rung": "standard:high" },
+      "pending": { "class": "ticket 11708 (the chief rules on the lane guide's NEVER line for vault content)" }, "ruling": {} },
     { "id": "J2", "kinds": ["judge"], "family": "judge", "chain": "helper", "api_ok": true, "when": { "finding": true },
       "frontier": { "benchmarks": { "aa-index-5.0.2": 1, "vals-index-2.3": 1, "frontiercode-aa-2.0": 0.5 }, "band_floor": "deep", "q_floor": 0.97 },
       "why": "judge: a re-judge of a later push whose delta class is finding, on Sonnet at high",

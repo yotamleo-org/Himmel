@@ -10,7 +10,7 @@ they almost always mean the first one.
 
 | Surface | What it is | Start it | Needs |
 |---|---|---|---|
-| Config UI | One local web app, its rail grouped Project (Configure, Board), Chief (Shift, Morning report, Fleet), Maintainer (Tool health, Workflow, Cost) and System (Health, Agent setup); a Chief or Maintainer entry shows only when its data is on this machine. Plus the AG-UI run view | `node scripts/himmelctl/bin.js ui` | `bun`, a terminal outside Claude |
+| Config UI | One local web app. Its top bar has three areas: Status (Status, Board), Configuration (Configure, Agent setup) and Telemetry (Shift, Morning report, Fleet, Tool health, Workflow, Cost, Health); Shift, Morning report, Fleet, Tool health, Workflow and Cost show only when their data is on this machine. Plus the AG-UI run view | `node scripts/himmelctl/bin.js ui` | `bun`, a terminal outside Claude |
 | Chief board | The Fleet page: the fleet, each worker's phase, what needs the chief. `board.mjs` writes only its json, `<chief doc>.board.json` | `node scripts/himmelctl/bin.js ui`, then the Fleet page | a running himmel chief |
 | Roadmap tracker | One generated HTML page: release panels and a kanban by version | `python3 scripts/handover/chief-kit/tracker.py --plan-dir <dir> --out <file>` | `python3`, the Jira mirror |
 
@@ -146,11 +146,18 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   with no idle exit, restarts on failure and rebuilds `agui-web/dist` at start when its
   sources are newer. The token is a mode-600 file, `~/.himmel/state/ui-token`, created once,
   so the URL survives restarts: `--service url` prints the bookmark, `status` and
-  `uninstall` do what they say (uninstall also deletes the token file). It needs
+  `uninstall` do what they say (uninstall also deletes the token file). The service's own
+  output shows the address without the token; `--service url` prints the full link. It needs
   `HANDOVER_DIR` in the shell that runs `install`. The Chief board on the Fleet page is read from
   `<chief doc>.board.json`, which the waiter's sample tick has `board.mjs` rewrite beside the doc (no chief turn does), and
   reaches the page within about 5 s; with no such file the route answers HTTP 503 (no board file for this chief).
-- **Pages** (the left rail): `#/shift` (the Shift page, first in the rail, with a badge counting
+- **Top bar**: the same on every page and on the AG-UI run view. A click on an area opens its first
+  page; the second row lists only the pages of the open area. Docs and the light theme switch are
+  always there. On the right, the bell counts the notifications you have not resolved, **Needs you**
+  counts the questions that wait for you and opens them on the Status page, and **View settings**
+  holds the display choices of the Status page. The counts are read again every minute while the
+  tab is visible.
+- **Pages**: `#/shift` (the Shift page, first under Telemetry, with a badge counting
   the rows that wait on you: a shift is the whole fleet between cuts, never one chief's run. It
   shows the chiefs with their span and PR credit, Waiting on you (links out; nothing here acts),
   Running now and Shipped; a closed shift adds Carried to the next shift and a pager. A shift
@@ -182,7 +189,7 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   What is broken and Every item checked as two tabs, the checks grouped by bundle; each failing row and each firing
   alert has one answer to who fixes it, and a chief row says **chief is on it** only while a chief session is live
   (**for the chief · none running** when none is). There is no Project mode card on Health. A Trends section with
-  Velocity, Cost and Health cards from the weekly roll-up follows, see below; the rail's project picker
+  Velocity, Cost and Health cards from the weekly roll-up follows, see below; the page's project picker
   switches to another registered project or to **All my projects**, where the Shared problems (the machine, not a
   project) show once above each project worst first; a legacy Inventory stays below until its tests move), `#/toolhealth` (tool-call failure and
   denial rates by model and lane), `#/agentsetup` (read-only: each user-scope item of your Claude Code setup with an
@@ -251,6 +258,20 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   CodeRabbit ledgers, and with no evidence the section says "No reviewer evidence yet". With `REVIEW_PAGE_FILE` set it
   serves that file instead (`scripts/eval/judge-accuracy/judge-accuracy-cadence.sh` writes it, by default to
   `~/.himmel/state/review-page/review-page.md`); without the file the section says "No review page yet".
+
+The Status page (`#/status`, first in the bar) shows one version at a time and writes nothing. The local Jira copy
+(`~/.himmel/state/jira-mirror/<KEY>`) decides which tickets a version holds and which are done. The state database,
+the T3 sessions and the worker records say which step an open ticket is in, and the fetched main branch names its
+merged pull requests. `gh` tells, at most once a minute, whether the checks of an open pull request pass and whether
+it conflicts; without it the page says "CI not known" instead of a zero. Four views draw the same data: **Breakdown**
+(promises or priorities against the steps, with filters), **Live** (what is worked on now, what waits and what is
+next), **Waves** (open tickets ordered by what blocks them) and **Workflow** (each step of one ticket, with the number
+of tickets in it now). A click on a ticket opens its own page. A dash marks a step that nothing reports yet, and a
+line under the heading gives the age of the Jira copy. The bell lists what needs a look, such as an open pull request
+that no ticket, thread or bot has. **Needs you** holds one line for each ticket that waits for you: the open rows of
+the owed ledger and the questions of the Shift page. With no Jira copy the page falls back to the state database, and
+with neither it says so and shows no ticket. A state bucket may hold extra notes for the Workflow view; `GET
+/api/status?part=chain` answers `null` when it has none.
 
 Full reference, endpoints and environment overrides:
 [scripts/config-ui/README.md](../scripts/config-ui/README.md).

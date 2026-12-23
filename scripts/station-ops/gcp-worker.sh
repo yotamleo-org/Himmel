@@ -10,6 +10,8 @@ GCLOUD="${GCLOUD:-gcloud}"
 HERE="$(CDPATH='' cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BUN_VERSION=1.4.5
 BUN_SHA256=94559b3b528995a49452f9f2404cec74f2efd7d06e0a000a8cd214b02c3666eb
+# shellcheck source=../machine-setup/installer-pins.sh
+. "$HERE/../machine-setup/installer-pins.sh" || { echo "gcp-worker: cannot load scripts/machine-setup/installer-pins.sh" >&2; exit 1; }
 
 PROJECT="${GCP_WORKER_PROJECT:-}"
 ZONE="${GCP_WORKER_ZONE:-us-central1-a}"
@@ -336,6 +338,16 @@ WantedBy=timers.target
 EOF
 }
 
+body_apparmor_bwrap() {
+    cat <<'EOF'
+abi <abi/4.0>,
+include <tunables/global>
+profile bwrap /usr/bin/bwrap flags=(unconfined) {
+  userns,
+}
+EOF
+}
+
 emit_file() {
     printf "cat > %s <<'HIMMEL_EOF'\n" "$1"
     "$2"
@@ -359,7 +371,7 @@ EOF
     cat <<EOF
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y -qq iptables git curl jq tmux shellcheck python3 python3-pip nodejs npm unzip ca-certificates
+apt-get install -y -qq iptables git curl jq tmux shellcheck python3 python3-pip unzip ca-certificates bubblewrap gh rsync socat zstd xz-utils build-essential dbus-user-session
 id himmel > /dev/null 2>&1 || useradd --create-home --shell /bin/bash himmel
 if [ ! -x /usr/local/bin/bun ]; then
     bun_dir="\$(mktemp -d -t himmel-bun.XXXXXX)" # prim-ok: runs on the VM at boot, where scripts/lib/prim.sh is absent
@@ -369,8 +381,26 @@ if [ ! -x /usr/local/bin/bun ]; then
     install -m 755 "\$bun_dir/x/bun-linux-x64/bun" /usr/local/bin/bun
     rm -rf "\$bun_dir"
 fi
+ln -sfn bun /usr/local/bin/bunx
+if [ "\$(/usr/local/bin/node --version 2> /dev/null)" != v$NODE_VERSION ] || ! /usr/local/bin/node /usr/local/bin/npm --version > /dev/null 2>&1; then
+    node_dir="\$(mktemp -d -t himmel-node.XXXXXX)" # prim-ok: runs on the VM at boot, where scripts/lib/prim.sh is absent
+    curl -fsSL -o "\$node_dir/node.tar.xz" https://nodejs.org/dist/v$NODE_VERSION/node-v$NODE_VERSION-linux-x64.tar.xz
+    echo "$NODE_TARBALL_SHA256  \$node_dir/node.tar.xz" | sha256sum -c -
+    rm -rf /usr/local/lib/node_modules/npm
+    tar -xJf "\$node_dir/node.tar.xz" -C /usr/local --strip-components=1 --no-same-owner --exclude='*/README.md' --exclude='*/LICENSE' --exclude='*/CHANGELOG.md'
+    rm -rf "\$node_dir"
+fi
+if ! echo "$CLAUDE_LINUX_X64_SHA256  /usr/local/bin/claude" | sha256sum -c --status - 2> /dev/null; then
+    claude_dir="\$(mktemp -d -t himmel-claude.XXXXXX)" # prim-ok: runs on the VM at boot, where scripts/lib/prim.sh is absent
+    curl -fsSL -o "\$claude_dir/claude" https://downloads.claude.ai/claude-code-releases/$CLAUDE_VERSION/linux-x64/claude
+    echo "$CLAUDE_LINUX_X64_SHA256  \$claude_dir/claude" | sha256sum -c -
+    install -m 755 "\$claude_dir/claude" /usr/local/bin/claude
+    rm -rf "\$claude_dir"
+fi
 command -v tailscale > /dev/null 2>&1 || curl -fsSL https://tailscale.com/install.sh | sh
 EOF
+    emit_file /etc/apparmor.d/bwrap body_apparmor_bwrap 0644
+    echo 'apparmor_parser -r /etc/apparmor.d/bwrap'
     if [ -n "$REPO_URL" ]; then
         printf "[ -d ~himmel/himmel/.git ] || runuser -u himmel -- git clone --branch '%s' '%s' ~himmel/himmel\n" "$REPO_REF" "$REPO_URL"
     fi
@@ -399,8 +429,28 @@ show_bootstrap() {
     tailscale_cmd
 }
 
+retry_sa() {
+    if [ "$DRY" -eq 1 ]; then run "$@"; return; fi
+    local i o max="${GCP_WORKER_SA_RETRIES:-12}" pause="${GCP_WORKER_SA_SLEEP:-5}"
+    local why
+    for ((i = 1; ; i++)); do
+        o="$("$GCLOUD" "$@" 2>&1)" && { printf '%s\n' "$o"; return 0; }
+        printf '%s\n' "$o" >&2
+        if grep -Eq "of type 'serviceAccount' was not found|Service account [^ ]+ does not exist" <<< "$o"; then
+            why="the service account has not propagated yet"
+        elif [ "$1" = secrets ] && grep -Eq 'HTTPError 409|ABORTED|concurrent policy changes' <<< "$o"; then
+            why="another launch changed the secret's policy"
+        else
+            return 1
+        fi
+        [ "$i" -le "$max" ] || return 1
+        echo "gcp-worker: $why; retry $i of $max in ${pause}s" >&2
+        sleep "$pause"
+    done
+}
+
 bind_secret() {
-    run secrets add-iam-policy-binding "$SECRET" --project="$PROJECT" --member="serviceAccount:$SA" --role=roles/secretmanager.secretAccessor
+    retry_sa secrets add-iam-policy-binding "$SECRET" --project="$PROJECT" --member="serviceAccount:$SA" --role=roles/secretmanager.secretAccessor
 }
 
 create_sa() {
@@ -413,7 +463,7 @@ create_vm() {
     local labels=himmel-worker=proofing extra=()
     [ -z "$RUN_TOKEN" ] || labels="$labels,himmel-run=$RUN_TOKEN"
     [ "$NESTED" -eq 0 ] || extra=(--enable-nested-virtualization --max-run-duration=12h --instance-termination-action=DELETE)
-    run compute instances create "$NAME" --project="$PROJECT" --zone="$ZONE" --machine-type="$MACHINE" \
+    retry_sa compute instances create "$NAME" --project="$PROJECT" --zone="$ZONE" --machine-type="$MACHINE" \
         --image-family=ubuntu-2404-lts-amd64 --image-project=ubuntu-os-cloud \
         --boot-disk-size="${DISK_GB}GB" --boot-disk-type=pd-balanced \
         --service-account="$SA" --scopes=https://www.googleapis.com/auth/cloud-platform \
@@ -443,10 +493,14 @@ cmd_up() {
         || die "secret '$SECRET' does not exist; create it once with: gcloud secrets create $SECRET --project=$PROJECT --replication-policy=automatic, then add the key from a file or stdin: gcloud secrets versions add $SECRET --project=$PROJECT --data-file=-"
     vm_found=0
     if exists compute instances describe "$NAME" --project="$PROJECT" --zone="$ZONE" --format='value(status)'; then
-        [ "$NESTED" -eq 0 ] || die "existing instance: run down first" 2
         vm_found=1
         status="$LOOKUP"
         require_worker_label
+        [ -z "$RUN_TOKEN" ] || die "existing instance: --run-token needs a fresh VM, run down first" 2
+        if [ "$NESTED" -eq 1 ]; then
+            exists compute instances describe "$NAME" --project="$PROJECT" --zone="$ZONE" --format='value(advancedMachineFeatures.enableNestedVirtualization)' \
+                && [ "$LOOKUP" = True ] || die "existing instance has no nested virtualization: run down first" 2
+        fi
     fi
     if [ -n "$RUN_TOKEN" ]; then
         create_sa || die "service account create failed"

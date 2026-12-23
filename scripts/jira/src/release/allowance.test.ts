@@ -1,13 +1,15 @@
 // Promise: an agent-run host writes an operator allowance row, or a forged or unsigned row reads as valid, and release spend is granted nobody authorised.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { declare } from './engine.js';
 import { appendChain, loadKey, readChain, mintKey } from './ledger.js';
 import type { Ctx, JiraPort } from './engine-core.js';
 import type { OperatorKind, OperatorRow } from './types.js';
-import { allowance, allowanceStatus, readAllowance } from './allowance.js';
+import { allowance, allowanceStatus, AnchorError, anchorOnly, readAllowance } from './allowance.js';
 
 const HOST = 'pid:[4026531836] user:[4026531837]';
 
@@ -78,9 +80,18 @@ const set = (c: Ctx, over: Partial<Parameters<typeof allowance>[1]> = {}, platfo
 
 const rows = (c: Ctx, kind: OperatorKind) => readChain<OperatorRow>(join(c.dir, 'operator.jsonl'), loadKey(c.keyPath)).verified.filter((r) => r.kind === kind);
 
+const ledgerPath = () => join(root, 'credit', 'ledger.json');
+const anchors = () => JSON.parse(readFileSync(ledgerPath(), 'utf8')) as { proof_anchors?: Record<string, { rows: number; last: string; digest?: string }>; accounts: Record<string, { jobs: Record<string, { status: string; actual_usd: string }> }> };
+
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'allowance-'));
   mkdirSync(keyDir(), { recursive: true });
+  mkdirSync(join(root, 'credit'));
+  writeFileSync(join(root, 'credit', 'config.json'), JSON.stringify({
+    version: 1, ledger_path: ledgerPath(), accounts: { A: { organization_id: 'org-a', cycle_id: 'cycle-a', cap_usd: '1.00' } },
+  }));
+  vi.stubEnv('HIMMEL_API_CREDIT_CONFIG', join(root, 'credit', 'config.json'));
+  vi.stubEnv('HIMMEL_API_ACCOUNT', 'A');
   clock = 0;
 });
 
@@ -141,6 +152,149 @@ describe('release operator allowance: who may write it', () => {
     expect(() => set(c, { words: '  ' })).toThrow(/--words/);
     expect(rows(c, 'allowance')).toHaveLength(0);
     expect(set(c, { usd: '60.5' }).usd).toBe('60.500000');
+  });
+});
+
+describe('the ledger anchor', () => {
+  const linux = { platform: 'linux' } as const;
+  const setL = (c: Ctx, over: Partial<Parameters<typeof allowance>[1]> = {}) => set(c, over, 'linux');
+  const anchorL = (c: Ctx, o: Parameters<typeof anchorOnly>[1]) => anchorOnly(c, o, linux);
+
+  it('R22: a written row anchors the ledger at the verified chain; a truncated chain re-anchors lower only through --anchor-only, with an optional carry', () => {
+    const c = { ...declared(), ...tree() };
+    const first = setL(c);
+    expect(anchors().proof_anchors?.[VERSION]).toEqual({ rows: 1, last: first.id, digest: expect.stringMatching(/^[0-9a-f]{64}$/) });
+    const extra = topup('5.000000', 'ACME-2');
+    anchorL(c, { version: VERSION });
+    expect(anchors().proof_anchors?.[VERSION]).toEqual({ rows: 2, last: extra.id, digest: expect.stringMatching(/^[0-9a-f]{64}$/) });
+    const path = join(c.dir, 'operator.jsonl');
+    const lines = readFileSync(path, 'utf8').split('\n').filter(Boolean);
+    writeFileSync(path, `${lines.slice(0, -1).join('\n')}\n`);
+    expect(readAllowance(VERSION, env())).toMatchObject({ usd: '60.000000', anchor: { rows: 1, last: first.id } });
+    anchorL(c, { version: VERSION, carryUsd: '3.5' });
+    const got = anchors();
+    expect(got.proof_anchors?.[VERSION]).toEqual({ rows: 1, last: first.id, digest: expect.stringMatching(/^[0-9a-f]{64}$/) });
+    const carry = Object.entries(got.accounts.A.jobs).filter(([id]) => id.startsWith(`proof:${VERSION}:carry:`));
+    expect(carry).toHaveLength(1);
+    expect(carry[0][1]).toMatchObject({ status: 'settled', actual_usd: '3.500000' });
+    expect(rows(c, 'allowance')).toHaveLength(1);
+  });
+
+  it('the reader chain has one digest per row, each prefix is stable when the chain grows, and the anchor stores the last digest', () => {
+    const c = { ...declared(), ...tree() };
+    setL(c);
+    const one = readAllowance(VERSION, env());
+    if (one.state !== 'valid') throw new Error('expected a valid allowance');
+    expect(one.anchor.chain).toHaveLength(1);
+    topup('2.000000', 'ACME-2');
+    const two = readAllowance(VERSION, env());
+    if (two.state !== 'valid') throw new Error('expected a valid allowance');
+    expect(two.anchor.chain).toHaveLength(2);
+    expect(two.anchor.chain[0]).toBe(one.anchor.chain[0]);
+    expect(two.anchor.chain[1]).not.toBe(two.anchor.chain[0]);
+    anchorL(c, { version: VERSION });
+    expect(anchors().proof_anchors?.[VERSION]?.digest).toBe(two.anchor.chain[1]);
+  });
+
+  it('a verb that would write past the row limit is refused before it signs a row', () => {
+    const c = { ...declared(), ...tree() };
+    setL(c);
+    expect(() => allowance(c, { version: VERSION, usd: '1', proofs: ['ACME-1'], words: 'again', decision: 'allowance' } as Parameters<typeof allowance>[1], { ...linux, maxRows: 1 })).toThrow(/already has 1 allowance rows/);
+    expect(rows(c, 'allowance')).toHaveLength(1);
+  });
+
+  it.each([
+    ['its key does not load', () => rmSync(join(keyDir(), 'R2.key')), /release R2: its key does not load/],
+    ['its chain does not verify', () => appendFileSync(join(stateRoot(), 'R2', 'operator.jsonl'), '{"id":"O-R2-9999"}\n'), /release R2: operator\.jsonl does not verify/],
+  ])('a sibling release that cannot be read is refused before a row is signed: %s', (_name, breakSibling, why) => {
+    const c = { ...declared('R1'), ...tree() };
+    declared('R2');
+    base('10.000000', [KEY], 'R2');
+    breakSibling();
+    expect(() => setL(c)).toThrow(why);
+    expect(rows(c, 'allowance')).toHaveLength(0);
+    expect(existsSync(ledgerPath())).toBe(false);
+  });
+
+  it('(control) with a readable sibling and one row below the limit the row is written and anchored, and every lock is released', () => {
+    const c = { ...declared('R1'), ...tree() };
+    declared('R2');
+    base('10.000000', [KEY], 'R2');
+    const row = allowance(c, { version: VERSION, usd: '20', proofs: [KEY], decision: '1', words: 'twenty' }, { ...linux, maxRows: 2 });
+    expect(readAllowance(VERSION, env())).toMatchObject({ state: 'valid', usd: '20.000000', anchor: { rows: 2, last: row.id } });
+    expect(anchors().proof_anchors?.[VERSION]).toMatchObject({ rows: 2, last: row.id });
+    for (const dir of [stateRoot(), c.dir, join(stateRoot(), 'R2')]) expect(existsSync(join(dir, '.lock'))).toBe(false);
+  });
+
+  it('two releases writing one version at one row below the limit write one row, not two', async () => {
+    const c = { ...declared('R1'), ...tree() };
+    declared('R2');
+    base('10.000000', [KEY]);
+    const input = { version: VERSION, usd: '20', proofs: [KEY], decision: '1', words: 'twenty' };
+    const dist = new URL('../../dist/release/allowance.js', import.meta.url).href;
+    const arg = { dist, input, ready: join(root, 'ready'), done: join(root, 'done'), now: c.now().toISOString(), ctx: { ...ctx('R2'), ...tree() } };
+    const rival = `
+      import { writeFileSync } from 'node:fs';
+      const a = JSON.parse(process.argv[1]);
+      const { allowance } = await import(a.dist);
+      writeFileSync(a.ready, '');
+      let out = 'written';
+      try {
+        allowance({ ...a.ctx, now: () => new Date(a.now) }, a.input, { platform: 'linux', maxRows: 2 });
+      } catch (e) {
+        out = e.message;
+      }
+      writeFileSync(a.done, out);`;
+    const until = (path: string, ms: number) => {
+      for (const end = Date.now() + ms; !existsSync(path) && Date.now() < end;) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+    };
+    let closed: Promise<unknown> | undefined;
+    const nowWithRivalBetweenCountAndAppend = () => {
+      closed = once(spawn(process.execPath, ['--input-type=module', '-e', rival, JSON.stringify(arg)], { stdio: 'ignore' }), 'close');
+      until(arg.ready, 3_000);
+      until(arg.done, 1_000);
+      return c.now();
+    };
+    allowance({ ...c, now: nowWithRivalBetweenCountAndAppend }, input, { ...linux, maxRows: 2 });
+    await closed;
+    expect(readAllowance(VERSION, env())).toMatchObject({ state: 'valid', anchor: { rows: 2 } });
+    expect(readFileSync(arg.done, 'utf8')).toMatch(/already has 2 allowance rows/);
+    expect(rows(c, 'allowance')).toHaveLength(2);
+  });
+
+  it('a row written after the anchor was raised keeps the larger anchor and raises it again', () => {
+    const c = { ...declared(), ...tree() };
+    setL(c);
+    topup('1.000000', 'ACME-2');
+    const second = setL(c, { usd: '70' });
+    expect(anchors().proof_anchors?.[VERSION]).toEqual({ rows: 3, last: second.id, digest: expect.stringMatching(/^[0-9a-f]{64}$/) });
+  });
+
+  it('a ledger that cannot take the anchor leaves the row written and fails with exit 3 and the remedy line', () => {
+    const c = { ...declared(), ...tree() };
+    vi.stubEnv('HIMMEL_API_CREDIT_CONFIG', join(root, 'credit', 'missing.json'));
+    let caught: unknown;
+    try {
+      setL(c);
+    } catch (e) {
+      caught = e;
+    }
+    expect(caught).toBeInstanceOf(AnchorError);
+    expect((caught as AnchorError).exitCode).toBe(3);
+    expect((caught as AnchorError).message).toMatch(/the ledger anchor was not set; the row O-R1-\d+ is written .*run: release operator allowance R1 --version v1\.1\.3 --anchor-only/);
+    expect(rows(c, 'allowance')).toHaveLength(1);
+  });
+
+  it('--anchor-only is refused in an agent session, on darwin, for an undeclared version, for a bad carry, and with no allowance row', () => {
+    const c = { ...declared(), ...tree() };
+    setL(c);
+    const before = readFileSync(ledgerPath(), 'utf8');
+    expect(() => anchorL({ ...c, ...tree({ 100: { env: { CLAUDECODE: '1' } } }) }, { version: VERSION })).toThrow(/an agent session cannot set a spend allowance/);
+    expect(() => anchorOnly(c, { version: VERSION }, { platform: 'darwin' })).toThrow(/Linux only/);
+    expect(() => anchorL(c, { version: 'v9.9.9' })).toThrow(/not a version of R1/);
+    for (const carryUsd of ['0', '-1', 'x']) expect(() => anchorL(c, { version: VERSION, carryUsd })).toThrow(/--carry-usd must be a positive amount/);
+    expect(() => anchorL(c, { version: 'v1.1.4' })).toThrow(AnchorError);
+    expect(readFileSync(ledgerPath(), 'utf8')).toBe(before);
   });
 });
 

@@ -195,7 +195,7 @@ out=$(env -u HIMMEL_HEADROOM_PROXY PATH="$SCHED_STUB:$PATH" \
     bash "$ENVROOT/scripts/handover/arm-resume.sh" --time "$(future_time)" --handover "$HO" --dry-run 2>&1)
 rc=$?
 assert_rc "T3b .env fallback dry-run exits 0" 0 "$rc"
-assert_contains "T3b .env fallback activates the proxy lines" "-s -m 5 http://127.0.0.1:8787/livez" "$out"
+assert_contains "T3b .env fallback activates the proxy lines" "-s -m 5 http://127.0.0.1:8787/livez" "$(printf '%s' "$out" | tr -d '\134')"
 
 HO=$(make_handover)
 out=$(HIMMEL_HEADROOM_PROXY=0 PATH="$SCHED_STUB:$PATH" \

@@ -259,6 +259,116 @@ has "apply-commit-fail: the message names the command to re-run" "$(cat "$WORK/a
 git -C "$SR" config core.hooksPath /dev/null
 export HIMMEL_FILL_ORDER="$REC"
 
+export HIMMEL_FILL_ORDER="$SR/tracks.jsonl"
+head -3 "$REC" > "$HIMMEL_FILL_ORDER"
+cat > "$WORK/tracks.json" <<'JSON'
+{"plan":{"buckets":[{"id":"p","title":"Plan","waves":[["ACME-6"]]}]},"overlay":null,
+ "tracks":[
+ {"id":"rest","title":"Rest","kind":"ordered","rank":8,"default":true},
+ {"id":"a","title":"A","kind":"ordered","rank":1,"labels":["ui"]},
+ {"id":"b","title":"B","kind":"ordered","rank":2,"sectors":["core"]},
+ {"id":"c","title":"C","kind":"ordered","rank":3,"epics":["ACME-99"]},
+ {"id":"d","title":"D","kind":"ordered","rank":4,"labels":["ui","docs"]},
+ {"id":"e","title":"E","kind":"ordered","rank":5,"keys":["ACME-7"]},
+ {"id":"f","title":"F","kind":"ordered","rank":6,"keys":["ACME-8"]},
+ {"id":"g","title":"G","kind":"ordered","rank":7,"keys":["ACME-9"]},
+ {"id":"cost","title":"Cost","kind":"parallel","keys":["ACME-2"],"labels":["cost"]}]}
+JSON
+cat > "$WORK/tickets.json" <<'JSON'
+[{"key":"ACME-2","epic":"ACME-99"},{"key":"ACME-3","sector":"core","labels":["ui"]},
+ {"key":"ACME-4","epic":"ACME-99","sector":"core"},{"key":"ACME-5","labels":["ui"]},
+ {"key":"ACME-6"},{"key":"ACME-7"},{"key":"ACME-8"},{"key":"ACME-9"},
+ {"key":"ACME-10","labels":["docs"]},{"key":"ACME-11","labels":["cost"]}]
+JSON
+export_tracks() { bash "$SUT" export-json --fill-order "$HIMMEL_FILL_ORDER" --tickets-json "$WORK/tickets.json"; }
+bash "$SUT" export-json --fill-order "$HIMMEL_FILL_ORDER" --tickets-json "" >/dev/null 2>&1
+check "tracks: reject an explicitly empty ticket path" 1 "$?"
+bash "$SUT" export-json --fill-order "$HIMMEL_FILL_ORDER" >/dev/null
+check "tracks: ticket snapshot is optional" 0 "$?"
+export_tracks > "$WORK/legacy"
+python3 -I - "$WORK/legacy" "$WORK/c2e.json" <<'PY'
+import json, sys
+old, cand = [json.load(open(p)) for p in sys.argv[1:]]
+assert old['rev'] == 3 and not old['tracks'] and set(old['placements'].values()) == {None}
+assert old['plan'] == cand['plan'] and old['overlay'] == cand['overlay']
+PY
+check "tracks: legacy r1-r3 retain plan and overlay" 0 "$?"
+track_code="$(code_of tracks)"
+sed 's/"Cost"/"Edited"/' "$WORK/tracks.json" > "$WORK/edited.json"
+apply edited "$track_code" 1931; check "tracks: confirm binds track edits" 3 "$?"
+apply tracks "$track_code" 1931; check "tracks: apply over r3" 0 "$?"
+export_tracks > "$WORK/export"
+export_tracks > "$WORK/repeat"
+cmp -s "$WORK/export" "$WORK/repeat"; check "tracks: byte-stable export" 0 "$?"
+python3 -I - "$HERE" "$WORK" "$HIMMEL_FILL_ORDER" <<'PY'
+import json, sys
+sys.path.insert(0, sys.argv[1])
+import fill_order
+def read(name):
+    with open(sys.argv[2] + '/' + name) as f:
+        return json.load(f)
+o = fill_order.load(sys.argv[3])
+data = read('export')
+assert o.state == 'ok' and o.rev == data['rev'] == 4 and o.rank == {'ACME-6': (1, 0, 0, 0)}
+assert o.tracks == data['tracks'] == read('tracks.json')['tracks']
+expected = dict(enumerate(['cost','b','c','a','rest','e','f','g','d','cost'], 2))
+assert data['placements'] == {'ACME-%d' % k:v for k,v in expected.items()}
+assert data['placements'] == fill_order.resolve_tracks(o, read('tickets.json'))
+PY
+check "tracks: eight streams and parallel cost place all ten keys identically" 0 "$?"
+for edit in 's/"cost","title"/"a","title"/' 's/"parallel"/"other"/' 's/"rank":1,/"default":true,/' \
+            's/\["ACME-2"\]/"ACME-2"/' 's/ACME-99/bad/' 's/"labels"/"label"/' 's/"rank":2/"rank":true/'; do
+    sed "$edit" "$WORK/tracks.json" > "$WORK/bad.json"
+    propose bad >/dev/null; check "tracks: propose refuses $edit" 1 "$?"
+    apply bad ignored 1932; check "tracks: apply refuses $edit" 1 "$?"
+done
+check "tracks: invalid edits never append" 4 "$(nlines "$HIMMEL_FILL_ORDER")"
+for row in 'duplicate ticket ACME-2@@[{"key":"ACME-2"},{"key":"ACME-2"}]' 'must be an array@@{"key":"ACME-2"}' \
+            'valid key@@[{"key":"nope"}]' 'labels array@@[{"key":"ACME-2","labels":"ui"}]' \
+            'epic and sector@@[{"key":"ACME-2","epic":7}]' 'epic and sector@@[{"key":"ACME-2","sector":["core"]}]'; do
+    snap="${row#*@@}"
+    printf '%s' "$snap" > "$WORK/bad-tickets.json" || fail "tracks: could not write the $snap fixture"
+    out="$(bash "$SUT" export-json --fill-order "$HIMMEL_FILL_ORDER" --tickets-json "$WORK/bad-tickets.json" 2>"$WORK/bad-err")"
+    check "tracks: malformed snapshot $snap exits 1" 1 "$?"
+    check "tracks: malformed snapshot $snap prints no placements" "" "$out"
+    has "tracks: malformed snapshot $snap is refused by the validator" "$(cat "$WORK/bad-err")" "${row%%@@*}"
+done
+
+TM="$WORK/track-mirror"; mkdir -p "$TM"
+mkticket() {
+    printf -- '---\nkey: "ACME-%s"\nstatusCategory: "%s"\nfixVersions: %s\nlabels: %s\nparent: %s\nsector: %s\n---\n\nfixVersions: ["v9"]\n' \
+        "$1" "$2" "$3" "$4" "$5" "$6" > "$TM/ACME-$1.md"
+}
+printf '%s' '{"plan":{"buckets":[]},"overlay":null,"tracks":[{"id":"main","title":"Main","kind":"ordered","keys":["ACME-1"],"epics":["ACME-99"],"sectors":["core"],"labels":["cost"]}]}' > "$WORK/strict.json"
+export HIMMEL_FILL_ORDER="$SR/strict.jsonl"
+apply strict "$(code_of strict)" 1933; check "check-tracks: fixture record applied" 0 "$?"
+check_tracks() { HOLDS_MIRROR="$TM" bash "$SUT" check-tracks --fill-order "$HIMMEL_FILL_ORDER" "$@" 2>&1; }
+mkticket 1 "To Do" '["v1"]' '[]' null null
+mkticket 2 "In Progress" '["v1"]' '[]' '"ACME-99"' null
+mkticket 3 "To Do" '["v1"]' '[]' null '"core"'
+mkticket 4 "To Do" '["v1"]' '["cost"]' null null
+mkticket 5 "Done" '["v1"]' '[]' null null
+mkticket 6 "To Do" '["v2"]' '[]' null null
+out="$(check_tracks --version v1)"; check "check-tracks: every open ticket placed" 0 "$?"
+has "check-tracks: counts the open tickets" "$out" "4 open v1 tickets, all on a track"
+mkticket 7 "To Do" '["v1"]' '["other"]' null null
+out="$(check_tracks --version v1)"; check "check-tracks: an open ticket with no track fails" 1 "$?"
+has "check-tracks: names the ticket" "$out" "no track: ACME-7"
+lacks "check-tracks: a done ticket is not owed a track" "$out" "ACME-5"
+lacks "check-tracks: another version is out of scope" "$out" "ACME-6"
+out="$(check_tracks --version v3)"; check "check-tracks: a version no ticket carries is no pass" 5 "$?"
+printf 'no frontmatter\n' > "$TM/ACME-8.md"
+check_tracks --version v1 >/dev/null; check "check-tracks: an unreadable mirror file is no pass" 5 "$?"
+rm "$TM/ACME-7.md"
+printf -- '---\nstatusCategory: "To Do"\nfixVersions: ["v1"]\nlabels: ["cost"]\n' > "$TM/ACME-8.md"
+check_tracks --version v1 >/dev/null; check "check-tracks: a truncated mirror file is no pass" 5 "$?"
+mkticket 8 "To Do" '"v10"' '["cost"]' null null
+check_tracks --version v1 >/dev/null; check "check-tracks: a version field that is not a list is no pass" 5 "$?"
+rm "$TM/ACME-8.md"
+HIMMEL_FILL_ORDER="$SR/none.jsonl" check_tracks --version v1 >/dev/null; check "check-tracks: no record is no pass" 5 "$?"
+check_tracks >/dev/null; check "check-tracks: a version is required" 2 "$?"
+export HIMMEL_FILL_ORDER="$REC"
+
 allowed="scripts/handover/chief-kit/priority.sh
 scripts/handover/chief-kit/fill_order.py
 scripts/handover/chief-kit/test-priority.sh

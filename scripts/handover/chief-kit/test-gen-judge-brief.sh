@@ -23,6 +23,8 @@ lacks() { case "$2" in *"$3"*) fail "$1 (found '$3')" ;; *) pass "$1" ;; esac; }
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/gen-judge-brief-test.XXXXXX")" || exit 1
 trap 'rm -rf "$WORK"' EXIT
 export HANDOVER_DIR="$WORK/handovers" USER_SLUG=u
+export HOME="$WORK/home" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH="$WORK/no-lane-policy.json"
+mkdir -p "$HOME" "$WORK/dhome" "$WORK/g4home"
 export HIMMEL_CEILINGS_LEDGER="$WORK/no-ceilings-ledger.tsv"
 case "$HIMMEL_CEILINGS_LEDGER" in "$WORK"/*) ;; *) echo "FAIL: the ceilings ledger escapes the work dir"; exit 1 ;; esac
 unset HIMMEL_BUCKET_DIR
@@ -43,6 +45,7 @@ mkdir -p "$WORK/stub-gh" "$WORK/gh-live"
 cat > "$WORK/stub-gh/gh" <<'GHEOF'
 #!/usr/bin/env bash
 [ "$4 $5" = "--json body" ] && { [ -f "$GH_STUB_DIR/$3.body" ] && { cat "$GH_STUB_DIR/$3.body"; exit 0; }; exit 1; }
+[ "$1 $2 $6 $7" = "pr view --jq .headRefOid" ] && [ -f "$GH_STUB_DIR/$3" ] && { cut -d' ' -f1 "$GH_STUB_DIR/$3"; exit 0; }
 [ "$1 $2" = "pr view" ] && [ -f "$GH_STUB_DIR/$3" ] && { cat "$GH_STUB_DIR/$3"; exit 0; }
 exit 1
 GHEOF
@@ -148,11 +151,9 @@ gen_ok() {
 mutate dfind 'd["delta_class"]="finding"; del d["tier"]'
 gen_ok dfind
 [ "$gen_rc" = 0 ] && pass "a finding-class delta spec generates (rc 0)" || fail "finding delta rc=$gen_rc: $(cat "$WORK/dfind.err")"
-has "a finding delta prints model=claude-sonnet-5-5" "$gen_out" "model=claude-sonnet-5-5"
-has "a finding delta brief names the Sonnet judge" "$gen_doc" "You are the judge for \`j2599a\`, claude-sonnet-5-5"
-has "a finding delta brief carries the DELTA-JUDGE marker line for the head" "$gen_doc" "
-DELTA-JUDGE: $HEAD40
-"
+has "a finding delta prints model=claude-sonnet-5-6" "$gen_out" "model=claude-sonnet-5-6"
+has "a finding delta brief names the Sonnet judge" "$gen_doc" "You are the judge for \`j2599a\`, claude-sonnet-5-6"
+lacks "a finding delta brief carries no retired DELTA-JUDGE marker line" "$gen_doc" "DELTA-JUDGE:"
 has "a finding delta brief has a sonnet Tier line" "$gen_doc" "> **Tier:** sonnet — "
 lacks "a finding delta brief has no opus Tier line" "$gen_doc" "> **Tier:** opus"
 if [ -f "$DOC" ]; then
@@ -161,17 +162,17 @@ if [ -f "$DOC" ]; then
 else fail "a finding delta brief passes brief-lint.sh (no brief written)"; fi
 
 gen_ok spec
-has "a first judge prints model=claude-opus-5-5" "$gen_out" "model=claude-opus-5-5"
+has "a first judge prints model=claude-opus-5-6" "$gen_out" "model=claude-opus-5-6"
 lacks "a first judge brief carries no DELTA-JUDGE marker" "$gen_doc" "DELTA-JUDGE:"
 mutate dtrust 'd["delta_class"]="trust"'
 gen_ok dtrust
-has "a trust delta prints model=claude-opus-5-5" "$gen_out" "model=claude-opus-5-5"
+has "a trust delta prints model=claude-opus-5-6" "$gen_out" "model=claude-opus-5-6"
 lacks "a trust delta brief carries no DELTA-JUDGE marker" "$gen_doc" "DELTA-JUDGE:"
 has "a trust delta brief keeps the opus Tier line" "$gen_doc" "> **Tier:** opus — "
 
 mutate dnone 'd["delta_class"]="none"'
 gen_ok dnone
-[ "$gen_rc" = 0 ] && has "a declared none delta with no prior record prints model=claude-opus-5-5" "$gen_out" "model=claude-opus-5-5" || fail "a declared none delta rc=$gen_rc: $(cat "$WORK/dnone.err")"
+[ "$gen_rc" = 0 ] && has "a declared none delta with no prior record prints model=claude-opus-5-6" "$gen_out" "model=claude-opus-5-6" || fail "a declared none delta rc=$gen_rc: $(cat "$WORK/dnone.err")"
 mutate dbad 'd["delta_class"]="full"';                               refuse "an unknown delta_class is refused" dbad "delta_class"
 mutate dnopr 'd["delta_class"]="finding"; del d["pr"]; del d["head"]'; refuse "a finding delta with no PR head is refused" dnopr "delta_class"
 mutate dopus 'd["delta_class"]="finding"; d["model"]="claude-opus-5-5"'; refuse "a finding delta pinned to opus is refused" dopus "delta_class"
@@ -291,7 +292,7 @@ dj spec
 keys="$(printf '%s' "$dj_out" | python3 -I -c 'import json,sys; print(",".join(sorted(json.load(sys.stdin))))' 2>/dev/null)"
 [ "$keys" = "description,effort,model,prompt,run_in_background,subagent_type" ] && pass "dispatch: stdout is exactly one Agent input object" || fail "dispatch keys: '$keys' out: $dj_out"
 [ "$(jf subagent_type)" = "judge-ro" ] && pass "dispatch: subagent_type is judge-ro" || fail "dispatch subagent_type: $(jf subagent_type)"
-[ "$(jf model)" = "opus" ] && pass "dispatch: a first judge maps claude-opus-5-5 to the alias opus" || fail "dispatch model: $(jf model)"
+[ "$(jf model)" = "opus" ] && pass "dispatch: a first judge maps claude-opus-5-6 to the alias opus" || fail "dispatch model: $(jf model)"
 [ "$(jf run_in_background)" = "false" ] && pass "dispatch: run_in_background is false" || fail "dispatch bg: $(jf run_in_background)"
 p="$(jf prompt)"
 has "dispatch: the prompt carries the question" "$p" "Does PR 2599 parse the SUCCESSION bullet strictly enough that an ambiguous line reads missing?"
@@ -310,10 +311,11 @@ lacks "dispatch: no headed-session lock instruction" "$p" "queue-lock"
 lacks "dispatch: no RESUME instruction" "$p" "RESUME"
 lacks "dispatch: no scratch-file instruction for a judge with no Write tool" "$p" "Put every scratch file"
 lacks "dispatch: no DELTA-JUDGE on a first judge" "$p" "DELTA-JUDGE:"
+lacks "dispatch: no ROUTE re-judge finding line on a first judge" "$p" "ROUTE: judge re-judge finding"
 lacks "dispatch: no REASON on a first judge" "$p" "REASON:"
 has "dispatch: the prompt names the write-verdict.sh line with qid, head, PR, model and effort filled" "$p" \
-    "scripts/handover/chief-kit/write-verdict.sh j2599a <GO|NO-GO> $HEAD40 --pr 2599 --evidence-file <your evidence file> --model claude-opus-5-5 --effort high --cause <ci|outside-code|authority|defect>\`"
-has "dispatch: the prompt makes the evidence scratch dir with judge-dir.sh" "$p" "scripts/judge-dir.sh 2599\`"
+    "scripts/handover/chief-kit/write-verdict.sh j2599a <GO|NO-GO> $HEAD40 --pr 2599 --evidence-file <your evidence file> --model claude-opus-5-6 --effort high --cause <ci|outside-code|authority|defect>\`"
+has "dispatch: the prompt makes the evidence scratch dir with judge-dir.sh" "$p" "scripts/judge-dir.sh 2599 --head $HEAD40\`"
 has "dispatch: the prompt names the Write tool for the evidence file" "$p" "write your evidence to one file in it with the Write tool"
 has "dispatch: the prompt says a Bash heredoc, printf or tee of the evidence is refused" "$p" "a heredoc, printf or tee in Bash is refused by the Bash text guards"
 [ ! -e "$DBUCKET" ] && pass "dispatch: no bucket document written" || fail "dispatch wrote $DBUCKET: $(ls -R "$DBUCKET")"
@@ -336,9 +338,8 @@ has "dispatch: a spec with no PR head says the verdict is the reply" "$(jf promp
 
 dj dfind
 [ "$dj_rc" = 0 ] && [ "$(jf model)" = "sonnet" ] && pass "dispatch: a finding delta maps to the alias sonnet" || fail "finding delta rc=$dj_rc model=$(jf model): $(cat "$WORK/dj.err")"
-has "dispatch: a finding delta carries its DELTA-JUDGE line" "$(jf prompt)" "
-DELTA-JUDGE: $HEAD40
-"
+[ "$(jf prompt | head -n 1)" = "ROUTE: judge re-judge finding $HEAD40" ] && pass "dispatch: a finding delta opens its prompt with its ROUTE re-judge finding line" || fail "dispatch: finding delta first line: $(jf prompt | head -n 1)"
+lacks "dispatch: a finding delta carries no retired DELTA-JUDGE line" "$(jf prompt)" "DELTA-JUDGE:"
 g="$(guards "$(as_call "$dj_out")")"
 [ "$g" = "0 0 0" ] && pass "dispatch: a finding delta passes both model guards" || fail "finding delta guards: $g"
 dj dtrust
@@ -380,9 +381,13 @@ dj fold
 [ "$dj_rc" = 0 ] && [ "$(jf model)" = "opus" ] && grep -q "unregistered-model" "$WORK/dj.err" && pass "dispatch: G11 an unlisted Claude id maps to its line's alias with a warning" || fail "unlisted id rc=$dj_rc: $(cat "$WORK/dj.err")"
 mutate fgpt 'd["model"]="gpt-6.3-astra"'
 djrefuse "dispatch: G11 a non-Claude id is refused and names a T3 judge thread" fgpt "T3 judge thread"
+mutate fopus55 'd["model"]="claude-opus-5-5"'
+djrefuse "dispatch: a pinned Opus 5.5 cannot use the current opus alias" fopus55 "T3 judge thread"
+mutate fsonnet55 'd["model"]="claude-sonnet-5-5"'
+djrefuse "dispatch: a pinned Sonnet 5.5 cannot use the current sonnet alias" fsonnet55 "targets Sonnet 5.6. Launch a T3 judge thread"
 mutate f1m 'd["model"]="claude-opus-5-5[1m]"'
 djrefuse "dispatch: a session-only model setting is refused" f1m "alias"
-mutate fsonnet 'd["model"]="claude-sonnet-5-5"'
+mutate fsonnet 'd["model"]="claude-sonnet-5-6"'
 djrefuse "dispatch: a non-delta Sonnet judge with no reason is refused" fsonnet "REASON:"
 mutate erlegacy 'd["escalation_reason"]="a cross-file lock replay Opus returned above-my-tier on"'
 dj erlegacy
@@ -405,9 +410,8 @@ has "no-persist: asks for one finding: line per finding" "$p" "one \`finding: <p
 djnp dfind
 p="$(jf prompt)"
 [ "$dj_rc" = 0 ] && [ "$(jf model)" = "sonnet" ] && pass "no-persist: a finding delta keeps model sonnet" || fail "no-persist finding delta rc=$dj_rc model=$(jf model): $(cat "$WORK/dj.err")"
-has "no-persist: a finding delta keeps its DELTA-JUDGE line" "$p" "
-DELTA-JUDGE: $HEAD40
-"
+[ "$(printf '%s\n' "$p" | head -n 1)" = "ROUTE: judge re-judge finding $HEAD40" ] && pass "no-persist: a finding delta keeps its ROUTE re-judge finding line" || fail "no-persist: finding delta first line: $(printf '%s\n' "$p" | head -n 1)"
+lacks "no-persist: a finding delta carries no retired DELTA-JUDGE line" "$p" "DELTA-JUDGE:"
 has "no-persist: a finding delta carries the do-not line" "$p" "$DO_NOT_LINE"
 rm -rf "$BUCKET"
 python3 "$SUT" "$WORK/spec.json" --chief "$CHIEF" --no-persist --bucket "$BUCKET" --date 2026-10-13 --handover-root "$WORK/handovers" --scratch-root "$WORK/verdicts" >/dev/null 2>"$WORK/np.err"; rc=$?
@@ -436,7 +440,7 @@ RETASK: your nonce is `Z-j2599a-@MASKED@`. Your direct parent, the session that 
 **Searching:** Batch independent searches and reads into one response. Describe a credential shape in words and never paste one into a query: a GitHub-token-shaped string, real or invented, leaves the station and is refused.
 
 **Evidence:**
-1. PR 2599 at head `@HEAD@`: the change under review. Read the diff at that head, not main (check `gh pr view 2599 --json headRefOid` equals the head and `git cat-file -t @HEAD@` prints `commit`, a bare `git fetch origin` if not, never a refspec fetch; then `git diff origin/main...@HEAD@`, `git show @HEAD@:<path>` or `git archive @HEAD@` for a tree; never FETCH_HEAD, which a parallel judge's fetch overwrites).
+1. PR 2599 at head `@HEAD@`: the change under review. Read the diff at that head, not main (check `gh pr view 2599 --json headRefOid` equals the head and `git cat-file -t @HEAD@` prints `commit`, a bare `git fetch origin` if not, never a refspec fetch; then `git diff origin/main...@HEAD@`, `git show @HEAD@:<path>`; never FETCH_HEAD, which a parallel judge's fetch overwrites).
 2. Recorded ceilings for the touched files, as `bash @SCRIPTS@/ledger/ceiling-lookup.sh --range origin/main...@HEAD@` printed them when this brief was written (re-run it if the header says `not read`): context to verify, not a verdict. Check each one still matches the code; a ceiling never waives a defect the change introduces. Cite a row by its id only; never quote its ceiling or trigger.
 
 ```text
@@ -455,7 +459,7 @@ What you may gather for yourself: a cold read of any file the items above name, 
 
 **Scope:** read-only. Do not: everything except reading and the verdict file
 
-**Persist your verdict before you reply** (your parent may wrap before it reads your reply, and `verdicts/j2599a/` is what its successor reads): make your scratch dir with `bash <primary checkout>/scripts/judge-dir.sh 2599`, write your evidence to one file in it with the Write tool (a heredoc, printf or tee in Bash is refused by the Bash text guards) with the verdict line left out, then run `bash <primary checkout>/scripts/handover/chief-kit/write-verdict.sh j2599a <GO|NO-GO> @HEAD@ --pr 2599 --evidence-file <your evidence file> --model claude-opus-5-5 --effort high --cause <ci|outside-code|authority|defect>` and put the path it prints in your reply. `<primary checkout>` is the directory holding the `.git` that `git rev-parse --path-format=absolute --git-common-dir` prints. A refused write is reported in your reply under your GUARD RULE, never re-spelled. On a NO-GO, pass `--cause ci` when the only blocker is CI at this head, `outside-code` when it lies outside the diff, `authority` when the only blocker is a ruling only the operator can give, else `defect`.
+**Persist your verdict before you reply** (your parent may wrap before it reads your reply, and `verdicts/j2599a/` is what its successor reads): make your scratch dir with `bash <primary checkout>/scripts/judge-dir.sh 2599 --head @HEAD@` (it also unpacks the head into `tree/` under the dir it prints, the copy to run checks in; a `git archive` pipe of your own is refused; exit 3 means no `tree/` could be made, and the printed dir is still yours for a NO-GO), write your evidence to one file in it with the Write tool (a heredoc, printf or tee in Bash is refused by the Bash text guards) with the verdict line left out, then run `bash <primary checkout>/scripts/handover/chief-kit/write-verdict.sh j2599a <GO|NO-GO> @HEAD@ --pr 2599 --evidence-file <your evidence file> --model claude-opus-5-6 --effort high --cause <ci|outside-code|authority|defect>` and put the path it prints in your reply. `<primary checkout>` is the directory holding the `.git` that `git rev-parse --path-format=absolute --git-common-dir` prints. A refused write is reported in your reply under your GUARD RULE, never re-spelled. On a NO-GO, pass `--cause ci` when the only blocker is CI at this head, `outside-code` when it lies outside the diff, `authority` when the only blocker is a ruling only the operator can give, else `defect`.
 
 **Result contract:** the first line of your reply is `**GO**` or `**NO-GO**` for the head named above; then the evidence you checked. Completion condition: GO or NO-GO on head `@HEAD@`, one paragraph of reason citing at least one Evidence item by number; a finding you cannot confirm is NO-GO, and each rejected reading gets one sentence of why not.
 GOLDEN
@@ -487,10 +491,10 @@ NDOC="$(printf 'more\n' | dcommit docs/c.md)"
 NSRC="$(seq 1 10 | awk 'NR==3 { $0 = "three" } 1' | dcommit src/a.txt)"
 NCI="$(printf 'x\n' | dcommit scripts/ci/x.sh)"
 NHOOK="$(printf 'x\n' | dcommit src/hooks/h.sh)"
-denv() { env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_JUDGE -u HIMMEL_CONSOLE_RELAY HANDOVER_DIR="$WORK/handovers" USER_SLUG=u \
-    CLAUDE_CODE_SESSION_ID=sess-judge HOME="$WORK/dhome" "$@"; }
+denv() { env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_JUDGE -u HIMMEL_CONSOLE_RELAY -u CLAUDE_CODE_SESSION_ID \
+    HANDOVER_DIR="$WORK/handovers" USER_SLUG=u HOME="$WORK/dhome" "$@"; }
 dverdict() {
-    denv bash "$HERE/write-verdict.sh" "$1" "$2" "$DJ" --pr "$3" --model test-model --effort high --evidence-file "$4" >/dev/null 2>"$WORK/dv.err" \
+    denv CLAUDE_CODE_SESSION_ID=sess-judge bash "$HERE/write-verdict.sh" "$1" "$2" "$DJ" --pr "$3" --model test-model --effort high --evidence-file "$4" >/dev/null 2>"$WORK/dv.err" \
         || fail "cannot write the $1 verdict: $(cat "$WORK/dv.err")"
 }
 dverdict dq101 GO 101 "$DEVD/ev-go.md"
@@ -514,13 +518,13 @@ dspec r1 101 "$NDOC" - 1;      drun r1
 if [ "$dj_rc" = 1 ] && [ -z "$dj_out" ] && grep -q -- '--delta-noop' "$WORK/dj.err"; then pass "delta: a none delta after a GO is refused with the --delta-noop line"; else fail "delta none rc=$dj_rc out=$dj_out err: $(cat "$WORK/dj.err")"; fi
 dspec r2 102 "$NSRC" - 0;      drun r2
 [ "$dj_rc" = 0 ] && [ "$(jf model)" = "sonnet" ] && pass "delta: a finding delta after a GO runs on sonnet" || fail "delta finding rc=$dj_rc model=$(jf model): $(cat "$WORK/dj.err")"
-has "delta: a finding delta carries its DELTA-JUDGE line" "$(jf prompt)" "
-DELTA-JUDGE: $NSRC
-"
+[ "$(jf prompt | head -n 1)" = "ROUTE: judge re-judge finding $NSRC" ] && pass "delta: a finding delta opens its prompt with its ROUTE re-judge finding line" || fail "delta: finding delta first line: $(jf prompt | head -n 1)"
+lacks "delta: a finding delta carries no retired DELTA-JUDGE line" "$(jf prompt)" "DELTA-JUDGE:"
 [ "$(jf effort)" = "high" ] && has "effort: a finding delta carries effort high and --effort high" "$(jf prompt)" "--effort high" || fail "effort finding delta: $(jf effort)"
 dspec r3 103 "$NCI" - 1;       drun r3
 [ "$dj_rc" = 0 ] && [ "$(jf model)" = "opus" ] && pass "delta: a trust delta after a GO runs on opus" || fail "delta trust rc=$dj_rc model=$(jf model): $(cat "$WORK/dj.err")"
 lacks "delta: a trust delta carries no DELTA-JUDGE line" "$(jf prompt)" "DELTA-JUDGE:"
+lacks "delta: a trust delta carries no ROUTE re-judge finding line" "$(jf prompt)" "ROUTE: judge re-judge finding"
 dspec r4 104 "$NDOC" - 0;      drun r4
 [ "$dj_rc" = 0 ] && [ "$(jf model)" = "sonnet" ] && pass "delta: a none delta after a NO-GO counts as finding (sonnet)" || fail "delta nogo rc=$dj_rc model=$(jf model): $(cat "$WORK/dj.err")"
 dspec r5 105 "$NCI" finding 0; drun r5
@@ -528,6 +532,7 @@ if [ "$dj_rc" = 1 ] && grep -q 'delta_class finding refused' "$WORK/dj.err"; the
 dspec r6 106 "$NDOC" none 1;   drun r6
 [ "$dj_rc" = 0 ] && [ "$(jf model)" = "opus" ] && pass "delta: a declared none over a none delta dispatches opus" || fail "declared none rc=$dj_rc model=$(jf model): $(cat "$WORK/dj.err")"
 lacks "delta: a declared none delta carries no DELTA-JUDGE line" "$(jf prompt)" "DELTA-JUDGE:"
+lacks "delta: a declared none delta carries no ROUTE re-judge finding line" "$(jf prompt)" "ROUTE: judge re-judge finding"
 [ "$(jf effort)" = "medium" ] && has "effort: a declared none delta of a PR touching no trust path runs at medium" "$(jf prompt)" "--effort medium" || fail "effort declared none docs-only effort=$(jf effort)"
 dspec r7 107 "$NSRC" none 1;   drun r7
 if [ "$dj_rc" = 1 ] && [ -z "$dj_out" ] && grep -q 'delta_class none refused' "$WORK/dj.err"; then pass "delta: a declared none over a finding delta is refused"; else fail "declared none vs finding rc=$dj_rc err: $(cat "$WORK/dj.err")"; fi
@@ -611,12 +616,10 @@ drun r2
 [ "$(jf effort):$(routed --kind judge --phase re-judge --delta-class finding)" = "high:J2 high" ] && pass "R3c: the finding-delta effort the generator writes equals the router's J2 answer" || fail "R3c: finding generator $(jf effort) vs router $(routed --kind judge --phase re-judge --delta-class finding)"
 NB="$(printf 'b\n' | dcommit docs/c.md)"
 NC="$(printf 'b\nc\n' > "$DREPO/docs/c.md" && git -C "$DREPO" add -A && git -C "$DREPO" commit -qm c && git -C "$DREPO" rev-parse HEAD)"
-denv bash "$HERE/write-verdict.sh" dq109b NO-GO "$NB" --pr 109 --judge chief --model test-model --effort high --evidence-file "$DEVD/ev-nogo.md" >/dev/null 2>"$WORK/dv.err" \
+denv CLAUDE_CODE_SESSION_ID=sess-judge bash "$HERE/write-verdict.sh" dq109b NO-GO "$NB" --pr 109 --judge chief --model test-model --effort high --evidence-file "$DEVD/ev-nogo.md" >/dev/null 2>"$WORK/dv.err" \
     || fail "cannot write the chief-named NO-GO: $(cat "$WORK/dv.err")"
 dspec c1 109 "$NC" - 1;        drun c1
-[ "$dj_rc" = 0 ] && [ "$(jf model)" = "sonnet" ] && has "delta: a hand-named chief.md NO-GO is the last judged head, so the delta is a finding" "$(jf prompt)" "
-DELTA-JUDGE: $NC
-" || fail "chief-named NO-GO rc=$dj_rc model=$(jf model): $(cat "$WORK/dj.err")"
+[ "$dj_rc" = 0 ] && [ "$(jf model)" = "sonnet" ] && [ "$(jf prompt | head -n 1)" = "ROUTE: judge re-judge finding $NC" ] && pass "delta: a hand-named chief.md NO-GO is the last judged head, so the delta is a finding" || fail "chief-named NO-GO rc=$dj_rc model=$(jf model): $(cat "$WORK/dj.err")"
 
 SANCHOR="$(cd "$HERE/../../.." && pwd)"
 # shellcheck disable=SC2016  # the inner shell expands its own arguments
@@ -836,7 +839,7 @@ has "branch: the write line carries --branch" "$bp" "write-verdict.sh jb1 GO $ND
 lacks "branch: the write line carries no --pr" "$bp" "--pr "
 lacks "branch: a NO-GO is the reply, not a write line" "$bp" "NO-GO> $NDOC"
 has "branch: a NO-GO is the reply" "$bp" "If you rule NO-GO, write nothing"
-has "branch: the judge dir is keyed by the head" "$bp" "judge-dir.sh $((16#${NDOC:0:8}))"
+has "branch: the judge dir is keyed by the head" "$bp" "judge-dir.sh $((16#${NDOC:0:8})) --head $NDOC\`"
 has "branch: the evidence item names the branch at its head" "$bp" "Branch \`brx\` at head \`$NDOC\`"
 [ ! -e "$GPEND" ] && pass "branch: no judge-pending marker is written (auto-go gates PR heads only)" || fail "branch marker: $(ls -A "$GPEND" 2>&1)"
 [ "$(jf effort)" = "medium" ] && has "branch: a docs-only branch runs at medium and the line names it" "$bp" "--effort medium" || fail "branch effort docs: $(jf effort)"
@@ -864,6 +867,63 @@ mutate b8 'del d["pr"]'
 dj b8
 if [ "$dj_rc" = 1 ] && grep -q 'pr and head go together' "$WORK/dj.err"; then pass "branch: a head with neither pr nor branch is still refused"
 else fail "head only rc=$dj_rc err: $(cat "$WORK/dj.err")"; fi
+
+BREM="$WORK/bremote.git"
+git init -q --bare "$BREM" && git -C "$DREPO" branch -qf bry "$NDOC" && git -C "$DREPO" branch -qf brz "$NDOC" \
+    && git -C "$DREPO" branch -qf brw "$NDOC" && git -C "$DREPO" push -q "$BREM" "$DJ:refs/heads/bry" "$NCI:refs/heads/brw" \
+    || fail "13148: cannot make the unpublished branch fixtures"
+urun() { dj_out="$(cd "$DREPO" && denv GEN_JUDGE_BRIEF_REMOTE="$BREM" python3 "$SUT" "$WORK/$1.json" --chief "$CHIEF" --dispatch-json 2>"$WORK/dj.err")"; dj_rc=$?; }
+bspec u1 bry "$NDOC" ju1; urun u1
+if [ "$dj_rc" = 0 ] && grep -q 'unpublished' "$WORK/dj.err"; then pass "13148 branch: the local tip on top of the pushed tip dispatches, marked unpublished"
+else fail "13148 branch u1 rc=$dj_rc err: $(cat "$WORK/dj.err")"; fi
+has "13148 branch: the brief names the unpublished head and the pushed tip" "$(jf prompt)" "UNPUBLISHED head \`$NDOC\`: the local tip of branch \`bry\`, on top of the published head \`$DJ\`"
+lacks "13148 branch: an unpublished brief asks for no ls-remote check" "$(jf prompt)" "git ls-remote origin"
+lacks "13148 branch: an unpublished brief asks for no fetch" "$(jf prompt)" "git fetch origin"
+bspec u2 brz "$NDOC" ju2; urun u2
+[ "$dj_rc" = 0 ] || fail "13148 branch u2 rc=$dj_rc err: $(cat "$WORK/dj.err")"
+has "13148 branch: a branch the remote lacks dispatches at its local tip" "$(jf prompt)" "with no published tip"
+bspec u3 brw "$NDOC" ju3; urun u3
+if [ "$dj_rc" = 1 ] && [ -z "$dj_out" ] && grep -q 'is not the live tip of branch brw' "$WORK/dj.err"; then pass "13148 branch: a local tip that does not descend from the pushed tip is refused"
+else fail "13148 branch u3 rc=$dj_rc err: $(cat "$WORK/dj.err")"; fi
+bspec u4 bry "$NSRC" ju4; urun u4
+if [ "$dj_rc" = 1 ] && [ -z "$dj_out" ]; then pass "13148 branch: a descendant of the pushed tip that is not the local tip is refused"
+else fail "13148 branch u4 rc=$dj_rc err: $(cat "$WORK/dj.err")"; fi
+bspec u5 brz "$NSRC" ju5; urun u5
+if [ "$dj_rc" = 1 ] && [ -z "$dj_out" ] && grep -q 'branch brz is not on' "$WORK/dj.err"; then pass "13148 branch: an unpushed branch at another head than its local tip is refused"
+else fail "13148 branch u5 rc=$dj_rc err: $(cat "$WORK/dj.err")"; fi
+
+prun() { dj_out="$(cd "$DREPO" && denv python3 "$SUT" "$WORK/$1.json" --chief "$CHIEF" --dispatch-json 2>"$WORK/dj.err")"; dj_rc=$?; }
+printf '%s bry false\n' "$DJ" > "$GH_STUB_DIR/420"
+lspec p1 420 "$NDOC" jp420a; prun p1
+if [ "$dj_rc" = 0 ] && grep -q "unpublished: head $NDOC is the local tip of bry" "$WORK/dj.err"; then pass "13148 PR: the local tip on top of the PR's live head dispatches, marked unpublished"
+else fail "13148 PR p1 rc=$dj_rc err: $(cat "$WORK/dj.err")"; fi
+has "13148 PR: the brief names the unpublished head and the live head" "$(jf prompt)" "UNPUBLISHED head \`$NDOC\`: the local tip of branch \`bry\`, on top of the published head \`$DJ\`"
+lacks "13148 PR: an unpublished brief asks for no live-head check" "$(jf prompt)" "headRefOid\` equals the head"
+lacks "13148 PR: an unpublished brief asks for no fetch" "$(jf prompt)" "git fetch origin"
+has "13148 PR: an unpublished brief checks the branch still points at the head" "$(jf prompt)" "(check \`git rev-parse refs/heads/bry\` prints the head, or stop: the branch moved on and this head is superseded; then"
+lspec p2 420 "$NSRC" jp420b; prun p2
+if [ "$dj_rc" = 1 ] && [ -z "$dj_out" ] && grep -q 'not the live head of PR 420' "$WORK/dj.err"; then pass "13148 PR: a descendant of the live head that is not the local tip is refused"
+else fail "13148 PR p2 rc=$dj_rc err: $(cat "$WORK/dj.err")"; fi
+printf '%s bry false\n' "$NCI" > "$GH_STUB_DIR/421"
+lspec p3 421 "$NDOC" jp421a; prun p3
+if [ "$dj_rc" = 1 ] && [ -z "$dj_out" ] && grep -q 'not the live head of PR 421' "$WORK/dj.err"; then pass "13148 PR: a local tip that does not descend from the live head is refused"
+else fail "13148 PR p3 rc=$dj_rc err: $(cat "$WORK/dj.err")"; fi
+printf '%s\n' "$DJ" > "$GH_STUB_DIR/422"
+lspec p4 422 "$NDOC" jp422a; prun p4
+if [ "$dj_rc" = 1 ] && [ -z "$dj_out" ]; then pass "13148 PR: a PR whose branch gh does not name is refused off its live head"
+else fail "13148 PR p4 rc=$dj_rc err: $(cat "$WORK/dj.err")"; fi
+git -C "$DREPO" branch -qf "ev\$(id)" "$NDOC" || fail "13148: cannot make the shell-syntax branch fixture"
+printf '%s %s false\n' "$DJ" "ev\$(id)" > "$GH_STUB_DIR/423"
+lspec p6 423 "$NDOC" jp423a; prun p6
+if [ "$dj_rc" = 1 ] && [ -z "$dj_out" ] && grep -q 'not the live head of PR 423' "$WORK/dj.err"; then pass "13148 PR: a branch name carrying shell syntax is never accepted as the local tip"
+else fail "13148 PR p6 rc=$dj_rc err: $(cat "$WORK/dj.err")"; fi
+printf '%s bry true\n' "$DJ" > "$GH_STUB_DIR/424"
+lspec p7 424 "$NDOC" jp424a; prun p7
+if [ "$dj_rc" = 1 ] && [ -z "$dj_out" ] && grep -q 'not the live head of PR 424' "$WORK/dj.err"; then pass "13148 PR: a fork PR's branch name never selects a local tip"
+else fail "13148 PR p7 rc=$dj_rc err: $(cat "$WORK/dj.err")"; fi
+lspec p5 420 "$NDOC" jp420c; srun p5
+if [ "$s_rc" = 1 ] && [ -z "$s_out" ]; then pass "13148 PR: a checkout without the branch refuses the unpushed head"
+else fail "13148 PR p5 rc=$s_rc err: $(cat "$WORK/s.err")"; fi
 rm -rf "$GPEND"; printf '%s\n' "$HEAD40" > "$WORK/gh-live/2599"; dj spec
 bp="$(jf prompt)"
 [ "$dj_rc" = 0 ] && has "branch control: a pr spec still writes --pr" "$bp" "write-verdict.sh j2599a <GO|NO-GO> $HEAD40 --pr 2599 " || fail "branch control rc=$dj_rc: $(cat "$WORK/dj.err")"
@@ -985,6 +1045,44 @@ lacks "dispatch-json control: no owed -> proof, no gate" "$bp" "Completion Gate"
 
 python3 "$SUT" >/dev/null 2>&1; rc=$?
 [ "$rc" = 2 ] && pass "no arguments is a usage error (rc 2)" || fail "usage rc=$rc"
+
+jroute() { node "$RROOT/scripts/lanes/route.mjs" ask --kind judge --no-lanes "$@" | python3 -I -c 'import json,sys; d=json.load(sys.stdin); print(d["rule"], d["alias"], d["effort"], d["model"])'; }
+afront() { sed -n '2,/^---$/p' "$1" | sed '$d' | sed -n "s/^$2: *//p" | head -n 1; }
+read -r j1_rule j1_alias j1_effort j1_model <<< "$(jroute --phase first)"
+read -r j2_rule j2_alias j2_effort j2_model <<< "$(jroute --phase re-judge --delta-class finding)"
+[ "$j1_rule" = J1 ] && [ "$j2_rule" = J2 ] && pass "agents: the router answers J1 ($j1_alias $j1_effort) and J2 ($j2_alias $j2_effort) for the unclassed and finding judge asks" || fail "agents: router rules $j1_rule / $j2_rule"
+agent_is_j1() { [ "$(afront "$1" model)" = "$j1_alias" ] && [ "$(afront "$1" effort)" = "$j1_effort" ]; }
+for a in judge judge-ro; do
+    agent_is_j1 "$RROOT/.claude/agents/$a.md" && pass "agents: $a.md frontmatter (model $(afront "$RROOT/.claude/agents/$a.md" model), effort $(afront "$RROOT/.claude/agents/$a.md" effort)) equals J1" || fail "agents: $a.md frontmatter differs from J1 $j1_alias $j1_effort"
+done
+for field in model effort; do
+    sed "s/^$field: .*/$field: drifted/" "$RROOT/.claude/agents/judge-ro.md" > "$WORK/drift-$field.md"
+    if agent_is_j1 "$WORK/drift-$field.md"; then fail "agents control: an agent file with a drifted $field still passes the J1 check"; else pass "agents control: an agent file with a drifted $field fails the J1 check"; fi
+done
+gen_const() { sed -n "s/^$1 = '\\(.*\\)'\$/\\1/p" "$SUT" | head -n 1; }
+[ "$(gen_const DEFAULT_MODEL)" = "$j1_model" ] && pass "agents: the generator's DEFAULT_MODEL is the J1 model ($j1_model)" || fail "agents: DEFAULT_MODEL $(gen_const DEFAULT_MODEL) differs from J1 $j1_model"
+[ "$(gen_const DELTA_MODEL)" = "$j2_model" ] && pass "agents: the generator's DELTA_MODEL is the J2 model ($j2_model)" || fail "agents: DELTA_MODEL $(gen_const DELTA_MODEL) differs from J2 $j2_model"
+
+FK="$WORK/fk-router"
+mkdir -p "$FK/scripts/handover/chief-kit" "$FK/scripts/lanes"
+for f in "$RROOT"/scripts/*; do b="$(basename "$f")"; case "$b" in lanes | handover) ;; *) ln -s "$f" "$FK/scripts/$b" ;; esac; done
+for f in "$RROOT"/scripts/handover/*; do b="$(basename "$f")"; [ "$b" = chief-kit ] || ln -s "$f" "$FK/scripts/handover/$b"; done
+for f in "$RROOT"/scripts/handover/chief-kit/*; do ln -s "$f" "$FK/scripts/handover/chief-kit/$(basename "$f")"; done
+for f in "$RROOT"/scripts/lanes/*; do b="$(basename "$f")"; [ "$b" = route.mjs ] || ln -s "$f" "$FK/scripts/lanes/$b"; done
+for f in "$RROOT"/* "$RROOT"/.claude; do b="$(basename "$f")"; [ "$b" = scripts ] || [ -e "$FK/$b" ] || ln -s "$f" "$FK/$b"; done
+fk_run() {
+    fk_out="$(python3 "$FK/scripts/handover/chief-kit/gen-judge-brief.py" "$WORK/r2n.json" --chief "$CHIEF" --dispatch-json --bucket "$DBUCKET" --date 2026-10-13 \
+        --scratch-root "$DSCRATCH" 2>"$WORK/fk.err")"; fk_rc=$?
+}
+printf 'process.stderr.write("router down\\n"); process.exit(3);\n' > "$FK/scripts/lanes/route.mjs"
+fk_run
+[ "$fk_rc" = 1 ] && [ -z "$fk_out" ] && grep -q "the router refused a judge ask" "$WORK/fk.err" && pass "router: a router that fails refuses the dispatch and prints no Agent object" || fail "router: failing router rc=$fk_rc out=$fk_out err=$(cat "$WORK/fk.err")"
+printf 'console.log(JSON.stringify({ rule: "J1", effort: "bogus" }));\n' > "$FK/scripts/lanes/route.mjs"
+fk_run
+[ "$fk_rc" = 1 ] && [ -z "$fk_out" ] && grep -q "no usable effort" "$WORK/fk.err" && pass "router: an answer with an unusable effort refuses the dispatch" || fail "router: bad effort rc=$fk_rc out=$fk_out err=$(cat "$WORK/fk.err")"
+printf 'console.log(JSON.stringify({ rule: "J1", effort: "xhigh" }));\n' > "$FK/scripts/lanes/route.mjs"
+fk_run
+[ "$fk_rc" = 0 ] && [ "$(printf '%s' "$fk_out" | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["effort"])')" = xhigh ] && pass "router: the dispatch effort is the router's answer, not a table in the generator (stub says xhigh)" || fail "router: stub effort rc=$fk_rc out=$fk_out err=$(cat "$WORK/fk.err")"
 
 printf '\n%d failure(s)\n' "$fails"
 [ "$fails" -eq 0 ]

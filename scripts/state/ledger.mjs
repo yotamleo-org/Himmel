@@ -98,6 +98,12 @@ function leakCheck(R, rows) {
   } finally { fs.rmSync(tmp, { force: true }); }
 }
 
+const goKey = (body) => `go-${body.step}-${body.number}-${body.head_sha}`;
+const goShape = (kind, body) => kind === 'pr.go_step' && typeof body.step === 'string' && /^[a-z][a-z-]{0,31}$/.test(body.step)
+  && Number.isSafeInteger(body.number) && typeof body.head_sha === 'string' && /^[0-9a-f]{40}$/.test(body.head_sha);
+const goDerived = (r, body) => goShape(r.kind, body) && r.source_key === goKey(body);
+const goMarker = (k) => k !== null && typeof k === 'object' && Object.keys(k).join() === 'derived' && k.derived === 'go-step';
+
 function withExportLock(R, fn) {
   const fd = fs.openSync(path.join(R.root, 'export.lock'), fs.constants.O_RDWR | fs.constants.O_CREAT | fs.constants.O_NOFOLLOW, 0o600);
   try {
@@ -129,7 +135,10 @@ function exportLocked(R, dir) {
       prev = r.hash;
     }
     if (!rows.length) return { rows: 0, file: null };
-    const text = rows.map((r) => `${JSON.stringify({ v: 1, schema, ...r, body: JSON.parse(r.body) })}\n`).join('');
+    const text = rows.map((r) => {
+      const body = JSON.parse(r.body);
+      return `${JSON.stringify({ v: 1, schema, ...r, ...(goDerived(r, body) ? { source_key: { derived: 'go-step' } } : {}), body })}\n`;
+    }).join('');
     leakCheck(R, text);
     const file = path.join(abs, `events-${D.now().slice(0, 10)}.jsonl`);
     const { O_WRONLY, O_APPEND, O_CREAT, O_NOFOLLOW } = fs.constants;
@@ -156,6 +165,10 @@ function readLedger(dir) {
       if (id !== want) throw fail('export-edited', `export row at ${where} has id ${id}, expected ${want}`);
       if (!COLS.every((k) => k in r) || r.body === null || typeof r.body !== 'object' || !Number.isInteger(r.schema)) throw fail('export-edited', `export row ${id} (${where}) is malformed`);
       if (r.prev !== prev) throw fail('export-edited', `export row ${id} (${where}): prev does not follow row ${id - 1}`);
+      if (r.source_key !== null && typeof r.source_key !== 'string') {
+        if (!goMarker(r.source_key) || !goShape(r.kind, r.body)) throw fail('export-edited', `export row ${id} (${where}): source_key is not text or a GO step marker, the row was edited`);
+        r.source_key = goKey(r.body);
+      }
       if (r.hash !== sha256(`${r.prev}\n${D.canonical(r)}`)) throw fail('export-edited', `export row ${id} (${where}): hash does not match its content, the row was edited`);
       prev = r.hash;
       rows.push({ ...r, body: JSON.stringify(sortKeys(r.body)) });
@@ -199,6 +212,15 @@ export function rebuild(R, dir) {
       for (const t of [...new Set([...owned, ...liveOwned])]) {
         if (!owned.includes(t) || !liveOwned.includes(t)) { out.tables.push({ table: t, rows: 0, differences: 1, note: `table only in the ${owned.includes(t) ? 'rebuilt' : 'live'} database` }); out.differences++; continue; }
         const l = dumpTable(live, t), r = dumpTable(fresh, t);
+        if (t === 'event_kinds' && version === 1) {
+          for (const [metaKey, kind] of [['proof_kind_registered', 'ticket.proof_meta.set'], ['go_step_kind_registered', 'pr.go_step']]) {
+            if (live.prepare('SELECT 1 FROM meta WHERE key=?').get(metaKey) ||
+                live.prepare('SELECT 1 FROM event_kinds WHERE kind=?').get(kind) ||
+                live.prepare('SELECT 1 FROM events WHERE kind=?').get(kind)) continue;
+            const i = r.findIndex(row => JSON.parse(row).kind === kind);
+            if (i !== -1) r.splice(i, 1);
+          }
+        }
         const d = compare(l, r);
         const n = d.live.length + d.rebuilt.length;
         out.tables.push({ table: t, rows: l.length, differences: n, ...(n ? { only_live: d.live.slice(0, 3), only_rebuilt: d.rebuilt.slice(0, 3) } : {}) });

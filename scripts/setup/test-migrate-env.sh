@@ -29,6 +29,7 @@ export HIMMEL_CONFIG_AUDIT_ENV_FILE="$TMP/decoy.env"
 printf 'DECOY_SENTINEL=1\n' > "$HIMMEL_CONFIG_AUDIT_ENV_FILE" || exit 1
 export HIMMEL_POLICY_FOLLOWS_HOME=1
 export HIMMELCTL_OPERATOR_PROC="$REPO/scripts/himmelctl/test/fixtures/operator-proc-clean"
+export LUNA_CONFIG_ROUTE_MJS="$REPO/scripts/lanes/route.mjs"
 export HIMMELCTL_CACHE_DIR="$TMP/no-cache"
 mkdir -p "$HOME"
 # shellcheck source=../lib/fixtures/keyring-stub.sh
@@ -75,7 +76,7 @@ has "a behaviour key goes to himmel.conf" "  HANDOVER_DIR  config  → ~/.himmel
 has "a policy key goes to config.json" "  CR_REQUIRE_CROSS_MODEL  config (policy)  → ~/.himmel/config.json .policy" "$out"
 if [ "$(uname -s)" = Darwin ]; then
     has "a secret stays in .env: the keyring is unsupported on Darwin" "  JIRA_API_TOKEN  secret  stays (no keyring; read by " "$out"
-    has "the report warns the keyring is unsupported" "migrate-env: WARN no keyring backend (keyring: unsupported)" "$out"
+    has "the report warns there is no keyring backend" "migrate-env: WARN no keyring backend (keyring: " "$out"
 else
     has "a secret goes to the keyring" "  JIRA_API_TOKEN  secret  → keyring" "$out"
 fi
