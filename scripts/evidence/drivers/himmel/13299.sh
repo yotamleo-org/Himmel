@@ -2,7 +2,7 @@
 # verify: feature
 # mutate: scripts/telegram/chief-route.ts::await appendOutboxLine(root, last.chat as number, { reaction: "👍", message_id: last.message_id });
 # tools: bun
-# evidence: a plain Telegram line reaches the chief thread T3 names with nothing registered, and ack queues one reaction line for it with no text. (reaction: https://core.telegram.org/bots/api#setmessagereaction)
+# evidence: a plain Telegram line reaches the chief thread T3 names with nothing registered, and ack queues one reaction line for it with no text, and the merge step's trust list now covers the live chief file and its test. (reaction: https://core.telegram.org/bots/api#setmessagereaction)
 # not-shown: a real T3 server, and Telegram showing the reaction (both are faked; the reaction call is https://core.telegram.org/bots/api#setmessagereaction)
 set -u
 
@@ -33,4 +33,19 @@ if (line !== '{"reaction":"👍","message_id":41}') process.exit(1);
 TS
 
 T3_SEND_BIN=/nonexistent BRIDGE_ROOT="$w/bridge" bun "$w/probe.ts" "$w/bridge" || fail "the line did not reach the chief thread, or ack did not queue the one reaction line"
+
+list="${EVIDENCE_REPO:-.}/scripts/ci/ci-trust-paths.txt"
+[ -r "$list" ] || { echo "EVIDENCE-SETUP no trust list at $list"; exit 2; }
+patterns="$(grep -vE '^[[:space:]]*(#|$)' "$list")" || { echo "EVIDENCE-SETUP the trust list is empty"; exit 2; }
+listed() {
+    local got=no
+    if grep -qE -- "$patterns" <<<"scripts/telegram/$2"; then got=yes; fi
+    echo "scripts/telegram/$2: trust path $got (want $1)"
+    [ "$got" = "$1" ] || fail "the trust list does not cover exactly the live chief file and its test"
+}
+listed yes chief-route.ts
+listed yes live-chief.ts
+listed yes live-chief.test.ts
+listed no live-chief.md
+
 echo "EVIDENCE-CLAIM holds"
