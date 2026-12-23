@@ -479,6 +479,27 @@ payloads() {
     check "payload-own-sandbox: a payload run after a worktree run: exit 0" rc_is 0
     check "payload-own-sandbox: a payload run after a worktree run starts its own" said "started bx_fake2"
 
+    payload_case "payload-snapshot-name-$1"
+    run --from payload -- true
+    check "payload-own-sandbox: a worktree run from a snapshot named payload: exit 0" rc_is 0
+    jq --argjson t "$T0" --argjson pid "$$" '.sandboxes[0].busy = {pid: $pid, since: $t, until: ($t - 1)}' "$CASE/pool/default/pool.json" >"$CASE/pool.tmp" && mv "$CASE/pool.tmp" "$CASE/pool/default/pool.json"
+    run --from payload -- true
+    check "payload-own-sandbox: its expired lease does not delete the sandbox" said "reused bx_fake1"
+
+    payload_case "payload-moved-$1"
+    (cd "$CASE" && EXTRA_ENV="CDPATH=." pool run --billed --payload payload -- cat one.txt; exit "$rc")
+    rc=$?
+    check "payload-runs: a relative folder with CDPATH set: exit 0" rc_is 0
+    check "payload-runs: a relative folder with CDPATH set: its file is sent" printed one
+    mkdir "$CASE/elsewhere"
+    echo private >"$CASE/elsewhere/one.txt"
+    printf '#!/usr/bin/env bash\nmv %s %s && ln -s elsewhere %s\nexec %s "$@"\n' "$CASE/payload" "$CASE/payload.old" "$CASE/payload" "$(command -v cp)" >"$CASE/bin/cp"
+    chmod +x "$CASE/bin/cp"
+    PATH="$CASE/bin:$PATH" payload -- cat one.txt
+    rm "$CASE/bin/cp"
+    check "payload-fence: a folder swapped for a link during the copy: it was swapped" test -L "$CASE/payload"
+    check "payload-fence: a folder swapped for a link during the copy: the checked file is sent" printed one
+
     payload_case "payload-refused-$1"
     echo private >"$CASE/payload/server.pem"
     payload -- true

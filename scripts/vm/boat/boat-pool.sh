@@ -106,7 +106,7 @@ sweep_leases() {
     now
     tx '([$dead | split(" ")[] | select(. != "") | tonumber]) as $d
         | .sandboxes |= map(if .busy != null and ((.busy.pid | IN($d[])) or .busy.until < $now)
-            then (if .id == null then .state = "lost" elif (.config | endswith("/payload")) then .state = "reaping" else . end) | .last_used = ([.last_used, .busy.since] | max) | .busy = null else . end)
+            then (if .id == null then .state = "lost" elif (.config | split("/")[3] == "payload") then .state = "reaping" else . end) | .last_used = ([.last_used, .busy.since] | max) | .busy = null else . end)
         | {state: ., out: null}' --arg dead "$dead" --argjson now "$NOW" >/dev/null
 }
 
@@ -405,12 +405,12 @@ sync_tree() {
 stage_files() (
     shopt -s dotglob nullglob
     stage="$2"
-    set -- "$1"/*
+    CDPATH='' cd -P -- "$1" && dir="$(pwd -P)" || { echo "it cannot be entered"; exit 1; }
+    set -- *
     [ "$#" -gt 0 ] || { echo "it holds no file"; exit 1; }
-    for p in "$@"; do
-        name="${p##*/}"
-        ! secret_path "$p" || { printf 'it holds the fenced name %q' "$name"; exit 1; }
-        { [ -f "$p" ] && [ ! -L "$p" ] && cp -P "$p" "$stage/" && [ ! -L "$stage/$name" ]; } ||
+    for name in "$@"; do
+        ! secret_path "$dir/$name" || { printf 'it holds the fenced name %q' "$name"; exit 1; }
+        { [ -f "$name" ] && [ ! -L "$name" ] && cp -P "./$name" "$stage/" && [ ! -L "$stage/$name" ]; } ||
             { printf '%q is not a plain file or cannot be copied' "$name"; exit 1; }
     done
 )
@@ -496,7 +496,6 @@ worktree_root() {
 stage_payload() {
     local reason
     [ -d "$PAYLOAD" ] || die 2 "--payload must name a directory"
-    PAYLOAD="$(cd "$PAYLOAD" && pwd -P)" || die 2 "cannot enter the payload"
     mkdir "$SCRATCH/payload" || die 2 "no scratch directory"
     reason="$(stage_files "$PAYLOAD" "$SCRATCH/payload")" || die 2 "refused payload: ${reason:-the copy did not finish}"
     DEST="$PAYLOAD_DEST"
