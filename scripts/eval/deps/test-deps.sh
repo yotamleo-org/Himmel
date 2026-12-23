@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Promise: deps.py is on the CI trust list, and `event` writes one exclusive file per (kind, pr, head, key, blocker), keeps the first on a repeat, and never fails its caller except for kind `override`.
+# Promise: deps.py is on the CI trust list, and `event` writes one exclusive file per (kind, pr, head, key, blocker), keeps the first on a repeat, and never fails its caller except for kind `override`; `week` prints the two weekly lines from them, the mirror and the chain read, exits 0 whatever the counts and changes no file.
 set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -109,5 +109,95 @@ eq "override, the row at the path has a blank reason: exit 1" "$rc" 1
 printf '{"v":1,"kind":"override","pr":86,"head":"%s","key":"ACME-1","on":"ACME-2","why":5}\n' "$H" > "$L/deps/override-86-0123456789ab-ACME-1-ACME-2.json"
 ev --kind override --pr 86 --head "$H" --key ACME-1 --on ACME-2 --why x --ledger-dir "$L" >/dev/null; rc=$?
 eq "override, the row at the path has a non-string reason: exit 1" "$rc" 1
+
+cat > "$TMP/fixture.py" <<'PY'
+import json, os, sys
+root = sys.argv[1]
+for d in ("mirror", "ledger/deps", "ledger/bug-origin", "state"):
+    os.makedirs(os.path.join(root, d), exist_ok=True)
+def write(path, text):
+    with open(os.path.join(root, path), "w") as fh:
+        fh.write(text)
+def ticket(n, done=None, blocked=(), seen=None, holder=None, resolution="Done"):
+    fm = ["key: " + json.dumps("ACME-%d" % n), 'status: "%s"' % ("Done" if done else "To Do"),
+          'statusCategory: "%s"' % ("Done" if done else "To Do"), "fixVersions: []", "labels: []",
+          "resolution: " + json.dumps(resolution if done else None), "resolved: " + json.dumps(done)]
+    if holder:
+        fm.append("holder: " + json.dumps(holder))
+    fm += ["links:", "  blocked_by: " + json.dumps(["ACME-%d" % b for b in blocked]),
+           "  link_seen: " + json.dumps({"ACME-%d" % k: v for k, v in (seen or {}).items()})]
+    write("mirror/ACME-%d.md" % n, "---\n%s\n---\n# ACME-%d: t\n" % ("\n".join(fm), n))
+def event(name, **row):
+    write("ledger/deps/%s.json" % name, json.dumps(dict(row, recorded_at="2026-03-09T00:00:00Z")))
+write("registry.json", json.dumps({"schema": "himmel.chain-registry/1", "chains": []}))
+if sys.argv[2] == "clean":
+    sys.exit(0)
+# a wait of 0 h on another holder: the link was first seen after its blocker closed
+ticket(6, done="2026-03-07T00:00:00Z", holder="other")
+ticket(5, blocked=[6], seen={6: "2026-03-08T00:00:00Z"})
+ticket(4)
+ticket(3, blocked=[4], seen={4: "2026-03-08T00:00:00Z"})
+# merged before its blocker closed unbuilt, 12 h after the link was seen
+ticket(8, done="2026-03-09T06:00:00Z", resolution="Won't Do")
+ticket(7, done="2026-03-09T01:00:00Z", blocked=[8], seen={8: "2026-03-08T18:00:00Z"})
+# no link time: merged before its blocker (age unknown), and after it (order held)
+ticket(10, done="2026-03-09T06:00:00Z")
+ticket(9, done="2026-03-09T01:00:00Z", blocked=[10])
+ticket(12, done="2026-03-01T00:00:00Z")
+ticket(11, done="2026-03-09T01:00:00Z", blocked=[12])
+write("state/status-events.jsonl", "".join(json.dumps(
+    {"ts": "2026-03-09T01:00:00Z", "event": "merge", "key": k, "contract": "yes", "result": "moved", "pr": n}) + "\n"
+    for n, k in ((70, "ACME-7"), (90, "ACME-9"), (110, "ACME-11"))))
+event("go-refused-1", kind="go-refused", key="ACME-1", on="ACME-2", why="open")
+event("override-1", kind="override", key="ACME-20", on="ACME-21", why="wrong link")
+event("found-late-1", kind="found-late", key="ACME-30", on="ACME-31", why="needs unmerged work")
+for pr, origin in ((501, "#400"), (502, "#401")):
+    write("ledger/bug-origin/%d.md" % pr, '---\npr: %d\norigin: "%s"\nclass: "trigger:missing-prerequisite"\nreason: "x"\n---\n' % (pr, origin))
+PY
+
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+R="$TMP/repo"
+git init -q -b main "$R"
+commit() { GIT_AUTHOR_DATE="$1" GIT_COMMITTER_DATE="$1" git -C "$R" -c user.email=t@example.com -c user.name=t -c commit.gpgsign=false commit -q --allow-empty -m "$2"; }
+commit 2026-02-01T00:00:00Z "old fix (#502)"
+commit 2026-03-09T00:00:00Z "fix (#501)"
+
+NOW=2026-03-10T00:00:00Z
+python3 -I "$TMP/fixture.py" "$TMP/week" full
+python3 -I "$TMP/fixture.py" "$TMP/clean" clean
+wk() {
+    local d="$1"; shift
+    (cd "$R" && TICKET_STATUS_STATE_DIR="$d/state" python3 -I "$DEPS" week --days 7 --now "$NOW" \
+        --mirror "$d/mirror" --registry "$d/registry.json" --ledger-dir "$d/ledger" "$@" 2>&1)
+}
+out="$(wk "$TMP/week")"; rc=$?
+eq "week: exit 0" "$rc" 0
+eq "week: the count line" "$(printf '%s\n' "$out" | sed -n 1p)" "deps 7d: waits ended 2 (median 6 h; on the fleet 1, on others 1); still waiting 1 (oldest ACME-3 on ACME-4, 2 d); GO refused 1 (unreadable 0); overrides 1; merged out of order 1 of 2 (link age unknown 1); found late 2; false blocks 2"
+eq "week: the fail line" "$(printf '%s\n' "$out" | sed -n 2p)" 'fail: ACME-7 out-of-order after ACME-8; ACME-30 found-late on ACME-31 ("needs unmerged work"); #501 found-late (origin #400); ACME-20 false-block on ACME-21 (wrong link); ACME-7 false-block on ACME-8 (Won'"'"'t Do)'
+out="$(wk "$TMP/clean")"; rc=$?
+eq "week, clean: exit 0" "$rc" 0
+eq "week, clean: the count line" "$(printf '%s\n' "$out" | sed -n 1p)" "deps 7d: waits ended 0 (median - h; on the fleet 0, on others 0); still waiting 0; GO refused 0 (unreadable 0); overrides 0; merged out of order 0 of 0 (link age unknown 0); found late 0; false blocks 0"
+eq "week, clean: fail none" "$(printf '%s\n' "$out" | sed -n 2p)" "fail: none"
+
+cat > "$TMP/bulk.py" <<'PY'
+import json, sys
+root = sys.argv[1]
+for i in range(100, 500):
+    with open("%s/mirror/ACME-%d.md" % (root, i), "w") as fh:
+        fh.write('---\nkey: "ACME-%d"\nstatus: "To Do"\nstatusCategory: "To Do"\nfixVersions: []\nlinks:\n  blocked_by: ["ACME-4"]\n  link_seen: {"ACME-4":"2026-03-08T00:00:00Z"}\n---\n' % i)
+    for kind in ("go-refused", "override"):
+        with open("%s/ledger/deps/%s-%d.json" % (root, kind, i), "w") as fh:
+            json.dump({"kind": kind, "key": "ACME-%d" % i, "on": "ACME-4", "why": "open", "recorded_at": "2026-03-09T00:00:00Z"}, fh)
+PY
+python3 -I "$TMP/bulk.py" "$TMP/week"
+sums() { find "$TMP/week" -type f -exec cksum {} + | sort; }
+before="$(sums)"
+out="$(wk "$TMP/week")"; rc=$?
+eq "week, extreme counts: exit 0" "$rc" 0
+has "week, extreme counts: all are counted" "$out" "overrides 401;"
+eq "week, extreme counts: no file of the ledger, mirror, registry or state changes" "$(sums)" "$before"
+
+callers="$(grep -rIlE "deps\.py[\"']?[[:space:]]+week" "$REPO/scripts" "$REPO/.github" 2>/dev/null | grep -v '/eval/deps/test-deps\.sh$')"
+eq "one caller: nothing but this suite runs the weekly read" "$callers" ""
 
 if [ "$FAIL" -eq 0 ]; then echo "PASS: deps ($PASS)";else echo "FAIL: deps ($FAIL failed, $PASS passed)"; exit 1; fi

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""deps.py - the dependency event recorder (the GO predecessor check): one exclusive file per event under <ledger>/deps/.
+"""deps.py - the dependency event recorder (the GO predecessor check) and its weekly reader: one exclusive file per event under <ledger>/deps/.
 
   event --kind go-refused|override|found-late --key K --on B|- [--pr N --head SHA] --why TEXT [--ledger-dir L]
 
@@ -10,13 +10,21 @@ swapped to deps, as conflicts.py does it.
 
 Exit: 0, except kind override: 1 when no row records it (go.sh then refuses the override); 2 on a usage error.
 go-refused and found-late exit 0 on a failed write, with one line on stderr.
+
+  week [--days N] [--mirror DIR] [--registry FILE] [--ledger-dir L] [--now ISO]
+
+week writes nothing and prints the count line and the fail line from the event files, the mirror, one chain-state.mjs read
+and the bug-origin ledger. Exit 0 whatever the counts; 2 when a source cannot be read. A bug-origin row is in the window
+when its fix PR's squash commit on origin/main (else main) of the current directory is.
 """
 import argparse
 import json
 import os
 import re
+import statistics
+import subprocess
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SUBDIR = "deps"
@@ -111,8 +119,163 @@ def cmd_event(a):
     return 0
 
 
+def read_events(root, cutoff, now, when):
+    rows = []
+    for f in sorted(os.listdir(root)) if os.path.isdir(root) else []:
+        if not f.endswith(".json"):
+            continue
+        try:
+            with open(os.path.join(root, f), encoding="utf-8") as fh:
+                r = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        at = when(r.get("recorded_at")) if isinstance(r, dict) else None
+        if at is not None and cutoff <= at <= now:
+            rows.append(r)
+    return rows
+
+
+def read_mirror(mirror):
+    """{key: front matter} of the mirror, each line's value parsed as chain-state.mjs parses it."""
+    out = {}
+    for f in os.listdir(mirror):
+        if not re.match(r"^[A-Z][A-Z0-9]*-[0-9]+\.md$", f):
+            continue
+        with open(os.path.join(mirror, f), encoding="utf-8", errors="replace") as fh:
+            m = re.match(r"---\n(.*?)\n---\n", fh.read(), re.S)
+        if not m:
+            continue
+        fm = {}
+        for k, v in re.findall(r"^ *(\w+): (.*)$", m.group(1), re.M):
+            try:
+                fm[k] = json.loads(v)
+            except ValueError:
+                fm[k] = v
+        out[f[:-3]] = fm
+    return out
+
+
+def chain_read(mirror, registry, days, now):
+    r = subprocess.run(["node", os.path.join(HERE, "..", "..", "handover", "chief-kit", "chain-state.mjs"), "--json",
+                        "--registry", registry, "--mirror", mirror, "--now", now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                        "--done-days", str(max(30, days))], capture_output=True, text=True, timeout=300)
+    if r.returncode != 0:
+        raise OSError("chain-state failed: %s" % r.stderr.strip()[-300:])
+    return json.loads(r.stdout)["tickets"]
+
+
+def merged_prs(conflicts, cutoff, now):
+    """PR numbers of the squash commits main gained in the window."""
+    try:
+        try:
+            conflicts.git(".", "rev-parse", "--verify", "--quiet", "origin/main")
+            base = "origin/main"
+        except conflicts.Unknown:
+            base = "main"
+        subjects = conflicts.text(".", "log", "--since=%s" % cutoff.isoformat(), "--until=%s" % now.isoformat(), "--format=%s", base)
+    except conflicts.Unknown as e:
+        raise OSError(str(e))
+    return {int(n) for s in subjects.split("\n") for n in conflicts.SQUASH_PR.findall(s)}
+
+
+def week_lines(a):
+    sys.path.insert(0, os.path.join(HERE, "..", "conflicts"))
+    import conflicts
+    ja = conflicts.load_judge_accuracy()
+    now = ja.when(a.now) if a.now else datetime.now(timezone.utc)
+    if now is None:
+        raise ValueError("--now %r is not an ISO time" % a.now)
+    cutoff = now - timedelta(days=a.days)
+    root = ledger_root(a.ledger_dir)
+    if not root:
+        raise OSError("no handover root is configured; pass --ledger-dir")
+    registry = a.registry or os.environ.get("HIMMEL_CHAIN_REGISTRY")
+    if not registry:
+        ledger = ja.ledger_dir(HERE)
+        if not ledger:
+            raise OSError("no handover root is configured; pass --registry")
+        registry = os.path.join(os.path.dirname(os.path.dirname(ledger)), "himmel", "chains.json")
+    mirror = a.mirror or ja.MIRROR
+    if not mirror or not os.path.isdir(mirror):
+        raise OSError("no Jira mirror at %s" % mirror)
+
+    events = read_events(root, cutoff, now, ja.when)
+    refused = [e for e in events if e.get("kind") == "go-refused"]
+    overrides = [e for e in events if e.get("kind") == "override"]
+    found = [e for e in events if e.get("kind") == "found-late"]
+
+    issues = read_mirror(mirror)
+    ended, waiting = [], []
+    false_blocks = {(e.get("key"), e.get("on")): e.get("why") for e in overrides}
+    for key in sorted(issues):
+        seen = issues[key].get("link_seen")
+        for on, at in sorted(seen.items()) if isinstance(seen, dict) else []:
+            added, blocker = ja.when(at), issues.get(on)
+            if added is None or added > now or blocker is None:
+                continue
+            resolved = ja.when(blocker.get("resolved"))
+            if blocker.get("statusCategory") != "Done" or (resolved is not None and resolved > now):
+                waiting.append((added, key, on))
+                continue
+            if resolved is None or resolved < cutoff:
+                continue
+            ended.append((max(0.0, (resolved - added).total_seconds()) / 3600, blocker.get("holder") == "other"))
+            if blocker.get("resolution") not in (None, "Done"):
+                false_blocks.setdefault((key, on), blocker["resolution"])
+
+    checked = unknown = 0
+    disorder = []
+    for key, t in sorted(chain_read(mirror, registry, a.days, now).items()):
+        check = t.get("check")
+        if not check or not check.get("merge"):
+            continue
+        at = ja.when(check["merge"]["ts"])
+        if not cutoff <= at <= now:
+            continue
+        if check["result"] == "link-age-unknown":
+            unknown += 1
+        elif check["result"] in ("order-held", "out-of-order"):
+            checked += 1
+        if check["result"] == "out-of-order":
+            disorder.append((key, [link["on"] or link["kind"] for link in check["links"]
+                                   if link["status"] in ("open", "unknown") and link["added"] and ja.when(link["added"]) <= at]))
+
+    late_bugs = [b for b in conflicts.bug_origin_rows(os.path.join(os.path.dirname(root), "bug-origin"))
+                 if b["cls"] == "trigger:missing-prerequisite"]
+    if late_bugs:
+        landed = merged_prs(conflicts, cutoff, now)
+        late_bugs = sorted((b for b in late_bugs if b["pr"] in landed), key=lambda b: b["pr"])
+
+    oldest = ""
+    if waiting:
+        added, key, on = min(waiting)
+        oldest = " (oldest %s on %s, %d d)" % (key, on, (now - added).days)
+    others = sum(1 for _, other in ended if other)
+    count = ("deps %dd: waits ended %d (median %s h; on the fleet %d, on others %d); still waiting %d%s; "
+             "GO refused %d (unreadable %d); overrides %d; merged out of order %d of %d (link age unknown %d); "
+             "found late %d; false blocks %d") % (
+        a.days, len(ended), "%d" % round(statistics.median(h for h, _ in ended)) if ended else "-",
+        len(ended) - others, others, len(waiting), oldest,
+        len(refused), sum(1 for e in refused if e.get("why") == "unreadable"), len(overrides),
+        len(disorder), checked, unknown, len(found) + len(late_bugs), len(false_blocks))
+    fails = ["%s out-of-order after %s" % (k, ",".join(on)) for k, on in disorder]
+    fails += ['%s found-late on %s ("%s")' % (e.get("key"), e.get("on"), e.get("why")) for e in found]
+    fails += ["#%d found-late (origin %s)" % (b["pr"], b["origin"]) for b in late_bugs]
+    fails += ["%s false-block on %s (%s)" % (k, on, why) for (k, on), why in sorted(false_blocks.items())]
+    return count, "fail: " + ("; ".join(fails) or "none")
+
+
+def cmd_week(a):
+    try:
+        print("\n".join(week_lines(a)))
+    except (ValueError, OSError, subprocess.TimeoutExpired) as e:
+        print("deps: week: %s" % e, file=sys.stderr)
+        return 2
+    return 0
+
+
 def main(argv=None):
-    p = argparse.ArgumentParser(description="dependency event recorder")
+    p = argparse.ArgumentParser(description="dependency event recorder and weekly reader")
     sub = p.add_subparsers(dest="verb", required=True)
     e = sub.add_parser("event")
     e.add_argument("--kind", required=True, choices=KINDS)
@@ -122,8 +285,14 @@ def main(argv=None):
     e.add_argument("--head")
     e.add_argument("--why", required=True)
     e.add_argument("--ledger-dir")
+    w = sub.add_parser("week")
+    w.add_argument("--days", type=int, default=7)
+    w.add_argument("--mirror")
+    w.add_argument("--registry")
+    w.add_argument("--ledger-dir")
+    w.add_argument("--now")
     a = p.parse_args(argv)
-    return {"event": cmd_event}[a.verb](a)
+    return {"event": cmd_event, "week": cmd_week}[a.verb](a)
 
 
 if __name__ == "__main__":
