@@ -53,10 +53,10 @@ JQ_PASS='
   def ran:
     gsub("<<-?[ \\t]*[\"\u0027]?(?<d>[A-Za-z_][A-Za-z0-9_]*)[\"\u0027]?(?<rest>[^\\n]*)\\n(?:[^\\n]*\\n)*?[ \\t]*\\k<d>(?![A-Za-z0-9_])"; .rest)
     | gsub("\\\\\\n"; " ")
-    | gsub("[\"\u0027](?<p>[^\"\u0027\\s]*chief-route\\.ts|[^\"\u0027\\s]*/bun|bun)[\"\u0027]"; .p)
+    | gsub("[\"\u0027](?<p>[^\"\u0027\\s]*chief-route\\.ts|[^\"\u0027\\s]*/bun|bun|reply|send-file|ack)[\"\u0027]"; .p)
     | gsub("\"(?:\\\\.|[^\"\\\\])*\"|\u0027[^\u0027]*\u0027"; "")
-    | any(split("[;&|()`{\\n]"; "")[];
-          test("^\\s*(?:(?:then|do|else|!|time|nohup|command|exec|env|timeout(?:\\s+-\\S+)*\\s+[0-9]+[smh]?|-u\\s+\\S+|[A-Za-z_][A-Za-z0-9_]*=\\S*)\\s+)*(?:\\S*/)?bun(?:\\s+run)?\\s+(?:\\S*/)?chief-route\\.ts\\s+(?:reply|send-file|ack)(?!\\S)"));
+    | gsub("[0-9]*>&[0-9-]+|&>>?[ \\t]*[^\\s;&|]*|[0-9]*>>?[ \\t]*[^\\s;&|]*|<[ \\t]*[^\\s;&|<]+"; "")
+    | test("(?:^|[;\\n({`]|&&)\\s*(?:(?:then|do|else|!|time|nohup|command|exec|env|timeout(?:\\s+-\\S+)*\\s+[0-9]+[smh]?|-u\\s+\\S+|[A-Za-z_][A-Za-z0-9_]*=\\S*)\\s+)*(?:[^\\s;&|()]*/)?bun(?:\\s+run)?\\s+(?:[^\\s;&|()]*/)?chief-route\\.ts\\s+(?:reply|send-file|ack)(?![^\\s;&)])[^;&|\\n()`]*(?:(?:\\|\\s*(?:tail|head|cut|cat|grep\\s+-v)(?![^\\s])|&&)[^;&|\\n()`]*)*\\)?\\s*$");
   def t3: test("^\\[T3 Code: this message came through T3 Code.s tools, not from the user typing in this chat\\.\\]\\s*\\n\\s*\\[telegram from=-?[0-9]+ chat=-?[0-9]+");
   [ inputs | fromjson? | objects
     | if .type == "user" then
@@ -71,7 +71,7 @@ JQ_PASS='
             failed: [$p[] | select(.type == "tool_result" and .is_error == true) | .tool_use_id | strings] }
       elif .type == "assistant" then
         { k: "assistant",
-          cmds: [parts[] | select(.type == "tool_use" and .name == "Bash")
+          cmds: [parts[] | select(.type == "tool_use" and .name == "Bash" and ((.input | objects | .run_in_background) != true))
                  | { id: (.id // "" | tostring), c: (.input | objects | .command | strings) }] }
       elif .type == "system" and .subtype == "stop_hook_summary" then { k: "boundary" }
       elif .type == "attachment" and ((.attachment | if type == "object" then .type else null end) == "queued_command") then

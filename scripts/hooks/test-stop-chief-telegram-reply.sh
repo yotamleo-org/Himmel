@@ -313,6 +313,10 @@ runs=(
     "cd /x && timeout 30 $ACK_CMD"
     "HIMMEL_X=\"a b\" bun run scripts/telegram/chief-route.ts ack"
     "$heredoc_reply"
+    "bun scripts/telegram/chief-route.ts \"ack\""
+    "$ACK_CMD 2>&1 && echo ok"
+    "git status; $ACK_CMD > /x/o.log"
+    "$REPLY_CMD 2>&1 | grep -v usage | tail -3 | cut -c1-200"
 )
 for cmd in "${runs[@]}"; do
     t3_idle t4; a_call "$cmd" c1; stop_t
@@ -331,6 +335,14 @@ for cmd in "${quoted[@]}"; do
 done
 t3_idle t6; a_call "$ACK_CMD" c1 true; stop_t
 expect_block "T6 an ack that failed or was refused does not count"
+for cmd in "$ACK_CMD || true" "$ACK_CMD; echo done" "$ACK_CMD | grep -q ok" "$ACK_CMD &" "true || $ACK_CMD"; do
+    t3_idle t6c; a_call "$cmd" c1; stop_t
+    expect_block "T6 an ack whose failure the call would hide does not count: ${cmd##*chief-route.ts}"
+done
+t3_idle t6d
+add "$(jq -cn --arg c "$ACK_CMD" '{type:"assistant",message:{role:"assistant",content:[{type:"tool_use",id:"c1",name:"Bash",input:{command:$c,run_in_background:true}}]}}')"
+stop_t
+expect_block "T6 an ack launched in the background does not count"
 t3_idle t6b; a_call "$REPLY_CMD" c1 true; a_call "$REPLY_CMD" c2; stop_t
 expect_none "T6 a retry that ran counts"
 t3_idle t7; a_call "$ACK_CMD" c1; q_t3 "$T3_MSG"; stop_t
