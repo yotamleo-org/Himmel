@@ -106,6 +106,7 @@ scripts/lanes/bank-status-core.mjs -> scripts/lanes/codex-usage-probe.ts x1
 scripts/cr/live-gate-e2e.sh -> scripts/handover/chief-kit/ready-check.sh x1
 scripts/cr/outside-security-audit.sh -> scripts/handover/chief-kit/ready-check.sh x2
 scripts/cr/dependabot-go.sh -> scripts/api-lane/judge-call.sh x2
+scripts/cr/dependabot-go.sh -> scripts/lib/interaction-call.sh x2
 scripts/hooks/block-fork-sync-pr.sh -> scripts/upstreams/resync-fork.sh x1
 scripts/handover/merge-on-green.sh -> scripts/eval/bug-origin/bug-origin-report.py x1
 scripts/handover/merge-on-green.sh -> scripts/eval/conflicts/conflicts.py x1
