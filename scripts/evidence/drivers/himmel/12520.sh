@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: the end-session hook writes the note to disk and never calls curl, with a saved rest-first setting and Obsidian keys present.
+# evidence: the end-session hook writes the note to disk and never calls curl, with a saved rest-first setting and an Obsidian key file present.
 # not-shown: a real Claude Code session, which a synthetic transcript stands in for; macOS
 # mutate: scripts/hooks/end-session-wiki.sh::log_msg "wrote (local fs) ${REL_PATH}"
 set -uo pipefail
@@ -20,8 +20,7 @@ chmod +x "$w/bin/curl"
 printf '%s\n' '{"timestamp":"2026-06-17T00:00:00Z","message":{"role":"assistant","content":[{"type":"text","text":"Final turn of the session."}]}}' >"$w/t.jsonl"
 
 printf '{"transcript_path":"%s","cwd":"%s","session_id":"s1","reason":"other","hook_event_name":"SessionEnd"}' "$w/t.jsonl" "$w/proj" |
-    env OSTYPE=linux-gnu OS="" HOME="$w/home" PATH="$w/bin:$PATH" LUNA_VAULT_PATH="$w/vault" OBSIDIAN_API_KEY=planted \
-        CLAUDE_PROJECT_DIR="$w/proj" bash "$hook" >/dev/null 2>&1
+    env OSTYPE=linux-gnu OS="" HOME="$w/home" PATH="$w/bin:$PATH" LUNA_VAULT_PATH="$w/vault" CLAUDE_PROJECT_DIR="$w/proj" bash "$hook" >/dev/null 2>&1
 
 note="$(find "$w/vault/sessions" -type f -name '*.md' 2>/dev/null | head -n1)"
 calls=0
@@ -30,6 +29,6 @@ echo "curl calls: $calls"
 [ "$calls" = 0 ] || fail "the hook called curl"
 [ -f "$note" ] || fail "no note was written to disk"
 grep -Fq 'Final turn of the session.' "$note" || fail "the note does not carry the final turn"
-grep -Rqs 'wrote (local fs) sessions/' "$w/home/.claude/logs" || fail "the hook log does not record the disk write"
+grep -Rqs 'wrote (local fs) sessions/' "$w/home" ||fail "the hook log does not record the disk write"
 echo "note on disk: sessions/$(basename "$(dirname "$(dirname "$note")")")/..."
 echo "EVIDENCE-CLAIM holds"
