@@ -794,7 +794,8 @@ echo "== 13205: an uncommitted node resolver is refused before it runs =="
 setup_repo dirty-node
 printf '\n: > "%s"\n' "$D/ran" >> "$R/scripts/lib/resolve-node.sh"
 printf '%s\n' "brief=$BRIEF" model=claude-sonnet-5-6 "chief=$CH" recommend=go > "$D/m.req"
-out=$(env -u CLAUDECODE bash "$DAEMON" --check --bucket "$B" --request "$D/m.req" 2>&1)
+out=$(env -u CLAUDECODE bash "$DAEMON" --check --bucket "$B" --request "$D/m.req" 2>&1); rc=$?
+assert_eq "13205: the dirty resolver stops the daemon" 2 "$rc"
 assert_contains "13205: the dirty resolver is named" "scripts/lib/resolve-node.sh has uncommitted changes" "$out"
 assert_eq "RED 13205: the dirty resolver never ran" no "$([ -e "$D/ran" ] && echo yes || echo no)"
 

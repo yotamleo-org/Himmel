@@ -199,7 +199,7 @@ MODEL_IDS=''
 if [ -n "$MODELS_REL" ] && SM_SRC=$(gitd cat-file blob "$HEAD_SHA:$READER_REL" 2>/dev/null); then
     MODEL_IDS=$(gitd cat-file blob "$HEAD_SHA:$MODELS_REL" 2>/dev/null | sm_reader ids) || MODEL_IDS=''
 fi
-[ -n "$MODEL_IDS" ] || [ -n "$CHECK" ] || echo "bypass-launchd: no model list (node or $READER_REL at HEAD unusable): every model will be refused" >&2
+[ -n "$MODEL_IDS" ] || [ -n "$CHECK" ] || echo "bypass-launchd: no model list (node, or $READER_REL or the model list at HEAD, unusable): every model will be refused" >&2
 model_ok() { [[ "$model" =~ ^claude-(haiku|sonnet|opus)-[0-9][a-z0-9.-]*$ ]] && grep -qxF -- "$model" <<<"$MODEL_IDS"; }
 REG_JSON=$(gitd cat-file blob "$L_REG" 2>/dev/null) || die "cannot read $REG_REL at HEAD"
 REG_NAMES=$(jq -r '.flags[].name' <<<"$REG_JSON" 2>/dev/null)
