@@ -771,6 +771,10 @@ put_station "$V1"
 at 2026-03-01T12:03:00Z
 printf '{"version":1}\n' > "$S10/.himmel/config.json"
 at 2026-03-02T00:00:00Z
+jq -c '.ts = "2026-03-01T12:02:00Z"' "$S10_STATE/alerts.jsonl" > "$TMP/alerts.dated"
+later=$(tail -n 1 "$TMP/alerts.dated" | jq -c '.ts = "2026-03-02T00:06:00Z"')
+printf '%s\n' "$later" >> "$TMP/alerts.dated"
+cp "$TMP/alerts.dated" "$S10_STATE/alerts.jsonl"
 before=$(cksum "$DAYS" "$S10_STATE/alerts.jsonl" 2>/dev/null)
 out=$(HIMMEL_CONFIG_AUDIT_NOW=2026-03-02T00:05:00Z st week 2>&1); rc=$?
 eq "20h week exits 0" 0 "$rc"
@@ -780,7 +784,7 @@ has "20h a gap inside the window is named" "gap 2026-03-01T12:03:00Z to 2026-03-
 has "20h a gap from the window start is named" "gap 2026-02-24T00:00:00Z to 2026-03-01T12:00:00Z" "$out"
 has "20h five minutes since the last pass is no gap" "gaps over ten minutes: 2" "$out"
 has "20h the retired key alert is listed apart" "naming only the retired TELEGRAM_GROUP_CHAT_ID: 1" "$out"
-has "20h the other alert is counted" "other alerts: 1" "$out"
+has "20h the other alert is counted, the one after the printed end is not" "other alerts: 1" "$out"
 lacks "20h week prints no value" "$CANARY" "$out"
 eq "20h week writes nothing" "$before" "$(cksum "$DAYS" "$S10_STATE/alerts.jsonl" 2>/dev/null)"
 out=$(HIMMEL_CONFIG_AUDIT_NOW=2026-03-02T01:00:00Z st week 2>&1)
@@ -818,7 +822,7 @@ at 2001-02-03T04:05:06Z
 printf '{"version":1}\n' > "$S10/.himmel/config.json"
 at 2001-02-03T04:06:06Z
 HIMMEL_CONFIG_AUDIT_NOW=2001-02-03T04:07:06Z st denied "$S10/.himmel/config.json" write --script probe 2>/dev/null
-real_time() { if [[ ! "$2" < "$start" ]]; then pass "$1"; else fail "$1 — got '$2', before $start"; fi; }
+real_time() { if [[ "$2" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ && ! "$2" < "$start" ]]; then pass "$1"; else fail "$1 — got '$2', not a time from $start on"; fi; }
 real_time "20k an alert row carries the real time" "$(jq -r .ts "$S10_STATE/alerts.jsonl" | tail -n 1)"
 real_time "20k an audit row carries the real time" "$(jq -r 'select(.denied == true) | .ts' "$S10_STATE/audit.jsonl" | tail -n 1)"
 real_time "20k a backup carries the real time" "$(cat "$S10_STATE"/backups/*/manifest.json | jq -r .ts | sort | head -n 1)"

@@ -371,7 +371,7 @@ function week() {
   gap(prev, at);
   say(`gaps over ten minutes: ${gaps.length}`);
   for (const [a, b] of gaps) say(`gap ${a} to ${b} (${Math.round((Date.parse(b) - Date.parse(a)) / 60000)} min)`);
-  const alerts = jsonRows(path.join(STATE, "alerts.jsonl")).filter((a) => a.ts >= from && Array.isArray(a.problems));
+  const alerts = jsonRows(path.join(STATE, "alerts.jsonl")).filter((a) => a.ts >= from && a.ts <= at && Array.isArray(a.problems));
   const retired = (a) => a.problems.every((p) => p.kind === "lost keys" && p.lost.every((k) => k === RETIRED));
   const groups = [["other alerts", alerts.filter((a) => !retired(a))], ["alerts naming only the retired " + RETIRED, alerts.filter(retired)]];
   for (const [title, list] of groups) {
