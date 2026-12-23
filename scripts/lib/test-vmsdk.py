@@ -3367,6 +3367,20 @@ class TestTartVM(unittest.TestCase):
                 self.vm._await_running(limit=0.2)
         proc.kill.assert_called_once_with()
 
+    def test_a_run_that_exits_just_after_the_guest_is_marked_running_succeeds(self):
+        proc = mock.Mock(returncode=0, **{"poll.return_value": 0})
+        with mock.patch.object(vmsdk.TartVM, "_running", side_effect=[False, True]):
+            self.vm._proc = proc
+            self.vm._await_running(limit=5)
+        proc.kill.assert_not_called()
+
+    def test_a_run_that_exits_while_the_guest_does_not_run_fails(self):
+        proc = mock.Mock(returncode=1, **{"poll.return_value": 1})
+        with mock.patch.object(vmsdk.TartVM, "_running", return_value=False):
+            self.vm._proc = proc
+            with self.assertRaisesRegex(vmsdk.VMError, "exited rc 1 before it was running"):
+                self.vm._await_running(limit=5)
+
     def test_missing_tart_is_a_clear_error(self):
         with mock.patch.dict(os.environ, {"PATH": "/nonexistent"}), \
              mock.patch.object(vmsdk.os, "access", return_value=False):

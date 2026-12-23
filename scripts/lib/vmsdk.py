@@ -1214,6 +1214,8 @@ class TartVM(VM):
             if self._running():
                 return
             if self._proc.poll() is not None:
+                if self._running():
+                    return
                 raise VMError(f"tart run {self.vm} exited rc {self._proc.returncode} before it was running")
             time.sleep(0.5)
         self._proc.kill()
