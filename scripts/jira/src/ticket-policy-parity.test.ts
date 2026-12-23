@@ -78,7 +78,7 @@ function fakeRequest(method: string, path: string, body?: unknown): unknown {
     jira.onCreate?.();
     const fields = (body as { fields: Record<string, unknown> }).fields;
     const key = `${(fields.project as { key: string }).key}-${jira.next++}`;
-    jira.issues.set(key, { key, fields: { ...fields, status: { name: 'To Do', statusCategory: { key: 'new' } } } });
+    jira.issues.set(key, { key, fields: { fixVersions: [], ...fields, status: { name: 'To Do', statusCategory: { key: 'new' } } } });
     return { key, id: '1' };
   }
   if (method === 'GET' && p.startsWith('/search')) return { issues: jira.search };
@@ -141,7 +141,7 @@ const tool = (name: string) => createTools().find((t) => t.name === name)!;
 let root: string;
 beforeEach(async () => {
   vi.clearAllMocks();
-  jira = { issues: new Map(), mutations: [], transitions: [], swallow: false, search: [], next: 1 };
+  jira = { issues: new Map(), mutations: [], transitions: [{ id: '4', name: 'Backlog', to: { name: 'Backlog' } }], swallow: false, search: [], next: 1 };
   mockRequest.mockImplementation(async (m: string, p: string, b?: unknown) => fakeRequest(m, p, b));
   root = mkdtempSync(join(tmpdir(), 'policy-parity-'));
   vi.stubEnv('HIMMEL_RELEASE_STATE_DIR', join(root, 'state'));
@@ -213,11 +213,12 @@ describe.each(cases)('corpus $id', (c) => {
 const VALID = bodyOf({});
 
 describe('MCP bridge (7412 1, 6281, F3, F6)', () => {
-  it('mcp-no-placement-flag: a bare Task with a valid body and home is placed by the rules like the CLI (the backlog), in one write', async () => {
+  it('mcp-no-placement-flag: a bare Task with a valid body and home is placed by the rules like the CLI (the backlog)', async () => {
     const out = await tool('create').handler({ type: 'Task', title: 'Planning & tracking: x', desc: VALID, labels: 'standalone' }, mcpDeps());
     expect(out).toMatch(/Created ACME-1/);
-    expect(writes()).toEqual(['POST /issue']);
-    expect(jira.issues.get('ACME-1')?.fields.labels).toEqual(['standalone', 'backlog']);
+    expect(writes()).toEqual(['POST /issue', 'POST /issue/ACME-1/transitions']);
+    expect(jira.issues.get('ACME-1')?.fields.status.name).toBe('Backlog');
+    expect(jira.issues.get('ACME-1')?.fields.labels).toEqual(['standalone']);
   });
 
   it('6281: an explicit sector with sectors not configured comes back as a warning in the MCP reply', async () => {
@@ -327,7 +328,7 @@ describe('CLI move (F5)', () => {
 
   it('control: a valid move files the target through create, then closes the source', async () => {
     issue('ACME-5', VALID);
-    jira.transitions = [{ id: '41', name: 'Done', to: { name: 'Done' } }];
+    jira.transitions = [{ id: '4', name: 'Backlog', to: { name: 'Backlog' } }, { id: '41', name: 'Done', to: { name: 'Done' } }];
     const r = await cli(['move', 'ACME-5', '--to-project', 'GAMMA', '--labels', 'standalone', ...placement('Task')]);
     expect(r.code, r.stderr).toBe(0);
     expect(writes()[0]).toBe('POST /issue');
