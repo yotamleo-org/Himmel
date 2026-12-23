@@ -1806,15 +1806,13 @@ at startup), and prints
 than the pinned max). Suggestions only — never edits any registry file.
 Flags for hermetic testing: `--catalog-file`, `--endpoints-dir`,
 `--state-dir`, `--registry`, `--no-probe`. Test:
-`scripts/openrouter/test-free-watch.sh`. Pattern-parity with
-`alibaba-probe-once`; relates to the critic rotation.
+`scripts/openrouter/test-free-watch.sh`. Relates to the critic rotation.
 
 ## Alibaba quota-gauge monitoring key (`scripts/alibaba/create-monitoring-key.ts`)
 
 One-shot bootstrap that derives a SCOPED, read-only monitoring key
-(`CloudMonitorReadOnlyAccess`) from the operator's master Alibaba AK/SK, so
-`quota-gauge-alibaba.ts` / `alibaba-probe-once.ts` never hold account-level
-credentials. Idempotent; run with `bun scripts/alibaba/create-monitoring-key.ts`.
+(`CloudMonitorReadOnlyAccess`) from the operator's master Alibaba AK/SK, so a quota poll
+never holds account-level credentials. Idempotent; run with `bun scripts/alibaba/create-monitoring-key.ts`.
 Rerun it on monitoring-key rotation — never reuse the master pair for polling.
 
 ## Colab MCP stdio bridge (`scripts/colab/colab-mcp-stdio.py`)
