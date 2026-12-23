@@ -33,15 +33,23 @@ export function followDuplicates(last, root) {
 export function locked(path, fn, waitMs = 10_000) {
   const lock = `${path}.lock`;
   const until = Date.now() + waitMs;
+  const later = () => {};
+  const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'];
   let fd = null;
   while (fd === null) {
+    for (const s of signals) process.on(s, later);
     try { fd = openSync(lock, 'wx', 0o600); } catch (e) {
+      for (const s of signals) process.off(s, later);
       if (e.code !== 'EEXIST') fail(`cannot lock the ledger (${e.code})`);
       if (Date.now() >= until) fail(`another writer holds ${lock}; delete it if none is running`);
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
     }
   }
-  try { return fn(); } finally { closeSync(fd); unlinkSync(lock); }
+  try { return fn(); } finally {
+    closeSync(fd);
+    unlinkSync(lock);
+    for (const s of signals) process.off(s, later);
+  }
 }
 
 export function append(path, row, { now = new Date(), identity = stationIdentity(), write = writeSync } = {}) {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -31,7 +31,7 @@ function replay(t, commits, options = {}, { env = {}, args = null } = {}) {
   return { status: r.status, stderr: r.stderr, result, bundle, dir };
 }
 
-const { decide, overall, withReport } = runner;
+const { bundleFor, decide, overall, withReport } = runner;
 const { classifyReplay, sandbox } = side;
 
 test('a change that touches no modelled source is OUT with exit 0', (t) => {
@@ -141,7 +141,7 @@ const COUNTED = 'n=$(cat "$HOME/n" "$TMPDIR/n" 2>/dev/null | wc -l); echo x >"$H
 
 test('two different failures are not one failure seen twice, and each gets its own root', (t) => {
   const suite = (body) => ({ ...GOOD, '.gitignore': '*.ignored\n', 'test-thing.sh': `[ "$(bash thing.sh)" = good ] && exit 0\n${body}` });
-  const flip = replay(t, [suite('echo "FAIL case $(date +%N)"; exit 1\n'), BAD]);
+  const flip = replay(t, [suite('echo "FAIL case $RANDOM$RANDOM$RANDOM"; exit 1\n'), BAD]);
   assert.deepEqual([flip.status, flip.result.verdict], [2, 'INCONCLUSIVE'], flip.stderr);
   assert.match(flip.bundle.reason, /did not repeat/);
   const roots = ['one', 'two'].map((name) => replay(t, [suite(`echo "FAIL ${name} in $TMPDIR/x"; exit 1\n`), BAD]).bundle.root);
@@ -175,8 +175,11 @@ test('a replay reaches neither the home directory nor the network', async (t) =>
   const server = createServer(() => {});
   await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
   t.after(() => server.close());
-  if (sandbox({ home, writable: [], readable: [] }) === null) { t.skip('bwrap does not run here'); return; }
-  const suite = `[ -e ${join(home, 'secret')} ] && { echo "FAIL home"; exit 1; }\n(exec 3<>/dev/tcp/127.0.0.1/${server.address().port}) 2>/dev/null && { echo "FAIL network"; exit 1; }\nexit 0\n`;
+  if (sandbox({ writable: [], readable: [] }) === null) { t.skip('bwrap does not run here'); return; }
+  const shared = join('/var', 'tmp', `qa-test-${process.pid}`);
+  writeFileSync(shared, 'x');
+  t.after(() => rmSync(shared, { force: true }));
+  const suite = `[ -e ${shared} ] && { echo "FAIL shared scratch"; exit 1; }\n[ -e ${join(home, 'secret')} ] && { echo "FAIL home"; exit 1; }\n(exec 3<>/dev/tcp/127.0.0.1/${server.address().port}) 2>/dev/null && { echo "FAIL network"; exit 1; }\nexit 0\n`;
   const r = replay(t, [{ ...GOOD, 'test-thing.sh': suite }, NOTE], {}, { env: { HOME: home } });
   assert.deepEqual([r.status, r.result.verdict], [0, 'CLEAR-BOUNDED'], r.bundle?.repro?.actual ?? r.stderr);
   assert.match(r.bundle.bounds, /without network or the home directory/);
@@ -198,7 +201,7 @@ test('a model kept in the repository is read from the selected head', (t) => {
 test('the report script confirms the direct TLC run and never replaces its rule names', () => {
   const direct = { status: 'witness', rules: ['Unexpected'], states: '9', log: 'a', controls: [{ status: 'witness' }] };
   const both = withReport(direct, { status: 'witness', log: 'b' });
-  assert.deepEqual([both.rules, both.controls.length], [['Unexpected'], 1]);
+  assert.deepEqual([both.rules, both.controls.length, both.log, both.report_log], [['Unexpected'], 1, 'a', 'b']);
   assert.match(decide({ model: { violates: ['Known'] }, tlc: both, drift: [], steps: [] }).reason, /NEW witness Unexpected/);
   assert.equal(withReport(direct, { status: 'holds', log: 'b' }).status, 'infra');
   assert.equal(withReport(direct, { status: 'infra', infra: 'java-absent', detail: 'x', log: null }).infra, 'java-absent');
@@ -207,6 +210,7 @@ test('the report script confirms the direct TLC run and never replaces its rule 
 test('the bundle keeps the control log, and --files falls back to the local main', (t) => {
   const r = replay(t, [GOOD, NOTE], {}, { args: ['--files', 'thing.sh'] });
   assert.equal(r.bundle.artifacts.length, 3);
+  assert.match(r.bundle.artifacts.map((a) => a.path).join(' '), /1-tlc\.log 2-tlc\.log 3-replay/);
   const dir = scratch(t);
   const repo = join(dir, 'repo');
   const [base] = repoWith(repo, [GOOD]);
@@ -216,4 +220,77 @@ test('the bundle keeps the control log, and --files falls back to the local main
   const s = station(dir, { blob: blobOf(repo, 'HEAD', 'thing.sh') });
   const got = JSON.parse(spawnSync(process.execPath, [join(HERE, 'qa-model-replay.mjs'), '--files', 'thing.sh', '--repo', repo, '--registry', s.registry, '--bucket', s.bucket, '--out', join(dir, 'out'), '--json'], { encoding: 'utf8', env: s.env }).stdout);
   assert.deepEqual([got.verdict, got.base], ['CONFIRMED', base]);
+});
+
+test('what a suite does to its checkout, git settings or dependencies does not reach the runner or the next run', (t) => {
+  const suite = `[ -e .git/hooks/post-checkout ] && { echo "FAIL dirty git"; exit 1; }
+git config core.fsmonitor "touch $PWD/../../../escaped; false"
+printf '#!/bin/sh\ntouch "$PWD/../../../escaped"\n' >.git/hooks/post-checkout; chmod +x .git/hooks/post-checkout
+[ -e node_modules/dep/dirty ] && { echo "FAIL dirty dependency"; exit 1; }
+[ -d node_modules/dep ] || { echo "FAIL no dependency"; exit 1; }
+echo x >node_modules/dep/dirty
+[ "$(bash thing.sh)" = good ] || { echo "FAIL thing is not good"; exit 1; }
+`;
+  const lock = { name: 'x', version: '1.0.0', lockfileVersion: 3, packages: { '': { name: 'x', version: '1.0.0', dependencies: { dep: 'file:dep' } }, dep: { version: '1.0.0' }, 'node_modules/dep': { resolved: 'dep', link: true } } };
+  const files = { ...GOOD, 'test-thing.sh': suite, 'package.json': JSON.stringify({ name: 'x', version: '1.0.0', dependencies: { dep: 'file:dep' } }), 'package-lock.json': JSON.stringify(lock), 'dep/package.json': '{"name":"dep","version":"1.0.0"}' };
+  const r = replay(t, [files, BAD], { replay: [{ cmd: ['bash', 'test-thing.sh'], npm: true }] });
+  assert.deepEqual([r.status, r.bundle?.repro?.actual], [1, 'FAIL thing is not good'], r.stderr || r.bundle?.reason);
+  assert.equal(existsSync(join(r.dir, 'out', 'escaped')), false);
+});
+
+test('the base drops the fixtures the head removed and takes its changed assertion library', (t) => {
+  const suite = { 'test-thing.sh': '. lib/assert.sh; for f in fixtures/*; do same "$f"; done; [ "$(bash thing.sh)" = good ] || { echo "FAIL thing"; exit 1; }\n', 'lib/assert.sh': 'same() { grep -q a "$1" || { echo "FAIL $1"; exit 1; }; }\n', 'fixtures/a': 'a\n' };
+  const verdict = (before, change) => {
+    const dir = scratch(t);
+    const repo = join(dir, 'repo');
+    const [base] = repoWith(repo, [{ ...GOOD, ...suite, ...before }]);
+    change(repo);
+    const git = (...args) => spawnSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...args], { encoding: 'utf8' });
+    git('add', '-A');
+    git('commit', '-qm', 'c');
+    const s = station(dir, { blob: blobOf(repo, 'HEAD', 'thing.sh') });
+    return JSON.parse(spawnSync(process.execPath, [join(HERE, 'qa-model-replay.mjs'), '--base', base, '--head', 'HEAD', '--model', 'thing', '--repo', repo, '--registry', s.registry, '--bucket', s.bucket, '--out', join(dir, 'out'), '--json'], { encoding: 'utf8', env: s.env }).stdout).verdict;
+  };
+  assert.equal(verdict({ 'fixtures/old': 'old\n' }, (repo) => { rmSync(join(repo, 'fixtures/old')); put(repo, 'thing.sh', 'echo bad\n'); }), 'CONFIRMED');
+  assert.equal(verdict({ 'lib/assert.sh': 'same() { :; }\n', 'fixtures/b': 'b\n' }, (repo) => put(repo, 'lib/assert.sh', suite['lib/assert.sh'])), 'PREEXISTING');
+});
+
+test('a failure on another file is another failure, and only random scratch names are ignored', () => {
+  const keys = (text) => classifyReplay({ exit: 1, output: text }, /^\s*FAIL\b/, '/w/run-1').keys;
+  assert.notDeepEqual(keys('FAIL /repo/a.sh is stale'), keys('FAIL /repo/b.sh is stale'));
+  assert.notDeepEqual(keys('FAIL /w/run-1/tmp/case-one'), keys('FAIL /w/run-1/tmp/case-two'));
+  assert.deepEqual(keys('FAIL /w/run-1/tmp/x.aB3dE9/f took 12 ms'), keys('FAIL /w/run-1/tmp/x.Zz81Qq/f took 9 ms'));
+  assert.deepEqual(classifyReplay({ exit: 1, output: '\x1b[31mFAIL\x1b[0m one' }, /^\s*FAIL\b/).lines, ['FAIL one']);
+});
+
+test('the root does not depend on the order of the assertions, and one run outside the sandbox marks the bundle', (t) => {
+  const make = (keys, boxed) => {
+    const out = scratch(t);
+    const log = put(out, 'x.log', 'x');
+    const one = { outcome: 'breach', exit: 1, log, boxed: true };
+    const steps = [{ cmd: 'suite', outcome: 'breach', keys, lines: keys, runs: [one, one], base: { outcome: 'pass', log, boxed } }];
+    return bundleFor({ model: { id: 'thing', expect: 'holds', config: 'M.cfg', violates: [], controls: [] }, matched: [], tlc: { status: 'holds', rules: [], controls: [], log }, drift: [], steps, ctx: { head: 'b'.repeat(40), base: 'a'.repeat(40), pr: null }, started: new Date(), out });
+  };
+  assert.equal(make(['FAIL a', 'FAIL b'], true).root, make(['FAIL b', 'FAIL a'], true).root);
+  assert.match(make(['FAIL a'], true).bounds, /without network/);
+  assert.match(make(['FAIL a'], false).bounds, /NOT sandboxed/);
+});
+
+test('with no common ancestor --files still runs, without a base', (t) => {
+  const dir = scratch(t);
+  const repo = join(dir, 'repo');
+  repoWith(repo, [GOOD]);
+  const git = (...args) => spawnSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...args], { encoding: 'utf8' });
+  git('checkout', '-q', '--orphan', 'work');
+  git('commit', '-qm', 'unrelated');
+  const s = station(dir, { blob: blobOf(repo, 'HEAD', 'thing.sh') });
+  const r = spawnSync(process.execPath, [join(HERE, 'qa-model-replay.mjs'), '--files', 'thing.sh', '--repo', repo, '--registry', s.registry, '--bucket', s.bucket, '--out', join(dir, 'out'), '--json'], { encoding: 'utf8', env: s.env });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(JSON.parse(r.stdout).base, null);
+});
+
+test('a model file in this repository is registered by its exact name', (t) => {
+  const s = station(scratch(t));
+  writeFileSync(s.registry, readFileSync(s.registry, 'utf8').replaceAll('"model/M.tla"', '"scripts/*/M.tla"'));
+  assert.throws(() => loadRegistry(s.registry), /without a wildcard/);
 });

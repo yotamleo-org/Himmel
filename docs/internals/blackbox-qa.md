@@ -66,9 +66,9 @@ For each model whose sources changed, the runner:
 
 1. checks the model files against their registered hashes;
 2. runs TLC, on the head's copy of any model kept in this repository, with the bounds of `model-check-report.sh` (60 s for each JVM, 300 s in all, 512 MB, 2 processors), then runs the planted controls, which must break. When the pull request number is given, the queue-lock and succession models also go through that report script, and the two answers must agree;
-3. runs the registered suites on a private checkout of the head. A failure is run again, and the same assertion must break. Then it runs on the base with the head's tests, helpers and fixtures. Each run gets an empty home, an empty scratch directory and a clean checkout.
+3. runs the registered suites on a private checkout of the head. A failure is run again, and the same assertion must break. Then it runs on the base with the head's tests, helpers and fixtures. The runner knows those by name (`test`, `testlib`, `fixture`, `testdata`, `mock`, `stub`, `assert`), so a changed helper with another name stays old on the base. Each run gets its own checkout, dependencies, home and scratch directory.
 
-The suites are code from the pull request. Where `bwrap` works, they run without network, with the home directory, `/run` and shared scratch hidden and the rest of the disk read-only. Where it does not (macOS, or a machine that forbids user namespaces), they run with the caller's own access, as any suite run does, and `bounds` in the bundle says `NOT sandboxed`. Do not replay a change you do not trust there. `npm ci` runs before the sandbox, with install scripts off.
+The suites are code from the pull request. Where `bwrap` works, they run without network and see only the system directories, the tools on `PATH` and the repository's git objects, all read-only, plus their own run directory. Where it does not (macOS, or a machine that forbids user namespaces), they run with the caller's own access, as any suite run does, and `bounds` in the bundle says `NOT sandboxed`. Do not replay a change you do not trust there. `npm ci` runs before the sandbox, with install scripts off.
 
 The result covers the model's bounds and the suites that ran, and nothing beyond them. Each model writes a bundle that passes the verdict contract.
 

@@ -117,6 +117,8 @@ test('a private name with an accent is found in text, names and database cells, 
   const name = 'Jos\u00e9';
   for (const text of [`ask ${name} now`, `ask ${name.normalize('NFD')} now`]) assert.deepEqual(scanTexts([{ file: 'a', text }], [name.toLowerCase()]).map((f) => f.class), ['identity']);
   assert.deepEqual(scanTexts([{ file: 'a', text: `${name}phine` }], [name.toLowerCase()]), []);
+  const dotted = '\u0130pek';
+  for (const id of [dotted, dotted.toLowerCase()]) for (const text of [dotted, dotted.toLowerCase()]) assert.equal(scanTexts([{ file: 'a', text }], [id]).length, 1);
   const dir = scratch(t);
   const world = small();
   world.prs[1].branch = name;

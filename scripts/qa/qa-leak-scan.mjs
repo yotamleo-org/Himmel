@@ -23,7 +23,7 @@ export function stationIdentity(extraFile = null) {
   if (extraFile !== null) {
     try { terms.push(...readFileSync(extraFile, 'utf8').split(/\r?\n/)); } catch (e) { fail(`cannot read the identity file (${e.code})`); }
   }
-  return [...new Set(terms.map((t) => t.normalize('NFC').trim().toLowerCase()).filter((t) => t.length >= 3 && t !== 'localhost'))];
+  return [...new Set(terms.map((t) => t.normalize('NFC').trim()).filter((t) => t.length >= 3 && t.toLowerCase() !== 'localhost'))];
 }
 
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -61,7 +61,8 @@ function cellsOf(path) {
 }
 
 export function scanTexts(texts, identity) {
-  const named = identity.map((t) => new RegExp(`(?<![\\p{L}\\p{N}])${escape(t.normalize('NFC'))}(?![\\p{L}\\p{N}])`, 'iu'));
+  const forms = (s) => [...new Set([s.normalize('NFC'), s.toLowerCase().normalize('NFC')])];
+  const named = [...new Set(identity.flatMap(forms))].map((t) => new RegExp(`(?<![\\p{L}\\p{N}])${escape(t)}(?![\\p{L}\\p{N}])`, 'iu'));
   const found = [];
   const lines = [];
   const where = [];
@@ -69,8 +70,8 @@ export function scanTexts(texts, identity) {
     text.split(/\r\n|[\r\n\0]/).forEach((raw, i) => {
       const line = raw.replace(/[^\x20-\x7e]/g, ' ');
       const at = { file, line: i + 1 };
-      const names = /[^\x20-\x7e]/.test(raw) ? raw.normalize('NFC') : raw;
-      if (named.some((re) => re.test(names))) found.push({ class: 'identity', ...at });
+      const spelled = /[^\x20-\x7e]/.test(raw) ? forms(raw) : [raw];
+      if (named.some((re) => spelled.some((s) => re.test(s)))) found.push({ class: 'identity', ...at });
       if (line.trim() === '') return;
       for (const [cls, re] of RULES) if (!(binary && cls === 'email') && re.test(line)) found.push({ class: cls, ...at });
       if (binary) return;

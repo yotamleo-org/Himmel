@@ -31,6 +31,7 @@ export function loadRegistry(path = REGISTRY) {
     if (!isObject(m.synced?.blobs) || Object.keys(m.synced.blobs).length === 0) bad('no source path');
     for (const p of [m.spec, m.config, ...m.controls.flatMap((c) => [c.spec, c.config]), ...Object.keys(m.synced.blobs)]) if (!plain(p)) bad(`not a relative path: ${p}`);
     for (const p of [m.spec, m.config, ...m.controls.flatMap((c) => [c.spec, c.config])]) if (!SHA256.test(m.sha256?.[p] ?? '')) bad(`no sha256 for ${p}`);
+    if (Object.keys(m.sha256).some((p) => p.startsWith('scripts/') && p.includes('*'))) bad('a model file in this repository is named without a wildcard');
     for (const r of m.replay) if (!Array.isArray(r.cmd) || r.cmd.length === 0 || r.cmd.some((a) => typeof a !== 'string')) bad('a replay needs a cmd list');
   }
   return reg;

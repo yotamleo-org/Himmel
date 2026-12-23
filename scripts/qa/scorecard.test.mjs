@@ -172,3 +172,12 @@ test('a row cut short by a full disk is taken back out', (t) => {
   assert.throws(() => append(ledger, run(), { identity: [], write: half }), /row was not written/);
   assert.equal(readFileSync(ledger, 'utf8'), before);
 });
+
+test('a writer told to stop finishes its row and leaves no lock', async (t) => {
+  const file = join(scratch(t), 'l.jsonl');
+  const code = `import { locked } from ${JSON.stringify(join(HERE, 'qa-ledger.mjs'))}; locked(${JSON.stringify(file)}, () => { process.stdout.write('held'); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500); });`;
+  const child = spawn(process.execPath, ['--input-type=module', '-e', code], { stdio: ['ignore', 'pipe', 'inherit'] });
+  child.stdout.once('data', () => child.kill('SIGTERM'));
+  await new Promise((done) => child.once('exit', done));
+  assert.throws(() => statSync(`${file}.lock`), /ENOENT/);
+});
