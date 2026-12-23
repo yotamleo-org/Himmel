@@ -25,7 +25,7 @@ export const END_MARKER = '# === GENERATED: secrets manifest -- END ===';
 
 const REQUIRED_FIELDS = ['name', 'storage', 'obtain', 'probe', 'required', 'feature'];
 
-export const FEATURE_IDS = ['core', 'vault', 'cadence', 'bridge', 'whisper', 'lane:codex', 'lane:hermes'];
+export const FEATURE_IDS = ['core', 'vault', 'cadence', 'bridge', 'whisper', 'lane:codex'];
 
 export function validateManifestShape(secrets) {
   const problems = [];
@@ -58,7 +58,6 @@ const FEATURE_SECTION_LABELS = {
   bridge: 'telegram bridge (asked when vault!=none; skip if you declined it)',
   whisper: 'voice transcription / whisper (needs the telegram bridge enabled; skip if you declined it)',
   'lane:codex': 'codex lane (opt-in; skip unless you selected codex)',
-  'lane:hermes': 'hermes lane (opt-in; skip unless you selected hermes)',
 };
 
 export function renderSecretsBlock(secrets) {

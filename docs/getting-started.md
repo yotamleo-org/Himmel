@@ -295,7 +295,7 @@ repo that is not himmel. Already have himmel wired some older way? See
 **`USER_SLUG`** is your kebab-case handle (e.g. `jane-doe`). Skip it and himmel
 derives one from your forge login (GitHub or Bitbucket), or else your
 `git config user.name`. That is the whole required
-configuration; luna, Telegram, [hermes](hermes-runbook.md) and Jira are all
+configuration; luna, Telegram and Jira are all
 opt-in. The details, including the companion vault, are in
 [setup/install.md](setup/install.md#minimal-config).
 

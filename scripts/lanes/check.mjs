@@ -1,5 +1,5 @@
 // scripts/lanes/check.mjs — drift guard: keep the lane INVENTORY out of CLAUDE.md prose.
-// Config-only lanes are guarded (glm/gemini/codex/hermes); a bare "Opus" mention is invariant policy, allowed.
+// Config-only lanes are guarded (glm/gemini/codex); a bare "Opus" mention is invariant policy, allowed.
 const NEEDLES = ['spawn-glm', 'gemini-subagent', 'CR_PROFILE=paid', 'qwen3coder'];
 const isPointerLine = (line) => line.includes('`/lanes`');
 

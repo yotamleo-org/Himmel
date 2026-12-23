@@ -26,7 +26,7 @@
       "paths": ["delta.envKeys.guardrailEnvPosture"]
     },
     "6": {
-      "label": "Codex/hermes profile install completion (auth provisioned, model pulled) beyond the lane opt-in consent",
+      "label": "Codex profile install completion (auth provisioned, model pulled) beyond the lane opt-in consent",
       "state": "planned",
       "paths": ["delta.lanes.liveLaneIds"]
     },

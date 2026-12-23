@@ -158,23 +158,6 @@ rc=$?
 grep -q "reasoning" "$stub_dir/cap7c.err" || fail "reasoning-bad: stderr does not name the flag"
 echo "  ok" >&2
 
-echo "test: default HERMES_INVOKE_TIMEOUT matches lanes.json hermes-oneshot" >&2
-if command -v node >/dev/null 2>&1; then
-    LANE_TIMEOUT="$(node -e '
-const l = require(process.argv[1]).lanes.find(x => x.id === "hermes-oneshot");
-process.stdout.write(String(l.dispatch.timeoutSeconds));
-' "$SCRIPT_DIR/../lanes/lanes.json" 2>/dev/null)"
-    # shellcheck disable=SC2016 # the sed script is a literal match against invoke.sh's source text, not an expansion
-    SCRIPT_DEFAULT="$(sed -n 's/^invoke_timeout="\${HERMES_INVOKE_TIMEOUT:-\([0-9]*\)}"$/\1/p' "$INVOKE")"
-    if [ -n "$LANE_TIMEOUT" ] && [ "$LANE_TIMEOUT" = "$SCRIPT_DEFAULT" ]; then
-        echo "  ok" >&2
-    else
-        fail "watchdog budget drift: lanes.json=$LANE_TIMEOUT invoke.sh=$SCRIPT_DEFAULT"
-    fi
-else
-    echo "  SKIP (no node)" >&2
-fi
-
 echo "test: malformed HERMES_INVOKE_TIMEOUT refused" >&2
 export STUB_CAPTURE="$stub_dir/cap8a"
 HERMES_INVOKE_TIMEOUT=nope bash "$INVOKE" "x" >/dev/null 2>&1

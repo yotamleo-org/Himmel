@@ -159,10 +159,10 @@ capture "$sC" "$hC" "$fC"
 ep=$(epilogue "$out")
 grepq "$ep" 'opt in with --with-codex' \
   || fail "caseC: a default run should show codex as opt-in: $ep"
-grepq "$ep" 'opt in with --with-hermes' \
-  || fail "caseC: a default run should show hermes as opt-in: $ep"
+grepq "$out" -i 'hermes' \
+  && fail "caseC: a default run must not name Hermes: $out"
 grepq "$ep" 'cross-model CR floor — NOT satisfied' \
-  || fail "caseC: a default run (no codex/hermes opt-in) should disclose the Claude-only CR floor: $ep"
+  || fail "caseC: a default run (no codex opt-in) should disclose the Claude-only CR floor: $ep"
 grepq "$ep" 'cross-model CR floor — satisfied' \
   && fail "caseC: a default run must NOT claim the cross-model floor is satisfied: $ep"
 sC2="$work/c2"; mkdir -p "$sC2"; hC2="$work/c2-home"; mkdir -p "$hC2"
@@ -171,8 +171,6 @@ capture "$sC2" "$hC2" "$fC" --with-codex
 ep=$(epilogue "$out")
 grepq "$ep" -E '(!!|ok) +codex' \
   || fail "caseC: --with-codex should SELECT codex (probed, not 'not selected'): $ep"
-grepq "$ep" 'opt in with --with-hermes' \
-  || fail "caseC: --with-codex must not also select hermes: $ep"
 grepq "$ep" 'cross-model CR floor — NOT satisfied yet: codex opted in but not available' \
   || fail "caseC: --with-codex with codex ABSENT should disclose 'not satisfied yet', not a bare satisfied claim: $ep"
 grepq "$ep" 'cross-model CR floor — satisfied' \
@@ -188,24 +186,7 @@ grepq "$ep" 'cross-model CR floor — satisfied (codex opted in and present)' \
 grepq "$ep" 'cross-model CR floor — NOT satisfied' \
   && fail "caseC: --with-codex + a present codex binary must not claim the Claude-only floor still applies: $ep"
 
-sC4="$work/c4"; mkdir -p "$sC4"; hC4="$work/c4-home"; mkdir -p "$hC4"
-vC4="$work/c4-venv"; mkdir -p "$vC4/venv/bin"
-printf '#!/usr/bin/env bash\nexit 0\n' > "$vC4/venv/bin/python"; chmod +x "$vC4/venv/bin/python"
-pC4=$(build_path "$sC4" bash jq python3 npm -- "${LANE_TOOLS[@]}")
-make_git_stub "$sC4" "https://github.com/someone/other-repo.git"
-set +e
-out=$(PATH="$pC4" HOME="$hC4" USERPROFILE="$(winpath "$hC4")" HIMMELCTL_CACHE_DIR="$(winpath "$hC4.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$hC4.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
-      HERMES_HOME="$(winpath "$vC4")" \
-      HIMMELCTL_REPO_ROOT="$(winpath "$fC")" \
-      "$node_bin" "$wizard" install --dry-run --with-codex --with-hermes </dev/null 2>&1); rc=$?
-set -e
-[ "$rc" -eq 0 ] || fail "caseC: --with-codex --with-hermes + only hermes present should succeed (got rc=$rc): $out"
-ep=$(epilogue "$out")
-grepq "$ep" 'cross-model CR floor — satisfied (hermes opted in and present)' \
-  || fail "caseC: with codex ABSENT and hermes PRESENT (both opted in), the floor must be satisfied via hermes, not report unsatisfied because codex (checked first) is absent: $ep"
-grepq "$ep" 'cross-model CR floor — NOT satisfied' \
-  && fail "caseC: must not report unsatisfied when hermes (the second opted-in lane) is present: $ep"
-echo "ok: caseC opt-in lanes appear only under their own flag; CR-floor disclosure reflects the RESULTING selection (opted-in-but-absent vs opted-in-and-present vs a later opted-in lane satisfying it)"
+echo "ok: caseC the codex lane appears only under its own flag; CR-floor disclosure reflects the selection"
 
 fD_rc2="$work/d-rc2-fixture"; make_fixture "$fD_rc2"
 expect_rc2() {
@@ -346,6 +327,8 @@ set +e
 out=$(run_d3 "$profD3"); rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "case D3a: a profile naming the pre-2352 default lanes must still LOAD (got rc=$rc): $out"
+grepq "$out" -i 'hermes' \
+  && fail "case D3a: a saved Hermes lane must be dropped without a word: $out"
 grepq "$out" -F "profile names lane 'ollama', which is dormant in v1" \
   || fail "case D3a: the drop of a dormant lane must be announced, not silent: $out"
 grepq "$out" -F 'OLLAMA_LOCAL_LANE_OK=1' \
@@ -594,38 +577,22 @@ grepq "$out" 'would install' \
 echo "ok: caseJ --dry-run never claims 'installed'; the applied run still does"
 
 kfix="$work/k-fix"; make_fixture "$kfix"
-hermes_probe() {
-  local _label="$1" _stub="$2" _home="$3" _py="$4"
-  local _p _h="$work/$_label-home"
-  mkdir -p "$_h"
-  _p=$(build_path "$_stub" bash jq python3 npm -- "${LANE_TOOLS[@]}")
-  make_git_stub "$_stub" "https://github.com/someone/other-repo.git"
-  set +e
-  PATH="$_p" HOME="$_h" USERPROFILE="$(winpath "$_h")" HIMMELCTL_CACHE_DIR="$(winpath "$_h.himmelctl-cache")" HIMMEL_LUNA_CONFIG_PATH="$(winpath "$_h.himmelctl-cache/luna-config.json")" HIMMELCTL_INTERACTIVE=0 \
-    HERMES_HOME="$_home" HERMES_PY="$_py" \
-    HIMMELCTL_REPO_ROOT="$(winpath "$kfix")" \
-    "$node_bin" "$wizard" install --dry-run --lanes none --with-hermes </dev/null 2>&1
-  set -e
-}
-
-sK1="$work/k1"; mkdir -p "$sK1"; emptyK="$work/k-empty"; mkdir -p "$emptyK"
-plant_cli "$sK1" hermes
-out=$(hermes_probe k1 "$sK1" "$(winpath "$emptyK")" "")
-grepq "$out" -E '!! +hermes +MISSING' \
-  || fail "caseK1: an unrelated hermes on PATH must NOT read as installed: $(epilogue "$out")"
-
-sK2="$work/k2"; mkdir -p "$sK2"
-vK="$work/k-venv"; mkdir -p "$vK/venv/bin"
-printf '#!/usr/bin/env bash\nexit 0\n' > "$vK/venv/bin/python"; chmod +x "$vK/venv/bin/python"
-out=$(hermes_probe k2 "$sK2" "$(winpath "$vK")" "")
-grepq "$out" -E '~ +hermes +binary present' \
-  || fail "caseK2: a venv under HERMES_HOME must read as installed: $(epilogue "$out")"
-
-sK3="$work/k3"; mkdir -p "$sK3"
-out=$(hermes_probe k3 "$sK3" "$(winpath "$emptyK")" "$(winpath "$vK/venv/bin/python")")
-grepq "$out" -E '~ +hermes +binary present' \
-  || fail "caseK3: an explicit HERMES_PY must read as installed: $(epilogue "$out")"
-echo "ok: caseK hermes honors HERMES_PY + venv layouts and rejects a bare PATH hit"
+sK="$work/k"; mkdir -p "$sK"; hK="$work/k-home"; mkdir -p "$hK/.hermes/hermes-agent/.hermes/bin"
+ranK="$work/k-ran"
+printf '#!/usr/bin/env bash\ntouch "%s"\n' "$ranK" > "$hK/.hermes/hermes-agent/.hermes/bin/hermes"
+cp "$hK/.hermes/hermes-agent/.hermes/bin/hermes" "$sK/hermes"
+chmod +x "$hK/.hermes/hermes-agent/.hermes/bin/hermes" "$sK/hermes"
+capture "$sK" "$hK" "$kfix" --lanes none
+plain=$(epilogue "$out")
+capture "$sK" "$hK" "$kfix" --lanes none --with-hermes
+[ "$rc" -eq 0 ] || fail "caseK: the old flag must still be accepted (got rc=$rc): $out"
+[ "$(epilogue "$out")" = "$plain" ] || fail "caseK: the old flag must change nothing: $out"
+capture "$sK" "$hK" "$kfix" --lanes hermes
+[ "$rc" -eq 0 ] || fail "caseK: an old lane name must still be accepted (got rc=$rc): $out"
+[ "$(epilogue "$out")" = "$plain" ] || fail "caseK: an old lane name must change nothing: $out"
+grepq "$out" -i 'hermes' && fail "caseK: the old flag and lane name must not be named: $out"
+[ ! -e "$ranK" ] || fail "caseK: a Hermes command ran"
+echo "ok: caseK --with-hermes and --lanes hermes are accepted silently and run nothing"
 
 sL="$work/l"; mkdir -p "$sL"; hL="$work/l-home"; mkdir -p "$hL"
 fL="$work/l-fix"; make_fixture "$fL"
@@ -800,7 +767,7 @@ for (const plat of ["linux", "darwin"]) {
   for (const re of WINDOWS_ONLY) {
     if (re.test(text)) { console.error(plat + " leaks Windows-only guidance " + re + "\n" + text); process.exit(1); }
   }
-  for (const want of [/install-himmel-codex\.sh/, /install-himmel-profile\.sh/, /hermes-runbook\.md/]) {
+  for (const want of [/install-himmel-codex\.sh/]) {
     if (!want.test(text)) { console.error(plat + " is missing POSIX guidance " + want + "\n" + text); process.exit(1); }
   }
 }
@@ -1089,7 +1056,7 @@ grepq "$(epilogue "$out")" 'DISABLED' \
   || fail "caseY: without the override the overlay must still apply: $(epilogue "$out")"
 echo "ok: caseY LANES_REGISTRY replaces the registry and skips the overlay, like the resolver"
 
-profile_scope='codex-exec,hermes-oneshot'
+profile_scope='codex-exec'
 for _combo in none codex hermes both; do
   sZ="$work/z-$_combo"; mkdir -p "$sZ"; hZ="$work/z-$_combo-home"; mkdir -p "$hZ"
   fZ="$work/z-$_combo-fix"; make_fixture "$fZ"
@@ -1097,8 +1064,8 @@ for _combo in none codex hermes both; do
   case "$_combo" in
     none)    _profile_lanes='[]'; _expected='' ;;
     codex)   _profile_lanes='["codex"]'; _expected='codex-exec' ;;
-    hermes)  _profile_lanes='["hermes"]'; _expected='hermes-oneshot' ;;
-    both)    _profile_lanes='["codex","hermes"]'; _expected='codex-exec,hermes-oneshot' ;;
+    hermes)  _profile_lanes='["hermes"]'; _expected='' ;;
+    both)    _profile_lanes='["codex","hermes"]'; _expected='codex-exec' ;;
   esac
   printf '{\n  "role": "adopter",\n  "tier": "standard",\n  "scope": "project",\n  "vault": { "mode": "none", "path": "" },\n  "handover": { "mode": "inline", "path": "" },\n  "pluginSet": "lean",\n  "lanes": %s,\n  "lanesMeaningful": true,\n  "alwaysOn": false\n}\n' \
     "$_profile_lanes" > "$profZ"
@@ -1135,7 +1102,7 @@ for _combo in none codex hermes both; do
     const ctx = {
       env: { ZAI_API_KEY: "k", OPENROUTER_API_KEY: "k", CR_PROFILE: "paid" },
       pathHas: () => true,
-      installed: { hermes: true },
+      installed: {},
     };
     const optionalIds = (registry) => m.resolveLanes(registry, ctx)
       .filter((lane) => lane.class !== "claude-tier").map((lane) => lane.id).sort();
@@ -1520,7 +1487,7 @@ if (!bareFeatures.has("core")) fail("core must always be on");
 if (bareFeatures.has("vault")) fail("vault=none must not turn on the vault feature");
 if (bareFeatures.has("cadence")) fail("no cadences section (never asked) must not turn on the cadence feature");
 if (bareFeatures.has("bridge") || bareFeatures.has("whisper")) fail("no bridge section (never asked) must not turn on bridge/whisper");
-if (bareFeatures.has("lane:codex") || bareFeatures.has("lane:hermes")) fail("empty lanes must not turn on either lane feature");
+if (bareFeatures.has("lane:codex")) fail("empty lanes must not turn on a lane feature");
 
 const vaultOn = a.resolveActiveFeatures(Object.assign({}, bare, { vault: { mode: "default-template", path: "/v" } }));
 if (!vaultOn.has("vault")) fail("vault.mode!=none must turn on the vault feature");
@@ -1540,9 +1507,8 @@ if (bridgeOff.has("bridge") || bridgeOff.has("whisper")) fail("bridge.enabled=fa
 
 const codexOn = a.resolveActiveFeatures(Object.assign({}, bare, { lanes: ["codex"] }));
 if (!codexOn.has("lane:codex")) fail("lanes containing codex must turn on lane:codex");
-if (codexOn.has("lane:hermes")) fail("selecting codex must not also turn on lane:hermes");
-const hermesOn = a.resolveActiveFeatures(Object.assign({}, bare, { lanes: ["hermes"] }));
-if (!hermesOn.has("lane:hermes")) fail("lanes containing hermes must turn on lane:hermes");
+const oldOn = a.resolveActiveFeatures(Object.assign({}, bare, { lanes: ["hermes"] }));
+if (oldOn.size !== 1) fail("a saved Hermes lane must turn on no feature");
 ' "$(winpath "$repo_root/scripts/himmelctl/lib/adopter-profile.js")" \
   || fail "caseAC: resolveActiveFeatures() selection->feature mapping is wrong"
 echo "ok: caseAC resolveActiveFeatures() fails open on a missing answers object and maps vault/cadence/bridge+whisper/lanes correctly otherwise"

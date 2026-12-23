@@ -170,7 +170,7 @@ grepq "$report" 'shellcheck' || fail "caseA: shell-test report must include shel
 grepq "$report" 'gitleaks' || fail "caseA: shell-test report must include gitleaks: $report"
 grepq "$report" 'gh' || fail "caseA: shell-test report must include gh: $report"
 grepq "$report" -E '!! +codex' || fail "caseA: Codex must be a first-class probed item: $report"
-grepq "$report" -E '!! +hermes' || fail "caseA: Hermes must be a first-class probed item: $report"
+grepq "$out" -i 'hermes' && fail "caseA: the contributor profile must not name Hermes: $out"
 grepq "$report" '/handover-setup' || fail "caseA: unwired handover must print interactive completion guidance: $report"
 grepq "$report" 'always-on hardening: skipped (you answered alwaysOn=no)' \
   || fail "caseA: hardening must honestly report the answered alwaysOn=no (got: $report)"
@@ -299,7 +299,7 @@ pD=$(build_path "$sA" bash jq python3 npm -- node bun codex hermes shellcheck gi
   for (const re of [/winget/, /%LOCALAPPDATA%/, /powercfg/]) {
     if (re.test(posix)) throw new Error("linux contributor guidance leaks Windows text " + re + "\n" + posix);
   }
-  for (const want of [/install-himmel-codex\.sh/, /install-himmel-profile\.sh/, /\/handover-setup/]) {
+  for (const want of [/install-himmel-codex\.sh/, /\/handover-setup/]) {
     if (!want.test(posix)) throw new Error("linux contributor guidance misses " + want + "\n" + posix);
   }
   if (/CHECKLIST ONLY|powercfg/.test(posix)) throw new Error("contributor profile must not execute or dump machine hardening\n" + posix);
