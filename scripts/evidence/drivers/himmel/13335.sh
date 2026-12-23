@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # evidence: the affected-suites list reads all variable-assignment files of a round in one git batch, so its git show calls no longer grow with their number, and the suites reached only through an assignment stay listed
 # verify: fix
-# mutate: scripts/cr/impacted-suites.sh:1749
+# mutate: scripts/cr/impacted-suites.sh::asg_keeps_edges "$work/hit.asg.src"
 # shellcheck disable=SC2015,SC2016
 set -u
+# not-shown: the process counts on the two large real heads, which need strace (https://strace.io) and the full repository history
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
