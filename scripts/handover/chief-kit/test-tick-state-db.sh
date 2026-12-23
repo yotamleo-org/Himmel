@@ -378,12 +378,30 @@ POOL
     cat > "$SCR/tk8-pool8.old" <<'POOL'
                 ok) if [ -n "$GHQ_REMAINING" ] && [ "$GHQ_REMAINING" -lt "$quota_floor" ]; then quota_add "$q_tok.$q_bucket" "$GHQ_REMAINING@$(tick_epoch_hm "$GHQ_RESET")"; fi ;;
 POOL
+    cat > "$SCR/tk8-pool9.new" <<'POOL'
+`# pool-dispatchable <KEY>` lines keep the parked keys (the waiter wakes on them); dispatchable=<n>, on the tick beside
+pool-parked= and in chief-wait.sh, counts the listed rows minus the parked ones.
+POOL
+    cat > "$SCR/tk8-pool9.old" <<'POOL'
+`# pool-dispatchable <KEY>` lines and chief-wait.sh's dispatchable= are unchanged.
+POOL
+    printf '%s\n' 'pool_owed_n=""' 'pool_startable=""' > "$SCR/tk8-pool10.new"
+    printf '%s\n' 'pool_owed_n=""' > "$SCR/tk8-pool10.old"
+    cat > "$SCR/tk8-pool11.new" <<'POOL'
+                [ "$pool_parked_n" -gt 0 ] || { pool_parked_n=""; pool_owed_n=""; }
+                [ -z "$pool_parked_n" ] || pool_startable="$pool_free"
+POOL
+    cat > "$SCR/tk8-pool11.old" <<'POOL'
+                [ "$pool_parked_n" -gt 0 ] || { pool_parked_n=""; pool_owed_n=""; }
+POOL
+    printf '%s\n' '    compact_field pool-parked "$pool_parked_n"' '    compact_field dispatchable "$pool_startable"' > "$SCR/tk8-pool12.new"
+    printf '%s\n' '    compact_field pool-parked "$pool_parked_n"' > "$SCR/tk8-pool12.old"
 }
 tk8_unpool() {
     python3 -I -c '
 import sys
 text = open(sys.argv[1], encoding="utf-8").read()
-for n in "12345678":
+for n in map(str, range(1, 13)):
     new, old = (open(sys.argv[2] + n + ext, encoding="utf-8").read().rstrip("\n") for ext in (".new", ".old"))
     text = text.replace(new, old, 1)
 sys.stdout.write(text)
