@@ -1019,7 +1019,8 @@ lacks "20a the line prints no value" "made-up" "$(cat "$V/err")"
 has "20a the manifest records it" '"env_left_out"' "$(cat "$H/.himmel/state/config-audit/backups/$bid/manifest.json")"
 eq "20a the id is all that reaches stdout" "$bid" "$(vpre "$H" "$V/account")"
 has "20a a reused backup says it again" ".env left out" "$(cat "$V/err")"
-out=$(v "$H" "$V/account" bash scripts/lib/config-audit.sh restore "$bid" --yes 2>"$V/err")
+out=$(v "$H" "$V/account" bash scripts/lib/config-audit.sh restore "$bid" --yes 2>"$V/err"); rc=$?
+eq "20b restore of such a backup succeeds" 0 "$rc"
 has "20b restore of such a backup says it" ".env left out" "$(cat "$V/err")"
 lacks "20b and not on stdout" ".env left out" "$out"
 eq "20b the live .env stays" "FAKE_KEY=made-up" "$(cat "$R/.env")"

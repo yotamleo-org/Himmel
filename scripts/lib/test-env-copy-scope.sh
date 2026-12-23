@@ -7,7 +7,7 @@ TMP=$(mktemp -d "${TMPDIR:-/tmp}/test-env-copy-scope.XXXXXX") || exit 1
 trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/home/in" "$TMP/out" "$TMP/systmp"
 printf 'FAKE_KEY=made-up\n' > "$TMP/out/.env"
-cp "$TMP/out/.env" "$TMP/home/in/.env"
+cp "$TMP/out/.env" "$TMP/home/in/.env" || exit 1
 ln -s "$TMP/out/.env" "$TMP/home/linked.env"
 cat > "$TMP/account.cjs" <<'JS'
 const os = require('os');

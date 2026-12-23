@@ -31,7 +31,7 @@ backup() { bash scripts/lib/config-audit.sh pre "$HIMMEL_CONFIG_DIR/config.json"
 held() { [ -f "$HIMMEL_CONFIG_DIR/state/config-audit/backups/$1/.env" ]; }
 
 id="$(backup)"
-[ -n "$id" ] || fail "no backup was made"
+[ -f "$HIMMEL_CONFIG_DIR/state/config-audit/backups/$id/manifest.json" ] || fail "no backup was made"
 if held "$id"; then fail "a scratch home's backup holds the .env"; fi
 echo "scratch home, .env of a checkout outside it: not in the backup"
 export HIMMEL_CONFIG_AUDIT_ENV_FILE="$repo/.env"

@@ -887,7 +887,7 @@ LOSS"*) return 3 ;; esac
     esac
 }
 
-config_audit_pre() { _CA_NOTE_FD=3 config_audit_main pre "$1" --script "$2" 3>&2 2>/dev/null || { echo "config-audit: WARN: no backup before writing $1" >&2; return 0; }; }
+config_audit_pre() { if true 3>&2; then _CA_NOTE_FD=3 config_audit_main pre "$1" --script "$2" 3>&2 2>/dev/null; else config_audit_main pre "$1" --script "$2" 2>/dev/null; fi || { echo "config-audit: WARN: no backup before writing $1" >&2; return 0; }; }
 config_audit_post() { config_audit_main post "$1" "$2" "$3" --script "$4" --pid "$$" || echo "config-audit: WARN: no audit row for $2" >&2; return 0; }
 config_audit_scrub() { config_audit_main scrub "$@"; }
 
