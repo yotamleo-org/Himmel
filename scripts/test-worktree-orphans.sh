@@ -518,6 +518,18 @@ out=$(RUN_REPO="$RA" run_wt prune --only "$WT_T3O")
 WT_T3B=$(mkw "$RA" t3n feat/t3n 1 "$TMP_ROOT/t3alt/worktrees/proj/t3n") || exit 1
 out=$(T3CODE_HOME="$TMP_ROOT/t3alt" RUN_REPO="$RA" run_wt prune)
 [ "$(uname -s)" = Darwin ] || expect "11433b2 R2b: a merged tree under T3CODE_HOME/worktrees is pruned" "$out" is_gone "$WT_T3B"
+RL=$(mk_fix_repo repoL) || exit 1
+LH="$TMP_ROOT/linkhome"
+mkdir -p "$LH/.t3" "$TMP_ROOT/t3disk/proj" "$TMP_ROOT/t3linkcode" "$TMP_ROOT/t3codedisk/proj"
+ln -s "$TMP_ROOT/t3disk" "$LH/.t3/worktrees"
+ln -s "$TMP_ROOT/t3codedisk" "$TMP_ROOT/t3linkcode/worktrees"
+mkw "$RL" t3l fix/t3l 1 "$TMP_ROOT/t3disk/proj/t3l" >/dev/null || exit 1
+mkw "$RL" t3c fix/t3c 1 "$TMP_ROOT/t3codedisk/proj/t3c" >/dev/null || exit 1
+mkw "$RL" nott3 fix/nott3 1 "$TMP_ROOT/out-nott3" >/dev/null || exit 1
+out=$(HOME="$LH" T3CODE_HOME="$TMP_ROOT/t3linkcode" RUN_REPO="$RL" run_wt prune)
+expect "11433b3: a T3 tree listed by the real path of a linked ~/.t3/worktrees is a T3 worktree" "$out" row_has "$out" "fix/t3l .*T3 worktree"
+expect "11433b4: a T3 tree listed by the real path of a linked T3CODE_HOME/worktrees is a T3 worktree" "$out" row_has "$out" "fix/t3c .*T3 worktree"
+expect_not "11433b5 control: a tree outside every T3 root is not a T3 worktree" "$out" row_has "$out" "nott3.*T3 worktree"
 WT_O_SUP=$(mkw "$RA" osup fix/o-sup 0 "$TMP_ROOT/out-sup") || exit 1
 WT_O_DET=$(mkw_detached "$RA" odet "$TMP_ROOT/out-det") || exit 1
 WT_O_PARK=$(mkw "$RA" opark fix/o-park 1 "$TMP_ROOT/out-park") || exit 1

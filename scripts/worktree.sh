@@ -105,7 +105,8 @@ Fleet prune (no --only): the parked and detached arms remove a tree only when
 its tip is on origin at the same branch name or has no commits beyond main
 (a detached tree: no commits beyond main), write refs/checkpoints/<slug>-reclaim
 first, and act only on trees under <primary>/.claude/worktrees/. A T3 thread
-worktree (/.t3/worktrees/ in its path, or under $T3CODE_HOME/worktrees/) is
+worktree (/.t3/worktrees/ in its path, or under ~/.t3/worktrees/ or
+$T3CODE_HOME/worktrees/, links followed) is
 removed only on the same proof as any other tree (merged PR at the exact head,
 clean tracked files, no live process, no FRESH lock) and is never reclaimed
 without it; only --include-landed also takes a landed T3 tree, after a backup ref. A locked tree is unlocked and removed only on that same proof;
@@ -997,9 +998,15 @@ tip_preserved() {
     [ -n "$remote_sha" ] && [ "$remote_sha" = "$tip" ]
 }
 
+T3_ROOT_REAL="$(cd "${HOME:-}/.t3/worktrees" 2>/dev/null && pwd -P)" || T3_ROOT_REAL=""
+T3CODE_ROOT_REAL=""
+[ -z "${T3CODE_HOME:-}" ] || T3CODE_ROOT_REAL="$(cd "${T3CODE_HOME%/}/worktrees" 2>/dev/null && pwd -P)" || T3CODE_ROOT_REAL=""
+
 t3_tree() {
     case "$1" in */.t3/worktrees/*) return 0 ;; esac
     [ -z "${T3CODE_HOME:-}" ] || case "$1" in "${T3CODE_HOME%/}"/worktrees/*) return 0 ;; esac
+    [ -z "$T3_ROOT_REAL" ] || case "$1" in "$T3_ROOT_REAL"/*) return 0 ;; esac
+    [ -z "$T3CODE_ROOT_REAL" ] || case "$1" in "$T3CODE_ROOT_REAL"/*) return 0 ;; esac
     return 1
 }
 
