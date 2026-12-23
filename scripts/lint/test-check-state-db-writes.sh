@@ -1006,10 +1006,18 @@ js_spawn_refused "an ES module URL path" "import { spawn } from 'node:child_proc
 js_spawn_refused "a bash -c body before a dynamic argument" "$CP spawnSync('bash', ['-c', 'bash ./child.sh \"\$@\"', '_', process.argv[2]]);" "$CK/lib/child.sh:1"
 js_spawn_refused "promisify(cp.execFile)" "$CP const run = promisify(cp.execFile); run('bash', ['./child.sh']);" "$CK/lib/child.sh:1"
 js_spawn_refused "a member destructured from the module" "const cp = require('child_process'); const { spawnSync: go } = cp; go('bash', ['./child.sh']);" "$CK/lib/child.sh:1"
-js_spawn_unclassified "a {cwd} shorthand" "$CP const cwd = process.argv[2]; spawnSync('bash', ['./child.sh'], { cwd });"
-js_spawn_unclassified "an options variable with cwd" "$CP const o = { cwd: 'lib' }; spawnSync('bash', ['./child.sh'], o);"
-js_spawn_unclassified "an options variable given a cwd later" "$CP const o = {}; o.cwd = 'lib'; spawnSync('bash', ['./child.sh'], o);"
-js_spawn_unclassified "a spread options object with cwd" "$CP const o = { cwd: 'lib' }; spawnSync('bash', ['./child.sh'], { ...o });"
+moved_refused() {
+    gates
+    put "$GO" "$1"
+    put "$CK/lib/a.${3}" "$2"
+    put "$CK/lib/child.sh" 'echo ok'
+    lint
+    if [ "$RC" -eq 1 ] && has "relative path after a directory change"; then pass "C-1417 $4 moves a relative child"; else fail "C-1417 $4 -> rc=$RC: $OUT"; fi
+}
+moved_refused 'node lib/a.mjs' "$CP const cwd = process.argv[2]; spawnSync('bash', ['./child.sh'], { cwd });" mjs "a {cwd} shorthand"
+moved_refused 'node lib/a.mjs' "$CP const o = { cwd: 'lib' }; spawnSync('bash', ['./child.sh'], o);" mjs "an options variable with cwd"
+moved_refused 'node lib/a.mjs' "$CP const o = {}; o.cwd = 'lib'; spawnSync('bash', ['./child.sh'], o);" mjs "an options variable given a cwd later"
+moved_refused 'node lib/a.mjs' "$CP const o = { cwd: 'lib' }; spawnSync('bash', ['./child.sh'], { ...o });" mjs "a spread options object with cwd"
 join_refused() {
     gates
     put "$GO" "$1"
@@ -1048,9 +1056,9 @@ py_spawn_refused "shell=True with a list" "import subprocess
 subprocess.run(['bash ./child.sh'], shell=True)"
 py_spawn_refused "a bash -c body before a dynamic argument" "import subprocess, sys
 subprocess.run(['bash', '-c', 'bash ./child.sh \"\$@\"', '_', sys.argv[1]])"
-py_spawn_unclassified "**kwargs carrying cwd" "import subprocess
+moved_refused 'python3 -I lib/a.py' "import subprocess
 kw = {'cwd': 'lib'}
-subprocess.run(['bash', './child.sh'], **kw)"
+subprocess.run(['bash', './child.sh'], **kw)" py "**kwargs carrying cwd"
 py_spawn_ok "**kwargs without cwd" "import subprocess
 kw = {'check': True}
 subprocess.run(['bash', './ok.sh'], **kw)"
