@@ -2541,7 +2541,7 @@ wait_() { local i; for ((i = 0; i < 300; i++)); do [ -e "$1" ] && return 0; slee
 held_() {
   local i
   for ((i = 0; i < 300; i++)); do
-    if grep -rqs 'WAITING: host suite lock' "$@"; then ev_ end; return 0; fi
+    if grep -rqs --exclude=.env 'WAITING: host suite lock' "$@"; then ev_ end; return 0; fi
     sleep 0.1
   done
   ev_ no-WAITING-line-in-30s
