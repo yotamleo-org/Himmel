@@ -1667,7 +1667,7 @@ closure_grep() {
         closure_narrowed=1
         return 0
     fi
-    : > "$2" || io_fail "creating the hit list, ${3}"
+    : > "$2" || io_fail "creating the ${3} hit list"
     [ ! -s "$work/narrow.cand" ] || narrow_ere "$1" "$work/narrow.d" "$2" "$3"
 }
 while [ -s "$front" ]; do
