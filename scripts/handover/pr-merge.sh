@@ -67,6 +67,8 @@ Squash-merges the PR associated with the current handover branch
 squash is the only allowed mode. Defaults to a plain merge; escalates to
 --admin only on a non-cosmetic failure when GH_ADMIN_MERGE_OK=1.
 
+Exits 10 when the current-base interaction gate refuses the merge.
+
 Refuses (rc=3) if HEAD is not on a `handover/*` branch.
 
 Optional:

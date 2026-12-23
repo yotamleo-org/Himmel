@@ -477,6 +477,13 @@ check    "DG6 unreadable anchor origin merges nothing" "$(merged)" ""
 contains "DG6 unreadable origin is target-unknown" "$out" "interaction gate: blocked-retry:target-unknown"
 git -C "$DGA" remote add origin https://github.com/o/r.git
 
+dg_phase shadow; dgreset; export IG_MODE=garbage; dgsweep; unset IG_MODE
+check    "DG6 shadow: abnormal helper output still merges" "$(merged)" "pr merge $PR --squash --match-head-commit $SHA"
+git -C "$DGA" remote remove origin
+dgreset; dgsweep
+check    "DG6 shadow: unreadable anchor origin still merges" "$(merged)" "pr merge $PR --squash --match-head-commit $SHA"
+git -C "$DGA" remote add origin https://github.com/o/r.git
+
 dg_phase enforce
 dgreset; STUB_MERGE_RC=0; printf 'OPEN %s main\n' "$SHA" > "$STUB_RS_FILE"; export STUB_MERGE_RC; dgsweep
 contains "DG8 rc 0 still OPEN: the sweep still says merged" "$out" "#$PR merged at $SHA"
@@ -541,7 +548,7 @@ check    "DG7 real helper: enforce skip is the gate's refusal" "$(merged)" ""
 contains "DG7 real helper: skip names an interaction reason" "$out" "interaction gate: conflict"
 DG7_SID="$(glf call 18 | cut -d/ -f1)"
 SL="$HDIR/.locks/interaction/status.log"
-check    "DG7 status log has a via=sweep line for this sid" "$(awk -F'\t' -v s="$DG7_SID" '$16 == "sweep" && $18 == s' "$SL" 2>/dev/null | grep -c .)" "1"
+check    "DG7 status log has a via=sweep line for this eval and sid" "$(awk -F'\t' -v e="$(glf call 4)" -v s="$DG7_SID" '$16 == "sweep" && $17 == e && $18 == s' "$SL" 2>/dev/null | grep -c .)" "1"
 check    "DG7 anchor refs and objects unchanged" "$(git -C "$DG7_A" for-each-ref | cksum)$(git -C "$DG7_A" count-objects -v | cksum)" "$DG7_SNAP"
 unset STUB_NWO STUB_LIST STUB_PR_JSON
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: when a caller's pre-merge hook refuses, gh_forge_pr_merge returns 10 and issues no gh pr merge call; without a hook the merge still runs
+# evidence: when a caller's pre-merge hook refuses, gh_forge_pr_merge returns 10 and issues no gh pr merge call; without a hook the merge still runs (https://cli.github.com/manual/gh_pr_merge)
 # not-shown: the interaction gate itself, the pr-merge and sweep callers, and a live GitHub merge; only the forge seam is driven, with a stub gh
 # mutate: scripts/lib/forge-github.sh:132
 set -u
