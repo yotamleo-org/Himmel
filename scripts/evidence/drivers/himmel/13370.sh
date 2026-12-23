@@ -59,7 +59,7 @@ grep -q 'synced 1 changed' "$case_dir/err" || fail more-than-the-difference-sent
 mv "$case_dir/bin/boat" "$case_dir/bin/boat.real" || fail setup-wrapper
 cat >"$case_dir/bin/boat" <<SH || fail setup-wrapper
 #!/usr/bin/env bash
-for a in "\$@"; do [ "\$a" != walk ] || echo x >"$fake/sandboxes/bx_fake1/root/home/user/himmel-wt/late.log"; done
+for a in "\$@"; do [ "\$a" != walk ] || echo x >"\$(find "$fake/sandboxes/bx_fake1" -type d -name himmel-wt)/late.log"; done
 exec "$case_dir/bin/boat.real" "\$@"
 SH
 chmod +x "$case_dir/bin/boat" || fail setup-wrapper
