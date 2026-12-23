@@ -2245,7 +2245,7 @@ async function sealedBlock(b: { id: string; severity: string; verdict_path: stri
 const CLOSURE_LINE_BUDGET = 40;
 type ClosureHashes = Record<string, string>;
 type ClosureScope = { key: string; round: number; epoch?: number; opened_seq?: number; editable: string[]; verdicts: string[]; preimage: ClosureHashes; counted: ClosureHashes | null };
-const closureSourceDirs = (specs: string, key: string) => [join(specs, "designs"), join(specs, "plans"), join(specs, key)];
+const closureSourceDirs = (specs: string, key: string) => [join(specs, "designs"), join(specs, "plans"), join(specs, key), join(specs, "design")];
 const closureScopePath = (specs: string, key: string) => join(ledgerDirOf(specs), key, "closure-scope.json");
 const closureSnapshot = (specs: string, key: string, sum: string) => join(ledgerDirOf(specs), key, sum);
 
@@ -2320,9 +2320,14 @@ function closureWriterPaths(specs: string, key: string, files: string[], rows: R
   if (!editable.length) {
     throw new Error(`closure-pack: round ${round - 1} sealed no spec or plan file; use the fold or a full seal`);
   }
-  const estimates = files.filter(p => dirname(p) === dirs[0] && p.endsWith(".estimate.json"));
+  const designDirs = [dirs[0], join(specs, "design")];
+  let homes = designDirs.filter(d => editable.some(p => dirname(p) === d));
+  if (!homes.length) homes = [files.some(p => dirname(p) === dirs[0]) ? dirs[0] : designDirs[1]];
   const estimateSources = new Set(editable.map(p => basename(p).replace(/(?:-plan)?\.md$/, ".estimate.json")));
-  editable.push(...estimates.filter(p => estimates.length === 1 || estimateSources.has(basename(p))));
+  for (const home of homes) {
+    const estimates = files.filter(p => dirname(p) === home && p.endsWith(".estimate.json"));
+    editable.push(...estimates.filter(p => estimates.length === 1 || estimateSources.has(basename(p))));
+  }
   const keyEstimate = join(specs, key, "estimate.json");
   if (editable.some(p => dirname(p) === dirname(keyEstimate)) && files.includes(keyEstimate)) editable.push(keyEstimate);
   const verdicts = new Set<string>();
