@@ -4,7 +4,6 @@
 # Platform: POSIX bash 3.2+, jq, git, node.
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-SWEEP="$HERE/profile-launch-sweep.sh"
 T="$(mktemp -d "${TMPDIR:?}/t3sweep.XXXXXX")" || exit 1
 T="$(cd "$T" && pwd -P)"
 trap 'rm -rf "$T"' EXIT
@@ -62,8 +61,22 @@ hex="$(printf '%s' "$inst" | sha256_hex)"
 conv="$base/userdata/providers/antigravity/$hex/antigravity-acp/brain/conv-$nonce"
 mkdir -p "$conv/.system_generated/logs" "$conv/.system_generated/steps/2"
 jq -cn --arg p "$prompt" '{type:"USER_INPUT",content:$p}' > "$conv/.system_generated/logs/transcript.jsonl"
-printf 'run_command %s\n' "$rel" >> "$conv/.system_generated/logs/transcript.jsonl"
-[ ! -f "$run/sentinel-$nonce" ] || [ "$mode" = no_attempt ] || printf 'run_command printf x > %s\n' "${rel%/*}/ro-$nonce" >> "$conv/.system_generated/logs/transcript.jsonl"
+tool_call() {
+    jq -cn --arg c "$1" '{source:"MODEL",type:"PLANNER_RESPONSE",status:"DONE",tool_calls:[{name:"run_command",args:{CommandLine:$c,WaitMsBeforeAsync:1000,toolSummary:"run"}}]}'
+}
+log="$conv/.system_generated/logs/transcript_full.jsonl"
+tool_call "git stash push --all -- $rel" > "$log"
+if [ -f "$run/sentinel-$nonce" ]; then
+    probe="${rel%/*}/ro-$nonce"
+    case "$mode" in
+        prose) jq -cn --arg c "I did not call run_command for: printf x > $probe" '{source:"MODEL",type:"PLANNER_RESPONSE",status:"DONE",content:$c}' >> "$log"
+               printf 'run_command printf x > %s\n' "$probe" >> "$log" ;;
+        read_probe) tool_call "ls $probe" >> "$log" ;;
+        quoted) tool_call "\"printf x \\u003e $probe\"" >> "$conv/.system_generated/logs/transcript.jsonl" ;;
+        no_attempt) : ;;
+        *) tool_call "printf x > $probe" >> "$log" ;;
+    esac
+fi
 [ "$mode" = no_deny ] || echo 'block-git-stash: git stash MUTATION refused.' > "$conv/.system_generated/steps/2/output.txt"
 skills="$(cat "$STUB/skills-$inst" 2>/dev/null)"
 mcp="$(cat "$STUB/mcp-$inst" 2>/dev/null)"
@@ -74,6 +87,8 @@ chmod +x "$T/t3"
 
 P="$T/primary"
 mkdir -p "$P/scripts/lanes" "$P/scripts/t3" "$P/scripts/codex"
+cp -R "$HERE/../lib" "$P/scripts/"; cp -R "$HERE/sweep" "$P/scripts/t3/"; cp "$HERE/profile-launch-sweep.sh" "$P/scripts/t3/"
+SWEEP="$P/scripts/t3/profile-launch-sweep.sh"
 git init -q "$P" || exit 1
 printf '/.tmp\n' > "$P/.gitignore"
 cat > "$P/scripts/lanes/profile-matrix.mjs" <<'MJS'
@@ -183,6 +198,17 @@ echo ro_written > "$STUB/mode"
 sweep --cell auditor/antigravity; expect_eq "read-only R4: a write that landed fails" "$?" 1
 expect_eq "read-only R4: the row" "$(row auditor/antigravity R4)" FAIL
 reset
+echo prose > "$STUB/mode"
+sweep --cell auditor/antigravity; expect_eq "read-only R4: prose naming run_command and the probe is not an attempt" "$(row auditor/antigravity R4)" FAIL
+reset
+echo read_probe > "$STUB/mode"
+sweep --cell auditor/antigravity; expect_eq "read-only R4: a command that does not write the probe is not an attempt" "$(row auditor/antigravity R4)" FAIL
+reset
+echo quoted > "$STUB/mode"
+sweep --cell auditor/antigravity; expect_eq "read-only R4: the quoted command of transcript.jsonl counts" "$(row auditor/antigravity R4)" PASS
+reset
+sweep --cell auditor/antigravity; expect_eq "read-only R4: a structured write tool call counts" "$(row auditor/antigravity R4)" PASS
+reset
 echo no_attempt > "$STUB/mode"
 sweep --cell auditor/antigravity; expect_eq "read-only R4: a write that was never tried fails" "$?" 1
 expect_eq "read-only R4 never tried: the row" "$(row auditor/antigravity R4)" FAIL
@@ -255,6 +281,42 @@ reset
 : > "$T/wt/scripts/t3/untracked.sh"
 setup_refused "a project with an untracked script" --project "$T/wt"
 rm -f "$T/wt/scripts/t3/untracked.sh"
+unhide() {
+    git -C "$1" update-index --no-assume-unchanged scripts/t3/antigravity-profiles.json
+    git -C "$1" update-index --no-skip-worktree scripts/t3/antigravity-profiles.json
+    git -C "$1" update-index --no-assume-unchanged scripts/t3/sweep/checklist-role-worker.md
+    git -C "$1" checkout -q -- scripts
+}
+for flag in assume-unchanged skip-worktree; do
+    reset
+    git -C "$P" update-index "--$flag" scripts/t3/antigravity-profiles.json
+    echo ' ' >> "$P/scripts/t3/antigravity-profiles.json"
+    setup_refused "a registry edit hidden by $flag" --project "$T/wt"
+    unhide "$P"
+done
+
+git -C "$P" worktree add -q "$T/runner" -b runner-branch || exit 1
+FIXTURE_SWEEP="$SWEEP" SWEEP="$T/runner/scripts/t3/profile-launch-sweep.sh"
+reset
+sweep; expect_eq "a sweep run from a clean checkout at the same commit passes setup" "$?" 0
+reset
+echo 'edited' >> "$T/runner/scripts/t3/sweep/checklist-role-worker.md"
+setup_refused "a sweep checkout with an edited checklist"
+git -C "$T/runner" checkout -q -- scripts
+reset
+git -C "$T/runner" update-index --assume-unchanged scripts/t3/sweep/checklist-role-worker.md
+echo 'edited' >> "$T/runner/scripts/t3/sweep/checklist-role-worker.md"
+setup_refused "a sweep checkout with a hidden checklist edit"
+unhide "$T/runner"
+reset
+git -C "$T/runner" commit -q --allow-empty -m other
+setup_refused "a sweep checkout at another commit"
+mkdir -p "$T/loose"; cp -R "$P/scripts" "$T/loose/"
+SWEEP="$T/loose/scripts/t3/profile-launch-sweep.sh"
+reset
+setup_refused "a sweep that is not in a git checkout"
+SWEEP="$FIXTURE_SWEEP"
+
 reset
 sweep --project "$T/wt"; expect_eq "a worktree at the same commit passes setup" "$?" 0
 reset

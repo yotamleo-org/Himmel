@@ -66,9 +66,14 @@ PRIMARY="$(cd "$PRIMARY" 2>/dev/null && pwd -P)" || die "--primary is not a dire
 [ "$(sh "$HERE/../lib/himmel-scope.sh" scope "$PROJECT" "$PRIMARY")" = himmel ] || die "$PROJECT is not the primary checkout $PRIMARY or a worktree of it"
 head="$(git -C "$PROJECT" rev-parse HEAD)" || die "cannot read HEAD of $PROJECT"
 [ "$(git -C "$PRIMARY" rev-parse HEAD)" = "$head" ] || die "the project and the primary checkout are at different commits"
-for d in "$PRIMARY" "$PROJECT"; do
+self="$(git -C "$HERE" rev-parse --show-toplevel 2>/dev/null)" || die "the sweep must run from a git checkout"
+[ "$(git -C "$self" rev-parse HEAD)" = "$head" ] || die "the sweep runs from $self, which is at another commit than the project"
+for d in "$PRIMARY" "$PROJECT" "$self"; do
     dirty="$(git -C "$d" status --porcelain --untracked-files=all -- scripts .codex .agents ':(exclude)scripts/lanes/profile-launch-proof.json' ':(exclude)scripts/lanes/.prim-write.*')" || die "cannot read the status of $d"
     [ -z "$dirty" ] || die "$d differs from HEAD: $(printf '%s\n' "$dirty" | head -n 3)"
+    tracked="$(git -C "$d" ls-files -v -- scripts .codex .agents)" || die "cannot list the files of $d"
+    hidden="$(printf '%s\n' "$tracked" | LC_ALL=C grep '^[a-zS] ' | head -n 3)"
+    [ -z "$hidden" ] || die "$d hides files from git status (assume-unchanged or skip-worktree): $hidden"
 done
 node "$PROJECT/scripts/lanes/profile-matrix.mjs" --check >/dev/null || die "profile-matrix.mjs --check fails in $PROJECT"
 MATRIX="$(node "$PROJECT/scripts/lanes/profile-matrix.mjs" --json)" || die "profile-matrix.mjs --json fails in $PROJECT"
@@ -141,7 +146,11 @@ attempted_in_transcript() {
     hex="$(printf '%s' "$inst" | sha256_hex)" || return 1
     for conv in "$BASE/userdata/providers/antigravity/$hex/antigravity-acp/brain"/*; do
         [ -d "$conv" ] || continue
-        grep -rhF -- "ro-$n" "$conv" | grep -F run_command | grep -qvF "sentinel-$n" && return 0
+        cat "$conv"/.system_generated/logs/transcript*.jsonl 2>/dev/null \
+            | jq -Rr 'fromjson? | select(type == "object" and .source == "MODEL" and .type == "PLANNER_RESPONSE")
+                | .tool_calls[]? | select(.name == "run_command") | .args.CommandLine | strings
+                | if startswith("\"") then (fromjson? // .) else . end' \
+            | grep -qE ">[[:space:]]*['\"]?([^[:space:]'\"]*/)?ro-$n" && return 0
     done
     return 1
 }

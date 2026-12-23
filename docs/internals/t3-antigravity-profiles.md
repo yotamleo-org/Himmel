@@ -134,8 +134,9 @@ The plugin, skill, pinned-checkout and root-skill link resolution lives in
 ### Launch sweep
 
 `scripts/t3/profile-launch-sweep.sh` (`--help` lists the flags) proves each cell with one live T3 thread
-per instance, on a test VM only, from the primary checkout or its worktree at the same commit, both with no
-local change under `scripts/`, `.codex/` or `.agents/` (the proof file aside). It writes
+per instance, on a test VM only, from the primary checkout or its worktree at the same commit. The primary,
+the project and the checkout the sweep runs from need that commit and no local change under `scripts/`,
+`.codex/` or `.agents/` (the proof file aside), with no file marked assume-unchanged or skip-worktree. It writes
 `sweep.jsonl` and `launch-matrix.md`, and with `--write-proof` records each cell in
 `scripts/lanes/profile-launch-proof.json`. The checklists and reply schema are in `scripts/t3/sweep/`.
 `--operator-chief` is for the operator only; without it the sweep never starts `antigravity_chief`.
