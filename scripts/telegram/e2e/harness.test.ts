@@ -61,7 +61,8 @@ describe.if(posix)("serve --poller", () => {
     await push(DIRECT, "e2e serve words");
     await push(OPERATOR, "/chiefs");
     sent = await (await fetch(`${first.url}/control/wait?method=sendMessage`)).json();
-    verbs = readFileSync(join(first.dir, "calls.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l).verb);
+    const calls = join(first.dir, "calls.jsonl");
+    verbs = existsSync(calls) ? readFileSync(calls, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l).verb) : [];
   }, 60_000);
   afterAll(async () => {
     server?.kill();
@@ -74,8 +75,8 @@ describe.if(posix)("serve --poller", () => {
   });
 
   test("HTTP: the caller's T3 command is never run", () => {
-    expect(verbs).toContain("send");
     expect(existsSync(join(dir, "real-t3.log"))).toBe(false);
+    expect(verbs).toContain("send");
   });
 });
 
