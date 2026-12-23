@@ -25,7 +25,7 @@ key_part() { printf '%s' "$1" | tr -c 'A-Za-z0-9._#=,-' '_'; }
 safe() { local LC_ALL=C; [ "${#1}" -le 120 ] && [[ "$1" =~ ^[A-Za-z0-9._/-]+$ ]]; }
 shown() { if safe "$1"; then printf '%s' "$1"; else printf '%s' "$2"; fi; }
 tag_of() { printf '%s' "$1" | cksum | cut -d' ' -f1; }
-whole() { [ ! -s "$1" ] || [ -z "$(tail -c 1 "$1")" ]; }
+whole() { [ ! -s "$1" ] || [ -z "$(tail -c 1 "$1")" ]; } # read-sink-ok: called only with the script's own fixed names in its state directory
 
 finding() {
     local id sig count=0 sent=0 first sticky="${5:-0}" row
