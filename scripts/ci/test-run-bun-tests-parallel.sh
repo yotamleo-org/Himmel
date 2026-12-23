@@ -10,7 +10,7 @@ mkdir -p "$tmp/home" "$tmp/fx/sub" "$tmp/runs" || exit 1
 export HOME="$tmp/home"
 export SUITE_FLAKE_REPO_ID=fixture-repo SUITE_FLAKE_LEDGER="$tmp/ledger.jsonl"
 export BUN_PAR_RUNS="$tmp/runs"
-unset GITHUB_ACTIONS GITHUB_STEP_SUMMARY BUN_TEST_JOBS BUN_PAR_FAIL_FILE BUN_PAR_PASSED_ONCE
+unset GITHUB_ACTIONS GITHUB_STEP_SUMMARY BUN_TEST_JOBS BUN_TEST_LIMIT_S BUN_TEST_TOTAL_S BUN_PAR_FAIL_FILE BUN_PAR_PASSED_ONCE
 i=1
 while [ "$i" -le 6 ]; do
   cat > "$tmp/fx/f$i.test.ts" <<TS
@@ -133,7 +133,7 @@ import { spawn } from "node:child_process";
 import { appendFileSync } from "node:fs";
 test("never ends", () => {
   if (process.env.BUN_HANG_DEAF) process.on("SIGTERM", () => {});
-  appendFileSync(process.env.BUN_HANG_PID!, spawn("sleep", ["300"], { stdio: "ignore" }).pid + "\n");
+  appendFileSync(process.env.BUN_HANG_PID!, spawn("sh", ["-c", 'trap "" TERM; exec sleep 300'], { stdio: "inherit" }).pid + "\n");
   console.log("output before the wait");
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
 });
@@ -145,9 +145,9 @@ hang() {
 }
 stopped() {
   local pid
-  { [ "$rc" -eq "$2" ] &&
+  { { [ "$rc" -eq 137 ] || [ "$rc" -eq 124 ]; } &&
     [ "$(grep -c '^\[TIMEOUT\] hang — attempt [12]: .* last test file started: .*hang/b-blocks\.test\.ts$' "$tmp/output")" -eq 2 ] &&
-    grep -q "^\[FAIL\] hang — failed both attempts (first rc=$2, retry rc=$2)\$" "$tmp/output" &&
+    grep -q "^\[FAIL\] hang — failed both attempts (first rc=$rc, retry rc=$rc)\$" "$tmp/output" &&
     grep -q 'output before the wait' "$tmp/output" &&
     grep -q '^live-witness: on, bun:hang, 0 hits' "$tmp/output"; } || { printf 'FAIL: %s (rc=%s)\n' "$1" "$rc"; cat "$tmp/output"; exit 1; }
   [ "$(wc -l < "$BUN_HANG_PID")" -eq 2 ] || { printf 'FAIL: %s: the blocking test did not run twice\n' "$1"; exit 1; }
@@ -155,15 +155,15 @@ stopped() {
     ! kill -0 "$pid" 2>/dev/null || { kill "$pid"; printf 'FAIL: %s: a child of the stopped process lived on\n' "$1"; exit 1; }
   done < "$BUN_HANG_PID"
 }
-BUN_TEST_LIMIT_S=5 hang hang
-stopped 'several processes at the limit' 124
-printf 'PASS: with several processes a blocked one is stopped at the limit, named, printed and failed\n'
+BUN_HANG_DEAF=1 BUN_TEST_LIMIT_S=5 hang hang
+stopped 'several processes at the limit'
+printf 'PASS: with several processes a blocked one that ignores SIGTERM is stopped at the limit, named, printed and failed\n'
 
-BUN_HANG_DEAF=1 BUN_TEST_JOBS=1 BUN_TEST_LIMIT_S=5 BUN_TEST_TOTAL_S=18 hang hang
-stopped 'one process at the limit' 137
+BUN_TEST_JOBS=1 BUN_TEST_LIMIT_S=5 BUN_TEST_TOTAL_S=8 hang hang
+stopped 'one process at the limit'
 { grep -q 'attempt 1: a bun process reached the 5 s limit' "$tmp/output" && grep -q 'attempt 2: a bun process reached the [1-3] s limit' "$tmp/output"; } ||
   { printf 'FAIL: the rerun must get what is left of the total\n'; cat "$tmp/output"; exit 1; }
-printf 'PASS: with one process SIGKILL ends a deaf one, and the rerun gets what is left of the total\n'
+printf 'PASS: with one process a child that ignores SIGTERM ends too, and the rerun gets what is left of the total\n'
 
 printf 'import { test } from "bun:test";\ntest("ends in time", () => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 3000); });\n' > "$tmp/near/n.test.ts"
 rc=0

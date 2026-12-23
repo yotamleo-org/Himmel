@@ -111,10 +111,10 @@ run_bucket() {
   rm -f "$logs/$i.xml"
   while IFS= read -r l; do args+=("$l"); done < "$logs/args.$i"
   if [ "$nb" -eq 1 ]; then
-    bash "$ROOT/scripts/ci/live-witness.sh" run --label "bun:$suite" -- timeout -k 10 "$lim" bun test --preload "$logs/trace.ts" ${args[@]+"${args[@]}"} 2>&1 | tee "$logs/$i.$a.log"
+    bash "$ROOT/scripts/ci/live-witness.sh" run --label "bun:$suite" -- timeout -s KILL "$lim" bun test --preload "$logs/trace.ts" ${args[@]+"${args[@]}"} 2>&1 | tee "$logs/$i.$a.log"
     rc=${PIPESTATUS[0]}
   else
-    bash "$ROOT/scripts/ci/live-witness.sh" run --label "bun:$suite" -- timeout -k 10 "$lim" bun test --preload "$logs/trace.ts" ${args[@]+"${args[@]}"} > "$logs/$i.$a.log" 2>&1
+    bash "$ROOT/scripts/ci/live-witness.sh" run --label "bun:$suite" -- timeout -s KILL "$lim" bun test --preload "$logs/trace.ts" ${args[@]+"${args[@]}"} > "$logs/$i.$a.log" 2>&1
     rc=$?
   fi
   if { [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; } && [ $((SECONDS - began)) -ge "$lim" ]; then
