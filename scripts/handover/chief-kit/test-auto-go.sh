@@ -272,7 +272,10 @@ write_fixtures() {
         [ -z "${2:-}" ] || printf '%s\n' "$2"
         printf 'queue: none\n\n## Results\n'
     } > "$CHIEF"
-    printf '# worker\n\n> **Completes ticket:** no\n%s\n' "${3:-}" > "$WORKER"
+    case "${3:-}" in
+        '> **Completes ticket:**'*) printf '# worker\n\n%s\n' "$3" > "$WORKER" ;;
+        *) printf '# worker\n\n> **Completes ticket:** no\n%s\n' "${3:-}" > "$WORKER" ;;
+    esac
     printf '{"schema":1,"workers":[{"doc":"%s","label":"N1","lane":"%s","added":"2026-10-31T00:00:00Z"}]}\n' "$WORKER" "${1:-native}" > "$FLEET"
 }
 reset() {
@@ -627,6 +630,20 @@ for variant in 'completes-ticket: maybe' '  completes-ticket: no' $'```\ncomplet
     gofresh; write_fixtures native "" "$BRIEF_YES"; READY_STUB_BODY="$variant"$'\n'"$BODY_CLEAN" run 77 "$SHA"
     contains "C5 ignored body line [$(printf '%s' "$variant" | tr '\n' '|')], brief yes: the brief's yes stands" "$(cat "$tmp/busdir/body" 2>/dev/null)" "--jira-transition --go $GOF"
 done
+gofresh; printf '# worker\n\n> **Completes ticket:** no\n\n## Results\n%s\n' "$BRIEF_YES" > "$WORKER"; READY_STUB_BODY="$BODY_CLEAN" run 77 "$SHA"
+esc      "B1 brief no, a yes under Results, a clean body" 3
+contains "B1 a yes under Results: the escalation names item 17" "$OUT" "17."
+lacks    "B1 a yes under Results: no merge line with --jira-transition" "$(mline)" "--jira-transition"
+gofresh; printf '# worker\n\n%s\n> **Completes ticket:** no\n' "$BRIEF_YES" > "$WORKER"; READY_STUB_BODY="$BODY_CLEAN" run 77 "$SHA"
+esc      "B2 a brief with a yes and a no line, a clean body" 3
+contains "B2 a brief with a yes and a no line: the escalation names item 17" "$OUT" "17."
+lacks    "B2 a brief with a yes and a no line: no merge line with --jira-transition" "$(mline)" "--jira-transition"
+gofresh; write_fixtures native "" "$BRIEF_YES"; READY_STUB_BODY="$BODY_CLEAN"$'\n## Remaining\n- the docs follow\n' run 77 "$SHA"
+check    "B3 brief yes, a list under a Remaining heading: exit 0" "$RC" "0"
+lacks    "B3 a list under a Remaining heading: the merge line has no --jira-transition" "$(mline)" "--jira-transition"
+contains "B3 a list under a Remaining heading: the message says why" "$(cat "$tmp/busdir/body" 2>/dev/null)" "contract no: the PR body leaves a remainder (remaining); merge without --jira-transition"
+gofresh; printf '# worker\n\n%s\n\n## Results\n> **Completes ticket:** no\n' "$BRIEF_YES" > "$WORKER"; READY_STUB_BODY="$BODY_CLEAN" run 77 "$SHA"
+contains "B4 brief yes, a no only under Results: the flag stays" "$(mline)" "--jira-transition --go $GOF"
 gofresh; write_fixtures native ""; READY_STUB_BODY="completes-ticket: yes"$'\n'"$BODY_REST" run --dry-run 77 "$SHA"
 esc      "C7 body yes over brief no" 3
 contains "C7 body yes over brief no: names the body's yes" "$OUT" "the PR body says completes-ticket: yes"
@@ -1309,7 +1326,7 @@ lacks    "11785-R9 3599 s old carries no stale suffix" "$OUT" "stale past"
 gofresh; pending qa "$SHA" "$((PNOW - 60))"; pending qz "$SHA" "$((PNOW - 3601))"; run --dry-run 77 "$SHA"
 contains "11785-R9 with two open markers the oldest one speaks" "$OUT" "judge-pending: judge qz was dispatched for head ${SHA:0:8}"
 contains "11785-R9 and it carries the stale suffix" "$OUT" "; stale past 60 min, see the duty sweep"
-gofresh; pending qp "$SHA" "$((PNOW - 3500))"; run --dry-run 77 "$SHA"
+gofresh; pending qp "$SHA" "$((PE - 3500))"; PATH="$tmp/dateshim:$PATH" DATE_SHIM_NOW=$PE run --dry-run 77 "$SHA"
 contains "11785-R9 3500 s old refuses" "$OUT" "ESCALATE auto-go 5 judge-pending: judge qp"
 lacks    "11785-R9 3500 s old carries no stale suffix" "$OUT" "stale past"
 case "$HANDOVER_DIR" in "$tmp"/*) echo "ok - 11785-E1 sandbox: the handover root the generator gets lies under this suite's temp dir" ;;

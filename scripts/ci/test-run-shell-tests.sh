@@ -3212,4 +3212,107 @@ ev_ start; child_ h "$sb/calone" "$sb/cdeny.txt" SUITE_HOST_LOCK="$sb/locks/B"; 
   fi
 fi
 
+echo "== Cases 47-50: --print-jobs, [RED-SKIP] and [NOT-STARTED] =="
+pj_new() {
+  pj=$(mktemp -d "$SUITE_LOCK_SANDBOX/pj.XXXXXX") || { fail "$1: mktemp"; return 1; }
+  mkdir -p "$pj/tree/scripts/t" "$pj/bin" "$pj/peak" "$pj/home" || { fail "$1: mkdir"; return 1; }
+  cp -R "$RST_FIXTURE_DIR" "$RST_FIXTURE_DIR/../lib" "$pj/tree/scripts/"
+  cat >> "$pj/tree/scripts/lib/suite-bwrap.sh" <<'SHEOF'
+suite_bwrap_decide() { echo bwrap; }
+suite_bwrap_prepare_tmp() { [ ! -e "${PJ_NO_PREPARE:-/nonexistent}" ]; }
+suite_bwrap_argv() { SUITE_BWRAP_ARGV=(env); }
+SHEOF
+  # shellcheck disable=SC2016  # the shim body expands when it runs
+  printf '#!/usr/bin/env bash\nif [ "$*" = _NPROCESSORS_ONLN ]; then echo "$PJ_CPUS"; else exec %s "$@"; fi\n' "$(command -v getconf)" > "$pj/bin/getconf"
+  chmod +x "$pj/bin/getconf"
+}
+pj_peers() {
+  local _n
+  for _n in 1 2 3 4 5; do
+    cat > "$pj/tree/scripts/t/test-peer$_n.sh" <<SHEOF
+#!/usr/bin/env bash
+: > "$pj/peak/run.$_n"
+for _i in 1 2 3 4 5 6 7 8 9 10; do set -- "$pj/peak"/run.*; echo "\$#" >> "$pj/peak/seen"; sleep 0.2; done
+rm -f "$pj/peak/run.$_n"
+SHEOF
+  done
+}
+pj_run() {
+  (cd "$pj/tree" && env -u SUITE_JOBS -u SUITE_SANDBOX -u SUITE_PARALLEL_DENY -u SUITE_LOCK_WAIT -u SUITE_TIMEOUT -u GITHUB_ACTIONS -u HIMMEL_CANARY_HOME \
+    HOME="$pj/home" PATH="$pj/bin:$PATH" PJ_CPUS="${pj_cpus:-4}" HIMMEL_SUITE_SEMAPHORE_DIR="$pj/sem" SUITE_SLOTS=1 "$@")
+}
+pj_runner=scripts/ci/run-shell-tests.sh
+
+if pj_new 47; then
+  pj_peers
+  pj_case() {
+    local _label="$1" _want="$2" _said _rc _peak _run
+    shift 2
+    _said=$(pj_run "$@" bash "$pj_runner" --print-jobs scripts/t 2>/dev/null); _rc=$?
+    rm -f "$pj/peak/seen"
+    pj_run "$@" bash "$pj_runner" scripts/t > "$pj/out" 2>&1; _run=$?
+    _peak=$(sort -n "$pj/peak/seen" 2>/dev/null | tail -n 1)
+    if [ "$_rc/$_run" = 0/0 ] && [ "$_said" = "$_want" ] && [ "$_peak" = "$_want" ]; then
+      pass "47: --print-jobs says $_want and a real run peaks at $_want ($_label)"
+    else
+      fail "47: $_label: want $_want, said '$_said' (rc=$_rc), peak '$_peak' (rc=$_run); out: $(tail -n 5 "$pj/out")"
+    fi
+  }
+  pj_cpus=4 pj_case "4 CPUs" 1 env
+  pj_cpus=8 pj_case "8 CPUs" 2 env
+  pj_cpus=16 pj_case "16 CPUs" 4 env
+  pj_cpus=4 pj_case "SUITE_JOBS=3" 3 env SUITE_JOBS=3
+  rm -f "$pj/tree/scripts/ci/parallel-deny.txt"
+  pj_cpus=4 pj_case "SUITE_JOBS=3 without the deny list" 1 env SUITE_JOBS=3
+  rm -rf "$pj"
+fi
+
+if pj_new 48; then
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$pj/tree/scripts/t/test-one.sh"
+  mkdir -p "$pj/scan.lock" "$pj/sem/slot-1"
+  printf 'pid=%s\nhost=%s\nstarted=%s\n' "$$" "${HOSTNAME:-$(hostname)}" "$(date +%s)" > "$pj/scan.lock/owner"
+  printf 'pid=%s\nidentity=\nlabel=held\nstarted=%s\n' "$$" "$(date +%s)" > "$pj/sem/slot-1/owner"
+  pj_run SUITE_LOCK_DIR="$pj/scan.lock" bash "$pj_runner" scripts/t > "$pj/out" 2>&1; pj_scan_rc=$?
+  pj_run HIMMEL_SUITE_SLOTS=1 bash "$pj_runner" scripts/t >> "$pj/out" 2>&1; pj_slot_rc=$?
+  pj_said=$(pj_run SUITE_LOCK_DIR="$pj/scan.lock" HIMMEL_SUITE_SLOTS=1 SUITE_LOCK_WAIT=2 bash "$pj_runner" --print-jobs scripts/t 2>/dev/null); pj_rc=$?
+  if [ "$pj_scan_rc/$pj_slot_rc" = 2/75 ] && [ "$pj_rc/$pj_said" = 0/1 ]; then
+    pass "48: --print-jobs answers while the scan lock and every slot are held"
+  else
+    fail "48: control rc=$pj_scan_rc/$pj_slot_rc (want 2/75), --print-jobs rc=$pj_rc said '$pj_said'; out: $(tail -n 8 "$pj/out")"
+  fi
+  rm -rf "$pj"
+fi
+
+if pj_new 49; then
+  printf '#!/usr/bin/env bash\n[ -e %q ] || { : > %q; echo "SKIP x"; }\nexit 7\n' "$pj/once" "$pj/once" > "$pj/tree/scripts/t/test-skipred.sh"
+  printf '#!/usr/bin/env bash\nexit 7\n' > "$pj/tree/scripts/t/test-plainred.sh"
+  out49=$(pj_run bash "$pj_runner" scripts/t 2>&1); rc49=$?
+  if [ "$rc49" -eq 1 ] && [ "$(grep -c '^\[FAIL\] scripts/t/test-skipred.sh (rc=7' <<< "$out49")" = 1 ] \
+     && [ "$(grep '^\[RED-SKIP\]' <<< "$out49")" = '[RED-SKIP] scripts/t/test-skipred.sh' ]; then
+    pass "49: a red whose first attempt alone printed SKIP gets one [RED-SKIP] line, a plain red gets none"
+  else
+    fail "49: rc=$rc49 out: $out49"
+  fi
+  rm -rf "$pj"
+fi
+
+if pj_new 50; then
+  printf '#!/usr/bin/env bash\n: > %q\nexit 1\n' "$pj/started" > "$pj/tree/scripts/t/test-one.sh"
+  : > "$pj/no-prepare"
+  out50=$(pj_run PJ_NO_PREPARE="$pj/no-prepare" bash "$pj_runner" scripts/t 2>&1); rc50=$?
+  pj_started=no; [ ! -e "$pj/started" ] || pj_started=yes
+  out50b=$(pj_run bash "$pj_runner" scripts/t 2>&1); rc50b=$?
+  if [ "$rc50/$pj_started" = 1/no ] && [ "$(grep -cxF '[NOT-STARTED] scripts/t/test-one.sh' <<< "$out50")" = 2 ]; then
+    pass "50a: a suite whose sandbox cannot be prepared prints [NOT-STARTED] for each attempt and never starts"
+  else
+    fail "50a: rc=$rc50 started=$pj_started out: $out50"
+  fi
+  if [ "$rc50b" -eq 1 ] && [ -e "$pj/started" ] && ! grepq "$out50b" -F '[NOT-STARTED]'; then
+    pass "50b: a suite that really exits 1 prints no [NOT-STARTED]"
+  else
+    fail "50b: rc=$rc50b out: $out50b"
+  fi
+  rm -rf "$pj"
+fi
+
 rst_tally
