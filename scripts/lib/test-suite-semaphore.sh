@@ -1959,31 +1959,32 @@ rs_run() {
         bash "$RUNNER" "$RS_FIX" </dev/null >"$RB/rs.out" 2>&1
 }
 rs_two_queued() { [ "$(rq_ticket_names | grep -c .)" -ge 2 ]; }
-rs_label() { sed -n 's/^label=//p' "$SEM/slot-1/owner" 2>/dev/null; }
-rs_first() { rq_acquired W || [ "$(rs_label)" = run-shell-tests ]; }
+rs_has_ticket() { compgen -G "$QD/t.$1.*" >/dev/null; }
 
 rs_order_row() {
-    local first=W rs
+    local rs fix="$RS_FIX"
     rq_new "runner order"
+    RS_FIX="$RB/fixture"
+    mkdir -p "$RS_FIX"
+    printf "echo 'runner 0 acquired' >>'%s'\n" "$LOG" >"$RS_FIX/test-order.sh"
     rq_hold
     rq_enq W 5 ''
+    rq_release W
     rs_run SUITE_FINAL_CHECK=1 SUITE_LOCK_WAIT=60 &
     rs=$!
+    RS_FIX="$fix"
     BG_PIDS="$BG_PIDS $rs"
     rq_until rs_two_queued
+    rq_check 'the final check queued at rank 4' rs_has_ticket 4
     rq_release H
-    rq_until rs_first
-    rq_acquired W || first=runner
-    rq_check "first grant after the release went to $first" [ "$first" = runner ]
-    rq_release W
     wait "$rs"
     rq_eq 'runner exit' "$?" 0
     rq_until rq_acquired W
+    rq_eq 'grant order' "$(rq_order)" 'H runner W'
     rq_end
 }
 rq_pass_row "run-shell-tests.sh as the final check takes the freed slot ahead of a queued rank 5 waiter" rs_order_row
 
-rs_has_ticket() { compgen -G "$QD/t.$1.*" >/dev/null; }
 rs_rank_row() {
     local rs value
     for value in '' yes; do
@@ -2036,11 +2037,15 @@ rq_pass_row "a rank 5 waiter is granted after 4 rank 4 final checks overtook it"
 rq_control "rank 5 aging" "without aging" rs_aging_row "$MUT_NOAGE"
 
 rs_expiry_row() {
-    local rc
+    local rs
     rq_new "runner expiry"
     rq_hold
-    rs_run SUITE_LOCK_WAIT=3; rc=$?
-    rq_eq 'runner exit' "$rc" 75
+    rs_run SUITE_LOCK_WAIT=10 &
+    rs=$!
+    BG_PIDS="$BG_PIDS $rs"
+    rq_until rs_has_ticket 5
+    wait "$rs"
+    rq_eq 'runner exit' "$?" 75
     rq_check 'no queue ticket left' rq_no_tickets
     rq_end
 }
