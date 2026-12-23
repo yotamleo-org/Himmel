@@ -67,6 +67,10 @@ oic_m4() {
     oic_deny "guard-outside-issue-create: this command mentions gh and issue but cannot be read, so it is treated as an issue create. Retry with the text in single quotes, or write the body to a file and pass it with --body-file or -F. Bypass (operator): OUTSIDE_ISSUE_SEARCH_OK=1 in the launching shell."
 }
 
+oic_m5() {
+    oic_deny "guard-outside-issue-create: no fresh reproduction witness for $1. Reproduce the failure on the upstream default-branch HEAD (gh api repos/$1/commits/HEAD --jq .sha), then record it: bash $HELPER --witness --repo $1 --ticket $2 --sha <HEAD sha you tested> --command \"<command you ran>\" --failure \"<failure you observed>\". The record is your claim, not proof the command ran. Bypass (operator): OUTSIDE_ISSUE_SEARCH_OK=1 in the launching shell."
+}
+
 if [ "${GU_TOKENIZED:-0}" != 1 ]; then
     re_gh='(^|[^A-Za-z0-9_.-])gh([^A-Za-z0-9_-]|$)'
     if [[ $cmd =~ $re_gh ]]; then oic_m4; fi
@@ -372,7 +376,7 @@ oic_check() {
     fi
     if [ "$tlit" != 1 ] || [ -z "$title" ]; then oic_m3 "title not literal"; fi
 
-    err=$(bash "$HELPER" --check --repo "$OIC_REPO" --need-action new --title "$title" 2>&1 >/dev/null)
+    err=$(bash "$HELPER" --check --repo "$OIC_REPO" --need-action new --need-witness --title "$title" 2>&1 >/dev/null)
     rc=$?
     case "$rc" in
         0) return 0 ;;
@@ -381,6 +385,9 @@ oic_check() {
         4)
             m=$(printf '%s\n' "$err" | sed -n 's/^action=//p' | tail -n 1)
             oic_m2 "$OIC_REPO" "${m:-another action}" ;;
+        8)
+            m=$(printf '%s\n' "$err" | sed -n 's/^ticket=//p' | tail -n 1)
+            oic_m5 "$OIC_REPO" "${m:-<YOUR-TICKET>}" ;;
         *) oic_m3 "helper failed (exit $rc)" ;;
     esac
 }
