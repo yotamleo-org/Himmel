@@ -548,6 +548,16 @@ differences() {
     other -- sh -c 'test ! -e ../.pool-old-half'
     check "a full copy removes the old checkout a failed rebuild left" rc_is 0
 
+    two_trees "envelope-$1"
+    run -- true
+    : >"$F/always-json"
+    echo changed >"$WT2/a.txt"
+    other -- sh -c "ls -d '$CASE'/pool/default/scratch.*/sync.*.stage && cat a.txt"
+    check "the staged files are still there while the command runs, and the answer is read" rc_is 0
+    check "the staged files are gone after the hand-back" bash -c '! ls -d "$0"/pool/default/scratch.* 2>/dev/null' "$CASE"
+    check "an answer in the envelope of the real CLI: exit 0" rc_is 0
+    check "an answer in the envelope of the real CLI: no full copy" not_said "copying the whole checkout"
+
     two_trees "linked-root-$1"
     run -- sh -c 'cd .. && mv himmel-wt moved && ln -s moved himmel-wt'
     other -- sh -c 'test ! -L ../himmel-wt && cat a.txt'
@@ -558,7 +568,7 @@ compare_faults() {
     local step fault
     echo "== a compare that fails means a full copy ($SHELL_UNDER_TEST) =="
     for step in prune walk; do
-        for fault in fail timeout empty nonsense cut; do
+        for fault in fail timeout empty nonsense cut truncated; do
             two_trees "fault-$step-$fault-$1"
             run -- sh -c 'echo x >planted.log'
             wrap_boat <<SH
@@ -574,6 +584,7 @@ case $fault in
     empty) exit 0 ;;
     nonsense) echo 'service moved' ;;
     cut) printf '%s' "\${out%?}" ;;
+    truncated) jq -c '.stdoutTruncated = true' <<<"\$out" ;;
 esac
 SH
             other -- sh -c 'test ! -e planted.log && cat a.txt'

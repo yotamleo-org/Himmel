@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: boat-pool.sh gives a warm sandbox of another worktree only the files that differ, leaves no planted untracked file, ignored file, empty folder, hook or config line behind, and copies the whole checkout when its compare finds a difference, all against a fake boat CLI.
+# evidence: boat-pool.sh gives a warm sandbox of another worktree only the files that differ, leaves no planted untracked file, ignored file, empty folder, hook or config line behind, and copies the whole checkout when its compare finds a difference, all against a fake boat CLI that answers in the envelope of the real one.
 # verify: feature
 # mutate: scripts/vm/boat/boat-pool.sh::[ "$answer" = "$want" ]
 # not-shown: a live boat.dev sandbox: how its exec returns output and how its push writes links and modes (https://docs.boat.dev/cli-reference.md)
@@ -29,6 +29,7 @@ jq -cn '{canStart: true, nextStartDollars: 0, activeSandboxes: 0, maxActiveSandb
     trialComputeUsedSeconds: 0, trialComputeCapSeconds: 90000,
     starts: {minute: {limit: 12, used: 0}, hour: {limit: 60, used: 0}, day: {limit: 200, used: 0}}}' >"$fake/limits.json"
 echo 1797768000 >"$case_dir/clock"
+: >"$fake/always-json"
 (
     cd "$one" && git init -q . || exit 1
     printf '*.log\n' >.gitignore
@@ -43,7 +44,12 @@ pool() {
         bash scripts/vm/boat/boat-pool.sh "$@" >"$case_dir/out" 2>"$case_dir/err"
     rc=$?
 }
-run() { local wt="$1"; shift; pool run --billed --worktree "$wt" -- "$@"; }
+run() {
+    local wt="$1"
+    shift
+    pool run --billed --worktree "$wt" -- "$@"
+    jq -rj '.stdout // empty' "$case_dir/out" >"$case_dir/said"
+}
 log_line() { grep -F -- "$1" "$case_dir/err" | tail -n 1; }
 
 run "$one" sh -c 'echo x >planted.log && echo x >untracked && mkdir empty && echo "exit 1" >.git/hooks/pre-commit && git config core.planted yes'
@@ -51,8 +57,8 @@ echo "first worktree: exit $rc, $(log_line synced)"
 [ "$rc" = 0 ] || fail "first-run-exit-$rc"
 
 run "$two" sh -c 'cat f1.txt && test ! -e planted.log && test ! -e untracked && test ! -e empty && test ! -e .git/hooks/pre-commit && test -z "$(git config --get core.planted)"'
-echo "second worktree: exit $rc, printed $(cat "$case_dir/out"), $(log_line synced)"
-[ "$rc" = 0 ] && [ "$(cat "$case_dir/out")" = changed ] || fail "leftover-or-stale-file-exit-$rc"
+echo "second worktree: exit $rc, printed $(cat "$case_dir/said"), $(log_line synced)"
+[ "$rc" = 0 ] && [ "$(cat "$case_dir/said")" = changed ] || fail "leftover-or-stale-file-exit-$rc"
 grep -q 'synced 1 changed' "$case_dir/err" || fail more-than-the-difference-sent
 ! grep -q 'copying the whole checkout' "$case_dir/err" || fail full-copy-instead-of-difference
 
@@ -67,6 +73,6 @@ run "$one" sh -c 'test ! -e late.log && cat f1.txt'
 echo "a file that appears before the compare: exit $rc, $(log_line 'differs from a full copy' | cut -c1-90), $(log_line synced)"
 grep -q 'differs from a full copy' "$case_dir/err" || fail difference-passed
 grep -q 'copying the whole checkout' "$case_dir/err" || fail no-full-copy-after-a-difference
-[ "$rc" = 0 ] && [ "$(cat "$case_dir/out")" = 'file 1' ] || fail "run-after-full-copy-exit-$rc"
+[ "$rc" = 0 ] && [ "$(cat "$case_dir/said")" = 'file 1' ] || fail "run-after-full-copy-exit-$rc"
 
 echo "EVIDENCE-CLAIM holds"

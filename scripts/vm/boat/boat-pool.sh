@@ -499,19 +499,19 @@ PY
 
 tree_local() { python3 -I -c "$TREE_PY" "$@"; }
 tree_remote() {
-    local id="$1"
+    local id="$1" out
     shift
-    boat_cli exec "$id" --timeout 300 -- sh -c 'PATH=/usr/bin:/bin exec python3 -I -c "$0" "$@"' "$TREE_PY" "$@" </dev/null 2>/dev/null
+    out="$(boat_cli exec "$id" --json --timeout 300 -- sh -c 'PATH=/usr/bin:/bin exec python3 -I -c "$0" "$@"' "$TREE_PY" "$@" </dev/null 2>/dev/null)" || return 1
+    jq -ej 'select(.exitCode == 0 and .stdoutTruncated == false) | .stdout' <<<"$out" 2>/dev/null
 }
 send_files() {
     local id="$1" wt="$2" list="$3" w="$SCRATCH/sync.$1" st
     [ -s "$list" ] || return 0
-    rm -rf "$w.stage" && mkdir -p "$w.stage" || return 1
-    tar -C "$wt" --null -T "$list" -cf - | tar -C "$w.stage" -xf -
+    mkdir -p "$list.stage" || return 1
+    tar -C "$wt" --null -T "$list" -cf - | tar -C "$list.stage" -xf -
     st=("${PIPESTATUS[@]}")
     if [ "${st[0]}" -ne 0 ] || [ "${st[1]}" -ne 0 ]; then log "cannot stage the changed files"; return 1; fi
-    boat_cli push "$id" "$w.stage" --to "$DEST" </dev/null >/dev/null 2>"$w.err" || { log "the push to $id did not complete: $(cli_reason "$w.err")"; return 1; }
-    rm -rf "$w.stage"
+    boat_cli push "$id" "$list.stage" --to "$DEST" </dev/null >/dev/null 2>"$w.err" || { log "the push to $id did not complete: $(cli_reason "$w.err")"; return 1; }
 }
 record_checkout() {
     boat_cli exec "$1" --cwd "$DEST" --timeout 300 -- sh -c 'rm -rf .git && find . -type d -exec chmod 755 {} + && find . -type f -perm -u+x -exec chmod 755 {} + &&
