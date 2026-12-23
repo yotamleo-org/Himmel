@@ -413,12 +413,6 @@ def red_main_prs(repo, rows):
     return found, uncovered
 
 
-def bug_origin_rows(bug_dir):
-    """[{pr, origin, cls, reason}] of the bug-origin ledger; pr is the fix PR."""
-    rows = load_judge_accuracy().load_ledger(bug_dir).values()
-    return [{"pr": r["pr"], "origin": r["origin"], "cls": r["class"], "reason": r["reason"]} for r in rows]
-
-
 def cmd_week(a):
     load_judge_accuracy()
     cutoff = datetime.now(timezone.utc) - timedelta(days=a.days)
@@ -441,14 +435,14 @@ def cmd_week(a):
              ("outside", sum(1 for r in rows if r.get("outside"))))
     reverted = reverted_prs(a.repo_dir, a.base_ref, cutoff.strftime("%Y-%m-%dT%H:%M:%SZ"), rows) if rows else {}
     red, unchecked = red_main_prs(a.repo_dir, rows) if rows else ({}, [])
-    bug_rows = bug_origin_rows(bug_dir)
+    bug_rows = list(judge_accuracy.load_ledger(bug_dir).values())
     blame = {}
     for n in prs:
         merges = [r.get("merge_commit") or "" for r in rows if r["pr"] == n]
         for b in bug_rows:
             o = b["origin"]
             if o == "#%d" % n or (re.fullmatch(r"[0-9a-f]{7,40}", o) and any(m.startswith(o) for m in merges)):
-                blame.setdefault(n, []).append(b["cls"])
+                blame.setdefault(n, []).append(b["class"])
     conflict_classed = {n: [c for c in cs if c in CONFLICT_CLASSES] for n, cs in blame.items()}
     later_bugs = sum(1 for cs in blame.values() for c in cs if c not in CONFLICT_CLASSES)
     top = sorted(files.items(), key=lambda kv: (-kv[1], kv[0]))[:3]

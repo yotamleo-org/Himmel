@@ -208,24 +208,22 @@ def chain_read(mirror, registry, days, now):
     return json.loads(r.stdout)["tickets"]
 
 
-def merged_prs(conflicts, cutoff, now):
+def merged_prs(cutoff, now):
     """PR numbers of the squash commits main gained in the window."""
-    try:
-        try:
-            conflicts.git(".", "rev-parse", "--verify", "--quiet", "origin/main")
-            base = "origin/main"
-        except conflicts.Unknown:
-            base = "main"
-        subjects = conflicts.text(".", "log", "--since=%s" % cutoff.isoformat(), "--until=%s" % now.isoformat(), "--format=%s", base)
-    except conflicts.Unknown as e:
-        raise OSError(str(e))
-    return {int(n) for s in subjects.split("\n") for n in conflicts.SQUASH_PR.findall(s)}
+    env = {k: v for k, v in os.environ.items() if k not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE")}
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    found = subprocess.run(["git", "rev-parse", "--verify", "--quiet", "origin/main"], capture_output=True, timeout=30, env=env)
+    base = "origin/main" if found.returncode == 0 else "main"
+    r = subprocess.run(["git", "log", "--since=%s" % cutoff.isoformat(), "--until=%s" % now.isoformat(), "--format=%s", base],
+                       capture_output=True, timeout=30, env=env)
+    if r.returncode != 0:
+        raise OSError("git log exit %d" % r.returncode)
+    return {int(n) for n in re.findall(r"\(#([0-9]+)\)[ \t\r]*$", r.stdout.decode("utf-8", "replace"), re.M)}
 
 
 def week_lines(a):
-    sys.path.insert(0, os.path.join(HERE, "..", "conflicts"))
-    import conflicts
-    ja = conflicts.load_judge_accuracy()
+    sys.path.insert(0, os.path.join(HERE, "..", "judge-accuracy"))
+    import judge_accuracy as ja
     now = ja.when(a.now) if a.now else datetime.now(timezone.utc)
     if now is None:
         raise ValueError("--now %r is not an ISO time" % a.now)
@@ -307,12 +305,12 @@ def week_lines(a):
             disorder.append((key, [str(link["on"] or link["kind"]) for link in before] or ["?"]))
 
     bug_dir = os.path.join(os.path.dirname(root), "bug-origin")
-    bugs = conflicts.bug_origin_rows(bug_dir)
+    bugs = ja.load_ledger(bug_dir).values()
     if os.path.exists(bug_dir):
         unreadable += sum(1 for f in os.listdir(bug_dir) if ja.LEDGER_ROW.match(f)) - len(bugs)
-    late_bugs = [b for b in bugs if b["cls"] == "trigger:missing-prerequisite"]
+    late_bugs = [b for b in bugs if b["class"] == "trigger:missing-prerequisite"]
     if late_bugs:
-        landed = merged_prs(conflicts, cutoff, now)
+        landed = merged_prs(cutoff, now)
         late_bugs = sorted((b for b in late_bugs if b["pr"] in landed), key=lambda b: b["pr"])
 
     oldest = ""
