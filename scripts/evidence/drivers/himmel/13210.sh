@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # verify: fix
-# mutate: scripts/config-ui/shift.ts::if (t3) running.push(
+# mutate: scripts/config-ui/shift.ts::running.push(...t3Running(
 # tools: bun
 # evidence: the Shift page, served by the real config UI server (Bun, https://bun.com/docs/api/http) and drawn by its own renderer, shows a merge in the shift's zone, links a ticket to Status and a PR to GitHub with no session token, lists a running T3 agent with no chief board, and draws a waiting row without its ledger id or file
 # not-shown: the page in a browser, which needs Playwright (https://playwright.dev), the live T3 store of a station, and the Status ticket view that the link's ticket parameter opens
