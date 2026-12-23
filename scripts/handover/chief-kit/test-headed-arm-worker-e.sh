@@ -21,7 +21,8 @@ _capture_signal_sent=0
 _capture_signal_fault() {
   if [ "${READINESS:-0}" = 1 ] && [ -n "${_ready_acq:-}" ] && [ "${_ready_acq_rc:-1}" = 0 ] && [ "$_capture_signal_sent" = 0 ]; then
     _capture_signal_sent=1
-    kill -"${CAPTURE_SIG:-TERM}" "$BASHPID"
+    _capture_signal_self="$(exec sh -c 'echo $PPID')"
+    kill -"${CAPTURE_SIG:-TERM}" "$_capture_signal_self"
   fi
 }
 trap _capture_signal_fault DEBUG
@@ -31,7 +32,8 @@ _pid_signal_sent=0
 _pid_signal_fault() {
   if [ "${READINESS:-0}" = 1 ] && [ "$BASH_COMMAND" = 'READINESS_ACQ_PID=$!' ] && [ "$_pid_signal_sent" = 0 ]; then
     _pid_signal_sent=1
-    kill -TERM "$BASHPID"
+    _pid_signal_self="$(exec sh -c 'echo $PPID')"
+    kill -TERM "$_pid_signal_self"
   fi
 }
 trap _pid_signal_fault DEBUG
@@ -209,10 +211,29 @@ WORKER_SESSION_CLAUDE_BIN="$shim_argv" WORKER_SESSION_PROFILE_SETTINGS='' WORKER
   bash "$SHIM" --setting-sources user "load doc" || true
 check "shim: no marker, a caller --setting-sources passes through" \
   "$(cat "$tmp/shim-argv" 2>/dev/null || true)" "[--setting-sources][user][load doc]"
+pin4152="$tmp/pin4152"; mkdir -p "$pin4152/scripts/lanes" "$pin4152/standin"
+link_all_but consult-env.sh "$pin4152/scripts/lanes" "$HERE"/../../lanes/*
+ln -s "$HERE/../../lib" "$HERE/../../codex" "$pin4152/scripts/"
+cat > "$pin4152/scripts/lanes/consult-env.sh" <<PIN_ENV_EOF
+. "$HERE/../../lanes/consult-env.sh"
+eval "real_\$(declare -f consult_pin_path)"
+consult_pin_path() {
+    local p h
+    p="\$(real_consult_pin_path)"
+    h="\$(eval echo "~\$(PATH=/usr/bin:/bin; id -un)")"
+    case "\$p" in
+        "\$h/.local/bin:"*) printf '%s\n' "$pin4152/standin:\${p#"\$h/.local/bin:"}" ;;
+        "$tmp/"*) printf '%s\n' "\$p" ;;
+        *) printf '%s\n' "$pin4152/standin" ;;
+    esac
+}
+PIN_ENV_EOF
+printf '%s\n' '#!/bin/sh' ": > '$pin4152/standin/ran'" 'echo "0.0.0 (stand-in)"' > "$pin4152/standin/claude"
+chmod 755 "$pin4152/standin/claude"
 rc=0; out="$(unset WORKER_SESSION_CLAUDE_BIN; PATH="$fake4152/bin:$PATH" HOME="$fake4152/home" WORKER_SESSION_PROFILE_SETTINGS='' WORKER_SESSION_PROFILE_PREFACE='' WORKER_SESSION_PROFILE_MCP_CONFIG='' WORKER_SESSION_PROFILE_NO_SETTING_SOURCES=1 \
-  bash "$SHIM" --version 2>&1)" || rc=$?
-check "shim 4152: =1 outcome is the pinned claude (rc 0) or the no-pinned-claude refusal (rc 2)" \
-  "$({ [ "$rc" = 0 ] || { [ "$rc" = 2 ] && grepq "$out" -F -e "no claude on the pinned PATH"; }; } && echo ok || echo "rc=$rc")" "ok"
+  bash "$pin4152/scripts/lanes/worker-claude-launcher.sh" --version 2>&1)" || rc=$?
+check "shim 4152: =1 execs the pinned claude (a stand-in in the passwd-home slot)" \
+  "$rc $([ -e "$pin4152/standin/ran" ] && echo ran || echo not-run)" "0 ran"
 check "shim 4152: =1 never execs a claude placed early on the caller's PATH" "$([ -e "$fake4152/bin/ran" ] && echo ran || echo not-run)" "not-run"
 check "shim 4152: =1 never execs a claude in the caller's \$HOME/.local/bin" "$([ -e "$fake4152/home/.local/bin/ran" ] && echo ran || echo not-run)" "not-run"
 rm -f "$fake4152/bin/ran"
