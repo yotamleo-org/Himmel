@@ -285,7 +285,7 @@ mk_attempt; before="$(scope_files)"; : > "$tmp/plain-$n"; H_TR="$tmp/plain-$n/p/
 check "f. a transcript path under a regular file: reason" "$H_ERR" "readiness-session: no-transcript"; not_adopted "a transcript path under a regular file" "$before"
 mk_attempt; before="$(scope_files)"; ln -s "loop-$n" "$tmp/loop-$n"; H_TR="$tmp/loop-$n/$A_SID.jsonl" hook startup "$A_SID"
 check "f. a transcript path through a symlink loop: reason" "$H_ERR" "readiness-session: no-transcript"; not_adopted "a transcript path through a symlink loop" "$before"
-mk_attempt; lost="$tmp/lost-$n/$A_SID.jsonl"; H_TR="$lost" hook startup "$A_SID"; drop_registration "$A_DOC" both; H_TR="$lost" hook startup "$A_SID"
+mk_attempt; lost="$tmp/lost-$n/$A_SID.jsonl"; H_TR="$lost" hook startup "$A_SID"; check "f. setup: adopted before the registration is lost" "$(confirmed)" "yes"; drop_registration "$A_DOC" both; H_TR="$lost" hook startup "$A_SID"
 check "f. a repeated startup after the registration is lost is not silent" "$H_RC:$H_ERR" "0:readiness-session: no-transport"
 qenv bash "$QL" release "$A_DOC" "$A_TOK" >/dev/null 2>&1
 mk_attempt; before="$(scope_files)"; H_TR="$tmp/x/../late/$A_SID.jsonl" hook startup "$A_SID"
