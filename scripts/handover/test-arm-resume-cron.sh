@@ -718,10 +718,14 @@ tcc_arm
 assert_rc "t: PRECONDITION the arm succeeds" 0 "$?"
 TCC_TASK=$(task_name_from_entry "$(grep -F '# HIMMEL-Resume-' "$CRON_STORE" | head -1)")
 touch "$TCC_FLAG"
-chmod 555 "$TCC_RUNNERS"
-tcc_fire >/dev/null
-chmod 700 "$TCC_RUNNERS"
-assert_eq "t: no launch when the entry can be neither removed nor marked" "0" "$(tcc_runs)"
+if [ "$(id -u)" -eq 0 ]; then
+    echo "SKIP t: running as root, a read-only dir does not stop the marker"
+else
+    chmod 555 "$TCC_RUNNERS"
+    tcc_fire >/dev/null
+    chmod 700 "$TCC_RUNNERS"
+    assert_eq "t: no launch when the entry can be neither removed nor marked" "0" "$(tcc_runs)"
+fi
 tcc_out=$(tcc_fire)
 assert_eq "t: the first fire launches even when the entry cannot be removed" "1" "$(tcc_runs)"
 assert_contains "t: the failed removal is reported" "could not remove" "$tcc_out"
