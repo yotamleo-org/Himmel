@@ -1128,13 +1128,14 @@ once a marker is present for the resolved branch, an unreadable HEAD fails
 CLOSED — a hook that cannot read HEAD must not let a pending-CR PR through.
 Spec: `scripts/hooks/test-check-cr-marker-on-pr-create.sh`.
 
-### `guard-outside-issue-create.sh` — an outside issue create needs a recorded duplicate search
+### `guard-outside-issue-create.sh` — an outside issue create needs a recorded duplicate search and reproduction witness
 
 Fires on Bash, in the Claude chain (a must-run member) and the Codex chain. Purpose: an issue is
 not filed on a github.com repo outside our own owner unless a fresh search record chose `new` and its
-query shares a keyword with the literal title. The search and the record come from
-`scripts/lib/outside-issue-search.sh`; `--check --need-action new --title <title>` answers the record
-question, so the guard reads no record itself. The guard reads the command through `guard_unwrap`
+query shares a keyword with the literal title, and a fresh reproduction witness exists for the same
+repo and ticket. The search and both records come from
+`scripts/lib/outside-issue-search.sh`; `--check --need-action new --need-witness --title <title>` answers
+the record question (exit 8: no fresh witness), so the guard reads no record itself. The guard reads the command through `guard_unwrap`
 and the `st_tokenize` arrays (so `rtk`, `env`, `bash -c` and quote splitting are seen), rebuilds each
 command across `$(…)`, backtick and `<(…)` substitutions, and recognises three creates:
 `gh issue create|new`, `gh api repos/<o>/<r>/issues` with a POST (gh's own method rule), and an
@@ -1142,7 +1143,8 @@ api create by repository id, which it can never resolve. It walks gh's options b
 (`gh -R <repo> issue create`, `gh -X POST api …`; an option it does not know there is refused as an
 unresolved create) and drops a `?query` or `#fragment` and doubled slashes from the api endpoint. The option walk is
 `_cmg_gh_opt` in `scripts/lib/nwo.sh`. The owner of the himmel checkout's `origin` is ours and
-passes with no record; every other target needs a literal title and a fresh matching record.
+passes with no record; every other target needs a literal title, a fresh matching record and a fresh
+witness. A witness is the session's claim, not proof that the command ran.
 
 **Fail mode.** A payload that cannot be read, or no `jq`, exits 0 with a warning. A recognised
 create the guard cannot resolve (a repo or title that is not literal, another host, `GH_REPO` or
@@ -1159,6 +1161,7 @@ refused as an unresolved create.
 - M2: `guard-outside-issue-create: the fresh search for <owner>/<repo> chose <action>: comment on or link the matching report instead of filing.` Record `--action new` when the hits are a different problem.
 - M3: `guard-outside-issue-create: cannot check this issue create (<reason>).` Name the repo literally on github.com and give a literal title with real keywords.
 - M4: `guard-outside-issue-create: this command mentions gh and issue but cannot be read, so it is treated as an issue create.` Retry with the text in single quotes, or pass the body from a file.
+- M5: `guard-outside-issue-create: no fresh reproduction witness for <owner>/<repo>.` Reproduce the failure on the upstream HEAD and record it with `--witness`.
 
 Not covered: a command word built at run time, `gh` inside a script, another HTTP client, a GraphQL
 create, a session whose project is not a himmel checkout, and the Antigravity lane. Spec:

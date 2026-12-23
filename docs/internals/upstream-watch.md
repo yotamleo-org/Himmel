@@ -95,19 +95,33 @@ action, and with `--title` a query that shares a keyword with the title (a keywo
 run of three or more letters, digits or underscores that is not a stop word). It exits 4 when the
 fresh records hold no such action, 5 when none shares a keyword, 6 when the title has no keyword.
 
+A `new` item also needs a reproduction witness. Reproduce the failure on the upstream default-branch
+HEAD, then record it:
+
+```bash
+bash scripts/lib/outside-issue-search.sh --witness --repo <owner/repo> --ticket <KEY> --sha <HEAD sha> --command "<command>" --failure "<observed failure>"
+```
+
+It reads the upstream HEAD from GitHub and records it with the command, the failure and the time next
+to the search record. `--check --need-action <a> --need-witness` also needs a witness no older than
+`--max-age` and exits 8 without one. A witness is the session's claim, not proof that the command ran.
+
 The guard `scripts/hooks/guard-outside-issue-create.sh` runs before every Bash call in a himmel
 checkout, in Claude and Codex sessions, and refuses an outside create that has no fresh search
-record that chose `new` and shares a keyword with the literal title. It reads three forms:
+record that chose `new` and shares a keyword with the literal title, or has no fresh reproduction
+witness for that repo and ticket. It reads three forms:
 `gh issue create` (or `new`), `gh api repos/<o>/<r>/issues` with a POST, and an api create by
 repository id, also through `rtk`, `env`, `bash -c` and quote splitting. Our own owner (the owner
 of the himmel checkout's `origin`) passes with no record. Any other owner needs a literal
 `--repo <owner>/<repo>` on github.com and a literal `--title` (or `-f title=`) with a real keyword.
-It refuses with one of four messages:
+It refuses with one of five messages:
 
 - no fresh record that chose `new` and matches this title: search first (the message prints the
   helper command);
 - the fresh record chose `comment` or `link`: comment on or link the matching report, or record
   `--action new` when the hits are a different problem;
+- no fresh reproduction witness: reproduce the failure and record it with `--witness` (the message
+  prints the command);
 - the guard cannot check the create, with a reason: `repo not literal`, `title not literal`,
   `title has no keyword`, `host is not github.com`, `unquoted substitution`,
   `no --repo in a multi-remote or moved checkout`, `GH_REPO or GH_HOST in the command` (name the

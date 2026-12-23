@@ -65,7 +65,7 @@ Under the standing rules (`{{STATE_DIR}}/specs/standing-rules.md`), which bind y
   `{{HIMMEL_DIR}}/scripts/handover/chief-kit/go.sh`, and merge through
   `{{HIMMEL_DIR}}/scripts/handover/merge-on-green.sh <pr> --go <GO file>`. Every gate runs. You are the
   one who runs them.
-- A worker files nothing on a repo we do not own without a fresh `{{HIMMEL_DIR}}/scripts/lib/outside-issue-search.sh` record that chose `new`; `guard-outside-issue-create.sh` refuses an outside create otherwise and prints the command to run.
+- A worker files nothing on a repo we do not own without a fresh `{{HIMMEL_DIR}}/scripts/lib/outside-issue-search.sh` record that chose `new` and a fresh reproduction witness (`--witness`); `guard-outside-issue-create.sh` refuses an outside create otherwise and prints the command to run.
 - Dispatch design or audit threads to write the state-repo specs, plans and audits your work needs. The
   state repo commits to main by design.
 
