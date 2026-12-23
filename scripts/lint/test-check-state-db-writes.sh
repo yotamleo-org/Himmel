@@ -1022,6 +1022,7 @@ moved_refused 'node lib/a.mjs' "$CP spawnSync('bash', ['-c', 'bash ./child.sh go
 moved_refused 'python3 -I lib/a.py' "import subprocess, sys
 subprocess.run(['bash', '-c', 'bash ./child.sh go', '_', sys.argv[1]], cwd='lib')" py "a Python cwd on a bash -c body before a dynamic argument"
 js_spawn_refused "the first of two constant fallbacks" "$CP const S = './child.sh' || './ok.sh'; spawnSync('bash', [S]);" "$CK/lib/child.sh:1"
+js_spawn_refused "a fallback after a cleared let" "$CP let S = './ok.sh'; S = null; spawnSync('bash', [S ?? './child.sh']);" "$CK/lib/child.sh:1"
 js_spawn_refused "a constant after an unknown value" "$CP const S = given ?? './child.sh'; spawnSync('bash', [S]);" "$CK/lib/child.sh:1"
 join_refused() {
     gates
@@ -1045,6 +1046,8 @@ S = './child.sh'
 subprocess.run(['bash', S])"
 py_spawn_refused "a shell command joined from two strings" "import subprocess
 subprocess.run('echo ready' + ' && bash ./child.sh', shell=True)"
+py_spawn_refused "a child after an optional empty flag list" "import subprocess
+subprocess.run(['bash'] + (flags or []) + ['./child.sh'])"
 py_spawn_refused "the first of two constant fallbacks" "import subprocess
 S = './child.sh' or './ok.sh'
 subprocess.run(['bash', S])"

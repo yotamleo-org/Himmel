@@ -1227,6 +1227,8 @@ class JsValues:
                     j += 1
                 if self.text(j) == "=":
                     self.decls.setdefault(tokens[k + 1][1], []).append(j + 1)
+            elif tk == "id" and self.mark(k + 1) == "=" and self.mark(k + 2) not in ("=", ">") and self.text(k - 1) not in (".", "const", "let", "var"):
+                self.decls.setdefault(v, []).append(k + 2)
             elif tk == "id" and self.text(k + 1) == "." and self.text(k + 2) == "cwd" and self.text(k + 3) == "=" and self.text(k + 4) != "=":
                 self.options.add(v)
 
@@ -1391,7 +1393,8 @@ class PyValues:
             self.busy.discard(node.id)
             return found[0] if all(f == found[0] for f in found) else None
         if isinstance(node, ast.BoolOp) and isinstance(node.op, ast.Or):
-            return next((v for v in map(self.value, node.values) if v and v[1]), None)
+            found = [self.value(v) for v in node.values]
+            return next((v for v in found if v and v[1]), found[-1])
         if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
             return joined(self.here, [self.value(node.left), self.value(node.right)])
         if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
