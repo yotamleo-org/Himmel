@@ -384,6 +384,9 @@ SUITE_ROTATE="${SUITE_ROTATE:-1}"
 SUITE_LOCK="${SUITE_LOCK:-1}"
 SUITE_LOCK_TTL=$(_suite_num SUITE_LOCK_TTL "${SUITE_LOCK_TTL:-14400}" 14400)
 SUITE_LOCK_DIR="${SUITE_LOCK_DIR:-}"
+sem_rank=5
+[ "${SUITE_FINAL_CHECK:-}" != 1 ] || sem_rank=4
+unset SUITE_FINAL_CHECK
 
 SUITE_QUEUE_TTL=$(_suite_num SUITE_QUEUE_TTL "${SUITE_QUEUE_TTL:-$SUITE_LOCK_TTL}" "$SUITE_LOCK_TTL")
 
@@ -3378,8 +3381,14 @@ if [ "$list_only" -eq 0 ]; then
   # shellcheck disable=SC1091
   . "$REPO_ROOT/scripts/lib/suite-semaphore.sh"
   sem_rc=0
-  HIMMEL_SUITE_SLOT_DETAIL="worker=${HIMMEL_BUS_NAME:-${REPO_ROOT##*/}} range=${impacted_range:-all} suites=$slot_suite_count" \
-    suite_sem_acquire run-shell-tests "bash scripts/ci/run-shell-tests.sh <same arguments>" || sem_rc=$?
+  export HIMMEL_SUITE_SLOT_DETAIL="worker=${HIMMEL_BUS_NAME:-${REPO_ROOT##*/}} range=${impacted_range:-all} suites=$slot_suite_count"
+  sem_hint="bash scripts/ci/run-shell-tests.sh <same arguments>"
+  if [ "$SUITE_LOCK_WAIT" -gt 0 ]; then
+    suite_sem_acquire_ranked run-shell-tests "$sem_hint" "$sem_rank" || sem_rc=$?
+  else
+    suite_sem_acquire run-shell-tests "$sem_hint" || sem_rc=$?
+  fi
+  unset HIMMEL_SUITE_SLOT_DETAIL
   [ "$sem_rc" -eq 0 ] || exit "$sem_rc"
   scan_root_abort_if_vanished
 fi

@@ -1949,6 +1949,104 @@ else
     fail "heavy-lint cap: holders timed out=$HWAIT (want 0), third heavy rc=$HRC (want 75), fast suite rc=$FRC (want 0)"
 fi
 
+RS_FIX="$SCRATCH/rs-fixture"
+mkdir -p "$RS_FIX"
+printf '#!/usr/bin/env bash\nsleep 2\n' >"$RS_FIX/test-slow.sh"
+rs_run() {
+    env -u HIMMEL_SUITE_SLOT_HELD -u HIMMEL_SUITE_LOCK_HELD -u SUITE_LOCK -u HIMMEL_SUITE_SLOT_TTL -u SUITE_FINAL_CHECK \
+        HIMMEL_SUITE_SEMAPHORE_DIR="$SEM" HIMMEL_SUITE_SLOTS=1 SUITE_LOCK_DIR="$RB/lock" \
+        TMPDIR="$SCRATCH" HIMMEL_RUNTIME_PREFLIGHT=0 "$@" \
+        bash "$RUNNER" "$RS_FIX" </dev/null >"$RB/rs.out" 2>&1
+}
+rs_locked() { compgen -G "$RB/lock*" >/dev/null; }
+rs_label() { sed -n 's/^label=//p' "$SEM/slot-1/owner" 2>/dev/null; }
+rs_first() { rq_acquired W || [ "$(rs_label)" = run-shell-tests ]; }
+
+rs_order_row() {
+    local first=W rs
+    rq_new "runner order"
+    rq_hold
+    rq_enq W 5 ''
+    rs_run SUITE_FINAL_CHECK=1 SUITE_LOCK_WAIT=60 HIMMEL_SUITE_SLOT_POLL=15 &
+    rs=$!
+    BG_PIDS="$BG_PIDS $rs"
+    rq_until rs_locked
+    sleep 3
+    rq_release H
+    rq_until rs_first
+    rq_acquired W || first=runner
+    rq_check "first grant after the release went to $first" [ "$first" = runner ]
+    rq_release W
+    wait "$rs"
+    rq_eq 'runner exit' "$?" 0
+    rq_until rq_acquired W
+    rq_end
+}
+rq_pass_row "run-shell-tests.sh as the final check takes the freed slot ahead of a queued rank 5 waiter" rs_order_row
+
+rs_has_ticket() { compgen -G "$QD/t.$1.*" >/dev/null; }
+rs_rank_row() {
+    local rs value
+    for value in '' yes; do
+        rq_new "runner rank [$value]"
+        rq_hold
+        rs_run SUITE_FINAL_CHECK="$value" SUITE_LOCK_WAIT=60 &
+        rs=$!
+        BG_PIDS="$BG_PIDS $rs"
+        rq_until rs_has_ticket '[0-9]'
+        rq_check "SUITE_FINAL_CHECK=[$value] queued at rank 5" rs_has_ticket 5
+        rq_release H
+        wait "$rs"
+        rq_eq 'runner exit' "$?" 0
+        rq_end || return 1
+    done
+}
+rq_pass_row "run-shell-tests.sh with only a wait budget queues at rank 5" rs_rank_row
+
+rs_env_row() {
+    local rc fix="$RS_FIX"
+    rq_new "runner env"
+    RS_FIX="$RB/fixture"
+    mkdir -p "$RS_FIX"
+    # shellcheck disable=SC2016  # expands in the fixture suite
+    printf 'echo "seen=${SUITE_FINAL_CHECK-unset}"; exit 1\n' >"$RS_FIX/test-env.sh"
+    rs_run SUITE_FINAL_CHECK=1; rc=$?
+    RS_FIX="$fix"
+    rq_eq 'runner exit' "$rc" 1
+    rq_check 'the suite saw no SUITE_FINAL_CHECK' grep -q 'seen=unset' "$RB/rs.out"
+    rq_end
+}
+rq_pass_row "run-shell-tests.sh does not pass SUITE_FINAL_CHECK on to a suite" rs_env_row
+
+rs_aging_row() {
+    local i pos
+    rq_new "rank 5 aging"
+    rq_hold
+    rq_mut ''
+    rq_enq W 5 ''
+    for i in 1 2 3 4 5 6; do rq_enq "F$i" 4 ''; done
+    rq_release H
+    rq_drain 8
+    pos=$(rq_order | tr ' ' '\n' | sed -n '/^W$/=')
+    rq_eq 'rank 4 grants before the oldest rank 5 waiter' "$((pos - 2))" 4
+    rq_end
+}
+MUT_NOAGE="$MUT_DIR/no-aging.sh"
+printf 'SUITE_SEM_QUEUE_K=1000\n' >"$MUT_NOAGE"
+rq_pass_row "a rank 5 waiter is granted after 4 rank 4 final checks overtook it" rs_aging_row
+rq_control "rank 5 aging" "without aging" rs_aging_row "$MUT_NOAGE"
+
+rs_expiry_row() {
+    local rc
+    rq_new "runner expiry"
+    rq_hold
+    rs_run SUITE_LOCK_WAIT=3; rc=$?
+    rq_eq 'runner exit' "$rc" 75
+    rq_check 'no queue ticket left' rq_no_tickets
+    rq_end
+}
+rq_pass_row "run-shell-tests.sh whose wait budget is spent exits 75 and leaves no queue ticket" rs_expiry_row
+
 if [ "$FAILED" -eq 0 ]; then
     echo "OK: all $CASES cases passed"
     exit 0
