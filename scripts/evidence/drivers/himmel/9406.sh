@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-# evidence: test-auto-go-e.sh and test-impacted-suites-b.sh are planned on a PR, each parent suite refuses an unknown part, and the shard ledger carries at least 500 s for test-next-dispatchable.sh.
-# mutate: scripts/handover/chief-kit/test-auto-go-e.sh:5
-# not-shown: the suites' own rows, which take minutes and run under quiet-run in the PR proof, and the shard wall times, which only a CI run measures
+# evidence: the two new suite parts are planned on a PR, each parent suite refuses an unknown part, and the shard ledger carries at least 500 s for the next-dispatchable suite.
+# verify: fix
+# mutate: scripts/ci/suite-durations.tsv::scripts/handover/chief-kit/test-next-dispatchable.sh
+# not-shown: the suites' own rows, which take minutes and run under quiet-run in the PR proof, and the shard wall times, which only a CI run measures (https://docs.github.com/en/actions)
 set -u
 
 kit=scripts/handover/chief-kit
 e="$kit/test-auto-go-e.sh"
 b=scripts/cr/test-impacted-suites-b.sh
+row=$(awk -F'\t' -v s="$kit/test-next-dispatchable.sh" '$1 == s { print $2 }' scripts/ci/suite-durations.tsv)
 if [ ! -f "$e" ] || [ ! -f "$b" ]; then
     echo "EVIDENCE-CLAIM fails: split-suite-absent"
     exit 1
@@ -37,7 +39,6 @@ for suite in "$kit/test-auto-go.sh" scripts/cr/test-impacted-suites.sh; do
 done
 
 echo "== the shard ledger row"
-row=$(awk -F'\t' -v s="$kit/test-next-dispatchable.sh" '$1 == s { print $2 }' scripts/ci/suite-durations.tsv)
 echo "   test-next-dispatchable.sh ${row:-none}"
 [ "${row:-0}" -ge 500 ] || bad="$bad ledger-row-${row:-none}"
 
