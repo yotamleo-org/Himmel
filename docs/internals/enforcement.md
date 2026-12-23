@@ -1488,8 +1488,9 @@ critic round (decisions 804 to 806).
   without asking for a spec:
   - `design`: a key that is core by its label only, on a docs-only worker. This is
     the worker that writes the spec.
-  - `emergency`: a Bug at Highest or Blocker, or a `red-main` or `regression`
-    label. A red main cannot wait for a critic round.
+  - `emergency`: a `red-main` or `regression` label. A red main cannot wait for
+    a critic round. A priority alone exempts nothing; an operator waive-spec
+    record waives the spec.
 - **Gated kinds.** `operator` (a `core-bypass` record), `bug` (any other Bug)
   and `grandfathered` (a `core-snapshot` record) are gated (decision 857). They
   are listed in `SPEC_GATED_KINDS` in `scripts/jira/src/release/core.ts`.
@@ -1510,8 +1511,10 @@ critic round (decisions 804 to 806).
   the key as a `DESIGN` row. One exception: `brief-lint.sh` passes a relaunch
   of a doc that has run (or of a `-RESUME.md` successor whose one predecessor
   has run) when an open PR on its own GitHub origin names the key, and logs a
-  `relaunch-exempt` row; a read that fails refuses. `ready-check.sh`, `go.sh` and
-  `merge-on-green.sh` do not read core-check, so a PR already open still merges.
+  `relaunch-exempt` row; a read that fails refuses. Prepublish `check`,
+  `worker-pr-open.sh` (on create) and Check 23 of `ready-check.sh` refuse too,
+  all through `scripts/lib/core-spec-gate.sh`. A direct `gh pr create` is not
+  gated there; Check 23 still refuses the merge.
 - **Recording a reviewed spec.** The chief runs
   `jira release operator spec-review <release> --keys <K> --spec <spec> --plan <plan> --verdict <critic file>`.
   A CLEAN round is recorded in the critic file and the row only, never in the
