@@ -205,6 +205,35 @@ reuse() {
     done < "$tmp/latest"
 }
 
+station_runner() {
+    SUITE_TIER_MODE=all SUITE_REPORT_PR="" SUITE_CHANGED_SINCE="" SUITE_MANIFEST="" SUITE_IMPACTED_FROM_BASE="" SUITE_LOCK_WAIT="${SUITE_LOCK_WAIT:-600}" \
+        env -u GIT_NO_REPLACE_OBJECTS bash scripts/ci/run-shell-tests.sh "$@"
+}
+offbox_batch() {
+    local client=$anchor/cr/pr-check-offbox.sh jobs suite verdict code rc=0
+    local -a caps=(--cap SUITE_RUN_BUDGET=3000)
+    bash "$client" enabled || return 0
+    : >> "$log" || return 1
+    awk -v tip="$tip" 'FILENAME==ARGV[1] {seen[$0];next} FILENAME==ARGV[2] {if ($1==tip) last[$2]=$3;next} /\.sh$/ && !($0 in seen) && !last[$0]' \
+        "$tmp/passed" "$log" "$1" > "$tmp/offbox-list" || return 1
+    [ -s "$tmp/offbox-list" ] || return 0
+    if [ -n "${SUITE_PARALLEL_DENY:-}" ]; then echo "OFFBOX none: SUITE_PARALLEL_DENY is set" >&2; return 0; fi
+    if ! jobs=$(station_runner --print-jobs .); then echo "OFFBOX none: the runner gave no number of jobs" >&2; return 0; fi
+    [ -z "${SUITE_TIMEOUT:-}" ] || caps+=(--cap "SUITE_TIMEOUT=$SUITE_TIMEOUT")
+    bash "$client" run --mode batch --base "$mb" --head "$tip" --list "$tmp/offbox-list" --jobs "$jobs" --out "$tmp/offbox" "${caps[@]}" || return 0
+    while IFS=$'\t' read -r suite verdict code _; do
+        printf '%s %s %s\n' "$tip" "$suite" "$code" >> "$log" || return 1
+        if [ "$verdict" = pass ]; then
+            printf '%s\n' "$suite" >> "$tmp/passed" || return 1
+            printf '[OFFBOX] %s\n' "$suite"
+        else
+            printf '%s\n' "$suite" >> "$tmp/failed" || return 1
+            awk -v s="$suite" '/^(\[|== )/ {show = $1=="[FAIL]" && $2==s} show' "$tmp/offbox/canary.log"
+            rc=1
+        fi
+    done < "$tmp/offbox/verdicts" || return 1
+    return "$rc"
+}
 shell_batch() {
     local list=$1 suite reason rc=0
     shift
@@ -213,8 +242,7 @@ shell_batch() {
     while IFS= read -r suite; do
         case "$suite" in *.sh) set -- "$@" --skip-extra "$suite" ;; esac
     done < "$tmp/passed"
-    SUITE_TIER_MODE=all SUITE_REPORT_PR="" SUITE_CHANGED_SINCE="" SUITE_MANIFEST="" SUITE_IMPACTED_FROM_BASE="" SUITE_LOCK_WAIT="${SUITE_LOCK_WAIT:-600}" \
-        env -u GIT_NO_REPLACE_OBJECTS bash scripts/ci/run-shell-tests.sh "$@" --only-list "$tmp/run" > "$tmp/results" 2>&1 || rc=$?
+    station_runner "$@" --only-list "$tmp/run" > "$tmp/results" 2>&1 || rc=$?
     if [ "$rc" = 5 ] || [ "$rc" = 75 ]; then
         cat "$tmp/results"
         suite_deferred=1
@@ -409,7 +437,11 @@ suites() {
         fi
     fi
     fast_bad=$bad
-    shell_batch "$tmp/local" --impacted "$mb..$tip" . || bad=1
+    if offbox_batch "$tmp/local"; then
+        shell_batch "$tmp/local" --impacted "$mb..$tip" . || bad=1
+    else
+        bad=1
+    fi
     if [ "$fast_bad" = 1 ]; then suite_deferred=0; fi
     [ "$suite_deferred" = 0 ] || return 1
     nonshell_batch "$tmp/local" || bad=1

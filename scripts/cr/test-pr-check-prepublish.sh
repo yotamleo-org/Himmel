@@ -26,6 +26,7 @@ inventory() {
 mkdir -p "$HIMMEL_REPO/scripts/"{cr,handover/chief-kit,evidence}
 cp -R "$root/scripts/lib" "$HIMMEL_REPO/scripts/"
 cp "$root/scripts/cr/pr-check-prepublish.sh" "$tool"
+cp "$root/scripts/cr/pr-check-offbox.sh" "$HIMMEL_REPO/scripts/cr/"
 printf '%s\n' '#!/usr/bin/env bash' 'echo "cgroup $*" >> "$LOG"' 'shift 3' 'exec "$@"' > "$HIMMEL_REPO/scripts/lib/cgroup-run.sh"
 inventory "$root/.github/workflows/ci.yml" || fail "range gate inventory drift"
 echo 'run: bash scripts/new.sh --range main' > "$tmp/drift"
@@ -256,6 +257,322 @@ test('local', () => { appendFileSync(process.env.LOG, 'ran unit\n'); if (process
 UNIT
 commit fixture
 git push -q origin main
+ox=$tmp/ox
+oxa=$ox/anchor
+OX_CASES="offbox-pass-takes-no-slot offbox-jobs offbox-jobs-unknown offbox-receipt-format offbox-red offbox-red-then-station offbox-skip
+offbox-skip-inside-pass offbox-partial offbox-fails-then-station offbox-fails-then-defers offbox-planted-result offbox-unlisted offbox-drivers-local"
+ox_stand_in() { printf '#!/bin/sh\necho stand-in\n' > "$1" && chmod +x "$1"; }
+ox_pin() {
+    local sum
+    sum=$(sha256sum "$ox/tools/$3" | cut -d ' ' -f 1) && mkdir -p "$oxa/${1%/*}" &&
+        sed "s/\($2\)[0-9a-f]\{64\}/\1$sum/" "$root/$1" > "$oxa/$1"
+}
+ox_suite() { printf '#!/usr/bin/env bash\n%s\n' "$2" > "$ox/tree/scripts/t/test-$1.sh"; }
+ox_setup() {
+    local d=$ox/make s
+    mkdir -p "$ox/tools" "$ox/tree" "$d/node/bin" "$d/zip/bun-linux-x64" "$d/wheel/shellcheck_py-1.data/scripts" &&
+        ox_stand_in "$d/node/bin/node" && tar -cJf "$ox/tools/node" -C "$d" node &&
+        ox_stand_in "$d/zip/bun-linux-x64/bun" && (cd "$d/zip" && python3 -m zipfile -c "$ox/tools/bun" bun-linux-x64/) &&
+        ox_stand_in "$d/wheel/shellcheck_py-1.data/scripts/shellcheck" && (cd "$d/wheel" && python3 -m zipfile -c "$ox/tools/shellcheck" shellcheck_py-1.data/) &&
+        ox_stand_in "$ox/tools/shfmt" || return 1
+    git archive main scripts docs | tar -xf - -C "$ox/tree" && rm -rf "$ox/tree/scripts/ci" "$ox/tree/scripts/sample" "$ox/tree/scripts/unit" &&
+        cp -R "$root/scripts/ci" "$ox/tree/scripts/ci" &&
+        find "$ox/tree/scripts" -type f \( -name 'test-*' -o -name '*.test.*' \) -exec rm -f {} + &&
+        git archive main scripts/ci | tar -xf - -C "$ox/tree" && mkdir -p "$ox/tree/scripts/t" "$ox"/tree/{templates,marketplace,packaging} || return 1
+    touch "$ox"/tree/{templates,marketplace,packaging}/kept
+    {
+        printf '%s\n' '#!/usr/bin/env bash' 'if [ -n "${OX_STATION:-}" ]; then' \
+            '    case " $* " in *" --print-jobs "*) [ -z "${OX_NO_JOBS:-}" ] || exit 1 ;; *) cat "${!#}" >> "$OX_STATION" ;; esac' 'fi'
+        cat "$root/scripts/ci/run-shell-tests.sh"
+    } > "$ox/tree/scripts/ci/run-shell-tests.sh"
+    printf 'scripts/t/test-daily.sh\tdaily\tfixture\n' > "$ox/tree/scripts/ci/suite-tiers.tsv"
+    for s in ok ok2 unlisted daily; do ox_suite "$s" 'exit 0'; done
+    ox_suite red 'echo "expected 3 got 4"; exit 7'
+    ox_suite guestred 'case "$HOME" in */himmel-offbox/*) exit 7 ;; esac'
+    ox_suite skipin 'echo "SKIP x"'
+    ox_suite flip '[ -z "${OX_FLIP:-}" ]'
+    chmod +x "$ox/tree/scripts/t/"*.sh
+    mkdir -p "$ox/tree/scripts/cr"
+    cat > "$ox/tree/scripts/cr/impacted-suites.sh" <<'OXLIST'
+case "$1" in
+    --plan) for s in $OX_LIST; do echo "LOCAL scripts/t/test-$s.sh (changed)"; done; echo 'impacted-suites: plan 0 fast-local' ;;
+    --check)
+        for s in $OX_LIST; do grep -Eq "^SUITE scripts/t/test-$s\.sh = (PASS|SKIP .+)\$" "$4" || exit 1; done
+        printf '{"kind":"impacted","head":"%s","branch":"topic","status":"ok"}\n' "$(git rev-parse HEAD)" >> .git/cr-critic-scores.jsonl
+        cat "$4" ;; # read-sink-ok: test stub; $4 is the verdicts file the script under test wrote in its own scratch folder
+    *) for s in $OX_LIST; do echo "scripts/t/test-$s.sh"; done ;;
+esac
+OXLIST
+    (cd "$ox/tree" && git init -q -b main . && git add -A && git -c user.name=t -c user.email=t@localhost commit -qm base) &&
+        git clone -q --bare "$ox/tree" "$ox/public.git" && git clone -q "$ox/public.git" "$ox/template" &&
+        git -C "$ox/template" remote set-url origin https://github.com/acme/repo.git || return 1
+
+    cp -R "$HIMMEL_REPO" "$oxa" && mkdir -p "$oxa/scripts/"{ci,vm,hooks/lib} && cp -R "$root/scripts/vm/boat" "$oxa/scripts/vm/" &&
+        cp "$root/scripts/hooks/lib/hook-jq.sh" "$oxa/scripts/hooks/lib/" && cp "$ox/tree/scripts/cr/impacted-suites.sh" "$root/scripts/cr/pr-check-offbox.guest.sh" "$oxa/scripts/cr/" &&
+        ox_pin scripts/machine-setup/installer-pins.sh 'NODE_TARBALL_SHA256="' node && ox_pin scripts/station-ops/gcp-worker.sh 'BUN_SHA256=' bun &&
+        ox_pin .github/workflows/ci.yml 'shfmt_sha=' shfmt && ox_pin .github/ci-image/requirements-shellcheck.txt 'hash=sha256:' shellcheck || return 1
+    for s in ok ok2 daily red guestred skipin flip; do printf 'offbox\t%s\t%s\n' "scripts/t/test-$s.sh" "scripts/t/test-$s.sh"; done > "$oxa/scripts/ci/suite-reasons.tsv"
+}
+ox_new() {
+    local gate plan
+    C=$ox/case-$1 rc=0 CASE_NAME=$1 OX_ENV=() OX_LIST=""
+    F=$C/fake W=$C/wt
+    mkdir -p "$C/bin" "$C/real" "$F" "$C/tmp" "$C/slots" "$C/gates/gates" "$C/home/.himmel/vm/boat" "$C/home/.himmel/vm/boat-pool/prepublish" "$C/home/.himmel/state" "$C/home/.config" &&
+        cp -R "$ox/template" "$W" && cp -R "$HOME/.config/himmel" "$C/home/.config/" && cp -R "$HOME/.himmel/state/jira-mirror" "$C/home/.himmel/state/" &&
+        ln -s ../fake "$C/real/fake" && mkdir "$C/real/bin" && cp "$oxa/scripts/vm/boat/fixtures/fake-boat-cli.sh" "$C/real/bin/boat" && chmod +x "$C/real/bin/boat" || return 1
+    ox_shim boat '[ -e "${0%/*}/../log-at-first-call" ] || cp "${0%/*}/../log" "${0%/*}/../log-at-first-call"
+exec "${0%/*}/../real/bin/boat" "$@"'
+    ox_shim curl 'url="${!#}"
+while [ "$#" -gt 1 ]; do [ "$1" != -o ] || to="$2"; shift; done
+case "$url" in
+    https://nodejs.org/*) f=node ;; https://github.com/oven-sh/bun/*) f=bun ;; https://github.com/mvdan/sh/*) f=shfmt ;;
+    https://files.pythonhosted.org/*/shellcheck_py-*) f=shellcheck ;; *) exit 22 ;;
+esac
+cp "'"$ox"'/tools/$f" "$to"'
+    : > "$C/log"
+    echo "$$" > "$C/home/.himmel/vm/boat-pool/prepublish/watcher.pid"
+    echo object > "$F/json"
+    echo '{"policy":{"PREPUBLISH_OFFBOX":"boat"}}' > "$C/home/.himmel/config.json"
+    printf '[url "file://%s/public.git"]\n\tinsteadOf = https://github.com/acme/repo.git\n[protocol "file"]\n\tallow = always\n' "$ox" > "$C/home/.gitconfig"
+    jq -cn --arg e "$C/gates" '{account_id: "acct_1", plan: "trial", evidence_dir: $e}' > "$C/home/.himmel/vm/boat/config.json"
+    for gate in go-live oc1 oc4 oc5; do
+        plan=both
+        [ "$gate" != oc1 ] || plan=trial
+        jq -cn --arg g "$gate" --arg p "$plan" '{gate: $g, decision: "yes", account_id: "acct_1", plan: $p, date: "2026-01-02T09:00:00Z", recorded_by: "operator"}' > "$C/gates/gates/$gate.json"
+    done
+    jq -cn '{canStart: true, nextStartDollars: 0, activeSandboxes: 0, maxActiveSandboxes: 100, sandboxPlanKey: "trial", keepGoing: {mode: "fail"},
+        trialComputeUsedSeconds: 0, trialComputeCapSeconds: 90000,
+        starts: {minute: {limit: 100, used: 0}, hour: {limit: 100, used: 0}, day: {limit: 200, used: 0}}}' > "$F/limits.json"
+    git -C "$W" checkout -q -b topic && ox_write note.txt changed
+}
+ox_shim() { printf '#!/usr/bin/env bash\n%s\n' "$2" > "$C/bin/$1" && chmod +x "$C/bin/$1"; }
+ox_write() {
+    mkdir -p "$(dirname "$W/$1")" && printf '%s\n' "$2" > "$W/$1" && git -C "$W" add -A && git -C "$W" -c user.name=t -c user.email=t@localhost commit -qm "$1" &&
+        tip=$(git -C "$W" rev-parse HEAD)
+}
+ox_env() {
+    (cd "$W" && env -i PATH="$C/bin:$PATH" HOME="$C/home" TMPDIR="$C/tmp" HIMMEL_TMP_ROOT="$C/tmp" HIMMEL_REPO="$oxa" LOG="$C/log" TRACKER=jira \
+        JIRA_PROJECT_KEY="$JIRA_PROJECT_KEY" REAL_RECORD="$REAL_RECORD" OX_LIST="$OX_LIST" OX_STATION="$C/station" HIMMEL_SUITE_SEMAPHORE_DIR="$C/slots" HIMMEL_SUITE_SLOTS=1 \
+        SUITE_LOCK_DIR="$C/scan" SUITE_HOST_LOCK="$C/host" SUITE_LOCK_WAIT=1 ${OX_ENV[@]+"${OX_ENV[@]}"} "$@")
+}
+ox_fail() { echo "FAIL $CASE_NAME: $*"; tail -n 25 "$C/out" | sed 's/^/    /'; exit 1; }
+ox_check() {
+    local want=$1
+    rc=0
+    ox_env "$BASH" "$oxa/scripts/cr/pr-check-prepublish.sh" check --title-file "$title" --body-file "$body" > "$C/out" 2>&1 || rc=$?
+    [ "$rc" = "$want" ] || ox_fail "expected exit $want, got $rc"
+}
+ox_hold() {
+    mkdir "$C/slots/slot-1"
+    printf 'pid=%s\nidentity=\nlabel=held\nstarted=%s\n' "$$" "$(date +%s)" > "$C/slots/slot-1/owner"
+}
+ox_down() { ox_shim boat 'echo "$*" >> "${0%/*}/../down.log"; exit 1'; }
+ox_says() { grep -qF -- "$1" "$C/out" || ox_fail "no line '$1'"; }
+ox_station() {
+    local got="" want=""
+    [ ! -e "$C/station" ] || got=$(cat "$C/station")
+    [ "$#" = 0 ] || want=$(printf 'scripts/t/test-%s.sh\n' "$@")
+    [ "$got" = "$want" ] || ox_fail "the station was asked for: ${got:-nothing}"
+}
+ox_receipts() {
+    local got="" want="" r
+    [ ! -e "$W/.git/cr-prepublish/topic.suites" ] || got=$(cat "$W/.git/cr-prepublish/topic.suites")
+    for r in "$@"; do want="$want$tip scripts/t/test-${r%=*}.sh ${r#*=}"$'\n'; done
+    [ "$got" = "${want%$'\n'}" ] || ox_fail "receipts: ${got:-none}"
+}
+ox_cert() { if [ "$1" = yes ]; then [ -f "$W/.git/cr-prepublish/topic" ]; else [ ! -e "$W/.git/cr-prepublish/topic" ]; fi || ox_fail "certificate wanted: $1"; }
+ox_runs() { [ "$(grep -c '^exec .*guest\.sh' "$F/calls.log" 2> /dev/null)" = "$1" ] || ox_fail "sandbox runs wanted: $1, calls: $(cat "$F/calls.log" 2> /dev/null)"; }
+ox_audit() { [ "$(tail -n 1 "$W/.git/offbox-runs.jsonl" | jq -r "$1")" = "$2" ] || ox_fail "audit $1: $(cat "$W/.git/offbox-runs.jsonl")"; }
+ox_payload() { find "$F/sandboxes" -type f -path "*/himmel-payload/$1" -exec cat {} +; }
+ox_guest() { find "$F/sandboxes" -type f -path "*/himmel-offbox/run/result/$1" -exec cat {} +; }
+ox_guest_has() { grep -q "$2" < <(ox_guest "$1"); }
+
+ox_case_offbox_pass_takes_no_slot() {
+    OX_LIST="ok ok2"
+    ox_hold
+    ox_check 0
+    ox_station
+    ox_receipts ok=0 ok2=0
+    [ "$(grep '^\[OFFBOX\]' "$C/out")" = "$(printf '[OFFBOX] scripts/t/test-%s.sh\n' ok ok2)" ] || ox_fail "the [OFFBOX] lines"
+    ox_cert yes
+    ox_env "$BASH" "$oxa/scripts/cr/pr-check-prepublish.sh" verify --branch topic --tip "$tip" --title-file "$title" --body-file "$body" > "$C/out" 2>&1 || ox_fail "verify refused the certificate"
+}
+ox_case_offbox_jobs() {
+    local n want
+    OX_LIST=ok
+    for n in "" 3; do
+        [ -z "$n" ] || OX_ENV=(SUITE_JOBS="$n")
+        want=$(ox_env bash scripts/ci/run-shell-tests.sh --print-jobs . 2> /dev/null)
+        [ -n "$want" ] && { [ -z "$n" ] || [ "$want" = 3 ]; } || ox_fail "control: --print-jobs says '$want'"
+        rm -rf "$W/.git/cr-prepublish"
+        ox_check 0
+        [ "$(ox_payload meta | grep '^jobs=')" = "jobs=$want" ] || ox_fail "the guest got $(ox_payload meta | grep '^jobs='), the station uses $want"
+    done
+    ox_station
+    ox_runs 2
+}
+ox_case_offbox_jobs_unknown() {
+    local seam
+    OX_LIST=ok
+    printf 'scripts/t/test-ok.sh fixture\n' > "$C/deny"
+    for seam in OX_NO_JOBS=1 SUITE_PARALLEL_DENY="$C/missing" SUITE_PARALLEL_DENY="$C/deny"; do
+        OX_ENV=("$seam")
+        rm -rf "$W/.git/cr-prepublish" "$C/station"
+        ox_check 0
+        [ ! -e "$F/calls.log" ] || ox_fail "$seam: a CLI call"
+        ox_station ok
+        ox_receipts ok=0
+    done
+}
+ox_case_offbox_receipt_format() {
+    OX_LIST="ok red"
+    ox_check 1
+    ox_receipts ok=0 red=7
+    awk 'NF != 3 {exit 1}' "$W/.git/cr-prepublish/topic.suites" || ox_fail "a receipt without three fields"
+    ox_audit .sandbox bx_fake1
+    if grep -rq bx_fake "$W/.git/cr-prepublish"; then ox_fail "a receipt names the place of the run"; fi
+}
+ox_case_offbox_red() {
+    OX_LIST="red unlisted"
+    ox_check 1
+    ox_receipts red=7
+    ox_says '[FAIL] scripts/t/test-red.sh (rc=7, '
+    ox_says 'expected 3 got 4'
+    ox_says 'FAIL suites:'
+    ox_station
+    ox_cert no
+}
+ox_case_offbox_red_then_station() {
+    OX_LIST="guestred ok"
+    ox_check 1
+    ox_receipts guestred=7 ok=0
+    ox_check 0
+    ox_runs 1
+    ox_station guestred
+    ox_receipts guestred=7 ok=0 guestred=0
+    ox_cert yes
+}
+ox_case_offbox_skip() {
+    OX_LIST="daily ok"
+    ox_check 0
+    ox_guest_has log '^\[SKIP\] scripts/t/test-daily\.sh' || ox_fail "control: the sandbox did not skip it"
+    ox_receipts ok=0
+    ox_station daily
+    ox_says 'SUITE scripts/t/test-daily.sh = SKIP '
+}
+ox_case_offbox_skip_inside_pass() {
+    OX_LIST="skipin ok"
+    ox_check 0
+    ox_guest_has manifest '^ran 0 scripts/t/test-skipin\.sh$' || ox_fail "control: no 'ran 0' row"
+    ox_guest_has log '^\[PASS\] scripts/t/test-skipin\.sh' || ox_fail "control: no [PASS] line"
+    ox_guest_has log '^ skipped=1 ' || ox_fail "control: the summary counts no skip"
+    [ "$(ox_guest fail-logs/skip-passes.txt)" = scripts/t/test-skipin.sh ] || ox_fail "control: not in skip-passes.txt"
+    ox_station skipin
+    ox_receipts ok=0 skipin=0
+    if grep -Fxq '[OFFBOX] scripts/t/test-skipin.sh' "$C/out"; then ox_fail "a pass with a skip counted"; fi
+}
+ox_case_offbox_partial() {
+    OX_LIST="ok ok2"
+    cat > "$F/rewrite-exec" << 'EDIT'
+#!/usr/bin/env bash
+d=${0%/*}
+awk '/^OFFBOX1 / {printf "%s", $3}' | base64 --decode | jq -c '.files.manifest |= (@base64d | sub("ran 0 [^\n]*test-ok2.sh\n"; "") | @base64)' | base64 | tr -d '\n' > "$d/frame"
+printf 'OFFBOX1 %s %s\n' "$(sha256sum < "$d/frame" | cut -d ' ' -f 1)" "$(cat "$d/frame")"
+exit "$1"
+EDIT
+    chmod +x "$F/rewrite-exec"
+    ox_check 0
+    ox_audit '.none | join(" ")' scripts/t/test-ok2.sh
+    ox_station ok2
+    ox_receipts ok=0 ok2=0
+}
+ox_case_offbox_fails_then_station() {
+    OX_LIST="ok ok2"
+    ox_down
+    ox_check 0
+    ox_says 'OFFBOX none: '
+    [ -s "$C/down.log" ] || ox_fail "control: the CLI was not called"
+    ox_station ok ok2
+    ox_receipts ok=0 ok2=0
+    ox_cert yes
+}
+ox_case_offbox_fails_then_defers() {
+    OX_LIST="ok ok2"
+    ox_down
+    ox_hold
+    ox_check 75
+    ox_says 'OFFBOX none: '
+    ox_says 'DEFER suites: suite slots busy after 1s'
+    ox_receipts
+    ox_cert no
+}
+ox_case_offbox_planted_result() {
+    local d
+    OX_LIST=flip
+    echo scripts/t/test-flip.sh > "$C/list"
+    ox_env "$BASH" "$oxa/scripts/cr/pr-check-offbox.sh" run --mode batch --base "$(git -C "$W" rev-parse origin/main)" --head "$tip" \
+        --list "$C/list" --jobs 1 --out "$C/offbox" > "$C/out" 2>&1 || ox_fail "control: the green run"
+    grep -q $'^scripts/t/test-flip.sh\tpass\t0\t' "$C/offbox/verdicts" || ox_fail "control: no pass verdict"
+    for d in "$W/.git" "$C/tmp"; do cp -R "$C/offbox" "$d/offbox"; done
+    ox_down
+    OX_ENV=(OX_FLIP=1)
+    ox_check 1
+    ox_says 'OFFBOX none: '
+    ox_station flip
+    ox_receipts flip=1
+    ox_cert no
+}
+ox_case_offbox_unlisted() {
+    OX_LIST="unlisted ok"
+    ox_check 0
+    [ "$(ox_payload list)" = scripts/t/test-ok.sh ] || ox_fail "sent: $(ox_payload list)"
+    ox_station unlisted
+    ox_receipts ok=0 unlisted=0
+}
+ox_case_offbox_drivers_local() {
+    local side
+    OX_LIST=ok
+    command -v bwrap > /dev/null || ox_shim bwrap 'exit 1'
+    ox_write scripts/t/code.sh 'echo work'
+    ox_write scripts/evidence/drivers/himmel/1.sh '#!/usr/bin/env bash
+# evidence: demo
+# not-shown: nothing
+# verify: fix
+# mutate: scripts/t/code.sh::echo work
+: x'
+    OX_ENV=(DECIDE=required)
+    ox_check 0
+    ox_says 'PASS evidence'
+    ox_runs 1
+    for side in before after mutant; do grep -q "^record .*--side $side " "$C/log-at-first-call" || ox_fail "the $side side did not run before the first CLI call"; done
+    [ "$(grep -c '^record ' "$C/log")" = "$(grep -c '^record ' "$C/log-at-first-call")" ] || ox_fail "the driver ran again after the first CLI call"
+    [ -n "$(ox_guest log)" ] && [ "$(ox_payload list)" = scripts/t/test-ok.sh ] || ox_fail "sent: $(ox_payload list)"
+    if ox_guest_has log evidence/drivers; then ox_fail "a driver path is in the guest's run"; fi
+}
+offbox_cases() {
+    local c n=0 bad=0
+    for c in "$@"; do
+        case " $OX_CASES " in *[[:space:]]"$c"[[:space:]]*) ;; *) echo "FAIL unknown case $c"; return 1 ;; esac
+    done
+    if [ "$(uname -s)" != Linux ] || [ "$(id -u)" = 0 ]; then echo "SKIP the off-box cases: the guest needs Linux and a user other than root"; return 0; fi
+    ox_setup || { echo "FAIL off-box set-up"; return 1; }
+    for c in "$@"; do
+        (ox_new "$c" || exit 1; "ox_case_${c//-/_}"; echo "PASS $c") > "$ox/$c.log" 2>&1 &
+        n=$((n + 1))
+        [ $((n % 4)) != 0 ] || wait
+    done
+    wait
+    for c in "$@"; do
+        cat "$ox/$c.log"
+        grep -Fxq "PASS $c" "$ox/$c.log" || bad=1
+    done
+    grep -h '^FAIL ' "$ox"/offbox-*.log
+    return "$bad"
+}
+# shellcheck disable=SC2086
+if ! (trap - ERR EXIT; set +E; if [ "$#" -gt 0 ]; then offbox_cases "$@"; else offbox_cases $OX_CASES; fi); then fail "off-box cases"; fi
+[ "$#" = 0 ] || exit 0
+
 git checkout -q -B topic
 echo work > scripts/sample/code
 echo 'exit 8' >> scripts/sample/test-extra.sh
