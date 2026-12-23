@@ -170,6 +170,8 @@ mk_anchorless_tree() {
   cp "$HERE/../../lib/chokepoint-seam-guard.sh" "$dst/scripts/lib/chokepoint-seam-guard.sh"
 }
 LAUNCH_TREE="$tmp/launch-tree"; mk_anchorless_tree "$LAUNCH_TREE"
+check 'fleet isolation: the runtime reads the suite slots and home, not a live fleet' "$tmp/pinned-fleet-slots $tmp/pinned-home" \
+  "$(XDG_RUNTIME_DIR="$tmp/fake-live-fleet" python3 -I -B -c 'import sys, pathlib; sys.path.insert(0, sys.argv[1]); import fleet_runtime; print(fleet_runtime.slots_root(), pathlib.Path.home())' "$LAUNCH_TREE/scripts/lib" 2>&1)"
 
 fleet_target="$tmp/fleet-target.sh"
 cat > "$fleet_target" <<'FLEET_TARGET'
