@@ -86,6 +86,7 @@
 # PreToolUse, a structured hookSpecificOutput.permissionDecision on stdout —
 # same idiom as guard-worker-wakeup.sh; for PreCompact, {"decision":"block"}).
 set -uo pipefail
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "guard-worker-context-handoff.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 
 [ "${HIMMEL_CONSOLE_LEG:-0}" = "1" ] || exit 0
 [ -n "${HIMMEL_CONSOLE_NAME:-}" ] || exit 0

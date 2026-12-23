@@ -54,6 +54,7 @@
 #
 # Hook I/O: JSON on stdin; exit 0 allow, exit 2 refuse (stderr shown).
 set -uo pipefail
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "guard-t3-thread-tools.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 
 CONFIG="${HOME:-/nonexistent}/.himmel/config.json"
 T3_SETTINGS="${T3CODE_HOME:-${HOME:-/nonexistent}/.t3}/userdata/settings.json"

@@ -41,6 +41,7 @@
 # shell. bash 3.2-safe.
 # pipefail: a failed transcript scan must exit 0 (allow), not count 0 tasks.
 set -uo pipefail
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "guard-worker-cache-ttl.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 
 [ "${HIMMEL_CONSOLE_LEG:-0}" = "1" ] || exit 0
 [ "${HIMMEL_RELEASE_MANAGER:-0}" != "1" ] || exit 0
