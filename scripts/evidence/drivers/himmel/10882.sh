@@ -2,7 +2,7 @@
 # evidence: With 24 pool rows parked by a pool-disposition line and one waiting, the chief waiter's wake says dispatchable=1, a fully parked pool still wakes with dispatchable=0, and a pool with no such line counts every row.
 # verify: fix
 # mutate: scripts/handover/chief-kit/chief-wait.sh::grep -vxF -f <(printf
-# not-shown: the real tick, the real next-dispatchable pool read and a live fleet; the tick, the dispatcher and the bank verdict are stubs, and the tick line's dispatchable= field is covered by the parked tick suite (https://github.com/yotamleo-org/Himmel/blob/main/scripts/handover/chief-kit/next-dispatchable.sh)
+# not-shown: the real tick, the real next-dispatchable pool read and a live fleet; the tick, the dispatcher and the bank verdict are stubs, and the tick line's dispatchable= field is covered by the parked tick suite (https://github.com/yotamleo-org/Himmel)
 set -u
 
 src="$PWD/scripts/handover/chief-kit"
