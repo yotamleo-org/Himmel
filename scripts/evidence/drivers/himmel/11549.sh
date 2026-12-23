@@ -13,18 +13,18 @@ trap 'rm -rf "$work"' EXIT
 fails=""
 
 cd "$work" || exit 2
-git init -q . && git config user.email none && git config user.name t && git commit -q --allow-empty -m base || exit 2
-plugin=marketplace/plugins/himmel-ops/hooks
-mkdir -p "$plugin" || exit 2
+git init -q . && git config user.email none && git config user.name t || exit 2
+mkdir -p scripts/lint && : > scripts/lint/comment-baseline.tsv && git add scripts && git commit -q -m base || exit 2
+mkdir -p marketplace/plugins/himmel-ops/hooks && cd marketplace/plugins/himmel-ops/hooks || exit 2
 
 check() {
     local want="$1" source="$2" name="$3" rc
-    cp "$repo/$source" "$plugin/$name" && git add "$plugin/$name" || exit 2
+    cp "$repo/$source" "$name" && git add "$name" || exit 2
     bash "$repo/scripts/lint/check-new-comments.sh" --staged > /dev/null 2>&1
     rc=$?
     echo "add $name: exit $rc, expected $want"
     [ "$rc" = "$want" ] || fails="$fails $name;"
-    git rm -q --cached "$plugin/$name" || exit 2
+    git rm -q --cached "$name" || exit 2
 }
 
 check 0 .codex/codex-hook-adapter.sh codex-hook-adapter.sh
