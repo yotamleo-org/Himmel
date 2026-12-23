@@ -3239,7 +3239,7 @@ crp_repo; crp_row THR1 cr-thread-aaa imp; crp_threads "THR1|true|$CRP_POST"
 chmod 000 "$CRP_LED"
 crp_check register-then-green
 chmod 600 "$CRP_LED"
-if [ "$(id -u)" -eq 0 ]; then pass "CRT6 an unreadable ledger exits 2 (skipped: running as root)"; else assert_rc 2 "CRT6 a ledger with mode 000 exits 2"; fi
+if [ "$(id -u)" -eq 0 ]; then echo "  SKIP: CRT6 a ledger with mode 000 exits 2 (running as root)"; else assert_rc 2 "CRT6 a ledger with mode 000 exits 2"; fi
 
 crp_repo; printf '{"kind":"finding","thread_id":"THR1","head":\n' >> "$CRP_LED"; crp_threads "THR1|true|$CRP_POST"
 crp_check register-then-green

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, expect, type Page } from "@playwright/test";
 import { boot, type Harness, type TrackerKind } from "./fixtures";
+import { openArea } from "./nav-helper";
 import { randomBytes, scryptSync } from "node:crypto";
 import { stubKeyring } from "../keyring-stub";
 
@@ -186,6 +187,10 @@ for (const [tracker, shown] of [["none", true], ["local", false], ["jira", true]
     await expect.poll(async () => (await rail.allTextContents()).includes("Board")).toBe(shown);
     const labels = await rail.allTextContents();
     expect(labels.includes("Roadmap") || labels.includes("Kanban")).toBe(false);
+    const board = rail.filter({ hasText: /^Board/ });
+    await expect(board).toBeVisible({ visible: false });
+    await openArea(page, "status");
+    await expect(board).toBeVisible({ visible: shown });
   });
 }
 

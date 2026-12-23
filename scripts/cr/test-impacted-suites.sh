@@ -569,11 +569,17 @@ if [ -s "$RN/ci-late.yml" ] && ! readiness_manifest_wired "$RS" "$RN/ci-late.yml
 rm -rf "$RN"
 
 mkdir -p "$FX/pkg-npm"
+NPD="$(fixture_mktemp_dir)" || exit 1
+mkdir -p "$NPD/package"
+printf '{ "name": "picocolors", "version": "1.1.1", "main": "index.js" }\n' > "$NPD/package/package.json"
+printf 'module.exports = { red: (s) => s };\n' > "$NPD/package/index.js"
+tar -czf "$FX/pkg-npm/picocolors.tgz" -C "$NPD" package || exit 1
+rm -rf "$NPD"
 cat > "$FX/pkg-npm/package.json" <<'JSON'
 {
   "name": "fixture-npm",
   "version": "1.0.0",
-  "dependencies": { "picocolors": "1.1.1" }
+  "dependencies": { "picocolors": "file:picocolors.tgz" }
 }
 JSON
 cat > "$FX/pkg-npm/package-lock.json" <<'JSON'
@@ -583,12 +589,10 @@ cat > "$FX/pkg-npm/package-lock.json" <<'JSON'
   "lockfileVersion": 3,
   "requires": true,
   "packages": {
-    "": { "name": "fixture-npm", "version": "1.0.0", "dependencies": { "picocolors": "1.1.1" } },
+    "": { "name": "fixture-npm", "version": "1.0.0", "dependencies": { "picocolors": "file:picocolors.tgz" } },
     "node_modules/picocolors": {
       "version": "1.1.1",
-      "resolved": "https://registry.npmjs.org/picocolors/-/picocolors-1.1.1.tgz",
-      "integrity": "sha512-xceH2snhtb5M9liqDsmEw56le376mTZkEX/jEb/RxNFyegNul7eNslCXP9FDj/Lcu0X8KEyMceP2ntpaHrDEVA==",
-      "license": "ISC"
+      "resolved": "file:picocolors.tgz"
     }
   }
 }
@@ -682,6 +686,8 @@ git -C "$FX" commit -q -m "chore: add nolock fixture package"
 out="$( cd "$FX" && bash "$IS" --run pkg-nolock/test-nolock.sh 2>&1 )"; rc=$?
 if [ "$rc" -eq 2 ] && grepq "$out" 'no lockfile' && grepq "$out" 'pkg-nolock'; then pass "--run: missing lockfile is a hard FAIL naming the package dir (rc2), never a SKIP"; else fail "--run missing-lockfile: rc=$rc out=$out"; fi
 if ! grepq "$out" 'should-not-run'; then pass "--run: the suite itself never ran after a failed install"; else fail "suite ran despite a missing lockfile: $out"; fi
+err="$( cd "$FX" && bash "$IS" --run pkg-nolock/test-nolock.sh 2>&1 >/dev/null )"
+if grepq "$err" '^impacted-suites: FAIL_INSTALL pkg-nolock/test-nolock\.sh '; then pass "--run: FAIL_INSTALL reaches stderr, where knockout-gate.sh reads it"; else fail "--run FAIL_INSTALL not on stderr: $err"; fi
 
 rm -f "$FX/package.json"
 mkf scripts/test-no-deps.sh 'echo unaffected'
@@ -2313,6 +2319,7 @@ trap 'rm -rf "$FX" "$TV" "$TC" "$LX" "$LT" "$LS" "$FLX" "$FLN" "$FFL" "$FFH"' EX
 mkdir -p "$FFL/scripts/handover" "$FFL/scripts/parity" "$FFL/fixture-trust" "$FFL/plain" "$FFH/state"
 cp -R "$REPO_ROOT/scripts/ci" "$REPO_ROOT/scripts/cr" "$REPO_ROOT/scripts/lib" "$FFL/scripts/"
 cp "$IS" "$FFL/scripts/cr/impacted-suites.sh"
+printf 'suite_sem_dir() { printf "%%s\\n" "%s"; }\n' "$FFH/sem" >> "$FFL/scripts/lib/suite-semaphore.sh"
 cp "$REPO_ROOT/scripts/handover/suite-coverage.sh" "$FFL/scripts/handover/"
 find "$FFL/scripts" -name 'test-*.sh' -exec rm -f {} +
 printf '^fixture-trust/' > "$FFL/scripts/ci/ci-trust-paths.txt"
@@ -2372,6 +2379,25 @@ if [ "$rc" -eq 1 ] && grepq "$out" 'FAST-LOCAL SUMMARY: pass=0 fail=1 '; then pa
 ff_change plain/other.txt more
 ff_is --plan "$ff_base..HEAD"
 if [ "$rc" -eq 0 ] && ! grepq "$out" '^LOCAL-FAST ' && ! grepq "$out" 'scripts/docs/test-workflow-page-drift\.sh'; then pass 'FA3 a FAST_LOCAL_ALWAYS suite CI does not select stays out'; else fail "FA3 unselected always suite planned: rc=$rc out=$out"; fi
+ff_contract="scripts/ci/test-check-manifest-coverage.sh scripts/ci/test-ci-main-cron.sh scripts/models/test-prompt-targets.sh"
+mkdir -p "$FFL/scripts/models"
+for s in $ff_contract; do
+    printf '#!/usr/bin/env bash\n! grep -q CONTRACT-BREAK fixture-trust/rule.txt\n' > "$FFL/$s"
+    awk -F '\t' -v s="$s" '$1 == s' "$REPO_ROOT/scripts/ci/suite-durations.tsv" >> "$FFL/scripts/ci/suite-durations.tsv"
+done
+git -C "$FFL" add -A
+git -C "$FFL" commit -qm 'chore: contract-suite fixture base'
+ff_base=$(git -C "$FFL" rev-parse HEAD)
+git -C "$FFL" update-ref refs/remotes/origin/main "$ff_base"
+ff_change fixture-trust/rule.txt fine
+ff_is --plan "$ff_base..HEAD"
+for s in $ff_contract; do
+    fl_expect "FA4 full selection plans $s LOCAL-FAST on its committed ledger row" "^LOCAL-FAST ${s//./\\.} "
+done
+if [ "$rc" -eq 0 ] && ! grepq "$out" '^LOCAL-FAST scripts/test-ff-plain\.sh'; then pass 'FA4b an unlisted fast suite stays out'; else fail "FA4b unlisted suite joined the class: rc=$rc out=$out"; fi
+ff_change fixture-trust/rule.txt CONTRACT-BREAK
+ff_is --fast-local "$ff_base..HEAD" --state-dir "$FFH/state" --lock-dir "$FFH/mutex"
+if [ "$rc" -eq 1 ] && grepq "$out" 'FAST-LOCAL SUMMARY: pass=2 fail=3 '; then pass 'FA5 a break the added contract suites check is red in --fast-local, before push'; else fail "FA5 planted contract break rc=$rc out=$out"; fi
 rm -rf "$FFL" "$FFH"
 
 echo "== fast-local runner and record =="
