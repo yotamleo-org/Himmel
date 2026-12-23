@@ -1,7 +1,7 @@
 {
   "harnesses": {
     "antigravity": {
-      "emit": false,
+      "emit": true,
       "version": "1.5.32",
       "sweepModel": "gemini-4-hydrogen",
       "lane": "antigravity-t3",
