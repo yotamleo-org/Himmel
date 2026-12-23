@@ -384,5 +384,9 @@ sleep 1
 expect_eq "F6 the ledger row is there while the read-back still runs" "$(grep -c '"thread":"id-a"' "$T/ledger.jsonl" 2>/dev/null)" 1
 wait "$bg"
 
+rm -f "$T/ledger.jsonl"; : > "$T/log"; start_s=$SECONDS
+expect_rc "F7 an inherited CAP does not lift the deadline" 1 env CAP=0 STUB_LIST_SLEEP=8 T3_SEND_TIMEOUT=1 bash "$SEND" id-a "$T/wake"
+if [ $((SECONDS - start_s)) -lt 7 ]; then ok "F7 the stuck read was cut off"; else bad "F7 waited $((SECONDS - start_s))s"; fi
+
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" = 0 ]

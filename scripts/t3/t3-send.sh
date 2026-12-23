@@ -57,6 +57,7 @@ SEND_TIMEOUT="${T3_SEND_TIMEOUT:-20}"
 case "$SEND_TIMEOUT" in ''|*[!0-9]*) SEND_TIMEOUT=20 ;; *) SEND_TIMEOUT=$((10#$SEND_TIMEOUT)) ;; esac
 [ "$SEND_TIMEOUT" -gt 0 ] || SEND_TIMEOUT=20
 WINDOW=600
+CAP=""
 die() { echo "t3-send: $2" >&2; exit "$1"; }
 
 # shellcheck source=../lib/prim.sh
