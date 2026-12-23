@@ -65,8 +65,9 @@
       {"id":"malformed","kind":"malformed","tone":"info","text":"1 record cannot be read: <img src=x onerror=alert(1)>","n":1,"refs":["PROJ-4"]}
     ],
     "asks": [
-      {"id":"ask-1","key":"PROJ-7","title":"Keep reports for a year","text":"Confirm that a report from last January still opens","due":"2026-01-12"}
-    ]
+      {"id":"ask-1","key":"PROJ-7","title":"Keep reports for a year","text":"Confirm that a report from last January still opens","due":"2026-01-12","todo":"Open the report from last January.","why":"Only your own account can do it.","covers":[],"also":[]}
+    ],
+    "notReady": []
   },
   "closed": {
     "tag": "closed-1",

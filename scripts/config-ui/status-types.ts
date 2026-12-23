@@ -18,8 +18,9 @@ export type Outside = { title: string; type: string; version: string | null; jir
 /** part=ticket */
 export type TicketMore = { key: string; title: string; type: string; jira: string; version: string | null; done: boolean; merged: MergedPr[] };
 export type Note = { id: string; kind: string; tone: "bad" | "warn" | "info"; text: string; n: number; refs: string[] };
-/** due is a day: 2026-01-15 */
-export type Ask = { id: string; key: string | null; title?: string; text: string; due?: string };
+/** due is a day: 2026-01-15. covers holds item ids, also the texts of the covered asks outside the ledger. */
+export type Ask = { id: string; key: string | null; title?: string; text: string; due: string; todo: string; why: string; covers: string[]; also: string[] };
+export type NotReady = { id: string; key: string | null; text: string; reason: string };
 export type StatusModel = {
   generatedAt: string; closedTag: string; jiraBase: string | null; prBase: string | null;
   version: { name: string; released: boolean } | null; versions: { name: string; released: boolean; total: number; done: number }[];
@@ -27,5 +28,5 @@ export type StatusModel = {
   stages: { id: string; label: string; gate: string; gateWhy: string; steps: { id: StepId; label: string; live: boolean; count: number | null }[] }[];
   counts: { total: number; done: number; dropped: number; open: number; owed: number; openPrs: number; ciUnknown: number; elsewhere: { prs: number; sessions: number } };
   promises: { n: number; part: string; text: string; shown: boolean }[];
-  tickets: Ticket[]; outside: Record<string, Outside>; loosePrs: Pr[]; notes: Note[]; asks: Ask[];
+  tickets: Ticket[]; outside: Record<string, Outside>; loosePrs: Pr[]; notes: Note[]; asks: Ask[]; notReady: NotReady[];
 };

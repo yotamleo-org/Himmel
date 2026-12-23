@@ -41,7 +41,8 @@ test("the answer joins the sources, with Jira first", async () => {
   expect(m.tickets.find((t) => t.key === "PROJ-5")).toMatchObject({ promise: 1, owed: 1, merged: [102], openSubtasks: 1, parent: "PROJ-20" });
   expect(m.tickets.find((t) => t.key === "PROJ-2")!.sessions.map((s) => [s.threadId, s.kind])).toEqual([["t-review", "review"]]);
   expect(Object.keys(m.outside).sort()).toEqual(["PROJ-20", "PROJ-21", "PROJ-22", "PROJ-23"]);
-  expect(m.asks).toEqual([{ id: "owed-3", key: "PROJ-4", title: "Show <img src=x onerror=alert(1)> as plain text", text: "Confirm that the old reports still open" }]);
+  expect(m.asks).toEqual([]);
+  expect(m.notReady).toEqual([{ id: "owed-3", key: "PROJ-4", text: "Confirm that the old reports still open", reason: "action next-step" }]);
   expect([m.prBase, m.jiraBase]).toEqual(["https://github.com/o/n", null]);
   const closed = await (await ask("?part=closed")).json() as { tag: string; tickets: Closed[] };
   expect(closed.tag).toBe(m.closedTag);

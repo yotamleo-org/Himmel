@@ -361,20 +361,39 @@ function unclosedItems(doc: string, env: Env): OwedItem[] {
   }
   return items;
 }
-export type LedgerRow = { id: string; kind: string; key?: unknown; actor?: unknown; action?: unknown; text?: unknown; source_id?: unknown; due?: unknown };
-export function openLedger(bucket: string): LedgerRow[] {
+export type LedgerRow = { id: string; kind: string; key?: unknown; actor?: unknown; action?: unknown; text?: unknown; source_id?: unknown; due?: unknown; next_action?: unknown; capability?: unknown; answers?: unknown; was: string[] };
+type CloseRow = { superseded_by?: unknown; key?: unknown };
+export function readLedger(bucket: string): { rows: LedgerRow[]; damaged: number } {
   let text: string;
-  try { text = readText(join(bucket, "owed.jsonl")); } catch (e) { if ((e as NodeJS.ErrnoException).code === "ENOENT") return []; throw e; }
-  const adds = new Map<string, LedgerRow>(), closed = new Set<string>();
+  try { text = readText(join(bucket, "owed.jsonl")); } catch (e) { if ((e as NodeJS.ErrnoException).code === "ENOENT") return { rows: [], damaged: 0 }; throw e; }
+  const adds = new Map<string, LedgerRow>(), closed = new Map<string, CloseRow>();
+  let damaged = 0;
   for (const l of text.split("\n")) {
-    try {
-      const r = JSON.parse(l);
-      if (r?.op === "add" && typeof r.id === "string") adds.set(r.id, r);
-      else if (r?.op === "close" && typeof r.ref === "string") closed.add(r.ref);
-    } catch { continue; }
+    if (!l.trim()) continue;
+    let r: any = null;
+    try { r = JSON.parse(l); } catch { }
+    if (!["add", "close", "correct"].includes(r?.op)) damaged++;
+    else if (r.op === "add" && typeof r.id === "string") adds.set(r.id, { ...r, was: [] });
+    else if (r.op === "close" && typeof r.ref === "string" && !closed.has(r.ref)) closed.set(r.ref, r);
   }
-  return [...adds.values()].filter((r) => !closed.has(r.id));
+  const newest = (id: string): string | null => {
+    const passed = new Set<string>();
+    for (let at: unknown = id; typeof at === "string" && adds.has(at) && !passed.has(at);) {
+      passed.add(at);
+      const close = closed.get(at);
+      if (!close) return at;
+      const rewoken = typeof close.key === "string" && close.key.startsWith("rewake:") ? close.key.slice("rewake:".length) : null;
+      at = close.superseded_by ?? rewoken;
+    }
+    return null;
+  };
+  for (const id of closed.keys()) {
+    const successor = adds.has(id) ? newest(id) : null;
+    if (successor) adds.get(successor)!.was.push(id);
+  }
+  return { rows: [...adds.values()].filter((r) => !closed.has(r.id)), damaged };
 }
+export const openLedger = (bucket: string): LedgerRow[] => readLedger(bucket).rows;
 export function ledgerItems(rows: LedgerRow[]): (OwedItem & { id: string; text: string })[] {
   return rows.filter((r) => r.actor === "operator").map((r) => {
     const key = typeof r.key === "string" && /^[A-Z][A-Z0-9]*-\d+$/.test(r.key) ? r.key : null, text = String(r.text ?? r.id);
