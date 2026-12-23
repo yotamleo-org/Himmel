@@ -19,7 +19,8 @@ of {key, epic?, sector?, labels?: [...]} for the desired open-ticket snapshot.
 Placements map keys to track IDs or null for uncovered tickets.
 
 Exit: 0 ok; 1 invalid candidate or ticket snapshot, or an open ticket with no track; 2 usage; 3 confirm code does not match; 4 the line landed but a later step failed
-(commit, doc); 5 the record is stale or unreadable.
+(commit, doc); 5 the record is stale or unreadable,
+or the mirror cannot be read or has no ticket of the version.
 """
 import argparse
 import datetime
@@ -496,12 +497,14 @@ def mirror_tickets(directory, version):
         if not (name.endswith('.md') and KEY_RE.fullmatch(name[:-len('.md')])):
             continue
         with open(os.path.join(directory, name), encoding='utf-8') as fh:
-            head = fh.read().split('\n---\n', 1)[0]
+            head, end, _ = fh.read().partition('\n---\n')
         rows = dict(row.split(': ', 1) for row in head.split('\n') if ': ' in row and not row.startswith(' '))
         missing = [k for k in ('statusCategory', 'fixVersions') if k not in rows]
-        if missing:
-            raise ValueError('%s has no %s line' % (name, missing[0]))
+        if missing or not end:
+            raise ValueError('%s has no %s line' % (name, missing[0] if missing else 'closing ---'))
         front = {k: json.loads(rows.get(k, 'null')) for k in ('statusCategory', 'fixVersions', 'parent', 'sector', 'labels')}
+        if not isinstance(front['fixVersions'], list):
+            raise ValueError('%s: fixVersions is not a list' % name)
         if version in front['fixVersions']:
             tagged += 1
             if front['statusCategory'] != 'Done':
