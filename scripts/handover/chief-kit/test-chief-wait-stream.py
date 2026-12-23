@@ -803,7 +803,9 @@ echo 'HANDLED close-wrapped'
         self.env['CHIEF_WAIT_OPERATOR_RETRY_SEC'] = '600'
         p, out = self.start()
         self.until(lambda: 'owed-actions' in out.read_text())
-        self.assertIn('operator-delivery-pending', self.path('wake-1').read_text())
+        owed = [r.split('\t')[5] for r in self.wake_rows() if r.split('\t')[4] == 'owed-actions']
+        self.assertTrue(owed, self.path('wakes').read_text())
+        self.assertIn('operator-delivery-pending', Path(owed[0]).read_text())
         self.assertEqual(len(ledger.read_text().splitlines()), 1)
         sends = self.root / 'sends'
         self.assertEqual(len(sends.read_text().splitlines()), 1, 'the first attempt is one send')
