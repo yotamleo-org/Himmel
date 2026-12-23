@@ -315,11 +315,12 @@ Readiness and operator reminders are still notification rows: `kind=ruling`,
 acknowledgement. Their chief ids join `ACTION owed-notify=`; tick also emits
 `ACTION readiness-d24h=<ids>` and one `ACTION operator-digest=<ids>` input. Only these
 `action=notify` rows are closed as received. [The event waiter](waiter.md) says how to
-close a chief notice. The tick sends no message. Only the stream waiter's delivery
+close a chief notice. The tick sends no message. In stream mode the waiter's delivery
 service sends a digest item and closes it after a Telegram delivery receipt. Stream
-mode is off, so send a digest item yourself:
-`bun <repo>/scripts/telegram/chief-route.ts reply --chief <chief> --owed <id> --doc <chief doc> --kind chief-ask operator "<row text>"`.
-It prints `delivered msg=<n>` and writes a `DELIVERED` bullet in the chief doc. Then run
-`owe.sh close --bucket <dir> --id <id> --key telegram-msg-<n>`. Pending/acknowledged state
+mode is off, so send each digest item yourself:
+`bun <repo>/scripts/telegram/chief-route.ts reply --chief <chief> --owed <id> --doc <absolute chief doc> --kind chief-ask operator "<row text>"`.
+It prints `delivered msg=<n>`, where `<n>` is the last part's message id, and writes a
+`DELIVERED` bullet in the chief doc. Then run
+`owe.sh close --bucket <dir of this doc> --id <id> --key telegram-msg-<n>`. Pending/acknowledged state
 survives chief succession in `owed.jsonl`; no parallel queue or attempt history is
 introduced.

@@ -50,8 +50,8 @@ restart. A malformed wake row stays for reconciliation: its first supervisor fau
 emits REARM; a repeat within five minutes emits STOPPED reason=supervisor-repeat.
 Repair the persisted state before restarting after that stop; no row is discarded.
 
-An owed operator send is identified by the chat, the real directory of the chief
-doc and the owed key. Each part adds its number. Different text under the same
+An owed operator send is identified by the chat, the chief doc's folder (its real
+path, not the file name) and the owed key. Each part adds its number. Different text under the same
 identity is refused.
 The raw owed text binds its content hash; mirror titles cannot change the
 first enqueue's frozen parts. Only matching send receipts for every part
@@ -63,7 +63,7 @@ during send backoff. Ordinary in-flight delivery gets a 30-second grace
 the existing notification cadence. Enqueueing alone never discharges debt.
 When every part has a receipt, the sender writes a `DELIVERED` bullet in the
 chief doc. The stream service then closes the operator row with
-`telegram-msg-<message id>`.
+`telegram-msg-<last part's message id>`.
 Part i waits for part i-1's receipt. Failed/corrupt requests retain their
 state for reconciliation while unrelated owed and ordinary replies proceed.
 Ordinary replies preserve their own order, with local completion markers
