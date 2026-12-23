@@ -30,7 +30,7 @@ On every `SessionEnd` event, a hook runs `scripts/hooks/end-session-wiki.sh`. It
 - `## Files Touched` lists the paths the session edited through its `Edit`, `Write`, `MultiEdit` and `NotebookEdit` tool calls (repo-relative where the path is inside the repo), then the first-parent commits made on the checked-out branch since the session started (``- commit `<hash>` `<subject>` ``, at most 20). Files someone else left dirty in the checkout are not listed, and `files_touched` counts only the paths. A commit made by another session in the same checkout during the window is listed too. A path the session tried to edit but the tool refused is listed as well.
 - Codex and Antigravity sessions keep the old Files Touched: the working-tree diff against `HEAD` at session end, with no commit lines, because the parser reads no edit calls from those transcripts. Their Summary is still the final turn.
 
-The hook writes the note straight into the vault folder on disk. It makes no HTTP call and reads no API key, so the Obsidian app does not need to be running.
+The hook writes the note straight into the vault folder on disk. It makes no HTTP call and reads no API key.
 
 ## Flow — three separate pipelines (don't conflate them)
 
