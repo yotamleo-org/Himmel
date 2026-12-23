@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # verify: feature
-# mutate: scripts/telegram/chief-route.ts::await appendOutboxLine(root, last.chat as number, { reaction: "👌", message_id: last.message_id });
+# mutate: scripts/telegram/chief-route.ts::await appendOutboxLine(root, last.chat as number, { reaction: "👍", message_id: last.message_id });
 # tools: bun
 # evidence: a plain Telegram line reaches the chief thread T3 names with nothing registered, and ack queues one reaction line for it with no text. (reaction: https://core.telegram.org/bots/api#setmessagereaction)
 # not-shown: a real T3 server, and Telegram showing the reaction (both are faked; the reaction call is https://core.telegram.org/bots/api#setmessagereaction)
@@ -29,7 +29,7 @@ if (sent.length !== 1 || !sent[0].startsWith(thread)) process.exit(1);
 await ackLastLine(root, thread);
 const line = (await Bun.file(`${root}/sessions/__chat__/outbox.jsonl`).text().catch(() => "")).trim();
 console.log(`outbox after ack: ${line || "empty"}`);
-if (line !== '{"reaction":"👌","message_id":41}') process.exit(1);
+if (line !== '{"reaction":"👍","message_id":41}') process.exit(1);
 TS
 
 T3_SEND_BIN=/nonexistent BRIDGE_ROOT="$w/bridge" bun "$w/probe.ts" "$w/bridge" || fail "the line did not reach the chief thread, or ack did not queue the one reaction line"

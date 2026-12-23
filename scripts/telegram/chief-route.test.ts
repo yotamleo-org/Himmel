@@ -11552,12 +11552,12 @@ describe("spawnT3Send watchdog", () => {
     Object.assign(process.env, { T3_SEND_BIN: join(dir, "t3"), T3_SEND_PROJECT: dir, T3_SEND_LEDGER: join(dir, "ledger.jsonl"), T3_SEND_LOCKDIR: join(dir, "locks"), T3_SEND_DB: join(dir, "none.sqlite"), T3_SEND_TIMEOUT: "20" });
     try {
       const started = Date.now();
-      const res = await spawnT3Send(T3, "hello", 400);
+      const res = await spawnT3Send(T3, "hello", undefined, 400);
       expect(res.ok).toBe(false);
       expect(res.detail).toContain("timed out");
       expect(res.detail).toContain("WRITE_STATE: unknown");
       expect(Date.now() - started).toBeLessThan(10_000);
-      expect(await spawnT3Send("not-a-uuid", "hello", 400)).toEqual({ ok: false, detail: "not a T3 thread id" });
+      expect(await spawnT3Send("not-a-uuid", "hello", undefined, 400)).toEqual({ ok: false, detail: "not a T3 thread id" });
     } finally { keys.forEach((k, i) => { if (saved[i] === undefined) delete process.env[k]; else process.env[k] = saved[i]; }); }
   });
 });

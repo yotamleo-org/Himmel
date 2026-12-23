@@ -14,7 +14,7 @@ import { hostname, homedir } from "node:os";
 import { briefTextCounted, knownProject, protectedRanges } from "./key-brief";
 import { killTree, SPAWN_OWN_GROUP } from "../lib/kill-tree.mjs";
 import { readdir, readFile, stat, lstat, mkdir, open, unlink, copyFile, chmod, rename, rm, rmdir, realpath, appendFile } from "node:fs/promises";
-import { constants } from "node:fs";
+import { constants, readdirSync } from "node:fs";
 import { appendIfExists, appendOutboxLine, atomicWrite, defaultRoot } from "./bus";
 import { readLiveChief, refreshLiveChief, spawnT3Cli, T3_THREAD_ID, type LiveChief, type T3Cli } from "./live-chief";
 import { loadAccess, operatorChatId, type Access } from "./gate";
@@ -303,7 +303,7 @@ export async function routeApprove(msg: ApproveMsg, route: ApproveRoute, gate: C
 const T3_CHIEF_NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
 const T3_SEND_SH = join(import.meta.dir, "../t3/t3-send.sh");
 const T3_SEND_KILL_MS = 60_000;
-export type T3Send = (threadId: string, text: string) => Promise<{ ok: boolean; detail: string; settled?: boolean; retired?: boolean }>;
+export type T3Send = (threadId: string, text: string, key?: string) => Promise<{ ok: boolean; detail: string; settled?: boolean; retired?: boolean }>;
 
 function t3ChiefPath(root: string, name: string): string | null {
   return T3_CHIEF_NAME.test(name) && !name.includes("..") && consoleInboxPath(root, name) ? join(root, "consoles", `${name}.t3.json`) : null;
@@ -332,7 +332,7 @@ export async function unregisterT3Chief(root: string, name: string): Promise<voi
   await rm(file, { force: true });
 }
 
-export const spawnT3Send = async (threadId: string, text: string, killMs = T3_SEND_KILL_MS): ReturnType<T3Send> => {
+export const spawnT3Send = async (threadId: string, text: string, key?: string, killMs = T3_SEND_KILL_MS): ReturnType<T3Send> => {
   if (!T3_THREAD_ID.test(threadId)) return { ok: false, detail: "not a T3 thread id" };
   const run = async (flags: string[]): Promise<[string, number] | null> => {
     const p = Bun.spawn([BASH_BIN, T3_SEND_SH, ...flags, threadId, "-"], { ...SPAWN_OWN_GROUP, stdin: Buffer.from(text), stdout: "ignore", stderr: "pipe", env: { ...process.env, T3_SEND_TIMEOUT: process.env.T3_SEND_TIMEOUT ?? "45" } });
@@ -341,8 +341,9 @@ export const spawnT3Send = async (threadId: string, text: string, killMs = T3_SE
     return await Promise.race([Promise.all([new Response(p.stderr).text(), p.exited]), timedOut]).finally(() => clearTimeout(timer)) as [string, number] | null;
   };
   try {
-    let out = await run(["--refuse-settled"]);
-    if (out?.[1] === 2) out = await run([]);
+    const id = key ? ["--idempotency-key", key] : [];
+    let out = await run([...id, "--refuse-settled"]);
+    if (out?.[1] === 2) out = await run(id);
     if (!out) return { ok: false, detail: "the T3 send timed out; WRITE_STATE: unknown" };
     const [err, code] = out;
     if (code === 0) return { ok: true, detail: "", retired: /WARNING: RETIRED/.test(err) };
@@ -369,7 +370,7 @@ export async function ackLastLine(root: string, thread: string): Promise<{ chat:
   try { if (!T3_THREAD_ID.test(thread)) throw new Error(); last = JSON.parse(await readFile(lastLinePath(root, thread), "utf8")); }
   catch { throw new Error("no Telegram line reached this thread, so there is nothing to mark"); }
   if (!Number.isSafeInteger(last.chat) || !Number.isSafeInteger(last.message_id)) throw new Error("the last Telegram line to this thread has no message id, so it cannot be marked");
-  await appendOutboxLine(root, last.chat as number, { reaction: "👌", message_id: last.message_id });
+  await appendOutboxLine(root, last.chat as number, { reaction: "👍", message_id: last.message_id });
   return { chat: last.chat as number, message_id: last.message_id as number };
 }
 
@@ -391,14 +392,136 @@ async function currentChief(root: string, cli: T3Cli): Promise<LiveChief | null>
 }
 
 const behind = new Map<string, Promise<void>>();
-function later(root: string, work: () => Promise<void>): void {
+function later(root: string, work: () => Promise<void>): Promise<void> {
   const run: Promise<void> = (behind.get(root) ?? Promise.resolve()).then(work)
     .catch(e => console.error(`[chief-route] delivery failed: ${e instanceof Error ? e.message : e}`))
     .finally(() => { if (behind.get(root) === run) behind.delete(root); });
   behind.set(root, run);
+  return run;
 }
 export async function chiefDeliveriesIdle(): Promise<void> {
   while (behind.size) await Promise.all([...behind.values()]);
+}
+
+type Msg = { from: number; chat_id: number; message_id?: number; reply_to_message_id?: number; reply_to_text?: string };
+type Held = { msg: Msg; key: string; body: string; want?: string; ended?: string; thread?: string; label?: string; alias?: string; copy?: boolean };
+type Courier = { root: string; cli: T3Cli | null; send: T3Send; reply: ConsoleReplyFn };
+
+const heldDir = (root: string) => join(root, "consoles", "held");
+let heldSeq = 0;
+const heldName = () => `${String(Date.now()).padStart(15, "0")}-${String(++heldSeq).padStart(6, "0")}-${randomUUID().slice(0, 8)}.json`;
+
+async function writeHeld(file: string, held: Held): Promise<boolean> {
+  try {
+    await mkdir(dirname(file), { recursive: true, mode: 0o700 });
+    await atomicWrite(file, JSON.stringify(held));
+    return true;
+  } catch (e) { console.error(`[chief-route] waiting delivery not written: ${e instanceof Error ? e.message : e}`); return false; }
+}
+
+async function tell(c: Courier, chat: number, text: string, name?: string): Promise<boolean> {
+  try { await c.reply(chat, text, name); return true; }
+  catch (e) { console.error(`[poller] console reply could not be delivered for chat ${chat}: ${e}`); return false; }
+}
+
+async function finish(file: string | null, told = true): Promise<void> {
+  if (file && told) await rm(file, { force: true }).catch(e => console.error(`[chief-route] sent delivery not removed: ${e}`));
+}
+
+async function hold(c: Courier, held: Held, queued: boolean): Promise<void> {
+  const file = join(heldDir(c.root), heldName());
+  const kept = await writeHeld(file, held);
+  if (queued && !kept) return deliver(c, held, null, true);
+  const run = later(c.root, () => deliver(c, held, kept ? file : null, true));
+  if (!kept) await run;
+}
+
+async function sendTo(c: Courier, held: Held, thread: string) {
+  const { msg, body } = held;
+  const quoteText = await bridgeQuote(c.root, msg);
+  const tag = (msg.reply_to_message_id == null ? "" : ` reply_to=${msg.reply_to_message_id}`) + (quoteText ? ` quote=${JSON.stringify(foldLine(quoteText).replace(/\]/g, ")"))}` : "");
+  const bound = await bindAsk(c.root, msg, held.alias ? [thread, held.alias] : [thread]);
+  const unnote = await noteLastLine(c.root, thread, msg.chat_id, msg.message_id);
+  const sent = await c.send(thread, `[telegram from=${msg.from} chat=${msg.chat_id}${tag}${bound.tag}] ${foldLine(body)}`, held.key);
+  if (!sent.ok && !/WRITE_STATE: unknown/.test(sent.detail)) await unnote();
+  return { sent, bound };
+}
+
+async function chiefFor(c: Courier, held: Held): Promise<LiveChief | null> {
+  const cli = c.cli!;
+  const chief = held.ended ? await refreshLiveChief(c.root, cli, held.copy ? held.ended : undefined) : await currentChief(c.root, cli);
+  return !chief || chief.thread === held.ended || (held.want && chief.project !== held.want) ? null : chief;
+}
+
+async function deliver(c: Courier, held: Held, file: string | null, queued: boolean): Promise<void> {
+  const chat = held.msg.chat_id;
+  let { thread, label } = held;
+  if (!thread) {
+    let chief: LiveChief | null;
+    try { chief = await chiefFor(c, held); }
+    catch (e) {
+      console.error(`[chief-route] live chief not found: ${e instanceof Error ? e.message : e}`);
+      return finish(file, await tell(c, chat, held.copy ? "⚠️ T3 did not say who the live chief is — the line stays only with the retired chief." : "⚠️ T3 did not say who the live chief is — nothing was sent."));
+    }
+    if (!chief) return finish(file, held.copy || await tell(c, chat, `⚠️ no live chief${held.want ? ` for "chief:${held.want}"` : ""} — nothing was sent.`));
+    thread = chief.thread;
+    label = chief.name;
+  }
+  if (file) await writeHeld(file, { ...held, thread, label });
+  const { sent, bound } = await sendTo(c, held, thread);
+  if (sent.ok) {
+    if (sent.retired && c.cli && !held.copy) await hold(c, { msg: held.msg, key: held.key, body: held.body, ended: thread, copy: true }, queued);
+    await noteScopeAsk(c.root, chat, thread, held.body);
+    try { await bound.close(); } catch (e) { console.error(`[chief-route] ask not closed: ${e instanceof Error ? e.message : e}`); }
+    await tell(c, chat, `→ T3 chief ${label}`, thread);
+    return finish(file);
+  }
+  if (sent.settled && c.cli && !held.ended) {
+    const next: Held = { msg: held.msg, key: held.key, body: held.body, want: held.want, ended: thread };
+    return queued ? deliver(c, next, file, true) : hold(c, next, false);
+  }
+  const unsure = /WRITE_STATE: unknown/.test(sent.detail);
+  return finish(file, await tell(c, chat, `⚠️ T3 chief "${label}" did not take the message (${sent.detail || "send failed"})${unsure ? " — it may have arrived, check the thread" : " — nothing was sent"}.`));
+}
+
+function parseHeld(raw: string): Held {
+  const h = JSON.parse(raw) as Held;
+  const threads = [h.thread, h.ended].every(t => t === undefined || T3_THREAD_ID.test(t));
+  if (!Number.isSafeInteger(h.msg?.chat_id) || !Number.isSafeInteger(h.msg.from) || typeof h.body !== "string" || typeof h.key !== "string" || !threads) throw new Error("not a waiting delivery");
+  return h;
+}
+
+export type ReplayDeps = { authorize: (from: number, chat_id: number) => boolean; t3?: T3Cli; t3Send?: T3Send; operator?: () => Promise<number | null> };
+
+async function replayOne(root: string, file: string, deps: ReplayDeps): Promise<void> {
+  const courier = (to?: number): Courier => ({
+    root, cli: t3CliFor(deps), send: deps.t3Send ?? spawnT3Send,
+    reply: (chat, text, name) => appendOutboxLine(root, chat, { text, ...(name ? { console: name } : {}), ...(to ? { reply_to_message_id: to } : {}) }),
+  });
+  let held: Held;
+  try {
+    held = parseHeld(await readFile(file, "utf8"));
+    if (!deps.authorize(held.msg.from, held.msg.chat_id)) throw new Error("its sender is not authorized");
+  } catch (e) {
+    console.error(`[chief-route] waiting delivery set aside: ${file}: ${e instanceof Error ? e.message : e}`);
+    await rename(file, `${file}.unreadable`);
+    const chat = await (deps.operator ?? (async () => operatorChatId(await loadAccess())))();
+    if (chat !== null) await tell(courier(), chat, "⚠️ a message that was waiting to be sent could not be read after the restart — please send it again.");
+    return;
+  }
+  await deliver(courier(held.msg.message_id), held, file, true);
+}
+
+export function replayHeld(root: string, deps: ReplayDeps): void {
+  let names: string[];
+  try { names = readdirSync(heldDir(root)).filter(f => f.endsWith(".json")).sort(); }
+  catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") console.error(`[chief-route] waiting deliveries not read: ${e}`);
+    return;
+  }
+  if (names.length) later(root, async () => {
+    for (const name of names) await replayOne(root, join(heldDir(root), name), deps).catch(e => console.error(`[chief-route] delivery not replayed: ${name}: ${e instanceof Error ? e.message : e}`));
+  });
 }
 
 const SCOPE_LINT = join(import.meta.dir, "../lint/check-chief-scope-pushback.sh");
@@ -479,59 +602,23 @@ export async function routeToConsole(
   let name = route.name;
   let text = route.text;
 
-  const sendTo = async (thread: string, label: string, body: string, aliases: string[] = []) => {
-    const quoteText = await bridgeQuote(root, msg);
-    const tag = (msg.reply_to_message_id == null ? "" : ` reply_to=${msg.reply_to_message_id}`) + (quoteText ? ` quote=${JSON.stringify(foldLine(quoteText).replace(/\]/g, ")"))}` : "");
-    const bound = await bindAsk(root, msg, [thread, ...aliases]);
-    const unnote = await noteLastLine(root, thread, msg.chat_id, msg.message_id);
-    const sent = await t3Send(thread, `[telegram from=${msg.from} chat=${msg.chat_id}${tag}${bound.tag}] ${foldLine(body)}`);
-    const done = async (copy = false) => {
-      if (sent.retired && cli && !copy) later(root, async () => {
-        const next = await refreshLiveChief(root, cli, thread);
-        if (!next) return;
-        const out = await sendTo(next.thread, next.name, body);
-        await (out.sent.ok ? out.done(true) : out.failed());
-      });
-      await noteScopeAsk(root, msg.chat_id, thread, body);
-      try { await bound.close(); } catch (e) { console.error(`[chief-route] ask not closed: ${e instanceof Error ? e.message : e}`); }
-      await say(`→ T3 chief ${label}`, thread);
-    };
-    if (!sent.ok && !/WRITE_STATE: unknown/.test(sent.detail)) await unnote();
-    const failed = () => say(`⚠️ T3 chief "${label}" did not take the message (${sent.detail || "send failed"})${/WRITE_STATE: unknown/.test(sent.detail) ? " — it may have arrived, check the thread" : " — nothing was sent"}.`);
-    return { sent, done, failed };
-  };
+  const courier: Courier = { root, cli, send: t3Send, reply };
+  const line: Msg = { from: msg.from, chat_id: msg.chat_id, message_id: msg.message_id, reply_to_message_id: msg.reply_to_message_id, reply_to_text: msg.reply_to_text };
+  const key = `tg:${msg.chat_id}:${msg.message_id ?? randomUUID()}`;
 
   const toLive = async (body: string, want?: string, ended?: string): Promise<void> => {
-    const t3 = cli!;
-    const deliver = async (stale?: string): Promise<void> => {
-      let chief: LiveChief | null;
-      try { chief = stale ? await refreshLiveChief(root, t3) : await currentChief(root, t3); }
-      catch (e) {
-        console.error(`[chief-route] live chief not found: ${e instanceof Error ? e.message : e}`);
-        return say("⚠️ T3 did not say who the live chief is — nothing was sent.");
-      }
-      if (!chief || chief.thread === stale || (want && chief.project !== want)) return say(`⚠️ no live chief${want ? ` for "chief:${want}"` : ""} — nothing was sent.`);
-      const out = await sendTo(chief.thread, chief.name, body);
-      if (out.sent.ok) return out.done();
-      if (!out.sent.settled) return out.failed();
-      if (stale) return out.failed();
-      const thread = chief.thread;
-      later(root, () => deliver(thread));
-    };
-    if (ended || behind.has(root) || needsRefresh(await readLiveChief(root))) { later(root, () => deliver(ended)); return; }
-    await deliver();
+    const held: Held = { msg: line, key, body, want, ended };
+    if (ended || behind.has(root) || needsRefresh(await readLiveChief(root))) return hold(courier, held, false);
+    await deliver(courier, held, null, false);
   };
 
   let file = name ? consoleInboxPath(root, name) : null;
   const named = file && await stat(file).then(s => s.isFile(), () => false);
   const { target, registered } = named ? NO_THREAD : await threadTarget(root, name);
   if (target) {
-    const out = registered
-      ? await sendTo(target, name, text, [name])
-      : await sendTo(target, await threadLabel(root, target), text);
-    if (out.sent.ok) return out.done();
-    if (out.sent.settled && cli) return toLive(text, undefined, target);
-    return out.failed();
+    const held: Held = { msg: line, key, body: text, thread: target, label: registered ? name : await threadLabel(root, target), alias: registered ? name : undefined };
+    if (cli && behind.has(root)) return hold(courier, held, false);
+    return deliver(courier, held, null, false);
   }
   if (!named) {
     if (route.thread && cli) return toLive(text);
@@ -704,9 +791,12 @@ export type ChiefTapDeps = {
   picker: (chat_id: number, text: string, markup: object) => Promise<boolean>;
   answer: (callback_id: string, text: string) => Promise<void>;
   t3?: T3Cli;
+  t3Send?: T3Send;
+  operator?: () => Promise<number | null>;
 };
 
 export function makeChiefTap(deps: ChiefTapDeps): ((tap: ChiefTap) => boolean) & { idle: () => Promise<void> } {
+  replayHeld(deps.root, deps);
   const inflight = new Set<Promise<void>>();
   const answer = (id: string, text: string) => deps.answer(id, text).catch(() => {});
   const ask = async (tap: ChiefTap, name: string, label = name) => {

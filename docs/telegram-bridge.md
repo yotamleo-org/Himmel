@@ -143,10 +143,15 @@ gets, sent with `scripts/t3/t3-send.sh` (the local `t3` CLI).
 - **Ack:** `→ T3 chief <name>` means T3 accepted the message (it starts a turn,
   queued if the chief is busy). With no live chief, or a T3 that does not answer,
   you get one line saying nothing was sent, and an open ask stays open.
+- **Restart:** a line still waiting for T3 is kept in `<bridge root>/consoles/held/`
+  and sent first, in order, when the poller starts again. A file that cannot be
+  read is renamed to `*.unreadable` and you are told. A line that reached T3 but
+  was not yet removed can arrive twice if the restart comes more than 10 minutes
+  later.
 - **Reply:** `chief-route.ts reply` run inside a T3 thread binds the message to
   that thread, so your reply to it comes back there.
 - **Read, nothing to add:** inside the thread,
-  `bun scripts/telegram/chief-route.ts ack` marks your last message with 👌 and
+  `bun scripts/telegram/chief-route.ts ack` marks your last message with 👍 and
   sends no text. It prints `acked <chat_id> <message_id>`; when there is nothing
   to mark it prints the reason to stderr and exits non-zero.
 - **Konsole wins:** an armed Konsole chief, or an inbox file with the addressed

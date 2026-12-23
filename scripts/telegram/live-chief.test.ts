@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { existsSync, mkdirSync, mkdtempSync,readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chiefDeliveriesIdle, ackLastLine, makeChiefTap, rememberSent, consoleReplyTarget, registerT3Chief, routeToConsole, spawnT3Send, type ConsoleRoute, type T3Send } from "./chief-route";
@@ -250,7 +250,7 @@ describe("ack", () => {
     await route(r, cli, async () => { await ackLastLine(r, OLD); return { ok: true, detail: "" }; }, plain("one"), { message_id: 40 });
     await route(r, cli, sender({ [OLD]: { ok: false, detail: "boom" } }).send, plain("two"), { message_id: 41 });
     await ackLastLine(r, OLD);
-    expect(readFileSync(outbox(r), "utf8")).toBe('{"reaction":"👌","message_id":40}\n'.repeat(2));
+    expect(readFileSync(outbox(r), "utf8")).toBe('{"reaction":"👍","message_id":40}\n'.repeat(2));
   });
 
   test("queues one reaction line for the last line the thread received, and no text", async () => {
@@ -258,7 +258,7 @@ describe("ack", () => {
     await route(r, cli, send, plain("one"), { message_id: 40 });
     await route(r, cli, send, plain("two"), { message_id: 41 });
     await ackLastLine(r, OLD);
-    expect(readFileSync(outbox(r), "utf8")).toBe('{"reaction":"👌","message_id":41}\n');
+    expect(readFileSync(outbox(r), "utf8")).toBe('{"reaction":"👍","message_id":41}\n');
   });
 
   test("fails plainly for a thread with no line, a line with no message id and a bad id", async () => {
@@ -283,31 +283,131 @@ describe("ack", () => {
     expect(none.err).toContain("nothing to mark");
     expect((await run({ T3CODE_THREAD_ID: OLD }, "reply", "7", "done")).code).toBe(0);
     const lines = readFileSync(outbox(r), "utf8").trim().split("\n").map((l) => JSON.parse(l));
-    expect(lines[0]).toEqual({ reaction: "👌", message_id: 7 });
+    expect(lines[0]).toEqual({ reaction: "👍", message_id: 7 });
     expect(lines[1]).toMatchObject({ text: "done", console: OLD });
+  });
+});
+
+function stubT3(dir: string) {
+  const db = new Database(join(dir, "t3.sqlite"));
+  db.run("CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, provider_instance_id TEXT, payload_json TEXT)");
+  db.run("INSERT INTO orchestration_v2_projection_threads VALUES (?, 'claudeAgent_claude_chief', '{}')", [OLD]);
+  db.close();
+  mkdirSync(join(dir, "userdata"));
+  writeFileSync(join(dir, "userdata", "settings.json"), JSON.stringify({ providerInstances: { claudeAgent_claude_chief: { driver: "claudeAgent", enabled: true } } }));
+  const row = JSON.stringify({ threadId: OLD, title: "c", status: "idle", settled: false, latestRunId: "r1" });
+  const stub = [
+    "#!/usr/bin/env bash",
+    'case "$2" in',
+    `list) echo '[${row}]' ;;`,
+    `show) echo '{"thread":${row},"messages":[]}' ;;`,
+    `send) cat >> '${join(dir, "sent")}' ;;`,
+    "esac",
+  ];
+  writeFileSync(join(dir, "t3"), stub.join("\n") + "\n", { mode: 0o755 });
+  const env: Record<string, string> = { T3_SEND_BIN: join(dir, "t3"), T3_SEND_PROJECT: dir, T3_SEND_LEDGER: join(dir, "ledger.jsonl"), T3_SEND_LOCKDIR: join(dir, "locks"), T3_SEND_DB: join(dir, "t3.sqlite"), T3CODE_HOME: dir };
+  return { env, arrived: () => readFileSync(join(dir, "sent"), "utf8") };
+}
+
+describe("a delivery that waits outlives the process", () => {
+  const held = (r: string) => join(r, "consoles", "held");
+  const leftovers = (r: string) => existsSync(held(r)) ? readdirSync(held(r)).sort() : [];
+  const child = async (r: string, body: string, env: Record<string, string> = {}) => {
+    const script = join(r, "child.ts");
+    writeFileSync(script, [
+      `const { routeToConsole, chiefDeliveriesIdle, spawnT3Send } = await import(${JSON.stringify(join(import.meta.dir, "chief-route.ts"))});`,
+      `const root = ${JSON.stringify(r)};`,
+      `const t3 = async (args) => { await Bun.sleep(300); return JSON.stringify(args[1] === "list" ? ${JSON.stringify([thread(OLD)])} : { messages: [] }); };`,
+      `const line = (text, id, send) => routeToConsole(root, { from: 7, chat_id: 7, message_id: id }, { kind: "console", name: "", text }, async () => {}, send, { t3 });`,
+      body,
+    ].join("\n"));
+    const p = Bun.spawn(["bun", script], { env: { ...process.env, ...env }, stdout: "inherit", stderr: "inherit" });
+    return p.exited;
+  };
+  const restart = async (r: string, send: T3Send, during: () => Promise<unknown> = async () => {}) => {
+    const { cli } = fakeT3([thread(OLD)]);
+    makeChiefTap({ root: r, authorize: () => true, prompt: async () => null, picker: async () => true, answer: async () => {}, t3: cli, t3Send: send, operator: async () => 7 });
+    await during();
+    await chiefDeliveriesIdle();
+  };
+  const said = (r: string) => existsSync(join(r, "sessions", "__chat__", "outbox.jsonl")) ? readFileSync(join(r, "sessions", "__chat__", "outbox.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)) : [];
+  const ok = "const ok = async () => ({ ok: true, detail: '' });";
+
+  test("an exit between the return and the delivery: the next start sends it, once", async () => {
+    const r = root();
+    expect(await child(r, `${ok} await line("status please", 41, ok); process.exit(143);`)).toBe(143);
+    expect(leftovers(r).length).toBe(1);
+    expect(statSync(join(held(r), leftovers(r)[0])).mode & 0o777).toBe(0o600);
+    const { sent, send } = sender();
+    await restart(r, send);
+    expect(sent).toEqual([{ thread: OLD, text: "[telegram from=7 chat=7] status please" }]);
+    expect(leftovers(r)).toEqual([]);
+    expect(said(r)).toEqual([{ text: "→ T3 chief Chief 1", console: OLD, reply_to_message_id: 41 }]);
+  });
+
+  test("an exit after the send and before the removal: the replay is dropped by t3-send's ledger", async () => {
+    const r = root(); const { env, arrived } = stubT3(r);
+    expect(await child(r, `await line("only once", 41, async (to, text, key) => { const out = await spawnT3Send(to, text, key); process.exit(out.ok ? 143 : 1); }); await chiefDeliveriesIdle();`, env)).toBe(143);
+    expect(arrived()).toBe("[telegram from=7 chat=7] only once");
+    expect(leftovers(r).length).toBe(1);
+    const saved = Object.keys(env).map((k) => [k, process.env[k]] as const);
+    Object.assign(process.env, env);
+    try { await restart(r, spawnT3Send); }
+    finally { for (const [k, v] of saved) if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    expect(arrived()).toBe("[telegram from=7 chat=7] only once");
+    expect(leftovers(r)).toEqual([]);
+  });
+
+  test("leftovers go first and in order, ahead of a line that arrives during the replay", async () => {
+    const r = root();
+    await child(r, `${ok} await line("one", 41, ok); await line("two", 42, ok); process.exit(143);`);
+    const { sent, send } = sender(); const { cli } = fakeT3([thread(OLD)]);
+    await restart(r, send, () => routeToConsole(r, { from: 7, chat_id: 7, message_id: 43 }, plain("three", OLD), async () => {}, send, { t3: cli }));
+    expect(sent.map((s) => s.text.split("] ")[1])).toEqual(["one", "two", "three"]);
+    expect(leftovers(r)).toEqual([]);
+  });
+
+  test("an unreadable leftover is set aside with one line and does not block the next", async () => {
+    const r = root();
+    await child(r, `${ok} await line("good", 41, ok); process.exit(143);`);
+    writeFileSync(join(held(r), "000000000000000-bad.json"), "{not json");
+    const { sent, send } = sender();
+    await restart(r, send);
+    expect(sent.map((s) => s.thread)).toEqual([OLD]);
+    expect(leftovers(r)).toEqual(["000000000000000-bad.json.unreadable"]);
+    expect(said(r).filter((l) => l.text.includes("could not be read")).length).toBe(1);
+  });
+
+  test("when the file cannot be written the send happens before the return", async () => {
+    const r = root(); const { cli } = fakeT3([thread(OLD)]); const { sent, send } = sender();
+    mkdirSync(join(r, "consoles"), { recursive: true });
+    writeFileSync(held(r), "not a folder");
+    await routeToConsole(r, { from: 7, chat_id: 7 }, plain("now"), async () => {}, send, { t3: cli });
+    expect(sent.map((s) => s.thread)).toEqual([OLD]);
+  });
+});
+
+describe("which chief a reply from a thread is bound to", () => {
+  test("a Konsole inbox name is kept, an owed reply is not bound, any other --chief is replaced", async () => {
+    const r = root();
+    mkdirSync(join(r, "consoles"), { recursive: true });
+    writeFileSync(join(r, "consoles", "neon.md"), "");
+    writeFileSync(join(r, "doc.md"), "");
+    const run = async (...args: string[]) => {
+      const p = Bun.spawn(["bun", join(import.meta.dir, "chief-route.ts"), "reply", ...args], { env: { ...process.env, BRIDGE_ROOT: r, T3CODE_THREAD_ID: OLD, CHIEF_ROUTE_RECEIPT_WAIT_SEC: "0" }, stdout: "ignore", stderr: "ignore" });
+      return p.exited;
+    };
+    await run("--chief", "neon", "7", "kept");
+    await run("--chief", "epoch-gone", "7", "replaced");
+    await run("--chief", "owner", "--owed", "k1", "--doc", join(r, "doc.md"), "--kind", "chief-reply", "7", "owed");
+    const lines = readFileSync(join(r, "sessions", "__chat__", "outbox.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+    expect(lines.map((l) => l.console)).toEqual(["neon", OLD, "owner"]);
   });
 });
 
 describe("spawnT3Send against the real t3-send.sh", () => {
   test("delivers once, with or without t3-send's --refuse-settled flag", async () => {
-    const dir = root();
-    const db = new Database(join(dir, "t3.sqlite"));
-    db.run("CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, provider_instance_id TEXT, payload_json TEXT)");
-    db.run("INSERT INTO orchestration_v2_projection_threads VALUES (?, 'claudeAgent_claude_chief', '{}')", [OLD]);
-    db.close();
-    mkdirSync(join(dir, "userdata"));
-    writeFileSync(join(dir, "userdata", "settings.json"), JSON.stringify({ providerInstances: { claudeAgent_claude_chief: { driver: "claudeAgent", enabled: true } } }));
-    const row = JSON.stringify({ threadId: OLD, title: "c", status: "idle", settled: false, latestRunId: "r1" });
-    const stub = [
-      "#!/usr/bin/env bash",
-      'case "$2" in',
-      `list) echo '[${row}]' ;;`,
-      `show) echo '{"thread":${row},"messages":[]}' ;;`,
-      `send) cat >> '${join(dir, "sent")}' ;;`,
-      "esac",
-    ];
-    writeFileSync(join(dir, "t3"), stub.join("\n") + "\n", { mode: 0o755 });
-    const env: Record<string, string> = { T3_SEND_BIN: join(dir, "t3"), T3_SEND_PROJECT: dir, T3_SEND_LEDGER: join(dir, "ledger.jsonl"), T3_SEND_LOCKDIR: join(dir, "locks"), T3_SEND_DB: join(dir, "t3.sqlite"), T3CODE_HOME: dir };
+    const dir = root(); const { env } = stubT3(dir);
     const saved = Object.keys(env).map((k) => [k, process.env[k]] as const);
     Object.assign(process.env, env);
     try {
