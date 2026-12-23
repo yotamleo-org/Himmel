@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: the session backfill reads no Hermes store, its four old Hermes options exit 0 silently and write nothing, and Claude, Codex and Antigravity are captured as before.
+# evidence: the session backfill reads no Hermes store, its old Hermes options are silent (finalize and a Hermes-only source write nothing, the two value options change nothing), and Claude, Codex and Antigravity are captured as before.
 # verify: feature
 # mutate: scripts/luna/backfill-sessions.sh::hermes)      HERMES_ASKED=true ;;
 # not-shown: a real Hermes finalize hook calling the script (https://hermes-agent.nousresearch.com/docs/user-guide/features/hooks; the old hook command is replayed here with an invented event and store)
@@ -49,7 +49,7 @@ common=(--state-file "$ledger" --vault-registry /dev/null --luna-vault-path "$va
 event='{"hook_event_name":"on_session_finalize","session_id":"old-one","profile":"agent"}'
 state() { find "$fx/home" "$vault" "$ledger" -type f -exec cksum {} + | sort; }
 
-echo "1. every old Hermes form exits 0, prints nothing and writes nothing"
+echo "1. a finalize call or a Hermes-only source exits 0, prints nothing and writes nothing"
 before="$(state)"
 quiet() {
     local label="$1" rc=0; shift
@@ -63,8 +63,14 @@ quiet "old hook command" --hermes-finalize --hermes-profile agent "${common[@]}"
 quiet "old hook with a store root" --hermes-finalize --hermes-dir "$fx/home/.hermes" --hermes-profile agent "${common[@]}"
 quiet "bare finalize" --hermes-finalize
 quiet "source hermes" --source hermes --all --hermes-profile agent "${common[@]}"
-quiet "hermes-dir" --hermes-dir "$fx/home/.hermes" --all "${common[@]}"
-quiet "hermes-profile" --hermes-profile agent --all "${common[@]}"
+plain="$(bash "$backfill" --dry-run --all "${common[@]}" 2>&1)" || fail "plain dry run failed: $plain"
+grep -q '^backfill\[claude\]: new=1 ' <<< "$plain" || fail "the plain run does not see the Claude session"
+for option in "--hermes-dir $fx/home/.hermes" "--hermes-profile agent"; do
+    read -r flag value <<< "$option"
+    out="$(bash "$backfill" "$flag" "$value" --dry-run --all "${common[@]}" 2>&1)" || fail "$flag failed: $out"
+    [ "$out" = "$plain" ] || fail "$flag changes the result: $out"
+    echo "$flag: same result as without it"
+done
 
 echo "2. claude,hermes captures Claude and says nothing about Hermes"
 out="$(bash "$backfill" --source claude,hermes --all --hermes-profile agent "${common[@]}" 2>&1)" || fail "claude,hermes failed: $out"

@@ -170,7 +170,7 @@ while [ $# -gt 0 ]; do
             case "${1:-}" in "") printf 'backfill: --antigravity-profiles needs a value\n' >&2; exit 1 ;; *) ANTIGRAVITY_PROFILES_JSON="$1" ;; esac
             shift ;;
         --hermes-dir|--hermes-profile)
-            HERMES_ASKED=true; shift; [ $# -eq 0 ] || shift ;;
+            shift; [ $# -eq 0 ] || shift ;;
         --hermes-finalize)
             HERMES_FINALIZE=true; shift ;;
         --all)
