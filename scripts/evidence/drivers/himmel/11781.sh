@@ -2,6 +2,7 @@
 # evidence: an owed row closed with --merged is refused for a commit that is not on origin/main, and closes with one that is.
 # verify: feature
 # mutate: scripts/handover/chief-kit/owe.sh::merge-base --is-ancestor "$id"
+# not-shown: a merge on GitHub; a scratch repository stands in for origin/main (https://git-scm.com/docs/git-merge-base)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
