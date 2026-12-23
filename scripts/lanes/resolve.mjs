@@ -122,10 +122,17 @@ export function resolveBankTargets(base, local, bankIds) {
   return { withBank, without };
 }
 
-function parseDotenv(file) {
+function parseDotenv(file, { optional = false } = {}) {
   const out = {};
   if (!existsSync(file)) return out;
-  for (const raw of readFileSync(file, 'utf8').split(/\r?\n/)) {
+  let text;
+  try { text = readFileSync(file, 'utf8'); }
+  catch (e) {
+    if (!optional || !['EACCES', 'EPERM', 'ENOENT'].includes(e.code)) throw e;
+    if (e.code !== 'ENOENT') process.stderr.write(`lanes: skipping unreadable ${file} (${e.code})\n`);
+    return out;
+  }
+  for (const raw of text.split(/\r?\n/)) {
     const m = raw.match(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$/);
     if (!m) continue;
     let v = m[2].trim();
@@ -183,7 +190,7 @@ const CONF_KEYS = (() => {
 
 export function buildCtx(repoRoot, procEnv) {
   const mainRoot = mainCheckoutRoot(repoRoot);
-  const dotenv = { ...(mainRoot ? parseDotenv(join(mainRoot, '.env')) : {}), ...parseDotenv(join(repoRoot, '.env')) };
+  const dotenv = { ...(mainRoot ? parseDotenv(join(mainRoot, '.env'), { optional: true }) : {}), ...parseDotenv(join(repoRoot, '.env'), { optional: true }) };
   const confDir = join(procEnv.HOME || homedir(), '.himmel');
   const conf = {};
   for (const file of ['himmel.conf', 'himmel.conf.local']) {
