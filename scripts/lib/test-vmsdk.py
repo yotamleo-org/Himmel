@@ -3381,6 +3381,39 @@ class TestTartVM(unittest.TestCase):
             with self.assertRaisesRegex(vmsdk.VMError, "exited rc 1 before it was running"):
                 self.vm._await_running(limit=5)
 
+    def test_a_failed_status_read_stops_the_started_guest(self):
+        proc = mock.Mock(**{"poll.return_value": None})
+        with mock.patch.object(vmsdk.TartVM, "_running", side_effect=vmsdk.VMError("tart list broke")):
+            self.vm._proc = proc
+            with self.assertRaisesRegex(vmsdk.VMError, "tart list broke"):
+                self.vm._await_running(limit=5)
+        proc.kill.assert_called_once_with()
+
+    def test_two_first_connects_at_once_cannot_both_pin(self):
+        import paramiko
+        k1, k2 = self._keys()
+        policy = vmsdk._PinnedHostKeyPolicy(self.vm._known_hosts_file(), self.vm.vm)
+        save, errors, second = paramiko.HostKeys.save, [], []
+
+        def other():
+            try:
+                policy.missing_host_key(None, "h", k2)
+            except vmsdk.VMError as e:
+                errors.append(str(e))
+
+        def save_with_a_second_connect(keys, path):
+            if not second:
+                second.append(threading.Thread(target=other))
+                second[0].start()
+                second[0].join(1)
+            save(keys, path)
+
+        with mock.patch.object(paramiko.HostKeys, "save", save_with_a_second_connect):
+            policy.missing_host_key(None, "h", k1)
+            second[0].join(30)
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("MISMATCH", errors[0])
+
     def test_missing_tart_is_a_clear_error(self):
         with mock.patch.dict(os.environ, {"PATH": "/nonexistent"}), \
              mock.patch.object(vmsdk.os, "access", return_value=False):
@@ -3440,6 +3473,10 @@ class TestDriveClaudeMacGuest(unittest.TestCase):
         calls = self._drive("welcome back\n/opt/homebrew/bin/claude", self.tmp)
         self.assertIn("&& /opt/homebrew/bin/claude hello", calls[-1])
         self.assertNotIn("welcome back", calls[-1])
+
+    def test_logout_noise_after_the_probed_path_is_dropped(self):
+        calls = self._drive("/opt/homebrew/bin/claude\nbye", self.tmp)
+        self.assertIn("&& /opt/homebrew/bin/claude hello", calls[-1])
 
     def test_launch_needs_no_timeout_binary_and_keeps_the_exit_status(self):
         self._exe(self.bin / "zsh", 'exec /bin/sh -c "$2"')

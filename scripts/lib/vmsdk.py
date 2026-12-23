@@ -867,7 +867,8 @@ class VM:
         if rc != 0 or not claude_path.strip():
             raise EnvironmentError(
                 "claude not found on guest (command -v claude failed or returned empty)")
-        claude_bin = claude_path.strip().splitlines()[-1]
+        lines = claude_path.strip().splitlines()
+        claude_bin = next((p for p in reversed(lines) if p.startswith("/")), lines[-1])
 
         rc, abscwd = self.run(f"cd {cwd} && pwd")
         if rc != 0:
@@ -1106,6 +1107,13 @@ class _PinnedHostKeyPolicy:
         self.path, self.label = Path(path), label
 
     def missing_host_key(self, client, hostname, key):
+        import fcntl
+        self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        with open(f"{self.path}.lock", "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self._pin_or_match(hostname, key)
+
+    def _pin_or_match(self, hostname, key):
         import paramiko
         keys = paramiko.HostKeys()
         try:
@@ -1116,7 +1124,6 @@ class _PinnedHostKeyPolicy:
             raise VMError(f"unreadable pinned host keys {self.path}: {e}") from e
         pinned = keys.lookup(self.label)
         if pinned is None:
-            self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
             keys.add(self.label, key.get_name(), key)
             tmp = self.path.with_name(self.path.name + f".tmp{os.getpid()}")
             fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -1210,16 +1217,19 @@ class TartVM(VM):
 
     def _await_running(self, limit=60):
         deadline = time.monotonic() + limit
-        while time.monotonic() < deadline:
-            if self._running():
-                return
-            if self._proc.poll() is not None:
+        try:
+            while time.monotonic() < deadline:
                 if self._running():
                     return
-                raise VMError(f"tart run {self.vm} exited rc {self._proc.returncode} before it was running")
-            time.sleep(0.5)
-        self._proc.kill()
-        raise VMError(f"tart run {self.vm}: not listed as running after {limit}s")
+                if self._proc.poll() is not None:
+                    if self._running():
+                        return
+                    raise VMError(f"tart run {self.vm} exited rc {self._proc.returncode} before it was running")
+                time.sleep(0.5)
+            raise VMError(f"tart run {self.vm}: not listed as running after {limit}s")
+        except BaseException:
+            self._proc.kill()
+            raise
 
     def _snap_vm(self, name):
         if not _TART_SNAP_RE.fullmatch(name):
