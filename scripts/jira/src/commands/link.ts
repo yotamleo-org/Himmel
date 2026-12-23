@@ -2,6 +2,7 @@ import type { Command } from 'commander';
 import { request } from '../client.js';
 import { writeJiraBreadcrumb } from '../breadcrumb.js';
 import { earliestUnreleased, fetchVersions } from './versions.js';
+import { refreshMirrorKeys } from './mirror.js';
 
 interface IssueLinkType {
   name: string;
@@ -312,6 +313,7 @@ export function registerLink(program: Command): void {
       opts: { type?: string },
     ) => {
       const deleted = await unlinkIssueLink(inwardKey, outwardKey, opts.type);
+      await refreshMirrorKeys([inwardKey, outwardKey], request);
       writeJiraBreadcrumb(inwardKey);
       console.log(
         `Unlinked inward=${inwardKey} outward=${outwardKey} type=${deleted.type.name} id=${deleted.id}`,

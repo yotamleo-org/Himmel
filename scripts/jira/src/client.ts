@@ -324,13 +324,37 @@ export async function requestAt<T>(
   await liveTestGuard(apiBase, method, path, body, base, hookGetter(auth));
   if (!isJiraRead(apiBase, method, path)) refuseTestWrite(`${method} ${apiBase}${path}`, url);
   const key = versionWriteScope(apiBase, method, path, body)?.key;
-  if (!key) return send<T>(apiBase, method, path, body, auth, writer, opts.signal);
-  return underKeyLock(key, async () => {
-    const before = await leaveGuard(key, body, auth, writer, opts.leave);
-    const out = await send<T>(apiBase, method, path, body, auth, writer, opts.signal, before);
-    noteOwnAdds(key, before, body);
-    return out;
-  });
+  const out = key
+    ? await underKeyLock(key, async () => {
+        const before = await leaveGuard(key, body, auth, writer, opts.leave);
+        const sent = await send<T>(apiBase, method, path, body, auth, writer, opts.signal, before);
+        noteOwnAdds(key, before, body);
+        return sent;
+      })
+    : await send<T>(apiBase, method, path, body, auth, writer, opts.signal);
+  if (apiBase === '/rest/api/3' && method !== 'GET') await refreshMirror(writtenKeys(method, path, body, out));
+  return out;
+}
+
+const ISSUE_PATH_KEY =/^\/issue\/([A-Za-z][A-Za-z0-9_]*-\d+)(?=[/?]|$)/;
+
+function writtenKeys(method: string, path: string, body: unknown, out: unknown): string[] {
+  if (method === 'POST' && path === '/issue') {
+    const key = (out as { key?: string }).key;
+    return key ? [key] : [];
+  }
+  if (method === 'POST' && path === '/issueLink') {
+    const link = body as { inwardIssue?: { key?: string }; outwardIssue?: { key?: string } };
+    return [link.inwardIssue?.key, link.outwardIssue?.key].filter((k): k is string => !!k);
+  }
+  const key = ISSUE_PATH_KEY.exec(path)?.[1];
+  return key ? [key] : [];
+}
+
+async function refreshMirror(keys: string[]): Promise<void> {
+  if (keys.length === 0) return;
+  const { refreshMirrorKeys } = await import('./commands/mirror.js');
+  await refreshMirrorKeys(keys, request);
 }
 
 async function send<T>(
@@ -393,11 +417,13 @@ export async function uploadMultipart(
   return text.trim() ? JSON.parse(text) : {};
 }
 
-export function uploadAttachment(issueKey: string, filePath: string): Promise<unknown> {
-  return uploadMultipart(
+export async function uploadAttachment(issueKey: string, filePath: string): Promise<unknown> {
+  const out = await uploadMultipart(
     `${baseUrl()}/rest/api/3/issue/${issueKey}/attachments`,
     filePath,
   );
+  await refreshMirror([issueKey]);
+  return out;
 }
 
 export async function downloadTo(fullUrl: string, outPath: string, auth: string = authHeader()): Promise<number> {
