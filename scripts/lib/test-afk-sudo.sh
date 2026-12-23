@@ -1279,7 +1279,7 @@ cfg "$ALL" true ', "never_remote_extra": ["*hello-extra*"]'
 out=$(approve_r 3 "$id" "$(code 3)")
 assert_contains "the floor is checked again at exec with the current config" "rule=extra" "$out"
 assert_contains "a refused exec is ledgered" '"result": "never-remote"' "$(ledger)"
-new_root lintco; cfg "$ALL" true ', "helper_update": {"checkout": "'"$REPO_ROOT"'"}'
+new_root lintco; cfg "$ALL" true ', "helper_update": {"checkout": "'"$REPO_ROOT"'", "lint_sha256": "'"$(python3 -I -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$REPO_ROOT/scripts/handover/chief-kit/brief-lint.sh")"'"}'
 printf -- '- see scripts/hooks/guard.sh\n' > "$R/b.md"
 assert_contains "the configured checkout's brief-lint is excepted through the helper" "result=pending" "$(rr 0 --cwd "$R" -- bash "$REPO_ROOT/scripts/handover/chief-kit/brief-lint.sh" b.md)"
 new_root lintnoco; cfg "$ALL" true
@@ -1388,10 +1388,13 @@ expect_rule guards-off env FOO_BYPASS_X=1 true
 expect_rule guards-off systemctl stop telegram-bridge
 expect_rule none cat /repo/.claude/worktrees/w1/scripts/hooks/guard.sh
 BLINT=(bash "$REPO_ROOT/scripts/handover/chief-kit/brief-lint.sh" b.md)
-nrl() { timeout 20 python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import never_remote as n; print(n.check(sys.argv[4:], [sys.argv[3]], "/work", "/home/op", checkout=sys.argv[2] or None) or "none")' "$LIB" "$@"; }
+sha_of() { python3 -I -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$1"; }
+LINTPIN=$(sha_of "$REPO_ROOT/scripts/handover/chief-kit/brief-lint.sh") || fail "cannot hash brief-lint.sh"
+nrp() { timeout 20 python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import never_remote as n; print(n.check(sys.argv[6:], [sys.argv[5]], "/work", "/home/op", trust=(sys.argv[2], sys.argv[3]), cmd=sys.argv[4] or None) or "none")' "$LIB" "$@"; }
+nrl() { local co=$1; shift; nrp "$co" "$LINTPIN" "" "$@"; }
 expect_lint() { local want=$1 label=$2 got; shift 2; got=$(nrl "$REPO_ROOT" "$@"); if [ "$got" = "$want" ]; then pass "floor $want: $label"; else fail "floor $want: $label" "$got"; fi; }
 expect_lint none "a linted brief that names hook paths in prose" $'> **Writes:** `scripts/hooks/guard.sh`, `hooks.json`; do not edit `/repo/scripts/hooks/`\n- scripts/hooks/guard.sh is read only\n# scripts/hooks/guard.sh\ncat scripts/hooks/guard.sh\n- Set HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 in the launch.\n' "${BLINT[@]}"
-lintsrc=$(cat "$REPO_ROOT/scripts/handover/chief-kit/brief-lint.sh"; printf x)
+lintsrc=$(cat "$REPO_ROOT/scripts/handover/chief-kit/brief-lint.sh" && printf x) || fail "cannot read brief-lint.sh"
 expect_lint none "the brief-lint script itself, linting" "${lintsrc%x}" "${BLINT[@]}"
 # shellcheck disable=SC2016
 for l in /bin/bash /usr/bin/bash '/usr/bin/env bash' ''; do
@@ -1407,6 +1410,18 @@ assert_eq "a brief-lint.sh outside the trusted checkout is not excepted" guards-
 assert_eq "a trusted checkout whose brief-lint.sh links out of it is not excepted" guards-off "$(nrl "$tmp/linked" '- see scripts/hooks/g.sh' bash "$tmp/linked/scripts/handover/chief-kit/brief-lint.sh" b.md)"
 # shellcheck disable=SC2016
 assert_eq "with no trusted checkout configured nothing is excepted" guards-off "$(nrl "" '- see scripts/hooks/g.sh' "${BLINT[@]}")"
+mkdir -p "$tmp/pinned/scripts/handover/chief-kit"
+cp "$REPO_ROOT/scripts/handover/chief-kit/brief-lint.sh" "$tmp/pinned/scripts/handover/chief-kit/brief-lint.sh"
+PLINT=(bash "$tmp/pinned/scripts/handover/chief-kit/brief-lint.sh" b.md)
+# shellcheck disable=SC2016
+assert_eq "a pinned brief-lint.sh in the trusted checkout is excepted" none "$(nrl "$tmp/pinned" '- see scripts/hooks/g.sh' "${PLINT[@]}")"
+assert_eq "with no pinned sha256 nothing is excepted" guards-off "$(nrp "$tmp/pinned" "" "" '- see scripts/hooks/g.sh' "${PLINT[@]}")"
+printf 'true\n' >> "$tmp/pinned/scripts/handover/chief-kit/brief-lint.sh"
+assert_eq "an edited brief-lint.sh inside the trusted checkout is refused" guards-off "$(nrl "$tmp/pinned" '- see scripts/hooks/g.sh' "${PLINT[@]}")"
+for nl in $'\n' $'\r'; do
+    assert_eq "a two-line request never gets the exception" guards-off \
+        "$(nrp "$REPO_ROOT" "$LINTPIN" "bash $REPO_ROOT/scripts/handover/chief-kit/brief-lint.sh${nl}./x.sh" '- see scripts/hooks/g.sh' "${BLINT[@]:0:2}" ./x.sh)"
+done
 # shellcheck disable=SC2016
 for t in 'rm scripts/hooks/g.sh' 'mv x /repo/scripts/hooks/g.sh' 'cp x scripts/hooks/g.sh' 'ln -sf x scripts/hooks/g.sh' \
     'echo x | tee scripts/hooks/g.sh' 'echo x >scripts/hooks/g.sh' 'echo x >> "scripts/hooks/g.sh"' "sed -"'i s/a/b/ scripts/hooks/g.sh' \
@@ -2545,6 +2560,17 @@ assert_eq "RED 9507: the fresh notice-bot.env holds the TELEGRAM_BOT_TOKEN= plac
 printf 'TELEGRAM_BOT_TOKEN=%s\n' "$NTOK" > "$FRESH/notice-bot.env"
 out=$(inst install_notice_env "$LIB" "$FRESH/notice-bot.env" 2>&1)
 assert_contains "an existing notice-bot.env is never rewritten" "TELEGRAM_BOT_TOKEN=$NTOK" "$(cat "$FRESH/notice-bot.env")"
+PINCFG="$tmp/pin-etc"; mkdir -p "$PINCFG"
+pin=$(inst lint_pin "$LIB")
+assert_eq "the installer pins the sha256 of the checkout's brief-lint.sh" "$(sha_of "$LIB/../../handover/chief-kit/brief-lint.sh")" "$pin"
+lintpin_of() { python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["helper_update"]["lint_sha256"])' "$1"; }
+out=$(inst install_config "$LIB" "$PINCFG/fresh.json" "$pin" 2>&1)
+assert_eq "a fresh install writes the pin" "$pin" "$(lintpin_of "$PINCFG/fresh.json" 2>&1)"
+printf '{"helper_update": {"checkout": "/c", "lint_sha256": "old"}}\n' > "$PINCFG/old.json"
+out=$(AFK_OWNER_UID=$(id -u) inst install_config "$LIB" "$PINCFG/old.json" "$pin" 2>&1)
+assert_eq "a re-install replaces a stale pin" "$pin" "$(lintpin_of "$PINCFG/old.json" 2>&1)"
+out=$(AFK_OWNER_UID=$(id -u) inst install_config "$LIB" "$PINCFG/old.json" "" 2>&1)
+assert_eq "a source with no brief-lint.sh leaves the pin" "$pin" "$(lintpin_of "$PINCFG/old.json" 2>&1)"
 OLD="$tmp/old-etc"; mkdir -p "$OLD"
 printf '{"enabled": true, "operator_id": 4242, "operator_user": "SECRETNAME", "mode": "all", "run": {"enabled": true, "ttl_s": 77}, "classes": {"c1": {"argv": ["/bin/true"]}}}\n' > "$OLD/afk-sudo.json"
 chmod 0640 "$OLD/afk-sudo.json"

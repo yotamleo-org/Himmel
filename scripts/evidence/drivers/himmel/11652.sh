@@ -11,6 +11,7 @@ cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 [ -f scripts/lib/afk-sudo/never_remote.py ] || fail "no floor module at this ref"
 
 python3 -I - <<'PY' || fail "the floor verdicts differ from the claim"
+import hashlib
 import inspect
 import os
 import sys
@@ -18,7 +19,8 @@ import sys
 sys.path.insert(0, "scripts/lib/afk-sudo")
 import never_remote as n
 
-kw = {"checkout": os.path.realpath(".")} if "checkout" in inspect.signature(n.check).parameters else {}
+pin = hashlib.sha256(open("scripts/handover/chief-kit/brief-lint.sh", "rb").read()).hexdigest()
+kw = {"trust": (os.path.realpath("."), pin)} if "trust" in inspect.signature(n.check).parameters else {}
 
 root = os.path.realpath(".")
 argv = ["bash", root + "/scripts/handover/chief-kit/brief-lint.sh", "b.md"]

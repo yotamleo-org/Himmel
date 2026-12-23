@@ -16,6 +16,7 @@ Co-occurrence over-blocks (an unrelated `main` next to `git push -f`); that cost
 is accepted.
 """
 import fnmatch
+import hashlib
 import os
 import re
 import stat
@@ -302,28 +303,29 @@ def _approval_system(ws, home):
     return _any(ws, ("/etc/sudoers*", "*/afk-sudo/install.sh")) or "visudo" in ws
 
 
-def _lints(argv, cwd, checkout):
-    """The brief-lint.sh of the trusted checkout when argv runs it on one brief, else None. It reads the brief as data."""
+def _lints(argv, cwd, trust, cmd):
+    """The text of the trusted brief-lint.sh when argv alone runs it on one brief, else None. It reads the brief as data.
+    `trust` is (checkout, sha256): the script must resolve inside that checkout and hold those bytes."""
+    checkout, pin = trust or ("", "")
+    if any(c in a for a in [*argv, cmd or ""] for c in "\r\n"):
+        return None
     for launcher in LAUNCHERS:
         if argv[:len(launcher)] == list(launcher):
             argv = argv[len(launcher):]
             break
-    if (not checkout or not os.path.isabs(checkout) or not argv
+    if (not pin or not checkout or not os.path.isabs(checkout) or not argv
             or sum(a not in LINT_FLAGS for a in argv[1:]) != 1 or any(a.startswith("-") and a not in LINT_FLAGS for a in argv)):
         return None
     root = os.path.realpath(checkout)
     trusted = os.path.join(root, LINT_SCRIPT)
     if os.path.realpath(trusted) != trusted or os.path.realpath(os.path.join(cwd, argv[0])) != trusted:
         return None
-    return trusted
-
-
-def _read(path):
     try:
-        with open(path, encoding="utf-8", errors="replace", newline="") as f:
-            return f.read()
+        with open(trusted, "rb") as f:
+            body = f.read()
     except OSError:
         return None
+    return body.decode("utf-8", "replace") if hashlib.sha256(body).hexdigest() == pin else None
 
 
 def _guard_word(words, cwd, home):
@@ -408,16 +410,16 @@ RULES = (("disk-wipe", _disk_wipe), ("secret-read", _secret_read), ("main-histor
          ("approval-system", _approval_system), ("guards-off", _guards_off))
 
 
-def check(argv, texts, cwd, home, extra=(), checkout=None):
-    """The name of the first rule the request trips, else None. `extra` only adds patterns; `checkout` is the one
-    whose brief-lint.sh is trusted."""
+def check(argv, texts, cwd, home, extra=(), trust=None, cmd=None):
+    """The name of the first rule the request trips, else None. `extra` only adds patterns; `trust` pins the
+    brief-lint.sh that is excepted, and `cmd` is the command string when the request is one."""
     ws = word_set(argv, texts, cwd, home)
     if ws is None:
         return "oversize"
     for name, rule in RULES:
-        lint = _lints(argv, cwd, checkout) if rule is _guards_off else None
-        if lint:
-            own, script = word_set(argv, [], cwd, home), _read(lint)
+        script = _lints(argv, cwd, trust, cmd) if rule is _guards_off else None
+        if script is not None:
+            own = word_set(argv, [], cwd, home)
             if own is None or rule(own, home) or any(_mutating_text(t, cwd, home) for t in texts if t != script):
                 return name
         elif rule(units(argv, texts, cwd, home) if rule is _main_history else ws, home):
