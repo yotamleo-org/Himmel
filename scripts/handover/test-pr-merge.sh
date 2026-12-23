@@ -75,6 +75,14 @@ case "$verb" in
             printf '%s' "${STUB_PR_TITLE:-}"
             exit 0
         fi
+        case "$*" in
+            *"--json baseRefName --jq"*)
+                v=${STUB_BASE:-main}
+                if grep -q '^pr merge' "$GH_LOG"; then v=${STUB_BASE_RETRY:-$v}; fi
+                [ "$v" != FAIL ] || exit 1
+                [ "${STUB_MERGE_VIEW_FAIL:-0}" = "1" ] && exit 1
+                echo "$v"; exit 0 ;;
+        esac
         if printf ' %s ' "$@" | grep -q 'baseRefName'; then
             # forge_pr_mergeable (github) reads base+head, then computes the
             # conflict LOCALLY with git merge-tree. Emit "<base> <headoid>":
@@ -745,6 +753,64 @@ GH_ADMIN_MERGE_OK=1 STUB_PLAIN_OUT="GraphQL: Protected branch update failed" STU
 pm_eq "PM11: one merge call" "$(merge_calls)" 1
 pm_eq "PM11: an outcome line from attempt 1's command" "$(pgl_f outcome 10)" unconfirmed
 pm_phase enforce
+
+pm_refused() {
+    pm_eq "$1: exactly one merge call" "$(merge_calls)" 1
+    assert_log_lacks "--admin" "$1: no admin call"
+    assert_alerts 0 "$1: no merge-failure alert"
+    pm_eq "$1: the refusal line" "$(grep -c -Fx -- "$2" "$LAST_ERR")" 1
+    assert_err_lacks "merge-on-green" "$1: no proof is asked for"
+    assert_err_lacks "prove the interaction" "$1: no interaction proof is asked for"
+    assert_err_lacks "interaction gate refused" "$1: no gate-refusal message"
+    pm_eq "$1: no retry line in the gate log" "$(pgl_checks | grep -c 'retry')" 0
+}
+pm_moved() { echo "PR #42: the base changed from $1 to $2 after the interaction gate looked; not merged. Run the merge again."; }
+PM_UNREAD="PR #42: the base could not be read; not merged. Run the merge again."
+for ph in shadow enforce; do
+    pm_phase "$ph"
+    STUB_BASE=release STUB_BASE_RETRY=main GH_ADMIN_MERGE_OK=1 STUB_PLAIN_FAIL=1 STUB_RS_SEQ=OPEN \
+        pm_run 10 "PM13: $ph release->main: exit 10"
+    pm_refused "PM13: $ph release->main" "$(pm_moved release main)"
+    STUB_BASE=main STUB_BASE_RETRY=release GH_ADMIN_MERGE_OK=1 STUB_PLAIN_FAIL=1 STUB_RS_SEQ=OPEN \
+        pm_run 10 "PM13: $ph main->release after a pass: exit 10"
+    pm_refused "PM13: $ph main->release" "$(pm_moved main release)"
+done
+pm_phase enforce
+STUB_BASE=main STUB_BASE_RETRY=release GH_ADMIN_MERGE_OK=1 STUB_PLAIN_OUT="HTTP 502" \
+    pm_run 10 "PM13: PR MERGED after attempt 1's HTTP 502: exit 10"
+pm_refused "PM13: MERGED after HTTP 502" "$(pm_moved main release)"
+pm_eq "PM13: one permitting line and the outcome" "$(pgl_checks)" "call outcome"
+pm_eq "PM13: one verdict" "$(pgl_f outcome 18 | grep -c '^uncertain@[0-9]*$')" 1
+pm14() {
+    STUB_BASE="$2" STUB_BASE_RETRY="$3" GH_ADMIN_MERGE_OK=1 STUB_PLAIN_FAIL=1 STUB_RS_SEQ=OPEN \
+        pm_run 10 "PM14: $1: exit 10"
+    pm_refused "PM14: $1" "$PM_UNREAD"
+}
+pm_phase shadow
+pm14 "shadow unreadable at both attempts" FAIL FAIL
+pm14 "shadow readable then unreadable" main FAIL
+pm14 "shadow unreadable then the default branch" FAIL main
+pm_phase enforce
+pm14 "enforce readable then unreadable" main FAIL
+before_admin() { awk '/^pr merge .*--admin/ { print prev; exit } { prev = $0 }' "$LAST_GH_LOG"; }
+base_reads() { grep -c -- '--json baseRefName --jq' "$LAST_GH_LOG" || true; }
+for b in release main; do
+    STUB_BASE="$b" GH_ADMIN_MERGE_OK=1 STUB_PLAIN_FAIL=1 STUB_RS_SEQ=OPEN pm_run 0 "PM15: unchanged base $b: the admin attempt runs"
+    pm_eq "PM15: unchanged base $b: one admin merge call" "$(grep -c '^pr merge .*--admin' "$LAST_GH_LOG")" 1
+    pm_eq "PM15: unchanged base $b: the base read is the last gh call before --admin" "$(before_admin | grep -c -- '--json baseRefName --jq')" 1
+done
+mv "$PMA/scripts/handover/chief-kit/go.sh" "$PMA/scripts/handover/chief-kit/go.sh.off"
+STUB_BASE=release STUB_BASE_RETRY=main GH_ADMIN_MERGE_OK=1 STUB_PLAIN_FAIL=1 STUB_RS_SEQ=OPEN \
+    pm_run 0 "PM16: non-harness anchor: the admin attempt runs although the base changed"
+assert_log_has "--admin" "PM16: non-harness anchor: admin merge call"
+pm_eq "PM16: non-harness anchor: no added base read" "$(base_reads)" 1
+mv "$PMA/scripts/handover/chief-kit/go.sh.off" "$PMA/scripts/handover/chief-kit/go.sh"
+git -C "$PMA" remote set-url origin https://github.com/other/anchor.git
+STUB_BASE=release STUB_BASE_RETRY=main GH_ADMIN_MERGE_OK=1 STUB_PLAIN_FAIL=1 STUB_RS_SEQ=OPEN \
+    pm_run 0 "PM16: another repository: the admin attempt runs although the base changed"
+assert_log_has "--admin" "PM16: another repository: admin merge call"
+pm_eq "PM16: another repository: no added base read" "$(base_reads)" 1
+git -C "$PMA" remote set-url origin https://github.com/test/test.git
 
 STUB_COSMETIC=1 pm_run 0 "PM12: cosmetic success with the PR MERGED"
 pm_eq "PM12: cosmetic outcome merged" "$(pgl_f outcome 10)" merged

@@ -33,7 +33,17 @@ case "$*" in
         n=$(cat "$STUB_RS_COUNT" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$STUB_RS_COUNT"
         l=$(sed -n "${n}p" "$STUB_RS_FILE" 2>/dev/null); [ -n "$l" ] || l=$(tail -n 1 "$STUB_RS_FILE" 2>/dev/null)
         printf '%s\n' "$l" ;;
-    "pr view"*"--json baseRefName") printf '{"baseRefName":"%s"}\n' "${STUB_BASE_NOW:-${STUB_BASE-main}}" ;;
+    "pr view"*"--json baseRefName")
+        v=${STUB_BASE-main}
+        case "${STUB_BASE_FLIP:-}" in
+            check) [ ! -e "${STUB_CHECKED:-}" ] || v=${STUB_BASE_NOW-$v} ;;
+            call) [ ! -s "${STUB_GATELOG:-}" ] || v=${STUB_BASE_NOW-$v} ;;
+        esac
+        if [ -n "${STUB_BASELOG:-}" ]; then
+            if [ -s "${STUB_GATELOG:-}" ]; then echo after-call >> "$STUB_BASELOG"; else echo before-call >> "$STUB_BASELOG"; fi
+        fi
+        [ "$v" != FAIL ] || exit 1
+        printf '{"baseRefName":"%s"}\n' "$v" ;;
     "pr view"*)
         [ -z "${STUB_PR_FAIL:-}" ] || exit 1
         n=$(cat "$STUB_COUNT" 2>/dev/null || echo 0); echo $((n + 1)) > "$STUB_COUNT"
@@ -42,7 +52,7 @@ case "$*" in
         elif [ -z "${STUB_DIFF_MOVES:-}" ] && [ "$n" -ge 1 ] && [ -n "${STUB_PR_JSON_LATER:-}" ]; then printf '%s\n' "$STUB_PR_JSON_LATER"; else printf '%s\n' "$STUB_PR_JSON"; fi ;;
     "repo view"*) printf '%s\n' "${STUB_NWO:-o/r}" ;;
     "api --paginate"*"/files"*previous_filename*) printf '%s\n' "${STUB_PREV:-}" ;;
-    "api --paginate"*"/files"*) printf '%s\n' "$STUB_FILES" ;;
+    "api --paginate"*"/files"*) [ -z "${STUB_CHECKED:-}" ] || : > "$STUB_CHECKED"; printf '%s\n' "$STUB_FILES" ;;
     "pr list"*) printf '%s\n' "${STUB_LIST:-}" ;;
     "pr checks"*) printf '%s\n' "${STUB_CHECKS:-}"; exit "${STUB_CHECKS_RC:-0}" ;;
     "pr diff"*) [ -z "${STUB_DIFF_MOVES:-}" ] || : > "$STUB_DIFF_MOVES"; printf '%s\n' "${STUB_DIFF:-+numpy==2.5.4}" ;;
@@ -86,7 +96,7 @@ pr_json() {
 }
 reset() {
     export STUB_PR_JSON; STUB_PR_JSON="$(pr_json app/dependabot OPEN "$SHA" 1)"
-    export STUB_FILES="$FILE" STUB_PREV="" STUB_COUNT="$tmp/pr-view-count"; unset STUB_PR_FAIL STUB_PR_JSON_LATER STUB_DIFF_MOVES
+    export STUB_FILES="$FILE" STUB_PREV="" STUB_COUNT="$tmp/pr-view-count"; unset STUB_PR_FAIL STUB_PR_JSON_LATER STUB_DIFF_MOVES STUB_BASE_NOW STUB_BASE_FLIP
     rm -f "$STUB_COUNT"
     : > "$LEDGER"
 }
@@ -439,7 +449,7 @@ check    "DG1 enforce refusal merges nothing" "$(merged)" ""
 contains "DG1 enforce refusal is a skip naming the reason" "$out" "skipped - interaction gate: fail"
 check    "DG1 one outcome line" "$(glchecks)" "call outcome"
 check    "DG1 outcome result" "$(glf outcome 10)/$(glf outcome 11)/$(glf outcome 18)" "not-merged/interaction-refused/-"
-check    "DG1 no pr view follows the refusal beyond the base run's" "$(pvbase)" "$DG_PV_BASE"
+check    "DG1 no pr view follows the refusal beyond the base run's" "$(pvbase)" "$((DG_PV_BASE - 1))"
 check    "DG1 no confirmation read" "$(pvrecv)" "0"
 
 dg_phase shadow; dgreset; IG_MODE=fail; export IG_MODE; dgsweep; unset IG_MODE
@@ -516,12 +526,60 @@ dgreset; STUB_BASE=release; export STUB_BASE; STUB_PR_JSON="$(pr_json app/depend
 check    "DG8 non-default base still merges" "$(merged)" "pr merge $PR --squash --match-head-commit $SHA"
 check    "DG8 non-default base: only the skip line" "$(glchecks)/$(glf call 10)" "call/skip"
 check    "DG8 non-default base: no receipt read" "$(pvrecv)" "0"
-dg_phase enforce; dgreset; export STUB_BASE=release STUB_BASE_NOW=main IG_MODE=fail
-STUB_PR_JSON="$(pr_json app/dependabot OPEN "$SHA" 1)"; dgsweep
-check    "DG9 retargeted to the default branch during the sweep: merges nothing" "$(merged)" ""
-contains "DG9 the skip comes from the gate on the new base" "$out" "interaction gate: fail"
-unset STUB_BASE_NOW IG_MODE
 unset STUB_MERGE_RC STUB_MERGE_OUT STUB_BASE
+
+echo "== DG9-DG13 the sweep's base check =="
+export STUB_GATELOG="$GL" STUB_CHECKED="$tmp/checked" STUB_BASELOG="$tmp/baselog"
+dg_base() {
+    dg_phase "$1"; dgreset; rm -f "$STUB_CHECKED" "$STUB_BASELOG"
+    export STUB_BASE="$2" STUB_BASE_NOW="$3" STUB_BASE_FLIP="$4"
+    STUB_PR_JSON="$(pr_json app/dependabot OPEN "$SHA" 1)"; dgsweep
+    unset STUB_BASE STUB_BASE_NOW STUB_BASE_FLIP
+}
+skipline() { grep -F 'skipped -' <<< "$out"; }
+moved_line() { echo "dependabot-go sweep: #$PR skipped - the base changed from $1 to $2 during the merge checks; the next sweep tries again"; }
+UNREAD_LINE="dependabot-go sweep: #$PR skipped - the base could not be read; the next sweep tries again"
+outcome() { echo "$(glf outcome 10)/$(glf outcome 11)/$(glf outcome 18)"; }
+before_merge() { awk '/^pr merge/ { print prev; exit } { prev = $0 }' "$STUB_GHLOG"; }
+for ph in shadow enforce; do
+    dg_base "$ph" release main call
+    check    "DG9 $ph release->main after a skip: merges nothing" "$(merged)" ""
+    check    "DG9 $ph release->main: the skip line" "$(skipline)" "$(moved_line release main)"
+    check    "DG9 $ph release->main: no outcome line" "$(glchecks)" "call"
+    dg_base "$ph" main release call
+    check    "DG9 $ph main->release after a pass: merges nothing" "$(merged)" ""
+    check    "DG9 $ph main->release: the skip line" "$(skipline)" "$(moved_line main release)"
+    check    "DG9 $ph main->release: outcome refused, no verdict" "$(outcome)" "not-merged/interaction-refused/-"
+    dg_base "$ph" main release check
+    check    "DG10 $ph main->release between --check and the gate call: merges nothing" "$(merged)" ""
+    dg_base "$ph" release main check
+    check    "DG10 $ph release->main between --check and the gate call: merges nothing" "$(merged)" ""
+done
+dg_base shadow FAIL main check
+check    "DG11 shadow first read fails: merges nothing" "$(merged)" ""
+check    "DG11 shadow first read fails: the skip line" "$(skipline)" "$UNREAD_LINE"
+for ph in shadow enforce; do
+    dg_base "$ph" main FAIL call
+    check    "DG11 $ph last read fails: merges nothing" "$(merged)" ""
+    check    "DG11 $ph last read fails: the skip line" "$(skipline)" "$UNREAD_LINE"
+done
+for b in main release; do
+    dg_base enforce "$b" "$b" call
+    check    "DG12 unchanged base $b: merges as before" "$(merged)" "pr merge $PR --squash --match-head-commit $SHA"
+    check    "DG12 unchanged base $b: a base read after the gate call is the last call before pr merge" \
+        "$(before_merge | grep -c -- '--json baseRefName')/$(tail -n 1 "$STUB_BASELOG")" "1/after-call"
+done
+mv "$DGA/scripts/handover/chief-kit/go.sh" "$DGA/scripts/handover/chief-kit/go.sh.off"
+dg_base enforce release main call
+check    "DG13 non-harness anchor: merges although the base changed" "$(merged)" "pr merge $PR --squash --match-head-commit $SHA"
+check    "DG13 non-harness anchor: no added base read" "$(grep -c . "$STUB_BASELOG")" "1"
+mv "$DGA/scripts/handover/chief-kit/go.sh.off" "$DGA/scripts/handover/chief-kit/go.sh"
+dg_phase enforce; dgreset; rm -f "$STUB_CHECKED" "$STUB_BASELOG"
+export STUB_NWO=x/y STUB_BASE=release STUB_BASE_NOW=main STUB_BASE_FLIP=call
+STUB_PR_JSON="$(pr_json app/dependabot OPEN "$SHA" 1)"; dgsweep
+check    "DG13 another repository: merges although the base changed" "$(merged)" "pr merge $PR --squash --match-head-commit $SHA"
+check    "DG13 another repository: no added base read" "$(grep -c . "$STUB_BASELOG")" "1"
+unset STUB_NWO STUB_BASE STUB_BASE_NOW STUB_BASE_FLIP STUB_GATELOG STUB_CHECKED STUB_BASELOG
 
 echo "== DG7 real helper =="
 DG7="$tmp/dg7"; DG7_SEED="$DG7/seed"; DG7_ORIGIN="$DG7/origin.git"; DG7_A="$DG7/$DGDIR"
