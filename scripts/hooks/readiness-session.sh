@@ -86,12 +86,15 @@ _rs_hook_read() {
     RS_HOOK_SID="" RS_HOOK_TR=""
     raw="$(head -c 65536)" || return 1
     RS_HOOK_SID="$(printf '%s' "$raw" | jq -r 'select(type == "object") | .session_id // empty' 2>/dev/null)"  # swallow-ok: an unparsable payload reads as no session id and the hook is a no-op
-    RS_HOOK_TR="$(printf '%s' "$raw" | jq -r 'select(type == "object") | .transcript_path // empty | select(type == "string")' 2>/dev/null)"  # swallow-ok: an unparsable or non-string path reads empty and refuses at adoption
+    RS_HOOK_TR="$(printf '%s' "$raw" | jq -r 'select(type == "object") | .transcript_path // empty | select(type == "string" and (contains("\n") | not))' 2>/dev/null)"  # swallow-ok: an unparsable or non-string path reads empty and refuses at adoption
 }
 _rs_transcript_shape_ok() {
     case "$1" in /*) ;; *) return 1 ;; esac
     case "$1" in *$'\n'*|*/../*) return 1 ;; esac
-    [ "${1##*/}" = "$2.jsonl" ] && [ ! -L "$1" ] && { [ ! -e "$1" ] || [ -f "$1" ]; }
+    [ "${1##*/}" = "$2.jsonl" ] && [ ! -L "$1" ] && { [ ! -e "$1" ] || [ -f "$1" ]; } || return 1
+    local p="${1%/*}"
+    while [ -n "$p" ] && [ ! -e "$p" ]; do p="${p%/*}"; done
+    [ -z "$p" ] || [ -d "$p" ]
 }
 
 _rs_ql_bound() {
@@ -223,6 +226,7 @@ cmd_startup() {
     fi
     _rs_load "$dir" "$sid" || { _rs_refuse "$RS_WHY"; exit 0; }
     if _rs_verify "$dir"; then exit 0; fi
+    if [ ! -e "$dir/lease-token" ] && _rs_confirmation_ok "$dir"; then exit 0; fi
     _rs_transcript_shape_ok "$RS_HOOK_TR" "$sid" || { _rs_refuse "no-transcript"; exit 0; }
     tok="$(_rs_transport_token "$dir")" || { _rs_refuse "no-transport"; exit 0; }
     if ! (

@@ -36,12 +36,12 @@ attempt() {
 }
 start() {
     jq -cn --arg sid "$sid" --arg tr "$1" '{session_id:$sid,hook_event_name:"SessionStart",transcript_path:$tr}' \
-        | run bash "$hook" startup >/dev/null 2>&1
+        | run bash "$hook" startup 2>&1
 }
 
 attempt
 tr="$tmp/projects/$sid.jsonl"
-start "$tr"
+start "$tr" >/dev/null
 [ -f "$dir/confirmation.json" ] || fail "startup did not adopt while the transcript file was absent"
 run bash "$hook" verify "$dir" >/dev/null 2>&1 && fail "an act passed with the transcript still absent"
 mkdir -p "$tmp/projects"; : > "$tr"
@@ -55,7 +55,8 @@ for kind in empty relative traversal misnamed; do
         traversal) bad="$tmp/projects/../projects/$sid.jsonl" ;;
         misnamed) bad="$tmp/projects/other.jsonl" ;;
     esac
-    start "$bad"
+    [ "$(start "$bad")" = "readiness-session: no-transcript" ] || fail "startup did not refuse a $kind transcript path"
+    [ -s "$dir/lease-token" ] || fail "the lease was taken on a $kind transcript path"
     [ ! -e "$dir/confirmation.json" ] || fail "startup adopted on a $kind transcript path"
 done
 
