@@ -49,7 +49,9 @@ release is declared (`jira release state <R>` prints a status other than
   default 3; `--dry-run`) within 2 hours of the filing, with the RM lease free. It
   checks each named update against the poller's log, records the words (no
   placement) and comments them on the ticket. A `BRIDGE-WORDS-REFUSED` line (exit
-  3) leaves that filing as it was; record it by hand if the words are real.
+  3) leaves that filing as it was; record it by hand if the words are real. The
+  verb refuses every filing until the bridge's live proof has passed and
+  `scripts/telegram/bridge-envelope-epoch.txt` is 1.
 - **A ruled-away ask wakes you once.** A refused ask is a key whose latest
   receipted ruling, on a request from the backlog into a version, left it outside
   that version (`BACKLOG`, or `KEEP` on such a REVERSION); a demotion is never one.

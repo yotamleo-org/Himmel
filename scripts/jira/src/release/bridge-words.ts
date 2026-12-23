@@ -50,6 +50,7 @@ function checkEpoch(ctx: Ctx, d: BridgeWordsDeps): void {
     throw stale();
   }
   if (!/^\d+$/.test(want) || got !== want) throw stale();
+  if (Number(want) < 1) throw new Error('release operator bridge-words: the bridge envelope has no live proof yet (bridge-envelope-epoch.txt is 0)');
 }
 
 const decisionsFile = (ctx: Ctx, rec: OperatorRow): string => join(decisionsDirFor(ctx.dir), basename(rec.decision_file as string));

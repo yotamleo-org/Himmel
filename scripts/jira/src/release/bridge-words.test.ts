@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { bridgeWords, type BridgeWordsDeps } from './bridge-words.js';
-import { declare, state, type Ctx, type JiraPort } from './engine.js';
+import { declare, leaseAcquire, state, type Ctx, type JiraPort } from './engine.js';
 import { loadKey, readChain } from './ledger.js';
 import { verifyUpdate, type VerifiedLine } from './operator-words-spawn.js';
 import type { OperatorRow } from './types.js';
@@ -185,7 +185,21 @@ describe('release operator bridge-words', () => {
     expect(comments).toEqual([]);
   });
 
-  it('refuses a bridge session before reading, a stale poller and a held lease', async () => {
+  it('refuses while the bridge envelope has no live proof, also when the poller agrees', async () => {
+    writeFileSync(join(env.BRIDGE_ROOT, 'poller-epoch'), '0\n');
+    writeFileSync(join(root, 'epoch'), '0\n');
+    await expect(run()).rejects.toThrow(/no live proof yet/);
+    expect([records(), files(), comments]).toEqual([[], [], []]);
+  });
+
+  it('refuses while the release manager holds the lease', async () => {
+    const rm = { ...env, HIMMEL_RELEASE_MANAGER: '1', HIMMEL_RM_DOC: '/abs/rm.md' };
+    leaseAcquire({ ...ctx(), env: rm }, { expectEpoch: 0, doc: '/abs/rm.md', session: 'rm-1' });
+    await expect(run()).rejects.toThrow(/lease is held/);
+    expect([records(), files(), comments]).toEqual([[], [], []]);
+  });
+
+  it('refuses a bridge session before reading, and a stale poller', async () => {
     env.HIMMEL_BRIDGE_SESSION = '1';
     await expect(run()).rejects.toThrow(/inside a Telegram bridge session/);
     delete env.HIMMEL_BRIDGE_SESSION;
