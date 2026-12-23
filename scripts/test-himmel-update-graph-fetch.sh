@@ -42,7 +42,6 @@ trap 'rm -rf "$TMP"' EXIT
 export USERPROFILE=''
 export HOME="$TMP/home"
 export CLAUDE_CONFIG_DIR="$TMP/no-claude-config"
-export HERMES_HOME="$TMP/no-hermes"
 export HIMMELCTL_CACHE_DIR="$TMP/himmelctl-cache"
 export CADENCE_ALERT_FILE="$TMP/alerts.log"
 export CADENCE_ALERT_DEDUPE_DIR="$TMP/alert-dedupe"
@@ -200,7 +199,7 @@ make_adopter() {
     rm -rf "$d"
     git clone --quiet --no-local --single-branch --branch main "$b" "$d" || return 1
     mkdir -p "$d/scripts/guardrails" "$d/scripts/lib" "$d/scripts/graphify" "$d/scripts/himmelctl/lib"
-    for f in himmel-update.sh guardrails/lib.sh lib/cadence-format.sh lib/resolve-hermes-py.sh lib/load-dotenv.sh \
+    for f in himmel-update.sh guardrails/lib.sh lib/cadence-format.sh lib/load-dotenv.sh \
              lib/resolve-bun.sh lib/claude-version.sh lib/update-channel.sh graphify/check-graph-freshness.sh \
              graphify/semantic-update.sh graphify/semantic-merge.py himmelctl/lib/graph-choices.js; do
         cp "$HERE/$f" "$d/scripts/$f" || return 1

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# evidence: The new-comment gate leaves a commented file in the clip scanner's vendor folder alone, still refuses one beside it, and a ticket key inside the folder is still refused.
+# evidence: The new-comment gate leaves a commented file in the clip scanner's vendor folder alone, still refuses one beside it, and a ticket key inside the folder is still refused; and himmel-update leaves a user's ~/.hermes byte-identical, calls no hermes command or unit and prints nothing about it.
 # verify: fix
-# mutate: scripts/lint/ticket-ref-allow.tsv::^marketplace/plugins/obsidian-triage/tools/vendor/
-# not-shown: CI reading the base copy of the list on a later pull request (https://docs.github.com/en/actions)
+# mutate: scripts/himmel-update.sh::--only hermes" \] \|\| exit 0
+# not-shown: CI reading the base copy of the list on a later pull request (https://docs.github.com/en/actions), and the himmelctl status read of ~/.hermes that stays until the installer drops those two items
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -13,7 +13,8 @@ lint="$PWD/scripts/lint"
 . scripts/lib/git-clean.sh || fail "no scripts/lib/git-clean.sh"
 git_env_scrub
 w="$(tmpdir)" || fail "no scratch folder"
-trap 'rm -rf "$w"' EXIT
+trap 'rm -rf "$w" "$h"' EXIT
+h=""
 
 git -C "$w" init -q || fail "cannot make a scratch repo"
 mkdir -p "$w/scripts/lint" || fail "cannot make the baseline folder"
@@ -46,4 +47,88 @@ echo "ticket-key gate inside the folder: exit $keyed"
 [ "$inside" -eq 0 ] || fail "the file in the vendor folder is refused"
 [ "$beside" -eq 1 ] || fail "the file beside the folder is not refused"
 [ "$keyed" -eq 1 ] || fail "a ticket key inside the folder is accepted"
+
+repo="$PWD"
+h="$(tmpdir)" || fail "no scratch folder for the update"
+clone="$h/clone"; home="$h/home"; bin="$h/bin"; calls="$h/calls.log"
+mkdir -p "$clone/scripts" "$clone/docs/setup" "$home/.hermes" "$home/cache" "$bin" || fail "cannot lay out the update fixture"
+cp "$repo/scripts/himmel-update.sh" "$clone/scripts/" || fail "no updater"
+cp -R "$repo/scripts/lib" "$repo/scripts/guardrails" "$repo/scripts/himmelctl" "$repo/scripts/install" "$repo/scripts/hooks" "$clone/scripts/" || fail "cannot copy the updater's libraries"
+cp -R "$repo/docs/setup/profiles" "$clone/docs/setup/" || fail "no setup profiles"
+rm -f "$clone/scripts/lib/qmd-bin.sh"
+cp "$repo/docs/setup/profiles/adopter-user.install-profile.json" "$home/cache/install-profile.json" || fail "no install profile"
+: > "$calls"
+for c in hermes systemctl claude codex npm bun uv uvx sudo crontab curl wget gh qmd brew rtk graphify pre-commit launchctl; do
+    printf '#!/bin/sh\nprintf "%s %%s\\n" "$*" >> "%s"\nexit 0\n' "$c" "$calls" > "$bin/$c"
+    chmod +x "$bin/$c"
+done
+cat > "$bin/systemctl" <<EOF
+#!/bin/sh
+printf 'systemctl %s\n' "\$*" >> "$calls"
+case "\$*" in *list-units*hermes*) echo "hermes-gateway.service loaded active running x" ;; esac
+exit 0
+EOF
+g() { git -c user.name=t -c user.email=t -c core.hooksPath=/dev/null -c init.defaultBranch=main "$@"; }
+
+up="$h/NousResearch/hermes-agent.git"; seed="$h/seed"
+g init -q --bare "$up" || fail "cannot make the fake upstream"
+g clone -q "$up" "$seed" 2>/dev/null || fail "cannot make the fake upstream"
+printf 'v1\n' > "$seed/f" || fail "cannot seed the fake upstream"
+g -C "$seed" add f || fail "cannot seed the fake upstream"
+g -C "$seed" commit -qm v1 || fail "cannot seed the fake upstream"
+g -C "$seed" push -q origin HEAD:main || fail "cannot seed the fake upstream"
+g clone -q -b main "$up" "$home/.hermes/hermes-agent" || fail "no fake hermes checkout"
+printf 'v2\n' > "$seed/f" || fail "cannot advance the fake upstream"
+g -C "$seed" commit -qam v2 || fail "cannot advance the fake upstream"
+g -C "$seed" push -q origin HEAD:main || fail "cannot advance the fake upstream"
+printf 'keep\n' > "$home/.hermes/config.yaml"
+
+g init -q "$clone" || fail "cannot commit the mock checkout"
+g -C "$clone" add -A || fail "cannot commit the mock checkout"
+g -C "$clone" commit -qm base || fail "cannot commit the mock checkout"
+g init -q --bare "$h/himmel.git" || fail "no mock upstream"
+g -C "$clone" remote add origin "$h/himmel.git" || fail "no mock upstream"
+g -C "$clone" push -q -u origin HEAD:main 2>/dev/null || fail "no mock upstream"
+
+snapshot() { (cd "$home/.hermes" && find . -type d -print -o -type l -print -o -type f -exec cksum {} + | sort); }
+before="$(snapshot)"
+
+run() {
+    (cd "$clone" && env -u HERMES_HOME -u HERMES_PY -u LOCALAPPDATA -u CLAUDE_CONFIG_DIR -u CODEX_HOME -u XDG_CONFIG_HOME -u XDG_STATE_HOME -u XDG_CACHE_HOME -u LUNA_VAULT_PATH \
+        HOME="$home" HIMMELCTL_CACHE_DIR="$home/cache" USERPROFILE="" PATH="$bin:/usr/bin:/bin:$PATH" GIT_ALLOW_PROTOCOL=file GIT_CONFIG_NOSYSTEM=1 \
+        HIMMEL_UPDATE_CLAUDE_BIN="$bin/claude" HIMMEL_UPDATE_VERBOSE=1 "$@" 2>&1)
+}
+all=""
+for mode in --check --versions "--only hermes" ""; do
+    rc=0
+    # shellcheck disable=SC2086
+    out="$(run bash scripts/himmel-update.sh $mode)" || rc=$?
+    echo "himmel-update ${mode:-(full update)}: exit $rc"
+    case "$mode" in
+        "--only hermes")
+            [ "$rc" -eq 0 ] && [ -z "$out" ] || fail "--only hermes is not a silent exit 0" ;;
+        --check|"")
+            grep -q '==> installer drift' <<< "$out" || fail "the installer drift step did not run"
+            ! grep -q 'status --json unavailable' <<< "$out" || fail "himmelctl status did not run for real" ;;
+    esac
+    all="$all$out"
+done
+[ "$(snapshot)" = "$before" ] || fail "the fake ~/.hermes changed"
+! grep -E '^hermes |^systemctl .*hermes' "$calls" || fail "a hermes command or unit was called"
+! grep -i 'hermes' <<< "$all" || fail "the output names hermes"
+
+cat > "$h/ctl" <<'EOF'
+#!/bin/sh
+[ "$1" = status ] || exit 0
+printf '{"items":['
+printf '{"id":"hermes-checkout","severity":"red","detail":"x"},{"id":"hermes-lanes","severity":"red","detail":"x"},'
+printf '{"id":"luna-sources","severity":"red","detail":"x"}]}\n'
+EOF
+chmod +x "$h/ctl"
+for mode in --check ""; do
+    # shellcheck disable=SC2086
+    out="$(run env HIMMEL_DRIFT_CTL="$h/ctl" bash scripts/himmel-update.sh $mode)" || :
+    grep -q 'luna-sources' <<< "$out" || fail "${mode:-full update}: the other red drift row is lost"
+    ! grep -i 'hermes' <<< "$out" || fail "${mode:-full update}: a hermes drift row is printed"
+done
 echo "EVIDENCE-CLAIM holds"

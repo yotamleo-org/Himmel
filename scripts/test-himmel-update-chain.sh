@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# test-himmel-update-chain.sh — hermetic tests for the six-item update chain
+# test-himmel-update-chain.sh — hermetic tests for the five-item update chain
 # dirty-tree pre-check, per-item status table, and abort-on-
 # first-failure semantics in scripts/himmel-update.sh.
 #
@@ -11,18 +11,18 @@
 # trip the new dirty-tree guard on the test harness's own untracked files,
 # not a real dirty tree). No real npm/bun/claude/network interaction: the
 # mock clone carries no scripts/jira, no scripts/lib/qmd-bin.sh, and no
-# HERMES_HOME/LUNA_VAULT_PATH checkout, so those three items skip cleanly by
+# LUNA_VAULT_PATH checkout, so those three items skip cleanly by
 # construction; the one non-git external tool touched (claude) is replaced
 # via HIMMEL_UPDATE_CLAUDE_BIN with a local stub — never the real CLI.
 #
 # Covers:
 #   1. dirty-tree guard fires before any pull, exits non-zero.
-#   2. a clean apply run prints the six-item status table (skip/update/
+#   2. a clean apply run prints the five-item status table (skip/update/
 #      up-to-date, never "not-attempted" when nothing failed).
 #   3. mid-chain failure (a failing claude stub -> marketplace step) aborts:
 #      later items report not-attempted, script exits non-zero.
 #   4. --check mode also prints the status table, mutates nothing — verified
-#      hermetically (fake HOME + Claude/hermes overrides) via a full HEAD +
+#      hermetically (fake HOME + Claude overrides) via a full HEAD +
 #      tracked/untracked working-tree snapshot, not HEAD alone.
 #   7. inside Claude (CLAUDECODE set), a pull that changes a hook-pinned path
 #      closes on a restart warning; an unpinned-only pull or a run outside
@@ -103,7 +103,6 @@ make_mock_clone() {
     local src_scripts; src_scripts="$(dirname "$SCRIPT")"
     cp "$src_scripts/guardrails/lib.sh"        "$clone/scripts/guardrails/lib.sh"
     cp "$src_scripts/lib/cadence-format.sh"    "$clone/scripts/lib/cadence-format.sh"
-    cp "$src_scripts/lib/resolve-hermes-py.sh" "$clone/scripts/lib/resolve-hermes-py.sh"
     cp "$src_scripts/lib/load-dotenv.sh"       "$clone/scripts/lib/load-dotenv.sh"
     cp "$src_scripts/lib/resolve-bun.sh"        "$clone/scripts/lib/resolve-bun.sh"
     cp "$src_scripts/lib/claude-version.sh"        "$clone/scripts/lib/claude-version.sh"
@@ -125,32 +124,32 @@ printf 'dirty\n' >> "$CHECKOUT_DIR/file.txt"
 claude_ok_1="$TMP/claude-ok-test1"; make_claude_stub "$claude_ok_1" 0
 fake_home_1="$TMP/fake-home-test1"; mkdir -p "$fake_home_1"
 rc=0
-out=$(USERPROFILE='' HOME="$fake_home_1" HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok_1" HERMES_HOME="$TMP/no-hermes" \
+out=$(USERPROFILE='' HOME="$fake_home_1" HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok_1" \
       HIMMEL_UPDATE_AUTOSTASH='' \
       CLAUDE_USER_SETTINGS="$fake_home_1/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
 assert_eq "dirty tree: rc non-zero" "1" "$rc"
 assert_contains "dirty tree: refusal message" "refusing to pull into a dirty tree" "$out"
-assert_not_contains "dirty tree: never reached the chain" "\\[1/6\\]" "$out"
+assert_not_contains "dirty tree: never reached the chain" "\\[1/5\\]" "$out"
 git -C "$CHECKOUT_DIR" checkout --quiet -- file.txt
 
-echo "Test 2: clean apply run -> six-item status table, no not-attempted"
+echo "Test 2: clean apply run -> five-item status table, no not-attempted"
 claude_ok="$TMP/claude-ok"; make_claude_stub "$claude_ok" 0
 fake_home_2="$TMP/fake-home-test2"; mkdir -p "$fake_home_2"
 rc=0
-out=$(USERPROFILE='' HOME="$fake_home_2" HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok" HERMES_HOME="$TMP/no-hermes" \
+out=$(USERPROFILE='' HOME="$fake_home_2" HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok" \
       CLAUDE_USER_SETTINGS="$fake_home_2/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
 assert_eq "clean run: rc 0" "0" "$rc"
 assert_contains "clean run: status table header" "==> update chain status" "$out"
-for id in pull marketplace jira_cli qmd_fork hermes luna_template; do
+for id in pull marketplace jira_cli qmd_fork luna_template; do
     assert_contains "clean run: table lists '$id'" "^ *$id " "$out"
 done
 assert_contains "clean run: pull is up-to-date (mock clone starts current)" "pull  *up-to-date" "$out"
 assert_contains "clean run: marketplace updated via stub" "marketplace  *updated" "$out"
 assert_contains "clean run: jira_cli skipped (no scripts/jira in mock clone)" "jira_cli  *skipped" "$out"
 assert_contains "clean run: qmd_fork skipped (no qmd-bin.sh in mock clone)" "qmd_fork  *skipped" "$out"
-assert_contains "clean run: hermes skipped (HERMES_HOME empty)" "hermes  *skipped" "$out"
+assert_not_contains "clean run: no hermes step or row" "hermes" "$out"
 assert_contains "clean run: luna_template skipped (no LUNA_VAULT_PATH)" "luna_template  *skipped" "$out"
 assert_not_contains "clean run: no not-attempted items" "not-attempted" "$out"
 
@@ -161,7 +160,7 @@ mkdir -p "$stale_cadence_dir"
 printf '#!/usr/bin/env bash\n# himmel-cadence-runner-format: 1\n' > "$stale_cadence_dir/pipeline-harvest.sh"
 fake_home_3="$TMP/fake-home-test3"; mkdir -p "$fake_home_3"
 rc=0
-out=$(USERPROFILE='' HOME="$fake_home_3" HIMMEL_UPDATE_CLAUDE_BIN="$claude_fail" HERMES_HOME="$TMP/no-hermes" \
+out=$(USERPROFILE='' HOME="$fake_home_3" HIMMEL_UPDATE_CLAUDE_BIN="$claude_fail" \
       CLAUDE_USER_SETTINGS="$fake_home_3/.claude/settings.json" \
       PIPELINE_BAT_DIR="$stale_cadence_dir" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
@@ -169,9 +168,8 @@ assert_eq "abort: rc non-zero" "1" "$rc"
 assert_contains "abort: marketplace reported failed" "marketplace  *failed" "$out"
 assert_contains "abort: jira_cli not-attempted" "jira_cli  *not-attempted" "$out"
 assert_contains "abort: qmd_fork not-attempted" "qmd_fork  *not-attempted" "$out"
-assert_contains "abort: hermes not-attempted" "hermes  *not-attempted" "$out"
 assert_contains "abort: luna_template not-attempted" "luna_template  *not-attempted" "$out"
-assert_not_contains "abort: never reached step [3/6]" "\\[3/6\\]" "$out"
+assert_not_contains "abort: never reached step [3/5]" "\\[3/5\\]" "$out"
 assert_contains "abort: advisory step (update_codex) still ran after chain failure" "codex plugin re-sync" "$out"
 assert_contains "abort: advisory step (rewire_statusline) still ran after chain failure" "statusLine re-wire" "$out"
 assert_contains "abort: advisory step (report_plugin_gap) still ran after chain failure" "plugin install-state" "$out"
@@ -186,7 +184,7 @@ before_head=$(git -C "$CHECKOUT_DIR" rev-parse HEAD)
 before_status=$(git -C "$CHECKOUT_DIR" status --porcelain --ignore-submodules)
 before_home=$(find "$fake_home" \( -type f -exec cksum {} \; -o -type d -print \) 2>/dev/null | sort)
 rc=0
-out=$(USERPROFILE='' HOME="$fake_home" HERMES_HOME="$TMP/no-hermes" \
+out=$(USERPROFILE='' HOME="$fake_home" \
       HIMMEL_UPDATE_LOG_DIR="$TMP/check-update-logs" \
       HIMMEL_UPDATE_CLAUDE_BIN="$claude_stub_check" \
       CLAUDE_USER_SETTINGS="$fake_home/.claude/settings.json" \
@@ -201,37 +199,6 @@ assert_eq "check: HEAD unchanged (no pull)" "$before_head" "$after_head"
 assert_eq "check: full repo state unchanged (tracked + untracked)" "$before_status" "$after_status"
 assert_eq "check: fake HOME unchanged (no config mutation)" "$before_home" "$after_home"
 
-echo "Test 5: hermes pull failure -> hermes failed, luna_template not-attempted, rc non-zero"
-make_mock_clone
-claude_ok_5="$TMP/claude-ok-test5"; make_claude_stub "$claude_ok_5" 0
-bare5="$TMP/bare5/NousResearch/hermes-agent.git"
-mkdir -p "$bare5"; git init --bare --quiet "$bare5"
-seed5="$TMP/seed5"
-git clone --quiet "$bare5" "$seed5"
-git -C "$seed5" config user.email "test@test.test"; git -C "$seed5" config user.name "Test"
-printf 'v1\n' > "$seed5/f.txt"; git -C "$seed5" add f.txt; git -C "$seed5" commit --quiet -m v1
-defbranch5=$(git -C "$seed5" rev-parse --abbrev-ref HEAD)
-git -C "$seed5" push --quiet origin "HEAD:$defbranch5"
-hermes_home_5="$TMP/hermes-home-5"
-git clone --quiet "$bare5" "$hermes_home_5/hermes-agent"
-git -C "$hermes_home_5/hermes-agent" config user.email "test@test.test"
-git -C "$hermes_home_5/hermes-agent" config user.name "Test"
-printf 'local-edit\n' > "$hermes_home_5/hermes-agent/local.txt"
-git -C "$hermes_home_5/hermes-agent" add local.txt
-git -C "$hermes_home_5/hermes-agent" commit --quiet -m "local unpushed"
-printf 'v2\n' > "$seed5/f.txt"; git -C "$seed5" add f.txt; git -C "$seed5" commit --quiet -m v2
-git -C "$seed5" push --quiet origin "HEAD:$defbranch5"
-fake_home_5="$TMP/fake-home-test5"; mkdir -p "$fake_home_5"
-rc=0
-out=$(USERPROFILE='' HOME="$fake_home_5" HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok_5" HERMES_HOME="$hermes_home_5" \
-      CLAUDE_USER_SETTINGS="$fake_home_5/.claude/settings.json" \
-      bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
-assert_eq "hermes fail: rc non-zero" "1" "$rc"
-assert_contains "hermes fail: hermes reported failed" "hermes  *failed" "$out"
-assert_contains "hermes fail: luna_template not-attempted" "luna_template  *not-attempted" "$out"
-assert_not_contains "hermes fail: never reached step [6/6]" "\\[6/6\\]" "$out"
-assert_contains "hermes fail: advisory step (update_codex) still ran after chain failure" "codex plugin re-sync" "$out"
-
 echo "Test 6: apply run creates \$XDG_STATE_HOME/himmel and himmel/bus at 0700, idempotently"
 make_mock_clone
 claude_ok_6="$TMP/claude-ok-test6"; make_claude_stub "$claude_ok_6" 0
@@ -242,7 +209,7 @@ mode_of() {
 }
 update_6() {
     USERPROFILE='' HOME="$fake_home_6" XDG_STATE_HOME="$xdg_state_6" HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok_6" \
-      HERMES_HOME="$TMP/no-hermes" CLAUDE_USER_SETTINGS="$fake_home_6/.claude/settings.json" \
+      CLAUDE_USER_SETTINGS="$fake_home_6/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1
 }
 rc=0; out=$(update_6) || rc=$?
@@ -277,7 +244,7 @@ push_change_7() {
 }
 update_7() {
     CLAUDECODE="$1" USERPROFILE='' HOME="$fake_home_7" HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok_7" \
-      HERMES_HOME="$TMP/no-hermes" CLAUDE_USER_SETTINGS="$fake_home_7/.claude/settings.json" \
+      CLAUDE_USER_SETTINGS="$fake_home_7/.claude/settings.json" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1
 }
 push_change_7 scripts/hooks/new-guard.sh
@@ -332,7 +299,7 @@ mkdir -p "$hooks_8"
 printf '%s\n' '{"hooks":{"SessionEnd":[{"hooks":[{"type":"command","command":"node session-lifecycle-hook.mjs SessionEnd","timeout":5}]}]}}' > "$hooks_8/hooks.json"
 claude_ok_8="$TMP/claude-ok-test8"; make_claude_stub "$claude_ok_8" 0
 rc=0
-out=$(USERPROFILE='' HOME="$fake_home_8" HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok_8" HERMES_HOME="$TMP/no-hermes" \
+out=$(USERPROFILE='' HOME="$fake_home_8" HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok_8" \
       CLAUDE_USER_SETTINGS="$fake_home_8/.claude/settings.json" CLAUDE_CONFIG_DIR="$fake_home_8/.claude" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
 assert_eq "bump wiring: rc 0" "0" "$rc"
@@ -363,7 +330,7 @@ chmod +x "$bin_9/bun" "$bin_9/systemctl"
 run_9() {
     : > "$TMP/cui9/calls"; rc_9=0
     out_9=$(USERPROFILE='' HOME="$fake_home_9" PATH="$bin_9:$PATH" CUI9_CALLS="$TMP/cui9/calls" \
-            HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok_9" HERMES_HOME="$TMP/no-hermes" \
+            HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok_9" \
             CLAUDE_USER_SETTINGS="$fake_home_9/.claude/settings.json" CLAUDE_CONFIG_DIR="$fake_home_9/.claude" \
             bash "$CHECKOUT_DIR/scripts/himmel-update.sh" "$@" 2>&1) || rc_9=$?
     calls_9=$(cat "$TMP/cui9/calls")
@@ -410,7 +377,7 @@ run_10() {
     printf '%s\n' "$1" > "$TMP/bs10/out"; printf '%s\n' "$2" > "$TMP/bs10/rc"; shift 2
     : > "$TMP/bs10/calls"; rc_10=0
     out_10=$(USERPROFILE='' HOME="$fake_home_10" BS10_CALLS="$TMP/bs10/calls" BS10_OUT="$TMP/bs10/out" BS10_RC="$TMP/bs10/rc" \
-            HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok_10" HERMES_HOME="$TMP/no-hermes" \
+            HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok_10" \
             CLAUDE_USER_SETTINGS="$fake_home_10/.claude/settings.json" CLAUDE_CONFIG_DIR="$fake_home_10/.claude" \
             bash "$CHECKOUT_DIR/scripts/himmel-update.sh" "$@" 2>&1) || rc_10=$?
     calls_10=$(cat "$TMP/bs10/calls")
@@ -495,7 +462,7 @@ run_11() {
     : > "$TMP/lm11/calls"; rc_11=0
     out_11=$(USERPROFILE='' HOME="$fake_home_11" PATH="$bin_11:$PATH" LM11_CALLS="$TMP/lm11/calls" \
             LM11_UNIT="$1" LM11_NPM_RC="$2" \
-            HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok_11" HERMES_HOME="$TMP/no-hermes" \
+            HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok_11" \
             CLAUDE_USER_SETTINGS="$fake_home_11/.claude/settings.json" CLAUDE_CONFIG_DIR="$fake_home_11/.claude" \
             bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc_11=$?
     calls_11=$(grep 'luna-mcp' "$TMP/lm11/calls" || true)
@@ -581,7 +548,7 @@ chmod +x "$bin_12/npm"
 run_12() {
     : > "$TMP/sc12/calls"; rc_12=0
     out_12=$(USERPROFILE='' HOME="$fake_home_12" PATH="$bin_12:$PATH" SC12_CALLS="$TMP/sc12/calls" \
-            HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok_12" HERMES_HOME="$TMP/no-hermes" \
+            HIMMEL_UPDATE_CLAUDE_BIN="$claude_ok_12" \
             CLAUDE_USER_SETTINGS="$fake_home_12/.claude/settings.json" CLAUDE_CONFIG_DIR="$fake_home_12/.claude" \
             bash "$CHECKOUT_DIR/scripts/himmel-update.sh" "$@" 2>&1) || rc_12=$?
     calls_12=$(cat "$TMP/sc12/calls")

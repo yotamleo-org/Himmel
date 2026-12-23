@@ -289,10 +289,6 @@ The paths it acts on are listed in
 (the script reads it); after the settings step it re-reads the file and prints
 `verified: no himmel wiring left in <file>`.
 
-**hermes is not torn down**: it installs outside the repo (`~/.hermes` or
-`$HERMES_HOME`); stop its gateway and remove that directory by hand if you are
-decommissioning it (see the [hermes runbook](../hermes-runbook.md)).
-
 ## Reference
 
 ### Updating multiple luna vaults
@@ -432,10 +428,7 @@ in a closing status table:
    to take effect.
 4. **qmd fork update:** qmd ships from a himmel-pinned fork outside this
    checkout, so `git pull` here never touches it.
-5. **hermes update:** hermes is a separate editable
-   git checkout outside this repo; pulls + reinstalls it, skipping cleanly
-   when hermes isn't installed.
-6. **luna template upgrade** (`LUNA_VAULT_PATH`): content-preserving refresh
+5. **luna template upgrade** (`LUNA_VAULT_PATH`): content-preserving refresh
    of template-owned vault files only.
 
 The **first genuine failure aborts the chain**: later items report
@@ -847,7 +840,7 @@ unconditional rather than drift-driven:
   routine no-op.
 
 `--only <item>` re-runs any single step (`pull`, `marketplace`, `jira_cli`,
-`config_ui`, `qmd_fork`, `hermes`, `luna_template`, `graphify`, `graph`,
+`config_ui`, `qmd_fork`, `luna_template`, `graphify`, `graph`,
 `marketplaces`, `toolchain`, `clis`, `plugins`, `plugin-refresh`,
 `tools`, `drift`, `drift-check`, `env_migration`, `t3_providers`, `bypass_daemon`,
 `telegram`, `afk_helper`) without

@@ -37,7 +37,6 @@ unset HIMMEL_UPDATE_CHANNEL
 export USERPROFILE=''
 export HOME="$TMP/suite-home"
 export CLAUDE_CONFIG_DIR="$TMP/suite-no-claude-config"
-export HERMES_HOME="$TMP/suite-no-hermes"
 mkdir -p "$HOME/.claude"
 
 # shellcheck source=lib/himmel-update-fixtures.sh
@@ -86,7 +85,6 @@ make_repo_behind() {
     mkdir -p "$clone/scripts/guardrails" "$clone/scripts/lib"
     cp "$src_scripts/guardrails/lib.sh"      "$clone/scripts/guardrails/lib.sh"
     cp "$src_scripts/lib/cadence-format.sh"  "$clone/scripts/lib/cadence-format.sh"
-    cp "$src_scripts/lib/resolve-hermes-py.sh" "$clone/scripts/lib/resolve-hermes-py.sh"
     cp "$src_scripts/lib/load-dotenv.sh"       "$clone/scripts/lib/load-dotenv.sh"
     cp "$src_scripts/lib/resolve-bun.sh"        "$clone/scripts/lib/resolve-bun.sh"
     cp "$src_scripts/lib/claude-version.sh"        "$clone/scripts/lib/claude-version.sh"
@@ -375,7 +373,7 @@ printf 'HIMMEL_UPDATE_AUTOSTASH=1\n' > "$CHECKOUT_DIR/.env"
 th7_home="$TMP/th7-home"; mkdir -p "$th7_home/.claude"
 rc=0
 out=$(env -u HIMMEL_UPDATE_AUTOSTASH USERPROFILE='' HOME="$th7_home" \
-      HERMES_HOME="$TMP/th7-no-hermes" CLAUDE_USER_SETTINGS="$th7_home/.claude/settings.json" \
+      CLAUDE_USER_SETTINGS="$th7_home/.claude/settings.json" \
       CLAUDE_CONFIG_DIR="$TMP/th7-no-claude-config" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
 assert_contains "dirty + .env opt-in: autostashes (not refuses)" "autostashing local changes" "$out"
@@ -422,7 +420,7 @@ assert_eq "7b control: plain 'git pull --ff-only' fails under the injected race"
 assert_contains "7b control: with the multiple-branches error" "multiple branches" "$(cat "$TMP/ctl7b.err")"
 UP7B="$(git -C "$CHECKOUT_DIR" rev-parse "@{upstream}")"
 rc=0
-out=$(GIT_EXEC_PATH="$SHIM_7B" PATH="$SHIM_7B:$PATH" HOME="$th7b_home" HERMES_HOME="$TMP/th7b-no-hermes" \
+out=$(GIT_EXEC_PATH="$SHIM_7B" PATH="$SHIM_7B:$PATH" HOME="$th7b_home" \
       CLAUDE_USER_SETTINGS="$th7b_home/.claude/settings.json" CLAUDE_CONFIG_DIR="$TMP/th7b-no-claude-config" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --only pull 2>&1) || rc=$?
 assert_eq "7b: --only pull under the injected race: rc 0" "0" "$rc"
@@ -432,7 +430,7 @@ echo "Test 7c: diverged branch still fails with the unchanged detail"
 make_repo_behind 1
 git -C "$CHECKOUT_DIR" commit --quiet --allow-empty -m "local-only"
 rc=0
-out=$(HOME="$th7b_home" HERMES_HOME="$TMP/th7b-no-hermes" \
+out=$(HOME="$th7b_home" \
       CLAUDE_USER_SETTINGS="$th7b_home/.claude/settings.json" CLAUDE_CONFIG_DIR="$TMP/th7b-no-claude-config" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --only pull 2>&1) || rc=$?
 assert_eq "7c: diverged: rc non-zero" "1" "$([ "$rc" -ne 0 ] && echo 1 || echo 0)"
@@ -708,7 +706,7 @@ head_before=$(git -C "$CHECKOUT_DIR" rev-parse HEAD)
 th23_home="$TMP/th23-home"; mkdir -p "$th23_home/.claude"
 rc=0
 out=$(PATH="$TH23_STUB:$PATH" USERPROFILE='' HOME="$th23_home" \
-      HERMES_HOME="$TMP/th23-no-hermes" CLAUDE_USER_SETTINGS="$th23_home/.claude/settings.json" \
+      CLAUDE_USER_SETTINGS="$th23_home/.claude/settings.json" \
       CLAUDE_CONFIG_DIR="$TMP/th23-no-claude-config" \
       bash "$CHECKOUT_DIR/scripts/himmel-update.sh" 2>&1) || rc=$?
 assert_eq "git-status-fails: refuses (rc 1), not a silent pass-through" "1" "$rc"

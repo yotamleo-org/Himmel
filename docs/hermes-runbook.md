@@ -72,9 +72,9 @@ Verify with `hermes doctor` (provider connectivity) and `hermes config check`
 himmel's hermes scripts do not all fall back to the same install root, so
 export both vars in the shell that launches Claude:
 
-- **`HERMES_HOME`:** install root; used by `/himmel-ops:himmel-update`, the profile
+- **`HERMES_HOME`:** install root; used by the profile
   provisioner and `invoke.sh`'s profile lookup. Fallback: `~/.hermes` for
-  `/himmel-ops:himmel-update` and the provisioner, `~/.local/share/hermes` for
+  the provisioner, `~/.local/share/hermes` for
   `invoke.sh` and `parity_guard`.
 - **`HERMES_PY`:** the venv python; used by the CR lane (`scripts/hermes/invoke.sh`).
   Fallback: the interpreter the upstream launcher reports, else
@@ -166,10 +166,7 @@ stay in each context's `AGENTS.md` / `CLAUDE.md` / vault `_CLAUDE.md`.
 **`hermes profile use` is sticky, and `hermes config set` follows it.** Once a
 profile is active, `hermes config set KEY VAL` without `-p` writes to that
 profile (for example `himmel_agent`), not to `default`. Pass `-p default` (or
-the profile you mean) every time. To update hermes itself, run `hermes update
---yes --no-gateway-restart`: it never starts a gateway you have stopped. A plain
-`git fetch` inside the install checkout can crash, because the install is a
-`tree:0` partial clone and git's `pack-objects` hits an internal BUG there.
+the profile you mean) every time.
 
 **Tier coupling — capability follows the model, not the other way round.**
 A weaker free-tier model holding the full `parity_guard` (write code, run git,
@@ -244,24 +241,7 @@ fenced format-contract block). This is asserted by
 [`scripts/hermes/test-soul-markers.sh`](../scripts/hermes/test-soul-markers.sh)
 (T11).
 
-## Keeping it updated
-
-`hermes-agent` is an **editable git checkout** (`pip install -e`) of
-`NousResearch/hermes-agent` living at `<install-root>/hermes-agent`, so a
-himmel `git pull` never updates it. `/himmel-ops:himmel-update` (and `/himmel-ops:himmel-update-all`)
-now pulls that checkout and re-runs the editable install as one of its steps;
-`/himmel-ops:himmel-update --check` reports whether a hermes update is available without
-applying it. The step resolves the install root from `HERMES_HOME` (else
-`~/.hermes`) and operates on its `hermes-agent/` subdir; it skips
-cleanly and never fails the himmel update when hermes isn't installed. After an
-update, **restart the hermes gateway** (`hermes gateway restart`, when no
-session is running) to pick up changes. On Linux, `/himmel-ops:himmel-update` now does
-this for you: it restarts any running `hermes-gateway.service` (multiplexer)
-or `hermes-gateway-*.service` (per-profile) user units once the checkout
-actually moves, or prints the command to run by hand when `systemctl` isn't
-available.
-
-### Gateway topology: multiplexed vs per-profile
+## Gateway topology: multiplexed vs per-profile
 
 hermes runs its gateway one of two ways:
 
@@ -300,22 +280,6 @@ home without forwarding that profile's non-secret `.env` vars, so
 `GGS_ROLE` simply isn't there, and `hactl` then falls back to reading
 `$HERMES_HOME/ggs_role`, failing closed to read-only if that file is
 missing.
-
-**Upstream force-pushes `main`.** So the checkout regularly stops
-being a fast-forward of upstream through no fault of ours, and the update step
-would otherwise fail permanently and abort the whole chain. It now **resyncs**
-instead, printing `upstream rewrote history — resynced <old> -> <new>`, but
-only when the working tree is clean *and* no commit in the checkout was
-authored or committed by its own configured `user.email`. Anything else (local
-edits, a commit of yours, an unreadable repo) still FAILs and stops the chain,
-so your own work is never silently discarded. The pre-resync HEAD is kept at
-the rolling tag `himmel-pre-resync`. To recover, **check `git status` first and
-commit or stash anything uncommitted**, then `git reset --hard
-himmel-pre-resync` (it discards uncommitted work in the checkout, same as any
-hard reset). himmel keeps nothing inside the checkout:
-its tailoring is the `himmel_agent` **profile** at
-`<install-root>/profiles/`, a sibling directory, which is what makes
-discarding orphaned upstream commits safe.
 
 ## Provider routes
 
@@ -461,22 +425,6 @@ Then one paid-nothing smoke: `hermes --cli -z "Reply with exactly: OK"`
 (NIM free credits). The hermes gateway (Telegram bot) reads config at
 start, so restart it (`hermes gateway restart`, when no session is
 running) to pick up route changes.
-
-## Recover a broken venv pip ("No module named pip")
-
-uv-created venvs (the default hermes install uses `uv venv`) ship **without
-pip**, so the editable refresh (and any manual `pip install -e .`) fails
-with `No module named pip`. `/himmel-ops:himmel-update` now bootstraps pip
-automatically (`ensurepip`) before the refresh; to repair by hand (older
-checkout, or the gateway is misbehaving after a pull):
-
-```
-# <venv-py> = …/hermes/hermes-agent/venv/bin/python
-"<venv-py>" -m ensurepip --upgrade      # restore pip into the venv
-cd …/hermes/hermes-agent
-"<venv-py>" -m pip install -e .          # editable reinstall (picks up pulled code)
-hermes gateway restart                   # restart the gateway to load the changes
-```
 
 Wiring verified 2026-06-12: all connectivity probes green (3 routes at the
 time, now 2);

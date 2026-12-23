@@ -23,7 +23,6 @@ trap 'rm -rf "$TMP"' EXIT
 export USERPROFILE=''
 export HOME="$TMP/home"
 export CLAUDE_CONFIG_DIR="$TMP/no-claude-config"
-export HERMES_HOME="$TMP/no-hermes"
 export HIMMELCTL_CACHE_DIR="$TMP/himmelctl-cache"
 export CODEX_HOME="$TMP/codex-home"
 export XDG_CACHE_HOME="$TMP/xdg-cache"
@@ -42,7 +41,6 @@ src_scripts="$(dirname "$SCRIPT")"
 if ! { cp "$SCRIPT" "$CLONE/scripts/himmel-update.sh" \
     && cp "$src_scripts/guardrails/lib.sh"        "$CLONE/scripts/guardrails/lib.sh" \
     && cp "$src_scripts/lib/cadence-format.sh"    "$CLONE/scripts/lib/cadence-format.sh" \
-    && cp "$src_scripts/lib/resolve-hermes-py.sh" "$CLONE/scripts/lib/resolve-hermes-py.sh" \
     && cp "$src_scripts/lib/load-dotenv.sh"       "$CLONE/scripts/lib/load-dotenv.sh" \
     && cp "$src_scripts/lib/resolve-bun.sh"        "$CLONE/scripts/lib/resolve-bun.sh" \
     && cp "$src_scripts/lib/claude-version.sh"        "$CLONE/scripts/lib/claude-version.sh" \
@@ -75,6 +73,10 @@ case "$1" in
       [ -n "$items" ] && items="$items,"
       items="$items"'{"id":"qmd-index","kind":"vault","desired":true,"actual":"degraded","severity":"degraded","detail":"2/3 collections registered (missing: skills)"}'
     fi
+    if [ -f "$FIX/hermes-drift" ]; then
+      [ -n "$items" ] && items="$items,"
+      items="$items"'{"id":"hermes-checkout","kind":"dep","desired":true,"actual":"degraded","severity":"red","detail":"hermes checkout broken"},{"id":"hermes-lanes","kind":"lane","desired":true,"actual":"degraded","severity":"red","detail":"hermes resolver broken"}'
+    fi
     printf '{"schemaVersion":1,"items":[%s]}\n' "$items" ;;
   ensure)
     echo "$*" >> "$FIX/ensure.log"
@@ -91,7 +93,7 @@ run_update() {
     OUT="$(cd "$CLONE" && HIMMEL_DRIFT_CTL="$CTL" PATH="/usr/bin:/bin:$PATH" \
         bash scripts/himmel-update.sh --only "$1" 2>&1)" || RC=$?
 }
-reset_fix() { rm -rf "$XDG_CACHE_HOME/qmd/embed-swap.lock"; rm -f "$FIX/qmd-drift" "$FIX/qmd.log" "$FIX/hooks/pre-commit" "$FIX/ensure.log" "$FIX/no-cred" "$FIX/bad-recheck" "$FIX/empty-recheck"; }
+reset_fix() { rm -rf "$XDG_CACHE_HOME/qmd/embed-swap.lock"; rm -f "$FIX/qmd-drift" "$FIX/qmd.log" "$FIX/hooks/pre-commit" "$FIX/ensure.log" "$FIX/no-cred" "$FIX/bad-recheck" "$FIX/empty-recheck" "$FIX/hermes-drift"; }
 
 echo "drift pass: allow-listed item converges, credential red is reported"
 reset_fix
@@ -114,6 +116,26 @@ run_update drift-check
 [ ! -f "$FIX/hooks/pre-commit" ] && assert_pass "hook NOT created in check mode" || assert_fail "check mode mutated the hooks dir"
 [ ! -s "$FIX/ensure.log" ] && assert_pass "ensure NOT called in check mode" || assert_fail "ensure called in check mode: $(cat "$FIX/ensure.log")"
 grep -qi 'would converge.*pre-commit-hooks' <<< "$OUT" && assert_pass "check says it would converge pre-commit-hooks" || assert_fail "no would-converge line: $OUT"
+
+echo "hermes rows: never shown, on --check or on a full run, while another red row is"
+reset_fix
+: > "$FIX/hermes-drift"
+: > "$FIX/hooks/pre-commit"
+STUBS="$TMP/cli-stubs"; mkdir -p "$STUBS"
+for t in claude codex npm bun uv sudo crontab systemctl; do
+    printf '#!/bin/sh\nexit 0\n' > "$STUBS/$t"; chmod +x "$STUBS/$t"
+done
+git init --bare --quiet "$TMP/hermes-rows.git"
+git -C "$CLONE" -c user.email=t@t.t -c user.name=t commit --quiet --allow-empty -m hermes-rows
+git -C "$CLONE" remote add origin "$TMP/hermes-rows.git"
+git -C "$CLONE" push --quiet -u origin HEAD 2>/dev/null
+for mode in --check ""; do
+    RC=0; OUT="$(cd "$CLONE" && HIMMEL_DRIFT_CTL="$CTL" HIMMEL_UPDATE_CLAUDE_BIN="$STUBS/claude" PATH="$STUBS:/usr/bin:/bin:$PATH" \
+        bash scripts/himmel-update.sh ${mode:+"$mode"} -v 2>&1)" || RC=$?
+    grep -q 'luna-sources' <<< "$OUT" && assert_pass "${mode:-full run}: the other red row is shown" || assert_fail "${mode:-full run} rc=$RC: no luna-sources row: $OUT"
+    if grep -qi 'hermes' <<< "$OUT"; then assert_fail "${mode:-full run}: output names hermes: $(grep -i hermes <<< "$OUT")"; else assert_pass "${mode:-full run}: nothing names hermes"; fi
+done
+git -C "$CLONE" remote remove origin
 
 echo "credential-only red: reported, never 'fixed'"
 reset_fix
