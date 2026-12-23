@@ -138,10 +138,10 @@
 #      check exited with anything but 0 or 1 (2, 3, 96, 124, 127, 137 ...: GitHub refused or
 #      stalled, a tool is missing, a callee was cut), a read this script made (the repo name,
 #      a --repo PR) was refused or stalled, or GO_DEADLINE cut the run before the GO (a quota
-#      marker is left on a limit or stall). A cut AFTER the GO file is written is exit 0.
+#      marker is left on a refused or stalled read, not on the cut). A cut AFTER the GO file is written is exit 0.
 #  12  refused: a predecessor of a PR-title ticket is not done or unreadable (--pred-override records)
 #
-# GO_DEADLINE (whole seconds, default 270, 0 = none) bounds the whole run; the script re-runs
+# GO_DEADLINE (whole seconds, default 570, 0 = none) bounds the whole run; the script re-runs
 # itself under timeout, as ready-check.sh does.
 #
 # A relative entry (`bash scripts/handover/chief-kit/go.sh`, the worker
@@ -423,8 +423,8 @@ _go_term() {
 }
 
 if [ -z "${_GO_ARMED:-}" ]; then
-    gd_s="${GO_DEADLINE:-270}"
-    case "$gd_s" in ''|*[!0-9]*) gd_s=270 ;; esac
+    gd_s="${GO_DEADLINE:-570}"
+    case "$gd_s" in ''|*[!0-9]*) gd_s=570 ;; esac
     if [ "$gd_s" -gt 0 ]; then
         _TIMEOUT_BIN=""
         # shellcheck source=scripts/lib/timeout-bin.sh
@@ -448,14 +448,7 @@ if [ -z "${_GO_ARMED:-}" ]; then
                         exit 0
                     fi
                     rm -f "$gd_sent"
-                    echo "go: no verdict within the ${gd_s} s deadline (GO_DEADLINE) - nothing was judged. No GO written." >&2
-                    (
-                        # shellcheck source=scripts/lib/gh-quota.sh
-                        # shellcheck disable=SC1091
-                        . "$HERE/../../lib/gh-quota.sh" 2>/dev/null || exit 0
-                        ghq_line main graphql go.sh stall "$gd_s" >&2
-                        ghq_mark_blocked "$PR" "$SHA" go.sh graphql stall
-                    ) || true
+                    echo "go: no verdict within the ${gd_s} s deadline (GO_DEADLINE); no GitHub read had timed out, so the local work was slow or hung. Nothing was judged, no GO written; run it again when the station is quieter." >&2
                     exit 11 ;;
             esac
             rm -f "$gd_sent"
@@ -714,7 +707,7 @@ if [ "$FORK_SET" -eq 0 ]; then
             exit 4 ;;
         *)
             printf '%s\n' "$READY_OUT" >&2
-            echo "go: could not evaluate PR #$PR at $SHA - ready-check.sh exited $READY_RC (above), so nothing was judged. Re-run go.sh when GitHub answers; a quota refusal wakes the waiter. No GO written." >&2
+            echo "go: could not evaluate PR #$PR at $SHA - ready-check.sh exited $READY_RC (above), so nothing was judged. Re-run go.sh when the cause named above is gone; a quota refusal wakes the waiter. No GO written." >&2
             exit 11 ;;
     esac
 fi

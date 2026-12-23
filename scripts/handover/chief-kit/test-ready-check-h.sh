@@ -97,7 +97,7 @@ chmod +x "$tmp/dl-bin/timeout"
 : > "$tmp/timeout.log"
 rc=0; out="$(PATH="$tmp/dl-bin:$PATH" run)" || rc=$?
 check "deadline: default run still passes" "$rc" "0"
-check "deadline: the default is 150 s" "$(grep -c -E '^-k 5 150 bash .*ready-check\.sh ' "$tmp/timeout.log" | tr -d ' ')" "1"
+check "deadline: the default is 450 s" "$(grep -c -E '^-k 5 450 bash .*ready-check\.sh ' "$tmp/timeout.log" | tr -d ' ')" "1"
 : > "$tmp/timeout.log"
 rc=0; out="$(READY_CHECK_DEADLINE=7 PATH="$tmp/dl-bin:$PATH" run)" || rc=$?
 check "deadline: the override reaches the wrapper" "$(grep -c -E '^-k 5 7 bash .*ready-check\.sh ' "$tmp/timeout.log" | tr -d ' ')" "1"
@@ -109,8 +109,23 @@ check "deadline: 0 still passes" "$rc" "0"
 rc=0; out="$(READY_CHECK_DEADLINE=2 STUB_GH_STALL=30 run 2>&1)" || rc=$?
 check "deadline: a stalled gh read exits 2 (nothing was judged)" "$rc" "2"
 contains "deadline: the line names the deadline and its variable" "$out" "no verdict within the 2 s deadline (READY_CHECK_DEADLINE)"
+contains "11402: a cut with no timed-out read names the local work" "$out" "no GitHub read had timed out"
+notcontains "11402: a cut with no timed-out read blames no read" "$out" "stalled"
 check "deadline: a cut with no refused read leaves no marker (it may be local)" "$(find "$tmp/quota/blocked" -type f 2>/dev/null | wc -l | tr -d ' ')" "0"
 check "deadline: a cut prints no FAIL row" "$(grep -c '\[FAIL\]\|READY-CHECK FAIL' <<< "$out" | tr -d ' ')" "0"
+rm -rf "$tmp/quota"
+mkdir -p "$tmp/st-bin"
+# shellcheck disable=SC2016  # the stub body must expand at run time, not here
+printf '#!/usr/bin/env bash\n[ ! -s "${GH_READ_REFUSED_FILE:-/dev/null}" ] || sleep 60\nexec "%s" "$@"\n' "$(command -v jq)" > "$tmp/st-bin/jq"
+chmod +x "$tmp/st-bin/jq"
+st_t0=$SECONDS
+rc=0; out="$(PATH="$tmp/st-bin:$PATH" GH_READ_TIMEOUT=2 READY_CHECK_DEADLINE=40 STUB_OR_SNAP_SLEEP=30 run 2>&1)" || rc=$?
+st_took=$((SECONDS - st_t0))
+check "11402: a timed-out read ends the run (exit 2)" "$rc" "2"
+contains "11402: the output names the timed-out read" "$out" "GH-STALL github read timed out"
+check "11402: the run ends on the read, not on the deadline (took $st_took s)" "$([ "$st_took" -lt 25 ] && echo yes || echo no)" "yes"
+contains "11402: the marker says stall" "$(cat "$tmp/quota/blocked/$PR.$SHA" 2>/dev/null)" "reason=stall"
+rm -rf "$tmp/quota"
 r2_shared="$tmp/lock-cache-r2"; mkdir -p "$r2_shared"
 env GH_PR_SNAPSHOT_CACHE_DIR="$r2_shared" GH_LOG="$tmp/holder2.log" STUB_HEAD="$SHA" \
     STUB_NWO="$NWO" STUB_ROLLUP="$GREEN_ROLLUP" STUB_COMMITS="$GREEN_COMMITS" \

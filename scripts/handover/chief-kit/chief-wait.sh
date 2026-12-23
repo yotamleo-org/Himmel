@@ -3474,7 +3474,7 @@ ready_wake() {
         aq=""
         [ ! -s "$ready_hint_file" ] || aq="$(awk -v k="$pr $head" '$1 " " $2 == k { c = $3 } END { print c }' "$ready_hint_file")"
         heartbeat sampling
-        rc_out="$(cd "$GATE_DIR" && timeout -k 5 $((rcd + ready_check_grace)) bash "${CHIEF_WAIT_READY_CHECK:-$HERE/ready-check.sh}" --observe "$pr" "$head" </dev/null 2>&1 9>&-)"; rc=$?  # gnu-ok: Linux-only kit
+        rc_out="$(cd "$GATE_DIR" && READY_CHECK_DEADLINE="$rcd" timeout -k 5 $((rcd + ready_check_grace)) bash "${CHIEF_WAIT_READY_CHECK:-$HERE/ready-check.sh}" --observe "$pr" "$head" </dev/null 2>&1 9>&-)"; rc=$?  # gnu-ok: Linux-only kit
         word="$(checks_word "$rc" "$rc_out")"
         if [ "$word" = pause ]; then return 1; fi
         outf="$inbox.wait.ready-$pr"

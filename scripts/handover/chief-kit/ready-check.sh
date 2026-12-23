@@ -377,9 +377,24 @@ _rcd_report() {
 }
 
 _rcd_child() {
+    local rc=0 watch=""
     "$@" <&0 &
     rcd_pid=$!
-    wait "$rcd_pid"
+    if [ -n "$_TIMEOUT_BIN" ]; then
+        (
+            while kill -0 "$rcd_pid"; do
+                if [ -s "$rcd_ref" ] && grep -q ' stall$' "$rcd_ref"; then kill -TERM "$rcd_pid"; exit 0; fi
+                sleep 1
+            done
+        ) </dev/null >/dev/null 2>&1 &
+        watch=$!
+    fi
+    wait "$rcd_pid" || rc=$?
+    [ -z "$watch" ] || { kill "$watch"; wait "$watch"; } 2>/dev/null
+    return "$rc"
+}
+_rcd_cut_line() {
+    echo "ready-check: no verdict within the ${rcd_s} s deadline (READY_CHECK_DEADLINE); no GitHub read had timed out, so the local work was slow or hung. Nothing was judged; run it again when the station is quieter" >&2
 }
 # shellcheck disable=SC2329  # reached only through _rcd_term, which the TERM trap invokes
 _rcd_descendants() {
@@ -399,8 +414,8 @@ _rcd_term() {
 }
 
 if [ -z "${_READY_CHECK_ARMED:-}" ]; then
-    rcd_s="${READY_CHECK_DEADLINE:-150}"
-    case "$rcd_s" in ''|*[!0-9]*) rcd_s=150 ;; esac
+    rcd_s="${READY_CHECK_DEADLINE:-450}"
+    case "$rcd_s" in ''|*[!0-9]*) rcd_s=450 ;; esac
     _TIMEOUT_BIN=""
     if [ "$rcd_s" -gt 0 ]; then
         # shellcheck source=../../lib/timeout-bin.sh
@@ -437,7 +452,7 @@ if [ -z "${_READY_CHECK_ARMED:-}" ]; then
             fi
             if [ "$rcd_rc" -eq 124 ] || [ "$rcd_rc" -eq 137 ]; then
                 rm -f "$rcd_ref" "$rcd_buf" "$rcd_err"
-                echo "ready-check: no verdict within the ${rcd_s} s deadline (READY_CHECK_DEADLINE); a gate read stalled, nothing was judged" >&2
+                _rcd_cut_line
                 exit 2
             fi
             cat "$rcd_buf"; cat "$rcd_err" >&2  # read-sink-ok: our own mktemp buffers
@@ -457,7 +472,7 @@ if [ -z "${_READY_CHECK_ARMED:-}" ]; then
         fi
         rm -f "$rcd_ref"
         if [ "$rcd_rc" -eq 124 ] || [ "$rcd_rc" -eq 137 ]; then
-            echo "ready-check: no verdict within the ${rcd_s} s deadline (READY_CHECK_DEADLINE); a gate read stalled, nothing was judged" >&2
+            _rcd_cut_line
             exit 2
         fi
         exit "$rcd_rc"
@@ -2327,7 +2342,7 @@ if [ "$ONLY7" -eq 0 ]; then
         c26_at="${_RCD_DEADLINE_AT:-}"
         case "$c26_at" in ''|*[!0-9]*) c26_at="" ;; esac
         if [ -z "$c26_at" ] && [ -z "${_RCD_DEADLINE_AT:-}" ]; then
-            case "${READY_CHECK_DEADLINE:-150}" in ''|0|*[!0-9]*) ;; *) c26_at=$(( RC_START + 10#${READY_CHECK_DEADLINE:-150} )) ;; esac
+            case "${READY_CHECK_DEADLINE:-450}" in ''|0|*[!0-9]*) ;; *) c26_at=$(( RC_START + 10#${READY_CHECK_DEADLINE:-450} )) ;; esac
         fi
         c26_dir=$(mktemp -d "${TMPDIR:?}/ready-check-c26.XXXXXX" 2>/dev/null) || c26_dir=""  # prim-ok: ready-check sources no prim.sh  # swallow-ok: no scratch reads as unread scratch-unavailable
         c26_names="" c26_na=""

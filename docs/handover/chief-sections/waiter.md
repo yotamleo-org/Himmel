@@ -560,7 +560,7 @@ Retained wake rows/blocks still govern replay and `GAP` reconciliation.
     is `READY <pr> <head40> GREEN` wakes you with one line:
     `WAKE ready <pr> <head40> ready-check=<PASS|FAIL> ci=<GREEN|RED|PENDING|PAUSED> coverage=<PASS|FAIL> disposition=<ok|open:<n>|STALLED> out=<file>`,
     plus the tick line. Before waking, the waiter ran `ready-check.sh <pr> <head>`
-    (bounded 15 s above `READY_CHECK_DEADLINE`, 165 s by default), one bounded
+    (bounded at 165 s: the waiter gives it a limit of 150 s, and 15 s more), one bounded
     `gh pr checks` read (a failed read is `PENDING`, never `GREEN`; a rate-limit
     refusal is `PAUSED`: ready-check already judged CI) and `cr-disposition.sh check
     <pr> <head>` (read only; `open:?` = it could not evaluate); `coverage=` is

@@ -653,8 +653,18 @@ fresh31
 rc=0; out=$(STUB_RC_SLEEP=20 GO_DEADLINE=2 go31 77 "$SHA") || rc=$?
 check    "9479: GO_DEADLINE cut before the mv -> exit 11" "$rc" "11"
 check    "9479: a cut before the mv writes no GO" "$(gofiles31)" "0"
-check    "9479 I4: a cut leaves a marker keyed <pr>.<head>" "$(find "$Q31/blocked" -type f -name "77.$SHA" 2>/dev/null | wc -l | tr -d ' ')" "1"
+check    "11402: a cut with no timed-out read leaves no stall marker" "$(find "$Q31/blocked" -type f 2>/dev/null | wc -l | tr -d ' ')" "0"
 contains "9479: a cut names GO_DEADLINE" "$out" "GO_DEADLINE"
+contains "11402: a cut names the local work" "$out" "no GitHub read had timed out"
+check    "11402: a cut prints no GH-STALL line" "$(printf '%s\n' "$out" | grep -c GH-STALL)" "0"
+fresh31
+GO_TIMEOUT31="$(command -v timeout)"  # gnu-ok: Linux-only kit
+mkdir -p "$S31/tbin"
+# shellcheck disable=SC2016  # the stub body must expand at run time, not here
+printf '#!/usr/bin/env bash\ncase " $* " in *"/go.sh "*) printf "%%s\\n" "$3" >> "%s/bounds" ;; esac\nexec "%s" "$@"\n' "$S31/tbin" "$GO_TIMEOUT31" > "$S31/tbin/timeout"
+chmod +x "$S31/tbin/timeout"
+rc=0; out=$(PATH="$S31/tbin:$PATH" go31 77 "$SHA") || rc=$?
+check    "11402: the default bound is 570 s, ready-check's 450 s and 120 s more" "$rc|$(cat "$S31/tbin/bounds" 2>/dev/null)" "0|570"
 fresh31
 rc=0; out=$(STUB_WV_SLEEP=60 GO_DEADLINE=8 go31 77 "$SHA") || rc=$?
 check    "9479: GO_DEADLINE cut after the mv -> exit 0" "$rc" "0"
