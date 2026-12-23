@@ -170,7 +170,8 @@ for b in "$D1" "$D2"; do
 done
 has "brief 1 defaults the notes query to the title" "$(tr '\n' ' ' < "$D1" | tr -s ' ')" 'query -c luna "a plain fix"'
 has "brief 1 defaults the graph symbol to the first Writes path" "$(tr '\n' ' ' < "$D1" | tr -s ' ')" 'worker-graph.sh explain "scripts/x/"'
-has "brief 1 tells the worker to send each search alone" "$(tr '\n' ' ' < "$D1" | tr -s ' ')" 'Send each search as its own tool call, with no other call in the same response'
+has "brief 1 tells the worker to batch searches and reads" "$(tr '\n' ' ' < "$D1" | tr -s ' ')" 'Batch independent searches and reads into one response.'
+lacks "brief 1 no longer tells the worker to send each search alone" "$(tr '\n' ' ' < "$D1" | tr -s ' ')" 'Send each search as its own tool call'
 has "brief 1 tells the worker to run the search wrapper as the whole command" "$(tr '\n' ' ' < "$D1" | tr -s ' ')" 'Run the wrapper as the whole command: no '"\`cd\`"', pipe, redirect or chained command'
 python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1]))[:1]; l[0]["search_query"]="brief prior art cite duty"; l[0]["search_symbol"]="brief-lint.sh"; json.dump(l,open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/named.json"
 nout="$(python3 "$SUT" "$WORK/named.json" --base 4ccb59dd6de2eba962c75f136096cd7b721ae312 --chief HIMMEL-nextleg-2026-10-08BZ-roadmap-chief --bucket "$WORK/named-bucket" --date 2026-10-08 --repo "$REPO" --handover-root "$WORK/handovers" --work-dir "$WORK/wn" --deadline 1791475000 2>&1)"; rc=$?
@@ -495,6 +496,7 @@ python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1])); l[0]["model"]="c
 python3 "$SUT" "$WORK/tier-blank.json" --base 4ccb59d --chief BZ --bucket "$WORK/b14" --repo "$REPO" --handover-root "$WORK/h" --no-worktree >/dev/null 2>"$WORK/tier-blank.err"; rc=$?
 [ "$rc" = 1 ] && grep -q 'tier.reason' "$WORK/tier-blank.err" && pass "a blank tier reason is refused" || fail "blank tier reason rc=$rc"
 lacks "a sonnet worker's brief has no Tier line" "$b1" "**Tier:**"
+has "a worker with no model key runs claude-sonnet-5-6" "$b1" "claude-sonnet-5-6"
 
 SPEC="$WORK/handovers/yotamleo/himmel/specs/plan/2026-08-10-plan.md"
 python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1])); l[0]["lane"]="openrouter"; l[0]["model"]="claude-sonnet-5-5"; l[0]["why"]="Read this first - it is the spec: "+sys.argv[3]; json.dump(l[:1],open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/lane-spec.json" "$SPEC"
@@ -1922,12 +1924,29 @@ cgo="$(cgrun r14full)"; rc=$?
 lacks "R14 sibling: next=full adds no Round line" "$(cat "$(cg_brief r14full)" 2>/dev/null)" "> **Round:**"
 cg_mirror "$KP"-9437 Task Medium '[]'
 printf '{"key":"'"$KP"'-9437","spec":5,"plan":5,"writer":5,"next":"closure","why":"spec round 6: closure; plan round 6: '"$KP"'-9437 plan round 6 needs a blocking finding in round 5 of either kind"}\n' > "$ROUTE_STUB/$KP-9437.json"
-cg_workers r14closure "$KP"-9437 "$WS/designs/$KP-9437-x.md" ''
+cg_workers r14closuredesign "$KP"-9437 "$WS/designs/$KP-9437-x.md" ''
+cgo="$(cgrun r14closuredesign)"; rc=$?
+[ "$rc" = 1 ] && has "S4: a design row at next=closure is refused" "$cgo" "$KP-9437 is at next=closure, and a closure round is a runner check, never a worker session" || fail "S4 design closure rc=$rc: $cgo"
+[ -z "$(cg_brief r14closuredesign)" ] && [ ! -e "$CG/b-r14closuredesign/launch-N941.sh" ] && pass "S4: the refused design row gets no brief and no launcher" || fail "S4: a brief was written for a design row at next=closure"
+for st in signed edited; do
+    printf '{"key":"'"$KP"'-9437","spec":5,"plan":5,"writer":5,"next":"'"$st"'","why":"fixture"}\n' > "$ROUTE_STUB/$KP-9437.json"
+    for kind in design build; do
+        w="$WS/designs/$KP-9437-x.md"; [ "$kind" = build ] && w="scripts/x/ $w"
+        cg_workers "r14$st$kind" "$KP"-9437 "$w" ''
+        cgo="$(cgrun "r14$st$kind")"; rc=$?
+        [ "$rc" = 1 ] && has "S5: a $kind row at next=$st is refused" "$cgo" "gave next='$st'" || fail "S5 $kind $st rc=$rc: $cgo"
+    done
+done
+printf '{"key":"'"$KP"'-9437","spec":5,"plan":5,"writer":5,"next":"closure","why":"spec round 6: closure; plan round 6: '"$KP"'-9437 plan round 6 needs a blocking finding in round 5 of either kind"}\n' > "$ROUTE_STUB/$KP-9437.json"
+cg_workers r14closure "$KP"-9437 "scripts/x/ $WS/designs/$KP-9437-x.md" ''
 cgo="$(cgrun r14closure)"; rc=$?
 [ "$rc" = 0 ] && has "R14: next=closure adds the Round line" "$(cat "$(cg_brief r14closure)" 2>/dev/null)" "> **Round:** ${KP}-9437 writer round 6 is a closure check: dispatch the critic with chief-route.ts closure-pack" || fail "R14 closure rc=$rc: $cgo"
 [ "$rc" = 0 ] && has "R14: the closure-check Round line names ROUTE: critic-spec" "$(cat "$(cg_brief r14closure)" 2>/dev/null)" "with a ROUTE: critic-spec first line" || fail "R14 route rc=$rc: $cgo"
 printf '{"key":"'"${KP}"'-9437","spec":5,"plan":5,"writer":5,"next":"closure","why":"spec round 6: '"${KP}"'-9437 spec round 6 needs a blocking finding in round 5 of either kind; plan round 6: closure"}\n' > "$ROUTE_STUB/${KP}-9437.json"
-cg_workers r14planclosure "${KP}"-9437 "$WS/designs/${KP}-9437-x.md" ''
+wk="$(python3 -I "$SUT" --writer-keys "$(cg_brief r14closure)" 2>&1)"; rc=$?
+[ "$rc" = 0 ] && [ "$wk" = "{\"keys\": [\"$KP-9437\"], \"specs_root\": \"$WS\", \"leg_kind\": \"build\"}" ] && pass "S4: --writer-keys prints the keys, specs root and leg kind" || fail "S4 writer-keys rc=$rc: $wk"
+[ "$(grep -c "^round-status $KP-9437 --specs $WS --json$" "$ROUTE_LOG")" -ge 1 ] && pass "S4: --writer-keys matches the keys and root writer_round_gate asked round-status for" || fail "S4 writer-keys parity: $(cat "$ROUTE_LOG")"
+cg_workers r14planclosure "${KP}"-9437 "scripts/x/ $WS/designs/${KP}-9437-x.md" ''
 cgo="$(cgrun r14planclosure)"; rc=$?
 [ "$rc" = 0 ] && has "R14: a plan closure Round line names ROUTE: critic-plan" "$(cat "$(cg_brief r14planclosure)" 2>/dev/null)" "with a ROUTE: critic-plan first line" || fail "R14 plan route rc=$rc: $cgo"
 
@@ -3288,7 +3307,7 @@ row('9722 T3 classify: held plus last-step with an open hold gives held, the wak
 row('9722 T3 classify: held is never overridden by a remainder path', C(['held'], rem=remaining('edit scripts/x.sh'), written=['scripts/x.sh'])[0] == 'held')
 row('9722 T3 classify: a stale phase:last-step over a remaining written path is overridden', C(['phase:last-step'], rem=remaining('edit scripts/config-ui/x.ts'), written=['scripts/config-ui/x.ts'], partial=True)[0] == 'build')
 got = C(['phase:waiting'], rem=remaining('edit scripts/config-ui/x.ts'), written=['scripts/config-ui/x.ts'], partial=True)
-row('9722 T3 classify: phase:waiting is never overridden by a remainder path (spec F1)', got[0] == 'waiting', got)
+row('13093 classify: phase:waiting is a retired label and withholds nothing', got[0] != 'waiting' and got[0] != 'held', got)
 row('9722 T3 classify: an owed answer naming a path stays last-step', C([], rem=dict(kind='owed', text="the operator's station proof of scripts/x.sh", pr='1'), written=['scripts/x.sh'], partial=True)[0] == 'last-step')
 got = C(['phase:last-step'], rem=remaining('edit scripts/config-ui/roadmap.ts'), written=['scripts/config-ui/roadmap.ts'], paths=['scripts/config-ui/roadmap.ts'], partial=True, writes=['scripts/config-ui/public/setup.js'])
 row('9722 T3 classify: the override goes on to the later checks (writes-miss)', got[0] == 'writes-miss', got)
@@ -3312,7 +3331,7 @@ for hs, want in holds_rows:
     got = C(['held'], holds=hs)
     row('9722 T3 classify: holds %s give %s' % ([h['status'] for h in hs] if hs else hs, want), got[0] == 'held' and got[1].startswith(want), got)
 got = C(['phase:waiting'])
-row('9722 T3 classify: no hold on phase:waiting gives wake=unnamed (record one: ...) and names the phase-label writer', got[1].startswith('wake=unnamed (record one:') and 'worker-jira-status.sh --event phase-label' in got[1], got)
+row('13093 classify: phase:waiting gives build with no wake', got == ('build', ''), got)
 row('9722 T3 classify: spec_line None on a design-trigger key gives design-unknown', C(['phase:design'], spec=None)[0] == 'design-unknown')
 row('9722 T3 classify: an owed chief answer gives last-step', C([], rem=dict(kind='owed', text='x', pr='1'), partial=True)[0] == 'last-step')
 row('9722 T3 classify: SPEC-STALE gives design-first', C(['phase:design'], spec='SPEC-STALE @@KP@@-1 x')[0] == 'design-first')
@@ -3404,6 +3423,12 @@ has "9722 R3: the DESIGN-FIRST line ends with a design-leg fragment naming only 
 STUB9_SPEC='NO-SPEC KEY' M9="$P9/m-9559" g9 r3b "$(w9 N7011 9559 "$WORK/handovers/u/b/specs/designs/$D59-x.md")"
 lacks "9722 R3: bucket-only Writes (the design leg) are briefed" "$o9" "NO-BRIEF"
 [ -n "$(brief9 r3b N7011)" ] && pass "9722 R3: the design-leg brief is written" || fail "9722 R3: no design-leg brief: $(printf '%s' "$o9" | tail -3)"
+mkdir -p "$P9/m-wait9"; cp "$P9"/mirror/*.md "$P9/m-wait9/"; sed 's/"phase:design"/"phase:waiting"/' "$P9/m-9559/${KP}-9559.md" > "$P9/m-wait9/${KP}-9559.md"
+STUB9_SPEC='NO-SPEC KEY' M9="$P9/m-wait9" g9 r3w1 "$(w9 N8190 9559 "$CFG")"
+has "13093: a retired waiting label with no signed spec gives DESIGN-FIRST through build_gate" "$o9" "NO-BRIEF N8190 ${KP}-9559 DESIGN-FIRST"
+STUB9_SPEC=ok M9="$P9/m-wait9" g9 r3w2 "$(w9 N8191 9559 "$CFG")"
+lacks "13093: a retired waiting label with a signed spec is not withheld" "$o9" "NO-BRIEF N8191"
+[ -n "$(brief9 r3w2 N8191)" ] && pass "13093: the signed retired-label ticket is briefed" || fail "13093: no brief for the signed retired-label ticket: $(printf '%s' "$o9" | tail -3)"
 STUB9_SPEC=exit2 M9="$P9/m-9559" g9 r3x "$(w9 N7012 9559 "$CFG")" "$(w9 N7013 99103 "$CFG")"
 has "9722 R3: a spec-check that cannot run gives DESIGN-UNKNOWN" "$o9" "NO-BRIEF N7012 ${KP}-9559 DESIGN-UNKNOWN"
 [ -n "$(brief9 r3x N7013)" ] && pass "9722 R3: a second worker is still briefed" || fail "9722 R3: no second brief: $(printf '%s' "$o9" | tail -3)"
@@ -3559,7 +3584,7 @@ cp "$P9/mirror/${KP}-99106.md" "$P9/m-stale/${KP}-99106.md"
 g9 r11 "$(w9 N7047 99106 "$CFG")"
 has "9722 R11: a contract=yes merge row gives DONE-PENDING" "$o9" "NO-BRIEF N7047 ${KP}-99106 DONE-PENDING"
 
-for c in done-pending:${KP}-99106:mirror:state held:${KP}-8020:m-held:s-held1 last-step:${KP}-9662:mirror:state waiting:${KP}-7006:mirror:state design-first:${KP}-9559:m-9559:state writes-miss:${KP}-9487:mirror:state; do
+for c in done-pending:${KP}-99106:mirror:state held:${KP}-8020:m-held:s-held1 last-step:${KP}-9662:mirror:state design-first:${KP}-9559:m-9559:state writes-miss:${KP}-9487:mirror:state; do
     IFS=: read -r cls key md sd <<EOF
 $c
 EOF
@@ -3722,7 +3747,7 @@ done < "$FX9/briefed-control.txt"
 cat > "$P9/disjoint.py" <<'PYEOF'
 import sys
 fx = sys.argv[1]
-trig = ('phase:last-step', 'phase:waiting', 'phase:design', 'held')
+trig = ('phase:last-step', 'phase:design', 'held')
 eight = {'HIMMEL-%s' % n for n in (9662, 9558, 9623, 9423, 8020, 9487, 9559, 9597)}
 gated = {l.split('\t')[0] for l in open(fx + '/fixture-expect.tsv') if any(t in l.rstrip('\n').split('\t')[2].split(',') for t in trig)}
 ctl = {k for l in open(fx + '/briefed-control.txt') if l.strip() for k in l.split('\t')[1].split(',')}
@@ -4103,6 +4128,21 @@ GBC_MF="$WORK/gbc-root/confslug/himmel/fb.json" gbc "$GBC/both" himmel
 [ "$gbc_rc" = 0 ] && [ -f "$WORK/gbc-root/confslug/himmel/launch-N901.sh" ] && pass "GBC5: a bare --bucket takes the conf USER_SLUG under the conf root" || fail "GBC5 rc=$gbc_rc: $(cat "$WORK/gbc.err")"
 GBC_ENV_SLUG=envslug GBC_MF="$WORK/gbc-root/envslug/himmel/fb.json" gbc "$GBC/both" himmel
 [ "$gbc_rc" = 0 ] && [ -f "$WORK/gbc-root/envslug/himmel/launch-N901.sh" ] && pass "GBC6: an env USER_SLUG wins over the conf slug" || fail "GBC6 rc=$gbc_rc: $(cat "$WORK/gbc.err")"
+
+has "13093: the brief ship step runs pr-check-prepublish.sh check before the push" "$gb" "pr-check-prepublish.sh\" check --title-file <title> --body-file <body>"
+has "13093: the brief ship step names the prepublish certificate" "$gb" "prepublish certificate"
+lacks "13093: no brief names the retired phase:waiting" "$gb" "phase:waiting"
+if grep -q 'phase:waiting' "$(dirname "$0")/gen-briefs.py"; then fail "13093: gen-briefs.py still names the retired phase:waiting"; else pass "13093: gen-briefs.py names no phase:waiting"; fi
+
+cat > "$WORK/retired-wait.py" <<'PYEOF'
+import importlib.util, os, sys
+spec = importlib.util.spec_from_file_location('gen_briefs', os.path.join(sys.argv[1], 'gen-briefs.py'))
+gb = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(gb)
+print(gb.classify(['phase:waiting'], None, False, [], False, False, None, True, False, 'NO-SPEC', None, '')[0])
+PYEOF
+rw="$(python3 -B "$WORK/retired-wait.py" "$(dirname "$0")" 2>&1)"
+[ "$rw" = "design-first" ] && pass "13093: a retired waiting label alone still lets the no-phase design check run" || fail "13093: retired waiting label gave '$rw', want design-first"
 
 printf '\n%d failure(s)\n' "$fails"
 [ "$fails" -eq 0 ]

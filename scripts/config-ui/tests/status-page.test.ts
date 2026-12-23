@@ -1,0 +1,135 @@
+// Promise: what the page draws is what the answer holds: outside text stays text, and what nothing reports is a dash.
+import { test, expect, beforeEach, afterEach } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { STATUS_VIEWS, pctDone, sourceLine } from "../public/status.js";
+import { breakdown } from "../public/status-breakdown.js";
+import { ticketPage, ticketTop } from "../public/status-ticket.js";
+import { bellPanel, needsPage } from "../public/status-notes.js";
+import fixture from "./fixtures/status-model.json";
+
+class El {
+  children: (El | string)[] = []; dataset: Record<string, string> = {}; attrs: Record<string, string> = {}; styles: Record<string, string> = {}; className = "";
+  value = ""; type = ""; href = ""; disabled = false; onclick?: (() => void) | null; onmouseenter?: () => void;
+  readonly style = { setProperty: (k: string, v: string) => { this.styles[k] = v; } };
+  constructor(readonly tag: string) {}
+  append(...kids: (El | string)[]) { this.children.push(...kids.filter((k) => k !== "")); }
+  replaceChildren(...kids: (El | string)[]) { this.children = kids; }
+  setAttribute(k: string, v: string) { this.attrs[k] = v; }
+  get lastChild() { return this.children.at(-1); }
+  set innerHTML(_: string) { throw new Error("markup was set as HTML"); }
+  set textContent(v: string) { this.children = [v]; }
+  get textContent(): string { return this.children.map((c) => (typeof c === "string" ? c : c.textContent)).join(""); }
+  find(want: (el: El) => boolean): El[] { return this.children.flatMap((c) => (typeof c === "string" ? [] : [...(want(c) ? [c] : []), ...c.find(want)])); }
+  tags(tag: string) { return this.find((e) => e.tag === tag); }
+  marked(key: string, value: string) { return this.find((e) => e.dataset[key] === value); }
+}
+const page = globalThis as unknown as { document: unknown };
+const realDocument = page.document;
+beforeEach(() => { page.document = { createElement: (tag: string) => new El(tag) }; });
+afterEach(() => { page.document = realDocument; });
+
+const model = { ...fixture.model, closed: fixture.closed.tickets, more: fixture.more, chain: null, chainNotes: null };
+type Patch = Record<string, unknown>;
+const draw = (ui: Patch, m: object = model) => {
+  const went: Patch[] = [], go = (p: Patch) => { went.push(p); };
+  return { el: (ui.t ? ticketPage(m, ui, go) : breakdown(m, ui, go)) as unknown as El, went };
+};
+const HOSTILE = "<img src=x onerror=alert(1)>";
+
+test("a title with markup is text in Breakdown, on the ticket page and in the bell", () => {
+  const tickets = model.tickets.map((t) => ({ ...t, title: HOSTILE, note: HOSTILE, area: HOSTILE, type: HOSTILE, labels: [HOSTILE], jira: HOSTILE, sessions: t.sessions.map((s) => ({ ...s, title: HOSTILE, model: HOSTILE })) }));
+  const outside = Object.fromEntries(Object.entries(model.outside).map(([k, o]) => [k, { ...o, title: HOSTILE, version: HOSTILE }]));
+  const more = { "PROJ-6": { ...fixture.more["PROJ-6"], merged: fixture.more["PROJ-6"].merged.map((p) => ({ ...p, title: HOSTILE })) }, "PROJ-900": { key: "PROJ-900", title: HOSTILE, type: HOSTILE, jira: HOSTILE, version: HOSTILE, done: false, merged: [{ number: 1, day: "2026-01-02", title: HOSTILE }] } };
+  const hostile = { ...model, tickets, outside, more, promises: model.promises.map((p) => ({ ...p, part: HOSTILE, text: HOSTILE })) };
+  const drawn = [draw({}, hostile), draw({ promise: "1" }, hostile), draw({ step: "todo/ready" }, hostile), ...["PROJ-4", "PROJ-6", "PROJ-8", "PROJ-900", "PROJ-101"].map((t) => draw({ t }, hostile))].map((d) => d.el);
+  const top = new El("div");
+  top.append(...(ticketTop(hostile, { t: "PROJ-8" }).sub as unknown as El[]));
+  const bell = bellPanel(model.notes, null, () => {}) as unknown as El, needs = needsPage([{ id: "a", key: null, text: HOSTILE }]) as unknown as El;
+  for (const el of [...drawn, top, bell, needs]) {
+    expect(el.textContent).toContain(HOSTILE);
+    expect(el.tags("img")).toEqual([]);
+  }
+});
+
+test("a hollow step is a dash in Breakdown and on the ticket page", () => {
+  const { el } = draw({}), ticket = draw({ t: "PROJ-9" }).el;
+  const steps = model.stages.flatMap((s) => s.steps), hollow = steps.filter((s) => !s.live);
+  expect(hollow.length).toBeGreaterThan(10);
+  for (const s of hollow) {
+    const [cell] = el.marked("step", s.id);
+    expect([s.id, cell.textContent]).toEqual([s.id, `–${s.label}`]);
+    expect(cell.tag).toBe("div");
+    expect(ticket.marked("step", s.id)[0].textContent).toBe(`– ${s.label}`);
+  }
+  const real = el.marked("step", "go/green")[0];
+  expect(real.textContent).toBe("0CI passed");
+  expect(el.marked("stage", "built").find((e) => e.className === "w21-sh")!.tags("b")[0].textContent).toBe("–");
+});
+
+test("the number in a cell is the length of the list behind it, in all four looks", () => {
+  for (const look of ["fill", "heat", "num", "stack"]) {
+    const { el, went } = draw({ prefs: { look, bar: "row", pct: false, per: 0 } });
+    const [row] = el.marked("row", "2"), [cell] = row.marked("stage", "todo");
+    expect(cell.textContent).toBe("3");
+    cell.onclick!();
+    expect(went[0]).toMatchObject({ promise: "2" });
+    const rows = draw(went[0]).el.find((e) => e.className.includes("w21-cols"));
+    expect(rows.map((r) => r.dataset.ticket).sort()).toEqual(["PROJ-4", "PROJ-5", "PROJ-7"]);
+  }
+});
+
+test("until the merged tickets are read, their number is a dash and the page says why", () => {
+  const { el } = draw({}, { ...model, closed: null });
+  expect(el.marked("step", "done/merged")[0].textContent).toBe("–Merged");
+  expect(el.textContent).toContain("The merged tickets are still being read.");
+});
+
+test("the ticket page says what is missing: no session, no title, no merged pull request", () => {
+  expect(draw({ t: "PROJ-1" }).el.textContent).toContain("No live session.");
+  expect(draw({ t: "PROJ-1" }).el.textContent).toMatch(/No pull request on main, as fetched \d+ \w+ ago\./);
+  const unread = { ...model, sources: { ...model.sources, t3: { state: "error", reason: "no store", stale: false }, git: { state: "error", reason: "no main", stale: false } }, more: { "PROJ-6": "failed" } };
+  expect(draw({ t: "PROJ-1" }, unread).el.textContent).toContain("Live sessions cannot be read: no store.");
+  expect(draw({ t: "PROJ-1" }, unread).el.textContent).toContain("Merged pull requests cannot be read: no main.");
+  expect(draw({ t: "PROJ-6" }, unread).el.textContent).toContain("they are listed by number");
+  expect(draw({ t: "PROJ-4" }).el.textContent).toContain("PROJ-999 · not found, so it holds nothing");
+});
+
+test("a ticket of another version says where it is and what here needs it, and an unknown one is not found", () => {
+  const { el, went } = draw({ t: "PROJ-101" });
+  expect(el.textContent).toContain("This ticket is in v0.9.2, not in v0.9.1.");
+  expect(el.find((e) => e.dataset.ticket === "PROJ-5")).toHaveLength(1);
+  el.tags("button").find((b) => b.textContent === "Open in v0.9.2")!.onclick!();
+  expect(went).toEqual([{ v: "v0.9.2", t: "PROJ-101" }]);
+  expect(draw({ t: "PROJ-103" }).el.textContent).toContain("This ticket is in no version");
+  expect(draw({ t: "PROJ-900" }, { ...model, more: { "PROJ-900": "missing" } }).el.textContent).toContain("Not found.");
+});
+
+test("100% means that every ticket is done", () => {
+  expect([pctDone(3992, 4711), pctDone(4710, 4711), pctDone(4711, 4711), pctDone(0, 0)]).toEqual(["84.7%", "99.9%", "100%", "0%"]);
+});
+
+test("the line under the heading gives the age of the Jira copy and names each source that is missing or old", () => {
+  const now = Date.parse("2026-01-15T15:00:00.000Z");
+  const said = (sources: object, at = {}, failed = "") => (sourceLine({ ...model, sources: { ...model.sources, ...sources } }, at, now, failed) as unknown as El).textContent;
+  expect(said({})).toBe("The Jira copy is 3 hours old.");
+  expect(said({}, { jira: "2026-01-15T14:50:00.000Z" })).toBe("The Jira copy is 10 minutes old.");
+  expect(said({ jira: { state: "ok", stale: true } })).toBe("The Jira copy does not say how old it is.");
+  expect(said({ db: { state: "disabled", reason: "switched off here.", stale: false } })).toContain("The state database is switched off: switched off here.");
+  expect(said({ owed: { state: "error", reason: "bad line", at: "2026-01-15T14:00:00.000Z", stale: false } })).toContain("The owed proofs could not be read: bad line. Shown as read 60 minutes ago.");
+  expect(said({}, {}, "The server does not answer.")).toContain("The server does not answer. This is the last good read.");
+});
+
+test("the browser test drives every view the page offers", () => {
+  const e2e = readFileSync(join(import.meta.dir, "e2e/status.e2e.ts"), "utf8");
+  for (const [id] of STATUS_VIEWS) expect(e2e).toMatch(new RegExp(`view\\(page, ["']${id}["']\\)`));
+  expect(e2e).not.toMatch(/\b(test|describe)\.(skip|fixme|only)\b/);
+});
+
+test("no w21 browser test is switched off, the measure covers each width on file, and the live check only reads", () => {
+  const source = (name: string) => readFileSync(join(import.meta.dir, name), "utf8");
+  for (const name of ["e2e/status-views.e2e.ts", "e2e/status-w21.e2e.ts"]) expect(source(name)).not.toMatch(/\b(test|describe)\.(skip|fixme|only)\b/);
+  const measured = /for \(const width of \[([\d, ]+)\]/.exec(source("e2e/w21-measure.ts"))![1].split(",").map(Number);
+  expect(measured.sort()).toEqual(Object.keys(JSON.parse(source("fixtures/w21-metrics.json"))).map(Number).sort());
+  expect(source("status-live-check.ts")).toContain("startServer({ readOnly: true, noIdle: true })");
+});

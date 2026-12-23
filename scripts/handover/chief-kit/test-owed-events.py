@@ -103,14 +103,14 @@ class DueEvents(unittest.TestCase):
         self.run_events()
         self.assertEqual(len(self.rows()), 2)
 
-    def test_a_windowed_proof_row_wakes_its_proof_worker_on_its_date_and_not_before(self):
+    def test_proof_wakes_independently_of_dates_in_text_and_metadata(self):
         due = '2026-11-20'
         day = 1795132800
         row = self.owed_step(KP + '-10210 PR #9: the 5-day count: owed → proof by ' + due, 'proof', due)
         self.owe('add', '--chief', 'old-chief', '--kind', 'step', '--key', KP + '-10210', '--text', 'operator taps by ' + due,
                  '--metadata', json.dumps({'actor': 'operator', 'action': 'next-step', 'due': due}))
         before = self.run_events(now=day - 1)
-        self.assertEqual((before['pending'], (self.b / 'proof-wakes').exists()), ([], False), 'the day before: no wake')
+        self.assertEqual((before['pending'], (self.b / 'proof-wakes').exists()), ([row], False), 'open proof wakes immediately')
         result = self.run_events(now=day)
         self.assertEqual(result['pending'], [row], '11532-no-proof-brief-written: one notice on the window end date, none for the operator row')
         self.assertFalse((self.b / 'proof-wakes').exists(), '11532-no-proof-brief-written: and no brief file is written (the launcher builds it)')
@@ -119,15 +119,26 @@ class DueEvents(unittest.TestCase):
         next_day = self.run_events(now=day + 86400)
         self.assertEqual(next_day['pending'].count(row), 1, 'past due and windowed, the row is named once')
 
-    def test_an_undated_or_closed_proof_row_never_wakes(self):
-        self.owe('add', '--chief', 'old-chief', '--kind', 'proof', '--key', KP + '-10210', '--text', 'an undated proof',
+    def test_legacy_proof_dates_neither_gate_nor_sort_pending(self):
+        ledger = self.b / 'owed.jsonl'
+        rows = [dict(op='add', id='o1', epoch=1, key='ACME-2', kind='step', actor='proof',
+                     text='legacy step', source_pr=42, due='2099-12-31'),
+                dict(op='add', id='o2', epoch=2, key='ACME-1', kind='proof', text='legacy notice', due='2000-01-01'),
+                dict(op='add', id='o3', epoch=3, key='ACME-3', kind='step', actor='proof', text='undated notice')]
+        ledger.write_text(''.join(json.dumps(row) + '\n' for row in rows))
+        result = self.run_events()
+        self.assertEqual(result['pending'], ['o1', 'o2', 'o3'])
+        self.assertEqual((result['invalid_ids'], result['stale_ids']), ([], []))
+
+    def test_only_open_proofs_wake(self):
+        opened = self.owe('add', '--chief', 'old-chief', '--kind', 'proof', '--key', KP + '-10210', '--text', 'an undated proof',
                  '--metadata', '{"due":"2026-12-31"}')
         closed = self.owed_step('a proof already run', 'proof', '2026-11-16')
         validation = self.owe('add', '--chief', 'old-chief', '--kind', 'proof', '--key', KP + '-10210', '--text', 'validate it',
                               '--metadata', json.dumps({'actor': 'chief', 'action': 'validate-proof', 'validation': 'pending', 'owed_refs': [closed]}))
         self.owe('close', '--id', closed, '--key', 'validated:' + validation)
         result = self.run_events()
-        self.assertEqual(result['pending'], [])
+        self.assertEqual(result['pending'], [opened])
 
     def test_stale_ids_split_by_kind_and_their_union_keeps_the_order(self):
         step = self.step('2026-11-16')
@@ -250,10 +261,10 @@ class SpoolDrain(unittest.TestCase):
         self.assertEqual([r['identity'] for r in rows], [r['identity'] for r in owed])
         self.assertEqual({r['chief'] for r in rows}, {'chief-a'})
         self.assertEqual(rows[0]['text'], KP + '-10441 PR #5614: the live proof: owed → proof by 2026-11-16')
-        self.assertEqual((rows[0]['actor'], rows[0]['due'], rows[0]['action'], rows[0]['capability'], rows[0]['wake']),
-                         ('proof', '2026-11-16', 'next-step', 'read-only proof worker', 'complete the accepted PR #5614 remainder'))
+        self.assertEqual((rows[0]['actor'], 'due' in rows[0], rows[0]['action'], rows[0]['capability'], rows[0]['wake']),
+                         ('proof', False, 'next-step', 'read-only proof worker', 'complete the accepted PR #5614 remainder'))
         self.assertEqual(sorted(c['identity'] for c in self.claims(self.a)), sorted(r['identity'] for r in owed))
-        self.assertEqual(result['stale_step_ids'], [rows[0]['id']])
+        self.assertEqual(result['pending'], [rows[0]['id']])
         self.assertEqual(result['invalid_ids'], [])
         self.assertTrue(result['summary'].startswith('2:'), result['summary'])
         self.assertEqual(result['spool_bad'], [])
@@ -347,7 +358,7 @@ class SpoolDrain(unittest.TestCase):
         rows = self.steps(self.a)
         self.assertEqual(len(rows), 1)
         self.assertEqual(result['spool_bad'], [1])
-        self.assertEqual(result['stale_ids'], [rows[0]['id']])
+        self.assertEqual(result['pending'], [rows[0]['id']])
 
     def test_an_add_the_ledger_refuses_is_reported_claimed_first_and_drained_later(self):
         self.put(self.two_lines())
@@ -558,7 +569,7 @@ class ProofNotices(unittest.TestCase):
         self.assertEqual((rid in out['pending'], rid in out['stale_ids'], rid in out['stale_step_ids'], rid in out['invalid_ids']),
                          (True, False, False, False), 'a woken row is a proof wake, not a stale step: expiry is its clock')
         plain = self.proof_row('a plain source_pr row', due='2026-11-17')
-        self.assertIn(plain, self.run_events(now=later)['stale_step_ids'])
+        self.assertNotIn(plain, self.run_events(now=later)['stale_step_ids'])
 
     def test_expired_notice_once(self):
         rid = self.woken('merged:' + KP + '-10210')

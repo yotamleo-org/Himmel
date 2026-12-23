@@ -10,6 +10,7 @@ SCRIPT="$HERE/headed-arm-worker.sh"
 TRIM_DENY="$(jq -c '.profiles["worker-impl"].denyTools' "$HERE/../../lanes/plugin-profiles.json")"
 HEADED_ARM="$HERE/../headed-arm.sh"
 export HEADED_ARM_CPUSLICE=off
+export HEADED_ARM_TAB_HOST_POLLS=1
 export HEADED_ARM_WORKER_PROFILES="$HERE/../../lanes/plugin-profiles.mjs"
 export PLUGIN_PROFILES_ADAPTERS="$HERE/../../guardrails/himmel-adapters.json"
 unset HIMMEL_CONSOLE_DOC 2>/dev/null || true
@@ -144,22 +145,29 @@ printf '%s\n' '#!/usr/bin/env bash' \
   'echo SKIPPED-BANK' > "$SKIPPED_USAGE_PREFLIGHT"
 chmod 755 "$SKIPPED_USAGE_PREFLIGHT"
 
+link_all_but() {
+  local skip="$1" into="$2" e; shift 2
+  local -a keep=()
+  for e in "$@"; do [ "${e##*/}" = "$skip" ] || keep+=("$e"); done
+  [ "${#keep[@]}" -eq 0 ] || ln -s "${keep[@]}" "$into/"
+}
 mk_launcher_tree() {
-  local dst="$1" root e b
+  local dst="$1" root
   root="$(cd "$HERE/../../.." && pwd)"
   mkdir -p "$dst/scripts/handover/chief-kit"
-  for e in "$root"/*; do b="$(basename "$e")"; [ "$b" = scripts ] || ln -s "$e" "$dst/$b"; done
-  for e in "$root"/scripts/*; do b="$(basename "$e")"; [ "$b" = handover ] || ln -s "$e" "$dst/scripts/$b"; done
-  for e in "$root"/scripts/handover/*; do b="$(basename "$e")"; [ "$b" = chief-kit ] || ln -s "$e" "$dst/scripts/handover/$b"; done
-  for e in "$root"/scripts/handover/chief-kit/*; do b="$(basename "$e")"; [ "$b" = headed-arm-worker.sh ] || ln -s "$e" "$dst/scripts/handover/chief-kit/$b"; done
+  link_all_but scripts "$dst" "$root"/*
+  link_all_but handover "$dst/scripts" "$root"/scripts/*
+  link_all_but chief-kit "$dst/scripts/handover" "$root"/scripts/handover/*
+  link_all_but headed-arm-worker.sh "$dst/scripts/handover/chief-kit" "$root"/scripts/handover/chief-kit/*
   cp "$HERE/headed-arm-worker.sh" "$dst/scripts/handover/chief-kit/headed-arm-worker.sh"
 }
 mk_anchorless_tree() {
-  local dst="$1" e
+  local dst="$1" libdir
   mk_launcher_tree "$dst"
   rm "$dst/scripts/lib"; mkdir "$dst/scripts/lib"
-  for e in "$HERE"/../../lib/*; do ln -s "$(cd "$(dirname "$e")" && pwd)/$(basename "$e")" "$dst/scripts/lib/$(basename "$e")"; done
-  rm "$dst/scripts/lib/chokepoint-seam-guard.sh"; cp "$HERE/../../lib/chokepoint-seam-guard.sh" "$dst/scripts/lib/chokepoint-seam-guard.sh"
+  libdir="$(cd "$HERE/../../lib" && pwd)"
+  link_all_but chokepoint-seam-guard.sh "$dst/scripts/lib" "$libdir"/*
+  cp "$HERE/../../lib/chokepoint-seam-guard.sh" "$dst/scripts/lib/chokepoint-seam-guard.sh"
 }
 LAUNCH_TREE="$tmp/launch-tree"; mk_anchorless_tree "$LAUNCH_TREE"
 

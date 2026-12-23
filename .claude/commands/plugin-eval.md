@@ -35,7 +35,7 @@ Steps:
 2. **Resolve the per-suite tool grant and scaffold flag.** `claude plugin eval`
    never stops to ask permission — a gated tool (`Bash`, `Write`, `Edit`,
    `WebFetch`, `WebSearch`) that isn't explicitly granted with `--allow-tools`
-   is removed from the run entirely, so the grant IS the permission boundary
+   is removed from the run entirely, so the grant is the permission boundary
    here (this plugin subcommand has no `--permission-mode` flag at all —
    confirmed against `claude plugin eval --help` on 2.1.269 — so "explicit
    permission mode" for this command means the narrowest `--allow-tools` list

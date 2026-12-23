@@ -7,6 +7,39 @@ _oc_sha256() {
   if command -v sha256sum >/dev/null 2>&1; then sha256sum < "$1"; else shasum -a 256 < "$1"; fi 2>/dev/null | cut -d' ' -f1
 }
 
+outside_origin_matches() {
+  local LC_ALL=C url slug host='[A-Za-z0-9._-]+' user='([A-Za-z0-9._-]+@)?' prefix
+  local value count=0
+  url=""
+  while IFS= read -r -d '' value; do
+    count=$((count + 1))
+    url="$value"
+  done < <(git config -z --get-all remote.origin.url)
+  if [ "$count" -gt 1 ]; then
+    echo "the target's origin has $count URLs; exactly one is required" >&2
+    return 1
+  fi
+  prefix="(https://$host/|ssh://$user$host(:[0-9]+)?/|$user$host:)"
+  if [[ "$url" =~ ^${prefix}[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]]; then
+    slug="${url#"${BASH_REMATCH[1]}"}"
+    slug="${slug%.git}"
+    if [[ "$1" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] && LC_ALL=C grep -Fxi -- "$1" <<< "$slug" >/dev/null; then
+      return 0
+    fi
+  elif [[ "$url" == *@* || "$url" == *[[:cntrl:]]* ]]; then
+    url="invalid URL"
+  fi
+  echo "the target's origin ($url) is not $1, the repository gh resolves" >&2
+  return 1
+}
+
+outside_approvals_apply() {
+  local target_dir anchor_dir
+  target_dir=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1
+  anchor_dir=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1
+  [ -n "$target_dir" ] && [ "$target_dir" = "$anchor_dir" ]
+}
+
 outside_contributor_allowed() {
   local login="${1:-}" id="${2:-}" list="$HOME/.himmel/outside-contributors.json"
   [ -n "$login" ] && [ -n "$id" ] && [ -r "$list" ] || return 1
@@ -57,6 +90,7 @@ outside_pr_authorize() {
     echo allowlist
     return 0
   fi
+  outside_approvals_apply "$anchor" || return 1
   [ -r "$ap" ] || return 1
   mid=$(jq -nRr --argjson pr "$pr" --arg h "$head" '
       [inputs | fromjson? | select(type == "object" and .pr == $pr and .head == $h and .stage == "review")]

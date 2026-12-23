@@ -27,6 +27,24 @@ function isProtectedKeys(keys) {
 
 const isProtectedPath = (dotted) => isProtectedKeys(dotted.split('.'));
 
+const routedModels = new Map();
+
+function routedModel(kind) {
+  const script = process.env.LUNA_CONFIG_ROUTE_MJS || path.join(__dirname, '..', '..', 'lanes', 'route.mjs');
+  const key = `${script}\n${kind}`;
+  if (routedModels.has(key)) return routedModels.get(key);
+  let model = null;
+  try {
+    const out = childProcess.execFileSync(process.execPath, [script, 'ask', '--kind', kind, '--no-lanes'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    model = JSON.parse(out).model;
+  } catch (_) {
+    model = null;
+  }
+  if (typeof model !== 'string' || model === '') throw new Error(`luna-config: route.mjs gave no model for kind ${kind}; no default cadence model is written`);
+  routedModels.set(key, model);
+  return model;
+}
+
 function defaultConfig() {
   return {
     version: CURRENT_VERSION,
@@ -40,7 +58,7 @@ function defaultConfig() {
           synthesize: { time: '03:00' },
           health: { time: '04:00', day: 'SUN' },
         },
-        models: { harvest: 'claude-sonnet-5-5', synthesize: 'claude-sonnet-5-5', health: 'haiku' },
+        models: { harvest: routedModel('draft'), synthesize: routedModel('draft'), health: routedModel('extract') },
       },
       phi: { declared: false },
     },
@@ -189,7 +207,7 @@ const SCHEMA = {
     }, { upperScalars: true })),
     features: section(REGISTRY),
     t3: section(optionalObject({ instance_allowlist: STRINGS, instance_narrow: STRINGS }, { open: true })),
-    egress: section(optionalObject({ google_private_corpora_ok: BOOLEAN, firecrawl_base_url: { type: 'httpsUrl' } })),
+    egress: section(optionalObject({ google_private_corpora_ok: BOOLEAN, openrouter_salus_blocked: { type: 'salusBlocklist' }, firecrawl_base_url: { type: 'httpsUrl' } })),
     graphify: section(optionalObject({
       salus_ollama_cloud_ok: BOOLEAN,
       semantic_api_ok: BOOLEAN,
@@ -234,6 +252,7 @@ function isHttpsUrl(value) {
 
 const RULES = {
   stringArray: [(v) => Array.isArray(v) && v.every((s) => typeof s === 'string'), 'must be an array of strings'],
+  salusBlocklist: [(v) => Array.isArray(v) && v.every(require('../../lib/salus-blocklist-entry.cjs').isBlocklistEntry), 'must be an array of vendor or vendor/model names'],
   int: [(v, s) => Number.isInteger(v) && v >= s.min && v <= s.max, 'must be a whole number in range'],
   cuts: [CUT_PAIR, 'must be two "HH:MM" times, the first earlier'],
   hours: [(v) => typeof v === 'number' && v > 0 && v <= 24, 'must be hours above 0 and up to 24'],

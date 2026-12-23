@@ -171,7 +171,6 @@ Every message the harness sends to Telegram carries a kind, and `scripts/telegra
 | Kind | Class | Sender | What it says |
 |---|---|---|---|
 | `merge-blocked` | escalate | `scripts/lib/merge-block-alert.sh` | Merge refused: PR 4882 in octo/demo. Blocks: the merge after GO. Do: ask a reviewer for the one approval GitHub still wants. A live chief that owns the PR gets it in its inbox; the operator gets it when no live chief can be confirmed, and a transient GitHub read failure whose marker check-ci wrote sends nothing |
-| `pr-poll-watchdog` | escalate | `scripts/t3/pr-poll-watchdog.sh` | The station PR poller has stopped reporting. Blocks: PR transitions reaching the chiefs, who fall back to their own PR watches. Do: run systemctl --user status himmel-pr-poll.service, then restart it or register a successor chief |
 | `token-in-output` | escalate | `scripts/hooks/detect-token-in-output.sh` | A credential leaked: a GitHub token appeared in session 81843b5d. Blocks: nothing yet, it is in the transcript. Do: rotate the GitHub token |
 | `config-audit` | escalate | `scripts/lib/config-audit.sh` | A session changed .env: JIRA_API_TOKEN. Blocks: nothing. Do: check it was you, else restore the file from its backup |
 | `hold-ask-operator` | escalate | `scripts/handover/chief-kit/chief-wait.sh` | A worker on a ticket needs a settings or CI file: .github/workflows/ci.yml. Blocks: that worker. Do: in a real terminal, run: bash scripts/handover/chief-kit/go.sh grant the-ticket |
@@ -227,6 +226,8 @@ Every message the harness sends to Telegram carries a kind, and `scripts/telegra
 | `cadence:qmd-outage` | monitor | `scripts/himmel-doctor.sh` | The doctor found the qmd server refusing connections where qmd is set up. |
 | `cadence:qmd-reindex` | monitor | `scripts/luna/qmd-cadence.sh` | The qmd-reindex scheduled worker reported a failure. |
 | `cadence:rollup` | monitor | `scripts/eval/rollup-cadence.sh` | The rollup scheduled worker reported a failure. |
+| `cadence:state-feed` | monitor | `scripts/state/state-feed-cadence.sh` | The state-feed scheduled worker reported a failure. |
+| `cadence:state-chores` | monitor | `scripts/state/state-feed-cadence.sh` | The state-chores scheduled worker reported a failure. |
 | `cadence:himmel-update` | monitor | `scripts/himmel-update-cadence.sh` | The himmel-update scheduled worker reported a failure. |
 | `cadence:graphmap-himmel` | monitor | `scripts/luna/graphmap-cadence.sh` | The graphmap-himmel scheduled worker reported a failure. |
 | `cadence:graphmap-luna` | monitor | `scripts/luna/graphmap-cadence.sh` | The graphmap-luna scheduled worker reported a failure. |
@@ -290,7 +291,7 @@ Every `escalate` row also names a `group`, which picks the chat for a line addre
 |---|---|---|
 | `dm` | the chat the line was addressed to | `chief-reply` |
 | `needs-you` | the `needs-you` chat, else `TELEGRAM_STATUS_CHAT_ID`, else the DM | `chief-ask`, `hold-ask-operator`, `hold-ask-stuck`, `denial-stuck`, `version-approval`, `codex-reset-ready`, `spec-signer`, `merge-blocked`, `token-in-output`, `config-audit`, `chief-status`, `afk-grant-expired` |
-| `errors` | the `errors` chat, else `TELEGRAM_ALERTS_CHAT_ID`, else the DM | `recover-failed`, `bridge-dispatch-failed`, `chief-heartbeat-stale`, `monitor-chat-down`, `bypass-failed`, `pr-poll-watchdog`, `cadence:security-audit`, `cadence:snyk-scan`, `cadence:graph-key-*`, `critic-no-review`, `doctor-fail` |
+| `errors` | the `errors` chat, else `TELEGRAM_ALERTS_CHAT_ID`, else the DM | `recover-failed`, `bridge-dispatch-failed`, `chief-heartbeat-stale`, `monitor-chat-down`, `bypass-failed`, `cadence:security-audit`, `cadence:snyk-scan`, `cadence:graph-key-*`, `critic-no-review`, `doctor-fail` |
 | `go-grants` | the `go-grants` chat, else the DM | `bypass-ask` |
 | `sign-in` | the `sign-in` chat, else the DM | `cadence:vm-maintain-login-*`, `auth-expired`, `pair-request` |
 | `spec-copy` | the `spec-copy` chat, else the DM | `spec-cc` |

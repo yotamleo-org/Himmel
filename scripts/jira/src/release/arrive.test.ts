@@ -16,6 +16,10 @@ const REPO = fileURLToPath(new URL('../../../../', import.meta.url));
 const SRC = fileURLToPath(new URL('../', import.meta.url));
 
 class FakeJira implements JiraPort {
+  async placeBacklog(key: string, target: "Backlog" | "To Do") {
+    if ((await this.labels(key)).includes("backlog")) await this.removeLabels(key, ["backlog"]);
+    return target;
+  }
   fv = new Map<string, string[]>();
   live = new Map<string, IssueSnap>();
   comments = new Map<string, Array<{ id: string; body: string }>>();

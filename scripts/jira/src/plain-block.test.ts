@@ -8,7 +8,11 @@ import {
   titleVerdict,
   TITLE_TEMPLATE,
   PLAIN_BLOCK_TEMPLATE,
+  bodyDiagnostics,
+  renderTicketSkeleton,
+  reproVerdict,
 } from './plain-block.js';
+import { markdownToAdf } from './adf.js';
 
 const OK =
   '## Impact\nOperators lose X.\n\n## What\nFix X.\n\n## Why\nIt hurts.\n\n## Plan\n1. Edit a.ts.\n\n## DoD\n- A test fails before and passes after.\n\n## Proof\nRun the suite: red before, green after.\n\n## Agent detail\nfiles: a.ts';
@@ -130,6 +134,31 @@ describe('lintPlainBlockAdf', () => {
     const dodBad = [`"## DoD" ${NO_BULLET}`];
     expect(lintPlainBlockAdf({ type: 'doc', content: [...base, h('DoD'), p('- fake')] })).toEqual(dodBad);
     expect(lintPlainBlockAdf({ type: 'doc', content: [...base, h('DoD'), code] })).toEqual(dodBad);
+  });
+});
+
+describe('a Bug states whether it was reproduced', () => {
+  const bug = OK.replace('Run the suite: red before, green after.', 'Repro: unverified — no rig');
+  const rules = (body: string, type: string) => bodyDiagnostics({ format: 'markdown', body }, type).map((d) => d.rule);
+
+  it('asks a Bug only', () => {
+    expect(rules(OK, 'Bug')).toEqual(['proof.repro']);
+    expect(rules(OK, 'Task')).toEqual([]);
+    expect(rules(OK, 'Story')).toEqual([]);
+  });
+
+  it('reads the verdict from markdown and ADF alike', () => {
+    expect(reproVerdict({ format: 'markdown', body: bug })).toBe('unverified');
+    expect(reproVerdict({ format: 'adf', body: markdownToAdf(bug) })).toBe('unverified');
+    expect(reproVerdict({ format: 'markdown', body: OK })).toBeUndefined();
+  });
+
+  it('the refusal prints both forms and the Bug skeleton, which never files as is', () => {
+    const v = plainBlockVerdict('Bug', bodyDiagnostics({ format: 'markdown', body: OK }, 'Bug').map((d) => d.message));
+    expect(v.message).toContain('Repro: reproduced — <command and observed failure>');
+    expect(v.message).toContain('Repro: unverified — <why>');
+    expect(rules(renderTicketSkeleton('Bug'), 'Bug')).toContain('proof.repro');
+    expect(renderTicketSkeleton('Task')).not.toContain('Repro:');
   });
 });
 

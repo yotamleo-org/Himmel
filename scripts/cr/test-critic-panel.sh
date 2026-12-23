@@ -1841,10 +1841,23 @@ printf '%s' '{"panel":[
 rm -f "$HC_TRIP"
 hc_out="$(CRITICS_JSON="$HC_JSON" CRITIC_INVOKE="$HC_BIN" CRITIC_CODEX_DISPATCH="$HC_BIN" bash "$PANEL" --check </dev/null 2>&1)"; hc_rc=$?
 check "H7: --check never runs the hermes seam for a row with no launcher" "$([ -e "$HC_TRIP" ] && echo ran || echo clean)" "clean"
-check_contains "H7: a non-codex row is skipped with the reason" "$hc_out" "row openrow: skipped (no launcher probe for provider 'openrouter')"
-check_contains "H7: a row with no provider is skipped too" "$hc_out" "row bareow: skipped (no launcher probe for provider 'none')"
-check "H7: skipped rows do not fail --check" "$hc_rc" "0"
+check_contains "H7: a row with an unknown provider is dead" "$hc_out" "row openrow: dead (no launcher for provider 'openrouter')"
+check_contains "H7: a row whose descriptive provider has no launcher is dead" "$hc_out" "row bareow: dead (no launcher for provider 'test')"
+check "H7: a dead row fails --check" "$hc_rc" "1"
 check "H7: no hermes seam is left in the panel script" "$(grep -c -i 'hermes' "$PANEL" | tr -d ' ')" "0"
+printf "#!/usr/bin/env bash\ncat >/dev/null\nexit \"\${H8_RC:-0}\"\n" > "$tmp/h8-cfp.sh"; chmod +x "$tmp/h8-cfp.sh"
+printf '%s' '{"panel":[{"slug":"clrow","model":"claude-x","provider":"claude-subscription","tier":"free","effort":"medium"},{"slug":"apprw","model":"app","provider":"github-app","tier":"free"}]}' > "$tmp/h8.json"
+h8() { H8_RC="$1" CRITICS_JSON="$tmp/h8.json" CRITIC_FIRST_PASS="$tmp/h8-cfp.sh" bash "$PANEL" --check </dev/null 2>&1; }
+h8_out="$(h8 0)"; h8_rc=$?
+check_contains "H8: a claude row is probed through the first pass" "$h8_out" "row clrow: ok"
+check_contains "H8: the GitHub app row is skipped" "$h8_out" "row apprw: skipped (GitHub app"
+check "H8: exit 0" "$h8_rc" "0"
+check_contains "H8: a launcher that declines is skipped" "$(h8 5)" "row clrow: skipped (its launcher declined"
+check_contains "H8: a failing launcher is dead" "$(h8 1)" "row clrow: dead (rc=1)"
+printf '%s' '{"panel":[{"slug":"openrow","model":"vendor/openmodel","provider":"openrouter","route_provider":"openrouter","tier":"free","effort":"medium"}]}' > "$tmp/h9.json"
+h9_out="$(printf '%s' "$DIFF" | CRITICS_JSON="$tmp/h9.json" bash "$PANEL" 2>/dev/null)"; h9_rc=$?
+check_contains "H9: a panel with no usable critic says so" "$h9_out" "REVIEW NOT PERFORMED"
+check "H9: and never counts as a pass" "$h9_rc" "1"
 
 CRITICS_JSON="$CHK_JSON" bash "$PANEL" --bogus </dev/null >/dev/null 2>&1
 check "M8: unknown flag -> exit 2" "$?" "2"
@@ -2425,6 +2438,20 @@ check "P4c: exit 9" "$fm_rc" "9"
 check "P4c: one alert" "$(fm_lines "$fm/alerts-p4c")" "1"
 check_contains "P4c: it is the floor's alert" "$(cat "$fm/alerts-p4c")" "critic codex-exhausted|critic-no-review|"
 
+fm_repo; fm_stamp claude-opus-5-5
+printf '{"policy":{"CR_IMPL_FAMILY_SINCE":"2020-01-01","CR_SINGLE_FAMILY":"gemini"}}\n' > "$fm/home/.himmel/config.json"
+fm_run p4d CRITICS_JSON="$fm/reg-shipped.json" "FM_BEHAV=codex=quota claude=fail"
+check "P4d: gemini declared, floor fails: exit 9" "$fm_rc" "9"
+check "P4d: gemini declared: the floor was not skipped" "$(fm_count "$fm/cap-p4d" claude)" "1"
+check "P4d: gemini declared: the no-review alert still fires" "$(fm_lines "$fm/alerts-p4d")" "1"
+check_contains "P4d: it is the no-review alert" "$(cat "$fm/alerts-p4d")" "critic-no-review|"
+
+fm_repo; fm_stamp claude-opus-5-5
+printf '{"policy":{"CR_IMPL_FAMILY_SINCE":"2020-01-01","CR_SINGLE_FAMILY":"claude"}}\n' > "$fm/home/.himmel/config.json"
+fm_run p4e CRITICS_JSON="$fm/reg-shipped.json" "FM_BEHAV=codex=quota claude=fail"
+check "P4e: claude declared: the unsigned floor is skipped" "$(fm_count "$fm/cap-p4e" claude)" "0"
+fm_policy 2020-01-01
+
 fm_repo; fm_stamp claude-opus-5-5 headed-arm; fm_stamp gpt-6.2-sol t3:fixture
 fm_run p5 CRITICS_JSON="$fm/reg-shipped.json"
 check "P5: exit 9" "$fm_rc" "9"
@@ -2738,7 +2765,7 @@ T24_JSON="$tmp/t24.json"
 printf '%s' '{"panel":[{"slug":"codex","model":"gpt-6.2-sol","provider":"openai-codex","route_provider":"openai-codex","tier":"paid","effort":"high"},{"slug":"okrow","model":"vendor/okmodel","provider":"test","tier":"free","effort":"medium"}]}' > "$T24_JSON"
 t24="$(T24_LOG="$tmp/t24" CRITICS_JSON="$T24_JSON" CRITIC_CODEX_DISPATCH="$T24_STUB" bash "$PANEL" --check --all-tiers </dev/null 2>&1)"
 check_contains "T24: the codex row is probed through the wrapper" "$t24" "row codex: ok"
-check_contains "T24: a row with no launcher is skipped, never probed" "$t24" "row okrow: skipped (no launcher probe for provider"
+check_contains "T24: a row with no launcher is dead, never probed" "$t24" "row okrow: dead (no launcher for provider 'test')"
 check "T24: review-mode argv with closed stdin, and the dir is removed" \
     "$(sed -n '1p;3,4p' "$tmp/t24.argv" 2>/dev/null | tr '\n' ' ')$(wc -c < "$tmp/t24.stdin" 2>/dev/null | tr -d ' '):$([ -s "$tmp/t24.dir" ] && [ ! -e "$(cat "$tmp/t24.dir")" ] && echo gone || echo left)" \
     "--review-scratch --model gpt-6.2-sol 0:gone"

@@ -170,6 +170,13 @@ describe('walk: T1d, a namespace root', () => {
     expect(ancestorValue('HIMMEL_BRIDGE_CHAT', t)).toBe('42');
     expect(ancestorValue('HIMMEL_BRIDGE_CHAT', fakeProc(chain()))).toBeNull();
   });
+
+  it('ancestorValue reads a named marker from an ancestor start-up env when markers names it', () => {
+    const t = fakeProc(chain({ 200: { env: { CLAUDECODE: '1' } } }));
+    expect(ancestorValue('CLAUDECODE', { ...t, markers: ['CLAUDECODE'] })).toBe('1');
+    expect(ancestorValue('CLAUDECODE', t)).toBeNull();
+    expect(ancestorValue('CLAUDECODE', { ...fakeProc(chain()), markers: ['CLAUDECODE'] })).toBeNull();
+  });
 });
 
 describe('walk: ACME-10604, the agent markers and commands options', () => {

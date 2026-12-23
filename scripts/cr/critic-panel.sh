@@ -1027,7 +1027,7 @@ if [ "$CHECK_MODE" = "1" ]; then
     const j = JSON.parse(fs.readFileSync(reg, "utf8"));
     const p = (j.panel || []).filter(r => r.slug && r.model);
     if (!p.length) throw new Error("no rows");
-    process.stdout.write(p.map(r => r.slug + "\t" + r.model + "\t" + (r.tier || "") + "\t" + (r.route_provider || "-")).join("\n"));
+    process.stdout.write(p.map(r => r.slug + "\t" + r.model + "\t" + (r.tier || "") + "\t" + (r.route_provider || r.provider || "-")).join("\n"));
   } catch (e) {
     process.exit(7);
   }
@@ -1054,15 +1054,30 @@ if [ "$CHECK_MODE" = "1" ]; then
             echo "row $slug: skipped (paid)"
             continue
         fi
-        if [ "$row_provider" = openai-codex ]; then
-            _ck_ws="$(tmpdir)" || { echo "critic-panel: mktemp failed" >&2; exit 2; }
-            CODEX_EXEC_TIMEOUT=120 bash "$CODEX_DISPATCH" --review-scratch "$_ck_ws" --model "$model" "$(cat "$check_prompt")" </dev/null >/dev/null 2>&1
-            rc=$?
-            rm -rf "$_ck_ws"
-        else
-            echo "row $slug: skipped (no launcher probe for provider '${row_provider:-none}')"
-            continue
-        fi
+        case "$row_provider" in
+            openai-codex)
+                _ck_ws="$(tmpdir)" || { echo "critic-panel: mktemp failed" >&2; exit 2; }
+                CODEX_EXEC_TIMEOUT=120 bash "$CODEX_DISPATCH" --review-scratch "$_ck_ws" --model "$model" "$(cat "$check_prompt")" </dev/null >/dev/null 2>&1
+                rc=$?
+                rm -rf "$_ck_ws" ;;
+            claude-api|api|claude-subscription|subscription|gemini-api)
+                _ck_ws="$(tmpdir)" || { echo "critic-panel: mktemp failed" >&2; exit 2; }
+                printf 'diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n' \
+                    | CR_LEDGER="$_ck_ws/ledger.jsonl" CRITIC_MEMBER_BUDGET_SECS=120 bash "$CFP" --model "$model" --slug "$slug" --provider "$row_provider" >/dev/null 2>&1
+                rc=$?
+                rm -rf "$_ck_ws"
+                if [ "$rc" -eq 5 ]; then
+                    echo "row $slug: skipped (its launcher declined, exit 5)"
+                    continue
+                fi ;;
+            github-app)
+                echo "row $slug: skipped (GitHub app, nothing to launch)"
+                continue ;;
+            *)
+                echo "row $slug: dead (no launcher for provider '${row_provider:-none}')"
+                check_failed="1"
+                continue ;;
+        esac
         if [ "$rc" -eq 0 ]; then
             echo "row $slug: ok"
         else
@@ -2433,9 +2448,7 @@ $_fm_slot_rows
 FLOORROWSEOF
 fi
 _fl_why=""
-_fl_class=no-non-claude-critic
 if [ -n "$_codex_out" ]; then
-    _fl_class=codex-exhausted
     _fl_why="codex ran out"
     _fl_detail="$_codex_out"
 elif [ -n "$_floor" ] && [ "$_nc_ok" -eq 0 ] && { [ "$_nc_hard" -eq 1 ] || [ -z "$_nc_out" ]; }; then
@@ -2444,6 +2457,16 @@ elif [ -n "$_floor" ] && [ "$_nc_ok" -eq 0 ] && { [ "$_nc_hard" -eq 1 ] || [ -z 
 fi
 if [ "$_FM" = 1 ] && { [ -n "$_fm_accepted" ] || [ "$_fm_families" != anthropic ]; }; then
     _fl_why=""
+fi
+_fl_class=critics-unavailable
+[ "$_fl_why" != "codex ran out" ] || _fl_class=codex-exhausted
+if [ -n "$_fl_why" ]; then
+    _sf_line="$(bash "$SCRIPT_DIR/single-family.sh" 2>/dev/null)" || _sf_line=""  # swallow-ok: an unreadable resolver declares no family, so the existing floor logic runs
+    case "$_sf_line" in
+        "mode=declared "*family=claude)
+            echo "critic-panel.sh: single review family ${_sf_line##*family=} is declared - the unsigned panel floor is skipped; floor-review.sh runs the signed floor review" >&2
+            _fl_why="" ;;
+    esac
 fi
 if [ -n "$_fl_why" ]; then
     _fl_slug="${_floor%%	*}"; _fl_rest="${_floor#*	}"

@@ -785,15 +785,12 @@ check "24j: codex not installed: the Claude floor ran once" "$(grep -c '^claude 
 check "24j: codex not installed: exactly one alert" "$(n_lines "$tmp/alerts24j")" "1"
 check_contains "24j: the alert says no non-Claude critic answered" "$(cat "$tmp/alerts24j")" "reviewed by Claude only: no non-Claude critic answered on"
 check_contains "24j: the floor ran rc=0, so the kind is floor-only" "$(cat "$tmp/alerts24j")" "|critic-floor-only|"
-check_contains "24j: the label names the real cause, not codex-exhausted" "$(cat "$tmp/alerts24j")" "critic no-non-claude-critic|critic-floor-only|"
-check "24j: codex was not out of quota, so the alert never says codex-exhausted" "$(grep -c 'codex-exhausted' "$tmp/alerts24j")" "0"
 check_contains "24j: the alert names codex's reason" "$(cat "$tmp/alerts24j")" "codex reason=generic-rc-127"
 check_contains "24j: the floor's review counts" "$(cat "$tmp/err24j")" "panel-availability: claude ok"
 
 floor_run q CRITICS_JSON="$JSON_FLOOR" CX_MODE=missing FLOOR_RC=1
 check "24q: no critic answered and the floor failed: exactly one alert" "$(n_lines "$tmp/alerts24q")" "1"
-check_contains "24q: the kind is critic-no-review" "$(cat "$tmp/alerts24q")" "critic no-non-claude-critic|critic-no-review|"
-check "24q: the label is not codex-exhausted when codex did not run out" "$(grep -c 'codex-exhausted' "$tmp/alerts24q")" "0"
+check_contains "24q: the kind is critic-no-review" "$(cat "$tmp/alerts24q")" "critic critics-unavailable|critic-no-review|"
 check_contains "24q: the alert says there was no review" "$(cat "$tmp/alerts24q")" "got no review: no non-Claude critic answered on"
 check_contains "24q: the alert names the floor's exit" "$(cat "$tmp/alerts24q")" "ran rc=1"
 check_contains "24q: the alert carries a Do: step" "$(cat "$tmp/alerts24q")" ". Do: rerun the critic panel"

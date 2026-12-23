@@ -1,5 +1,5 @@
 import { beforeEach, expect, test, afterAll } from "bun:test";
-import { buildRunArgs, DEFAULT_MODEL, detectCap, detectContentFilter, buildPrompt, isLegacyBridgeChat, killTree, REPO_ROOT, sessionEnv, spawnSpec, laneEffort, withSessionId, writeLaunchRecord } from "./run";
+import { buildRunArgs, DEFAULT_MODEL, detectCap, detectContentFilter, buildPrompt, isLegacyBridgeChat, killTree, REPO_ROOT, sessionEnv, spawnSpec, laneEffort, tierPins, effortLevels, withSessionId, writeLaunchRecord } from "./run";
 import { spawn, spawnSync } from "bun";
 import { loadProfiles, type Profile } from "./profiles";
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
@@ -158,8 +158,8 @@ test("the baked-in default model is non-Fable (the whole point)", () => {
   expect(DEFAULT_MODEL.toLowerCase()).not.toContain("fable");
   expect(DEFAULT_MODEL.length).toBeGreaterThan(0);
 });
-test("the baked-in default is pinned to claude-opus-5-5, not an alias that can move", () => {
-  expect(DEFAULT_MODEL).toBe("claude-opus-5-5");
+test("the baked-in default is pinned to claude-opus-5-6, not an alias that can move", () => {
+  expect(DEFAULT_MODEL).toBe("claude-opus-5-6");
 });
 test("buildPrompt reports the SPAWN cwd (sessionCwd) but keeps the Jira path on repoCwd (cwd) — the decoupling", () => {
   const p = buildPrompt("__chat__", { inbox:"i", outbox:"o", context:"c", cwd:"/himmel", sessionCwd:"/vault" });
@@ -268,12 +268,37 @@ test("sessionEnv still strips TELEGRAM_OWN_POLLER when extraEnv is present", () 
     expect("TELEGRAM_OWN_POLLER" in sessionEnv({ GGS_ROLE: "readonly" })).toBe(false);
   } finally { delete process.env.TELEGRAM_OWN_POLLER; }
 });
-test("spawnSpec pins the opus/sonnet tier aliases to the 5.5 ids, leaves other models alone", () => {
+test("spawnSpec leaves a model that is not a tier alias alone", () => {
   const model = (s: { cmd: string[] }) => s.cmd[s.cmd.indexOf("--model") + 1];
-  expect(model(spawnSpec("p", undefined, undefined, "opus"))).toBe("claude-opus-5-5");
-  expect(model(spawnSpec("p", undefined, undefined, "sonnet"))).toBe("claude-sonnet-5-5");
-  expect(model(spawnSpec("p", undefined, undefined, "haiku"))).toBe("haiku");
   expect(model(spawnSpec("p", undefined, undefined, "constructor"))).toBe("constructor");
+});
+
+const ROUTING_TABLE = JSON.parse(readFileSync(join(REPO_ROOT, "scripts", "lanes", "routing-table.json"), "utf8"));
+test("every tier alias the router table names is pinned to the table's id, and nothing else is", () => {
+  const model = (m: string) => { const s = spawnSpec("p", undefined, undefined, m); return s.cmd[s.cmd.indexOf("--model") + 1]; };
+  for (const [alias, id] of Object.entries(ROUTING_TABLE.alias)) expect(model(alias)).toBe(id);
+  expect(Object.keys(tierPins(ROUTING_TABLE))).toEqual(Object.keys(ROUTING_TABLE.alias));
+});
+test("the tier pins follow the table handed in, so no model id is copied into run.ts", () => {
+  expect(tierPins({ alias: { opus: "claude-opus-9-9", sonnet: "s-9" } })).toEqual({ opus: "claude-opus-9-9", sonnet: "s-9" });
+  expect(tierPins({})).toEqual({});
+  expect(tierPins(null)).toEqual({});
+});
+test("the valid effort names are the table's, minus the one that is not a CLI effort level", () => {
+  expect([...effortLevels(ROUTING_TABLE)]).toEqual(ROUTING_TABLE.efforts.filter((e: string) => e !== "persistent"));
+  expect([...effortLevels({ efforts: ["low", "turbo", "persistent"] })]).toEqual(["low", "turbo"]);
+  expect([...effortLevels({})]).toEqual([]);
+  const reg = (effort: string) => ({ lanes: [{ id: "opus", class: "claude-tier", effort }] });
+  for (const e of ROUTING_TABLE.efforts.filter((x: string) => x !== "persistent")) expect(laneEffort("opus", reg(e), ROUTING_TABLE)).toBe(e);
+  expect(laneEffort("opus", reg("persistent"), ROUTING_TABLE)).toBeUndefined();
+  expect(laneEffort("opus", reg("turbo"), { efforts: ["low", "turbo"] })).toBe("turbo");
+  expect(laneEffort("opus", reg("high"), { efforts: ["low"] })).toBeUndefined();
+});
+test("run.ts keeps no tier id or effort list of its own beyond the pass-through default", () => {
+  const text = readFileSync(join(REPO_ROOT, "scripts", "telegram", "run.ts"), "utf8").split("\n").filter((l) => !l.startsWith("export const DEFAULT_MODEL")).join("\n");
+  expect(text).not.toMatch(/claude-(opus|sonnet|haiku|fable)-\d/);
+  expect(text).not.toMatch(/new Set\(\["low"/);
+  expect(text).not.toMatch(/TIER_PIN/);
 });
 
 const REAL_LANES = JSON.parse(readFileSync(join(REPO_ROOT, "scripts", "lanes", "lanes.json"), "utf8"));

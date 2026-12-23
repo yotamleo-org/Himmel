@@ -334,6 +334,14 @@ describe('version lines: the readings beside them', () => {
     expect(ok(s).open_by_priority).toEqual({ High: 1, Medium: 2, none: 1 });
   });
 
+  it.each([['Backlog', []], ['to do', ['backlog']]] as const)('excludes %s backlog from untouched To Do work', (status, labels) => {
+    const s = run(input({
+      issueList: [issue('K-1', ['v1'], status, { statusCategory: 'To Do', labels: [...labels] })],
+      mirrorSync: day(5),
+    }));
+    expect(ok(s).oldest_untouched).toBeNull();
+  });
+
   it('names the earliest open To Do key as oldest untouched, past an older started one', () => {
     const s = run(input({
       rulingRows: [rule('R-1', 'K-2', 'add', null, 'v1'), rule('R-2', 'K-3', 'add', null, 'v1', { ts: day(3) })],

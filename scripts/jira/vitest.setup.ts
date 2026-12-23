@@ -57,6 +57,7 @@ if (!process.versions.bun) {
       const base: typeof o = o.procRoot === undefined && o.hostNsPath === undefined ? { ...o, procRoot, hostNsPath, platform: 'linux' } : o;
       return m.walk({ ...base, execArgv: base.execArgv ?? [], env: base.env ?? {} });
     };
-    return { ...m, walk };
+    const ancestorValue: typeof m.ancestorValue = (name, o = {}) => (name === 'CLAUDECODE' && o.procRoot === undefined ? null : m.ancestorValue(name, o));
+    return { ...m, walk, ancestorValue };
   });
 }

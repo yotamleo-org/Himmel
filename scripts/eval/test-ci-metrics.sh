@@ -303,5 +303,14 @@ O=$(PATH="$TMP/nosleep:$TMP/pbin:$PATH" CI_METRICS_SLEEP="$TMP/qsleep.sh" GH_LOG
 eq "graphql quota low: the run completes" "$RC" "0"
 eq "graphql quota low: the wait is the GraphQL reset (about 300 s)" "$(awk 'NR == 1 && $1 >= 290 && $1 <= 310 { print "ok" }' "$TMP/slept")" "ok"
 
+now=$(date +%s)
+printf 'main\tcore\t300\t5000\t%s\t%s\tok\nread\tcore\t300\t5000\t%s\t%s\tok\nread2\tcore\t300\t5000\t%s\t%s\tok\n' \
+  "$((now + 600))" "$now" "$((now + 700))" "$now" "$((now + 800))" "$now" > "$TMP/quota/quota.tsv"
+rm -f "$TMP/slept"
+O=$(PATH="$TMP/nosleep:$TMP/pbin:$PATH" GHQ_SCAN_FLOOR=abc CI_METRICS_SLEEP="$TMP/qsleep.sh" GH_LOG="$TMP/gh-pool.log" GH_RUNS="$LIVE/runs-page.json" GH_GQL="$LIVE/graphql.json" GH_REST_JOBS="$LIVE/rest-jobs.json" \
+  bash "$FX/scripts/eval/ci-metrics.sh" --days 0.04 --now 2026-10-20T05:45:00Z 2>&1); RC=$?
+eq "a non-numeric GHQ_SCAN_FLOOR: the run completes" "$RC" "0"
+eq "a non-numeric GHQ_SCAN_FLOOR reads as 500: 300 waits for the reset (about 600 s)" "$(awk 'NR == 1 && $1 >= 590 && $1 <= 610 { print "ok" }' "$TMP/slept")" "ok"
+
 echo "ci-metrics: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

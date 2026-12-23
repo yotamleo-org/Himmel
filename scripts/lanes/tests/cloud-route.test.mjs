@@ -204,6 +204,15 @@ test('brief uses bounded repo-only search and the session checkout graph', () =>
   assert.doesNotMatch(brief, /--graph \/tmp\/himmel-setup/);
 });
 
+test('parseJiraGet drops the comment section, so comments add no asks or files', () => {
+  const head = `${KP}-9001\tTask\tTo Do\tt\n\nFix scripts/a.sh.\nComments: see below`;
+  for (const header of ['Comments: 1, oldest first', 'Comments: last 10 of 12, oldest first (--all-comments for all)', 'Comments: unavailable (429)']) {
+    const p = parseJiraGet(`${head}\n${header}\n  Carbon\t2026-12-01\n  1. touch scripts/b.sh\n  \n  more\n`);
+    assert.equal(p.description, 'Fix scripts/a.sh.\nComments: see below', header);
+    assert.ok(!p.raw.includes('scripts/b.sh'), header);
+  }
+});
+
 test('parseJiraGet splits the header and keeps the body verbatim', () => {
   const raw = 'ACME-9001\tBug\tTo Do\tA title\n\nBody line\nLabels: cloud\nFix versions: v1.0.1\n';
   const p = parseJiraGet(raw);

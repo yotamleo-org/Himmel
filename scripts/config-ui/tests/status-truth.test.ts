@@ -1,0 +1,141 @@
+// Promise: failing checks and conflicts come from GitHub, Needs you holds each open need once in plain words, and the bell names only a pull request that nobody has.
+// Covers status-github.ts and status-asks.ts over snapshots with the shapes of real answers (status-gh-prs.json, status-owed.jsonl).
+import { test, expect, afterEach } from "bun:test";
+import { copyFileSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { T3Node } from "../agui-web/src/fleet-model";
+import { openLedger, type OwedItem } from "../board";
+import { startServer } from "../server";
+import { asksOf, plainNeed } from "../status-asks";
+import type { DbFacts } from "../status-db";
+import { ciOf, parsePrs, readGithub } from "../status-github";
+import { buildStatus, type Facts, type Issue } from "../status-model";
+import type { Src, SrcId, StatusModel } from "../status-types";
+// @ts-ignore the fixture is plain ESM
+import { ghPr, seedGithub, seedSources, seedStatusDb } from "../../state/tests/status-fixture.mjs";
+
+const FIX = join(import.meta.dir, "fixtures"), GH = parsePrs(readFileSync(join(FIX, "status-gh-prs.json"), "utf8"));
+const undo: (() => void)[] = [];
+afterEach(() => { while (undo.length) undo.pop()!(); });
+const scratch = () => { const d = mkdtempSync(join(realpathSync(tmpdir()), "status-truth-")); undo.push(() => rmSync(d, { recursive: true, force: true })); return d; };
+
+const NOW = Date.parse("2026-01-15T12:00:00Z"), HEAD = "a".repeat(40);
+const TITLES = ["Draw the month", "Import events from a file", "Store times in one time zone", "Send the weekly report", "Show a week view", "Count events by month", "Keep reports for a year"];
+const issue = (k: number): Issue => ({ k, p: "PROJ", sn: "In Review", cat: "In Progress", res: "", fv: ["v0.9.1"], labels: [], sector: "Calendar", upd: "", title: TITLES[k - 1], blockedBy: [], type: "Story", priority: "High", parent: null, created: "" });
+const SOURCES = Object.fromEntries((["jira", "db", "git", "t3", "workers", "promises", "owed", "github"] as SrcId[]).map((id) => [id, { state: "ok", stale: false }])) as Record<SrcId, Src>;
+/** The database rows of the same eight pull requests: it knows the branch, the author and the ticket in the branch name, and nothing about CI. */
+const PRS: DbFacts["prs"] = [["feat/proj-1-month", "PROJ-1"], ["fix/proj-2-import", "PROJ-2"], ["fix/proj-3-zone", "PROJ-3"], ["fix/proj-4-mail", "PROJ-4"], ["feat/week-view", null], ["dependabot/pip/tools/minor-and-patch-1a2b", "PATCH-1"], ["refactor/readers", null], ["refactor/writers", null]]
+  .map(([branch, ticket], i) => ({ repo: "example/repo", number: 51 + i, ticket, branch: branch!, author: i === 5 ? "app/dependabot" : "human", head: HEAD, draft: false }));
+const thread = (title: string, prs: number[], state: T3Node["state"] = "waiting"): T3Node => ({ threadId: title, parent: null, title, role: "builder", state, instance: null, model: null, createdAt: 1, updatedAt: null, ticket: null, prs: prs.map((number) => ({ number, url: null, open: true })) });
+const facts = (x: Partial<Facts> = {}): Facts => ({
+  jira: { issues: new Map(TITLES.map((_, i) => [`PROJ-${i + 1}`, issue(i + 1)])), current: "v0.9.1", versions: [{ n: "v0.9.1", rel: false, date: "" }] },
+  db: { enabled: true, lastIngest: null, tickets: [], prs: PRS, queue: [], holds: [], openSubtasks: new Map(), partial: new Set() },
+  git: new Map(), t3: [], workers: {}, promises: null, owed: [], github: GH, sources: SOURCES, slug: "Example/Repo", ...x,
+});
+const build = (x: Partial<Facts> = {}) => buildStatus(facts(x), null, NOW).model;
+const stepsOf = (m: StatusModel) => Object.fromEntries(m.tickets.flatMap((t) => t.prs.map((p) => [p.number, [p.step, p.ci]])));
+const countOf = (m: StatusModel, id: string) => m.stages.flatMap((s) => s.steps).find((s) => s.id === id)!.count;
+
+test("failing checks and conflicts come from GitHub, not from the worker records", () => {
+  const stale = { "PROJ-1": [{ pr: 51, head: HEAD, ci: "running" }], "PROJ-2": [{ pr: 52, head: HEAD, ci: "green" }] };
+  const m = build({ workers: stale });
+  expect(stepsOf(m)).toEqual({ 51: ["checks/failing", "red"], 52: ["review/conflict", "green"], 53: ["go/green", "green"], 54: ["checks/running", "running"], 55: ["review/open", "none"] });
+  expect(["checks/failing", "review/conflict", "review/open"].map((id) => countOf(m, id))).toEqual([1, 1, 3]);
+  expect(m.notes.find((n) => n.id === "failing-checks")).toMatchObject({ n: 2, refs: ["PROJ-1", "example/repo#56"] });
+  expect(m.counts.ciUnknown).toBe(0);
+});
+
+test("without an answer from GitHub a pull request is not known, never waiting for review, and nothing found is no zero", () => {
+  const m = build({ github: null, workers: { "PROJ-1": [{ pr: 51, head: HEAD, ci: "running" }] } });
+  expect(stepsOf(m)).toEqual({ 51: ["checks/running", "running"], 52: ["checks/unknown", "unknown"], 53: ["checks/unknown", "unknown"], 54: ["checks/unknown", "unknown"] });
+  expect([m.counts.ciUnknown, countOf(m, "checks/unknown"), countOf(m, "checks/failing"), countOf(m, "review/conflict")]).toEqual([3, 3, null, null]);
+  const some = build({ github: new Map([...GH].filter(([n]) => n !== 53)) });
+  expect([countOf(some, "checks/failing"), countOf(some, "review/conflict")]).toEqual([1, 1]);
+});
+
+test("the newest run of a check decides, and one that has not finished is newer than any that has", () => {
+  const run = (conclusion: string, startedAt: string, status = "COMPLETED") => ({ name: "unit", workflowName: "CI", status, conclusion, startedAt });
+  expect(ciOf([run("SUCCESS", "2026-01-15T10:00:00Z"), run("FAILURE", "2026-01-15T08:00:00Z")])).toBe("green");
+  expect(ciOf([run("SUCCESS", "2026-01-15T08:00:00Z"), run("FAILURE", "2026-01-15T10:00:00Z")])).toBe("red");
+  expect(ciOf([run("FAILURE", "2026-01-15T10:00:00Z"), run("", "0001-01-01T00:00:00Z", "QUEUED")])).toBe("running");
+  expect(ciOf([{ context: "Reviewer", state: "PENDING" }, run("SKIPPED", "")])).toBe("running");
+  expect([ciOf([run("CANCELLED", "")]), ciOf([run("NEUTRAL", "")]), ciOf([])]).toEqual(["red", "green", "none"]);
+});
+
+test("a ledger line becomes plain words and a day", () => {
+  const rows: [string, string, string | undefined][] = [
+    ["PROJ-5: PROJ-5 PR #44: The month page shows a count: owed → operator by 2026-01-14", "The month page shows a count", "2026-01-14"],
+    ["PROJ-2 proof after merged PR #41: VM rows: an import merges, plus one more (overdue)", "VM rows: an import merges, plus one more", undefined],
+    ["PROJ-3 proof after merged PR #42: live proof of the window, by 2026-01-03", "Live proof of the window", "2026-01-03"],
+    ["Confirm that the old reports still open", "Confirm that the old reports still open", undefined],
+  ];
+  for (const [line, text, due] of rows) expect(plainNeed(line)).toEqual({ text, ...(due ? { due } : {}) });
+});
+
+const FINDING: OwedItem = { actor: "operator", source: "operator-critical finding", key: "PROJ-7", title: "Keep reports for a year", act: "rule on each finding",
+  ctx: "H12 (spend-grant) in spec round 4, a.critic-spec-r4.md; H12 (spend-grant) in spec round 5, a.critic-spec-r5.md; H12 (spend-grant) in plan round 4, a.critic-plan-r4.md" };
+
+test("Needs you holds each open need once, drops one whose source is closed, and adds the question that only Shift had", () => {
+  const dir = scratch();
+  copyFileSync(join(FIX, "status-owed.jsonl"), join(dir, "owed.jsonl"));
+  const chief: OwedItem = { ...FINDING, actor: "chief", key: "PROJ-6" }, twice: OwedItem = { ...FINDING, source: "owed ledger", key: "PROJ-5" };
+  const asks = build({ owed: openLedger(dir), questions: [FINDING, chief, twice] }).asks;
+  expect(asks).toEqual([
+    { id: "o14", key: "PROJ-4", title: "Send the weekly report", text: "One real work order reaches the inbox and a test go code still held", due: "2026-01-02" },
+    { id: "o11", key: "PROJ-1", title: "Draw the month", text: "Operator restarts the calendar service so it runs the new code, then one live request shows REFUSED", due: "2026-01-08" },
+    { id: "o21", key: "PROJ-5", title: "Show a week view", text: "The month page shows a count for the newest day", due: "2026-01-14" },
+    { id: "o22", key: "PROJ-6", title: "Count events by month", text: "Live send proof of the screen", due: "2026-01-15" },
+    { id: "o12", key: "PROJ-2", title: "Import events from a file", text: "VM rows: a throwaway import merges with no refusal, plus one kept-refused shape" },
+    { id: "operator-critical finding: PROJ-7", key: "PROJ-7", title: "Keep reports for a year", text: "Rule on one open review finding: H12 (spend-grant)" },
+  ]);
+  for (const a of asks) expect(a.text).not.toMatch(/owed (→|->)|waits on a|it is not launched|\bo\d+\b|PR #|\.md/);
+});
+
+test("two needs of one ticket share its line, and a digest that names a ticket goes to that ticket", () => {
+  const row = (id: string, text: string, x = {}) => ({ id, kind: "step", actor: "operator", key: "PROJ-1", text, ...x });
+  const digest = { id: "o9", kind: "ruling", actor: "operator", action: "notify", source_id: "PROJ-2", text: "PROJ-2 readiness decision: an act still owed" };
+  expect(asksOf([row("a", "Look at it", { due: "2026-01-09" }), row("b", "Try it", { due: "2026-01-02" }), row("c", "Look at it"), digest], [], () => undefined)).toEqual([
+    { id: "a", key: "PROJ-1", text: "Look at it · Try it", due: "2026-01-02" }, { id: "o9", key: "PROJ-2", text: "PROJ-2 readiness decision: an act still owed" },
+  ]);
+});
+
+test("the bell names a pull request only when no ticket, no thread and no bot has it", () => {
+  const note = (x: Partial<Facts> = {}) => build(x).notes.find((n) => n.id === "unowned-prs");
+  expect(note()).toMatchObject({ n: 2, refs: ["example/repo#57", "example/repo#58"], text: "2 open pull requests have no ticket or agent" });
+  expect(note({ t3: [thread("One reader", [57]), thread("Judge PR #58", [], "running")] })).toBeUndefined();
+  expect(note({ github: null })!.refs).toEqual(["example/repo#55", "example/repo#57", "example/repo#58"]);
+  expect(build().tickets.find((t) => t.key === "PROJ-5")!.prs.map((p) => p.number)).toEqual([55]);
+});
+
+test("GitHub that cannot be asked is absent, and one that fails is an error", async () => {
+  const dir = scratch(), gh = (body: string) => { const f = join(dir, `gh-${Math.random()}`); writeFileSync(f, `#!/bin/sh\n${body}\n`, { mode: 0o755 }); return { PATH: process.env.PATH, GH_CMD: f }; };
+  expect(await readGithub({ GH_CMD: join(dir, "none") }, "o/n")).toEqual({ absent: "the gh program is not on this machine" });
+  expect(await readGithub(gh("exit 4"), "o/n")).toEqual({ absent: "gh is not logged in to GitHub" });
+  expect(await readGithub({}, null)).toEqual({ absent: "this checkout has no GitHub repository" });
+  expect(readGithub(gh("echo 'HTTP 502: bad gateway' >&2; exit 1"), "o/n")).rejects.toThrow("HTTP 502: bad gateway");
+  expect(readGithub(gh("echo no"), "o/n")).rejects.toThrow("printed no JSON");
+  const asked = gh(`echo "$@" > '${join(dir, "args")}'; echo '[]'`);
+  expect(await readGithub(asked, "o/n")).toEqual({ prs: new Map() });
+  expect(readFileSync(join(dir, "args"), "utf8")).toStartWith("pr list --repo o/n --state open --limit 200 --json number,");
+});
+
+test("the server joins GitHub's answer, keeps the last good one when GitHub fails, and says so", async () => {
+  const dir = scratch(), db = seedStatusDb(dir), src = seedSources(dir), clock = { ahead: 0 };
+  const red = { statusCheckRollup: [{ name: "unit", status: "COMPLETED", conclusion: "FAILURE" }] };
+  const gh = seedGithub(dir, [ghPr(12, "proj-2-review", "feat: [PROJ-2] count", red), ghPr(13, "proj-3-draft", "feat: [PROJ-3] repeat", { mergeable: "CONFLICTING" }), ghPr(14, "stray", "docs: [PROJ-11] a line")]);
+  const env = { PATH: process.env.PATH, HANDOVER_DIR: join(dir, "handover"), CONFIG_UI_IDLE_MS: "60000", CONFIG_UI_HIMMELCTL: join(import.meta.dir, "stub-himmelctl.js"), HIMMEL_SECRETS_KEYRING: "off", HIMMEL_CONFIG_DIR: join(dir, "conf"), HIMMEL_FLEET_T3_DB_TTL_MS: "0", ...db.env, ...src.env };
+  const s = startServer({ onIdle: () => {}, port: 0, token: "t".repeat(64), env, now: () => Date.now() + clock.ahead });
+  undo.push(() => s.stop());
+  const model = async () => (await fetch(`http://127.0.0.1:${s.port}/api/status`, { headers: { "x-himmel-token": "t".repeat(64) } })).json() as Promise<StatusModel>;
+  const steps = (m: StatusModel) => ["PROJ-2", "PROJ-3", "PROJ-11"].map((k) => m.tickets.find((t) => t.key === k)!.step);
+  const m = await model();
+  expect(steps(m)).toEqual(["checks/failing", "review/conflict", "review/open"]);
+  expect(m.notes.map((n) => n.id)).not.toContain("unowned-prs");
+  writeFileSync(gh, "#!/bin/sh\necho 'HTTP 502: bad gateway' >&2\nexit 1\n");
+  clock.ahead = 6 * 60_000;
+  const after = await model();
+  expect([after.sources.github.state, after.sources.github.reason, after.sources.github.at]).toEqual(["error", "HTTP 502: bad gateway", m.sources.github.at]);
+  expect(steps(after)).toEqual(steps(m));
+  expect(after.notes.find((n) => n.id === "sources")!.refs).toEqual(["github"]);
+});

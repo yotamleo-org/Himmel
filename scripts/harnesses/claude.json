@@ -25,5 +25,27 @@
   "token_paths": ["~/.claude/.credentials.json"],
   "egress_provider": "anthropic",
   "lane": "native",
-  "quota_source": "pending"
+  "quota_source": "pending",
+  "plugins": {
+    "pstack": "himmel copy",
+    "unslop": "via .claude path",
+    "no-comments": "via .claude path",
+    "comment-sicko": "via .claude path",
+    "technical-writing": "via .claude path",
+    "humanizer": "himmel copy",
+    "i-have-adhd": "himmel copy",
+    "superpowers": "himmel copy",
+    "domain-modeling": "himmel copy",
+    "writing-for-agents": "via .claude path",
+    "test-audit": "via .claude path",
+    "claude-hud": "himmel copy",
+    "telegram-himmel": "himmel copy",
+    "qmd": "himmel copy",
+    "graphify": "himmel copy",
+    "cr-floor-reviewer": "himmel copy",
+    "coderabbit": "native @ 13c46c8f",
+    "find-docs": "native @ b1e3611e",
+    "impeccable": "native @ skill-v4.10.0",
+    "obsidian-skills": "native @ 1.2.1"
+  }
 }

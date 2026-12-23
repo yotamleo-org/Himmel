@@ -9,7 +9,7 @@ is how to safely edit a hook.
 - **bash 3.2-compatible by default** (macOS ships 3.2). Avoid bash 4 features
   (`mapfile` — use a `while IFS= read -r` loop; associative arrays). All hooks
   here are 3.2-safe.
-- **Never rely on `if ! . lib` / `. lib || …` to catch a MISSING lib under
+- **Never rely on `if ! . lib` / `. lib || …` to catch a missing lib under
   `set -e`**: bash 3.2 exits the shell (rc=1) on a failed `.` regardless of the
   guard, so a fail-closed hook silently fails open. Test readability first:
   `if ! { [ -r "$lib" ] && . "$lib"; } 2>/dev/null; then`.
@@ -28,23 +28,23 @@ is how to safely edit a hook.
   | PostToolUse, SessionStart | Claude Code and Codex | nothing: exit 2 only hands stderr back | every code |
   | UserPromptSubmit, Stop, SessionEnd | Codex, through the adapter | nothing: the adapter exits 0 | every code |
 
-  Exception: `auto-arm-on-cap.sh` is a WATCHDOG, deliberately fail-open
+  Exception: `auto-arm-on-cap.sh` is a watchdog, deliberately fail-open
   (it must never block tool calls on its own bugs) — do not "fix" it
   back to fail-closed; see its header for the exit-semantics contract.
   Exception: `record-subagent-state.sh` is fail-open too: it always exits 0,
   because an exit 2 on SubagentStop or Stop would keep a child or the session
   running; `live-subagents.sh` keeps a missing or partial record safe instead.
 
-## Adding a NEW hook (the non-obvious part)
+## Adding a new hook (the non-obvious part)
 
-**A misfiled hook is not inert — it INSTALLS.** A script listed in a wirer's
+**A misfiled hook is not inert — it installs.** A script listed in a wirer's
 inventory with zero corresponding target entries is not "legitimately
 missing": `installMissingEntries` adds the missing entry on the
 next real wirer run. Filing a plugin-delivered hook into the wrong inventory
-does not sit there doing nothing — it gets wired into BOTH targets, and the
-hook then runs TWICE per session.
+does not sit there doing nothing — it gets wired into both targets, and the
+hook then runs twice per session.
 
-There are **TWO wirers**, with two separate, disjoint inventories. Pick the
+There are **two wirers**, with two separate, disjoint inventories. Pick the
 one that matches how the hook is delivered — never assume there is only one:
 
 | wirer | inventory | target |
@@ -61,7 +61,7 @@ support library sourced by a hook rather than dispatched as one (e.g.
 inventories are hand-maintained, so don't "fix" an unlisted support script by
 adding it to either list.
 
-`.claude/settings.json` is **not** the source of truth for the PROJECT lane.
+`.claude/settings.json` is **not** the source of truth for the project lane.
 Hand-wiring it produces a hook that either never dispatches or breaks
 `wire-hook-bash.test.mjs`. For a PROJECT-lane hook, three places must agree:
 
@@ -82,14 +82,14 @@ equivalent three places are the script, `EXPECTED_HOOKS` in
 section opens with.
 
 Edit all three **in your own worktree** — the copy there is yours to change and
-rides your PR. The LIVE copies (the primary checkout's `.claude/settings.json`
+rides your PR. The live copies (the primary checkout's `.claude/settings.json`
 and the user-scope `~/.claude/settings.json`) stay guarded by
 `block-edit-live-settings.sh`, since a change there takes effect unreviewed.
 
 **A committed hook script is not the artifact; a registered, dispatching hook
 is.** Confirm with `node scripts/hooks/wire-hook-bash.mjs --check`.
 
-**Never assert a hardcoded hook COUNT in a test** — derive it from
+**Never assert a hardcoded hook count in a test** — derive it from
 `EXPECTED_SCRIPT_ORDER.length` (exported). Per-event counts are deliberately not
 frozen because a second sanctioned writer (the trust ledger) adds entries. A
 hardcoded count is a wall the next capability that adds a hook has to climb.
@@ -108,7 +108,7 @@ Before concluding the repo is broken, check whether your branch is behind main. 
   what actually ran; a rewrite hides it.
 - **Give every deny a documented single-run bypass** and name it in the message.
 
-## Fail-open vs fail-closed — decide by failure DIRECTION
+## Fail-open vs fail-closed — decide by failure direction
 Default is fail-closed, but the right answer follows from what a false positive
 costs:
 - **Security fences** (secrets, destructive commands, egress) fail **closed**.
@@ -123,7 +123,7 @@ negative to a false positive.
 
 ## Bypass model (don't redesign)
 PreToolUse bypass is a session env var set in the **launching shell**
-(e.g. `EDIT_ON_MAIN_OK=1 claude`); a per-call prefix does NOT reach the
+(e.g. `EDIT_ON_MAIN_OK=1 claude`); a per-call prefix does not reach the
 hook process.
 
 ## End-side hooks: enqueue, don't fan out

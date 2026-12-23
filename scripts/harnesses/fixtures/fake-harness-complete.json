@@ -13,5 +13,6 @@
   "token_paths": ["~/.fake/session.json"],
   "egress_provider": "local-ollama",
   "lane": "fake-lane",
-  "quota_source": "pending"
+  "quota_source": "pending",
+  "plugins": { "superpowers": "native @ 7.0.2", "qmd": "himmel copy" }
 }

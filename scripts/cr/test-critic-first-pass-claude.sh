@@ -271,7 +271,7 @@ printf '#!/bin/sh\ntouch "%s"\n' "$W/alert-ran.10k" > "$W/alert-stub.10k"; chmod
 printf '%s\n' '#!/usr/bin/env bash' "HIMMEL_API_AUTO_REPO_DIR=/nonexistent/other-repo/.git exec bash \"$REPO/scripts/api-lane/claude-api.sh\" \"\$@\"" > "$W/other-repo-launch.10k"; chmod +x "$W/other-repo-launch.10k"
 RC=0; printf '%s\n' "$DIFF" | env -u ANTHROPIC_API_KEY CFP_CLAUDE_API_LAUNCHER="$W/other-repo-launch.10k" \
     HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=auto HIMMEL_API_ALERT_CMD="$W/alert-stub.10k" HIMMEL_API_ALERT_DIR="$ALERT_DIR_10K" \
-    bash "$CFP" --model claude-opus-5-5 --slug claude --provider claude-api >"$W/out" 2>"$W/err" || RC=$?
+    bash "$CFP" --model claude-opus-5-6 --slug claude --provider claude-api >"$W/out" 2>"$W/err" || RC=$?
 check "10k the real launcher's policy refusal is broke: exits 1" 1 "$RC"
 has "10k stderr names BROKE" "claude critic BROKE" "$W/err"
 hasnt "10k stderr never says SKIPPED" "SKIPPED" "$W/err"

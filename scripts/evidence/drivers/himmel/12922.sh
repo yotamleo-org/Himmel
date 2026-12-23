@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: gcp-worker.sh refuses a raw credential in an argument, an environment variable or injected metadata, and its dry-run manifest binds secretAccessor on the one named secret to a dedicated service account, with a restart-safe systemd unit and no key literal in the output.
 # verify: feature
-# mutate: scripts/station-ops/gcp-worker.sh:32
+# mutate: scripts/station-ops/gcp-worker.sh::|| die "refusing: $n is set in the environment
 # not-shown: a live GCP project, a real VM boot, Tailscale enrolment and the in-VM fetch (https://cloud.google.com/secret-manager/docs), all of which need the operator's credits and login
 set -u
 

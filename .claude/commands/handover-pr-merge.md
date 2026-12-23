@@ -4,11 +4,11 @@ disable-model-invocation: true
 argument-hint: [--dry-run]
 ---
 
-Fires a PLAIN `gh pr merge <N> --squash --delete-branch` against the open
+Fires a plain `gh pr merge <N> --squash --delete-branch` against the open
 PR associated with the current handover branch — no `--admin` (the
 admin flag bypasses nothing on this repo yet trips the auto-mode
 classifier's hard veto). `--admin` exists only as a fallback on a
-non-cosmetic plain-merge failure AND requires explicit authorization via
+non-cosmetic plain-merge failure and requires explicit authorization via
 `GH_ADMIN_MERGE_OK=1`; the script never silently escalates. Squash is the
 only allowed merge mode (repo settings forbid merge-commits as of 2026-05-25).
 

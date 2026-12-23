@@ -1,3 +1,4 @@
+vi.mock('../backlog.js', () => ({ placeBacklog: vi.fn() }));
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Command } from 'commander';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -127,6 +128,15 @@ describe('version commands + fix-version', () => {
     await run(['version-move', 'v2', '--after', 'v1']);
     expect(mockRequest).toHaveBeenCalledWith('POST', '/version/101/move', { after: 'https://j/rest/api/3/version/100' });
     expect(console.log).toHaveBeenCalledWith('Moved version v2 after v1');
+  });
+
+  it('checks To Do availability before writing the version', async () => {
+    const { placeBacklog } = await import('../backlog.js');
+    mockRequest.mockResolvedValue(VERSIONS);
+    vi.mocked(placeBacklog).mockRejectedValueOnce(new Error('no To Do'));
+    await expect(run(['fix-version', 'HIM-9', '--add', 'v2'])).rejects.toThrow('no To Do');
+    expect(placeBacklog).toHaveBeenCalledWith('HIM-9', 'To Do', false);
+    expect(mockRequest.mock.calls.some(([method]) => method === 'PUT')).toBe(false);
   });
 
   it('fix-version --add: PUT update.fixVersions add, breadcrumb, line', async () => {

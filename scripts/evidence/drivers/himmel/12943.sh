@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: the CR critic launcher skips an unknown provider with exit 5 naming it instead of routing it to hermes, and the panel --check never runs the hermes seam
+# evidence: the CR critic launcher skips an unknown provider with exit 5 naming it instead of routing it to hermes, and the panel --check reports a row with no launcher dead without running hermes
 # verify: fix
-# mutate: scripts/cr/critic-first-pass.sh:274
+# mutate: scripts/cr/critic-first-pass.sh::unknown provider '$provider' - no launcher for it
 set -u
 # not-shown: a live codex, claude or gemini launch and the floor-alert label (suites in https://github.com/yotamleo-org/Himmel scripts/cr cover them)
 
@@ -45,7 +45,7 @@ echo "3. panel --check over rows with no launcher"
 printf '%s' '{"panel":[{"slug":"evopen","model":"vendor/open","provider":"openrouter","route_provider":"openrouter","tier":"free","effort":"medium"}]}' > "$work/reg.json"
 out="$(CRITICS_JSON="$work/reg.json" CRITIC_INVOKE="$work/trip.sh" CRITIC_CODEX_DISPATCH="$work/trip.sh" bash scripts/cr/critic-panel.sh --check </dev/null 2>&1)"
 printf '%s\n' "$out" | grep '^row ' | sed 's/^/   /'
-case "$out" in *"row evopen: skipped"*) ;; *) fail "--check did not skip the row that has no launcher" ;; esac
+case "$out" in *"row evopen: dead (no launcher"*) ;; *) fail "--check did not report the row that has no launcher as dead" ;; esac
 [ ! -e "$trip" ] || fail "--check ran a launcher for a row that has none"
 
 echo "EVIDENCE-CLAIM holds"
