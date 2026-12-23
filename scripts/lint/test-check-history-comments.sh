@@ -674,7 +674,7 @@ rel_allow() {
 rel_block "current release in a comment" scripts/a.sh "+# new in v1.1.2"
 rel_block "current release in code" scripts/a.sh '+tag="v1.1.2"'
 rel_block "older patch" scripts/a.mjs "+const since = 'v1.0.1';"
-rel_block "next patch" x.yaml "+      # once the v1.1.3 batches merged"
+rel_block "next patch" x.yaml "+      # needs the v1.1.3 batches"
 rel_block "next minor" scripts/a.py '+MIN = "v1.2.0"'
 rel_block "a prerelease" scripts/a.sh "+# v0.3.0-pre.4 moved it"
 rel_block "a release before the current major" scripts/a.sh '+x=v0.1.0'
