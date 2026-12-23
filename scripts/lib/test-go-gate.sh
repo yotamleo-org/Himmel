@@ -1823,7 +1823,7 @@ export HOME="$PINHOME" USER_SLUG=u GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYST
 unset HIMMEL_REPO HANDOVER_DIR 2>/dev/null || true
 LN_H="$ROOT/ng-harness"; LN_G="$ROOT/ng-root"
 mkdir -p "$LN_H/scripts/lib" "$LN_G/.locks/go"
-unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_CONFIG
 ngit() { git -C "$LN_H" -c user.name=t -c user.email=t@t "$@"; }
 ngit init -q
 ngit remote add origin https://github.com/o/r.git
@@ -1923,6 +1923,11 @@ NG_NWO=up/repo; ng_go 7 "$NH" up/repo
 allowed "10g: a handover root with no verdict folder needed to tell himmel apart"
 ng_rec "$HSCOPE" K NO-GO "$NH" 7 "$T1" "nogo-cause: defect"
 refused "10g: a non-origin remote of the harness was taken for an adopted repository" "not its origin"
+NG_HEAD=$FOREIGN; ng_go 7 "$FOREIGN" up/repo
+# shellcheck disable=SC2016
+NG_PRE='tr() { local i; i=$(cat); case $i in *remote.*) return 1 ;; esac; printf %s "$i" | command tr "$@"; }'
+refused "10m: a failed lower-casing of the remotes did not refuse" "cannot be lower-cased"
+NG_HEAD='' NG_PRE=''
 NG_NWO=''
 ngit remote remove upstream
 

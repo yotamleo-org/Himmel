@@ -200,7 +200,7 @@ _go_gate_nogo() (
     ng_anchor=$(CDPATH='' cd -- "$ng_anchor" 2>/dev/null && pwd -P) || refuse "the harness checkout cannot be resolved"
     found=$(find -L "$root" -mindepth 3 -maxdepth 3 -name verdicts 2>/dev/null) || refuse "the handover root $root cannot be searched for verdict folders"
     [ -n "$found" ] || exit 0
-    want=$(printf '%s' "$nwo" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+    want=$(printf '%s' "$nwo" | LC_ALL=C tr '[:upper:]' '[:lower:]') || refuse "the repository name $nwo cannot be lower-cased"
     cwd_repo=""
     common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && cwd_repo=$(dirname "$common")
     own=$(go_origin_slug "$ng_anchor") || refuse "the origin of $ng_anchor cannot be read, so himmel cannot be told from an adopted repository"
@@ -210,7 +210,7 @@ _go_gate_nogo() (
         [ -z "$cwd_repo" ] || ! _go_in_harness "$cwd_repo" "$ng_anchor" || at="$cwd_repo"
     else
         urls=$(git -C "$ng_anchor" config --get-regexp '^remote\..*\.url$') || refuse "the remotes of $ng_anchor cannot be read"
-        urls=$(printf '%s' "$urls" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+        urls=$(printf '%s' "$urls" | LC_ALL=C tr '[:upper:]' '[:lower:]') || refuse "the remotes of $ng_anchor cannot be lower-cased"
         while read -r _ url; do
             url=${url%/}; url=${url%.git}
             case "$url" in */"$want"|*:"$want") refuse "$nwo is a remote of $ng_anchor but not its origin, so himmel cannot be told from an adopted repository" ;; esac

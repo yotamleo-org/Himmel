@@ -14,11 +14,11 @@ lib="$PWD/scripts/lib/go-gate.sh"
 w="$(mktemp -d "${TMPDIR:?}/ev-13260.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 
-export HOME="$w/home" USER_SLUG=u GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+export USER_SLUG=u GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null HOME="$w/home"
 export HIMMEL_REPO="$w/harness"
 mkdir -p "$HOME/.config/himmel" "$HIMMEL_REPO/scripts/lib" "$w/root/.locks/go"
-printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef >"$HOME/.config/himmel/go-hmac.key"
-unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY
+{ for _ in {1..64}; do printf a; done; echo; } >"$HOME/.config/himmel/go-hmac.key"
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_CONFIG
 git -C "$HIMMEL_REPO" init -q || fail "no throwaway repository"
 git -C "$HIMMEL_REPO" remote add origin https://github.com/o/r.git || fail "no origin"
 sha=1111111111111111111111111111111111111111
