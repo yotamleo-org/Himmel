@@ -16,6 +16,9 @@ ROOT="$(mktemp -d "${TMPDIR:-/tmp}/test-usage.XXXXXX")"
 T1=ACME-9001; T2=ACME-9002; T7=ACME-7777
 trap 'rm -rf "$ROOT"' EXIT
 PROJ="$ROOT/projects"; SLUG="$PROJ/slug"; mkdir -p "$SLUG"
+NORMAL_PRIORITY="$ROOT/normal-priority"; mkdir "$NORMAL_PRIORITY"
+for t in renice ionice; do printf '#!/bin/sh\nexit 0\n' > "$NORMAL_PRIORITY/$t"; chmod +x "$NORMAL_PRIORITY/$t"; done
+export PATH="$NORMAL_PRIORITY:$PATH"
 FAIL=0
 check() {
   if [ "$2" != "$3" ]; then echo "FAIL: $1 -- expected [$2] got [$3]" >&2; FAIL=1; else echo "ok: $1"; fi
@@ -158,11 +161,34 @@ while [ "$bki" -lt 600 ]; do
   printf '# LKB-1 \xe2\x80\x94 t \xe2\x80\x94 worker N1\n\n> **Leg kind:** design\n\n> **Writes:** scripts/x/\n' > "$BK/docs/$bkname.md"
   bki=$((bki + 1))
 done
-bkrun() { HOME="$BK/home" bash "$COMPUTE" --projects "$BK/projects" --ledger "$LEDGER" --tickets LKB-1 --print "$@"; }
-bkt0="$(date +%s)"; bkrun >/dev/null 2>&1 || true; bkt1="$(date +%s)"
-BKOUT="$(bkrun --handover-dir "$BK/docs")"; bkt2="$(date +%s)"
-check "600 long-named legs (over 131 KB of kinds) all classify" "600" "$(printf '%s\n' "$BKOUT" | jq -r 'select(.ticket=="LKB-1")|[.legs[]|select(.leg_kind=="design")]|length')"
-check "reading 600 worker docs adds under 15 seconds" "ok" "$([ $(( (bkt2 - bkt1) - (bkt1 - bkt0) )) -lt 15 ] && echo ok || echo "slow: $(( (bkt2 - bkt1) - (bkt1 - bkt0) ))s extra")"
+BKPY="$(command -v python3)"; mkdir -p "$BK/bin"
+cat > "$BK/bin/count-reads.py" <<'PY'
+import atexit, os, sys, time
+log, start, reads = os.environ["BK_LOG"], time.monotonic(), []
+sys.addaudithook(lambda event, args: reads.append(args[0]) if event == "open" and str(args[0]).endswith(".md") else None)
+def report():
+    with open(log, "a") as f:
+        f.write("%d %d %d\n" % (len(reads), len(set(reads)), time.monotonic() - start))
+atexit.register(report)
+code, sys.argv = sys.argv[1], ["-c"] + sys.argv[2:]
+exec(compile(code, "<string>", "exec"), {"__name__": "__main__"})
+PY
+cat > "$BK/bin/python3" <<SH
+#!/bin/sh
+[ "\$1 \$2 \$3" = "-I -B -c" ] || exec "$BKPY" "\$@"
+shift 3; exec "$BKPY" -I -B "$BK/bin/count-reads.py" "\$@"
+SH
+chmod +x "$BK/bin/python3"
+export BK_LOG="$BK/reads.log"; : > "$BK_LOG"
+bkrun() { HOME="$BK/home" PATH="$BK/bin:$PATH" bash "$COMPUTE" --projects "$BK/projects" --ledger "$LEDGER" --tickets LKB-1 --store "$BK/store" --max-units-per-commit 0 --budget-seconds 0 "$@" >/dev/null 2>&1; }
+bkrun || true
+bkt0="$(date +%s)"; bkrun || true
+bkt1="$(date +%s)"; bkrun --handover-dir "$BK/docs" || true; bkt2="$(date +%s)"
+check "600 long-named legs (over 131 KB of kinds) all classify" "600" "$(jq -s 'map(select(.ticket=="LKB-1")) | last | [.legs[]|select(.leg_kind=="design")]|length' "$BK/store/records.jsonl")"
+bkextra=$(( (bkt2 - bkt1) - (bkt1 - bkt0) )); read -r bkreads bkdocs bksecs < "$BK_LOG" || true
+check "reading 600 worker docs adds under 15 seconds" "ok" \
+  "$([ "$bkextra" -lt 15 ] && [ "${bksecs:-15}" -lt 15 ] && [ "$(wc -l < "$BK_LOG" | tr -d ' ')/$bkreads/$bkdocs" = 1/600/600 ] && echo ok \
+    || echo "slow: ${bkextra}s extra, ${bksecs:-?}s in the reader; $(wc -l < "$BK_LOG" | tr -d ' ') reader process(es), ${bkreads:-0} reads of ${bkdocs:-0} docs")"
 
 check "cr rounds" "2" "$(printf '%s' "$rec" | jq -r '.cr.rounds')"
 check "cr findings by verdict" '{"agreed":1,"disproved":1}' "$(printf '%s' "$rec" | jq -c '.cr.findings')"
@@ -378,7 +404,7 @@ UNTIL="2026-11-05T12:00:00Z"
 FROM_E="$(jq -nr '"2026-10-29T12:00:00Z" | fromdateiso8601')"
 REAL='{"billable":{"UBUNTU":{"total_ms":0,"jobs":2,"job_runs":[{"job_id":125045113057,"duration_ms":0},{"job_id":125045598141,"duration_ms":0}]}},"run_duration_ms":127000}'
 cat > "$CD/bin/gh" <<'STUB'
-#!/usr/bin/env bash
+#!/bin/sh
 set -u
 [ "${1:-}" = api ] || exit 2
 ep="$2"; shift 2
@@ -388,7 +414,14 @@ case "$ep" in
   repos/o/r/actions/runs/*/timing)
     id="${ep#repos/o/r/actions/runs/}"; id="${id%/timing}"
     [ ! -e "$CIM_FIX/timing-fail" ] || { echo "gh: Bad Gateway (HTTP 502)" >&2; exit 1; }
-    jq -ce --arg id "$id" '.[$id]' "$CIM_FIX/timing.json" 2>/dev/null || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
+    if [ -e "$CIM_FIX/term-$id" ]; then
+      p=$PPID
+      while up="$(ps -o ppid= -p "$p" | tr -d ' ')"; ps -o args= -p "$up" | grep -q 'ci-minutes\.sh'; do p="$up"; done
+      kill -TERM "$p"
+    fi
+    [ ! -e "$CIM_FIX/fail-$id" ] || { echo "gh: Bad Gateway (HTTP 502)" >&2; exit 1; }
+    IFS= read -r known < "$CIM_FIX/timing.json"
+    { [ "$known" != '{}' ] && jq -ce --arg id "$id" '.[$id]' "$CIM_FIX/timing.json" 2>/dev/null; } || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
     ;;
   repos/o/r/actions/runs\?*)
     rng="${ep##*created=}"; rng="${rng%%&*}"; from="${rng%%..*}"; to="${rng##*..}"
@@ -452,6 +485,16 @@ check "report: run count beside gh total_count" "yes" "$(grep -qx 'runs: 4  gh_t
 F5="$CD/fx-502"; mkdir -p "$F5"; gen_runs 400000 3 1000 60 > "$F5/runs.json"; echo '{}' > "$F5/timing.json"; : > "$F5/timing-fail"
 check "non-404 timing failure aborts the run" "1" "$(circ "$F5" "$CD/store-502" write)"
 check "non-404 timing failure stored no unknown row" "0" "$(nrows "$CD/store-502/ci-minutes.jsonl")"
+F8="$CD/fx-part"; mkdir -p "$F8"; gen_runs 500000 3 1000 60 > "$F8/runs.json"; echo '{}' > "$F8/timing.json"; : > "$F8/fail-500002"
+check "timing failure on the third run aborts" "1" "$(circ "$F8" "$CD/store-part" write)"
+check "runs answered before the failure are stored" "500000 500001" "$(jq -r '.run_id' "$CD/store-part/ci-minutes.jsonl" 2>/dev/null | sort | paste -sd ' ' -)"
+F9="$CD/fx-term"; mkdir -p "$F9"; gen_runs 600000 3 1000 60 > "$F9/runs.json"; echo '{}' > "$F9/timing.json"; : > "$F9/term-600001"
+jq -nc --argjson real "$REAL" '{"600000": $real, "600001": $real, "600002": $real}' > "$F9/timing.json"
+check "a signal during a timing call stops the run" "130" "$(circ "$F9" "$CD/store-term" write)"
+check "a signal keeps the answered runs, the current one included" "600000 600001" "$(jq -r '.run_id' "$CD/store-term/ci-minutes.jsonl" 2>/dev/null | sort | paste -sd ' ' -)"
+: > "$F9/fail-600001"
+check "a signal that also kills the timing call still exits 130" "130" "$(circ "$F9" "$CD/store-term-fail" write)"
+check "that run keeps the earlier answer" "600000" "$(jq -r '.run_id' "$CD/store-term-fail/ci-minutes.jsonl" 2>/dev/null)"
 F6="$CD/fx-rerun"; mkdir -p "$F6"
 jq -nc '[{id: 8001, name: "CI", run_attempt: 1, created_at: "2026-11-01T10:00:00Z", run_started_at: "2026-11-01T10:00:00Z", updated_at: "2026-11-01T10:04:00Z"},
          {id: 8002, name: "CI", run_attempt: 1, created_at: "2026-11-02T10:00:00Z", run_started_at: "2026-11-02T10:00:00Z", updated_at: "2026-11-02T10:05:00Z"}]' > "$F6/runs.json"
@@ -884,20 +927,18 @@ rc=0; wrun "$WU" >/dev/null || rc=$?
 check "windows: a half-removed applied commit is dropped, not replayed (rc 0, store unchanged, leftover gone)" "0/$wu_h/no" \
   "$rc/$(cksum < "$WU/records.jsonl")/$([ -e "$WU/.commit.done" ] && echo yes || echo no)"
 
-WK="$ROOT/win/store-lock"; mkdir -p "$WK/.lock"; WKP="$(cd "$WK" && pwd -P)"
+WK="$ROOT/win/store-lock"; mkdir -p "$WK"; WKP="$(cd "$WK" && pwd -P)"
 NS="$ROOT/win/nosleep"; mkdir -p "$NS"; printf '#!/bin/sh\nexit 0\n' > "$NS/sleep"; chmod +x "$NS/sleep"
-lockmsg() {
-  local m
-  m="$(HOME="$PCH" TZ=UTC PATH="$NS:$PATH" bash "$COMPUTE" --projects "$WP" --ledger "$WL" --store "$WK" 2>&1 >/dev/null || true)"
-  grep -qF "$1" <<<"$(tail -n 1 <<<"$m")" && echo yes || echo no
+lockwait() {
+  mkdir -p "$WK/$1/.lock"; [ -z "$2" ] || echo "$2" > "$WK/$1/.lock/pid"
+  HOME="$PCH" TZ=UTC PATH="$NS:$PATH" bash "$COMPUTE" --projects "$WP" --ledger "$WL" --store "$WK/$1" >/dev/null 2>"$WK/$1.err" || true
 }
-echo 999999 > "$WK/.lock/pid"
-check "lock: a dead owner pid is named as not running" "yes" "$(lockmsg "store locked: $WKP/.lock (owner pid 999999, not running")"
-echo $$ > "$WK/.lock/pid"
-check "lock: a live owner pid is named as running" "yes" "$(lockmsg "store locked: $WKP/.lock (owner pid $$, running")"
-rm -f "$WK/.lock/pid"
-check "lock: a lock with no pid (a reader's) says the owner is unknown" "yes" "$(lockmsg "store locked: $WKP/.lock (owner unknown")"
-rmdir "$WK/.lock"
+lockwait dead 999999 & lw1=$!; lockwait live $$ & lw2=$!; lockwait reader "" & lw3=$!
+wait "$lw1" "$lw2" "$lw3"
+lockmsg() { grep -qF "store locked: $WKP/$1/.lock ($2" <<<"$(tail -n 1 "$WK/$1.err")" && echo yes || echo no; }
+check "lock: a dead owner pid is named as not running" "yes" "$(lockmsg dead "owner pid 999999, not running")"
+check "lock: a live owner pid is named as running" "yes" "$(lockmsg live "owner pid $$, running")"
+check "lock: a lock with no pid (a reader's) says the owner is unknown" "yes" "$(lockmsg reader "owner unknown")"
 check "usage-compute.sh carries no test seam (env-driven lock tries or pause hook)" "0" \
   "$(grep -c -E 'USAGE_COMPUTE_TEST_|test_pause' "$COMPUTE" || true)"
 
