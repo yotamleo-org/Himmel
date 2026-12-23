@@ -1,4 +1,5 @@
 // scripts/lanes/tests/resolve-dotenv.test.mjs
+// Promise: an unreadable .env stops the lane instead of being skipped with one warning, or a broken himmel.conf is skipped too.
 // Read errors are injected by a preload: a mode-000 file is still readable by root.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
