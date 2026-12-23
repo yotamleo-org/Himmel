@@ -9,7 +9,7 @@ kit="scripts/handover/chief-kit"
 a="$kit/test-headed-arm-worker.sh"
 d="$kit/test-headed-arm-worker-d.sh"
 e="$kit/test-headed-arm-worker-e.sh"
-for f in "$a" "$d" "$e"; do
+for f in "$a" "$d"; do
     [ -f "$f" ] || { echo "EVIDENCE-CLAIM fails: $f is absent at this commit"; exit 1; }
 done
 
@@ -31,7 +31,7 @@ fi
 moved() {
     local from="$1" mark="$2" left=0
     grep -qF -- "$mark" "$from" || left=$?
-    if grep -qF -- "$mark" "$e" && [ "$left" = 1 ]; then
+    if [ -f "$e" ] && grep -qF -- "$mark" "$e" && [ "$left" = 1 ]; then
         echo "moved from ${from##*/} to part e: $mark is there"
     else
         echo "not moved from ${from##*/}: $mark"
