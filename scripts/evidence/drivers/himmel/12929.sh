@@ -34,14 +34,14 @@ step node scripts/lanes/profile-matrix.mjs --check
 cat "$w/out"
 echo "2. antigravity-profiles.sh --list"
 step bash scripts/t3/antigravity-profiles.sh --list
-cat "$w/out"
+while read -r name; do echo "  profile: $name;"; done <"$w/out"
 grep -qx worker-docs "$w/out" || fail "no generated Antigravity profile"
 
 echo "3. antigravity-profiles.sh --dry-run --profile worker-docs"
 step bash scripts/t3/antigravity-profiles.sh --dry-run --profile worker-docs
 got="$(sed -n "s/.*skip plugin '\([^']*\)': not installed.*/\1/p" "$w/err" | LC_ALL=C sort)"
 want="$(jq -r '. as $d | $d.profiles["worker-docs"] as $r | ((($d.base // []) - ($r.drop // [])) + ($r.enable // []) + ($d.floor // [])) | unique | .[]' scripts/lanes/plugin-profiles.json | LC_ALL=C sort)"
-printf '%s\n' "$got"
+for name in $got; do echo "  plugin: $name;"; done
 [ -n "$want" ] && [ "$got" = "$want" ] || fail "worker-docs does not resolve its role plugin set"
 
 echo "EVIDENCE-CLAIM holds"
