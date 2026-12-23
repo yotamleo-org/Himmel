@@ -30,7 +30,7 @@ async function parent(): Promise<number> {
 
   const log = Bun.file(join(dir, "poller.log"));
   const world = new Blob([JSON.stringify({ dir, real })]);
-  const child = Bun.spawn([process.execPath, "--no-env-file", import.meta.path, "--child", ...process.argv.slice(2)], { cwd: REPO, env, stdin: world, stdout: "inherit", stderr: log });
+  const child = Bun.spawn([process.execPath, "--no-env-file", import.meta.path, "--child", ...process.argv.slice(2)], { cwd: dir, env, stdin: world, stdout: "inherit", stderr: log });
   const rc = await child.exited;
   if (rc !== 0) console.error(`harness: exit ${rc}; scratch and poller log kept in ${dir}`);
   else if (process.argv.includes("--keep")) console.error(`harness: scratch kept in ${dir}`);

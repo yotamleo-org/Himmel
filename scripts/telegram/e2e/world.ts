@@ -100,12 +100,12 @@ export function makeWorld(dir: string, tg: FakeTelegram, thread: string, real?: 
   }
 
   async function run(cmd: string[], env: Record<string, string> = {}, stdin = "") {
-    const p = Bun.spawn(cmd, { cwd: REPO, env: { ...process.env, ...env }, stdin: Buffer.from(stdin), stdout: "pipe", stderr: "pipe" });
+    const p = Bun.spawn(cmd, { cwd: dir,env: { ...process.env, ...env }, stdin: Buffer.from(stdin), stdout: "pipe", stderr: "pipe" });
     const [out, err, rc] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
     return { rc, out, err };
   }
 
-  const route = (args: string[], env: Record<string, string> = {}) => run([process.execPath, join(REPO, "scripts", "telegram", "chief-route.ts"), ...args], env);
+  const route = (args: string[], env: Record<string, string> = {}) => run([process.execPath, "--no-env-file", join(REPO, "scripts", "telegram", "chief-route.ts"), ...args], env);
 
   async function chiefSends(args: string[], env: Record<string, string> = {}) {
     const tgBefore = tg.calls.length;

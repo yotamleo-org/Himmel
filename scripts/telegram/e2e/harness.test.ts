@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { makeFakeTelegram } from "./fake-telegram";
 import { ROWS } from "./rows";
-import { DIRECT, OPERATOR, type World } from "./world";
+import { DIRECT, NEEDS_YOU, OPERATOR, type World } from "./world";
 
 const posix = process.platform !== "win32";
 
@@ -77,6 +77,65 @@ describe.each(["1.12", "1.15", "1.16"])("row %s", (id) => {
   test("passes on a send that reached the live thread", async () => expect(await verdict(0, "live")).toBe("pass"));
   test("is red for a failed send", async () => expect(await verdict(1, "live")).not.toBe("pass"));
   test("is red for a send to another thread", async () => expect(await verdict(0, "stale")).not.toBe("pass"));
+});
+
+function bridge(o: { followsReply?: boolean; alsoStale?: boolean; line?: string; exit?: number } = {}): World {
+  let to = "live";
+  return {
+    thread: "live", setup() {}, answer: async () => {}, quiet: async () => {}, t3Calls: () => [], tg: { calls: [] },
+    run: async () => ({ rc: o.exit ?? 0, out: "", err: "" }),
+    chiefSends: async (args: string[], env: Record<string, string> = {}) => {
+      to = env.T3CODE_THREAD_ID ?? "live";
+      return { rc: 0, err: "", sent: [{ method: "sendMessage", chat: NEEDS_YOU, messageId: 7, body: { text: args.at(-1) } }] };
+    },
+    say: async (_chat: number, fields: { text: string; reply_to_message?: { text: string } }) => {
+      const asked = o.followsReply !== false && fields.reply_to_message?.text === "e2e question one" ? to : "live";
+      const sends = [asked, ...(o.alsoStale ? ["stale"] : [])].map((id) => ({ ts: 1, verb: "send", id, text: fields.text, rc: 0 }));
+      if (fields.reply_to_message?.text === "e2e question one") to = asked;
+      return { sends, lines: [o.line ?? ""], listCalls: 0, thread: 1 };
+    },
+  } as unknown as World;
+}
+
+const verdictOf = async (id: string, world: World) => {
+  const o = await ROWS.find((r) => r.id === id)!.run(world).catch((e) => ({ baseline: String(e), target: undefined }));
+  return o.baseline ?? o.target ?? "pass";
+};
+
+test("row 1.2 is red for a bridge that ignores what he replied to", async () => {
+  expect(await verdictOf("1.2", bridge())).toBe("pass");
+  expect(await verdictOf("1.2", bridge({ followsReply: false }))).not.toBe("pass");
+});
+
+test("row 1.2 is red when the line also reaches a second thread", async () => {
+  expect(await verdictOf("1.2", bridge({ alsoStale: true }))).not.toBe("pass");
+});
+
+test("row 1.3 is red for a /halt answer that refuses nothing", async () => {
+  expect(await verdictOf("1.3", { ...bridge(), say: async (_c: number, f: { text: string }) => ({ sends: f.text.startsWith("/halt") ? [] : [{ ts: 1, verb: "send", id: "live", text: f.text, rc: 0 }], lines: ["halt queued for e2e-chief"] }) } as unknown as World)).not.toBe("pass");
+});
+
+test("row 1.8 is red for a warning that only names the chief", async () => {
+  expect(await verdictOf("1.8", bridge({ line: "e2e-chief is listed" }))).toBe("pass");
+  expect(await verdictOf("1.8", bridge({ line: "⚠️ no chief e2e-chief is armed" }))).not.toBe("pass");
+});
+
+test("row 2.3 is red when the ask mirror fails", async () => {
+  expect(await verdictOf("2.3", bridge({ exit: 1 }))).toContain("exit 1");
+});
+
+test.if(posix)("HTTP: a .env in the checkout reaches no bun the rows start", async () => {
+  const root = mkdtempSync(join(tmpdir(), "tg-e2e-checkout-"));
+  const work = join(root, "work");
+  for (const d of [work, join(root, "scripts", "telegram", "e2e")]) mkdirSync(d, { recursive: true });
+  copyFileSync(join(import.meta.dir, "world.ts"), join(root, "scripts", "telegram", "e2e", "world.ts"));
+  writeFileSync(join(root, "scripts", "telegram", "chief-route.ts"), `console.log(process.env.E2E_PLANTED ?? "clean");\n`);
+  writeFileSync(join(root, ".env"), "E2E_PLANTED=leaked\n");
+  const { makeWorld } = (await import(join(root, "scripts", "telegram", "e2e", "world.ts"))) as typeof import("./world");
+  const world = makeWorld(work, {} as never, "live");
+  expect((await world.route([])).out.trim()).toBe("clean");
+  expect((await world.run(["bash", "-c", `"${process.execPath}" -e 'console.log(process.env.E2E_PLANTED ?? "clean")'`])).out.trim()).toBe("clean");
+  rmSync(root, { recursive: true, force: true });
 });
 
 test.if(posix)("HTTP: a child the harness did not build is refused", async () => {

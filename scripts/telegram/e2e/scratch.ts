@@ -6,7 +6,7 @@ export function scratchEnv(dir: string, token: string): Record<string, string> {
   const at = (...p: string[]) => join(dir, ...p);
   for (const d of ["home/.t3/bin", "home/.t3/userdata", "home/.himmel", "bin", "bridge/consoles", "handover/.locks/queue", "tmp", "state"]) mkdirSync(at(d), { recursive: true });
   const stub = (path: string, body: string) => { writeFileSync(at(path), `#!/bin/sh\n${body}\n`); chmodSync(at(path), 0o755); };
-  const t3 = `exec "${process.execPath}" "${join(import.meta.dir, "fake-t3.ts")}" "$@"`;
+  const t3 = `exec "${process.execPath}" --no-env-file "${join(import.meta.dir, "fake-t3.ts")}" "$@"`;
   stub("home/.t3/bin/t3", t3);
   stub("bin/t3", t3);
   stub("bin/gh", `cat "${at("gh.json")}"`);

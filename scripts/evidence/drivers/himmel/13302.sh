@@ -30,7 +30,7 @@ if (why) { console.log(why); process.exit(1); }
 JS
 [ "$rc" -eq 0 ] || fail "a row failed"
 echo "2. the HTTP front, and sudo refused in the harness"
-TMPDIR="$tmp" bun test ./scripts/telegram/e2e/harness.test.ts -t 'HTTP|sudo|row 1' >"$tmp/test" 2>&1
+TMPDIR="$tmp" bun test ./scripts/telegram/e2e/harness.test.ts -t 'HTTP|sudo|row ' >"$tmp/test" 2>&1
 rc=$?
 echo "   exit $rc"
 [ "$rc" -eq 0 ] || fail "the HTTP front or sudo tests failed: $(tail -c 400 "$tmp/test")"

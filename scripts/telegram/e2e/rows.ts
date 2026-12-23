@@ -24,9 +24,12 @@ export const BUILT: Record<Slice, () => boolean> = {
 
 const withRegistry = (w: World, defaultChief = CHIEF) => w.setup({ defaultChief, registry: { [CHIEF]: w.thread } });
 
-const landed = (sends: Call[], thread: string, marker = ""): Call[] => sends.filter((s) => s.verb === "send" && s.rc === 0 && s.id === thread && s.text.includes(marker));
+const landed = (sends: Call[], thread: string, marker = ""): Call[] => {
+  const got = sends.filter((s) => s.verb === "send" && s.rc === 0 && s.text.includes(marker));
+  return got.every((s) => s.id === thread) ? got : [];
+};
 const delivered = (d: Delivery, w: World, marker: string, thread = w.thread): string | undefined =>
-  landed(d.sends, thread, marker).length ? undefined :`not in the thread (bot said: ${d.lines.join(" / ").slice(0, 120) || "nothing"})`;
+  landed(d.sends, thread, marker).length ? undefined : `not in the thread (bot said: ${d.lines.join(" / ").slice(0, 120) || "nothing"})`;
 
 async function typed(w: World, chat: number, text: string, extra: Record<string, unknown> = {}) {
   const d = await w.say(chat, { text, ...extra });
@@ -69,13 +72,13 @@ export const ROWS: Row[] = [
     return { target: delivered(d, w, "e2e-1.1"), trace: d };
   } },
   { id: "1.2", title: "reply group, reply to a chief's message", slice: ["B"], run: async (w) => {
-    withRegistry(w, "chief:himmel");
-    const own = await chiefAsks(w, NEEDS_YOU, CHIEF, "e2e question one");
+    w.setup({ defaultChief: "chief:himmel", registry: { [CHIEF]: OLD_THREAD }, otherLive: true });
+    const own = await chiefAsks(w, NEEDS_YOU, CHIEF, "e2e question one", "chief-ask", { T3CODE_THREAD_ID: OLD_THREAD });
     const first = own === null ? null : await typed(w, NEEDS_YOU, "e2e-1.2 yes", replyTo(own, "e2e question one"));
     const mirrored = await chiefAsks(w, NEEDS_YOU, "2026-12-23-e2e-doc", "e2e question two");
     const second = mirrored === null ? null : await typed(w, NEEDS_YOU, "e2e-1.2b yes", replyTo(mirrored, "e2e question two"));
     return {
-      baseline: first ? delivered(first, w, "e2e-1.2 ") : "the chief's question never reached the chat",
+      baseline: first ? delivered(first, w, "e2e-1.2 ", OLD_THREAD) : "the chief's question never reached the chat",
       target: second ? delivered(second, w, "e2e-1.2b") : "the mirrored question never reached the chat",
       trace: first ?? undefined,
     };
@@ -84,7 +87,7 @@ export const ROWS: Row[] = [
     withRegistry(w);
     const halt = await w.say(NEEDS_YOU, { text: "/halt e2e-1.3" });
     const d = await typed(w, NEEDS_YOU, `/chief ${CHIEF} e2e-1.3b words`);
-    return { baseline: halt.sends.length || !halt.lines.length ? "/halt was not refused with a line" : undefined, target: delivered(d, w, "e2e-1.3b"), trace: d };
+    return { baseline: halt.sends.length || !halt.lines.some((l) => /nothing was (sent|queued)/.test(l)) ?"/halt was not refused with a line" : undefined, target: delivered(d, w, "e2e-1.3b"), trace: d };
   } },
   { id: "1.4a", title: "voice note to Direct Chief", slice: ["C"], run: async (w) => {
     writeFileSync(join(w.dir, "transcript.txt"), "e2e-1.4a spoken words");
@@ -124,7 +127,7 @@ export const ROWS: Row[] = [
   { id: "1.8", title: "/chiefs lists the T3 chief", slice: ["B"], run: async (w) => {
     withRegistry(w);
     const d = await w.say(DIRECT, { text: "/chiefs" });
-    return { baseline: d.lines.length ? undefined : "no answer", target: d.lines.join(" ").includes(CHIEF) ? undefined : "the T3 chief is not listed", trace: d };
+    return { baseline: d.lines.length ? undefined : "no answer", target: d.lines.some((l) => !l.startsWith("⚠️") && l.includes(CHIEF)) ?undefined : "the T3 chief is not listed", trace: d };
   } },
   { id: "1.9", title: "private chat: reply to a chief's line, and /chief", slice: [], real: true, run: async (w) => {
     withRegistry(w);
@@ -226,7 +229,10 @@ export const ROWS: Row[] = [
     w.setup();
     const at = w.tg.calls.length;
     const payload = JSON.stringify({ session_id: "e2e", transcript_path: "", last_assistant_message: "Needs you: e2e-2.3 pick one of two" });
-    const mirror = (thread: string) => w.run(["bash", join(REPO, "scripts", "handover", "chief-kit", "ask-mirror.sh")], { T3CODE_THREAD_ID: thread }, payload);
+    const mirror = async (thread: string) => {
+      const { rc, err } = await w.run(["bash", join(REPO, "scripts", "handover", "chief-kit", "ask-mirror.sh")], { T3CODE_THREAD_ID: thread }, payload);
+      if (rc !== 0) throw new Error(`ask mirror exit ${rc}: ${err.slice(0, 120)}`);
+    };
     await mirror(OLD_THREAD);
     await w.quiet();
     const worker = w.tg.calls.length - at;
@@ -268,7 +274,7 @@ export const ROWS: Row[] = [
     const calls = w.t3Calls().length;
     await w.run(["bash", join(REPO, "scripts", "eval", "worker-digest", "failure-route-notify.sh"), "chief", "e2e-2.9 failure"], { FAILURE_ROUTE_T3_SEND: join(REPO, "scripts", "t3", "t3-send.sh") });
     const to = w.t3Calls().slice(calls).filter((c) => c.verb === "send" && c.rc === 0).map((c) => c.id);
-    return { target: to.length && to.every((id) => id === w.thread) ? undefined : to.length ?"sent to a stale registration" : "nothing sent" };
+    return { target: to.length && to.every((id) => id === w.thread) ? undefined : to.length ? "sent to a stale registration" : "nothing sent" };
   } },
   { id: "2.10", title: "no extra \"-> chief\" line on success", slice: ["C"], run: async (w) => {
     withRegistry(w);
