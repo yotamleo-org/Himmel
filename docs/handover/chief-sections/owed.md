@@ -17,6 +17,11 @@ at a handover; the ledger is carried by the tick, the HANDOFF and the queue fold
   starting with the key (a branch or tag named like the key does not count, and an annotated tag's
   own id is not a commit id); copy the sha from `git log`, never type one from memory. A ticket key
   or decision id is not checked.
+- **A close that claims a merge says so.** `bash <kit>/owe.sh close --bucket <dir> --id <id> --key <sha> --merged`
+  is refused (exit 2) unless the key is a commit reachable from `origin/main` of the checkout that holds
+  `owe.sh`: a commit only on a local or abandoned branch, a ticket key or a decision id does not count.
+  Run `git fetch origin main` first, and pass the sha the merge put on `main` (a squash merge has its own).
+  A later `correct` of that row is not checked against `origin/main`.
 - **A wrong close key is corrected, never edited.** `bash <kit>/owe.sh correct --bucket <dir> --id <id> --field key --value <key|sha|decision id> --reason "<one line>"`
   appends one `correct` row for a row that is already closed (exit 1 if it is open or unknown); the
   close row is untouched, the new key follows the same commit check, and `list --all` shows the

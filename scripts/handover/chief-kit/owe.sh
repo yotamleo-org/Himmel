@@ -6,7 +6,7 @@ set -u
 
 usage() {
     echo "usage: owe.sh add --bucket <dir> --chief <name> --kind ticket|proof|ruling|step --text <text> [--key <KEY>] [--identity <sha256>] [--metadata <JSON> | --metadata-stdin]" >&2
-    echo "       owe.sh close --bucket <dir> --id <oN> --key <key|sha|decision id> [--proof-result PASS|FAIL --proof-artifact <path|doc:line> [--ticket <KEY>]]" >&2
+    echo "       owe.sh close --bucket <dir> --id <oN> --key <key|sha|decision id> [--merged] [--proof-result PASS|FAIL --proof-artifact <path|doc:line> [--ticket <KEY>]]" >&2
     echo "       owe.sh close --bucket <dir> --id <oN> --superseded-by <oM>" >&2
     echo "       owe.sh correct --bucket <dir> --id <oN> --field key --value <key|sha|decision id> --reason <text>" >&2
     echo "       owe.sh close-confirm --bucket <dir> --id <oN>" >&2
@@ -22,7 +22,7 @@ BUCKET=""; CHIEF=""; KIND=""; TEXT=""; KEY=""; ID=""; ALL=0; HAVE_TEXT=0; HAVE_K
 IDENTITY=""; METADATA='{}'; JSON=0; METADATA_STDIN=0; HAVE_METADATA=0
 PROOF_RESULT=""; PROOF_ARTIFACT=""; TICKET=""
 FIELD=""; VALUE=""; REASON=""; SUPERSEDED_BY=""; HAVE_SUP=0
-WAKE=""; SINCE_SHA=""; SINCE_TS=""; EXPECT_SHA=""; FIX_SHA=""
+WAKE=""; SINCE_SHA=""; SINCE_TS=""; EXPECT_SHA=""; FIX_SHA=""; MERGED=0
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --bucket) [ "$#" -ge 2 ] || usage; BUCKET="$2"; shift 2 ;;
@@ -43,6 +43,7 @@ while [ "$#" -gt 0 ]; do
         --since-ts) [ "$#" -ge 2 ] || usage; SINCE_TS="$2"; shift 2 ;;
         --expect-text-sha) [ "$#" -ge 2 ] || usage; EXPECT_SHA="$2"; shift 2 ;;
         --fix-sha) [ "$#" -ge 2 ] || usage; FIX_SHA="$2"; shift 2 ;;
+        --merged) MERGED=1; shift ;;
         --all) ALL=1; shift ;;
         --json) JSON=1; shift ;;
         --identity) [ "$#" -ge 2 ] || usage; IDENTITY="$2"; shift 2 ;;
@@ -109,6 +110,13 @@ not_a_commit() {
 refuse_not_a_commit() {
     echo "owe: '$1' looks like a commit id but is no commit in this checkout (or the prefix matches more than one object: use a longer one); pass the real sha (git log), a ticket key or a decision id" >&2
     exit 2
+}
+on_origin_main() {
+    local key id
+    [[ $1 =~ ^[0-9a-fA-F]{7,40}$ ]] || return 1
+    key="$(printf '%s' "$1" | tr 'A-F' 'a-f')"
+    id="$(git_clean -C "$KIT" rev-parse --disambiguate="$key" 2>/dev/null)"  # swallow-ok: a failed lookup leaves no id, so the key is refused
+    git_clean -C "$KIT" merge-base --is-ancestor "$id" refs/remotes/origin/main 2>/dev/null  # swallow-ok: not on main, or no such ref, refuses the key
 }
 mirror_status() {
     local dir="${OWE_JIRA_MIRROR:-${HOME:-}/.himmel/state/jira-mirror/${1%%-*}}"
@@ -254,7 +262,7 @@ case "$CMD" in
             [ "$SUPERSEDED_BY" != "$ID" ] || { echo "owe: row $ID cannot supersede itself" >&2; exit 2; }
             [[ $ID =~ ^o[1-9][0-9]*$ ]] || { echo "owe: no open row '$ID'" >&2; exit 1; }
             [ "${SUPERSEDED_BY#o}" -gt "${ID#o}" ] || { echo "owe: row $SUPERSEDED_BY is older than $ID; only a newer row can supersede it" >&2; exit 2; }
-            [ "$HAVE_KEY$HAVE_PROOF_FLAG" = 00 ] || { echo "owe: --superseded-by takes no --key, --proof-result, --proof-artifact or --ticket" >&2; exit 2; }
+            [ "$HAVE_KEY$HAVE_PROOF_FLAG$MERGED" = 000 ] || { echo "owe: --superseded-by takes no --key, --merged, --proof-result, --proof-artifact or --ticket" >&2; exit 2; }
             [ -e "$F" ] || { echo "owe: no open row '$ID'" >&2; exit 1; }
             lock_ledger
             ledger_ok || { echo "owe: $F is unreadable" >&2; exit 4; }
@@ -275,6 +283,10 @@ case "$CMD" in
         fi
         case "$KEY" in ''|*[[:space:]]*|*$'\037'*) echo "owe: close needs --key (a ticket key, sha or decision id), one word" >&2; exit 2 ;; esac
         ! not_a_commit "$KEY" || refuse_not_a_commit "$KEY"
+        if [ "$MERGED" -eq 1 ] && ! on_origin_main "$KEY"; then
+            echo "owe: --merged claims a merge, but '$KEY' is not a commit reachable from origin/main in this checkout; run git fetch origin main and pass the sha the merge put on main (a squash merge has its own sha)" >&2
+            exit 2
+        fi
         case "$KEY" in rewake:*) echo "owe: a 'rewake:' key is written only by owe.sh rewake" >&2; exit 2 ;; esac
         prow=""; is_proof=0
         if [ -s "$F" ]; then

@@ -348,6 +348,24 @@ check "11774 a made-up id exits 2 in the scratch checkout" "$rc" "2"
 bash "$TOWE" close --bucket "$TB" --id o3 --key abcdef1 >/dev/null 2>&1; rc=$?
 check "11774 a key that only a branch name matches exits 2" "$rc" "2"
 
+git_t update-ref refs/remotes/origin/main "$C1"
+MB="$WORK/m-bucket"; mkdir -p "$MB"
+for t in off main; do bash "$OWE" add --bucket "$MB" --chief Z --kind step --text "$t" >/dev/null; done
+before="$(cat "$MB/owed.jsonl")"
+out="$(bash "$TOWE" close --bucket "$MB" --id o1 --key "$C2" --merged 2>&1)"; rc=$?
+check "11781 a merge claim with a commit that is not on origin/main exits 2" "$rc" "2"
+contains "11781 the refusal names origin/main" "$out" "not a commit reachable from origin/main"
+git_t branch origin/main "$C2"
+bash "$TOWE" close --bucket "$MB" --id o1 --key "$C2" --merged >/dev/null 2>&1; rc=$?
+check "11781 a local branch named origin/main does not stand in for it" "$rc" "2"
+bash "$TOWE" close --bucket "$MB" --id o1 --key ACME-1 --merged >/dev/null 2>&1; rc=$?
+check "11781 a merge claim with a ticket key exits 2" "$rc" "2"
+check "11781 the refused merge claims append nothing" "$(cat "$MB/owed.jsonl")" "$before"
+bash "$TOWE" close --bucket "$MB" --id o1 --key "$(printf '%s' "$C1" | cut -c1-12)" --merged >/dev/null 2>&1; rc=$?
+check "11781 control: a merge claim with a commit on origin/main closes" "$rc" "0"
+bash "$TOWE" close --bucket "$MB" --id o2 --key "$C2" >/dev/null 2>&1; rc=$?
+check "11781 control: without --merged a commit off main still closes" "$rc" "0"
+
 S2="$WORK/s2-bucket"; mkdir -p "$S2"
 S2F="$S2/owed.jsonl"
 bash "$OWE" add --bucket "$S2" --chief Z --kind proof --key ACME-9525 --text 'live proof' --metadata '{"due":"2027-02-01"}' >/dev/null
