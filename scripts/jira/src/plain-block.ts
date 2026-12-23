@@ -3,12 +3,14 @@ import {
   SECTIONS,
   isWarnOnlyType,
   renderTicketSkeleton,
+  reproVerdict,
   validateTicketBody,
   type BodyInput,
   type Diagnostic,
 } from '../../../marketplace/plugins/himmel-ops/scripts/ticket-policy.mjs';
 
 export type { BodyInput, Diagnostic };
+export { renderTicketSkeleton, reproVerdict };
 
 export const PLAIN_SECTIONS = SECTIONS;
 
@@ -40,7 +42,7 @@ export function plainBlockVerdict(type: string, found: string[]): PlainVerdict {
     message:
       `jira: refused: ${why}.\n` +
       `Start the body with this shape (docs/internals/jira-plugin.md, "Ticket shape"):\n\n` +
-      PLAIN_BLOCK_TEMPLATE,
+      renderTicketSkeleton(type),
   };
 }
 

@@ -62,7 +62,7 @@ function cliRow(name: string, env: Env, home: string): Cli {
   } catch { return { name, path: shown, version: null, state: "error" }; }
 }
 
-export function scanToolInventory(env: Env, now: number): Inventory {
+export function scanToolInventory(env: Env, now: number, { clis: probe = true }: { clis?: boolean } = {}): Inventory {
   const home = env.HOME || homedir(), repo = env.HIMMEL_REPO || process.cwd(), claude = join(home, ".claude");
   const sources: Source[] = [], tools: InvTool[] = [], hookRows = new Map<string, InvHook>(), skipping = new Map<string, boolean>();
   const source = (id: string, reads: string, state: State, found: Record<string, number> | null, reason?: string) =>
@@ -164,7 +164,7 @@ export function scanToolInventory(env: Env, now: number): Inventory {
   source("mcp-runtime", "a live session's tool list (mcp__<server>__*)", "absent", null, "source unknown: read from recorded calls");
   source("core", "a recorded session's tool, skill and agent lists", "absent", null, "needs a session record");
 
-  const clis = CLIS.map((name) => cliRow(name, env, home));
+  const clis = probe ? CLIS.map((name) => cliRow(name, env, home)) : [];
   source("clis", "command -v <cli> · <cli> --version (5 s timeout)", clis.some((c) => c.state !== "absent") ? "ok" : "absent",
     { found: clis.filter((c) => c.state !== "absent").length, missing: clis.filter((c) => c.state === "absent").length });
   const db = join(home, ".local", "share", "rtk", "history.db");

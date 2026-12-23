@@ -13,7 +13,7 @@ const MARK = {
 const mark = (m) => `<span class="mk ${esc(m)}" title="${esc(MARK[m][1])}">${esc(MARK[m][0])}</span>`;
 const usd = (n) => (n == null ? "—" : `$${n.toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}`);
 const pct = (n) => (n == null ? "—" : `${n.toFixed(1)}%`);
-const bar = (w) => `<span class="bar" style="width:${Math.max(0, Math.min(100, Number(w) || 0)).toFixed(1)}%"></span>`;
+const bar = (w) => `<span class="bar" data-w="${Math.max(0, Math.min(100, Number(w) || 0)).toFixed(1)}"></span>`;
 
 const partRow = (p) =>
   `<tr class="part" id="${esc(p.id)}"><td>${esc(p.name)}</td><td class="n">${usd(p.usd)}</td><td class="n">${pct(p.share)}</td>` +
@@ -157,9 +157,13 @@ function renderCostPhases(model, view) {
     `the split between phases is derived.</p></section>`;
 }
 
+export function sizeBars(root) {
+  for (const el of root.querySelectorAll(".bar[data-w]")) el.style.setProperty("width", `${el.dataset.w}%`);
+}
+
 export function mountCost(root, model) {
   const view = { open: [] };
-  const paint = () => { root.innerHTML = renderCost(model, view); };
+  const paint = () => { root.innerHTML = renderCost(model, view); sizeBars(root); };
   root.addEventListener("click", (e) => {
     const b = e.target && e.target.closest && e.target.closest("button.dr");
     const id = b && b.getAttribute("data-phase");

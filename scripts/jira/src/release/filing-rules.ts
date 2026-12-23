@@ -1,6 +1,11 @@
 import { isSerious } from './operator-work.js';
 import { AGENT_MARKERS, ancestorValue } from './fence-ancestry.js';
 
+export function isBacklog(status: string, labels: string[]): boolean {
+  if (status.toLowerCase() === 'backlog') return true;
+  return status.toLowerCase() === 'to do' && labels.includes('backlog');
+}
+
 export type Rule = 'Ch' | 'F' | 'A' | 'S' | 'W' | 'H' | 'L' | 'P' | 'V' | 'M';
 
 export interface TicketIn {
