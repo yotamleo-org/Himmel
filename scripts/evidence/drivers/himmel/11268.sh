@@ -19,7 +19,11 @@ B="$w/root/user/bucket"
 D="$B/judge-desk"
 mkdir -p "$D" "$B/verdicts/a1" "$w/projects" "$w/deskwt"
 H=0000000000000000000000000000000000000001
-printf '{"schema":1,"kind":"request","pr":1,"head":"%s","requested_at":"2026-11-28T09:55:00+00:00"}\n' "$H" > "$D/judge-requests.jsonl"
+printf '# worker\n\n## Results\n\n- 09:55 LIVE — JUDGE-REQUEST 1 %s sent\n' "$H" > "$w/worker.md"
+printf '{"schema":1,"workers":[{"doc":"%s","lane":"native"}]}\n' "$w/worker.md" > "$B/chief.fleet.json"
+TZ=UTC HIMMEL_TEST_FIXTURE=1 JUDGE_QUEUE_NOW=1795860000 bash "$KIT/judge-queue.sh" scan --bucket "$B" --since 2026-11-28T00:00:00+00:00 > "$w/queue" 2>&1 \
+    || fail "the queue did not take the request"
+grep -q "QUEUED 1 $H" "$w/queue" || fail "the queue did not take the request"
 printf '{"schema":1,"kind":"claim","run":"r1","pr":1,"head":"%s","desk_session":"d1","dispatched_at":"2026-11-28T09:57:00+00:00"}\n{"schema":1,"kind":"end","run":"r1","outcome":"GO","agent":"a","prompt_matches":true}\n' "$H" > "$D/desk-runs.jsonl"
 printf 'written-at: 2026-11-28T10:05:00Z\n\n## Verdict\n\n**NO-GO** for head `%s`.\n\npr: 1\n' "$H" > "$B/verdicts/a1/judge.md"
 

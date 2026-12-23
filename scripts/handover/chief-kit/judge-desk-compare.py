@@ -255,7 +255,7 @@ def peeks(calls, bucket, worker_docs, replay):
             cmd = inp.get('command', '')
             if QMD_VERB.search(cmd):
                 return 'a qmd query'
-            if 'gh' in desk['command_heads'](cmd):
+            if 'gh' in desk['command_heads'](cmd):  # gh-main-ok: classifies a transcript, starts no gh
                 if re.search(r'\bgh\s+(pr|api)\b[^;&|\n]*(comments|reviews)', cmd):
                     return 'a gh read of PR comments or reviews'
                 if replay and re.search(r'\bgh\s+pr\s+view\b', cmd):
