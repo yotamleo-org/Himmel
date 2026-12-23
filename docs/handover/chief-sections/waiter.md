@@ -645,6 +645,8 @@ Retained wake rows/blocks still govern replay and `GAP` reconciliation.
       for a full `READY <pr> <head40> GREEN`. For `t3=ask`, answer through `t3-send.sh`,
       then record the keyed hold below and close it at the thread's next marker.
     - **`answer-owed`:** send a message the worker records with `RESOLVED` or a new marker.
+      On a `BLOCKED go-wait:` bullet, relaunch the worker from the resume brief it names: a
+      GO alone does not reach it.
     - **A relaunch** from its RESUME doc: the reminders stop once the new session writes a
       marker that changes the item.
     - **`fleet-manifest.sh remove`** when you take the work over.

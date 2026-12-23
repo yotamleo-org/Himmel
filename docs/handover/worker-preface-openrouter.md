@@ -28,8 +28,9 @@ background Bash wait on your document with a 30-minute timeout. Re-issue at
 most three times. After two hours without GO, write a resume brief. Post
 `BLOCKED go-wait: <pr> <head> resume <brief path>` as your newest bullet,
 release the queue lock and end your turn without `WRAPPED`. The chief's waiter
-keeps re-nudging the chief on that `BLOCKED`, and the chief's GO or a relaunch
-from the brief resumes you. A GO quoted in a brief is not a new authorization. This GO-wait is your only
+keeps re-nudging the chief on that `BLOCKED`. A GO alone never reaches you then:
+the chief relaunches you from the resume brief, and the relaunched session acts
+on the GO. A GO quoted in a brief is not a new authorization. This GO-wait is your only
 permitted hold; the standing preface's other stops still apply.
 
 Merge-forward (never past a red you introduced) is
