@@ -211,7 +211,7 @@ fi
 
 [ -n "$query" ] || usage
 
-rm -f "$record" || { echo "outside-issue-search: cannot remove the previous record $record" >&2; exit 1; }
+rm -f "$record" "${record%.json}.witness" || { echo "outside-issue-search: cannot remove the previous record $record" >&2; exit 1; }
 
 pairs=$(keywords "$query" | awk '{ w[++n] = $0 } END { for (i = 1; i < n && i <= 7; i++) print w[i] " " w[i + 1] }')
 variants=$(printf '%s\n%s\n' "$query" "$pairs" | awk 'NF && !seen[$0]++' | head -8)

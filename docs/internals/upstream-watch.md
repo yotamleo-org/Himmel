@@ -96,7 +96,7 @@ run of three or more letters, digits or underscores that is not a stop word). It
 fresh records hold no such action, 5 when none shares a keyword, 6 when the title has no keyword.
 
 A `new` item also needs a reproduction witness. Reproduce the failure on the upstream default-branch
-HEAD, then record it:
+HEAD, then record it, after the search (a later search for the same ticket and repo removes it):
 
 ```bash
 bash scripts/lib/outside-issue-search.sh --witness --repo <owner/repo> --ticket <KEY> --sha <HEAD sha> --command "<command>" --failure "<observed failure>"

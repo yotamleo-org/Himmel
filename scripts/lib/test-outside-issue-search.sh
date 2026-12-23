@@ -180,6 +180,9 @@ mk TICKET_A "alpha browse crash" new
 check "need-witness: none recorded, exit 8" "$(nw):$(said '^ticket=TICKET_A$' "$tmp/chk.err")" "8:1"
 wit
 check "need-witness: fresh witness, exit 0" "$(nw)" 0
+bash "$SUT" --repo o/r --ticket TICKET_A --query "alpha browse crash" --action new >/dev/null 2>&1
+check "need-witness: a new search drops the earlier witness, exit 8" "$(nw)" 8
+wit
 cp "$WIT" "$tmp/good.witness" 2>/dev/null
 spoil() {
     jq "$1" "$tmp/good.witness" >"$WIT" 2>/dev/null
