@@ -7,6 +7,7 @@ import { accessSync, constants, existsSync, lstatSync, readdirSync, readFileSync
 import { homedir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { salusModelRefusals } from "../lib/salus-model-blocklist.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const evalCli = join(here, "..", "guardrails", "egress-matrix-eval.mjs");
@@ -181,6 +182,7 @@ if (args[0] === "--provider") {
 const isLocalModel = (u) =>
   u === "" || (!u.includes("\\") && (/^hf:/.test(u) || /^(\/|~\/|\.\/)/.test(u) || (/\.gguf$/i.test(u) && !/^[A-Za-z][\w+.-]*:/.test(u))));
 
+const holdsSalus = collections.some((c) => (map[c] ?? []).includes("salus"));
 const refusals = [];
 let remoteRoles = 0;
 for (const [role, purpose] of Object.entries(PURPOSE)) {
@@ -214,6 +216,10 @@ for (const [role, purpose] of Object.entries(PURPOSE)) {
         ? `${role} model "${value}" is not the pinned ${provider} model ${pin}`
         : `${role} on ${provider} has no pinned model (remote ${role} refused)`);
     }
+  }
+  if (provider === "openrouter" && holdsSalus) {
+    const remote = [...new Set([models[role] ?? "", process.env[ENV_ROLE[role]] ?? ""])].filter((v) => !isLocalModel(v));
+    refusals.push(...salusModelRefusals(remote.map((v) => [`${role} model`, v.replace(/^openai:/i, "")])));
   }
   for (const col of collections) {
     const corpora = map[col];
@@ -288,7 +294,7 @@ if (remoteRoles > 0) {
 }
 refusals.push(...pathRefusals);
 
-if (collections.some((c) => (map[c] ?? []).includes("salus"))) {
+if (holdsSalus) {
   for (const role of ["embed", "rerank"]) {
     const v = models[role] ?? "";
     if (v === "" || !(isLocalModel(v) || (/^openai:/.test(v) && providerOf() === null))) refusals.push(`a salus index needs an explicit local models.${role} (hf: URI or a .gguf path)`);
