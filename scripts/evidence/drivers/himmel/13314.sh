@@ -11,6 +11,7 @@ cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 repo=$PWD
 tmp_root="${HIMMEL_TMP_ROOT:-$HOME/himmel_tmp}"
 mkdir -p "$tmp_root"
+export HIMMEL_TMP_ROOT="$tmp_root"
 scratch=$(mktemp -d "$tmp_root/evidence-13314.XXXXXX") || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$scratch"' EXIT
 
