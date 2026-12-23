@@ -84,14 +84,12 @@ common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || c
 [ -n "$common" ] || { echo "dependabot-go: not in a git repo, so there is no CR ledger" >&2; exit 2; }
 
 sweep_one() {
-    local pr="$1" sha="$2" qid q jout state base="" buckets now row gate grc=0 judged="$common/dependabot-judged"
+    local pr="$1" sha="$2" qid q jout state buckets now row gate grc=0 judged="$common/dependabot-judged"
     skip() { echo "dependabot-go sweep: #$pr skipped - $*"; }
     case "$pr" in ''|0*|*[!0123456789]*) skip "not a PR number"; return 1 ;; esac
     [ "$3" = false ] || { skip "auto-merge is already on"; return 1; }
     bash "$0" "$pr" "$sha" --check || { skip "not a dependency-only Dependabot PR at $sha"; return 1; }
-    state=$("$GH" pr view "$pr" --json mergeStateStatus,headRefOid,baseRefName 2>/dev/null | jq -r '"\(.mergeStateStatus) \(.headRefOid) \(.baseRefName // "")"' 2>/dev/null) || state=""  # swallow-ok: empty fails the equality below
-    base="${state#* * }"; [ "$base" != "$state" ] || base=""
-    state="${state%" $base"}"
+    state=$("$GH" pr view "$pr" --json mergeStateStatus,headRefOid 2>/dev/null | jq -r '"\(.mergeStateStatus) \(.headRefOid)"' 2>/dev/null) || state=""  # swallow-ok: empty fails the equality below
     [ "$state" = "CLEAN $sha" ] || { skip "GitHub reports '${state:-unreadable}', not CLEAN at $sha"; return 1; }
     buckets=$("$GH" pr checks "$pr" --required --json bucket --jq '.[].bucket' 2>/dev/null) || { skip "a required check is not pass"; return 1; }  # swallow-ok: a failed read refuses here, never a value
     if [ -z "$buckets" ] || grep -qvx pass <<<"$buckets"; then
@@ -129,11 +127,12 @@ sweep_one() {
     [ -n "$row" ] || { skip "the dependabot-go row is not in the ledger"; return 1; }
     gate=$(cr_merge_gate "$pr") || grc=$?
     [ "$grc" -eq 0 ] || { skip "the CR merge gate did not allow the merge (rc=$grc): ${gate%%$'\n'*}"; return 1; }
-    local run="" ic_rc=0 ic_reason="" t0=0 mrc=0 mout="" verdict=""
+    local run="" base="" ic_rc=0 ic_reason="" t0=0 mrc=0 mout="" verdict=""
     if [ "$IC_STATE" = unavailable ]; then
         if ! sweep_other_repo; then skip "interaction gate unavailable"; return 1; fi
     elif [ "$IC_STATE" = on ]; then
         run="$(date +%s).${$}0$pr"
+        base=$("$GH" pr view "$pr" --json baseRefName 2>/dev/null | jq -r '.baseRefName // ""' 2>/dev/null) || base=""  # swallow-ok: an empty base reads as unknown in the gate
         interaction_call sweep "$run" call "$SWEEP_NWO" "$pr" "$sha" "$base" 120 || ic_rc=$?
         case "$IC_RESULT" in would-refuse|refuse) [ -z "$IC_AUDIT" ] || echo "$IC_AUDIT" ;; esac
         if [ "$ic_rc" -ne 0 ]; then

@@ -33,6 +33,7 @@ case "$*" in
         n=$(cat "$STUB_RS_COUNT" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$STUB_RS_COUNT"
         l=$(sed -n "${n}p" "$STUB_RS_FILE" 2>/dev/null); [ -n "$l" ] || l=$(tail -n 1 "$STUB_RS_FILE" 2>/dev/null)
         printf '%s\n' "$l" ;;
+    "pr view"*"--json baseRefName") printf '{"baseRefName":"%s"}\n' "${STUB_BASE_NOW:-${STUB_BASE-main}}" ;;
     "pr view"*)
         [ -z "${STUB_PR_FAIL:-}" ] || exit 1
         n=$(cat "$STUB_COUNT" 2>/dev/null || echo 0); echo $((n + 1)) > "$STUB_COUNT"
@@ -515,6 +516,11 @@ dgreset; STUB_BASE=release; export STUB_BASE; STUB_PR_JSON="$(pr_json app/depend
 check    "DG8 non-default base still merges" "$(merged)" "pr merge $PR --squash --match-head-commit $SHA"
 check    "DG8 non-default base: only the skip line" "$(glchecks)/$(glf call 10)" "call/skip"
 check    "DG8 non-default base: no receipt read" "$(pvrecv)" "0"
+dg_phase enforce; dgreset; export STUB_BASE=release STUB_BASE_NOW=main IG_MODE=fail
+STUB_PR_JSON="$(pr_json app/dependabot OPEN "$SHA" 1)"; dgsweep
+check    "DG9 retargeted to the default branch during the sweep: merges nothing" "$(merged)" ""
+contains "DG9 the skip comes from the gate on the new base" "$out" "interaction gate: fail"
+unset STUB_BASE_NOW IG_MODE
 unset STUB_MERGE_RC STUB_MERGE_OUT STUB_BASE
 
 echo "== DG7 real helper =="
