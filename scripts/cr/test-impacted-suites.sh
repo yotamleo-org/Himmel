@@ -4268,6 +4268,7 @@ if ! grepq "$out" -Fx "$MT_SUITE"; then pass "mutate target: unrelated file not 
 rm -rf "$MT"
 fi
 
+if _part a; then
 BT="$(fixture_mktemp_dir)" || exit 1
 bt_git() { git -C "$BT" -c user.email=t@e -c user.name=t "$@"; }
 bt_mk() { mkdir -p "$BT/$(dirname "$1")"; printf '%s' "$2" > "$BT/$1"; }
@@ -4328,6 +4329,7 @@ for bt_break in lacks missing cut fails; do
     if [ "$bt_rc" -eq 2 ] && grep -q 'failed — cannot trust' "$BT/.git/shim/err"; then pass "batch: a batch that $bt_break ends with an error"; else fail "batch: $bt_break: rc=$bt_rc $(cat "$BT/.git/shim/err")"; fi
 done
 rm -rf "$BT"
+fi
 
 echo
 if [ "$failures" -eq 0 ]; then echo "OK: all cases passed"; exit 0; fi
