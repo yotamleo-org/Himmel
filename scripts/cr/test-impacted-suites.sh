@@ -4239,6 +4239,9 @@ echo 'bash "$d/many-target.sh"' > "$LL/scripts/test-many-51.sh"
 git -C "$LL" add -A && git -C "$LL" commit -q -m more && echo '# y' >> "$LL/scripts/many-target.sh" && git -C "$LL" commit -q -am change2
 ll_run
 if [ "$ll_rc" -eq 0 ] && [ "$(wc -l < "$LL/.out" | tr -d ' ')" = 51 ] && grep -Fq "51 suites listed" "$LL/.err" && grep -Fq "$ll_hint" "$LL/.err" && ! grep -q 'suites listed' "$LL/.out"; then pass "long listing: 51 suites print the --plan hint on stderr only"; else fail "long listing: 51 suites: rc=$ll_rc err=$(cat "$LL/.err")"; fi
+git -C "$LL" branch 'x;id' HEAD~1
+( cd "$LL" && bash "$IS" 'x;id..HEAD' 2>"$LL/.err" > "$LL/.out" )
+if grep -Fq -- '--plan x\;id..HEAD' "$LL/.err"; then pass "long listing: the hint quotes the range for the shell"; else fail "long listing: unquoted range: err=$(cat "$LL/.err")"; fi
 ll_run --shell
 if [ "$ll_rc" -eq 0 ] && ! grep -q 'suites listed' "$LL/.err" "$LL/.out"; then pass "long listing: --shell prints no hint"; else fail "long listing: --shell: rc=$ll_rc err=$(cat "$LL/.err")"; fi
 ll_run --plan

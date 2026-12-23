@@ -140,8 +140,11 @@ frun --notify --chief chief-x > /dev/null
 check "--chief second run sends nothing" "2" "$(wc -l < "$WORK/sent.log" | tr -d ' ')"
 
 mkpr 2887 CONFLICTING DIRTY "$(chk lint COMPLETED SUCCESS 10)"
-jq '.headRefName="feat/acme-5969-succession-wake-once-b"' "$F/pr-2887.json" > "$F/t" && mv "$F/t" "$F/pr-2887.json"
 rm -f "$XDG_RUNTIME_DIR/himmel-chief/pr-stall.sent"
+: > "$WORK/sent.log"
+frun --notify --chief chief-x > /dev/null
+has "an unmapped conflict goes to the chief first" '^chief-x PR 2887 ' "$(cat "$WORK/sent.log")"
+jq '.headRefName="feat/acme-5969-succession-wake-once-b"' "$F/pr-2887.json" > "$F/t" && mv "$F/t" "$F/pr-2887.json"
 : > "$WORK/sent.log"
 frun --notify --chief chief-x > /dev/null
 has "a mapped PR still goes to its worker" '^ACME-5969-N2362-[^ ]+ PR 2887 ' "$(cat "$WORK/sent.log")"

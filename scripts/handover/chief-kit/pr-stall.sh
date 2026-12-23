@@ -193,6 +193,7 @@ for n in $numbers; do
     fi
     [ -n "$session" ] || continue
     key="$repo $n $class $head"
+    [ -n "$worker" ] || key="$key $chief"
     grep -qxF -- "$key" "$sent_file" 2>/dev/null && continue
     action="${detail#*action=}"
     if "$send" "$session" "PR $n is stuck ($class): $action" >/dev/null 2>&1; then
