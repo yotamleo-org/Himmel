@@ -124,40 +124,13 @@ grep -E '^(PASS|FAIL|SKIP) ' <<<"$suite" | cut -c 1-160
 [ "$rc" = 0 ] || fail "prepublish-case-exit-$rc"
 grep -Fxq 'PASS offbox-pass-takes-no-slot' <<<"$suite" || fail prepublish-pass-not-shown
 
-anchor="$case_dir/anchor" off="$case_dir/off" table=scripts/ci/suite-reasons.tsv
-mkdir -p "$anchor"/scripts/{cr,ci,machine-setup,station-ops,vm/boat,hooks/lib} "$anchor"/.github/{workflows,ci-image} "$off/home/.himmel" || fail setup-anchor
-cp -R scripts/lib "$anchor/scripts/" || fail setup-anchor
-cp -R scripts/vm/boat/lib "$anchor/scripts/vm/boat/" || fail setup-anchor
-for f in scripts/hooks/lib/hook-jq.sh scripts/cr/pr-check-offbox.sh scripts/cr/pr-check-offbox.guest.sh "$table" \
-    scripts/machine-setup/installer-pins.sh scripts/station-ops/gcp-worker.sh .github/workflows/ci.yml .github/ci-image/requirements-shellcheck.txt; do
-    cp "$f" "$anchor/$f" || fail setup-anchor
-done
-printf '#!/usr/bin/env bash\necho "boat-pool: no sandbox in this test" >&2\nexit 125\n' >"$anchor/scripts/vm/boat/boat-pool.sh" || fail setup-anchor
-echo '{"policy":{"PREPUBLISH_OFFBOX":"boat"}}' >"$off/home/.himmel/config.json"
-awk -F '\t' '$1 == "offbox" {print $2}' "$table" | LC_ALL=C sort >"$off/list"
-helper=$(awk -F '\t' '$1 == "offbox" && $2 == "scripts/handover/chief-kit/test-ready-check-e.sh" {split($3, f, " "); print f[2]}' "$table")
-[ -n "$helper" ] || fail no-row-with-a-helper
-awk -F '\t' '$1 == "offbox" {print $3}' "$table" | tr ' ' '\n' >"$off/files"
-while IFS= read -r f; do [ -f "$f" ] || fail "row-names-a-missing-file-$f"; done <"$off/files"
-(
-    mkdir -p "$off/wt/${helper%/*}" && cd "$off/wt" && git init -q -b main . && git config user.name t && git config user.email t@localhost &&
-        git remote add origin https://github.com/acme/repo.git && echo 1 >note.txt && git add -A && git commit -q -m "chore: base" && git tag base &&
-        echo 2 >note.txt && git commit -q -am "docs: note" && git tag note && echo 1 >"$helper" && git add -A && git commit -q -m "test: helper" && git tag helper
-) || fail setup-offbox-repository
-picked() {
-    (cd "$off/wt" && HOME="$off/home" HIMMEL_REPO="$anchor" bash "$anchor/scripts/cr/pr-check-offbox.sh" run --mode batch \
-        --base "$(git rev-parse base)" --head "$(git rev-parse "$1")" --list "$off/list" --jobs 1 --out "$off/out-$1") >/dev/null 2>"$off/err"
-    rc=$?
-    tail -n 1 "$off/wt/.git/offbox-runs.jsonl" | jq -r '.none[]' | LC_ALL=C sort >"$off/picked-$1"
-}
-picked note
-echo "a head that changes no row's file: exit $rc, $(tail -n 1 "$off/err"), picked $(wc -l <"$off/picked-note") of $(wc -l <"$off/list") suites"
-[ "$rc" = 75 ] && [ "$(wc -l <"$off/picked-note")" -ge 31 ] || fail listed-suites-not-picked
-cmp -s "$off/list" "$off/picked-note" || fail other-suites-picked
-picked helper
-echo "a head that changes $helper: exit $rc, picked $(wc -l <"$off/picked-helper") suites"
-[ "$rc" = 75 ] && [ -s "$off/picked-helper" ] || fail no-suite-picked-beside-the-changed-row
-if grep -Fxq scripts/handover/chief-kit/test-ready-check-e.sh "$off/picked-helper"; then fail changed-row-left-the-station; fi
+suite="$(HIMMEL_TMP_ROOT="$case_dir" bash scripts/cr/test-pr-check-offbox.sh rows-are-sound shipped-rows-are-sent 2>&1)"
+rc=$?
+echo "the client's own suite, the shipped table: exit $rc"
+grep -E '^(PASS|FAIL|SKIP) ' <<<"$suite" | cut -c 1-160
+[ "$rc" = 0 ] || fail "shipped-rows-exit-$rc"
+sent="$(sed -n 's/^PASS shipped-rows-are-sent: all \([0-9]*\) listed suites are picked$/\1/p' <<<"$suite" | head -n 1)"
+[ "${sent:-0}" -ge 31 ] || fail "shipped-rows-picked-${sent:-0}"
 
 range_check="$PWD/scripts/ci/check-hooks-on-pr-range.sh"
 export HOME="$case_dir/home" GIT_CONFIG_NOSYSTEM=1

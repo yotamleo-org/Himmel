@@ -307,6 +307,21 @@ case_rows_are_sound() {
     done <<<"$table"
     check "rows-are-sound: $n rows, bad:${bad:- none}" test "$n" -gt 0 -a -z "$bad"
 }
+case_shipped_rows_are_sent() {
+    local table="$ANCHOR/scripts/ci/suite-reasons.tsv" n helper=scripts/handover/chief-kit/tests/testlib-ready-check.sh
+    cp "$table" "$CASE/table" && cp "$REPO/scripts/ci/suite-reasons.tsv" "$table" || exit 1
+    jq '.canStart = false' "$F/limits.json" >"$F/limits.new" && mv "$F/limits.new" "$F/limits.json"
+    awk -F '\t' '$1 == "offbox" {print $2}' "$table" >"$CASE/shipped"
+    n="$(wc -l <"$CASE/shipped" | tr -d ' ')" OUT="$CASE/out-all"
+    client run --mode batch --base "$BASE" --head "$(git -C "$WT" rev-parse HEAD)" --list "$CASE/shipped" --jobs 1 --out "$OUT"
+    check "shipped-rows-are-sent: all $n listed suites are picked" audit_is '.none[]' "$(cat "$CASE/shipped")"
+    mkdir -p "$WT/${helper%/*}" && write "$helper" edited
+    OUT="$CASE/out-helper"
+    client run --mode batch --base "$BASE" --head "$(git -C "$WT" rev-parse HEAD)" --list "$CASE/shipped" --jobs 1 --out "$OUT"
+    check "shipped-rows-are-sent: a head that edits a shared helper keeps its suites" \
+        audit_is '.none[]' "$(awk -F '\t' -v f="$helper" '$1 == "offbox" && index(" " $3 " ", " " f " ") == 0 {print $2}' "$table")"
+    cp "$CASE/table" "$table" || exit 1
+}
 
 case_cold_guest() {
     LIST=(tree skip ok)
@@ -583,7 +598,7 @@ case_interrupted() {
 }
 
 STATION_CASES="off-is-silent env-does-not-enable symlinked-config-is-off test-variable-refused result-argument-refused raw-key-named login-in-origin start-refused
-empty-list branch-row-ignored fenced-quoted-name diff-fails rows-are-sound"
+empty-list branch-row-ignored fenced-quoted-name diff-fails rows-are-sound shipped-rows-are-sent"
 GUEST_CASES="cold-guest unlisted-stays edited-suite-stays warm-other-worktree cached-tool-changed guest-locks-apart root-guest-refused one-job no-bwrap-one-job
 tree-before-differs tree-after-differs stray-file-voids exit-124-with-frame wrong-nonce wrong-hash two-frames cut-output json-lines
 runner-abort no-summary pass-count-differs skip-list-missing skip-list-cut manifest-cut double-pass-line alert-line-lost flake skip-inside-pass skip-then-red
