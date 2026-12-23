@@ -52,7 +52,7 @@ at a handover; the ledger is carried by the tick, the HANDOFF and the queue fold
   4: the ledger cannot be read, locked or written. After a refusal nothing is written.
 - **An operator row is a prepared step.** The operator sees an item only when its row is ready:
 
-  ```
+  ```bash
   owe.sh add --bucket <dir> --chief <doc> --kind step --key <KEY> --text "Check that your Telegram work orders reach the chief" \
     --metadata '{"actor":"operator","action":"next-step","due":"2026-12-24","answers":"o1525","capability":"own-account","next_action":"From your Telegram, send ..."}'
   ```
