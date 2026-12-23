@@ -195,12 +195,14 @@ exit 0
 GLOB_VULN_EOF
 chmod +x "$GLOB_VULN"
 
-mkdir -p "$NEWREPO/glob"
-printf '#!/usr/bin/env bash\necho hi\n' > "$NEWREPO/glob/test-tracked.sh"
-git -C "$NEWREPO" add glob/test-tracked.sh
 GLOB_UNTRACKED_REL="glob/test-*.sh"
 GLOB_UNTRACKED_ABS="$NEWREPO/$GLOB_UNTRACKED_REL"
-if ! printf '#!/usr/bin/env bash\necho hi\n' > "$GLOB_UNTRACKED_ABS" 2>/dev/null; then
+if ! { mkdir -p "$NEWREPO/glob" \
+    && printf '#!/usr/bin/env bash\necho hi\n' > "$NEWREPO/glob/test-tracked.sh" \
+    && git -C "$NEWREPO" add -f glob/test-tracked.sh; }; then
+    echo "FAIL glob-pathspec fixture: cannot stage the tracked control"
+    FAILED=$((FAILED + 1))
+elif ! printf '#!/usr/bin/env bash\necho hi\n' > "$GLOB_UNTRACKED_ABS" 2>/dev/null; then
     echo "SKIP: filesystem rejects a literal '*' in a filename (e.g. Windows/NTFS) - glob-pathspec bypass fixture not applicable here" >&2
 else
     chmod +x "$GLOB_UNTRACKED_ABS"
