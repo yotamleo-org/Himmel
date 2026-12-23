@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: The suite sandbox starts from its own root folder and its own /home instead of a bind of the host's root, binds every host folder in it read-only and makes the new root read-only at the end; where bwrap works, the owner check of chief.sh accepts the home folder inside the sandbox, and no host folder is writable there.
-# verify: feature
+# verify: fix
 # mutate: scripts/lib/suite-bwrap.sh::--remount-ro /
 set -u
 # not-shown: The whole test-chief.sh suite in the sandbox, which scripts/ci/run-shell-tests.sh runs on a Linux host with https://github.com/containers/bubblewrap
