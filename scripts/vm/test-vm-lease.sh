@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Platform guard (linux-only): vm-lease.sh reads /proc and the process table.
 set -uo pipefail
+if [ "$(uname -s)" = Darwin ]; then
+    echo "SKIP: test-vm-lease.sh: vm-lease.sh is Linux-only (VirtualBox station, /proc, GNU date and find) and exits 5 on macOS"
+    exit 0
+fi
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 W=$(mktemp -d "${TMPDIR:-$HOME}/test-vm-lease.XXXXXX") || exit 1
@@ -292,6 +296,18 @@ done
 check "T20 scope for every fixture name" \
     " ubuntu_new=save himmel-gui-1=save himmel-matrix-cred=save himmel-ar-1=save himmel-ar-3=show ${CI_CLONE}1=show himmel-x=show personal-vm=out ${PEER_PREFIX}7=out $PEER_GOLDEN=out teststation=out" "$got"
 cp "$W/vms.json.orig" "$T/scripts/lib/vms.json"
+
+new_case
+check "T20b bvl clone in range is save" "save" "$(lease scope himmel-bvl-2 2>&1)"
+check "T20c bvl clone out of range is show" "show" "$(lease scope himmel-bvl-3 2>&1)"
+lease_max() {
+    env -i PATH="$W/bin:$PATH" HOME="$H" HIMMEL_VM_LOCK_DIR="$L" TMPDIR="$W" "$@" 2>&1
+}
+d_bvl=$(lease_max HIMMEL_VM_BVL_MAX=3 bash "$LEASE" scope himmel-bvl-3)
+d_ar=$(lease_max HIMMEL_VM_BVL_MAX=3 bash "$LEASE" scope himmel-ar-3)
+check "T20d a raised HIMMEL_VM_BVL_MAX widens only the bvl range" "save show" "$d_bvl $d_ar"
+check "T20e bvl names that are zero, padded or not a number are show" "show show show" "$(lease scope himmel-bvl-0 2>&1) $(lease scope himmel-bvl-02 2>&1) $(lease scope himmel-bvl-x 2>&1)"
+check "T20f the after-report max does not widen the bvl range" "show" "$(lease_max HIMMEL_VM_AR_MAX=9 bash "$LEASE" scope himmel-bvl-3)"
 
 new_case; vm_up himmel-x 90
 python3 -I -c '

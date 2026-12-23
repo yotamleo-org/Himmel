@@ -1,3 +1,5 @@
+import { placeBacklog } from '../backlog.js';
+vi.mock('../backlog.js', () => ({ placeBacklog: vi.fn() }));
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { Command } from 'commander';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -57,6 +59,25 @@ afterEach(() => {
 });
 
 describe('runCreate', () => {
+  it('files --backlog by status and drops an explicit legacy label', async () => {
+    await runCreate(task({ labels: 'standalone,backlog' }));
+    expect(mutations()[0][2].fields.labels).toEqual(['standalone']);
+    expect(placeBacklog).toHaveBeenCalledWith('ACME-1', 'filing');
+  });
+
+  it('reports the created key when Backlog is unavailable', async () => {
+    vi.mocked(placeBacklog).mockRejectedValueOnce(new Error('transition unavailable'));
+    await expect(runCreate(task())).rejects.toThrow(/PARTIAL: Created ACME-1 but transition to Backlog failed/);
+    expect(mutations()).toHaveLength(1);
+  });
+
+  it('13091: a failed Backlog step runs last and leaves the links written', async () => {
+    vi.mocked(placeBacklog).mockRejectedValueOnce(new Error('transition unavailable'));
+    await expect(runCreate(task({ blocks: ['ACME-6'], splitFrom: 'ACME-7' })))
+      .rejects.toThrow(/PARTIAL: Created ACME-1 but transition to Backlog failed: transition unavailable; still owed: nothing else/);
+    expect(mockRequest.mock.calls.filter((c) => c[0] === 'POST' && c[1] === '/issueLink')).toHaveLength(2);
+  });
+
   it('prints the browse: link on the line right after Created KEY when a site URL is set', async () => {
     await runCreate(task());
     const printed = vi.mocked(console.log).mock.calls.map((c) => String(c[0]));
@@ -177,7 +198,7 @@ describe('10944 runCreate asks the dispatcher before it files', () => {
       key: 'ACME-0',
       fields: {
         summary: 'Planning & tracking: a ticket', issuetype: { name: 'Task' }, status: { name: 'To Do', statusCategory: { name: 'To Do' } },
-        labels: ['standalone', 'backlog'], description: markdownToAdf(desc),
+        labels: ['standalone'], description: markdownToAdf(desc),
       },
     }, []));
     expect(call!.body).toContain('Follow-up of X Writes: specs/audits/x.md');
@@ -330,5 +351,26 @@ describe('10944 R8 the dispatcher of this checkout reads the filed text', () => 
     const scope = read!.lines.filter((l) => l.startsWith('# scope '));
     expect(scope).toEqual([expect.stringMatching(/^# scope ACME-0 description: scripts\/lib\/a\.sh /)]);
     expect(scope[0]).not.toMatch(/Writes:| nowrite/);
+  });
+});
+
+describe('runCreate proof metadata', () => {
+  type Sent = { fields: { description: { content: Array<{ content: Array<{ text: string }> }> } } };
+  const sentDescription = () => (mutations()[0]![2] as Sent).fields.description;
+  const lastLines = (d: ReturnType<typeof sentDescription>) => d.content.slice(-2).map((n) => n.content[0]!.text);
+
+  it('writes both canonical lines, proof_target defaulting to sandbox', async () => {
+    await runCreate(task({ needsModelCall: true }));
+    expect(lastLines(sentDescription())).toEqual(['needs_model_call: yes', 'proof_target: sandbox']);
+  });
+
+  it('writes the given proof target', async () => {
+    await runCreate(task({ needsModelCall: false, proofTarget: 'microvm' }));
+    expect(lastLines(sentDescription())).toEqual(['needs_model_call: no', 'proof_target: microvm']);
+  });
+
+  it('adds no line when neither flag is given', async () => {
+    await runCreate(task());
+    expect(JSON.stringify(sentDescription())).not.toMatch(/needs_model_call|proof_target/);
   });
 });

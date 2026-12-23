@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# scripts/himmel/test-core-version.sh - `himmel-core version` names its build; a bad or missing verb exits 2, never 42.
-# Promise: a himmel-core build that misreports its version, or exits wrong on a bad verb, would go unnoticed.
+# scripts/himmel/test-core-version.sh - `himmel version` names its build; a bad or missing verb exits 2, never 42.
+# Promise: a himmel build that misreports its version, or exits wrong on a bad verb, would go unnoticed.
 # Builds core/ (SKIP if go is absent or older than go.mod), or tests HIMMEL_CORE_BIN. Platform guard: Linux/macOS bash 3.2+ (go, jq).
 set -uo pipefail
 
@@ -27,9 +27,9 @@ if [ -n "${HIMMEL_CORE_BIN:-}" ]; then
     want_triple="$os-$arch"
 else
     export GOTOOLCHAIN=local; awk -v have="$(cd "$tmp" && go env GOVERSION 2>/dev/null)" '$1 == "go" { sub(/^go/, "", have); split(have, h, "."); split($2, n, "."); for (i = 1; i <= 3; i++) if (h[i]+0 != n[i]+0) exit !(h[i]+0 > n[i]+0) }' "$CORE/go.mod" || { echo "SKIP: go is absent or older than core/go.mod (or set HIMMEL_CORE_BIN)"; exit 0; }
-    BIN="$tmp/himmel-core"
+    BIN="$tmp/himmel"
     CGO_ENABLED=0 go -C "$CORE" build -trimpath -ldflags="-s -w -X himmel/core/internal/cli.Version=$want_ver" \
-        -o "$BIN" ./cmd/himmel-core || { echo "FAIL: go build" >&2; exit 1; }
+        -o "$BIN" ./cmd/himmel || { echo "FAIL: go build" >&2; exit 1; }
     want_triple="$(go -C "$CORE" env GOOS)-$(go -C "$CORE" env GOARCH)"
 fi
 [ -x "$BIN" ] || { echo "FAIL: no binary at $BIN" >&2; exit 1; }
@@ -82,7 +82,7 @@ contains "unknown command: named on stderr" "$err" '"frobnicate"'
 
 run_core none
 check "no command: rc 2" "$rc" "2"
-contains "no command: usage on stderr" "$err" "usage: himmel-core"
+contains "no command: usage on stderr" "$err" "usage: himmel "
 
 echo "test-core-version: $passes passed, $fails failed"
 [ "$fails" -eq 0 ]

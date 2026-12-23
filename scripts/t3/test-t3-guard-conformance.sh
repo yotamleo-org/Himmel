@@ -256,7 +256,7 @@ echo "== T3 launch verdicts: an agent launches onto every harness, complete desc
 routed_launch_for_harness() {
     local target="$1" d="$REPO/scripts/harnesses/$1.json"
     case "$target" in
-        claude) jq -c '{title:"Work",message:"ROUTE: research",modelSelection:{instanceId:.t3.instance_ids[0],model:"claude-sonnet-5-5",options:[{id:"effort",value:"medium"}]}}' "$d" ;;
+        claude) jq -c '{title:"Work",message:"ROUTE: research",modelSelection:{instanceId:.t3.instance_ids[0],model:"claude-sonnet-5-6",options:[{id:"effort",value:"medium"}]}}' "$d" ;;
         codex) jq -c '{title:"Work",message:"ROUTE: research",modelSelection:{instanceId:.t3.instance_ids[0],model:"gpt-6.2-sol",options:[{id:"reasoningEffort",value:"medium"}]}}' "$d" ;;
         antigravity) jq -c '{title:"Work",message:"ROUTE: research",modelSelection:{instanceId:.t3.instance_ids[0],model:"gemini-4-neon",options:[{id:"thought_level",value:"medium"}]}}' "$d" ;;
         grok) jq -c '{title:"Work",message:"ROUTE: research",modelSelection:{instanceId:.t3.instance_ids[0],model:"grok-4.7"}}' "$d" ;;
@@ -273,7 +273,7 @@ for from in claude codex antigravity; do
     run_harness "$from" t3_thread_launch '{"title":"Work","message":"go","modelSelection":{"instanceId":"codex","model":"gpt-6.2-sol","options":[{"id":"reasoningEffort","value":"high"}]}}' deny "unrouted launch denied on $from" "has no route"
     run_harness "$from" t3_thread_launch '{"title":"Work","message":"ROUTE: design","modelSelection":{"instanceId":"grok","model":"gemini-4-carbon","options":[{"id":"thought_level","value":"high"}]}}' deny "Carbon on Grok denied on $from" "Grok provider uses Grok models (grok-*) only"
     run_harness "$from" t3_thread_launch '{"title":"Work","message":"ROUTE: research","modelSelection":{"instanceId":"grok","model":"composer-2.5"}}' deny "Composer on Grok denied on $from" "Grok provider uses Grok models (grok-*) only"
-    run_harness "$from" delegate_task '{"task":"ROUTE: design","role":"design","target":{"driverKind":"antigravity","providerInstanceId":"antigravity_worker","model":"claude-opus-5-5","options":[{"id":"thought_level","value":"high"}]}}' deny "unranked third-party Claude via driverKind antigravity denied on $from" "gemini-4-neon"
+    run_harness "$from" delegate_task '{"task":"ROUTE: design","role":"design","target":{"driverKind":"antigravity","providerInstanceId":"antigravity_worker","model":"claude-opus-5-5","options":[{"id":"thought_level","value":"high"}]}}' deny "unranked third-party Claude via driverKind antigravity denied on $from" "gemini-4-carbon"
     run_harness "$from" delegate_task '{"task":"ROUTE: design","role":"design","modelSelection":{"instanceId":"antigravity","model":"gemini-4-carbon","options":[{"id":"thought_level","value":"high"}]},"target":{"providerInstanceId":"grok","driverKind":"grok","model":"gemini-4-carbon","options":[{"id":"thought_level","value":"high"}]}}' deny "decoy modelSelection cannot shadow target grok on $from" "Grok provider uses Grok models (grok-*) only"
     run_harness "$from" create_threads '{"threads":[{"title":"Work","message":"ROUTE: research","prompt":"unrouted instructions","target":{"providerInstanceId":"codex","model":"gpt-6.2-sol","options":[{"id":"reasoningEffort","value":"medium"}]}}]}' deny "decoy create_threads message cannot shadow unrouted prompt on $from" "has no route"
 done
@@ -281,7 +281,7 @@ done
 echo "== Cross-harness real-wiring: a leaf caller may delegate (no leaf rule) =="
 CLAUDE_LEAF_TP="$TMP/claude-leaf-transcript.jsonl"
 printf '{"type":"user","message":{"role":"user","content":"ROUTE: extract\\nextract items"}}\n{"type":"assistant","message":{"role":"assistant","model":"claude-haiku-5-5","content":[{"type":"text","text":"working"}]}}\n' >"$CLAUDE_LEAF_TP"
-run_claude_chain t3_thread_launch '{"title":"Work","message":"ROUTE: research","modelSelection":{"instanceId":"claudeAgent","model":"claude-sonnet-5-5","options":[{"id":"effort","value":"medium"}]}}' allow "Haiku transcript caller allowed on T3 launch via wired settings" "" ".transcript_path = \"$CLAUDE_LEAF_TP\""
+run_claude_chain t3_thread_launch '{"title":"Work","message":"ROUTE: research","modelSelection":{"instanceId":"claudeAgent","model":"claude-sonnet-5-6","options":[{"id":"effort","value":"medium"}]}}' allow "Haiku transcript caller allowed on T3 launch via wired settings" "" ".transcript_path = \"$CLAUDE_LEAF_TP\""
 run_claude_chain Agent '{"description":"sub","prompt":"ROUTE: research\nx","subagent_type":"Explore","model":"sonnet"}' allow "Haiku transcript caller allowed on native Agent via wired settings" "" ".transcript_path = \"$CLAUDE_LEAF_TP\""
 HW_MISSING=""
 for t in Agent mcp__t3-code__t3_thread_launch mcp__t3-code__create_threads mcp__t3-code__delegate_task; do
@@ -317,10 +317,10 @@ printf '{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"D
 printf '{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-03T00:00:00Z","content":"<USER_REQUEST>\\n<t3_code_instructions>rules</t3_code_instructions>\\n\\n<user_request>\\n[T3 Code: the agent in T3 thread \\"mcp:launch:1\\" sent this message, not the user.]\\n\\nAct as the implementation sub-agent for this task.\\n\\nROUTE: extract\\nextract rows</user_request>\\n</USER_REQUEST>"}\n' >"$TMP/agy-leaf-logs/transcript_full.jsonl"
 AGY_STD_TP="$TMP/agy-std-transcript.jsonl"
 printf '{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-03T00:00:00Z","content":"<USER_REQUEST>\\nROUTE: research\\nsurvey files</USER_REQUEST>"}\n' >"$AGY_STD_TP"
-run_antigravity t3_thread_launch '{"title":"Work","message":"ROUTE: research","modelSelection":{"instanceId":"antigravity","model":"gemini-4-neon","options":[{"id":"thought_level","value":"medium"}]}}' allow "medium Hydrogen on leaf ROUTE extract allowed on T3 launch" "" ".modelName = \"gemini-4-hydrogen-tiered-medium\" | .transcriptPath = \"$AGY_LEAF_TP\""
-run_antigravity invoke_subagent '{"TypeName":"research","Role":"Reader","Prompt":"read"}' allow "medium Hydrogen on leaf ROUTE extract allowed on invoke_subagent" "" ".modelName = \"gemini-4-hydrogen-tiered-medium\" | .transcriptPath = \"$AGY_LEAF_TP\""
-run_antigravity t3_thread_launch '{"title":"Work","message":"ROUTE: research","modelSelection":{"instanceId":"antigravity","model":"gemini-4-neon","options":[{"id":"thought_level","value":"medium"}]}}' allow "medium Hydrogen on standard ROUTE research allowed on T3 launch" "" ".modelName = \"gemini-4-hydrogen-tiered-medium\" | .transcriptPath = \"$AGY_STD_TP\""
-run_antigravity invoke_subagent '{"TypeName":"research","Role":"Reader","Prompt":"read"}' allow "medium Hydrogen on standard ROUTE research allowed on invoke_subagent" "" ".modelName = \"gemini-4-hydrogen-tiered-medium\" | .transcriptPath = \"$AGY_STD_TP\""
+run_antigravity t3_thread_launch '{"title":"Work","message":"ROUTE: research","modelSelection":{"instanceId":"antigravity","model":"gemini-4-neon","options":[{"id":"thought_level","value":"medium"}]}}' allow "medium Helium on leaf ROUTE extract allowed on T3 launch" "" ".modelName = \"gemini-helium-tiered-medium\" | .transcriptPath = \"$AGY_LEAF_TP\""
+run_antigravity invoke_subagent '{"TypeName":"research","Role":"Reader","Prompt":"read"}' allow "medium Helium on leaf ROUTE extract allowed on invoke_subagent" "" ".modelName = \"gemini-helium-tiered-medium\" | .transcriptPath = \"$AGY_LEAF_TP\""
+run_antigravity t3_thread_launch '{"title":"Work","message":"ROUTE: research","modelSelection":{"instanceId":"antigravity","model":"gemini-4-neon","options":[{"id":"thought_level","value":"medium"}]}}' allow "medium Helium on standard ROUTE research allowed on T3 launch" "" ".modelName = \"gemini-helium-tiered-medium\" | .transcriptPath = \"$AGY_STD_TP\""
+run_antigravity invoke_subagent '{"TypeName":"research","Role":"Reader","Prompt":"read"}' allow "medium Helium on standard ROUTE research allowed on invoke_subagent" "" ".modelName = \"gemini-helium-tiered-medium\" | .transcriptPath = \"$AGY_STD_TP\""
 
 echo "== T3 tool parity: every tool gets the same verdict on every registry harness =="
 for tool in t3_thread_send t3_thread_transfer t3_thread_search t3_thread_list t3_thread_read \
@@ -519,7 +519,7 @@ run_antigravity_lazy() {
         ".toolCall.name = \"call_mcp_tool\" | .toolCall.args = {ServerName: \"t3-code\", ToolName: \"$tool\", Arguments: .toolCall.args, toolSummary: \"lazy\"}"
 }
 WP_UNROUTED='{"title":"Work","message":"go","modelSelection":{"instanceId":"codex","model":"gpt-6.2-sol","options":[{"id":"reasoningEffort","value":"high"}]}}'
-WP_ROUTED='{"title":"Work","message":"ROUTE: research","modelSelection":{"instanceId":"claudeAgent","model":"claude-sonnet-5-5","options":[{"id":"effort","value":"medium"}]}}'
+WP_ROUTED='{"title":"Work","message":"ROUTE: research","modelSelection":{"instanceId":"claudeAgent","model":"claude-sonnet-5-6","options":[{"id":"effort","value":"medium"}]}}'
 WP_DELEGATE='{"task":"do work","target":{"providerInstanceId":"antigravity","model":"gemini-4-neon","options":[{"id":"thought_level","value":"high"}]}}'
 WP_THREADS='{"threads":[{"title":"Work","message":"go","prompt":"unrouted instructions","target":{"providerInstanceId":"codex","model":"gpt-6.2-sol","options":[{"id":"reasoningEffort","value":"medium"}]}}]}'
 WP_MERGE='{"pullRequestUrl":"https://github.com/o/r/pull/1"}'

@@ -760,6 +760,10 @@ if [ "$check_only" -eq 0 ] && [ -z "$pr" ] && [ "$verb" != repair-11815 ] && { [
     exit 2
 fi
 
+rr_offline_stop() {
+    echo "review-round: OFFLINE-STOP reason=github-unreachable step=$1 exit=8 recovery='restore the network or gh auth, then re-run the same start command; a base commit GitHub does not have reads the same, so then re-run with a base already on the default branch'" >&2
+}
+
 if [ -n "$base_sha" ]; then
     rr_phase verify-base
     # shellcheck source=scripts/lib/timeout-bin.sh
@@ -781,6 +785,7 @@ if [ -n "$base_sha" ]; then
     esac
     if [ -z "$_vb_got" ] || [ -z "$_vb_def" ] || ! git check-ref-format --branch "$_vb_def" >/dev/null 2>&1; then
         echo "review-round: --base-sha '$base_sha' cannot be verified (unresolvable commit or unreadable remote default branch) - refused" >&2
+        [ -z "$_vb_got" ] || rr_offline_stop base-sha-verify
         exit 8
     fi
     _vb_status="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 30} "${_RR_GH[@]}" api "repos/{owner}/{repo}/compare/$_vb_got...$_vb_def" --jq .status 2>/dev/null)" || _vb_status=""
@@ -788,6 +793,7 @@ if [ -n "$base_sha" ]; then
         identical|ahead) base_sha="$_vb_got" ;;
         *)
             echo "review-round: --base-sha $_vb_got is not on the remote $_vb_def history (gh compare says '${_vb_status:-unreadable}') - refused" >&2
+            [ -n "$_vb_status" ] || rr_offline_stop base-sha-verify
             exit 8 ;;
     esac
 fi
@@ -1448,11 +1454,11 @@ for (const q of top) {
   if (q.startsWith(".")) continue;
   const qdir = path.join(e.VS_DIR, q);
   let names;
+  const plain = seg.test(q);
   try {
     if (!fs.statSync(qdir).isDirectory()) continue;
     names = fs.readdirSync(qdir);
-  } catch (_) { continue; }
-  const plain = seg.test(q);
+  } catch (_) { if (plain) out.push("S " + q); continue; }
   let named = false;
   for (const n of names) {
     if (n.startsWith(".") || !n.endsWith(".md")) continue;
@@ -1463,7 +1469,7 @@ for (const q of top) {
       buf = fs.readFileSync(f);
     } catch (_) { named = true; continue; }
     if (buf.length === 0 || buf.includes(0)) { named = true; continue; }
-    if (buf.includes(want)) named = true;
+    if (buf.includes(want) || (buf.includes(13) && buf.toString("latin1").replace(/\r/g, "").includes(e.VS_WANT))) named = true;
     if (e.VS_MODE === "nogo" && plain) {
       const l8 = buf.toString("latin1").split("\n")[7];
       const m = l8 === undefined ? null : nogo.exec(l8.replace(/\r/g, ""));
@@ -1477,6 +1483,12 @@ for (const h of heads) out.push("H " + h);
 if (probe) out.push("P " + probe);
 if (out.length) process.stdout.write(out.join("\n") + "\n");
 '
+}
+
+verdict_skip() {
+    case "$1" in [ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789]*) ;; *) return 1 ;; esac
+    case "$1" in *[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-]*) return 1 ;; esac
+    case " $2 " in *" $1 "*) return 1 ;; esac
 }
 
 verdict_sel_read() {
@@ -1572,13 +1584,7 @@ judge_nogo_record() (
         qid="${qdir##*/}"
         if [ ! -d "$qdir" ] || [ -L "$qdir" ]; then continue; fi
         case "$qid" in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*) continue ;; esac
-        case "$qid" in
-            [ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789]*)
-                case "$qid" in
-                    *[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-]*) ;;
-                    *) case " $sel " in *" $qid "*) ;; *) continue ;; esac ;;
-                esac ;;
-        esac
+        if verdict_skip "$qid" "$sel"; then continue; fi
         consumed=0 bound=""
         if [ -d "$git_dir/cr-review-rounds" ]; then
             scan=0
@@ -1746,7 +1752,7 @@ EOF_GRANT
 )
 
 nogo_superseded_by_go() {
-    local dir="$1" want="$2" scope="$3" nf="$4" rel nq nn npr gd gq nr gf gn sset out
+    local dir="$1" want="$2" scope="$3" nf="$4" sel="$5" rel nq nn npr gd gq nr gf gn sset out
     NSG_SET="" NSG_GO=""
     rel="${nf#"$dir"/}"; nq="${rel%%/*}"; nn="${rel#*/}"; nn="${nn%.md}"
     go_verdict_snapshot "$nf" || return 1
@@ -1756,6 +1762,7 @@ nogo_superseded_by_go() {
         gq="${gd%/}"; gq="${gq##*/}"
         case "$gq" in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*|go-pr-*|lane-pr*) continue ;; esac
         [ ! -L "${gd%/}" ] || continue
+        if verdict_skip "$gq" "$sel"; then continue; fi
         nr="$(go_newest_real_go "${gd%/}" "$want" "$scope" "$npr")" || continue
         [ -n "$nr" ] && [ "${nr##* }" = single ] || continue
         gf="${nr#* }"; gf="${gf% *}"
@@ -1778,13 +1785,7 @@ head_nogo_scan() {
     for nf in "$dir"/*/*.md; do
         if [ ! -f "$nf" ] || [ -L "$nf" ]; then continue; fi
         qid="${nf#"$dir"/}"; qid="${qid%%/*}"
-        case "$qid" in
-            [ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789]*)
-                case "$qid" in
-                    *[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-]*) ;;
-                    *) case " $sel " in *" $qid "*) ;; *) continue ;; esac ;;
-                esac ;;
-        esac
+        if verdict_skip "$qid" "$sel"; then continue; fi
         if ! go_verdict_snapshot "$nf"; then
             printf 'unreadable %s\n' "${nf#"$dir"/}"
             return 0
@@ -1792,7 +1793,7 @@ head_nogo_scan() {
         nl8=$(printf '%s' "$GO_VERDICT_SNAP" | sed -n '8p' | tr -d '\r')
         case "$nl8" in
             "**NO-GO** for head \`$want\`"|"**NO-GO** for head \`$want\`.")
-                if [ -n "$scope" ] && nogo_superseded_by_go "$dir" "$want" "$scope" "$nf"; then continue; fi
+                if [ -n "$scope" ] && nogo_superseded_by_go "$dir" "$want" "$scope" "$nf" "$sel"; then continue; fi
                 printf 'nogo %s\n' "${nf#"$dir"/}"
                 return 0 ;;
         esac
@@ -1851,13 +1852,7 @@ judge_scope_record() (
         qid="${qdir##*/}"
         if [ ! -d "$qdir" ] || [ -L "$qdir" ]; then continue; fi
         case "$qid" in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*) continue ;; esac
-        case "$qid" in
-            [ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789]*)
-                case "$qid" in
-                    *[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-]*) ;;
-                    *) case " $sel " in *" $qid "*) ;; *) continue ;; esac ;;
-                esac ;;
-        esac
+        if verdict_skip "$qid" "$sel"; then continue; fi
         if [ -d "$git_dir/cr-review-rounds" ]; then
             scan=0
             grep -rqsF --include='*.verdicts' " $qid/" "$git_dir/cr-review-rounds" 2>/dev/null || scan=$?
@@ -1949,11 +1944,22 @@ judge_go_record() (
         [ -d "$dir" ] && [ ! -L "$dir" ] || exit 1
     done
     re_written='^written-at: [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'
+    vs_out="$(verdict_select "$dir" "$want" scope)"; vs_rc=$?
+    if [ "$vs_rc" -ne 0 ]; then
+        echo "review-round: verdict selection failed (rc $vs_rc) - the judge GO is refused" >&2
+        exit 8
+    fi
+    verdict_sel_read "$vs_out"
+    if [ -n "$vs_probe" ] && ! go_verdict_snapshot "$dir/$vs_probe"; then
+        echo "review-round: $vs_probe cannot be read whole - the judge GO is refused" >&2
+        exit 8
+    fi
     pr_want="" pr_none=""
     hit="" gos="" sup_hit="" sup_set=""
     for f in "$dir"/*/*.md; do
         if [ ! -f "$f" ] || [ -L "$f" ]; then continue; fi
         qid="${f#"$dir"/}"; qid="${qid%%/*}"
+        if verdict_skip "$qid" "$sel"; then continue; fi
         name="${f##*/}"; name="${name%.md}"
         case "$qid" in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*) continue ;; esac
         case "$name" in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*) continue ;; esac
@@ -1970,7 +1976,7 @@ $snap
 EOF_SNAP
         case "$(printf '%s' "$l8" | tr -d '\r')" in
             "**NO-GO** for head \`$want\`"|"**NO-GO** for head \`$want\`.")
-                if ! nogo_superseded_by_go "$dir" "$want" "$scope" "$f"; then
+                if ! nogo_superseded_by_go "$dir" "$want" "$scope" "$f" "$sel"; then
                     echo "review-round: ${f#"$dir"/} rules NO-GO for $want - the judge GO is refused" >&2
                     exit 8
                 fi
@@ -2073,6 +2079,15 @@ ci_red_record() {
     printf '%s %s %s\n' "$delta_from" "$delta_to" "$ci_red_names" > "$cired_tmp" || return 1
 }
 
+rethink_prompt() {
+    {
+        echo "review-round: RETHINK - $branch has used 3 full review rounds; stop patching the same assumption. Answer before any further fix:"
+        echo "review-round: RETHINK 1. What assumption did the last 2+ fixes share?"
+        echo "review-round: RETHINK 2. What concrete evidence would disprove that assumption?"
+        echo "review-round: RETHINK 3. Should this change be simplified, re-cut, or pushed back on with evidence?"
+    } >&2
+}
+
 delta_check() {
     full_note="a 4th full round is refused"
     delta_reuse=0
@@ -2081,6 +2096,7 @@ delta_check() {
     delta_verdict=""
     if [ "$full_arg" -eq 1 ]; then
         echo "review-round: $branch already ran 3 full rounds - a --full round past the cap is refused; a round past the cap reviews the increment" >&2
+        rethink_prompt
         return 8
     fi
     if [ -f "$delta_state" ]; then
@@ -2233,6 +2249,7 @@ delta_refuse() {
     else
         echo "$1" >&2
     fi
+    rethink_prompt
 }
 
 # Legacy judge-go replaces the capped panel's delta review; --cross-family
@@ -3404,7 +3421,7 @@ const atHead = findingRows.filter((o) => resolvesToHead(o.head));
 // deferred means the issue is REAL and tracked, never fixed, so a deferred
 // reappearance must not let an older agreed occurrence of the SAME issue be
 // promoted to fixed — that would be a false claim the code changed.
-const liveVerdicts = new Set(["", "agreed", "conflict", "unaddressed", "deferred"]);
+const liveVerdicts = new Set(["", "agreed", "conflict", "unaddressed", "deferred", "pushback"]);
 const fpAtHead = new Map();
 for (const o of atHead) {
   if (!o.fingerprint) continue;
@@ -3439,10 +3456,12 @@ for (let ri = 0; ri < findingRows.length; ri++) {
   const idKey = [row.head, row.finding_id, row.artifact || "diff", row.perspective || "off"].join(SEP);
   const effective = effectiveFinding(row);
   const verdict = String(effective.verdict || "").trim();
+  const isBlocking = [row.severity, effective.severity].some((s) => /^(crit|critical|imp|important)$/i.test(String(s || "").trim()));
   let action;
   if (verdict === "fixed" || verdict === "disproved" || verdict === "deferred") action = "skip-terminal";
   else if (verdict === "conflict" || verdict === "unaddressed") action = "warn-unadjudicated";
   else if (verdict === "") action = "still-open-unadjudicated";
+  else if (verdict === "pushback") action = isBlocking ? "still-open-pushback" : "skip-terminal";
   else if (verdict !== "agreed") continue;
   else if ((row.artifact === "spec" || row.artifact === "plan") && effective.head && !/^[0-9a-f]{7,64}$/i.test(String(effective.head))) {
     // A design-skill finding (artifact exactly spec or plan, head not a commit
@@ -3475,7 +3494,7 @@ for (let ri = 0; ri < findingRows.length; ri++) {
     artifact: row.artifact || "diff", perspective: row.perspective || "off", verdict,
     earlierPolish: action === "still-open-unadjudicated" &&
       !resolvesToHead(row.head) && !earlierPolishRefusal(row, effective),
-    blocking: [row.severity, effective.severity].some((s) => /^(crit|critical|imp|important)$/i.test(String(s || "").trim())),
+    blocking: isBlocking,
   }));
 }
 fs.writeFileSync(e.DECISIONS_FILE, outLines.length ? outLines.join("\n") + "\n" : "");
@@ -3492,7 +3511,7 @@ if (e.CHECK_ONLY !== "1") {
     else if (o.status === "unavailable" && reason === "certify-refused") certifyRefused = true;
   }
   const criticOk = !certifyRefused && criticModels.size > 0;
-  const blockingVerdicts = new Set(["", "agreed", "conflict", "unaddressed"]);
+  const blockingVerdicts = new Set(["", "agreed", "conflict", "unaddressed", "pushback"]);
   for (const row of findingRows) {
     const eff = effectiveFinding(row);
     if (resolveCommit(eff.head) !== e.REVIEW_HEAD) continue;
@@ -3530,7 +3549,7 @@ process.stdout.write(JSON.stringify({malformed: 0, blank: blankRefused.join(", "
     fi
     if [ "$refuse_kind" = "blockers" ]; then
         rm -f "$decisions_tmp"
-        echo "review-round: promote refused: $refuse_count open blocker(s) at $review8: $refuse_ids - fix, defer or disprove each, then re-run. Nothing was promoted." >&2
+        echo "review-round: promote refused: $refuse_count open blocker(s) at $review8: $refuse_ids - fix, defer or disprove each (a pushback needs a judge ruling), then re-run. Nothing was promoted." >&2
         exit 4
     fi
     if ! blank_refused="$(printf '%s' "$analysis" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(String(JSON.parse(s).blank||"")))')"; then
@@ -3604,6 +3623,10 @@ process.stdout.write(JSON.stringify({malformed: 0, blank: blankRefused.join(", "
             still-open-unadjudicated)
                 row_polish=$F_row_polish
                 echo "still-open ${id}@${row_head8} (unadjudicated)$row_polish"
+                still_open=$((still_open + 1))
+                ;;
+            still-open-pushback)
+                echo "still-open ${id}@${row_head8} (pushback awaits a judge ruling)"
                 still_open=$((still_open + 1))
                 ;;
             skip-terminal)

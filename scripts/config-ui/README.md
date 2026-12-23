@@ -131,7 +131,7 @@ a document fallback reads the assigned worker's title, not sibling mentions. Led
 
 ## Shift page (`#/shift`)
 
-First in the rail's Chief group, with a badge counting the rows that wait on you. A shift is the whole fleet between cuts, never one
+First under Telemetry. A shift is the whole fleet between cuts, never one
 chief's run: every bucket (the voice chief too) counts. `GET /api/shift` (token-gated, GET only; `?id=<opened>` picks a
 closed shift) polls `shift.ts`, which is the one writer of `shifts.jsonl` (`$HANDOVER_DIR/shifts.jsonl`, or `SHIFTS_FILE`),
 under a lock and idempotent on the shift id. The page shows Chiefs (span and PR credit), Waiting on you (links out; nothing
@@ -463,18 +463,20 @@ They are kept per viewer in the browser.
 A finished row links its PR to this checkout's GitHub origin
 (`CONFIG_UI_GITHUB_REPO=<owner>/<name>` overrides it).
 
-**One app.** The console and the AG-UI pages share one rail and one
-theme (`public/nav.js`, `public/theme.css`). The rail groups its pages:
-**Project** (Configure, Board), **Chief** (Shift, Morning report, Fleet, plus Run
-on a run page), **Maintainer** (Tool health, Workflow, Cost) and **System**
-(Health, Agent setup, Docs). `GET /api/layers` (`layers.ts`) answers, for each
+**One app.** The console and the AG-UI pages share one top bar, called the
+rail in this file, and one theme (`public/nav.js`, `public/theme.css`). The bar
+has three areas, and its second row lists the pages of the open one: **Status**
+(Status, Board), **Configuration** (Configure, Agent setup) and **Telemetry**
+(Shift, Morning report, Fleet, plus Run on a run page, Tool health, Workflow,
+Cost, Health). Shift, Morning report and Fleet are the Chief pages; Tool health,
+Workflow and Cost are the Maintainer pages. `GET /api/layers` (`layers.ts`) answers, for each
 Chief and Maintainer page, whether the files that page reads exist (it never
 reads them, so every page load gets an answer at once): Chief pages need
 `HANDOVER_DIR`, Tool health the eval-runs ledger or the T3 state store, Cost a
 usage store, Workflow status events or CR round markers; with
 `HIMMEL_UI_READ_MODEL=telemetry`, Tool health and Cost need the telemetry store.
-An entry shows only when present and a group only when one entry is, so an
-adopter machine sees Project and System only; the page you are on stays on the
+An entry shows only when present, so an adopter machine sees no Chief or
+Maintainer page; the page you are on stays on the
 rail while the answer is pending or failed. A `page=` landing on a hidden page
 opens Configure, unless you moved to another page before the answer came. Soaks & Rollouts is off the
 rail (`#/soaks` still answers until slice A10 deletes it). The theme is dark by
@@ -604,7 +606,7 @@ imports, so its suite runs in CI without an install.
 - Docs link and tokens e2e (`docs-link.e2e.ts`, same opt-in suite): the rail
   ends with a Docs link to the public site in a new tab with
   `rel="noopener noreferrer"` and no session token, and the console reads the
-  shared tokens (`public/tokens.css`) in light and dark with system fonts.
+  shared tokens (`public/tokens.css`) in light and dark, and falls back to a system font when its own do not load.
 - Visual tokens e2e (`visual-tokens.e2e.ts`, same opt-in suite): every computed
   colour on every config-ui page, light and dark, is a tokens.css value or a mix
   of two; `E2E_BREAK=colour` plants an off-token colour and the suite must fail.

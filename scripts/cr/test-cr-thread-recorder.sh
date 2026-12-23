@@ -43,7 +43,7 @@ echo "slept $1" >> "$SLEEPS"
 SLP
 chmod +x "$tmp/fakesleep"
 SLEEPS="$tmp/sleeps"; : > "$SLEEPS"
-unset GH_TOKEN GITHUB_TOKEN CR_RECORDER_GH_TOKENS CR_RECORDER_FLOOR CR_RECORDER_MAX_WAIT CR_RECORDER_LIST_CAP
+unset GH_TOKEN GITHUB_TOKEN CR_RECORDER_GH_TOKENS GHQ_SCAN_FLOOR GH_BUDGET_FLOOR CR_RECORDER_MAX_WAIT CR_RECORDER_LIST_CAP
 export GH_CMD="$tmp/gh" FIX SHIM_LOG SLEEPS CR_LEDGER="$LEDGER" CR_RECORDER_REPO="o/r" \
   CR_RECORDER_SLEEP_CMD="$tmp/fakesleep"
 
@@ -173,6 +173,12 @@ check "17: the second PR was read with the rotated token" "$(grep -c 'num=17 .*t
 check "16: the first PR was read with the ambient auth" "$(grep -c 'num=16 .*tok=ambient' "$SHIM_LOG" | tr -d ' ')" "1"
 check "no token value reaches the output" "$(grep -c 'tokB-secret' <<< "$out" | tr -d ' ')" "0"
 
+mkpr 116 feat/x116 MERGED 400 "$FAR" "$T_OPEN"
+mkpr 117 feat/x117 MERGED 4000 "$FAR" "$T_OPEN"
+floor_tok() { : > "$SHIM_LOG"; env "$@" CR_RECORDER_GH_TOKENS="tokB-secret" bash "$SUT" 116 117 >/dev/null 2>&1 || echo "recorder rc=$?"; sed -n 's/.*num=117 .*tok=//p' "$SHIM_LOG"; }
+check "116-117: a token at 400 is parked under the shared GraphQL floor (500)" "$(floor_tok A=1)" "tokB-secret"
+check "116-117: GH_BUDGET_FLOOR moves that floor" "$(floor_tok GH_BUDGET_FLOOR=300)" "ambient"
+
 soon="$(date -u -d '+30 seconds' +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -v+30S +%Y-%m-%dT%H:%M:%SZ)"
 mkpr 18 feat/x18 MERGED 5 "$soon" "$T_OPEN"
 mkpr 19 feat/x19 MERGED 4000 "$FAR" "$T_OPEN"
@@ -299,7 +305,7 @@ mkdir -p "$CRM/scripts/cr" "$CRM/scripts/lib" "$CRM/scripts/lint" "$CRM/home/.co
 for f in clear-review-marker.sh ledger-append.sh blast-scope.cjs anchor-handoff.sh set-impl-family.sh review-round.sh ledger-amend-auth.js claude-floor.mjs; do
   cp "$HERE/$f" "$CRM/scripts/cr/$f"
 done
-for f in chokepoint-seam-guard.sh shared-branch-lock.sh review-default-base.sh timeout-bin.sh merge-block-alert.sh; do
+for f in station-id.cjs policy-home.cjs chokepoint-seam-guard.sh shared-branch-lock.sh review-default-base.sh timeout-bin.sh merge-block-alert.sh; do
   cp "$HERE/../lib/$f" "$CRM/scripts/lib/$f"
 done
 cp "$HERE/../lint/check-history-comments.sh" "$HERE/../lint/ticket-refs.awk" "$HERE/../lint/ticket-ref-allow.tsv" "$CRM/scripts/lint/"

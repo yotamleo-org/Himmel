@@ -5,9 +5,10 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib/git-clean.sh
 . "$here/../lib/git-clean.sh" || { echo "floor-provenance: cannot load git-clean.sh" >&2; exit 2; }
 git_env_scrub
-git_dir="" head="" family=""
+git_dir="" head="" family="" stamp_line=0
 while [ $# -gt 0 ]; do
     case "$1" in
+        --stamp-line) stamp_line=1; shift ;;
         --git-dir|--head|--family)
             [ $# -ge 2 ] || { echo "floor-provenance: $1 needs a value" >&2; exit 2; }
             case "$1" in --git-dir) git_dir="$2" ;; --head) head="$2" ;; *) family="$2" ;; esac
@@ -49,6 +50,7 @@ got=$(git diff --no-color --no-ext-diff "$a_base...$head" 2>/dev/null | git hash
 if ! got=$(node "$here/claude-floor.mjs" verify "$snap" 2>&1); then
     why "${got#claude-floor: }"
 fi
+verified_line=$got
 if [ -n "$family" ]; then
     got=$(ART="$snap" node -e '
       try { const a = JSON.parse(require("fs").readFileSync(process.env.ART, "utf8"));
@@ -57,4 +59,5 @@ if [ -n "$family" ]; then
     [ "$got" = "$family-floor $family" ] || why "floor artifact is labelled '$got', not '$family-floor $family'"
     [ "$family" = claude ] || why "no isolated headless $family floor dispatcher is installed, so no $family floor review can have run; a $family-labelled artifact signed with the shared floor key is a forgery"
 fi
+[ "$stamp_line" -eq 0 ] || printf '%s\n' "$verified_line"
 exit 0

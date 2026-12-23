@@ -369,7 +369,7 @@ describe('12509-V1: fix-version --add files its arrival request', () => {
         return { ok: true, status: 204, text: async () => '' };
       }
       if (url.includes('/versions')) return { ok: true, status: 200, text: async () => JSON.stringify([{ id: '1', name: 'v1.0.0', released: false }, { id: '2', name: 'v1.0.1', released: false }]) };
-      return { ok: true, status: 200, text: async () => JSON.stringify({ fields: { fixVersions: held.map((name) => ({ name })) } }) };
+      return { ok: true, status: 200, text: async () => JSON.stringify({ fields: { status: { name: 'To Do' }, labels: [], fixVersions: held.map((name) => ({ name })) } }) };
     }));
     return { held: () => held };
   }

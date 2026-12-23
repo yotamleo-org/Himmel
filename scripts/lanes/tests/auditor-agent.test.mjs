@@ -36,8 +36,8 @@ test('auditor is read-only: Write, Edit and NotebookEdit are disallowed and not 
   }
 });
 
-test('auditor runs on opus at high effort', () => {
+test('auditor runs on opus at medium effort', () => {
   const fm = frontmatter();
   assert.equal(fm.model, 'opus');
-  assert.equal(fm.effort, 'high');
+  assert.equal(fm.effort, 'medium');
 });

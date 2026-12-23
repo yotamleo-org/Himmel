@@ -23,5 +23,37 @@
   ],
   "egress_provider": null,
   "lane": null,
-  "quota_source": null
+  "quota_source": null,
+  "plugins": {
+    "pstack": {
+      "mode": "per-skill",
+      "native": "0.15.48",
+      "himmel_copy": [
+        "statechart",
+        "create-verification-skill",
+        "maintain-verification-skill",
+        "maintain-formal-verification-skill",
+        "blast-radius"
+      ]
+    },
+    "unslop": "via .claude path",
+    "no-comments": "via .claude path",
+    "comment-sicko": "via .claude path",
+    "technical-writing": "via .claude path",
+    "humanizer": "unavailable",
+    "i-have-adhd": "unavailable",
+    "superpowers": "native @ 7.0.2",
+    "domain-modeling": "unavailable",
+    "writing-for-agents": "via .claude path",
+    "test-audit": "via .claude path",
+    "claude-hud": "unavailable",
+    "telegram-himmel": "unavailable",
+    "qmd": "himmel copy",
+    "graphify": "via .claude path",
+    "cr-floor-reviewer": "unavailable",
+    "coderabbit": "native @ 13c46c8f",
+    "find-docs": "native @ b1e3611e",
+    "impeccable": "native @ skill-v4.10.0",
+    "obsidian-skills": "native @ 1.2.1"
+  }
 }

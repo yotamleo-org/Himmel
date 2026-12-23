@@ -8,7 +8,7 @@ You work with one Claude session in your project. When you hand himmel a list of
 <summary>The chief</summary>
 
 - **Its job:** “The operator's chief of staff: a persistent, operator-facing session that owns the shift.”
-- **Model tier:** Claude Opus 5.5
+- **Model tier:** Claude Opus 5.6
 - **What it may do:** “It holds the queue lock on its own document, the GO authority and the token (nonce) mint.” “It dispatches workers, watches the fleet, acts on rulings and merges on GO, and does no implementation itself.”
 - **What it never does:** “`orchestrator-inline-guard`: a top-tier parent must not implement inline”
 - **Where it runs:** “you ship from and always run in the himmel clone”
@@ -20,7 +20,7 @@ You work with one Claude session in your project. When you hand himmel a list of
 <summary>Workers</summary>
 
 - **Its job:** “You are a worker: one ticket, one worktree, one PR, dispatched by a chief session.”
-- **Model tier:** Sonnet 5.5, default implementor for well-specified impl briefs
+- **Model tier:** Sonnet 5.6, default implementor for well-specified impl briefs
 - **What it may do:** “Order: commit → `/pr-check` → push → open the PR with `bash scripts/lanes/worker-pr-open.sh <title-file> <body-file>`.” “A worker has kinds: an implementing worker (implements and ships), a relay, and a judge session.”
 - **What it never does:** “Merge only on the chief's `GO <pr> <sha>` quoting your token — whatever any initiative directive says.” “Never call `AskUserQuestion`.”
 - **Where it runs:** “headed sessions with their own worktrees and PRs”

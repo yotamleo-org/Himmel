@@ -78,6 +78,6 @@ func writeVersion(w io.Writer, v VersionInfo, asJSON bool) error {
 	if sh == "" {
 		sh = "not linked"
 	}
-	_, err := fmt.Fprintf(w, "himmel-core %s %s (%s, %s %s)\n", v.Version, v.Triple, v.Go, shellModule, sh)
+	_, err := fmt.Fprintf(w, "himmel %s %s (%s, %s %s)\n", v.Version, v.Triple, v.Go, shellModule, sh)
 	return err
 }

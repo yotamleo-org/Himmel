@@ -1,0 +1,69 @@
+{
+  "code": 200,
+  "tweet": {
+    "text": "",
+    "replies": 0,
+    "retweets": 1,
+    "quotes": 0,
+    "likes": 2,
+    "views": 3,
+    "author": { "screen_name": "synth" },
+    "article": {
+      "title": "Synthetic article",
+      "cover_media": {
+        "media_id": "100",
+        "media_info": { "__typename": "ApiImage", "original_img_url": "https://pbs.twimg.com/media/COVER100.jpg" }
+      },
+      "media_entities": [
+        {
+          "media_id": "101",
+          "media_info": { "__typename": "ApiImage", "original_img_url": "https://pbs.twimg.com/media/CHART101.jpg" }
+        },
+        {
+          "media_id": "102",
+          "media_info": {
+            "__typename": "ApiVideo",
+            "duration_millis": 44900,
+            "preview_image": { "original_img_url": "https://pbs.twimg.com/amplify_video_thumb/102/img/p.jpg" },
+            "variants": [
+              { "content_type": "application/x-mpegURL", "url": "https://video.twimg.com/amplify_video/102/pl/m.m3u8" },
+              { "bit_rate": 256000, "content_type": "video/mp4", "url": "https://video.twimg.com/amplify_video/102/vid/low.mp4" },
+              { "bit_rate": 832000, "content_type": "video/mp4", "url": "https://video.twimg.com/amplify_video/102/vid/high.mp4" }
+            ]
+          }
+        },
+        {
+          "media_id": "103",
+          "media_info": {
+            "__typename": "ApiGif",
+            "preview_image": { "original_img_url": "https://pbs.twimg.com/tweet_video_thumb/G103.jpg" },
+            "variants": [ { "bit_rate": 0, "content_type": "video/mp4", "url": "https://video.twimg.com/tweet_video/G103.mp4" } ]
+          }
+        }
+      ],
+      "content": {
+        "blocks": [
+          { "type": "header-two", "text": "First heading", "entityRanges": [], "inlineStyleRanges": [] },
+          { "type": "unstyled", "text": "Graph from here.", "entityRanges": [ { "key": 15, "offset": 0, "length": 16 } ], "inlineStyleRanges": [] },
+          { "type": "atomic", "text": " ", "entityRanges": [ { "key": 6, "offset": 0, "length": 1 } ], "inlineStyleRanges": [] },
+          { "type": "atomic", "text": " ", "entityRanges": [ { "key": 7, "offset": 0, "length": 1 } ], "inlineStyleRanges": [] },
+          { "type": "atomic", "text": " ", "entityRanges": [ { "key": 8, "offset": 0, "length": 1 } ], "inlineStyleRanges": [] },
+          { "type": "atomic", "text": " ", "entityRanges": [ { "key": 9, "offset": 0, "length": 1 } ], "inlineStyleRanges": [] },
+          { "type": "atomic", "text": " ", "entityRanges": [ { "key": 10, "offset": 0, "length": 1 } ], "inlineStyleRanges": [] },
+          { "type": "atomic", "text": " ", "entityRanges": [ { "key": 11, "offset": 0, "length": 1 } ], "inlineStyleRanges": [] },
+          { "type": "unstyled", "text": "bad link", "entityRanges": [ { "key": 12, "offset": 0, "length": 8 } ], "inlineStyleRanges": [] }
+        ],
+        "entityMap": [
+          { "key": "11", "value": { "type": "MARKDOWN", "data": { "markdown": "```text\n## Source\nstep one\n```" } } },
+          { "key": "6", "value": { "type": "MEDIA", "data": { "mediaItems": [ { "mediaId": "101" } ] } } },
+          { "key": "7", "value": { "type": "MEDIA", "data": { "mediaItems": [ { "mediaId": "102" } ] } } },
+          { "key": "8", "value": { "type": "MEDIA", "data": { "mediaItems": [ { "mediaId": "103" } ] } } },
+          { "key": "9", "value": { "type": "TWEET", "data": { "tweetId": "2074134246784921977" } } },
+          { "key": "10", "value": { "type": "DIVIDER", "data": {} } },
+          { "key": "15", "value": { "type": "LINK", "data": { "url": "https://example.com/graph" } } },
+          { "key": "12", "value": { "type": "LINK", "data": { "url": "javascript:alert(1)" } } }
+        ]
+      }
+    }
+  }
+}

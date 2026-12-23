@@ -727,7 +727,7 @@ go_check_verdict_route() {
     fi
     [ "${5:-}" != cross-family ] || vargs+=(--require-cross-family true)
     delta_why=""
-    if [ -n "${6:-}" ]; then
+    if [ -n "${6:-}" ] && [ "${7:-}" != full-floor ]; then
         if delta_j=$(go_delta_anchor_ok "$1" "$2" "$3" "$6" "${5:-}"); then
             vargs+=(--delta-verified "$delta_j")
         else
@@ -1303,6 +1303,110 @@ go_cf_noop_root() (
     printf '%s %s %s %s %s %s\n' "$cf_qd" "$nsha" "$pname" "$psha" "$rhead" "$(printf '%s\n' "$m0" | go_record_sha256)"
 )
 
+go_stop_file() {
+    local dir="${HOME:-}" n part
+    [ -n "$dir" ] || { printf 'HOME is unset\n'; return 0; }
+    for part in .himmel state cp ''; do
+        [ -x "$dir" ] || { printf '%s cannot be searched\n' "$dir"; return 0; }
+        [ -n "$part" ] || break
+        dir="$dir/$part"
+        [ -e "$dir" ] || [ -L "$dir" ] || return 1
+    done
+    for n in "$@"; do
+        if [ -e "$dir/off.$n" ] || [ -L "$dir/off.$n" ]; then
+            printf '%s\n' "$dir/off.$n"
+            return 0
+        fi
+    done
+    return 1
+}
+
+go_pr_hold() (
+    nwo=$1 pr=$2 anchor=$3 doc=$4
+    held() { printf '%s\n' "$1"; exit 0; }
+    title=$("${GH:-gh}" pr view "$pr" -R "$nwo" --json title --jq .title 2>/dev/null) || title=""
+    keys=$(printf '%s' "$title" | grep -oE '[A-Z][A-Z0-9]*-[0-9]+' | sort -u)
+    [ -n "$keys" ] || held "PR $pr's title carries no ticket key, so its labels cannot be read"
+    for key in $keys; do
+        if [ -n "${JIRA_CMD:-}" ]; then
+            out=$("$JIRA_CMD" get "$key" 2>/dev/null) || held "cannot read $key from Jira"
+        else
+            common=$(git -C "$anchor" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) \
+                || held "cannot read $key from Jira"
+            out=$(JIRA_PROJECT_KEY="${JIRA_PROJECT_KEY:-HIMMEL}" node "$(dirname "$common")/scripts/jira/dist/index.js" get "$key" 2>/dev/null) \
+                || held "cannot read $key from Jira"
+        fi
+        case "$out" in "$key"$'\t'*) ;; *) held "Jira's answer for $key is not a ticket line" ;; esac
+        for label in $(printf '%s\n' "$out" | sed -n 's/^Labels: //p' | head -n 1 | tr ',' ' '); do
+            case "$label" in
+                held|operator-gated|operator-decision|operator|operator-present) held "$key carries the label $label" ;;
+            esac
+        done
+    done
+    [ -f "$doc" ] || held "the chief doc $doc is not a regular file"
+    [ -r "$doc" ] || held "cannot read the chief doc $doc"
+    holds=$(awk '$0 == "## Live state" { s = 1; next } s && /^## / { s = 0 }
+                 s && /^[[:space:]]*([-*+][[:space:]]+)?merge-hold:/ { sub(/^[^:]*:[[:space:]]*/, ""); print }' "$doc") \
+        || held "cannot read the chief doc $doc"
+    for tok in $(printf '%s\n' "$holds" | tr -d '`' | tr ',;' '  '); do
+        tok="${tok#\#}"
+        [ "$tok" = all ] && held "the chief doc's Live state holds all merges (merge-hold: all)"
+        [ "$tok" = "$pr" ] && held "the chief doc's Live state holds PR $pr (merge-hold:)"
+        for key in $keys; do
+            [ "$tok" = "$key" ] && held "the chief doc's Live state holds $key (merge-hold:)"
+        done
+    done
+    exit 1
+)
+
+pr_files() (
+    nwo=$1 pr=$2 sha=$3 gh_bin=${GH:-gh}
+    refuse() { printf 'files %s\n' "$1"; exit 2; }
+    pr_jq='"\(.head.sha)|\(.changed_files)"'
+    meta=$("$gh_bin" api "repos/$nwo/pulls/$pr" --jq "$pr_jq" 2>/dev/null) \
+        || refuse "cannot read PR #$pr's head and changed-file count"
+    [ "${meta%%|*}" = "$sha" ] || refuse "PR #$pr's head is ${meta%%|*}, not the certified $sha"
+    count=${meta#*|}
+    case "$count" in ''|*[!0-9]*) refuse "PR #$pr's changed-file count is unreadable" ;; esac
+    files=$("$gh_bin" api "repos/$nwo/pulls/$pr/files" --paginate \
+        --jq '.[] | [.filename, (.previous_filename // "")] | @tsv' 2>/dev/null) \
+        || refuse "cannot list PR #$pr's changed files"
+    listed=0; rows=0
+    if [ -n "$files" ]; then
+        rows=$(printf '%s\n' "$files" | wc -l | tr -d ' ')
+        listed=$(printf '%s\n' "$files" | cut -f1 | LC_ALL=C sort -u | wc -l | tr -d ' ')
+    fi
+    [ "$rows" -lt 3000 ] \
+        || refuse "PR #$pr's files listing reached its 3000-row cap, so it may be truncated"
+    [ "$listed" -eq "$count" ] \
+        || refuse "listed $listed of PR #$pr's $count changed files (the listing stops at 3000)"
+    meta=$("$gh_bin" api "repos/$nwo/pulls/$pr" --jq "$pr_jq" 2>/dev/null) || meta=""
+    [ "${meta%%|*}" = "$sha" ] || refuse "PR #$pr's head moved while its files were listed"
+    printf '%s\n' "$files"
+)
+
+# shellcheck disable=SC2034
+MERGE_CLASSES="tests"
+
+pr_class() (
+    LC_ALL=C
+    rc=0
+    out=$(trust_path_check "$1" "$2" "$3" "$4" "$5") || rc=$?
+    case "$rc:${out%% *}" in
+        0:none|0:hit|0:not-adopted|2:anchor) ;;
+        *) exit 1 ;;
+    esac
+    [ "$rc:${out%% *}" = 0:none ] || { printf 'trust\n'; exit 0; }
+    files=$(pr_files "$1" "$2" "$3") || exit 1
+    paths=$(printf '%s\n' "$files" | tr '\t' '\n' | grep -v '^$')
+    class=code
+    if [ -n "$paths" ] && ! grep -q '^docs/' <<< "$paths" \
+        && ! grep -qvE '^scripts/evidence/drivers/|(^|/)(test|tests|fixtures)/|(^|/)test[-_][^/]*$|\.test\.[^./]+$' <<< "$paths"; then
+        class=tests
+    fi
+    printf '%s\n' "$class"
+)
+
 trust_path_check() (
     tp_nwo=$1 tp_pr=$2 tp_sha=$3 tp_branch=$4 anchor=$5 gh_bin=${GH:-gh}
     unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
@@ -1451,26 +1555,7 @@ EOF
     [ -s "$tmp" ] || refuse list "scripts/ci/ci-trust-paths.txt on $tp_branch has no patterns"
     grep -E -f "$tmp" </dev/null >/dev/null 2>&1
     [ "$?" -eq 2 ] && refuse list "scripts/ci/ci-trust-paths.txt on $tp_branch has an invalid pattern"
-    pr_jq='"\(.head.sha)|\(.changed_files)"'
-    meta=$("$gh_bin" api "repos/$tp_nwo/pulls/$tp_pr" --jq "$pr_jq" 2>/dev/null) \
-        || refuse files "cannot read PR #$tp_pr's head and changed-file count"
-    [ "${meta%%|*}" = "$tp_sha" ] || refuse files "PR #$tp_pr's head is ${meta%%|*}, not the certified $tp_sha"
-    count=${meta#*|}
-    case "$count" in ''|*[!0-9]*) refuse files "PR #$tp_pr's changed-file count is unreadable" ;; esac
-    files=$("$gh_bin" api "repos/$tp_nwo/pulls/$tp_pr/files" --paginate \
-        --jq '.[] | [.filename, (.previous_filename // "")] | @tsv' 2>/dev/null) \
-        || refuse files "cannot list PR #$tp_pr's changed files"
-    listed=0; rows=0
-    if [ -n "$files" ]; then
-        rows=$(printf '%s\n' "$files" | wc -l | tr -d ' ')
-        listed=$(printf '%s\n' "$files" | cut -f1 | LC_ALL=C sort -u | wc -l | tr -d ' ')
-    fi
-    [ "$rows" -lt 3000 ] \
-        || refuse files "PR #$tp_pr's files listing reached its 3000-row cap, so it may be truncated"
-    [ "$listed" -eq "$count" ] \
-        || refuse files "listed $listed of PR #$tp_pr's $count changed files (the listing stops at 3000)"
-    meta=$("$gh_bin" api "repos/$tp_nwo/pulls/$tp_pr" --jq "$pr_jq" 2>/dev/null) || meta=""
-    [ "${meta%%|*}" = "$tp_sha" ] || refuse files "PR #$tp_pr's head moved while its files were listed"
+    files=$(pr_files "$tp_nwo" "$tp_pr" "$tp_sha") || { printf '%s\n' "$files"; exit 2; }
     hit=$(printf '%s\n' "$files" | tr '\t' '\n' | grep -v '^$' | grep -E -f "$tmp" | head -n 1)
     if [ -z "$hit" ]; then
         core_check "$(printf '%s\n' "$files" | tr '\t' '\n')"

@@ -81,7 +81,7 @@ and their rows are paraphrased one-liners rather than verbatim frontmatter
 > [marketplace/plugins/lean-skills/README.md](../marketplace/plugins/lean-skills/README.md)
 > and its `VENDORED.md` instead. This carve-out covers every companion file
 > under a vendored skill's own directory too (e.g. `executing-plans/scripts/`,
-> `subagent-driven-development/scripts/` (its `sdd-repo` helper came with superpowers 7.0.2), `subagent-driven-development/references/`, `writing-skills/references/`, `brainstorming/builder-check-prompt.md`) — an upstream re-vendor
+> `subagent-driven-development/scripts/` (its `sdd-repo` helper came with superpowers 7.0.2), `subagent-driven-development/references/` (superpowers 7.1.0 added `branch-guard.md`), `writing-skills/references/`, `brainstorming/builder-check-prompt.md`) — an upstream re-vendor
 > can add or remove one without a catalog edit, since none of them are himmel
 > slash commands.
 
@@ -100,7 +100,8 @@ and their rows are paraphrased one-liners rather than verbatim frontmatter
 > **Not itemized: `marketplace/plugins/humanizer/skills/`**.
 > One vendored `blader/humanizer` skill, `disable-model-invocation: true`
 > (`/humanizer`): typed by the operator, no `commands/` directory, on in no
-> profile. See
+> profile. Its pattern catalog is in three `references/` files the skill reads on
+> demand. See
 > [marketplace/plugins/humanizer/README.md](../marketplace/plugins/humanizer/README.md).
 
 > **Not itemized: `marketplace/plugins/shadcn-mcp/skills/`**.
@@ -233,11 +234,12 @@ slash alias exists).
 | qmd (qmd) | Search indexed local Markdown notes and documentation with QMD. Model-invoked; the `qmd` plugin is in the base set. |
 | domain-modeling (domain-modeling) | Sharpen the project domain model when the discussion is about codebase terminology or edits `docs/glossary.md`. Model-invoked; enabled in the `design` profile. |
 | higgsfield-prompting (higgsfield-prompting) | General and per-model Higgsfield CLI prompting guide (Seedance, Kling, MAGI-2, HappyWan/Wan, Cinema Studio/Soul, Nano Banana, Veo, Grok, FLUX, Seedream). Model-invoked; enabled in `design-imagegen` and loaded on Antigravity and Codex design/creative profiles. |
+| add-model (himmel-ops) | Lean-invoke. Adds, re-pins or retires a model across the model list, price table, lanes, launchers, prompting guidance and docs, with the suites that verify it. |
 | effort-assess (himmel-ops) | PILOT. Reference-class estimate for one ticket (median, sigma, mean, P80, P30..P70 band, alternatives) that refuses an estimate failing the DoD checklist, plus a version mode (Fenton-Wilkinson P80/P90 with a seeded Monte Carlo cross-check). All numbers in `effort-model.json`. |
 | release-manager (himmel-ops) | For the release-manager session only. Rules every placement request into a release (INTAKE, REVERSION, DISCHARGE) through `jira release`, and writes STATUS, BURN-DOWN and READY reports. No count gates. |
 | pr-check (himmel-ops) | Runs himmel's CR review on the current branch from an adopted repo's session, where the project command `/pr-check` is not loaded. Reads the runbook through `HIMMEL_REPO`; with no CR marker on the adopter lane it reviews against `origin/<base>`, and on the default branch step 0 still refuses. |
 | ticket-standard (himmel-ops) | Lean-invoke. Checks a ticket draft for Impact, What, Why, Plan, DoD, Proof and Agent detail; a Task, Story or Bug that fails is refused and parked in an intake queue, Epic, Subtask and a missing Sector only warn. |
-| docs-reviewer (himmel-ops) | Lean-invoke, opus high. Reviews a docs PR or diff against the operator's own past docs remarks (the `remarks.tsv` table, verbatim quotes), lists the code changes each finding implies, and records a new remark as a candidate row, active after one confirmation. The judge runs it once at the READY head and holds the answer to 3 KB with `fit_answer.py`. `docs_remarks.py harvest` drafts candidate rows from recorded remarks; `scope` is the lint job's advisory step. |
+| docs-reviewer (himmel-ops) | Lean-invoke, opus medium. Reviews a docs PR or diff against the operator's own past docs remarks (the `remarks.tsv` table, verbatim quotes), lists the code changes each finding implies, and records a new remark as a candidate row, active after one confirmation. The judge runs it once at the READY head and holds the answer to 3 KB with `fit_answer.py`. `docs_remarks.py harvest` drafts candidate rows from recorded remarks; `scope` is the lint job's advisory step. |
 | bus (himmel-bus) | Protocol card for himmel-bus messages: `send(to, b, re=n)` / `read(n)`, the `bus #n from <name>:` vs `bus #n data from <name>:` trust split, the 1500-byte ruling cap, and `bus wait` for holding. Bus wiring grants the MCP server and its tool permissions only; the skill itself loads when the himmel-bus@himmel plugin is enabled separately. |
 | vault-lint (obsidian-triage) | Filesystem-only, report-only vault health lint — a single deterministic Python pass that converges on large PARA vaults (orphans, broken wikilinks, audit). Vault-agnostic. |
 | luna-vitals-extract (obsidian-triage) | Backfill salus health series for one vault time-bucket — extracts (date, metric, value) tuples via the luna-vitals CLI + an LLM prose pass, writing one per-bucket review artifact. Single-writer; never writes 50-Vitals/ directly. |

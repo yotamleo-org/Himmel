@@ -1,0 +1,33 @@
+; macos-sandbox.sb - the deny-by-default Seatbelt profile record.sh loads on Darwin.
+; Parameter RUN is the recording's run dir and must equal its own realpath.
+; Rule order matters: the last matching rule wins, so the root denies come before the RUN allows.
+; Every deny carries no-report: a denied call that reports to sandboxd can stall the guest's first
+; getpwuid_r in dyld for minutes on a busy host, and nothing reads those reports.
+(version 1)
+(deny default (with no-report))
+(define (guest-dir name) (string-append (param "RUN") "/" name))
+(define (guest-tmp) (guest-dir "tmp"))
+(define (guest-work) (guest-dir "work"))
+(define (guest-home) (guest-dir "home"))
+(define (guest-ev) (guest-dir "ev"))
+(allow process-fork)
+(allow process-exec* (subpath "/opt/homebrew") (subpath "/usr/bin") (subpath "/bin") (subpath "/usr/libexec") (subpath "/Library/Developer/CommandLineTools") (subpath (guest-work)) (subpath (guest-ev)))
+(deny process-exec* (with no-report) (literal "/usr/bin/osascript") (literal "/usr/bin/open") (literal "/bin/launchctl") (literal "/usr/bin/sudo") (literal "/usr/bin/pbcopy") (literal "/usr/bin/pbpaste") (literal "/usr/bin/say") (literal "/usr/bin/security"))
+(allow signal (target self))
+(allow process-info* (target self))
+(deny process-info* (with no-report) (target others))
+(allow sysctl-read)
+(deny sysctl-read (with no-report) (sysctl-name-prefix "kern.proc") (sysctl-name-prefix "kern.procargs") (sysctl-name-prefix "kern.procname"))
+(allow system-info)
+(allow mach-lookup (global-name "com.apple.system.opendirectoryd.libinfo"))
+(allow file-read-metadata)
+(allow file-read-data (literal "/"))
+(allow file-read* (subpath "/usr") (subpath "/bin") (subpath "/System") (subpath "/Library/Apple") (subpath "/private/var/db/dyld") (subpath "/private/var/db/timezone") (subpath "/opt/homebrew") (subpath "/private/etc") (subpath "/dev") (subpath "/Library/Developer/CommandLineTools") (literal "/private/var/db/xcode_select_link"))
+(allow file-write* (literal "/dev/null") (literal "/dev/dtracehelper") (literal "/dev/tty") (literal "/dev/zero"))
+(allow file-ioctl (literal "/dev/dtracehelper"))
+(deny file* (with no-report) (subpath "/Users") (subpath "/private/tmp") (subpath "/private/var/folders"))
+(allow file* (subpath (guest-work)) (subpath (guest-home)) (subpath (guest-tmp)))
+(allow file-read* (subpath (guest-ev)))
+(allow network-bind (local unix-socket (subpath (guest-tmp))))
+(allow network-inbound (local unix-socket (subpath (guest-tmp))))
+(allow network-outbound (remote unix-socket (subpath (guest-tmp))))

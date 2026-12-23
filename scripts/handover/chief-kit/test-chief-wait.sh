@@ -81,6 +81,12 @@ tick_line() {
 }
 reset_stub() { rm -f "$STUB/tick.rc" "$STUB/tick.blip" "$STUB/tick.churn" "$STUB/tick.sleep" "$STUB/tick.failafter" "$STUB/tick.ignoreterm"; tick_line "N1:FRESH" "ok"; printf 'PROCEED\n' > "$STUB/bank"; }
 
+load_scale() {
+    awk -v n="$(nproc)" '{ s = $1 / n; if (s < 1) s = 1; if (s > 8) s = 8; printf "%.2f", s }' /proc/loadavg 2>/dev/null || echo 1  # gnu-ok: Linux-only kit
+}
+scaled() { awk -v v="$1" -v s="$(load_scale)" 'BEGIN { printf "%.1f", v * s }'; }
+scaled_n() { awk -v v="$1" -v s="$(load_scale)" 'BEGIN { printf "%d", v * s }'; }
+
 wait_hb() {
     n=0
     while [ "$n" -lt 600 ]; do
@@ -92,7 +98,8 @@ wait_hb() {
 }
 wait_exit() { wait_exit_for "$1" 80; }
 wait_exit_for() {
-    local max_tenths="$2"
+    local max_tenths
+    max_tenths="$(scaled_n "$2")"
     n=0
     while [ "$n" -lt "$max_tenths" ]; do
         if ! kill -0 "$1" 2>/dev/null; then wait "$1"; rc=$?; return; fi
@@ -141,9 +148,10 @@ ws_acts() { grep -c . "$STUB/silent-act.log" 2>/dev/null || true; }
 reset_stub
 
 tl_line() {
-    local inbox="$1" n=0; shift
-    start "$inbox" "$WORK/tl.out" "$@"
-    while [ "$n" -lt 80 ] && ! grep -q . "$inbox.wait.ticklog" 2>/dev/null; do sleep 0.1; n=$((n + 1)); done
+    local inbox="$1" n=0 max; shift
+    max="$(scaled_n 80)"
+    CHIEF_WAIT_INTERVAL=3600 start "$inbox" "$WORK/tl.out" "$@"
+    while [ "$n" -lt "$max" ] && ! grep -q . "$inbox.wait.ticklog" 2>/dev/null; do sleep 0.1; n=$((n + 1)); done
     stop_waiter "$WPID"
     head -n 1 "$inbox.wait.ticklog" 2>/dev/null || true  # swallow-ok: no log file is the RED reading, shown by the row's check
 }
@@ -525,8 +533,9 @@ stuck_run() {
     bash "$WAIT" "$I" "$@" > "$WORK/$c.out" 2>"$WORK/$c.err" &
     WPID=$!
     if ! wait_hb "$I" && kill -0 "$WPID" 2>/dev/null; then fail "($c) no baseline heartbeat"; fi
-    n=0; while [ ! -s "$STUB/pagek" ] && [ "$n" -lt 40 ]; do sleep 0.1; n=$((n + 1)); done
-    sleep 1.5
+    local max; max="$(scaled_n 40)"
+    n=0; while [ ! -s "$STUB/pagek" ] && kill -0 "$WPID" 2>/dev/null && [ "$n" -lt "$max" ]; do sleep 0.1; n=$((n + 1)); done
+    sleep "$(scaled 1.5)"
     stop_waiter "$WPID"
 }
 hask_wake() { grep '^WAKE ' "$WORK/$1.out" 2>/dev/null | cut -d' ' -f1-3 | paste -sd, -; }
@@ -954,7 +963,7 @@ wait_hb "$I" || fail "(dr5) no baseline heartbeat"
 check "(dr5) a day marker that cannot be claimed wakes nothing" "running" "$(dr_alive)"
 stop_waiter "$WPID"
 
-rm -rf "$TICK_STATE_DIR"; mkdir -p "$TICK_STATE_DIR" "$WORK/dr6/consoles"
+export TICK_STATE_DIR="$WORK/dr6-state"; mkdir -p "$TICK_STATE_DIR" "$WORK/dr6/consoles"
 : > "$WORK/dr6/consoles/chief-a.md"; : > "$WORK/dr6/consoles/chief-b.md"
 dr_tick 2
 start "$WORK/dr6/consoles/chief-a.md" "$WORK/dr6a.out"

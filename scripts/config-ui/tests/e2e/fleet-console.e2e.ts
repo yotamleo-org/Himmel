@@ -39,7 +39,7 @@ test("the AG-UI rail holds no filter input and no session tree; the page holds t
   h = await bootAgui("", { fleet: true });
   await page.goto(h.url);
   await expect(page.locator(".fleet-row").first()).toBeVisible();
-  const rail = page.locator("aside.rail");
+  const rail = page.locator("header.w21-top");
   await expect(rail.locator("nav.pages a")).not.toHaveCount(0);
   await expect(rail.locator(RAIL_STRAYS)).toHaveCount(0);
   await expect(page.getByRole("navigation", { name: "Chiefs" })).toHaveCount(0);
@@ -50,10 +50,10 @@ test("a stray details element in the rail body fails the rail check, the header'
   test.skip(noDist, NO_DIST);
   h = await bootAgui("", { fleet: true });
   await page.goto(h.url);
-  const rail = page.locator("aside.rail");
+  const rail = page.locator("header.w21-top");
   await expect(rail.locator("#top details")).toHaveCount(1);
   await expect(rail.locator(RAIL_STRAYS)).toHaveCount(0);
-  await page.evaluate(() => document.querySelector("aside.rail nav.pages")!.insertAdjacentHTML("afterend", "<details><summary>stray</summary></details>"));
+  await page.evaluate(() => document.querySelector("header.w21-top nav.pages")!.insertAdjacentHTML("afterend", "<details><summary>stray</summary></details>"));
   await expect(rail.locator(RAIL_STRAYS)).toHaveCount(1);
 });
 
@@ -91,8 +91,8 @@ test("the AG-UI Fleet rail lists the same page ids as the console rail on Board"
   await page.goto(`${origin}/${hash}&page=board`);
   await fleetPage.goto(h.url);
   await settled;
-  await expect(page.locator("nav.pages a[data-page]").first()).toBeVisible();
-  await expect(fleetPage.locator("nav.pages a[data-page]").first()).toBeVisible();
+  await expect(page.locator("nav.pages a[data-page]:visible").first()).toBeVisible();
+  await expect(fleetPage.locator("nav.pages a[data-page]:visible").first()).toBeVisible();
   const consoleIds = await ids(page);
   expect(consoleIds).toContain("fleet");
   await expect.poll(() => ids(fleetPage)).toBe(consoleIds);

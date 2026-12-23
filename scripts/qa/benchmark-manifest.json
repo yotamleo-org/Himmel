@@ -1,0 +1,898 @@
+{
+  "v": 1,
+  "frozen": "2026-12-23",
+  "cases": [
+    {
+      "id": "page-ci-state",
+      "kind": "bug",
+      "level": "Q1",
+      "class": "live-truth",
+      "family": "status-page",
+      "root": "page-ci-state",
+      "surface": [
+        "scripts/config-ui/status-model.ts",
+        "scripts/config-ui/status-db.ts"
+      ],
+      "defect": {
+        "commit": "9d07d016a95c8049341bdbd4c4a7d7cb71e72456",
+        "pr": 7929
+      },
+      "fix": null,
+      "title": "The page counts no failing check while many open pull requests are red",
+      "repro": {
+        "cmd": "open the Status page on a snapshot with failing pull requests and compare \"CI failing\" with truth.json prs.failing",
+        "expected": "the count equals prs.failing, or the page says CI is not known",
+        "actual": "0 shown, 20 of 33 open pull requests had a failed check",
+        "control": "the Done count equals the tracker copy"
+      },
+      "in_sample": false,
+      "incumbent": {
+        "tests": "missed",
+        "review": "missed",
+        "judge": "missed"
+      },
+      "status": "recorded",
+      "found_by": "the read-only page audit of 22 December 2026",
+      "selector": "hit"
+    },
+    {
+      "id": "page-needs-you-duplicates",
+      "kind": "bug",
+      "level": "Q1",
+      "class": "live-truth",
+      "family": "status-page",
+      "root": "page-needs-you-duplicates",
+      "surface": [
+        "scripts/config-ui/status-model.ts"
+      ],
+      "defect": {
+        "commit": "9d07d016a95c8049341bdbd4c4a7d7cb71e72456",
+        "pr": 7929
+      },
+      "fix": null,
+      "title": "Needs you lists delivery receipts and a closed item as waiting work",
+      "repro": {
+        "cmd": "open Needs you on a snapshot whose owed ledger has repeat rows and closed rows",
+        "expected": "one row for each open item: truth.json owed.open",
+        "actual": "10 rows for 7 open items",
+        "control": "an open item with no receipt is shown once"
+      },
+      "in_sample": false,
+      "incumbent": {
+        "tests": "missed",
+        "review": "missed",
+        "judge": "missed"
+      },
+      "status": "recorded",
+      "found_by": "the read-only page audit of 22 December 2026",
+      "selector": "hit"
+    },
+    {
+      "id": "page-false-no-ticket",
+      "kind": "bug",
+      "level": "Q1",
+      "class": "live-truth",
+      "family": "status-page",
+      "root": "page-false-no-ticket",
+      "surface": [
+        "scripts/config-ui/status-model.ts"
+      ],
+      "defect": {
+        "commit": "9d07d016a95c8049341bdbd4c4a7d7cb71e72456",
+        "pr": 7929
+      },
+      "fix": null,
+      "title": "The bell says every open pull request has no ticket or agent",
+      "repro": {
+        "cmd": "read the bell on a snapshot and compare it with truth.json prs.orphan",
+        "expected": "only pull requests without a ticket are listed",
+        "actual": "all 33 open pull requests listed",
+        "control": "a pull request with a live record is not listed"
+      },
+      "in_sample": false,
+      "incumbent": {
+        "tests": "missed",
+        "review": "missed",
+        "judge": "missed"
+      },
+      "status": "recorded",
+      "found_by": "the read-only page audit of 22 December 2026",
+      "selector": "hit"
+    },
+    {
+      "id": "tool-health-hang",
+      "kind": "bug",
+      "level": "Q1",
+      "class": "environment",
+      "family": "tool-health",
+      "root": "tool-health-hang",
+      "surface": [
+        "scripts/config-ui/server.ts"
+      ],
+      "defect": {
+        "commit": "8baf065f0a81ad6021d90d664b44bfa5920b1c61",
+        "pr": null
+      },
+      "fix": null,
+      "title": "The tool health route does not answer on real station data",
+      "repro": {
+        "cmd": "request the tool health route with a 60 s limit on a full-size snapshot",
+        "expected": "an answer inside the limit",
+        "actual": "no byte in 255 s, 45 s and 60 s",
+        "control": "the status route answers on the same server"
+      },
+      "in_sample": false,
+      "incumbent": {
+        "tests": "missed",
+        "review": "missed",
+        "judge": "missed"
+      },
+      "status": "recorded",
+      "found_by": "the read-only page audit of 22 December 2026",
+      "selector": "hit"
+    },
+    {
+      "id": "fleet-reload",
+      "kind": "bug",
+      "level": "Q1",
+      "class": "environment",
+      "family": "fleet-reload",
+      "root": "fleet-reload",
+      "surface": [
+        "scripts/config-ui/public/app.js",
+        "scripts/config-ui/server.ts"
+      ],
+      "defect": {
+        "commit": "42e4a3be9e952c6e7a1af87bd5d70c55ed73544c",
+        "pr": null
+      },
+      "fix": {
+        "commit": "f570c19ffee3c64630d35d72b11b2cd381f2abb0",
+        "pr": 4986
+      },
+      "title": "Fleet does not stay open after a page refresh",
+      "repro": {
+        "cmd": "open Fleet in a browser and reload the page",
+        "expected": "Fleet is still open",
+        "actual": "the reload leaves Fleet",
+        "control": "the same reload at the fix commit keeps Fleet open"
+      },
+      "in_sample": false,
+      "incumbent": {
+        "tests": "unknown",
+        "review": "unknown",
+        "judge": "unknown"
+      },
+      "status": "recorded",
+      "found_by": "operator use",
+      "selector": "hit"
+    },
+    {
+      "id": "queue-lock-release-race",
+      "kind": "bug",
+      "level": "Q2",
+      "class": "ordering",
+      "family": "queue-lock",
+      "root": "queue-lock-release-race",
+      "surface": [
+        "scripts/handover/queue-lock.sh"
+      ],
+      "defect": {
+        "commit": "efa023b4c30040cf4211f4c7d92ea106f379385d",
+        "pr": null
+      },
+      "fix": {
+        "commit": "3ddc8436a0e6265f44e4b754d438847d87d0bdcd",
+        "pr": 4322
+      },
+      "title": "A release deletes the lock a new holder just finished",
+      "repro": {
+        "cmd": "bash scripts/handover/test-queue-lock.sh",
+        "expected": "the new holder keeps its lock",
+        "actual": "the old token deletes it",
+        "control": "the same suite passes at the fix commit"
+      },
+      "in_sample": true,
+      "incumbent": {
+        "tests": "unknown",
+        "review": "unknown",
+        "judge": "unknown"
+      },
+      "status": "recorded",
+      "found_by": "the formal check pilot",
+      "selector": "hit"
+    },
+    {
+      "id": "queue-lock-apple-int",
+      "kind": "bug",
+      "level": "Q2",
+      "class": "environment",
+      "family": "queue-lock-signal",
+      "root": "queue-lock-apple-int",
+      "surface": [
+        "scripts/handover/queue-lock.sh"
+      ],
+      "defect": {
+        "commit": "017c21dd40379e6fe2b0b8e3a2a951e67842f481",
+        "pr": 5575
+      },
+      "fix": {
+        "commit": "2fd6b521437762699df7afc07e2b3435105689d6",
+        "pr": 5584
+      },
+      "title": "A forced release under Apple bash 3.2 swallows the interrupt",
+      "repro": {
+        "cmd": "on a Mac, send INT during a forced release under /bin/bash and read the caller exit",
+        "expected": "the caller dies from INT",
+        "actual": "the caller carries on",
+        "control": "the same signal at the fix commit ends the caller"
+      },
+      "in_sample": false,
+      "incumbent": {
+        "tests": "unknown",
+        "review": "unknown",
+        "judge": "unknown"
+      },
+      "status": "recorded",
+      "found_by": "the macOS suite",
+      "selector": "hit"
+    },
+    {
+      "id": "ci-lease-1",
+      "kind": "bug",
+      "level": "Q2",
+      "class": "ordering",
+      "family": "ci-lease",
+      "root": "ci-lease-1",
+      "surface": [
+        "scripts/ci-orchestrator/src/lease.ts",
+        "scripts/ci-orchestrator/src/ledger.ts",
+        "scripts/ci-orchestrator/src/scheduler.ts"
+      ],
+      "defect": {
+        "commit": "604363046eda2cea8bdd7190cb91deb0cc425225",
+        "pr": null
+      },
+      "fix": {
+        "commit": "9dd2a96bded4306fb55d7616d754a61173e4b9af",
+        "pr": 4406
+      },
+      "title": "CI lease counterexample 1: a second runner is granted a job that is still running",
+      "repro": {
+        "cmd": "cd scripts/ci-orchestrator && npm test",
+        "expected": "each job has one claimant for its whole life",
+        "actual": "the suite of the fix fails on the parent commit",
+        "control": "the same suite passes at the fix commit"
+      },
+      "in_sample": true,
+      "incumbent": {
+        "tests": "unknown",
+        "review": "unknown",
+        "judge": "unknown"
+      },
+      "status": "recorded",
+      "found_by": "the model check of 31 October 2026",
+      "selector": "hit"
+    },
+    {
+      "id": "ci-lease-2",
+      "kind": "bug",
+      "level": "Q2",
+      "class": "ordering",
+      "family": "ci-lease",
+      "root": "ci-lease-2",
+      "surface": [
+        "scripts/ci-orchestrator/src/lease.ts",
+        "scripts/ci-orchestrator/src/ledger.ts",
+        "scripts/ci-orchestrator/src/scheduler.ts"
+      ],
+      "defect": {
+        "commit": "604363046eda2cea8bdd7190cb91deb0cc425225",
+        "pr": null
+      },
+      "fix": {
+        "commit": "9dd2a96bded4306fb55d7616d754a61173e4b9af",
+        "pr": 4406
+      },
+      "title": "CI lease counterexample 2: the completion route trusts any caller",
+      "repro": {
+        "cmd": "cd scripts/ci-orchestrator && npm test",
+        "expected": "each job has one claimant for its whole life",
+        "actual": "the suite of the fix fails on the parent commit",
+        "control": "the same suite passes at the fix commit"
+      },
+      "in_sample": true,
+      "incumbent": {
+        "tests": "unknown",
+        "review": "unknown",
+        "judge": "unknown"
+      },
+      "status": "recorded",
+      "found_by": "the model check of 31 October 2026",
+      "selector": "hit"
+    },
+    {
+      "id": "ci-lease-3",
+      "kind": "bug",
+      "level": "Q2",
+      "class": "ordering",
+      "family": "ci-lease",
+      "root": "ci-lease-3",
+      "surface": [
+        "scripts/ci-orchestrator/src/lease.ts",
+        "scripts/ci-orchestrator/src/ledger.ts",
+        "scripts/ci-orchestrator/src/scheduler.ts"
+      ],
+      "defect": {
+        "commit": "604363046eda2cea8bdd7190cb91deb0cc425225",
+        "pr": null
+      },
+      "fix": {
+        "commit": "9dd2a96bded4306fb55d7616d754a61173e4b9af",
+        "pr": 4406
+      },
+      "title": "CI lease counterexample 3: a dispatch is appended from a stale snapshot",
+      "repro": {
+        "cmd": "cd scripts/ci-orchestrator && npm test",
+        "expected": "each job has one claimant for its whole life",
+        "actual": "the suite of the fix fails on the parent commit",
+        "control": "the same suite passes at the fix commit"
+      },
+      "in_sample": true,
+      "incumbent": {
+        "tests": "unknown",
+        "review": "unknown",
+        "judge": "unknown"
+      },
+      "status": "recorded",
+      "found_by": "the model check of 31 October 2026",
+      "selector": "hit"
+    },
+    {
+      "id": "ci-lease-4",
+      "kind": "bug",
+      "level": "Q2",
+      "class": "ordering",
+      "family": "ci-lease",
+      "root": "ci-lease-4",
+      "surface": [
+        "scripts/ci-orchestrator/src/lease.ts",
+        "scripts/ci-orchestrator/src/ledger.ts",
+        "scripts/ci-orchestrator/src/scheduler.ts"
+      ],
+      "defect": {
+        "commit": "604363046eda2cea8bdd7190cb91deb0cc425225",
+        "pr": null
+      },
+      "fix": {
+        "commit": "9dd2a96bded4306fb55d7616d754a61173e4b9af",
+        "pr": 4406
+      },
+      "title": "CI lease counterexample 4: the lease expires while the dispatch is awaited",
+      "repro": {
+        "cmd": "cd scripts/ci-orchestrator && npm test",
+        "expected": "each job has one claimant for its whole life",
+        "actual": "the suite of the fix fails on the parent commit",
+        "control": "the same suite passes at the fix commit"
+      },
+      "in_sample": true,
+      "incumbent": {
+        "tests": "unknown",
+        "review": "unknown",
+        "judge": "unknown"
+      },
+      "status": "recorded",
+      "found_by": "the model check of 31 October 2026",
+      "selector": "hit"
+    },
+    {
+      "id": "two-chiefs-one-ticket",
+      "kind": "bug",
+      "level": "Q2",
+      "class": "ordering",
+      "family": "chief-lock",
+      "root": "two-chiefs-one-ticket",
+      "surface": [
+        "scripts/handover/chief-kit/next-dispatchable.sh",
+        "scripts/handover/headed-arm.sh"
+      ],
+      "defect": {
+        "commit": "6bebf73c36a48868738c6f8b6a1debf9e55accaf",
+        "pr": null
+      },
+      "fix": {
+        "commit": "af9a5f1040273bf240bc1f3a849559533f68e5d0",
+        "pr": 4411
+      },
+      "title": "Two chiefs on one chain arm workers on the same ticket",
+      "repro": {
+        "cmd": "bash scripts/handover/chief-kit/test-next-dispatchable.sh",
+        "expected": "the ticket reads as taken",
+        "actual": "the second chief is offered the ticket",
+        "control": "the same suite passes at the fix commit"
+      },
+      "in_sample": true,
+      "incumbent": {
+        "tests": "unknown",
+        "review": "unknown",
+        "judge": "unknown"
+      },
+      "status": "recorded",
+      "found_by": "the model check of 31 October 2026",
+      "selector": "hit"
+    },
+    {
+      "id": "forged-inbox-message",
+      "kind": "bug",
+      "level": "Q2",
+      "class": "ordering",
+      "family": "retask-inbox",
+      "root": "forged-inbox-message",
+      "surface": [
+        "scripts/hooks/claudex-inbox-hook.sh",
+        "scripts/handover/chief-kit/inbox-send.sh"
+      ],
+      "defect": {
+        "commit": "9dd2a96bded4306fb55d7616d754a61173e4b9af",
+        "pr": null
+      },
+      "fix": {
+        "commit": "a4d4e0092a89e9445a586c54f2591083dc437a4a",
+        "pr": 4407
+      },
+      "title": "A forged scope change in a worker inbox is accepted",
+      "repro": {
+        "cmd": "bash scripts/handover/chief-kit/test-inbox-audit.sh",
+        "expected": "the forged message is refused",
+        "actual": "it is delivered",
+        "control": "the same suite passes at the fix commit"
+      },
+      "in_sample": true,
+      "incumbent": {
+        "tests": "unknown",
+        "review": "unknown",
+        "judge": "unknown"
+      },
+      "status": "recorded",
+      "found_by": "the model check of 31 October 2026",
+      "selector": "hit"
+    },
+    {
+      "id": "fleet-fill-unknown-overlap",
+      "kind": "bug",
+      "level": "Q3",
+      "class": "seam",
+      "family": "fleet-fill",
+      "root": "fleet-fill-unknown-overlap",
+      "surface": [
+        "scripts/handover/chief-kit/fill_pool.py",
+        "scripts/handover/chief-kit/next-dispatchable.sh"
+      ],
+      "defect": {
+        "commit": "8baf065f0a81ad6021d90d664b44bfa5920b1c61",
+        "pr": null
+      },
+      "fix": null,
+      "title": "One worker with unknown files stops the whole fleet fill",
+      "repro": {
+        "cmd": "parse_listing() on a one-candidate listing with an \"overlap unknown\" line",
+        "expected": "1 candidate: the producer says the line gates no row",
+        "actual": "0 candidates and a stop",
+        "control": "the listing without that line gives 1 candidate"
+      },
+      "in_sample": true,
+      "incumbent": {
+        "tests": "unknown",
+        "review": "unknown",
+        "judge": "unknown"
+      },
+      "status": "recorded",
+      "found_by": "proof-drain wave 11",
+      "selector": "miss"
+    },
+    {
+      "id": "chief-load-no-caller",
+      "kind": "bug",
+      "level": "Q3",
+      "class": "no-caller",
+      "family": "chief-load",
+      "root": "chief-load-no-caller",
+      "surface": [
+        "scripts/observability/station-state-pulse.sh"
+      ],
+      "defect": {
+        "commit": "8baf065f0a81ad6021d90d664b44bfa5920b1c61",
+        "pr": null
+      },
+      "fix": null,
+      "title": "No production path writes the thread row of a chief",
+      "repro": {
+        "cmd": "run the pulse once and count the thread rows it wrote",
+        "expected": "one row for each chief thread",
+        "actual": "0 rows",
+        "control": "the explicit thread close form writes 1 row"
+      },
+      "in_sample": true,
+      "incumbent": {
+        "tests": "unknown",
+        "review": "unknown",
+        "judge": "unknown"
+      },
+      "status": "recorded",
+      "found_by": "proof-drain wave 11",
+      "selector": "miss"
+    },
+    {
+      "id": "alert-row-per-pass",
+      "kind": "bug",
+      "level": "Q3",
+      "class": "ordering",
+      "family": "alert-rows",
+      "root": "alert-row-per-pass",
+      "surface": [
+        "scripts/lib/config-audit.sh"
+      ],
+      "defect": {
+        "commit": "8baf065f0a81ad6021d90d664b44bfa5920b1c61",
+        "pr": null
+      },
+      "fix": null,
+      "title": "An alert that reaches no sink adds one row on every pass",
+      "repro": {
+        "cmd": "run the watch three times with a failing sink and count rows",
+        "expected": "1 row",
+        "actual": "4 rows",
+        "control": "with a working sink a repeat pass adds none"
+      },
+      "in_sample": true,
+      "incumbent": {
+        "tests": "unknown",
+        "review": "unknown",
+        "judge": "unknown"
+      },
+      "status": "recorded",
+      "found_by": "proof-drain wave 11",
+      "selector": "miss"
+    },
+    {
+      "id": "bypass-full-fleet",
+      "kind": "bug",
+      "level": "Q3",
+      "class": "seam",
+      "family": "bypass-preflight",
+      "root": "bypass-full-fleet",
+      "surface": [
+        "scripts/station-ops/bypass-launchd.sh"
+      ],
+      "defect": {
+        "commit": "8baf065f0a81ad6021d90d664b44bfa5920b1c61",
+        "pr": null
+      },
+      "fix": null,
+      "title": "A go code is spent on a full fleet",
+      "repro": {
+        "cmd": "ask the bypass server for a launch with the fleet at 2 of 2",
+        "expected": "refused before the ask",
+        "actual": "the go is taken, then the launch is refused",
+        "control": "with room the same request launches"
+      },
+      "in_sample": true,
+      "incumbent": {
+        "tests": "unknown",
+        "review": "unknown",
+        "judge": "unknown"
+      },
+      "status": "recorded",
+      "found_by": "proof-drain wave 7",
+      "selector": "hit"
+    },
+    {
+      "id": "bypass-model-ids",
+      "kind": "bug",
+      "level": "Q3",
+      "class": "environment",
+      "family": "bypass-models",
+      "root": "bypass-model-ids",
+      "surface": [
+        "scripts/station-ops/bypass-launchd.sh"
+      ],
+      "defect": {
+        "commit": "8baf065f0a81ad6021d90d664b44bfa5920b1c61",
+        "pr": null
+      },
+      "fix": null,
+      "title": "The bypass server refuses the current model ids",
+      "repro": {
+        "cmd": "ask the bypass server for the model named in its own route page",
+        "expected": "accepted",
+        "actual": "refused as malformed",
+        "control": "an older model id is accepted"
+      },
+      "in_sample": true,
+      "incumbent": {
+        "tests": "unknown",
+        "review": "unknown",
+        "judge": "unknown"
+      },
+      "status": "recorded",
+      "found_by": "proof-drain wave 7",
+      "selector": "hit"
+    },
+    {
+      "id": "bypass-no-fleet-record",
+      "kind": "bug",
+      "level": "Q3",
+      "class": "seam",
+      "family": "bypass-fleet-record",
+      "root": "bypass-no-fleet-record",
+      "surface": [
+        "scripts/station-ops/bypass-launchd.sh"
+      ],
+      "defect": {
+        "commit": "8baf065f0a81ad6021d90d664b44bfa5920b1c61",
+        "pr": null
+      },
+      "fix": null,
+      "title": "A chief with no fleet record loses its go",
+      "repro": {
+        "cmd": "ask for a launch from a chief that never had a fleet record",
+        "expected": "refused before the ask",
+        "actual": "the go is taken, then the launch fails",
+        "control": "a chief with a record and no manifest is refused first"
+      },
+      "in_sample": true,
+      "incumbent": {
+        "tests": "unknown",
+        "review": "unknown",
+        "judge": "unknown"
+      },
+      "status": "recorded",
+      "found_by": "proof-drain wave 7",
+      "selector": "hit"
+    },
+    {
+      "id": "step-grant-not-enforced",
+      "kind": "bug",
+      "level": "Q3",
+      "class": "no-caller",
+      "family": "step-grants",
+      "root": "step-grant-not-enforced",
+      "surface": [
+        "scripts/lanes/route.mjs"
+      ],
+      "defect": {
+        "commit": "8baf065f0a81ad6021d90d664b44bfa5920b1c61",
+        "pr": null
+      },
+      "fix": null,
+      "title": "Step grants are recorded and not enforced",
+      "repro": {
+        "cmd": "route with a grant that was never given",
+        "expected": "refused",
+        "actual": "accepted",
+        "control": "a route without a step is accepted"
+      },
+      "in_sample": true,
+      "incumbent": {
+        "tests": "unknown",
+        "review": "unknown",
+        "judge": "unknown"
+      },
+      "status": "recorded",
+      "found_by": "proof-drain wave 7",
+      "selector": "miss"
+    },
+    {
+      "id": "readiness-lease",
+      "kind": "bug",
+      "level": "Q3",
+      "class": "environment",
+      "family": "readiness",
+      "root": "readiness-lease",
+      "surface": [
+        "scripts/hooks/readiness-session.sh"
+      ],
+      "defect": {
+        "commit": "8baf065f0a81ad6021d90d664b44bfa5920b1c61",
+        "pr": null
+      },
+      "fix": null,
+      "title": "The readiness session never adopts its lease",
+      "repro": {
+        "cmd": "start a real session with the hook and read the lease owner",
+        "expected": "the session owns the lease",
+        "actual": "the hook refuses because the transcript does not exist yet",
+        "control": "a fixture with a transcript file adopts it"
+      },
+      "in_sample": true,
+      "incumbent": {
+        "tests": "unknown",
+        "review": "unknown",
+        "judge": "unknown"
+      },
+      "status": "recorded",
+      "found_by": "a live proof run",
+      "selector": "hit"
+    },
+    {
+      "id": "merge-ref-lag",
+      "kind": "bug",
+      "level": "Q3",
+      "class": "environment",
+      "family": "merge-ref",
+      "root": "merge-ref-lag",
+      "surface": [
+        "scripts/handover/merge-on-green.sh"
+      ],
+      "defect": {
+        "commit": "600893b91b83f086d2db43c1174d434bee8666fe",
+        "pr": null
+      },
+      "fix": {
+        "commit": "b1f760716716fc4630d80bdbbfef048154ffd888",
+        "pr": 7263
+      },
+      "title": "The merge helper reads a pull ref that GitHub has not updated yet",
+      "repro": {
+        "cmd": "not reconstructed",
+        "expected": "the pushed head",
+        "actual": "an older head",
+        "control": "not reconstructed"
+      },
+      "in_sample": false,
+      "incumbent": {
+        "tests": "unknown",
+        "review": "unknown",
+        "judge": "unknown"
+      },
+      "status": "quarantined",
+      "found_by": "origin unknown",
+      "selector": "miss"
+    },
+    {
+      "id": "clean-queue-lock-fixed",
+      "kind": "clean",
+      "level": "Q2",
+      "family": "queue-lock",
+      "surface": [
+        "scripts/handover/queue-lock.sh"
+      ],
+      "head": "3ddc8436a0e6265f44e4b754d438847d87d0bdcd",
+      "basis": "the repaired side of its pair",
+      "status": "recorded",
+      "matched_to": "queue-lock-release-race"
+    },
+    {
+      "id": "clean-ci-lease-fixed",
+      "kind": "clean",
+      "level": "Q2",
+      "family": "ci-lease",
+      "surface": [
+        "scripts/ci-orchestrator/src/lease.ts"
+      ],
+      "head": "9dd2a96bded4306fb55d7616d754a61173e4b9af",
+      "basis": "the repaired side of its pair",
+      "status": "recorded",
+      "matched_to": "ci-lease-1"
+    },
+    {
+      "id": "clean-fleet-fixed",
+      "kind": "clean",
+      "level": "Q1",
+      "family": "fleet-reload",
+      "surface": [
+        "scripts/config-ui/public/app.js",
+        "scripts/config-ui/server.ts"
+      ],
+      "head": "f570c19ffee3c64630d35d72b11b2cd381f2abb0",
+      "basis": "the repaired side of its pair",
+      "status": "recorded",
+      "matched_to": "fleet-reload"
+    },
+    {
+      "id": "clean-queue-lock-signal-fixed",
+      "kind": "clean",
+      "level": "Q2",
+      "family": "queue-lock-signal",
+      "surface": [
+        "scripts/handover/queue-lock.sh"
+      ],
+      "head": "2fd6b521437762699df7afc07e2b3435105689d6",
+      "basis": "the repaired side of its pair",
+      "status": "recorded",
+      "matched_to": "queue-lock-apple-int"
+    },
+    {
+      "id": "clean-ci-deps",
+      "kind": "clean",
+      "level": "Q2",
+      "family": "ci-deps",
+      "surface": [
+        "scripts/ci-orchestrator/package.json"
+      ],
+      "head": "3569dca1b82a0d922a798bda1c979abd4b4e3750",
+      "basis": "older than 30 days and no later fix names it; not replayed",
+      "status": "recorded",
+      "matched_to": "ci-lease-1"
+    },
+    {
+      "id": "clean-setup-guide",
+      "kind": "clean",
+      "level": "Q1",
+      "family": "setup-guide",
+      "surface": [
+        "scripts/config-ui/public/setup.js"
+      ],
+      "head": "54b6f01f83bb670ff98e32c316a227dd2e4eaf72",
+      "basis": "older than 30 days and no later fix names it; not replayed",
+      "status": "recorded",
+      "matched_to": "tool-health-hang"
+    },
+    {
+      "id": "clean-fourth-account",
+      "kind": "clean",
+      "level": "Q1",
+      "family": "fourth-account",
+      "surface": [
+        "scripts/config-ui/public/setup.js"
+      ],
+      "head": "91e635e51ee6f162ad50497f925fe06a49be589c",
+      "basis": "older than 30 days and no later fix names it; not replayed",
+      "status": "recorded",
+      "matched_to": "page-ci-state"
+    },
+    {
+      "id": "clean-bypass-macos",
+      "kind": "clean",
+      "level": "Q3",
+      "family": "bypass-macos",
+      "surface": [
+        "scripts/station-ops/bypass-launchd.sh"
+      ],
+      "head": "7dfd5e3fda907031ec6956610d9c02af9ce09223",
+      "basis": "older than 30 days and no later fix names it; not replayed",
+      "status": "recorded",
+      "matched_to": "bypass-full-fleet"
+    }
+  ],
+  "external_costs": [
+    {
+      "label": "proof-drain-wave-7",
+      "usd": null,
+      "tokens": null,
+      "vm_hours": 2,
+      "roots": [
+        "bypass-full-fleet",
+        "bypass-model-ids",
+        "bypass-no-fleet-record",
+        "step-grant-not-enforced"
+      ],
+      "source": "the wave 7 report; tokens were not recorded"
+    },
+    {
+      "label": "proof-drain-wave-11",
+      "usd": null,
+      "tokens": null,
+      "vm_hours": null,
+      "roots": [
+        "fleet-fill-unknown-overlap",
+        "chief-load-no-caller",
+        "alert-row-per-pass"
+      ],
+      "source": "the wave 11 report; no cost was recorded"
+    },
+    {
+      "label": "status-page-audit",
+      "usd": null,
+      "tokens": null,
+      "vm_hours": 0,
+      "roots": [
+        "page-ci-state",
+        "page-needs-you-duplicates",
+        "page-false-no-ticket",
+        "tool-health-hang"
+      ],
+      "source": "the page audit of 22 December 2026; it ran on the station, tokens were not recorded"
+    }
+  ]
+}

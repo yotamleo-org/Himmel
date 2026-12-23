@@ -52,6 +52,7 @@ if [ "$seen" -ne 1 ] || [ "$after" -lt 1 ]; then echo "usage: guest-exec.sh <vm>
 all="$*"; cmd="${all#*-- }"
 case "$cmd" in
     *PROBE-CREDS*) [ -n "${STUB_PROBE_EMPTY:-}" ] && exit 0; HOME="$FAKE_HOME" bash -c "$cmd"; exit $? ;;
+    *OR-CONFIG*) HOME="$FAKE_HOME" bash -c "$cmd"; exit $? ;;
 esac
 if [ -n "${FAIL_STEP:-}" ] && [[ "$cmd" == *"$FAIL_STEP"* ]]; then echo "E: stub failure at $FAIL_STEP"; exit 100; fi
 case "$cmd" in
@@ -89,7 +90,35 @@ cat > "$WORK/bin/sender" <<'STUB'
 echo "$1" >> "$SENT"
 exit 0
 STUB
-chmod +x "$WORK"/bin/*
+cat > "$WORK/bin/secrets" <<'STUB'
+#!/usr/bin/env bash
+echo "secrets $*" >> "$LOG"
+[ "$1" = exec ] || exit 2
+shift; name=""
+while [ "$1" != "--" ]; do case "$1" in --keys) name="$2"; shift 2 ;; --root) shift 2 ;; *) shift ;; esac; done
+shift
+[ -n "${STUB_KEY:-}" ] || { echo "himmel-secrets: exec --require: no value for $name; not starting the command" >&2; exit 3; }
+export "$name=$STUB_KEY"
+exec "$@"
+STUB
+cat > "$WORK/bin/ssh" <<'STUB'
+#!/usr/bin/env bash
+echo "ssh $*" >> "$LOG"
+[ -n "${FAIL_SSH:-}" ] && { echo "ssh: connect to host 127.0.0.1 port 2222: Connection refused" >&2; exit 255; }
+HOME="$FAKE_HOME" PATH="$GUESTBIN:$PATH" bash -c "${!#}"
+STUB
+mkdir -p "$WORK/guestbin"
+cat > "$WORK/guestbin/codex" <<'STUB'
+#!/usr/bin/env bash
+[ "$*" = "login --with-api-key" ] || exit 2
+IFS= read -r k || [ -n "$k" ]
+[ -n "$k" ] || { echo "No API key provided via stdin." >&2; exit 1; }
+mkdir -p "$HOME/.codex"
+printf '{"auth_mode":"apikey","OPENAI_API_KEY":"%s"}' "$k" > "$HOME/.codex/auth.json"
+echo "API key saved."
+STUB
+chmod +x "$WORK"/bin/* "$WORK/guestbin/codex"
+KEY="sk-or-v1-TESTKEY-$$-not-a-real-key"
 
 reset_snaps() {
     cat > "$SNAPS" <<'EOF'
@@ -110,6 +139,11 @@ mkhome() {
         dead) printf '{"claudeAiOauth":{"accessToken":"a","refreshToken":"r","expiresAt":%s,"refreshTokenExpiresAt":%s,"scopes":[],"subscriptionType":"max"}}' "$past" "$past" > "$d/.claude/.credentials.json" ;;
     esac
     [ "$3" = live ] && printf '{"auth_mode":"chatgpt","OPENAI_API_KEY":null,"tokens":{"id_token":"i","access_token":"a","refresh_token":"r","account_id":"x"},"last_refresh":"2026-11-06T00:55:18Z"}' > "$d/.codex/auth.json"
+    case "$3" in or-*)
+        printf 'model_provider = "openrouter"\nmodel = "openai/gpt-6.2-sol"\n\n[model_providers.openrouter]\nname = "OpenRouter"\nbase_url = "https://openrouter.ai/api/v1"\nwire_api = "responses"\n%s\n' \
+            "$([ "$3" = or-noflag ] || echo 'requires_openai_auth = true')" > "$d/.codex/config.toml" ;;
+    esac
+    case "$3" in or-key|or-noflag) printf '{"auth_mode":"apikey","OPENAI_API_KEY":"%s"}' "$KEY" > "$d/.codex/auth.json" ;; esac
     return 0
 }
 fresh() {
@@ -125,6 +159,7 @@ vm_maintain() {
         VM_MAINTAIN_NOW="20261107-1432" HIMMEL_VM_LOCK_DIR="$WORK/lock" \
         CADENCE_ALERT_FILE="$WORK/alerts/log" CADENCE_ALERT_DEDUPE_DIR="$WORK/alerts/sent" \
         CADENCE_ALERT_SEND_CMD="$WORK/bin/sender" CADENCE_ALERT_SEND_FAILED_MARK="$WORK/alerts/mark" \
+        VM_MAINTAIN_SSH="$WORK/bin/ssh" VM_MAINTAIN_SECRETS="$WORK/bin/secrets" GUESTBIN="$WORK/guestbin" STUB_KEY="$KEY" \
         "$@" bash "$SCRIPT" ${ARGS[@]+"${ARGS[@]}"}
 }
 SNAPS="$WORK/snaps"
@@ -258,6 +293,87 @@ fresh; out=$(vm_maintain STUB_PROBE_EMPTY=1 2>&1); rc=$?
 check "P15 a probe command that prints no result is FAILED probe, never read as healthy" bash -c '[ "$1" -ne 0 ] && grep -q "FAILED probe" <<<"$2"' _ "$rc" "$out"
 fresh; mkhome "$WORK/home" none none; out=$(vm_maintain 2>&1); rc=$?
 check "P14 a guest with no login files reports both CLIs" bash -c 'grep -q "claude.*EXPIRED" <<<"$1" && grep -q "codex.*EXPIRED" <<<"$1"' _ "$out"
+
+fresh; mkhome "$WORK/home" live or-key; out=$(vm_maintain 2>&1); rc=$?
+check "P16 codex on an OpenRouter provider with a stored API key is live: exit 0, silent, no page" bash -c '[ "$1" -eq 0 ] && [ -z "$2" ] && [ ! -s "$3" ]' _ "$rc" "$out" "$WORK/sent"
+mkhome "$WORK/home" live or-none; out=$(vm_maintain 2>&1); rc=$?
+or_dead_check() { [ "$rc" -eq 1 ] && grep -q "codex.*EXPIRED" <<<"$out" && grep -qF "vm-maintain.sh openrouter $VM" <<<"$out"; }
+check "P17 an OpenRouter provider with no stored key is expired and names the station command" or_dead_check
+mkhome "$WORK/home" live or-key; out=$(vm_maintain 2>&1); rc=$?
+control "P17-RED the no-key check fails when the key is stored" or_dead_check
+fresh; mkhome "$WORK/home" live or-noflag; out=$(vm_maintain 2>&1); rc=$?
+check "P18 an OpenRouter provider that does not send the stored key (no requires_openai_auth) is expired" bash -c '[ "$1" -eq 1 ] && grep -q "codex.*EXPIRED.*requires_openai_auth" <<<"$2"' _ "$rc" "$out"
+fresh; mkhome "$WORK/home" live none; out=$(vm_maintain 2>&1); rc=$?
+check "P19 a missing codex login points at the OpenRouter switch on the station, not the device sign-in" bash -c 'grep -qF "on the station run: bash scripts/vm/vm-maintain.sh openrouter $2" <<<"$1" && ! grep -qF "device-auth" <<<"$1"' _ "$out" "$VM"
+check "P20 the page for a missing codex login carries the same station command" grep -qF "Do: on the station run: bash scripts/vm/vm-maintain.sh openrouter $VM." "$WORK/sent"
+
+echo "== openrouter =="
+ARGS=(openrouter "$VM")
+toml_get() { python3 -I -c 'import sys, tomllib; d = tomllib.load(open(sys.argv[1], "rb"))
+for k in sys.argv[2].split("."): d = d.get(k) if isinstance(d, dict) else None
+print(d)' "$WORK/home/.codex/config.toml" "$1" 2>/dev/null; }
+or_ok_check() {
+    [ "$rc" -eq 0 ] && [ "$(toml_get model_provider)" = openrouter ] \
+      && [ "$(toml_get model_providers.openrouter.base_url)" = "https://openrouter.ai/api/v1" ] \
+      && [ "$(toml_get model_providers.openrouter.requires_openai_auth)" = True ] \
+      && [ "$(toml_get model_providers.openrouter.wire_api)" = responses ] \
+      && [ "$(toml_get model)" = "${1:-openai/gpt-6.2-sol}" ] \
+      && grep -qF "\"OPENAI_API_KEY\":\"$KEY\"" "$WORK/home/.codex/auth.json" \
+      && [ "$(grep '^sdk' "$LOG" | tail -n1)" = "sdk $VM down" ]
+}
+key_hidden_check() { ! grep -qF -e "$KEY" "$LOG" && ! grep -qF -e "$KEY" <<<"$out" && ! grep -rqF -e "$KEY" "$WORK/alerts" "$WORK/state"; }
+fresh; mkhome "$WORK/home" live none; out=$(vm_maintain 2>&1); rc=$?
+check "O1 openrouter wires the provider, stores the key for codex, and powers the VM off" or_ok_check
+check "O2 the key is on no argv, log, output, alert or state file" key_hidden_check
+check "O3 the key reaches the guest only over ssh stdin into codex login --with-api-key, resolved by name" \
+    bash -c 'grep -q "^secrets exec --require --keys OPENROUTER_API_KEY " "$1" && grep -q "^ssh .*codex login --with-api-key" "$1"' _ "$LOG"
+check "O4 openrouter ends with a live probe and says so" bash -c '[ "$1" -eq 0 ] && grep -q "OK testvm codex runs on OpenRouter" <<<"$2"' _ "$rc" "$out"
+echo "$KEY" >> "$LOG"
+control "O2-RED the key check fails when the key reaches the log" key_hidden_check
+fresh; mkhome "$WORK/home" live none; out=$(vm_maintain STUB_KEY= 2>&1); rc=$?
+control "O1-RED the wiring check fails when no key resolves" or_ok_check
+
+fresh; mkhome "$WORK/home" live live
+printf 'model = "gpt-6.2-sol"\napproval_policy = "never"\n\n[projects."/srv/x"]\ntrust_level = "trusted"\n' > "$WORK/home/.codex/config.toml"
+out=$(vm_maintain 2>&1); rc=$?; cp "$WORK/home/.codex/config.toml" "$WORK/cfg.first"
+or_kept_check() { or_ok_check && [ "$(toml_get approval_policy)" = never ] && [ "$(toml_get projects./srv/x.trust_level)" = trusted ]; }
+check "O5 the user's own settings survive and their old model gives way to the OpenRouter one" or_kept_check
+out=$(vm_maintain 2>&1); rc=$?
+check "O6 a second openrouter run leaves the config byte-identical" cmp -s "$WORK/cfg.first" "$WORK/home/.codex/config.toml"
+ARGS=(openrouter "$VM" --model openai/gpt-6.3-astra); fresh; mkhome "$WORK/home" live none; out=$(vm_maintain 2>&1); rc=$?
+check "O7 --model picks the OpenRouter model" or_ok_check openai/gpt-6.3-astra
+ARGS=(openrouter "$VM" --key-name OPENROUTER_TEST_API_KEY); fresh; mkhome "$WORK/home" live none; out=$(vm_maintain 2>&1); rc=$?
+check "O8 --key-name resolves a different key by name" bash -c '[ "$1" -eq 0 ] && grep -q "^secrets exec --require --keys OPENROUTER_TEST_API_KEY " "$2"' _ "$rc" "$LOG"
+ARGS=(openrouter "$VM")
+
+fresh; mkhome "$WORK/home" live none; out=$(vm_maintain STUB_KEY= 2>&1); rc=$?
+check "O9 no key resolves: FAILED openrouter-key, VM powered off, codex not signed in" \
+    bash -c '[ "$1" -eq 1 ] && grep -q "FAILED openrouter-key" <<<"$2" && [ ! -e "$3/.codex/auth.json" ] && [ "$(grep "^sdk" "$4" | tail -n1)" = "sdk testvm down" ]' _ "$rc" "$out" "$WORK/home" "$LOG"
+fresh; mkhome "$WORK/home" live none; out=$(vm_maintain FAIL_SSH=1 2>&1); rc=$?
+check "O10 ssh failing is FAILED openrouter-key" bash -c '[ "$1" -eq 1 ] && grep -q "FAILED openrouter-key" <<<"$2"' _ "$rc" "$out"
+fresh; mkhome "$WORK/home" live live
+printf '[model_providers.openrouter]\nname = "mine"\nbase_url = "https://example.invalid/v1"\n' > "$WORK/home/.codex/config.toml"; cp "$WORK/home/.codex/config.toml" "$WORK/cfg.own"
+out=$(vm_maintain 2>&1); rc=$?
+check "O11 a user-owned openrouter provider is refused untouched: FAILED openrouter-config, no key sent" \
+    bash -c '[ "$1" -eq 1 ] && grep -q "FAILED openrouter-config" <<<"$2" && cmp -s "$3" "$4" && ! grep -q "^ssh " "$5"' _ "$rc" "$out" "$WORK/cfg.own" "$WORK/home/.codex/config.toml" "$LOG"
+fresh; mkhome "$WORK/home" live live; printf 'model = \n' > "$WORK/home/.codex/config.toml"
+out=$(vm_maintain 2>&1); rc=$?
+check "O12 a config.toml that does not parse is refused: FAILED openrouter-config" bash -c '[ "$1" -eq 1 ] && grep -q "FAILED openrouter-config" <<<"$2"' _ "$rc" "$out"
+ARGS=(openrouter "$VM" --model "x;touch $WORK/pwn"); fresh; out=$(vm_maintain 2>&1); rc=$?
+check "O13 a model id with shell metacharacters exits 2 before any call" bash -c '[ "$1" -eq 2 ] && [ ! -s "$2" ]' _ "$rc" "$LOG"
+ARGS=(openrouter "$VM" --key-name 'A B'); fresh; out=$(vm_maintain 2>&1); rc=$?
+check "O14 a bad key name exits 2 before any call" bash -c '[ "$1" -eq 2 ] && [ ! -s "$2" ]' _ "$rc" "$LOG"
+ARGS=(openrouter not_in_registry); fresh; out=$(vm_maintain VM_MAINTAIN_SSH= 2>&1); rc=$?
+check "O15 a VM with no registry ssh port exits 2 before any call" bash -c '[ "$1" -eq 2 ] && grep -q "no ssh port" <<<"$2" && [ ! -s "$3" ]' _ "$rc" "$out" "$LOG"
+
+ARGS=(openrouter ubuntu_new); fresh; mkhome "$WORK/home" live none
+out=$(vm_maintain VM_MAINTAIN_SSH= HIMMEL_VMS_JSON= HOME="$WORK/hosthome" PATH="$WORK/bin:$PATH" 2>&1); rc=$?
+pinned_ssh_check() {
+    local line; line=$(grep '^ssh ' "$LOG") && [ "$rc" -eq 0 ] \
+      && grep -qF -e "-o UserKnownHostsFile=$WORK/hosthome/.himmel/vm/known_hosts/ubuntu_new -o StrictHostKeyChecking=accept-new " <<<"$line" \
+      && ! grep -qF -e "StrictHostKeyChecking=no" <<<"$line" && ! grep -qF -e "/dev/null -o" <<<"$line"
+}
+check "O16 the ssh that carries the key pins the VM's own known_hosts (accept-new), never StrictHostKeyChecking=no or /dev/null" pinned_ssh_check
 
 echo "== usage =="
 ARGS=(); fresh; out=$(vm_maintain 2>&1); rc=$?

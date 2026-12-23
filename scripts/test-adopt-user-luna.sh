@@ -226,7 +226,7 @@ chmod +x "$qbin/bun"
 qhome="$work/qhome"; mkdir -p "$qhome"
 set +e
 out=$(PATH="$qbin:$work/bin:$qmd_free_path" HOME="$qhome" bash "$adopt" \
-      --profile all --scope user --target "$work/ign-q" --luna-target "$work/qvault" --with-graphify --dry-run 2>&1); rc=$?
+      --profile all --scope user --target "$work/ign-q" --luna-target "$work/qvault" --with-graphify --with-qmd --with-jira --dry-run 2>&1); rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "dry-run adopt exited rc=$rc (expected 0)"
 grepq "$out" 'DRY:.*fix-qmd-stub'    || fail "dry-run missing fix-qmd-stub DRY line"
@@ -264,7 +264,7 @@ chmod +x "$fbin/uv"
 fhome="$work/fhome"; mkdir -p "$fhome"
 set +e
 out=$(PATH="$fbin:$work/bin:$qmd_free_path" HOME="$fhome" bash "$adopt" \
-      --profile core --scope user --target "$work/ign-f" 2>&1); rc=$?
+      --profile core --scope user --target "$work/ign-f" --with-qmd 2>&1); rc=$?
 set -e
 [ "$rc" -eq 0 ] || fail "adopt must exit 0 when qmd install fails (WARN-not-fail), got rc=$rc"
 grepq "$out" 'Installing qmd fork' || fail "qmd_install not invoked (call order)"
