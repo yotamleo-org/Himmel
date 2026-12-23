@@ -152,6 +152,12 @@ test('a container home or a shared account name leaves a clean snapshot alone, a
   assert.equal(existsSync(join(dir, 'personal')), false);
 });
 
+test('a station name listed with --identity that is also a plain word does not refuse the synthetic snapshot', (t) => {
+  const dir = scratch(t);
+  writeSnapshot(small(), join(dir, 'snap'), ['agent']);
+  assert.ok(existsSync(join(dir, 'snap/truth.json')));
+});
+
 test('an email with letters outside ASCII is found on either side of the @', () => {
   for (const [name, host] of [['anna', 'm\u00fcnchen.example'], ['j\u00fcrgen', 'example.org'], ['anna', '\u4f8b\u3048.\u30c6\u30b9\u30c8'], ['anna', 'mu\u0308nchen.example'], ['anna', 'col\u00b7legi.example'], ['anna', '\u4f8b\u3048\u3002\u30c6\u30b9\u30c8']]) {
     assert.deepEqual(scanTexts([{ file: 'x', text: `mail ${[name, host].join('@')} now` }], []).map((f) => f.class), ['email'], host);
