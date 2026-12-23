@@ -56,8 +56,9 @@ checks="$PWD/scripts/state/station-checks.sh"
 printf 'chief_first_alert() { [ "${STUB_ALERT_RC:-0}" = 0 ] || return 1; printf "%%s\\n" "$3" >>"%s/delivered"; echo chief; }\n' "$w" > "$w/stub/alert-lib.sh"
 printf '#!/usr/bin/env bash\nprintf "900\\tabcdef1234567\\tfailure\\tbroken\\n"\n' > "$w/stub/runs"
 printf '#!/usr/bin/env bash\necho "STALL-SUMMARY stuck=0 queue=0"\n' > "$w/stub/stall"
-printf '#!/usr/bin/env bash\nmkdir -p "$HOME/.himmel/vm/leases"\n{ date +%%s; echo vms=; echo vmorphan=himmel-bvl-1:dead:3m; } >"$HOME/.himmel/vm/leases/.tick.last"\n' > "$w/stub/vmlease"
-printf '#!/usr/bin/env bash\ncase "$*" in *--project=example-project*) exit 1 ;; esac\necho "[]"\n' > "$w/stub/gcloud"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$w/stub/vmlease"
+printf '#!/usr/bin/env bash\ncase "$*" in *--project=example-project*) echo %s ;; *) echo "[]" ;; esac\n' \
+    "'[{\"name\":\"worker-1\",\"zone\":\"z/us-central1-a\",\"lastStartTimestamp\":\"2020-01-01T00:00:00Z\"}]'" > "$w/stub/gcloud"
 printf '#!/usr/bin/env bash\necho "nothing new"\n' > "$w/stub/postmortem"
 chmod +x "$w"/stub/*
 : > "$w/delivered"
@@ -68,12 +69,12 @@ STUB_ALERT_RC=1 bash "$checks" run --repo "$w" >"$w/c0.out" 2>&1 || fail "the ch
 [ ! -s "$w/delivered" ] || fail "a failed delivery was counted as sent"
 bash "$checks" run --repo "$w" >"$w/c1.out" 2>&1 || fail "the checks exited non-zero"
 [ "$(grep -c "^Main is red" "$w/delivered")" = 1 ] || fail "the red main run was not reported once"
-[ "$(grep -c "himmel-bvl-1 is running with no owner" "$w/delivered")" = 1 ] || fail "the forgotten machine was not reported once"
+[ "$(grep -c "Google machine worker-1 " "$w/delivered")" = 1 ] || fail "the forgotten machine was not reported once"
 echo "4. red main and a forgotten machine: kept when delivery failed, reported once when it worked"
 bash "$checks" run --repo "$w" >"$w/c2.out" 2>&1 || fail "the checks exited non-zero"
-[ "$(grep -c "Google machine check could not be read" "$w/delivered")" = 1 ] || fail "three failed Google readings were not reported"
+[ "$(grep -c "VirtualBox machine check could not be read" "$w/delivered")" = 1 ] || fail "three failed VirtualBox readings were not reported"
 [ "$(wc -l < "$w/delivered")" = 3 ] || fail "a finding was repeated"
-echo "5. third failed Google reading is a finding; nothing repeated"
+echo "5. third failed VirtualBox reading is a finding; nothing repeated"
 
 echo "EVIDENCE-CLAIM holds"
 exit 0

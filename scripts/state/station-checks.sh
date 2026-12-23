@@ -51,6 +51,7 @@ run_check() {
     case "$fails" in '' | *[!0-9]*) fails=0 ;; esac
     if "$reader" 9>&-; then
         fails=0
+        awk -F'\t' -v name="$name" 'FILENAME == ARGV[1] { now[$1 FS $2] = 1; have[$1] = 1; next } $4 == 0 && $3 >= $7 && !(($1 FS $2) in now) && !($6 == 1 && !($1 in have)) { print "station-checks: found, NOT sent, cause gone " name " " $1 " " $8 }' "$NEW" "$OLD"
         awk -F'\t' 'FILENAME == ARGV[1] { seen[$1] = 1; next } $6 == 1 && $4 == 0 && !($1 in seen)' "$NEW" "$OLD" >"$WORK"
     else
         fails=$((fails + 1))
@@ -60,7 +61,7 @@ run_check() {
             finding unreadable unreadable 1 "The $what could not be read $fails times in a row, so nobody knows whether anything is wrong there. Run bash scripts/state/station-checks.sh run and read its output."
         fi
     fi
-    cat "$WORK" >>"$NEW"
+    cat "$WORK" >>"$NEW" # read-sink-ok: the script's own scratch file, a fixed name in its state directory
     printf '%s\n' "$fails" >"$STATE_DIR/$name.fails" || RC=1
     : >"$WORK"
     while IFS="$TAB" read -r id sig count sent first sticky need text; do
@@ -69,8 +70,8 @@ run_check() {
             ! deliver "$text" "station-check:$name:$id:$sig:$first" || sent=1
         fi
         printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$sig" "$count" "$sent" "$first" "$sticky" "$need" "$text" >>"$WORK"
-    done <"$NEW"
-    atomic_write "$OLD" <"$WORK" || RC=1
+    done <"$NEW" # read-sink-ok: the script's own new-state file, a fixed name in its state directory
+    atomic_write "$OLD" <"$WORK" || RC=1 # read-sink-ok: the script's own scratch file, a fixed name in its state directory
     rm -f "$NEW" "$WORK"
 }
 
@@ -87,7 +88,7 @@ read_red_main() {
                 RED_RUN="$id"
                 text="CI run $id failed at commit ${sha:0:9}. Read it with gh run view $id, then have the breaking change fixed or reverted." ;;
         esac
-    done <"$out"
+    done <"$out" # read-sink-ok: the gh output this function wrote to a fixed name in its state directory
     [ -z "$RED_RUN" ] || finding "run-$RED_RUN" red 1 "Main is $state: $text"
     return 0
 }
@@ -129,7 +130,7 @@ read_stall() {
         esac
         [ "$label" = - ] && label="" || label=" Worker: $label."
         finding "pr-$num" "$classes:$head" 1 "Pull request $num is stuck: $what.$label"
-    done <"$out"
+    done <"$out" # read-sink-ok: the pr-stall output this function wrote to a fixed name in its state directory
     return 0
 }
 

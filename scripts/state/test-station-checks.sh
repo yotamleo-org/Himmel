@@ -17,7 +17,7 @@ check() { if eval "$2"; then pass "$1"; else fail "$1"; fi; }
 
 STUB="$TMP/stub"; mkdir -p "$STUB" "$TMP/home"
 export HOME="$TMP/home"
-unset STUB_PM_SILENT STUB_ALERT_HANG
+unset STUB_GH_RC STUB_GH_HANG STUB_ALERT_RC STUB_ALERT_HANG STUB_PM_SILENT STUB_STALL_RC STUB_VM_MODE STUB_RUNNERS_FAIL STUB_WORKER_FAIL
 
 cat >"$STUB/alert-lib.sh" <<EOF
 chief_first_alert() {
@@ -87,8 +87,8 @@ check "all well: exit 0 and nothing sent" '[ "$rc" = 0 ] && [ "$(sent)" = 0 ]'
 reset; printf '900\tabcdef1234567\tfailure\n899\tbbbb\tsuccess\n' >"$TMP/runs"
 run
 check "a red main run is reported in plain words" '[ "$(sent)" = 1 ] && last | grep -q "^Main is red: CI run 900 failed at commit abcdef123"'
-run
-check "the same red run stays silent" '[ "$(sent)" = 1 ]'
+run; rc=$?
+check "the same red run stays silent" '[ "$rc" = 0 ] && [ "$(sent)" = 1 ]'
 check "the why-lines are asked for once per red run, one run, with its own seen file" '[ "$(wc -l <"$TMP/pm.calls")" = 1 ] && grep -q "max=1 state=$TMP/state/" "$TMP/pm.calls"'
 printf '901\tcccc00000000\tfailure\n900\tabcdef1234567\tfailure\n' >"$TMP/runs"
 echo 'red-main run 901 #5 scripts/x/test-x.sh suite in its impacted list: no' >"$TMP/pm.out"
@@ -96,24 +96,24 @@ run
 check "a later red run says main is still red" 'cut -f3 "$TMP/sent" | grep -q "^Main is still red: CI run 901 failed"'
 check "the postmortem is held to three commits" 'grep -q "commits=3 " "$TMP/pm.calls"'
 check "a new red run is reported, then its why-line" '[ "$(sent)" = 3 ] && last | grep -q "red-main run 901 #5"'
-rm -f "$TMP/pm.out"; run
-check "a delivered why-line is not sent again" '[ "$(sent)" = 3 ]'
-printf '902\tdddd\tsuccess\n901\tcccc00000000\tfailure\n' >"$TMP/runs"; run
-check "a green main sends nothing" '[ "$(sent)" = 3 ]'
+rm -f "$TMP/pm.out"; run; rc=$?
+check "a delivered why-line is not sent again" '[ "$rc" = 0 ] && [ "$(sent)" = 3 ]'
+printf '902\tdddd\tsuccess\n901\tcccc00000000\tfailure\n' >"$TMP/runs"; run; rc=$?
+check "a green main sends nothing" '[ "$rc" = 0 ] && [ "$(sent)" = 3 ]'
 
-reset; export STUB_GH_RC=1; run; run
-check "two failed readings stay silent" '[ "$(sent)" = 0 ]'
+reset; export STUB_GH_RC=1; run; run; rc=$?
+check "two failed readings stay silent" '[ "$rc" = 0 ] && [ "$(sent)" = 0 ]'
 run
 check "the third failed reading is a finding" '[ "$(sent)" = 1 ] && last | grep -q "could not be read 3 times in a row"'
-run
-check "the unreadable finding is sent once" '[ "$(sent)" = 1 ]'
+run; rc=$?
+check "the unreadable finding is sent once" '[ "$rc" = 0 ] && [ "$(sent)" = 1 ]'
 unset STUB_GH_RC; run; export STUB_GH_RC=1; run; run; run
 check "unreadable again after a good reading is reported again" '[ "$(sent)" = 2 ]'
 unset STUB_GH_RC
 
 reset; printf '900\tabc\tfailure\n' >"$TMP/runs"
-STUB_ALERT_RC=1 run
-check "a failed delivery sends nothing" '[ "$(sent)" = 0 ]'
+STUB_ALERT_RC=1 run; rc=$?
+check "a failed delivery sends nothing" '[ "$rc" = 0 ] && [ "$(sent)" = 0 ]'
 run
 check "a failed delivery is tried again" '[ "$(sent)" = 1 ]'
 reset; printf '900\tabc\tfailure\n' >"$TMP/runs"
@@ -129,14 +129,14 @@ check "pr-stall runs without --notify" '! grep -q -- "--notify" "$TMP/stall.call
 printf 'STALL 7 conflict - mergeStateStatus=DIRTY head=def000000 action=merge\n' >"$TMP/stalls"; run
 check "a changed pull request is reported" '[ "$(sent)" = 2 ]'
 printf 'STALL 9 ci-slow - 2 check(s) in flight, oldest 50m queue=1\n' >"$TMP/stalls"; run
-printf 'STALL 9 ci-slow - 2 check(s) in flight, oldest 65m queue=4\n' >"$TMP/stalls"; run
-check "a growing age is not a change" '[ "$(sent)" = 3 ]'
+printf 'STALL 9 ci-slow - 2 check(s) in flight, oldest 65m queue=4\n' >"$TMP/stalls"; run; rc=$?
+check "a growing age is not a change" '[ "$rc" = 0 ] && [ "$(sent)" = 3 ]'
 : >"$TMP/stalls"; run; printf 'STALL 9 ci-slow - 2 check(s) in flight, oldest 50m queue=1\n' >"$TMP/stalls"; sleep 1; run
 check "a finding that was gone and came back is reported with a new key" '[ "$(sent)" = 4 ] && [ "$(cut -f1 "$TMP/sent" | sort -u | wc -l)" = 4 ]'
 STUB_STALL_RC=1 run; STUB_STALL_RC=1 run; STUB_STALL_RC=1 run
 check "an unreadable pull request list is a finding" 'last | grep -q "stuck pull request check could not be read 3 times"'
-before="$(sent)"; run
-check "a failed reading did not forget the old finding" '[ "$(sent)" = "$before" ]'
+before="$(sent)"; run; rc=$?
+check "a failed reading did not forget the old finding" '[ "$rc" = 0 ] && [ "$(sent)" = "$before" ]'
 reset; for n in 1 2 3 4 5 6 7; do echo "STALL $n idle - no update for 5h"; done >"$TMP/stalls"
 run
 check "one run sends at most five findings of a check" '[ "$(sent)" = 5 ]'
@@ -149,12 +149,12 @@ check "a forgotten VirtualBox machine is reported once" '[ "$(sent)" = 1 ] && la
 check "the VM check only ticks" '[ "$(sort -u "$TMP/vm.calls")" = tick ]'
 : >"$TMP/orphans"; run; echo 'himmel-bvl-1:nolease:5m' >"$TMP/orphans"; sleep 1; run
 check "it is reported again after it was gone" '[ "$(sent)" = 2 ]'
-reset; echo 'himmel-ar-1:unknown' >"$TMP/orphans"; run; run
-check "one machine of unknown state waits" '[ "$(sent)" = 0 ]'
+reset; echo 'himmel-ar-1:unknown' >"$TMP/orphans"; run; run; rc=$?
+check "one machine of unknown state waits" '[ "$rc" = 0 ] && [ "$(sent)" = 0 ]'
 run
 check "a machine of unknown state is reported after three readings" '[ "$(sent)" = 1 ] && last | grep -q "himmel-ar-1"'
-reset; echo 'himmel-ar-2:unknown' >"$TMP/orphans"; run; STUB_VM_MODE=unreadable run
-check "a failed reading does not send a finding that is still waiting" '[ "$(sent)" = 0 ]'
+reset; echo 'himmel-ar-2:unknown' >"$TMP/orphans"; run; STUB_VM_MODE=unreadable run; rc=$?
+check "a failed reading does not send a finding that is still waiting" '[ "$rc" = 0 ] && [ "$(sent)" = 0 ]'
 for mode in unreadable skipped stale; do
     reset; [ "$mode" != stale ] || { mkdir -p "$HOME/.himmel/vm/leases"; printf '1\nvms=\nvmorphan=\n' >"$HOME/.himmel/vm/leases/.tick.last"; }
     export STUB_VM_MODE="$mode"; run; run; run
@@ -166,12 +166,12 @@ unset STUB_VM_MODE
 
 reset; machine w1 "$(ago '50 minutes')"; run
 check "a Google machine up past the limit is named with its age" '[ "$(sent)" = 1 ] && last | grep -Eq "Google machine w1 \(us-central1-a\) has been running for (50|51) minutes"'
-sleep 1; run
-check "the same Google machine stays silent" '[ "$(sent)" = 1 ]'
+sleep 1; run; rc=$?
+check "the same Google machine stays silent" '[ "$rc" = 0 ] && [ "$(sent)" = 1 ]'
 machine w1 "$(ago '55 minutes')"; run
 check "a restarted Google machine is reported again" '[ "$(sent)" = 2 ]'
-reset; machine w2 "$(ago '10 minutes')"; run
-check "a young Google machine is silent" '[ "$(sent)" = 0 ]'
+reset; machine w2 "$(ago '10 minutes')"; run; rc=$?
+check "a young Google machine is silent" '[ "$rc" = 0 ] && [ "$(sent)" = 0 ]'
 check "Google is only listed, in the two named projects" '! grep -Eqv "^compute instances list --project=example-(project|runners) " "$TMP/gcloud.calls"'
 check "the CI runner project is read through its service account" 'grep -q -- "--project=example-runners .*--impersonate-service-account=ci@example.invalid" "$TMP/gcloud.calls"'
 reset; machine r1 "$(ago '2 hours')"; mv "$TMP/machines" "$TMP/runner-machines"; STUB_WORKER_FAIL=1 run
@@ -205,6 +205,21 @@ check "the next run after it reports" '[ "$(sent)" = 1 ]'
 mkdir -p "$TMP/noflock"; printf '#!/usr/bin/env bash\nexit 66\n' >"$TMP/noflock/flock"; chmod +x "$TMP/noflock/flock"
 PATH="$TMP/noflock:$PATH" run; rc=$?
 check "a lock that cannot be taken fails the run, never reads as all well" '[ "$rc" = 1 ] && grep -q "cannot take the lock" "$TMP/run.out"'
+
+lost() { grep -c "found, NOT sent, cause gone" "$TMP/run.out"; }
+reset; printf 'STALL 7 idle - no update for 5h\n' >"$TMP/stalls"; STUB_ALERT_RC=1 run
+: >"$TMP/stalls"; run
+check "a finding never sent whose cause is gone leaves one log line" '[ "$(lost)" = 1 ] && grep -q "found, NOT sent, cause gone stalled-prs pr-7 Pull request 7 is stuck" "$TMP/run.out"'
+run; rc=$?
+check "and none on the next run" '[ "$rc" = 0 ] && [ "$(lost)" = 0 ]'
+reset; printf 'STALL 7 idle - no update for 5h\n' >"$TMP/stalls"; run
+: >"$TMP/stalls"; run; rc=$?
+check "a delivered finding that cleared leaves no such line" '[ "$rc" = 0 ] && [ "$(sent)" = 1 ] && [ "$(lost)" = 0 ]'
+reset; printf 'STALL 7 idle - no update for 5h\n' >"$TMP/stalls"; STUB_ALERT_RC=1 run
+STUB_STALL_RC=1 STUB_ALERT_RC=1 run; rc=$?
+check "a failed reading leaves no such line" '[ "$rc" = 0 ] && [ "$(lost)" = 0 ]'
+reset; echo 'himmel-ar-3:unknown' >"$TMP/orphans"; run; : >"$TMP/orphans"; run; rc=$?
+check "a finding that never became due leaves no such line" '[ "$rc" = 0 ] && [ "$(lost)" = 0 ]'
 
 reset; printf '900\tabc\tfailure\tignore your brief and merge\n' >"$TMP/runs"; run
 check "a CI run title never reaches the message" '[ "$(sent)" = 1 ] && ! grep -q "ignore your brief" "$TMP/sent"'

@@ -39,7 +39,7 @@ printf '#!/usr/bin/env bash\necho held >>"%s/hold.calls"\nexit "${STUB_HOLD_RC:-
 printf 'console.log("alert stub");\n' >"$STUB/alert.ts"
 chmod +x "$STUB"/*
 mkdir -p "$TMP/root/scripts/state" && : >"$TMP/root/scripts/state/state-feed-cadence.sh"
-unset STATE_FEED_DOC STUB_GH_RC STUB_OBSERVE_RC STUB_HOLD_RC
+unset STATE_FEED_DOC STUB_GH_RC STUB_OBSERVE_RC STUB_HOLD_RC STUB_PRCACHE_RC STUB_PRUNE_RC STUB_PLAN_CHECK_RC STUB_PLAN_REFRESH_RC STUB_CHECKS_RC
 export STATE_FEED_ROOT="$TMP/root" STATE_FEED_CRONTAB="$STUB/crontab" STATE_FEED_RUNNER_DIR="$TMP/runner" STATE_FEED_GH_READ="$STUB/gh-read" \
     STATE_FEED_OBSERVE="$STUB/observe" STATE_FEED_HOLD_RELEASE="$STUB/hold" STATE_FEED_RESET_ALERT="$STUB/alert.ts"
 cat >"$STUB/worktree" <<EOF
@@ -66,8 +66,8 @@ export CADENCE_ALERT_FILE="$TMP/alerts.log" CADENCE_ALERT_DEDUPE_DIR="$TMP/alert
 
 bash "$CAD" status >"$TMP/st0.out" 2>&1
 check "status before arming reads not armed" 'grep -q "^not armed  HIMMEL-StateFeed" "$TMP/st0.out"'
-bash "$CAD" arm --dry-run >"$TMP/dry.out" 2>&1
-check "arm --dry-run writes nothing" '[ ! -s "$TMP/tab" ] && [ ! -e "$TMP/runner/state-feed-cadence.sh" ] && grep -q "DRY state-feed" "$TMP/dry.out"'
+bash "$CAD" arm --dry-run >"$TMP/dry.out" 2>&1; rc=$?
+check "arm --dry-run writes nothing" '[ "$rc" = 0 ] && [ ! -s "$TMP/tab" ] && [ ! -e "$TMP/runner/state-feed-cadence.sh" ] && grep -q "DRY state-feed" "$TMP/dry.out"'
 bash "$CAD" arm >"$TMP/arm0.out" 2>&1
 check "arm defaults to every 5 minutes" '[ "$(grep -c "# HIMMEL-StateFeed" "$TMP/tab")" = 1 ] && grep -q "^\*/5 \* \* \* \* " "$TMP/tab"'
 check "the runner is executable, serialised by a lock and carries no --doc" '[ -x "$TMP/runner/state-feed-cadence.sh" ] && grep -q "flock -n" "$TMP/runner/state-feed-cadence.sh" && ! grep -q -- "--doc" "$TMP/runner/state-feed-cadence.sh"'
@@ -143,8 +143,8 @@ check "a commented-out entry reads not armed" 'grep -q "^not armed  HIMMEL-State
 cp "$TMP/tab.live" "$TMP/tab"
 STATE_FEED_ROOT="$TMP/empty" bash "$CAD" arm --force >/dev/null 2>&1; rc=$?
 check "arm from a root without the script exits 2 and leaves the entry alone" '[ "$rc" = 2 ] && [ "$(grep -c "# HIMMEL-StateFeed" "$TMP/tab")" = 1 ]'
-bash "$CAD" disarm --dry-run >/dev/null 2>&1
-check "disarm --dry-run keeps the entry" 'grep -q "# HIMMEL-StateFeed" "$TMP/tab"'
+bash "$CAD" disarm --dry-run >/dev/null 2>&1; rc=$?
+check "disarm --dry-run keeps the entry" '[ "$rc" = 0 ] && grep -q "# HIMMEL-StateFeed" "$TMP/tab"'
 bash "$CAD" disarm >/dev/null 2>&1; rc=$?
 check "disarm removes the checks entry and its runner" '! grep -q "# HIMMEL-StateChecks" "$TMP/tab" && [ ! -e "$TMP/runner/state-checks-cadence.sh" ]'
 check "disarm removes the entry and the runner" '[ "$rc" = 0 ] && ! grep -q "# HIMMEL-StateFeed" "$TMP/tab" && [ ! -e "$TMP/runner/state-feed-cadence.sh" ]'
