@@ -52,7 +52,9 @@ chief_doc=""
     [ -z "$chief_doc" ] || break
 done
 if [ -n "$own" ]; then
-    chief="t3-$(digest_of "$own" | cut -c1-16)"
+    thread_digest="$(digest_of "$own" | cut -c1-16)"
+    [ -n "$thread_digest" ] || { echo "ask-mirror: no sha256 tool, nothing posted" >&2; exit 0; }
+    chief="t3-$thread_digest"
 else
     [ -n "$chief_doc" ] || exit 0
     chief="${chief_doc##*/}"; chief="${chief%.md}"
@@ -80,18 +82,26 @@ if [ -n "$own" ]; then
     primary="${common%/*}"
     project="$(printf '%s' "${primary##*/}" | tr '[:upper:]' '[:lower:]')"
     pointer="${BRIDGE_ROOT:-$HOME/.claude/handover/bridge}/consoles/live-chief.json"
-    live_thread() { jq -r --arg p "$project" 'select(.project == $p) | .thread // empty' "$pointer" 2>/dev/null; }
+    live_thread() { jq -r --arg p "$project" 'select(.project == $p) | .thread | strings' "$pointer" 2>/dev/null; }
     current() { [ -f "$pointer" ] && [ -n "$(find "$pointer" -mmin -30)" ] && [ -n "$(live_thread)" ]; }
-    if ! { current && { [ "$(live_thread)" = "$own" ] || [ -n "$(find "$pointer" -mmin -1)" ]; }; }; then
+    if ! { current && [ "$(live_thread)" = "$own" ]; }; then
+        refreshed=127
         t=$((budget / 2)); [ "$t" -lt 1 ] && t=1
         if [ -n "${ASK_MIRROR_REFRESH:-}" ]; then
             ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" "$t"} "$ASK_MIRROR_REFRESH" >/dev/null </dev/null
+            refreshed=$?
         elif [ -f "$primary/scripts/telegram/live-chief.ts" ]; then
             ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" "$t"} bun "$primary/scripts/telegram/live-chief.ts" refresh >/dev/null </dev/null
+            refreshed=$?
+        fi
+        nobody="ask-mirror: no current live-chief pointer at $pointer, nothing posted"
+        if [ "$refreshed" -eq 0 ]; then
+            current || { echo "$nobody" >&2; exit 0; }
+            [ "$(live_thread)" = "$own" ] || exit 0
+        else
+            [ "$(live_thread)" = "$own" ] || { echo "$nobody" >&2; exit 0; }
         fi
     fi
-    current || { echo "ask-mirror: no current live-chief pointer at $pointer, nothing posted" >&2; exit 0; }
-    [ "$(live_thread)" = "$own" ] || exit 0
 fi
 
 # shellcheck disable=SC2016
@@ -255,7 +265,9 @@ owed_bucket() {
 }
 
 owe() {
-    bash "$OWE_SH" add --bucket "$(owed_bucket)" --chief "$chief" --kind step \
+    local bucket
+    bucket="$(owed_bucket)" && [ -d "$bucket" ] || { echo "ask-mirror: no owed bucket, owed row not written for key $key" >&2; return; }
+    bash "$OWE_SH" add --bucket "$bucket" --chief "$chief" --kind step \
         --text "$1: $line" --identity "$key" >/dev/null 2>&1 </dev/null \
         || echo "ask-mirror: owed row not written for key $key" >&2
 }

@@ -55,7 +55,7 @@ export ASK_MIRROR_TEST_THREAD="$TMP/thread.log"
 export ASK_MIRROR_ROUTE="$STUB" ASK_MIRROR_TEST_CALLS="$CALLS" ASK_MIRROR_TEST_IDS="$IDS" ASK_MIRROR_TEST_WAIT="$WAITS"
 
 payload() { jq -cn --arg s "$1" --arg m "$2" '{session_id:$s, hook_event_name:"Stop", stop_hook_active:false, last_assistant_message:$m}'; }
-run() { : > "$CALLS"; : > "$IDS"; : > "$WAITS"; payload "$1" "$2" | bash "$SCRIPT" > "$TMP/out"; echo "rc=$?" > "$TMP/rc"; }
+run() { : > "$CALLS"; : > "$IDS"; : > "$WAITS"; payload "$1" "$2" | bash "$SCRIPT" > "$TMP/out"; echo "rc=$?" > "$TMP/rc"; [ "$(cat "$TMP/rc")" = rc=0 ] || check "the mirror ran clean on: $2" "$(cat "$TMP/rc")" "rc=0"; }
 ncalls() { if [ -s "$CALLS" ]; then wc -l < "$CALLS" | tr -d ' '; else echo 0; fi; }
 
 ASK='Status: two PRs merged.
@@ -348,6 +348,7 @@ cat > "$REFRESH" <<'EOF'
 #!/usr/bin/env bash
 echo refresh >> "$ASK_MIRROR_TEST_REFRESHES"
 [ -z "${STUB_NEW_POINTER:-}" ] || printf '%s' "$STUB_NEW_POINTER" > "$BRIDGE_ROOT/consoles/live-chief.json"
+exit "${STUB_REFRESH_RC:-0}"
 EOF
 chmod +x "$REFRESH"
 export ASK_MIRROR_REFRESH="$REFRESH" ASK_MIRROR_TEST_REFRESHES="$REFRESHES"
@@ -370,16 +371,30 @@ echo "T3: another thread posts nothing, also one holding a terminal chief lock"
 t3run 'mcp:launch:worker' 'Needs you: T3 worker.'
 check "T3 worker posts nothing, silently" "$(ncalls) $(said_stale) $(nrefresh)" "0 0 0"
 : > "$CALLS"
-payload chief-sid 'Needs you: T3 sub-chief.' | T3CODE_THREAD_ID=mcp:launch:sub bash "$SCRIPT"
-check "T3 sub-chief posts nothing" "$(ncalls)" "0"
+payload chief-sid 'Needs you: T3 sub-chief.' | T3CODE_THREAD_ID=mcp:launch:sub bash "$SCRIPT"; rc=$?
+check "T3 sub-chief posts nothing" "$rc $(ncalls)" "0 0"
 
-echo "T4: a missing, stale or foreign pointer posts nothing and says so"
+echo "T4: a missing or foreign pointer posts nothing and says so; a stale own one posts only when the refresh fails"
 rm -f "$POINTER"
 t3run "$LIVE" 'Needs you: T4 missing.'
 check "T4 missing: nothing posted, said once, refresh tried" "$(ncalls) $(said_stale) $(nrefresh)" "0 1 1"
 pointer "$LIVE"; touch -t 202001010000 "$POINTER"
 t3run "$LIVE" 'Needs you: T4 stale.'
-check "T4 stale: nothing posted, said once, refresh tried" "$(ncalls) $(said_stale) $(nrefresh)" "0 1 1"
+check "T4 stale own, a refresh that changes nothing: nothing posted, said once" "$(ncalls) $(said_stale) $(nrefresh)" "0 1 1"
+STUB_REFRESH_RC=124 t3run "$LIVE" 'Needs you: T4 stale own, T3 slow.'
+check "T4 stale own, a failing refresh: posts once" "$(ncalls) $(said_stale) $(nrefresh)" "1 0 1"
+pointer 'mcp:launch:other'; touch -t 202001010000 "$POINTER"
+STUB_REFRESH_RC=1 t3run "$LIVE" 'Needs you: T4 stale foreign.'
+check "T4 stale foreign, a failing refresh: nothing posted, said once" "$(ncalls) $(said_stale) $(nrefresh)" "0 1 1"
+pointer "$LIVE"; touch -t 202001010000 "$POINTER"
+STUB_NEW_POINTER="$(jq -cn --arg p "$PROJECT" '{project:$p, thread:"mcp:launch:other"}')" t3run "$LIVE" 'Needs you: T4 moved on.'
+check "T4 stale own, a refresh that names another thread: nothing posted" "$(ncalls) $(nrefresh)" "0 1"
+jq -cn --arg p "$PROJECT" '{project:$p, thread:42}' > "$POINTER"
+t3run 42 'Needs you: T4 numeric thread.'
+check "T4 a thread that is no string: nothing posted, said once" "$(ncalls) $(said_stale)" "0 1"
+rm -f "$POINTER"
+STUB_REFRESH_RC=1 t3run "$LIVE" 'Needs you: T4 missing, T3 slow.'
+check "T4 missing, a failing refresh: nothing posted, said once" "$(ncalls) $(said_stale)" "0 1"
 pointer "$LIVE" otherproject
 t3run "$LIVE" 'Needs you: T4 foreign.'
 check "T4 another project's pointer: nothing posted" "$(ncalls) $(said_stale)" "0 1"
@@ -388,6 +403,9 @@ echo "T5: after a handover the refreshed pointer names the successor, whose ask 
 pointer 'mcp:launch:predecessor'; touch -t 202001010000 "$POINTER"
 STUB_NEW_POINTER="$(jq -cn --arg p "$PROJECT" --arg t "$LIVE" '{project:$p, thread:$t}')" t3run "$LIVE" 'Needs you: T5 successor.'
 check "T5 one post after the refresh" "$(ncalls) $(nrefresh)" "1 1"
+pointer 'mcp:launch:predecessor'
+STUB_NEW_POINTER="$(jq -cn --arg p "$PROJECT" --arg t "$LIVE" '{project:$p, thread:$t}')" t3run "$LIVE" 'Needs you: T5 just handed over.'
+check "T5 a predecessor's pointer written just now is refreshed: one post" "$(ncalls) $(nrefresh)" "1 1"
 
 echo "T6: a failed post leaves an owed row and posts when the ask is made again"
 pointer "$LIVE"
@@ -398,6 +416,8 @@ check "T6 owed row in the project bucket" \
     "Telegram ask not delivered, check the bridge: Needs you: T6 sign."
 t3run "$LIVE" 'Needs you: T6 sign.'
 check "T6 posts on the next try" "$(ncalls)" "1"
+USER_SLUG=nobody ASK_MIRROR_TEST_FAIL=1 t3run "$LIVE" 'Needs you: T6 no bucket.'
+check "T6 no owed bucket is said once" "$(grep -c 'no owed bucket' "$TMP/err")" "1"
 
 for f in "$TMP"/xdg/himmel-queue-lock/* "$TMP"/handover/.locks/queue/*/owner.json; do rm -f "$f"; done
 echo "ask-mirror: $pass passed, $fail failed"

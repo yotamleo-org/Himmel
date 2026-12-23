@@ -3,7 +3,7 @@
 # verify: feature
 # not-shown: a real Telegram message (https://core.telegram.org/bots/api#sendmessage) and a reply landing in a live T3 thread, which need the running bridge with its live-chief pointer
 # mutate: scripts/handover/chief-kit/ask-mirror.sh::[ "$(live_thread)" = "$own" ] || exit 0
-set -u
+set -uo pipefail
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
@@ -24,7 +24,8 @@ ask() {
     : > "$work/calls"
     jq -cn --arg m "$2" '{session_id:"s1", last_assistant_message:$m}' |
         T3CODE_THREAD_ID="$1" HANDOVER_DIR="$work/handover" BRIDGE_ROOT="$work/bridge" \
-        ASK_MIRROR_ROUTE="$work/route" ASK_MIRROR_REFRESH="$work/refresh" bash "$script" 2> "$work/err"
+        ASK_MIRROR_ROUTE="$work/route" ASK_MIRROR_REFRESH="$work/refresh" bash "$script" 2> "$work/err" ||
+        fail "the mirror crashed on thread $1"
     n="$(wc -l < "$work/calls" | tr -d ' ')"
     echo "   thread $1: $n post(s)"
 }
