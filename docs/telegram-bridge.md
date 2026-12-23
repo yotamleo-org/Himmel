@@ -122,31 +122,44 @@ file, so a line is never lost across a re-start).
 
 ### A chief that runs in a T3 Code thread
 
-A chief running in a T3 Code thread has no inbox file to start a waiter on. Register it once
-and your Telegram replies go straight into its thread:
+You register nothing. The bridge asks T3 which chief is live: the unsettled,
+top-level thread of this project on a chief profile, pinned first, newest next,
+skipping one whose last reply starts with `RETIRED`. Pinning picks between two
+chiefs. The answer is kept in `<bridge root>/consoles/live-chief.json`
+(`{project, thread, name, since}`) and refreshed behind your messages, because
+T3's thread list is slow. `bun scripts/telegram/live-chief.ts refresh` refreshes it by hand.
+
+With no Konsole chief armed, plain text, `/chief <text>`,
+`/chief chief:<project> <text>`, `/chiefs` and the chief buttons all reach that
+thread. A configured `telegram.default_chief` still wins while its thread is live.
+A reply to a chief's line goes to the thread that sent it; once that thread has
+ended it goes to the live chief with the quoted line.
+
+The thread gets the same `[telegram from=… chat=…] <text>` line a Konsole inbox
+gets, sent with `scripts/t3/t3-send.sh` (the local `t3` CLI).
+
+- **Same gates:** operator-only typed messages, the stale check, and the code
+  screen run before delivery, exactly as for a Konsole chief.
+- **Ack:** `→ T3 chief <name>` means T3 accepted the message (it starts a turn,
+  queued if the chief is busy). With no live chief, or a T3 that does not answer,
+  you get one line saying nothing was sent, and an open ask stays open.
+- **Reply:** `chief-route.ts reply` run inside a T3 thread binds the message to
+  that thread, so your reply to it comes back there.
+- **Read, nothing to add:** inside the thread,
+  `bun scripts/telegram/chief-route.ts ack` marks your last message with 👌 and
+  sends no text.
+- **Konsole wins:** an armed Konsole chief, or an inbox file with the addressed
+  name, gets the line through the inbox, not T3.
+- **Not covered:** the fleet verbs (`/fleet`, `/workers`, `/go`, `/push`, `/halt`)
+  only see Konsole chiefs.
+
+A fixed name can still be registered for one thread, and `/chief <name> <text>`
+then reaches it:
 
 ```bash
 bun scripts/telegram/chief-route.ts t3-register <chief name> <T3 threadId>
 bun scripts/telegram/chief-route.ts t3-unregister <chief name>
 ```
-
-The name is the one the chief passes as `--chief <name>` when it replies; the thread id is a
-UUID (`t3 thread list --json` shows it). Registration writes
-`<bridge root>/consoles/<name>.t3.json`. After that, a reply to that chief's
-line, `/chief <name> <text>`, and a line sent to `telegram.default_chief: "<name>"`
-all deliver the same `[telegram from=… chat=…] <text>` line a Konsole inbox gets,
-sent with `scripts/t3/t3-send.sh` (the local `t3` CLI, no URL or host of its own).
-
-- **Same gates:** operator-only typed messages, the stale check, and the code
-  screen run before delivery, exactly as for a Konsole chief.
-- **Ack:** `→ T3 chief <name>` means T3 accepted the message (it starts a turn,
-  queued if the chief is busy). If the T3 server is down or the thread is gone you
-  get `⚠️ T3 chief "<name>" did not take the message (…)`, and an open ask stays open.
-- **Konsole wins:** a chief with an inbox file of the same name still gets its
-  line through the inbox, not T3.
-- **Not covered:** the fleet verbs (`/fleet`, `/workers`, `/go`, `/push`, `/halt`)
-  and `chief:<project>` aliases only see Konsole chiefs. A registration never expires; unregister it when the thread
-  is retired.
 
 ## Slash chief requests and emergency lockdown
 

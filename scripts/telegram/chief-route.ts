@@ -15,7 +15,8 @@ import { briefTextCounted, knownProject, protectedRanges } from "./key-brief";
 import { killTree, SPAWN_OWN_GROUP } from "../lib/kill-tree.mjs";
 import { readdir, readFile, stat, lstat, mkdir, open, unlink, copyFile, chmod, rename, rm, rmdir, realpath, appendFile } from "node:fs/promises";
 import { constants } from "node:fs";
-import { appendIfExists, atomicWrite, defaultRoot } from "./bus";
+import { appendIfExists, appendOutboxLine, atomicWrite, defaultRoot } from "./bus";
+import { readLiveChief, refreshLiveChief, spawnT3Cli, T3_THREAD_ID, type LiveChief, type T3Cli } from "./live-chief";
 import { loadAccess, operatorChatId, type Access } from "./gate";
 import { groupChat, isRouteGroup, readKindGroupKeys, readRoutes, routeRows, showText, type GroupState, type RouteGroup, type Routes } from "./routes";
 import { BASH_BIN } from "./run";
@@ -299,11 +300,10 @@ export async function routeApprove(msg: ApproveMsg, route: ApproveRoute, gate: C
   await say(`✅ approved PR ${route.pr} at ${sha.slice(0, 7)} (review stage); the review may now run at this exact head.`);
 }
 
-const T3_THREAD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const T3_CHIEF_NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
 const T3_SEND_SH = join(import.meta.dir, "../t3/t3-send.sh");
 const T3_SEND_KILL_MS = 60_000;
-export type T3Send = (threadId: string, text: string) => Promise<{ ok: boolean; detail: string }>;
+export type T3Send = (threadId: string, text: string) => Promise<{ ok: boolean; detail: string; settled?: boolean; retired?: boolean }>;
 
 function t3ChiefPath(root: string, name: string): string | null {
   return T3_CHIEF_NAME.test(name) && !name.includes("..") && consoleInboxPath(root, name) ? join(root, "consoles", `${name}.t3.json`) : null;
@@ -334,18 +334,67 @@ export async function unregisterT3Chief(root: string, name: string): Promise<voi
 
 export const spawnT3Send = async (threadId: string, text: string, killMs = T3_SEND_KILL_MS): ReturnType<T3Send> => {
   if (!T3_THREAD_ID.test(threadId)) return { ok: false, detail: "not a T3 thread id" };
-  try {
-    const p = Bun.spawn([BASH_BIN, T3_SEND_SH, threadId, "-"], { ...SPAWN_OWN_GROUP, stdin: Buffer.from(text), stdout: "ignore", stderr: "pipe", env: { ...process.env, T3_SEND_TIMEOUT: process.env.T3_SEND_TIMEOUT ?? "45" } });
+  const run = async (flags: string[]): Promise<[string, number] | null> => {
+    const p = Bun.spawn([BASH_BIN, T3_SEND_SH, ...flags, threadId, "-"], { ...SPAWN_OWN_GROUP, stdin: Buffer.from(text), stdout: "ignore", stderr: "pipe", env: { ...process.env, T3_SEND_TIMEOUT: process.env.T3_SEND_TIMEOUT ?? "45" } });
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timedOut = new Promise<null>(done => { timer = setTimeout(() => { killTree(p.pid, (s: string) => p.kill(s as any)); done(null); }, killMs); });
-    const out = await Promise.race([Promise.all([new Response(p.stderr).text(), p.exited]), timedOut]).finally(() => clearTimeout(timer));
+    return await Promise.race([Promise.all([new Response(p.stderr).text(), p.exited]), timedOut]).finally(() => clearTimeout(timer)) as [string, number] | null;
+  };
+  try {
+    let out = await run(["--refuse-settled"]);
+    if (out?.[1] === 2) out = await run([]);
     if (!out) return { ok: false, detail: "the T3 send timed out; WRITE_STATE: unknown" };
     const [err, code] = out;
-    if (code === 0) return { ok: true, detail: "" };
+    if (code === 0) return { ok: true, detail: "", retired: /WARNING: RETIRED/.test(err) };
     const shown = err.split("\n").map(l => l.trim()).filter(Boolean).join(" | ").slice(0, 300) || `t3-send exited ${code}`;
-    return { ok: false, detail: /WRITE_STATE: unknown/.test(err) && !shown.includes("WRITE_STATE: unknown") ? `${shown} | WRITE_STATE: unknown` : shown };
+    return { ok: false, detail: /WRITE_STATE: unknown/.test(err) && !shown.includes("WRITE_STATE: unknown") ? `${shown} | WRITE_STATE: unknown` : shown, settled: code === 4 || code === 6 };
   } catch (e) { return { ok: false, detail: e instanceof Error ? e.message : String(e) }; }
 };
+
+const lastLinePath = (root: string, thread: string) => join(root, "consoles", "t3-last", `${thread}.json`);
+
+async function noteLastLine(root: string, thread: string, chat: number, message?: number): Promise<void> {
+  try {
+    await mkdir(dirname(lastLinePath(root, thread)), { recursive: true });
+    await atomicWrite(lastLinePath(root, thread), JSON.stringify({ chat, ...(Number.isSafeInteger(message) && message! > 0 ? { message_id: message } : {}) }));
+  } catch (e) { console.error(`[chief-route] last line not recorded: ${e instanceof Error ? e.message : e}`); }
+}
+
+export async function ackLastLine(root: string, thread: string): Promise<void> {
+  let last: { chat?: unknown; message_id?: unknown };
+  try { if (!T3_THREAD_ID.test(thread)) throw new Error(); last = JSON.parse(await readFile(lastLinePath(root, thread), "utf8")); }
+  catch { throw new Error("no Telegram line reached this thread, so there is nothing to mark"); }
+  if (!Number.isSafeInteger(last.chat) || !Number.isSafeInteger(last.message_id)) throw new Error("the last Telegram line to this thread has no message id, so it cannot be marked");
+  await appendOutboxLine(root, last.chat as number, { reaction: "👌", message_id: last.message_id });
+}
+
+const PTR_REFRESH_AFTER_MS = 60_000;
+const PTR_MAX_AGE_MS = 30 * 60_000;
+export type ChiefDeps = { t3?: T3Cli };
+
+const t3CliFor = (deps: ChiefDeps): T3Cli | null => deps.t3 ?? (process.env.T3_SEND_BIN || process.env.NODE_ENV !== "test" ? spawnT3Cli : null);
+
+const refreshBehind = (root: string, cli: T3Cli) => { refreshLiveChief(root, cli).catch(e => console.error(`[chief-route] live chief not refreshed: ${e instanceof Error ? e.message : e}`)); };
+
+const needsRefresh = (cur: { ageMs: number } | null) => !cur || cur.ageMs > PTR_MAX_AGE_MS;
+
+async function currentChief(root: string, cli: T3Cli): Promise<LiveChief | null> {
+  const cur = await readLiveChief(root);
+  if (needsRefresh(cur)) return refreshLiveChief(root, cli);
+  if (cur!.ageMs > PTR_REFRESH_AFTER_MS) refreshBehind(root, cli);
+  return cur!.chief;
+}
+
+const behind = new Map<string, Promise<void>>();
+function later(root: string, work: () => Promise<void>): void {
+  const run: Promise<void> = (behind.get(root) ?? Promise.resolve()).then(work)
+    .catch(e => console.error(`[chief-route] delivery failed: ${e instanceof Error ? e.message : e}`))
+    .finally(() => { if (behind.get(root) === run) behind.delete(root); });
+  behind.set(root, run);
+}
+export async function chiefDeliveriesIdle(): Promise<void> {
+  while (behind.size) await Promise.all([...behind.values()]);
+}
 
 const SCOPE_LINT = join(import.meta.dir, "../lint/check-chief-scope-pushback.sh");
 const scopeAskDir = (root: string) => join(root, "consoles", "scope-asks");
@@ -386,39 +435,95 @@ async function bridgeQuote(root: string, msg: { chat_id: number; reply_to_messag
   return await sentRecord(root, msg.chat_id, msg.reply_to_message_id) ? msg.reply_to_text : undefined;
 }
 
+async function listChiefs(root: string, cli: T3Cli | null, say: (text: string) => Promise<void>): Promise<void> {
+  const live = await liveConsoles(root);
+  const list = async (chief: LiveChief | null) => {
+    const lines = [live.length ? describeConsoles(live) : "", chief ? `${chief.name} — T3 thread ${chief.thread.slice(0, 8)} project=${chief.project} since=${chief.since}` : ""].filter(Boolean);
+    await say(lines.length ? lines.join("\n") : "⚠️ no live chief — nothing was sent.");
+  };
+  if (!cli) return list(null);
+  if (!needsRefresh(await readLiveChief(root))) return list(await currentChief(root, cli));
+  later(root, async () => list(await currentChief(root, cli).catch(() => null)));
+}
+
+const NO_THREAD = { target: null, registered: false };
+async function threadTarget(root: string, name: string): Promise<{ target: string | null; registered: boolean }> {
+  const registered = name ? await readT3Chief(root, name) : null;
+  return { target: registered ?? (T3_THREAD_ID.test(name) ? name : null), registered: registered !== null };
+}
+
+async function threadLabel(root: string, thread: string): Promise<string> {
+  const pointer = (await readLiveChief(root))?.chief;
+  return pointer?.thread === thread ? pointer.name : thread.slice(0, 8);
+}
+
 export async function routeToConsole(
   root: string,
-  msg: { from: number; chat_id: number; reply_to_message_id?: number; reply_to_text?: string },
+  msg: { from: number; chat_id: number; message_id?: number; reply_to_message_id?: number; reply_to_text?: string },
   route: ConsoleRoute,
   reply: ConsoleReplyFn,
   t3Send: T3Send = spawnT3Send,
+  deps: ChiefDeps = {},
 ): Promise<void> {
   const say = async (text: string, name?: string) => {
     try { await reply(msg.chat_id, text, name); }
     catch (e) { console.error(`[poller] console reply could not be delivered for chat ${msg.chat_id}: ${e}`); }
   };
-  if (route.kind === "consoles") {
-    const live = await liveConsoles(root);
-    await say(live.length ? describeConsoles(live) : "⚠️ no live chief — nothing was sent.");
-    return;
-  }
+  const cli = t3CliFor(deps);
+  if (route.kind === "consoles") return listChiefs(root, cli, say);
   let name = route.name;
   let text = route.text;
+
+  const sendTo = async (thread: string, label: string, body: string, aliases: string[] = []) => {
+    const quoteText = await bridgeQuote(root, msg);
+    const tag = (msg.reply_to_message_id == null ? "" : ` reply_to=${msg.reply_to_message_id}`) + (quoteText ? ` quote=${JSON.stringify(foldLine(quoteText).replace(/\]/g, ")"))}` : "");
+    const bound = await bindAsk(root, msg, [thread, ...aliases]);
+    const sent = await t3Send(thread, `[telegram from=${msg.from} chat=${msg.chat_id}${tag}${bound.tag}] ${foldLine(body)}`);
+    const done = async () => {
+      if (sent.retired && cli) refreshBehind(root, cli);
+      await noteLastLine(root, thread, msg.chat_id, msg.message_id);
+      await noteScopeAsk(root, msg.chat_id, thread, body);
+      try { await bound.close(); } catch (e) { console.error(`[chief-route] ask not closed: ${e instanceof Error ? e.message : e}`); }
+      await say(`→ T3 chief ${label}`, thread);
+    };
+    const failed = () => say(`⚠️ T3 chief "${label}" did not take the message (${sent.detail || "send failed"})${/WRITE_STATE: unknown/.test(sent.detail) ? " — it may have arrived, check the thread" : " — nothing was sent"}.`);
+    return { sent, done, failed };
+  };
+
+  const toLive = async (body: string, want?: string, ended?: string): Promise<void> => {
+    const t3 = cli!;
+    const deliver = async (stale?: string): Promise<void> => {
+      let chief: LiveChief | null;
+      try { chief = stale ? await refreshLiveChief(root, t3) : await currentChief(root, t3); }
+      catch (e) {
+        console.error(`[chief-route] live chief not found: ${e instanceof Error ? e.message : e}`);
+        return say("⚠️ T3 did not say who the live chief is — nothing was sent.");
+      }
+      if (!chief || chief.thread === stale || (want && chief.project !== want)) return say(`⚠️ no live chief${want ? ` for "chief:${want}"` : ""} — nothing was sent.`);
+      const out = await sendTo(chief.thread, chief.name, body);
+      if (out.sent.ok) return out.done();
+      if (!out.sent.settled) return out.failed();
+      if (stale) return out.failed();
+      const thread = chief.thread;
+      later(root, () => deliver(thread));
+    };
+    if (ended || behind.has(root) || needsRefresh(await readLiveChief(root))) { later(root, () => deliver(ended)); return; }
+    await deliver();
+  };
+
   let file = name ? consoleInboxPath(root, name) : null;
   const named = file && await stat(file).then(s => s.isFile(), () => false);
-  const t3Thread = !named && name ? await readT3Chief(root, name) : null;
-  if (t3Thread) {
-    const quoteText = await bridgeQuote(root, msg);
-    const t3Tag = (msg.reply_to_message_id == null ? "" : ` reply_to=${msg.reply_to_message_id}`) + (quoteText ? ` quote=${JSON.stringify(foldLine(quoteText).replace(/\]/g, ")"))}` : "");
-    const bound = await bindAsk(root, msg, [name]);
-    const sent = await t3Send(t3Thread, `[telegram from=${msg.from} chat=${msg.chat_id}${t3Tag}${bound.tag}] ${foldLine(text)}`);
-    if (!sent.ok) { await say(`⚠️ T3 chief "${name}" did not take the message (${sent.detail || "send failed"})${/WRITE_STATE: unknown/.test(sent.detail) ? " — it may have arrived, check the thread" : " — nothing was sent"}.`); return; }
-    await noteScopeAsk(root, msg.chat_id, name, text);
-    try { await bound.close(); } catch (e) { console.error(`[chief-route] ask not closed: ${e instanceof Error ? e.message : e}`); }
-    await say(`→ T3 chief ${name}`, name);
-    return;
+  const { target, registered } = named ? NO_THREAD : await threadTarget(root, name);
+  if (target) {
+    const out = registered
+      ? await sendTo(target, name, text, [name])
+      : await sendTo(target, await threadLabel(root, target), text);
+    if (out.sent.ok) return out.done();
+    if (out.sent.settled && cli) return toLive(text, undefined, target);
+    return out.failed();
   }
   if (!named) {
+    if (route.thread && cli) return toLive(text);
     if (route.thread) { await say(`⚠️ no chief "${name}" has an armed inbox — nothing was sent.`); return; }
     const live = await armedConsoles(root);
     const alias = CHIEF_ALIAS.exec(name || text.split(/\s/, 1)[0]);
@@ -428,11 +533,14 @@ export async function routeToConsole(
       const want = alias[1].toLowerCase();
       const hits = live.filter(c => c.bucket.toLowerCase() === want || chiefLineage(c.name).prefix.toLowerCase() === want);
       const newest = newestChief(hits);
+      if (!newest && !hits.length && cli) return toLive(text, want);
       if (!newest) {
         await say(hits.length ? `More than one chief lineage matches "${name}"; choose /chief <name> <text>:\n${describeConsoles(hits)}` : `⚠️ no live chief for "${name}" — nothing was sent.`);
         return;
       }
       name = newest.name;
+    } else if (!live.length && cli) {
+      return toLive(name ? `${name} ${text}`.trim() : text);
     } else if (live.length === 1) {
       text = name ? `${name} ${text}` : text;
       name = live[0].name;
@@ -584,20 +692,30 @@ export type ChiefTapDeps = {
   prompt: (chat_id: number, text: string) => Promise<number | null>;
   picker: (chat_id: number, text: string, markup: object) => Promise<boolean>;
   answer: (callback_id: string, text: string) => Promise<void>;
+  t3?: T3Cli;
 };
 
 export function makeChiefTap(deps: ChiefTapDeps): ((tap: ChiefTap) => boolean) & { idle: () => Promise<void> } {
   const inflight = new Set<Promise<void>>();
   const answer = (id: string, text: string) => deps.answer(id, text).catch(() => {});
-  const ask = async (tap: ChiefTap, name: string) => {
-    const mid = await deps.prompt(tap.chat_id, `Message for chief ${name}:`);
+  const ask = async (tap: ChiefTap, name: string, label = name) => {
+    const mid = await deps.prompt(tap.chat_id, `Message for chief ${label}:`);
     if (mid != null) await rememberConsoleReply(deps.root, tap.chat_id, mid, name);
     await answer(tap.callback_id, mid != null ? "Reply with your message" : "Could not ask for the message");
   };
   const handle = async (tap: ChiefTap, m: RegExpExecArray) => {
     if (!deps.authorize(tap.from, tap.chat_id)) { await answer(tap.callback_id, "Not authorized."); return; }
     const live = (await armedConsoles(deps.root)).sort((a, b) => chiefLineage(b.name).rank.localeCompare(chiefLineage(a.name).rank) || a.name.localeCompare(b.name));
-    if (!live.length) { await answer(tap.callback_id, "No live chief."); return; }
+    if (!live.length) {
+      const cli = t3CliFor(deps);
+      const chief = cli ? await currentChief(deps.root, cli) : null;
+      if (!chief) { await answer(tap.callback_id, "No live chief."); return; }
+      if (m[1] === "send") { await ask(tap, chief.thread, chief.name); return; }
+      if (m[1].startsWith("to:")) { await answer(tap.callback_id, "That chief is no longer live."); return; }
+      const ok = await deps.picker(tap.chat_id, "Which chief?", { inline_keyboard: [[{ text: chief.name, callback_data: "chief:send" }]] });
+      await answer(tap.callback_id, ok ? "Pick a chief" : "Could not list the chiefs");
+      return;
+    }
     if (m[1] === "send" && newestChief(live)) { await ask(tap, newestChief(live)!.name); return; }
     if (m[1].startsWith("to:")) {
       if (!live.some(c => c.name === m[2])) { await answer(tap.callback_id, "That chief is no longer live."); return; }
@@ -3473,6 +3591,9 @@ if (import.meta.main) {
     await registerConsole(args[0], args[1], args[2]);
   } else if (verb === "announce" && args.length === 1) {
     await announceConsole(args[0]);
+  } else if (verb === "ack" && args.length === 0) {
+    try { await ackLastLine(defaultRoot(), process.env.T3CODE_THREAD_ID ?? ""); console.log("marked as read"); }
+    catch (e) { console.error(`[chief-route] ack: ${e instanceof Error ? e.message : e}`); process.exit(1); }
   } else if (verb === "t3-register" && args.length === 2) {
     try { await registerT3Chief(defaultRoot(), args[0], args[1]); console.log(`registered T3 chief ${args[0]}`); }
     catch (e) { console.error(`[chief-route] ${e instanceof Error ? e.message : e}`); process.exit(1); }
@@ -3544,7 +3665,10 @@ if (import.meta.main) {
     const flags: { chief?: string; satellite?: string; kind?: string; owed?: string; doc?: string } = {};
     if (verb === "reply" || verb === "receipt") while (args.length >= 2 && (args[0] === "--chief" || args[0] === "--satellite" || args[0] === "--kind" || args[0] === "--owed" || args[0] === "--doc")) flags[args.shift()!.slice(2) as keyof typeof flags] = args.shift()!;
     const owedOk = (flags.owed === undefined && flags.doc === undefined) || (/^[A-Za-z0-9_.-]+$/.test(flags.owed ?? "") && isAbsolute(flags.doc ?? "") && await stat(flags.doc!).then(s => s.isFile(), () => false));
-    const name = flags.chief ?? (verb === "reply" ? await currentConsoleName(defaultRoot()) : undefined);
+    let name = flags.chief ?? (verb === "reply" ? await currentConsoleName(defaultRoot()) : undefined);
+    const own = process.env.T3CODE_THREAD_ID ?? "";
+    const inbox = name ? consoleInboxPath(defaultRoot(), name) : null;
+    if (verb === "reply" && flags.owed === undefined && T3_THREAD_ID.test(own) && !(inbox && await stat(inbox).then(s => s.isFile(), () => false))) name = own;
     const satellite = flags.satellite;
     const [chat, ...rest] = args;
     const chatId = chat === "operator" ? (operatorChatId(await loadAccess()) ?? NaN) : Number(chat);
@@ -3565,7 +3689,7 @@ if (import.meta.main) {
         catch (e) { console.error(`[chief-route] queued the Telegram reply but could not speak on ${satellite}: ${e instanceof Error ? e.message : e}`); process.exit(1); }
       }
     } else {
-      console.error("usage: bun chief-route.ts reply [--chief <name>] [--satellite <assist_satellite.id>] [--kind <kind>] [--owed <key> --doc <absolute chief doc>] <chat_id | operator> <text> | send-file [--sign [--kind <kind>] | --by-request <the operator's request>] <chat_id> <path> [caption] | critic-round-check <verdict-file> <file-the-critic-read> | round-seed --all <specs root> | ledger-verify <verdict-file> [--spec <spec>] [--sign] | closure-pack <KEY> <spec|plan> [--specs <root>] [--writer|--after-check|--restore] | marker-parse <line> | round-override <KEY> --findings <id,...> --why <line> --chief <session> --decision <d> --quote <words> [--specs <root>] | round-reclass <KEY> --round <spec|plan>:<round> --why <line> --chief <session> [--specs <root>] |round-critical <KEY> --finding <id[,id...]> --decision <d> --quote <words> [--restores] [--round <kind>:<n>] [--no-round] [--specs <root>] | round-critical <KEY> --decision <d> --quote <words> --closure [--finding <spec|plan>:<id>[,...]] [--round <spec|plan>:<n>] [--specs <root>] | round-reset <KEY> --decision <d> --quote <words> [--specs <root>] | round-extension <KEY> --findings <id,...> --decision <d> --quote <words> --why <line> --chief <session> [--specs <root>] | fold-list --spec <spec> [--specs <root>] | sign-shape <spec> [--plan <plan>] [--lint] | round-status <KEY> [--specs <root>] [--json] | round-status --all --specs <root> --json | kind-groups [--json] | register <inbox> <bucket> <project> | announce <inbox> | t3-register <name> <T3 threadId> | t3-unregister <name>");
+      console.error("usage: bun chief-route.ts reply [--chief <name>] [--satellite <assist_satellite.id>] [--kind <kind>] [--owed <key> --doc <absolute chief doc>] <chat_id | operator> <text> | send-file [--sign [--kind <kind>] | --by-request <the operator's request>] <chat_id> <path> [caption] | critic-round-check <verdict-file> <file-the-critic-read> | round-seed --all <specs root> | ledger-verify <verdict-file> [--spec <spec>] [--sign] | closure-pack <KEY> <spec|plan> [--specs <root>] [--writer|--after-check|--restore] | marker-parse <line> | round-override <KEY> --findings <id,...> --why <line> --chief <session> --decision <d> --quote <words> [--specs <root>] | round-reclass <KEY> --round <spec|plan>:<round> --why <line> --chief <session> [--specs <root>] |round-critical <KEY> --finding <id[,id...]> --decision <d> --quote <words> [--restores] [--round <kind>:<n>] [--no-round] [--specs <root>] | round-critical <KEY> --decision <d> --quote <words> --closure [--finding <spec|plan>:<id>[,...]] [--round <spec|plan>:<n>] [--specs <root>] | round-reset <KEY> --decision <d> --quote <words> [--specs <root>] | round-extension <KEY> --findings <id,...> --decision <d> --quote <words> --why <line> --chief <session> [--specs <root>] | fold-list --spec <spec> [--specs <root>] | sign-shape <spec> [--plan <plan>] [--lint] | round-status <KEY> [--specs <root>] [--json] | round-status --all --specs <root> --json | kind-groups [--json] | ack | register <inbox> <bucket> <project> | announce <inbox> | t3-register <name> <T3 threadId> | t3-unregister <name>");
       process.exit(1);
     }
   }

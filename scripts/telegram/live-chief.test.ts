@@ -1,0 +1,276 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
+import { existsSync, mkdirSync, mkdtempSync,readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { chiefDeliveriesIdle, ackLastLine, makeChiefTap, rememberSent, consoleReplyTarget, routeToConsole, spawnT3Send, type ConsoleRoute, type T3Send } from "./chief-route";
+import { liveChiefPath, readLiveChief, refreshLiveChief, T3_THREAD_ID, type T3Cli } from "./live-chief";
+
+const OLD = "11111111-1111-4111-8111-111111111111";
+const NEW = "22222222-2222-4222-8222-222222222222";
+const NEXT = "33333333-3333-4333-8333-333333333333";
+
+const dirs: string[] = [];
+const root = () => { const d = mkdtempSync(join(tmpdir(), "live-chief-")); dirs.push(d); return d; };
+afterAll(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
+
+type Thread = { threadId: string; title?: string; providerInstanceId?: string; settled?: boolean; pinned?: boolean; parentThreadId?: string | null; createdAt?: string; last?: string };
+const thread = (threadId: string, extra: Partial<Thread> = {}): Thread => ({ threadId, title: `Chief ${threadId[0]}`, providerInstanceId: "claudeAgent_claude_chief", settled: false, pinned: false, parentThreadId: null, createdAt: "2026-12-01T00:00:00Z", ...extra });
+
+function fakeT3(threads: Thread[]) {
+  const calls: string[] = [];
+  const cli: T3Cli = async (args) => {
+    calls.push(args.slice(0, 2).join(" "));
+    if (args[1] === "list") return JSON.stringify(threads);
+    const t = threads.find((x) => x.threadId === args[2]);
+    return JSON.stringify({ messages: [{ role: "assistant", text: t?.last ?? "ok" }, { role: "user", text: "later line" }] });
+  };
+  return { cli, calls, threads };
+}
+
+function sender(results: Record<string, { ok: boolean; detail: string; settled?: boolean }> = {}) {
+  const sent: { thread: string; text: string }[] = [];
+  const send: T3Send = async (to, text) => { sent.push({ thread: to, text }); return results[to] ?? { ok: true, detail: "" }; };
+  return { sent, send };
+}
+
+async function route(r: string, cli: T3Cli, send: T3Send, what: ConsoleRoute, msg: { message_id?: number; reply_to_message_id?: number; reply_to_text?: string } = {}) {
+  const out: { text: string; name?: string }[] = [];
+  await routeToConsole(r, { from: 7, chat_id: 7, ...msg }, what, async (_c, text, name) => { out.push({ text, name }); }, send, { t3: cli });
+  await chiefDeliveriesIdle();
+  return out;
+}
+const plain = (text: string, name = "", isThread = false): ConsoleRoute => ({ kind: "console", name, text, thread: isThread });
+const age = (r: string, ms: number) => { const at = new Date(Date.now() - ms); utimesSync(liveChiefPath(r), at, at); };
+
+describe("who the live chief is", () => {
+  test("pinned first, then newest; settled, child, non-chief and RETIRED threads are skipped", async () => {
+    const r = root();
+    const { cli, threads } = fakeT3([
+      thread(OLD, { pinned: true }),
+      thread(NEW, { providerInstanceId: "antigravity_chief", createdAt: "2026-12-09T00:00:00Z" }),
+      thread(NEXT, { pinned: true, createdAt: "2026-12-09T00:00:00Z", last: "RETIRED: handed to the successor" }),
+      thread("44444444-4444-4444-8444-444444444444", { settled: true, pinned: true }),
+      thread("55555555-5555-4555-8555-555555555555", { parentThreadId: OLD, pinned: true }),
+      thread("66666666-6666-4666-8666-666666666666", { providerInstanceId: "claudeAgent_worker-impl", pinned: true }),
+    ]);
+    expect((await refreshLiveChief(r, cli))?.thread).toBe(OLD);
+    expect(Object.keys(JSON.parse(readFileSync(liveChiefPath(r), "utf8"))).sort()).toEqual(["name", "project", "since", "thread"]);
+    threads[0].pinned = false; threads[2].settled = true;
+    expect((await refreshLiveChief(r, cli))?.thread).toBe(NEW);
+  });
+
+  test("no chief removes the pointer; a T3 that cannot be asked leaves it", async () => {
+    const r = root();
+    const { cli, threads } = fakeT3([thread(OLD)]);
+    await refreshLiveChief(r, cli);
+    await expect(refreshLiveChief(r, async () => { throw new Error("down"); })).rejects.toThrow("down");
+    expect((await readLiveChief(r))?.chief.thread).toBe(OLD);
+    threads[0].settled = true;
+    expect(await refreshLiveChief(r, cli)).toBeNull();
+    expect(existsSync(liveChiefPath(r))).toBe(false);
+  });
+
+  test("every thread id form T3 uses is accepted and anything with a shell or path character is refused", () => {
+    for (const ok of [
+      OLD,
+      `mcp:${OLD}`,
+      `mcp:launch:${"0a".repeat(32)}`,
+      `import:claudeAgent:${OLD}`,
+      `import:codex:${OLD}`,
+      `thread:project:${OLD}:${NEW}`,
+      `thread:mcp:${OLD}:himmel-cost-audit-v1:0`,
+      `thread:delegated-task:command%3Amcp%3A${OLD}%3Adelegate-task%3Ae15-t1-ship_queue.1`,
+    ]) expect(ok).toMatch(T3_THREAD_ID);
+    for (const bad of [
+      "", "chief-neon", "-x", `-${OLD}`, `${OLD}\n`, `${OLD} `, "AAAAAAAA-1111-4111-8111-111111111111", `${OLD}; id`, "$(id)", `../${OLD}`,
+      `mcp:${OLD}/..`, "mcp:", "mcp:launch:zz", `chief:${OLD}`, "thread:mcp", "thread:mcp:a b", "thread:mcp:a|b",
+      "thread:mcp:a`id`", "thread:mcp:a\\b", "thread:mcp:a'b", "thread:other:x", `thread:mcp:${"a".repeat(600)}`,
+    ]) expect(bad).not.toMatch(T3_THREAD_ID);
+  });
+});
+
+describe("routing follows the live chief", () => {
+  test("a plain line, the alias, a bare /chief and an unset-inbox default all reach it with no registration", async () => {
+    for (const what of [plain("chief:himmel hi"), plain("first hi"), plain("hi", "epoch-gone", true), plain("hi", "chief:himmel")]) {
+      const r = root(); const { cli } = fakeT3([thread(OLD)]); const { sent, send } = sender();
+      process.env.T3_SEND_PROJECT = "/x/Himmel";
+      try {
+        const out = await route(r, cli, send, what);
+        expect(sent.map((s) => s.thread)).toEqual([OLD]);
+        expect(sent[0].text).toContain("hi");
+        expect(sent[0].text).not.toContain("chief:himmel");
+        expect(out).toEqual([{ text: "→ T3 chief Chief 1", name: OLD }]);
+      } finally { delete process.env.T3_SEND_PROJECT; }
+    }
+  });
+
+  test("/chiefs lists it", async () => {
+    const r = root(); const { cli } = fakeT3([thread(OLD)]);
+    const out = await route(r, cli, sender().send, { kind: "consoles" });
+    expect(out[0].text).toContain("Chief 1 — T3 thread 11111111");
+  });
+
+  test("an alias for another project sends nothing", async () => {
+    const r = root(); const { cli } = fakeT3([thread(OLD)]); const { sent, send } = sender();
+    const out = await route(r, cli, send, plain("chief:nobody hi"));
+    expect(sent).toEqual([]);
+    expect(out[0].text).toContain('no live chief for "chief:nobody"');
+  });
+
+  test("with no chief, or with T3 not answering, one plain line and nothing is sent", async () => {
+    const none = await route(root(), fakeT3([]).cli, sender().send, plain("hi"));
+    expect(none.map((o) => o.text)).toEqual(["⚠️ no live chief — nothing was sent."]);
+    const { sent, send } = sender();
+    const down = await route(root(), async () => { throw new Error("down"); }, send, plain("hi"));
+    expect(down.map((o) => o.text)).toEqual(["⚠️ T3 did not say who the live chief is — nothing was sent."]);
+    expect(sent).toEqual([]);
+  });
+
+  test("a fresh pointer is used without asking for the thread list", async () => {
+    const r = root(); const { cli, calls } = fakeT3([thread(OLD)]);
+    await refreshLiveChief(r, cli);
+    calls.length = 0;
+    const { sent, send } = sender();
+    await route(r, cli, send, plain("hi"));
+    expect(sent.map((s) => s.thread)).toEqual([OLD]);
+    expect(calls).toEqual([]);
+  });
+
+  test("a missing or old pointer is refreshed behind the message, never while it is held", async () => {
+    const r = root(); const { cli, threads } = fakeT3([thread(OLD)]);
+    await refreshLiveChief(r, cli);
+    age(r, 3_600_000);
+    threads[0].settled = true; threads.push(thread(NEW));
+    let release!: () => void;
+    const gate = new Promise<void>((done) => { release = done; });
+    const slow: T3Cli = async (args) => { await gate; return cli(args); };
+    const { sent, send } = sender();
+    await routeToConsole(r, { from: 7, chat_id: 7 }, plain("hi"), async () => {}, send, { t3: slow });
+    expect(sent).toEqual([]);
+    release();
+    await chiefDeliveriesIdle();
+    expect(sent.map((s) => s.thread)).toEqual([NEW]);
+  });
+
+  test("a settled target refreshes the pointer and delivers to the successor", async () => {
+    const r = root(); const { cli, threads } = fakeT3([thread(OLD)]);
+    await refreshLiveChief(r, cli);
+    threads[0].settled = true; threads.push(thread(NEW));
+    const { sent, send } = sender({ [OLD]: { ok: false, detail: "settled", settled: true } });
+    const out = await route(r, cli, send, plain("hi"));
+    expect(sent.map((s) => s.thread)).toEqual([OLD, NEW]);
+    expect(out).toEqual([{ text: "→ T3 chief Chief 2", name: NEW }]);
+    expect((await readLiveChief(r))?.chief.thread).toBe(NEW);
+  });
+
+  test("a settled target with no successor says so and keeps the ask open", async () => {
+    const r = root(); const { cli, threads } = fakeT3([thread(OLD)]);
+    await refreshLiveChief(r, cli);
+    threads[0].settled = true;
+    const { send } = sender({ [OLD]: { ok: false, detail: "settled", settled: true } });
+    const out = await route(r, cli, send, plain("hi"));
+    expect(out.map((o) => o.text)).toEqual(["⚠️ no live chief — nothing was sent."]);
+  });
+
+  test("a reply bound to a thread id survives a rename, and a reply to an ended thread goes to the live chief with the quote", async () => {
+    const r = root(); const { cli, threads } = fakeT3([thread(OLD), thread(NEW, { createdAt: "2026-11-01T00:00:00Z" })]);
+    await rememberSent(r, 7, 500, { console: NEW, text: "a question from the second thread" });
+    threads[1].title = "Renamed";
+    const bound = await consoleReplyTarget(r, 7, 500);
+    expect(bound).toBe(NEW);
+    const { sent, send } = sender();
+    await route(r, cli, send, plain("yes", bound!, true), { reply_to_message_id: 500, reply_to_text: "a question from the second thread" });
+    expect(sent.map((s) => s.thread)).toEqual([NEW]);
+    const gone = sender({ [NEW]: { ok: false, detail: "settled", settled: true } });
+    threads[1].settled = true;
+    await route(r, cli, gone.send, plain("yes", bound!, true), { reply_to_message_id: 500, reply_to_text: "a question from the second thread" });
+    expect(gone.sent.map((s) => s.thread)).toEqual([NEW, OLD]);
+    expect(gone.sent[1].text).toContain('quote="a question from the second thread"');
+  });
+
+  test("the Send to chief and Choose chief buttons reach it", async () => {
+    const r = root(); const { cli } = fakeT3([thread(`mcp:${OLD}`, { title: "Mcp chief" })]);
+    const prompts: string[] = []; const pickers: any[] = []; const answers: string[] = [];
+    const tap = makeChiefTap({
+      root: r, t3: cli, authorize: () => true,
+      prompt: async (_c, text) => { prompts.push(text); return 900; },
+      picker: async (_c, _t, markup) => { pickers.push(markup); return true; },
+      answer: async (_i, text) => { answers.push(text); },
+    });
+    tap({ callback_id: "a", from: 7, chat_id: 7, data: "chief:pick" });
+    await tap.idle();
+    expect(pickers[0].inline_keyboard).toEqual([[{ text: "Mcp chief", callback_data: "chief:send" }]]);
+    tap({ callback_id: "b", from: 7, chat_id: 7, data: "chief:send" });
+    await tap.idle();
+    expect(prompts).toEqual(["Message for chief Mcp chief:"]);
+    expect(await consoleReplyTarget(r, 7, 900)).toBe(`mcp:${OLD}`);
+  });
+});
+
+describe("ack", () => {
+  const outbox = (r: string) => join(r, "sessions", "__chat__", "outbox.jsonl");
+
+  test("queues one reaction line for the last line the thread received, and no text", async () => {
+    const r = root(); const { cli } = fakeT3([thread(OLD)]); const { send } = sender();
+    await route(r, cli, send, plain("one"), { message_id: 40 });
+    await route(r, cli, send, plain("two"), { message_id: 41 });
+    await ackLastLine(r, OLD);
+    expect(readFileSync(outbox(r), "utf8")).toBe('{"reaction":"👌","message_id":41}\n');
+  });
+
+  test("fails plainly for a thread with no line, a line with no message id and a bad id", async () => {
+    const r = root(); const { cli } = fakeT3([thread(OLD)]); const { send } = sender();
+    await expect(ackLastLine(r, OLD)).rejects.toThrow("no Telegram line reached this thread");
+    await expect(ackLastLine(r, "../../x")).rejects.toThrow("no Telegram line reached this thread");
+    await route(r, cli, send, plain("front desk forward"));
+    await expect(ackLastLine(r, OLD)).rejects.toThrow("no message id");
+    expect(existsSync(outbox(r))).toBe(false);
+  });
+
+  test("the CLI verb reads the thread from T3CODE_THREAD_ID, and a reply from a thread is bound to it", async () => {
+    const r = root(); const { cli } = fakeT3([thread(OLD)]); const { send } = sender();
+    await route(r, cli, send, plain("hi"), { message_id: 7 });
+    const run = async (env: Record<string, string>, ...args: string[]) => {
+      const p = Bun.spawn(["bun", join(import.meta.dir, "chief-route.ts"), ...args], { env: { ...process.env, BRIDGE_ROOT: r, ...env }, stdout: "pipe", stderr: "pipe" });
+      return { code: await p.exited, err: await new Response(p.stderr).text() };
+    };
+    expect((await run({ T3CODE_THREAD_ID: OLD }, "ack")).code).toBe(0);
+    const none = await run({ T3CODE_THREAD_ID: NEW }, "ack");
+    expect(none.code).toBe(1);
+    expect(none.err).toContain("nothing to mark");
+    expect((await run({ T3CODE_THREAD_ID: OLD }, "reply", "7", "done")).code).toBe(0);
+    const lines = readFileSync(outbox(r), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+    expect(lines[0]).toEqual({ reaction: "👌", message_id: 7 });
+    expect(lines[1]).toMatchObject({ text: "done", console: OLD });
+  });
+});
+
+describe("spawnT3Send against the real t3-send.sh", () => {
+  test("delivers once, with or without t3-send's --refuse-settled flag", async () => {
+    const dir = root();
+    const db = new Database(join(dir, "t3.sqlite"));
+    db.run("CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, provider_instance_id TEXT, payload_json TEXT)");
+    db.run("INSERT INTO orchestration_v2_projection_threads VALUES (?, 'claudeAgent_claude_chief', '{}')", [OLD]);
+    db.close();
+    mkdirSync(join(dir, "userdata"));
+    writeFileSync(join(dir, "userdata", "settings.json"), JSON.stringify({ providerInstances: { claudeAgent_claude_chief: { driver: "claudeAgent", enabled: true } } }));
+    const row = JSON.stringify({ threadId: OLD, title: "c", status: "idle", settled: false, latestRunId: "r1" });
+    const stub = [
+      "#!/usr/bin/env bash",
+      'case "$2" in',
+      `list) echo '[${row}]' ;;`,
+      `show) echo '{"thread":${row},"messages":[]}' ;;`,
+      `send) cat >> '${join(dir, "sent")}' ;;`,
+      "esac",
+    ];
+    writeFileSync(join(dir, "t3"), stub.join("\n") + "\n", { mode: 0o755 });
+    const env: Record<string, string> = { T3_SEND_BIN: join(dir, "t3"), T3_SEND_PROJECT: dir, T3_SEND_LEDGER: join(dir, "ledger.jsonl"), T3_SEND_LOCKDIR: join(dir, "locks"), T3_SEND_DB: join(dir, "t3.sqlite"), T3CODE_HOME: dir };
+    const saved = Object.keys(env).map((k) => [k, process.env[k]] as const);
+    Object.assign(process.env, env);
+    try {
+      expect(await spawnT3Send(OLD, "hello there")).toMatchObject({ ok: true });
+      expect(readFileSync(join(dir, "sent"), "utf8")).toBe("hello there");
+    } finally { for (const [k, v] of saved) if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  });
+});
