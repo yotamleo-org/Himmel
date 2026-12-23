@@ -773,7 +773,8 @@ check "12495-rewake-other-key (control): a FAIL on one key does not block anothe
 export OWE_NOW_EPOCH=$NOW
 XR="$WORK/13230-off"
 mkroute "$XR" false no
-X="$WORK/13230"; mkdir -p "$X"; XF="$X/owed.jsonl"
+X="$WORK/13230"; mkdir -p "$X"
+XF="$X/owed.jsonl"
 xadd() { bash "$OWE" add --bucket "$X" --chief Z "$@"; }
 xrep() { OWE_AFKSUDO_ROOT="$XR" bash "$OWE" replace --bucket "$X" --chief Y "$@"; }
 xrow() { jq -cs --arg id "$1" '[.[] | select(.op == "add" and .id == $id)] | .[0] // {}' "$XF"; }
