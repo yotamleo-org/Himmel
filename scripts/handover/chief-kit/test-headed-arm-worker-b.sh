@@ -2,7 +2,7 @@
 # shellcheck shell=bash extended-analysis=false
 # shellcheck disable=SC2015,SC2153,SC2154  # SC2015: A && B || C is intentional in check()/contains()/ends_with()/not_contains(), as in scripts/handover/test-headed-arm.sh; the rest: assigned in the sourced testlib
 # scripts/handover/chief-kit/test-headed-arm-worker-b.sh - the second part of the
-# headed-arm-worker.sh suite (see test-headed-arm-worker.sh for the four parts and
+# headed-arm-worker.sh suite (see test-headed-arm-worker.sh for the parts and
 # testlib-headed-arm-worker.sh for what they share): sections 29 to 41 - --headless,
 set -uo pipefail
 

@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { T3Node } from "../agui-web/src/fleet-model";
-import { openLedger } from "../board";
+import { openLedger, type OwedItem } from "../board";
 import CHAIN from "../public/chain-w21.json";
 import UI from "../public/ui-names.json";
 import { bucketOf } from "../roadmap";
@@ -230,7 +230,28 @@ test("notes hold one entry for each kind, with a count and the refs behind it", 
     ["chief-decision", 1, ["PROJ-2"]], ["owed-proofs", 1, ["PROJ-1"]], ["malformed", 1, ["PROJ-2"]],
   ]);
   expect(m.notes[2].text).toBe("2 open pull requests have no ticket or agent");
-  expect(m.asks).toEqual([{ id: "c", key: "PROJ-2", title: "Open the calendar on today", text: "Look at it" }]);
+  expect(m.asks).toEqual([]);
+  expect(m.notReady).toEqual([{ id: "c", key: "PROJ-2", text: "Look at it", reason: "action next-step" }]);
+});
+
+test("13230: with two steps written, eight needs become 2 ready, 2 covered and 6 not ready, and the notes stay", () => {
+  const row = (id: string, n: number, x = {}) => ({ id, kind: "step", actor: "operator", key: `PROJ-${n}`, text: `Need ${id}`, was: [], ...x });
+  const written = (id: string, n: number, answers: string) => row(id, n, { action: "next-step", next_action: `Do ${id}`, capability: "own-account", due: "2026-01-20", answers });
+  const outside = (source: OwedItem["source"], n: number, title: string): OwedItem => ({ actor: "operator", source, key: `PROJ-${n}`, title, ctx: title, act: "answer" });
+  const rows = [row("o1", 1), row("o2", 2, { kind: "ruling" }), row("o3", 3), row("o4", 4), { id: "o5", kind: "proof", actor: "chief", key: "PROJ-5", text: "Prove it", was: [] },
+    row("o6", 5, { kind: "ruling", action: "notify", source_id: "o5" }), row("o7", 6, { kind: "ruling" }), row("o8", 7), { id: "o9", kind: "proof", actor: "chief", key: "PROJ-9", text: "Prove it", was: [] }];
+  const facts = (owed: typeof rows) => world([...[1, 2, 3, 4, 5, 6, 7, 8].map((k) => ({ k })), { k: 9, ...DONE }], {
+    db: db({ prs: [dbPr(7, "PROJ-1")], holds: [{ ticket: "PROJ-7", kind: "operator", reviewBy: "2026-01-01T00:00:00Z" }] }),
+    workers: { "PROJ-1": [{ pr: 7, head: HEAD, ci: "red" }] }, owed,
+    questions: [outside("operator-critical finding", 8, "Rule on the finding"), outside("pool hold", 7, "Held on your words")],
+  });
+  const m = build(facts([...rows, written("o10", 1, "o1"), written("o11", 2, "o2")])).model;
+  expect([m.asks.length, m.notes.length]).toEqual([2, 4]);
+  expect(m.asks.flatMap((a) => a.covers)).toEqual(["o1", "o2"]);
+  expect(m.notReady.map((n) => n.id)).toEqual(["o3", "o4", "o5", "o7", "o8", "operator-critical finding: PROJ-8"]);
+  const before = build(facts(rows)).model;
+  expect([before.asks.length, before.notReady.length]).toEqual([0, 8]);
+  expect(m.notes).toEqual(before.notes);
 });
 
 test("without Jira an open subtask or pull request keeps a wrapped ticket open", () => {

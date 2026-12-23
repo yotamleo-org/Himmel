@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { STATUS_VIEWS, pctDone, sourceLine } from "../public/status.js";
 import { breakdown } from "../public/status-breakdown.js";
 import { ticketPage, ticketTop } from "../public/status-ticket.js";
-import { bellPanel, needsPage } from "../public/status-notes.js";
+import { bellPanel, fleetHealth, needsPage } from "../public/status-notes.js";
+import { statusPage } from "../public/status-page.js";
 import fixture from "./fixtures/status-model.json";
 
 class El {
@@ -45,8 +46,10 @@ test("a title with markup is text in Breakdown, on the ticket page and in the be
   const drawn = [draw({}, hostile), draw({ promise: "1" }, hostile), draw({ step: "todo/ready" }, hostile), ...["PROJ-4", "PROJ-6", "PROJ-8", "PROJ-900", "PROJ-101"].map((t) => draw({ t }, hostile))].map((d) => d.el);
   const top = new El("div");
   top.append(...(ticketTop(hostile, { t: "PROJ-8" }).sub as unknown as El[]));
-  const bell = bellPanel(model.notes, null, () => {}) as unknown as El, needs = needsPage([{ id: "a", key: null, text: HOSTILE }]) as unknown as El;
-  for (const el of [...drawn, top, bell, needs]) {
+  const hostileAsk = { id: "a", key: null, text: HOSTILE, due: "2026-01-20", todo: HOSTILE, why: HOSTILE, covers: [], also: [HOSTILE] };
+  const fed = { asks: [hostileAsk], notReady: [{ id: "b", key: null, text: HOSTILE, reason: HOSTILE }], notes: [{ id: "n", tone: "warn", text: HOSTILE, refs: [HOSTILE] }], owed: { state: "ok" } };
+  const bell = bellPanel(fed, null, () => {}) as unknown as El, needs = needsPage(fed) as unknown as El, health = fleetHealth(fed) as unknown as El;
+  for (const el of [...drawn, top, bell, needs, health]) {
     expect(el.textContent).toContain(HOSTILE);
     expect(el.tags("img")).toEqual([]);
   }
@@ -118,6 +121,58 @@ test("the line under the heading gives the age of the Jira copy and names each s
   expect(said({ db: { state: "disabled", reason: "switched off here.", stale: false } })).toContain("The state database is switched off: switched off here.");
   expect(said({ owed: { state: "error", reason: "bad line", at: "2026-01-15T14:00:00.000Z", stale: false } })).toContain("The owed proofs could not be read: bad line. Shown as read 60 minutes ago.");
   expect(said({}, {}, "The server does not answer.")).toContain("The server does not answer. This is the last good read.");
+});
+
+test("13230: the Status page feeds the bar all four fields, and says so when a read is refused or the server is lost", async () => {
+  const good = { asks: [{ id: "o1", key: "PROJ-7", text: "Check the report", due: "2026-01-20", todo: "Open it", why: "It is yours.", covers: [], also: [] }], notReady: [], notes: model.notes, owed: { state: "ok" } };
+  class Host extends El {
+    addEventListener() {}
+    removeEventListener() {}
+    contains() { return false; }
+    querySelector() { return null; }
+    querySelectorAll() { return []; }
+  }
+  const names = ["location", "history", "localStorage", "scrollX", "scrollY", "scrollTo", "addEventListener", "removeEventListener", "fetch"] as const;
+  const world = globalThis as unknown as Record<string, unknown>, was = names.map((n) => [n, Object.getOwnPropertyDescriptor(world, n)] as const);
+  const host = new Host("section");
+  let reply: () => Promise<Response> = async () => Response.json({ ...fixture.model, ...good });
+  const put = (name: string, value: unknown) => Object.defineProperty(world, name, { value, configurable: true, writable: true });
+  put("location", { hash: "#/status?view=needs", pathname: "/", search: "" });
+  put("history", { replaceState() {}, pushState() {} });
+  put("localStorage", { getItem: () => null, setItem() {} });
+  put("scrollX", 0); put("scrollY", 0); put("scrollTo", () => {}); put("addEventListener", () => {}); put("removeEventListener", () => {});
+  put("fetch", (url: string) => (url.includes("part=closed") ? Promise.resolve(Response.json(fixture.closed)) : reply()));
+  page.document = { createElement: (tag: string) => new El(tag), getElementById: () => host, addEventListener() {}, removeEventListener() {}, visibilityState: "visible", activeElement: null };
+  const fed: typeof good[] = [];
+  const status = statusPage({ token: "t", onNeeds: (n: typeof good) => fed.push(n) });
+  let unmount = () => {};
+  try {
+    unmount = status.mount();
+    await status.load();
+    expect(fed.at(-1)).toEqual(good);
+    expect(host.textContent).toContain("1 thing only you can do. It is ready.");
+    for (const [bad, reason] of [[async () => new Response("no", { status: 500 }), "the server answered 500"], [() => Promise.reject(new TypeError("gone")), "The server does not answer"]] as const) {
+      reply = bad;
+      await status.load();
+      expect(fed.at(-1)!.owed.state).toBe("failed");
+      expect(fed.at(-1)!.asks).toEqual(good.asks);
+      expect(host.textContent).toContain("This list could not be read: ");
+      expect(host.textContent).toContain(reason);
+      expect(host.textContent).toContain("The cards below are from the last good read.");
+      expect(host.textContent).not.toContain("only you can do");
+    }
+    reply = async () => new Response("no", { status: 500 });
+    const cold: typeof good[] = [], fresh = statusPage({ token: "u", onNeeds: (n: typeof good) => cold.push(n) });
+    unmount();
+    unmount = fresh.mount();
+    await fresh.load();
+    expect(cold.at(-1)).toEqual({ asks: [], notReady: [], notes: [], owed: { state: "failed", reason: "The status could not be read: the server answered 500." } });
+    expect(host.textContent).toContain("This list could not be read: ");
+    expect(host.textContent).not.toContain("Nothing needs you");
+  } finally {
+    unmount();
+    for (const [name, d] of was) { if (d) Object.defineProperty(world, name, d); else delete world[name]; }
+  }
 });
 
 test("the browser test drives every view the page offers", () => {

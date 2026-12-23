@@ -394,11 +394,15 @@ aggregator's manifest verification is unchanged.
 On a pull request the plan also sizes the matrix.
 `scripts/ci/plan-shards.sh` costs each selected suite from
 `scripts/ci/suite-durations.tsv`. A suite missing from the ledger costs the
-median, and `scripts/ci/ledger-drift.sh --no-row` lists it. It packs the suites longest-first and picks the fewest shards (at most 8) whose
-slowest shard stays under max(90 s, the 8-shard makespan). The shard total
-reaches the run step's `--shard i/N` and the aggregator's `--shards`. Push and
-nightly have no plan and keep 8 shards. If the `--list` fails, the plan falls
-back to the per-shard `shard-has-work.sh` probes at 8. Each shard runs through
+median, and `scripts/ci/ledger-drift.sh --no-row` lists it. It packs the suites longest-first and picks the fewest shards (at most `CI_MAX_SHARDS`, 20 when unset) whose
+slowest shard stays under max(90 s, the makespan at that cap). The shard total
+reaches the run step's `--shard i/N` and the aggregator's `--shards`. If the
+`--list` fails, the plan falls back to the per-shard `shard-has-work.sh` probes
+at the cap. If the plan job times out or leaves no output, a pull request runs
+all 20 shards of 20. Nightly, main-sweep and manual runs have no plan and keep
+8 shards. The two fallback counts are spelled at three sites in `ci.yml` (the
+matrix list, the run step and the aggregator's `SHARD_TOTAL`);
+`scripts/ci/test-plan-shards.sh` PS28 keeps them equal. Each shard runs through
 `scripts/ci/home-canary.sh`, so the honeytoken-HOME leak check shares the shard
 plan and needs no matrix of its own.
 
