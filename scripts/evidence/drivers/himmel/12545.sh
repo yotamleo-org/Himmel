@@ -3,7 +3,7 @@
 # verify: fix
 # mutate: scripts/telegram/chief-route.ts::join(specs, key), join(specs, "design")]
 # tools: bun
-# not-shown: --restore and isolation (chief-route.test.ts covers them); the write-scope guard still refuses a closure writer here: https://github.com/yotamleo-org/Himmel/blob/main/scripts/hooks/guard-judge-write-scope.sh
+# not-shown: --restore and isolation (chief-route.test.ts covers them); the write-scope guard still refuses a closure writer here (https://github.com/yotamleo-org/Himmel)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
