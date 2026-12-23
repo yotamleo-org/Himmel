@@ -613,6 +613,11 @@ class ProofNotices(unittest.TestCase):
         self.run_events()
         self.assertTrue(self.notices('operator-digest')[0]['text'].endswith('Mac station?'))
 
+    def test_a_question_cut_for_length_keeps_its_end_mark(self):
+        self.proof_row('can you run it on the Mac station ' + 'and check the output ' * 15 + 'today?')
+        self.run_events()
+        self.assertTrue(self.notices('operator-digest')[0]['text'].endswith('…?'))
+
     def weekly(self, event, source, text, actor):
         return self.owe('add', '--chief', 'chief', '--kind', 'ruling', '--text', text, '--identity', os.urandom(32).hex(),
                         '--metadata', json.dumps(dict(actor=actor, action='notify', event=event, source_id=source)))

@@ -370,7 +370,8 @@ def ask_text(row, need=None):
         text = re.sub(r'\s*\bby ' + re.escape(due) + r'\b', '', text)
     text = ' '.join(text.split()).strip(' :;,.') or 'an action only you can take'
     if len(text) > ASK_MAX:
-        text = text[:ASK_MAX].rsplit(' ', 1)[0].rstrip(' :;,.') + '…'
+        end = text[-1] if text[-1] in '?!' else ''
+        text = text[:ASK_MAX].rsplit(' ', 1)[0].rstrip(' :;,.') + '…' + end
     waits = 'waits on ' + NEED_WORDS.get(need, 'you') if need else ''
     head = ' '.join(part for part in (key, waits) if part)
     return 'Needs you: ' + (head + ': ' if head else '') + text + ('' if text[-1] in '?!' else '.') + (' Due ' + due + '.' if due else '')
