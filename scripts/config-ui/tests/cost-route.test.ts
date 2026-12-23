@@ -214,6 +214,31 @@ test("cost route table: no route rows and no steps draw no route table", () => {
   expect(renderCost(routeModel({ launches: 0 }), {})).not.toContain("Asked against effective");
 });
 
+test("cost route table: each rule shows launches, the over-100k share, the Haiku share and the over-20% mark", () => {
+  const call = (id: string, model: string, over: number) => ({
+    kind: "route-call" as const, day: DAY, session: "s", tool_use_id: id, call: "helper" as const, ask_source: "ledger", route_id: id,
+    effective_model: model, effective_effort: "low", drift: "none", calls: 8, calls_over_100k: over,
+  });
+  const route = buildRouteSection(
+    [call("a", "claude-haiku-5-5", 3), call("b", "claude-haiku-5-5", 1), call("c", "claude-sonnet-5-6", 1)],
+    [{ event: "ask", route_id: "a", rule: "H1" }, { event: "ask", route_id: "b", rule: "H1" }, { event: "ask", route_id: "c", rule: "S1" }],
+  );
+  const html = renderCost({ state: "nodata", route }, {});
+  const rowOf = (name: string) => html.match(new RegExp(`<tr[^>]*>(?:(?!</tr>).)*${name}(?:(?!</tr>).)*</tr>`, "s"))![0];
+  expect(html).toContain('<th class="n">over 100k</th><th class="n">Haiku over 100k</th>');
+  expect(rowOf("Rule H1")).toContain('<td class="n">2</td><td class="n">25.0%</td><td class="n">25.0% <b class="mk over"');
+  expect(rowOf("Rule H1")).toContain(">over 20%</b></td>");
+  expect(rowOf("Rule S1")).toContain('<td class="n">1</td><td class="n">12.5%</td><td class="n">—</td>');
+  expect(rowOf("Rule S1")).not.toContain("over 20%");
+});
+
+test("cost route table: exactly 20% is not flagged, and steps with no rule lines draw no share columns", () => {
+  const at = renderCost(routeModel({ lines: [line({ calls: 5, over: 1, share: 0.2, haikuShare: 0.2 })] }), {});
+  expect(at).toContain('<td class="n">20.0%</td><td class="n">20.0%</td>');
+  const none = renderCost(routeModel({ steps: [{ authority: "tier-line", steps: 1, chiefs: 1 }] }), {});
+  expect(none).not.toContain("Haiku over 100k");
+});
+
 test("daily and weekly deviations exclude historical mismatch refusals and flag missing prices", () => {
   const event = "deviation";
   const time = DAY + "T12:00:00Z";
