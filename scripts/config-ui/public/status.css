@@ -175,9 +175,24 @@
 .w21-fact b{font-weight:500;text-align:right;color:var(--ink)}
 .w21-fact span{white-space:nowrap}
 
-/* Needs you: the lines of the bell, as a page */
-.w21-status[data-view="needs"]>div{padding:8px 20px 20px}
-.w21-status[data-view="needs"] ul{margin:0;padding:0;list-style:none}
+/* Needs you: one card for each ready item */
+.w21-status[data-view="needs"]>div{display:grid;gap:14px;max-width:1000px;padding:16px 20px 20px}
+.w21-status[data-view="needs"]>div>p{margin:0;color:var(--muted)}
+.w21-status[data-view="needs"] article{min-width:0;padding:14px 18px 14px 16px;border:1px solid var(--rule);border-left:3px solid var(--c-amber);border-radius:12px;background:var(--surface);overflow-wrap:anywhere}
+.w21-status[data-view="needs"] article[data-old]{border-left-color:var(--rule-strong);color:var(--muted)}
+.w21-status[data-view="needs"] article h2{margin:0 0 10px;font-size:16px;font-weight:600;line-height:1.35}
+.w21-status[data-view="needs"] [data-todo]{padding:9px 12px;border-radius:8px;background:var(--surface-2)}
+.w21-status[data-view="needs"] [data-todo] small{display:block;color:var(--muted);font-size:12px}
+.w21-status[data-view="needs"] [data-todo] p{margin:2px 0 0}
+.w21-status[data-view="needs"] article>p{display:flex;flex-wrap:wrap;gap:4px 18px;margin:10px 0 0;color:var(--muted);font-size:13px}
+
+/* Fleet health, under the heading of the four views */
+.w21-head details[data-health]{margin-top:14px;border:1px solid var(--rule);border-radius:10px;font-size:14px}
+.w21-head details[data-health] summary{padding:9px 14px;color:var(--muted);cursor:pointer}
+.w21-head details[data-health] summary b{color:var(--ink);font-weight:600}
+.w21-head details[data-health] ul{margin:0;padding:0;list-style:none}
+.w21-head details[data-health] li{border-top:1px solid var(--rule);border-radius:0;padding:9px 14px;overflow-wrap:anywhere}
+.w21-head details[data-health] li>span{color:var(--muted);font-size:12px;white-space:nowrap}
 
 @media (max-width:760px){
   .w21-views,.w21-fld-end,.w21-right{margin-left:0}

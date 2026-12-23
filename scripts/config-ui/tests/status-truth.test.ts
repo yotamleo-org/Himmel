@@ -9,6 +9,7 @@ import CASES from "../../handover/chief-kit/operator-ready-cases.json";
 import REASONS from "../../handover/chief-kit/operator-reasons.json";
 import { openLedger, readLedger, type OwedItem } from "../board";
 import { startServer } from "../server";
+import { newAsks } from "../public/status-notes.js";
 import { operatorItems, plainNeed } from "../status-asks";
 import type { DbFacts } from "../status-db";
 import { ciOf, parsePrs, readGithub } from "../status-github";
@@ -148,6 +149,25 @@ test("13230: every operator item is in exactly one group", () => {
     const ids = [...got.ready.map((a) => a.id), ...got.ready.flatMap((a) => a.covers), ...got.notReady.map((n) => n.id)];
     expect([ledger, ids.sort()]).toEqual([ledger, expected.sort()]);
   }
+});
+
+test("13230: the bell never counts more than Needs you", () => {
+  let seed = 31;
+  const rnd = () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const pick = <T>(list: T[]) => list[Math.floor(rnd() * list.length)];
+  const map = new Map<string, string>(), storage = { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => void map.set(k, v) };
+  let counted = 0;
+  for (let ledger = 0; ledger < 500; ledger++) {
+    const { rows, questions } = mixedLedger(rnd, pick);
+    const asks = items(rows, questions).ready, marks: Record<string, string> = {};
+    for (const a of asks) if (rnd() < 0.5) marks[a.id] = rnd() < 0.5 ? JSON.stringify([a.text, a.todo, a.due, true]) : "old";
+    storage.setItem("himmel-status-seen", JSON.stringify(marks));
+    const fresh = newAsks(asks, storage, Date.parse("2028-01-01T00:00:00Z")) as typeof asks;
+    expect(fresh.length).toBeLessThanOrEqual(asks.length);
+    expect(fresh.every((a) => asks.includes(a))).toBe(true);
+    counted += asks.length - fresh.length;
+  }
+  expect(counted).toBeGreaterThan(0);
 });
 
 function mixedLedger(rnd: () => number, pick: <T>(list: T[]) => T) {
