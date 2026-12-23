@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# verify: feature
+# verify: fix
 # mutate: scripts/lib/go-gate.sh::reason=$(_go_gate_nogo "$@") || rc=$?
 # tools: git, openssl
 # evidence: the merge gate library allows a signed GO, refuses it after a signed judge NO-GO at the same head and names the verdict, allows a NO-GO that a newer signed GO (https://docs.github.com/en/pull-requests) names, and refuses a verdict record that cannot be read
