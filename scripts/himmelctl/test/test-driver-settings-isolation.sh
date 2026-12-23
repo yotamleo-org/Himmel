@@ -3,6 +3,9 @@
 set -uo pipefail
 repo="$(CDPATH='' cd "$(dirname "$0")/../../.." && pwd)" || exit 1
 cd "$repo" || exit 1
+# shellcheck source=scripts/himmelctl/test/_hermetic-home.sh
+. "$repo/scripts/himmelctl/test/_hermetic-home.sh"
+unset HIMMEL_POLICY_FOLLOWS_HOME "HIMMEL_""LUNA_CONFIG_PATH"
 preload="$repo/scripts/evidence/fixtures/fake-account-home.cjs"
 fails=0
 ok() { echo "ok - $1"; }
