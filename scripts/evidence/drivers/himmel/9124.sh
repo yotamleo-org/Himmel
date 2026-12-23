@@ -23,7 +23,7 @@ for s in scripts/a/test-a.sh scripts/b/test-b.sh "$target" scripts/z/test-z.sh; 
 done
 
 echo "1. SUITE_JOBS=4 bash scripts/ci/run-shell-tests.sh <four stand-in suites>"
-out="$(env -u SUITE_PARALLEL_DENY SUITE_JOBS=4 bash "$runner" "$tmp/tree" 2>&1)"
+out="$(env -u SUITE_PARALLEL_DENY HIMMEL_TMP_ROOT="$tmp/htmp" SUITE_JOBS=4 bash "$runner" "$tmp/tree" 2>&1)"
 rc=$?
 [ "$rc" -eq 0 ] || { printf '%s\n' "$out" | tail -n 15; fail "the runner exited $rc"; }
 [ "$(grep -c '^end ' "$log")" -eq 4 ] || fail "not all four stand-in suites ran"
