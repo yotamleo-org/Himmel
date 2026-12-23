@@ -205,7 +205,10 @@ fi
 mkdir -p "$STATE_DIR" || exit 1
 exec 9>"$STATE_DIR/lock" || exit 1
 # prim-ok: a non-blocking try-lock held for the whole run; with_lock blocks and wraps one command
-flock -n 9 || { echo "station-checks: another run is in progress"; exit 0; }
+flock -n -E 75 9 || {
+    [ $? -eq 75 ] || { echo "station-checks: cannot take the lock" >&2; exit 1; }
+    echo "station-checks: another run is in progress"; exit 0
+}
 RC=0
 RED_RUN=""
 run_check red-main "red main check" read_red_main

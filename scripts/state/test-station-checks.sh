@@ -200,6 +200,9 @@ check "a run beside a running one does nothing and says so" '[ "$rc" = 0 ] && [ 
 exec 8>&-
 run
 check "the next run after it reports" '[ "$(sent)" = 1 ]'
+mkdir -p "$TMP/noflock"; printf '#!/usr/bin/env bash\nexit 66\n' >"$TMP/noflock/flock"; chmod +x "$TMP/noflock/flock"
+PATH="$TMP/noflock:$PATH" run; rc=$?
+check "a lock that cannot be taken fails the run, never reads as all well" '[ "$rc" = 1 ] && grep -q "cannot take the lock" "$TMP/run.out"'
 
 bash "$CHECKS" bogus >/dev/null 2>&1; rc=$?
 check "an unknown verb exits 1" '[ "$rc" = 1 ]'
