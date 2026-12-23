@@ -18,11 +18,10 @@
 #   than reading GitHub's flaky async `mergeable` field. When no PR exists,
 #   exits 0 (nothing to gate on).
 # - Refuses (exit 1) when the verdict is `CONFLICTING`, UNLESS it is provably
-#   stale: the base is an ancestor of the local head AND the
-#   pushed tree has no conflict markers — i.e. the operator already merged the
-#   advanced base in and resolved cleanly, so the verdict (computed against the
-#   stale remote head) no longer reflects the push. The refusal message names
-#   the sanctioned recovery. See the CONFLICTING branch for the full rationale.
+#   stale: the pushed head (PRE_COMMIT_TO_REF, else HEAD) passes
+#   `git merge-tree --write-tree` against the fetched base AND the pushed
+#   change has no conflict markers. If the merge test itself cannot run, the
+#   base must be an ancestor of that head instead.
 # - WARNS (never blocks) when this branch's PR CI started under
 #   PUSH_WARN_MINUTES (default 15) ago and has checks IN PROGRESS — a re-push
 #   cancels them and loses their minutes. Queued-only runs do not warn: ci.yml's
@@ -105,22 +104,31 @@ case "$mergeable" in
         base=$(_gh pr view "$branch" --json baseRefName \
                  --jq '.baseRefName' 2>/dev/null || true)
         stale_ok=0
+        head="${PRE_COMMIT_TO_REF:-HEAD}"
         if [ -n "$base" ]; then
-            git fetch origin "$base" >/dev/null 2>&1 || base=""
+            git fetch origin "+refs/heads/$base:refs/remotes/origin/$base" >/dev/null 2>&1 || base=""
         fi
-        if [ -n "$base" ] \
-           && git merge-base --is-ancestor "origin/$base" HEAD >/dev/null 2>&1; then
+        mergeable_rc=1
+        if [ -n "$base" ]; then
+            mergeable_rc=0
+            git merge-tree --write-tree "origin/$base" "$head" >/dev/null 2>&1 || mergeable_rc=$?
+            if [ "$mergeable_rc" -gt 1 ]; then
+                mergeable_rc=0
+                git merge-base --is-ancestor "origin/$base" "$head" >/dev/null 2>&1 || mergeable_rc=1
+            fi
+        fi
+        if [ "$mergeable_rc" -eq 0 ]; then
             diff_rc=0
-            push_diff=$(git diff "origin/$base...HEAD" 2>/dev/null) || diff_rc=$?
+            push_diff=$(git diff "origin/$base...$head" --no-color --no-ext-diff --no-textconv 2>/dev/null) || diff_rc=$?
             if [ "$diff_rc" -eq 0 ] \
-               && ! { grep -qE '^\+<<<<<<< ' <<< "$push_diff" \
-                      && grep -qE '^\+>>>>>>> ' <<< "$push_diff"; }; then
+               && ! { grep -qE '^\+<{7,} ' <<< "$push_diff" \
+                      && grep -qE '^\+>{7,} ' <<< "$push_diff"; }; then
                 stale_ok=1
             fi
         fi
 
         if [ "$stale_ok" = "1" ]; then
-            echo "→ pr-mergeable: PR for '$branch' reads CONFLICTING, but the verdict is provably stale — origin/$base is an ancestor of HEAD and the pushed tree has no conflict markers. Allowing the push." >&2
+            echo "→ pr-mergeable: PR for '$branch' reads CONFLICTING, but the verdict is provably stale — $head merges into origin/$base without conflicts and the pushed change has no conflict markers. Allowing the push." >&2
             exit 0
         fi
 
@@ -134,7 +142,10 @@ ERROR: the open PR for branch '$branch' is in CONFLICTING state.
        Sanctioned recovery (clears a genuine conflict; also unblocks a stale one):
          git fetch origin
          git merge origin/${base:-main}   # or rebase onto it; resolve conflicts
-         git push                         # origin/${base:-main} is now an ancestor of HEAD
+         git push
+
+       The push is allowed once this passes and the change has no conflict markers:
+         git merge-tree --write-tree origin/${base:-main} $head
 
        Inspect:  gh pr view $branch --json mergeable,mergeStateStatus
        Bypass:   SKIP_PR_MERGEABLE=1 git push ...   (operator-set; denied in auto-mode)

@@ -753,6 +753,12 @@ hrun "$W/root2" run view 5
 check "H4 every token under the floor: no call at all" "" "$(glog)"
 check "H4a every token under the floor: exit 75" "75" "$HRC"
 has "H4b every token under the floor: the line names the reset" "reset=" "$(cat "$W/err")"
+qrows read:-:600 main:4000:600
+hrun "$W/root2" run view 5
+check "H6 a row the scan gate calls low (ok, with no number) is parked too" "tok=$READTOK2 argv=run view 5" "$(glog)"
+qrows read:450:600 main:4000:600
+GHQ_SCAN_FLOOR=400 GH_BUDGET_FLOOR=1000 hrun "$W/root2" run view 5
+check "H6a GHQ_SCAN_FLOOR moves the parking floor and GH_BUDGET_FLOOR does not" "tok=$READTOK argv=run view 5" "$(glog)"
 qrows main:100:600
 hrun "$W/emptyroot" run view 5
 check "H5 no read token configured: main is called even under the floor (nothing was refused, so nothing falls back)" "tok=main argv=run view 5" "$(glog)"
