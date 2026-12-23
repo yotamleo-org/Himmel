@@ -43,6 +43,8 @@ REASON = re.compile(r'(?:home-canary: FAIL|CAP EXCEEDED).*?(?=(?:\s\|)?\s==> \S+
 RETRY = re.compile(r'^\[RETRY\] (\S+) (?:failed \(rc=(\d+)\)|exceeded its \d+s cap)')
 RANDOM = r'(?=[A-Za-z0-9]*\d|[A-Za-z0-9][A-Za-z0-9]*[A-Z])'
 
+RANDOM_LONG = r'(?=[A-Za-z0-9]*\d[0-9]*[A-Za-z]|(?=[A-Za-z0-9]*[a-z])[A-Za-z0-9][A-Za-z0-9]*[A-Z])'
+
 
 def clean(line):
     line = ESCAPE.sub('', line).replace('\t', ' ')
@@ -51,7 +53,7 @@ def clean(line):
 
 def normalize(text):
     text = re.sub(r'(?<=/)(run|stmp|prim|tmp)([.-])' + RANDOM + r'[A-Za-z0-9]{6}(?![\w.])', r'\1\2X', text)
-    text = re.sub(r'(?<=/)tmp\.' + RANDOM + r'[A-Za-z0-9]{10}(?![\w.])', 'tmp.X', text)
+    text = re.sub(r'(?<=/)tmp\.' + RANDOM_LONG + r'[A-Za-z0-9]{10}(?![\w.])', 'tmp.X', text)
     text = re.sub(r'(?<=/)([\w-]+)\.(?=[A-Za-z0-9]*\d)(?=[A-Za-z0-9]*[A-Z])[A-Za-z0-9]{6}(?=/)', r'\1.X', text)
     text = re.sub(r'\b1[6-9]\d{8}\.\d+ ?', '', text)
     text = re.sub(r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d+(Z|[+-]\d\d:?\d\d)?', 'T', text)
@@ -163,11 +165,16 @@ def fetch(job):
 def read(text):
     log = [clean(STAMP.sub('', l, count=1)) for l in text.split('\n')]
     found, firsts, finals, live, shard = {}, {}, {}, {}, []
+    for line in log:
+        state = re.match(r'^\[LIVE-STATE\] (?!WARN )(\S+) \u2014 (.*)$', line)
+        if state:
+            live.setdefault(state.group(1), []).append(normalize(state.group(2)))
+        elif line.startswith('home-canary: FAIL') and not line.startswith('home-canary: FAIL runner exited'):
+            shard.append(normalize(line))
     listed, odd, errors, i = None, [], 0, 0
     while i < len(log):
         line = log[i]
         header, retry = HEADER.match(line), RETRY.match(line)
-        state = re.match(r'^\[LIVE-STATE\] (?!WARN )(\S+) \u2014 (.*)$', line)
         if header:
             kind, suite, rest = header.groups()
             j = i + 1
@@ -188,10 +195,6 @@ def read(text):
             if i + 1 < len(log) and log[i + 1].startswith('----- first attempt'):
                 body, i = block(log, i + 2)
             firsts.setdefault(suite, []).append((rc, body or []))
-        elif state:
-            live.setdefault(state.group(1), []).append(normalize(state.group(2)))
-        elif line.startswith('home-canary: FAIL') and not line.startswith('home-canary: FAIL runner exited'):
-            shard.append(normalize(line))
         elif line.startswith('##[error]'):
             errors += 1
         elif line == 'Failed suites:':
@@ -268,7 +271,7 @@ def main(argv):
             different = True
             part, x, y = next(t for t in zip(('case', 'line', 'reason'), sa[suite], sb[suite]) if t[1] != t[2])
             notes.append('DIFFERENT\t%s\t%s: job %s "%s" / job %s "%s"' % (suite, part, a, x, b, y))
-    if ha != hb:
+    if ha != hb and not (oa or ob):
         different = True
         notes.append('DIFFERENT\tshard\tcanary: job %s "%s" / job %s "%s"' % (a, ' + '.join(ha), b, ' + '.join(hb)))
     for job, odd in ((a, oa), (b, ob)):

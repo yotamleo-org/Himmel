@@ -239,8 +239,11 @@ retried 78 124 '  PASS  9' | sed '/^----- first attempt/,/^-\{26\}$/d' > "$T/job
 run 78
 is "a retry line without its tail still counts its exit code" 2 "$(unk 78)"
 
-pair "random ten-character folders after tmp. are SAME" 0 '  FAIL  9: left /ci/tmp.AbCdE12345/f' '  FAIL  9: left /ci/tmp.ZyXwV98765/f'
+pair "random ten-character folders after tmp. are SAME" 0 '  FAIL  9: left /ci/tmp.Ab3dE12f45/f' '  FAIL  9: left /ci/tmp.qy9wv87u65/f'
 pair "an ordinary word after tmp. stays" 1 '  FAIL  9: left /ci/tmp.background/f' '  FAIL  9: left /ci/tmp.foreground/f'
+pair "a numbered name after tmp. is content" 1 '  FAIL  9: left /ci/tmp.workspace1/f' '  FAIL  9: left /ci/tmp.workspace2/f'
+pair "a capitalised numbered name after tmp. is content" 1 '  FAIL  9: left /ci/tmp.Workspace1/f' '  FAIL  9: left /ci/tmp.Workspace2/f'
+
 pair "a name outside a path is content" 1 '  FAIL  9: run-lane01 lost' '  FAIL  9: run-lane02 lost'
 pair "an arrow inside a canary reason is content" 1 \
   '  FAIL  9: x ==> /ci/a.out <== home-canary: FAIL old==> one' \
@@ -266,6 +269,20 @@ has "the shard line is named" "honeytoken .env was read"
 two "a job with a second failed step is not SAME" 2 "$cut_line"
 { block 1 '  FAIL  1: a'; summary; echo '  scripts/z/test-z.sh (killed)'; } > "$T/jobs/82.log"
 two "an unreadable summary entry is not SAME" 2 "$cut_line"
+
+inside() {
+  printf '[FAIL] %s (rc=1, 9s)\n----- last 100 lines -----\n    FAIL  1: a\n%s\n    FAIL: 1 case(s) failed\n' "$suite" "$1"
+  printf '%s\n' '--------------------------'
+  summary
+}
+{ block 1 '  FAIL  1: a'; summary; } > "$T/jobs/81.log"
+inside 'home-canary: FAIL honeytoken .env was read' > "$T/jobs/82.log"
+two "a shard canary line inside a dump is read" 1 DIFFERENT
+inside "[LIVE-STATE] $suite — wrote the live ledger" > "$T/jobs/82.log"
+two "a live-state line inside a dump is read" 1 DIFFERENT
+{ block 1 '  FAIL  1: a'; summary; echo 'home-canary: FAIL honeytoken .env was read'; } > "$T/jobs/81.log"
+block 1 '  FAIL  1: a' > "$T/jobs/82.log"
+two "a shard line a cut log may have lost is unknown" 2 "$cut_line"
 
 {
   printf '[FAIL] %s (rc=1, 9s)\n----- last 100 lines -----\n' "$suite"
