@@ -1721,40 +1721,8 @@ assert_has "$(gb_cat gb-mr-free free)" " fix" "mutate-renumber-free: a renumbere
 mr_branch gb-mr-text
 sed 's|^# mutate: m.txt:3$|# mutate: m.txt::l3|' "$mr_drv" > "$tmp/mr.drv" && cat "$tmp/mr.drv" > "$mr_drv"
 mr_next gb-mr-text
-assert_has "$(gb_cat gb-mr-text free)" " fix" "mutate-text-free: P:N -> P::text resolving to the same line text is a free fix round"
-mr_branch gb-mr-textk
-sed 's|^# mutate: m.txt:3$|# mutate: m.txt::l2::+1|' "$mr_drv" > "$tmp/mr.drv" && cat "$tmp/mr.drv" > "$mr_drv"
-mr_next gb-mr-textk
-assert_has "$(gb_cat gb-mr-textk free)" " fix" "mutate-text-plus-k-free: P:N -> P::text::+k resolving to the same line text is a free fix round"
-mr_branch gb-mr-substr
-sed 's|^# mutate: m.txt:3$|# mutate: m.txt::3|' "$mr_drv" > "$tmp/mr.drv" && cat "$tmp/mr.drv" > "$mr_drv"
-mr_next gb-mr-substr
-assert_has "$(gb_cat gb-mr-substr free)" " fix" "mutate-text-substring-free: a text anchor matching exactly one line as a plain substring is a free fix round"
-mr_branch gb-mr-ambig
-sed 's|^# mutate: m.txt:3$|# mutate: m.txt::l::+2|' "$mr_drv" > "$tmp/mr.drv" && cat "$tmp/mr.drv" > "$mr_drv"
-mr_next gb-mr-ambig
-assert_lacks "$(gb_cat gb-mr-ambig free)" " fix" "mutate-text-ambiguous-work: a substring matching several lines is work, never the first match"
-mr_branch gb-mr-notext
-sed 's|^# mutate: m.txt:3$|# mutate: m.txt::+2|' "$mr_drv" > "$tmp/mr.drv" && cat "$tmp/mr.drv" > "$mr_drv"
-mr_next gb-mr-notext
-assert_lacks "$(gb_cat gb-mr-notext free)" " fix" "mutate-text-empty-work: P::+k with empty text is work"
-mr_branch gb-mr-k0
-sed 's|^# mutate: m.txt:3$|# mutate: m.txt::l2::+0|' "$mr_drv" > "$tmp/mr.drv" && cat "$tmp/mr.drv" > "$mr_drv"
-mr_next gb-mr-k0
-assert_lacks "$(gb_cat gb-mr-k0 free)" " fix" "mutate-text-k0-work: +0 is work"
-mr_branch gb-mr-k07
-sed 's|^# mutate: m.txt:3$|# mutate: m.txt::l2::+07|' "$mr_drv" > "$tmp/mr.drv" && cat "$tmp/mr.drv" > "$mr_drv"
-mr_next gb-mr-k07
-assert_lacks "$(gb_cat gb-mr-k07 free)" " fix" "mutate-text-k-leading-zero-work: +07 is work"
-mr_branch gb-mr-textbad
-sed 's|^# mutate: m.txt:3$|# mutate: m.txt::l4|' "$mr_drv" > "$tmp/mr.drv" && cat "$tmp/mr.drv" > "$mr_drv"
-mr_next gb-mr-textbad
-assert_lacks "$(gb_cat gb-mr-textbad free)" " fix" "mutate-text-changed-work: a text anchor resolving to different line text is work"
-assert_eq "$(gb_cat gb-mr-textbad round)" 3 "mutate-text-changed-work: it spends round 3"
-mr_branch gb-mr-textfar
-sed 's|^# mutate: m.txt:3$|# mutate: m.txt::new::+31|' "$mr_drv" > "$tmp/mr.drv" && cat "$tmp/mr.drv" > "$mr_drv"
-mr_next gb-mr-textfar
-assert_lacks "$(gb_cat gb-mr-textfar free)" " fix" "mutate-text-k-cap-work: +k beyond 30 is work"
+assert_lacks "$(gb_cat gb-mr-text free)" " fix" "mutate-text-work: P:N -> P::text is outside the signed renumber, so it is work"
+assert_eq "$(gb_cat gb-mr-text round)" 3 "mutate-text-work: it spends round 3"
 mr_branch gb-mr-retarget
 sed 's|^# mutate: m.txt:3$|# mutate: m.txt:5|' "$mr_drv" > "$tmp/mr.drv" && cat "$tmp/mr.drv" > "$mr_drv"
 mr_next gb-mr-retarget
