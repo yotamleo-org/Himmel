@@ -62,4 +62,11 @@ echo "  worker-docs: allowed;"
 adapter antigravity_no-such-profile | grep -q 'does not declare' || fail "the adapter allows himmel-bus outside a declaring profile"
 echo "  no profile: denied;"
 
+echo "5. profile-launch-sweep.sh, the chief cell without --operator-chief"
+bash "$repo/scripts/t3/profile-launch-sweep.sh" --base-dir "$w" --project "$t" --out "$w/sweep" --cell chief/antigravity >"$w/out" 2>"$w/err"
+rc=$?
+[ "$rc" -eq 2 ] || fail "the sweep does not refuse the chief cell"
+grep -q 'started by the operator only' "$w/err" || fail "the sweep refuses the chief cell for another reason"
+echo "  chief cell: refused;"
+
 echo "EVIDENCE-CLAIM holds"
