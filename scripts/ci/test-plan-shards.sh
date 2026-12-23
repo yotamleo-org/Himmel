@@ -26,7 +26,7 @@
 #   PS22 ci.yml's plan step with an empty CI_MAX_SHARDS plans a full real-ledger sweep at 20
 #   PS24 ci.yml's plan step asks its --list with a SUITE_MANIFEST, as the shards do
 #   PS21 n of 0 or a negative value is a usage error naming CI_MAX_SHARDS, and
-#        ci.yml's plan step then falls back to its empty output (8 workers)
+#        ci.yml's plan step then falls back to its empty output (PS28 sizes it)
 #
 # Platform guard: bash-only; Linux CI is the caller.
 #
@@ -107,17 +107,17 @@ if grep -q 'plan-shards.sh' "$CI" \
 else
   fail "PS8 ci.yml does not wire plan-shards.sh into the shard matrix"
 fi
-total_expr="\${{ needs.plan.outputs.shard_total || 8 }}"
+total_expr="\${{ needs.plan.outputs.shard_total || (github.event_name == 'pull_request' && 20 || 8) }}"
 if grep -qF "home-canary.sh --shard \${{ matrix.shard }}/$total_expr ." "$CI" \
    && grep -qF "SHARD_TOTAL: $total_expr" "$CI" \
    && grep -qF -- "--shards \"\$SHARD_TOTAL\"" "$CI" \
    && grep -qF "shard_total: \${{ steps.shards.outputs.shard_total }}" "$CI"; then
-  pass "PS8 the shards and the aggregator take N from the plan, 8 without one"
+  pass "PS8 the shards and the aggregator take N from the plan, one shared fallback without one"
 else
   fail "PS8 ci.yml does not feed shard_total to the shard run and the aggregator verify"
 fi
 
-if grep -qF -- "run: bash scripts/ci/home-canary.sh --shard \${{ matrix.shard }}/\${{ needs.plan.outputs.shard_total || 8 }} ." "$CI" \
+if grep -qF -- "run: bash scripts/ci/home-canary.sh --shard \${{ matrix.shard }}/$total_expr ." "$CI" \
    && ! grep -qE '^  (fail-fast-)?home-canary:' "$CI" \
    && ! grep -qF "canary_shards" "$CI" \
    && ! grep -qF "canary_total" "$CI" \
@@ -294,7 +294,46 @@ for bad in 0 -3; do
   if [ "$rc" -eq 2 ] && [ ! -s "$PS/bad.out" ]; then pass "PS21 n=$bad is a usage error with no plan"; else fail "PS21 n=$bad: rc $rc [$(cat "$PS/bad.out")]"; fi
   if grep -q 'CI_MAX_SHARDS' "$PS/bad.err"; then pass "PS21 n=$bad message names CI_MAX_SHARDS"; else fail "PS21 n=$bad message: [$(cat "$PS/bad.err")]"; fi
   got=$(run_real_step "$bad")
-  if [ -z "$got" ] && [ "$(cat "$real_dir/step.rc")" = 0 ]; then pass "PS21 plan step with CI_MAX_SHARDS=$bad succeeds and leaves no shard_total (8 workers)"; else fail "PS21 plan step $bad: got [$got] rc $(cat "$real_dir/step.rc")"; fi
+  if [ -z "$got" ] && [ "$(cat "$real_dir/step.rc")" = 0 ]; then pass "PS21 plan step with CI_MAX_SHARDS=$bad succeeds and leaves no shard_total"; else fail "PS21 plan step $bad: got [$got] rc $(cat "$real_dir/step.rc")"; fi
+done
+
+shard_sites() {
+  python3 -I - "$@" <<'PY'
+import json, re, sys
+path, event, shards, total = sys.argv[1:5]
+text = open(path, encoding="utf-8").read()
+sites = (r"^        shard: \$\{\{ (.+) \}\}$",
+         r"home-canary\.sh --shard \$\{\{ matrix\.shard \}\}/\$\{\{ (.+) \}\} \.$",
+         # the aggregator's, not the nightly-only catch step's
+         r"^          SHARD_TOTAL: \$\{\{ (.+) \}\}(?=\n        run: \|\n          bash scripts/ci/impacted-selection\.sh)")
+context = {"github.event_name": event, "needs.plan.outputs.shards": shards, "needs.plan.outputs.shard_total": total}
+got = []
+for site in sites:
+    found = re.findall(site, text, re.M)
+    if len(found) != 1:
+        sys.exit("%d matches for %s" % (len(found), site))
+    expr = found[0].replace("||", " or ").replace("&&", " and ")
+    for name in sorted(context, key=len, reverse=True):
+        expr = expr.replace(name, repr(context[name]))
+    got.append(eval(expr, {"__builtins__": {}, "fromJSON": json.loads}))
+print(",".join(map(str, got[0])), got[1], got[2])
+PY
+}
+no_plan_want() {
+  case "$1" in
+    pull_request) echo "$(seq 1 20 | paste -sd, -) 20 20" ;;
+    *) echo "$(seq 1 8 | paste -sd, -) 8 8" ;;
+  esac
+}
+for ev in pull_request schedule workflow_dispatch; do
+  got=$(shard_sites "$CI" "$ev" "" "" 2>&1)
+  if [ "$got" = "$(no_plan_want "$ev")" ]; then pass "PS28 $ev without a plan: shards and totals [$got]"; else fail "PS28 $ev without a plan: got [$got] want [$(no_plan_want "$ev")]"; fi
+done
+got=$(shard_sites "$CI" pull_request "[1,3]" 4 2>&1)
+if [ "$got" = "1,3 4 4" ]; then pass "PS28 a plan's own shards and total win over the fallback"; else fail "PS28 planned: got [$got]"; fi
+for site in '^        shard: ' 'home-canary.sh --shard ' '^          SHARD_TOTAL: '; do
+  sed "/$site/s/github.event_name == 'pull_request' && [^|]* || //" "$CI" > "$PS/ci-mutant.yml"
+  if got=$(shard_sites "$PS/ci-mutant.yml" pull_request "" "" 2>&1) && ! cmp -s "$CI" "$PS/ci-mutant.yml" && [ "$got" != "$(no_plan_want pull_request)" ]; then pass "PS28 control: the 8 fallback left at [$site] is caught"; else fail "PS28 control [$site]: got [$got]"; fi
 done
 
 size_err() {
