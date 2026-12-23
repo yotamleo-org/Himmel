@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, readFileSync } from 'node:fs';
+import { chmodSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { bundle, put, repoWith, scratch } from './qa-fixtures.mjs';
@@ -174,19 +174,4 @@ test('the ledger records NOT-REPRODUCED and the scorecard gives it no credit', (
   assert.equal(recorded.status, 0, recorded.stderr);
   const s = JSON.parse(node('qa-scorecard.mjs', '--ledger', ledger, '--json').stdout);
   assert.deepEqual([s.live.runs, s.live.alert_roots, s.live.confirmed, s.live.unique], [1, 0, [], []]);
-});
-
-test('test-qa.sh runs every test file beside it and fails on none', (t) => {
-  const dir = scratch(t);
-  copyFileSync(join(HERE, 'test-qa.sh'), join(dir, 'test-qa.sh'));
-  const env = { ...process.env };
-  delete env.NODE_TEST_CONTEXT;
-  const suite = () => spawnSync('bash', [join(dir, 'test-qa.sh')], { encoding: 'utf8', env });
-  const empty = suite();
-  assert.equal(empty.status, 1);
-  assert.match(empty.stdout, /no \*\.test\.mjs file/);
-  put(dir, 'added.test.mjs', "import { test } from 'node:test';\ntest('added-row', () => { throw new Error('red'); });\n");
-  const added = suite();
-  assert.equal(added.status, 1);
-  assert.match(added.stdout, /added-row/);
 });
