@@ -261,6 +261,8 @@ for label, value in (("missing", GONE), ("wrong type", 5), ("unreadable", "soon"
 for label, value in BAD_KEY:
     case("ticket file, key " + label, {"mirror/ACME-1.md": ticket("ACME-1", key=value)}, "unreadable rows 1;")
 case("ticket file with no front matter", {"mirror/ACME-1.md": "text\n"}, "unreadable rows 1;")
+case("ticket file of another key, as a blocker", waits({"ACME-2": GOOD}, done("ACME-3")),
+     "waits ended 0 ", "unreadable rows 1;", "blocker not in mirror 1")
 
 for label, text in (("pr missing", BUG.replace("pr: 501\n", "")), ("pr wrong type", BUG.replace("501", '"x"')),
                     ("pr unreadable", BUG.replace("501", "502")), ("origin missing", BUG.replace('origin: "#400"\n', "")),
@@ -289,6 +291,13 @@ out="$(cd "$R" && python3 -I "$TMP/table.py" "$DEPS" "$TMP/table" 2>&1)"
 last="$(printf '%s\n' "$out" | sed -n '$p')"
 eq "week, a malformed row of any type: no crash and no silent loss" "${last%% of *}" 0
 printf '%s\n' "$out"
+
+for d in deps bug-origin; do
+    mkdir -p "$TMP/filed-$d"
+    : > "$TMP/filed-$d/$d"
+    wk "$TMP/clean" --ledger-dir "$TMP/filed-$d" >/dev/null; rc=$?
+    eq "week, a file where the $d ledger should be: exit 2" "$rc" 2
+done
 
 cat > "$TMP/bulk.py" <<'PY'
 import json, sys

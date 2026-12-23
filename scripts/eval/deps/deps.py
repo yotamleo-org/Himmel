@@ -133,7 +133,7 @@ def is_key(value):
 def read_events(root, cutoff, now, when):
     """(rows of the window, count of the files that are no event row)."""
     rows, bad = [], 0
-    for f in sorted(os.listdir(root)) if os.path.isdir(root) else []:
+    for f in sorted(os.listdir(root)) if os.path.exists(root) else []:
         if not f.endswith(".json"):
             continue
         try:
@@ -194,8 +194,8 @@ def read_mirror(mirror):
                 fm[k] = v
         if fm.get("key") != f[:-3]:
             bad += 1
-        if m:
-            out[f[:-3]] = fm
+            continue
+        out[f[:-3]] = fm
     return out, bad
 
 
@@ -308,7 +308,7 @@ def week_lines(a):
 
     bug_dir = os.path.join(os.path.dirname(root), "bug-origin")
     bugs = conflicts.bug_origin_rows(bug_dir)
-    if os.path.isdir(bug_dir):
+    if os.path.exists(bug_dir):
         unreadable += sum(1 for f in os.listdir(bug_dir) if ja.LEDGER_ROW.match(f)) - len(bugs)
     late_bugs = [b for b in bugs if b["cls"] == "trigger:missing-prerequisite"]
     if late_bugs:
