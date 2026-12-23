@@ -6,7 +6,7 @@ import { readFileSync, openSync, readSync, closeSync, statSync } from 'node:fs';
 import { loadPrices, priceFor, foldUsageCall, UsageError } from '../lanes/model-price.mjs';
 import { isMain } from '../lib/is-main.mjs';
 
-class InputError extends Error {
+export class InputError extends Error {
   constructor(exit, code, detail) {
     super(`${code}: ${detail}`);
     this.exit = exit;
@@ -50,7 +50,7 @@ function lastToolPhase(content) {
 
 const titleClass = (t) => (/-N[0-9]+[a-z]?-/.test(t) ? 'worker' : /console/i.test(t) || /-chief$/.test(t) ? 'chief' : /^HIMMEL-[0-9]+/.test(t) ? 'worker' : 'other');
 
-function dayFormatter(timezone) {
+export function dayFormatter(timezone) {
   try {
     return new Intl.DateTimeFormat('en-CA', { ...(timezone ? { timeZone: timezone } : {}), year: 'numeric', month: '2-digit', day: '2-digit' });
   } catch { throw invalid('timezone-invalid', timezone); }
@@ -83,7 +83,7 @@ function accountAt(intervals, ts) {
   }
   return at >= 0 && (intervals[at][1] === null || t < intervals[at][1]) ? intervals[at][2] : 'unknown';
 }
-function loadIntervals(path) {
+export function loadIntervals(path) {
   let v;
   try { v = JSON.parse(readFileSync(path, 'utf8')); } catch (e) { throw invalid('intervals-unreadable', e.message); }
   const ok = (r) => Array.isArray(r) && r.length === 3 && Number.isFinite(r[0]) && (r[1] === null || Number.isFinite(r[1])) && typeof r[2] === 'string' && /^[0-9a-f]{16}$/.test(r[2]);
@@ -114,14 +114,14 @@ function bump(agg, key, c, sign) {
   else Object.defineProperty(a.models, c.model, { value: n, enumerable: true, writable: true, configurable: true });
 }
 
-function* chunkLines(path, length) {
+export function* chunkLines(path, length, base = 0) {
   const fd = openSync(path, 'r');
   try {
     const buf = Buffer.allocUnsafe(8 * 1024 * 1024);
     let readPos = 0;
     let carry = Buffer.alloc(0);
     while (readPos < length) {
-      const n = readSync(fd, buf, 0, Math.min(buf.length, length - readPos), readPos);
+      const n = readSync(fd, buf, 0, Math.min(buf.length, length - readPos), base + readPos);
       if (n === 0) break;
       const data = carry.length ? Buffer.concat([carry, buf.subarray(0, n)]) : buf.subarray(0, n);
       const dataStart = readPos - carry.length;
@@ -141,7 +141,7 @@ function freshState() {
   return { schema: 2, off: 0, last: 'boot', agg: {}, seen: {}, meta: null, role: null, fp: null, tc_class: null, ac_class: null, refused: 0 };
 }
 
-function loadState(path) {
+export function loadState(path) {
   if (!path) return freshState();
   let s;
   try { s = JSON.parse(readFileSync(path, 'utf8')); } catch (e) { throw invalid('state-unreadable', e.message); }
@@ -153,10 +153,10 @@ function loadState(path) {
   return { ...freshState(), ...s, refused: s.refused ?? 0 };
 }
 
-function applyChunk(state, { chunk, start, end, meta, role, prices, fmt, intervals = null }) {
+export function applyChunk(state, { chunk, base = 0, start, end, meta, role, prices, fmt, intervals = null }) {
   const previous = { get: (k) => (Object.hasOwn(state.seen, k) ? state.seen[k] : null) };
   const advance = (message) => { const p = lastToolPhase(message.content); if (p !== null) state.last = p; };
-  for (const [line, rel] of chunkLines(chunk, end - start)) {
+  for (const [line, rel] of chunkLines(chunk, end - start, base)) {
     if (!RELEVANT.test(line)) continue;
     let r;
     try { r = JSON.parse(line); } catch { continue; }
