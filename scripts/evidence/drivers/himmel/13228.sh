@@ -2,6 +2,7 @@
 # evidence: the doctor fails on a project Codex hook entry whose approval is stale, and is OK once it is approved (https://developers.openai.com/codex/hooks)
 # verify: fix
 # mutate: scripts/himmel-doctor.sh::run_check C148 check_c148_codex_hook_trust
+# not-shown: a real codex app-server (a stand-in answers hooks/list, https://developers.openai.com/codex/hooks), the update report (its suite covers it) and macOS
 set -uo pipefail
 
 command -v node >/dev/null 2>&1 || { echo "setup: no node"; exit 2; }
