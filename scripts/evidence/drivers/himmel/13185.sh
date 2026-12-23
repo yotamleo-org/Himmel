@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: usage-compute.sh starts at most 2 more jq and node processes for each extra transcript, and the suite's 600-doc check passes on the real reader and fails when the reader is slowed or opens every doc twice (https://github.com/yotamleo-org/Himmel)
+# evidence: usage-compute.sh starts no more jq and node processes for 45 transcripts than for 5 (within 10), and the suite's 600-doc check passes on the real reader and fails when the reader is slowed or opens every doc twice (https://github.com/yotamleo-org/Himmel)
 # verify: fix
 # mutate: scripts/usage/window-pass.mjs::keys.push(
 # not-shown: the CI runner's own clock, the rest of test-usage.sh, the ci-minutes.sh batching, --store runs and live transcripts; every session and doc is a synthetic fixture (https://github.com/yotamleo-org/Himmel)
@@ -41,7 +41,7 @@ starts 45
 few="$(wc -l < "$d/starts.5" | tr -d ' ')"
 many="$(wc -l < "$d/starts.45" | tr -d ' ')"
 echo "   5 transcripts: $few starts, 45 transcripts: $many starts, per extra transcript: $(((many - few) / 40))"
-[ $((many - few)) -le 80 ] || fail "each extra transcript starts $(((many - few) / 40)) more processes"
+[ $((many - few)) -le 10 ] || fail "each extra transcript starts $(((many - few) / 40)) more processes"
 
 echo "2. the suite's own 600-doc check"
 kit=scripts/handover/chief-kit
