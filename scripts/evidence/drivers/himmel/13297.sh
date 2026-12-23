@@ -3,6 +3,7 @@
 # verify: fix
 # mutate: scripts/api-lane/testlib-claude-api.mjs::export const T = guardAcceptedScratchDir(
 # not-shown: the case bodies and the run times; the listing swaps each body for a no-op (https://nodejs.org/api/module.html#moduleregisterhooksoptions), and the suite runs over one-case fixture files with the real node
+# billed-exempt: hermetic evidence driver running test-claude-api.sh over one-case fixture files; it makes no billed call
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
