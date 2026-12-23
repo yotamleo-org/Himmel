@@ -6235,7 +6235,7 @@ async function main() {
   }
   const args = parseArgs(argv);
   if (typeof process.exitCode === 'number') return undefined;
-  if (args.retiredOnly) return 0;
+  if (args.retiredOnly && !(args.subcommand === 'status' && args.json)) return 0;
   if (args.subcommand === null) {
     console.log(USAGE);
     return 0;

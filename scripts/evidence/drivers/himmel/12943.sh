@@ -74,6 +74,12 @@ quiet() {
 quiet status --items hermes-lanes
 quiet ensure --items hermes-checkout,hermes-lanes --yes
 quiet config set lanes.hermes-oneshot on
+rc=0
+out="$(ctl status --json --items hermes-checkout)" || rc=$?
+echo "   status --json --items hermes-checkout -> exit $rc"
+[ "$rc" = 0 ] || { printf '%s\n' "$out"; fail "a JSON status of a retired item did not exit 0"; }
+printf '%s' "$out" | node -e 'process.exit(JSON.parse(require("fs").readFileSync(0,"utf8")).items.length === 0 ? 0 : 1)' \
+    || { printf '%s\n' "$out"; fail "a JSON status of a retired item is not JSON with an empty item list"; }
 unnamed() {
     rc=0
     out="$(ctl "$@")" || rc=$?

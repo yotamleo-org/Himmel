@@ -398,4 +398,35 @@ grepq "$outI5" -E -- "qmd-index \\(${hI5}[/\\\\]\\.himmel[/\\\\]qmd-fork, 10 B\\
   || fail "caseI5: expected qmd-index's backslash-separated {HOME} row to resolve to the real nested path + size (got: $outI5)"
 echo "ok: caseI5 dry-run advisory plan resolves a {HOME}\\.himmel\\qmd-fork manifest row (backslash separator) to the real nested path + size, matching the forward-slash row in caseI1"
 
+binJ="$work/caseJ-bin"; mkdir -p "$binJ"
+for _t in bash env sed grep awk tr sort head tail cut wc cat ls rm cp mv ln mkdir chmod \
+          basename dirname readlink mktemp uname date id find xargs jq node git python3; do
+  link_hermetic_tool "$_t" "$binJ"
+done
+cloneJ="$work/caseJ-clone"; git init -q "$cloneJ"
+hJ="$work/hJ"; oldJ="$hJ/.hermes/hermes-agent/.hermes/bin"
+cacheJ="$work/caseJ-cache"
+mkdir -p "$oldJ" "$hJ/.claude" "$cacheJ"
+printf '#!/usr/bin/env bash\ntouch "%s"\n' "$work/caseJ-ran" > "$oldJ/hermes"
+chmod +x "$oldJ/hermes"
+cp "$oldJ/hermes" "$binJ/hermes"
+printf '{"providers":{}}\n' > "$hJ/.hermes/auth.json"
+printf '{}\n' > "$hJ/.claude/settings.json"
+printf '%s\n' '{"role":"adopter","tier":"standard","scope":"user","vault":{"mode":"none","path":""},"handover":{"mode":"inline","path":""},"pluginSet":"lean","lanes":["hermes"],"lanesMeaningful":true,"alwaysOn":false}' > "$cacheJ/install-profile.json"
+printf '%s\n' '{"schemaVersion":1,"harness":"claude","targets":{"user":{"items":{"hermes-checkout":{"enabled":true,"overrides":{}},"hermes-lanes":{"enabled":true,"overrides":{}}}}}}' > "$cacheJ/state.json"
+snapJ() { (cd "$hJ/.hermes" && find . -printf '%p %y %m\n' | sort && find . -type f -exec sha256sum {} + | sort); }
+beforeJ=$(snapJ)
+for _mode in --dry-run --yes; do
+  set +e
+  outJ=$(PATH="$binJ" HOME="$hJ" USERPROFILE="$hJ" HIMMELCTL_CACHE_DIR="$cacheJ" HIMMEL_LUNA_CONFIG_PATH="$cacheJ/luna-config.json" HIMMELCTL_INTERACTIVE=0 \
+         HIMMELCTL_REPO_ROOT="$repo_root" HIMMEL_UNINSTALL_REPO_ROOT="$cloneJ" BRIDGE_ROOT="$work/caseJ-bridge" TELEGRAM_CHANNEL_DIR="$work/caseJ-telegram" \
+         "$node_bin" "$wizard" uninstall "$_mode" </dev/null 2>&1); rcJ=$?
+  set -e
+  [ "$rcJ" -eq 0 ] || fail "caseJ $_mode: uninstall should exit 0 (got rc=$rcJ): $outJ"
+  grepq "$outJ" -i 'hermes' && fail "caseJ $_mode: the retired tool must not be named: $(grep -i hermes <<< "$outJ")"
+  [ "$(snapJ)" = "$beforeJ" ] || fail "caseJ $_mode: ~/.hermes changed"
+  [ ! -e "$work/caseJ-ran" ] || fail "caseJ $_mode: the old launcher ran"
+done
+echo "ok: caseJ real uninstall of an old install, dry and wet: the retired tool is not named and its folder is byte-identical"
+
 echo "PASS"
