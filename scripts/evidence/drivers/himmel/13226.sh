@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # evidence: A critic run deletes only files it created: with _cx_base naming a folder and ctx_snap a file in the caller's environment, both survive a --print-prompt run, and the run leaves no temp file of its own.
-# not-shown: a stop signal and a live model call; the run here prints the prompt and exits
+# verify: fix
 # mutate: scripts/cr/critic-first-pass.sh::ctx_snap=""
+# not-shown: a stop signal and a live model call; the run here prints the prompt and exits (https://man7.org/linux/man-pages/man7/signal.7.html)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
