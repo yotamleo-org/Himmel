@@ -1,17 +1,20 @@
 #!/usr/bin/env bash
-# evidence: boat-pool.sh runs a command over a payload folder in a sandbox no worktree run shares, reuses it after exit 0 and deletes it after exit 7; it reuses one sandbox for three commands, pushes the plain files but no secret path (bots.env and secrets.json included), deletes the sandbox at its idle TTL and sends no start while extra starts are not set to fail, all against a fake boat CLI; check-hooks-on-pr-range.sh --attest passes an attested branch whose tip merged origin/main forward, still fails an unattested one, and still reads a PR merge ref as HEAD^1..HEAD^2.
+# evidence: pr-check-offbox.sh sends one exact git tree to a sandbox and gives a passing suite a pass verdict, and it accepts nothing (exit 75) from a run whose suite edits a tracked file; boat-pool.sh runs a command over a payload folder in a sandbox no worktree run shares, reuses it after exit 0 and deletes it after exit 7; it reuses one sandbox for three commands, pushes the plain files but no secret path (bots.env and secrets.json included), deletes the sandbox at its idle TTL and sends no start while extra starts are not set to fail, all against a fake boat CLI; check-hooks-on-pr-range.sh --attest passes an attested branch whose tip merged origin/main forward, still fails an unattested one, and still reads a PR merge ref as HEAD^1..HEAD^2.
 # verify: feature
-# mutate: scripts/vm/boat/boat-pool.sh::SPOILED=1
+# mutate: scripts/cr/pr-check-offbox.sh::[ "$(result .after)" = "$tree" ]
+# not-shown: the repo's real suite runner inside the sandbox (a small stand-in runs here), the other refusals and the verdict rule, which test-pr-check-offbox.sh covers (https://github.com/yotamleo-org/Himmel)
 # not-shown: a live boat.dev account, real sandboxes, their own TTL stop and billing (https://docs.boat.dev/cli-reference.md)
 # not-shown: a payload run that is interrupted, killed or outlives its lease, which the pool suite covers (https://github.com/yotamleo-org/Himmel)
 # not-shown: the prepublish reuse of passed suites and its evidence step ahead of the suites, which the prepublish suite covers (https://github.com/yotamleo-org/Himmel)
 # not-shown: the GitHub Actions run itself (a real refs/pull/<N>/merge checkout), set here through GITHUB_REF on a local fixture (https://docs.github.com/en/actions)
 # not-shown: the other file names the pool filter newly refuses, which the pool suite covers (https://github.com/yotamleo-org/Himmel)
+# shellcheck disable=SC2015
 set -u
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 [ -x scripts/vm/boat/boat-pool.sh ] || fail no-boat-pool
+[ -x scripts/cr/pr-check-offbox.sh ] || fail no-offbox-client
 
 case_dir="$(mktemp -d "${TMPDIR:?}/ev-13143.XXXXXX")" || fail setup-scratch # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$case_dir"' EXIT
@@ -103,6 +106,66 @@ payload true
 echo "payload run 3 after exit 7: exit $rc, $(leased), $(tail -n 1 "$fake/ended.log")"
 [ "$rc" = 0 ] && [ "$(leased)" = 'started bx_fake4' ] || fail failed-payload-sandbox-reused
 grep -qx 'delete bx_fake3' "$fake/ended.log" || fail failed-payload-sandbox-not-deleted
+
+client="$PWD/scripts/cr/pr-check-offbox.sh"
+anchor="$case_dir/anchor" pub="$case_dir/pub" made="$case_dir/made" box="$case_dir/box"
+mkdir -p "$anchor/scripts/cr" "$anchor/scripts/vm" "$anchor/scripts/ci" "$pub/scripts/ci" "$pub/scripts/t" "$made/node/bin" "$made/bun-linux-x64" \
+    "$made/shellcheck_py-1.data/scripts" "$box/bin" "$box/fake" "$box/tmp" "$box/home/.himmel/vm/boat" "$box/home/.himmel/vm/boat-pool/prepublish" || fail setup-offbox-dirs
+cp -R scripts/lib "$anchor/scripts/" && cp -R scripts/vm/boat "$anchor/scripts/vm/" && cp scripts/cr/pr-check-offbox.guest.sh "$anchor/scripts/cr/" || fail setup-anchor
+for tool in node/bin/node bun-linux-x64/bun shellcheck_py-1.data/scripts/shellcheck shfmt; do printf '#!/bin/sh\n' >"$made/$tool" || fail setup-tools; done
+(cd "$made" && tar -cJf node.tar.xz node && python3 -m zipfile -c bun.zip bun-linux-x64/ && python3 -m zipfile -c shellcheck.whl shellcheck_py-1.data/) || fail setup-archives
+repin() {
+    mkdir -p "$anchor/${1%/*}" && sed "s/\($2\)[0-9a-f]\{64\}/\1$(sha256sum "$made/$3" | cut -d ' ' -f 1)/" "$1" >"$anchor/$1" || fail "setup-pin-$3"
+}
+repin scripts/machine-setup/installer-pins.sh 'NODE_TARBALL_SHA256="' node.tar.xz
+repin scripts/station-ops/gcp-worker.sh 'BUN_SHA256=' bun.zip
+repin .github/workflows/ci.yml 'shfmt_sha=' shfmt
+repin .github/ci-image/requirements-shellcheck.txt 'hash=sha256:' shellcheck.whl
+cat >"$box/bin/curl" <<EOF || fail setup-curl
+#!/usr/bin/env bash
+url="\${!#}"
+while [ "\$#" -gt 1 ]; do [ "\$1" != -o ] || to="\$2"; shift; done
+case "\$url" in *node-v*) f=node.tar.xz ;; *bun-linux*) f=bun.zip ;; *shfmt_v*) f=shfmt ;; *shellcheck_py*) f=shellcheck.whl ;; *) exit 22 ;; esac
+cp "$made/\$f" "\$to"
+EOF
+cat >"$pub/scripts/ci/run-shell-tests.sh" <<'EOF' || fail setup-runner
+#!/usr/bin/env bash
+bad=0 good=0
+while IFS= read -r suite; do
+    bash "$suite" && rc=0 || rc=$?
+    echo "ran $rc $suite" >>"$SUITE_MANIFEST"
+    if [ "$rc" = 0 ]; then good=$((good + 1)); echo "[PASS] $suite (0s)"; else bad=$((bad + 1)); echo "[FAIL] $suite (rc=$rc, 0s)"; fi
+done <"$2"
+printf '== Summary ==\n PASS: %s\n SKIP: 0\n FAIL: %s\n skipped=0 (suites counted in PASS that printed a SKIP line)\n' "$good" "$bad"
+[ "$bad" = 0 ]
+EOF
+echo 'exit 0' >"$pub/scripts/t/test-honest.sh"
+echo 'echo edited >tracked.txt' >"$pub/scripts/t/test-editor.sh"
+(
+    cd "$pub" && echo original >tracked.txt && git init -q -b main . && git config user.name t && git config user.email t@localhost && git add -A && git commit -q -m base &&
+        git clone -q . "$box/wt" && cd "$box/wt" && git config user.name t && git config user.email t@localhost && git remote set-url origin git@github.com:acme/repo.git &&
+        echo new >note.txt && git add -A && git commit -q -m change
+) || fail setup-offbox-repo
+printf 'offbox\tscripts/t/test-%s.sh\tscripts/t/test-%s.sh\n' honest honest editor editor >"$anchor/scripts/ci/suite-reasons.tsv"
+cp scripts/vm/boat/fixtures/fake-boat-cli.sh "$box/bin/boat" && chmod +x "$box/bin/boat" "$box/bin/curl" && cp "$fake/limits.json" "$box/fake/" && echo object >"$box/fake/json" || fail setup-offbox-cli
+echo '{"policy":{"PREPUBLISH_OFFBOX":"boat"}}' >"$box/home/.himmel/config.json"
+jq -cn --arg e "$case_dir/evidence" '{account_id: "acct_1", plan: "trial", evidence_dir: $e}' >"$box/home/.himmel/vm/boat/config.json" || fail setup-offbox-account
+printf '[url "file://%s"]\n\tinsteadOf = https://github.com/acme/repo.git\n[protocol "file"]\n\tallow = always\n' "$pub" >"$box/home/.gitconfig"
+echo "$$" >"$box/home/.himmel/vm/boat-pool/prepublish/watcher.pid"
+offbox() {
+    echo "scripts/t/test-$1.sh" >"$box/list"
+    (cd "$box/wt" && env -i PATH="$box/bin:$PATH" HOME="$box/home" TMPDIR="$box/tmp" HIMMEL_REPO="$anchor" bash "$client" run --mode batch \
+        --base "$(git rev-parse HEAD~1)" --head "$(git rev-parse HEAD)" --list "$box/list" --jobs 1 --out "$box/$1") >"$case_dir/out" 2>"$case_dir/err"
+    rc=$?
+}
+offbox honest
+verdict="$(cut -f 1-3 "$box/honest/verdicts" 2>/dev/null | tr '\t' ' ')"
+echo "an honest suite off the station: exit $rc, verdict: $verdict"
+[ "$rc" = 0 ] && [ "$verdict" = 'scripts/t/test-honest.sh pass 0' ] || fail "honest-offbox-run-exit-$rc"
+offbox editor
+echo "a suite that edits a tracked file: exit $rc, $(grep '^OFFBOX none' "$case_dir/err")"
+[ "$rc" = 75 ] && [ -z "$(ls -A "$box/editor")" ] || fail "changed-checkout-accepted-exit-$rc"
+grep -qx 'OFFBOX none: a suite changed the checkout: tracked.txt' "$case_dir/err" || fail changed-checkout-not-named
 
 range_check="$PWD/scripts/ci/check-hooks-on-pr-range.sh"
 export HOME="$case_dir/home" GIT_CONFIG_NOSYSTEM=1

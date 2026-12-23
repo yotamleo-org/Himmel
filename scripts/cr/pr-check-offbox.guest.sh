@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# pr-check-offbox.guest.sh — runs inside a boat sandbox, sent by pr-check-offbox.sh: tests one exact git tree and prints one OFFBOX1 line.
+# Usage: bash guest.sh, in the payload folder that holds meta, pins, tree.pack and list. Its own files live beside that folder.
+# shellcheck disable=SC2015
+set -uo pipefail
+umask 022
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_PREFIX \
+    GIT_IMPLICIT_WORK_TREE GIT_GRAFT_FILE GIT_REPLACE_REF_BASE GIT_SHALLOW_FILE GIT_CONFIG GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
+die() { echo "offbox-guest: $*" >&2; exit 1; }
+
+[ "$(id -u)" != 0 ] || die "refused root, for which some suites skip cases"
+payload=$PWD
+root="${payload%/*}/himmel-offbox"
+mode="" url="" base="" commit="" nonce="" jobs="" caps=()
+while IFS='=' read -r key value; do
+    case "$key" in
+        mode) mode=$value ;;
+        url) url=$value ;;
+        base) base=$value ;;
+        commit) commit=$value ;;
+        tree) ;;
+        nonce) nonce=$value ;;
+        jobs) jobs=$value ;;
+        SUITE_TIMEOUT | SUITE_RUN_BUDGET) caps+=("$key=$value") ;;
+        *) die "unknown meta key $key" ;;
+    esac
+done <meta || die "cannot read meta"
+[ "$mode" = batch ] && [ -n "$url" ] && [ -n "$base" ] && [ -n "$commit" ] && [ -n "$nonce" ] && [ -n "$jobs" ] || die "meta is not whole"
+run="$root/run"
+mkdir -p "$root/dl" && rm -rf "${run:?}" && mkdir "$run" || die "cannot make a run folder"
+co="$run/himmel" result="$run/result" locks="$run/locks"
+mkdir "$run/bin" "$run/node" "$run/unzip" "$run/home" "$run/tmp" "$locks" "$result" || die "cannot make a run folder"
+
+pinned() {
+    local sum
+    [ -f "$1" ] && [ ! -L "$1" ] && sum=$(sha256sum <"$1") || return 1
+    case ",$2," in *",${sum%% *},"*) return 0 ;; esac
+    return 1
+}
+while IFS=$'\t' read -r name _ from sums; do
+    pinned "$root/dl/$name" "$sums" && continue
+    rm -rf "${root:?}/dl/$name" && curl -fsSL --retry 3 -o "$root/dl/$name" "$from" </dev/null && pinned "$root/dl/$name" "$sums" ||
+        die "cannot download $name as pinned"
+done <pins || die "cannot read pins"
+tar -xJf "$root/dl/node" -C "$run/node" --strip-components=1 &&
+    unzip -q "$root/dl/bun" -d "$run/unzip" && install -m 755 "$run"/unzip/bun-*/bun "$run/bin/bun" && ln -s bun "$run/bin/bunx" &&
+    install -m 755 "$root/dl/shfmt" "$run/bin/shfmt" &&
+    unzip -q "$root/dl/shellcheck" -d "$run/unzip" && install -m 755 "$run"/unzip/shellcheck_py-*/scripts/shellcheck "$run/bin/shellcheck" ||
+    die "cannot unpack the tools"
+
+mirror="$root/mirror-$(printf '%s' "$url" | sha256sum | cut -c1-12).git" || die "cannot name the mirror"
+[ -d "$mirror" ] || git clone -q --bare "$url" "$mirror" || die "cannot clone the public repository"
+git -C "$mirror" cat-file -e "$base^{commit}" 2>/dev/null || git -C "$mirror" fetch -q "$url" '+refs/heads/*:refs/heads/*' || die "cannot fetch from the public repository"
+git -C "$mirror" cat-file -e "$base^{commit}" 2>/dev/null || die "the base commit is not public"
+default=$(git -C "$mirror" symbolic-ref --short HEAD) &&
+    git clone -q --no-checkout "$mirror" "$co" && cd "$co" &&
+    git index-pack --fix-thin --stdin <"$payload/tree.pack" >/dev/null &&
+    git checkout -q -B offbox "$commit" &&
+    git remote set-url origin "$url" && git update-ref "refs/remotes/origin/$default" "$base" &&
+    git symbolic-ref refs/remotes/origin/HEAD "refs/remotes/origin/$default" || die "cannot check out the tree"
+
+tree_on_disk() (
+    export GIT_INDEX_FILE="$run/index.$1"
+    git read-tree "$commit" && git add -A && git write-tree
+)
+before=$(tree_on_disk before) || die "cannot hash the checkout before the suites"
+
+suite_env=(env -i PATH="$run/bin:$run/node/bin:$PATH" HOME="$run/home" TMPDIR="$run/tmp" USER="$(id -un)" LANG=C.UTF-8
+    SUITE_TIER_MODE=all SUITE_MANIFEST="$result/manifest" FAIL_LOG_DIR="$result/fail-logs" SUITE_ROTATE=0
+    SUITE_LOCK_WAIT=60 SUITE_LOCK_DIR="$locks/scan" SUITE_HOST_LOCK="$locks/host" HIMMEL_SUITE_SEMAPHORE_DIR="$locks/slots"
+    HIMMEL_TMP_ROOT="$run/tmp" HIMMEL_REQUIRE_SHFMT=1 ${caps[@]+"${caps[@]}"})
+[ "$("${suite_env[@]}" bash -c '. scripts/lib/suite-bwrap.sh && suite_bwrap_decide /dev/null/offbox')" = bwrap ] || jobs=1
+"${suite_env[@]}" SUITE_JOBS="$jobs" bash scripts/ci/run-shell-tests.sh --only-list "$payload/list" . </dev/null >"$result/log" 2>&1
+code=$?
+after=$(tree_on_disk after) || die "cannot hash the checkout after the suites"
+
+encoded() {
+    if [ -f "$1" ]; then base64 <"$1" | tr -d '\n' | jq -Rs .; else echo null; fi >"$run/$2.json"
+}
+encoded "$result/log" log && encoded "$result/manifest" manifest && encoded "$result/canary.status" status &&
+    encoded "$result/fail-logs/.run-complete" complete && encoded "$result/fail-logs/skip-passes.txt" skips &&
+    git diff --name-only --no-renames -z "$before" "$after" | jq -Rs 'split("\u0000") | map(select(. != "")) | .[:20]' >"$run/changed.json" ||
+    die "cannot collect the result"
+jq -cn --arg nonce "$nonce" --arg before "$before" --arg after "$after" --argjson exit "$code" --slurpfile changed "$run/changed.json" \
+    --slurpfile log "$run/log.json" --slurpfile manifest "$run/manifest.json" --slurpfile status "$run/status.json" \
+    --slurpfile complete "$run/complete.json" --slurpfile skips "$run/skips.json" \
+    '{nonce: $nonce, before: $before, after: $after, changed: $changed[0], exit: $exit,
+      files: {log: $log[0], manifest: $manifest[0], status: $status[0], complete: $complete[0], skips: $skips[0]}}' |
+    base64 | tr -d '\n' >"$run/frame" || die "cannot build the result"
+printf 'OFFBOX1 %s %s\n' "$(sha256sum <"$run/frame" | cut -d ' ' -f 1)" "$(cat "$run/frame")" || die "cannot print the result"
