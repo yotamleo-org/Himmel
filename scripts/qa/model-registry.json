@@ -1379,7 +1379,7 @@
       "replay": []
     },
     {
-      "id": "bypass-daemon-checkout",
+      "id": "bypass-dispatch-checkout",
       "spec": "specs/designs/HIMMEL_10717_hook_file_bypass_at_dispatch.tla",
       "config": "specs/designs/HIMMEL_10717_hook_file_bypass_at_dispatch.cfg",
       "sha256": [

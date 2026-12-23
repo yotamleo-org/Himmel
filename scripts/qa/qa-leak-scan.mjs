@@ -12,6 +12,8 @@ const RULES = [
 ];
 const EMAIL = /[A-Za-z0-9._%+\u0080-\u{10ffff}-]+@[A-Za-z0-9.\u0080-\u{10ffff}-]+[.\u3002\uff0e\uff61][A-Za-z\u0080-\u{10ffff}]{2,}/u;
 
+const NAMES_NO_PERSON = new Set(['admin', 'agent', 'default', 'dev', 'docker', 'guest', 'himmel', 'home', 'host', 'localhost', 'node', 'operator', 'owner', 'root', 'runner', 'sandbox', 'system', 'tmp', 'ubuntu', 'user', 'users', 'vscode', 'worker']);
+
 export function stationIdentity(extraFile = null) {
   const terms = [userInfo().username, basename(homedir()), hostname(), hostname().split('.')[0]];
   for (const key of ['user.name', 'user.email']) {
@@ -20,10 +22,12 @@ export function stationIdentity(extraFile = null) {
     if (r.status > 1 || r.status === null) fail(`the leak scan cannot read git ${key} (exit ${r.status})`);
     if (r.status === 0) terms.push(r.stdout.trim());
   }
+  let given = [];
   if (extraFile !== null) {
-    try { terms.push(...readFileSync(extraFile, 'utf8').split(/\r?\n/)); } catch (e) { fail(`cannot read the identity file (${e.code})`); }
+    try { given = readFileSync(extraFile, 'utf8').split(/\r?\n/); } catch (e) { fail(`cannot read the identity file (${e.code})`); }
   }
-  return [...new Set(terms.map((t) => t.normalize('NFC').trim()).filter((t) => t.length >= 3 && t.toLowerCase() !== 'localhost'))];
+  const clean = (list) => list.map((t) => t.normalize('NFC').trim()).filter((t) => t.length >= 3);
+  return [...new Set([...clean(terms).filter((t) => !NAMES_NO_PERSON.has(t.toLowerCase())), ...clean(given)])];
 }
 
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

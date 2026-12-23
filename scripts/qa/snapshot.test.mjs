@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { hostname, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { openReader, openWriter } from '../state/db.mjs';
@@ -41,7 +40,7 @@ test('the built database agrees with the truth file and names neither this machi
     assert.deepEqual(db.prepare('SELECT DISTINCT host FROM events').all().map((r) => r.host), ['sandbox-host']);
   } finally { db.close(); }
   assert.equal(readdirSync(join(out, 'home/.himmel/state/jira-mirror/QA')).length, truth.issues.total);
-  assert.deepEqual(scanTree(out, [userInfo().username.toLowerCase(), hostname().toLowerCase()].filter((x) => x.length >= 3)), []);
+  assert.deepEqual(scanTree(out, stationIdentity()), []);
 });
 
 test('one leaked home path, email, token or private name anywhere stops the build and leaves nothing', (t) => {
@@ -132,6 +131,25 @@ test('a git configuration that cannot be read stops the scan instead of passing 
   t.after(() => { if (old === undefined) delete process.env.GIT_CONFIG_GLOBAL; else process.env.GIT_CONFIG_GLOBAL = old; });
   process.env.GIT_CONFIG_GLOBAL = put(scratch(t), 'gitconfig', '[user\n');
   assert.throws(() => stationIdentity(), /cannot read git user/);
+});
+
+test('a container home or a shared account name leaves a clean snapshot alone, and a personal one still refuses', (t) => {
+  const old = process.env.HOME;
+  t.after(() => { if (old === undefined) delete process.env.HOME; else process.env.HOME = old; });
+  const dir = scratch(t);
+  for (const parts of [['github', 'home'], ['home', 'agent'], ['root'], ['home', 'Runner']]) {
+    const home = ['', ...parts].join('/');
+    process.env.HOME = home;
+    const name = parts.at(-1);
+    assert.equal(stationIdentity().includes(name), false, home);
+    writeSnapshot(small(), join(dir, `clean-${name}`), stationIdentity());
+  }
+  assert.ok(stationIdentity(put(dir, 'names', 'agent\n')).includes('agent'));
+  process.env.HOME = ['', 'home', 'zaphod'].join('/');
+  const world = small();
+  world.issues[3].summary = 'ask Zaphod about it';
+  assert.throws(() => writeSnapshot(world, join(dir, 'personal'), stationIdentity()), /refused the snapshot: identity/);
+  assert.equal(existsSync(join(dir, 'personal')), false);
 });
 
 test('an email with letters outside ASCII is found on either side of the @', () => {

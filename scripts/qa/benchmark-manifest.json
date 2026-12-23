@@ -257,7 +257,7 @@
         "commit": "9dd2a96bded4306fb55d7616d754a61173e4b9af",
         "pr": 4406
       },
-      "title": "CI lease counterexample 1: a second daemon is granted a job that is still running",
+      "title": "CI lease counterexample 1: a second runner is granted a job that is still running",
       "repro": {
         "cmd": "cd scripts/ci-orchestrator && npm test",
         "expected": "each job has one claimant for its whole life",
@@ -571,7 +571,7 @@
       "fix": null,
       "title": "A go code is spent on a full fleet",
       "repro": {
-        "cmd": "ask the bypass daemon for a launch with the fleet at 2 of 2",
+        "cmd": "ask the bypass server for a launch with the fleet at 2 of 2",
         "expected": "refused before the ask",
         "actual": "the go is taken, then the launch is refused",
         "control": "with room the same request launches"
@@ -601,9 +601,9 @@
         "pr": null
       },
       "fix": null,
-      "title": "The bypass daemon refuses the current model ids",
+      "title": "The bypass server refuses the current model ids",
       "repro": {
-        "cmd": "ask the bypass daemon for the model named in its own route page",
+        "cmd": "ask the bypass server for the model named in its own route page",
         "expected": "accepted",
         "actual": "refused as malformed",
         "control": "an older model id is accepted"

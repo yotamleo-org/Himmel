@@ -96,7 +96,7 @@ The directory holds a state database, an issue mirror, worker records, an owed l
 - **Synthetic** carries the states that fooled the Status page: failing and conflicting pull requests, pull requests with no ticket, stale worker records, active threads, and an owed ledger with closed rows, repeated closes and repeated adds.
 - **From a real station** copies structure only. Keys, pull request numbers and document names are renumbered, states come from fixed lists, and every free text is dropped. Threads and pull request CI are not in the station's files, so `omitted` names them.
 
-The leak scan reads every file, file name and database cell for home paths, emails, tokens, this machine's user, host and git names, and any names given with `--identity <file>`. One finding refuses the snapshot and deletes it. The message names the class and the place, never the text.
+The leak scan reads every file, file name and database cell for home paths, emails, tokens, this machine's user, host and git names, and any names given with `--identity <file>`. Shared names such as `home`, `root`, `runner` and `agent` name no person, so the scan skips them unless the `--identity` file lists them. One finding refuses the snapshot and deletes it. The message names the class and the place, never the text.
 
 ## Running the shadow trial
 
