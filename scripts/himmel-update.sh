@@ -1350,12 +1350,25 @@ run_env_migration() {
     echo ""
     echo "==> .env migration"
     out=$(bash "$script" --dry-run --env "$envfile" 2>&1) || rc=$?
+    local full=0 owed
+    if [ "$UPD_FULL" = 1 ] || [ "$UPD_VERBOSE" = 1 ]; then full=1; fi
     case "$rc:$out" in
+        0:*"scrub only: "*)
+            owed=${out#*"scrub only: "}; owed=${owed%% *}
+            STATUS_env_migration="up-to-date"; DETAIL_env_migration="nothing to move; backup cleanup owed"
+            if [ "$full" = 1 ]; then
+                printf '%s\n' "$out" | sed 's/^/    /'
+            else
+                echo "    backup cleanup owed: $owed file(s) still hold secret lines — when ready: bash scripts/setup/migrate-env.sh -y"
+            fi
+            return 0 ;;
         0:*"nothing to move"*)
             case "$out" in
                 *"WARN no keyring backend"*)
                     STATUS_env_migration="incomplete"; DETAIL_env_migration="no unlocked keyring: secrets not moved to a keyring; see the WARN above" ;;
-                *) STATUS_env_migration="up-to-date" ;;
+                *)
+                    STATUS_env_migration="up-to-date"
+                    [ "$full" = 1 ] || out=$(printf '%s\n' "$out" | grep -F 'WARN the quote opened') || return 0 ;;
             esac ;;
         0:*"dry run: nothing written"*)
             STATUS_env_migration="pending"; DETAIL_env_migration="apply: bash scripts/setup/migrate-env.sh -y" ;;
