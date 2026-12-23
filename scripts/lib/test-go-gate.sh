@@ -1842,9 +1842,10 @@ ng_rec() {
     printf 'mac: %s\n' "$(bash -c '. "$1"; go_verdict_mac "$2" "$3" "$4" < "$5"' _ "$GO_GATE_SRC" "$scope" "$q" "judge-$q" "$f")" >> "$f"
 }
 ng_reset() { rm -r "$LN_G"; mkdir -p "$LN_G/.locks/go"; ng_go 7 "$NH"; }
+FOREIGN=2222222222222222222222222222222222222222
 ng_run() {
-    local lib="${NG_LIB:-$GO_GATE_SRC}" nwo="${NG_NWO:-o/r}"
-    rc=0; out=$(cd "$ROOT" && bash -c 'eval "$6"; . "$1"; eval "$7"; go_gate 7 "$2" "$3" "$4"' _ "$lib" "$NH" "$LN_G" "$nwo" x "${NG_PRE:-}" "${NG_POST:-}" 2>/dev/null) || rc=$?
+    local lib="${NG_LIB:-$GO_GATE_SRC}" nwo="${NG_NWO:-o/r}" head="${NG_HEAD:-$NH}"
+    rc=0; out=$(cd "$ROOT" && bash -c 'eval "$6"; . "$1"; eval "$7"; go_gate 7 "$2" "$3" "$4"' _ "$lib" "$head" "$LN_G" "$nwo" x "${NG_PRE:-}" "${NG_POST:-}" 2>/dev/null) || rc=$?
 }
 allowed() { ng_run; { [ "$rc" -eq 0 ] && [ -z "$out" ]; } || fail "$1 (rc=$rc): $out"; }
 refused() { ng_run; case "$rc:$out" in "2:"*"$2"*) ;; *) fail "$1 (rc=$rc): $out" ;; esac; }
@@ -1898,11 +1899,11 @@ printf 'go_head_nogo() { return 0; }\n' > "$ROOT/go-head-nogo.sh"
 NG_LIB="$NGL/go-gate.sh"
 refused "10f: a missing helper did not refuse" "cannot be loaded"
 NG_LIB=''
-NG_NWO=a/b/c; ng_go 7 "$NH" a/b/c
+NG_NWO=a/b/c; NG_HEAD=$FOREIGN; ng_go 7 "$FOREIGN" a/b/c
 allowed "10f: a handover root with no verdict folder needed a scope"
 mkdir -p "$LN_G/$HSCOPE/verdicts"
 refused "10f: an unresolved verdict scope did not refuse" "scope for a/b/c"
-NG_NWO=''
+NG_NWO=''; NG_HEAD=''
 ng_reset
 ngit remote remove origin
 allowed "10f: a handover root with no verdict folder needed an origin"
@@ -1920,12 +1921,18 @@ NG_NWO=''
 ngit remote remove upstream
 
 ng_reset
-NG_NWO=acme/widget; ng_go 7 "$NH" acme/widget
-ng_rec "$HSCOPE" K NO-GO "$NH" 7 "$T1" "nogo-cause: defect"
+NG_NWO=acme/widget; NG_HEAD=$FOREIGN; ng_go 7 "$FOREIGN" acme/widget
+ng_rec "$HSCOPE" K NO-GO "$FOREIGN" 7 "$T1" "nogo-cause: defect"
 allowed "10g: himmel's NO-GO refused an adopted repository's merge"
-ng_rec u/acme--widget A NO-GO "$NH" 7 "$T1" "nogo-cause: defect"
+ng_rec u/acme--widget A NO-GO "$FOREIGN" 7 "$T1" "nogo-cause: defect"
 refused "10g: an adopted repository's own NO-GO did not refuse" "verdict A holds a NO-GO"
-NG_NWO=''
+NG_NWO=''; NG_HEAD=''
+
+ng_reset
+ngit remote set-url origin https://github.com/o/old-name.git
+ng_rec "$HSCOPE" K NO-GO "$NH" 7 "$T1" "nogo-cause: defect"
+refused "10j: a renamed repository's harness head was taken for an adopted repository" "the head is a commit there"
+ngit remote set-url origin https://github.com/o/r.git
 
 HS="$(cd "$(dirname "$BLOCK_CR_MERGE_SRC")" && pwd)"
 HSUITE="$HS/test-block-unresolved-cr-merge.sh"

@@ -186,6 +186,8 @@ _go_gate_nogo() (
             url=${url%/}; url=${url%.git}
             case "$url" in */"$want"|*:"$want") refuse "$nwo is a remote of $ng_anchor but not its origin, so himmel cannot be told from an adopted repository" ;; esac
         done <<< "$urls"
+        ! git -C "$ng_anchor" cat-file -e "$sha^{commit}" 2>/dev/null \
+            || refuse "$nwo is not the origin of $ng_anchor but the head is a commit there, so himmel cannot be told from an adopted repository"
         scope=$(go_verdict_scope "$ng_anchor" "$nwo") || scope=""
         at="${cwd_repo:-$ng_anchor}"
     fi
