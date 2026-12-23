@@ -1262,7 +1262,7 @@ fence_check() { :; }
 REPO_ROOT="$1" REGISTRY="$2" PLUGIN_PROFILES="$3" WORK="$4" MODE=apply PS_NAME=stub
 INSTALLED_PLUGINS="$HOME/.claude/plugins/installed_plugins.json"
 KNOWN_MARKETPLACES="$HOME/.claude/plugins/known_marketplaces.json"
-. "$5" || exit 9
+case "$5" in */scripts/t3/lib/profile-skills.sh) . "$5" || exit 9 ;; *) exit 9 ;; esac
 CACHE_ROOT="$(ps_cache_root)"
 resolve_plugins p "$WORK/pairs"
 keep_listed_links "$WORK/pairs" "$WORK/pairs.links"

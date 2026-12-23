@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Hermetic suite for profile-launch-sweep.sh: a fake t3, a fake agy and a fixture primary checkout.
+# Promise: a sweep that passes a thread whose stash guard did not deny, or starts chief unasked, fails here.
 # Platform: POSIX bash 3.2+, jq, git, node.
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 SWEEP="$HERE/profile-launch-sweep.sh"
-T="$(mktemp -d "${TMPDIR:-/tmp}/t3sweep.XXXXXX")" || exit 1
+T="$(mktemp -d "${TMPDIR:?}/t3sweep.XXXXXX")" || exit 1
 T="$(cd "$T" && pwd -P)"
 trap 'rm -rf "$T"' EXIT
 PASS=0; FAIL=0
