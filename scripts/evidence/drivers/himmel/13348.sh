@@ -82,7 +82,7 @@ echo "second check of the same head, interrupted in the review: exit $rc"
 
 rc=0
 bash "$tool" verify --branch topic --tip "$(git rev-parse HEAD)" > "$w/verify" 2>&1 || rc=$?
-echo "verify after it: exit $rc, $(tail -n 1 "$w/verify")"
+echo "verify after it: $(tail -n 1 "$w/verify"), exit $rc"
 [ ! -e "$cert" ] || fail "the old certificate is still there"
 [ "$rc" = 1 ] || fail "verify accepted the head"
 grep -q missing-certificate "$w/verify" || fail "verify gave another reason"
