@@ -23,7 +23,7 @@ stub pgrep '[ "$EV_RUNNING" = 1 ] || exit 1
 echo 9201'
 
 probe() {
-    HOME="$w/home" PATH="$w/bin:$PATH" EV_RUNNING="$1" EV_CWD="$repo/scripts/telegram" \
+    HOME="$w/home" HIMMEL_LUNA_CONFIG_PATH="$w/home/config.json" PATH="$w/bin:$PATH" EV_RUNNING="$1" EV_CWD="$repo/scripts/telegram" \
         EV_REPO="$repo" EV_TARGET="$w/project" EV_PROC="$w/no-proc" node -e '
 const path = require("path");
 const root = process.env.EV_REPO;
