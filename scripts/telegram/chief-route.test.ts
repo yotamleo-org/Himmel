@@ -9,6 +9,8 @@ import { appendLine, ensureSession, writeMeta, sessionDir } from "./bus";
 import { handleInbound, replyViaOutbox, flushOutboxes, ingestUpdates, makeRunFn } from "./poller";
 import { consoleInboxPath, foldLine, readT3Chief, registerT3Chief, rememberSent, renderMarkdownHtml, routeToConsole, spawnT3Send, splitParts, unregisterT3Chief, type ConsoleRouteGate, type T3Send } from "./chief-route";
 
+delete process.env.T3CODE_THREAD_ID;
+
 const KP = "ACME";
 const testTmpDirs: string[] = [];
 const sharedTmpDirs: string[] = [];
