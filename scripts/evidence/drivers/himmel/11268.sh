@@ -15,10 +15,11 @@ w="$(mktemp -d "${TMPDIR:?}/ev-11268.XXXXXX")" || fail "no scratch directory" # 
 trap 'rm -rf "$w"' EXIT
 
 B="$w/root/user/bucket"
-mkdir -p "$B/judge-desk" "$B/verdicts/a1" "$w/projects" "$w/deskwt"
+D="$B/judge-desk"
+mkdir -p "$D" "$B/verdicts/a1" "$w/projects" "$w/deskwt"
 H=0000000000000000000000000000000000000001
-printf '{"schema":1,"kind":"request","pr":1,"head":"%s","requested_at":"2026-11-28T09:55:00+00:00"}\n' "$H" > "$B/judge-desk/judge-requests.jsonl"
-printf '{"schema":1,"kind":"claim","run":"r1","pr":1,"head":"%s","desk_session":"d1","dispatched_at":"2026-11-28T09:57:00+00:00"}\n{"schema":1,"kind":"end","run":"r1","outcome":"GO","agent":"a","prompt_matches":true}\n' "$H" > "$B/judge-desk/desk-runs.jsonl"
+printf '{"schema":1,"kind":"request","pr":1,"head":"%s","requested_at":"2026-11-28T09:55:00+00:00"}\n' "$H" > "$D/judge-requests.jsonl"
+printf '{"schema":1,"kind":"claim","run":"r1","pr":1,"head":"%s","desk_session":"d1","dispatched_at":"2026-11-28T09:57:00+00:00"}\n{"schema":1,"kind":"end","run":"r1","outcome":"GO","agent":"a","prompt_matches":true}\n' "$H" > "$D/desk-runs.jsonl"
 printf 'written-at: 2026-11-28T10:05:00Z\n\n## Verdict\n\n**NO-GO** for head `%s`.\n\npr: 1\n' "$H" > "$B/verdicts/a1/judge.md"
 
 echo "1. compare one request: the chief's judge said NO-GO, the desk's judge said GO"
