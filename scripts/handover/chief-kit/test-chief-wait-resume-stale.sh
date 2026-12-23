@@ -28,6 +28,7 @@ mkdir -p "$STUB"
 cat > "$STUB/tick.sh" <<'EOF'
 #!/usr/bin/env bash
 echo x >> "$STUB/ticks"
+[ ! -e "$STUB/gh-at" ] || [ -e "$STUB/next-round" ] || date +%s > "$STUB/next-round"
 cat "$STUB/tick.line"
 EOF
 cat > "$STUB/bank.sh" <<'EOF'
@@ -62,7 +63,7 @@ esac
 EOF
 export CHIEF_WAIT_DISPATCH="$STUB/dispatch.sh"
 # shellcheck disable=SC2016  # $STUB expands in the stub, not here
-printf '#!/usr/bin/env bash\necho x >> "$STUB/gh-calls"\nexec sleep 60\n' > "$STUB/gh-slow.sh"
+printf '#!/usr/bin/env bash\necho x >> "$STUB/gh-calls"\n[ -e "$STUB/gh-at" ] || date +%%s > "$STUB/gh-at"\nexec sleep 600\n' > "$STUB/gh-slow.sh"
 chmod +x "$STUB/gh-slow.sh"
 export MERGE_ROWS_GH="$STUB/gh-slow.sh"
 unset MERGE_ROWS_BUDGET_SECS TICKET_STATUS_AWAIT_TTL_RESUME
@@ -82,14 +83,13 @@ case_new() {
     : > "$LOG"
     printf 'FIXT-7\n' > "$INBOX.wait.underfill"
     touch -d '2 hours ago' "$INBOX.wait.underfill"  # gnu-ok: Linux-only suite
-    rm -f "$STUB/ticks" "$STUB/gh-calls"
+    rm -f "$STUB/ticks" "$STUB/gh-calls" "$STUB/gh-at" "$STUB/next-round"
 }
 row() {
     printf '{"ts":"%s","event":"%s","key":"FIXT-7","result":"%s","rule":"%s"%s}\n' "$(iso_at $((NOW - $1)))" "$2" "$3" "$4" "${5:+,$5}" >> "$LOG"
 }
 arm() { timeout "$2" bash "$WAIT" "$INBOX" --workers "N1.md" > "$1" 2> "$1.err"; rc=$?; }  # gnu-ok: Linux-only kit
 stale_wakes() { grep -c '^WAKE resume-stale FIXT-7' "$1" 2>/dev/null; }
-ticks() { if [ -f "$STUB/ticks" ]; then wc -l < "$STUB/ticks" | tr -d ' '; else echo 0; fi; }
 ghcalls() { if [ -f "$STUB/gh-calls" ]; then wc -l < "$STUB/gh-calls" | tr -d ' '; else echo 0; fi; }
 
 case_new r1
@@ -127,17 +127,27 @@ three_prs() {
     row $((5 * H)) merge pending - '"pr":"12","head":"h12","contract":"no","stage":"pre-merge"'
     row $((4 * H)) merge pending - '"pr":"13","head":"h13","contract":"no","stage":"pre-merge"'
 }
+slow_read() {
+    CHIEF_WAIT_UNDERFILL_REPOOL_SEC=3600 timeout 90 bash "$WAIT" "$INBOX" --workers "N1.md" > "$1" 2> "$1.err" &  # gnu-ok: Linux-only kit
+    local pid=$! held
+    while kill -0 "$pid" 2>/dev/null && [ ! -s "$STUB/next-round" ]; do sleep 0.2; done
+    kill "$pid" 2>/dev/null
+    wait "$pid" 2>/dev/null
+    round=no-round
+    [ -s "$STUB/gh-at" ] && [ -s "$STUB/next-round" ] || return 0
+    held=$(($(cat "$STUB/next-round") - $(cat "$STUB/gh-at")))
+    if [ "$held" -lt "$2" ]; then round=yes; else round="held=${held}s"; fi
+}
+
 case_new r6a
 three_prs
-CHIEF_WAIT_UNDERFILL_REPOOL_SEC=3600 arm "$WORK/r6a.out" 20
-ticks6a="$(ticks)"
-check '6a (default budget) the sample returns inside 20 s after one slow GitHub read and prints no WAKE resume-stale' '124:0:yes:1' "$rc:$(stale_wakes "$WORK/r6a.out"):$([ "$ticks6a" -ge 5 ] && echo yes || echo "ticks=$ticks6a"):$(ghcalls)"
+slow_read "$WORK/r6a.out" 25
+check '6a (default budget) the loop goes on within 25 s of one slow GitHub read and prints no WAKE resume-stale' '0:yes:1' "$(stale_wakes "$WORK/r6a.out"):$round:$(ghcalls)"
 
 case_new r6b
 three_prs
-CHIEF_WAIT_UNDERFILL_REPOOL_SEC=3600 MERGE_ROWS_BUDGET_SECS=120 arm "$WORK/r6b.out" 40
-ticks6b="$(ticks)"
-check '6b (timeout) the sample returns inside 40 s after slow GitHub reads and prints no WAKE resume-stale' '124:0:yes:yes' "$rc:$(stale_wakes "$WORK/r6b.out"):$([ "$ticks6b" -ge 3 ] && echo yes || echo "ticks=$ticks6b"):$([ "$(ghcalls)" -ge 1 ] && echo yes || echo none)"
+MERGE_ROWS_BUDGET_SECS=120 slow_read "$WORK/r6b.out" 45
+check '6b (timeout) the loop goes on within 45 s of a slow GitHub read and prints no WAKE resume-stale' '0:yes:yes' "$(stale_wakes "$WORK/r6b.out"):$round:$([ "$(ghcalls)" -ge 1 ] && echo yes || echo none)"
 
 mkdir -p "$STUB/bin"
 JQ_REAL="$(command -v jq)"
