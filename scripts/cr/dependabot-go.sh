@@ -133,7 +133,7 @@ sweep_one() {
     if [ "$IC_STATE" = unavailable ]; then
         if ! sweep_other_repo; then skip "interaction gate unavailable"; return 1; fi
     elif [ "$IC_STATE" = on ]; then
-        run="$(date +%s).$$.$pr"
+        run="$(date +%s).${$}0$pr"
         interaction_call sweep "$run" call "$SWEEP_NWO" "$pr" "$sha" "$base" 120 || ic_rc=$?
         case "$IC_RESULT" in would-refuse|refuse) [ -z "$IC_AUDIT" ] || echo "$IC_AUDIT" ;; esac
         if [ "$ic_rc" -ne 0 ]; then

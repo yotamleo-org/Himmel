@@ -1452,6 +1452,7 @@ rm -f "$ROOT_B/.locks/go/42.abc123"
 }
 
 g_interaction() {
+MAIN_HOOK="$HOOK"
 HK="$TMP/hk-anchor"
 HKPIN="gh pr merge 42 --squash --match-head-commit abc123"
 HKLOG="$TMP/hk-helper.log"
