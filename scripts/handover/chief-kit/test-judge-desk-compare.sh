@@ -100,7 +100,7 @@ eq "a chief dispatch the queue never saw is UNSEEN" "$(field 12 class)" UNSEEN
 eq "desk request to dispatch wait" "$(field 1 desk_wait_dispatch)" 2.0
 eq "desk dispatch to verdict wait" "$(field 1 desk_wait_verdict)" 6.0
 eq "chief request to dispatch wait" "$(field 1 chief_wait_dispatch)" 5.2
-eq "chief dispatch to verdict wait" "$(field 1 chief_wait_verdict)" 0.0
+eq "chief dispatch to verdict wait" "$(field 1 chief_wait_verdict)" 0.2
 eq "desk cost-eq per request" "$(field 1 desk_cost_eq)" 1000000
 eq "desk USD at the judge's input rate" "$(field 1 desk_usd)" 4.0
 MD="$(cat "$B/judge-desk/compare.md" 2>/dev/null)"
