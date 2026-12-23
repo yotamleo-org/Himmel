@@ -11,7 +11,7 @@ cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 sut="$PWD/scripts/handover/chief-kit/trust-owner-sample.sh"
 [ -f "$sut" ] || fail "no sampler at this ref"
 
-d="$(mktemp -d "${TMPDIR:-/tmp}/ev-11580.XXXXXX")" || fail "no scratch dir"  # prim-ok: the driver sources nothing from the ref it judges
+d="$(mktemp -d "${TMPDIR:-$HOME}/ev-11580.XXXXXX")" || fail "no scratch dir"  # prim-ok: the driver sources nothing from the ref it judges
 trap 'rm -rf "$d"' EXIT
 mkdir -p "$d/mirror" "$d/bucket" "$d/config/sessions"
 for n in 1 2; do

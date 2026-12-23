@@ -339,7 +339,7 @@ for key in sorted(started, key=order):
 PYEOF
 
 SO_NOW="$now" SO_MIRROR="$mirror" SO_BUCKET="$bucket" SO_PROOFS="$proofs" SO_GH="$gh_cmd" \
-    SO_EVENTS="${TICKET_STATUS_STATE_DIR:-${HOME:-/tmp}/.himmel/state}/status-events.jsonl" \
+    SO_EVENTS="${TICKET_STATUS_STATE_DIR:-$HOME/.himmel/state}/status-events.jsonl" \
     SO_CL_MJS="$HERE/cloud-liveness.mjs" python3 -I -c "$PY"
 rc=$?
 [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || printf 'UNKNOWN sampler-error\n'
