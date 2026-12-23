@@ -48,9 +48,9 @@ echo "4. antigravity-hook-adapter.sh, a himmel-bus read"
 unset HIMMEL_CONSOLE HIMMEL_SESSION_CLASS HANDOVER_DIR
 . "$t/scripts/lib/sha256-bin.sh"
 adapter() {
-    local art hex
+    local art hex providers=userdata/providers/antigravity
     hex="$(printf '%s' "$1" | sha256_hex)" || fail "no instance hash"
-    art="$T3CODE_HOME/userdata/providers/antigravity/$hex/antigravity-acp/brain/conv-1"
+    art="$T3CODE_HOME/$providers/$hex/antigravity-acp/brain/conv-1"
     mkdir -p "$art" || fail "no artifact directory"
     jq -cn --arg cwd "$t" --arg art "$art" '{hookEventName:"PreToolUse",conversationId:"conv-1",cwd:$cwd,artifactDirectoryPath:$art,
         transcriptPath:($art + "/transcript_full.jsonl"),toolCall:{id:"call_1",name:"call_mcp_tool",args:{ServerName:"himmel-bus",ToolName:"read",Arguments:{}}}}' \
