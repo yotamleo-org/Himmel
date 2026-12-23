@@ -49,6 +49,7 @@ unset HIMMEL_CONSOLE HIMMEL_SESSION_CLASS HANDOVER_DIR
 . "$t/scripts/lib/sha256-bin.sh"
 adapter() {
     local art hex providers=userdata/providers/antigravity
+    # shellcheck disable=SC2119
     hex="$(printf '%s' "$1" | sha256_hex)" || fail "no instance hash"
     art="$T3CODE_HOME/$providers/$hex/antigravity-acp/brain/conv-1"
     mkdir -p "$art" || fail "no artifact directory"
