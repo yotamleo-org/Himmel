@@ -127,20 +127,42 @@ if ! { g init -q -b main && printf 'hidden\n' > "$R/hidden.txt" && printf 'hidde
 base="$(g rev-parse HEAD)"
 g checkout -qb pr && printf 'at head\n' > "$R/new.txt" && g add new.txt && g commit -qm head || exit 1
 head="$(g rev-parse HEAD)"
-g checkout -q main
+g checkout -q main || exit 1
 d="$(cd "$R" && jd HIMMEL_TMP_ROOT="$T/head" bash "$R/scripts/judge-dir.sh" 9820 --head "$head")"; rc=$?
 check "11. --head rc 0 and prints only the dir" "$rc:$d" "0:$T/head/claude-$UID_NOW/j9820"
 check "11. the tree is at the head, not at the checked out main" "$(cat "$d/tree/new.txt" 2>/dev/null)" "at head"
 check "11. an export-ignore file is still in the tree" "$(cat "$d/tree/hidden.txt" 2>/dev/null)" "hidden"
-check "11. the primary checkout is untouched" "$(g status --porcelain)" ""
+out="$(g status --porcelain)"; rc=$?
+check "11. the primary checkout is untouched" "$rc:$out" "0:"
 check "11. no scratch index is left in the judge dir" "$([ -e "$d/.index" ] && echo yes || echo no)" "no"
 d="$(jd HIMMEL_TMP_ROOT="$T/head" bash "$R/scripts/judge-dir.sh" 9820 b --head "$base")"
 check "11. a suffix and --head combine" "$(basename "$d"):$([ -f "$d/tree/hidden.txt" ] && [ ! -e "$d/tree/new.txt" ] && echo base)" "j9820b:base"
 jd HIMMEL_TMP_ROOT="$T/head" bash "$R/scripts/judge-dir.sh" 9821 --head main >/dev/null 2>&1
 check "11. a ref name is refused as --head" "$?" 2
 out="$(jd HIMMEL_TMP_ROOT="$T/head" bash "$R/scripts/judge-dir.sh" 9822 --head "$(printf '0%.0s' $(seq 1 40))" 2>"$T/nohead.err")"; rc=$?
-check "11. an unfetched head fails with no stdout" "$rc:$out" "1:"
+check "11. an unfetched head exits 3 and still prints the dir" "$rc:$out" "3:$T/head/claude-$UID_NOW/j9822"
+check "11. the dir is there for a NO-GO, with no tree" "$([ -d "$out" ] && [ ! -e "$out/tree" ] && echo yes)" "yes"
 check "11. and says to fetch" "$(grep -c 'run git fetch origin' "$T/nohead.err")" 1
+
+d="$(jd HIMMEL_TMP_ROOT="$T/head" bash "$R/scripts/judge-dir.sh" 9820 --head "$head" 2>/dev/null)"; rc=$?
+check "11b. a rejudge over a left-over tree/ gets the next free dir" "$rc:${d##*/}:$(cat "$d/tree/new.txt" 2>/dev/null)" "0:j9820a:at head"
+: > "$T/head/claude-$UID_NOW/j9820a/.verdict-written"
+d="$(jd HIMMEL_TMP_ROOT="$T/head" bash "$R/scripts/judge-dir.sh" 9820 --head "$head" 2>/dev/null)"; rc=$?
+check "11b. taken and released dirs are both skipped" "$rc:${d##*/}" "0:j9820c"
+jd HIMMEL_TMP_ROOT="$T/head" bash "$R/scripts/judge-dir.sh" 9820 b --head "$head" >/dev/null 2>&1
+check "11b. an explicit taken suffix is still refused" "$?" 4
+
+printf '{}' > "$T/sessions/$$.json"
+d1="$(jd HIMMEL_TMP_ROOT="$T/head" bash "$R/scripts/judge-dir.sh" 9823 --head "$head" 2>/dev/null)"
+d2="$(jd HIMMEL_TMP_ROOT="$T/head" bash "$R/scripts/judge-dir.sh" 9823 --head "$head" 2>/dev/null)"
+check "11c. two judges under one session get their own dirs" "${d1##*/}:${d2##*/}" "j9823:j9823a"
+rm -f "$T/sessions/$$.json"
+
+d="$(jd GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.autocrlf GIT_CONFIG_VALUE_0=true HIMMEL_TMP_ROOT="$T/head" bash "$R/scripts/judge-dir.sh" 9824 --head "$head")"; rc=$?
+check "11d. core.autocrlf does not rewrite the tree" "$rc:$(wc -c < "$d/tree/new.txt" | tr -d ' ')" "0:8"
+empty="$(g commit-tree "$(g hash-object -t tree /dev/null)" -m empty)" || exit 1
+d="$(jd HIMMEL_TMP_ROOT="$T/head" bash "$R/scripts/judge-dir.sh" 9825 --head "$empty")"; rc=$?
+check "11e. an empty commit still has a tree/" "$rc:$([ -d "$d/tree" ] && echo yes)" "0:yes"
 
 guard_rc() {
     jq -cn --arg c "$1" --arg w "$R" '{tool_name:"Bash",tool_input:{command:$c},cwd:$w}' \

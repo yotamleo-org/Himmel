@@ -685,7 +685,8 @@ CAUSE_TEXT = ('On a NO-GO, pass `--cause ci` when the only blocker is CI at this
 
 
 TREE_TEXT = ('(it also unpacks the head into `tree/` under the dir it prints, the copy to run checks in; a '
-             '`git archive` pipe of your own is refused)')
+             '`git archive` pipe of your own is refused; exit 3 means no `tree/` could be made, and the printed dir is '
+             'still yours for a NO-GO)')
 
 
 def branch_persist_text(s):

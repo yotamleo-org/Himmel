@@ -149,6 +149,7 @@ Scratch copies follow the same rule the brief template states: never
 tmpfs). Take the tree at the PR's head, not the primary checkout's `main`:
 `bash <primary checkout>/scripts/judge-dir.sh <PR> [suffix] --head <head>`
 unpacks it into the judge dir's `tree/` (your own `git archive` pipe from the
-primary checkout is refused). An evidence file inside the PR's own
+primary checkout is refused). Exit 3 means no `tree/`: the printed dir is
+still yours for a NO-GO. An evidence file inside the PR's own
 `claude-<uid>/j<PR>[a-z]/` dir is what releases that dir to the reaper
 once your verdict is written, so keep nothing there you still need after it.

@@ -30,7 +30,7 @@ refuse=$(guard_rc "git archive $head | tar -x -C $r")
 d="$(cd "$r" && HOME="$w/home" TMP_REAP_SESSIONS_DIR="$w/sessions" TMP_REAP_TMP_ROOT="$w/root" bash "$r/scripts/judge-dir.sh" 9 --head "$head" 2>"$w/err")"
 rc=$?
 got="$(cat "$d/tree/new.txt" 2>/dev/null)"
-dirty="$(g status --porcelain)"
+dirty="$(g status --porcelain)" || exit 2
 printf 'guard on the judge-dir.sh --head call: rc=%s\n' "$allow"
 printf 'guard on a git archive pipe into the primary checkout: rc=%s\n' "$refuse"
 printf 'judge-dir.sh --head: rc=%s, tree/new.txt=[%s], checkout changes=[%s]\n' "$rc" "$got" "$dirty"

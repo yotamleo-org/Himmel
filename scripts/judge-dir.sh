@@ -34,6 +34,14 @@ else
     fi
     case "$PR" in ''|*[!0-9]*) die "PR must be a number, got [$PR]" 2 ;; esac
     case "$SUF" in ''|[a-z]) ;; *) die "suffix must be one letter a-z, got [$SUF]" 2 ;; esac
+    if [ -n "$HEAD_SHA" ] && [ -z "$SUF" ] && [ -z "${JUDGE_DIR_ONE:-}" ]; then
+        for s in '' {a..z}; do
+            JUDGE_DIR_ONE=1 bash "${BASH_SOURCE[0]}" "$PR" $s --head "$HEAD_SHA"
+            rc=$?
+            [ "$rc" -eq 4 ] || exit "$rc"
+        done
+        die "every j$PR suffix is taken"
+    fi
 fi
 
 SESSIONS="${TMP_REAP_SESSIONS_DIR:-$HOME/.claude/sessions}"
@@ -127,28 +135,30 @@ if [ -s "$DIR/.holder" ]; then
     read -r op os < "$DIR/.holder" 2>/dev/null
     case "$op" in ''|*[!0-9]*) ;; *)
         [ "$op" != "$holder" ] && [ "$os" != "-" ] && [ "$(pstart "$op")" = "$os" ] \
-            && die "$DIR is held by live pid $op; use another suffix"
+            && die "$DIR is held by live pid $op; use another suffix" 4
     ;; esac
     if [ "$op" = "$holder" ] && [ "$os" != "-" ] && [ "$os" = "$start" ]; then
         for f in "$DIR"/* "$DIR"/.[!.]* "$DIR"/..?*; do
             [ -e "$f" ] || [ -L "$f" ] || continue
             case "${f##*/}" in .holder|.lock|.lock.d) continue ;; esac
-            die "$DIR is already in use by this holder (has contents); use another suffix"
+            die "$DIR is already in use by this holder (has contents); use another suffix" 4
         done
     fi
 fi
 [ -f "$DIR/.verdict-written" ] && [ ! -L "$DIR/.verdict-written" ] \
-    && die "$DIR already released by a written verdict; use another suffix"
+    && die "$DIR already released by a written verdict; use another suffix" 4
 [ -z "${JUDGE_DIR_TEST_SLEEP:-}" ] || sleep "$JUDGE_DIR_TEST_SLEEP"
 printf '%s %s\n' "$holder" "$start" > "$DIR/.holder" 2>/dev/null || die "cannot write $DIR/.holder"
 [ -s "$DIR/.holder" ] || die "holder file empty: $DIR/.holder"
 if [ -n "$HEAD_SHA" ]; then
-    [ ! -e "$DIR/tree" ] && [ ! -L "$DIR/tree" ] || die "$DIR/tree already exists; use another suffix"
+    [ ! -e "$DIR/tree" ] && [ ! -L "$DIR/tree" ] || die "$DIR/tree already exists; use another suffix" 4
     unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
-    git -C "$_jd_dir/.." cat-file -e "$HEAD_SHA^{commit}" 2>/dev/null || die "no commit $HEAD_SHA here: run git fetch origin, then judge-dir.sh again"
-    { GIT_INDEX_FILE="$DIR/.index" git -C "$_jd_dir/.." read-tree "$HEAD_SHA" \
-        && GIT_INDEX_FILE="$DIR/.index" git -C "$_jd_dir/.." checkout-index -a --prefix="$DIR/tree/"; } >&2 \
-        || { rm -rf "$DIR/tree" "$DIR/.index"; die "cannot unpack $HEAD_SHA into $DIR/tree"; }
+    no_tree() { rm -rf "$DIR/tree" "$DIR/.index"; printf '%s\n' "$DIR"; die "$1; no tree/, but the dir above is yours: save a NO-GO there" 3; }
+    git -C "$_jd_dir/.." cat-file -e "$HEAD_SHA^{commit}" 2>/dev/null || no_tree "no commit $HEAD_SHA here: run git fetch origin, then judge-dir.sh again"
+    { mkdir "$DIR/tree" \
+        && GIT_INDEX_FILE="$DIR/.index" git -C "$_jd_dir/.." read-tree "$HEAD_SHA" \
+        && GIT_INDEX_FILE="$DIR/.index" git -C "$_jd_dir/.." -c core.autocrlf=false checkout-index -a --prefix="$DIR/tree/"; } >&2 \
+        || no_tree "cannot unpack $HEAD_SHA into $DIR/tree"
     rm -f "$DIR/.index"
 fi
 printf '%s\n' "$DIR"
