@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: The suite sandbox starts from its own root folder and its own /home instead of a bind of the host's root, binds every host folder in it read-only and makes the new root read-only at the end; where bwrap works, the owner check of chief.sh accepts the home folder inside the sandbox, and no host folder is writable there.
+# evidence: The suite sandbox starts from its own root folder and its own /home instead of a bind of the host's root, binds every host folder in it read-only, unless /home or an entry of it is a symlink, and makes the new root read-only at the end; where bwrap works, the owner check of chief.sh accepts the home folder inside the sandbox, and no host folder is writable there.
 # verify: fix
 # mutate: scripts/lib/suite-bwrap.sh::_sbx+=(--remount-ro /)
 set -u
@@ -38,10 +38,10 @@ else
   [ -n "$check" ] || fail "chief.sh has no owner check to run"
   # shellcheck disable=SC2016 # expands in the sandbox
   got=$(cd "$REPO_ROOT" && suite_bwrap_exec "$REPO_ROOT/test-plain.sh" -- bash -c "$check"'
-    if _console_ancestor_unsafe "$HOME"; then echo refused; else echo accepted; fi
+    if _console_ancestor_unsafe "$HOME"; then echo refused; else echo "accepted $?"; fi
     for d in / /home /usr /etc /var; do [ ! -w "$d" ] || echo "writable $d"; done' 2>/dev/null)
   echo "   chief.sh's owner check: $got"
-  [ "$got" = accepted ] || fail "inside the sandbox: [$got]"
+  [ "$got" = "accepted 1" ] || fail "inside the sandbox: [$got]"
 fi
 
 echo "EVIDENCE-CLAIM holds"

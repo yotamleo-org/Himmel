@@ -247,6 +247,18 @@ $SCRATCH"}
 has "git-pointer-ro-after-ancestor-extra-bind" "$W2_AFTER" "--ro-bind
 $WT/.git
 $WT/.git"
+mkdir -p "$SCRATCH/homes/plain/alice" "$SCRATCH/homes/plain/.hidden" "$SCRATCH/homes/links" "$SCRATCH/homes/elsewhere"
+ln -s "$SCRATCH/homes/elsewhere" "$SCRATCH/homes/links/alice"
+ln -s "$SCRATCH/homes/plain" "$SCRATCH/homes/linked"
+root_args() { (_sb_sysdir() { if [ "$1" = home ]; then printf '%s' "$SCRATCH/homes/$HOMES"; else printf '/%s' "$1"; fi; }; _sb_user_owned_root_args; printf '%s\n' "${_SB_ROOT_ARGS[@]}"); }
+P=$(HOMES=plain root_args)
+lacks "plain-home-does-not-bind-the-host-root" "$P" "--ro-bind
+/
+/"
+has "plain-home-keeps-a-hidden-entry" "$P" "--ro-bind-try
+$SCRATCH/homes/plain/.hidden"
+eq "symlinked-user-home-keeps-the-bound-host-root" "$(HOMES=links root_args | tr '\n' ' ')" "--ro-bind / / "
+eq "symlinked-home-folder-keeps-the-bound-host-root" "$(HOMES=linked root_args | tr '\n' ' ')" "--ro-bind / / "
 T=$(TMPDIR=/host/only/tmp argv "$FAKE/test-plain.sh" --tmp "$SCRATCH/sbtmp")
 has "tmpdir-mapped-into-scratch" "$T" "--setenv
 TMPDIR

@@ -251,15 +251,16 @@ _sb_node_modules() {
 _sb_user_owned_root_args() {
   local _e _h
   _h=$(_sb_sysdir home)
+  _SB_ROOT_ARGS=(--ro-bind / /)
+  for _e in "$_h" "$_h"/* "$_h"/.[!.]*; do [ ! -L "$_e" ] || return 0; done
   _SB_ROOT_ARGS=()
   for _e in /* /.[!.]*; do
     if [ -L "$_e" ]; then _SB_ROOT_ARGS+=(--symlink "$(readlink "$_e")" "$_e"); continue; fi
     case "$_e" in "$_h"|/dev|/proc|/run|"$(_sb_sysdir tmp)") continue ;; esac
     [ ! -e "$_e" ] || _SB_ROOT_ARGS+=(--ro-bind-try "$_e" "$_e")
   done
-  [ ! -L "$_h" ] || return 0
   _SB_ROOT_ARGS+=(--dir "$_h")
-  for _e in "$_h"/*; do
+  for _e in "$_h"/* "$_h"/.[!.]*; do
     [ ! -e "$_e" ] || _SB_ROOT_ARGS+=(--ro-bind-try "$_e" "$_e")
   done
 }
