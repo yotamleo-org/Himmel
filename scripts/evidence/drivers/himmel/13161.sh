@@ -57,7 +57,7 @@ printf 'chief_first_alert() { [ "${STUB_ALERT_RC:-0}" = 0 ] || return 1; printf 
 printf '#!/usr/bin/env bash\nprintf "900\\tabcdef1234567\\tfailure\\tbroken\\n"\n' > "$w/stub/runs"
 printf '#!/usr/bin/env bash\necho "STALL-SUMMARY stuck=0 queue=0"\n' > "$w/stub/stall"
 printf '#!/usr/bin/env bash\nmkdir -p "$HOME/.himmel/vm/leases"\n{ date +%%s; echo vms=; echo vmorphan=himmel-bvl-1:dead:3m; } >"$HOME/.himmel/vm/leases/.tick.last"\n' > "$w/stub/vmlease"
-printf '#!/usr/bin/env bash\nexit 1\n' > "$w/stub/gcloud"
+printf '#!/usr/bin/env bash\ncase "$*" in *--project=example-project*) exit 1 ;; esac\necho "[]"\n' > "$w/stub/gcloud"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$w/stub/postmortem"
 chmod +x "$w"/stub/*
 : > "$w/delivered"

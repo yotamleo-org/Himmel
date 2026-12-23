@@ -80,19 +80,20 @@ run_check() {
 }
 
 read_red_main() {
-    local out="$STATE_DIR/red.read" id sha conc title
+    local out="$STATE_DIR/red.read" id sha conc title text="" state="red"
     (cd "$REPO" && GH_READ_NO_MAIN_FALLBACK=1 timeout -k 5 "$(limit 60)" "$GH" run list --branch main --workflow ci.yml --status completed --limit 30 \
         --json databaseId,headSha,conclusion,event,displayTitle \
         --jq '.[] | select(.event != "pull_request") | [.databaseId, .headSha, .conclusion, .displayTitle] | @tsv') >"$out" </dev/null || return 1
     while IFS="$TAB" read -r id sha conc title; do
         case "$conc" in
-            success) return 0 ;;
+            success) break ;;
             failure | timed_out | startup_failure)
+                [ -z "$RED_RUN" ] || { state="still red"; break; }
                 RED_RUN="$id"
-                finding "run-$id" red 1 "Main is red: CI run $id failed at commit ${sha:0:9}${title:+ ($title)}. Read it with gh run view $id, then have the breaking change fixed or reverted."
-                return 0 ;;
+                text="CI run $id failed at commit ${sha:0:9}${title:+ ($title)}. Read it with gh run view $id, then have the breaking change fixed or reverted." ;;
         esac
     done <"$out"
+    [ -z "$RED_RUN" ] || finding "run-$RED_RUN" red 1 "Main is $state: $text"
     return 0
 }
 
@@ -102,7 +103,7 @@ read_red_why() {
     [ ! -f "$STATE_DIR/why.tried" ] || read -r tried <"$STATE_DIR/why.tried" || tried=""
     [ "$tried" != "$RED_RUN" ] || return 0
     printf '%s\n' "$RED_RUN" >"$STATE_DIR/why.tried" || return 1
-    RED_MAIN_STATE="$STATE_DIR/red-main-postmortem.seen" RED_MAIN_MAX_RUNS=1 \
+    RED_MAIN_STATE="$STATE_DIR/red-main-postmortem.seen" RED_MAIN_MAX_RUNS=1 RED_MAIN_MAX_COMMITS=3 \
         nice -n 19 timeout -k 10 "$(limit 300)" bash "$POSTMORTEM" --repo "$REPO" >"$out" </dev/null ||
         echo "station-checks: the red-main postmortem did not finish"
     while IFS= read -r line; do
@@ -164,10 +165,19 @@ read_vbox() {
 }
 
 read_gcp() {
-    local out="$STATE_DIR/gcp.read" rows="$STATE_DIR/gcp.rows" gcloud="${GCLOUD:-}" name zone start labels epoch mins age
     [ -n "${GCP_WORKER_PROJECT:-}" ] || { echo "station-checks: GCP_WORKER_PROJECT is not set"; return 1; }
+    read_machines "$GCP_WORKER_PROJECT"
+}
+
+read_gcp_runners() {
+    read_machines "${GCP_RUNNERS_PROJECT:-himmel-ci}" --impersonate-service-account="${GCP_RUNNERS_SA:-himmel-ci-runner@himmel-ci.iam.gserviceaccount.com}"
+}
+
+read_machines() {
+    local out="$STATE_DIR/gcp.read" rows="$STATE_DIR/gcp.rows" gcloud="${GCLOUD:-}" project="$1" name zone start labels epoch mins age
+    shift
     [ -n "$gcloud" ] || gcloud="$(command -v gcloud)" || gcloud="$HOME/google-cloud-sdk/bin/gcloud"
-    timeout -k 5 "$(limit 60)" "$gcloud" compute instances list --project="$GCP_WORKER_PROJECT" --filter=status=RUNNING --format=json >"$out" </dev/null || return 1
+    timeout -k 5 "$(limit 60)" "$gcloud" compute instances list --project="$project" --filter=status=RUNNING --format=json "$@" >"$out" </dev/null || return 1
     jq -r '.[] | [.name, ((.zone // "?") | split("/") | last), (.lastStartTimestamp // .creationTimestamp // "?"), ((.labels // {}) | to_entries | map("\(.key)=\(.value)") | join(",") | if . == "" then "no labels" else . end)] | @tsv' "$out" >"$rows" || return 1
     while IFS="$TAB" read -r name zone start labels; do
         [ -n "$name" ] || continue
@@ -178,7 +188,7 @@ read_gcp() {
         else
             age="is running, since when cannot be read"
         fi
-        finding "$name" "$zone@$start" 1 "Google machine $name ($zone) $age ($labels); this check cannot see whether it is in use. If no job needs it: gcloud compute instances stop $name --zone=$zone --project=$GCP_WORKER_PROJECT."
+        finding "$name" "$zone@$start" 1 "Google machine $name ($zone) $age ($labels); this check cannot see whether it is in use. If no job needs it: gcloud compute instances stop $name --zone=$zone --project=$project${1:+ $*}."
     done <"$rows"
     return 0
 }
@@ -198,5 +208,6 @@ run_check red-main "red main check" read_red_main
 run_check stalled-prs "stuck pull request check" read_stall
 run_check vbox "VirtualBox machine check" read_vbox
 run_check gcp "Google machine check" read_gcp
+run_check gcp-runners "Google CI runner check" read_gcp_runners
 run_check red-why "red main postmortem" read_red_why
 exit "$RC"

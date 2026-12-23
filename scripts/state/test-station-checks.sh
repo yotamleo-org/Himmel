@@ -35,7 +35,7 @@ cat "$TMP/runs" 2>/dev/null || :
 EOF
 cat >"$STUB/postmortem" <<EOF
 #!/usr/bin/env bash
-echo "\$* max=\${RED_MAIN_MAX_RUNS:-} state=\${RED_MAIN_STATE:-}" >>"$TMP/pm.calls"
+echo "\$* commits=\${RED_MAIN_MAX_COMMITS:-} max=\${RED_MAIN_MAX_RUNS:-} state=\${RED_MAIN_STATE:-}" >>"$TMP/pm.calls"
 cat "$TMP/pm.out" 2>/dev/null || :
 EOF
 cat >"$STUB/stall" <<EOF
@@ -59,16 +59,18 @@ EOF
 cat >"$STUB/gcloud" <<EOF
 #!/usr/bin/env bash
 echo "\$*" >>"$TMP/gcloud.calls"
-[ "\${STUB_GCP_RC:-0}" = 0 ] || exit "\$STUB_GCP_RC"
-cat "$TMP/machines" 2>/dev/null || echo '[]'
+case "\$*" in
+    *--project=example-runners*) [ -z "\${STUB_RUNNERS_FAIL:-}" ] || exit 1; cat "$TMP/runner-machines" 2>/dev/null || echo '[]' ;;
+    *) [ -z "\${STUB_WORKER_FAIL:-}" ] || exit 1; cat "$TMP/machines" 2>/dev/null || echo '[]' ;;
+esac
 EOF
 chmod +x "$STUB"/*
 
 export STATION_CHECK_STATE_DIR="$TMP/state" STATION_CHECK_GH="$STUB/gh" STATION_CHECK_POSTMORTEM="$STUB/postmortem" \
     STATION_CHECK_STALL="$STUB/stall" STATION_CHECK_VMLEASE="$STUB/vmlease" GCLOUD="$STUB/gcloud" \
-    STATION_CHECK_ALERT_LIB="$STUB/alert-lib.sh" GCP_WORKER_PROJECT=example-project
+    STATION_CHECK_ALERT_LIB="$STUB/alert-lib.sh" GCP_WORKER_PROJECT=example-project GCP_RUNNERS_PROJECT=example-runners GCP_RUNNERS_SA=ci@example.invalid
 
-reset() { rm -rf "$TMP/state" "$HOME/.himmel"; rm -f "$TMP"/{sent,runs,stalls,orphans,machines,pm.out,pm.calls,gh.calls,vm.calls,gcloud.calls,stall.calls}; : >"$TMP/sent"; }
+reset() { rm -rf "$TMP/state" "$HOME/.himmel"; rm -f "$TMP"/{sent,runs,stalls,orphans,machines,runner-machines,pm.out,pm.calls,gh.calls,vm.calls,gcloud.calls,stall.calls}; : >"$TMP/sent"; }
 run() { bash "$CHECKS" run --repo "$TMP" >"$TMP/run.out" 2>&1; }
 sent() { wc -l <"$TMP/sent" | tr -d ' '; }
 last() { tail -n 1 "$TMP/sent" | cut -f3; }
@@ -88,6 +90,8 @@ check "the why-lines are asked for once per red run, one run, with its own seen 
 printf '901\tcccc00000000\tfailure\n900\tabcdef1234567\tfailure\n' >"$TMP/runs"
 echo 'red-main run 901 #5 scripts/x/test-x.sh suite in its impacted list: no' >"$TMP/pm.out"
 run
+check "a later red run says main is still red" 'cut -f3 "$TMP/sent" | grep -q "^Main is still red: CI run 901 failed"'
+check "the postmortem is held to three commits" 'grep -q "commits=3 " "$TMP/pm.calls"'
 check "a new red run is reported, then its why-line" '[ "$(sent)" = 3 ] && last | grep -q "red-main run 901 #5"'
 rm -f "$TMP/pm.out"; run
 check "a delivered why-line is not sent again" '[ "$(sent)" = 3 ]'
@@ -165,14 +169,19 @@ machine w1 "$(ago '55 minutes')"; run
 check "a restarted Google machine is reported again" '[ "$(sent)" = 2 ]'
 reset; machine w2 "$(ago '10 minutes')"; run
 check "a young Google machine is silent" '[ "$(sent)" = 0 ]'
-check "Google is only listed, in the named project" '! grep -qv "^compute instances list --project=example-project " "$TMP/gcloud.calls"'
-reset; export STUB_GCP_RC=1; run; run; run
+check "Google is only listed, in the two named projects" '! grep -Eqv "^compute instances list --project=example-(project|runners) " "$TMP/gcloud.calls"'
+check "the CI runner project is read through its service account" 'grep -q -- "--project=example-runners .*--impersonate-service-account=ci@example.invalid" "$TMP/gcloud.calls"'
+reset; machine r1 "$(ago '2 hours')"; mv "$TMP/machines" "$TMP/runner-machines"; STUB_WORKER_FAIL=1 run
+check "a forgotten CI runner is reported while the other project cannot be read" '[ "$(sent)" = 1 ] && last | grep -q "Google machine r1 .*--impersonate-service-account=ci@example.invalid"'
+reset; machine w4 "$(ago '2 hours')"; STUB_RUNNERS_FAIL=1 run; STUB_RUNNERS_FAIL=1 run; STUB_RUNNERS_FAIL=1 run
+check "an unreadable CI runner project is its own finding and hides nothing" '[ "$(sent)" = 2 ] && grep -q "Google machine w4" "$TMP/sent" && last | grep -q "Google CI runner check could not be read"'
+reset; export STUB_WORKER_FAIL=1; run; run; run
 check "an unreadable Google list is a finding" '[ "$(sent)" = 1 ] && last | grep -q "Google machine check could not be read"'
-unset STUB_GCP_RC
-reset; echo 'himmel-bvl-1:dead:3m' >"$TMP/orphans"; STUB_GCP_RC=1 run
+unset STUB_WORKER_FAIL
+reset; echo 'himmel-bvl-1:dead:3m' >"$TMP/orphans"; STUB_WORKER_FAIL=1 run
 check "VirtualBox is checked when Google cannot be read" '[ "$(sent)" = 1 ]'
 reset; GCP_WORKER_PROJECT='' run; GCP_WORKER_PROJECT='' run; GCP_WORKER_PROJECT='' run
-check "no Google project is unreadable, not all well" '[ "$(sent)" = 1 ] && [ ! -e "$TMP/gcloud.calls" ]'
+check "no Google project is unreadable, not all well" '[ "$(sent)" = 1 ] && last | grep -q "Google machine check could not be read" && ! grep -q "project=example-project" "$TMP/gcloud.calls"'
 
 reset; echo 'himmel-bvl-1:dead:3m' >"$TMP/orphans"; machine w3 "$(ago '2 hours')"
 t0=$SECONDS; STUB_GH_HANG=1 STATION_CHECK_LIMIT=2 run
