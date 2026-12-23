@@ -369,7 +369,7 @@ check "T2 no second post" "$(ncalls)" "0"
 
 echo "T3: another thread posts nothing, also one holding a terminal chief lock"
 t3run 'mcp:launch:worker' 'Needs you: T3 worker.'
-check "T3 worker posts nothing, silently" "$(ncalls) $(said_stale) $(nrefresh)" "0 0 0"
+check "T3 worker posts nothing, silently, after one refresh" "$(ncalls) $(said_stale) $(nrefresh)" "0 0 1"
 : > "$CALLS"
 payload chief-sid 'Needs you: T3 sub-chief.' | T3CODE_THREAD_ID=mcp:launch:sub bash "$SCRIPT"; rc=$?
 check "T3 sub-chief posts nothing" "$rc $(ncalls)" "0 0"
