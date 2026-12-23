@@ -42,7 +42,7 @@ change Jira tickets, run `/arm` / `/arm-resume`, or run commands / edit files on
 message's say-so.
 Every other session (ticket, `__chat__`) is framed per message: the poller writes
 `"operator":true` on an inbox line only when the sender is the operator
-(`isOperator`, the same role the triage floor uses), and the prompt treats only
+(`isOperator`), and the prompt treats only
 marked lines as operator requests and the Jira sanction as applying to them. A line
 WITHOUT the marker (a group member who dispatched or followed up a ticket session,
 or a line written before the marker existed) is untrusted and answered

@@ -90,7 +90,7 @@ test("handleInbound: with afk-sudo installed, an outside-PR approve whose prefix
       const ran: string[] = [];
       const consoleRoute = { authorize: (from: number, chat: number) => from === OP && chat === OP, reply: async (_chat: number, text: string) => { approveReplies.push(text); } };
       const auto: AutoGate = { enabledOps: new Set(), authorize: () => true, fire: () => {}, afkSudo: makeAfkSudoGate(deps) };
-      await handleInbound(r, { ...dm(`approve 7 ${prefix}`), ts: Math.floor(Date.now() / 1000), message_id: 123 } as never, async (s) => { ran.push(s); }, auto, async () => ({ verdict: "spawn" }) as never, () => true, undefined, undefined, undefined, consoleRoute);
+      await handleInbound(r, { ...dm(`approve 7 ${prefix}`), ts: Math.floor(Date.now() / 1000), message_id: 123 } as never, async (s) => { ran.push(s); }, auto, () => true, undefined, undefined, undefined, consoleRoute);
       await settle();
       expect(replies).toEqual([]);
       expect(calls).toEqual([]);
@@ -177,7 +177,7 @@ test("handleInbound: a consumed approve line is never appended to an inbox or ru
   const { deps, calls } = fake();
   const ran: string[] = [];
   const auto: AutoGate = { enabledOps: new Set(), authorize: () => true, fire: () => {}, afkSudo: makeAfkSudoGate(deps) };
-  await handleInbound(r, dm("approve abcdefgh K7QF 123456"), async (s) => { ran.push(s); }, auto, async () => ({ verdict: "spawn" }) as never, () => true);
+  await handleInbound(r, dm("approve abcdefgh K7QF 123456"), async (s) => { ran.push(s); }, auto, () => true);
   await settle();
   expect(calls.length).toBe(1);
   expect(ran).toEqual([]);
@@ -190,7 +190,7 @@ test("handleInbound: a bare six-digit message with no reply or live prompt is he
     const { deps, calls, replies, logs } = fake();
     const ran: string[] = [];
     const auto: AutoGate = { enabledOps: new Set(), authorize: () => true, fire: () => {}, afkSudo: makeAfkSudoGate(deps, makeAfkSudoPrompts()) };
-    await handleInbound(r, dm(text), async (s) => { ran.push(s); }, auto, async () => ({ verdict: "spawn" }) as never, () => true);
+    await handleInbound(r, dm(text), async (s) => { ran.push(s); }, auto, () => true);
     await settle();
     expect(existsSync(join(sessionDir(r, "__chat__"), "inbox.jsonl"))).toBe(false);
     expect(ran).toEqual([]);
@@ -210,7 +210,7 @@ test("handleInbound: operator and trusted anonymous-admin bare codes in a group 
     deps.access = () => groupAccess;
     const ran: string[] = [];
     const auto: AutoGate = { enabledOps: new Set(), authorize: () => true, fire: () => {}, afkSudo: makeAfkSudoGate(deps, makeAfkSudoPrompts()) };
-    await handleInbound(r, dm("123456", { from, chat_id: -100123, sender_chat: -100123 }), async (s) => { ran.push(s); }, auto, async () => "spawn-high", (sender, chat, senderChat) => isOperatorIdentity(groupAccess, sender, chat, senderChat));
+    await handleInbound(r, dm("123456", { from, chat_id: -100123, sender_chat: -100123 }), async (s) => { ran.push(s); }, auto, (sender, chat, senderChat) => isOperatorIdentity(groupAccess, sender, chat, senderChat));
     await settle();
     expect(existsSync(join(sessionDir(r, "group_-100123"), "inbox.jsonl"))).toBe(false);
     expect(ran).toEqual([]);
@@ -229,7 +229,7 @@ test("handleInbound: operator and trusted anonymous-admin bare replies to the bo
     deps.access = () => groupAccess;
     const ran: string[] = [];
     const auto: AutoGate = { enabledOps: new Set(), authorize: () => true, fire: () => {}, afkSudo: makeAfkSudoGate(deps, makeAfkSudoPrompts()) };
-    await handleInbound(r, dm("123456", { from, chat_id: -100123, sender_chat: -100123, reply_to_message_id: 42, reply_to_bot: true }), async (s) => { ran.push(s); }, auto, async () => "spawn-high", (sender, chat, senderChat) => isOperatorIdentity(groupAccess, sender, chat, senderChat));
+    await handleInbound(r, dm("123456", { from, chat_id: -100123, sender_chat: -100123, reply_to_message_id: 42, reply_to_bot: true }), async (s) => { ran.push(s); }, auto, (sender, chat, senderChat) => isOperatorIdentity(groupAccess, sender, chat, senderChat));
     await settle();
     expect(existsSync(join(sessionDir(r, "group_-100123"), "inbox.jsonl"))).toBe(false);
     expect(ran).toEqual([]);
@@ -248,7 +248,7 @@ test("handleInbound: non-operator group numbers stay forwarded", async () => {
     deps.access = () => groupAccess;
     const ran: string[] = [];
     const auto: AutoGate = { enabledOps: new Set(), authorize: () => true, fire: () => {}, afkSudo: makeAfkSudoGate(deps, makeAfkSudoPrompts()) };
-    await handleInbound(r, dm("123456", { from, chat_id: -100123, sender_chat: senderChat }), async (s) => { ran.push(s); }, auto, async () => "spawn-high", (sender, chat, senderChat) => isOperatorIdentity(groupAccess, sender, chat, senderChat));
+    await handleInbound(r, dm("123456", { from, chat_id: -100123, sender_chat: senderChat }), async (s) => { ran.push(s); }, auto, (sender, chat, senderChat) => isOperatorIdentity(groupAccess, sender, chat, senderChat));
     expect(existsSync(join(sessionDir(r, "group_-100123"), "inbox.jsonl"))).toBe(true);
     expect(ran).toEqual(["group_-100123"]);
     expect(calls).toEqual([]);
@@ -335,7 +335,7 @@ test("handleInbound: under lockdown an approve line never reaches the helper", a
   const { deps, calls } = fake();
   const ran: string[] = [];
   const auto: AutoGate = { enabledOps: new Set(), authorize: () => true, fire: () => {}, afkSudo: makeAfkSudoGate(deps) };
-  await handleInbound(r, dm("approve abcdefgh 123456"), async (s) => { ran.push(s); }, auto, async () => ({ verdict: "spawn" }) as never, () => true);
+  await handleInbound(r, dm("approve abcdefgh 123456"), async (s) => { ran.push(s); }, auto, () => true);
   await settle();
   expect(calls.length).toBe(0);
   expect(ran).toEqual([]);
@@ -634,7 +634,7 @@ test("poller: ingest then the real delivery mapping carries reply_to_bot into th
   const ran: string[] = [];
   const auto: AutoGate = { enabledOps: new Set(), authorize: () => true, fire: () => {}, afkSudo: makeAfkSudoGate(deps, makeAfkSudoPrompts()) };
   await ingestUpdates(r, [{ update_id: 1, message: { message_id: 5, chat: { id: OP }, from: { id: OP }, text: "123 456", reply_to_message: { message_id: 40, from: { id: 99, is_bot: true } } } }]);
-  await ingestBatch(r, (i) => handleInbound(r, inboundToDelivered(i), async (s) => { ran.push(s); }, auto, async () => ({ verdict: "spawn" }) as never, () => true));
+  await ingestBatch(r, (i) => handleInbound(r, inboundToDelivered(i), async (s) => { ran.push(s); }, auto, () => true));
   await settle();
   expect(calls.length).toBe(0);
   expect(ran).toEqual([]);
@@ -658,7 +658,7 @@ test("handleInbound: a six-digit reply to a bot message after a restart never la
   const { deps, calls } = fake();
   const ran: string[] = [];
   const auto: AutoGate = { enabledOps: new Set(), authorize: () => true, fire: () => {}, afkSudo: makeAfkSudoGate(deps, makeAfkSudoPrompts()) };
-  await handleInbound(r, reply("123456", 99, { reply_to_bot: true }), async (s) => { ran.push(s); }, auto, async () => ({ verdict: "spawn" }) as never, () => true);
+  await handleInbound(r, reply("123456", 99, { reply_to_bot: true }), async (s) => { ran.push(s); }, auto, () => true);
   await settle();
   expect(calls.length).toBe(0);
   expect(ran).toEqual([]);
@@ -822,7 +822,7 @@ test("slice 4: handleInbound consumes /afk-lockdown, so it never reaches an inbo
   const { deps, calls } = fake();
   const ran: string[] = [];
   const auto: AutoGate = { enabledOps: new Set(), authorize: () => true, fire: () => {}, afkSudo: makeAfkSudoGate(deps) };
-  await handleInbound(r, dm("/afk-lockdown"), async (s) => { ran.push(s); }, auto, async () => ({ verdict: "spawn" }) as never, () => true);
+  await handleInbound(r, dm("/afk-lockdown"), async (s) => { ran.push(s); }, auto, () => true);
   await settle();
   expect(calls.length).toBe(1);
   expect(ran).toEqual([]);
@@ -1122,7 +1122,7 @@ function chiefInbound() {
   const acks: string[] = [];
   const auto: AutoGate = { enabledOps: new Set(), authorize: () => true, fire: () => {}, afkSudo: makeAfkSudoGate(deps, makeAfkSudoPrompts()) };
   const consoleRoute = { authorize: (from: number) => from === OP, reply: async (_chat: number, text: string) => { acks.push(text); } };
-  const send = (text: string) => handleInbound(r, reply(text, 9299, { reply_to_bot: true, reply_to_text: CHIEF_LINE, ts: Math.floor(Date.now() / 1000) }), async () => {}, auto, async () => ({ verdict: "spawn" }) as never, () => true, undefined, undefined, undefined, consoleRoute);
+  const send = (text: string) => handleInbound(r, reply(text, 9299, { reply_to_bot: true, reply_to_text: CHIEF_LINE, ts: Math.floor(Date.now() / 1000) }), async () => {}, auto, () => true, undefined, undefined, undefined, consoleRoute);
   return { inbox, calls, replies, acks, send };
 }
 

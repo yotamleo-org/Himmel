@@ -84,7 +84,7 @@ test("handleInbound: non-operator, caption, forwarded-free disabled op and tagge
     let fired = false;
     await handleInbound(root, { from: over.from ?? 1, chat_id: 7, text, ts: now(), caption: over.caption ?? false, forwarded: false }, async () => {}, {
       authorize: (sender) => sender === 1, enabledOps: new Set(enabled), fire: () => { fired = true; },
-    }, async () => "spawn-low", (from) => from === 1);
+    }, (from) => from === 1);
     expect([text, over, enabled, fired]).toEqual([text, over, enabled, want]);
   }
 });
