@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # evidence: a shell batch marked SUITE_FINAL_CHECK=1 gets the freed suite slot ahead of an earlier queued rank 5 run, and a batch with no wait budget still refuses at once
-# not-shown: the real machine-wide slot budget, a real final check, a run that is stopped while it waits
+# verify: fix
+# mutate: scripts/ci/run-shell-tests.sh::|| sem_rank=4
+# not-shown: the real machine-wide slot budget, a real final check, a run stopped by a signal while it waits (https://www.gnu.org/software/bash/manual/bash.html#Signals)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
