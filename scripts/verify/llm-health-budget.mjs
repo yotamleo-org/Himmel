@@ -9,9 +9,9 @@ import { tmpdir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { acquireDirLock, releaseDirLock } from '../lib/dir-lock.mjs';
+import { apiPriceFor, loadPrices } from '../lanes/model-price.mjs';
 
 const SELF = fileURLToPath(import.meta.url);
-const HERE = dirname(SELF);
 const USAGE = `usage: llm-health-budget.mjs <command>
   init
   reserve --run ID --head SHA --providers openrouter,anthropic,openai,gemini [--limit-micro N]
@@ -62,7 +62,10 @@ const refuse = (reason) => { throw new BudgetRefusal(`budget: ${reason}`); };
 export function priceFor(provider, model, now = Date.now()) {
   let table = PINNED_USD_PER_MTOK[provider];
   if (provider === 'openai' || provider === 'gemini') {
-    try { table = JSON.parse(readFileSync(join(HERE, '..', 'api-lane', `${provider}-prices.json`), 'utf8')); } catch { refuse('price table is unreadable'); }
+    let row;
+    try { row = apiPriceFor(provider, model, loadPrices()); } catch { refuse('price table is unreadable'); }
+    if (!row) refuse(`unknown price for model ${model}`);
+    table = { as_of: row.api.asOf, models: { [model]: row } };
   }
   if (!table) refuse(`unknown provider ${provider}`);
   const age = (now - Date.parse(`${table.as_of}T00:00:00Z`)) / 86_400_000;

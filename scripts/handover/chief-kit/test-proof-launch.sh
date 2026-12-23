@@ -6,6 +6,7 @@
 # Run: bash scripts/handover/chief-kit/test-proof-launch.sh
 # shellcheck disable=SC2016,SC2012  # single-quoted stub bodies expand at run time; ls of fixture-made names is safe
 set -u
+dflt_meta='{"actor":"proof","action":"next-step","due":"2026-12-30","source_pr":9001}'
 HERE="$(cd "$(dirname "$0")" && pwd)"
 LIB="$(cd "$HERE/../../lib" && pwd)"
 LAUNCH="$HERE/proof-launch.sh"
@@ -118,7 +119,7 @@ mirror() {
 land() { git -C "$S/pusher" pull -q origin main 2>/dev/null; git -C "$S/pusher" commit -q --allow-empty -m "$1"; git -C "$S/pusher" push -q origin HEAD:main 2>/dev/null; }
 owe() { OWE_NOW_EPOCH="${OWE_AT:-$NOW0}" bash "$HERE/owe.sh" "$@" --bucket "$B"; }
 add_row() {
-    owe add --chief c --kind step --key "${2:-$KEY}" --text "$1" --metadata "${3:-{\"actor\":\"proof\",\"action\":\"next-step\",\"due\":\"2026-12-30\",\"source_pr\":9001\}}"
+    owe add --chief c --kind step --key "${2:-$KEY}" --text "$1" --metadata "${3:-$dflt_meta}"
 }
 wake() {
     owe rewake --id "$1" --wake "$2" --reason 'waits on the event' --since-sha "$SINCE" --since-ts 2026-12-01T10:00:00Z
@@ -175,7 +176,10 @@ check "11532-lock-second-run-exits: runs once the lock is free" "1" "$(arms)"
 
 scenario 3
 o1=$(woken_row now 'run it on a fresh test VM')
-o2=$(add_row 'legacy row' "$KEY" '{"actor":"proof","due":"2026-11-20"}')
+o2=$(add_row 'legacy row' "$KEY" '{"actor":"proof"}') || exit 1
+jq -e --arg id "$o2" 'select(.id == $id and .actor == "proof")' "$B/owed.jsonl" >/dev/null || exit 1
+jq -c --arg id "$o2" 'if .id == $id then del(.proof_wake) | .due = "2099-12-31" else . end' "$B/owed.jsonl" > "$B/legacy" || exit 1
+mv "$B/legacy" "$B/owed.jsonl" || exit 1
 launch >/dev/null
 check "11532-staged-row-not-launched: a vm-staged row is never launched" "0" "$(arms)"
 check "11532-legacy-due-notifies-not-launches: a row with neither wake nor source_pr is not launched" "0" "$(arms)"
@@ -196,10 +200,10 @@ check "11532-date-fake-clock: once the clock passes it" "1" "$(arms)"
 scenario 6
 o1=$(add_row 'KEEP next step: re-run the check' "$KEY" '{"actor":"proof","action":"next-step","due":"2026-12-02","source_pr":9001}')
 launch >/dev/null
-check "11532-keep-step-carries-source-pr-and-launches: not before its due" "0" "$(arms)"
+check "11532-keep-step-carries-source-pr-and-launches: launches immediately" "1" "$(arms)"
 later 172800
 launch >/dev/null
-check "11532-keep-step-carries-source-pr-and-launches: launches at its due" "1" "$(arms)"
+check "11532-keep-step-carries-source-pr-and-launches: stays launched across the former due date" "1" "$(arms)"
 contains "11532-keep-step-carries-source-pr-and-launches: the brief names the merged PR" "$(cat "$(brief)")" "#9001"
 
 scenario 7

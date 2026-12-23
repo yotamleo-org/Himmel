@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2015
+# shellcheck disable=SC2015,SC2016
 # billed-opt-in: --billed|HIMMEL_BILLED_OK
 # adopt-plugins-e2e.sh - VM proof that a project adopt keeps plugin enablement out of the user file (spec A26).
 # Usage: adopt-plugins-e2e.sh [--billed] <vm>; --billed (or HIMMEL_BILLED_OK=1) allows the live claude -p probe.
@@ -23,7 +23,9 @@ if [ "${HIMMEL_ADOPT_PLUGINS_GUEST:-}" = 1 ]; then
   fail() { echo "FAIL - $1${2:+: $2}"; fails=$((fails + 1)); }
   command -v jq >/dev/null 2>&1 || { echo "FAIL: jq missing on the guest" >&2; exit 1; }
   user_file="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
-  floor_ids=$(jq -c '[.enabledPlugins | to_entries[] | select(.value == true) | .key]' "$clone/docs/setup/settings-template.json")
+  FLOOR_IDS_JQ='(.starterPlugins // []) as $s | [.enabledPlugins | to_entries[] | select(.value == true and (.key as $k | $s | index($k) != null)) | .key]'
+  floor_ids=$(jq -c "$FLOOR_IDS_JQ" "$clone/docs/setup/settings-template.json")
+  [ -n "$floor_ids" ] && [ "$floor_ids" != "[]" ] || { echo "FAIL: the template yields no starter plugin ids" >&2; exit 1; }
 
   if [ -s "$user_file" ] && jq -e '(.enabledPlugins // {}) | length > 0' "$user_file" >/dev/null 2>&1; then
     echo "FAIL: this guest already has a user-scope plugin enablement: $(jq -c .enabledPlugins "$user_file")" >&2

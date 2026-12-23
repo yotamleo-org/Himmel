@@ -50,8 +50,10 @@ trap 'rm -rf "$tmp"' EXIT
 ledger="${SUITE_DURATIONS:-$here/suite-durations.tsv}"
 [ -r "$ledger" ] || ledger=/dev/null
 total=""
+tier_line=""
 if bash "$here/run-shell-tests.sh" --list "$@" "$root" > "$tmp/list" 2>/dev/null \
    && grep -q '^== Summary ==$' "$tmp/list"; then
+  if grep -qx 'selection: tier pr' "$tmp/list"; then tier_line="tier_mode=pr"; fi
   sed -n 's/^\[RUN \] //p' "$tmp/list" > "$tmp/suites"
   : > "$tmp/alone"
   deny="${SUITE_PARALLEL_DENY:-$here/parallel-deny.txt}"
@@ -102,11 +104,13 @@ case "$total" in
 esac
 
 case "$total" in
-  0) printf 'shards=[]\nabsent_shards=1\nshard_total=1\n'; exit 0 ;;
+  0) printf 'shards=[]\nabsent_shards=1\nshard_total=1\n%s' "${tier_line:+$tier_line
+}"; exit 0 ;;
   [1-9]*)
     list="" k=1
     while [ "$k" -le "$total" ]; do list="${list:+$list,}$k"; k=$((k + 1)); done
-    printf 'shards=[%s]\nabsent_shards=\nshard_total=%s\n' "$list" "$total"
+    printf 'shards=[%s]\nabsent_shards=\nshard_total=%s\n%s' "$list" "$total" "${tier_line:+$tier_line
+}"
     exit 0 ;;
 esac
 

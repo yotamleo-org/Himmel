@@ -197,6 +197,7 @@ check '2. the refused prepares added no row' 1 "$(rows)"
 bash "$BIND" attach --manifest "$M" --doc "$doc" --thread 'thr:abc_1' >/dev/null 2>&1; rc=$?
 check '2. attach succeeds' 0 "$rc"
 check '2. attach sets t3_thread' 'thr:abc_1' "$(jq -r --arg d "$doc" '.workers[] | select(.doc == $d) | .t3_thread' "$M")"
+check '2. attach records t3_thread on the ticket worker record (13132)' 'thr:abc_1' "$(jq -r .t3_thread "$HOME/.himmel/state/workers/DEMO-12.json" 2>/dev/null)"
 for bad in 'bad/id' 'pending' ''; do
     bash "$BIND" attach --manifest "$M" --doc "$doc" --thread "$bad" >/dev/null 2>&1; rc=$?
     check "2. attach with thread [$bad] refuses rc 2" 2 "$rc"

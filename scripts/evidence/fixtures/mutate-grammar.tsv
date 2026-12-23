@@ -1,0 +1,31 @@
+# fixture: scripts/evidence/fixtures/mutate-grammar.txt
+# columns: value, expect (line <path> <n> | text <path> | invalid), resolve (line number | syntax | no-match | ambiguous <n> | past-end)
+# <TAB> in a value stands for a literal tab (0x09), never a backslash-t.
+fix/a.txt:1	line fix/a.txt 1	1
+fix/a.txt:5	line fix/a.txt 5	5
+fix/a.txt:0	invalid	syntax
+fix/a.txt:05	invalid	syntax
+fix/a.txt:x	invalid	syntax
+fix/a.txt	invalid	syntax
+fix/a.txt:3::+1	invalid	syntax
+fix/a.txt::anchor one	text fix/a.txt	1
+fix/a.txt::anchor one::+1	text fix/a.txt	2
+fix/a.txt::anchor one::+30	text fix/a.txt	31
+fix/a.txt::anchor one::+0	invalid	syntax
+fix/a.txt::anchor one::+00	invalid	syntax
+fix/a.txt::anchor one::+07	invalid	syntax
+fix/a.txt::anchor one::+31	invalid	syntax
+fix/a.txt::unique tail::+1	text fix/a.txt	10
+fix/a.txt::	invalid	syntax
+fix/a.txt::+5	invalid	syntax
+fix/a.txt::a<TAB>b	invalid	syntax
+fix/../a.txt::anchor one	invalid	syntax
+/fix/a.txt::anchor one	invalid	syntax
+fix/a b.txt::anchor one	invalid	syntax
+fix/a.txt::plain, comma and colon: here	text fix/a.txt	2
+fix/a.txt::double:: colon	text fix/a.txt	3
+fix/a.txt::back\slash $HOME (x) [y]	text fix/a.txt	4
+fix/a.txt::ends with comma,	text fix/a.txt	5
+fix/a.txt::dup line	text fix/a.txt	ambiguous 2
+fix/a.txt::not in the file	text fix/a.txt	no-match
+fix/a.txt::filler 40::+1	text fix/a.txt	past-end

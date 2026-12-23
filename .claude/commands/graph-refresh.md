@@ -6,10 +6,10 @@ argument-hint: "[luna|himmel|both] [--vault <path>] [--dry-run]"
 
 Operator one-shot graphify refresh for the **luna** and/or **himmel** corpora.
 Fires `refresh-graph-map.sh` per corpus **serially** (luna then
-himmel), with the SAME per-corpus argument sets the daily cadence
+himmel), with the same per-corpus argument sets the daily cadence
 (`graphmap-cadence.sh`) uses — the title/slug/tag literals, the
 luna-vs-himmel corpus-root asymmetry (luna extracts the vault, himmel extracts
-the repo, BOTH publish their curated MOC into the vault's `60-Maps/`), and the
+the repo, both publish their curated MOC into the vault's `60-Maps/`), and the
 fixed `claude-cli` backend.
 
 This is the **full-corpus** path: it extracts every file of the corpus, capped per
@@ -19,7 +19,7 @@ continues. `semantic-update.sh` (the cadence's `--semantic` step) is the
 the last stamp. Use `/graph-refresh` to rebuild from scratch, and let the cadence
 keep a built graph current.
 
-This is the on-demand path the cadence is the scheduled path for. It owns NO
+This is the on-demand path the cadence is the scheduled path for. It owns no
 safety itself — the runner (`refresh-graph-map.sh`) owns the fence (scratchpad
 copy, never a live vault), the per-out-dir promote lock, the
 freshness manifest, and the host-path guard. This
@@ -31,17 +31,17 @@ Run:
 bash scripts/graphify/graph-refresh.sh $ARGUMENTS
 ```
 
-`$ARGUMENTS` stays UNQUOTED by design — this is the established repo convention: every `bash scripts/*.sh $ARGUMENTS` invocation in `.claude/commands/` is unquoted, and `handover-commit.md` records the identical rationale ("forwarded UNQUOTED so trailing flags are parsed as flags, not appended"). Claude Code's slash-command PREPROCESSOR substitutes `$ARGUMENTS` with the literal text the operator typed (it is a preprocessor placeholder, not a shell variable — per the `obsidian-triage:luna-upgrade` skill), so the operator's own quotes (`--vault "C:/my path"`) pass through verbatim and are honored by bash; the argument string therefore reaches graph-refresh.sh byte-intact, split into exactly the tokens the operator delimited. Quoting it (`"$ARGUMENTS"`) would instead collapse the whole list into ONE token and break flag parsing for the common `/graph-refresh both --dry-run` form (the wrapper would receive the single positional arg `both --dry-run` and reject it). Forward the operator arguments exactly as typed.
+`$ARGUMENTS` stays unquoted by design — this is the established repo convention: every `bash scripts/*.sh $ARGUMENTS` invocation in `.claude/commands/` is unquoted, and `handover-commit.md` records the identical rationale ("forwarded unquoted so trailing flags are parsed as flags, not appended"). Claude Code's slash-command PREPROCESSOR substitutes `$ARGUMENTS` with the literal text the operator typed (it is a preprocessor placeholder, not a shell variable — per the `obsidian-triage:luna-upgrade` skill), so the operator's own quotes (`--vault "C:/my path"`) pass through verbatim and are honored by bash; the argument string therefore reaches graph-refresh.sh byte-intact, split into exactly the tokens the operator delimited. Quoting it (`"$ARGUMENTS"`) would instead collapse the whole list into one token and break flag parsing for the common `/graph-refresh both --dry-run` form (the wrapper would receive the single positional arg `both --dry-run` and reject it). Forward the operator arguments exactly as typed.
 
 Common invocations:
-- `/graph-refresh` — refresh BOTH graphs (luna then himmel).
+- `/graph-refresh` — refresh both graphs (luna then himmel).
 - `/graph-refresh luna` — refresh only the luna graph.
 - `/graph-refresh himmel` — refresh only the himmel graph.
 - `/graph-refresh both --dry-run` — preview the exact `refresh-graph-map.sh` invocations without running them.
 - `/graph-refresh --vault /path/to/vault` — override the vault root (default: `$LUNA_VAULT_PATH` if set, else `<user-profile>/Documents/luna`). On the luna run the override must resolve at/under the configured luna root; set `LUNA_VAULT_PATH` to ratify a different location.
 
 The himmel run passes `--merge-into-live`: himmel's live graph is mostly AST nodes
-from the hourly `ast-update.sh`, so the markdown extraction is merged INTO it
+from the hourly `ast-update.sh`, so the markdown extraction is merged into it
 (`semantic-merge.py merge`, the step `semantic-update.sh` runs) rather than
 promoted over it, and the promote shrink guard compares the merged graph with the
 live one. A bare `graphify update .` refuses for the same shape;
@@ -54,7 +54,7 @@ cadence drift is visible alongside the ad-hoc refresh (advisory — a cadence
 query failure never fails this command). On a successful **himmel** run it
 prints a next-step hint to run `/graph-publish`, which publishes the live graph to
 the graph-data branch (graph-cadence.sh does it on its own fires too, with no model
-call, when the live graph is newer than the branch) — it does NOT auto-run it.
+call, when the live graph is newer than the branch) — it does not auto-run it.
 
 **Recovering an orphaned extraction.** When an extraction finished
 but its promote never ran (the runner was killed mid-flight), re-promote it

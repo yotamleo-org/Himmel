@@ -22,4 +22,5 @@ vendor	(^|/)testdata/		input a test reads verbatim
 vendor	^graphify-out/		generated output
 vendor	(^|/)node_modules/		generated output
 vendor	\.obsidian/plugins/		generated output
+vendor	^marketplace/plugins/obsidian-triage/tools/vendor/		hermes-agent skills_guard files copied verbatim
 K6	^scripts/handover/chief-kit/(tick|wrap-merged)\.sh$	specs/plan/[A-Z]+-3882"	tick.sh and wrap-merged.sh read this default plan directory

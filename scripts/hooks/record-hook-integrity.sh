@@ -245,16 +245,24 @@ if [ "$existing_shape" = "v2" ]; then
             then .lock_unverified = true else . end)')"
 else
     if [ "$v2_ok" -eq 1 ]; then
+        start_branch="$(git -C "$CLAUDE_PROJECT_DIR" symbolic-ref --quiet HEAD 2>/dev/null)" # swallow-ok: a detached HEAD has no start branch and writes no field
+        case "$start_branch" in
+            refs/heads/*) start_branch="${start_branch#refs/heads/}" ;;
+            *) start_branch="" ;;
+        esac
+        git check-ref-format --branch "$start_branch" >/dev/null 2>&1 || start_branch=""
         record="$(jq -nc \
             --arg sid "$session_id" \
             --arg ts "$recorded_at" \
             --arg anchor_ref "$anchor_ref" \
             --arg anchor "$anchor" \
             --arg git_dir "$git_dir" \
+            --arg sb "$start_branch" \
             --slurpfile pins "$pf_file" \
             --argjson lu "$lock_unverified_json" \
             'if ($pins | length) != 1 or ($pins[0] | type) != "object" then error("invalid pin map") else . end
              | {session_id: $sid, recorded_at: $ts, anchor_ref: $anchor_ref, anchor: $anchor, git_dir: $git_dir, pins: $pins[0]}
+                + (if $sb == "" then {} else {start_branch: $sb} end)
                 + (if $lu then {lock_unverified: true} else {} end)')"
     else
         record="$(jq -nc \

@@ -245,6 +245,294 @@ VEXTRA=$'delta: no-op\ndelta-judged: '"$T29"$'\ndelta-class: none\n' verdict "$R
 check "8732-i: a two-hop no-op chain whose second hop (A to T) is a trust delta is refused (exit 10, no GO)" "$(go29 "$D29")" "10:none"
 VPR=
 
+printf '{}\n' > "$HOME/lane-policy.json" && rm "$HOME/lane-policy.json"
+export HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_LANE_POLICY_PATH="$HOME/lane-policy.json"
+rm -rf "$V29"
+fx29_git checkout -q -b u29 "$A29"
+printf 'u\n' >> "$fx29/docs/c.md"; fx29_git add -A && fx29_git commit -qm u
+U29=$(fx29_git rev-parse HEAD)
+fx29_git checkout -q -b w29 "$A29"
+printf 'w\n' > "$fx29/scripts/ci/w.sh"; fx29_git add -A && fx29_git commit -qm w
+W29=$(fx29_git rev-parse HEAD)
+ready_pass_ledger "$fx29" "$U29" "$W29"
+VPR=93
+VEXTRA=$'finding: src/a.txt:3-4\n' verdict "$ROOT29" J "**GO** for head \`$A29\`." "$KP"-1-judge-J
+VMODEL=claude-sonnet-5-5 verdict "$ROOT29" J "**GO** for head \`$W29\`." "$KP"-1-judge-W
+check "9296-a: a Sonnet GO on a trust delta from the judged head is refused (exit 10, no GO)" "$(go29 "$W29")" "10:none"
+VMODEL=claude-opus-5-5 verdict "$ROOT29" J "**GO** for head \`$W29\`." "$KP"-1-judge-W
+check "9296-b: the same trust delta on an Opus GO is written" "$(go29 "$W29")" "0:go"
+VMODEL=claude-sonnet-5-5 verdict "$ROOT29" J "**GO** for head \`$U29\`." "$KP"-1-judge-U
+check "9296-c: a Sonnet GO on a docs-only delta (classifies none) is written" "$(go29 "$U29")" "0:go"
+rm -rf "$V29"
+VMODEL=claude-sonnet-5-5 verdict "$ROOT29" J "**GO** for head \`$U29\`." "$KP"-1-judge-U
+check "9296-d: a Sonnet first judge with no prior judged head is refused (exit 10, no GO)" "$(go29 "$U29")" "10:none"
+rm -rf "$V29"
+VMODEL=claude-sonnet-5-5 verdict "$ROOT29" J "**GO** for head \`$W29\`." "$KP"-1-judge-W
+check "9296-e: a Sonnet judge of a trust head with no prior judged head is refused (exit 10, no GO)" "$(go29 "$W29")" "10:none"
+fx29_git checkout -q w29
+printf 's\n' >> "$fx29/docs/c.md"; fx29_git add -A && fx29_git commit -qm s2
+S2_29=$(fx29_git rev-parse HEAD)
+ready_pass_ledger "$fx29" "$S2_29"
+VMODEL=claude-sonnet-5-5 verdict "$ROOT29" J "**GO** for head \`$S2_29\`." "$KP"-1-judge-S
+check "9296-f: a refused Sonnet verdict at P then a Sonnet GO on a docs-only descendant is still refused (exit 10, no GO)" "$(go29 "$S2_29")" "10:none"
+rm -rf "$V29"
+VSIGN=0 VMODEL=claude-opus-5-5 verdict "$ROOT29" J "**GO** for head \`$W29\`." "$KP"-1-judge-W
+VMODEL=claude-sonnet-5-5 verdict "$ROOT29" J "**GO** for head \`$S2_29\`." "$KP"-1-judge-S
+check "9296-g: an unsigned Opus verdict at P is no prior judged head (exit 10, no GO)" "$(go29 "$S2_29")" "10:none"
+rm -rf "$V29"
+VMODEL=claude-opus-5-5 verdict "$ROOT29" J "**GO** for head \`$W29\`." "$KP"-1-judge-W
+VMODEL=claude-sonnet-5-5 verdict "$ROOT29" J "**GO** for head \`$S2_29\`." "$KP"-1-judge-S
+check "9296-h: a signed Opus verdict at P makes the docs-only Sonnet GO at its descendant written" "$(go29 "$S2_29")" "0:go"
+rm -rf "$V29"
+VPR=94 VMODEL=claude-opus-5-5 verdict "$ROOT29" J "**GO** for head \`$W29\`." "$KP"-1-judge-W
+VPR=93 VMODEL=claude-sonnet-5-5 verdict "$ROOT29" J "**GO** for head \`$S2_29\`." "$KP"-1-judge-S
+check "9296-i: a signed Opus verdict at P for another PR is no prior judged head (exit 10, no GO)" "$(go29 "$S2_29")" "10:none"
+rm -rf "$V29"
+VPR=93
+VPR=$'93\nrepo: other/repo' VMODEL=claude-opus-5-5 verdict "$ROOT29" J "**GO** for head \`$W29\`." "$KP"-1-judge-W
+VPR=93 VMODEL=claude-sonnet-5-5 verdict "$ROOT29" J "**GO** for head \`$S2_29\`." "$KP"-1-judge-S
+check "9296-j: a signed Opus verdict at P for another repo is no prior judged head (exit 10, no GO)" "$(go29 "$S2_29")" "10:none"
+rm -rf "$V29"
+VPR=$'93\ndelta-scope: src/a.txt' VMODEL=claude-opus-5-5 verdict "$ROOT29" J "**GO** for head \`$W29\`." "$KP"-1-judge-W
+VPR=93 VMODEL=claude-sonnet-5-5 verdict "$ROOT29" J "**GO** for head \`$S2_29\`." "$KP"-1-judge-S
+check "9296-k: a signed Opus delta-scope: record at P is no prior judged head (exit 10, no GO)" "$(go29 "$S2_29")" "10:none"
+rm -rf "$V29"
+VPR="93"$'\n'"delta-from: $A29" VMODEL=claude-opus-5-5 verdict "$ROOT29" J "**GO** for head \`$W29\`." "$KP"-1-judge-W
+VPR=93 VMODEL=claude-sonnet-5-5 verdict "$ROOT29" J "**GO** for head \`$S2_29\`." "$KP"-1-judge-S
+check "9296-l: a signed Opus delta-from: record at P is no prior judged head (exit 10, no GO)" "$(go29 "$S2_29")" "10:none"
+rm -rf "$V29"
+VPR=93 VMODEL=claude-sonnet-5-5 verdict "$ROOT29" J "**GO** for head \`$W29\`." "$KP"-1-judge-W
+# shellcheck disable=SC2016  # the backticks are literal verdict-line text
+printf '# VERDICT J - judge\n\n## Verdict\n\n**GO** for head `%s`.\n\nbranch: fix/x\nmodel: claude-opus-5-5\neffort: high\n\nbody\n' "$W29" > "$V29/J/branch.md"
+vsign J "$V29/J/branch.md"
+check "9296-m: a signed Opus branch record (no pr:) at the head does not cover a Sonnet PR verdict (exit 10, no GO)" "$(go29 "$W29")" "10:none"
+rm -rf "$V29"
+VMODEL=claude-opus-5-5 verdict "$ROOT29" J "**NO-GO** for head \`$W29\`." "$KP"-1-judge-W
+VMODEL=claude-sonnet-5-5 verdict "$ROOT29" J "**GO** for head \`$S2_29\`." "$KP"-1-judge-S
+check "9296-n: a signed Opus NO-GO at P is no prior judged head for a Sonnet GO at its descendant (exit 10, no GO)" "$(go29 "$S2_29")" "10:none"
+rm -rf "$V29"
+
+fx29_git checkout -q -b f29 "$A29"
+sed -i.bak 's/^3$/three/' "$fx29/src/a.txt" && rm "$fx29/src/a.txt.bak"
+fx29_git add -A && fx29_git commit -qm f
+F29=$(fx29_git rev-parse HEAD)
+ready_pass_ledger "$fx29" "$F29"
+go29e() {
+  local r=0
+  ( cd "$fx29" && HIMMEL_REPO="$fx29" READY_STUB_HEAD="$2" HANDOVER_DIR="$ROOT29" bash "$SCRIPT" --contract yes --trust-reviewed "$1" 93 "$2" >/dev/null 2>"$GO_TMP/go29.$3.err" ) || r=$?
+  printf '%s:%s' "$r" "$([ -e "$ROOT29/.locks/go/93.$2" ] && echo go || echo none)"
+  rm -f "$ROOT29/.locks/go/93.$2"
+}
+refused29() {
+  local got
+  got=$(go29e "$2" "$3" "$4")
+  check "$1" "$got" "$5"
+  [ "$got" = "$5" ] || cat "$GO_TMP/go29.$4.err"
+  contains "$1: names its reason" "$(cat "$GO_TMP/go29.$4.err")" "$6"
+  contains "$1: ends No GO written" "$(tail -n 1 "$GO_TMP/go29.$4.err")" "No GO written."
+}
+weak29() { refused29 "$1" "$3" "$4" "$2" "10:none" "not from a strong-class"; }
+k29() { VEXTRA=$'finding: src/a.txt:3-4\n' VMODEL="$1" verdict "$ROOT29" K "**$2** for head \`$A29\`." "$KP"-1-judge-K; }
+j29() { VMODEL=claude-sonnet-5-5 verdict "$ROOT29" J "**GO** for head \`$1\`." "$KP"-1-judge-J; }
+rm -rf "$V29"
+VMODEL=claude-fable-5-2 verdict "$ROOT29" J "**GO** for head \`$W29\`." "$KP"-1-judge-J
+check "9296-o: a Fable first judge of a trust head is written (exit 0, GO)" "$(go29 "$W29")" "0:go"
+rm -rf "$V29"
+
+fx29_git checkout -q -B fix/x "$A29"
+bash "$HERE/../../cr/set-impl-family.sh" --model claude-sonnet-5-5 --source t3:w29 --actor launcher --worktree "$fx29" >/dev/null || exit 1
+R29_CACHE=$HIMMELCTL_CACHE_DIR R29_N=0
+R29="$GO_TMP/r29-threads"; mkdir -p "$R29"
+# shellcheck disable=SC2016  # the stub body must expand at run time, not here
+printf '#!/usr/bin/env bash\ncat "%s/$3.json"\n' "$R29" > "$R29/t3"; chmod +x "$R29/t3"
+export T3_SEND_BIN="$R29/t3"
+rverdict() {
+  local qid="$1" head="$2" model="$3" lane="$4" provider="$5" opt="$6" extra="${7:-}" rid tid vf="$V29/$1/judge.md"
+  R29_N=$((R29_N + 1)); tid="r29-$R29_N"
+  export HIMMELCTL_CACHE_DIR="$GO_TMP/r29-cache-$R29_N" HIMMEL_ROUTE_LEDGER="$GO_TMP/r29-ledger-$R29_N.jsonl"
+  rid=$(node "$HERE/../../lanes/route.mjs" ask --kind judge --phase first --delta-class trust --head "$head" --no-lanes --record | jq -er .route_id) || return 1
+  printf '{"thread":{"threadId":"%s","providerInstanceId":"%s","model":"%s","options":[{"id":"%s","value":"high"}]}}\n' "$tid" "$provider" "$model" "$opt" > "$R29/$tid.json"
+  bash "$HERE/../launch-record.sh" "$tid" bare "$lane" judge "t3:$tid" "$model" "$rid" high --provider "$provider" --head "$head" --branch fix/x --pr 93 >/dev/null || return 1
+  mkdir -p "$V29/$qid"
+  # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
+  printf '# VERDICT %s - judge\n\nwriter-session: t3:%s\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 93\nmodel: %s\neffort: high\nprovider: %s\nroute_id: %s\n%s\nreason\n' \
+    "$qid" "$tid" "$head" "$model" "$provider" "$rid" "${extra:+$extra$'\n'}" > "$vf"
+  vsign "$qid" "$vf"
+}
+mkdir -p "$GO_TMP/a29-bin"
+# shellcheck disable=SC2016  # the stub body must expand at run time, not here
+printf '#!/usr/bin/env bash\nif [ "$#" -eq 5 ] && [ "$1" = -C ] && [ "$3 $4 $5" = "remote get-url origin" ] && [ "$(cd "$2" 2>/dev/null && pwd -P)" = "%s" ]; then\n  echo https://github.com/fixture/fx29.git\n  exit 0\nfi\nexec "%s" "$@"\n' "$(cd "$fx29" && pwd -P)" "$(command -v git)" > "$GO_TMP/a29-bin/git"
+# shellcheck disable=SC2016  # the stub body must expand at run time, not here
+printf '#!/usr/bin/env bash\ncase "$*" in *verify-judge-route.mjs*) printf "%%s\\n" "$*" >> "%s" ;; esac\nexec "%s" "$@"\n' "$GO_TMP/a29.log" "$(command -v node)" > "$GO_TMP/a29-bin/node"
+chmod +x "$GO_TMP/a29-bin/git" "$GO_TMP/a29-bin/node"
+argv29() {
+  : > "$GO_TMP/a29.log"
+  A29_PATH=$PATH
+  export PATH="$GO_TMP/a29-bin:$PATH"
+  check "$1: the fixture origin parses to a slug" \
+    "$(bash -c '. "$1"; go_origin_slug "$2" --qualified' _ "$HERE/../../lib/go-gate.sh" "$fx29")" "github.com/fixture/fx29"
+}
+argv29_done() { export PATH=$A29_PATH; }
+argv29_calls() { grep -F -- " $(sed -n 's/^route_id: //p' "$1") $2 " "$GO_TMP/a29.log" | grep -v -- --delta-ask; }
+rverdict J "$W29" gpt-6.3-astra codex-t3 codex reasoningEffort || exit 1
+argv29 9296-p
+check "9296-p: a routed gpt-6.3-astra GO at effort high is written (exit 0, GO)" "$(go29 "$W29")" "0:go"
+argv29_done
+check "9296-p: admission and the strength check each verify p's route" "$(argv29_calls "$V29/J/judge.md" "$W29" | grep -c .)" "2"
+check "9296-p: both carry the checkout's origin" "$(argv29_calls "$V29/J/judge.md" "$W29" | grep -c -- '--repo github.com/fixture/fx29')" "2"
+check "9296-p: the strength call passes no --delta-verified" "$(argv29_calls "$V29/J/judge.md" "$W29" | tail -n 1 | grep -c -- --delta-verified)" "0"
+rm -rf "$V29"
+VPROVIDER=openai VMODEL=gpt-6.3-astra verdict "$ROOT29" J "**GO** for head \`$W29\`." "$KP"-1-judge-J
+refused29 "9296-p2: an unrouted gpt-6.3-astra GO stays a route refusal" J "$W29" p2 "5:none" "requires a valid route_id"
+rm -rf "$V29"
+rverdict J "$W29" gemini-4-neon antigravity-t3 antigravity thought_level || exit 1
+refused29 "9296-q: a gemini-4-neon Antigravity subscription GO stays a route refusal" J "$W29" q "5:none" "Antigravity subscription judges are disabled"
+rm -rf "$V29"
+VMODEL=claude-opus-5-5 verdict "$ROOT29" K "**GO** for head \`$W29\`." "$KP"-1-judge-K
+j29 "$S2_29"
+mkdir -p "$GO_TMP/r29-tmp"
+check "9296-r: a strong GO under qid K carries a docs-only Sonnet GO under qid J (exit 0, GO)" "$(TMPDIR="$GO_TMP/r29-tmp" go29 "$S2_29")" "0:go"
+check "9296-r: no go-prior.* scratch is left" "$(find "$GO_TMP/r29-tmp" -maxdepth 1 -name 'go-prior.*' | wc -l | tr -d ' ')" "0"
+rm -rf "$V29"
+k29 claude-opus-5-5 GO; j29 "$F29"
+check "9296-r2: the classifier reads the prior's own qid and prints finding" \
+  "$(cd "$fx29" && HANDOVER_DIR="$ROOT29" bash "$HERE/delta-class.sh" --qid K "$A29" "$F29" 2>/dev/null)" "finding"
+check "9296-r2: a strong prior under qid K carries a Sonnet finding delta (exit 0, GO)" "$(go29 "$F29")" "0:go"
+rm -rf "$V29"
+k29 claude-opus-5-5 NO-GO; j29 "$F29"
+weak29 "9296-r3: a NO-GO under another qid is no prior" r3 J "$F29"
+rm -rf "$V29"
+k29 claude-opus-5-5 GO; j29 "$W29"
+weak29 "9296-r4: a strong prior under another qid does not carry a trust delta" r4 J "$W29"
+rm -rf "$V29"
+k29 claude-sonnet-5-5 GO; j29 "$F29"
+weak29 "9296-r5: a Sonnet prior under another qid carries nothing" r5 J "$F29"
+rm -rf "$V29"
+rverdict K "$A29" gpt-6.3-astra codex-t3 codex reasoningEffort "finding: src/a.txt:3-4" || exit 1
+j29 "$F29"
+check "9296-r6: the classifier reads the routed prior's finding and prints finding" \
+  "$(cd "$fx29" && HANDOVER_DIR="$ROOT29" bash "$HERE/delta-class.sh" --qid K "$A29" "$F29" 2>/dev/null)" "finding"
+argv29 9296-r6
+check "9296-r6: a routed gpt-6.3-astra prior under another qid carries a finding delta (exit 0, GO)" "$(go29 "$F29")" "0:go"
+argv29_done
+check "9296-r6: the prior's route is verified" "$([ -n "$(argv29_calls "$V29/K/judge.md" "$A29")" ] && echo verified || echo none)" "verified"
+check "9296-r6: with the checkout's origin" "$(argv29_calls "$V29/K/judge.md" "$A29" | grep -cv -- '--repo github.com/fixture/fx29')" "0"
+rm -rf "$V29"
+VPROVIDER=openai VMODEL=gpt-6.3-astra verdict "$ROOT29" K "**GO** for head \`$A29\`." "$KP"-1-judge-K
+j29 "$F29"
+weak29 "9296-r7: an unrouted gpt-6.3-astra prior carries nothing" r7 J "$F29"
+rm -rf "$V29"
+VSIGN=0 verdict "$ROOT29" K "**GO** for head \`$W29\`." "$KP"-1-judge-K
+vsign J "$V29/K/$KP-1-judge-K.md"
+j29 "$S2_29"
+weak29 "9296-r8: a prior signed under another qid is no prior" r8 J "$S2_29"
+rm -rf "$V29"
+VEXTRA=$'delta: no-op\ndelta-judged: '"$A29"$'\ndelta-class: none\n' verdict "$ROOT29" K "**GO** for head \`$W29\`." "delta-noop-$W29"
+j29 "$S2_29"
+weak29 "9296-r9: a signed no-op record is no prior" r9 J "$S2_29"
+rm -rf "$V29"
+VMODEL=claude-opus-5-5 verdict "$ROOT29" go-pr-93 "**GO** for head \`$W29\`." "chief-go-$W29"
+j29 "$S2_29"
+weak29 "9296-s: a chief-go record under go-pr-93 is no prior" s J "$S2_29"
+rm -rf "$V29"
+VMODEL=claude-opus-5-5 verdict "$ROOT29" dsk1 "**GO** for head \`$W29\`." "$KP"-1-judge-dsk1
+j29 "$S2_29"
+weak29 "9296-s2: a judge-desk record is no prior" s2 J "$S2_29"
+rm -rf "$V29"
+VMODEL=claude-unregistered verdict "$ROOT29" J "**GO** for head \`$W29\`." "$KP"-1-judge-J
+weak29 "9296-t: a legacy unregistered Claude model is not strong" t J "$W29"
+rm -rf "$V29"
+VMODEL=claude-opus-5-5 verdict "$ROOT29" J "**GO** for head \`$W29\`." "$KP"-1-judge-J
+VMODEL=claude-opus-5-5 verdict "$ROOT29" K "**NO-GO** for head \`$W29\`." "$KP"-1-judge-K
+refused29 "9296-u: a strong head GO beside an unsuperseded NO-GO is refused by the veto" J "$W29" u "10:none" "holds a NO-GO for head"
+rm -rf "$V29"
+VMODEL=claude-fable-5-2 verdict "$ROOT29" J "**GO** for head \`$W29\`." "$KP"-1-judge-J
+printf 'not json\n' > "$HOME/lane-policy.json"
+weak29 "9296-v: an unreadable lane policy refuses an otherwise strong record" v J "$W29"
+rm "$HOME/lane-policy.json"
+rm -rf "$V29"
+VPR=$'93\nroute_id: 0123456789ab' VMODEL=claude-opus-5-5 verdict "$ROOT29" K "**GO** for head \`$W29\`." "$KP"-1-judge-K
+j29 "$S2_29"
+check "9296-r10: the delta under the unverifiable prior classifies none" \
+  "$(cd "$fx29" && HANDOVER_DIR="$ROOT29" bash "$HERE/delta-class.sh" --qid K "$W29" "$S2_29" 2>/dev/null)" "none"
+weak29 "9296-r10: a Claude prior whose route cannot verify carries nothing" r10 J "$S2_29"
+rm -rf "$V29"
+VPR=$'93\nlane-rubric: R1-R4\nroute_id: none' VPROVIDER=openai VMODEL=gpt-6.3-astra verdict "$ROOT29" lane-pr93 "**GO** for head \`$W29\`." lane
+j29 "$S2_29"
+weak29 "9296-s3: a lane record is no prior" s3 J "$S2_29"
+rm -rf "$V29"
+W29_CAT=$(command -v cat)
+mkdir -p "$GO_TMP/w29-bin"
+swap29() {
+  rm -f "$GO_TMP/w29-mark"
+  # shellcheck disable=SC2016  # the stub body must expand at run time, not here
+  printf '#!/usr/bin/env bash\nif [ "$#" -eq 1 ] && [ "$1" = "%s" ] && [ ! -e "%s" ]; then\n  "%s" "$1" && mv "%s" "%s" && : > "%s"\n  exit\nfi\nexec "%s" "$@"\n' \
+    "$1" "$GO_TMP/w29-mark" "$W29_CAT" "$2" "$1" "$GO_TMP/w29-mark" "$W29_CAT" > "$GO_TMP/w29-bin/cat"
+  chmod +x "$GO_TMP/w29-bin/cat"
+  W29_PATH=$PATH
+  export PATH="$GO_TMP/w29-bin:$PATH"
+}
+VMODEL=claude-opus-5-5 verdict "$ROOT29" K "**GO** for head \`$W29\`." "$KP"-1-judge-K
+j29 "$S2_29"
+# shellcheck disable=SC2016  # the backticks are literal verdict-line text
+printf '# VERDICT J - judge\n\nwriter-session: s\nwritten-at: %s\n\n## Verdict\n\n**GO** for head `%s`.\n\nbranch: fix/x\nmodel: claude-opus-5-5\neffort: high\n\nbody\n' "$T1_29" "$S2_29" > "$V29/J/branch-only.md"
+vsign J "$V29/J/branch-only.md"
+check "9296-w: the unswapped control is written" "$(go29 "$S2_29")" "0:go"
+VSIGN=0 VMODEL=claude-opus-5-5 verdict "$GO_TMP/w29-src" J "**GO** for head \`$S2_29\`." swap
+swap29 "$V29/J/$KP-1-judge-J.md" "$GO_TMP/w29-src/$VSCOPE/verdicts/J/swap.md"
+weak29 "9296-w: a head file swapped after admission's snapshot adds no strength" w J "$S2_29"
+export PATH=$W29_PATH
+contains "9296-w: refused before any prior is considered" "$(cat "$GO_TMP/go29.w.err")" "no signed verdict for this head survives a second read"
+check "9296-w: the swap happened mid-run" "$([ -e "$GO_TMP/w29-mark" ] && echo swapped || echo not)" "swapped"
+rm -rf "$V29"
+fx29_git checkout -q -b q29 "$W29"
+printf 'q\n' >> "$fx29/docs/c.md"; fx29_git add -A && fx29_git commit -qm q
+Q29=$(fx29_git rev-parse HEAD)
+fx29_git checkout -q -b c29 "$A29"
+printf 'x\n' > "$fx29/scripts/ci/w.sh"; fx29_git add -A && fx29_git commit -qm c
+C29W=$(fx29_git rev-parse HEAD)
+fx29_git checkout -q -b d29 "$C29W"
+printf 'd\n' >> "$fx29/docs/c.md"; fx29_git add -A && fx29_git commit -qm d
+D29W=$(fx29_git rev-parse HEAD)
+ready_pass_ledger "$fx29" "$D29W"
+VMODEL=claude-opus-5-5 verdict "$ROOT29" K "**GO** for head \`$A29\`." "$KP"-1-judge-K
+VMODEL=claude-sonnet-5-5 verdict "$ROOT29" K "**GO** for head \`$C29W\`." "$KP"-1-judge-K2
+j29 "$D29W"
+VEXTRA=$'delta: no-op\ndelta-judged: '"$C29W"$'\ndelta-class: none\n' verdict "$GO_TMP/r11-src" K "**GO** for head \`$A29\`." swap
+swap29 "$V29/K/$KP-1-judge-K.md" "$GO_TMP/r11-src/$VSCOPE/verdicts/K/swap.md"
+mkdir -p "$GO_TMP/r11-tmp"
+TMPDIR="$GO_TMP/r11-tmp" weak29 "9296-r11: a prior swapped for a no-op is classified from the bytes go.sh read" r11 J "$D29W"
+export PATH=$W29_PATH
+check "9296-r11: no go-prior.* scratch is left" "$(find "$GO_TMP/r11-tmp" -maxdepth 1 -name 'go-prior.*' | wc -l | tr -d ' ')" "0"
+check "9296-r11: the swap happened mid-run" "$([ -e "$GO_TMP/w29-mark" ] && echo swapped || echo not)" "swapped"
+check "9296-r11: the swapped tree would classify none under --qid" \
+  "$(cd "$fx29" && HANDOVER_DIR="$ROOT29" bash "$HERE/delta-class.sh" --qid K "$A29" "$D29W" 2>/dev/null)" "none"
+rm -rf "$V29"
+VMODEL=claude-opus-5-5 verdict "$ROOT29" J "**GO** for head \`$W29\`." a-judge
+VMODEL=claude-sonnet-5-5 verdict "$ROOT29" J "**GO** for head \`$W29\`." b-judge
+check "9296-x1: an Opus then a Sonnet head GO is written" "$(go29e J "$W29" x1)" "0:go"
+rm -rf "$V29"
+VMODEL=claude-sonnet-5-5 verdict "$ROOT29" J "**GO** for head \`$W29\`." a-judge
+VMODEL=claude-opus-5-5 verdict "$ROOT29" J "**GO** for head \`$W29\`." b-judge
+check "9296-x2: a Sonnet then an Opus head GO is written" "$(go29e J "$W29" x2)" "0:go"
+rm -rf "$V29"
+VMODEL=claude-opus-5-5 verdict "$ROOT29" K "**GO** for head \`$W29\`." "$KP"-1-judge-K
+j29 "$S2_29"
+chmod 000 "$V29/K/$KP-1-judge-K.md"
+if [ -r "$V29/K/$KP-1-judge-K.md" ]; then
+  echo "  skip 9296-y: chmod 000 leaves the record readable here"
+else
+  rc=0; bash -c '. "$1"; go_pr_qids "$2" 93 "$3"' _ "$HERE/../../lib/go-gate.sh" "$V29" "$S2_29" >/dev/null 2>&1 || rc=$?
+  check "9296-y: go_pr_qids cannot list this tree (status 2)" "$rc" "2"
+  refused29 "9296-y: an unlistable verdict directory refuses a weak head" J "$S2_29" y "10:none" "cannot read the verdict directory"
+  contains "9296-y: names the prior-listing context" "$(cat "$GO_TMP/go29.y.err")" "cannot list the PR's verdict qids to find an earlier strong GO"
+fi
+chmod 600 "$V29/K/$KP-1-judge-K.md"
+rm -rf "$V29"
+unset HIMMEL_ROUTE_LEDGER T3_SEND_BIN HIMMEL_POLICY_FOLLOWS_HOME HIMMEL_LANE_POLICY_PATH
+export HIMMELCTL_CACHE_DIR=$R29_CACHE
+VPR=
+
 cd "$READY_REPO" || { echo "FAIL: cd $READY_REPO" >&2; exit 1; }
 GDIR30="$GO_TMP/root30"; mkdir -p "$GDIR30"
 KEYED30='fix(x): ['"$KP"'-1] a partial change'
@@ -270,7 +558,8 @@ rm -rf "$GDIR30"; mkdir -p "$GDIR30"
 rc=0; out="$(go30 'fix(x): no ticket key in this title' - --contract no 77 "$SHA")" || rc=$?
 contains "8918 b5: an unkeyed title is not a partial merge" "$out" "[PASS] 17. partial-merge remainder: not applicable"
 check    "8918 b5: an unkeyed title is refused by items 23 and 25 -> exit 4" "$rc|$(printf '%s\n' "$out" | grep '^\[FAIL\]')" "4|[FAIL] 23. core: no ticket key in the title (put the ticket key in the PR title as [KEY])
-[FAIL] 25. evidence: no ticket key in the title (put the ticket key in the PR title as [KEY])"
+[FAIL] 25. evidence: no ticket key in the title (put the ticket key in the PR title as [KEY])
+[FAIL] 25e. no ticket key"
 rm -rf "$GDIR30"; mkdir -p "$GDIR30"
 rc=0; out="$(go30 "$KEYED30" - 77 "$SHA")" || rc=$?
 check    "8918 b6: a keyed title and no --contract -> exit 4" "$rc" "4"

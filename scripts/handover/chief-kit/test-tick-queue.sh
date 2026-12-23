@@ -32,7 +32,7 @@ for f in "$HERE"/../*; do [ "${f##*/}" = chief-kit ] || ln -s "$f" "$tq/scripts/
 for f in "$HERE"/../../*; do [ "${f##*/}" = handover ] || ln -s "$f" "$tq/scripts/${f##*/}"; done
 rm -f "$kit/next-dispatchable.sh"
 # shellcheck disable=SC2016  # the stub expands its own variables
-printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$@" --- >> "$TQ_ARGS"\nsleep "${TQ_SLEEP:-0}"\ncat "$TQ_ROWS"\n' > "$kit/next-dispatchable.sh"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$@" --- >> "$TQ_ARGS"\nprintf "%%s\\n" "${NEXT_DISPATCH_DEADLINE:-unset}" > "$TQ_ARGS.deadline"\nsleep "${TQ_SLEEP:-0}"\ncat "$TQ_ROWS"\n' > "$kit/next-dispatchable.sh"
 cp -r "$W/repo" "$tq/repo"
 TM="$tq/mirror/$KP" TS="$tq/state"
 TQDOC="$W/handover/tq-chief.md"
@@ -115,6 +115,7 @@ check 'T9: the tick launched one snapshot' 1 "$(launches)"
 
 t11="$(awk '$0 == "---" { if (pool) exit; out = ""; prev = ""; next } $0 == "--dispositions" { pool = 1 } { v = prev == "--doc" ? "<doc>" : prev == "--owners" ? "<keys>" : $0; out = out (out == "" ? "" : " ") v; prev = $0 } END { print out }' "$TQ_ARGS")"
 check 'T11: the snapshot read gets the argument set tick-args.txt records' "$(cat "$QF/tick-args.txt")" "$t11"
+check 'T12 RED: the snapshot read gets a deadline under the 300 s cap, so it cuts itself and writes rows' 270 "$(cat "$TQ_ARGS.deadline" 2>/dev/null)"
 
 check 'T10 control: the launched snapshot wrote its fingerprint' 1 "$([ -s "$base.fp" ] && echo 1 || echo 0)"
 touch -d '20 minutes ago' "$base.rows"  # gnu-ok: chief kit is Linux-only
@@ -124,6 +125,27 @@ sed 's/|queue=1$//' "$base.fp" > "$base.fp.old" && mv "$base.fp.old" "$base.fp"
 touch -d '20 minutes ago' "$base.rows"  # gnu-ok: chief kit is Linux-only
 TQ_MIN=600 tick_q > /dev/null; settle
 check 'T10: a pre-upgrade fingerprint launches a new snapshot' 2 "$(launches)"
+
+rm -f "$base".*
+mkdir -p "$tq/cap-shim"
+# shellcheck disable=SC2016  # the shim expands its own arguments
+printf '#!/usr/bin/env bash\n[ "$3" != 300 ] || set -- -k 2 1 "${@:4}"\nexec %q "$@"\n' "$(command -v timeout)" > "$tq/cap-shim/timeout"
+chmod +x "$tq/cap-shim/timeout"
+t13="$(PATH="$tq/cap-shim:$PATH" TQ_SLEEP=5 TQ_MIN=600 TQ_WAIT=15 tick_q --emit-fp)"
+settle
+check 'T13 RED: a pass killed at its cap leaves a pool-timeout row' '# pool-timeout POOL-TIMEOUT next-dispatchable ran past cap=300s' "$(head -n 1 "$base.rows" 2>/dev/null | cut -d' ' -f1-7)"
+check 'T13: the capped pass writes no rows of its own' 1 "$(wc -l < "$base.rows" 2>/dev/null | tr -d ' ')"
+check 'T13: the capped pass leaves a fingerprint no input matches, so the next tick past the floor retries' timeout "$(cat "$base.fp" 2>/dev/null)"
+check 'T13: the tick that waited reads the capped snapshot as unavailable timeout' "# queue-head${TAB}unavailable${TAB}timeout" "$(after_fp "$t13")"
+check 'T13: the timeout row counts nothing' 1 "$(tick_q | grep -c -E '^TICK .* pool=\? ')"
+rm -f "$base".*
+
+NEXT_DISPATCH_DEADLINE=40 TQ_MIN=600 tick_q > /dev/null; settle
+check 'T14 RED: a smaller caller deadline reaches the snapshot read unchanged' 40 "$(cat "$TQ_ARGS.deadline" 2>/dev/null)"
+rm -f "$base".*
+NEXT_DISPATCH_DEADLINE=400 TQ_MIN=600 tick_q > /dev/null; settle
+check 'T14: a caller deadline over the cap is cut to 270' 270 "$(cat "$TQ_ARGS.deadline" 2>/dev/null)"
+rm -f "$base".*
 
 printf '\n%d failure(s)\n' "$fails"
 [ "$fails" -eq 0 ]

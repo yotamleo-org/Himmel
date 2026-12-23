@@ -206,6 +206,13 @@ if [ "$verb" = attach ]; then
     printf -- '---\nresume_cwd: %s\n---\n# %s - attach gate\n\n%s\n' "$PROJECT" "$akey" "$wline" > "$GATE_DIR/gate.md" || die 2 "cannot write the gate copy"
     launch_gate "$GATE_DIR/gate.md" "$akey" || exit 3
     fm t3 set "$manifest" "$doc" --thread "$thread" || die 2 "fleet-manifest t3 set failed (is the doc listed?)"
+    (
+        # shellcheck source=../lib/ticket-status.sh
+        # shellcheck disable=SC1091
+        . "$ROOT/scripts/lib/ticket-status.sh" \
+            && ts_record_read "$akey" \
+            && ts_record_write "$akey" "$(jq -c --arg k "$akey" --arg t "$thread" '.key = $k | .t3_thread = $t' <<<"$TS_REC")"
+    ) || echo "relay-bind: WARN cannot record t3_thread $thread on the $akey worker record (ticket-hold --park-worker will need --thread)" >&2
     exit 0
 fi
 if [ "$verb" = unbind ]; then

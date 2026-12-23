@@ -266,6 +266,17 @@ out=$(run --name t8 --corpus-root "$C8" --corpus-class himmel-code); rc=$?
   && pass "T9 lock respected" || fail "T9 (rc=$rc): $out"
 rm -rf "$C8/graphify-out/.promote.lock"
 
+echo "T9b: a promote lock freed mid-wait is taken within a few seconds"
+C9B="$WS/c9b"; new_corpus "$C9B"
+mkdir -p "$C9B/graphify-out/.promote.lock"; echo other > "$C9B/graphify-out/.promote.lock/owner"
+( sleep 2; rm -rf "$C9B/graphify-out/.promote.lock" ) &
+rel9b=$!
+start9b=$SECONDS
+out=$(GRAPHIFY_SEMANTIC_LOCK_WAIT=30 run --name t9b --corpus-root "$C9B" --corpus-class himmel-code); rc=$?
+took9b=$((SECONDS - start9b))
+wait "$rel9b"
+[ "$rc" -eq 0 ] && [ "$took9b" -lt 5 ] && pass "T9b freed lock taken (${took9b}s)" || fail "T9b (rc=$rc, ${took9b}s): $out"
+
 echo "T10: graphify fails -> exit 2, graph + manifest untouched"
 out=$(GRAPHIFY_STUB_RC=7 run --name t8 --corpus-root "$C8" --corpus-class himmel-code); rc=$?
 [ "$rc" -eq 2 ] && [ "$before" = "$(cat "$C8/graphify-out/graph.json")" ] && [ ! -e "$C8/graphify-out/semantic-manifest.json" ] \
@@ -1205,7 +1216,14 @@ out=$(ACCT=A BATCH_STUB_EXHAUSTED=A,B GRAPHIFY_STUB_CALL_CLAUDE=1 run_batch --na
 echo "T76: a run that waited out another run's submit resumes that batch instead of resubmitting"
 C76="$WS/c76"; new_corpus "$C76"; batch_reset
 mkdir -p "$C76/graphify-out/.promote.lock"
-GRAPHIFY_SEMANTIC_LOCK_WAIT=60 GRAPHIFY_STUB_CALL_CLAUDE=1 run_batch --name t76 --corpus-root "$C76" --corpus-class himmel-code --backend claude-api > "$WS/t76-b.out" &
+mkdir -p "$WS/slowpoll"
+cat > "$WS/slowpoll/sleep" <<'EOF'
+#!/bin/sh
+[ "$1" != 1 ] || set -- 5
+exec /bin/sleep "$@"
+EOF
+chmod +x "$WS/slowpoll/sleep"
+PATH="$WS/slowpoll:$PATH" GRAPHIFY_SEMANTIC_LOCK_WAIT=60 GRAPHIFY_STUB_CALL_CLAUDE=1 run_batch --name t76 --corpus-root "$C76" --corpus-class himmel-code --backend claude-api > "$WS/t76-b.out" &
 t76_b=$!
 for _ in $(seq 1 50); do grep -q 'chunk: call-cap' "$WS/t76-b.out" && break; sleep 0.2; done
 sleep 1

@@ -123,6 +123,47 @@ else
   fail "P2: mktemp failed"
 fi
 
+nested() {
+  mkdir -p "$1/parent"
+  printf '#!/usr/bin/env bash\nSUITE_SANDBOX=off SUITE_HOST_LOCK=%q SUITE_LOCK_DIR=%q bash %q\n' \
+    "$1/child-host" "$1/child.lock" "$1/child.sh" > "$1/parent/test-parent.sh"
+  env -u SUITE_TIER_MODE SUITE_JOBS=1 SUITE_HOST_LOCK="$1/parent-host" SUITE_LOCK_DIR="$1/parent.lock" bash "$RUNNER" "$1/parent" 2>&1
+}
+
+echo "== P2n: a deny-listed suite runs alone under a shared parent with its own lock =="
+if sb=$(mk_sandbox); then
+  mk_suite "$sb" test-a.sh 15
+  mk_suite "$sb" test-b.sh 15
+  mk_suite "$sb" test-c-alone.sh 10
+  printf '*/scripts/test-c-alone.sh  fixture: must run alone\n' > "$sb/deny.txt"
+  printf 'SUITE_JOBS=3 SUITE_PARALLEL_DENY=%q env -u SUITE_TIER_MODE bash %q %q\n' "$sb/deny.txt" "$RUNNER" "$sb/scripts" > "$sb/child.sh"
+  out=$(nested "$sb"); rc=$?
+  if [ "$rc" -eq 0 ] && [ "$(peak_of "$sb" test-c-alone.sh)" = 1 ] && [ ! -s "$sb/beside-alone.log" ] && overlapped "$sb" test-a.sh test-b.sh; then
+    pass "P2n: the nested run keeps its own exclusion and lanes"
+  else
+    fail "P2n: rc=$rc peak.log=$(tr '\n' ' ' < "$sb/peak.log"); out: $out"
+  fi
+  rm -rf "$sb"
+else
+  fail "P2n: mktemp failed"
+fi
+
+echo "== P12n: an unknown deny list runs one at a time under a shared parent with its own lock =="
+if sb=$(mk_sandbox); then
+  mk_suite "$sb" test-a.sh 10
+  mk_suite "$sb" test-b.sh 10
+  printf 'SUITE_JOBS=2 SUITE_PARALLEL_DENY=%q env -u SUITE_TIER_MODE bash %q %q\n' "$sb/no-such-deny.txt" "$RUNNER" "$sb/scripts" > "$sb/child.sh"
+  out=$(nested "$sb"); rc=$?
+  if [ "$rc" -eq 0 ] && [ "$(max_peak "$sb")" = 1 ]; then
+    pass "P12n: the nested run serialised its suites"
+  else
+    fail "P12n: rc=$rc peak.log=$(tr '\n' ' ' < "$sb/peak.log"); out: $out"
+  fi
+  rm -rf "$sb"
+else
+  fail "P12n: mktemp failed"
+fi
+
 echo "== P3: a real shard's duration profile runs four suites at once =="
 P3_CI_LINES='[PASS] scripts/hooks/test-block-bare-qmd-query.sh (92s)
 [PASS] scripts/hooks/test-block-destructive-commands-d.sh (63s)

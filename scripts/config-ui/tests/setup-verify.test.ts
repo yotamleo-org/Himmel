@@ -161,4 +161,7 @@ test("the page keeps nothing in browser storage but the tab's own Fleet token", 
     const bare = src.replace(/\/\/.*$/gm, "").replace(/sessionStorage\.(get|set|remove)Item\(TAB_KEY\b/g, "");
     expect([f, /\b(localStorage|sessionStorage|indexedDB|document\.cookie)\b/.test(bare)]).toEqual([f, false]);
   }
+  const nav = readFileSync(join(import.meta.dir, "..", "public", "nav.js"), "utf8").replace(/\/\/.*$/gm, "");
+  expect(nav.match(/\b(localStorage|sessionStorage|indexedDB|document\.cookie)\b/g)).toEqual(["localStorage"]);
+  expect(nav.match(/\.setItem\([^)]*\)/g)).toEqual([".setItem(THEME_KEY, next)"]);
 });

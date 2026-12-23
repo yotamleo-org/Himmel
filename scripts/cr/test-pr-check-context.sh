@@ -144,8 +144,9 @@ check "$marker7" "$main_git_dir_abs/cr-pending/t7-wt" "T7 marker resolves under 
 [ ! -d "$wt/.git/cr-prior-blocking" ] || { echo "FAIL: T7 wrote a PER-WORKTREE cr-prior-blocking dir instead of the shared one"; fail=1; }
 
 mutant_t7_anchor="$tmp/fake-himmel-t7-red"
-mkdir -p "$mutant_t7_anchor/scripts/cr" "$mutant_t7_anchor/scripts/guardrails"
-: > "$mutant_t7_anchor/scripts/cr/critic-panel.sh"
+mkdir -p "$mutant_t7_anchor/scripts/cr" "$mutant_t7_anchor/scripts/guardrails" "$mutant_t7_anchor/scripts/lib"
+cp "$DIR/../lib/station-id.cjs" "$DIR/../lib/policy-home.cjs" "$mutant_t7_anchor/scripts/lib/"
+: >"$mutant_t7_anchor/scripts/cr/critic-panel.sh"
 cp "$DIR/ledger-append.sh" "$mutant_t7_anchor/scripts/cr/ledger-append.sh"
 cp "$DIR/write-verdicts.sh" "$mutant_t7_anchor/scripts/cr/write-verdicts.sh"
 cp "$DIR/anchor-handoff.sh" "$mutant_t7_anchor/scripts/cr/anchor-handoff.sh"
@@ -240,6 +241,7 @@ cp "$DIR/anchor-handoff.sh" "$d/scripts/cr/anchor-handoff.sh"
   cp "$DIR/../guardrails/lib.sh" "$d/scripts/guardrails/lib.sh"
   mkdir -p "$d/scripts/lib" "$d/scripts/handover"
   cp "$DIR/../lib/load-dotenv.sh" "$d/scripts/lib/load-dotenv.sh"
+  cp "$DIR/../lib/station-id.cjs" "$DIR/../lib/policy-home.cjs" "$d/scripts/lib/"
   cp "$DIR/../lib/outside-contributors.sh" "$d/scripts/lib/outside-contributors.sh"
   cp "$DIR/../lib/timeout-bin.sh" "$d/scripts/lib/timeout-bin.sh"
   printf '#!/usr/bin/env bash\n' > "$d/scripts/check-ci.sh"
@@ -1655,7 +1657,7 @@ fx_new t60-lib-symlink
   cd "$fx_wt" || exit 1
   mv scripts/lib scripts/lib-real
   ln -s lib-real scripts/lib
-  git update-index --assume-unchanged scripts/lib/load-dotenv.sh scripts/lib/outside-contributors.sh scripts/lib/timeout-bin.sh
+  git update-index --assume-unchanged scripts/lib/load-dotenv.sh scripts/lib/outside-contributors.sh scripts/lib/timeout-bin.sh scripts/lib/station-id.cjs scripts/lib/policy-home.cjs
 ) 2>/dev/null
 out60="$(fx_run)"
 check "$(fx_outcome "$out60")" "anchor" "T60 a symlinked scripts/lib is not read as no"

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # standalone-cli: chief — run one worktree's check on the shared warm T2 VM
-# Usage: t2.sh --ticket KEY-N [--vm NAME] [--repo DIR] [--base REF] [--system] -- CMD... (--system: root, no sandbox, alone on the VM, snapshot restored after) | Exit: 0 CMD passed; 1 CMD failed; 2 usage; 3 no free VM; 4 setup failed (no artifact).
+# Usage: t2.sh --ticket KEY-N [--vm NAME] [--repo DIR] [--base REF] [--system] -- CMD... (--system: root, no sandbox, alone on the VM, snapshot restored after) | --receipt --ticket KEY-N --proof ID (main's vm row ID over an export of HEAD) | --verify-receipt FILE --head SHA --key KEY-N --id ID [--repo DIR] | Exit: 0 passed; 1 CMD, harness, assertion or receipt field failed; 2 usage or unreadable receipt; 3 no free VM; 4 setup failed (no artifact); 5 dirty tree; 6 id not on main.
 set -uo pipefail
 
 # shellcheck source=t3-lifecycle-vm.sh
@@ -11,7 +11,10 @@ T2_TIMEOUT="${HIMMEL_T2_TIMEOUT:-600}"
 T2_BOOT_WAIT="${HIMMEL_T2_BOOT_WAIT:-600}"
 T2_POOL="himmel-ar-1 himmel-ar-3"
 T2_GUEST_BASE=/srv/himmel-t2
-T2_USAGE='usage: t2.sh --ticket KEY-N [--vm NAME] [--repo DIR] [--base REF] [--system] -- CMD...'
+T2_USAGE='usage: t2.sh --ticket KEY-N [--vm NAME] [--repo DIR] [--base REF] [--system] -- CMD... | --receipt --ticket KEY-N --proof ID | --verify-receipt FILE --head SHA --key KEY-N --id ID'
+T2_PROOFS=scripts/verify/e2e-proofs.tsv
+T2_KEY_RE='^[A-Z][A-Z0-9]{0,15}-[0-9]+$'
+T2_ID_RE='^[a-z0-9][a-z0-9-]{0,47}$'
 export HIMMEL_VM_AR_MAX="${HIMMEL_VM_AR_MAX:-3}"
 
 GFD="" JOB_USER="" SYSTEM=0 HELD=0
@@ -241,7 +244,11 @@ t2_stage_job() {
     # shellcheck source=../lib/vm-guest-excludes.sh
     . "$REPO_ROOT/scripts/lib/vm-guest-excludes.sh" || return 1
     t2_stage_base "$repo" "$mb" || return 1
-    t2_diff_lists "$repo" "$mb" "$work/changed" "$work/gone" || return 1
+    if [ "${4:-}" = export ]; then
+        : >"$work/changed" && : >"$work/gone" || return 1
+    else
+        t2_diff_lists "$repo" "$mb" "$work/changed" "$work/gone" || return 1
+    fi
     vmux "sudo -n cp -a $T2_GUEST_BASE/$mb $tree" || return 1
     while IFS= read -r -d '' p; do gone+=("$(printf '%q' "$tree/$p")"); done <"$work/gone"
     [ "${#gone[@]}" -eq 0 ] || t2_root_run "rm -f -- ${gone[*]}" || return 1
@@ -278,8 +285,92 @@ t2_artifact() {
          + (if $dirty == 1 then {dirty:true} else {} end)' >"$dir/t2.json.$$" && mv "$dir/t2.json.$$" "$dir/t2.json"
 }
 
+t2_gg() {
+    declare -F go_msg_mac >/dev/null 2>&1 && return 0
+    # shellcheck source=../lib/go-gate.sh
+    . "$REPO_ROOT/scripts/lib/go-gate.sh"
+}
+
+t2_sha256() { t2_gg && printf '%s' "$1" | _go_sha256; }
+
+t2_receipt_mac() { t2_gg && go_msg_mac himmel-t2-receipt-v1 "$1"; }
+
+t2_main_row() {
+    local rows
+    rows="$(git -C "$1" show "origin/main:$T2_PROOFS")" || return 2
+    awk -F'\t' -v id="$2" '$1 == id && $2 == "vm" { print; n++ } END { exit n == 1 ? 0 : 1 }' <<<"$rows"
+}
+
+t2_row_target() { cut -f3 <<<"$1"; }
+
+t2_receipt_body() {
+    local head="$1" tree="$2" key="$3" id="$4" row="$5" blob="$6" rc="$7" out="$8" sha last failures=null passed json mac=null sig
+    sha="$(t2_sha256 "$row")" || return 1
+    passed="$(tr -d '\r' <"$out" | sed -n 's/^PASS  *//p' | jq -R . | jq -sc .)" || return 1
+    last="$(tr -d '\r' <"$out" | grep '^RESULT: ' | tail -n 1)"
+    [[ "$last" =~ ^RESULT:\ ([0-9]+)\ failure\(s\)$ ]] && failures=$((10#${BASH_REMATCH[1]}))
+    json="$(jq -ncS --arg head "$head" --arg tree "$tree" --arg key "$key" --arg id "$id" --arg sha "$sha" --arg blob "$blob" \
+        --argjson argv "$(t2_row_target "$row" | jq -c .argv)" --argjson rc "$rc" --argjson passed "$passed" --argjson failures "$failures" \
+        '{schema:2,head:$head,tree:$tree,key:$key,id:$id,row_sha256:$sha,harness_blob:$blob,argv:$argv,rc:$rc,passed:$passed,result_failures:$failures}')" || return 1
+    ! sig="$(t2_receipt_mac "$json")" || mac="\"$sig\""
+    jq -cS --argjson mac "$mac" '. + {mac:$mac}' <<<"$json"
+}
+
+t2_receipt_fail() { printf 'receipt: FAIL %s\n' "$1"; }
+
+t2_field() { jq -e --arg v "$3" ".$2 == \$v" <<<"$1" >/dev/null; }
+
+t2_receipt_verify() {
+    local file="$1" head="$2" tree="$3" key="$4" id="$5" row="$6" main_blob="$7" head_blob="$8" json sha target want
+    json="$(jq -cS 'if type == "object" then . else error("not an object") end' "$file" 2>/dev/null)" && [ -n "$json" ] \
+        || { say "cannot read receipt $file"; return 2; }
+    target="$(t2_row_target "$row")"
+    sha="$(t2_sha256 "$row")" || { say "cannot hash the registry row"; return 2; }
+    jq -e '.schema == 2' <<<"$json" >/dev/null || { t2_receipt_fail schema; return 1; }
+    t2_field "$json" head "$head" || { t2_receipt_fail head; return 1; }
+    t2_field "$json" tree "$tree" || { t2_receipt_fail tree; return 1; }
+    t2_field "$json" key "$key" || { t2_receipt_fail key; return 1; }
+    t2_field "$json" id "$id" || { t2_receipt_fail id; return 1; }
+    t2_field "$json" row_sha256 "$sha" || { t2_receipt_fail row_sha256; return 1; }
+    { [ -n "$main_blob" ] && [ "$main_blob" = "$head_blob" ]; } || { t2_receipt_fail harness_blob; return 1; }
+    t2_field "$json" harness_blob "$main_blob" || { t2_receipt_fail harness_blob; return 1; }
+    jq -e --argjson row "$target" '.argv == $row.argv' <<<"$json" >/dev/null || { t2_receipt_fail argv; return 1; }
+    jq -e '.rc == 0' <<<"$json" >/dev/null || { t2_receipt_fail rc; return 1; }
+    jq -e --argjson row "$target" '($row.asserts - .passed) == []' <<<"$json" >/dev/null 2>&1 || { t2_receipt_fail passed; return 1; }
+    jq -e '.result_failures == 0' <<<"$json" >/dev/null || { t2_receipt_fail result_failures; return 1; }
+    want="$(t2_receipt_mac "$(jq -cS 'del(.mac)' <<<"$json")")" || { t2_receipt_fail mac; return 1; }
+    t2_field "$json" mac "$want" || { t2_receipt_fail mac; return 1; }
+}
+
+t2_verify_main() {
+    local file="$1" head="$2" key="$3" id="$4" repo="$5" tree row rc harness
+    [[ "$head" =~ ^[0-9a-f]{40}$ ]] && [[ "$key" =~ $T2_KEY_RE ]] && [[ "$id" =~ $T2_ID_RE ]] || { say "$T2_USAGE"; return 2; }
+    [ -f "$file" ] && [ -r "$file" ] || { say "cannot read receipt $file"; return 2; }
+    tree="$(git -C "$repo" rev-parse --verify -q "$head^{tree}")" || { say "cannot read the tree of $head"; return 2; }
+    row="$(t2_main_row "$repo" "$id")"
+    rc=$?
+    [ "$rc" -ne 2 ] || { say "cannot read main's registry"; return 2; }
+    [ "$rc" -eq 0 ] || { t2_receipt_fail id; return 1; }
+    harness="$(t2_row_target "$row" | jq -r .harness)" || { say "cannot read the row for $id"; return 2; }
+    t2_receipt_verify "$file" "$head" "$tree" "$key" "$id" "$row" \
+        "$(git -C "$repo" rev-parse --verify -q "origin/main:$harness")" "$(git -C "$repo" rev-parse --verify -q "$head:$harness")"
+}
+
+t2_receipt_write() {
+    local dir="$VERIFY_HOME/$1/t2/$2"
+    mkdir -p "$dir" || return 1
+    printf '%s\n' "$4" >"$dir/$3.json.$$" && mv "$dir/$3.json.$$" "$dir/$3.json" || return 1
+    say "wrote $dir/$3.json"
+}
+
+t2_receipt_pass() {
+    jq -e --argjson row "$(t2_row_target "$2")" '.rc == 0 and .result_failures == 0 and ($row.asserts - .passed) == []' <<<"$1" >/dev/null
+}
+
 t2_main() {
     local ticket="" want="" repo="$REPO_ROOT" base=origin/main cmd="" head mb work rc dirty=0 started t0
+    local receipt=0 proof="" verify="" vhead="" vkey="" vid="" row="" tree="" blob="" body="" a
+    local -a argv=()
     SYSTEM=0
     while [ $# -gt 0 ]; do
         case "$1" in
@@ -288,18 +379,39 @@ t2_main() {
             --repo) repo="${2:-}"; shift ;;
             --base) base="${2:-}"; shift ;;
             --system) SYSTEM=1 ;;
+            --receipt) receipt=1 ;;
+            --proof) proof="${2:-}"; shift ;;
+            --verify-receipt) verify="${2:-}"; shift ;;
+            --head) vhead="${2:-}"; shift ;;
+            --key) vkey="${2:-}"; shift ;;
+            --id) vid="${2:-}"; shift ;;
             -h | --help) printf '%s\n' "$T2_USAGE"; return 0 ;;
             --) shift; if [ $# -le 1 ]; then cmd="${1:-}"; else cmd="$(printf '%q ' "$@")"; fi; break ;;
             *) say "unknown argument: $1"; return 2 ;;
         esac
         shift
     done
-    [[ "$ticket" =~ ^[A-Z][A-Z0-9]{0,15}-[0-9]+$ ]] || { say "--ticket must look like KEY-<n>"; return 2; }
-    [ -n "$cmd" ] || { say "$T2_USAGE"; return 2; }
+    [ -z "$verify" ] || { t2_verify_main "$verify" "$vhead" "$vkey" "$vid" "$repo"; return; }
+    [[ "$ticket" =~ $T2_KEY_RE ]] || { say "--ticket must look like KEY-<n>"; return 2; }
+    if [ "$receipt" -eq 1 ]; then
+        [ -z "$cmd" ] && [[ "$proof" =~ $T2_ID_RE ]] || { say "$T2_USAGE"; return 2; }
+    else
+        [ -n "$cmd" ] || { say "$T2_USAGE"; return 2; }
+    fi
     repo="$(git -C "$repo" rev-parse --show-toplevel 2>/dev/null)" || { say "--repo is not a git work tree"; return 2; }
     head="$(git -C "$repo" rev-parse HEAD)" || return 2
     mb="$(git -C "$repo" merge-base "$head" "$base" 2>/dev/null)" || { say "no merge base of HEAD with $base"; return 2; }
     [ -z "$(git -C "$repo" status --porcelain)" ] || dirty=1
+    if [ "$receipt" -eq 1 ]; then
+        [ "$dirty" -eq 0 ] || { say "the tree is dirty: a receipt proves a commit"; return 5; }
+        row="$(t2_main_row "$repo" "$proof")" || { say "no vm row $proof on origin/main"; return 6; }
+        tree="$(git -C "$repo" rev-parse "$head^{tree}")" || return 2
+        blob="$(git -C "$repo" rev-parse --verify -q "origin/main:$(t2_row_target "$row" | jq -r .harness)")" || { say "main has no harness for $proof"; return 6; }
+        while IFS= read -r -d '' a; do argv+=("$a"); done < <(t2_row_target "$row" | jq -j '.argv[] + "\u0000"')
+        [ "${#argv[@]}" -gt 0 ] || { say "row $proof has no argv"; return 6; }
+        cmd="$(printf '%q ' "${argv[@]}")"
+        mb="$head"
+    fi
     mkdir -p "$HOME/himmel_tmp" && work="$(TMPDIR="$HOME/himmel_tmp" tmpdir)" || return 4
     TMP_DIRS+=("$work")
     trap 't2_release; be_release' EXIT
@@ -310,8 +422,16 @@ t2_main() {
     os_release
     [ "$OS_ID" = arch ] || say "ARCH-UNAVAILABLE: $VM runs $OS_ID $OS_VER, so this run is NOT Arch coverage"
     t2_useradd "$ticket" || return 4
-    t2_stage_job "$repo" "$mb" "$work" || { say "staging on $VM failed"; return 4; }
+    t2_stage_job "$repo" "$mb" "$work" "$([ "$receipt" -eq 0 ] || echo export)" || { say "staging on $VM failed"; return 4; }
     [ "$SYSTEM" -eq 0 ] || : >"$T2_STATE/$VM.dirty" || { say "cannot flag $VM dirty: not running a --system job"; return 4; }
+    if [ "$receipt" -eq 1 ]; then
+        t2_exec "$(t2_guest_cmd "$cmd")" | tee "$work/out"
+        rc="${PIPESTATUS[0]}"
+        body="$(t2_receipt_body "$head" "$tree" "$ticket" "$proof" "$row" "$blob" "$rc" "$work/out")" || return 4
+        t2_receipt_write "$head" "$ticket" "$proof" "$body" || return 4
+        t2_receipt_pass "$body" "$row"
+        return
+    fi
     t2_exec "$(t2_guest_cmd "$cmd")"
     rc=$?
     t2_artifact "$head" "$mb" "$rc" "$dirty" "$ticket" "$started" $(($(date +%s%3N) - t0)) || return 4

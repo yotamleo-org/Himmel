@@ -106,5 +106,24 @@ broken b11 "an incomplete descriptor with a numeric adapter" "grok.json is malfo
 broken b12 "a numeric mcp_prefix" "codex.json is malformed" 'jq ".tool_map.mcp_prefix = 7" codex.json > x && mv x codex.json'
 broken b13 "an event map that is not strings" "codex.json is malformed" 'jq ".event_map = [\"PreToolUse\"]" codex.json > x && mv x codex.json'
 
+broken b14 "an unknown plugins value" "codex.json is malformed" 'jq ".plugins.pstack = \"vendored\"" codex.json > x && mv x codex.json'
+broken b15 "an empty native pin" "codex.json is malformed" 'jq ".plugins.superpowers = \"native @ \"" codex.json > x && mv x codex.json'
+broken b16 "a per-skill object with no himmel_copy list" "cursor.json is malformed" 'jq "del(.plugins.pstack.himmel_copy)" cursor.json > x && mv x cursor.json'
+broken b17 "a per-skill object with an empty himmel_copy list" "cursor.json is malformed" 'jq ".plugins.pstack.himmel_copy = []" cursor.json > x && mv x cursor.json'
+broken b18 "a per-skill object with a wrong mode" "cursor.json is malformed" 'jq ".plugins.pstack.mode = \"all\"" cursor.json > x && mv x cursor.json'
+broken b19 "a descriptor with no plugins map" "codex.json is malformed" 'jq "del(.plugins)" codex.json > x && mv x codex.json'
+broken b20 "a plugins map that is not an object" "codex.json is malformed" 'jq ".plugins = [\"himmel copy\"]" codex.json > x && mv x codex.json'
+broken b21 "a per-skill object with an extra key" "cursor.json is malformed" 'jq ".plugins.pstack.extra = 1" cursor.json > x && mv x cursor.json'
+
+AUDITED="$(jq -r '."x-audited-plugins" // [] | sort | join(" ")' "$HERE/harness.schema.json")"
+check "the schema names the audited plugin items" '[ -n "$AUDITED" ]'
+check "every listed descriptor records every audited plugin item" \
+    'jq -e --slurpfile s "$HERE/harness.schema.json" "all(.[]; (.plugins | keys) as \$k | \$s[0][\"x-audited-plugins\"] | all(.[]; . as \$i | \$k | index(\$i) != null))" <<<"$REG" >/dev/null'
+check "cursor records pstack per-skill: native 0.15.48, himmel copy for statechart and blast-radius" \
+    'q ".[] | select(.id == \"cursor\") | .plugins.pstack | .mode == \"per-skill\" and .native == \"0.15.48\" and (.himmel_copy | index(\"statechart\") != null and index(\"blast-radius\") != null)"'
+check "cursor records superpowers as native @ 7.0.2" 'q ".[] | select(.id == \"cursor\") | .plugins.superpowers == \"native @ 7.0.2\""'
+check "grok reads pstack via the .claude path and has no claude-hud" \
+    'q ".[] | select(.id == \"grok\") | .plugins.pstack == \"via .claude path\" and .plugins[\"claude-hud\"] == \"unavailable\""'
+
 printf '\n%d cases, %d failed\n' "$N" "$FAIL"
 [ "$FAIL" -eq 0 ]

@@ -654,6 +654,78 @@ prov "$work/missing.yml" >/dev/null; rc=$?
 [ "$rc" -eq 2 ] || fail "(48j) an unreadable config: expected rc 2, got $rc"
 
 
+open_tree="$work/open"
+mkdir -p "$open_tree/scripts/qmd" "$open_tree/scripts/guardrails" "$open_tree/scripts/lib" "$work/bl/.himmel"
+cp "$repo_root/scripts/qmd/qmd-jina-gate.mjs" "$repo_root/scripts/qmd/qmd-collection-corpus.json" "$open_tree/scripts/qmd/"
+for f in guardrails/egress-matrix-eval.mjs lib/salus-model-blocklist.mjs lib/salus-blocklist-entry.cjs lib/policy-home.cjs lib/config-seam-gate.sh lib/chokepoint-seam-guard.sh; do
+  [ ! -f "$repo_root/scripts/$f" ] || cp "$repo_root/scripts/$f" "$open_tree/scripts/$f"
+done
+node -e '
+const fs = require("fs"), m = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+m.rules.unshift({ corpus: "salus", provider: "openrouter", purpose: "*", verdict: "allow+log", why: "test fixture" });
+fs.writeFileSync(process.argv[2], JSON.stringify(m));' "$repo_root/scripts/guardrails/egress-matrix.json" "$open_tree/scripts/guardrails/egress-matrix.json"
+blocklist() { printf '{"egress":{"openrouter_salus_blocked":%s}}' "$1" > "$work/bl/.himmel/config.json"; }
+gate_with() {
+  local g="$1" c="$2"; shift 2
+  env -u QMD_EMBED_MODEL -u QMD_RERANK_MODEL -u QMD_GENERATE_MODEL -u QMD_OPENAI_BASE_URL HOME="$work/bl" HIMMEL_POLICY_FOLLOWS_HOME=1 "$@" node "$g" "$c" 2>"$work/err"
+}
+open_gate="$open_tree/scripts/qmd/qmd-jina-gate.mjs"
+: > "$work/stub.log"
+node -e '
+const [log, portFile] = process.argv.slice(1), fs = require("fs");
+require("http").createServer((q, r) => { fs.appendFileSync(log, q.url + "\n"); r.end("{}"); })
+  .listen(0, "127.0.0.1", function () { fs.writeFileSync(portFile, String(this.address().port)); });' "$work/stub.log" "$work/stub-port" &
+stub_pid=$!
+trap 'kill "$stub_pid" 2>/dev/null; rm -rf "$work"' EXIT
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25; do [ -s "$work/stub-port" ] && break; sleep 0.2; done
+send_if_cleared() {
+  : > "$work/stub.log"
+  gate_with "$@" || return $?
+  curl -s --noproxy '*' "http://127.0.0.1:$(cat "$work/stub-port")/embeddings" >/dev/null
+}
+cfg "$work/bs.yml" "$LOCAL_EMBED" "$LOCAL_EMBED" "$OR_BASE" salus
+cfg "$work/bn.yml" "$OR_EMBED" "$OR_RERANK" "$OR_BASE" himmel luna
+printf '  generate: %s\n' "$OR_GENERATE" >> "$work/bn.yml"
+for row in "embed|QMD_EMBED_MODEL=$OR_EMBED|qwen|Qwen/Qwen3-Embedding-8B" \
+  "rerank|QMD_RERANK_MODEL=$OR_RERANK|cohere|cohere/rerank-4-fast" \
+  "generate|QMD_GENERATE_MODEL=$OR_GENERATE|google|google/gemini-2.5-flash-lite"; do
+  IFS='|' read -r role setting vendor full <<< "$row"
+  for entry in "$vendor" "$full"; do
+    blocklist "[\"$entry\"]"
+    send_if_cleared "$open_gate" "$work/bs.yml" "$setting"; rc=$?
+    [ "$rc" -eq 3 ] || fail "(49a) salus $role with \"$entry\" blocked: expected rc 3, got $rc"
+    grep -q "$role model .* is blocked for salus" "$work/err" || fail "(49a) the $role refusal must name the blocklist: $(cat "$work/err")"
+    [ ! -s "$work/stub.log" ] || fail "(49a) a request left for salus $role with \"$entry\" blocked"
+  done
+  blocklist '["deepseek","qwen/other-model"]'
+  send_if_cleared "$open_gate" "$work/bs.yml" "$setting"; rc=$?
+  [ "$rc" -eq 0 ] || fail "(49b) salus $role on an allowed vendor under a matrix that opens it: expected rc 0, got $rc: $(cat "$work/err")"
+  [ -s "$work/stub.log" ] || fail "(49b) stub control: the allowed $role request never reached the stub"
+  for list in '"qwen"' null '[7]' '["q wen"]'; do
+    blocklist "$list"
+    send_if_cleared "$open_gate" "$work/bs.yml" "$setting"; rc=$?
+    [ "$rc" -eq 3 ] || fail "(49c) salus $role with the malformed blocklist $list: expected rc 3, got $rc"
+    grep -q 'blocklist cannot be read' "$work/err" || fail "(49c) the refusal must say the list cannot be read: $(cat "$work/err")"
+  done
+  printf '{not json' > "$work/bl/.himmel/config.json"
+  gate_with "$open_gate" "$work/bs.yml" "$setting"; rc=$?
+  [ "$rc" -eq 3 ] || fail "(49d) salus $role with a config that is not JSON: expected rc 3, got $rc"
+  blocklist '[]'
+  gate_with "$open_gate" "$work/bs.yml" "$setting"; rc=$?
+  [ "$rc" -eq 0 ] || fail "(49e) salus $role with an empty blocklist: expected rc 0, got $rc: $(cat "$work/err")"
+done
+blocklist '["qwen","cohere","google"]'
+gate_with "$gate" "$work/bn.yml"; rc=$?
+[ "$rc" -eq 0 ] || fail "(50a) the main notes index keeps its Qwen embedder while qwen is blocked for salus: expected rc 0, got $rc: $(cat "$work/err")"
+gate_with "$gate" "$work/bs.yml"; rc=$?
+[ "$rc" -eq 0 ] || fail "(50b) a local Qwen salus index is not judged by the blocklist: expected rc 0, got $rc: $(cat "$work/err")"
+blocklist '"broken"'
+gate_with "$gate" "$work/bn.yml"; rc=$?
+[ "$rc" -eq 0 ] || fail "(50c) a malformed blocklist leaves an index without salus alone: expected rc 0, got $rc: $(cat "$work/err")"
+blocklist '[]'
+gate_with "$gate" "$work/bs.yml" "QMD_EMBED_MODEL=$OR_EMBED"; rc=$?
+[ "$rc" -eq 3 ] || fail "(50d) an empty blocklist opens nothing the shipped matrix denies: expected rc 3, got $rc"
+
 mkdir -p "$work/fenced/bin"
 printf '#!/bin/sh\ntouch "%s/fenced/opened"\n' "$work" >"$work/fenced/bin/sqlite3"
 chmod +x "$work/fenced/bin/sqlite3"

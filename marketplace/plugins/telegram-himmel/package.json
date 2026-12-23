@@ -5,7 +5,7 @@
   "type": "module",
   "bin": "./server.ts",
   "scripts": {
-    "start": "bun install --frozen-lockfile --no-summary >&2 && bun server.ts"
+    "start": "bun install --frozen-lockfile --no-summary 1>&2 && bun server.ts"
   },
   "dependencies": {
     "grammy": "^1.48.0",

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# check26.sh - the judge phase of ready-check check 26 "Live verification": re-runs each changed driver through the anchor's record.sh --mode verify and appends a row to <git-dir>/verify/check26.jsonl.
-#   check26.sh --pr <N> --head <40 hex> --base <40 hex> --title <title> --keys "<KEY>..." --names <name-status file> [--scratch-unavailable] [--anchor <dir>] [--git-dir <dir>] [--deadline-at <epoch>] [--cross-repo 0|1] [--dep-pr 0|1]
+# check26.sh - the judge phase of ready-check check 26 "Live verification": judges each title key's driver through the anchor's verify.py and appends a row to <git-dir>/verify/check26.jsonl.
+#   check26.sh --pr <N> --head <40 hex> --base <40 hex> --title <title> --keys "<KEY>..." --names <name-status file> [--scratch-unavailable] [--anchor <dir>] [--git-dir <dir>] [--deadline-at <epoch>] [--cross-repo 0|1] [--dep-pr 0|1] [--proof-dir <mirror dir>]
 set -u
 
-pr="" head="" base="" title="" keys="" names="" anchor="" gitdir="" deadline_at="" cross=0 dep=0 print_mode=0 usage_err="" scratch_na=0
+pr="" head="" base="" title="" keys="" names="" anchor="" gitdir="" deadline_at="" cross=0 dep=0 print_mode=0 usage_err="" scratch_na=0 proof_dir=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --pr) pr="${2:-}"; shift $(( $# > 1 ? 2 : 1 )) ;;
@@ -12,6 +12,7 @@ while [ $# -gt 0 ]; do
         --title) title="${2:-}"; shift $(( $# > 1 ? 2 : 1 )) ;;
         --keys) keys="${2:-}"; shift $(( $# > 1 ? 2 : 1 )) ;;
         --names) names="${2:-}"; shift $(( $# > 1 ? 2 : 1 )) ;;
+        --proof-dir) proof_dir="${2:-}"; shift $(( $# > 1 ? 2 : 1 )) ;;
         --anchor) anchor="${2:-}"; shift $(( $# > 1 ? 2 : 1 )) ;;
         --git-dir) gitdir="${2:-}"; shift $(( $# > 1 ? 2 : 1 )) ;;
         --deadline-at) deadline_at="${2:-}"; shift $(( $# > 1 ? 2 : 1 )) ;;
@@ -28,7 +29,6 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$anchor" ] || anchor="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
-K=10 R=15 T=25
 NL=$'\n'
 start=$(date +%s)
 mode=enforce
@@ -130,9 +130,6 @@ EOF
 }
 runtime_all=$(runtime_of "$allpaths") || finish unread "" "required-runtime"
 runtime_present=$(runtime_of "$present") || finish unread "" "required-runtime"
-runtime_deleted=$(runtime_of "$deleted") || finish unread "" "required-runtime"
-runtime_added=$(runtime_of "$added") || finish unread "" "required-runtime"
-runtime_modified=$(runtime_of "$modified") || finish unread "" "required-runtime"
 
 tsv="$anchor/scripts/verify/paths.tsv"
 class_match() {
@@ -188,235 +185,47 @@ fi
 command -v flock >/dev/null 2>&1 || finish unread "" "no-flock"
 
 scratch=$(mktemp -d "${TMPDIR:?}/check26.XXXXXX" 2>/dev/null) || finish unread "" "scratch-unavailable"  # prim-ok: the helper sources no prim.sh  # swallow-ok: no scratch reads as unread scratch-unavailable
-ttype=$(printf '%s' "$title" | sed -E 's/^[[:space:]]+//')
-case "$ttype" in
-    Revert\ \"*) ttype=revert ;;
-    *) ttype="${ttype%%[(!:]*}"; ttype=$(printf '%s' "$ttype" | tr '[:upper:]' '[:lower:]') ;;
-esac
-fits() {
-    case "$1" in data|macos-only|vm-only|operator:*) return 0 ;; esac
-    case "$ttype" in
-        fix) [ "$1" = fix ] ;;
-        feat) [ "$1" = feature ] || [ "$1" = fix ] ;;
-        refactor|perf) [ "$1" = refactor ] ;;
-        *) [ "$1" = fix ] || [ "$1" = refactor ] ;;
-    esac
-}
-changed_driver() {
-    grep -qxF -- "$1" <<<"$driverchg"
-}
-drivers=""
-for key in $keys; do
-    proj=$(printf '%s' "${key%%-*}" | tr '[:upper:]' '[:lower:]')
-    dpath="scripts/evidence/drivers/$proj/${key#*-}.sh"
-    changed_driver "$dpath" && drivers="$drivers$key $dpath$NL"
-done
-[ -n "$drivers" ] || finish fail "" "no driver: add or update scripts/evidence/drivers/<project>/<number>.sh for a title key"
+printf '%s\n' "$title" > "$scratch/title"
+verify="$anchor/scripts/evidence/verify.py"
+[ -f "$verify" ] || finish unread "" "toolchain-missing"
+[ -n "$keys" ] || finish fail "" "no driver: add or update scripts/evidence/drivers/<project>/<number>.sh for a title key"
 
-all_deleted=0
-[ -n "$runtime_present" ] || all_deleted=1
-all_data=1
-ui_path=0
-while IFS= read -r p; do
-    [ -n "$p" ] || continue
-    case "$p" in *.json|*.tsv|*.csv|*.toml|*.yml|*.yaml|*.conf) ;; *) all_data=0 ;; esac
-    ! class_match ui "$p" || ui_path=1
-done <<EOF
-$runtime_all
-EOF
+va=(--head "$head" --base "$base" --keys "$keys" --names "$names" --profile ready --anchor "$anchor" --report "$scratch/report.json")
+[ -z "$title" ] || va+=(--title-file "$scratch/title")
+[ -z "$deadline_at" ] || va+=(--deadline-at "$deadline_at")
+[ -z "$proof_dir" ] || va+=(--proof-dir "$proof_dir")
+git -C "$anchor" cat-file -e "$head^{commit}" 2>/dev/null || timeout 10 git -C "$anchor" fetch -q origin "$head" 2>/dev/null  # swallow-ok: a head that stays missing ends as the verifier's own verdict  # gnu-ok: the helper refuses non-Linux platforms
+set -m
+python3 -I "$verify" "${va[@]}" > "$scratch/verify.out" 2> "$scratch/verify.err" < /dev/null &
+vpid=$!
+set +m
+pgids="$vpid"
+wait "$vpid"
+pgids=""
 
-EVIDENCE_TIMEOUT_S=60
-run_side() {
-    local dir="$1" key="$2" side="$3" expect="$4" ref="$5"; shift 5
-    mkdir -p "$dir"
-    set -m
-    (
-        rc=0
-        EVIDENCE_TIMEOUT="$EVIDENCE_TIMEOUT_S" bash "$record" --mode verify --ticket "$key" --side "$side" --ref "$ref" \
-            --driver-ref "$head" --expect "$expect" --out "$dir/out" "$@" > "$dir/stdout" 2> "$dir/stderr" < /dev/null || rc=$?
-        echo "$rc" > "$dir/rc"
-    ) &
-    pgids="$pgids $!"
-    set +m
-}
-side_state() {
-    local rc word
-    rc=$(cat "$1/rc" 2>/dev/null) || rc=""
-    case "$rc" in
-        0) echo ok ;;
-        1) echo fail ;;
-        2)
-            word=$(sed -n 's/^EVIDENCE-REFUSED \([^ ]*\).*/\1/p' "$1/stderr" 2>/dev/null | head -n 1)
-            case "$word" in
-                timeout|output-cap|trace-unavailable|no-sandbox-available|tool-missing|scratch-unavailable|toolchain-not-main|mutate-invalid|flow-missing|header-invalid|no-claim) echo "unread:$word" ;;
-                "") echo "unread:unknown-norefusal" ;;
-                *) echo "unread:unknown-$word" ;;
-            esac ;;
-        *) echo "unread:unknown-rc${rc:-none}" ;;
-    esac
-}
-in_opened() { grep -qxF -- "$1" "$2/opened.txt" 2>/dev/null; }
-any_in_opened() {
-    local list="$1" dir="$2" p
-    while IFS= read -r p; do
-        [ -z "$p" ] || ! in_opened "$p" "$dir" || return 0
-    done <<EOF
-$list
-EOF
-    return 1
-}
-
-lock_ledger() {
-    local lk="${ledger:-$gitdir/verify/check26.jsonl}"
-    command -v flock >/dev/null 2>&1 || return 1
-    mkdir -p "$gitdir/verify" 2>/dev/null || return 0  # swallow-ok: an unwritable receipt store never changes the verdict
-    ( flock -w 30 9 && "$@" ) 9>>"$lk" 2>/dev/null  # swallow-ok: an unwritable receipt store never changes the verdict  # prim-ok: the helper sources no prim.sh and the lock covers one receipt set
-}
-store_receipts() {
-    local s e rd="$gitdir/verify/$head" src tmp
-    mkdir -p "$rd" 2>/dev/null || return 0  # swallow-ok: receipts are a record, no check reads them
-    for s in $sides; do
-        for e in json:side.json txt:opened.txt; do
-            src="$dwork/$s/out/${e#*:}"
-            [ -f "$src" ] || continue
-            tmp=$(mktemp "$rd/.receipt.XXXXXX" 2>/dev/null) || continue  # prim-ok: the helper sources no prim.sh  # swallow-ok: receipts are a record, no check reads them
-            if cp "$src" "$tmp" 2>/dev/null && mv "$tmp" "$rd/$key-$s.${e%%:*}" 2>/dev/null; then  # swallow-ok: receipts are a record, no check reads them
-                :
-            else
-                rm -f -- "$tmp"
-            fi
-        done
-    done
-}
-
-pass_lines="" fail_msg="" unread_msg="" classes=""
+pass_lines="" fail_msg="" unread_msg="" nr_line="" seen=0
 note_fail() { fail_msg="${fail_msg:+$fail_msg; }$1"; }
 note_unread() { unread_msg="${unread_msg:+$unread_msg; }$1"; }
-
-while IFS=' ' read -r key dpath; do
-    [ -n "$key" ] || continue
-    dwork="$scratch/$key"
-    mkdir -p "$dwork"
-    if ! git show "$head:$dpath" > "$dwork/driver.sh" 2>/dev/null; then note_unread "driver-missing $dpath"; continue; fi
-    hdr=$(bash "$record" --print-header "$dwork/driver.sh" 2> "$dwork/hdr.err" < /dev/null) || {
-        w=$(sed -n 's/^EVIDENCE-REFUSED //p' "$dwork/hdr.err" | head -n 1)
-        note_fail "$key: ${w:-header-invalid}"; continue; }
-    cls=$(printf '%s\n' "$hdr" | awk -F'\t' '$1 == "verify" { print $2 }')
-    mut=$(printf '%s\n' "$hdr" | awk -F'\t' '$1 == "mutate" { print $2 }')
-    if [ -z "$cls" ]; then note_fail "$key: driver has no '# verify:' line in its header"; continue; fi
-    case "$cls" in
-        fix|feature|refactor|data) ;;
-        macos-only|vm-only|operator:*) note_unread "waiver-not-judged $cls"; continue ;;
-        *) note_fail "$key: header-invalid verify ($cls)"; continue ;;
+while IFS=' ' read -r tag key verdict _ reason; do
+    [ "$tag" = evidence ] || continue
+    seen=1
+    case "$verdict" in
+        pass) pass_lines="$pass_lines${reason%% *} $key ${reason#* }$NL" ;;
+        not-required) nr_line="${nr_line:-$reason}" ;;
+        fail)
+            case "$reason" in
+                missing-evidence) note_fail "no driver: add or update scripts/evidence/drivers/<project>/<number>.sh for a title key" ;;
+                *) note_fail "$key: $reason" ;;
+            esac ;;
+        unread) note_unread "$reason" ;;
+        *) note_unread "$verdict $reason" ;;
     esac
-    classes="${classes:+$classes+}$cls"
-    if ! fits "$cls"; then note_fail "$key: class $cls does not fit title type $ttype"; continue; fi
-    if [ "$ui_path" -eq 1 ]; then note_unread "ui-not-judged"; continue; fi
-    if [ "$cls" = data ] && [ "$all_data" -ne 1 ]; then note_fail "$key: data needs data files only"; continue; fi
-    need_mutant=0
-    if [ "$cls" = refactor ]; then
-        if [ "$all_deleted" -eq 1 ]; then
-            [ -z "$mut" ] || { note_fail "$key: header-invalid mutate (a deletions-only PR has nothing to mutate)"; continue; }
-        else
-            [ -n "$mut" ] || { note_fail "$key: refactor needs a '# mutate: <path>:<line>' header line"; continue; }
-            grep -qxF -- "${mut%:*}" <<<"$runtime_present" || { note_fail "$key: mutate-invalid (${mut%:*} is not a changed runtime file)"; continue; }
-            need_mutant=1
-        fi
-    fi
-
-    if [ -n "$deadline_at" ]; then
-        ts=$(( 10#$deadline_at - $(date +%s) - K - R - T ))
-        [ "$ts" -le 60 ] || ts=60
-        if [ "$ts" -lt 20 ]; then note_unread "budget"; continue; fi
-        EVIDENCE_TIMEOUT_S=$ts
-    fi
-    git -C "$anchor" cat-file -e "$head^{commit}" 2>/dev/null || timeout 10 git -C "$anchor" fetch -q origin "$head" 2>/dev/null  # swallow-ok: a missing object ends as unread from record.sh  # gnu-ok: the helper refuses non-Linux platforms
-
-    pgids=""
-    case "$cls" in
-        data) sides="after1 after2" ;;
-        refactor) sides="before after1 after2"; [ "$need_mutant" -eq 0 ] || sides="$sides mutant" ;;
-        *) sides="before after1 after2" ;;
-    esac
-    for s in $sides; do
-        case "$s" in
-            before) exp=fails; [ "$cls" != refactor ] || exp=holds; run_side "$dwork/$s" "$key" before "$exp" "$base" ;;
-            after1|after2) run_side "$dwork/$s" "$key" after holds "$head" ;;
-            mutant) run_side "$dwork/$s" "$key" mutant fails "$head" --base "$base" --mutate "$mut" ;;
-        esac
-    done
-    wait
-    pgids=""
-
-    d_fail="" d_unread=""
-    for s in $sides; do
-        st=$(side_state "$dwork/$s")
-        case "$st" in
-            ok) ;;
-            fail) if [ "$s" = mutant ]; then d_fail="${d_fail:+$d_fail, }mutant did not fail"; else d_fail="${d_fail:+$d_fail, }$s claim mismatch"; fi ;;
-            unread:*) d_unread="${d_unread:+$d_unread, }${st#unread:}" ;;
-        esac
-    done
-    lock_ledger store_receipts
-    if [ -n "$d_fail" ]; then note_fail "$key: $d_fail"; continue; fi
-    if [ -n "$d_unread" ]; then note_unread "$d_unread"; continue; fi
-
-    a1="$dwork/after1/out"; a2="$dwork/after2/out"; b="$dwork/before/out"
-    why=""
-    cmp -s "$a1/transcript.txt" "$a2/transcript.txt" || why="nondeterministic: the two After transcripts differ"
-    [ -n "$why" ] || [ "$cls" != refactor ] || cmp -s "$b/transcript.txt" "$a1/transcript.txt" || why="nondeterministic: Before and After transcripts differ"
-    if [ -z "$why" ]; then
-        for tr in "$a1/transcript.txt" "$a2/transcript.txt" "$b/transcript.txt"; do
-            [ -f "$tr" ] || continue
-            for h in "$head" "$base" "${head:0:12}" "${base:0:12}"; do
-                ! grep -qF -- "$h" "$tr" || why="observable names a commit"
-            done
-        done
-    fi
-    if [ -z "$why" ]; then
-        while IFS= read -r p; do
-            [ -n "$p" ] || continue
-            case "$p" in *.sh|*.py|*.mjs|*.js|*.ts|*.tsx|*.jsx) ;; *) continue ;; esac
-            ! class_match darwin "$p" || continue
-            in_opened "$p" "$a1" || in_opened "$p" "$a2" || why="added file $p was never opened by the After run"
-        done <<EOF
-$runtime_added
-EOF
-    fi
-    if [ -z "$why" ] && [ "$cls" != data ]; then
-        if [ "$all_deleted" -eq 1 ]; then
-            any_in_opened "$runtime_deleted" "$b" || why="base never reached the deleted code"
-        else
-            any_in_opened "$runtime_present" "$a1" || why="the After run opened none of the changed runtime files"
-        fi
-    fi
-    if [ -z "$why" ] && [ "$cls" = fix ] && [ -n "$runtime_modified" ]; then
-        any_in_opened "$runtime_modified" "$b" || why="base never reached the changed code"
-    fi
-    if [ -z "$why" ] && [ "$cls" = data ] && [ -z "$runtime_present" ]; then
-        why="a deletions-only data PR leaves the After run nothing to read"
-    fi
-    if [ -z "$why" ] && [ "$cls" = data ]; then
-        while IFS= read -r p; do
-            [ -n "$p" ] || continue
-            in_opened "$p" "$a1" || in_opened "$p" "$a2" || why="data file $p was never opened by the After run"
-        done <<EOF
-$runtime_present
-EOF
-    fi
-    if [ -n "$why" ]; then note_fail "$key: $why"; continue; fi
-
-    case "$cls" in
-        data) detail="after holds x2" ;;
-        refactor) detail="before holds, after holds x2"; [ "$need_mutant" -eq 0 ] || detail="$detail, mutant fails" ;;
-        *) detail="before fails, after holds x2" ;;
-    esac
-    pass_lines="$pass_lines$cls $key ($detail)$NL"
-done <<EOF
-$drivers
-EOF
+done < "$scratch/verify.out"
+[ "$seen" -eq 1 ] || finish unread "" "verify-failed"
+classes=$(jq -r '[.[] | .cls // empty] | unique | join("+")' "$scratch/report.json" 2>/dev/null) || classes=""  # swallow-ok: the class column is a ledger label only
 
 [ -z "$fail_msg" ] || finish fail "$classes" "$fail_msg"
 [ -z "$unread_msg" ] || finish unread "$classes" "$unread_msg"
+if [ -z "$pass_lines" ] && [ -n "$nr_line" ]; then finish not-required "$classes" "${nr_line#evidence: }"; fi
 summary=$(printf '%s' "$pass_lines" | awk 'NF' | paste -sd';' - | sed 's/;/; /g')
 finish pass "$classes" "verified: $summary $(( $(date +%s) - start )) s"

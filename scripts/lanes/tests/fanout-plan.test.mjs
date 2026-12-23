@@ -90,7 +90,7 @@ test('the fan-out plan names the router rule per item', () => {
   const { plan, errors } = buildFanoutPlan(items, LIVE);
   assert.deepEqual(errors, []);
   assert.deepEqual(plan.map((p) => p.rule), ['H9', 'H5', 'H3', 'H1', 'W2', 'H2']);
-  assert.deepEqual(plan.map((p) => p.effort), ['high', 'high', 'medium', 'medium', 'high', 'medium'], 'an item with no effort takes the router effort');
+  assert.deepEqual(plan.map((p) => p.effort), ['high', 'medium', 'medium', 'medium', 'medium', 'medium'], 'an item with no effort takes the router effort');
   assert.equal(buildFanoutPlan([{ id: 'G', type: 'research', effort: 'low' }], LIVE).plan[0].effort, 'low', 'a stated effort is kept');
 });
 

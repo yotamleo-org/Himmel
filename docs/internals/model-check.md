@@ -2,7 +2,8 @@
 
 A chief commissions an isolated model-check worker/subagent to produce a
 bounded TLC report and a Mermaid statechart for a PR that changes `scripts/handover/queue-lock.sh` or
-`scripts/handover/chief-kit/succession-tracker.sh`. This is optional evidence,
+`scripts/handover/chief-kit/succession-tracker.sh`, or any source of a model in
+`scripts/qa/model-registry.json`. This is optional evidence,
 not a new merge gate. A clean report never replaces the judge: the with-skill
 arm of the trial missed the bug where an old token could delete a fresh queue lock, which the no-skill arm found.
 
@@ -88,11 +89,26 @@ bash scripts/handover/chief-kit/model-check-report.sh 123 queue-lock /absolute/s
 bash scripts/handover/chief-kit/model-check-report.sh 124 succession-tracker /absolute/scratch/Succession.tla /absolute/scratch/view.mjs
 ```
 
-The PR must touch the chosen target. Its head object must already be locally
-available; the chief handles that separately. The step never fetches, checks
-out, or executes PR code. It reads the target with `git show <head>:<path>`,
-copies it and the three model inputs, then checks the live PR head again before
-returning. A changed head makes the report stale and exits 2.
+The second argument is `queue-lock`, `succession-tracker` or a model id from the
+registry **at the PR head**, for example `queue-lock-release`. A model id takes
+the source paths of its entry. An unknown id exits 2 and lists the valid ids.
+The PR must touch the chosen target, or one source of the chosen model. Its head
+object, and for a model id its base commit, must already be locally
+available; the chief handles that separately. For a model id, local git decides
+which files the PR changes, because GitHub's list stops at 100 files, and the
+report says when the PR changes the registry itself. The step never fetches. It reads
+the sources with `git show <head>:<path>`, copies them and the three model
+inputs, then checks the live PR head again before returning. A changed head
+makes the report stale and exits 2.
+
+The two old target names never check out or execute PR code. A model id does:
+the report also runs `qa-model-replay.mjs` for that model, which runs the
+registry's suites from the PR head on private checkouts, without network where
+`bwrap` works and with the caller's own access where it does not (see
+[`blackbox-qa.md`](blackbox-qa.md#model-replay)). Do not run a model id on a
+change you do not trust there. Java (`JAVA`) and the pinned jar are the same.
+The replay takes the registry's own model files from the state bucket, not the
+`.tla` argument.
 
 Output is a new, non-overwriting directory under
 `<handover_root>/<user_slug>/himmel/model-check/pr-<number>-<full-head>-<target>.*`:
@@ -105,8 +121,17 @@ Output is a new, non-overwriting directory under
 - `chart.mmd`, when upstream can draw it. Above 500 states, upstream draws only
   counterexample paths; a clean large run may produce **no chart**, reported as
   `chart=none`, not a fabricated diagram.
-- `inputs/`: model, config, view and source snapshot; `output/`: raw compiler
+- `inputs/`: model, config, view and source snapshot (`source.sh`, or
+  `sources/` for a model id); `output/`: raw compiler
   artifacts, including TLC traces; `runner.log`: diagnostics even on failure.
+- `replay/bundle.json` and `replay.log`, for a model id.
+
+For a model id `report.md` has a **Real-code replay** section: model, verdict,
+reason, bundle path and full head. `MODEL-ONLY`, `INCONCLUSIVE` and `NOT-RUN`
+(no result at all) are not a product failure and not a pass. `PREEXISTING` is
+not a pass either. A report for an old target name only lists the model ids to
+use. The report calls the replay without `--pr`, and the replay calls the report
+only with an old target name, so the two cannot call each other in a loop.
 
 Every Java process (SANY, TLC reruns and chart drawing) has a **60-second hard
 wall-clock limit**, 512 MiB heap and two active processors. The whole compiler
@@ -114,9 +139,10 @@ has a 300-second limit. Timeout sends TERM, then KILL after 5 seconds per JVM
 or 10 seconds for the whole command. The compiler's 100,000-state rerun cap
 is not an exhaustive pass. No automatic retry or widening of constants occurs.
 
-Exit 0 means bounded checks hold; 1 means a counterexample; 2 means an error,
-stale head or an incomplete check (including unchecked/stopped checks or a
-report with no checked-rules section); 3 means Java
+Exit 0 means bounded checks hold, and for a model id that the replay answered
+`CLEAR-BOUNDED`; 1 means a counterexample, or a `CONFIRMED` replay; 2 means an
+error, stale head or an incomplete check (including unchecked/stopped checks, a
+report with no checked-rules section, or a replay that is not a pass); 3 means Java
 is absent and the feature stayed off. An exit 2 can still include a useful bug
 trace: do not mistake partial evidence for a clean result.
 
@@ -146,13 +172,11 @@ The rule "a ticket is In Progress only while a live owner holds it" has its own 
 `<bucket>/specs/models/ticket-ownership/`: `TicketOwnership.tla` with a `new.cfg` that holds
 (`InProgressImpliesOwner`, `NoStuckUnflagged`, `HeldLeavesInProgress`) and one `red-*.cfg` per rule that sets
 `RULE = "old"` (the date-based wait) and must fail that rule. `chart/` holds the one-ticket statechart (`chart.mmd`).
-It is not a PR evidence report, so `model-check-report.sh` (which needs a PR touching one of the two targets) is not
-used: run TLC directly with the jar `setup-statechart.sh --check` names
+For a PR that touches its sources, `model-check-report.sh <pr> ticket-ownership <absolute-model.tla> <absolute-view.mjs>` takes it as a model id. To check
+the model with no PR, run TLC directly with the jar `setup-statechart.sh --check` names
 (`java -cp <tla2tools.jar> tlc2.TLC -config new.cfg TicketOwnership.tla`), and draw the chart with the vendored
 `statechart` script under the same 60 s / 512 MiB limits. The model's code anchor is `status-drift.sh`: change the
 classification there and re-run all four configs.
 
-No third target is selected here. Next candidates, in order: the
-ci-orchestrator lease (expiry/renewal ownership), then RETASK nonce/single-writer
-handoff (authorization identity across succession). Each needs its own model
-and fidelity/replay evidence before adoption.
+No third old-style target name is added: a new model goes into
+`scripts/qa/model-registry.json` and is reported by its id.

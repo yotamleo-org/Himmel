@@ -40,11 +40,11 @@ function trackerIsExplicitlyNotJira(targetPath) {
   return t === 'local' || t === 'none';
 }
 
-function ctxForItem(item, answers, targetPath, scope, deadline) {
+function ctxForItem(item, answers, targetPath, scope, deadline, profile) {
   const resolvedTargetPath = item.id === 'luna-vault-scaffold'
     ? expandHome(answers.vault && answers.vault.path)
     : targetPath;
-  const ctx = { repoRoot: repoRoot(), targetPath: resolvedTargetPath, scope, env: process.env, jiraChain: item.id === 'jira-env-keys' && !trackerIsExplicitlyNotJira(targetPath) };
+  const ctx = { repoRoot: repoRoot(), targetPath: resolvedTargetPath, scope, profile, env: process.env, jiraChain: item.id === 'jira-env-keys' && !trackerIsExplicitlyNotJira(targetPath) };
   if (deadline !== null) ctx.deadline = deadline;
   return ctx;
 }
@@ -70,11 +70,14 @@ function launchGuardVerdict(dir) {
 function projectRows({ manifest, projectPath, itemIds, answers }) {
   const byId = new Map(manifest.items.map((it) => [it.id, it]));
   const deadline = probesLib.statusDeadline(process.env);
+  const recorded = stateLib.load().targets[path.resolve(projectPath)];
+  const profile = recorded && (recorded.profileSource === 'explicit' || recorded.profile === 'all')
+    ? recorded.profile : stateLib.recordedProfileCategory(answers);
   return itemIds.map((id) => {
     const item = byId.get(id);
     if (!item) return { id, actual: 'unknown', detail: 'not in the install manifest' };
     if (!fs.existsSync(projectPath)) return { id, actual: 'absent', detail: 'project folder is gone' };
-    const probe = probesLib.runProbe(item, ctxForItem(item, answers, projectPath, 'project', deadline));
+    const probe = probesLib.runProbe(item, ctxForItem(item, answers, projectPath, 'project', deadline, profile));
     return { id, actual: probe.actual, detail: probe.detail };
   });
 }
@@ -128,7 +131,7 @@ function statusReport({ manifest, scope, targetPath, answers, itemIds, state: pa
       });
       continue;
     }
-    const ctx = ctxForItem(item, answers, targetPath, scope, runDeadline);
+    const ctx = ctxForItem(item, answers, targetPath, scope, runDeadline, target.profile);
     const probe = probesLib.runProbe(item, ctx);
     let severity;
     let detail = probe.detail;

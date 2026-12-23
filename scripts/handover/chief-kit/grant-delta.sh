@@ -4,6 +4,15 @@
 # Usage: grant-delta.sh <pr> <from-head> <to-head> --reason <text> [--repo <owner/repo>]
 # Platform guard: POSIX bash 3.2+.
 set -uo pipefail
+case "${BASH_SOURCE[0]}" in */*) _csg_dir="${BASH_SOURCE[0]%/*}" ;; *) _csg_dir=. ;; esac
+_csg_lib="$_csg_dir/../../lib/chokepoint-seam-guard.sh"
+# shellcheck source=scripts/lib/chokepoint-seam-guard.sh
+# shellcheck disable=SC1091
+if ! { [ -r "$_csg_lib" ] && . "$_csg_lib"; }; then
+    echo "grant-delta: cannot load $_csg_lib - refusing" >&2
+    exit 96
+fi
+chokepoint_seam_guard scripts/handover/chief-kit/grant-delta.sh || exit 96
 
 usage() {
     echo "usage: grant-delta.sh <pr> <from-head> <to-head> --reason <text> [--repo <owner/repo>]" >&2
@@ -69,7 +78,13 @@ if ! [[ "$branch" =~ ^[a-z]+/[A-Za-z0-9._+-]+$ ]] || ! git check-ref-format --br
     echo "grant-delta: PR $PR head branch '$branch' is not a type/slug branch" >&2
     exit 12
 fi
-[ "$live_head" = "$TO" ] || { echo "grant-delta: $TO is not PR $PR's live head ($live_head); a grant for another head buys nothing" >&2; exit 15; }
+if [ "$live_head" = "$FROM" ]; then
+    [ "$(git -C "$PRIMARY" rev-parse --verify --quiet "${TO}^{commit}")" = "$TO" ] || { echo "grant-delta: PR $PR's live head is $FROM and $TO is not a local commit; a grant for another head buys nothing" >&2; exit 15; }
+    git -C "$PRIMARY" merge-base --is-ancestor "$FROM" "$TO" 2>/dev/null || { echo "grant-delta: PR $PR's live head is $FROM and $TO does not descend from it; a grant for another head buys nothing" >&2; exit 15; }
+elif [ "$live_head" != "$TO" ]; then
+    echo "grant-delta: PR $PR's live head ($live_head) is neither $FROM nor $TO; a grant for another head buys nothing" >&2
+    exit 15
+fi
 
 ROOT="$(go_resolve_root "$ANCHOR")" && [ -n "$ROOT" ] || { echo "grant-delta: cannot resolve the handover root" >&2; exit 3; }
 SCOPE="$(go_verdict_scope "$ANCHOR" "$VREPO")" && [ -n "$SCOPE" ] || { echo "grant-delta: cannot resolve this repo's verdict scope" >&2; exit 3; }
