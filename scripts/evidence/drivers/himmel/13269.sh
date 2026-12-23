@@ -17,7 +17,7 @@ none="$TMP/none"
 export HIMMELCTL_CACHE_DIR="$TMP/cache"
 export CODEX_BIN="$none" CLAUDE_BIN="$none"
 export HIMMEL_UPDATE_CLAUDE_BIN="$none"
-unset "${!HIMMEL_UPDATE_C@}" "${!HIMMEL_UPDATE_L@}" "${!HIMMEL_UPDATE_V@}"
+unset "${!HIMMEL_UPDATE_CH@}" "${!HIMMEL_UPDATE_L@}" "${!HIMMEL_UPDATE_V@}"
 mkdir -p "$HOME" "$CLAUDE_CONFIG_DIR" "$HIMMELCTL_CACHE_DIR"
 
 export SCRIPT="$repo/scripts/himmel-update.sh"
