@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # evidence: A Codex hook smoke run passes only when the witness of that same run names a project hook that fired; no witness, another run's witness, an unknown hook name, a removed hooks file or an untrusted folder exits non-zero and says which.
 # not-shown: a real billed codex exec turn, so it is unverified that codex exec honours the one-run folder trust override; the hook contract is at https://developers.openai.com/codex/hooks
+# verify: fix
 # mutate: scripts/codex/hook-smoke-demo.sh:298
 set -u
 
