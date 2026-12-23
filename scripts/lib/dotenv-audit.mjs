@@ -8,7 +8,6 @@ const NAMED_READERS = {
   'scripts/telegram/poller.ts': ['TELEGRAM_BOT_TOKEN', 'TELEGRAM_AUTO_ACTIONS'],
   'scripts/telegram/session-status.ts': ['TELEGRAM_BOT_TOKEN'],
   'scripts/observability/luna-sync-alert.ts': ['TELEGRAM_BOT_TOKEN'],
-  'scripts/alibaba/create-monitoring-key.ts': ['ALIBABA_QUOTA_AK', 'ALIBABA_QUOTA_SK'],
   'scripts/himmelctl/lib/install-engine.js': ['HIMMELCTL_SUDO_PASSWORD'],
   'scripts/luna/enrich-chat-notes.py': ['DEEPSEEK_API_KEY', 'OPENAI_API_KEY', 'ZAI_API_KEY', 'ANTHROPIC_API_KEY'],
 };

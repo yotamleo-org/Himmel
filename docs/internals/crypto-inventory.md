@@ -29,7 +29,6 @@ All are HMAC-SHA256 and quantum-safe.
 | `scripts/jira/src/release/ledger.ts` | Release-ledger row MAC |
 | `scripts/cr/ledger-amend-auth.js` | CR ledger amendment authorization |
 | `scripts/lib/go-gate.sh` | Chief GO MAC. HMAC is built by hand (RFC 2104) over `openssl dgst -sha256 -binary`, with a key from `openssl rand -hex 32`. |
-| `scripts/alibaba/create-monitoring-key.ts` | Alibaba Cloud API request signing (`ACS3-HMAC-SHA256`) |
 
 `scripts/lib/afk-sudo/approval_broker.py` computes TOTP codes with
 HMAC-SHA1 (RFC 6238). HMAC-SHA1 is still a sound MAC, and Grover's algorithm

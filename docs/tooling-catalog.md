@@ -1808,13 +1808,6 @@ Flags for hermetic testing: `--catalog-file`, `--endpoints-dir`,
 `--state-dir`, `--registry`, `--no-probe`. Test:
 `scripts/openrouter/test-free-watch.sh`. Relates to the critic rotation.
 
-## Alibaba quota-gauge monitoring key (`scripts/alibaba/create-monitoring-key.ts`)
-
-One-shot bootstrap that derives a SCOPED, read-only monitoring key
-(`CloudMonitorReadOnlyAccess`) from the operator's master Alibaba AK/SK, so a quota poll
-never holds account-level credentials. Idempotent; run with `bun scripts/alibaba/create-monitoring-key.ts`.
-Rerun it on monitoring-key rotation — never reuse the master pair for polling.
-
 ## Colab MCP stdio bridge (`scripts/colab/colab-mcp-stdio.py`)
 
 Stdlib Python Streamable HTTP + SSE MCP bridge for `https://colaboratory.googleapis.com/mcp` with in-memory ADC access-token refresh, OAuth/proxy token redaction, orphan-runtime journal reconciliation (`~/.himmel/state/colab-active-runtimes.json`), HTTP 502/503/504 + `DEADLINE_EXCEEDED` kernel reattach, and, for work wrapped in `ColabRuntimeSession` (the plain `--stdio` loop only forwards requests), guaranteed `delete_runtime` teardown of the lane's own runtime (any other active runtime fails the teardown by id and is never deleted). Test: `scripts/colab/test-colab-mcp-stdio.py`. Reference: [internals/colab-gpu-lane.md](internals/colab-gpu-lane.md).

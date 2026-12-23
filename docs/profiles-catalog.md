@@ -21,7 +21,7 @@ A route's model column is its resolved class (leaf, standard, deep, top); severa
 |---|---|---|---|---|---|---|---|
 | adopter-project | install | - | - | pluginSet: lean; lanes: - | - | - | `himmelctl install --from-profile docs/setup/profiles/adopter-project.install-profile.json` |
 | adopter-user | install | - | - | pluginSet: lean; lanes: - | - | - | `himmelctl install --from-profile docs/setup/profiles/adopter-user.install-profile.json` |
-| operator | install | - | - | pluginSet: lean; lanes: codex, hermes | - | - | `himmelctl install --from-profile docs/setup/profiles/operator.install-profile.json` |
+| operator | install | - | - | pluginSet: lean; lanes: codex | - | - | `himmelctl install --from-profile docs/setup/profiles/operator.install-profile.json` |
 | auditor | launch | - | - | enable: graphify@himmel; deny: Write, Edit, NotebookEdit | qmd | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh auditor)" --mcp-config "$(bash scripts/lanes/profile-settings.sh auditor --mcp-config)" --strict-mcp-config` |
 | bare | launch | - | - | enable: -; deny: - | - | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh bare)"` |
 | chief | launch | - | - | enable: -; deny: ScheduleWakeup, ReportFindings, SendFeedback, NotebookEdit, DesignSync, RemoteTrigger | qmd, himmel-bus | default | `claude --settings "$(bash scripts/lanes/profile-settings.sh chief)" --mcp-config "$(bash scripts/lanes/profile-settings.sh chief --mcp-config)" --strict-mcp-config` |
