@@ -30,7 +30,7 @@ On every `SessionEnd` event, a hook runs `scripts/hooks/end-session-wiki.sh`. It
 - `## Files Touched` lists the paths the session edited through its `Edit`, `Write`, `MultiEdit` and `NotebookEdit` tool calls (repo-relative where the path is inside the repo), then the first-parent commits made on the checked-out branch since the session started (``- commit `<hash>` `<subject>` ``, at most 20). Files someone else left dirty in the checkout are not listed, and `files_touched` counts only the paths. A commit made by another session in the same checkout during the window is listed too. A path the session tried to edit but the tool refused is listed as well.
 - Codex and Antigravity sessions keep the old Files Touched: the working-tree diff against `HEAD` at session end, with no commit lines, because the parser reads no edit calls from those transcripts. Their Summary is still the final turn.
 
-The note is delivered via the Obsidian Local REST API when an API key is available. If no key is found, or the REST PUT fails (e.g. Obsidian isn't running), the hook falls back to writing the note directly to the vault on disk. Obsidian picks up on-disk changes automatically, so capture works whether or not the plugin is up. With `"write_order": "disk-first"` (himmel's setting) the REST call is skipped and the note goes straight to disk, so a closed Obsidian is the normal case, not a degraded one.
+The hook writes the note straight into the vault folder on disk. It makes no HTTP call and reads no API key, so the Obsidian app does not need to be running.
 
 ## Flow — three separate pipelines (don't conflate them)
 
@@ -96,7 +96,7 @@ A note that stays `crystallized: false` is the valid mechanical baseline, **not*
 
 - **API lane off or no account** → refusal, exit 2, no fallback (see Mechanism).
 - **Concurrency cap** (`CRYSTALLIZE_MAX_CONCURRENCY`, default 2) never piles up N simultaneous lane calls for N simultaneous session-ends; over the cap → skip.
-- **Retry-read:** the live hook may have just written the note via the Obsidian REST API (async flush); the crystallizer retries the read a few times before giving up.
+- **Retry-read:** the crystallizer retries reading the note a few times before giving up.
 - **Already crystallized** → no-op.
 
 **Husk-skip (the empty-note gate).** A session with no salvageable content (no assistant text, no thinking/tool_use, no extracted commands) would render a content-free "Transcript unavailable" husk. The hook (and backfill) detect this (`HAS_CONTENT==0`; for a Codex or Antigravity session the live hook also needs `files_touched==0`, so a dirty checkout alone never forces a Claude Code husk, nor does a missing transcript) and **skip the write entirely**, logging `skipped: husk (no content)`. A thinking/tool-only session (real work, no final prose turn) is **not** a husk: its Summary surfaces the command activity instead.
@@ -164,12 +164,13 @@ Fields:
 | `enabled` | bool | `true` | `false` → hook exits 0 after logging `skipped: config disabled` |
 | `dry_run` | bool | `false` | `true` → render note to log file instead of writing to vault |
 | `min_duration_seconds` | int | `60` | Sessions shorter than this are skipped (prevents capturing accidental opens) |
-| `write_order` | string | `"rest-first"` | `"rest-first"` → PUT through the Obsidian REST API first, the on-disk write as its fallback (a failed PUT leaves a `DEGRADED` marker). `"disk-first"` → write the note straight into the vault folder, make no REST call and leave no `DEGRADED` marker: for a vault committed by the sweeper (`scripts/luna/vault-sweep-cadence.sh`) with Obsidian closed, where the REST API is never up. An unknown value is logged (`unknown write_order '<v>' (using rest-first)`) and behaves as `rest-first`. himmel ships `"disk-first"`. |
 | `crystallize` | bool | `true` | `false` → never spawn the LLM crystallizer; the mechanical note is the final note. himmel ships `false`. See [Crystallization](#crystallization-llm-upgrade). |
 | `crystallize_model` | string | _(absent)_ | Default model for the crystallizer (a model id string). Absent → the crystallizer's default model. A `CRYSTALLIZE_MODEL` env var set in the launching shell **overrides** the config value (per-session operator switch, e.g. `CRYSTALLIZE_MODEL=claude-sonnet-5-6 claude`). |
 | `crystallize_rules` | string | _(absent)_ | Path (a leading `~/` is expanded) to an operator rules/context file whose content is appended to the crystallizer prompt ("Additionally apply these operator rules…"). The file is **trusted operator input**: its content is interpolated verbatim into the crystallizer prompt, so only point it at a file you control. The content is wrapped between the literal delimiter lines `--- begin operator rules ---` and `--- end operator rules ---`, so a rules file whose own body contains those exact lines could confuse the prompt framing. Unreadable/missing → the crystallizer proceeds with no rules block (fail-open; the hook logs `crystallize_rules not readable`). Exported to the crystallizer as `CRYSTALLIZE_RULES_FILE`. |
 | `vault_path` | string | `""` | Absolute path (a leading `~/` is expanded) to the Obsidian vault this repo's sessions are captured into. Empty → fall back to `vault`, then `LUNA_VAULT_PATH` env, then the default. See [Choosing the target vault](#choosing-the-target-vault) below. |
 | `vault` | string | _(absent)_ | Vault **name** (not a path), e.g. `"salus"`. Distributable/safe to commit; resolved to a path per-machine (registry, then the `~/Documents/<name>` convention). An invalid or unresolvable name **skips** the capture rather than misrouting it. See [Choosing the target vault](#choosing-the-target-vault). |
+
+A saved `write_order` key (`"disk-first"` or `"rest-first"`) from an older config is ignored: every note is written to disk.
 
 Missing file → defaults applied (`enabled: true`, `dry_run: false`, `min_duration_seconds: 60`); `vault_path`/`vault` absent.
 
@@ -232,13 +233,13 @@ Every hook invocation appends one line: `[<UTC-ISO timestamp>] <message>`. Messa
 
 **Rotation:** when the log exceeds 1 MB, it is renamed to `<project-slug>.log.old` in the same directory (overwriting any prior `.log.old`) and a fresh log begins on the next write. Only the two most recent files (`.log` + `.log.old`) are retained.
 
-The degradation marker (`<project-slug>.degraded`) lives alongside the log in the same per-machine directory.
+A `<project-slug>.degraded` marker left in that directory by an older version of the hook is removed on the next successful write.
 
 ## Inspecting captured notes
 
 Notes live under `<luna-vault>/sessions/YYYY/MM/`. Default vault root: `$HOME/Documents/luna`, overridable per-repo with `vault_path` or `vault` in `.claude/end-session-wiki.json`, or globally with `LUNA_VAULT_PATH` (see [Choosing the target vault](#choosing-the-target-vault)).
 
-Search across captured sessions via the Obsidian MCP (on demand: launch with the `vault` mcp-profile, see `.claude/mcp-profiles/README.md`; the capture hook itself uses the REST API, not this MCP):
+Search across captured sessions via the Obsidian MCP (on demand: launch with the `vault` mcp-profile, see `.claude/mcp-profiles/README.md`; the capture hook does not use this MCP):
 
 ```
 mcp__obsidian-vault__obsidian_simple_search query:"end-session-wiki"

@@ -6,14 +6,14 @@
 #
 # Reads a SessionEnd or Stop JSON payload from stdin, gathers session metadata + a
 # verbatim slice of the transcript, renders a Markdown note matching the
-# schema in docs/luna/end-session-wiki-schema.md, and PUTs it into the
-# Luna Obsidian vault via the Local REST API.
+# schema in docs/luna/end-session-wiki-schema.md, and writes it into the
+# Luna vault folder on disk.
 #
 # Operational controls (#27): see docs/luna/end-session-wiki.md
 #   - Env opt-out:  CLAUDE_END_SESSION_WIKI=0 (or "false") skips silently.
 #   - Repo config:  $CLAUDE_PROJECT_DIR/.claude/end-session-wiki.json
-#                   { enabled, dry_run, min_duration_seconds, write_order }
-#   - Dry-run:      renders note to log file instead of vault HTTP PUT.
+#                   { enabled, dry_run, min_duration_seconds }
+#   - Dry-run:      renders note to log file instead of the vault.
 #   - Min duration: sessions shorter than min_duration_seconds are skipped.
 #   - Error isol.:  set +e + EXIT trap; any failure logs + EXITS 0.
 #   - Log:          ~/.claude/logs/end-session-wiki/<project-slug>.log
@@ -61,27 +61,6 @@ log_msg() {
         printf '[%s] %s\n' "$stamp" "$msg" >> "$LOG_PATH" 2>/dev/null
         chmod 600 "$LOG_PATH" 2>/dev/null
     } 2>/dev/null
-    return 0
-}
-
-flag_degraded_fallback() {
-    local code="$1" rel="$2" target="$3" outcome="${4:-disk}" stamp line b2
-    stamp="$(date -u +"%Y-%m-%dT%H:%M:%SZ" 2>/dev/null || echo '?')"
-    if [ "$outcome" = "lost" ]; then
-        line="[${stamp}] end-session-wiki DATA LOST: REST PUT (HTTP ${code}) AND the on-disk fallback BOTH failed — ${rel} (target ${target}) was written NOWHERE. See ${LOG_PATH}."
-        b2="!! Session note ${rel} was saved NOWHERE — REST PUT (HTTP ${code}) AND the on-disk fallback FAILED. The note is LOST. See ${LOG_PATH}."
-    else
-        line="[${stamp}] end-session-wiki DEGRADED: note went to DISK ONLY (HTTP ${code}) — REST API unreachable or all vault keys rejected. ${rel} in ${target} did NOT reach the live vault."
-        b2="!! Session note saved to DISK ONLY: ${rel} (in ${target}) — it did NOT sync through the live vault."
-    fi
-    {
-        (umask 077; mkdir -p "$LOG_DIR") 2>/dev/null
-        printf '%s\n' "$line" > "$DEGRADED_MARKER_PATH" 2>/dev/null
-        chmod 600 "$DEGRADED_MARKER_PATH" 2>/dev/null
-    } 2>/dev/null
-    printf '!! end-session-wiki: Obsidian REST API unreachable / all vault keys rejected (HTTP %s).\n' "$code" >&2
-    printf '%s\n' "$b2" >&2
-    printf '!! Marker: %s\n' "$DEGRADED_MARKER_PATH" >&2
     return 0
 }
 
@@ -190,7 +169,7 @@ trap '__on_signal 1' HUP
 
 
 if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "end-session-wiki.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
-for dep in jq curl git; do
+for dep in jq git; do
     if ! command -v "$dep" >/dev/null 2>&1; then
         log_msg "ERROR: missing required dep: $dep"
         HOOK_OK=1
@@ -213,7 +192,6 @@ CFG_MIN_DUR=60
 CFG_CRYSTALLIZE="true"
 CFG_CRYSTALLIZE_MODEL=""
 CFG_CRYSTALLIZE_RULES=""
-CFG_WRITE_ORDER="rest-first"
 if [ -r "$CONFIG_PATH" ]; then
     parsed="$(jq -r '
         [
@@ -222,8 +200,7 @@ if [ -r "$CONFIG_PATH" ]; then
             (if has("min_duration_seconds") then .min_duration_seconds else 60 end | tostring),
             (if has("crystallize") then .crystallize else true end | tostring),
             (if has("crystallize_model") then .crystallize_model else "" end | tostring),
-            (if has("crystallize_rules") then .crystallize_rules else "" end | tostring),
-            (if has("write_order") then .write_order else "rest-first" end | tostring)
+            (if has("crystallize_rules") then .crystallize_rules else "" end | tostring)
         ] | @tsv
     ' "$CONFIG_PATH" 2>/dev/null)"
     if [ -n "$parsed" ]; then
@@ -233,7 +210,6 @@ if [ -r "$CONFIG_PATH" ]; then
         CFG_CRYSTALLIZE="$(printf '%s' "$parsed" | cut -f4)"
         CFG_CRYSTALLIZE_MODEL="$(printf '%s' "$parsed" | cut -f5)"
         CFG_CRYSTALLIZE_RULES="$(printf '%s' "$parsed" | cut -f6)"
-        CFG_WRITE_ORDER="$(printf '%s' "$parsed" | cut -f7)"
     else
         log_msg "config parse failed (using defaults): $CONFIG_PATH"
     fi
@@ -638,156 +614,14 @@ if [ "$CFG_DRY_RUN" = "true" ]; then
     exit 0
 fi
 
-_esw_read_apikey() {
-    [ -r "$1" ] || { printf ''; return 0; }
-    jq -r '.apiKey // empty' "$1" 2>/dev/null || true
-}
-
-SIBLING_KEYS=()
-ESW_PRIMARY_KEY=""
-_esw_sib_add() {
-    local k="$1" e
-    [ -n "$k" ] || return 0
-    [ "$k" = "$ESW_PRIMARY_KEY" ] && return 0
-    if [ "${#SIBLING_KEYS[@]}" -gt 0 ]; then
-        for e in "${SIBLING_KEYS[@]}"; do [ "$e" = "$k" ] && return 0; done
-    fi
-    SIBLING_KEYS+=("$k")
-}
-
-_esw_collect_sibling_keys() {
-    SIBLING_KEYS=()
-    ESW_PRIMARY_KEY="$1"
-    local vals vp base up d
-    if [ -r "${HOME}/.claude/luna-vaults.json" ]; then
-        vals="$(jq -r '(.vaults // {}) | to_entries[] | .value | select(type == "string")' "${HOME}/.claude/luna-vaults.json" 2>/dev/null || true)"
-        if [ -n "$vals" ]; then
-            while IFS= read -r vp; do
-                [ -n "$vp" ] || continue
-                # shellcheck disable=SC2088
-                case "$vp" in "~/"*) vp="$HOME/${vp#\~/}" ;; esac
-                _esw_sib_add "$(_esw_read_apikey "${vp}/.obsidian/plugins/obsidian-local-rest-api/data.json")"
-            done <<< "$vals"
-        fi
-    fi
-    base="${HOME}/Documents"
-    if [ ! -d "$base" ] && [ -n "${USERPROFILE:-}" ] && command -v cygpath >/dev/null 2>&1; then
-        up="$(cygpath -u "$USERPROFILE" 2>/dev/null)"
-        [ -n "$up" ] && [ -d "$up/Documents" ] && base="$up/Documents"
-    fi
-    if [ -d "$base" ]; then
-        for d in "$base"/*/; do
-            [ -d "$d" ] || continue
-            _esw_sib_add "$(_esw_read_apikey "${d}.obsidian/plugins/obsidian-local-rest-api/data.json")"
-        done
-    fi
-}
-
-case "$CFG_WRITE_ORDER" in
-    disk-first)
-        if write_note_to_file "$ABS_PATH" "$MARKDOWN"; then
-            log_msg "wrote (local fs, disk-first) ${REL_PATH}"
-            WROTE=1
-            spawn_crystallizer
-            rm -f "$DEGRADED_MARKER_PATH" 2>/dev/null || true
-        else
-            log_msg "ERROR: local fs write failed: $ABS_PATH"
-            _esw_release_early "$SESSION_ID"
-        fi
-        HOOK_OK=1
-        exit 0
-        ;;
-    rest-first) ;;
-    *) log_msg "unknown write_order '${CFG_WRITE_ORDER}' (using rest-first)" ;;
-esac
-
-API_KEY="${OBSIDIAN_API_KEY:-}"
-if [ -z "$API_KEY" ]; then
-    PLUGIN_DATA="${VAULT_ROOT}/.obsidian/plugins/obsidian-local-rest-api/data.json"
-    if [ -r "$PLUGIN_DATA" ]; then
-        API_KEY="$(jq -r '.apiKey // empty' "$PLUGIN_DATA" 2>/dev/null || true)"
-    fi
+if write_note_to_file "$ABS_PATH" "$MARKDOWN"; then
+    log_msg "wrote (local fs) ${REL_PATH}"
+    WROTE=1
+    spawn_crystallizer
+    rm -f "$DEGRADED_MARKER_PATH" 2>/dev/null || true
+else
+    log_msg "ERROR: local fs write failed: $ABS_PATH"
+    _esw_release_early "$SESSION_ID"
 fi
-if [ -z "$API_KEY" ]; then
-    if write_note_to_file "$ABS_PATH" "$MARKDOWN"; then
-        log_msg "wrote (local fs, no api key) ${REL_PATH}"
-        WROTE=1
-        spawn_crystallizer
-    else
-        log_msg "ERROR: local fs write failed: $ABS_PATH"
-        _esw_release_early "$SESSION_ID"
-    fi
-    HOOK_OK=1
-    exit 0
-fi
-
-BASE_URL="${OBSIDIAN_API_URL:-https://127.0.0.1:27124}"
-
-ENCODED_REL=""
-IFS='/' read -ra SEGMENTS <<< "$REL_PATH"
-for seg in "${SEGMENTS[@]}"; do
-    enc="$(jq -rn --arg v "$seg" '$v|@uri')"
-    if [ -z "$ENCODED_REL" ]; then
-        ENCODED_REL="$enc"
-    else
-        ENCODED_REL="${ENCODED_REL}/${enc}"
-    fi
-done
-ENDPOINT="${BASE_URL}/vault/${ENCODED_REL}"
-
-CURL_TIMEOUT_OPTS=(--connect-timeout 5 --max-time 30)
-
-_esw_put_note() {
-    curl -sk "${CURL_TIMEOUT_OPTS[@]}" -o /dev/null -w '%{http_code}' \
-        -X PUT \
-        -H "Authorization: Bearer $1" \
-        -H "Content-Type: text/markdown" \
-        --data-binary "$MARKDOWN" \
-        "$ENDPOINT" 2>/dev/null || echo "000"
-}
-
-START_MS="$(date +%s%3N 2>/dev/null || echo 0)"
-HTTP_CODE="$(_esw_put_note "$API_KEY")"
-
-if [ "$HTTP_CODE" = "401" ]; then
-    _esw_collect_sibling_keys "$API_KEY"
-    if [ "${#SIBLING_KEYS[@]}" -gt 0 ]; then
-        SIB_IDX=0
-        for _sk in "${SIBLING_KEYS[@]}"; do
-            SIB_IDX=$((SIB_IDX + 1))
-            HTTP_CODE="$(_esw_put_note "$_sk")"
-            case "$HTTP_CODE" in
-                200|201|204) log_msg "PUT recovered with a sibling vault key (candidate ${SIB_IDX}/${#SIBLING_KEYS[@]})"; break ;;
-                401) continue ;;
-                *) break ;;
-            esac
-        done
-    fi
-fi
-END_MS="$(date +%s%3N 2>/dev/null || echo 0)"
-case "${START_MS}:${END_MS}" in
-    *[!0-9:]*) ELAPSED=0 ;;
-    *) ELAPSED=$((END_MS - START_MS)) ;;
-esac
-
-if [ "$HTTP_CODE" != "200" ] && [ "$HTTP_CODE" != "201" ] && [ "$HTTP_CODE" != "204" ]; then
-    if write_note_to_file "$ABS_PATH" "$MARKDOWN"; then
-        log_msg "PUT $ENDPOINT returned HTTP $HTTP_CODE; wrote (local fs fallback) ${REL_PATH}"
-        flag_degraded_fallback "$HTTP_CODE" "$REL_PATH" "$VAULT_ROOT" disk
-        WROTE=1
-        spawn_crystallizer
-    else
-        log_msg "ERROR: PUT $ENDPOINT HTTP $HTTP_CODE and local fs fallback failed: $ABS_PATH"
-        flag_degraded_fallback "$HTTP_CODE" "$REL_PATH" "$VAULT_ROOT" lost
-        _esw_release_early "$SESSION_ID"
-    fi
-    HOOK_OK=1
-    exit 0
-fi
-
-rm -f "$DEGRADED_MARKER_PATH" 2>/dev/null || true
-log_msg "wrote ${REL_PATH} (${ELAPSED}ms)"
-WROTE=1
-spawn_crystallizer
 HOOK_OK=1
 exit 0
