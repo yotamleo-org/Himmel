@@ -65,10 +65,16 @@ test("a line with no console goes to default_chief, never to the newest chief", 
   await deliver(r, msg("what is blocking the release?"));
   expect(inbox(r, OTHER)).toContain("] what is blocking the release?");
   expect(inbox(r, NAME)).toBe("");
+});
+
+test("with no default_chief the plain line goes to routeToConsole, which picks the chief", async () => {
   const none = bridge();
+  rmSync(join(none, "consoles"), { recursive: true, force: true });
   const { replies } = await deliver(none, msg("anyone?"), ROUTES(null));
-  expect(inbox(none, NAME) + inbox(none, OTHER)).toBe("");
-  expect(replies.join("\n")).toContain("telegram.default_chief is not set");
+  expect(replies.join("\n")).toBe("⚠️ no live chief — nothing was sent.");
+  const live = bridge();
+  await deliver(live, msg("anyone?"), ROUTES(null));
+  expect(inbox(live, OTHER)).toContain("] anyone?\n");
 });
 
 test("/go, /push, /halt and /chiefs in a reply chat do nothing", async () => {

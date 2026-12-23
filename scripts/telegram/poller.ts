@@ -787,7 +787,7 @@ async function queueGroupFallback(root: string, out: { text?: string; fallback_c
 const GROUP_SEND_TRIES = 3;
 type GroupOut = { text?: string; kind?: unknown; console?: string; reply_to_message_id?: number; markup?: object; format?: boolean; fallback_chat?: unknown; fallback_group?: unknown; fallback_console?: unknown };
 async function sendRerouted(root: string, chat: number, out: GroupOut, send: SendFn, sleep: (ms: number) => Promise<void>, react?: ReactDeps): Promise<void | number> {
-  if ("reaction" in out) return sendReaction(out, send, react);
+  if ("reaction" in out) return sendReaction(out, chat, send, react);
   const dm = out.fallback_chat;
   if (typeof dm !== "number" || !Number.isSafeInteger(dm) || dm <= 0) return send(chat, out.text ?? "", out.reply_to_message_id, out.markup, out.format === true);
   let cause = "";
@@ -809,8 +809,8 @@ async function sendRerouted(root: string, chat: number, out: GroupOut, send: Sen
 }
 
 export type ReactDeps = { allowed: (chat: number) => boolean; send: (chat: number, messageId: number, emoji: string) => Promise<boolean> };
-async function sendReaction(row: { reaction?: unknown; chat?: unknown; message_id?: unknown }, send: SendFn, react?: ReactDeps): Promise<void> {
-  const { reaction: emoji, chat, message_id: id } = row;
+async function sendReaction(row: { reaction?: unknown; chat?: unknown; message_id?: unknown }, own: number, send: SendFn, react?: ReactDeps): Promise<void> {
+  const { reaction: emoji, message_id: id } = row, chat = "chat" in row ? row.chat : own;
   if (typeof emoji !== "string" || !emoji || emoji.length > 16 || typeof chat !== "number" || !Number.isSafeInteger(chat) || typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0 || !react?.allowed(chat)) {
     logRedacted("[poller] a reaction row was dropped: malformed, or its chat is not one the bridge allows");
     return;

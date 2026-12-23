@@ -4354,6 +4354,15 @@ test("a reaction row changes the mark and sends no text; a bad or foreign one is
   expect(texts).toEqual(["first", "last"]);
 });
 
+test("a reaction row without a chat marks the message in the outbox's own chat", async () => {
+  const r = root(), calls: unknown[] = [], texts: string[] = [];
+  await appendOutboxLine(r, 7, { reaction: "👌", message_id: 5 });
+  await writeMeta(r, "__chat__", { chat_id: 7, status: "idle", last_run_pid: null, last_run_at: null, task_name: null, retry_at: null });
+  await flushOutboxes(r, async (_c, text) => { texts.push(text); }, undefined, undefined, react(true, calls));
+  expect(calls).toEqual([[7, 5, "👌"]]);
+  expect(texts).toEqual([]);
+});
+
 test("a chat that refuses the reaction gets one short line instead, once", async () => {
   const r = root(), calls: unknown[] = [], texts: [string, number | undefined][] = [];
   await appendOutboxLine(r, 7, { reaction: "👌", chat: 7, message_id: 5 });

@@ -37,11 +37,8 @@ function mediaLine(msg: ReplyChatMsg, text: string): string {
 const CHIEF_ALIAS = /^chief:[A-Za-z0-9_.-]+$/i;
 
 export async function toDefaultChief(root: string, chief: string | null, msg: { from: number; chat_id: number; reply_to_message_id?: number; reply_to_text?: string }, text: string, reply: ConsoleReplyFn): Promise<void> {
-  if (!chief) {
-    try { await reply(msg.chat_id, "⚠️ this line names no chief and telegram.default_chief is not set in ~/.himmel/config.json — nothing was sent."); } catch {}
-    return;
-  }
-  const route = CHIEF_ALIAS.test(chief) ? { kind: "console" as const, name: "", text: `${chief} ${text}` } : { kind: "console" as const, name: chief, text, thread: true };
+  const route = !chief ? { kind: "console" as const, name: "", text }
+    : CHIEF_ALIAS.test(chief) ? { kind: "console" as const, name: "", text: `${chief} ${text}` } : { kind: "console" as const, name: chief, text, thread: true };
   await routeToConsole(root, msg, route, reply);
 }
 
