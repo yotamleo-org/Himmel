@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # evidence: A "Needs you:" reply from the T3 thread the live-chief pointer names posts one chief-ask with that thread as sender and without owed or doc flags; the same ask again posts nothing, a worker thread posts nothing, and without a pointer nothing is posted and the run says so.
-# not-shown: a real Telegram message and a reply landing in a live T3 thread, which need the running bridge with its live-chief pointer
+# verify: feature
+# not-shown: a real Telegram message (https://core.telegram.org/bots/api#sendmessage) and a reply landing in a live T3 thread, which need the running bridge with its live-chief pointer
 # mutate: scripts/handover/chief-kit/ask-mirror.sh::[ "$(live_thread)" = "$own" ] || exit 0
 set -u
 
