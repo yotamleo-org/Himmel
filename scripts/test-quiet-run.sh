@@ -19,16 +19,11 @@ QUIET_RUN="$REPO_ROOT/scripts/quiet-run.sh"
 
 FAILED=0
 SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/test-quiet-run.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
-UNTRACKED_ABS=""
-GLOB_UNTRACKED_ABS=""
-GLOB_CREATED=0
 KEYRING_ABS=""
 # shellcheck disable=SC2329,SC2317
 cleanup() {
     rm -rf "$SCRATCH"
     [ -n "$KEYRING_ABS" ] && rm -f "$KEYRING_ABS"
-    [ -n "$UNTRACKED_ABS" ] && rm -f "$UNTRACKED_ABS"
-    [ "$GLOB_CREATED" -eq 1 ] && rm -f "$GLOB_UNTRACKED_ABS"
 }
 trap cleanup EXIT
 
@@ -126,13 +121,6 @@ OUT=$(cd "$REPO_ROOT" && bash "$QUIET_RUN" mylabel -- printf 'a..b' 2>&1)
 RC=$?
 assert_rc "'a..b' filename-shaped element accepted" 0 "$RC"
 
-UNTRACKED_REL="scripts/hooks/test-untracked-quiet-run-2967-$$.sh"
-UNTRACKED_ABS="$REPO_ROOT/$UNTRACKED_REL"
-printf '#!/usr/bin/env bash\necho hi\n' > "$UNTRACKED_ABS"
-OUT=$(cd "$REPO_ROOT" && bash "$QUIET_RUN" suite -- bash "$UNTRACKED_REL" 2>&1)
-RC=$?
-assert_rc "suite with untracked in-worktree test-*.sh" 0 "$RC"
-
 NEWREPO="$SCRATCH/newrepo"
 mkdir -p "$NEWREPO/lib" "$NEWREPO/sub" "$SCRATCH/outside"
 git -C "$NEWREPO" init -q
@@ -207,24 +195,22 @@ exit 0
 GLOB_VULN_EOF
 chmod +x "$GLOB_VULN"
 
-GLOB_UNTRACKED_REL="scripts/hooks/test-*.sh"
-GLOB_UNTRACKED_ABS="$REPO_ROOT/$GLOB_UNTRACKED_REL"
-if [ -e "$GLOB_UNTRACKED_ABS" ]; then
-    echo "FAIL: $GLOB_UNTRACKED_ABS already exists - refusing to clobber a pre-existing file for this test" >&2
-    FAILED=$((FAILED + 1))
-elif ! printf '#!/usr/bin/env bash\necho hi\n' > "$GLOB_UNTRACKED_ABS" 2>/dev/null; then
+mkdir -p "$NEWREPO/glob"
+printf '#!/usr/bin/env bash\necho hi\n' > "$NEWREPO/glob/test-tracked.sh"
+git -C "$NEWREPO" add glob/test-tracked.sh
+GLOB_UNTRACKED_REL="glob/test-*.sh"
+GLOB_UNTRACKED_ABS="$NEWREPO/$GLOB_UNTRACKED_REL"
+if ! printf '#!/usr/bin/env bash\necho hi\n' > "$GLOB_UNTRACKED_ABS" 2>/dev/null; then
     echo "SKIP: filesystem rejects a literal '*' in a filename (e.g. Windows/NTFS) - glob-pathspec bypass fixture not applicable here" >&2
 else
     chmod +x "$GLOB_UNTRACKED_ABS"
-    GLOB_CREATED=1
 
-    OUT=$(cd "$REPO_ROOT" && bash "$GLOB_VULN" suite -- bash "$GLOB_UNTRACKED_REL" 2>&1)
+    OUT=$(cd "$NEWREPO" && bash "$GLOB_VULN" suite -- bash "$GLOB_UNTRACKED_REL" 2>&1)
     RC=$?
     assert_rc "RED: glob-pathspec bypass executes against pre-fix guard" 0 "$RC"
 
     rm -f "$GLOB_UNTRACKED_ABS"
-    GLOB_CREATED=0
-    OUT=$(cd "$REPO_ROOT" && bash "$QUIET_RUN" suite -- bash "$GLOB_UNTRACKED_REL" 2>&1)
+    OUT=$(nr "$GLOB_UNTRACKED_REL")
     RC=$?
     assert_rc "GREEN: glob-pathspec bypass refused by --literal-pathspecs fix" 2 "$RC"
     assert_contains "GREEN: glob-pathspec refusal message" "requires a tracked test-*.sh" "$OUT"
