@@ -75,7 +75,7 @@ code=$?
 after=$(tree_on_disk after) || die "cannot hash the checkout after the suites"
 
 encoded() {
-    if [ -f "$1" ]; then base64 <"$1" | tr -d '\n' | jq -Rs .; else echo null; fi >"$run/$2.json"
+    if [ -f "$1" ]; then base64 <"$1" | tr -d '\n' | jq -Rs .; else echo null; fi >"$run/$2.json" # read-sink-ok: every caller names a file the guest's own runner wrote under $result
 }
 encoded "$result/log" log && encoded "$result/manifest" manifest && encoded "$result/canary.status" status &&
     encoded "$result/fail-logs/.run-complete" complete && encoded "$result/fail-logs/skip-passes.txt" skips &&
