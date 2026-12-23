@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # evidence: One `owe.sh replace` hands an owed row to another owner: the new row keeps the ticket key, the old row is closed and names it, and no other row stays open.
 # verify: fix
-# mutate: scripts/handover/chief-kit/owe.sh::KEY="$(printf '%s' "$old" | jq -r '.key // ""')" || exit 4
-# not-shown: the lock under two writers at once and a write cut by a full disk (https://man7.org/linux/man-pages/man2/flock.2.html)
+# mutate: scripts/handover/chief-kit/owe.sh::"$old" | jq -r '.key // ""')" || exit 4
+# not-shown: the lock under two writers at once and a write cut by a full disk (https://man7.org)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
