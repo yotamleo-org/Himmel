@@ -1,17 +1,18 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { createServer } from 'node:net';
-import { join } from 'node:path';
+import { createConnection, createServer } from 'node:net';
+import { join, relative } from 'node:path';
 import { test } from 'node:test';
 import { put, repoWith, scratch, station } from './qa-fixtures.mjs';
-import { HERE, blobOf, git, runBounded } from './qa-lib.mjs';
+import { HERE, blobOf, cleanEnv, git, runBounded } from './qa-lib.mjs';
 import * as runner from './qa-model-replay.mjs';
 import { validateBundle } from './qa-verdict.mjs';
 import { auditBucket, loadRegistry, modelsFor, saveRegistry, sourcesOf } from './qa-registry.mjs';
 import * as side from './qa-replay-side.mjs';
 import { classifyTlc } from './qa-tlc.mjs';
+import { serveProxy } from './qa-install-proxy.mjs';
 
 const GOOD = { 'thing.sh': 'echo good\n', 'test-thing.sh': 'test "$(bash thing.sh)" = good || { echo "FAIL thing is not good"; exit 1; }\n' };
 const BAD = { 'thing.sh': 'echo bad\n' };
@@ -353,9 +354,9 @@ test('the install sandbox has no home and cannot write outside its run directory
   const old = process.env.HOME;
   process.env.HOME = home;
   let box;
-  try { box = sandbox({ writable: [run], readable: [], network: true }); } finally { process.env.HOME = old; }
+  try { box = sandbox({ writable: [run], readable: [] }); } finally { process.env.HOME = old; }
   if (box === null) { t.skip('bwrap does not run here'); return; }
-  const r = spawnSync(box[0], [...box.slice(1), 'sh', '-c', '[ ! -e "$1" ] && [ ! -e "$2/.npmrc" ] && { [ -z "$4" ] || [ -r /etc/resolv.conf ]; } && echo x >"$3/in" && ! echo x 2>/dev/null >/etc/qa-test', 'sh', secret, home, run, existsSync('/etc/resolv.conf') ? 'dns' : ''], { encoding: 'utf8' });
+  const r = spawnSync(box[0], [...box.slice(1), 'sh', '-c', '[ ! -e "$1" ] && [ ! -e "$2/.npmrc" ] && echo x >"$3/in" && ! echo x 2>/dev/null >/etc/qa-test', 'sh', secret, home, run], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   assert.equal(existsSync(join(run, 'in')), true);
 });
@@ -473,4 +474,118 @@ test('the git directory a hook exports does not reach the git calls of these tes
   const r = spawnSync(process.execPath, ['--input-type=module', '-e', code, join(HERE, 'qa-fixtures.mjs'), join(dir, 'fixture')], { encoding: 'utf8', env: { ...process.env, GIT_DIR: join(dir, 'caller', '.git') } });
   const count = (repo) => git(join(dir, repo), ['rev-list', '--count', 'HEAD']);
   assert.deepEqual([r.status, count('caller'), count('fixture')], [0, '1', '2'], r.stderr);
+});
+
+test('a suite that floods its log is stopped with the log at the limit, and its failure lines confirm nothing', async (t) => {
+  const dir = scratch(t);
+  const pipe = join(dir, 'held');
+  assert.equal(spawnSync('mkfifo', [pipe]).status, 0);
+  const closed = readFile(pipe, 'utf8');
+  const log = join(dir, 'log');
+  const r = await runBounded(['bash', '-c', 'exec 3>held; (sleep 3; echo survived >&3) & echo "FAIL early"; cat /dev/zero'], { cwd: dir, env: cleanEnv(), timeoutS: 5, log, logLimit: 100_000 });
+  assert.deepEqual([r.logLimitHit, r.timedOut, r.exit, statSync(log).size, await closed], [true, false, null, 100_000, '']);
+  const got = classifyReplay(r, /^\s*FAIL\b/);
+  assert.deepEqual([got.outcome, got.infra], ['error', 'replay-error']);
+  assert.match(got.lines.join(), /log limit/);
+  assert.equal(classifyTlc({ ...r, exit: 12, output: 'Invariant X is violated' }).infra, 'tlc-error');
+});
+
+test('a replay over the log limit is INCONCLUSIVE, and so is a TLC run over it, never a witness', (t) => {
+  const noisy = { ...GOOD, 'test-thing.sh': '[ "$(bash thing.sh)" = good ] && exit 0\necho "FAIL thing is not good"; head -c 17000000 /dev/zero; exit 1\n' };
+  const suite = replay(t, [noisy, BAD]);
+  assert.deepEqual([suite.status, suite.result?.verdict, suite.bundle?.infra], [2, 'INCONCLUSIVE', 'replay-error'], suite.stderr);
+  assert.match(suite.bundle.reason, /log limit/);
+  const tlc = replay(t, [GOOD, NOTE], { main: 'floods' });
+  assert.deepEqual([tlc.status, tlc.result?.verdict, tlc.bundle?.infra], [2, 'INCONCLUSIVE', 'tlc-error'], tlc.stderr);
+});
+
+function fakeNpm(t, body) {
+  const dir = scratch(t);
+  const bin = put(dir, 'bin/npm', `#!/usr/bin/env node\n${body}\n`);
+  chmodSync(bin, 0o755);
+  const old = { PATH: process.env.PATH, HOME: process.env.HOME };
+  process.env.PATH = `${join(dir, 'bin')}:${old.PATH}`;
+  process.env.HOME = join(dir, 'home');
+  t.after(() => Object.assign(process.env, old));
+  return dir;
+}
+
+const listening = async (t, address, onConnection = (c) => c.end()) => {
+  const server = createServer(onConnection);
+  await new Promise((ok) => server.listen(address, ok));
+  t.after(() => server.close());
+  return server;
+};
+
+const PROBES = `
+const net = require('node:net');
+const proxy = new URL(process.env.npm_config_https_proxy);
+const answer = (name, opts, send) => new Promise((done) => {
+  let got = '';
+  const c = net.connect(opts, () => send && c.write(send));
+  c.on('data', (d) => { got += d; if (got.includes('registry-banner')) c.destroy(); });
+  c.on('error', (e) => { got = e.code; });
+  c.on('close', () => { console.log(name + ' ' + got.replace(/\\s+/g, ' ')); done(); });
+});
+const through = (name, target, verb = 'CONNECT') => answer(name, { host: proxy.hostname, port: proxy.port }, verb + ' ' + target + ' HTTP/1.1\\r\\nHost: x\\r\\nConnection: close\\r\\n\\r\\n');
+`;
+
+test('the boxed install reaches the public registry and nothing else', async (t) => {
+  if (sandbox({ writable: [], readable: [] }) === null) { t.skip('bwrap does not run here'); return; }
+  const local = await listening(t, { port: 0, host: '127.0.0.1' });
+  const port = local.address().port;
+  const registry = await listening(t, { port: 0, host: '127.0.0.1' }, (c) => c.end('registry-banner'));
+  const abstract = `qa-replay-${process.pid}`;
+  await listening(t, `\0${abstract}`);
+  const dir = fakeNpm(t, `${PROBES}
+(async () => {
+  await answer('direct-local', { host: '127.0.0.1', port: ${port} });
+  await answer('direct-abstract', { path: '\\0${abstract}' });
+  await through('loopback', '127.0.0.1:${port}');
+  await through('localhost', 'localhost:443');
+  await through('other-host', 'example.org:443');
+  await through('other-port', 'registry.npmjs.org:80');
+  await through('plain-get', 'http://registry.npmjs.org/', 'GET');
+  await through('registry', 'registry.npmjs.org:443');
+  process.exit(1);
+})();`);
+  const repo = join(dir, 'repo');
+  const work = join(dir, 'w'.repeat(100));
+  mkdirSync(work);
+  const [head] = repoWith(repo, [GOOD]);
+  const upstream = { dial: () => createConnection(registry.address().port, '127.0.0.1') };
+  const [step] = await direct(t, { repo, base: null, head, work, upstream, settings: { breach: '^FAIL', timeout_s: 60 } }, { replay: [{ cmd: ['true'], npm: true }] });
+  assert.deepEqual(step.lines, ['npm ci failed']);
+  const said = Object.fromEntries(readFileSync(step.runs[0].log, 'utf8').trim().split('\n').map((l) => [l.slice(0, l.indexOf(' ')), l.slice(l.indexOf(' ') + 1)]));
+  assert.deepEqual([said['direct-local'], said['direct-abstract']], ['ECONNREFUSED', 'ECONNREFUSED']);
+  for (const name of ['loopback', 'localhost', 'other-host', 'other-port', 'plain-get']) assert.match(said[name], /^HTTP\/1\.1 403 /, name);
+  assert.match(said.registry, /^HTTP\/1\.1 200 .*registry-banner/);
+  assert.equal(existsSync(join(work, 'install-head-0', 'proxy.sock')), false);
+});
+
+test('the proxy refuses a registry name that resolves to a private or loopback address', async (t) => {
+  if (process.platform !== 'linux') { t.skip('the proxy socket is Linux only, as bwrap is'); return; }
+  const registry = await listening(t, { port: 0, host: '127.0.0.1' }, (c) => c.end('registry-banner'));
+  for (const address of ['127.0.0.1', '10.1.2.3', '192.168.1.1', '169.254.169.254', '::1', '::ffff:127.0.0.1', 'fd00::1']) { // leak-allow: private-lan-ip made-up addresses the proxy must refuse
+    const dir = scratch(t);
+    const proxy = await serveProxy(dir, { resolve: (host, options, done) => done(null, [{ address, family: address.includes(':') ? 6 : 4 }]), dial: (o) => createConnection({ ...o, port: registry.address().port }) });
+    const said = await new Promise((done) => {
+      let got = '';
+      const c = createConnection(relative(process.cwd(), proxy.socket), () => c.write('CONNECT registry.npmjs.org:443 HTTP/1.1\r\n\r\n'));
+      c.on('data', (d) => { got += d; });
+      c.on('close', () => done(got));
+    });
+    proxy.close();
+    assert.match(said, /^HTTP\/1\.1 403 /, address);
+  }
+});
+
+test('an install that leaves node_modules as a link is refused and the suite does not run', async (t) => {
+  const dir = fakeNpm(t, "require('node:fs').symlinkSync('..', require('node:path').join(process.argv[4], 'node_modules'));");
+  const repo = join(dir, 'repo');
+  const work = join(dir, 'work');
+  mkdirSync(work);
+  const [head] = repoWith(repo, [GOOD]);
+  const [step] = await direct(t, { repo, base: null, head, work, settings: { breach: '^FAIL', timeout_s: 60 } }, { replay: [{ cmd: ['true'], npm: true }] });
+  assert.deepEqual([step.outcome, step.infra, step.lines], ['error', 'replay-error', ['node_modules is not a plain directory after the install']]);
 });
