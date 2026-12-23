@@ -29,17 +29,17 @@ else
     bad="$bad tier"
 fi
 moved() {
-    local from="$1" mark="$2" left=0
+    local from="$1" mark="$2" part="$3" left=0
     grep -qF -- "$mark" "$from" || left=$?
     if [ -f "$e" ] && grep -qF -- "$mark" "$e" && [ "$left" = 1 ]; then
-        echo "moved from ${from##*/} to part e: $mark is there"
+        echo "moved from $part to part e: $mark is there"
     else
-        echo "not moved from ${from##*/}: $mark"
+        echo "not moved from $part to part e: $mark is missing there"
         bad="$bad moved"
     fi
 }
-moved "$a" 'primary26='
-moved "$d" 'capture-signal.sh'
+moved "$a" 'primary26=' 'the first part'
+moved "$d" 'capture-signal.sh' 'part d'
 
 if [ -n "$bad" ]; then echo "EVIDENCE-CLAIM fails:$bad"; exit 1; fi
 echo "EVIDENCE-CLAIM holds"
