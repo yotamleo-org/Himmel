@@ -9,6 +9,8 @@ import { execFile, execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { createHash } from "node:crypto";
+import { promisify } from "node:util";
+import { gzip } from "node:zlib";
 import { stat } from "node:fs/promises";
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import { scrubProviderKeys } from "./scrub-provider-keys";
@@ -33,7 +35,8 @@ import { readPhaseStats } from "./phase-stats";
 import { readCostAsync } from "./cost";
 import { chiefPresent, layersOf } from "./layers";
 import { readSoaks, spawnStateCli } from "./soaks";
-import { readStatus } from "./status-db";
+import { UnknownVersion } from "./status-model";
+import { createStatusReader } from "./status-reader";
 import { toolHealthRunner } from "./tool-health-runner";
 import { fileReader, liveBoards, readActiveChief, readMerged, type Live, type Lock, type Span, readShifts, redactShift, shiftsFile, tick as tickShifts, viewOf } from "./shift";
 import { readReviewers } from "./reviewers";
@@ -96,6 +99,22 @@ const STATIC: Record<string, [string, string]> = {
   "/cost.js": ["cost.js", "application/javascript; charset=utf-8"],
   "/soaks.js": ["soaks.js", "application/javascript; charset=utf-8"],
   "/status.js": ["status.js", "application/javascript; charset=utf-8"],
+  "/status-page.js": ["status-page.js", "application/javascript; charset=utf-8"],
+  "/status-breakdown.js": ["status-breakdown.js", "application/javascript; charset=utf-8"],
+  "/status-ticket.js": ["status-ticket.js", "application/javascript; charset=utf-8"],
+  "/status-notes.js": ["status-notes.js", "application/javascript; charset=utf-8"],
+  "/status-live.js": ["status-live.js", "application/javascript; charset=utf-8"],
+  "/status-waves.js": ["status-waves.js", "application/javascript; charset=utf-8"],
+  "/status-workflow.js": ["status-workflow.js", "application/javascript; charset=utf-8"],
+  "/status.css": ["status.css", "text/css; charset=utf-8"],
+  "/status-flow.css": ["status-flow.css", "text/css; charset=utf-8"],
+  "/chain-w21.json": ["chain-w21.json", "application/json; charset=utf-8"],
+  "/fonts/familjen-normal-400-700.woff2": ["fonts/familjen-normal-400-700.woff2", "font/woff2"],
+  "/fonts/plexmono-normal-400.woff2": ["fonts/plexmono-normal-400.woff2", "font/woff2"],
+  "/fonts/plexmono-normal-500.woff2": ["fonts/plexmono-normal-500.woff2", "font/woff2"],
+  "/fonts/plexmono-normal-600.woff2": ["fonts/plexmono-normal-600.woff2", "font/woff2"],
+  "/fonts/OFL-familjen-grotesk.txt": ["fonts/OFL-familjen-grotesk.txt", "text/plain; charset=utf-8"],
+  "/fonts/OFL-ibm-plex.txt": ["fonts/OFL-ibm-plex.txt", "text/plain; charset=utf-8"],
   "/ui-names.json": ["ui-names.json", "application/json; charset=utf-8"],
   "/shift.js": ["shift.js", "application/javascript; charset=utf-8"],
   "/report.js": ["report.js", "application/javascript; charset=utf-8"],
@@ -134,7 +153,7 @@ function aguiStale(dist: string, web: string): { built: Date; changed: Date } | 
   const gone = aguiSourceGone(dist, web);
   try {
     const src = readdirSync(join(web, "src"), { recursive: true }).map((f) => join(web, "src", String(f)));
-    const shared = ["nav.js", "theme.css", "tokens.css"].map((f) => join(web, "..", "public", f)).filter((f) => existsSync(f));
+    const shared = ["nav.js", "theme.css", "tokens.css", "status-notes.js"].map((f) => join(web, "..", "public", f)).filter((f) => existsSync(f));
     const stats = [join(web, "index.html"), ...src, ...shared].map((f) => statSync(f));
     const newest = (sts: typeof stats) => sts.map((st) => st.mtime).reduce((a, b) => (b > a ? b : a));
     if (gone) return { built, changed: newest(stats) > built ? newest(stats) : new Date() };
@@ -271,6 +290,15 @@ function runFeed(env: Env, timeoutMs: number, onProgress: (p: Progress) => void,
   });
 }
 
+const gzipBody = promisify(gzip) as (b: ArrayBuffer) => Promise<Buffer>;
+/** The Status answers are the only large ones. This runs after the second mask, which reads the body as text. */
+async function zipped(req: Request, res: Response): Promise<Response> {
+  if (res.status !== 200 || new URL(req.url).pathname !== "/api/status" || !/\bgzip\b/.test(req.headers.get("accept-encoding") ?? "")) return res;
+  const headers = new Headers(res.headers);
+  headers.set("content-encoding", "gzip");
+  headers.set("vary", "accept-encoding");
+  return new Response(await gzipBody(await res.arrayBuffer()), { status: 200, headers });
+}
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 
 export function startServer(opts: ServerOpts = {}): { server: import("bun").Server; port: number; token: string; stop: () => void } {
@@ -740,6 +768,42 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     const { etag, body } = hit;
     return cached(req, etag, () => body);
   }
+  const STATUS_SETTINGS = ["HANDOVER_DIR", "HIMMEL_BUCKET_DIR", "TICKET_STATUS_STATE_DIR", "JIRA_BASE_URL"];
+  let statusEnvHeld: { at: number; env: Env } | null = null;
+  const statusEnv = (): Env => {
+    const t = performance.now();
+    if (statusEnvHeld && t - statusEnvHeld.at < 5_000) return statusEnvHeld.env;
+    const merged = mergedSettings(stationRoot(trackerRoot), env);
+    statusEnvHeld = { at: t, env: { ...senv(), ...Object.fromEntries(STATUS_SETTINGS.filter((k) => merged[k]).map((k) => [k, merged[k]])) } };
+    return statusEnvHeld.env;
+  };
+  const status = createStatusReader({ env, senv: statusEnv, repo: env.HIMMEL_REPO || stationRoot(root), now, redact: (s) => String(redactOut(s)) });
+  const jiraBase = (): string | null => {
+    try { const u = new URL(statusEnv().JIRA_BASE_URL ?? ""); return /^https?:$/.test(u.protocol) ? (u.origin + u.pathname).replace(/\/+$/, "") : null; } catch { return null; }
+  };
+  async function statusRoute(req: Request): Promise<Response> {
+    const url = new URL(req.url), part = url.searchParams.get("part"), version = url.searchParams.get("version") ?? undefined;
+    try {
+      if (part === "needs") return json(redactOut(await status.needs()));
+      if (part === "chain") return json(redactOut(status.chainNotes()));
+      if (part === "ticket") {
+        const more = await status.ticket(url.searchParams.get("t") ?? "");
+        return more ? json(redactOut(more)) : json({ error: "no such ticket" }, 404);
+      }
+      if (part === "closed") { const body = maskLiterals(JSON.stringify(await status.closed(version))); return cached(req, weakEtag(url, body), () => body); }
+      if (part !== null) return json({ error: "no such part" }, 400);
+      const model = await status.read(version), { generatedAt, ...rest } = model;
+      const times = Object.fromEntries(Object.entries(model.sources).flatMap(([id, s]) => (s.at ? [[id, s.at]] : [])));
+      const sources = Object.fromEntries(Object.entries(model.sources).map(([id, { at: _at, ...s }]) => [id, s]));
+      const steady = maskLiterals(JSON.stringify({ ...rest, sources })), base = jiraBase();
+      const res = cached(req, weakEtag(url, steady + base), () => JSON.stringify({ ...JSON.parse(steady), generatedAt, sources: model.sources, jiraBase: base }));
+      res.headers.set("x-himmel-sources-at", JSON.stringify(times));
+      return res;
+    } catch (e) {
+      if (e instanceof UnknownVersion) return json({ error: "no such version" }, 400);
+      throw e;
+    }
+  }
   async function route(req: Request): Promise<Response> {
     const origin = `http://${LOOPBACK}:${server.port}`;
     if (req.headers.get("host") !== `${LOOPBACK}:${server.port}`) return new Response("bad host", { status: 403 });
@@ -865,7 +929,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       }
       if (path === "/api/status") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
-        return json(redactOut(readStatus(now())));
+        return statusRoute(req);
       }
       if (path === "/api/cost") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
@@ -1016,6 +1080,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       const epoch = literalsEpoch;
       try { res = await maskAgain(await route(req), epoch); } catch { res = json({ error: "internal error" }, 500); }
       finally { active--; if (deferred && active === 0) { deferred = false; bump(); } }
+      res = await zipped(req, res);
       for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.headers.set(k, v);
       return res;
     },

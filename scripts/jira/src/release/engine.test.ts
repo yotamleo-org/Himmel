@@ -946,13 +946,13 @@ describe('release engine', () => {
       return q;
     };
 
-    it('an applied INTAKE ADMIT removes every proposed-* label and keeps backlog and the rest', async () => {
+    it('an applied INTAKE ADMIT removes proposed and legacy backlog labels', async () => {
       await setup();
       jira.lbl.set('K-2', ['backlog', 'proposed-v1.2', 'proposed-v2', 'phase:build', 'held', 'scope-v1']);
       const r = admit(intake().req);
       expect((await apply(ctx(rmEnv), r.id)).phase).toBe('receipted');
-      expect(jira.labelPuts).toEqual([{ key: 'K-2', labels: ['proposed-v1.2', 'proposed-v2'] }]);
-      expect(jira.lbl.get('K-2')).toEqual(['backlog', 'phase:build', 'held', 'scope-v1']);
+      expect(jira.labelPuts).toEqual([{ key: 'K-2', labels: ['proposed-v1.2', 'proposed-v2'] }, { key: 'K-2', labels: ['backlog'] }]);
+      expect(jira.lbl.get('K-2')).toEqual(['phase:build', 'held', 'scope-v1']);
     });
 
     it.each([
@@ -962,7 +962,7 @@ describe('release engine', () => {
       await setup();
       jira.lbl.set('K-2', ['backlog', 'proposed-backlog']);
       const r = admit(intake().req, { outcome, op });
-      expect((await apply(ctx(rmEnv), r.id)).phase).toBe('receipted');
+      expect((await apply(ctx(rmEnv), r.id)).phase).toBe(outcome === 'BACKLOG' ? 'applied' : 'receipted');
       expect(jira.lbl.get('K-2')).toEqual(['backlog']);
     });
 
@@ -975,7 +975,7 @@ describe('release engine', () => {
       expect(jira.labelPuts).toHaveLength(1);
 
       const r3 = admit(intake('K-3').req);
-      jira.lbl.set('K-3', ['backlog']);
+      jira.lbl.set('K-3', ['held']);
       await apply(ctx(rmEnv), r3.id);
       expect(jira.labelPuts).toHaveLength(1);
     });
@@ -992,15 +992,15 @@ describe('release engine', () => {
       expect(jira.lbl.get('K-2')).toEqual([]);
     });
 
-    it('a non-INTAKE verb leaves every label alone', async () => {
+    it('a REVERSION into a version removes only the legacy backlog label', async () => {
       await setup();
       jira.lbl.set('K-1', ['proposed-v1', 'backlog']);
       const q = request(ctx(), { verb: 'REVERSION', key: 'K-1', from_v: 'v1', to_v: 'v2', why: 'w', evidence: {}, from: 'console' });
       claim(ctx(rmEnv));
       const r = admit(q.req, { outcome: 'MOVE', op: { kind: 'move', from_v: 'v1', to_v: 'v2' }, supersedes: ['baseline-v1-g1'] });
       expect((await apply(ctx(rmEnv), r.id)).phase).toBe('receipted');
-      expect(jira.labelPuts).toEqual([]);
-      expect(jira.lbl.get('K-1')).toEqual(['proposed-v1', 'backlog']);
+      expect(jira.labelPuts).toEqual([{ key: 'K-1', labels: ['backlog'] }]);
+      expect(jira.lbl.get('K-1')).toEqual(['proposed-v1']);
     });
   });
 

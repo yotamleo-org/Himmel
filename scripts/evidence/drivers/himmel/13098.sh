@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: jira slice create files a ticket slice as a Subtask under its parent with the slice:<id> label and the parent's fixVersion, refuses a slice id the parent already has and writes nothing for it, and jira slice list shows the slice Sub-tasks with key, slice id and status.
 # verify: feature
-# mutate: scripts/jira/src/commands/slice.ts:96
+# mutate: scripts/jira/src/commands/slice.ts:124
 # not-shown: a live Jira Cloud write; the Jira API is mocked in the suite (https://developer.atlassian.com/cloud/jira/platform/)
 # billed-exempt: hermetic Check 25 driver; runs the real slice.ts under node type stripping with a stand-in request layer, no model call and no network
 set -uo pipefail
@@ -52,6 +52,7 @@ const req = async (method, path, body) => {
     return { fields: { project: { key: 'ACME' }, issuetype: { name: 'Task', subtask: false }, [versions]: [{ name: 'v1.1.3' }] } };
   }
   if (method === 'GET' && path.startsWith('/search/jql')) return { issues: children };
+  if (method === 'GET' && path === '/project/ACME') return { issueTypes: [{ name: 'Sub-task', subtask: true }] };
   if (method === 'POST' && path === '/issue') {
     posts.push(body.fields);
     const key = `ACME-${100 + posts.length}`;
