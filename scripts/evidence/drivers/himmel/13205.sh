@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the bypass daemon's request check accepts claude-sonnet-5-6 and claude-opus-5-6, still accepts claude-sonnet-5-5, and refuses an unlisted model.
 # verify: fix
-# mutate: scripts/station-ops/bypass-launchd.sh::(.family == "haiku" or .family == "sonnet" or .family == "opus")
+# mutate: scripts/station-ops/bypass-launchd.sh::["haiku", "sonnet", "opus"].includes(e.family)
 # not-shown: a live launch after a Telegram go code (https://core.telegram.org/bots/api), the t3-maintainer-launch kind, which calls the same model_ok, and a restart of the running daemon
 set -u
 
@@ -11,7 +11,8 @@ trap 'rm -rf "$work"' EXIT
 
 r="$work/repo"
 mkdir -p "$r/scripts/station-ops" "$r/scripts/himmelctl/lib" "$r/scripts/lanes" "$r/scripts/models" "$work/bucket/bypass-queue"
-for f in station-ops/bypass-launchd.sh station-ops/bypass-flag-tiers.tsv himmelctl/lib/bypass-flags.json lanes/routing-table.json models/supported-models.json; do
+list=$(node scripts/lib/supported-models.cjs path) || { echo "EVIDENCE-CLAIM fails: no model list path"; exit 1; }
+for f in station-ops/bypass-launchd.sh station-ops/bypass-flag-tiers.tsv himmelctl/lib/bypass-flags.json lanes/routing-table.json "${list#scripts/}"; do
     cp "scripts/$f" "$r/scripts/$f" || { echo "EVIDENCE-CLAIM fails: cannot copy $f"; exit 1; }
 done
 cp -R scripts/lib "$r/scripts/lib"

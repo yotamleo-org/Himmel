@@ -145,10 +145,10 @@ unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY G
 [ -z "$SERVICE" ] || unset GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_EXEC_PATH
 SELF_REL=scripts/station-ops/bypass-launchd.sh TIER_REL=scripts/station-ops/bypass-flag-tiers.tsv REG_REL=scripts/himmelctl/lib/bypass-flags.json
 LIB_REL=scripts/hooks/t3-maintainer-lib.sh
-MODELS_REL=scripts/models/supported-models.json
+READER_REL=scripts/lib/supported-models.cjs NODE_REL=scripts/lib/resolve-node.sh
 SS_RELS=(scripts/lib/load-dotenv.sh scripts/lib/himmel-secrets scripts/lib/test-run-guard scripts/lib/himmel-tmp.sh)
 gitd() { git --no-replace-objects -c core.fsmonitor=false -C "$REPO" "$@"; }
-for p in "$SELF_REL" "$TIER_REL" "$REG_REL" "$LIB_REL" "${SS_RELS[@]}"; do
+for p in "$SELF_REL" "$TIER_REL" "$REG_REL" "$LIB_REL" "$NODE_REL" "${SS_RELS[@]}"; do
     gitd diff --quiet --no-ext-diff --no-textconv HEAD -- "$p" || die "$p has uncommitted changes in $REPO: commit or restore it, then start again"
 done
 HEAD_SHA=$(gitd rev-parse HEAD 2>/dev/null) || die "cannot read HEAD of $REPO"
@@ -156,9 +156,23 @@ L_SELF=$(gitd rev-parse --verify -q "$HEAD_SHA:$SELF_REL" 2>/dev/null) || die "c
 L_TIERS=$(gitd rev-parse --verify -q "$HEAD_SHA:$TIER_REL" 2>/dev/null) || die "cannot read $TIER_REL at HEAD"
 L_REG=$(gitd rev-parse --verify -q "$HEAD_SHA:$REG_REL" 2>/dev/null) || die "cannot read $REG_REL at HEAD"
 L_LIB=$(gitd rev-parse --verify -q "$HEAD_SHA:$LIB_REL" 2>/dev/null) || L_LIB=''
-L_MODELS=$(gitd rev-parse --verify -q "$HEAD_SHA:$MODELS_REL" 2>/dev/null) || L_MODELS=''
-MODEL_IDS=''
-[ -z "$L_MODELS" ] || MODEL_IDS=$(gitd cat-file blob "$L_MODELS" 2>/dev/null | jq -r '.models[] | select(.lanes == null and (.family == "haiku" or .family == "sonnet" or .family == "opus") and (.id | strings | startswith("claude-"))) | .id' 2>/dev/null)
+SM_JS='const M = require("module"), f = process.argv[1];
+const m = new M(f); m._compile(process.env.SM_SRC, f);
+if (process.argv[2] === "path") { console.log(m.exports.REPO_RELATIVE_PATH); process.exit(0); }
+const r = m.exports.list({ file: "/dev/stdin" });
+if (!r.ok) process.exit(1);
+for (const e of r.models) if (!e.lanes && ["haiku", "sonnet", "opus"].includes(e.family) && e.id.startsWith("claude-")) console.log(e.id);'
+L_READER=$(gitd rev-parse --verify -q "$HEAD_SHA:$READER_REL" 2>/dev/null) || L_READER=''
+L_MODELS='' MODEL_IDS='' MODELS_REL='' NODE=''
+# shellcheck source=scripts/lib/resolve-node.sh
+[ ! -r "$REPO/$NODE_REL" ] || { . "$REPO/$NODE_REL" && NODE=$(resolve_node); }
+sm_reader() { SM_SRC="$SM_SRC" env -u NODE_OPTIONS -u NODE_PATH "$NODE" -e "$SM_JS" "$REPO/$READER_REL" "$@" 2>/dev/null; }
+if [ -n "$NODE" ] && [ -n "$L_READER" ]; then
+    SM_SRC=$(gitd cat-file blob "$L_READER" 2>/dev/null)
+    MODELS_REL=$(sm_reader path </dev/null)
+    [ -z "$MODELS_REL" ] || L_MODELS=$(gitd rev-parse --verify -q "$HEAD_SHA:$MODELS_REL" 2>/dev/null) || L_MODELS=''
+    [ -z "$L_MODELS" ] || MODEL_IDS=$(gitd cat-file blob "$L_MODELS" 2>/dev/null | sm_reader ids) || MODEL_IDS=''
+fi
 model_ok() { [ -n "$model" ] && grep -qxF -- "$model" <<<"$MODEL_IDS"; }
 L_SS=()
 for p in "${SS_RELS[@]}"; do L_SS+=("$(gitd rev-parse --verify -q "$HEAD_SHA:$p" 2>/dev/null)"); done
@@ -855,7 +869,8 @@ stale_now() {
     fi
     l=$(gitd rev-parse --verify -q "$h:$LIB_REL" 2>/dev/null) || l=''
     CURRENT="${s:0:12}/${t:0:12}/${r:0:12}/${l:0:12}"
-    [ "$(gitd rev-parse --verify -q "$h:$MODELS_REL" 2>/dev/null)" = "$L_MODELS" ] || c+="${c:+, }supported-models.json"
+    [ "$(gitd rev-parse --verify -q "$h:$READER_REL" 2>/dev/null)" = "$L_READER" ] || c+="${c:+, }${READER_REL##*/}"
+    [ -z "$MODELS_REL" ] || [ "$(gitd rev-parse --verify -q "$h:$MODELS_REL" 2>/dev/null)" = "$L_MODELS" ] || c+="${c:+, }${MODELS_REL##*/}"
     [ "$s" = "$L_SELF" ] || c+="${c:+, }bypass-launchd.sh"
     [ "$t" = "$L_TIERS" ] || c+="${c:+, }bypass-flag-tiers.tsv"
     [ "$r" = "$L_REG" ] || c+="${c:+, }bypass-flags.json"

@@ -100,6 +100,7 @@ mk_repo() {
         mkdir -p "$1/scripts/lib"
         cp "$REPO_ROOT/scripts/lib/portable-timeout.sh" "$1/scripts/lib/portable-timeout.sh"
         cp -R "$REPO_ROOT/scripts/lib/shims" "$1/scripts/lib/shims"
+        cp "$REPO_ROOT/scripts/lib/supported-models.cjs" "$REPO_ROOT/scripts/lib/resolve-node.sh" "$1/scripts/lib/"
     fi
     cp "$REPO_ROOT/$DAEMON_REL" "$1/$DAEMON_REL"
     cp "$REPO_ROOT/$REG_REL" "$1/$REG_REL"
@@ -774,7 +775,7 @@ jq '.models |= map(select(.id != "claude-sonnet-5-6"))' "$REPO_ROOT/scripts/mode
 assert_eq "13205: an uncommitted list edit changes nothing, the list is read at HEAD" "accepted" "$(model_check claude-sonnet-5-6)"
 jq '.models |= [{family: "sonnet"}] + .' "$REPO_ROOT/scripts/models/supported-models.json" > "$R/scripts/models/supported-models.json"
 g -C "$R" commit -q -am noid
-assert_eq "13205: an entry with no id does not drop the ids listed after it" "accepted" "$(model_check claude-sonnet-5-6)"
+assert_eq "13205: a list the shared reader calls malformed refuses every model" "refused: malformed: model" "$(model_check claude-sonnet-5-6)"
 g -C "$R" rm -q -f scripts/models/supported-models.json && g -C "$R" commit -q -m nolist
 assert_eq "13205: no list at HEAD refuses every model" "refused: malformed: model" "$(model_check claude-sonnet-5-6)"
 
