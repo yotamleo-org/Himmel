@@ -31,11 +31,11 @@ row() {
     out="$(cd "$wt" && HIMMEL_REPO="$w/main" bash "$w/main/scripts/cr/pr-check-context.sh" 2>/dev/null)" || setup "the first step failed for ${file:-no change}"
     got="$(sed -n 's/^pr-check-context: delegated=//p; s/^pr-check-context: cr_diff_files=/ /p' <<< "$out" | tr -d '\n')"
     [ "$(sed -n 's/^pr-check-context: himmel_dir=//p' <<< "$out")" = "$wt" ] || got="$got (runs main's copy)"
-    echo "   ${file:-no change}: delegated=$got"
+    echo "   ${file:-no change}: (${got%% *})"
     [ "$got" = "$want" ] || bad="$bad ${file:-no-change}"
 }
 
-echo "== neither live-chief.ts nor chief-send.sh exists on main; no change, then an unlisted file"
+echo "== does the branch review itself? neither live-chief.ts nor chief-send.sh exists on main; no change, then an unlisted file"
 row "no " ""
 row "no " scripts/t3/ready-wake.sh
 [ -z "$bad" ] || setup "a control row is wrong:$bad"
