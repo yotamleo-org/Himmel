@@ -31,7 +31,7 @@ const logRedacted = (msg: string): void => console.error(redactGroupIds(msg));
 
 const RETRY_MS = Number(process.env.TELEGRAM_RETRY_MS ?? 15 * 60 * 1000);
 
-export type Inbound = { from: number; chat_id: number; text: string; ts: number; update_id: number; sender_chat?: number; reply_to_message_id?: number; reply_to_bot?: boolean; reply_to_text?: string; message_id?: number; forwarded: boolean; caption: boolean; image_path?: string; document_path?: string; document_name?: string; voice_path?: string };
+export type Inbound = { from: number; chat_id: number; text: string; ts: number; update_id: number; sender_chat?: number; reply_to_message_id?: number; reply_to_bot?: boolean; reply_to_text?: string; message_id?: number; forwarded: boolean; caption: boolean; image_path?: string; document_path?: string; document_name?: string; voice_path?: string; voice?: true };
 export type AllowFn = (fromId: number, chatId: number) => boolean;
 export type FetchImageFn = (file_id: string, update_id: number) => Promise<string | null>;
 export type FetchDocFn = (file_id: string, update_id: number, file_name: string) => Promise<string | null>;
@@ -145,7 +145,7 @@ async function voiceRecord(c: MsgCtx, fetchVoice?: FetchVoiceFn): Promise<Inboun
   } else {
     text = (c.caption ? c.caption + "\n" : "") + "[voice transcript] " + transcript;
   }
-  return baseRecord(c, text, true, typeof heard === "object" && heard ? { voice_path: heard.path } : {});
+  return baseRecord(c, text, true, { voice: true, ...(typeof heard === "object" && heard ? { voice_path: heard.path } : {}) });
 }
 
 function documentMedia(c: MsgCtx, fetchDoc: FetchDocFn, notifyDocFail?: NotifyDocFailFn): PendingMedia {
@@ -204,6 +204,15 @@ const READ_REACTION = "👍";
 const ACK_NOTE = "👍 read";
 export const UNSUPPORTED_NOTE = "⚠️ this kind of message is not passed on; send it as text, voice, photo or file.";
 
+const SERVICE_FIELDS = [
+  "new_chat_members", "left_chat_member", "new_chat_title", "new_chat_photo", "delete_chat_photo", "group_chat_created", "supergroup_chat_created", "channel_chat_created",
+  "message_auto_delete_timer_changed", "migrate_to_chat_id", "migrate_from_chat_id", "pinned_message", "successful_payment", "refunded_payment", "users_shared", "chat_shared",
+  "connected_website", "write_access_allowed", "passport_data", "proximity_alert_triggered", "boost_added", "chat_background_set", "forum_topic_created", "forum_topic_edited",
+  "forum_topic_closed", "forum_topic_reopened", "general_forum_topic_hidden", "general_forum_topic_unhidden", "giveaway_created", "giveaway_completed", "video_chat_scheduled",
+  "video_chat_started", "video_chat_ended", "video_chat_participants_invited", "web_app_data", "checklist_tasks_done", "checklist_tasks_added", "gift", "unique_gift", "direct_message_price_changed",
+  "paid_message_price_changed", "suggested_post_approved", "suggested_post_approval_failed", "suggested_post_declined", "suggested_post_paid", "suggested_post_refunded",
+];
+
 export function makeMark(d: { allow: AllowFn; operator: () => number | null; chiefChat: (chat: number) => boolean; react: (chat: number, messageId: number, emoji: string) => Promise<boolean>; say: (chat: number, text: string, replyTo: number) => Promise<unknown> }): IngestMark {
   const seen = async (chat: number, id: number) => {
     if (!await d.react(chat, id, SEEN_REACTION)) await d.say(chat, SEEN_NOTE, id);
@@ -213,9 +222,8 @@ export function makeMark(d: { allow: AllowFn; operator: () => number | null; chi
     if (!Number.isSafeInteger(chat) || !Number.isSafeInteger(id) || id <= 0) return;
     if (from !== d.operator() || m.sender_chat !== undefined || m.is_automatic_forward === true || !d.allow(from, chat) || !d.chiefChat(chat)) return;
     const carried = (typeof m.text === "string" && m.text.trim() !== "") || m.photo || m.voice || m.audio || m.document;
-    const refused = !carried && (m.video || m.video_note || m.sticker || m.location || m.contact || m.poll || m.dice || m.story);
-    if (!carried && !refused) return;
-    const sent = refused ? d.say(chat, UNSUPPORTED_NOTE, id) : seen(chat, id);
+    if (!carried && SERVICE_FIELDS.some((k) => m[k] !== undefined)) return;
+    const sent = carried ? seen(chat, id) : d.say(chat, UNSUPPORTED_NOTE, id);
     void sent.catch((e) => logRedacted(`[poller] mark not sent for chat ${redactChatId(chat)}: ${e}`));
   };
 }
@@ -252,7 +260,7 @@ export async function repairThenIngest(root: string, updates: any[], allow: Allo
   await ingestUpdates(root, updates, allow, fetchImage, fetchVoice, fetchDoc, notifyDocFail, mark);
 }
 
-export type DeliveredMsg = { from: number; chat_id: number; text: string; ts?: number; sender_chat?: number; reply_to_message_id?: number; reply_to_bot?: boolean; reply_to_text?: string; message_id?: number; forwarded?: boolean; caption?: boolean; image_path?: string; document_path?: string; document_name?: string; voice_path?: string; update_id?: number };
+export type DeliveredMsg = { from: number; chat_id: number; text: string; ts?: number; sender_chat?: number; reply_to_message_id?: number; reply_to_bot?: boolean; reply_to_text?: string; message_id?: number; forwarded?: boolean; caption?: boolean; image_path?: string; document_path?: string; document_name?: string; voice_path?: string; voice?: true; update_id?: number };
 
 async function inboxHasUpdate(inboxFile: string, updateId: number | undefined, tailBytes?: number): Promise<boolean> {
   if (typeof updateId !== "number") return false;
@@ -372,7 +380,7 @@ export function mentionsBot(text: string, botUsername: string): boolean {
   return bare.test(text) || cmd.test(text);
 }
 
-export const inboundToDelivered = (i: Inbound): DeliveredMsg => ({ from: i.from, chat_id: i.chat_id, text: i.text, ts: i.ts, sender_chat: i.sender_chat, reply_to_message_id: i.reply_to_message_id, reply_to_bot: i.reply_to_bot, reply_to_text: i.reply_to_text, message_id: i.message_id, forwarded: i.forwarded, caption: i.caption, image_path: i.image_path, document_path: i.document_path, document_name: i.document_name, voice_path: i.voice_path, update_id: i.update_id });
+export const inboundToDelivered = (i: Inbound): DeliveredMsg => ({ from: i.from, chat_id: i.chat_id, text: i.text, ts: i.ts, sender_chat: i.sender_chat, reply_to_message_id: i.reply_to_message_id, reply_to_bot: i.reply_to_bot, reply_to_text: i.reply_to_text, message_id: i.message_id, forwarded: i.forwarded, caption: i.caption, image_path: i.image_path, document_path: i.document_path, document_name: i.document_name, voice_path: i.voice_path, voice: i.voice, update_id: i.update_id });
 
 export const afkTapUnlessLocked = <T>(root: string, tap: (t: T) => boolean) => (t: T): boolean => !lockedNow(root) && tap(t);
 
@@ -729,8 +737,16 @@ const untaggedPageRefusal = (path: string): string | null => PAGE_TYPE.test(path
 
 type OwedOut = { console: string; request_id: string; text: string; request_hash: string; reply_to_message_id?: number; markup?: object; format?: boolean; fallback_chat?: unknown; fallback_group?: unknown };
 const OWED_DM_FALLBACK_AFTER = 3;
+function fallbackDm(out: { fallback_chat?: unknown }, react?: ReactDeps): number | null {
+  const dm = out.fallback_chat;
+  if (typeof dm !== "number" || !Number.isSafeInteger(dm) || dm <= 0) return null;
+  if (react?.allowed(dm)) return dm;
+  logRedacted("[poller] a group fallback was skipped: its chat is not one the bridge allows");
+  return null;
+}
+
 async function sendOwedPart(root: string, chat: number, out: OwedOut, retryPath: string,
-  receipt: (id: string, hash: string) => Promise<number | null>, receivedThisPass: Set<string>, send: SendFn): Promise<boolean> {
+  receipt: (id: string, hash: string) => Promise<number | null>, receivedThisPass: Set<string>, send: SendFn, react?: ReactDeps): Promise<boolean> {
   try {
     let received = await receipt(out.request_id, out.request_hash);
     if (received === null) {
@@ -751,8 +767,8 @@ async function sendOwedPart(root: string, chat: number, out: OwedOut, retryPath:
             received = id;
           }
         } catch (e) { logRedacted("[poller] owed send pending " + out.request_id + ": " + e); }
-        const dm = out.fallback_chat;
-        if (received === null && attempts >= OWED_DM_FALLBACK_AFTER && typeof dm === "number" && Number.isSafeInteger(dm) && dm > 0 && chat < 0) {
+        const dm = received === null && attempts >= OWED_DM_FALLBACK_AFTER && chat < 0 ? fallbackDm(out, react) : null;
+        if (dm !== null) {
           const group = typeof out.fallback_group === "string" && /^[a-z][a-z0-9-]{0,31}$/.test(out.fallback_group) ? out.fallback_group : "routed";
           const text = `(the ${group} group did not take this) ${out.text}`;
           try {
@@ -779,9 +795,10 @@ async function sendOwedPart(root: string, chat: number, out: OwedOut, retryPath:
 const groupNameOf = (out: { fallback_group?: unknown }): string =>
   typeof out.fallback_group === "string" && /^[a-z][a-z0-9-]{0,31}$/.test(out.fallback_group) ? out.fallback_group : "routed";
 
-async function queueGroupFallback(root: string, out: { text?: string; fallback_chat?: unknown; fallback_group?: unknown; fallback_console?: unknown }, messageId: unknown): Promise<void> {
-  const dm = out.fallback_chat;
-  if (typeof messageId === "number" || typeof dm !== "number" || !Number.isSafeInteger(dm) || dm <= 0) return;
+async function queueGroupFallback(root: string, out: { text?: string; fallback_chat?: unknown; fallback_group?: unknown; fallback_console?: unknown }, messageId: unknown, react?: ReactDeps): Promise<void> {
+  if (typeof messageId === "number") return;
+  const dm = fallbackDm(out, react);
+  if (dm === null) return;
   const text = `(the ${groupNameOf(out)} group did not take this) ${out.text ?? ""}`;
   await replyViaOutbox(root, dm, text, typeof out.fallback_console === "string" ? out.fallback_console : undefined, undefined, undefined, undefined, undefined, true);
 }
@@ -790,8 +807,7 @@ const GROUP_SEND_TRIES = 3;
 type GroupOut = { text?: string; kind?: unknown; console?: string; reply_to_message_id?: number; markup?: object; format?: boolean; fallback_chat?: unknown; fallback_group?: unknown; fallback_console?: unknown };
 async function sendRerouted(root: string, chat: number, out: GroupOut, send: SendFn, sleep: (ms: number) => Promise<void>, react?: ReactDeps): Promise<void | number> {
   if ("reaction" in out) return sendReaction(out, chat, send, react);
-  const dm = out.fallback_chat;
-  if (typeof dm !== "number" || !Number.isSafeInteger(dm) || dm <= 0) return send(chat, out.text ?? "", out.reply_to_message_id, out.markup, out.format === true);
+  if (fallbackDm(out, react) === null) return send(chat, out.text ?? "", out.reply_to_message_id, out.markup, out.format === true);
   let cause = "";
   for (let attempt = 1; attempt <= GROUP_SEND_TRIES; attempt++) {
     try {
@@ -813,6 +829,7 @@ async function sendRerouted(root: string, chat: number, out: GroupOut, send: Sen
 function parseOutboxRow(ln: string, pos: number, file: string): any {
   let v: any = null;
   try { v = JSON.parse(ln); } catch { return null; }
+  if (typeof v === "object" && v !== null && "reaction" in v) return { reaction: v.reaction, message_id: v.message_id, ...("chat" in v ? { chat: v.chat } : {}) };
   const sendable = typeof v === "object" && v !== null && !Array.isArray(v)
     && (v.request_id !== undefined || v.request_hash !== undefined || v.text == null || typeof v.text === "string");
   if (sendable) return v;
@@ -873,7 +890,7 @@ export async function flushOutboxes(root: string, send: SendFn, sendDoc?: SendDo
               continue;
             }
             const retryPath = file + ".retry-" + out.request_id;
-            if (!await sendOwedPart(root, meta.chat_id, out as OwedOut, retryPath, receipt, receivedThisPass, send)) blocked = true;
+            if (!await sendOwedPart(root, meta.chat_id, out as OwedOut, retryPath, receipt, receivedThisPass, send, react)) blocked = true;
             pos += bytes;
             if (!blocked) await atomicWrite(curFile, String(pos));
             continue;
@@ -901,7 +918,7 @@ export async function flushOutboxes(root: string, send: SendFn, sendDoc?: SendDo
           } else if (out) {
             const messageId = await sendRerouted(root, meta.chat_id, out, send, sleep, react);
             if (typeof messageId === "number") await rememberSent(root, meta.chat_id, messageId, { console: out.console, kind: typeof out.kind === "string" ? out.kind : undefined, text: out.text ?? "" });
-            await queueGroupFallback(root, out, messageId);
+            await queueGroupFallback(root, out, messageId, react);
           }
           if (blocked) await atomicWrite(sentPath, sentHash);
           }

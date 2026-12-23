@@ -4063,9 +4063,9 @@ test("kind groups K11: a fallback row Telegram does not take is queued once to t
   const r = root();
   await appendOutboxLine(r, KG_ALERTS, { text: "alert one", fallback_chat: 7, fallback_group: "alerts", fallback_console: "chief-x" });
   const sent: [number, string][] = [];
-  await flushOutboxes(r, async (c: number, t: string) => { sent.push([c, t]); return undefined; }, undefined, async () => {});
+  await flushOutboxes(r, async (c: number, t: string) => { sent.push([c, t]); return undefined; }, undefined, async () => {}, react(true, []));
   expect(kgRows(r, "__chat__")).toEqual([{ text: "(the alerts group did not take this) alert one", format: true, console: "chief-x" }]);
-  await flushOutboxes(r, async () => undefined, undefined, async () => {});
+  await flushOutboxes(r, async () => undefined, undefined, async () => {}, react(true, []));
   expect(kgRows(r, "__chat__")).toHaveLength(1);
 });
 
@@ -4073,7 +4073,7 @@ test("kind groups K11: the fallback prefix names the group the row was routed to
   for (const [group, prefix] of [["errors", "errors"], ["needs-you", "needs-you"], ["sign-in", "sign-in"], ["Bad Name!", "routed"], [7, "routed"]] as const) {
     const r = root();
     await appendOutboxLine(r, KG_ALERTS, { text: "line", fallback_chat: 7, fallback_group: group });
-    await flushOutboxes(r, async () => undefined, undefined, async () => {});
+    await flushOutboxes(r, async () => undefined, undefined, async () => {}, react(true, []));
     expect(kgRows(r, "__chat__").map((x) => x.text), String(group)).toEqual([`(the ${prefix} group did not take this) line`]);
   }
 });
@@ -4095,7 +4095,7 @@ test("re-routed group line: one failed group send then a success delivers to the
   await retryRow(r);
   const calls: number[] = [];
   const pauses: number[] = [];
-  await flushOutboxes(r, async (c: number) => { calls.push(c); return calls.length === 1 ? undefined : 9901; }, undefined, async (ms: number) => { pauses.push(ms); });
+  await flushOutboxes(r, async (c: number) => { calls.push(c); return calls.length === 1 ? undefined : 9901; }, undefined, async (ms: number) => { pauses.push(ms); }, react(true, []));
   expect(calls).toEqual([KG_ALERTS, KG_ALERTS]);
   expect(pauses).toEqual([1000]);
   expect(kgRows(r, "__chat__")).toEqual([]);
@@ -4105,7 +4105,7 @@ test("re-routed group line: a group send that throws once is retried the same wa
   const r = root();
   await retryRow(r);
   let n = 0;
-  await flushOutboxes(r, async () => { if (++n === 1) throw new Error("ECONNRESET"); return 9902; }, undefined, async () => {});
+  await flushOutboxes(r, async () => { if (++n === 1) throw new Error("ECONNRESET"); return 9902; }, undefined, async () => {}, react(true, []));
   expect(n).toBe(2);
   expect(kgRows(r, "__chat__")).toEqual([]);
 });
@@ -4116,7 +4116,7 @@ test("negative control: a group send that always fails is tried three times, the
   let n = 0;
   const pauses: number[] = [];
   const send = async () => { n++; return undefined; };
-  await flushOutboxes(r, send, undefined, async (ms: number) => { pauses.push(ms); });
+  await flushOutboxes(r, send, undefined, async (ms: number) => { pauses.push(ms); }, react(true, []));
   expect(n).toBe(3);
   expect(pauses).toEqual([1000, 2000]);
   expect(kgRows(r, "__chat__")).toEqual([{ text: "(the go-grants group did not take this) go C47JMT", format: true }]);
@@ -4132,7 +4132,7 @@ test("re-routed group line: when the fallback fires the poller log and route.log
   const logs: string[] = [];
   const origError = console.error;
   console.error = (...args: unknown[]) => { logs.push(args.join(" ")); };
-  try { await flushOutboxes(r, async () => { throw new Error("ETIMEDOUT reaching api.telegram.org"); }, undefined, async () => {}); }
+  try { await flushOutboxes(r, async () => { throw new Error("ETIMEDOUT reaching api.telegram.org"); }, undefined, async () => {}, react(true, [])); }
   finally { console.error = origError; }
   expect(logs.some((l) => /group:go-grants/.test(l) && /3 tries/.test(l) && /ETIMEDOUT reaching api\.telegram\.org/.test(l))).toBe(true);
   const line = readFileSync(join(r, "route.log"), "utf8").trim().split("\n").pop()!;
@@ -4144,14 +4144,14 @@ test("re-routed group line: a thrown error is kept as the cause when a later try
   const r = root();
   await retryRow(r);
   let n = 0;
-  await flushOutboxes(r, async () => { if (++n === 1) throw new Error("ECONNRESET"); return undefined; }, undefined, async () => {});
+  await flushOutboxes(r, async () => { if (++n === 1) throw new Error("ECONNRESET"); return undefined; }, undefined, async () => {}, react(true, []));
   expect(readFileSync(join(r, "route.log"), "utf8")).toMatch(/ECONNRESET/);
 });
 
 test("re-routed group line: a no-id send names that as the cause, and a row with no fallback is still sent once", async () => {
   const r = root();
   await retryRow(r);
-  await flushOutboxes(r, async () => undefined, undefined, async () => {});
+  await flushOutboxes(r, async () => undefined, undefined, async () => {}, react(true, []));
   expect(readFileSync(join(r, "route.log"), "utf8")).toMatch(/no message id/);
   const r2 = root();
   await appendOutboxLine(r2, KG_ALERTS, { text: "plain" });
@@ -4269,6 +4269,44 @@ test("RI1: routeInbound hands a plain message to inbound, and a /brake or /kill 
   expect(typeof lockedNow).toBe("function");
 });
 
+test("a fallback naming a private chat off the allowlist is never sent, on a plain row or an owed one", async () => {
+  const hex = "a".repeat(64);
+  for (const extra of [{}, { console: "chief-x", request_id: `${hex}-0`, request_hash: hex }]) {
+    const r = root(), sent: number[] = [];
+    await appendOutboxLine(r, KG_ALERTS, { text: "private words", fallback_chat: 999, fallback_group: "alerts", ...extra });
+    const outbox = join(r, "sessions", `group_${KG_ALERTS}`, "outbox.jsonl");
+    if (extra.request_id) writeFileSync(`${outbox}.retry-${extra.request_id}`, JSON.stringify({ attempts: 2, next: 0 }));
+    await flushOutboxes(r, async (c: number) => { sent.push(c); return undefined; }, undefined, async () => {}, react(true, []));
+    expect(sent.filter((c) => c !== KG_ALERTS)).toEqual([]);
+    expect(kgRows(r, "__chat__")).toEqual([]);
+    if (extra.request_id) expect(readFileSync(outbox, "utf8")).toContain("private words");
+  }
+});
+
+test("an owed row still falls back to the operator's own private chat", async () => {
+  const hex = "b".repeat(64), r = root(), sent: number[] = [];
+  await appendOutboxLine(r, KG_ALERTS, { text: "ask", console: "chief-x", request_id: `${hex}-0`, request_hash: hex, fallback_chat: 7, fallback_group: "alerts" });
+  writeFileSync(join(r, "sessions", `group_${KG_ALERTS}`, "outbox.jsonl") + `.retry-${hex}-0`, JSON.stringify({ attempts: 2, next: 0 }));
+  await flushOutboxes(r, async (c: number) => { sent.push(c); return c === 7 ? 77 : undefined; }, undefined, async () => {}, react(true, []));
+  expect(sent).toEqual([KG_ALERTS, 7]);
+});
+
+test("the outbox timer hands the flush its allowlist: the operator's DM gets the fallback and a foreign chat does not", async () => {
+  const r = root(), sent: number[] = [], outbox = join(r, "sessions", `group_${KG_ALERTS}`, "outbox.jsonl");
+  for (const [mark, dm] of [["c", 999], ["d", 7]] as const) {
+    const id = `${mark.repeat(64)}-0`;
+    await appendOutboxLine(r, KG_ALERTS, { text: "ask", console: "chief-x", request_id: id, request_hash: mark.repeat(64), fallback_chat: dm, fallback_group: "alerts" });
+    writeFileSync(`${outbox}.retry-${id}`, JSON.stringify({ attempts: 2, next: 0 }));
+  }
+  let reached = () => {};
+  const own = new Promise<void>((done) => { reached = done; });
+  const stop = startFlushTimers({ root: r, send: async (c: number) => { sent.push(c); if (c !== 7) return undefined; reached(); return 77; }, flushMs: 10, monitorMs: 10, monitor: () => null,
+    react: { allowed: (c) => isAllowed({ allowFrom: ["7"] }, c), send: async () => true } });
+  await own;
+  stop();
+  expect(sent.filter((c) => c !== KG_ALERTS)).toEqual([7]);
+});
+
 const markFixture = () => {
   const reacted: [number, number, string][] = [], said: string[] = [];
   const mark = makeMark({
@@ -4298,6 +4336,23 @@ test("a kind of message the bridge cannot pass on gets one plain line, never sil
   mark(fromOp({ story: {} }));
   expect(said).toEqual([UNSUPPORTED_NOTE, UNSUPPORTED_NOTE, UNSUPPORTED_NOTE]);
   expect(reacted).toEqual([]);
+});
+
+test("a kind nobody listed gets the plain line too, and a service message stays silent", () => {
+  const { mark, reacted, said } = markFixture();
+  const kinds = ["game", "invoice", "paid_media", "giveaway", "checklist", "a_kind_from_next_year"];
+  for (const k of kinds) mark(fromOp({ [k]: {} }));
+  expect(said).toEqual(kinds.map(() => UNSUPPORTED_NOTE));
+  for (const k of ["new_chat_members", "left_chat_member", "new_chat_title", "pinned_message", "message_auto_delete_timer_changed", "forum_topic_created"]) mark(fromOp({ [k]: {} }));
+  expect(said).toHaveLength(kinds.length);
+  expect(reacted).toEqual([]);
+});
+
+test("a voice record says it is voice even when nothing was downloaded", async () => {
+  const r = root();
+  await ingestUpdates(r, [{ update_id: 1, message: { chat: { id: 7 }, from: { id: 7 }, message_id: 9, caption: "memo", voice: { file_id: "v" } } }], () => true, undefined, async () => null);
+  const [rec] = readFileSync(join(r, "inbound.jsonl"), "utf8").trim().split("\n").map((l) => inboundToDelivered(JSON.parse(l)));
+  expect([rec.voice, rec.voice_path]).toEqual([true, undefined]);
 });
 
 test("a refused mark is replaced by one short line on that same message", async () => {
@@ -4412,6 +4467,21 @@ test("a null inbound or monitor row does not hold the cursor", async () => {
   await appendLine(join(r, "monitor", "outbox.jsonl"), JSON.stringify({ text: "alert", at: new Date().toISOString() }));
   await flushMonitor(r, async (text) => { lines.push(text); return true; }, Date.now());
   expect(lines).toEqual(["alert"]);
+});
+
+test("a reaction row never sends text, whatever else it carries", async () => {
+  const r = root(), calls: unknown[] = [], sent: unknown[] = [], hex = "e".repeat(64);
+  await ensureSession(r, "group_-1001");
+  await writeMeta(r, "group_-1001", { chat_id: -1001, status: "idle", last_run_pid: null, last_run_at: null, task_name: null, retry_at: null });
+  await ensureSession(r, "__chat__");
+  await writeMeta(r, "__chat__", { chat_id: 7, status: "idle", last_run_pid: null, last_run_at: null, task_name: null, retry_at: null });
+  const file = join(sessionDir(r, "group_-1001"), "outbox.jsonl");
+  const extras = [{ text: "free text", fallback_chat: 7 }, { text: "owed text", console: "chief-x", request_id: `${hex}-0`, request_hash: hex }, { text: "with a file", document_path: "/att/a.txt" }];
+  for (const [i, extra] of extras.entries()) await appendLine(file, JSON.stringify({ reaction: "👍", message_id: i + 1, ...extra }));
+  for (let pass = 0; pass < 2; pass++) await flushOutboxes(r, async (c, text) => { sent.push([c, text]); }, async () => false, async () => {}, { allowed: () => true, send: async (...a) => { calls.push(a); return true; } });
+  expect(sent).toEqual([]);
+  expect(calls).toEqual([1, 2, 3].map((id) => [-1001, id, "👍"]));
+  expect(kgRows(r, "__chat__")).toEqual([]);
 });
 
 test("the drain never overlaps itself, and a kick during a pass runs one more pass", async () => {

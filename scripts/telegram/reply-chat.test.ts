@@ -434,3 +434,17 @@ test("a photo whose caption quotes a transcript tag is still a photo", async () 
     expect(x.inbox, x.path).toContain("[photo message_id=900 path=/att/2.jpg]");
   }
 });
+
+test("a caption that only looks like a command is delivered with its photo", async () => {
+  for (const x of await bothChiefChats({ caption: true, image_path: "/att/2.jpg" }, "/srv looks wrong")) {
+    expect(x.inbox, x.path).toContain("path=/att/2.jpg] /srv looks wrong\n");
+  }
+});
+
+test("a transcript tag in a caption never makes an attachment voice; a voice record stays voice", async () => {
+  for (const [media, kind] of [[{}, "photo"], [{ voice: true }, "voice"]] as const) {
+    for (const x of await bothChiefChats({ caption: true, ...media }, "why [voice transcript] here?")) {
+      expect(x.inbox, x.path).toContain(`[${kind} message_id=900 not downloaded]`);
+    }
+  }
+});

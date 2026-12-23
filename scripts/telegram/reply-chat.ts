@@ -7,7 +7,7 @@ import { ROUTE_GROUPS, groupChat, type RouteGroup, type Routes } from "./routes"
 import { classify } from "./router";
 import { CODE_PLACEHOLDER, screenSudoCode, type SudoCodeScreen } from "./afk-sudo-route";
 
-export type ReplyChatMsg = { from: number; chat_id: number; text: string; ts?: number; sender_chat?: number; reply_to_message_id?: number; reply_to_bot?: boolean; reply_to_text?: string; message_id?: number; forwarded?: boolean; caption?: boolean; image_path?: string; document_path?: string; document_name?: string; voice_path?: string };
+export type ReplyChatMsg = { from: number; chat_id: number; text: string; ts?: number; sender_chat?: number; reply_to_message_id?: number; reply_to_bot?: boolean; reply_to_text?: string; message_id?: number; forwarded?: boolean; caption?: boolean; image_path?: string; document_path?: string; document_name?: string; voice_path?: string; voice?: true };
 
 export function replyGroupOf(chat: number, access: Access | null, routes: Routes): RouteGroup | null {
   const policy = Object.prototype.hasOwnProperty.call(access?.groups ?? {}, String(chat)) ? access!.groups![String(chat)] : undefined;
@@ -23,14 +23,12 @@ const isFromOperator = (access: Access | null, msg: ReplyChatMsg): boolean => {
 export const isOperatorTyped = (access: Access | null, msg: ReplyChatMsg): boolean =>
   isFromOperator(access, msg) && msg.forwarded === false && msg.caption === false;
 
-const MEDIA_COMMAND = /^\/[A-Za-z0-9_-]+(@[A-Za-z0-9_]+)?(\s|$)/;
-
 const FORWARD_NOTE = "⚠️ a forwarded message is not passed to a chief; nothing was sent. Type it, or record it yourself.";
 
 function mediaLine(msg: ReplyChatMsg, text: string): string {
   if (!msg.caption) return text;
   const path = msg.voice_path ?? msg.image_path ?? msg.document_path;
-  const kind = msg.voice_path ? "voice" : msg.image_path ? "photo" : msg.document_path || msg.document_name !== undefined ? "file" : text.includes("[voice transcript") ? "voice" : "photo";
+  const kind = msg.voice || msg.voice_path ? "voice" : msg.document_path || msg.document_name !== undefined ? "file" : "photo";
   return `[${kind}${msg.message_id != null ? ` message_id=${msg.message_id}` : ""} ${path ? `path=${path}` : "not downloaded"}] ${text}`;
 }
 
@@ -62,7 +60,7 @@ export async function dispatchReplyChat(d: ReplyChatDeps, msg: ReplyChatMsg, gro
   const screen = screenSudoCode(msg.text);
   if (screen.hold) { await say("⚠️ held: a line with a code in it never goes to a chief; nothing was sent. An afk-sudo approval goes in your private chat with the bot."); return; }
   const sent = withScreenedText(msg, screen);
-  if (msg.text.trimStart().startsWith("/") && (!msg.caption || MEDIA_COMMAND.test(msg.text.trimStart()))) {
+  if (msg.text.trimStart().startsWith("/") && (!msg.caption || classify(msg.text).kind !== "chat")) {
     const command = classify(sent.text);
     if (command.kind !== "console") { await say("⚠️ that command does not run in a reply group (only /chief does); nothing was sent. Send it in your private chat with the bot."); return; }
     await routeToConsole(d.root, sent, { ...command, text: mediaLine(sent, command.text) }, reply);
