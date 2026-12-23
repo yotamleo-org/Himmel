@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # boat-pool.sh — a warm pool of boat.dev sandboxes: a reused sandbox costs no start, and an idle one is deleted.
 # standalone-cli: operator — suite and proof runs on warm sandboxes by hand
-# Usage: boat-pool.sh acquire [--count N] | run --worktree <wt> -- <cmd...> | fanout --worktree <wt> --suites-file <file> | status [--json] | reap [--watch] | drain
+# Usage: boat-pool.sh acquire [--count N] | run --worktree <wt> | --payload <dir> -- <cmd...> | fanout --worktree <wt> --suites-file <file> | status [--json] | reap [--watch] | drain
 # shellcheck disable=SC2015,SC2016
 set -uo pipefail
 export LC_ALL=C
@@ -11,14 +11,17 @@ REPO_ROOT="$(cd "$HERE/../../.." && pwd)"
 SELF="$HERE/boat-pool.sh"
 # shellcheck source=lib/boat-gates.sh
 . "$HERE/lib/boat-gates.sh" || exit 2
+# shellcheck source=lib/boat-fence.sh
+. "$HERE/lib/boat-fence.sh" || exit 2
 # shellcheck source=../../lib/prim.sh
 . "$REPO_ROOT/scripts/lib/prim.sh" || exit 2
 
-USAGE="usage: boat-pool.sh acquire [--count N] | run --worktree <wt> [--wait-secs S] -- <cmd...> | fanout --worktree <wt> --suites-file <file>
+USAGE="usage: boat-pool.sh acquire [--count N] | run --worktree <wt> | --payload <dir> [--wait-secs S] -- <cmd...> | fanout --worktree <wt> --suites-file <file>
     | status [--json] | reap [--watch [--interval S]] | drain
   options: --billed --pool <name> --max-sandboxes N --idle-ttl-secs S --max-starts-per-day N --timeout S
     --type small|default --environment <name> | --from <snapshot> --no-watch
   exit: run returns the remote command's exit code (124 on its timeout), or 125 when the pool could not run it;
+    a payload run gets the plain files of <dir> as its working folder, and its sandbox is deleted unless the command exits 0;
     fanout exits 4 when it could lease no sandbox and 125 when a leased one could not run a suite; otherwise 0 ok, 1 a fanout suite failed,
     2 usage, refusal or malformed state, 4 no start admitted or the start failed, 6 cleanup incomplete"
 
@@ -66,6 +69,7 @@ need_cli() { [ -n "$BOAT_BIN" ] && [ -x "$BOAT_BIN" ] || die 2 "no boat CLI on P
 
 MALFORMED="the pool state is malformed; nothing is started or dispatched until drain clears it"
 DEST=/home/user/himmel-wt # env-literal-ok: the home of the user inside a boat sandbox, not a station path
+PAYLOAD_DEST=/home/user/himmel-payload # env-literal-ok: as above
 STATE_OK='type == "object" and .version == 1 and (.sandboxes | type) == "array" and (.starts | type) == "array"
     and all(.starts[]; type == "number")
     and all(.sandboxes[];
@@ -102,7 +106,7 @@ sweep_leases() {
     now
     tx '([$dead | split(" ")[] | select(. != "") | tonumber]) as $d
         | .sandboxes |= map(if .busy != null and ((.busy.pid | IN($d[])) or .busy.until < $now)
-            then (if .id == null then .state = "lost" else . end) | .last_used = ([.last_used, .busy.since] | max) | .busy = null else . end)
+            then (if .id == null then .state = "lost" elif (.config | split("/")[3] == "payload") then .state = "reaping" else . end) | .last_used = ([.last_used, .busy.since] | max) | .busy = null else . end)
         | {state: ., out: null}' --arg dead "$dead" --argjson now "$NOW" >/dev/null
 }
 
@@ -329,17 +333,6 @@ drop() {
     end_sandbox "$1" "$slot" && forget "$slot"
 }
 
-secret_path() {
-    case "/$1" in
-        */.aws/* | */.ssh/* | */.gnupg/* | */.docker/* | */.kube/* | */.config/gcloud/*) return 0 ;;
-    esac
-    case "${1##*/}" in
-        .env.example) return 1 ;;
-        *.env | .env.* | .envrc | .npmrc | .netrc | .pypirc | .git-credentials | *.local.json | id_rsa | id_ed25519 | *.pem | *.key) return 0 ;;
-        credentials* | secrets.* | .pgpass | id_dsa | id_ecdsa | *.p12 | *.pfx) return 0 ;;
-    esac
-    return 1
-}
 manifest() {
     local wt="$1" out="$2" p
     git -C "$wt" -c core.quotepath=off ls-files -co --exclude-standard -z >"$out.z" || return 1
@@ -409,6 +402,24 @@ sync_tree() {
     mv -f "$w.new" "$old" || return 1
     log "synced $(wc -l <"$w.changed" | tr -d ' ') changed, $(wc -l <"$w.gone" | tr -d ' ') removed to $id"
 }
+stage_files() (
+    shopt -s dotglob nullglob
+    stage="$2"
+    CDPATH='' cd -P -- "$1" && dir="$(pwd -P)" || { echo "it cannot be entered"; exit 1; }
+    set -- *
+    [ "$#" -gt 0 ] || { echo "it holds no file"; exit 1; }
+    for name in "$@"; do
+        ! secret_path "$dir/$name" || { printf 'it holds the fenced name %q' "$name"; exit 1; }
+        { [ -f "$name" ] && [ ! -L "$name" ] && cp -P "./$name" "$stage/" && [ ! -L "$stage/$name" ]; } ||
+            { printf '%q is not a plain file or cannot be copied' "$name"; exit 1; }
+    done
+)
+send_payload() {
+    boat_cli exec "$1" --timeout 120 -- rm -rf "$DEST" </dev/null >/dev/null 2>&1 || { log "cannot clear the payload on $1"; return 1; }
+    boat_cli push "$1" "$SCRATCH/payload" --to "$DEST" </dev/null >/dev/null 2>"$SCRATCH/push.err" ||
+        { log "the push to $1 did not complete: $(cli_reason "$SCRATCH/push.err")"; return 1; }
+}
+prepare() { if [ -n "$PAYLOAD" ]; then send_payload "$1"; else sync_tree "$1" "$WT" "$LEASE_WT"; fi; }
 remote() {
     local id="$1"
     shift
@@ -453,14 +464,18 @@ ensure_watcher() {
 }
 
 HELD=" "
+SPOILED=0
 SCRATCH=""
+settle() {
+    if [ "$SPOILED" = 1 ]; then drop "$1" || log "cannot delete $1; reap retries it"; else release "$@"; fi
+}
 on_exit() {
     local rc=$? id
     trap '' INT TERM
     trap - EXIT
     # shellcheck disable=SC2046
     kill $(jobs -p) 2>/dev/null
-    for id in $HELD; do release "$id"; done
+    for id in $HELD; do settle "$id"; done
     [ -z "$SCRATCH" ] || rm -rf "$SCRATCH"
     exit "$rc"
 }
@@ -477,6 +492,14 @@ worktree_root() {
     [ -n "$WT" ] && [ -d "$WT" ] || die 2 "--worktree must name a directory"
     WT="$(cd "$WT" && pwd -P)" || die 2 "cannot enter the worktree"
     top="$(git -C "$WT" rev-parse --show-toplevel 2>/dev/null)" && [ "$(cd "$top" && pwd -P)" = "$WT" ] || die 2 "--worktree must be the root of a git worktree"
+}
+stage_payload() {
+    local reason
+    [ -d "$PAYLOAD" ] || die 2 "--payload must name a directory"
+    mkdir "$SCRATCH/payload" || die 2 "no scratch directory"
+    reason="$(stage_files "$PAYLOAD" "$SCRATCH/payload")" || die 2 "refused payload: ${reason:-the copy did not finish}"
+    DEST="$PAYLOAD_DEST"
+    SPOILED=1
 }
 idle_ids() {
     now
@@ -500,9 +523,10 @@ cmd_acquire() {
 cmd_run() {
     local rc waited=0 tries=0
     [ "$#" -ge 1 ] || die 2 "$USAGE"
-    worktree_root
+    [ -n "$PAYLOAD" ] || worktree_root
     may_use
     setup
+    [ -z "$PAYLOAD" ] || stage_payload
     tidy
     while :; do
         lease "$WT"
@@ -516,14 +540,15 @@ cmd_run() {
                 tidy
                 continue ;;
         esac
-        if renew "$LEASE_ID" && sync_tree "$LEASE_ID" "$WT" "$LEASE_WT"; then break; fi
+        if renew "$LEASE_ID" && prepare "$LEASE_ID"; then break; fi
         tries=$((tries + 1))
         drop "$LEASE_ID" || log "cannot delete $LEASE_ID; reap retries it"
         [ "$tries" -lt 2 ] || { log "two sandboxes could not be prepared"; exit 125; }
     done
     remote "$LEASE_ID" "$@"
     rc=$?
-    release "$LEASE_ID" "$WT"
+    [ "$rc" != 0 ] || SPOILED=0
+    settle "$LEASE_ID" "$WT"
     ensure_watcher
     exit "$rc"
 }
@@ -683,7 +708,7 @@ cmd_drain() {
 BILLED=0
 [ "${HIMMEL_BILLED_OK:-}" != 1 ] || BILLED=1
 POOL_NAME=default MAX=12 IDLE_TTL=600 IDLE_SET=0 DAY_BUDGET=60 TIMEOUT=1800 TYPE=small ENVIRONMENT="" FROM=""
-WT="" SUITES="" JSON=0 WATCH=0 INTERVAL=30 WAIT=0 COUNT=1 NOWATCH=0
+WT="" PAYLOAD="" SUITES="" JSON=0 WATCH=0 INTERVAL=30 WAIT=0 COUNT=1 NOWATCH=0
 int() { [[ "$2" =~ ^(0|[1-9][0-9]{0,6})$ ]] && [ "$2" -ge "$3" ] && [ "$2" -le "$4" ] || die 2 "$1 takes a whole number from $3 to $4"; }
 verb="${1:-}"
 [ "$#" -eq 0 ] || shift
@@ -709,13 +734,15 @@ while [ "$#" -gt 0 ]; do
         --environment) [[ "$2" =~ ^[A-Za-z0-9_.-]{1,64}$ ]] || die 2 "--environment takes a plain name"; ENVIRONMENT="$2" ;;
         --from) [[ "$2" =~ ^[A-Za-z0-9_.-]{1,64}$ ]] || die 2 "--from takes a plain name"; FROM="$2" ;;
         --worktree) WT="$2" ;;
+        --payload) PAYLOAD="$2" ;;
         --suites-file) SUITES="$2" ;;
         *) die 2 "$USAGE" ;;
     esac
     shift 2
 done
 [ -z "$ENVIRONMENT" ] || [ -z "$FROM" ] || die 2 "--environment and --from exclude each other"
-CONFIG="$TYPE/$ENVIRONMENT/$FROM"
+[ -z "$WT" ] || [ -z "$PAYLOAD" ] || die 2 "--worktree and --payload exclude each other"
+CONFIG="$TYPE/$ENVIRONMENT/$FROM${PAYLOAD:+/payload}"
 POOL="$POOL_ROOT/$POOL_NAME"
 case "$verb" in
     acquire) cmd_acquire ;;

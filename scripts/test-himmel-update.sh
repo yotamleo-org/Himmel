@@ -15,8 +15,12 @@ if [ ! -f "$SCRIPT" ]; then
     exit 1
 fi
 
-TMP="$(mktemp -d)"
+TMP="$(mktemp -d "${TMPDIR:-$HOME}/himmel-update.XXXXXX")" || exit 1
+TMP="$(cd "$TMP" && pwd -P)" || exit 1
 trap 'rm -rf "$TMP"' EXIT
+
+mkdir "$TMP/npm-bin" && printf '#!/bin/sh\nexit 1\n' > "$TMP/npm-bin/npm" && chmod +x "$TMP/npm-bin/npm" || exit 1
+export PATH="$TMP/npm-bin:$PATH"
 
 export HIMMELCTL_CACHE_DIR="$TMP/himmelctl-cache"
 mkdir -p "$HIMMELCTL_CACHE_DIR"

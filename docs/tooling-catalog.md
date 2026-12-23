@@ -139,20 +139,20 @@ _Generated from `marketplace/.claude-plugin/marketplace.json`, `scripts/lanes/pl
 | `graphify` | graphify knowledge-graph skill (Graphify-Labs/graphify, Apache-2.0). | in this repo: `marketplace/plugins/graphify/`, version `0.1.1` | ON-DEMAND | `auditor`, `user` |
 | `gsap-skills` | Official GreenSock GSAP skills (core, timeline, ScrollTrigger, plugins, utils, react, frameworks, performance). strict:true because upstream ships a plugin.json (strict:false plus a marketplace skills list is a manifest conflict that loads nothing). | `greensock/gsap-skills` sha `aed9cfd327` | ON-DEMAND | `creative`, `design-motion` |
 | `hallmark` | Hallmark design skill (90 MB clone). | `Nutlope/hallmark` sha `04977e15f3` | ON-DEMAND | `design-trial` |
-| `handover` | Handover tracking system — manages epics, tasks, standalones, and session handovers | in this repo: `marketplace/plugins/handover/`, version `2.0.26` | ALWAYS (floor) | all |
+| `handover` | Handover tracking system — manages epics, tasks, standalones, and session handovers | in this repo: `marketplace/plugins/handover/`, version `2.0.27` | ALWAYS (floor) | all |
 | `hermes-artifact-design` | Hermes-bundled design skill claude-design: one-off HTML design artifacts (landing, deck, prototype) in CLI/API mode, by BadTechBandit. | `NousResearch/hermes-agent` tag `v2026.9.24`, path `skills/creative/claude-design` | ON-DEMAND | `design-reference` |
 | `higgsfield-prompting` | Himmel-authored Higgsfield general and per-model prompting guide (Seedance, Kling, MAGI-2, HappyWan/Wan, Cinema Studio/Soul, Nano Banana, Veo, Grok, FLUX, Seedream). | in this repo: `marketplace/plugins/higgsfield-prompting/`, version `0.1.1` | ON-DEMAND | `creative`, `design-imagegen` |
 | `higgsfield-skills` | Higgsfield image and video generation skills; they drive the `higgsfield` CLI through Bash (the operator installs the CLI and signs in: `npm i -g @higgsfield/cli@1.2.2`, `higgsfield auth login`); the skills' own `curl \| sh` CLI bootstrap is unpinned and must never be run, install only by npm. | `higgsfield-ai/skills` sha `2700040207` | ON-DEMAND | `creative`, `design-imagegen` |
 | `himmel-bus` | Local chained message bus between himmel sessions (chief, workers, paired judge): send and read tools over a stdio MCP server plus the `bus` CLI. | in this repo: `marketplace/plugins/himmel-bus/`, version `0.4.43` | ON-DEMAND | none |
 | `himmel-guard` | Standalone himmel safety guards, installable with no himmel checkout. | in this repo: `marketplace/plugins/himmel-guard/`, version `0.1.20` | ON-DEMAND | none |
-| `himmel-ops` | Harness-meta operational skills for himmel. | in this repo: `marketplace/plugins/himmel-ops/`, version `0.4.293` | ALWAYS (floor) | all |
+| `himmel-ops` | Harness-meta operational skills for himmel. | in this repo: `marketplace/plugins/himmel-ops/`, version `0.4.294` | ALWAYS (floor) | all |
 | `humanizer` | One opt-in skill from blader/humanizer, pinned at a32f24407364c74c812b43c15926d638bee1e072 (/humanizer: rewrite AI-sounding prose). disable-model-invocation; no hooks, agents or scripts. | in this repo: `marketplace/plugins/humanizer/`, version `0.1.5` | ON-DEMAND | none |
 | `impeccable` | Design fluency for frontend work: 1 skill with 23 commands and 4 agents. | `pbakaus/impeccable` tag `skill-v4.13.2`, path `plugin` | ON-DEMAND | `creative`, `design` |
 | `lean-skills` | The subset of upstream skills himmel actually invokes, copied verbatim so a session lists 14 skills instead of the 26 that superpowers@claude-plugins-official and mattpocock-skills@claude-plugins-official bring between them. | in this repo: `marketplace/plugins/lean-skills/`, version `0.2.18` | ALWAYS (base), dropped in `chief`, `chief-relay`, `code`, `code-ui`, `console-judge`, `maintainer-hooks`, `readiness`, `release-manager`, `signer`, `t3-relay`, `worker-bus`, `worker-e2e`, `worker-eval`, `worker-gcp`, `worker-impl`, `worker-vm` | all |
 | `lottie-motion-design` | LottieFiles motion-design skill. | `lottiefiles/motion-design-skill` sha `d77a9fc8cb` | ON-DEMAND | `creative`, `design-motion` |
 | `luna-correlate` | Offline health-factor correlation MCP (Posture A). | in this repo: `marketplace/plugins/luna-correlate/`, version `0.2.19` | ON-DEMAND | none |
 | `motion-lexicon` | Motion vocabulary skill (feeling to recipe); complements the emil skills. | `Ryan-yang125/motion-lexicon` tag `v6.0.0` | ON-DEMAND | `creative`, `design-motion` |
-| `obsidian-triage` | Autonomous triage + cross-clip synthesis for Obsidian Web Clipper output. | in this repo: `marketplace/plugins/obsidian-triage/`, version `0.2.226` | ON-DEMAND | `lane-content`, `telegram` |
+| `obsidian-triage` | Autonomous triage + cross-clip synthesis for Obsidian Web Clipper output. | in this repo: `marketplace/plugins/obsidian-triage/`, version `0.2.227` | ON-DEMAND | `lane-content`, `telegram` |
 | `plannotator-effective-html` | Effective HTML annotation/plugin tooling. | `yotamleo-org/effective-html` sha `7aa4900cb2` | ON-DEMAND | `creative`, `design` |
 | `platform-design-skills` | Platform design guidelines skills (all 8 upstream platforms load; a marketplace skills list cannot subset them). | `ehmo/platform-design-skills` sha `38dad6e1e3` | ON-DEMAND | `design-a11y` |
 | `popular-web-designs` | Hermes-bundled design skill popular-web-designs: 54 brand design systems (Stripe, Linear, Vercel, ...) as HTML/CSS, templates sourced from VoltAgent/awesome-design-md (MIT). | `NousResearch/hermes-agent` tag `v2026.9.24`, path `skills/creative/popular-web-designs` | ON-DEMAND | `design-reference` |
@@ -524,7 +524,7 @@ _Generated from `marketplace/plugins/obsidian-triage/skills/*/SKILL.md` by `scri
 | `obsidian-triage:luna-vitals-extract` | Use to backfill salus health series for one luna time-bucket — writes a per-bucket review artifact, never 50-Vitals/. |
 | `obsidian-triage:roadmap-clips` | Use when the operator wants a cross-source roadmap from the luna vault — writes a 60-Maps/ note. Proposals only. |
 | `obsidian-triage:telegram-clip` | Save Telegram text, links or forwards as general luna clips. Use when filing a Telegram message as a clip; feeding records go to grow-feed-log. |
-| `obsidian-triage:vault-lint` | Use to lint a vault, run a health check, or find orphans and broken wikilinks. Report-only, any Obsidian vault. |
+| `obsidian-triage:vault-lint` | Use to lint or health-check an Obsidian vault, or find its orphans and broken wikilinks. Report-only, any vault. |
 <!-- END GENERATED skills-obsidian-triage -->
 
 The clipper-pipeline stages (harvest, triage, synthesize, archive) are slash **commands**, listed in [`commands-catalog.md`](commands-catalog.md), not SKILL.md-backed skills.
@@ -560,12 +560,12 @@ _Generated from `marketplace/plugins/himmel-ops/skills/*/SKILL.md` by `scripts/d
 | Skill | What it does |
 |-------|--------------|
 | `himmel-ops:add-model` | Add, re-pin or retire a model in himmel's registries, price table, lanes and docs. Use when onboarding a new model. |
-| `himmel-ops:docs-reviewer` | Review a docs PR against the operator's recorded docs remarks. Use when a PR changes README, site/ or docs/ pages. |
+| `himmel-ops:docs-reviewer` | Review a docs PR against the operator's recorded docs remarks. Use when judging a PR that changes README, site/ or docs/ pages. |
 | `himmel-ops:effort-assess` | Estimate a ticket's or version's effort as a log-normal record. Use when sizing a ticket at dispatch or checking a version fits. |
 | `himmel-ops:memory-compound` | Use when memory nears the first 200 lines or 25 KB, whichever comes first — compound it into qmd notes |
 | `himmel-ops:minerva` | Idea to reviewed spec and plan: grill, brainstorm, critic, spec, plan. Use when asked to design, build or stress-test an idea before code. |
 | `himmel-ops:pr-check` | Local code review of a non-himmel repo's branch through the himmel CR runbook. Use when an adopted repo needs /pr-check before its PR opens. |
-| `himmel-ops:release-manager` | Rule version intake, reversion, discharge; status, burn-down, READY. Use when placing a ticket in a release or asking how a version stands. |
+| `himmel-ops:release-manager` | Rule version intake, reversion, discharge; status, burn-down, READY. Use when running as release manager, or asked how a version stands. |
 | `himmel-ops:stuck-playbook` | Use when a himmel guardrail blocks you. |
 | `himmel-ops:ticket-standard` | Check a ticket draft has its seven sections, plan, done condition and proof. Use when about to file a Jira ticket. |
 | `himmel-ops:vm` | Start, stop and snapshot test VMs, run the VM e2e, arm claude on one. Use when a check needs a test VM rather than the station. |

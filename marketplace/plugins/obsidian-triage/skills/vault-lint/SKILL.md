@@ -1,6 +1,6 @@
 ---
 name: vault-lint
-description: Use to lint a vault, run a health check, or find orphans and broken wikilinks. Report-only, any Obsidian vault.
+description: Use to lint or health-check an Obsidian vault, or find its orphans and broken wikilinks. Report-only, any vault.
 ---
 
 Run the vault-lint engine against a vault root. Deterministic, report-only, filesystem-only.
@@ -33,7 +33,7 @@ Run the vault-lint engine against a vault root. Deterministic, report-only, file
    ```
    N real findings → <report_path>
    ```
-   Do NOT re-walk the vault from Claude — the engine is the single deterministic pass. Repeating
+   Do not re-walk the vault from Claude — the engine is the single deterministic pass. Repeating
    the crawl in Claude produces non-deterministic, over-reported results (the over-report collapse —
    hundreds of raw issues down to a handful of real ones — is baked into the engine's resolver and
    by-design exemptions; re-crawling from scratch loses it).
