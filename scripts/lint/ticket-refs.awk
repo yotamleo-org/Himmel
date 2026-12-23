@@ -170,8 +170,8 @@ function why(t,   l) {
 }
 
 function history(t,   l) {
-    if (t ~ /(^|[^A-Za-z0-9])PR ?(#[0-9]+|[0-9][0-9]+)([^0-9]|$)/) return "PR number"
-    if (t ~ /(^|[ (])#[0-9][0-9]+([^A-Za-z0-9]|$)/) return "issue number"
+    if (t ~ /(^|[^A-Za-z0-9])PR ?(#[0-9]+|[0-9][0-9]+)([^0-9]|$)/ || t ~ /(^|[^A-Za-z0-9-])[Pp]r ?(#[0-9]+|[0-9][0-9]+)([^0-9]|$)/) return "PR number"
+    if (t ~ /(^|[ ([])#[0-9][0-9]+([^A-Za-z0-9]|$)/) return "issue number"
     l = tolower(t)
     if (l ~ /(^(#+|\/\/+|\/\*+)[ \t]*|\(|(^|[^a-z0-9])(on|since|as of|until|before|after|ruling|ruled) )20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]([^0-9]|$)/) return "date"
     gsub(/(^|[^a-z0-9])(am|is|are|was|were|be|being|been|get|gets|got|getting|s|re)( (not|also|only|then|still|[a-z]+ly))? used to([^a-z0-9]|$)/, " ", l)

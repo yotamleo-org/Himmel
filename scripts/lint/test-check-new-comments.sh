@@ -686,7 +686,7 @@ echo "== 23. --code-re and --proposed =="
 mkrepo
 mkdir -p "$T/outside"
 OUT="$(cd "$T/outside" && bash "$R/scripts/lint/check-new-comments.sh" --code-re 2>&1)"; RC=$?
-if [ "$RC" -eq 0 ] && [ "$OUT" = '\.(sh|bash|zsh|ps1|psm1|py|js|mjs|cjs|ts|tsx|mts|cts|yml|yaml|sql|css|awk)$|(^|/)[^./]+$' ]; then pass "--code-re prints CODE_RE from a directory outside any repo"; else fail "--code-re outside a repo -> rc=$RC: $OUT"; fi
+if [ "$RC" -eq 0 ] && [ "$OUT" = '\.(sh|bash|zsh|ps1|psm1|py|js|mjs|cjs|ts|tsx|mts|cts|yml|yaml|css|awk)$|(^|/)[^./]+$' ]; then pass "--code-re prints CODE_RE from a directory outside any repo"; else fail "--code-re outside a repo -> rc=$RC: $OUT"; fi
 OUT="$(cd "$R" && bash scripts/lint/check-new-comments.sh --code-re --staged 2>&1)"; RC=$?
 want "--code-re takes no other mode" 2
 propose() {
@@ -841,21 +841,13 @@ driver; printf '%s!/usr/bin/env bash\n%s one\n%s two\n%s three\n%s narrate: the 
 mkrepo
 header > "$R/src/n.sh"; stage; want "the same fields outside the drivers are counted" 1
 
-echo "== 28. SQL, CSS, awk and extensionless scripts =="
+echo "== 28. CSS, awk and extensionless scripts =="
 added() {
     mkrepo
     printf '%b' "$2" > "$R/src/$1"
     stage
     want "$3" "$4"
 }
-added q.sql 'SELECT 1;\n-- restates the query\n' "a -- line in SQL is refused" 1
-added q.sql 'SELECT 1; -- restates\n' "a trailing -- in SQL is refused" 1
-added q.sql 'SELECT 1;\n/* restates\n   the query */\n' "a block comment in SQL is refused" 1
-added q.sql "SELECT 'a -- b', 'c /* d', 'it''s # e', \"f--g\";\\n" "comment marks inside SQL strings pass" 0
-added q.sql "SELECT 'a\\0134' AS x; -- note\\n" "a backslash in a SQL string escapes nothing" 1
-added q.sql '-- https://example.invalid/x\nSELECT 1;\n' "a link line in SQL passes" 0
-added q.sql "SELECT \$\$-- generated output\$\$, \$q\$/* x \$q\$;\\n" "comment marks inside SQL dollar quotes pass" 0
-added q.sql "SELECT \$\$x\$\$; -- note\\n" "a comment after a SQL dollar quote is refused" 1
 added s.css 'a { color: red; }\n/* restates */\n' "a block comment in CSS is refused" 1
 added s.css 'a { color: red; } /* restates */\n' "a trailing comment in CSS is refused" 1
 added s.css 'a::after { content: "/* # -- //"; }\nb { background: url(//x/y.png); }\n' "comment marks inside CSS strings and urls pass" 0

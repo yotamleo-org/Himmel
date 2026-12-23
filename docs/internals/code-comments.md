@@ -54,7 +54,7 @@ file name for a tree-wide name scan to count:
   no file at the tip or the base is refused by its key.
 
 What the gate reads: `.sh`, `.bash`, `.zsh`, `.ps1`, `.psm1`, `.py`, `.js`, `.mjs`, `.cjs`,
-`.ts`, `.tsx`, `.mts`, `.cts`, `.yml`, `.yaml`, `.sql` (`--` and `/* */`), `.css` (`/* */`),
+`.ts`, `.tsx`, `.mts`, `.cts`, `.yml`, `.yaml`, `.css` (`/* */`),
 `.awk` (`#`), and a file with no extension that starts with a shebang, read by its
 interpreter. In a YAML `run:` block, `#` comments count like shell comments.
 

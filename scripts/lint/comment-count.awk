@@ -9,7 +9,7 @@
 # tree   prints `path<TAB>count` for every input file whose count is above zero.
 # path   names the file when the content arrives on stdin or under another name.
 #
-# A comment line is a whole-line `#`, `//` or `--` comment, a `/* */` line, or a trailing
+# A comment line is a whole-line `#` or `//` comment, a `/* */` line, or a trailing
 # comment. The keep list is in docs/internals/code-comments.md.
 
 function is_js(p) { return p ~ /\.(js|mjs|cjs|ts|tsx|mts|cts)$/ }
@@ -97,12 +97,12 @@ function regex_end(s, i, n,   before, j, c, cls) {
     return 0
 }
 
-function comment_start(s, kind,   i, c, q, n, prev, js, j, n2) {
+function comment_start(s, kind,   i, c, q, n, prev, js, j) {
     js = (kind == "js")
     n = length(s)
     for (i = 1; i <= n; i++) {
         c = substr(s, i, 1)
-        if (c == "\\" && kind != "sql" && (q != sq || (kind != "sh" && kind != "yaml"))) { i++; continue }
+        if (c == "\\" && (q != sq || (kind != "sh" && kind != "yaml"))) { i++; continue }
         if (q != "") {
             if (c == q && q == sq && kind == "yaml" && substr(s, i + 1, 1) == sq) i++
             else if (c == q) q = ""
@@ -111,14 +111,9 @@ function comment_start(s, kind,   i, c, q, n, prev, js, j, n2) {
         if (kind == "yaml" && c == sq && i > 1 && substr(s, i - 1, 1) !~ /[ \t:,\[{-]/) continue
         if ((c == sq && kind != "awk") || c == "\"" || (c == "`" && js)) { q = c; continue }
         prev = substr(s, i - 1, 1)
-        if (kind == "sql" && c == "$" && match(substr(s, i), /^\$([A-Za-z_][A-Za-z0-9_]*)?\$/)) {
-            n2 = RLENGTH
-            j = index(substr(s, i + n2), substr(s, i, n2))
-            if (j) { i += 2 * n2 + j - 2; continue }
-        }
-        if (kind == "sql" || kind == "css") {
-            if (substr(s, i, 2) == "/*" || (kind == "sql" && substr(s, i, 2) == "--")) return i
-            if (kind == "css" && tolower(substr(s, i, 4)) == "url(") { j = index(substr(s, i + 4), ")"); if (j && substr(s, i + 4) !~ /^[ \t]*["']/) i += 3 + j }
+        if (kind == "css") {
+            if (substr(s, i, 2) == "/*") return i
+            if (tolower(substr(s, i, 4)) == "url(") { j = index(substr(s, i + 4), ")"); if (j && substr(s, i + 4) !~ /^[ \t]*["']/) i += 3 + j }
             continue
         }
         if (kind == "awk") {
@@ -140,7 +135,7 @@ function comment_start(s, kind,   i, c, q, n, prev, js, j, n2) {
 }
 
 function kept(c,   l) {
-    sub(/^(#+|\/\/+|\/\*+!?|\*+|--+)[ \t]*/, "", c)
+    sub(/^(#+|\/\/+|\/\*+!?|\*+)[ \t]*/, "", c)
     l = tolower(c)
     if (l ~ /^((see|ref|per|from|source):? +)?<?https?:\/\//) return 1
     if (l ~ /^(copyright|spdx-license-identifier|licensed under|license:)/) return 1
@@ -196,7 +191,7 @@ function driver_field(p) {
 function counted(p, t,   s, i, j, js, kind, c, code, e, rest, instr, shell) {
     s = ltrim(t)
     js = is_js(p)
-    kind = js ? "js" : p ~ /\.sql$/ ? "sql" : p ~ /\.css$/ ? "css" : ""
+    kind = js ? "js" : p ~ /\.css$/ ? "css" : ""
     if (lineno == 1 && s ~ /^#!/) return ""
     if (kind != "") {
         if (blk) {
@@ -204,7 +199,7 @@ function counted(p, t,   s, i, j, js, kind, c, code, e, rest, instr, shell) {
             if (e) { blk = 0; if (ltrim(substr(t, e + 2)) != "") header = 0 }
             c = s
             if (blkdoc) return ""
-        } else if ((js && s ~ /^\/\//) || (kind == "sql" && s ~ /^--/)) {
+        } else if (js && s ~ /^\/\//) {
             c = s
         } else {
             i = comment_start(t, kind)
