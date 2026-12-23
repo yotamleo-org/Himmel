@@ -95,6 +95,7 @@ for p in "${pids[@]}"; do wait "$p"; done
 rc=0
 for i in "${!SPECS[@]}"; do
   [ "$(cat "$LOGS/$i.rc" 2>/dev/null)" = 0 ] || rc=1
+  if grep -qF "✔ $LANE/" "$LOGS/$i.log" 2>/dev/null; then echo "FAIL: ${SPECS[$i]} registered no case in one of its files"; rc=1; fi
 done
 show
 exit "$rc"
