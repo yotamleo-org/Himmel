@@ -351,7 +351,6 @@ export const noKeyLeak = (texts) => {
 };
 
 export const putRoles = (f, roles) => writeFileSync(join(f.dir, 'roles.json'), typeof roles === 'string' ? roles : JSON.stringify({ version: 1, roles }));
-export const autoKind = (f, kind, extra = {}) => launch(keyFiles(f), { HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: kind, ...extra });
 export const usedKey = (f) => readFileSync(f.paths.env, 'utf8').match(/^key_tail=(.*)$/m)[1];
 export const policyLines = (f) => {
   const p = join(f.env.HIMMEL_API_ALERT_DIR, 'policy-refusals.jsonl');
@@ -392,8 +391,6 @@ export function shadowPreflight(f, body) {
   return () => spawnSync('bash', [join(root, 'scripts', 'api-lane', 'claude-api.sh'), ...f.good], { env, encoding: 'utf8', cwd: HIMMEL_REPO });
 }
 
-export const chain = (f, value, extra = {}) => launch(keyFiles(f), { HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_CHAIN: value,
-  HIMMEL_API_KIND: 'bulk', HIMMEL_API_JOB_ID: 'job-chain', ...extra });
 export const INVALID_KEY = JSON.stringify({ type: 'result', is_error: true, result: 'API Error: 401 Invalid API key' });
 
 export function scrubCheckout(f) {

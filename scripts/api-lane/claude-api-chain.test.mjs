@@ -11,11 +11,13 @@ import { isAbsolute, join } from 'node:path';
 import { stationGrant } from './station-fallback.test.mjs';
 import {
   LAUNCH, STRIP, STATE, DUMMY, HIMMEL_REPO, fixture, FB_ON, FB_OK, CALL_FAIL, fbCalls, rows, native, keyFiles,
-  launch, DEAD, keysUsed, exhaustedAt, markAt, chain, scrubCheckout, scrubCwds, probeAsk, PV, chainOf,
+  launch, DEAD, keysUsed, exhaustedAt, markAt, scrubCheckout, scrubCwds, probeAsk, PV, chainOf,
   VALID_READ, proofFixture, REAL_STATE, needsOwnHome,
 } from './testlib-claude-api.mjs';
 
 const SELECTOR_INPUTS = ['supported-models.json'];
+const chain = (f, value, extra = {}) => launch(keyFiles(f), { HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_CHAIN: value,
+  HIMMEL_API_KIND: 'bulk', HIMMEL_API_JOB_ID: 'job-chain', ...extra });
 
 test('an explicit HIMMEL_API_FALLBACK=off wins over a chain ending in sub', () => {
   const f = fixture();

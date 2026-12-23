@@ -11,12 +11,15 @@ import { stationGrant } from './station-fallback.test.mjs';
 import {
   HERE, LAUNCH, T, DUMMY, SESSION_ARGV0, HIMMEL_REPO, OTHER_REPO, fixture, FB_ON, FB_OK, CALL_FAIL, alerts,
   alertText, fbCalls, rows, native, STDIN_ONLY, PROMPT, KEY_A, keyFiles, launch, DEAD, keysUsed, USAGE_OUT,
-  usageRow, alive, KEY_C, withC, withD, noKeyLeak, putRoles, autoKind, usedKey, policyLines, commonDirOf,
-  graphAlerts, INVALID, TOO_LOW, keyMark, markAt, shadowPreflight, chain, INVALID_KEY,
+  usageRow, alive, KEY_C, withC, withD, noKeyLeak, putRoles, usedKey, policyLines, commonDirOf,
+  graphAlerts, INVALID, TOO_LOW, keyMark, markAt, shadowPreflight, INVALID_KEY,
 } from './testlib-claude-api.mjs';
 
 const SELECTOR_INPUTS = ['supported-models.json'];
 const REPORT = join(HERE, 'cache-report.mjs');
+const autoKind = (f, kind, extra = {}) => launch(keyFiles(f), { HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: kind, ...extra });
+const chain = (f, value, extra = {}) => launch(keyFiles(f), { HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_CHAIN: value,
+  HIMMEL_API_KIND: 'bulk', HIMMEL_API_JOB_ID: 'job-chain', ...extra });
 
 test('a grant date that does not exist on the calendar is refused, not rolled over', () => {
   const f = fixture();
