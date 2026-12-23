@@ -309,7 +309,7 @@ test('a package without dependencies replays, and a failed install keeps its log
   const lock = (extra) => JSON.stringify({ name: 'x', version: '1.0.0', lockfileVersion: 3, packages: { '': { name: 'x', version: '1.0.0', ...extra } } });
   const none = replay(t, [{ ...GOOD, 'package.json': '{"name":"x","version":"1.0.0"}', 'package-lock.json': lock({}) }, NOTE], { replay: replay_ });
   assert.equal(none.result?.verdict, 'CLEAR-BOUNDED', none.stderr || none.bundle?.reason);
-  const bad = replay(t, [{ ...GOOD, 'package.json': '{"name":"x","version":"1.0.0","dependencies":{"dep":"1.0.0"}}', 'package-lock.json': lock({}) }, NOTE], { replay: replay_ });
+  const bad = replay(t, [{ ...GOOD, 'package.json': '{"name":"x","version":"1.0.0"}' }, NOTE], { replay: replay_ });
   assert.equal(bad.result?.verdict, 'INCONCLUSIVE', bad.stderr);
   const log = bad.bundle.artifacts.find((a) => a.path.includes('npm-head'));
   assert.match(readFileSync(join(bad.dir, 'out', 'thing', log.path), 'utf8'), /npm ci/);
@@ -353,7 +353,7 @@ test('the install sandbox has no home and cannot write outside its run directory
   let box;
   try { box = sandbox({ writable: [run], readable: [], network: true }); } finally { process.env.HOME = old; }
   if (box === null) { t.skip('bwrap does not run here'); return; }
-  const r = spawnSync(box[0], [...box.slice(1), 'sh', '-c', '[ ! -e "$1" ] && [ ! -e "$2/.npmrc" ] && [ -r /etc/resolv.conf ] && echo x >"$3/in" && ! echo x 2>/dev/null >/etc/qa-test', 'sh', secret, home, run], { encoding: 'utf8' });
+  const r = spawnSync(box[0], [...box.slice(1), 'sh', '-c', '[ ! -e "$1" ] && [ ! -e "$2/.npmrc" ] && { [ -z "$4" ] || [ -r /etc/resolv.conf ]; } && echo x >"$3/in" && ! echo x 2>/dev/null >/etc/qa-test', 'sh', secret, home, run, existsSync('/etc/resolv.conf') ? 'dns' : ''], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
   assert.equal(existsSync(join(run, 'in')), true);
 });
