@@ -341,6 +341,7 @@ expect_eq "E1 it sent once" "$(count_sends)" 1
 expect_eq "E1 the ledger holds the Tier B row for the thread" "$(esc_last '[.threadId, .tier, .ruleId, .from, .to] | join(" ")')" "id-a B B-mcp-send-fallback mcp t3-send.sh"
 expect_rc "E2 a repeat of the same message is ALREADY_SENT" 0 fb none chief claude wake
 expect_eq "E2 it spends no second step" "$(grep -c . "$T/escalation.jsonl")" 1
+expect_rc "E2b a repeat with no caller and no harness is refused, not ALREADY_SENT, rc 7" 7 bash "$SEND" --mcp-fallback none id-a "$T/wake"
 expect_rc "E3 a second fallback on the thread asks, rc 6" 6 fb none chief claude msg
 expect_in "E3 stderr names the rule" "ask C-step-cap-spent" "$T/err"
 expect_eq "E3 nothing more was sent" "$(count_sends)" 1
