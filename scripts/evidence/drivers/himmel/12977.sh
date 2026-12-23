@@ -8,7 +8,8 @@ set -uo pipefail
 cd "${EVIDENCE_REPO:-.}" || exit 2
 repo=$PWD
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
-work=$(mktemp -d "${TMPDIR:-/tmp}/driver.XXXXXX") || exit 2  # prim-ok: a driver runs against the base tree too, without scripts/lib
+[ -n "${TMPDIR:-}" ] || exit 2
+work=$(mktemp -d "$TMPDIR/driver.XXXXXX") || exit 2  # prim-ok: a driver runs against the base tree too, without scripts/lib
 trap 'rm -rf "$work"' EXIT
 
 mkdir -p "$work/scripts/lint" || exit 2
