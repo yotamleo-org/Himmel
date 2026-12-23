@@ -9,7 +9,7 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 [ -f scripts/lanes/resolve.mjs ] || fail "the resolver is absent at this ref"
-tmp="$(mktemp -d "${TMPDIR:-/tmp}/dotenv-13222.XXXXXX")" || fail "no temp folder" # prim-ok: the driver runs alone in the sandbox, without the shared lib
+tmp="$(mktemp -d "${TMPDIR:?}/dotenv-13222.XXXXXX")" || fail "no temp folder" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/home"
 
