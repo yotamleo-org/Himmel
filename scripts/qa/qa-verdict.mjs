@@ -6,7 +6,7 @@ import { lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, join, sep } from 'node:path';
 import { SHA256, SHA40, cli, isObject, parseFlags, readJson, sha256 } from './qa-lib.mjs';
 
-export const VERDICTS = ['CONFIRMED', 'PREEXISTING', 'CLEAR-BOUNDED', 'MODEL-ONLY', 'INCONCLUSIVE', 'OUT'];
+export const VERDICTS = ['CONFIRMED', 'PREEXISTING', 'CLEAR-BOUNDED', 'MODEL-ONLY', 'INCONCLUSIVE', 'OUT', 'NOT-REPRODUCED'];
 export const LEVELS = ['Q0', 'Q1', 'Q2', 'Q3'];
 export const CLASSES = ['live-truth', 'no-caller', 'seam', 'environment', 'ordering'];
 export const INFRA = ['java-absent', 'jar-absent', 'jar-mismatch', 'model-absent', 'model-mismatch', 'tlc-error', 'tlc-timeout', 'tlc-incomplete', 'replay-error', 'replay-timeout', 'capacity', 'blocked'];
@@ -93,6 +93,16 @@ const RULES = {
     if (!['refuted', 'not-replayed'].includes(b.model?.replay)) no('MODEL-ONLY needs model.replay refuted or not-replayed');
   },
   INCONCLUSIVE() {},
+  'NOT-REPRODUCED'(b, no) {
+    const r = b.repro;
+    if (!command(r) || !text(r?.expected) || !text(r?.symptom)) no('NOT-REPRODUCED needs the command, the expected behaviour and the symptom it looked for');
+    const runs = Array.isArray(r?.runs) ? r.runs : [];
+    const logs = new Set(Array.isArray(b.artifacts) ? b.artifacts.map((a) => a?.path) : []);
+    const finished = (x) => x?.outcome === 'absent' && x.clean === true && Number.isInteger(x.exit) && x.exit >= 0 && x.exit <= 128 && x.exit !== 126 && x.exit !== 127 && logs.has(x.log);
+    if (runs.length < 2 || !runs.every(finished) || new Set(runs.map((x) => x?.log)).size !== runs.length) no('NOT-REPRODUCED needs two finished runs from a clean state without the symptom, each with its own hashed log');
+    if ((b.root ?? null) !== null || (b.class ?? null) !== null) no('NOT-REPRODUCED names no root cause');
+    if (b.base_run !== undefined) no('NOT-REPRODUCED compares no base, so it has no base_run');
+  },
   OUT(b, no) { if (b.repro || b.root) no('OUT ran nothing, so it reports nothing'); },
 };
 
