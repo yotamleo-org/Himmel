@@ -9,18 +9,20 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 canary="$PWD/scripts/ci/home-canary.sh"
 [ -f "$canary" ] || { echo "setup: home-canary.sh absent"; exit 2; }
 
-w=""
-trap '[ -z "$w" ] || rm -rf "$w"' EXIT
-for base in "${TMPDIR:?}" /dev/shm; do
-    d=$(mktemp -d "$base/ev-13396.XXXXXX") || continue # prim-ok: private fixture dir
-    : >"$d/probe"
-    TZ=UTC touch -m -t 197001010016.40 "$d/probe"
-    TZ=UTC touch -a -t 197001010000.00 "$d/probe"
-    cat "$d/probe" >/dev/null
-    if [ "$(stat -c %X "$d/probe" 2>/dev/null || stat -f %a "$d/probe")" != 0 ]; then w=$d; break; fi
-    rm -rf "$d"
-done
-[ -n "$w" ] || { echo "setup: no scratch filesystem here tracks access times"; exit 2; }
+w=$(mktemp -d "${TMPDIR:?}/ev-13396.XXXXXX") || { echo "setup: no scratch directory"; exit 2; } # prim-ok: private fixture dir
+trap 'umount "$w" 2>/dev/null; rm -rf "$w"' EXIT
+if [ "${1:-}" = in-namespace ]; then
+    mount -t tmpfs -o relatime,size=16m tmpfs "$w" || { echo "setup: cannot mount a relatime tmpfs"; exit 2; }
+fi
+: >"$w/probe"
+TZ=UTC touch -m -t 197001010016.40 "$w/probe"
+TZ=UTC touch -a -t 197001010000.00 "$w/probe"
+cat "$w/probe" >/dev/null
+if [ "$(stat -c %X "$w/probe" 2>/dev/null || stat -f %a "$w/probe")" = 0 ]; then
+    [ "${1:-}" != in-namespace ] || { echo "setup: the mounted tmpfs does not track atime"; exit 2; }
+    rm -rf "$w"
+    exec unshare -Urm bash "$0" in-namespace
+fi
 mkdir -p "$w/bin" "$w/tmp" || { echo "setup: no fixture dirs"; exit 2; }
 
 real_cat=$(command -v cat)
