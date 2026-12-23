@@ -146,7 +146,8 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   with no idle exit, restarts on failure and rebuilds `agui-web/dist` at start when its
   sources are newer. The token is a mode-600 file, `~/.himmel/state/ui-token`, created once,
   so the URL survives restarts: `--service url` prints the bookmark, `status` and
-  `uninstall` do what they say (uninstall also deletes the token file). It needs
+  `uninstall` do what they say (uninstall also deletes the token file). The service's own
+  output shows the address without the token; `--service url` prints the full link. It needs
   `HANDOVER_DIR` in the shell that runs `install`. The Chief board on the Fleet page is read from
   `<chief doc>.board.json`, which the waiter's sample tick has `board.mjs` rewrite beside the doc (no chief turn does), and
   reaches the page within about 5 s; with no such file the route answers HTTP 503 (no board file for this chief).

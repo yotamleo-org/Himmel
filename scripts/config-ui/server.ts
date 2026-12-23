@@ -1184,7 +1184,7 @@ if (import.meta.main) {
   const run = a > 0 ? process.argv[a + 1] : undefined;
   const agui = a > 0 ? (run && !run.startsWith("--") ? run : "fleet") : undefined;
   const url = launchUrl(`http://${LOOPBACK}:${port}`, token, { landing: chiefPresent(process.env) ? LANDING : "config", built: existsSync(join(AGUI_DIST, "index.html")), agui });
-  console.log(url);
+  console.log(service ? url.split("#")[0] : url);
   const stale = url.includes("/agui/") ? aguiStaleWarning() : null;
   if (stale) console.error(stale);
   process.on("SIGINT", () => process.exit(0));
