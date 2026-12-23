@@ -4348,7 +4348,7 @@ test("a reaction row changes the mark and sends no text; a bad or foreign one is
   const r = root(), calls: unknown[] = [], texts: string[] = [];
   await replyViaOutbox(r, 7, "first");
   await writeMeta(r, "__chat__", { chat_id: 7, status: "idle", last_run_pid: null, last_run_at: null, task_name: null, retry_at: null });
-  for (const row of [{ reaction: "👌", chat: 7, message_id: 5 }, { reaction: "👌", chat: 999, message_id: 5 }, { reaction: 3, chat: 7, message_id: 5 }, { text: "last" }]) await appendOutboxLine(r, 7, row);
+  for (const row of [{ reaction: "👌", message_id: 5 }, { reaction: "👌", chat: 999, message_id: 5 }, { reaction: 3, message_id: 5 }, { text: "last" }]) await appendOutboxLine(r, 7, row);
   await flushOutboxes(r, async (_c, text) => { texts.push(text); }, undefined, undefined, react(true, calls));
   expect(calls).toEqual([[7, 5, "👌"]]);
   expect(texts).toEqual(["first", "last"]);
@@ -4365,12 +4365,53 @@ test("a reaction row without a chat marks the message in the outbox's own chat",
 
 test("a chat that refuses the reaction gets one short line instead, once", async () => {
   const r = root(), calls: unknown[] = [], texts: [string, number | undefined][] = [];
-  await appendOutboxLine(r, 7, { reaction: "👌", chat: 7, message_id: 5 });
+  await appendOutboxLine(r, 7, { reaction: "👌", message_id: 5 });
   await writeMeta(r, "__chat__", { chat_id: 7, status: "idle", last_run_pid: null, last_run_at: null, task_name: null, retry_at: null });
   const send = async (_c: number, text: string, replyTo?: number) => { texts.push([text, replyTo]); };
   await flushOutboxes(r, send, undefined, undefined, react(false, calls));
   await flushOutboxes(r, send, undefined, undefined, react(false, calls));
   expect(texts).toEqual([["👌 read", 5]]);
+});
+
+test("a reaction row that names a chat marks nothing and sends nothing, in another chat or its own", async () => {
+  const r = root(), calls: unknown[] = [], sent: unknown[] = [];
+  await ensureSession(r, "group_-1001");
+  await writeMeta(r, "group_-1001", { chat_id: -1001, status: "idle", last_run_pid: null, last_run_at: null, task_name: null, retry_at: null });
+  const file = join(sessionDir(r, "group_-1001"), "outbox.jsonl");
+  for (const chat of [-5000, -1001]) await appendLine(file, JSON.stringify({ reaction: "sixteen chars ok", chat, message_id: 1 }));
+  await flushOutboxes(r, async (c, text) => { sent.push([c, text]); }, undefined, undefined, { allowed: () => true, send: async (...a) => { calls.push(a); return false; } });
+  expect([calls, sent]).toEqual([[], []]);
+});
+
+test("the words for a refused mark are ours, never the row's", async () => {
+  const r = root(), texts: string[] = [];
+  await appendOutboxLine(r, 7, { reaction: "sixteen chars ok", message_id: 5 });
+  await writeMeta(r, "__chat__", { chat_id: 7, status: "idle", last_run_pid: null, last_run_at: null, task_name: null, retry_at: null });
+  await flushOutboxes(r, async (_c, text) => { texts.push(text); }, undefined, undefined, react(false, []));
+  expect(texts).toEqual(["👌 read"]);
+});
+
+test("an outbox row that is no object, or whose text is no string, is skipped and the later rows go out", async () => {
+  const r = root(), texts: string[] = [];
+  await ensureSession(r, "__chat__");
+  await writeMeta(r, "__chat__", { chat_id: 7, status: "idle", last_run_pid: null, last_run_at: null, task_name: null, retry_at: null });
+  const file = join(sessionDir(r, "__chat__"), "outbox.jsonl");
+  for (const row of ["stray", 5, true, null, ["a"], { text: 5 }, { text: {} }, { text: "chief reply" }]) await appendLine(file, JSON.stringify(row));
+  await flushOutboxes(r, async (_c, text) => { texts.push(text.slice(0)); }, undefined, undefined, react(true, []));
+  expect(texts).toEqual(["chief reply"]);
+});
+
+test("a null inbound or monitor row does not hold the cursor", async () => {
+  const r = root(), seen: string[] = [], lines: string[] = [];
+  mkdirSync(join(r, "monitor"), { recursive: true });
+  await appendLine(join(r, "inbound.jsonl"), "null");
+  await appendLine(join(r, "inbound.jsonl"), JSON.stringify({ update_id: 1, from: 7, chat_id: 7, text: "next" }));
+  await ingestBatch(r, async (rec) => { seen.push(rec.text); });
+  expect(seen).toEqual(["next"]);
+  await appendLine(join(r, "monitor", "outbox.jsonl"), "null");
+  await appendLine(join(r, "monitor", "outbox.jsonl"), JSON.stringify({ text: "alert", at: new Date().toISOString() }));
+  await flushMonitor(r, async (text) => { lines.push(text); return true; }, Date.now());
+  expect(lines).toEqual(["alert"]);
 });
 
 test("the drain never overlaps itself, and a kick during a pass runs one more pass", async () => {

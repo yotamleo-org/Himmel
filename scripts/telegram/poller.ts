@@ -200,6 +200,7 @@ async function flushPendingMedia(root: string, pendingMedia: PendingMedia[]): Pr
 export type IngestMark = (m: any) => void;
 export const SEEN_REACTION = "👀";
 export const SEEN_NOTE = "👀 received";
+const ACK_NOTE = "👌 read";
 export const UNSUPPORTED_NOTE = "⚠️ this kind of message is not passed on; send it as text, voice, photo or file.";
 
 export function makeMark(d: { allow: AllowFn; operator: () => number | null; chiefChat: (chat: number) => boolean; react: (chat: number, messageId: number, emoji: string) => Promise<boolean>; say: (chat: number, text: string, replyTo: number) => Promise<unknown> }): IngestMark {
@@ -808,15 +809,25 @@ async function sendRerouted(root: string, chat: number, out: GroupOut, send: Sen
   return undefined;
 }
 
+function parseOutboxRow(ln: string, pos: number, file: string): any {
+  let v: any = null;
+  try { v = JSON.parse(ln); } catch { return null; }
+  const sendable = typeof v === "object" && v !== null && !Array.isArray(v)
+    && (v.request_id !== undefined || v.request_hash !== undefined || v.text == null || typeof v.text === "string");
+  if (sendable) return v;
+  logRedacted("[poller] outbox row skipped: not a row the bridge can send, at byte " + pos + " of " + file);
+  return null;
+}
+
 export type ReactDeps = { allowed: (chat: number) => boolean; send: (chat: number, messageId: number, emoji: string) => Promise<boolean> };
-async function sendReaction(row: { reaction?: unknown; chat?: unknown; message_id?: unknown }, own: number, send: SendFn, react?: ReactDeps): Promise<void> {
-  const { reaction: emoji, message_id: id } = row, chat = "chat" in row ? row.chat : own;
-  if (typeof emoji !== "string" || !emoji || emoji.length > 16 || typeof chat !== "number" || !Number.isSafeInteger(chat) || typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0 || !react?.allowed(chat)) {
-    logRedacted("[poller] a reaction row was dropped: malformed, or its chat is not one the bridge allows");
+async function sendReaction(row: { reaction?: unknown; chat?: unknown; message_id?: unknown }, chat: number, send: SendFn, react?: ReactDeps): Promise<void> {
+  const { reaction: emoji, message_id: id } = row;
+  if ("chat" in row || typeof emoji !== "string" || !emoji || emoji.length > 16 || typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0 || !react?.allowed(chat)) {
+    logRedacted("[poller] a reaction row was dropped: malformed, or it names a chat, or its own chat is not one the bridge allows");
     return;
   }
   try {
-    if (!await react.send(chat, id, emoji)) await send(chat, `${emoji} read`, id);
+    if (!await react.send(chat, id, emoji)) await send(chat, ACK_NOTE, id);
   } catch (e) { logRedacted(`[poller] reaction not sent for chat ${redactChatId(chat)}: ${e}`); }
 }
 
@@ -851,8 +862,7 @@ export async function flushOutboxes(root: string, send: SendFn, sendDoc?: SendDo
         const bytes = Buffer.byteLength(ln + "\n", "utf8");
         const rowStart = pos;
         if (ln.trim()) {
-          let out: { text?: string; kind?: unknown; console?: string; request_id?: string; request_hash?: string; reply_to_message_id?: number; markup?: object; format?: boolean; document_path?: string; caption?: string; via?: unknown; sha256?: unknown; fallback_chat?: unknown; fallback_group?: unknown; fallback_console?: unknown } | null = null;
-          try { out = JSON.parse(ln); } catch {}
+          const out: { text?: string; kind?: unknown; console?: string; request_id?: string; request_hash?: string; reply_to_message_id?: number; markup?: object; format?: boolean; document_path?: string; caption?: string; via?: unknown; sha256?: unknown; fallback_chat?: unknown; fallback_group?: unknown; fallback_console?: unknown } | null = parseOutboxRow(ln, pos, file);
           if (out && (out.request_id !== undefined || out.request_hash !== undefined)) {
             if (!(typeof out.console === "string" && consoleInboxPath(root, out.console) && typeof out.request_id === "string" && /^[a-f0-9]{64}-[0-9]+$/.test(out.request_id)
                 && typeof out.request_hash === "string" && /^[a-f0-9]{64}$/.test(out.request_hash) && typeof out.text === "string")) {
@@ -925,7 +935,7 @@ export async function handleBatch(
 ): Promise<void> {
   for (const [idx, rec] of fresh.entries()) {
     try {
-      await handle(rec);
+      if (typeof rec === "object" && rec !== null) await handle(rec);
     } catch (e) {
       logRedacted(`[poller] handleInbound failed for update ${rec.update_id} chat ${redactChatId(rec.chat_id)} — record dropped, batch continues: ${e}`);
       if (onDrop) {
@@ -1670,7 +1680,7 @@ export async function flushMonitor(root: string, send: MonitorSendFn | null, now
   const dir = join(root, "monitor");
   const file = join(dir, "outbox.jsonl"), curFile = file + ".cursor", stateFile = join(dir, "state");
   const peeked = await peekNewLines<{ text?: unknown; at?: unknown }>(file, curFile);
-  const lines = peeked.records.map((r, i) => ({ text: typeof r.text === "string" ? r.text : "", at: Number.isFinite(Date.parse(String(r.at))) ? Date.parse(String(r.at)) : 0, end: peeked.ends[i] })).filter((l) => l.text);
+  const lines = peeked.records.map((r, i) => ({ text: typeof r?.text === "string" ? r.text : "", at: Number.isFinite(Date.parse(String(r?.at))) ? Date.parse(String(r?.at)) : 0, end: peeked.ends[i] })).filter((l) => l.text);
   await mkdir(dir, { recursive: true });
   if (lines.length === 0) { await atomicWrite(stateFile, "ok\n"); return; }
   let oldest = lines[0].at;
