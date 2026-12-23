@@ -18,8 +18,7 @@ export type Setup = { defaultChief?: string; registry?: Record<string, string>; 
 export type World = ReturnType<typeof makeWorld>;
 
 export function makeWorld(dir: string, tg: FakeTelegram, thread: string, real?: { bin: string; home: string; thread: string; alias: string }) {
-  const bridge = process.env.BRIDGE_ROOT!;
-  const consoles = join(bridge, "consoles");
+  const consoles = join(dir, "bridge", "consoles");
   const callsFile = join(dir, "calls.jsonl");
   let nextMessageId = 1;
 
@@ -32,7 +31,7 @@ export function makeWorld(dir: string, tg: FakeTelegram, thread: string, real?: 
 
   function setup(o: Setup = {}) {
     for (const f of ["e2e-chief.t3.json", "chief-neon.t3.json", "live-chief.json"]) rmSync(join(consoles, f), { force: true });
-    writeFileSync(join(process.env.HIMMEL_CONFIG_DIR!, "config.json"), JSON.stringify({ telegram: {
+    writeFileSync(join(dir, "home", ".himmel", "config.json"), JSON.stringify({ telegram: {
       default_chief: o.defaultChief ?? "chief:himmel",
       chats: { "direct-chief": { id: String(DIRECT), profile: "chief-inbox" }, "needs-you": { id: String(NEEDS_YOU), state: "reply" } },
     } }));

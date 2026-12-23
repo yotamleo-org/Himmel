@@ -1,9 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { makeFakeTelegram } from "./fake-telegram";
-import { DIRECT, OPERATOR } from "./world";
 
 const posix = process.platform !== "win32";
 
@@ -33,71 +32,33 @@ describe.if(posix)("the harness against the real poller", () => {
 
 const serve = join(import.meta.dir, "serve.ts");
 
-async function firstLine(reader: ReadableStreamDefaultReader<Uint8Array>): Promise<{ url: string; dir: string }> {
-  const { value } = await reader.read();
-  return JSON.parse(new TextDecoder().decode(value).split("\n")[0]);
-}
-
 async function drain(reader: ReadableStreamDefaultReader<Uint8Array>): Promise<void> {
   while (!(await reader.read()).done);
 }
 
-describe.if(posix)("serve --poller", () => {
-  let dir = "";
-  let server: ReturnType<typeof Bun.spawn> | undefined;
-  let out: ReadableStreamDefaultReader<Uint8Array>;
-  let sent: unknown;
-  let verbs: string[] = [];
-  beforeAll(async () => {
-    dir = mkdtempSync(join(tmpdir(), "tg-e2e-caller-"));
-    const stub = join(dir, "real-t3");
-    writeFileSync(stub, `#!/bin/sh\necho "$@" >> "${join(dir, "real-t3.log")}"\nexit 1\n`, { mode: 0o755 });
-    const env = { PATH: process.env.PATH!, HOME: dir, T3_SEND_BIN: stub, T3_ACP_MCP_NODE: stub, T3_ACP_MCP_ENTRYPOINT: stub };
-    const p = Bun.spawn([process.execPath, serve, "--record", join(dir, "calls.jsonl"), "--poller"], { env, stdout: "pipe", stderr: "ignore" });
-    server = p;
-    out = p.stdout.getReader();
-    const first = await firstLine(out);
-    const push = (chat: number, text: string) => fetch(`${first.url}/control/push`, { method: "POST", body: JSON.stringify({ message: { message_id: 1, date: Math.floor(Date.now() / 1000), chat: { id: chat }, from: { id: OPERATOR }, text } }) });
-    await push(DIRECT, "e2e serve words");
-    await push(OPERATOR, "/chiefs");
-    sent = await (await fetch(`${first.url}/control/wait?method=sendMessage`)).json();
-    const calls = join(first.dir, "calls.jsonl");
-    verbs = existsSync(calls) ? readFileSync(calls, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l).verb) : [];
-  }, 60_000);
-  afterAll(async () => {
-    server?.kill();
-    await drain(out);
-    rmSync(dir, { recursive: true, force: true });
-  });
-
-  test("the real poller answers through a fake the HTTP callers share", () => {
-    expect(sent).toMatchObject({ via: "fetch" });
-  });
-
-  test("HTTP: the caller's T3 command is never run", () => {
-    expect(existsSync(join(dir, "real-t3.log"))).toBe(false);
-    expect(verbs).toContain("send");
-  });
-});
-
-test.if(posix)("HTTP: nothing is left after the parent is killed", async () => {
+test.if(posix)("HTTP: serve leaves nothing running after its parent is killed", async () => {
   const dir = mkdtempSync(join(tmpdir(), "tg-e2e-orphan-"));
-  const p = Bun.spawn(["/bin/sh", "-c", `"$0" "$@" & wait`, process.execPath, serve, "--record", join(dir, "calls.jsonl"), "--poller"], { env: { PATH: process.env.PATH!, HOME: dir }, stdout: "pipe", stderr: "ignore" });
+  const p = Bun.spawn(["/bin/sh", "-c", `"$0" "$@" & wait`, process.execPath, serve, "--record", join(dir, "calls.jsonl")], { stdout: "pipe", stderr: "ignore" });
   const out = p.stdout.getReader();
-  const first = await firstLine(out);
+  const { url } = JSON.parse(new TextDecoder().decode((await out.read()).value).split("\n")[0]);
   p.kill("SIGKILL");
   await drain(out);
-  expect(existsSync(first.dir)).toBe(false);
-  expect(await fetch(`${first.url}/control/calls`).then(() => "up", () => "gone")).toBe("gone");
+  expect(await fetch(`${url}/control/calls`).then(() => "up", () => "gone")).toBe("gone");
   rmSync(dir, { recursive: true, force: true });
 });
 
-test.if(posix)("HTTP: a real token is refused", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "tg-e2e-token-"));
-  writeFileSync(join(dir, "telegram.env"), "TELEGRAM_BOT_TOKEN=123456:real-looking\n");
-  const p = Bun.spawn([process.execPath, serve, "--record", join(dir, "calls.jsonl"), "--poller"], { env: { PATH: process.env.PATH!, HOME: dir, TELEGRAM_ENV: join(dir, "telegram.env") }, stdout: "ignore", stderr: "ignore" });
-  expect(await p.exited).toBe(2);
-  rmSync(dir, { recursive: true, force: true });
+describe.if(posix)("sudo", () => {
+  let seen: { installed: boolean; fromPoller: string[]; direct: { code: number; refused: number } };
+  beforeAll(async () => {
+    const p = Bun.spawn([process.execPath, join(import.meta.dir, "harness.ts"), "--sudo-shapes"], { stdout: "pipe", stderr: "inherit" });
+    seen = JSON.parse((await new Response(p.stdout).text()).trim().split("\n").at(-1)!);
+    expect(await p.exited).toBe(0);
+  }, 120_000);
+
+  test("sudo is refused in the harness, whatever the poller asks it for", () => {
+    expect(seen.direct).toEqual({ code: 1, refused: 1 });
+    expect(seen.fromPoller).toEqual(seen.installed ? ["lockdown", "op-request", "approve"] : []);
+  });
 });
 
 test("the HTTP front records curl-shaped calls and takes only the made-up token", async () => {

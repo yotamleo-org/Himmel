@@ -12,6 +12,7 @@ export function scratchEnv(dir: string, token: string): Record<string, string> {
   stub("bin/gh", `cat "${at("gh.json")}"`);
   stub("bin/curl", `echo "$@" >> "${at("curl.log")}"; echo '{"ok":true,"result":{"message_id":1}}'`);
   stub("bin/claude", "exit 1");
+  stub("bin/sudo", "exit 1");
   stub("bin/ffmpeg", `for last; do :; done; : > "$last"`);
   stub("bin/whisper-cli", `cat "${at("transcript.txt")}"`);
   writeFileSync(at("home/.t3/userdata/settings.json"), JSON.stringify({ providerInstances: {} }));
@@ -22,6 +23,6 @@ export function scratchEnv(dir: string, token: string): Record<string, string> {
     BRIDGE_ROOT: at("bridge"), HIMMEL_CONFIG_DIR: at("home", ".himmel"), XDG_STATE_HOME: at("state"), XDG_RUNTIME_DIR: at("tmp"),
     TELEGRAM_ACCESS_PATH: at("access.json"), TELEGRAM_ENV: at("telegram.env"), TELEGRAM_FLUSH_MS: "50", TELEGRAM_TRIAGE: "off",
     HANDOVER_DIR: at("handover"), HIMMEL_REPO: REPO, WHISPER_CLI: at("bin", "whisper-cli"), WHISPER_MODEL: at("model"), FFMPEG_BIN: at("bin", "ffmpeg"),
-    E2E_T3_DIR: dir, E2E_DIR: dir,
+    E2E_T3_DIR: dir, T3_SEND_BIN: at("bin", "t3"), TELEGRAM_BOT_TOKEN: token,
   };
 }

@@ -7,10 +7,12 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { makeFakeTelegram } from "./fake-telegram";
 import { startThrowawayThread } from "./throwaway-thread";
+import { refuseSudo } from "./no-sudo";
 import { scratchEnv } from "./scratch";
-import { FIXTURE_THREAD, REPO, makeWorld, type Trace } from "./world";
+import { FIXTURE_THREAD, OPERATOR, REPO, makeWorld, type Trace } from "./world";
 
 const TOKEN = "1:e2e-fake-token";
+type Real = { bin: string; home: string; thread: string; alias: string };
 const flag = (name: string): string | undefined => {
   const i = process.argv.indexOf(name);
   return i < 0 ? undefined : process.argv[i + 1];
@@ -19,15 +21,16 @@ const flag = (name: string): string | undefined => {
 async function parent(): Promise<number> {
   const dir = mkdtempSync(join(tmpdir(), "tg-e2e-"));
   const env = scratchEnv(dir, TOKEN);
+  let real: Real | undefined;
   if (process.argv.includes("--throwaway-thread")) {
     const bin = join(homedir(), ".t3", "bin", "t3");
-    const thread = await startThrowawayThread(bin, REPO);
-    Object.assign(env, { E2E_REAL_BIN: bin, E2E_REAL_HOME: homedir(), E2E_REAL_THREAD: thread });
-    console.log(`throwaway thread ${thread}: settle it when you are done`);
+    real = { bin, home: homedir(), thread: await startThrowawayThread(bin, REPO), alias: FIXTURE_THREAD };
+    console.log(`throwaway thread ${real.thread}: settle it when you are done`);
   }
 
   const log = Bun.file(join(dir, "poller.log"));
-  const child = Bun.spawn([process.execPath, import.meta.path, "--child", ...process.argv.slice(2)], { cwd: REPO, env, stdout: "inherit", stderr: log });
+  const world = new Blob([JSON.stringify({ dir, real })]);
+  const child = Bun.spawn([process.execPath, import.meta.path, "--child", ...process.argv.slice(2)], { cwd: REPO, env, stdin: world, stdout: "inherit", stderr: log });
   const rc = await child.exited;
   if (rc !== 0) console.error(`harness: exit ${rc}; scratch and poller log kept in ${dir}`);
   else if (process.argv.includes("--keep")) console.error(`harness: scratch kept in ${dir}`);
@@ -43,14 +46,24 @@ const since = (t: Trace | undefined, key: "picked" | "marked" | "first" | "threa
 };
 
 async function child(): Promise<number> {
+  const { dir, real } = (await Bun.stdin.json()) as { dir: string; real?: Real };
+  const refused = refuseSudo();
   const tg = makeFakeTelegram(TOKEN);
   globalThis.fetch = tg.fetch;
-  const real = process.env.E2E_REAL_THREAD ? { bin: process.env.E2E_REAL_BIN!, home: process.env.E2E_REAL_HOME!, thread: process.env.E2E_REAL_THREAD, alias: FIXTURE_THREAD } : undefined;
-  const world = makeWorld(process.env.E2E_DIR!, tg, FIXTURE_THREAD, real);
+  const world = makeWorld(dir, tg, FIXTURE_THREAD, real);
   world.setup();
   const poller = await import("../poller");
   const { BUILT, ROWS } = await import("./rows");
   poller.main().catch((e) => { console.log(`harness: the poller stopped: ${e}`); process.exit(2); });
+
+  if (process.argv.includes("--sudo-shapes")) {
+    const { helperInstalled, spawnHelper } = await import("../afk-sudo-route");
+    for (const text of ["/afk-lockdown", "/op restart-bridge", "approve abcdefgh x1y2 123456"]) await world.say(OPERATOR, { text });
+    const fromPoller = refused.length;
+    const direct = await spawnHelper(["lockdown"], "");
+    process.stdout.write(JSON.stringify({ installed: helperInstalled(), fromPoller: refused.slice(0, fromPoller).map((a) => a[3]), direct: { code: direct.code, refused: refused.length - fromPoller } }) + "\n");
+    return 0;
+  }
 
   const only = flag("--rows")?.split(",");
   const rows = ROWS.filter((r) => (!real || r.real) && (!only || only.includes(r.id)));

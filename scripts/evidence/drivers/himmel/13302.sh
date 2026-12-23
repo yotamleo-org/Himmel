@@ -29,9 +29,9 @@ const why = gone.length ? `missing from the table: ${gone}` : ["1.6", "1.13"].so
 if (why) { console.log(why); process.exit(1); }
 JS
 [ "$rc" -eq 0 ] || fail "a row failed"
-echo "2. the HTTP front and the poller behind it"
-TMPDIR="$tmp" bun test ./scripts/telegram/e2e/harness.test.ts -t 'HTTP' >"$tmp/test" 2>&1
+echo "2. the HTTP front, and sudo refused in the harness"
+TMPDIR="$tmp" bun test ./scripts/telegram/e2e/harness.test.ts -t 'HTTP|sudo' >"$tmp/test" 2>&1
 rc=$?
 echo "   exit $rc"
-[ "$rc" -eq 0 ] || fail "the HTTP front tests failed: $(tail -c 400 "$tmp/test")"
+[ "$rc" -eq 0 ] || fail "the HTTP front or sudo tests failed: $(tail -c 400 "$tmp/test")"
 echo "EVIDENCE-CLAIM holds"

@@ -137,7 +137,8 @@ export const ROWS: Row[] = [
     w.setup();
     const before = w.t3Calls().length;
     const picked = Date.now();
-    await toDefaultChief(process.env.BRIDGE_ROOT!, readRoutes().defaultChief, { from: OPERATOR, chat_id: OPERATOR }, "e2e-1.10 forwarded ask", (c, t, n) => replyViaOutbox(process.env.BRIDGE_ROOT!, c, t, n));
+    const bridge = join(w.dir, "bridge");
+    await toDefaultChief(bridge, readRoutes().defaultChief, { from: OPERATOR, chat_id: OPERATOR }, "e2e-1.10 forwarded ask", (c, t, n) => replyViaOutbox(bridge, c, t, n));
     await w.quiet();
     const send = w.t3Calls().slice(before).find((c) => c.verb === "send" && c.rc === 0 && c.id === w.thread && c.text.includes("e2e-1.10"));
     return { target: send ? undefined : "not in the thread", note: "the front-desk model run itself is not exercised", trace: { pushed: picked, picked, messageId: 0, chat: OPERATOR, thread: send?.ts } };
