@@ -686,7 +686,7 @@ echo "== 23. --code-re and --proposed =="
 mkrepo
 mkdir -p "$T/outside"
 OUT="$(cd "$T/outside" && bash "$R/scripts/lint/check-new-comments.sh" --code-re 2>&1)"; RC=$?
-if [ "$RC" -eq 0 ] && [ "$OUT" = '\.(sh|bash|zsh|ps1|psm1|py|js|mjs|cjs|ts|tsx|mts|cts|yml|yaml)$' ]; then pass "--code-re prints CODE_RE from a directory outside any repo"; else fail "--code-re outside a repo -> rc=$RC: $OUT"; fi
+if [ "$RC" -eq 0 ] && [ "$OUT" = '\.(sh|bash|zsh|ps1|psm1|py|js|mjs|cjs|ts|tsx|mts|cts|yml|yaml|sql|css|awk)$|(^|/)[^./]+$' ]; then pass "--code-re prints CODE_RE from a directory outside any repo"; else fail "--code-re outside a repo -> rc=$RC: $OUT"; fi
 OUT="$(cd "$R" && bash scripts/lint/check-new-comments.sh --code-re --staged 2>&1)"; RC=$?
 want "--code-re takes no other mode" 2
 propose() {
@@ -734,7 +734,7 @@ if [ "$RC" -eq 1 ] && has "commit message"; then pass "a --staged refusal carrie
 echo "== 24. YAML comments =="
 mkrepo
 CRE="$(cd "$R" && bash scripts/lint/check-new-comments.sh --code-re 2>&1)"
-case "$CRE" in *'yml|yaml)$') pass "--code-re matches .yml and .yaml" ;; *) fail "--code-re lacks yml|yaml: $CRE" ;; esac
+case "$CRE" in *'yml|yaml|'*) pass "--code-re matches .yml and .yaml" ;; *) fail "--code-re lacks yml|yaml: $CRE" ;; esac
 printf 'name: x\non: push\n' > "$R/src/w.yml"; git -C "$R" add -A; git -C "$R" commit -q -m y
 printf '%s restates the next line\njobs: {}\n' "$HASH" >> "$R/src/w.yml"; stage
 if [ "$RC" -eq 1 ] && has "src/w.yml:3: $HASH restates the next line"; then pass "new prose comment in a .yml refused with path:line"; else fail "yml comment -> rc=$RC: $OUT"; fi
@@ -771,6 +771,102 @@ printf '  note: x@0123456789abcdef0123456789abcdef01234567 %s v2 explains retry\
 mkrepo
 printf 'steps:\n' > "$R/src/w.yml"; git -C "$R" add -A; git -C "$R" commit -q -m y
 printf '  - uses: actions/checkout@0123456789abcdef0123456789abcdef01234567 %s v4.2.2 and more prose\n' "$HASH" >> "$R/src/w.yml"; stage; want "a pin tag followed by prose is refused" 1
+
+echo "== 25. a comment inside a YAML run block counts =="
+YW='name: x\njobs:\n  a:\n    steps:\n'
+mkrepo
+printf "${YW}      - run: |\n          echo hi\n          %s narrate the loop\n          echo bye\n" "$HASH" > "$R/src/w.yml"; stage; want "a comment in a run block is refused" 1
+mkrepo
+printf "${YW}      - run: |\n          echo hi\n          echo bye  %s narrate the loop\n" "$HASH" > "$R/src/w.yml"; stage; want "a trailing comment in a run block is refused" 1
+mkrepo
+{ printf '%b' "$YW"; printf '      - run: |\n          echo hi\n          echo bye\n'; } > "$R/src/w.yml"; stage; want "a run block without a comment passes" 0
+mkrepo
+printf "${YW}      - run: |\n          %s shellcheck disable=SC2086\n          echo \$x\n" "$HASH" > "$R/src/w.yml"; stage; want "a directive in a run block passes" 0
+mkrepo
+printf "${YW}      - run: |\n          cat <<EOF\n          %s not a comment\n          EOF\n" "$HASH" > "$R/src/w.yml"; stage; want "heredoc text in a run block passes" 0
+mkrepo
+printf "${YW}      - run: |\n          echo \"a %s b\"\n          echo \$%s\n" "$HASH" "$HASH" > "$R/src/w.yml"; stage; want "a hash inside a string in a run block passes" 0
+mkrepo
+printf "${YW}      - name: x\n        with:\n          body: |\n            %s Heading\n" "$HASH" > "$R/src/w.yml"; stage; want "a hash in a non-run block scalar passes" 0
+mkrepo
+{ printf '%b' "$YW"; printf '      - run: |\n          echo hi\n        env:\n          FOO: bar\n'; } > "$R/src/w.yml"; stage; want "a run block that ends is left" 0
+
+echo "== 26. the keep list is anchored at the comment start =="
+mkrepo
+printf 'echo x %s increment x now (see https://example.invalid/x)\n' "$HASH" >> "$R/src/a.sh"; stage; want "a link inside a sentence is counted" 1
+mkrepo
+printf '%s set y to license: MIT\necho y\n' "$HASH" >> "$R/src/a.sh"; stage; want "license: inside a sentence is counted" 1
+mkrepo
+printf 'echo hi %s loop over things prim-ok: foo\n' "$HASH" >> "$R/src/a.sh"; stage; want "a -ok marker inside a sentence is counted" 1
+mkrepo
+printf 'x = 1  %s fix it later noqa\n' "$HASH" > "$R/src/n.py"; stage; want "noqa inside a sentence is counted" 1
+mkrepo
+printf 'x = 1  %s noqa: E501\n' "$HASH" > "$R/src/n.py"; stage; want "a leading noqa passes" 0
+mkrepo
+printf 'echo hi %s prim-ok: reason\n' "$HASH" >> "$R/src/a.sh"; stage; want "a leading -ok marker passes" 0
+mkrepo
+printf '%s https://example.invalid/x\necho u\n' "$HASH" >> "$R/src/a.sh"; stage; want "a bare link passes" 0
+mkrepo
+printf '%s see https://example.invalid/x\necho u\n' "$HASH" >> "$R/src/a.sh"; stage; want "a see-link passes" 0
+mkrepo
+printf '%s Copyright (c) 2026 Example\necho u\n' "$HASH" >> "$R/src/a.sh"; stage; want "a leading copyright passes" 0
+mkrepo
+printf 'const u = 1;\n/*\n * Copyright (c) 2026 Example\n * SPDX-License-Identifier: MIT\n */\n' > "$R/src/k.js"; stage; want "the unstarred block lines are still counted" 1
+case "$OUT" in *Copyright*|*SPDX*) fail "a starred license line is listed: $OUT" ;; *) pass "no starred license line is listed" ;; esac
+
+mkrepo
+printf '%s loop over the rows and add one (https://example.invalid/x)\necho u\n' "$HASH" >> "$R/src/a.sh"; stage; want "narration that carries a link is refused" 1
+mkrepo
+printf "${YW}      - run: |\n          echo it%ss\n          %s hidden by the open quote\n      - name: b\n" "$SQ" "$HASH" > "$R/src/w.yml"; stage; want "an open quote does not hide a comment in a run block" 1
+mkrepo
+for i in 1 2 3; do printf 'echo %s  %s loop over the rows (https://example.invalid/x)\n' "$i" "$HASH"; done > "$R/src/old.sh"
+printf 'echo n  %s narrate prim-ok: x\n' "$HASH" >> "$R/src/old.sh"
+git -C "$R" add -A; git -C "$R" commit -q -m old
+echo 'echo more' >> "$R/src/old.sh"; stage; want "comments the stricter rules count do not bill a change that adds none" 0
+
+echo "== 27. evidence driver header fields =="
+header() {
+    printf '%s!/usr/bin/env bash\n%s one\n%s two\n%s three\n' "$HASH" "$HASH" "$HASH" "$HASH"
+    for k in evidence verify mutate not-shown size tools capture; do printf '%s %s: value\n' "$HASH" "$k"; done
+    printf 'set -u\n'
+}
+driver() {
+    mkrepo
+    mkdir -p "$R/scripts/evidence/drivers/himmel"
+    DRV="$R/scripts/evidence/drivers/himmel/1.sh"
+}
+driver; header > "$DRV"; stage; want "a driver's header fields pass without a link" 0
+driver; { header; printf '%s evidence: after the code\n' "$HASH"; } > "$DRV"; stage; want "a header field after the first code line is counted" 1
+driver; printf '%s!/usr/bin/env bash\n%s one\n%s two\n%s three\n%s narrate: the next line\nset -u\n' "$HASH" "$HASH" "$HASH" "$HASH" "$HASH" > "$DRV"; stage; want "an unknown field in a driver header is counted" 1
+mkrepo
+header > "$R/src/n.sh"; stage; want "the same fields outside the drivers are counted" 1
+
+echo "== 28. SQL, CSS, awk and extensionless scripts =="
+added() {
+    mkrepo
+    printf '%b' "$2" > "$R/src/$1"
+    stage
+    want "$3" "$4"
+}
+added q.sql 'SELECT 1;\n-- restates the query\n' "a -- line in SQL is refused" 1
+added q.sql 'SELECT 1; -- restates\n' "a trailing -- in SQL is refused" 1
+added q.sql 'SELECT 1;\n/* restates\n   the query */\n' "a block comment in SQL is refused" 1
+added q.sql "SELECT 'a -- b', 'c /* d', 'it''s # e', \"f--g\";\\n" "comment marks inside SQL strings pass" 0
+added q.sql "SELECT 'a\\0134' AS x; -- note\\n" "a backslash in a SQL string escapes nothing" 1
+added q.sql '-- https://example.invalid/x\nSELECT 1;\n' "a link line in SQL passes" 0
+added s.css 'a { color: red; }\n/* restates */\n' "a block comment in CSS is refused" 1
+added s.css 'a { color: red; } /* restates */\n' "a trailing comment in CSS is refused" 1
+added s.css 'a::after { content: "/* # -- //"; }\nb { background: url(//x/y.png); }\n' "comment marks inside CSS strings and urls pass" 0
+added s.css 'a { x: 1; }\n/* stylelint-disable */\n' "a CSS lint directive passes" 0
+added p.awk '{ n++ }\n# restates the rule\n' "a comment in awk is refused" 1
+added p.awk '{ n++ }# restates\n' "a trailing awk comment with no space is refused" 1
+added p.awk '/[ #]/ { sub(/ #.*/, ""); print "a # b" }\n' "a hash in an awk regex or string passes" 0
+added tool '#!/usr/bin/env bash\necho n\n# restates\n' "a comment in an extensionless bash script is refused" 1
+added tool '#!/usr/bin/env node\nf();\n// restates\n' "a comment in an extensionless node script is refused" 1
+added tool '#!/usr/bin/env python3\nx = """\n# not one\n"""\n' "a docstring in an extensionless python script passes" 0
+added NOTES 'Title\n# not a script\n' "an extensionless file without a shebang is not judged" 0
+mkrepo
+printf '%s!/usr/bin/env bash\necho n\n%s restates\n' "$HASH" "$HASH" > "$T/in"; propose src/tool < "$T/in"; want "--proposed judges an extensionless script" 1
 
 echo
 echo "test-check-new-comments: $PASS passed, $FAIL failed"

@@ -77,7 +77,7 @@ classifier="$here/comment-count.awk"
 exempt_awk="$here/ticket-refs.awk"
 rules="$here/ticket-ref-allow.tsv"
 BL=scripts/lint/comment-baseline.tsv
-CODE_RE='\.(sh|bash|zsh|ps1|psm1|py|js|mjs|cjs|ts|tsx|mts|cts|yml|yaml)$'
+CODE_RE='\.(sh|bash|zsh|ps1|psm1|py|js|mjs|cjs|ts|tsx|mts|cts|yml|yaml|sql|css|awk)$|(^|/)[^./]+$'
 
 mode="" arg="" tip="HEAD" arg2=""
 while [ $# -gt 0 ]; do
@@ -144,7 +144,7 @@ base_max() {
 remedy() {
     echo "check-new-comments: a new code comment outside the keep list is refused." >&2
     echo "  Delete it and let a name, a type or a test say it. A constraint forced by an external" >&2
-    echo "  dependency, platform or protocol stays when the comment carries its link." >&2
+    echo "  dependency, platform or protocol stays when the comment opens with its link." >&2
     echo "  A rationale goes in the commit message body (or the PR body); a decision worth keeping is a record in the state repo's specs/decisions/." >&2
     if [ "${moved:-0}" -eq 1 ]; then
         echo "  A renamed file's baseline row moves with it, in the PR that renames the file (never in a sweep PR): run bash scripts/lint/check-new-comments.sh --write-baseline." >&2
