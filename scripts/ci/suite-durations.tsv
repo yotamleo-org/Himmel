@@ -1654,7 +1654,6 @@ scripts/station-ops/test-policy-parity.sh	225
 scripts/t3/test-antigravity-profiles.sh	82
 scripts/t3/test-compact-thread.sh	15
 scripts/t3/test-harness-links.sh	16
-scripts/t3/test-keepalive.sh	10
 scripts/t3/test-launch-preflight.sh	12
 scripts/t3/test-profile-launch-sweep.sh	10
 scripts/t3/test-thread-context-table.sh	12
