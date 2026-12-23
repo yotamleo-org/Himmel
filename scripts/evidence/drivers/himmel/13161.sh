@@ -58,7 +58,7 @@ printf '#!/usr/bin/env bash\nprintf "900\\tabcdef1234567\\tfailure\\tbroken\\n"\
 printf '#!/usr/bin/env bash\necho "STALL-SUMMARY stuck=0 queue=0"\n' > "$w/stub/stall"
 printf '#!/usr/bin/env bash\nmkdir -p "$HOME/.himmel/vm/leases"\n{ date +%%s; echo vms=; echo vmorphan=himmel-bvl-1:dead:3m; } >"$HOME/.himmel/vm/leases/.tick.last"\n' > "$w/stub/vmlease"
 printf '#!/usr/bin/env bash\ncase "$*" in *--project=example-project*) exit 1 ;; esac\necho "[]"\n' > "$w/stub/gcloud"
-printf '#!/usr/bin/env bash\nexit 0\n' > "$w/stub/postmortem"
+printf '#!/usr/bin/env bash\necho "nothing new"\n' > "$w/stub/postmortem"
 chmod +x "$w"/stub/*
 : > "$w/delivered"
 export STATION_CHECK_STATE_DIR="$w/checks" STATION_CHECK_GH="$w/stub/runs" STATION_CHECK_STALL="$w/stub/stall" STATION_CHECK_VMLEASE="$w/stub/vmlease" \

@@ -54,7 +54,7 @@ run_check() {
     if ! { [ -f "$OLD" ] || : >"$OLD"; } || ! : >"$NEW"; then RC=1; return 1; fi
     [ ! -f "$STATE_DIR/$name.fails" ] || read -r fails <"$STATE_DIR/$name.fails" || fails=0
     case "$fails" in '' | *[!0-9]*) fails=0 ;; esac
-    if "$reader"; then
+    if "$reader" 9>&-; then
         fails=0
         awk -F'\t' 'FILENAME == ARGV[1] { seen[$1] = 1; next } $6 == 1 && $4 == 0 && !($1 in seen)' "$NEW" "$OLD" >"$WORK"
     else
@@ -104,8 +104,9 @@ read_red_why() {
     [ "$tried" != "$RED_RUN" ] || return 0
     printf '%s\n' "$RED_RUN" >"$STATE_DIR/why.tried" || return 1
     RED_MAIN_STATE="$STATE_DIR/red-main-postmortem.seen" RED_MAIN_MAX_RUNS=1 RED_MAIN_MAX_COMMITS=3 \
-        nice -n 19 timeout -k 10 "$(limit 300)" bash "$POSTMORTEM" --repo "$REPO" >"$out" </dev/null ||
-        echo "station-checks: the red-main postmortem did not finish"
+        nice -n 19 timeout -k 10 "$(limit 300)" bash "$POSTMORTEM" --repo "$REPO" >"$out" </dev/null &&
+        [ -s "$out" ] ||
+        finding "why-none-$RED_RUN" why 1 "Why main went red could not be worked out for CI run $RED_RUN. Run bash scripts/handover/chief-kit/red-main-postmortem.sh and read its output." 1
     while IFS= read -r line; do
         case "$line" in "red-main run "*) ;; *) continue ;; esac
         finding "why-${line#red-main run }" why 1 "Why main went red: $line. Check whether that pull request's CI should have run the suite." 1
@@ -202,6 +203,9 @@ if [ $# -gt 0 ]; then
     REPO="$2"
 fi
 mkdir -p "$STATE_DIR" || exit 1
+exec 9>"$STATE_DIR/lock" || exit 1
+# prim-ok: a non-blocking try-lock held for the whole run; with_lock blocks and wraps one command
+flock -n 9 || { echo "station-checks: another run is in progress"; exit 0; }
 RC=0
 RED_RUN=""
 run_check red-main "red main check" read_red_main

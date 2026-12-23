@@ -36,7 +36,8 @@ EOF
 cat >"$STUB/postmortem" <<EOF
 #!/usr/bin/env bash
 echo "\$* commits=\${RED_MAIN_MAX_COMMITS:-} max=\${RED_MAIN_MAX_RUNS:-} state=\${RED_MAIN_STATE:-}" >>"$TMP/pm.calls"
-cat "$TMP/pm.out" 2>/dev/null || :
+[ -z "\${STUB_PM_SILENT:-}" ] || exit "\$STUB_PM_SILENT"
+cat "$TMP/pm.out" 2>/dev/null || echo 'nothing new'
 EOF
 cat >"$STUB/stall" <<EOF
 #!/usr/bin/env bash
@@ -186,6 +187,19 @@ check "no Google project is unreadable, not all well" '[ "$(sent)" = 1 ] && last
 reset; echo 'himmel-bvl-1:dead:3m' >"$TMP/orphans"; machine w3 "$(ago '2 hours')"
 t0=$SECONDS; STUB_GH_HANG=1 STATION_CHECK_LIMIT=2 run
 check "a hanging check is cut off and the later checks still report" '[ "$(sent)" = 2 ] && [ $((SECONDS - t0)) -lt 20 ]'
+
+for silent in 0 1; do
+    reset; printf '900\tabc\tfailure\n' >"$TMP/runs"; STUB_PM_SILENT=$silent run; run
+    check "a postmortem that ends rc=$silent with no line is reported once" '[ "$(sent)" = 2 ] && grep -q "Why main went red could not be worked out for CI run 900" "$TMP/sent"'
+done
+
+reset; printf '900\tabc\tfailure\n' >"$TMP/runs"; mkdir -p "$TMP/state"
+exec 8>"$TMP/state/lock"; flock -n 8
+run; rc=$?
+check "a run beside a running one does nothing and says so" '[ "$rc" = 0 ] && [ "$(sent)" = 0 ] && grep -q "another run is in progress" "$TMP/run.out"'
+exec 8>&-
+run
+check "the next run after it reports" '[ "$(sent)" = 1 ]'
 
 bash "$CHECKS" bogus >/dev/null 2>&1; rc=$?
 check "an unknown verb exits 1" '[ "$rc" = 1 ]'
