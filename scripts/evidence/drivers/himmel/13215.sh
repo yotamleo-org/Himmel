@@ -30,7 +30,7 @@ const check = (name, ok, got) => {
   console.log(`   ${ok ? 'ok  ' : 'FAIL'} ${name}: ${got}`);
   if (!ok) bad.push(name);
 };
-process["env"].HIMMEL_SUITE_SEMAPHORE_DIR = join(w, 'slots');
+process["env"]["HIMMEL_SUITE_SEMAPHORE_DIR"] = join(w, 'slots');
 
 async function once(name, files, step) {
   const dir = join(w, name);
