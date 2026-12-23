@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# evidence: a spec kept in specs/design/ takes a closure round: closure-pack opens the writer scope with the spec and its estimate editable, and --after-check closes it.
-# mutate: scripts/telegram/chief-route.ts:2248
+# evidence: a spec kept in specs/design/ takes a closure round: closure-pack (https://github.com/yotamleo-org/Himmel/blob/main/scripts/telegram/chief-route.ts) opens the writer scope with the spec and its estimate editable, and --after-check closes it.
+# verify: fix
+# mutate: scripts/telegram/chief-route.ts::join(specs, key), join(specs, "design")]
 # tools: bun
 # not-shown: --restore and isolation (chief-route.test.ts covers them); the write-scope guard still refuses a closure writer here: https://github.com/yotamleo-org/Himmel/blob/main/scripts/hooks/guard-judge-write-scope.sh
 set -u
