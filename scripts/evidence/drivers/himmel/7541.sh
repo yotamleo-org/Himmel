@@ -16,7 +16,7 @@ mkdir "$tmp/home" "$tmp/handovers"
     printf -- '---\ntype: handover\n---\n'
     awk 'BEGIN { s = "x"; for (i = 0; i < 20; i++) s = s s; print s }'
 } > "$tmp/handovers/ACME-1-resume.md" || fail "the large handover was not written"
-printf -- '---\ntype: design\n---\n' > "$tmp/handovers/ACME-1-design.md"
+printf -- '---\ntype: design\n---\n' > "$tmp/handovers/ACME-1-design.md" || fail "the second file was not written"
 
 out="$(HOME="$tmp/home" HANDOVER_DIR="$tmp/handovers" AUTO_ACTION_ARM_CMD=true \
     bash scripts/telegram/auto-action.sh arm-resume ACME-1 smart 2>&1)"
