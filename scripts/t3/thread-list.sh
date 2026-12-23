@@ -368,7 +368,7 @@ EOF
                 for (i = 2; i <= k; i++) if (!(a[i] in got)) { got[a[i]] = 1; c++; one = a[i] }
                 if (c > 1) exit }
             END { if (c == 1) print one }' "$SHOWDIR/native" -)"
-        printf '%s' "$one"
+        [ -n "$one" ] && grep -q -x -F -e "$one" "$SHOWDIR/listed" && printf '%s' "$one"
     }
 
     session_thread() {
@@ -407,7 +407,7 @@ EOF
             "SELECT DISTINCT json_extract(payload_json, '\$.nativeThreadRef.nativeId') AS native, thread_id FROM orchestration_v2_projection_provider_threads WHERE native <> ''" \
             > "$SHOWDIR/native" 2>/dev/null || : > "$SHOWDIR/native"
     fi
-    awk -F '\t' 'NR == FNR { l[$0] = 1; next } $2 in l { print $1 }' "$SHOWDIR/listed" "$SHOWDIR/native" > "$SHOWDIR/agy-ids"
+    cut -f1 "$SHOWDIR/native" > "$SHOWDIR/agy-ids"
     WT=""
     SEEN=" "
     IDS="$(printf '%s' "$LIST" | jq -r '.[] | select(.settled != true) | .threadId')"

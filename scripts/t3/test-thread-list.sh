@@ -187,7 +187,7 @@ printf 'x: provider-session:i:claudeAgent:thread:t-reply:0 {"sessionId":"%s"}\n'
 cuse 244 claude --resume --verbose
 cuse 245 claude "--resume=$UB" --fork-session "--session-id=$UC"
 cuse 246 claude "--resume=$UA"
-for p in 250 252 253 254; do mkproc "$p" agy 100 /elsewhere; done
+for p in 250 252 253 254 255; do mkproc "$p" agy 100 /elsewhere; done
 mkproc 251 node 250 /elsewhere
 mkproc 260 agy 1 /elsewhere
 mkproc 261 agy 400 /elsewhere
@@ -199,6 +199,9 @@ cuse 250 agy "--log-file=$T/agy-one.log"
 cuse 252 agy "--log-file=$T/agy-none.log"
 cuse 253 agy "--log-file=$T/agy-two.log"
 cuse 254 agy --log-file "$T/agy-sep.log"
+UE="0000000e-1111-4222-8333-444455556666"
+printf 'a %s\nb %s\n' "$UA" "$UE" > "$T/agy-unlisted.log"
+cuse 255 agy "--log-file=$T/agy-unlisted.log"
 cuse 260 agy "--log-file=$T/agy-one.log"
 cuse 261 agy "--log-file=$T/agy-one.log"
 mkdir -p "$T/userdata4/provider-processes"
@@ -212,10 +215,10 @@ c.execute("CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT, pay
 c.execute("CREATE TABLE orchestration_v2_projection_provider_threads (provider_thread_id TEXT, thread_id TEXT, payload_json TEXT)")
 for t in ("t-run", "t-wait", "t-reply", "t-blk"):
     c.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?, ?)", (t, json.dumps({"worktreePath": "/wt/run" if t == "t-run" else None})))
-ua, ub, uc, ud = sys.argv[2:6]
-for n, (t, u) in enumerate((("t-wait", ua), ("t-reply", ub), ("t-blk", uc), ("t-reply", ud), ("t-blk", ud))):
+ua, ub, uc, ud, ue = sys.argv[2:7]
+for n, (t, u) in enumerate((("t-wait", ua), ("t-reply", ub), ("t-blk", uc), ("t-reply", ud), ("t-blk", ud), ("t-gone", ue))):
     c.execute("INSERT INTO orchestration_v2_projection_provider_threads VALUES (?, ?, ?)", (str(n), t, json.dumps({"nativeThreadRef": {"nativeId": u}})))
-c.commit()' "$T/userdata4/statev2.sqlite" "$UA" "$UB" "$UC" "$UD"
+c.commit()' "$T/userdata4/statev2.sqlite" "$UA" "$UB" "$UC" "$UD" "$UE"
 owner_of() { expect_jq "$1" "[.owned[] | select(.pid == $2) | .thread]" "$3"; }
 T3_USERDATA="$T/userdata4" expect_rc "R1 resumed and Antigravity processes list" 0 bash "$LIST"
 owner_of "R1 --resume=<id> names the thread through the database, with no provider log" 240 '["t-wait"]'
@@ -230,6 +233,7 @@ owner_of "R4 the Antigravity process's child follows it" 251 '["t-wait"]'
 owner_of "R4 the separate --log-file <path> form" 254 '["t-blk"]'
 owner_of "R5 a log naming no thread gives null" 252 '[null]'
 owner_of "R5 a log naming two threads gives null" 253 '[null]'
+owner_of "R5 a log also naming a thread that is not listed gives null" 255 '[null]'
 expect_jq "R6 an agy process not under a live T3 server is not owned" '[.owned[].pid | select(. == 250 or . == 260 or . == 261)]' '[250]'
 expect_jq "R7 the thread lists the resumed and Antigravity pids" '.threads[1].pids | sort' '[240,247,250,251]'
 
