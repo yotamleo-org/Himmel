@@ -1100,7 +1100,7 @@ case "$out" in *"a dsk qid is the judge desk's and never merge trust"*) ;; *) fa
 H14="$ROOT/h14/verdicts"
 hn14() {
     local o r=0
-    o=$(HOME="$PINHOME" bash -c '. "$1"; . "$2"; shift 2; go_head_nogo "$@"' _ "$GO_GATE_SRC" "$HERE/go-head-nogo.sh" "$H14" 93 "$NG" "$1" s) || r=$?  # read-sink-ok: sources this suite's own go-gate.sh and go-head-nogo.sh
+    o=$(HOME="$PINHOME" bash -c '. "$1"; shift; go_head_nogo "$@"' _ "$GO_GATE_SRC" "$H14" 93 "$NG" "$1" s) || r=$?  # read-sink-ok: sources the go-gate.sh under test
     printf '%s|%s' "$r" "$o"
 }
 k14() {
@@ -1213,8 +1213,6 @@ g checkout -q -b side "$J"; O=$(c o)
 MISS=$(printf 'deadbeef%.0s' 1 2 3 4 5)
 # shellcheck source=/dev/null
 . "$GO_GATE_SRC"
-# shellcheck source=scripts/lib/go-head-nogo.sh
-. "$HERE/go-head-nogo.sh"
 SC=$(go_verdict_scope "$A") || { echo "no scope"; exit 2; }
 S="$HANDOVER_DIR/$SC"; V="$S/verdicts"
 EP=1800000000; AT=2027-01-15T08:00:00Z; NOW=1800000060

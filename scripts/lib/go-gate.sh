@@ -771,7 +771,7 @@ _go_no_scope() {
     [ "$own" -eq 1 ] || [ "$bad" -eq 0 ]
 }
 
-_go_copy() { local q; if ! { t=$(mktemp -d -t go-copy.XXXXXX 2>/dev/null) && trap 'rm -rf "$t"' EXIT && mkdir -p "$t/$2/verdicts" && ln -s "${1%/*}/specs" "$t/$2/specs"; }; then printf 'cannot set up a private copy of the verdicts\n'; return 2; fi  # <verdicts> must be an absolute path # prim-ok: a sourced lib, and its callers do not load prim.sh
+_go_copy() { local q; if ! { t=$(mktemp -d -t go-copy.XXXXXX 2>/dev/null) && trap 'rm -rf "$t"' EXIT && mkdir -p "$t/$2/verdicts" && ln -s "${1%/*}/specs" "$t/$2/specs"; }; then printf 'cannot set up a private copy of the verdicts\n'; return 2; fi  # prim-ok: a sourced lib, and its callers do not load prim.sh
     while IFS= read -r q; do [ -z "$q" ] || cp -RL "$1/$q" "$t/$2/verdicts/" 2>/dev/null || { printf 'cannot copy the verdicts of %s\n' "$q"; return 2; }; done <<< "$3"; }
 _go_same() { diff -r "$1" "$2" >/dev/null 2>&1 || { printf 'the verdicts of %s changed while they were read\n' "${1##*/}"; return 2; }; }
 go_covering_go() (
