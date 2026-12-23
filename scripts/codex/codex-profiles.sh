@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Usage: codex-profiles.sh [--dry-run | --apply | --check | --smoke | --list | --instance <p>] [--profile <p>]...
-# Platform: POSIX bash 3.2+, jq, git (via antigravity-profiles.sh).
+# Platform: POSIX bash 3.2+, jq, git.
 set -u
 case "${BASH_SOURCE[0]}" in */*) _csg_dir="${BASH_SOURCE[0]%/*}" ;; *) _csg_dir=. ;; esac
 _csg_lib="$_csg_dir/../lib/chokepoint-seam-guard.sh"
@@ -46,7 +46,14 @@ jq -e --arg q "'" --arg re "^($DENIED|chief|chief_relay|maintainer-[a-z0-9.-]+)(
     and (.profiles | to_entries | all(.[];
         (.key | test("^[A-Za-z0-9_-][A-Za-z0-9._-]*$")) and (.key | test("^(relay|.*_relay)$") | not) and (.key | test($re; "i") | not)
         and (.value | type == "object")
-        and (.value.fromAgy | type == "string" and test("^[A-Za-z0-9._-]+$"))
+        and (if (.value | has("fromAgy")) then (.value | (has("fromProfiles") | not))
+             and (.value.fromAgy | type == "string" and test("^[A-Za-z0-9._-]+$"))
+             else (.value.fromProfiles | type == "array" and length > 0 and all(.[]; type == "string" and test("^[A-Za-z0-9._-]+$")))
+             and (.value.resolve == "role" or .value.resolve == "addon") end)
+        and ((.value | has("generated") | not) or (.value.generated | type == "boolean"))
+        and ((.value.skillAllow // []) | type == "array" and all(.[]; type == "string"))
+        and ((.value.allowPluginSkills // []) | type == "array" and all(.[]; type == "string"))
+        and ((.value | has("sandbox") | not) or .value.sandbox == "read-only")
         and ((.value | has("purpose") | not) or (.value.purpose | type == "string" and (gsub("^\\s+|\\s+$"; "") | length > 0) and length <= 140 and (test("[\u0000-\u001f\u007f|]") | not)))
         and ((.value | has("uiProfile") | not) or (.value.uiProfile | type == "boolean"))
         and ((.value.dropSkills // []) | type == "array" and all(.[]; type == "string" and test("^[A-Za-z0-9._-]+$")))
@@ -58,7 +65,7 @@ jq -e --arg q "'" --arg re "^($DENIED|chief|chief_relay|maintainer-[a-z0-9.-]+)(
             and ((.value | has("url")) != (.value | has("command")))
             and ([(.value | to_entries[] | select(.key == "url" or .key == "command") | .value), (.value.args // [])[]] | all(.[];type == "string" and (test("[\\n\\\\]") | not) and (contains($q) | not)))
             and ((.value.args // []) | type == "array"))))) ' "$REGISTRY" >/dev/null 2>&1 \
-    || die 2 "malformed registry (profiles need fromAgy; names are letters, digits, . _ -, never relay or a denied role; MCP servers carry url or command): $REGISTRY"
+    || die 2 "malformed registry (profiles need fromAgy, or fromProfiles with resolve role or addon; sandbox is read-only only; names are letters, digits, . _ -, never relay or a denied role; MCP servers carry url or command): $REGISTRY"
 ALL="$(jq -r '.profiles | keys_unsorted[]' "$REGISTRY")" || die 2 "cannot list registry profiles"
 
 if [ "$MODE" = list ]; then
@@ -93,10 +100,14 @@ esac
 PROFILE_ROOT="${PROFILE_ROOT%/}"
 
 launch_args() {
-    jq -r --arg p "$1" --arg q "'" '(.profiles[$p].mcpServers // {}) | to_entries | map(
+    local ro='[]'
+    if jq -e --arg p "$1" '.profiles[$p].sandbox == "read-only"' "$REGISTRY" >/dev/null 2>&1; then
+        ro='[["-c", "sandbox_mode=\"read-only\""]]'
+    fi
+    jq -r --argjson ro "$ro" --arg p "$1" --arg q "'" --arg repo "$REPO_ROOT" '.profiles[$p] |= walk(if type == "string" then gsub("\\$\\{HIMMEL_REPO\\}"; $repo) else . end) | $ro + ((.profiles[$p].mcpServers // {}) | to_entries | map(
         if .value | has("url") then ["-c", ("mcp_servers." + .key + ".url=" + (.value.url | tojson))]
         else ["-c", ("mcp_servers." + .key + ".command=" + (.value.command | tojson))]
-            + (if ((.value.args // []) | length) > 0 then ["-c", ("mcp_servers." + .key + ".args=" + (.value.args | tojson))] else [] end) end)
+            + (if ((.value.args // []) | length) > 0 then ["-c", ("mcp_servers." + .key + ".args=" + (.value.args | tojson))] else [] end) end))
         | flatten | map(if . == "-c" then . else $q + . + $q end) | join(" ")' "$REGISTRY"
 }
 
@@ -153,15 +164,54 @@ EOF
 
 valid_name() { case "$1" in ''|.|..|*[!A-Za-z0-9._-]*) return 1 ;; esac; }
 
+# shellcheck disable=SC2034
+PS_NAME=codex-profiles
+# shellcheck disable=SC2034
+PLUGIN_PROFILES="$REPO_ROOT/scripts/lanes/plugin-profiles.json"
+# shellcheck disable=SC2034
+INSTALLED_PLUGINS="$HOME/.claude/plugins/installed_plugins.json"
+# shellcheck disable=SC2034
+KNOWN_MARKETPLACES="$HOME/.claude/plugins/known_marketplaces.json"
+# shellcheck source=../t3/lib/profile-skills.sh
+. "$HERE/../t3/lib/profile-skills.sh" || die 2 "cannot load the profile skill resolver"
+# shellcheck disable=SC2034
+CACHE_ROOT="$(ps_cache_root)"
+
+resolve_profiles() {
+    local p="$1" out="$2"
+    resolve_plugins "$p" "$out/agy.pairs"
+    keep_listed_links "$out/agy.pairs" "$out/agy.pairs.links"
+    [ "$MODE" != apply ] || link_root_skills "$out/agy.pairs.links"
+    : > "$out/notes"
+    resolve_pins "$p" "$out/agy.pairs" "$out/notes"
+    resolve_root_pins "$p" "$out/agy.pairs" "$out/notes"
+    [ "$MODE" != apply ] || link_root_skills "$out/agy.pairs.links"
+    resolve_locals "$p" "$out/agy.pairs"
+    grep -E '^would fetch ' "$out/notes" > "$out/nofetch"
+    [ "$MODE" = apply ] || plan_root_links "$out/agy.pairs.links" > "$out/nolink"
+}
+
+fetch_command() {
+    local from
+    from="$(jq -r --arg p "$1" '.profiles[$p].fromAgy // empty' "$REGISTRY")"
+    if [ -n "$from" ]; then printf 'bash scripts/t3/antigravity-profiles.sh --apply --profile %s' "$from"
+    else printf 'bash scripts/codex/codex-profiles.sh --apply --profile %s' "$1"; fi
+}
+
 prepare() {
     local p="$1" from d n rpath name dir home out
     out="$WORK/$p"
     home="$PROFILE_ROOT/$p"
     mkdir -p "$out/skills"
-    from="$(jq -r --arg p "$p" '.profiles[$p].fromAgy' "$REGISTRY")"
-    bash "$AGY" --resolve --profile "$from" > "$out/agy.pairs" 2> "$out/agy.err" || { cat "$out/agy.err" >&2; die 2 "profile '$p': antigravity-profiles.sh --resolve --profile $from failed"; }
-    grep -E '^would fetch ' "$out/agy.err" > "$out/nofetch" 2>/dev/null
-    grep -vE '^would fetch ' "$out/agy.err" >&2
+    : > "$out/nolink"
+    from="$(jq -r --arg p "$p" '.profiles[$p].fromAgy // empty' "$REGISTRY")"
+    if [ -n "$from" ]; then
+        bash "$AGY" --resolve --profile "$from" > "$out/agy.pairs" 2> "$out/agy.err" || { cat "$out/agy.err" >&2; die 2 "profile '$p': antigravity-profiles.sh --resolve --profile $from failed"; }
+        grep -E '^would fetch ' "$out/agy.err" > "$out/nofetch" 2>/dev/null
+        grep -vE '^would fetch ' "$out/agy.err" >&2
+    else
+        resolve_profiles "$p" "$out"
+    fi
     jq -r --arg p "$p" '(.profiles[$p].dropSkills // [])[]' "$REGISTRY" > "$out/drop"
     awk -F'\t' 'FILENAME == ARGV[1] { drop[$0] = 1; next } !($2 in drop)' "$out/drop" "$out/agy.pairs" > "$out/pairs" || die 2 "profile '$p': dropSkills filter failed"
     jq -r --arg p "$p" '(.profiles[$p].localSkills // [])[] | .path as $d | .include[] | [$d, .] | join("\u001f")' "$REGISTRY" > "$out/locals"
@@ -180,7 +230,7 @@ prepare() {
     jq -r --arg p "$p" '(.profiles[$p].requireSkills // [])[]' "$REGISTRY" > "$out/require"
     while IFS= read -r n; do
         [ -n "$n" ] || continue
-        awk -F'\t' -v n="$n" '$2 == n { f = 1 } END { exit !f }' "$out/pairs" || die 2 "profile '$p': required skill '$n' is not among the skills the Antigravity profile resolves"
+        awk -F'\t' -v n="$n" '$2 == n { f = 1 } END { exit !f }' "$out/pairs" || die 2 "profile '$p': required skill '$n' is not among the skills the profile resolves"
     done < "$out/require"  # read-sink-ok: scratch file built from the operator-owned registry
     while IFS="$(printf '\t')" read -r d n; do
         [ -n "$d" ] || continue
@@ -191,7 +241,7 @@ prepare() {
     while IFS="$(printf '\t')" read -r d n; do
         [ -n "$d" ] || continue
         valid_name "$n" || die 2 "profile '$p': bad skill name '$n'"
-        [ -f "$d/$n/SKILL.md" ] || { grep -qF "$d" "$out/nofetch" && continue; die 2 "profile '$p': $d/$n has no SKILL.md"; }
+        [ -f "$d/$n/SKILL.md" ] || { grep -qF "$d" "$out/nofetch" && continue; grep -qF "would link $d/$n " "$out/nolink" && continue; die 2 "profile '$p': $d/$n has no SKILL.md"; }
         fence_check "$d/$n"
         mkdir -p "$out/skills/$n" || die 2 "cannot stage $out/skills/$n"
         cp -RP "$d/$n/." "$out/skills/$n/" || die 2 "cannot copy $d/$n"
@@ -230,10 +280,11 @@ why_not() {
     local p="$1" home out why="" n e t l
     home="$PROFILE_ROOT/$p"; out="$WORK/$p"
     if [ -s "$out/nofetch" ]; then
-        printf '; pinned skill checkout not fetched (run: bash scripts/t3/antigravity-profiles.sh --apply --profile %s)' "$(jq -r --arg p "$p" '.profiles[$p].fromAgy' "$REGISTRY")"
+        printf '; pinned skill checkout not fetched (run: %s)' "$(fetch_command "$p")"
         return 0
     fi
     if [ ! -d "$home" ] || [ -L "$home" ]; then printf '; home missing'; return 0; fi
+    if [ -s "$out/nolink" ]; then printf '; root skill link missing or stale (run: bash scripts/codex/codex-profiles.sh --apply --profile %s)' "$p"; return 0; fi
     if [ ! -d "$home/skills" ] || [ -L "$home/skills" ]; then printf '; skills is not a real directory'; return 0; fi
     while IFS= read -r n; do
         [ -n "$n" ] || continue
@@ -269,7 +320,7 @@ EOF
 apply_profile() {
     local p="$1" home out n e l t
     home="$PROFILE_ROOT/$p"; out="$WORK/$p"
-    [ ! -s "$out/nofetch" ] || die 2 "profile '$p': a pinned skill checkout is not fetched; run: bash scripts/t3/antigravity-profiles.sh --apply --profile $(jq -r --arg p "$p" '.profiles[$p].fromAgy' "$REGISTRY")"
+    [ ! -s "$out/nofetch" ] || die 2 "profile '$p': a pinned skill checkout is not fetched; run: $(fetch_command "$p")"
     [ ! -L "$PROFILE_ROOT" ] && [ ! -L "$home" ] && [ ! -L "$home/skills" ] || die 2 "$home or its skills dir is a symlink; refusing"
     mkdir -p "$home/skills" || die 2 "cannot create $home"
     chmod 700 "$home" || die 2 "cannot chmod $home"
@@ -459,6 +510,7 @@ for p in $SELECTED; do
         dry-run)
             printf '== codex_%s\nhome: %s\n' "$p" "$home"
             if [ -s "$WORK/$p/nofetch" ]; then cat "$WORK/$p/nofetch"; fi
+            if [ -s "$WORK/$p/nolink" ]; then cat "$WORK/$p/nolink"; fi
             printf 'skills (copied, paths rewritten):\n'
             sed 's/^/  /' "$WORK/$p/names"
             printf 'linked from %s: skills the base home has, and %s\n' "$BASE_HOME" "$BASE_LINKS"

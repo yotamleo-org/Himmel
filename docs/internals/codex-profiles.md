@@ -1,4 +1,4 @@
-# Codex design and creative profiles in T3 Code
+# Codex profiles in T3 Code
 
 A Codex thread in T3 Code can start on `codex_design` or `codex_creative`: the same motion, 3D,
 diagram, slide and video skills as the Antigravity design and creative profiles
@@ -8,6 +8,31 @@ Both profiles are UI and media profiles (`uiProfile: true`). Each carries a `pur
 `scripts/codex/codex-profiles.json`, printed by `codex-profiles.sh --purposes` and shown in the T3
 instance name. A Minerva spec or plan goes to plain `codex`, whose default plugin set
 (`scripts/codex/himmel-plugin-set.conf`) includes `lean-skills` for it.
+
+The other Claude role profiles have generated entries (below).
+
+## Generated entries
+
+`node scripts/lanes/profile-matrix.mjs --write` writes an entry marked `generated: true` for every role the
+matrix gives a Codex cell (`docs/profiles-matrix.md`); `--check` fails on a hand edit. A generated entry names
+no `fromAgy`:
+
+| key | meaning |
+|---|---|
+| `fromProfiles` | the Claude roles to carry, from `scripts/lanes/plugin-profiles.json` |
+| `resolve` | `role`: base minus drop, plus enable, plus floor. `addon`: enable only |
+| `skillAllow`, `allowPluginSkills` | `role` only: the Antigravity worker's skill list, plus every skill of the role's own plugins |
+| `sandbox` | `read-only` only; the instance `launchArgs` then carry `-c sandbox_mode="read-only"` |
+
+`codex-profiles.sh` resolves these through `scripts/t3/lib/profile-skills.sh`, the resolver the Antigravity
+profiles use, and never calls `antigravity-profiles.sh` for them. Its own `--apply` fetches their pinned
+checkouts and links their root skills under the shared cache (`HIMMEL_AGY_SKILL_CACHE`, default
+`~/.himmel/cache/agy-skills`). `${HIMMEL_REPO}` in an MCP server is this checkout.
+
+A generated profile appears in T3 only after `codex-profiles.sh --apply --profile <p>`,
+`provider-instances.sh --apply` and one sign-in for that instance (each has its own shadow home).
+`himmel-update` refreshes homes that exist and creates none. Every signed-in instance reads the account's
+rate limits at T3 start and on each Usage page limits view, so apply only the profiles you use.
 
 ## Why a home per profile
 
@@ -43,7 +68,7 @@ Higgsfield app stay the base home's. Sessions and other state T3 or Codex create
 
 ## The skills
 
-The skill set is the Antigravity profile's, resolved by
+A hand entry's skill set is the Antigravity profile's, resolved by
 `scripts/t3/antigravity-profiles.sh --resolve --profile <fromAgy>` (`<skill dir><TAB><name>` lines),
 minus `dropSkills`, plus `localSkills`. `scripts/codex/codex-profiles.json` holds, per profile:
 
@@ -99,7 +124,7 @@ pin on `--apply`; 3 a skill directory under `~/.codex`, the T3 `providers/codex`
 root, or a skill that holds a symlink (checked on the staged copy; nothing reaches the profile root); 96 seam guard refusal.
 
 Seams (tests; registered in `scripts/chokepoints.json`): `T3_CP_REGISTRY`, `T3_CP_AGY_PROFILES`,
-`HIMMEL_CODEX_PROFILE_ROOT`. `CODEX_HOME` and `T3CODE_HOME` move the base home and the T3 home.
+`HIMMEL_CODEX_PROFILE_ROOT`, `HIMMEL_AGY_SKILL_CACHE`. `CODEX_HOME` and `T3CODE_HOME` move the base home and the T3 home.
 
 ## T3 instances
 
@@ -120,9 +145,9 @@ Seam: `T3_PI_CODEX_PROFILES`.
 ```bash
 bash scripts/t3/antigravity-profiles.sh --apply --profile design     # fetches pinned skills, once
 bash scripts/t3/antigravity-profiles.sh --apply --profile creative
-bash scripts/codex/codex-profiles.sh --apply
+bash scripts/codex/codex-profiles.sh --apply --profile design --profile creative   # plus any other profile you use
 bash scripts/t3/provider-instances.sh --apply --settings-file ~/.t3/userdata/settings.json
-bash scripts/codex/codex-profiles.sh --smoke
+bash scripts/codex/codex-profiles.sh --smoke --profile design --profile creative
 ```
 
 Sign each new instance in to ChatGPT once, either in T3 (Settings, Providers, the instance) or with

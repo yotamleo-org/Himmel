@@ -189,5 +189,20 @@ UI-only instances are for UI/UX and visual or creative work, not for Minerva spe
 | `antigravity_worker-eval` | Antigravity | worker-eval | no | Evaluation & benchmark runs |
 | `antigravity_worker-gcp` | Antigravity | worker-gcp | no | GCP live microVM & cloud-worker verification builds |
 | `antigravity_worker-vm` | Antigravity | worker-vm | no | Test-VM & infrastructure verification builds |
+| `codex_auditor` | Codex | auditor | no | Read-only codebase, security & graphify auditor |
+| `codex_code-ui` | Codex | code-ui | no | Playwright browser MCP add-on |
 | `codex_creative` | Codex | creative | yes | Art director: 3D, motion, Remotion video & slides — NOT Minerva specs (use plain Codex) |
 | `codex_design` | Codex | design | yes | UI/UX, web, brand & visual design only — NOT Minerva specs (use plain Codex) |
+| `codex_design-a11y` | Codex | design-a11y | yes | Platform accessibility & UI polish add-on — NOT Minerva specs |
+| `codex_design-reference` | Codex | design-reference | yes | UI reference & taste exploration add-on — NOT Minerva specs |
+| `codex_design-trial` | Codex | design-trial | yes | Experimental UI hallmark trial add-on — NOT Minerva specs |
+| `codex_lane-content` | Codex | lane-content | no | Vault & content lane worker |
+| `codex_lane-impl` | Codex | lane-impl | no | Dispatched lane implementation worker |
+| `codex_lane-review` | Codex | lane-review | no | Code review & critic worker |
+| `codex_worker-bus` | Codex | worker-bus | no | Himmel-bus integration builds |
+| `codex_worker-docs` | Codex | worker-docs | no | Minerva software specs, implementation plans & docs |
+| `codex_worker-e2e` | Codex | worker-e2e | no | Headless browser & E2E verification builds |
+| `codex_worker-eval` | Codex | worker-eval | no | Evaluation & benchmark runs |
+| `codex_worker-gcp` | Codex | worker-gcp | no | GCP live microVM & cloud-worker verification builds |
+| `codex_worker-impl` | Codex | worker-impl | no | Code builds, bugfixes & test suites |
+| `codex_worker-vm` | Codex | worker-vm | no | Test-VM & infrastructure verification builds |

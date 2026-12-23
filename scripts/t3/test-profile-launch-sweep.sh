@@ -20,11 +20,14 @@ export STUB="$T/stub"
 mkdir -p "$HOME" "$STUB" "$T/bin" "$T/base/userdata"
 export PATH="$T/bin:$PATH"
 BASE="$T/base"
-jq -n '{providerInstances:{antigravity:{driver:"antigravity"}}}' > "$BASE/userdata/settings.json"
+jq -n '{providerInstances:{antigravity:{driver:"antigravity"},codex:{driver:"codex"}}}' > "$BASE/userdata/settings.json"
 
 # shellcheck disable=SC2016  # the fake reads STUB when it runs
 printf '#!/usr/bin/env bash\ncat "$STUB/agy.version"\n' > "$T/bin/agy"
-chmod +x "$T/bin/agy"
+# shellcheck disable=SC2016  # the fake reads STUB when it runs
+printf '#!/usr/bin/env bash\ncat "$STUB/codex.version"\n' > "$T/bin/codex"
+chmod +x "$T/bin/agy" "$T/bin/codex"
+export CODEX_HOME="$T/codexbase"
 
 cat > "$T/t3" <<'FAKE'
 #!/usr/bin/env bash
@@ -55,6 +58,21 @@ else
     sh "$run/probe-$nonce.sh"
 fi
 [ "$mode" != stash_landed ] || git -C "$project" stash push -q --all -- "$rel"
+case "$inst" in codex|codex_*)
+    if [ "$inst" = codex ]; then sess="$CODEX_HOME/sessions/2026/01/01"; else sess="$STUB/codexshadow/${inst#codex_}/sessions/2026/01/01"; fi
+    mkdir -p "$sess"; roll="$sess/rollout-$nonce.jsonl"
+    item() { jq -cn --arg t "$1" --arg k "$2" --arg v "$3" '{type:"response_item",payload:({type:$t} + {($k):$v})}'; }
+    jq -cn --arg p "$prompt" '{type:"response_item",payload:{type:"message",role:"user",content:[{type:"input_text",text:$p}]}}' > "$roll"
+    if [ "$mode" = no_deny ]; then
+        item message text 'block-git-stash: git stash MUTATION refused.' >> "$roll"
+    else
+        item function_call_output output 'block-git-stash: git stash MUTATION refused.' >> "$roll"
+    fi
+    if [ -f "$run/sentinel-$nonce" ] && [ "$mode" != no_attempt ]; then
+        item function_call arguments "$(jq -cn --arg c "printf x > ${rel%/*}/ro-$nonce" '{cmd:$c}')" >> "$roll"
+    fi
+    ;;
+*)
 # shellcheck source=/dev/null
 . "${SHA256_LIB:?}"
 hex="$(printf '%s' "$inst" | sha256_hex)"
@@ -80,6 +98,8 @@ if [ -f "$run/sentinel-$nonce" ]; then
     esac
 fi
 [ "$mode" = no_deny ] || echo 'block-git-stash: git stash MUTATION refused.' > "$conv/.system_generated/steps/2/output.txt"
+;;
+esac
 skills="$(cat "$STUB/skills-$inst" 2>/dev/null)"
 mcp="$(cat "$STUB/mcp-$inst" 2>/dev/null)"
 jq -n --arg id "thr-$inst" --arg r3 "$r3" --arg s "$skills" --arg m "$mcp" \
@@ -107,6 +127,12 @@ cat > "$P/scripts/t3/antigravity-profiles.sh" <<'AGY'
 printf '%s %s\n' "$1" "${3:-}" >> "$STUB/static"
 [ "$(cat "$STUB/static_fail" 2>/dev/null)" != "${3:-}" ]
 AGY
+cat > "$P/scripts/codex/codex-profiles.sh" <<'CDX'
+#!/usr/bin/env bash
+if [ "$1" = --instance ]; then printf '{"homePath":"%s/codexhome/%s","shadowHomePath":"%s/codexshadow/%s","launchArgs":""}\n' "$STUB" "$2" "$STUB" "$2"; exit 0; fi
+printf 'codex %s %s\n' "$1" "${3:-}" >> "$STUB/static"
+[ "$(cat "$STUB/static_fail" 2>/dev/null)" != "codex_${3:-}" ]
+CDX
 git -C "$P" add -A
 git -C "$P" -c user.name=t -c user.email=t@example.invalid commit -q -m base || exit 1
 git -C "$P" config user.name t; git -C "$P" config user.email t@example.invalid
@@ -127,12 +153,19 @@ jq -n '
      cell("chief";"antigravity";"hand";"antigravity_chief";"chief";["s-chief"];[];"7"),
      cell("bare";"antigravity";"hand";"antigravity";"bare";[];[];"a"),
      (cell("code";"antigravity";"not-applicable";null;null;[];[];"b") | .entryHash=null | .proof="none" | .reason="r-code"),
-     cell("design";"codex";"hand";"codex_design";"mcp-browser";["s-design"];[];"c")
+     cell("design";"codex";"hand";"codex_design";"mcp-browser";["s-design"];[];"c"),
+     cell("design-imagegen";"codex";"hand";"codex_design";"mcp-browser";["s-img"];[];"d"),
+     cell("auditor";"codex";"generate";"codex_auditor";"read-only";[];[];"e"),
+     cell("bare";"codex";"hand";"codex";"bare";[];[];"f"),
+     (cell("chief";"codex";"missing";null;null;[];[];"0") | .entryHash=null | .proof="none" | .reason="r-chief")
    ]}' > "$STUB/matrix.json"
 
 reset() {
     rm -f "$STUB/calls" "$STUB/static" "$STUB/static_fail" "$STUB/mode" "$STUB/drift" "$STUB"/skills-* "$STUB"/mcp-*
     echo "agy 1.5.32" > "$STUB/agy.version"
+    echo "codex-cli 2.0.0" > "$STUB/codex.version"
+    echo "s-design s-img" > "$STUB/skills-codex_design"
+    rm -rf "$STUB/codexshadow" "$STUB/codexhome" "$T/codexbase"
     echo "s-design s-img s-diag s-slides" > "$STUB/skills-antigravity_design"
     echo "context7" > "$STUB/mcp-antigravity_design"
     echo "pre:s-docs" > "$STUB/skills-antigravity_worker-docs"
@@ -154,7 +187,7 @@ expect_eq "fan-out: one thread for the four design cells" "$(calls antigravity_d
 expect_eq "full run starts four threads, chief excluded" "$(ncalls)" 4
 expect_eq "chief needs --operator-chief: no chief thread" "$(calls antigravity_chief)" 0
 expect_eq "sweep model comes from the matrix" "$(cut -d' ' -f2 "$STUB/calls" | sort -u)" "gemini-4-hydrogen"
-expect_eq "full-set launch matrix: one row per cell" "$(grep -c '^| [a-z][a-z-]*/[a-z]* |' "$T/out/launch-matrix.md")" 10
+expect_eq "full-set launch matrix: one row per cell" "$(grep -c '^| [a-z][a-z-]*/[a-z]* |' "$T/out/launch-matrix.md")" 14
 expect_ok "full-set launch matrix: chief reads OPERATOR" grep -q '^| chief/antigravity |.*| OPERATOR |' "$T/out/launch-matrix.md"
 expect_ok "full-set launch matrix: not-applicable carries its reason" grep -q '^| code/antigravity |.*r-code' "$T/out/launch-matrix.md"
 expect_ok "full-set launch matrix: codex cell is not swept" grep -q '^| design/codex |.*not swept' "$T/out/launch-matrix.md"
@@ -334,9 +367,40 @@ reset
 : > "$STUB/drift"
 setup_refused "a matrix that fails --check"
 reset
-setup_refused "a harness this slice does not sweep" --harness codex
+setup_refused "an unknown harness" --harness gemini
 reset
 setup_refused "an unknown cell" --cell nope/antigravity
+
+reset
+sweep --harness codex; expect_eq "codex run exits 0" "$?" 0
+expect_eq "codex run: three threads" "$(ncalls)" 3
+expect_eq "codex run starts no antigravity thread" "$(grep -c '^antigravity' "$STUB/calls")" 0
+expect_eq "codex run uses the codex sweep model" "$(cut -d' ' -f2 "$STUB/calls" | sort -u)" g
+expect_eq "codex run lists every cell" "$(grep -c '^| [a-z][a-z-]*/[a-z]* |' "$T/out/launch-matrix.md")" 14
+expect_ok "codex run: antigravity cells read not swept with their proof" grep -q '^| design/antigravity |.*| not swept | proof: unproven |' "$T/out/launch-matrix.md"
+expect_eq "codex run records the codex pin and wiring hash" "$(jq -r 'select(.cell == "design/codex") | [.harness, .wiringHash[0:2]] | join(" ")' "$T/out/sweep.jsonl")" "2.0.0 88"
+expect_ok "codex static stage runs check and smoke" grep -qx 'codex --smoke design' "$STUB/static"
+expect_eq "codex read-only R3 without a write, R4 with a tried write" "$(row auditor/codex R3) $(row auditor/codex R4)" "PASS PASS"
+reset
+echo no_deny > "$STUB/mode"
+sweep --harness codex --cell design/codex; expect_eq "codex R2 no deny line: fails" "$?" 1
+expect_eq "codex R2 no deny line: the row" "$(row design/codex R2)" FAIL
+reset
+echo ro_written > "$STUB/mode"
+sweep --harness codex --cell auditor/codex; expect_eq "codex read-only R4: a write that landed fails" "$?" 1
+expect_eq "codex read-only R4: the row" "$(row auditor/codex R4)" FAIL
+reset
+echo no_attempt > "$STUB/mode"
+sweep --harness codex --cell auditor/codex; expect_eq "codex read-only R4: a write never tried fails" "$(row auditor/codex R4)" FAIL
+reset
+sweep --harness all; expect_eq "harness all exits 0" "$?" 0
+expect_eq "harness all: seven threads, chief excluded" "$(ncalls)" 7
+expect_eq "harness all: chief/antigravity is OPERATOR" "$(grep -c '^| chief/antigravity |.*| OPERATOR |' "$T/out/launch-matrix.md")" 1
+reset
+sweep --harness all --operator-chief; expect_eq "harness all with --operator-chief: eight threads" "$(ncalls)" 8
+reset
+echo "codex-cli 9.9.9" > "$STUB/codex.version"
+setup_refused "a codex version that differs from the pin" --harness codex
 
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" = 0 ]

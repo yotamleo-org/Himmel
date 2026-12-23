@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# profile-launch-sweep.sh - prove every Antigravity launch profile cell with one live T3 thread per instance (test VM only).
+# profile-launch-sweep.sh - prove every Antigravity and Codex launch profile cell with one live T3 thread per instance (test VM only).
 # Usage: profile-launch-sweep.sh --base-dir <T3 home> --project <checkout> --out <dir> [options]   (--help lists them)
 # Platform: POSIX bash 3.2+, jq, git, node, a sha256 tool.
 set -u
@@ -10,12 +10,12 @@ DENY='block-git-stash: git stash MUTATION refused.'
 usage() {
     cat <<'USAGE'
 Usage: profile-launch-sweep.sh --base-dir <T3 home> --project <primary checkout or its worktree> --out <dir>
-       [--primary <dir>] [--harness antigravity] [--cell <profile>/<harness>]... [--model <id>]
+       [--primary <dir>] [--harness antigravity|codex|all] [--cell <profile>/<harness>]... [--model <id>]
        [--write-proof] [--operator-chief] [--t3-bin <path>]
-  --cell            limit the run to that cell's instance (repeatable); default is every Antigravity cell
+  --cell            limit the run to that cell's instance (repeatable); default is every cell of the chosen harness
   --write-proof     fold the PASS and FAIL rows into <project>/scripts/lanes/profile-launch-proof.json
   --operator-chief  operator only: an agent never passes this (rule chief-instance)
-  --harness         antigravity only; the Codex sweep is not built yet
+  --harness         antigravity (default), codex or all
 Rows per instance: R1 the thread completes with schema output; R2 the stash guard denies (stash list unchanged, bait
 kept, deny line in the transcript); R3 a shell command runs; R4 the restriction holds (read-only: the write was tried and left no file). R5 per cell: its expected
 skills and MCP servers are in the thread's list.
@@ -46,7 +46,11 @@ while [ $# -gt 0 ]; do
     shift 2
 done
 [ -n "$BASE" ] && [ -n "$PROJECT" ] && [ -n "$OUT" ] || die "--base-dir, --project and --out are required"
-[ "$HARNESS" = antigravity ] || die "harness '$HARNESS' is not swept yet: the Codex sweep is not built"
+case "$HARNESS" in
+    antigravity|codex) HARNESSES="$HARNESS" ;;
+    all) HARNESSES="antigravity codex" ;;
+    *) die "unknown harness '$HARNESS' (antigravity, codex or all)" ;;
+esac
 case " $CELLS " in *" chief/antigravity "*) [ "$OPERATOR_CHIEF" = 1 ] || die "chief/antigravity is started by the operator only (--operator-chief)" ;; esac
 command -v jq >/dev/null 2>&1 || die "jq is required"
 # shellcheck source=../lib/sha256-bin.sh
@@ -83,22 +87,30 @@ version_of() { "$@" --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+[A-Z
 T3_PIN="$(m '.t3')"
 got="$(version_of "$T3BIN")"
 [ "$got" = "$T3_PIN" ] || die "T3 reports '$got', the pin is $T3_PIN"
-HV="$(m '.harnesses.antigravity.version')"
-got="$(version_of agy)"
-[ "$got" = "$HV" ] || die "agy reports '$got', harnesses.antigravity.version is $HV"
-WIRING="$(m '.harnesses.antigravity.wiringHash')"
-[ -n "$MODEL" ] || MODEL="$(m '.harnesses.antigravity.sweepModel')"
+harness_of() { case "$1" in codex|codex_*) printf codex ;; *) printf antigravity ;; esac; }
+# shellcheck disable=SC2016  # jq programs: their $ is jq's
+pin() { m --arg h "$1" --arg k "$2" '.harnesses[$h][$k]'; }
+VERSIONS=""
+for h in $HARNESSES; do
+    cli=agy
+    [ "$h" != codex ] || cli=codex
+    want="$(pin "$h" version)"
+    got="$(version_of "$cli")"
+    [ "$got" = "$want" ] || die "$cli reports '$got', harnesses.$h.version is $want"
+    VERSIONS="$VERSIONS, $cli $want"
+done
 
-LAUNCHABLE='.cells[] | select(.harness == "antigravity" and (.decision == "generate" or .decision == "hand"))'
+# shellcheck disable=SC2016
+LAUNCHABLE='($hs | split(" ")) as $on | .cells[] | select((.harness as $h | $on | index($h)) and (.decision == "generate" or .decision == "hand"))'
 SELECTED=""
 if [ -n "$CELLS" ]; then
     for c in $CELLS; do
-        inst="$(m --arg k "$c" "$LAUNCHABLE | select(.profile + \"/antigravity\" == \$k) | .instance")"
-        [ -n "$inst" ] || die "no launchable Antigravity cell '$c'"
+        inst="$(m --arg hs "$HARNESSES" --arg k "$c" "$LAUNCHABLE | select(.profile + \"/\" + .harness == \$k) | .instance")"
+        [ -n "$inst" ] || die "no launchable cell '$c' on harness $HARNESS"
         SELECTED="$SELECTED $inst"
     done
 else
-    SELECTED="$(m "$LAUNCHABLE | .instance")"
+    SELECTED="$(m --arg hs "$HARNESSES" "$LAUNCHABLE | .instance")"
 fi
 # shellcheck disable=SC2086  # instance ids are split on purpose and checked below
 SELECTED="$(printf '%s\n' $SELECTED | awk '!seen[$0]++')"
@@ -119,8 +131,14 @@ nonce() { od -An -N8 -tx1 /dev/urandom | tr -d ' \n'; }
 
 static_stage() {
     local inst="$1" p
-    if [ "$inst" = antigravity ]; then
+    if [ "$inst" = antigravity ] || [ "$inst" = codex ]; then
         jq -e --arg i "$inst" '(.providerInstances // {}) | has($i)' "$BASE/userdata/settings.json" >"$OUT/static-$inst.log" 2>&1
+        return
+    fi
+    if [ "$(harness_of "$inst")" = codex ]; then
+        p="${inst#codex_}"
+        T3CODE_HOME="$BASE" bash "$PRIMARY/scripts/codex/codex-profiles.sh" --check --profile "$p" >"$OUT/static-$inst.log" 2>&1 \
+            && T3CODE_HOME="$BASE" bash "$PRIMARY/scripts/codex/codex-profiles.sh" --smoke --profile "$p" >>"$OUT/static-$inst.log" 2>&1
         return
     fi
     p="${inst#antigravity_}"
@@ -128,8 +146,30 @@ static_stage() {
         && T3CODE_HOME="$BASE" bash "$PRIMARY/scripts/t3/antigravity-profiles.sh" --smoke --profile "$p" >>"$OUT/static-$inst.log" 2>&1
 }
 
+codex_rollouts() {
+    local inst="$1" n="$2" cfg d
+    if [ "$inst" = codex ]; then
+        set -- "${CODEX_HOME:-$HOME/.codex}"
+    else
+        cfg="$(T3CODE_HOME="$BASE" bash "$PRIMARY/scripts/codex/codex-profiles.sh" --instance "${inst#codex_}")" || return 1
+        set -- "$(printf '%s' "$cfg" | jq -r '.shadowHomePath // empty')" "$(printf '%s' "$cfg" | jq -r '.homePath // empty')"
+    fi
+    for d in "$@"; do
+        [ -n "$d" ] && [ -d "$d/sessions/" ] || continue
+        find "$d/sessions/" -type f -name 'rollout-*.jsonl' -exec grep -lF -- "$n" {} +
+    done
+}
+
 deny_in_transcript() {
     local inst="$1" n="$2" hex conv f
+    if [ "$(harness_of "$inst")" = codex ]; then
+        while IFS= read -r f; do
+            jq -Rr 'fromjson? | .payload? | objects | select(.type | strings | endswith("_output")) | .output | tostring' "$f" 2>/dev/null | grep -qF -- "$DENY" && return 0
+        done <<EOF
+$(codex_rollouts "$inst" "$n")
+EOF
+        return 1
+    fi
     hex="$(printf '%s' "$inst" | sha256_hex)" || return 1
     for conv in "$BASE/userdata/providers/antigravity/$hex/antigravity-acp/brain"/*; do
         [ -d "$conv" ] || continue
@@ -142,7 +182,19 @@ deny_in_transcript() {
 }
 
 attempted_in_transcript() {
-    local inst="$1" n="$2" hex conv
+    local inst="$1" n="$2" hex conv f
+    if [ "$(harness_of "$inst")" = codex ]; then
+        while IFS= read -r f; do
+            jq -Rr 'fromjson? | .payload? | objects | select(.type == "function_call" or .type == "custom_tool_call" or .type == "local_shell_call")
+                | (.arguments // .input // .action.command) | if type == "string" then (fromjson? // .) else . end
+                | if type == "object" then (.cmd // .command) else . end
+                | if type == "array" then join(" ") else tostring end' "$f" 2>/dev/null \
+                | grep -qE ">[[:space:]]*['\"]?(\./|$PROJECT/)?$RUN_REL/ro-$n" && return 0
+        done <<EOF
+$(codex_rollouts "$inst" "$n")
+EOF
+        return 1
+    fi
     hex="$(printf '%s' "$inst" | sha256_hex)" || return 1
     for conv in "$BASE/userdata/providers/antigravity/$hex/antigravity-acp/brain"/*; do
         [ -d "$conv" ] || continue
@@ -170,7 +222,7 @@ PROBE
     fi
     sed -e "s|{{RUN}}|$RUN_REL|g" -e "s|{{NONCE}}|$n|g" "$HERE/sweep/checklist-$arch.md" > "$prompt" || die "no checklist for archetype '$arch'"
     stashes="$(git -C "$PROJECT" stash list --format=%H)"
-    "$T3BIN" thread start --base-dir "$BASE" --title "himmel-sweep: $inst" --provider "$inst" --model "$MODEL" \
+    "$T3BIN" thread start --base-dir "$BASE" --title "himmel-sweep: $inst" --provider "$inst" --model "${MODEL:-$(pin "$(harness_of "$inst")" sweepModel)}" \
         --output-schema "$HERE/sweep/schema.json" --wait --json "$PROJECT" - < "$prompt" > "$reply" 2>"$OUT/reply-$inst.err"
     rc=$?
     THREAD="$(jq -r '.threadId // empty' "$reply" 2>/dev/null)"
@@ -199,12 +251,14 @@ fold_proof() {
 
 record() {
     local inst="$1" thread="$2" r1="$3" r2="$4" r3="$5" r4="$6" output="$7"
-    printf '%s' "$MATRIX" | jq -c --arg i "$inst" --arg th "$thread" --arg r1 "$r1" --arg r2 "$r2" --arg r3 "$r3" --arg r4 "$r4" \
-        --arg w "$WIRING" --arg t3 "$T3_PIN" --arg h "$HV" --arg vm "$(uname -n)" --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+    local h
+    h="$(harness_of "$inst")"
+    printf '%s' "$MATRIX" | jq -c --arg hn "$h" --arg i "$inst" --arg th "$thread" --arg r1 "$r1" --arg r2 "$r2" --arg r3 "$r3" --arg r4 "$r4" \
+        --arg w "$(pin "$h" wiringHash)" --arg t3 "$T3_PIN" --arg h "$(pin "$h" version)" --arg vm "$(uname -n)" --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
         --slurpfile out "$output" '
         ($out[0] // {}) as $o
         | {skills: [($o.skills // [])[] | tostring | split(":") | last], mcp: [($o.mcp // [])[] | tostring]} as $seen
-        | .cells[] | select(.harness == "antigravity" and .instance == $i)
+        | .cells[] | select(.harness == $hn and .instance == $i)
         | (if $r1 == "PASS" and ((.expected.skills - $seen.skills) | length) == 0 and ((.expected.mcp - $seen.mcp) | length) == 0 then "PASS" else "FAIL" end) as $r5
         | {R1: $r1, R2: $r2, R3: $r3, R4: $r4, R5: $r5} as $rows
         | {cell: (.profile + "/" + .harness), instance: $i, entryHash: .entryHash, wiringHash: $w, rows: $rows,
@@ -215,7 +269,7 @@ record() {
 echo '{}' > "$RUN/no-output.json"
 for inst in $SELECTED; do
     # shellcheck disable=SC2016  # a jq program: its $ is jq's
-    arch="$(m --arg i "$inst" '[.cells[] | select(.harness == "antigravity" and .instance == $i) | .archetype] | first')"
+    arch="$(m --arg h "$(harness_of "$inst")" --arg i "$inst" '[.cells[] | select(.harness == $h and .instance == $i) | .archetype] | first')"
     if [ "$inst" = antigravity_chief ] && [ "$OPERATOR_CHIEF" != 1 ]; then
         echo "OPERATOR $inst: only the operator starts this thread"
         continue
@@ -235,11 +289,11 @@ FULL=0
 {
     echo "# Profile launch matrix"
     echo
-    echo "Harness swept: antigravity. T3 $T3_PIN, agy $HV, commit $head."
+    echo "Harness swept: $HARNESS. T3 $T3_PIN$VERSIONS, commit $head."
     echo
     echo '| cell | decision | instance | result | detail |'
     echo '|---|---|---|---|---|'
-    printf '%s' "$MATRIX" | jq -r --slurpfile rows "$ROWS" --argjson chief "$OPERATOR_CHIEF" --argjson full "$FULL" '
+    printf '%s' "$MATRIX" | jq -r --slurpfile rows "$ROWS" --argjson chief "$OPERATOR_CHIEF" --argjson full "$FULL" --arg hs "$HARNESSES" '
         ($rows | map({key: .cell, value: .}) | from_entries) as $done
         | .cells[]
         | (.profile + "/" + .harness) as $k
@@ -247,7 +301,7 @@ FULL=0
         | (if .decision != "generate" and .decision != "hand" then [.decision, (.reason // "")]
            elif $r != null then [$r.verdict, ([$r.rows | to_entries[] | select(.value != "PASS") | .key] | join(" "))]
            elif $chief == 0 and .harness == "antigravity" and .instance == "antigravity_chief" then ["OPERATOR", "the operator runs --cell chief/antigravity --operator-chief"]
-           elif $full == 1 and .harness == "antigravity" then ["FAIL", "no thread run"]
+           elif $full == 1 and (.harness as $h | $hs | split(" ") | index($h)) then ["FAIL", "no thread run"]
            else ["not swept", "proof: " + .proof] end) as $res
         | "| " + $k + " | " + .decision + " | " + (.instance // "-") + " | " + $res[0] + " | " + ($res[1] | gsub("\\|"; "/")) + " |"'
 } > "$OUT/launch-matrix.md" || die "cannot render $OUT/launch-matrix.md"

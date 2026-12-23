@@ -1,49 +1,40 @@
 #!/usr/bin/env bash
-# evidence: a T3 launch of a build, spec, judge, audit or critic-plan thread on the bare or unnamed claudeAgent instance is refused, even with a REASON line, and the kind's own worker profile is allowed.
-# not-shown: a live T3 launch (the PreToolUse payload is fed to the hook), the other kinds in claude_instances, macOS
-# mutate: scripts/hooks/guard-t3-route.sh:306
+# evidence: a generated Codex auditor profile resolves without an Antigravity twin and launches read-only
+# verify: feature
+# mutate: scripts/codex/codex-profiles.sh::ro='[["-c",
+# not-shown: the live T3 launch on the VM, still owed (https://github.com/yotamleo-org/Himmel)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
-root="$PWD"
+
+repo="$(cd "${EVIDENCE_REPO:-.}" && pwd)" || fail "no checkout"
 w="$(mktemp -d "${TMPDIR:?}/ev-12914.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
-export HOME="$w"
-export HIMMEL_USAGE_STORE="$w"
-export HIMMEL_ROUTE_CLASS="himmel-code"
-unset ROUTE_GUARD_OK T3CODE_HOME
+t="$w/tree"
+mkdir -p "$t/scripts/codex" "$t/scripts/t3/lib" "$t/scripts/lib" "$w/home" || fail "no scratch tree"
+copy() { cp "$repo/$1" "$t/$1" || fail "cannot copy $1"; }
+for f in scripts/chokepoints.json scripts/codex/codex-profiles.sh scripts/codex/codex-profiles.json scripts/t3/antigravity-profiles.json; do
+    copy "$f"
+done
+cp -R "$repo/scripts/lib/." "$t/scripts/lib" || fail "cannot copy scripts/lib"
+[ ! -f "$repo/scripts/t3/lib/profile-skills.sh" ] || copy scripts/t3/lib/profile-skills.sh
+export HOME="$w/home" T3CODE_HOME="$w/t3"
+cd "$t" || fail "no scratch tree"
+step() { "$@" >"$w/out" 2>"$w/err" || { sed "s|$w|scratch|g" "$w/err"; echo "(end of stderr)"; fail "$2 exited non-zero"; }; }
 
-launch() {
-    local kind="$1" instance="$2" model="$3" effort="$4" reason="${5:-}"
-    jq -cn --arg k "$kind" --arg i "$instance" --arg m "$model" --arg e "$effort" --arg why "$reason" '
-        {tool_name:"mcp__t3-code__delegate_task",
-         tool_input:{task:("ROUTE: " + $k + (if $why == "" then "" else "\nREASON: " + $why end) + "\nbody"),
-             target:({providerInstanceId:$i,model:$m,options:[{id:"effort",value:$e}]} | with_entries(select(.value != "")))}}' \
-        | bash "$root/scripts/hooks/guard-t3-route.sh" >/dev/null 2>"$w/err"
-    rc=$?
-}
+echo "1. codex-profiles.sh --list"
+step bash scripts/codex/codex-profiles.sh --list
+while read -r name; do echo "  profile: $name;"; done <"$w/out"
+grep -qx auditor "$w/out" || fail "no generated Codex auditor profile"
 
-why='the diff touches the CR scorer and needs the deeper model'
-while read -r kind profile model effort; do
-    for inst in claudeAgent ''; do
-        launch "$kind" "$inst" "$model" "$effort" "$why"
-        [ "$rc" = 2 ] || fail "$kind on ${inst:-no instance} was not refused (exit $rc)"
-        grep -qF "$profile" "$w/err" || fail "the $kind refusal does not name $profile"
-        echo "$kind on ${inst:-no instance}, with a REASON: refused, naming $profile"
-    done
-    launch "$kind" '' '' '' "$why"
-    [ "$rc" = 2 ] || fail "$kind with no instance and no model was not refused (exit $rc)"
-    grep -qF "$profile" "$w/err" || fail "the $kind refusal does not name $profile"
-    echo "$kind with no instance and no model, with a REASON: refused, naming $profile"
-    launch "$kind" "$profile" "$model" "$effort"
-    [ "$rc" = 0 ] || fail "$kind on $profile was refused (exit $rc)"
-    echo "$kind on $profile: allowed"
-done <<'EOF'
-build claudeAgent_worker-impl claude-sonnet-5-5 high
-spec claudeAgent_worker-docs claude-opus-5-5 high
-judge claudeAgent_console-judge claude-opus-5-5 high
-audit claudeAgent_auditor claude-opus-5-5 high
-critic-plan claudeAgent_lane-review claude-sonnet-5-5 high
-EOF
+echo "2. the auditor entry names no Antigravity profile"
+jq -e '.profiles.auditor | .generated == true and (has("fromAgy") | not)' scripts/codex/codex-profiles.json >/dev/null || fail "the auditor entry is not a generated entry without fromAgy"
+echo "  generated, no fromAgy;"
+
+echo "3. codex-profiles.sh --instance auditor"
+step bash scripts/codex/codex-profiles.sh --instance auditor
+args="$(jq -r .launchArgs "$w/out")" || fail "no launchArgs"
+echo "  launchArgs: $args;"
+case "$args" in *'sandbox_mode="read-only"'*) ;; *) fail "the auditor instance is not read-only" ;; esac
 
 echo "EVIDENCE-CLAIM holds"
