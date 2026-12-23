@@ -400,9 +400,9 @@ export function rowsOf(boards: Board[], owed: OwedItem[] = [], t3: T3Tree | null
   }
   if (t3) {
     for (const r of running) {
-      if (r.url || !r.ticket) continue;
-      const pr = t3.nodes.filter((n) => n.ticket === r.ticket).flatMap((n) => n.prs).find((p) => p.url && (r.pr === null ? p.open : p.number === r.pr));
-      if (pr) { r.pr = pr.number; r.url = pr.url; }
+      if (r.url || !r.ticket || r.pr === null) continue;
+      const pr = t3.nodes.filter((n) => n.ticket === r.ticket).flatMap((n) => n.prs).find((p) => p.url && p.number === r.pr);
+      if (pr) r.url = pr.url;
     }
     running.push(...t3Running(t3, running));
   }

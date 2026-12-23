@@ -1097,12 +1097,14 @@ test("13210 H3: a board row with no PR URL takes it from the T3 agent of the sam
   const legs = { workers: [
     { worker: "L4", ticket: `${KP}-4`, goal: "four", state: "working", stage: "pr", pr: { number: 14 } },
     { worker: "L5", ticket: `${KP}-5`, goal: "five", state: "working", stage: "pr", pr: { number: 15 } },
+    { worker: "L7", ticket: `${KP}-7`, goal: "seven", state: "working", stage: "live" },
   ] };
   const t3 = { chief: null, nodes: [
     tnode("b4", { ticket: `${KP}-4`, prs: [{ number: 14, url: `${PR_URL}14`, open: true }] }),
     tnode("b5", { ticket: `${KP}-5`, prs: [{ number: 99, url: `${PR_URL}99`, open: true }] }),
+    tnode("b7", { ticket: `${KP}-7`, prs: [{ number: 77, url: `${PR_URL}77`, open: true }] }),
   ] };
-  expect(rowsOf([legs], [], t3).running.map((r) => [r.ticket, r.pr, r.url])).toEqual([[`${KP}-4`, 14, `${PR_URL}14`], [`${KP}-5`, 15, null]]);
+  expect(rowsOf([legs], [], t3).running.map((r) => [r.ticket, r.pr, r.url])).toEqual([[`${KP}-4`, 14, `${PR_URL}14`], [`${KP}-5`, 15, null], [`${KP}-7`, null, null]]);
 });
 
 test("13210 H8: asks folded into one ticket row keep the earliest known age", () => {
