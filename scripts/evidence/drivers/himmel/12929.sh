@@ -2,7 +2,7 @@
 # evidence: a generated Antigravity role profile resolves the role plugin set and appears in the registry the hook adapter reads
 # verify: feature
 # mutate: scripts/t3/lib/profile-skills.sh::mode="$(jq -r --arg p "$p"
-# not-shown: the live T3 launch on the VM, still owed after the generator of https://github.com/yotamleo-org/Himmel/pull/7832
+# not-shown: the live T3 launch on the VM, still owed (https://github.com/yotamleo-org/Himmel)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
