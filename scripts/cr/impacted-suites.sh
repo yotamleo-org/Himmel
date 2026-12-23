@@ -1551,13 +1551,13 @@ grep_narrowed() {
         exit 2
     fi
     [ -s "$work/narrow.cand" ] || return 0
-    rm -rf "$narrow"
-    mkdir "$narrow" || io_fail "creating the ${what} scratch tree"
-    LC_ALL=C tr '\0' '\n' < "$work/narrow.cand" | sed "s/^${head_sha}://" | LC_ALL=C tr '\n' '\0' > "$work/narrow.rel" || io_fail "reading the ${what} candidates"
+    rm -rf "$narrow" "$src"
+    mkdir "$narrow" "$src" || io_fail "creating the ${what} scratch tree"
+    while IFS= read -r -d '' p; do
+        printf '%s\0' "${p#"${head_sha}:"}" || io_fail "reading the ${what} candidates"
+    done < "$work/narrow.cand" > "$work/narrow.rel" || io_fail "reading the ${what} candidates"
     : > "$work/narrow.reg" || io_fail "creating the ${what} candidate list"
     : > "$work/narrow.irr" || io_fail "creating the ${what} candidate list"
-    rm -rf "$src"
-    mkdir "$src" || io_fail "creating the ${what} scratch tree"
     if [ "$attr_slow" -eq 1 ]; then
         cp "$work/narrow.rel" "$work/narrow.irr" || io_fail "recording the ${what} candidates"
     else
@@ -1648,7 +1648,7 @@ narrow_write() {
     ' "$tagged" || io_fail "creating the ${what} scratch copy of a candidate"
 }
 narrow_ere() {
-    local pf="$1" narrow="$2" out="$3" what="$4"
+    local pf="$1" narrow="$2" out="$3" what="$4" p
     : > "$work/narrow.hits" || io_fail "creating the ${what} result file"
     grep_rc=0
     ( cd "$narrow" || exit 3
@@ -1657,12 +1657,21 @@ narrow_ere() {
         echo "impacted-suites: grep failed (rc=$grep_rc) ${what} — cannot tell which suites are impacted" >&2
         exit 2
     fi
-    LC_ALL=C tr '\0' '\n' < "$work/narrow.hits" | sed 's|^\./||' > "$out" || io_fail "reading ${what}"
+    while IFS= read -r -d '' p; do
+        printf '%s\n' "${p#./}" || io_fail "reading ${what}"
+    done < "$work/narrow.hits" > "$out" || io_fail "reading ${what}"
 }
 closure_grep() {
-    grep_narrowed "$1" "$work/srclits" "$2" "$3" ':(glob)**/*.sh'
+    if [ "$closure_narrowed" -eq 0 ]; then
+        grep_narrowed "$1" "$work/srclits" "$2" "$3" ':(glob)**/*.sh'
+        closure_narrowed=1
+        return 0
+    fi
+    : > "$2" || io_fail "creating the hit list, ${3}"
+    [ ! -s "$work/narrow.cand" ] || narrow_ere "$1" "$work/narrow.d" "$2" "$3"
 }
 while [ -s "$front" ]; do
+    closure_narrowed=0
     : > "$work/srcpats"
     : > "$work/asgpats"
     : > "$work/asgshort" || io_fail "resetting the short-name assignment patterns"

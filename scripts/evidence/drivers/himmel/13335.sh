@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the affected-suites list reads all variable-assignment files of a round in one git batch, so its git show calls no longer grow with their number, and the suites reached only through an assignment stay listed
 # verify: fix
-# mutate: scripts/cr/impacted-suites.sh:1740
+# mutate: scripts/cr/impacted-suites.sh:1749
 # shellcheck disable=SC2015,SC2016
 set -u
 
