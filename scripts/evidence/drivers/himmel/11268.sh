@@ -10,7 +10,7 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
 ROOT="$(cd "${EVIDENCE_REPO:-.}" && pwd)" || fail "no checkout"
 KIT="$ROOT/scripts/handover/chief-kit"
-SUT=judge-desk-compare.py
+SUT="judge-desk-compare.py"
 [ -f "$KIT/$SUT" ] || fail "no comparator at this ref"
 w="$(mktemp -d "${TMPDIR:?}/ev-11268.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox
 trap 'rm -rf "$w"' EXIT
