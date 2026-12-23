@@ -187,7 +187,8 @@ if grep -Eq '^[A-Z][A-Z0-9]+-[0-9]+$' <<< "$ARG"; then
     fi
     _preferred=()
     for _f in "${_matches[@]}"; do
-        if grep -qiE '^type:[[:space:]]*handover[[:space:]]*$' < <(head -20 "$_f" 2>/dev/null); then
+        _head=$(head -20 "$_f" 2>/dev/null)
+        if grep -qiE '^type:[[:space:]]*handover[[:space:]]*$' <<< "$_head"; then
             _preferred+=("$_f")
         fi
     done
