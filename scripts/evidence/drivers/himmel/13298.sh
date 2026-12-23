@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # evidence: t3-send.sh sends to a thread id without reading the thread list, and with --refuse-settled refuses a settled thread with rc 6, unsent; a stub CLI stands in for T3.
 # verify: fix
-# mutate: scripts/t3/t3-send.sh:275
+# mutate: scripts/t3/t3-send.sh::t3_id_shaped() {
 set -u
+# not-shown: a live T3 server (a stub CLI stands in for https://github.com/pingdotgg/t3code), how long a send takes, the lock under two concurrent senders, and the failed-send read-back
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 
