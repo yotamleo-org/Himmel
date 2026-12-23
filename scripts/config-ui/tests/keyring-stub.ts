@@ -2,7 +2,6 @@
 // Every login test that touches the vault passes this env, so none reaches the real keyring.
 import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 
 const SECRET_TOOL = [
   "#!/usr/bin/env bash",
@@ -55,7 +54,6 @@ export function stubKeyring(dir: string) {
   const env: Record<string, string> = {
     PATH: `${bin}:${process.env.PATH}`,
     KSTUB_STORE: store,
-    TMPDIR: tmpdir(),
     DBUS_SESSION_BUS_ADDRESS: `unix:path=${join(dir, "stub-bus")}`,
     ...(process.env.TMPDIR ? { TMPDIR: process.env.TMPDIR } : {}),
   };

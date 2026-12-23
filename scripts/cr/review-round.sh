@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash extended-analysis=false
-# Branch-scoped /pr-check review state, capped at three full rounds.
+# Branch-scoped /pr-check review-round state and round-4 cap.
 # The first round and a start --full review the whole PR; every later one reviews the
 # increment from the reviewed head R (increment_of) and its class decides the
 # spend: carried, a free class (<branch>.free) or work.
@@ -1007,7 +1007,7 @@ counter_lock() {
     fi
     lock_owner=$(SHARED_BRANCH_LOCK_NS=himmel-cr-review-round \
         bash "$lock_lib" status "." "$branch" 2>/dev/null || true)
-    if ! grep -q '^{"pid":' <<< "$lock_owner"; then
+    if ! printf '%s' "$lock_owner" | grep -q '^{"pid":'; then  # pipefail-ok: bounded small input, see comment above
         echo "review-round: counter lock holder state for $branch is missing or unreadable — refusing" >&2
         return 5
     fi
@@ -3476,7 +3476,7 @@ for (let ri = 0; ri < findingRows.length; ri++) {
     // fixed it — promoting it here would stamp an untouched, still-present
     // issue as resolved on zero evidence. Leave it agreed; it needs a real
     // disposition (a follow-up fix at a fresh head, or a deferral), the same
-    // way the cap deferral handles a same-head pending suggestion instead of
+    // way the round-4 cap defers a same-head pending suggestion instead of
     // fabricating a fix for it.
     action = "still-open";
   } else if (!isAncestorOfHead(row.head)) {
@@ -3729,7 +3729,7 @@ if [ "$early_close" -eq 1 ]; then
 fi
 cap_reason='Suggestion deferred after the three-round /pr-check cap.'
 delta_reason='Finding deferred in the one delta round after the three-round /pr-check cap.'
-early_reason='Suggestion deferred: a Suggestions-only round 1 or later closes the review loop on a PR that touches no CI trust path.'
+early_reason='Suggestion deferred: a Suggestions-only round 2 or later closes the review loop on a PR that touches no CI trust path.'
 pre_reason='Important finding deferred: the cited code is older than this PR (tagged pre-existing).'
 note_reason='Polish finding noted in the PR body: no ticket filed (decisions 746, 762).'
 earlier_note_prefix="$note_reason Reviewed through "
@@ -4031,7 +4031,7 @@ if [ "$batch_reused" -eq 1 ] && [ "$ticketed_count" -gt 0 ]; then
     fi
 fi
 auto_defer=0
-if [ "$ticketed_count" -gt 0 ] && ! grep -qE '^[A-Z][A-Z0-9]*-[0-9]+$' <<< "$defer_to"; then
+if [ "$ticketed_count" -gt 0 ] && ! printf '%s' "$defer_to" | grep -qE '^[A-Z][A-Z0-9]*-[0-9]+$'; then  # pipefail-ok: bounded small input, see comment above
     auto_defer=1
     # shellcheck source=scripts/lib/timeout-bin.sh
     # shellcheck disable=SC1091
