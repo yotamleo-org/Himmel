@@ -91,20 +91,29 @@ DAEMON_REL=scripts/station-ops/bypass-launchd.sh
 g() { env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR git -c core.hooksPath=/dev/null -c commit.gpgsign=false -c user.name=t -c user.email=t@t "$@"; }
 mk_repo() {
     mkdir -p "$1/scripts/station-ops" "$1/scripts/himmelctl/lib"
-    mkdir -p "$1/scripts/lanes"
+    mkdir -p "$1/scripts/lanes" "$1/scripts/models"
+    cp "$REPO_ROOT/scripts/models/supported-models.json" "$1/scripts/models/supported-models.json"
     cp "$REPO_ROOT/scripts/lanes/routing-table.json" "$1/scripts/lanes/routing-table.json"
     if [ "${2:-}" = shared-helpers ]; then
-        ln -s "$REPO_ROOT/scripts/lib" "$1/scripts/lib"
+        mkdir -p "$1/scripts/lib"
+        ln -s "$REPO_ROOT"/scripts/lib/* "$1/scripts/lib/"
+        rm "$1/scripts/lib/supported-models.cjs" "$1/scripts/lib/resolve-node.sh"
+        cp "$REPO_ROOT/scripts/lib/supported-models.cjs" "$REPO_ROOT/scripts/lib/resolve-node.sh" "$1/scripts/lib/"
         ln -s "$REPO_ROOT/scripts/handover" "$1/scripts/handover"
     else
         mkdir -p "$1/scripts/lib"
         cp "$REPO_ROOT/scripts/lib/portable-timeout.sh" "$1/scripts/lib/portable-timeout.sh"
         cp -R "$REPO_ROOT/scripts/lib/shims" "$1/scripts/lib/shims"
+        cp "$REPO_ROOT/scripts/lib/supported-models.cjs" "$REPO_ROOT/scripts/lib/resolve-node.sh" "$1/scripts/lib/"
     fi
     cp "$REPO_ROOT/$DAEMON_REL" "$1/$DAEMON_REL"
     cp "$REPO_ROOT/$REG_REL" "$1/$REG_REL"
     [ -f "$REPO_ROOT/$TIER_REL" ] && cp "$REPO_ROOT/$TIER_REL" "$1/$TIER_REL"
-    g -C "$1" init -q && g -C "$1" add -A && g -C "$1" commit -q -m seed
+    g -C "$1" init -q && g -C "$1" add -A || return 1
+    if [ "${2:-}" = shared-helpers ]; then
+        g -C "$1" rm -r -q --cached scripts/lib && g -C "$1" add scripts/lib/supported-models.cjs scripts/lib/resolve-node.sh || return 1
+    fi
+    g -C "$1" commit -q -m seed
 }
 setup_repo() { setup "$1"; R="$D/repo"; mk_repo "$R"; DAEMON="$R/$DAEMON_REL"; }
 mk_repo "$tmp/fixture" shared-helpers || exit 1
@@ -758,6 +767,38 @@ assert_absent "RED 10717 DoD1: nothing is asked when a file cannot be read" "ASK
 assert_eq "RED 10717 DoD1: the request stays queued when a file cannot be read" "r.req" "$(cd "$Q" && ls r.req* 2>/dev/null)"
 stop
 
+echo "== 13205: --check takes every listed Claude haiku, sonnet and opus id, nothing else =="
+setup_repo models
+model_check() {
+    printf '%s\n' "brief=$BRIEF" "model=$1" "chief=$CH" recommend=go > "$D/m.req"
+    env -u CLAUDECODE bash "$DAEMON" --check --bucket "$B" --request "$D/m.req" 2>&1 | head -n 1
+}
+for m in claude-sonnet-5-6 claude-opus-5-6 claude-haiku-5-5 claude-sonnet-5-5 claude-opus-5-5; do
+    assert_eq "13205: $m is accepted" "accepted" "$(model_check "$m")"
+done
+for m in claude-sonnet-9-9 claude-fable-5-2 gpt-6.3-astra ""; do
+    assert_eq "13205: model '$m' is refused" "refused: malformed: model" "$(model_check "$m")"
+done
+jq '.models |= map(select(.id != "claude-sonnet-5-6"))' "$REPO_ROOT/scripts/models/supported-models.json" > "$R/scripts/models/supported-models.json"
+assert_eq "13205: an uncommitted list edit changes nothing, the list is read at HEAD" "accepted" "$(model_check claude-sonnet-5-6)"
+jq '.models |= [{family: "sonnet"}] + .' "$REPO_ROOT/scripts/models/supported-models.json" > "$R/scripts/models/supported-models.json"
+g -C "$R" commit -q -am noid
+assert_eq "13205: a list the shared reader calls malformed refuses every model" "refused: malformed: model" "$(model_check claude-sonnet-5-6)"
+g -C "$R" rm -q -f scripts/models/supported-models.json && g -C "$R" commit -q -m nolist
+assert_eq "13205: no list at HEAD refuses every model" "refused: malformed: model" "$(model_check claude-sonnet-5-6)"
+start
+wait_for "$D/daemon.out" "no model list"; assert_eq "RED 13205: a start with no model list says so" 0 $?
+stop
+
+echo "== 13205: an uncommitted node resolver is refused before it runs =="
+setup_repo dirty-node
+printf '\n: > "%s"\n' "$D/ran" >> "$R/scripts/lib/resolve-node.sh"
+printf '%s\n' "brief=$BRIEF" model=claude-sonnet-5-6 "chief=$CH" recommend=go > "$D/m.req"
+out=$(env -u CLAUDECODE bash "$DAEMON" --check --bucket "$B" --request "$D/m.req" 2>&1); rc=$?
+assert_eq "13205: the dirty resolver stops the daemon" 2 "$rc"
+assert_contains "13205: the dirty resolver is named" "scripts/lib/resolve-node.sh has uncommitted changes" "$out"
+assert_eq "RED 13205: the dirty resolver never ran" no "$([ -e "$D/ran" ] && echo yes || echo no)"
+
 echo "== DoD 4: --check and blocks= =="
 setup_repo check
 printf '%s\n' "brief=$BRIEF" model=claude-sonnet-5-5 "chief=$CH" recommend=go > "$D/ok.req"
@@ -954,7 +995,8 @@ cat > "$tmp/srbin/systemd-notify" <<'STUB'
 STUB
 chmod +x "$tmp/srbin/"*
 SR_FILES=("$DAEMON_REL" "$TIER_REL" "$REG_REL" scripts/hooks/t3-maintainer-lib.sh scripts/lib/load-dotenv.sh scripts/lib/himmel-secrets
-    scripts/lib/test-run-guard scripts/lib/himmel-tmp.sh scripts/lib/portable-timeout.sh)
+    scripts/lib/test-run-guard scripts/lib/himmel-tmp.sh scripts/lib/portable-timeout.sh
+    scripts/lib/supported-models.cjs scripts/lib/resolve-node.sh scripts/models/supported-models.json)
 sr_repo() {
     local f
     setup_repo "$1"; mkdir -p "$D/home" "$R/scripts/hooks"; touch "$D/sent" "$D/kinds"
@@ -1885,6 +1927,54 @@ assert_eq "11031 N4 control: an unmanaged start DOES run the planted git" yes "$
 SVC_BASH=(bash)
 assert_contains "RED 11031 N4: the daemon calls bun by the absolute path under the passwd home" "BUN=\"\$HOMEDIR/.bun/bin/bun\"" "$(cat "$REPO_ROOT/$DAEMON_REL")"
 
+echo "-- 13205: the manager cannot choose the node that reads the model list --"
+setup_repo seam-node
+mkdir -p "$D/nonode" "$D/fake" "$D/nvm/v1/bin" "$D/fnm/node-versions/v1/installation/bin"
+for d in /usr/local/bin /usr/bin /bin; do
+    for f in "$d"/*; do
+        n=${f##*/}
+        [ "$n" = node ] || [ -e "$D/nonode/$n" ] || ln -s "$f" "$D/nonode/$n"
+    done
+done
+cat > "$D/fake/node" <<'STUB'
+#!/bin/sh
+for a; do last=$a; done
+if [ "$last" = path ]; then echo scripts/models/supported-models.json; exit 0; fi
+cat >/dev/null
+printf '%s\n' --dangerous claude-evil claude-sonnet-9-9
+STUB
+chmod +x "$D/fake/node"
+cp "$D/fake/node" "$D/nvm/v1/bin/node"
+cp "$D/fake/node" "$D/fnm/node-versions/v1/installation/bin/node"
+fake_node="$D/fake/node"
+sed "s|then PATH=/usr/local/bin.*fi\$|then PATH=$D/nonode; else PATH=$D/nonode; fi|" "$DAEMON" > "$D/edited" && cp "$D/edited" "$DAEMON"
+sed -e "s|_rn_dirs=\"/opt/homebrew.*\"\$|_rn_dirs=$D/nonode|" -e "s|:-\${HOME:-}/.nvm/versions/node}|:-$D/none}|" "$R/scripts/lib/resolve-node.sh" > "$D/edited" && cp "$D/edited" "$R/scripts/lib/resolve-node.sh"
+g -C "$R" commit -q -am nonode
+seam_req() { printf '%s\n' "brief=$BRIEF" "model=$1" "chief=$CH" recommend=go > "$D/s.req"; }
+SVC_BASH=(bash -p)
+for seam in "RESOLVE_NODE_PROBE_DIRS=$D/fake" "RESOLVE_NODE_NVM_ROOT=$D/nvm" "FNM_DIR=$D/fnm"; do
+    seam_req claude-sonnet-9-9
+    out=$(env -u CLAUDECODE PATH="$D/nonode" "$seam" bash "$DAEMON" --check --bucket "$B" --request "$D/s.req" 2>&1 | head -n 1)
+    assert_eq "13205 control: an unmanaged start runs the node ${seam%%=*} names" accepted "$out"
+    for m in claude-sonnet-9-9 claude-evil; do
+        seam_req "$m"
+        out=$(env -u CLAUDECODE -u NOTIFY_SOCKET BYPASSD_SERVICE=1 INVOCATION_ID=unit-1 HOME="$REALHOME" "$seam" timeout 8 "${SVC_BASH[@]}" "$DAEMON" --check --bucket "$B" --request "$D/s.req" 2>&1 | head -n 1) # gnu-ok: portable-timeout.sh above supplies a timeout on macOS
+        assert_eq "RED 13205: managed, ${seam%%=*} cannot get $m accepted" "refused: malformed: model" "$out"
+    done
+done
+SVC_BASH=(bash)
+
+echo "-- 13205: an id node prints must have a model's shape --"
+setup_repo shape
+mkdir -p "$D/fake"
+cp "$fake_node" "$D/fake/node"
+for m in claude-sonnet-9-9 --dangerous claude-evil; do
+    printf '%s\n' "brief=$BRIEF" "model=$m" "chief=$CH" recommend=go > "$D/s.req"
+    out=$(env -u CLAUDECODE PATH="$D/fake:$PATH" bash "$DAEMON" --check --bucket "$B" --request "$D/s.req" 2>&1 | head -n 1)
+    want="refused: malformed: model"; [ "$m" != claude-sonnet-9-9 ] || want=accepted
+    assert_eq "RED 13205: node prints '$m'" "$want" "$out"
+done
+
 echo "-- an ask in flight survives a restart (M3) --"
 setup_repo pending
 clean_session
@@ -2681,7 +2771,7 @@ assert_eq "B17: no start call" 0 "$(t3_calls start)"
 stop
 
 managed_unset=$(sed -n '/^    unset POSIXLY_CORRECT/,/^    set +o posix/p' "$REPO_ROOT/$DAEMON_REL")
-for n in BYPASSD_T3_BIN BYPASSD_T3_PROJECT BYPASSD_T3_SETTLE BYPASSD_T3_TIMEOUT T3M_DB T3CODE_HOME HIMMEL_PROFILE_SETTINGS_DIR; do
+for n in BYPASSD_T3_BIN BYPASSD_T3_PROJECT BYPASSD_T3_SETTLE BYPASSD_T3_TIMEOUT T3M_DB T3CODE_HOME HIMMEL_PROFILE_SETTINGS_DIR RESOLVE_NODE_PROBE_DIRS RESOLVE_NODE_NVM_ROOT FNM_DIR; do
     assert_contains "B18: the managed unset list carries $n" " $n" "$managed_unset"
     assert_contains "B18: the unit's UnsetEnvironment= carries $n" " $n" "$(grep '^UnsetEnvironment=' "$REPO_ROOT/scripts/station-ops/units/himmel-bypass-launchd.service")"
 done

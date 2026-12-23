@@ -53,7 +53,7 @@ async function open(page: Page, view: "Live" | "Waves" | "Workflow") {
   await page.route((url) => url.pathname === "/api/status", (route) => {
     const q = new URL(route.request().url()).searchParams, part = q.get("part");
     if (part === "chain") return route.fulfill({ json: null });
-    return route.fulfill({ json: part === "closed" ? closed : part === "ticket" ? more[q.get("t") ?? ""] : part === "needs" ? { notes: model.notes, asks: model.asks } : model });
+    return route.fulfill({ json: part === "closed" ? closed : part === "ticket" ? more[q.get("t") ?? ""] : part === "needs" ? { notes: model.notes, notReady: model.notReady, asks: model.asks, owed: model.owed } : model });
   });
   if (HOST) {
     const policy = (await page.request.get(`${origin}/`)).headers()["content-security-policy"];

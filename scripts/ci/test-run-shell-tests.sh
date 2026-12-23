@@ -1921,8 +1921,7 @@ fi
 
 ci23="$repo23/.github/workflows/ci.yml"
 dep_ln=$(grep -n 'run: bash marketplace/plugins/obsidian-triage/tools/ensure-deps.sh' "$ci23" | cut -d: -f1)
-# shellcheck disable=SC2016 # the ${{ }} is literal workflow text, not a shell expansion
-shard_ln=$(grep -n 'run: bash scripts/ci/home-canary.sh --shard \${{ matrix.shard }}/\${{ needs.plan.outputs.shard_total || 8 }} \.$' "$ci23" | cut -d: -f1)
+shard_ln=$(grep -nFx "      - run: bash scripts/ci/home-canary.sh --shard \${{ matrix.shard }}/\${{ needs.plan.outputs.shard_total || (github.event_name == 'pull_request' && 20 || 8) }} ." "$ci23" | cut -d: -f1)
 if [ -n "$dep_ln" ] && [ -n "$shard_ln" ] && [ "$dep_ln" -lt "$shard_ln" ]; then
   pass "23f: ci.yml installs the tool deps before the shard run, and the shard run passes root ."
 else
@@ -2539,6 +2538,16 @@ hl_suite() {
     cat <<'PRE'
 ev_() { printf '%s %s %s\n' "$(date +%s.%N)" "$who" "$1" >> "$ev"; }
 wait_() { local i; for ((i = 0; i < 300; i++)); do [ -e "$1" ] && return 0; sleep 0.1; done; return 1; }
+held_() {
+  local i
+  for ((i = 0; i < 300; i++)); do
+    if grep -rqs 'WAITING: host suite lock' "$@"; then ev_ end; return 0; fi
+    sleep 0.1
+  done
+  ev_ no-WAITING-line-in-30s
+  ev_ end
+  return 1
+}
 probe_() { "$flock_" -E 75 -n "$1" "$2" true; echo $?; }
 kids_() { local c; for c in $(pgrep -P "$1"); do echo "$c"; kids_ "$c"; done; }
 fd8_() {
@@ -2570,6 +2579,7 @@ hl_ran() { hl_saw "$1" start && hl_saw "$1" end; }
 hl_probe() { "$hl_flock" -E 75 -n "$1" "$2" true; echo $?; }
 hl_dump() { printf 'ev: %s | ' "$(tr '\n' ';' < "$ev")"; tail -n 6 "$sbX"/*.out 2>/dev/null | tr '\n' ' '; }
 hl_body='ev_ start; sleep 2; ev_ end'
+hl_held='ev_ start; held_ "$sb/locks_b.out" "$sb/t" "$sb/tmproot"'
 
 if [ -z "$hl_flock" ]; then
   echo "  SKIP (no flock): Cases 40, 40a, 40b, 40d, 42-46"
@@ -2579,8 +2589,8 @@ else
     hl_second=alone
     [ "$hl_first" = normal ] || hl_second=normal
     hl_new || { fail "40: mktemp"; continue; }
-    hl_suite "$sbX/normal/test-normal.sh" normal "$hl_body"
-    hl_suite "$sbX/alone/test-alone.sh" alone "$hl_body"
+    hl_suite "$sbX/normal/test-normal.sh" normal "$hl_held"
+    hl_suite "$sbX/alone/test-alone.sh" alone "$hl_held"
     printf '*/test-alone.sh fixed port\n' > "$sbX/deny.txt"
     [ "$(hl_probe -x "$hp.rw" 2>/dev/null)" = 0 ] || fail "40: the lock is not free before the run"
     hl_run locks/a "$sbX/$hl_first" SUITE_PARALLEL_DENY="$sbX/deny.txt" & pid_a=$!
@@ -2598,9 +2608,9 @@ else
   for hl_first in R W; do
     hl_new || { fail "40j: mktemp"; continue; }
     for hl_w in r1 r2; do
-      hl_suite "$sbX/two/test-$hl_w.sh" "$hl_w" 'ev_ start; : > "$sb/up.$who"; wait_ "$sb/up.r1"; wait_ "$sb/up.r2"; sleep 2; ev_ end'
+      hl_suite "$sbX/two/test-$hl_w.sh" "$hl_w" 'ev_ start; : > "$sb/up.$who"; wait_ "$sb/up.r1"; wait_ "$sb/up.r2"; held_ "$sb/locks_b.out" "$sb/t" "$sb/tmproot"'
     done
-    hl_suite "$sbX/alone/test-alone.sh" w "$hl_body"
+    hl_suite "$sbX/alone/test-alone.sh" w "$hl_held"
     printf '*/test-alone.sh fixed port\n' > "$sbX/deny.txt"
     if [ "$hl_first" = R ]; then
       hl_run locks/a "$sbX/two" SUITE_JOBS=2 SUITE_PARALLEL_DENY="$sbX/deny.txt" & pid_a=$!
@@ -2693,6 +2703,7 @@ else
 
     : > "$ev"
     mkdir -p "$sbX/tb"
+    hl_suite "$sbX/alone/test-alone.sh" alone "${hl_marker%%sleep 2;*}"'held_ "$sb/tb"'
     hl_real copy a/scan "$sbX/alone" "$sbX/pwdb" & pid_a=$!
     hl_wait 'hl_saw alone start'
     cd "$sbX" && env -u SUITE_HOST_LOCK -u HIMMEL_SUITE_HOST_LOCK_HELD -u HIMMEL_TEST_FIXTURE -u GITHUB_ACTIONS -u SUITE_SLOTS \
