@@ -5756,8 +5756,8 @@ shapes (`ghp_`/`gho_`/`ghu_`/`ghs_`/`ghr_` + 36 alphanumerics, `github_pat_` +
 `ya29` dot prefix), so a token in `tool_input` (a Write body) counts as much as
 one in the result. The GitHub shapes get their own pass over the whole input
 and each Google shape gets another: an `AIzaSy` pass rescans the inside of its
-matches. An OAuth match ends where another complete token starts inside it. Four
-shapes end it: an API key, a plain OAuth token, a service-account OAuth token
+matches. An OAuth match ends early only where a complete token of one of these
+four shapes starts inside it: an API key, a plain OAuth token, a service-account OAuth token
 (one character and a dot after the prefix), and a GitHub token that starts after
 the first 20 characters of the OAuth body. An OAuth token with a dot elsewhere in
 its first 20 characters, glued straight after an OAuth-shaped run, does not end
