@@ -3281,6 +3281,13 @@ class KeyHeld(unittest.TestCase):
     def test_dead_owner_exits_1(self):
         self.assertEqual(self.held('dead', self.KEY, '--bucket', self.bucket)[0], 1)
 
+    def test_a_relative_or_symlinked_bucket_reads_the_same_owner(self):
+        link = self.bucket.parent / (self.bucket.name + '-link')
+        link.symlink_to(self.bucket)
+        self.addCleanup(link.unlink)
+        for bucket in (link, os.path.relpath(self.bucket)):
+            self.assertEqual(self.held('live', self.KEY, '--bucket', bucket)[0], 0, bucket)
+
     def test_unknown_owner_refuses(self):
         self.assertEqual(self.held('unknown', self.KEY, '--bucket', self.bucket)[0], 10)
 

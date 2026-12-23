@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2016 # the backticks in the expected strings are literal markdown
 set -uo pipefail
 
 HOOKS="$(cd "$(dirname "$0")" && pwd)"
@@ -73,6 +74,29 @@ for t in closure-writer closure-critic; do
     pins="subagent_type: $t\`, \`model: $(fm "$AGENTS/$t.md" model)\`, $(fm "$AGENTS/$t.md" effort) effort"
     expect "skill names $t with its frontmatter model and effort" grep -qF "$pins" <<< "$skill"
 done
+
+echo "== quality checks in the helper bodies =="
+body_of() { tr '\n' ' ' < "$AGENTS/$1.md" | tr -s ' '; }
+critic="$(body_of closure-critic)"; writer="$(body_of closure-writer)"
+says() { grep -qiF -- "$2" <<< "$1"; }
+expect "critic: a Fix names every line it changes and every other line stating the fact" says "$critic" 'each Fix names every line it changes and every other line, in the spec or the plan, that states the same fact'
+expect "critic: a Fix says how each failing row or case passes" says "$critic" 'how each failing row or case the finding names passes after it'
+expect "critic: the Fix (incomplete) form" says "$critic" 'Fix (incomplete):'
+expect "writer: reads the spec and the plan for what it changed" says "$writer" 'read the spec and the plan for each id, number or step you changed'
+expect "writer: updates or names every other line" says "$writer" 'update, or name in your reply, every other line that states it'
+expect "writer: NEEDS-DESIGN on a Fix (incomplete)" says "$writer" 'written `Fix (incomplete):` is not applied'
+
+echo "== recipe text =="
+expect "recipe refuses next=signed" says "$skill" 'next=signed'
+expect "recipe refuses Done or Won't Do" says "$skill" "reads the ticket as Done or Won't Do"
+expect "recipe states the call target" says "$skill" 'at most 10 runner calls for one kind and at most 15 for both kinds with a page'
+expect "recipe builds both packs in one call" says "$skill" "One call builds both kinds' packs"
+expect "recipe dispatches both critics in one message" says "$skill" 'Dispatch both `closure-critic` helpers in one message'
+expect "recipe seals in one call" says "$skill" 'Seal every return in one call'
+expect "recipe runs after-check once, not per kind" says "$skill" '`closure-pack <KEY> <kind> --after-check` once'
+expect "recipe says where the line budget is" says "$skill" 'CLOSURE_LINE_BUDGET'
+expect "no closure round is dispatched as general-purpose" [ "${skill/Dispatch it like a writer round/}" = "$skill" ]
+expect "at the cap: an edit outside a writer round has a route" says "$skill" 'for an edit made outside one, copy the sealed snapshot'
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

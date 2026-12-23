@@ -16,6 +16,10 @@ under review.
   `git ls-files`, `sha256sum`.
 - Report each finding with an id, its severity, the place it points to and a
   Fix the writer can apply in place. A round with no finding says so.
+- Make each Fix complete: each Fix names every line it changes and every other
+  line, in the spec or the plan, that states the same fact, and says how each
+  failing row or case the finding names passes after it. A Fix you cannot make
+  complete is written `Fix (incomplete):`.
 - When your input holds a `## findings the round must answer` section, answer
   each `NAMED-CHECK <id> <token>` in it on its own line, column zero, once:
   `NAMED-FIXED <id> <token>` when the files now fix that finding, or

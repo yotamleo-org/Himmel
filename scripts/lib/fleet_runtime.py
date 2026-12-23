@@ -1090,6 +1090,7 @@ def key_held(bucket, key):
     root = Path(bucket)
     if not bucket or not root.is_dir():
         raise Refused('key-held: no bucket directory %s' % bucket)
+    root = root.resolve()
     holders, covered = {}, set()
     for path in sorted(root.glob('*.fleet.json')):
         for row in owned_rows(path):

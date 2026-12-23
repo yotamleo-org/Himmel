@@ -323,7 +323,7 @@ stands with `bun <himmel>/scripts/telegram/chief-route.ts round-status <KEY> --s
   round 5 sealed and the diff of each since, then `## findings the round must answer`:
   every finding of the kind's latest return, each with a `NAMED-CHECK <id> <token>` line.
   The critic gets the pack and the
-  charter's Closure mode, never the whole file. Dispatch it like a writer round: `general-purpose` on `sonnet`, never a judge agent. The seal refuses a round-6 return
+  charter's Closure mode, never the whole file. Dispatch it as the Closure round recipe below does (`closure-critic`), never a judge agent. The seal refuses a round-6 return
   without the marker line, one that reads a file round 5 did not seal, or one that does not answer
   each `NAMED-CHECK` once with `NAMED-FIXED <id> <token>` or `NAMED-OPEN <id> <token> -> <new id>`.
   This holds for every closure round past the cap, whatever opened it.
@@ -346,7 +346,9 @@ stands with `bun <himmel>/scripts/telegram/chief-route.ts round-status <KEY> --s
      record and prints the block for the writer. It covers both kinds that are at the
      same round.
   3. Dispatch `closure-writer` (`subagent_type: closure-writer`, `model: sonnet`, medium
-     effort, the same as its frontmatter) with that block verbatim and the line budget.
+     effort, the same as its frontmatter) with that block verbatim and the line budget
+     (`CLOSURE_LINE_BUDGET` in `<himmel>/scripts/telegram/chief-route.ts`; the block does
+     not carry it).
      Open its prompt with `ROUTE: closure-round` and `REASON: the helper's model and
      effort are pinned by its agent file (decision 1606)`.
   4. `spec-page-gen.py` on each edited spec or plan that has a page, as Stage 2 does.
@@ -360,8 +362,9 @@ stands with `bun <himmel>/scripts/telegram/chief-route.ts round-status <KEY> --s
      with its pack, the charter's Closure mode (`panel-charter.md` in this skill's
      folder) and its verdict path. Open each prompt with `ROUTE: closure-round` and the
      same `REASON:` line.
-  7. `closure-pack <KEY> <kind> --after-check` for each kind; on a refusal, `--restore`
-     and stop.
+  7. `closure-pack <KEY> <kind> --after-check` once, with either kind: the scope record is
+     per key, so it checks both kinds and then removes the record. On a refusal,
+     `--restore` and stop.
   8. Seal every return in one call: one `critic-seal.sh` line per file each critic read,
      joined with `&&`, as Stage 2 does.
   9. A live leg or T3 thread writes its `READY-TO-SIGN` line as Stage 2 does. The signing
@@ -601,7 +604,10 @@ critic is under the cap. send-file lists the findings in a `FINDINGS` return and
 every open operator-critical finding. Whatever else wants an edit it cannot have,
 an agreed panel finding or a Terminal lint gap, goes to the operator in a plain
 message with the page, and a lint gap also stops the hand-off. If the edit was
-made, put the sealed bytes back with `closure-pack <KEY> <kind> --restore`. A round past round 6 needs a
+made, put the sealed bytes back. `closure-pack <KEY> <kind> --restore` does that only while a
+closure round's scope record is live; for an edit made outside one, copy the sealed snapshot
+`<bucket>/specs/ledgers/spec-rounds/<KEY>/<sha>` over the file, `<sha>` being the file's
+sealed sha in `<KEY>.jsonl` beside that folder. A round past round 6 needs a
 `round-critical` record carrying the operator's quoted
 words (under decision 1418 the chief's own decision file). A spec edit voids the plan critic's seal too; a blocking finding of
 either kind opens round 6 for both, so the plan gets its own closure check.
