@@ -55,19 +55,20 @@ const filled = { next_action: "Send the message", capability: "own-account", due
 writeFileSync(ledger, row("o1", { action: "next-step", ...filled }) + row("o2", filled));
 const token = "t".repeat(64), none = `${w}/none`;
 const s = startServer({ onIdle: () => {}, port: 0, token, env: { PATH: process.env.PATH, HOME: `${w}/home`, HANDOVER_DIR: `${w}/handover`, HIMMEL_BUCKET_DIR: `${w}/bucket`, HIMMEL_CONFIG_DIR: `${w}/conf`,
-  HIMMEL_STATE_DB_DIR: none, HIMMEL_JIRA_MIRROR: none, HIMMEL_REPO: none, T3CODE_HOME: none, GH_CMD: none, GH_REPO: "o/n", CONFIG_UI_IDLE_MS: "60000" } });
+  NODE_ENV: "test", HIMMEL_STATE_DB_DIR: none, HIMMEL_JIRA_MIRROR: none, HIMMEL_REPO: none, T3CODE_HOME: none, GH_CMD: none, GH_REPO: "o/n", CONFIG_UI_IDLE_MS: "60000" } });
 try {
   for (const when of ["whole", "damaged"]) {
     if (when === "damaged") appendFileSync(ledger, '{"op":"add","id":"o3"');
     const r = await fetch(`http://127.0.0.1:${s.port}/api/status?part=needs`, { headers: { "x-himmel-token": token } });
-    const page = needsPage(await r.json());
-    console.log(`${when} ledger: cards=[${page.cards()}] nothing=${page.textContent.includes("Nothing needs you")} unread=${page.textContent.includes("This list could not be read")}`);
+    const needs = await r.json(), page = needsPage(needs.owed ? needs : needs.asks);
+    const says = (words) => (page.textContent.includes(words) ? "yes" : "no");
+    console.log(`${when} ledger: cards ${page.cards()}, says nothing to do: ${says("Nothing needs you")}, says unread: ${says("This list could not be read")}`);
   }
 } finally { s.stop(); }
 process.exit(0);
 EOF
-seen="$(bun "$w/page.mjs" "$PWD" "$w" 2>/dev/null)" || fail "the Needs you page did not run"
+seen="$(bun "$w/page.mjs" "$PWD" "$w")" || fail "the Needs you page did not run"
 echo "$seen"
-[ "$seen" = "whole ledger: cards=[o1] nothing=false unread=false
-damaged ledger: cards=[o1] nothing=false unread=true" ] || fail "Needs you does not show the ready row alone, or reads a damaged ledger as done"
+[ "$seen" = "whole ledger: cards o1, says nothing to do: no, says unread: no
+damaged ledger: cards o1, says nothing to do: no, says unread: yes" ] || fail "Needs you does not show the ready row alone, or reads a damaged ledger as done"
 echo "EVIDENCE-CLAIM holds"
