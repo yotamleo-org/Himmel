@@ -15,7 +15,7 @@ bad=""
 
 git -C "$w" init -q || { echo "setup: git init failed"; exit 2; }
 for s in "feat: shiny thing" "fix: shiny repair" "chore: scaffold" "chore: tidy the shelf" "plain subject" "fix: tick.sh stops early"; do
-    git -C "$w" -c user.email=t@example.com -c user.name=t commit -q --allow-empty -m "$s" || { echo "setup: commit failed"; exit 2; }
+    git -C "$w" -c user.email=t@localhost -c user.name=t commit -q --allow-empty -m "$s" || { echo "setup: commit failed"; exit 2; }
 done
 (cd "$w" && bash "$GEN" >/dev/null 2>&1) || { echo "setup: gen-changelog.sh failed"; exit 2; }
 [ -s "$w/CHANGELOG.md" ] || { echo "setup: no changelog was written"; exit 2; }
