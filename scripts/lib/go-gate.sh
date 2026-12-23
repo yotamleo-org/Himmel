@@ -171,7 +171,7 @@ go_head_nogo() {
     go_nogo_after "$1" "$2" "$3" "$4" "$sset" "$5"
 }
 
-_GO_GATE_DIR=$(cd -- "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd -P)
+_GO_GATE_DIR=$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd -P)
 
 go_gate() {
     local reason="" rc=0
@@ -209,7 +209,8 @@ _go_gate_nogo() (
         at="$ng_anchor"
         [ -z "$cwd_repo" ] || ! _go_in_harness "$cwd_repo" "$ng_anchor" || at="$cwd_repo"
     else
-        urls=$(git -C "$ng_anchor" config --get-regexp '^remote\..*\.url$' | LC_ALL=C tr '[:upper:]' '[:lower:]') || refuse "the remotes of $ng_anchor cannot be read"
+        urls=$(git -C "$ng_anchor" config --get-regexp '^remote\..*\.url$') || refuse "the remotes of $ng_anchor cannot be read"
+        urls=$(printf '%s' "$urls" | LC_ALL=C tr '[:upper:]' '[:lower:]')
         while read -r _ url; do
             url=${url%/}; url=${url%.git}
             case "$url" in */"$want"|*:"$want") refuse "$nwo is a remote of $ng_anchor but not its origin, so himmel cannot be told from an adopted repository" ;; esac

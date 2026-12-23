@@ -18,6 +18,7 @@ export HOME="$w/home" USER_SLUG=u GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTE
 export HIMMEL_REPO="$w/harness"
 mkdir -p "$HOME/.config/himmel" "$HIMMEL_REPO/scripts/lib" "$w/root/.locks/go"
 printf '%s\n' 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef >"$HOME/.config/himmel/go-hmac.key"
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY
 git -C "$HIMMEL_REPO" init -q || fail "no throwaway repository"
 git -C "$HIMMEL_REPO" remote add origin https://github.com/o/r.git || fail "no origin"
 sha=1111111111111111111111111111111111111111

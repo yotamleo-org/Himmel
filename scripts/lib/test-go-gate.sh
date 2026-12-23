@@ -1823,6 +1823,7 @@ export HOME="$PINHOME" USER_SLUG=u GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYST
 unset HIMMEL_REPO HANDOVER_DIR 2>/dev/null || true
 LN_H="$ROOT/ng-harness"; LN_G="$ROOT/ng-root"
 mkdir -p "$LN_H/scripts/lib" "$LN_G/.locks/go"
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY
 ngit() { git -C "$LN_H" -c user.name=t -c user.email=t@t "$@"; }
 ngit init -q
 ngit remote add origin https://github.com/o/r.git
@@ -1845,11 +1846,12 @@ ng_reset() { rm -r "$LN_G"; mkdir -p "$LN_G/.locks/go"; ng_go 7 "$NH"; }
 FOREIGN=2222222222222222222222222222222222222222
 ng_run() {
     local lib="${NG_LIB:-$GO_GATE_SRC}" nwo="${NG_NWO:-o/r}" head="${NG_HEAD:-$NH}"
-    rc=0; out=$(cd "$ROOT" && bash -c 'eval "$6"; . "$1"; eval "$7"; go_gate 7 "$2" "$3" "$4"' _ "$lib" "$head" "$LN_G" "$nwo" x "${NG_PRE:-}" "${NG_POST:-}" 2>/dev/null) || rc=$?
+    rc=0; out=$(cd "$ROOT" && bash -c 'eval "$6"; . "$1"; go_gate 7 "$2" "$3" "$4"' _ "$lib" "$head" "$LN_G" "$nwo" x "${NG_PRE:-}" 2>/dev/null) || rc=$?
 }
 allowed() { ng_run; { [ "$rc" -eq 0 ] && [ -z "$out" ]; } || fail "$1 (rc=$rc): $out"; }
 refused() { ng_run; case "$rc:$out" in "2:"*"$2"*) ;; *) fail "$1 (rc=$rc): $out" ;; esac; }
 T1=2026-01-01T00:00:00Z; T2=2026-01-02T00:00:00Z
+NG_LIB='' NG_NWO='' NG_HEAD='' NG_PRE=''
 
 ng_reset
 allowed "10b: a GO with no verdicts was not allowed with empty stdout"
@@ -1897,10 +1899,15 @@ allowed "10f: a library folder without go-head-nogo.sh refused a valid GO"
 ng_rec "$HSCOPE" K NO-GO "$NH" 7 "$T1" "nogo-cause: defect"
 refused "10f: a library folder without go-head-nogo.sh missed the late NO-GO" "verdict K holds a NO-GO"
 NG_LIB=''
+cdp=$(cd "$ROOT" && CDPATH="$ROOT" bash -c '. ng-lib/go-gate.sh; printf %s "$_GO_GATE_DIR"')
+[ "$cdp" = "$(cd "$NGL" && pwd -P)" ] || fail "10k: CDPATH changed the library folder: $cdp"
 ng_reset
 NG_NWO=a/b/c; NG_HEAD=$FOREIGN; ng_go 7 "$FOREIGN" a/b/c
 allowed "10f: a handover root with no verdict folder needed a scope"
 mkdir -p "$LN_G/$HSCOPE/verdicts"
+NG_PRE='git() { case "$*" in *--get-regexp*) return 128 ;; esac; command git "$@"; }'
+refused "10l: a failed read of the remotes did not refuse" "remotes of"
+NG_PRE=''
 refused "10f: an unresolved verdict scope did not refuse" "scope for a/b/c"
 NG_NWO=''; NG_HEAD=''
 ng_reset
