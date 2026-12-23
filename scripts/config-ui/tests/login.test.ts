@@ -375,7 +375,7 @@ function browser(base: string, lagMode = 0) {
   let jar = "";
   const spy: Spy = { urls: [], bodies: [], store: [], logs: [], cookies: [], replaced: [], history: [], went: [], tabStorage: new Map() };
   const real = globalThis.fetch;
-  let open = 0;
+  let open = 0, opened = 0;
   const answered = new Set(["/api/mode", "/api/setup/secret", "/api/login", "/api/logout", "/api/fleet-token"]);
   const fetchStub = async (url: string, init: { headers?: Record<string, string>; body?: unknown } = {}) => {
     const path = String(url).split("?")[0];
@@ -383,7 +383,7 @@ function browser(base: string, lagMode = 0) {
     if (init.body !== undefined) spy.bodies.push({ url: path, body: String(init.body) });
     if (!answered.has(path)) return new Promise<Response>(() => {});
     const awaited = !(path === "/api/mode" && lagMode);
-    if (awaited) open++;
+    if (awaited) { open++; opened++; }
     try {
       const r = await real(base + url, { ...init, headers: { ...init.headers, origin: base, ...(jar ? { cookie: jar } : {}) } });
       if (path === "/api/mode" && lagMode) await new Promise((res) => setTimeout(res, lagMode));
@@ -392,7 +392,10 @@ function browser(base: string, lagMode = 0) {
       return new Response((await r.text()) || null, r);
     } finally { if (awaited) open--; }
   };
-  const quiet = async () => { await new Promise((r) => setTimeout(r, 0)); await until(() => open === 0); };
+  const quiet = async () => {
+    let calm = 0, last = -1;
+    await until(() => { calm = open === 0 && opened === last ? calm + 1 : 0; last = opened; return calm >= 5; });
+  };
   return { spy, fetchStub, quiet, hasSession: () => jar !== "" };
 }
 

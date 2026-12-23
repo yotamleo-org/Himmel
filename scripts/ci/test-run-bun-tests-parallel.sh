@@ -170,3 +170,22 @@ rc=0
 (cd "$tmp" && BUN_TEST_LIMIT_S=5 timeout -k 5 90 bash "$RUNNER" near near > "$tmp/output" 2>&1) || rc=$?
 { [ "$rc" -eq 0 ] && grep -q '^\[PASS\] near$' "$tmp/output" && ! grep -q 'TIMEOUT' "$tmp/output"; } || { printf 'FAIL: a process ending inside the limit must pass (rc=%s)\n' "$rc"; cat "$tmp/output"; exit 1; }
 printf 'PASS: a process that ends just inside the limit is not stopped\n'
+
+limits_of() {
+  rc=0
+  (cd "$tmp" && bash -x "$RUNNER" scripts/telegram fx/f1.test.ts > "$tmp/output" 2>&1) || rc=$?
+  [ "$rc" -eq 0 ] && [ "$(sed -n 's/^+* limit=//p' "$tmp/output" | tail -1)" = "$1" ] && [ "$(sed -n 's/^+* total=//p' "$tmp/output" | tail -1)" = "$2" ] ||
+    { printf 'FAIL: %s (rc=%s limit=%s total=%s)\n' "$3" "$rc" "$(sed -n 's/^+* limit=//p' "$tmp/output" | tail -1)" "$(sed -n 's/^+* total=//p' "$tmp/output" | tail -1)"; exit 1; }
+}
+limits_of 600 780 'the longer telegram limit must not raise the total of both rounds'
+BUN_TEST_LIMIT_S=500 limits_of 500 1000 'a limit set by hand raises the total to two rounds of it'
+printf 'PASS: the total stays 780 s for every suite unless BUN_TEST_LIMIT_S raises it\n'
+
+mkdir -p "$tmp/pre/fx" || exit 1
+printf '[test]\npreload = ["./own.ts"]\n' > "$tmp/pre/bunfig.toml"
+printf '(globalThis as any).fromBunfig = true;\n' > "$tmp/pre/own.ts"
+printf 'import { test, expect } from "bun:test";\ntest("bunfig preload", () => expect((globalThis as any).fromBunfig).toBe(true));\n' > "$tmp/pre/fx/p.test.ts"
+rc=0
+(cd "$tmp/pre" && bash "$RUNNER" fx fx > "$tmp/output" 2>&1) || rc=$?
+{ [ "$rc" -eq 0 ] && grep -q '^\[PASS\] fx$' "$tmp/output"; } || { printf 'FAIL: the preload of bunfig.toml must load beside the runner'"'"'s own (rc=%s)\n' "$rc"; cat "$tmp/output"; exit 1; }
+printf 'PASS: the preload of bunfig.toml still loads beside the runner'"'"'s own --preload\n'

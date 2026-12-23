@@ -30,9 +30,12 @@ case "$jobs" in ''|*[!0-9]*) jobs=1 ;; esac
 [ "$jobs" -ge 1 ] || jobs=1
 limit=360
 [ "$suite" != scripts/telegram ] || limit=600
-case "${BUN_TEST_LIMIT_S:-}" in ''|0*|*[!0-9]*) ;; *) limit=$BUN_TEST_LIMIT_S ;; esac
 total=780
-[ $((limit * 2)) -le "$total" ] || total=$((limit * 2))
+case "${BUN_TEST_LIMIT_S:-}" in
+  ''|0*|*[!0-9]*) ;;
+  *) limit=$BUN_TEST_LIMIT_S
+     [ $((limit * 2)) -le "$total" ] || total=$((limit * 2)) ;;
+esac
 case "${BUN_TEST_TOTAL_S:-}" in ''|0*|*[!0-9]*) ;; *) total=$BUN_TEST_TOTAL_S ;; esac
 cat > "$logs/trace.ts" <<'TS'
 import { beforeEach } from "bun:test";
