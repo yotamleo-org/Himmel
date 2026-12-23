@@ -153,12 +153,11 @@ This is the full set of `POST` routes, each mapped to the code that handles it:
   reaches the page within about 5 s; with no such file the route answers HTTP 503 (no board file for this chief).
 - **Top bar**: the same on every page and on the AG-UI run view. A click on an area opens its first
   page; the second row lists only the pages of the open area. Docs and the light theme switch are
-  always there. On the right, the bell counts the notifications you have not resolved, **Needs you**
-  counts the questions that wait for you and opens them on the Status page, and **View settings**
-  holds the display choices of the Status page. The counts are read again every minute while the
-  tab is visible.
-- **Pages**: `#/shift` (the Shift page, first under Telemetry, with a badge counting
-  the rows that wait on you: a shift is the whole fleet between cuts, never one chief's run. It
+  always there. On the right, **Needs you** counts the items that are ready for you and opens them on
+  the Status page, the bell counts those you have not marked as seen, and **View settings**
+  holds the display choices of the Status page. A count reads `?` when the owed ledger cannot be
+  read, never zero. The counts are read again every minute while the tab is visible.
+- **Pages**: `#/shift` (the Shift page, first under Telemetry: a shift is the whole fleet between cuts, never one chief's run. It
   shows the chiefs with their span and PR credit, Waiting on you (links out; nothing here acts),
   Running now and Shipped; a closed shift adds Carried to the next shift and a pager. A shift
   closes at the last queue-lock release once nothing was held for 60 minutes, or at the 08:00 and
@@ -267,9 +266,18 @@ it conflicts; without it the page says "CI not known" instead of a zero. Four vi
 (promises or priorities against the steps, with filters), **Live** (what is worked on now, what waits and what is
 next), **Waves** (open tickets ordered by what blocks them) and **Workflow** (each step of one ticket, with the number
 of tickets in it now). A click on a ticket opens its own page. A dash marks a step that nothing reports yet, and a
-line under the heading gives the age of the Jira copy. The bell lists what needs a look, such as an open pull request
-that no ticket, thread or bot has. **Needs you** holds one line for each ticket that waits for you: the open rows of
-the owed ledger and the questions of the Shift page. With no Jira copy the page falls back to the state database, and
+line under the heading gives the age of the Jira copy.
+
+**Needs you** (`#/status?view=needs`) holds one card for each item that is ready for you: an operator row of the owed
+ledger where the chief has written what you should do, why it has to be you and by when. A card can also name what
+else is open on the same ticket. An item that is marked for you but is not ready is not counted. The bell lists the
+ready items you have not marked as seen; **Mark as seen** removes one from the bell only, and it comes back if its
+words or its date change or it becomes overdue. **Fleet health**, a closed line under the heading of the four views,
+holds what is the chief's to act on, such as failing checks or an open pull request that no ticket, thread or bot
+has, and the items that are not ready yet, each group with the reason. None of it is counted. When the ledger cannot
+be read the page says so and keeps the last good cards.
+
+With no Jira copy the page falls back to the state database, and
 with neither it says so and shows no ticket. A state bucket may hold extra notes for the Workflow view; `GET
 /api/status?part=chain` answers `null` when it has none.
 

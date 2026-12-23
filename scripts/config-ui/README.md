@@ -131,7 +131,7 @@ a document fallback reads the assigned worker's title, not sibling mentions. Led
 
 ## Shift page (`#/shift`)
 
-First in the rail's Chief group, with a badge counting the rows that wait on you. A shift is the whole fleet between cuts, never one
+First in the rail's Chief group. A shift is the whole fleet between cuts, never one
 chief's run: every bucket (the voice chief too) counts. `GET /api/shift` (token-gated, GET only; `?id=<opened>` picks a
 closed shift) polls `shift.ts`, which is the one writer of `shifts.jsonl` (`$HANDOVER_DIR/shifts.jsonl`, or `SHIFTS_FILE`),
 under a lock and idempotent on the shift id. The page shows Chiefs (span and PR credit), Waiting on you (links out; nothing

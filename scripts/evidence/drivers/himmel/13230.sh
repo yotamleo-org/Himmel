@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: One `owe.sh replace` hands an owed row to another owner: the new row keeps the ticket key, the old row is closed and names it, and no other row stays open.
+# evidence: One `owe.sh replace` hands an owed row to another owner: the new row keeps the ticket key, the old row is closed and names it, and no other row stays open. Needs you shows a card for the ready operator row alone, and reads a damaged ledger as unread, never as nothing to do.
 # verify: fix
 # mutate: scripts/handover/chief-kit/owe.sh::"$old" | jq -r '.key // ""')" || exit 4
 # not-shown: the lock under two writers at once and a write cut by a full disk (https://man7.org)
@@ -33,4 +33,39 @@ echo "closed: ${closed:-none}"
 [ "$rc" -eq 0 ] || fail "replace was refused"
 [ "$open" = "o2 owner=chief key=ACME-1" ] || fail "the open row is not the corrected one"
 [ "$closed" = "o1 replaced by o2" ] || fail "the old row does not name its successor"
+
+mkdir -p "$w/bucket" "$w/home" "$w/handover"
+cat > "$w/page.mjs" <<'EOF'
+import { appendFileSync, writeFileSync } from "node:fs";
+const [repo, w] = process.argv.slice(2);
+const { startServer } = await import(`${repo}/scripts/config-ui/server.ts`);
+const { needsPage } = await import(`${repo}/scripts/config-ui/public/status-notes.js`);
+class El {
+  children = []; dataset = {};
+  append(...kids) { this.children.push(...kids); }
+  setAttribute() {}
+  set textContent(v) { this.children = [v]; }
+  get textContent() { return this.children.map((c) => (typeof c === "string" ? c : c.textContent)).join(" "); }
+  cards() { return this.children.flatMap((c) => (typeof c === "string" ? [] : [...(c.dataset.ask ? [c.dataset.ask] : []), ...c.cards()])); }
+}
+globalThis.document = { createElement: () => new El() };
+const ledger = `${w}/bucket/owed.jsonl`, row = (id, more) => `${JSON.stringify({ op: "add", id, kind: "step", actor: "operator", key: "ACME-1", text: `check ${id}`, ...more })}\n`;
+writeFileSync(ledger, row("o1", { action: "next-step", next_action: "Send the message", capability: "own-account", due: "2030-01-01" }) + row("o2", {}));
+const token = "t".repeat(64), none = `${w}/none`;
+const s = startServer({ onIdle: () => {}, port: 0, token, env: { PATH: process.env.PATH, HOME: `${w}/home`, HANDOVER_DIR: `${w}/handover`, HIMMEL_BUCKET_DIR: `${w}/bucket`, HIMMEL_CONFIG_DIR: `${w}/conf`,
+  HIMMEL_SECRETS_KEYRING: "off", HIMMEL_STATE_DB_DIR: none, HIMMEL_JIRA_MIRROR: none, HIMMEL_REPO: none, T3CODE_HOME: none, GH_CMD: none, GH_REPO: "o/n", CONFIG_UI_IDLE_MS: "60000" } });
+try {
+  for (const when of ["whole", "damaged"]) {
+    if (when === "damaged") appendFileSync(ledger, '{"op":"add","id":"o3"');
+    const r = await fetch(`http://127.0.0.1:${s.port}/api/status?part=needs`, { headers: { "x-himmel-token": token } });
+    const page = needsPage(await r.json());
+    console.log(`${when} ledger: cards=[${page.cards()}] nothing=${page.textContent.includes("Nothing needs you")} unread=${page.textContent.includes("This list could not be read")}`);
+  }
+} finally { s.stop(); }
+process.exit(0);
+EOF
+seen="$(bun "$w/page.mjs" "$PWD" "$w")" || fail "the Needs you page did not run"
+echo "$seen"
+[ "$seen" = "whole ledger: cards=[o1] nothing=false unread=false
+damaged ledger: cards=[o1] nothing=false unread=true" ] || fail "Needs you does not show the ready row alone, or reads a damaged ledger as done"
 echo "EVIDENCE-CLAIM holds"
