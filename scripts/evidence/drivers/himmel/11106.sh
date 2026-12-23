@@ -31,16 +31,16 @@ for suite in "$current" "$dropped"; do
 done
 
 put_back() {
-    local suite="$1" row="$2" want="$3"
+    local suite="$1" row="$2" want="$3" opens="$4"
     cp "$suite" "$tmp/kept" || fail "the suite was not saved"
-    ROW="$row" awk '{ print } $0 == "PENDING=\047" { print ENVIRON["ROW"] }' "$tmp/kept" > "$suite"
+    ROW="$row" OPENS="$opens" awk '{ print } index($0, ENVIRON["OPENS"]) == 1 { print ENVIRON["ROW"] }' "$tmp/kept" > "$suite"
     if bash "$suite" > "$tmp/out" 2>&1; then fail "$suite passes with the old row put back"; fi
     grep -q "$want" "$tmp/out" || fail "$suite fails for another reason with the old row put back"
     echo "fails with the old row put back: $suite"
     cp "$tmp/kept" "$suite" || fail "the suite was not restored"
 }
 
-put_back "$current" 'getting-started.md' 'getting-started\.md is clean now'
-put_back "$dropped" "docs/getting-started.md${tab}install profile lands, the Windows caveat, and the adaptation checklist for a" 'ALLOW entries no line carries'
+put_back "$current" 'getting-started.md' 'getting-started\.md is clean now' "PENDING='"
+put_back "$dropped" "docs/getting-started.md${tab}install profile lands, the Windows caveat, and the adaptation checklist for a" 'ALLOW entries no line carries' "IFS= read -r -d '' ALLOW"
 
 echo "EVIDENCE-CLAIM holds"
