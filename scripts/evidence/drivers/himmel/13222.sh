@@ -11,14 +11,16 @@ cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 [ -f scripts/lanes/resolve.mjs ] || fail "the resolver is absent at this ref"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/dotenv-13222.XXXXXX")" || fail "no temp folder" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$tmp"' EXIT
-mkdir -p "$tmp/home/.himmel"
+mkdir "$tmp/home"
 
 cat > "$tmp/fault.mjs" <<'EOF'
 import fs from 'node:fs';
-import { basename } from 'node:path';
+import { basename, dirname } from 'node:path';
 import { syncBuiltinESMExports } from 'node:module';
 const { existsSync, readFileSync } = fs;
-const hit = (path) => typeof path === 'string' && basename(path) === process.env.FAULT_NAME;
+const { FAULT } = process.env;
+const isDotenv = (path) => dirname(path) === process.cwd();
+const hit = (path) => typeof path === 'string' && (FAULT === 'dotenv' ? isDotenv(path) : basename(path) === FAULT);
 fs.existsSync = (path) => hit(path) || existsSync(path);
 fs.readFileSync = (path, ...args) => {
   if (hit(path)) throw Object.assign(new Error('EACCES: injected'), { code: 'EACCES' });
@@ -28,16 +30,16 @@ syncBuiltinESMExports();
 EOF
 
 lanes() {
-  HOME="$tmp/home" USERPROFILE="$tmp/home" HIMMELCTL_CACHE_DIR="$tmp/cache" FAULT_NAME="$1" \
+  HOME="$tmp/home" USERPROFILE="$tmp/home" HIMMELCTL_CACHE_DIR="$tmp/cache" FAULT="$1" \
     node --import "file://$tmp/fault.mjs" scripts/lanes/resolve.mjs --json > "$tmp/out" 2> "$tmp/err"
 }
 
-lanes .env
+lanes dotenv
 rc=$?
-echo "unreadable .env: exit $rc"
-[ "$rc" -eq 0 ] || fail "an unreadable .env stops the lane list"
+echo "unreadable dotenv file: exit $rc"
+[ "$rc" -eq 0 ] || fail "an unreadable dotenv file stops the lane list"
 grep -q '"id"' "$tmp/out" || fail "no lane was listed"
-grep -q '^lanes: skipping unreadable .*/\.env (EACCES)$' "$tmp/err" || fail "no stderr line names the skipped file"
+grep -q '^lanes: skipping unreadable .* (EACCES)$' "$tmp/err" || fail "no stderr line names the skipped file"
 echo "   lanes listed, the skipped file is named"
 
 lanes himmel.conf
