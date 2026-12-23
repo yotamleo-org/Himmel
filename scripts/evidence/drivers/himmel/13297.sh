@@ -264,7 +264,6 @@ LC_ALL=C sort "$work/pinned.raw" >"$work/pinned"
 
 echo "1. the case names the runner lists at this ref"
 list scripts/api-lane >"$work/here" || fail "the runner could not list the cases"
-for f in scripts/api-lane/claude-api*.test.mjs; do echo "   $f"; done
 echo "   listed: $(wc -l <"$work/here" | tr -d ' '), pinned from the unsplit file: $(wc -l <"$work/pinned" | tr -d ' ')"
 
 echo "2. every pinned name is still listed, as many times as before"
