@@ -28,7 +28,7 @@ rc=$?
 [ "$rc" -eq 0 ] || { printf '%s\n' "$out" | tail -n 15; fail "the runner exited $rc"; }
 [ "$(grep -c '^end ' "$log")" -eq 4 ] || fail "not all four stand-in suites ran"
 
-echo "2. how many other suites were running at any point of $target"
+echo "2. how many other suites ran while the secrets-guard suite ran"
 beside="$(awk -v t="$target" '
   $1 == "start" { if ($2 == t) { on = 1; for (s in live) seen[s] = 1 } else { if (on) seen[$2] = 1; live[$2] = 1 } }
   $1 == "end"   { if ($2 == t) on = 0; else delete live[$2] }
