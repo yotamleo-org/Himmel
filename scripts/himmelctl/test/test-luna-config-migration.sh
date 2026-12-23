@@ -225,6 +225,14 @@ check "policy.specSignerPolicy: \"nobody\" is in inspect().invalid" "$bad_named"
 check "policy.specSignerPolicy: a listed value is not in inspect().invalid" "$(inspect_js "$work/signer-good.json" 'JSON.stringify(i.invalid)')" "[]"
 check "policy.specSignerPolicy: neither value is in inspect().unknown" "$(inspect_js "$work/signer-bad.json" 'i.unknown.join(" ")')$(inspect_js "$work/signer-good.json" 'i.unknown.join(" ")')" ""
 
+for row in '[]|ok' '["deepseek","qwen/qwen3-max"]|ok' '"deepseek"|bad' '["deep seek"]|bad' '["qwen/"]|bad' '[7]|bad'; do
+    printf '{"egress":{"openrouter_salus_blocked":%s}}\n' "${row%|*}" > "$work/blocklist.json"
+    case "$(inspect_js "$work/blocklist.json" 'JSON.stringify([i.invalid, i.unknown])')" in
+        '[[],[]]') got=ok ;; *'egress.openrouter_salus_blocked'*'must be an array of vendor'*) got=bad ;; *) got=other ;;
+    esac
+    check "egress.openrouter_salus_blocked: ${row%|*} reads as ${row##*|}" "$got" "${row##*|}"
+done
+
 scratch="$work/scratch/scripts/himmelctl/lib"
 mkdir -p "$scratch"
 export LUNA_CONFIG_ROUTE_MJS="$repo/scripts/lanes/route.mjs"
@@ -270,7 +278,7 @@ check "b a hard guard set to off is listed as invalid, without a throw" \
 check "b an unlisted lower-case policy key is unknown, not invalid" "$(inspect_js "$bad" 'i.unknown.join(" ")')" "policy.lower"
 
 check "c protected paths" "$("$node_bin" -e "$protected_js" "$lunacfg" \
-    jira.newKey telegram vm.remote.host foo.bar policy.guards.read-clamp bridge.whisper.cli 2>&1)" ""
+    egress.openrouter_salus_blocked jira.newKey telegram vm.remote.host foo.bar policy.guards.read-clamp bridge.whisper.cli 2>&1)" ""
 open_paths="luna.vaultPath reports.x vm.mode bridge.enabled lanes.x initiative.x commit.x hooks.plugin.x handover.root himmel.repo tracker.teamMode jira.testProject"
 read -r -a open_list <<< "$open_paths"
 check "c agent-settable paths" "$("$node_bin" -e "$protected_js" "$lunacfg" "${open_list[@]}" 2>&1)" "$open_paths"

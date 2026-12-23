@@ -12,6 +12,7 @@ import type { WriteBinding } from './version-writes.js';
 import type { Baseline, Declaration, EventRow, IssueSnap, Lease, Op, OperatorKind, OperatorRow, RequestRow, RulingRow } from './types.js';
 
 export interface JiraPort {
+  placeBacklog?(key: string, target: 'Backlog' | 'To Do'): Promise<string>;
   fixVersions(key: string): Promise<string[]>;
   newestFixVersionEntry(key: string): Promise<{ id: string; ts: string }>;
   setFixVersion(key: string, op: 'add' | 'remove', version: string, leave?: { by: string; op?: Op }, bound?: WriteBinding): Promise<void>;

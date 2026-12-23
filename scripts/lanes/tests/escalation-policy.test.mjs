@@ -395,6 +395,27 @@ test('a stale lock that cannot be removed fails Tier B closed within the wait', 
   }
 });
 
+test('route.mjs escalate judges a request through the policy, writes the audit row and keeps the exit codes', () => {
+  const env = fresh();
+  const route = join(HERE, '..', 'route.mjs');
+  const call = (...args) => spawnSync(process.execPath, [route, 'escalate', ...args], { encoding: 'utf8', env: { ...process.env, HIMMEL_ESCALATION_LEDGER: env.ledgerPath } });
+  const ask = (over) => {
+    const file = join(env.dir, 'route-req.json');
+    writeFileSync(file, JSON.stringify(req(over)));
+    return call(file);
+  };
+  const stepped = ask({ threadId: 'r-1' });
+  assert.equal(stepped.status, 0, stepped.stderr);
+  assert.equal(JSON.parse(stepped.stdout).ruleId, 'B-mode-step-up');
+  assert.equal(ask({ threadId: 'r-1' }).status, 3);
+  assert.equal(ask({ threadId: 'r-2', caller: 'worker' }).status, 4);
+  assert.deepEqual(rows(env.ledgerPath).map(r => r.tier), ['B', 'C', 'A']);
+  const missing = call(join(env.dir, 'nope.json'));
+  assert.equal(missing.status, 2);
+  assert.match(missing.stderr, /^escalation-policy: /);
+  assert.equal(call().status, 2);
+});
+
 test('cli: exit 0 for auto_escalate, 3 for ask, 4 for fail_closed, 2 for bad input', () => {
   const env = fresh();
   const call = (r, extra = {}) => {

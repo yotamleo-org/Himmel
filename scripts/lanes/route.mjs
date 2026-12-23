@@ -1997,11 +1997,17 @@ function verifyCommand(table, flags, path, who) {
   return result.ok ? 0 : 1;
 }
 
+function escalateCommand(request) {
+  const r = spawnSync(process.execPath, [join(HERE, 'escalation-policy.mjs'), request ?? ''], { stdio: 'inherit' });
+  return r.status ?? 2;
+}
+
 export function main(argv) {
   const { pos, flags } = parseArgs(argv);
   const [command, argument] = pos;
   try {
     if (command === 'machine') return runBalanceMachines(argv.slice(argv.indexOf('machine') + 1));
+    if (command === 'escalate') return escalateCommand(argument);
     if (command === 'deviations') return deviations(ledgerPath(), flags);
     const table = loadTable(flags.table ?? (process.env.HIMMEL_ROUTE_TABLE || TABLE_PATH));
     const path = ledgerPath();
@@ -2074,7 +2080,7 @@ export function main(argv) {
         return 0;
       }
       default:
-        fail('usage: route.mjs <ask|verify|deviations|facts|record|explain|ladder|frontier|machine> [flags]');
+        fail('usage: route.mjs <ask|verify|deviations|facts|record|explain|ladder|frontier|machine|escalate> [flags]');
         return 2;
     }
   } catch (e) {

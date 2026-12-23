@@ -1,3 +1,4 @@
+import { placeBacklog } from '../backlog.js';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -24,7 +25,6 @@ import { specGateForSize } from '../release/core.js';
 import { mechanismOf } from '../release/version-writes.js';
 import { isTestProject } from '../live-test-guard.js';
 import {
-  BACKLOG_LABEL,
   holdsRemainderAndResidual,
   agentDetailOf,
   agentDetailOfAdf,
@@ -192,11 +192,10 @@ async function placement(
   detail: string,
   testProject: boolean,
 ): Promise<{ labels: string[] | undefined; inherited?: string; bugDefault: boolean; coreVerdict: ReturnType<typeof markCore>['verdict'] }> {
-  let labels = given;
+  const labels = given;
   if (residual) appendFuOverride(fields, options.fuOverride);
   const inherited = await residualInheritedVersion(options, residual);
   assertProposalNotInherited(options, inherited);
-  if (options.backlog) labels = [...new Set([...(labels ?? []), BACKLOG_LABEL])];
   const placed = placeAtFiling({ ...options, fixVersion: inherited ?? options.fixVersion }, labels, residual !== undefined, testProject);
   const core = markCore(detail, options.changeClass, placed.labels);
   return { labels: core.labels, inherited, bugDefault: placed.bugDefault, coreVerdict: core.verdict };
@@ -358,7 +357,7 @@ export async function runCreate(options: CreateOptions, run: { check?: boolean }
   if (options.needsModelCall !== undefined || options.proofTarget !== undefined) {
     fields['description'] = applyCreateProofMeta(body.adf, { needsModelCall: options.needsModelCall, proofTarget: options.proofTarget });
   }
-  const given = options.labels !== undefined ? parseLabels(options.labels) : undefined;
+  const given = options.labels !== undefined ? parseLabels(options.labels).filter((label) => label !== 'backlog') : undefined;
   checkBody(options.type, body.input, given ?? [], true);
 
   const sectorId = sectorField();
@@ -520,6 +519,9 @@ function afterCreateSteps(
       });
       for (const line of lines) console.error(line);
     }]);
+  }
+  if (!o.arrival.versions.length && (options.backlog || (rules?.placement.target === null && rules.placement.propose === undefined))) {
+    steps.push(['transition to Backlog', () => placeBacklog(key, 'filing')]);
   }
   return steps;
 }

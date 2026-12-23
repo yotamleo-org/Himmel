@@ -1320,4 +1320,21 @@ check "13097: the probe's no-limits reason is recorded for the operator" "claude
 check "13097: a fresh over-cap cache is still SKIPPED-BANK when the probe has no limits to report" SKIPPED-BANK "$(null_probe_verdict 95 95 "$(date +%s)")"
 check "13097: a fresh under-cap cache still PROCEEDs" PROCEED "$(null_probe_verdict 25 25 "$(date +%s)")"
 
+t3_verdict() {
+  local at i
+  at=$(jq -rn --argjson t "$(($(date +%s) - $3))" '$t | todateiso8601')
+  mkdir -p "$HOME/.t3/caches"
+  printf '%s' '{"oauthAccount":{"accountUuid":"uuid-bank-preflight-test","emailAddress":"a@example.invalid","organizationUuid":"org-1"}}' > "$HOME/.claude.json"
+  for i in "" _chief; do
+    printf '{"driver":"claudeAgent","enabled":true,"auth":{"status":"authenticated","email":"a@example.invalid","workspaceId":"org-1"},"usageLimits":{"checkedAt":"%s","windows":[{"id":"five_hour","label":"Session","usedPercent":%s},{"id":"seven_day","label":"Weekly","usedPercent":%s}]}}' \
+      "$at" "$1" "$2" > "$HOME/.t3/caches/claudeAgent$i.json"
+  done
+  null_probe_verdict 25 25 $((NOW-7200))
+  rm -rf "$HOME/.t3"
+}
+check "13097: a stale cache PROCEEDs on a fresh under-cap T3 Code reading" PROCEED "$(t3_verdict 30 40 120)"
+check "13097: a T3 Code reading of an exhausted five_hour is SKIPPED-BANK" SKIPPED-BANK "$(t3_verdict 100 40 120)"
+check "13097: a T3 Code reading of an exhausted seven_day is SKIPPED-BANK" SKIPPED-BANK "$(t3_verdict 30 100 120)"
+check "13097: a T3 Code reading past the age limit stays BANK-STALE" BANK-STALE "$(t3_verdict 30 40 3600)"
+
 echo "passed=$PASS failed=$FAIL"; [ "$FAIL" -eq 0 ]
