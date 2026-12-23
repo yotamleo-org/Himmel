@@ -201,7 +201,8 @@ def week_lines(a):
 
     events = read_events(root, cutoff, now, ja.when)
     refused = [e for e in events if e.get("kind") == "go-refused"]
-    overrides = [e for e in events if e.get("kind") == "override"]
+    overrides = [e for e in events if e.get("kind") == "override"
+                 and all(isinstance(e.get(f), str) and e[f] for f in ("key", "on"))]
     found = [e for e in events if e.get("kind") == "found-late"]
 
     issues = read_mirror(mirror)

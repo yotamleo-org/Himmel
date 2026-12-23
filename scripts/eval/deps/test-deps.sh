@@ -179,6 +179,15 @@ eq "week, clean: exit 0" "$rc" 0
 eq "week, clean: the count line" "$(printf '%s\n' "$out" | sed -n 1p)" "deps 7d: waits ended 0 (median - h; on the fleet 0, on others 0); still waiting 0; GO refused 0 (unreadable 0); overrides 0; merged out of order 0 of 0 (link age unknown 0); found late 0; false blocks 0"
 eq "week, clean: fail none" "$(printf '%s\n' "$out" | sed -n 2p)" "fail: none"
 
+python3 -I "$TMP/fixture.py" "$TMP/bad" clean
+printf '{"kind":"override","key":"ACME-20","on":"ACME-21","why":"wrong link","recorded_at":"2026-03-09T00:00:00Z"}\n' > "$TMP/bad/ledger/deps/override-good.json"
+printf '{"kind":"override","recorded_at":"2026-03-09T00:00:00Z"}\n' > "$TMP/bad/ledger/deps/override-bare.json"
+printf '{"kind":"override","key":"ACME-22","on":5,"recorded_at":"2026-03-09T00:00:00Z"}\n' > "$TMP/bad/ledger/deps/override-number.json"
+out="$(wk "$TMP/bad")"; rc=$?
+eq "week, an override row with no key or blocker: exit 0" "$rc" 0
+has "week, an override row with no key or blocker: it is not counted" "$out" "overrides 1;"
+eq "week, an override row with no key or blocker: the good one is on the fail line" "$(printf '%s\n' "$out" | sed -n 2p)" "fail: ACME-20 false-block on ACME-21 (wrong link)"
+
 cat > "$TMP/bulk.py" <<'PY'
 import json, sys
 root = sys.argv[1]
