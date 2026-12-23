@@ -412,7 +412,7 @@ suite_bwrap_argv() {
 
 suite_bwrap_prepare_tmp() {
   local _t=$1 _nm _sub
-  mkdir -p "$_t/.home" "$_t/.pwhome" "$_t/.vartmp" || return 1
+  (umask 022 && mkdir -p "$_t/.home" "$_t/.pwhome" "$_t/.vartmp") || return 1
   while IFS= read -r _nm; do
     [ -n "$_nm" ] || continue
     for _sub in .vite .vitest; do mkdir -p "$_nm/$_sub" 2>/dev/null || true; done  # swallow-ok: an unwritable node_modules just gets no cache mount
