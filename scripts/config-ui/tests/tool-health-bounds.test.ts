@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { closeSync, mkdirSync, mkdtempSync, openSync, rmSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
+import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync,unlinkSync, writeFileSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
@@ -135,6 +135,22 @@ test("a reader process that dies is a 503, never an endless wait, and the defaul
   expect(napping()).toBe(false);
 }, 20_000);
 
+(process.platform === "win32" ? test.skip : test)("a slow read that failed is not reused: the next request reads again", async () => {
+  const w = world(), bin = join(w.root, "bin"), reads = join(w.root, "reads.log");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "node"), `#!/bin/sh\necho read >> '${reads}'\nsleep 2.5\necho "archive gone" >&2\nexit 1\n`, { mode: 0o755 });
+  writeFileSync(w.ledger, leg("a", 1) + "\n"); writeFileSync(`${w.ledger}.manifest.json`, "{}");
+  w.env.PATH = `${bin}:${w.env.PATH}`;
+  const runner = createToolHealthRunner();
+  undo.push(() => runner.stop());
+  for (let i = 0; i < 2; i++) {
+    const r: any = await runner.read(w.env, w.repo, new URLSearchParams(), NOW);
+    expect(r.body).toMatchObject({ state: "incomplete", reason: "eval-runs archive unreadable: archive gone" });
+  }
+  expect(readFileSync(reads, "utf8")).toBe("read\nread\n");
+  expect(runner.stats().cached).toBe(0);
+}, 20_000);
+
 test("the T3 read takes only the asked window from the store and folds equal rows into one", () => {
   const w = world(), dir = join(w.home, ".t3", "userdata");
   mkdirSync(dir, { recursive: true });
@@ -142,8 +158,8 @@ test("the T3 read takes only the asked window from the store and folds equal row
   db.exec(`CREATE TABLE orchestration_v2_projection_turn_items (turn_item_id TEXT PRIMARY KEY, thread_id TEXT, provider_thread_id TEXT, type TEXT, status TEXT, updated_at TEXT, payload_json TEXT);
     CREATE TABLE orchestration_v2_projection_provider_threads (provider_thread_id TEXT PRIMARY KEY, thread_id TEXT, payload_json TEXT);
     CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, provider_instance_id TEXT, payload_json TEXT);`);
-  for (let i = 0; i < 400; i++) db.run("INSERT INTO orchestration_v2_projection_turn_items VALUES (?,?,?,?,?,?,?)", [`i${i}`, "t", "p", "command_execution", "failed", `${i < 300 ? "2026-10-01" : DAY}T10:00:00.000Z`,
-    i < 300 ? "not json, so reading an old payload fails the query" : JSON.stringify({ output: `Error: PreToolUse:Bash hook error: read-clamp: refused file ${i}` })]);
+  db.transaction(() => { for (let i = 0; i < 400; i++) db.run("INSERT INTO orchestration_v2_projection_turn_items VALUES (?,?,?,?,?,?,?)", [`i${i}`, "t", "p", "command_execution", "failed", `${i < 300 ? "2026-10-01" : DAY}T10:00:00.000Z`,
+    i < 300 ? "not json, so reading an old payload fails the query" : JSON.stringify({ output: `Error: PreToolUse:Bash hook error: read-clamp: refused file ${i}` })]); })();
   db.close();
   expect(readT3ToolRows({ HOME: w.home })).toBeNull();
   expect(readT3ToolRows({ HOME: w.home }, "2026-12-17")).toEqual([{ thread: "t", session: null, day: DAY, tool: "Bash", status: "failed", head: "read-clamp", missing: false, n: 100, instance: null, model: null }]);
