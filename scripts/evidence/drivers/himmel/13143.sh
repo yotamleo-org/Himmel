@@ -106,7 +106,7 @@ echo "payload run 3 after exit 7: exit $rc, $(leased), $(tail -n 1 "$fake/ended.
 [ "$rc" = 0 ] && [ "$(leased)" = 'started bx_fake4' ] || fail failed-payload-sandbox-reused
 grep -qx 'delete bx_fake3' "$fake/ended.log" || fail failed-payload-sandbox-not-deleted
 
-suite="$(bash scripts/cr/test-pr-check-offbox.sh cold-guest stray-file-voids 2>&1)"
+suite="$(HIMMEL_TMP_ROOT="$case_dir" bash scripts/cr/test-pr-check-offbox.sh cold-guest stray-file-voids 2>&1)"
 rc=$?
 echo "the client's own suite, two cases: exit $rc"
 grep -E '^(PASS|FAIL|SKIP) ' <<<"$suite" | cut -c 1-160
