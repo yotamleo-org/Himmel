@@ -316,7 +316,6 @@ export function fourAccounts(f) {
 export const USAGE_OUT = JSON.stringify({ type: 'result', is_error: false, total_cost_usd: 0.004, result: 'ok',
   usage: { input_tokens: 12, cache_creation_input_tokens: 3000, cache_read_input_tokens: 9000 } });
 
-export const REPORT = join(HERE, 'cache-report.mjs');
 export const usageRow = (ts, kind, ttl, i, c, r, model = 'm', org = 'o') => JSON.stringify({ ts, kind, model, organization_id: org, cache_ttl: ttl, input_tokens: i, cache_creation_tokens: c, cache_read_tokens: r });
 
 export const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };

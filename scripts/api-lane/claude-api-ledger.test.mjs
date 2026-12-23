@@ -14,6 +14,8 @@ import {
   exhaustedAt, EVAL_GRANT, REFUSED_FIRST, REFUSED_LATE, fourAccounts,
 } from './testlib-claude-api.mjs';
 
+const SELECTOR_INPUTS = ['supported-models.json'];
+
 test('a lane call from inside a Claude Code session drops the session markers, so it bills as -p/Agent SDK usage', () => {
   const f = fixture();
   const env = { ...f.env, CLAUDECODE: '1', CLAUDE_CODE_ENTRYPOINT: 'cli', CLAUDE_CODE_SESSION_ID: 's-1',

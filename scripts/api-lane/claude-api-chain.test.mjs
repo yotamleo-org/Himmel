@@ -15,6 +15,8 @@ import {
   VALID_READ, proofFixture, REAL_STATE, needsOwnHome,
 } from './testlib-claude-api.mjs';
 
+const SELECTOR_INPUTS = ['supported-models.json'];
+
 test('an explicit HIMMEL_API_FALLBACK=off wins over a chain ending in sub', () => {
   const f = fixture();
   native(f, 10);
