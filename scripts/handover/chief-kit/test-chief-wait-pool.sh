@@ -1222,7 +1222,7 @@ check "(9181) a pool-unresolved wake on numeric counts names the dispatchable ke
 printf '# chief\n\n## Live state\npool-disposition: '"$KP"'-9001 question operator decision 268\npool-disposition: '"$KP"'-16 question operator decision 268\n\n## Results\n' > "$WORK/k9181-carried.md"
 I="$(new_inbox keyscarried)"
 timeout 8 bash "$WAIT" "$I" --doc "$WORK/k9181-carried.md" --workers N1.md > "$WORK/k9181b.out" 2>/dev/null
-check "(9181) a carried disposition on every key still wakes an underfilled fleet that lists work" "WAKE underfilled capacity=UNDERFILLED:7 pool=2/0/2/0 dispatchable=1 keys=${KP}-9001" "$(head -n1 "$WORK/k9181b.out")"
+check "(9181) a carried disposition on every key still wakes an underfilled fleet that lists work" "WAKE underfilled capacity=UNDERFILLED:7 pool=2/0/2/0 dispatchable=0" "$(head -n1 "$WORK/k9181b.out")"
 rm -f "$STUB/pool.rows" "$STUB/dispositions"
 : > "$STUB/pass2.fail"
 I="$(new_inbox pass2fail)"
@@ -1256,7 +1256,23 @@ done
 printf '\n## Results\n' >> "$WORK/resume-full.md"
 I="$(new_inbox resume-full)"
 timeout 8 bash "$WAIT" "$I" --doc "$WORK/resume-full.md" --workers N1.md > "$WORK/resume-full.out" 2>/dev/null  # gnu-ok: Linux-only kit; pipefail-ok: none set
-check "(resume) a full pool of dispositioned RESUME rows reads above zero" "WAKE underfilled capacity=UNDERFILLED:7 pool=7/0/7/0 dispatchable=7 keys=${KP}-9031,${KP}-9032,${KP}-9033,${KP}-9034,${KP}-9035,${KP}-9036,${KP}-9037" "$(head -n1 "$WORK/resume-full.out")"
+check "10882: a fully parked pool still wakes an underfilled fleet, with dispatchable=0" "WAKE underfilled capacity=UNDERFILLED:7 pool=7/0/7/0 dispatchable=0" "$(head -n1 "$WORK/resume-full.out")"
+rm -f "$STUB/pool.rows" "$STUB/dispositions"
+
+printf '# chief\n\n## Live state\n' > "$WORK/park25.md"
+for n in $(seq 9401 9425); do
+    printf 'RESUME\t%s-%s\tMedium\tv1\trow\tfiles=p%s.sh\n' "$KP" "$n" "$n" >> "$STUB/pool.rows"
+    printf '# disposition %s-%s listed RESUME\n' "$KP" "$n" >> "$STUB/dispositions"
+    [ "$n" = 9425 ] || printf 'pool-disposition: %s-%s question operator decision 268\n' "$KP" "$n" >> "$WORK/park25.md"
+done
+printf '# pool-owed %s-9430 proof\n# pool-gated %s-9431 gate\n# pool-done-candidate %s-9432 merged\n' "$KP" "$KP" "$KP" >> "$STUB/pool.rows"
+printf '\n## Results\n' >> "$WORK/park25.md"
+I="$(new_inbox park25)"
+timeout 8 bash "$WAIT" "$I" --doc "$WORK/park25.md" --workers N1.md > "$WORK/park25.out" 2>/dev/null  # gnu-ok: Linux-only kit; pipefail-ok: none set
+check "10882: 24 parked and 1 waiting key read dispatchable=1" "WAKE pool-unresolved capacity=UNDERFILLED:7 pool=25/0/24/1 dispatchable=1 keys=${KP}-9425" "$(head -n1 "$WORK/park25.out")"
+I="$(new_inbox park25-nolines)"
+timeout 8 bash "$WAIT" "$I" --doc "$WORK/k9181-open.md" --workers N1.md > "$WORK/park25n.out" 2>/dev/null  # gnu-ok: Linux-only kit; pipefail-ok: none set
+check "10882 negative control: with no disposition line all 25 rows stay counted" "1" "$(head -n1 "$WORK/park25n.out" | grep -c ' dispatchable=25 ')"
 rm -f "$STUB/pool.rows" "$STUB/dispositions"
 
 mkdir -p "$STUB/nopy"
@@ -1588,7 +1604,7 @@ CHIEF_WAIT_DISPATCH="$STUB/dispatch.sh" CHIEF_WAIT_UNDERFILL_REPOOL_SEC=1800 CHI
 check "12097 fill-order-header control: the stale-gh line 2 is still read with a record doc" "0:WAKE underfilled capacity=UNDERFILLED:7 stale-gh rows=2 prs=none keys=${KP}-9301,${KP}-9303" "$rc:$(sed -n 1p "$FW/stale.out")"
 rm -f "$STUB/pool.paused"
 
-printf 'LOCAL\t'"$KP"'-9001\tMedium\tv1\tfirst\tfiles=a.sh\n' > "$STUB/pool.rows"
+printf 'LOCAL\t'"$KP"'-9001\tMedium\tv1\tfirst\tfiles=a.sh\nLOCAL\t'"$KP"'-9003\tMedium\tv1\tfree\tfiles=c.sh\n' > "$STUB/pool.rows"
 printf '# disposition '"$KP"'-9001 listed LOCAL\n' > "$STUB/dispositions"
 idle_doc() { printf '# chief\n\n## Live state\npool-disposition: '"$KP"'-9001 question operator decision 268\n\n## Results\n' > "$1"; }
 idle_arm() { timeout "$3" bash "$WAIT" "$1" --doc "$2" --workers N1.md > "$4" 2>/dev/null; rc=$?; }  # gnu-ok: Linux-only kit; pipefail-ok: none set
@@ -1599,7 +1615,7 @@ export CHIEF_WAIT_IDLE_SLOT_MIN=0
 idle_doc "$WORK/idle1.md"
 I="$(new_inbox idle1)"
 idle_arm "$I" "$WORK/idle1.md" 8 "$WORK/idle1a.out"
-check "(10033) control: the underfilled wake lists the dispatchable work" "WAKE underfilled capacity=UNDERFILLED:7 pool=1/0/1/0 dispatchable=1 keys=${KP}-9001" "$(head -n1 "$WORK/idle1a.out")"
+check "(10033) control: the underfilled wake lists the dispatchable work" "WAKE underfilled capacity=UNDERFILLED:7 pool=1/0/1/0 dispatchable=1 keys=${KP}-9003" "$(head -n1 "$WORK/idle1a.out")"
 idle_arm "$I" "$WORK/idle1.md" 8 "$WORK/idle1b.out"
 check "(10033) no launch, drafter run or disposition after the wake wakes the chief again (rc 0)" "0" "$rc"
 check "(10033) the second wake names the idle slots, the listed count and the age" "WAKE idle-slots capacity=UNDERFILLED:7 dispatchable=1 since=0m" "$(head -n1 "$WORK/idle1b.out")"
