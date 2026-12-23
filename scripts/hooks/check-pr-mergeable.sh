@@ -106,7 +106,7 @@ case "$mergeable" in
         stale_ok=0
         head="${PRE_COMMIT_TO_REF:-HEAD}"
         if [ -n "$base" ]; then
-            git fetch origin "$base" >/dev/null 2>&1 || base=""
+            git fetch origin "+refs/heads/$base:refs/remotes/origin/$base" >/dev/null 2>&1 || base=""
         fi
         mergeable_rc=1
         if [ -n "$base" ]; then
@@ -119,10 +119,10 @@ case "$mergeable" in
         fi
         if [ "$mergeable_rc" -eq 0 ]; then
             diff_rc=0
-            push_diff=$(git diff "origin/$base...$head" 2>/dev/null) || diff_rc=$?
+            push_diff=$(git diff "origin/$base...$head" --no-color --no-ext-diff 2>/dev/null) || diff_rc=$?
             if [ "$diff_rc" -eq 0 ] \
-               && ! { grep -qE '^\+<<<<<<< ' <<< "$push_diff" \
-                      && grep -qE '^\+>>>>>>> ' <<< "$push_diff"; }; then
+               && ! { grep -qE '^\+<{7,} ' <<< "$push_diff" \
+                      && grep -qE '^\+>{7,} ' <<< "$push_diff"; }; then
                 stale_ok=1
             fi
         fi

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: A resolved branch still pushes after main moved in an unrelated file, the head being pushed is the one judged, and a real conflict, conflict markers, a failed fetch and a failed merge test still refuse.
+# evidence: A resolved branch still pushes after main moved in an unrelated file, the head being pushed is the one judged, and a real conflict, conflict markers and a failed fetch still refuse; so does a merge test that cannot run, unless the head already contains the base tip.
 # verify: fix
 # mutate: scripts/hooks/check-pr-mergeable.sh::git merge-tree --write-tree "origin/$base" "$head"
 # not-shown: a real push to GitHub through the installed pre-push hook, with a live pull request (https://docs.github.com/pull-requests)
