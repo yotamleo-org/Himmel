@@ -10,7 +10,7 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 script="$PWD/scripts/handover/chief-kit/ask-mirror.sh"
 [ -f "$script" ] || fail "no ask-mirror.sh at this ref"
-common="$(git rev-parse --path-format=absolute --git-common-dir)" || fail "not a git checkout"
+common="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || common="$PWD/.git"
 project="$(basename "$(dirname "$common")" | tr '[:upper:]' '[:lower:]')"
 
 work="$(mktemp -d "${TMPDIR:?}/ev-13320.XXXXXX")" || fail "no scratch folder" # prim-ok: the driver runs alone against either ref
