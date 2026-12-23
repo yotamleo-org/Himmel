@@ -20,20 +20,20 @@ this command; a **security disclosure channel is never auto-picked** (step 3).
 
 **Two rules that hold for every step below.**
 
-1. **The dupe gate runs FIRST — before any drafting, cloning, or building.**
+1. **The dupe gate runs first — before any drafting, cloning, or building.**
    A competing PR burns tokens and maintainer goodwill; the gate costs two
    read-only searches per item. No exceptions ("the fix is small", "we already
    have the diff ready", "search later, in parallel" all mean: gate first).
 2. **Nothing internal crosses the boundary.** Every pushed commit message,
    branch name, title, and body passes the mechanical leak grep (step 5)
-   BEFORE any push or create call — a post-publish grep cannot unsend
+   before any push or create call — a post-publish grep cannot unsend
    notification emails.
 
 ---
 
 ## 1. Dupe gate (per item, read-only)
 
-For EACH finding, search upstream for prior art — issues AND PRs, open AND
+For each finding, search upstream for prior art — issues and PRs, open and
 closed:
 
 ```bash
@@ -46,10 +46,10 @@ gh api repos/<owner>/<repo>/security-advisories --paginate --jq '.[].summary'
 Search 2-3 keyword variants (error text, symptom, subsystem name). Dependabot
 PRs count as dupes. Then classify:
 
-- **Live match** (open, or closed-as-fixed/wontfix by a human) → **STOP that
+- **Live match** (open, or closed-as-fixed/wontfix by a human) → **stop that
   item.** Roster row: `dupe of <url>`. Never comment on the existing thread.
-- **Live match that is OUR OWN prior filing** (same operator identity) →
-  **STOP that item.** Roster row records the existing filing's URL plus its
+- **Live match that is our own prior filing** (same operator identity) →
+  **stop that item.** Roster row records the existing filing's URL plus its
   current state (CI/review status from `gh pr view`/`gh pr checks`), not a
   bare `dupe of` — the operator wants to know where their own filing stands.
 - **Stale-bot-closed prior** (closed by an activity bot, unresolved on the
@@ -57,7 +57,7 @@ PRs count as dupes. Then classify:
   stale-bot").
 - **No match** → proceed.
 
-An existing PRIVATE security report is structurally invisible to this search —
+An existing private security report is structurally invisible to this search —
 accepted residual risk; note it in the roster for security items.
 
 **Open the adjacent hits and read them — don't just count them.** A hit
@@ -91,7 +91,7 @@ still truncates, treat the result as could-not-establish. An empty or
 truncated listing means **"could not establish"**, not "rejection" — only
 apply the gate on a complete listing that shows zero outside authors merged
 in that area. On a complete listing with no outside authors, **observed
-practice IS rejection**: file (or extend) an issue only, and record the
+practice is rejection**: file (or extend) an issue only, and record the
 numbers in the roster. `anthropics/*` repos are issues-only for us, always. A
 track record of "closed unmerged" for outside contributors is exactly this
 signal, not a reason to try anyway.
@@ -117,7 +117,7 @@ skipped because a fix exists.
 | Real defect where the fix needs maintainer judgment (translations, design calls, doc rewrites) | **Issue** naming the full extent — a drive-by partial PR invites churn. |
 | Dev-only / already covered by the repo's own automation (dependabot etc.) | **Documented skip** with the evidence (lockfile path, advisory IDs). |
 
-**When the fix is unambiguous, open the companion PR in the SAME pass as the
+**When the fix is unambiguous, open the companion PR in the same pass as the
 issue** — an issue-only filing on a clean, testable fix risks its fix being
 taken by someone else within hours of the first maintainer comment; we want
 credit for closing the bugs we discover, not just reporting them. Lean PR
@@ -142,7 +142,7 @@ Read `scripts/upstream/upstream-file-ref/step4-build.md` (under the primary chec
 
 ## 5. Leak gate (mechanical, pre-publish)
 
-Inside the same agent that will push. `grep -E` does NOT match a literal
+Inside the same agent that will push. `grep -E` does not match a literal
 `C:\Users` even when double-escaped (fixture-verified, MSYS/Windows grep) —
 that check runs as a separate fixed-string (`-F`) pass, case-insensitive and
 covering the backslash, forward-slash, escaped-backslash (`C:\\Users`,
@@ -154,7 +154,7 @@ own ticket prefix and project/product names in the keyword pass
 (`HIMMEL-|#[0-9]|himmel|luna`) and their own internal path spellings in the
 fixed-string pass below; the gate shape (two passes + canary) stays the same.
 
-**For ALL items** — ISSUE, ADVISORY, and PR alike — grep every composed
+**For all items** — ISSUE, ADVISORY, and PR alike — grep every composed
 text (title/body/issue body/advisory draft files). **Producer-failure check
 first:** a missing or empty input file reads as a clean no-match (grep rc=1)
 and lets unscanned text publish — same silent-failure class the canary below
@@ -200,9 +200,9 @@ author/committer email containing none of the banned tokens passes the grep
 **Hand-verify the printed identities:** print
 `git log --format='%an <%ae> / %cn <%ce>' origin/<default-branch>..HEAD` and
 confirm every identity is the operator's public GitHub identity, nothing
-internal. `git config user.name/user.email` fixes only FUTURE commits —
+internal. `git config user.name/user.email` fixes only future commits —
 rewrite every offending commit already on the branch (amend/rebase in the
-throwaway clone), then re-run BOTH leak-gate passes before pushing.
+throwaway clone), then re-run both leak-gate passes before pushing.
 
 Canary — run once, before trusting the gate above (a gate whose failure mode
 is silence needs a self-check): confirm it actually flags fixture lines in
@@ -220,7 +220,7 @@ printf '%s\n' 'seen in Himmel/Luna docs' | grep -inE 'HIMMEL-|#[0-9]|himmel|luna
   || { echo "LEAK GATE BROKEN — case-insensitive keyword check not firing"; exit 1; }
 ```
 
-Any hit → fix the text BEFORE any push/create (adjudicate rare false positives
+Any hit → fix the text before any push/create (adjudicate rare false positives
 — e.g. a legitimate upstream `#N` reference from step 1 — by hand).
 Attribution upstream is exactly: "found while maintaining a downstream fork" /
 "a vendored copy". The parent re-greps filed URLs + pushed commit messages
@@ -242,7 +242,7 @@ Read `scripts/upstream/upstream-file-ref/step7-roster.md` (under the primary che
 | Cherry-picking the fork commit "and cleaning the message" | The pick drags internal context and can land on moved code. Hand-apply + fresh message, always. |
 | Stripping ticket IDs by judgment, no grep | One missed `#N` or path leaks in a notification email. Run the mechanical gate. |
 | Testing only after the change | Without a clean-main baseline you can't attribute failures. Baseline → change → parity. |
-| Dupe-checking only open PRs | Closed PRs, issues, and dependabot PRs are where the dupes live. `--state all`, issues AND PRs. |
+| Dupe-checking only open PRs | Closed PRs, issues, and dependabot PRs are where the dupes live. `--state all`, issues and PRs. |
 | Auto-picking the security channel | Disclosure under the operator's identity is not retractable. Draft; operator submits. |
 | Editing straight in the throwaway clone | It's a primary checkout on main; `block-edit-on-main` refuses the first edit. Build in a linked worktree instead. |
 | Cloning `--depth 1` and pushing to the fork later | No merge base with the fork means the CR pre-push gate refuses twice. Clone full depth, or unshallow before step 6. |
