@@ -222,9 +222,10 @@ consult_pin_path() {
     p="\$(real_consult_pin_path)"
     h="\$(eval echo "~\$(PATH=/usr/bin:/bin; id -un)")"
     case "\$p" in
+        "\$h/.local/bin:"*"$tmp/"*) printf '%s\n' "$pin4152/empty" ;;
         "\$h/.local/bin:"*) printf '%s\n' "$pin4152/standin:\${p#"\$h/.local/bin:"}" ;;
         "$tmp/"*) printf '%s\n' "\$p" ;;
-        *) printf '%s\n' "$pin4152/standin" ;;
+        *) printf '%s\n' "$pin4152/empty" ;;
     esac
 }
 PIN_ENV_EOF
