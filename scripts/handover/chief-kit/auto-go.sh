@@ -17,8 +17,8 @@
 #   2. live head: the PR is OPEN, headRefOid == <head>, and its base is the default branch
 #   3. the completion contract, then ready-go.sh <pr> <head> prints READY-GO PASS (ready-check: head,
 #      CI, threads, CR-ledger ok row, trailers, ticket ids, coverage). The contract is the brief's
-#      `Completes ticket:` line, the PR body's `completes-ticket:` line and the PR body's remainder
-#      (scripts/lib/pr_remainder.py for the title's [KEY]: a `Remaining:` or `owed ->` line is a
+#      `Completes ticket:` line above `## Results` (any no wins), the PR body's `completes-ticket:` line and the PR body's remainder
+#      (scripts/lib/pr_remainder.py for the title's [KEY]: a `Remaining:` or `owed ->` line, or a list under `## Remaining`, is a
 #      remainder), judged in this order, the first match wins:
 #        - a body naming both yes and no, a body yes with a brief that says no or has no line, an
 #          unreadable remainder (no [KEY], no reader answer, an unreadable body) and a body yes
@@ -286,12 +286,12 @@ fi
 [ "$PR_BASE" = "$DEFAULT_BRANCH" ] || fail 2 "PR $PR is based on $PR_BASE, not the default branch $DEFAULT_BRANCH"
 add_check 2 pass
 
-CONTRACT=no; BRIEF=none
-BRIEF_YES_RC=0; BRIEF_NO_RC=0
-grep -qE '^> \*\*Completes ticket:\*\* yes([^A-Za-z0-9_-]|$)' "$WORKER_DOC" || BRIEF_YES_RC=$?
-grep -qE '^> \*\*Completes ticket:\*\* no([^A-Za-z0-9_-]|$)' "$WORKER_DOC" || BRIEF_NO_RC=$?
-[ "$BRIEF_YES_RC" -ne 0 ] || { CONTRACT=yes; BRIEF=yes; }
-[ "$BRIEF" = yes ] || [ "$BRIEF_NO_RC" -ne 0 ] || BRIEF=no
+BRIEF=$(sed -nE '/^## Results/q; s/^> \*\*Completes ticket:\*\* (yes|no)[[:space:]]*$/\1/p' "$WORKER_DOC" |
+    sort |
+    head -n 1)
+CONTRACT=no
+[ -n "$BRIEF" ] || BRIEF=none
+[ "$BRIEF" != yes ] || CONTRACT=yes
 BODY_VALS=$(printf '%s\n' "$PR_BODY" | tr -d '\r' | awk '
     /^[ \t]{0,3}(```|~~~)/ {
         s = $0; sub(/^[ \t]+/, "", s); c = substr(s, 1, 1); n = 0
