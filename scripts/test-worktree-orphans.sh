@@ -529,8 +529,13 @@ mkw "$RL" nott3 fix/nott3 1 "$TMP_ROOT/out-nott3" >/dev/null || exit 1
 mkw "$RL" t3s fix/t3s 1 "$TMP_ROOT/t3disk/proj/t3s" >/dev/null || exit 1
 ln -s "$TMP_ROOT/t3disk" "$TMP_ROOT/t3alias"
 printf '%s/proj/t3s/.git\n' "$TMP_ROOT/t3alias" > "$(git -C "$TMP_ROOT/t3disk/proj/t3s" rev-parse --absolute-git-dir)/gitdir"
+mkdir -p "$TMP_ROOT/t3otherdisk"
+mkw "$RL" t3p fix/t3p 1 "$TMP_ROOT/t3otherdisk/t3p" >/dev/null || exit 1
+ln -s "$TMP_ROOT/t3otherdisk" "$TMP_ROOT/t3disk/projlink"
+printf '%s/projlink/t3p/.git\n' "$TMP_ROOT/t3disk" > "$(git -C "$TMP_ROOT/t3otherdisk/t3p" rev-parse --absolute-git-dir)/gitdir"
 out=$(HOME="$LH" T3CODE_HOME="$TMP_ROOT/t3linkcode" RUN_REPO="$RL" run_wt prune)
 expect "11433b6: a T3 tree listed through a second link to the root is a T3 worktree" "$out" row_has "$out" "fix/t3s .*T3 worktree"
+expect "11433b7: a T3 tree under a project folder linked out of the root stays a T3 worktree" "$out" row_has "$out" "fix/t3p .*T3 worktree"
 expect "11433b3: a T3 tree listed by the real path of a linked ~/.t3/worktrees is a T3 worktree" "$out" row_has "$out" "fix/t3l .*T3 worktree"
 expect "11433b4: a T3 tree listed by the real path of a linked T3CODE_HOME/worktrees is a T3 worktree" "$out" row_has "$out" "fix/t3c .*T3 worktree"
 expect_not "11433b5 control: a tree outside every T3 root is not a T3 worktree" "$out" row_has "$out" "nott3.*T3 worktree"
