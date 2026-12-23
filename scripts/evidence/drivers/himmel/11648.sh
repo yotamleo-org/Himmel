@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # verify: fix
 # evidence: the Jira release and repair test suites remove every temp dir they make, and a suite that stops doing so is reported.
-# mutate: scripts/jira/src/release/repair-command.test.ts::rmSync(root, { recursive: true, force: true });
+# mutate: scripts/lint/check-test-tmp-cleanup.sh::END { finish(); exit bad }
 # not-shown: the vitest run itself; CI runs these suites (https://vitest.dev/api/#aftereach)
 set -u
 
@@ -25,4 +25,12 @@ else
     done
     [ "$n" -eq 0 ] || fail "$n suites never remove their temp root"
 fi
+
+echo "2. a suite that leaves its temp dir behind"
+w="$(mktemp -d "${TMPDIR:?}/ev-11648.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
+trap 'rm -rf "$w"' EXIT
+printf '%s\n' "const kept = mkdtempSync(join(tmpdir(), 'x-'));" > "$w/leak.test.ts" || fail "no fixture"
+bash scripts/lint/check-test-tmp-cleanup.sh "$w/leak.test.ts" > "$w/out"
+[ "$?" -eq 1 ] || fail "the leak is not reported"
+sed 's/^.*leak/   leak/' "$w/out"
 echo "EVIDENCE-CLAIM holds"
