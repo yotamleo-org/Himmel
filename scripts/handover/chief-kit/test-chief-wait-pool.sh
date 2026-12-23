@@ -81,7 +81,7 @@ case " $* " in
         [ -f "$STUB/pool.partial" ] && { printf 'LOCAL\t@@KP@@-9099\tMedium\tv1\tcut short\tfiles=z.sh\n'; exit 124; }
         [ -f "$STUB/pool.paused" ] && { cat "$STUB/pool.paused"; exit 0; }
         if [ -f "$STUB/pool.rows" ] && [ -f "$STUB/pool.intake" ]; then cat "$STUB/pool.rows"; printf '# pool=%s/7,INTAKE:3\n' "$(wc -l < "$STUB/pool.rows" | tr -d ' ')"; if [ -s "$STUB/pool.intake" ]; then cat "$STUB/pool.intake"; else echo '# intake 3 for v1: @@KP@@-901 @@KP@@-902 @@KP@@-905'; fi
-        elif [ -f "$STUB/pool.rows" ]; then cat "$STUB/pool.rows"; printf '# pool=%s/7,LOW\n' "$(wc -l < "$STUB/pool.rows" | tr -d ' ')"
+        elif [ -f "$STUB/pool.rows" ]; then cat "$STUB/pool.rows"; printf '# pool=%s/%s,LOW\n' "$(wc -l < "$STUB/pool.rows" | tr -d ' ')" "$(cat "$STUB/pool.top" 2>/dev/null || echo 7)"
         else printf '# pool=0/7,LOW\nPOOL-EMPTY\n'; fi
         case " $* " in *" --dispositions "*) [ ! -f "$STUB/dispositions" ] || cat "$STUB/dispositions" ;; esac ;;
     *) [ ! -f "$STUB/pass2.fail" ] || exit 1  # a failed second pass
@@ -1267,13 +1267,14 @@ for n in $(seq 9401 9425); do
 done
 printf '# pool-owed %s-9430 proof\n# pool-gated %s-9431 gate\n# pool-done-candidate %s-9432 merged\n' "$KP" "$KP" "$KP" >> "$STUB/pool.rows"
 printf '\n## Results\n' >> "$WORK/park25.md"
+echo 50 > "$STUB/pool.top"
 I="$(new_inbox park25)"
 timeout 8 bash "$WAIT" "$I" --doc "$WORK/park25.md" --workers N1.md > "$WORK/park25.out" 2>/dev/null  # gnu-ok: Linux-only kit; pipefail-ok: none set
 check "10882: 24 parked and 1 waiting key read dispatchable=1" "WAKE pool-unresolved capacity=UNDERFILLED:7 pool=25/0/24/1 dispatchable=1 keys=${KP}-9425" "$(head -n1 "$WORK/park25.out")"
 I="$(new_inbox park25-nolines)"
 timeout 8 bash "$WAIT" "$I" --doc "$WORK/k9181-open.md" --workers N1.md > "$WORK/park25n.out" 2>/dev/null  # gnu-ok: Linux-only kit; pipefail-ok: none set
 check "10882 negative control: with no disposition line all 25 rows stay counted" "1" "$(head -n1 "$WORK/park25n.out" | grep -c ' dispatchable=25 ')"
-rm -f "$STUB/pool.rows" "$STUB/dispositions"
+rm -f "$STUB/pool.rows" "$STUB/dispositions" "$STUB/pool.top"
 
 mkdir -p "$STUB/nopy"
 printf '#!/bin/sh\nexit 1\n' > "$STUB/nopy/python3"

@@ -24,7 +24,7 @@ cat > "$stub/dispatch.sh" <<'EOF'
 case " $* " in
     *" --priority-pool-only "*)
         for n in $(seq 9401 9425); do printf 'RESUME\tDEMO-%s\tMedium\tv1\trow\tfiles=p%s.sh\n' "$n" "$n"; done
-        printf '# pool-owed DEMO-9430 proof\n# pool=25/7\n'
+        printf '# pool-owed DEMO-9430 proof\n# pool=25/50\n'
         case " $* " in *" --dispositions "*) for n in $(seq 9401 9425); do printf '# disposition DEMO-%s listed RESUME\n' "$n"; done ;; esac ;;
 esac
 EOF
@@ -66,10 +66,10 @@ check() {
 
 echo "== 24 rows parked, one waiting"
 check one-waiting 9424 'dispatchable=1 keys=DEMO-9425'
-echo "== all 25 rows parked: the underfilled fleet still wakes"
-check all-parked 9425 'dispatchable=0'
 echo "== no pool-disposition line: every row counts"
 check none-parked 0 'dispatchable=25'
+echo "== all 25 rows parked: the underfilled fleet still wakes"
+check all-parked 9425 'dispatchable=0'
 
 if [ -z "$bad" ]; then
     echo "EVIDENCE-CLAIM holds"
