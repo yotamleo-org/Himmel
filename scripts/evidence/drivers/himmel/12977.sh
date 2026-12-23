@@ -13,7 +13,7 @@ trap 'rm -rf "$work"' EXIT
 fails=""
 
 cd "$work" || exit 2
-git init -q . && git config user.email t@example.invalid && git config user.name t || exit 2
+git init -q . && git config user.email none && git config user.name t || exit 2
 printf '1.1.2\n' > VERSION
 
 check() {
