@@ -7,7 +7,7 @@ import { renderWorkflow, parseWorkflowRoute } from "/workflow.js";
 import { renderCost, sizeBars } from "/cost.js";
 import { renderSoaks } from "/soaks.js";
 import { statusPage } from "/status-page.js";
-import { bellPanel, loadNeeds, openNotes, settingsPanel } from "/status-notes.js";
+import { bellPanel, loadNeeds, newAsks, settingsPanel } from "/status-notes.js";
 import { renderAgentSetup } from "/agent-setup.js";
 import { apiRolesDraft, renderConfigure as render } from "/setup.js";
 import { renderShift } from "/shift.js";
@@ -91,7 +91,7 @@ let costModel = null, costErr = false, costGen = 0;
 let agentSetup = null, agentSetupErr = false, agentSetupGen = 0;
 const costView = { open: [] };
 let soaksModel = null, soaksErr = false, soaksGen = 0;
-let statusPageOf = null, needs = 0, linksOf = null;
+let statusPageOf = null, linksOf = null;
 const PAGES = [
   { id: "config", label: "Configure", needsFeed: false, refreshFeed: true, render: (f) => withLoginButton(render(f, { tile: state.tile, setup, state, msgs: setupMsgs, verify })), onVisit: () => { if (!state.vm || !state.vm.data) loadVm(); if (!state.reviewGate || !state.reviewGate.data) loadReviewGate(); if (!state.apiRoles || !state.apiRoles.data) loadApiRoles(); if (!state.graph || !state.graph.data) loadGraphChoices(); if (!state.fleetCap || !state.fleetCap.data) loadFleetCap(); if (!state.reports || !state.reports.data) loadReportSettings(); loadSetup(); } },
   { id: "health", label: "Health", needsFeed: false, refreshFeed: true, render: (f) => pageBar() + healthPage(f), onVisit: () => { if (!health) loadHealth(); loadProjects(); } },
@@ -170,18 +170,16 @@ addEventListener("hashchange", route);
 route();
 const bar = barControls({
   icons: $("#w21-icons"), tools: $("#w21-tools"), pop: $("#w21-pop"), storage: themeStore, token: () => token,
-  notes: { openNotes, loadNeeds, bellPanel, settingsPanel }, onStatus: () => currentPage.id === "status",
-  onCount: (n) => { if (n !== needs) { needs = n; renderPages(); } },
+  notes: { newAsks, loadNeeds, bellPanel, settingsPanel }, onStatus: () => currentPage.id === "status",
 });
 loadSources();
 loadLayers(landing ? currentPage.id : null);
 
 function renderPages() {
   const dots = { fleet: fleetDot(fleet.data, fleet.error), health: healthDot(verdict(feed, health)) };
-  const waiting = shift && shift.state === "open" ? shift.waiting.length : 0;
   const left = linksOf === currentPage.id ? $("#pages .w21-links")?.scrollLeft : undefined;
   linksOf = currentPage.id;
-  $("#pages").innerHTML = railMarkup({ token, current: currentPage.id, sources, layers, dots, waiting, needs, theme });
+  $("#pages").innerHTML = railMarkup({ token, current: currentPage.id, sources, layers, dots, theme });
   scrollLinks($("#pages .w21-links"), left);
 }
 
