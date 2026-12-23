@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # evidence: hooks of one session verified at the same time after main moved them are all allowed, and a tampered one is still denied.
-# not-shown: a pull under live sessions, a VM, Windows and macOS, the adoption of unpinned sourced libs
-# mutate: scripts/hooks/hook-integrity.js:467
+# verify: fix
+# mutate: scripts/hooks/hook-integrity.js::return repinBasis(current, relPath) === basis ? write(current) : RECORD_MOVED;
+# not-shown: a pull under live Claude Code sessions (https://docs.claude.com/en/docs/claude-code/hooks), a VM, Windows and macOS, the adoption of unpinned sourced libs
 set -u
 
 tree=$PWD
