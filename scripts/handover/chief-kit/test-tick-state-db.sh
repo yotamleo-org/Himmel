@@ -359,12 +359,14 @@ POOL
     cat > "$SCR/tk8-pool4.old" <<'POOL'
     elif grep -q -E '^# (quota-pause|gh-stall) ' "$pd_base.rows" 2>/dev/null; then
 POOL
+    printf '%s\n' 'the open tickets with no version and not in Backlog, and the High or Highest tickets in a version later' > "$SCR/tk8-pool5.new"
+    printf '%s\n' 'the open tickets with no version and no backlog label, and the High or Highest tickets in a version later' > "$SCR/tk8-pool5.old"
 }
 tk8_unpool() {
     python3 -I -c '
 import sys
 text = open(sys.argv[1], encoding="utf-8").read()
-for n in "1234":
+for n in "12345":
     new, old = (open(sys.argv[2] + n + ext, encoding="utf-8").read().rstrip("\n") for ext in (".new", ".old"))
     text = text.replace(new, old, 1)
 sys.stdout.write(text)
@@ -453,6 +455,8 @@ adjacent unsigned doc edit' "$SUT" > "$SCR/tk8-mut-doc.sh"
         ok 'TK8 a moved armed-refused verbose line moves the armed-refused digest' "$(tk8_armref_caught "$SCR/tk8-mut-mv.sh")"
         sed 's/elif \[ "\$rc" -eq 124 \]/elif [ "$rc" -eq 125 ]/' "$SUT" > "$SCR/tk8-mut-pool.sh"
         same 'TK8 an edit inside the capped-pool-pass line is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-pool.sh" | grep -c '^@@')" 3
+        sed 's/with no version and not in Backlog, and the High/with no version and in Backlog, and the High/' "$SUT" > "$SCR/tk8-mut-unplaced.sh"
+        same 'TK8 another edit on the unplaced help line is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-unplaced.sh" | grep -c '^@@')" 3
         sed 's/,labels,mergeable --jq/,labels --jq/' "$SUT" > "$SCR/tk8-mut-half.sh"
         same 'TK8 a conflict count with no mergeable field is a third hunk' "$(tk8_diff "$BASE_SUT" "$SCR/tk8-mut-half.sh" | grep -c '^@@')" 3
     else

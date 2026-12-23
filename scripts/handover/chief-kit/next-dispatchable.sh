@@ -3227,7 +3227,7 @@ def intake_keys():
     return sorted((i['key'] for i in issues.values()
                    if not i['ver'] and i['type'] not in ('Epic', 'Sub-task') and not done_key(i['key']) and not platform_dropped(i)
                    and not any(l.startswith('residual-depth-') for l in i['labels'])
-                   and 'backlog' not in i['labels']
+                   and not (i['status'].lower() == 'backlog' or (i['status'].lower() == 'to do' and 'backlog' in i['labels']))
                    and not any(l.startswith('proposed-') and l != 'proposed-' + str(first_ver) for l in i['labels'])
                    and ('operator-directed' in i['labels'] or (i['type'] == 'Bug' and PRIO.get(i['prio'], 5) <= 1)
                         or (first_ver is not None and 'scope-' + first_ver in i['labels']) or i['key'] in owner
