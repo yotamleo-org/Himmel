@@ -1227,8 +1227,6 @@ class JsValues:
                     j += 1
                 if self.text(j) == "=":
                     self.decls.setdefault(tokens[k + 1][1], []).append(j + 1)
-            elif tk == "id" and self.mark(k + 1) == "=" and self.mark(k + 2) not in ("=", ">") and self.text(k - 1) not in (".", "const", "let", "var"):
-                self.decls.setdefault(v, []).append(k + 2)
             elif tk == "id" and self.text(k + 1) == "." and self.text(k + 2) == "cwd" and self.text(k + 3) == "=" and self.text(k + 4) != "=":
                 self.options.add(v)
 
