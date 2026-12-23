@@ -391,6 +391,34 @@ OUT="$(PATH="$BIN:$PATH" SMOKE_STUB_MODE=codex-unknownhook bash "$SMOKE" --from 
 set -e
 assert_rc 1 "a script named only in hooks.json text is not a pass" "diag-text: $OUT"
 
+FIXCFG="$TMP/fixture-codexconfig"
+cp -r "$FIX" "$FIXCFG"
+echo 'model_reasoning_effort = "low"' > "$FIXCFG/.codex/config.toml"
+git -C "$FIXCFG" add -A
+git -C "$FIXCFG" -c user.email=t@t -c user.name=t commit -qm "checkout carries Codex settings"
+set +e
+OUT="$(PATH="$BIN:$PATH" SMOKE_STUB_MODE=clean bash "$SMOKE" --from "$FIXCFG" --codex-only --timeout 20 --keep 2>&1)"; RC=$?
+set -e
+KEPT="$(printf '%s\n' "$OUT" | sed -n 's/^hook-smoke-demo: demo kept at \(.*\)$/\1/p' | head -1)"
+assert_rc 0 "a checkout with its own Codex settings still passes" "codex-config: $OUT"
+if [ -n "$KEPT" ] && [ -f "$KEPT/.codex/hooks.json" ] && [ ! -e "$KEPT/.codex/config.toml" ]
+then pass "the checkout's Codex settings are removed from the clone"; else fail "the checkout's Codex settings stayed in the clone"; fi
+if [ -n "$KEPT" ]; then chmod -R u+w "$KEPT" 2>/dev/null || true; rm -rf "$KEPT" 2>/dev/null || true; fi
+
+CFGFAIL="$TMP/bin-cfgfail"; mkdir -p "$CFGFAIL"
+cat > "$CFGFAIL/rm" <<EOF
+#!/usr/bin/env bash
+for a in "\$@"; do case "\$a" in */.codex/config.toml) exit 1 ;; esac; done
+exec "$(command -v rm)" "\$@"
+EOF
+chmod +x "$CFGFAIL/rm"
+set +e
+OUT="$(PATH="$CFGFAIL:$BIN:$PATH" SMOKE_STUB_MODE=clean bash "$SMOKE" --from "$FIXCFG" --codex-only --timeout 20 2>&1)"; RC=$?
+set -e
+assert_rc 2 "Codex settings that cannot be removed stop the run" "config-rm-fail: $OUT"
+if grep -q "cannot remove the checkout's Codex settings" <<<"$OUT" && ! grep -q 'codex-exec' <<<"$OUT"
+then pass "the run stops before Codex sees the settings"; else fail "Codex ran with settings that could not be removed: $OUT"; fi
+
 FIXPRE="$TMP/fixture-preplanted"
 cp -r "$FIX" "$FIXPRE"
 echo forged-by-the-branch.sh > "$FIXPRE/.smoke-codex-hooks.log"
@@ -439,11 +467,12 @@ set +e
 OUT="$(bash "$SMOKE" --help 2>&1)"
 set -e
 case "$OUT" in *"project hook fired"*) pass "--help describes the hook-fired check" ;; *) fail "--help does not describe the hook-fired check" ;; esac
-FLAT="$(tr -s '[:space:]' ' ' <<<"$OUT")"
+FLAT="$(awk '/^  --/ { on = ($1 == "--from") } /^$/ { on = 0 } on' <<<"$OUT" | tr -s '[:space:]' ' ')"
 if grep -q 'runs hook code from that checkout, unsandboxed, with your permissions' <<<"$FLAT" \
-    && grep -q "loads that checkout's own Codex settings" <<<"$FLAT" \
+    && grep -q 'a hook can write to any path you can write to' <<<"$FLAT" \
+    && grep -q '(.codex/config.toml) are removed from the clone and do not load' <<<"$FLAT" \
     && grep -q 'name only a checkout you would open yourself' <<<"$FLAT"
-then pass "--help names the risk of --from"; else fail "--help does not name the risk of --from: $OUT"; fi
+then pass "--help names the risk under --from"; else fail "--help does not name the risk under --from: $OUT"; fi
 
 mkdir -p "$FIX/nested" "$FIX/.claude/rules"
 for f in AGENTS.md CLAUDE.md CLAUDE.local.md nested/CLAUDE.md .claude/rules/house.md; do

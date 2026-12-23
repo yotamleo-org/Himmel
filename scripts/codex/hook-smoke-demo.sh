@@ -7,7 +7,7 @@
 # and nothing in the transcript says so. The unit suites cover each adapter in
 # isolation; nothing proved that a REAL session still starts, runs a tool call
 # and stops with zero hook failures. This is that proof, and it runs on a THROW-
-# AWAY clone so a broken hook set can never touch the real checkout.
+# AWAY clone, where the demo makes its own edits. That clone is not a sandbox.
 #
 # Three workers (each independently skippable when its binary is absent):
 #   codex-exec     `codex exec` with a trivial read-only prompt -> exit 0, DONE
@@ -34,9 +34,9 @@
 #
 # TRUST BOUNDARY - read this before pointing --from anywhere. Running the hook
 # chain IS the job, so every worker executes the hook commands of the checkout it
-# was given, unsandboxed, on this host. The disposable clone protects the real
-# CHECKOUT from a broken hook set; it is not a sandbox and never claimed to be
-# one. Point --from only at a branch you would open interactively - the same
+# was given, unsandboxed, on this host. The demo makes its own edits only in
+# the disposable clone; it is not a sandbox, and a hook can write to any path
+# you can write to. Point --from only at a branch you would open - the same
 # bar as `cd`-ing into that worktree and starting a session there. The one
 # place this script does refuse to trust the branch is the agent prompt: it
 # tells the agent to read the runner-authored DEMO-PROJECT.md, never a tracked
@@ -66,8 +66,10 @@ Usage: hook-smoke-demo.sh [--from <repo-or-worktree>] [--keep] [--timeout <sec>]
   --from PATH     Clone this checkout instead of the primary (smoke a branch
                   before it merges). Default: the repo this script lives in.
                   WARNING: this runs hook code from that checkout, unsandboxed,
-                  with your permissions, and loads that checkout's own Codex
-                  settings: name only a checkout you would open yourself.
+                  with your permissions: a hook can write to any path you can
+                  write to. The checkout's own Codex settings
+                  (.codex/config.toml) are removed from the clone and do not
+                  load. So name only a checkout you would open yourself.
   --keep          Keep the demo dir for post-mortem (default: remove it).
   --timeout SEC   Per-agent-worker timeout (default 180).
   --codex-only    Skip the two Claude workers.
@@ -142,6 +144,8 @@ git clone --local --no-hardlinks --quiet "$FROM" "$DEMO" 2>&1 \
 find "$DEMO" \( -name 'CLAUDE.md' -o -name 'CLAUDE.local.md' \
     -o -name 'AGENTS.md' -o -name 'AGENTS.local.md' \) -type f -delete 2>/dev/null || true
 rm -r -f "$DEMO/.claude/rules" 2>/dev/null || true
+[ -L "$DEMO/.codex" ] || rm -f "$DEMO/.codex/config.toml" \
+    || { echo "hook-smoke-demo: cannot remove the checkout's Codex settings from the clone" >&2; exit 2; }
 rm -r -f "$DEMO"/.smoke-* "$DEMO/DEMO-PROJECT.md" \
     || { echo "hook-smoke-demo: cannot clear the scratch paths in the clone" >&2; exit 2; }
 

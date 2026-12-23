@@ -115,11 +115,13 @@ bash scripts/codex/hook-smoke-demo.sh --codex-only --keep   # one harness, keep 
 ```
 
 `--from` runs hook code from that checkout, unsandboxed, with your permissions,
-and Codex also loads that checkout's own Codex settings. Name only a checkout you
-would open yourself.
+and a hook can write anywhere you can. The demo removes the checkout's
+`.codex/config.toml` from the clone, so its own Codex settings do not load. Name
+only a checkout you would open yourself.
 
-It clones the checkout under test into a throwaway dir under the scratch root —
-so a broken hook set can never touch the real checkout — and runs three checks:
+It clones the checkout under test into a throwaway dir under the scratch root
+and makes its own edits only there. That clone is not a sandbox: a hook can write
+to any path you can write to. It runs three checks:
 
 | check | what it proves |
 |---|---|
@@ -172,9 +174,9 @@ Three non-obvious things the runner depends on, in both directions:
   smoke.
 - **`--from` is a trust boundary.** Running the hook chain *is* the job, so
   every check executes the target checkout's hook commands unsandboxed on this
-  host. The disposable clone protects the real *checkout* from a broken hook
-  set; it is not a sandbox. Point `--from` only at a branch you would open
-  interactively. Two things the branch is deliberately *not* trusted with: the
+  host. The demo makes its own edits only in the disposable clone; it is not a
+  sandbox, and a hook can write to any path you can write to. Point `--from` only
+  at a branch you would open interactively. Two things the branch is deliberately *not* trusted with: the
   prompt names the runner-authored `DEMO-PROJECT.md` rather than a tracked file,
   and `AGENTS.md` / `CLAUDE.md` are stripped from the clone (both harnesses
   auto-load them, and they have nothing to do with the hook chain). The clone
