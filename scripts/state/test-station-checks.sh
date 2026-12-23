@@ -1,0 +1,185 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2016,SC2034
+# Promise: the station checks report each finding once through chief_first_alert, again only when it changes or returns, treat an unreadable check as a finding, retry a failed delivery, and never let one check stop another.
+set -u
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+CHECKS="$HERE/station-checks.sh"
+TMP="$(mktemp -d "${TMPDIR:?}/station-checks-test.XXXXXX")" || { echo "test-station-checks: mktemp -d failed" >&2; exit 1; }
+trap 'rm -rf "$TMP"' EXIT
+
+PASS=0; FAIL=0
+pass() { PASS=$((PASS + 1)); echo "PASS $1"; }
+fail() { FAIL=$((FAIL + 1)); echo "FAIL $1"; }
+check() { if eval "$2"; then pass "$1"; else fail "$1"; fi; }
+
+[ -f "$CHECKS" ] || { fail "station-checks.sh is present"; echo "station-checks: $PASS passed, $FAIL failed"; exit 1; }
+
+STUB="$TMP/stub"; mkdir -p "$STUB" "$TMP/home"
+export HOME="$TMP/home"
+
+cat >"$STUB/alert-lib.sh" <<EOF
+chief_first_alert() {
+    [ "\${STUB_ALERT_RC:-0}" = 0 ] || { echo failed; return 1; }
+    printf '%s\t%s\t%s\n' "\$1" "\$2" "\$3" >>"$TMP/sent"
+    echo chief
+}
+EOF
+: >"$STUB/no-function.sh"
+cat >"$STUB/gh" <<EOF
+#!/usr/bin/env bash
+echo "\$*" >>"$TMP/gh.calls"
+[ -z "\${STUB_GH_HANG:-}" ] || exec sleep 30
+[ "\${STUB_GH_RC:-0}" = 0 ] || exit "\$STUB_GH_RC"
+cat "$TMP/runs" 2>/dev/null || :
+EOF
+cat >"$STUB/postmortem" <<EOF
+#!/usr/bin/env bash
+echo "\$* max=\${RED_MAIN_MAX_RUNS:-} state=\${RED_MAIN_STATE:-}" >>"$TMP/pm.calls"
+cat "$TMP/pm.out" 2>/dev/null || :
+EOF
+cat >"$STUB/stall" <<EOF
+#!/usr/bin/env bash
+echo "\$*" >>"$TMP/stall.calls"
+[ "\${STUB_STALL_RC:-0}" = 0 ] || { echo 'STALL-UNKNOWN gh failed'; exit 3; }
+cat "$TMP/stalls" 2>/dev/null || :
+echo 'STALL-SUMMARY stuck=0 queue=0'
+EOF
+cat >"$STUB/vmlease" <<EOF
+#!/usr/bin/env bash
+echo "\$*" >>"$TMP/vm.calls"
+mkdir -p "\$HOME/.himmel/vm/leases"
+case "\${STUB_VM_MODE:-ok}" in
+    stale) exit 0 ;;
+    unreadable) { date +%s; echo unreadable; } >"\$HOME/.himmel/vm/leases/.tick.last"; exit 4 ;;
+    skipped) { date +%s; echo skipped; } >"\$HOME/.himmel/vm/leases/.tick.last"; exit 5 ;;
+esac
+{ date +%s; echo "vms="; echo "vmorphan=\$(cat "$TMP/orphans" 2>/dev/null)"; } >"\$HOME/.himmel/vm/leases/.tick.last"
+EOF
+cat >"$STUB/gcloud" <<EOF
+#!/usr/bin/env bash
+echo "\$*" >>"$TMP/gcloud.calls"
+[ "\${STUB_GCP_RC:-0}" = 0 ] || exit "\$STUB_GCP_RC"
+cat "$TMP/machines" 2>/dev/null || echo '[]'
+EOF
+chmod +x "$STUB"/*
+
+export STATION_CHECK_STATE_DIR="$TMP/state" STATION_CHECK_GH="$STUB/gh" STATION_CHECK_POSTMORTEM="$STUB/postmortem" \
+    STATION_CHECK_STALL="$STUB/stall" STATION_CHECK_VMLEASE="$STUB/vmlease" GCLOUD="$STUB/gcloud" \
+    STATION_CHECK_ALERT_LIB="$STUB/alert-lib.sh" GCP_WORKER_PROJECT=example-project
+
+reset() { rm -rf "$TMP/state" "$HOME/.himmel"; rm -f "$TMP"/{sent,runs,stalls,orphans,machines,pm.out,pm.calls,gh.calls,vm.calls,gcloud.calls,stall.calls}; : >"$TMP/sent"; }
+run() { bash "$CHECKS" run --repo "$TMP" >"$TMP/run.out" 2>&1; }
+sent() { wc -l <"$TMP/sent" | tr -d ' '; }
+last() { tail -n 1 "$TMP/sent" | cut -f3; }
+ago() { date -u -d "$1 ago" '+%Y-%m-%dT%H:%M:%SZ'; }
+machine() { printf '[{"name":"%s","zone":"z/us-central1-a","lastStartTimestamp":"%s","labels":{"himmel-worker":"proofing"}}]\n' "$1" "$2" >"$TMP/machines"; }
+
+reset
+run; rc=$?
+check "all well: exit 0 and nothing sent" '[ "$rc" = 0 ] && [ "$(sent)" = 0 ]'
+
+reset; printf '900\tabcdef1234567\tfailure\n899\tbbbb\tsuccess\n' >"$TMP/runs"
+run
+check "a red main run is reported in plain words" '[ "$(sent)" = 1 ] && last | grep -q "^Main is red: CI run 900 failed at commit abcdef123"'
+run
+check "the same red run stays silent" '[ "$(sent)" = 1 ]'
+check "the why-lines are asked for once per red run, one run, with its own seen file" '[ "$(wc -l <"$TMP/pm.calls")" = 1 ] && grep -q "max=1 state=$TMP/state/" "$TMP/pm.calls"'
+printf '901\tcccc00000000\tfailure\n900\tabcdef1234567\tfailure\n' >"$TMP/runs"
+echo 'red-main run 901 #5 scripts/x/test-x.sh suite in its impacted list: no' >"$TMP/pm.out"
+run
+check "a new red run is reported, then its why-line" '[ "$(sent)" = 3 ] && last | grep -q "red-main run 901 #5"'
+rm -f "$TMP/pm.out"; run
+check "a delivered why-line is not sent again" '[ "$(sent)" = 3 ]'
+printf '902\tdddd\tsuccess\n901\tcccc00000000\tfailure\n' >"$TMP/runs"; run
+check "a green main sends nothing" '[ "$(sent)" = 3 ]'
+
+reset; export STUB_GH_RC=1; run; run
+check "two failed readings stay silent" '[ "$(sent)" = 0 ]'
+run
+check "the third failed reading is a finding" '[ "$(sent)" = 1 ] && last | grep -q "could not be read 3 times in a row"'
+run
+check "the unreadable finding is sent once" '[ "$(sent)" = 1 ]'
+unset STUB_GH_RC; run; export STUB_GH_RC=1; run; run; run
+check "unreadable again after a good reading is reported again" '[ "$(sent)" = 2 ]'
+unset STUB_GH_RC
+
+reset; printf '900\tabc\tfailure\n' >"$TMP/runs"
+STUB_ALERT_RC=1 run
+check "a failed delivery sends nothing" '[ "$(sent)" = 0 ]'
+run
+check "a failed delivery is tried again" '[ "$(sent)" = 1 ]'
+reset; printf '900\tabc\tfailure\n' >"$TMP/runs"
+STATION_CHECK_ALERT_LIB="$STUB/no-function.sh" run
+check "a missing delivery function is logged and nothing is marked" '[ "$(sent)" = 0 ] && grep -q "chief_first_alert is not available" "$TMP/run.out"'
+run
+check "the finding is delivered once the function exists" '[ "$(sent)" = 1 ]'
+
+reset; printf 'STALL 7 conflict - mergeStateStatus=DIRTY head=abc123456 action=merge\n' >"$TMP/stalls"
+run; run
+check "a stuck pull request is reported once" '[ "$(sent)" = 1 ] && last | grep -q "Pull request 7 is stuck: it conflicts with main"'
+check "pr-stall runs without --notify" '! grep -q -- "--notify" "$TMP/stall.calls"'
+printf 'STALL 7 conflict - mergeStateStatus=DIRTY head=def000000 action=merge\n' >"$TMP/stalls"; run
+check "a changed pull request is reported" '[ "$(sent)" = 2 ]'
+printf 'STALL 9 ci-slow - 2 check(s) in flight, oldest 50m queue=1\n' >"$TMP/stalls"; run
+printf 'STALL 9 ci-slow - 2 check(s) in flight, oldest 65m queue=4\n' >"$TMP/stalls"; run
+check "a growing age is not a change" '[ "$(sent)" = 3 ]'
+: >"$TMP/stalls"; run; printf 'STALL 9 ci-slow - 2 check(s) in flight, oldest 50m queue=1\n' >"$TMP/stalls"; sleep 1; run
+check "a finding that was gone and came back is reported with a new key" '[ "$(sent)" = 4 ] && [ "$(cut -f1 "$TMP/sent" | sort -u | wc -l)" = 4 ]'
+STUB_STALL_RC=1 run; STUB_STALL_RC=1 run; STUB_STALL_RC=1 run
+check "an unreadable pull request list is a finding" 'last | grep -q "stuck pull request check could not be read 3 times"'
+before="$(sent)"; run
+check "a failed reading did not forget the old finding" '[ "$(sent)" = "$before" ]'
+reset; for n in 1 2 3 4 5 6 7; do echo "STALL $n idle - no update for 5h"; done >"$TMP/stalls"
+run
+check "one run sends at most five findings of a check" '[ "$(sent)" = 5 ]'
+run
+check "the rest go out on the next run" '[ "$(sent)" = 7 ]'
+
+reset; echo 'himmel-bvl-1:nolease:12m' >"$TMP/orphans"
+run; echo 'himmel-bvl-1:nolease:27m' >"$TMP/orphans"; run
+check "a forgotten VirtualBox machine is reported once" '[ "$(sent)" = 1 ] && last | grep -q "VirtualBox machine himmel-bvl-1 is running with no owner"'
+check "the VM check only ticks" '[ "$(sort -u "$TMP/vm.calls")" = tick ]'
+: >"$TMP/orphans"; run; echo 'himmel-bvl-1:nolease:5m' >"$TMP/orphans"; sleep 1; run
+check "it is reported again after it was gone" '[ "$(sent)" = 2 ]'
+reset; echo 'himmel-ar-1:unknown' >"$TMP/orphans"; run; run
+check "one machine of unknown state waits" '[ "$(sent)" = 0 ]'
+run
+check "a machine of unknown state is reported after three readings" '[ "$(sent)" = 1 ] && last | grep -q "himmel-ar-1"'
+reset; echo 'himmel-ar-2:unknown' >"$TMP/orphans"; run; STUB_VM_MODE=unreadable run
+check "a failed reading does not send a finding that is still waiting" '[ "$(sent)" = 0 ]'
+for mode in unreadable skipped stale; do
+    reset; [ "$mode" != stale ] || { mkdir -p "$HOME/.himmel/vm/leases"; printf '1\nvms=\nvmorphan=\n' >"$HOME/.himmel/vm/leases/.tick.last"; }
+    export STUB_VM_MODE="$mode"; run; run; run
+    check "a $mode VirtualBox reading is never all well" '[ "$(sent)" = 1 ] && last | grep -q "VirtualBox machine check could not be read"'
+done
+export STUB_VM_MODE=unreadable; machine himmel-old "$(ago '2 hours')"; reset; machine himmel-old "$(ago '2 hours')"; run
+check "Google is checked when VirtualBox cannot be read" '[ "$(sent)" = 1 ] && last | grep -q "Google machine himmel-old"'
+unset STUB_VM_MODE
+
+reset; machine w1 "$(ago '50 minutes')"; run
+check "a Google machine up past the limit is named with its age" '[ "$(sent)" = 1 ] && last | grep -Eq "Google machine w1 \(us-central1-a\) has been running for (50|51) minutes"'
+sleep 1; run
+check "the same Google machine stays silent" '[ "$(sent)" = 1 ]'
+machine w1 "$(ago '55 minutes')"; run
+check "a restarted Google machine is reported again" '[ "$(sent)" = 2 ]'
+reset; machine w2 "$(ago '10 minutes')"; run
+check "a young Google machine is silent" '[ "$(sent)" = 0 ]'
+check "Google is only listed, in the named project" '! grep -qv "^compute instances list --project=example-project " "$TMP/gcloud.calls"'
+reset; export STUB_GCP_RC=1; run; run; run
+check "an unreadable Google list is a finding" '[ "$(sent)" = 1 ] && last | grep -q "Google machine check could not be read"'
+unset STUB_GCP_RC
+reset; echo 'himmel-bvl-1:dead:3m' >"$TMP/orphans"; STUB_GCP_RC=1 run
+check "VirtualBox is checked when Google cannot be read" '[ "$(sent)" = 1 ]'
+reset; GCP_WORKER_PROJECT='' run; GCP_WORKER_PROJECT='' run; GCP_WORKER_PROJECT='' run
+check "no Google project is unreadable, not all well" '[ "$(sent)" = 1 ] && [ ! -e "$TMP/gcloud.calls" ]'
+
+reset; echo 'himmel-bvl-1:dead:3m' >"$TMP/orphans"; machine w3 "$(ago '2 hours')"
+t0=$SECONDS; STUB_GH_HANG=1 STATION_CHECK_LIMIT=2 run
+check "a hanging check is cut off and the later checks still report" '[ "$(sent)" = 2 ] && [ $((SECONDS - t0)) -lt 20 ]'
+
+bash "$CHECKS" bogus >/dev/null 2>&1; rc=$?
+check "an unknown verb exits 1" '[ "$rc" = 1 ]'
+
+echo "station-checks: $PASS passed, $FAIL failed"
+[ "$FAIL" -eq 0 ]

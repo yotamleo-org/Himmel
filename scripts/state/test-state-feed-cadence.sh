@@ -121,6 +121,16 @@ check "a failing plan index refresh exits 1" '[ "$rc" = 1 ]'
 STATE_FEED_PLAN_DIR="$TMP/no-plan" bash "$CAD" run-hourly --repo "$TMP" >"$TMP/h1.out" 2>&1; rc=$?
 check "no plan directory skips the index with a warning and exits 0" '[ "$rc" = 0 ] && grep -q "plan index skipped" "$TMP/h1.out"'
 check "arm installed the hourly chores entry beside the feed" 'grep -q "^17 \* \* \* \* .*# HIMMEL-StateChores" "$TMP/tab"'
+check "arm installed the station checks entry, every 15 minutes" 'grep -q "^\*/15 \* \* \* \* .*state-checks-cadence.sh.*# HIMMEL-StateChecks" "$TMP/tab"'
+bash "$CAD" arm --force >/dev/null 2>&1
+check "a forced second arm does not double the checks entry" '[ "$(grep -c "# HIMMEL-StateChecks" "$TMP/tab")" = 1 ]'
+bash "$CAD" status >"$TMP/st2.out" 2>&1
+check "status reads the checks entry" 'grep -q "^ARMED      HIMMEL-StateChecks (\*/15 " "$TMP/st2.out"'
+printf '#!/usr/bin/env bash\necho "$*" >>"%s/checks.calls"\nexit "${STUB_CHECKS_RC:-0}"\n' "$TMP" >"$STUB/checks"
+STATE_FEED_CHECKS="$STUB/checks" bash "$CAD" run-checks --repo "$TMP" >/dev/null 2>&1; rc=$?
+check "run-checks runs the station checks on the repo" '[ "$rc" = 0 ] && grep -q "^run --repo $TMP$" "$TMP/checks.calls"'
+STUB_CHECKS_RC=1 STATE_FEED_CHECKS="$STUB/checks" bash "$CAD" run-checks --repo "$TMP" >/dev/null 2>&1; rc=$?
+check "failing station checks exit 1 and raise an alert" '[ "$rc" = 1 ] && grep -q "the station checks failed" "$CADENCE_ALERT_FILE"'
 
 rm -f "$TMP/observe.args"
 check "negative control: with nothing running, observe is never called" '[ ! -e "$TMP/observe.args" ]'
@@ -136,6 +146,7 @@ check "arm from a root without the script exits 2 and leaves the entry alone" '[
 bash "$CAD" disarm --dry-run >/dev/null 2>&1
 check "disarm --dry-run keeps the entry" 'grep -q "# HIMMEL-StateFeed" "$TMP/tab"'
 bash "$CAD" disarm >/dev/null 2>&1; rc=$?
+check "disarm removes the checks entry and its runner" '! grep -q "# HIMMEL-StateChecks" "$TMP/tab" && [ ! -e "$TMP/runner/state-checks-cadence.sh" ]'
 check "disarm removes the entry and the runner" '[ "$rc" = 0 ] && ! grep -q "# HIMMEL-StateFeed" "$TMP/tab" && [ ! -e "$TMP/runner/state-feed-cadence.sh" ]'
 bash "$CAD" disarm >"$TMP/dis1.out" 2>&1; rc=$?
 check "disarm with nothing armed is a no-op that exits 0" '[ "$rc" = 0 ] && grep -q "nothing armed" "$TMP/dis1.out"'

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: one state-feed pass reads the open PRs into observe.sh with --ingest-now and no chief document, releases expired holds even when the feed fails, and exits 1 on a failed feed; arm installs one every-5-minutes crontab entry and disarm removes it.
+# evidence: one state-feed pass reads the open PRs into observe.sh with --ingest-now and no chief document, releases expired holds even when the feed fails, and exits 1 on a failed feed; arm installs one every-5-minutes crontab entry and disarm removes it; the station checks report a red main and a forgotten machine once each, say so when a reading keeps failing, and keep an undelivered finding for the next run.
 # verify: feature
-# mutate: scripts/state/state-feed-cadence.sh::step=(--repo-dir
+# mutate: scripts/state/station-checks.sh::! deliver
 # not-shown: the live state database, GitHub, the real crontab and the station systemd timer; stand-in commands answer, see https://github.com/yotamleo-org/Himmel
 # shellcheck disable=SC2016
 set -u
@@ -50,6 +50,30 @@ grep -q '^\*/5 \* \* \* \* ' "$w/tab" || fail "the entry is not every 5 minutes"
 bash "$cad" disarm >/dev/null 2>&1 || fail "disarm failed"
 grep -q "# HIMMEL-StateFeed" "$w/tab" && fail "disarm left the entry"
 echo "3. arm installed */5, disarm removed it"
+
+checks="$PWD/scripts/state/station-checks.sh"
+[ -f "$checks" ] || fail "no station-checks.sh"
+printf 'chief_first_alert() { [ "${STUB_ALERT_RC:-0}" = 0 ] || return 1; printf "%%s\\n" "$3" >>"%s/delivered"; echo chief; }\n' "$w" > "$w/stub/alert-lib.sh"
+printf '#!/usr/bin/env bash\nprintf "900\\tabcdef1234567\\tfailure\\tbroken\\n"\n' > "$w/stub/runs"
+printf '#!/usr/bin/env bash\necho "STALL-SUMMARY stuck=0 queue=0"\n' > "$w/stub/stall"
+printf '#!/usr/bin/env bash\nmkdir -p "$HOME/.himmel/vm/leases"\n{ date +%%s; echo vms=; echo vmorphan=himmel-bvl-1:dead:3m; } >"$HOME/.himmel/vm/leases/.tick.last"\n' > "$w/stub/vmlease"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$w/stub/gcloud"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$w/stub/postmortem"
+chmod +x "$w"/stub/*
+: > "$w/delivered"
+export STATION_CHECK_STATE_DIR="$w/checks" STATION_CHECK_GH="$w/stub/runs" STATION_CHECK_STALL="$w/stub/stall" STATION_CHECK_VMLEASE="$w/stub/vmlease" \
+    STATION_CHECK_POSTMORTEM="$w/stub/postmortem" STATION_CHECK_ALERT_LIB="$w/stub/alert-lib.sh" GCLOUD="$w/stub/gcloud" GCP_WORKER_PROJECT=example-project
+
+STUB_ALERT_RC=1 bash "$checks" run --repo "$w" >"$w/c0.out" 2>&1 || fail "the checks exited non-zero"
+[ ! -s "$w/delivered" ] || fail "a failed delivery was counted as sent"
+bash "$checks" run --repo "$w" >"$w/c1.out" 2>&1 || fail "the checks exited non-zero"
+[ "$(grep -c "^Main is red" "$w/delivered")" = 1 ] || fail "the red main run was not reported once"
+[ "$(grep -c "himmel-bvl-1 is running with no owner" "$w/delivered")" = 1 ] || fail "the forgotten machine was not reported once"
+echo "4. red main and a forgotten machine: kept when delivery failed, reported once when it worked"
+bash "$checks" run --repo "$w" >"$w/c2.out" 2>&1 || fail "the checks exited non-zero"
+[ "$(grep -c "Google machine check could not be read" "$w/delivered")" = 1 ] || fail "three failed Google readings were not reported"
+[ "$(wc -l < "$w/delivered")" = 3 ] || fail "a finding was repeated"
+echo "5. third failed Google reading is a finding; nothing repeated"
 
 echo "EVIDENCE-CLAIM holds"
 exit 0
