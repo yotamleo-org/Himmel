@@ -1065,6 +1065,33 @@ test("13210 H4: GET /api/shift reads the running agents from the T3 store Fleet 
   expect(v.t3Unread).toBe(false);
 });
 
+async function cutWithT3(poll: (o: { d: string; root: string; file: string; gh: string }) => Promise<void>) {
+  const d = tmp(), root = join(d, "root"), file = join(d, "shifts.jsonl"), gh = join(d, "gh.sh");
+  const opened = new Date(Date.now() - 30 * 3_600_000);
+  mkdirSync(root, { recursive: true });
+  t3StoreIn(d);
+  writeFileSync(gh, "#!/bin/sh\necho '[]'\n", { mode: 0o755 });
+  const lock = join(root, ".locks", "queue", `yotamleo__himmel__${KP}-9-w.lock`);
+  mkdirSync(lock, { recursive: true });
+  writeFileSync(join(lock, "owner.json"), JSON.stringify({ session: "s", handover: join(root, "yotamleo", "himmel", `${KP}-9-w.md`), heartbeat: new Date().toISOString() }));
+  writeState(file, { opened: opened.getTime(), lastHeld: Date.now() });
+  await poll({ d, root, file, gh });
+  const cut = readShifts(file).filter((r) => r.why === "cut");
+  expect(cut.length).toBeGreaterThan(0);
+  expect(cut.at(-1)!.carried?.map((c) => [c.ticket, c.title, c.stage])).toEqual([[`${KP}-51`, "live worker", "building"]]);
+}
+
+test("13210 H4: a cut from GET /api/shift carries the running T3 agent that no chief board lists", () => cutWithT3(async ({ d, root, file, gh }) => {
+  const s = startServer({ onIdle: () => {}, port: 0, token: TOKEN, env: { PATH: process.env.PATH, CONFIG_UI_HIMMELCTL: STUB, CONFIG_UI_IDLE_MS: "60000", HOME: join(d, "home"), HANDOVER_DIR: root, SHIFTS_FILE: file, GH_CMD: gh } });
+  cleanups.push(() => s.stop());
+  expect((await getShift(s.port)).status).toBe(200);
+}));
+
+test("13210 H4: a cut from the CLI poll carries the running T3 agent that no chief board lists", () => cutWithT3(async ({ d, root, file, gh }) => {
+  const p = Bun.spawn([process.execPath, join(import.meta.dir, "..", "shift-cli.ts")], { env: { PATH: process.env.PATH, HOME: join(d, "home"), HANDOVER_DIR: root, SHIFTS_FILE: file, GH_CMD: gh }, stdout: "pipe", stderr: "pipe" });
+  expect(await p.exited).toBe(0);
+}));
+
 test("13210 H4: GET /api/shift with a damaged T3 store still answers and says the agents were not read", async () => {
   const { s, dir } = boot({ chief: true });
   mkdirSync(join(dir, "home", ".t3", "userdata"), { recursive: true });

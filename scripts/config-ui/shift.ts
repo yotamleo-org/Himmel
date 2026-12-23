@@ -252,7 +252,7 @@ const appendRow = (file: string, row: Row): "added" | "exists" => {
 };
 export const appendShift = (file: string, row: Row) => withLock(file, () => appendRow(file, row));
 
-export type Tick = { root: string; file: string; now: number; opts?: Opts; readOnly?: boolean; chief?: ActiveChief | null; merged: (fromMs: number, toMs: number) => Promise<Pr[] | null>; boards?: (locks: Lock[], spans: Span[]) => Promise<Live> };
+export type Tick = { root: string; file: string; now: number; opts?: Opts; readOnly?: boolean; chief?: ActiveChief | null; merged: (fromMs: number, toMs: number) => Promise<Pr[] | null>; boards?: (locks: Lock[], spans: Span[]) => Promise<Live>; t3?: () => Promise<T3Tree | null | undefined> };
 export type Snapshot = { state: State; spans: Span[]; locks: Lock[]; offsetMin: number };
 
 const stateFile = (file: string) => `${file}.state.json`;
@@ -274,7 +274,7 @@ export async function tick(t: Tick): Promise<Snapshot & { closed: Row[] }> {
   const obs: Obs = { now: t.now, locks, lastEnd: ends.length ? Math.max(...ends) : null, chiefLiveAt: live.length ? Math.min(...live) : null };
   const prs = await t.merged(state0.open?.opened ?? t.now - 3 * DAY, t.now + MIN);
   const live0 = await t.boards?.(locks, spans);
-  const rows0 = rowsOf(live0?.boards ?? []);
+  const rows0 = rowsOf(live0?.boards ?? [], [], await t.t3?.());
   const carried = rows0.running.map((r): Carried => ({ ticket: r.ticket, title: r.title, stage: r.stage, pr: r.pr, url: r.url }));
   const waiting = rows0.waiting.map((w): WaitingSnap => ({ kind: w.kind, ticket: w.ticket, title: w.title, chief: w.chief, since: w.since }));
   return withLock(t.file, () => {

@@ -22,7 +22,6 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 const [, , w, repo] = process.argv;
 const { startServer } = await import(join(repo, "scripts/config-ui/server.ts"));
-const { rowsOf } = await import(join(repo, "scripts/config-ui/shift.ts"));
 const { renderShift } = await import(join(repo, "scripts/config-ui/public/shift.js"));
 
 const root = join(w, "root"), home = join(w, "home"), bucket = join(root, "user", "himmel"), store = join(home, ".t3", "userdata");
@@ -35,6 +34,7 @@ writeFileSync(join(bucket, `${chief}.md`), `# chief\n\n## Results\n\n- ${clock(u
 writeFileSync(join(lock, "owner.json"), JSON.stringify({ session: "s", handover: join(bucket, `${chief}.md`), heartbeat: merged.toISOString() }));
 const pr = "https://github.com/acme/widgets/pull/77";
 writeFileSync(join(w, "prs.json"), JSON.stringify([{ number: 77, title: "fix(ui): [PROJ-7] a fix", mergedAt: merged.toISOString(), headRefName: "b", url: pr }]));
+writeFileSync(join(bucket, "owed.jsonl"), `${JSON.stringify({ op: "add", id: "o41", chief: "A", kind: "ask", text: "pick the release cut?", actor: "operator", at: up.toISOString() })}\n`);
 writeFileSync(join(w, "gh.sh"), `#!/bin/sh\ncat "${join(w, "prs.json")}"\n`, { mode: 0o755 });
 
 const db = new Database(join(store, "statev2.sqlite"));
@@ -53,8 +53,8 @@ const s = startServer({ onIdle: () => {}, port: 0, token: session, env: { PATH: 
 try {
   const v: any = await (await fetch(`http://127.0.0.1:${s.port}/api/shift`, { headers: { "X-Himmel-Token": session } })).json();
   check("a shift is open", v.state === "open");
-  const owed = [{ actor: "operator", source: "owed ledger", key: null, title: "pick the release cut?", ctx: "o41 (ask) in owed.jsonl", act: "do what the row names" }];
-  const html: string = renderShift({ ...v, waiting: rowsOf([], owed).waiting }, { fleet: `/agui/#t=${session}` });
+  check("the API returns the waiting row", v.waiting.length === 1);
+  const html: string = renderShift(v, { fleet: `/agui/#t=${session}` });
   const part = (id: string) => { const at = html.indexOf(`id="${id}"`); return html.slice(at, html.indexOf("</section>", at)); };
   const shipped = part("sh-shipped"), running = part("sh-running"), waiting = part("sh-waiting");
   check("the merge time is the shift's local time, not UTC", shipped.includes(`merged ${clock(merged)}<`));
