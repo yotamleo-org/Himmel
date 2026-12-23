@@ -432,6 +432,7 @@ scripts/handover/chief-kit/test-headed-arm-worker.sh	pr	trust-path
 scripts/handover/chief-kit/test-headed-arm-worker-b.sh	pr	trust-path
 scripts/handover/chief-kit/test-headed-arm-worker-c.sh	pr	trust-path
 scripts/handover/chief-kit/test-headed-arm-worker-d.sh	pr	trust-path
+scripts/handover/chief-kit/test-headed-arm-worker-e.sh	pr	trust-path
 scripts/handover/chief-kit/test-headed-arm-worker-env.sh	pr	trust-path
 scripts/handover/chief-kit/test-himmel-gate.sh	pr	trust-path
 scripts/handover/chief-kit/test-hook-copy-reaper.sh	local	behaviour suite, 0 catches in the 400-PR audit window
