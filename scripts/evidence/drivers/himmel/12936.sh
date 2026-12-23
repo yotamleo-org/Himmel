@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: The hourly seven_day burst brake warns instead of refusing while a usage lift is active: a standing lift and a window lift both PROCEED with a stderr warning, while no lift, a cleared lift and a seven_day at 100 still refuse with SKIPPED-BANK.
 # not-shown: a live Claude usage cache and a real operator lift, which the suite writes as fixtures in a scratch home
-# mutate: scripts/lib/usage-preflight.sh:1138
+# mutate: scripts/lib/usage-preflight.sh:1144
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
