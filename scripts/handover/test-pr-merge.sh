@@ -622,6 +622,7 @@ GATE
     cat > "$PMA/bin/git" <<SHIM
 #!/usr/bin/env bash
 case " \$* " in
+    *" remote.origin.url "*) [ -z "\${PM_SLOW_ORIGIN:-}" ] || sleep "\$PM_SLOW_ORIGIN" ;;
     *" ls-remote "*refs/heads/main*)
         d="$PMA"
         echo "ls-remote" >> "\$d/ls.log"
@@ -704,6 +705,13 @@ assert_log_has "pr merge 42 --squash" "PM6: shadow: unreadable origin merge call
 git -C "$PMA" remote add origin https://github.com/test/test.git
 STUB_MERGE_VIEW_FAIL=1 pm_run 0 "PM6: shadow: unreadable base still merges"
 assert_log_has "pr merge 42 --squash" "PM6: shadow: unreadable base merge call"
+PM_SLOW_ORIGIN=10 pm_run 0 "PM6: shadow: a preflight git read over its limit still merges"
+assert_err_has "INTERACTION shadow reason=blocked-retry:target-unknown" "PM6: shadow: slow preflight audit"
+assert_log_has "pr merge 42 --squash" "PM6: shadow: slow preflight merge call"
+pm_phase enforce
+PM_SLOW_ORIGIN=10 pm_run 10 "PM6: enforce: a preflight git read over its limit refuses"
+assert_err_has "blocked-retry:target-unknown" "PM6: enforce: slow preflight reason"
+assert_log_lacks "pr merge" "PM6: enforce: slow preflight: no merge call"
 pm_phase enforce
 
 GH_ADMIN_MERGE_OK=1 STUB_PLAIN_OUT="GraphQL: Protected branch update failed" STUB_RS_SEQ=OPEN PM_TIPS="$PM_T2" IG_MODES="pass fail" \

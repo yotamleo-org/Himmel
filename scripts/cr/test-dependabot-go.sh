@@ -484,6 +484,16 @@ dgreset; dgsweep
 check    "DG6 shadow: unreadable anchor origin still merges" "$(merged)" "pr merge $PR --squash --match-head-commit $SHA"
 git -C "$DGA" remote add origin https://github.com/o/r.git
 
+mkdir -p "$tmp/slowgit"
+printf '#!/usr/bin/env bash\ncase " $* " in *" remote.origin.url "*) sleep 10 ;; esac\nexec "%s" "$@"\n' "$(command -v git)" > "$tmp/slowgit/git"
+chmod +x "$tmp/slowgit/git"
+dgreset; PATH="$tmp/slowgit:$PATH" dgsweep
+check    "DG6 shadow: a preflight git read over its limit still merges" "$(merged)" "pr merge $PR --squash --match-head-commit $SHA"
+contains "DG6 shadow: slow preflight audit" "$out" "INTERACTION shadow reason=blocked-retry:target-unknown"
+dg_phase enforce; dgreset; PATH="$tmp/slowgit:$PATH" dgsweep
+check    "DG6 enforce: a preflight git read over its limit merges nothing" "$(merged)" ""
+contains "DG6 enforce: slow preflight reason" "$out" "interaction gate: blocked-retry:target-unknown"
+
 dg_phase enforce
 dgreset; STUB_MERGE_RC=0; printf 'OPEN %s main\n' "$SHA" > "$STUB_RS_FILE"; export STUB_MERGE_RC; dgsweep
 contains "DG8 rc 0 still OPEN: the sweep still says merged" "$out" "#$PR merged at $SHA"
