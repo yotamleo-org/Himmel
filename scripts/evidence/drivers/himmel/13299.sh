@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# evidence: a plain Telegram line reaches the chief thread T3 names with nothing registered, and ack queues one reaction line for it with no text.
+# verify: feature
 # mutate: scripts/telegram/chief-route.ts::await appendOutboxLine(root, last.chat as number, { reaction: "👌", message_id: last.message_id });
 # tools: bun
+# evidence: a plain Telegram line reaches the chief thread T3 names with nothing registered, and ack queues one reaction line for it with no text. (reaction: https://core.telegram.org/bots/api#setmessagereaction)
 # not-shown: a real T3 server, and Telegram showing the reaction (both are faked; the reaction call is https://core.telegram.org/bots/api#setmessagereaction)
 set -u
 
