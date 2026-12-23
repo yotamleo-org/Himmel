@@ -47,6 +47,7 @@ run bash "$hook" verify "$dir" >/dev/null 2>&1 && fail "an act passed with the t
 mkdir -p "$tmp/projects"; : > "$tr"
 run bash "$hook" verify "$dir" >/dev/null 2>&1 || fail "the act refused after the transcript was created"
 
+registered="$(find "$tmp/xdg/himmel-queue-lock" -type f | wc -l)"
 for kind in empty relative traversal misnamed; do
     attempt
     case "$kind" in
@@ -57,6 +58,7 @@ for kind in empty relative traversal misnamed; do
     esac
     [ "$(start "$bad")" = "readiness-session: no-transcript" ] || fail "startup did not refuse a $kind transcript path"
     [ -s "$dir/lease-token" ] || fail "the lease was taken on a $kind transcript path"
+    [ "$(find "$tmp/xdg/himmel-queue-lock" -type f | wc -l)" = "$registered" ] || fail "a registration was written on a $kind transcript path"
     [ ! -e "$dir/confirmation.json" ] || fail "startup adopted on a $kind transcript path"
 done
 

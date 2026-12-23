@@ -93,7 +93,7 @@ _rs_transcript_shape_ok() {
     case "$1" in *$'\n'*|*/../*) return 1 ;; esac
     [ "${1##*/}" = "$2.jsonl" ] && [ ! -L "$1" ] && { [ ! -e "$1" ] || [ -f "$1" ]; } || return 1
     local p="${1%/*}"
-    while [ -n "$p" ] && [ ! -e "$p" ]; do p="${p%/*}"; done
+    while [ -n "$p" ] && [ ! -e "$p" ] && [ ! -L "$p" ]; do p="${p%/*}"; done
     [ -z "$p" ] || [ -d "$p" ]
 }
 
@@ -226,7 +226,7 @@ cmd_startup() {
     fi
     _rs_load "$dir" "$sid" || { _rs_refuse "$RS_WHY"; exit 0; }
     if _rs_verify "$dir"; then exit 0; fi
-    if [ ! -e "$dir/lease-token" ] && _rs_confirmation_ok "$dir"; then exit 0; fi
+    if [ ! -e "$dir/lease-token" ] && _rs_confirmation_ok "$dir" && _rs_registration_ok shape; then exit 0; fi
     _rs_transcript_shape_ok "$RS_HOOK_TR" "$sid" || { _rs_refuse "no-transcript"; exit 0; }
     tok="$(_rs_transport_token "$dir")" || { _rs_refuse "no-transport"; exit 0; }
     if ! (
