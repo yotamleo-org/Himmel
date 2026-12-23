@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# evidence: Splitting the launcher's test file loses no case: the test runner lists every one of the 227 case names of the unsplit file, repeats included, from the claude-api*.test.mjs files, and the comparison fails when one case is removed from a copy.
-# verify: refactor
+# evidence: The launcher's shell suite fails a part that registers no case, which it passed before, and splitting the launcher's test file loses none of its 227 case names.
+# verify: fix
 # mutate: scripts/api-lane/testlib-claude-api.mjs::export const T = guardAcceptedScratchDir(
-# not-shown: the case bodies (run by test-claude-api.sh) and the run times; the listing swaps each body for a no-op (https://nodejs.org/api/module.html#moduleregisterhooksoptions)
+# not-shown: the case bodies and the run times; the listing swaps each body for a no-op (https://nodejs.org/api/module.html#moduleregisterhooksoptions), and the suite runs over one-case fixture files with the real node
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -282,4 +282,19 @@ list "$work/copy/scripts/api-lane" >"$work/there" || fail "the runner could not 
 gone="$(LC_ALL=C comm -23 "$work/pinned" "$work/there")"
 echo "   missing from the copy (cksum of the name): $gone"
 [ "$gone" = "$(printf '%s\n' "a grant date that does not exist on the calendar is refused, not rolled over" | sums)" ] || fail "the removed case was not reported"
+echo "4. the shell suite over fixture files, first each with one case, then one with none"
+mkdir -p "$work/fx/scripts/api-lane" || fail "no fixture folder"
+cp scripts/api-lane/test-claude-api.sh "$work/fx/scripts/api-lane/" || fail "no suite to copy"
+for name in judge-call claude-api claude-api-ledger claude-api-routing claude-api-chain bulk-call gemini-api openai-api station-fallback shift-spend; do
+    printf '%s\n' "import { test } from 'node:test';" "test('one case', () => {});" >"$work/fx/scripts/api-lane/$name.test.mjs"
+done
+suite() { HOME="$work" bash "$work/fx/scripts/api-lane/test-claude-api.sh" >"$work/suite.out" 2>&1; }
+suite; rc=$?
+echo "   every file with a case: exit $rc"
+[ "$rc" -eq 0 ] || { tail -n 20 "$work/suite.out" >&2; fail "the suite failed on fixtures that all register a case"; }
+: >"$work/fx/scripts/api-lane/openai-api.test.mjs"
+suite; rc=$?
+echo "   one file with no case: exit $rc"
+[ "$rc" -ne 0 ] || fail "the suite passed with a part that registered no case"
+grep -q '^FAIL: openai-api|.*registered no case' "$work/suite.out" || fail "the suite failed without naming the empty part"
 echo "EVIDENCE-CLAIM holds"
