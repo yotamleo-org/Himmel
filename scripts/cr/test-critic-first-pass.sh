@@ -1813,27 +1813,28 @@ check "T56 a quoted prompt line stays out of the stderr tail, the error stays" \
 CX_DIFF=""
 
 T70="$tmp/t70"; mkdir -p "$T70/bin"
-printf '#!/bin/sh\ncase "$*" in *cfp-ranges.*) exit 1 ;; esac\nexec %s "$@"\n' "$(command -v mktemp)" > "$T70/bin/mktemp"
+printf '#!/bin/sh\ncase "$*" in *cfp-ranges.*) : > "%s"; exit 1 ;; esac\nexec "%s" "$@"\n' "$T70/refused" "$(command -v mktemp)" > "$T70/bin/mktemp"
 chmod +x "$T70/bin/mktemp"
 t70() {
     local _n="$1" _rc; shift
-    rm -rf "$T70/keep" "$T70/own"; mkdir -p "$T70/keep/dir" "$T70/own"
+    rm -rf "$T70/keep" "$T70/own" "$T70/refused"; mkdir -p "$T70/keep/dir" "$T70/own"
     : > "$T70/keep/dir/f"
     local _v="$T70/keep/dir/f"
     [ "$_n" != _cx_base ] || _v="$T70/keep/dir"
     printf '%s' "$DIFF" | env TMPDIR="$T70/own" "$@" "$_n=$_v" bash "$CFP" --model x/y --slug s --print-prompt >/dev/null 2>&1; _rc=$?
-    printf '%s:%s:%s' "$_rc" "$([ -e "$T70/keep/dir/f" ] && echo kept || echo gone)" "$(find "$T70/own" -mindepth 1 | wc -l | tr -d ' ')"
+    printf '%s:%s:%s:%s' "$_rc" "$([ -e "$T70/keep/dir/f" ] && echo kept || echo gone)" "$(find "$T70/own" -mindepth 1 | wc -l | tr -d ' ')" \
+        "$([ -e "$T70/refused" ] && echo refused || echo allowed)"
 }
 for n in ctx_snap _cx_base; do
-    check "T70 an inherited $n survives a normal exit" "$(t70 "$n")" "0:kept:0"
+    check "T70 an inherited $n survives a normal exit" "$(t70 "$n")" "0:kept:0:allowed"
 done
 for n in headings_file newside_file ctx_ranges_file ctx_snap _cx_base; do
-    check "T70 an inherited $n survives a failed mktemp" "$(t70 "$n" PATH="$T70/bin:$PATH")" "1:kept:0"
+    check "T70 an inherited $n survives a failed mktemp" "$(t70 "$n" PATH="$T70/bin:$PATH")" "1:kept:0:refused"
 done
 rm -rf "$T70/keep" "$T70/own"; mkdir -p "$T70/keep/dir" "$T70/own"; : > "$T70/keep/dir/f"
 cx TMPDIR="$T70/own" _cx_base="$T70/keep/dir" ctx_snap="$T70/keep/dir/f" --
 check "T70 a codex run keeps inherited paths and removes its own folder" \
-    "$cx_rc:$([ -e "$T70/keep/dir/f" ] && echo kept || echo gone):$(find "$T70/own" -name 'cfp-*' | wc -l | tr -d ' ')" "0:kept:0"
+    "$cx_rc:$([ -e "$T70/keep/dir/f" ] && echo kept || echo gone):$(find "$T70/own" -mindepth 1 | wc -l | tr -d ' ')" "0:kept:0"
 
 check "no codex-path row called hermes" "$([ -e "$tmp/hermes-called" ] && echo called || echo never)" "never"
 check "no row outside the codex rows reached the codex path" "$([ -e "$tmp/codex-called" ] && echo called || echo never)" "never"

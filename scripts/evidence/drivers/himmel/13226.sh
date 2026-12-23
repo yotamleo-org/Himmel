@@ -22,7 +22,8 @@ printf '%s\n' 'diff --git a/foo.sh b/foo.sh' '--- a/foo.sh' '+++ b/foo.sh' '@@ -
 rc=$?
 dir=DELETED; [ -e "$w/dir/f" ] && dir=kept
 file=DELETED; [ -e "$w/file" ] && file=kept
-left="$(find "$w/own" -mindepth 1 | wc -l | tr -d ' ')"
+find "$w/own" -mindepth 1 > "$w/left" || fail "cannot list the run's temp folder"
+left="$(wc -l < "$w/left" | tr -d ' ')"
 echo "critic-first-pass.sh --print-prompt: exit $rc, inherited folder $dir, inherited file $file, own temp files left $left"
 
 [ "$rc" -eq 0 ] || fail "the run did not exit 0"
