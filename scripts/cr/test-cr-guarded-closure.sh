@@ -136,6 +136,7 @@ scripts/cr/review-round.sh::\\\$primary_root/scripts/jira/dist/index\\.js
 scripts/lib/tracker-jira.sh::dirname \"\\\$common\"\\)/scripts/jira/dist/index\\.js
 scripts/api-lane/claude-api.sh::dirname \"\\\$common\"\\)/scripts/jira/dist/index\\.js
 scripts/lib/jira-cli-path.sh::cli=\"\\\$root/scripts/jira/dist/index\\.js
+scripts/lib/core-spec-gate.sh::cli=\\\$root/scripts/jira/dist/index\\.js
 scripts/lib/preflight-adopter.sh::scripts/jira/dist/index\\.js not built"
 
 closure() {

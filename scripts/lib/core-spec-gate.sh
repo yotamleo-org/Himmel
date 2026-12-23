@@ -192,7 +192,7 @@ _core_spec_fix() {
         *"no ticket key"*)
             echo "Put the ticket key in the title as [KEY]." ;;
         *"no jira CLI at "*)
-            root=${line#*"no jira CLI at "}; root=${root%/scripts/jira/dist/index.js)}
+            root=${line#*"no jira CLI at "}; root=${root%/scripts/jira/*}
             echo "Build it in the primary checkout:"
             echo "  (cd $root/scripts/jira && npm ci && npm run build)" ;;
         *"origin's default branch is "*)
