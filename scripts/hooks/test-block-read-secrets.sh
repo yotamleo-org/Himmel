@@ -1532,7 +1532,7 @@ for m10k_cmd in "${m10k_cmds[@]}"; do
     m10k_floor=$(( ${m10k_path_per_name[m10k_n - 1]} * 10000 ))
     echo "     8990 shape $m10k_n calls: canonicalise=$m10k_canon basename=$m10k_base path=$m10k_path"
     if [ "${m10k_path:-0}" -ge "$m10k_floor" ] && [ "$m10k_path" -le $((m10k_floor + 100)) ] &&
-        [ "${m10k_canon:-99999}" -le 10 ] && [ "${m10k_base:-99999}" -le 50 ]; then
+        [ "${m10k_canon:-99999}" -le 10 ] && [ "${m10k_base:-0}" -gt 0 ] && [ "$m10k_base" -le 50 ]; then
         echo "PASS 8990 shape $m10k_n does no canonicalisation or basename check per matched name"
     else
         echo "FAIL 8990 shape $m10k_n per-name work (canonicalise=${m10k_canon:-unread} bound 10, basename=${m10k_base:-unread} bound 50, path=${m10k_path:-unread} bound $m10k_floor to $((m10k_floor + 100)))"; FAILED=$((FAILED + 1))
