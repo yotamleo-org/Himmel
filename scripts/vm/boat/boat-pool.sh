@@ -343,7 +343,7 @@ manifest() {
 }
 
 IFS= read -r -d '' TREE_PY <<'PY' || true
-import hashlib, json, os, stat, sys
+import hashlib, json, os, shutil, stat, sys
 
 ME = os.getuid()
 
@@ -386,6 +386,7 @@ def expected(root, listing):
     return entries
 
 def walk(root, prefix, entries):
+    os.chmod(root, stat.S_IMODE(os.lstat(root).st_mode) | 0o700)
     for name in os.listdir(root):
         full, rel = os.path.join(root, name), prefix + name
         if rel == b".git":
@@ -405,29 +406,42 @@ def wipe(path):
     else:
         os.unlink(path)
 
-def prune(root, prefix, want, have):
-    os.chmod(root, 0o755)
-    removed = 0
-    for name in os.listdir(root):
-        full, rel = os.path.join(root, name), prefix + name
-        st = os.lstat(full)
-        entry = want.get(rel)
-        keep = False
-        if entry is not None and st.st_uid == ME:
-            if stat.S_ISDIR(st.st_mode) and entry[0] == "d":
-                removed += prune(full, rel + b"/", want, have)
-                keep = True
-            elif stat.S_ISLNK(st.st_mode) and entry[0] == "l":
-                keep = text(os.readlink(full)) == entry[1]
-            elif stat.S_ISREG(st.st_mode) and entry[0] == "f" and st.st_nlink == 1:
-                os.chmod(full, int(entry[1], 8))
-                keep = blob(full, st.st_size) == entry[2]
-        if keep:
-            have.add(rel)
+def reuse(src, dst, entry):
+    st = os.lstat(src)
+    if not stat.S_ISREG(st.st_mode):
+        return False
+    os.chmod(src, 0o600)
+    shutil.copy2(src, dst)
+    os.chmod(dst, int(entry[1], 8))
+    return blob(dst, os.lstat(dst).st_size) == entry[2]
+
+def rebuild(root, want):
+    old = root + b".old"
+    if os.path.lexists(old):
+        wipe(old)
+    os.rename(root, old)
+    os.mkdir(root)
+    have = set()
+    for rel in sorted(want):
+        entry, src, dst = want[rel], os.path.join(old, rel), os.path.join(root, rel)
+        if entry[0] == "d":
+            os.mkdir(dst)
+        elif entry[0] == "l":
+            if os.path.islink(src) and text(os.readlink(src)) == entry[1]:
+                os.symlink(os.readlink(src), dst)
+                have.add(rel)
         else:
-            wipe(full)
-            removed += entry is None and rel != b".git"
-    return removed
+            try:
+                good = reuse(src, dst, entry)
+            except OSError:
+                good = False
+            if good:
+                have.add(rel)
+            elif os.path.lexists(dst):
+                os.unlink(dst)
+    removed = sum(1 for k, v in walk(old, b"", {}).items() if v[0] != "d" and k not in want)
+    wipe(old)
+    return have, removed
 
 def kept(listing):
     with open(listing, "rb") as f:
@@ -448,8 +462,7 @@ elif verb == "prune":
         sys.exit(1)
     want = kept(os.path.join(args[1], b"keep"))
     wipe(args[1])
-    have = set()
-    removed = prune(args[0], b"", want, have)
+    have, removed = rebuild(args[0], want)
     need = [k for k in sorted(want) if want[k][0] != "d" and k not in have]
     for k in need:
         print(json.dumps(text(k)))
@@ -508,8 +521,8 @@ sync_difference() {
 }
 sync_whole() {
     local id="$1" wt="$2" w="$SCRATCH/sync.$1" p n=0
-    boat_cli exec "$id" --timeout 120 -- rm -rf "$DEST" </dev/null >/dev/null 2>&1 || { log "cannot clear the checkout on $id"; return 1; }
-    while IFS= read -r -d '' p; do printf './%s\0' "$p"; n=$((n + 1)); done <"$w.paths" >"$w.all"
+    boat_cli exec "$id" --timeout 120 -- rm -rf "$DEST" "$DEST.old" </dev/null >/dev/null 2>&1 || { log "cannot clear the checkout on $id"; return 1; }
+    while IFS= read -r -d '' p; do printf './%s\0' "$p" || return 1; n=$((n + 1)); done <"$w.paths" >"$w.all"
     send_files "$id" "$wt" "$w.all" || return 1
     record_checkout "$id" || return 1
     log "synced $n changed, 0 removed to $id"
@@ -602,7 +615,7 @@ on_exit() {
 }
 setup() {
     (umask 077 && mkdir -p "$POOL") || die 2 "no pool state directory"
-    SCRATCH="$(mktemp -d "$POOL/scratch.XXXXXX")" || die 2 "no scratch directory" # prim-ok: the scratch stays on the pool state's disk, beside the manifests it is moved into
+    SCRATCH="$(mktemp -d "$POOL/scratch.XXXXXX")" || die 2 "no scratch directory" # prim-ok: the scratch stays on the pool state's disk
     pool_label || die 2 "cannot read or create the pool's label"
     trap on_exit EXIT
     trap 'exit 130' INT

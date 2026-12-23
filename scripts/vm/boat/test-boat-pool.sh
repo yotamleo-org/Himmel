@@ -472,7 +472,7 @@ same_as_full() {
     got="$(tree_of bx_fake1)"
     jq '.sandboxes[].worktree = ""' "$CASE/pool/default/pool.json" >"$CASE/pool.tmp" && mv "$CASE/pool.tmp" "$CASE/pool/default/pool.json"
     LOG=full- other -- true
-    [ -n "$got" ] && [ "$got" = "$(tree_of bx_fake1)" ]
+    [ "$rc" = 0 ] && grep -qF 'synced 11 changed' "$CASE/full-err" && [ -n "$got" ] && [ "$got" = "$(tree_of bx_fake1)" ]
 }
 two_trees() {
     new_case "$1"
@@ -527,6 +527,12 @@ differences() {
     check "a file outside the checkout stays, as after a full copy" test -f "$(box_dir)/../outside"
     check "planted: the checkout equals a full copy" same_as_full
     check "a full copy keeps the file outside the checkout too" test -f "$(box_dir)/../outside"
+
+    two_trees "writer-$1"
+    run -- sh -c 'exec 9>>b.txt; (n=0; while [ ! -e ../go ] && [ $n -lt 600 ]; do sleep 0.05; n=$((n + 1)); done; echo late >&9; : >../wrote) >/dev/null 2>&1 &'
+    other -- sh -c ': >../go; n=0; while [ ! -e ../wrote ] && [ $n -lt 600 ]; do sleep 0.05; n=$((n + 1)); done; test -e ../wrote && cat b.txt'
+    check "a writer the last run left open: it wrote" rc_is 0
+    check "a writer the last run left open: it cannot change this checkout" test "$(cat "$CASE/out")" = beta
 
     two_trees "linked-root-$1"
     run -- sh -c 'cd .. && mv himmel-wt moved && ln -s moved himmel-wt'
