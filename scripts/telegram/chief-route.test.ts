@@ -10118,14 +10118,20 @@ test("5e id in both kinds", async () => {
   expect(s.invalid).toEqual([]); expect(s.why).toBe("spec round 7: closure; plan round 7: closure");
 });
 
-test("7a refusal suffix", async () => {
-  const lagging = (kind: string, n: number) => `${kind} lags the writer round: open it with round-critical --closure --round ${kind}:${n}`;
+const lagging = (kind: string, n: number) => `${kind} lags the writer round: open it with round-critical --closure --round ${kind}:${n}`;
+test("7a refusal suffix: a lagging closure tree names the closure command", async () => {
   const a = await lagClosureTree(); const whyA = (await status(a.specs)).why;
   expect(whyA).toContain(`spec round 7: ${T5(7)} (${lagging("spec", 7)})`);
   expect(whyA).toContain(`plan round 10: ${T5(10)}${ROUTE('', true)}`);
   expect(whyA).toContain(`(${lagging("spec", 7)})${ROUTE("", true)} --round spec:7 --decision <d> --quote <q>`);
+});
+
+test("7a refusal suffix: a lagging plan also offers round-extension", async () => {
   const b = await lag3Tree(); const whyB = (await status(b.specs)).why;
   expect(whyB).toContain(`spec round 8: ${T5(8)}${ROUTE("", true)}`); expect(whyB).toContain(`; plan round 7: ${T5(7)} (${lagging("plan", 7)} or round-extension)${ROUTE("", true)}`);
+});
+
+test("7a refusal suffix: the split lag tree offers no round-extension", async () => {
   const c = await lag3Tree(true); const whyC = (await status(c.specs)).why;
   expect(whyC).toContain(`plan round 7: ${T5(7)} (${lagging("plan", 7)})`); expect(whyC).not.toContain("round-extension");
 });
