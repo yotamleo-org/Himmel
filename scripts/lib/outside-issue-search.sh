@@ -9,7 +9,7 @@ usage() {
         '       outside-issue-search.sh --witness --repo <owner/repo> --ticket <KEY> --sha <upstream HEAD sha>' \
         '                               --command <text> --failure <text>' \
         'A witness is a record of a claim by the session, not proof that the command ran.' \
-        'exit: 0 ok | 1 check failed or search failed | 2 bad usage | 3 hits found, rerun with --action' \
+        'exit: 0 ok | 1 check failed, search failed or witness not recorded | 2 bad usage | 3 hits found, rerun with --action' \
         '      4 (--check) fresh records, none with the needed action' \
         '      5 (--check) a record has the needed action, none shares a keyword with the title' \
         '      6 (--check) the title has no keyword' \
