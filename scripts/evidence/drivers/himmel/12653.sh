@@ -69,7 +69,7 @@ echo "--fast-local while every suite slot is busy"
 wait
 grep -E '^FAST-LOCAL (RECORD|SUMMARY)' "$w/run.log" | sed 's/^/> /'
 [ -f "$rec" ] || fail "no fast-local record was written"
-[ "$(grep -c '^scripts/test-fx-[ab]\.sh' "$rec")" -eq 2 ] || fail "the record does not list both fixture suites"
+for s in a b; do cut -f1 "$rec" | grep -qx "scripts/test-fx-$s\.sh" || fail "the record does not list both fixture suites"; done
 
 gate() {
     local out rc=0
