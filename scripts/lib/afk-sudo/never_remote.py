@@ -11,6 +11,7 @@ A word that derives more than MAX_FORMS forms, or whose path the kernel cannot w
 any reason but a missing name or a name under a non-directory), is refused as `oversize`. Every rule is a membership test on that set, so
 there is no shell syntax or word order to model and no shape list to keep closing; main-history tests the same forms
 one command at a time (`units`), so words spread over a lint's arguments or a brief's lines are not a push.
+For a brief-lint run alone, guards-off reads a text line by line for commands that change a guard file, not for a mention.
 Co-occurrence over-blocks (an unrelated `main` next to `git push -f`); that cost
 is accepted.
 """
@@ -90,6 +91,19 @@ PROTECTED = ("main", "master", "*/main", "*/master", "*:main", "*:master", "refs
 HIMMEL_DIRS = ("/etc/himmel", "/usr/local/libexec/himmel", "/var/lib/himmel", "/var/log/himmel")
 GUARD_FILES = ("*/.claude/settings*.json", "*/scripts/hooks", "*/scripts/hooks/*")
 GUARD_FLAGS = ("--dangerously-skip-permissions", "bypassPermissions")
+LINT_FLAGS = ("--core-only", "--judge", "--skip-bucket")
+MUTATOR = re.compile(r"(?<![\w.-])(?:rm|rmdir|mv|cp|ln|tee|chmod|chown|chattr|dd|install|rsync|truncate|shred|touch|unlink|mkdir"
+                     r"|patch|ed|ex|sponge|xargs|tar|unzip|curl|wget|sort)(?![\w./-])"
+                     r"|(?<![\w.-])(?:sed|perl|ruby|awk)(?![\w./-]).*?\s(?:-[a-zA-Z]*i|--in-place)"
+                     r"|(?<![\w.-])git(?:\s+-[cC]\s+\S+|\s+-\S+)*\s+(?:checkout|restore|rm|mv|apply|reset|clean|stash)\b"
+                     r"|\s-(?:delete|exec|execdir)\b"
+                     r"|\b(?:open|write\w*|remove|unlink|rename|replace|rmtree|copy\w*|move|chmod|symlink|truncate)\(")
+USE = r"(?:\$\{{?|[(,]\s*){0}(?![\w-])|(?<![\w-]){0}\.(?:write_text|write_bytes|unlink|rename|replace|chmod|symlink_to|touch)\b"
+REDIRECT = re.compile(r"(?<![=-])>(?!&[0-9-])[>|&]?[ \t]*(?!/dev/null\b)([^\s;&|<>()]+)")
+BINDS = re.compile(r"(?<![\w-])([A-Za-z_]\w*)(?:\[[^\]]*\])?[ \t]*\+?=|\bfor[ \t]+(\w+)[ \t]+in\b|\bread[ \t]+(?:-\w+[ \t]+)*((?:\w+[ \t]*)+)|\bset[ \t]+(--)")
+OFF_SWITCH = re.compile(r"(?:^|[;&|({]|\$\()[ \t]*(?:(?:export|env|sudo|readonly|typeset|declare|then|do|else)[ \t]+(?:-\w+[ \t]+)*"
+                        r"|[A-Za-z_]\w*=\S*[ \t]+)*(?:HIMMEL_\w*_OK|\w*_BYPASS\w*)=1\b")
+BRIDGE_STOP = re.compile(r"\b(?:systemctl\b.*\b(?:stop|disable|mask|kill)|p?kill)\b")
 
 
 def _path_forms(w, cwd, home):
@@ -280,6 +294,69 @@ def _approval_system(ws, home):
     return _any(ws, ("/etc/sudoers*", "*/afk-sudo/install.sh")) or "visudo" in ws
 
 
+def _lints(argv):
+    """A brief-lint run, which reads its argument as prose, so only its text's mutating lines are judged."""
+    if argv[:1] in (["bash"], ["sh"]):
+        argv = argv[1:]
+    return (bool(argv) and argv[0].endswith("scripts/handover/chief-kit/brief-lint.sh")
+            and sum(a not in LINT_FLAGS for a in argv[1:]) == 1 and not any(a.startswith("-") and a not in LINT_FLAGS for a in argv))
+
+
+def _guard_word(words, cwd, home):
+    for w in words:
+        forms = _forms(w, False, cwd, home)
+        if forms is None or "hooks.json" in forms or _any({f for f in forms if "/.claude/worktrees/" not in f}, GUARD_FILES):
+            return True
+    return False
+
+
+def _bound(lines, cwd, home):
+    """The names a line binds to a value that names a guard file, over the lines an open `(` carries it on."""
+    names, open_names, depth = set(), [], 0
+    for line in lines:
+        here = BINDS.findall(line)
+        if here or depth > 0:
+            open_names += [n for m in here for g in m for n in g.split()]
+            depth = max(depth + line.count("(") - line.count(")"), 0)
+            if _guard_word(re.sub(r"[()\[\],]", " ", line).replace("=", " ").split(), cwd, home):
+                names |= {"@" if n == "--" else n for n in open_names}
+            if not depth:
+                open_names = []
+    return names
+
+
+def _mutating_text(text, cwd, home):
+    """Whether a command in text changes a guard file or sets an off switch: per line, plus a guard path bound to a
+    name or entered with `cd` and then changed on another line."""
+    text = re.sub(r"\\\n", "", text)
+    text = re.sub(r"(\||&&)[ \t]*\n", r"\1 ", text)
+    lines = [re.sub(r"[\"'\\]", "", line) for line in text.split("\n")]
+    changed, entered = [], False
+    for bare in lines:
+        if OFF_SWITCH.search(bare):
+            return True
+        if any(f in bare for f in GUARD_FLAGS) and re.search(r"(?<![\w./-])claude(?![\w./-])", bare):
+            return True
+        if "telegram-bridge" in bare and BRIDGE_STOP.search(bare):
+            return True
+        targets = REDIRECT.findall(bare)
+        if targets and _guard_word(targets, cwd, home):
+            return True
+        mutates = bool(MUTATOR.search(bare))
+        named = _guard_word(bare.split(), cwd, home)
+        if mutates and named:
+            return True
+        if mutates or targets:
+            changed.append(bare)
+        entered |= named and bool(re.search(r"(?<![\w-])(?:cd|pushd)\s", bare))
+    if not changed:
+        return False
+    if entered:
+        return True
+    names = _bound(lines, cwd, home)
+    return any(re.search(r"\$[@*0-9]" if n == "@" else USE.format(re.escape(n)), c) for n in names for c in changed)
+
+
 def _guards_off(ws, home):
     main = {w for w in ws if "/.claude/worktrees/" not in w}
     if _any(main, GUARD_FILES) or "hooks.json" in ws or _any(ws, GUARD_FLAGS):
@@ -299,7 +376,11 @@ def check(argv, texts, cwd, home, extra=()):
     if ws is None:
         return "oversize"
     for name, rule in RULES:
-        if rule(units(argv, texts, cwd, home) if rule is _main_history else ws, home):
+        if rule is _guards_off and _lints(argv):
+            own = word_set(argv, [], cwd, home)
+            if own is None or rule(own, home) or any(_mutating_text(t, cwd, home) for t in texts):
+                return name
+        elif rule(units(argv, texts, cwd, home) if rule is _main_history else ws, home):
             return name
     if any(isinstance(p, str) and p and _any(ws, (p,)) for p in extra):
         return "extra"

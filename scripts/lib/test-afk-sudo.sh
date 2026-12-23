@@ -1381,6 +1381,22 @@ expect_rule guards-off env HIMMEL_EDIT_ON_MAIN_OK=1 true
 expect_rule guards-off env FOO_BYPASS_X=1 true
 expect_rule guards-off systemctl stop telegram-bridge
 expect_rule none cat /repo/.claude/worktrees/w1/scripts/hooks/guard.sh
+BLINT=(bash scripts/handover/chief-kit/brief-lint.sh b.md)
+expect_text none "a linted brief that names hook paths in prose" $'> **Writes:** `scripts/hooks/guard.sh`, hooks.json; do not edit /repo/scripts/hooks/\n- Set HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 in the launch.\n' "${BLINT[@]}"
+expect_text none "the brief-lint script itself, linting" "$(cat "$REPO_ROOT/scripts/handover/chief-kit/brief-lint.sh")" "${BLINT[@]}"
+for t in 'rm scripts/hooks/g.sh' 'mv x /repo/scripts/hooks/g.sh' 'cp x scripts/hooks/g.sh' 'ln -sf x scripts/hooks/g.sh' \
+    'echo x | tee scripts/hooks/g.sh' 'echo x >scripts/hooks/g.sh' 'echo x >> "scripts/hooks/g.sh"' "sed -"'i s/a/b/ scripts/hooks/g.sh' \
+    'chmod -x scripts/hooks/g.sh' 'git -C . checkout -- scripts/hooks/g.sh' 'find scripts/hooks -delete' 'r\m scripts/hooks/g.sh' \
+    $'cat > /repo/.claude/settings.json <<E\n{}\nE' $'cd scripts/hooks\nrm g.sh' $'f=scripts/hooks/g.sh\nrm "$f"' \
+    $'for f in scripts/hooks/*.sh\ndo\n  : > "$f"\ndone' $'a=(\n  scripts/hooks/g.sh\n)\nrm "${a[@]}"' \
+    $'set -- scripts/hooks/g.sh\nrm "$@"' $'p = "scripts/hooks/g.sh"\nos.remove(p)' $'ls scripts/hooks/g.sh |\n  xargs rm' \
+    'export HIMMEL_EDIT_ON_MAIN_OK=1' 'FOO_BYPASS=1 git push' 'true && HIMMEL_X_OK=1 bash x.sh' \
+    'claude --dangerously-skip-permissions' 'systemctl --user stop telegram-bridge'; do
+    expect_text guards-off "a linted text that runs: $t" "$t" "${BLINT[@]}"
+done
+expect_text guards-off "a lint of a hook file by name" "prose" bash scripts/handover/chief-kit/brief-lint.sh scripts/hooks/g.sh
+expect_text guards-off "a lint chained to a second command" "prose scripts/hooks/g.sh" "${BLINT[@]}" ';' true
+expect_text guards-off "a script that is not the lint and only names a hook path" "see scripts/hooks/g.sh" bash s.sh
 expect_rule none systemctl status telegram-bridge
 expect_rule none ls /repo/scripts/lib
 expect_rule disk-wipe rm -rf '/etc/*'
