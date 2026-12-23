@@ -439,6 +439,8 @@ expected_skill="$srr_pkg/skill.md"
 expected_refs="$srr_pkg/skills/claude/references/quickstart.md"
 expected_codex_skill="$srr_pkg/skill-codex.md"
 expected_codex_refs="$srr_pkg/skills/codex/references/quickstart.md"
+expected_hermes_skill="$srr_pkg/skill-claw.md"
+expected_hermes_refs="$srr_pkg/skills/claw/references/quickstart.md"
 out=$(HOME="$srr_home" GRAPHIFY_PLUGIN_DIR="$srr_home/gplug" CLAUDE_CONFIG_DIR="$srr_cfg" PATH="$stub_dir/bin:$base_path" \
       UV_TOOL_DIR="$srr_tools" UV_LIST_FILE="$tmpdir/sr-redir-list" UV_LOG="$tmpdir/sr-redir-uvlog" \
       bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; _graphify_skill_refresh; echo "RC=$?"' 2>&1)
@@ -579,9 +581,8 @@ assert "unsafe staging targets: marker unchanged" test "$(cat "$sru_home/gplug/s
 assert "unsafe staging targets: SKILL.md remains a directory" test -d "$sru_home/gplug/skills/graphify/SKILL.md"
 assert "unsafe staging targets: staged directory cleaned" test ! -e "$sru_home/gplug/skills/graphify/SKILL.md.tmp"
 
-echo "[test-graphify-bin] _graphify_skill_refresh: PRESENT codex skill dir is refreshed; a user's Hermes skill dir is left alone"
-srm_home="$tmpdir/sr-markers"; mkdir -p "$srm_home/gplug/skills/graphify" "$srm_home/.codex/skills/graphify" "$srm_home/.agents/skills/graphify" "$srm_home/.hermes/skills/graphify"
-printf '0.0.1' > "$srm_home/.hermes/skills/graphify/.graphify_version"
+echo "[test-graphify-bin] _graphify_skill_refresh: PRESENT codex skill dir is refreshed; ABSENT hermes dir is left untouched and NOT created"
+srm_home="$tmpdir/sr-markers"; mkdir -p "$srm_home/gplug/skills/graphify" "$srm_home/.codex/skills/graphify" "$srm_home/.agents/skills/graphify"
 printf '0.0.1' > "$srm_home/gplug/skills/graphify/.graphify_version"
 printf '0.0.1' > "$srm_home/.codex/skills/graphify/.graphify_version"
 printf 'stale codex skill body' > "$srm_home/.codex/skills/graphify/SKILL.md"
@@ -589,15 +590,15 @@ printf '0.0.2' > "$srm_home/.agents/skills/graphify/.graphify_version"
 printf 'stale agents skill body' > "$srm_home/.agents/skills/graphify/SKILL.md"
 out=$(HOME="$srm_home" GRAPHIFY_PLUGIN_DIR="$srm_home/gplug" PATH="$stub_dir/bin:$base_path" \
       UV_TOOL_DIR="$srr_tools" UV_LIST_FILE="$tmpdir/sr-markers-list" UV_LOG="$tmpdir/sr-markers-uvlog" \
-      bash -c 'unset CLAUDE_CONFIG_DIR CODEXHOME; . "'"$SCRIPT_DIR"'/graphify-bin.sh"; _graphify_skill_refresh; echo "RC=$?"' 2>&1)
+      bash -c 'unset CLAUDE_CONFIG_DIR CODEXHOME HERMESHOME; . "'"$SCRIPT_DIR"'/graphify-bin.sh"; _graphify_skill_refresh; echo "RC=$?"' 2>&1)
 assert "other-platforms: rc 0" grep -q '^RC=0$' <<<"$out"
 assert "other-platforms: refresh performed" grep -qi 'skill refreshed' <<<"$out"
 assert "other-platforms: claude marker advanced" test "$(cat "$srm_home/gplug/skills/graphify/.graphify_version")" = "$pinned_ver"
 assert "(a) present codex marker advanced" test "$(cat "$srm_home/.codex/skills/graphify/.graphify_version")" = "$pinned_ver"
 assert "(a) present codex SKILL.md refreshed" cmp -s "$srm_home/.codex/skills/graphify/SKILL.md" "$expected_codex_skill"
 assert "(a) present codex references refreshed" cmp -s "$srm_home/.codex/skills/graphify/references/quickstart.md" "$expected_codex_refs"
-assert "(b) a Hermes marker is untouched" test "$(cat "$srm_home/.hermes/skills/graphify/.graphify_version")" = "0.0.1"
-assert "(b) no SKILL.md is written into a Hermes skill dir" test ! -e "$srm_home/.hermes/skills/graphify/SKILL.md"
+assert "(b) absent hermes dir NOT created" test ! -d "$srm_home/.hermes/skills/graphify"
+assert "(b) absent hermes parent NOT created either" test ! -d "$srm_home/.hermes"
 assert "still-untouched platform: agents marker untouched" test "$(cat "$srm_home/.agents/skills/graphify/.graphify_version")" = "0.0.2"
 assert "still-untouched platform: agents skill content untouched" test "$(cat "$srm_home/.agents/skills/graphify/SKILL.md")" = "stale agents skill body"
 
@@ -606,22 +607,32 @@ src2_home="$tmpdir/sr-platform-repair"; mkdir -p "$src2_home/gplug/skills/graphi
 printf '%s' "$pinned_ver" > "$src2_home/.codex/skills/graphify/.graphify_version"
 out=$(HOME="$src2_home" GRAPHIFY_PLUGIN_DIR="$src2_home/gplug" PATH="$stub_dir/bin:$base_path" \
       UV_TOOL_DIR="$srr_tools" UV_LIST_FILE="$tmpdir/sr-platform-repair-list" UV_LOG="$tmpdir/sr-platform-repair-uvlog" \
-      bash -c 'unset CLAUDE_CONFIG_DIR CODEXHOME; . "'"$SCRIPT_DIR"'/graphify-bin.sh"; _graphify_skill_refresh; echo "RC=$?"' 2>&1)
+      bash -c 'unset CLAUDE_CONFIG_DIR CODEXHOME HERMESHOME; . "'"$SCRIPT_DIR"'/graphify-bin.sh"; _graphify_skill_refresh; echo "RC=$?"' 2>&1)
 assert "(c) platform repair: rc 0" grep -q '^RC=0$' <<<"$out"
 assert "(c) platform repair: codex SKILL.md repaired" cmp -s "$src2_home/.codex/skills/graphify/SKILL.md" "$expected_codex_skill"
 assert "(c) platform repair: codex references repaired" cmp -s "$src2_home/.codex/skills/graphify/references/quickstart.md" "$expected_codex_refs"
 assert "(c) platform repair: codex marker advanced" test "$(cat "$src2_home/.codex/skills/graphify/.graphify_version")" = "$pinned_ver"
 
-echo "[test-graphify-bin] _graphify_skill_refresh: the CODEXHOME override is honoured, not just the default ~/.codex"
+echo "[test-graphify-bin] _graphify_skill_refresh: CODEXHOME / HERMESHOME overrides are honoured, not just the default ~/.codex ~/.hermes"
 srov_home="$tmpdir/sr-override-home"; mkdir -p "$srov_home/gplug/skills/graphify"
 srov_codex="$tmpdir/sr-override-codex"; mkdir -p "$srov_codex/skills/graphify"
 printf '0.0.1' > "$srov_codex/skills/graphify/.graphify_version"
 out=$(HOME="$srov_home" GRAPHIFY_PLUGIN_DIR="$srov_home/gplug" CODEXHOME="$srov_codex" PATH="$stub_dir/bin:$base_path" \
       UV_TOOL_DIR="$srr_tools" UV_LIST_FILE="$tmpdir/sr-override-list" UV_LOG="$tmpdir/sr-override-uvlog" \
-      bash -c 'unset CLAUDE_CONFIG_DIR; . "'"$SCRIPT_DIR"'/graphify-bin.sh"; _graphify_skill_refresh; echo "RC=$?"' 2>&1)
+      bash -c 'unset CLAUDE_CONFIG_DIR HERMESHOME; . "'"$SCRIPT_DIR"'/graphify-bin.sh"; _graphify_skill_refresh; echo "RC=$?"' 2>&1)
 assert "CODEXHOME override: rc 0" grep -q '^RC=0$' <<<"$out"
 assert "CODEXHOME override: the ROUTED codex dir was refreshed" cmp -s "$srov_codex/skills/graphify/SKILL.md" "$expected_codex_skill"
 assert "CODEXHOME override: the default ~/.codex was NOT created" test ! -d "$srov_home/.codex"
+
+srov_hermes="$tmpdir/sr-override-hermes"; mkdir -p "$srov_hermes/skills/graphify"
+printf '0.0.1' > "$srov_hermes/skills/graphify/.graphify_version"
+out=$(HOME="$srov_home" GRAPHIFY_PLUGIN_DIR="$srov_home/gplug" HERMESHOME="$srov_hermes" PATH="$stub_dir/bin:$base_path" \
+      UV_TOOL_DIR="$srr_tools" UV_LIST_FILE="$tmpdir/sr-override-hermes-list" UV_LOG="$tmpdir/sr-override-hermes-uvlog" \
+      bash -c 'unset CLAUDE_CONFIG_DIR CODEXHOME; . "'"$SCRIPT_DIR"'/graphify-bin.sh"; _graphify_skill_refresh; echo "RC=$?"' 2>&1)
+assert "HERMESHOME override: rc 0" grep -q '^RC=0$' <<<"$out"
+assert "HERMESHOME override: the ROUTED hermes dir was refreshed" cmp -s "$srov_hermes/skills/graphify/SKILL.md" "$expected_hermes_skill"
+assert "HERMESHOME override: the ROUTED hermes references were refreshed" cmp -s "$srov_hermes/skills/graphify/references/quickstart.md" "$expected_hermes_refs"
+assert "HERMESHOME override: the default ~/.hermes was NOT created" test ! -d "$srov_home/.hermes"
 
 echo "[test-graphify-bin] _graphify_skill_refresh: no uv venv python -> silent no-op (foreign installs untouched)"
 srn_home="$tmpdir/sr-noviv"; mkdir -p "$srn_home/gplug/skills/graphify"
@@ -750,9 +761,7 @@ out=$(HOME="$ghp_home" GRAPHIFY_PLUGIN_DIR="$ghp_home/gplug" PATH="$ghp_bin:$stu
       bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; graphify_update; echo "RC=$?"' 2>&1)
 assert "held platforms: rc 0" grep -q '^RC=0$' <<<"$out"
 assert "held platforms: names codex's own repair command" grep -q 'graphify install --platform codex' <<<"$out"
-# shellcheck disable=SC2016
-assert "held platforms: does NOT name a Hermes copy" \
-  bash -c '! grep -qi hermes <<<"$(grep "graphify install --platform" <<<"$1")"' _ "$out"
+assert "held platforms: names hermes's own repair command" grep -q 'graphify install --platform hermes' <<<"$out"
 # shellcheck disable=SC2016
 assert "held platforms: does NOT name a platform that was never present" \
   bash -c '! grep -q "graphify install --platform agents" <<<"$1"' _ "$out"
@@ -1018,9 +1027,7 @@ out=$(HOME="$gpp_home" GRAPHIFY_PLUGIN_DIR="$gpp_home/gplug" PATH="$gpp_bin:$stu
       bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; graphify_update; echo "RC=$?"' 2>&1)
 assert "unprobeable platforms: rc 0" grep -q '^RC=0$' <<<"$out"
 assert "unprobeable platforms: names codex's own repair command" grep -q 'graphify install --platform codex' <<<"$out"
-# shellcheck disable=SC2016
-assert "unprobeable platforms: does NOT name a Hermes copy" \
-  bash -c '! grep -qi hermes <<<"$(grep "graphify install --platform" <<<"$1")"' _ "$out"
+assert "unprobeable platforms: names hermes's own repair command" grep -q 'graphify install --platform hermes' <<<"$out"
 # shellcheck disable=SC2016
 assert "unprobeable platforms: does NOT name a platform that was never present" \
   bash -c '! grep -q "graphify install --platform agents" <<<"$1"' _ "$out"
@@ -1072,7 +1079,7 @@ lf_setup() {
 }
 lf_run() {
   # shellcheck disable=SC2016
-  env -u CLAUDE_CONFIG_DIR -u CODEXHOME \
+  env -u CLAUDE_CONFIG_DIR -u CODEXHOME -u HERMESHOME \
     HOME="$lf_home" GRAPHIFY_PLUGIN_DIR="$lf_home/gplug" PATH="${lf_extra_path:+$lf_extra_path:}$lf_bin:$stub_dir/bin:$base_path" \
     UV_TOOL_DIR="$lf_tools" UV_LIST_FILE="$lf_list" UV_BIN_DIR="$lf_bin" UV_LOG="$lf_log" \
     TMPDIR="$lf_tmp" "$@" \

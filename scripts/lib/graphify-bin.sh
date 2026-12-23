@@ -560,17 +560,23 @@ _graphify_platform_root() {
   case "$1" in
     claude) printf '%s\n' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" ;;
     codex)  printf '%s\n' "${CODEXHOME:-$HOME/.codex}" ;;
+    hermes) printf '%s\n' "${HERMESHOME:-$HOME/.hermes}" ;;
   esac
 }
 
 _graphify_platform_skill_bundle() {
   case "$1" in
     codex)  printf '%s\n' "skill-codex.md:codex" ;;
+    hermes) printf '%s\n' "skill-claw.md:claw" ;;
   esac
 }
 
 _graphify_present_platforms() {
-  [ -d "$(_graphify_platform_root codex)/skills/graphify" ] && printf '%s\n' codex
+  local plat root
+  for plat in codex hermes; do
+    root="$(_graphify_platform_root "$plat")"
+    [ -d "$root/skills/graphify" ] && printf '%s\n' "$plat"
+  done
   return 0
 }
 
@@ -656,7 +662,7 @@ _graphify_skill_refresh_one() {
 }
 
 _graphify_skill_refresh() {
-  local py pkg inst dst tool_dir skill_src refs_src plat_root
+  local py pkg inst dst tool_dir skill_src refs_src plat plat_root
   local bundle plat_skill_file plat_refs_bundle
   dst="$(_graphify_claude_skill_dir)"
   tool_dir="$(_graphify_uv_tool_dir)"
@@ -681,12 +687,14 @@ _graphify_skill_refresh() {
     _graphify_retire_user_scope_skill
   fi
 
-  plat_root="$(_graphify_platform_root codex)"
-  bundle="$(_graphify_platform_skill_bundle codex)"
-  plat_skill_file="${bundle%%:*}"
-  plat_refs_bundle="${bundle##*:}"
-  _graphify_skill_refresh_one "$plat_root/skills/graphify" codex "$inst" \
-    "$pkg/$plat_skill_file" "$pkg/skills/$plat_refs_bundle/references" 1
+  for plat in codex hermes; do
+    plat_root="$(_graphify_platform_root "$plat")"
+    bundle="$(_graphify_platform_skill_bundle "$plat")"
+    plat_skill_file="${bundle%%:*}"
+    plat_refs_bundle="${bundle##*:}"
+    _graphify_skill_refresh_one "$plat_root/skills/graphify" "$plat" "$inst" \
+      "$pkg/$plat_skill_file" "$pkg/skills/$plat_refs_bundle/references" 1
+  done
   return 0
 }
 

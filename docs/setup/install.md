@@ -300,7 +300,7 @@ written tracks the tip.
 
 - **`USER_SLUG`:** your kebab-case handle. Skip it and himmel derives one from
   `git config user.name`. That is the whole required configuration.
-- **Everything else is opt-in.** The companion vault, Telegram, hermes and Jira
+- **Everything else is opt-in.** The companion vault, Telegram and Jira
   are all absent until you configure them; the harness runs fully without any of
   them. A core install neither sets up qmd search nor builds the Jira CLI
   unless asked: `adopt.sh` takes `--with-qmd` and `--with-jira`. The wizard adds
@@ -406,7 +406,6 @@ worktree workflow.
 | Jira (`scripts/jira/`) | Local Jira CLI plus the backend-routing guard | Absent without `JIRA_*` credentials; the guard never fires |
 | luna / Obsidian (`scripts/luna/`) | Vault management and the clip pipeline | Not in the `core` install profile at all |
 | Telegram (`scripts/telegram/`) | Remote dispatch and chat bridge | Absent without a bot token |
-| hermes (`scripts/hermes/`) | CR-critic review lane and the alpha main tier | Absent without API keys |
 | graphify (`scripts/graphify/`) | Knowledge-graph retrieval over a corpus | Optional; its data egress is fenced by [`scripts/guardrails/egress-matrix.json`](../../scripts/guardrails/egress-matrix.json) |
 | AFK (unattended) mode (`scripts/afk/`) | Unattended multi-ticket dispatch | Depends on handover plus Jira |
 
