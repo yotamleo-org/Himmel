@@ -156,8 +156,10 @@ export const storeFile = (env: Env) => join(env.HIMMEL_USAGE_STORE || join(env.H
 export const T3_BASIS = "T3 Code's own stored turn usage, read-only, at list prices from scripts/lanes/lib/model-prices.tsv; not invoices. " +
   "Models come from the turn, then its run's model selection, then the session. The provider is the billing plan; the vendor is the maker of the model, whichever plan bills it. " +
   "A turn with multiple models, no model, or a model with no price row has tokens and no dollars; a provider that reports no usage has neither. " +
-  "Usage T3 Code keeps for subagents apart is not added. A T3 Claude session whose transcript the phase table already counts " +
-  "shows tokens only, so no dollars are added twice; a Claude session absent from the phase table is priced here. Days are UTC.";
+  "Partial usage is counted as far as the turn records it. Helper usage a turn records apart is added, split between new and cached input " +
+  "like the turn's own input, so it is derived. A T3 Claude session whose transcript the phase table already counts " +
+  "shows tokens only, so no dollars are added twice; a Claude session absent from the phase table is priced here. " +
+  "Days are this machine's local days, as in T3 Code's usage view. T3 Code also counts sessions it did not start; this card does not. Antigravity reads about a quarter to a third low here, because its turn records hold less than T3 Code's own history.";
 const T3_PLAN: Record<string, string> = { claudeAgent: "Claude", codex: "Codex", antigravity: "Antigravity", cursor: "Grok Build", grok: "Grok", acpRegistry: "ACP registry" };
 const t3Plan = (driver: string) => Object.hasOwn(T3_PLAN, driver) ? T3_PLAN[driver] : plain(driver);
 const t3ModelName = (model: string | null) => model ? modelLabel(model).replace(/(\d)-(\d)(?=-|$)/g, "$1.$2").replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()).replace(/\bGpt\b/g, "GPT") : "unknown model";
@@ -166,7 +168,7 @@ const t3Vendor = (model: string | null) => T3_VENDORS.find(([re]) => re.test(mod
 const t3ModelPlan = (t: T3Turn) => `${t3ModelName(t.model)} · ${t3Plan(t.driver)}`;
 const T3_THREAD_CAP = 30;
 
-export type T3Turn = { day: string; thread: string; title: string; session: string | null; driver: string; model: string | null; avail: boolean; in: number; out: number; cache_read: number; cache_write: number; ttl1h: boolean };
+export type T3Turn = { day: string; thread: string; title: string; session: string | null; driver: string; model: string | null; avail: boolean; in: number; out: number; cache_read: number; cache_write: number; ttl1h: boolean; partial: boolean; helpers: boolean };
 export type T3Line = { id: string; name: string; note: string; turns: number; in: number; out: number; cache_read: number; cache_write: number; usd: number | null; share: number | null; mark: Mark };
 export type T3Section = {
   state: "ok" | "nodata" | "nostore"; day: string | null; days: string[]; usd: number | null; mark: Mark; turns: number;
@@ -179,6 +181,13 @@ const t3File = (env: Env) => {
   return home ? join(home, "userdata", "statev2.sqlite") : "";
 };
 const count = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : 0);
+function localDay(zone: string | undefined): (at: string) => string | null {
+  const opts = { year: "numeric", month: "2-digit", day: "2-digit" } as const;
+  let format: Intl.DateTimeFormat;
+  try { format = new Intl.DateTimeFormat("en-CA", { ...opts, timeZone: zone || undefined }); }
+  catch { format = new Intl.DateTimeFormat("en-CA", opts); }
+  return (at) => { const t = Date.parse(at); return Number.isNaN(t) ? null : format.format(t); };
+}
 
 export function readT3Turns(env: Env): T3Turn[] | null {
   const file = t3File(env);
@@ -205,16 +214,27 @@ export function readT3Turns(env: Env): T3Turn[] | null {
        WHERE t.completed_at IS NOT NULL`,
     ).all() as { thread: string; title: string | null; session: string | null; driver: string | null; at: string; model: string | null; usage: string | null; ttl: number | null }[];
     const turns: T3Turn[] = [];
+    const dayOf = localDay(env.TZ);
     for (const r of rows) {
-      const day = String(r.at).slice(0, 10);
-      if (!DAY_RE.test(day) || typeof r.driver !== "string" || !r.driver) continue;
+      const day = dayOf(String(r.at));
+      if (!day || !DAY_RE.test(day) || typeof r.driver !== "string" || !r.driver) continue;
       let u: Record<string, unknown> | null = null;
       try { u = r.usage ? JSON.parse(r.usage) : null; } catch { u = null; }
-      const avail = !!u && u.usageStatus === "complete";
+      const partial = u?.usageStatus === "partial";
+      const avail = !!u && (u.usageStatus === "complete" || (partial && (count(u.inputTokens) > 0 || count(u.outputTokens) > 0)));
       const input = avail ? count(u!.inputTokens) : 0, cached = avail ? count(u!.cachedInputTokens) : 0, written = avail ? count(u!.cacheCreationTokens) : 0;
+      let fresh = Math.max(0, input - cached - written), read = cached, wrote = written, out = avail ? count(u!.outputTokens) : 0;
+      const other = (avail ? u!.otherUsage : null) as { inputTokens?: unknown; outputTokens?: unknown } | null | undefined;
+      const otherIn = count(other?.inputTokens), otherOut = count(other?.outputTokens);
+      if (otherIn) {
+        const own = fresh + cached + written;
+        const moreRead = own ? Math.round((otherIn * cached) / own) : 0, moreWrote = own ? Math.round((otherIn * written) / own) : 0;
+        read += moreRead; wrote += moreWrote; fresh += Math.max(0, otherIn - moreRead - moreWrote);
+      }
+      out += otherOut;
       turns.push({
         day, thread: r.thread, title: r.title ?? "", session: typeof r.session === "string" && r.session ? r.session : null, driver: r.driver, model: typeof r.model === "string" && r.model ? r.model : null, avail,
-        in: Math.max(0, input - cached - written), out: avail ? count(u!.outputTokens) : 0, cache_read: cached, cache_write: written, ttl1h: (r.ttl ?? 0) >= 3_600_000,
+        partial: avail && partial, helpers: otherIn + otherOut > 0, in: fresh, out, cache_read: read, cache_write: wrote, ttl1h: (r.ttl ?? 0) >= 3_600_000,
       });
     }
     return turns;
@@ -227,10 +247,11 @@ const T3_RANK: Record<Mark, number> = { counted: 0, derived: 0, inphase: 1, unpr
 function t3Line(id: string, name: string, ts: Priced[], total: number | null, extra: string[]): T3Line {
   const usd = ts.some((t) => t.usd != null) ? round(ts.reduce((a, t) => a + (t.usd ?? 0), 0), 4) : null;
   const none = ts.filter((t) => !t.avail).length;
-  const mark: Mark = none === ts.length ? "nocount" : ts.every((t) => t.inphase) ? "inphase" : ts.some((t) => t.unpriced) ? "unpriced" : "counted";
+  const mark: Mark = none === ts.length ? "nocount" : ts.every((t) => t.inphase) ? "inphase" : ts.some((t) => t.unpriced) ? "unpriced" : ts.some((t) => t.helpers) ? "derived" : "counted";
   const models = [...new Set(ts.map((t) => t.model).filter(Boolean).map((m) => plain(m!)).filter(Boolean))].sort();
   const counted = ts.some((t) => t.inphase) ? "Claude dollars are in the phase table" : "";
-  const note = [...extra, models.join(", "), counted, none ? `${none} of ${ts.length} turns carry no usage` : ""].filter(Boolean).join(" · ");
+  const part = ts.filter((t) => t.partial).length, helped = ts.filter((t) => t.helpers).length;
+  const note = [...extra, models.join(", "), counted, part ? `${part} of ${ts.length} turns have partial usage` : "", helped ? `${helped} of ${ts.length} turns include helper usage` : "", none ? `${none} of ${ts.length} turns carry no usage` : ""].filter(Boolean).join(" · ");
   const sumOf = (k: "in" | "out" | "cache_read" | "cache_write") => ts.reduce((a, t) => a + t[k], 0);
   return { id, name, note, turns: ts.length, in: sumOf("in"), out: sumOf("out"), cache_read: sumOf("cache_read"), cache_write: sumOf("cache_write"), usd, share: pct(usd, total), mark };
 }
@@ -740,7 +761,7 @@ export const t3Reads = () => t3Scans;
 const t3InWorker = (env: Env) => new Promise<T3Turn[] | null>((done, fail) => {
   t3Scans++;
   try {
-    const w = new Worker(new URL(import.meta.url), { workerData: { t3env: { T3CODE_HOME: env.T3CODE_HOME, HOME: env.HOME } } });
+    const w = new Worker(new URL(import.meta.url), { workerData: { t3env: { T3CODE_HOME: env.T3CODE_HOME, HOME: env.HOME, TZ: env.TZ } } });
     w.once("message", (m) => done(m as T3Turn[] | null));
     w.once("error", fail);
     w.once("exit", () => fail(new Error("t3 worker ended without an answer")));

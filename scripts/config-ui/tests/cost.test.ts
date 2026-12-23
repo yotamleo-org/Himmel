@@ -393,6 +393,36 @@ test("cost: non-string model fields fall through to the valid legacy session mod
   expect(readCost(env, T3_DAY).t3!.models[0]).toMatchObject({ name: "GPT 6.1 Sol · Codex", usd: 0.3, mark: "counted" });
 });
 
+test("cost: a partial T3 turn counts its tokens and dollars, and says it is partial", () => {
+  const { env } = makeT3Home([
+    { thread: "whole", driver: "codex", session: "gpt-6.1-sol", at: `${T3_DAY}T10:00:00.000Z`, usage: use(100_000, 0, 0, 10_000) },
+    { thread: "cut", driver: "codex", session: "gpt-6.1-sol", at: `${T3_DAY}T11:00:00.000Z`, usage: { ...use(100_000, 0, 0, 10_000), usageStatus: "partial" } },
+    { thread: "empty", driver: "codex", session: "gpt-6.1-sol", at: `${T3_DAY}T12:00:00.000Z`, usage: { usageScope: "main_agent", usageStatus: "partial", hasSubagents: false } },
+  ], { whole: "Whole", cut: "Cut", empty: "Empty" });
+  const codex = readCost(env, T3_DAY).t3!.providers[0];
+  expect(codex).toMatchObject({ turns: 3, in: 200_000, out: 20_000, usd: 0.6, mark: "counted" });
+  expect(codex.note).toContain("1 of 3 turns have partial usage");
+  expect(codex.note).toContain("1 of 3 turns carry no usage");
+});
+
+test("cost: a T3 turn falls on the viewer's local day, not the UTC day", () => {
+  const { env } = makeT3Home([
+    { thread: "late", driver: "codex", session: "gpt-6.1-sol", at: `${T3_DAY}T23:30:00.000Z`, usage: use(100_000, 0, 0, 10_000) },
+  ], { late: "Late" });
+  expect(readT3Turns({ ...env, TZ: "Europe/Berlin" })!.map((t) => t.day)).toEqual(["2026-11-25"]);
+  expect(readT3Turns({ ...env, TZ: "UTC" })!.map((t) => t.day)).toEqual([T3_DAY]);
+});
+
+test("cost: the helper usage a T3 turn records apart is added, split like the turn's own input and marked derived", () => {
+  const { env } = makeT3Home([
+    { thread: "helpers", driver: "codex", session: "gpt-6.1-sol", at: T3_DAY,
+      usage: { ...use(100_000, 80_000, 0, 10_000), hasSubagents: true, otherUsage: { inputTokens: 50_000, outputTokens: 4_000 } } },
+  ], { helpers: "Helpers" });
+  const codex = readCost(env, T3_DAY).t3!.providers[0];
+  expect(codex).toMatchObject({ in: 30_000, cache_read: 120_000, cache_write: 0, out: 14_000, mark: "derived" });
+  expect(codex.note).toContain("1 of 1 turns include helper usage");
+});
+
 test("cost: T3 Code rows list usage, tokens and cost per provider for the day, from T3's own store, and name every provider T3 reports", () => {
   const { env } = makeT3Home(T3_TURNS, T3_TITLES);
   const m = readCost(env);
@@ -451,6 +481,7 @@ test("cost: the page renders the T3 Code card per provider and per thread, as te
   for (const name of ["Claude", "Codex", "Antigravity", "Grok Build", "Grok", "ACP registry"]) expect(providers).toContain(`<td>${name}</td>`);
   expect(html).toContain("Build the thing");
   expect(html).toContain("$0.4");
+  expect(html).toContain("Antigravity reads about a quarter to a third low");
   expect(html).not.toContain("<script>");
   expect(html).not.toMatch(/[A-Z][A-Z0-9]*-\d+/);
 });
