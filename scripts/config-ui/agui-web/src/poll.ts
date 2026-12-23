@@ -26,7 +26,7 @@ const browser = (): PollEnv => ({
 });
 
 export function startPoll<T>(o: {
-  url: string; token: string; onData: (data: T) => void; onFresh: () => void; onError: (message: string) => void; describe: (status: number) => string;
+  url: string; token: string; onData: (data: T, asOf?: number) => void; onFresh: (asOf?: number) => void; onError: (message: string) => void; describe: (status: number) => string;
 }, env: PollEnv = browser()): () => void {
   let live = true, busy = false, etag: string | null = null, timer: unknown, used = env.now();
   const idle = () => !env.focused() || env.now() - used >= IDLE_AFTER_MS;
@@ -43,11 +43,12 @@ export function startPoll<T>(o: {
       if (env.hidden()) await env.fetch(HEARTBEAT_URL, { headers, cache: "no-store" });
       else {
         const r = await env.fetch(o.url, { headers: etag ? { ...headers, "If-None-Match": etag } : headers, cache: "no-store" });
-        if (r.status === 304) { if (live) o.onFresh(); }
+        const asOf = Number(r.headers.get("x-himmel-as-of")) || undefined;
+        if (r.status === 304) { if (live) o.onFresh(asOf); }
         else if (!r.ok) throw new Error(o.describe(r.status));
         else {
           const data = (await r.json()) as T;
-          if (live) o.onData(data);
+          if (live) o.onData(data, asOf);
           etag = r.headers.get("etag");
         }
       }
