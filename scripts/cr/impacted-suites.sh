@@ -502,6 +502,7 @@ range=""
 runner_path=""
 runner_check_mode=0
 run_path=""
+run_uncut=0
 from_file=""
 selector_miss=0
 red_file=""
@@ -581,6 +582,7 @@ while [ "$#" -gt 0 ]; do
         --run)
             [ "$#" -ge 2 ] || { echo "impacted-suites.sh: --run requires a path" >&2; exit 2; }
             run_path="$2"; shift 2 ;;
+        --uncut) run_uncut=1; shift ;;
         -h|--help) usage; exit 0 ;;
         -*) echo "impacted-suites.sh: unknown flag: $1" >&2; exit 2 ;;
         *)
@@ -683,6 +685,10 @@ if [ "$record" -eq 1 ] && [ "$shell_only" -eq 0 ]; then
     rec_l1=$(lister_id 2>&1) || rec_l1_rc=$?
 fi
 
+if [ "$run_uncut" -eq 1 ] && [ -z "$run_path" ]; then
+    echo "impacted-suites.sh: --uncut requires --run" >&2; exit 2
+fi
+
 if [ -n "$runner_path" ]; then
     runner_for "$runner_path"
     exit $?
@@ -700,9 +706,15 @@ if [ -n "$run_path" ]; then
     top=$(git rev-parse --show-toplevel) || { echo "impacted-suites.sh: not inside a git work tree" >&2; exit 2; }
     cd "$top" || exit 2
     run_tmp=""
+    [ "${QUIET_RUN_UNCUT:-}" != 1 ] || run_uncut=1
+    run_max=16384
+    [ -z "${QUIET_RUN_MAX_BYTES+set}" ] || run_max="$QUIET_RUN_MAX_BYTES"
+    case "$run_max" in
+        ''|0*|*[!0-9]*|??????????*) echo "impacted-suites.sh: QUIET_RUN_MAX_BYTES must be a positive integer, got '$run_max'" >&2; exit 2 ;;
+    esac
     # shellcheck source=scripts/lib/himmel-tmp.sh
     # shellcheck disable=SC1091
-    if ! { [ -r "$is_dir/../lib/himmel-tmp.sh" ] && . "$is_dir/../lib/himmel-tmp.sh" && run_tmp="$(himmel_tmp_mkdir run)"; }; then
+    if ! { [ -r "$is_dir/../lib/himmel-tmp.sh" ] && . "$is_dir/../lib/himmel-tmp.sh" && run_log_root="$(himmel_tmp_root)" && run_tmp="$(himmel_tmp_mkdir run)"; }; then
         echo "impacted-suites.sh: no usable disk temp root (HIMMEL_TMP_ROOT, default \$HOME/himmel_tmp); refusing RAM-backed fallback" >&2
         exit 2
     fi
@@ -711,8 +723,41 @@ if [ -n "$run_path" ]; then
     trap 'exit 130' INT
     trap 'exit 143' TERM
     export TMPDIR="$run_tmp" TMP="$run_tmp" TEMP="$run_tmp" HIMMEL_TMP_ROOT="$run_tmp"
-    run_suite "$run_path"
-    exit $?
+    if [ "$run_uncut" -eq 1 ]; then
+        run_suite "$run_path"
+        exit $?
+    fi
+    run_log="$run_log_root/impacted-run-$(date +%Y%m%d-%H%M%S)-$$.log"
+    : > "$run_log" || { echo "impacted-suites.sh: cannot write $run_log" >&2; exit 2; }
+    exec 3>&2
+    trap 'echo "impacted-suites: stopped by a signal (log: $run_log)" >&3; exit 129' HUP
+    trap 'echo "impacted-suites: stopped by a signal (log: $run_log)" >&3; exit 130' INT
+    trap 'echo "impacted-suites: stopped by a signal (log: $run_log)" >&3; exit 143' TERM
+    run_rc=0
+    run_suite "$run_path" > "$run_log" 2>&1 || run_rc=$?
+    run_bytes=$(LC_ALL=C wc -c < "$run_log" | tr -d ' ')
+    if [ "$run_bytes" -le "$run_max" ]; then
+        cat "$run_log"
+        rm -f "$run_log"
+        exit "$run_rc"
+    fi
+    run_note="impacted-suites: exit=$run_rc, output cut from $run_bytes bytes (log: $run_log; --uncut prints all)"
+    run_budget=$(( run_max - $(printf %s "$run_note" | LC_ALL=C wc -c) - 2 ))
+    if [ "$run_budget" -gt 0 ]; then
+        run_excerpt="$run_tmp/excerpt"
+        {
+            echo "--- failure lines ---"
+            LC_ALL=C grep -aE 'FAIL|ERROR|Error:|AssertionError|✖|×|not ok|fatal:' "$run_log" | LC_ALL=C cut -b1-300 | head -n 40 || true
+            echo "--- tail ---"
+            tail -n 15 "$run_log" | LC_ALL=C cut -b1-300
+            echo "--- head ---"
+            head -n 5 "$run_log" | LC_ALL=C cut -b1-300
+        } > "$run_excerpt"
+        head -c "$run_budget" "$run_excerpt"
+        echo
+    fi
+    echo "$run_note"
+    exit "$run_rc"
 fi
 
 if [ -z "$range" ]; then
