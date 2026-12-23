@@ -4352,6 +4352,38 @@ for (const stale of [false, true]) test(`S2-12545 a plan-only round keeps the es
   expect([...keyScope(t).editable].sort()).toEqual([plan, estimate].sort());
 });
 
+for (const [title, inDesigns] of [["the plan's name in both folders takes designs/ only", "a"], ["an unrelated lone estimate in designs/ loses to the plan's name in design/", "other"]]) test(`S2-12545 plan only: ${title}`, async () => {
+  const t = specsTree(); expect((await routeCli("round-seed", "--all", t.specs)).code).toBe(0);
+  for (const d of ["design", "designs", "plans"]) mkdirSync(join(t.specs, d), { recursive: true });
+  const plan = join(t.specs, "plans", `${CAP_KEY}-a-plan.md`); writeFileSync(plan, front(CAP_KEY, "# A plan\n"));
+  const first = join(t.specs, "designs", `${CAP_KEY}-${inDesigns}.estimate.json`);
+  const second = join(t.specs, "design", `${CAP_KEY}-a.estimate.json`);
+  for (const p of [first, second]) writeFileSync(p, "{}\n");
+  for (const n of [1, 2, 3, 4, 5]) {
+    const p = n === 5 ? MAJOR : [];
+    expect((await sealOn(`${plan}.critic-plan-r${n}.md`, [plan], verdictFor("PLAN", p), ...p)).err).toBe("");
+  }
+  expect((await s2Pack(t, "--writer", "plan")).err).toBe("");
+  expect([...keyScope(t).editable].sort()).toEqual([plan, inDesigns === "a" ? first : second].sort());
+});
+
+test("S2-12545 specs sealed in both design folders keep each folder's lone estimate", async () => {
+  const t = specsTree(); expect((await routeCli("round-seed", "--all", t.specs)).code).toBe(0);
+  const [a, b] = ["design", "designs"].map(d => {
+    mkdirSync(join(t.specs, d), { recursive: true });
+    const spec = join(t.specs, d, `${CAP_KEY}-${d}.md`); writeFileSync(spec, front(CAP_KEY, `# ${d}\n`));
+    writeFileSync(join(t.specs, d, `${CAP_KEY}-${d}-size.estimate.json`), "{}\n");
+    return spec;
+  });
+  for (const n of [1, 2, 3, 4, 5]) {
+    const s = n === 5 ? MAJOR : [];
+    expect((await sealOn(`${a}.critic-spec-r${n}.md`, [a, b], verdictFor("SPEC", s), ...s)).err).toBe("");
+  }
+  expect((await s2Pack(t, "--writer")).err).toBe("");
+  const estimates = [a, b].map(p => p.replace(/\.md$/, "-size.estimate.json"));
+  expect([...keyScope(t).editable].sort()).toEqual([a, b, ...estimates].sort());
+});
+
 const s2LaggingPlan = async () => {
   const t = await roundTree(MAJOR, []);
   expect((await closeOn(t, "spec", 6, [t.a], "SPEC FINDINGS 1", "- **M2** (major; reopens M1) still open")).err).toBe("");
