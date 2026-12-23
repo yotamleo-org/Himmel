@@ -918,17 +918,17 @@ file_literal() {
     local f="$1" name="${1##*/}" parent
     if [[ $name =~ $generic_re ]]; then
         case "$f" in
-            */*) parent="${f%/*}"; printf '%s/%s\n' "${parent##*/}" "$name" ;;
-            *) printf '%s\n' "$name" ;;
+            */*) parent="${f%/*}"; REPLY="${parent##*/}/$name" ;;
+            *) REPLY=$name ;;
         esac
     elif [ "${f#*/}" != "$f" ] && case "$name" in *[-_.]*) false ;; *) true ;; esac; then
         if [ "${2:-}" = cg ]; then
-            parent="${f%/*}"; printf '%s/%s\n' "${parent##*/}" "$name"
+            parent="${f%/*}"; REPLY="${parent##*/}/$name"
         else
-            printf '/%s\n' "$name"
+            REPLY="/$name"
         fi
     else
-        printf '%s\n' "$name"
+        REPLY=$name
     fi
 }
 
@@ -959,8 +959,17 @@ function strip(s,    i, n, c, q, p) {
     }
     return s
 }
+function flush(    i, v) {
+    for (i = 1; i <= N; i++) {
+        if (L[i] ~ /^[ \t]*#/) continue
+        for (v in V)
+            if (L[i] ~ ("(^|[ \t;&|({])(source|\\.)[ \t]+\"?(\\$" v "([^A-Za-z0-9_.{}]|$)|\\$\\{" v "(:?[-?=][^}]*)?\\}([^A-Za-z0-9_.]|$))")) { print name[cur]; return }
+    }
+}
 BEGIN { re = ENVIRON["SHORT_RE"] }
-{ t = strip($0); L[NR] = t }
+FILENAME == ARGV[1] { name[FNR] = substr($0, length(rev) + 2); next }
+FNR == 1 { flush(); cur = FILENAME + 0; N = 0; split("", V) }
+{ t = strip($0); L[++N] = t }
 t ~ re {
     v = t; sub(/^[ \t]*((export|local|readonly)[ \t]+)?/, "", v); found = 0; k = 0
     while (match(v, /[A-Za-z_][A-Za-z0-9_]*\+?=/)) {
@@ -971,13 +980,7 @@ t ~ re {
     }
     if (!found) for (i = 1; i <= k; i++) V[A[i]] = 1
 }
-END {
-    for (i = 1; i <= NR; i++) {
-        if (L[i] ~ /^[ \t]*#/) continue
-        for (v in V)
-            if (L[i] ~ ("(^|[ \t;&|({])(source|\\.)[ \t]+\"?(\\$" v "([^A-Za-z0-9_.{}]|$)|\\$\\{" v "(:?[-?=][^}]*)?\\}([^A-Za-z0-9_.]|$))")) { print 1; exit }
-    }
-}
+END { flush() }
 EOF
 }
 src_lead='(^[[:space:]]*[({]?|^[[:space:]]*[^#[:space:]].*[[:space:];&|({])'
@@ -1024,7 +1027,7 @@ if [ -n "$dm_commit" ]; then
                 strict_needles "$dm_t" >> "$pats" || io_fail "writing a strict needle"
                 [ -s "$pats" ] || continue
             else
-                add_needle "$(file_literal "$dm_t")"
+                file_literal "$dm_t"; add_needle "$REPLY"
                 add_stem_needle "$dm_t"
                 bare_source_ere "$dm_t" "$lits" >> "$pats" || io_fail "writing a bare source needle"
             fi
@@ -1069,34 +1072,79 @@ function prose(l,    nm, v, q, rest, e, val, after, n, tok, i, w) {
     PN = nm
     return 1
 }
-FNR == NR { if (prose($0)) P[PN] = 1; else real = 1; next }
-{ L[++N] = $0 }
-END {
-    if (real) { print 1; exit }
-    for (nm in P) {
+function decide(    nm, i, j, k, u, names) {
+    if (cur == "" || !(cur in hit)) return
+    if (cur in real) { print name[cur]; return }
+    k = split(P[cur], names, " ")
+    for (j = 1; j <= k; j++) {
+        nm = names[j]
         for (i = 1; i <= N; i++) {
             if (L[i] ~ /^[ \t]*#/) continue
-            if (L[i] ~ ("^[ \t]*(export|declare)[ \t]+(.*[ \t=\"\047])?" nm "([^A-Za-z0-9_]|$)")) { print 1; exit }
-            if (L[i] ~ ("^[ \\t]*(local|declare|typeset|readonly)[ \\t]+-[A-Za-z]*n[A-Za-z]*[ \\t].*[= \\t\"\047]" nm "([^A-Za-z0-9_]|$)")) { print 1; exit }
+            if (L[i] ~ ("^[ \t]*(export|declare)[ \t]+(.*[ \t=\"\047])?" nm "([^A-Za-z0-9_]|$)")) { print name[cur]; return }
+            if (L[i] ~ ("^[ \\t]*(local|declare|typeset|readonly)[ \\t]+-[A-Za-z]*n[A-Za-z]*[ \\t].*[= \\t\"\047]" nm "([^A-Za-z0-9_]|$)")) { print name[cur]; return }
             if (L[i] !~ ("\\$\\{?" nm "([^A-Za-z0-9_]|$)")) continue
-            if (L[i] ~ ("[;&|({][ \\t]*\"?\\$\\{?" nm "([^A-Za-z0-9_]|$)")) { print 1; exit }
-            if (L[i] ~ /\$\(|`|(eval|source|bash|exec|xargs|command)[ \t]|printf[ \t]+-v|(^|[ \t;&|({])\.[ \t]|(^|[ \t;&|({])sh[ \t]/) { print 1; exit }
+            if (L[i] ~ ("[;&|({][ \\t]*\"?\\$\\{?" nm "([^A-Za-z0-9_]|$)")) { print name[cur]; return }
+            if (L[i] ~ /\$\(|`|(eval|source|bash|exec|xargs|command)[ \t]|printf[ \t]+-v|(^|[ \t;&|({])\.[ \t]|(^|[ \t;&|({])sh[ \t]/) { print name[cur]; return }
             u = L[i]; gsub(/[0-9]*>&[0-9-]*/, "", u)
-            if (u ~ /[;&|]/ || L[i] !~ /^[ \t]*(echo|printf|die|warn|warning|say|fail|error|info|note|msg|log|log_info|log_warn|log_warning|log_err|log_error|log_msg|log_debug|print)[ \t]/) { print 1; exit }
+            if (u ~ /[;&|]/ || L[i] !~ /^[ \t]*(echo|printf|die|warn|warning|say|fail|error|info|note|msg|log|log_info|log_warn|log_warning|log_err|log_error|log_msg|log_debug|print)[ \t]/) { print name[cur]; return }
         }
     }
 }
+FILENAME == ARGV[1] { name[FNR] = substr($0, length(rev) + 2); next }
+FILENAME == ARGV[2] {
+    if (match($0, /^[0-9]+:/)) {
+        n = substr($0, 1, RLENGTH - 1) + 0; hit[n] = 1
+        if (prose(substr($0, RLENGTH + 1))) P[n] = P[n] " " PN; else real[n] = 1
+    } else if ($0 ~ /^Binary file [0-9]+ matches$/) { split($0, w, " "); hit[w[3] + 0] = 1; real[w[3] + 0] = 1 }
+    else { bad = 1; exit 1 }
+    next
+}
+FNR == 1 { decide(); cur = FILENAME + 0; N = 0 }
+cur in hit { L[++N] = $0 }
+END { if (bad) exit 1; decide() }
 EOF
 }
-asg_keeps_edge() {
-    local f="$1" grc=0 keep
-    git show "${head_sha}:${f}" > "$work/asg.src" || io_fail "reading ${f} for its assignments"
-    grep -E -f "$work/asgpats" "$work/asg.src" > "$work/asg.lines" || grc=$?
-    [ "$grc" -le 1 ] || io_fail "reading the assignment lines of ${f}"
+asg_prose_awk > "$work/asg.awk" || io_fail "writing the prose-assignment program"
+read_blobs() {
+    local list="$1" dir="$2" p n=0
+    blob_args=()
+    : > "$dir.req" || io_fail "listing the files to read"
+    while IFS= read -r p; do
+        [ -n "$p" ] || continue
+        printf '%s:%s\n' "$head_sha" "$p" >> "$dir.req" || io_fail "listing the files to read"
+        n=$((n + 1))
+        blob_args[n]=$n
+    done < "$list"
+    [ "$n" -gt 0 ] || return 0
+    rm -rf "$dir"
+    mkdir "$dir" || io_fail "creating the scratch tree of files to read"
+    git cat-file --batch < "$dir.req" > "$dir.batch" || io_fail "reading files at ${head_sha}"
+    LC_ALL=C awk -v dir="$dir" -v want="$n" '
+        !left {
+            if ($0 !~ /^[0-9a-f]+ blob [0-9]+$/) { bad = 1; exit 1 }
+            split($0, h, " "); left = h[3] + 1; file = dir "/" (++got)
+            printf "" > file
+            next
+        }
+        {
+            left -= length($0) + 1
+            if (left < 0) { bad = 1; exit 1 }
+            if (left) print > file
+            else { printf "%s", $0 > file; close(file) }
+        }
+        END { if (bad || left || got != want) exit 1 }
+    ' "$dir.batch" || io_fail "splitting the files read at ${head_sha}"
+}
+asg_keeps_edges() {
+    local grc=0
+    read_blobs "$1" "$work/asg.d"
+    [ "${#blob_args[@]}" -gt 0 ] || return 0
+    ( cd "$work/asg.d" || exit 3
+      grep -H -E -f "$work/asgpats" "${blob_args[@]}" ) > "$work/asg.lines" || grc=$?
+    [ "$grc" -le 1 ] || io_fail "reading the assignment lines"
     [ -s "$work/asg.lines" ] || return 0
-    asg_prose_awk > "$work/asg.awk" || io_fail "writing the prose-assignment program"
-    keep=$(awk -f "$work/asg.awk" "$work/asg.lines" "$work/asg.src") || io_fail "classifying the assignments of ${f}"
-    [ -n "$keep" ]
+    ( cd "$work/asg.d" || exit 3
+      awk -v rev="$head_sha" -f "$work/asg.awk" "$work/asg.d.req" "$work/asg.lines" "${blob_args[@]}" ) || io_fail "classifying the assignments"
 }
 
 content_rules() {
@@ -1248,7 +1296,7 @@ tree_invariant_rows_head_and_checkout() {
 : > "$work/tree-invariants.raw" || io_fail "creating the raw tree-invariant list"
 tree_invariant_rows_head_and_checkout | grep -E -v '^[[:space:]]*(#|$)' | sort -u > "$work/tree-invariants.raw" || true
 : > "$work/tree-invariants" || io_fail "creating the tree-invariant list"
-while IFS="$(printf '\t')" read -r ti_suite ti_re ti_mode; do
+while IFS=$'\t' read -r ti_suite ti_re ti_mode; do
     [ -n "$ti_suite" ] || continue
     ti_rc=2
     case "$ti_mode" in ''|added) ;; *) ti_re='' ;; esac
@@ -1358,7 +1406,7 @@ while IFS= read -r f; do
         esac
     fi
     name="${f##*/}"
-    add_needle "$(file_literal "$f")"
+    file_literal "$f"; add_needle "$REPLY"
     add_stem_needle "$f"
     bare_source_ere "$f" "$lits" >> "$pats" || io_fail "writing a bare source needle"
     printf '%s\n' "$f" >> "$seen" || io_fail "seeding the source closure"
@@ -1659,7 +1707,8 @@ while [ -s "$front" ]; do
             parent="${f%/*}"
             printf '%s\n' "${parent##*/}" >> "$work/importkeys" || io_fail "writing a package import key"
         fi
-        lit=$(file_literal "$f" src)
+        file_literal "$f" src
+        lit=$REPLY
         printf '%s\n' "$lit" >> "$work/srclits" || io_fail "writing a source-edge literal"
         case "$lit" in
             /*) src_pre='[^#]*'; dir_pre='[^[:space:]]*' ;;
@@ -1688,22 +1737,17 @@ while [ -s "$front" ]; do
         grep_rc=0
         grep -Fx -f "$varsrc" "$work/hit.asg" > "$work/hit.asg.src" || grep_rc=$?
         [ "$grep_rc" -le 1 ] || io_fail "intersecting variable sourcers"
-        while IFS= read -r hit; do
-            [ -n "$hit" ] || continue
-            asg_keeps_edge "$hit" || continue
-            printf '%s\n' "$hit" >> "$work/src.out" || io_fail "recording a variable sourcer"
-        done < "$work/hit.asg.src"
+        asg_keeps_edges "$work/hit.asg.src" >> "$work/src.out" || io_fail "recording the variable sourcers"
     fi
     if [ -s "$work/hit.asgshort" ]; then
         short_re=$(tr '\n' '|' < "$work/asgshort") || io_fail "joining the short-name patterns"
         short_re="${short_re%|}"
         short_var_sourced_awk > "$work/short.awk" || io_fail "writing the short-name sourcer program"
-        while IFS= read -r hit; do
-            [ -n "$hit" ] || continue
-            git show "${head_sha}:${hit}" > "$work/short.src" || io_fail "reading ${hit} for a short-name assignment"
-            sourced=$(SHORT_RE="$short_re" awk -f "$work/short.awk" "$work/short.src") || io_fail "reading the short-name sourcers"
-            if [ -n "$sourced" ]; then printf '%s\n' "$hit" >> "$work/src.out" || io_fail "recording a short-name sourcer"; fi
-        done < "$work/hit.asgshort"
+        read_blobs "$work/hit.asgshort" "$work/short.d"
+        if [ "${#blob_args[@]}" -gt 0 ]; then
+            ( cd "$work/short.d" || exit 3
+              SHORT_RE="$short_re" awk -v rev="$head_sha" -f "$work/short.awk" "$work/short.d.req" "${blob_args[@]}" ) >> "$work/src.out" || io_fail "reading the short-name sourcers"
+        fi
     fi
     : > "$work/next"
     while IFS= read -r hit; do
@@ -1712,7 +1756,7 @@ while [ -s "$front" ]; do
         printf '%s\n' "$hit" >> "$seen" || io_fail "growing the source closure"
         seen_set="$seen_set$hit"$'\n'
         printf '%s\n' "$hit" >> "$work/next" || io_fail "growing the source closure"
-        add_needle "$(file_literal "$hit")"
+        file_literal "$hit"; add_needle "$REPLY"
         add_stem_needle "$hit"
     done < "$work/src.out"
     cp "$work/next" "$front" || io_fail "advancing the source closure"
@@ -1776,7 +1820,7 @@ while IFS= read -r f; do
     done < "$work/scan-roots"
 done < "$work/changed"
 
-while IFS="$(printf '\t')" read -r ti_suite ti_re ti_mode; do
+while IFS=$'\t' read -r ti_suite ti_re ti_mode; do
     ti_rc=0
     ti_scan="$work/changed"
     [ "$ti_mode" != added ] || ti_scan="$2"
@@ -1825,8 +1869,10 @@ if [ "$closure_listed" -eq 1 ]; then
                 case "$f" in "$g"|"$g"/*) cg_hit=1; break ;; esac
             done < "$work/guarded"
             [ "$cg_hit" -eq 0 ] || break
-            { needle_ere "$(file_literal "$f" cg)"; printf '\n'; } >> "$work/cg-pats" || io_fail "writing a guarded-closure needle"
-            file_literal "$f" cg >> "$work/cg-lits" || io_fail "writing a guarded-closure literal"
+            file_literal "$f" cg
+            cg_lit=$REPLY
+            { needle_ere "$cg_lit"; printf '\n'; } >> "$work/cg-pats" || io_fail "writing a guarded-closure needle"
+            printf '%s\n' "$cg_lit" >> "$work/cg-lits" || io_fail "writing a guarded-closure literal"
         done < "$work/changed"
         if [ "$cg_hit" -eq 0 ] && [ -s "$work/cg-pats" ]; then
             cg_specs=$(tr '\n' ' ' < "$work/guarded-specs") || io_fail "converting the guarded pathspecs"
