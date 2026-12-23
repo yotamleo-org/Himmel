@@ -1645,7 +1645,7 @@
         }
       ],
       "synced": {
-        "commit": "fd160e1551c1f4388fc195631aa1de75de831484",
+        "commit": "30d50d107ad1f05d58421a16d2969cc32a182d1e",
         "blobs": [
           {
             "path": "scripts/lib/api-credit-state.mjs",
@@ -1653,9 +1653,10 @@
           },
           {
             "path": "scripts/jira/src/release/allowance.ts",
-            "blob": "45b0476646619659f6512bea00ab39f9357467c8"
+            "blob": "99afc929e8b6a54c747e89908eb76443336b1225"
           }
-        ]
+        ],
+        "note": "Re-read allowance.ts: only allowance() changed (sibling release lock, unreadable rows refused); anchorLedger, the writer this model maps, is the same"
       },
       "replay": [
         {
