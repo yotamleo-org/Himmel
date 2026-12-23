@@ -36,8 +36,8 @@ record() {
 
 gate() {
     rc=0
-    said=$(in_lib go_gate 7 "$sha" "$w/root" o/r) || rc=$?
-    echo "   exit $rc ${said}"
+    said=$(in_lib go_gate 7 "$sha" "$w/root" o/r 2>/dev/null) || rc=$?
+    echo "   exit $rc ${said//"$w"\/root\/u\/harness\//}"
 }
 
 echo "1. a signed GO and no verdict"
