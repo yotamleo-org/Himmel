@@ -2647,7 +2647,7 @@ rm -rf "$t" "$c46_proj"
 unset HIMMEL_DOCTOR_PROJECT_CLAUDE_DIR c46_proj
 
 echo "== C148: a Codex hook entry that lost its approval is reported =="
-t="$(mktemp -d "${TMPDIR:-/tmp}/c148.XXXXXX")" || { echo "FATAL: C148 setup mktemp failed" >&2; exit 1; }
+t="$(mktemp -d -t c148.XXXXXX)" || { echo "FATAL: C148 setup mktemp failed" >&2; exit 1; }
 # shellcheck source=tests/testlib-codex-hook-stub.sh
 . "$REPO_ROOT/scripts/tests/testlib-codex-hook-stub.sh"
 codex_stub_make "$t/codex"

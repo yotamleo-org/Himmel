@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Suite for scripts/codex/hook-trust-probe.mjs against a stand-in codex; never touches ~/.codex.
+# Promise: a himmel hook entry that Codex skips as unapproved would be reported as trusted, or an unreadable answer as a clean one.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -8,7 +9,7 @@ command -v node >/dev/null 2>&1 || { echo "SKIP test-hook-trust-probe: no node";
 # shellcheck source=../tests/testlib-codex-hook-stub.sh
 . "$HERE/../tests/testlib-codex-hook-stub.sh"
 
-T="$(mktemp -d "${TMPDIR:-/tmp}/hook-trust-probe.XXXXXX")" || { echo "FAIL: mktemp -d failed"; exit 1; }
+T="$(mktemp -d -t hook-trust-probe.XXXXXX)" || { echo "FAIL: mktemp -d failed"; exit 1; }
 trap 'rm -rf "$T"' EXIT
 mkdir -p "$T/repo/.codex" "$T/bare"
 echo '{}' > "$T/repo/.codex/hooks.json"

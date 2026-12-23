@@ -7,7 +7,7 @@ set -uo pipefail
 
 command -v node >/dev/null 2>&1 || { echo "setup: no node"; exit 2; }
 [ -f scripts/himmel-doctor.sh ] || { echo "setup: no doctor"; exit 2; }
-t="$(mktemp -d "${TMPDIR:-/tmp}/ev-13228.XXXXXX")" || { echo "setup: no scratch directory"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
+t="$(mktemp -d -t ev-13228.XXXXXX)" || { echo "setup: no scratch directory"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$t"' EXIT
 
 cat > "$t/codex" <<'STUB'
