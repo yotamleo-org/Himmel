@@ -43,7 +43,8 @@ wait
 while IFS= read -r driver; do
     name="$(name_of "$driver")"
     calls="$(grep -c . "$w/$name/calls")"
-    if [ "$(cat "$w/$name/rc")" -ne 0 ]; then bad "$name does not hold, so its call count proves nothing: $(tail -n 1 "$w/$name/log")"; fi
+    outcome="exit $(cat "$w/$name/rc"): $(tail -n 1 "$w/$name/log")"
+    if [ "$outcome" != "exit 0: EVIDENCE-CLAIM holds" ]; then bad "$name does not hold, so its call count proves nothing: $outcome"; fi
     if [ "$calls" -eq 0 ]; then pass "$name asks the key store 0 times"; else bad "$name asks the key store $calls times"; fi
 done <<< "$drivers"
 
