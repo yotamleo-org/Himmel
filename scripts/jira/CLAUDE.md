@@ -1,8 +1,8 @@
 # scripts/jira (Jira CLI source)
 
 Loads only when working in this subtree. The repo-wide **prefer-plugin-
-over-MCP** rule is frame-shaping and lives in the root `CLAUDE.md`, not
-restated here.
+over-MCP** rule lives in `docs/internals/claude-md-detail.md` ("Jira — prefer
+plugin over MCP"), not restated here.
 
 ## What this is
 The Jira CLI itself (`jira-cli`). Run it by the primary checkout's absolute path,
