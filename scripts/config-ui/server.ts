@@ -22,7 +22,7 @@ import { ActionError, buildTable, loadRegistries, resolveAction, type Resolved }
 // @ts-ignore plain browser ES module, no types
 import { shellLine } from "./public/render.js";
 import { acquireLock, runChild, type Lock } from "./lock";
-import { readBank, readLegs, readMode, readMonitoring, readStateHealth, readToolHealthAsync } from "./health-sources";
+import { readBank, readLegs, readMode, readMonitoring, readStateHealth } from "./health-sources";
 import { readRagEvalRows } from "./rag-eval";
 import { readQuota } from "./quota-sources";
 import { boardProjects, loadFeed, readProjects, saveFeed, summarize } from "./projects";
@@ -37,10 +37,10 @@ import { chiefPresent, layersOf } from "./layers";
 import { readSoaks, spawnStateCli } from "./soaks";
 import { UnknownVersion } from "./status-model";
 import { createStatusReader } from "./status-reader";
-import { readT3ToolRowsAsync } from "./t3-tool-health";
+import { toolHealthRunner } from "./tool-health-runner";
 import { fileReader, liveBoards, readActiveChief, readMerged, type Live, type Lock, type Span, readShifts, redactShift, shiftsFile, tick as tickShifts, viewOf } from "./shift";
 import { readReviewers } from "./reviewers";
-import { eligibleFromInventory, readToolInventory } from "./tool-inventory";
+import { readToolInventory } from "./tool-inventory";
 import { scanAgentSetup } from "./agent-setup-scan";
 import { findDoc, readBoardFile, readSectionsFile, scrub, validName } from "./agui/board";
 import { sectionsPathOf } from "../handover/chief-kit/board-section.mjs";
@@ -839,9 +839,8 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       }
       if (path === "/api/tool-health") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
-        const scanEnv = env.HIMMEL_REPO ? env : { ...env, HIMMEL_REPO: stationRoot(root) };
-        const t3 = await readT3ToolRowsAsync(env, { stale: true });
-        return json(redactOut(await readToolHealthAsync(env, new URL(req.url).searchParams, now(), { eligible: eligibleFromInventory(readToolInventory(scanEnv, now())), repoRoot: scanEnv.HIMMEL_REPO, t3 })));
+        const { status, body } = await toolHealthRunner.read(env, env.HIMMEL_REPO || stationRoot(root), new URL(req.url).searchParams, now());
+        return json(redactOut(body), status);
       }
       if (path === "/api/agent-setup") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });

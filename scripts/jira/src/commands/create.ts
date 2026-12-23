@@ -10,7 +10,7 @@ import type { CreateIssueResponse } from '../types.js';
 import { uploadAll } from './attach-helper.js';
 import { readBodyFile } from './body-file.js';
 import { parseLabels } from './labels.js';
-import { titleSector, PLAIN_BLOCK_TEMPLATE } from '../plain-block.js';
+import { titleSector, renderTicketSkeleton } from '../plain-block.js';
 import { CreatePartial, CreateRefused, runCreate, type CreateOptions } from '../operations/create.js';
 import { resolveSector, sectorField, sectorOf } from './sector.js';
 import { adfToPlainText, type ADFDocument } from '../adf-render.js';
@@ -1108,7 +1108,7 @@ export function registerCreate(program: Command): void {
     .action(
       async (options: CreateOptions & { skeleton?: boolean; operatorUpdate?: number; notChiefMiss?: boolean; check?: boolean }) => {
         if (options.skeleton) {
-          console.log(PLAIN_BLOCK_TEMPLATE);
+          console.log(renderTicketSkeleton(options.type));
           return;
         }
         try {

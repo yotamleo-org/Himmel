@@ -45,7 +45,8 @@ import { request } from '../client.js';
 import { PLAIN_BLOCK_TEMPLATE } from '../plain-block.js';
 import { SECTORS, resetSectorCache } from './sector.js';
 
-const PLAIN = PLAIN_BLOCK_TEMPLATE.replace(/<[^>\n]*>/g, 'filled');
+const PLAIN = PLAIN_BLOCK_TEMPLATE.replace(/<[^>\n]*>/g, 'filled')
+  .replace('## Proof\nfilled', '## Proof\nfilled\nRepro: reproduced — a.sh exits 1');
 
 const mockRequest = request as unknown as ReturnType<typeof vi.fn>;
 
@@ -1603,6 +1604,31 @@ describe('create — Bug placement', () => {
       else process.env[k] = saved[k];
     }
     rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('labels an unverified Bug needs-repro', async () => {
+    await file('--desc', PLAIN.replace('Repro: reproduced — a.sh exits 1', 'Repro: unverified — no rig'));
+    expect(created()!['labels']).toContain('needs-repro');
+  });
+
+  it('labels nothing on a reproduced Bug', async () => {
+    await file();
+    expect(created()!['labels'] ?? []).not.toContain('needs-repro');
+  });
+
+  it('refuses a Bug with no Repro line before any write', async () => {
+    vi.spyOn(process, 'exit').mockImplementation((() => { throw new Error('exit'); }) as never);
+    await expect(file('--desc', PLAIN.replace('Repro: reproduced — a.sh exits 1', 'it looks broken'))).rejects.toThrow('exit');
+    expect(mockRequest.mock.calls.filter((c) => c[0] !== 'GET')).toEqual([]);
+    expect(console.error).toHaveBeenCalledWith(expect.stringMatching(/Repro: reproduced — .*Repro: unverified — /s));
+  });
+
+  it('--skeleton --type Bug shows the Repro line', async () => {
+    const p = new Command();
+    p.exitOverride();
+    registerCreate(p);
+    await p.parseAsync(['node', 'jira', 'create', '--type', 'Bug', '--skeleton']);
+    expect(console.log).toHaveBeenCalledWith(expect.stringContaining('Repro: reproduced — '));
   });
 
   it('files a Bug with no placement flag into the backlog by rule M: status Backlog, no version', async () => {

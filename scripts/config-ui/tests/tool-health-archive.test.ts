@@ -71,11 +71,11 @@ for (const [name, damage] of [
 test("a first compaction landing during the hot read loses no rows", () => {
   const w = world();
   const before = w.read();
-  const original = fs.readFileSync;
+  const original = fs.openSync;
   let raced = false;
-  const spy = spyOn(fs, "readFileSync").mockImplementation(((path: any, options: any) => {
+  const spy = spyOn(fs, "openSync").mockImplementation(((path: any, ...rest: any[]) => {
     if (path === w.ledger && !raced) { raced = true; w.compact(); }
-    return original(path, options);
+    return (original as any)(path, ...rest);
   }) as any);
   try { expect(w.read()).toEqual(before); } finally { spy.mockRestore(); }
   expect(raced).toBe(true);
