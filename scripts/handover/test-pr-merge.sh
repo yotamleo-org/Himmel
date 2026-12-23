@@ -764,8 +764,8 @@ pm_refused() {
     assert_err_lacks "interaction gate refused" "$1: no gate-refusal message"
     pm_eq "$1: no retry line in the gate log" "$(pgl_checks | grep -c 'retry')" 0
 }
-pm_moved() { echo "PR #42: the base changed from $1 to $2 after the interaction gate looked; not merged. Run the merge again."; }
-PM_UNREAD="PR #42: the base could not be read; not merged. Run the merge again."
+pm_moved() { echo "PR #42: the base changed from $1 to $2 after the interaction gate looked; the admin retry did not run. Look at the pull request, then run the merge again if it is still open."; }
+PM_UNREAD="PR #42: the base could not be read; the admin retry did not run. Look at the pull request, then run the merge again if it is still open."
 for ph in shadow enforce; do
     pm_phase "$ph"
     STUB_BASE=release STUB_BASE_RETRY=main GH_ADMIN_MERGE_OK=1 STUB_PLAIN_FAIL=1 STUB_RS_SEQ=OPEN \
@@ -792,6 +792,10 @@ pm14 "shadow readable then unreadable" main FAIL
 pm14 "shadow unreadable then the default branch" FAIL main
 pm_phase enforce
 pm14 "enforce readable then unreadable" main FAIL
+STUB_BASE=main STUB_BASE_RETRY=FAIL GH_ADMIN_MERGE_OK=1 STUB_PLAIN_OUT="HTTP 502" STUB_RS_SEQ=MERGED \
+    pm_run 10 "PM17: merged despite HTTP 502, then the base read fails: exit 10"
+assert_log_lacks "--admin" "PM17: no admin call"
+pm_eq "PM17: nothing claims the pull request is not merged" "$(cat "$LAST_OUT" "$LAST_ERR" | grep -c 'not merged')" 0
 before_admin() { awk '/^pr merge .*--admin/ { print prev; exit } { prev = $0 }' "$LAST_GH_LOG"; }
 base_reads() { grep -c -- '--json baseRefName --jq' "$LAST_GH_LOG" || true; }
 for b in release main; do

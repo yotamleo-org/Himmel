@@ -319,9 +319,9 @@ _pm_base_check() {
     now=$("${GH_CMD:-$GH_READ_BIN}" pr view "$1" --json baseRefName --jq .baseRefName 2>/dev/null) || now=""  # swallow-ok: an empty base refuses below
     now=${now%% *}
     if [ -z "$PM_BASE" ] || [ -z "$now" ]; then
-        echo "PR #$1: the base could not be read; not merged. Run the merge again." >&2
+        echo "PR #$1: the base could not be read; the admin retry did not run. Look at the pull request, then run the merge again if it is still open." >&2
     elif [ "$PM_BASE" != "$now" ]; then
-        echo "PR #$1: the base changed from $PM_BASE to $now after the interaction gate looked; not merged. Run the merge again." >&2
+        echo "PR #$1: the base changed from $PM_BASE to $now after the interaction gate looked; the admin retry did not run. Look at the pull request, then run the merge again if it is still open." >&2
     else
         return 0
     fi
