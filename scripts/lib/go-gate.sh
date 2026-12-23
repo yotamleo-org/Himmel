@@ -137,12 +137,68 @@ agy_lane_role() {
     fi
 }
 
+_GO_GATE_DIR=$(cd -- "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd -P)
+
 go_gate() {
     local reason="" rc=0
     reason=$(_go_gate_verify "$@") || rc=$?
+    if [ "$rc" -eq 0 ]; then
+        case "$1" in br-*) return 0 ;; esac
+        reason=$(_go_gate_nogo "$@") || rc=$?
+    fi
     [ "$rc" -eq 0 ] || [ -z "$reason" ] || printf '%s\n' "$reason"
     return "$rc"
 }
+
+_go_gate_nogo() (
+    LC_ALL=C
+    unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_CEILING_DIRECTORIES
+    pr="$1" sha="$2" root="$3" nwo="$4" ng_lib="$_GO_GATE_DIR"
+    refuse() {
+        printf 'PR #%s at %s: %s, so a judge NO-GO at this head cannot be ruled out; fix that and re-run, or send BLOCKED to your chief.\n' "$pr" "$sha" "$1"
+        exit 2
+    }
+    unset -f go_head_nogo 2>/dev/null
+    ! declare -F go_head_nogo >/dev/null 2>&1 || refuse "a go_head_nogo of the caller cannot be removed"
+    # shellcheck source=scripts/lib/go-head-nogo.sh
+    # shellcheck disable=SC1091
+    { [ -n "$ng_lib" ] && [ -r "$ng_lib/go-head-nogo.sh" ] && . "$_GO_GATE_DIR/go-head-nogo.sh" 2>/dev/null && declare -F go_head_nogo >/dev/null 2>&1; } \
+        || refuse "go_head_nogo cannot be loaded from ${ng_lib:-<unresolved library folder>}/go-head-nogo.sh"
+    if [ -n "${HIMMEL_REPO:-}" ] && [ -d "$HIMMEL_REPO/scripts/lib" ] && ! _go_in_harness "$ng_lib" "$HIMMEL_REPO"; then
+        ng_anchor="$HIMMEL_REPO"
+    else
+        ng_anchor="$ng_lib/../.."
+    fi
+    ng_anchor=$(CDPATH='' cd -- "$ng_anchor" 2>/dev/null && pwd -P) || refuse "the harness checkout cannot be resolved"
+    found=$(find -L "$root" -mindepth 3 -maxdepth 3 -name verdicts 2>/dev/null) || refuse "the handover root $root cannot be searched for verdict folders"
+    [ -n "$found" ] || exit 0
+    want=$(printf '%s' "$nwo" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+    cwd_repo=""
+    common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && cwd_repo=$(dirname "$common")
+    own=$(go_origin_slug "$ng_anchor") || refuse "the origin of $ng_anchor cannot be read, so himmel cannot be told from an adopted repository"
+    if [ "$own" = "$want" ]; then
+        scope=$(go_verdict_scope "$ng_anchor") || scope=""
+        at="$ng_anchor"
+        [ -z "$cwd_repo" ] || ! _go_in_harness "$cwd_repo" "$ng_anchor" || at="$cwd_repo"
+    else
+        urls=$(git -C "$ng_anchor" config --get-regexp '^remote\..*\.url$' | LC_ALL=C tr '[:upper:]' '[:lower:]') || refuse "the remotes of $ng_anchor cannot be read"
+        while read -r _ url; do
+            url=${url%/}; url=${url%.git}
+            case "$url" in */"$want"|*:"$want") refuse "$nwo is a remote of $ng_anchor but not its origin, so himmel cannot be told from an adopted repository" ;; esac
+        done <<< "$urls"
+        scope=$(go_verdict_scope "$ng_anchor" "$nwo") || scope=""
+        at="${cwd_repo:-$ng_anchor}"
+    fi
+    [ -n "$scope" ] || refuse "the verdict scope for $nwo cannot be resolved"
+    rc=0
+    why=$(go_head_nogo "$root/$scope/verdicts" "$pr" "$at" "$sha" "$scope") || rc=$?
+    case "$rc" in
+        0) return 0 ;;
+        1) printf 'PR #%s at %s: %s — the GO does not stand over a judge NO-GO; send READY to your chief for a new judge round.\n' "$pr" "$sha" "$why"
+           return 2 ;;
+        *) refuse "$why" ;;
+    esac
+)
 
 _go_gate_verify() {
     local LC_ALL=C
