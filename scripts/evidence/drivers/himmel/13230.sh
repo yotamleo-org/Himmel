@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# evidence: One `owe.sh replace` hands an owed row to another owner: the new row keeps the ticket key, the old row is closed and names it, and no other row stays open. Needs you shows a card for the ready operator row alone, and reads a damaged ledger as unread, never as nothing to do.
+# evidence: One `owe.sh replace` hands an owed row to another owner: the new row keeps the ticket key, the old row is closed and names it, and no other row stays open. Needs you shows a card for the ready operator row alone, and reads a damaged ledger as unread, never as nothing to do (https://github.com/yotamleo-org/Himmel).
 # verify: fix
-# mutate: scripts/handover/chief-kit/owe.sh::"$old" | jq -r '.key // ""')" || exit 4
+# mutate: scripts/config-ui/status-asks.ts::if (r.action !== "next-step") return
+# tools: bun
 # not-shown: the lock under two writers at once and a write cut by a full disk (https://man7.org)
 set -u
 
@@ -50,10 +51,11 @@ class El {
 }
 globalThis.document = { createElement: () => new El() };
 const ledger = `${w}/bucket/owed.jsonl`, row = (id, more) => `${JSON.stringify({ op: "add", id, kind: "step", actor: "operator", key: "ACME-1", text: `check ${id}`, ...more })}\n`;
-writeFileSync(ledger, row("o1", { action: "next-step", next_action: "Send the message", capability: "own-account", due: "2030-01-01" }) + row("o2", {}));
+const filled = { next_action: "Send the message", capability: "own-account", due: "2030-01-01" };
+writeFileSync(ledger, row("o1", { action: "next-step", ...filled }) + row("o2", filled));
 const token = "t".repeat(64), none = `${w}/none`;
 const s = startServer({ onIdle: () => {}, port: 0, token, env: { PATH: process.env.PATH, HOME: `${w}/home`, HANDOVER_DIR: `${w}/handover`, HIMMEL_BUCKET_DIR: `${w}/bucket`, HIMMEL_CONFIG_DIR: `${w}/conf`,
-  HIMMEL_SECRETS_KEYRING: "off", HIMMEL_STATE_DB_DIR: none, HIMMEL_JIRA_MIRROR: none, HIMMEL_REPO: none, T3CODE_HOME: none, GH_CMD: none, GH_REPO: "o/n", CONFIG_UI_IDLE_MS: "60000" } });
+  HIMMEL_STATE_DB_DIR: none, HIMMEL_JIRA_MIRROR: none, HIMMEL_REPO: none, T3CODE_HOME: none, GH_CMD: none, GH_REPO: "o/n", CONFIG_UI_IDLE_MS: "60000" } });
 try {
   for (const when of ["whole", "damaged"]) {
     if (when === "damaged") appendFileSync(ledger, '{"op":"add","id":"o3"');
@@ -64,7 +66,7 @@ try {
 } finally { s.stop(); }
 process.exit(0);
 EOF
-seen="$(bun "$w/page.mjs" "$PWD" "$w")" || fail "the Needs you page did not run"
+seen="$(bun "$w/page.mjs" "$PWD" "$w" 2>/dev/null)" || fail "the Needs you page did not run"
 echo "$seen"
 [ "$seen" = "whole ledger: cards=[o1] nothing=false unread=false
 damaged ledger: cards=[o1] nothing=false unread=true" ] || fail "Needs you does not show the ready row alone, or reads a damaged ledger as done"
