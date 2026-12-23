@@ -458,12 +458,12 @@ ensure_deps() {
     local suite="$1" dir cmd rc
     dir=$(pkg_dir_for "$suite") || return 0
     [ -d "$dir/node_modules" ] && return 0
-    cmd=$(install_cmd_for "$dir") || { echo "impacted-suites: FAIL_INSTALL ${suite} — no lockfile in ${dir}" >&2; return 2; }
+    cmd=$(install_cmd_for "$dir") || { echo "impacted-suites: FAIL_INSTALL ${suite} — no lockfile in ${dir}" >&"$run_err"; return 2; }
     echo "impacted-suites: installing deps for ${dir} (${cmd})" >&2
     rc=0
     (cd "$dir" && eval "$cmd") || rc=$?
     if [ "$rc" -ne 0 ]; then
-        echo "impacted-suites: FAIL_INSTALL ${suite} — '${cmd}' failed in ${dir} (rc=${rc})" >&2
+        echo "impacted-suites: FAIL_INSTALL ${suite} — '${cmd}' failed in ${dir} (rc=${rc})" >&"$run_err"
         return 2
     fi
     echo "impacted-suites: installed deps for ${dir}" >&2
@@ -503,6 +503,7 @@ runner_path=""
 runner_check_mode=0
 run_path=""
 run_uncut=0
+run_err=2
 from_file=""
 selector_miss=0
 red_file=""
@@ -731,6 +732,7 @@ if [ -n "$run_path" ]; then
     run_log="$run_log_root/impacted-run-$(date +%Y%m%d-%H%M%S)-$$.log"
     : > "$run_log" || { echo "impacted-suites.sh: cannot write $run_log" >&2; exit 2; }
     exec 3>&2
+    run_err=3
     trap 'echo "impacted-suites: stopped by a signal (log: $run_log)" >&3; exit 129' HUP
     trap 'echo "impacted-suites: stopped by a signal (log: $run_log)" >&3; exit 130' INT
     trap 'echo "impacted-suites: stopped by a signal (log: $run_log)" >&3; exit 143' TERM
