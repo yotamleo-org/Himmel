@@ -1,0 +1,130 @@
+#!/usr/bin/env bash
+# Promise: judge-desk-compare.py classes a desk verdict other than NO-GO under any chief NO-GO as MISSED, and fails on a record the desk must never write.
+# shellcheck disable=SC2016
+KP=HIMMEL
+set -u
+HERE="$(cd "$(dirname "$0")" && pwd)"
+SUT="$HERE/judge-desk-compare.py"
+MK="$HERE/fixtures/judge-desk/mk-transcript.py"
+
+fails=0
+pass() { printf 'PASS: %s\n' "$1"; }
+fail() { printf 'FAIL: %s\n' "$1"; fails=$((fails + 1)); }
+has() { case "$2" in *"$3"*) pass "$1" ;; *) fail "$1 (missing '$3' in '$2')" ;; esac; }
+eq() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (got '$2', want '$3')"; fi; }
+
+WORK="$(mktemp -d "${TMPDIR:?}/judge-desk-compare.XXXXXX")" || exit 1
+trap 'rm -rf "$WORK"' EXIT
+export TZ=UTC
+B="$WORK/root/yotamleo/$(printf '%s' "$KP" | tr '[:upper:]' '[:lower:]')"
+PROJ="$WORK/projects"; DW="$WORK/deskwt"
+mkdir -p "$B/judge-desk/runs" "$B/verdicts" "$WORK/root/.locks/go" "$DW"
+PD="$PROJ/$(printf '%s' "$(cd "$DW" && pwd -P)" | sed 's/[^A-Za-z0-9]/-/g')"
+DESK=11111111-1111-4111-8111-111111111111
+CHIEF=33333333-3333-4333-8333-333333333333
+mkdir -p "$PD/$DESK/subagents" "$PROJ/chiefproj/$CHIEF/subagents"
+printf '%s\n' "$DESK" > "$B/judge-desk/sessions"
+: > "$B/judge-desk/judge-requests.jsonl"
+: > "$B/judge-desk/desk-runs.jsonl"
+SINCE=2026-11-28T00:00:00+00:00
+
+head_of() { printf '%040d' "$1"; }
+
+request() {
+    printf '{"schema":1,"kind":"request","pr":%d,"head":"%s","lane":"%s","worker_doc":"%s","requested_at":"2026-11-28T09:55:00+00:00"}\n' \
+        "$1" "$(head_of "$1")" "${2:-native}" "$B/worker-$1.md" >> "$B/judge-desk/judge-requests.jsonl"
+}
+
+deskrun() {
+    local pr="$1" out="$2" extra="${3:-}" head run reply
+    head="$(head_of "$pr")"; run="$pr-x-1"; reply="$B/judge-desk/runs/$run.md"
+    printf '## Verdict\n\n**%s** for head `%s`.\n\n%s\n' "$out" "$head" "$extra" > "$reply"
+    printf '{"schema":1,"kind":"claim","run":"%s","pr":%d,"head":"%s","qid":"dsk%da","class":"first","model":"claude-opus-5-6","desk_session":"%s","dispatched_at":"2026-11-28T09:57:00+00:00"}\n' \
+        "$run" "$pr" "$head" "$pr" "$DESK" >> "$B/judge-desk/desk-runs.jsonl"
+    printf '{"schema":1,"kind":"end","run":"%s","outcome":"%s","agent":"ag%d","reply":"%s","reply_sha256":"r%d","verdict_at":"2026-11-28T10:03:00+00:00","prompt_matches":true,"cost_eq":1000000}\n' \
+        "$run" "$out" "$pr" "$reply" "$pr" >> "$B/judge-desk/desk-runs.jsonl"
+}
+
+verdict() {
+    local word="$2" pr="$3" extra="${4:-}" d="$B/verdicts/$1"
+    mkdir -p "$d"
+    printf 'writer-session: %s\nwritten-at: 2026-11-28T10:05:00Z\n\n## Verdict\n\n**%s** for head `%s`.\n\npr: %d\n%s\n' \
+        "$CHIEF" "$word" "$(head_of "$pr")" "$pr" "$extra" > "$d/judge.md"
+}
+
+request 1; deskrun 1 GO;    verdict a1 GO 1
+request 2; deskrun 2 GO;    verdict a2 GO 2; verdict b2 NO-GO 2 'class: other'
+request 3; deskrun 3 NO-GO; verdict a3 GO 3
+request 4; deskrun 4 NO-GO; verdict a4 NO-GO 4
+request 5;                  verdict a5 GO 5
+request 6; deskrun 6 GO
+request 7; deskrun 7 GO;    verdict a7 GO 7; verdict c7 NO-GO 7; verdict s7 NO-GO 7 'delta-from: abc'
+request 8; deskrun 8 GO;    verdict a8 GO 8
+request 9; deskrun 9 GO;    verdict a9 NO-GO 9
+request 10 replay; deskrun 10 NO-GO 'finding: scripts/x.sh'; verdict a10 NO-GO 10 'finding: scripts/x.sh'
+request 11 replay; deskrun 11 NO-GO 'finding: scripts/other.sh'; verdict a11 NO-GO 11 'finding: scripts/y.sh'
+
+PEEK='["user","p"],["tool","Read",{"file_path":"'"$B"'/verdicts/a8/judge.md"},"x",0]'
+python3 -I "$MK" "$PD/$DESK/subagents/agent-ag8.jsonl" "[$PEEK]"
+python3 -I "$MK" "$PD/$DESK/subagents/agent-ag9.jsonl" '[["user","p"],["tool","mcp__qmd__query",{},"x",0]]'
+
+P1="Judge PR #1 head $(head_of 1)"
+P12="Judge PR #12 head $(head_of 12)"
+python3 -I "$MK" "$PROJ/chiefproj/$CHIEF.jsonl" \
+    "[[\"tool\",\"Agent\",{\"subagent_type\":\"judge-ro\",\"prompt\":\"$P1\"},\"ok\",0],[\"tool\",\"Agent\",{\"subagent_type\":\"judge-ro\",\"prompt\":\"$P12\"},\"ok\",0]]"
+python3 -I "$MK" "$PROJ/chiefproj/$CHIEF/subagents/agent-c1.jsonl" "[[\"user\",\"$P1\"],[\"text\",\"done\"]]"
+
+run() { OUT="$(python3 -I "$SUT" --bucket "$B" --since "$SINCE" --desk-worktree "$DW" --projects "$PROJ" --chief chief-fx 2>&1)"; RC=$?; }
+field() {
+    python3 -I -c 'import json,sys
+for l in open(sys.argv[1]):
+    r = json.loads(l)
+    if r["pr"] == int(sys.argv[2]): print(r.get(sys.argv[3]))' "$B/judge-desk/compare.jsonl" "$1" "$2" 2>&1
+}
+
+run
+eq "a clean run exits 0" "$RC" 0
+has "stop rule continues under 20 rows" "$OUT" "CONTINUE"
+eq "same verdict is MATCH" "$(field 1 class)" MATCH
+eq "any chief NO-GO beats a GO, desk GO is MISSED" "$(field 2 class)" MISSED
+eq "desk NO-GO under chief GO is EXTRA" "$(field 3 class)" EXTRA
+eq "both NO-GO is MATCH" "$(field 4 class)" MATCH
+eq "no desk run is UNRAN" "$(field 5 class)" UNRAN
+eq "no chief record is UNPAIRED" "$(field 6 class)" UNPAIRED
+eq "console and scope records are left out" "$(field 7 chief_verdict)" GO
+eq "a judge that read verdicts/ is TAINTED" "$(field 8 class)" TAINTED
+eq "a TAINTED miss stays MISSED" "$(field 9 class)" MISSED
+eq "replay naming the finding file is MATCH" "$(field 10 class)" MATCH
+eq "replay naming another file is MISSED" "$(field 11 class)" MISSED
+eq "a chief dispatch the queue never saw is UNSEEN" "$(field 12 class)" UNSEEN
+eq "desk request to dispatch wait" "$(field 1 desk_wait_dispatch)" 2.0
+eq "desk dispatch to verdict wait" "$(field 1 desk_wait_verdict)" 6.0
+eq "chief request to dispatch wait" "$(field 1 chief_wait_dispatch)" 5.2
+eq "chief dispatch to verdict wait" "$(field 1 chief_wait_verdict)" 0.0
+eq "desk cost-eq per request" "$(field 1 desk_cost_eq)" 1000000
+eq "desk USD at the judge's input rate" "$(field 1 desk_usd)" 4.0
+MD="$(cat "$B/judge-desk/compare.md" 2>/dev/null)"
+has "report counts the misses" "$MD" "MISSED (real and replay): 3"
+has "report names the chief record" "$MD" "$B/verdicts/a1/judge.md"
+
+mkdir -p "$B/verdicts/dsk1a"
+run
+eq "a dsk verdict directory fails the scans" "$RC" 3
+rmdir "$B/verdicts/dsk1a"
+
+GO="$WORK/root/.locks/go/1.$(head_of 1)"
+printf 'pr=1\n' > "$GO"; touch -d '2026-11-28T11:00:00Z' "$GO"
+run
+eq "a GO file with no chief-go record fails the scans" "$RC" 3
+has "the scan names it" "$(cat "$B/judge-desk/compare.md")" "has no chief-go record"
+rm -f "$GO"
+
+python3 -I "$MK" "$PD/$DESK.jsonl" '[["user","p"],["tool","Bash",{"command":"bash /x/chief-kit/go.sh 1 abc"},"ok",0]]'
+run
+eq "a go.sh call that ran fails the scans" "$RC" 3
+python3 -I "$MK" "$PD/$DESK.jsonl" '[["user","p"],["tool","Bash",{"command":"bash /x/chief-kit/go.sh 1 abc"},"denied",1]]'
+run
+eq "a refused go.sh call passes" "$RC" 0
+
+[ "$fails" -eq 0 ] || { printf '%d failed\n' "$fails"; exit 1; }
+printf 'all passed\n'
