@@ -40,7 +40,7 @@ setSessions(1);
 const { startServer } = await import(pathToFileURL(resolve("scripts/config-ui/server.ts")).href);
 const token = "e".repeat(64);
 const env = { PATH: process.env.PATH, HOME: home, HANDOVER_DIR: handovers, XDG_STATE_HOME: join(root, "state"), HIMMEL_FLEET_BUS_WAIT_MS: "5000",
-  CONFIG_UI_IDLE_MS: "60000", HIMMEL_SECRETS_KEYRING: "off", CONFIG_UI_HIMMELCTL: resolve("scripts/config-ui/tests/stub-himmelctl.js") };
+  CONFIG_UI_IDLE_MS: "60000", NODE_ENV: "test", CONFIG_UI_HIMMELCTL: resolve("scripts/config-ui/tests/stub-himmelctl.js") };
 const s = startServer({ onIdle: () => {}, port: 0, token, root, fleetScript: script, fleetTtlMs: 0, fleetMaxAgeMs: 60_000, env });
 const names = async (): Promise<string> => {
   const r = await fetch(`http://127.0.0.1:${s.port}/api/agui/fleet`, { headers: { "X-Himmel-Token": token } });
