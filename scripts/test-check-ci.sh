@@ -975,11 +975,15 @@ cat > "$STUBDIR/arg-sleep" <<'EOF'
 #!/usr/bin/env bash
 echo "$1" >> "$(dirname "$0")/sleepargs"
 EOF
-cat > "$STUBDIR/slow-sleep" <<'EOF'
-#!/usr/bin/env bash
-echo x >> "$(dirname "$0")/slowcount"; [ "$(wc -l < "$(dirname "$0")/slowcount")" -gt 1 ] && exec sleep 4; exit 0
+cat > "$STUBDIR/fake-clock.sh" <<'EOF'
+unset BASH_ENV SECONDS
+SECONDS=0
+fake_nap() {
+    if [ -n "${wpid:-}" ]; then wait "$wpid"; return 0; fi
+    echo "$1" >> "$FAKE_NAPS"
+    SECONDS=$((SECONDS + ${FAKE_NAP_STEP:-$1}))
+}
 EOF
-chmod +x "$STUBDIR/slow-sleep" || { echo "FATAL: chmod on slow-sleep stub failed"; exit 1; }
 chmod +x "$STUBDIR/arg-sleep" || { echo "FATAL: chmod on arg-sleep stub failed"; exit 1; }
 chmod +x "$STUBDIR/counting-sleep" || { echo "FATAL: chmod on counting-sleep stub failed"; exit 1; }
 
@@ -3454,26 +3458,34 @@ assert_rc 7 "NW-h checks not yet registered under --no-wait are pending (7), not
 check_eq "NW-h zero sleeps while no check is registered" 0 "$(nw_sleeps)"
 
 rm -f "$STUBDIR/sleep"
-SLEEP_CMD_OVERRIDE="sleep"; POLL_OVERRIDE=1; RULES_OVERRIDE="req:codeowner-review-gate,unit-tests"
-CHECK_CI_DISTINCT_DEADLINE=1 run cr-completed --grace 8 --max-wait 2
+run_fake_clock() {
+    : > "$STUBDIR/naps"
+    SLEEP_CMD_OVERRIDE=fake_nap; POLL_OVERRIDE=1
+    BASH_ENV="$STUBDIR/fake-clock.sh" FAKE_NAPS="$STUBDIR/naps" run cr-completed "$@"
+}
+naps() { wc -l < "$STUBDIR/naps" | tr -d ' '; }
+
+RULES_OVERRIDE="req:codeowner-review-gate,unit-tests"
+CHECK_CI_DISTINCT_DEADLINE=1 run_fake_clock --grace 8 --max-wait 2
 assert_rc 7 "GB-a --max-wait spent inside the required-check --grace window is DEADLINE-PENDING (7), not 5"
 assert_err_has "DEADLINE-PENDING" "GB-a the verdict names the deadline"
 assert_err_lacks "GB-a no BLOCKED verdict, no operator DM" "BLOCKED present" -F "BLOCKED"
 check_eq "GB-a the deadline sends no operator DM" 0 "$(alert_count)"
 
-SLEEP_CMD_OVERRIDE="sleep"; POLL_OVERRIDE=1; RULES_OVERRIDE="req:codeowner-review-gate,unit-tests"
-run cr-completed --grace 8 --max-wait 2
+RULES_OVERRIDE="req:codeowner-review-gate,unit-tests"
+run_fake_clock --grace 8 --max-wait 2
 assert_rc 2 "GB-b without CHECK_CI_DISTINCT_DEADLINE the same deadline stays exit 2, never 5"
 
-SLEEP_CMD_OVERRIDE="sleep"; POLL_OVERRIDE=1; MERGE_STATE_OVERRIDE=BLOCKED
-CHECK_CI_DISTINCT_DEADLINE=1 run cr-completed --grace 8 --max-wait 2
+MERGE_STATE_OVERRIDE=BLOCKED
+CHECK_CI_DISTINCT_DEADLINE=1 run_fake_clock --grace 8 --max-wait 2
 assert_rc 7 "GB-c --max-wait spent inside the merge-state --grace window is DEADLINE-PENDING (7), not 6"
+check_eq "GB-c two one-second polls spend the two-second deadline" 2 "$(naps)"
 
-SLEEP_CMD_OVERRIDE="$STUBDIR/slow-sleep"; POLL_OVERRIDE=1; MERGE_STATE_OVERRIDE=BLOCKED
-CHECK_CI_DISTINCT_DEADLINE=1 run cr-completed --grace 3 --max-wait 3
+MERGE_STATE_OVERRIDE=BLOCKED
+CHECK_CI_DISTINCT_DEADLINE=1 FAKE_NAP_STEP=4 run_fake_clock --grace 3 --max-wait 3
 assert_rc 7 "GB-d a poll that crosses both the --grace and --max-wait cutoffs is DEADLINE-PENDING (7), not 6"
 assert_err_has "merge state" "GB-d the deadline came from the merge-state window"
-check_eq "GB-d the merge-state poll reached the delayed sleeper" 1 "$([ "$(wc -l < "$STUBDIR/slowcount")" -ge 2 ] && echo 1 || echo 0)"
+check_eq "GB-d one slow poll crosses both cutoffs" 1 "$(naps)"
 
 NW_RESET=$(( $(date +%s) + 300 ))
 SLEEP_CMD_OVERRIDE="$STUBDIR/counting-sleep"; CHECKS_OVERRIDE=$'pass:unit-tests\npending:shard-1'; RULES_OVERRIDE="none"
