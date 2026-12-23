@@ -53,7 +53,8 @@ function decide(runs, commit) {
   if (broken) return { verdict: 'INCONCLUSIVE', infra: broken.infra, reason: broken.why };
   const seen = runs.filter((r) => r.outcome === 'breach').length;
   if (seen === 2) return { verdict: 'PREEXISTING', reason: `the symptom shows twice on unpatched ${commit.slice(0, 12)}, so a fix may start; the root cause is not diagnosed and root is only the ticket id` };
-  if (seen === 0) return { verdict: 'NOT-REPRODUCED', reason: `the command finished twice on unpatched ${commit.slice(0, 12)} and the symptom never showed, so write no fix` };
+  const failed = runs.some((r) => r.exit !== 0) ? '; the command failed without the symptom, so read its logs before you accept this verdict' : '';
+  if (seen === 0) return { verdict: 'NOT-REPRODUCED', reason: `the command finished twice on unpatched ${commit.slice(0, 12)} (exit codes ${runs.map((r) => r.exit).join(' and ')}) and the symptom never showed, so write no fix${failed}` };
   return { verdict: 'INCONCLUSIVE', reason: 'flaky: the symptom showed in one run of two' };
 }
 

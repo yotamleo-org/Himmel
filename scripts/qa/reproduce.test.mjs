@@ -43,6 +43,18 @@ test('two finished runs without the symptom are NOT-REPRODUCED, whatever the exi
   }
 });
 
+test('a NOT-REPRODUCED reason shows both exit codes and flags a command that failed', (t) => {
+  const reason = (script) => reproduce(t, ['bash', 'thing.sh'], { files: { 'thing.sh': script } }).bundle.reason;
+  const clean = reason('echo fine\n');
+  assert.match(clean, /exit codes 0 and 0/);
+  assert.doesNotMatch(clean, /read its logs/);
+  for (const [script, codes] of [['exit 1\n', /exit codes 1 and 1/], ['case "$HOME" in */run-2/*) exit 3 ;; esac\n', /exit codes 0 and 3/]]) {
+    const said = reason(script);
+    assert.match(said, codes);
+    assert.match(said, /failed without the symptom, so read its logs before you accept/);
+  }
+});
+
 test('the caller\'s uncommitted edit never reaches the run', (t) => {
   assert.equal(reproduce(t, ['bash', 'thing.sh'], { dirty: 'echo BROKEN\n' }).status, 1);
 });
