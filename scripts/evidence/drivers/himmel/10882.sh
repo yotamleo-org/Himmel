@@ -59,8 +59,8 @@ check() {
     write_doc "$2" > "$doc"
     local out="$w/$1.out" line
     arm "$(inbox_for "$1")" "$out" 10
-    line="$(head -n1 "$out" | sed 's/ keys=DEMO-9401,.*//; s/ capacity=[^ ]*//')"
-    printf '   %s\n' "$line"
+    line="$(head -n1 "$out" | sed 's/ keys=DEMO-9401,.*//')"
+    printf '   %s first\n' "$line"
     case "$line " in *" $3 "*) ;; *) bad="$bad $1" ;; esac
 }
 
