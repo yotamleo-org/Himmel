@@ -113,7 +113,6 @@ const EMERGENCY_LABELS = ['red-main', 'regression'];
 const isDocsPath = (p: string) => p.startsWith('docs/') || p.endsWith('.md');
 
 function emergencyOf(snap: IssueSnap): string | null {
-  if (snap.type === 'Bug' && (snap.priority === 'Highest' || snap.priority === 'Blocker')) return `emergency Bug at ${snap.priority}`;
   const label = EMERGENCY_LABELS.find((l) => snap.labels?.includes(l));
   return label ? `emergency label ${label}` : null;
 }

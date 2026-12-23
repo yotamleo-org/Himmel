@@ -38,13 +38,24 @@ function save(r) {
   const dir = path.dirname(file);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const tmp = file + ".tmp." + process.pid;
+  const buf = Buffer.from(JSON.stringify({ schema: 1, helpers: r.helpers }, null, 2) + "\n");
   const fd = fs.openSync(tmp, "wx", 0o600);
   try {
-    fs.fchmodSync(fd, 0o600);
-    fs.writeSync(fd, JSON.stringify({ schema: 1, helpers: r.helpers }, null, 2) + "\n");
-    fs.fsyncSync(fd);
-  } finally { fs.closeSync(fd); }
-  fs.renameSync(tmp, file);
+    try {
+      fs.fchmodSync(fd, 0o600);
+      for (let off = 0; off < buf.length;) {
+        const n = fs.writeSync(fd, buf, off, buf.length - off);
+        if (!(n > 0)) throw new Error("short write");
+        off += n;
+      }
+      fs.fsyncSync(fd);
+      if (fs.fstatSync(fd).size !== buf.length) throw new Error("short write");
+    } finally { fs.closeSync(fd); }
+    fs.renameSync(tmp, file);
+  } catch (e) {
+    try { fs.unlinkSync(tmp); } catch (_) {}
+    die(3, "cannot save the helper registry " + file + " (" + (e.code || e.message) + "); it was not changed");
+  }
 }
 const reg = load();
 if (op === "get") {
@@ -72,11 +83,23 @@ if (op === "get") {
 } else die(2, "unknown registry op");
 JS
 
+_hs_safe_path=/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin:/opt/homebrew/bin
+
+_hs_reg_file() {
+    printf '%s' "${HIMMEL_APPROVED_HELPERS_FILE:-$(_himmel_config_dir)/approved-helpers.json}"
+}
+
 _hs_reg() {
     command -v node >/dev/null 2>&1 || _hs_die "node is needed for the helper registry"
     local _hs_op="$1"
     shift
-    node -e "$_hs_reg_js" "$_hs_op" "${HIMMEL_APPROVED_HELPERS_FILE:-$(_himmel_config_dir)/approved-helpers.json}" "$@"
+    node -e "$_hs_reg_js" "$_hs_op" "$(_hs_reg_file)" "$@"
+}
+
+_hs_reg_lock() {
+    if command -v flock >/dev/null 2>&1; then flock -w 10 9 # prim-ok: with_lock has no timeout and leaves a stale lock after a kill on macOS
+    else perl -e 'use Fcntl ":flock"; open(my $f, ">>&=", 9) or exit 1; alarm 10; flock($f, LOCK_EX) or exit 1'
+    fi
 }
 
 _hs_agent_session() {
@@ -93,19 +116,10 @@ _hs_operator_only() {
 }
 
 _hs_sha256() {
+    local PATH=$_hs_safe_path
     if command -v sha256sum >/dev/null 2>&1; then sha256sum <"$1" | cut -d' ' -f1 # read-sink-ok: hashes only; callers pass a script that _hs_script_ok already vetted
     else shasum -a 256 <"$1" | cut -d' ' -f1 # read-sink-ok: hashes only; callers pass a script that _hs_script_ok already vetted
     fi
-}
-
-_hs_script_ok() {
-    [ ! -L "$1" ] || { printf 'himmel-secrets: %s is a symlink; refusing\n' "$1" >&2; return 1; }
-    [ -f "$1" ] || { printf 'himmel-secrets: %s is not a regular file; refusing\n' "$1" >&2; return 1; }
-    local _hs_w
-    _hs_w=$(find "$1" -maxdepth 0 \( -perm -020 -o -perm -002 \) 2>/dev/null) || { printf 'himmel-secrets: cannot check the mode of %s; refusing\n' "$1" >&2; return 1; }
-    [ -z "$_hs_w" ] \
-        || { printf 'himmel-secrets: %s is group or world writable; refusing\n' "$1" >&2; return 1; }
-    [ -x "$1" ] || { printf 'himmel-secrets: %s is not executable; refusing\n' "$1" >&2; return 1; }
 }
 
 _hs_ttl_secs() {
@@ -119,6 +133,43 @@ _hs_ttl_secs() {
 
 _hs_valid_helper_name() {
     [[ $1 =~ ^[a-zA-Z0-9._-]{1,64}$ ]]
+}
+
+_hs_helper_verify() {
+    local _hs_vnow
+    _hs_script_ok "$2" || return 1
+    _hs_vnow=$(_hs_sha256 "$2")
+    [ -n "$_hs_vnow" ] && [ "$_hs_vnow" = "$3" ] || { printf 'himmel-secrets: sha256 of %s differs from the approved one; refusing to run helper %s\n' "$2" "$1" >&2; return 1; }
+}
+
+_hs_reg_edit() {
+    local _hs_rfile _hs_rdir
+    _hs_rfile=$(_hs_reg_file)
+    _hs_rdir=$(dirname "$_hs_rfile")
+    (umask 077; mkdir -p "$_hs_rdir") || _hs_die "cannot create $_hs_rdir; nothing was changed"
+    _hs_private "$_hs_rdir/" || return 1
+    (
+        umask 077
+        exec 9>>"$_hs_rfile.lock" || exit 1
+        _hs_reg_lock || { printf 'himmel-secrets: cannot lock %s (is another approve-helper or revoke-helper running?); nothing was changed\n' "$_hs_rfile.lock" >&2; exit 1; }
+        _hs_reg "$@"
+    )
+}
+
+_hs_private() {
+    local _hs_w PATH=$_hs_safe_path
+    _hs_w=$(find "$1" -maxdepth 0 \( -perm -020 -o -perm -002 \) 2>/dev/null) || { printf 'himmel-secrets: cannot check the mode of %s; refusing\n' "$1" >&2; return 1; }
+    [ -z "$_hs_w" ] || { printf 'himmel-secrets: %s is group or world writable; refusing\n' "$1" >&2; return 1; }
+    _hs_w=$(find "$1" -maxdepth 0 \( -user "$EUID" -o -user 0 \) 2>/dev/null)
+    [ -n "$_hs_w" ] || { printf 'himmel-secrets: %s is not owned by you or root; refusing\n' "$1" >&2; return 1; }
+}
+
+_hs_script_ok() {
+    [ ! -L "$1" ] || { printf 'himmel-secrets: %s is a symlink; refusing\n' "$1" >&2; return 1; }
+    [ -f "$1" ] || { printf 'himmel-secrets: %s is not a regular file; refusing\n' "$1" >&2; return 1; }
+    _hs_private "$1" || return 1
+    _hs_private "${1%/*}/" || return 1
+    [ -x "$1" ] || { printf 'himmel-secrets: %s is not executable; refusing\n' "$1" >&2; return 1; }
 }
 
 _hs_keys_ok() {
@@ -135,9 +186,39 @@ _hs_keys_ok() {
     return "$_hs_rc"
 }
 
-_hs_helper_verify() {
-    local _hs_vnow
-    _hs_script_ok "$2" || return 1
-    _hs_vnow=$(_hs_sha256 "$2")
-    [ -n "$_hs_vnow" ] && [ "$_hs_vnow" = "$3" ] || { printf 'himmel-secrets: sha256 of %s differs from the approved one; refusing to run helper %s\n' "$2" "$1" >&2; return 1; }
+_hs_helper_snapshot() {
+    local _hs_rdir PATH=$_hs_safe_path
+    _hs_rdir=$(dirname "$(_hs_reg_file)")
+    _hs_private "$_hs_rdir/" || return 1
+    HS_RUN_DIR=$(mktemp -d "$_hs_rdir/run-helper.XXXXXX") || { printf 'himmel-secrets: cannot make a private directory for helper %s; refusing\n' "$1" >&2; return 1; } # prim-ok: the copy must sit in the private registry directory, not a temp root
+    trap 'PATH=$_hs_safe_path; rm -rf -- "$HS_RUN_DIR"' EXIT
+    HS_RUN_COPY="$HS_RUN_DIR/${2##*/}"
+    if ! cp -- "$2" "$HS_RUN_COPY" || ! chmod 500 "$HS_RUN_COPY"; then
+        printf 'himmel-secrets: cannot copy %s; refusing\n' "$2" >&2
+        return 1
+    fi
+    _hs_helper_verify "$1" "$HS_RUN_COPY" "$3"
+}
+
+_hs_helper_launch() {
+    local _hs_pid="" _hs_sig=0 _hs_rc
+    trap '_hs_sig=1; [ -z "$_hs_pid" ] || kill -TERM "$_hs_pid" 2>/dev/null' HUP INT TERM
+    (
+        trap - INT QUIT
+        exec 9< <(printf '%s\0' ${HS_RUN_ENV[@]+"${HS_RUN_ENV[@]}"} "PATH=$_hs_safe_path")
+        # shellcheck disable=SC2016 # the child shell expands these
+        exec /usr/bin/env -i PATH="$_hs_safe_path" bash --noprofile --norc -c '
+            while IFS= read -r -d "" kv <&9; do export "$kv" || exit 126; done
+            exec 9<&-
+            exec "$@"' run-helper "$HS_RUN_COPY" "$@"
+    ) <&0 &
+    _hs_pid=$!
+    [ "$_hs_sig" = 0 ] || kill -TERM "$_hs_pid" 2>/dev/null
+    while :; do
+        _hs_sig=0
+        wait "$_hs_pid"
+        _hs_rc=$?
+        [ "$_hs_sig" = 1 ] || break
+    done
+    return "$_hs_rc"
 }

@@ -156,8 +156,6 @@ export function nextResidualDepth(parentLabels: string[]): number {
   return Math.max(0, ...depths) + 1;
 }
 
-export const BACKLOG_LABEL = 'backlog';
-
 export function holdsRemainderAndResidual(labels: readonly string[]): boolean {
   return labels.includes('remainder') && labels.some((l) => /(^|-)residual(-|$)/.test(l));
 }
@@ -403,7 +401,7 @@ export function assertProposalNotInherited(o: { proposedVersion?: string }, inhe
 
 /**
  * A Bug, Task or Story with no explicit placement is placed by the rules (placeByRules, called from runCreate).
- * This places only --backlog (the label backlog, no INTAKE) and --gate must|receipt, which keep the version-writing
+ * This places only --backlog (status Backlog, no INTAKE) and --gate must|receipt, which keep the version-writing
  * path (bugDefault). --fix-version, a residual's own version and a blocker's inherited version place the ticket before
  * the rules run.
  */
@@ -415,7 +413,7 @@ export function placeAtFiling(
 ): { labels: string[] | undefined; bugDefault: boolean } {
   const type = o.type.toLowerCase();
   if ((type !== 'bug' && type !== 'task' && type !== 'story') || residual || testProject || o.fixVersion !== undefined) return { labels, bugDefault: false };
-  if (o.backlog) return { labels: [...new Set([...(labels ?? []), BACKLOG_LABEL])], bugDefault: false };
+  if (o.backlog) return { labels, bugDefault: false };
   return { labels, bugDefault: o.gate === 'receipt' || o.gate?.startsWith('must:') === true };
 }
 
@@ -999,7 +997,7 @@ export async function rulesPlacement(o: RulesInput, declared: Declared | null): 
   if (o.proposedVersion !== undefined && o.proposedVersion !== 'backlog' && placement.rule !== 'A' && placement.rule !== 'V') {
     console.error(`jira: --proposed-version ${o.proposedVersion} places nothing: only an operator ask names a version`);
   }
-  const labels = placement.propose !== undefined ? [proposedLabel(placement.propose)] : placement.target === null ? [BACKLOG_LABEL] : [];
+  const labels = placement.propose !== undefined ? [proposedLabel(placement.propose)] : [];
   return { placement, ground, target: placement.target ?? undefined, labels, release: declared?.release };
 }
 
@@ -1052,7 +1050,7 @@ export function registerCreate(program: Command): void {
       "Set the fixVersion (validated against the project's versions; an explicit value wins over the Bug default of the earliest unreleased version)",
     )
     .option('--priority <name>', 'Priority name (e.g. Highest); a Highest Bug is placed in the active version')
-    .option('--backlog', 'File to the backlog: label backlog, no version, no INTAKE; needs --proposed-version backlog and --why (and --decision --words for an operator ask)')
+    .option('--backlog', 'File to the backlog: status Backlog, no version, no INTAKE; needs --proposed-version backlog and --why (and --decision --words for an operator ask)')
     .option(
       '--proposed-version <v>',
       'The version an operator ask names (operator-directed, or verified --decision --words); on any other ticket it places nothing, the rules do. `backlog` needs --backlog and --why',

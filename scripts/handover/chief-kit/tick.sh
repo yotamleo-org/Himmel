@@ -228,7 +228,7 @@ then the reason, or the version, parent and parent version); any other read dele
 
 unplaced=<new>[,pending=<n>][,legacy=<n>][,stale-label=<n>] and serious-later=<n>:<oldest KEY> follow ask-apart= and read
 `intake-backfill.sh --unplaced --list --since-door` over the same OK state read (the tick reads no date of its own; the script
-owns the door's date): the open tickets with no version and no backlog label, and the High or Highest tickets in a version later
+owns the door's date): the open tickets with no version and not in Backlog, and the High or Highest tickets in a version later
 than the declared current one. Each is ABSENT at zero and when the state read is not OK; the buckets after new print only when
 non-zero. Neither is in chief-wait's action key, and neither is part of the exit code.
 

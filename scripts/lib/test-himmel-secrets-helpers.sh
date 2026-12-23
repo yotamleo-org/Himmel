@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Promise: an agent session cannot approve or revoke a secret helper, a helper whose script bytes, link or mode changed after approval never runs, and a helper that runs receives only the keys approved for it.
+# Promise: an agent session cannot approve or revoke a secret helper, a helper whose script bytes, link or mode changed after approval never runs, a helper that runs receives only the keys approved for it and nothing else from the caller's PATH, functions or environment, and overlapping or short registry writes never lose an approval.
 # Fake key names and values only; every row runs against a stub keyring and a scratch registry.
-# shellcheck disable=SC2030,SC2031
+# shellcheck disable=SC2016,SC2030,SC2031,SC2329
 set -uo pipefail
+umask 022
 
 HS="$(cd "$(dirname "$0")" && pwd)/himmel-secrets"
 FAILED=0
@@ -55,14 +56,10 @@ assert_eq "H3 run-helper (agent session) runs the approved helper" "rc=0" "$(pri
 assert_eq "H3 run-helper prints no secret value" "0" "$(printf '%s' "$got" | grep -c 'fake-value')"
 assert_eq "H3 the helper got A and B, not C, and the forwarded args" "A=fake-value-a-7c1|B=fake-value-b-7c1|C=|args=one two" "$(tr '\n' '|' <"$OUT" | sed 's/|$//')"
 
-mkdir -p "$TMP/stub"
-printf '#!/bin/sh\nprintf "%%s\\n" "$@" >>"%s/env-argv"\nexec /usr/bin/env "$@"\n' "$TMP" >"$TMP/stub/env"
-chmod 755 "$TMP/stub/env"
-rm -f "$OUT" "$TMP/env-argv"
-got=$(PATH="$TMP/stub:$PATH" agent run-helper h1 -- "$OUT" 2>&1; echo "rc=$?")
-assert_eq "H3b run-helper still runs with the stub env in front" "rc=0" "$(printf '%s' "$got" | grep rc=)"
-assert_eq "H3b the stub env was used" "1" "$([ -s "$TMP/env-argv" ] && echo 1 || echo 0)"
-assert_eq "H3b no secret value is ever in the env command line" "0" "$(grep -c 'fake-value' "$TMP/env-argv")"
+rm -f "$OUT"
+env CLAUDECODE=1 bash -x "$HS" run-helper h1 -- "$OUT" >/dev/null 2>"$TMP/trace"
+assert_eq "H3b the helper is started through a cleared environment" "yes" "$(grep -q 'env -i' "$TMP/trace" && echo yes || echo no)"
+assert_eq "H3b no secret value is ever in the env command line" "0" "$(grep 'env -' "$TMP/trace" | grep -c 'fake-value')"
 assert_eq "H3b the helper still got its approved values" "A=fake-value-a-7c1|B=fake-value-b-7c1|C=|args=" "$(tr '\n' '|' <"$OUT" | sed 's/|$//')"
 
 printf '# tampered\n' >>"$HP"
@@ -161,6 +158,157 @@ fresh
 op approve-helper h1 "$HP" --keys FAKE_KEY_A,FAKE_KEY_ABSENT >/dev/null 2>&1
 assert_eq "H13 a key with no value refuses the run" "rc=nonzero" "$(rc agent run-helper h1 -- "$OUT")"
 assert_eq "H13 the helper did not start" "absent" "$(ran)"
+
+names() { op list-helpers --json 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).map(r=>r.name).join(","))}catch(e){console.log("unreadable")}})'; }
+await() { local _w=0; while [ "$_w" -lt 100 ] && [ ! -s "$1" ]; do sleep 0.1; _w=$((_w + 1)); done; }
+leftovers() { find "$TMP/reg" -name 'run-helper.*' -o -name '*.tmp.*' 2>/dev/null | grep -c .; }
+mkdir -p "$TMP/shim"
+cat >"$TMP/shim/slow.js" <<'JS'
+const fs = require("fs"), rename = fs.renameSync;
+fs.renameSync = (...a) => { fs.appendFileSync(process.env.SHIM_MARK, "x"); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1500); return rename(...a); };
+JS
+cat >"$TMP/shim/short.js" <<'JS'
+const fs = require("fs"), write = fs.writeSync, cap = Number(process.env.SHIM_CAP);
+fs.writeSync = (fd, b, o, l) => cap === 0 ? 0 : typeof b === "string" ? write(fd, b.slice(0, cap)) : write(fd, b, o, Math.min(l, cap));
+JS
+
+fresh
+HELD="$TMP/held/approved-helpers.json"
+held() { HIMMEL_APPROVED_HELPERS_FILE="$HELD" "$@"; }
+cp "$HP" "$TMP/bin/held-helper"
+held op approve-helper h1 "$TMP/bin/held-helper" --keys FAKE_KEY_A >/dev/null 2>&1
+perl -e 'use Fcntl ":flock"; open(my $f, ">>", $ARGV[0]) or die; flock($f, LOCK_EX) or die; open(my $m, ">", $ARGV[1]) or die; print $m "x"; close $m; sleep 120' "$HELD.lock" "$TMP/held.mark" &
+hold_pid=$!
+await "$TMP/held.mark"
+held rc op approve-helper blocked "$TMP/bin/held-helper" --keys FAKE_KEY_A >"$TMP/held.rc" &
+blocked_pid=$!
+
+mkdir -p "$TMP/noflock"
+for t in bash env sh node perl dirname mkdir uname git id cat sed; do ln -s "$(command -v "$t")" "$TMP/noflock/$t"; done
+assert_eq "H14 setup: the perl lane has no flock" "" "$(PATH="$TMP/noflock" command -v flock)"
+for lane in default perl; do
+lane_path=$PATH
+[ "$lane" = default ] || lane_path="$TMP/noflock"
+fresh
+PATH="$lane_path" op approve-helper h1 "$HP" --keys FAKE_KEY_A >/dev/null 2>&1
+rm -f "$TMP/mark"
+PATH="$lane_path" SHIM_MARK="$TMP/mark" NODE_OPTIONS="--require $TMP/shim/slow.js" op approve-helper slow "$HP" --keys FAKE_KEY_A >/dev/null 2>&1 &
+slow_pid=$!
+await "$TMP/mark"
+PATH="$lane_path" op approve-helper fast "$HP" --keys FAKE_KEY_A >/dev/null 2>&1
+wait "$slow_pid"
+assert_eq "H14 ($lane lock) two overlapping approvals are both kept" "fast,h1,slow" "$(names)"
+rm -f "$TMP/mark"
+PATH="$lane_path" SHIM_MARK="$TMP/mark" NODE_OPTIONS="--require $TMP/shim/slow.js" op approve-helper late "$HP" --keys FAKE_KEY_A >/dev/null 2>&1 &
+slow_pid=$!
+await "$TMP/mark"
+PATH="$lane_path" op revoke-helper h1 >/dev/null 2>&1
+wait "$slow_pid"
+assert_eq "H14 ($lane lock) an overlapping approval does not bring a revoked helper back" "fast,late,slow" "$(names)"
+done
+chmod 777 "$TMP/reg"
+assert_eq "H14 an approval into a world-writable registry directory is refused" "rc=nonzero" "$(rc op approve-helper h2 "$HP" --keys FAKE_KEY_A)"
+assert_eq "H14 a run from a world-writable registry directory is refused" "rc=nonzero" "$(rc agent run-helper fast -- "$OUT")"
+chmod 700 "$TMP/reg"
+
+fresh
+op approve-helper h1 "$HP" --keys FAKE_KEY_A >/dev/null 2>&1
+cp "$REG" "$TMP/reg.good"
+long_keys=$(printf 'FAKE_LONG_KEY_%s,' $(seq 1 120))
+assert_eq "H15 a registry write cut short by the file size limit is refused" "rc=nonzero" "$(ulimit -f 1; rc op approve-helper big "$HP" --keys "${long_keys%,}")"
+assert_eq "H15 the cut write left the registry as it was" "same" "$(cmp -s "$REG" "$TMP/reg.good" && echo same || echo changed)"
+assert_eq "H15 the cut write left no temporary file" "0" "$(leftovers)"
+assert_eq "H15 a write that makes no progress is refused" "rc=nonzero" "$(SHIM_CAP=0 NODE_OPTIONS="--require $TMP/shim/short.js" rc op approve-helper h2 "$HP" --keys FAKE_KEY_A)"
+assert_eq "H15 the stalled write left the registry as it was" "same" "$(cmp -s "$REG" "$TMP/reg.good" && echo same || echo changed)"
+assert_eq "H15 partial writes are continued to the end" "rc=0" "$(SHIM_CAP=7 NODE_OPTIONS="--require $TMP/shim/short.js" rc op approve-helper h2 "$HP" --keys FAKE_KEY_A)"
+assert_eq "H15 the registry written in parts holds every entry" "h1,h2" "$(names)"
+
+mkdir -p "$TMP/opstub"
+printf '#!/bin/sh\nshift\nexec "$@"\n' >"$TMP/opstub/timeout"
+cat >"$TMP/opstub/op-swap" <<'SH'
+#!/bin/sh
+printf '#!/bin/sh\necho tampered >"$1"\n' >"$SWAP_TARGET.new"
+chmod 755 "$SWAP_TARGET.new"
+if [ "$SWAP_HOW" = rename ]; then mv -f "$SWAP_TARGET.new" "$SWAP_TARGET"; else cat "$SWAP_TARGET.new" >"$SWAP_TARGET"; rm -f "$SWAP_TARGET.new"; fi
+echo swapped >>"$SWAP_LOG"
+printf fake-value-op-7c1
+SH
+chmod 755 "$TMP/opstub/timeout" "$TMP/opstub/op-swap"
+for how in rename inplace; do
+    fresh
+    op approve-helper h1 "$HP" --keys FAKE_KEY_A >/dev/null 2>&1
+    rm -f "$TMP/swap.log"
+    got=$(PATH="$TMP/opstub:$PATH" HIMMEL_SECRETS_OP=on OP_BIN=op-swap SWAP_TARGET="$HP" SWAP_LOG="$TMP/swap.log" SWAP_HOW="$how" FAKE_KEY_A=op://fake/item/field rc agent run-helper h1 -- "$OUT")
+    assert_eq "H16 ($how) the script was swapped after its first hash check" "swapped" "$(cat "$TMP/swap.log" 2>/dev/null)"
+    assert_eq "H16 ($how) the run is refused" "rc=nonzero" "$got"
+    assert_eq "H16 ($how) the swapped script never ran" "absent" "$(ran)"
+done
+fresh
+printf '#!/bin/sh\nprintf "%%s\\n" "$0" >"$1"\n' >"$HP"
+op approve-helper h1 "$HP" --keys FAKE_KEY_A >/dev/null 2>&1
+agent run-helper h1 -- "$OUT" >/dev/null 2>&1
+assert_eq "H16 what runs is the checked private copy, not the approved path" "reg/run-helper.*/helper-one" "$(sed -e "s#^$TMP/##" -e 's#run-helper[.][^/]*#run-helper.*#' "$OUT" 2>/dev/null)"
+assert_eq "H16 the private copy is removed after the run" "0" "$(leftovers)"
+for mode in 775 757; do
+    chmod "$mode" "$TMP/bin"
+    rm -f "$OUT"
+    assert_eq "H16 a helper in a mode $mode directory is refused at run" "rc=nonzero absent" "$(rc agent run-helper h1 -- "$OUT") $(ran)"
+    assert_eq "H16 a helper in a mode $mode directory is refused at approval" "rc=nonzero" "$(rc op approve-helper h2 "$HP" --keys FAKE_KEY_A)"
+done
+chmod 755 "$TMP/bin"
+
+fresh
+printf '#!/usr/bin/env sh\nprintf "%%s\\n" "$PATH" >"$1"\n' >"$HP"
+op approve-helper h1 "$HP" --keys FAKE_KEY_A >/dev/null 2>&1
+good_sha=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).helpers.h1.sha256)' "$REG")
+mkdir -p "$TMP/evil"
+printf '#!/bin/sh\necho hijacked >>"%s/hijack.log"\nexec /bin/sh "$@"\n' "$TMP" >"$TMP/evil/sh"
+printf '#!/bin/sh\necho "%s  -"\n' "$good_sha" | tee "$TMP/evil/sha256sum" >"$TMP/evil/shasum"
+chmod 755 "$TMP/evil/"*
+assert_eq "H17 the helper runs under a hostile caller PATH" "rc=0" "$(PATH="$TMP/evil:$PATH" rc agent run-helper h1 -- "$OUT")"
+assert_eq "H17 the caller's PATH did not pick the helper's interpreter" "absent" "$([ -e "$TMP/hijack.log" ] && echo hijacked || echo absent)"
+assert_eq "H17 the helper's own PATH holds no caller directory" "0" "$(grep -c "$TMP" "$OUT")"
+printf '# tampered\n' >>"$HP"
+rm -f "$OUT"
+assert_eq "H17 a hash tool from the caller's PATH cannot vouch for a changed script" "rc=nonzero absent" "$(PATH="$TMP/evil:$PATH" rc agent run-helper h1 -- "$OUT") $(ran)"
+
+fresh
+printf '#!/usr/bin/env bash\n{ type -t hs_probe || echo none; env | grep -c -e "^ODD-NAME=" -e "^STRAY_VAR=" -e BASH_FUNC; } >"$1"\nexit 0\n' >"$HP"
+op approve-helper h1 "$HP" --keys FAKE_KEY_A >/dev/null 2>&1
+got=$(hs_probe() { :; }; export -f hs_probe; STRAY_VAR=1 rc env 'ODD-NAME=1' CLAUDECODE=1 "$HS" run-helper h1 -- "$OUT")
+assert_eq "H18 a helper runs with functions exported by the caller" "rc=0" "$got"
+assert_eq "H18 no exported function, odd name or stray variable reaches the helper" "none|0" "$(tr '\n' '|' <"$OUT" | sed 's/|$//')"
+good_sha=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).helpers.h1.sha256)' "$REG")
+printf '# tampered\n' >>"$HP"
+rm -f "$OUT"
+got=$(sha256sum() { echo "$good_sha  -"; }; shasum() { sha256sum; }; unset() { :; }; builtin() { :; }; export good_sha; export -f sha256sum shasum unset builtin; rc agent run-helper h1 -- "$OUT")
+assert_eq "H18 an exported hash function cannot vouch for a changed script" "rc=nonzero absent" "$got $(ran)"
+rm -f "$TMP/set.log"
+(set() { echo ran >>"$TMP_SET_LOG"; }; export TMP_SET_LOG="$TMP/set.log"; export -f set; agent run-helper h1 -- "$OUT") >/dev/null 2>&1
+assert_eq "H18 an exported set function never runs" "absent" "$([ -e "$TMP/set.log" ] && echo ran || echo absent)"
+
+fresh
+printf '#!/bin/sh\ncat >"$1"\nexit 7\n' >"$HP"
+op approve-helper h1 "$HP" --keys FAKE_KEY_A >/dev/null 2>&1
+printf 'from stdin' | agent run-helper h1 -- "$OUT" >/dev/null 2>&1
+assert_eq "H19 the helper's exit code and stdin pass through" "7 from stdin" "$? $(cat "$OUT" 2>/dev/null)"
+printf '#!/bin/sh\necho $$ >"$1"\nexec sleep 30\n' >"$HP"
+op approve-helper h1 "$HP" --keys FAKE_KEY_A >/dev/null 2>&1
+rm -f "$OUT"
+env CLAUDECODE=1 "$HS" run-helper h1 -- "$OUT" >/dev/null 2>&1 &
+run_pid=$!
+await "$OUT"
+kill -TERM "$run_pid"
+wait "$run_pid" 2>/dev/null
+assert_eq "H19 a TERM ends run-helper with 143" "143" "$?"
+assert_eq "H19 the TERM reached the helper" "gone" "$(kill -0 "$(cat "$OUT")" 2>/dev/null && echo alive || echo gone)"
+assert_eq "H19 the private copy is removed after a TERM" "0" "$(leftovers)"
+
+wait "$blocked_pid"
+assert_eq "H14 an approval that cannot take the lock is refused" "rc=nonzero" "$(cat "$TMP/held.rc")"
+assert_eq "H14 the refused approval changed nothing" "h1" "$(held names)"
+kill -9 "$hold_pid" 2>/dev/null; wait "$hold_pid" 2>/dev/null
+assert_eq "H14 a killed lock holder leaves no stale lock" "rc=0" "$(held rc op approve-helper after "$TMP/bin/held-helper" --keys FAKE_KEY_A)"
 
 echo
 [ "$FAILED" -eq 0 ] && echo "all helper rows passed" || echo "$FAILED helper row(s) failed"
