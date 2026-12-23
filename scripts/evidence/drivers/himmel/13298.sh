@@ -44,4 +44,5 @@ rc=$?
 [ "$rc" = 6 ] || fail "--refuse-settled on a settled thread gave rc $rc"
 [ "$(grep -c '^thread send' "$W/calls")" = 0 ] || fail "a settled thread was sent to"
 
-echo "EVIDENCE-CLAIM holds: a send to a thread id reads no thread list, and a settled thread is refused with rc 6, unsent"
+echo "a send to a thread id reads no thread list, and a settled thread is refused with rc 6, unsent"
+echo "EVIDENCE-CLAIM holds"
