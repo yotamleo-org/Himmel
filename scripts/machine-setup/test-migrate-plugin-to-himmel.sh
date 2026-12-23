@@ -252,6 +252,7 @@ echo '== project behind a dangling symlink =='
 ln -s "$TMP/no such target" "$TMP/dangling link"
 check_unverifiable 'dangling symlink ancestor' "$TMP/dangling link/proj" "$TMP/dangling link"
 check_unverifiable 'dangling symlink project path' "$TMP/dangling link" "$TMP/dangling link"
+check_unverifiable 'dangling symlink project path with trailing slashes' "$TMP/dangling link//" "$TMP/dangling link"
 
 echo '== project behind a symlink to an executable file =='
 : > "$TMP/program"

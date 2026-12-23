@@ -87,6 +87,7 @@ for spec in "${SPECS[@]}"; do
             [ -z "$project_path" ] && continue
             if [ ! -e "$project_path" ]; then
                 a=$project_path
+                while [ "$a" != / ] && [ "${a%/}" != "$a" ]; do a=${a%/}; done
                 while [ ! -e "$a" ] && [ "$a" != / ] && [ "$a" != . ]; do
                     [ -L "$a" ] && break
                     a=$(dirname "$a")

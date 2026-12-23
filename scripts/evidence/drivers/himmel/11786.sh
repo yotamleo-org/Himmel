@@ -12,11 +12,9 @@ script="$PWD/scripts/machine-setup/migrate-plugin-to-himmel.sh"
 w="$(mktemp -d "${TMPDIR:?}/ev-11786.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox
 trap 'rm -rf "$w"' EXIT
 mkdir -p "$w/bin" "$w/home" "$w/real" || fail "fixture folders"
-printf '#!/bin/sh\nexit 0\n' > "$w/bin/claude"
-chmod +x "$w/bin/claude"
+{ printf '#!/bin/sh\nexit 0\n' > "$w/bin/claude" && chmod +x "$w/bin/claude"; } || fail "fixture claude stub"
 ln -s "$w/no-target" "$w/dangling" || fail "fixture links"
-: > "$w/program"
-chmod +x "$w/program"
+{ : > "$w/program" && chmod +x "$w/program"; } || fail "fixture program"
 ln -s "$w/program" "$w/filelink" || fail "fixture links"
 ln -s "$w/real" "$w/open" || fail "fixture links"
 
@@ -35,7 +33,8 @@ kept() {
 }
 kept "$w/dangling/proj" "project below a dangling symlink"
 kept "$w/dangling" "project path that is a dangling symlink"
-kept "$w/filelink/proj" "project below a symlink to a file"
+kept "$w/dangling/" "project path that is a dangling symlink, with a trailing slash"
+kept "$w/filelink/proj""project below a symlink to a file"
 
 for path in "$w/never-made/proj" "$w/open/proj"; do
     n="$(records "$path" "a gone project")" || fail "gone project: no result"
