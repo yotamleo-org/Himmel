@@ -49,12 +49,12 @@ async function retired(cli: T3Cli, thread: string): Promise<boolean> {
   return typeof last?.text === "string" && last.text.startsWith("RETIRED");
 }
 
-async function derive(cli: T3Cli): Promise<Omit<LiveChief, "since"> | null> {
+async function derive(cli: T3Cli, skip?: string): Promise<Omit<LiveChief, "since"> | null> {
   const project = projectPath();
   const list = JSON.parse(await cli(["thread", "list", "--json", "--project", project]));
   if (!Array.isArray(list)) throw new Error("t3 thread list did not print a JSON array");
   const chiefs = list
-    .filter((t: any) => t?.settled === false && !t.parentThreadId && CHIEF_PROFILE.test(t.providerInstanceId ?? "") && T3_THREAD_ID.test(t.threadId ?? ""))
+    .filter((t: any) => t?.settled === false && !t.parentThreadId && CHIEF_PROFILE.test(t.providerInstanceId ?? "") && T3_THREAD_ID.test(t.threadId ?? "") && t.threadId !== skip)
     .sort((a: any, b: any) => Number(b.pinned === true) - Number(a.pinned === true) || String(b.createdAt).localeCompare(String(a.createdAt)));
   for (const t of chiefs) {
     if (await retired(cli, t.threadId)) continue;
@@ -66,11 +66,12 @@ async function derive(cli: T3Cli): Promise<Omit<LiveChief, "since"> | null> {
 
 const inflight = new Map<string, Promise<LiveChief | null>>();
 
-export function refreshLiveChief(root: string, cli: T3Cli = spawnT3Cli): Promise<LiveChief | null> {
-  let run = inflight.get(root);
+export function refreshLiveChief(root: string, cli: T3Cli = spawnT3Cli, skip?: string): Promise<LiveChief | null> {
+  const key = `${root}\0${skip ?? ""}`;
+  let run = inflight.get(key);
   if (run) return run;
   run = (async () => {
-    const found = await derive(cli);
+    const found = await derive(cli, skip);
     const file = liveChiefPath(root);
     if (!found) { await rm(file, { force: true }); return null; }
     const was = await readLiveChief(root);
@@ -78,8 +79,8 @@ export function refreshLiveChief(root: string, cli: T3Cli = spawnT3Cli): Promise
     await mkdir(dirname(file), { recursive: true });
     await atomicWrite(file, JSON.stringify(chief));
     return chief;
-  })().finally(() => inflight.delete(root));
-  inflight.set(root, run);
+  })().finally(() => inflight.delete(key));
+  inflight.set(key, run);
   return run;
 }
 

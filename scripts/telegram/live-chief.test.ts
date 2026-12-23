@@ -167,7 +167,7 @@ describe("routing follows the live chief", () => {
   test("a line that reached a RETIRED chief also goes to the successor", async () => {
     const r = root(); const { cli, threads } = fakeT3([thread(OLD)]);
     await refreshLiveChief(r, cli);
-    threads[0].last = "RETIRED: handed over"; threads.push(thread(NEW));
+    threads[0].pinned = true; threads.push(thread(NEW));
     const sent: string[] = [];
     await route(r, cli, async (to) => { sent.push(to); return { ok: true, detail: "", retired: to === OLD }; }, plain("hi"));
     expect(sent).toEqual([OLD, NEW]);

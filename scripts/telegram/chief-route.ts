@@ -486,8 +486,8 @@ export async function routeToConsole(
     const sent = await t3Send(thread, `[telegram from=${msg.from} chat=${msg.chat_id}${tag}${bound.tag}] ${foldLine(body)}`);
     const done = async () => {
       if (sent.retired && cli) later(root, async () => {
-        const next = await refreshLiveChief(root, cli);
-        if (!next || next.thread === thread) return;
+        const next = await refreshLiveChief(root, cli, thread);
+        if (!next) return;
         const out = await sendTo(next.thread, next.name, body);
         await (out.sent.ok ? out.done() : out.failed());
       });
