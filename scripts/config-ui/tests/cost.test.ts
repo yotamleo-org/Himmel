@@ -700,17 +700,37 @@ test("cost route: a day with ledger steps but no launch rows still shows its ste
   expect(buildRouteSection([], [odd], DAY)).toMatchObject({ state: "nodata" });
 });
 
-test("cost route: the Haiku miss rate is the leaf asks of the day that stepped up to a higher class, null with no leaf ask", () => {
-  const leaf = (o: Partial<LedgerRow>) => lrow({ event: "ask", class: "leaf", model: "claude-haiku-5-5", ...o });
-  const stepped = (o: Partial<LedgerRow>) => lrow({ event: "step", class: "standard", model: "claude-sonnet-5-5", authority: "evidence", ...o });
-  const ledger = [
-    leaf({ route_id: "h1h1h1h1h1h1", rule: "H1" }), leaf({ route_id: "h1h1h1h1h1h2", rule: "H1" }), leaf({ route_id: "w9w9w9w9w9w9", rule: "W9" }), leaf({ route_id: "h2h2h2h2h2h2", rule: "H2" }),
-    stepped({ route_id: "h1h1h1h1h1h1", rule: "H1" }), stepped({ route_id: "h1h1h1h1h1h1", rule: "H1", class: "top" }),
-    stepped({ route_id: "j1j1j1j1j1j1", rule: "F-J1" }),
-    leaf({ route_id: "oldoldoldold", rule: "H1", time: "2026-11-03T10:00:00.000Z" }), stepped({ route_id: "oldoldoldold", rule: "H1", time: "2026-11-03T10:00:00.000Z" }),
-  ];
-  const s = buildRouteSection([call({ tool_use_id: "t1" })], ledger, DAY);
-  expect(s.haikuMiss).toEqual({ asks: 4, stepped: 1, rate: 0.25 });
+test("cost route: the Haiku miss rate counts a leaf ask that was stepped up, from ledger rows the router wrote", () => {
+  const dir = mkdtempSync(join(tmpdir(), "cost-miss-"));
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  const ledgerPath = join(dir, "route-ledger.jsonl");
+  const route = (...args: string[]) => {
+    const r = spawnSync(process.execPath, [join(import.meta.dir, "..", "..", "lanes", "route.mjs"), ...args], {
+      encoding: "utf8", env: { PATH: process.env.PATH, HOME: dir, HIMMEL_ROUTE_LEDGER: ledgerPath },
+    });
+    expect(r.stderr).not.toContain("ledger not written");
+    expect([0, 1]).toContain(r.status!);
+  };
+  const verify = (session: string, line: string, model: string, ...more: string[]) =>
+    route("verify", "--helper", "--route-line", line, "--model", model, "--effort", "medium", "--session", session, "--tool-use-id", `${session}-${model}`, ...more);
+  const why = ["--reason", "the Haiku extract came back incomplete"];
+  verify("s1", "ROUTE: extract", "haiku", "--agent-type", "haiku-worker");
+  verify("s1", "ROUTE: extract +1 check:out.txt", "sonnet", ...why);
+  verify("s2", "ROUTE: extract", "haiku", "--agent-type", "haiku-worker");
+  verify("s4", "ROUTE: extract +1 check:out.txt", "sonnet", ...why);
+  const ask = ["ask", "--kind", "edit-list", "--no-lanes", "--record", "--session", "s3"];
+  route(...ask, "--tool-use-id", "a1");
+  route(...ask, "--tool-use-id", "a2", "--step", "+1", "--authority", "check:out.txt");
+
+  const rows = readRouteLedger({ HIMMEL_ROUTE_LEDGER: ledgerPath });
+  const asks = rows.filter((r) => r.event === "ask" && r.class === "leaf");
+  const stepped = rows.find((r) => r.event === "ask" && r.class === "standard")!;
+  expect(asks).toHaveLength(3);
+  expect(rows.filter((r) => r.event === "deviation" && r.direction === "up")).toHaveLength(2);
+  expect(stepped.route_id).not.toBe(asks.find((r) => r.rule === stepped.rule)!.route_id);
+
+  const day = rows[0].time!.slice(0, 10);
+  expect(buildRouteSection([], rows, day).haikuMiss).toEqual({ asks: 3, stepped: 2, rate: 2 / 3 });
   expect(buildRouteSection([call({ tool_use_id: "t1" })], LEDGER, DAY).haikuMiss).toEqual({ asks: 0, stepped: 0, rate: null });
   expect(buildRouteSection([], [], DAY).haikuMiss).toEqual({ asks: 0, stepped: 0, rate: null });
 });

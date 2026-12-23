@@ -282,7 +282,7 @@ export type RouteCallRow = {
 export const OVER_STEP_FLAG = 0.2;
 export type LedgerRow = {
   event: string; route_id?: string; rule?: string; authority?: string; pointer?: string; session?: string; time?: string; refusal?: string; asked?: Record<string, string>; ranked?: boolean; class?: string;
-  direction?: string; reason?: string; cost_delta?: number | null;
+  direction?: string; reason?: string; cost_delta?: number | null; ticket?: string; leg?: string;
   outcome?: string; spare?: { account?: string; at?: string };
 };
 export type T3OpusLine = { kind: string; session: string; threads: number };
@@ -292,6 +292,24 @@ export type RouteLine = {
 };
 export type RouteStep = { authority: string; steps: number; chiefs: number };
 export type HaikuMiss = { asks: number; stepped: number; rate: number | null };
+function haikuMisses(ledger: LedgerRow[], dayOf: (l: LedgerRow) => string, picked: string): HaikuMiss {
+  const leafRules = new Set(ledger.filter((l) => l.event === "ask" && l.class === "leaf" && l.rule).map((l) => l.rule));
+  const open = new Map<string, LedgerRow[]>();
+  let asks = 0, stepped = 0;
+  for (const l of ledger) {
+    if (!l.rule || !leafRules.has(l.rule)) continue;
+    const key = JSON.stringify([l.rule, l.session ?? null, l.ticket ?? null, l.leg ?? null]);
+    if (l.event === "ask" && l.class === "leaf") {
+      if (dayOf(l) === picked) asks++;
+      const list = open.get(key);
+      if (list) list.push(l); else open.set(key, [l]);
+    } else if (((l.event === "ask" || l.event === "step") && l.class && l.class !== "leaf") || (l.event === "deviation" && l.direction === "up")) {
+      const from = open.get(key)?.pop();
+      if (from && dayOf(from) === picked) stepped++;
+    }
+  }
+  return { asks, stepped, rate: asks > 0 ? stepped / asks : null };
+}
 function deviationSummary(rows: LedgerRow[]) {
   const reasons = new Map<string, number>();
   let up = 0, down = 0, delta = 0, priced = 0;
@@ -413,10 +431,7 @@ export function buildRouteSection(calls: RouteCallRow[], ledger: LedgerRow[], da
     byAuthority.set(l.authority!, a);
   }
   const steps = [...byAuthority].map(([authority, a]) => ({ authority, steps: a.steps, chiefs: a.chiefs.size })).sort((a, b) => b.steps - a.steps || a.authority.localeCompare(b.authority));
-  const leafAskRows = ledger.filter((l) => l.event === "ask" && l.class === "leaf" && dayOf(l) === picked);
-  const steppedRoutes = new Set(stepRows.filter((l) => l.class !== "leaf" && l.route_id).map((l) => l.route_id));
-  const missed = leafAskRows.filter((l) => l.route_id && steppedRoutes.has(l.route_id)).length;
-  const haikuMiss = { asks: leafAskRows.length, stepped: missed, rate: leafAskRows.length > 0 ? missed / leafAskRows.length : null };
+  const haikuMiss = haikuMisses(ledger, dayOf, picked);
   const buildsNoEstimate = ledger.filter((l) => l.event === "ask" && dayOf(l) === picked && l.asked?.kind === "build" && !l.asked.estimate).length;
   return {
     state: "ok", day: picked, deviations, weeklyDeviations, launches: mine.length, noRoute, drift: lines.reduce((a, l) => a + l.drift, 0),
