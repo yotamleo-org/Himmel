@@ -177,7 +177,7 @@ check_op_route() {
         for field in text next_action; do
             while IFS= read -r line; do
                 words=()
-                read -r -a words <<< "$(printf '%s' "$line" | sed 's/[][()`'"'"'",;:]/ ; /g')"
+                read -r -a words <<< "$(printf '%s' "$line" | sed 's/[][()`'"'"'",;:&|]/ ; /g')"
                 for ((i = 0; i < ${#words[@]}; i++)); do
                     [ "${words[i]}" = op-request ] || continue
                     k=$((i + 1))
@@ -222,6 +222,12 @@ check_op_route() {
         fi
     done
 }
+next_row_number() {
+    local count
+    count="$(jq -s '[.[] | select(.op == "add")] | length' "$F")" && [[ $count =~ ^[0-9]+$ ]] \
+        || { echo "owe: cannot count the rows of $F; nothing written" >&2; return 1; }
+    echo "$((count + 1))"
+}
 new_ledger_row() {
     printf '%s' "$METADATA" | jq -c --arg id "$1" --argjson e "$NOW" --arg chief "$CHIEF" --arg kind "$KIND" --arg text "$TEXT" --arg key "$KEY" --arg identity "$IDENTITY" \
         '{op: "add", id: $id, ts: ($e | todate), epoch: $e, chief: $chief, kind: $kind, text: $text} + (if $key == "" then {} else {key: $key} end) + (if $identity == "" then {} else {identity: $identity} end) + .'
@@ -258,10 +264,8 @@ case "$CMD" in
                 '[.[] | select(.op == "add" and .identity == $identity)] | if length == 0 then "" elif length == 1 and (.[0].key // "") == $key and .[0].kind == $kind then .[0].id else error("identity conflict") end' "$F") || exit 4
             if [ -n "$existing" ]; then persist; printf '%s\n' "$existing"; exit 0; fi
         fi
-        route_ops=()
         check_op_route
-        n=1
-        [ ! -s "$F" ] || n=$(( $(jq -s '[.[] | select(.op == "add")] | length' "$F") + 1 ))
+        n="$(next_row_number)" || exit 4
         row="$(new_ledger_row "o$n")" || exit 4
         printf '%s\n' "$row" >> "$F" || exit 4
         persist
@@ -306,7 +310,7 @@ case "$CMD" in
             || { echo "owe: replace keeps the action of row $ID; only a step row with none may get next-step, and a row with any other action is not replaced" >&2; exit 2; }
         check_metadata
         check_op_route
-        n=$(( $(jq -s '[.[] | select(.op == "add")] | length' "$F") + 1 ))
+        n="$(next_row_number)" || exit 4
         row="$(new_ledger_row "o$n")" || exit 4
         closing="$(jq -nc --arg ref "$ID" --argjson e "$NOW" --arg chief "$CHIEF" --arg key "${KEY:-o$n}" --arg sup "o$n" \
             '{op: "close", ref: $ref, ts: ($e | todate), epoch: $e, chief: $chief, key: $key, superseded_by: $sup}')" || exit 4
@@ -409,7 +413,7 @@ case "$CMD" in
         if [ "$PROOF_RESULT" = FAIL ]; then
             fticket="${TICKET:-$pkey}"
             if [ -n "$fticket" ] && [ "$(mirror_status "$fticket")" = Done ]; then
-                n=$(( $(jq -s '[.[] | select(.op == "add")] | length' "$F") + 1 ))
+                n="$(next_row_number)" || exit 4
                 guard_row="$(jq -nc --arg id "o$n" --argjson e "$NOW" --arg chief "${CHIEF:-}" --arg key "$fticket" --arg src "$ID" \
                     '{op: "add", id: $id, ts: ($e | todate), epoch: $e, chief: $chief, kind: "step", key: $key,
                       text: ("proof " + $src + " FAILED on " + $key + " while it is Done: reopen the ticket or file a fix ticket; a proof row of it is not rewoken without a newer fix commit"),

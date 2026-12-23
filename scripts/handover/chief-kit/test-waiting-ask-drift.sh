@@ -210,19 +210,19 @@ echo "D11: an ask follows a replaced row"
 fresh d11a
 id="$(ready "sign the notes")"
 ask "$id" "sign the release notes"; delivered "$id"
-bash "$OWE" replace --bucket "$B" --chief A --id "$id" --text "sign the new notes" >/dev/null
+check "D11 the row is replaced: sign the new notes" "$(bash "$OWE" replace --bucket "$B" --chief A --id "$id" --text "sign the new notes")" "o2"
 run
 check "D11 an ask keyed by the old row id counts for the new row" "$RC|$OUT" "0|"
 fresh d11b
 id="$(ready "pick the day" TKT-400)"
 ask TKT-400 "pick the day"; delivered TKT-400
-bash "$OWE" replace --bucket "$B" --chief A --id "$id" --text "pick the other day" >/dev/null
+check "D11 the row is replaced: pick the other day" "$(bash "$OWE" replace --bucket "$B" --chief A --id "$id" --text "pick the other day")" "o2"
 run
 check "D11 an ask keyed by the ticket counts for the new row" "$RC|$OUT" "0|"
 fresh d11c
 id="$(ready "pick the day" TKT-500)"
 ask "$id" "pick the day"; delivered "$id"
-bash "$OWE" replace --bucket "$B" --chief A --id "$id" --text "the chief picks" --metadata '{"actor":"chief"}' >/dev/null
+check "D11 the row is replaced: the chief picks" "$(bash "$OWE" replace --bucket "$B" --chief A --id "$id" --text "the chief picks" --metadata '{"actor":"chief"}')" "o2"
 run
 check "D11 an ask of a row handed to the chief is spent, not drift" "$RC|$OUT" "0|"
 

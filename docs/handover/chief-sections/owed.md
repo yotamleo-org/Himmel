@@ -60,7 +60,8 @@ at a handover; the ledger is carried by the tick, the HANDOFF and the queue fold
   Ready means `kind step`, `actor operator`, `action next-step`, a `next_action` that says the step in plain words (a command
   or a path is allowed), a `due` date and a `capability` from the table. `answers` is optional: the id of the ledger row the
   step answers, which must still be open. A ready row covers the row it answers, that row's notices and the notices that name
-  its ticket key. A plain close of a row also answers the step that names it; to take a row over and keep the step, use
+  the ready row's own ticket key, so give the step the `--key` of the row it answers. After a plain close of a row, the step
+  that names it is reported with `its question is closed` until you close it too. To take a row over and keep the step, use
   `replace`.
 
   | Capability | The page says |
@@ -142,7 +143,8 @@ at a handover; the ledger is carried by the tick, the HANDOFF and the queue fold
   key; a ticket key a closed row also carried is used up, so a new row with it needs an ask keyed by its
   own id), and one per delivered ask whose key names no open operator row (an ask keyed to a closed row
   or a used-up key is skipped). After a `replace` or a supersede, an ask for the old id or its ticket key
-  counts for the new row. Then it prints `waiting-not-ready <id> <ticket> <what is missing>` for each
+  counts for the new row; if the instructions changed, send the ask again under the new id, because this check cannot
+  see that. Then it prints `waiting-not-ready <id> <ticket> <what is missing>` for each
   operator item that is not ready, notices included: all notices of one source are one item, named by the
   source. Fill the gap with `replace`, or close the row. A row that a ready row covers is in neither line,
   because the step's own row is the one to ask about. It prints nothing and exits 0 when there is nothing
@@ -175,7 +177,8 @@ six-column `list` output stays unchanged; `list --json [--all]` returns an array
 additive metadata and a `closed` boolean. Allowed metadata fields are `actor`, `action`,
 `validation`, `source_doc`, `source_label`, `evidence_path`, `evidence_hash`,
 `requirements_digest`, `original_requirements_digest`, `binding`, `recommendation`,
-`issues`, `proof_rows`, `executed_shas`, `required_shas`, `next_action`, `wake`, `answers`, and
+`issues`, `proof_rows`, `executed_shas`, `required_shas`, `next_action`, `wake`, `answers`,
+`capability`, `source_id`, `due`, and
 `evidence_records` (multiple artifact paths with their full sha256 when readable),
 and `observation_counts` (per observation field: nonnegative integer `total`,
 `omitted`, `truncated_chars`, with omitted no greater than total).

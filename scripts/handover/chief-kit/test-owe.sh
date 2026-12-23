@@ -842,7 +842,9 @@ before="$(cat "$XF")"
 for case_row in 'text|proof (op-request docker): owed|{"actor":"operator"}' \
     'next_action|run it|{"actor":"operator","next_action":"op-request docker"}' \
     'end of the text beside a next_action|owed: op-request docker|{"actor":"operator","next_action":"then tell the chief"}' \
-    'second line of next_action|run it|{"actor":"operator","next_action":"first line\nop-request docker"}'; do
+    'second line of next_action|run it|{"actor":"operator","next_action":"first line\nop-request docker"}' \
+    'text before &&|op-request docker && report back|{"actor":"operator"}' \
+    'next_action before a single &|run it|{"actor":"operator","next_action":"op-request docker & report back"}'; do
     IFS='|' read -r where xtext xmeta <<< "$case_row"
     out="$(OWE_AFKSUDO_ROOT="$XR" xadd --kind step --text "$xtext" --metadata "$xmeta" 2>&1)"; rc=$?
     check "13230-replace add refuses an op in the $where" "$rc" "2"
@@ -852,6 +854,8 @@ check "13230-replace refused op rows append nothing" "$(cat "$XF")" "$before"
 xref "an op in the text, actor kept" 2 "was not filed" --id o7 --text 'proof (op-request docker): owed'
 xref "an op in next_action, actor kept" 2 "was not filed" --id o7 --text t --metadata '{"next_action":"op-request docker"}'
 xref "an op on the second line of next_action" 2 "was not filed" --id o7 --text t --metadata '{"next_action":"first line\nop-request docker"}'
+xref "an op before && in next_action" 2 "was not filed" --id o7 --text t --metadata '{"next_action":"op-request docker && report back"}'
+xref "an op before a pipe in next_action" 2 "was not filed" --id o7 --text t --metadata '{"next_action":"op-request docker | tee log"}'
 xref "an op at the end of the text beside a next_action" 2 "was not filed" --id o7 --text 'owed: op-request docker'
 
 XB="$WORK/13230-bad"; mkdir -p "$XB/junk" "$XB/dir/owed.jsonl" "$XB/ro" "$XB/none"
@@ -860,11 +864,29 @@ bash "$OWE" add --bucket "$XB/ro" --chief Z --kind ticket --text x >/dev/null
 chmod 400 "$XB/ro/owed.jsonl"
 for case_row in 'junk|4|unreadable' 'dir|4|unreadable' 'ro|4|ermission denied' 'none|1|no open row'; do
     IFS='|' read -r where want msg <<< "$case_row"
+    if [ "$where" = ro ] && [ "$(id -u)" = 0 ]; then echo "SKIP: 13230-replace ledger ro (root can write a read-only file)"; continue; fi
     before="$(cat "$XB/$where/owed.jsonl" 2>/dev/null || echo -)"
     out="$(bash "$OWE" replace --bucket "$XB/$where" --chief Y --id o1 --text t 2>&1)"; rc=$?
     check "13230-replace ledger $where exits $want" "$rc" "$want"
     contains "13230-replace ledger $where says why" "$out" "$msg"
     check "13230-replace ledger $where is left alone" "$(cat "$XB/$where/owed.jsonl" 2>/dev/null || echo -)" "$before"
+done
+
+XN="$WORK/13230-count"; mkdir -p "$XN/bin" "$XN/b"
+cat > "$XN/bin/jq" <<EOF
+#!/bin/sh
+for a in "\$@"; do [ "\$a" != '[.[] | select(.op == "add")] | length' ] || exit 5; done
+exec "$(command -v jq)" "\$@"
+EOF
+chmod +x "$XN/bin/jq"
+bash "$OWE" add --bucket "$XN/b" --chief Z --kind step --key PROJ-6 --text 'counted' --metadata '{"actor":"chief"}' >/dev/null
+before="$(cat "$XN/b/owed.jsonl")"
+for args in 'replace --id o1' 'add --kind ticket'; do
+    # shellcheck disable=SC2086
+    out="$(PATH="$XN/bin:$PATH" bash "$OWE" $args --bucket "$XN/b" --chief Y --text again 2>&1)"; rc=$?
+    check "13230-count ${args%% *} exits 4 when the rows cannot be counted" "$rc" "4"
+    contains "13230-count ${args%% *} says why" "$out" "cannot count the rows"
+    check "13230-count ${args%% *} writes nothing" "$(cat "$XN/b/owed.jsonl")" "$before"
 done
 
 race13230() {

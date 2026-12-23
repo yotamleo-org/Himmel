@@ -98,5 +98,9 @@
     {"op": "add", "id": "o2", "kind": "ruling", "text": "n", "actor": "operator", "action": "notify", "source_id": "o1"},
     {"op": "add", "id": "o3", "kind": "proof", "text": "p", "actor": "chief"},
     {"op": "close", "ref": "o1", "key": "rewake:o3"},
-    {"op": "add", "id": "o4", "kind": "step", "text": "t", "actor": "operator", "action": "next-step", "next_action": "send it", "capability": "own-account", "due": "2027-02-01", "answers": "o3"}]}
+    {"op": "add", "id": "o4", "kind": "step", "text": "t", "actor": "operator", "action": "next-step", "next_action": "send it", "capability": "own-account", "due": "2027-02-01", "answers": "o3"}]},
+  {"name": "a notice about a ticket key the ready row does not carry", "id": "PROJ-3", "group": "notReady", "missing": "a step row", "rows": [
+    {"op": "add", "id": "o1", "kind": "ruling", "text": "q", "key": "PROJ-3", "actor": "chief"},
+    {"op": "add", "id": "o2", "kind": "ruling", "text": "n", "actor": "operator", "action": "notify", "source_id": "PROJ-3"},
+    {"op": "add", "id": "o3", "kind": "step", "text": "t", "actor": "operator", "action": "next-step", "next_action": "send it", "capability": "own-account", "due": "2027-02-01", "answers": "o1"}]}
 ]
