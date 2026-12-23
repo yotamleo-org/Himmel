@@ -232,15 +232,11 @@ judge_session() {
 }
 judge_session sibling "$B-old/verdicts" 96
 judge_session viavar '$HANDOVER_DIR/yotamleo/himmel/verdicts' 95
-# shellcheck disable=SC2088
-judge_session viatilde '~/notes/yotamleo/himmel' 94
-judge_session otheruser '$HANDOVER_DIR/someone/himmel' 93
 run
 ROWS="$(cat "$B/judge-desk/compare.jsonl")"
 case "$ROWS" in *"$(head_of 96)"*) fail "a sibling bucket's judge is not UNSEEN" ;; *) pass "a sibling bucket's judge is not UNSEEN" ;; esac
-has "a session naming the bucket through a variable lists its UNSEEN head" "$ROWS" "\"head\": \"$(head_of 95)\""
-has "a session naming the bucket through ~ lists its UNSEEN head" "$ROWS" "\"head\": \"$(head_of 94)\""
-case "$ROWS" in *"$(head_of 93)"*) fail "another user's bucket through a variable is not UNSEEN" ;; *) pass "another user's bucket through a variable is not UNSEEN" ;; esac
+case "$ROWS" in *"$(head_of 95)"*) fail "a session naming the bucket only through a variable is not read" ;; *) pass "a session naming the bucket only through a variable is not read" ;; esac
+has "the report states that the miss rate can undercount" "$(cat "$B/judge-desk/compare.md")" "so this can undercount"
 
 request 18 replay; deskrun 18 NO-GO 'finding: scripts/x.sh~'; verdict a18 NO-GO 18 'finding: scripts/x.sh'
 run
@@ -258,6 +254,54 @@ run
 eq "a report that cannot be renamed into place exits 1" "$RC" 1
 eq "and leaves no temp file behind" "$(cd "$B/judge-desk" && ls -d compare.md.* compare.jsonl.* 2>/dev/null)" ""
 rm -rf "$B/judge-desk/compare.md"
+
+noop() { printf '{"schema":1,"kind":"noop","pr":%d,"head":"%s"}\n' "$1" "$(head_of "$1")" >> "$B/judge-desk/desk-runs.jsonl"; }
+pr=21
+for out in GO unparsed lost refused timeout; do
+    request "$pr"; deskrun "$pr" "$out"; verdict "a$pr" NO-GO "$pr"; pr=$((pr + 1))
+done
+request 26; noop 26; verdict a26 NO-GO 26
+request 27; deskrun 27 GO; verdict a27 GO 27 'delta: no-op'
+request 28; noop 28; verdict a28 GO 28 'delta: no-op'
+run
+pr=21
+for out in GO unparsed lost refused timeout no-op; do
+    eq "desk $out under a chief NO-GO is MISSED" "$(field "$pr" class)" MISSED; pr=$((pr + 1))
+done
+eq "chief no-op and desk GO is MATCH" "$(field 27 class)" MATCH
+eq "chief no-op and desk no-op is MATCH" "$(field 28 class)" MATCH
+
+mkdir -p "$B/verdicts/x1"
+printf 'writer-session: %s\nwritten-at: 2026-11-28T10:05:00Z\n\n## Verdict\n\n**NO-GO** for head `%s`.\n\npr: 99\n' \
+    "$CHIEF" "$(head_of 1)" > "$B/verdicts/x1/judge.md"
+run
+eq "another PR's record at the same head is not paired" "$(field 1 chief_verdict)" GO
+rm -f "$B/verdicts/x1/judge.md"; rmdir "$B/verdicts/x1"
+
+stop_case() {
+    local keep="$B" i=1 pr
+    B="$WORK/root/yotamleo/$1"
+    mkdir -p "$B/judge-desk/runs" "$B/verdicts"
+    printf '%s\n' "$DESK" > "$B/judge-desk/sessions"
+    : > "$B/judge-desk/judge-requests.jsonl"; : > "$B/judge-desk/desk-runs.jsonl"
+    while [ "$i" -le "$2" ]; do
+        pr=$((200 + i))
+        request "$pr"
+        if [ "$i" -le "$3" ]; then deskrun "$pr" NO-GO; verdict "a$pr" NO-GO "$pr"; else deskrun "$pr" GO; verdict "a$pr" GO "$pr"; fi
+        i=$((i + 1))
+    done
+    run
+    STOP_MD="$(cat "$B/judge-desk/compare.md")"
+    B="$keep"
+}
+stop_case stop20x4 20 4
+eq "20 counted with 4 chief NO-GO exits 0" "$RC" 0
+has "20 counted with 4 chief NO-GO prints STOP yes" "$OUT" "COUNTED 20 NOGO 4 MISSED 0 EXTRA 0 STOP yes"
+stop_case stop20x3 20 3
+has "20 counted with 3 chief NO-GO prints STOP no" "$OUT" "COUNTED 20 NOGO 3 MISSED 0 EXTRA 0 STOP no"
+stop_case stop30x3 30 3
+has "30 counted with 3 chief NO-GO prints STOP yes" "$OUT" "COUNTED 30 NOGO 3 MISSED 0 EXTRA 0 STOP yes"
+has "and compare.md says inconclusive" "$STOP_MD" "inconclusive"
 
 [ "$fails" -eq 0 ] || { printf '%d failed\n' "$fails"; exit 1; }
 printf 'all passed\n'

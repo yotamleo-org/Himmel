@@ -17,12 +17,14 @@ The window and the bucket. Each event is judged by its own time: a request, a ch
 run, a tool call. A row counts only when its request is dated at or after --since; a Proof scan skips
 only what is dated before it (an undated call is scanned). A transcript last written before --since is
 not opened, since it cannot hold a later event. A chief session belongs to the bucket when it names
-the bucket path whole, or a path through a shell variable or ~ that ends in <user>/<repo>.
+the bucket path whole; one that names it only another way (a shell variable, ~) is not read, so the
+queue miss rate can undercount, and the report says so.
 
 A desk run in the window whose transcript is gone could not be scanned: the report says so by path,
 and it fails the scans, except on a MISSED row, which already fails the shadow.
 
 Not read: the ticket mirror (a chief verdict quoted in a ticket comment is checked by hand).
+It prints `COUNTED <n> NOGO <n> MISSED <n> EXTRA <n> STOP yes|no` over the counted rows.
 Exit: 0 written; 1 a source cannot be read; 2 usage; 3 written, and a Proof scan failed.
 """
 import argparse
@@ -347,10 +349,8 @@ def classify(replay, chief, mine, tainted, records, reply):
 
 
 def names_bucket(bucket):
-    """The bucket path whole, or a path through a shell variable or ~ ending in <user>/<repo>; not bucket2."""
-    user, repo = bucket.rstrip('/').split('/')[-2:]
-    through = r'(?:\$\{?[A-Za-z_]\w*\}?|~)(?:/[^\s\'"`$]*)?/%s/%s' % (re.escape(user), re.escape(repo))
-    return re.compile(BEFORE + '(?:%s|%s)' % (re.escape(bucket), through) + ENDS)
+    """The bucket path whole: not bucket2 or bucket-old."""
+    return re.compile(BEFORE + re.escape(bucket) + ENDS)
 
 
 def build(o):
@@ -507,6 +507,14 @@ def stop_rule(counted):
     return '%s; counted=%d chief-NO-GO=%d' % (word, len(counted), nogo)
 
 
+def stop_line(counted):
+    def n(key, value):
+        return sum(1 for r in counted if r[key] == value)
+    return 'COUNTED %d NOGO %d MISSED %d EXTRA %d STOP %s' % (
+        len(counted), n('chief_verdict', 'NO-GO'), n('class', 'MISSED'), n('class', 'EXTRA'),
+        'yes' if stop_rule(counted).startswith('STOP') else 'no')
+
+
 def cell(v):
     return '-' if v is None or v == '' else str(v).replace('|', '\\|')
 
@@ -539,7 +547,8 @@ def report(rows, scans, uninspected):
     unseen = sum(1 for r in rows if r['class'] == 'UNSEEN')
     out = ['# Judge desk shadow: desk against chief', '', 'Stop rule: ' + stop_rule(counted),
            'MISSED (real and replay): %d' % sum(1 for r in rows if r['class'] == 'MISSED'),
-           'Queue miss rate: %d of %d heads UNSEEN' % (unseen, ran + unseen), '',
+           'Queue miss rate: %d of %d heads UNSEEN (read only from chief sessions that name the bucket path; '
+           'one that names it another way is not read, so this can undercount)' % (unseen, ran + unseen), '',
            '## Counted', ''] + table_of(counted) + ['', '## Replay', ''] + table_of(replays)
     out += ['', '## Listed, not counted', ''] + table_of(listed)
     out += ['', '## Waits (minutes) and cost per request (counted rows)', '']
@@ -596,6 +605,7 @@ def main():
     print('compare rows=%d missed=%d scans-failed=%d'
           % (len(rows), sum(1 for r in rows if r['class'] == 'MISSED'), len(scans)))
     print(stop_rule(counted))
+    print(stop_line(counted))
     sys.exit(3 if scans else 0)
 
 
