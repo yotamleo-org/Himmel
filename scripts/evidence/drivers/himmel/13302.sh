@@ -2,7 +2,7 @@
 # evidence: The harness runs the real bridge poller against a fake of the Bot API (https://core.telegram.org/bots/api) and a stub T3 command, prints one row per Telegram path with no failing row, shows a reply-group approval stored and a chief command delivered to the thread, and reports unbuilt slices as not built.
 # verify: feature
 # not-shown: a real chat on the Bot API (https://core.telegram.org/bots/api), a real T3 thread (the --throwaway-thread flag), and the model runs behind the private chat and the front desk
-# mutate: scripts/telegram/chief-route.ts::const sent = await t3Send(
+# mutate: scripts/telegram/e2e/world.ts::thread: sends.find(
 # tools: bun
 set -u
 
