@@ -1399,6 +1399,7 @@ cstate() { printf '%s\n' "$1" > "$CM/ACME-3031.gate"; }
 copen() {
     : > "$ARGV_LOG"
     : > "$CLOG"
+    printf '{"kind":"avail","head":"%s","status":"ok"}\n' "$(git -C "$C" rev-parse HEAD)" > "$C/.git/cr-critic-scores.jsonl"
     c_out=$(cd "$C" && FORGE=github CR_APP=0 GH_CMD="$GH_STUB" ARGV_LOG="$ARGV_LOG" HEAD_SHA_STUB="$(git rev-parse HEAD)" \
         JIRA_PROJECT_KEY=ACME WORKER_SESSION_JIRA_STATUS=0 HIMMEL_REPO="${C_ANCHOR:-$CH}" LOG="$CLOG" \
         bash "${C_SUT:-$SUT}" "$TITLE_FILE" "$BODY_FILE" "$@" 2>&1)

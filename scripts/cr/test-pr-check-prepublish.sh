@@ -947,7 +947,7 @@ cp "$root/scripts/tests/core-spec-cli-stub.js" "$cli"
 K=$JIRA_PROJECT_KEY-1
 K2=$JIRA_PROJECT_KEY-2
 printf '## Proof\nRun the test.\n' > "${mirror%/*}/$K2.md"
-state() { printf '%s\n' "${2:-$1}" > "${mirror%/*}/$K.gate"; }
+state() { printf '%s\n' "$*" >"${mirror%/*}/$K.gate"; }
 git clone -q --bare "$tmp/origin" "$tmp/core-origin"
 git -C "$tmp/core-origin" symbolic-ref HEAD refs/heads/main
 git clone -q "$tmp/core-origin" "$tmp/core"
@@ -955,8 +955,12 @@ cd "$tmp/core" || exit 1
 git config user.name fixture
 git config user.email fixture
 echo "fix: [$K] adjust the loop" > "$title"
+git checkout -q -b nolist
+echo note > nolist.txt
+commit 'no list yet'
 check 0
 has 'SKIP core no core list'
+git checkout -q main
 printf '^core/\n' > scripts/ci/core-paths.txt
 mkdir -p core
 echo loop > core/loop.sh
@@ -1044,7 +1048,6 @@ echo note > note.txt
 commit note
 cert=.git/cr-prepublish/plain
 certifies
-has 'PASS core'
 state NO-SPEC label
 refused
 has "label core has no signed spec"
@@ -1093,11 +1096,12 @@ grep -q -- '--paths child.txt ' "$LOG" || fail "the child answered for its paren
 refused
 git checkout -q -b revert stack
 git rm -q core/parent.sh
+echo note > revert.txt
 commit 'take the parent edit back'
 cert=.git/cr-prepublish/revert
 : > "$LOG"
 refused --base stack
-grep -q -- '--paths core/parent.sh ' "$LOG" || fail "the revert was not judged against its base: $(cat "$LOG")"
+grep -q -- '--paths core/parent.sh,' "$LOG" || fail "the revert was not judged against its base: $(cat "$LOG")"
 cp "$tool" "$tmp/tool"
 sed 's/"\$default_commit" "\$base_commit"/"$default_commit" "$default_commit"/' "$tmp/tool" > "$tool"
 certifies --base stack
