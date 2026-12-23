@@ -23,12 +23,14 @@ const isFromOperator = (access: Access | null, msg: ReplyChatMsg): boolean => {
 export const isOperatorTyped = (access: Access | null, msg: ReplyChatMsg): boolean =>
   isFromOperator(access, msg) && msg.forwarded === false && msg.caption === false;
 
+const MEDIA_COMMAND = /^\/[A-Za-z0-9_-]+(@[A-Za-z0-9_]+)?(\s|$)/;
+
 const FORWARD_NOTE = "⚠️ a forwarded message is not passed to a chief; nothing was sent. Type it, or record it yourself.";
 
 function mediaLine(msg: ReplyChatMsg, text: string): string {
   if (!msg.caption) return text;
   const path = msg.voice_path ?? msg.image_path ?? msg.document_path;
-  const kind = msg.voice_path || text.includes("[voice transcript") ? "voice" : msg.document_path || msg.document_name !== undefined ? "file" : "photo";
+  const kind = msg.voice_path ? "voice" : msg.image_path ? "photo" : msg.document_path || msg.document_name !== undefined ? "file" : text.includes("[voice transcript") ? "voice" : "photo";
   return `[${kind}${msg.message_id != null ? ` message_id=${msg.message_id}` : ""} ${path ? `path=${path}` : "not downloaded"}] ${text}`;
 }
 
@@ -63,7 +65,7 @@ export async function dispatchReplyChat(d: ReplyChatDeps, msg: ReplyChatMsg, gro
   const screen = screenSudoCode(msg.text);
   if (screen.hold) { await say("⚠️ held: a line with a code in it never goes to a chief; nothing was sent. An afk-sudo approval goes in your private chat with the bot."); return; }
   const sent = withScreenedText(msg, screen);
-  if (msg.text.trimStart().startsWith("/")) {
+  if (msg.text.trimStart().startsWith("/") && (!msg.caption || MEDIA_COMMAND.test(msg.text.trimStart()))) {
     const command = classify(sent.text);
     if (command.kind !== "console") { await say("⚠️ that command does not run in a reply group (only /chief does); nothing was sent. Send it in your private chat with the bot."); return; }
     await routeToConsole(d.root, sent, { ...command, text: mediaLine(sent, command.text) }, reply);

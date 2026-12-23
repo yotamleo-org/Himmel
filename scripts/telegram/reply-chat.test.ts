@@ -411,3 +411,20 @@ test("an approve line that is a caption is refused out loud and stores nothing",
   expect(replies.join("\n")).toContain("must be a typed message");
   expect(inbox(r, NAME) + inbox(r, OTHER)).toBe("");
 });
+
+test("a file captioned with a path is delivered, and one captioned with a command is still refused", async () => {
+  const media = { caption: true, image_path: "/att/2.jpg" };
+  for (const x of await bothChiefChats(media, "/tmp/report.pdf looks wrong")) {
+    expect(x.inbox, x.path).toContain("path=/att/2.jpg] /tmp/report.pdf looks wrong\n");
+  }
+  const r = bridge();
+  const { replies } = await deliver(r, msg("/halt", media));
+  expect(inbox(r, NAME) + inbox(r, OTHER)).toBe("");
+  expect(replies.join("\n")).toContain("does not run in a reply group");
+});
+
+test("a photo whose caption quotes a transcript tag is still a photo", async () => {
+  for (const x of await bothChiefChats({ caption: true, image_path: "/att/2.jpg" }, "why [voice transcript] here?")) {
+    expect(x.inbox, x.path).toContain("[photo message_id=900 path=/att/2.jpg]");
+  }
+});

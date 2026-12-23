@@ -199,17 +199,24 @@ async function flushPendingMedia(root: string, pendingMedia: PendingMedia[]): Pr
 
 export type IngestMark = (m: any) => void;
 export const SEEN_REACTION = "👀";
+export const SEEN_NOTE = "👀 received";
 export const UNSUPPORTED_NOTE = "⚠️ this kind of message is not passed on; send it as text, voice, photo or file.";
 
-export function makeMark(d: { allow: AllowFn; operator: () => number | null; chiefChat: (chat: number) => boolean; react: (chat: number, messageId: number, emoji: string) => Promise<unknown>; say: (chat: number, text: string, replyTo: number) => Promise<unknown> }): IngestMark {
+export function makeMark(d: { allow: AllowFn; operator: () => number | null; chiefChat: (chat: number) => boolean; react: (chat: number, messageId: number, emoji: string) => Promise<boolean>; say: (chat: number, text: string, replyTo: number) => Promise<unknown> }): IngestMark {
+  const noReactions = new Set<number>();
+  const seen = async (chat: number, id: number) => {
+    if (await d.react(chat, id, SEEN_REACTION) || noReactions.has(chat)) return;
+    noReactions.add(chat);
+    await d.say(chat, SEEN_NOTE, id);
+  };
   return (m) => {
     const chat = m?.chat?.id, id = m?.message_id, from = m?.from?.id;
     if (!Number.isSafeInteger(chat) || !Number.isSafeInteger(id) || id <= 0) return;
     if (from !== d.operator() || m.sender_chat !== undefined || m.is_automatic_forward === true || !d.allow(from, chat) || !d.chiefChat(chat)) return;
     const carried = (typeof m.text === "string" && m.text.trim() !== "") || m.photo || m.voice || m.audio || m.document;
-    const refused = !carried && (m.video || m.video_note || m.sticker || m.location || m.contact || m.poll || m.dice);
+    const refused = !carried && (m.video || m.video_note || m.sticker || m.location || m.contact || m.poll || m.dice || m.story);
     if (!carried && !refused) return;
-    const sent = refused ? d.say(chat, UNSUPPORTED_NOTE, id) : d.react(chat, id, SEEN_REACTION);
+    const sent = refused ? d.say(chat, UNSUPPORTED_NOTE, id) : seen(chat, id);
     void sent.catch((e) => logRedacted(`[poller] mark not sent for chat ${redactChatId(chat)}: ${e}`));
   };
 }

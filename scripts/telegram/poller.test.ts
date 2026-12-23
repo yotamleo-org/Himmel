@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readNewLines, readMeta, writeMeta, ensureSession, appendLine, sessionDir } from "./bus";
 import type { BridgeSpawn, PermissionMode } from "./run";
-import { ingestUpdates, repairThenIngest, loadOffset, handleInbound, handleAutoCommand, replyViaOutbox, sendFileViaOutbox, runAndSettle, reconcile, flushOutboxes, isRetryDue, peekPending, commitPending, makeRunFn, makeAllow, makeDispatcher, makeFetchVoice, sweepStuckRunning, signalTyping, guarded, deliverAllPending, sweepAttachments, resolveRetentionMs, noticeText, parseBridgeEnv, loadBridgeEnv, bridgeEnvOrigin, makeRestart, makeBurstCoalescer, intervalEnvMs, windowEnvMs, handleBatch, ingestBatch, getUpdatesBackoffMs, shouldAlertOutage, OUTAGE_ALERT_AFTER_MS, parseModelTag, hasReadOnlyFloor, mentionsBot, loadPluginProfilesModule, removePluginProfilesTempDirs, inboundToDelivered, flushMonitor, startFlushTimers, startMonitoringCheck, monitorDownAfterMs, makeMonitorSend, checkMonitoring, makeMark, makeDrain, SEEN_REACTION, UNSUPPORTED_NOTE, type FetchImageFn } from "./poller";
+import { ingestUpdates, repairThenIngest, loadOffset, handleInbound, handleAutoCommand, replyViaOutbox, sendFileViaOutbox, runAndSettle, reconcile, flushOutboxes, isRetryDue, peekPending, commitPending, makeRunFn, makeAllow, makeDispatcher, makeFetchVoice, sweepStuckRunning, signalTyping, guarded, deliverAllPending, sweepAttachments, resolveRetentionMs, noticeText, parseBridgeEnv, loadBridgeEnv, bridgeEnvOrigin, makeRestart, makeBurstCoalescer, intervalEnvMs, windowEnvMs, handleBatch, ingestBatch, getUpdatesBackoffMs, shouldAlertOutage, OUTAGE_ALERT_AFTER_MS, parseModelTag, hasReadOnlyFloor, mentionsBot, loadPluginProfilesModule, removePluginProfilesTempDirs, inboundToDelivered, flushMonitor, startFlushTimers, startMonitoringCheck, monitorDownAfterMs, makeMonitorSend, checkMonitoring, makeMark, makeDrain, SEEN_REACTION, SEEN_NOTE, UNSUPPORTED_NOTE, type FetchImageFn } from "./poller";
 import { readFile, writeFile, mkdir, utimes } from "node:fs/promises";
 import { GROUP_ANONYMOUS_BOT_ID, isAllowed, isOperatorIdentity, vaultForChat } from "./gate";
 import { describeEnabledOps, KNOWN_OPS } from "./auto-action";
@@ -4273,7 +4273,7 @@ const markFixture = () => {
   const reacted: [number, number, string][] = [], said: string[] = [];
   const mark = makeMark({
     allow: (from) => from === 7, operator: () => 7, chiefChat: (chat) => chat !== -99,
-    react: async (chat, id, emoji) => { reacted.push([chat, id, emoji]); },
+    react: async (chat, id, emoji) => { reacted.push([chat, id, emoji]); return true; },
     say: async (_chat, text) => { said.push(text); },
   });
   return { mark, reacted, said };
@@ -4295,8 +4295,26 @@ test("a kind of message the bridge cannot pass on gets one plain line, never sil
   const { mark, reacted, said } = markFixture();
   mark(fromOp({ video_note: {} }));
   mark(fromOp({ sticker: {} }));
-  expect(said).toEqual([UNSUPPORTED_NOTE, UNSUPPORTED_NOTE]);
+  mark(fromOp({ story: {} }));
+  expect(said).toEqual([UNSUPPORTED_NOTE, UNSUPPORTED_NOTE, UNSUPPORTED_NOTE]);
   expect(reacted).toEqual([]);
+});
+
+test("a chat that refuses the first mark is told once, in words, that the message arrived", async () => {
+  const said: string[] = [];
+  let both = () => {};
+  const refusals = new Promise<void>((done) => { both = done; });
+  let calls = 0;
+  const mark = makeMark({
+    allow: () => true, operator: () => 7, chiefChat: () => true,
+    react: async () => { if (++calls === 2) both(); return false; },
+    say: async (_chat, text) => { said.push(text); },
+  });
+  mark(fromOp({ text: "a" }));
+  mark(fromOp({ text: "b", message_id: 6 }));
+  await refusals;
+  await Promise.resolve();
+  expect(said).toEqual([SEEN_NOTE]);
 });
 
 test("every message of a batch is marked before the first transcription starts", async () => {
