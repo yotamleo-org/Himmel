@@ -8,7 +8,8 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)" || exit 2
 lint="$here/check-test-tmp-cleanup.sh"
 repo="$(cd "$here/../.." && pwd)" || exit 2
 
-W="$(mktemp -d "${TMPDIR:?}/test-tmp-cleanup.XXXXXX")" || exit 2  # prim-ok: a lone fixture dir, no scripts/lib
+. "$repo/scripts/lib/prim.sh" || exit 2
+W="$(tmpdir)" || exit 2
 trap 'rm -rf "$W"' EXIT
 
 fails=0
@@ -25,7 +26,14 @@ row() {
     printf '%s\n' "const f = join(mkdtempSync(join(tmpdir(), 'x-')), 'a');" "rmSync(f, {});" >"$W/inline.test.ts"
     printf '%s\n' 'd="$(mktemp -d "${TMPDIR:?}/x.XXXXXX")"' 'echo "$d"' >"$W/test-leak.sh"
     printf '%s\n' 'd="$(mktemp -d "${TMPDIR:?}/x.XXXXXX")"' "trap 'rm -rf \"\$d\"' EXIT" >"$W/test-clean.sh"
+    two=('a="$(mktemp -d "${TMPDIR:?}/a.XXXXXX")"' 'b="$(mktemp -d "${TMPDIR:?}/b.XXXXXX")"')
+    printf '%s\n' "${two[@]}" "trap 'rm -rf \"\$a\"' EXIT" >"$W/test-half.sh"
+    printf '%s\n' "${two[@]}" "trap 'rm -rf \"\$a\" \"\${b}\"' EXIT" >"$W/test-both.sh"
+    printf '%s\n' "${two[@]}" 'cleanup() {' '    rm -rf "$a" "$b"' '}' 'trap cleanup EXIT' >"$W/test-func.sh"
 }
+row "an EXIT trap that removes one of two shell dirs fails" 1 "$W/test-half.sh"
+row "an EXIT trap that removes both shell dirs passes" 0 "$W/test-both.sh"
+row "an EXIT trap calling a function that removes both passes" 0 "$W/test-func.sh"
 
 row "a TS temp root with no rmSync fails" 1 "$W/leak.test.ts"
 row "a TS temp root removed by rmSync passes" 0 "$W/clean.test.ts"

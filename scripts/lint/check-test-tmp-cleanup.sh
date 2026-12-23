@@ -11,20 +11,28 @@ done
 
 awk '
     function flag(n, t) { printf "%s:%d: temp dir with no cleanup: %s\n", file, n, t; bad = 1 }
-    function finish(   i, v) {
+    function finish(   i, v, f, cover) {
         if (file == "") return
+        cover = traps
+        for (f in func_body)
+            if (traps ~ ("(^|[^A-Za-z0-9_])" f "([^A-Za-z0-9_]|$)")) cover = cover func_body[f]
         for (i = 1; i <= n; i++) {
             v = var[i]
-            if (sh ? !trapped : (v == "" || index(body, "rmSync(" v ",") == 0)) flag(line[i], text[i])
+            if (v == "") flag(line[i], text[i])
+            else if (sh ? cover !~ ("[$][{]?" v "([^A-Za-z0-9_]|$)") : index(body, "rmSync(" v ",") == 0) flag(line[i], text[i])
         }
     }
-    FNR == 1 { finish(); file = FILENAME; sh = (file ~ /\.sh$/); n = 0; body = ""; trapped = 0 }
+    FNR == 1 { finish(); file = FILENAME; sh = (file ~ /\.sh$/); n = 0; body = ""; traps = ""; fn = ""; split("", func_body) }
     /^[[:space:]]*(#|\/\/)/ { next }
     { body = body $0 "\n" }
-    sh && /(^|[;&|[:space:]])trap[[:space:]].*[[:space:]]EXIT([[:space:];]|$)/ { trapped = 1 }
+    sh && match($0, /^[[:space:]]*[A-Za-z_][A-Za-z0-9_]*[[:space:]]*\(\)/) {
+        fn = substr($0, RSTART, RLENGTH); gsub(/[[:space:]()]/, "", fn)
+    }
+    sh && fn != "" { func_body[fn] = func_body[fn] $0 "\n"; if ($0 ~ /^[[:space:]]*}|[;[:space:]]}[[:space:]]*$/) fn = "" }
+    sh && /(^|[;&|[:space:]])trap[[:space:]].*[[:space:]]EXIT([[:space:];]|$)/ { traps = traps $0 "\n" }
     (sh && /mktemp[[:space:]]+-d/) || (!sh && /mkdtempSync\(join\(tmpdir\(\)/) {
         n++; line[n] = FNR; text[n] = $0; var[n] = ""
-        if (!sh && match($0, /[A-Za-z_][A-Za-z0-9_]*[[:space:]]*=[[:space:]]*mkdtempSync\(/)) {
+        if (match($0, sh ? "[A-Za-z_][A-Za-z0-9_]*=\"?[$][(][[:space:]]*mktemp" : "[A-Za-z_][A-Za-z0-9_]*[[:space:]]*=[[:space:]]*mkdtempSync[(]")) {
             v = substr($0, RSTART, RLENGTH); sub(/[[:space:]]*=.*/, "", v); var[n] = v
         }
     }
