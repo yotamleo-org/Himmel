@@ -31,7 +31,7 @@ const ASKS_ENV = ["PATH", "HOME", "HANDOVER_DIR", "HIMMEL_BUCKET_DIR", "HIMMEL_C
 type OwedRead = { rows: Facts["owed"] & {}; questions: OwedItem[] };
 type Got<T> = { value: T | null; at?: string | null; reason?: string; state?: Src["state"] };
 
-const PATHS = /(?:~|(?<![\w.:/])\/(?:home|Users|root|tmp|var|run|mnt|media|opt|etc|usr|private|Volumes))(?:\/[^\s"'`,;:)\]]*)+|(?<![\w/])[\w.-]+(?:\/[\w.-]+)+\.(?:md|jsonl?|tsv|sh|txt)\b|(?<![\w/])[\w.-]+\.(?:md|jsonl)\b/g;
+const PATHS = /(?:~|(?<![\w.:/])\/(?:home|Users|root|tmp|var|run|mnt|media|opt|etc|usr|private|Volumes(?:\/[^\/\n"'`,;:)\]]*[^\/\s"'`,;:)\]](?=\/))?))(?:\/[^\s"'`,;:)\]]*)+|(?<![\w/])[\w.-]+(?:\/[\w.-]+)+\.(?:md|jsonl?|tsv|sh|txt)\b|(?<![\w/])[\w.-]+\.(?:md|jsonl)\b/g;
 export const noPaths = (s: string) => s.replace(PATHS, "(file)");
 
 /** A read that takes seconds: a caller gets the last answer at once while a new one is on its way, and waits only when that answer is much too old. */
