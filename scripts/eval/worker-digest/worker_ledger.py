@@ -1017,7 +1017,15 @@ def _backfill(a):
         return dict(run_digest(path, sid, a.denials_ledger), covered_ts=upto)
 
     def gone(path, digest):
-        return digest.get("status") == "inconclusive" and not os.path.exists(path)
+        if digest.get("status") != "inconclusive":
+            return False
+        try:
+            os.stat(path)
+        except FileNotFoundError:
+            return True
+        except OSError:
+            pass
+        return False
 
     def spent():
         return stop_at is not None and time.monotonic() > stop_at

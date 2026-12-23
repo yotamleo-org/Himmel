@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # verify: fix
 # evidence: a session journal deleted during the daily digest no longer fails it, and the daily run log keeps older runs than the last two.
-# mutate: scripts/eval/worker-digest/failure-review-cadence.sh::cp -p "$log.prev" "$log.2"
+# mutate: scripts/eval/worker-digest/failure-review-cadence.sh::mv -f "$log.new" "$log.2"
 # not-shown: the live cron run and its budget; the no-gain skip, the mid-digest delete and the exit-3 deferral have rows in the two worker-digest suites (https://github.com/yotamleo-org/Himmel)
 set -u
 
@@ -12,7 +12,7 @@ trap 'rm -rf "$W"' EXIT
 command -v python3 >/dev/null 2>&1 || { echo "setup: python3 is absent"; exit 2; }
 
 mkdir -p "$W/p/proj" "$W/s" "$W/runner" "$W/home"
-ln -s "$W/gone.jsonl" "$W/p/proj/4670b000-0000-4000-8000-0000000000a9.jsonl"
+ln -s "$W/gone.jsonl" "$W/p/proj/4670b000-0000-4000-8000-0000000000a9.jsonl" || { echo "setup: no symlink"; exit 2; }
 echo "1. the listing holds one journal whose file is gone"
 rc=0
 python3 -I scripts/eval/worker-digest/worker_ledger.py backfill --since 2026-10-01 --projects "$W/p" \

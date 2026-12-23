@@ -740,13 +740,20 @@ if [ "$(id -u)" -eq 0 ]; then echo "  skip unreadable journal: chmod 000 takes n
 fi
 
 d="$FD/vanished"; fjournal "$d"; FV=4670b000-0000-4000-8000-0000000000a9
-ln -s "$d/gone.jsonl" "$d/p/proj/$FV.jsonl"
+ln -s "$d/gone.jsonl" "$d/p/proj/$FV.jsonl" || bad "the vanished-journal fixture"
 fbf "$d" real >"$d/out" 2>&1; rc=$?
 check "a journal deleted after the listing is skipped, not failed: exit 0, the rest settled" '[ "$rc" = 0 ] && grep -q "settled=1 failed=0" "$d/out" && ! grep -q "unreadable" "$d/out" && ! grep -q Traceback "$d/out"'
 d="$FD/vanished-mid"; fjournal "$d"
 printf '#!/bin/sh\nrm -f "%s"\nexit 3\n' "$d/p/proj/$F1.jsonl" >"$FD/bin/delete"; chmod +x "$FD/bin/delete"
 fbf "$d" delete >"$d/out" 2>&1; rc=$?
 check "a journal deleted while it is digested is skipped: exit 0 and no row or marker" '[ "$rc" = 0 ] && grep -q "settled=0 failed=0" "$d/out" && [ ! -e "$d/s/$F1.json" ] && [ ! -s "$d/e.jsonl" ]'
+if [ "$(id -u)" -ne 0 ]; then
+  d="$FD/locked-mid"; fjournal "$d"
+  printf '#!/bin/sh\nchmod 000 "%s"\nexit 3\n' "$d/p/proj" >"$FD/bin/lock"; chmod +x "$FD/bin/lock"
+  fbf "$d" lock >"$d/out" 2>&1; rc=$?
+  chmod 755 "$d/p/proj"
+  check "a journal whose folder is locked while it is digested counts as failed" '[ "$rc" = 1 ] && grep -q "settled=0 failed=1" "$d/out"'
+fi
 d="$FD/norestamp"; fjournal "$d"
 fbf "$d" real >"$d/out" 2>&1 || bad "the first run exits 0: $(head -c 300 "$d/out")"
 mkdir -p "$d/stub" "$d/nocache"

@@ -353,10 +353,11 @@ alert_run() {
 alert_run backfill-fail
 check "a failed backfill leaves the alert open" 'digest_alert_open'
 alert_run backfill-partial
-check "a backfill that only deferred work (exit 3) is not a failure: it clears the alert and logs no failed digest" '! digest_alert_open && ! grep -q "session digest failed" "$TMP/c8a/run.out"'
-alert_run backfill-fail
+check "a backfill that only deferred work (exit 3) logs no failed digest and leaves an open alert open" 'digest_alert_open && ! grep -q "session digest failed" "$TMP/c8a/run.out"'
 alert_run backfill-noop
 check "a clean backfill clears it" '! digest_alert_open'
+alert_run backfill-partial
+check "a backfill that only deferred work opens no alert" '! digest_alert_open'
 printf '#!/usr/bin/env bash\njq -nc --arg ts "$(date -u +%%FT%%TZ)" %q >>"$HIMMEL_WORKER_SESSION_FAILURES_LEDGER"\n' \
   '{v:1, ts:$ts, host:"h", source:"scripts/eval/worker-digest/worker_ledger.py", kind:"leg-failure", session:"4713c1a5-0000-4000-8000-00000000f00d", leg:"N1", console:"c", ticket:"ACME-1", pr:1, agent:{id:"main", role:"leg", kind:"k", model:"claude-opus-5-5"}, class:"error/OrderProbe", failure:"error", count:1, identical_retry:0, recovered:false, first_ts:1, last_ts:2, tool_call_ids:["t"]}' >"$STUB/backfill-order"
 chmod +x "$STUB/backfill-order"
@@ -396,7 +397,14 @@ for i in 1 2 3 4 5 6 7 8 9; do
 done
 check "after nine runs the newest seven are still readable, in order, and no eighth file exists" '[ "$(kept_runs)" = "9 8 7 6 5 4 3 " ] && [ ! -e "$RLOG.8" ]'
 FAILREV_RUNNER_DIR="$C8r" FAILURE_REVIEW_PREFLIGHT="$STUB/preflight-skip" timeout "$BOUND" bash "$CAD" run >/dev/null 2>&1
-check "a second run by hand over the same .prev drops nothing" '[ "$(kept_runs)" = "9 8 7 6 5 4 3 " ]'
+rc=$?
+check "a second run by hand over the same .prev drops nothing" '[ "$rc" = 0 ] && [ "$(kept_runs)" = "9 8 7 6 5 4 3 " ]'
+if [ "$(id -u)" -ne 0 ]; then
+  echo "[run 10]" >"$RLOG.prev"; chmod 000 "$RLOG.prev"
+  FAILREV_RUNNER_DIR="$C8r" FAILURE_REVIEW_PREFLIGHT="$STUB/preflight-skip" timeout "$BOUND" bash "$CAD" run >"$C8r/out" 2>&1; rc=$?
+  chmod 644 "$RLOG.prev"
+  check "an unreadable .prev moves no older run" '[ "$rc" = 0 ] && [ "$(kept_runs)" = "9 8 7 6 5 4 3 " ] && grep -q "older run logs stay" "$C8r/out"'
+fi
 
 echo "8s. a skipped night writes an alert row"
 C8s="$TMP/c8s"; mkdir -p "$C8s"
