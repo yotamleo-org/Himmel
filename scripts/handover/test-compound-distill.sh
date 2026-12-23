@@ -43,6 +43,9 @@ GOOD='{"week":"2026-W43","entries":[
  "proposals":[{"text":"add a lessons note on read-only greps","keys":["ACME-1","ACME-2"]}]}'
 
 OUT="$W/out"; REV="$W/review"
+printf 'process.stdout.write(JSON.stringify({ alias: "stub-routed-alias" }));\n' > "$W/bin/route-ok.mjs"
+printf 'process.exit(3);\n' > "$W/bin/route-fail.mjs"
+export COMPOUND_ROUTE_MJS="$W/bin/route-ok.mjs"
 run() { COMPOUND_CLAUDE="$W/bin/claude-stub" COMPOUND_PREFLIGHT_CMD="$W/bin/pf-ok" \
   bash "$SUT" --root "$R" --bucket "$B" --mirror "$MIR" --since-days 0 --week 2026-W43 --out-dir "$OUT" "$@"; }
 calls() { [ -f "$W/calls" ] && wc -l < "$W/calls" | tr -d ' ' || echo 0; }
@@ -79,7 +82,7 @@ check "and claude was not called" 0 "$(calls)"
 o="$(HIMMEL_BILLED_OK=1 run --review-dir "$REV" 2>&1)"; check "valid output: exit 0" 0 "$?"
 check "claude was called once" 1 "$(calls)"
 check "the call is -p" yes "$(has "$W/args" '^-p$')"
-check "the call names the sonnet model" sonnet "$(grep -A1 '^--model$' "$W/args" | tail -n 1)"
+check "the call names the routed model" stub-routed-alias "$(grep -A1 '^--model$' "$W/args" | tail -n 1)"
 check "the call asks for --output-format json" json "$(grep -A1 '^--output-format$' "$W/args" | tail -n 1)"
 check "the call sets an explicit permission mode" plan "$(grep -A1 '^--permission-mode$' "$W/args" | tail -n 1)"
 check "never bypassPermissions" no "$(has "$W/args" 'bypassPermissions')"
@@ -169,6 +172,12 @@ rm -rf "$REV"
 HIMMEL_BILLED_OK=1 COMPOUND_CLAUDE="$W/bin/claude-fail" COMPOUND_PREFLIGHT_CMD="$W/bin/pf-ok" bash "$SUT" --root "$R" --bucket "$B" --mirror "$MIR" --since-days 0 --week 2026-W43 --out-dir "$OUT" --review-dir "$REV" >/dev/null 2>&1
 check "a claude exit 7: exit 1" 1 "$?"
 check "and nothing written" no "$([ -e "$REV" ] && echo yes || echo no)"
+
+rm -f "$W/calls"; rm -rf "$REV"
+HIMMEL_BILLED_OK=1 COMPOUND_ROUTE_MJS="$W/bin/route-fail.mjs" run --review-dir "$REV" >/dev/null 2>&1
+check "a failing router: exit 1" 1 "$?"
+check "and claude was not called (no unrouted fallback)" 0 "$(calls)"
+check "and nothing was written" no "$([ -e "$REV" ] && echo yes || echo no)"
 
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" -eq 0 ]

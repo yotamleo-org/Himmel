@@ -226,6 +226,8 @@ Every message the harness sends to Telegram carries a kind, and `scripts/telegra
 | `cadence:qmd-outage` | monitor | `scripts/himmel-doctor.sh` | The doctor found the qmd server refusing connections where qmd is set up. |
 | `cadence:qmd-reindex` | monitor | `scripts/luna/qmd-cadence.sh` | The qmd-reindex scheduled worker reported a failure. |
 | `cadence:rollup` | monitor | `scripts/eval/rollup-cadence.sh` | The rollup scheduled worker reported a failure. |
+| `cadence:state-feed` | monitor | `scripts/state/state-feed-cadence.sh` | The state-feed scheduled worker reported a failure. |
+| `cadence:state-chores` | monitor | `scripts/state/state-feed-cadence.sh` | The state-chores scheduled worker reported a failure. |
 | `cadence:himmel-update` | monitor | `scripts/himmel-update-cadence.sh` | The himmel-update scheduled worker reported a failure. |
 | `cadence:graphmap-himmel` | monitor | `scripts/luna/graphmap-cadence.sh` | The graphmap-himmel scheduled worker reported a failure. |
 | `cadence:graphmap-luna` | monitor | `scripts/luna/graphmap-cadence.sh` | The graphmap-luna scheduled worker reported a failure. |

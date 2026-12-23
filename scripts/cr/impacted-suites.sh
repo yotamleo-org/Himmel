@@ -119,7 +119,7 @@
 #       test-*.sh, and the --check reason for a JS/TS suite); every other
 #       impacted suite is CI. HIMMEL_SUITES_LOCAL=1 plans every suite
 #       LOCAL. LOCAL-FAST is a hermetic CI-selected shell suite of 15s or less
-#       named test-<edited stem>.sh (full selection: plus FAST_LOCAL_FLOOR); the rest stay CI. Max 2 runners. Read-only; exit 0, or 2 on an unresolvable range; it cannot be
+#       named test-<edited stem>.sh or listed in FAST_LOCAL_ALWAYS (full selection: plus FAST_LOCAL_FLOOR); the rest stay CI. Max 2 runners. Read-only; exit 0, or 2 on an unresolvable range; it cannot be
 #       combined with --check or any other mode.
 #   impacted-suites.sh --fast-local <base>..<head>
 #       Run the fast-local class at the clean named head, record the runner's
@@ -191,6 +191,13 @@ scripts/hooks/test-wired-hooks-integrity-resolution.sh
 scripts/lint/test-check-mcp-sdk-v1.sh
 scripts/parity/test-guard-conformance.sh
 scripts/parity/test-ws5-invariants.sh
+"
+FAST_LOCAL_ALWAYS="
+scripts/ci/test-check-manifest-coverage.sh
+scripts/ci/test-ci-main-cron.sh
+scripts/docs/test-workflow-page-drift.sh
+scripts/evidence/test-mutate-targets.sh
+scripts/models/test-prompt-targets.sh
 "
 FAST_LOCAL_PHASE=enforce
 FL_LOCK_WAIT=1800
@@ -451,12 +458,12 @@ ensure_deps() {
     local suite="$1" dir cmd rc
     dir=$(pkg_dir_for "$suite") || return 0
     [ -d "$dir/node_modules" ] && return 0
-    cmd=$(install_cmd_for "$dir") || { echo "impacted-suites: FAIL_INSTALL ${suite} — no lockfile in ${dir}" >&2; return 2; }
+    cmd=$(install_cmd_for "$dir") || { echo "impacted-suites: FAIL_INSTALL ${suite} — no lockfile in ${dir}" >&"$run_err"; return 2; }
     echo "impacted-suites: installing deps for ${dir} (${cmd})" >&2
     rc=0
     (cd "$dir" && eval "$cmd") || rc=$?
     if [ "$rc" -ne 0 ]; then
-        echo "impacted-suites: FAIL_INSTALL ${suite} — '${cmd}' failed in ${dir} (rc=${rc})" >&2
+        echo "impacted-suites: FAIL_INSTALL ${suite} — '${cmd}' failed in ${dir} (rc=${rc})" >&"$run_err"
         return 2
     fi
     echo "impacted-suites: installed deps for ${dir}" >&2
@@ -495,6 +502,8 @@ range=""
 runner_path=""
 runner_check_mode=0
 run_path=""
+run_uncut=0
+run_err=2
 from_file=""
 selector_miss=0
 red_file=""
@@ -574,6 +583,7 @@ while [ "$#" -gt 0 ]; do
         --run)
             [ "$#" -ge 2 ] || { echo "impacted-suites.sh: --run requires a path" >&2; exit 2; }
             run_path="$2"; shift 2 ;;
+        --uncut) run_uncut=1; shift ;;
         -h|--help) usage; exit 0 ;;
         -*) echo "impacted-suites.sh: unknown flag: $1" >&2; exit 2 ;;
         *)
@@ -676,6 +686,10 @@ if [ "$record" -eq 1 ] && [ "$shell_only" -eq 0 ]; then
     rec_l1=$(lister_id 2>&1) || rec_l1_rc=$?
 fi
 
+if [ "$run_uncut" -eq 1 ] && [ -z "$run_path" ]; then
+    echo "impacted-suites.sh: --uncut requires --run" >&2; exit 2
+fi
+
 if [ -n "$runner_path" ]; then
     runner_for "$runner_path"
     exit $?
@@ -693,9 +707,16 @@ if [ -n "$run_path" ]; then
     top=$(git rev-parse --show-toplevel) || { echo "impacted-suites.sh: not inside a git work tree" >&2; exit 2; }
     cd "$top" || exit 2
     run_tmp=""
+    [ "${QUIET_RUN_UNCUT:-}" != 1 ] || run_uncut=1
+    run_max=16384
+    [ -z "${QUIET_RUN_MAX_BYTES+set}" ] || run_max="$QUIET_RUN_MAX_BYTES"
+    case "$run_uncut:$run_max" in
+        1:*) ;;
+        0:|0:0*|0:*[!0-9]*|0:?|0:??|0:???|0:??????????*) echo "impacted-suites.sh: QUIET_RUN_MAX_BYTES must be an integer of 1000 or more, got '$run_max'" >&2; exit 2 ;;
+    esac
     # shellcheck source=scripts/lib/himmel-tmp.sh
     # shellcheck disable=SC1091
-    if ! { [ -r "$is_dir/../lib/himmel-tmp.sh" ] && . "$is_dir/../lib/himmel-tmp.sh" && run_tmp="$(himmel_tmp_mkdir run)"; }; then
+    if ! { [ -r "$is_dir/../lib/himmel-tmp.sh" ] && . "$is_dir/../lib/himmel-tmp.sh" && run_log_root="$(himmel_tmp_root)" && run_tmp="$(himmel_tmp_mkdir run)"; }; then
         echo "impacted-suites.sh: no usable disk temp root (HIMMEL_TMP_ROOT, default \$HOME/himmel_tmp); refusing RAM-backed fallback" >&2
         exit 2
     fi
@@ -704,8 +725,42 @@ if [ -n "$run_path" ]; then
     trap 'exit 130' INT
     trap 'exit 143' TERM
     export TMPDIR="$run_tmp" TMP="$run_tmp" TEMP="$run_tmp" HIMMEL_TMP_ROOT="$run_tmp"
-    run_suite "$run_path"
-    exit $?
+    if [ "$run_uncut" -eq 1 ]; then
+        run_suite "$run_path"
+        exit $?
+    fi
+    run_log="$run_log_root/impacted-run-$(date +%Y%m%d-%H%M%S)-$$.log"
+    : > "$run_log" || { echo "impacted-suites.sh: cannot write $run_log" >&2; exit 2; }
+    exec 3>&2
+    run_err=3
+    trap 'echo "impacted-suites: stopped by a signal (log: $run_log)" >&3; exit 129' HUP
+    trap 'echo "impacted-suites: stopped by a signal (log: $run_log)" >&3; exit 130' INT
+    trap 'echo "impacted-suites: stopped by a signal (log: $run_log)" >&3; exit 143' TERM
+    run_rc=0
+    run_suite "$run_path" > "$run_log" 2>&1 || run_rc=$?
+    run_bytes=$(LC_ALL=C wc -c < "$run_log" | tr -d ' ')
+    if [ "$run_bytes" -le "$run_max" ]; then
+        cat "$run_log"
+        rm -f "$run_log"
+        exit "$run_rc"
+    fi
+    run_note="impacted-suites: exit=$run_rc, output cut from $run_bytes bytes (log: $run_log; --uncut prints all)"
+    run_budget=$(( run_max - $(printf %s "$run_note" | LC_ALL=C wc -c) - 2 ))
+    if [ "$run_budget" -gt 0 ]; then
+        run_excerpt="$run_tmp/excerpt"
+        {
+            echo "--- failure lines ---"
+            LC_ALL=C grep -aE 'FAIL|ERROR|Error:|AssertionError|✖|×|not ok|fatal:' "$run_log" | LC_ALL=C cut -b1-300 | head -n 40 || true
+            echo "--- tail ---"
+            tail -n 15 "$run_log" | LC_ALL=C cut -b1-300
+            echo "--- head ---"
+            head -n 5 "$run_log" | LC_ALL=C cut -b1-300
+        } > "$run_excerpt"
+        head -c "$run_budget" "$run_excerpt"
+        echo
+    fi
+    echo "$run_note"
+    exit "$run_rc"
 fi
 
 if [ -z "$range" ]; then
@@ -1733,6 +1788,23 @@ while IFS="$(printf '\t')" read -r ti_suite ti_re ti_mode; do
     fi
 done < "$work/tree-invariants"
 
+mt_suite=scripts/evidence/test-mutate-targets
+mt_suite="${mt_suite}.sh"
+case "$suites_set" in
+    *$'\n'"$mt_suite"$'\n'*)
+        mt_rc=0
+        git grep -h '^# mutate:' "$head_sha" -- scripts/evidence/drivers/ > "$work/mt-raw" || mt_rc=$?
+        [ "$mt_rc" -le 1 ] || io_fail "listing the mutation targets"
+        mt_rc=0
+        sed -E 's/^# mutate:[[:space:]]*//; s/:.*$//' "$work/mt-raw" | grep -v '^$' > "$work/mt-paths" || mt_rc=$?
+        [ "$mt_rc" -le 1 ] || io_fail "listing the mutation target paths"
+        mt_rc=0
+        grep -q '^scripts/evidence/drivers/' "$work/changed" || { [ -s "$work/mt-paths" ] && grep -qxF -f "$work/mt-paths" "$work/changed"; } || mt_rc=$?
+        [ "$mt_rc" -le 1 ] || io_fail "matching the mutation targets"
+        [ "$mt_rc" -ne 0 ] || printf '%s\n' "$mt_suite" >> "$found" || io_fail "recording the mutation target suite"
+        ;;
+esac
+
 closure_suite=scripts/cr/test-cr-guarded-closure
 closure_suite="${closure_suite}.sh"
 case "$suites_set" in *$'\n'"$closure_suite"$'\n'*) closure_listed=1 ;; *) closure_listed=0 ;; esac
@@ -1951,6 +2023,8 @@ js_ci_refusal() {
             echo "CI skips it (test.skip unless WHISPER_INTEGRATION_TEST is set): run it locally"; return 0 ;;
         scripts/config-ui/tests/design-layer.test.ts)
             echo "CI skips it (bun reports its tests under the suites that import it, so CI writes no line for it): run it locally"; return 0 ;;
+        scripts/lib/tests/*.test.mjs)
+            echo "CI runs it only inside its shell suite, so CI writes no line for it: run it locally"; return 0 ;;
     esac
     case "$cmd" in
         *"node_modules/.bin/vitest"*|"cd marketplace/plugins/luna-mcp "*|"bash scripts/handover/chief-kit/readiness-adapter-suite.sh")
@@ -2020,6 +2094,9 @@ fast_local_class() {
         if [ "${HIMMEL_FAST_LOCAL_CLOSURE:-0}" = 1 ]; then cp "$dir/candidates.all" "$dir/candidates" || exit 2; else
         awk 'FILENAME==ARGV[1] {n=split($0,p,"/"); b=p[n]; sub(/\.[^.]*$/,"",b); sub(/^test-/,"",b); sub(/\.test$/,"",b); stem[b]; next}
             {n=split($0,p,"/"); b=p[n]; sub(/\.sh$/,"",b); sub(/^test-/,"",b); if (b in stem) print}' "$dir/changed" "$dir/candidates.all" > "$dir/candidates" || exit 2
+            printf '%s\n' "$FAST_LOCAL_ALWAYS" | LC_ALL=C sort -u > "$dir/always" || exit 2
+            LC_ALL=C comm -12 "$dir/always" "$dir/candidates.all" | LC_ALL=C sort -u - "$dir/candidates" > "$dir/candidates.always" || exit 2
+            mv "$dir/candidates.always" "$dir/candidates" || exit 2
             if [ "$(cat "$work/fl.mode")" = full ]; then
                 printf '%s\n' "$FAST_LOCAL_FLOOR" | LC_ALL=C sort -u > "$dir/floor" || exit 2
                 LC_ALL=C comm -12 "$dir/floor" "$dir/candidates.all" | LC_ALL=C sort -u - "$dir/candidates" > "$dir/candidates.floor" || exit 2

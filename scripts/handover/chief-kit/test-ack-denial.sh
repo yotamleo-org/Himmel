@@ -129,6 +129,21 @@ mkpage feat+worker-p 3 PAUSE-RISK 1795000000
 rc="$(. "$HERE/denial-ack-lib.sh"; denial_waiter_ack feat+worker-p 1795000000 waiter-no-session; echo $?)"
 check "(p) a waiter ack given a reason writes it as by=, and the page is acked" "0:waiter-no-session:" "$rc:$(field "$HIMMEL_DENIAL_ACK_DIR/feat+worker-p.1795000000.wack" by):$(. "$HERE/denial-ack-lib.sh"; denial_unacked feat+worker-p)"
 
+mkdir -p "$HIMMEL_DENIAL_ACK_DIR"
+printf 'garbage without fields\n' > "$HIMMEL_DENIAL_ACK_DIR/feat+worker-q.page"
+check "(q) a garbled page is not un-acked to the waiter reader" "1:" "$(. "$HERE/denial-ack-lib.sh"; denial_unacked feat+worker-q; echo "$?:")"
+check "(q) and the launch probe calls it corrupt" "corrupt:0" "$(. "$HERE/denial-ack-lib.sh"; w="$(denial_record_problem feat+worker-q)"; echo "${w%% *}:$?")"
+printf 'leg=feat+worker-r\ncount=1\nclass=SHIP-STEP\nts=abc\n' > "$HIMMEL_DENIAL_ACK_DIR/feat+worker-r.page"
+check "(r) a non-numeric ts is not un-acked to the waiter reader" "1:" "$(. "$HERE/denial-ack-lib.sh"; denial_unacked feat+worker-r; echo "$?:")"
+check "(r) and the launch probe calls it corrupt" "corrupt" "$(. "$HERE/denial-ack-lib.sh"; w="$(denial_record_problem feat+worker-r)"; echo "${w%% *}")"
+mkpage feat+worker-s 3 SHIP-STEP 1795000000
+chmod 000 "$HIMMEL_DENIAL_ACK_DIR/feat+worker-s.page"
+if [ "$(id -u)" = 0 ]; then echo "skip - (s) chmod 000 page (running as root)"; else
+check "(s) an unreadable page is not un-acked to the waiter reader" "1:" "$(. "$HERE/denial-ack-lib.sh"; denial_unacked feat+worker-s; echo "$?:")"
+check "(s) and the launch probe calls it unreadable" "unreadable" "$(. "$HERE/denial-ack-lib.sh"; w="$(denial_record_problem feat+worker-s)"; echo "${w%% *}")"
+fi
+chmod 600 "$HIMMEL_DENIAL_ACK_DIR/feat+worker-s.page"
+
 echo "----"
 if [ "$fails" -eq 0 ]; then echo "PASS - test-ack-denial.sh"; exit 0; fi
 echo "FAIL - test-ack-denial.sh ($fails failure(s))"; exit 1

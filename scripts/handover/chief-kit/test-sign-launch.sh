@@ -228,7 +228,7 @@ check 'T7 signer-check is never called without --spec' 0 "$(cnt "$S/jira.bad" ''
 has 'T7 signer-check is called with --spec' "$(cat "$S/jira.calls")" 'release signer-check FIXT-203 --spec'
 has 'T7 preflight runs with CADENCE_USAGE_LAUNCH=1' "$(cat "$S/pf.calls")" 'CADENCE_USAGE_LAUNCH=1'
 has 'T7 the arm is the signer role on sonnet at standard context' "$(cat "$S/arm.calls")" '--role signer'
-has 'T7 the arm names the model' "$(cat "$S/arm.calls")" 'claude-sonnet-5-5 standard'
+has 'T7 the arm names the model' "$(cat "$S/arm.calls")" 'claude-sonnet-5-6 standard'
 has 'T7 the manifest row is added on the native lane' "$(cat "$S/fm.calls")" '--lane native'
 sd="$(ls "$B"/FIXT-203-S*-sign-*.md)"
 has 'T7 the doc carries the signer header' "$(cat "$sd")" 'sign-key: FIXT-203'

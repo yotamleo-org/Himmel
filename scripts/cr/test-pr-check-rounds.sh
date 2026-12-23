@@ -1232,6 +1232,10 @@ before_full4_calls="$(wc -l < "$PANEL_CALLS" | tr -d ' ')"
 full4_out="$(cd "$repo" && bash "$SCRIPT" --head "$head3" --branch feature 2>&1)"; full4_rc=$?
 assert_eq "$full4_rc" "8" "a 4th full round at the round-3 head is refused"
 assert_has "$full4_out" "4th full round is refused" "4th-full-round refusal names the reason"
+assert_has "$full4_out" "RETHINK 1. What assumption did the last 2+ fixes share?" "round-3 cap refusal asks which assumption the fixes shared"
+assert_has "$full4_out" "RETHINK 2. What concrete evidence would disprove that assumption?" "round-3 cap refusal asks for disproving evidence"
+assert_has "$full4_out" "RETHINK 3. Should this change be simplified, re-cut, or pushed back on with evidence?" "round-3 cap refusal asks simplify, re-cut or push back"
+assert_lacks "$(cat "$tmp/err1" "$tmp/err2" "$tmp/err3")" "RETHINK" "rounds 1 to 3 never emit the rethink prompt"
 assert_eq "$(cat "$git_dir/cr-review-rounds/feature.round")" "3" "a refused 4th full round leaves the counter at 3"
 assert_eq "$(wc -l < "$PANEL_CALLS" | tr -d ' ')" "$before_full4_calls" "a refused 4th full round never runs the panel"
 
@@ -3207,6 +3211,39 @@ assert_has "$js_out" "cr-review-rounds (grep rc 2) - the judge record is refused
 assert_lacks "$js_out" "for a consumed" "$row: the refusal is the probe, not a per-qid scan"
 assert_lacks "$js_out" "- the scope record is refused" "$row: the scope reader is not reached"
 
+row=judge-go-scan-count
+sflow jgsc
+judge_go jgsc-1 "$cap_fix_head" 1295
+count_shim "$tmp/jgsc-shim" mktemp openssl
+js_out=""; js_rc=0; js_out="$(cd "$repo" && GH_PR_NUMBER=1295 PATH="$tmp/jgsc-shim:$PATH" bash "$fx/scripts/cr/review-round.sh" judge-go --branch jgsc --head "$cap_fix_head" 2>"$tmp/jgsc.err")" || js_rc=$?
+js_n="$(count_of "$tmp/jgsc-shim/openssl.count")"
+js_s="$(snap_count "$tmp/jgsc-shim/mktemp.count")"
+rm -rf "$tmp/jgsc-shim" "$vscope/jgsc-1"
+echo "$row: $js_s snapshots, $js_n openssl calls over 200 filler records"
+js_rc_is "$js_rc" 0 "$row: the signed GO is accepted" "$js_out $(cat "$tmp/jgsc.err")"
+assert_has "$js_out" "jgsc-1/judge" "$row: the verb names the GO"
+js_under "$js_n" 20 "$row: unrelated records cost no mac check"
+js_under "$js_s" 20 "$row: unrelated records are not snapshotted"
+
+row=postcap-judge-scan-one-head-lookup
+jflow jslk
+for js_i in 1 2 3; do fill_record "fill-lk-$js_i" "**NO-GO** for head \`$cap_fix_head\`."; done
+mkdir -p "$tmp/jslk-shim"
+cat > "$tmp/jslk-shim/git" <<SHIM
+#!/usr/bin/env bash
+if [ "\${1:-}" = cat-file ] && [ "\${2:-}" = --batch-check ]; then
+    tee -a "$tmp/jslk-shim/batch.in" | "$(command -v git)" "\$@"
+    exit \$?
+fi
+exec "$(command -v git)" "\$@"
+SHIM
+chmod +x "$tmp/jslk-shim/git"
+js_out=""; js_rc=0; js_out="$(PATH="$tmp/jslk-shim:$PATH" start_round "$cap_fix_head" clean jslk)" || js_rc=$?
+js_n="$(grep -cxF "$cap_fix_head" "$tmp/jslk-shim/batch.in" 2>/dev/null || true)"
+rm -rf "$tmp/jslk-shim" "$vscope"/fill-lk-* "$vscope/jslk-1"
+js_rc_is "$js_rc" 0 "$row: the judge NO-GO still buys the round" "$js_out"
+assert_eq "$js_n" "1" "$row: three records at one head feed it to cat-file once"
+
 cp "$tmp/js-evidence.bak" "$jev/judge-evidence.md"
 rm -rf "$vscope"/fill-* "$vscope"/VE-x-evidence.md
 fi
@@ -3855,6 +3892,7 @@ unset GH_COMPARE_STATUS
 git -C "$repo" update-ref refs/remotes/origin/main "$real_ref"
 assert_eq "$cired_rc" "8" "a rewritten origin/main cannot vouch for a forged --base-sha ($cired_out)"
 assert_has "$cired_out" "not on the remote" "the refusal names the remote history check"
+assert_lacks "$cired_out" "OFFLINE-STOP" "a diverged base is a real refusal, not an offline stop"
 
 postcap_setup ciredgh suggestion
 cired_rows "$RED"
@@ -3865,6 +3903,8 @@ export GH_COMPARE_RC
 cired_out="$(cd "$repo" && bash "$fx/scripts/cr/review-round.sh" start --branch ciredgh --head "$postcap_f_head" --base-sha "$real_base" 2>&1)"; cired_rc=$?
 unset GH_COMPARE_RC
 assert_eq "$cired_rc" "8" "a gh that cannot answer fails the base check closed ($cired_out)"
+assert_has "$cired_out" "OFFLINE-STOP reason=github-unreachable step=base-sha-verify exit=8" "an unanswering gh emits the structured OFFLINE-STOP status"
+assert_has "$cired_out" "recovery=" "the OFFLINE-STOP status carries a recovery hint"
 
 postcap_setup ciredoff suggestion
 cired_rows "$RED"
@@ -3873,6 +3913,7 @@ real_base="$(git -C "$repo" rev-parse refs/remotes/origin/main)"
 cired_out="$(cd "$repo" && GH_DEFAULT_RC=1 bash "$fx/scripts/cr/review-round.sh" start --branch ciredoff --head "$postcap_f_head" --base-sha "$real_base" 2>&1)"; cired_rc=$?
 assert_eq "$cired_rc" "8" "an unreadable remote default branch refuses the base round ($cired_out)"
 assert_has "$cired_out" "cannot be verified" "the offline refusal says the base cannot be verified"
+assert_has "$cired_out" "OFFLINE-STOP reason=github-unreachable step=base-sha-verify exit=8" "an unreadable default branch emits the structured OFFLINE-STOP status"
 
 postcap_setup ciredspent suggestion
 cired_rows "$RED"

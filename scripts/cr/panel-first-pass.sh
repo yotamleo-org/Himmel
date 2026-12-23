@@ -565,6 +565,16 @@ GUEOF
     [ "$scope_kind" = delta ] || printf 'pr-check: round %s of 3 on %s%s\n' "$review_round" "$BRANCH" "$round_note"
     [ -z "${CR_PROFILE:-}" ] && echo "Default cross-model CR - no free critics registered, using the PAID codex anchor (~2min; set CR_PROFILE=none for instant claude-only)."
     ceilings_header
+    if [ "${CR_CONTEXT_PACK:-0}" = 1 ] && [ -z "$CONTEXT_FILE" ] && [ -z "$PR" ]; then
+        pack_tmp="$(mktemp -t cr-pfp-pack.XXXXXX)" || pack_tmp=""
+        if [ -n "$pack_tmp" ] && bash "$HIMMEL_ROOT/scripts/cr/critic-context-pack.sh" --base "$db_sha" --head "$HEAD_SHA" --format context \
+                ${CR_CONTEXT_INTENT_FILE:+--intent-file "$CR_CONTEXT_INTENT_FILE"} ${CR_CONTEXT_PR_BODY_FILE:+--pr-body-file "$CR_CONTEXT_PR_BODY_FILE"} > "$pack_tmp" 2>/dev/null; then
+            ctx_tmp="$pack_tmp"; CONTEXT_FILE="$pack_tmp"
+        else
+            [ -z "$pack_tmp" ] || rm -f "$pack_tmp"
+            echo "panel-first-pass: the caller-and-intent context pack could not be built; the panel runs without it" >&2
+        fi
+    fi
     panel_ran=1
     panel_tmp=$(mktemp -t cr-panel-avail.XXXXXX)
     [ -z "$PR" ] || export CR_TARGET_BRANCH="$BRANCH" CR_TARGET_HEAD="$HEAD_SHA" CR_TARGET_PR="$PR" CR_TRIVIALITY_OVERRIDE=full

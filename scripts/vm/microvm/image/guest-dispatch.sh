@@ -22,7 +22,7 @@ case "$verb" in
         head -c "$a" > "$script"
         chmod 0755 "$script"
         rc=0
-        setpriv --reuid=worker --regid=worker --init-groups env -i HOME="$home" USER=worker PATH="$PATH" bash "$script" 2>&1 || rc=$?
+        setpriv --reuid=worker --regid=worker --init-groups env -i HOME="$home" USER=worker PATH="$PATH" bash "$script" < /dev/null 2>&1 || rc=$?
         rm -f "$script"
         printf '\nEXIT %s\n' "$rc" ;;
     *)

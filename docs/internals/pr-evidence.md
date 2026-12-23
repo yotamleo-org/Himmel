@@ -55,7 +55,7 @@ Mode `pr` records Before and After. Mode `proof` records the After side only, at
 
 ```bash
 record.sh --mode verify --ticket <KEY> --side before|after|mutant --ref <sha> --driver-ref <sha> \
-    --expect holds|fails --out <dir> [--base <sha> --mutate <path>:<line>] [--pin-ref <ref>]
+    --expect holds|fails --out <dir> [--base <sha> --mutate <path>::<text>[::+k] or <path>:<line>] [--pin-ref <ref>]
 ```
 
 | Exit | Meaning |
@@ -65,6 +65,7 @@ record.sh --mode verify --ticket <KEY> --side before|after|mutant --ref <sha> --
 | 2 | Everything else, with one `EVIDENCE-REFUSED <word>` line: `no-claim`, `timeout`, `output-cap`, `trace-unavailable`, `mutate-invalid`, a secret finding or a setup refusal. A claim that matches `--expect` with the wrong exit code is `exit-mismatch`. |
 
 - **Mutant.** `--side mutant` blanks one line of the tree at `--ref`, then checks the file's syntax where its type has a rule. The line must be in a new-side hunk against `--base` (any line of an added or renamed file; any line of a modified file when the PR adds nothing to runtime files) and must not be blank or a bare block keyword. `.sh`, `.py`, `.mjs`, `.js`, `.cjs`, `.ts`, `.tsx`, `.jsx` and `.json` are syntax-checked; `.css` and `.html` take no check, because their parsers skip a bad line; `.tsv` takes none either (a `#` comment line in a `.tsv` is refused); any other type cannot be mutated.
+- **Mutate target.** `# mutate:` names the line in one of two forms. The text form `<path>::<text>` is the one line of `<path>` that contains `<text>` as a plain substring (never a pattern); `<text>` may hold `,`, `:` and `::`, and no tab. `<path>::<text>::+k` is the `k`th line after that line, `k` from 1 to 30; a trailing `::+<digits>` is always an offset, so `<path>::+5` (empty text) and `::+0`, `::+07`, `::+31` are refused. The line form `<path>:<n>` is a line number. The text must be on exactly one line: no match, more than one, or an offset past the end of the file refuses as `mutate-invalid`, and nothing falls back to a number or to the first match. A text target survives any edit that leaves its text and the lines up to its offset alone; an offset target still moves when a line is added or removed between its anchor and its target, so pick another target line whose own text is unique. `scripts/evidence/mutate-resolve.awk` is the one resolver of a value to a line number (`parse_mutate` in `verify.py` must stay in step with it through the shared fixture table), `scripts/evidence/fixtures/mutate-grammar.tsv` holds the shared test table, and `scripts/evidence/test-mutate-targets.sh` checks every driver's target against the tree. Until the cutoff commit lands, a line-form value on a driver the PR adds or edits passes with a `WARN mutate-line-form-deprecated` line on stderr; a PR whose base already holds the cutoff commit gets `mutate-invalid` for it. `/pr-check` runs the target check for any PR that edits a driver or a file a driver targets.
 - **No side.** The guest gets no side variable, so a driver cannot learn whether it runs on the before side, the after side or the mutant. The guest copy of the driver at `$run/ev/driver.sh` has every `# mutate:` line turned into a bare `#` (line numbers do not move), because a driver could read its own header to find the mutant; the header itself is still read from the committed blob. `secret-scan.mjs --driver` refuses a driver that names `EVIDENCE_SIDE` with `side-read <file>:<line>`. That scan matches the literal token and is a second line of defence; the control is that the variable is not exported. A driver or a fixture that needs the string builds it from pieces, and a fixture that must differ between sides sniffs a marker file that only the head commit carries. A driver that hard-codes its mutate target and inspects that line can still tell the mutant apart, which is a review finding, not a scan finding.
 - **Free `# mutate:` renumber.** When the code a `# mutate: <path>:<line>` header points at moves, the one-line header edit does not cost a review round. `review-round.sh` treats a `scripts/evidence/drivers/` path as free in the fix class only when its diff since the reviewed head is exactly one removed and one added `# mutate:` line with the same `<path>` and the head's text of the new target line equals the reviewed head's text of the old target line. The new header may also be the text-anchored form `<path>::<text>` or `<path>::<text>::+<k>` (k from 1 to 30), free when the one line equal to `<text>` at the head, plus `k` lines, has the old target's text. A different path, a different line text, a missing or ambiguous anchor or any other driver edit is work.
 - **Trace.** `<out>/opened.txt` lists the tree files the driver opened, one path per line. `opened-trace.py` records them with inotify; an overflow, a failed watch, or a driver that renames a directory holding tree files, or puts anything (a directory, a symlink or a file) at its path, refuses `trace-unavailable` and writes no list.
@@ -84,7 +85,7 @@ A driver that needs `bun` names it on a `# tools: bun` header line. The recorder
 | `rehearsal` | `verify-pr-evidence.sh` | Never. It runs every side. |
 | `ready` | `check26.sh` | A signed pass receipt is spot-checked: Before plus one other side (After1 alone for `data`), uncached. A mismatch runs every side and adds `receipt-mismatch`. |
 
-- **Policy.** A driver the PR touches needs `# verify:` and, for `fix`, `feature` and `refactor`, `# mutate:`. A deletions-only refactor takes no mutate line. A driver the PR does not touch is grandfathered as a `fix` and runs a mutant only if it has a mutate line. `verify.py --explain-policy --class <c> --touched yes|no --headers <list>` prints the verdict and reads no git.
+- **Policy.** A driver the PR touches needs `# verify:` and, for `fix`, `feature` and `refactor`, `# mutate:`, named by text (see Mutate target; the line form warns). A deletions-only refactor takes no mutate line. A driver the PR does not touch is grandfathered as a `fix` and runs a mutant only if it has a mutate line. `verify.py --explain-policy --class <c> --touched yes|no --headers <list>` prints the verdict and reads no git.
 - **Receipts.** `<git-common-dir>/evidence/receipts/<sha256>.json`, keyed by head, driver blob and merge-base tree, signed with the `go-gate.sh` message MAC. A missing key or a bad MAC means no reuse.
 - **Refusal words.** One table maps every `EVIDENCE-REFUSED` word to fail or unread. An unlisted word is `fail unknown-<word>`.
 - **Platforms.** Linux runs the sides in bwrap. Darwin runs them under `sandbox-exec` only when `scripts/evidence/macos-sandbox.sb` exists, otherwise the key is `skip no-sandbox`. A side with `platform: darwin` and `trace: deferred-linux` may omit `opened.txt`; such a receipt is never spot-checked.
@@ -92,7 +93,7 @@ A driver that needs `bun` names it on a `# tools: bun` header line. The recorder
 
 ## Toolchain pin
 
-The toolchain is `secret-scan.mjs`, `gate.sh`, `record.sh`, `render.mjs`, `compose.mjs`, `publish.sh`, `prove.sh` and, for `record.sh`, `opened-trace.py`, plus the redaction and gitleaks helpers and `.gitleaks.toml`. The stamp in each bundle names the `main` commit that ran. A test-only pin is stamped as test and is refused for a real publish.
+The toolchain is `secret-scan.mjs`, `gate.sh`, `record.sh`, `render.mjs`, `compose.mjs`, `publish.sh`, `prove.sh` and, for `record.sh`, `opened-trace.py` and `mutate-resolve.awk`, plus the redaction and gitleaks helpers and `.gitleaks.toml`. The stamp in each bundle names the `main` commit that ran. A test-only pin is stamped as test and is refused for a real publish.
 
 ## Leak layers
 
@@ -150,6 +151,38 @@ A path is one exact file, or a directory ending in `/`. Globs are not supported.
 Unit tests or a test suite passing is not a class, so a line that offers only that exempts no behaviour path. The chief judges the class and reason at GO.
 
 `required.sh match` accepts a PR comment only when its author is an owner, member or collaborator, its last line is the marker for the current head commit, and it cites the manifest hash. Evidence is required by default.
+
+## Re-verifying merged drivers
+
+`scripts/evidence/rerun-drivers.sh` re-runs merged drivers against the current HEAD, so a driver that rotted after its PR merged shows up.
+
+```bash
+bash scripts/evidence/rerun-drivers.sh [--dir <path>] [--driver <path>] [--limit <N>] [--timeout <sec>] [--report <file>] [--report-only]
+```
+
+It defaults to `scripts/evidence/drivers/himmel/`. Each driver runs in a throwaway clone of HEAD (a plain copy outside a git checkout) with its own scratch `TMPDIR` and `HOME`, under `timeout` (default 120 s). The checkout is never touched. Each driver gets one class, printed as a TSV row `<driver> <class> <detail>` and counted in a final `RERUN-SUMMARY` line:
+
+| Class | Meaning |
+|---|---|
+| `holds` | exit 0 and an `EVIDENCE-CLAIM holds` line |
+| `broken` | any other exit, or no claim line |
+| `timeout` | exceeded `--timeout` |
+| `obsolete-target` | its `# mutate:` target no longer resolves to a code line at HEAD |
+| `skipped` | no `# evidence:` header |
+
+It exits 1 when any driver is `broken`, `timeout` or `obsolete-target`, and 0 otherwise. `--report-only` always exits 0, for baseline triage sweeps. A bad flag or a missing driver dir exits 2. A committed driver runs from its copy in the HEAD clone; an uncommitted or untracked driver file runs in the live checkout.
+
+### The E2E-first driver bar
+
+A driver proves a claim by running the real thing end to end: the real script on a fixture, the real suite, the real CLI. A driver that stubs the unit under test and asserts on the stub proves nothing, because it holds whatever the code does. Stub only what the sandbox cannot reach (network, credentials, a live service) and name that in `# not-shown:`.
+
+### Obsolete drivers
+
+A `broken`, `timeout` or `obsolete-target` driver is triaged, not ignored:
+
+- The code changed on purpose and the claim is still true: fix the driver (and its `# mutate:` line) in a PR.
+- The claim no longer applies because the feature was removed or replaced: delete the driver in a PR that says why.
+- The driver fails because of the environment (a missing tool, a platform): record that in the sweep report and leave it.
 
 ## Not supported
 

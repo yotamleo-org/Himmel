@@ -5802,7 +5802,7 @@ function parseConfigValue(keys, spec, text, asJson) {
     if (text === 'true' || text === 'false') return { value: text === 'true' };
     return { value: integer ? Number(text) : text };
   }
-  if (['object', 'vm', 'record', 'map', 'graphChoices', 'stringArray', 'cuts'].includes(type)) return bad('needs --json');
+  if (['object', 'vm', 'record', 'map', 'graphChoices', 'stringArray', 'salusBlocklist', 'cuts'].includes(type)) return bad('needs --json');
   return { value: text };
 }
 

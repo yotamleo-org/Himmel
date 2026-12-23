@@ -7,7 +7,7 @@
 // PER-BANK READER CONTRACT. Each bank is measured or unmeasurable
 // (with the reason):
 //
-//   claude — readClaudeBank, live-window gated (unchanged). omitReason or zero
+//   claude — readClaudeBank, live-window gated (idle empty 5h: 0%). omitReason or zero
 //            readings => unmeasurable; never a fabricated number.
 //   codex  — readCodexDisplay, a TTL-gated CACHE read. The
 //            source of truth is `codex app-server`
@@ -47,7 +47,6 @@ import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } 
 import { dirname, join } from "node:path";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { createHash } from "node:crypto";
 import {
   defaultClaudeCachePath,
   readClaudeBank,
@@ -59,6 +58,7 @@ import {
 import { fundedMaxPctForBank } from "./funded-max-pct.mjs";
 import {
   CODEX_USAGE_PROBE_REMEDY,
+  currentAccountHash,
   formatMeasured,
   formatUnmeasurable,
   guardState,
@@ -82,18 +82,6 @@ const codexBankTtlSeconds = positiveEnvNumber(env.CODEX_USAGE_CACHE_TTL_SECONDS)
 function positiveEnvNumber(v: string | undefined): number | null {
   const n = Number(v);
   return Number.isFinite(n) && n > 0 ? n : null;
-}
-
-function currentAccountHash(env: NodeJS.ProcessEnv): string | null {
-  const configPath = env.CLAUDE_ACCOUNT_CONFIG?.trim() || join(env.HOME ?? homedir(), ".claude.json");
-  try {
-    const parsed = JSON.parse(readFileSync(configPath, "utf8"));
-    const uuid = parsed?.oauthAccount?.accountUuid;
-    if (typeof uuid !== "string" || !uuid) return null;
-    return createHash("sha256").update(uuid).digest("hex").slice(0, 16);
-  } catch {
-    return null;
-  }
 }
 
 function claudeProvenanceSuffix(): string {

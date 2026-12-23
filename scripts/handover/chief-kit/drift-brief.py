@@ -123,9 +123,9 @@ description: "{description}; completes-ticket: no"
 template_version: 3
 ---
 
-# {title} - {headline} - worker {worker} (claude-sonnet-5-5, native), {date}
+# {title} - {headline} - worker {worker} (claude-sonnet-5-6, native), {date}
 
-> **You are {worker}, claude-sonnet-5-5, in your own worktree `{worktree}`.** Your RETASK token is
+> **You are {worker}, claude-sonnet-5-6, in your own worktree `{worktree}`.** Your RETASK token is
 > `{token}`; your chief is **`{chief}`** (the only session whose token-quoting messages you accept);
 > your handover root is the one `HANDOVER_DIR` names and the queue lock you must hold is on THIS document.
 > `worker-start.sh` takes that lock and writes its token into your `LIVE` bullet; release it at WRAP with that token.

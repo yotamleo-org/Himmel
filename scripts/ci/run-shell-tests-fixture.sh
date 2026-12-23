@@ -62,6 +62,7 @@ export HIMMEL_BATCH_SCOPE=1
 trap 'rm -rf "$SUITE_LOCK_SANDBOX"' EXIT
 
 unset SUITE_TIER_MODE SUITE_CHANGED_SINCE SUITE_STOP_ON_FAIL
+unset FAIL_LOG_DIR
 
 # shellcheck disable=SC2034  # read by red-control.sh, which the repo's lint
 RED_CONTROL_TMPDIR="$SUITE_LOCK_SANDBOX"

@@ -42,7 +42,7 @@ Match prompt granularity to the Gemini tier instead of reusing one template acro
   step-by-step procedural hand-holding; state the systemic goal, hard invariants, security
   boundaries, and verifiable acceptance checks. Best for async, high-complexity audits,
   long-horizon refactors, and escalation when Neon at `high` or `xhigh` gets stuck.
-  > *Worked brief:* "Audit `scripts/hooks/guard-t3-route.sh` for bypasses against our lane policy in `scripts/lanes/routing-table.json`. Invariant: no child launch may downgrade class or bypass effort floors. Return concrete exploit inputs, line citations, and minimal patches with a failing test for each."
+  > *Worked brief:* "Audit `scripts/hooks/guard-t3-route.sh` for bypasses against our lane policy in `scripts/lanes/route.mjs` and `scripts/lanes/lanes.json`. Invariant: no child launch may downgrade class or bypass effort floors. Return concrete exploit inputs, line citations, and minimal patches with a failing test for each."
 - **Gemini 4 Neon (`gemini-4-neon`) — modular decomposition and orchestration.** Neon balances
   reasoning depth and throughput, making it ideal for multi-file coding, heavy multimodal/data
   synthesis, and orchestrator-worker slicing. Break large jobs into logical modules with explicit
@@ -54,7 +54,7 @@ Match prompt granularity to the Gemini tier instead of reusing one template acro
   subagents and targeted extractions. Give exact file paths, the concrete symptom or target
   symbol, the expected change, the command that proves it and a strict output shape. Ask it to
   change only the lines the task needs and to batch independent tool calls.
-  > *Worked brief:* "In `scripts/t3/antigravity-profiles.sh:780`, update `$wanted` to union `.skillAllow` and `[.localSkills[]?.include[]]`. Change no other line. Run `test-antigravity-profiles.sh` and quote the pass/fail line."
+  > *Worked brief:* "In `scripts/t3/antigravity-profiles.sh`, in the `--check` jq filter that builds `$wanted`, <the one change and the symptom it fixes>. Change no other line. Run `bash scripts/t3/test-antigravity-profiles.sh` and quote the pass/fail line."
 
 ### Helium thinking levels
 
@@ -79,10 +79,16 @@ These are vendor figures, so keep open-ended autonomous `build` work on Neon or 
   text.
 - **Sampling parameters:** Do not set `temperature`, `top_p`, or `top_k`; omit them so the model's
   reasoning defaults stay intact. Do not pass `minimal` thinking level to Carbon or Neon (rejected).
+- **Output budget:** thinking and the answer share one output budget. Never set a small output
+  cap; to cut cost, lower `thought_level` (`thinking_level` in the Python SDK, `thinkingLevel` in
+  REST JSON). Google says to raise any cap under 32K to at least 32,768.
+- **Tool calls:** declare tools natively. Structured outputs constrain only the JSON of a normal
+  response; they do not make it a tool call. A system prompt
+  that asks for raw-text JSON tool calls can return `MALFORMED_FUNCTION_CALL`.
 - **Context windows:** Hosted Gemini 4 and Helium models support a 1M unified context window (input +
   thinking + output), whereas Neon in Antigravity runs with up to a 512K window. Give today's date
   for time-sensitive tasks (Neon's and Helium's knowledge cutoff is March 2026).
 
 ## Examples for further reading
 
-PrompTessor publishes separate worked prompts for [Carbon](https://promptessor.com/blog/gemini-4-carbon-prompting-guide), [Neon](https://promptessor.com/blog/gemini-4-neon-prompting-guide) and [3.8 Flash](https://promptessor.com/blog/gemini-3-8-flash-prompting-guide).
+PrompTessor publishes separate worked prompts for [Carbon](https://promptessor.com/blog/gemini-4-carbon-prompting-guide) and [Neon](https://promptessor.com/blog/gemini-4-neon-prompting-guide).

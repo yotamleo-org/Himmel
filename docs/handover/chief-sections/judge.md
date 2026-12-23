@@ -58,11 +58,13 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   and depth >= 2 files to ICE with no fixVersion. Pass `--residual-of <PR ticket key>`
   (to `write-verdict.sh` or `verdict-go.sh`) on EVERY verdict whose residual lines
   cite tickets; an unlabelled parent is depth 0, so its residuals stamp depth 1.
-- **Lock/succession model-check evidence is optional, never a replacement judge**:
-  before judging a PR touching `queue-lock.sh` or
-  `chief-kit/succession-tracker.sh`, the chief assigns an isolated worker or
+- **Model-check evidence is optional, never a replacement judge**:
+  before judging a PR touching a source of a model in
+  `scripts/qa/model-registry.json`, the chief assigns an isolated worker or
   subagent to run
-  `bash scripts/handover/chief-kit/model-check-report.sh <pr> <queue-lock|succession-tracker> <absolute-model.tla> <absolute-view.mjs>`.
+  `bash scripts/handover/chief-kit/model-check-report.sh <pr> <model-id> <absolute-model.tla> <absolute-view.mjs>`.
+  A model id also replays on the real code, which runs PR suites (sandboxed only where `bwrap` works); `queue-lock` and `succession-tracker` still report without a replay.
+  `MODEL-ONLY`, `INCONCLUSIVE` and `NOT-RUN` in its replay section are not a product failure and not a pass.
   Never run statechart inside the chief: the chief and judge read the report,
   chart and retained `inputs/` (model, config, view and source snapshot) as
   needed for fidelity review, not the compiler execution transcript. Keep
@@ -144,10 +146,12 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   classifier whenever a head's only GO is a no-op and refuses (exit 10) unless it still prints
   `none`, so a trust-path delta cannot merge on a no-op.
   **A delta judge may run on Sonnet**: the re-judge of a LATER push whose
-  `delta-class.sh` prints `finding` puts one line of its own in the judge's prompt,
-  `DELTA-JUDGE: <the head sha it judges, 7 to 40 lowercase hex>`, and `guard-agent-model.sh`
-  then allows `model: sonnet` on a `judge` or `judge-ro` dispatch with no `ESCALATION:` line
-  (it echoes `agent-model-delta-judge: …` on stderr). The marker rescues Sonnet only: haiku and
+  `delta-class.sh` prints `finding` opens its prompt, as the first line, with
+  `ROUTE: judge re-judge finding <the head sha it judges, 7 to 40 lowercase hex>` (row J2), and
+  `guard-agent-model.sh` then allows `model: sonnet` on a `judge` or `judge-ro` dispatch with no
+  `REASON:` line (it echoes `agent-model-delta-judge: …` on stderr). The old `DELTA-JUDGE:` and
+  `ESCALATION:` lines are retired: neither counts, and a call that carries only one is denied with
+  the ROUTE form named. The line rescues Sonnet only: haiku and
   fable stay denied. The first full judge of a PR keeps Opus, and so does a delta that prints
   `trust`: the guard only reads the declaration and cannot check the class, so the chief does.
   **Do not pick the model by hand**: `gen-judge-brief.py` classifies a re-judge itself. For a spec
@@ -155,7 +159,7 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   bucket (no-op and chief-go records skipped) and runs
   `delta-class.sh --qid <its qid> <that head> <head>` in the current checkout, so run it in the
   checkout that holds both commits. Leave `delta_class` out: `finding` runs on Sonnet with the
-  `DELTA-JUDGE: <head>` line (takes no `tier`, refuses another model), `trust` keeps Opus, and
+  `ROUTE: judge re-judge finding <head>` first line (takes no `tier`, refuses another model), `trust` keeps Opus, and
   `none` is refused with the `--delta-noop` line to run instead. A delta after a NO-GO that prints
   `none` counts as `finding`, since a NO-GO head cannot carry a no-op. A declared
   `"delta_class": "finding"` that the classifier prints as `trust` is refused.
@@ -203,7 +207,7 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   call: do not rebuild the model or copy marker lines yourself. Its `model` is the alias
   `opus`, `sonnet` (finding delta) or `fable`; Fable needs an `escalation_reason` in the spec
   that passes `scripts/guardrails/agent-model-policy.json` and is rendered as the
-  `ESCALATION:` line, Haiku is refused, and any other id is refused rather than guessed.
+  `REASON:` line, Haiku is refused, and any other id is refused rather than guessed.
   Dispatch mode writes no bucket document, queue lock or RESUME file, so a rerun for the same
   qid is safe; for a spec with `pr` and `head` (and without `--no-persist`) it writes one file,
   the judge's pending marker `judge-pending/<pr>.<head>.<qid>` in the GO scope dir, before it
@@ -216,8 +220,8 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   digest counts marked and unmarked judge calls. Without `--dispatch-json` the generator writes
   the headed-session RESUME brief as before (its last stdout field is `model=<id>`).
 - **Never leave the model out of a judge call**: after an `agent-model-deny`, re-dispatch with
-  the explicit model the deny names (`opus` for a judge, `sonnet` only with a `DELTA-JUDGE:`
-  line). `guard-subagent-model.sh` denies a dispatch with no model, so omitting it is not a
+  the explicit model the deny names (`opus` for a judge, `sonnet` only with a
+  `ROUTE: judge re-judge finding <head>` first line). `guard-subagent-model.sh` denies a dispatch with no model, so omitting it is not a
   remedy.
 - **A deferred Critical or Important finding needs a disposition before GO**:
   past the round cap such a finding is never dropped. `go.sh` runs

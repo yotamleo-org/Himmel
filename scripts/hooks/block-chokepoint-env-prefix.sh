@@ -271,6 +271,16 @@ fi
 
 [ -n "$cmd" ] || exit 0
 
+case "$tool:$cmd" in
+    Bash:cat*"<<"*"'"* | :cat*"<<"*"'"*)
+        jh_lib=$SCRIPT_DIR/../lib/judge-heredoc.sh
+        # shellcheck source=../lib/judge-heredoc.sh
+        if { [ -r "$jh_lib" ] && . "$jh_lib"; } 2>/dev/null && judge_heredoc_write_ok "$cmd"; then
+            exit 0
+        fi
+        ;;
+esac
+
 strip_evidence_heredocs() {
     local LC_ALL=C
     local text="$1" line tag path i=0 j n=0 out='' open_re wv_re rest stripped=0 bad=0

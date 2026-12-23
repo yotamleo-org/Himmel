@@ -14,6 +14,7 @@ type Env = Record<string, string | undefined>;
 const DEFAULT_PCT = 100;
 const KIND = "codex-reset-ready";
 const SEND_TIMEOUT_SECS = "10";
+const SAME_WINDOW_MS = 60_000;
 const LOCKED_FLAG = "--locked";
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -98,7 +99,8 @@ function dueWindow(env: Env, readBank: () => BankValue): Due | Outcome {
   }
   if (used < thresholdPct(env)) return "below";
   const path = statePath(env);
-  if (alertedWindow(path) === resetsAt) return "suppressed";
+  const alerted = alertedWindow(path);
+  if (alerted !== null && Math.abs(Date.parse(resetsAt) - Date.parse(alerted)) <= SAME_WINDOW_MS) return "suppressed";
   return { used, resetsAt, path };
 }
 

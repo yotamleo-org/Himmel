@@ -10,10 +10,10 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const API = 'https://api.anthropic.com';
 const ID = /^[a-f0-9]{64}$/;
 const PRICE = {
-  'claude-sonnet-5-5': [1, 5, 0.05], 'claude-sonnet-5': [1, 5], 'claude-sonnet-4-6': [1.5, 7.5],
-  'claude-haiku-5-5': [0.05, 0.25], 'claude-opus-5-5': [2, 10, 0.05],
+  'claude-sonnet-5-6': [1, 5, 0.05], 'claude-sonnet-5-5': [1, 5, 0.05], 'claude-sonnet-5': [1, 5], 'claude-sonnet-4-6': [1.5, 7.5],
+  'claude-haiku-5-5': [0.05, 0.25], 'claude-opus-5-6': [2, 10, 0.05], 'claude-opus-5-5': [2, 10, 0.05],
 };
-const ALIAS = { sonnet: 'claude-sonnet-5-5', haiku: 'claude-haiku-5-5', opus: 'claude-opus-5-5' };
+const ALIAS = { sonnet: 'claude-sonnet-5-6', haiku: 'claude-haiku-5-5', opus: 'claude-opus-5-6' };
 const EFFORT = ['low', 'medium', 'high', 'xhigh', 'max'];
 
 class Refusal extends Error {

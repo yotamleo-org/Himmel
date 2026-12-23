@@ -202,7 +202,7 @@ out="$(check_trust j6 "$SHA_CODEX" 101 2>&1)"; rc=$?
 check "7d. enabling fallback cannot bless an unmarked route" "$rc" 2
 has "7d. missing fallback evidence" "$out" "same_family_fallback"
 rm -f "$HIMMELCTL_CACHE_DIR/launch-logs/j6.log"
-echo '{"models":{"claude-opus-5-5":{"denied_kinds":["judge"]},"grok-4.7":{"denied_kinds":["judge"]}},"judge_fallback":{"allow_same_family_fallback":true,"order":[{"provider":"openai","model":"gpt-6.2-sol"}]}}' > "$HIMMEL_LANE_POLICY_PATH"
+echo '{"models":{"claude-opus-5-6":{"denied_kinds":["judge"]},"claude-opus-5-5":{"denied_kinds":["judge"]},"grok-4.7":{"denied_kinds":["judge"]}},"judge_fallback":{"allow_same_family_fallback":true,"order":[{"provider":"openai","model":"gpt-6.2-sol"}]}}' > "$HIMMEL_LANE_POLICY_PATH"
 fallback="$(node "$ROUTE_JS" ask --kind judge --phase first --delta-class trust --head "$SHA_CODEX" --no-lanes --record --exclude-family openai-codex | jq -er .route_id)"
 bash "$LAUNCH_RECORD" j7 bare codex-t3 judge t3:judge-codex-same gpt-6.2-sol "$fallback" high --provider codex --head "$SHA_CODEX" --branch feat/codex-work --pr 101
 verify_fallback() {
@@ -367,11 +367,11 @@ out="$(node "$REPO/scripts/lib/verify-judge-route.mjs" "$R22" "$SHA_CODEX" "$NAT
 check "22b. native route refuses non-Claude declared model (rc 2)" "$rc" 2
 has "22b. refusal names non-Claude model" "$out" "refuses non-Claude model"
 printf '{"type":"assistant","message":{"model":"gpt-5.4"}}\n' > "$HOME/.claude/projects/nat22/$NAT22_SID.jsonl" || exit 1
-out="$(node "$REPO/scripts/lib/verify-judge-route.mjs" "$R22" "$SHA_CODEX" "$NAT22_SID" --model claude-opus-5-5 --effort high --branch feat/codex-work 2>&1)"; rc=$?
+out="$(node "$REPO/scripts/lib/verify-judge-route.mjs" "$R22" "$SHA_CODEX" "$NAT22_SID" --model claude-opus-5-6 --effort high --branch feat/codex-work 2>&1)"; rc=$?
 check "22c. native route refuses non-Anthropic transcript effective model (rc 2)" "$rc" 2
 has "22c. refusal names not an Anthropic model" "$out" "not an Anthropic model"
-printf '{"type":"assistant","message":{"model":"claude-opus-5-5"}}\n' > "$HOME/.claude/projects/nat22/$NAT22_SID.jsonl" || exit 1
-out="$(node "$REPO/scripts/lib/verify-judge-route.mjs" "$R22" "$SHA_CODEX" "$NAT22_SID" --model claude-opus-5-5 --effort high --branch feat/codex-work 2>&1)"; rc=$?
+printf '{"type":"assistant","message":{"model":"claude-opus-5-6"}}\n' > "$HOME/.claude/projects/nat22/$NAT22_SID.jsonl" || exit 1
+out="$(node "$REPO/scripts/lib/verify-judge-route.mjs" "$R22" "$SHA_CODEX" "$NAT22_SID" --model claude-opus-5-6 --effort high --branch feat/codex-work 2>&1)"; rc=$?
 check "22d. native route still accepts native Claude Opus transcript (rc 0)" "$rc" 0
 rm -f "$HIMMELCTL_CACHE_DIR/launch-logs/j22-nat.log"
 

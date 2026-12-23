@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # usage-cache-producer.sh — single-writer producer for Claude usage state, invoked once per statusline render. Reads the statusline stdin JSON; maintains the consumer cache ($CLAUDE_USAGE_CACHE: five_hour/seven_day ALWAYS JSON objects {utilization, resets_at}, plus extra_usage, oauth_checked_at; read by resume-slot's shape guard) and the claude-hud snapshot ($HUD_USAGE_SNAPSHOT: updated_at, five_hour/seven_day with EXACTLY the two keys used_percentage 0-100 and resets_at, optional balance_label; hud's write-throttle enforces it).
-# stdin HAS rate_limits: mirror them into both files (no network); NO rate_limits: query the OAuth seam, fetched primary keys win and existing five_hour/seven_day fields fill absent keys. Throttles: USAGE_CACHE_TTL (300s) skips an unchanged rewrite, USAGE_OAUTH_TTL (3540s) skips the OAuth query while extra_usage is fresher; USAGE_FORCE_REFRESH=1 bypasses both for one idempotent, concurrency-safe run (same single-writer path, fresh derived_at).
+# stdin HAS rate_limits: mirror them into both files (no network); NO rate_limits: query the OAuth seam, fetched primary keys win and existing five_hour/seven_day fields fill absent keys; a failed query falls back to the limits T3 Code last read for this login, stamped with T3 Code's read time. Throttles: USAGE_CACHE_TTL (300s) skips an unchanged rewrite, USAGE_OAUTH_TTL (3540s) skips the OAuth query while extra_usage is fresher; USAGE_FORCE_REFRESH=1 bypasses both for one idempotent, concurrency-safe run (same single-writer path, fresh derived_at).
 # The statusline must NEVER break: any failure keeps the previous cache intact, emits a stderr WARN and exits 0.
 set -u
 
@@ -127,6 +127,41 @@ send("init", { subtype: "initialize" });
 NODE
 }
 
+t3_majority_reading() {
+  local config="${CLAUDE_ACCOUNT_CONFIG:-${HOME:-}/.claude.json}"
+  [ -n "$account_hash" ] || return 0
+  jq -cn --slurpfile config "$config" --argjson prev "$prev" --arg acct "$account_hash" --argjson now "$(date +%s)" '
+    def epoch: tostring | if test("^[0-9]+$") then tonumber
+      else try (sub("\\.[0-9]+"; "") | sub("\\+00:00$"; "Z") | fromdateiso8601) catch null end;
+    def reading: {utilization: .usedPercent, resets_at: (.resetsAt | if type == "string" then sub("\\.[0-9]+Z$"; "+00:00") else null end)};
+    ($config[0].oauthAccount | {email: (.emailAddress | strings | ascii_downcase), org: (.organizationUuid | strings)}) as $login
+    | (if ($prev.account? // "") == $acct then $prev else {} end) as $prev
+    | ($prev.primaries_refreshed_at // 0) as $prev_at
+    | [inputs
+        | select(.driver == "claudeAgent" and .enabled == true and .auth.status == "authenticated"
+            and ((.auth.email // "") | ascii_downcase) == $login.email and .auth.workspaceId == $login.org)
+        | .usageLimits | objects
+        | (.checkedAt | epoch) as $at
+        | {windows, at: (if $at != null and $at <= $now and .unavailable == null and .needsUsageAccess == null
+              and any(.windows[]; .id == "seven_day")
+              and all(.windows[]; .usedPercent | type == "number" and . >= 0 and . <= 100)
+            then $at else 0 end)}]
+    | sort_by(-.at) as $entries
+    | ($entries[($entries | length) / 2 | floor].at // 0) as $majority_at
+    | select(($entries | length) >= 2 and $majority_at > $prev_at)
+    | [$entries[] | .at as $at | select($at > 0) | .windows[]
+        | select($at >= $majority_at or ((.resetsAt // "" | epoch) // 0) > $now)] | group_by(.id) | map(max_by(.usedPercent)) as $worst
+    | ($worst | map({key: .id, value: reading}) | from_entries) as $by_id
+    | ($prev.five_hour? // {}) as $held
+    | (($held.resets_at // "" | epoch) // ($prev_at + 18000)) as $held_until
+    | {at: $majority_at, limits: {
+        five_hour: ($by_id.five_hour // (if ($held.utilization | type) == "number" and $held_until > $now
+          then $held + {resets_at: ($held_until | todateiso8601 | sub("Z$"; "+00:00"))} else null end)),
+        seven_day: $by_id.seven_day,
+        model_scoped: [$worst[] | select(.id | startswith("seven_day_")) | {display_name: .label} + reading]}}
+  ' "${HOME:-}"/.t3/caches/claudeAgent*.json 2>/dev/null || true
+}
+
 build_hud() {
   local cache="$1" bl="" used limit ex_present
   ex_present=$(printf '%s' "$cache" | jq -r 'if ((.extra_usage // {}) | type=="object") and (((.extra_usage // {}) | length) > 0) then "1" else "" end' 2>/dev/null)
@@ -184,23 +219,32 @@ account_for_session() {
   exec 9>&- 2>/dev/null
   printf '%s' "$hash"
 }
-account_hash=$(account_for_session "$session_id")
 producer_caller=$(printf '%s' "${USAGE_PRODUCER_CALLER:-unknown}" | tr -c 'A-Za-z0-9._/-' '_' | cut -c1-48)
 produced_by="${producer_caller:-unknown}:$$"
 
-prev="null"
-if [ -f "$CACHE_FILE" ]; then
-  prevraw=$(cat "$CACHE_FILE" 2>/dev/null)
-  if [ -n "$prevraw" ] && printf '%s' "$prevraw" | jq -e 'type=="object"' >/dev/null 2>&1; then
-    prev="$prevraw"
+load_prev() {
+  local prevraw
+  prev="null"
+  if [ -f "$CACHE_FILE" ]; then
+    prevraw=$(cat "$CACHE_FILE" 2>/dev/null)
+    if [ -n "$prevraw" ] && printf '%s' "$prevraw" | jq -e 'type=="object"' >/dev/null 2>&1; then
+      prev="$prevraw"
+    fi
   fi
-fi
+}
+load_prev
 
 stdin_five=$(printf '%s' "$input" | jq -r '(.rate_limits.five_hour.utilization // .rate_limits.five_hour.used_percentage // empty) | if type == "number" then tostring else "malformed" end' 2>/dev/null)
 stdin_five_reset=$(printf '%s' "$input" | jq -r '.rate_limits.five_hour.resets_at // empty' 2>/dev/null)
 stdin_seven=$(printf '%s' "$input" | jq -r '(.rate_limits.seven_day.utilization // .rate_limits.seven_day.used_percentage // empty) | if type == "number" then tostring else "malformed" end' 2>/dev/null)
 stdin_seven_reset=$(printf '%s' "$input" | jq -r '.rate_limits.seven_day.resets_at // empty' 2>/dev/null)
 stdin_five_present=$(printf '%s' "$input" | jq -r 'if ((.rate_limits | type) == "object") and (.rate_limits.five_hour | if type == "null" then true elif type == "object" then (.utilization == null and .used_percentage == null) else false end) then "1" else "" end' 2>/dev/null)
+
+account_hash=""
+if [ "${USAGE_FORCE_REFRESH:-}" = "1" ] && [ -z "$stdin_five$stdin_seven" ]; then
+  account_hash=$(current_account_hash)
+fi
+[ -n "$account_hash" ] || account_hash=$(account_for_session "$session_id")
 
 if [ -n "$stdin_five" ] || [ -n "$stdin_seven" ]; then
   write_keys_out ""
@@ -279,30 +323,54 @@ if [ -n "$account_hash" ]; then
 fi
 
 fetched=""
+probe_reason=""
+failure=""
+if [ "${USAGE_FORCE_REFRESH:-}" != "1" ] && [ -z "${USAGE_OAUTH_CMD:-}" ] && [ -f "$PROBE_BACKOFF_FILE" ]; then
+  bage=$(( now_epoch - $(file_mtime "$PROBE_BACKOFF_FILE") ))
+  if [ "$bage" -ge 0 ] && [ "$bage" -lt "$PROBE_BACKOFF" ]; then
+    probe_reason=$(head -n 1 "$PROBE_BACKOFF_FILE" 2>/dev/null | tr -cd '[:print:]' | cut -c1-160)
+    failure="usage probe failed ${bage}s ago${probe_reason:+ ($probe_reason)}; backing off ${PROBE_BACKOFF}s"
+  fi
+fi
 if [ -n "${USAGE_OAUTH_CMD:-}" ]; then
   fetched=$("$USAGE_OAUTH_CMD" 2>/dev/null)
-elif command -v node >/dev/null 2>&1; then
-  if [ "${USAGE_FORCE_REFRESH:-}" != "1" ] && [ -f "$PROBE_BACKOFF_FILE" ]; then
-    bage=$(( now_epoch - $(file_mtime "$PROBE_BACKOFF_FILE") ))
-    if [ "$bage" -ge 0 ] && [ "$bage" -lt "$PROBE_BACKOFF" ]; then
-      echo "WARN usage-cache-producer: usage probe failed ${bage}s ago; backing off ${PROBE_BACKOFF}s; keeping previous cache" >&2
-      exit 0
-    fi
+elif [ -z "$failure" ] && command -v node >/dev/null 2>&1; then
+  probe_err_file=""
+  [ -n "${TMPDIR:-}" ] && { probe_err_file=$(mktemp "${TMPDIR%/}/usage-probe-err.XXXXXX" 2>/dev/null) || probe_err_file=""; }
+  if [ -n "$probe_err_file" ]; then
+    fetched=$(probe_usage 2>"$probe_err_file")
+    probe_reason=$(grep -m1 '^claude-usage-probe: ' "$probe_err_file" 2>/dev/null | tr -cd '[:print:]' | cut -c1-160)
+    rm -f "$probe_err_file" 2>/dev/null
+  else
+    fetched=$(probe_usage 2>/dev/null)
   fi
-  fetched=$(probe_usage 2>/dev/null)
   if [ -n "$fetched" ]; then
     rm -f "$PROBE_BACKOFF_FILE" 2>/dev/null
   else
-    : > "$PROBE_BACKOFF_FILE" 2>/dev/null
+    printf '%s\n' "$probe_reason" > "$PROBE_BACKOFF_FILE" 2>/dev/null
   fi
 fi
 
+primaries_at="$now_epoch"
+oauth_checked_at="$now_epoch"
 if [ -z "$fetched" ] || ! printf '%s' "$fetched" | jq -e 'type=="object"' >/dev/null 2>&1; then
-  echo "WARN usage-cache-producer: usage fetch failed; keeping previous cache" >&2
-  exit 0
+  [ -n "$failure" ] || failure="usage fetch failed${probe_reason:+ ($probe_reason)}"
+  t3=""
+  if [ -z "${USAGE_OAUTH_CMD:-}" ]; then
+    load_prev
+    t3=$(t3_majority_reading)
+  fi
+  if [ -z "$t3" ]; then
+    echo "WARN usage-cache-producer: $failure; keeping previous cache" >&2
+    exit 0
+  fi
+  fetched=$(printf '%s' "$t3" | jq -c .limits)
+  primaries_at=$(printf '%s' "$t3" | jq -r .at)
+  oauth_checked_at=null
+  echo "WARN usage-cache-producer: $failure; using the T3 Code reading of $(( now_epoch - primaries_at ))s ago" >&2
+else
+  write_keys_out "$fetched"
 fi
-
-write_keys_out "$fetched"
 
 if [ -n "$account_hash" ]; then
   live_account_hash=$(current_account_hash)
@@ -318,7 +386,7 @@ if [ -n "$prev_account" ] && [ -n "$account_hash" ] && [ "$prev_account" != "$ac
 fi
 
 new_cache=$(jq -n --argjson prev "$prev" --argjson f "$fetched" --argjson ts "$now_epoch" \
-  --arg acct "$account_hash" --arg pby "$produced_by" '
+  --argjson primaries_at "$primaries_at" --argjson oauth_checked_at "$oauth_checked_at" --arg acct "$account_hash" --arg pby "$produced_by" '
   ($prev // {}) as $p |
   (($p.account // "") != $acct and $acct != "") as $mismatch |
   (if $mismatch then {} else $p end) as $carry |
@@ -334,12 +402,12 @@ new_cache=$(jq -n --argjson prev "$prev" --argjson f "$fetched" --argjson ts "$n
     seven_day:   ((if ($carry.seven_day | type) == "object" then $carry.seven_day else {} end) + ($sd // {})),
     extra_usage: ($ff.extra_usage // $carry.extra_usage // {}),
     model_scoped: ($ff.model_scoped // $carry.model_scoped // []),
-    oauth_checked_at: $ts,
+    oauth_checked_at: ($oauth_checked_at // $carry.oauth_checked_at // null),
     account: (if $acct == "" then null else $acct end),
     derived_at: $ts,
     produced_by: $pby
   }
-  + (if $stamp then {primaries_refreshed_at: $ts}
+  + (if $stamp then {primaries_refreshed_at: $primaries_at}
      elif ($carry.primaries_refreshed_at != null) then {primaries_refreshed_at: $carry.primaries_refreshed_at}
      else {} end)
   ' 2>/dev/null)

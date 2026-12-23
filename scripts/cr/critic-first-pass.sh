@@ -98,6 +98,12 @@ model=""
 provider=""
 slug=""
 pf=""
+ranges_file=""
+headings_file=""
+newside_file=""
+ctx_ranges_file=""
+ctx_snap=""
+_cx_base=""
 artifact_mode=0
 charter_file=""
 charter_text=""
@@ -161,6 +167,8 @@ family_for_model() {
     case "$lc" in
         *gpt-oss*|*gptoss*)                                  echo open ;;
         *claude*|*anthropic*)                                echo claude ;;
+        *gemini*)                                            echo gemini ;;
+        *grok*)                                              echo grok ;;
         *gpt-6*|*gpt-5*|*gpt5*|*gpt-4*|*gpt4*|*o1*|*o3*|*codex*) echo gpt ;;
         *qwen*|*kimi*|*moonshot*|*glm*|*deepseek*|*mistral*|*llama*) echo open ;;
         *)                                                   echo open ;;
@@ -510,8 +518,11 @@ if [ "$diff_bytes" -gt "$CAP_BYTES" ] && [ -z "$verify_file" ]; then
 fi
 
 # shellcheck disable=SC2317,SC2329  # cleanup is invoked indirectly via trap (SC2329 = false-positive for trap-invoked functions)
-cleanup() { rm -f "${ranges_file:-}" "${headings_file:-}" "${newside_file:-}" "${ctx_ranges_file:-}" "${ctx_snap:-}" "${pf:-}" ${pf:+"$pf.sub-used"}; [ -z "${_cx_base:-}" ] || rm -rf "$_cx_base"; }
+cleanup() { trap '' HUP INT TERM; rm -f "${ranges_file:-}" "${headings_file:-}" "${newside_file:-}" "${ctx_ranges_file:-}" "${ctx_snap:-}" "${pf:-}" ${pf:+"$pf.sub-used"}; [ -z "${_cx_base:-}" ] || rm -rf "$_cx_base"; }
 trap cleanup EXIT
+trap 'cleanup; exit 129' HUP
+trap 'cleanup; exit 130' INT
+trap 'cleanup; exit 143' TERM
 ranges_file="$(mktemp -t cfp-ranges.XXXXXX)" || { echo "critic-first-pass.sh: mktemp failed — fail-open, proceed claude-only" >&2; exit 1; }
 headings_file="$(mktemp -t cfp-headings.XXXXXX)" || { echo "critic-first-pass.sh: mktemp failed — fail-open, proceed claude-only" >&2; exit 1; }
 newside_file="$(mktemp -t cfp-newside.XXXXXX)" || { echo "critic-first-pass.sh: mktemp failed — fail-open, proceed claude-only" >&2; exit 1; }
@@ -664,6 +675,8 @@ if [ -n "$charter_file" ]; then
     gpt_intro="$charter_text"
     claude_intro="$charter_text"
     open_intro="$charter_text"
+    gemini_intro="$charter_text"
+    grok_intro="$charter_text"
 else
     gpt_intro="You are the first-pass code reviewer in an automated review pipeline.
 <task>Review ONLY the unified diff in <diff></diff> and report findings.</task>"
@@ -671,6 +684,14 @@ else
 Review ONLY the unified diff in <diff></diff>."
     open_intro="You are the first-pass code reviewer in an automated review pipeline.
 Review ONLY the unified diff below."
+    gemini_intro="You are the first-pass code reviewer in an automated review pipeline.
+Review ONLY the unified diff in <diff></diff>."
+    grok_intro="You are the first-pass code reviewer in an automated review pipeline.
+Review ONLY the unified diff in <diff></diff>."
+    if [ "$artifact_mode" -eq 1 ]; then
+        grok_intro="You are the first-pass code reviewer in an automated review pipeline.
+Review ONLY the artifact in <artifact></artifact>."
+    fi
 fi
 
 if [ "$artifact_mode" -eq 1 ]; then
@@ -699,6 +720,42 @@ $structure
 </output_format>
 $rules$persp_block$known_block
 IMPORTANT: Output EXACTLY the structure in <output_format> and nothing else — no preamble, no explanation, no code fences.
+$trunc_note$ctx_block
+$fence_open
+$diff_in
+$fence_close" ;;
+    gemini)
+        role_prompt="$gemini_intro
+$rules$persp_block$known_block
+$trunc_note$ctx_block
+$fence_open
+$diff_in
+$fence_close
+<output_format>
+$structure
+</output_format>
+Report only defects you can anchor to a cited line; a review with zero findings is a correct and complete answer, so write (0 found) rather than padding it with style nits. If the evidence for a finding is missing, say so instead of guessing. Do not explain your reasoning. Output EXACTLY the <output_format> structure and nothing else — no preamble, no code fences." ;;
+    grok)
+        if [ "$artifact_mode" -eq 1 ]; then
+            grok_read="the content in $fence_open$fence_close"
+            grok_shows="the artifact shows"
+            grok_where="the artifact under that heading"
+        else
+            grok_read="the content in $fence_open$fence_close and any [context] block"
+            grok_shows="the diff shows"
+            grok_where="the diff or the supplied context"
+        fi
+        role_prompt="$grok_intro
+Follow these numbered steps in order:
+1. Read only $grok_read.
+2. Report each defect $grok_shows. If the evidence is weaker than proof, still report it and say the confidence is low.
+3. Cite each finding as $open_cite_hint and re-check that the line or heading it names exists in $grok_where before you write it.
+4. Drop any finding whose citation you cannot confirm.
+5. Output EXACTLY the <output_format> structure and nothing else — no preamble, no code fences.
+<output_format>
+$structure
+</output_format>
+$rules$persp_block$known_block
 $trunc_note$ctx_block
 $fence_open
 $diff_in

@@ -187,12 +187,12 @@ done
 
 printf 'observe\n' > "$C26_ANCHOR/scripts/verify/gate-mode"
 live_proof ""
-live_pr scripts/config-ui/a.ts drv
+live_pr scripts/config-ui/public/a.js drv
 rc=0; out="$(run)" || rc=$?
 contains "c26-interval: a UI PR with a driver is unread ui-not-judged" "$out" "unread ui-not-judged"
 contains "c26-interval: and 25e blocks it" "$out" "[FAIL] 25e. required journey j1 not named"
 check "c26-interval: exit 1" "$rc" "1"
-live_pr scripts/config-ui/a.ts none
+live_pr scripts/config-ui/public/a.js none
 rc=0; out="$(run)" || rc=$?
 contains "c26-interval: a UI PR without a driver has no driver" "$out" "26. no driver"
 contains "c26-interval: and 25e blocks it too" "$out" "[FAIL] 25e. required journey j1 not named"

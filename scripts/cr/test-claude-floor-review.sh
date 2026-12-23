@@ -563,5 +563,24 @@ verify_art "$W/v2-foreign.json"
 check "46 foreign v2 refuses" 1 "$RC"
 has "46 foreign v2 names this machine's key" "is not this machine's floor signing key" "$W/verify.err"
 
+REAL_BASH="$(command -v bash)"
+mkdir -p "$W/noisebin"
+cat > "$W/noisebin/bash" <<EOF
+#!$REAL_BASH
+case "\${1:-}" in
+    */scripts/lib/claude-headless.sh)
+        for _i in 1 2 3; do echo "load-dotenv: .env absent under worktree '/some/long/worktree/path/to/pad/the/advisory/line' — reading the primary checkout's .env at '/some/primary'." >&2; done ;;
+esac
+exec "$REAL_BASH" "\$@"
+EOF
+chmod +x "$W/noisebin/bash"
+mk_repo 47; row coderabbit unavailable rate-limit; row codex unavailable quota-5h
+printf '{"account":"%s","five_hour":{"utilization":10},"seven_day":{"utilization":20},"primaries_refreshed_at":%s}\n' "$ACCT" "$(( $(date +%s) - 7200 ))" > "$W/bank-stale.json"
+RC=0; ( cd "$R" && PATH="$W/noisebin:$PATH" CADENCE_USAGE_CACHE="$W/bank-stale.json" bash "$SUT" --branch feat/acme-9-x --base main ) > "$W/out47" 2>&1 || RC=$?
+check "47 a stale bank refuses the floor review (fail closed)" 1 "$RC"
+has "47 the error line names BANK-STALE past the load-dotenv noise" "BANK-STALE" "$W/out47"
+has "47 the avail ledger detail names BANK-STALE" "BANK-STALE" "$CR_LEDGER"
+hasnt "47 the ledger detail carries no load-dotenv advisory" 'load-dotenv' "$CR_LEDGER"
+
 echo "claude-floor-review: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

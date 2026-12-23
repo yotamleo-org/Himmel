@@ -255,6 +255,28 @@ class Remainders(unittest.TestCase):
         self.assertIn('unknown', got)
         self.assertNotIn('unknown', [n[0] for n in ps.needs('', [pr_remainder_units('## Ticket coverage\n- x: deferred -> ACME-9\n')])])
 
+    def test_remaining_heading_is_read_only_where_nothing_else_is_recorded(self):
+        listed = '## Remaining\n- docs page\n- VM proof\n\n'
+        self.assertEqual(self.cli(None, listed), 'remaining\tdocs page; VM proof\n')
+        for head in ('## Remaining (not blocking)', '## Remaining, not in this PR', '## Remaining steps', '## remaining:'):
+            with self.subTest(head=head):
+                self.assertEqual(pr_remainder_units(head + '\n1. docs page\n')['text'], 'docs page')
+        self.assertEqual(pr_remainder_units('## Remaining\n- x\n### Later\n- y\n## Test plan\n- z\n')['text'], 'x; y')
+        self.assertEqual(pr_remainder_units('## Remaining\n- x: deferred -> ACME-9\n')['kind'], 'remaining')
+        for rest in ('## Ticket coverage\n- run it: owed -> proof by 2026-12-05\n', '## Ticket coverage\n- x: deferred -> ACME-9\n',
+                     '## Ticket coverage\n- run it: owed -> nobody\n', 'Remaining: S1 code\n'):
+            with self.subTest(rest=rest):
+                self.assertEqual(pr_remainder_units(listed + rest), pr_remainder_units(rest))
+                self.assertEqual(pr_remainder_units(rest + '\n' + listed), pr_remainder_units(rest))
+        for body in ('## Remaining\n- none\n- N/A.\n', '## Remaining\n\nNothing left.\n', '### Remaining\n- x\n',
+                     '## Ticket coverage\n- x: done\n', '## Remaining\n## Notes\n- x\n'):
+            with self.subTest(body=body):
+                self.assertEqual(pr_remainder_units(body)['kind'], 'none')
+
+    def test_a_remaining_list_is_no_write_only_when_every_item_is(self):
+        self.assertFalse(pr_remainder_units('## Remaining\n- the chief-run VM proof\n- fix the parser\n')['nowrite'])
+        self.assertTrue(pr_remainder_units('## Remaining\n- the chief-run VM proof\n- no code: run the station check\n')['nowrite'])
+
     def test_coverage_done_10944(self):
         body = (
             'Remaining: the ACME-8731 seven-key build, the ACME-10220 mixed-owner\n'

@@ -66,6 +66,7 @@
     "ai-image-prompts@himmel": false,
     "platform-design-skills@himmel": false,
     "diagram-design@himmel": false,
+    "archify@himmel": false,
     "builder-visual@himmel": false,
     "higgsfield-skills@himmel": false,
     "higgsfield-prompting@himmel": false,
@@ -185,6 +186,9 @@
     },
     "diagram-design@himmel": {
       "neededBy": "Design kit via the `design-diagram` lane profile (scripts/lanes/plugin-profiles.json). Installed but disabled by default - reachable via `/profile enable diagram-design@himmel`."
+    },
+    "archify@himmel": {
+      "neededBy": "Design kit via the `design-diagram` and `creative` lane profiles (scripts/lanes/plugin-profiles.json). Installed but disabled by default - reachable via `/profile enable archify@himmel`."
     },
     "builder-visual@himmel": {
       "neededBy": "Design kit via the `design` core (it ships the OAuth-hosted `agent-native-dispatch` MCP) and the `design-diagram` lane profile (scripts/lanes/plugin-profiles.json). Installed but disabled by default - reachable via `/profile enable builder-visual@himmel`."

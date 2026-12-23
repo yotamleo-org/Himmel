@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { isMain } from '../lib/is-main.mjs';
 import { jiraRecords, prRecords, gitRecords } from './lib/collect.mjs';
 import { branchToKey } from './lib/query.mjs';
-import { appendRecords } from './lib/append.mjs';
+import { appendRecords, compactLedger, LEDGER_BOUND_BYTES } from './lib/append.mjs';
 import { readRecords } from './lib/ledger.mjs';
 import { fold, inFlight } from './lib/fold.mjs';
 import { UsageError } from './lib/errors.mjs';
@@ -272,17 +272,17 @@ function parseArgs(argv) {
   return a;
 }
 
-export function main(argv, { readers, strict = false, ...limits } = {}) {
+export function main(argv, { readers, strict = false, ledgerBound = LEDGER_BOUND_BYTES, ...limits } = {}) {
   const a = parseArgs(argv);
   if (!a.ledger) throw new UsageError('--ledger <path> is required');
   const lock = collectionLock(a.ledger, limits.outerDeadlineAt);
   try {
     const budget = createBudget({ ...limits, lockFd: lock.fd });
-    return collectLocked(a, { readers, strict, budget });
+    return collectLocked(a, { readers, strict, budget, ledgerBound });
   } finally { lock.release(); }
 }
 
-function collectLocked(a, { readers, strict, budget }) {
+function collectLocked(a, { readers, strict, budget, ledgerBound }) {
   const now = a.now ?? new Date().toISOString();
   const effectiveReaders = readers ?? liveReaders(budget);
 
@@ -323,6 +323,12 @@ function collectLocked(a, { readers, strict, budget }) {
       } finally { try { unlinkSync(tmp); } catch (error) { if (error.code !== 'ENOENT') throw error; } }
     }
   }
+  try {
+    if (statSync(a.ledger).size > ledgerBound) {
+      budget.remaining();
+      compactLedger(a.ledger, { held: true });
+    }
+  } catch (error) { console.error(`[where-are-we] compaction skipped: ${diagnostic(error)}`); }
   if (strict && (r.dropped || Object.values(health).some((h) => h.error_count))) {
     throw new Error('collection incomplete; evidence persisted, freshness unchanged');
   }

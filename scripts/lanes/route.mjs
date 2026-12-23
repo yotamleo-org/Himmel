@@ -14,6 +14,7 @@ import { claudeCacheReadings, defaultClaudeCachePath, guardState, readCodexBankC
 import { fundedMaxPctForBank } from './funded-max-pct.mjs';
 import { resolveActiveAccessPath, resolveBankTargets, buildCtx, loadRegistry as loadBaseRegistry, resolveLanes, runBankStatus } from './resolve.mjs';
 import { apiJudgeEligible, applyLanePolicy, effectiveJudgeClass, judgePriority, judgeModel } from '../lib/judge-calibration.mjs';
+import { main as runBalanceMachines } from './balance-machines.mjs';
 import { loadTrust } from './cloud-route.mjs';
 import { evaluate, loadMatrix } from '../guardrails/egress-matrix-eval.mjs';
 
@@ -387,8 +388,10 @@ function pickNamedLane(table, registry, snapshot, chain, chainName, cls, ask) {
   if (!onThisChain) return { refuse: `lane ${named} is not on the ${chainName} chain by name` };
   if (!L?.up) return { refuse: `lane ${named} is down` };
   if (!NATIVE_ENTRIES.includes(named) && L.egress !== 'allow') return { refuse: `lane ${named} may not see this content` };
+  const nativeLaneOf = (id) => aliasOfModel(table, id)
+    ?? claudeLanes(registry).find((l) => (l.models ?? []).some((m) => m.id === id))?.id;
   const bankOfModel = (id) => named === 'parent' || named === 'native'
-    ? snapshot.lanes[aliasOfModel(table, id)]?.bank ?? 'unknown'
+    ? snapshot.lanes[nativeLaneOf(id)]?.bank ?? 'unknown'
     : L.models?.[id]?.bank ?? snapshot.lanes[entry]?.models?.[id]?.bank ?? L.bank ?? snapshot.lanes[entry]?.bank ?? 'unknown';
   if (present(ask.caller_model)) {
     const downTier = nativeCallerTierDown(table, snapshot, named, ask.caller_model);
@@ -1381,7 +1384,7 @@ function cachedBanks(registry, env = process.env) {
   } catch { result.codex = null; }
   try {
     const cache = JSON.parse(readFileSync(defaultClaudeCachePath(env), 'utf8'));
-    result.claude = { kind: 'measured', readings: claudeCacheReadings(cache, now).readings };
+    result.claude = { kind: 'measured', readings: claudeCacheReadings(cache, now, env).readings };
   } catch { result.claude = null; }
   const banks = new Map();
   for (const { lane, bank, quota } of resolveBankTargets(registry, null, ['claude', 'codex']).withBank) {
@@ -1994,10 +1997,17 @@ function verifyCommand(table, flags, path, who) {
   return result.ok ? 0 : 1;
 }
 
+function escalateCommand(request) {
+  const r = spawnSync(process.execPath, [join(HERE, 'escalation-policy.mjs'), request ?? ''], { stdio: 'inherit' });
+  return r.status ?? 2;
+}
+
 export function main(argv) {
   const { pos, flags } = parseArgs(argv);
   const [command, argument] = pos;
   try {
+    if (command === 'machine') return runBalanceMachines(argv.slice(argv.indexOf('machine') + 1));
+    if (command === 'escalate') return escalateCommand(argument);
     if (command === 'deviations') return deviations(ledgerPath(), flags);
     const table = loadTable(flags.table ?? (process.env.HIMMEL_ROUTE_TABLE || TABLE_PATH));
     const path = ledgerPath();
@@ -2070,7 +2080,7 @@ export function main(argv) {
         return 0;
       }
       default:
-        fail('usage: route.mjs <ask|verify|deviations|facts|record|explain|ladder|frontier> [flags]');
+        fail('usage: route.mjs <ask|verify|deviations|facts|record|explain|ladder|frontier|machine|escalate> [flags]');
         return 2;
     }
   } catch (e) {

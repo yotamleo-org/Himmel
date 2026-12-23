@@ -163,18 +163,23 @@ printf 'PROCEED\n' > "$STUB/bank"
 tick_line() {
     printf 'TICK 03:00 hb=1m legs=%s livestate=ok procs=2 models=x ceiling=ok atq=0 suites=0alive/0dead prs=#10 bank=5h8/wk15/codex=? fill=40 tails=N1:? inbox=none tick=UNKNOWN fleet=3/15 capacity=ok gql=4000/04:00 orphans=none nonces=ok legset=ok board=ok denials=none or=skip\n' "$1" > "$STUB/tick.line"
 }
-wait_hb() { local n=0; while [ "$n" -lt 50 ]; do grep -q 'key=[0-9a-f]' "$1.wait" 2>/dev/null && return 0; sleep 0.1; n=$((n+1)); done; return 1; }
+# shellcheck disable=SC2329  # run by name through wait_event
+gone() { ! kill -0 "$1" 2>/dev/null; }
+based() { grep -q 'key=[0-9a-f]' "$1.wait" 2>/dev/null; }
+# shellcheck disable=SC2329  # run by name through wait_event
+based_or_gone() { based "$1" || gone "$2"; }
+wait_event() { local n=0; while [ "$n" -lt 1200 ]; do "$@" && return 0; sleep 0.1; n=$((n+1)); done; return 1; }
 waiter_case() {
-    local inbox="$W/in-$1/consoles/c.md" n=0 pid
+    local inbox="$W/in-$1/consoles/c.md" pid
     inbox="$W/in-${#1}-$2-$3/consoles/c.md"
     mkdir -p "$(dirname "$inbox")"; : > "$inbox"
     tick_line "$2"
     bash "$WAIT" "$inbox" --workers "N1.md" > "$W/w.out" 2>/dev/null &
     pid=$!
-    wait_hb "$inbox" || fail "$1: waiter never took its baseline"
+    wait_event based_or_gone "$inbox" "$pid"
+    based "$inbox" || fail "$1: waiter never took its baseline"
     tick_line "$3"
-    while [ "$n" -lt 80 ] && kill -0 "$pid" 2>/dev/null; do sleep 0.1; n=$((n+1)); done
-    if kill -0 "$pid" 2>/dev/null; then kill "$pid" 2>/dev/null; fail "$1: waiter did not wake"; else wait "$pid"; fi
+    if ! wait_event gone "$pid"; then kill "$pid" 2>/dev/null; fail "$1: waiter did not wake"; else wait "$pid"; fi
     case "$(cat "$W/w.out")" in *'WAKE tick changed=workers'*) pass "$1" ;; *) fail "$1 (out: $(cat "$W/w.out"))" ;; esac
 }
 waiter_case 'the waiter wakes with changed=workers when a silent-baseline leg turns NOLIVE' 'N1:FREE' 'N1:NOLIVE'

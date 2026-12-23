@@ -133,7 +133,7 @@ test('verify --helper honors an explicit cross-family requirement over operator 
   const route = fileURLToPath(new URL('../route.mjs', import.meta.url));
   const verify = strict => {
     const r = spawnSync(process.execPath, [route, 'verify', '--helper', '--route-line', 'ROUTE: judge first trust abc1234',
-      '--exclude-family', 'anthropic', '--require-cross-family', strict, '--model', 'claude-opus-5-5', '--effort', 'high'],
+      '--exclude-family', 'anthropic', '--require-cross-family', strict, '--model', 'claude-opus-5-6', '--effort', 'high'],
     { encoding: 'utf8', env: { ...process.env, HIMMEL_ROUTE_LEDGER: join(dir, 'ledger.jsonl') } });
     assert.equal(r.status, strict === 'true' ? 1 : 0, r.stderr + r.stdout);
     return JSON.parse(r.stdout);

@@ -285,7 +285,7 @@
 #                               branch-<name>, ref a head or unknown). No marker: only the directory
 #                               is read. A marker 24 h old is deleted with no line; while quota is
 #                               out there is no line. Quota is back when every bucket the marker names
-#                               reads state=ok at or above GH_BUDGET_FLOOR (200) on a token it rides,
+#                               reads state=ok at or above its ghq_floor on the token the gate reads next,
 #                               observed after its first_epoch; the first waiter to see that stamps
 #                               back_epoch. 7200 s with no good reading counts too, as quota=unknown.
 #                               The owner (the head is in its readywoke, a manifest worker's newest
@@ -3536,15 +3536,21 @@ quota_field() {
     printf '%s\n' "$1" | sed -n "s/^$2=//p" | head -n 1
 }
 quota_back() {
-    local b t ok floor="${GH_BUDGET_FLOOR:-200}" buckets routes
-    case "$floor" in ''|*[!0-9]*) floor=200 ;; esac
-    buckets="$(quota_field "$1" buckets | tr ',' ' ')"; routes="$(quota_field "$1" routes | tr ',' ' ')"
-    [ -n "$buckets" ] && [ -n "$routes" ] || return 1
+    local b t ok buckets routes toks=""
+    buckets="$(quota_field "$1" buckets | tr ',' ' ')"; routes="$(quota_field "$1" routes)"
+    case ",$routes," in *,read,*) toks="read read2" ;; esac
+    case ",$routes," in *,main,*) toks="$toks main" ;; esac
+    [ -n "$buckets" ] && [ -n "$toks" ] || return 1
     for b in $buckets; do
         ok=""
-        for t in $routes; do
+        for t in $toks; do
             ghq_read "$t" "$b" || continue
-            [ "$GHQ_STATE" = ok ] && [ -n "$GHQ_REMAINING" ] && [ "$GHQ_REMAINING" -ge "$floor" ] && [ "$GHQ_OBSERVED" -gt "$2" ] && { ok=1; break; }
+            case "$GHQ_STATE" in
+                refused | unreadable) continue ;;
+                timed-out) return 1 ;;
+            esac
+            if ! ghq_low "$b" && [ "$GHQ_OBSERVED" -gt "$2" ]; then ok=1; break; fi
+            [ "$b" = core ] || return 1
         done
         [ -n "$ok" ] || return 1
     done

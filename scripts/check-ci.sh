@@ -198,7 +198,7 @@ set -uo pipefail
 usage() {
     cat >&2 <<'EOF'
 usage: check-ci.sh [<pr-number|branch|url>] [--grace <sec>] [--settle <sec>] [--max-wait <sec>] [--threads-only]
-                   [--except-context <name>] [--coderabbit-advisory]
+                   [--except-context <name>] [--coderabbit-advisory] [--no-wait]
        check-ci.sh --run <run-id> [--job <name>] [--max-wait <sec>]
 --except-context <name>: maintainer-only. Honoured only when this checkout holds
           scripts/ci/fixtures/maintainer-except-contexts.txt and it lists <name>; anywhere else the flag is ignored
@@ -233,13 +233,15 @@ exit codes: 0 = checks green + all blocking review threads resolved
                 except a transient read failure (rate limit, 5xx, network) past --grace: stderr only, no DM.
             6 = every gate passed but GitHub's mergeStateStatus blocks the merge (BLOCKED/BEHIND/DIRTY/DRAFT
                 through --grace). CLEAN/HAS_HOOKS/UNSTABLE pass; UNKNOWN or unreadable = 2.
-            7 = only under CHECK_CI_DISTINCT_DEADLINE=1: checks still pending at the --max-wait
-                deadline (the DEADLINE-PENDING verdict that is otherwise 2). Never a red.
+            7 = only under CHECK_CI_DISTINCT_DEADLINE=1 (always under --no-wait): checks still pending at the
+                --max-wait deadline (the DEADLINE-PENDING verdict that is otherwise 2), or --max-wait spent inside
+                a --grace window, or --no-wait found the checks not yet terminal. Never a red.
             9 = (if armed) every thread is resolved but a resolved CodeRabbit thread has an unanswered follow-up
                 or no non-bot reply in its last five comments: the message names path:line and thread id. Answer it with
                 plugins/himmel-gh/lib/thread-resolve-action-cli.mjs --reason fixed|followup|rejected, then re-run.
                 An unreadable read is 2.
             --max-wait below --settle is a usage error (64).
+            --no-wait: one fresh read, zero sleeps; pending is 7, never 5.
 env: CR_PROFILE=none skips reading CodeRabbit's status + body findings entirely (repos without CodeRabbit)
      CR_APP=1|0 forces that same read on/off, overriding the automatic probe (see scripts/lib/coderabbit-available.sh)
      CHECK_CI_SLEEP_CMD replaces the command every wall-clock wait runs (default sleep; hermetic suites set it to :)
@@ -270,6 +272,7 @@ EOF
 }
 
 THREADS_ONLY=0
+NO_WAIT=0
 EXCEPT_CTX=""
 EXCEPT_ARG=""
 GRACE=180
@@ -379,6 +382,8 @@ while [ $# -gt 0 ]; do
             MAX_WAIT="$2"; shift 2 ;;
         --threads-only)
             THREADS_ONLY=1; shift ;;
+        --no-wait)
+            NO_WAIT=1; shift ;;
         --coderabbit-advisory)
             CODERABBIT_ADVISORY=1; shift ;;
         --except-context)
@@ -402,6 +407,10 @@ case "$MAX_WAIT" in
     ''|*[!0-9]*) echo "check-ci: --max-wait must be a non-negative integer, got '$MAX_WAIT'" >&2; exit 64 ;;
 esac
 MAX_WAIT=$((10#$MAX_WAIT))
+if [ "$NO_WAIT" -eq 1 ] && [ -z "$RUN_ID" ]; then
+    GRACE=0; SETTLE=0; CACHE_TTL="$DECIDE_TTL"
+    export CHECK_CI_CACHE_TTL="$CACHE_TTL" CHECK_CI_DISTINCT_DEADLINE=1
+fi
 if [ -n "$RUN_ID" ]; then
     if [ -n "$selector" ] || [ "$THREADS_ONLY" = 1 ] || [ -n "$EXCEPT_ARG" ]; then
         echo "check-ci: --run cannot be combined with a PR selector, --threads-only or --except-context" >&2
@@ -433,6 +442,18 @@ _budget_left() {
     local left=$((MAX_WAIT - (SECONDS - RUN_START)))
     [ "$left" -lt 0 ] && left=0
     echo "$left"
+}
+
+_no_wait_pending() {
+    echo "check-ci: no-wait state=pending"
+    echo "check-ci: PENDING (--no-wait) — $1; one-shot read, nothing waited on (not an error, re-invoke)" >&2
+    _deadline_exit
+}
+
+_grace_deadline() {
+    [ "$GRACE" -gt 0 ] && [ "$MAX_WAIT" -gt 0 ] && [ "$(_budget_left)" -le 0 ] || return 0
+    echo "check-ci: DEADLINE-PENDING — the ${MAX_WAIT}s --max-wait deadline passed inside the ${GRACE}s --grace window ($1); not an error, re-invoke" >&2
+    _deadline_exit
 }
 
 _deadline_exit() {
@@ -470,6 +491,7 @@ _cr_actionable() {
 
 _rl_bound() {
     local left
+    if [ "$NO_WAIT" -eq 1 ]; then echo 1; return 0; fi
     if [ "$MAX_WAIT" -eq 0 ]; then echo 0; return 0; fi
     left=$(_budget_left)
     [ "$left" -gt 0 ] || return 1
@@ -595,7 +617,9 @@ CIC_MAX_WAIT="$MAX_WAIT"
 CIC_SLEEP_CMD="${CIC_SLEEP_CMD:-$CHECK_CI_SLEEP_CMD}"
 _cic_get_bounded() {
     CIC_MAX_WAIT=0
-    if [ "$MAX_WAIT" -gt 0 ]; then
+    if [ "$NO_WAIT" -eq 1 ]; then
+        CIC_MAX_WAIT=1
+    elif [ "$MAX_WAIT" -gt 0 ]; then
         CIC_MAX_WAIT=$(_budget_left)
         [ "$CIC_MAX_WAIT" -lt 1 ] && CIC_MAX_WAIT=1
     fi
@@ -775,7 +799,8 @@ required_gate() {
         return 0
     fi
     rt_start=$SECONDS
-    while [ "$rs_rc" -eq 3 ] && [ $((SECONDS - rt_start)) -lt "$GRACE" ] && [ "$rt_tries" -lt "$max_tries" ]; do
+    while [ "$rs_rc" -eq 3 ] && [ $((SECONDS - rt_start)) -lt "$GRACE" ] && [ "$rt_tries" -lt "$max_tries" ] \
+        && { [ "$MAX_WAIT" -eq 0 ] || [ "$(_budget_left)" -gt 0 ]; }; do
         rt_tries=$((rt_tries + 1))
         rt_nap=$((GRACE - (SECONDS - rt_start)))
         rt_poll=$(_poll_secs); [ "$rt_nap" -le "$rt_poll" ] || rt_nap=$rt_poll
@@ -783,6 +808,7 @@ required_gate() {
         rs_rc=0
         reqs=$(required_set) || rs_rc=$?
     done
+    if [ "$rs_rc" -eq 3 ]; then _grace_deadline "required-set read still failing transiently"; fi
     if [ "$rs_rc" -eq 3 ]; then
         echo "check-ci: BLOCKED — required-set unreadable (transient): the read of the checks GitHub requires on this PR's base branch kept failing with a rate limit, 5xx or network error for ${GRACE}s. Refusing rather than treating it as an empty set; no operator alert, re-run once GitHub answers (exit 5)" >&2
         _transient set
@@ -825,6 +851,7 @@ required_gate() {
         st=$(_required_status "$reqs" "$rows" "$prows")
         failed=$(_join_by_status fail "$st")
         if [ -n "$failed" ]; then
+            [ "$NO_WAIT" -eq 1 ] && echo "check-ci: no-wait state=red"
             echo "check-ci: checks FAILED — required check(s) failed: $failed" >&2
             _job_log_hint
             local red=()
@@ -836,6 +863,7 @@ required_gate() {
         missing=$(_join_by_status missing "$st")
         pending=$(_join_by_status pending "$st")
         if [ -z "$missing" ] && [ -z "$pending" ]; then return 0; fi
+        if [ "$NO_WAIT" -eq 1 ]; then _no_wait_pending "required check(s) not yet terminal: ${missing:+$missing }${pending}"; fi
         if [ "$wait_ok" -eq 1 ]; then
             if [ $((SECONDS - cf_at)) -ge "$(_every_secs "${CR_FIRST_EVERY:-60}")" ]; then
                 cf_at=$SECONDS; cf_held=0; cf_rc=0
@@ -858,6 +886,7 @@ required_gate() {
             return 0
         fi
         tries=$((tries + 1))
+        if [ "$wait_ok" -eq 1 ]; then _grace_deadline "required check(s) still missing: ${missing:+$missing }$pending"; fi
         if [ "$wait_ok" -ne 1 ] || [ $((SECONDS - req_start)) -ge "$GRACE" ] || [ "$tries" -ge "$max_tries" ]; then
             missing="${missing:+$missing, }$pending"
             echo "check-ci: BLOCKED — required check(s) never reported within ${GRACE}s: $missing. The base branch requires them, so this PR cannot merge (no merge was tried); is the workflow configured for this branch, or did it not trigger? (exit 5)" >&2
@@ -889,7 +918,7 @@ _red_alert() {
 
 red_exit() {
     echo "check-ci: checks FAILED (gh rc=$1 after ${2}s)" >&2
-    if [ "$2" -le 20 ]; then
+    if [ "$2" -le 20 ] && [ "$NO_WAIT" -ne 1 ]; then
         echo "check-ci: hint — all-red within seconds is usually a GitHub Actions billing/permissions block, not a code failure; check the run annotations before debugging the diff" >&2
     fi
     _job_log_hint
@@ -1212,6 +1241,7 @@ if [ "$THREADS_ONLY" -eq 0 ]; then
             echo "check-ci: $err" >&2
             exit 2
         fi
+        if [ "$NO_WAIT" -eq 1 ] && printf '%s' "$err" | grep -F 'API budget low' >/dev/null; then _no_wait_pending "GitHub API budget low, so the one-shot read did not wait for the reset"; fi
         if ! printf '%s' "$err" | grep -i 'no checks reported' >/dev/null; then
             if ghb_is_rate_limited "$err"; then
                 _rl_recover && continue
@@ -1220,6 +1250,8 @@ if [ "$THREADS_ONLY" -eq 0 ]; then
             echo "check-ci: gh pr checks failed — cannot evaluate the gate: $err" >&2
             exit 2
         fi
+        if [ "$NO_WAIT" -eq 1 ]; then _no_wait_pending "no checks registered yet"; fi
+        _grace_deadline "no checks registered yet"
         if [ $((SECONDS - start)) -ge "$GRACE" ]; then
             echo "check-ci: no checks registered within ${GRACE}s — is CI configured for this branch, or did the push land?" >&2
             _no_run_diagnosis
@@ -1831,6 +1863,7 @@ merge_state_gate() {
         case "$state" in CLEAN|HAS_HOOKS|UNSTABLE) return 0 ;; esac
         if [ "$state" = BLOCKED ] && [ -n "$EXCEPT_CTX" ] && _except_ctx_not_green; then return 0; fi
         tries=$((tries + 1))
+        _grace_deadline "GitHub's merge state is '${state:-unreadable}'"
         if [ $((SECONDS - start)) -ge "$GRACE" ] || [ "$tries" -ge "$max_tries" ]; then break; fi
         "$CHECK_CI_SLEEP_CMD" "$(_poll_secs)"
     done
@@ -1878,7 +1911,20 @@ if [ "$THREADS_ONLY" -eq 1 ]; then
     exit 0
 fi
 
-watch_round
+no_wait_round() {
+    local rows failed pend
+    rows=$(pr_rows "$DECIDE_TTL") || { echo "check-ci: --no-wait: the structured check read failed — cannot evaluate the gate; re-run" >&2; exit 2; }
+    [ -n "$rows" ] || _no_wait_pending "no checks reported"
+    failed=$(printf '%s\n' "$rows" | awk -F'\t' '$1 == "fail" { c++ } END { print c + 0 }')
+    if [ "$failed" -gt 0 ]; then
+        echo "check-ci: no-wait state=red"
+        red_exit 1 0
+    fi
+    pend=$(printf '%s\n' "$rows" | awk -F'\t' 'tolower($2) != "coderabbit" && $1 != "pass" && $1 != "skipping" && $1 != "fail" && $1 != "cancel" && NF { n++; names = names (n > 1 ? ", " : "") $2 } END { if (n) print n " pending (" names ")" }')
+    [ -z "$pend" ] || _no_wait_pending "$pend"
+}
+
+if [ "$NO_WAIT" -eq 1 ]; then no_wait_round; else watch_round; fi
 
 if [ "$SETTLE" -gt 0 ]; then
     settle_for=$SETTLE
@@ -1915,5 +1961,6 @@ if [ "$head1" != "$head0" ]; then
 fi
 
 _not_gating_report
+[ "$NO_WAIT" -ne 1 ] || echo "check-ci: no-wait state=green"
 echo "check-ci: all checks green + $thread_summary (PR #$num @ $head0)$(_cbg_note)"
 exit 0

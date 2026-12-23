@@ -6,20 +6,20 @@ argument-hint: "[--vault <path>] [--dry-run]"
 
 # roadmap-clips — cross-source roadmap synthesis
 
-You turn the luna vault's scattered actionable signal into ONE sequenced
+You turn the luna vault's scattered actionable signal into one sequenced
 roadmap note in `60-Maps/`. You **propose** — you never auto-file Jira tickets
 and never restructure the vault (same contract as `/synthesize-clips`).
 
 Deterministic collection lives in `tools/roadmap-aggregate.mjs` (read-only,
 no network). You do the judgement work: cluster, sequence, map to tools, dedup
-candidate tickets against open Jira. **NEVER headless:** invoke the tool and the
+candidate tickets against open Jira. **Never headless:** invoke the tool and the
 Jira CLI with the `Bash` tool only — no headless / print-mode claude invocations.
 
 ## Inputs
 
 `$ARGUMENTS` (all optional): `[--vault <path>] [--dry-run]`.
 - `--vault <path>` — luna vault root. Default `$HOME/Documents/luna`.
-- `--dry-run` — do everything EXCEPT the final write; print the roadmap to
+- `--dry-run` — do everything except the final write; print the roadmap to
   stdout instead.
 
 ## Steps
@@ -57,7 +57,7 @@ cache that `/jira-init` writes (not a secret — project keys + issue types):
 `~/.cache/himmel-cli/jira/metadata.json` (POSIX) /
 `%LOCALAPPDATA%/himmel-cli/jira/metadata.json` (Windows).
 
-If the cache is missing or has no projects, **SKIP this step**: emit no Jira
+If the cache is missing or has no projects, **skip this step**: emit no Jira
 candidate list and mark every candidate `(new)` — i.e. vault-only proposals
 (a user who doesn't track this work in Jira gets no spurious ticket
 suggestions). Otherwise, for each tracked project KEY, fetch open issues (one
@@ -67,9 +67,9 @@ node scripts/jira/dist/index.js list --project <KEY> --status "To Do,In Progress
 ```
 For each theme you'd propose as a ticket, compare its title against the open
 summaries across all tracked projects. If an open issue clearly already covers
-it, mark the candidate `already-tracked: <KEY>` and EXCLUDE it from the
+it, mark the candidate `already-tracked: <KEY>` and exclude it from the
 "propose to file" list. Only genuinely-new work reaches the candidate list.
-**Do NOT create tickets** — that is the operator's call (and an external write
+**Do not create tickets** — that is the operator's call (and an external write
 the auto-mode classifier gates).
 
 ### 5. Write the roadmap note (skip entirely under `--dry-run` — print instead)

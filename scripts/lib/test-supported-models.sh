@@ -90,7 +90,7 @@ expect_rc "whitespace-only model exits 0" 0
 expect_silent "whitespace-only model silent"
 
 echo "== normalization, aliases, and provider slugs =="
-for m in opus sonnet haiku fable OPUS "opus[1m]" "claude-opus-5-5[1m]" "CLAUDE-SONNET-5-5" "anthropic/claude-opus-5.5" "anthropic/claude-haiku-5.5"; do
+for m in opus sonnet haiku fable OPUS "opus[1m]" "claude-opus-5-5[1m]" "CLAUDE-SONNET-5-5" "CLAUDE-SONNET-5-6" "anthropic/claude-sonnet-5.6" "anthropic/claude-opus-5.5" "anthropic/claude-haiku-5.5"; do
   run_sh check --model "$m"
   expect_rc "normalized $m passes" 0
   expect_silent "normalized $m silent"
@@ -98,9 +98,12 @@ done
 run_sh resolve --model "anthropic/claude-sonnet-5.5"
 expect_rc "resolve openrouter slug exits 0" 0
 expect_eq "resolve openrouter slug returns canonical id" "claude-sonnet-5-5"
+run_sh resolve --model "anthropic/claude-sonnet-5.6"
+expect_rc "resolve Sonnet 5.6 openrouter slug exits 0" 0
+expect_eq "resolve Sonnet 5.6 openrouter slug returns canonical id" "claude-sonnet-5-6"
 run_sh resolve --model "opus[1m]"
 expect_rc "resolve alias[1m] exits 0" 0
-expect_eq "resolve alias[1m] returns canonical id" "claude-opus-5-5"
+expect_eq "resolve alias[1m] returns canonical id" "claude-opus-5-6"
 
 echo "== lane restriction (I6 / R7 unit) =="
 for m in claude-fable-5-1 anthropic/claude-fable-5.1; do
@@ -120,10 +123,10 @@ done
 
 echo "== nearest supported model (Steps A, B, C, D) =="
 for pair in \
-  "claude-opus-5=claude-opus-5-5" \
-  "claude-opus-4-8=claude-opus-5-5" \
-  "claude-opus-4-7-20260101=claude-opus-5-5" \
-  "claude-sonnet-4-6=claude-sonnet-5-5" \
+  "claude-opus-5=claude-opus-5-6" \
+  "claude-opus-4-8=claude-opus-5-6" \
+  "claude-opus-4-7-20260101=claude-opus-5-6" \
+  "claude-sonnet-4-6=claude-sonnet-5-6" \
   "claude-haiku-4-5=claude-haiku-5-5" \
   "gpt-5.6-sol=gpt-6.2-sol" \
   "gpt-5.6-terra=gpt-6.1-terra" \

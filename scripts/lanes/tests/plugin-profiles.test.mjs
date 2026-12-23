@@ -91,7 +91,7 @@ for (const tail of SUITE_TAILS) {
   });
 }
 
-const BUS_PROFILES = ['worker-impl', 'maintainer-hooks', 'worker-eval', 'worker-docs', 'worker-bus', 'worker-vm', 'worker-e2e'];
+const BUS_PROFILES = ['worker-impl', 'maintainer-hooks', 'worker-eval', 'worker-docs', 'worker-bus', 'worker-vm', 'worker-e2e', 'worker-gcp'];
 const BUS_TOOL_ALLOW = ['mcp__himmel-bus__send', 'mcp__plugin_himmel-bus_himmel-bus__send', 'mcp__himmel-bus__read', 'mcp__plugin_himmel-bus_himmel-bus__read'];
 const busAllow = (name) => (BUS_PROFILES.includes(name) ? BUS_TOOL_ALLOW : []);
 const expectedAllow = (name) => [...REG.gateAllow, ...busAllow(name)];
@@ -362,7 +362,7 @@ test('CLI arg parsing: unknown/dangling args die instead of being silently ignor
 });
 
 const LEAN = 'lean-skills@himmel';
-const NATIVE_DROP_PROFILES = ['worker-impl', 'maintainer-hooks', 'worker-eval','worker-bus', 'worker-vm', 'worker-e2e', 'code', 'code-ui'];
+const NATIVE_DROP_PROFILES = ['worker-impl', 'maintainer-hooks', 'worker-eval','worker-bus', 'worker-vm', 'worker-e2e', 'worker-gcp', 'code', 'code-ui'];
 
 test('a native worker drops lean-skills, an openrouter worker keeps it', () => {
   for (const name of NATIVE_DROP_PROFILES) {
@@ -616,7 +616,7 @@ const DESIGN_ADDONS = {
   'design-3d': ['threejs-skills@himmel'],
   'design-imagegen': ['taste-skill-core@himmel', 'ai-image-prompts@himmel', 'higgsfield-skills@himmel', 'higgsfield-prompting@himmel'],
   'design-a11y': ['platform-design-skills@himmel'],
-  'design-diagram': ['diagram-design@himmel', 'builder-visual@himmel'],
+  'design-diagram': ['diagram-design@himmel', 'archify@himmel', 'builder-visual@himmel'],
   'design-slides': ['frontend-slides@himmel'],
   'design-reference': ['taste-skill-core@himmel', 'design-dna@himmel', 'anydesign@himmel', 'anthropic-design-skills@himmel',
     'popular-web-designs@himmel', 'design-md@himmel', 'hermes-artifact-design@himmel'],
@@ -638,7 +638,7 @@ test('each design add-on profile enables its set on base, never the design core 
   }
 });
 
-test('creative is the design core plus the imagegen, motion, 3d, diagram and slides add-ons: 27 plugins, a T3 instance', () => {
+test('creative is the design core plus the imagegen, motion, 3d, diagram and slides add-ons: 28 plugins, a T3 instance', () => {
   const kit = ['design-imagegen', 'design-motion', 'design-3d', 'design-diagram', 'design-slides'];
   const spec = REG.profiles.creative;
   assert.ok(spec, 'profile creative missing');
@@ -648,7 +648,7 @@ test('creative is the design core plus the imagegen, motion, 3d, diagram and sli
   assert.deepEqual([...spec.enable].sort(), [...want].sort());
   assert.equal(new Set(spec.enable).size, spec.enable.length, 'no duplicate enable ids');
   const on = Object.entries(resolveProfile(REG, 'creative', { installed: [] }).enabledPlugins).filter(([, v]) => v).map(([id]) => id);
-  assert.equal(on.length, 27, on.join(' '));
+  assert.equal(on.length, 28, on.join(' '));
   for (const id of [...want, ...REG.base]) assert.ok(on.includes(id), `creative must enable ${id}`);
   const list = spawnSync(process.execPath, [join(dirname(fileURLToPath(import.meta.url)), '..', 'plugin-profiles.mjs'), '--list'], { encoding: 'utf8' });
   assert.ok(list.stdout.split('\n').includes('creative'), 'provider-instances.sh derives claudeAgent_creative from --list');
@@ -1893,7 +1893,7 @@ test('vmLaunch is restricted to worker-vm', () => {
 
 test('worker family keeps the floor, and keeps lean-skills only on worker-docs on native', () => {
   const workers = Object.keys(REG.profiles).filter((n) => n.startsWith('worker-'));
-  assert.deepEqual(workers.sort(), ['worker-bus', 'worker-docs', 'worker-e2e', 'worker-eval', 'worker-impl', 'worker-vm']);
+  assert.deepEqual(workers.sort(), ['worker-bus', 'worker-docs', 'worker-e2e', 'worker-eval', 'worker-gcp', 'worker-impl', 'worker-vm']);
   for (const name of workers) {
     const p = resolveProfile(REG, name, { installed: [] }).enabledPlugins;
     for (const id of REG.floor) assert.equal(p[id], true, `${name}: ${id}`);

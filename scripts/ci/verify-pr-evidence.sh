@@ -91,7 +91,7 @@ remedy = {
     'tool': 'restore pinned tools, disk scratch, sandbox and opened-file tracing',
     'secret-output': 'remove sensitive output from the demonstration',
     'claim': 'check the final claim and driver exit',
-    'control': 'check the negative control and its # mutate: path:line header',
+    'control': 'check the negative control and its # mutate: path::text (or path:line) header',
 }
 
 

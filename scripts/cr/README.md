@@ -32,7 +32,7 @@ bash "$HIMMEL_REPO/scripts/cr/pr-check-prepublish.sh" check --title-file <title>
 
 Fix any failures. If evidence is required, the check runs the driver through
 `scripts/evidence/verify.py`. A driver the PR adds or edits carries
-`# verify: <class>` and `# mutate: <path>:<line>` header lines, naming a changed
+`# verify: <class>` and `# mutate: <path>::<text>` (or `<path>:<line>`) header lines, naming a changed
 line whose removal breaks the claim; `--mutate` is retired and exits 2. When
 review is due, collect the findings on the local commit.
 

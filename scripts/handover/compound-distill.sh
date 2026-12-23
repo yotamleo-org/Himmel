@@ -119,8 +119,15 @@ CLAUDE="${COMPOUND_CLAUDE:-$(command -v claude 2>/dev/null)}"  # swallow-ok: emp
 [ -n "$CLAUDE" ] || { echo "compound-distill: claude is not on PATH" >&2; exit 1; }
 
 # launch-profile-ok: a tool-free summarizer (--tools ""), so no tool profile applies
+ROUTE_MJS="${COMPOUND_ROUTE_MJS:-$HERE/../lanes/route.mjs}"
+if ! route_out="$(node "$ROUTE_MJS" ask --kind draft --no-lanes)" \
+  || ! ROUTED_MODEL="$(printf '%s' "$route_out" | node -e 'const v=JSON.parse(require("fs").readFileSync(0,"utf8"))[process.argv[1]];if(!v)process.exit(1);process.stdout.write(String(v))' alias)"; then
+  echo "compound-distill: route.mjs gave no model, no claude call" >&2
+  exit 1
+fi
+
 "$CLAUDE" -p "Distill the week from the input on stdin. Reply with the JSON object only." \
-  --model sonnet --output-format json --permission-mode plan --tools "" \
+  --model "$ROUTED_MODEL" --output-format json --permission-mode plan --tools "" \
   < "$WORK/input.txt" > "$WORK/envelope.json" 2> "$WORK/claude.err"
 rc=$?
 if [ "$rc" -ne 0 ]; then

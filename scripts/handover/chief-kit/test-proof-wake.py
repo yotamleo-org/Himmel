@@ -620,11 +620,15 @@ class Readers(Fixture):
         self.assertIn('read-failed %s' % rid, err)
 
     def test_invalid_calendar_due_isolated(self):
-        bad = self.row(text='a due that is no calendar day', due='2026-02-30')
+        bad = self.row(text='a due that is no calendar day')
+        ledger = self.bucket / 'owed.jsonl'
+        row = json.loads(ledger.read_text())
+        row['due'] = '2026-02-30'
+        ledger.write_text(json.dumps(row) + '\n')
         good = self.wake_row('now')
         groups, err = self.fired()
-        self.assertEqual(self.ids(groups), [good], 'one row with an impossible due leaves the other rows alone')
-        self.assertIn('read-failed %s' % bad, err)
+        self.assertEqual(self.ids(groups), [bad, good])
+        self.assertNotIn('read-failed', err)
 
     def test_read_budget_bounds_a_pass(self):
         rids = [self.wake_row('run:nightly.yml') for _ in range(3)]
@@ -648,13 +652,17 @@ class Readers(Fixture):
     def test_legacy_due_notifies_only(self):
         self.owe('add', '--chief', 'c', '--kind', 'step', '--key', 'ACME-9150', '--text', 'a legacy row',
                  '--metadata', json.dumps({'actor': 'proof', 'due': '2026-11-20', 'action': 'next-step'}))
+        ledger = self.bucket / 'owed.jsonl'
+        row = json.loads(ledger.read_text())
+        row.pop('proof_wake')
+        row['due'] = '2099-12-31'
+        ledger.write_text(json.dumps(row) + '\n')
         self.assertEqual(self.ids(self.fired()[0]), [])
 
-    def test_keep_next_step_fires_as_date(self):
+    def test_keep_next_step_fires_in_queue_order(self):
         past = self.row(text='a KEEP step', due='2026-12-01')
         future = self.row(text='a later KEEP step', due='2026-12-20')
-        self.assertEqual(self.ids(self.fired()[0]), [past])
-        self.assertNotIn(future, self.ids(self.fired()[0]))
+        self.assertEqual(self.ids(self.fired()[0]), [past, future])
 
     def test_a_staged_row_is_flagged_and_listed(self):
         rid = self.wake_row('now', text='run it on a fresh test VM')
@@ -884,7 +892,7 @@ class Sweep(Fixture):
         self.add('verify the next nightly run between 2026-12-08 and 2026-12-10')
         self.add('verify the next nightly run between 2026-12-08 and 2026-12-10', due='2026-12-09')
         got = [(r['disposition'], r['arg']) for r in self.rows()]
-        self.assertEqual(got, [('unparsed', ''), ('unparsed', ''), ('wake', 'date:2026-12-09')])
+        self.assertEqual(got, [('unparsed', ''), ('unparsed', ''), ('unparsed', '')])
 
     def test_sweep_row_holding_a_wake_is_unparsed(self):
         self.add('the live proof')

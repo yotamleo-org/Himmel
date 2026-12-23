@@ -265,5 +265,5 @@ export function walk(opts: WalkOpts = {}): WalkResult {
 export function ancestorValue(name: string, opts: Omit<WalkOpts, 'hostNsPath' | 'disable'> = {}): string | null {
   const procRoot = opts.procRoot ?? '/proc';
   if (!existsSync(procRoot)) return null;
-  return climb(procRoot, opts.pid ?? selfPid(procRoot)).farthestEnv?.get(name) ?? null;
+  return climb(procRoot, opts.pid ?? selfPid(procRoot), opts.markers).farthestEnv?.get(name) ?? null;
 }

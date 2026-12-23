@@ -13,7 +13,7 @@ skip=0
 for arg in "$@"; do
     if [ "$skip" -eq 1 ]; then skip=0; continue; fi
     case "$arg" in
-        --only) skip=1 ;;
+        --only|--max) skip=1 ;;
         -*) ;;
         *) has_branch=1 ;;
     esac

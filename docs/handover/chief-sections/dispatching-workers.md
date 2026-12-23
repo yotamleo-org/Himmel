@@ -368,7 +368,7 @@ Set `effort` on every Opus call (an unset effort inherits the session's): `mediu
 higher effort needs its row's next rung by a step line, not an `EFFORT:` line. A call that names
 the effort of its own agent's `effort:` frontmatter, such as `judge` at `medium`, matches that agent's row.
 
-A `general-purpose`, `claude` (the catch-all) or untyped helper defaults to `sonnet` (Sonnet 5.5). Dispatched
+A `general-purpose`, `claude` (the catch-all) or untyped helper defaults to `sonnet` (Sonnet 5.6). Dispatched
 on an Opus model with no escalation line (`TIER: <reason>` or `ESCALATION: <reason>`
 in its prompt), `guard-agent-model.sh` denies it and names `model: sonnet`; the
 reason must pass the same length and placeholder test as `ESCALATION:`. The types
@@ -420,7 +420,7 @@ The rules:
    thread and an upstream repo to judge a proposal cost 7.70 $-eq on Opus with
    no `TIER:` line (2026-11-04). Opus stays for the one hard call.
 
-A native worker launched with no model runs `claude-sonnet-5-5`; a named Opus launch needs its Tier line, and a
+A native worker launched with no model runs `claude-sonnet-5-6`; a named Opus launch needs its Tier line, and a
 release manager runs at `medium` (`HIMMEL_RM_EFFORT` overrides) and a `--judge` launch at `medium` unless its brief
 carries an Effort exception line (`HIMMEL_CONSOLE_JUDGE_EFFORT` overrides). A judge brief generated before 2026-11-30
 has no such line: launch a trust-path or hooks judge from one with `HIMMEL_CONSOLE_JUDGE_EFFORT=high`.
@@ -485,16 +485,18 @@ pasted into the brief. Detail:
 - On the native lane, a standard-context launch of a model in the Sonnet 5.0
   to 5.9 range (`headed-arm-worker.sh` matches the id by prefix, so the plain,
   unnumbered id counts too) takes the profile's `sonnetAutocompact` as its ceiling
-  (`worker-impl` and `worker-eval`: `850000`) and the profile's
+  (`worker-impl` and `worker-eval`: `400000`) and the profile's
   `sonnetContextGuard` as its default context guard (both: compaction). A
-  standard-context launch of an Opus 5.5 model on the
-  native lane takes `opusAutocompact` (every `worker-*` profile: `850000`),
+  standard-context launch of an Opus 5.6 model on the
+  native lane takes `opusAutocompact` (every `worker-*` profile: `400000`),
   `opusContextGuard` (compaction) and `opusContextShare`
-  (`87`, a deny at 740000 tokens), so launch Opus workers **without**
+  (`70`, a deny at 280000 tokens). If the handover root cannot resolve or
+  `.context-defaults-off` exists there, the fallback is 850000 with share 87.
+  Launch Opus workers **without**
   `WORKER_SESSION_CONTEXT=1m` and without a Context line. An explicit
   `--context-guard` (including `none`) wins over that default. A profile with
   `contextMode` `1m` runs at `1m`; no committed profile
-  declares it, and `design` is `standard` / `200000` (`400000` on a native Opus 5.5 or Sonnet 5.5).
+  declares it, and `design` is `standard` / `200000` (`400000` on a native Opus 5.6 or Sonnet 5.6).
   Pick the profile by the work: `design` and `creative` (marked UI-only in
   [`profiles-catalog.md`](../../profiles-catalog.md)) are for UI, visuals and media.
   A Minerva spec or plan runs on `worker-docs`, `antigravity_worker` or plain `codex`
@@ -507,7 +509,7 @@ pasted into the brief. Detail:
   5.0 to 5.9 range, `worker-impl` or `worker-eval`), `ab_arm` is refused by the
   wrapper and up front by `gen-briefs`, so run the A/B arm on a profile without
   one, for example `worker-docs`. The wrapper also refuses it on a 1m context. On
-  an Opus 5.5 launch the A/B arm skips the Opus fields and runs at its own ceiling.
+  an Opus 5.6 launch the A/B arm skips the Opus fields and runs at its own ceiling.
 
 **Repo map (off by default).** Set `WORKER_SESSION_REPO_MAP=1` in the launching shell and
 a profiled worker's system prompt starts with a repo map: the files of

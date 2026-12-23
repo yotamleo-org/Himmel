@@ -2646,6 +2646,46 @@ fi
 rm -rf "$t" "$c46_proj"
 unset HIMMEL_DOCTOR_PROJECT_CLAUDE_DIR c46_proj
 
+echo "== C148: a Codex hook entry that lost its approval is reported =="
+t="$(mktemp -d -t c148.XXXXXX)" || { echo "FATAL: C148 setup mktemp failed" >&2; exit 1; }
+# shellcheck source=tests/testlib-codex-hook-stub.sh
+. "$REPO_ROOT/scripts/tests/testlib-codex-hook-stub.sh"
+codex_stub_make "$t/codex"
+c148_cmd='bash run-hook.sh --sandbox block-git-stash.sh+block-destructive-commands.sh'
+c148_plug="$(codex_stub_hook plugin himmel-ops@himmel trusted stop:0:0 'bash /x/pin.sh')"
+codex_stub_home "$t/ok" "$(codex_stub_hook project - trusted pre_tool_use:0:0 "$c148_cmd")" "$c148_plug"
+codex_stub_home "$t/stale" "$(codex_stub_hook project - modified pre_tool_use:0:0 "$c148_cmd")" "$c148_plug"
+codex_stub_home "$t/plugin" "$(codex_stub_hook project - trusted pre_tool_use:0:0 "$c148_cmd")" \
+    "$(codex_stub_hook plugin himmel-ops@himmel untrusted stop:0:0 'bash /x/pin.sh')"
+c148_run() { CODEX_HOME="$t/$1" DOCTOR_CODEX_BIN="${2:-$t/codex}" bash "$DOC" --root "$REPO_ROOT" --only C148 --no-color 2>&1; }
+rc=0; out="$(c148_run stale)" || rc=$?
+if [ "$rc" -eq 1 ] && grepq "$out" 'FAIL C148-codex-hook-trust' \
+    && grepq "$out" -F 'entry pre_tool_use:0:0 (modified, matcher Bash): block-git-stash.sh block-destructive-commands.sh' \
+    && grepq "$out" -F 'run /hooks, review and approve'; then
+    pass "C148 a stale project approval is a FAIL naming the entry, its guards and the fix"
+else
+    fail "C148 stale -> rc=$rc $out"
+fi
+rc=0; out="$(c148_run ok)" || rc=$?
+if [ "$rc" -eq 0 ] && grepq "$out" 'OK   C148-codex-hook-trust'; then
+    pass "C148 control: the same home with the right approval is OK"
+else
+    fail "C148 control -> rc=$rc $out"
+fi
+rc=0; out="$(c148_run plugin)" || rc=$?
+if [ "$rc" -eq 0 ] && grepq "$out" 'WARN C148-codex-hook-trust' && grepq "$out" -F 'himmel-ops@himmel stop:0:0 (untrusted' \
+    && ! grepq "$out" 'OK   C148'; then
+    pass "C148 an unapproved himmel plugin entry is a WARN"
+else
+    fail "C148 plugin -> rc=$rc $out"
+fi
+rc=0; out="$(c148_run ok "$t/no-such-codex")" || rc=$?
+if [ "$rc" -eq 0 ] && grepq "$out" 'INFO C148-codex-hook-trust: not checked' && ! grepq "$out" 'OK   C148'; then
+    pass "C148 with no codex says it did not check, never OK"
+else
+    fail "C148 no codex -> rc=$rc $out"
+fi
+rm -rf "$t"
 
 rm -rf "${c40_t:-}"
 if [ "$failures" -eq 0 ]; then echo "ALL PASS"; exit 0; else echo "$failures FAILURE(S)"; exit 1; fi

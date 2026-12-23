@@ -232,6 +232,7 @@ case "$verb" in
                     "${STUB_STATE-OPEN}" "$nwo" "${STUB_NUM:-77}" "${STUB_NUM:-77}" "${STUB_SHA-abc123def456}" "${STUB_BASE-main}" "${STUB_HEAD_BRANCH-feat/stub-head}"
                 gh_hint ;;
             "state,url,number,headRefOid,baseRefName,isCrossRepository,headRefName")
+                if [ -n "${STUB_STATE_SECOND:-}" ] && [ "$(grep -c 'isCrossRepository,headRefName' "$GH_LOG")" -gt 1 ]; then STUB_STATE="$STUB_STATE_SECOND"; fi
                 if [ "${STUB_META_5FIELD:-0}" = "1" ]; then
                     printf '%s|https://github.com/%s/pull/%s|%s|%s|%s' \
                         "${STUB_STATE-OPEN}" "$nwo" "${STUB_NUM:-77}" "${STUB_NUM:-77}" "${STUB_SHA-abc123def456}" "${STUB_BASE-main}"
@@ -265,6 +266,9 @@ case "$verb" in
                 # whose body records none is refused (exit 26), and most cases are bare merges.
                 printf '%s' "${STUB_PR_BODY-Remaining: the next slice}"
                 exit "${STUB_BODY_RC:-0}" ;;
+            autoMergeRequest)
+                [ "${STUB_AUTOMERGE_FAIL:-0}" = "1" ] && { echo "gh: auto-merge query failed" >&2; exit 1; }
+                printf '{"autoMergeRequest":%s}' "${STUB_AUTOMERGE_JSON:-null}" | jq -r "$jqexpr" ;;
             "mergeStateStatus,reviewDecision")
                 [ "${STUB_POLICY_FAIL:-0}" = "1" ] && { echo "gh: policy query failed" >&2; exit 1; }
                 printf '%s|%s' "${STUB_MERGE_STATE-CLEAN}" "${STUB_REVIEW_DECISION-}" ;;
@@ -312,7 +316,8 @@ case "$verb" in
                 # red, to find a `Fixes-main-red:` declaration. Real jq through
                 # the script's own --jq.
                 [ "${STUB_COMMITS_FAIL:-0}" = "1" ] && { echo "gh: commits failed" >&2; exit 1; }
-                printf '%s' "${STUB_PR_COMMITS_JSON:-{\"commits\":[]\}}" | jq -r "$jqexpr" ;;
+                dflt_commits='{"commits":[]}'
+                printf '%s' "${STUB_PR_COMMITS_JSON:-$dflt_commits}" | jq -r "$jqexpr" ;;
             comments)
                 # After-report pending marker: the wrapper pipes
                 # this raw JSON through a REAL jq --arg pass (gh's own --jq
@@ -419,6 +424,11 @@ case "$verb" in
         [ "${STUB_MERGE_BASE_MODIFIED:-0}" = "1" ] && { echo "GraphQL: Base branch was modified. Review and try the merge again. (mergePullRequest)" >&2; exit 1; }
         [ "${STUB_MERGE_FAIL:-0}" = "1" ] && { echo "merge conflict / head moved" >&2; exit 1; }
         # STUB_MERGE_SNAPSHOT=1: copy the status-events rows as they stand when the merge call runs.
+        [ -z "${STUB_MERGE_HOOK:-}" ] || STUB_MERGE_HOOK='' bash "$STUB_MERGE_HOOK" "$(dirname "$0")/.." >/dev/null 2>&1
+        if [ -n "${STUB_LOCK_PROBE:-}" ]; then
+            ( . "$(dirname "$0")/../scripts/lib/flock.sh"; exec 9>>"$(git rev-parse --path-format=absolute --git-common-dir)/merge-on-green.owner-repo.77.lock"
+              if himmel_flock -n 9; then echo free; else echo held; fi ) > "$GH_LOG.lock"
+        fi
         [ "${STUB_MERGE_SNAPSHOT:-0}" != "1" ] || cp "$TICKET_STATUS_STATE_DIR/status-events.jsonl" "$GH_LOG.rows-at-merge" 2>/dev/null || : > "$GH_LOG.rows-at-merge"
         # STUB_MERGE_KILL=before|after: SIGKILL the outermost merge-on-green.sh below the suite before the merge lands / right after it did.
         if [ "${STUB_MERGE_KILL:-}" = "before" ] || [ "${STUB_MERGE_KILL:-}" = "after" ]; then
@@ -3103,6 +3113,99 @@ assert_audit_lacks "7474-c: the anchor was not fast-forwarded" "ANCHOR fast-forw
 tp_mint --trust-reviewed judge-N9 77 "$GO_SHA"
 MOG_ANCHOR_BEHIND=1 STUB_PR_FILES_JSON='[{"filename":"README.md"}]' \
     tp_run 0 "3895-f10: anchor behind origin, non-trust PR → merged (unchanged)"
+rm -f "$TP_GO/77.$GO_SHA"
+
+LK_REPO="$MOG_SUITE_TMP/lk-repo"; git init -q "$LK_REPO"
+LK_FILE="$LK_REPO/.git/merge-on-green.owner-repo.77.lock"
+ST_CP="$HOME/.himmel/state/cp"; mkdir -p "$ST_CP"
+lk_run() { MOG_CWD="$LK_REPO" run_mog "$@"; }
+lk_free() { ( . "$SCRIPT_DIR/../lib/flock.sh"; exec 9>>"$1"; himmel_flock -n 9 ); }
+lk_merges() { if [ "$(grep -c '^pr merge ' "$LAST_GH_LOG")" -eq "$1" ]; then pass; else fail "$2"; fi; }
+
+# shellcheck disable=SC1091
+. "$SCRIPT_DIR/../lib/flock.sh"
+exec 6>>"$LK_FILE"; himmel_flock -n 6 || fail "lk1: setup: cannot take the lock"
+lk_run 28 "lk1: another process holds the PR's lock → exit 28"
+no_merge_call "lk1: no merge call"
+assert_audit_has "lk1: audited" "SKIPPED reason=press-held"
+lk_run 0 "lk5: a dry run while the lock is held runs its gates and exits as before" -- --dry-run
+assert_audit_has "lk5: DRYRUN recorded" "DRYRUN would-merge"
+exec 6>&-
+
+lk2_hook="$MOG_SUITE_TMP/lk2-second.sh"
+cat > "$lk2_hook" <<'EOF'
+#!/usr/bin/env bash
+bash "$1/scripts/handover/merge-on-green.sh" >"$1/second.out" 2>&1
+echo $? >"$1/second.rc"
+EOF
+lk2_station="$MOG_SUITE_TMP/lk2-station.sh"
+printf '#!/usr/bin/env bash\necho $$ >"%s"\nexec sleep 20\n' "$MOG_SUITE_TMP/lk2-station.pid" > "$lk2_station"; chmod +x "$lk2_station"
+lk2_setup() { printf '#!/usr/bin/env bash\nexit 1\n' > "$1/bin/systemd-run" && chmod +x "$1/bin/systemd-run"; }
+MOG_STATION="$lk2_station" MOG_ANCHOR_SETUP=lk2_setup STUB_NWO=yotamleo-org/Himmel STUB_MERGE_HOOK="$lk2_hook" \
+    lk_run 0 "lk2: two real presses of one PR: the first merges"
+if [ "$(cat "$LAST_TMP/second.rc" 2>/dev/null)" = 28 ]; then pass; else fail "lk2: the second press did not exit 28 ($(cat "$LAST_TMP/second.rc" 2>/dev/null): $(cat "$LAST_TMP/second.out" 2>/dev/null))"; fi
+lk_merges 1 "lk2: one merge call"
+if [ "$(grep -c 'MERGED repo=' "$LAST_AUDIT")" -eq 1 ]; then pass; else fail "lk2: the post-merge steps did not run exactly once ($(cat "$LAST_AUDIT"))"; fi # read-sink-ok: the audit log this suite set up
+for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$MOG_SUITE_TMP/lk2-station.pid" ] && break; sleep 0.2; done
+lk2_pid=$(cat "$MOG_SUITE_TMP/lk2-station.pid" 2>/dev/null)
+if [ -n "$lk2_pid" ] && kill -0 "$lk2_pid" 2>/dev/null; then pass; else fail "lk2: the background station stub is not running, so the lock check proves nothing"; fi
+if lk_free "$LK_REPO/.git/merge-on-green.yotamleo-org-Himmel.77.lock"; then pass; else fail "lk2: the lock is still held after the first press exited"; fi
+[ -z "$lk2_pid" ] || kill "$lk2_pid" 2>/dev/null
+
+STUB_STATE_SECOND=MERGED lk_run 0 "lk3: the PR is MERGED by the time the lock is taken → already merged" -- --go "$LK_REPO/77.abc123def456"
+assert_audit_has "lk3: the not-open exit" "NOOP reason=pr-not-open state=MERGED"
+assert_err_has "lk3: says already merged" "already merged"
+no_merge_call "lk3: no merge call"
+assert_clear_not_invoked "lk3: no post-merge step"
+
+STUB_AUTOMERGE_JSON='{"enabledAt":"2026-12-22T00:00:00Z"}' lk_run 28 "lk4: GitHub auto-merge is armed → exit 28"
+no_merge_call "lk4: no merge call"
+assert_audit_has "lk4: audited" "SKIPPED reason=auto-merge-armed"
+STUB_AUTOMERGE_FAIL=1 lk_run 28 "st4: the auto-merge state cannot be read → exit 28"
+no_merge_call "st4: no merge call"
+st5_gate="$MOG_SUITE_TMP/go-gate-nostop.sh"
+sed 's/^go_stop_file() {$/go_stop_file_gone() {/' "$SCRIPT_DIR/../lib/go-gate.sh" > "$st5_gate"
+GO_GATE_SRC="$st5_gate" lk_run 28 "st5: go_stop_file is not loaded → exit 28"
+no_merge_call "st5: no merge call"
+
+: > "$ST_CP/off.merge"
+lk_run 28 "st1: off.merge → exit 28"
+no_merge_call "st1: no merge call"
+assert_err_has "st1: names the file" "$ST_CP/off.merge"
+assert_audit_has "st1: audited by the file's name" "SKIPPED reason=off.merge"
+lk_run 0 "st1: a dry run with off.merge exits as before" -- --dry-run
+assert_audit_has "st1: the dry run still answers" "DRYRUN would-merge"
+assert_err_has "st1: the dry run names the file" "$ST_CP/off.merge"
+rm -f "$ST_CP/off.merge"
+st_late="$MOG_SUITE_TMP/st-late"; mkdir -p "$st_late"; : > "$st_late/off.merge"
+STUB_LAND_FROM="$st_late" STUB_LAND_TO="$ST_CP" lk_run 28 "st1: off.merge appearing before the merge call → exit 28"
+no_merge_call "st1: late: no merge call"
+rm -f "$ST_CP/off.merge"
+
+: > "$ST_CP/off.pr-77"
+lk_run 28 "st2: a hand press on a PR with off.pr-77 → exit 28"
+no_merge_call "st2: no merge call"
+assert_err_has "st2: names the file" "$ST_CP/off.pr-77"
+rm -f "$ST_CP/off.pr-77"; : > "$ST_CP/off.pr-78"
+lk_run 0 "st2: another PR's stop file does not stop it"
+rm -f "$ST_CP/off.pr-78"
+lk_run 0 "st2: with the file gone → merged"
+
+for st_name in merge pr-77; do
+    st_late="$MOG_SUITE_TMP/st3-$st_name"; mkdir -p "$st_late"; : > "$st_late/off.$st_name"
+    STUB_PR_TITLE='fix(x): [ACME-1] restart' STUB_LAND_FROM="$st_late" STUB_LAND_TO="$ST_CP" STUB_LAND_ON_CHECKS=1 \
+        STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=1 \
+        lk_run 28 "st3: off.$st_name appearing during the wait for a restarted check → exit 28"
+    lk_merges 1 "st3 ($st_name): only the refused merge call"
+    assert_audit_has "st3 ($st_name): the wait ran" "RESTART-PROBE result=restart"
+    assert_status_row "st3 ($st_name): the restart row records the stop" '.event == "merge-restart" and .result == "stop-refused"'
+    rm -f "$ST_CP/off.$st_name"
+done
+
+tp_mint --trust-reviewed judge-N9 77 "$GO_SHA"
+MOG_ANCHOR_BEHIND=1 STUB_LOCK_PROBE=1 tp_run 0 "lk6: after the anchor fast-forward restart the lock is taken again"
+assert_audit_has "lk6: the restart happened" "ANCHOR fast-forwarded"
+if [ "$(cat "$LAST_GH_LOG.lock" 2>/dev/null)" = held ]; then pass; else fail "lk6: the lock was not held at the merge call ($(cat "$LAST_GH_LOG.lock" 2>/dev/null))"; fi
 rm -f "$TP_GO/77.$GO_SHA"
 
 MERGE_STATIC_RECHECK=1 STUB_NWO=other/repo STUB_TRUST_LIST_404=1 \

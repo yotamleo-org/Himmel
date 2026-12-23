@@ -734,7 +734,7 @@ if [ "$FORK_SET" -eq 0 ] && [ "$FIX_SET" -eq 0 ]; then
         0) ;;
         1)
             printf '%s\n' "$DISP_OUT" >&2
-            echo "go: refusing the GO for PR #$PR at $SHA - a Critical or Important finding has no valid disposition (above). A judge (or the chief, for an Important off a trust path) records one with cr-disposition.sh record, or the PR fixes it. No GO written." >&2
+            echo "go: refusing the GO for PR #$PR at $SHA - a Critical or Important finding has no valid disposition (above). A judge (or the chief, for an Important off a trust path) records one with cr-disposition.sh record, or the PR fixes it. A pushback needs a judge GO at this head ruling '<id>@<head> pushback-upheld' or 'pushback-fixed'. No GO written." >&2
             exit 9 ;;
         *)
             printf '%s\n' "$DISP_OUT" >&2
@@ -891,6 +891,16 @@ if [ "$FIX_SET" -eq 0 ]; then
         echo "go: warning - the GO is written but its verdict record was not persisted: ${GO_WV:-could not stage the evidence: the judge scratch root ${GO_SCRATCH:-is unavailable} was refused or unwritable (scripts/lib/himmel-tmp.sh refuses a RAM-backed or unreadable-type root and a HIMMEL_TMP_ROOT that is not an absolute disk path); set HIMMEL_TMP_ROOT to a disk directory and run go.sh again}" >&2
     fi
     [ -z "${GO_EVD:-}" ] || rm -rf "$GO_EVD"
+fi
+
+if [ "$FIX_SET" -eq 0 ] && [ "$FORK_SET" -eq 0 ]; then
+    # shellcheck source=scripts/lib/go-step-record.sh
+    # shellcheck disable=SC1091
+    if . "$HERE/../../lib/go-step-record.sh" 2>/dev/null; then
+        GO_STEP_TITLE=$("$GH_READ" pr view "$PR" --repo "$NWO" --json title --jq .title 2>/dev/null) || GO_STEP_TITLE=""  # swallow-ok: an unread title records no step
+        [ -z "$TRUST" ] || go_step_record_title "$GO_STEP_TITLE" "$PR" "$SHA" judge
+        go_step_record_title "$GO_STEP_TITLE" "$PR" "$SHA" go-signed
+    fi
 fi
 
 _go_deliver() {

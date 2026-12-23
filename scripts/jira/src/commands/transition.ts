@@ -1,3 +1,4 @@
+import { stripBacklog } from '../backlog.js';
 import type { Command } from 'commander';
 import { request } from '../client.js';
 import { browseLine } from '../browse-line.js';
@@ -17,14 +18,19 @@ import { defaultRoot, renderIssue, type MirrorIssue } from './mirror.js';
 import { DROP_ONLY, isDropClose, keepCheck, KeepRecordRefused, KeepUsage, openOnly } from './keep-gate.js';
 
 type TargetedTransition = JiraTransition & { to?: { name?: string } };
+const destination = (t: TargetedTransition) => t.to?.name ?? t.name;
+const isDone = (t: TargetedTransition) =>
+  t.name.toLowerCase() === 'done' || destination(t).toLowerCase() === 'done';
 
 export function findTransition(
   transitions: JiraTransition[],
   name: string,
+  destinationOnly = false,
 ): JiraTransition | undefined {
-  return transitions.find(
-    (t) => t.name.toLowerCase() === name.toLowerCase(),
-  );
+  const target = name.toLowerCase();
+  const action = transitions.find((t) => t.name.toLowerCase() === target);
+  if (!destinationOnly && action) return action;
+  return transitions.find((t: TargetedTransition) => t.to?.name?.toLowerCase() === target);
 }
 
 export class TransitionNotFound extends Error {
@@ -103,8 +109,8 @@ function openProofRows(key: string): string | undefined {
   return `open proof owed: ${open.map((r) => `${r.id} "${(r.text ?? '').replace(/\s+/g, ' ').trim()}"`).join('; ')}`;
 }
 
-function refuseOpenProof(key: string, target: string, exempt: boolean): void {
-  if (exempt || target.toLowerCase() !== 'done') return;
+function refuseOpenProof(key: string, match: TargetedTransition, exempt: boolean): void {
+  if (exempt || !isDone(match)) return;
   const owed = openProofRows(key);
   if (owed) throw new OpenProofRefused(`${key} stays open: ${owed}. Close each with its PROOF result, or bind the decision with --proof.`);
 }
@@ -130,16 +136,16 @@ export interface TransitionResult {
 export async function transitionIssue(
   key: string,
   status: string,
-  options: { version: boolean; recover?: boolean; ruling?: string; dryRun?: boolean; proofBound?: boolean; rehomeTo?: string; operatorWaive?: string; guarded?: boolean },
+  options: { version: boolean; destinationOnly?: boolean; beforePost?: () => Promise<void>; backlogLabel?: 'retain' | 'require-removal'; recover?: boolean; ruling?: string; dryRun?: boolean; proofBound?: boolean; rehomeTo?: string; operatorWaive?: string; guarded?: boolean },
   req: typeof request = request,
 ): Promise<TransitionResult> {
   const readStatus = () => req<{ key?: string; fields?: { status?: { name?: string; statusCategory?: { key?: string } } } }>('GET', `/issue/${key}?fields=status`);
   const before = options.recover ? await readStatus() : undefined;
   const already = before?.fields?.status?.name?.toLowerCase() === status.toLowerCase();
   const { transitions } = await req<{ transitions: JiraTransition[] }>('GET', `/issue/${key}/transitions`);
-  const match = findTransition(transitions, status) ?? (already ? { id: '', name: before?.fields?.status?.name ?? status } : undefined);
+  const match = findTransition(transitions, status, options.destinationOnly) ?? (already ? { id: '', name: before?.fields?.status?.name ?? status } : undefined);
   if (!match) throw new TransitionNotFound(status, transitions.map((t) => t.name));
-  refuseOpenProof(key, match.name, already || Boolean(options.proofBound));
+  refuseOpenProof(key, match, already || Boolean(options.proofBound));
   const drop = isDropClose(match);
   if ((options.ruling !== undefined || options.dryRun) && !drop) throw new KeepUsage(DROP_ONLY);
   let cleared: string | undefined;
@@ -155,7 +161,7 @@ export async function transitionIssue(
   for (const line of unfulfilledGuard(key, match, already, options)) console.log(line);
   if (options.dryRun) return { name: match.name, dryRun: true };
   let unstamped: string | undefined;
-  if (options.version && match.name.toLowerCase() === 'done') {
+  if (options.version && isDone(match)) {
     const fixVersions = (
       await req<{ fields: { fixVersions?: Array<{ name?: string }> } }>('GET', `/issue/${key}?fields=fixVersions`)
     ).fields.fixVersions;
@@ -184,13 +190,14 @@ export async function transitionIssue(
   let lost: Error | undefined;
   if (!already) {
     try {
+      await options.beforePost?.();
       await req('POST', `/issue/${key}/transitions`, { transition: { id: match.id } });
     } catch (e) {
       if (!options.recover || !isAmbiguous(e)) throw e;
       lost = e as Error;
     }
   }
-  const target = (match as TargetedTransition).to?.name ?? match.name;
+  const target = destination(match);
   let actual: string | undefined;
   let category: string | undefined;
   let labels: string[] = [];
@@ -209,6 +216,12 @@ export async function transitionIssue(
     );
   }
   writeJiraBreadcrumb(key);
+  if (options.backlogLabel !== 'retain') {
+    await stripBacklog(key, labels, req).catch((e: Error) => {
+      if (options.backlogLabel === 'require-removal') throw e;
+      console.error(`WARN ${key} transitioned to ${target} but could not remove the backlog label (${e.message})`);
+    });
+  }
   const phaseLeft = category === 'done' ? await clearPhase(key, labels, req) : undefined;
   return { name: match.name, unstamped, phaseLeft, cleared };
 }
@@ -308,6 +321,7 @@ export function registerTransition(program: Command): void {
   program
     .command('transition <key> <status>')
     .description('Transition a Jira issue to a new status')
+    .option('--destination', 'Select by destination status instead of workflow action name')
     .option('--no-version', 'Do not stamp the current fixVersion on a versionless Done close')
     .option('--proof <id>', 'Bind a chief proof decision to an existing owed validation action')
     .option('--proof-bucket <path>', 'Existing owed bucket for --proof')
@@ -316,7 +330,7 @@ export function registerTransition(program: Command): void {
     .option('--rehome-to <key>', 'Ticket that takes over the deferrals and proofs pointing at an unfulfilled close')
     .option('--operator-waive <reason>', 'The operator-given reason to close an unfulfilled ticket that deferrals or proofs still point at')
     .option('--dry-run', 'Run the checks of a wont do, wont fix or Closed close and send nothing')
-    .action(async (key: string, status: string, options: { version: boolean; proof?: string; proofBucket?: string; proofDecision?: string; ruling?: string; dryRun?: boolean; rehomeTo?: string; operatorWaive?: string }) => {
+    .action(async (key: string, status: string, options: { version: boolean; destination?: boolean; proof?: string; proofBucket?: string; proofDecision?: string; ruling?: string; dryRun?: boolean; rehomeTo?: string; operatorWaive?: string }) => {
       const proofArgs = [options.proof, options.proofBucket, options.proofDecision];
       if (proofArgs.some(Boolean) && !proofArgs.every(Boolean)) throw new Error('--proof, --proof-bucket and --proof-decision are required together');
       const proof = async (mode: '--check' | '--settle', unstamped?: string, decisionHash?: string) => {
@@ -340,7 +354,7 @@ export function registerTransition(program: Command): void {
       }
       let result: TransitionResult;
       try {
-        result = await transitionIssue(key, status, { version: options.version, recover: Boolean(options.proof), ruling: options.ruling, dryRun: options.dryRun, rehomeTo: options.rehomeTo, operatorWaive: options.operatorWaive, proofBound: Boolean(options.proof) });
+        result = await transitionIssue(key, status, { version: options.version, destinationOnly: options.destination, recover: Boolean(options.proof), ruling: options.ruling, dryRun: options.dryRun, rehomeTo: options.rehomeTo, operatorWaive: options.operatorWaive, proofBound: Boolean(options.proof) });
       } catch (e) {
         if (e instanceof OpenProofRefused) {
           console.error(e.message);

@@ -39,7 +39,7 @@ R="$SUITE/repo"
 git init -q -b main "$R"
 cd "$R" || exit 1
 put() { mkdir -p "$(dirname "$1")"; printf '%s\n' "${2:-x}" > "$1"; }
-for f in evidence/required.sh evidence/secret-scan.mjs evidence/verify.py ci/verify-pr-evidence.sh lib/go-gate.sh lib/dev-receipt.sh lib/himmel-tmp.sh verify/paths.tsv; do
+for f in evidence/required.sh evidence/mutate-resolve.awk evidence/secret-scan.mjs evidence/verify.py ci/verify-pr-evidence.sh lib/go-gate.sh lib/dev-receipt.sh lib/himmel-tmp.sh verify/paths.tsv; do
     mkdir -p "scripts/$(dirname "$f")"
     cp "$ROOT/scripts/$f" "scripts/$f"
 done
@@ -316,6 +316,71 @@ vrun --profile collect
 check "receipt-miss-head: a new head runs every side" "$(side_called after1)" "1"
 check "receipt-miss-head: two receipts exist" "$(ls "$R"/.git/evidence/receipts/*.json | wc -l | tr -d ' ')" "2"
 
+echo "--- mutate form"
+clear_stub
+fix_pr "" fix "scripts/x/run.sh:1"
+vrun --profile collect
+cp scripts/evidence/mutate-resolve.awk "$SUITE/resolve.keep"
+printf '\n' >> scripts/evidence/mutate-resolve.awk
+: > "$STUB_LOG"
+vrun --profile collect
+check "toolchain pins the resolver: a changed mutate-resolve.awk runs every side again" "$(calls)" "4"
+cp "$SUITE/resolve.keep" scripts/evidence/mutate-resolve.awk
+
+cat > "$SUITE/parse-mutate.py" <<'PY'
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location('v', sys.argv[1])
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+for line in open(sys.argv[2], encoding='utf-8'):
+    line = line.rstrip('\n')
+    if not line or line.startswith('#'):
+        continue
+    r = m.parse_mutate(line.split('\t')[0].replace('<TAB>', '\t'))
+    print('invalid' if r is None else ('line %s %s' % (r[1], r[2]) if r[0] == 'line' else 'text %s' % r[1]))
+PY
+exec 3< <(python3 -I "$SUITE/parse-mutate.py" "$ROOT/scripts/evidence/verify.py" "$ROOT/scripts/evidence/fixtures/mutate-grammar.tsv")
+while IFS=$'\t' read -r gvalue gexpect gresolve; do
+    case "$gvalue" in ''|'#'*) continue ;; esac
+    IFS= read -r ggot <&3
+    check "grammar table: '$gvalue'" "$ggot" "$gexpect"
+done < "$ROOT/scripts/evidence/fixtures/mutate-grammar.tsv"
+exec 3<&-
+
+ORPH="$(git commit-tree "$(git rev-parse "$C0^{tree}")" -m orphan)"
+GONE=0000000000000000000000000000000000000001
+cp scripts/evidence/verify.py "$SUITE/verify.cutoff-keep"
+cutoff_run() {
+    sed "s/^MUTATE_TEXT_CUTOFF = ''/MUTATE_TEXT_CUTOFF = '$1'/" "$SUITE/verify.cutoff-keep" > scripts/evidence/verify.py
+    clear_stub
+    vrun --profile prepublish
+    cp "$SUITE/verify.cutoff-keep" scripts/evidence/verify.py
+}
+fix_pr "" fix "scripts/x/run.sh:1"
+cutoff_run ""
+check "line form, empty cutoff, warns: passes" "$RC" "0"
+has "line form, empty cutoff, warns: the warning is on stderr" "$ERR" "WARN mutate-line-form-deprecated scripts/evidence/drivers/test/1.sh (name the target by text: scripts/x/run.sh::<text>)"
+cutoff_run "$ORPH"
+check "line form, base before cutoff, warns: passes" "$RC" "0"
+has "line form, base before cutoff, warns: the warning is on stderr" "$ERR" "WARN mutate-line-form-deprecated"
+cutoff_run "$GONE"
+check "line form, missing cutoff object, warns: passes" "$RC" "0"
+has "line form, missing cutoff object, warns: the warning is on stderr" "$ERR" "WARN mutate-line-form-deprecated"
+cutoff_run "$C0"
+check "line form, base after cutoff, fails mutate-invalid: exit 1" "$RC" "1"
+has "line form, base after cutoff, fails mutate-invalid: names the text form" "$OUT" "mutate-invalid (a touched driver names its target by text: scripts/x/run.sh::<text>)"
+fix_pr "" fix "scripts/x/run.sh::echo changed"
+for cut in "" "$ORPH" "$C0"; do
+    cutoff_run "$cut"
+    check "text form passes under every cutoff: '${cut:-empty}'" "$RC" "0"
+    lacks "text form passes under every cutoff: no warning for '${cut:-empty}'" "$ERR" "WARN mutate-line-form-deprecated"
+done
+pr_begin; put scripts/x/run.sh "echo changed"; mkdir -p scripts/evidence/drivers/test; printf '#!/usr/bin/env bash\n# evidence: demo\n# not-shown: nothing\n# verify: fix\n# mutate: scripts/x/run.sh:1\n: x\n' > scripts/evidence/drivers/test/1.sh; git add -A; git commit -q -m "chore: driver"; CB=$(git rev-parse HEAD)
+pr_begin "$CB"; put scripts/x/run.sh "echo changed again"; pr_end
+cutoff_run "$C0"
+check "line form on an untouched driver passes" "$RC" "0"
+lacks "line form on an untouched driver passes: no warning" "$ERR" "WARN mutate-line-form-deprecated"
+
 echo "--- before cache"
 clear_stub
 pr_begin; put scripts/x/run.sh "echo changed"; drv fix "scripts/x/run.sh:1"; pr_end
@@ -472,7 +537,7 @@ fix_pr "" fix "scripts/x/run.sh:1"
 clear_stub
 EMPTY_MIRROR="$SUITE/no-mirror"; mkdir -p "$EMPTY_MIRROR"
 OUT="$(HIMMEL_JIRA_MIRROR="$EMPTY_MIRROR" python3 -I "$R/scripts/evidence/verify.py" --head "$HEAD" --base "$BASE" --title-file "$TITLEF" --names "$NAMES" --anchor "$R" --profile ready 2>&1)"; RC=$?
-check "ready-missing-mirror: a mirrorless host judges by running the driver" "$(printf '%s' "$OUT" | awk '{print $3}')" "pass"
+check "ready-missing-mirror: a mirrorless host judges by running the driver" "$(printf '%s\n' "$OUT" | awk '$1 == "evidence" { print $3 }')" "pass"
 check "ready-missing-mirror: and ran the sides" "$([ "$(calls)" -ge 3 ] && echo yes)" "yes"
 clear_stub
 OUT="$(HIMMEL_JIRA_MIRROR="$EMPTY_MIRROR" python3 -I "$R/scripts/evidence/verify.py" --head "$HEAD" --base "$BASE" --title-file "$TITLEF" --names "$NAMES" --anchor "$R" --profile prepublish 2>&1)"; RC=$?

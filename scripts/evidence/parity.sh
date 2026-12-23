@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # parity.sh -- diff Check 25 verify output recorded on two hosts; exit 0 only when both agree.
 # standalone-cli: operator — after recording the same evidence recording run locally and on a GCP runner
-# parity.sh --run-local --ticket <K> --base <sha> --head <sha> --mutate <path:line> --local-dir <dir> --remote-dir <dir>
+# parity.sh --run-local --ticket <K> --base <sha> --head <sha> --mutate <path::text[::+k] or path:line> --local-dir <dir> --remote-dir <dir>
 set -uo pipefail
 
 PROJECT='{
@@ -10,7 +10,7 @@ PROJECT='{
 SIDES="before after mutant"
 
 usage() {
-    echo "usage: parity.sh --local-dir <dir> --remote-dir <dir> [--run-local --ticket <K> --base <sha> --head <sha> --mutate <path:line>]" >&2
+    echo "usage: parity.sh --local-dir <dir> --remote-dir <dir> [--run-local --ticket <K> --base <sha> --head <sha> --mutate <path::text[::+k] or path:line>]" >&2
     echo "  a dir holds {before,after,mutant}/side.json and negative/{before-holds,mutate-blank}.txt (the refusal stderr)" >&2
     exit 2
 }
@@ -39,7 +39,7 @@ run_local_side() {
     local root side path blank src out
     root="$(git rev-parse --show-toplevel)" || { echo "parity: not in a git checkout" >&2; exit 2; }
     [ -n "$ticket" ] && [ -n "$base" ] && [ -n "$head" ] && [ -n "$mutate" ] || usage
-    path="${mutate%:*}"
+    path="${mutate%%:*}"
     out="$(mkdir -p "$local_dir" && cd "$local_dir" && pwd)" || exit 2
     rm -rf "$out/before" "$out/after" "$out/mutant" "$out/negative"
     mkdir -p "$out/negative" || exit 2

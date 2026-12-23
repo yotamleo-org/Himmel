@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 
@@ -86,6 +87,54 @@ test('LG1 a fixture database rebuilds from its export alone with zero difference
   assert.deepEqual(fs.readdirSync(f.root).filter((n) => n.startsWith('rebuild-')), [], 'the scratch rebuild is removed');
 });
 
+function removeProofRegistration(db) {
+  db.exec("DELETE FROM meta WHERE key='proof_kind_registered'");
+  db.exec("DELETE FROM event_kinds WHERE kind='ticket.proof_meta.set'");
+}
+
+for (const legacy of [false, true]) {
+  const origin = legacy ? 'pre-existing' : 'fresh';
+  test(`rebuild detects a missing proof kind on ${origin} v1 before the first proof event`, () => {
+    const f = fixture();
+    if (legacy) {
+      removeProofRegistration(f.db);
+      M.write(f.db, [ev('ticket.record', 'PROJ-2', { key: 'PROJ-2', state: 'live', record_present: 1 })], { fence: f.fence });
+    }
+    assert.equal(f.db.prepare("DELETE FROM event_kinds WHERE kind='ticket.proof_meta.set'").run().changes, 1);
+    assert.equal(f.cli(['export', f.ledger]).status, 0);
+    const rb = f.cli(['rebuild', f.ledger]);
+    assert.equal(rb.status, 1, rb.stdout + rb.stderr);
+    assert.match(rb.stdout, /event_kinds only_rebuilt: .*ticket.proof_meta.set/);
+  });
+
+  test(`proof events verify and rebuild on ${origin} v1 without migration`, () => {
+    const f = fixture();
+    if (legacy) {
+      removeProofRegistration(f.db);
+      assert.equal(f.cli(['export', f.ledger]).status, 0);
+      const old = f.cli(['rebuild', f.ledger]);
+      assert.equal(old.status, 0, old.stdout + old.stderr);
+      assert.match(old.stdout, /zero differences/);
+      assert.equal(f.db.prepare("SELECT 1 FROM event_kinds WHERE kind='ticket.proof_meta.set'").get(), undefined);
+    }
+    assert.deepEqual(M.ticketProofMeta(f.db), []);
+    const before = f.db.prepare('SELECT count(*) c FROM events').get().c;
+    M.transact(f.db, (tx) => {
+      M.setTicketProofMeta(tx, { ticket: 'PROJ-1', needs_model_call: false }, ev());
+      M.setTicketProofMeta(tx, { ticket: 'PROJ-1', needs_model_call: true, proof_target: 'container' }, ev());
+    }, { fence: f.fence });
+    assert.equal(f.db.prepare('SELECT count(*) c FROM events').get().c, before + 2);
+    assert.equal(f.db.prepare("SELECT value FROM meta WHERE key='schema_version'").get().value, '1');
+    assert.equal(M.verifyChain(f.db).ok, true);
+    assert.equal(f.cli(['export', f.ledger]).status, 0);
+    const rb = f.cli(['rebuild', f.ledger]);
+    assert.equal(rb.status, 0, rb.stdout + rb.stderr);
+    assert.match(rb.stdout, /zero differences/);
+    f.db.exec("UPDATE event_kinds SET doc='edited' WHERE kind='ticket.proof_meta.set'");
+    assert.match(f.cli(['rebuild', f.ledger]).stdout, /event_kinds: .* 2 differences/);
+  });
+}
+
 test('LG2 a row edited in the export stops the rebuild and names the row', () => {
   const f = fixture();
   assert.equal(f.cli(['export', f.ledger]).status, 0);
@@ -123,6 +172,106 @@ test('LG3 a secret-shaped value in an event body stops the export and writes not
   const clean = fixture();
   lifecycle(clean.db, ev('state.disable', 'state', { generation: 1, reason: 'operator' }, { ts: at(20) }));
   assert.equal(clean.cli(['export', clean.ledger]).status, 0, 'control: the same shape without a secret exports');
+});
+
+const HEAD = '0123456789abcdef0123456789abcdef01234567';
+const goKey = (step, number, head) => `go-${step}-${number}-${head}`;
+const goEv = (f, over = {}, extra = {}) => {
+  const body = { number: 7, head_sha: HEAD, step: 'merged', note: 'ok', ...over };
+  lifecycle(f.db, ev('pr.go_step', 'PROJ-1', body, { ts: at(20), source_key: goKey(body.step, body.number, body.head_sha), ...extra }));
+};
+const rewrite = (file, edit) => {
+  const all = lines(file).map((l) => JSON.parse(l));
+  edit(all.at(-1));
+  fs.writeFileSync(file, all.map((r) => `${JSON.stringify(r)}\n`).join(''));
+};
+const refused = (f) => {
+  const ex = f.cli(['export', f.ledger]);
+  assert.equal(ex.status, 4, ex.stderr);
+  assert.match(ex.stderr, /GITLEAKS FINDING/);
+  assert.equal(fs.existsSync(f.ledger) ? fs.readdirSync(f.ledger).length : 0, 0, 'nothing was written');
+};
+const exported = (f) => {
+  const ex = f.cli(['export', f.ledger]);
+  assert.equal(ex.status, 0, ex.stderr);
+  const rb = f.cli(['rebuild', f.ledger]);
+  assert.equal(rb.status, 0, rb.stdout + rb.stderr);
+  assert.match(rb.stdout, /zero differences/);
+  return lines(ledgerFile(f.ledger));
+};
+
+test('LG14 a merged GO step exports with a marker in place of its derived source_key and rebuilds', () => {
+  const f = fixture();
+  goEv(f);
+  const out = exported(f);
+  assert.deepEqual(JSON.parse(out.at(-1)).source_key, { derived: 'go-step' });
+  assert.ok(!out.join('\n').includes('go-merged-'));
+});
+
+test('LG15 a secret-shaped note in a GO step body still stops the export', () => {
+  const f = fixture();
+  goEv(f, { note: `token ${SECRET} was pasted` });
+  refused(f);
+});
+
+test('LG16 a secret-shaped source_key that is not derivable is exported whole, so it stops the export', () => {
+  const f = fixture();
+  goEv(f, {}, { source_key: SECRET });
+  refused(f);
+});
+
+test('LG17 a non-hex head_sha is not elided, even with a matching source_key', () => {
+  const f = fixture();
+  goEv(f);
+  f.db.close();
+  const raw = new DatabaseSync(f.dbPath);
+  raw.exec('DROP TRIGGER events_no_update');
+  const row = raw.prepare('SELECT * FROM events ORDER BY id DESC LIMIT 1').get();
+  row.body = JSON.stringify({ ...JSON.parse(row.body), head_sha: SECRET });
+  row.source_key = goKey('merged', 7, SECRET);
+  const hash = createHash('sha256').update(`${row.prev}\n${M.canonical(row)}`).digest('hex');
+  raw.prepare('UPDATE events SET body=?, source_key=?, hash=? WHERE id=?').run(row.body, row.source_key, hash, row.id);
+  raw.close();
+  refused(f);
+});
+
+test('LG18 a tampered marker row is refused as edited', () => {
+  const edits = {
+    head: (r) => { r.body.head_sha = 'f'.repeat(40); },
+    kind: (r) => { r.kind = 'state.disable'; },
+    extraKey: (r) => { r.source_key.more = 1; },
+    value: (r) => { r.source_key.derived = 'other'; },
+    badBody: (r) => { r.body.number = '7'; },
+    array: (r) => { r.source_key = ['go-step']; },
+  };
+  for (const [name, edit] of Object.entries(edits)) {
+    const f = fixture();
+    goEv(f);
+    exported(f);
+    rewrite(ledgerFile(f.ledger), edit);
+    const rb = f.cli(['rebuild', f.ledger]);
+    assert.equal(rb.status, 1, `${name}: ${rb.stdout}${rb.stderr}`);
+    assert.match(rb.stderr, /export row \d+ .*edited/, name);
+  }
+});
+
+test('LG19 a GO step with a null or benign source_key round-trips unchanged', () => {
+  for (const source_key of [null, 'go-custom-key']) {
+    const f = fixture();
+    goEv(f, {}, { source_key });
+    assert.equal(JSON.parse(exported(f).at(-1)).source_key, source_key);
+  }
+});
+
+test('LG20 older plain lines followed by marker lines rebuild with zero differences', () => {
+  const f = fixture();
+  assert.equal(f.cli(['export', f.ledger]).status, 0);
+  const before = fs.readFileSync(ledgerFile(f.ledger), 'utf8');
+  goEv(f, { step: 'go-signed' });
+  goEv(f);
+  const out = exported(f);
+  assert.ok(fs.readFileSync(ledgerFile(f.ledger), 'utf8').startsWith(before));
+  assert.equal(out.filter((l) => l.includes('"derived":"go-step"')).length, 2);
 });
 
 test('LG4 export appends only the new events, in id order, and repairs a torn tail', () => {

@@ -68,7 +68,7 @@ template_version: 3
 > Sonnet worker returned the work as above its tier), or `operator-ruling` (a
 > standing operator ruling on model choice — the free text names the ruling,
 > its date and where it was given), e.g. `design: two interacting hooks` or
-> `operator-ruling: run only Opus 5.5 (operator 2026-09-22, chief A)`.
+> `operator-ruling: run only Opus 5.6 (operator 2026-12-21, chief A)`.
 > <Omit this line entirely for a Sonnet or Haiku worker — `headed-arm-worker.sh`
 > refuses to launch an Opus or Fable
 > model without it.>
@@ -89,6 +89,11 @@ template_version: 3
 > <two or three sentences: what the operator actually asked for, and what is
 > deliberately NOT in scope. A worker that has to infer the why will widen the
 > scope.>
+
+> **Reproduce first (Bug or `needs-repro` ticket only; drop otherwise):** before
+> any fix, run the reproduction on the unchanged base and see it fail. If it does
+> not reproduce, stop, report `NOT-REPRODUCED` with the command and its output,
+> and write no fix.
 
 > **Sources:** <every file, ticket and doc the worker should read, with absolute
 > paths and what to take from each. Name what is private and must never reach
@@ -447,10 +452,12 @@ Edit both together.
 - (a) One plan task per worker, plus the stage-worker rule: run the context-fill
   probe after every completed step (ruling A1). The worker context guard
   (`guard-worker-context-handoff.sh`) is off by default;
-  arm with `--context-guard compact|handoff` to turn it on. A native Sonnet 5.5 launch on
-  `worker-impl` or `worker-eval` turns it on by default in compaction mode, at an
-  850000 ceiling; so does a native Opus 5.5 launch on any `worker-*` profile (compaction),
-  at an 850000 ceiling with the deny at 740000 tokens. An explicit `--context-guard` (including `none`) or
+  arm with `--context-guard compact|handoff` to turn it on. Native Sonnet 5.6 on
+  `worker-impl` or `worker-eval` and native Opus 5.6 on any `worker-*` profile
+  default to compaction with a 400000 ceiling and a deny at 280000 tokens.
+  If the handover root is unavailable or contains `.context-defaults-off`,
+  the ceiling is 850000 and the deny is 630000 for Sonnet or 740000 for Opus.
+  An explicit `--context-guard` (including `none`) or
   `WORKER_SESSION_CONTEXT=1m` takes precedence. When it is on, past
   75 % of the worker's `--autocompact` ceiling by default, or the profile's own share (15 %
   fill for an opus worker pinned at 200000 on its 1M window) it blocks ordinary work until the worker acts on its

@@ -11,8 +11,8 @@ trap 'rm -rf "$w"' EXIT
 d="scripts/evidence/drivers/himmel/11679.sh"
 t="scripts/evidence/test-mutate-targets.sh"
 gb="scripts/handover/chief-kit/gen-briefs.py"
-mkdir -p "$w/tree/${d%/*}" "$w/tree/${gb%/*}" "$w/tree/scripts/lib"
-for f in "$d" "$t" "$gb" scripts/lib/prim.sh; do
+mkdir -p "$w/tree/${d%/*}" "$w/tree/${gb%/*}" "$w/tree/scripts/lib" "$w/tree/scripts/evidence/fixtures"
+for f in "$d" "$t" "$gb" scripts/lib/prim.sh scripts/evidence/mutate-resolve.awk scripts/evidence/fixtures/mutate-grammar.tsv scripts/evidence/fixtures/mutate-grammar.txt; do
     cp "$f" "$w/tree/$f" || { echo "setup: cannot copy $f"; exit 2; }
 done
 

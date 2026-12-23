@@ -141,21 +141,32 @@ class ChiefDecision(unittest.TestCase):
 
     def test_keep_persists_capable_next_owner_before_close_and_replays(self):
         self.change_decision(verdict='KEEP', next={'actor': 'proof', 'capability': 'read-only proof worker',
-            'text': 'Run the missing positive control', 'due': '2026-11-20', 'wake': 'after station update'})
+            'text': 'Run the missing positive control', 'wake': 'after station update'})
         r = self.decide('--settle', status='To Do')
         self.assertEqual(r.returncode, 0, r.stderr)
         rows = self.rows()
-        self.assertEqual((rows[1]['actor'], rows[1]['due'], rows[1]['wake']), ('proof', '2026-11-20', 'after station update'))
+        self.assertEqual((rows[1]['actor'], 'due' in rows[1], rows[1]['wake']), ('proof', False, 'after station update'))
         self.assertEqual(rows[2]['ref'], 'o1')
         self.assertEqual(self.decide('--settle', status='To Do').returncode, 0)
         self.assertEqual(len(self.rows()), 3)
 
-    def test_keep_failed_next_append_retains_validation(self):
+    def test_keep_empty_wake_retains_validation(self):
         self.change_decision(verdict='KEEP', next={'actor': 'proof', 'capability': 'worker',
-            'text': 'retry control', 'due': 'bad-date', 'wake': 'station updated'})
+            'text': 'retry control', 'wake': ''})
         r = self.decide('--settle', status='To Do')
         self.assertNotEqual(r.returncode, 0)
         self.assertEqual(len(self.rows()), 1)
+
+    def test_13095_a_non_proof_keep_requires_and_stores_due(self):
+        step = {'actor': 'worker', 'capability': 'code worker', 'text': 'Finish the rest', 'wake': 'worker done'}
+        self.change_decision(verdict='KEEP', next=step)
+        before = self.rows()
+        self.assertNotEqual(self.decide('--settle', status='To Do').returncode, 0)
+        self.assertEqual(self.rows(), before)
+        self.change_decision(verdict='KEEP', next={**step, 'due': '2026-12-01'})
+        r = self.decide('--settle', status='To Do')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual([x.get('due') for x in self.rows() if x.get('source_id') == 'o1'], ['2026-12-01'])
 
     def test_actual_failed_next_write_cannot_discharge_validation(self):
         self.change_decision(verdict='KEEP', next={'actor': 'worker', 'capability': 'code worker',
@@ -674,7 +685,7 @@ class ChiefDecision(unittest.TestCase):
             r = self.decide('--settle', status='To Do', action_id=row['id'])
             self.assertEqual(r.returncode, 0, r.stderr)
         nxt = [r for r in self.rows() if r.get('source_id') == row['id']]
-        self.assertEqual([(r['actor'], r['due'], r['wake']) for r in nxt], [('proof', '2026-11-25', 'observation window closed')])
+        self.assertEqual([(r['actor'], 'due' in r, r['wake']) for r in nxt], [('proof', False, 'observation window closed')])
         self.assertEqual(len([r for r in self.rows() if r['op'] == 'close' and r['ref'] == row['id']]), 1)
 
     def test_close_after_cleanup_with_a_busy_chief_is_settled_once_by_a_successor_and_replays(self):
@@ -724,7 +735,7 @@ class ChiefDecision(unittest.TestCase):
     def test_a_keep_is_not_blocked_by_an_open_code_step(self):
         step = self.add_row('Implement the missing accepted case')
         self.change_decision(verdict='KEEP', next={'actor': 'proof', 'capability': 'read-only proof worker',
-            'text': 'Run the missing positive control', 'due': '2026-11-20', 'wake': 'after station update'})
+            'text': 'Run the missing positive control', 'wake': 'after station update'})
         r = self.decide('--settle', status='To Do')
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn('o1', self.closed_refs())

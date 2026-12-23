@@ -21,7 +21,7 @@ Tracks epics, tasks, and standalones across sessions. Multi-repo capable: state 
 - **`end-session [id]`** — write the next append-only `next-session-N.md` (session summary + cold-start prompt + Jira transition); carries the AFK-mode trigger. → `references/end-session.md`
 
 ### Move / link / configure items
-- **`/handover bucket <id> <bucket>`** (time-horizon OR source-repo move) · **`/handover priority <id> <priority>`** · **`/handover jira-link <id> [<key>]`** · **`/handover defaults <sub>`** → `references/item-ops.md`
+- **`/handover bucket <id> <bucket>`** (time-horizon or source-repo move) · **`/handover priority <id> <priority>`** · **`/handover jira-link <id> [<key>]`** · **`/handover defaults <sub>`** → `references/item-ops.md`
 
 ### Bugs & lessons (script-backed)
 - **`/handover bug <add|fix|status>`** · **`/handover bugs [--open]`** · **`/handover lessons`** → `references/bug-ops.md`
@@ -30,12 +30,12 @@ Tracks epics, tasks, and standalones across sessions. Multi-repo capable: state 
 - **`/handover hygiene [triage|consolidate|analyse]`** · **`/handover consolidate apply <N>`** → `references/hygiene.md`
 
 ### Resume (read-only, script-driven — no skill load)
-- **`handover-resume #N`** — the `/handover-resume` command calls `scripts/handover/resume.sh` directly and does NOT load this skill. If reached via skill trigger: → `references/resume.md`
+- **`handover-resume #N`** — the `/handover-resume` command calls `scripts/handover/resume.sh` directly and does not load this skill. If reached via skill trigger: → `references/resume.md`
 
 ### Setup & registry
 - **`/handover-setup`** — first-time bootstrap (Mode A inline / Mode B external state repo). Full runbook: the plugin's `commands/handover-setup.md`.
-- **`/handover init`** — bootstrap a NEW target repo (no existing state). → `references/init-register.md`
-- **`/handover register`** — adopt EXISTING state, idempotent. → `references/init-register.md`
+- **`/handover init`** — bootstrap a new target repo (no existing state). → `references/init-register.md`
+- **`/handover register`** — adopt existing state, idempotent. → `references/init-register.md`
 - **`/handover repos <list|add|remove|where>`** — manage the repo registry (read-only reads; `list` skips the worktree gate). → `references/init-register.md`
 
 ## Critical Rules
@@ -52,7 +52,7 @@ Tracks epics, tasks, and standalones across sessions. Multi-repo capable: state 
 
 ## Capturing Human Feedback
 
-When user gives feedback on work during chat, capture it to the relevant `reviewer-notes.md` under `## Human Feedback`. Proactively — don't wait to be asked. Resolves under the **target repo** of the work being reviewed.
+When the user gives feedback on a tracked handover item's work during chat, capture it to that item's `reviewer-notes.md` under `## Human Feedback` without waiting to be asked. Resolves under the **target repo** of the work being reviewed.
 
 ## Capturing Bug Fixes
 

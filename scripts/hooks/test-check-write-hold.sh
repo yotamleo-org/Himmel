@@ -401,7 +401,8 @@ contains "free trust path: the chief's asks list it as a chief ask" "$(hp asks -
 : > "$(rowf scripts/ci/run-shell-tests.sh).grant.$KT"
 as_worker "$KT"
 same "free trust path, granted: exit 0" "$RC" 0
-same "free trust path, granted: the write publishes the worker's row" "$(row_field scripts/ci/run-shell-tests.sh 1)" "$KT"
+wt_row="$(rowf scripts/ci/run-shell-tests.sh)%T$(printf '%s' "$WT" | git -C / hash-object --stdin | cut -c1-12)"
+same "free trust path, granted: the write publishes the worker's row in the worktree's tree" "$(cut -f1 "$wt_row" 2>/dev/null)" "$KT"
 w "$KT" "$R/.github/workflows/x11544.yml"
 same "an unheld CI workflow outside Writes: exit 2" "$RC" 2
 same "free CI workflow: the deny text is exact" "$ERR" "$(free_operator_text .github/workflows/x11544.yml)"
@@ -490,13 +491,66 @@ printf '> **Writes:** scripts/d01.sh\n' > "$HANDOVER_DIR/u/r/$K4-seed.md"
 hp seed --key "$K4" --label seeded --doc "$HANDOVER_DIR/u/r/$K4-seed.md" --repo "$R" > /dev/null 2>&1
 hasrow "the seed published its row" scripts/d01.sh
 w "$KB" "$WT/scripts/d01.sh" "$WT"
-same "seeded from the launcher's context, written from a linked worktree: exit 2" "$RC" 2
+same "tree key: a file seeded in the primary is writable from a linked worktree" "$RC" 0
+w "$KA" "$WT/scripts/d01.sh" "$WT"
+same "tree key: a second key in that worktree is refused" "$RC" 2
+printf '> **Writes:** scripts/ci/held-12908.sh\n' > "$(docof "$K4")"
+hp seed --key "$K4" --label seeded --doc "$(docof "$K4")" --repo "$R" > /dev/null 2>&1
+w "$KB" "$WT/scripts/ci/held-12908.sh" "$WT"
+same "tree key: a trust path seeded by another key is still refused from a worktree" "$RC" 2
+contains "tree key: that deny names the other holder" "$ERR" "($K4 holds it in the primary register)"
+tag="%T$(printf '%s' "$WT" | git -C / hash-object --stdin | cut -c1-12)"
+printf '%s\tdead\t%s\tclaim\t\n' "$KB" "" > "$(rowf scripts/ci/held-12908.sh)$tag"
+python3 -I -c 'import os,sys,time; t=time.time()-7200; os.utime(sys.argv[1],(t,t))' "$(rowf scripts/ci/held-12908.sh)$tag"
+w "$K4" "$WT/scripts/ci/held-12908.sh" "$WT"
+same "tree key: the seeding key keeps its trust path over a dead worktree row" "$RC" 0
 w "$KA" "$WT/d02.txt" "$WT"
 same "a free write from a linked worktree: exit 0" "$RC" 0
-hasrow "a row from a linked worktree lands in the primary's register" d02.txt
+if [ -e "$(rowf d02.txt)%T$(printf '%s' "$WT" | git -C / hash-object --stdin | cut -c1-12)" ]; then pass "a row from a linked worktree lands in the primary's register under the tree's name"; else fail "no tree-named row for d02.txt"; fi
+
+printf '%s\told lbl\t%s\tclaim\t\n' "$KB" "$(docof "$KB")" > "$(rowf scripts/up1.sh)"
+w "$KA" "$WT/scripts/up1.sh" "$WT"
+same "untagged claim: a live one refuses another key in a linked worktree" "$RC" 2
+contains "untagged claim: the deny names its holder" "$ERR" "scripts/up1.sh is held by $KB (old lbl, claim)"
+w "$KB" "$WT/scripts/up1.sh" "$WT"
+same "untagged claim: its own key still writes from the worktree" "$RC" 0
+printf '%s\told lbl\t\tclaim\t\n' "$KB" > "$(rowf scripts/up2.sh)"
+age_row scripts/up2.sh
+w "$KA" "$WT/scripts/up2.sh" "$WT"
+same "untagged claim: a dead one refuses nobody" "$RC" 0
+same "untagged claim: the writer takes the tree's row" "$(cut -f1 "$(rowf scripts/up2.sh)$tag")" "$KA"
+printf '%s\told lbl\t%s\tclaim\t\n' "$KB" "$(docof "$KB")" > "$(rowf scripts/up2.sh)"
+w "$KA" "$WT/scripts/up2.sh" "$WT"
+same "untagged claim: a later one does not take a file from the tree's own holder" "$RC" 0
+printf '%s\told lbl\t%s\tclaim\t\n' "$KB" "$(docof "$KB")" > "$(rowf scripts/up3.sh)"
+printf '%s\tdead\t\tclaim\t\n' "$K4" > "$(rowf scripts/up3.sh)$tag"
+python3 -I -c 'import os,sys,time; t=time.time()-7200; os.utime(sys.argv[1],(t,t))' "$(rowf scripts/up3.sh)$tag"
+w "$KA" "$WT/scripts/up3.sh" "$WT"
+same "untagged claim: a dead row of the tree does not hide it" "$RC" 2
+
+long="$(printf 'd%.0s' {1..120})/$(printf 'n%.0s' {1..122})"
+w "$KB" "$WT/$long" "$WT"
+same "a 245-byte row name in a linked worktree: the first key writes" "$RC" 0
+w "$KA" "$WT/$long" "$WT"
+same "a 245-byte row name in a linked worktree: a second key is refused" "$RC" 2
+
+git -C "$R" worktree add -q -b wt-branch2 "$W/wt2"
+printf '%s\tlbl\t%s\tclaim\t\n' "$KA" "$(docof "$KA")" > "$(rowf scripts/ci/ask-12908.sh)$tag"
+w "$KA" "$W/wt2/scripts/ci/ask-12908.sh" "$W/wt2"
+same "a trust path the key holds in another worktree: refused without a grant" "$RC" 2
+contains "... and the chief's asks list it" "$(hp asks --repo "$R" 2>/dev/null)" "$(printf '%s\tscripts/ci/ask-12908.sh' "$KA")"
+git -C "$R" worktree add -q -b wt-branch3 "$W/wt3"
+w "$KA" "$W/wt3/scripts/ci/ask-12908.sh" "$W/wt3"
+same "... and a third worktree of the key is refused too" "$RC" 2
+cp "$(rowf scripts/ci/ask-12908.sh)$tag" "$(rowf scripts/ci/ask-12908.sh)%T$(printf '%s' "$W/wt3" | git -C / hash-object --stdin | cut -c1-12)"
+same "... once, and still after a later ask of the same key in a third worktree is met" "$(hp asks --repo "$R" 2>/dev/null | grep -c "^$KA.scripts/ci/ask-12908.sh")" 1
+tag2="%T$(printf '%s' "$W/wt2" | git -C / hash-object --stdin | cut -c1-12)"
+cp "$(rowf scripts/ci/ask-12908.sh)$tag" "$(rowf scripts/ci/ask-12908.sh)$tag2"
+lacks "... until the key holds it in the asking tree" "$(hp asks --repo "$R" 2>/dev/null)" "scripts/ci/ask-12908.sh"
 
 w "$KA" "$R/d10.txt"
 touch "$WT/.single-writer"
+w "$KA" "$WT/d10.txt" "$WT"
 w "$KB" "$WT/d10.txt" "$WT"
 same "I8 marker only in the worktree: the barrier still applies" "$RC" 2
 rm -f "$WT/.single-writer"

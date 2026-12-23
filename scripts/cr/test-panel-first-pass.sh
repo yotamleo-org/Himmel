@@ -88,6 +88,8 @@ cp "$HERE/../guardrails/lib.sh" "$fx/scripts/guardrails/lib.sh"
 cp "$HERE/../lib/load-dotenv.sh" "$fx/scripts/lib/load-dotenv.sh"
 cp "$HERE/../lib/station-id.cjs" "$HERE/../lib/policy-home.cjs" "$HERE/../lib/config-seam-gate.sh" "$HERE/../lib/chokepoint-seam-guard.sh" "$fx/scripts/lib/"
 cp "$HERE/../lib/shared-branch-lock.sh" "$fx/scripts/lib/shared-branch-lock.sh"
+cp "$HERE/critic-context-pack.sh" "$fx/scripts/cr/critic-context-pack.sh"
+cp "$HERE/../lib/prim.sh" "$HERE/../lib/git-clean.sh" "$fx/scripts/lib/"
 chmod +x "$fx/scripts/cr/panel-first-pass.sh"
 mkdir -p "$fx/scripts/ledger"
 cp "$HERE/../ledger/ceiling-lookup.sh" "$HERE/../ledger/ledger-lib.sh" "$fx/scripts/ledger/"
@@ -684,6 +686,15 @@ out="$( (cd "$repo4" && FAKE_RC=0 FAKE_OUT='[codex-1] f.txt:1 finding' \
     bash "$SCRIPT" --head "$r4_feature" --branch feature --context-file "$tmp/ctx.txt") 2>"$tmp/err" )"; rc=$?
 if [ "$rc" -eq 0 ]; then ok "T25 a context file run exits 0"; else bad "T25 exit (got $rc; err: $(cat "$tmp/err"))"; fi
 assert_has "$(cat "$ARGS_LOG" 2>/dev/null)" "--context-file $tmp/ctx.txt" "T25 the panel receives the context file"
+rm -rf "$repo4/.git/cr-review-rounds"
+rm -f "$CALL_LOG" "$ARGS_LOG" "$tmp/err" "$tmp/pack-copy"
+printf 'PACK-INTENT-LINE\n' > "$tmp/pack-intent.txt"
+out="$( (cd "$repo4" && FAKE_RC=0 FAKE_OUT='[codex-1] f.txt:1 finding' CTX_COPY="$tmp/pack-copy" \
+    CR_CONTEXT_PACK=1 CR_CONTEXT_INTENT_FILE="$tmp/pack-intent.txt" \
+    bash "$SCRIPT" --head "$r4_feature" --branch feature) 2>"$tmp/err" )"; rc=$?
+if [ "$rc" -eq 0 ]; then ok "CP the context pack run exits 0"; else bad "CP exit (got $rc; err: $(cat "$tmp/err"))"; fi
+assert_has "$(cat "$ARGS_LOG" 2>/dev/null)" "--context-file /" "CP the panel receives the pack as its context file"
+assert_has "$(cat "$tmp/pack-copy" 2>/dev/null)" "PACK-INTENT-LINE" "CP the pack carries the ticket intent"
 rm -rf "$repo4/.git/cr-review-rounds"
 rm -f "$CALL_LOG" "$tmp/err"
 out="$( (cd "$repo4" && FAKE_RC=0 \

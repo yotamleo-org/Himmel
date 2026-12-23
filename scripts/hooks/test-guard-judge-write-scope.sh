@@ -602,5 +602,26 @@ else
     bad "H17-b-the-deny-names-the-recovery"
 fi
 
+echo "=== J: the judge agent (13150) gets the judge-ro fence: one evidence file in a judge dir, never a repo file"
+JDJ=$(judge_dir 9201) || { echo "FATAL: judge-dir.sh made no dir for J"; exit 1; }
+chain_allows J1-judge-evidence-in-judge-dir "$(wpayload judge aJ1 Write "$JDJ/evidence.md")"
+chain_allows J1b-plugin-scoped-judge-evidence "$(wpayload himmel-ops:judge aJ1 Write "$JDJ/notes.txt")"
+fence_denies J2-judge-tracked-repo-file "$(wpayload judge aJ1 Write "$REPO/.claude/agents/judge.md")"
+fence_denies J2b-judge-tracked-hook "$(wpayload judge aJ1 Write "$REPO/scripts/hooks/guard-judge-write-scope.sh")"
+fence_denies J3-judge-worktree-file "$(wpayload judge aJ1 Write "$WT/notes.md")"
+fence_denies J4-judge-scratch-root "$(wpayload judge aJ1 Write "$FXROOT/evidence.md")"
+fence_denies J5-judge-sh-in-judge-dir "$(wpayload judge aJ1 Write "$JDJ/evidence.sh")"
+fence_denies J6-judge-edit "$(wpayload judge aJ1 Edit "$JDJ/evidence.md")"
+fence_denies J7-plugin-scoped-judge-repo-file "$(wpayload himmel-ops:judge aJ1 Write "$REPO/docs/glossary.md")"
+printf '%s' "$(wpayload judge aJ1 Write "$JDJ/evidence.md")" \
+    | env -u JUDGE_WRITE_SCOPE_OK PATH="$T/nojq" FX_UID="$FXU" "$BASH" "$HOOK" > "$T/out-J8" 2> "$T/err-J8"
+RC=$?
+if [ "$RC" = 2 ] && grep -q '"permissionDecision":"deny"' "$T/out-J8"; then
+    ok "J8-judge-no-jq (the fence alone: exit 2 with a deny decision)"
+else
+    bad "J8-judge-no-jq: want exit 2 with a deny decision, got rc=$RC: $(head -c 300 "$T/err-J8")"
+fi
+fence_silent J9-judge-like-name-is-not-a-judge "$(wpayload judge-helper aJ1 Write "$WT/notes.md")"
+
 printf 'test-guard-judge-write-scope: %d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

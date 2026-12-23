@@ -4,6 +4,8 @@ import { browseLine } from '../browse-line.js';
 import { formatIssue, formatIssueWithDescription, printJson } from '../output.js';
 import type { JiraIssue } from '../types.js';
 import { sectorField, sectorOf } from './sector.js';
+import { childSubtasks, sliceIdOf } from './slice.js';
+import { namesProofTarget, readProofMeta } from '../proof-meta.js';
 import { fetchAllComments, formatComments, selectComments } from './comments.js';
 import type { JiraCommentEntry } from './comments.js';
 
@@ -12,6 +14,7 @@ type IssueWithLabels = JiraIssue & {
     labels?: string[];
     fixVersions?: Array<{ name: string }>;
     priority?: { name: string } | null;
+    subtasks?: Array<{ key: string; fields?: { summary?: string; status?: { name?: string }; labels?: string[] } }>;
     comment?: { comments?: JiraCommentEntry[]; total?: number; unavailable?: string };
   };
 };
@@ -45,6 +48,30 @@ function fixVersionsLine(issue: IssueWithLabels): string | undefined {
   return `Fix versions: ${versions.map((v) => v.name).join(', ')}`;
 }
 
+function slicesLines(issue: IssueWithLabels): string[] {
+  const subs = issue.fields.subtasks;
+  if (!subs || subs.length === 0) return [];
+  return [
+    `Slices: ${subs.length}`,
+    ...subs.map((s) => {
+      const id = sliceIdOf(s.fields?.labels);
+      return `  ${[s.key, ...(id ? [id] : []), s.fields?.status?.name ?? 'unknown', s.fields?.summary ?? ''].join('\t')}`;
+    }),
+  ];
+}
+
+/** The proof metadata, printed only when the body names it; a bad line is reported, never passed through. */
+function proofMetaLines(issue: IssueWithLabels): string[] {
+  const meta = readProofMeta(issue.fields.description);
+  const bad = meta.invalid.map((l) => `Proof metadata invalid: ${l}`);
+  if (meta.needs_model_call === null && meta.invalid.length === 0 && !namesProofTarget(issue.fields.description)) return [];
+  return [
+    ...(meta.needs_model_call === null ? [] : [`Needs model call: ${meta.needs_model_call ? 'yes' : 'no'}`]),
+    `Proof target: ${meta.proof_target}`,
+    ...bad,
+  ];
+}
+
 const BATCH_MARKER = '\x1Ebatch\n';
 
 const MAX_IN_FLIGHT = 4;
@@ -73,9 +100,14 @@ async function fetchIssue(key: string, mode: CommentMode): Promise<Fetched> {
   try {
     const issue = await request<IssueWithLabels>(
       'GET',
-      `/issue/${key}?fields=summary,status,issuetype,parent,assignee,description,labels,fixVersions,versions,priority${mode.comments ? ',comment' : ''}${sectorField() ? `,${sectorField()}` : ''}`,
+      `/issue/${key}?fields=summary,status,issuetype,parent,assignee,description,labels,fixVersions,versions,priority,subtasks${mode.comments ? ',comment' : ''}${sectorField() ? `,${sectorField()}` : ''}`,
     );
     if (mode.comments) await completeComments(issue, key, mode);
+    if ((issue.fields.subtasks?.length ?? 0) > 0) {
+      const found = await childSubtasks(key, request).catch(() => []);
+      const labels = new Map(found.map((c) => [c.key, c.fields.labels]));
+      issue.fields.subtasks = issue.fields.subtasks?.map((s) => ({ ...s, fields: { ...s.fields, labels: labels.get(s.key) ?? s.fields?.labels } }));
+    }
     return { issue };
   } catch (err) {
     return { error: err instanceof Error ? err.message : String(err) };
@@ -116,6 +148,8 @@ function renderIssue(issue: IssueWithLabels, key: string, mode: CommentMode): st
   if (fvl) lines.push(fvl);
   const sector = sectorOf(issue.fields as Record<string, unknown>);
   if (sector) lines.push(`Sector: ${sector}`);
+  lines.push(...slicesLines(issue));
+  lines.push(...proofMetaLines(issue));
   const browse = browseLine(issue.key ?? key);
   if (browse) lines.push(browse);
   lines.push(...commentLines(issue, mode));
@@ -176,7 +210,7 @@ export function registerGet(program: Command): void {
       }
       const issue = fetched.issue;
       if (options.json) {
-        printJson(issue);
+        printJson({ ...issue, proof_meta: readProofMeta(issue.fields.description) });
       } else if (options.short) {
         console.log(formatIssue(issue));
       } else {
