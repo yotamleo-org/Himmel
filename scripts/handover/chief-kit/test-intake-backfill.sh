@@ -20,8 +20,8 @@ WORK="$(mktemp -d "${TMPDIR:-/tmp}/intake-backfill-test.XXXXXX")" || { echo "mkt
 trap 'rm -rf "$WORK"' EXIT
 M="$WORK/mirror/HIMMEL"; mkdir -p "$M"
 mk() {
-    printf -- '---\nkey: "HIMMEL-%s"\ntype: "%s"\nstatus: "x"\nstatusCategory: "%s"\npriority: "%s"\nlabels: %s\nfixVersions: %s\nparent: null\nsector: "%s"\n---\n\n# HIMMEL-%s: t\n' \
-        "$1" "$2" "$3" "$4" "$5" "$6" "$7" "$1" > "$M/HIMMEL-$1.md"
+    printf -- '---\nkey: "HIMMEL-%s"\ntype: "%s"\nstatus: "%s"\nstatusCategory: "%s"\npriority: "%s"\nlabels: %s\nfixVersions: %s\nparent: null\nsector: "%s"\n---\n\n# HIMMEL-%s: t\n' \
+        "$1" "$2" "${8:-x}" "$3" "$4" "$5" "$6" "$7" "$1" > "$M/HIMMEL-$1.md"
 }
 printf 'v0.9\ttrue\t2026-01-01\tfalse\nv1.0.1\tfalse\t\tfalse\nv1.2.0\tfalse\t\tfalse\nv1.3.0\tfalse\t\ttrue\nzz-throwaway\tfalse\t\tfalse\n' > "$WORK/mirror/HIMMEL.versions.tsv"
 mk 701 Task "To Do" Medium '["operator-directed"]' '[]' "Ship loop"
@@ -154,7 +154,7 @@ lacks "batches never bypass RM admission" "$b1$b6" '--chief-override'
 
 U="$WORK/un/HIMMEL"; mkdir -p "$U"
 mku() {
-    printf -- '---\nkey: "HIMMEL-%s"\ntype: "Task"\nstatus: "x"\nstatusCategory: "To Do"\npriority: "%s"\nlabels: %s\nfixVersions: %s\nparent: null\ncreated: "%sT10:00:00.000+0100"\nsector: "Ship loop"\n---\n\n# HIMMEL-%s: t\n' "$1" "$2" "$3" "$4" "$5" "$1" > "$U/HIMMEL-$1.md"
+    printf -- '---\nkey: "HIMMEL-%s"\ntype: "Task"\nstatus: "%s"\nstatusCategory: "%s"\npriority: "%s"\nlabels: %s\nfixVersions: %s\nparent: null\ncreated: "%sT10:00:00.000+0100"\nsector: "Ship loop"\n---\n\n# HIMMEL-%s: t\n' "$1" "${6:-To Do}" "${7:-To Do}" "$2" "$3" "$4" "$5" "$1" > "$U/HIMMEL-$1.md"
 }
 mku 1001 Medium '[]' '["v1.1.3"]' 2026-11-01
 mku 1002 Medium '["backlog"]' '[]' 2026-11-24
@@ -198,6 +198,26 @@ G0="$WORK/git0"; mkdir -p "$G0"; git -C "$G0" init -q .
 sd0="$(HIMMEL_DOOR_REPO="$G0" bash "$SUT" --mirror "$U" --unplaced --state "$WORK/un/state.json" --since-door 2>&1)"
 check "--since-door with no adding commit counts no new ticket" "0" "$(printf '%s\n' "$sd0" | sed -n 1p)"
 has "and puts the unplaced tickets under legacy" "$sd0" "legacy=2"
+
+U_SAVE="$U"; U="$WORK/un13091/HIMMEL"; mkdir -p "$U"
+mku 1101 Medium '[]' '[]' 2026-11-24 Backlog
+mku 1102 Medium '["backlog"]' '[]' 2026-11-24 "In Progress" "In Progress"
+mku 1103 Medium '[]' '["v1.1.3"]' 2026-11-24 Backlog
+cp "$WORK/un/HIMMEL.versions.tsv" "$WORK/un13091/HIMMEL.versions.tsv"
+printf '{"status":"OK","current":"v1.1.3","versions":["v1.1.3","v1.1.4"],"requests":{"open":[],"claimed":[],"oldest_open":null,"pending_keys":[]}}\n' > "$WORK/un13091/state.json"
+blist="$(bash "$SUT" --mirror "$U" --unplaced --list --state "$WORK/un13091/state.json" --since 2026-11-23 2>&1)"
+U="$U_SAVE"
+lacks "13091: a versionless ticket in status Backlog is not unplaced" "$blist" "$KP-1101"
+has "13091: a versionless In Progress ticket with the backlog label is unplaced" "$blist" "$(printf '%s\t%s' "$KP-1102" new)"
+has "13091: a versioned ticket in status Backlog is a stale label" "$blist" "$(printf '%s\t%s' "$KP-1103" stale-label)"
+
+M_SAVE="$M"; M="$WORK/bl/HIMMEL"; mkdir -p "$M"
+mk 901 Task "To Do" Medium '[]' '["v1.0.1"]' "Active sector"
+mk 902 Task "To Do" High '[]' '[]' "Active sector" Backlog
+printf 'v1.0.1\tfalse\t\tfalse\n' > "$WORK/bl/HIMMEL.versions.tsv"
+blout="$(bash "$SUT" --mirror "$M" 2>&1)"
+M="$M_SAVE"
+has "13091: a High ticket in status Backlog gets basis low-label, not sector-active" "$blout" "$(printf '%s\tbacklog\tlow-label' "$KP-902")"
 
 printf '\n%d failure(s)\n' "$fails"
 [ "$fails" -eq 0 ]
