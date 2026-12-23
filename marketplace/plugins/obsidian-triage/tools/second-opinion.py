@@ -55,10 +55,15 @@ PROMPT = (
 )
 
 GUARD_RUNNER = (
-    "import sys, json\n"
+    "import sys, json, types, datetime\n"
     "sys.dont_write_bytecode = True\n"
-    "sys.path.insert(0, sys.argv[1])\n"
+    "if not hasattr(datetime, 'UTC'): datetime.UTC = datetime.timezone.utc\n"
+    "for n in ('tools', 'approval'):\n"
+    "    p = types.ModuleType(n)\n"
+    "    p.__path__ = [sys.argv[1] + '/' + n]\n"
+    "    sys.modules[n] = p\n"
     "from pathlib import Path\n"
+    "Path(sys.argv[2]).read_bytes()\n"
     "from tools import skills_guard, skills_guard_credentials\n"
     "class AnyName:\n"
     "    def __contains__(self, name): return True\n"
