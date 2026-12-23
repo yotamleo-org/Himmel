@@ -9,16 +9,17 @@ const HEADING = /^(✖ failing tests:|FAIL\W*\d+(\s*$|\s*(failed|failures?|of)\b
 const TEST_SUPPORT = /(^|[/._-])(tests?(lib)?|fixtures?|testdata|mocks?|stubs?|assert(ions?)?)([/._-]|$)/i;
 const SYSTEM = ['/usr', '/bin', '/sbin', '/lib', '/lib64', '/etc', '/opt', '/nix'];
 const ANSI = /\x1b\[[0-9;]*m/g;
-const RANDOM_NAME = /RUN\/tmp\/[^/\s:'"]*[._-](?=[A-Za-z0-9]*[A-Z0-9])[A-Za-z0-9]{6,}(?=[/\s:'"]|$)/g;
+const RANDOM_NAME = /(RUN\/tmp\/[^/\s:'"]*)(\.[A-Za-z0-9]{6,}|[_-](?=[A-Za-z0-9]*[A-Z]|[a-z]+[0-9]|[0-9]+[a-z])[A-Za-z0-9]{6,})(?=[/\s:'"]|$)/g;
 
-const keyOf = (line) => line.replace(RANDOM_NAME, 'RUN/tmp/*').replace(/\b\d+(\.\d+)?\s?m?s\b/g, 'TIME');
+const keyOf = (line) => line.replace(RANDOM_NAME, '$1*').replace(/\b\d+(\.\d+)?\s?m?s\b/g, 'TIME');
 export const shared = (a, b) => a.keys.filter((k) => b.keys.includes(k));
 
 export function sandbox({ writable, readable }) {
   const home = homedir();
   const within = (p, dir) => { const r = relative(dir, p); return !r.startsWith('..') && !isAbsolute(r); };
-  const tools = (process.env.PATH ?? '').split(':').filter((p) => isAbsolute(p) && !within(home, p) && !SYSTEM.some((d) => within(p, d)));
-  const args = [...[...SYSTEM, ...tools, ...readable].flatMap((p) => ['--ro-bind-try', p, p]), '--dev', '/dev', '--proc', '/proc', '--tmpfs', '/tmp', '--tmpfs', '/var/tmp', '--tmpfs', '/run',
+  const tools = (process.env.PATH ?? '').split(':').filter((p) => isAbsolute(p) && !within(home, p) && (within(p, home) || !SYSTEM.some((d) => within(p, d))));
+  const see = (paths) => paths.flatMap((p) => ['--ro-bind-try', p, p]);
+  const args = [...see(SYSTEM), '--dev', '/dev', '--proc', '/proc', ...['/tmp', '/var/tmp', '/run', home].flatMap((p) => ['--tmpfs', p]), ...see([...tools, ...readable]),
     ...writable.flatMap((p) => ['--bind', p, p]), '--unshare-net', '--unshare-pid', '--unshare-ipc', '--die-with-parent'];
   return spawnSync('bwrap', [...args, 'true'], { env: cleanEnv() }).status === 0 ? ['bwrap', ...args, '--'] : null;
 }
@@ -64,12 +65,15 @@ export function replayer({ repo, base, head, work, settings }) {
     }
   }
 
-  async function install(side, commit, cwd) {
+  async function install(side, commit, step) {
     const run = join(work, `install-${side}-${installs.size}`);
     const env = freshEnv(run);
-    const dir = join(checkoutSide(repo, commit, join(run, 'repo')), cwd);
-    const r = await runBounded(['npm', 'ci', '--prefer-offline', '--ignore-scripts', '--no-audit', '--no-fund'], { cwd: dir, env, timeoutS: settings.timeout_s, log: join(run, 'npm.log') });
-    return r.exit === 0 ? join(dir, 'node_modules') : null;
+    const top = checkoutSide(repo, commit, join(run, 'repo'));
+    if (side === 'base') headTests(top, step);
+    const dir = join(top, step.cwd ?? '');
+    const log = join(work, `npm-${side}-${installs.size}.log`);
+    const r = await runBounded(['npm', 'ci', '--prefer-offline', '--ignore-scripts', '--no-audit', '--no-fund'], { cwd: dir, env, timeoutS: settings.timeout_s, log });
+    return { ok: r.exit === 0, modules: join(dir, 'node_modules'), log };
   }
 
   async function once(side, commit, step) {
@@ -82,9 +86,10 @@ export function replayer({ repo, base, head, work, settings }) {
     if (!existsSync(cwd)) return { outcome: 'error', infra: 'replay-error', lines: [`${step.cwd} is absent on ${side}`], log: null };
     if (step.npm) {
       const key = `${side} ${step.cwd}`;
-      if (!installs.has(key)) installs.set(key, await install(side, commit, step.cwd ?? ''));
-      if (installs.get(key) === null) return { outcome: 'error', infra: 'replay-error', lines: ['npm ci failed'], log: null };
-      cpSync(installs.get(key), join(cwd, 'node_modules'), { recursive: true, verbatimSymlinks: true });
+      if (!installs.has(key)) installs.set(key, await install(side, commit, step));
+      const got = installs.get(key);
+      if (!got.ok) return { outcome: 'error', infra: 'replay-error', lines: ['npm ci failed'], log: got.log };
+      if (existsSync(got.modules)) cpSync(got.modules, join(cwd, 'node_modules'), { recursive: true, verbatimSymlinks: true });
     }
     const box = sandbox({ writable: [run], readable: [objects] });
     const cmd = ['bash', '-c', SLOT, 'qa-replay', join(REPO, 'scripts/lib/suite-semaphore.sh'), ...(box ?? []), ...step.cmd];
