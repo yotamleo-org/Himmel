@@ -32,7 +32,7 @@ moved() {
     local from="$1" mark="$2" left=0
     grep -qF -- "$mark" "$from" || left=$?
     if grep -qF -- "$mark" "$e" && [ "$left" = 1 ]; then
-        echo "moved from ${from##*/} to part e: $mark"
+        echo "part e has $mark, no longer in ${from##*/}"
     else
         echo "not moved from ${from##*/}: $mark"
         bad="$bad moved"
