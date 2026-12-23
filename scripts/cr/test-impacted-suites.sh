@@ -8,9 +8,18 @@
 #
 # Platform guard: POSIX bash 3.2+; runs under Git Bash on Windows too.
 #
-# Usage: bash scripts/cr/test-impacted-suites.sh
-# Exit codes: 0 — all cases passed; 1 — at least one failed.
+# Usage: bash scripts/cr/test-impacted-suites.sh [--part a|b]; a is the default, b also runs as test-impacted-suites-b.sh.
+# Exit codes: 0 — all cases passed; 1 — at least one failed; 2 — unknown --part.
 set -uo pipefail
+impacted_part=a
+if [ "${1:-}" = --part ]; then
+    case "${2:-}" in
+        a|b) impacted_part="$2" ;;
+        *) echo "test-impacted-suites.sh: --part takes a or b" >&2; exit 2 ;;
+    esac
+    shift 2
+fi
+_part() { [ "$impacted_part" = "$1" ]; }
 unset SUITE_LOCK_WAIT HIMMEL_FAST_LOCAL_SLOTS
 export HIMMEL_FAST_LOCAL_CLOSURE=1
 export HIMMEL_IMPACTED_MEMO=0
@@ -110,6 +119,16 @@ change() {
 }
 run_is() { ( cd "$FX" && bash "$IS" "$@" 2>/dev/null ); }
 
+TV="" TC="" LX="" LT="" LS=""
+TI_MANIFEST="$REPO_ROOT/scripts/ci/tree-invariant-suites.txt"
+lx_old() {
+    local days="$1" e st; shift
+    e=$(( $(date +%s) - days * 86400 ))
+    st=$(date -d "@$e" +%Y%m%d%H%M.%S 2>/dev/null || date -r "$e" +%Y%m%d%H%M.%S)
+    touch -h -t "$st" "$@"
+}
+
+if _part a; then
 change scripts/machine-setup/uninstall-plugins.sh
 out="$(run_is "$range")"
 if grepq "$out" '^scripts/test-uninstall\.sh$'; then pass "uninstall-plugins.sh -> scripts/test-uninstall.sh (one dir up)"; else fail "test-uninstall.sh not listed: $out"; fi
@@ -1718,7 +1737,6 @@ else
     if [ "$rc" -eq 0 ] && [ "$l_got" = "$l_want" ]; then pass "L1 a 900-suite range is read in ${l_wall}s inside the ${l_bound} s bound, with exactly the 900 suite names"; else fail "L1 large range: rc=$rc suites=$(grep -c . <<< "$out") wall=${l_wall}s (rc 124 = over the ${l_bound} s bound; first line: $(head -n 1 <<< "$out"))"; fi
 fi
 
-TI_MANIFEST="$REPO_ROOT/scripts/ci/tree-invariant-suites.txt"
 TV="$(fixture_mktemp_dir)" || exit 1
 trap 'rm -rf "$FX" "$SHIM" "$SHIM2" "$SHD" "$BIG" "$SHIM3" "$SHIM4" "${SM:-}" "$CX" "$CY" "$CJ" "$CL" "$TV"' EXIT
 (
@@ -1948,12 +1966,6 @@ lx_rec() {
 lx_row() { tail -n 1 "$LXL" 2>/dev/null; }
 lx_reset() { rm -rf "$LXD" "$LXL"; }
 lx_blob() { git hash-object --no-filters -- "$1" 2>/dev/null; }
-lx_old() {
-    local days="$1" e st; shift
-    e=$(( $(date +%s) - days * 86400 ))
-    st=$(date -d "@$e" +%Y%m%d%H%M.%S 2>/dev/null || date -r "$e" +%Y%m%d%H%M.%S)
-    touch -h -t "$st" "$@"
-}
 lx_fresh() { [ -n "$(find "$1" -prune -mtime -1 2>/dev/null)" ]; }
 H40=0123456789abcdef0123456789abcdef01234567
 H40B=fedcba9876543210fedcba9876543210fedcba98
@@ -2149,6 +2161,9 @@ else
     fail "IS9 CI shape: full=[$lx_full] ci=[$lx_ci] shell=[$lx_fsh]/[$lx_csh]"
 fi
 
+fi
+
+if _part b; then
 echo "== fast-local classification =="
 FLX="$(fixture_mktemp_dir)" || exit 1
 trap 'rm -rf "$FX" "$TV" "$TC" "$LX" "$LT" "$LS" "$FLX"' EXIT
@@ -3836,6 +3851,9 @@ fi
 
 if grep -q 'suite_sem_acquire_ranked fast-local' "$IS" && ! grep -q 'suite_sem_acquire fast-local' "$IS"; then pass 'FLQ7 fl_mutex_acquire uses the ranked entry (the FL-LW rows above ran through it)'; else fail 'FLQ7 fl_mutex_acquire does not use the ranked entry'; fi
 
+fi
+
+if _part a; then
 dm_head="$(git -C "$FX" rev-parse HEAD)"
 dm_c="$FX/.git/dm-candidates"
 dm_t="$FX/.git/dm-targets"
@@ -3885,6 +3903,9 @@ if grepq "$out" 'mention\.sh'; then pass "DM10 without --strict the bare mention
 ( cd "$FX" && bash "$IS" --strict --plan "$dm_head~1..$dm_head" >/dev/null 2>&1 ); rc=$?
 if [ "$rc" -eq 2 ]; then pass "DM11 --strict outside --direct-match is refused"; else fail "DM11: rc=$rc"; fi
 
+fi
+
+if _part b; then
 esc_fn="$(sed -n '/^ere_escape() {$/,/^}$/p' "$IS")"
 esc_cases=('.' '[' $'\\' '*' '^' '$' '+' '?' '(' ')' '{' '}' '|' ']' '-' '/' ' ' $'\t' 'h'$'\xc3\xa9''llo '$'\xe2\x98\x83' '' 'a.b[c]\d*e^f$g+h?i(j)k{l}m|n' '\\.' 'scripts/lib/a+b-c.sh')
 esc_bad=""
@@ -4007,6 +4028,9 @@ else
     if [ "$nb_rc" -eq 0 ] && [ "$nb_out" = "$nb_bin" ]; then pass "tree-scan keeps a non-UTF-8 tracked suite name under a UTF-8 locale"; else fail "tree-scan non-UTF-8 name rc=$nb_rc: $(printf '%s' "$nb_out" | od -c | head -3)"; fi
 fi
 
+fi
+
+if _part a; then
 # shellcheck source=scripts/lib/himmel-tmp.sh
 # shellcheck disable=SC1091
 . "$REPO_ROOT/scripts/lib/himmel-tmp.sh"
@@ -4055,6 +4079,9 @@ else
         rm -rf "$rs_outer"
     fi
 fi
+fi
+
+if _part b; then
 
 PX="$(fixture_mktemp_dir)" || exit 1
 trap 'rm -rf "$FX" "$PX"' EXIT
@@ -4239,6 +4266,7 @@ mt_change scripts/tools/other.sh
 out="$(mt_is "$mt_range")"
 if ! grepq "$out" -Fx "$MT_SUITE"; then pass "mutate target: unrelated file not selected"; else fail "mutate target: unrelated file: $out"; fi
 rm -rf "$MT"
+fi
 
 BT="$(fixture_mktemp_dir)" || exit 1
 bt_git() { git -C "$BT" -c user.email=t@e -c user.name=t "$@"; }
