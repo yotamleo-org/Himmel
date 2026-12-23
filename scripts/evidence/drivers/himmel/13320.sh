@@ -12,7 +12,7 @@ script="$PWD/scripts/handover/chief-kit/ask-mirror.sh"
 common="$(git rev-parse --path-format=absolute --git-common-dir)" || fail "not a git checkout"
 project="$(basename "$(dirname "$common")" | tr '[:upper:]' '[:lower:]')"
 
-work="$(mktemp -d "${TMPDIR:-/tmp}/ev-13320.XXXXXX")" || fail "no scratch folder" # prim-ok: the driver runs alone against either ref
+work="$(mktemp -d "${TMPDIR:?}/ev-13320.XXXXXX")" || fail "no scratch folder" # prim-ok: the driver runs alone against either ref
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/handover/.locks/queue" "$work/bridge/consoles"
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s/calls"\n' "$work" > "$work/route"
