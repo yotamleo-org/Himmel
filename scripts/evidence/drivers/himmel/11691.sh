@@ -10,9 +10,10 @@ cd "${EVIDENCE_REPO:-.}" || exit 2
 command -v bun >/dev/null || { echo "setup: no bun"; exit 2; }
 [ -f scripts/jira/src/commands/create.ts ] || { echo "setup: no create.ts"; exit 2; }
 
-NO_COLOR=1 JIRA_BASE_URL=https://127.0.0.1:9 JIRA_ALLOW_HOST=127.0.0.1:9 JIRA_EMAIL=fixture-user JIRA_API_TOKEN=fixture-token \
-    bun --no-install - <<'JS' || { echo 'EVIDENCE-CLAIM fails: a failed duplicate search did not refuse the create'; exit 1; }
+NO_COLOR=1 bun --no-install - <<'JS' || { echo 'EVIDENCE-CLAIM fails: a failed duplicate search did not refuse the create'; exit 1; }
 import { mock } from "bun:test";
+const host = "127.0.0.1:9";
+Object.assign(process.env, { JIRA_BASE_URL: `https://${host}`, JIRA_ALLOW_HOST: host, JIRA_EMAIL: "u", JIRA_API_TOKEN: "t" });
 mock.module("commander", () => ({ InvalidArgumentError: Error, Command: class {} }));
 const { refuseOpenDuplicate } = await import("./scripts/jira/src/commands/create.ts");
 
