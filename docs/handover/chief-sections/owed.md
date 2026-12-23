@@ -290,9 +290,11 @@ Tick projects keyed non-proof step dates and readiness reminders into the same o
 A step expires after its accepted UTC by-date; missing/invalid evidence emits
 `ACTION owed-invalid=<source ids>` and never means Done. Keyless ticket filing debt
 keeps its existing four-hour clock. A live readiness decision `d` emits
-`# readiness-clock <JSON {version,key,stamp,since,age_s}>`; each elapsed 24-hour
-interval creates a distinct chief reminder, with one operator digest item per
-unchanged ruling. These reminders have no dispatch or hold effect.
+`# readiness-clock <JSON {version,key,stamp,since,age_s}>`. A tick that sees a
+decision 24 hours old or older writes one chief reminder for the current 24-hour
+interval. A second tick in that interval adds nothing. An interval with no tick
+gets no reminder later. Each unchanged ruling has one operator digest item. These
+reminders have no dispatch or hold effect.
 
 A past-due step, a step with a missing or invalid date and a ready proof row
 get no row of their own (no `step-due`, `step-due-invalid` or `proof-wake`
@@ -312,7 +314,12 @@ Readiness and operator reminders are still notification rows: `kind=ruling`,
 `source_id`, `capability` and `wake`; their normal identity prevents reopening after
 acknowledgement. Their chief ids join `ACTION owed-notify=`; tick also emits
 `ACTION readiness-d24h=<ids>` and one `ACTION operator-digest=<ids>` input. Only these
-`action=notify` rows are closed as received. The operator delivery service closes digest
-ids only after delivery; this unit does not send messages. Pending/acknowledged state
+`action=notify` rows are closed as received. [The event waiter](waiter.md) says how to
+close a chief notice. The tick sends no message. Only the stream waiter's delivery
+service sends a digest item and closes it after a Telegram delivery receipt. Stream
+mode is off, so send a digest item yourself:
+`bun <repo>/scripts/telegram/chief-route.ts reply --chief <chief> --owed <id> --doc <chief doc> --kind chief-ask operator "<row text>"`.
+It prints `delivered msg=<n>` and writes a `DELIVERED` bullet in the chief doc. Then run
+`owe.sh close --bucket <dir> --id <id> --key telegram-msg-<n>`. Pending/acknowledged state
 survives chief succession in `owed.jsonl`; no parallel queue or attempt history is
 introduced.
