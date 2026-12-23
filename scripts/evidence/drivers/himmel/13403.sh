@@ -13,14 +13,14 @@ TMP="$(tmpdir)" || fail "no scratch dir"
 trap 'rm -rf "$TMP"' EXIT
 export HOME="$TMP/home" USERPROFILE=''
 mkdir -p "$HOME" "$TMP/bin"
-cat > "$TMP/bin/npm" <<'EOF'
+cat > "$TMP/bin/npm" <<'EOF' || fail "cannot write the npm stand-in"
 #!/bin/sh
 [ "$1" = view ] && exit 1
 [ "$1" = --version ] && echo 11.0.0
 exit 0
 EOF
 printf '#!/bin/sh\necho "999.0.0 (Claude Code)"\n' > "$TMP/bin/claude"
-chmod +x "$TMP/bin/npm" "$TMP/bin/claude"
+chmod +x "$TMP/bin/npm" "$TMP/bin/claude" || fail "cannot enable the stand-ins"
 
 echo "the registry lookup fails; run the version-report test"
 rc=0
