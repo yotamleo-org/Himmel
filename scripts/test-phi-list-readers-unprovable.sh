@@ -64,7 +64,7 @@ r_refresh() {
   rm -f "$W/graphify-calls"
   out="$(in_home "$1" GRAPHIFY_MAP_BIN="$W/bin/graphify" bash "$HERE/graphify/refresh-graph-map.sh" \
     --name phi --corpus-root "$R" --backend claude --maps-dir "$W/maps" --title PHI --slug phi-map 2>&1)"
-  if printf '%s' "$out" | grep -qE 'SALUS by path|folder cannot be proven'; then echo deny
+  if printf '%s' "$out" | grep -qE 'SALUS by path|folder cannot be proven|graphify-fence: DENY'; then echo deny
   elif [ -s "$W/graphify-calls" ]; then echo pass
   else printf 'error %s\n' "$out"; fi
 }
