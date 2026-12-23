@@ -315,7 +315,7 @@ lacks "dispatch: no ROUTE re-judge finding line on a first judge" "$p" "ROUTE: j
 lacks "dispatch: no REASON on a first judge" "$p" "REASON:"
 has "dispatch: the prompt names the write-verdict.sh line with qid, head, PR, model and effort filled" "$p" \
     "scripts/handover/chief-kit/write-verdict.sh j2599a <GO|NO-GO> $HEAD40 --pr 2599 --evidence-file <your evidence file> --model claude-opus-5-6 --effort high --cause <ci|outside-code|authority|defect>\`"
-has "dispatch: the prompt makes the evidence scratch dir with judge-dir.sh" "$p" "scripts/judge-dir.sh 2599\`"
+has "dispatch: the prompt makes the evidence scratch dir with judge-dir.sh" "$p" "scripts/judge-dir.sh 2599 --head $HEAD40\`"
 has "dispatch: the prompt names the Write tool for the evidence file" "$p" "write your evidence to one file in it with the Write tool"
 has "dispatch: the prompt says a Bash heredoc, printf or tee of the evidence is refused" "$p" "a heredoc, printf or tee in Bash is refused by the Bash text guards"
 [ ! -e "$DBUCKET" ] && pass "dispatch: no bucket document written" || fail "dispatch wrote $DBUCKET: $(ls -R "$DBUCKET")"
@@ -440,7 +440,7 @@ RETASK: your nonce is `Z-j2599a-@MASKED@`. Your direct parent, the session that 
 **Searching:** Batch independent searches and reads into one response. Describe a credential shape in words and never paste one into a query: a GitHub-token-shaped string, real or invented, leaves the station and is refused.
 
 **Evidence:**
-1. PR 2599 at head `@HEAD@`: the change under review. Read the diff at that head, not main (check `gh pr view 2599 --json headRefOid` equals the head and `git cat-file -t @HEAD@` prints `commit`, a bare `git fetch origin` if not, never a refspec fetch; then `git diff origin/main...@HEAD@`, `git show @HEAD@:<path>` or `git archive @HEAD@` for a tree; never FETCH_HEAD, which a parallel judge's fetch overwrites).
+1. PR 2599 at head `@HEAD@`: the change under review. Read the diff at that head, not main (check `gh pr view 2599 --json headRefOid` equals the head and `git cat-file -t @HEAD@` prints `commit`, a bare `git fetch origin` if not, never a refspec fetch; then `git diff origin/main...@HEAD@`, `git show @HEAD@:<path>`; never FETCH_HEAD, which a parallel judge's fetch overwrites).
 2. Recorded ceilings for the touched files, as `bash @SCRIPTS@/ledger/ceiling-lookup.sh --range origin/main...@HEAD@` printed them when this brief was written (re-run it if the header says `not read`): context to verify, not a verdict. Check each one still matches the code; a ceiling never waives a defect the change introduces. Cite a row by its id only; never quote its ceiling or trigger.
 
 ```text
@@ -459,7 +459,7 @@ What you may gather for yourself: a cold read of any file the items above name, 
 
 **Scope:** read-only. Do not: everything except reading and the verdict file
 
-**Persist your verdict before you reply** (your parent may wrap before it reads your reply, and `verdicts/j2599a/` is what its successor reads): make your scratch dir with `bash <primary checkout>/scripts/judge-dir.sh 2599`, write your evidence to one file in it with the Write tool (a heredoc, printf or tee in Bash is refused by the Bash text guards) with the verdict line left out, then run `bash <primary checkout>/scripts/handover/chief-kit/write-verdict.sh j2599a <GO|NO-GO> @HEAD@ --pr 2599 --evidence-file <your evidence file> --model claude-opus-5-6 --effort high --cause <ci|outside-code|authority|defect>` and put the path it prints in your reply. `<primary checkout>` is the directory holding the `.git` that `git rev-parse --path-format=absolute --git-common-dir` prints. A refused write is reported in your reply under your GUARD RULE, never re-spelled. On a NO-GO, pass `--cause ci` when the only blocker is CI at this head, `outside-code` when it lies outside the diff, `authority` when the only blocker is a ruling only the operator can give, else `defect`.
+**Persist your verdict before you reply** (your parent may wrap before it reads your reply, and `verdicts/j2599a/` is what its successor reads): make your scratch dir with `bash <primary checkout>/scripts/judge-dir.sh 2599 --head @HEAD@` (it also unpacks the head into `tree/` under the dir it prints, the copy to run checks in; a `git archive` pipe of your own is refused; exit 3 means no `tree/` could be made, and the printed dir is still yours for a NO-GO), write your evidence to one file in it with the Write tool (a heredoc, printf or tee in Bash is refused by the Bash text guards) with the verdict line left out, then run `bash <primary checkout>/scripts/handover/chief-kit/write-verdict.sh j2599a <GO|NO-GO> @HEAD@ --pr 2599 --evidence-file <your evidence file> --model claude-opus-5-6 --effort high --cause <ci|outside-code|authority|defect>` and put the path it prints in your reply. `<primary checkout>` is the directory holding the `.git` that `git rev-parse --path-format=absolute --git-common-dir` prints. A refused write is reported in your reply under your GUARD RULE, never re-spelled. On a NO-GO, pass `--cause ci` when the only blocker is CI at this head, `outside-code` when it lies outside the diff, `authority` when the only blocker is a ruling only the operator can give, else `defect`.
 
 **Result contract:** the first line of your reply is `**GO**` or `**NO-GO**` for the head named above; then the evidence you checked. Completion condition: GO or NO-GO on head `@HEAD@`, one paragraph of reason citing at least one Evidence item by number; a finding you cannot confirm is NO-GO, and each rejected reading gets one sentence of why not.
 GOLDEN
@@ -839,7 +839,7 @@ has "branch: the write line carries --branch" "$bp" "write-verdict.sh jb1 GO $ND
 lacks "branch: the write line carries no --pr" "$bp" "--pr "
 lacks "branch: a NO-GO is the reply, not a write line" "$bp" "NO-GO> $NDOC"
 has "branch: a NO-GO is the reply" "$bp" "If you rule NO-GO, write nothing"
-has "branch: the judge dir is keyed by the head" "$bp" "judge-dir.sh $((16#${NDOC:0:8}))"
+has "branch: the judge dir is keyed by the head" "$bp" "judge-dir.sh $((16#${NDOC:0:8})) --head $NDOC\`"
 has "branch: the evidence item names the branch at its head" "$bp" "Branch \`brx\` at head \`$NDOC\`"
 [ ! -e "$GPEND" ] && pass "branch: no judge-pending marker is written (auto-go gates PR heads only)" || fail "branch marker: $(ls -A "$GPEND" 2>&1)"
 [ "$(jf effort)" = "medium" ] && has "branch: a docs-only branch runs at medium and the line names it" "$bp" "--effort medium" || fail "branch effort docs: $(jf effort)"
