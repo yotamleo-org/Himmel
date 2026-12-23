@@ -18,7 +18,8 @@ trap cleanup EXIT
 R="$W/root"
 mkdir -p "$R" "$W/hand" "$W/qmdcfg" "$W/bin"
 printf 'note\n' > "$R/note.md"
-printf '#!/bin/sh\nexit 0\n' > "$W/bin/claude"; cp "$W/bin/claude" "$W/bin/graphify"; cp "$W/bin/claude" "$W/bin/curl"
+printf '#!/bin/sh\nexit 0\n' > "$W/bin/claude"; cp "$W/bin/claude" "$W/bin/curl"
+printf '#!/bin/sh\necho call >> "%s"\n' "$W/graphify-calls" > "$W/bin/graphify"
 chmod +x "$W/bin/claude" "$W/bin/graphify" "$W/bin/curl"
 {
   printf 'collections:\n  himmel:\n    path: %s\n    pattern: "**/*.md"\n' "$R"
@@ -60,9 +61,12 @@ in_home() {
 
 r_refresh() {
   local out
+  rm -f "$W/graphify-calls"
   out="$(in_home "$1" GRAPHIFY_MAP_BIN="$W/bin/graphify" bash "$HERE/graphify/refresh-graph-map.sh" \
     --name phi --corpus-root "$R" --backend claude --maps-dir "$W/maps" --title PHI --slug phi-map 2>&1)"
-  if printf '%s' "$out" | grep -qE 'SALUS by path|folder cannot be proven'; then echo deny; else echo pass; fi
+  if printf '%s' "$out" | grep -qE 'SALUS by path|folder cannot be proven'; then echo deny
+  elif [ -s "$W/graphify-calls" ]; then echo pass
+  else printf 'error %s\n' "$out"; fi
 }
 r_openrouter() {
   local out
@@ -97,7 +101,8 @@ r_parity_term() { in_home "$1" python3 -I "$W/py.py" parity-term "$HERE/hermes/a
 
 build() {
   local d="$2/.config/claude-glm"
-  mkdir -p "$2/.config"
+  mkdir -p "$2/.config" "$2/.himmel"
+  printf '{"graphify":{"semantic_api_ok":true}}\n' > "$2/.himmel/config.json"
   case "$1" in
     absent) : ;;
     empty) mkdir -p "$d" ;;

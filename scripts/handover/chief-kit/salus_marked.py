@@ -14,9 +14,6 @@ import stat
 import subprocess
 import sys
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'guardrails'))
-from phi_list_paths import phi_dir_provable  # noqa: E402
-
 YES, NO = 0, 10
 
 
@@ -25,6 +22,26 @@ def _lists():
     glm = os.environ.get('CLAUDE_GLM_CONFIG_DIR') or os.path.join(home, '.config', 'claude-glm')
     codex = os.path.join(home, '.config', 'claude-codex')
     return ((codex, 'phi-roots'), (codex, 'egress-denylist'), (glm, 'phi-roots'), (glm, 'egress-denylist'))
+
+
+def _dir_provable(d):
+    """False when a list in d cannot be proven absent. A local copy: this file is
+    run from trees that hold no scripts/guardrails."""
+    while True:
+        try:
+            os.lstat(d)
+            break
+        except FileNotFoundError:
+            up = os.path.dirname(d) or '.'
+            if up == d:
+                return True
+            d = up
+        except OSError:
+            return False
+    try:
+        return stat.S_ISDIR(os.stat(d).st_mode) and os.access(d, os.X_OK)
+    except OSError:
+        return False
 
 
 def _chain(d):
@@ -37,7 +54,7 @@ def _dir_marked(d):
             return True
     for cfg, name in _lists():
         f = os.path.join(cfg, name)
-        if not phi_dir_provable(cfg):
+        if not _dir_provable(cfg):
             return True
         if not os.path.lexists(f):
             continue

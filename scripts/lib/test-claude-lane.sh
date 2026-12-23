@@ -111,7 +111,6 @@ r="$(vaultegress openrouter "$W/plain" "$W/plain")"; check "resolvable vault var
 
 G="$W/gt"; mkdir -p "$G/scripts/lib" "$G/.claude/worktrees" "$G/foreign" "$G/plain-sub"
 cp "$REPO/scripts/lib/claude-lane.sh" "$REPO/scripts/lib/load-dotenv.sh" "$REPO/scripts/lib/handover-path.sh" "$REPO/scripts/lib/git-clean.sh" "$G/scripts/lib/"
-mkdir -p "$G/scripts/guardrails" && cp "$REPO/scripts/guardrails/phi-egress-lib.sh" "$G/scripts/guardrails/"
 ln -s "$REPO/scripts/guardrails" "$G/scripts/guardrails"
 gitq() { git -c user.name=t -c user.email=t@t -c commit.gpgsign=false "$@"; }
 gitq -C "$G" init -q && : > "$G/f" && gitq -C "$G" add f scripts/lib && gitq -C "$G" commit -q -m init && gitq -C "$G" worktree add -q "$G/.claude/worktrees/wt" -b wt
