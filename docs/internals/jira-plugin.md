@@ -301,6 +301,11 @@ template. The rules:
   only an `<angle hint>` never count, so the printed skeleton never files as is.
 - Fenced code never makes a heading, a list item, a `Metric:` line or an
   `Edges:` line.
+- A `Bug` carries one line in `## Proof`, outside code:
+  `Repro: reproduced — <command and observed failure>` or
+  `Repro: unverified — <why>` (a hyphen also separates). `create` refuses a Bug
+  without it, and two different verdicts are refused. `unverified` adds the label
+  `needs-repro`. `edit` never asks an existing Bug for the line.
 - A ticket labelled `ci`, `guard`, `guardrail`, `stability` or `flake` (or a
   `ci-`/`guard-` variant) needs a `Metric:` line. `create` checks the labels it
   will actually write, so an added label counts.

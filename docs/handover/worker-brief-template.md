@@ -90,6 +90,11 @@ template_version: 3
 > deliberately NOT in scope. A worker that has to infer the why will widen the
 > scope.>
 
+> **Reproduce first (Bug or `needs-repro` ticket only; drop otherwise):** before
+> any fix, run the reproduction on the unchanged base and see it fail. If it does
+> not reproduce, stop, report `NOT-REPRODUCED` with the command and its output,
+> and write no fix.
+
 > **Sources:** <every file, ticket and doc the worker should read, with absolute
 > paths and what to take from each. Name what is private and must never reach
 > the tree.>

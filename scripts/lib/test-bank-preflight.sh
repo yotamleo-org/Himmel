@@ -1241,7 +1241,7 @@ raced="$(
   # shellcheck disable=SC2329
   jq() {
     command jq "$@"; local rc=$?
-    case "$*" in *'then .account else empty'*) cp "$W/sc-other.json" "$W/sc.json" ;; esac
+    case "$*" in *'then .account else empty'*) cp "$W/sc-other.json" "$W/sc.tmp" && mv "$W/sc.tmp" "$W/sc.json" ;; esac
     return "$rc"
   }
   export -f jq

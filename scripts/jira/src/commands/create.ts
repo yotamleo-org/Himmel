@@ -10,7 +10,7 @@ import type { CreateIssueResponse } from '../types.js';
 import { uploadAll } from './attach-helper.js';
 import { readBodyFile } from './body-file.js';
 import { parseLabels } from './labels.js';
-import { titleSector, PLAIN_BLOCK_TEMPLATE } from '../plain-block.js';
+import { titleSector, renderTicketSkeleton } from '../plain-block.js';
 import { CreatePartial, CreateRefused, runCreate, type CreateOptions } from '../operations/create.js';
 import { resolveSector, sectorField, sectorOf } from './sector.js';
 import { adfToPlainText, type ADFDocument } from '../adf-render.js';
@@ -242,7 +242,7 @@ export async function planResidual(project: string, o: ResidualOptions): Promise
 
   if (area && classLabel) {
     const jql =
-      `project = ${project} AND labels = residual AND labels = ${jqlQuote(classLabel)} AND labels = ${jqlQuote(area)}` +
+      `project = ${jqlQuote(project)} AND labels = residual AND labels = ${jqlQuote(classLabel)} AND labels = ${jqlQuote(area)}` +
       ` AND key != ${jqlQuote(o.residualOf)} AND statusCategory != Done`;
     const [dup] = await searchAllIssues(jql, '1', request);
     if (dup) return { labels, duplicateOf: dup.key, frozen: [] };
@@ -677,12 +677,16 @@ export function titleSimilarity(a: string, b: string): number {
 
 interface OpenHit { key: string; fields?: { summary?: string } }
 
+const searchFailed = (e: unknown): CreateRefused =>
+  new CreateRefused(
+    `jira create refused, nothing was filed: the duplicate search failed (${(e as Error).message}), so a duplicate cannot be ruled out; retry, or pass --new-reason <why> to file without the search`,
+  );
+
 async function openMatches(jql: string): Promise<OpenHit[]> {
   try {
     return (await searchAllIssues(jql, '200', request)) as OpenHit[];
   } catch (e) {
-    console.error(`jira: warning: the duplicate search failed (${(e as Error).message}), so the ticket is filed unchecked`);
-    return [];
+    throw searchFailed(e);
   }
 }
 
@@ -796,8 +800,7 @@ async function topicCandidates(jql: string): Promise<TopicHit[]> {
     });
     return await Promise.race([walk(), slow]);
   } catch (e) {
-    console.error(`jira: warning: the duplicate search failed (${(e as Error).message}), so the ticket is filed unchecked`);
-    return [];
+    throw searchFailed(e);
   } finally {
     abandoned = true;
     clearTimeout(timer);
@@ -820,7 +823,7 @@ async function openTopicMatches(
     .sort((a, b) => b.length - a.length)
     .slice(0, TOPIC_JQL_TERMS);
   if (mine.size < TOPIC_MIN_SHARED || words.length === 0) return [];
-  const jql = `project = ${project} AND statusCategory != Done AND (${words.map((w) => `text ~ ${jqlQuote(w)}`).join(' OR ')})`;
+  const jql = `project = ${jqlQuote(project)} AND statusCategory != Done AND (${words.map((w) => `text ~ ${jqlQuote(w)}`).join(' OR ')})`;
   const sectorId = sectorField();
   const linked = new Set([o.followUpOf, o.residualOf, o.parent]);
   const scored: Array<TopicMatch & { shared: number; share: number }> = [];
@@ -837,7 +840,7 @@ async function openTopicMatches(
 /**
  * Refuses a new ticket that repeats an open one: an open follow-up already linked to the same parent (a residual
  * with both --class and --area is matched on those by planResidual instead), or an open ticket whose title is close.
- * --new-reason names why a new ticket is needed and skips the search. A failed search files unchecked.
+ * --new-reason names why a new ticket is needed and skips the search. A failed search refuses the create.
  */
 export async function refuseOpenDuplicate(
   project: string,
@@ -859,14 +862,14 @@ export async function refuseOpenDuplicate(
   };
   const parent = o.followUpOf ?? (o.residualOf !== undefined && !(o.class && o.area) ? o.residualOf : undefined);
   if (parent !== undefined) {
-    const jql = `project = ${project} AND statusCategory != Done AND labels in (${jqlQuote('residual')}, ${jqlQuote('remainder')}) AND issue in linkedIssues(${jqlQuote(parent)})`;
+    const jql = `project = ${jqlQuote(project)} AND statusCategory != Done AND labels in (${jqlQuote('residual')}, ${jqlQuote('remainder')}) AND issue in linkedIssues(${jqlQuote(parent)})`;
     const sibling = (await openMatches(jql)).find((h) => !(keyNumber(h.key) < keyNumber(parent)));
     if (sibling) refuse(sibling, `already follows up ${parent}`);
   }
   const all = titleWords(title);
   const words = all.filter((w) => /^[a-z0-9]+$/.test(w)).sort((a, b) => b.length - a.length).slice(0, 3);
   if (all.length >= MIN_TITLE_WORDS && words.length > 0) {
-    const jql = `project = ${project} AND statusCategory != Done AND summary ~ ${jqlQuote(words.join(' '))}`;
+    const jql = `project = ${jqlQuote(project)} AND statusCategory != Done AND summary ~ ${jqlQuote(words.join(' '))}`;
     const close = (await openMatches(jql)).find((h) => titleSimilarity(title, h.fields?.summary ?? '') >= SIMILAR_TITLE);
     if (close) refuse(close, 'its title is close to this one');
   }
@@ -1108,7 +1111,7 @@ export function registerCreate(program: Command): void {
     .action(
       async (options: CreateOptions & { skeleton?: boolean; operatorUpdate?: number; notChiefMiss?: boolean; check?: boolean }) => {
         if (options.skeleton) {
-          console.log(PLAIN_BLOCK_TEMPLATE);
+          console.log(renderTicketSkeleton(options.type));
           return;
         }
         try {

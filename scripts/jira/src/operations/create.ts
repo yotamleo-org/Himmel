@@ -14,7 +14,7 @@ import type { CreateIssueResponse } from '../types.js';
 import { uploadAll } from '../commands/attach-helper.js';
 import { readBodyFile } from '../commands/body-file.js';
 import { parseLabels } from '../commands/labels.js';
-import { bodyDiagnostics, homeVerdict, plainBlockVerdict, titleVerdict, type BodyInput } from '../plain-block.js';
+import { bodyDiagnostics, homeVerdict, plainBlockVerdict, reproVerdict, titleVerdict, type BodyInput } from '../plain-block.js';
 import { sectorField, sectorOptions } from '../commands/sector.js';
 import { createIssueLink } from '../commands/link.js';
 import { appendAdmission, assertAdmissionsWritable } from '../commands/admissions-ledger.js';
@@ -143,6 +143,10 @@ function checkBody(type: string, input: BodyInput, labels: readonly string[], wa
   const verdict = plainBlockVerdict(type, found);
   if (verdict.action === 'refuse') throw new CreateRefused(verdict.message);
   if (verdict.action === 'warn' && warn) console.error(verdict.message);
+}
+
+function reproLabels(type: string, input: BodyInput): string[] {
+  return /^bug$/i.test(type.trim()) && reproVerdict(input) === 'unverified' ? ['needs-repro'] : [];
 }
 
 async function postIssue(fields: Record<string, unknown>, writer: string | undefined): Promise<CreateIssueResponse> {
@@ -402,7 +406,7 @@ export async function runCreate(options: CreateOptions, run: { check?: boolean }
 
   const { parentFacts, closedParent, explicitVersion, words, rules } = await decidePlacement(project, options, { testProject, inherited, residual, bugDefault, labels: labels ?? [] });
   if (closedParent?.priority !== undefined && options.priority === undefined) fields['priority'] = { name: closedParent.priority };
-  labels = [...new Set([...(labels ?? []), ...(rules?.labels ?? []), ...sizeGate.labels])];
+  labels = [...new Set([...(labels ?? []), ...(rules?.labels ?? []), ...sizeGate.labels, ...reproLabels(options.type, body.input)])];
   if (labels.length > 0) fields['labels'] = labels;
   const versionOptions = { ...options, fixVersion: explicitVersion ?? rules?.target };
   await applyVersions(project, versionOptions, fields, { bugDefault });

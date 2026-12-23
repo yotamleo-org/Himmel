@@ -174,8 +174,9 @@ SOFTWARE.
 Added 2026-10-16. `marketplace/plugins/humanizer/`, one skill
 (`humanizer`) sourced from `blader/humanizer` at pinned commit
 `a32f24407364c74c812b43c15926d638bee1e072`. The `SKILL.md` header names the
-pin and its one deviation (an added `disable-model-invocation: true`
-frontmatter line). Opt-in, off in every profile.
+pin and its deviations (an added `disable-model-invocation: true`
+frontmatter line, and the pattern sections moved into `references/` files
+beside it). Opt-in, off in every profile.
 
 MIT License text as it appeared at that commit (`LICENSE`), reproduced here
 per the license's own attribution requirement:
