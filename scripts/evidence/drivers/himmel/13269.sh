@@ -17,18 +17,17 @@ none="$TMP/none"
 export HIMMELCTL_CACHE_DIR="$TMP/cache"
 export CODEX_BIN="$none" CLAUDE_BIN="$none"
 export HIMMEL_UPDATE_CLAUDE_BIN="$none"
-unset HIMMEL_UPDATE_CHANNEL
-unset HIMMEL_UPDATE_LOGGING
-unset HIMMEL_UPDATE_VERBOSE
+unset "${!HIMMEL_UPDATE_C@}" "${!HIMMEL_UPDATE_L@}" "${!HIMMEL_UPDATE_V@}"
 mkdir -p "$HOME" "$CLAUDE_CONFIG_DIR" "$HIMMELCTL_CACHE_DIR"
 
 export SCRIPT="$repo/scripts/himmel-update.sh"
 .scripts/lib/himmel-update-fixtures.sh || fail "no fixtures at this ref"
 make_repo_channel
-mkdir -p "$CHECKOUT_DIR/scripts/setup"
-cat > "$CHECKOUT_DIR/scripts/setup/migrate-env.sh" <<'STUB'
+co="$CHECKOUT_DIR"
+mkdir -p "$co/scripts/setup"
+cat > "$co/scripts/setup/migrate-env.sh" <<'STUB'
 if [ "$ENV_STUB_MODE" = owed ]; then
-    echo "scrub only: 2 backup file(s) hold secret lines whose value matches the keyring item; the scrub drops only those."
+    echo "scrub only: 2 backup file(s) hold secret lines whose value matches the stored item; the scrub drops only those."
     echo "dry run: nothing written."
     echo "migrate-env: WARN config backup X keeps a line for STUB_NAME"
 else
@@ -38,7 +37,7 @@ fi
 STUB
 
 step() {
-    ENV_STUB_MODE="$1" bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --check --no-color 2>&1 \
+    ENV_STUB_MODE="$1" bash "$co/scripts/himmel-update.sh" --check --no-color 2>&1 \
         | grep -E 'backup cleanup owed:|WARN config backup|STUB_OWNED_KEY|^ +env_migration '
 }
 
