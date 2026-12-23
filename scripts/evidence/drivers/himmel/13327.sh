@@ -63,7 +63,7 @@ const t = performance.now();
 let shown = false;
 while (!shown && performance.now() - t < 30_000) {
   grow();
-  shown = (await names()) === "s1,s2";
+  shown = (await names()) === "s1,s2" && performance.now() - t < 30_000;
   if (!shown) await new Promise((r) => setTimeout(r, 250));
 }
 console.log(`a session added while the transcript keeps growing shows up: ${shown ? "yes" : "no"}`);
