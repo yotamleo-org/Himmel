@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 /*
 # standalone-cli: chief — record blackbox check runs, rulings and outside costs in one append-only ledger
-usage: qa-ledger.mjs run --ledger <f> --bundle <bundle.json> --by <checker> | ruling --ledger <f> --root <id> --disposition confirmed|false|duplicate|wontfix --by <chief> [--of <root>] [--caught-by none|tests|review|judge|unknown] --note <text> | cost --ledger <f> --label <id> --source <text> [--usd <n>] [--tokens <n>] [--vm-hours <n>] [--root <id>...]; exit 0 written, 2 refused */
-import { closeSync, constants, existsSync, fstatSync, ftruncateSync, openSync, readFileSync, unlinkSync, writeSync } from 'node:fs';
-import { hostname } from 'node:os';
-import { dirname } from 'node:path';
+usage: qa-ledger.mjs run [--ledger <f>] --bundle <bundle.json> --by <checker> | ruling [--ledger <f>] --root <id> --disposition confirmed|false|duplicate|wontfix --by <chief> [--of <root>] [--caught-by none|tests|review|judge|unknown] --note <text> | cost [--ledger <f>] --label <id> --source <text> [--usd <n>] [--tokens <n>] [--vm-hours <n>] [--root <id>...]; the ledger is --ledger, else $HIMMEL_QA_LEDGER, else .himmel/qa-ledger.jsonl in the home folder; exit 0 written, 2 refused */
+import { closeSync, constants, existsSync, fstatSync, ftruncateSync, mkdirSync, openSync, readFileSync, unlinkSync, writeSync } from 'node:fs';
+import { homedir, hostname } from 'node:os';
+import { dirname, join } from 'node:path';
 import { cli, fail, isObject, parseFlags, readJson } from './qa-lib.mjs';
 import { scanTexts, stationIdentity } from './qa-leak-scan.mjs';
 import { validateBundle } from './qa-verdict.mjs';
@@ -12,6 +12,8 @@ import { validateBundle } from './qa-verdict.mjs';
 const ID = /^[a-z0-9][a-z0-9._-]{0,127}$/;
 export const DISPOSITIONS = ['confirmed', 'false', 'duplicate', 'wontfix'];
 export const CAUGHT_BY = ['none', 'tests', 'review', 'judge', 'unknown'];
+
+export const ledgerPath = (flag, env = process.env) => flag || env.HIMMEL_QA_LEDGER || join(env.HOME || homedir(), '.himmel', 'qa-ledger.jsonl');
 
 export function readLedger(path) {
   if (!existsSync(path)) return [];
@@ -119,9 +121,10 @@ await cli(import.meta, ([verb, ...rest]) => {
     cost: { value: ['ledger', 'label', 'source', 'usd', 'tokens', 'vm-hours'], list: ['root'] },
   }[verb] ?? fail('the first word is run, ruling or cost');
   const o = parseFlags(rest, flags);
-  if (!o.ledger) fail('--ledger <file> is required');
-  const row = locked(o.ledger, () => {
-    const rows = readLedger(o.ledger);
+  const ledger = ledgerPath(o.ledger);
+  if (!o.ledger) mkdirSync(dirname(ledger), { recursive: true, mode: 0o700 });
+  const row = locked(ledger, () => {
+    const rows = readLedger(ledger);
     let next;
     if (verb === 'run') {
       next = runRow(readJson(o.bundle ?? ''), dirname(o.bundle ?? '.'), o.by);
@@ -131,7 +134,7 @@ await cli(import.meta, ([verb, ...rest]) => {
       next = costRow(o);
       if (rows.some((r) => r.kind === 'qa-cost' && r.label === next.label)) fail(`cost ${next.label} is already recorded`);
     }
-    append(o.ledger, next);
+    append(ledger, next);
     return next;
   });
   process.stdout.write(`recorded ${row.kind} ${row.run_id ?? row.root ?? row.label}\n`);

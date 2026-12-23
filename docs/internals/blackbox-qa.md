@@ -6,11 +6,11 @@ Tests and reviews read the change. A blackbox check runs it: the page on station
 
 | Part | Level | State | What it can do to a pull request |
 |---|---|---|---|
-| TLA+ registry and real-code replay | Q2 | **Live workflow.** Active when Slice 2 wires it into `pr-check-prepublish.sh`, `model-check-report.sh` and the worker and Minerva pages. Until then a chief or worker runs it by hand | Exit 1 is a confirmed defect |
+| TLA+ registry and real-code replay | Q2 | **By hand.** [`worker-sections/shell-and-tests.md`](../handover/worker-sections/shell-and-tests.md) asks workers for the replay before a freeze, and `model-check-report.sh` runs it for a registered model id. The prepublish check and the Minerva skill do not call it | Exit 1 is a confirmed defect |
 | Live-page check on a sandbox station | Q1 | **Shadow trial**: 10 hours, the first 2 or 3 eligible pull requests, every finding ruled by the chief | Nothing. It blocks no merge |
 | Proof check before the go | Q3 | **Shadow trial**, same window | Nothing. It blocks no merge |
 
-This slice adds the commands and changes no gate. The trial measures how many real bugs the Q1 and Q3 checks find and what each one costs. Two or three pull requests cannot show that a check is worth keeping, so the scorecard answers `INSUFFICIENT` until it has 20 pull requests and 3 confirmed root causes. The operator decides what happens after the trial.
+These commands change no gate. The trial measures how many real bugs the Q1 and Q3 checks find and what each one costs. Two or three pull requests cannot show that a check is worth keeping, so the scorecard answers `INSUFFICIENT` until it has 20 pull requests and 3 confirmed root causes. The operator decides what happens after the trial.
 
 ## Which check a change needs
 
@@ -44,8 +44,29 @@ node scripts/qa/qa-verdict.mjs <bundle.json> [--json]    # 0 valid, 1 refused, 2
 | `MODEL-ONLY` | A model witness that real code does not show, or that was not replayed | 0 |
 | `INCONCLUSIVE` | A reason | 0 |
 | `OUT` | Nothing in the change is covered | 0 |
+| `NOT-REPRODUCED` | The command, the expected behaviour and the symptom, two finished runs from a clean checkout without the symptom, the full commit and a hashed log for each run. It names no root cause | 0 |
 
 A verdict made of prose is refused. A missing or wrong Java, jar or model, a timeout, a crash or a full suite queue is an infrastructure fault. It gives `INCONCLUSIVE`, or `MODEL-ONLY` with `not-replayed` when the model already had a witness. It is never a product failure.
+
+A run that writes more than 16 MiB of log is stopped with its process group. It is an infrastructure fault, never a product failure, even when the captured part holds failure lines or a model witness.
+
+## Reproduce first
+
+Before a fix starts, run the reported failure on unpatched code.
+
+```bash
+node scripts/qa/qa-reproduce.mjs --ticket <KEY> --rev <rev> --expected <text> --symptom <regex> --class <class> --out <new dir> [--cwd <dir>] [--timeout <s>] [--json] -- <command...>
+```
+
+The command runs twice, each time in its own clean checkout of the commit with its own home and scratch, and uncommitted edits never reach it. `--class` is the caller's reading of the kind of bug. `--symptom` is matched against the whole output, so it may span lines, and `^` and `$` match at each line. Windows line ends are read as plain ones, so a symptom cannot match their carriage return, and an empty match at the very end of the output does not count. For a pattern made of a bare newline, the line the verdict quotes is the next one. Without `bwrap` the command runs with the caller's own access.
+
+| Exit | Verdict | What the worker does |
+|---|---|---|
+| 0 | `PREEXISTING`, with `base` and `head` both that commit | The bug is real there and a fix may start. The root cause is not diagnosed |
+| 1 | `NOT-REPRODUCED` | Stop and write no fix |
+| 2 | `INCONCLUSIVE`, or an error | Flaky, cannot start, killed, out of time or no suite slot. Never read it as not reproduced |
+
+A command that fails for a reason other than the symptom, such as a wrong path given to it, still counts as finished and ends as `NOT-REPRODUCED`. The verdict then says so, and its logs must be read before it is accepted. Exit 126 or 127, or a kill, is `INCONCLUSIVE`.
 
 ## Model replay
 
@@ -70,7 +91,7 @@ For each model whose sources changed, the runner:
 
 The suites are code from the pull request. Where `bwrap` works, they run without network and see only the system directories, the tools on `PATH` and the repository's git objects, all read-only, plus their own run directory. Where it does not (macOS, or a machine that forbids user namespaces), they run with the caller's own access, as any suite run does, and `bounds` in the bundle says `NOT sandboxed`. Do not replay a change you do not trust there.
 
-`npm ci` runs in a sandbox of the same kind, before the suite. It has network, because it fetches packages, and only its own run directory is writable, with an empty npm cache in it. Install scripts and git dependencies are off, the checkout's own `.npmrc` is removed first, and no user or global npm configuration is read. A package that needs a git dependency or a private registry cannot be replayed and gives `INCONCLUSIVE`. Without `bwrap` the npm settings still apply, but nothing contains the install.
+`npm ci` runs in a sandbox of the same kind, before the suite, with no network of its own. Its one way out is a proxy outside the sandbox that tunnels only to `registry.npmjs.org` on port 443 and refuses a name that resolves to a private or loopback address. Only its own run directory is writable, with an empty npm cache in it. Install scripts and git dependencies are off, the checkout's own `.npmrc` is removed first, and no user or global npm configuration is read. A package that needs a git dependency, another host or a private registry cannot be replayed and gives `INCONCLUSIVE`, and so does an install that leaves `node_modules` as anything but a plain directory. Without `bwrap` the npm settings still apply, but nothing contains the install.
 
 The result covers the model's bounds and the suites that ran, and nothing beyond them. Each model writes a bundle that passes the verdict contract.
 
@@ -100,18 +121,35 @@ The leak scan reads every file, file name and database cell for home paths, emai
 
 ## Running the shadow trial
 
-1. Run the selector on the pull request. For Q1 or Q3, brief a checker that did not write the change. Give it the ticket's promise and the running surface, not the diff's own explanation.
-2. The checker writes a bundle for each finding, or one `CLEAR-BOUNDED` bundle.
-3. Record it, then rule it. Rerun the command before a `confirmed` ruling. A checker cannot rule on its own finding.
+1. Run the selector on the pull request. For Q1 or Q3, brief a checker that did not write the change. Give it the ticket's promise and the running surface, not the diff's own explanation. For Q1, build a sandbox station as above, start the surface with the environment the command prints, and read the expected counts from `truth.json`.
+2. The checker writes a bundle for each finding, or one `CLEAR-BOUNDED` bundle, then checks it with `node scripts/qa/qa-verdict.mjs <bundle.json>`.
+3. Record it, then rule it, from a shell **without** the snapshot's environment: that environment moves the home folder, and the ledger with it. Rerun the command before a `confirmed` ruling. A checker cannot rule on its own finding.
 
-```bash
-node scripts/qa/qa-ledger.mjs run --ledger <file> --bundle <bundle.json> --by <checker>
-node scripts/qa/qa-ledger.mjs ruling --ledger <file> --root <id> --disposition confirmed --caught-by none --by <chief> --note <why>
-node scripts/qa/qa-ledger.mjs cost --ledger <file> --label <wave or audit> --tokens <n> --vm-hours <n> --root <id> --source <where the numbers come from>
-node scripts/qa/qa-scorecard.mjs --ledger <file> [--since <utc time>] [--json]    # 1 when the breaker trips
+A `CLEAR-BOUNDED` bundle is one JSON file. The files it names sit beside it:
+
+```json
+{
+  "v": 1, "kind": "qa-verdict", "run_id": "shadow-7-clear", "ts": "2026-12-23T10:05:00Z", "phase": "shadow",
+  "pr": 7, "base": null, "head": "<40-hex head>", "level": "Q1", "verdict": "CLEAR-BOUNDED",
+  "reason": "the page counts equal the truth file", "bounds": "the status counts on one synthetic snapshot",
+  "repro": { "cmd": "<what was run>" },
+  "control": { "cmd": "<a check that must pass>", "observed": "<what it showed>", "passed": true },
+  "artifacts": [{ "path": "seen.txt", "sha256": "<sha256 of seen.txt>" }],
+  "timing": { "started": "2026-12-23T10:00:00Z", "ended": "2026-12-23T10:05:00Z", "wall_s": 300 },
+  "cost": { "usd": null, "tokens": null, "vm_hours": null }
+}
 ```
 
-`--caught-by` names the gate that found the same bug: `none`, `tests`, `review`, `judge` or `unknown`. Only `none` counts as a bug nothing else found. Keep the ledger outside the repository. Each row names the machine that wrote it, like the other station ledgers, so do not publish the file. It has no default path until Slice 2 registers it.
+A `CONFIRMED` bundle drops `bounds` and adds `root`, `oracle`, `class` (`live-truth`, `no-caller`, `seam`, `environment` or `ordering`), `base_run` (`pass` needs a full `base` commit), `repro.expected`, `repro.actual` and two `repro.runs` of `{"outcome": "breach"}`.
+
+```bash
+node scripts/qa/qa-ledger.mjs run --bundle <bundle.json> --by <checker>
+node scripts/qa/qa-ledger.mjs ruling --root <id> --disposition confirmed --caught-by none --by <chief> --note <why>
+node scripts/qa/qa-ledger.mjs cost --label <wave or audit> --tokens <n> --vm-hours <n> [--root <id>] --source <where the numbers come from>
+node scripts/qa/qa-scorecard.mjs [--since <utc time>] [--json]    # 1 when the breaker trips
+```
+
+`--caught-by` names the gate that found the same bug: `none`, `tests`, `review`, `judge` or `unknown`. Only `none` counts as a bug nothing else found. The ledger is `~/.himmel/qa-ledger.jsonl`, mode 0600. `HIMMEL_QA_LEDGER` names another file, and `--ledger <file>` wins over both. Keep it outside the repository. Each row names the machine that wrote it, like the other station ledgers, so do not publish the file.
 
 ### How the score is kept honest
 
@@ -132,6 +170,5 @@ node scripts/qa/qa-scorecard.mjs --ledger <file> [--since <utc time>] [--json]  
 
 ## Left for Slice 2
 
-- Wire the replay into the prepublish check, the model-check report and the worker and Minerva pages.
-- Register the ledger in `scripts/observability/ledgers.json` and give it a default path.
+- Wire the replay into the prepublish check and the Minerva skill. Both are core files and wait for a signed spec.
 - Re-read and `sync` the models that are behind the code.

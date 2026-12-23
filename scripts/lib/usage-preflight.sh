@@ -83,13 +83,19 @@ _spare_unknown() {
   echo "bank-preflight: fable_spare=unknown left=? reset_in=?h window=? account=? window_binding=? reason=$1"
 }
 
+_run_producer() {
+  local err
+  err="$(bash "$PRODUCER" </dev/null 2>&1 >/dev/null)" || true
+  [ -z "$err" ] || printf '%s\n' "$err" | grep '^WARN usage-cache-producer:' >&2 || true
+}
+
 _spare_refresh() {
   local now="$1" stamp=""
   [ -z "${CADENCE_USAGE_SKIP_REFRESH:-}" ] && [ -f "$PRODUCER" ] || return 0
   stamp=$(jq -r '.primaries_refreshed_at | if type == "number" then floor else empty end' "$CACHE" 2>/dev/null)
   if is_int "$stamp" && [ $((now - stamp)) -le "$MAX_AGE" ]; then return 0; fi
   CLAUDE_USAGE_CACHE="$CACHE" USAGE_OAUTH_TTL=300 USAGE_PRODUCER_CALLER="bank-preflight/fable-spare" \
-    bash "$PRODUCER" </dev/null >/dev/null 2>&1 || true
+    _run_producer
 }
 
 _spare_window() {
@@ -1013,7 +1019,7 @@ if [ -z "${CADENCE_USAGE_SKIP_REFRESH:-}" ] && [ -f "$PRODUCER" ]; then
     _force=1
   fi
   CLAUDE_USAGE_CACHE="$CACHE" USAGE_OAUTH_TTL=0 USAGE_FORCE_REFRESH="$_force" USAGE_PRODUCER_CALLER="bank-preflight/${WORKER:-unknown}" \
-    bash "$PRODUCER" </dev/null >/dev/null 2>&1 || true
+    _run_producer
 fi
 
 command -v jq >/dev/null 2>&1 || { echo "bank-preflight: jq missing" >&2; emit BANK-UNKNOWN; }
