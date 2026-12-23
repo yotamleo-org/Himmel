@@ -161,6 +161,7 @@ calls_are() { [ "$(grep -c -- "^$1" "$F/calls.log" 2>/dev/null)" = "$2" ]; }
 silent() { [ ! -s "$CASE/stdout" ] && [ ! -s "$CASE/err" ] && [ ! -e "$OUT" ] && [ ! -e "$WT/.git/offbox-runs.jsonl" ]; }
 audit() { tail -n 1 "$WT/.git/offbox-runs.jsonl" | jq -r "$1"; }
 audit_is() { [ "$(audit "$1")" = "$2" ]; }
+not_picked() { ! grep -qxF "$1" <<<"$(audit '.none[]')"; }
 sent() { [ "$(cat "$OUT/list")" = "$(printf "$T/test-%s.sh\n" "$@")" ]; }
 rows() {
     local want="" r
@@ -310,7 +311,7 @@ case_rows_are_sound() {
 case_shipped_rows_are_sent() {
     local table="$ANCHOR/scripts/ci/suite-reasons.tsv" n helper=scripts/handover/chief-kit/tests/testlib-ready-check.sh
     cp "$table" "$CASE/table" && cp "$REPO/scripts/ci/suite-reasons.tsv" "$table" || exit 1
-    jq '.canStart = false' "$F/limits.json" >"$F/limits.new" && mv "$F/limits.new" "$F/limits.json"
+    jq '.canStart = false' "$F/limits.json" >"$F/limits.new" && mv "$F/limits.new" "$F/limits.json" || exit 1
     awk -F '\t' '$1 == "offbox" {print $2}' "$table" >"$CASE/shipped"
     n="$(wc -l <"$CASE/shipped" | tr -d ' ')" OUT="$CASE/out-all"
     client run --mode batch --base "$BASE" --head "$(git -C "$WT" rev-parse HEAD)" --list "$CASE/shipped" --jobs 1 --out "$OUT"
@@ -320,6 +321,7 @@ case_shipped_rows_are_sent() {
     client run --mode batch --base "$BASE" --head "$(git -C "$WT" rev-parse HEAD)" --list "$CASE/shipped" --jobs 1 --out "$OUT"
     check "shipped-rows-are-sent: a head that edits a shared helper keeps its suites" \
         audit_is '.none[]' "$(awk -F '\t' -v f="$helper" '$1 == "offbox" && index(" " $3 " ", " " f " ") == 0 {print $2}' "$table")"
+    check "shipped-rows-are-sent: test-ready-check.sh is one of them" not_picked scripts/handover/chief-kit/test-ready-check.sh
     cp "$CASE/table" "$table" || exit 1
 }
 
