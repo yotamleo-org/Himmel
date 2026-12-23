@@ -42,6 +42,7 @@ echo added >>"$spec"
 pack
 echo "3. pack of the edit: exit $rc"
 [ "$rc" = 0 ] || { echo "$out"; fail "the edit was not counted"; }
+case "$out" in *$'\n+added'*) ;; *) echo "$out"; fail "the pack does not show the edit" ;; esac
 pack --after-check
 live=gone; [ -f "$record" ] && live=live
 echo "4. --after-check: exit $rc; scope $live"

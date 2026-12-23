@@ -4338,9 +4338,10 @@ for (const [folder, other] of [["design", "designs"], ["designs", "design"]]) te
   expect([...keyScope(t).editable].sort()).toEqual([t.a, t.estimate].sort());
 });
 
-test("S2-12545 a plan-only round keeps the estimate in specs/design/ editable", async () => {
+for (const stale of [false, true]) test(`S2-12545 a plan-only round keeps the estimate in specs/design/ editable${stale ? " beside an old spec in designs/" : ""}`, async () => {
   const t = specsTree(); expect((await routeCli("round-seed", "--all", t.specs)).code).toBe(0);
   const dir = join(t.specs, "design"); mkdirSync(dir); mkdirSync(join(t.specs, "plans"), { recursive: true });
+  if (stale) { mkdirSync(join(t.specs, "designs"), { recursive: true }); writeFileSync(join(t.specs, "designs", `${CAP_KEY}-old.md`), "# old\n"); }
   const estimate = join(dir, `${CAP_KEY}-a.estimate.json`); const plan = join(t.specs, "plans", `${CAP_KEY}-a-plan.md`);
   writeFileSync(estimate, "{}\n"); writeFileSync(plan, front(CAP_KEY, "# A plan\n"));
   for (const n of [1, 2, 3, 4, 5]) {
