@@ -47,16 +47,17 @@ printf 'RUNNERS %s\n' "$*" >> "$STUB_LOG"
 STUB
 chmod +x "$T/gh" "$T/runners"
 export GH="$T/gh" GCP_AUTOSCALE_RUNNERS="$T/runners" STUB_LOG="$T/log" STUB_VAR="$T/civar" STUB_DIR="$T"
+unset GCP_RUNNERS_REPO
 
 mkruns() {
     local first=1 id out='{"total_count":'"$#"',"workflow_runs":['
-    for id in "$@"; do [ "$first" -eq 1 ] || out="$out,"; first=0; out="$out{\"id\":$id,\"status\":\"queued\",\"head_repository\":{\"full_name\":\"${RUN_HEAD_REPO:-yotamleo/Himmel}\",\"fork\":${RUN_HEAD_FORK:-false}}}"; done
+    for id in "$@"; do [ "$first" -eq 1 ] || out="$out,"; first=0; out="$out{\"id\":$id,\"status\":\"queued\",\"head_repository\":{\"full_name\":\"${RUN_HEAD_REPO:-yotamleo-org/Himmel}\",\"fork\":${RUN_HEAD_FORK:-false}}}"; done
     printf '%s]}\n' "$out" > "$T/runs.json"
     printf '{"total_count":0,"workflow_runs":[]}\n' > "$T/runs-ip.json"
 }
 mkruns_ip() {
     local first=1 id out='{"total_count":'"$#"',"workflow_runs":['
-    for id in "$@"; do [ "$first" -eq 1 ] || out="$out,"; first=0; out="$out{\"id\":$id,\"status\":\"in_progress\",\"head_repository\":{\"full_name\":\"${RUN_HEAD_REPO:-yotamleo/Himmel}\",\"fork\":${RUN_HEAD_FORK:-false}}}"; done
+    for id in "$@"; do [ "$first" -eq 1 ] || out="$out,"; first=0; out="$out{\"id\":$id,\"status\":\"in_progress\",\"head_repository\":{\"full_name\":\"${RUN_HEAD_REPO:-yotamleo-org/Himmel}\",\"fork\":${RUN_HEAD_FORK:-false}}}"; done
     printf '%s]}\n' "$out" > "$T/runs-ip.json"
 }
 mkjobs() {
@@ -90,6 +91,9 @@ rc="$(run)"; if [ "$rc" -eq 0 ] && grep -qx 'RUNNERS up 1' "$STUB_LOG"; then ok 
 
 mkruns 10; mkjobs 10 queued:gcp; mkruns_ip 10
 rc="$(run)"; if [ "$rc" -eq 0 ] && grep -qx 'RUNNERS up 1' "$STUB_LOG"; then ok "a run in both listings counts once"; else bad "dup run: rc=$rc log=$(grep RUNNERS "$STUB_LOG")"; fi
+
+RUN_HEAD_REPO=yotamleo-org/Himmel mkruns 20; mkjobs 20 queued:gcp
+rc="$(run)"; if [ "$rc" -eq 0 ] && grep -qx 'RUNNERS up 1' "$STUB_LOG" && grep -q 'repos/yotamleo-org/Himmel/actions/runs?status=queued' "$STUB_LOG"; then ok "the default repo is yotamleo-org/Himmel and its own runs match on head_repository.full_name"; else bad "default repo: rc=$rc log=$(cat "$STUB_LOG")"; fi
 
 RUN_HEAD_REPO=evil/Himmel RUN_HEAD_FORK=true mkruns 50; mkjobs 50 queued:gcp queued:gcp queued:gcp
 rc="$(run)"; if [ "$rc" -eq 0 ] && [ "$(ups)" -eq 0 ]; then ok "a fork run's queued gcp jobs create no VM"; else bad "fork run: rc=$rc log=$(grep RUNNERS "$STUB_LOG")"; fi

@@ -25,12 +25,21 @@ export function loadPrices(path = TABLE) {
   const rows = [];
   for (const line of readFileSync(path, 'utf8').split('\n')) {
     if (!line.trim() || line.startsWith('#')) continue;
-    const [prefix, input, output, cacheRead, cacheWrite5m, cacheWrite1h, maxPrompt] = line.split('\t');
+    const [prefix, input, output, cacheRead, cacheWrite5m, cacheWrite1h, maxPrompt, lane, asOf, batchInput, batchOutput, effort] = line.split('\t');
     const row = { prefix, input: +input, output: +output, cacheRead: +cacheRead, cacheWrite5m: +cacheWrite5m, cacheWrite1h: +cacheWrite1h };
     if (maxPrompt) row.maxPrompt = +maxPrompt;
+    if (lane) {
+      row.api = { lane, asOf, effort: effort !== 'no' };
+      if (batchInput) row.api.batchInput = +batchInput;
+      if (batchOutput) row.api.batchOutput = +batchOutput;
+    }
     rows.push(row);
   }
   return rows;
+}
+
+export function apiPriceFor(lane, model, rows) {
+  return rows.find((r) => r.api?.lane === lane && r.prefix === model) ?? null;
 }
 
 export function priceFor(model, rows, promptTokens) {

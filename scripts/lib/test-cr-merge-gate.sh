@@ -1006,6 +1006,45 @@ g9_rc=0
 ( . "$TMP/g9/lib/review-merge-gate.sh" && GH_STUB_LOG="$TMP/calls-G9.log" cr_reviewer_gate 42 abc123 o/r ) >"$TMP/out-G9" 2>"$TMP/err-G9" || g9_rc=$?
 if [ "$g9_rc" = 1 ]; then pass=$((pass+1)); echo "ok   G9-policy-reader-missing-holds"; else fail=$((fail+1)); echo "FAIL G9-policy-reader-missing-holds (rc=$g9_rc want=1)"; fi
 has "$TMP/out-G9" '^HOLD: .*load_policy cannot be loaded' "G9 the hold names the missing policy reader"
+gf_def="$(declare -f _crg_single_floor)"
+_crg_single_floor() { _CRG_SF_FAMILY=claude; return 0; }
+g_case anthropic claude-opus-5-5 "$(g_un codex quota-5h)" "$(av abc123 claude-floor ok)"
+rg GF1-valid-floor-failed-over-slot-critic-no-config-error 0
+hasnt "$TMP/out-GF1-valid-floor-failed-over-slot-critic-no-config-error" 'config error' "GF1 a verified floor with a failed-over hard slot critic is no config error"
+has "$TMP/out-GF1-valid-floor-failed-over-slot-critic-no-config-error" 'ON THE DECLARED SINGLE-FAMILY FLOOR' "GF1 the floor is named"
+g_case anthropic claude-opus-5-5 "$(g_ok codex gpt-6.2-sol)" "$(g_find codex)" "$(av abc123 claude-floor ok)"
+rg GF2-valid-floor-independent-hard-finding-holds 1
+has "$TMP/out-GF2-valid-floor-independent-hard-finding-holds" '^HOLD: codex has open finding.*codex-1' "GF2 an independent hard reviewer's finding still holds beside a floor"
+g_case anthropic claude-opus-5-5 "$(g_un codex quota-5h)" '{"kind":"finding","head":"abc123","model":"claude-floor","finding_id":"cf-1","severity":"imp","verdict":""}'
+rg GF4-valid-floor-open-floor-finding-holds 1
+has "$TMP/out-GF4-valid-floor-open-floor-finding-holds" '^HOLD: the declared single-family floor review.*cf-1' "GF4 an unsettled claude-floor finding holds beside a verified floor"
+g_case anthropic claude-opus-5-5 "$(g_un codex quota-5h)"
+rg GF7-valid-floor-no-ledger-avail-row-holds 1
+has "$TMP/out-GF7-valid-floor-no-ledger-avail-row-holds" '^HOLD: the declared single-family floor review.*floor ledger state not-yet-run' "GF7 a signed floor with no ledger avail row holds"
+hasnt "$TMP/out-GF7-valid-floor-no-ledger-avail-row-holds" 'ON THE DECLARED SINGLE-FAMILY FLOOR' "GF7 the floor is not accepted"
+g_case anthropic claude-opus-5-5 "$(g_un codex quota-5h)" "$(av abc123 claude-floor unavailable record-failed)"
+rg GF8-valid-floor-record-failed-holds 1
+has "$TMP/out-GF8-valid-floor-record-failed-holds" '^HOLD: the declared single-family floor review.*unavailable: record-failed' "GF8 a record-failed floor row holds"
+g_case anthropic claude-opus-5-5 "$(g_un codex quota-5h)" "$(av abc123 claude-floor ok)" "$(av abc123 claude-floor unavailable record-failed)"
+rg GF8b-valid-floor-ok-then-record-failed-holds 1
+has "$TMP/out-GF8b-valid-floor-ok-then-record-failed-holds" '^HOLD: the declared single-family floor review.*unavailable: record-failed' "GF8b a later record-failed cancels an earlier ok floor row"
+hasnt "$TMP/out-GF8b-valid-floor-ok-then-record-failed-holds" 'ON THE DECLARED SINGLE-FAMILY FLOOR' "GF8b the floor is not accepted"
+g_case anthropic claude-opus-5-5 "$(g_un codex quota-5h)" "$(av abc123 claude-floor ok)" "$(av abc123 claude-floor unavailable record-failed)" "$(av abc123 claude-floor ok)"
+rg GF8c-valid-floor-record-failed-then-ok-passes 0
+has "$TMP/out-GF8c-valid-floor-record-failed-then-ok-passes" 'ON THE DECLARED SINGLE-FAMILY FLOOR' "GF8c a later ok re-arms the floor"
+rm -f "$HOME/.himmel/config.json"
+g_case anthropic claude-opus-5-5 "$(g_un codex quota-5h)" "$(av abc123 claude-floor ok)"
+rg GF5-cutover-unset-valid-floor-failed-over-critic-go 0
+hasnt "$TMP/out-GF5-cutover-unset-valid-floor-failed-over-critic-go" 'config error' "GF5 cutover unset: a verified floor with an unavailable hard critic is no config error"
+has "$TMP/out-GF5-cutover-unset-valid-floor-failed-over-critic-go" 'ON THE DECLARED SINGLE-FAMILY FLOOR' "GF5 cutover unset: the floor is named"
+g_case anthropic claude-opus-5-5 "$(g_un codex quota-5h)" '{"kind":"finding","head":"abc123","model":"claude-floor","finding_id":"cf-1","severity":"imp","verdict":""}'
+rg GF6-cutover-unset-open-floor-finding-holds 1
+has "$TMP/out-GF6-cutover-unset-open-floor-finding-holds" '^HOLD: the declared single-family floor review.*cf-1' "GF6 cutover unset: an unsettled floor finding holds"
+printf '{"policy":{"CR_IMPL_FAMILY_SINCE":"2020-01-01"}}\n' > "$HOME/.himmel/config.json"
+eval "$gf_def"
+g_case anthropic claude-opus-5-5 "$(g_un codex quota-5h)"
+rg GF3-no-floor-failed-over-slot-critic-holds 1
+hasnt "$TMP/out-GF3-no-floor-failed-over-slot-critic-holds" 'config error' "GF3 without a floor no config error"
 rm -f "$HOME/.himmel/config.json"
 g_case google gemini-4-neon "$(g_un codex quota-5h)" "$(g_ok std-a claude-haiku-5-5)"
 rg G-key-unset-legacy-holds 1

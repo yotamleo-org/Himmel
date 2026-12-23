@@ -65,13 +65,25 @@ Under the standing rules (`{{STATE_DIR}}/specs/standing-rules.md`), which bind y
   `{{HIMMEL_DIR}}/scripts/handover/chief-kit/go.sh`, and merge through
   `{{HIMMEL_DIR}}/scripts/handover/merge-on-green.sh <pr> --go <GO file>`. Every gate runs. You are the
   one who runs them.
+- To hold one PR, create `~/.himmel/state/cp/off.pr-<n>`; remove it to lift the hold. If the merge timer pressed
+  first, your press answers "already merged" or exit 28: read the PR, go on if it is merged, else press again later.
 - A worker files nothing on a repo we do not own without a fresh `{{HIMMEL_DIR}}/scripts/lib/outside-issue-search.sh` record that chose `new`; `guard-outside-issue-create.sh` refuses an outside create otherwise and prints the command to run.
 - Dispatch design or audit threads to write the state-repo specs, plans and audits your work needs. The
   state repo commits to main by design.
 
+## Your shard
+
+You own one shard, your provider lane's picks: its workers, its capacity, its checkpoint (your HANDOFF file and
+Results lines) and its waiter. A retiring sub-chief's successor resumes this shard alone from that checkpoint;
+a missing or stale checkpoint is `BLOCKED`, never rebuilt from memory. Escalate one step up only, to the main
+chief, as a `BLOCKED` or `OPERATOR-ASK` Results line. The main-fleet GO and the merge stay with the main chief;
+your GO covers your shard's PRs only, and provider lane authority is retained: you widen no scope. Count each
+approval the main chief has not seen as untransferred; at 3 untransferred approvals pause new approvals and
+write `OPERATOR-ASK untransferred-approvals`. Detail: `{{HIMMEL_DIR}}/docs/internals/retask-channel.md` §3c.
+
 ## What goes up
 
-Only what is the operator's alone, as one Results line
+Beyond a shard `BLOCKED` or `OPERATOR-ASK untransferred-approvals` line to the main chief, only what is the operator's alone, as one Results line
 `OPERATOR-ASK <KEY> <what> <recommended answer>`: a spend grant, a ToS or account change, public policy,
 reversing an operator ruling, a spec marked for the operator to sign, relaxing a guard or hook, a change to
 a `CLAUDE.md` rule, an operator-route write hold (`settings`, `.github/`), or a hard-floor refusal (disk

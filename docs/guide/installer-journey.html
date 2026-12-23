@@ -202,13 +202,13 @@
         <summary><span class="n">2</span> Profile <small>how much to set up</small></summary>
         <p class="intro">The first question picks a starting point. A profile only fills in the default answers for the questions after it; it never skips a question.</p>
         <div class="term"><pre aria-label="What the terminal shows"><span class="q">? profile [starter|luna|custom] (default: starter)</span>
-<span>  1) starter (recommended — press Enter) — core harness: hooks, guardrails, worktrees, statusline, jira CLI</span>
+<span>  1) starter (recommended — press Enter) — guardrails, git gates and worktrees for this project</span>
 <span>  2) luna — starter + the second-brain surface, nothing else (vault/qmd/cadences/PHI/bridge questions); every profile is asked about secrets</span>
 <span>  3) custom — walk every question from scratch, no seeding</span>
 <span class="in">&gt; starter</span></pre></div>
         <div class="means">
           <div><h3>What you see</h3><ul><li>Three numbered options. Press Enter for starter, or type a number or a name. A contributor install also lists operator, the maintainer machine.</li></ul></div>
-          <div><h3>What it does</h3><ul><li>The core harness only: hooks, guardrails, worktrees, the status line and the Jira CLI.</li></ul></div>
+          <div><h3>What it does</h3><ul><li>The core harness only: hooks, guardrails, worktrees and the status line. The Jira CLI is built if you pick the Jira tracker.</li></ul></div>
         </div>
       </details>
       <details class="sstep">
@@ -355,7 +355,7 @@
       </details>
       <details class="sstep">
         <summary><span class="n">14</span> Commit rules <small>tracker and ticket IDs</small></summary>
-        <p class="intro">The last question sets how commits name their work: which tracker you use and whether every commit must carry a ticket ID. Nothing is installed until you say yes.</p>
+        <p class="intro">This question sets how commits name their work: which tracker you use and whether every commit must carry a ticket ID. Nothing is installed until you say yes.</p>
         <div class="term"><pre aria-label="What the terminal shows"><span class="q">? tracker [jira|local|none] (default: jira)</span>
 <span>  1) jira (recommended — press Enter) — commits name a ticket like ABC-123; the Jira secrets are in the secrets walk-through, which every profile gets</span>
 <span>  2) local — commits name a ticket from your local ticket files; the secrets walk-through is still offered</span>
@@ -375,7 +375,17 @@
         </div>
       </details>
       <details class="sstep">
-        <summary><span class="n">15</span> Summary <small>nothing is installed before this</small></summary>
+        <summary><span class="n">15</span> Safety guards <small>optional, this repo only</small></summary>
+        <p class="intro">himmel-guard is a separate plugin with five safety guards, off by default. The installer asks about it only when the scope is project.</p>
+        <div class="term"><pre aria-label="What the terminal shows"><span class="q">? enable himmel-guard (recommended): the standalone safety-guard plugin, in this project's .claude/settings.local.json only [yes|no] (default: no)</span>
+<span class="in">&gt; no</span></pre></div>
+        <div class="means">
+          <div><h3>What you see</h3><ul><li>One yes/no question, typed in words. Enter means no.</li></ul></div>
+          <div><h3>What it does</h3><ul><li>yes turns the plugin on for this repo only, in .claude/settings.local.json, and leaves a false you set there as it is. no changes nothing.</li></ul></div>
+        </div>
+      </details>
+      <details class="sstep">
+        <summary><span class="n">16</span> Summary <small>nothing is installed before this</small></summary>
         <p class="intro">Every answer so far, apart from a secret you chose to set, was only collected. The installer saves them to its answers file before you confirm (a real run, not a dry run), but nothing is installed from them yet. Now you see the full plan and the exact command it will run, and you confirm once.</p>
         <div class="term"><pre aria-label="What the terminal shows"><span class="d">…your answers, one per line…</span>
 <span>derived: adopt.sh --scope project …</span>
@@ -388,7 +398,7 @@
         </div>
       </details>
       <details class="sstep">
-        <summary><span class="n">16</span> Your config file <small>rules you can edit</small></summary>
+        <summary><span class="n">17</span> Your config file <small>rules you can edit</small></summary>
         <p class="intro">The commit rules you confirmed land in a plain file you can read and edit: ~/.himmel/himmel.conf. Re-running the installer updates those lines and leaves every other line alone.</p>
         <div class="term"><pre aria-label="What the terminal shows"><span class="ok">himmelctl: wrote TRACKER, TICKET_ID_REQUIRED to ~/.himmel/himmel.conf</span>
 <span class="d"># the file</span>
@@ -400,7 +410,7 @@
         </div>
       </details>
       <details class="sstep">
-        <summary><span class="n">17</span> Your first session <small>the loop starts</small></summary>
+        <summary><span class="n">18</span> Your first session <small>the loop starts</small></summary>
         <p class="intro">The harness only acts inside a Claude Code session. Open one at the repo root and run one change through the loop.</p>
         <div class="term"><pre aria-label="What the terminal shows"><span class="in">$ claude</span>
 <span class="in">&gt; /worktree my-first-change</span>
@@ -495,7 +505,7 @@
 
   // source: scripts/himmelctl/bin.js PROFILE_HELP, SCOPE_HELP, VAULT_HELP, HANDOVER_HELP, ALWAYS_ON_HELP, SECRETS_WALK_HELP, BRIDGE_HELP, VM_HELP, TRACKER_HELP, TICKET_REQUIRED_HELP
   var help = {
-    profile: { starter: 'core harness: hooks, guardrails, worktrees, statusline, jira CLI', luna: 'starter + the second-brain surface, nothing else (vault/qmd/cadences/PHI/bridge questions); every profile is asked about secrets', operator: 'the maintainer machine as a consumable profile (seeds defaults ONLY; lanes and every has-it-or-not feature are still asked)', custom: 'walk every question from scratch, no seeding' },
+    profile: { starter: 'guardrails, git gates and worktrees for this project',luna: 'starter + the second-brain surface, nothing else (vault/qmd/cadences/PHI/bridge questions); every profile is asked about secrets', operator: 'the maintainer machine as a consumable profile (seeds defaults ONLY; lanes and every has-it-or-not feature are still asked)', custom: 'walk every question from scratch, no seeding' },
     scope: { project: "this install's config lives inside this repo's own .claude/ — wire it again separately for another project", user: "this install's config lives at ~/.claude/ — applies once, to every project you open" },
     vault: { none: 'no second brain on this machine; every vault question below is skipped', 'default-template': 'scaffold a fresh vault from templates/luna-second-brain', existing: 'point at the Obsidian vault you already have (in-place, STAMPED-gated upgrade)' },
     handover: { inline: "no-op — handover state stays in this repo's own handovers/ (adopt.sh/setup.sh default)", external: 'persists HANDOVER_DIR to an external state repo you point at next' },
@@ -540,7 +550,7 @@
       intro: 'The first question picks a starting point. A profile only fills in the default answers for the questions after it; it never skips a question.',
       term: function () { return menu('profile', ['starter', 'luna', 'custom'], 'starter', help.profile).concat(answer(p.profile)); },
       means: function () {
-        var d = { starter: 'The core harness only: hooks, guardrails, worktrees, the status line and the Jira CLI.', luna: 'The starter set plus a fresh companion vault (a second-brain notes folder) and its questions.', operator: 'Seeds an existing vault, an external handover repo, an always-on machine and three scheduled jobs: pipeline, qmd and graphmap.', custom: 'No seeding at all. Every question starts from its plain default.' };
+        var d = { starter: 'The core harness only: hooks, guardrails, worktrees and the status line. The Jira CLI is built if you pick the Jira tracker.',luna: 'The starter set plus a fresh companion vault (a second-brain notes folder) and its questions.', operator: 'Seeds an existing vault, an external handover repo, an always-on machine and three scheduled jobs: pipeline, qmd and graphmap.', custom: 'No seeding at all. Every question starts from its plain default.' };
         return { see: ['Three numbered options. Press Enter for starter, or type a number or a name. A contributor install also lists operator, the maintainer machine.'], does: [d[p.profile]] };
       } },
     // source: bin.js SCOPE_HELP
@@ -643,7 +653,7 @@
       means: function () { return { see: ['A menu, then for each secret its status and a keep, set or skip choice. A value you set is typed at a masked prompt.'], does: ['The answers file records each status only, never the value. Skip it and add what you use to .env by hand; the .env.example file lists every optional secret. Every integration is optional.'] }; } },
     // source: bin.js askCommitRules(), TRACKER_HELP, TICKET_REQUIRED_HELP, commitRulesPath()
     { id: 'commit', short: 'Commit rules', sub: 'tracker and ticket IDs', kind: 'ask',
-      intro: 'The last question sets how commits name their work: which tracker you use and whether every commit must carry a ticket ID. Nothing is installed until you say yes.',
+      intro: 'This question sets how commits name their work: which tracker you use and whether every commit must carry a ticket ID. Nothing is installed until you say yes.',
       term: function () {
         var t = menu('tracker', ['jira', 'local', 'none'], 'jira', help.tracker).concat(answer('jira'));
         t = t.concat(menu('ticket ID required', ['yes', 'no'], 'yes', help.ticketRequired)).concat(answer('yes'));
@@ -651,6 +661,11 @@
         return t.concat([['q', '? write these commit rules to ~/.himmel/himmel.conf now (TRACKER=jira, TICKET_ID_REQUIRED=1; consented, --dry-run shows it) [yes|no] (default: no)'], ['in', '> yes']]);
       },
       means: function () { return { see: ['A tracker menu, a yes/no for required ticket IDs (skipped when the tracker is none), an optional pattern, then a typed yes or no before anything is written.'], does: ['Yes agrees to the write: once you confirm the plan, TRACKER, TICKET_ID_REQUIRED and any pattern go to ~/.himmel/himmel.conf as KEY=value lines. No leaves the file untouched.'] }; } },
+    // source: bin.js askQuestions() guardPlugin; scripts/adopt.sh wire_guard_plugin()
+    { id: 'guard', short: 'Safety guards', sub: 'optional, this repo only', kind: 'ask',
+      intro: 'himmel-guard is a separate plugin with five safety guards, off by default. The installer asks about it only when the scope is project.',
+      term: function () { return [['q', '? enable himmel-guard (recommended): the standalone safety-guard plugin, in this project\'s .claude/settings.local.json only [yes|no] (default: no)']].concat(answer('no')); },
+      means: function () { return { see: ['One yes/no question, typed in words. Enter means no.'], does: ['yes turns the plugin on for this repo only, in .claude/settings.local.json, and leaves a false you set there as it is. no changes nothing.'] }; } },
     // source: bin.js runPlan(): answers summary, "derived:" line, Proceed? [Y/n], --dry-run
     { id: 'summary', short: 'Summary', sub: 'nothing is installed before this', kind: 'info',
       intro: 'Every answer so far, apart from a secret you chose to set, was only collected. The installer saves them to its answers file before you confirm (a real run, not a dry run), but nothing is installed from them yet. Now you see the full plan and the exact command it will run, and you confirm once.',

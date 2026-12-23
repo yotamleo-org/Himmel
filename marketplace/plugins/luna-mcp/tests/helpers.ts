@@ -20,6 +20,7 @@ export const PHI = "PHI-MARKER-7f3a91";
 export const LEAK = "LEAK-MARKER-b41c07";
 export const QMD_TOKEN = "fake-qmd-token-5d2e";
 export const GMAIL_QMD_TOKEN = "fake-gmail-qmd-token-91c4";
+export const SALUS_QMD_TOKEN = "fake-salus-qmd-token-3e07";
 
 export interface Clock {
   now(): number;
@@ -120,6 +121,19 @@ export async function buildFixture(t: TestContext): Promise<Fixture> {
     ["mystery", station],
   ]);
   return { base, roots, outside };
+}
+
+export async function buildSalusRoot(base: string, outside: string): Promise<string> {
+  const root = join(base, "salus-md");
+  await put(root, "notes/plain.md", note("Fixture plain", "needle in salus\n"));
+  await put(root, "notes/tagged.md", salusNote("Fixture tagged"));
+  await put(root, "notes/odd-header.md", `---\nrepo: [salus\n---\n# Fixture odd header\n\n${PHI}\n`);
+  await put(root, "sessions/s1.md", note("Fixture session"));
+  await put(root, "scripts/s1.md", note("Fixture script doc"));
+  for (const dir of [".git", ".claude", ".obsidian", "notes/.claude"]) await put(root, `${dir}/x.md`, `${LEAK}\n`);
+  await symlink(join(outside, "secret.md"), join(root, "link-out.md"));
+  await symlink(join(root, ".claude"), join(root, "alias-dot"));
+  return root;
 }
 
 export interface RepoOptions {
@@ -271,6 +285,7 @@ export interface WorldOptions {
   auditFile?: string;
   roots?: Map<string, string>;
   gmail?: boolean;
+  salus?: boolean;
 }
 
 export interface Reply {
@@ -289,6 +304,8 @@ export interface World {
   qmd: FakeQmd;
   gmailQmd: FakeQmd | null;
   gmailRoot: string | null;
+  salusQmd: FakeQmd | null;
+  salusRoot: string | null;
   app: App;
   deps: AppDeps & { isolated: ReadonlyMap<string, QmdProxy> };
   mint(over?: Partial<MintParams> & { ttlMs?: number }): Promise<{ token: string; keyId: string }>;
@@ -319,6 +336,15 @@ export async function makeWorld(t: TestContext, opts: WorldOptions = {}): Promis
     const gmailTokenFile = join(fx.base, "qmd-http-token-gmail");
     await writeFile(gmailTokenFile, GMAIL_QMD_TOKEN, { mode: 0o600 });
     isolated.set("gmail", createQmdProxy({ url: gmailQmd.url, tokenFile: gmailTokenFile, timeoutMs: 5000 }));
+  }
+  const salusQmd = opts.salus ? await startFakeQmd(t) : null;
+  let salusRoot: string | null = null;
+  if (salusQmd) {
+    salusRoot = await buildSalusRoot(fx.base, fx.outside);
+    roots.set("salus", salusRoot);
+    const salusTokenFile = join(fx.base, "qmd-http-token-salus");
+    await writeFile(salusTokenFile, SALUS_QMD_TOKEN, { mode: 0o600 });
+    isolated.set("salus", createQmdProxy({ url: salusQmd.url, tokenFile: salusTokenFile, timeoutMs: 5000 }));
   }
   const deps: AppDeps & { isolated: ReadonlyMap<string, QmdProxy> } = {
     publicUrl: new URL(PUBLIC_URL),
@@ -373,6 +399,8 @@ export async function makeWorld(t: TestContext, opts: WorldOptions = {}): Promis
     qmd,
     gmailQmd,
     gmailRoot,
+    salusQmd,
+    salusRoot,
     app,
     deps,
     mint: async (over = {}) => {
@@ -386,7 +414,7 @@ export async function makeWorld(t: TestContext, opts: WorldOptions = {}): Promis
         ttlMs: ttlMs ?? 24 * 3600_000,
         ...rest,
       };
-      const minted = await mintKey(keysFile, params, { now: clock.now, randomBytes });
+      const minted = await mintKey(keysFile, params, { now: clock.now, randomBytes, listIsolated: async () => [...isolated.keys()] });
       return { token: minted.token, keyId: minted.keyId };
     },
     ops: (op, args, token, headers) =>

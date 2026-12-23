@@ -27,6 +27,8 @@ set -uo pipefail
 [ -r /proc/self/stat ] || { echo "SKIP - no /proc on this host: tmp-reap.sh is Linux-only by design (liveness is read from /proc)"; exit 0; }
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
+TMP_REAP_SCOPE_REAPER="${TMP_REAP_SCOPE_REAPER:-/bin/true}"
+export TMP_REAP_SCOPE_REAPER
 # shellcheck source=/dev/null
 . "$HERE/lib/portable-timeout.sh"
 SCRIPT="$HERE/tmp-reap.sh"
@@ -388,14 +390,14 @@ check "14. holder = ancestor session pid + start time" "$(cat "$JD/j9201/.holder
 d="$(jd 9201 b)"; check "14. suffix dir" "$d" "$JD/j9201b"
 mkdir -p "$JD/j9210"; : > "$JD/j9210/evidence.md"; echo "$$ $(pstart $$)" > "$JD/j9210/.holder"
 d="$(jd 9210 2>/dev/null)"; rc=$?
-check "14. same live holder, dir with contents: refused" "$rc" 1
+check "14. same live holder, dir with contents: refused" "$rc" 4
 check "14. ... and prints no dir" "$d" ""
 check "14. ... and the contents are untouched" "$([ -f "$JD/j9210/evidence.md" ] && echo kept)" kept
 mkdir -p "$JD/j9211"; echo "$$ $(pstart $$)" > "$JD/j9211/.holder"
 d="$(jd 9211 2>/dev/null)"; rc=$?
 check "14. same live holder, empty dir (only .holder): reusable" "$rc" 0
 : > "$JD/j9201/.verdict-written"; d="$(jd 9201 2>/dev/null)"; rc=$?
-check "14. a released dir (verdict marker) is not reused" "$rc" 1
+check "14. a released dir (verdict marker) is not reused" "$rc" 4
 check "14. ... and prints no dir" "$d" ""
 check "14. ... and the marker is left in place" "$([ -f "$JD/j9201/.verdict-written" ] && echo kept)" kept
 d="$(jd 9a 2>/dev/null)"; rc=$?; check "14. non-numeric PR refused" "$rc" 2; check "14. ... and prints no dir" "$d" ""
@@ -405,7 +407,7 @@ d="$(jd 2>/dev/null)"; rc=$?; check "14. no PR refused" "$rc" 2
 rm -rf "$JD"; build_tree; chmod 700 "$JD"
 sleep 3600 & OTHER=$!; D_PIDS="$D_PIDS $OTHER"
 mkdir -p "$JD/j9301"; echo "$OTHER $(pstart "$OTHER")" > "$JD/j9301/.holder"
-d="$(jd 9301 2>/dev/null)"; rc=$?; check "14. a live other holder is not overwritten" "$rc" 1; check "14. ... and prints no dir" "$d" ""
+d="$(jd 9301 2>/dev/null)"; rc=$?; check "14. a live other holder is not overwritten" "$rc" 4; check "14. ... and prints no dir" "$d" ""
 check "14. ... holder file untouched" "$(cat "$JD/j9301/.holder")" "$OTHER $(pstart "$OTHER")"
 kill "$OTHER" 2>/dev/null; wait "$OTHER" 2>/dev/null
 d="$(jd 9301 2>/dev/null)"; rc=$?; check "14. a dead other holder is taken over" "$rc" 0
@@ -435,13 +437,13 @@ conc() {
     : > "$ROOT/cc/rel"; wait $pids 2>/dev/null
 }
 conc "$JDS" 9601 "" ""
-check "14. simultaneous same PR+suffix: exactly one wins" "$(printf '%s\n' "$(cat "$ROOT/cc/rcA" 2>/dev/null)" "$(cat "$ROOT/cc/rcB" 2>/dev/null)" | sort | tr '\n' ' ')" "0 1 "
+check "14. simultaneous same PR+suffix: exactly one wins" "$(printf '%s\n' "$(cat "$ROOT/cc/rcA" 2>/dev/null)" "$(cat "$ROOT/cc/rcB" 2>/dev/null)" | sort | tr '\n' ' ')" "0 4 "
 conc "$JDS" 9602 a b
 check "14. simultaneous, different suffixes: both win (negative control)" "$(cat "$ROOT/cc/rcA" 2>/dev/null)$(cat "$ROOT/cc/rcB" 2>/dev/null)" 00
 NOFLOCK="$T/noflock-bin"; mkdir -p "$NOFLOCK"
 for t in bash cat id mkdir rmdir sleep stat; do ln -sf "$(command -v "$t")" "$NOFLOCK/$t"; done
 conc "$JDS" 9603 "" "" "$NOFLOCK"
-check "14. no flock, simultaneous same PR+suffix: exactly one wins" "$(printf '%s\n' "$(cat "$ROOT/cc/rcA" 2>/dev/null)" "$(cat "$ROOT/cc/rcB" 2>/dev/null)" | sort | tr '\n' ' ')" "0 1 "
+check "14. no flock, simultaneous same PR+suffix: exactly one wins" "$(printf '%s\n' "$(cat "$ROOT/cc/rcA" 2>/dev/null)" "$(cat "$ROOT/cc/rcB" 2>/dev/null)" | sort | tr '\n' ' ')" "0 4 "
 check "14. ... via the mkdir lock (no .lock file), released on exit" "$([ ! -e "$JD/j9603/.lock" ] && [ ! -e "$JD/j9603/.lock.d" ] && echo clean)" clean
 conc "$JDS" 9604 a b "$NOFLOCK"
 check "14. no flock, different suffixes: both win (negative control)" "$(cat "$ROOT/cc/rcA" 2>/dev/null)$(cat "$ROOT/cc/rcB" 2>/dev/null)" 00

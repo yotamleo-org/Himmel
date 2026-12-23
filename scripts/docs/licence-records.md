@@ -174,8 +174,9 @@ SOFTWARE.
 Added 2026-10-16. `marketplace/plugins/humanizer/`, one skill
 (`humanizer`) sourced from `blader/humanizer` at pinned commit
 `a32f24407364c74c812b43c15926d638bee1e072`. The `SKILL.md` header names the
-pin and its one deviation (an added `disable-model-invocation: true`
-frontmatter line). Opt-in, off in every profile.
+pin and its deviations (an added `disable-model-invocation: true`
+frontmatter line, and the pattern sections moved into `references/` files
+beside it). Opt-in, off in every profile.
 
 MIT License text as it appeared at that commit (`LICENSE`), reproduced here
 per the license's own attribution requirement:
@@ -314,7 +315,6 @@ Regenerate and check with `node scripts/docs/generate-credits.mjs` and
 | plugin:qmd | https://github.com/tobi/qmd | — | — | [Fork pin](../scripts/lib/qmd-bin.sh) |
 | plugin:obsidian-triage | https://github.com/yotamleo-org/Himmel/tree/main/marketplace/plugins/obsidian-triage | — | MIT | In-tree |
 | plugin:lean-skills | https://github.com/obra/superpowers , https://github.com/mattpocock/skills | — | — | [Per-family pins](../marketplace/plugins/lean-skills/VENDORED.md) |
-| plugin:i-have-adhd | https://github.com/ayghri/i-have-adhd | — | — | [Vendoring pin](../marketplace/plugins/i-have-adhd/VENDORED.md) |
 | plugin:pstack | https://github.com/cursor/plugins/tree/main/pstack | — | — | [Vendoring pin](../marketplace/plugins/pstack/VENDORED.md) |
 | plugin:humanizer | https://github.com/blader/humanizer | — | — | [Vendoring pin](../marketplace/plugins/humanizer/VENDORED.md) |
 | plugin:domain-modeling | https://github.com/mattpocock/skills | — | — | [Vendoring pin](../marketplace/plugins/domain-modeling/VENDORED.md) |
@@ -331,6 +331,7 @@ Regenerate and check with `node scripts/docs/generate-credits.mjs` and
 | plugin:ai-image-prompts | — | — | MIT | — |
 | plugin:platform-design-skills | — | — | MIT | — |
 | plugin:diagram-design | — | — | MIT | — |
+| plugin:archify | https://github.com/tt-a1i/archify | tt-a1i | Apache-2.0 (historical MIT preserved in LICENSE-MIT) | fdca69ddb12499a0f1c9264f1857a8410bf3df49 |
 | plugin:builder-visual | — | — | MIT | — |
 | plugin:higgsfield-skills | https://github.com/higgsfield-ai/skills | Higgsfield AI | MIT | 27000402070db19d958789d05b3b52b6f4718d7c |
 | plugin:higgsfield-prompting | https://higgsfield.ai/creator-hub/help-center/getting-started/how-do-i-write-a-good-prompt | Higgsfield AI / yotamleo (guide) | MIT | In-tree |

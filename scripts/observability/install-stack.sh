@@ -103,6 +103,12 @@ write_plist() {
 EOF
 }
 
+lint_plist() {
+    if command -v plutil >/dev/null 2>&1; then
+        plutil -lint "$PLIST" >/dev/null || die "generated plist failed plutil -lint: $PLIST"
+    fi
+}
+
 cmd_install() {
     ROOT="$(resolve_root)"
     BUN="$(find_bun)" || true
@@ -114,9 +120,11 @@ cmd_install() {
         systemctl --user restart "$UNIT" || die "systemctl restart failed"
     else
         write_plist
+        lint_plist
         launchctl bootout "gui/$UID_N/$NAME" >/dev/null 2>&1 || true
-        launchctl bootstrap "gui/$UID_N" "$PLIST" || die "launchctl bootstrap failed"
+        launchctl bootstrap "gui/$UID_N" "$PLIST" || die "launchctl bootstrap failed" # t13b-ok: opt-in installer the operator runs by hand
         launchctl enable "gui/$UID_N/$NAME" || die "launchctl enable failed"
+        launchctl kickstart -k "gui/$UID_N/$NAME" || die "launchctl kickstart failed"
     fi
     wait_healthy
 }

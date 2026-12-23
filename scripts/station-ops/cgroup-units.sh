@@ -124,6 +124,13 @@ cu_nice_recipe() {
 # 1. Write /etc/ananicy.d/99-himmel-workers.rules with this content (kwin_wayland and plasmashell get no rule and are never downgraded):
 { "name": "claude", "type": "Himmel-worker", "nice": 10 }
 { "name": "codex", "type": "Himmel-worker", "nice": 10 }
+{ "name": "agy", "type": "Himmel-worker", "nice": 10 }
+{ "name": "copilot", "type": "Himmel-worker", "nice": 10 }
+# Neutralize the CachyOS default {bash,zsh,fish}.rules (Doc-View, negative nice) with name-only rules, no nice and no type:
+# a worker subshell then inherits its parent's nice 10. Never force nice 0 on a shell.
+{ "name": "bash" }
+{ "name": "zsh" }
+{ "name": "fish" }
 # 2. Then run: sudo systemctl restart ananicy-cpp.service
 # Caveat: ananicy matches by process name, so an interactive claude or codex session outside a worker scope is reniced too; drop a rule you do not want.
 # 3. Check the rule took: ps -o ni=,comm= -C claude   (expect 10)

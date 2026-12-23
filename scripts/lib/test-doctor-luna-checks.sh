@@ -80,6 +80,15 @@ contains "4 an active note older than 6h lifts p95 to WARN" "$(doctor C136)" "WA
 clip f 30 "needs_thread: true"
 contains "4 RED control: an active note older than 24h must FAIL" "$(doctor C136)" "FAIL C136-luna-enrichment-sla"
 rm -f "$LUNA_VAULT_PATH/Clippings/f.md"
+
+epoch_vault="$W/epoch-vault"; mkdir -p "$epoch_vault/Clippings"
+epoch_clip() { printf -- '---\ntelegram_ts: %s\nneeds_thread: true\n---\nbody\n' "$1" > "$epoch_vault/Clippings/epoch.md"; }
+epoch_clip "$(hours 1)"
+contains "4 a bare-epoch telegram_ts is aged from that time, not the file mtime" "$(LUNA_VAULT_PATH="$epoch_vault" doctor C136)" "OK   C136-luna-enrichment-sla: 1 notes still enriching, p95 wait 1h"
+epoch_clip "\"$(hours 30)\""
+contains "4 RED control: a quoted bare epoch 30h old FAILs with that age" "$(LUNA_VAULT_PATH="$epoch_vault" doctor C136)" "the oldest has waited 30h"
+epoch_clip "$(date -u -d "@$((NOW - 3600))" +%Y%m%d)"
+lacks "4 a compact eight-digit date is not read as an epoch" "$(LUNA_VAULT_PATH="$epoch_vault" doctor C136)" "waited 4"
 doctor C136 > /dev/null
 snap_json() { jq '.last_drain_ts = '"$((NOW - 7 * 3600))" "$HIMMEL_STATE_DIR/luna-enrichment-sla.json" > "$W/snap.new" && mv "$W/snap.new" "$HIMMEL_STATE_DIR/luna-enrichment-sla.json"; }
 snap_json

@@ -88,6 +88,7 @@ const LIVE: JiraTransition[] = [
   { id: '7', name: 'wont do' },
   { id: '8', name: 'wont fix' },
 ];
+const FINISH = { id: '31', name: 'Finish', to: { name: 'Done' } };
 const VERSIONS = [
   { id: '1', name: 'v1.1.2', released: true, releaseDate: '2026-10-11' },
   { id: '2', name: 'v1.1.3', released: false },
@@ -208,6 +209,15 @@ describe('transition to Done stamps the current fixVersion', () => {
     await run('ACME-1', 'Done');
     expect(console.log).toHaveBeenCalledWith('browse: https://station.atlassian.net/browse/ACME-1');
     vi.unstubAllEnvs();
+  });
+
+  it('stamps the current version when Finish leads to Done', async () => {
+    wire([]);
+    mockRequest.mockResolvedValueOnce({ transitions: [FINISH] });
+    await run('ACME-1', 'Done');
+    expect(puts()).toHaveLength(1);
+    expect(puts()[0][3]).toBe('transition-stamp');
+    expect(puts()[0][2]).toEqual({ update: { fixVersions: [{ add: { name: 'v1.1.3' } }] } });
   });
 
   it('stamp names transition-stamp', async () => {
@@ -730,7 +740,7 @@ describe('a Done-category close removes the phase label', () => {
   const CATEGORY: Record<string, string> = { 'To Do': 'new', 'In Progress': 'indeterminate', Done: 'done', Closed: 'done', 'wont do': 'done' };
   let labels: string[];
   let status: string;
-  let failLabelPut: boolean;
+  let failRemoval: string | undefined;
   let errs: string[];
   let dir: string;
   const labelPuts = () => mockRequest.mock.calls.filter((c) => c[0] === 'PUT' && (c[2] as { update?: { labels?: unknown } })?.update?.labels);
@@ -744,7 +754,7 @@ describe('a Done-category close removes the phase label', () => {
     vi.stubEnv('HIMMEL_ADMISSIONS_LEDGER', join(dir, 'admissions-ledger.jsonl'));
     labels = ['standalone', 'phase:sliced'];
     status = 'In Progress';
-    failLabelPut = false;
+    failRemoval = undefined;
     mockRequest.mockImplementation(async (method: string, path: string, body?: { update?: { labels?: Array<{ remove?: string }> } }) => {
       if (method === 'GET' && path.endsWith('/transitions')) return { transitions: LIVE };
       if (method === 'GET' && path.endsWith('/versions')) return VERSIONS;
@@ -753,7 +763,7 @@ describe('a Done-category close removes the phase label', () => {
         return {};
       }
       if (method === 'PUT' && body?.update?.labels) {
-        if (failLabelPut) throw new Error('HTTP 400 labels');
+        if (failRemoval && body.update.labels.some(op => op.remove === failRemoval)) throw new Error('HTTP 400 labels');
         for (const op of body.update.labels) labels = labels.filter((l) => l !== op.remove);
         return {};
       }
@@ -792,8 +802,18 @@ describe('a Done-category close removes the phase label', () => {
     expect(labelPuts()).toHaveLength(0);
   });
 
+  it('warns and still clears the phase when backlog removal fails after Done', async () => {
+    labels.push('backlog');
+    failRemoval = 'backlog';
+    await run('ACME-1', 'Done');
+    expect(status).toBe('Done');
+    expect(errs.join('\n')).toMatch(/^WARN ACME-1 .*backlog.*HTTP 400 labels/m);
+    expect(labels).toEqual(['standalone', 'backlog']);
+    expect(process.exitCode ?? 0).toBe(0);
+  });
+
   it('a failing label PUT keeps exit 0 and prints the WARN', async () => {
-    failLabelPut = true;
+    failRemoval = 'phase:sliced';
     await run('ACME-1', 'Done');
     expect(process.exitCode ?? 0).toBe(0);
     expect(errs.join('\n')).toMatch(/^WARN ACME-1 closed with phase:sliced still on it \(/m);
@@ -811,7 +831,7 @@ describe('a Done-category close removes the phase label', () => {
       if (method === 'GET' && path.includes('fields=fixVersions')) return { fields: { fixVersions: [] } };
       return base(method, path, body);
     });
-    failLabelPut = true;
+    failRemoval = 'phase:sliced';
     await run('ACME-1', 'Done');
     expect(process.exitCode).toBe(3);
     expect(errs.join('\n')).toMatch(/^FAIL \S+ closed with no fixVersion/m);
@@ -820,7 +840,7 @@ describe('a Done-category close removes the phase label', () => {
 
   it('jira move closes its source through transitionIssue, which prints the same WARN', async () => {
     const { transitionIssue } = await import('./transition.js');
-    failLabelPut = true;
+    failRemoval = 'phase:sliced';
     const r = await transitionIssue('ACME-1', 'Done', { version: false });
     expect(r.phaseLeft).toBe('phase:sliced');
     expect(errs.join('\n')).toMatch(/^WARN ACME-1 closed with phase:sliced still on it/m);
@@ -1230,6 +1250,19 @@ describe('a Done close refuses while an open proof row is owed on the ticket', (
     expect(process.exitCode).toBe(4);
     expect(errs.join('\n')).toContain(id);
     expect(errs.join('\n')).toContain('run the live proof');
+    expect(posts()).toHaveLength(0);
+  });
+
+  it.each([
+    { match: FINISH, args: [] },
+    { match: FINISH, args: ['--destination'] },
+    { match: { id: '31', name: 'Done', to: { name: 'Resolved' } }, args: [] },
+  ])('refuses $match.name to $match.to.name with an open proof and flags $args', async ({ match, args }) => {
+    const id = owe('proof', 'ACME-1', 'run the live proof');
+    mockRequest.mockResolvedValueOnce({ transitions: [match] });
+    await run('ACME-1', 'Done', ...args);
+    expect(process.exitCode).toBe(4);
+    expect(errs.join('\n')).toContain(`open proof owed: ${id}`);
     expect(posts()).toHaveLength(0);
   });
 

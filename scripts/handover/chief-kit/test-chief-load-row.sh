@@ -479,6 +479,115 @@ done
 CLAUDE_CONFIG_DIR="$LN" bash "$W" --bucket "$LH" --live-checkpoint --t3-db "$tmp/t3/absent.sqlite" >/dev/null 2>&1
 check "a Claude chief session named <prefix>-...-chief is listed, a title that only contains or capitalises the word is not" "$(jq -r '[.sessions[] | .title] | join("|")' "$LH/chief-load-live.json")" "HIMMEL-nextleg-2026-12-10a-roadmap-chief"
 
+TDB="$tmp/t3ctx/statev2.sqlite"; mkdir -p "$tmp/t3ctx"
+python3 -I - "$TDB" <<'PYT3'
+import datetime, sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+db.executescript("""
+CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, project_id TEXT, title TEXT, active_provider_thread_id TEXT,
+  created_at TEXT, updated_at TEXT, archived_at TEXT, deleted_at TEXT, payload_json TEXT);
+CREATE TABLE orchestration_v2_projection_provider_threads (provider_thread_id TEXT PRIMARY KEY, provider TEXT, driver TEXT, provider_instance_id TEXT, payload_json TEXT);
+CREATE TABLE orchestration_v2_projection_provider_turns (provider_turn_id TEXT PRIMARY KEY, provider_thread_id TEXT, ordinal INTEGER, payload_json TEXT);
+CREATE TABLE orchestration_v2_projection_runs (run_id TEXT PRIMARY KEY, thread_id TEXT, provider_thread_id TEXT, status TEXT, payload_json TEXT);
+CREATE TABLE orchestration_v2_projection_turn_items (turn_item_id TEXT PRIMARY KEY, run_id TEXT, provider_thread_id TEXT, type TEXT, status TEXT);
+CREATE TABLE orchestration_v2_projection_messages (message_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, role TEXT NOT NULL);
+""")
+now = datetime.datetime.now(datetime.timezone.utc)
+f = lambda h: (now - datetime.timedelta(hours=h)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+for tid, title, pid, driver in (("sc-a", "sub-chief a", "pa", "claudeAgent"), ("ch-x", "chief-x", "px", "claudeAgent"),
+                                ("sc-n", "sub-chief n", "pn", "grok")):
+    db.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?,?,?,?,?,?,NULL,NULL,'{}')", (tid, "p", title, pid, f(9), f(0.1)))
+    db.execute("INSERT INTO orchestration_v2_projection_provider_threads VALUES (?,?,?,NULL,'{}')", (pid, driver, driver))
+db.execute("""INSERT INTO orchestration_v2_projection_provider_turns VALUES ('x1','px',1,'{"tokenUsage":{"usedTokens":99000}}'),
+              ('n1','pn',1,'{"turnTokenUsage":{"usageStatus":"unavailable"}}')""")
+db.commit()
+PYT3
+addturn() {
+    python3 -I -c 'import sqlite3, sys; db = sqlite3.connect(sys.argv[1]); db.execute("INSERT INTO orchestration_v2_projection_provider_turns VALUES (?,?,?,?)", (sys.argv[2] + sys.argv[3], sys.argv[2], int(sys.argv[3]), "{\"tokenUsage\":{\"usedTokens\":%s}}" % sys.argv[4])); db.commit()' "$TDB" "$@"
+}
+TB="$tmp/bucket-t3ctx"; mkdir -p "$TB"; : > "$TB/chief-x.md"
+gs=$(( $(date +%s) - 3600 ))
+turn() { bash "$W" --bucket "$TB" --live-checkpoint --t3-db "$TDB" --thread "$1" --gen "$2" --gen-start "$3" --role subchief --slots 10 --workers "$4" "${@:5}"; }
+sclive="$TB/chief-load-live.sc-a.json"
+addturn pa 1 40000
+check "a per-turn call prints the thread's figure" "$(turn sc-a 1 "$gs" 10 2>/dev/null)" "ctx=40000 known=1 turns=1"
+addturn pa 2 55000; turn sc-a 1 "$gs" 10 >/dev/null 2>&1
+addturn pa 3 70000
+check "the figure rises turn by turn" "$(turn sc-a 1 "$gs" 10 2>/dev/null)" "ctx=70000 known=1 turns=3"
+check "a per-turn call rewrites only that thread's live file: no record row, no bucket-wide or other thread's live file" "$(find "$TB" -mindepth 1 -exec basename {} \; | sort | tr '\n' ' ')" "chief-load-live.sc-a.json chief-x.md "
+check "the live file holds the generation key, its start figure and its peak, never another chief thread's figure" "$(jq -c '[.key, .ctx_start, .ctx_peak, .ctx_end]' "$sclive")" '["t3:sc-a#gen1",40000,70000,70000]'
+rc=0; turn sc-a 1 "$gs" 10 --close >/dev/null 2>&1 || rc=$?
+check "--close appends one row and deletes the live file (exit 0)" "$rc $(wc -l < "$TB/chief-load.jsonl" | tr -d ' ') $(test -e "$sclive" && echo kept || echo gone)" "0 1 gone"
+check "the close row is schema 3, keyed t3:<id>#gen<g>, with every Design 8 field" "$(jq -c '[.schema, .shift, .role, .slots, .gen, .runs, .ctx_start, .ctx_end, .ctx_peak, .context_known, .workers_end, (.workers_mean == 10), .provider, .closed_by]' "$TB/chief-load.jsonl")" '[3,"t3:sc-a#gen1","subchief",10,1,3,40000,70000,70000,1,10,true,"claudeAgent","close"]'
+check "hours run from --gen-start, not the thread's creation 9 hours back" "$(jq -r '.hours >= 0.99 and .hours <= 1.05' "$TB/chief-load.jsonl")" "true"
+check "the started_at of the row is --gen-start" "$(jq -r '.started_at' "$TB/chief-load.jsonl")" "$(date -u -d "@$gs" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || python3 -I -c 'import datetime, sys; print(datetime.datetime.fromtimestamp(int(sys.argv[1]), datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))' "$gs")"
+check "the schema 3 keys come after every schema 2 key" "$(jq -r 'keys_unsorted | (index("refused_milestone_msgs") < index("role")) and (index("role") < index("closed_by"))' "$TB/chief-load.jsonl")" "true"
+rc=0; turn sc-a 1 "$gs" 10 --close >/dev/null 2>&1 || rc=$?
+check "a second --close appends nothing and leaves no live file (exit 0)" "$rc $(wc -l < "$TB/chief-load.jsonl" | tr -d ' ') $(test -e "$sclive" && echo kept || echo gone)" "0 1 gone"
+gs2=$(( $(date +%s) - 3600 ))
+addturn pa 4 20000
+turn sc-a 2 "$gs2" 2 >/dev/null 2>&1
+addturn pa 5 35000
+turn sc-a 2 "$gs2" 8 >/dev/null 2>&1
+jq --argjson g "$gs2" '.last_call = $g + 1200 | .worker_seconds = 2400' "$sclive" > "$tmp/l.json" && mv "$tmp/l.json" "$sclive"
+rc=0; turn sc-a 2 "$gs2" 8 --close >/dev/null 2>&1 || rc=$?
+check "generation 2 of the same thread gets its own row (exit 0, two rows)" "$rc $(jq -r '.shift' "$TB/chief-load.jsonl" | tr '\n' ' ')" "0 t3:sc-a#gen1 t3:sc-a#gen2 "
+check "untimed turns on the same provider count from generation 2's first checkpoint" \
+    "$(jq -c 'select(.gen == 2) | [.ctx_start, .ctx_end, .runs]' "$TB/chief-load.jsonl")" '[20000,35000,2]'
+check "workers_mean is time-weighted: 2 for 20 minutes, then 8 for 40, is 6, not the mean of the ends" "$(jq -r 'select(.gen == 2) | (.workers_mean >= 5.95 and .workers_mean <= 6.05) and .workers_start == 2 and .workers_peak == 8 and .workers_end == 8' "$TB/chief-load.jsonl")" "true"
+check "a provider with no figure prints ctx=- known=0" "$(turn sc-n 1 "$gs" 3 2>/dev/null)" "ctx=- known=0 turns=1"
+turn sc-n 1 "$gs" 3 --close >/dev/null 2>&1
+check "its close row has null context, never 0, and real hours, runs and workers" "$(jq -c 'select(.shift == "t3:sc-n#gen1") | [.context_known, .ctx_start, .ctx_end, .ctx_peak, .runs, (.workers_mean == 3), (.hours > 0.9)]' "$TB/chief-load.jsonl")" '[0,null,null,null,1,true,true]'
+gs3=$(( $(date +%s) - 10800 ))
+addturn pa 6 70000
+turn sc-a 3 "$gs3" 4 >/dev/null 2>&1
+rows_before="$(wc -l < "$TB/chief-load.jsonl" | tr -d ' ')"
+rc=0; bash "$W" --bucket "$TB" --live-checkpoint --t3-db "$TDB" >/dev/null 2>&1 || rc=$?
+check "the bucket-wide checkpoint leaves a fresh per-thread live file alone (exit 0, no row)" "$rc $(test -e "$sclive" && echo kept || echo gone) $(wc -l < "$TB/chief-load.jsonl" | tr -d ' ')" "0 kept $rows_before"
+stale=$(( $(date +%s) - 7300 ))
+jq --argjson t "$stale" '.last_call = $t | .worker_seconds = ($t - .gen_start) * .workers_end' "$sclive" > "$tmp/l.json" && mv "$tmp/l.json" "$sclive"
+rc=0; bash "$W" --bucket "$TB" --live-checkpoint --t3-db "$TDB" >/dev/null 2>&1 || rc=$?
+check "the bucket-wide checkpoint closes a per-thread live file 2 hours stale, closed_by pulse, ended at its last call (exit 0)" "$rc $(test -e "$sclive" && echo kept || echo gone) $(jq -c 'select(.shift == "t3:sc-a#gen3") | [.closed_by, (.hours > 0.9 and .hours < 1.0)]' "$TB/chief-load.jsonl")" '0 gone ["pulse",true]'
+check "the bucket-wide checkpoint still writes its own live file" "$(test -f "$TB/chief-load-live.json" && echo file || echo none)" "file"
+addturn pa 7 60000
+sqlite3 "$TDB" "UPDATE orchestration_v2_projection_provider_turns
+    SET payload_json = json_set(payload_json, '$.startedAt', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    WHERE provider_turn_id = 'pa7';"
+check "a timestamped turn resumes the pulse-closed generation after an untimed turn" "$(turn sc-a 3 "$gs3" 2 2>/dev/null)" "ctx=60000 known=1 turns=2"
+rc=0
+turn sc-a 3 "$gs3" 2 --close >/dev/null 2>&1 || rc=$?
+turn sc-a 3 "$gs3" 2 --close >/dev/null 2>&1 || rc=$?
+check "the resumed close and retry succeed and leave no live file" "$rc $(test -e "$sclive" && echo kept || echo gone)" "0 gone"
+check "a resumed close and retry preserve the earlier peak and all turns exactly once" \
+    "$(jq -sc '[.[] | select(.gen == 3) | [.closed_by, .runs, .ctx_start, .ctx_end, .ctx_peak, .workers_start, .workers_end]]' "$TB/chief-load.jsonl")" \
+    '[["pulse",1,70000,70000,70000,4,4],["close",2,70000,60000,70000,4,2]]'
+check "the last worker count carries through the idle interval" \
+    "$(jq -r 'select(.gen == 3 and .closed_by == "close") | .workers_mean > 3.99 and .workers_mean <= 4' "$TB/chief-load.jsonl")" "true"
+check "the report counts only the resumed close for generation 3" \
+    "$(python3 "$HERE/chief-load-report.py" "$TB" | grep '^shift t3:sc-a#gen3' | awk '{print $10}')" "60000"
+sqlite3 "$TDB" "UPDATE orchestration_v2_projection_provider_turns
+    SET payload_json = json_set(payload_json, '$.startedAt', datetime($gs - 1, 'unixepoch'))
+    WHERE provider_thread_id = 'px';"
+check "a new generation with no turns does not inherit context" "$(turn ch-x 2 "$gs" 2 2>/dev/null)" "ctx=- known=0 turns=0"
+addturn px 2 22000
+addturn px 3 33000
+sqlite3 "$TDB" "UPDATE orchestration_v2_projection_provider_turns
+    SET payload_json = json_set(payload_json, '$.startedAt', strftime('%Y-%m-%dT%H:%M:%fZ', $gs + ordinal - 2, 'unixepoch'))
+    WHERE provider_thread_id = 'px' AND ordinal >= 2;"
+turn ch-x 2 "$gs" 2 --close >/dev/null 2>&1
+check "the generation includes the turn at its start and later turns, even between checkpoints" \
+    "$(jq -c 'select(.shift == "t3:ch-x#gen2") | [.ctx_start, .ctx_end, .runs]' "$TB/chief-load.jsonl")" '[22000,33000,2]'
+rc=0; turn sc-a 4 "$(( $(date +%s) + 3600 ))" 2 >/dev/null 2>&1 || rc=$?
+check "a future generation start is rejected without creating live state" "$rc $(test -e "$sclive" && echo kept || echo gone)" "2 gone"
+for bad in "--workers 3" "--close" "--thread sc-a --gen 1 --gen-start $gs --role boss --slots 1 --workers 1" \
+           "--thread sc-a --gen-start $gs --role chief --slots 1 --workers 1" "--thread a/b --gen 1 --gen-start $gs --role chief --slots 1 --workers 1" \
+           "--thread sc-a --gen 1 --gen-start $gs --role chief --slots 1 --workers 1 --workers-end 2"; do
+    rc=0; read -r -a bad_args <<< "$bad"; bash "$W" --bucket "$TB" --live-checkpoint --t3-db "$TDB" "${bad_args[@]}" >/dev/null 2>&1 || rc=$?
+    check "--live-checkpoint $bad is a usage error" "$rc" "2"
+done
+rc=0; bash "$W" --bucket "$TB" --shift S-1 --next-shift S-2 --workers-end 1 --rulings 0 --spans-unknown 0 --thread sc-a >/dev/null 2>&1 || rc=$?
+check "--thread outside --live-checkpoint is a usage error" "$rc" "2"
+
 check "every live writer call of the new fixtures exits 0" "${bad_writes# }" ""
 writers="$(git -C "$REPO_REAL" grep -l -F 'chief-load.jsonl' -- scripts marketplace ':!*.md' ':!*/test-*.sh' | sort | tr '\n' ' ')"
 check "no script but the writer and its reader names the record (one writer)" "$writers" \

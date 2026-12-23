@@ -45,14 +45,20 @@ outside the tree.
   holds neither `console` nor `chief` go to `_unattributed`. A chief titled with a ticket key stays
   under that ticket, in `totals.console`.
 
+## Leg kind
+
+`leg_kind` comes from the session's worker doc, never from words in its title: a session titled `closure` whose doc says `> **Leg kind:** build` is `build`. `usage-compute.sh` looks for `<session name>.md` under `--handover-dir` (default `$HANDOVER_DIR`, searched to six levels, first path in sorted order wins) and reads every kind in one `python3` pass through `gen-briefs.py`'s `writer_keys_of_doc`, which parses the `Leg kind` line. A session with no doc, a doc with no `Leg kind` line, a doc `gen-briefs.py` refuses or no `python3` gets `leg_kind` `null` and counts in `totals.leg` only. A run with no handover dir (no flag, `$HANDOVER_DIR` unset or not a directory) reuses the kinds already stored for each leg name, so it never re-appends a classified record. The field is additive: `schema` stays `1`, and a record's digest changes the first time it is recomputed with the field.
+
 ## Record (one JSON object per line, keys sorted)
 
 | Field | Meaning |
 |---|---|
 | `schema` | `1` |
 | `ticket` | `KEY-n`, `_chief` or `_unattributed` |
-| `legs[]` | per session: `name`, `kind`, `turns`, `input`, `cache_read`, `cache_create`, `output`, `sub_*` (same five for its subagents) |
+| `legs[]` | per session: `name`, `kind`, `leg_kind`, `turns`, `input`, `cache_read`, `cache_create`, `output`, `sub_*` (same five for its subagents) |
 | `totals.leg`, `totals.console`, `totals.judge` | the same ten counters summed per kind, as separate fields |
+| `legs[].leg_kind` | `design`, `build` or `null`. Only a `kind` `leg` session can carry `design` or `build`; every other session is `null`. See [Leg kind](#leg-kind) |
+| `totals.design`, `totals.build` | the same ten counters summed over the `leg` sessions whose `leg_kind` is that value. `totals.leg` is unchanged and still holds every `leg` session, so `totals.design` plus `totals.build` is at most `totals.leg` (a `null` leg is in `totals.leg` only) |
 | `cr` | `rounds` (distinct reviewed heads), `findings` (count by final verdict after amends; `open` when none), `est_tokens` (the ledger's estimated critic tokens) |
 | `digest` | sha256 of the record without this field |
 

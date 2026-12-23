@@ -1,0 +1,8 @@
+# audience: internal
+# Check classes cr-first-release.sh reads for the ci:go release, in this checkout only; never
+# shipped to adopters. CR_FIRST_HEAVY_RE and CR_FIRST_CHEAP_RE override heavy and cheap.
+# class<TAB>value. heavy, cheap: a jq regex on the check-run name; settle: the cheap run whose
+# success marks the cheap side settled.
+heavy	^(bun-suites|node-suites|shell-unit-shard|shell-unit|lanes-and-trust-suites)
+cheap	^(ci-quick|secret-scan|bwk-awk-mktemp-gate|unchecked-mktemp-range|leak-classes|git-env-scrub|commit-lint|plugin-version-bump|lint)$
+settle	ci-quick

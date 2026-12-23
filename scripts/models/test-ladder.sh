@@ -42,6 +42,12 @@ is "derived classes and ladder equal routing-table.json" "{classes, ladder} == $
 echo "== same tier across families =="
 ladder same claude-opus-5-5 --family gemini
 is "opus matches gemini-4-carbon" '.model == "gemini-4-carbon" and .band == "same"'
+ladder same claude-haiku-5-5 --family gemini
+is "haiku matches gemini-helium" '.model == "gemini-helium" and .band == "same"'
+ladder same gpt-6-luna --family gemini
+is "luna matches gemini-helium" '.model == "gemini-helium" and .band == "same"'
+ladder resolve gemini-helium
+is "gemini-helium is a registered leaf-band model" '.registered == true and .rank == 20 and .band == "leaf"'
 ladder same claude-opus-5-5 --family opus
 is "a sub-family name is not a line prefix" '.model == null and (.warnings | index("unknown-family") != null)'
 ladder same claude-fable-5-2 --family gemini
@@ -117,7 +123,7 @@ OVERLAY=""
 echo "== lint: the known class differences are reported, not failed =="
 lint="$("$NODE_BIN" "$ROUTE" table --lint 2>&1)"; rc=$?
 if [ "$rc" -eq 0 ]; then ok "table --lint exits 0"; else bad "table --lint exit $rc [$lint]"; fi
-for note in "gpt-6.2-sol" "gemini-4-neon" "gemini-4-hydrogen" "deepseek:flash is provisional"; do
+for note in "gpt-6.2-sol" "gemini-4-neon" "gemini-helium" "deepseek:flash is provisional"; do
   case "$lint" in *"$note"*) ok "lint names $note" ;; *) bad "lint does not name $note: [$lint]" ;; esac
 done
 

@@ -98,6 +98,12 @@ printf '#!/bin/sh\nif [ -e "%s/n" ]; then echo second-call-output; exit 0; fi\n:
 chmod +x "$RSTUB/gh"
 PATH="$RSTUB:$PATH" SLM_GH_RETRY_SLEEP=0 python3 -I "$FIX/../retry_probe.py" "$SCRIPT" > "$WORK/retry.out" 2>&1
 has "M24 a transient HTTP 502 from gh is retried, not fatal" "$WORK/retry.out" '^RETRY-OK$'
+SSTUB="$WORK/stream-stub"
+mkdir -p "$SSTUB"
+printf '#!/bin/sh\nif [ -e "%s/n" ]; then echo second-call-output; exit 0; fi\n: > "%s/n"\necho "stream error: stream ID 1; INTERNAL_ERROR; received from peer" >&2\nexit 1\n' "$SSTUB" "$SSTUB" > "$SSTUB/gh"
+chmod +x "$SSTUB/gh"
+PATH="$SSTUB:$PATH" SLM_GH_RETRY_SLEEP=0 python3 -I "$FIX/../retry_probe.py" "$SCRIPT" > "$WORK/stream.out" 2>&1
+has "M49 a dropped gh stream is retried like an HTTP 5xx" "$WORK/stream.out" '^RETRY-OK$'
 
 mkdir -p "$WORK/hroot"
 python3 -I "$FIX/../bucket_probe.py" "$SCRIPT" "$WORK/hroot" > "$WORK/bucket.out" 2>&1
@@ -122,6 +128,31 @@ has "M36 a rerun attempt does not reuse the first attempt's cached job rows" "$W
 has "M37 a failed shard with no job id is unread" "$WORK/live.out" '^M37-OK$'
 has "M38 red is read from job rows: a lone fail-fast failure is not red" "$WORK/live.out" '^M38-OK$'
 has "M39 job rows are fetched for the listed attempt, not the latest" "$WORK/live.out" '^M39-OK$'
+
+FIXV0="$ROOT/scripts/ci/fixtures/ship-loop-measure/bundle-v0"
+V0WIN="2026-12-10T00:00Z..2026-12-11T00:00Z"
+V0ONE="$WORK/v0-9101.out"
+measure --window "$V0WIN" --bundle "$FIXV0" --prs 9101 > "$V0ONE" 2>/dev/null
+has "M40 one PR with a NO-GO on a pushed head and one on a never-pushed head" "$V0ONE" '^V0 nogo nogo_pushed=1 nogo_unpushed=1( |$)'
+V0ALL="$WORK/v0-all.out"
+measure --window "$V0WIN" --bundle "$FIXV0" > "$V0ALL" 2>/dev/null
+has "M40 three PRs: 3 pushed and 4 never-pushed NO-GO heads" "$V0ALL" '^V0 nogo nogo_pushed=3 nogo_unpushed=4 unpushed_pct=57\.1$'
+has "M40 per PR: 9103 has only never-pushed NO-GOs" "$V0ALL" '^V0PR 9103 nogo_pushed=0 nogo_unpushed=3$'
+has "M41 first green to merge (min): 80, 140, 20" "$V0ALL" '^V0 first_green_to_merge_min n=3 median=80\.00 p75=140\.00$'
+has "M41 final green to final GO (min): +10, +15, -10 (a GO before green is negative)" "$V0ALL" '^V0 final_green_to_final_go_min n=3 median=10\.00 p75=15\.00$'
+has "M42 verdicts after green, on pushed heads that went green (4 of 6)" "$V0ALL" '^V0 verdicts_after_green verdicts=6 after=4 share_pct=66\.7$'
+has "M43 CI runs on a later-NO-GO'd head: 2 first heads, 1 later head, over 3 PRs" "$V0ALL" '^V0 nogo_head_ci_runs prs=3 first_heads=2 later_heads=1 first_per_pr=0\.67 later_per_pr=0\.33$'
+has "M44 critic rounds on a tip whose suites rung was red (2 of 4)" "$V0ALL" '^V0 critic_rounds_on_red rounds=4 red=2 share_pct=50\.0$'
+has "M45 judged heads per PR 3, 3, 5; the PR with 5 holds 5 of 11" "$V0ALL" '^V0 judged_heads_per_pr n=3 median=3\.00 p75=5\.00 heads=11 in_5plus=5 share_5plus_pct=45\.5$'
+has "M46 NO-GOs by nogo-cause (a NO-GO with no line is none)" "$V0ALL" '^V0 nogo_cause total=7 ci=2 defect=1 none=1 outside-code=1 thin-question=2$'
+has "M47 fix-head judge dispatch vs the head's green (a head with no CI is no_green, one with no request line is no_dispatch)" "$V0ALL" '^V0 fix_head_judge fix_heads=8 before_green=2 after_green=1 no_green=4 no_dispatch=1 share_after_pct=33\.3$'
+has "M48 red runs whose only red jobs are cheap and whose shards all passed (1 of 2)" "$V0ALL" '^V0 cheap_only_red red_runs=2 cheap_only=1 share_pct=50\.0 unread=0$'
+has "M50 refusal rate of never-pushed fixes (3 of 4)" "$V0ALL" '^V0 unpushed_fix_refusal judged=4 nogo=3 share_pct=75\.0$'
+has "M50 later judged heads NO-GO'd after CI (1 of 3)" "$V0ALL" '^V0 later_head_nogo_after_ci later_heads=3 nogo_after_ci=1 share_pct=33\.3$'
+has "M50 open to merge" "$V0ALL" '^V0 open_to_merge_h n=3 median=2\.00 p75=3\.00$'
+has "M50 verdicts carrying pending-marker: yes" "$V0ALL" '^V0 pending_marker verdicts=11 yes=4 no=3 absent=4 share_yes_pct=36\.4$'
+has "M50 no READY bullets prints n=0 and says so" "$V0ALL" '^V0 ready_to_merge_h n=0: no READY bullets$'
+has "M50 the FIG line says so too" "$V0ALL" '^FIG regime=all figure=ready_to_merge_h n=0: no READY bullets$'
 
 if [ ! -e "$GHLOG" ]; then ok "M18 the gh stub was never called"; else fail "M18 the gh stub was never called" "gh called: $(head -c 200 "$GHLOG")"; fi
 

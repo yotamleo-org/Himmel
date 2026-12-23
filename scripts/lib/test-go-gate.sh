@@ -1467,6 +1467,9 @@ d_ok "DA1: a standard finding verdict on an admitted Opus NO-GO anchor is admitt
 out=$(gsnap go_check_verdict_route "$VF" "$REAL" "$HF" daq2); rc=$?
 d_no "DA7: with no checkout the call is unchanged (standard verdict refused)" "$rc" "$out"
 d_has "DA7: refusal names the deep floor" "$out" "deep"
+out=$(gsnap go_check_verdict_route "$VF" "$REAL" "$HF" daq2 "" "$CHK" full-floor); rc=$?
+d_no "FF1: full-floor keeps the deep floor on an anchored record" "$rc" "$out"
+d_has "FF1: refusal names the deep floor" "$out" "deep"
 
 out=$(gsnap go_delta_anchor_ok "$VT" "$REAL" "$HT" "$CHK"); rc=$?
 d_no "DA2a: a trust file in J..H" "$rc" "$out"; d_has "DA2a: reason" "$out" "delta classifies trust"
@@ -1528,6 +1531,21 @@ d_no "NC1-base: without the checkout the same call refuses" "$rc" "$out"
 CHK2="$D/chk2"; lg clone -q "$OWN" "$CHK2" && lg -C "$CHK2" remote set-url origin https://github.com/other/repo.git
 out=$(gsnap go_delta_anchor_ok "$VF" "$REAL" "$HF" "$CHK2"); rc=$?
 d_no "DA9a: a checkout with another origin" "$rc" "$out"; d_has "DA9a: reason" "$out" "another origin"
+mkdir -p "$D/ff-bin"
+printf '#!/usr/bin/env bash\ncase "$*" in *verify-judge-route.mjs*) printf "%%s\\n" "$*" >> "%s" ;; esac\nexec "%s" "$@"\n' "$D/ff.log" "$(command -v node)" > "$D/ff-bin/node"
+chmod +x "$D/ff-bin/node"
+resign "$VF" ff2 h 's/^pr: 201$/pr: 201\nrepo: other\/repo/' || dfail "fixture: ff2"
+resign "$VF" ff3 h 's/^pr: 201$/pr: 201\nrepo: o\/x/' || dfail "fixture: ff3"
+FF_PATH=$PATH; PATH="$D/ff-bin:$PATH"
+: > "$D/ff.log"
+gsnap go_check_verdict_route "$(vpath ff2 h)" "$REAL" "$HF" ff2 "" "$CHK2" full-floor >/dev/null
+d_has "FF2: full-floor keeps the checkout origin" "$(cat "$D/ff.log")" "--repo github.com/other/repo"
+case "$(cat "$D/ff.log")" in *--delta-verified*) dfail "FF2: full-floor passed --delta-verified" ;; esac
+: > "$D/ff.log"
+gsnap go_check_verdict_route "$(vpath ff3 h)" "$REAL" "$HF" ff3 "" "$CHK2" full-floor >/dev/null
+[ -s "$D/ff.log" ] || dfail "FF2: the mismatched-repo record reached no verifier call"
+case "$(cat "$D/ff.log")" in *--repo*) dfail "FF2: a record naming another repo still carried --repo" ;; esac
+PATH=$FF_PATH
 printf '#!/bin/sh\necho finding\n' > "$CHK/scripts/handover/chief-kit/delta-class.sh"
 out=$(gsnap go_delta_anchor_ok "$VT" "$REAL" "$HT" "$CHK"); rc=$?
 d_no "DA9b: a planted classifier does not hide a trust delta" "$rc" "$out"; d_has "DA9b: reason (the gate used its own copy)" "$out" "delta classifies trust"
@@ -1564,11 +1582,11 @@ lg -C "$CHK" checkout -q -- scripts/ci/ci-trust-paths.txt
 
 NSID="55555555-5555-4555-8555-555555555555"
 newrid; ask_row "$RID" deep first trust "$J"; RJN=$RID
-printf '{"type":"assistant","message":{"model":"claude-opus-5-5"}}\n' > "$HOME/.claude/projects/nat/$NSID.jsonl"
+printf '{"type":"assistant","message":{"model":"claude-opus-5-6"}}\n' > "$HOME/.claude/projects/nat/$NSID.jsonl"
 bash "$REAL/scripts/handover/launch-record.sh" dal-nat bare native judge "$NSID" opus "$RJN" high --head "$J" --branch "$BR" --pr "$PRN" >/dev/null || dfail "fixture: native launch"
 njd="$(bash "$REAL/scripts/judge-dir.sh" "$PRN" n)"; printf 'native checked %s\n' "$J" > "$njd/ev.md"
 (cd "$CHK" && CLAUDE_CODE_SESSION_ID="$NSID" bash "$REAL/scripts/handover/chief-kit/write-verdict.sh" daqn GO "$J" --pr "$PRN" --branch "$BR" --evidence-file "$njd/ev.md" \
-    --model claude-opus-5-5 --effort high --route-id "$RJN" --judge anchor >/dev/null) || dfail "fixture: native anchor"
+    --model claude-opus-5-6 --effort high --route-id "$RJN" --judge anchor >/dev/null) || dfail "fixture: native anchor"
 mkH dah-nat "$HF" daqn; VNAT=$HV
 out=$(gsnap go_delta_anchor_ok "$VNAT" "$REAL" "$HF" "$CHK" cross-family); rc=$?
 d_no "DA11a: a same-family native verdict at J anchoring a cross-family admission" "$rc" "$out"; d_has "DA11a: reason" "$out" "anchor not verified cross-family"
@@ -1687,6 +1705,113 @@ rh_nogo own-ticket-plain 0 "$(rh_row 1797 in-force "$TK_OWN")"
 rh_nogo superseded 1 "$(rh_row 1797 'superseded-by 1800' "$DISP")"
 rh_nogo other-ticket 1 "$(rh_row 1797 in-force "$DISP_OTHER")"
 rh_nogo ticketless 1 "$(rh_row 1797 in-force '')"
+exit "$FAIL"
+) || FAIL=1
+
+(
+FAIL=0
+unset -f go_stop_file go_pr_hold pr_class pr_files trust_path_check
+# shellcheck source=/dev/null
+. "$GO_GATE_SRC"
+
+SFH="$ROOT/sf-home"; SFD="$SFH/.himmel/state/cp"; mkdir -p "$SFD"
+sf() { HOME="$SFH" go_stop_file "$@"; }
+rc=0; out=$(sf merge pr-7) || rc=$?
+[ "$rc:$out" = "1:" ] || fail "sf1: no entry is not rc 1 (rc=$rc out=$out)"
+: > "$SFD/off.merge"
+[ "$(sf merge pr-7)" = "$SFD/off.merge" ] || fail "sf1: a file does not stop"
+rm -f "$SFD/off.merge"; mkdir "$SFD/off.pr-7"
+[ "$(sf merge pr-7)" = "$SFD/off.pr-7" ] || fail "sf1: a directory does not stop"
+rc=0; sf merge pr-8 >/dev/null || rc=$?
+[ "$rc" -eq 1 ] || fail "sf1: another PR's stop file stopped pr-8 (rc=$rc)"
+rmdir "$SFD/off.pr-7"; ln -s "$SFD/nowhere" "$SFD/off.tests"
+[ "$(sf tests)" = "$SFD/off.tests" ] || fail "sf1: a dangling link does not stop"
+rm -f "$SFD/off.tests"; : > "$SFD/off.merge"; chmod 000 "$SFH/.himmel/state"
+rc=0; out=$(sf merge pr-7) || rc=$?
+chmod 700 "$SFH/.himmel/state"; rm -f "$SFD/off.merge"
+case "$rc:$out" in "0:$SFH/.himmel/state cannot be searched") ;; *) fail "sf2: an unsearchable parent hides a stop file (rc=$rc out=$out)" ;; esac
+
+PH="$ROOT/ph"; mkdir -p "$PH"
+cat > "$PH/gh" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "${PH_TITLE-fix(x): ACME-1 thing}"
+EOF
+cat > "$PH/jira" <<'EOF'
+#!/usr/bin/env bash
+[ -z "${PH_JIRA_FAIL:-}" ] || exit 1
+[ -z "${PH_JIRA_BARE:-}" ] || { printf '%s\n' "$2"; exit 0; }
+printf '%s\tTask\tx\n' "$2"
+printf 'Labels: %s\n' "${PH_LABELS:-}"
+EOF
+chmod +x "$PH/gh" "$PH/jira"
+ph_doc() { printf '# chief\n\n## Live state\n%s\n\n## Results\n- merge-hold: all\n' "$1" > "$PH/doc.md"; }
+ph() { GH="$PH/gh" JIRA_CMD="$PH/jira" go_pr_hold o/r 7 "$PH" "${1:-$PH/doc.md}"; }
+ph_held() { local rc=0 out; out=$(ph "${3:-}") || rc=$?; case "$rc:$out" in "0:"*"$2"*) ;; *) fail "ph1: $1 (rc=$rc out=$out)" ;; esac; }
+ph_doc ''
+rc=0; out=$(ph) || rc=$?
+[ "$rc:$out" = "1:" ] || fail "ph1: a clear PR reads as held, or a merge-hold outside Live state counts (rc=$rc out=$out)"
+for l in held operator-gated operator-decision operator operator-present; do
+    PH_LABELS="ux, $l" ph_held "the label $l" "carries the label $l"
+done
+for t in 7 '#7' ACME-1 all; do
+    ph_doc "- merge-hold: 3, $t"
+    ph_held "merge-hold: $t" "Live state holds"
+done
+ph_doc ''
+PH_JIRA_FAIL=1 ph_held "an unreadable ticket" "cannot read ACME-1 from Jira"
+PH_JIRA_BARE=1 ph_held "a bare key is not a ticket line" "is not a ticket line"
+PH_TITLE='fix: no key' ph_held "a title with no key" "carries no ticket key"
+ph_held "an unreadable doc" "is not a regular file" "$PH/none.md"
+
+PC="$ROOT/pc"; mkdir -p "$PC/anchor" "$PC/bin"
+cat > "$PC/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+path="$2"; jqx=""
+while [ $# -gt 0 ]; do [ "$1" != --jq ] || jqx="$2"; shift; done
+case "$path" in
+    */contents/scripts/ci/ci-trust-paths.txt\?*)
+        case "${PC_LIST:-ok}" in
+            fail) echo "HTTP 502" >&2; exit 1 ;;
+            404) echo "HTTP 404" >&2; exit 1 ;;
+            *) echo '^trust/' ;;
+        esac ;;
+    */contents/.claude/settings.json\?*) echo "HTTP 404" >&2; exit 1 ;;
+    */pulls/5/files) jq -r "$jqx" "$PC_FILES" ;;
+    */pulls/5) printf '{"head":{"sha":"%s"},"changed_files":%s}' "${PC_HEAD:-$PC_SHA}" "${PC_COUNT:-$(jq length "$PC_FILES")}" | jq -r "$jqx" ;;
+    *) exit 91 ;;
+esac
+STUB
+chmod +x "$PC/bin/gh"
+pcg() { GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -c user.name=t -c user.email=t@t "$@"; }
+pcg -C "$PC/anchor" init -q -b main
+pcg -C "$PC/anchor" commit -q --allow-empty -m one
+pcg clone -q --bare "$PC/anchor" "$PC/origin.git"
+pcg -C "$PC/anchor" remote add origin https://github.com/o/r
+pcg -C "$PC/anchor" config url."$PC/origin.git".insteadOf https://github.com/o/r
+export PC_SHA="$PINSHA" PC_FILES="$PC/files.json"
+pc_files() { printf '%s\n' "$@" | jq -R 'split(" ") | {filename: .[0]} + (if .[1] then {previous_filename: .[1]} else {} end)' | jq -s . > "$PC_FILES"; }
+pc() {
+    local want="$1" lbl="$2" rc=0 out
+    shift 2
+    pc_files "$@"
+    out=$(GH="$PC/bin/gh" pr_class "${PC_NWO:-o/r}" 5 "$PC_SHA" main "$PC/anchor") || rc=$?
+    [ "$rc:$out" = "$want" ] || fail "pc1: $lbl (want $want got $rc:$out)"
+}
+pc 0:tests "a test- name" scripts/x/test-y.sh
+pc 0:tests "each test rule" scripts/x/test_y.py scripts/test/a scripts/tests/b lib/fixtures/c scripts/evidence/drivers/h/1.sh web/a.test.ts
+pc 0:code "a plain script beside a test" scripts/x/test-y.sh scripts/x/a.sh
+pc 0:code "a docs file named test-x.md" docs/test-x.md
+pc 0:code "a .md outside docs" README.md
+pc 0:code "a test renamed from a code path" "scripts/tests/a scripts/a"
+PC_COUNT=2 pc 1: "a short listing" scripts/tests/a
+PC_HEAD=$OTHERSHA pc 1: "a moved head" scripts/tests/a
+pc 0:trust "a trust path, tests or not" trust/test-a
+PC_LIST=fail pc 1: "an unreadable trust list" scripts/tests/a
+PC_LIST=404 PC_NWO=other/repo pc 0:trust "not-adopted" scripts/tests/a
+pcg -C "$PC/anchor" commit -q --allow-empty -m two
+pcg -C "$PC/anchor" push -q origin main
+pcg -C "$PC/anchor" reset -q --hard HEAD~1
+pc 0:trust "a trust hit with a stale anchor (the anchor refusal)" trust/a
 exit "$FAIL"
 ) || FAIL=1
 

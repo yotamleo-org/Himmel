@@ -2371,3 +2371,43 @@ describe('8420 a placement decision applies its Jira change in the step that rec
     });
   });
 });
+
+describe('the allowance kinds: inert to the release reducer, and the two verbs\' wiring', () => {
+  const stateJson = () => {
+    const s = engineMod.state(ctxFor('R1'));
+    return JSON.stringify({ ...s, heads: { ...s.heads, operator: null } });
+  };
+  const append = (row: Record<string, unknown>) => {
+    const c = ctxFor('R1');
+    const path = join(c.dir, 'operator.jsonl');
+    const k = loadKey(c.keyPath);
+    const n = readChain<OperatorRow>(path, k).rows.length;
+    appendChain(path, k, { id: `O-R1-${100 + n}`, ts: '2026-11-26T10:00:00.000Z', ...row });
+  };
+
+  it('a chain holding allowance rows reduces to the same state as without them; a decision row changes it', async () => {
+    await run('operator', 'declare', 'R1', '--versions', 'v1,v2', '--decision', '106', '--verbatim-file', join(root, 'verbatim.txt'));
+    const before = stateJson();
+    append({ kind: 'allowance', decision: '1', version: 'v1', usd: '60.000000', proofs: ['ACME-1'], verbatim: 'w' });
+    append({ kind: 'allowance-top-up', decision: '2', version: 'v1', proof: 'ACME-2', usd: '5.000000', verbatim: 'w' });
+    expect(stateJson()).toBe(before);
+    append({ kind: 'decision', decision: '3', keys: ['ACME-1'], op: 'add', from_v: null, to_v: 'v1', verbatim: 'w', ts: new Date().toISOString() });
+    expect(stateJson()).not.toBe(before);
+  });
+
+  it.skipIf(process.platform !== 'linux')('operator allowance exits 2 inside a Claude session and writes nothing, and allowance-status reads a signed row back', async () => {
+    await run('operator', 'declare', 'R1', '--versions', 'v1,v2', '--decision', '106', '--verbatim-file', join(root, 'verbatim.txt'));
+    const said: string[] = [];
+    vi.spyOn(console, 'error').mockImplementation((s: string) => { said.push(s); });
+    const args = ['operator', 'allowance', 'R1', '--version', 'v1', '--usd', '60', '--proof', 'ACME-1', 'ACME-2', '--decision', '1394', '--words', 'sixty'];
+    vi.stubEnv('CLAUDECODE', '1');
+    await run(...args);
+    expect(process.exitCode).toBe(2);
+    expect(said.join('\n')).toMatch(/an agent session cannot set a spend allowance/);
+    await run('allowance-status', '--version', 'v1', '--json');
+    expect(JSON.parse(out.at(-1) ?? '')).toMatchObject({ state: 'absent', anchor: { rows: 0 } });
+    append({ kind: 'allowance', decision: '1394', version: 'v1', usd: '60.000000', proofs: ['ACME-1', 'ACME-2'], verbatim: 'sixty' });
+    await run('allowance-status', '--version', 'v1', '--json');
+    expect(JSON.parse(out.at(-1) ?? '')).toMatchObject({ state: 'valid', usd: '60.000000', proofs: ['ACME-1', 'ACME-2'], seam_moved: true, root: join(root, 'state') });
+  });
+});

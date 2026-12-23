@@ -188,7 +188,7 @@ check "B5a check-ci stopped at its first read (exit 2, cannot resolve the PR)" "
 check "B5 check-ci's reads used the read token" "" "$(grep -v "^tok=$READTOK " "$GHLOG")"
 check "B5b check-ci made at least one read (B5 is not vacuous)" "yes" "$([ "$(grep -c . "$GHLOG")" -gt 0 ] && echo yes || head -c 500 "$W/ci.out")"
 check "B5c check-ci's two --watch calls exec gh directly" "2" "$(grep -c 'exec gh pr checks .*--watch' "$REPO/scripts/check-ci.sh")"
-check "B6 go.sh reads via the helper" "2" "$(grep -c '"\$GH_READ" \(pr\|repo\) view' "$REPO/scripts/handover/chief-kit/go.sh")"
+check "B6 go.sh reads via the helper" "3" "$(grep -c '"\$GH_READ" \(pr\|repo\) view' "$REPO/scripts/handover/chief-kit/go.sh")"
 check "B6b go.sh keeps a caller's GH override for the fork readiness read" "1" "$(grep -c 'GH="\${GH:-\$GH_READ}" go_fork_ready' "$REPO/scripts/handover/chief-kit/go.sh")"
 
 check "B7 check-ci mutes the fallback warning on its three 2>&1 captures" "3" "$(grep -c 'GH_READ_QUIET=1 \(gh_read api\|pr_view\)' "$REPO/scripts/check-ci.sh")"
@@ -753,6 +753,12 @@ hrun "$W/root2" run view 5
 check "H4 every token under the floor: no call at all" "" "$(glog)"
 check "H4a every token under the floor: exit 75" "75" "$HRC"
 has "H4b every token under the floor: the line names the reset" "reset=" "$(cat "$W/err")"
+qrows read:-:600 main:4000:600
+hrun "$W/root2" run view 5
+check "H6 a row the scan gate calls low (ok, with no number) is parked too" "tok=$READTOK2 argv=run view 5" "$(glog)"
+qrows read:450:600 main:4000:600
+GHQ_SCAN_FLOOR=400 GH_BUDGET_FLOOR=1000 hrun "$W/root2" run view 5
+check "H6a GHQ_SCAN_FLOOR moves the parking floor and GH_BUDGET_FLOOR does not" "tok=$READTOK argv=run view 5" "$(glog)"
 qrows main:100:600
 hrun "$W/emptyroot" run view 5
 check "H5 no read token configured: main is called even under the floor (nothing was refused, so nothing falls back)" "tok=main argv=run view 5" "$(glog)"

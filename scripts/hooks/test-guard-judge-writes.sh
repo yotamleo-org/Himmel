@@ -168,6 +168,19 @@ sub_row "judge-ro runs bun x oxlint" 2 "$(agent_bash_payload judge-ro 'bun x oxl
 sub_row "judge runs npx" 2 "$(agent_bash_payload judge 'npx prettier --check .')"
 sub_row "plugin-namespaced judge-ro runs uvx" 2 "$(agent_bash_payload himmel-ops:judge-ro 'uvx ruff check .')"
 sub_row "judge-ro reads git log" 0 "$(agent_bash_payload judge-ro 'git log -p -- package.json')"
+for sub_agent in judge judge-ro himmel-ops:judge himmel-ops:judge-ro; do
+    sub_row "$sub_agent runs chief-kit/go.sh" 2 "$(agent_bash_payload "$sub_agent" 'bash scripts/handover/chief-kit/go.sh 12 abc')"
+    sub_row "$sub_agent runs merge-on-green.sh" 2 "$(agent_bash_payload "$sub_agent" 'bash scripts/handover/merge-on-green.sh')"
+    sub_row "$sub_agent runs worker-pr-open.sh" 2 "$(agent_bash_payload "$sub_agent" 'bash scripts/lanes/worker-pr-open.sh t.txt b.md')"
+    sub_row "$sub_agent runs git push" 2 "$(agent_bash_payload "$sub_agent" 'git push origin HEAD')"
+    sub_row "$sub_agent runs gh pr merge" 2 "$(agent_bash_payload "$sub_agent" 'gh pr merge 12 --squash')"
+    sub_row "$sub_agent runs jira transition" 2 "$(agent_bash_payload "$sub_agent" 'node scripts/jira/dist/index.js transition PROJ-1 Done')"
+    sub_row "$sub_agent runs bunx" 2 "$(agent_bash_payload "$sub_agent" 'bunx oxlint .')"
+    sub_row "$sub_agent reads git diff" 0 "$(agent_bash_payload "$sub_agent" 'git diff')"
+    sub_row "$sub_agent reads git show" 0 "$(agent_bash_payload "$sub_agent" 'git show HEAD')"
+    sub_row "$sub_agent reads gh pr view" 0 "$(agent_bash_payload "$sub_agent" 'gh pr view 12')"
+    sub_row "$sub_agent reads jira get" 0 "$(agent_bash_payload "$sub_agent" 'node scripts/jira/dist/index.js get PROJ-1')"
+done
 sub_row "judge-ro unparseable payload" 2 '{"agent_type":"judge-ro","tool_name":'
 sub_row "no agent_type runs bun x oxlint" 0 "$(bash_payload 'bun x oxlint .')"
 sub_row "another subagent runs bun x oxlint" 0 "$(agent_bash_payload general-purpose 'bun x oxlint .')"
@@ -244,6 +257,11 @@ row "qmd MCP read" 0 "$(mcp_payload 'mcp__qmd__query')"
 row "Read tool" 0 "$(jq -nc '{tool_name:"Read", tool_input:{file_path:"/etc/hostname"}}')"
 
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+if cmp -s "$HOOK" "$REPO_ROOT/marketplace/plugins/himmel-ops/hooks/guard-judge-writes.sh"; then
+    echo "ok   plugin twin is byte-identical"; pass=$((pass + 1))
+else
+    echo "FAIL plugin twin differs from the repo copy"; fail=$((fail + 1))
+fi
 for doc in .claude/agents/judge-ro.md .claude/agents/judge.md docs/handover/judge-brief-template.md; do
     if grep -qF 'Never fetch or run a package that is not already installed' "$REPO_ROOT/$doc"; then
         echo "ok   doc: $doc carries the no-fetch rule"; pass=$((pass + 1))

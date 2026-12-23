@@ -292,23 +292,29 @@ def _live_test_value():
     return value
 
 
-_AR_CLONE = re.compile(r"himmel-ar-([1-9][0-9]*)")
+_AR_CLONE = re.compile(r"himmel-(ar|bvl)-([1-9][0-9]*)")
+_CLONE_MAX_ENV = {"ar": "HIMMEL_VM_AR_MAX", "bvl": "HIMMEL_VM_BVL_MAX"}
+_CLONE_CREATOR = {"ar": "scripts/vm/after-report.sh", "bvl": "scripts/vm/builder-vm-loop.sh"}
 
 
 def _ar_clone_spec(name, reg):
-    """Registry-shaped spec for an after-report clone (himmel-ar-1..HIMMEL_VM_AR_MAX), else None.
+    """Registry-shaped spec for a clone of ubuntu_new, else None.
 
-    The clones are created by scripts/vm/after-report.sh with a loopback NAT rule
-    to guest port 22 on an allocated port, so the port is read back from the
-    registered VM; user and password come from the ubuntu_new entry.
+    himmel-ar-1..HIMMEL_VM_AR_MAX come from scripts/vm/after-report.sh and
+    himmel-bvl-1..HIMMEL_VM_BVL_MAX from scripts/vm/builder-vm-loop.sh. Both get
+    a loopback NAT rule to guest port 22 on an allocated port, so the port is
+    read back from the registered VM; user and password come from the
+    ubuntu_new entry.
     """
     m = _AR_CLONE.fullmatch(name)
     if not m or "ubuntu_new" not in reg:
         return None
-    ar_max = os.environ.get("HIMMEL_VM_AR_MAX", "2")
-    if not ar_max.isdigit() or int(ar_max) < 1:
-        raise VMError(f"HIMMEL_VM_AR_MAX must be a positive integer, got {ar_max!r}")
-    if int(m.group(1)) > int(ar_max):
+    kind = m.group(1)
+    max_env = _CLONE_MAX_ENV[kind]
+    clone_max = os.environ.get(max_env, "2")
+    if not clone_max.isdigit() or int(clone_max) < 1:
+        raise VMError(f"{max_env} must be a positive integer, got {clone_max!r}")
+    if int(m.group(2)) > int(clone_max):
         return None
     try:
         forwards = vbox.get_forwards(name)
@@ -318,7 +324,7 @@ def _ar_clone_spec(name, reg):
              if f[1].lower() == "tcp" and f[2] in ("", "127.0.0.1") and f[5] == "22"]
     if not ports:
         raise VMError(f"{name} has no loopback NAT rule to guest port 22; "
-                      f"re-run scripts/vm/after-report.sh to create it")
+                      f"re-run {_CLONE_CREATOR[kind]} to create it")
     spec = {k: v for k, v in reg["ubuntu_new"].items() if k != "ssh_port"}
     spec["ssh_port"] = ports[0]
     return spec

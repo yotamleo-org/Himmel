@@ -4,11 +4,11 @@
 No dispatch hold or delivery side effect. A consumer acknowledges a notification
 with owe.sh close; the identity survives restart/succession and never reopens.
 
-A past-due or undated keyed step is named by its own row id in pending; no row is
-written for it. An open proof row (proof_wake.is_proof_row) wakes when proof_wake.fired says so (its wake fired, or a
-row with a source_pr and no wake reached its due); a legacy row (neither field) with a window end date (its due,
-else the one `by YYYY-MM-DD` in its text) wakes on that date: its row id in pending. Nothing is launched or written
-here: proof-launch.sh builds the brief and arms the worker. A woken row is no stale step, since its wake expires.
+A past-due or undated keyed non-proof step is named by its own row id in pending; no row is
+written for it. Open proof rows follow explicit wakes or fire immediately for a source PR.
+Legacy keyed rows without either surface as notices only. Proof rows never enter step deadline handling.
+The original row ID is the notification input. Only proof-launch.sh builds briefs
+and arms workers, so observing a proof never creates another obligation.
 A wake that ran out of its window unfired gets one `proof-wake-expired` notice, a failed reader one
 `proof-wake-read-failed` notice a day, and an open row held back by a staging need a `proof-staged` notice each ISO
 week (plus an operator-digest item for an operator or Mac need). --repo is the checkout whose origin/main the event
@@ -20,9 +20,11 @@ JSON row per line, every access under an exclusive flock. A run given --spool,
 project's spooled rows into the bucket's ledger, claiming each row before adding it.
   owed-events.py spool --spool <file> --key <KEY> --pr <n> --repo <owner/name> [--unread]
       stdin: who<TAB>due<TAB>ask<TAB>text lines (pr_remainder.py --owed-lines)
+  owed-events.py drain --bucket <dir> --spool <file> --project <KEY> --handover-root <dir> [--chief <name>]
+                           drains the project's spooled rows into the bucket's ledger and prints {"spool_bad": [...]}
   owed-events.py spool --check --spool <file>      prints the line numbers that do not parse
   owed-events.py spool --drop <line>[,<line>...] --spool <file>
-Exit 0 done, 2 usage, 4 the spool cannot be opened, locked or written.
+Exit 0 done, 1 a drain row failed, 2 usage, 4 the spool cannot be opened, locked or written.
 OWE_SPOOL_LOCK_WAIT (seconds, default 10) bounds every wait for the spool lock.
 """
 import argparse
@@ -310,10 +312,7 @@ def drain(owe, bucket, spool, project, chief, handover_root, key=None, pr=None, 
     return bad
 
 
-def run(bucket, now, readiness, stale_seconds=14400, spool=None, project=None, chief=None, handover_root=None, repo=None):
-    import proof_wake
-    is_proof_row = proof_wake.is_proof_row
-
+def owe_runner(bucket):
     def owe(*args, metadata=None):
         p = subprocess.run(['bash', str(HERE / 'owe.sh'), *args, '--bucket', bucket],
                            input=json.dumps(metadata) if metadata is not None else None,
@@ -321,6 +320,37 @@ def run(bucket, now, readiness, stale_seconds=14400, spool=None, project=None, c
         if p.returncode:
             raise ValueError('owed events: ' + p.stderr.strip())
         return p.stdout.strip()
+    return owe
+
+
+def drain_main(argv):
+    parser = argparse.ArgumentParser(prog='owed-events.py drain')
+    for name in ('bucket', 'spool', 'project', 'chief', 'handover_root'):
+        parser.add_argument('--' + name.replace('_', '-'), required=name != 'chief')
+    opt = parser.parse_args(argv)
+    real_root = os.path.realpath(opt.handover_root)
+    if not os.path.isdir(real_root):
+        print('owed-events drain: no handover root: ' + opt.handover_root, file=sys.stderr)
+        return 2
+    if os.path.commonpath([os.path.realpath(opt.bucket), real_root]) != real_root:
+        print('owed-events drain: bucket ' + opt.bucket + ' is outside the handover root ' + opt.handover_root, file=sys.stderr)
+        return 2
+    try:
+        bad = drain(owe_runner(opt.bucket), opt.bucket, opt.spool, opt.project, opt.chief, opt.handover_root)
+    except (ValueError, KeyError, TypeError, OSError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    print(json.dumps(dict(spool_bad=bad)))
+    if bad == ['file']:
+        return 4
+    return 1 if bad else 0
+
+
+def run(bucket, now, readiness, stale_seconds=14400, spool=None, project=None, chief=None, handover_root=None, repo=None):
+    import proof_wake
+    is_proof_row = proof_wake.is_proof_row
+
+    owe = owe_runner(bucket)
 
     spool_bad = drain(owe, bucket, spool, project, chief, handover_root)
     rows = json.loads(owe('list', '--all', '--json'))
@@ -341,16 +371,6 @@ def run(bucket, now, readiness, stale_seconds=14400, spool=None, project=None, c
                         capability='notification delivery', wake='acknowledge delivery with owe close')
         return owe('add', '--chief', 'chief', '--kind', 'ruling', '--text', text, '--identity', identity,
                    '--metadata-stdin', metadata=metadata)
-
-    def legacy_wake(row):
-        dates = re.findall(r'\bby (\d{4}-\d{2}-\d{2})\b', row['text'])
-        due = row.get('due') or (dates[0] if len(dates) == 1 else '')
-        try:
-            if not row.get('key') or today < datetime.date.fromisoformat(due):
-                return
-        except (ValueError, TypeError):
-            return
-        out['pending'].append(row['id'])
 
     def say(item):
         if item:
@@ -380,8 +400,9 @@ def run(bucket, now, readiness, stale_seconds=14400, spool=None, project=None, c
             if proof_wake.launchable(row):
                 if row["id"] in launchable_ids:
                     out['pending'].append(row['id'])
-            else:
-                legacy_wake(row)
+            elif row.get('key'):
+                out['pending'].append(row['id'])
+            continue
         if row['kind'] == 'ticket' and not row.get('key') and now - row['epoch'] > stale_seconds:
             out['stale_ids'].append(row['id'])
             out['stale_ticket_ids'].append(row['id'])
@@ -424,6 +445,8 @@ def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ['spool']:
         return spool_main(argv[1:])
+    if argv[:1] == ['drain']:
+        return drain_main(argv[1:])
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--bucket', required=True)
     parser.add_argument('--now', type=int, required=True)

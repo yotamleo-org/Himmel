@@ -78,8 +78,8 @@ You never refuse a ruling and never stall: after the three parts, do what he rul
 
 ### A denied write: HOLD-ASK and the write barrier
 
-`check-write-hold.sh` denies a worker's write onto a file another live worker or an
-open PR holds. A write onto a free file outside the worker's `Writes` passes: it is
+`check-write-hold.sh` denies a worker's write onto a file another live worker holds in
+the same working tree (separate worktrees may overlap). A write onto a free file outside the worker's `Writes` passes: it is
 claimed, recorded, and named on the PR's `outside-writes:` line for review. In a
 repo that carries `scripts/ci/ci-trust-paths.txt`, a free trust path is the
 exception: its first write is denied until a grant. The deny prints your grant

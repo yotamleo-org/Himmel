@@ -17,6 +17,7 @@ usage() {
   cat <<'USAGE'
 openrouter-slim-runner.sh [--family claude|openai|gemini|all] [--limit N] [--dataset F] [--out F] [--billed] [--dry-run] [--validate-only]
 openrouter-slim-runner.sh --host-proxy --port-file F --billed
+    [--proxy-log F] [--proxy-ttl SECONDS] [--proxy-dispatch-check F]
 openrouter-slim-runner.sh --proxy http://127.0.0.1:PORT --billed [--family ...]
 
 Every call that can bill needs --billed or HIMMEL_BILLED_OK=1; --dry-run and --validate-only never bill.
@@ -41,6 +42,10 @@ Caps, all fail closed: MAX_RUN_USD (0.25), MAX_DAILY_USD (1) against
 ceiling), OPENROUTER_MIN_CREDIT_USD (0.5) against the key balance and per-key limit, and an
 explicit openrouter allow row for himmel-code inference in scripts/guardrails/egress-matrix.json.
 Artifact: ~/.himmel/verify/<head-sha>/llm-slim.json (override --out).
+Host proxy extras: --proxy-log is a new per-run request log, --proxy-ttl (1..900) shortens the
+proxy's lifetime and --proxy-dispatch-check is an executable the proxy asks before each upstream
+call. Both files must sit under the port file's directory.
+
 Exit: 0 all pass, 1 case failed or residue, 2 usage or no key, 3 egress refusal,
 4 bad dataset, 5 budget or credit refusal.
 USAGE
@@ -52,6 +57,9 @@ LIMIT=""
 OUT=""
 PROXY_URL=""
 PORT_FILE=""
+PROXY_LOG=""
+PROXY_TTL=""
+DISPATCH_CHECK=""
 DRY=0
 VALIDATE_ONLY=0
 HOST_PROXY=0
@@ -73,6 +81,9 @@ while [ $# -gt 0 ]; do
     --proxy) [ $# -ge 2 ] || die 2 "--proxy needs a URL"; PROXY_URL="$2"; shift 2 ;;
     --port-file) [ $# -ge 2 ] || die 2 "--port-file needs a file"; PORT_FILE="$2"; shift 2 ;;
     --host-proxy) HOST_PROXY=1; shift ;;
+    --proxy-log) [ $# -ge 2 ] && [ -n "$2" ] || die 2 "--proxy-log needs a file"; PROXY_LOG="$2"; shift 2 ;;
+    --proxy-ttl) [ $# -ge 2 ] && [ -n "$2" ] || die 2 "--proxy-ttl needs a number"; PROXY_TTL="$2"; shift 2 ;;
+    --proxy-dispatch-check) [ $# -ge 2 ] && [ -n "$2" ] || die 2 "--proxy-dispatch-check needs a file"; DISPATCH_CHECK="$2"; shift 2 ;;
     --billed) BILLED=1; shift ;;
     --dry-run) DRY=1; shift ;;
     --validate-only) VALIDATE_ONLY=1; shift ;;
@@ -248,7 +259,16 @@ if (mode === "run") run().then((c) => process.exit(c), (e) => { say("openrouter-
 else die(2, "bad mode");
 JSEOF
 
-node "$PROXY_JS" --check-egress "$MATRIX" "$DATASET" ${OUT:+"$OUT"} ${PORT_FILE:+"$PORT_FILE"} || exit $?
+if [ "$HOST_PROXY" -ne 1 ] && [ -n "$PROXY_LOG$PROXY_TTL$DISPATCH_CHECK" ]; then
+  die 2 "--proxy-log, --proxy-ttl and --proxy-dispatch-check need --host-proxy"
+fi
+if [ -n "$PROXY_TTL" ]; then
+  int_ok "$PROXY_TTL" && [ "${#PROXY_TTL}" -le 3 ] && [ "$((10#$PROXY_TTL))" -ge 1 ] && [ "$((10#$PROXY_TTL))" -le 900 ] \
+    || die 2 "--proxy-ttl must be an integer in 1..900"
+  PROXY_TTL=$((10#$PROXY_TTL))
+fi
+
+node "$PROXY_JS" --check-egress "$MATRIX" "$DATASET" ${OUT:+"$OUT"} ${PORT_FILE:+"$PORT_FILE"} ${PROXY_LOG:+"$PROXY_LOG"} || exit $?
 node "$PROXY_JS" --check-dataset "$DATASET" "$MAX_CASES" "$MAX_TOKENS_PER_CASE" || exit $?
 if [ "$VALIDATE_ONLY" -eq 1 ]; then echo "openrouter-slim-runner: dataset ok" >&2; exit 0; fi
 
@@ -275,6 +295,27 @@ if [ "$HOST_PROXY" -eq 1 ]; then
   [ "$DRY" -eq 0 ] || die 2 "--host-proxy and --dry-run do not combine"
   MAX_REQUESTS=$((NFAM * MAX_CASES))
   proxy_args "$PORT_FILE"
+  run_dir="$(cd "$(dirname "$PORT_FILE")" 2>/dev/null && pwd -P)"
+  under_run_dir() {
+    local d
+    d="$(cd "$(dirname "$1")" 2>/dev/null && pwd -P)" || return 1
+    [ -n "$run_dir" ] && case "$d/" in "$run_dir"/*) return 0 ;; *) return 1 ;; esac
+  }
+  if [ -n "$DISPATCH_CHECK" ]; then
+    under_run_dir "$DISPATCH_CHECK" && [ -f "$DISPATCH_CHECK" ] && [ -x "$DISPATCH_CHECK" ] \
+      || die 2 "--proxy-dispatch-check must be an executable under the port file's directory"
+    PROXY_ARGS+=(--dispatch-check "$DISPATCH_CHECK")
+  fi
+  [ -z "$PROXY_TTL" ] || PROXY_ARGS+=(--ttl "$PROXY_TTL")
+  if [ -n "$PROXY_LOG" ]; then
+    under_run_dir "$PROXY_LOG" || die 2 "--proxy-log must sit under the port file's directory"
+    log_name="$(basename "$PROXY_LOG")"
+    log_real="$(cd "$(dirname "$PROXY_LOG")" && pwd -P)/$log_name"
+    [ "$log_real" != "$run_dir/$(basename "$PORT_FILE")" ] && [ "$log_name" != "$(basename "$DAILY_LOG")" ] \
+      || die 2 "--proxy-log must differ from the port file and the daily spend log"
+    (set -C; : > "$PROXY_LOG") 2>/dev/null || die 2 "--proxy-log must be a new, writable file"
+    PROXY_ARGS+=(--log "$PROXY_LOG")
+  fi
   exec "$SECRETS_BIN" exec --require --keys "$KEY_NAME" --root "$REPO_ROOT" -- env -u OPENROUTER_API_KEY node "$PROXY_JS" "${PROXY_ARGS[@]}" --parent-pid "$PPID"
 fi
 

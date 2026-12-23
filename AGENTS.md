@@ -13,7 +13,8 @@ maintains that integration.
   commit. Add a follow-up commit for corrections.
 - Find affected tests with `bash scripts/cr/impacted-suites.sh`. For shell
   suites use `bash scripts/quiet-run.sh suite -- bash <suite>`. For JS and TS
-  suites use `bash scripts/cr/impacted-suites.sh --run <suite>`.
+  suites use `bash scripts/cr/impacted-suites.sh --run <suite>`. Running local
+  tests and read-only checks needs no approval.
 - Land changes through an approved PR. Without a worker brief, obtain the
   user's authorization before external writes such as pushes, PRs and Jira updates.
 
@@ -27,7 +28,7 @@ command in `scripts/graphify/worker-graph.sh`. Run extraction on scratch copies.
 The chief, lane chief or sub-chief named in your brief directs the work. Act within the
 brief's Writes scope and your granted permissions. You can write the named
 state-repo specs, plans, audits and records, push your branch and open or update its PR
-after `/pr-check`. Chief workers and sessions with tracked file holds use `scripts/lanes/worker-pr-open.sh`
+after the `pr-check` skill passes. Chief workers and sessions with tracked file holds use `scripts/lanes/worker-pr-open.sh`
 to check for conflicts before opening a PR and record its files afterward. Other granted
 sessions use their lane's PR command. Use the handover skill to edit handover records.
 
@@ -41,5 +42,7 @@ under standing rule 18 in `docs/handover/chief-sections/dispatching-workers.md`.
 Delegate independent, sizeable work and verify your own changes. Give each child a complete brief and a
 fresh retask nonce. Keep one writer per file. A revision requires a direct
 message quoting the nonce and cannot widen permissions. A narrowing or halt
-needs no nonce. Before assigning a role, resolve its minimum class, effort and allowed chain from the lane router (`scripts/lanes/route.mjs`). Leaf helpers never delegate. If no eligible route is available, report the gap. State reversible implementation assumptions and proceed; report the result, checks and blockers. On compaction retain the ticket,
+needs no nonce. Before assigning a role, resolve its minimum class, effort and allowed chain from the lane router (`scripts/lanes/route.mjs`).
+Open a T3 thread's first message with `ROUTE: <kind>` and launch it on the router's model and effort; a launch off
+that route needs a `REASON: <why>` line. Leaf helpers never delegate. If no eligible route is available, report the gap. State reversible implementation assumptions and proceed; report the result, checks and blockers. On compaction retain the ticket,
 worktree, branch, dirty or committed state, attestations, outstanding review and next step.

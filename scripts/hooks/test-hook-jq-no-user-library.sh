@@ -159,6 +159,7 @@ scripts/hooks/lib-test-write-fence-matrix.sh	pending	-	-
 scripts/hooks/lib-test-write-fence.sh	pending	-	-
 scripts/hooks/lib/bash-ast-replay-bwimc.sh	pending	-	-
 scripts/hooks/lib/guard-unwrap.sh	pending	-	-
+scripts/hooks/lib/t3-tool-call.sh	pending	-	-
 scripts/hooks/log-classifier-denial.sh	pending	-	-
 scripts/hooks/mcp-policy.sh	pending	-	-
 scripts/hooks/memory-bash-line-check.sh	pending	-	-
