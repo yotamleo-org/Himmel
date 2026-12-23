@@ -2120,11 +2120,17 @@ class Closure:
                 found = scalar(toks)
                 return ("s", found, False) if found is not None else values.evaluate(toks)
 
+            # The telemetry-text refusal reads the arguments as written. Folding guesses
+            # past unknown operands and reassignments, so it only adds child edges.
+            written = [args[0]]
+            if function not in ("exec", "execSync") and len(args) > 1 and args[1] and args[1][0][1] != "{":
+                written += split(args[1], 0) if args[1][0][1] == "[" else [args[1]]
+            if any(scalar(toks) is None for toks in written):
+                self.child_dynamic(rel, at, call)
+
             if function in ("exec", "execSync"):
                 code = self.constant_argv(rel, [evaluate(args[0])])[0]
-                if code is None:
-                    self.child_dynamic(rel, at, call)
-                else:
+                if code is not None:
                     self.child_command(rel, at, code, moved)
                 continue
             command = self.constant_argv(rel, [evaluate(args[0])])[0]
@@ -2163,6 +2169,14 @@ class Closure:
             if ast.unparse(expr) == "sys.executable":
                 return "python3"
             return None
+
+        def written(expr):
+            """Is the argument literal as written? PyValues ignores scope, so a name is not."""
+            if isinstance(expr, (ast.List, ast.Tuple)):
+                return all(scalar(e) is not None for e in expr.elts)
+            if isinstance(expr, ast.BinOp) and isinstance(expr.op, ast.Add):
+                return written(expr.left) and written(expr.right)
+            return scalar(expr) is not None
 
         def sequence(expr):
             if isinstance(expr, ast.BinOp) and isinstance(expr.op, ast.Add):
@@ -2209,12 +2223,13 @@ class Closure:
                 continue
             shell = module == "os" or name in ("getoutput", "getstatusoutput") or any(
                 k.arg == "shell" and not (isinstance(k.value, ast.Constant) and not k.value.value) for k in node.keywords)
+            # As in javascript_children: a folded value only adds a child edge.
+            if (scalar(first) is None) if shell else not written(first):
+                self.child_dynamic(rel, at, ast.unparse(node))
             items = sequence(first)
             if shell:
                 # With shell=True the first element of a list is the command text.
-                if not items or items[0] is None:
-                    self.child_dynamic(rel, at, ast.unparse(node))
-                else:
+                if items and items[0] is not None:
                     self.child_command(rel, at, items[0], moved)
             else:
                 self.child_argv(rel, at, items, ast.unparse(node), moved=moved)

@@ -1024,6 +1024,22 @@ subprocess.run(['bash', '-c', 'bash ./child.sh go', '_', sys.argv[1]], cwd='lib'
 js_spawn_refused "the first of two constant fallbacks" "$CP const S = './child.sh' || './ok.sh'; spawnSync('bash', [S]);" "$CK/lib/child.sh:1"
 js_spawn_refused "a child used before its variable is reassigned" "$CP let S = './child.sh'; spawnSync('bash', [S]); S = './ok.sh';" "$CK/lib/child.sh:1"
 js_spawn_refused "a constant after an unknown value" "$CP const S = given ?? './child.sh'; spawnSync('bash', [S]);" "$CK/lib/child.sh:1"
+unclassified_refused() {
+    gates
+    put "$GO" "$1"
+    put "$CK/lib/a.${3}" "$2"
+    lint
+    if [ "$RC" -eq 1 ] && has "TELEMETRY-GATE-UNCLASSIFIED $CK/lib/a.${3}:" && has "non-literal subprocess command"; then pass "C-1417 $4 is refused"; else fail "C-1417 $4 -> rc=$RC: $OUT"; fi
+}
+unclassified_refused 'python3 -I lib/a.py' "import os, subprocess
+subprocess.run(os.environ.get('TELEMETRY_CMD') or 'true', shell=True)" py "a Python telemetry command with a constant fallback"
+unclassified_refused 'node lib/a.mjs' "$CP function f(telemetryCmd) { cp.execSync(telemetryCmd ?? 'true'); }" mjs "a JavaScript telemetry command with a constant fallback"
+unclassified_refused 'node lib/a.mjs' "$CP let telemetryCmd = 'true'; telemetryCmd = build(); cp.execSync(telemetryCmd);" mjs "a reassigned JavaScript telemetry command"
+unclassified_refused 'python3 -I lib/a.py' "import subprocess
+telemetry_cmd = 'true'
+def go(telemetry_cmd):
+    subprocess.run(telemetry_cmd, shell=True)" py "a Python parameter shadowing a telemetry constant"
+unclassified_refused 'node lib/a.mjs' "$CP cp.execSync(build(telemetryCmd));" mjs "a built telemetry command (CONTROL)"
 join_refused() {
     gates
     put "$GO" "$1"
