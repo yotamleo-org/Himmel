@@ -593,9 +593,8 @@ model_replay() {
         note model-replay "not a pass: the model registry of the primary checkout cannot be read"
         return
     fi
-    if [ ! -L "$dir" ] && [ ! -L "$dir/$tip.json" ] && jq -e --arg k "$key" --arg b "$mb" --arg h "$tip" \
-        '.key == $k and .base == $b and .head == $h and .verdict != "CONFIRMED" and all(.models[]; .infra == null)' "$dir/$tip.json" > "$tmp/usable" 2>&1 &&
-        cp -- "$dir/$tip.json" "$res"; then
+    if [ ! -L "$dir" ] && [ ! -L "$dir/$tip.json" ] && cp -- "$dir/$tip.json" "$res" 2> "$tmp/usable" && jq -e --arg k "$key" --arg b "$mb" --arg h "$tip" \
+        '.key == $k and .base == $b and .head == $h and .verdict != "CONFIRMED" and all(.models[]; .infra == null)' "$res" > "$tmp/usable" 2>&1; then
         echo "[REUSED] model replay for ${tip:0:12}"
     else
         replay_run || rc=$?

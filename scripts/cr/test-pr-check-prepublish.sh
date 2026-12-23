@@ -479,6 +479,13 @@ has 'PASS model-replay'
 REPLAY=CONFIRMED check 0
 if ran; then fail "R4 a finished result at the same head ran again"; fi
 has '[REUSED] model replay'
+record=$PWD/.git/qa-replay/$(git rev-parse HEAD).json
+jq '.models[0].verdict = "CONFIRMED"' "$record" > "$tmp/swapped.json"
+printf '#!/usr/bin/env bash\n"%s" "$@"\nrc=$?\ncase "$*" in *%s*) cp "%s" "%s" ;; esac\nexit "$rc"\n' \
+    "$(command -v jq)" "'.verdict != \"CONFIRMED\"'" "$tmp/swapped.json" "$record" > "$tmp/bin/jq"
+chmod +x "$tmp/bin/jq"
+REPLAY=CONFIRMED check 0
+rm "$tmp/bin/jq"
 echo '{"new":1}' > "$HIMMEL_REPO/scripts/qa/model-registry.json"
 REPLAY=CLEAR-BOUNDED check 0
 ran || fail "R5 a result outlived a registry change"

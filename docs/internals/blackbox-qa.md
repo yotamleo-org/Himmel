@@ -134,7 +134,7 @@ Do this in the pull request that adds or changes the model. The gate reads the r
 | `violates` | The rule names a `witness` breaks, else `[]` |
 | `controls` | At least one `{"spec", "config"}` with a planted fault that must break. Without one the model cannot pass |
 | `replay` | At least one `{"cmd": [...]}` that drives the real code through the modelled steps and prints a failed assertion when the rule breaks |
-| `synced` | `{"commit", "blobs", "note"}`. `blobs` is a list of `{"path", "blob"}`: name each source file the model describes, no more, because every change to one of them runs the model. For a new entry write `git rev-parse HEAD:<path>` as the blob; `sync` replaces it |
+| `synced` | `{"commit", "blobs", "note"}`. `blobs` is a list of `{"path", "blob"}`: name each source file the model describes, no more, because every change to one of them runs the model. For a new entry write `git rev-parse HEAD:<path>` as the blob (commit a new source file first); `sync` replaces it |
 
 3. Commit, then run `sync --model <id> --note <what was re-read>`. It runs the model, the controls and the suites, and records the source versions only when all pass. Commit the registry it rewrote. A `witness` model cannot pass `sync`: write its `synced` values by hand and say so in `note`.
 

@@ -168,7 +168,8 @@ describes (`node scripts/qa/qa-select.mjs --files <path>...` prints a `model:` r
 the model and says what changes in it. The registry entry is part of the design:
 the source files the model describes, the real-code suites that replay it, at least
 one planted fault that must break it, and whether it `holds` or keeps a known
-`witness`. The plan carries one task that writes that entry and runs `sync`. The
+`witness`. The plan carries one task that writes that entry and runs `sync` (a
+`witness` model cannot pass it: write its `synced` values by hand). The
 fields and steps are in `docs/internals/blackbox-qa.md`, "Registering a model".
 Do not add a model only to satisfy this.
 
