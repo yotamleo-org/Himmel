@@ -129,13 +129,25 @@ if [ -n "${QS_SEMANTIC_UPDATE:-}" ]; then
   SCRIPT="$WS/old/scripts/graphify/semantic-update.sh"
 fi
 mkdir -p "$WS/tmp"
-env -u GRAPHIFY_OUT -u OLLAMA_HOST -u OLLAMA_BASE_URL -u OLLAMA_MODEL -u OLLAMA_API_KEY \
+LH="$WS/home"
+LS="$LH/run/himmel-fleet-$(id -u)"
+for i in $(seq 1 40); do
+  mkdir -p "$LS/live-$i"
+  printf '%s\n' "$$" > "$LS/live-$i/pid"
+  printf '9999999999\n' > "$LS/live-$i/expires"
+done
+printf '#!/bin/sh\nexit 0\n' > "$BIN/empty-census"
+chmod +x "$BIN/empty-census"
+env -u GRAPHIFY_OUT -u OLLAMA_HOST -u OLLAMA_BASE_URL -u OLLAMA_MODEL -u OLLAMA_API_KEY -u HIMMEL_FLEET_SLOTS \
+  HOME="$LH" XDG_RUNTIME_DIR="$LH/run" FLEET_PS_CMD="$BIN/empty-census" \
+  CADENCE_USAGE_SKIP_REFRESH=1 CADENCE_USAGE_CACHE="$LH/no-usage-cache" \
   PATH="$BIN:$PATH" TMPDIR="$WS/tmp" GRAPHIFY_SEMANTIC_LOCK_WAIT=0 \
   bash "$SCRIPT" --name qs --corpus-root "$C" --corpus-class himmel-code --backend ollama >"$WS/s1.out" 2>&1; rc=$?
 [ "$rc" -eq 5 ] && pass "S1 failed chunks exit 5" || fail "S1 failed chunks exited $rc, want 5 (old behaviour: exit 0): $(tail -3 "$WS/s1.out")"
 N4=$(nodes)
 ge90 "$N4" "$N3" && pass "S1 good chunks merged, $N4 nodes vs $N3 before" || fail "S1 graph degraded: $N4 vs $N3"
 python3 -c 'import json,sys;sys.exit(0 if any(n["id"].startswith("sem_") for n in json.load(open(sys.argv[1]))["nodes"]) else 1)' "$C/graphify-out/graph.json" && pass "S1 a semantic node from the good chunks survived" || fail "S1 no sem_ node in the merged graph"
+! grep -q 'reserved=40' "$WS/s1.out" && [ "$(find "$LS" -name pid | grep -c .)" -eq 40 ] && pass "S1 a fake live fleet in the sandbox home is not read, its 40 slots are left" || fail "S1 the fake live fleet was read: $(grep -m1 'reserved=40' "$WS/s1.out")"
 
 echo "Q1: qmd reindex on the sample docs keeps the document count and finds the planted marker"
 QD="$WS/qmd" ; mkdir -p "$QD/cfg/qmd" "$QD/cache"
