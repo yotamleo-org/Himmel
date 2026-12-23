@@ -402,17 +402,17 @@ sync_tree() {
     mv -f "$w.new" "$old" || return 1
     log "synced $(wc -l <"$w.changed" | tr -d ' ') changed, $(wc -l <"$w.gone" | tr -d ' ') removed to $id"
 }
-stage_refusal() (
+stage_files() (
     shopt -s dotglob nullglob
     stage="$2"
     set -- "$1"/*
-    [ "$#" -gt 0 ] || { echo "it holds no file"; return 0; }
+    [ "$#" -gt 0 ] || { echo "it holds no file"; exit 1; }
     for p in "$@"; do
-        if [ ! -f "$p" ] || [ -L "$p" ]; then printf '%q is not a plain file' "${p##*/}"; return 0; fi
-        if secret_path "$p"; then printf 'it holds the fenced name %q' "${p##*/}"; return 0; fi
-        cp -P "$p" "$stage/" || { printf 'cannot copy %q' "${p##*/}"; return 0; }
+        name="${p##*/}"
+        ! secret_path "$p" || { printf 'it holds the fenced name %q' "$name"; exit 1; }
+        { [ -f "$p" ] && [ ! -L "$p" ] && cp -P "$p" "$stage/" && [ ! -L "$stage/$name" ]; } ||
+            { printf '%q is not a plain file or cannot be copied' "$name"; exit 1; }
     done
-    return 1
 )
 send_payload() {
     boat_cli exec "$1" --timeout 120 -- rm -rf "$DEST" </dev/null >/dev/null 2>&1 || { log "cannot clear the payload on $1"; return 1; }
@@ -498,7 +498,7 @@ stage_payload() {
     [ -d "$PAYLOAD" ] || die 2 "--payload must name a directory"
     PAYLOAD="$(cd "$PAYLOAD" && pwd -P)" || die 2 "cannot enter the payload"
     mkdir "$SCRATCH/payload" || die 2 "no scratch directory"
-    ! reason="$(stage_refusal "$PAYLOAD" "$SCRATCH/payload")" || die 2 "refused payload: $reason"
+    reason="$(stage_files "$PAYLOAD" "$SCRATCH/payload")" || die 2 "refused payload: ${reason:-the copy did not finish}"
     DEST="$PAYLOAD_DEST"
     SPOILED=1
 }

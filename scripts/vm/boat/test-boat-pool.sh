@@ -494,6 +494,17 @@ payloads() {
     check "payload-fence: an empty payload: exit 2" rc_is 2
     check "payload-fence: an empty payload: named" said "it holds no file"
     echo one >"$CASE/payload/one.txt"
+    for code in swap die; do
+        case "$code" in
+            swap) printf '#!/usr/bin/env bash\nln -sf two.txt "$2"\nexec %s "$@"\n' "$(command -v cp)" ;;
+            die) printf '#!/usr/bin/env bash\nkill -KILL "$PPID"\n' ;;
+        esac >"$CASE/bin/cp"
+        chmod +x "$CASE/bin/cp"
+        PATH="$CASE/bin:$PATH" payload -- true
+        check "payload-fence: a copy that is swapped for a link or cut short ($code): exit 2" rc_is 2
+        rm -f "$CASE/bin/cp" "$CASE/payload/one.txt"
+        echo one >"$CASE/payload/one.txt"
+    done
     run --payload "$CASE/payload" -- true
     check "payload-and-worktree: exit 2" rc_is 2
     check "payload-and-worktree: named" said "--worktree and --payload exclude each other"
