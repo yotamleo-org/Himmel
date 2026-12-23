@@ -30,8 +30,11 @@ for suite in "$e" "$b"; do
 done
 
 echo "== each wrapper runs its part and the parent refuses an unknown part"
-grep -qE '^exec bash .*test-auto-go\.sh" --part e$' "$e" || bad="$bad auto-go-e-wrapper"
-grep -qE '^exec bash .*test-impacted-suites\.sh" --part b$' "$b" || bad="$bad impacted-b-wrapper"
+wraps() { grep -qxF "exec bash \"\$(dirname \"\$0\")/$2\" --part $3" "$1"; }
+wraps "$e" test-auto-go.sh e || bad="$bad auto-go-e-wrapper"
+wraps "$b" test-impacted-suites.sh b || bad="$bad impacted-b-wrapper"
+sed 's/test-auto-go/old-test-auto-go/' "$e" >"$w/old-e.sh"
+if wraps "$w/old-e.sh" test-auto-go.sh e; then bad="$bad prefixed-parent-accepted"; else echo "   a prefixed parent name is refused"; fi
 for suite in "$kit/test-auto-go.sh" scripts/cr/test-impacted-suites.sh; do
     bash "$suite" --part z >"$w/z.out" 2>&1
     rc=$?

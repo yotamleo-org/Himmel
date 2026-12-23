@@ -8,8 +8,8 @@
 #
 # Platform guard: POSIX bash 3.2+; runs under Git Bash on Windows too.
 #
-# Usage: bash scripts/cr/test-impacted-suites.sh
-# Exit codes: 0 — all cases passed; 1 — at least one failed.
+# Usage: bash scripts/cr/test-impacted-suites.sh [--part a|b]; a is the default, b also runs as test-impacted-suites-b.sh.
+# Exit codes: 0 — all cases passed; 1 — at least one failed; 2 — unknown --part.
 set -uo pipefail
 impacted_part=a
 if [ "${1:-}" = --part ]; then
