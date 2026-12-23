@@ -138,7 +138,7 @@ has "1 the tool variable is set, to nothing" "HIMMEL_API_TOOLS_SET=yes" "$REC/en
 hasnt "1 no tool named in the launcher env" "HIMMEL_API_TOOLS=.+" "$REC/env"
 has "1 the prompt reaches the launcher on stdin" "<diff>" "$REC/stdin"
 has "1 the prompt on stdin opens with the critic marker" "[critic-first-pass]" "$REC/stdin"
-
+hasnt "1 the argv never tells the critic to read a file" "review-prompt" "$REC/argv"
 has "1 cost logged from the usage block" "cost_usd=0.1234" "$W/err"
 
 node -e 'const s="Provider said: HTTP 429: The usage limit has been reached\n"+"Filler diagnostic line padding the response body well past the tail bound\n".repeat(60);process.stdout.write(JSON.stringify({type:"result",subtype:"success",is_error:false,result:s,total_cost_usd:0,usage:{}}))' > "$W/long429.json"

@@ -1358,8 +1358,8 @@ check "receipt: each attempt records its number and exit code" \
 r1="$(rc_one "$d" 1)"
 check "receipt: the begin mark holds what was asked" "$(rc_js "${r1%.json}.begin" '[Object.keys(d),d.handed_provider,d.asked]')" \
     '[["v","slug","attempt","path","handed_provider","asked"],"openai-codex",{"model":"gpt-6.2-sol","provider":"openai-codex","profile":null}]'
-check "receipt: the fourteen keys" "$(rc_js "$r1" 'Object.keys(d)')" \
-    '["v","slug","attempt","path","spawned","tool_version","tool_version_source","handed_provider","asked","passed","reported","usage","lane_job_id","rc"]'
+check "receipt: the fourteen keys" "$(rc_js "$r1" 'Object.keys(d).sort()')" \
+    '["asked","attempt","handed_provider","lane_job_id","passed","path","rc","reported","slug","spawned","tool_version","tool_version_source","usage","v"]'
 
 d="$CX/rcpt-nostart"; mkdir -p "$d"
 cx CRITIC_LAUNCH_RECEIPTS="$d" STUB_RC=96 STUB_OUT= --
@@ -1383,14 +1383,57 @@ d="$CX/rcpt-canary"; mkdir -p "$d"
 printf '%s\n' '## Critical Issues (1 found)' '- [CRITIC-1]: CANARY-ANSWER-91bc off-by-one [foo.sh:3]' '## Important Issues (0 found)' '## Suggestions (0 found)' > "$CX/canary"
 CX_DIFF="$DIFF
 +echo CANARY-DIFF-7f3a" cx CRITIC_LAUNCH_RECEIPTS="$d" STUB_OUT="$CX/canary" CFP_TEST_CANARY=CANARY-ENV-c0de --
-check "receipt: no file holds text from the diff, the answer or the environment" \
-    "$cx_rc:$(has "$CX/out" 'CANARY-ANSWER-91bc'):$(rc_names "$d"):$(grep -r -l 'CANARY' "$d" 2>/dev/null | wc -l | tr -d ' ')" \
-    "0:yes:codex.P.1.begin codex.P.1.json codex.P.1.launch.json :0"
+grep -r -q 'CANARY' "$d"; canary_rc=$?
+check "receipt: no file holds text from the diff, the answer or the environment (grep 1: every file read, no match)" \
+    "$cx_rc:$(has "$CX/out" 'CANARY-ANSWER-91bc'):$(rc_names "$d"):$canary_rc" \
+    "0:yes:codex.P.1.begin codex.P.1.json codex.P.1.launch.json :1"
 
-d="$CX/rcpt-ro"; mkdir -p "$d"; chmod 555 "$d"
+printf '%s\n' '#!/usr/bin/env bash' "chmod 555 \"\$RC_DIR\"" "exec \"\$RC_STUB\" \"\$@\"" > "$CX/stub-ro"
+printf '%s\n' '#!/usr/bin/env bash' "for f in \"\$RC_DIR\"/*.launch.json; do mkdir \"\$f.tmp\"; done" "exec \"\$RC_STUB\" \"\$@\"" > "$CX/stub-block"
+chmod +x "$CX/stub-ro" "$CX/stub-block"
+if [ "$(id -u)" -eq 0 ]; then
+    echo "skip - receipt: unwritable and read-only directory cases (root writes through mode 555)"
+else
+    d="$CX/rcpt-ro"; mkdir -p "$d"; chmod 555 "$d"
+    cx CRITIC_LAUNCH_RECEIPTS="$d" --
+    chmod 755 "$d"
+    check "receipt: an unwritable directory exits 2 and runs no launcher" "$cx_rc:$(calls):$(rc_names "$d")" "2:0:"
+
+    d="$CX/rcpt-midro"; mkdir -p "$d"
+    cx CRITIC_LAUNCH_RECEIPTS="$d" CFP_CODEX_DISPATCH="$CX/stub-ro" RC_DIR="$d" RC_STUB="$CX/stub" --
+    chmod 755 "$d"
+    check "receipt: a directory turned read-only during the run keeps the review and exit code and names the file" \
+        "$cx_rc:$(has "$CX/out" '[codex-1]'):$(has "$CX/err" "critic-first-pass.sh: cannot write $d/codex.")" "0:yes:yes"
+fi
+
+d="$CX/rcpt-block"; mkdir -p "$d"
+cx CRITIC_LAUNCH_RECEIPTS="$d" CFP_CODEX_DISPATCH="$CX/stub-block" RC_DIR="$d" RC_STUB="$CX/stub" --
+l1="$(find "$d" -type f -name '*.launch.json' | head -n 1)"
+check "receipt: a failed second write of the launch file leaves the first and no receipt" \
+    "$cx_rc:$(has "$CX/out" '[codex-1]'):$(rc_names "$d")$(rc_js "$l1" 'Object.keys(d).sort()')" \
+    '0:yes:codex.P.1.begin codex.P.1.launch.json ["passed","tool_version","tool_version_source","v"]'
+
+real_rcpt() {
+    local dir="$1" reg="$2"; shift 2
+    printf '%s' "$DIFF" | env CRITICS_JSON="$reg" CFP_SHIPPED_REGISTRY="$reg" CR_LEDGER="$CX/ledger.jsonl" CFP_CODEX_DISPATCH="$CX/stub" \
+        STUB_LOG="$CX/log-real" STUB_OUT="$CX/review" HIMMEL_API_LANE=off CRITIC_LAUNCH_RECEIPTS="$dir" \
+        bash "$HERE/critic-first-pass.sh" "$@" >"$CX/real.out" 2>/dev/null
+}
+printf '%s' '{"panel":[{"slug":"claude","model":"claude-opus-5-5","provider":"api","effort":"high"}]}' > "$CX/alias-reg.json"
+d="$CX/rcpt-h1"; mkdir -p "$d"; real_rcpt "$d" "$CX_REG" --model gpt-6.2-sol --slug codex
+handed="$(rc_js "$(rc_one "$d" 1)" '[d.handed_provider,d.asked.provider]')"
+d="$CX/rcpt-h2"; mkdir -p "$d"; real_rcpt "$d" "$CX_REG" --model claude-opus-5-5 --slug claude --provider api
+handed="$handed$(rc_js "$(rc_one "$d" 1)" '[d.handed_provider,d.asked.provider,d.path,d.spawned,d.rc]')"
+d="$CX/rcpt-h3"; mkdir -p "$d"; real_rcpt "$d" "$CX/alias-reg.json" --model claude-opus-5-5 --slug claude
+handed="$handed$(rc_js "$(rc_one "$d" 1)" '[d.handed_provider,d.asked.provider,d.path]')"
+check "receipt: handed_provider is the --provider argument as received, empty included, and asked.provider is the registry default after aliasing" \
+    "$handed" '["","openai-codex"]["api","claude-api","claude-api",false,5]["","claude-api","claude-api"]'
+
+d="$CX/rcpt-i9"; mkdir -p "$d"
 cx CRITIC_LAUNCH_RECEIPTS="$d" --
-chmod 755 "$d"
-check "receipt: an unwritable directory exits 2 and runs no launcher" "$cx_rc:$(calls):$(rc_names "$d")" "2:0:"
+check "I9: the codex --print-launch answer equals path, asked.provider, asked.profile and passed.effort of the receipt, and that effort is on the argv" \
+    "$(rc_js "$(rc_one "$d" 1)" '[d.path,d.asked.provider,d.asked.profile,d.passed.effort]'):$(has "$L.argv" high)" \
+    "$(node -e 'const d=JSON.parse(process.argv[1]);process.stdout.write(JSON.stringify([d.path,d.provider,d.profile,d.effort]))' "$pl4"):yes"
 
 d="$CX/rcpt-badarg"; mkdir -p "$d"
 cx CRITIC_LAUNCH_RECEIPTS="$d" -- --no-such-flag
@@ -1399,9 +1442,9 @@ check "receipt: a bad-argument stop leaves the directory empty" "$cx_rc:$(calls)
 if [ -n "$_TIMEOUT_BIN" ]; then
     d="$CX/rcpt-kill"; mkdir -p "$d"
     printf '%s' "$DIFF" | env CRITICS_JSON="$CX_REG" CFP_SHIPPED_REGISTRY="$CX_REG" CFP_CODEX_DISPATCH="$CX/stub" STUB_LOG="$CX/log-kill" STUB_SLEEP=5 CR_LEDGER="$CX/ledger.jsonl" CRITIC_LAUNCH_RECEIPTS="$d" \
-        "$_TIMEOUT_BIN" -k 8 2 bash "$CFP" --model gpt-6.2-sol --slug codex --provider openai-codex >/dev/null 2>&1
-    check "receipt: a killed launch leaves the begin mark and the launch file, no receipt" \
-        "$(rc_names "$d")" "codex.P.1.begin codex.P.1.launch.json "
+        "$_TIMEOUT_BIN" -k 8 2 bash "$CFP" --model gpt-6.2-sol --slug codex --provider openai-codex >/dev/null 2>&1; kill_rc=$?
+    check "receipt: a killed launch exits 124 and leaves the begin mark and the launch file, no receipt" \
+        "$kill_rc:$(rc_names "$d")" "124:codex.P.1.begin codex.P.1.launch.json "
 fi
 
 mkdir -p "$CX/t18b" "$CX/t18bin"

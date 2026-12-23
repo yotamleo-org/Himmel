@@ -90,8 +90,7 @@ export HERMES_HOME="$HOME/.hermes"
 export HERMES_PY="$HERMES_HOME/hermes-agent/venv/bin/python"
 ```
 
-Smoke-test the install (spends your provider's free credits, not paid
-budget):
+Smoke-test the install:
 
 ```bash
 bash scripts/hermes/invoke.sh "Reply with exactly: OK"
