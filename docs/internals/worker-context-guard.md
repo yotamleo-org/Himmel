@@ -20,7 +20,7 @@ The operator ruled on 2026-10-07 that the guard is
 **off by default**. A worker launched without a mode never sees it: the hook exits 0 with no
 output for every PreToolUse call and every PreCompact, at any fill. Workers
 auto-compact anyway, and an always-on guard stopped every opus worker at 13 % fill.
-The one exception is a native-lane Sonnet 5.5 launch on a profile that sets
+The one exception is a native-lane Sonnet 5.6 launch on a profile that sets
 `sonnetContextGuard`: `worker-impl` and `worker-eval` run the guard in compaction mode
 at the 400000 ceiling (see Turning it on). A native-lane Opus 5.6 launch on a profile that
 sets `opusContextGuard` is the second: every `worker-*` profile compacts, at the 400000
@@ -44,7 +44,7 @@ bash scripts/handover/chief-kit/headed-arm-worker.sh --context-guard handoff …
   profile launches in the next bullet.
 - A Sonnet launch on a profile that sets `sonnetContextGuard` turns the guard on without a
   flag: `worker-impl` and `worker-eval` both compact. It applies only to the native lane
-  on a Sonnet 5.5 model, together with that profile's 400000 ceiling (see
+  on a Sonnet 5.6 model, together with that profile's 400000 ceiling (see
   `docs/internals/lane-calibration.md`, Per-profile ceilings). `WORKER_SESSION_CONTEXT=1m`
   drops it with the ceiling; an explicit `--context-guard` (including `none`) wins.
 - An Opus launch on a profile that sets `opusContextGuard` works the same way on the native
@@ -84,7 +84,7 @@ model window.
 - **Share.** The share is `HIMMEL_WORKER_SESSION_CONTEXT_SHARE`, read from the worker's env.
   Any value other than 1-100 gives 75. A Sonnet launch on a profile that sets
   `sonnetContextShare` (`worker-impl` and `worker-eval`: 70) gets it exported by the
-  launcher, under the same native-lane Sonnet 5.5 gate as the 400000 ceiling, and a
+  launcher, under the same native-lane Sonnet 5.6 gate as the 400000 ceiling, and a
   native-lane Opus 5.6 launch on a profile that sets `opusContextShare` (every `worker-*`
   profile: 70) under the gate of its 400000 ceiling, so `WORKER_SESSION_CONTEXT=1m`,
   Fable, other lanes and a Sonnet `worker-docs` launch export none. The
@@ -170,7 +170,7 @@ with no deny, at any share: that is what both real runs above did, and neither s
 
 ## The autocompact A/B arm
 
-The 200000 ceiling is the default for every worker except a native-lane Sonnet 5.5
+The 200000 ceiling is the default for every worker except a native-lane Sonnet 5.6
 launch on a profile with `sonnetAutocompact` (`worker-impl` and `worker-eval` run 400000)
 and a native-lane Opus 5.6 launch on a profile with `opusAutocompact` (every `worker-*`
 profile runs 400000). A measured A/B against 400000 is opt-in and audited, and needs the

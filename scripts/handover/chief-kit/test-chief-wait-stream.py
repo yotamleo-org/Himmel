@@ -2257,7 +2257,13 @@ class IdlePoll(StreamFixture):
         self.assertLess(len(seen), 40, 'a rejected sleep would spin the loop')
 
     def test_a_due_tick_puts_the_poll_back(self):
-        self.env['CHIEF_WAIT_INTERVAL'] = '12'
+        interval, due, ticks = 3600, self.root / 'tick-due', self.root / 'ticks'
+        self.env.update(CHIEF_WAIT_INTERVAL=str(interval), CHIEF_WAIT_STREAM_SOFT_SEC='1500',
+                        CHIEF_WAIT_STREAM_HARD_SEC='1600')
+        real, clock = shutil.which('date'), self.root / 'shim/date'
+        clock.write_text(f'#!/bin/sh\nif [ "$*" = +%s ] && [ -e "{due}" ]; then\n'
+                         f'    echo "$(($({real} +%s) + {interval}))"\nelse\n    exec {real} "$@"\nfi\n')
+        clock.chmod(0o755)
         p, _ = self.start()
 
         def runs():
@@ -2268,8 +2274,12 @@ class IdlePoll(StreamFixture):
                 else:
                     out.append([arg, 1])
             return out
+        self.until(self.slow(1))
+        self.assertEqual(len(ticks.read_text().splitlines()), 1, 'a tick fell due before the clock moved')
+        due.touch()
         self.until(lambda: len(runs()) >= 4)
         self.stop(p)
+        self.assertEqual(len(ticks.read_text().splitlines()), 2, 'the clock moved past one deadline only')
         seen = runs()
         self.assertEqual(seen[0], ['0.05', 5])
         self.assertEqual(seen[1][0], '0.5')

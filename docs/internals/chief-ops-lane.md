@@ -68,7 +68,10 @@ reads its decision JSON and acts on it. `pool-budget.mjs room --build <n> --park
 prints how much of each cap is left. The fleet fill planner (`chief-kit/fill_plan.py`) runs it
 on every fill: a build cap set in the config or the environment limits the picks, the
 built-in 20 only warns (`WARN build-wip-cap`), and a full parked pool warns
-(`WARN parked-pr-cap`).
+(`WARN parked-pr-cap`). `next-dispatchable.sh --priority-pool-only` also runs it on the
+live workers and the open PRs and prints `# pool-budget build=<n>/<cap>
+parked=<n>/<cap>` above its `# pool=` line, with `blocked=<reasons>` at or over a cap.
+That line is advice: it withholds no row.
 
 ## Trust rules
 

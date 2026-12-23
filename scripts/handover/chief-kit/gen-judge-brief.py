@@ -80,7 +80,7 @@ prints as trust is refused, and so is none against trust or finding. When the re
 read the spec is used as given (a first judge keeps Opus).
 
 The model follows the class. A first judge, a trust delta and a declared none delta keep Opus. A
-finding delta is a Sonnet judge: the brief names claude-sonnet-5-5 and opens its prompt with the
+finding delta is a Sonnet judge: the brief names claude-sonnet-5-6 and opens its prompt with the
 line `ROUTE: judge re-judge finding <head>` that guard-agent-model.sh requires before it allows Sonnet; it needs pr and
 head, takes no tier (the Tier gate is for opus and fable), and refuses a model other than Sonnet.
 The last stdout field is `model=<id>`.
@@ -118,13 +118,13 @@ from datetime import date as _date
 
 TIER_CATEGORIES = ('design', 'unverified-finding', 'tier-return', 'operator-ruling')
 DEFAULT_MODEL = 'claude-opus-5-6'
-DELTA_MODEL = 'claude-sonnet-5-5'
+DELTA_MODEL = 'claude-sonnet-5-6'
 REQUIRED = ['qid', 'ticket', 'question', 'reason', 'prior', 'tier']
 KNOWN = set(REQUIRED) | {'pr', 'head', 'tickets', 'author_doc', 'attack', 'evidence', 'completion',
                          'description', 'model', 'do_not', 'delta_class', 'escalation_reason', 'model_reason', 'supersedes',
                          'rejudge_reason', 'ruling', 'branch', 'trust'}
 BLIND = ('conclusion', 'verdict', 'disposition', 'recommendation', 'recommended', 'finding_status')
-AGENT_ALIASES = {'claude-opus-5-6': 'opus', 'opus': 'opus', 'claude-sonnet-5-5': 'sonnet', 'sonnet': 'sonnet',
+AGENT_ALIASES = {'claude-opus-5-6': 'opus', 'opus': 'opus', 'claude-sonnet-5-6': 'sonnet', 'sonnet': 'sonnet',
                  'claude-fable-5-2': 'fable', 'fable': 'fable', 'claude-haiku-5-5': 'haiku', 'haiku': 'haiku'}
 CLAUDE_ID = re.compile(r'claude-(opus|sonnet|haiku|fable)-[0-9][0-9a-z.-]*\Z')
 TABLE = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'lanes',
@@ -538,8 +538,10 @@ def classify_delta(s):
 
 def agent_alias(s):
     model = model_of(s)
-    if model == 'claude-opus-5-5':
-        die('The opus Agent alias targets Opus 5.6. Launch a T3 judge thread to pin Opus 5.5 and give the route exception reason.')
+    if model in ('claude-opus-5-5', 'claude-sonnet-5-5'):
+        family = model.split('-')[1]
+        die('The %s Agent alias targets %s 5.6. Launch a T3 judge thread to pin %s 5.5 and give the route exception reason.'
+            % (family, family.capitalize(), family.capitalize()))
     alias = AGENT_ALIASES.get(model)
     if alias is None:
         m = CLAUDE_ID.match(model)

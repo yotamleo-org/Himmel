@@ -173,7 +173,7 @@ for pair in \
   "ANTHROPIC_AUTH_TOKEN=or-test-123" \
   "ANTHROPIC_MODEL=anthropic/claude-opus-5.6" \
   "ANTHROPIC_DEFAULT_HAIKU_MODEL=anthropic/claude-haiku-5.5" \
-  "ANTHROPIC_DEFAULT_SONNET_MODEL=anthropic/claude-sonnet-5.5" \
+  "ANTHROPIC_DEFAULT_SONNET_MODEL=anthropic/claude-sonnet-5.6" \
   "ANTHROPIC_DEFAULT_OPUS_MODEL=anthropic/claude-opus-5.6" \
   "CLAUDE_CODE_AUTO_COMPACT_WINDOW=1000000" \
   "CLAUDE_CONFIG_DIR=$FAKEHOME/.claude-openrouter"; do
@@ -399,7 +399,7 @@ for lane in standalone openrouter; do
   for pair in \
     'ANTHROPIC_MODEL=anthropic/claude-sonnet-5' \
     'ANTHROPIC_DEFAULT_HAIKU_MODEL=anthropic/claude-haiku-5.5' \
-    'ANTHROPIC_DEFAULT_SONNET_MODEL=anthropic/claude-sonnet-5.5' \
+    'ANTHROPIC_DEFAULT_SONNET_MODEL=anthropic/claude-sonnet-5.6' \
     'ANTHROPIC_DEFAULT_OPUS_MODEL=anthropic/claude-opus-5.6'; do
     grep -qxF "$pair" "$WORK/child-env.txt" || { echo "FAIL: independent tiers missing $pair"; FAILS=$((FAILS+1)); }
   done
@@ -483,7 +483,7 @@ for line in \
   "ANTHROPIC_API_KEY=" \
   "ANTHROPIC_MODEL=anthropic/claude-opus-5.6" \
   "ANTHROPIC_DEFAULT_HAIKU_MODEL=anthropic/claude-haiku-5.5" \
-  "ANTHROPIC_DEFAULT_SONNET_MODEL=anthropic/claude-sonnet-5.5" \
+  "ANTHROPIC_DEFAULT_SONNET_MODEL=anthropic/claude-sonnet-5.6" \
   "ANTHROPIC_DEFAULT_OPUS_MODEL=anthropic/claude-opus-5.6" \
   "ANTHROPIC_DEFAULT_OPUS_MODEL_NAME=Opus 5.6 (OpenRouter)" \
   'CLAUDE_CODE_EXTRA_BODY={"thinking":{"type":"adaptive"}}' \
@@ -583,7 +583,7 @@ for slug in anthropic/claude-opus-5.6 anthropic/claude-sonnet-5.6 anthropic/clau
 done
 OPENROUTER_MODEL=anthropic/claude-sonnet-5.5 OPENROUTER_OPUS=anthropic/claude-opus-5.6 t "a 5.6 Opus tier beside 5.5 tiers launches" 0
 check "one 5.6 tier moves the whole tier set to adaptive thinking" has_env "$ADAPTIVE"
-OPENROUTER_MODEL=anthropic/claude-sonnet-5.5 OPENROUTER_OPUS=anthropic/claude-opus-5.5 t "an all-5.5 tier set launches" 0
+OPENROUTER_MODEL=anthropic/claude-sonnet-5.5 OPENROUTER_OPUS=anthropic/claude-opus-5.5 OPENROUTER_SONNET=anthropic/claude-sonnet-5.5 t "an all-5.5 tier set launches" 0
 check "an all-5.5 tier set keeps the budget thinking body" has_env 'CLAUDE_CODE_EXTRA_BODY={"thinking":{"type":"enabled","budget_tokens":2048}}'
 
 refuses_body() {
@@ -607,7 +607,7 @@ CLAUDE_CODE_EXTRA_BODY='{"thinking":{"type":"adaptive","display":"summarized"}}'
 check "caller adaptive body passes through unchanged" has_env 'CLAUDE_CODE_EXTRA_BODY={"thinking":{"type":"adaptive","display":"summarized"}}'
 CLAUDE_CODE_EXTRA_BODY='{"metadata":{"user_id":"x"}}' OPENROUTER_MODEL=anthropic/claude-sonnet-5.6 t "caller neutral body with a 5.6 model launches" 0
 check "caller neutral body passes through with a 5.6 model" has_env 'CLAUDE_CODE_EXTRA_BODY={"metadata":{"user_id":"x"}}'
-CLAUDE_CODE_EXTRA_BODY='{"thinking":{"type":"disabled"}}' OPENROUTER_MODEL=anthropic/claude-sonnet-5.5 OPENROUTER_OPUS=anthropic/claude-opus-5.5 t "caller disabled body with a 5.5 tier set still launches" 0
+CLAUDE_CODE_EXTRA_BODY='{"thinking":{"type":"disabled"}}' OPENROUTER_MODEL=anthropic/claude-sonnet-5.5 OPENROUTER_OPUS=anthropic/claude-opus-5.5 OPENROUTER_SONNET=anthropic/claude-sonnet-5.5 t "caller disabled body with a 5.5 tier set still launches" 0
 check "caller disabled body passes through for 5.5" has_env 'CLAUDE_CODE_EXTRA_BODY={"thinking":{"type":"disabled"}}'
 
 OPENROUTER_MODEL=anthropic/claude-sonnet-5.5 OPENROUTER_HAIKU=openai/gpt-x t "an openai tier under an Anthropic main launches" 0
@@ -735,5 +735,96 @@ check "a reseed with no source settings.json still writes the read fence" grep -
 rm -f "$FAKEHOME/.claude-openrouter/.seeded" "$SETTINGS"
 t "a reseeding launch with no source settings.json" 0
 check "a launch with no source settings.json carries the read fence" grep -q "openrouter-read-fence.sh" "$SETTINGS"
+
+setup; KEY="or-test-123"
+export HIMMEL_POLICY_FOLLOWS_HOME=1
+write_allow_matrix "$WORK/matrix.json"; MATRIX="$WORK/matrix.json"
+rm -f "$BIN/curl"
+STUB_LOG="$WORK/stub-requests.log"; : > "$STUB_LOG"
+node -e '
+const [log, portFile] = process.argv.slice(1), fs = require("fs");
+require("http").createServer((q, r) => { fs.appendFileSync(log, q.method + " " + q.url + "\n");
+  r.end(JSON.stringify({ data: q.url.endsWith("/key") ? { limit: null } : { total_credits: 21, total_usage: 1 } })); })
+  .listen(0, "127.0.0.1", function () { fs.writeFileSync(portFile, String(this.address().port)); });
+' "$STUB_LOG" "$WORK/stub-port" &
+STUB_PID=$!
+trap 'kill "$STUB_PID" 2>/dev/null' EXIT
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25; do [ -s "$WORK/stub-port" ] && break; sleep 0.2; done
+API_BASE="http://127.0.0.1:$(cat "$WORK/stub-port")/api/v1"
+mkdir -p "$FAKEHOME/.himmel" "$WORK/chart/sub" "$WORK/code"; : > "$WORK/chart/.salus"
+SALUS_DIR="$WORK/chart/sub"
+blocklist() {
+  local egress=""
+  [ -z "$1" ] || egress=",\"egress\":{\"openrouter_salus_blocked\":$1}"
+  printf '{"openrouter":{"models":[{"slug":"deepseek/ds-1","context_window":128000},{"slug":"qwen/q-1","context_window":128000},{"slug":"qwen/q-2","context_window":128000}]}%s}' "$egress" > "$FAKEHOME/.himmel/config.json"
+}
+reviews() { rm -f "$WORK/child-env.txt"; : > "$STUB_LOG"; OR_CWD="$1"; }
+refused_before_send() {
+  check "$1: the refusal names the blocklist" grep -q "$2" "$WORK/out.txt"
+  check "$1: no request reached the stub" test ! -s "$STUB_LOG"
+  check "$1: claude did not start" test ! -e "$WORK/child-env.txt"
+}
+
+blocklist '["DeepSeek","qwen/q-1"]'
+reviews "$WORK/code"
+OPENROUTER_MODEL=deepseek/ds-1 t "a blocked vendor still launches for content that is not salus" 0
+check "stub control: that launch reached the stub endpoint" grep -q "GET /api/v1/credits" "$STUB_LOG"
+reviews "$SALUS_DIR"
+t "an allowed vendor launches for salus under a matrix that opens it" 0
+check "the allowed salus launch reached the stub endpoint" grep -q "GET /api/v1/credits" "$STUB_LOG"
+for var in OPENROUTER_MODEL OPENROUTER_HAIKU OPENROUTER_SONNET OPENROUTER_OPUS; do
+  reviews "$SALUS_DIR"; export "$var=deepseek/ds-1"
+  t "salus refuses a blocked vendor in $var (exit 3)" 3
+  unset "$var"
+  refused_before_send "$var vendor" "$var \"deepseek/ds-1\" is blocked for salus"
+  reviews "$SALUS_DIR"; export "$var=qwen/q-1"
+  t "salus refuses a blocked full model name in $var (exit 3)" 3
+  unset "$var"
+  refused_before_send "$var full name" "$var \"qwen/q-1\" is blocked for salus"
+done
+reviews "$SALUS_DIR"
+OPENROUTER_MODEL=qwen/q-2 t "a full-name entry leaves the vendor's other models open for salus" 0
+reviews "$SALUS_DIR"
+t "salus refuses a blocked vendor in --model (exit 3)" 3 --model deepseek/ds-1
+refused_before_send "--model" 'model "deepseek/ds-1" is blocked for salus'
+reviews "$SALUS_DIR"
+t "salus refuses a blocked vendor in --fallback-model= (exit 3)" 3 --fallback-model=sonnet,deepseek/ds-1
+refused_before_send "--fallback-model" 'model "deepseek/ds-1" is blocked for salus'
+TREE_OUTSIDE_GIT="$WORK/copied/scripts"; mkdir -p "$TREE_OUTSIDE_GIT"
+for e in "$HERE"/*; do
+  case "${e##*/}" in lib|claude-openrouter) cp -R "$e" "$TREE_OUTSIDE_GIT/" ;; *) ln -s "$e" "$TREE_OUTSIDE_GIT/" ;; esac
+done
+reviews "$SALUS_DIR"
+LAUNCHER="$TREE_OUTSIDE_GIT/claude-openrouter" CLAUDE_CODE_SUBAGENT_MODEL=deepseek/ds-1 t "salus refuses a blocked subagent model (exit 3)" 3
+refused_before_send "subagent model" 'CLAUDE_CODE_SUBAGENT_MODEL "deepseek/ds-1" is blocked for salus'
+reviews "$SALUS_DIR"
+LAUNCHER="$TREE_OUTSIDE_GIT/claude-openrouter" CLAUDE_CODE_SUBAGENT_MODEL=qwen/q-2 t "an allowed subagent model launches for salus" 0
+check "subagent model: the session marker did not switch the launcher to the account home" test "$(grep -c "HIMMEL_POLICY_FOLLOWS_HOME refused" "$WORK/out.txt")" = 0
+reviews "$SALUS_DIR"
+t "a tier alias in --model launches for salus" 0 --model 'opus[1m]'
+mkdir -p "$FAKEHOME/.config/claude-glm"; printf '%s\n' "$WORK/code" > "$FAKEHOME/.config/claude-glm/phi-roots"
+reviews "$WORK/code"
+OPENROUTER_MODEL=deepseek/ds-1 t "a phi-roots entry counts as salus content (exit 3)" 3
+refused_before_send "phi-roots" "is blocked for salus"
+rm -rf "$FAKEHOME/.config/claude-glm"
+
+for list in '[]' ''; do
+  blocklist "$list"; reviews "$SALUS_DIR"
+  OPENROUTER_MODEL=deepseek/ds-1 t "a blocklist of '${list:-<unset>}' blocks nothing by model" 0
+done
+for list in '"deepseek"' 'null' '{}' '[7]' '[""]' '["deep seek"]' '["deepseek/"]' '["deepseek", null]'; do
+  blocklist "$list"; reviews "$SALUS_DIR"
+  t "a malformed blocklist $list refuses salus (exit 3)" 3
+  refused_before_send "malformed $list" "blocklist cannot be read"
+done
+reviews "$WORK/code"
+t "a malformed blocklist does not touch content that is not salus" 0
+printf '{not json' > "$FAKEHOME/.himmel/config.json"; reviews "$SALUS_DIR"
+t "a config that is not JSON refuses salus" 2
+check "a config that is not JSON: no request reached the stub" test ! -s "$STUB_LOG"
+blocklist '["deepseek"]'; : > "$WORK/.salus"; reviews "$WORK"
+t "the PHI refusal still stands for an allowed model" 3
+check "the PHI refusal is the reason, not the blocklist" grep -q "PHI-marked" "$WORK/out.txt"
+unset OR_CWD HIMMEL_POLICY_FOLLOWS_HOME
 
 echo; [ "$FAILS" -eq 0 ] && echo "ALL PASS" || { echo "$FAILS failure(s)"; exit 1; }

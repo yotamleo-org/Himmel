@@ -68,6 +68,11 @@ expect_has "...and its new registration as an actual-only line" "> " "$OUT"
 OUT="$(settings_hook_set_diff "$REAL" "$WORK/dup.json")"
 expect_has "a duplicated entry shows as an actual-only line" "> " "$OUT"
 
+jq 'to_entries | reverse | from_entries' "$REAL" > "$WORK/reordered.json"
+cmp -s "$REAL" "$WORK/reordered.json"; rc=$?
+if [ "$rc" = 1 ] && [ "$(sorted_keys_sha256 "$REAL")" = "$(sorted_keys_sha256 "$WORK/reordered.json")" ]; then pass "a key-order-only rewrite hashes the same"; else fail_case "a key-order-only rewrite hashes the same"; fi
+if [ "$(sorted_keys_sha256 "$REAL")" != "$(sorted_keys_sha256 "$WORK/dup.json")" ]; then pass "RED control: a changed settings value hashes differently"; else fail_case "RED control: a changed settings value hashes differently"; fi
+
 if [ "$(status_red_count $'7 green\n0 red, 1 degraded, 7 green, 40 n/a')" = 0 ]; then rc=0; else rc=1; fi
 expect_rc "status red count reads 0" 0 "$rc"
 if [ "$(status_red_count $'3 red, 1 degraded, 7 green, 40 n/a')" = 3 ]; then rc=0; else rc=1; fi

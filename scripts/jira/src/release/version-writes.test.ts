@@ -122,6 +122,14 @@ function repoSources(): Record<string, string> {
 }
 
 const READ_CALLS: Record<string, string[]> = {
+  'scripts/jira/src/backlog.ts': [
+    "const read = () => request<{ fields: { status: { name: string; statusCategory?: { key: string } }; labels: string[]; fixVersions: unknown[] } }>(",
+    "'GET', `/issue/${key}?fields=status,labels,fixVersions`,",
+    "const backlog = !fields.fixVersions.length && (placement === 'filing' || placement === 'Backlog' || (placement === 'repair' && waiting));",
+    "if (placement === 'filing' && fields.fixVersions.length) throw new Error(`${key} already versioned`);",
+    "Boolean(fresh.fixVersions.length) !== Boolean(expected.fixVersions.length)) {",
+    "if (current.fixVersions.length && current.status.name.toLowerCase() === 'backlog') {",
+  ],
   'scripts/handover/chief-kit/readiness-tools.mjs': [
     "if (!Array.isArray(f.fixVersions) || f.fixVersions.some((v) => typeof v?.name !== 'string')) return null;",
     'fixVersions: f.fixVersions.map((v) => v.name).filter(Boolean),',

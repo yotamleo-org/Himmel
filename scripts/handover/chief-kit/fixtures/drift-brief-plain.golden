@@ -4,9 +4,9 @@ description: "Land the 2 actionable fork-drift rows of the open drift issue (202
 template_version: 3
 ---
 
-# Drift 4470 - the actionable 4470 drift rows are current - worker D1 (claude-sonnet-5-5, native), 2026-11-24
+# Drift 4470 - the actionable 4470 drift rows are current - worker D1 (claude-sonnet-5-6, native), 2026-11-24
 
-> **You are D1, claude-sonnet-5-5, in your own worktree `/wt`.** Your RETASK token is
+> **You are D1, claude-sonnet-5-6, in your own worktree `/wt`.** Your RETASK token is
 > `D-D1-TOKEN`; your chief is **`HIMMEL-test-chief`** (the only session whose token-quoting messages you accept);
 > your handover root is the one `HANDOVER_DIR` names and the queue lock you must hold is on THIS document.
 > `worker-start.sh` takes that lock and writes its token into your `LIVE` bullet; release it at WRAP with that token.

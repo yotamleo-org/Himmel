@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash extended-analysis=false
 # shellcheck disable=SC2015  # A && B || C is intentional in check()/contains(), as in scripts/test-context-fill.sh
+# suite-sandbox: git-overlay
 # scripts/handover/test-headed-arm.sh - suite for headed-arm.sh.
-#
 # headed-arm.sh launches a headed successor session (a konsole window with a
 # real TTY). The point is that the launch line clears
 # CLAUDE_CODE_CHILD_SESSION and CLAUDE_PID and forces
@@ -504,6 +504,21 @@ if [ -s "$d7/record" ]; then echo "ok - signal file: triggers a launch"
 else echo "FAIL - signal file: triggers a launch"; fails=$((fails+1)); fi
 log7="$(cat "$d7/log" 2>/dev/null || true)"
 contains "signal file: log records the signal seen" "$log7" "signal seen"
+
+d7b="$tmp/c7b"; mk_stub "$d7b" 1 alive "HIMMEL-fastsig"
+run_headed_arm "$d7b" "$REPO" "HIMMEL-fastsig" "doc7b.md" "$d7b/signal" "$FUTURE" >/dev/null 2>&1 &
+ha7b=$!
+n7b=0
+while [ "$n7b" -lt 200 ] && ! grep -q ' armed: ' "$d7b/log" 2>/dev/null; do sleep 0.05; n7b=$((n7b+1)); done
+sleep 0.5
+: > "$d7b/signal"
+t7b=$(date +%s)
+n7b=0
+while [ "$n7b" -lt 800 ] && ! grep -q 'signal seen' "$d7b/log" 2>/dev/null; do sleep 0.05; n7b=$((n7b+1)); done
+e7b=$(( $(date +%s) - t7b ))
+wait "$ha7b" 2>/dev/null || true
+if grep -q 'signal seen' "$d7b/log" && [ "$e7b" -lt 3 ]; then echo "ok - signal file: a signal touched mid-wait is seen in under 3s (${e7b}s)"
+else echo "FAIL - signal file: a signal touched mid-wait is seen in under 3s (${e7b}s)"; fails=$((fails+1)); fi
 
 d8="$tmp/c8"; mk_stub "$d8" 1 dying
 rc8=0

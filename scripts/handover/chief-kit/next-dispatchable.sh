@@ -67,7 +67,7 @@
 # that are operator-directed, a Bug of High or above, labelled scope-<earliest version> or proposed-<earliest version> (a ticket proposed to any other version or the backlog has its INTAKE queued and is excluded), or held by a worker or
 # open PR make it `,INTAKE:<m>` instead (never a bare LOW) plus a `# intake <m> for <version>: <keys>` line (`# intake <m>: <keys>` with no open version; --dispositions prints it too, for the tick's INTAKE=); an empty
 # pool (no build row and no proof row) prints `POOL-EMPTY` and then the tier-5 To Do rows as `NEXT-TIER` rows (rank
-# order, unclassified, with their `# overlap` lines), never dispatched from here.
+# order, unclassified, with their `# overlap` lines), never dispatched from here. Above `# pool=` it prints `# pool-budget build=<n>/<cap> parked=<n>/<cap>` from scripts/lanes/pool-budget.mjs (live worker keys with no open PR, and open PRs; `?` is a count it could not read; ` blocked=<reasons>` at or over a cap; `unknown: <why>` when the calculator refused): advice only, no row depends on it.
 #
 # Residual depth: a ticket labelled residual-depth-<n> (n >= 1) is a judge, CR or
 # panel residual and is excluded unless --doc records `residual-must <KEY>` on a
@@ -334,7 +334,7 @@ export ND_OWE="$HERE/owe.sh" ND_READINESS="$HERE/readiness.sh"
 
 # shellcheck source=scripts/lib/gh-quota.sh
 . "$REPO/scripts/lib/gh-quota.sh"
-# shellcheck disable=SC2034  # read by the probes in gh-graphql-budget.sh
+# shellcheck disable=SC2034  # read by the probes in gh-quota.sh
 GHQ_GH_CMD="${NEXT_DISPATCH_GH_CMD:-gh}"
 nd_qtmp=""; nd_out=""; nd_flags=""; nd_pred_tmp=""; nd_pid=""; nd_pre=""
 nd_head() {
@@ -3227,7 +3227,7 @@ def intake_keys():
     return sorted((i['key'] for i in issues.values()
                    if not i['ver'] and i['type'] not in ('Epic', 'Sub-task') and not done_key(i['key']) and not platform_dropped(i)
                    and not any(l.startswith('residual-depth-') for l in i['labels'])
-                   and 'backlog' not in i['labels']
+                   and not (i['status'].lower() == 'backlog' or (i['status'].lower() == 'to do' and 'backlog' in i['labels']))
                    and not any(l.startswith('proposed-') and l != 'proposed-' + str(first_ver) for l in i['labels'])
                    and ('operator-directed' in i['labels'] or (i['type'] == 'Bug' and PRIO.get(i['prio'], 5) <= 1)
                         or (first_ver is not None and 'scope-' + first_ver in i['labels']) or i['key'] in owner
@@ -3492,6 +3492,29 @@ def emit_free(rows):
         if not joined:
             break
 
+def pool_budget_line():
+    build = [] if owners_unknown or pr_unknown else sorted(k for k in worker_keys - pr_keys if re.fullmatch(r'[A-Z][A-Z0-9]*-[0-9]+', k))
+    parked = [] if pr_unknown else sorted(num for num in pr_meta if num.isdigit())
+    at = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(now_s))
+    state = {'v': 1, 'build': [{'key': k, 'track': 'default', 'ready_to_park': False} for k in build],
+             'parked': [{'key': 'PR-' + num, 'track': 'default', 'pr': int(num), 'ready': False, 'interacting': False, 'parked_at': at, 'draining': False} for num in parked]}
+    try:
+        with tempfile.NamedTemporaryFile('w', suffix='.json') as f:
+            json.dump(state, f)
+            f.flush()
+            r = subprocess.run(['node', os.path.join(repo, 'scripts/lanes/pool-budget.mjs'), 'plan', '--state', f.name], capture_output=True, text=True, timeout=10)
+        if r.returncode != 0:
+            raise ValueError((r.stderr.strip().splitlines() or ['exit %d' % r.returncode])[-1])
+        budget = json.loads(r.stdout)
+        caps, blocked = budget['caps'], list(budget['blocked'])
+        if len(parked) >= caps['parked_pr']:
+            blocked.append('parked-over-cap' if budget['over_cap']['parked'] else 'parked-full')
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError) as e:
+        return '# pool-budget unknown: %s' % printable(e)
+    sys.stderr.write(r.stderr)
+    return '# pool-budget build=%s/%d parked=%s/%d%s' % ('?' if owners_unknown or pr_unknown else len(build), caps['build_wip'],
+                                                         '?' if pr_unknown else len(parked), caps['parked_pr'], ' blocked=' + ','.join(blocked) if blocked else '')
+
 if pool_only:
     rec_resume, rec_free = [i for i in resume if fo_record(i)], [i for i in free if fo_record(i)]
     resume, free = [i for i in resume if not fo_record(i)], [i for i in free if not fo_record(i)]
@@ -3522,6 +3545,7 @@ if pool_only:
     if not resume_only and not gh_stale:
         emit_stackable()
         intake = intake_keys()
+        print(pool_budget_line())
         print('# pool=%d/%d%s' % (n, top, (',INTAKE:%d' % len(intake)) if intake else (',LOW' if n < top else '')))
         print_intake(intake)
     if n == 0 and not proofs and not resume_only and not gh_stale:  # nothing in the pool, or every pool ticket was classified BLOCKED or collided

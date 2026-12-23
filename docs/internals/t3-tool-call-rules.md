@@ -185,7 +185,7 @@ Request fields: `threadId` (required), `ticket`, `caller` (`chief`, `dispatcher`
 `read-only`), `harness` (a registry id), `trigger`, `from`, `to`, `touches[]` (strings; anything else is an invalid
 request), `writeState`, `stepsTaken`. The dispatcher fills caller, thread, harness and `touches` from its own
 context, never from a worker's say-so.
-The CLI `node scripts/lanes/escalation-policy.mjs <request.json>` prints the decision and exits 0 for
+Before widening a thread the dispatcher runs `node scripts/lanes/route.mjs escalate <request.json>`: it prints the decision and exits 0 for
 `auto_escalate`, 3 for `ask`, 4 for `fail_closed`, 2 for unreadable input.
 
 **Caller.** `scripts/t3/t3-send.sh --mcp-fallback <none|unknown> --caller <role> --harness <id> [--touches <tag,...>]

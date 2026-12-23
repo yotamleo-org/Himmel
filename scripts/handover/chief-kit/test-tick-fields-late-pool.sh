@@ -132,6 +132,7 @@ for old_flag in --legs --legs-from; do
     not_contains "$old_flag is not a missing function" "$old_out" 'command not found'
 done
 
+export TICK_DEADLINE_SEC=1200 TICK_POOL_WAIT=300
 PD="$W/pd-mirror/HIMMEL"; mkdir -p "$PD"
 for n in 901 902 904; do sed 's/fixVersions: \[\]/fixVersions: ["v1.1.3"]/' "$OW/HIMMEL-$n.md" > "$PD/HIMMEL-$n.md"; done
 printf 'v1.1.3\tfalse\t\n' > "$W/pd-mirror/HIMMEL.versions.tsv"
@@ -201,16 +202,26 @@ if [ -n "$_TIMEOUT_BIN" ]; then
     for f in "$real_scripts"/*; do [ "${f##*/}" = handover ] || ln -s "$f" "$sk/${f##*/}"; done
     for f in "$real_scripts"/handover/*; do [ "${f##*/}" = chief-kit ] || ln -s "$f" "$sk/handover/${f##*/}"; done
     for f in "$HERE"/*; do [ "${f##*/}" = next-dispatchable.sh ] || ln -s "$f" "$sk/handover/chief-kit/${f##*/}"; done
-    printf '#!/usr/bin/env bash\ncase " $* " in *" --dispositions "*) sleep 8 ;; esac\nexec bash %q "$@"\n' "$HERE/next-dispatchable.sh" > "$sk/handover/chief-kit/next-dispatchable.sh"
-    pd_slow() { NEXT_DISPATCH_MIRROR="$PD" NEXT_DISPATCH_GH_CMD="$W/ow-gh" NEXT_DISPATCH_CLASSIFY_CMD="$W/pd-classify" OW_PR_ROWS='4001\tfix: ['"$KP"'-901] x\tfix/'"$kp"'-901-x\n' TICK_POOL_WAIT=1 TICK_STATE_DIR="$W/pd-slow-state" TOKEN='' "$_TIMEOUT_BIN" -k 2 6 bash "$sk/handover/chief-kit/tick.sh" --doc "$pd_doc" 2>/dev/null; }
+    pool_ev="$W/pool-ev"; mkdir -p "$pool_ev/bin"; : > "$pool_ev/hold"
+    # shellcheck disable=SC2016  # the stub's own $vars expand when it runs, not here
+    printf '#!/usr/bin/env bash\ncase " $* " in *" --dispositions "*) : > %q; n=0; while [ -e %q ] && [ "$n" -lt 3000 ]; do sleep 0.1; n=$((n+1)); done ;; esac\nexec bash %q "$@"\n' "$pool_ev/started" "$pool_ev/hold" "$HERE/next-dispatchable.sh" > "$sk/handover/chief-kit/next-dispatchable.sh"
+    # shellcheck disable=SC2016  # the stub's own $vars expand when it runs, not here
+    printf '#!/usr/bin/env bash\n[ "$1" != 0.25 ] || echo poll >> %q\nexec %q "$@"\n' "$pool_ev/polls" "$(command -v sleep)" > "$pool_ev/bin/sleep"
+    chmod +x "$pool_ev/bin/sleep"
+    pd_slow() { NEXT_DISPATCH_MIRROR="$PD" NEXT_DISPATCH_GH_CMD="$W/ow-gh" NEXT_DISPATCH_CLASSIFY_CMD="$W/pd-classify" OW_PR_ROWS='4001\tfix: ['"$KP"'-901] x\tfix/'"$kp"'-901-x\n' TICK_POOL_WAIT=1 TICK_SECTION_WAIT=0 TICK_STATE_DIR="$W/pd-slow-state" TOKEN='' PATH="$pool_ev/bin:$PATH" "$_TIMEOUT_BIN" -k 2 120 bash "$sk/handover/chief-kit/tick.sh" --doc "$pd_doc" 2>/dev/null; }
     pd_slow_out="$(pd_slow)"; pd_rc=$?
-    [ "$pd_rc" -eq 0 ] && pass 'a slow pool snapshot never holds the tick past its budget' || fail "a slow pool snapshot held the tick past its 6 s budget (rc $pd_rc)"
+    [ "$pd_rc" -eq 0 ] && pass 'a slow pool snapshot never holds the tick past its budget' || fail "a slow pool snapshot held the tick until the 120 s ceiling (rc $pd_rc)"
+    pd_polls="$(grep -c poll "$pool_ev/polls" 2>/dev/null)"
+    if [ "${pd_polls:-0}" -ge 1 ] && [ "$pd_polls" -le 4 ]; then pass 'the tick polls a running snapshot for its 1 s TICK_POOL_WAIT and no longer'; else fail "the tick polled a running snapshot ${pd_polls:-0} times at 0.25 s, want 1 to 4 for a 1 s pool wait"; fi
     contains 'the tick reads pool=? until the slow snapshot lands' "$pd_slow_out" ' pool=? '
-    for _ in $(seq 1 40); do [ -z "$(find "$W/pd-slow-state" -name 'tick-pool-*.rows' 2>/dev/null)" ] || break; sleep 0.5; done
+    for _ in $(seq 1 1200); do [ ! -e "$pool_ev/started" ] || break; sleep 0.1; done
+    same 'the snapshot was started and had written no rows when the tick returned' "$([ -e "$pool_ev/started" ] && echo started) $(find "$W/pd-slow-state" -name 'tick-pool-*.rows' 2>/dev/null | wc -l | tr -d ' ')" 'started 0'
+    rm -f "$pool_ev/hold"
+    for l in "$W/pd-slow-state"/tick-pool-*.lock; do [ ! -e "$l" ] || flock -w 120 "$l" true; done
     contains 'the next tick counts from the finished snapshot' "$(pd_slow)" ' pool=3/1/2/1 '
     # shellcheck disable=SC2016  # the wrapper's own $vars expand when it runs, not here
     printf '#!/usr/bin/env bash\ncase " $* " in *" --dispositions "*) [ -z "${SPIN:-}" ] || { %s; } ;; esac\nexec bash %q "$@"\n' "$spin9342" "$HERE/next-dispatchable.sh" > "$sk/handover/chief-kit/next-dispatchable.sh"
-    pd_cpu9342() { rm -rf "$W/pd-cpu-state"; cpu9342 "$W/pd-cpu-line" env SPIN="$1" TOKEN= NEXT_DISPATCH_MIRROR="$PD" NEXT_DISPATCH_GH_CMD="$W/ow-gh" NEXT_DISPATCH_CLASSIFY_CMD="$W/pd-classify" OW_PR_ROWS='4001\tfix: ['"$KP"'-901] x\tfix/'"$kp"'-901-x\n' TICK_POOL_WAIT=30 TICK_STATE_DIR="$W/pd-cpu-state" bash "$sk/handover/chief-kit/tick.sh" --doc "$pd_doc"; }
+    pd_cpu9342() { rm -rf "$W/pd-cpu-state"; cpu9342 "$W/pd-cpu-line" env SPIN="$1" TOKEN= NEXT_DISPATCH_MIRROR="$PD" NEXT_DISPATCH_GH_CMD="$W/ow-gh" NEXT_DISPATCH_CLASSIFY_CMD="$W/pd-classify" OW_PR_ROWS='4001\tfix: ['"$KP"'-901] x\tfix/'"$kp"'-901-x\n' TICK_STATE_DIR="$W/pd-cpu-state" bash "$sk/handover/chief-kit/tick.sh" --doc "$pd_doc"; }
     pd_base9342="$(pd_cpu9342 '')"
     contains 'the control tick counts from the snapshot it waited for' "$(cat "$W/pd-cpu-line")" ' pool=3/1/2/1 '
     pd_spin9342="$(pd_cpu9342 1)"
