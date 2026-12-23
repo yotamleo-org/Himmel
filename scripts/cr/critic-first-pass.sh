@@ -17,7 +17,7 @@
 #      never called), exhausted credit or a bank that is not PROCEED; or a
 #      Claude critic (slug claude or a claude-* model) was asked for with no
 #      --provider and the merged critics registry has no row for it (dropped
-#      or absent). A clean no-op, no stdout, no score row; never a review verdict
+#      or absent), or the provider has no launcher. No stdout or score row, no verdict
 #  10  the claude-api launcher refused deterministically (its own rc 10): not
 #      retried, the launcher's stderr line stays last on stderr; like 1 to callers
 #
