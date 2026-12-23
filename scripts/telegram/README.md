@@ -472,7 +472,8 @@ which also host `luna_grow_bot` and its own `/grow` command):
 "groups": { "-5245475441": { "requireMention": true } }
 ```
 
-A group message in a `requireMention` group is dropped unless its text `@mentions` this bridge's own bot
+A group message in a `requireMention` group is dropped unless its text
+`@mentions` this bridge's own bot
 username (resolved at startup via `getMe`, retried every 60 s until it
 succeeds; no message-entities parsing, a plain case-insensitive regex over
 the text, which also accepts Telegram's `/cmd@botusername` command
@@ -514,7 +515,8 @@ Be precise about what the flag does and does not change:
   an anonymous post cannot distinguish you from a co-admin.
 
 **If the group also has a per-group `allowFrom`, the flag alone is not enough.**
-A non-empty per-group `allowFrom` restricts senders at INGEST, and the substituted `1087968824` is not your real id, so an
+A non-empty per-group `allowFrom` restricts senders at INGEST, and the
+substituted `1087968824` is not your real id, so an
 anonymous post is rejected there. That rejection is
 correct (the restriction is deliberate and this flag must not quietly undo it),
 but it means a restrictively-configured group still loses anonymous posts
