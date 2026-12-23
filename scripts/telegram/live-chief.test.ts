@@ -173,6 +173,14 @@ describe("routing follows the live chief", () => {
     expect(sent).toEqual([OLD, NEW]);
   });
 
+  test("the copy for the successor is never copied again", async () => {
+    const r = root(); const { cli } = fakeT3([thread(OLD, { pinned: true }), thread(NEW)]);
+    await refreshLiveChief(r, cli);
+    const sent: string[] = [];
+    await route(r, cli, async (to) => { sent.push(to); return { ok: true, detail: "", retired: true }; }, plain("hi"));
+    expect(sent).toEqual([OLD, NEW]);
+  });
+
   test("a pointer of another project is not used", async () => {
     const r = root(); const { cli } = fakeT3([thread(OLD)]);
     await refreshLiveChief(r, cli);

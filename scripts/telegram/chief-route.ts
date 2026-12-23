@@ -484,12 +484,12 @@ export async function routeToConsole(
     const bound = await bindAsk(root, msg, [thread, ...aliases]);
     const unnote = await noteLastLine(root, thread, msg.chat_id, msg.message_id);
     const sent = await t3Send(thread, `[telegram from=${msg.from} chat=${msg.chat_id}${tag}${bound.tag}] ${foldLine(body)}`);
-    const done = async () => {
-      if (sent.retired && cli) later(root, async () => {
+    const done = async (copy = false) => {
+      if (sent.retired && cli && !copy) later(root, async () => {
         const next = await refreshLiveChief(root, cli, thread);
         if (!next) return;
         const out = await sendTo(next.thread, next.name, body);
-        await (out.sent.ok ? out.done() : out.failed());
+        await (out.sent.ok ? out.done(true) : out.failed());
       });
       await noteScopeAsk(root, msg.chat_id, thread, body);
       try { await bound.close(); } catch (e) { console.error(`[chief-route] ask not closed: ${e instanceof Error ? e.message : e}`); }
