@@ -10,7 +10,7 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 src="$PWD"
 [ -f "$src/scripts/ci/run-shell-tests.sh" ] || fail "run-shell-tests.sh missing from the checkout"
 w="$(mktemp -d "${TMPDIR:?}/ev-13296.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, under its own TMPDIR
-trap 'rm -rf "$w"' EXIT
+trap ': >"$w/holder.go"; : >"$w/five.go"; wait; rm -rf "$w"' EXIT
 mkdir -p "$w/fix" || fail "fixture folder"
 printf 'sleep 2\n' >"$w/fix/test-slow.sh"
 
@@ -25,6 +25,8 @@ waiter() { bash -c '. "$1"; suite_sem_acquire_ranked suite hint "$2" || exit; : 
 until_true() { local i=0; while [ "$i" -lt 300 ]; do "$@" && return 0; sleep 0.1; i=$((i + 1)); done; return 1; }
 # shellcheck disable=SC2329  # invoked through until_true
 has_ticket() { compgen -G "$w/sem/queue/t.$1.*" >/dev/null; }
+# shellcheck disable=SC2329  # invoked through until_true
+two_queued() { [ "$(compgen -G "$w/sem/queue/t.*" | wc -l)" -ge 2 ]; }
 bad=""
 
 SUITE_LOCK_WAIT=60 waiter 0 "$w/holder.got" "$w/holder.go" &
@@ -38,10 +40,9 @@ echo "no wait budget, slot held: exit $rc"
 SUITE_LOCK_WAIT=60 waiter 5 "$w/five.got" "$w/five.go" &
 five=$!
 until_true has_ticket 5 || fail "the rank 5 waiter never queued"
-SUITE_FINAL_CHECK=1 HIMMEL_SUITE_SLOT_POLL=15 SUITE_LOCK_WAIT=60 runner &
+SUITE_FINAL_CHECK=1 SUITE_LOCK_WAIT=60 runner &
 batch=$!
-until_true compgen -G "$w/lock*" >/dev/null || fail "the batch never started"
-sleep 3
+until_true two_queued || fail "the batch never queued"
 : >"$w/holder.go"
 first=""
 for _ in $(seq 1 400); do
@@ -51,7 +52,8 @@ for _ in $(seq 1 400); do
 done
 : >"$w/five.go"
 wait "$batch"; rc=$?
-wait "$holder" "$five"
+wait "$holder" || bad="$bad holder"
+wait "$five" && [ -e "$w/five.got" ] || bad="$bad rank-5-never-granted"
 echo "first grant after the release: ${first:-nobody}; batch exit $rc"
 [ "$first" = batch ] && [ "$rc" -eq 0 ] || bad="$bad order"
 

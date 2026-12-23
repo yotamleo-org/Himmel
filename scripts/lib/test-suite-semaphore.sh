@@ -1958,7 +1958,7 @@ rs_run() {
         TMPDIR="$SCRATCH" HIMMEL_RUNTIME_PREFLIGHT=0 "$@" \
         bash "$RUNNER" "$RS_FIX" </dev/null >"$RB/rs.out" 2>&1
 }
-rs_locked() { compgen -G "$RB/lock*" >/dev/null; }
+rs_two_queued() { [ "$(rq_ticket_names | grep -c .)" -ge 2 ]; }
 rs_label() { sed -n 's/^label=//p' "$SEM/slot-1/owner" 2>/dev/null; }
 rs_first() { rq_acquired W || [ "$(rs_label)" = run-shell-tests ]; }
 
@@ -1967,11 +1967,10 @@ rs_order_row() {
     rq_new "runner order"
     rq_hold
     rq_enq W 5 ''
-    rs_run SUITE_FINAL_CHECK=1 SUITE_LOCK_WAIT=60 HIMMEL_SUITE_SLOT_POLL=15 &
+    rs_run SUITE_FINAL_CHECK=1 SUITE_LOCK_WAIT=60 &
     rs=$!
     BG_PIDS="$BG_PIDS $rs"
-    rq_until rs_locked
-    sleep 3
+    rq_until rs_two_queued
     rq_release H
     rq_until rs_first
     rq_acquired W || first=runner
