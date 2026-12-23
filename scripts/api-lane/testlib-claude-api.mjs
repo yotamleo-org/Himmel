@@ -1,5 +1,6 @@
 // Shared set-up for the claude-api*.test.mjs files: the launcher fixtures, a
 // dummy key and a stub claude only: no provider call, no real credential.
+// billed-exempt: every launcher run here uses a stub claude binary and a dummy key
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -7,6 +8,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { tmpdir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import supportedModels from '../lib/supported-models.cjs';
 import { fixtureEntrypoint } from './station-fallback.test.mjs';
 
 export const PROC = { skip: !existsSync('/proc/self/stat') && 'managed-fleet runtime needs /proc' };
@@ -105,10 +107,10 @@ export function fixture() {
     CADENCE_USAGE_CACHE: join(dir, 'native-cache.json'),
     HIMMEL_API_FALLBACK: 'off', HIMMEL_API_ALERT_CMD: paths.alert, HIMMEL_API_ALERT_DIR: join(dir, 'alerts') };
   writeFileSync(env.CADENCE_USAGE_CACHE, JSON.stringify({ five_hour: { utilization: 100 }, seven_day: { utilization: 100 } }));
-  const models = JSON.parse(readFileSync(join(HIMMEL_REPO, 'scripts', 'models', 'supported-models.json'), 'utf8'));
+  const models = JSON.parse(readFileSync(join(HIMMEL_REPO, supportedModels.REPO_RELATIVE_PATH), 'utf8'));
   models.models.push({ id: 'm', family: 'fixture', line: 'fixture:m', version: null, status: 'current', priced: false });
   models.family_defaults.fixture = 'm';
-  env.SUPPORTED_MODELS_FILE = join(dir, 'supported-models.json');
+  env.SUPPORTED_MODELS_FILE = join(dir, 'models-fixture.json');
   writeFileSync(env.SUPPORTED_MODELS_FILE, JSON.stringify(models));
   const good =['-p', 'say hi', '--model', 'claude-haiku-5-5', '--permission-mode', 'plan', '--max-budget-usd', '0.10'];
   const run = (args = good, extra = {}, opts = {}) => {
