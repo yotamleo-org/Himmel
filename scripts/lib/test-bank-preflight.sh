@@ -1337,4 +1337,10 @@ check "13097: a T3 Code reading of an exhausted five_hour is SKIPPED-BANK" SKIPP
 check "13097: a T3 Code reading of an exhausted seven_day is SKIPPED-BANK" SKIPPED-BANK "$(t3_verdict 30 100 120)"
 check "13097: a T3 Code reading past the age limit stays BANK-STALE" BANK-STALE "$(t3_verdict 30 40 3600)"
 
+printf '%s\n' '#!/usr/bin/env bash' 'echo "WARN usage-cache-producer: usage fetch failed (claude-usage-probe: spawn failed: EPERM); keeping previous cache" >&2' > "$W/producer-warns.sh"
+printf '%s' "$(stamp_account "$(fx 10 20 "$(date +%s)" "")")" > "$W/warn.json"
+CADENCE_USAGE_CACHE="$W/warn.json" CADENCE_USAGE_PRODUCER="$W/producer-warns.sh" CADENCE_USAGE_LEDGER="$W/ledger.jsonl" FLEET_PS_CMD="$NO_FLEET" \
+  bash "$SUT" </dev/null >/dev/null 2>"$W/warn.err"
+check "13036: the usage probe's failure reason reaches the preflight's stderr" "1" "$(grep -c 'spawn failed: EPERM' "$W/warn.err")"
+
 echo "passed=$PASS failed=$FAIL"; [ "$FAIL" -eq 0 ]

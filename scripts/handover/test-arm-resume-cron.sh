@@ -695,6 +695,43 @@ if cmp -s "$ARM" "$TMP/cs-mut/scripts/handover/arm-resume.sh"; then echo "FAIL C
 cs_tree_fire mut "$TMP/cs-mut"
 assert_eq "CS3 mutation (ii): without the [ -r ] guard the deleted-wrapper row goes RED (claude never runs)" "0" "$(cs_runs)"
 
+TCC="$TMP/tcc"; mkdir -p "$TCC"
+TCC_FLAG="$TMP/tcc-deny-write"; rm -f "$TCC_FLAG"
+cat > "$TCC/crontab" <<CRONEOF
+#!/bin/sh
+case "\$1" in
+  -l) if [ -s "$CRON_STORE" ]; then cat "$CRON_STORE"; exit 0; else exit 1; fi ;;
+  -)  if [ -e "$TCC_FLAG" ]; then cat >/dev/null; echo "crontab: Operation not permitted" >&2; exit 1; fi; cat > "$CRON_STORE" ;;
+  *)  exit 0 ;;
+esac
+CRONEOF
+chmod +x "$TCC/crontab"
+: > "$CRON_STORE"; rm -f "$TMP/claude-invoked"
+TCC_RUNNERS="$TMP/tcc-arm-runners"
+HO_T=$(make_handover)
+tcc_arm() {
+    FLEET_CAP_OK=1 ARM_WITH_LIVE_WORKERS=1 env PATH="$TCC:$MACBIN:$PATH" OSTYPE="darwin23" ARM_TERMINAL_APP=none ARM_RUNNER_DIR="$TCC_RUNNERS" bash "$ARM" --time "$(future_time)" --handover "$HO_T" >/dev/null 2>&1
+}
+tcc_fire() { env PATH="$TCC:$PATH" HIMMEL_FLOW_RUNS_LEDGER="$HIMMEL_FLOW_RUNS_LEDGER" /bin/sh "$TCC_RUNNERS/$TCC_TASK.sh" 2>&1; }
+tcc_runs() { grep -c STUB-CLAUDE-INVOKED "$TMP/claude-invoked" 2>/dev/null || true; }
+tcc_arm
+assert_rc "t: PRECONDITION the arm succeeds" 0 "$?"
+TCC_TASK=$(task_name_from_entry "$(grep -F '# HIMMEL-Resume-' "$CRON_STORE" | head -1)")
+touch "$TCC_FLAG"
+tcc_out=$(tcc_fire)
+assert_eq "t: the first fire launches even when the entry cannot be removed" "1" "$(tcc_runs)"
+assert_contains "t: the failed removal is reported" "could not remove" "$tcc_out"
+assert_contains "t: the failed removal is recorded in the arm log" "could not remove" "$(cat "$ARM_RESUME_LOG_DIR/$TCC_TASK.log" 2>/dev/null)"
+tcc_out=$(tcc_fire)
+assert_eq "t: the next day's fire does not launch again" "1" "$(tcc_runs)"
+assert_contains "t: the refused re-launch says why" "already fired" "$tcc_out"
+rm -f "$TCC_FLAG"
+: > "$CRON_STORE"
+tcc_arm
+assert_rc "t: PRECONDITION the same handover re-arms" 0 "$?"
+tcc_fire >/dev/null
+assert_eq "t: a re-arm launches again" "2" "$(tcc_runs)"
+
 if [ "$FAILED" -gt 0 ]; then
     echo "---"
     echo "FAIL $FAILED case(s)"
