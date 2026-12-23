@@ -83,6 +83,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllEnvs();
   process.exitCode = undefined;
+  rmSync(root, { recursive: true, force: true });
 });
 
 type Held = Map<string, string[]>;
@@ -186,7 +187,7 @@ describe.skipIf(process.platform !== 'linux')('jira release from a test on the s
   });
 
   it('refuses a key mint at the declare call site once the state dir clears the write door', async () => {
-    vi.stubEnv('HIMMEL_RELEASE_STATE_DIR', mkdtempSync(join(tmpdir(), 'release-cli-state-')));
+    vi.stubEnv('HIMMEL_RELEASE_STATE_DIR', mkdtempSync(join(root, 'release-cli-state-')));
     await expect(run('operator', 'declare', 'R1', '--versions', 'v1', '--decision', '1', '--verbatim-file', join(root, 'verbatim.txt')))
       .rejects.toThrow('release operator declare: refused, nothing was written');
     expect(existsSync(join(root, 'keys'))).toBe(false);
