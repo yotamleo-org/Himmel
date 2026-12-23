@@ -141,7 +141,7 @@ go_head_nogo() {
     local LC_ALL=C qids q sset t oldest="" named="" rf cf frc tmpd hl
     qids=$(go_pr_qids "$1" "$2" "$4") || { printf '%s\n' "$qids"; return 2; }
     [ -n "$qids" ] || { go_nogo_after "$1" "$2" "$3" "$4"; return; }
-    tmpd=$(mktemp -d "${TMPDIR:-/tmp}/go-head-nogo.XXXXXX") || { printf 'cannot make a scratch directory to read the verdicts of PR %s\n' "$2"; return 2; }  # prim-ok: a sourced lib for go.sh and merge-on-green.sh, neither of which loads prim.sh
+    tmpd=$(mktemp -d -t go-head-nogo.XXXXXX) || { printf 'cannot make a scratch directory to read the verdicts of PR %s\n' "$2"; return 2; }  # prim-ok: a sourced lib for go.sh and merge-on-green.sh, neither of which loads prim.sh
     while IFS= read -r q; do
         [ -n "$q" ] || continue
         if ! mkdir "$tmpd/$q"; then rm -rf "$tmpd"; printf 'cannot stage the verdicts of %s\n' "$q"; return 2; fi

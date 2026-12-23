@@ -175,7 +175,8 @@ GANCHOR="$ROOT/g4-anchor"; mkdir -p "$GANCHOR/scripts/lib"
 git -C "$GANCHOR" init -q
 git -C "$GANCHOR" remote add origin https://github.com/o/r.git
 gate() {
-    USER_SLUG=u HIMMEL_REPO="$GANCHOR" bash -c 'unset -f go_gate 2>/dev/null || true; . "$1"; go_gate "$2" "$3" "$4" "$5"' _ "$GO_GATE_SRC" "$1" "$2" "$GROOT" "${3:-o/r}"
+    local -x USER_SLUG=u HIMMEL_REPO="$GANCHOR"
+    bash -c 'unset -f go_gate 2>/dev/null || true; . "$1"; go_gate "$2" "$3" "$4" "$5"' _ "$GO_GATE_SRC" "$1" "$2" "$GROOT" "${3:-o/r}"
 }
 
 printf 'pr=%s\nhead=%s\nby=worker\nat=2026-09-24T00:00:00Z\n' 91 "$SHA" > "$GROOT/.locks/go/91.$SHA"
