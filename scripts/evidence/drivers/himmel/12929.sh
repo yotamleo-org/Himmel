@@ -27,7 +27,7 @@ if [ -f "$repo/scripts/t3/lib/profile-skills.sh" ]; then
 fi
 export HOME="$w/home" T3CODE_HOME="$w/t3"
 cd "$t" || fail "no scratch tree"
-step() { "$@" >"$w/out" 2>"$w/err" || { cat "$w/err"; fail "$* exited non-zero"; }; }
+step() { "$@" >"$w/out" 2>"$w/err" || { sed "s|$w|scratch|g" "$w/err"; fail "$* exited non-zero"; }; }
 
 echo "1. profile-matrix.mjs --check"
 step node scripts/lanes/profile-matrix.mjs --check
