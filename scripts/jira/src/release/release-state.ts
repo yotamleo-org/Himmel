@@ -1,5 +1,5 @@
 import { appendChain, type Chain } from './ledger.js';
-import { type Admission } from '../commands/admissions-ledger.js';
+import { type Admission, readAdmissionsTolerant } from '../commands/admissions-ledger.js';
 import { terminalOf, unknownState, type ReleaseState } from './reducer.js';
 import { decisionDrift, decisionStatus, type StatusRow } from './decision-drift.js';
 import { asksOperator } from './operator-work.js';
@@ -186,7 +186,7 @@ export function state(ctx: Ctx): StateOut {
   }
   const { listed: _listed, ...lists } = reviewLists(l);
   const { mac: _m, ...leaseOut } = lease ?? ({} as Lease);
-  const wordsPending = wordsCandidates(l, admissionsOrNull() ?? [], ctx.now()).length;
+  const wordsPending = wordsCandidates(l, readAdmissionsTolerant(), ctx.now()).length;
   const unfinished = unfinishedOf(l.rulings, l.events.verified, l.operator.verified, ctx, mirror.issues, lease, l.decl.versions);
   return {
     ...s,
