@@ -603,7 +603,7 @@ refuses unless every one carries a supersedable cause; it renders each as `--sup
 judge's `write-verdict.sh` line. The writer refuses the GO if a named record's bytes changed since the brief, if its
 cause is not supersedable, if the qid holds another NO-GO at the head that the GO does not name, or if the GO's
 evidence does not name the qid; otherwise it signs one `supersedes:` header line per record. `go.sh --trust-reviewed`,
-the no-op carry (`go_noop_carry`, which auto-go runs too), the plain-GO and merge-time NO-GO read (`go_head_nogo`) and
+the no-op carry (`go_noop_carry`, which auto-go runs too), the plain-GO and merge-time NO-GO read (`go_head_nogo`, after `go_earlier_nogo` for the PR's other heads) and
 `cr-disposition.sh` skip a same-head NO-GO only when a newest real signed GO at that head names it, its bytes and
 cause still match and it is strictly older than that GO; `go.sh` prints `go: NO-GO of <qid> (<name>) at <head8>
 superseded by <qid> (written <t>)`. No GO supersedes a NO-GO it does not name, and a GO written later is not one that
