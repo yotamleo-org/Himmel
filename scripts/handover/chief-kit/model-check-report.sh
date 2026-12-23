@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Worker-run, optional evidence for a lock/succession PR; never a GO or a substitute for review.
+# Worker-run evidence for a PR that changes a modelled source; never a GO or a substitute for review.
 # Prepared models and the pinned upstream /statechart compiler stay outside this repo.
 # Exit: 0 bounded checks hold; 1 counterexample; 2 error/incomplete; 3 Java absent (off).
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../.." && pwd)"
 usage() {
-    echo 'usage: model-check-report.sh <pr> <queue-lock|succession-tracker> <spec.tla> <view.mjs>' >&2
+    echo 'usage: model-check-report.sh <pr> <queue-lock|succession-tracker|model-id> <spec.tla> <view.mjs>' >&2
     exit 2
 }
 error() { printf 'model-check-report: %s\n' "$*" >&2; exit 2; }
@@ -34,11 +34,43 @@ git_env_scrub
 [ "$#" -eq 4 ] || usage
 pr="$1"; target="$2"; spec="$3"; view="$4"
 case "$pr" in ''|0|*[!0-9]*) usage ;; esac
+registry_path=scripts/qa/model-registry.json
+model_id=''
 case "$target" in
     queue-lock) source_path=scripts/handover/queue-lock.sh ;;
     succession-tracker) source_path=scripts/handover/chief-kit/succession-tracker.sh ;;
-    *) usage ;;
+    *) model_id="$target"; source_path='' ;;
 esac
+head=''
+read_pr() {
+    local fields=headRefOid,files
+    [ -z "$model_id" ] || fields=headRefOid,baseRefOid,files
+    GH_READ_BIN="$HERE/../../lib/gh-read.sh"
+    [ -f "$GH_READ_BIN" ] || GH_READ_BIN=gh
+    if [ "$GH_READ_BIN" != gh ]; then
+        # shellcheck source=/dev/null
+        . "$GH_READ_BIN"
+        gh_read_init
+    fi
+    metadata="$(timeout -k 5s 30s "$GH_READ_BIN" pr view "$pr" --json "$fields")" || error 'cannot read PR head and files'
+    head="$(printf '%s' "$metadata" | jq -er '.headRefOid | select(test("^[0-9a-f]{40}$"))')" || error 'invalid PR head'
+}
+touches_source() {
+    printf '%s' "$metadata" | jq -e --arg s "$source_path" '($s | split("\n")) as $want | .files | any(.path as $p | $want | index($p))' >/dev/null ||
+        error "PR does not touch $(printf '%s' "$source_path" | tr '\n' ' ')"
+}
+if [ -n "$model_id" ]; then
+    for cmd in timeout jq gh; do command -v "$cmd" >/dev/null || error "missing $cmd"; done
+    read_pr
+    registry="$(git show "$head:$registry_path")" || error "cannot read $registry_path at PR head $head; chief must make the head object available first"
+    ids="$(printf '%s' "$registry" | jq -er '[.models[].id] | join(" ")')" || error 'unreadable model registry at PR head'
+    source_path="$(printf '%s' "$registry" | jq -r --arg id "$model_id" '.models[] | select(.id == $id) | .synced.blobs[].path')" || error 'unreadable model registry at PR head'
+    [ -n "$source_path" ] || error "unknown target $model_id; use queue-lock, succession-tracker or a registered model id: $ids"
+    while IFS= read -r p; do
+        case "/$p/" in //*|*/../*|*/./*) error "unsafe source path in the model registry: $p" ;; esac
+    done <<< "$source_path"
+    touches_source
+fi
 java="$(command -v "${JAVA:-java}")" || java=""
 if [ -z "$java" ] || [ ! -x "$java" ]; then
     echo 'model-check-report: not run; optional Java is absent. Install OpenJDK 21 (Ubuntu: sudo apt install openjdk-21-jre-headless; Arch: sudo pacman -S jre21-openjdk), then retry. No automatic install.' >&2
@@ -102,17 +134,11 @@ load_dotenv --root "$(_load_dotenv_primary_for "$REPO")" HANDOVER_DIR USER_SLUG 
 root="$(handover_root)" || error 'cannot resolve handover root'
 slug="$(user_slug)" || error 'cannot resolve user slug'
 case "$slug" in ''|.|..|*[!A-Za-z0-9_.-]*) error 'unsafe user slug' ;; esac
-GH_READ_BIN="$HERE/../../lib/gh-read.sh"
-[ -f "$GH_READ_BIN" ] || GH_READ_BIN=gh
-if [ "$GH_READ_BIN" != gh ]; then
-    # shellcheck source=/dev/null
-    . "$GH_READ_BIN"
-    gh_read_init
+if [ -z "$head" ]; then
+    read_pr
+    touches_source
+    git show "$head:$source_path" > "$work/source.sh" || error 'PR head object unavailable; chief must make it available first'
 fi
-metadata="$(timeout -k 5s 30s "$GH_READ_BIN" pr view "$pr" --json headRefOid,files)" || error 'cannot read PR head and files'
-head="$(printf '%s' "$metadata" | jq -er '.headRefOid | select(test("^[0-9a-f]{40}$"))')" || error 'invalid PR head'
-printf '%s' "$metadata" | jq -e --arg p "$source_path" '.files | any(.path == $p)' >/dev/null || error "PR does not touch $source_path"
-git show "$head:$source_path" > "$work/source.sh" || error 'PR head object unavailable; chief must make it available first'
 bucket="$root/$slug/himmel/model-check"
 p="$bucket"
 while [ "$p" != / ]; do [ ! -L "$p" ] || error "symlink output component: $p"; p="$(dirname "$p")"; done
@@ -123,8 +149,72 @@ mkdir "$run/inputs" || error 'cannot create input directory'
 cp "$spec" "$run/inputs/$(basename "$spec")" || error 'cannot snapshot model'
 cp "$cfg" "$run/inputs/$(basename "$cfg")" || error 'cannot snapshot config'
 cp "$view" "$run/inputs/view.mjs" || error 'cannot snapshot view'
-cp "$work/source.sh" "$run/inputs/source.sh" || error 'cannot snapshot source'
+if [ -z "$model_id" ]; then
+    cp "$work/source.sh" "$run/inputs/source.sh" || error 'cannot snapshot source'
+    source_label="$source_path"
+else
+    while IFS= read -r p; do
+        git cat-file -e "$head:$p" 2>/dev/null || continue
+        mkdir -p "$run/inputs/sources/$(dirname "$p")" || error 'cannot create source directory'
+        git show "$head:$p" > "$run/inputs/sources/$p" || error "cannot snapshot $p"
+    done <<< "$source_path"
+    source_label="$model_id: $(printf '%s' "$source_path" | tr '\n' ' ')"
+fi
 java="$(existing_file "$java")" || error 'cannot resolve Java executable'
+replay_verdict=''
+replay_note() {
+    local ids
+    git cat-file -e "$head:$registry_path" 2>/dev/null || return 0
+    ids="$(git show "$head:$registry_path" | jq -r --arg t "$target" '[.models[] | select(.report_target == $t) | .id] | join(", ")')" || return 0
+    [ -n "$ids" ] || return 0
+    printf '## Real-code replay\n\nNot run for the target %s. This is not a pass. Run the report with a model id: %s.\n\n' "$target" "$ids" > "$work/replay.md"
+}
+replay_model() {
+    local base result='' reason='' bundle=none meaning
+    replay_verdict=NOT-RUN
+    base="$(printf '%s' "$metadata" | jq -r '.baseRefOid // empty')"
+    if ! command -v node >/dev/null; then reason='node is not installed'
+    elif ! git cat-file -e "$base^{commit}" 2>/dev/null; then reason='the PR base commit is not available locally'
+    else
+        printf '%s\n' "$registry" > "$work/registry.json"
+        result="$(JAVA="$java" TLA2TOOLS="$work/tla2tools.jar" timeout -k 10s 1800s node "$HERE/../../qa/qa-model-replay.mjs" \
+            --repo "$REPO" --base "$base" --head "$head" --model "$model_id" --registry "$work/registry.json" \
+            --bucket "$root/$slug/himmel" --out "$work/replay" --json 2> "$run/replay.log")" || true
+        if reason="$(printf '%s' "$result" | jq -er '.models[0].reason | gsub("\\s+"; " ")' 2>> "$run/replay.log")"; then
+            replay_verdict="$(printf '%s' "$result" | jq -r '.models[0].verdict')"
+            cp -R "$work/replay/$model_id" "$run/replay" || error 'cannot retain the replay bundle'
+            bundle="$run/replay/bundle.json"
+        else
+            reason="the replay gave no result; see $run/replay.log"
+        fi
+    fi
+    case "$replay_verdict" in
+        CONFIRMED) meaning='A confirmed product failure on the real code.' ;;
+        CLEAR-BOUNDED) meaning='Clear only within the model bounds and the suites that ran.' ;;
+        PREEXISTING) meaning='The base breaks the same way, so this PR did not cause it. This is not a pass.' ;;
+        *) meaning='This is not a product failure. This is not a pass.' ;;
+    esac
+    {
+        printf '## Real-code replay\n\nModel: %s\nVerdict: %s\nReason: %s\nBundle: %s\nHead: %s\n%s\n' \
+            "$model_id" "$replay_verdict" "$reason" "$bundle" "$head" "$meaning"
+        printf '%s' "$metadata" | jq -e --arg p "$registry_path" '.files | any(.path == $p)' >/dev/null &&
+            printf 'This PR changes %s; the replay used the head copy, so check that change.\n' "$registry_path"
+        printf '\n'
+    } > "$work/replay.md"
+}
+add_replay() {
+    [ -s "$work/replay.md" ] || return 0
+    python3 -I - "$run/report.md" "$work/replay.md" "$replay_verdict" <<'REPLAY'
+import pathlib, sys
+report, section = map(pathlib.Path, sys.argv[1:3])
+text, added = report.read_text(), section.read_text()
+mark = '## Model configuration'
+text = text.replace(mark, added + mark, 1) if mark in text else text + '\n' + added
+if sys.argv[3] == 'CONFIRMED':
+    text = 'The real-code replay confirms a product failure.\n\n' + text
+report.write_text(text)
+REPLAY
+}
 limit="$(command -v timeout)" || error 'missing timeout'
 {
     printf '#!/usr/bin/env bash\nexec %q -k 5s 60s %q -Xmx512m -XX:ActiveProcessorCount=2 "$@"\n' "$limit" "$java"
@@ -134,12 +224,15 @@ rc=0
 JAVA="$work/java" TLA2TOOLS="$work/tla2tools.jar" timeout -k 10s 300s "$runner" \
     "$run/inputs/$(basename "$spec")" --config "$run/inputs/$(basename "$cfg")" \
     --view "$run/inputs/view.mjs" --out "$run/output" > "$run/runner.log" 2>&1 || rc=$?
+if [ -n "$model_id" ]; then replay_model; else replay_note; fi
 if [ "$rc" -gt 1 ] || [ ! -s "$run/output/report.md" ]; then
-    printf 'Model checking did not complete; no bug or shortest path can be ruled out.\n\nPR: #%s\nHead: %s\nTarget: %s\nStatechart tree SHA-256: %s\nRunner exit: %s\nSee runner.log.\n' "$pr" "$head" "$source_path" "$runner_sha" "$rc" > "$run/report.md"
+    printf 'Model checking did not complete; no bug or shortest path can be ruled out.\n\nPR: #%s\nHead: %s\nTarget: %s\nStatechart tree SHA-256: %s\nRunner exit: %s\nSee runner.log.\n' "$pr" "$head" "$source_label" "$runner_sha" "$rc" > "$run/report.md"
+    add_replay || error "cannot add the replay to $run/report.md"
     printf 'model-check-report: incomplete: %s\n' "$run/report.md" >&2
+    [ "$replay_verdict" != CONFIRMED ] || exit 1
     exit 2
 fi
-if ! python3 -I - "$run" "$pr" "$head" "$source_path" "$runner_sha" <<'PY'
+if ! python3 -I - "$run" "$pr" "$head" "$source_label" "$runner_sha" <<'PY'
 import pathlib, re, sys
 run, pr, head, target, runner_sha = sys.argv[1:]
 p = pathlib.Path(run)
@@ -169,6 +262,7 @@ PY
 then
     error "cannot format report; inspect $run/runner.log"
 fi
+add_replay || error "cannot add the replay to $run/report.md"
 chart=none
 if [ -s "$run/output/chart.mmd" ]; then
     cp "$run/output/chart.mmd" "$run/chart.mmd" || error 'cannot retain chart'
@@ -177,5 +271,8 @@ fi
 latest="$(timeout -k 5s 30s "$GH_READ_BIN" pr view "$pr" --json headRefOid --jq .headRefOid)" || error "cannot recheck PR head; report is not current: $run/report.md"
 [ "$latest" = "$head" ] || error "PR head changed; discard this stale report: $run/report.md"
 printf 'model-check-report: report=%s chart=%s head=%s exit=%s\n' "$run/report.md" "$chart" "$head" "$rc"
+[ -z "$replay_verdict" ] || printf 'model-check-report: replay=%s\n' "$replay_verdict"
+[ "$replay_verdict" != CONFIRMED ] || exit 1
 if grep -Eq '^Model checking is incomplete;|^## (Rules not checked|TLC stopped)' "$run/report.md"; then exit 2; fi
+if [ "$rc" -eq 0 ]; then case "$replay_verdict" in ''|CLEAR-BOUNDED) ;; *) exit 2 ;; esac; fi
 exit "$rc"

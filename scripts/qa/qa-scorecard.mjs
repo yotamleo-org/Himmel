@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 /*
 # standalone-cli: chief — score the blackbox checks from their ledger and the frozen benchmark
-usage: qa-scorecard.mjs --ledger <file> [--manifest <file>] [--since <utc time>] [--json]; exit 0 scored, 1 circuit breaker tripped, 2 error */
+usage: qa-scorecard.mjs [--ledger <file>, else $HIMMEL_QA_LEDGER, else .himmel/qa-ledger.jsonl in the home folder] [--manifest <file>] [--since <utc time>] [--json]; exit 0 scored, 1 circuit breaker tripped, 2 error */
 import { cli, fail, parseFlags } from './qa-lib.mjs';
 import { MANIFEST, incumbentOf, loadBenchmark } from './qa-benchmark.mjs';
-import { followDuplicates, readLedger } from './qa-ledger.mjs';
+import { followDuplicates, ledgerPath, readLedger } from './qa-ledger.mjs';
 
 export const BREAKER = { window_prs: 20, false_alerts: 2 };
 export const ENOUGH = { prs: 20, confirmed: 3 };
@@ -160,10 +160,9 @@ export function render(s) {
 
 await cli(import.meta, (argv) => {
   const o = parseFlags(argv, { value: ['ledger', 'manifest', 'since'], bool: ['json'] });
-  if (!o.ledger) fail('--ledger <file> is required');
   const since = o.since === undefined ? -Infinity : Date.parse(o.since);
   if (Number.isNaN(since)) fail('--since is not a time');
-  const rows = readLedger(o.ledger).filter((r) => r.kind !== 'qa-run' || Date.parse(r.started) >= since);
+  const rows = readLedger(ledgerPath(o.ledger)).filter((r) => r.kind !== 'qa-run' || Date.parse(r.started) >= since);
   const s = score(rows, loadBenchmark(o.manifest ?? MANIFEST));
   process.stdout.write(o.json ? `${JSON.stringify(s)}\n` : `${render(s)}\n`);
   return s.breaker.tripped ? 1 : 0;
