@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: Splitting the launcher's test file loses no case: the test runner lists every one of the 227 case names of the unsplit file, repeats included, from the claude-api*.test.mjs files, and the comparison fails when one case is removed from a copy.
 # verify: refactor
-# mutate: scripts/api-lane/claude-api-chain.test.mjs::const test = shard(nodeTest);
+# mutate: scripts/api-lane/testlib-claude-api.mjs::export const T = guardAcceptedScratchDir(
 # not-shown: the case bodies (run by test-claude-api.sh) and the run times; the listing swaps each body for a no-op (https://nodejs.org/api/module.html#moduleregisterhooksoptions)
 set -u
 
