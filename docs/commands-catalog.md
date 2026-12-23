@@ -100,7 +100,8 @@ and their rows are paraphrased one-liners rather than verbatim frontmatter
 > **Not itemized: `marketplace/plugins/humanizer/skills/`**.
 > One vendored `blader/humanizer` skill, `disable-model-invocation: true`
 > (`/humanizer`): typed by the operator, no `commands/` directory, on in no
-> profile. See
+> profile. Its pattern catalog is in three `references/` files the skill reads on
+> demand. See
 > [marketplace/plugins/humanizer/README.md](../marketplace/plugins/humanizer/README.md).
 
 > **Not itemized: `marketplace/plugins/shadcn-mcp/skills/`**.

@@ -198,9 +198,17 @@ function readWindow(a) {
   return `${read}\n`;
 }
 
+function planAndRead(a) {
+  const planned = plan(a);
+  writeFileSync(a.files, planned);
+  const legacy = planned.split('\n').some((l) => l.split('\t')[3] === '1');
+  return legacy ? 'legacy\n' : readWindow(a);
+}
+
+const READ_ARGS = ['projects', 'units', 'files', 'pending', 'states', 'intervals', 'shim', 'out-states', 'out-keys', 'out-routes'];
 const COMMANDS = {
-  plan: [plan, ['names', 'states']],
-  read: [readWindow, ['projects', 'units', 'files', 'pending', 'states', 'intervals', 'shim', 'out-states', 'out-keys', 'out-routes']],
+  window: [planAndRead, ['names', ...READ_ARGS]],
+  read: [readWindow, READ_ARGS],
 };
 function main([command, ...argv]) {
   const [run, wanted] = COMMANDS[command] ?? [];

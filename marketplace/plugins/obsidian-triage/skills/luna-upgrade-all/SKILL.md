@@ -6,14 +6,14 @@ argument-hint: "[--roots <dir[,dir]>] [--registry <path>] [--template-dir <path>
 
 # luna-upgrade-all — multi-vault upgrade sweep
 
-You bring MULTIPLE existing luna-second-brain vaults up to the current himmel
+You bring multiple existing luna-second-brain vaults up to the current himmel
 template in one best-effort pass. The engine that does all the work is
 `scripts/luna-upgrade-all.sh` — this skill is the ergonomic
 **sweep → confirm → apply → (brainstorm-on-conflict)** surface around it.
-ALL discovery, classification, 3-way merge, conflict handling, backup/restore,
+All discovery, classification, 3-way merge, conflict handling, backup/restore,
 and fail-closed logic lives in `luna-upgrade-all.sh` (which in turn delegates
 all single-vault logic to `templates/luna-second-brain/scripts/upgrade.sh`).
-Do NOT reimplement any merge, backup, or classification logic here.
+Do not reimplement any merge, backup, or classification logic here.
 
 ## Invocation surfaces
 
@@ -85,8 +85,8 @@ If the sweep returns no vaults, tell the operator and stop — nothing to do.
 
 ## Step 2 — Confirm per vault
 
-For each vault in **`clean-upgrade`** or **`conflict`** state, CONFIRM with the
-operator before applying. Apply is ALWAYS per-vault operator-confirmed — this
+For each vault in **`clean-upgrade`** or **`conflict`** state, confirm with the
+operator before applying. Apply is always per-vault operator-confirmed — this
 is the load-bearing safety gate. Never batch-apply silently.
 
 Suggested prompt per vault:
@@ -94,7 +94,7 @@ Suggested prompt per vault:
 > Apply upgrade from vX.Y.Z → vA.B.C to `<vault-path>`? (y/n)
 
 Best-effort: if the operator declines a vault, skip it and continue to the next
-one — do NOT abort the whole sweep. If a vault is `dirty=true`, tell the
+one — do not abort the whole sweep. If a vault is `dirty=true`, tell the
 operator to commit or stash first and then re-run `/luna-upgrade-all`.
 
 ## Step 3 — Apply
@@ -140,13 +140,13 @@ Continue to the next vault.
 
 ### Signal: `PARTIAL\t<vault>`
 
-A write failure or `git merge-file` error — the stamp was NOT written (fail-closed).
+A write failure or `git merge-file` error — the stamp was not written (fail-closed).
 Non-`_CLAUDE.md` files may be partially written (idempotent on re-run).
 Surface the engine's full output verbatim and tell the operator:
 
 > Partial upgrade: a write or merge error occurred. The version stamp was not
 > written. Fix the underlying issue (check engine output above), then re-run.
-> Backup retained at `<dest>`. Do NOT use `restore` — that undoes a completed
+> Backup retained at `<dest>`. Do not use `restore` — that undoes a completed
 > upgrade, not a failed one; re-run `apply` after fixing.
 
 Continue to the next vault.
@@ -154,7 +154,7 @@ Continue to the next vault.
 ### Signal: `NEEDS-RECONCILE\t<vault>`
 
 Every other template-owned file was updated, but one or more files with local
-edits were withheld (no write failure) — the version stamp was NOT written, so
+edits were withheld (no write failure) — the version stamp was not written, so
 the vault still reads as update-available. This is not a failure and not
 `PARTIAL`: nothing is broken, the operator just has to decide per withheld file.
 Surface the engine's `LOCAL-EDIT` lines and tell the operator:
@@ -171,7 +171,7 @@ Continue to the next vault.
 The `_CLAUDE.md` 3-way merge could not auto-resolve. The engine left
 `_CLAUDE.md` untouched, the stamp unwritten, and wrote the conflict merge
 result to `<sidecar>` (`_CLAUDE.md.template-merge`). Proceed to Step 4
-(conflict-brainstorm layer) for this vault — do NOT continue to the next vault
+(conflict-brainstorm layer) for this vault — do not continue to the next vault
 yet.
 
 ## Step 4 — Conflict-brainstorm layer
@@ -200,14 +200,14 @@ your proposed merge. Ask for explicit confirmation:
 > I propose this merged `_CLAUDE.md` (diff above). Confirm to write, or paste
 > corrections.
 
-**NEVER auto-write the merge.** Wait for an explicit yes (or corrections, then
+**Never auto-write the merge.** Wait for an explicit yes (or corrections, then
 re-confirm).
 
 On confirmation, write the proposed `_CLAUDE.md` to `<vault>/_CLAUDE.md` and
-delete the sidecar `_CLAUDE.md.template-merge`. Do NOT write the stamp — the
+delete the sidecar `_CLAUDE.md.template-merge`. Do not write the stamp — the
 re-apply below does that.
 
-**If the vault is a git repo:** tell the operator to COMMIT the resolved
+**If the vault is a git repo:** tell the operator to commit the resolved
 `_CLAUDE.md` before re-applying, so the dirty-git precondition passes:
 
 > Conflict resolved. Because this vault is a git repo, commit the resolved
@@ -239,7 +239,7 @@ bash "$ENGINE" restore --vault "<vault-path>" [--from <UTC-ts>] [--list]
 - `--from <ts>` selects a specific backup by timestamp (from the `BACKUP\t<dest>` line or `--list`).
 - Without `--from`, selects the most recent backup whose manifest matches the vault's canonical path.
 
-Restore is the **undo-a-completed-upgrade** path. It is NOT the forward path
+Restore is the **undo-a-completed-upgrade** path. It is not the forward path
 after a `CONFLICT` or `PARTIAL` — those are still in-progress states; the
 operator resolves and re-applies.
 
@@ -249,7 +249,7 @@ Phase 1; the operator can inspect and remove old backups manually.
 
 ## Notes
 
-- **Build was autonomous; USE is interactive.** The confirms in Steps 2 and
+- **Build was autonomous; use is interactive.** The confirms in Steps 2 and
   4 are the load-bearing safety gates. The engine never auto-applies and never
   auto-resolves conflicts.
 - **Never touch user content.** The engine only enumerates template-owned files;

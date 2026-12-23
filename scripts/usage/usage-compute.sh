@@ -463,10 +463,12 @@ if [ -f "$RLEDGER" ]; then
         by_route: ($a | map({ key: .route_id, value: { rule, model, effort } }) | from_entries) }' "$RLEDGER" > "$WORK/rj-ledger.json" \
     || die "cannot read the route ledger $RLEDGER"
 fi
-{ cat "$RLAUNCH"/*.log 2>/dev/null || true; } | jq -Rn '[inputs | select(test("session_id=[0-9a-f-]{36}"))
+{ cat "$RLAUNCH"/*.log 2>/dev/null || true; } > "$WORK/rj-launch.log"
+echo '{}' > "$WORK/rj-launch.json"
+[ ! -s "$WORK/rj-launch.log" ] || jq -Rn '[inputs | select(test("session_id=[0-9a-f-]{36}"))
   | { sid: capture("session_id=(?<s>[0-9a-f-]{36})").s, route_id: (capture("route_id=(?<r>[0-9a-f]{12}|none)").r // "none"),
       asked_effort: (capture("asked_effort=(?<e>[a-z]+)").e // null), launched: (capture(" launched=(?<t>[0-9TZ:-]+)").t // null), model: (capture(" model=(?<m>[^ ]+)").m // null) }]
-  | reduce .[] as $r ({}; .[$r.sid] = $r)' > "$WORK/rj-launch.json" || die "cannot read the launch records in $RLAUNCH"
+  | reduce .[] as $r ({}; .[$r.sid] = $r)' "$WORK/rj-launch.log" > "$WORK/rj-launch.json" || die "cannot read the launch records in $RLAUNCH"
 : > "$WORK/pins.tsv"
 for p in "$RAGENTS"/*.md; do
   [ -f "$p" ] || continue
@@ -530,6 +532,8 @@ def mk($day; $tu; $call; $at; $src; $rid; $rule; $am; $ae; $pm; $eff):
         else mk($c.ts[0:10]; $c.id; "helper"; $at; "none"; "none"; null; null; null; null; $c.eff) end ) + $cnt )'
 
 route_window() {
+  : > "$WORK/rrows.jsonl"
+  [ -s "$WORK/routes.jsonl" ] || return 0
   # shellcheck disable=SC2016  # jq's own $vars
   jq -c --slurpfile led "$WORK/rj-ledger.json" --slurpfile launch "$WORK/rj-launch.json" --slurpfile pinsf "$WORK/rj-pins.json" \
     '$led[0] as $led | $launch[0] as $launch | $pinsf[0] as $pins | .session as $session | .first as $first | .top as $top | .calls as $calls | '"$ROUTE_ROWS_JQ" \
@@ -545,9 +549,11 @@ window_pass() { "$NODE" "$HERE/window-pass.mjs" "$@" 2> "$WORK/pass.err"; }
 pass_err() { head -c 1000 "$WORK/pass.err" | tr '\n' ' '; }
 build_window() {
   local win="$1" last="$2" day nu nread=0 u rel f tl key k j nrows rc
-  day="$(jq -r .day <<<"$win")"; nu="$(jq '.units | length' <<<"$win")"
-  jq -c '.units' <<<"$win" > "$WORK/wunits.json"; jq -c '.gone' <<<"$win" > "$WORK/wgone.json"
-  if jq -e 'any(.[]; .ukey == null)' "$WORK/wunits.json" >/dev/null; then
+  local head units gone unkeyed
+  head="$(jq -r '.day, (.units | length), any(.units[]; .ukey == null), (.units | tojson), (.gone | tojson)' <<<"$win")" || die "cannot read a planned window"
+  { IFS= read -r day; IFS= read -r nu; IFS= read -r unkeyed; IFS= read -r units; IFS= read -r gone; } <<<"$head"
+  printf '%s\n' "$units" > "$WORK/wunits.json"; printf '%s\n' "$gone" > "$WORK/wgone.json"
+  if [ "$unkeyed" = true ]; then
     : > "$WORK/ukeys.tsv"
     while IFS= read -r k; do
       tl="${k//[^A-Za-z0-9._-]/_}"
@@ -563,34 +569,39 @@ build_window() {
   while IFS=$'\t' read -r u rel; do
     tl="${rel//[^A-Za-z0-9._-]/_}"; printf '%s\t%s\t%s\n' "$u" "$rel" "${tl: -60}"
   done < <(jq -r '.[] | .unit as $u | .files[] | "\($u)\t\(.rel)"' "$WORK/wunits.json") > "$WORK/wnames.tsv"
-  if [ -s "$WORK/wnames.tsv" ]; then
-    window_pass plan --names "$WORK/wnames.tsv" --states "$PSTATE" > "$WORK/wfiles.tsv" || die "$(pass_err)"
-  fi
-  : > "$WORK/pending.txt"
-  while IFS= read -r u; do
-    k="$(jq -r --arg u "$u" '.[] | select(.unit == $u) | .ukey' "$WORK/wunits.json")"
-    [ -f "$EMDIR/$k.json" ] || continue
-    # shellcheck disable=SC2016  # jq's own $vars
-    if [ -n "$(jq -r --arg u "$u" --slurpfile wu "$WORK/wunits.json" '
-        ($wu[0][] | select(.unit == $u) | [.files[].rel | split("/") | last | sub("\\.jsonl$"; "")]) as $have
-        | [ .[] | fromjson | select(.calls != 0) | .session ] | unique | map(select(. as $s | $have | index($s) | not)) | .[]' "$EMDIR/$k.json")" ]; then
-      printf '%s\n' "$u" >> "$WORK/pending.txt"
-    fi
-  done < <(jq -Rr 'split("\t") | select(.[3] == "1") | .[0]' "$WORK/wfiles.tsv" | sort -u)
-  jq -nRc '[inputs]' "$WORK/pending.txt" > "$WORK/pending.json"
-  if [ -s "$WORK/pending.txt" ]; then
-    jq -c --slurpfile p "$WORK/pending.json" 'map(select(.unit as $u | $p[0] | index($u) | not))' "$WORK/wunits.json" > "$WORK/wunits.tmp" \
-      || die "cannot set the pending units aside in window $day"
-    mv "$WORK/wunits.tmp" "$WORK/wunits.json"
-    nu="$(jq 'length' "$WORK/wunits.json")"
-    echo "usage-compute: note: $(wc -l < "$WORK/pending.txt" | tr -d ' ') unit(s) pending in window $day: a transcript of an old-format state is gone, their rows stay as they were" >&2
-  fi
-
+  : > "$WORK/pending.txt"; echo '[]' > "$WORK/pending.json"
   rm -rf "$WORK/wst"; mkdir "$WORK/wst"; : > "$WORK/wkeys"; : > "$WORK/routes.jsonl"
   rm -rf "$WORK/shim"; mkdir -p "$WORK/shim"; : > "$WORK/wtable.md"; echo '[]' > "$WORK/unreadable.json"
+  local pass_args=(--projects "$PROJECTS" --units "$WORK/wunits.json" --files "$WORK/wfiles.tsv" --pending "$WORK/pending.txt" --states "$PSTATE"
+    --intervals "$WORK/intervals.json" --shim "$WORK/shim" --out-states "$WORK/wst" --out-keys "$WORK/wkeys" --out-routes "$WORK/routes.jsonl")
+  nread=""
+  if [ -s "$WORK/wnames.tsv" ]; then
+    nread="$(window_pass window --names "$WORK/wnames.tsv" "${pass_args[@]}")" || die "$(pass_err)"
+  fi
+  if [ "$nread" = legacy ]; then
+    while IFS= read -r u; do
+      k="$(jq -r --arg u "$u" '.[] | select(.unit == $u) | .ukey' "$WORK/wunits.json")"
+      [ -f "$EMDIR/$k.json" ] || continue
+      # shellcheck disable=SC2016  # jq's own $vars
+      if [ -n "$(jq -r --arg u "$u" --slurpfile wu "$WORK/wunits.json" '
+          ($wu[0][] | select(.unit == $u) | [.files[].rel | split("/") | last | sub("\\.jsonl$"; "")]) as $have
+          | [ .[] | fromjson | select(.calls != 0) | .session ] | unique | map(select(. as $s | $have | index($s) | not)) | .[]' "$EMDIR/$k.json")" ]; then
+        printf '%s\n' "$u" >> "$WORK/pending.txt"
+      fi
+    done < <(jq -Rr 'split("\t") | select(.[3] == "1") | .[0]' "$WORK/wfiles.tsv" | sort -u)
+    jq -nRc '[inputs]' "$WORK/pending.txt" > "$WORK/pending.json"
+    if [ -s "$WORK/pending.txt" ]; then
+      jq -c --slurpfile p "$WORK/pending.json" 'map(select(.unit as $u | $p[0] | index($u) | not))' "$WORK/wunits.json" > "$WORK/wunits.tmp" \
+        || die "cannot set the pending units aside in window $day"
+      mv "$WORK/wunits.tmp" "$WORK/wunits.json"
+      nu="$(jq 'length' "$WORK/wunits.json")"
+      echo "usage-compute: note: $(wc -l < "$WORK/pending.txt" | tr -d ' ') unit(s) pending in window $day: a transcript of an old-format state is gone, their rows stay as they were" >&2
+    fi
+  fi
   if [ "$nu" -gt 0 ]; then
-    nread="$(window_pass read --projects "$PROJECTS" --units "$WORK/wunits.json" --files "$WORK/wfiles.tsv" --pending "$WORK/pending.txt" --states "$PSTATE" \
-      --intervals "$WORK/intervals.json" --shim "$WORK/shim" --out-states "$WORK/wst" --out-keys "$WORK/wkeys" --out-routes "$WORK/routes.jsonl")" || die "$(pass_err)"
+    if [ -z "$nread" ] || [ "$nread" = legacy ]; then
+      nread="$(window_pass read "${pass_args[@]}")" || die "$(pass_err)"
+    fi
     BA_ARGS=("$WORK/shim")
     [ -z "$SINCE" ] || BA_ARGS+=(--since "$SINCE")
     rc=0
@@ -632,8 +643,10 @@ build_window() {
   [ ! -s "$WORK/pall.list" ] || xargs -0 cat < "$WORK/pall.list" > "$WORK/pall.jsonl" || die "cannot read the call states in window $day"
   : > "$WORK/em-parts"
   while IFS= read -r k; do [ ! -f "$EMDIR/$k.json" ] || printf '%s\0' "$EMDIR/$k.json"; done < <(jq -r '.[].ukey' "$WORK/wunits.json") > "$WORK/em.list"
-  [ ! -s "$WORK/em.list" ] || xargs -0 cat < "$WORK/em.list" > "$WORK/em-parts" || die "cannot read the emitted maps in window $day"
-  jq -sc 'add // {}' "$WORK/em-parts" > "$WORK/em.json" || die "cannot read the emitted maps in window $day"
+  if [ -s "$WORK/em.list" ]; then
+    xargs -0 cat < "$WORK/em.list" > "$WORK/em-parts" || die "cannot read the emitted maps in window $day"
+    jq -sc 'add // {}' "$WORK/em-parts" > "$WORK/em.json" || die "cannot read the emitted maps in window $day"
+  else echo '{}' > "$WORK/em.json"; fi
   jq -nc --slurpfile em "$WORK/em.json" "$PHASE_EMIT_JQ" "$WORK/pall.jsonl" > "$WORK/phase-out.json" \
     || die "cannot build the phase-cost rows in window $day"
   jq -c '.rows[]' "$WORK/phase-out.json" > "$WORK/wrows.jsonl"

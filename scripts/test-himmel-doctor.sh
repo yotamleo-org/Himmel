@@ -2706,6 +2706,69 @@ c143_out="$(c143_run HIMMEL_DOCTOR_STORE_SCAN_BUDGET=300)"
 if grepq "$c143_out" -F '100002 files' && ! grepq "$c143_out" -F 'partial'; then pass "C143 a scan within its cap counts all 100,002 files and is not partial"; else fail "C143 full -> $c143_out"; fi
 rm -r "$t"
 
+echo "== C146: the doctor flags a cronie.service sandbox that kills Node cron jobs =="
+t="$(mktemp -d -t himmel-doctor-c146.XXXXXX)" || { fail "C146: mktemp -d failed"; exit 1; }
+mkdir -p "$t/home" "$t/claude" "$t/mac"
+printf '#!/bin/sh\necho Darwin\n' > "$t/mac/uname"
+cat > "$t/systemctl" <<'EOF'
+#!/bin/sh
+d="$(dirname "$0")"
+printf '%s\n' "$*" >> "$d/calls"
+[ -f "$d/show" ] && cat "$d/show"
+EOF
+chmod +x "$t/mac/uname" "$t/systemctl"
+c146_show() { printf 'LoadState=%s\nMemoryDenyWriteExecute=%s\nPrivateTmp=%s\nProtectProc=%s\n' "$1" "$2" "$3" "${4:-default}" > "$t/show"; }
+c146_run() { env PATH="$FAKEBIN:$PATH" HIMMEL_DOCTOR_SYSTEMCTL="$t/systemctl" CLAUDE_DIR="$t/claude" HOME="$t/home" "$@" bash "$DOC" --root "$REPO_ROOT" --only C146 --no-color 2>&1; }
+c146_dir=/etc/systemd/system/cronie.service.d
+c146_fix="sudo mkdir -p $c146_dir && printf '[Service]\\nMemoryDenyWriteExecute=no\\nPrivateTmp=no\\nProtectProc=default\\n' | sudo tee $c146_dir/10-himmel-compat.conf && sudo systemctl daemon-reload && sudo systemctl restart cronie.service"
+for c146_ptmp in yes no; do
+    c146_show loaded yes "$c146_ptmp"
+    c146_out="$(c146_run)"; c146_rc=$?
+    if [ "$c146_rc" -eq 1 ] && grepq "$c146_out" -F 'FAIL C146-cronie-compat: cronie.service runs with MemoryDenyWriteExecute=yes' && grepq "$c146_out" -F "$c146_fix"; then pass "C146 MemoryDenyWriteExecute=yes, PrivateTmp=$c146_ptmp -> FAIL, exit 1, with the whole drop-in command"; else fail "C146 mdwe=yes ptmp=$c146_ptmp (rc=$c146_rc) -> $c146_out"; fi
+done
+c146_show loaded no yes
+c146_out="$(c146_run)"; c146_rc=$?
+if [ "$c146_rc" -eq 0 ] && grepq "$c146_out" -F 'WARN C146-cronie-compat: cronie.service runs with PrivateTmp=yes' && grepq "$c146_out" -F "$c146_fix"; then pass "C146 only PrivateTmp=yes -> WARN, exit 0, with the same drop-in command"; else fail "C146 warn (rc=$c146_rc) -> $c146_out"; fi
+c146_show loaded no no invisible
+c146_out="$(c146_run)"; c146_rc=$?
+if [ "$c146_rc" -eq 0 ] && grepq "$c146_out" -F 'WARN C146-cronie-compat: cronie.service runs with ProtectProc=invisible' && grepq "$c146_out" -F "$c146_fix"; then pass "C146 only ProtectProc=invisible -> WARN, exit 0, with the same drop-in command"; else fail "C146 protectproc (rc=$c146_rc) -> $c146_out"; fi
+for c146_pproc in noaccess ptraceable; do
+    c146_show loaded no no "$c146_pproc"
+    c146_out="$(c146_run)"; c146_rc=$?
+    if [ "$c146_rc" -eq 0 ] && grepq "$c146_out" -F "WARN C146-cronie-compat: cronie.service runs with ProtectProc=$c146_pproc" && grepq "$c146_out" -F "$c146_fix"; then pass "C146 ProtectProc=$c146_pproc -> WARN, not OK"; else fail "C146 $c146_pproc (rc=$c146_rc) -> $c146_out"; fi
+done
+c146_show loaded yes yes default
+c146_out="$(c146_run)"; c146_rc=$?
+if [ "$c146_rc" -eq 1 ] && grepq "$c146_out" -F 'FAIL C146-cronie-compat' && grepq "$c146_out" -F "$c146_fix"; then pass "C146 ProtectProc=default alone does not lift MemoryDenyWriteExecute=yes -> FAIL"; else fail "C146 protectproc-only drop-in (rc=$c146_rc) -> $c146_out"; fi
+c146_show loaded no no
+c146_out="$(c146_run)"; c146_rc=$?
+if [ "$c146_rc" -eq 0 ] && grepq "$c146_out" 'OK   C146-cronie-compat: .*MemoryDenyWriteExecute=no, PrivateTmp=no and ProtectProc=default'; then pass "C146 all three settings compatible -> OK"; else fail "C146 ok (rc=$c146_rc) -> $c146_out"; fi
+c146_show not-found yes yes
+c146_out="$(c146_run)"; c146_rc=$?
+if [ "$c146_rc" -eq 0 ] && grepq "$c146_out" -F 'OK   C146-cronie-compat: cronie.service is not loaded'; then pass "C146 cronie.service not loaded -> OK"; else fail "C146 not-found (rc=$c146_rc) -> $c146_out"; fi
+printf 'LoadState=loaded\nPrivateTmp=no\n' > "$t/show"
+c146_out="$(c146_run)"; c146_rc=$?
+if [ "$c146_rc" -eq 0 ] && grepq "$c146_out" -F 'INFO C146-cronie-compat' && ! grepq "$c146_out" 'OK   C146'; then pass "C146 a setting systemctl does not report -> INFO, not OK"; else fail "C146 no property (rc=$c146_rc) -> $c146_out"; fi
+printf 'LoadState=loaded\nMemoryDenyWriteExecute=no\nPrivateTmp=no\n' > "$t/show"
+c146_out="$(c146_run)"; c146_rc=$?
+if [ "$c146_rc" -eq 0 ] && grepq "$c146_out" -F 'INFO C146-cronie-compat' && ! grepq "$c146_out" 'OK   C146'; then pass "C146 ProtectProc not reported -> INFO, not OK"; else fail "C146 no ProtectProc (rc=$c146_rc) -> $c146_out"; fi
+rm "$t/show"
+c146_out="$(c146_run)"; c146_rc=$?
+if [ "$c146_rc" -eq 0 ] && grepq "$c146_out" -F 'INFO C146-cronie-compat' && ! grepq "$c146_out" 'OK   C146'; then pass "C146 systemctl that cannot answer -> INFO, not OK"; else fail "C146 unreadable (rc=$c146_rc) -> $c146_out"; fi
+if [ -s "$t/calls" ] && ! grep -qv '^show cronie.service ' "$t/calls"; then pass "C146 only ever runs systemctl show"; else fail "C146 systemctl calls -> $(cat "$t/calls" 2>&1)"; fi
+c146_show loaded yes yes
+c146_out="$(c146_run HIMMEL_DOCTOR_SYSTEMCTL="$t/no-such-systemctl")"; c146_rc=$?
+if [ "$c146_rc" -eq 0 ] && grepq "$c146_out" 'OK   C146-cronie-compat'; then pass "C146 a Linux host without systemctl -> OK"; else fail "C146 no systemctl (rc=$c146_rc) -> $c146_out"; fi
+: > "$t/calls"
+c146_out="$(c146_run PATH="$t/mac:$PATH")"; c146_rc=$?
+if [ "$c146_rc" -eq 0 ] && grepq "$c146_out" 'OK   C146-cronie-compat' && [ ! -s "$t/calls" ]; then pass "C146 macOS -> OK without running systemctl"; else fail "C146 macOS (rc=$c146_rc) -> $c146_out"; fi
+: > "$t/calls"
+c146_out="$(c146_run PATH="$t/mac:$PATH" HIMMEL_DOCTOR_CRONIE_FIXTURE="$t/show")"; c146_rc=$?
+if [ "$c146_rc" -eq 1 ] && grepq "$c146_out" -F 'FAIL C146-cronie-compat' && [ ! -s "$t/calls" ]; then pass "C146 HIMMEL_DOCTOR_CRONIE_FIXTURE -> judged from the file on any OS, without running systemctl"; else fail "C146 fixture (rc=$c146_rc) -> $c146_out"; fi
+c146_js="$(env PATH="$FAKEBIN:$PATH" HIMMEL_DOCTOR_SYSTEMCTL="$t/systemctl" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --root "$REPO_ROOT" --only C146 --json --no-color 2>/dev/null)"
+if [ "$(jq -r 'select(.id == "C146-cronie-compat") | "\(.sev) \(.scope)"' <<< "$c146_js")" = "FAIL shared" ]; then pass "C146 --json -> the machine-wide row is scope shared"; else fail "C146 scope -> $c146_js"; fi
+rm -r "$t"
+
 echo "== C106: the doctor lists untracked files in the Codex and Antigravity discovery folders =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c106.XXXXXX")" || { fail "C106: mktemp -d failed"; exit 1; }
 mkdir -p "$t/repo" "$t/home" "$t/claude" "$t/plain"

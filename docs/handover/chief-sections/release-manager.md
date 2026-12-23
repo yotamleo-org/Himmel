@@ -44,6 +44,14 @@ release is declared (`jira release state <R>` prints a status other than
   needs none), or hands the exact `--decision --words` line back to you, because
   the subagent fence refuses a command that carries both options. A worker's request that the
   RM refuses comes back to you as a refusal.
+- **A bridge filing gets the operator's words from you.** `release state` counts
+  them as `words_pending`. Run `jira release operator bridge-words <R>` (`--max`,
+  default 3; `--dry-run`) within 2 hours of the filing, with the RM lease free. It
+  checks each named update against the poller's log, records the words (no
+  placement) and comments them on the ticket. A `BRIDGE-WORDS-REFUSED` line (exit
+  3) leaves that filing as it was; record it by hand if the words are real. The
+  verb refuses every filing until the bridge's live proof has passed and
+  `scripts/telegram/bridge-envelope-epoch.txt` is 1.
 - **A ruled-away ask wakes you once.** A refused ask is a key whose latest
   receipted ruling, on a request from the backlog into a version, left it outside
   that version (`BACKLOG`, or `KEEP` on such a REVERSION); a demotion is never one.

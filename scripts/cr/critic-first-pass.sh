@@ -98,6 +98,12 @@ model=""
 provider=""
 slug=""
 pf=""
+ranges_file=""
+headings_file=""
+newside_file=""
+ctx_ranges_file=""
+ctx_snap=""
+_cx_base=""
 artifact_mode=0
 charter_file=""
 charter_text=""
@@ -512,8 +518,11 @@ if [ "$diff_bytes" -gt "$CAP_BYTES" ] && [ -z "$verify_file" ]; then
 fi
 
 # shellcheck disable=SC2317,SC2329  # cleanup is invoked indirectly via trap (SC2329 = false-positive for trap-invoked functions)
-cleanup() { rm -f "${ranges_file:-}" "${headings_file:-}" "${newside_file:-}" "${ctx_ranges_file:-}" "${ctx_snap:-}" "${pf:-}" ${pf:+"$pf.sub-used"}; [ -z "${_cx_base:-}" ] || rm -rf "$_cx_base"; }
+cleanup() { trap '' HUP INT TERM; rm -f "${ranges_file:-}" "${headings_file:-}" "${newside_file:-}" "${ctx_ranges_file:-}" "${ctx_snap:-}" "${pf:-}" ${pf:+"$pf.sub-used"}; [ -z "${_cx_base:-}" ] || rm -rf "$_cx_base"; }
 trap cleanup EXIT
+trap 'cleanup; exit 129' HUP
+trap 'cleanup; exit 130' INT
+trap 'cleanup; exit 143' TERM
 ranges_file="$(mktemp -t cfp-ranges.XXXXXX)" || { echo "critic-first-pass.sh: mktemp failed — fail-open, proceed claude-only" >&2; exit 1; }
 headings_file="$(mktemp -t cfp-headings.XXXXXX)" || { echo "critic-first-pass.sh: mktemp failed — fail-open, proceed claude-only" >&2; exit 1; }
 newside_file="$(mktemp -t cfp-newside.XXXXXX)" || { echo "critic-first-pass.sh: mktemp failed — fail-open, proceed claude-only" >&2; exit 1; }
