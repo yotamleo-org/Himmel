@@ -157,7 +157,7 @@ fi
 case "$TIME" in
     smart|auto) ;;
     *)
-        if ! printf '%s' "$TIME" | grep -Eq '^([01][0-9]|2[0-3]):[0-5][0-9]$'; then
+        if ! grep -Eq '^([01][0-9]|2[0-3]):[0-5][0-9]$' <<< "$TIME"; then
             echo "ERR auto-action: bad time '$TIME' (expected HH:MM, 'auto', or 'smart')" >&2
             exit 1
         fi
@@ -176,7 +176,7 @@ fi
 ROOT=$(canon_path "$ROOT" 2>/dev/null) || ROOT=$(cd "$ROOT" && pwd)
 
 RESOLVED=""
-if printf '%s' "$ARG" | grep -Eq '^[A-Z][A-Z0-9]+-[0-9]+$'; then
+if grep -Eq '^[A-Z][A-Z0-9]+-[0-9]+$' <<< "$ARG"; then
     _matches=()
     while IFS= read -r _f; do
         [ -n "$_f" ] && _matches+=("$_f")
@@ -187,7 +187,7 @@ if printf '%s' "$ARG" | grep -Eq '^[A-Z][A-Z0-9]+-[0-9]+$'; then
     fi
     _preferred=()
     for _f in "${_matches[@]}"; do
-        if head -20 "$_f" 2>/dev/null | grep -qiE '^type:[[:space:]]*handover[[:space:]]*$'; then
+        if grep -qiE '^type:[[:space:]]*handover[[:space:]]*$' < <(head -20 "$_f" 2>/dev/null); then
             _preferred+=("$_f")
         fi
     done
