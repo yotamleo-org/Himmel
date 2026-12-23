@@ -10,6 +10,8 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 lint="$PWD/scripts/lint"
 . scripts/lib/prim.sh || fail "no scripts/lib/prim.sh"
+. scripts/lib/git-clean.sh || fail "no scripts/lib/git-clean.sh"
+git_env_scrub
 w="$(tmpdir)" || fail "no scratch folder"
 trap 'rm -rf "$w"' EXIT
 
