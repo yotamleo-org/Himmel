@@ -3,7 +3,7 @@
 # verify: fix
 # tools: bun
 # mutate: scripts/jira/src/commands/create.ts::async function openMatches(jql: string)::+4
-# not-shown: a live Jira search and the whole command with its POST (the duplicate gate runs from the ref's source against a stand-in fetch for https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issue-search/), HTTP 500 which the vitest suite covers
+# not-shown: a live Jira search and the whole command with its POST (the duplicate gate runs from the ref's source against a stand-in fetch for https://developer.atlassian.com/cloud/jira/platform/), HTTP 500 which the vitest suite covers
 set -uo pipefail
 
 cd "${EVIDENCE_REPO:-.}" || exit 2
