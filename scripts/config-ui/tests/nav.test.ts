@@ -60,7 +60,7 @@ const APP_IMPORT_STUBS: Record<string, unknown> = {
   renderHealth: () => "", verdict: () => ({ cls: "off", word: "No data" }), parseView: () => ({ mode: "project", project: null, tab: "broken", row: null }), projectVerdict: () => ({ word: "All clear" }), chiefLiveFor: () => undefined,
   renderToolHealth: () => "", toolHealthLoader: () => ({}), toolHealthHref: () => "",
   boardRefreshDue: () => false, driftSince: () => null, placeRows: () => () => {}, renderBoard: () => "", pinsFromSearch: () => [], searchWithPins: () => "", togglePin: () => ({ pins: [], msg: "" }),
-  renderWorkflow: () => "", parseWorkflowRoute: () => null, renderCost: () => "", renderSoaks: () => "", statusPage: () => ({ render: () => "", mount: () => () => {}, load: async () => {} }), openNotes: () => [], loadNeeds: async () => null, bellPanel: () => null, settingsPanel: () => null, sizeBars: () => {}, barControls: () => ({ set() {}, read() {}, stop() {} }), openArea: () => {}, scrollLinks: () => {}, renderAgentSetup: () => "",
+  renderWorkflow: () => "", parseWorkflowRoute: () => null, renderCost: () => "", renderSoaks: () => "", statusPage: () => ({ render: () => "", mount: () => () => {}, load: async () => {} }), newAsks: () => [], loadNeeds: async () => null, bellPanel: () => null, settingsPanel: () => null, sizeBars: () => {}, barControls: () => ({ set() {}, read() {}, stop() {} }), openArea: () => {}, scrollLinks: () => {}, renderAgentSetup: () => "",
   apiRolesDraft: () => null, render: () => "",
   renderShift: () => "",
   renderReport: () => "", reportBar: () => "",
@@ -235,7 +235,7 @@ test("the bar's controls show a count only once it was read, and Needs you is a 
   const tools = (nav as any).barTools as (o: object) => string;
   const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
   expect(text(tools({ open: 3, asks: 1 }))).toBe("Notifications 3 Needs you 1 View settings");
-  expect(text(tools({ open: 0, asks: 0 }))).toBe("Notifications 0 Needs you 0 View settings");
+  expect(text(tools({ open: 0, asks: 0 }))).toBe("Notifications Needs you 0 View settings");
   expect(text(tools({ open: null, asks: null }))).toBe("Notifications Needs you View settings");
   expect([...tools({ open: 0, asks: 0 }).matchAll(/ id="([^"]+)"/g)].map((m) => m[1])).toEqual(["w21-bell", "w21-needs", "w21-view"]);
   expect(tools({ open: 0, asks: 0, panel: "w21-view" }).match(/aria-expanded="\w+"/g)).toEqual(['aria-expanded="false"', 'aria-expanded="true"']);
