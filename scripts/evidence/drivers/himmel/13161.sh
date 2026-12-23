@@ -63,7 +63,7 @@ printf '#!/usr/bin/env bash\necho "nothing new"\n' > "$w/stub/postmortem"
 chmod +x "$w"/stub/*
 : > "$w/delivered"
 export STATION_CHECK_STATE_DIR="$w/checks" STATION_CHECK_GH="$w/stub/runs" STATION_CHECK_STALL="$w/stub/stall" STATION_CHECK_VMLEASE="$w/stub/vmlease" \
-    STATION_CHECK_POSTMORTEM="$w/stub/postmortem" STATION_CHECK_ALERT_LIB="$w/stub/alert-lib.sh" GCLOUD="$w/stub/gcloud" GCP_WORKER_PROJECT=example-project
+    STATION_CHECK_POSTMORTEM="$w/stub/postmortem" STATION_CHECK_ALERT_LIB="$w/stub/alert-lib.sh" GCLOUD="$w/stub/gcloud" GCP_WORKER_PROJECT="example-project"
 
 STUB_ALERT_RC=1 bash "$checks" run --repo "$w" >"$w/c0.out" 2>&1 || fail "the checks exited non-zero"
 [ ! -s "$w/delivered" ] || fail "a failed delivery was counted as sent"
