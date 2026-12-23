@@ -210,6 +210,7 @@ cmd_arm() {
         return 0
     fi
     [ -f "$root/scripts/state/state-feed-cadence.sh" ] || { echo "ERR state-feed: $root has no scripts/state/state-feed-cadence.sh yet; arm from a checkout that has it" >&2; return 2; }
+    [ "$(timeout -k 5 30 bash "$root/scripts/state/state-feed-cadence.sh" knows run-checks 2>/dev/null </dev/null)" = yes ] || { echo "ERR state-feed: the script in $root does not know run-checks yet; update that checkout, then arm" >&2; return 2; }
     bash "$SCRIPT_DIR/../lib/test-run-guard" check --tool "$CRONTAB_BIN" state-feed-arm "$RUNNER_DIR" || guard_rc=$?
     [ "$guard_rc" -ne 77 ] || return 77
     mkdir -p "$RUNNER_DIR" || return 4
@@ -264,6 +265,7 @@ case "$sub" in
     run-checks) cmd_run_checks "$@" ;;
     arm) cmd_arm "$@" ;;
     status) cmd_status ;;
+    knows) [ "${1:-}" = run-checks ] && echo yes ;;
     disarm) cmd_disarm "$@" ;;
     *) echo "Usage: state-feed-cadence.sh <run|run-hourly|run-checks|arm|status|disarm>" >&2; exit 1 ;;
 esac
