@@ -18,6 +18,9 @@ dimensions and return findings as a list (or "PLAN CLEAN" if none):
    an Interfaces block per task), or the plan fails Proportion (it is longer
    than the code it describes). An empty Review Focus passes when the plan says
    the author checked and found no uncovered case.
+9. Unregistered model: the spec adds or edits a TLA+ model, or changes a file a
+   registered model describes, and no task updates `scripts/qa/model-registry.json`
+   and runs `sync`. Skip this in a repo without that file.
 For each finding: the task/step + the problem + a concrete fix.
 
 **Finding format.** Open each finding with one heading line in exactly this
