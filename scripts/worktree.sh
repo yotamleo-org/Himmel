@@ -998,18 +998,17 @@ tip_preserved() {
     [ -n "$remote_sha" ] && [ "$remote_sha" = "$tip" ]
 }
 
-T3_ROOT_REAL="$(cd "${HOME:-}/.t3/worktrees" 2>/dev/null && pwd -P)" || T3_ROOT_REAL=""
-T3CODE_ROOT_REAL=""
-[ -z "${T3CODE_HOME:-}" ] || T3CODE_ROOT_REAL="$(cd "${T3CODE_HOME%/}/worktrees" 2>/dev/null && pwd -P)" || T3CODE_ROOT_REAL=""
-
 t3_tree() {
     case "$1" in */.t3/worktrees/*) return 0 ;; esac
     [ -z "${T3CODE_HOME:-}" ] || case "$1" in "${T3CODE_HOME%/}"/worktrees/*) return 0 ;; esac
     local path real
     real="$(cd "$1" 2>/dev/null && pwd -P)" || real="$1"
     for path in "$1" "$real"; do
-        [ -z "$T3_ROOT_REAL" ] || case "$path" in "$T3_ROOT_REAL"/*) return 0 ;; esac
-        [ -z "$T3CODE_ROOT_REAL" ] || case "$path" in "$T3CODE_ROOT_REAL"/*) return 0 ;; esac
+        while [ "${path%/*}" != "$path" ]; do
+            path="${path%/*}"
+            [ "$path" -ef "${HOME:-}/.t3/worktrees" ] && return 0
+            [ -n "${T3CODE_HOME:-}" ] && [ "$path" -ef "${T3CODE_HOME%/}/worktrees" ] && return 0
+        done
     done
     return 1
 }
