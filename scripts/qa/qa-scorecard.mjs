@@ -4,11 +4,12 @@
 usage: qa-scorecard.mjs --ledger <file> [--manifest <file>] [--since <utc time>] [--json]; exit 0 scored, 1 circuit breaker tripped, 2 error */
 import { cli, fail, parseFlags } from './qa-lib.mjs';
 import { MANIFEST, incumbentOf, loadBenchmark } from './qa-benchmark.mjs';
-import { readLedger } from './qa-ledger.mjs';
+import { followDuplicates, readLedger } from './qa-ledger.mjs';
 
 export const BREAKER = { window_prs: 20, false_alerts: 2 };
 export const ENOUGH = { prs: 20, confirmed: 3 };
 
+const CONCLUSIVE = ['CONFIRMED', 'PREEXISTING', 'CLEAR-BOUNDED'];
 const ratio = (n, d) => (d === 0 ? null : n / d);
 export function percentile(values, p) {
   if (values.length === 0) return null;
@@ -25,13 +26,7 @@ const share = (n, d) => ({ n, of: d, value: ratio(n, d), interval95: wilson(n, d
 
 function rootsOf(rulings) {
   const last = new Map(rulings.map((r) => [r.root, r]));
-  const canonical = (root) => {
-    const seen = new Set();
-    let at = root;
-    while (last.get(at)?.disposition === 'duplicate' && !seen.has(at)) { seen.add(at); at = last.get(at).of; }
-    return at;
-  };
-  return { ruling: (root) => last.get(root) ?? null, canonical };
+  return { ruling: (root) => last.get(root) ?? null, canonical: (root) => followDuplicates(last, root) };
 }
 
 function costOf(items, units) {
@@ -50,7 +45,7 @@ function live(runs, roots) {
   const confirmed = of('confirmed');
   const unique = confirmed.filter((root) => roots.ruling(root).caught_by === 'none');
   const prs = [...new Set(runs.filter((r) => r.pr !== null).map((r) => r.pr))];
-  const conclusive = runs.filter((r) => ['CONFIRMED', 'PREEXISTING', 'CLEAR-BOUNDED'].includes(r.verdict));
+  const conclusive = runs.filter((r) => CONCLUSIVE.includes(r.verdict));
   return {
     prs: prs.length, runs: runs.length, alert_roots: alerts.size, confirmed, false: of('false'), wontfix: of('wontfix'), pending: [...alerts.keys()].filter((root) => roots.ruling(root) === null),
     precision: share(confirmed.length, alerts.size), unique, unknown_baseline: confirmed.filter((root) => roots.ruling(root).caught_by === 'unknown'),
@@ -64,6 +59,7 @@ function benchmark(manifest, runs) {
   const caught = new Set();
   const attempted = new Set();
   const noisy = new Set();
+  const answered = new Set();
   const byId = new Map(manifest.cases.map((c) => [c.id, c]));
   const unknown = [];
   for (const r of runs) {
@@ -71,6 +67,7 @@ function benchmark(manifest, runs) {
     if (!c) { unknown.push(r.run_id); continue; }
     if (r.head !== (c.kind === 'bug' ? c.defect.commit : c.head)) { wrongHead.push(r.run_id); continue; }
     attempted.add(c.id);
+    if (CONCLUSIVE.includes(r.verdict)) answered.add(c.id);
     if (r.verdict !== 'CONFIRMED') continue;
     if (c.kind === 'clean') noisy.add(c.id);
     else if (r.root === c.root) caught.add(c.id);
@@ -83,9 +80,9 @@ function benchmark(manifest, runs) {
     return { recall: share(got.length, bugs.length), incremental_recall: share(extra.length, bugs.length), residual_capture: share(extra.length, missedBefore.length), unknown_baseline: bugs.filter((c) => incumbentOf(c) === 'unknown').length, not_run: bugs.filter((c) => !attempted.has(c.id)).length };
   };
   const bugs = usable.filter((c) => c.kind === 'bug');
-  const cleans = usable.filter((c) => c.kind === 'clean' && attempted.has(c.id));
+  const cleans = usable.filter((c) => c.kind === 'clean' && answered.has(c.id));
   return { all: score(bugs), out_of_sample: score(bugs.filter((c) => !c.in_sample)), selector_recall: share(bugs.filter((c) => c.selector === 'hit').length, bugs.length),
-    false_positive_rate: share(noisy.size, cleans.length), clean_not_run: usable.filter((c) => c.kind === 'clean' && !attempted.has(c.id)).length, quarantined: manifest.cases.length - usable.length, wrong_head: wrongHead, unknown_case: unknown };
+    false_positive_rate: share(noisy.size, cleans.length), clean_no_answer: usable.filter((c) => c.kind === 'clean' && !answered.has(c.id)).length, quarantined: manifest.cases.length - usable.length, wrong_head: wrongHead, unknown_case: unknown };
 }
 
 export function breaker(runs, roots) {
@@ -93,17 +90,13 @@ export function breaker(runs, roots) {
   const leaks = runs.filter((r) => r.leak || r.isolation_breach);
   if (leaks.length > 0) why.push(`a leak or an isolation breach in ${leaks.map((r) => r.run_id).join(', ')}`);
   const order = [...new Set([...runs].sort((a, b) => Date.parse(a.started) - Date.parse(b.started)).map((r) => r.pr).filter((pr) => pr !== null))];
-  const window = new Map();
+  const falseAlerts = [];
   for (const r of runs) {
     if (r.verdict !== 'CONFIRMED' || r.pr === null || roots.ruling(roots.canonical(r.root))?.disposition !== 'false') continue;
-    const at = order.indexOf(r.pr);
-    const root = roots.canonical(r.root);
-    window.set(root, Math.min(window.get(root) ?? Infinity, at));
+    falseAlerts.push({ at: order.indexOf(r.pr), root: roots.canonical(r.root) });
   }
-  const places = [...window.values()].sort((a, b) => a - b);
-  for (let i = 0; i + BREAKER.false_alerts <= places.length; i++) {
-    if (places[i + BREAKER.false_alerts - 1] - places[i] < BREAKER.window_prs) { why.push(`${BREAKER.false_alerts} false alerts inside ${BREAKER.window_prs} pull requests`); break; }
-  }
+  const inWindow = (from) => new Set(falseAlerts.filter((x) => x.at >= from && x.at < from + BREAKER.window_prs).map((x) => x.root)).size;
+  if (falseAlerts.some((x) => inWindow(x.at) >= BREAKER.false_alerts)) why.push(`${BREAKER.false_alerts} false alerts inside ${BREAKER.window_prs} pull requests`);
   return { tripped: why.length > 0, why };
 }
 
@@ -125,7 +118,12 @@ export function score(rows, manifest) {
   if (bench.wrong_head.length > 0) flags.push(`wrong head, no credit: ${bench.wrong_head.join(', ')}`);
   if (bench.unknown_case.length > 0) flags.push(`no such benchmark case: ${bench.unknown_case.join(', ')}`);
   const logged = rows.filter((r) => r.kind === 'qa-cost');
-  const outside = [...manifest.external_costs.filter((c) => !logged.some((l) => l.label === c.label)).map((c) => ({ label: c.label, cost: { usd: c.usd, tokens: c.tokens, vm_hours: c.vm_hours }, roots: c.roots })), ...logged];
+  const known = new Map(manifest.external_costs.map((c) => [c.label, { cost: { usd: c.usd, tokens: c.tokens, vm_hours: c.vm_hours }, roots: c.roots }]));
+  for (const l of logged) {
+    const old = known.get(l.label);
+    known.set(l.label, { cost: Object.fromEntries(Object.entries(l.cost).map(([k, v]) => [k, v ?? old?.cost[k] ?? null])), roots: [...new Set([...(old?.roots ?? []), ...l.roots])] });
+  }
+  const outside = [...known.values()];
   const cost = { checks: costOf(liveRuns.map((r) => r.cost), total.confirmed.length), outside: costOf(outside.map((c) => c.cost), new Set(outside.flatMap((c) => c.roots)).size) };
   const trip = breaker(runs.filter((r) => r.phase !== 'benchmark' || r.leak || r.isolation_breach), roots);
   const enough = total.prs >= ENOUGH.prs && total.confirmed.length >= ENOUGH.confirmed;
@@ -153,7 +151,7 @@ export function render(s) {
     `cost, earlier waves   ${costLine(s.cost.outside)}`,
     `benchmark recall      ${pct(b.all.recall)}; ${b.all.not_run} not run; out of sample ${pct(b.out_of_sample.recall)}`,
     `added over the gates  ${pct(b.all.incremental_recall)}; gates unknown for ${b.all.unknown_baseline}`,
-    `clean-case alarms     ${pct(b.false_positive_rate)}; ${b.clean_not_run} not run`,
+    `clean-case alarms     ${pct(b.false_positive_rate)}; ${b.clean_no_answer} with no answer`,
     `selector recall       ${pct(b.selector_recall)}`,
     `zero credit           ${s.zero_credit.model_only.length} model-only, ${s.zero_credit.inconclusive.length} inconclusive`,
     ...s.flags.map((f) => `flag                  ${f}`),

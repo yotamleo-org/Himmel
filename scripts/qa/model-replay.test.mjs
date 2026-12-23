@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { put, repoWith, scratch, station } from './qa-fixtures.mjs';
 import { HERE, blobOf } from './qa-lib.mjs';
-import { decide, overall } from './qa-model-replay.mjs';
+import * as runner from './qa-model-replay.mjs';
 import { validateBundle } from './qa-verdict.mjs';
 import { auditBucket, loadRegistry, modelsFor, sourcesOf } from './qa-registry.mjs';
-import { classifyReplay } from './qa-replay-side.mjs';
+import * as side from './qa-replay-side.mjs';
 import { classifyTlc } from './qa-tlc.mjs';
 
 const GOOD = { 'thing.sh': 'echo good\n', 'test-thing.sh': 'test "$(bash thing.sh)" = good || { echo "FAIL thing is not good"; exit 1; }\n' };
@@ -29,6 +30,9 @@ function replay(t, commits, options = {}, { env = {}, args = null } = {}) {
   if (bundle) assert.deepEqual(validateBundle(bundle, join(out, 'thing')), []);
   return { status: r.status, stderr: r.stderr, result, bundle, dir };
 }
+
+const { decide, overall, withReport } = runner;
+const { classifyReplay, sandbox } = side;
 
 test('a change that touches no modelled source is OUT with exit 0', (t) => {
   const r = replay(t, [GOOD, { 'README.md': 'x' }]);
@@ -105,6 +109,7 @@ test('classification keeps assertion failures apart from broken runs', () => {
   const breach = /^\s*FAIL\b/;
   assert.equal(classifyReplay({ exit: 1, output: 'FAIL one' }, breach).outcome, 'breach');
   assert.equal(classifyReplay({ exit: 1, output: 'command not found' }, breach).infra, 'replay-error');
+  for (const exit of [null, 134, 139]) assert.equal(classifyReplay({ exit, output: 'FAIL one' }, breach).infra, 'replay-error');
   assert.equal(classifyReplay({ exit: 75, output: 'FAIL' }, breach).infra, 'capacity');
   assert.equal(classifyReplay({ exit: null, timedOut: true, output: 'FAIL' }, breach).infra, 'replay-timeout');
   assert.equal(classifyTlc({ exit: 12, output: 'nothing named' }).status, 'infra');
@@ -130,4 +135,85 @@ test('the audit names a model file that no entry registers', (t) => {
   assert.deepEqual(auditBucket(loadRegistry(s.registry), s.bucket).unregistered, []);
   put(s.bucket, 'specs/new/Extra.tla', '---- MODULE Extra ----\n====\n');
   assert.deepEqual(auditBucket(loadRegistry(s.registry), s.bucket).unregistered.map((f) => f.split('/').at(-1)), ['Extra.tla']);
+});
+
+const COUNTED = 'n=$(cat "$HOME/n" "$TMPDIR/n" 2>/dev/null | wc -l); echo x >"$HOME/n"; echo x >"$TMPDIR/n"; echo x >left.ignored\n';
+
+test('two different failures are not one failure seen twice, and each gets its own root', (t) => {
+  const suite = (body) => ({ ...GOOD, '.gitignore': '*.ignored\n', 'test-thing.sh': `[ "$(bash thing.sh)" = good ] && exit 0\n${body}` });
+  const flip = replay(t, [suite('echo "FAIL case $(date +%N)"; exit 1\n'), BAD]);
+  assert.deepEqual([flip.status, flip.result.verdict], [2, 'INCONCLUSIVE'], flip.stderr);
+  assert.match(flip.bundle.reason, /did not repeat/);
+  const roots = ['one', 'two'].map((name) => replay(t, [suite(`echo "FAIL ${name} in $TMPDIR/x"; exit 1\n`), BAD]).bundle.root);
+  assert.ok(roots[0] && roots[1]);
+  assert.notEqual(roots[0], roots[1]);
+});
+
+test('a head that breaks another assertion than the base is not called PREEXISTING', (t) => {
+  const r = replay(t, [{ ...GOOD, ...BAD, 'test-thing.sh': 'echo "FAIL $(bash thing.sh)"; exit 1\n' }, { 'thing.sh': 'echo worse\n' }]);
+  assert.deepEqual([r.status, r.result.verdict], [2, 'INCONCLUSIVE'], r.stderr);
+  assert.match(r.bundle.reason, /not on the same assertions/);
+});
+
+test('every replay starts clean: no file left in HOME, TMPDIR or the checkout reaches the next one', (t) => {
+  const body = `${COUNTED}[ "$(bash thing.sh)" = good ] && [ "$n" = 0 ] && exit 0\necho "FAIL n=$n"; exit 1\n`;
+  const r = replay(t, [{ ...GOOD, '.gitignore': '*.ignored\n', 'test-thing.sh': `[ -e left.ignored ] && { echo "FAIL left over"; exit 1; }\n${body}` }, BAD]);
+  assert.deepEqual([r.status, r.result.verdict, r.bundle.repro.actual], [1, 'CONFIRMED', 'FAIL n=0'], r.stderr);
+});
+
+test('the base runs with the helpers and fixtures of the head', (t) => {
+  const suite = { 'test-thing.sh': '. tests/lib.sh; same "$(bash thing.sh)" "$(cat fixtures/want)"\n', 'tests/lib.sh': 'same() { :; }\n', 'fixtures/want': 'good\n' };
+  const strict = { 'tests/lib.sh': 'same() { [ "$1" = "$2" ] || { echo "FAIL not $2"; exit 1; }; }\n', 'fixtures/want': 'best\n' };
+  const r = replay(t, [{ ...GOOD, ...suite }, { ...strict, 'thing.sh': 'echo bad\n' }]);
+  assert.deepEqual([r.status, r.result.verdict], [2, 'PREEXISTING'], r.stderr);
+});
+
+test('a replay reaches neither the home directory nor the network', async (t) => {
+  const dir = scratch(t);
+  const home = join(dir, 'home');
+  put(home, 'secret', 'x');
+  const server = createServer(() => {});
+  await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+  t.after(() => server.close());
+  if (sandbox({ home, writable: [], readable: [] }) === null) { t.skip('bwrap does not run here'); return; }
+  const suite = `[ -e ${join(home, 'secret')} ] && { echo "FAIL home"; exit 1; }\n(exec 3<>/dev/tcp/127.0.0.1/${server.address().port}) 2>/dev/null && { echo "FAIL network"; exit 1; }\nexit 0\n`;
+  const r = replay(t, [{ ...GOOD, 'test-thing.sh': suite }, NOTE], {}, { env: { HOME: home } });
+  assert.deepEqual([r.status, r.result.verdict], [0, 'CLEAR-BOUNDED'], r.bundle?.repro?.actual ?? r.stderr);
+  assert.match(r.bundle.bounds, /without network or the home directory/);
+});
+
+test('a model kept in the repository is read from the selected head', (t) => {
+  const dir = scratch(t);
+  const repo = join(dir, 'repo');
+  const files = { 'scripts/m/M.tla': '---- MODULE M ----\n====\n', 'scripts/m/M.cfg': 'holds\n', 'scripts/m/C.cfg': 'breaks\n# control\n' };
+  const [base, head, later] = repoWith(repo, [{ ...GOOD, ...files }, NOTE, { ...NOTE, 'scripts/m/M.cfg': 'dies\n' }]);
+  const s = station(dir, { blob: blobOf(repo, head, 'thing.sh') });
+  const text = readFileSync(s.registry, 'utf8').replaceAll('"model/', '"scripts/m/');
+  put(dir, 'registry.json', text);
+  const run = (to) => JSON.parse(spawnSync(process.execPath, [join(HERE, 'qa-model-replay.mjs'), '--base', base, '--head', to, '--model', 'thing', '--repo', repo, '--registry', s.registry, '--bucket', s.bucket, '--out', join(dir, to), '--json'], { encoding: 'utf8', env: s.env }).stdout).models[0];
+  assert.equal(run(head).verdict, 'CLEAR-BOUNDED', run(head).reason);
+  assert.equal(run(later).infra, 'model-mismatch');
+});
+
+test('the report script confirms the direct TLC run and never replaces its rule names', () => {
+  const direct = { status: 'witness', rules: ['Unexpected'], states: '9', log: 'a', controls: [{ status: 'witness' }] };
+  const both = withReport(direct, { status: 'witness', log: 'b' });
+  assert.deepEqual([both.rules, both.controls.length], [['Unexpected'], 1]);
+  assert.match(decide({ model: { violates: ['Known'] }, tlc: both, drift: [], steps: [] }).reason, /NEW witness Unexpected/);
+  assert.equal(withReport(direct, { status: 'holds', log: 'b' }).status, 'infra');
+  assert.equal(withReport(direct, { status: 'infra', infra: 'java-absent', detail: 'x', log: null }).infra, 'java-absent');
+});
+
+test('the bundle keeps the control log, and --files falls back to the local main', (t) => {
+  const r = replay(t, [GOOD, NOTE], {}, { args: ['--files', 'thing.sh'] });
+  assert.equal(r.bundle.artifacts.length, 3);
+  const dir = scratch(t);
+  const repo = join(dir, 'repo');
+  const [base] = repoWith(repo, [GOOD]);
+  spawnSync('git', ['-C', repo, 'checkout', '-q', '-b', 'work']);
+  put(repo, 'thing.sh', 'echo bad\n');
+  spawnSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', 'commit', '-qam', 'c']);
+  const s = station(dir, { blob: blobOf(repo, 'HEAD', 'thing.sh') });
+  const got = JSON.parse(spawnSync(process.execPath, [join(HERE, 'qa-model-replay.mjs'), '--files', 'thing.sh', '--repo', repo, '--registry', s.registry, '--bucket', s.bucket, '--out', join(dir, 'out'), '--json'], { encoding: 'utf8', env: s.env }).stdout);
+  assert.deepEqual([got.verdict, got.base], ['CONFIRMED', base]);
 });

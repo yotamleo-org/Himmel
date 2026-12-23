@@ -20,9 +20,9 @@ function decideReplay(tlc, broken) {
   if (broken.outcome === 'breach') {
     const verdict = VERSUS[broken.base?.outcome];
     if (verdict) return { verdict, reason: `${broken.cmd} breaks twice on head and the base run is ${broken.base.outcome}` };
-    return { verdict: 'INCONCLUSIVE', reason: `${broken.cmd} breaks on head, but no base run says which side broke it`, infra: broken.base?.infra };
+    return { verdict: 'INCONCLUSIVE', reason: broken.base?.outcome === 'other-breach' ? `${broken.cmd} breaks on both sides, but not on the same assertions` : `${broken.cmd} breaks on head, but no base run says which side broke it`, infra: broken.base?.infra };
   }
-  if (broken.outcome === 'flaky') return { verdict: 'INCONCLUSIVE', reason: `${broken.cmd} broke once and then passed` };
+  if (broken.outcome === 'flaky') return { verdict: 'INCONCLUSIVE', reason: `${broken.cmd} broke once, and the second run did not repeat that failure` };
   if (tlc.status === 'witness') return { verdict: 'MODEL-ONLY', reason: `${tlc.rules[0]} breaks in the model and was not replayed: ${broken.lines[0]}`, infra: broken.infra, replay: 'not-replayed' };
   return { verdict: 'INCONCLUSIVE', reason: `the real-code replay did not run: ${broken.lines[0]}`, infra: broken.infra };
 }
@@ -67,14 +67,14 @@ export function bundleFor({ model, matched, tlc, drift, steps, ctx, started, out
     v: 1, kind: 'qa-verdict', run_id: `replay-${ctx.head.slice(0, 12)}-${model.id}-${started.getTime()}`, ts: ended.toISOString(), phase: 'live', pr: ctx.pr, base: ctx.base, head: ctx.head, level: 'Q2',
     trigger: { rule: `model:${model.id}`, matched }, class: 'ordering', verdict: d.verdict, reason: d.reason,
     model: { id: model.id, expect: model.expect, status: tlc.status, rules: tlc.rules ?? [], states: tlc.states ?? null, witness: tlc.status === 'witness' ? `${tlc.rules[0]} breaks` : null, replay: d.replay ?? (breach ? 'reproduced' : null), drift, controls: tlc.controls.map((c) => c.status) },
-    bounds: `${model.config}; ${tlc.states ?? '?'} distinct states`,
-    artifacts: keep(out, [tlc.log, ...steps.flatMap((s) => [...s.runs, s.base].map((r) => r?.log))]),
+    bounds: `${model.config}; ${tlc.states ?? '?'} distinct states${last ? `; replay ${last.runs.every((r) => r.boxed) ? 'without network or the home directory' : 'NOT sandboxed'}` : ''}`,
+    artifacts: keep(out, [tlc.log, ...tlc.controls.map((c) => c.log), ...steps.flatMap((s) => [...s.runs, s.base].map((r) => r?.log))]),
     timing: { started: started.toISOString(), ended: ended.toISOString(), wall_s: (ended - started) / 1000 }, cost: { usd: 0, tokens: 0, vm_hours: 0 },
   };
   if (d.infra) b.infra = d.infra;
-  if (last) b.repro = { cmd: last.cmd, expected: 'exit 0, every assertion holds', actual: last.lines.join(' | ') || 'exit 0, every assertion holds', runs: last.runs.map((r) => ({ outcome: r.outcome, exit: r.exit ?? null })) };
+  if (last) b.repro = { cmd: last.cmd, expected: 'exit 0, every assertion holds', actual: last.lines.slice(0, 5).join(' | ') || 'exit 0, every assertion holds', runs: last.runs.map((r) => ({ outcome: r.outcome, exit: r.exit ?? null })) };
   if (breach) {
-    b.root = `${model.id}.${sha256(broken.cmd).slice(0, 12)}`;
+    b.root = `${model.id}.${sha256([broken.cmd, ...broken.keys].join('\n')).slice(0, 12)}`;
     b.oracle = `the registered contract of ${model.id}, checked by ${broken.cmd}`;
     b.base_run = broken.base.outcome;
     b.control = { cmd: broken.cmd, side: 'base', passed: broken.base.outcome === 'pass', observed: `base run: ${broken.base.outcome}` };
@@ -87,31 +87,45 @@ export function bundleFor({ model, matched, tlc, drift, steps, ctx, started, out
   return b;
 }
 
-const REPORT = { 0: { status: 'holds', rules: [] }, 3: { status: 'infra', infra: 'java-absent', detail: 'model-check-report.sh found no Java' } };
+const REPORT = { 0: { status: 'holds' }, 1: { status: 'witness' }, 3: { status: 'infra', infra: 'java-absent', detail: 'model-check-report.sh found no Java' } };
 
-export async function reportModel({ model, bucket, pr, dir, script = join(REPO, 'scripts/handover/chief-kit/model-check-report.sh') }) {
-  const spec = resolveInput(model.spec, bucket);
-  if (spec === null) return { status: 'infra', infra: 'model-absent', detail: `${model.spec} is not on this machine`, controls: [] };
+export function withReport(direct, report) {
+  if (report.status === direct.status) return { ...direct, log: report.log };
+  if (report.status === 'infra') return { ...report, controls: direct.controls };
+  return { status: 'infra', infra: 'tlc-error', detail: `the direct TLC run says ${direct.status} and model-check-report.sh says ${report.status}`, log: report.log, controls: direct.controls };
+}
+
+export async function reportModel({ model, bucket, root, pr, dir, script = join(REPO, 'scripts/handover/chief-kit/model-check-report.sh') }) {
+  const spec = resolveInput(model.spec, bucket, root);
+  if (spec === null) return { status: 'infra', infra: 'model-absent', detail: `${model.spec} is not on this machine`, log: null };
   mkdirSync(dir, { recursive: true });
   const log = join(dir, 'model-check-report.log');
   const r = await runBounded(['bash', script, String(pr), model.report_target, spec, join(dirname(spec), 'view.mjs')], { cwd: REPO, env: process.env, timeoutS: 420, log });
-  const witness = { status: 'witness', rules: model.violates.length > 0 ? model.violates : ['UnnamedRule'] };
-  const other = { status: 'infra', infra: 'tlc-incomplete', detail: `model-check-report.sh exit ${r.exit}` };
-  return { ...(r.exit === 1 ? witness : REPORT[r.exit] ?? other), log, controls: [] };
+  return { ...(REPORT[r.exit] ?? { status: 'infra', infra: 'tlc-incomplete', detail: `model-check-report.sh exit ${r.exit}` }), log };
 }
 
 function driftOf(model, repo, head) {
   return sourcesOf(model).filter((p) => blobOf(repo, head, p) !== model.synced.blobs[p]);
 }
 
+function modelsAt(repo, commit, models, dir) {
+  for (const p of new Set(models.flatMap((m) => Object.keys(m.sha256)).filter((x) => x.startsWith('scripts/')))) {
+    if (blobOf(repo, commit, p) === null) continue;
+    mkdirSync(dirname(join(dir, p)), { recursive: true });
+    writeFileSync(join(dir, p), git(repo, ['cat-file', 'blob', `${commit}:${p}`], { raw: true }));
+  }
+  return dir;
+}
+
 async function checkAll({ picked, registry, ctx, out, work }) {
   const tools = await toolchain(registry.tlc, work);
+  const root = modelsAt(ctx.repo, ctx.head, picked.map((p) => p.model), join(work, 'head-models'));
   const checks = await mapLimit(picked, 2, async ({ model }) => {
     const started = new Date();
     const dir = join(work, 'tlc', model.id);
-    const direct = await checkModel({ model, bucket: ctx.bucket, tools, limits: registry.tlc, dir });
+    const direct = await checkModel({ model, bucket: ctx.bucket, root, tools, limits: registry.tlc, dir });
     if (ctx.pr === null || !model.report_target || direct.status === 'infra') return { started, tlc: direct };
-    return { started, tlc: { ...await reportModel({ model, bucket: ctx.bucket, pr: ctx.pr, dir }), controls: direct.controls } };
+    return { started, tlc: withReport(direct, await reportModel({ model, bucket: ctx.bucket, root, pr: ctx.pr, dir })) };
   });
   const replay = replayer({ repo: ctx.repo, base: ctx.base, head: ctx.head, work, settings: registry.replay });
   const bundles = [];
@@ -142,7 +156,8 @@ function context(o) {
   if (o.files) {
     if (o.files.length > 0 && git(repo, ['status', '--porcelain', '--', ...o.files.map((f) => `:(literal)${f}`)]) !== '') fail('commit the listed files first: the evidence is bound to a commit');
     ctx.head = commitOf(repo, 'HEAD');
-    try { ctx.base = git(repo, ['merge-base', 'refs/remotes/origin/main', 'HEAD']); } catch { ctx.base = null; }
+    const main = ['refs/remotes/origin/main', 'refs/heads/main'].find((r) => git(repo, ['for-each-ref', '--format=%(refname)', r]) !== '');
+    ctx.base = main ? git(repo, ['merge-base', main, 'HEAD']) : null;
   }
   return ctx;
 }
@@ -202,7 +217,8 @@ async function sync(argv) {
   const work = mkdtempSync(join(tmpdir(), 'qa-sync-'));
   try {
     const tools = await toolchain(registry.tlc, work);
-    const tlc = await checkModel({ model, bucket: o.bucket ? resolve(o.bucket) : handoverBucket(), tools, limits: registry.tlc, dir: join(work, 'tlc') });
+    const root = modelsAt(repo, head, [model], join(work, 'head-models'));
+    const tlc = await checkModel({ model, root, bucket: o.bucket ? resolve(o.bucket) : handoverBucket(), tools, limits: registry.tlc, dir: join(work, 'tlc') });
     const steps = tlc.status === 'infra' ? [] : await replayer({ repo, base: null, head, work, settings: registry.replay })(model);
     const d = decide({ model, tlc, drift: [], steps });
     process.stdout.write(`${d.verdict} ${model.id}: ${d.reason}\n`);

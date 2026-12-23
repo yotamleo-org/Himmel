@@ -65,8 +65,10 @@ node scripts/qa/qa-model-replay.mjs sync --model <id> --note <what was re-read>
 For each model whose sources changed, the runner:
 
 1. checks the model files against their registered hashes;
-2. runs TLC with the bounds of `model-check-report.sh` (60 s for each JVM, 300 s in all, 512 MB, 2 processors), then runs the planted controls, which must break. When the pull request number is given, the queue-lock and succession models go through that report script itself;
-3. runs the registered suites on a private checkout of the head. A failure is run again, then run on the base with the head's tests.
+2. runs TLC, on the head's copy of any model kept in this repository, with the bounds of `model-check-report.sh` (60 s for each JVM, 300 s in all, 512 MB, 2 processors), then runs the planted controls, which must break. When the pull request number is given, the queue-lock and succession models also go through that report script, and the two answers must agree;
+3. runs the registered suites on a private checkout of the head. A failure is run again, and the same assertion must break. Then it runs on the base with the head's tests, helpers and fixtures. Each run gets an empty home, an empty scratch directory and a clean checkout.
+
+The suites are code from the pull request. Where `bwrap` works, they run without network, with the home directory, `/run` and shared scratch hidden and the rest of the disk read-only. Where it does not (macOS, or a machine that forbids user namespaces), they run with the caller's own access, as any suite run does, and `bounds` in the bundle says `NOT sandboxed`. Do not replay a change you do not trust there. `npm ci` runs before the sandbox, with install scripts off.
 
 The result covers the model's bounds and the suites that ran, and nothing beyond them. Each model writes a bundle that passes the verdict contract.
 
@@ -107,13 +109,14 @@ node scripts/qa/qa-ledger.mjs cost --ledger <file> --label <wave or audit> --tok
 node scripts/qa/qa-scorecard.mjs --ledger <file> [--since <utc time>] [--json]    # 1 when the breaker trips
 ```
 
-`--caught-by` names the gate that found the same bug: `none`, `tests`, `review`, `judge` or `unknown`. Only `none` counts as a bug nothing else found. Keep the ledger outside the repository. It has no default path until Slice 2 registers it.
+`--caught-by` names the gate that found the same bug: `none`, `tests`, `review`, `judge` or `unknown`. Only `none` counts as a bug nothing else found. Keep the ledger outside the repository. Each row names the machine that wrote it, like the other station ledgers, so do not publish the file. It has no default path until Slice 2 registers it.
 
 ### How the score is kept honest
 
 - A root cause counts once, however many runs or pull requests show it. A `duplicate` ruling folds one into another.
 - An alert nobody ruled counts against precision.
 - `MODEL-ONLY` and `INCONCLUSIVE` earn nothing, even when a ruling says otherwise.
+- A clean case that gave no answer is left out of the false-alarm rate and counted beside it.
 - A benchmark case that was not run is a miss. A run on the wrong commit or with another root cause earns nothing.
 - Bugs this method had already found are scored apart from the rest (`in_sample`).
 - A bug whose earlier gates are unknown never counts as added recall.
@@ -123,7 +126,7 @@ node scripts/qa/qa-scorecard.mjs --ledger <file> [--since <utc time>] [--json]  
 
 ### The benchmark
 
-`scripts/qa/benchmark-manifest.json` freezes 22 escaped bugs and 8 clean cases with their commits. One bug is quarantined because its origin is unknown. All are `recorded`, taken from earlier audits. None becomes `verified` until its red and fixed sides have been replayed. The manifest also lists the two proof-drain waves and the Status page audit, with the VM hours that were written down. Their token counts were not. Log them with `qa-ledger.mjs cost` under the same label to replace the gap.
+`scripts/qa/benchmark-manifest.json` freezes 22 escaped bugs and 8 clean cases with their commits. One bug is quarantined because its origin is unknown. All are `recorded`, taken from earlier audits. None becomes `verified` until its red and fixed sides have been replayed. The manifest also lists the two proof-drain waves and the Status page audit, with the VM hours that were written down. Their token counts were not. Log them with `qa-ledger.mjs cost` under the same label to fill the gap. The hours already written down stay.
 
 ## Left for Slice 2
 

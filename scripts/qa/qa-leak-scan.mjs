@@ -17,12 +17,13 @@ export function stationIdentity(extraFile = null) {
   for (const key of ['user.name', 'user.email']) {
     const r = spawnSync('git', ['config', '--get', key], { encoding: 'utf8' });
     if (r.error) fail(`the leak scan cannot read git ${key} (${r.error.code})`);
+    if (r.status > 1 || r.status === null) fail(`the leak scan cannot read git ${key} (exit ${r.status})`);
     if (r.status === 0) terms.push(r.stdout.trim());
   }
   if (extraFile !== null) {
     try { terms.push(...readFileSync(extraFile, 'utf8').split(/\r?\n/)); } catch (e) { fail(`cannot read the identity file (${e.code})`); }
   }
-  return [...new Set(terms.map((t) => t.trim().toLowerCase()).filter((t) => t.length >= 3 && t !== 'localhost'))];
+  return [...new Set(terms.map((t) => t.normalize('NFC').trim().toLowerCase()).filter((t) => t.length >= 3 && t !== 'localhost'))];
 }
 
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -55,22 +56,23 @@ function cellsOf(path) {
     const quote = (n) => `"${n.replaceAll('"', '""')}"`;
     const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all().map((t) => t.name);
     return ['sqlite_master', ...tables].flatMap((t) => db.prepare(`SELECT * FROM ${quote(t)}`).all())
-      .flatMap((row) => Object.values(row).filter((v) => v !== null).map((v) => (v instanceof Uint8Array ? Buffer.from(v).toString('latin1') : String(v)))).join('\n');
+      .flatMap((row) => Object.values(row).filter((v) => v !== null).map((v) => (v instanceof Uint8Array ? Buffer.from(v).toString('utf8') : String(v)))).join('\n');
   } finally { db.close(); }
 }
 
 export function scanTexts(texts, identity) {
-  const named = identity.map((t) => new RegExp(`(?<![a-z0-9])${escape(t)}(?![a-z0-9])`, 'i'));
+  const named = identity.map((t) => new RegExp(`(?<![\\p{L}\\p{N}])${escape(t.normalize('NFC'))}(?![\\p{L}\\p{N}])`, 'iu'));
   const found = [];
   const lines = [];
   const where = [];
   for (const { file, text, raw: binary } of texts) {
     text.split(/\r\n|[\r\n\0]/).forEach((raw, i) => {
       const line = raw.replace(/[^\x20-\x7e]/g, ' ');
-      if (line.trim() === '') return;
       const at = { file, line: i + 1 };
+      const names = /[^\x20-\x7e]/.test(raw) ? raw.normalize('NFC') : raw;
+      if (named.some((re) => re.test(names))) found.push({ class: 'identity', ...at });
+      if (line.trim() === '') return;
       for (const [cls, re] of RULES) if (!(binary && cls === 'email') && re.test(line)) found.push({ class: cls, ...at });
-      if (named.some((re) => re.test(line))) found.push({ class: 'identity', ...at });
       if (binary) return;
       lines.push(line);
       where.push(at);
@@ -83,7 +85,7 @@ export function scanTree(dir, identity) {
   const files = filesUnder(dir);
   const texts = files.filter((f) => !f.dir).flatMap((f) => {
     const file = relative(dir, f.path);
-    const text = readFileSync(f.path, 'latin1');
+    const text = readFileSync(f.path, 'utf8');
     if (!text.startsWith('SQLite format 3\0')) return [{ file, text }];
     return [{ file, text, raw: true }, { file, text: cellsOf(f.path) }];
   });

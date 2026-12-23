@@ -47,8 +47,8 @@ export function modelsFor(reg, paths) {
 
 const segment = (s) => new RegExp(`^${s.split('*').map((x) => x.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`);
 
-export function resolveInput(pattern, bucket) {
-  let dirs = [pattern.startsWith('scripts/') ? REPO : bucket];
+export function resolveInput(pattern, bucket, root = REPO) {
+  let dirs = [pattern.startsWith('scripts/') ? root : bucket];
   if (!dirs[0]) return null;
   for (const seg of pattern.split('/')) {
     dirs = dirs.flatMap((d) => {

@@ -104,7 +104,10 @@ root="$(node -p 'JSON.parse(require("fs").readFileSync(process.argv[1])).root' "
 [ -n "$root" ] || fail "the bundle names no root cause"
 node scripts/qa/qa-ledger.mjs run --ledger "$w/ledger.jsonl" --bundle "$bundle" --by checker-1 >"$w/recorded.txt" || fail "the run was not recorded"
 echo "   ok   the run is recorded"
-if node scripts/qa/qa-ledger.mjs ruling --ledger "$w/ledger.jsonl" --root "$root" --disposition confirmed --caught-by none --by checker-1 --note "I agree with myself" 2>&1; then fail "a checker ruled on its own finding"; fi
+said="$(node scripts/qa/qa-ledger.mjs ruling --ledger "$w/ledger.jsonl" --root "$root" --disposition confirmed --caught-by none --by checker-1 --note "I agree with myself" 2>&1)"
+rc=$?
+echo "   exit $rc, $said"
+[ "$rc" -eq 2 ] && [ "$said" = "qa-ledger.mjs: a checker cannot rule on its own finding" ] || fail "a checker ruled on its own finding"
 node scripts/qa/qa-ledger.mjs ruling --ledger "$w/ledger.jsonl" --root "$root" --disposition confirmed --caught-by none --by chief-1 --note "reran the command, same failure" || fail "the ruling was not recorded"
 node scripts/qa/qa-scorecard.mjs --ledger "$w/ledger.jsonl" >"$w/score.txt" || fail "the scorecard did not finish"
 cat "$w/score.txt"

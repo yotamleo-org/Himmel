@@ -33,10 +33,10 @@ export async function toolchain(limits, work, env = process.env) {
   return { status: 'ready', java, jar: copy };
 }
 
-export function modelInputs(model, bucket) {
+export function modelInputs(model, bucket, root) {
   const files = {};
   for (const [pattern, want] of Object.entries(model.sha256)) {
-    const path = resolveInput(pattern, bucket);
+    const path = resolveInput(pattern, bucket, root);
     if (path === null) return infra('model-absent', `${pattern} is not on this machine`);
     if (sha256(readFileSync(path)) !== want) return infra('model-mismatch', `${pattern} is not the registered version`);
     files[pattern] = path;
@@ -57,9 +57,9 @@ export async function runTlc({ tools, limits, spec, config, flags = [], dir, dea
   return { ...classifyTlc(r), log };
 }
 
-export async function checkModel({ model, bucket, tools, limits, dir }) {
+export async function checkModel({ model, bucket, root, tools, limits, dir }) {
   if (tools.status !== 'ready') return { ...tools, controls: [] };
-  const inputs = modelInputs(model, bucket);
+  const inputs = modelInputs(model, bucket, root);
   if (inputs.status !== 'ready') return { ...inputs, controls: [] };
   const deadline = Date.now() + limits.total_timeout_s * 1000;
   const at = (p) => inputs.files[p] ?? fail(`${model.id}: ${p} has no registered sha256`);

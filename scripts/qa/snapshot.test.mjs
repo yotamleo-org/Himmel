@@ -112,3 +112,22 @@ test('the command refuses an existing directory, a missing station and bad flags
   assert.equal(build('--out', join(dir, 'a'), '--issues', '5').status, 2);
   assert.equal(existsSync(join(dir, 'a')), false);
 });
+
+test('a private name with an accent is found in text, names and database cells, in either Unicode form', (t) => {
+  const name = 'Jos\u00e9';
+  for (const text of [`ask ${name} now`, `ask ${name.normalize('NFD')} now`]) assert.deepEqual(scanTexts([{ file: 'a', text }], [name.toLowerCase()]).map((f) => f.class), ['identity']);
+  assert.deepEqual(scanTexts([{ file: 'a', text: `${name}phine` }], [name.toLowerCase()]), []);
+  const dir = scratch(t);
+  const world = small();
+  world.prs[1].branch = name;
+  assert.throws(() => writeSnapshot(world, join(dir, 'snap'), [name.toLowerCase()]), /identity/);
+  put(dir, 'tree/x.txt', name);
+  assert.equal(scanTree(join(dir, 'tree'), [name.toLowerCase()])[0].class, 'identity');
+});
+
+test('a git configuration that cannot be read stops the scan instead of passing for an unset name', (t) => {
+  const old = process.env.GIT_CONFIG_GLOBAL;
+  t.after(() => { if (old === undefined) delete process.env.GIT_CONFIG_GLOBAL; else process.env.GIT_CONFIG_GLOBAL = old; });
+  process.env.GIT_CONFIG_GLOBAL = put(scratch(t), 'gitconfig', '[user\n');
+  assert.throws(() => stationIdentity(), /cannot read git user/);
+});

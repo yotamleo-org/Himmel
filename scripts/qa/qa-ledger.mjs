@@ -2,7 +2,7 @@
 /*
 # standalone-cli: chief — record blackbox check runs, rulings and outside costs in one append-only ledger
 usage: qa-ledger.mjs run --ledger <f> --bundle <bundle.json> --by <checker> | ruling --ledger <f> --root <id> --disposition confirmed|false|duplicate|wontfix --by <chief> [--of <root>] [--caught-by none|tests|review|judge|unknown] --note <text> | cost --ledger <f> --label <id> --source <text> [--usd <n>] [--tokens <n>] [--vm-hours <n>] [--root <id>...]; exit 0 written, 2 refused */
-import { closeSync, constants, existsSync, fstatSync, openSync, readFileSync, writeSync } from 'node:fs';
+import { closeSync, constants, existsSync, fstatSync, ftruncateSync, openSync, readFileSync, unlinkSync, writeSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { dirname } from 'node:path';
 import { cli, fail, isObject, parseFlags, readJson } from './qa-lib.mjs';
@@ -23,15 +23,43 @@ export function readLedger(path) {
   });
 }
 
-export function append(path, row, { now = new Date(), identity = stationIdentity() } = {}) {
+export function followDuplicates(last, root) {
+  const seen = new Set();
+  let at = root;
+  while (last.get(at)?.disposition === 'duplicate' && !seen.has(at)) { seen.add(at); at = last.get(at).of; }
+  return at;
+}
+
+export function locked(path, fn, waitMs = 10_000) {
+  const lock = `${path}.lock`;
+  const until = Date.now() + waitMs;
+  let fd = null;
+  while (fd === null) {
+    try { fd = openSync(lock, 'wx', 0o600); } catch (e) {
+      if (e.code !== 'EEXIST') fail(`cannot lock the ledger (${e.code})`);
+      if (Date.now() >= until) fail(`another writer holds ${lock}; delete it if none is running`);
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+    }
+  }
+  try { return fn(); } finally { closeSync(fd); unlinkSync(lock); }
+}
+
+export function append(path, row, { now = new Date(), identity = stationIdentity(), write = writeSync } = {}) {
   const found = scanTexts([{ file: 'row', text: JSON.stringify(row) }], identity);
   if (found.length > 0) fail(`the row carries private text (${[...new Set(found.map((f) => f.class))].join(', ')}); nothing was written`);
   if (!existsSync(dirname(path))) fail(`${dirname(path)} does not exist`);
   const line = `${JSON.stringify({ v: 1, ts: now.toISOString(), host: hostname(), source: 'qa-ledger', ...row })}\n`;
   const fd = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_APPEND | constants.O_NOFOLLOW, 0o600);
   try {
-    if (!fstatSync(fd).isFile()) fail('the ledger is not a regular file');
-    if (writeSync(fd, line) !== Buffer.byteLength(line)) fail('the ledger row was cut short');
+    const before = fstatSync(fd);
+    if (!before.isFile()) fail('the ledger is not a regular file');
+    let wrote = 0;
+    let why = 'short write';
+    try { wrote = write(fd, line); } catch (e) { why = e.code; }
+    if (wrote !== Buffer.byteLength(line)) {
+      ftruncateSync(fd, before.size);
+      fail(`the ledger row was not written (${why})`);
+    }
   } finally { closeSync(fd); }
 }
 
@@ -58,6 +86,8 @@ export function rulingRow(o, rows) {
   if (o.disposition === 'confirmed' && !runs.some((r) => r.verdict === 'CONFIRMED')) fail('only a CONFIRMED run can be ruled confirmed');
   if ((o.disposition === 'duplicate') !== (o.of !== undefined)) fail('--of goes with --disposition duplicate');
   if (o.of !== undefined && (o.of === o.root || !rows.some((r) => r.kind === 'qa-run' && r.root === o.of))) fail('--of names another recorded root');
+  const last = new Map(rows.filter((r) => r.kind === 'qa-ruling' && r.root !== o.root).map((r) => [r.root, r]));
+  if (o.of !== undefined && followDuplicates(last, o.of) === o.root) fail(`${o.of} is already a duplicate of ${o.root}`);
   return { kind: 'qa-ruling', root: o.root, disposition: o.disposition, of: o.of ?? null, by: o.by, caught_by: caught, note: o.note.trim() };
 }
 
@@ -80,17 +110,20 @@ await cli(import.meta, ([verb, ...rest]) => {
   }[verb] ?? fail('the first word is run, ruling or cost');
   const o = parseFlags(rest, flags);
   if (!o.ledger) fail('--ledger <file> is required');
-  const rows = readLedger(o.ledger);
-  let row;
-  if (verb === 'run') {
-    row = runRow(readJson(o.bundle ?? ''), dirname(o.bundle ?? '.'), o.by);
-    if (rows.some((r) => r.kind === 'qa-run' && r.run_id === row.run_id)) fail(`run ${row.run_id} is already recorded`);
-  } else if (verb === 'ruling') row = rulingRow(o, rows);
-  else {
-    row = costRow(o);
-    if (rows.some((r) => r.kind === 'qa-cost' && r.label === row.label)) fail(`cost ${row.label} is already recorded`);
-  }
-  append(o.ledger, row);
+  const row = locked(o.ledger, () => {
+    const rows = readLedger(o.ledger);
+    let next;
+    if (verb === 'run') {
+      next = runRow(readJson(o.bundle ?? ''), dirname(o.bundle ?? '.'), o.by);
+      if (rows.some((r) => r.kind === 'qa-run' && r.run_id === next.run_id)) fail(`run ${next.run_id} is already recorded`);
+    } else if (verb === 'ruling') next = rulingRow(o, rows);
+    else {
+      next = costRow(o);
+      if (rows.some((r) => r.kind === 'qa-cost' && r.label === next.label)) fail(`cost ${next.label} is already recorded`);
+    }
+    append(o.ledger, next);
+    return next;
+  });
   process.stdout.write(`recorded ${row.kind} ${row.run_id ?? row.root ?? row.label}\n`);
   return 0;
 });

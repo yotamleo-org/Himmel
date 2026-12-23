@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { readFileSync, statSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { readFileSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { loadBenchmark } from './qa-benchmark.mjs';
@@ -50,6 +50,7 @@ test('the breaker trips on two false root causes inside 20 pull requests and not
   const two = (x, y) => score([...between, alert(x, 'a'), alert(y, 'b'), rule('a', 'false'), rule('b', 'false')], EMPTY);
   assert.equal(two(1, 20).advice, 'TRIPPED');
   assert.equal(two(1, 21).breaker.tripped, false);
+  assert.equal(score([...between, alert(1, 'a'), alert(25, 'a'), alert(26, 'b'), rule('a', 'false'), rule('b', 'false')], EMPTY).advice, 'TRIPPED');
   assert.equal(score([...between, alert(1, 'a'), alert(5, 'a'), rule('a', 'false')], EMPTY).breaker.tripped, false);
 });
 
@@ -130,4 +131,44 @@ test('the frozen benchmark loads and says truly which cases the selector reaches
   const m = loadBenchmark();
   for (const c of m.cases.filter((x) => x.kind === 'bug')) assert.equal(select(c.surface).levels.includes(c.level) ? 'hit' : 'miss', c.selector, c.id);
   assert.ok(m.cases.filter((c) => c.kind === 'clean').length >= 8);
+});
+
+test('a clean case that gave no answer is not counted as quiet', () => {
+  const m = loadBenchmark();
+  const [a, b] = m.cases.filter((x) => x.kind === 'clean');
+  const on = (c, over) => run({ phase: 'benchmark', pr: null, case_id: c.id, head: c.head, ...over });
+  const s = score([on(a, { root: 'noise' }), on(b, { verdict: 'INCONCLUSIVE', infra: 'blocked', root: undefined })], m).benchmark;
+  assert.deepEqual([s.false_positive_rate.n, s.false_positive_rate.of], [1, 1]);
+});
+
+test('logging one missing cost keeps the costs and roots already known', () => {
+  const manifest = { cases: [], external_costs: [{ label: 'wave-7', usd: null, tokens: null, vm_hours: 2, roots: ['x', 'y'] }] };
+  const { outside } = score([costRow({ label: 'wave-7', source: 'usage ledger', tokens: '5000' })], manifest).cost;
+  assert.deepEqual([outside.tokens.per_confirmed, outside.vm_hours.per_confirmed], [2500, 1]);
+});
+
+test('duplicate rulings cannot form a circle', () => {
+  const rows = ['a', 'b', 'c'].map((root) => run({ root }));
+  const dup = (root, of) => ({ root, of, disposition: 'duplicate', by: 'chief-1', note: 'the same cause' });
+  rows.push(rulingRow(dup('a', 'b'), rows));
+  rows.push(rulingRow(dup('b', 'c'), rows));
+  assert.throws(() => rulingRow(dup('c', 'a'), rows), /already a duplicate/);
+  assert.equal(rulingRow(dup('a', 'c'), rows).of, 'c');
+});
+
+test('of several writers at once only one records a label, and no lock is left', async (t) => {
+  const ledger = join(scratch(t), 'l.jsonl');
+  const one = () => new Promise((done) => spawn(process.execPath, [join(HERE, 'qa-ledger.mjs'), 'cost', '--ledger', ledger, '--label', 'wave', '--tokens', '1', '--source', 'usage ledger']).once('exit', done));
+  const exits = await Promise.all(Array.from({ length: 6 }, one));
+  assert.deepEqual([exits.filter((x) => x === 0).length, readLedger(ledger).length], [1, 1]);
+  assert.throws(() => statSync(`${ledger}.lock`), /ENOENT/);
+});
+
+test('a row cut short by a full disk is taken back out', (t) => {
+  const ledger = join(scratch(t), 'l.jsonl');
+  append(ledger, run(), { identity: [] });
+  const before = readFileSync(ledger, 'utf8');
+  const half = (fd, line) => writeSync(fd, line.slice(0, 20));
+  assert.throws(() => append(ledger, run(), { identity: [], write: half }), /row was not written/);
+  assert.equal(readFileSync(ledger, 'utf8'), before);
 });
