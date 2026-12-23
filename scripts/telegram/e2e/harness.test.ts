@@ -124,6 +124,66 @@ test("row 2.3 is red when the ask mirror fails", async () => {
   expect(await verdictOf("2.3", bridge({ exit: 1 }))).toContain("exit 1");
 });
 
+function answering(chat: number): World {
+  const calls: unknown[] = [];
+  return {
+    thread: "live", setup() {}, quiet: async () => {}, t3Calls: () => [], tg: { calls },
+    run: async (_cmd: string[], env: Record<string, string>) => {
+      if (env.T3CODE_THREAD_ID === "live" && !calls.length) calls.push({ chat, body: { text: "Needs you: e2e-2.3 pick one of two" } });
+      return { rc: 0, out: "", err: "" };
+    },
+    chiefSends: async (args: string[]) => ({ rc: 0, err: "", sent: [{ method: "sendMessage", chat, messageId: 7, body: { text: args.at(-1), reply_parameters: { message_id: 1 } } }] }),
+    say: async () => ({ messageId: 1, sends: [], lines: [] }),
+  } as unknown as World;
+}
+
+test("row 2.3 passes only for an ask in the needs-you chat", async () => {
+  expect(await verdictOf("2.3", answering(NEEDS_YOU))).toBe("pass");
+  expect(await verdictOf("2.3", answering(DIRECT))).not.toBe("pass");
+});
+
+test("row 2.6 passes only for a notice in the needs-you chat", async () => {
+  expect(await verdictOf("2.6", answering(NEEDS_YOU))).toBe("pass");
+  expect(await verdictOf("2.6", answering(DIRECT))).not.toBe("pass");
+});
+
+test("row 1.11 is red for a prompt in another chat", async () => {
+  const world = (chat: number) => {
+    const calls: unknown[] = [];
+    const send = { verb: "send", id: "live", text: "e2e-1.11 words", rc: 0 };
+    return {
+      thread: "live", setup() {}, answer: async () => {}, tg: { calls },
+      tap: async () => { calls.push({ method: "sendMessage", chat, messageId: 7, body: { text: "Message for chief" } }); },
+      say: async () => ({ sends: [send], lines: [] }),
+    } as unknown as World;
+  };
+  expect(await verdictOf("1.11", world(OPERATOR))).toBe("pass");
+  expect(await verdictOf("1.11", world(DIRECT))).not.toBe("pass");
+});
+
+test("row 2.1 is red when the reply by hand is some other message", async () => {
+  const world = (byHand: string) => ({
+    ...answering(DIRECT),
+    chiefSends: async (args: string[]) => ({ rc: 0, err: "", sent: [{ method: "sendMessage", chat: DIRECT, body: { text: args.includes("--chief") ? byHand : args.at(-1), reply_parameters: { message_id: 1 } } }] }),
+  } as unknown as World);
+  expect(await verdictOf("2.1", world("e2e-2.1 by hand"))).toBe("pass");
+  expect(await verdictOf("2.1", world("no chief is armed"))).not.toBe("pass");
+});
+
+test.each([["1.12", "/halt"], ["2.8", "MERGE-BLOCKED: e2e-2.8 rule"], ["2.9", "e2e-2.9 failure"]])("row %s is red for a send that is some other text", async (id, text) => {
+  const world = (sent: string) => {
+    const calls: unknown[] = [];
+    const call = { ts: 1, verb: "send", id: "live", text: sent, rc: 0 };
+    return {
+      dir: join(tmpdir(), "tg-e2e-none"), thread: "live", setup() {}, quiet: async () => {}, t3Calls: () => calls, tg: { calls: [] },
+      run: async () => { calls.push(call); return { rc: 0, out: "", err: "" }; },
+      say: async () => ({ sends: [call], lines: ["x"] }),
+    } as unknown as World;
+  };
+  expect(await verdictOf(id, world(text))).toBe("pass");
+  expect(await verdictOf(id, world("something else"))).not.toBe("pass");
+});
+
 test.if(posix)("HTTP: a .env in the checkout reaches no bun the rows start", async () => {
   const root = mkdtempSync(join(tmpdir(), "tg-e2e-checkout-"));
   const work = join(root, "work");

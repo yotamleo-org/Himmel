@@ -87,7 +87,7 @@ export const ROWS: Row[] = [
     withRegistry(w);
     const halt = await w.say(NEEDS_YOU, { text: "/halt e2e-1.3" });
     const d = await typed(w, NEEDS_YOU, `/chief ${CHIEF} e2e-1.3b words`);
-    return { baseline: halt.sends.length || !halt.lines.some((l) => /nothing was (sent|queued)/.test(l)) ?"/halt was not refused with a line" : undefined, target: delivered(d, w, "e2e-1.3b"), trace: d };
+    return { baseline: halt.sends.length || !halt.lines.some((l) => /nothing was (sent|queued)/.test(l)) ? "/halt was not refused with a line" : undefined, target: delivered(d, w, "e2e-1.3b"), trace: d };
   } },
   { id: "1.4a", title: "voice note to Direct Chief", slice: ["C"], run: async (w) => {
     writeFileSync(join(w.dir, "transcript.txt"), "e2e-1.4a spoken words");
@@ -127,7 +127,7 @@ export const ROWS: Row[] = [
   { id: "1.8", title: "/chiefs lists the T3 chief", slice: ["B"], run: async (w) => {
     withRegistry(w);
     const d = await w.say(DIRECT, { text: "/chiefs" });
-    return { baseline: d.lines.length ? undefined : "no answer", target: d.lines.some((l) => !l.startsWith("⚠️") && l.includes(CHIEF)) ?undefined : "the T3 chief is not listed", trace: d };
+    return { baseline: d.lines.length ? undefined : "no answer", target: d.lines.some((l) => !l.startsWith("⚠️") && l.includes(CHIEF)) ? undefined : "the T3 chief is not listed", trace: d };
   } },
   { id: "1.9", title: "private chat: reply to a chief's line, and /chief", slice: [], real: true, run: async (w) => {
     withRegistry(w);
@@ -150,7 +150,7 @@ export const ROWS: Row[] = [
     w.setup();
     const at = w.tg.calls.length;
     await w.tap(OPERATOR, "chief:send");
-    const prompt = w.tg.calls.slice(at).find((c) => c.method === "sendMessage" && /Message for chief/.test(String(c.body.text)));
+    const prompt = w.tg.calls.slice(at).find((c) => c.method === "sendMessage" && c.chat === OPERATOR && /Message for chief/.test(String(c.body.text)));
     if (!prompt) return { target: "no prompt: the tap found no live chief" };
     const d = await typed(w, OPERATOR, "e2e-1.11 words", replyTo(prompt.messageId!, String(prompt.body.text)));
     return { target: delivered(d, w, "e2e-1.11"), trace: d };
@@ -158,7 +158,7 @@ export const ROWS: Row[] = [
   { id: "1.12", title: "fleet command with a T3 chief", slice: ["G"], run: async (w) => {
     withRegistry(w);
     const d = await w.say(OPERATOR, { text: "/halt" });
-    return { baseline: d.lines.length ? undefined : "a fleet command was met with silence", target: landed(d.sends, w.thread).length || d.lines.some((l) => /(\/halt|command)[^.]*\b(removed|no longer)\b/i.test(l)) ? undefined : "terminal chiefs only", note: "removal waits on question 3", trace: d };
+    return { baseline: d.lines.length ? undefined : "a fleet command was met with silence", target: landed(d.sends, w.thread, "halt").length || d.lines.some((l) => /(\/halt|command)[^.]*\b(removed|no longer)\b/i.test(l)) ? undefined : "terminal chiefs only", note: "removal waits on question 3", trace: d };
   } },
   { id: "1.13", title: "approve reply in a reply group", slice: [], run: (w) => approve(w, NEEDS_YOU, 4242, "b") },
   { id: "1.14", title: "a bare six-digit number is replaced", slice: [], run: async (w) => {
@@ -212,7 +212,7 @@ export const ROWS: Row[] = [
     const bare = await w.chiefSends(["reply", "e2e-2.1 bare answer"], { T3CODE_THREAD_ID: w.thread });
     const landed = bare.sent.find((c) => c.chat === DIRECT && String(c.body.text).includes("bare answer"));
     return {
-      baseline: byHand.sent.some((c) => c.chat === DIRECT) ? undefined : `reply by hand did not arrive: ${byHand.err.slice(0, 120)}`,
+      baseline: byHand.sent.some((c) => c.chat === DIRECT && String(c.body.text).includes("e2e-2.1 by hand")) ? undefined : `reply by hand did not arrive: ${byHand.err.slice(0, 120)}`,
       target: bare.rc !== 0 ? "reply needs a chat id and name" : landed?.body.reply_parameters?.message_id === d.messageId ? undefined : "not attached to his message",
       trace: { ...d, answered: (landed ?? byHand.sent[0])?.ts },
     };
@@ -239,8 +239,8 @@ export const ROWS: Row[] = [
     await mirror(w.thread);
     await mirror(w.thread);
     await w.quiet();
-    const posted = w.tg.calls.slice(at).filter((c) => String(c.body.text).includes("e2e-2.3")).length;
-    return { baseline: worker ? "a worker thread posted an ask" : undefined, target: posted === 1 ? undefined : `posted ${posted} time(s)` };
+    const posted = w.tg.calls.slice(at).filter((c) => String(c.body.text).includes("e2e-2.3"));
+    return { baseline: worker ? "a worker thread posted an ask" : undefined, target: posted.length !== 1 ? `posted ${posted.length} time(s)` : posted[0].chat === NEEDS_YOU ? undefined : "posted to another chat" };
   } },
   { id: "2.4", title: "his reply finds the thread after the name changes", slice: ["B"], run: async (w) => {
     w.setup({ defaultChief: CHIEF, registry: { [CHIEF]: OLD_THREAD }, otherLive: true });
@@ -255,7 +255,7 @@ export const ROWS: Row[] = [
   { id: "2.6", title: "a finished PR notice reaches Telegram", slice: [], run: async (w) => {
     withRegistry(w);
     const { sent, err } = await w.chiefSends(["reply", "--chief", CHIEF, "--kind", "chief-status", "operator", "e2e-2.6 the change is merged"]);
-    return { baseline: sent.some((c) => String(c.body.text).includes("e2e-2.6")) ? undefined : `not delivered: ${err.slice(0, 120)}`, note: "how often a chief sends one is not testable" };
+    return { baseline: sent.some((c) => c.chat === NEEDS_YOU && String(c.body.text).includes("e2e-2.6")) ? undefined : `not delivered: ${err.slice(0, 120)}`, note: "how often a chief sends one is not testable" };
   } },
   { id: "2.7", title: "a blocked T3 worker raises a notice", slice: ["none"], run: async () => ({ target: "no T3 worker notice path to drive yet", note: "no slice planned" }) },
   { id: "2.8", title: "a merge-blocked alert goes to the T3 chief", slice: ["F"], run: async (w) => {
@@ -265,7 +265,7 @@ export const ROWS: Row[] = [
     const at = w.tg.calls.length;
     await w.run(["bash", "-c", `. "$1"; merge_block_alert e2e/repo 1 ${"a".repeat(40)} "e2e-2.8 rule"`, "e2e", join(REPO, "scripts", "lib", "merge-block-alert.sh")]);
     await w.quiet();
-    const toThread = landed(w.t3Calls().slice(calls), w.thread).length > 0;
+    const toThread = landed(w.t3Calls().slice(calls), w.thread, "e2e-2.8").length > 0;
     const paged = w.tg.calls.length > at || existsSync(join(w.dir, "curl.log"));
     return { target: toThread && !paged ? undefined : toThread ? "sent to the thread and also paged" : "the T3 chief is not found" };
   } },
@@ -273,8 +273,9 @@ export const ROWS: Row[] = [
     w.setup({ registry: { "chief-neon": OLD_THREAD, [CHIEF]: w.thread } });
     const calls = w.t3Calls().length;
     await w.run(["bash", join(REPO, "scripts", "eval", "worker-digest", "failure-route-notify.sh"), "chief", "e2e-2.9 failure"], { FAILURE_ROUTE_T3_SEND: join(REPO, "scripts", "t3", "t3-send.sh") });
-    const to = w.t3Calls().slice(calls).filter((c) => c.verb === "send" && c.rc === 0).map((c) => c.id);
-    return { target: to.length && to.every((id) => id === w.thread) ? undefined : to.length ? "sent to a stale registration" : "nothing sent" };
+    const sends = w.t3Calls().slice(calls).filter((c) => c.verb === "send" && c.rc === 0);
+    const stale = sends.some((c) => c.id !== w.thread);
+    return { target: !stale && landed(sends, w.thread, "e2e-2.9").length ? undefined : stale ? "sent to a stale registration" : "nothing sent" };
   } },
   { id: "2.10", title: "no extra \"-> chief\" line on success", slice: ["C"], run: async (w) => {
     withRegistry(w);
