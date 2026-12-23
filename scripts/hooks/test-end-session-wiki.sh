@@ -326,6 +326,16 @@ for ORDER in unset disk-first rest-first sideways; do
 done
 
 SB="$(make_sandbox)"
+: > "$SB/vault/sessions"
+ERR="$(run_hook "$SB" 2>&1 >/dev/null)"
+if printf '%s\n' "$ERR" | grep -F 'session note was NOT saved' >/dev/null; then
+    pass "a failed disk write warns on stderr"
+else
+    fail "a failed disk write was silent (stderr: $ERR)"
+fi
+rm -rf "$SB"
+
+SB="$(make_sandbox)"
 mkdir -p "$SB/proj/.claude"
 printf '%s\n' '{"enabled":true,"dry_run":true,"min_duration_seconds":60}' > "$SB/proj/.claude/end-session-wiki.json"
 RC="$(run_hook "$SB")"
