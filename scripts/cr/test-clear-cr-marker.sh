@@ -4077,6 +4077,38 @@ family_void t3:x gemini-4-neon
 family_refuses "$tmp" "C13 a void of the google model leaves openai" "reason=no-cross-model author=openai"
 rm -rf "$tmp"
 
+for d1_flag in 1 ""; do
+    family_repo 2020-01-01 "$d1_flag" || exit 1
+    write_ledger "$tmp" "$(family_slot gemini gemini-4-carbon)"
+    family_stamp t3:antigravity gemini-4-neon
+    if [ "$d1_flag" = 1 ]; then
+        family_refuses "$tmp" "D1 antigravity-authored gemini branch, gemini critic (flag=1)" "reason=no-cross-model author=google"
+    else
+        family_clear "$tmp" 14 "D1 antigravity-authored gemini branch, gemini critic (flag unset) must not clear"
+    fi
+    rm -rf "$tmp"
+done
+
+family_repo 2020-01-01 1 || exit 1
+write_ledger "$tmp" "$(family_slot gemini gemini-4-carbon)"
+family_stamp t3:antigravity claude-opus-5-5
+family_clears "$tmp" "D2 antigravity branch authored on a claude model clears via a gemini critic" "responder=google"
+rm -rf "$tmp"
+
+family_repo 2020-01-01 1 || exit 1
+write_ledger "$tmp" "$(family_slot gemini gemini-4-carbon)"
+family_stamp t3:codex gpt-6.2-sol
+if grepq "$(cat "$tmp/.git/cr-critic-scores.jsonl")" -F claude; then fail "D3 fixture must hold no claude row"; else pass; fi
+family_clears "$tmp" "D3 codex-authored branch clears via a gemini critic with claude absent" "responder=google"
+rm -rf "$tmp"
+
+family_repo 2020-01-01 1 || exit 1
+write_ledger "$tmp" "$(family_slot gemini gemini-4-carbon)"
+family_stamp t3:antigravity gemini-4-neon
+family_stamp t3:codex gpt-6.2-sol
+family_refuses "$tmp" "D4 an antigravity google author stays a blocking author beside a codex author" "reason=no-cross-model author=google,openai"
+rm -rf "$tmp"
+
 family_repo 2020-01-01 1 || exit 1
 write_ledger "$tmp" "$(family_slot codex gpt-6.2-sol)"
 family_stamp t3:x gpt-6.2-sol
