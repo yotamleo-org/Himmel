@@ -133,14 +133,55 @@ matrix_rc() (
     skipped) printf '[RUN ] %s\n' "${KF_G2_SUITES[@]:1}" > "$KF_REPO/plan" ;;
   esac
   printf 'shard 8/20\nran 0 %s\n' "${KF_G2_SUITES[0]}" >> "$T/manifest"
-  kf_matrix_covers_group2 "$T/manifest"
-  echo $?
+  if out="$(kf_matrix_uncovered_group2 "$T/manifest")"; then printf '%s' "$out" | grep -c .; else echo unusable; fi
 )
 t_eq "full matrix covers the floor" 0 "$(matrix_rc full all)"
 t_eq "matrix selection covers the floor even when this shard runs only one member" 0 "$(matrix_rc impacted selected)"
-t_eq "one unselected suite requires a local run" 1 "$(matrix_rc impacted partial)"
-t_eq "one filtered suite requires a local run" 1 "$(matrix_rc full skipped)"
-t_eq "invalid selection cannot stand in for the floor" 1 "$(matrix_rc unknown all)"
+t_eq "one unselected suite is the one left to run" 1 "$(matrix_rc impacted partial)"
+t_eq "one filtered suite is the one left to run" 1 "$(matrix_rc full skipped)"
+t_eq "invalid selection cannot stand in for the floor" unusable "$(matrix_rc unknown all)"
+
+G2="$T/g2"
+mkdir -p "$G2/scripts/ci" "$G2/.github/workflows"
+printf 'cat plan\n' > "$G2/scripts/ci/run-shell-tests.sh"
+printf '  lanes-and-trust-suites:\n' > "$G2/.github/workflows/ci.yml"
+for s in "${KF_G2_SUITES[@]}"; do
+  mkdir -p "$G2/$(dirname "$s")"
+  printf 'echo %s >> "%s"\n' "$s" "$G2/ran" > "$G2/$s"
+done
+LAST="${KF_G2_SUITES[11]}"
+
+g2_run() (
+  KF_REPO="$G2"
+  KF_T="$T/g2-scratch"
+  KF_FAILED=0
+  export KEEP_FLOOR_GROUP2=names KEEP_FLOOR_MANIFEST="$T/g2-manifest"
+  : > "$G2/ran"
+  kf_group2 > "$T/g2.out"
+  printf 'ran=%s failed=%s' "$(grep -c . "$G2/ran")" "$KF_FAILED"
+)
+g2_setup() {
+  printf '[RUN ] %s\n' "${KF_G2_SUITES[@]}" > "$G2/plan"
+  { echo 'mode impacted'; printf 'suite %s\n' "$@"; } > "$T/g2-manifest"
+}
+all_but_last=()
+for s in "${KF_G2_SUITES[@]}"; do [ "$s" = "$LAST" ] || all_but_last+=("$s"); done
+
+g2_setup "${all_but_last[@]}"
+t_eq "17 of 18 in the manifest: exactly one suite runs" "ran=1 failed=0" "$(g2_run)"
+t_eq "17 of 18: the one that runs is the missing one" "$LAST" "$(cat "$G2/ran")"
+g2_setup "${KF_G2_SUITES[@]}"
+t_eq "18 of 18 in the manifest: none runs" "ran=0 failed=0" "$(g2_run)"
+grep -v -F "[RUN ] $LAST" "$G2/plan" > "$G2/plan.cut" && mv "$G2/plan.cut" "$G2/plan"
+t_eq "a suite the manifest names but the plan skips still runs here" "ran=1 failed=0" "$(g2_run)"
+rm -f "$T/g2-manifest"
+t_eq "a missing manifest: all 18 run" "ran=18 failed=0" "$(g2_run)"
+mkdir "$T/g2-manifest"
+t_eq "an unreadable manifest: all 18 run" "ran=18 failed=0" "$(g2_run)"
+rmdir "$T/g2-manifest"
+g2_setup "${all_but_last[@]}"
+printf 'exit 1\n' > "$G2/$LAST"
+t_eq "a missing suite that fails turns the test red" "ran=0 failed=1" "$(g2_run)"
 
 printf 'keep-floor-xfail: pass=%d fail=%d\n' "$XF_PASS" "$XF_FAIL"
 [ "$XF_FAIL" -eq 0 ]
