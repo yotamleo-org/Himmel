@@ -3,14 +3,14 @@ import { execFile } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { t3Nodes, t3StoreFile } from "./agui/fleet";
-import { inHandoverRoot, openLedger, readPrs, repoSlug, type OwedItem } from "./board";
+import { inHandoverRoot, newestChiefDoc, readLedger, readPrs, repoSlug, type OwedItem } from "./board";
 import { runningVersion } from "./roadmap";
 import { readDbFacts } from "./status-db";
 import { readGithub } from "./status-github";
 import { createHistory } from "./status-history";
 import { createMirror, readPromises } from "./status-jira";
 import { buildStatus, NO_VERSION, ticketMore, type Facts } from "./status-model";
-import type { Ask, Closed, Note, Src, SrcId, StatusModel, TicketMore } from "./status-types";
+import type { Closed, Src, SrcId, StatusModel, TicketMore } from "./status-types";
 import { jiraMirrorDir } from "./tracker-sources";
 
 type Env = Record<string, string | undefined>;
@@ -19,7 +19,7 @@ type ChainNotes = { keys?: Record<string, string>; changes?: Record<string, stri
 export type ReaderOpts = { env: Env; senv: () => Env; repo: string; now: () => number; redact: (s: string) => string };
 export type StatusReader = {
   read(version?: string): Promise<StatusModel>; closed(version?: string): Promise<{ tag: string; tickets: Closed[] }>;
-  ticket(key: string): Promise<TicketMore | null>; needs(): Promise<{ notes: Note[]; asks: Ask[] }>; chainNotes(): unknown;
+  ticket(key: string): Promise<TicketMore | null>; needs(): Promise<Pick<StatusModel, "asks" | "notReady" | "notes" | "owed">>; chainNotes(): unknown;
 };
 
 const REUSE_MS = 5_000, HOUR = 3_600_000, GITHUB_MS = 60_000, QUESTIONS_MS = 120_000, QUESTIONS_LIMIT_MS = 30_000;
@@ -28,7 +28,8 @@ const PRIVATE_CHAIN = "specs/status/chain-w21.private.json";
 const FLEET = join(import.meta.dir, "fleet.sh"), ASKS = join(import.meta.dir, "status-asks.ts");
 const ASKS_ENV = ["PATH", "HOME", "HANDOVER_DIR", "HIMMEL_BUCKET_DIR", "HIMMEL_CHIEF_DOC", "HIMMEL_JIRA_MIRROR", "JIRA_PROJECT_KEY", "HIMMEL_CONFIG_DIR", "TICK_STATE_DIR", "TICKET_STATUS_STATE_DIR"];
 /** A read: its value, the time of its data, and why it is not complete. null value = the source is not on this machine. */
-type OwedRead = { rows: Facts["owed"] & {}; questions: OwedItem[] };
+type OwedRead = { rows: Facts["owed"]; questions: OwedItem[] | null; outsideMissing: boolean };
+type Questions = { items: OwedItem[]; missing: string[] };
 type Got<T> = { value: T | null; at?: string | null; reason?: string; state?: Src["state"] };
 
 const PATHS = /(?:~|(?<![\w.:/])\/(?:home|Users|root|tmp|var|run|mnt|media|opt|etc|usr|private|Volumes(?:\/[^\/\n"'`,;:)\]]*[^\/\s"'`,;:)\]](?=\/))?))(?:\/[^\s"'`,;:)\]]*)+|(?<![\w/])[\w.-]+(?:\/[\w.-]+)+\.(?:md|jsonl?|tsv|sh|txt)\b|(?<![\w/])[\w.-]+\.(?:md|jsonl)\b/g;
@@ -126,24 +127,37 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     return r.state === "ok" ? { value: fresh, ...(r.unread.length ? { reason: `${r.unread.length} worker records could not be read` } : {}) } : { value: null, reason: "there are no worker records on this machine" };
   }
   const plain = (s: unknown) => noPaths(o.redact(String(s)));
-  const readQuestions = behind<OwedItem[]>(QUESTIONS_MS, o.now, () => new Promise((done, fail) => {
+  const readQuestions = behind<Questions>(QUESTIONS_MS, o.now, () => new Promise((done, fail) => {
     const { env } = settings();
     execFile(process.execPath, [ASKS], { env: Object.fromEntries(ASKS_ENV.map((k) => [k, env[k]])) as NodeJS.ProcessEnv, timeout: QUESTIONS_LIMIT_MS, maxBuffer: 16 * 1024 * 1024 }, (err, out) => {
       if (err) return fail(err);
-      try { done({ value: (JSON.parse(out) as OwedItem[]).map((i) => ({ ...i, title: plain(i.title), ctx: plain(i.ctx) })) }); } catch (e) { fail(e); }
+      try {
+        const { items, missing } = JSON.parse(out) as Questions;
+        done({ value: { missing, items: items.map((i) => ({ ...i, title: plain(i.title), ctx: plain(i.ctx) })) } });
+      } catch (e) { fail(e); }
     });
   }));
   const readHub = behind<Facts["github"] & {}>(GITHUB_MS, o.now, async () => {
     const { env, slug } = settings(), r = await readGithub(env, slug), at = new Date(o.now()).toISOString();
     return "prs" in r ? { value: r.prs, at } : { value: null, reason: r.absent };
   });
-  let questions: OwedItem[] = [];
+  async function readOutside(): Promise<Pick<OwedRead, "questions" | "outsideMissing">> {
+    try {
+      const { items, missing } = (await readQuestions()).value!;
+      return { questions: items, outsideMissing: missing.length > 0 };
+    } catch { return { questions: null, outsideMissing: true }; }
+  }
   async function readOwed(env: Env): Promise<Got<OwedRead>> {
     const bucket = bucketWith(env, "owed.jsonl");
-    if (!bucket) return { value: null, reason: "there is no owed ledger on this machine" };
-    let missed = {};
-    try { questions = (await readQuestions()).value ?? []; } catch { missed = { state: "error", reason: "the questions outside the owed ledger could not be read" }; }
-    return { ...missed, value: { questions, rows: openLedger(bucket).map((r) => ({ ...r, id: noPaths(o.redact(r.id)), text: noPaths(o.redact(String(r.text ?? r.id))) })) } };
+    if (!bucket) {
+      const outside = env.HIMMEL_BUCKET_DIR || newestChiefDoc(env) ? { rows: null, ...await readOutside() } : null;
+      return { value: outside, at: null, state: "absent", reason: "there is no owed ledger on this machine" };
+    }
+    const { rows, damaged } = readLedger(bucket);
+    if (damaged) throw new Error(`${damaged} ${damaged === 1 ? "line" : "lines"} of the owed ledger cannot be read`);
+    return { value: { ...await readOutside(), rows: rows.map((r) => ({
+      ...r, id: noPaths(o.redact(r.id)), text: noPaths(o.redact(String(r.text ?? r.id))), ...(typeof r.next_action === "string" ? { next_action: o.redact(r.next_action) } : {}),
+    })) } };
   }
   function readPromised(env: Env, version: string): Got<Facts["promises"] & {}> {
     const name = `specs/versions/${version}-promise.tsv`, bucket = /^[\w.-]+$/.test(version) ? bucketWith(env, name) : null;
@@ -166,7 +180,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     const p = await promised.read(() => readPromised(env, version ?? ""));
     if (version === null || version === NO_VERSION || j!.versions.some((v) => v.n === version)) promises.set(version ?? "", promised);
     const sources: Record<SrcId, Src> = { jira: jira.src(), db: db.src(), git: git.src(), t3: t3.src(), workers: workers.src(), promises: promised.src(), owed: owed.src(), github: github.src() };
-    return { f: { jira: j, db: d, git: g, t3: s, workers: w, promises: p, owed: l?.rows ?? null, questions: l?.questions, github: h, planned: planned(), sources, slug }, version };
+    return { f: { jira: j, db: d, git: g, t3: s, workers: w, promises: p, owed: l?.rows ?? null, questions: l?.questions, outsideMissing: l?.outsideMissing, github: h, planned: planned(), sources, slug }, version };
   }
   const chainNotes = (): ChainNotes | null => {
     const bucket = bucketWith(settings().env, PRIVATE_CHAIN);
@@ -180,7 +194,7 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     read: async (version) => (await build(version)).model,
     closed: async (version) => (await build(version)).closed,
     ticket: async (key) => ticketMore((await facts()).f, key),
-    needs: async () => { const { notes, asks } = (await build()).model; return { notes, asks }; },
+    needs: async () => { const { asks, notReady, notes, owed } = (await build()).model; return { asks, notReady, notes, owed }; },
     chainNotes,
   };
 }
