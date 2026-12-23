@@ -381,7 +381,9 @@ _sandbox_setup() {
   [ "$_sbx_pw" = "$HOME" ] || [ ! -d "$_sbx_pw" ] || _sbx+=(--bind "$_tmp/.pwhome" "$_sbx_pw")
   if [ -n "$_home_rw" ]; then _sbx+=(--bind "$_home_rw" "$HOME"); else _sbx+=(--bind "$_tmp/.home" "$HOME"); fi
   _sbx+=("${_sbx_base[@]}" --bind "$_tmp" "$_tmp"
-    ${_sbx_mask[@]+"${_sbx_mask[@]}"} --remount-ro / bash -c "$_SBX_REAP" sbx)
+    ${_sbx_mask[@]+"${_sbx_mask[@]}"})
+  _sbx+=(--remount-ro /)
+  _sbx+=(bash -c "$_SBX_REAP" sbx)
 }
 
 _suite_bwrap_build() {
