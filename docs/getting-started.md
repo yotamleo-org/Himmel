@@ -179,8 +179,8 @@ bash ~/himmel/scripts/adopt.sh --profile core --scope project --with-qmd
 It downloads up to about 3 GB. The download and a `himmel` search collection in
 `~/.config/qmd` live in your home folder, and the qmd search server on port 8181
 serves every project on the machine.
-[The qmd paths](setup/footprint.md#only-if-bun-is-installed) lists each one and
-how to remove it.
+[What changes on your machine](setup/footprint.md#only-if-bun-is-installed)
+lists each path and how to remove it.
 
 You should see: in `~/try-himmel`, `git status` lists `.claude/`, `scripts/`,
 `.gitignore` and `.worktreeinclude` as **untracked**. The install is on disk but not yet in your
@@ -324,7 +324,7 @@ bash scripts/worktree.sh feat/my-thing
 git add -A && git commit -m "feat: my change #2" && git push -u origin feat/my-thing
                              # conventional-commit gate fires at commit (the #2 is the ticket
                              #   reference it wants, see step 8); the pre-push
-                             #   hook refuses a push to the default branch
+                             #   hook lets this branch push through; it refuses a default-branch push
 /himmel-ops:pr-check         # multi-agent review of the branch against origin/<base>
 #   gh pr create / gh pr merge --squash
 bash scripts/clean.sh        # prune merged-PR worktrees
