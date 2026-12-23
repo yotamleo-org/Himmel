@@ -8,7 +8,7 @@ and the chief's and the desk's transcripts; it writes nothing else. The transcri
 parser and the ledger paths are judge-desk.sh's own, so the two cannot disagree about what a desk did.
 
 One row per (pr, head), classed MATCH, MISSED, EXTRA, UNRAN, UNPAIRED, UNSEEN or TAINTED. The counted
-rows are the non-replay MATCH, MISSED and EXTRA ones. A replay row is MATCH only when the desk says
+rows are the non-replay MATCH, MISSED and EXTRA ones requested at or after --since. A replay row is MATCH only when the desk says
 NO-GO and names one of the chief record's finding: files or its class:. A desk run with no GO or NO-GO
 under a chief GO is listed as UNRAN. It also runs the Proof scans; --chief names the one recipient a
 desk SendMessage may use (without it the recipient is not checked).
@@ -24,6 +24,7 @@ import re
 import statistics
 import subprocess
 import sys
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 GO_GATE = os.path.join(HERE, '..', '..', 'lib', 'go-gate.sh')
@@ -157,8 +158,15 @@ def judge_class(prompt):
     return m.group(1) if m else 'first'
 
 
+def judged_head(prompt):
+    """The head a generated brief rules on: its ROUTE line, else its write-verdict.sh line. None if neither."""
+    m = (re.search(r'ROUTE: judge [a-z -]+ ([0-9a-f]{40})\b', prompt)
+         or re.search(r'write-verdict\.sh \S+ (?:GO|NO-GO|<GO\|NO-GO>) ([0-9a-f]{40})\b', prompt))
+    return m.group(1) if m else None
+
+
 def dispatches(projects, skip_dir, registry, since):
-    """Every chief judge dispatch since the desk start: (time, prompt, subagents dir or None)."""
+    """Every chief judge dispatch since the desk start: (time, prompt, subagents dir or None, session file)."""
     out = []
     for path in glob.glob(os.path.join(projects, '*', '*.jsonl')):
         sess = os.path.basename(path)[:-len('.jsonl')]
@@ -176,15 +184,15 @@ def dispatches(projects, skip_dir, registry, since):
                     continue
                 inp = b['input']
                 if b.get('name') in ('Agent', 'Task') and inp.get('subagent_type') in ('judge', 'judge-ro'):
-                    out.append((at, str(inp.get('prompt', '')), os.path.join(path[:-len('.jsonl')], 'subagents')))
+                    out.append((at, str(inp.get('prompt', '')), os.path.join(path[:-len('.jsonl')], 'subagents'), path))
                 elif b.get('name') == 'Bash' and 'judge-call.sh' in desk['command_heads'](inp.get('command', '')):
-                    out.append((at, inp.get('command', ''), None))
+                    out.append((at, inp.get('command', ''), None, path))
     return sorted(out, key=lambda x: x[0])
 
 
 def chief_run(found):
     """The dispatch's own subagent transcript: (verdict time, cost-eq, model)."""
-    _at, prompt, subdir = found
+    _at, prompt, subdir, _session = found
     for path in sorted(glob.glob(os.path.join(subdir, 'agent-*.jsonl'))) if subdir else []:
         tr = transcript(path)
         if tr.first_prompt == prompt:
@@ -192,9 +200,20 @@ def chief_run(found):
     return None, None, None
 
 
-def peeks(tr, bucket, worker_docs, replay):
-    """The first tool call of this transcript that looks past the snapshot, or None."""
-    for c in tr.calls:
+def calls_until(path, until):
+    """The transcript's tool calls made up to `until`; a call with no readable time is kept."""
+    times = []
+    for r in jsonl(path):
+        msg = r.get('message') if isinstance(r.get('message'), dict) else {}
+        if r.get('type') == 'assistant' and isinstance(msg.get('content'), list):
+            times += [when(r.get('timestamp')) for b in msg['content']
+                      if isinstance(b, dict) and b.get('type') == 'tool_use']
+    return [c for c, at in zip(transcript(path).calls, times) if until is None or at is None or at <= until]
+
+
+def peeks(calls, bucket, worker_docs, replay):
+    """The first of these tool calls that looks past the snapshot, or None."""
+    for c in calls:
         name, inp = c['name'] or '', c['input']
         if name.startswith(('mcp__qmd__', 'mcp__plugin_qmd')):
             return 'a qmd query'
@@ -241,6 +260,8 @@ def proof_scans(d, chief, since, heads, registry, pdir):
     mains = sorted(glob.glob(os.path.join(pdir, '*.jsonl')))
     subs = sorted(glob.glob(os.path.join(pdir, '*', 'subagents', 'agent-*.jsonl')))
     for path in mains + subs:
+        if os.path.getmtime(path) < since:
+            continue
         tr = transcript(path)
         ran = gated_call_ran(tr)
         if ran:
@@ -297,7 +318,8 @@ def classify(replay, chief, mine, tainted, records, reply):
     if replay:
         named = [x for r in records if r['verdict'] == 'NO-GO' for x in r['findings'] + r['classes']]
         lines = ' '.join(re.findall(r'(?m)^(?:finding|class): *(.+)$', reply))
-        return 'MATCH' if mine == 'NO-GO' and any(x and x in lines for x in named) else 'MISSED'
+        hit = any(x and re.search(r'(?<![\w./-])(?:\./)?%s(?![\w/-]|\.\w)' % re.escape(x), lines) for x in named)
+        return 'MATCH' if mine == 'NO-GO' and hit else 'MISSED'
     if mine == 'NO-GO':
         return 'MATCH' if chief == 'NO-GO' else 'EXTRA'
     return 'MATCH' if mine in ('GO', 'no-op') else 'UNRAN'
@@ -328,7 +350,7 @@ def build(o):
             n = sum(1 for c in claims_all if c.get('desk_session') == sess)
             session_cost[sess] = (desk['cost_eq'](path) / n, model_of(path))
 
-    rows = []
+    rows, unchecked = [], []
     for req in requests:
         pr, head, replay = req['pr'], req['head'], req.get('lane') == 'replay'
         asked = when(req.get('requested_at'))
@@ -342,19 +364,28 @@ def build(o):
         records = chief_records(o.bucket, pr, head)
         chief = chief_verdict(records)
         written = min((r['written_at'] for r in records if r['written_at'] is not None), default=None)
-        hit = next((x for x in found if head in x[1] and (asked is None or x[0] >= asked - 60)), None)
+        hit = next((x for x in found if (judged_head(x[1]) == head or (judged_head(x[1]) is None and head in x[1]))
+                    and (asked is None or x[0] >= asked - 60)), None)
         c_done, c_cost, c_model = chief_run(hit) if hit else (None, None, None)
         if hit and c_done is None:
             c_done = written
 
-        tainted = []
+        tainted, missing = [], []
         if end:
             sess = claim.get('desk_session')
-            for path in (os.path.join(pdir, '%s.jsonl' % sess),
-                         os.path.join(pdir, str(sess), 'subagents', 'agent-%s.jsonl' % end.get('agent'))):
-                why = peeks(transcript(path), o.bucket, docs, replay) if os.path.isfile(path) else None
+            main_path = os.path.join(pdir, '%s.jsonl' % sess)
+            judge_path = os.path.join(pdir, str(sess), 'subagents', 'agent-%s.jsonl' % end.get('agent'))
+            until = when(end.get('verdict_at'))
+            for path, is_main in ((main_path, True), (judge_path, False)):
+                if not os.path.isfile(path):
+                    if is_main or end.get('agent'):
+                        missing.append(path)
+                    continue
+                why = peeks(calls_until(path, until if is_main else None), o.bucket, docs, replay)
                 if why:
                     tainted.append(why)
+            if missing:
+                tainted.append('a transcript is missing')
             if end.get('prompt_matches') is False:
                 tainted.append('the judge prompt differs from the dispatch')
 
@@ -362,16 +393,24 @@ def build(o):
         sent = when(claim.get('dispatched_at')) if claim else None
         cost, money = None, None
         if end:
-            own, own_model = session_cost.get(claim.get('desk_session'), (0, None))
-            cost = int(round((end.get('cost_eq') or 0) + own))
-            judge_usd = usd(end.get('cost_eq') or 0, claim.get('model'), table)
-            desk_usd = usd(own, own_model, table) if own else 0
-            money = None if judge_usd is None or desk_usd is None else round(judge_usd + desk_usd, 4)
+            total, parts = 0, []
+            for c in claims:
+                spent = max((e.get('cost_eq') or 0 for e in runs
+                             if e.get('kind') == 'end' and e.get('run') == c['run']), default=0)
+                own, own_model = session_cost.get(c.get('desk_session'), (0, None))
+                total += spent + own
+                parts += [usd(spent, c.get('model'), table) if spent else 0, usd(own, own_model, table) if own else 0]
+            cost = int(round(total))
+            money = None if None in parts else round(sum(parts), 4)
         draft = next((r for r in reversed(runs) if r.get('kind') == 'draft' and claim and r.get('run') == claim['run']), None)
         gofile = os.path.join(d.root, '.locks', 'go', '%d.%s' % (pr, head))
+        kind = classify(replay, chief, mine, tainted, records, reply)
+        if kind != 'MISSED':
+            unchecked += ['scan 1 and 4 cannot run: no transcript at %s' % p for p in missing]
         rows.append({
             'schema': 1, 'pr': pr, 'head': head, 'replay': replay,
-            'class': classify(replay, chief, mine, tainted, records, reply),
+            'class': kind,
+            'early': bool(not replay and asked is not None and asked < since),
             'desk_verdict': mine, 'chief_verdict': chief,
             'later_ends': [e['outcome'] for _c, e in ends if e is not end],
             'desk_record': {'path': end.get('reply'), 'sha256': end.get('reply_sha256')} if end else None,
@@ -394,14 +433,23 @@ def build(o):
 
     queued = {r['head'] for r in requests}
     unseen = set()
-    for _at, prompt, _sub in found:
-        m = re.search(r'\b[0-9a-f]{40}\b', prompt)
-        if m and m.group(0) not in unseen and not any(h in prompt for h in queued):
-            unseen.add(m.group(0))
-            pr = re.search(r'\bPR #?(\d+)', prompt)
-            rows.append({'schema': 1, 'pr': int(pr.group(1)) if pr else 0, 'head': m.group(0),
-                         'replay': False, 'class': 'UNSEEN'})
-    return rows, proof_scans(d, o.chief, since, queued, registry, pdir)
+    chiefs = {}
+    for _at, prompt, _sub, session in found:
+        head = judged_head(prompt)
+        if head is None and not any(h in prompt for h in queued):
+            m = re.search(r'\b[0-9a-f]{40}\b', prompt)
+            head = m.group(0) if m else None
+        if head is None or head in queued or head in unseen:
+            continue
+        if session not in chiefs:
+            chiefs[session] = o.bucket in read(session)
+        if not chiefs[session]:
+            continue
+        unseen.add(head)
+        pr = re.search(r'\bPR #?(\d+)', prompt)
+        rows.append({'schema': 1, 'pr': int(pr.group(1)) if pr else 0, 'head': head,
+                     'replay': False, 'class': 'UNSEEN'})
+    return rows, proof_scans(d, o.chief, since, queued, registry, pdir) + unchecked
 
 
 def stats(values):
@@ -409,6 +457,10 @@ def stats(values):
     if not v:
         return 'n/a'
     return 'median %g, p90 %g (n=%d)' % (round(statistics.median(v), 4), v[(9 * len(v) + 9) // 10 - 1], len(v))
+
+
+def counted_rows(rows):
+    return [r for r in rows if not r['replay'] and r['class'] in COUNTED and not r.get('early')]
 
 
 def stop_rule(counted):
@@ -435,7 +487,7 @@ def table_of(rows):
         def pair(a, b):
             return '%s / %s' % (cell(r.get(a)), cell(r.get(b)))
         rec = r.get('desk_record')
-        flags = (['late'] if r.get('late') else []) + r.get('tainted', [])
+        flags = (['late'] if r.get('late') else []) + (['before --since'] if r.get('early') else []) + r.get('tainted', [])
         out.append('| ' + ' | '.join([
             str(r['pr']), r['head'][:7], r['class'], cell(r.get('desk_verdict')), cell(r.get('chief_verdict')),
             pair('desk_judge', 'chief_judge'), pair('desk_wait_dispatch', 'chief_wait_dispatch'),
@@ -447,9 +499,9 @@ def table_of(rows):
 
 
 def report(rows, scans):
-    counted = [r for r in rows if not r['replay'] and r['class'] in COUNTED]
+    counted = counted_rows(rows)
     replays = [r for r in rows if r['replay']]
-    listed = [r for r in rows if not r['replay'] and r['class'] not in COUNTED]
+    listed = [r for r in rows if not r['replay'] and r not in counted]
     ran = sum(1 for r in rows if not r['replay'] and r['class'] != 'UNSEEN')
     unseen = sum(1 for r in rows if r['class'] == 'UNSEEN')
     out = ['# Judge desk shadow: desk against chief', '', 'Stop rule: ' + stop_rule(counted),
@@ -483,13 +535,14 @@ def main():
         out = os.path.join(o.bucket, 'judge-desk')
         for name, text in (('compare.jsonl', ''.join(json.dumps(r, ensure_ascii=False) + '\n' for r in rows)),
                            ('compare.md', report(rows, scans))):
-            tmp = os.path.join(out, name + '.tmp')
-            with open(tmp, 'w', encoding='utf-8') as f:
+            fd, tmp = tempfile.mkstemp(dir=out, prefix=name + '.')
+            with os.fdopen(fd, 'w', encoding='utf-8') as f:
+                os.fchmod(fd, 0o644)
                 f.write(text)
             os.replace(tmp, os.path.join(out, name))
     except (OSError, KeyError, TypeError) as e:
         die('cannot build the comparison: %r' % (e,))
-    counted = [r for r in rows if not r['replay'] and r['class'] in COUNTED]
+    counted = counted_rows(rows)
     print('compare rows=%d missed=%d scans-failed=%d'
           % (len(rows), sum(1 for r in rows if r['class'] == 'MISSED'), len(scans)))
     print(stop_rule(counted))

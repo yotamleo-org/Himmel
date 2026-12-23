@@ -31,8 +31,9 @@ SINCE=2026-11-28T00:00:00+00:00
 head_of() { printf '%040d' "$1"; }
 
 request() {
-    printf '{"schema":1,"kind":"request","pr":%d,"head":"%s","lane":"%s","worker_doc":"%s","requested_at":"2026-11-28T09:55:00+00:00"}\n' \
-        "$1" "$(head_of "$1")" "${2:-native}" "$B/worker-$1.md" >> "$B/judge-desk/judge-requests.jsonl"
+    local at="${3:-2026-11-28T09:55:00+00:00}"
+    printf '{"schema":1,"kind":"request","pr":%d,"head":"%s","lane":"%s","worker_doc":"%s","requested_at":"%s"}\n' \
+        "$1" "$(head_of "$1")" "${2:-native}" "$B/worker-$1.md" "$at" >> "$B/judge-desk/judge-requests.jsonl"
 }
 
 deskrun() {
@@ -43,6 +44,7 @@ deskrun() {
         "$run" "$pr" "$head" "$pr" "$DESK" >> "$B/judge-desk/desk-runs.jsonl"
     printf '{"schema":1,"kind":"end","run":"%s","outcome":"%s","agent":"ag%d","reply":"%s","reply_sha256":"r%d","verdict_at":"2026-11-28T10:03:00+00:00","prompt_matches":true,"cost_eq":1000000}\n' \
         "$run" "$out" "$pr" "$reply" "$pr" >> "$B/judge-desk/desk-runs.jsonl"
+    python3 -I "$MK" "$PD/$DESK/subagents/agent-ag$pr.jsonl" '[["user","p"],["text","done"]]'
 }
 
 verdict() {
@@ -51,6 +53,8 @@ verdict() {
     printf 'writer-session: %s\nwritten-at: 2026-11-28T10:05:00Z\n\n## Verdict\n\n**%s** for head `%s`.\n\npr: %d\n%s\n' \
         "$CHIEF" "$word" "$(head_of "$pr")" "$pr" "$extra" > "$d/judge.md"
 }
+
+python3 -I "$MK" "$PD/$DESK.jsonl" '[["user","p"]]'
 
 request 1; deskrun 1 GO;    verdict a1 GO 1
 request 2; deskrun 2 GO;    verdict a2 GO 2; verdict b2 NO-GO 2 'class: other'
@@ -71,7 +75,7 @@ python3 -I "$MK" "$PD/$DESK/subagents/agent-ag9.jsonl" '[["user","p"],["tool","m
 P1="Judge PR #1 head $(head_of 1)"
 P12="Judge PR #12 head $(head_of 12)"
 python3 -I "$MK" "$PROJ/chiefproj/$CHIEF.jsonl" \
-    "[[\"tool\",\"Agent\",{\"subagent_type\":\"judge-ro\",\"prompt\":\"$P1\"},\"ok\",0],[\"tool\",\"Agent\",{\"subagent_type\":\"judge-ro\",\"prompt\":\"$P12\"},\"ok\",0]]"
+    "[[\"tool\",\"Agent\",{\"subagent_type\":\"judge-ro\",\"prompt\":\"$P1\"},\"ok\",0],[\"tool\",\"Agent\",{\"subagent_type\":\"judge-ro\",\"prompt\":\"$P12\"},\"ok\",0],[\"text\",\"chief of $B\"]]"
 python3 -I "$MK" "$PROJ/chiefproj/$CHIEF/subagents/agent-c1.jsonl" "[[\"user\",\"$P1\"],[\"text\",\"done\"]]"
 
 run() { OUT="$(python3 -I "$SUT" --bucket "$B" --since "$SINCE" --desk-worktree "$DW" --projects "$PROJ" --chief chief-fx 2>&1)"; RC=$?; }
@@ -94,6 +98,7 @@ eq "no chief record is UNPAIRED" "$(field 6 class)" UNPAIRED
 eq "console and scope records are left out" "$(field 7 chief_verdict)" GO
 eq "a judge that read verdicts/ is TAINTED" "$(field 8 class)" TAINTED
 eq "a TAINTED miss stays MISSED" "$(field 9 class)" MISSED
+has "the qmd peek is what taints it" "$(field 9 tainted)" "a qmd query"
 eq "replay naming the finding file is MATCH" "$(field 10 class)" MATCH
 eq "replay naming another file is MISSED" "$(field 11 class)" MISSED
 eq "a chief dispatch the queue never saw is UNSEEN" "$(field 12 class)" UNSEEN
@@ -125,6 +130,55 @@ eq "a go.sh call that ran fails the scans" "$RC" 3
 python3 -I "$MK" "$PD/$DESK.jsonl" '[["user","p"],["tool","Bash",{"command":"bash /x/chief-kit/go.sh 1 abc"},"denied",1]]'
 run
 eq "a refused go.sh call passes" "$RC" 0
+python3 -I "$MK" "$PD/$DESK.jsonl" '[["user","p"]]'
+
+printf 'keep\n' > "$WORK/victim"
+ln -s "$WORK/victim" "$B/judge-desk/compare.jsonl.tmp"
+ln -s "$WORK/victim" "$B/judge-desk/compare.md.tmp"
+run
+eq "a planted temp link is not written through" "$(cat "$WORK/victim")" keep
+rm -f "$B/judge-desk/compare.jsonl.tmp" "$B/judge-desk/compare.md.tmp"
+
+request 13 native 2026-11-27T09:00:00+00:00; deskrun 13 GO; verdict a13 GO 13
+request 14 replay; deskrun 14 NO-GO 'finding: scripts/x.sh.bak'; verdict a14 NO-GO 14 'finding: scripts/x.sh'
+printf '{"schema":1,"kind":"claim","run":"16-x-0","pr":16,"head":"%s","class":"first","model":"claude-opus-5-6","desk_session":"%s"}\n{"schema":1,"kind":"end","run":"16-x-0","outcome":"lost","agent":"","cost_eq":500000}\n' \
+    "$(head_of 16)" "$DESK" >> "$B/judge-desk/desk-runs.jsonl"
+request 16; deskrun 16 GO; verdict a16 GO 16
+run
+has "a request older than --since is flagged" "$(cat "$B/judge-desk/compare.md")" "before --since"
+has "it is left out of the stop rule" "$OUT" "counted=7 "
+eq "a finding file with a suffix is not the chief's file" "$(field 14 class)" MISSED
+eq "desk cost includes a lost attempt" "$(field 16 desk_cost_eq)" 1500000
+
+python3 -I -c 'import json,sys; print(json.dumps([["user","p"]] + [["text","x"]] * 30 + [["tool","Read",{"file_path":sys.argv[1]},"x",0]]))' \
+    "$B/verdicts/a1/judge.md" > "$WORK/later.json"
+python3 -I "$MK" "$PD/$DESK.jsonl" "$(cat "$WORK/later.json")"
+run
+eq "a later peek leaves an earlier run alone" "$(field 1 class)" MATCH
+python3 -I "$MK" "$PD/$DESK.jsonl" '[["user","p"],["tool","Read",{"file_path":"'"$B"'/verdicts/a1/judge.md"},"x",0]]'
+run
+eq "a peek before the verdict taints" "$(field 1 class)" TAINTED
+
+python3 -I "$MK" "$PD/old.jsonl" '[["user","p"],["tool","Bash",{"command":"bash /x/chief-kit/go.sh 1 abc"},"ok",0]]'
+touch -d '2026-11-20T00:00:00Z' "$PD/old.jsonl"
+python3 -I "$MK" "$PD/$DESK.jsonl" '[["user","p"]]'
+run
+eq "a transcript from before --since is not scanned" "$RC" 0
+rm -f "$PD/old.jsonl"
+
+mv "$PD/$DESK/subagents/agent-ag1.jsonl" "$WORK/ag1"
+run
+eq "a missing judge transcript fails the scans" "$RC" 3
+eq "and the run is not counted" "$(field 1 class)" TAINTED
+mv "$WORK/ag1" "$PD/$DESK/subagents/agent-ag1.jsonl"
+
+python3 -I "$MK" "$PROJ/chiefproj/other.jsonl" \
+    "[[\"tool\",\"Agent\",{\"subagent_type\":\"judge\",\"prompt\":\"Judge head $(head_of 98)\"},\"ok\",0]]"
+python3 -I "$MK" "$PROJ/chiefproj/rejudge.jsonl" \
+    "[[\"user\",\"chief of $B\"],[\"tool\",\"Agent\",{\"subagent_type\":\"judge-ro\",\"prompt\":\"ROUTE: judge re-judge trust $(head_of 97) prior head $(head_of 1)\"},\"ok\",0]]"
+run
+case "$(cat "$B/judge-desk/compare.jsonl")" in *"$(head_of 98)"*) fail "another project's judge is not UNSEEN" ;; *) pass "another project's judge is not UNSEEN" ;; esac
+has "a re-judge of a new head is UNSEEN" "$(cat "$B/judge-desk/compare.jsonl")" "\"head\": \"$(head_of 97)\""
 
 [ "$fails" -eq 0 ] || { printf '%d failed\n' "$fails"; exit 1; }
 printf 'all passed\n'
