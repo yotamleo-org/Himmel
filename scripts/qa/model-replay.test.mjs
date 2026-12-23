@@ -315,6 +315,13 @@ test('a package without dependencies replays, and a failed install keeps its log
   assert.match(readFileSync(join(bad.dir, 'out', 'thing', log.path), 'utf8'), /npm ci/);
 });
 
+function direct(t, options, model) {
+  const old = process.env.HIMMEL_SUITE_SEMAPHORE_DIR;
+  process.env.HIMMEL_SUITE_SEMAPHORE_DIR = join(scratch(t), 'slots');
+  t.after(() => { if (old === undefined) delete process.env.HIMMEL_SUITE_SEMAPHORE_DIR; else process.env.HIMMEL_SUITE_SEMAPHORE_DIR = old; });
+  return replayer(options)(model);
+}
+
 test('an install never runs the program that a planted .npmrc names, in or out of the sandbox', async (t) => {
   const dir = scratch(t);
   const repo = join(dir, 'repo');
@@ -328,7 +335,7 @@ test('an install never runs the program that a planted .npmrc names, in or out o
     '.npmrc': 'git=./evil.sh\nallow-git=all\n', 'package.json': JSON.stringify({ name: 'x', version: '1.0.0', dependencies: { dep } }),
     'package-lock.json': JSON.stringify({ name: 'x', version: '1.0.0', lockfileVersion: 3, requires: true, packages: { '': { name: 'x', version: '1.0.0', dependencies: { dep } }, 'node_modules/dep': { version: '1.0.0', resolved: dep } } }),
   }]);
-  const [step] = await replayer({ repo, base: null, head, work, settings: { breach: '^FAIL', timeout_s: 60 } })({ replay: [{ cmd: ['true'], npm: true }] });
+  const [step] = await direct(t, { repo, base: null, head, work, settings: { breach: '^FAIL', timeout_s: 60 } }, { replay: [{ cmd: ['true'], npm: true }] });
   assert.deepEqual([step.outcome, step.lines], ['error', ['npm ci failed']]);
   assert.deepEqual([existsSync(outside), existsSync(join(work, 'install-head-0/repo/ran-here'))], [false, false]);
   assert.equal(existsSync(join(work, 'install-head-0/repo/evil.sh')), true);
@@ -361,7 +368,7 @@ test('a package directory that is a link out of the checkout is refused and noth
   mkdirSync(repo);
   symlinkSync(target, join(repo, 'pkg'));
   const [head] = repoWith(repo, [GOOD]);
-  const [step] = await replayer({ repo, base: null, head, work, settings: { breach: '^FAIL', timeout_s: 60 } })({ replay: [{ cwd: 'pkg', cmd: ['true'], npm: true }] });
+  const [step] = await direct(t, { repo, base: null, head, work, settings: { breach: '^FAIL', timeout_s: 60 } }, { replay: [{ cwd: 'pkg', cmd: ['true'], npm: true }] });
   assert.deepEqual([step.outcome, step.lines], ['error', ['pkg is a link on head']]);
   assert.deepEqual([readFileSync(join(target, '.npmrc'), 'utf8'), existsSync(join(target, 'node_modules'))], ['mine', false]);
 });
@@ -377,7 +384,7 @@ test('dropping a head-deleted fixture on the base never follows a link out of th
   rmSync(join(repo, 'fixtures'), { recursive: true });
   symlinkSync(target, join(repo, 'fixtures'));
   const [head] = repoWith(repo, [BAD]);
-  const [step] = await replayer({ repo, base, head, work, settings: { breach: '^FAIL', timeout_s: 60 } })({ replay: [{ cmd: ['bash', 'test-thing.sh'] }] });
+  const [step] = await direct(t, { repo, base, head, work, settings: { breach: '^FAIL', timeout_s: 60 } }, { replay: [{ cmd: ['bash', 'test-thing.sh'] }] });
   assert.equal(step.base?.outcome, 'pass');
   assert.equal(readFileSync(join(target, 'old'), 'utf8'), 'mine');
 });
@@ -393,7 +400,7 @@ test('a committed node_modules link is replaced, and the packages are not copied
   symlinkSync(target, join(repo, 'node_modules'));
   const lock = { name: 'x', version: '1.0.0', lockfileVersion: 3, packages: { '': { name: 'x', version: '1.0.0', dependencies: { dep: 'file:dep' } }, dep: { version: '1.0.0' }, 'node_modules/dep': { resolved: 'dep', link: true } } };
   const [head] = repoWith(repo, [{ 'package.json': JSON.stringify({ name: 'x', version: '1.0.0', dependencies: { dep: 'file:dep' } }), 'package-lock.json': JSON.stringify(lock), 'dep/package.json': '{"name":"dep","version":"1.0.0"}' }]);
-  const [step] = await replayer({ repo, base: null, head, work, settings: { breach: '^FAIL', timeout_s: 60 } })({ replay: [{ cmd: ['test', '-e', 'node_modules/dep/package.json'], npm: true }] });
+  const [step] = await direct(t, { repo, base: null, head, work, settings: { breach: '^FAIL', timeout_s: 60 } }, { replay: [{ cmd: ['test', '-e', 'node_modules/dep/package.json'], npm: true }] });
   assert.equal(step.outcome, 'pass', step.lines.join());
   assert.deepEqual(readdirSync(target), ['keep']);
 });
