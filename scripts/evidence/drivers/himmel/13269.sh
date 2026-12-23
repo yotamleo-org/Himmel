@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: An update check with only a backup cleanup owed reads env_migration up-to-date on one line, and a key still to move reads pending with the plan (https://github.com/yotamleo-org/Himmel).
-# verify: feature
+# verify: fix
 # mutate: scripts/himmel-update.sh::DETAIL_env_migration="nothing to move; backup cleanup owed"
 # not-shown: https://github.com/yotamleo-org/Himmel
 set -u
