@@ -4348,29 +4348,29 @@ test("a reaction row changes the mark and sends no text; a bad or foreign one is
   const r = root(), calls: unknown[] = [], texts: string[] = [];
   await replyViaOutbox(r, 7, "first");
   await writeMeta(r, "__chat__", { chat_id: 7, status: "idle", last_run_pid: null, last_run_at: null, task_name: null, retry_at: null });
-  for (const row of [{ reaction: "👌", message_id: 5 }, { reaction: "👌", chat: 999, message_id: 5 }, { reaction: 3, message_id: 5 }, { text: "last" }]) await appendOutboxLine(r, 7, row);
+  for (const row of [{ reaction: "👍", message_id: 5 }, { reaction: "👍", chat: 999, message_id: 5 }, { reaction: 3, message_id: 5 }, { text: "last" }]) await appendOutboxLine(r, 7, row);
   await flushOutboxes(r, async (_c, text) => { texts.push(text); }, undefined, undefined, react(true, calls));
-  expect(calls).toEqual([[7, 5, "👌"]]);
+  expect(calls).toEqual([[7, 5, "👍"]]);
   expect(texts).toEqual(["first", "last"]);
 });
 
 test("a reaction row without a chat marks the message in the outbox's own chat", async () => {
   const r = root(), calls: unknown[] = [], texts: string[] = [];
-  await appendOutboxLine(r, 7, { reaction: "👌", message_id: 5 });
+  await appendOutboxLine(r, 7, { reaction: "👍", message_id: 5 });
   await writeMeta(r, "__chat__", { chat_id: 7, status: "idle", last_run_pid: null, last_run_at: null, task_name: null, retry_at: null });
   await flushOutboxes(r, async (_c, text) => { texts.push(text); }, undefined, undefined, react(true, calls));
-  expect(calls).toEqual([[7, 5, "👌"]]);
+  expect(calls).toEqual([[7, 5, "👍"]]);
   expect(texts).toEqual([]);
 });
 
 test("a chat that refuses the reaction gets one short line instead, once", async () => {
   const r = root(), calls: unknown[] = [], texts: [string, number | undefined][] = [];
-  await appendOutboxLine(r, 7, { reaction: "👌", message_id: 5 });
+  await appendOutboxLine(r, 7, { reaction: "👍", message_id: 5 });
   await writeMeta(r, "__chat__", { chat_id: 7, status: "idle", last_run_pid: null, last_run_at: null, task_name: null, retry_at: null });
   const send = async (_c: number, text: string, replyTo?: number) => { texts.push([text, replyTo]); };
   await flushOutboxes(r, send, undefined, undefined, react(false, calls));
   await flushOutboxes(r, send, undefined, undefined, react(false, calls));
-  expect(texts).toEqual([["👌 read", 5]]);
+  expect(texts).toEqual([["👍 read", 5]]);
 });
 
 test("a reaction row that names a chat marks nothing and sends nothing, in another chat or its own", async () => {
@@ -4383,12 +4383,12 @@ test("a reaction row that names a chat marks nothing and sends nothing, in anoth
   expect([calls, sent]).toEqual([[], []]);
 });
 
-test("the words for a refused mark are ours, never the row's", async () => {
-  const r = root(), texts: string[] = [];
-  await appendOutboxLine(r, 7, { reaction: "sixteen chars ok", message_id: 5 });
+test("a row with any other mark sets nothing and sends nothing", async () => {
+  const r = root(), texts: string[] = [], calls: unknown[] = [];
+  for (const reaction of ["sixteen chars ok", "👎", "👀"]) await appendOutboxLine(r, 7, { reaction, message_id: 5 });
   await writeMeta(r, "__chat__", { chat_id: 7, status: "idle", last_run_pid: null, last_run_at: null, task_name: null, retry_at: null });
-  await flushOutboxes(r, async (_c, text) => { texts.push(text); }, undefined, undefined, react(false, []));
-  expect(texts).toEqual(["👌 read"]);
+  await flushOutboxes(r, async (_c, text) => { texts.push(text); }, undefined, undefined, react(false, calls));
+  expect([calls, texts]).toEqual([[], []]);
 });
 
 test("an outbox row that is no object, or whose text is no string, is skipped and the later rows go out", async () => {

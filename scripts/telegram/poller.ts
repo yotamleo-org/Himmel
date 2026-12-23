@@ -200,7 +200,8 @@ async function flushPendingMedia(root: string, pendingMedia: PendingMedia[]): Pr
 export type IngestMark = (m: any) => void;
 export const SEEN_REACTION = "👀";
 export const SEEN_NOTE = "👀 received";
-const ACK_NOTE = "👌 read";
+const READ_REACTION = "👍";
+const ACK_NOTE = "👍 read";
 export const UNSUPPORTED_NOTE = "⚠️ this kind of message is not passed on; send it as text, voice, photo or file.";
 
 export function makeMark(d: { allow: AllowFn; operator: () => number | null; chiefChat: (chat: number) => boolean; react: (chat: number, messageId: number, emoji: string) => Promise<boolean>; say: (chat: number, text: string, replyTo: number) => Promise<unknown> }): IngestMark {
@@ -822,12 +823,12 @@ function parseOutboxRow(ln: string, pos: number, file: string): any {
 export type ReactDeps = { allowed: (chat: number) => boolean; send: (chat: number, messageId: number, emoji: string) => Promise<boolean> };
 async function sendReaction(row: { reaction?: unknown; chat?: unknown; message_id?: unknown }, chat: number, send: SendFn, react?: ReactDeps): Promise<void> {
   const { reaction: emoji, message_id: id } = row;
-  if ("chat" in row || typeof emoji !== "string" || !emoji || emoji.length > 16 || typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0 || !react?.allowed(chat)) {
+  if ("chat" in row || emoji !== READ_REACTION || typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0 || !react?.allowed(chat)) {
     logRedacted("[poller] a reaction row was dropped: malformed, or it names a chat, or its own chat is not one the bridge allows");
     return;
   }
   try {
-    if (!await react.send(chat, id, emoji)) await send(chat, ACK_NOTE, id);
+    if (!await react.send(chat, id, READ_REACTION)) await send(chat, ACK_NOTE, id);
   } catch (e) { logRedacted(`[poller] reaction not sent for chat ${redactChatId(chat)}: ${e}`); }
 }
 
