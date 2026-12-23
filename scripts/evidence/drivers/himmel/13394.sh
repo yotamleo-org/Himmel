@@ -2,7 +2,7 @@
 # evidence: Two failed CI jobs with the same test case number but another failure are reported as different, with the line that names the real reason; two jobs with the same failure are reported as same, and a cut-off case as unknown.
 # verify: fix
 # mutate: scripts/handover/chief-kit/red-signature.sh::elif sa[suite] == sb[suite]:
-# not-shown: a comparison against a saved log of an older failure of that same case; none was found, so that row rests on a log written by hand from the test's fail line, and the logs are saved parts, not fetched from the service (https://docs.github.com/en/rest/actions/workflow-jobs#download-job-logs-for-a-workflow-run)
+# not-shown: a comparison against a saved log of an older failure of that same case; none was found, so that row rests on a log written by hand from the test's fail line, and the logs are saved parts, not fetched from the service (https://docs.github.com/en/rest)
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
@@ -35,7 +35,7 @@ compare() {
 
 compare 1 3 "same case number, another failure"
 [ "$rc" -eq 1 ] && [ "$verdict" = DIFFERENT ] || fail "another failure in the same case is not reported as different"
-printf '%s\n' "$out" | grep -qF 'honeytoken .env was read' || fail "the line that names the reason is missing"
+printf '%s\n' "$out" | grep -qF 'home-canary: FAIL honeytoken' || fail "the line that names the reason is missing"
 echo "   the line that names the reason is shown"
 
 compare 1 2 "the same failure in two jobs"
