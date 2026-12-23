@@ -85,6 +85,7 @@ done
 set -- ${ARGS[@]+"${ARGS[@]}"}
 [ $# -eq 2 ] || die 2 "usage: t3-send.sh [--idempotency-key <key>] [--mcp-fallback <none|unknown> --caller <role> --harness <id> [--touches <tag,...>]] <title|threadId> <msg-file|->"
 [ -n "$FB_STATE" ] || [ -z "$FB_CALLER$FB_HARNESS$FB_TOUCHES" ] || die 2 "--caller, --harness and --touches need --mcp-fallback"
+[ -z "$FB_STATE" ] || { [ -n "$FB_CALLER" ] && [ -n "$FB_HARNESS" ]; } || die 7 "--mcp-fallback needs --caller and --harness; nothing sent"
 KEY="$(printf '%s' "$1" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
 MSG="$2"
 [ -n "$KEY" ] || die 2 "empty thread title"
