@@ -19,15 +19,18 @@ TMPDIR="$tmp" bun scripts/telegram/e2e/harness.ts --json "$tmp/rows.json" >"$tmp
 rc=$?
 echo "   exit $rc"
 [ -s "$tmp/rows.json" ] || fail "no result file: $(head -c 400 "$tmp/err")"
-jq -r '.[] | "   \(.id) \(.status)"' "$tmp/rows.json"
+bun run - "$tmp/rows.json" <<'JS' || fail "the table is not what the claim says"
+const rows = await Bun.file(process.argv.at(-1)).json();
+for (const r of rows) console.log(`   ${r.id} ${r.status}`);
+const ids = "1.1 1.2 1.3 1.4a 1.4b 1.4c 1.4d 1.5 1.6 1.7 1.8 1.9 1.10 1.11 1.12 1.13 1.14 1.15 1.16 M1 M2 2.1 2.2 2.3 2.4 2.5 2.6 2.7 2.8 2.9 2.10".split(" ");
+const row = (id) => rows.find((r) => r.id === id);
+const gone = ids.filter((id) => !row(id));
+const why = gone.length ? `missing from the table: ${gone}` : ["1.6", "1.13"].some((id) => row(id).status === "fail") ? "the command or approval row failed" : row("1.6").ms.thread === null ? "the command was not delivered to the thread" : "";
+if (why) { console.log(why); process.exit(1); }
+JS
 [ "$rc" -eq 0 ] || fail "a row failed"
-for id in 1.1 1.2 1.3 1.4a 1.4b 1.4c 1.4d 1.5 1.6 1.7 1.8 1.9 1.10 1.11 1.12 1.13 1.14 1.15 1.16 M1 M2 2.1 2.2 2.3 2.4 2.5 2.6 2.7 2.8 2.9 2.10; do
-  jq -e --arg id "$id" 'any(.[]; .id == $id)' "$tmp/rows.json" >/dev/null || fail "path $id is missing from the table"
-done
-[ "$(jq '[.[] | select(.id == "1.6" or .id == "1.13") | select(.status != "fail")] | length' "$tmp/rows.json")" = 2 ] || fail "the command or approval row failed"
-[ "$(jq '[.[] | select(.id == "1.6") | .ms.thread | select(. != null)] | length' "$tmp/rows.json")" = 1 ] || fail "the command was not delivered to the thread"
 echo "2. the HTTP front and the poller behind it"
-TMPDIR="$tmp" bun test ./scripts/telegram/e2e/harness.test.ts -t 'HTTP|HTTP callers share' >"$tmp/test" 2>&1
+TMPDIR="$tmp" bun test ./scripts/telegram/e2e/harness.test.ts -t 'HTTP' >"$tmp/test" 2>&1
 rc=$?
 echo "   exit $rc"
 [ "$rc" -eq 0 ] || fail "the HTTP front tests failed: $(tail -c 400 "$tmp/test")"
