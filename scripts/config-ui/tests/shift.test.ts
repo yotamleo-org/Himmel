@@ -1092,3 +1092,20 @@ test("13210 H8: a Waiting row is a title, its age and one plain action, with no 
     "Needs you: to do pick the v1.1.3 cut? waiting 3 h 00 min Do what it asks.",
   ].sort());
 });
+
+test("13210 H3: a board row with no PR URL takes it from the T3 agent of the same ticket, and only for the same PR", () => {
+  const legs = { workers: [
+    { worker: "L4", ticket: `${KP}-4`, goal: "four", state: "working", stage: "pr", pr: { number: 14 } },
+    { worker: "L5", ticket: `${KP}-5`, goal: "five", state: "working", stage: "pr", pr: { number: 15 } },
+  ] };
+  const t3 = { chief: null, nodes: [
+    tnode("b4", { ticket: `${KP}-4`, prs: [{ number: 14, url: `${PR_URL}14`, open: true }] }),
+    tnode("b5", { ticket: `${KP}-5`, prs: [{ number: 99, url: `${PR_URL}99`, open: true }] }),
+  ] };
+  expect(rowsOf([legs], [], t3).running.map((r) => [r.ticket, r.pr, r.url])).toEqual([[`${KP}-4`, 14, `${PR_URL}14`], [`${KP}-5`, 15, null]]);
+});
+
+test("13210 H8: asks folded into one ticket row keep the earliest known age", () => {
+  const ask = (title: string, since?: number) => ({ actor: "operator" as const, source: "owed ledger" as const, key: `${KP}-6`, title, ctx: "", act: "", since });
+  expect(rowsOf([], [ask("a"), ask("b", 2000), ask("c", 1000)]).waiting[0].since).toBe(new Date(1_000_000).toISOString());
+});

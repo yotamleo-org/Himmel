@@ -381,6 +381,8 @@ export function rowsOf(boards: Board[], owed: OwedItem[] = [], t3: T3Tree | null
     if (seen) {
       if (!seen.detail.split(" · ").includes(ask.title)) seen.detail += ` · ${ask.title}`;
       if (!seen.action.split("; ").includes(ask.action)) seen.action += `; ${ask.action}`;
+      const at = i.since === undefined ? null : new Date(i.since * 1000).toISOString();
+      if (at && (!seen.since || at < seen.since)) seen.since = at;
       continue;
     }
     const w: Waiting = { kind: ask.kind, ticket: i.key, title: i.title, detail: ask.title, action: ask.action, since: i.since === undefined ? null : new Date(i.since * 1000).toISOString(), pr: null, chief: "" };
@@ -396,7 +398,14 @@ export function rowsOf(boards: Board[], owed: OwedItem[] = [], t3: T3Tree | null
       running.push({ ticket: l.ticket ?? null, title: titleOf(l), stage: l.stage === "pr" ? "in review" : "building", since: l.stages?.live ?? null, pr: prOf(l), url: l.pr?.url ?? null });
     }
   }
-  if (t3) running.push(...t3Running(t3, running));
+  if (t3) {
+    for (const r of running) {
+      if (r.url || !r.ticket) continue;
+      const pr = t3.nodes.filter((n) => n.ticket === r.ticket).flatMap((n) => n.prs).find((p) => p.url && (r.pr === null ? p.open : p.number === r.pr));
+      if (pr) { r.pr = pr.number; r.url = pr.url; }
+    }
+    running.push(...t3Running(t3, running));
+  }
   const t = (s: string | null) => (s ? Date.parse(s) : Infinity);
   waiting.sort((a, b) => t(a.since) - t(b.since));
   running.sort((a, b) => t(a.since) - t(b.since));
