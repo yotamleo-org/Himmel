@@ -157,8 +157,30 @@ key is data (K5), refused only on a whole-line comment and in four citation shap
 keys in parentheses right before a closing quote, `SKIP` or `FAIL` followed by a
 key, a quoted message that opens with a key and a colon, and a trailing comment
 outside every quote. The escape for a test that asserts product text carrying a key
-is a key built at runtime. Review-round, "CR fix" and judge-qid
-wording is refused on whole-line comments in code files only. Binary files are
+is a key built at runtime.
+
+**History wording** is refused in an added comment, whole-line or trailing, of a
+code or YAML file (test files included): review rounds, "CR fix" notes, judge
+qids, PR and issue numbers, an ISO date framed as history (opening the comment, in
+parentheses, or after "on", "since", "as of", "until", "before", "after",
+"ruling" or "ruled"), "used to", "formerly", "previously", "was renamed / moved /
+removed / replaced", "operator ruling" and a framed incident. "No longer" is not
+refused: it mostly describes present behaviour. Block-comment continuation lines
+and docstrings are not read, a trailing `#` directly followed by a digit is data, and a `#` line added to a YAML block scalar is read
+as a comment.
+
+**Release numbers.** An added line of a code or YAML file, comment or code, may not
+name a release of Himmel with its `v`: read `VERSION`, or name the thing rather
+than the release. The series is told from the `VERSION` file, not from git tags:
+the current major up to the next minor (prereleases included), plus the 0.1 to
+0.3 releases. Test files, `vendor` trees, `unversioned` rows (evidence drivers and
+the site sidebar), Markdown, JSON and other non-code files pass, as do action pin
+tags after `@<sha>` and pre-commit `rev:` lines. The accepted limits: a third-party
+version that falls inside that series is refused unless it has one of those pin
+shapes (write it without the `v`), a release of an earlier major after the first is
+not recognised, and a repository without a `VERSION` file has no such rule.
+
+Binary files are
 skipped by content; there is no `history-ok` or `ticket-ok` exemption. Detection is
 line-based, not a language parser: split calls and strings on continuation lines
 are not tracked. Existing unchanged lines are not touched; the removal of the keys
