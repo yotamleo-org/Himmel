@@ -20,6 +20,7 @@ expect_eq()   { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (got: $2 want: $3
 mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; } # gnu-ok: BSD fallback on the same line
 
 export HOME="$T/home"
+export HIMMEL_CONFIG_DIR="$T/himmel-conf"
 P="$HOME/.claude/plugins"
 mkdir -p "$P" "$T/mp/.claude-plugin"
 mkskill() { mkdir -p "$1"; printf '# skill\n' > "$1/SKILL.md"; }
