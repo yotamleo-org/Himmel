@@ -769,7 +769,7 @@ fi
 rm -rf "$SB"
 
 SB="$(make_sandbox)"
-GIT_MARKER="$SB/curl-started"
+GIT_MARKER="$SB/git-started"
 GIT_STUB_DIR=$(mktemp -d "${TMPDIR:-/tmp}/esw-git-stub.XXXXXX") || { echo "test-end-session-wiki: mktemp -d failed" >&2; exit 1; }
 cat > "$GIT_STUB_DIR/git" <<'GITSTUB'
 #!/usr/bin/env bash
@@ -861,7 +861,7 @@ fi
 rm -rf "$SB"
 
 SB="$(make_sandbox)"
-GIT_MARKER="$SB/curl-started"
+GIT_MARKER="$SB/git-started"
 GIT_STUB_DIR=$(mktemp -d "${TMPDIR:-/tmp}/esw-git-stub24.XXXXXX") || { echo "test-end-session-wiki: mktemp -d failed" >&2; exit 1; }
 cat > "$GIT_STUB_DIR/git" <<'GITSTUB'
 #!/usr/bin/env bash
