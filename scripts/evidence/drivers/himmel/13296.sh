@@ -13,7 +13,7 @@ mkdir -p "$w/fix" || fail "fixture folder"
 printf 'sleep 2\n' >"$w/fix/test-slow.sh"
 
 unset HIMMEL_SUITE_SLOT_HELD HIMMEL_SUITE_LOCK_HELD SUITE_LOCK SUITE_LOCK_WAIT SUITE_FINAL_CHECK
-export HIMMEL_SUITE_SLOTS=1 HIMMEL_SUITE_SEMAPHORE_DIR="$w/sem" HIMMEL_RUNTIME_PREFLIGHT=0
+export HIMMEL_RUNTIME_PREFLIGHT=0 HIMMEL_SUITE_SLOTS=1 HIMMEL_SUITE_SEMAPHORE_DIR="$w/sem"
 export HIMMEL_SUITE_LEDGER="$w/ledger" SUITE_LOCK_DIR="$w/lock"
 lib="$src/scripts/lib/suite-semaphore.sh"
 runner() { bash "$src/scripts/ci/run-shell-tests.sh" "$w/fix" </dev/null >"$w/runner.out" 2>&1; }
