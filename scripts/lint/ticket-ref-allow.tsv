@@ -22,4 +22,7 @@ vendor	(^|/)testdata/		input a test reads verbatim
 vendor	^graphify-out/		generated output
 vendor	(^|/)node_modules/		generated output
 vendor	\.obsidian/plugins/		generated output
+vendor	^marketplace/plugins/himmel-ops/hooks/codex-hook-adapter\.sh$		byte-identical copy of .codex/codex-hook-adapter.sh
+vendor	^marketplace/plugins/himmel-ops/hooks/record-hook-integrity\.sh$		byte-identical copy of scripts/hooks/record-hook-integrity.sh
+vendor	^marketplace/plugins/himmel-ops/hooks/hook-integrity-lock\.sh$		byte-identical copy of scripts/hooks/hook-integrity-lock.sh
 K6	^scripts/handover/chief-kit/(tick|wrap-merged)\.sh$	specs/plan/[A-Z]+-3882"	tick.sh and wrap-merged.sh read this default plan directory
