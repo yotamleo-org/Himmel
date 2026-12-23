@@ -47,6 +47,7 @@ const GRANT_TOKENS = ['environment', 'ARMAUTOMERGE', 'HIMMEL_CONSOLE', 'dangerou
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const isStrList = (v) => Array.isArray(v) && v.every((x) => typeof x === 'string');
 const uniq = (a) => [...new Set(a)];
+const listOf = (v) => (isStrList(v) ? v : []);
 const sortKeys = (v) => (Array.isArray(v) ? v.map(sortKeys)
   : isObj(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sortKeys(v[k])])) : v);
 const canon = (v) => JSON.stringify(sortKeys(v));
@@ -165,7 +166,7 @@ function checkRole(st, name, role) {
     if (role[field] !== undefined && !isStrList(role[field])) st.problems.push(`${name}.${field}: must be a list of strings`);
   }
   for (const field of Object.keys(TOOL_CLASSES)) {
-    for (const value of isStrList(role[field]) ? role[field] : []) {
+    for (const value of listOf(role[field])) {
       const known = Object.values(TOOL_CLASSES[field]).some((list) => list.includes(value));
       if (!known) st.problems.push(`${name}.${field} ${value}: tool is not classed in profile-matrix.mjs`);
     }
@@ -174,7 +175,7 @@ function checkRole(st, name, role) {
 
 function checkPortability(st) {
   const { base, floor, matrix, rolesByName, names } = st;
-  const needPlugins = uniq([...base, ...floor, ...names.flatMap((n) => (rolesByName[n]?.enable ?? []))]);
+  const needPlugins = uniq([...base, ...floor, ...names.flatMap((n) => listOf(rolesByName[n]?.enable))]);
   for (const id of needPlugins) {
     const row = matrix.pluginPortability[id];
     if (!isObj(row)) st.problems.push(`${id}: no pluginPortability row`);
@@ -225,14 +226,23 @@ function restrictionFor(st, h, role) {
   const rm = st.matrix.harnesses[h].restrictionMap;
   let sandbox = null;
   for (const field of Object.keys(TOOL_CLASSES)) {
-    for (const value of isStrList(role[field]) ? role[field] : []) {
+    for (const value of listOf(role[field])) {
       const cls = Object.entries(TOOL_CLASSES[field]).find(([, list]) => list.includes(value))?.[0];
       const enforcement = cls ? (rm[field]?.[cls] ?? 'none') : 'none';
       if (enforcement === 'none') return { blocked: `restriction ${field} has no enforcement on ${h}` };
-      if (enforcement === 'sandbox-read-only') sandbox = 'read-only';
+      if (enforcement === 'sandbox-read-only') sandbox = { field, mode: 'read-only' };
     }
   }
   return { blocked: null, sandbox };
+}
+
+function handBlocker(st, cell) {
+  const { harness: h, role, dec } = cell;
+  const { blocked, sandbox } = restrictionFor(st, h, role);
+  if (blocked) return blocked;
+  const entry = cell.builtin ? {} : handEntry(st, h, dec.via);
+  if (sandbox && entry.sandbox !== sandbox.mode) return `restriction ${sandbox.field} has no enforcement on ${h}: hand profile ${dec.via} sets no ${sandbox.mode} sandbox`;
+  return null;
 }
 
 function rowOf(st, id) {
@@ -240,10 +250,10 @@ function rowOf(st, id) {
 }
 
 function rolePlugins(st, name, role, mode) {
-  if (mode !== 'role') return uniq(role.enable ?? []);
-  const dropped = role.drop ?? [];
+  if (mode !== 'role') return uniq(listOf(role.enable));
+  const dropped = listOf(role.drop);
   const kept = name === 'bare' ? [] : st.base.filter((id) => !dropped.includes(id));
-  return uniq([...kept, ...(role.enable ?? []), ...st.floor]);
+  return uniq([...kept, ...listOf(role.enable), ...st.floor]);
 }
 
 function catalogAllowed(st, n) {
@@ -252,7 +262,7 @@ function catalogAllowed(st, n) {
 }
 
 function wantedMcp(st, role, plugins) {
-  return uniq([...(role.mcpServers ?? []), ...plugins.flatMap((id) => rowOf(st, id).mcp ?? [])]);
+  return uniq([...listOf(role.mcpServers), ...plugins.flatMap((id) => rowOf(st, id).mcp ?? [])]);
 }
 
 function cloneLocal(spec) {
@@ -263,7 +273,7 @@ function buildGenerated(st, h, profile, role, dec, restriction) {
   const entry = { generated: true, purpose: role.purpose ?? '', fromProfiles: [profile], resolve: dec.resolve };
   if (dec.resolve === 'role') {
     entry.skillAllow = [...(st.workerAllow ?? [])];
-    entry.allowPluginSkills = [...(role.enable ?? [])];
+    entry.allowPluginSkills = [...listOf(role.enable)];
   }
   const wanted = wantedMcp(st, role, rolePlugins(st, profile, role, dec.resolve));
   if (h === 'antigravity') {
@@ -276,7 +286,7 @@ function buildGenerated(st, h, profile, role, dec, restriction) {
     entry.requireSkills = ['gpt-prompting'];
     entry.localSkills = [cloneLocal(LOCAL_SKILLS.codex)];
     entry.mcpServers = Object.fromEntries(wanted.filter((n) => isObj(st.catalog[n])).map((n) => [n, JSON.parse(JSON.stringify(st.catalog[n]))]));
-    if (restriction.sandbox) entry.sandbox = restriction.sandbox;
+    if (restriction.sandbox) entry.sandbox = restriction.sandbox.mode;
   }
   if (role.uiProfile === true) entry.uiProfile = true;
   return entry;
@@ -396,7 +406,10 @@ function decideHand(st, cell) {
   } else {
     st.problems.push(`${k}: hand via ${dec.via} is not a hand ${h} registry profile`);
     cell.state = null;
+    return;
   }
+  const blocked = handBlocker(st, cell);
+  if (blocked) Object.assign(cell, { state: 'not-applicable', reason: blocked });
 }
 
 function purposeOk(purpose) {
@@ -521,6 +534,14 @@ function rolePlan(st, cell) {
   };
 }
 
+const withoutPurpose = (entry) => Object.fromEntries(Object.entries(entry).filter(([k]) => k !== 'purpose'));
+
+function parentInputs(st, h, entry) {
+  if (h !== 'codex' || typeof entry.fromAgy !== 'string') return {};
+  const view = viewOf(st, 'antigravity', entry.fromAgy);
+  return { parent: { entry: withoutPurpose(st.finalEntries.antigravity.get(entry.fromAgy)), plugins: [...view.plugins].sort(), skills: [...view.skills].sort() } };
+}
+
 function planAll(st, cells) {
   for (const cell of cells) {
     cell.out = { unsupported: [], expected: { skills: [], mcp: [] }, archetype: null, entryHash: null };
@@ -531,8 +552,8 @@ function planAll(st, cells) {
       continue;
     }
     cell.out = { unsupported: plan.unsupported, expected: plan.expected, archetype: plan.archetype, view: plan.view };
-    const rest = Object.fromEntries(Object.entries(plan.entry).filter(([k]) => k !== 'purpose'));
-    cell.out.entryHash = sha(canon({ entry: cell.builtin ? plan.entry : rest, role: noComments(cell.role), decision: cell.dec }));
+    const parent = parentInputs(st, cell.harness, plan.entry);
+    cell.out.entryHash = sha(canon({ entry: withoutPurpose(plan.entry), ...parent, role: noComments(cell.role), decision: cell.dec }));
   }
 }
 
