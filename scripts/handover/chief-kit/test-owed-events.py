@@ -584,22 +584,73 @@ class ProofNotices(unittest.TestCase):
         self.assertEqual(len(self.notices('proof-wake-expired')), 1)
         self.assertEqual(second['pending'].count(rows[0]['id']), 1)
 
-    def test_staged_notice_weekly(self):
+    def close(self, rid, key='seen'):
+        self.owe('close', '--id', rid, '--key', key)
+
+    def open_notices(self, event):
+        return [r for r in self.notices(event) if not r['closed']]
+
+    def test_staged_notice_is_one_open_row_across_weeks_and_returns_a_week_after_it_was_acknowledged(self):
         vm = self.proof_row('run it on a fresh test VM')
-        self.proof_row('ask Goomal to run it on the Mac station')
+        mac = self.proof_row('ask Goomal to run it on the Mac station')
         self.run_events()
-        self.assertEqual(sorted(r['text'].split(': ')[0] for r in self.notices('proof-staged')), [KP + '-10210'] * 2)
-        self.assertEqual(len(self.notices('proof-staged')), 2)
+        self.assertEqual(sorted(r['source_id'] for r in self.notices('proof-staged')), [vm, mac])
         digest = self.notices('operator-digest')
-        self.assertEqual(len(digest), 1, 'a Mac need also gets an operator-digest item, a VM need does not')
-        self.assertIn('Mac station', digest[0]['text'])
-        self.run_events(now=self.now + 3600)
-        self.assertEqual(len(self.notices('proof-staged')), 2, 'the same week: no new notice')
-        self.run_events(now=self.now + 8 * 86400)
-        self.assertEqual(len(self.notices('proof-staged')), 4, 'one notice per row per ISO week while the row is open')
+        self.assertEqual([r['source_id'] for r in digest], [mac], 'a Mac need also gets an operator-digest item, a VM need does not')
+        self.assertEqual(digest[0]['text'], 'Needs you: ' + KP + '-10210 waits on a Mac: ask Goomal to run it on the Mac station.')
+        self.assertEqual(self.run_events(now=self.now + 8 * 86400)['operator_digest'], [digest[0]['id']])
+        self.assertEqual((len(self.notices('proof-staged')), len(self.notices('operator-digest'))), (2, 1), 'another ISO week adds no copy')
+        self.close(digest[0]['id'], 'telegram-msg-7')
+        for row in self.notices('proof-staged'):
+            self.close(row['id'])
         self.owe('close', '--id', vm, '--key', KP + '-10210', '--proof-result', 'PASS', '--proof-artifact', 'doc:1', now=self.now)
         self.run_events(now=self.now + 16 * 86400)
-        self.assertEqual(len(self.notices('proof-staged')), 5, 'only the still-open row is noticed')
+        self.assertEqual([r['source_id'] for r in self.open_notices('proof-staged')], [mac], 'the chief is reminded of the open row only')
+        self.assertEqual(self.open_notices('operator-digest'), [], 'a delivered ask is not sent again')
+
+    def test_an_ask_that_is_a_question_keeps_its_own_end_mark(self):
+        self.proof_row('can you run it on the Mac station?')
+        self.run_events()
+        self.assertTrue(self.notices('operator-digest')[0]['text'].endswith('Mac station?'))
+
+    def weekly(self, event, source, text, actor):
+        return self.owe('add', '--chief', 'chief', '--kind', 'ruling', '--text', text, '--identity', os.urandom(32).hex(),
+                        '--metadata', json.dumps(dict(actor=actor, action='notify', event=event, source_id=source)))
+
+    def test_weekly_copies_written_before_are_folded_into_one_plain_ask(self):
+        mac = self.proof_row('run it on the Mac station')
+        old = [self.weekly('operator-digest', mac, 'bypass wording', 'operator') for _ in range(2)]
+        staged = [self.weekly('proof-staged', mac, 'waits', 'chief') for _ in range(2)]
+        out = self.run_events()
+        self.assertEqual([r['id'] for r in self.open_notices('proof-staged')], staged[1:])
+        asks = self.open_notices('operator-digest')
+        self.assertEqual([r['id'] for r in asks], out['operator_digest'])
+        self.assertEqual(len(asks), 1)
+        self.assertNotIn(asks[0]['id'], old)
+        self.assertTrue(asks[0]['text'].startswith('Needs you: '))
+
+    def test_an_ask_acknowledged_under_the_old_identity_is_not_raised_again(self):
+        mac = self.proof_row('run it on the Mac station')
+        self.close(self.weekly('operator-digest', mac, 'old', 'operator'))
+        self.assertEqual((self.run_events()['operator_digest'], self.open_notices('operator-digest')), ([], []))
+
+    def test_closing_one_weekly_copy_does_not_drop_an_ask_still_waiting(self):
+        mac = self.proof_row('run it on the Mac station')
+        copies = [self.weekly('operator-digest', mac, 'old', 'operator') for _ in range(2)]
+        self.close(copies[0], 'duplicate')
+        self.assertEqual(len(self.run_events()['operator_digest']), 1)
+
+    def test_a_notice_that_outlived_its_closed_source_is_closed(self):
+        mac = self.proof_row('run it on the Mac station')
+        self.close_proof(mac)
+        stale = self.weekly('operator-digest', mac, 'stale', 'operator')
+        other = self.weekly('operator-digest', KP + '-1', 'a readiness ask', 'operator')
+        out = self.run_events()
+        self.assertEqual([r['id'] for r in self.open_notices('operator-digest')], [other])
+        self.assertNotIn(stale, out['operator_digest'])
+
+    def close_proof(self, rid):
+        self.owe('close', '--id', rid, '--key', KP + '-10210', '--proof-result', 'PASS', '--proof-artifact', 'doc:1')
 
 
 if __name__ == '__main__':
