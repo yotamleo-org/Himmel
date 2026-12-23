@@ -19,6 +19,7 @@ QUIET_RUN="$REPO_ROOT/scripts/quiet-run.sh"
 
 FAILED=0
 SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/test-quiet-run.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
+export HIMMEL_SUITE_SEMAPHORE_DIR="$SCRATCH/slots"
 KEYRING_ABS=""
 # shellcheck disable=SC2329,SC2317
 cleanup() {
