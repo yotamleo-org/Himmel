@@ -1402,7 +1402,7 @@ for l in /bin/bash /usr/bin/bash '/usr/bin/env bash' ''; do
     expect_lint none "the trusted lint run as ${l:-itself}" '- see `scripts/hooks/g.sh`' "${lw[@]}" "$REPO_ROOT/scripts/handover/chief-kit/brief-lint.sh" b.md
 done
 mkdir -p "$tmp/evil/scripts/handover/chief-kit" "$tmp/linked/scripts/handover/chief-kit"
-printf 'x\n' > "$tmp/evil/scripts/handover/chief-kit/brief-lint.sh"
+cp "$REPO_ROOT/scripts/handover/chief-kit/brief-lint.sh" "$tmp/evil/scripts/handover/chief-kit/brief-lint.sh"
 ln -s "$tmp/evil/scripts/handover/chief-kit/brief-lint.sh" "$tmp/linked/scripts/handover/chief-kit/brief-lint.sh"
 # shellcheck disable=SC2016
 assert_eq "a brief-lint.sh outside the trusted checkout is not excepted" guards-off "$(nrl "$REPO_ROOT" '- see scripts/hooks/g.sh' bash "$tmp/evil/scripts/handover/chief-kit/brief-lint.sh" b.md)"
@@ -2560,6 +2560,11 @@ assert_eq "RED 9507: the fresh notice-bot.env holds the TELEGRAM_BOT_TOKEN= plac
 printf 'TELEGRAM_BOT_TOKEN=%s\n' "$NTOK" > "$FRESH/notice-bot.env"
 out=$(inst install_notice_env "$LIB" "$FRESH/notice-bot.env" 2>&1)
 assert_contains "an existing notice-bot.env is never rewritten" "TELEGRAM_BOT_TOKEN=$NTOK" "$(cat "$FRESH/notice-bot.env")"
+trust_of() { python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import afk_sudo as a; print("pinned" if a.lint_trust({"helper_update": {"checkout": sys.argv[2], "lint_sha256": sys.argv[3]}}, [{"path": sys.argv[4], "sha256": sys.argv[5]}]) else "none")' "$LIB" "$@"; }
+rroot=$(cd "$REPO_ROOT" && pwd -P)
+assert_eq "the pin counts when the request bound those bytes" pinned "$(trust_of "$REPO_ROOT" "$LINTPIN" "$rroot/scripts/handover/chief-kit/brief-lint.sh" "$LINTPIN")"
+assert_eq "a script bound with other bytes gets no exception, whatever the live file holds" none "$(trust_of "$REPO_ROOT" "$LINTPIN" "$rroot/scripts/handover/chief-kit/brief-lint.sh" 0123)"
+assert_eq "the pinned bytes bound under another path get no exception" none "$(trust_of "$REPO_ROOT" "$LINTPIN" "$rroot/b.md" "$LINTPIN")"
 PINCFG="$tmp/pin-etc"; mkdir -p "$PINCFG"
 pin=$(inst lint_pin "$LIB")
 assert_eq "the installer pins the sha256 of the checkout's brief-lint.sh" "$(sha_of "$LIB/../../handover/chief-kit/brief-lint.sh")" "$pin"
