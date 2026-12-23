@@ -2,6 +2,7 @@
 # Sources himmel-update.sh via its HIMMEL_UPDATE_LIB seam, so review-panel
 # detection and the stale-cadence report run in isolation.
 set -uo pipefail
+export HERMES_HOME=/nonexistent/hermes
 
 grepq() { local _t="$1"; shift; grep -q "$@" <<< "$_t"; }
 
@@ -24,6 +25,7 @@ export HOME="$tmp/suite-home"; mkdir -p "$HOME"
 export CLAUDE_CONFIG_DIR="$tmp/suite-claude-config"; mkdir -p "$CLAUDE_CONFIG_DIR"
 export HIMMEL_UPDATE_PROC_ROOT="$tmp/proc"; mkdir -p "$HIMMEL_UPDATE_PROC_ROOT"
 
+unset PS_STUB_FAIL
 # shellcheck disable=SC2329
 ps() {
   [ "$*" = "-ww -eo pid=,args=" ] || return 2
@@ -39,8 +41,7 @@ mk_proc_argv() {
 
 found() {
   local name="$1" want="$2" row="$3" got
-  got=$(PS_ROWS="$row" review_panels_in_flight)
-  if [ "$got" = "$want" ]; then
+  if got=$(PS_ROWS="$row" review_panels_in_flight) && [ "$got" = "$want" ]; then
     echo "ok: $name"
   else
     echo "FAIL: $name (got '$got', expected '$want')"; fail=1

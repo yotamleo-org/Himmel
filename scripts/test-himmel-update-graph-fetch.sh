@@ -31,6 +31,7 @@
 #   fetch:   --check reports what it would fetch and writes nothing
 
 set -uo pipefail
+export HERMES_HOME=/nonexistent/hermes
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PUBLISH="$HERE/graphify/publish-graph-channel.sh"

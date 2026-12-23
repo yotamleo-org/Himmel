@@ -13,6 +13,7 @@
 
 # shellcheck disable=SC2015 # assert_pass/assert_fail always return 0
 set -uo pipefail
+export HERMES_HOME=/nonexistent/hermes
 
 SCRIPT="$(cd "$(dirname "$0")" && pwd)/himmel-update.sh"
 [ -f "$SCRIPT" ] || { echo "FAIL: $SCRIPT not found" >&2; exit 1; }
@@ -132,6 +133,7 @@ git -C "$CLONE" push --quiet -u origin HEAD 2>/dev/null
 for mode in --check ""; do
     RC=0; OUT="$(cd "$CLONE" && HIMMEL_DRIFT_CTL="$CTL" HIMMEL_UPDATE_CLAUDE_BIN="$STUBS/claude" PATH="$STUBS:/usr/bin:/bin:$PATH" \
         bash scripts/himmel-update.sh ${mode:+"$mode"} -v 2>&1)" || RC=$?
+    [ "$RC" -eq 0 ] && assert_pass "${mode:-full run}: exits 0" || assert_fail "${mode:-full run} rc=$RC: $OUT"
     grep -q 'luna-sources' <<< "$OUT" && assert_pass "${mode:-full run}: the other red row is shown" || assert_fail "${mode:-full run} rc=$RC: no luna-sources row: $OUT"
     if grep -qi 'hermes' <<< "$OUT"; then assert_fail "${mode:-full run}: output names hermes: $(grep -i hermes <<< "$OUT")"; else assert_pass "${mode:-full run}: nothing names hermes"; fi
 done

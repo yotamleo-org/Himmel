@@ -439,8 +439,6 @@ expected_skill="$srr_pkg/skill.md"
 expected_refs="$srr_pkg/skills/claude/references/quickstart.md"
 expected_codex_skill="$srr_pkg/skill-codex.md"
 expected_codex_refs="$srr_pkg/skills/codex/references/quickstart.md"
-expected_hermes_skill="$srr_pkg/skill-claw.md"
-expected_hermes_refs="$srr_pkg/skills/claw/references/quickstart.md"
 out=$(HOME="$srr_home" GRAPHIFY_PLUGIN_DIR="$srr_home/gplug" CLAUDE_CONFIG_DIR="$srr_cfg" PATH="$stub_dir/bin:$base_path" \
       UV_TOOL_DIR="$srr_tools" UV_LIST_FILE="$tmpdir/sr-redir-list" UV_LOG="$tmpdir/sr-redir-uvlog" \
       bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; _graphify_skill_refresh; echo "RC=$?"' 2>&1)
@@ -613,7 +611,7 @@ assert "(c) platform repair: codex SKILL.md repaired" cmp -s "$src2_home/.codex/
 assert "(c) platform repair: codex references repaired" cmp -s "$src2_home/.codex/skills/graphify/references/quickstart.md" "$expected_codex_refs"
 assert "(c) platform repair: codex marker advanced" test "$(cat "$src2_home/.codex/skills/graphify/.graphify_version")" = "$pinned_ver"
 
-echo "[test-graphify-bin] _graphify_skill_refresh: CODEXHOME / HERMESHOME overrides are honoured, not just the default ~/.codex ~/.hermes"
+echo "[test-graphify-bin] _graphify_skill_refresh: the CODEXHOME override is honoured; a HERMESHOME copy is left alone"
 srov_home="$tmpdir/sr-override-home"; mkdir -p "$srov_home/gplug/skills/graphify"
 srov_codex="$tmpdir/sr-override-codex"; mkdir -p "$srov_codex/skills/graphify"
 printf '0.0.1' > "$srov_codex/skills/graphify/.graphify_version"
@@ -626,12 +624,15 @@ assert "CODEXHOME override: the default ~/.codex was NOT created" test ! -d "$sr
 
 srov_hermes="$tmpdir/sr-override-hermes"; mkdir -p "$srov_hermes/skills/graphify"
 printf '0.0.1' > "$srov_hermes/skills/graphify/.graphify_version"
+printf 'stale hermes skill body' > "$srov_hermes/skills/graphify/SKILL.md"
+srov_before="$(cd "$srov_hermes" && find . -print -type f -exec cksum {} + | sort)"
 out=$(HOME="$srov_home" GRAPHIFY_PLUGIN_DIR="$srov_home/gplug" HERMESHOME="$srov_hermes" PATH="$stub_dir/bin:$base_path" \
       UV_TOOL_DIR="$srr_tools" UV_LIST_FILE="$tmpdir/sr-override-hermes-list" UV_LOG="$tmpdir/sr-override-hermes-uvlog" \
       bash -c 'unset CLAUDE_CONFIG_DIR CODEXHOME; . "'"$SCRIPT_DIR"'/graphify-bin.sh"; _graphify_skill_refresh; echo "RC=$?"' 2>&1)
 assert "HERMESHOME override: rc 0" grep -q '^RC=0$' <<<"$out"
-assert "HERMESHOME override: the ROUTED hermes dir was refreshed" cmp -s "$srov_hermes/skills/graphify/SKILL.md" "$expected_hermes_skill"
-assert "HERMESHOME override: the ROUTED hermes references were refreshed" cmp -s "$srov_hermes/skills/graphify/references/quickstart.md" "$expected_hermes_refs"
+assert "HERMESHOME override: a stale hermes copy stays byte-identical" test "$(cd "$srov_hermes" && find . -print -type f -exec cksum {} + | sort)" = "$srov_before"
+# shellcheck disable=SC2016
+assert "HERMESHOME override: the output never names hermes" bash -c '! grep -qi hermes <<<"$1"' _ "$out"
 assert "HERMESHOME override: the default ~/.hermes was NOT created" test ! -d "$srov_home/.hermes"
 
 echo "[test-graphify-bin] _graphify_skill_refresh: no uv venv python -> silent no-op (foreign installs untouched)"
@@ -750,6 +751,8 @@ assert "held: does NOT use the misleading 'non-fatal' wording" \
 
 echo "[test-graphify-bin] graphify_update: holder-SKIP repair recipe names each PRESENT platform, not just the 4 shared hints (CodeRabbit #792 finding)"
 ghp_home="$tmpdir/gup-held-platforms"; mkdir -p "$ghp_home/.codex/skills/graphify" "$ghp_home/.hermes/skills/graphify"
+printf '0.0.1' > "$ghp_home/.hermes/skills/graphify/.graphify_version"
+ghp_before="$(cd "$ghp_home/.hermes" && find . -print -type f -exec cksum {} + | sort)"
 ghp_tools="$tmpdir/gup-held-platforms-tools"; mkdir -p "$ghp_tools/graphifyy"
 printf 'requirements = [{ name = "graphifyy", extras = [] }]\n' > "$ghp_tools/graphifyy/uv-receipt.toml"
 ghp_list="$tmpdir/gup-held-platforms-list"; printf 'graphifyy v0.0.1\n' > "$ghp_list"
@@ -761,7 +764,9 @@ out=$(HOME="$ghp_home" GRAPHIFY_PLUGIN_DIR="$ghp_home/gplug" PATH="$ghp_bin:$stu
       bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; graphify_update; echo "RC=$?"' 2>&1)
 assert "held platforms: rc 0" grep -q '^RC=0$' <<<"$out"
 assert "held platforms: names codex's own repair command" grep -q 'graphify install --platform codex' <<<"$out"
-assert "held platforms: names hermes's own repair command" grep -q 'graphify install --platform hermes' <<<"$out"
+# shellcheck disable=SC2016
+assert "held platforms: the output never names hermes" bash -c '! grep -qi hermes <<<"$1"' _ "$out"
+assert "held platforms: a stale hermes copy stays byte-identical" test "$(cd "$ghp_home/.hermes" && find . -print -type f -exec cksum {} + | sort)" = "$ghp_before"
 # shellcheck disable=SC2016
 assert "held platforms: does NOT name a platform that was never present" \
   bash -c '! grep -q "graphify install --platform agents" <<<"$1"' _ "$out"
@@ -1016,6 +1021,8 @@ assert "unprobeable: names the GRAPHIFY_UNPROBED_OK override" grep -q 'GRAPHIFY_
 
 echo "[test-graphify-bin] graphify_update: unprobeable-SKIP repair recipe ALSO names each PRESENT platform (separate loop from the holders>0 branch)"
 gpp_home="$tmpdir/gup-probe-platforms"; mkdir -p "$gpp_home/.codex/skills/graphify" "$gpp_home/.hermes/skills/graphify"
+printf '0.0.1' > "$gpp_home/.hermes/skills/graphify/.graphify_version"
+gpp_before="$(cd "$gpp_home/.hermes" && find . -print -type f -exec cksum {} + | sort)"
 gpp_tools="$tmpdir/gup-probe-platforms-tools"; mkdir -p "$gpp_tools/graphifyy"
 printf 'requirements = [{ name = "graphifyy" }]\n' > "$gpp_tools/graphifyy/uv-receipt.toml"
 gpp_list="$tmpdir/gup-probe-platforms-list"; printf 'graphifyy v0.0.1\n' > "$gpp_list"
@@ -1027,7 +1034,9 @@ out=$(HOME="$gpp_home" GRAPHIFY_PLUGIN_DIR="$gpp_home/gplug" PATH="$gpp_bin:$stu
       bash -c '. "'"$SCRIPT_DIR"'/graphify-bin.sh"; graphify_update; echo "RC=$?"' 2>&1)
 assert "unprobeable platforms: rc 0" grep -q '^RC=0$' <<<"$out"
 assert "unprobeable platforms: names codex's own repair command" grep -q 'graphify install --platform codex' <<<"$out"
-assert "unprobeable platforms: names hermes's own repair command" grep -q 'graphify install --platform hermes' <<<"$out"
+# shellcheck disable=SC2016
+assert "unprobeable platforms: the output never names hermes" bash -c '! grep -qi hermes <<<"$1"' _ "$out"
+assert "unprobeable platforms: a stale hermes copy stays byte-identical" test "$(cd "$gpp_home/.hermes" && find . -print -type f -exec cksum {} + | sort)" = "$gpp_before"
 # shellcheck disable=SC2016
 assert "unprobeable platforms: does NOT name a platform that was never present" \
   bash -c '! grep -q "graphify install --platform agents" <<<"$1"' _ "$out"

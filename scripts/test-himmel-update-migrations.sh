@@ -3,6 +3,7 @@
 # --real-clip <path> or --real-vault <path> replays private station samples.
 # shellcheck disable=SC2154 # Shared fixture initializes the assertion counters.
 set -uo pipefail
+export HERMES_HOME=/nonexistent/hermes
 
 SCRIPT="$(cd "$(dirname "$0")" && pwd)/himmel-update.sh"
 SOURCE_ROOT="$(cd "$(dirname "$SCRIPT")/.." && pwd)"
