@@ -19,7 +19,7 @@ git -C "$w" init -q || fail "cannot make a scratch repo"
 mkdir -p "$w/scripts/lint" || fail "cannot make the baseline folder"
 : > "$w/scripts/lint/comment-baseline.tsv"
 git -C "$w" add -A || fail "cannot stage the base"
-git -C "$w" -c user.name=t -c user.email=t@t -c core.hooksPath=/dev/null commit -qm base ||
+git -C "$w" -c user.name=t -c user.email=t -c core.hooksPath=/dev/null commit -qm base ||
     fail "cannot commit the base"
 
 gate() {
