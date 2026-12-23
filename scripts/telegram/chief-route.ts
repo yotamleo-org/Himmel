@@ -364,12 +364,13 @@ async function noteLastLine(root: string, thread: string, chat: number, message?
   return async () => {};
 }
 
-export async function ackLastLine(root: string, thread: string): Promise<void> {
+export async function ackLastLine(root: string, thread: string): Promise<{ chat: number; message_id: number }> {
   let last: { chat?: unknown; message_id?: unknown };
   try { if (!T3_THREAD_ID.test(thread)) throw new Error(); last = JSON.parse(await readFile(lastLinePath(root, thread), "utf8")); }
   catch { throw new Error("no Telegram line reached this thread, so there is nothing to mark"); }
   if (!Number.isSafeInteger(last.chat) || !Number.isSafeInteger(last.message_id)) throw new Error("the last Telegram line to this thread has no message id, so it cannot be marked");
   await appendOutboxLine(root, last.chat as number, { reaction: "👌", message_id: last.message_id });
+  return { chat: last.chat as number, message_id: last.message_id as number };
 }
 
 const PTR_REFRESH_AFTER_MS = 60_000;
@@ -3602,7 +3603,7 @@ if (import.meta.main) {
   } else if (verb === "announce" && args.length === 1) {
     await announceConsole(args[0]);
   } else if (verb === "ack" && args.length === 0) {
-    try { await ackLastLine(defaultRoot(), process.env.T3CODE_THREAD_ID ?? ""); console.log("marked as read"); }
+    try { const done = await ackLastLine(defaultRoot(), process.env.T3CODE_THREAD_ID ?? ""); console.log(`acked ${done.chat} ${done.message_id}`); }
     catch (e) { console.error(`[chief-route] ack: ${e instanceof Error ? e.message : e}`); process.exit(1); }
   } else if (verb === "t3-register" && args.length === 2) {
     try { await registerT3Chief(defaultRoot(), args[0], args[1]); console.log(`registered T3 chief ${args[0]}`); }

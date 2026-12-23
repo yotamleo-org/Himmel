@@ -147,7 +147,8 @@ gets, sent with `scripts/t3/t3-send.sh` (the local `t3` CLI).
   that thread, so your reply to it comes back there.
 - **Read, nothing to add:** inside the thread,
   `bun scripts/telegram/chief-route.ts ack` marks your last message with 👌 and
-  sends no text.
+  sends no text. It prints `acked <chat_id> <message_id>`; when there is nothing
+  to mark it prints the reason to stderr and exits non-zero.
 - **Konsole wins:** an armed Konsole chief, or an inbox file with the addressed
   name, gets the line through the inbox, not T3.
 - **Not covered:** the fleet verbs (`/fleet`, `/workers`, `/go`, `/push`, `/halt`)

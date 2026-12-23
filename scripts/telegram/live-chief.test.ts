@@ -3,7 +3,7 @@ import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, mkdtempSync,readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { chiefDeliveriesIdle, ackLastLine, makeChiefTap, rememberSent, consoleReplyTarget, routeToConsole, spawnT3Send, type ConsoleRoute, type T3Send } from "./chief-route";
+import { chiefDeliveriesIdle, ackLastLine, makeChiefTap, rememberSent, consoleReplyTarget, registerT3Chief, routeToConsole, spawnT3Send, type ConsoleRoute, type T3Send } from "./chief-route";
 import { liveChiefPath, readLiveChief, refreshLiveChief, T3_THREAD_ID, type T3Cli } from "./live-chief";
 
 const OLD = "11111111-1111-4111-8111-111111111111";
@@ -91,6 +91,16 @@ describe("who the live chief is", () => {
 });
 
 describe("routing follows the live chief", () => {
+  test("every thread id form can be registered and targeted by id", async () => {
+    for (const id of [`mcp:${OLD}`, `mcp:launch:${"0a".repeat(32)}`, `import:claudeAgent:${OLD}`, `thread:delegated-task:command%3Amcp%3A${OLD}%3Adelegate-task%3Aship_queue.1`]) {
+      const r = root(); const { cli } = fakeT3([]); const { sent, send } = sender();
+      await registerT3Chief(r, "neon", id);
+      await route(r, cli, send, plain("by id", id));
+      await route(r, cli, send, plain("by name", "neon"));
+      expect(sent.map((s) => s.thread)).toEqual([id, id]);
+    }
+  });
+
   test("a plain line, the alias, a bare /chief and an unset-inbox default all reach it with no registration", async () => {
     for (const what of [plain("chief:himmel hi"), plain("first hi"), plain("hi", "epoch-gone", true), plain("hi", "chief:himmel")]) {
       const r = root(); const { cli } = fakeT3([thread(OLD)]); const { sent, send } = sender();
@@ -265,11 +275,11 @@ describe("ack", () => {
     await route(r, cli, send, plain("hi"), { message_id: 7 });
     const run = async (env: Record<string, string>, ...args: string[]) => {
       const p = Bun.spawn(["bun", join(import.meta.dir, "chief-route.ts"), ...args], { env: { ...process.env, BRIDGE_ROOT: r, ...env }, stdout: "pipe", stderr: "pipe" });
-      return { code: await p.exited, err: await new Response(p.stderr).text() };
+      return { code: await p.exited, out: await new Response(p.stdout).text(), err: await new Response(p.stderr).text() };
     };
-    expect((await run({ T3CODE_THREAD_ID: OLD }, "ack")).code).toBe(0);
+    expect(await run({ T3CODE_THREAD_ID: OLD }, "ack")).toMatchObject({ code: 0, out: "acked 7 7\n" });
     const none = await run({ T3CODE_THREAD_ID: NEW }, "ack");
-    expect(none.code).toBe(1);
+    expect(none).toMatchObject({ code: 1, out: "" });
     expect(none.err).toContain("nothing to mark");
     expect((await run({ T3CODE_THREAD_ID: OLD }, "reply", "7", "done")).code).toBe(0);
     const lines = readFileSync(outbox(r), "utf8").trim().split("\n").map((l) => JSON.parse(l));
