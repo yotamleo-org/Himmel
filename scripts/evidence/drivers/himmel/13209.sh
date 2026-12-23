@@ -19,7 +19,7 @@ import { pathToFileURL } from "node:url";
 
 const root = process.argv[2], home = join(root, "home");
 const { startServer } = await import(pathToFileURL(resolve("scripts/config-ui/server.ts")).href);
-const env = { PATH: process.env.PATH, HOME: home, HIMMEL_REPO: join(root, "repo"), HIMMELCTL_CACHE_DIR: join(root, "cache"),
+const env = { PATH: process.env.PATH, HOME: home, HIMMEL_REPO: join(root, "repo"), HIMMELCTL_CACHE_DIR: join(root, "cache"), HIMMEL_EVAL_RUNS_LEDGER: join(root, "eval-runs.jsonl"),
   CONFIG_UI_HIMMELCTL: resolve("scripts/config-ui/tests/stub-himmelctl.js"), HIMMEL_TOOL_HEALTH_WAIT_MS: process.argv[3] };
 const s = startServer({ onIdle: () => {}, port: 0, token: "e".repeat(64), now: () => Date.parse("2026-12-23T12:00:00Z"), env });
 process.send!({ port: s.port });
@@ -34,8 +34,8 @@ import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 
 const root = process.argv[2], home = join(root, "home"), MB = 1024 * 1024, FILES = 20;
-const project = join(home, ".claude", "projects", "p"), logs = join(root, "repo", ".claude", "logs"), ledger = join(home, ".himmel", "eval-runs.jsonl");
-for (const d of [project, logs, join(home, ".himmel")]) mkdirSync(d, { recursive: true });
+const project = join(home, ".claude", "projects", "p"), logs = join(root, "repo", ".claude", "logs"), ledger = join(root, "eval-runs.jsonl");
+for (const d of [project, logs]) mkdirSync(d, { recursive: true });
 
 async function server(waitMs: number) {
   const inbox: any[] = [], wake: (() => void)[] = [];
