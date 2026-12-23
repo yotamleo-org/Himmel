@@ -152,7 +152,9 @@ stopped() {
     grep -q '^live-witness: on, bun:hang, 0 hits' "$tmp/output"; } || { printf 'FAIL: %s (rc=%s)\n' "$1" "$rc"; cat "$tmp/output"; exit 1; }
   [ "$(wc -l < "$BUN_HANG_PID")" -eq 2 ] || { printf 'FAIL: %s: the blocking test did not run twice\n' "$1"; exit 1; }
   while IFS= read -r pid; do
-    ! kill -0 "$pid" 2>/dev/null || { kill "$pid"; printf 'FAIL: %s: a child of the stopped process lived on\n' "$1"; exit 1; }
+    kill -0 "$pid" 2>/dev/null || continue
+    case "$(ps -o stat= -p "$pid")" in Z*) continue ;; esac
+    kill "$pid"; printf 'FAIL: %s: a child of the stopped process lived on\n' "$1"; exit 1
   done < "$BUN_HANG_PID"
 }
 BUN_HANG_DEAF=1 BUN_TEST_LIMIT_S=5 hang hang
