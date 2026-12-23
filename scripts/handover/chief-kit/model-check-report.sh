@@ -176,9 +176,9 @@ replay_model() {
     if ! command -v node >/dev/null; then reason='node is not installed'
     elif ! git cat-file -e "$base^{commit}" 2>/dev/null; then reason='the PR base commit is not available locally'
     else
-        printf '%s\n' "$registry" > "$work/registry.json"
+        printf '%s\n' "$registry" > "$work/model-registry.json"
         result="$(JAVA="$java" TLA2TOOLS="$work/tla2tools.jar" timeout -k 10s 1800s node "$HERE/../../qa/qa-model-replay.mjs" \
-            --repo "$REPO" --base "$base" --head "$head" --model "$model_id" --registry "$work/registry.json" \
+            --repo "$REPO" --base "$base" --head "$head" --model "$model_id" --registry "$work/model-registry.json" \
             --bucket "$root/$slug/himmel" --out "$work/replay" --json 2> "$run/replay.log")" || true
         if reason="$(printf '%s' "$result" | jq -er '.models[0].reason | gsub("\\s+"; " ")' 2>> "$run/replay.log")"; then
             replay_verdict="$(printf '%s' "$result" | jq -r '.models[0].verdict')"
