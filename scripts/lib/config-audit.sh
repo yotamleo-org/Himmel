@@ -323,7 +323,21 @@ function jsonRows(file) {
 }
 const dayRows = () => jsonRows(DAYS).filter((r) => typeof r.day === "string" && Array.isArray(r.gaps));
 
-function recordPass() {
+function withDayLock(fn) {
+  const lock = DAYS + ".lock", wait = new Int32Array(new SharedArrayBuffer(4));
+  for (let i = 0; i < 100; i++) {
+    try { fs.mkdirSync(lock); } catch (e) {
+      if (e.code !== "EEXIST") throw e;
+      try { if (Date.now() - fs.statSync(lock).mtimeMs > 30000) fs.rmdirSync(lock); } catch {}
+      Atomics.wait(wait, 0, 0, 20);
+      continue;
+    }
+    try { return fn(); } finally { fs.rmdirSync(lock); }
+  }
+  throw Object.assign(new Error("locked"), { code: "LOCKED" });
+}
+
+function addPass() {
   const tmp = DAYS + ".tmp-" + process.pid;
   try {
     const ts = now(), day = ts.slice(0, 10);
@@ -338,11 +352,19 @@ function recordPass() {
     r.failed += pass.failed ? 1 : 0;
     r.alerts += pass.alerts;
     r.rereads += pass.rereads;
-    mkdir(STATE);
     writeFile600(tmp, rows.map((x) => JSON.stringify(x) + "\n").join(""));
     fs.renameSync(tmp, DAYS);
   } catch (e) {
     try { fs.unlinkSync(tmp); } catch {}
+    throw e;
+  }
+}
+
+function recordPass() {
+  try {
+    mkdir(STATE);
+    withDayLock(addPass);
+  } catch (e) {
     console.error("config-audit: WARN: the day record was not written: " + (e && e.code ? e.code : "error"));
   }
 }
