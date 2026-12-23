@@ -59,9 +59,28 @@ test('a blank-line symptom needs a blank line, and a symptom may span lines', (t
   const status = (script, symptom) => reproduce(t, ['bash', 'thing.sh'], { files: { 'thing.sh': script }, symptom }).status;
   assert.equal(status('echo fine\n', '^$'), 1);
   assert.equal(status('true\n', '^$'), 1);
+  assert.equal(status("printf 'fine\\r\\n'\n", '^$'), 1);
+  assert.equal(status('echo\n', '^$'), 0);
+  assert.equal(status('echo BROKEN\n', 'BROKEN\\n'), 0);
   assert.equal(status('echo one; echo; echo two\n', '^$'), 0);
   assert.equal(status('echo "Error: no total"; echo "  at sum"\n', 'no total\\n +at sum$'), 0);
   assert.equal(status('echo "Error: no total"; echo "  at sum"\n', '^ +at sum$'), 0);
+});
+
+test('the actual text is the line the symptom starts on, not the one before it', (t) => {
+  for (const symptom of ['\\nBROKEN', 'BROKEN', 'ROKEN \\d']) {
+    const r = reproduce(t, ['bash', 'thing.sh'], { files: { 'thing.sh': 'echo fine; echo "BROKEN 7"\n' }, symptom });
+    assert.equal(r.bundle.repro.actual, 'BROKEN 7', symptom);
+  }
+  const blank = reproduce(t, ['bash', 'thing.sh'], { files: { 'thing.sh': 'echo; echo fine\n' }, symptom: '^$' });
+  assert.match(blank.bundle.repro.actual, /blank line/);
+});
+
+test('a time limit that passes before the command starts is capacity', (t) => {
+  const bin = scratch(t);
+  chmodSync(put(bin, 'bwrap', '#!/usr/bin/env bash\n[ "${!#}" = true ] && exit 0\nexec tail -f /dev/null\n'), 0o755);
+  const r = reproduce(t, ['bash', 'thing.sh'], { env: { PATH: `${bin}:${process.env.PATH}` }, extra: ['--timeout', '1'] });
+  assert.deepEqual([r.status, r.bundle.verdict, r.bundle.infra], [2, 'INCONCLUSIVE', 'capacity'], r.stderr);
 });
 
 test('a sandbox that fails after its probe is INCONCLUSIVE, not a finished run', (t) => {

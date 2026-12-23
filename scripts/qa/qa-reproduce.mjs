@@ -20,16 +20,16 @@ const now = () => new Date().toISOString();
 function classify({ exit, timedOut, error, output }, started, symptom, run) {
   const stop = (infra, why) => ({ outcome: 'error', exit, infra, why, lines: [] });
   if (error) return stop('replay-error', `the command did not start (${error})`);
-  if (timedOut) return stop('replay-timeout', 'the command ran out of time');
+  if (timedOut) return started ? stop('replay-timeout', 'the command ran out of time') : stop('capacity', 'the time limit passed before the command could start');
   if (!started && exit === 70) return stop('blocked', 'the suite semaphore could not be loaded');
   if (!started && exit === 75) return stop('capacity', 'no suite slot was free');
   if (!started) return stop('replay-error', `the sandbox did not start the command (exit ${exit})`);
   if (exit === 126 || exit === 127) return stop('replay-error', `the command cannot start (exit ${exit})`);
   if (exit === null || exit > 128) return stop('replay-error', `the command was killed (exit ${exit})`);
-  const text = output.replace(ANSI, '').replaceAll(run, 'RUN');
-  const seen = text === '' ? null : symptom.exec(text.replace(/\n$/, ''));
-  if (seen === null) return { outcome: 'absent', exit, lines: [] };
-  const from = text.slice(0, seen.index).lastIndexOf('\n') + 1;
+  const text = output.replace(ANSI, '').replaceAll(run, 'RUN').replaceAll('\r\n', '\n');
+  const seen = symptom.exec(text);
+  if (seen === null || seen.index === text.length) return { outcome: 'absent', exit, lines: [] };
+  const from = text.slice(0, seen.index + seen[0].search(/[^\n]|$/)).lastIndexOf('\n') + 1;
   return { outcome: 'breach', exit, lines: [text.slice(from).split('\n', 1)[0].trim().slice(0, 200)] };
 }
 
