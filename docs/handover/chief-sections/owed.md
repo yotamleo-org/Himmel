@@ -45,7 +45,45 @@ at a handover; the ledger is carried by the tick, the HANDOFF and the queue fold
   `validated:<vid>`, where `<vid>` is a `validate-proof` row of this ledger naming the row in its `owed_refs` (the
   chief's decision discharge). The one exception is `owe.sh close --superseded-by <oM>`, which moves the obligation to the
   newer open row `<oM>` (same key, kind, actor and action); the wrap gate then blocks on that successor. Any other close of a proof row exits 2, and so does a `rewake:` key on any row. `owe.sh add` of
-  a proof row discards legacy `due` metadata and refuses a caller-supplied `proof_wake`. A keyed proof without a source PR gets a `now` wake.
+  a proof row discards legacy `due` metadata and refuses a caller-supplied `proof_wake`. A keyed proof without a source PR gets a `now` wake:
+  `owe.sh add` marks such a row "run now", and the waiter may launch a worker for it, so do not add one only to tidy the ledger.
+- **A wrong owner or text is replaced, in one write.** `bash <kit>/owe.sh replace --bucket <dir> --id <oN> --chief <letter> --text "<one line>" [--metadata <JSON> | --metadata-stdin]`
+  appends the new row and the close of the old one (`superseded_by`) together, and prints the new id. The new row keeps the
+  key, the kind and every metadata field; `--metadata` lays fields over them and `null` drops one. `actor` may change, but never
+  to `proof`. `action` stays; only a step row with none may get `next-step`. The old row's `identity` is not copied, so a
+  replayed event still finds the old row and adds nothing. Proof rows are refused: they keep their id, and move only by
+  `rewake` or `close --superseded-by`. A row with another action (`notify`, `validate-proof`, ...) is refused too. It takes no
+  `--key`, `--kind` or `--identity`. Exit 1: the row is unknown or closed (the message names the successor); 2: refused;
+  4: the ledger cannot be read, locked or written. After a refusal nothing is written.
+- **An operator row is a prepared step.** The operator sees an item only when its row is ready:
+
+  ```bash
+  owe.sh add --bucket <dir> --chief <doc> --kind step --key <KEY> --text "Check that your Telegram work orders reach the chief" \
+    --metadata '{"actor":"operator","action":"next-step","due":"2026-12-24","answers":"o1525","capability":"own-account","next_action":"From your Telegram, send ..."}'
+  ```
+
+  Ready means `kind step`, `actor operator`, `action next-step`, a `next_action` that says the step in plain words (a command
+  or a path is allowed), a `due` date and a `capability` from the table. `answers` is optional: the id of the ledger row the
+  step answers, which must still be open. A ready row covers the row it answers, that row's notices and the notices that name
+  the ready row's own ticket key, so give the step the `--key` of the row it answers. After a plain close of a row, the step
+  that names it is reported with `its question is closed` until you close it too. To take a row over and keep the step, use
+  `replace`.
+
+  | Capability | The page says |
+  |---|---|
+  | `own-account` | Only your own account can do it. |
+  | `agents-refused` | Agents are not allowed to run it. |
+  | `guard` | It relaxes a guard. |
+  | `rule` | It changes a standing rule. |
+  | `root` | It needs your password or a protected file. |
+  | `protected-branch` | It moves a protected branch. |
+  | `paid` | It costs more than the approved limit. |
+  | `design` | You asked to see this design. |
+  | `your-decision` | You kept this decision for yourself. |
+
+- **Asks outside the ledger are yours to settle.** `bun scripts/config-ui/status-asks.ts` lists the operator's asks that
+  have no ledger row. Each one gets a step, or its line, finding or spec is settled. A `pool hold` entry in that list needs
+  nothing: the operator has already decided it.
 - **A proof that waits is rewoken, not dated.**
   `bash <kit>/owe.sh rewake --bucket <dir> --id <oN> --wake <now|date:YYYY-MM-DD|merged:<KEY>|merges:<n>|run:<workflow file>|load:<n>> --reason "<why it cannot run now>" [--since-sha <sha> --since-ts <iso>] [--expect-text-sha <sha256 of the row text>]`
   closes the row with `rewake:<new id>` and adds its successor carrying `proof_wake` (kind, arg, reason, `since`, `origin_ts`,
@@ -109,8 +147,14 @@ at a handover; the ledger is carried by the tick, the HANDOFF and the queue fold
   one line per open operator row with no delivered `OWED <key>` ask (the key is the row id or its ticket
   key; a ticket key a closed row also carried is used up, so a new row with it needs an ask keyed by its
   own id), and one per delivered ask whose key names no open operator row (an ask keyed to a closed row
-  or a used-up key is skipped); it prints nothing and exits 0 when they agree, 1 on drift, 2 on an
-  unreadable input or a `--bucket` that is not a directory. `chief-wait.sh` runs it on every tick and wakes
+  or a used-up key is skipped). After a `replace` or a supersede, an ask for the old id or its ticket key
+  counts for the new row; if the instructions changed, send the ask again under the new id, because this check cannot
+  see that. Then it prints `waiting-not-ready <id> <ticket> <what is missing>` for each
+  operator item that is not ready, notices included: all notices of one source are one item, named by the
+  source. Fill the gap with `replace`, or close the row. A row that a ready row covers is in neither line,
+  because the step's own row is the one to ask about. It prints nothing and exits 0 when there is nothing
+  to report, 1 on drift or a row that is not ready, 2 on an unreadable input or a `--bucket` that is not a
+  directory. `chief-wait.sh` runs it on every tick and wakes
   `WAKE waiting-ask-drift <ids>` when it exits 1 (the same ids wake again after `CHIEF_WAIT_ASKDRIFT_REWAKE_MIN`,
   default 60 minutes, while the drift stays; a chief with no `owed.jsonl` beside its doc has no list to
   compare and gets no wake); a chief running as a T3 thread without the waiter does not get that
@@ -138,7 +182,8 @@ six-column `list` output stays unchanged; `list --json [--all]` returns an array
 additive metadata and a `closed` boolean. Allowed metadata fields are `actor`, `action`,
 `validation`, `source_doc`, `source_label`, `evidence_path`, `evidence_hash`,
 `requirements_digest`, `original_requirements_digest`, `binding`, `recommendation`,
-`issues`, `proof_rows`, `executed_shas`, `required_shas`, `next_action`, `wake`, and
+`issues`, `proof_rows`, `executed_shas`, `required_shas`, `next_action`, `wake`, `answers`,
+`capability`, `source_id`, `due`, and
 `evidence_records` (multiple artifact paths with their full sha256 when readable),
 and `observation_counts` (per observation field: nonnegative integer `total`,
 `omitted`, `truncated_chars`, with omitted no greater than total).

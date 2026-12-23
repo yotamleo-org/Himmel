@@ -10,9 +10,10 @@ const clock = (iso) => String(iso || "").slice(11, 16);
 const stamp = (iso) => (iso ? `${day(iso)} ${clock(iso)}` : "");
 const dur = (min) => (min >= 60 ? `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, "0")} min` : `${min} min`);
 const nameLabel = (n) => (n === "night" ? "Night shift" : "Day shift");
-const ticketLink = (k) => (k ? `<a href="#/roadmap">${esc(k)}</a>` : "");
+const ticketLink = (k) => (k ? `<a href="#/status?t=${encodeURIComponent(k)}">${esc(k)}</a>` : "");
 const fleetOf = (ui) => esc((ui && ui.fleet) || "/agui/");
-const prRef = (n, ui) => (n === null || n === undefined ? "" : `<a class="ro" href="${fleetOf(ui)}">#${esc(n)}</a>`);
+const GITHUB_PR = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/;
+const prRef = (n, url, label = "") => (n === null || n === undefined ? "" : GITHUB_PR.test(String(url || "")) ? `<a class="ro" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${label}#${esc(n)}</a>` : `<span class="ro">${label}#${esc(n)}</span>`);
 const none = (what) => `<div class="empty">${esc(what)}</div>`;
 const chiefLabel = (n) => { const m = /\d{4}-\d{2}-\d{2}([A-Z]{1,3})-/.exec(String(n)); return m ? m[1] : String(n); };
 const plainTitle = (raw) => {
@@ -22,10 +23,17 @@ const plainTitle = (raw) => {
   if (k) t = t.replace(`[${k[1]}]`, "").replace(/\s{2,}/g, " ");
   return { key: k ? k[1] : "", title: t.trim() };
 };
-const updatedAt = (s) => {
-  const z = /^([+-])(\d\d):(\d\d)$/.exec(String(s.zone || ""));
-  const ms = Date.parse(s.opened) + s.minutes * 60000 + (z ? (z[1] === "-" ? -1 : 1) * (Number(z[2]) * 60 + Number(z[3])) * 60000 : 0);
-  return Number.isFinite(ms) ? new Date(ms).toISOString().slice(11, 16) : "";
+const clockIn = (ms, zone) => {
+  const z = /^([+-])(\d\d):(\d\d)$/.exec(String(zone || ""));
+  const at = ms + (z ? (z[1] === "-" ? -1 : 1) * (Number(z[2]) * 60 + Number(z[3])) * 60000 : 0);
+  return Number.isFinite(at) ? new Date(at).toISOString().slice(11, 16) : "";
+};
+const nowOf = (s) => Date.parse(s.opened) + s.minutes * 60000;
+const updatedAt = (s) => clockIn(nowOf(s), s.zone);
+const waited = (iso, s) => {
+  const min = Math.floor((nowOf(s) - Date.parse(iso)) / 60000);
+  if (!Number.isFinite(min)) return "";
+  return min >= 2880 ? `${Math.floor(min / 1440)} days` : dur(Math.max(0, min));
 };
 
 function pager(v) {
@@ -96,21 +104,22 @@ function chiefsHtml(v) {
   return `${strips}<p class="foot">The small number under each chief is the PRs merged while it was live. Hover shows its span. A blank stretch is a hand-over gap.</p>${gap}`;
 }
 
-function waitingHtml(v, ui) {
+function waitingHtml(v) {
   const unread = v.owedUnread ? none(`What you owe could not be read (${v.owedUnread}): this list may be short.`) : "";
   if (!v.waiting.length) return unread || none("Nothing is waiting on you.");
-  return `${unread}<ol class="sh-list needs-you">${v.waiting.map((w) => `<li><b>Needs you:</b> <span class="pill ${w.kind === "GO" ? "ok" : "warn"}">${esc(w.kind)}</span> ${ticketLink(w.ticket)} ${esc(w.detail || w.title)} ${prRef(w.pr, ui)}${w.chief ? ` <span class="ro">${esc(w.chief)}</span>` : ""}${w.since ? ` <span class="ro">since ${esc(clock(w.since))}</span>` : ""}</li>`).join("")}</ol><p class="sub">Answer these where they live: <a href="${fleetOf(ui)}">Fleet</a>.</p>`;
+  return `${unread}<ol class="sh-list needs-you">${v.waiting.map((w) => `<li><b>Needs you:</b> <span class="pill ${w.kind === "GO" ? "ok" : "warn"}">${esc(w.kind)}</span> ${ticketLink(w.ticket)} ${esc(w.detail || w.title)}${w.since ? ` <span class="ro">waiting ${esc(waited(w.since, v.shift))}</span>` : ""}${w.action ? ` <span class="sub">${esc(w.action)}.</span>` : ""}</li>`).join("")}</ol><p class="sub">Answer these where they live: <a href="#/status?view=needs">Status, Needs you</a>.</p>`;
 }
 
 const boardNotes = (v) => [
+  ...(v.t3Unread ? [none("The running agents could not be read: this list may be short. Refresh to try again.")] : []),
   ...(v.boardMissing || []).map((c) => none(`No board for ${c} yet: it has not rendered one.`)),
   ...(v.boardError || []).map((e) => none(`Board for ${e.chief} failed to build: ${e.error}`)),
 ].join("");
 
-function runningHtml(v, ui) {
+function runningHtml(v) {
   const notes = boardNotes(v);
   if (!v.running.length) return notes || none("Nothing is running.");
-  return `${notes}<ul class="sh-list">${v.running.map((r) => `<li><span class="pill">${esc(r.stage)}</span> ${ticketLink(r.ticket)} ${esc(r.title)} ${prRef(r.pr, ui)}</li>`).join("")}</ul>`;
+  return `${notes}<ul class="sh-list">${v.running.map((r) => `<li><span class="pill">${esc(r.stage)}</span> ${ticketLink(r.ticket)} ${esc(r.title)} ${prRef(r.pr, r.url)}</li>`).join("")}</ul>`;
 }
 
 const SHOWN = 20;
@@ -120,15 +129,15 @@ function shippedHtml(v, ui) {
   const all = ui && ui.all;
   const rows = all ? v.shipped : v.shipped.slice(0, SHOWN);
   const more = v.shipped.length > SHOWN ? `<p><a href="#/shift${v.shift && v.shift.closed ? "/" + encodeURIComponent(v.shift.id) : ""}${all ? "" : "?all=1"}">${all ? "show fewer" : `show all ${v.shipped.length}`}</a></p>` : "";
-  return `<ul class="sh-list">${rows.map((p) => { const t = plainTitle(p.title); return `<li class="sh-ship"><span>${ticketLink(t.key)} <b>${esc(t.title)}</b></span><span class="sh-sub"><a class="ro" href="${fleetOf(ui)}">PR #${esc(p.number)}</a><span class="ro">merged ${esc(clock(p.mergedAt))}</span></span></li>`; }).join("")}</ul>${more}`;
+  return `<ul class="sh-list">${rows.map((p) => { const t = plainTitle(p.title); return `<li class="sh-ship"><span>${ticketLink(t.key)} <b>${esc(t.title)}</b></span><span class="sh-sub">${prRef(p.number, p.url, "PR ")}<span class="ro">merged ${esc(clockIn(Date.parse(p.mergedAt), v.shift.zone))}</span></span></li>`; }).join("")}</ul>${more}`;
 }
 
-function carriedHtml(v, ui) {
+function carriedHtml(v) {
   if (!v.carried.length) return none("Nothing carried over.");
-  return `<ul class="sh-list">${v.carried.map((c) => `<li>${ticketLink(c.ticket)} ${esc(c.title)} <span class="pill">${esc(c.stage)}</span> ${prRef(c.pr, ui)}</li>`).join("")}</ul>`;
+  return `<ul class="sh-list">${v.carried.map((c) => `<li>${ticketLink(c.ticket)} ${esc(c.title)} <span class="pill">${esc(c.stage)}</span> ${prRef(c.pr, c.url)}</li>`).join("")}</ul>`;
 }
 
-const links = (ui, v) => `<p class="sub"><a href="#/shift${v && v.shift && v.shift.closed ? "/" + encodeURIComponent(v.shift.id) : ""}" data-act="refresh-shift">refresh</a> · See also <a href="#/board">Board</a> · <a href="${fleetOf(ui)}">Fleet</a>.</p>`;
+const links = (ui, v) => `<p class="sub"><a href="#/shift${v && v.shift && v.shift.closed ? "/" + encodeURIComponent(v.shift.id) : ""}" data-act="refresh-shift">refresh</a> · See also <a href="#/status">Status</a> · <a href="${fleetOf(ui)}">Fleet</a>.</p>`;
 
 export function renderShift(v, ui) {
   const page = pageHeader("Shift", "One shift is the whole fleet between cuts: what is running, what waits on you, what shipped.");
@@ -146,10 +155,10 @@ export function renderShift(v, ui) {
   const body = [
     sec("sh-chiefs", "g-chief", closed ? "Chiefs" : "Chiefs this shift", v.chiefs.length, chiefsHtml(v)),
     tiles(v),
-    closed ? "" : sec("sh-waiting", "g-wait need", "Waiting on you", v.waiting.length, waitingHtml(v, ui)),
-    closed ? "" : `<div class="sh-cols">${sec("sh-running", "g-run", "Running now", v.running.length, runningHtml(v, ui))}${shipped}</div>`,
+    closed ? "" : sec("sh-waiting", "g-wait need", "Waiting on you", v.waiting.length, waitingHtml(v)),
+    closed ? "" : `<div class="sh-cols">${sec("sh-running", "g-run", "Running now", v.running.length, runningHtml(v))}${shipped}</div>`,
     closed ? shipped : "",
-    closed ? sec("sh-carried", "g-carry", "Carried to the next shift", v.carried.length, carriedHtml(v, ui)) : "",
+    closed ? sec("sh-carried", "g-carry", "Carried to the next shift", v.carried.length, carriedHtml(v)) : "",
   ].join("");
   return pg(page + head + body + links(ui, v) + foot);
 }
