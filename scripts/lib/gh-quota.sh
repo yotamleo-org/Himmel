@@ -18,7 +18,7 @@
 #                                       marked timed-out) and after 20 s in all
 #   ghq_read <token> <bucket>           no network; sets GHQ_REMAINING GHQ_LIMIT GHQ_RESET
 #                                       GHQ_OBSERVED GHQ_STATE; rc 1 = no such row
-#   ghq_low <bucket> [<floor>]          rc 0 when the last ghq_read row is refused, or ok with no number or under ghq_floor
+#   ghq_low <bucket> [<floor>]          rc 0 when the last ghq_read row is refused, or ok with no number or under <floor> (ghq_floor)
 #   ghq_scan_gate <token> <bucket> <caller>
 #                                       rc 0 proceed; rc 75 paused, the line printed on stdout
 #   ghq_line <token> <bucket> <caller> rate-limit [<refused-at epoch>]

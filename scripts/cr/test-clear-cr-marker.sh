@@ -3216,7 +3216,7 @@ rm -f "$tmp/scripts/lib/gh-quota.sh"
 run_clear "$tmp" 16 "9d the budget library does not load -> exit 16"
 if marker_exists "$tmp"; then pass; else fail "9d: marker must REMAIN"; fi
 if grep -q 'reason=graphql-budget-lib-unloadable' "$tmp/.git/clear-cr-marker.log" 2>/dev/null; then pass; else fail "9d: audit line names graphql-budget-lib-unloadable"; fi
-if grepq "$LAST_CLEAR_OUT" -F 'cannot load'; then pass; else fail "9d: the refusal names the library that did not load, not a spent budget: $LAST_CLEAR_OUT"; fi
+if grepq "$LAST_CLEAR_OUT" -F 'cannot load' && ! grepq "$LAST_CLEAR_OUT" -E 'budget exhausted|under the floor'; then pass; else fail "9d: the refusal names the library that did not load, not a spent budget: $LAST_CLEAR_OUT"; fi
 rm -rf "$tmp"
 
 make_repo || exit 1
