@@ -30,11 +30,9 @@ attempt() {
     jq -n --arg sid "$sid" --arg ver "v1.$n.0" --arg doc "$doc" --arg ql "$ql" --arg xdg "$tmp/xdg" --arg hd "$tmp/hd" \
         '{schema:"readiness-startup-v1",attempt_id:"a",session_scope:$sid,version:$ver,doc:$doc,lane:"native",queue_lock:$ql,runtime_dir:$xdg,handover_dir:$hd}' > "$dir/startup.json"
     chmod 600 "$dir/startup.json"
-    # shellcheck disable=SC2016
-    run env QUEUE_LOCK_ON_BEHALF=1 bash "$ql" acquire "$doc" 2>/dev/null \
-        | sed -n 's/^release-token: `\(.*\)`$/\1/p' | tail -n 1 > "$dir/lease-token"
+    run env QUEUE_LOCK_ON_BEHALF=1 bash "$ql" acquire "$doc" "fixture-holder-$n" >/dev/null 2>&1 || fail "the fixture lease could not be acquired"
+    printf 'fixture-holder-%s\n' "$n" > "$dir/lease-token"
     chmod 600 "$dir/lease-token"
-    [ -s "$dir/lease-token" ] || fail "the fixture lease could not be acquired"
 }
 start() {
     jq -cn --arg sid "$sid" --arg tr "$1" '{session_id:$sid,hook_event_name:"SessionStart",transcript_path:$tr}' \
