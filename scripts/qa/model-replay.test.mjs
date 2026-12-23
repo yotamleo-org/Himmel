@@ -9,7 +9,7 @@ import { put, repoWith, scratch, station } from './qa-fixtures.mjs';
 import { HERE, blobOf, git, runBounded } from './qa-lib.mjs';
 import * as runner from './qa-model-replay.mjs';
 import { validateBundle } from './qa-verdict.mjs';
-import { auditBucket, loadRegistry, modelsFor, sourcesOf } from './qa-registry.mjs';
+import { auditBucket, loadRegistry, modelsFor, saveRegistry, sourcesOf } from './qa-registry.mjs';
 import * as side from './qa-replay-side.mjs';
 import { classifyTlc } from './qa-tlc.mjs';
 
@@ -420,8 +420,30 @@ test('a second run into the same directory is refused and leaves the first bundl
   const before = readFileSync(file, 'utf8');
   const second = replay(t, [GOOD, BAD], {}, { out: join(first.dir, 'out') });
   assert.deepEqual([second.status, second.result], [2, null]);
-  assert.match(second.stderr, /already holds a bundle/);
+  assert.match(second.stderr, /name a new --out/);
   assert.equal(readFileSync(file, 'utf8'), before);
+});
+
+test('a run refuses a model directory that another run has claimed but not filled', (t) => {
+  const out = join(scratch(t), 'out');
+  mkdirSync(join(out, 'thing'), { recursive: true });
+  const r = replay(t, [GOOD, NOTE], {}, { out });
+  assert.deepEqual([r.status, r.result, readdirSync(join(out, 'thing'))], [2, null, []]);
+});
+
+test('two syncs that began together both stay, and one whose entry changed meanwhile is refused', (t) => {
+  const dir = scratch(t);
+  const s = station(dir);
+  const reg = loadRegistry(s.registry);
+  reg.models.push({ ...structuredClone(reg.models[0]), id: 'other' });
+  saveRegistry(reg, s.registry);
+  const [thing, other] = loadRegistry(s.registry).models;
+  const synced = (c) => ({ commit: c.repeat(40), blobs: { 'thing.sh': c.repeat(40) }, note: 'n' });
+  runner.recordSync(s.registry, thing, synced('a'));
+  runner.recordSync(s.registry, other, synced('b'));
+  assert.deepEqual(loadRegistry(s.registry).models.map((m) => m.synced.commit[0]), ['a', 'b']);
+  assert.throws(() => runner.recordSync(s.registry, thing, synced('c')), /changed while sync ran/);
+  assert.equal(existsSync(`${s.registry}.lock`), false);
 });
 
 test('a suite that could not run does not hide a defect that a later suite confirms', (t) => {

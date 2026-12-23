@@ -10,7 +10,7 @@ const RULES = [
   ['home-path', /(?:^|[^A-Za-z0-9])\/root\//],
   ['home-path', /[A-Za-z]:\\{1,2}Users\\{1,2}[^\\\s"]+/i],
 ];
-const EMAIL = /[\p{L}\p{M}\p{N}._%+-]+@[\p{L}\p{M}\p{N}-]+(?:\.[\p{L}\p{M}\p{N}-]+)*\.[\p{L}\p{M}]{2,}/u;
+const EMAIL = /[A-Za-z0-9._%+\u0080-\u{10ffff}-]+@[A-Za-z0-9.\u0080-\u{10ffff}-]+[.\u3002\uff0e\uff61][A-Za-z\u0080-\u{10ffff}]{2,}/u;
 
 export function stationIdentity(extraFile = null) {
   const terms = [userInfo().username, basename(homedir()), hostname(), hostname().split('.')[0]];

@@ -42,7 +42,7 @@ export function locked(path, fn, waitMs = 10_000) {
     for (const s of signals) process.on(s, later);
     try { fd = openSync(lock, 'wx', 0o600); } catch (e) {
       for (const s of signals) process.off(s, later);
-      if (e.code !== 'EEXIST') fail(`cannot lock the ledger (${e.code})`);
+      if (e.code !== 'EEXIST') fail(`cannot lock ${path} (${e.code})`);
       if (Date.now() >= until) fail(`another writer holds ${lock}; delete it if none is running`);
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
     }

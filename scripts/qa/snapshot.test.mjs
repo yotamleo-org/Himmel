@@ -135,7 +135,8 @@ test('a git configuration that cannot be read stops the scan instead of passing 
 });
 
 test('an email with letters outside ASCII is found on either side of the @', () => {
-  for (const [name, host] of [['anna', 'm\u00fcnchen.example'], ['j\u00fcrgen', 'example.org'], ['anna', '\u4f8b\u3048.\u30c6\u30b9\u30c8'], ['anna', 'mu\u0308nchen.example']]) {
+  for (const [name, host] of [['anna', 'm\u00fcnchen.example'], ['j\u00fcrgen', 'example.org'], ['anna', '\u4f8b\u3048.\u30c6\u30b9\u30c8'], ['anna', 'mu\u0308nchen.example'], ['anna', 'col\u00b7legi.example'], ['anna', '\u4f8b\u3048\u3002\u30c6\u30b9\u30c8']]) {
     assert.deepEqual(scanTexts([{ file: 'x', text: `mail ${[name, host].join('@')} now` }], []).map((f) => f.class), ['email'], host);
   }
+  for (const text of ['pkg@1.2.3', '@scope/pkg@4.0.0-rc.1', 'caf\u00e9 @ noon', 'a@b']) assert.deepEqual(scanTexts([{ file: 'x', text }], []), [], text);
 });

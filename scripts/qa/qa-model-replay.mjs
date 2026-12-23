@@ -7,6 +7,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync,
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { REPO, blobOf, cli, commitOf, fail, git, mapLimit, parseFlags, runBounded, sha256 } from './qa-lib.mjs';
+import { locked } from './qa-ledger.mjs';
 import { validateBundle } from './qa-verdict.mjs';
 import { selectInput } from './qa-select.mjs';
 import { REGISTRY, auditBucket, loadRegistry, modelsFor, resolveInput, saveRegistry, sourcesOf } from './qa-registry.mjs';
@@ -137,7 +138,6 @@ async function checkAll({ picked, registry, ctx, out, work }) {
     const { started, tlc } = checks[i];
     const steps = tlc.status === 'infra' ? [] : await replay(model);
     const dir = join(out, model.id);
-    mkdirSync(dir, { recursive: true, mode: 0o700 });
     bundles.push(bundleFor({ model, matched, tlc, drift: driftOf(model, ctx.repo, ctx.head), steps, ctx, started, out: dir }));
   }
   return bundles;
@@ -173,6 +173,13 @@ function choose(registry, paths, wanted) {
   return registry.models.filter((m) => wanted.includes(m.id)).map((model) => hit.find((h) => h.model === model) ?? { model, matched: [] });
 }
 
+function claim(dir) {
+  try { mkdirSync(dir, { mode: 0o700 }); } catch (e) {
+    if (e.code !== 'EEXIST') throw e;
+    fail(`${dir} is already there: name a new --out`);
+  }
+}
+
 async function run(argv) {
   const o = parseFlags(argv, { value: ['base', 'head', 'repo', 'bucket', 'out', 'registry', 'pr'], list: ['files', 'model'], bool: ['json'] });
   const registry = loadRegistry(o.registry);
@@ -182,7 +189,7 @@ async function run(argv) {
   if (picked.length > 0) {
     const out = o.out ? resolve(o.out) : mkdtempSync(join(tmpdir(), 'qa-replay-'));
     mkdirSync(out, { recursive: true, mode: 0o700 });
-    for (const { model } of picked) if (existsSync(join(out, model.id, 'bundle.json'))) fail(`${join(out, model.id)} already holds a bundle: name a new --out`);
+    for (const { model } of picked) claim(join(out, model.id));
     const work = mkdtempSync(join(out, 'work-'));
     try {
       const bundles = await checkAll({ picked, registry, ctx, out, work });
@@ -211,6 +218,16 @@ function audit(argv) {
   return r.unregistered.length + r.missing.length > 0 ? 2 : 0;
 }
 
+export function recordSync(path, model, synced) {
+  locked(path, () => {
+    const latest = loadRegistry(path);
+    const entry = latest.models.find((m) => m.id === model.id);
+    if (JSON.stringify(entry) !== JSON.stringify(model)) fail(`${model.id} changed while sync ran: run it again`);
+    entry.synced = synced;
+    saveRegistry(latest, path);
+  });
+}
+
 async function sync(argv) {
   const o = parseFlags(argv, { value: ['model', 'note', 'bucket', 'registry', 'repo'] });
   const path = o.registry ?? REGISTRY;
@@ -228,9 +245,7 @@ async function sync(argv) {
     const d = decide({ model, tlc, drift: [], steps });
     process.stdout.write(`${d.verdict} ${model.id}: ${d.reason}\n`);
     if (d.verdict !== 'CLEAR-BOUNDED') return 2;
-    const latest = loadRegistry(path);
-    latest.models.find((m) => m.id === model.id).synced = { commit: head, blobs: Object.fromEntries(sourcesOf(model).map((p) => [p, blobOf(repo, head, p)])), note: o.note.trim() };
-    saveRegistry(latest, path);
+    recordSync(path, model, { commit: head, blobs: Object.fromEntries(sourcesOf(model).map((p) => [p, blobOf(repo, head, p)])), note: o.note.trim() });
     return 0;
   } finally { rmSync(work, { recursive: true, force: true }); }
 }

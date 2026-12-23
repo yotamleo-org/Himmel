@@ -1617,7 +1617,7 @@
       "sha256": [
         {
           "path": "scripts/qa/models/SpendLedger.tla",
-          "sha256": "3ce5bacf194f5e82435b1112a654bb1635f5a703bb44eca18f2f8b342da8c7a7"
+          "sha256": "d09b29d9fa9f2a748154c66d38e87c99056a7d656c9633056b34c1f57f512de0"
         },
         {
           "path": "scripts/qa/models/SpendLedger.cfg",

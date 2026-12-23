@@ -188,5 +188,6 @@ test('a ledger whose last row has no line end is refused before anything is adde
   assert.throws(() => readLedger(ledger), /last ledger line is cut short/);
   const r = spawnSync(process.execPath, [join(HERE, 'qa-ledger.mjs'), 'cost', '--ledger', ledger, '--label', 'b', '--source', 'x', '--usd', '1'], { encoding: 'utf8' });
   assert.equal(r.status, 2);
+  assert.match(r.stderr, /cut short/);
   assert.equal(readFileSync(ledger, 'utf8'), '{"v":1,"kind":"qa-cost","label":"a"}');
 });
