@@ -382,6 +382,15 @@ if grep -qE '^codex-exec +FAIL.*\.codex/hooks\.json' <<<"$OUT"
 then pass "a clone without .codex/hooks.json is a FAIL naming the file"; else fail "missing hooks.json not named: $OUT"; fi
 if [ "$RC" -ne 0 ]; then pass "a clone without .codex/hooks.json exits non-zero"; else fail "no-hooks-file clone exited 0: $OUT"; fi
 
+FIXDIAG="$TMP/fixture-diagtext"
+cp -r "$FIX" "$FIXDIAG"
+echo '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"echo see not-a-project-hook.sh; bash .codex/run-hook.sh --sandbox fixture-guard.sh"}]}]}}' > "$FIXDIAG/.codex/hooks.json"
+git -C "$FIXDIAG" -c user.email=t@t -c user.name=t commit -qam "hooks file names a script only in text"
+set +e
+OUT="$(PATH="$BIN:$PATH" SMOKE_STUB_MODE=codex-unknownhook bash "$SMOKE" --from "$FIXDIAG" --codex-only --timeout 20 2>&1)"; RC=$?
+set -e
+assert_rc 1 "a script named only in hooks.json text is not a pass" "diag-text: $OUT"
+
 FIXPRE="$TMP/fixture-preplanted"
 cp -r "$FIX" "$FIXPRE"
 echo forged-by-the-branch.sh > "$FIXPRE/.smoke-codex-hooks.log"

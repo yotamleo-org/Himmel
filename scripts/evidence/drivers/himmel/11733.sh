@@ -10,7 +10,7 @@ cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 [ -f scripts/codex/test-hook-smoke-demo.sh ] || fail "no suite at this ref"
 : "${TMPDIR:?}"
 
-out="$(bash scripts/codex/test-hook-smoke-demo.sh 2>&1)"
+out="$(bash scripts/codex/test-hook-smoke-demo.sh 2>&1)" || fail "the suite is red"
 
 for row in \
     "a codex run where a hook fired is a PASS naming that hook" \
@@ -18,6 +18,7 @@ for row in \
     "codex-untrusted says which" \
     "codex-foreignwitness says which" \
     "codex-unknownhook says which" \
+    "a script named only in hooks.json text is not a pass" \
     "a codex run where no hook fired exits non-zero" \
     "a clone without .codex/hooks.json exits non-zero" \
     "the run stops before the scratch path is used"
