@@ -39,7 +39,7 @@ test("control: the fake account home is what an unpinned node resolves", () => {
   expect(r.stdout.toString()).toBe(account);
 });
 
-test("boot() pins both settings lookups to its scratch home", async () => {
+test.serial("boot() pins both settings lookups to its scratch home", async () => {
   rmSync(probe, { force: true });
   const h = await boot();
   try {
@@ -50,7 +50,7 @@ test("boot() pins both settings lookups to its scratch home", async () => {
   }
 });
 
-test("bootAgui() pins both settings lookups to its scratch home", async () => {
+test.serial("bootAgui() pins both settings lookups to its scratch home", async () => {
   rmSync(probe, { force: true });
   const h = await bootAgui();
   try {
