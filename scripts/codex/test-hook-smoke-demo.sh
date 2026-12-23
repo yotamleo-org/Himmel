@@ -518,7 +518,7 @@ toolbox_add() {
     for t in "$@"; do
         p="$(command -v "$t" 2>/dev/null)" || continue
         printf '#!%s\nexec "%s" "$@"\n' "$_TOOLBOX_BASH" "$p" > "$TOOLBOX/$t"
-        [ "$t" != rm ] || printf "#!%s\nPATH=\"\$PATH:/usr/bin:/bin\" exec \"%s\" \"\$@\"\n" "$_TOOLBOX_BASH" "$p" > "$TOOLBOX/$t"
+        [ "$t" != rm ] || printf "#!%s\nPATH=\"%s:/usr/bin:/bin\" exec \"%s\" \"\$@\"\n" "$_TOOLBOX_BASH" "${p%/*}" "$p" > "$TOOLBOX/$t"
         chmod +x "$TOOLBOX/$t"
     done
 }
