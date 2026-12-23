@@ -328,6 +328,10 @@ class Fence(unittest.TestCase):
         self.expect(0, self.command("leave"))
         self.assertFalse(self.family_marker.exists() or self.marker.exists())
 
+    def test_other_family_refused(self):
+        self.args[1] = "hermes"
+        self.expect(2, self.command("preflight"))
+
     def test_success_and_scheduler(self):
         state = self.work / "scheduler"
         args = ["--quiesce-cmd", f"printf stopped > '{state}'",
