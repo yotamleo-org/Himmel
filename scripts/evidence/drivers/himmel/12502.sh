@@ -84,7 +84,8 @@ commit "$r" wiring || fail "wiring commit"
 bash scripts/lanes/lane-parity-check.sh || fail "the lane parity check does not pass on this tree"
 
 echo "chief reply path: scope change answered with and without Cost: and Split:"
-bun test scripts/telegram/chief-route.test.ts -t 'pushback check' || fail "the reply path does not flag the missing lines"
+out="$(bun test scripts/telegram/chief-route.test.ts -t 'pushback check' 2>&1)" || { printf '%s\n' "$out"; fail "the reply path does not flag the missing lines"; }
+printf '%s\n' "$out" | sed -E 's/ \[[0-9.]+ ?m?s\]$//'
 
 echo "knockout gate through its CI entry: a change no suite notices"
 mkdir -p "$w/repo/scripts/cr" "$w/repo/.github/workflows" || fail "fixture folders"
