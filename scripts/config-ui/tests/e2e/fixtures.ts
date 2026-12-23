@@ -2,7 +2,7 @@
 // come from the real scripts/himmelctl/lib/feed-bundles.json, so the suite
 // checks the UI renders the CURRENT table order (a reorder there is followed,
 // not flagged); the rows are synthetic and deterministic.
-import { spawn, type ChildProcess } from "node:child_process";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
@@ -62,7 +62,17 @@ export function buildFeed(v: Variant = {}) {
 
 export type Alert = { labels: Record<string, string>; annotations: Record<string, string> };
 export type TrackerKind = "jira" | "local" | "github" | "none";
-export type BootOpts = { ledger?: object[]; handover?: { bullet: string }; prom?: { alerts: Alert[] }; feedDelayMs?: number; tracker?: TrackerKind; board?: boolean; seedState?: (dir: string) => Record<string, string> };
+export type BootOpts = { ledger?: object[]; handover?: { bullet: string }; prom?: { alerts: Alert[] }; feedDelayMs?: number; tracker?: TrackerKind; board?: boolean;
+  /** With seedState alone there is no Jira copy, so Status runs on the database. jiraCopy adds the copy and the other local sources. */
+  seedState?: (dir: string) => Record<string, string>; jiraCopy?: boolean };
+const STATUS_FIXTURE = join(__dirname, "../../../state/tests/status-fixture.mjs");
+function statusEnv(dir: string, o: BootOpts): Record<string, string | undefined> {
+  if (!o.seedState) return {};
+  const repo = join(dir, "no-repo");
+  mkdirSync(repo, { recursive: true });
+  const alone = { HIMMEL_REPO: repo, T3CODE_HOME: join(dir, "no-t3"), HIMMEL_BUCKET_DIR: undefined, GH_REPO: "o/n" };
+  return { ...alone, ...o.seedState(dir), ...(o.jiraCopy ? JSON.parse(execFileSync(process.execPath, [STATUS_FIXTURE, dir, "sources"], { encoding: "utf8" })).env : {}) };
+}
 const boardIssue = (n: number, status: string, cat: string, fv: string, title: string, blockedBy: string[] = [], sector = "") =>
   ["---", `key: "${BOARD_PROJECT}-${n}"`, `type: "Task"`, `status: ${JSON.stringify(status)}`, `statusCategory: ${JSON.stringify(cat)}`, `priority: "Medium"`, `labels: []`,
     `fixVersions: ${fv ? `[${JSON.stringify(fv)}]` : "[]"}`, `parent: null`, ...(sector ? [`sector: ${JSON.stringify(sector)}`] : []), `created: "2026-10-01T00:00:00.000+0000"`,
@@ -144,7 +154,7 @@ export async function boot(v: Variant = {}, o: BootOpts = {}): Promise<Harness> 
   const tracker = o.tracker ?? "jira", mirror = join(dir, "mirror"), ghBin = join(dir, "bin"), gh = join(ghBin, "gh");
   mkdirSync(mirror, { recursive: true });
   mkdirSync(ghBin, { recursive: true });
-  if (tracker === "jira") writeFileSync(join(mirror, `${projectKey}-1.md`), `---\nkey: "${projectKey}-1"\nstatus: "To Do"\nstatusCategory: "To Do"\nlabels: []\nfixVersions: ["v1.1.3"]\nupdated: "2026-10-01T00:00:00.000+0000"\nresolution: null\n---\n\n# ${projectKey}-1: e2e ticket\n`);
+  if (tracker === "jira" && !o.seedState) writeFileSync(join(mirror, `${projectKey}-1.md`), `---\nkey: "${projectKey}-1"\nstatus: "To Do"\nstatusCategory: "To Do"\nlabels: []\nfixVersions: ["v1.1.3"]\nupdated: "2026-10-01T00:00:00.000+0000"\nresolution: null\n---\n\n# ${projectKey}-1: e2e ticket\n`);
   const boardEnv = o.board ? seedBoard(dir, mirror) : {};
   writeRows(join(home, ".himmel", "eval-runs.jsonl"), []);
   if (!o.board) writeRows(join(home, ".himmel", "state", "status-events.jsonl"), []);
@@ -180,11 +190,11 @@ export async function boot(v: Variant = {}, o: BootOpts = {}): Promise<Harness> 
     copyFileSync(stubCad, join(cad, c));
   }
   const env: Record<string, string | undefined> = {
-    ...process.env, PATH: `${ghBin}:${process.env.PATH ?? ""}`, HOME: home, CONFIG_UI_HIMMELCTL: join(__dirname, "e2e-stub.js"), CONFIG_UI_IDLE_MS: "300000",
+    ...process.env, PATH: `${ghBin}:${process.env.PATH ?? ""}`, HOME: home, HIMMEL_LUNA_CONFIG_PATH: join(home, ".himmel", "config.json"), CONFIG_UI_HIMMELCTL: join(__dirname, "e2e-stub.js"), CONFIG_UI_IDLE_MS: "300000",
     HIMMEL_REPORT_CADENCE_ROOT: cad, E2E_FEED: feed, STUB_ARGV: argv, STUB_STATE: state,
     HIMMEL_FOCUS_DRIFT: undefined, TRACKER_HANDOVERS_DIR: undefined, HIMMEL_CHAIN_REGISTRY: undefined, TICKET_STATUS_STATE_DIR: undefined,
     ...boardEnv, TRACKER: tracker, HIMMEL_JIRA_MIRROR: mirror, JIRA_PROJECT_KEY: projectKey, ...(tracker === "github" ? { GH_CMD: gh } : {}), ...(tracker === "local" ? { TRACKER_STORE: store } : {}),
-    ...(o.seedState ? o.seedState(dir) : {}),
+    ...statusEnv(dir, o),
     HANDOVER_DIR: hroot, HIMMEL_PROMETHEUS_URL: promUrl, HIMMEL_FLOW_EXPORTER_PORT: "1", E2E_FEED_DELAY_MS: String(o.feedDelayMs ?? 0),
   };
   if (!env.KSTUB_STORE) env.HIMMEL_SECRETS_KEYRING = "off";

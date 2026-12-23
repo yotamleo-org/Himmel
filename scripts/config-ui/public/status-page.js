@@ -1,0 +1,315 @@
+// The Status page: its frame, its reads and its state. app.js makes one and drives it.
+import { STATUS_VIEWS, DROPPED, btn, float, fmt, has, indexOf, list, liveSteps, make, many, pageHead, pctDone, progress, sourceLine, unfloat, versionName, versionPick } from "./status.js";
+import { CLEAR, breakdown, depth, rowsOf, scopeCounts, trailOf } from "./status-breakdown.js";
+import { ticketPage, ticketTop } from "./status-ticket.js";
+import { VIEW_EVENT, needsPage, viewSettings } from "./status-notes.js";
+import { live } from "./status-live.js";
+import { waves } from "./status-waves.js";
+import { workflow } from "./status-workflow.js";
+
+const VIEWS = { breakdown, live, waves, workflow };
+const TICK_MS = 10_000;
+const KEPT = ["v", "view", "t", "sub", "by", ...Object.keys(CLEAR)];
+const LEVEL = ["v", "view", "by", "promise", "group"];
+
+const readAddress = () => {
+  const m = /^#\/status(?:\?([^#]*))?$/.exec(location.hash);
+  if (!m) return null;
+  const p = new URLSearchParams(m[1] ?? ""), ui = Object.fromEntries(KEPT.map((k) => [k, p.get(k) ?? ""]));
+  if (ui.view !== "needs" && !Object.hasOwn(VIEWS, ui.view)) ui.view = "breakdown";
+  if (ui.by !== "prio") ui.by = "promise";
+  return ui;
+};
+const addressOf = (ui) => {
+  const p = new URLSearchParams(KEPT.filter((k) => has(ui[k]) && !(k === "by" && ui.by === "promise")).map((k) => [k, String(ui[k])]));
+  return `${location.pathname}${location.search}#/status${p.size ? `?${p}` : ""}`;
+};
+const storage = () => { try { return localStorage; } catch (_) { return null; } };
+
+const signature = (el) => [el.tagName, el.className, el.getAttribute("aria-label") ?? "", JSON.stringify({ ...el.dataset }), el.matches("input,select") ? "" : el.textContent].join("|");
+const pathOf = (host, el) => {
+  const path = [];
+  for (let e = el; e !== host; e = e.parentElement) path.unshift([...e.parentElement.children].indexOf(e));
+  return path;
+};
+/** Where the reader is: the scrolled boxes, the window and the focused control. */
+function remember(host) {
+  const nth = new Map(), boxes = [], el = host.contains(document.activeElement) && document.activeElement !== host ? document.activeElement : null;
+  for (const e of host.querySelectorAll("*")) {
+    const cls = e.getAttribute("class") ?? "", n = nth.get(cls) ?? 0;
+    nth.set(cls, n + 1);
+    if (e.scrollLeft || e.scrollTop) boxes.push([cls, n, e.scrollLeft, e.scrollTop]);
+  }
+  const text = el?.matches("input") ? [el.selectionStart, el.selectionEnd] : null;
+  return { boxes, x: scrollX, y: scrollY, focus: el && { tag: el.tagName, sig: signature(el), path: pathOf(host, el), text } };
+}
+function recall(host, was, moved) {
+  if (!moved) {
+    for (const [cls, n, left, top] of was.boxes) {
+      const e = [...host.querySelectorAll("*")].filter((x) => (x.getAttribute("class") ?? "") === cls)[n];
+      if (e) { e.scrollLeft = left; e.scrollTop = top; }
+    }
+  }
+  if (was.focus) {
+    const { tag, sig, path, text } = was.focus, there = path.reduce((e, i) => e?.children[i], host);
+    const same = [...host.querySelectorAll(tag)].filter((e) => signature(e) === sig);
+    const el = same.includes(there) ? there : same[0] ?? (!moved && there?.tagName === tag ? there : host.querySelector("h1"));
+    el?.focus({ preventScroll: true });
+    if (text && el?.matches("input")) el.setSelectionRange(...text);
+  }
+  if (!moved && (scrollX !== was.x || scrollY !== was.y)) scrollTo({ left: was.x, top: was.y, behavior: "instant" });
+}
+
+/**
+ * @param {{ token: string, onNeeds: (needs: { notes: object[], asks: object[] }) => void }} page
+ *   Read page.token on every request and never copy it: a tab can sign in after the page was made.
+ *   onNeeds runs after every read.
+ * @returns {{ render: () => string, mount: () => () => void, load: () => Promise<void> }}
+ *   render gives the host element, mount fills it and returns the function that takes it down, load reads the model.
+ */
+export function statusPage(page) {
+  let ui = { ...CLEAR, v: "", view: "breakdown", t: "", sub: "", by: "promise" };
+  let host = null, answer = null, etag = "", closed = null, at = {}, failed = "", unknown = "", chain = null, chainNotes = null, more = {}, shownModel = null;
+  let running = null, reads = 0, left = null;
+  const asked = { chain: false, notes: false, more: new Set() };
+
+  const ask = (query, headers = {}) => fetch(`/api/status${query.size ? `?${query}` : ""}`, { headers: { "X-Himmel-Token": page.token, ...headers }, cache: "no-store" });
+  const queryOf = (v, rest = {}) => new URLSearchParams({ ...(v ? { version: v } : {}), ...rest });
+  const versionOf = (m) => m?.version?.name ?? "";
+  const adopt = () => {
+    const now = readAddress();
+    if (now) ui = { ...ui, ...now };
+  };
+  const compose = () => { shownModel = answer && { ...answer, closed: closed?.tickets ?? null, chain, chainNotes, more }; };
+
+  function crumbsOf(m) {
+    const home = [m.version ? versionName(m.version) : "All tickets", () => go({ ...CLEAR, t: "", sub: "", view: "breakdown" })];
+    if (ui.view === "needs" && !has(ui.t)) return [home, ["Needs you", null]];
+    const levels = ui.view === "breakdown" || has(ui.t) ? trailOf(m, ui).map(([name, patch]) => [name, () => go({ ...patch, t: "", sub: "" })]) : [];
+    return [home, ...levels];
+  }
+  function countLine(m) {
+    const filtered = ui.view === "breakdown" && KEPT.some((k) => Object.hasOwn(CLEAR, k) && k !== "step" && has(ui[k])), k = m.counts;
+    if (!filtered) {
+      const live = (s) => liveSteps(s).filter((x) => x.id !== DROPPED).reduce((n, x) => n + (x.count ?? 0), 0);
+      return { count: live, sub: [make("b", "", pctDone(k.done, k.total)), `done · ${fmt(k.done)} of ${fmt(k.total)} tickets`, make("span", "", `${fmt(k.open)} open`), make("span", "", many(k.openPrs, "open pull request")), ...(k.ciUnknown ? [make("span", "w21-warn", `CI is not known for ${fmt(k.ciUnknown)} of them`)] : [])] };
+    }
+    const c = scopeCounts(m, ui), done = c.stage.done ?? 0;
+    const sub = !m.closed ? [make("b", "", fmt(c.open)), "open · the merged ones are still being read"]
+      : list(ui.hide).includes("done") ? [make("b", "", fmt(c.total)), "tickets in the columns shown"]
+        : [make("b", "", pctDone(done, c.total)), `done · ${fmt(done)} of ${fmt(c.total)} tickets`, make("span", "", `${fmt(c.open)} open`)];
+    return { count: (s) => c.stage[s.id] ?? 0, sub };
+  }
+  function notStarted(m) {
+    const rows = ui.view === "breakdown" && m.closed && !ui.step ? rowsOf(m, ui) : [], still = rows.filter((r) => r.counts.open && !r.counts.moving).length;
+    const word = { promise: "promises", prio: "priorities", group: "epics and areas" }[rows[0]?.field];
+    return still ? [make("span", "", `${fmt(still)} of ${fmt(rows.length)} ${word} not started`)] : [];
+  }
+  function content(m) {
+    const seen = { ...ui, epics: indexOf(m).epics, prefs: viewSettings(storage()) }, crumbs = crumbsOf(m), ages = sourceLine(m, at, Date.now(), failed);
+    if (has(ui.t)) {
+      const { title, trail, sub } = ticketTop(m, seen), from = ui.view === "needs" ? "Needs you" : STATUS_VIEWS.find(([id]) => id === ui.view)[1];
+      const back = btn("w21-goback", `← Back to ${from}`, () => go({ t: "", sub: "" }));
+      return [pageHead({ ui: seen, go, trail: [...crumbs, ...trail.map(([name, patch]) => [name, patch && (() => go(patch))])], title, sub, tail: [ages], back }), ticketPage(m, seen, go)];
+    }
+    if (ui.view === "needs") return [pageHead({ ui: seen, go, trail: crumbs, title: "Needs you", sub: ["Only what waits for you."], tail: [ages] }), needsPage(m.asks)];
+    const { count, sub } = countLine(m), title = ui.view === "breakdown" && depth(ui) ? crumbs.at(-1)[0] : crumbs[0][0], choice = versionPick(m, go);
+    return [pageHead({ ui: seen, go, trail: crumbs, title, sub: [...sub, ...notStarted(m), ...(choice ? [choice] : [])], tail: [progress(m, count, go), ages] }), VIEWS[ui.view](m, seen, go)];
+  }
+  function waiting() {
+    const box = make("div", "w21-none", failed || unknown || (ui.v ? `Reading ${versionName({ name: ui.v })}…` : "Reading the status…"));
+    box.setAttribute("role", "status");
+    if (unknown) box.append(btn("w21-chip", "Open the running version", () => go({ v: "" })));
+    return [make("h1", "", "Status"), box];
+  }
+  function draw(moved = false) {
+    if (!host) return;
+    const was = remember(host);
+    unfloat();
+    host.dataset.view = has(ui.t) ? "ticket" : ui.view;
+    host.dataset.ready = String(!!shownModel);
+    host.replaceChildren(...(shownModel ? content(shownModel) : waiting()));
+    const h1 = host.querySelector("h1");
+    if (h1) h1.tabIndex = -1;
+    recall(host, was, moved);
+    if (moved && host.getBoundingClientRect().top < 0) host.scrollIntoView({ block: "start" });
+  }
+  function redrawAges() {
+    const old = host?.querySelector(".w21-src");
+    if (old && shownModel) old.replaceWith(sourceLine(shownModel, at, Date.now(), failed));
+    else draw();
+  }
+
+  function go(patch) {
+    const next = { ...ui, ...patch }, differs = (k) => String(next[k] ?? "") !== String(ui[k] ?? ""), changed = KEPT.filter(differs);
+    if (LEVEL.some((k) => changed.includes(k)) && !("step" in patch)) next.step = "";
+    if (changed.length) {
+      if (!("page" in patch)) next.page = 0;
+      if (!("shown" in patch)) next.shown = undefined;
+    }
+    if (changed.includes("t")) {
+      next.allSubs = false;
+      if (!("sub" in patch)) next.sub = "";
+    }
+    const before = addressOf(ui), after = addressOf(next), newVersion = changed.includes("v");
+    ui = next;
+    if (after !== before) history[changed.every((k) => k === "q") ? "replaceState" : "pushState"](null, "", after);
+    if (newVersion) {
+      answer = closed = null;
+      failed = unknown = "";
+      compose();
+    }
+    draw(changed.some((k) => LEVEL.includes(k) || k === "t" || k === "sub"));
+    if (newVersion) load();
+    else extras();
+  }
+
+  /** What only some pages need: the chain file, its private notes, and the titles of one ticket's merged pull requests. */
+  function extras() {
+    const once = async (flag, get, put) => {
+      if (asked[flag]) return;
+      asked[flag] = true;
+      try {
+        const r = await get();
+        if (r.ok) put(await r.json());
+        else if (r.status !== 404) asked[flag] = false;
+      } catch (_) { asked[flag] = false; return; }
+      compose();
+      draw();
+    };
+    if (ui.view === "workflow" || has(ui.t)) once("chain", () => fetch("/chain-w21.json"), (v) => { chain = v; });
+    if (ui.view === "workflow" && !has(ui.t)) once("notes", () => ask(queryOf("", { part: "chain" })), (v) => { chainNotes = v; });
+    if (has(ui.t) && answer && !asked.more.has(ui.t)) readTicket(ui.t);
+  }
+  async function readTicket(key) {
+    asked.more.add(key);
+    let got = "failed";
+    try {
+      const r = await ask(queryOf("", { part: "ticket", t: key }));
+      got = r.ok ? await r.json() : r.status === 404 ? "missing" : "failed";
+    } catch (_) { got = "failed"; }
+    if (got === "failed") asked.more.delete(key);
+    const old = more[key];
+    if (got === old || (got === "failed" && typeof old === "object") || JSON.stringify(got) === JSON.stringify(old)) return;
+    more = { ...more, [key]: got };
+    compose();
+    if (ui.t === key) draw();
+  }
+
+  async function readClosed(v, gen) {
+    try {
+      const r = await ask(queryOf(v, { part: "closed" }));
+      const got = r.ok ? await r.json() : null;
+      if (gen === reads && got && Array.isArray(got.tickets)) closed = { v, tag: got.tag, tickets: got.tickets };
+    } catch (_) { return; }
+  }
+  const times = (r) => { try { at = JSON.parse(r.headers.get("X-Himmel-Sources-At")) ?? {}; } catch (_) { at = {}; } };
+  const refused = (status) => (status === 401 ? "This tab is not signed in. Open the address that himmelctl ui printed, or log in at /login."
+    : `The status could not be read: the server answered ${status}.`);
+
+  async function read(v, gen) {
+    let r, next = null;
+    const known = answer && versionOf(answer) === v;
+    try {
+      r = await ask(queryOf(v), known && etag ? { "If-None-Match": etag } : {});
+      if (r.ok) next = await r.json();
+    } catch (_) { r = null; }
+    if (gen !== reads) return;
+    if (r?.status === 400 && !known) {
+      unknown = `There is no version ${v}. `;
+      return draw();
+    }
+    if (!r || (!r.ok && r.status !== 304)) {
+      failed = r ? refused(r.status) : "The server does not answer.";
+      return redrawAges();
+    }
+    times(r);
+    failed = unknown = "";
+    if (r.status === 304) {
+      if (closed?.tag !== answer.closedTag) {
+        await readClosed(v, gen);
+        if (gen !== reads) return;
+        compose();
+        draw();
+      } else redrawAges();
+    } else {
+      const name = versionOf(next), first = !answer;
+      const stale = closed?.v !== name || closed.tag !== next.closedTag;
+      if (closed?.v !== name) closed = null;
+      etag = r.headers.get("ETag") ?? "";
+      if (stale && first) {
+        answer = next;
+        settle(name);
+      }
+      if (stale) await readClosed(name, gen);
+      if (gen !== reads) return;
+      answer = next;
+      asked.more.clear();
+      settle(name);
+    }
+    page.onNeeds?.({ notes: answer.notes, asks: answer.asks });
+  }
+  function settle(name) {
+    compose();
+    if (ui.v !== name && readAddress()) {
+      ui.v = name;
+      history.replaceState(null, "", addressOf(ui));
+    }
+    draw();
+    extras();
+  }
+  function load() {
+    adopt();
+    const v = ui.v, token = page.token;
+    if (running?.v === v && running.token === token) return running.promise;
+    if (answer && v && versionOf(answer) !== v) {
+      answer = closed = null;
+      unknown = "";
+      compose();
+      draw();
+    }
+    const mine = { v, token, promise: read(v, ++reads).finally(() => { if (running === mine) running = null; }) };
+    running = mine;
+    return mine.promise;
+  }
+
+  function mount() {
+    host = document.getElementById("w21-status");
+    adopt();
+    let tipFor = null;
+    const show = (target) => {
+      const el = target.closest?.("[data-tip]") ?? null;
+      if (el === tipFor) return;
+      unfloat();
+      tipFor = el;
+      if (el && (el.dataset.tipAlways || [el, ...el.children].some((x) => x.scrollWidth > x.clientWidth + 1 || x.scrollHeight > x.clientHeight + 1))) float(make("div", "w21-tip", el.dataset.tip), el);
+    };
+    const over = (e) => show(e.target), focus = (e) => { if (e.target.matches(":focus-visible")) show(e.target); };
+    const leave = () => { unfloat(); tipFor = null; };
+    const look = () => draw();
+    const tick = () => { if (document.visibilityState === "visible") load(); };
+    host.addEventListener("mouseover", over);
+    host.addEventListener("mouseleave", leave);
+    host.addEventListener("focusin", focus);
+    host.addEventListener("focusout", leave);
+    addEventListener(VIEW_EVENT, look);
+    document.addEventListener("visibilitychange", tick);
+    const timer = setInterval(tick, TICK_MS); // t13b-ok: a bounded 10 s tick that lives and dies with the open page
+    draw();
+    if (left?.address === addressOf(ui)) recall(host, left.was, false);
+    left = null;
+    if (!answer || failed || versionOf(answer) !== ui.v) load();
+    else extras();
+    return () => {
+      clearInterval(timer);
+      removeEventListener(VIEW_EVENT, look);
+      document.removeEventListener("visibilitychange", tick);
+      leave();
+      left = { address: addressOf(ui), was: remember(host) };
+      queueMicrotask(() => { left = null; });
+      host = null;
+    };
+  }
+
+  return { render: () => `<section class="w21-status" id="w21-status" aria-label="Status"></section>`, mount, load };
+}

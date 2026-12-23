@@ -1,5 +1,5 @@
-// test-nav-layers (plan Q11, spec 5.10): the rail groups Project, Chief, Maintainer and System, and shows a Chief or
-// Maintainer entry only when GET /api/layers says its page's source read is present, a group only when one entry is.
+// test-nav-layers (plan Q11, spec 5.10): the bar keeps its three areas on every machine, and shows a Chief or
+// Maintainer entry only when GET /api/layers says its page's source read is present.
 import { afterEach, describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -21,7 +21,8 @@ const cleanups: (() => void)[] = [];
 afterEach(() => { while (cleanups.length) cleanups.pop()!(); });
 
 const n = nav as any;
-const groupsOf = (html: string) => [...html.matchAll(/data-group="([^"]+)"/g)].map((m) => m[1]);
+const areasOf = (html: string) => [...html.matchAll(/data-open-area="([^"]+)"/g)].map((m) => m[1]);
+const AREA_IDS = ["status", "configuration", "telemetry"];
 const idsOf = (html: string) => [...html.matchAll(/data-page="([^"]+)"/g)].map((m) => m[1]);
 const ABSENT = { shift: false, report: false, fleet: false, toolhealth: false, workflow: false, cost: false };
 const PRESENT = { shift: true, report: true, fleet: true, toolhealth: true, workflow: true, cost: true };
@@ -60,25 +61,25 @@ describe("test-nav-layers", () => {
     const layers = await machine(false)();
     expect(layers).toEqual(ABSENT);
     const html = n.railMarkup({ token: TOKEN, current: "config", layers });
-    expect(groupsOf(html)).toEqual(["project", "system"]);
+    expect(areasOf(html)).toEqual(AREA_IDS);
     expect(idsOf(html)).toEqual(["status", "config", "board", "health", "agentsetup", "docs"]);
     expect(idsOf(html)).not.toContain("soaks");
   });
 
-  test("a maintainer machine (the sources present): all four groups, still no Soaks", async () => {
+  test("a maintainer machine (the sources present): every entry, still no Soaks", async () => {
     const layers = await machine(true)();
     expect(layers).toEqual(PRESENT);
     const html = n.railMarkup({ token: TOKEN, current: "config", layers });
-    expect(groupsOf(html)).toEqual(["project", "chief", "maintainer", "system"]);
+    expect(areasOf(html)).toEqual(AREA_IDS);
     expect(idsOf(html)).toEqual(["status", "config", "board", "shift", "report", "fleet", "toolhealth", "workflow", "cost", "health", "agentsetup", "docs"]);
     expect(idsOf(html)).not.toContain("soaks");
   });
 
-  test("an entry shows only when present, a group only when one of its entries is", () => {
+  test("an entry shows only when present, and no area goes with it", () => {
     const only = (o: Record<string, boolean>) => n.navLinks({ here: "console", token: TOKEN, current: "config", layers: { ...ABSENT, ...o } }).map((l: { id: string }) => l.id);
     expect(only({ cost: true })).toEqual(["status", "config", "board", "cost", "health", "agentsetup", "docs"]);
-    expect(groupsOf(n.railMarkup({ token: TOKEN, current: "config", layers: { ...ABSENT, fleet: true } }))).toEqual(["project", "chief", "system"]);
-    expect(groupsOf(n.railMarkup({ token: TOKEN, current: "config" }))).toEqual(["project", "system"]);
+    expect(areasOf(n.railMarkup({ token: TOKEN, current: "config", layers: { ...ABSENT, fleet: true } }))).toEqual(AREA_IDS);
+    expect(areasOf(n.railMarkup({ token: TOKEN, current: "config" }))).toEqual(AREA_IDS);
   });
 
   test("one Board, and no console, config chief or preview label anywhere on the rail", () => {
@@ -158,7 +159,7 @@ const APP_IMPORT_STUBS: Record<string, unknown> = {
   renderHealth: () => "", verdict: () => ({ cls: "off", word: "No data" }), parseView: () => ({ mode: "project", project: null, tab: "broken", row: null }), projectVerdict: () => ({ word: "All clear" }), chiefLiveFor: () => undefined,
   renderToolHealth: () => "", toolHealthLoader: () => ({}), toolHealthHref: () => "",
   boardRefreshDue: () => false, driftSince: () => null, placeRows: () => () => {}, renderBoard: () => "", pinsFromSearch: () => [], searchWithPins: () => "", togglePin: () => ({ pins: [], msg: "" }),
-  renderWorkflow: () => "", parseWorkflowRoute: () => null, renderCost: () => "", renderSoaks: () => "", renderStatus: () => "", renderAgentSetup: () => "",
+  renderWorkflow: () => "", parseWorkflowRoute: () => null, renderCost: () => "", renderSoaks: () => "", statusPage: () => ({ render: () => "", mount: () => () => {}, load: async () => {} }), openNotes: () => [], loadNeeds: async () => null, bellPanel: () => null, settingsPanel: () => null, sizeBars: () => {}, barControls: () => ({ set() {}, read() {}, stop() {} }), openArea: () => {}, scrollLinks: () => {}, renderAgentSetup: () => "",
   apiRolesDraft: () => null, render: () => "",
   renderShift: () => "",
   renderReport: () => "", reportBar: () => "",

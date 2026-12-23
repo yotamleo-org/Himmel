@@ -3,7 +3,7 @@
 # Route, threat model and why the classifier refuses the flag: docs/internals/bypass-launch-route.md.
 #
 #   bypass-launchd.sh --bucket <handover bucket> --until <YYYY-MM-DD>
-#   bypass-launchd.sh --check --bucket <handover bucket> [--request <file>]
+#   bypass-launchd.sh --code-ids | --check --bucket <handover bucket> [--request <file>]
 #
 # The operator starts it once from their own shell, never from a Claude session (it refuses CLAUDECODE):
 #   nohup bash <repo>/scripts/station-ops/bypass-launchd.sh --bucket <bucket> --until <date> >/dev/null 2>&1 &
@@ -25,8 +25,8 @@
 # Which flag a go code may grant: the registry scripts/himmelctl/lib/bypass-flags.json is the list of hook flags and
 # scripts/station-ops/bypass-flag-tiers.tsv gives each a tier: grant, decision (needs decision=), floor (never granted;
 # launch it from your own shell) or none (not a switch). Both are read once at start from HEAD of this checkout with the
-# inherited git location variables unset; the daemon refuses to start (exit 2) when this script, the tier file or the
-# registry has uncommitted changes, so a new flag needs a commit, an update and a restart. Every git call in it ignores
+# inherited git location variables unset; the daemon refuses to start (exit 2) when a file in WATCHED has uncommitted
+# changes, so a new flag needs a commit, an update and a restart. Every git call in it ignores
 # refs/replace and a configured fsmonitor, so neither can change what is read or run.
 # A launch clears every name the registry or the tier file holds and every inherited *_OK or *_BYPASS* name, then sets only
 # the granted flags. The ask names each granted flag and the hook its registry text says it skips.
@@ -37,7 +37,7 @@
 # --request, the request check the loop runs. It prints accepted or refused: <reason>, then daemon: none, daemon: live
 # pid=<p> or daemon: live pid=<p>, holding (<cause>). It takes no lock and sends nothing. Exit 0 accepted, 1 refused,
 # 2 a start check failed.
-# Exit 0 stopped or expired; 3 already running (the only code the unit does not restart); 2 refused to start; 1 any other failure.
+# Exit 0 stopped or expired; 3 already running (the only code the unit does not restart); 2 refused; 75 changed code; 1 other failure.
 set -uo pipefail
 set +x +v
 unset BASH_XTRACEFD BASH_ENV
@@ -73,7 +73,7 @@ if [ -n "$MANAGED" ]; then
     unset POSIXLY_CORRECT TMOUT LOCPATH GCONV_PATH BYPASSD_LAUNCHER BYPASSD_SEND BYPASSD_POLL BYPASSD_SETTLE BYPASSD_TTL BYPASSD_CALL_TIMEOUT \
         BYPASSD_WATCHDOG_SECS BYPASSD_WATCHDOG_TICK BYPASSD_CHILD_PASS TELEGRAM_ACCESS_PATH BRIDGE_ROOT HANDOVER_DIR HIMMEL_CONFIG_DIR \
         HIMMEL_ROUTE_GRANTS HIMMEL_TEST_FIXTURE BYPASSD_T3_BIN BYPASSD_T3_PROJECT BYPASSD_T3_SETTLE BYPASSD_T3_TIMEOUT T3M_DB T3CODE_HOME \
-        HIMMEL_PROFILE_SETTINGS_DIR
+        HIMMEL_PROFILE_SETTINGS_DIR BYPASSD_RESTART_WAIT
     set +o posix
     if [ "$(uname -s)" = Darwin ]; then unset XDG_RUNTIME_DIR; else XDG_RUNTIME_DIR="/run/user/$(id -u)"; export XDG_RUNTIME_DIR; fi
 fi
@@ -91,6 +91,28 @@ if [ "${HIMMEL_TEST_FIXTURE:-}" = 1 ] && [ -n "${HIMMEL_ROUTE_GRANTS:-}" ]; then
 fi
 
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
+SELF_REL=scripts/station-ops/bypass-launchd.sh TIER_REL=scripts/station-ops/bypass-flag-tiers.tsv REG_REL=scripts/himmelctl/lib/bypass-flags.json
+LIB_REL=scripts/hooks/t3-maintainer-lib.sh
+SS_RELS=(scripts/lib/load-dotenv.sh scripts/lib/himmel-secrets scripts/lib/test-run-guard scripts/lib/himmel-tmp.sh)
+WATCHED=("$SELF_REL" "$TIER_REL" "$REG_REL" "$LIB_REL" "${SS_RELS[@]}" scripts/lib/portable-timeout.sh)
+gitd() { git --no-replace-objects -c core.fsmonitor=false -C "$REPO" "$@"; }
+code_ids() {
+    local out p ids
+    [ -n "$1" ] || return 1
+    out=$(for p in "${WATCHED[@]}"; do printf '%s:%s\n' "$1" "$p"; done | gitd cat-file --batch-check='%(objectname)' 2>/dev/null |
+        sed 's/^.* missing$/-/' | tr '\n' /)
+    out=${out%/}
+    [[ "$out" =~ ^([0-9a-f]{40,64}/){3}[0-9a-f/-]+$ ]] || return 1
+    IFS=/ read -ra ids <<<"$out"
+    [ "${#ids[@]}" -eq "${#WATCHED[@]}" ] || return 1
+    printf '%s\n' "$out"
+}
+if [ "${1:-}" = --code-ids ]; then
+    [ $# -eq 1 ] || die "--code-ids takes no argument"
+    code_ids "$(gitd rev-parse --verify -q HEAD 2>/dev/null)" || die "cannot read HEAD of $REPO"
+    exit 0
+fi
 KIT="$REPO/scripts/handover/chief-kit"
 [ -z "$SERVICE" ] || . "$REPO/scripts/lib/portable-timeout.sh"
 LAUNCHER="${BYPASSD_LAUNCHER:-$KIT/headed-arm-worker.sh}"
@@ -122,10 +144,11 @@ service_bound() {
     fi
     [ -n "$unit_pid" ] && [ "$unit_pid" = "$$" ]
 }
+read_op() { OP="$(jq -r '.allowFrom[0] // empty' "$ACCESS" 2>/dev/null)" && [[ "$OP" =~ ^[1-9][0-9]*$ ]]; }
 if [ -z "$CHECK" ] && [ "$until" = forever ]; then
     if [ -z "$SERVICE" ] || ! service_bound; then die "--until forever is only for the service unit (BYPASSD_SERVICE=1, and this process is the service manager's own main process)"; fi
     EXPIRES=9999999999
-    OP="$(jq -r '.allowFrom[0] // empty' "$ACCESS" 2>/dev/null)" && [[ "$OP" =~ ^[1-9][0-9]*$ ]] || die "no operator id (allowFrom[0]) in $ACCESS"
+    read_op || die "no operator id (allowFrom[0]) in $ACCESS"
 elif [ -z "$CHECK" ]; then
 [[ "$until" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || die "--until wants YYYY-MM-DD"
 if date -j -f %Y-%m-%d 2000-01-01 +%s >/dev/null 2>&1; then
@@ -135,29 +158,27 @@ else
 fi
 now="$(date +%s)"
 [ "$EXPIRES" -gt "$now" ] && [ "$EXPIRES" -le $((now + 7 * 86400)) ] || die "--until must be after now and at most 7 days ahead"
-OP="$(jq -r '.allowFrom[0] // empty' "$ACCESS" 2>/dev/null)" && [[ "$OP" =~ ^[1-9][0-9]*$ ]] || die "no operator id (allowFrom[0]) in $ACCESS"
+read_op || die "no operator id (allowFrom[0]) in $ACCESS"
 fi
 LOG="$Q/daemon.log" # t13b-ok: the queue log file name the bucket and chief docs already read; operator-started, bounded by --until
 GG=$(jq -r '.telegram.chats["go-grants"] // empty | select(.state == "reply") | .id | tostring' "${HIMMEL_CONFIG_DIR:-$HOMEDIR/.himmel}/config.json" 2>/dev/null)
 [[ "$GG" =~ ^-[1-9][0-9]{0,15}$ ]] && [ "$(jq -r --arg g "$GG" '.groups[$g].mode // empty' "$ACCESS" 2>/dev/null)" = reply ] || GG=''
 
-unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
 [ -z "$SERVICE" ] || unset GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_EXEC_PATH
-SELF_REL=scripts/station-ops/bypass-launchd.sh TIER_REL=scripts/station-ops/bypass-flag-tiers.tsv REG_REL=scripts/himmelctl/lib/bypass-flags.json
-LIB_REL=scripts/hooks/t3-maintainer-lib.sh
-SS_RELS=(scripts/lib/load-dotenv.sh scripts/lib/himmel-secrets scripts/lib/test-run-guard scripts/lib/himmel-tmp.sh)
-gitd() { git --no-replace-objects -c core.fsmonitor=false -C "$REPO" "$@"; }
-for p in "$SELF_REL" "$TIER_REL" "$REG_REL" "$LIB_REL" "${SS_RELS[@]}"; do
-    gitd diff --quiet --no-ext-diff --no-textconv HEAD -- "$p" || die "$p has uncommitted changes in $REPO: commit or restore it, then start again"
-done
+dirty_watched() {
+    local p
+    for p in "${WATCHED[@]}"; do
+        gitd diff --quiet --no-ext-diff --no-textconv HEAD -- "$p" || { echo "$p has uncommitted changes in $REPO: commit or restore it, then start again"; return 0; }
+    done
+    return 1
+}
+! dirty=$(dirty_watched) || die "$dirty"
 HEAD_SHA=$(gitd rev-parse HEAD 2>/dev/null) || die "cannot read HEAD of $REPO"
-L_SELF=$(gitd rev-parse --verify -q "$HEAD_SHA:$SELF_REL" 2>/dev/null) || die "cannot read $SELF_REL at HEAD"
-L_TIERS=$(gitd rev-parse --verify -q "$HEAD_SHA:$TIER_REL" 2>/dev/null) || die "cannot read $TIER_REL at HEAD"
-L_REG=$(gitd rev-parse --verify -q "$HEAD_SHA:$REG_REL" 2>/dev/null) || die "cannot read $REG_REL at HEAD"
-L_LIB=$(gitd rev-parse --verify -q "$HEAD_SHA:$LIB_REL" 2>/dev/null) || L_LIB=''
+LOADED=$(code_ids "$HEAD_SHA") || die "cannot read $SELF_REL, $TIER_REL and $REG_REL at HEAD"
+IFS=/ read -ra L_IDS <<<"$LOADED"
+L_SELF=${L_IDS[0]} L_TIERS=${L_IDS[1]} L_REG=${L_IDS[2]} L_LIB=${L_IDS[3]#-}
 L_SS=()
-for p in "${SS_RELS[@]}"; do L_SS+=("$(gitd rev-parse --verify -q "$HEAD_SHA:$p" 2>/dev/null)"); done
-LOADED="${L_SELF:0:12}/${L_TIERS:0:12}/${L_REG:0:12}/${L_LIB:0:12}"
+for p in "${L_IDS[@]:4:${#SS_RELS[@]}}"; do L_SS+=("${p#-}"); done
 REG_JSON=$(gitd cat-file blob "$L_REG" 2>/dev/null) || die "cannot read $REG_REL at HEAD"
 REG_NAMES=$(jq -r '.flags[].name' <<<"$REG_JSON" 2>/dev/null)
 [ -n "$REG_NAMES" ] || die "cannot read $REG_REL at HEAD: no flags"
@@ -842,31 +863,47 @@ check_request() {
 }
 
 stale_now() {
-    local h s t r l c=""
-    STALE_CAUSE="" CURRENT=unreadable
-    if ! h=$(gitd rev-parse --verify -q HEAD 2>/dev/null) || ! s=$(gitd rev-parse --verify -q "$h:$SELF_REL" 2>/dev/null) \
-        || ! t=$(gitd rev-parse --verify -q "$h:$TIER_REL" 2>/dev/null) || ! r=$(gitd rev-parse --verify -q "$h:$REG_REL" 2>/dev/null); then
-        STALE_CAUSE="cannot read HEAD"; return 0
-    fi
-    l=$(gitd rev-parse --verify -q "$h:$LIB_REL" 2>/dev/null) || l=''
-    CURRENT="${s:0:12}/${t:0:12}/${r:0:12}/${l:0:12}"
-    [ "$s" = "$L_SELF" ] || c+="${c:+, }bypass-launchd.sh"
-    [ "$t" = "$L_TIERS" ] || c+="${c:+, }bypass-flag-tiers.tsv"
-    [ "$r" = "$L_REG" ] || c+="${c:+, }bypass-flags.json"
-    [ "$l" = "$L_LIB" ] || c+="${c:+, }t3-maintainer-lib.sh"
-    local i=0 p
-    for p in "${SS_RELS[@]}"; do
-        [ "$(gitd rev-parse --verify -q "$h:$p" 2>/dev/null)" = "${L_SS[$i]}" ] || c+="${c:+, }${p##*/}"
+    local i=0 p c="" now=()
+    STALE_CAUSE=""
+    CURRENT=$(code_ids "$(gitd rev-parse --verify -q HEAD 2>/dev/null)") || { CURRENT=unreadable STALE_CAUSE="cannot read HEAD"; return 0; }
+    [ "$CURRENT" != "$LOADED" ] || return 1
+    IFS=/ read -ra now <<<"$CURRENT"
+    for p in "${WATCHED[@]}"; do
+        [ "${now[$i]}" = "${L_IDS[$i]}" ] || c+="${c:+, }${p##*/}"
         i=$((i + 1))
     done
-    [ -n "$c" ] || return 1
     STALE_CAUSE="$c changed"
 }
+# systemd gives up after StartLimitBurst starts: https://www.freedesktop.org/software/systemd/man/latest/systemd.unit.html#StartLimitIntervalSec=interval
+RESTART_WAIT="${BYPASSD_RESTART_WAIT:-150}"
+RESTART_AT=$(( $(date +%s) + RESTART_WAIT )) RESTART_TOLD=''
+self_restart() {
+    local out="no operator id in $ACCESS" wp=()
+    [ "$until" = forever ] || return 1
+    [ "$(date +%s)" -ge "$RESTART_AT" ] || { [ -z "$RESTART_TOLD" ]; return; }
+    case $- in *p*) wp=(-p) ;; esac
+    heartbeat
+    if (read_op) && ! out=$(dirty_watched) && out=$(timeout -k 2 "$CALLT" "$BASH" ${wp[@]+"${wp[@]}"} "$REPO/$SELF_REL" --check --bucket "$BUCKET" 2>&1); then # gnu-ok: every service start sources portable-timeout.sh
+        log "SELF-RESTART between requests, exit 75 ($STALE_CAUSE)"
+        : >"$Q/.restarting"
+        exit 75
+    fi
+    heartbeat
+    RESTART_AT=$(( $(date +%s) + RESTART_WAIT ))
+    [ -z "$RESTART_TOLD" ] || return 1
+    RESTART_TOLD=1
+    out=$(printf '%s\n' "${out:-the start check timed out}" | tail -n 1 | LC_ALL=C tr -d '\000-\037' | cut -c1-200)
+    log "SELF-RESTART blocked: $out"
+    send bypass-failed "bypass-launchd runs older code than its checkout ($STALE_CAUSE), and the new code fails its start check: $out. It reads no request until that is fixed; it tries again every $RESTART_WAIT s." # t13b-ok: operator-facing text naming the existing bypass daemon, no process is started
+    return 1
+}
 HOLDING='' TOLD=''
+short_ids() { sed -E 's/([0-9a-f]{12})[0-9a-f]+/\1/g' <<<"$1"; }
 hold() {
     HOLDING=1
-    printf 'cause=%s\nsince=%s\nloaded=%s\ncheckout=%s\n' "$STALE_CAUSE" "$(date -u +%FT%TZ)" "$LOADED" "$CURRENT" >"$Q/.hold"
-    log "STALE hold loaded=$LOADED checkout=$CURRENT ($STALE_CAUSE)"
+    printf 'cause=%s\nsince=%s\nloaded=%s\ncheckout=%s\n' "$STALE_CAUSE" "$(date -u +%FT%TZ)" "$(short_ids "$LOADED")" "$(short_ids "$CURRENT")" >"$Q/.hold"
+    log "STALE hold loaded=$(short_ids "$LOADED") checkout=$(short_ids "$CURRENT") ($STALE_CAUSE)"
+    [ "$until" != forever ] || return 0
     if [ -n "$SERVICE" ]; then
         send bypass-failed "bypass-launchd runs older code than its checkout ($STALE_CAUSE). It reads no request until it restarts: run \`himmelctl bypass restart\` (himmel-update restarts it too)." # t13b-ok: operator-facing text naming the existing bypass daemon, no process is started
     else
@@ -939,10 +976,11 @@ take_lock; lock_rc=$?
 trap 'release_lock; cleanup_ss' EXIT
 rm -f "$Q/.hold"
 if [ -n "$SERVICE" ]; then
-    printf '%s/%s/%s\n' "$L_SELF" "$L_TIERS" "$L_REG" >"$Q/.loaded"
+    printf '%s\n' "$LOADED" >"$Q/.loaded"
     [ -z "${NOTIFY_SOCKET:-}" ] || systemd-notify --ready >/dev/null 2>&1 || true
     heartbeat
 fi
+rm -f "$Q/.restarting"
 log "start pid=$$ until=$until head=${HEAD_SHA:0:12} self=${L_SELF:0:12} registry=${L_REG:0:12} tiers=${L_TIERS:0:12} grantable=$grantable lib=${L_LIB:0:12}${SERVICE:+ access=$ACCESS bridge=${INBOUND%/inbound.jsonl} home=$HOMEDIR}"
 if [ -n "$SERVICE" ] && { [ -z "${NOTIFY_SOCKET:-}" ] || [ "$(uname -s)" = Darwin ]; }; then
     wp=(); case $- in *p*) wp=(-p) ;; esac
@@ -1321,7 +1359,7 @@ while :; do
     [ -e "$Q/stop" ] && { log "stop file"; exit 0; }
     [ "$(date +%s)" -ge "$EXPIRES" ] && { log "expired $until"; exit 0; }
     [ -n "$HOLDING" ] || ! stale_now || hold
-    if [ -n "$HOLDING" ]; then tell_held; sleep "$POLL"; continue; fi
+    if [ -n "$HOLDING" ]; then self_restart || tell_held; sleep "$POLL"; continue; fi
     for held in "$Q"/*.req.held; do
         [ -e "$held" ] || continue
         req=${held%.held}

@@ -3,6 +3,7 @@
 # Subcommands: plan, seed, merge, unrestore, restore, prune, untracked, status, unstick, held. The AST pass owns `_origin: ast` items; this step only `_origin: semantic` ones.
 # A file that fails repeatedly is backed off in the manifest "stuck" record until its content changes; a shrink refusal is never retried a third time, the second extraction of unchanged content is accepted.
 import argparse
+import fnmatch
 import hashlib
 import json
 import os
@@ -83,18 +84,33 @@ def ignored_dirs(root):
                     print("semantic-merge: ignoring unsafe .graphify-corpus-ignore entry '%s'" % line, file=sys.stderr)
                     continue
                 dirs.append(line + "/")
-    path = os.path.join(root, ".graphifyignore")
-    if os.path.exists(path):
-        with open(path, encoding="utf-8") as f:
-            lines = [line.strip() for line in f]
-        if not any(line.startswith("!") for line in lines):
-            for line in lines:
-                if not line.endswith("/") or line.startswith("#") or any(c in line for c in "*?["):
-                    continue
-                line = line.strip("/")
-                if line and ".." not in line.split("/"):
-                    dirs.append(line + "/")
+    for line in graphifyignore_lines(root):
+        if not line.endswith("/") or any(c in line for c in "*?["):
+            continue
+        line = line.strip("/")
+        if line and ".." not in line.split("/"):
+            dirs.append(line + "/")
     return dirs
+
+
+def graphifyignore_lines(root):
+    path = os.path.join(root, ".graphifyignore")
+    if not os.path.exists(path):
+        return []
+    with open(path, encoding="utf-8") as f:
+        lines = [line.strip() for line in f]
+    if any(line.startswith("!") for line in lines):
+        return []
+    return [line for line in lines if line and not line.startswith("#")]
+
+
+def ignored_file_patterns(root):
+    return [line.strip("/").split("/") for line in graphifyignore_lines(root) if "/" in line and not line.endswith("/")]
+
+
+def ignored_file(rel, patterns):
+    parts = rel.split("/")
+    return any(len(parts) == len(pat) and all(map(fnmatch.fnmatchcase, parts, pat)) for pat in patterns)
 
 
 def moved_stub(full):
@@ -119,9 +135,12 @@ def corpus_files(root, out_name):
                 if fn.endswith(".md"):
                     files.append(os.path.relpath(os.path.join(dp, fn), root))
     skip = ignored_dirs(root) + [out_name + "/", "graphify-out/"] + EXPORT_DIRS
+    patterns = ignored_file_patterns(root)
     keep = []
     for rel in files:
         rel = rel.replace(os.sep, "/")
+        if ignored_file(rel, patterns):
+            continue
         if any(rel.startswith(d) for d in skip) or SEMANTIC_SKIP_DIRS & set(rel.split("/")[:-1]) or noncontent(root, rel):
             continue
         full = os.path.join(root, rel)

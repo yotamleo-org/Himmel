@@ -1,3 +1,4 @@
+import { placeBacklog } from '../backlog.js';
 import type { Command } from 'commander';
 import { request, severityField } from '../client.js';
 import { browseLine } from '../browse-line.js';
@@ -54,6 +55,9 @@ export function phaseUsage(o: EditOptions): string | undefined {
 }
 
 export function buildEditFields(opts: EditOptions, sectors: readonly string[] = []): Record<string, unknown> {
+  if ([opts.labels, opts.addLabels].some((arg) => arg !== undefined && parseLabels(arg).includes('backlog'))) {
+    throw new Error('Backlog is a status. Use jira transition <key> Backlog --destination.');
+  }
   if (opts.labels !== undefined && opts.addLabels !== undefined) {
     throw new Error(
       'Edit --labels and --add-labels are mutually exclusive: --labels replaces the full ' +
@@ -364,6 +368,11 @@ const touchesContract = (o: EditOptions): boolean =>
   o.description !== undefined || o.labels !== undefined || o.addLabels !== undefined || o.removeLabels !== undefined ||
   o.parent !== undefined || o.sector !== undefined || o.phase !== undefined;
 
+async function setProofMeta(key: string, options: EditOptions, fields: Record<string, unknown>): Promise<void> {
+  const base = fields['description'] ?? (await request<{ fields?: { description?: unknown } }>('GET', `/issue/${key}?fields=description`)).fields?.description;
+  fields['description'] = upsertProofMeta(base, { needsModelCall: options.needsModelCall, proofTarget: options.proofTarget });
+}
+
 export function registerEdit(program: Command): void {
   program
     .command('edit <key>')
@@ -457,10 +466,7 @@ export function registerEdit(program: Command): void {
         options.affectsVersion = await resolveAffectsVersion(projectFromKey(key), options.affectsVersion);
       }
       const fields = buildEditFields(options, options.sector !== undefined ? await sectorOptions() : []);
-      if (proofFlags(options)) {
-        const base = fields['description'] ?? (await request<{ fields?: { description?: unknown } }>('GET', `/issue/${key}?fields=description`)).fields?.description;
-        fields['description'] = upsertProofMeta(base, { needsModelCall: options.needsModelCall, proofTarget: options.proofTarget });
-      }
+      if (proofFlags(options)) await setProofMeta(key, options, fields);
       if (options.fixVersion !== undefined) {
         await assertVersionExists(projectFromKey(key), options.fixVersion);
       }
@@ -503,6 +509,7 @@ export function registerEdit(program: Command): void {
       }
       if (Object.keys(update).length > 0) body.update = update;
       if (body.fields !== undefined || body.update !== undefined) {
+        if (target !== undefined) await placeBacklog(key, 'To Do', false);
         if (options.by !== undefined) await request('PUT', `/issue/${key}`, body, undefined, { leave: { by: options.by } });
         else await request('PUT', `/issue/${key}`, body);
       }
@@ -543,10 +550,14 @@ export function registerEdit(program: Command): void {
             ...(options.gate !== undefined ? { gate: options.gate } : {}),
             ...(overrideReason !== undefined ? { evidence: { chief_override: overrideReason } } : {}),
           })) console.error(l.startsWith('ARRIVAL-UNFILED') ? `WARN: ${l}` : l);
+          await placeBacklog(key, 'To Do');
         }
         if (mismatches.length > 0) throw new Error(mismatches.join('\n'));
       }
-      if (dropFixVersions.length > 0) queueBacklogIntake(key, 'a residual of depth 2 or more dropped its version to the backlog');
+      if (dropFixVersions.length > 0) {
+        queueBacklogIntake(key, 'a residual of depth 2 or more dropped its version to the backlog');
+        await placeBacklog(key, 'Backlog');
+      }
       writeJiraBreadcrumb(key);
       console.log(`${key} edited`);
       const browse = browseLine(key);

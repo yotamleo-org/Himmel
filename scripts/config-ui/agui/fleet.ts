@@ -476,6 +476,11 @@ export function readT3Tree(opts: { script: string; env: Record<string, string | 
   return store ? t3TreeOf(store.rows, opts.env, opts.redact) : null;
 }
 
+export function t3Nodes(opts: { script: string; env: Record<string, string | undefined> }, redact: (s: string) => string): T3Node[] | null {
+  const read = t3StoreOf(opts);
+  return read ? t3TreeOf(read.rows, opts.env, redact)?.nodes ?? null : null;
+}
+
 const pidsOf = (owned: OwnedPid[]) => {
   const shared = owned.filter((o) => o.shared).map((o) => o.pid);
   return { pids: owned.map((o) => o.pid), ...(shared.length ? { sharedPids: shared } : {}) };

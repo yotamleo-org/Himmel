@@ -1,15 +1,16 @@
-// Every UI page keeps one side menu and one identity header, and a Fleet chief page links back to Fleet.
+// Every UI page keeps one top bar and one identity header, and a Fleet chief page links back to Fleet.
 // The real `himmelctl ui --agui` over the fleet fixture (both documents on one server: the config chief at / and the AG-UI
-// app at /agui/). The test walks Shift, Morning report, Fleet, a Fleet chief page and Health through the rail and asserts
-// the same rail entries and position, and the version line, Build details and scope line, on each; then the back control.
+// app at /agui/). The test walks Shift, Morning report, Fleet, a Fleet chief page and Health through the bar and asserts
+// the same page links and position, and the version line, Build details and scope line, on each; then the back control.
 // Needs agui-web/dist (`cd scripts/config-ui/agui-web && bun install && bun run build`); a missing bundle FAILS here.
 // E2E_SHOTS=<dir> saves shell-<page>.png for each page.
 import { test, expect, type Page } from "@playwright/test";
 import { execFileSync } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { aguiBuilt, bootAgui, type AguiHarness } from "./agui-fixtures";
 import { buildFeed, HIMMEL_ID } from "./fixtures";
+import { AREAS, openArea, openPage, pagesByArea } from "./nav-helper";
 
 let h: AguiHarness;
 test.afterEach(async () => {
@@ -22,11 +23,11 @@ type Box = { x: number; y: number; width: number; height: number };
 
 const readShell = (page: Page): Promise<Shell> => page.evaluate(() => {
   const box = (el: Element | null): Box => { const r = el!.getBoundingClientRect(); return { x: r.x, y: r.y + scrollY, width: r.width, height: r.height }; };
-  const links = [...document.querySelectorAll("aside.rail nav.pages a")];
+  const links = [...document.querySelectorAll("header.w21-top nav.pages a")];
   return {
     pages: links.map((a) => ({ page: a.getAttribute("data-page"), text: [...a.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join("").trim(), external: a.getAttribute("target") === "_blank" })),
     current: links.find((a) => a.getAttribute("aria-current") === "page")?.getAttribute("data-page") ?? null,
-    rail: box(document.querySelector("aside.rail")), pagesBox: box(document.querySelector("aside.rail nav.pages")),
+    rail: box(document.querySelector("header.w21-top")), pagesBox: box(document.querySelector("header.w21-top .w21-links")),
   };
 });
 
@@ -39,19 +40,19 @@ test("Shift, Morning report, Fleet, a chief page and Health draw one rail and on
 
   const seen: Record<string, Shell> = {};
   const identity = async (name: string, current: string) => {
-    await expect(page.locator("aside.rail nav.pages a[aria-current=page]"), `${name}: the rail marks ${current}`).toHaveAttribute("data-page", current);
-    await expect(page.locator("aside.rail #top .ver"), `${name}: the version line`).toHaveText(`himmel ${HIMMEL_ID.version} · ${HIMMEL_ID.describe}`);
-    await expect(page.locator("aside.rail #top summary"), `${name}: Build details`).toHaveText("Build details");
-    await expect(page.locator("aside.rail #where"), `${name}: the scope line`).toHaveText(`${new URL(origin).host} · user scope`);
+    await expect(page.locator("header.w21-top nav.pages a[aria-current=page]"), `${name}: the rail marks ${current}`).toHaveAttribute("data-page", current);
+    await expect(page.locator("header.w21-top #top .ver"), `${name}: the version line`).toHaveText(`himmel ${HIMMEL_ID.version} · ${HIMMEL_ID.describe}`);
+    await expect(page.locator("header.w21-top #top summary"), `${name}: Build details`).toHaveText("Build details");
+    await expect(page.locator("header.w21-top #where"), `${name}: the scope line`).toHaveText(`${new URL(origin).host} · user scope`);
     seen[name] = await readShell(page);
     await shot(name);
   };
 
   await page.goto(`${origin}/#t=${token}&page=shift`);
   await identity("shift", "shift");
-  await page.locator("aside.rail nav.pages a[data-page=report]").click();
+  await openPage(page, "report");
   await identity("report", "report");
-  await page.locator("aside.rail nav.pages a[data-page=fleet]").click();
+  await openPage(page, "fleet");
   await expect(page.locator("main.fleet")).toBeVisible();
   await identity("fleet", "fleet");
   await page.locator("a.chief-page").first().click();
@@ -69,7 +70,7 @@ test("Shift, Morning report, Fleet, a chief page and Health draw one rail and on
   await page.goForward();
   await expect(page).toHaveURL(/console=/);
 
-  await page.locator("aside.rail nav.pages a[data-page=health]").click();
+  await openPage(page, "health");
   await identity("health", "health");
 
   const first = seen.shift;
@@ -93,8 +94,8 @@ test("a failed report still draws the AG-UI rail and an identity header with no 
   let feedAsks = 0;
   page.on("request", (r) => { if (new URL(r.url()).pathname === "/api/feed") feedAsks++; });
   await page.goto(await aguiOnly(null));
-  await expect(page.locator("aside.rail #top .ver")).toHaveText("version unknown (feed has no himmel identity)", { timeout: 20_000 });
-  await expect(page.locator("aside.rail #where")).toHaveText(`${new URL(h.url).host} · ? scope`);
+  await expect(page.locator("header.w21-top #top .ver")).toHaveText("version unknown (feed has no himmel identity)", { timeout: 20_000 });
+  await expect(page.locator("header.w21-top #where")).toHaveText(`${new URL(h.url).host} · ? scope`);
   expect((await readShell(page)).pages.map((p) => p.page)).toEqual(expect.arrayContaining(RAIL));
   const asks = feedAsks;
   await page.waitForTimeout(3_000);
@@ -104,13 +105,13 @@ test("a failed report still draws the AG-UI rail and an identity header with no 
 test("a report with no himmel identity still draws the AG-UI rail, the unknown-version header and the scope line", async ({ page }) => {
   expect(aguiBuilt(), "agui-web/dist is not built").toBe(true);
   await page.goto(await aguiOnly(buildFeed({ noIdentity: true })));
-  await expect(page.locator("aside.rail #top .ver")).toHaveText("version unknown (feed has no himmel identity)");
-  await expect(page.locator("aside.rail #where")).toHaveText(`${new URL(h.url).host} · user scope`);
+  await expect(page.locator("header.w21-top #top .ver")).toHaveText("version unknown (feed has no himmel identity)");
+  await expect(page.locator("header.w21-top #where")).toHaveText(`${new URL(h.url).host} · user scope`);
   expect((await readShell(page)).pages.map((p) => p.page)).toEqual(expect.arrayContaining(RAIL));
 });
 
 const STUB = join(__dirname, "e2e-stub.js");
-const probes = () => execFileSync("ps", ["-eo", "args"], { encoding: "utf8" }).split("\n").filter((l) => /^node\b/.test(l) && l.includes(`${STUB} report`)).length;
+const probes = () => execFileSync("ps", ["-eo", "args"], { encoding: "utf8", maxBuffer: 2 ** 26 }).split("\n").filter((l) => /^node\b/.test(l) && l.includes(`${STUB} report`)).length;
 
 test("the config chief and the AG-UI page opened together share one report probe, and a reload inside the cache starts none", async ({ page, context }) => {
   expect(aguiBuilt(), "agui-web/dist is not built").toBe(true);
@@ -124,13 +125,144 @@ test("the config chief and the AG-UI page opened together share one report probe
   try {
     const other = await context.newPage();
     await Promise.all([page.goto(`${origin}/#t=${token}&page=shift`), other.goto(agui)]);
-    await expect(other.locator("aside.rail #top .ver")).toHaveText(ver, { timeout: 20_000 });
-    await expect(page.locator("aside.rail #top .ver")).toHaveText(ver, { timeout: 20_000 });
+    await expect(other.locator("header.w21-top #top .ver")).toHaveText(ver, { timeout: 20_000 });
+    await expect(page.locator("header.w21-top #top .ver")).toHaveText(ver, { timeout: 20_000 });
     expect(peak, "the held report was seen running, once").toBe(1);
     peak = 0;
     await other.reload();
-    await expect(other.locator("aside.rail #top .ver")).toHaveText(ver);
+    await expect(other.locator("header.w21-top #top .ver")).toHaveText(ver);
     await other.waitForTimeout(1_500);
     expect(peak, "a reload inside the cache starts no probe").toBe(0);
   } finally { clearInterval(sampler); }
+});
+
+const bootBoth = async () => {
+  expect(aguiBuilt(), "agui-web/dist is not built").toBe(true);
+  h = await bootAgui("", { fleet: true });
+  const { origin, hash } = new URL(h.url);
+  return { console: `${origin}/${hash}&page=health`, agui: h.url };
+};
+
+test("three areas hold every page, and each opens its first one", async ({ page }) => {
+  const at = await bootBoth();
+  for (const url of [at.console, at.agui]) {
+    await page.goto("about:blank");
+    await page.goto(url);
+    await expect(page.locator("#pages [data-open-area]")).toHaveText(["Status", "Configuration", "Telemetry"]);
+    for (const id of ["board", "shift", "report"]) await expect(page.locator(`#pages a[data-page="${id}"]`)).toHaveCount(1);
+    const pages = await pagesByArea(page);
+    expect(pages.status).toEqual(["status", "board"]);
+    expect(pages.configuration).toEqual(["config", "agentsetup"]);
+    expect(pages.telemetry).toEqual(expect.arrayContaining(["shift", "report", "fleet", "health"]));
+    const every = await page.locator("#pages a[data-page]").evaluateAll((as) => as.map((a) => a.getAttribute("data-page")));
+    expect(Object.values(pages).flat().sort()).toEqual(every.filter((id) => id !== "docs").sort());
+    for (const area of AREAS) {
+      await openArea(page, area);
+      await expect(page.locator("#pages a[aria-current=page]")).toHaveAttribute("data-page", pages[area][0]);
+    }
+  }
+});
+
+const note = (id: string) => ({ id, tone: "warn", text: `note ${id}`, target: { view: "breakdown" } });
+async function serveNeeds(page: Page, notes: object[]) {
+  const served = { notes, asks: [{ key: "ACME-1" }], reads: 0 };
+  await page.context().route((u) => u.pathname === "/api/status" && u.searchParams.get("part") === "needs", (route) => {
+    served.reads++;
+    return route.fulfill({ json: { notes: served.notes, asks: served.asks } });
+  });
+  return served;
+}
+const bell = (page: Page) => page.locator("#w21-bell b");
+
+for (const at of ["console", "agui"] as const) {
+  test(`the bell on another page follows a change without a reload (${at === "console" ? "/" : "/agui/"})`, async ({ page }) => {
+    const urls = await bootBoth();
+    const served = await serveNeeds(page, [note("a"), note("b")]);
+    await page.clock.install();
+    let loads = 0;
+    page.on("load", () => { loads++; });
+    await page.goto(urls[at]);
+    await expect(bell(page)).toHaveText("2");
+    await expect(page.locator("#w21-needs b")).toHaveText("1");
+    const reads = served.reads;
+    served.notes = [note("a"), note("b"), note("c")];
+    await page.clock.runFor(59_000);
+    expect(served.reads, "no read before the minute is over").toBe(reads);
+    await expect(bell(page)).toHaveText("2");
+    await page.clock.runFor(2_000);
+    await expect(bell(page)).toHaveText("3");
+    expect(served.reads).toBe(reads + 1);
+    expect(loads, "the page was loaded once").toBe(1);
+  });
+}
+
+test("the bell shows the same count on / and /agui/", async ({ page, context }) => {
+  const urls = await bootBoth();
+  await serveNeeds(page, [note("a"), note("b"), note("c")]);
+  const other = await context.newPage();
+  await Promise.all([page.goto(urls.console), other.goto(urls.agui)]);
+  await expect(bell(page)).toHaveText("3");
+  await expect(bell(other)).toHaveText("3");
+  await expect(other.locator("#w21-needs b")).toHaveText("1");
+});
+
+test("an answer for the old token never reaches the bar of the new one", async ({ page }) => {
+  const { agui } = await bootBoth();
+  const old = new URLSearchParams(new URL(agui).hash.slice(1)).get("t")!, fresh = "f".repeat(64);
+  await page.addInitScript(() => {
+    const json = Response.prototype.json;
+    Response.prototype.json = async function () {
+      const body = await json.call(this);
+      if (body?.notes?.length === 3) setTimeout(() => { document.documentElement.dataset.lateRead = "yes"; });
+      return body;
+    };
+  });
+  let release = () => {}, asked = 0;
+  const held = new Promise<void>((done) => { release = done; });
+  await page.route((u) => u.pathname === "/api/status" && u.searchParams.get("part") === "needs", async (route) => {
+    const late = route.request().headers()["x-himmel-token"] === old;
+    if (late) { asked++; await held; }
+    await route.fulfill({ json: { notes: late ? [note("a"), note("b"), note("c")] : [note("a")], asks: [] } });
+  });
+  await page.goto(agui);
+  await expect.poll(() => asked, "the old token's request is on its way").toBeGreaterThan(0);
+  await page.evaluate((t) => { location.hash = `t=${t}`; }, fresh);
+  await expect(bell(page)).toHaveText("1");
+  release();
+  await expect(page.locator("html")).toHaveAttribute("data-late-read", "yes");
+  await expect(bell(page)).toHaveText("1");
+  await expect(page.locator("#w21-needs")).toHaveAttribute("href", new RegExp(fresh));
+});
+
+test("the AG-UI page shows the logo before it has a token", async ({ page }) => {
+  const { agui } = await bootBoth();
+  await page.goto(agui.split("#")[0]);
+  await expect(page.locator(".w21-hint")).toBeVisible();
+  for (const id of ["emblem", "wordmark"]) {
+    await expect(page.locator(`#w21-icons symbol#${id}`)).toHaveCount(1);
+    await expect(page.locator(`header.w21-top .brand use[href="#${id}"]`)).toHaveCount(1);
+  }
+});
+
+test("the built AG-UI page loads its fonts with no policy violation", async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __csp: string[] };
+    w.__csp = [];
+    document.addEventListener("securitypolicyviolation", (e) => w.__csp.push(`${e.violatedDirective} ${e.blockedURI}`));
+  });
+  const { agui } = await bootBoth();
+  await page.goto(agui);
+  await expect(page.locator("header.w21-top #top .ver")).toHaveText(`himmel ${HIMMEL_ID.version} · ${HIMMEL_ID.describe}`);
+  await expect.poll(() => page.evaluate(() => [...document.fonts].filter((f) => f.status === "loaded").map((f) => f.family.replace(/"/g, "")))).toEqual(expect.arrayContaining(["Familjen Grotesk", "Himmel Mono"]));
+  expect(await page.evaluate(() => (window as unknown as { __csp: string[] }).__csp)).toEqual([]);
+  const dist = join(__dirname, "../../agui-web/dist");
+  const linked = [...readFileSync(join(dist, "index.html"), "utf8").matchAll(/href="[^"]*?([\w.-]+\.css)"/g)].map((m) => m[1]);
+  expect(linked.length, "the built page links a style sheet").toBeGreaterThan(0);
+  const sheets = readdirSync(dist, { recursive: true, encoding: "utf8" }).filter((f) => linked.some((name) => f.endsWith(name)));
+  expect(sheets).toHaveLength(linked.length);
+  for (const sheet of sheets) {
+    const css = readFileSync(join(dist, sheet), "utf8");
+    expect(css, sheet).toContain("/fonts/");
+    expect(css, sheet).not.toMatch(/url\(\s*["']?data:/i);
+  }
 });

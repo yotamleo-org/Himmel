@@ -26,21 +26,21 @@ a CLI flag) over a cleverer command.
 ## Symptom index (detail in the playbook doc)
 
 - **Bash command stopped by a permission prompt** (interactively it waits;
-  headless/auto it DENIES at rc=0 and continues — a silent no-op) → the native
+  headless/auto it denies at rc=0 and continues — a silent no-op) → the native
   matcher bails on `$var` / `$(…)` / backticks / compound operators. Prefer
   literal single commands.
-- **Jira write fell through to the classifier and was DENIED** → command-SHAPE
+- **Jira write fell through to the classifier and was denied** → command-SHAPE
   problem, not a write-permission problem. Prefer literal `node …/jira …` (bare
   or `cd`-prefixed); multi-line bodies via `--comment-file` / `--desc-file`.
 - **Pre-push gate failed on a missing attestation trailer** → put the trailer in
-  the FIRST commit; never reactive `--amend` (HARD-blocked in auto-mode). If
+  the first commit; never reactive `--amend` (HARD-blocked in auto-mode). If
   already pushed, add it to the PR body.
 - **`/worktree` refused the branch ("PR already MERGED")** → deliberate reuse
-  bypasses with `REUSE_MERGED_BRANCH_OK=1` set in the LAUNCHING shell; prefer a
+  bypasses with `REUSE_MERGED_BRANCH_OK=1` set in the launching shell; prefer a
   fresh `type/slug` branch. Lingering merged-PR worktrees are flagged read-only
   by `/himmel-doctor` C7 → ask the operator to run `/clean`.
 - **Every Write/Edit under `/tmp` refused: "cannot determine branch for
-  '/tmp'"** → a stray `.git` in an ANCESTOR of the edited path (not the file
+  '/tmp'"** → a stray `.git` in an ancestor of the edited path (not the file
   itself) makes `block-edit-on-main` treat that ancestor as a repo root.
   `/himmel-doctor` C36-stray-tmp-git catches it; `rmdir` it if empty, stop and
   name it (never delete contents) if not.
@@ -50,11 +50,11 @@ a CLI flag) over a cleverer command.
   command to dodge it (the rule above still applies) — rephrase to avoid the
   word where possible, or defer to the operator.
 - **A late fix after plain `pre-commit run` is gated against stale content**
-  → it stashes every unstaged file repo-wide and lints the STAGED index;
-  `--all-files` does NOT stash. `git add` the fix again before re-running.
+  → it stashes every unstaged file repo-wide and lints the staged index;
+  `--all-files` does not stash. `git add` the fix again before re-running.
 - **An outward-facing command (`gh pr create` / `gh pr comment` / `git push`)
   is denied with `Stage 2 classifier error`** → do not retry verbatim
-  back-to-back; end the turn or do one unrelated read, then retry ONCE,
+  back-to-back; end the turn or do one unrelated read, then retry once,
   delayed, with the same head: `gh pr create`/`gh pr comment` via
   `--body-file` instead of inline; `git push` has no body flag, so retry the
   exact same command once — the delay and intervening read are themselves
