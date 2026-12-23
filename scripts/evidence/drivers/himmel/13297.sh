@@ -282,7 +282,13 @@ list "$work/copy/scripts/api-lane" >"$work/there" || fail "the runner could not 
 gone="$(LC_ALL=C comm -23 "$work/pinned" "$work/there")"
 echo "   missing from the copy (cksum of the name): $gone"
 [ "$gone" = "$(printf '%s\n' "a grant date that does not exist on the calendar is refused, not rolled over" | sums)" ] || fail "the removed case was not reported"
-echo "4. the shell suite over fixture files, first each with one case, then one with none"
+# This sum holds before and after and proves nothing about the claim; it is here because the verifier wants the Before run to open a changed runtime file: https://github.com/yotamleo-org/Himmel/blob/main/scripts/evidence/verify.py
+echo "4. the fixed-sleep allowance of the launcher test files (the same on both sides)"
+allow="$(awk -F': *' '/^ *"scripts\/api-lane\/claude-api[^"\/]*\.test\.mjs": *[0-9]+,?$/ { sum += $2 + 0 } END { print sum + 0 }' scripts/lint/landmines/.oxlintrc.json)"
+echo "   allowance: $allow"
+[ "$allow" = 7 ] || fail "the launcher test files' fixed-sleep allowance is $allow, not 7"
+
+echo "5. the shell suite over fixture files, first each with one case, then one with none"
 mkdir -p "$work/fx/scripts/api-lane" || fail "no fixture folder"
 cp scripts/api-lane/test-claude-api.sh "$work/fx/scripts/api-lane/" || fail "no suite to copy"
 for name in judge-call claude-api claude-api-ledger claude-api-routing claude-api-chain bulk-call gemini-api openai-api station-fallback shift-spend; do
