@@ -17,7 +17,7 @@ kit=$sandbox/tree/scripts/handover/chief-kit
 mkdir -p "$kit" "$sandbox/bucket"
 ln -s "$src/lib" "$sandbox/tree/scripts/lib"
 cp "$src/handover/chief-kit/owe.sh" "$src/handover/chief-kit/proof_wake.py" "$kit/" || fail "no owe.sh at this ref"
-g() { git -C "$sandbox/tree" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false "$@"; }
+g() { git -C "$sandbox/tree" -c user.name=t -c user.email=t -c commit.gpgsign=false "$@"; }
 g init -q . || fail "no scratch repository"
 g commit -q --allow-empty -m merged || fail "no first commit"
 g commit -q --allow-empty -m local || fail "no second commit"
