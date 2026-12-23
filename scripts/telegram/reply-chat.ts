@@ -7,7 +7,7 @@ import { ROUTE_GROUPS, groupChat, type RouteGroup, type Routes } from "./routes"
 import { classify } from "./router";
 import { CODE_PLACEHOLDER, screenSudoCode, type SudoCodeScreen } from "./afk-sudo-route";
 
-export type ReplyChatMsg = { from: number; chat_id: number; text: string; ts?: number; sender_chat?: number; reply_to_message_id?: number; reply_to_bot?: boolean; reply_to_text?: string; message_id?: number; forwarded?: boolean; caption?: boolean };
+export type ReplyChatMsg = { from: number; chat_id: number; text: string; ts?: number; sender_chat?: number; reply_to_message_id?: number; reply_to_bot?: boolean; reply_to_text?: string; message_id?: number; forwarded?: boolean; caption?: boolean; image_path?: string; document_path?: string; document_name?: string; voice_path?: string };
 
 export function replyGroupOf(chat: number, access: Access | null, routes: Routes): RouteGroup | null {
   const policy = Object.prototype.hasOwnProperty.call(access?.groups ?? {}, String(chat)) ? access!.groups![String(chat)] : undefined;
@@ -15,10 +15,22 @@ export function replyGroupOf(chat: number, access: Access | null, routes: Routes
   return ROUTE_GROUPS.find((g) => routes.chats[g]?.state === "reply" && groupChat(routes.chats[g], access, g).chat === chat) ?? null;
 }
 
-export const isOperatorTyped = (access: Access | null, msg: ReplyChatMsg): boolean => {
+const isFromOperator = (access: Access | null, msg: ReplyChatMsg): boolean => {
   const op = operatorChatId(access);
-  return op !== null && msg.from === op && isAllowed(access, msg.from) && msg.forwarded === false && msg.caption === false && msg.sender_chat === undefined;
+  return op !== null && msg.from === op && isAllowed(access, msg.from) && msg.sender_chat === undefined;
 };
+
+export const isOperatorTyped = (access: Access | null, msg: ReplyChatMsg): boolean =>
+  isFromOperator(access, msg) && msg.forwarded === false && msg.caption === false;
+
+const FORWARD_NOTE = "⚠️ a forwarded message is not passed to a chief; nothing was sent. Type it, or record it yourself.";
+
+function mediaLine(msg: ReplyChatMsg, text: string): string {
+  if (!msg.caption) return text;
+  const path = msg.voice_path ?? msg.image_path ?? msg.document_path;
+  const kind = msg.voice_path || text.includes("[voice transcript") ? "voice" : msg.document_path || msg.document_name !== undefined ? "file" : "photo";
+  return `[${kind}${msg.message_id != null ? ` message_id=${msg.message_id}` : ""} ${path ? `path=${path}` : "not downloaded"}] ${text}`;
+}
 
 const CHIEF_ALIAS = /^chief:[A-Za-z0-9_.-]+$/i;
 
@@ -35,17 +47,27 @@ export type ReplyChatDeps = { root: string; access: () => Access | null; routes:
 
 export async function dispatchReplyChat(d: ReplyChatDeps, msg: ReplyChatMsg, group: RouteGroup): Promise<void> {
   const access = d.access();
-  if (!isOperatorTyped(access, msg)) { d.log(`[reply-chat] ${group}: a message not typed by the operator was ignored`); return; }
-  if (d.locked() || group === "go-grants") return;
+  if (!isFromOperator(access, msg)) { d.log(`[reply-chat] ${group}: a message not from the operator was ignored`); return; }
+  if (group === "go-grants") return;
   const reply: ConsoleReplyFn = (chat, text, name) => d.gate.reply(chat, text, name, msg.message_id);
   const say = async (text: string) => { try { await reply(msg.chat_id, text); } catch (e) { d.log(`[reply-chat] notice not delivered: ${e}`); } };
+  if (d.locked()) { await say("locked, reset at the station"); return; }
+  if (msg.forwarded !== false) { await say(FORWARD_NOTE); return; }
   if (staleConsoleCommand(msg.ts)) { await say("⚠️ stale, resend — nothing was queued."); return; }
   const route = classify(msg.text);
-  if (route.kind === "approve") { await routeApprove(msg, route, d.gate, { replyChat: true }); return; }
+  if (route.kind === "approve") {
+    if (msg.caption !== false) await say("⚠️ approve: it must be a typed message — nothing stored.");
+    else await routeApprove(msg, route, d.gate, { replyChat: true });
+    return;
+  }
   const screen = screenSudoCode(msg.text);
   if (screen.hold) { await say("⚠️ held: a line with a code in it never goes to a chief; nothing was sent. An afk-sudo approval goes in your private chat with the bot."); return; }
-  if (msg.text.trimStart().startsWith("/")) { await say("⚠️ a command does not run in a reply group; nothing was sent. Send it in your private chat with the bot."); return; }
-  await toRepliedOrDefault(d, withScreenedText(msg, screen), reply);
+  const sent = withScreenedText(msg, screen);
+  if (msg.text.trimStart().startsWith("/")) {
+    const command = classify(sent.text);
+    if (command.kind !== "console") { await say("⚠️ that command does not run in a reply group (only /chief does); nothing was sent. Send it in your private chat with the bot."); return; }
+    await routeToConsole(d.root, sent, { ...command, text: mediaLine(sent, command.text) }, reply);
+  } else await toRepliedOrDefault(d, { ...sent, text: mediaLine(sent, sent.text) }, reply);
   await sayRedacted(say, screen);
 }
 
@@ -61,16 +83,19 @@ async function toRepliedOrDefault(d: ReplyChatDeps, msg: ReplyChatMsg, reply: Co
 }
 
 export async function dispatchChiefInbox(d: ReplyChatDeps, msg: ReplyChatMsg): Promise<void> {
-  if (!isOperatorTyped(d.access(), msg) || d.locked()) return;
+  if (!isFromOperator(d.access(), msg)) return;
   const reply: ConsoleReplyFn = (chat, text, name) => d.gate.reply(chat, text, name, msg.message_id);
   const say = async (text: string) => { try { await reply(msg.chat_id, text); } catch (e) { d.log(`[chief-inbox] notice not delivered: ${e}`); } };
+  if (d.locked()) { await say("locked, reset at the station"); return; }
+  if (msg.forwarded !== false) { await say(FORWARD_NOTE); return; }
   if (staleConsoleCommand(msg.ts)) { await say("⚠️ stale, resend — nothing was queued."); return; }
   const screen = screenSudoCode(msg.text);
   if (screen.hold) { await say("⚠️ held: a line with a code in it never goes to a chief; nothing was sent."); return; }
   const sent = withScreenedText(msg, screen);
   const route = classify(sent.text);
-  if (route.kind === "console" || route.kind === "consoles") await routeToConsole(d.root, sent, route, reply);
-  else await toRepliedOrDefault(d, sent, reply);
+  if (route.kind === "consoles") await routeToConsole(d.root, sent, route, reply);
+  else if (route.kind === "console") await routeToConsole(d.root, sent, { ...route, text: mediaLine(sent, route.text) }, reply);
+  else await toRepliedOrDefault(d, { ...sent, text: mediaLine(sent, sent.text) }, reply);
   await sayRedacted(say, screen);
 }
 

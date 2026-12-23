@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readNewLines, readMeta, writeMeta, ensureSession, appendLine, sessionDir } from "./bus";
 import type { BridgeSpawn, PermissionMode } from "./run";
-import { ingestUpdates, repairThenIngest, loadOffset, handleInbound, handleAutoCommand, replyViaOutbox, sendFileViaOutbox, runAndSettle, reconcile, flushOutboxes, isRetryDue, peekPending, commitPending, makeRunFn, makeAllow, makeDispatcher, makeFetchVoice, sweepStuckRunning, signalTyping, guarded, deliverAllPending, sweepAttachments, resolveRetentionMs, noticeText, parseBridgeEnv, loadBridgeEnv, bridgeEnvOrigin, makeRestart, makeBurstCoalescer, intervalEnvMs, windowEnvMs, handleBatch, ingestBatch, getUpdatesBackoffMs, shouldAlertOutage, OUTAGE_ALERT_AFTER_MS, parseModelTag, hasReadOnlyFloor, mentionsBot, loadPluginProfilesModule, removePluginProfilesTempDirs, inboundToDelivered, flushMonitor, startFlushTimers, startMonitoringCheck, monitorDownAfterMs, makeMonitorSend, checkMonitoring, type FetchImageFn } from "./poller";
+import { ingestUpdates, repairThenIngest, loadOffset, handleInbound, handleAutoCommand, replyViaOutbox, sendFileViaOutbox, runAndSettle, reconcile, flushOutboxes, isRetryDue, peekPending, commitPending, makeRunFn, makeAllow, makeDispatcher, makeFetchVoice, sweepStuckRunning, signalTyping, guarded, deliverAllPending, sweepAttachments, resolveRetentionMs, noticeText, parseBridgeEnv, loadBridgeEnv, bridgeEnvOrigin, makeRestart, makeBurstCoalescer, intervalEnvMs, windowEnvMs, handleBatch, ingestBatch, getUpdatesBackoffMs, shouldAlertOutage, OUTAGE_ALERT_AFTER_MS, parseModelTag, hasReadOnlyFloor, mentionsBot, loadPluginProfilesModule, removePluginProfilesTempDirs, inboundToDelivered, flushMonitor, startFlushTimers, startMonitoringCheck, monitorDownAfterMs, makeMonitorSend, checkMonitoring, makeMark, makeDrain, SEEN_REACTION, UNSUPPORTED_NOTE, type FetchImageFn } from "./poller";
 import { readFile, writeFile, mkdir, utimes } from "node:fs/promises";
 import { GROUP_ANONYMOUS_BOT_ID, isAllowed, isOperatorIdentity, vaultForChat } from "./gate";
 import { describeEnabledOps, KNOWN_OPS } from "./auto-action";
@@ -1793,7 +1793,7 @@ test("makeFetchVoice success: returns transcript, dest keyed by update_id + real
   const dests: string[] = [];
   const { deps, failed } = voiceDeps({ download: async (_fp, dest) => { dests.push(dest); return true; } });
   const fv = makeFetchVoice(deps);
-  expect(await fv("f", 30, 7)).toBe("hello");
+  expect(await fv("f", 30, 7)).toEqual({ transcript: "hello", path: expect.stringContaining("30.oga") });
   expect(failed.length).toBe(0);
   expect(dests[0].endsWith("30.oga")).toBe(true);
 });
@@ -1897,16 +1897,17 @@ test("a batch of N photos does not delay getUpdates by N × file-fetch timeout (
   expect(lines.length).toBe(3);
 });
 
-test("makeFetchVoice: oga source file is unlinked after successful transcription (no dead-weight audio)", async () => {
+test("makeFetchVoice: the audio is kept after a successful transcription, so the chief line can name it", async () => {
   const unlinked: string[] = [];
   const { deps } = voiceDeps({
+    download: async (_fp, dest) => { writeFileSync(dest, "x"); return true; },
     transcribe: async (p: string) => { unlinked.push(p); return "hello"; },
   });
   const fv = makeFetchVoice(deps);
   const result = await fv("f", 40, 7);
-  expect(result).toBe("hello");
-  expect(unlinked[0]).toMatch(/40/);
-  expect(unlinked[0]).toMatch(/\.oga$/);
+  expect(result).toEqual({ transcript: "hello", path: unlinked[0] });
+  expect(unlinked[0]).toMatch(/40\.oga$/);
+  expect(existsSync(unlinked[0])).toBe(true);
 });
 
 test("ingest voice with caption: caption + [voice transcript unavailable] forwarded when transcription fails", async () => {
@@ -4266,4 +4267,100 @@ test("RI1: routeInbound hands a plain message to inbound, and a /brake or /kill 
   }
   expect(seen).toEqual(["hello", "/brake", "/kill now"]);
   expect(typeof lockedNow).toBe("function");
+});
+
+const markFixture = () => {
+  const reacted: [number, number, string][] = [], said: string[] = [];
+  const mark = makeMark({
+    allow: (from) => from === 7, operator: () => 7, chiefChat: (chat) => chat !== -99,
+    react: async (chat, id, emoji) => { reacted.push([chat, id, emoji]); },
+    say: async (_chat, text) => { said.push(text); },
+  });
+  return { mark, reacted, said };
+};
+const fromOp = (over: object) => ({ chat: { id: 7 }, from: { id: 7 }, message_id: 5, ...over });
+
+test("the operator's text, voice, photo and file are marked; nobody else's and no other chat's", () => {
+  const { mark, reacted, said } = markFixture();
+  for (const [i, over] of [{ text: "a" }, { voice: {} }, { photo: [{}] }, { document: {} }].entries()) mark(fromOp({ ...over, message_id: i + 1 }));
+  mark(fromOp({ text: "a", from: { id: 8 } }));
+  mark(fromOp({ text: "a", chat: { id: -99 } }));
+  mark(fromOp({ text: "a", sender_chat: { id: 7 } }));
+  mark(fromOp({ new_chat_title: "x" }));
+  expect(reacted).toEqual([1, 2, 3, 4].map((id) => [7, id, SEEN_REACTION]));
+  expect(said).toEqual([]);
+});
+
+test("a kind of message the bridge cannot pass on gets one plain line, never silence", () => {
+  const { mark, reacted, said } = markFixture();
+  mark(fromOp({ video_note: {} }));
+  mark(fromOp({ sticker: {} }));
+  expect(said).toEqual([UNSUPPORTED_NOTE, UNSUPPORTED_NOTE]);
+  expect(reacted).toEqual([]);
+});
+
+test("every message of a batch is marked before the first transcription starts", async () => {
+  const r = root(), order: string[] = [];
+  const up = (update_id: number, over: object) => ({ update_id, message: { chat: { id: 7 }, from: { id: 7 }, message_id: update_id, ...over } });
+  await ingestUpdates(r, [up(1, { voice: { file_id: "v" } }), up(2, { text: "next" })], () => true, undefined,
+    async () => { order.push("transcribe"); return { transcript: "hi", path: "/att/1.oga" }; }, undefined, undefined, (m) => order.push(`mark ${m.message_id}`));
+  expect(order).toEqual(["mark 1", "mark 2", "transcribe"]);
+});
+
+test("voice, photo and file records carry message id and reply-to, and a voice record its audio path", async () => {
+  const r = root();
+  const up = (update_id: number, over: object) => ({ update_id, message: { chat: { id: 7 }, from: { id: 7 }, message_id: update_id + 100, reply_to_message: { message_id: 44 }, ...over } });
+  await ingestUpdates(r, [up(1, { voice: { file_id: "v" } }), up(2, { photo: [{ file_id: "p" }] }), up(3, { document: { file_id: "d", file_name: "a.pdf" } })], () => true,
+    async () => "/att/2.jpg", async () => ({ transcript: "hi", path: "/att/1.oga" }), async () => "/att/3.pdf");
+  const recs = readFileSync(join(r, "inbound.jsonl"), "utf8").trim().split("\n").map((l) => inboundToDelivered(JSON.parse(l)));
+  expect(recs.map((x) => [x.message_id, x.reply_to_message_id, x.caption, x.voice_path ?? x.image_path ?? x.document_path])).toEqual([
+    [101, 44, true, "/att/1.oga"], [102, 44, true, "/att/2.jpg"], [103, 44, true, "/att/3.pdf"],
+  ]);
+});
+
+test("a media reply to a sudo prompt reaches the code gates with no reply-to, as before; a typed one keeps it", async () => {
+  for (const [caption, expected] of [[true, undefined], [false, 44]] as const) {
+    const seen: (number | undefined)[] = [];
+    const gate = (m: { reply_to_message_id?: number }) => { seen.push(m.reply_to_message_id); return true; };
+    await handleInbound(root(), { from: 7, chat_id: 7, text: "x", caption, forwarded: false, reply_to_message_id: 44 }, async () => {}, { enabledOps: new Set(), authorize: () => true, fire: () => {}, afkSudo: gate });
+    expect(seen).toEqual([expected]);
+  }
+});
+
+const react = (ok: boolean, calls: unknown[]) => ({ allowed: (chat: number) => chat === 7, send: async (...a: [number, number, string]) => { calls.push(a); return ok; } });
+
+test("a reaction row changes the mark and sends no text; a bad or foreign one is dropped and blocks nothing", async () => {
+  const r = root(), calls: unknown[] = [], texts: string[] = [];
+  await replyViaOutbox(r, 7, "first");
+  await writeMeta(r, "__chat__", { chat_id: 7, status: "idle", last_run_pid: null, last_run_at: null, task_name: null, retry_at: null });
+  for (const row of [{ reaction: "👌", chat: 7, message_id: 5 }, { reaction: "👌", chat: 999, message_id: 5 }, { reaction: 3, chat: 7, message_id: 5 }, { text: "last" }]) await appendOutboxLine(r, 7, row);
+  await flushOutboxes(r, async (_c, text) => { texts.push(text); }, undefined, undefined, react(true, calls));
+  expect(calls).toEqual([[7, 5, "👌"]]);
+  expect(texts).toEqual(["first", "last"]);
+});
+
+test("a chat that refuses the reaction gets one short line instead, once", async () => {
+  const r = root(), calls: unknown[] = [], texts: [string, number | undefined][] = [];
+  await appendOutboxLine(r, 7, { reaction: "👌", chat: 7, message_id: 5 });
+  await writeMeta(r, "__chat__", { chat_id: 7, status: "idle", last_run_pid: null, last_run_at: null, task_name: null, retry_at: null });
+  const send = async (_c: number, text: string, replyTo?: number) => { texts.push([text, replyTo]); };
+  await flushOutboxes(r, send, undefined, undefined, react(false, calls));
+  await flushOutboxes(r, send, undefined, undefined, react(false, calls));
+  expect(texts).toEqual([["👌 read", 5]]);
+});
+
+test("the drain never overlaps itself, and a kick during a pass runs one more pass", async () => {
+  let release = () => {}, running = 0, passes = 0, most = 0;
+  const drain = makeDrain(async () => {
+    most = Math.max(most, ++running);
+    passes++;
+    if (passes === 1) await new Promise<void>((done) => { release = done; });
+    running--;
+  });
+  const drained = drain.kick();
+  void drain.kick(); void drain.kick();
+  expect(drain.busy()).toBe(true);
+  release();
+  await drained;
+  expect([passes, most, drain.busy()]).toEqual([2, 1, false]);
 });

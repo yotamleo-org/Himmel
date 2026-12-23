@@ -12,7 +12,7 @@ import { dispatchReplyChat, dispatchChiefInbox, dispatchClip, refuseProfile, rep
 import { archiveOldContext, capNote, contextBlock, forwardPath, loadProfiles, profileFor, recordTurns, takeForwards, UNPROFILED_TURNS, type Profile, type Turn } from "./profiles";
 import { dispatchAutoAction, describeEnabledOps, KNOWN_OPS, CONFIRM_OPS, BREAK_GLASS_OPS, appendAuditLine, type RunScriptFn, type AuditFields } from "./auto-action";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { getUpdates, getMe, sendMessage, sendDocument, sendChatAction, answerCallbackQuery, getFile, downloadFile, redactChatId } from "./telegram-api";
+import { getUpdates, getMe, sendMessage, sendDocument, sendChatAction, answerCallbackQuery, getFile, downloadFile, redactChatId, setMessageReaction } from "./telegram-api";
 import { installTimestampedLogging } from "./log-timestamp";
 import { lockdownEnabled } from "./lockdown";
 import { cwdForChat, isAllowed, isGroupAllowed, isOperatorIdentity, loadAccess, operatorChatId, requireMentionForChat, vaultForChat, type Access } from "./gate";
@@ -31,12 +31,12 @@ const logRedacted = (msg: string): void => console.error(redactGroupIds(msg));
 
 const RETRY_MS = Number(process.env.TELEGRAM_RETRY_MS ?? 15 * 60 * 1000);
 
-export type Inbound = { from: number; chat_id: number; text: string; ts: number; update_id: number; sender_chat?: number; reply_to_message_id?: number; reply_to_bot?: boolean; reply_to_text?: string; message_id?: number; forwarded: boolean; caption: boolean; image_path?: string; document_path?: string; document_name?: string };
+export type Inbound = { from: number; chat_id: number; text: string; ts: number; update_id: number; sender_chat?: number; reply_to_message_id?: number; reply_to_bot?: boolean; reply_to_text?: string; message_id?: number; forwarded: boolean; caption: boolean; image_path?: string; document_path?: string; document_name?: string; voice_path?: string };
 export type AllowFn = (fromId: number, chatId: number) => boolean;
 export type FetchImageFn = (file_id: string, update_id: number) => Promise<string | null>;
 export type FetchDocFn = (file_id: string, update_id: number, file_name: string) => Promise<string | null>;
 export type NotifyDocFailFn = (chatId: number, name: string) => Promise<void>;
-export type FetchVoiceFn = (file_id: string, update_id: number, chat_id: number) => Promise<string | null>;
+export type FetchVoiceFn = (file_id: string, update_id: number, chat_id: number) => Promise<string | { transcript: string; path: string } | null>;
 
 export function makeFetchVoice(deps: {
   getFile: (file_id: string) => Promise<string | null>;
@@ -58,10 +58,11 @@ export function makeFetchVoice(deps: {
       const dest = join(deps.attachmentsDir, `${update_id}${safeExt(fp, ".oga")}`);
       if (!(await deps.download(fp, dest))) return fail();
       const transcript = (await deps.transcribe(dest))?.trim() || null;
+      if (transcript) return { transcript, path: dest };
       await unlink(dest).catch((e: NodeJS.ErrnoException) => {
         if (e.code !== "ENOENT") console.error(`[poller] oga cleanup failed for ${dest}: ${e.code ?? e}`);
       });
-      return transcript ?? fail();
+      return fail();
     } catch (e) {
       console.error(`[poller] voice pipeline threw for update ${update_id}: ${e}`);
       return fail();
@@ -121,15 +122,22 @@ function acceptMessage(u: any, allow: AllowFn): MsgCtx | null {
   return { u, m, chatId, fromId, senderChat, photo, voice, doc, caption, forwarded };
 }
 
-function baseRecord(c: MsgCtx, text: string, caption: boolean, extra: object = {}, tail: object = {}): Inbound {
-  return { from: c.fromId, chat_id: c.chatId, text, ts: c.m.date ?? 0, update_id: c.u.update_id, ...extra, forwarded: c.forwarded, caption, ...(c.senderChat != null ? { sender_chat: c.senderChat } : {}), ...tail };
+function baseRecord(c: MsgCtx, text: string, caption: boolean, extra: object = {}): Inbound {
+  const { m } = c, replyText = replyToBotText(m);
+  return { from: c.fromId, chat_id: c.chatId, text, ts: m.date ?? 0, update_id: c.u.update_id, ...extra, forwarded: c.forwarded, caption, ...(c.senderChat != null ? { sender_chat: c.senderChat } : {}),
+    ...(Number.isSafeInteger(m.message_id) && m.message_id > 0 ? { message_id: m.message_id } : {}),
+    ...(Number.isSafeInteger(m.reply_to_message?.message_id) && m.reply_to_message.message_id > 0 ? { reply_to_message_id: m.reply_to_message.message_id } : {}),
+    ...(m.reply_to_message?.from?.is_bot === true ? { reply_to_bot: true } : {}),
+    ...(replyText ? { reply_to_text: replyText } : {}),
+  };
 }
 
 async function voiceRecord(c: MsgCtx, fetchVoice?: FetchVoiceFn): Promise<Inbound | null> {
   if (!fetchVoice) return null;
-  let transcript: string | null = null;
-  try { transcript = await fetchVoice(c.voice.file_id, c.u.update_id, c.chatId); }
+  let heard: Awaited<ReturnType<FetchVoiceFn>> = null;
+  try { heard = await fetchVoice(c.voice.file_id, c.u.update_id, c.chatId); }
   catch (e) { console.error(`[poller] voice transcription failed for update ${c.u.update_id}: ${e}`); }
+  const transcript = typeof heard === "string" ? heard : heard?.transcript;
   let text: string;
   if (!transcript) {
     if (!c.caption) return null;
@@ -137,7 +145,7 @@ async function voiceRecord(c: MsgCtx, fetchVoice?: FetchVoiceFn): Promise<Inboun
   } else {
     text = (c.caption ? c.caption + "\n" : "") + "[voice transcript] " + transcript;
   }
-  return baseRecord(c, text, true);
+  return baseRecord(c, text, true, typeof heard === "object" && heard ? { voice_path: heard.path } : {});
 }
 
 function documentMedia(c: MsgCtx, fetchDoc: FetchDocFn, notifyDocFail?: NotifyDocFailFn): PendingMedia {
@@ -165,13 +173,7 @@ function plainRecord(c: MsgCtx): Inbound {
   const text = photo ? (c.caption || "[photo]")
              : doc ? (c.caption || `[document: ${typeof doc.file_name === "string" ? doc.file_name : "file"}]`)
              : m.text;
-  const replyText = replyToBotText(m);
-  return baseRecord(c, text, !!(photo || doc), {}, {
-    ...(Number.isSafeInteger(m.message_id) && m.message_id > 0 ? { message_id: m.message_id } : {}),
-    ...(Number.isSafeInteger(m.reply_to_message?.message_id) && m.reply_to_message.message_id > 0 ? { reply_to_message_id: m.reply_to_message.message_id } : {}),
-    ...(m.reply_to_message?.from?.is_bot === true ? { reply_to_bot: true } : {}),
-    ...(replyText ? { reply_to_text: replyText } : {}),
-  });
+  return baseRecord(c, text, !!(photo || doc));
 }
 
 const REPLY_TEXT_MAX = 200;
@@ -195,14 +197,32 @@ async function flushPendingMedia(root: string, pendingMedia: PendingMedia[]): Pr
   }
 }
 
-export async function ingestUpdates(root: string, updates: any[], allow: AllowFn = () => true, fetchImage?: FetchImageFn, fetchVoice?: FetchVoiceFn, fetchDoc?: FetchDocFn, notifyDocFail?: NotifyDocFailFn): Promise<void> {
+export type IngestMark = (m: any) => void;
+export const SEEN_REACTION = "👀";
+export const UNSUPPORTED_NOTE = "⚠️ this kind of message is not passed on; send it as text, voice, photo or file.";
+
+export function makeMark(d: { allow: AllowFn; operator: () => number | null; chiefChat: (chat: number) => boolean; react: (chat: number, messageId: number, emoji: string) => Promise<unknown>; say: (chat: number, text: string, replyTo: number) => Promise<unknown> }): IngestMark {
+  return (m) => {
+    const chat = m?.chat?.id, id = m?.message_id, from = m?.from?.id;
+    if (!Number.isSafeInteger(chat) || !Number.isSafeInteger(id) || id <= 0) return;
+    if (from !== d.operator() || m.sender_chat !== undefined || m.is_automatic_forward === true || !d.allow(from, chat) || !d.chiefChat(chat)) return;
+    const carried = (typeof m.text === "string" && m.text.trim() !== "") || m.photo || m.voice || m.audio || m.document;
+    const refused = !carried && (m.video || m.video_note || m.sticker || m.location || m.contact || m.poll || m.dice);
+    if (!carried && !refused) return;
+    const sent = refused ? d.say(chat, UNSUPPORTED_NOTE, id) : d.react(chat, id, SEEN_REACTION);
+    void sent.catch((e) => logRedacted(`[poller] mark not sent for chat ${redactChatId(chat)}: ${e}`));
+  };
+}
+
+export async function ingestUpdates(root: string, updates: any[], allow: AllowFn = () => true, fetchImage?: FetchImageFn, fetchVoice?: FetchVoiceFn, fetchDoc?: FetchDocFn, notifyDocFail?: NotifyDocFailFn, mark?: IngestMark): Promise<void> {
   await mkdir(root, { recursive: true, mode: 0o700 });
   const offset = await loadOffset(root);
   let maxId = offset - 1;
   const ready: Inbound[] = [];
   const pendingMedia: PendingMedia[] = [];
-  for (const u of updates) {
-    if (typeof u.update_id !== "number" || u.update_id < offset) continue;
+  const fresh = updates.filter((u) => typeof u.update_id === "number" && u.update_id >= offset);
+  if (mark) for (const u of fresh) mark(u.message ?? u.channel_post);
+  for (const u of fresh) {
     maxId = Math.max(maxId, u.update_id);
     const c = acceptMessage(u, allow);
     if (!c) continue;
@@ -220,13 +240,13 @@ export async function ingestUpdates(root: string, updates: any[], allow: AllowFn
   if (maxId >= offset) await saveOffset(root, maxId + 1);
 }
 
-export async function repairThenIngest(root: string, updates: any[], allow: AllowFn, fetchImage?: FetchImageFn, fetchVoice?: FetchVoiceFn, fetchDoc?: FetchDocFn, notifyDocFail?: NotifyDocFailFn, onCursorReset?: OnCursorReset): Promise<void> {
+export async function repairThenIngest(root: string, updates: any[], allow: AllowFn, fetchImage?: FetchImageFn, fetchVoice?: FetchVoiceFn, fetchDoc?: FetchDocFn, notifyDocFail?: NotifyDocFailFn, onCursorReset?: OnCursorReset, mark?: IngestMark): Promise<void> {
   await repairCursorBeyondEof(join(root, "inbound.jsonl"), join(root, "inbound.jsonl.cursor"), onCursorReset);
   await rotateConsumedLedger(join(root, "inbound.jsonl"), join(root, "inbound.jsonl.cursor"));
-  await ingestUpdates(root, updates, allow, fetchImage, fetchVoice, fetchDoc, notifyDocFail);
+  await ingestUpdates(root, updates, allow, fetchImage, fetchVoice, fetchDoc, notifyDocFail, mark);
 }
 
-export type DeliveredMsg = { from: number; chat_id: number; text: string; ts?: number; sender_chat?: number; reply_to_message_id?: number; reply_to_bot?: boolean; reply_to_text?: string; message_id?: number; forwarded?: boolean; caption?: boolean; image_path?: string; document_path?: string; document_name?: string; update_id?: number };
+export type DeliveredMsg = { from: number; chat_id: number; text: string; ts?: number; sender_chat?: number; reply_to_message_id?: number; reply_to_bot?: boolean; reply_to_text?: string; message_id?: number; forwarded?: boolean; caption?: boolean; image_path?: string; document_path?: string; document_name?: string; voice_path?: string; update_id?: number };
 
 async function inboxHasUpdate(inboxFile: string, updateId: number | undefined, tailBytes?: number): Promise<boolean> {
   if (typeof updateId !== "number") return false;
@@ -271,8 +291,11 @@ export type OperatorFn = (fromId: number, chatId: number, senderChatId?: number)
 
 export type AutoFire = (msg: DeliveredMsg, route: Extract<Route, { kind: "auto" }>) => void;
 export type AutoGate = { enabledOps: Set<string>; authorize: (from: number, chat_id: number) => boolean; fire: AutoFire; afkSudo?: (msg: DeliveredMsg) => boolean; configRestore?: (msg: DeliveredMsg) => boolean; peerReply?: (msg: DeliveredMsg) => Promise<boolean> };
-const mfaRouteConsumed = (root: string, auto: AutoGate | undefined, msg: DeliveredMsg): boolean =>
-  !lockedNow(root) && (auto?.afkSudo?.(msg) === true || auto?.configRestore?.(msg) === true);
+const mfaRouteConsumed = (root: string, auto: AutoGate | undefined, msg: DeliveredMsg): boolean => {
+  if (lockedNow(root)) return false;
+  const gated = msg.caption === true ? { ...msg, reply_to_message_id: undefined, reply_to_bot: undefined, reply_to_text: undefined } : msg;
+  return auto?.afkSudo?.(gated) === true || auto?.configRestore?.(gated) === true;
+};
 const takenBeforeRouting = async (root: string, auto: AutoGate | undefined, msg: DeliveredMsg, consoleRoute?: ConsoleRouteGate): Promise<boolean> => {
   if (mfaRouteConsumed(root, auto, msg)) { await noteHeldChiefReply(root, msg, consoleRoute); return true; }
   return (await auto?.peerReply?.(msg)) === true;
@@ -343,7 +366,7 @@ export function mentionsBot(text: string, botUsername: string): boolean {
   return bare.test(text) || cmd.test(text);
 }
 
-export const inboundToDelivered = (i: Inbound): DeliveredMsg => ({ from: i.from, chat_id: i.chat_id, text: i.text, ts: i.ts, sender_chat: i.sender_chat, reply_to_message_id: i.reply_to_message_id, reply_to_bot: i.reply_to_bot, reply_to_text: i.reply_to_text, message_id: i.message_id, forwarded: i.forwarded, caption: i.caption, image_path: i.image_path, document_path: i.document_path, document_name: i.document_name, update_id: i.update_id });
+export const inboundToDelivered = (i: Inbound): DeliveredMsg => ({ from: i.from, chat_id: i.chat_id, text: i.text, ts: i.ts, sender_chat: i.sender_chat, reply_to_message_id: i.reply_to_message_id, reply_to_bot: i.reply_to_bot, reply_to_text: i.reply_to_text, message_id: i.message_id, forwarded: i.forwarded, caption: i.caption, image_path: i.image_path, document_path: i.document_path, document_name: i.document_name, voice_path: i.voice_path, update_id: i.update_id });
 
 export const afkTapUnlessLocked = <T>(root: string, tap: (t: T) => boolean) => (t: T): boolean => !lockedNow(root) && tap(t);
 
@@ -759,7 +782,8 @@ async function queueGroupFallback(root: string, out: { text?: string; fallback_c
 
 const GROUP_SEND_TRIES = 3;
 type GroupOut = { text?: string; kind?: unknown; console?: string; reply_to_message_id?: number; markup?: object; format?: boolean; fallback_chat?: unknown; fallback_group?: unknown; fallback_console?: unknown };
-async function sendRerouted(root: string, chat: number, out: GroupOut, send: SendFn, sleep: (ms: number) => Promise<void>): Promise<void | number> {
+async function sendRerouted(root: string, chat: number, out: GroupOut, send: SendFn, sleep: (ms: number) => Promise<void>, react?: ReactDeps): Promise<void | number> {
+  if ("reaction" in out) return sendReaction(out, send, react);
   const dm = out.fallback_chat;
   if (typeof dm !== "number" || !Number.isSafeInteger(dm) || dm <= 0) return send(chat, out.text ?? "", out.reply_to_message_id, out.markup, out.format === true);
   let cause = "";
@@ -780,7 +804,19 @@ async function sendRerouted(root: string, chat: number, out: GroupOut, send: Sen
   return undefined;
 }
 
-export async function flushOutboxes(root: string, send: SendFn, sendDoc?: SendDocFn, sleep: (ms: number) => Promise<void> = (ms) => Bun.sleep(ms)): Promise<void> {
+export type ReactDeps = { allowed: (chat: number) => boolean; send: (chat: number, messageId: number, emoji: string) => Promise<boolean> };
+async function sendReaction(row: { reaction?: unknown; chat?: unknown; message_id?: unknown }, send: SendFn, react?: ReactDeps): Promise<void> {
+  const { reaction: emoji, chat, message_id: id } = row;
+  if (typeof emoji !== "string" || !emoji || emoji.length > 16 || typeof chat !== "number" || !Number.isSafeInteger(chat) || typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0 || !react?.allowed(chat)) {
+    logRedacted("[poller] a reaction row was dropped: malformed, or its chat is not one the bridge allows");
+    return;
+  }
+  try {
+    if (!await react.send(chat, id, emoji)) await send(chat, `${emoji} read`, id);
+  } catch (e) { logRedacted(`[poller] reaction not sent for chat ${redactChatId(chat)}: ${e}`); }
+}
+
+export async function flushOutboxes(root: string, send: SendFn, sendDoc?: SendDocFn, sleep: (ms: number) => Promise<void> = (ms) => Bun.sleep(ms), react?: ReactDeps): Promise<void> {
   let names: string[] = [];
   try { names = await readdir(join(root, "sessions")); } catch { return; }
   for (const s of names) {
@@ -848,7 +884,7 @@ export async function flushOutboxes(root: string, send: SendFn, sendDoc?: SendDo
               if (!ok) await send(meta.chat_id, `⚠️ couldn't send the file ${basename(out.document_path)} — it may be outside the send folder, missing, over 50 MB, changed since send-file queued it, sent from a group, or refused by Telegram.`);
             }
           } else if (out) {
-            const messageId = await sendRerouted(root, meta.chat_id, out, send, sleep);
+            const messageId = await sendRerouted(root, meta.chat_id, out, send, sleep, react);
             if (typeof messageId === "number") await rememberSent(root, meta.chat_id, messageId, { console: out.console, kind: typeof out.kind === "string" ? out.kind : undefined, text: out.text ?? "" });
             await queueGroupFallback(root, out, messageId);
           }
@@ -918,6 +954,21 @@ export function guarded(task: () => Promise<void>): () => void {
     if (inFlight) return;
     inFlight = true;
     task().catch((e) => { console.error("[poller] guarded task failed: " + e); }).finally(() => { inFlight = false; });
+  };
+}
+
+export function makeDrain(task: () => Promise<void>): { kick: () => Promise<void>; busy: () => boolean } {
+  let busy = false, again = false, current = Promise.resolve();
+  const run = async () => {
+    do {
+      again = false;
+      try { await task(); } catch (e) { logRedacted("[poller] inbound drain failed: " + e); }
+    } while (again);
+    busy = false;
+  };
+  return {
+    kick: () => { if (busy) again = true; else { busy = true; current = run(); } return current; },
+    busy: () => busy,
   };
 }
 
@@ -1655,8 +1706,8 @@ export function startMonitoringCheck(d: { check: () => ReturnType<typeof checkMo
   run();
 }
 
-export function startFlushTimers(d: { root: string; send: SendFn; sendDoc?: SendDocFn; flushMs: number; monitorMs: number; monitor: () => MonitorCfg | null; now?: () => number }): () => void {
-  const outboxTick = guarded(() => flushOutboxes(d.root, d.send, d.sendDoc));
+export function startFlushTimers(d: { root: string; send: SendFn; sendDoc?: SendDocFn; flushMs: number; monitorMs: number; monitor: () => MonitorCfg | null; now?: () => number; react?: ReactDeps }): () => void {
+  const outboxTick = guarded(() => flushOutboxes(d.root, d.send, d.sendDoc, undefined, d.react));
   const flushTimer = setInterval(outboxTick, d.flushMs); // t13b-ok: the outbox flush timer in the existing poller process, no new service
   const monitorTimer = setInterval(guarded(async () => { const m = d.monitor(); if (m) await flushMonitor(d.root, m.send, (d.now ?? Date.now)(), m); }), d.monitorMs); // t13b-ok: the monitoring flush's own timer in the existing poller process, no new service
   for (const t of [flushTimer, monitorTimer]) if (typeof t.unref === "function") t.unref();
@@ -1859,7 +1910,11 @@ export async function main(): Promise<void> {
   const FLUSH_MS = intervalEnvMs(process.env.TELEGRAM_FLUSH_MS, 1000);
   const MONITOR_FLUSH_MS = 3000;
   let monitorCfg: MonitorCfg | null = null;
-  startFlushTimers({ root, send, sendDoc: makeSendDoc(token, root, operatorChat, undefined, undefined, () => groupChat(readRoutes().chats["spec-copy"], access, "spec-copy").chat), flushMs: FLUSH_MS, monitorMs: MONITOR_FLUSH_MS, monitor: () => monitorCfg });
+  const react = (chat: number, messageId: number, emoji: string) => setMessageReaction(token, chat, messageId, emoji);
+  const allowedChat = (chat: number) => chat > 0 ? isAllowed(access, chat) : Object.prototype.hasOwnProperty.call(access.groups ?? {}, String(chat));
+  const mark = makeMark({ allow, operator: () => operatorChatId(access), react, say: (chat, text, replyTo) => send(chat, text, replyTo),
+    chiefChat: (chat) => chat > 0 || replyGroupOf(chat, access, readRoutes()) !== null || ["chief-inbox", "clip"].includes(profileOf(chat)?.handler ?? "") });
+  startFlushTimers({ root, react: { allowed: allowedChat, send: react }, send, sendDoc: makeSendDoc(token, root, operatorChat, undefined, undefined, () => groupChat(readRoutes().chats["spec-copy"], access, "spec-copy").chat), flushMs: FLUSH_MS, monitorMs: MONITOR_FLUSH_MS, monitor: () => monitorCfg });
   startMonitoringCheck({ check: () => checkMonitoring(bridgeEnv), apply: (m) => { monitorCfg = { send: m.send, reason: m.reason, operatorChat }; } });
   const HEARTBEAT_STALE_MS = intervalEnvMs(process.env.TELEGRAM_HEARTBEAT_STALE_MS, DEFAULT_STALE_MS);
   const HEARTBEAT_CHECK_MS = intervalEnvMs(process.env.TELEGRAM_HEARTBEAT_CHECK_MS, 60_000);
@@ -1869,6 +1924,24 @@ export async function main(): Promise<void> {
   if (typeof heartbeatTimer.unref === "function") heartbeatTimer.unref();
   const configWatchTimer = setInterval(guarded(() => runConfigWatch(logRedacted)), 60_000); // t13b-ok: unref'd periodic check in the existing poller process, no new service
   if (typeof configWatchTimer.unref === "function") configWatchTimer.unref();
+  const drain = makeDrain(async () => {
+    const notifiedChats = new Set<number>();
+    await ingestBatch(
+      root,
+      (i) => routeInbound(inboundToDelivered(i), chatRoutes, (m) => handleInbound(root, m, coalesce, autoGate, undefined, (from, chat_id, sender_chat) => isOperatorIdentity(access, from, chat_id, sender_chat), (chatId, text) => sendMessage(token, chatId, text).then(() => undefined), requireMentionFor, botUsername, consoleGate)),
+      (i) => {
+        if (notifiedChats.has(i.chat_id)) {
+          logRedacted(`[poller] drop notice suppressed (chat already notified this batch) for update ${i.update_id} chat ${redactChatId(i.chat_id)}`);
+          return;
+        }
+        notifiedChats.add(i.chat_id);
+        void sendMessage(token, i.chat_id, `⚠️ Your last message could not be queued (update ${i.update_id}) and was NOT answered — please resend. Details in supervisor.log.`)
+          .then((ok) => { if (!ok) logRedacted(`[poller] drop notice UNDELIVERED for update ${i.update_id} chat ${redactChatId(i.chat_id)} — this log is now the only record of the drop`); })
+          .catch((e) => { console.error(`[poller] drop notice threw for update ${i.update_id}: ${e}`); });
+      },
+      onCursorReset,
+    );
+  });
   let pollFails = 0;
   let outageStartedAt: number | null = null;
   let lastOutageAlertAt: number | null = null;
@@ -1897,23 +1970,9 @@ export async function main(): Promise<void> {
       continue;
     }
     dispatchAfkCallbacks(updates, afkTapUnlessLocked(root, (t) => afkTap(t) || chiefTap(t)));
-    await repairThenIngest(root, updates, allow, fetchImage, fetchVoice, fetchDoc, notifyDocFail, onCursorReset);
-    const notifiedChats = new Set<number>();
-    await ingestBatch(
-      root,
-      (i) => routeInbound(inboundToDelivered(i), chatRoutes, (m) => handleInbound(root, m, coalesce, autoGate, undefined, (from, chat_id, sender_chat) => isOperatorIdentity(access, from, chat_id, sender_chat), (chatId, text) => sendMessage(token, chatId, text).then(() => undefined), requireMentionFor, botUsername, consoleGate)),
-      (i) => {
-        if (notifiedChats.has(i.chat_id)) {
-          logRedacted(`[poller] drop notice suppressed (chat already notified this batch) for update ${i.update_id} chat ${redactChatId(i.chat_id)}`);
-          return;
-        }
-        notifiedChats.add(i.chat_id);
-        void sendMessage(token, i.chat_id, `⚠️ Your last message could not be queued (update ${i.update_id}) and was NOT answered — please resend. Details in supervisor.log.`)
-          .then((ok) => { if (!ok) logRedacted(`[poller] drop notice UNDELIVERED for update ${i.update_id} chat ${redactChatId(i.chat_id)} — this log is now the only record of the drop`); })
-          .catch((e) => { console.error(`[poller] drop notice threw for update ${i.update_id}: ${e}`); });
-      },
-      onCursorReset,
-    );
+    if (drain.busy()) await ingestUpdates(root, updates, allow, fetchImage, fetchVoice, fetchDoc, notifyDocFail, mark);
+    else await repairThenIngest(root, updates, allow, fetchImage, fetchVoice, fetchDoc, notifyDocFail, onCursorReset, mark);
+    void drain.kick();
     await deliverAllPending(root, dispatch, new Date(), () => sessionsList(root), coalesce.isHolding);
     await sweepStuckRunning(root, dispatch.isInFlight, () => sessionsList(root));
   }
