@@ -17,7 +17,7 @@ export type Setup = { defaultChief?: string; registry?: Record<string, string>; 
 
 export type World = ReturnType<typeof makeWorld>;
 
-export function makeWorld(dir: string, tg: FakeTelegram, thread: string, real?: { bin: string; home: string; thread: string }) {
+export function makeWorld(dir: string, tg: FakeTelegram, thread: string, real?: { bin: string; home: string; thread: string; alias: string }) {
   const bridge = process.env.BRIDGE_ROOT!;
   const consoles = join(bridge, "consoles");
   const callsFile = join(dir, "calls.jsonl");
@@ -42,7 +42,7 @@ export function makeWorld(dir: string, tg: FakeTelegram, thread: string, real?: 
     writeFileSync(join(dir, "threads.json"), JSON.stringify({ threads: [threadRow(thread, true), threadRow(OLD_THREAD, false)], real, sendDelayMs: o.sendDelayMs ?? 0 }));
   }
 
-  async function until(done: () => boolean, ms = 60_000): Promise<void> {
+  async function until(done: () => boolean, ms = real ? 180_000 : 60_000): Promise<void> {
     const end = Date.now() + ms;
     while (!done()) {
       if (Date.now() > end) throw new Error("harness: timed out waiting for the poller");

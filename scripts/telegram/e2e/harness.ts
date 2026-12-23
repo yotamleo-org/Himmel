@@ -42,7 +42,7 @@ async function parent(): Promise<number> {
   if (process.argv.includes("--throwaway-thread")) {
     const bin = join(homedir(), ".t3", "bin", "t3");
     const thread = await startThrowawayThread(bin, REPO);
-    Object.assign(env, { E2E_REAL_BIN: bin, E2E_REAL_HOME: homedir(), E2E_REAL_THREAD: thread, T3CODE_HOME: process.env.T3CODE_HOME ?? join(homedir(), ".t3") });
+    Object.assign(env, { E2E_REAL_BIN: bin, E2E_REAL_HOME: homedir(), E2E_REAL_THREAD: thread });
     console.log(`throwaway thread ${thread}: settle it when you are done`);
   }
 
@@ -65,8 +65,8 @@ const since = (t: Trace | undefined, key: "picked" | "marked" | "first" | "threa
 async function child(): Promise<number> {
   const tg = makeFakeTelegram(TOKEN);
   globalThis.fetch = tg.fetch;
-  const real = process.env.E2E_REAL_THREAD ? { bin: process.env.E2E_REAL_BIN!, home: process.env.E2E_REAL_HOME!, thread: process.env.E2E_REAL_THREAD } : undefined;
-  const world = makeWorld(process.env.E2E_DIR!, tg, real?.thread ?? FIXTURE_THREAD, real);
+  const real = process.env.E2E_REAL_THREAD ? { bin: process.env.E2E_REAL_BIN!, home: process.env.E2E_REAL_HOME!, thread: process.env.E2E_REAL_THREAD, alias: FIXTURE_THREAD } : undefined;
+  const world = makeWorld(process.env.E2E_DIR!, tg, FIXTURE_THREAD, real);
   world.setup();
   const poller = await import("../poller");
   const { BUILT, ROWS } = await import("./rows");
