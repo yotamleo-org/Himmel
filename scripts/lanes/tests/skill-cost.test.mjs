@@ -356,7 +356,7 @@ test('--max-desc refuses an over-cap description and names the file and length',
   const overCap = join(CWD, '.claude', 'skills', 'long', 'SKILL.md');
   const untaggedCommand = join(CWD, '.claude', 'commands', 'flat-command.md');
   const withinCap = join(CWD, 'lint', 'commands', 'tagged-command.md');
-  write(withinCap, skill('description: Flat command description. Use when the fixture command runs.'));
+  write(withinCap, skill(`description: ${'Flat command description. '.repeat(5)}Use when the fixture command runs.`));
   const run = (args) => spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8' });
 
   const clean = run(['--max-desc', '120', withinCap]);

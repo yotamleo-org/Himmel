@@ -1,6 +1,6 @@
 ---
 allowed-tools: Bash, Glob, Grep, Read, Edit, Write
-description: Archive pass (clipper stage 4) — move processed clips to Clippings/_done/, rewriting inbound links. Use for the pipeline's archive stage.
+description: Archive pass (clipper stage 4) — move fully processed clips to Clippings/_done/, rewriting inbound links. Use for the pipeline's archive stage.
 argument-hint: "[vault-path] [--dry-run] [--limit N]"
 ---
 
