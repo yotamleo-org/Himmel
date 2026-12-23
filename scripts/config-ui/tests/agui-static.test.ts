@@ -220,8 +220,8 @@ test("a dist newer than its source has no banner and no warning; assets never ge
   expect(await (await fetch(`${bootWeb(old.dir, old.web)}/agui/index-abc.js`)).text()).toBe("console.log(1)");
 });
 
-test("a dist older than public/nav.js or public/theme.css is stale", () => {
-  for (const f of ["nav.js", "theme.css"]) {
+test("a dist older than public/nav.js, public/theme.css or public/status-notes.js is stale", () => {
+  for (const f of ["nav.js", "theme.css", "status-notes.js"]) {
     const { dir, web: w } = web(3600, 7200);
     expect(aguiStaleWarning(dir, w)).toBeNull();
     mkdirSync(join(w, "..", "public"), { recursive: true });

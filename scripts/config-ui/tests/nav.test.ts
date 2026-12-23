@@ -60,7 +60,7 @@ const APP_IMPORT_STUBS: Record<string, unknown> = {
   renderHealth: () => "", verdict: () => ({ cls: "off", word: "No data" }), parseView: () => ({ mode: "project", project: null, tab: "broken", row: null }), projectVerdict: () => ({ word: "All clear" }), chiefLiveFor: () => undefined,
   renderToolHealth: () => "", toolHealthLoader: () => ({}), toolHealthHref: () => "",
   boardRefreshDue: () => false, driftSince: () => null, placeRows: () => () => {}, renderBoard: () => "", pinsFromSearch: () => [], searchWithPins: () => "", togglePin: () => ({ pins: [], msg: "" }),
-  renderWorkflow: () => "", parseWorkflowRoute: () => null, renderCost: () => "", renderSoaks: () => "", renderStatus: () => "", STATUS_REFRESH_MS: 10_000, renderAgentSetup: () => "",
+  renderWorkflow: () => "", parseWorkflowRoute: () => null, renderCost: () => "", renderSoaks: () => "", statusPage: () => ({ render: () => "", mount: () => () => {}, load: async () => {} }), openNotes: () => [], loadNeeds: async () => null, bellPanel: () => null, settingsPanel: () => null, sizeBars: () => {}, barControls: () => ({ set() {}, read() {}, stop() {} }), openArea: () => {}, scrollLinks: () => {}, renderAgentSetup: () => "",
   apiRolesDraft: () => null, render: () => "",
   renderShift: () => "",
   renderReport: () => "", reportBar: () => "",
@@ -189,6 +189,62 @@ test("railItems(p) is the page ids plus the docs link for every page", () => {
   for (const p of PAGES) expect((nav as any).railItems(p.id, undefined, LAYERS)).toEqual([...ids, "docs"]);
   expect((nav as any).railItems("run", undefined, LAYERS)).toEqual([...ids.slice(0, 6), "run", ...ids.slice(6), "docs"]);
   for (const p of PAGES) expect(railIds(railOf(p.id))).toEqual((nav as any).railItems(p.id, undefined, LAYERS));
+});
+
+const AREA_PAGES = {
+  status: ["status", "board"],
+  configuration: ["config", "agentsetup"],
+  telemetry: ["shift", "report", "fleet", "toolhealth", "workflow", "cost", "health"],
+};
+const linksOf = (html: string) => [...html.matchAll(/<a [^>]*data-page="([^"]+)"[^>]*>/g)].map((m) => ({ id: m[1], hidden: / hidden\b/.test(m[0]) }));
+const shownOf = (html: string) => linksOf(html).filter((l) => !l.hidden).map((l) => l.id);
+const areasOf = (html: string) => [...html.matchAll(/<button [^>]*data-open-area="([^"]+)"[^>]*>/g)].map((m) => ({ id: m[1], open: m[0].includes('aria-current="true"') }));
+
+test("three areas hold every page, only the links of the open one show, and Docs always does", () => {
+  const n = nav as any;
+  expect(n.AREAS).toEqual([{ id: "status", label: "Status" }, { id: "configuration", label: "Configuration" }, { id: "telemetry", label: "Telemetry" }]);
+  for (const [area, pages] of Object.entries(AREA_PAGES)) {
+    expect((PAGES as any[]).filter((p) => p.area === area).map((p) => p.id)).toEqual(pages);
+    for (const p of pages) {
+      const html = railOf(p);
+      expect(areasOf(html)).toEqual(Object.keys(AREA_PAGES).map((id) => ({ id, open: id === area })));
+      expect(linksOf(html).map((l) => l.id)).toEqual([...PAGES.map((x) => x.id), "docs"]);
+      expect(shownOf(html)).toEqual([...pages, "docs"]);
+    }
+  }
+  const run = n.railMarkup({ here: "agui", token: TOKEN, current: "run", run: RUN, layers: LAYERS });
+  expect(shownOf(run)).toEqual(["shift", "report", "fleet", "run", "toolhealth", "workflow", "cost", "health", "docs"]);
+  for (const other of ["soaks", null]) expect(areasOf(n.railMarkup({ token: TOKEN, current: other, layers: LAYERS })).find((a) => a.open)?.id).toBe("telemetry");
+});
+
+test("a closed area shows the worst dot of its pages, and the open one leaves it to the links", () => {
+  const dotOf = (current: string, dots: object) => {
+    const html = (nav as any).railMarkup({ token: TOKEN, current, layers: LAYERS, dots }) as string;
+    const button = html.split('data-open-area="telemetry"')[1].split("</button>")[0];
+    return /class="st-dot (\w+)" title="([^"]*)"/.exec(button)?.slice(1) ?? null;
+  };
+  const health = { cls: "fail", title: "health: Act now" }, fleet = { cls: "warn", title: "fleet: some sessions could not be read" };
+  expect(dotOf("status", { health, fleet })).toEqual(["fail", health.title]);
+  expect(dotOf("status", { fleet, health: { cls: "ok", title: "health: All clear" } })).toEqual(["warn", fleet.title]);
+  expect(dotOf("status", { fleet: { cls: "ok", title: "f" }, health: { cls: "off", title: "health: No data" } })).toEqual(["off", "health: No data"]);
+  expect(dotOf("status", {})).toBeNull();
+  expect(dotOf("health", { health, fleet })).toBeNull();
+});
+
+test("the bar's controls show a count only once it was read, and Needs you is a link that keeps the token in the fragment", () => {
+  const tools = (nav as any).barTools as (o: object) => string;
+  const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  expect(text(tools({ open: 3, asks: 1 }))).toBe("Notifications 3 Needs you 1 View settings");
+  expect(text(tools({ open: 0, asks: 0 }))).toBe("Notifications 0 Needs you 0 View settings");
+  expect(text(tools({ open: null, asks: null }))).toBe("Notifications Needs you View settings");
+  expect([...tools({ open: 0, asks: 0 }).matchAll(/ id="([^"]+)"/g)].map((m) => m[1])).toEqual(["w21-bell", "w21-needs", "w21-view"]);
+  expect(tools({ open: 0, asks: 0, panel: "w21-view" }).match(/aria-expanded="\w+"/g)).toEqual(['aria-expanded="false"', 'aria-expanded="true"']);
+  expect(tools({ open: 0, asks: 0 })).toContain('href="#/status?view=needs"');
+  const href = /id="w21-needs" href="([^"]+)"/.exec(tools({ open: 0, asks: 0, here: "agui", token: TOKEN }))![1];
+  expect(tokenOnlyInFragment(href)).toBe(true);
+  expect(parseLanding(new URL(href, BASE).hash)).toEqual({ token: TOKEN, page: "status", q: "view=needs" });
+  expect(parseLanding(`#t=${TOKEN}&page=status&view=<b>`)).toEqual({ token: TOKEN, page: "status" });
+  expect(parseLanding(`#t=${TOKEN}&page=health&view=needs`)).toEqual({ token: TOKEN, page: "health" });
 });
 
 let stops: (() => void)[] = [];

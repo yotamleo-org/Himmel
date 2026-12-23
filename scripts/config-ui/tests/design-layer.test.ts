@@ -97,7 +97,7 @@ test("the page header is one shared render helper, not a page-local copy", async
 test("the shell keeps live version identity under the lowercase himmel brand, with no rail footer", () => {
   const html = read(join(PUBLIC, "index.html"));
   expect(html).not.toMatch(/<body>\s*<header/);
-  expect(html).toMatch(/<div class="brand">himmel\s*<header class="top" id="top">[\s\S]*?<\/header>[\s\S]*?<\/div>/);
+  expect(html).toMatch(/<header class="w21-top">[\s\S]*?<div class="brand"><span class="w21-sr">himmel<\/span>[\s\S]*?<div class="top" id="top">[\s\S]*?<small id="where">[\s\S]*?<\/header>/);
   expect(html).not.toContain("railfoot");
   const header = renderHeader({ himmel: { version: "1.1.3", describe: "v1.1.3", commit: "0123456789abcdef", checkout: "/test/himmel" } });
   expect(header).toContain('class="ver"');
@@ -106,9 +106,16 @@ test("the shell keeps live version identity under the lowercase himmel brand, wi
   expect(header).toContain("/test/himmel");
 });
 
-test("the desktop rail can scroll to navigation below a short viewport", () => {
+test("the page links scroll sideways in their own row, and a hidden link takes no room", () => {
   const css = read(join(PUBLIC, "theme.css"));
-  expect(css).toMatch(/\.rail\{[^}]*overflow-y:auto/);
+  expect(css).toMatch(/\.w21-links\{[^}]*overflow-x:auto/);
+  expect(css).toMatch(/\.pages a\[hidden\]\{display:none\}/);
+});
+
+test("the console's own fonts come first and the shared system lists stay behind them", () => {
+  const list = (f: string, name: string) => new RegExp(`${name}:\\s*([^;]+);`).exec(read(join(PUBLIC, f)))![1];
+  expect(list("theme.css", "--font-ui")).toBe(`"Familjen Grotesk", ${list("tokens.css", "--font-ui")}`);
+  expect(list("theme.css", "--font-mono")).toBe(`"Himmel Mono", ${list("tokens.css", "--font-mono")}`);
 });
 
 test("header repaint preserves the open build details and summary keyboard focus", () => {
