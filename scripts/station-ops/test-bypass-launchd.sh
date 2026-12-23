@@ -786,6 +786,17 @@ g -C "$R" commit -q -am noid
 assert_eq "13205: a list the shared reader calls malformed refuses every model" "refused: malformed: model" "$(model_check claude-sonnet-5-6)"
 g -C "$R" rm -q -f scripts/models/supported-models.json && g -C "$R" commit -q -m nolist
 assert_eq "13205: no list at HEAD refuses every model" "refused: malformed: model" "$(model_check claude-sonnet-5-6)"
+start
+wait_for "$D/daemon.out" "no model list"; assert_eq "RED 13205: a start with no model list says so" 0 $?
+stop
+
+echo "== 13205: an uncommitted node resolver is refused before it runs =="
+setup_repo dirty-node
+printf '\n: > "%s"\n' "$D/ran" >> "$R/scripts/lib/resolve-node.sh"
+printf '%s\n' "brief=$BRIEF" model=claude-sonnet-5-6 "chief=$CH" recommend=go > "$D/m.req"
+out=$(env -u CLAUDECODE bash "$DAEMON" --check --bucket "$B" --request "$D/m.req" 2>&1)
+assert_contains "13205: the dirty resolver is named" "scripts/lib/resolve-node.sh has uncommitted changes" "$out"
+assert_eq "RED 13205: the dirty resolver never ran" no "$([ -e "$D/ran" ] && echo yes || echo no)"
 
 echo "== DoD 4: --check and blocks= =="
 setup_repo check

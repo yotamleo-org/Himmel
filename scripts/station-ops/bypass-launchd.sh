@@ -107,8 +107,7 @@ const r = m.exports.list({ file: "/dev/stdin" });
 if (!r.ok) process.exit(1);
 for (const e of r.models) if (!e.lanes && ["haiku", "sonnet", "opus"].includes(e.family) && e.id.startsWith("claude-")) console.log(e.id);'
 NODE='' SM_SRC='' MODELS_REL=''
-# shellcheck source=scripts/lib/resolve-node.sh
-[ ! -r "$REPO/$NODE_REL" ] || { . "$REPO/$NODE_REL" && NODE=$(resolve_node); }
+NODE_SRC=$(gitd cat-file blob "HEAD:$NODE_REL" 2>/dev/null) && eval "$NODE_SRC" && NODE=$(resolve_node)
 sm_reader() { SM_SRC="$SM_SRC" env -u NODE_OPTIONS -u NODE_PATH "$NODE" -e "$SM_JS" "$REPO/$READER_REL" "$@" 2>/dev/null; }
 if [ -n "$NODE" ] && SM_SRC=$(gitd cat-file blob "HEAD:$READER_REL" 2>/dev/null); then MODELS_REL=$(sm_reader path </dev/null); fi
 for p in "$READER_REL" "$NODE_REL" "$MODELS_REL"; do
@@ -200,6 +199,7 @@ MODEL_IDS=''
 if [ -n "$MODELS_REL" ] && SM_SRC=$(gitd cat-file blob "$HEAD_SHA:$READER_REL" 2>/dev/null); then
     MODEL_IDS=$(gitd cat-file blob "$HEAD_SHA:$MODELS_REL" 2>/dev/null | sm_reader ids) || MODEL_IDS=''
 fi
+[ -n "$MODEL_IDS" ] || [ -n "$CHECK" ] || echo "bypass-launchd: no model list (node or $READER_REL at HEAD unusable): every model will be refused" >&2
 model_ok() { [[ "$model" =~ ^claude-(haiku|sonnet|opus)-[0-9][a-z0-9.-]*$ ]] && grep -qxF -- "$model" <<<"$MODEL_IDS"; }
 REG_JSON=$(gitd cat-file blob "$L_REG" 2>/dev/null) || die "cannot read $REG_REL at HEAD"
 REG_NAMES=$(jq -r '.flags[].name' <<<"$REG_JSON" 2>/dev/null)
