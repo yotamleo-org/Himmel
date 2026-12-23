@@ -14,9 +14,9 @@ import { hostname, homedir } from "node:os";
 import { briefTextCounted, knownProject, protectedRanges } from "./key-brief";
 import { killTree, SPAWN_OWN_GROUP } from "../lib/kill-tree.mjs";
 import { readdir, readFile, stat, lstat, mkdir, open, unlink, copyFile, chmod, rename, rm, rmdir, realpath, appendFile } from "node:fs/promises";
-import { constants, readdirSync } from "node:fs";
+import { constants, readdirSync, rmSync } from "node:fs";
 import { appendIfExists, appendOutboxLine, atomicWrite, defaultRoot } from "./bus";
-import { readLiveChief, refreshLiveChief, spawnT3Cli, T3_THREAD_ID, type LiveChief, type T3Cli } from "./live-chief";
+import { markRetired, readRetired, readLiveChief, refreshLiveChief, spawnT3Cli, T3_THREAD_ID, type LiveChief, type T3Cli } from "./live-chief";
 import { loadAccess, operatorChatId, type Access } from "./gate";
 import { groupChat, isRouteGroup, readKindGroupKeys, readRoutes, routeRows, showText, type GroupState, type RouteGroup, type Routes } from "./routes";
 import { BASH_BIN } from "./run";
@@ -470,7 +470,8 @@ async function deliver(c: Courier, held: Held, file: string | null, queued: bool
   if (file) await writeHeld(file, { ...held, thread, label });
   const { sent, bound } = await sendTo(c, held, thread);
   if (sent.ok) {
-    if (sent.retired && c.cli && !held.copy) await hold(c, { msg: held.msg, key: held.key, body: held.body, ended: thread, copy: true }, queued);
+    if (sent.retired) markRetired(c.root, thread);
+    if ((sent.retired || readRetired(c.root).has(thread)) && c.cli && !held.copy) await hold(c, { msg: held.msg, key: held.key, body: held.body, ended: thread, copy: true }, queued);
     await noteScopeAsk(c.root, chat, thread, held.body);
     try { await bound.close(); } catch (e) { console.error(`[chief-route] ask not closed: ${e instanceof Error ? e.message : e}`); }
     await tell(c, chat, `→ T3 chief ${label}`, thread);
@@ -484,8 +485,19 @@ async function deliver(c: Courier, held: Held, file: string | null, queued: bool
   return finish(file, await tell(c, chat, `⚠️ T3 chief "${label}" did not take the message (${sent.detail || "send failed"})${unsure ? " — it may have arrived, check the thread" : " — nothing was sent"}.`));
 }
 
+function parseQuiet(text: string, what: string): any {
+  try { return JSON.parse(text); }
+  catch { throw new Error(`${what} is not JSON`); }
+}
+
+async function readPlain(file: string): Promise<string> {
+  // oxlint-disable-next-line oxc/bad-bitwise-operator -- combine integer open(2) flags, not boolean conditions
+  const handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try { return await handle.readFile("utf8"); } finally { await handle.close(); }
+}
+
 function parseHeld(raw: string): Held {
-  const h = JSON.parse(raw) as Held;
+  const h = parseQuiet(raw, "the waiting delivery") as Held;
   const threads = [h.thread, h.ended].every(t => t === undefined || T3_THREAD_ID.test(t));
   if (!Number.isSafeInteger(h.msg?.chat_id) || !Number.isSafeInteger(h.msg.from) || typeof h.body !== "string" || typeof h.key !== "string" || !threads) throw new Error("not a waiting delivery");
   return h;
@@ -500,10 +512,10 @@ async function replayOne(root: string, file: string, deps: ReplayDeps): Promise<
   });
   let held: Held;
   try {
-    held = parseHeld(await readFile(file, "utf8"));
+    held = parseHeld(await readPlain(file));
     if (!deps.authorize(held.msg.from, held.msg.chat_id)) throw new Error("its sender is not authorized");
   } catch (e) {
-    console.error(`[chief-route] waiting delivery set aside: ${file}: ${e instanceof Error ? e.message : e}`);
+    console.error(`[chief-route] waiting delivery set aside: ${file}: ${(e as NodeJS.ErrnoException).code ?? (e as Error).message}`);
     await rename(file, `${file}.unreadable`);
     const chat = await (deps.operator ?? (async () => operatorChatId(await loadAccess())))();
     if (chat !== null) await tell(courier(), chat, "⚠️ a message that was waiting to be sent could not be read after the restart — please send it again.");
@@ -514,7 +526,11 @@ async function replayOne(root: string, file: string, deps: ReplayDeps): Promise<
 
 export function replayHeld(root: string, deps: ReplayDeps): void {
   let names: string[];
-  try { names = readdirSync(heldDir(root)).filter(f => f.endsWith(".json")).sort(); }
+  try {
+    const all = readdirSync(heldDir(root));
+    for (const f of all.filter(f => f.endsWith(".tmp"))) rmSync(join(heldDir(root), f), { force: true });
+    names = all.filter(f => f.endsWith(".json")).sort();
+  }
   catch (e) {
     if ((e as NodeJS.ErrnoException).code !== "ENOENT") console.error(`[chief-route] waiting deliveries not read: ${e}`);
     return;
@@ -2500,7 +2516,7 @@ async function readClosureScope(specs: string, key: string): Promise<ClosureScop
   });
   if (text === null) return null;
   if (await realpath(path) !== path) throw new Error(`closure-pack: ${path} is not canonical`);
-  const scope = JSON.parse(text);
+  const scope = parseQuiet(text, `closure-pack: ${path}`);
   const dirs = closureSourceDirs(specs, key);
   const ownPath = (p: unknown): p is string => typeof p === "string" && resolve(p) === p &&
     dirs.includes(dirname(p)) && (dirname(p) === join(specs, key) || basename(p) === key || keyOf(p) === key);
@@ -3365,7 +3381,7 @@ const owedPinPath = (root: string, identity: string) => join(root, "consoles", "
 
 async function readOwedPin(root: string, identity: string): Promise<number | null> {
   try {
-    const chat = JSON.parse(await readFile(owedPinPath(root, identity), "utf8")).chat;
+    const chat = parseQuiet(await readFile(owedPinPath(root, identity), "utf8"), "the owed chat pin").chat;
     return Number.isSafeInteger(chat) && chat !== 0 ? chat : null;
   } catch (e) { if ((e as NodeJS.ErrnoException).code === "ENOENT") return null; throw e; }
 }
@@ -3487,7 +3503,7 @@ export async function owedSendReceipt(root: string, chat: number, requestId: str
   const index = join(root, 'consoles', 'owed-receipts', `${chat}_${requestId}.json`);
   let receipt: OwedReceipt | undefined;
   try {
-    receipt = JSON.parse(await readFile(index, 'utf8'));
+    receipt = parseQuiet(await readFile(index, 'utf8'), `the owed receipt index ${index}`);
     if (receipt?.request_id !== requestId || typeof receipt.name !== 'string' || !Number.isSafeInteger(receipt.message) || receipt.message <= 0) {
       throw new Error('invalid owed receipt index; reconcile ' + index);
     }
@@ -3525,7 +3541,7 @@ function queueOwedRequest(root: string, chat: number, name: string, base: string
       const requestHash = sha256(Buffer.from(raw));
       let plan: { raw_hash: string; parts: string[] };
       let created = false;
-      try { plan = JSON.parse(await readFile(planPath, 'utf8')); }
+      try { plan = parseQuiet(await readFile(planPath, 'utf8'), `the owed plan ${planPath}`); }
       catch (e) {
         if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
         if (receiptOnly) return [];

@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { mkdir, readFile, rm, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
@@ -16,6 +18,42 @@ export type T3Cli = (args: string[]) => Promise<string>;
 const projectPath = (): string => process.env.T3_SEND_PROJECT || resolve(import.meta.dir, "../..");
 const projectName = (): string => basename(projectPath()).toLowerCase();
 export const liveChiefPath = (root: string): string => join(root, "consoles", "live-chief.json");
+
+const retiredPath = (root: string): string => join(root, "consoles", "retired-chiefs.json");
+
+export function readRetired(root: string): Set<string> {
+  try {
+    const ids = JSON.parse(readFileSync(retiredPath(root), "utf8"));
+    if (!Array.isArray(ids)) throw new Error();
+    return new Set(ids.filter((id) => typeof id === "string"));
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") console.error("[live-chief] the retired list cannot be read; going by the replies alone");
+    return new Set();
+  }
+}
+
+function writeRetired(root: string, ids: Iterable<string>): void {
+  try {
+    const file = retiredPath(root);
+    const tmp = `${file}.${randomUUID()}.tmp`;
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(tmp, JSON.stringify([...ids]), { mode: 0o600 });
+    renameSync(tmp, file);
+  } catch (e) { console.error(`[live-chief] the retired list is not written: ${(e as NodeJS.ErrnoException).code ?? "unknown"}`); }
+}
+
+export function markRetired(root: string, thread: string): void {
+  const ids = readRetired(root);
+  if (!ids.has(thread)) writeRetired(root, ids.add(thread));
+}
+
+function forgetEnded(root: string, list: any[]): void {
+  const ids = readRetired(root);
+  if (!list.length || !ids.size) return;
+  const open = new Set(list.filter((t) => t?.settled !== true).map((t) => t?.threadId));
+  const keep = [...ids].filter((id) => open.has(id));
+  if (keep.length !== ids.size) writeRetired(root, keep);
+}
 
 function t3Command(): { cmd: string[]; env: Record<string, string | undefined> } {
   const { T3_SEND_BIN, T3_ACP_MCP_NODE, T3_ACP_MCP_ENTRYPOINT } = process.env;
@@ -38,30 +76,42 @@ export async function readLiveChief(root: string): Promise<{ chief: LiveChief; a
   try {
     const file = liveChiefPath(root);
     const chief = JSON.parse(await readFile(file, "utf8"));
-    if (typeof chief?.thread !== "string" || !T3_THREAD_ID.test(chief.thread) || typeof chief.name !== "string" || chief.project !== projectName()) return null;
+    if (typeof chief?.thread !== "string" || !T3_THREAD_ID.test(chief.thread) || typeof chief.name !== "string" || chief.project !== projectName() || readRetired(root).has(chief.thread)) return null;
     return { chief, ageMs: Date.now() - (await stat(file)).mtimeMs };
   } catch { return null; }
 }
 
-async function retired(cli: T3Cli, thread: string): Promise<boolean> {
-  const show = JSON.parse(await cli(["thread", "show", thread, "--messages", "20", "--json"]));
-  const last = (show?.messages ?? []).filter((m: any) => m?.role === "assistant").at(-1);
-  return typeof last?.text === "string" && last.text.startsWith("RETIRED");
+async function ask(cli: T3Cli, args: string[]): Promise<any> {
+  const out = await cli(args);
+  try { return JSON.parse(out); }
+  catch { throw new Error(`t3 did not print JSON for ${args.slice(0, 2).join(" ")}`); }
 }
 
-async function derive(cli: T3Cli, skip?: string): Promise<Omit<LiveChief, "since"> | null> {
+async function retired(cli: T3Cli, thread: string): Promise<boolean> {
+  const show = await ask(cli, ["thread", "show", thread, "--messages", "20", "--json"]);
+  return (show?.messages ?? []).some((m: any) => m?.role === "assistant" && typeof m.text === "string" && m.text.startsWith("RETIRED"));
+}
+
+async function derive(root: string, cli: T3Cli, skip?: string): Promise<Omit<LiveChief, "since"> | null> {
   const project = projectPath();
-  const list = JSON.parse(await cli(["thread", "list", "--json", "--project", project]));
+  const list = await ask(cli, ["thread", "list", "--json", "--project", project]);
   if (!Array.isArray(list)) throw new Error("t3 thread list did not print a JSON array");
+  forgetEnded(root, list);
   const chiefs = list
     .filter((t: any) => t?.settled === false && !t.parentThreadId && CHIEF_PROFILE.test(t.providerInstanceId ?? "") && T3_THREAD_ID.test(t.threadId ?? "") && t.threadId !== skip)
     .sort((a: any, b: any) => Number(b.pinned === true) - Number(a.pinned === true) || String(b.createdAt).localeCompare(String(a.createdAt)));
+  let found: Omit<LiveChief, "since"> | null = null;
   for (const t of chiefs) {
-    if (await retired(cli, t.threadId)) continue;
-    const name = String(t.title ?? "").replace(/\s+/g, " ").trim().slice(0, 60) || t.threadId.slice(0, 8);
-    return { project: projectName(), thread: t.threadId, name };
+    if (readRetired(root).has(t.threadId)) continue;
+    try {
+      if (await retired(cli, t.threadId)) { markRetired(root, t.threadId); continue; }
+    } catch (e) {
+      if (found) continue;
+      throw e;
+    }
+    found ??= { project: projectName(), thread: t.threadId, name: String(t.title ?? "").replace(/\s+/g, " ").trim().slice(0, 60) || t.threadId.slice(0, 8) };
   }
-  return null;
+  return found;
 }
 
 const inflight = new Map<string, Promise<LiveChief | null>>();
@@ -71,7 +121,7 @@ export function refreshLiveChief(root: string, cli: T3Cli = spawnT3Cli, skip?: s
   let run = inflight.get(key);
   if (run) return run;
   run = (async () => {
-    const found = await derive(cli, skip);
+    const found = await derive(root, cli, skip);
     const file = liveChiefPath(root);
     if (!found) { await rm(file, { force: true }); return null; }
     const was = await readLiveChief(root);

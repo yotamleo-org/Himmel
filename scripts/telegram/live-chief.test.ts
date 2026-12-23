@@ -1,6 +1,6 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chiefDeliveriesIdle, ackLastLine, makeChiefTap, rememberSent, consoleReplyTarget, registerT3Chief, routeToConsole, spawnT3Send, type ConsoleRoute, type T3Send } from "./chief-route";
@@ -14,7 +14,7 @@ const dirs: string[] = [];
 const root = () => { const d = mkdtempSync(join(tmpdir(), "live-chief-")); dirs.push(d); return d; };
 afterAll(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
 
-type Thread = { threadId: string; title?: string; providerInstanceId?: string; settled?: boolean; pinned?: boolean; parentThreadId?: string | null; createdAt?: string; last?: string };
+type Thread = { threadId: string; title?: string; providerInstanceId?: string; settled?: boolean; pinned?: boolean; parentThreadId?: string | null; createdAt?: string; last?: string; said?: string[] };
 const thread = (threadId: string, extra: Partial<Thread> = {}): Thread => ({ threadId, title: `Chief ${threadId[0]}`, providerInstanceId: "claudeAgent_claude_chief", settled: false, pinned: false, parentThreadId: null, createdAt: "2026-12-01T00:00:00Z", ...extra });
 
 function fakeT3(threads: Thread[]) {
@@ -23,7 +23,7 @@ function fakeT3(threads: Thread[]) {
     calls.push(args.slice(0, 2).join(" "));
     if (args[1] === "list") return JSON.stringify(threads);
     const t = threads.find((x) => x.threadId === args[2]);
-    return JSON.stringify({ messages: [{ role: "assistant", text: t?.last ?? "ok" }, { role: "user", text: "later line" }] });
+    return JSON.stringify({ messages: [...(t?.said ?? [t?.last ?? "ok"]).map((text) => ({ role: "assistant", text })), { role: "user", text: "later line" }] });
   };
   return { cli, calls, threads };
 }
@@ -58,6 +58,58 @@ describe("who the live chief is", () => {
     expect(Object.keys(JSON.parse(readFileSync(liveChiefPath(r), "utf8"))).sort()).toEqual(["name", "project", "since", "thread"]);
     threads[0].pinned = false; threads[2].settled = true;
     expect((await refreshLiveChief(r, cli))?.thread).toBe(NEW);
+  });
+
+  test("a pinned thread that said RETIRED and answered once more is not picked", async () => {
+    const r = root();
+    const { cli, threads } = fakeT3([thread(OLD, { pinned: true, said: ["RETIRED: handed over", "a late child report"] }), thread(NEW)]);
+    expect((await refreshLiveChief(r, cli))?.thread).toBe(NEW);
+    threads[0].said = ["the RETIRED reply has moved out of the fetched messages"];
+    expect((await refreshLiveChief(r, cli))?.thread).toBe(NEW);
+  });
+
+  test("a retired thread ranked below the live chief is remembered too", async () => {
+    const r = root();
+    const { cli, threads } = fakeT3([thread(OLD, { said: ["RETIRED: handed over"] }), thread(NEW, { pinned: true })]);
+    expect((await refreshLiveChief(r, cli))?.thread).toBe(NEW);
+    threads[0].said = ["later"];
+    threads[1].settled = true;
+    expect(await refreshLiveChief(r, cli)).toBeNull();
+  });
+
+  test("only a settled or unlisted thread is forgotten, and an unreadable list falls back to the replies", async () => {
+    const r = root();
+    const { cli, threads } = fakeT3([thread(OLD, { pinned: true, said: ["RETIRED: handed over"] }), thread(NEW)]);
+    const live = async () => (await refreshLiveChief(r, cli))?.thread;
+    expect(await live()).toBe(NEW);
+    threads[0].said = ["back"];
+    await expect(refreshLiveChief(r, async () => "not json")).rejects.toThrow();
+    expect(await live()).toBe(NEW);
+    threads[0].settled = true;
+    expect(await live()).toBe(NEW);
+    threads[0].settled = false;
+    expect(await live()).toBe(OLD);
+    writeFileSync(join(r, "consoles", "retired-chiefs.json"), "{torn");
+    threads[0].said = ["RETIRED: again", "late"];
+    expect(await live()).toBe(NEW);
+  });
+
+  test("a send that reports retired is remembered, and a later line to that thread is copied without a warning", async () => {
+    const r = root();
+    const { cli } = fakeT3([thread(OLD, { pinned: true }), thread(NEW)]);
+    await refreshLiveChief(r, cli);
+    const sent: string[] = [];
+    let warn = true;
+    const send: T3Send = async (to) => { sent.push(to); return { ok: true, detail: "", retired: warn && to === OLD }; };
+    await route(r, cli, send, plain("first"));
+    warn = false;
+    await route(r, cli, send, plain("second"));
+    await route(r, cli, send, plain("to the old one", OLD));
+    expect(sent).toEqual([OLD, NEW, NEW, OLD, NEW]);
+  });
+
+  test("a failed T3 answer never quotes what T3 said", async () => {
+    await expect(refreshLiveChief(root(), async () => "SECRETTOKEN")).rejects.toThrow("t3 did not print JSON");
   });
 
   test("no chief removes the pointer; a T3 that cannot be asked leaves it", async () => {
@@ -376,6 +428,22 @@ describe("a delivery that waits outlives the process", () => {
     expect(sent.map((s) => s.thread)).toEqual([OLD]);
     expect(leftovers(r)).toEqual(["000000000000000-bad.json.unreadable"]);
     expect(said(r).filter((l) => l.text.includes("could not be read")).length).toBe(1);
+  });
+
+  test("a broken leftover is not quoted in the log, a symlink is not followed and a temp file is removed", async () => {
+    const r = root();
+    mkdirSync(held(r), { recursive: true });
+    writeFileSync(join(held(r), "001.json"), "SECRETTOKEN");
+    writeFileSync(join(r, "outside"), JSON.stringify({ msg: { from: 7, chat_id: 7 }, key: "k", body: "from outside", thread: OLD }));
+    symlinkSync(join(r, "outside"), join(held(r), "002.json"));
+    writeFileSync(join(held(r), "003.json.0.tmp"), "half a line");
+    const logged: string[] = [];
+    const spy = spyOn(console, "error").mockImplementation((...a: unknown[]) => { logged.push(a.join(" ")); });
+    const { sent, send } = sender();
+    try { await restart(r, send); } finally { spy.mockRestore(); }
+    expect(logged.join("\n")).not.toContain("SECRET");
+    expect(sent).toEqual([]);
+    expect(leftovers(r)).toEqual(["001.json.unreadable", "002.json.unreadable"]);
   });
 
   test("when the file cannot be written the send happens before the return", async () => {

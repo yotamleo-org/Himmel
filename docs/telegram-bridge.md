@@ -124,8 +124,9 @@ file, so a line is never lost across a re-start).
 
 You register nothing. The bridge asks T3 which chief is live: the unsettled,
 top-level thread of this project on a chief profile, pinned first, newest next,
-skipping one whose last reply starts with `RETIRED`. Pinning picks between two
-chiefs. The answer is kept in `<bridge root>/consoles/live-chief.json`
+skipping one that has replied `RETIRED`. Pinning picks between two chiefs, but a
+retired one stays retired, pinned or not, until its thread is settled (kept in
+`consoles/retired-chiefs.json`). The answer is kept in `<bridge root>/consoles/live-chief.json`
 (`{project, thread, name, since}`) and refreshed behind your messages, because
 T3's thread list is slow. `bun scripts/telegram/live-chief.ts refresh` refreshes it by hand.
 
