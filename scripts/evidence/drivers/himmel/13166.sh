@@ -22,9 +22,16 @@ for tsv in scripts/ci/suite-tiers.tsv scripts/ci/suite-durations.tsv; do
         bad="$bad ${tsv##*/}"
     fi
 done
+if [ "$(awk -F'\t' -v k="$e" '$1 == k { print $2 }' scripts/ci/suite-tiers.tsv)" = pr ]; then
+    echo "suite-tiers.tsv: part e runs on the PR tier"
+else
+    echo "suite-tiers.tsv: part e is not on the PR tier"
+    bad="$bad tier"
+fi
 moved() {
-    local from="$1" mark="$2"
-    if grep -qF -- "$mark" "$e" && ! grep -qF -- "$mark" "$from"; then
+    local from="$1" mark="$2" left=0
+    grep -qF -- "$mark" "$from" || left=$?
+    if grep -qF -- "$mark" "$e" && [ "$left" = 1 ]; then
         echo "moved from ${from##*/} to part e: $mark"
     else
         echo "not moved from ${from##*/}: $mark"

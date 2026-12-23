@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015,SC2034,SC2153,SC2154  # SC2015: A && B || C is intentional in check()/contains()/ends_with()/not_contains(), as in scripts/handover/test-headed-arm.sh; the rest: assigned in the sourced testlib
 # scripts/handover/chief-kit/test-headed-arm-worker-d.sh - the fourth part of the
-# headed-arm-worker.sh suite (see test-headed-arm-worker.sh for the four parts and
+# headed-arm-worker.sh suite (see test-headed-arm-worker.sh for the parts and
 # testlib-headed-arm-worker.sh for what they share): section 17s, the readiness launch -
 # headed-arm-worker.sh --profile readiness, its private startup config, lease, delivery gate,
 # exec pins and signal handling.
