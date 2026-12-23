@@ -16,7 +16,7 @@ Run:
 bash scripts/handover/auto-commit.sh $ARGUMENTS
 ```
 
-`$ARGUMENTS` is forwarded UNQUOTED so trailing flags (`--push`, `--dry-run`) are parsed as flags, not appended to the commit message. The script accepts the message as a positional arg.
+`$ARGUMENTS` is forwarded unquoted so trailing flags (`--push`, `--dry-run`) are parsed as flags, not appended to the commit message. The script accepts the message as a positional arg.
 
 Common invocations:
 - `/handover-commit epic #5 status update` — commit only, no push.

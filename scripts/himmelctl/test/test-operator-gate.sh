@@ -159,7 +159,7 @@ at_pty() {
     out=${out//$'\r'/}
 }
 bytes() { if [ -e "$CFG" ]; then cksum < "$CFG"; else echo absent; fi; }
-reset_cfg() { printf '%s\n' "${1:-{\"version\":1\}}" > "$CFG"; before=$(bytes); }
+reset_cfg() { local d='{"version":1}'; printf '%s\n' "${1:-$d}" > "$CFG"; before=$(bytes); }
 
 if ! command -v python3 >/dev/null 2>&1 || ! command -v jq >/dev/null 2>&1; then
     echo "SKIP config CLI cases: python3 and jq are needed"

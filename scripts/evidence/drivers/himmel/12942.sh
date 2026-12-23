@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: the PR-range ShellCheck selector has a fast touched scope that lints only the changed file while the default closure scope also lints its consumer, and a base-sha range run now reads and writes the result cache so a second run skips the root that already linted clean
 # verify: fix
-# mutate: scripts/ci/shellcheck-pr-range.sh:681
+# mutate: scripts/ci/shellcheck-pr-range.sh:686
 set -u
 # not-shown: the real pinned shellcheck hook (https://github.com/shellcheck-py/shellcheck-py) and a CI runner; the pre-commit hook is a stub that records the files it is handed
 

@@ -39,7 +39,7 @@ const KEY_RE = /\[?\b[A-Z][A-Z0-9]*-\d+\b[^\s,\]]*\]?/g;
 const plain = (s: string) => s.replace(KEY_RE, "").replace(/\s+/g, " ").trim();
 const modelLabel = (m: string) => m.split(",").map(plain).filter(Boolean).join(", ") || "unknown model";
 
-function hasStore(env: Env): boolean {
+export function hasStore(env: Env): boolean {
   const file = storeFile(env);
   if (existsSync(file)) return true;
   try { return readdirSync(dirname(file)).some((n) => n.startsWith(`${basename(file)}.`)); }
@@ -151,7 +151,7 @@ export function buildCostModel(all: PhaseCostRow[], day?: string): CostModel {
   return { state: "ok", day: picked, days, usd: total, mark: rows.some((r) => r.mark === "unpriced") ? "unpriced" : "counted", calls: rows.reduce((a, r) => a + r.calls, 0), models, phases, basis: BASIS, coverageNote: COVERAGE_NOTE };
 }
 
-const storeFile = (env: Env) => join(env.HIMMEL_USAGE_STORE || join(env.HOME ?? "", ".himmel", "state", "usage"), "records.jsonl");
+export const storeFile = (env: Env) => join(env.HIMMEL_USAGE_STORE || join(env.HOME ?? "", ".himmel", "state", "usage"), "records.jsonl");
 
 export const T3_BASIS = "T3 Code's own stored turn usage, read-only, at list prices from scripts/lanes/lib/model-prices.tsv; not invoices. " +
   "Models come from the turn, then its run's model selection, then the session. The provider is the billing plan; the vendor is the maker of the model, whichever plan bills it. " +

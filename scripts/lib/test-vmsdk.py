@@ -450,8 +450,9 @@ class TestLeaseScopePin(unittest.TestCase):
         reg = json.loads((Path(vmsdk.__file__).resolve().parent / "vms.json").read_text())
         env = {k: "x" for spec in reg.values() for k in (spec.get("user_env"), spec.get("pass_env")) if k}
         env["HIMMEL_VM_AR_MAX"] = "2"
-        sub_env = dict(os.environ, HOME=tmp, VBOXMANAGE_PATH=str(stub), HIMMEL_VM_AR_MAX="2")
-        for name in sorted(reg) + ["himmel-ar-1", "himmel-ar-3", "himmel-x"]:
+        env["HIMMEL_VM_BVL_MAX"] = "2"
+        sub_env = dict(os.environ, HOME=tmp, VBOXMANAGE_PATH=str(stub), HIMMEL_VM_AR_MAX="2", HIMMEL_VM_BVL_MAX="2")
+        for name in sorted(reg) + ["himmel-ar-1", "himmel-ar-3", "himmel-bvl-1", "himmel-bvl-3", "himmel-x"]:
             with self.subTest(name=name):
                 with mock.patch.dict(os.environ, env, clear=False), \
                      mock.patch.object(vmsdk, "_load_dotenv_into_env"), \
@@ -812,6 +813,56 @@ class TestAfterReportClones(unittest.TestCase):
         with mock.patch.object(vmsdk.vbox, "_info", side_effect=vmsdk.vbox.VBoxError("showvminfo failed")):
             with self.assertRaises(vmsdk.VMError):
                 vmsdk.VM("himmel-ar-2")
+
+
+class TestBuilderLoopClones(unittest.TestCase):
+    """himmel-bvl-<n> resolve like himmel-ar-<n>, each name with its own maximum."""
+
+    def setUp(self):
+        envp = mock.patch.dict(os.environ, {"ubuntu_vm_user": "osboxes", "ubuntu_vm_pass": "pw"}, clear=False)
+        envp.start(); self.addCleanup(envp.stop)
+        dp = mock.patch.object(vmsdk, "_load_dotenv_into_env")
+        dp.start(); self.addCleanup(dp.stop)
+
+    def _vm(self, name, ar_max="2", bvl_max="2", port=2244):
+        info = f'name="{name}"\nForwarding(0)="ssh,tcp,127.0.0.1,{port},,22"\n'
+        env = {"HIMMEL_VM_AR_MAX": ar_max, "HIMMEL_VM_BVL_MAX": bvl_max}
+        with mock.patch.dict(os.environ, env, clear=False), \
+             mock.patch.object(vmsdk.vbox, "_info", return_value=info):
+            return vmsdk.VM(name)
+
+    def test_bvl_clone_resolves_port_from_nat_rule_and_user_from_ubuntu_new(self):
+        vm = self._vm("himmel-bvl-2")
+        self.assertEqual((vm.port, vm.host, vm.os, vm.user, vm.password), (2244, "127.0.0.1", "ubuntu", "himmel", "pw"))
+
+    def test_bvl_clone_beyond_its_own_max_is_unknown(self):
+        with self.assertRaises(vmsdk.VMError):
+            self._vm("himmel-bvl-3", bvl_max="2")
+
+    def test_bvl_max_does_not_widen_the_ar_range_and_the_reverse(self):
+        with self.assertRaises(vmsdk.VMError):
+            self._vm("himmel-ar-3", ar_max="2", bvl_max="9")
+        with self.assertRaises(vmsdk.VMError):
+            self._vm("himmel-bvl-3", ar_max="9", bvl_max="2")
+        self.assertEqual(self._vm("himmel-bvl-3", ar_max="2", bvl_max="3").port, 2244)
+        self.assertEqual(self._vm("himmel-ar-3", ar_max="3", bvl_max="2").port, 2244)
+
+    def test_bvl_clone_zero_and_non_canonical_numbers_are_unknown(self):
+        for bad in ("himmel-bvl-0", "himmel-bvl-x", "himmel-bvl-02"):
+            with self.subTest(bad), self.assertRaises(vmsdk.VMError):
+                self._vm(bad)
+
+    def test_bad_bvl_max_names_its_own_variable(self):
+        with self.assertRaises(vmsdk.VMError) as cm:
+            self._vm("himmel-bvl-1", bvl_max="x")
+        self.assertIn("HIMMEL_VM_BVL_MAX", str(cm.exception))
+
+    def test_bvl_clone_without_ssh_rule_names_the_loop_script(self):
+        with mock.patch.dict(os.environ, {"HIMMEL_VM_BVL_MAX": "2"}, clear=False), \
+             mock.patch.object(vmsdk.vbox, "_info", return_value='name="himmel-bvl-1"\n'):
+            with self.assertRaises(vmsdk.VMError) as cm:
+                vmsdk.VM("himmel-bvl-1")
+        self.assertIn("builder-vm-loop.sh", str(cm.exception))
 
 
 class TestCloneOnExistingCheckout(unittest.TestCase):

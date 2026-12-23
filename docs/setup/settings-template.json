@@ -66,6 +66,7 @@
     "ai-image-prompts@himmel": false,
     "platform-design-skills@himmel": false,
     "diagram-design@himmel": false,
+    "archify@himmel": false,
     "builder-visual@himmel": false,
     "higgsfield-skills@himmel": false,
     "higgsfield-prompting@himmel": false,
@@ -113,6 +114,8 @@
     "humanizer@himmel": false,
     "domain-modeling@himmel": false
   },
+  "_starterPluginsComment": "The ALWAYS tier a starter (profile core) project install uses instead of the true-flagged ids above: install-plugins.sh --plugin-set starter installs and enables only these; status checks a core project against them.",
+  "starterPlugins": ["himmel-ops@himmel"],
   "_onDemandPluginsComment": "ON-DEMAND tier: INSTALLED by install-plugins.sh but left DISABLED, so the plugin is reachable (`/profile enable <spec>`, or a cadence's own force-enable fragment) without costing session-start context on every launch. `neededBy` names WHO wants it, so discovery can say 'enable X for Y'. Every key here MUST also appear in enabledPlugins as `false` (check-template-himmel-plugins.sh enforces that), and its marketplace MUST be in extraKnownMarketplaces.",
   "onDemandPlugins": {
     "himmel-guard@himmel": {
@@ -183,6 +186,9 @@
     },
     "diagram-design@himmel": {
       "neededBy": "Design kit via the `design-diagram` lane profile (scripts/lanes/plugin-profiles.json). Installed but disabled by default - reachable via `/profile enable diagram-design@himmel`."
+    },
+    "archify@himmel": {
+      "neededBy": "Design kit via the `design-diagram` and `creative` lane profiles (scripts/lanes/plugin-profiles.json). Installed but disabled by default - reachable via `/profile enable archify@himmel`."
     },
     "builder-visual@himmel": {
       "neededBy": "Design kit via the `design` core (it ships the OAuth-hosted `agent-native-dispatch` MCP) and the `design-diagram` lane profile (scripts/lanes/plugin-profiles.json). Installed but disabled by default - reachable via `/profile enable builder-visual@himmel`."

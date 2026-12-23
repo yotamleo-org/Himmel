@@ -2,7 +2,7 @@
 # bus-idle-waker.sh — wake an idle headed session that has unread himmel mail.
 #
 #   bus-idle-waker.sh --name <session> --service <konsole dbus service>
-#       --session </Sessions/n> [--pid <konsole pid>] [--poll 5] [--grace 20] [--rewake 120] [--max-wakes 5] [--max-polls 0]
+#       --session </Sessions/n> [--pid <konsole pid>] [--poll 5] [--grace 2] [--rewake 120] [--max-wakes 5] [--max-polls 0]
 #
 # Bus and inbox delivery ride hooks, so a session with no tool call and no prompt
 # never sees a message. This watches the session's unread count (bus log via
@@ -71,7 +71,7 @@ QDBUS="${BUS_WAKER_QDBUS:-qdbus6}"
 BUS="${BUS_WAKER_BUS:-$HERE/../../marketplace/plugins/himmel-bus/bin/bus}"
 PROC="${BUS_WAKER_PROC:-/proc}"
 BUS_ROOT="${BUS_WAKER_BUS_ROOT:-${XDG_STATE_HOME:-${HOME:-/nonexistent}/.local/state}/himmel/bus}"
-NAME="" SERVICE="" SESSION="" PID="" POLL=5 GRACE=20 REWAKE=120 MAX=0 MAX_WAKES=5
+NAME="" SERVICE="" SESSION="" PID="" POLL=5 GRACE=2 REWAKE=120 MAX=0 MAX_WAKES=5
 COMPACT_DIR="" COMPACT_DOC="" COMPACT_WORKTREE=""
 while [ $# -gt 0 ]; do
     [ $# -ge 2 ] || { echo "bus-idle-waker: $1 needs a value" >&2; exit 64; }

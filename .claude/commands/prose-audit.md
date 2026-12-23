@@ -3,7 +3,7 @@ description: Find prose to turn into script calls.
 argument-hint: "[--flagged-only] [--json]"
 ---
 
-Command and skill files load into context on EVERY invocation. Mechanical
+Command and skill files load into context on every invocation. Mechanical
 content — deterministic steps, literal bash you read and then retype into Bash
 calls, argument-selection rules, parsing grammars — makes the repo pay agent
 tokens each run to do what a script does for free and more testably.
@@ -14,7 +14,7 @@ Run the measurement:
 bash scripts/measurements/prose-audit.sh $ARGUMENTS
 ```
 
-`$ARGUMENTS` stays UNQUOTED — repo convention (see `graph-refresh.md`), so
+`$ARGUMENTS` stays unquoted — repo convention (see `graph-refresh.md`), so
 trailing flags parse as flags.
 
 Then judge **only the flagged files**. `~tok` is candidate size (whole-file
@@ -29,7 +29,7 @@ never invent the multiplier.
 
 Three rules the script cannot enforce:
 
-1. **This finds prose that should become a script CALL — never prose to
+1. **This finds prose that should become a script call — never prose to
    delete.** Shrinking a file by cutting explanation is a failed audit.
 2. **Judgment stays.** Deciding whether a finding is real against a diff is the
    reason a gate exists, not overhead.

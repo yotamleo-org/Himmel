@@ -90,7 +90,8 @@ test("the Board draws the seeded mirror: strip, drift banner, chain badge, lanes
   await expect(page.locator(".rm-card", { hasText: "Old shipped work" })).toHaveCount(0);
   await expect(page.locator(".rm-card", { hasText: "Second chain step" }).locator(".rm-chain")).toContainText("memory step 2 of 2 · can launch");
   const badge = page.locator(".rm-card", { hasText: "Second chain step" }).locator(".rm-chain");
-  const icon = await badge.locator(".ic").boundingBox();
+  let icon = await badge.locator(".ic").boundingBox();
+  await expect.poll(async () => (icon = await badge.locator(".ic").boundingBox())).not.toBeNull();
   expect(icon!.width).toBeLessThanOrEqual(16);
   expect(icon!.height).toBeLessThanOrEqual(16);
   const idBox = await badge.locator(".rm-clip").evaluate((el) => {
@@ -400,7 +401,9 @@ for (const [width, height] of [[1280, 900], [390, 844]]) {
 }
 
 const LONG_TITLE = "A very long ticket title ".repeat(9).trim();
-const TWO_LINE_TITLE = "Two line title text Two line title text";
+const TWO_LINE_TITLE = "Two line title text Two line title text Two line title text";
+const mainTop = (page: Page) => page.locator("#main").evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
+
 async function longTitle(page: Page, titles: Record<string, string> = { "Second chain step": LONG_TITLE }) {
   await page.route("**/api/roadmap", async (route) => {
     const res = await route.fetch();
@@ -418,7 +421,7 @@ test("the Board at 1280 px is dense: a one-line bar, the first card near the top
   expect(bar && bar.height <= 40).toBe(true);
   const card = await page.locator(".rm-card").first().boundingBox();
   const FIRST_CARD_MAX_Y = 480;
-  expect(card && card.y <= FIRST_CARD_MAX_Y).toBe(true);
+  expect(card && card.y - await mainTop(page) <= FIRST_CARD_MAX_Y).toBe(true);
   const tracks = await page.locator(".rm-board").first().evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(" ").length);
   expect(tracks).toBe(5);
   await expect(page.locator('[data-rm-drop="wont"]')).toBeVisible();
@@ -458,8 +461,9 @@ test("at 1280 px a 200-character card is no taller than a two-line card, Tab sho
   await open(page);
   await go(page, "#/board");
   const clip = (card: string) => page.locator(`${card} .rm-title .rm-clip`).evaluate((el) => el.clientHeight);
-  const long = (await page.locator(longCard).boundingBox())!.height;
-  const two = (await page.locator(".rm-card", { hasText: TWO_LINE_TITLE }).boundingBox())!.height;
+  const underHead = (el: Element) => el.getBoundingClientRect().height - el.querySelector(".rm-top")!.getBoundingClientRect().height;
+  const long = await page.locator(longCard).evaluate(underHead);
+  const two = await page.locator(".rm-card", { hasText: TWO_LINE_TITLE }).evaluate(underHead);
   expect(await clip(".rm-card:has-text(\"Two line title\")")).toBeGreaterThan(await clip(".rm-card:has-text(\"Not in any chain\")") + 4);
   expect(Math.abs(long - two)).toBeLessThanOrEqual(2);
   const key = await page.locator(`${longCard} .rm-top b`).evaluate((el) => el.scrollWidth <= el.clientWidth && getComputedStyle(el).textOverflow !== "ellipsis");
@@ -1057,8 +1061,9 @@ for (const [width, height] of [[1280, 900], [390, 844]]) {
       await expect(art.locator(".rl")).toHaveCount(1);
       expect(await art.locator("details[open]").count()).toBe(0);
     }
-    const top = await page.locator("#rm-chains article.cc").first().evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
-    const bottom = await page.locator("#rm-chains").evaluate((el) => el.getBoundingClientRect().bottom + window.scrollY);
+    const barH = await mainTop(page);
+    const top = await page.locator("#rm-chains article.cc").first().evaluate((el) => el.getBoundingClientRect().top + window.scrollY) - barH;
+    const bottom = await page.locator("#rm-chains").evaluate((el) => el.getBoundingClientRect().bottom + window.scrollY) - barH;
     const ys = await page.locator("#rm-chain-fx-ops .rl").locator(".tk, .rm-whylink").evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
     const twOverflow = await page.locator("#rm-chains .tw").evaluateAll((els) => els.map((e) => getComputedStyle(e).overflowX + "/" + getComputedStyle(e).overflowY));
     expect(twOverflow.length).toBeGreaterThan(0);

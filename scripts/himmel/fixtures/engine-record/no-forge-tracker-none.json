@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "id": "0d9e8f7a-6b5c-4d3e-8f2a-1b0c9d8e7f6a",
+  "paths": ["/srv/work/scratch"],
+  "scope": "project-local",
+  "activated": false,
+  "modules": { "guard": true, "gate": false },
+  "modes": {},
+  "gate": { "checks": [], "exceptContexts": [] },
+  "tracker": { "backend": "none", "store": "handover", "prefix": "PRJ" },
+  "forge": { "repo": null },
+  "pluginChoices": {},
+  "lowerings": [
+    { "key": "activated", "value": false, "at": "2026-12-03T08:00:00Z", "via": "operator-gate" },
+    { "key": "modules.gate", "value": false, "at": "2026-12-03T08:00:01Z", "via": "operator-gate" },
+    { "key": "tracker.backend", "value": "none", "at": "2026-12-03T08:00:02Z", "via": "operator-gate" }
+  ]
+}

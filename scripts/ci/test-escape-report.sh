@@ -8,17 +8,22 @@
 set -uo pipefail
 _TK='ACME-'
 
-if [ "$(uname -s)" = Darwin ]; then
-  echo "SKIP - escape-report.sh needs GNU date and refuses BSD date by design (escape-report.sh:8, :49)"
-  exit 0
-fi
-
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SCRIPT="$ROOT/scripts/ci/escape-report.sh"
 REAL="$ROOT/scripts/ci/test-escape-report-fixtures"
-TMP="$(mktemp -d "${TMPDIR:-.}/himmel-test-escape-report.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 2; }
+TMP="$(mktemp -d "${TMPDIR:-.}/himmel-test-escape-report.XXXXXX" 2>/dev/null || mktemp -d "./himmel-test-escape-report.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 2; }
 TMP="$(cd "$TMP" && pwd -P)" || exit 2
 trap 'rm -rf "$TMP"' EXIT
+
+if ! date -u -d 1970-01-02 +%s >/dev/null 2>&1; then
+  if command -v gdate >/dev/null 2>&1; then
+    mkdir -p "$TMP/gnubin" && ln -s "$(command -v gdate)" "$TMP/gnubin/date" && PATH="$TMP/gnubin:$PATH"
+  fi
+  if ! date -u -d 1970-01-02 +%s >/dev/null 2>&1; then
+    echo "SKIP - escape-report.sh needs GNU date and refuses BSD date by design"
+    exit 0
+  fi
+fi
 
 fails=0
 ok()  { echo "ok - $1"; }
@@ -172,7 +177,7 @@ has "only the push that fixes the failure is credited" "$TMP/r8.md" "Catches: 1 
 has "a run still going or a skipped job is no evidence of a fix" "$TMP/r8.md" "Failed without a fixing next push: 4"
 
 scenario s10
-awk 'BEGIN { for (i = 1; i <= 200; i++) printf "HIMMEL-%d\tBug\tTo Do\tbug %d\tfound-by:worker,escape:guard\n", 8000 + i, i }' > "$FX/jira.tsv"
+awk 'BEGIN { for (i = 1; i <= 1000; i++) printf "HIMMEL-%d\tBug\tTo Do\tbug %d\tfound-by:worker,escape:guard\n", 8000 + i, i }' > "$FX/jira.tsv"
 report --since 2026-10-15 --out "$TMP/r10.md"
 is "a capped Jira list exits 3" 3 "$rc"
 if grep -q '^UNAVAILABLE: the full Bug list' "$TMP/r10.md"; then ok "capped Jira list is flagged as a sample"; else bad "no cap warning"; fi
@@ -222,6 +227,60 @@ chmod +x "$TMP/bsd/date"
   bash "$SCRIPT" --since 2026-10-15 --out "$TMP/r14.md" ) > "$TMP/out" 2> "$TMP/err"
 is "a non-GNU date exits 2" 2 "$?"
 if grep -q 'GNU date' "$TMP/err"; then ok "the refusal names GNU date"; else bad "refusal does not name GNU date"; fi
+
+scenario s15
+printf 'ACME-9001\tBug\tTo Do\tx\tfound-by:worker,escape:guard\n' > "$FX/jira.tsv"
+cat > "$FX/runs.json" <<'EOF'
+[
+ {"databaseId":9501,"event":"pull_request","status":"completed","conclusion":"failure","createdAt":"2026-10-20T10:00:00Z","startedAt":"2026-10-20T10:00:05Z","updatedAt":"2026-10-20T10:20:00Z","headBranch":"feat/m","headSha":"m1"},
+ {"databaseId":9502,"event":"pull_request","status":"completed","conclusion":"success","createdAt":"2026-10-20T11:00:00Z","startedAt":"2026-10-20T11:00:05Z","updatedAt":"2026-10-20T11:15:00Z","headBranch":"feat/m","headSha":"m2"},
+ {"databaseId":9503,"event":"pull_request","status":"completed","conclusion":"failure","createdAt":"2026-10-20T12:00:00Z","startedAt":"2026-10-20T12:00:05Z","updatedAt":"2026-10-20T12:20:00Z","headBranch":"feat/n","headSha":"n1"},
+ {"databaseId":9504,"event":"pull_request","status":"completed","conclusion":"success","createdAt":"2026-10-20T13:00:00Z","startedAt":"2026-10-20T13:00:05Z","updatedAt":"2026-10-20T13:15:00Z","headBranch":"feat/n","headSha":"n2"}
+]
+EOF
+echo '{"jobs":[{"name":"shard (linux, 1)","status":"completed","conclusion":"failure","startedAt":"2026-10-20T10:00:30Z","completedAt":"2026-10-20T10:05:30Z"},{"name":"shard (linux, 2)","status":"completed","conclusion":"success","startedAt":"2026-10-20T10:00:30Z","completedAt":"2026-10-20T10:05:30Z"}]}' > "$FX/jobs-9501.json"
+echo '{"jobs":[{"name":"shard (linux, 1)","status":"completed","conclusion":"skipped","startedAt":"2026-10-20T11:00:30Z","completedAt":"2026-10-20T11:00:30Z"},{"name":"shard (linux, 2)","status":"completed","conclusion":"success","startedAt":"2026-10-20T11:00:30Z","completedAt":"2026-10-20T11:05:30Z"}]}' > "$FX/jobs-9502.json"
+echo '{"jobs":[{"name":"shard (linux, 1)","status":"completed","conclusion":"failure","startedAt":"2026-10-20T12:00:30Z","completedAt":"2026-10-20T12:05:30Z"},{"name":"shard (linux, 2)","status":"completed","conclusion":"success","startedAt":"2026-10-20T12:00:30Z","completedAt":"2026-10-20T12:05:30Z"}]}' > "$FX/jobs-9503.json"
+echo '{"jobs":[{"name":"shard (linux, 1)","status":"completed","conclusion":"success","startedAt":"2026-10-20T13:00:30Z","completedAt":"2026-10-20T13:05:30Z"},{"name":"shard (linux, 2)","status":"completed","conclusion":"success","startedAt":"2026-10-20T13:00:30Z","completedAt":"2026-10-20T13:05:30Z"}]}' > "$FX/jobs-9504.json"
+report --since 2026-10-15 --out "$TMP/r15.md"
+has "a skipped matrix variant is not credited as fixed, the passing variant is" "$TMP/r15.md" "Catches: 1 (of 2 failed PR runs)"
+has "the skipped-variant failure stays uncaught" "$TMP/r15.md" "Failed without a fixing next push: 1"
+
+scenario s16
+printf 'ACME-9001\tBug\tDone\tx\tfound-by:worker,escape:guard\nACME-9002\tBug\tDone\ty\tfound-by:worker,escape:guard\n' > "$FX/jira.tsv"
+echo '[{"number":9601,"title":"docs: mention ACME-9001 in prose","body":"RED: failed first","mergedAt":"2026-10-20T00:00:00Z","files":[{"path":"scripts/hooks/test-guard-x.sh"}]},{"number":9602,"title":"fix: [ACME-9001] guard","body":"nothing","mergedAt":"2026-10-20T00:00:00Z","files":[{"path":"docs/x.md"}]}]' > "$FX/pr-ACME-9001.json"
+echo '[{"number":9603,"title":"chore: see ACME-9002 for context","body":"RED: x","mergedAt":"2026-10-20T00:00:00Z","files":[{"path":"scripts/hooks/test-guard-y.sh"}]}]' > "$FX/pr-ACME-9002.json"
+report --since 2026-10-15 --out "$TMP/r16.md"
+has "a PR that only mentions the key in prose supplies no test or RED answer" "$TMP/r16.md" "- ACME-9001: PR #9602, test in fix: no, RED recorded: no, GAP: no test in fix"
+has "a key mentioned only in prose finds no fix PR" "$TMP/r16.md" "- ACME-9002: no fix PR found, GAP: no fix PR found"
+
+scenario s17
+printf 'ACME-9001\tBug\tDone\tx\tfound-by:worker,escape:guard\n' > "$FX/jira.tsv"
+echo '[{"number":9701,"title":"fix: [ACME-9001] a","body":"b","mergedAt":"2026-10-20T00:00:00Z","files":[{"path":"web/app.spec.ts"},{"path":"tools/test_thing.py"}]}]' > "$FX/pr-ACME-9001.json"
+report --since 2026-10-15 --out "$TMP/r17.md"
+has "spec.ts and test_*.py count as a test in the fix" "$TMP/r17.md" "- ACME-9001: PR #9701, test in fix: yes, RED recorded: no"
+
+scenario s18
+cp "$REAL/jira-bugs.tsv" "$FX/jira.tsv"
+JIRA_PROJECT_KEY=ACME report --since 2026-10-15 --out "$TMP/r18.md"
+if grep -q 'project = "ACME" AND' "$FX/jira-calls"; then ok "the Bug query reads the configured project key"; else bad "JQL ignores JIRA_PROJECT_KEY"; fi
+scenario s18b
+cp "$REAL/jira-bugs.tsv" "$FX/jira.tsv"
+( unset JIRA_PROJECT_KEY; report --since 2026-10-15 --out "$TMP/r18b.md" )
+if grep -q 'project = "HIMMEL" AND' "$FX/jira-calls"; then ok "the Bug query defaults to HIMMEL"; else bad "JQL default project"; fi
+JIRA_PROJECT_KEY='A B;' report --since 2026-10-15 --out "$TMP/r18c.md"
+is "a malformed project key exits 2" 2 "$rc"
+
+scenario s19
+printf 'ACME-9001\tBug\tTo Do\tx\tfound-by:worker,escape:guard\n' > "$FX/jira.tsv"
+cat > "$FX/runs.json" <<'EOF'
+[
+ {"databaseId":9801,"event":"pull_request","status":"completed","conclusion":"success","createdAt":"2026-10-20T10:00:00Z","startedAt":"2026-10-20T10:00:05Z","updatedAt":"2026-10-20T10:20:00Z","headBranch":"feat/q","headSha":"q1"}
+]
+EOF
+echo '{"jobs":[{"name":"skipped-early","status":"completed","conclusion":"skipped","startedAt":"2026-10-20T10:00:01Z","completedAt":"2026-10-20T10:00:01Z"},{"name":"real","status":"completed","conclusion":"success","startedAt":"2026-10-20T10:06:00Z","completedAt":"2026-10-20T10:07:00Z"}]}' > "$FX/jobs-9801.json"
+report --since 2026-10-15 --out "$TMP/r19.md"
+has "a skipped job does not mask the queue-wait start" "$TMP/r19.md" "Queue wait p50 min: 6.0"
 
 [ "$fails" -eq 0 ] && { echo "all rows passed"; exit 0; }
 echo "$fails row(s) failed" >&2

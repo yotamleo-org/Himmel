@@ -57,6 +57,7 @@ export function stubKeyring(dir: string) {
     KSTUB_STORE: store,
     TMPDIR: tmpdir(),
     DBUS_SESSION_BUS_ADDRESS: `unix:path=${join(dir, "stub-bus")}`,
+    ...(process.env.TMPDIR ? { TMPDIR: process.env.TMPDIR } : {}),
   };
   const get = (key: string): string | null => {
     for (const line of readFileSync(store, "utf8").split("\n")) {

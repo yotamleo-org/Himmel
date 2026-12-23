@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # evidence: the PR-tier shell-suite plan skips the legacy headed, waiter and tick suites that now carry a local row, and still runs a trust-path suite; the emergency-brake script, brake gate and Telegram brake route are gone.
-# mutate: scripts/cr/pr-check-context.sh:593
+# mutate: scripts/cr/pr-check-context.sh:594
 # not-shown: the suites themselves; the runner prints its run/skip plan with --list and runs nothing
 set -u
 

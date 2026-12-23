@@ -227,7 +227,7 @@ boot_adopt() {
   local home="$1"; shift
   PATH="$sbin:$work/bin:$qmd_free_path" HOME="$home" QMD_SYSTEMCTL="$work/fake-systemctl" \
     QMD_UNIT_DIR="$home/units" QMD_DAEMON_OFF_FLAG="$home/.himmel/state/qmd-daemon.off" \
-    bash "$adopt" --profile core --scope user --target "$work/ign-boot" "$@" 2>&1
+    bash "$adopt" --profile core --scope user --target "$work/ign-boot" --with-qmd "$@" 2>&1
 }
 if [ "$(uname -s)" = "Linux" ]; then
   : > "$work/systemctl.calls"
@@ -271,7 +271,7 @@ if [ "$(uname -s)" = "Linux" ]; then
   : > "$qmd_boot_iso/systemctl.calls"
   ihome="$work/biso"; mkdir -p "$ihome"
   out=$(PATH="$sbin:$work/bin:$qmd_free_path" HOME="$ihome" bash "$adopt" \
-    --profile core --scope user --target "$work/ign-iso" 2>&1) || fail "isolation adopt exited non-zero: $out"
+    --profile core --scope user --target "$work/ign-iso" --with-qmd 2>&1) || fail "isolation adopt exited non-zero: $out"
   [ -f "$qmd_boot_iso/units/qmd-daemon.service" ] \
     || fail "isolation: a stub-qmd adopt with no overrides did not land its unit in the fixture's unit dir"
   grep -Fxq -- '--user enable qmd-daemon.service' "$qmd_boot_iso/systemctl.calls" \
@@ -282,7 +282,7 @@ if [ "$(uname -s)" = "Linux" ]; then
   ln -s "$repo_root" "$work/sp ace"
   mkdir -p "$work/bspace"
   out=$(PATH="$sbin:$work/bin:$qmd_free_path" HOME="$work/bspace" bash "$work/sp ace/scripts/adopt.sh" \
-    --profile core --scope user --target "$work/ign-space" --dry-run 2>&1) || fail "spaced-path dry-run exited non-zero: $out"
+    --profile core --scope user --target "$work/ign-space" --with-qmd --dry-run 2>&1) || fail "spaced-path dry-run exited non-zero: $out"
   want=$(printf 'DRY: bash %q --install-boot-unit' "$work/sp ace/marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh")
   grepq "$out" -F "$want" || fail "a checkout path with a space is not shell-escaped in the dry-run command: $out"
   echo "ok: the dry-run boot unit command shell-escapes a checkout path with a space"

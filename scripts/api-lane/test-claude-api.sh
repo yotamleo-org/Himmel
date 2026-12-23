@@ -5,7 +5,7 @@ set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 LANE="$REPO/scripts/api-lane"
 LOGS="$(mktemp -d -t test-claude-api.XXXXXX)" || exit 1
-trap 'rm -f "$LOGS"/*.log "$LOGS"/*.rc; rmdir "$LOGS"' EXIT
+trap 'rm -f "$LOGS"/*.log "$LOGS"/*.rc "$LOGS/bin/sleep"; rmdir "$LOGS/bin" "$LOGS"' EXIT
 
 JOBS="${API_LANE_TEST_JOBS:-}"
 if [[ ! "$JOBS" =~ ^[1-9][0-9]?$ ]]; then
@@ -33,6 +33,28 @@ SPECS=(
   "openai-api|1/1|openai-api.test.mjs"
   "station-fallback and shift-spend|1/1|station-fallback.test.mjs shift-spend.test.mjs"
 )
+
+mkdir "$LOGS/bin" || exit 1
+cat >"$LOGS/bin/sleep" <<EOF
+#!/bin/sh
+real="$(command -v sleep)"
+EOF
+cat >>"$LOGS/bin/sleep" <<'EOF'
+if [ -n "${STUB_HOLD:-}" ] && [ "${QMD_KILL_GRACE_SECS:-}" = 1 ]; then
+  n=0
+  if [ "$1" = 2 ]; then
+    while [ ! -s "$STUB_LOG" ] && [ "$n" -lt 600 ]; do "$real" 0.1; n=$((n + 1)); done
+    "$real" 2
+    : >"$STUB_HOLD.deadline"
+    exit 0
+  elif [ "$1" = 1 ] && [ -e "$STUB_HOLD.deadline" ]; then
+    while ! grep -q '"status": *"settled"' "$HIMMEL_API_CREDIT_STATE" 2>/dev/null && [ "$n" -lt 600 ]; do "$real" 0.1; n=$((n + 1)); done
+  fi
+fi
+exec "$real" "$@"
+EOF
+chmod +x "$LOGS/bin/sleep"
+export PATH="$LOGS/bin:$PATH"
 
 run_shard() {
   local idx="$1" part="$2" files="$3" f paths=()

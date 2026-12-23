@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "himmel engine record, version 1",
+  "description": "~/.himmel/projects/<id>/policy.json: activation, modules, modes and every lowering of one project. The only policy file in project-local; in project-shared the team overlay .himmel/project.conf may only raise, key by key per scripts/guardrails/fixtures/overlay-directions.json. The writer (himmel config, himmel wire) and the core's Config SDK validate against this file.",
+  "type": "object",
+  "required": ["schema", "id", "paths", "scope", "activated", "modules", "modes", "gate", "tracker", "forge", "pluginChoices", "lowerings"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": 1 },
+    "id": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" },
+    "paths": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "pattern": "^/" } },
+    "scope": { "enum": ["project-local", "project-shared"] },
+    "activated": { "type": "boolean" },
+    "modules": {
+      "type": "object",
+      "propertyNames": { "enum": ["guard", "gate", "review", "route", "chief"] },
+      "additionalProperties": { "type": "boolean" }
+    },
+    "modes": {
+      "type": "object",
+      "propertyNames": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]*$" },
+      "additionalProperties": { "enum": ["off", "warn", "enforce"] }
+    },
+    "gate": {
+      "type": "object",
+      "required": ["checks", "exceptContexts"],
+      "additionalProperties": false,
+      "properties": {
+        "checks": { "type": "array", "uniqueItems": true, "items": { "type": "string", "minLength": 1 } },
+        "exceptContexts": { "type": "array", "uniqueItems": true, "items": { "type": "string", "minLength": 1 } }
+      }
+    },
+    "tracker": {
+      "type": "object",
+      "required": ["backend", "store", "prefix"],
+      "additionalProperties": false,
+      "properties": {
+        "backend": { "enum": ["none", "local", "github", "jira"] },
+        "store": { "enum": ["handover", "vault", "repo", "github"] },
+        "prefix": { "type": "string", "pattern": "^[A-Z][A-Z0-9]+$" }
+      }
+    },
+    "forge": {
+      "type": "object",
+      "required": ["repo"],
+      "additionalProperties": false,
+      "properties": {
+        "repo": { "type": ["string", "null"], "pattern": "^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$" }
+      }
+    },
+    "pluginChoices": {
+      "type": "object",
+      "propertyNames": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$" },
+      "additionalProperties": { "type": "boolean" }
+    },
+    "chief": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mergeProcedure": { "type": "string", "minLength": 1 },
+        "target": { "type": "string", "minLength": 1 },
+        "goKeyPath": { "type": "string", "pattern": "^(/|~/)" },
+        "stateRoot": { "type": "string", "pattern": "^(/|~/)" },
+        "notify": { "type": "string", "minLength": 1 },
+        "tracker": { "enum": ["none", "local", "github", "jira"] }
+      }
+    },
+    "lowerings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["key", "value", "at", "via"],
+        "additionalProperties": false,
+        "properties": {
+          "key": { "type": "string", "pattern": "^[a-zA-Z]+(\\.[A-Za-z0-9_-]+)*$" },
+          "value": {},
+          "at": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$" },
+          "via": { "const": "operator-gate" }
+        }
+      }
+    }
+  }
+}

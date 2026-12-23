@@ -77,3 +77,27 @@ bash scripts/verify/t2.sh --ticket HIMMEL-N [--vm NAME] [--repo DIR] [--base REF
   already running and unleased is left running; one leased by another session is refused.
 - `--system` runs the command as root without the sandbox, alone on the VM, and restores the snapshot after.
 - Writes `~/.himmel/verify/<head>/t2.json`. Exit: 0 passed, 1 failed, 2 usage, 3 no free VM, 4 setup failed.
+
+## Live target: which machine a change needs
+
+```bash
+node scripts/verify/live-target.mjs route --key <KEY> [--key <KEY>]... [--changed-file <path>]... [--recorded <target>] [--pick] [--json]
+```
+
+`--key` and `--changed-file` repeat; with no `--changed-file` nothing is required. A path must be plain and
+repo-relative: a leading `/`, `./`, a `..` or an empty segment exits 2.
+
+- `live-targets.json` holds one row for each target (`container`, `full_vm`, `tart`, `microvm`, `boat`), with its
+  backend, machine capability, worker profile, `gate`, `loop` and `billed`, and the path floor. Every `gate` is
+  `observe`. A target whose `loop` is `false` can never be `enforce`.
+- `kept` is what `scripts/evidence/required.sh runtime` keeps, plus the floor rows marked `always`. With no kept
+  path nothing is required, whatever the ticket's record says. Otherwise each floor target is required, and the
+  ticket's recorded target (`himmel-state.mjs proof list <KEY>`) is added only when it ranks above them all.
+  `--recorded` replaces the read. With several keys the highest record counts.
+- `--pick` hands each capability to `scripts/lanes/balance-machines.mjs pick`. With no registry file only `vbox-vm`
+  resolves, to `local`.
+- Exit: 0 routed (the set may be empty), 2 usage, 3 no capable machine, 4 an input other than the table cannot be
+  read (no state database, output that is not JSON, an unknown target, `required.sh` or `paths.tsv`), 5 the table
+  cannot be read. Neither 4 nor 5 prints a set.
+- No caller exists yet. `bash scripts/quiet-run.sh suite -- bash scripts/verify/test-live-target.sh` runs it from a
+  scratch copy with a fake state command; four rows run the real one against a scratch database.

@@ -8,6 +8,7 @@ import { LANDING, launchUrl, startServer } from "../server";
 
 const TOKEN = "a".repeat(64);
 const RUN = "0b6e1c2a-3f4d-4e5f-8a9b-0c1d2e3f4a5b";
+const LAYERS = { shift: true, report: true, fleet: true, toolhealth: true, workflow: true, cost: true };
 const BASE = "http://127.0.0.1:4242";
 
 const tokenOnlyInFragment = (href: string) => {
@@ -15,11 +16,11 @@ const tokenOnlyInFragment = (href: string) => {
   return !u.pathname.includes(TOKEN) && !u.search.includes(TOKEN);
 };
 
-test("the rail lists Fleet first, then Health, Tool health and one Configure entry, on every page, plus Run when a run is open", () => {
-  const rail = ["Shift", "Morning report", "Chief board", "Health", "Tool health", "Agent setup", "Configure", "Board", "Workflow", "Cost", "Soaks & Rollouts", "Docs"];
-  expect(navLinks({ here: "console", token: TOKEN, current: "config" }).map((l) => l.label)).toEqual(rail);
-  expect(navLinks({ here: "agui", token: TOKEN, current: "fleet" }).map((l) => l.label)).toEqual(rail);
-  expect(navLinks({ here: "agui", token: TOKEN, current: "run", run: RUN }).map((l) => l.label)).toEqual([...rail.slice(0, -1), "Run", "Docs"]);
+test("the rail runs Project, Chief, Maintainer, System on every page, plus Run at the end of Chief when a run is open", () => {
+  const rail = ["Status", "Configure", "Board", "Shift", "Morning report", "Fleet", "Tool health", "Workflow", "Cost", "Health", "Agent setup", "Docs"];
+  expect(navLinks({ here: "console", token: TOKEN, current: "config", layers: LAYERS }).map((l) => l.label)).toEqual(rail);
+  expect(navLinks({ here: "agui", token: TOKEN, current: "fleet", layers: LAYERS }).map((l) => l.label)).toEqual(rail);
+  expect(navLinks({ here: "agui", token: TOKEN, current: "run", run: RUN, layers: LAYERS }).map((l) => l.label)).toEqual([...rail.slice(0, 6), "Run", ...rail.slice(6)]);
 });
 
 test("the rail has one Board entry and no separate Roadmap or Kanban entry", () => {
@@ -59,11 +60,12 @@ const APP_IMPORT_STUBS: Record<string, unknown> = {
   renderHealth: () => "", verdict: () => ({ cls: "off", word: "No data" }), parseView: () => ({ mode: "project", project: null, tab: "broken", row: null }), projectVerdict: () => ({ word: "All clear" }), chiefLiveFor: () => undefined,
   renderToolHealth: () => "", toolHealthLoader: () => ({}), toolHealthHref: () => "",
   boardRefreshDue: () => false, driftSince: () => null, placeRows: () => () => {}, renderBoard: () => "", pinsFromSearch: () => [], searchWithPins: () => "", togglePin: () => ({ pins: [], msg: "" }),
-  renderWorkflow: () => "", parseWorkflowRoute: () => null, renderCost: () => "", renderSoaks: () => "", renderAgentSetup: () => "",
+  renderWorkflow: () => "", parseWorkflowRoute: () => null, renderCost: () => "", renderSoaks: () => "", statusPage: () => ({ render: () => "", mount: () => () => {}, load: async () => {} }), newAsks: () => [], loadNeeds: async () => null, bellPanel: () => null, settingsPanel: () => null, sizeBars: () => {}, barControls: () => ({ set() {}, read() {}, stop() {} }), openArea: () => {}, scrollLinks: () => {}, renderAgentSetup: () => "",
   apiRolesDraft: () => null, render: () => "",
   renderShift: () => "",
   renderReport: () => "", reportBar: () => "",
   fleetDot: () => ({ cls: "off", title: "" }), healthDot: () => ({ cls: "off", title: "" }), navLinks: () => [], parseLanding: () => null, railMarkup: () => "",
+  applyTheme: () => "dark", storedTheme: () => "dark", themeStorage: () => null, toggleTheme: () => "dark", landingPage: (p) => p,
 };
 
 async function landedOn(hash: string) {
@@ -119,14 +121,14 @@ test("exactly the current page is marked current", () => {
 });
 
 test("from the console, its own pages are in-document routes and the AG-UI pages carry the token in the fragment", () => {
-  const by = Object.fromEntries(navLinks({ here: "console", token: TOKEN, current: "config" }).map((l) => [l.id, l.href]));
+  const by = Object.fromEntries(navLinks({ here: "console", token: TOKEN, current: "config", layers: LAYERS }).map((l) => [l.id, l.href]));
   expect(by.config).toBe("#/config");
   expect(by.health).toBe("#/health");
   expect(by.fleet).toBe(`/agui/#t=${TOKEN}`);
 });
 
 test("from the AG-UI page, every link carries the token in the fragment and nowhere else", () => {
-  const links = navLinks({ here: "agui", token: TOKEN, current: "run", run: RUN });
+  const links = navLinks({ here: "agui", token: TOKEN, current: "run", run: RUN, layers: LAYERS });
   const by = Object.fromEntries(links.map((l) => [l.id, l.href]));
   expect(by.config).toBe(`/#t=${TOKEN}&page=config`);
   expect(by.health).toBe(`/#t=${TOKEN}&page=health`);
@@ -172,7 +174,7 @@ test("himmelctl ui prints ONE URL: the landing switch picks the fleet or the con
 });
 
 const railIds = (html: string) => [...html.matchAll(/data-page="([^"]+)"/g)].map((m) => m[1]);
-const railOf = (current: string) => (nav as any).railMarkup({ token: TOKEN, current, dots: {}, waiting: 0 }) as string;
+const railOf = (current: string) => (nav as any).railMarkup({ token: TOKEN, current, layers: LAYERS, dots: {}, waiting: 0 }) as string;
 
 test("the console rail markup holds the same child ids on Health as on Board, and no picker", () => {
   const health = railOf("health"), board = railOf("board");
@@ -183,9 +185,66 @@ test("the console rail markup holds the same child ids on Health as on Board, an
 });
 
 test("railItems(p) is the page ids plus the docs link for every page", () => {
-  for (const p of PAGES) expect((nav as any).railItems(p.id)).toEqual([...PAGES.map((x) => x.id), "docs"]);
-  expect((nav as any).railItems("run")).toEqual([...PAGES.map((x) => x.id), "run", "docs"]);
-  for (const p of PAGES) expect(railIds(railOf(p.id))).toEqual((nav as any).railItems(p.id));
+  const ids = PAGES.map((x) => x.id);
+  for (const p of PAGES) expect((nav as any).railItems(p.id, undefined, LAYERS)).toEqual([...ids, "docs"]);
+  expect((nav as any).railItems("run", undefined, LAYERS)).toEqual([...ids.slice(0, 6), "run", ...ids.slice(6), "docs"]);
+  for (const p of PAGES) expect(railIds(railOf(p.id))).toEqual((nav as any).railItems(p.id, undefined, LAYERS));
+});
+
+const AREA_PAGES = {
+  status: ["status", "board"],
+  configuration: ["config", "agentsetup"],
+  telemetry: ["shift", "report", "fleet", "toolhealth", "workflow", "cost", "health"],
+};
+const linksOf = (html: string) => [...html.matchAll(/<a [^>]*data-page="([^"]+)"[^>]*>/g)].map((m) => ({ id: m[1], hidden: / hidden\b/.test(m[0]) }));
+const shownOf = (html: string) => linksOf(html).filter((l) => !l.hidden).map((l) => l.id);
+const areasOf = (html: string) => [...html.matchAll(/<button [^>]*data-open-area="([^"]+)"[^>]*>/g)].map((m) => ({ id: m[1], open: m[0].includes('aria-current="true"') }));
+
+test("three areas hold every page, only the links of the open one show, and Docs always does", () => {
+  const n = nav as any;
+  expect(n.AREAS).toEqual([{ id: "status", label: "Status" }, { id: "configuration", label: "Configuration" }, { id: "telemetry", label: "Telemetry" }]);
+  for (const [area, pages] of Object.entries(AREA_PAGES)) {
+    expect((PAGES as any[]).filter((p) => p.area === area).map((p) => p.id)).toEqual(pages);
+    for (const p of pages) {
+      const html = railOf(p);
+      expect(areasOf(html)).toEqual(Object.keys(AREA_PAGES).map((id) => ({ id, open: id === area })));
+      expect(linksOf(html).map((l) => l.id)).toEqual([...PAGES.map((x) => x.id), "docs"]);
+      expect(shownOf(html)).toEqual([...pages, "docs"]);
+    }
+  }
+  const run = n.railMarkup({ here: "agui", token: TOKEN, current: "run", run: RUN, layers: LAYERS });
+  expect(shownOf(run)).toEqual(["shift", "report", "fleet", "run", "toolhealth", "workflow", "cost", "health", "docs"]);
+  for (const other of ["soaks", null]) expect(areasOf(n.railMarkup({ token: TOKEN, current: other, layers: LAYERS })).find((a) => a.open)?.id).toBe("telemetry");
+});
+
+test("a closed area shows the worst dot of its pages, and the open one leaves it to the links", () => {
+  const dotOf = (current: string, dots: object) => {
+    const html = (nav as any).railMarkup({ token: TOKEN, current, layers: LAYERS, dots }) as string;
+    const button = html.split('data-open-area="telemetry"')[1].split("</button>")[0];
+    return /class="st-dot (\w+)" title="([^"]*)"/.exec(button)?.slice(1) ?? null;
+  };
+  const health = { cls: "fail", title: "health: Act now" }, fleet = { cls: "warn", title: "fleet: some sessions could not be read" };
+  expect(dotOf("status", { health, fleet })).toEqual(["fail", health.title]);
+  expect(dotOf("status", { fleet, health: { cls: "ok", title: "health: All clear" } })).toEqual(["warn", fleet.title]);
+  expect(dotOf("status", { fleet: { cls: "ok", title: "f" }, health: { cls: "off", title: "health: No data" } })).toEqual(["off", "health: No data"]);
+  expect(dotOf("status", {})).toBeNull();
+  expect(dotOf("health", { health, fleet })).toBeNull();
+});
+
+test("the bar's controls show a count only once it was read, and Needs you is a link that keeps the token in the fragment", () => {
+  const tools = (nav as any).barTools as (o: object) => string;
+  const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  expect(text(tools({ open: 3, asks: 1 }))).toBe("Notifications 3 Needs you 1 View settings");
+  expect(text(tools({ open: 0, asks: 0 }))).toBe("Notifications Needs you 0 View settings");
+  expect(text(tools({ open: null, asks: null }))).toBe("Notifications Needs you View settings");
+  expect([...tools({ open: 0, asks: 0 }).matchAll(/ id="([^"]+)"/g)].map((m) => m[1])).toEqual(["w21-bell", "w21-needs", "w21-view"]);
+  expect(tools({ open: 0, asks: 0, panel: "w21-view" }).match(/aria-expanded="\w+"/g)).toEqual(['aria-expanded="false"', 'aria-expanded="true"']);
+  expect(tools({ open: 0, asks: 0 })).toContain('href="#/status?view=needs"');
+  const href = /id="w21-needs" href="([^"]+)"/.exec(tools({ open: 0, asks: 0, here: "agui", token: TOKEN }))![1];
+  expect(tokenOnlyInFragment(href)).toBe(true);
+  expect(parseLanding(new URL(href, BASE).hash)).toEqual({ token: TOKEN, page: "status", q: "view=needs" });
+  expect(parseLanding(`#t=${TOKEN}&page=status&view=<b>`)).toEqual({ token: TOKEN, page: "status" });
+  expect(parseLanding(`#t=${TOKEN}&page=health&view=needs`)).toEqual({ token: TOKEN, page: "health" });
 });
 
 let stops: (() => void)[] = [];

@@ -141,6 +141,7 @@ set -u
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 TASKS="$HERE/tasks"
+. "$HERE/../lib/disjoint-graders.sh" || { echo "lane-quality: cannot load scripts/eval/lib/disjoint-graders.sh" >&2; exit 64; }
 die() { echo "lane-quality: $*" >&2; exit 64; }
 usage() { sed -n '2,98p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
 # billed-opt-in: HIMMEL_BILLED_OK
@@ -255,6 +256,7 @@ judge_call() {
       scratch="$(git -C "$HERE" rev-parse --show-toplevel)" || return 1 ;;
   esac
   schema="$(jq -c ".$kind" "$HERE/judge-claims-schema.json")" || return 1
+  case "$lane" in openai-api|gemini-api) judge_call_api "$packet" "$out" "$err" "$model" "$budget" "$effort" "$lane" "$schema"; return ;; esac
   jdir="$(mktemp -d "$scratch/.lq-judge.XXXXXX")" || return 1  # prim-ok: the dir is made under $scratch (the checkout root for the openrouter lane), but tmpdir roots only at TMPDIR
   (
     cd "$jdir" || exit 1
@@ -270,6 +272,27 @@ judge_call() {
   rc=$?
   rm -rf "$jdir"
   return "$rc"
+}
+
+judge_call_api() {
+  local packet="$1" out="$2" err="$3" model="$4" budget="$5" effort="$6" lane="$7" schema="$8" rc
+  local cmd=() extra=()
+  if [ "$lane" = openai-api ]; then
+    cmd=(node "$HERE/../../api-lane/openai-api.mjs")
+    [ -z "${LQ_OPENAI_API_BIN:-}" ] || cmd=("$LQ_OPENAI_API_BIN")
+  else
+    cmd=(node "$HERE/../../api-lane/gemini-api.mjs"); extra=(--corpus himmel-code --purpose inference)
+    [ -z "${LQ_GEMINI_API_BIN:-}" ] || cmd=("$LQ_GEMINI_API_BIN")
+  fi
+  {
+    cat "$packet" # read-sink-ok: the packet file this runner wrote under its own scratch dir
+    printf '\n\nAnswer with one JSON object that matches this JSON schema and nothing else:\n%s\n' "$schema"
+  } | timeout "$TIMEOUT" "${cmd[@]}" -p --model "$model" ${effort:+--effort "$effort"} --max-budget-usd "$budget" \
+    --output-format json ${extra[@]+"${extra[@]}"} >"$out" 2>"$err"
+  rc=$?
+  [ "$rc" = 0 ] || return "$rc"
+  jq -c '. + {structured_output: ((.result // "") | ((capture("(?<j>\\{.*\\})"; "s") | .j | fromjson?) // null))}' "$out" >"$out.norm" 2>>"$err" \
+    && mv "$out.norm" "$out"
 }
 
 judge_scores() {
@@ -1082,6 +1105,7 @@ grade_pass() {
 cmd_calibration() {
   local dirs=() json="" noledger="" sample="" d l stem list stop=0 nopacket=0 rdirs=() l1="" l2="" lt="" m g1=() under=() stored=()
   local j1model="" j1effort="" j1lane=native j2model="" j2effort="" j2lane=native tbmodel="" tbeffort="" tblane=native
+  local subjects=() auto="" picks="" gm
   MAX_USD=1; TIMEOUT=600; SPENT=0; CAP_FACTOR=""
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -1094,6 +1118,8 @@ cmd_calibration() {
           --tiebreak-model) tbmodel="$2" ;; --tiebreak-effort) tbeffort="$2" ;; --tiebreak-lane) tblane="$2" ;;
           --sample) sample="$2" ;; --max-usd) MAX_USD="$2" ;; --timeout) TIMEOUT="$2" ;; --cap-factor) CAP_FACTOR="$2" ;;
         esac; shift 2 ;;
+      --subject) [ $# -ge 2 ] || die "--subject needs a value"; subjects+=("$2"); shift 2 ;;
+      --auto-graders) auto=1; shift ;;
       --json) json=--json; shift ;;
       --no-ledger) noledger=--no-ledger; shift ;;
       -*) die "unknown argument '$1'" ;;
@@ -1111,8 +1137,19 @@ cmd_calibration() {
   [ -z "$tbmodel" ] || [ -n "$j2model" ] || die "--tiebreak-model needs --judge2-model"
   [ -z "$j1model" ] || [ -n "$j2model" ] || die "--judge1-model needs --judge2-model"
   for l in "$j1lane" "$j2lane" "$tblane"; do
-    case "$l" in native|claudex|openrouter) ;; *) die "a grader lane must be native, claudex or openrouter; got '$l'" ;; esac
+    case "$l" in native|claudex|openrouter|openai-api|gemini-api) ;; *) die "a grader lane must be native, claudex, openrouter, openai-api or gemini-api; got '$l'" ;; esac
   done
+  if [ -n "$auto" ]; then
+    [ -z "$j1model$j2model$tbmodel" ] || die "--auto-graders picks the graders: drop --judge1-model, --judge2-model and --tiebreak-model"
+    if [ "${#subjects[@]}" -eq 0 ]; then
+      for d in "${dirs[@]}"; do
+        while IFS= read -r gm; do subjects+=("$gm"); done < <(jq -r '.model // empty' "$d/runs.jsonl" | sort -u)
+      done
+    fi
+    [ "${#subjects[@]}" -gt 0 ] || die "--auto-graders needs a subject: pass --subject, or runs that name a model"
+    picks="$(dg_pick "${subjects[@]}")" || exit 64
+    { IFS=$'\t' read -r _ j1lane j1model; IFS=$'\t' read -r _ j2lane j2model; } <<<"$picks"
+  fi
   [ -z "$sample" ] || [ -r "$sample" ] || die "--sample: cannot read '$sample'"
   awk -v m="$MAX_USD" 'BEGIN{exit !(m+0 > 0)}' || die "--max-usd must be a positive number"
   case "$TIMEOUT" in ''|*[!0-9]*) die "--timeout must be positive whole seconds" ;; esac
@@ -1136,6 +1173,11 @@ cmd_calibration() {
     fi
     refuse_vendor "second grader" "$j2model" "model under test" "${under[@]}"
     refuse_vendor "second grader" "$j2model" "first grader" "${g1[@]}"
+    if [ "${#subjects[@]}" -gt 0 ]; then
+      for gm in "$j2model" ${j1model:+"$j1model"} ${tbmodel:+"$tbmodel"}; do
+        dg_refuse "grader" "$gm" "${subjects[@]}" || exit 64
+      done
+    fi
     if [ -n "$tbmodel" ]; then
       refuse_vendor "tie-breaker" "$tbmodel" "model under test" "${under[@]}"
       refuse_vendor "tie-breaker" "$tbmodel" "first grader" "${g1[@]}"

@@ -66,6 +66,7 @@ for bad in 0 29 abc ""; do
 done
 
 export USER_SLUG=u
+if [ "$(uname -s)" = Linux ] && command -v flock >/dev/null 2>&1; then GONE=no; MOVE_LINES=1; else GONE=yes; MOVE_LINES=0; fi
 mk_bucket() {
   mkdir -p "$1/u/himmel" "$W/sessions"; git -C "$1" init -q 2>/dev/null
   printf '# d\n\n- 10:05 WRAPPED — done\n' > "$1/u/himmel/ACME-9-x-2026-01-01.md"
@@ -99,7 +100,7 @@ check "and a fire with no HANDOVER_DIR still resolves it" 0 "$(tail -n 3 "$LIBRA
 H2="$W/handovers2"; mk_bucket "$H2"
 run arm --force --apply >/dev/null
 HANDOVER_DIR="$H2" bash "$R" >/dev/null 2>&1
-check "an --apply fire moves the finished doc" no "$([ -e "$H2/u/himmel/$KP-9-x-2026-01-01.md" ] && echo yes || echo no)"
+check "an --apply fire moves the finished doc (where the bucket pass runs)" "$GONE" "$([ -e "$H2/u/himmel/$KP-9-x-2026-01-01.md" ] && echo yes || echo no)"
 
 check "the --apply fire logs the top-level count after the move" 1 "$(grep -c '^top-level: after=' "$LIBRARIAN_RUNNER_DIR/librarian.log")"
 
@@ -110,22 +111,46 @@ printf 'HANDOVER_DIR=%s\nUSER_SLUG=u\n' "$H3" > "$FAKE/.env"
 env -u HANDOVER_DIR -u USER_SLUG bash "$FAKE/scripts/handover/librarian-cadence.sh" arm --force >/dev/null
 env -u HANDOVER_DIR -u USER_SLUG bash "$R" >/dev/null 2>&1
 check "the generated runner resolves the root with HANDOVER_DIR only in .env: exit rc=0" 1 "$(grep -c '^\[exit rc=0\]' "$LIBRARIAN_RUNNER_DIR/librarian.log")"
-check "and its log names the .env bucket in the dry-run count" 1 "$(grep -c "^MOVE $H3/u/himmel/" "$LIBRARIAN_RUNNER_DIR/librarian.log")"
+check "and its log names the .env bucket in the dry-run count (where the bucket pass runs)" "$MOVE_LINES" "$(grep -c "^MOVE $H3/u/himmel/" "$LIBRARIAN_RUNNER_DIR/librarian.log")"
 printf '# stale\n' >> "$R"
 run arm --force >/dev/null
 check "arm --force regenerates an armed runner" 0 "$(grep -c '^# stale' "$R")"
+LOG="$LIBRARIAN_RUNNER_DIR/librarian.log"
+fire_with_fresh_log() { rm -f "$LOG"; "$@" >/dev/null 2>&1; }
+fire_state() {
+  local line="MOVE $1/u/himmel/$KP-9-" rc
+  [ "$GONE" = no ] || line="SKIP platform"
+  rc="$(grep '^\[exit rc=' "$LOG" 2>/dev/null)" || rc="no exit line"
+  if grep -q "^$line" "$LOG" 2>/dev/null; then echo "$rc, reached the bucket pass"; else echo "$rc, no bucket pass"; fi
+}
+check_fired() { check "$1: the fire exits 0 and reaches the bucket pass (or its platform skip)" "[exit rc=0], reached the bucket pass" "$(fire_state "$2")"; }
+red_state() { check_fired control "$1" | sed -n "s/^FAIL - .* got '\(.*\)'\$/FAIL \1/p"; }
 H4="$W/handovers4"; mk_bucket "$H4"
 printf '#!/usr/bin/env bash\n: > "%s/hook-ran"\n' "$W" > "$W/hook.sh"; chmod +x "$W/hook.sh"
 run arm --force --apply >/dev/null
-LIBRARIAN_TEST_MODE=1 LIBRARIAN_PRE_MOVE_HOOK="$W/hook.sh" LIBRARIAN_GIT=false HANDOVER_DIR="$H4" bash "$R" >/dev/null 2>&1
+fire_with_fresh_log env LIBRARIAN_TEST_MODE=1 LIBRARIAN_PRE_MOVE_HOOK="$W/hook.sh" LIBRARIAN_GIT=false HANDOVER_DIR="$H4" bash "$R"
+check_fired "exported test variables" "$H4"
 check "the generated runner unsets LIBRARIAN_PRE_MOVE_HOOK, LIBRARIAN_GIT and LIBRARIAN_TEST_MODE: the hook never ran" no "$([ -e "$W/hook-ran" ] && echo yes || echo no)"
-check "and the group moved with the real git" no "$([ -e "$H4/u/himmel/$KP-9-x-2026-01-01.md" ] && echo yes || echo no)"
+check "and the group moved with the real git (where the bucket pass runs)" "$GONE" "$([ -e "$H4/u/himmel/$KP-9-x-2026-01-01.md" ] && echo yes || echo no)"
 H5="$W/handovers5"; mk_bucket "$H5"; rm -f "$W/hook-ran"
 printf 'HANDOVER_DIR=%s\nUSER_SLUG=u\nLIBRARIAN_TEST_MODE=1\nLIBRARIAN_PRE_MOVE_HOOK=%s\n' "$H5" "$W/hook.sh" > "$FAKE/.env"
 env -u HANDOVER_DIR -u USER_SLUG bash "$FAKE/scripts/handover/librarian-cadence.sh" arm --force --apply >/dev/null
-env -u HANDOVER_DIR -u USER_SLUG bash "$R" >/dev/null 2>&1
+fire_with_fresh_log env -u HANDOVER_DIR -u USER_SLUG bash "$R"
+check_fired "test variables in .env" "$H5"
 check "test variables set in .env do not switch the seams on: the hook never ran" no "$([ -e "$W/hook-ran" ] && echo yes || echo no)"
-check "and the .env bucket's group moved" no "$([ -e "$H5/u/himmel/$KP-9-x-2026-01-01.md" ] && echo yes || echo no)"
+check "and the .env bucket's group moved (where the bucket pass runs)" "$GONE" "$([ -e "$H5/u/himmel/$KP-9-x-2026-01-01.md" ] && echo yes || echo no)"
+
+fire_with_fresh_log false
+check "control: a runner that never starts turns the fire check red, whatever the last fire logged" "FAIL no exit line, no bucket pass" "$(red_state "$H5")"
+CRASH="$W/crash"; mkdir -p "$CRASH/scripts/handover"
+for d in lib luna; do ln -s "$REPO/scripts/$d" "$CRASH/scripts/$d"; done
+ln -s "$SUT" "$CRASH/scripts/handover/librarian-cadence.sh"
+printf '#!/usr/bin/env bash\nexit 7\n' > "$CRASH/scripts/handover/librarian.sh"
+H6="$W/handovers6"; mk_bucket "$H6"; rm -f "$W/hook-ran"
+bash "$CRASH/scripts/handover/librarian-cadence.sh" arm --force --apply >/dev/null
+fire_with_fresh_log env LIBRARIAN_TEST_MODE=1 LIBRARIAN_PRE_MOVE_HOOK="$W/hook.sh" LIBRARIAN_GIT=false HANDOVER_DIR="$H6" bash "$R"
+check "control: an early librarian failure leaves the hook unrun and the doc in place" "no yes" "$([ -e "$W/hook-ran" ] && echo yes || echo no) $([ -e "$H6/u/himmel/$KP-9-x-2026-01-01.md" ] && echo yes || echo no)"
+check "control: and turns the fire check red" "FAIL [exit rc=7], no bucket pass" "$(red_state "$H6")"
 
 run disarm >/dev/null; check "disarm exits 0" 0 "$?"
 check "the librarian entry is gone, the other job stays" "1 0" "$(grep -c '# other-job' "$TAB") $(grep -c '# HIMMEL-Librarian' "$TAB")"

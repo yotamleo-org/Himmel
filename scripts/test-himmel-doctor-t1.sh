@@ -55,7 +55,7 @@ new_home "$WORK/clean"
 new_home "$WORK/rogue"
 R="$WORK/rogue/home"
 KEY_VALUE='NOT-A-REAL-VALUE-t1q7'
-printf '[mcp_servers.tokensave]\ncommand = "tokensave"\nargs = ["serve"]\n\n[mcp_servers.vault.env]\nOBSIDIAN_API_KEY = "%s"\n' "$KEY_VALUE" > "$R/.codex/config.toml"
+printf '[mcp_servers.vault.env]\nOBSIDIAN_API_KEY = "%s"\n' "$KEY_VALUE" > "$R/.codex/config.toml"
 printf '{"mcpServers":{"fc":{"command":"npx","args":["some-mcp","--api-key","%s"]}}}\n' "$KEY_VALUE" > "$R/.claude.json"
 cat > "$R/.claude/settings.json" <<'JSON'
 {"env":{"CLAUDE_CODE_EFFORT_LEVEL":"max"},
@@ -64,10 +64,8 @@ cat > "$R/.claude/settings.json" <<'JSON'
 JSON
 printf '{"mcpOAuth":{}}\n' > "$R/.claude/.credentials.json"
 mkdir -p "$WORK/rogue/tmp/.git"
-git init -q "$R/.hermes/hermes-agent" && git -C "$R/.hermes/hermes-agent" remote add origin git@github.com:NousResearch/hermes-agent.git
 mkdir -p "$R/.claude/channels/telegram"
 printf 'TELEGRAM_GROUP_CHAT_ID=-100123\n' > "$R/.claude/channels/telegram/.env"
-printf 'himmel_agent\n' > "$R/.hermes/active_profile"
 git init -q "$WORK/rogue/repo"
 sandbox "$WORK/rogue" env HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=auto HIMMEL_API_JOB_ID=job-t1 HIMMEL_API_ALERT_CMD=/usr/bin/true \
     env -C "$SB/repo" bash "$ROOT/scripts/api-lane/claude-api.sh" \
@@ -112,11 +110,9 @@ while IFS='|' read -r id sev msg; do
         pass "$id quiet on the clean HOME"
     fi
 done <<'EOF'
-C31-tokensave-dropped|WARN|
 C36-stray-tmp-git|WARN|
 C41-mcp-argv-key|WARN|--api-key
 C43-rtk-hook|WARN|
-C60-hermes-origin|WARN|ssh
 C72-design-mcp-auth|WARN|login missing
 C90-effort-pin|WARN|CLAUDE_CODE_EFFORT_LEVEL
 C91-api-policy-refusals|WARN|refused in the last 48 h

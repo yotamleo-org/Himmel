@@ -61,6 +61,16 @@ under their upstream **Apache-2.0** license:
   rule. See `scripts/cr/LICENSE-floor-reviewer` (Apache-2.0 text) and
   `scripts/cr/NOTICE-floor-reviewer`.
 
+## Vendored fonts
+
+The config UI serves two typefaces from `scripts/config-ui/public/fonts/`, both under the
+**SIL Open Font License 1.1**:
+
+- **Familjen Grotesk**, © 2021 The Familjen Grotesk Project Authors. Licence text:
+  `scripts/config-ui/public/fonts/OFL-familjen-grotesk.txt`.
+- **IBM Plex Mono**, © 2017 IBM Corp., with the reserved font name "Plex". The style sheet
+  names it "Himmel Mono". Licence text: `scripts/config-ui/public/fonts/OFL-ibm-plex.txt`.
+
 ## Vendored skill content
 
 `marketplace/plugins/lean-skills` copies skill directories

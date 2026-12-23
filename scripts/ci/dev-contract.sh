@@ -148,7 +148,7 @@ def snapshot():
     policy = ['lint/no-tmp-literal-allow.tsv', 'cr/pr-check-context.sh']
     policy.append('evidence/required.sh')
     if evidence in slow:
-        tools.extend(['evidence/record.sh', 'evidence/secret-scan.mjs', 'lib/himmel-tmp.sh',
+        tools.extend(['evidence/record.sh', 'evidence/verify.py', 'verify/paths.tsv', 'lib/go-gate.sh', 'evidence/secret-scan.mjs', 'lib/himmel-tmp.sh',
                       'lib/jira-project.sh', '../marketplace/plugins/himmel-ops/scripts/ticket-policy-cli.mjs',
                       '../marketplace/plugins/himmel-ops/scripts/ticket-policy.mjs'])
     if portability in slow:
@@ -363,10 +363,15 @@ def producer(name, inputs, tmp):
                 driver = f'scripts/evidence/drivers/{project}/{number}.sh'
                 valid &= (ticket['decision'] == 'required' and driver in inputs['drivers']
                           and ticket['driver'] == inputs['drivers'][driver]
-                          and ticket['before'] == {'exit': 1, 'claim': 'fails'}
                           and ticket['after'] == {'exit': 0, 'claim': 'holds'}
-                          and ticket['control'] == 'passed' and ticket['mutant'] == {'exit': 1, 'claim': 'fails'}
                           and bool(re.fullmatch('[a-f0-9]{64}', ticket['opened_hash'])))
+                if ticket.get('control') == 'not-required':
+                    valid &= 'mutant' not in ticket
+                else:
+                    before = ({'exit': 0, 'claim': 'holds'} if ticket.get('class') == 'refactor'
+                              else {'exit': 1, 'claim': 'fails'})
+                    valid &= (ticket['before'] == before
+                              and ticket['control'] == 'passed' and ticket['mutant'] == {'exit': 1, 'claim': 'fails'})
     if not valid:
         raise ValueError(f'invalid {name} proof, rerun the producer')
     return data

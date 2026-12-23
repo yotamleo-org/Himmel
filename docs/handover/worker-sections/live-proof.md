@@ -29,3 +29,28 @@ The `WRAPPED` append (`append-results.sh`) exits 12 with `BLOCKING <id> ...` and
 row is unsettled, and writes nothing; exit 13 means it could not read the merge state: send `BLOCKED` to your
 chief. An `owed →` phrase in your bullet must name the row id (`owed → proof o12`). The wrap gate
 (`wrap-subtree-check.sh --queue-doc <doc>`) reads the same rule and prints no `CLOSABLE:` line until it holds.
+
+## End-to-end journeys, before the PR
+
+A PR's Proof names its journeys on their own lines, with ids from `scripts/verify/e2e-proofs.tsv`:
+
+```
+E2E: browser <id>[, <id>…]
+E2E: vm <id>[, <id>…]
+```
+
+A POC is valid only at ticket time: the PR still owes the end-to-end run.
+
+A PR changing a runtime file under `scripts/config-ui/`, once `scripts/verify/e2e-active` turns `browser` on:
+
+1. Name every registered browser journey whose coverage matches a changed path. For a path no journey covers, add a new row in the same PR.
+2. On a `feat` title, register at least one new journey: a distinct test in the required set.
+3. The latest `config-ui e2e` run at the exact head is green, and each named test passed in one attempt.
+4. Check 25 takes a driver, or `Evidence: none (class: browser-tui; paths: scripts/config-ui/) — browser proof is the registered journeys`, scoped to config UI only.
+5. Every remaining runtime path goes to Check 26.
+6. Only a generated dependency-only PR may lack a ticket key.
+
+```text
+E2E: browser report-the-morning-report-page-day-selector-five, report-the-five-tiles-share-one-line-at-1280-px
+E2E: browser report-the-shift-page-bar-stays-empty-after-the, report-the-four-settings-show-on-configure-save
+```

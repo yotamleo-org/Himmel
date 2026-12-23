@@ -1434,10 +1434,10 @@ HANDOVER_DIR="$root" bash "$QL" release "$doc60bA" "$token60b" >/dev/null 2>&1
 
 out61a="$( ( cd "$fixture_repo" && unset CHIEF_MODEL && HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO \
     CHIEF_WORK_DIR="$tmp/work" bash "$C" new --bucket modeldefault --dry-run --arm ) )"
-check "61 dry-run --arm launch line defaults to bare claude-opus-5-5 (native 1M)" \
-    "$(printf '%s\n' "$out61a" | grep -cF -- '--model claude-opus-5-5 ')" "1"
+check "61 dry-run --arm launch line defaults to bare claude-opus-5-6 (native 1M)" \
+    "$(printf '%s\n' "$out61a" | grep -cF -- '--model claude-opus-5-6 ')" "1"
 check "61 dry-run --arm launch line carries no [1m] suffix on a native-1M model" \
-    "$(printf '%s\n' "$out61a" | grep -cF -- 'claude-opus-5-5\[1m\]')" "0"
+    "$(printf '%s\n' "$out61a" | grep -cF -- 'claude-opus-5-6\[1m\]')" "0"
 out61c="$( ( cd "$fixture_repo" && unset CHIEF_MODEL && HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO \
     CHIEF_WORK_DIR="$tmp/work" bash "$C" new --bucket modeldefault --dry-run --arm --model claude-opus-4-6 ) )"
 check "61 a 4.6-family model keeps the [1m] suffix" \
@@ -1488,7 +1488,7 @@ out61o="$( ( cd "$fixture_repo" && unset CHIEF_MODEL && HANDOVER_DIR="$root" USE
 check "61 the retired model env name is ignored: no fable model" \
     "$(printf '%s\n' "$out61o" | grep -c '^would-launch: .* claude --settings [^ ]* --model claude-fable-5-1 ')" "0"
 check "61 the retired model env name is ignored: the default launch line is still printed" \
-    "$(printf '%s\n' "$out61o" | grep -c '^would-launch: .* claude --settings [^ ]* --model claude-opus-5-5 ')" "1"
+    "$(printf '%s\n' "$out61o" | grep -c '^would-launch: .* claude --settings [^ ]* --model claude-opus-5-6 ')" "1"
 out61c="$( ( cd "$fixture_repo" && CHIEF_MODEL=claude-fable-5-1 HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO \
     CHIEF_WORK_DIR="$tmp/work" bash "$C" new --bucket modeldefault --dry-run --arm ) )"
 check "61 CHIEF_MODEL=claude-fable-5-1 still launches Fable" \
@@ -1505,7 +1505,7 @@ out61d="$( ( cd "$fixture_repo" && unset CHIEF_MODEL && HANDOVER_DIR="$root" USE
     CHIEF_HEADED_ARM="$tmp/stub-arm-model-61.sh" CHIEF_ARM_FOREGROUND=1 CHIEF_WORK_DIR="$tmp/work" \
     bash "$C" new --bucket modeldefault --arm --deadline-min 0 ) )"
 token61d="$(token_of "$out61d")"
-check "61 armed chief without --model: the arm target received claude-opus-5-5" "$(cat "$record61" 2>/dev/null)" "claude-opus-5-5"
+check "61 armed chief without --model: the arm target received claude-opus-5-6" "$(cat "$record61" 2>/dev/null)" "claude-opus-5-6"
 HANDOVER_DIR="$root" bash "$QL" release "$root/tester/modeldefault/DEMO-nextleg-${today}A-chief.md" "$token61d" >/dev/null 2>&1
 
 check "62 chief.sh expands the possibly-empty 'missing' array only via the [@]+ guard" \
@@ -1660,7 +1660,7 @@ out66b="$( ( cd "$fixture_repo" && HANDOVER_DIR="$root" USER_SLUG=tester JIRA_PR
 rc66b=$?
 check "66 next --arm from a leaked worker env still succeeds (rc=0)" "$rc66b" "0"
 check "66 CHIEF_CONTEXT=1m survives the leaked required-autocompact pin, model stays bare (native 1M)" \
-    "$(printf '%s\n' "$out66b" | grep -c '^headed-arm: context=1m .*model=claude-opus-5-5 runs 1M without a suffix .*(autocompact=auto)$')" "1"
+    "$(printf '%s\n' "$out66b" | grep -c '^headed-arm: context=1m .*model=claude-opus-5-6 runs 1M without a suffix .*(autocompact=auto)$')" "1"
 check "66 dry-run resolves the real launcher, not the leaked shim; recorder not inherited" \
     "$(printf '%s\n' "$out66b" | grep -c '^headed-arm: launcher=claude recorder=0 ')" "1"
 check "66 no leaked worker-profile value reaches the armed chief's argv/env" \

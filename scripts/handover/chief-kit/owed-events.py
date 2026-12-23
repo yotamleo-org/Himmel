@@ -4,11 +4,11 @@
 No dispatch hold or delivery side effect. A consumer acknowledges a notification
 with owe.sh close; the identity survives restart/succession and never reopens.
 
-A past-due or undated keyed step is named by its own row id in pending; no row is
-written for it. An open proof row (proof_wake.is_proof_row) wakes when proof_wake.fired says so (its wake fired, or a
-row with a source_pr and no wake reached its due); a legacy row (neither field) with a window end date (its due,
-else the one `by YYYY-MM-DD` in its text) wakes on that date: its row id in pending. Nothing is launched or written
-here: proof-launch.sh builds the brief and arms the worker. A woken row is no stale step, since its wake expires.
+A past-due or undated keyed non-proof step is named by its own row id in pending; no row is
+written for it. Open proof rows follow explicit wakes or fire immediately for a source PR.
+Legacy keyed rows without either surface as notices only. Proof rows never enter step deadline handling.
+The original row ID is the notification input. Only proof-launch.sh builds briefs
+and arms workers, so observing a proof never creates another obligation.
 A wake that ran out of its window unfired gets one `proof-wake-expired` notice, a failed reader one
 `proof-wake-read-failed` notice a day, and an open row held back by a staging need a `proof-staged` notice each ISO
 week (plus an operator-digest item for an operator or Mac need). --repo is the checkout whose origin/main the event
@@ -372,16 +372,6 @@ def run(bucket, now, readiness, stale_seconds=14400, spool=None, project=None, c
         return owe('add', '--chief', 'chief', '--kind', 'ruling', '--text', text, '--identity', identity,
                    '--metadata-stdin', metadata=metadata)
 
-    def legacy_wake(row):
-        dates = re.findall(r'\bby (\d{4}-\d{2}-\d{2})\b', row['text'])
-        due = row.get('due') or (dates[0] if len(dates) == 1 else '')
-        try:
-            if not row.get('key') or today < datetime.date.fromisoformat(due):
-                return
-        except (ValueError, TypeError):
-            return
-        out['pending'].append(row['id'])
-
     def say(item):
         if item:
             out['pending'].append(item)
@@ -410,8 +400,9 @@ def run(bucket, now, readiness, stale_seconds=14400, spool=None, project=None, c
             if proof_wake.launchable(row):
                 if row["id"] in launchable_ids:
                     out['pending'].append(row['id'])
-            else:
-                legacy_wake(row)
+            elif row.get('key'):
+                out['pending'].append(row['id'])
+            continue
         if row['kind'] == 'ticket' and not row.get('key') and now - row['epoch'] > stale_seconds:
             out['stale_ids'].append(row['id'])
             out['stale_ticket_ids'].append(row['id'])

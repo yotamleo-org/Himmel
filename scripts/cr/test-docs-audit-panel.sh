@@ -61,6 +61,7 @@ if [ -n "${STUB_STDIN:-}" ]; then cat > "$STUB_STDIN"; else cat >/dev/null; fi
 exit "${STUB_RC:-0}"
 STUBEOF
 chmod +x "$STUB"
+cp "$STUB" "$tmp/stub.orig"
 export STUB_MARKER
 
 repo="$tmp/repo"
@@ -291,13 +292,30 @@ done
 
 set_policy 1
 unset CR_PROFILE 2>/dev/null || true
-export STUB_RC=5 STUB_OUT="should-be-discarded" STUB_ERR="critic-panel.sh: CR-ledger append failed; review output was emitted but this run is NOT certified"
+export STUB_RC=5 STUB_OUT="[docsaudit-1] unsaved finding" STUB_ERR="panel-availability: fake ok
+critic-panel.sh: CR-ledger append failed; review output was emitted but this run is NOT certified"
 rc=$(run_sut --head "$head_feat" --branch feat)
-check "$rc" "0" "T7f rc (degrade, not abort)"
-check "$(cat "$stdout_file")" "" "T7f stdout (findings discarded)"
-contains "$(cat "$stderr_file")" "docs-audit critic panel could not record its result on the CR ledger (exit 5" "T7f names the record failure"
-contains "$(cat "$stderr_file")" "docs-audit: no critic ok row from this run - ready-check item 4 and the merge gate hold this head" "T7f names the hold"
-case "$(cat "$stderr_file")" in *"all critics failed"*) echo "FAIL: T7f exit 5 must not read as all critics failed"; fail=1 ;; esac
+check "$rc" "5" "T7f rc (exit 5 aborts)"
+check "$(cat "$stdout_file")" "[docsaudit-1] unsaved finding" "T7f findings stay visible"
+contains "$(cat "$stderr_file")" "critic-panel.sh: CR-ledger append failed" "T7f keeps the panel's cause"
+contains "$(cat "$stderr_file")" "ABORT - docs-audit critic-panel.sh exit 5" "T7f names the abort"
+not_contains "$(cat "$stderr_file")" "panel-availability:" "T7f emits no availability row"
+
+cat > "$STUB" <<'RETRYEOF'
+#!/usr/bin/env bash
+cat >/dev/null
+[ -e "$STUB_FIRST" ] || { : > "$STUB_FIRST"; exit 1; }
+echo "[docsaudit-2] retry finding"
+echo "panel-availability: fake ok" >&2
+exit 5
+RETRYEOF
+rc=0
+( cd "$repo" && RTK_MARKER="$RTK_MARKER" STUB_FIRST="$tmp/stub-first" PATH="$tmp/rtk-stub:$SAFE_PATH" bash "$SUT" --head "$head_feat" --branch feat ) \
+    >"$stdout_file" 2>"$stderr_file" || rc=$?
+check "$rc" "5" "T7g rc (exit 5 on the rtk retry aborts)"
+check "$(cat "$stdout_file")" "[docsaudit-2] retry finding" "T7g retry findings stay visible"
+not_contains "$(cat "$stderr_file")" "panel-availability:" "T7g emits no availability row"
+cp "$tmp/stub.orig" "$STUB"
 
 export STUB_RC=6 STUB_OUT="should-be-discarded" STUB_ERR="critic-panel.sh: could not record certify-refused on the ledger"
 rc=$(run_sut --head "$head_feat" --branch feat)
