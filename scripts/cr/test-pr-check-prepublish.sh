@@ -276,7 +276,8 @@ ox_setup() {
         ox_stand_in "$d/wheel/shellcheck_py-1.data/scripts/shellcheck" && (cd "$d/wheel" && python3 -m zipfile -c "$ox/tools/shellcheck" shellcheck_py-1.data/) &&
         ox_stand_in "$ox/tools/shfmt" || return 1
     git archive main scripts docs | tar -xf - -C "$ox/tree" && rm -rf "$ox/tree/scripts/ci" "$ox/tree/scripts/sample" "$ox/tree/scripts/unit" &&
-        cp -R "$root/scripts/ci" "$ox/tree/scripts/ci" && find "$ox/tree/scripts" -type f \( -name 'test-*' -o -name '*.test.*' \) -exec rm -f {} + &&
+        cp -R "$root/scripts/ci" "$ox/tree/scripts/ci" &&
+        find "$ox/tree/scripts" -type f \( -name 'test-*' -o -name '*.test.*' \) -exec rm -f {} + &&
         git archive main scripts/ci | tar -xf - -C "$ox/tree" && mkdir -p "$ox/tree/scripts/t" "$ox"/tree/{templates,marketplace,packaging} || return 1
     touch "$ox"/tree/{templates,marketplace,packaging}/kept
     {
