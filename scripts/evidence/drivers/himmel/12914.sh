@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: a generated Codex auditor profile resolves without an Antigravity twin and launches read-only
+# evidence: a generated Codex auditor profile is listed, names no Antigravity twin and launches read-only
 # verify: feature
 # mutate: scripts/codex/codex-profiles.sh::ro='[["-c",
 # not-shown: the live T3 launch on the VM, still owed (https://github.com/yotamleo-org/Himmel)
