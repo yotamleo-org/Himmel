@@ -27,7 +27,7 @@ exit "${NOISY_RC:-7}"
 NOISY
 printf 'echo "small ok"\nexit 3\n' > "$work/fx/test-small.sh"
 
-run() { ( cd "$work/fx" && env -u QUIET_RUN_UNCUT -u QUIET_RUN_MAX_BYTES HIMMEL_TMP_ROOT="$work/tmp" "$@" 2>&1 ); }
+run() { ( cd "$work/fx" && env -u QUIET_RUN_UNCUT -u QUIET_RUN_MAX_BYTES -u NOISY_RC HIMMEL_TMP_ROOT="$work/tmp" "$@" 2>&1 ); }
 bytes() { printf '%s\n' "$1" | wc -c | tr -d ' '; }
 
 out="$(run bash "$IS" --run test-noisy.sh)"; rc=$?
@@ -44,16 +44,19 @@ fi
 out="$(run NOISY_RC=0 QUIET_RUN_MAX_BYTES=2000 bash "$IS" --run test-noisy.sh)"; rc=$?
 if [ "$rc" -eq 0 ] && [ "$(bytes "$out")" -le 2000 ]; then pass "a passing run is capped at QUIET_RUN_MAX_BYTES"; else fail "passing run: rc=$rc bytes=$(bytes "$out")"; fi
 
+full="$(run bash test-noisy.sh)"
 out="$(run bash "$IS" --run test-noisy.sh --uncut)"; rc=$?
-if [ "$rc" -eq 7 ] && has "$out" "noise line 00000" && has "$out" "noise line 00700"; then pass "--uncut prints every line"; else fail "--uncut: rc=$rc"; fi
-out="$(run QUIET_RUN_UNCUT=1 bash "$IS" --run test-noisy.sh)"
-if has "$out" "noise line 00700"; then pass "QUIET_RUN_UNCUT=1 prints every line"; else fail "QUIET_RUN_UNCUT=1 cut the output"; fi
+if [ "$rc" -eq 7 ] && [ "$out" = "$full" ]; then pass "--uncut prints every line"; else fail "--uncut: rc=$rc"; fi
+out="$(run QUIET_RUN_UNCUT=1 QUIET_RUN_MAX_BYTES=abc bash "$IS" --run test-noisy.sh)"; rc=$?
+if [ "$rc" -eq 7 ] && [ "$out" = "$full" ]; then pass "QUIET_RUN_UNCUT=1 prints every line and ignores the cap"; else fail "QUIET_RUN_UNCUT=1: rc=$rc"; fi
 
 out="$(run bash "$IS" --run test-small.sh)"; rc=$?
 if [ "$rc" -eq 3 ] && [ "$out" = "small ok" ]; then pass "a small log prints unchanged"; else fail "small log: rc=$rc out='$out'"; fi
 
-run QUIET_RUN_MAX_BYTES=abc bash "$IS" --run test-small.sh >/dev/null; rc=$?
-if [ "$rc" -eq 2 ]; then pass "a bad cap is refused"; else fail "bad cap: rc=$rc"; fi
+for cap in abc 999 0128; do
+    run QUIET_RUN_MAX_BYTES="$cap" bash "$IS" --run test-small.sh >/dev/null; rc=$?
+    if [ "$rc" -eq 2 ]; then pass "cap $cap is refused"; else fail "cap $cap: rc=$rc"; fi
+done
 run bash "$IS" --uncut >/dev/null; rc=$?
 if [ "$rc" -eq 2 ]; then pass "--uncut without --run is refused"; else fail "--uncut alone: rc=$rc"; fi
 

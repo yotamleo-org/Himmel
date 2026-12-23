@@ -709,8 +709,9 @@ if [ -n "$run_path" ]; then
     [ "${QUIET_RUN_UNCUT:-}" != 1 ] || run_uncut=1
     run_max=16384
     [ -z "${QUIET_RUN_MAX_BYTES+set}" ] || run_max="$QUIET_RUN_MAX_BYTES"
-    case "$run_max" in
-        ''|0*|*[!0-9]*|??????????*) echo "impacted-suites.sh: QUIET_RUN_MAX_BYTES must be a positive integer, got '$run_max'" >&2; exit 2 ;;
+    case "$run_uncut:$run_max" in
+        1:*) ;;
+        0:|0:0*|0:*[!0-9]*|0:?|0:??|0:???|0:??????????*) echo "impacted-suites.sh: QUIET_RUN_MAX_BYTES must be an integer of 1000 or more, got '$run_max'" >&2; exit 2 ;;
     esac
     # shellcheck source=scripts/lib/himmel-tmp.sh
     # shellcheck disable=SC1091
