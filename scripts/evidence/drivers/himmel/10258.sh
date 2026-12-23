@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: A Telegram line delivered to a T3 thread, idle or mid-turn, that got neither chief-route.ts reply nor ack stops the end of the turn with both commands named. A reply or an ack that ran lets it end; a quoted tag, a quoted command or a failed ack does not count.
+# evidence: A Telegram line delivered to a T3 thread, idle or mid-turn, that got neither chief-route.ts reply nor ack stops the end of the turn with both commands named. A reply or an ack that ran lets it end; a quoted tag, a command that printed no success line, another chat or a failed ack does not count.
 # verify: fix
 # mutate: scripts/hooks/stop-chief-telegram-reply.sh::t3) t3_idx="$idx"
 # not-shown: a live Claude Code session calling the Stop hook (https://docs.claude.com/en/docs/claude-code/hooks), a real T3 delivery, a real Telegram chat, and the ack verb itself, which another change adds
@@ -27,7 +27,7 @@ midturn() {
 }
 ran() {
     jq -cn --arg c "$1" '{type:"assistant",message:{role:"assistant",content:[{type:"tool_use",id:"t1",name:"Bash",input:{command:$c}}]}}' >> "$T"
-    jq -cn --argjson e "${2:-false}" '{type:"user",message:{role:"user",content:[{type:"tool_result",tool_use_id:"t1",content:"x",is_error:$e}]}}' >> "$T"
+    jq -cn --arg o "$2" --argjson e "${3:-false}" '{type:"user",message:{role:"user",content:[{type:"tool_result",tool_use_id:"t1",content:$o,is_error:$e}]}}' >> "$T"
 }
 stop() {
     out="$(jq -cn --arg p "$T" '{transcript_path:$p,stop_hook_active:false,last_assistant_message:"done"}' | env -u HIMMEL_CONSOLE_LEG bash "$hook")" || fail "the hook exited non-zero"
@@ -44,9 +44,10 @@ ends() {
 
 idle "$msg"; blocks "delivery to an idle thread, no answer"
 midturn; blocks "delivery during a running turn, no answer"
-idle "$msg"; ran "$route ack"; ends "idle delivery, then ack"
-midturn; ran "$route reply -5551 ok"; ends "mid-turn delivery, then reply"
-idle "$msg"; ran "echo '$route ack'"; blocks "the ack was only quoted"
-idle "$msg"; ran "$route ack" true; blocks "the ack failed"
+idle "$msg"; ran "$route ack" 'acked -5551 7'; ends "idle delivery, then ack"
+midturn; ran "$route reply -5551 ok" escalate; ends "mid-turn delivery, then reply"
+idle "$msg"; ran "echo '$route ack'" "$route ack"; blocks "the ack was only quoted"
+idle "$msg"; ran "$route ack" 'acked -5551 7' true; blocks "the ack failed"
+idle "$msg"; ran "$route reply -7000 ok" escalate; blocks "the reply went to another chat"
 idle "$(printf '[T3 Code: the agent in T3 thread "x" sent this message, not the user.]\n\n%s' "$line")"; ends "another thread's message quoting the tag"
 echo "EVIDENCE-CLAIM holds"

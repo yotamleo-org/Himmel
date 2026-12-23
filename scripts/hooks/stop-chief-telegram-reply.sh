@@ -50,14 +50,10 @@ JQ_PASS='
   def rtext: if (.content | type) == "string" then .content
              elif (.content | type) == "array" then (.content[] | objects | ptext)
              else empty end;
-  def ran:
-    gsub("<<-?[ \\t]*[\"\u0027]?(?<d>[A-Za-z_][A-Za-z0-9_]*)[\"\u0027]?(?<rest>[^\\n]*)\\n(?:[^\\n]*\\n)*?[ \\t]*\\k<d>(?![A-Za-z0-9_])"; .rest)
-    | gsub("\\\\\\n"; " ")
-    | gsub("[\"\u0027](?<p>[^\"\u0027\\s]*chief-route\\.ts|[^\"\u0027\\s]*/bun|bun|reply|send-file|ack)[\"\u0027]"; .p)
-    | gsub("\"(?:\\\\.|[^\"\\\\])*\"|\u0027[^\u0027]*\u0027"; "")
-    | gsub("[0-9]*>&[0-9-]+|&>>?[ \\t]*[^\\s;&|]*|[0-9]*>>?[ \\t]*[^\\s;&|]*|<[ \\t]*[^\\s;&|<]+"; "")
-    | test("(?:^|[;\\n]|&&)\\s*(?:[A-Za-z_][A-Za-z0-9_]*=\\$\\(\\s*)?(?:(?:then|do|else|time|nohup|command|exec|env|timeout(?:\\s+-\\S+)*\\s+[0-9]+[smh]?|-u\\s+\\S+|[A-Za-z_][A-Za-z0-9_]*=\\S*)\\s+)*(?:[^\\s;&|()]*/)?bun(?:\\s+run)?\\s+(?:[^\\s;&|()]*/)?chief-route\\.ts\\s+(?:reply|send-file|ack)(?![^\\s;&)])[^;&|\\n()`]*(?:(?:\\|\\s*(?:tail|head|cut|cat|grep\\s+-v)(?![^\\s])|&&)[^;&|\\n()`]*)*\\)?[\\s;]*$");
-  def t3: test("^\\[T3 Code: this message came through T3 Code.s tools, not from the user typing in this chat\\.\\]\\s*\\n\\s*\\[telegram from=-?[0-9]+ chat=-?[0-9]+");
+  def t3: capture("^\\[T3 Code: this message came through T3 Code.s tools, not from the user typing in this chat\\.\\]\\s*\\n\\s*\\[telegram from=-?[0-9]+ chat=(?<chat>-?[0-9]+)").chat;
+  def sent($c): split("\n") | map(rtrimstr("\r"))[]
+    | (capture("^acked (?<chat>-?[0-9]+) [0-9]+$").chat),
+      (select(. == "escalate" or startswith("queued ")) | [$c | scan("-?[0-9]+")] | join(" "));
   [ inputs | fromjson? | objects
     | if .type == "user" then
         (parts) as $p
@@ -68,10 +64,11 @@ JQ_PASS='
             prompts: ( if (.message.content | type) == "string" then [.message.content]
                        else [$p[] | select(.type == "text") | ptext] end ),
             results: [$p[] | select(.type == "tool_result") | rtext],
-            failed: [$p[] | select(.type == "tool_result" and .is_error == true) | .tool_use_id | strings] }
+            done: [$p[] | select(.type == "tool_result" and .is_error != true)
+                   | { id: (.tool_use_id // "" | tostring), t: ([rtext] | join("\n")) }] }
       elif .type == "assistant" then
         { k: "assistant",
-          cmds: [parts[] | select(.type == "tool_use" and .name == "Bash" and ((.input | objects | .run_in_background) != true))
+          cmds: [parts[] | select(.type == "tool_use" and .name == "Bash")
                  | { id: (.id // "" | tostring), c: (.input | objects | .command | strings) }] }
       elif .type == "system" and .subtype == "stop_hook_summary" then { k: "boundary" }
       elif .type == "attachment" and ((.attachment | if type == "object" then .type else null end) == "queued_command") then
@@ -84,13 +81,12 @@ JQ_PASS='
       else ([range(length) | select($r[.].k == "user" and ($r[.].tr | not)
                                      and (($r[.].meta | not) or $r[.].peer))] | last) // 0
       end ) as $s
+  | ([ $r[] | select(.k == "assistant") | .cmds[] | select(.c | contains("chief-route.ts")) | {key: .id, value: .c} ] | from_entries) as $calls
   | range($s; length) as $i
   | $r[$i] as $e
-  | if $e.k == "assistant" then
-      $e.cmds[] | select((.c | contains("chief-route.ts")) and (.c | ran)) | "route\t\($i)\t\(.id)"
-    elif $e.k == "user" or $e.k == "queued" then
-      ( $e.failed // [] | .[] | "failed\t\($i)\t\(.)" ),
-      ( select(($e.meta | not) and ($e.tr | not) and any($e.prompts[]; t3)) | "t3\t\($i)\t-" ),
+  | if $e.k == "user" or $e.k == "queued" then
+      ( $e.done // [] | .[] | $calls[.id] as $c | select($c != null) | .t | sent($c) | "sent\t\($i)\t\(.)" ),
+      ( select(($e.meta | not) and ($e.tr | not)) | $e.prompts[] | t3 | "t3\t\($i)\t\(.)" ),
       ( $e.prompts[] | scan("<output-file>([^<]*)</output-file>") | "file\t\($i)\t\(.[0])" ),
       ( ($e.prompts + $e.results)[] | select(contains("WAKE telegram"))
         | ((split("\n")[] | "line\t\($i)\t\(gsub("\r"; "") | gsub("\t"; " "))"), "end\t\($i)") )
@@ -133,9 +129,9 @@ file_block_has_operator() {
     return 1
 }
 
-routes=""
-failed=" "
+sends=()
 t3_idx=""
+t3_chat=""
 in_block=0
 while IFS=$'\t' read -r kind idx rest; do
     case "$idx" in ''|*[!0-9]*) continue ;; esac
@@ -150,24 +146,23 @@ while IFS=$'\t' read -r kind idx rest; do
             if [ "$in_block" -eq 1 ] && is_operator_line "$rest"; then note_block "$idx"; fi
             ;;
         end) in_block=0 ;;
-        t3) t3_idx="$idx" ;;
-        failed) failed="$failed$rest " ;;
-        route) routes="$routes $idx:$rest" ;;
+        t3) t3_idx="$idx"; t3_chat="$rest" ;;
+        sent) sends+=("$idx $rest") ;;
     esac
 done < <(printf '%s\n' "$records")
 
 answered_after() {
     local r
-    for r in $routes; do
-        [ "${r%%:*}" -gt "$1" ] || continue
-        case "$failed" in *" ${r#*:} "*) continue ;; esac
-        return 0
+    for r in ${sends[@]+"${sends[@]}"}; do
+        [ "${r%% *}" -gt "$1" ] || continue
+        [ -z "${2:-}" ] && return 0
+        case "$r " in *" $2 "*) return 0 ;; esac
     done
     return 1
 }
 
 route="bun \"$REPO/scripts/telegram/chief-route.ts\""
-if [ -n "$t3_idx" ] && ! answered_after "$t3_idx"; then
+if [ -n "$t3_idx" ] && ! answered_after "$t3_idx" "$t3_chat"; then
     reason="A Telegram line reached this thread and was neither answered nor acknowledged. The operator sees nothing that stays in this session. To answer: $route reply --kind chief-reply <chat_id> \"<text>\" (the chat id is the line's chat=). If there is nothing to add: $route ack"
 elif [ -n "$first_block" ] && [ "$needs_you" = 0 ] && ! answered_after "$first_block"; then
     reason="A Telegram line reached you this turn (WAKE telegram) and no routed reply followed it. The operator sees nothing that stays in this session. Answer now: $route reply --kind chief-reply <chat_id|operator> \"<text>\" (the chat id is the line's chat=; a from=__chat__ line is answered to operator; a voice line: chief-sections/voice-lines.md). If no answer is owed, stop again."
