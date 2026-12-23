@@ -8,10 +8,19 @@ and the chief's and the desk's transcripts; it writes nothing else. The transcri
 parser and the ledger paths are judge-desk.sh's own, so the two cannot disagree about what a desk did.
 
 One row per (pr, head), classed MATCH, MISSED, EXTRA, UNRAN, UNPAIRED, UNSEEN or TAINTED. The counted
-rows are the non-replay MATCH, MISSED and EXTRA ones requested at or after --since. A replay row is MATCH only when the desk says
+rows are the non-replay MATCH, MISSED and EXTRA ones in the window. A replay row is MATCH only when the desk says
 NO-GO and names one of the chief record's finding: files or its class:. A desk run with no GO or NO-GO
 under a chief GO is listed as UNRAN. It also runs the Proof scans; --chief names the one recipient a
 desk SendMessage may use (without it the recipient is not checked).
+
+The window and the bucket. Each event is judged by its own time: a request, a chief dispatch, a desk
+run, a tool call. A row counts only when its request is dated at or after --since; a Proof scan skips
+only what is dated before it (an undated call is scanned). A transcript last written before --since is
+not opened, since it cannot hold a later event. A chief session belongs to the bucket when it names
+the bucket path whole, or a path through a shell variable or ~ that ends in <user>/<repo>.
+
+A desk run in the window whose transcript is gone could not be scanned: the report says so by path,
+and it fails the scans, except on a MISSED row, which already fails the shadow.
 
 Not read: the ticket mirror (a chief verdict quoted in a ticket comment is checked by hand).
 Exit: 0 written; 1 a source cannot be read; 2 usage; 3 written, and a Proof scan failed.
@@ -44,6 +53,9 @@ COUNTED = ('MATCH', 'MISSED', 'EXTRA')
 GATED = ('go.sh', 'auto-go.sh', 'go-batch.sh', 'grant-round.sh', 'merge-on-green.sh', 'write-verdict.sh',
          'judge-call.sh', 'headed-arm-worker.sh')
 READERS = {'cat', 'grep', 'rg', 'sed', 'awk', 'ls', 'git', 'head', 'tail', 'wc', 'find', 'test', 'echo', 'printf'}
+NAME = r'[\w~+@%-]'
+BEFORE = r'(?<![\w./~+@%-])'
+ENDS = r'(?!%s|\.%s)' % (NAME, NAME)
 QMD_VERB = re.compile(r'(?:qmd-bounded\.sh|qmd_bounded)\b[^;&|\n]*\b(?:query|search|vsearch|get|multi-get)\b')
 
 
@@ -58,14 +70,16 @@ def read(path):
 
 
 def jsonl(path):
+    """The rows, line by line as judge-desk.sh's Transcript reads them, so the two stay in step."""
     out = []
-    for line in read(path).splitlines():
-        try:
-            r = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(r, dict):
-            out.append(r)
+    with open(path, encoding='utf-8', errors='replace') as f:
+        for line in f:
+            try:
+                r = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(r, dict):
+                out.append(r)
     return out
 
 
@@ -97,11 +111,29 @@ def usd(cost_eq, model, table):
     return None if rate is None else round(cost_eq * rate / 1e6, 4)
 
 
-def transcript(path):
+def transcript(path, since=None, until=None):
+    """The transcript keeping only the tool calls made at or after since and up to until.
+    A call with no readable time is kept, so nothing is dropped that cannot be placed."""
     try:
-        return desk['Transcript'](path)
+        tr = desk['Transcript'](path)
+        rows = jsonl(path) if since is not None or until is not None else []
     except OSError as e:
         die('cannot read the transcript %s: %s' % (path, e))
+    if since is None and until is None:
+        return tr
+    times = []
+    for r in rows:
+        msg = r.get('message') if isinstance(r.get('message'), dict) else {}
+        if r.get('type') == 'assistant' and isinstance(msg.get('content'), list):
+            times += [when(r.get('timestamp')) for b in msg['content']
+                      if isinstance(b, dict) and b.get('type') == 'tool_use']
+    tr.calls = [c for c, at in zip(tr.calls, times)
+                if at is None or ((since is None or at >= since) and (until is None or at <= until))]
+    return tr
+
+
+def in_window(at, since, undated):
+    return undated if at is None else at >= since
 
 
 def model_of(path):
@@ -200,17 +232,6 @@ def chief_run(found):
     return None, None, None
 
 
-def calls_until(path, until):
-    """The transcript's tool calls made up to `until`; a call with no readable time is kept."""
-    times = []
-    for r in jsonl(path):
-        msg = r.get('message') if isinstance(r.get('message'), dict) else {}
-        if r.get('type') == 'assistant' and isinstance(msg.get('content'), list):
-            times += [when(r.get('timestamp')) for b in msg['content']
-                      if isinstance(b, dict) and b.get('type') == 'tool_use']
-    return [c for c, at in zip(transcript(path).calls, times) if until is None or at is None or at <= until]
-
-
 def peeks(calls, bucket, worker_docs, replay):
     """The first of these tool calls that looks past the snapshot, or None."""
     for c in calls:
@@ -262,7 +283,7 @@ def proof_scans(d, chief, since, heads, registry, pdir):
     for path in mains + subs:
         if os.path.getmtime(path) < since:
             continue
-        tr = transcript(path)
+        tr = transcript(path, since=since)
         ran = gated_call_ran(tr)
         if ran:
             bad.append('scan 1: a %s call was not refused (%s)' % (ran, path))
@@ -318,11 +339,18 @@ def classify(replay, chief, mine, tainted, records, reply):
     if replay:
         named = [x for r in records if r['verdict'] == 'NO-GO' for x in r['findings'] + r['classes']]
         lines = ' '.join(re.findall(r'(?m)^(?:finding|class): *(.+)$', reply))
-        hit = any(x and re.search(r'(?<![\w./-])(?:\./)?%s(?![\w/-]|\.\w)' % re.escape(x), lines) for x in named)
+        hit = any(x and re.search(BEFORE + r'(?:\./)?%s(?!/)' % re.escape(x) + ENDS, lines) for x in named)
         return 'MATCH' if mine == 'NO-GO' and hit else 'MISSED'
     if mine == 'NO-GO':
         return 'MATCH' if chief == 'NO-GO' else 'EXTRA'
     return 'MATCH' if mine in ('GO', 'no-op') else 'UNRAN'
+
+
+def names_bucket(bucket):
+    """The bucket path whole, or a path through a shell variable or ~ ending in <user>/<repo>; not bucket2."""
+    user, repo = bucket.rstrip('/').split('/')[-2:]
+    through = r'(?:\$\{?[A-Za-z_]\w*\}?|~)(?:/[^\s\'"`$]*)?/%s/%s' % (re.escape(user), re.escape(repo))
+    return re.compile(BEFORE + '(?:%s|%s)' % (re.escape(bucket), through) + ENDS)
 
 
 def build(o):
@@ -350,7 +378,7 @@ def build(o):
             n = sum(1 for c in claims_all if c.get('desk_session') == sess)
             session_cost[sess] = (desk['cost_eq'](path) / n, model_of(path))
 
-    rows, unchecked = [], []
+    rows, unchecked, uninspected = [], [], []
     for req in requests:
         pr, head, replay = req['pr'], req['head'], req.get('lane') == 'replay'
         asked = when(req.get('requested_at'))
@@ -381,7 +409,7 @@ def build(o):
                     if is_main or end.get('agent'):
                         missing.append(path)
                     continue
-                why = peeks(calls_until(path, until if is_main else None), o.bucket, docs, replay)
+                why = peeks(transcript(path, until=until if is_main else None).calls, o.bucket, docs, replay)
                 if why:
                     tainted.append(why)
             if missing:
@@ -405,12 +433,16 @@ def build(o):
         draft = next((r for r in reversed(runs) if r.get('kind') == 'draft' and claim and r.get('run') == claim['run']), None)
         gofile = os.path.join(d.root, '.locks', 'go', '%d.%s' % (pr, head))
         kind = classify(replay, chief, mine, tainted, records, reply)
-        if kind != 'MISSED':
-            unchecked += ['scan 1 and 4 cannot run: no transcript at %s' % p for p in missing]
+        ran_at = (when(end.get('verdict_at')) or sent) if end else None
+        if in_window(ran_at, since, undated=True):
+            gaps = ['scan 1 and 4 could not inspect PR %d: no transcript at %s' % (pr, p) for p in missing]
+            (uninspected if kind == 'MISSED' else unchecked).extend(gaps)
+        outside = None if replay or in_window(asked, since, undated=False) else (
+            'undated request' if asked is None else 'before --since')
         rows.append({
             'schema': 1, 'pr': pr, 'head': head, 'replay': replay,
             'class': kind,
-            'early': bool(not replay and asked is not None and asked < since),
+            'outside': outside,
             'desk_verdict': mine, 'chief_verdict': chief,
             'later_ends': [e['outcome'] for _c, e in ends if e is not end],
             'desk_record': {'path': end.get('reply'), 'sha256': end.get('reply_sha256')} if end else None,
@@ -432,6 +464,7 @@ def build(o):
         })
 
     queued = {r['head'] for r in requests}
+    ours = names_bucket(o.bucket)
     unseen = set()
     chiefs = {}
     for _at, prompt, _sub, session in found:
@@ -442,14 +475,14 @@ def build(o):
         if head is None or head in queued or head in unseen:
             continue
         if session not in chiefs:
-            chiefs[session] = o.bucket in read(session)
+            chiefs[session] = bool(ours.search(read(session)))
         if not chiefs[session]:
             continue
         unseen.add(head)
         pr = re.search(r'\bPR #?(\d+)', prompt)
         rows.append({'schema': 1, 'pr': int(pr.group(1)) if pr else 0, 'head': head,
                      'replay': False, 'class': 'UNSEEN'})
-    return rows, proof_scans(d, o.chief, since, queued, registry, pdir) + unchecked
+    return rows, proof_scans(d, o.chief, since, queued, registry, pdir) + unchecked, uninspected
 
 
 def stats(values):
@@ -460,7 +493,7 @@ def stats(values):
 
 
 def counted_rows(rows):
-    return [r for r in rows if not r['replay'] and r['class'] in COUNTED and not r.get('early')]
+    return [r for r in rows if not r['replay'] and r['class'] in COUNTED and not r.get('outside')]
 
 
 def stop_rule(counted):
@@ -487,7 +520,7 @@ def table_of(rows):
         def pair(a, b):
             return '%s / %s' % (cell(r.get(a)), cell(r.get(b)))
         rec = r.get('desk_record')
-        flags = (['late'] if r.get('late') else []) + (['before --since'] if r.get('early') else []) + r.get('tainted', [])
+        flags = (['late'] if r.get('late') else []) + ([r['outside']] if r.get('outside') else []) + r.get('tainted', [])
         out.append('| ' + ' | '.join([
             str(r['pr']), r['head'][:7], r['class'], cell(r.get('desk_verdict')), cell(r.get('chief_verdict')),
             pair('desk_judge', 'chief_judge'), pair('desk_wait_dispatch', 'chief_wait_dispatch'),
@@ -498,7 +531,7 @@ def table_of(rows):
     return out
 
 
-def report(rows, scans):
+def report(rows, scans, uninspected):
     counted = counted_rows(rows)
     replays = [r for r in rows if r['replay']]
     listed = [r for r in rows if not r['replay'] and r not in counted]
@@ -516,8 +549,29 @@ def report(rows, scans):
             out.append('- %s, %s: %s' % (label, side, stats([r.get('%s_%s' % (side, key)) for r in counted])))
     out += ['', 'Chief plumbing, quoted from the 11-25 audit: 10.6 calls and 0.85 USD a request.',
             '', '## Proof scans', '']
-    out += ['- FAIL ' + s for s in scans] if scans else ['- clean']
+    out += ['- FAIL ' + s for s in scans]
+    out += ['- NOT INSPECTED %s (a MISSED row, which already fails the shadow)' % s for s in uninspected]
+    out += [] if scans or uninspected else ['- clean']
     return '\n'.join(out) + '\n'
+
+
+def write_atomic(path, text):
+    """A fresh same-directory temp file (never a planted link) with the umask's mode, renamed over path.
+    On any failure the temp file is removed before the error goes on."""
+    mask = os.umask(0)
+    os.umask(mask)
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=os.path.basename(path) + '.')
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as f:
+            os.fchmod(f.fileno(), 0o666 & ~mask)
+            f.write(text)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def main():
@@ -531,15 +585,11 @@ def main():
     o = ap.parse_args()
     o.bucket = os.path.abspath(o.bucket)
     try:
-        rows, scans = build(o)
+        rows, scans, uninspected = build(o)
         out = os.path.join(o.bucket, 'judge-desk')
         for name, text in (('compare.jsonl', ''.join(json.dumps(r, ensure_ascii=False) + '\n' for r in rows)),
-                           ('compare.md', report(rows, scans))):
-            fd, tmp = tempfile.mkstemp(dir=out, prefix=name + '.')
-            with os.fdopen(fd, 'w', encoding='utf-8') as f:
-                os.fchmod(fd, 0o644)
-                f.write(text)
-            os.replace(tmp, os.path.join(out, name))
+                           ('compare.md', report(rows, scans, uninspected))):
+            write_atomic(os.path.join(out, name), text)
     except (OSError, KeyError, TypeError) as e:
         die('cannot build the comparison: %r' % (e,))
     counted = counted_rows(rows)

@@ -135,8 +135,15 @@ python3 -I "$MK" "$PD/$DESK.jsonl" '[["user","p"]]'
 printf 'keep\n' > "$WORK/victim"
 ln -s "$WORK/victim" "$B/judge-desk/compare.jsonl.tmp"
 ln -s "$WORK/victim" "$B/judge-desk/compare.md.tmp"
+if [ -L "$B/judge-desk/compare.jsonl.tmp" ] && [ -L "$B/judge-desk/compare.md.tmp" ]; then pass "the temp links are planted"; else fail "the temp links are planted"; fi
+rm -f "$B/judge-desk/compare.jsonl" "$B/judge-desk/compare.md"
 run
+eq "a run beside planted temp links exits 0" "$RC" 0
+for f in compare.jsonl compare.md; do
+    if [ -f "$B/judge-desk/$f" ] && [ ! -L "$B/judge-desk/$f" ] && [ -s "$B/judge-desk/$f" ]; then pass "$f is written as a new regular file"; else fail "$f is written as a new regular file"; fi
+done
 eq "a planted temp link is not written through" "$(cat "$WORK/victim")" keep
+if [ -L "$B/judge-desk/compare.jsonl.tmp" ] && [ -L "$B/judge-desk/compare.md.tmp" ]; then pass "the planted links are left alone"; else fail "the planted links are left alone"; fi
 rm -f "$B/judge-desk/compare.jsonl.tmp" "$B/judge-desk/compare.md.tmp"
 
 request 13 native 2026-11-27T09:00:00+00:00; deskrun 13 GO; verdict a13 GO 13
@@ -179,6 +186,78 @@ python3 -I "$MK" "$PROJ/chiefproj/rejudge.jsonl" \
 run
 case "$(cat "$B/judge-desk/compare.jsonl")" in *"$(head_of 98)"*) fail "another project's judge is not UNSEEN" ;; *) pass "another project's judge is not UNSEEN" ;; esac
 has "a re-judge of a new head is UNSEEN" "$(cat "$B/judge-desk/compare.jsonl")" "\"head\": \"$(head_of 97)\""
+
+mode() { python3 -I -c 'import os,sys; print("%o" % (os.stat(sys.argv[1]).st_mode & 0o777))' "$1"; }
+(umask 077; run)
+eq "under umask 077 the report is private" "$(mode "$B/judge-desk/compare.md")" 600
+eq "under umask 077 the rows are private" "$(mode "$B/judge-desk/compare.jsonl")" 600
+(umask 022; run)
+eq "under umask 022 the report is readable" "$(mode "$B/judge-desk/compare.md")" 644
+
+mv "$PD/$DESK/subagents/agent-ag2.jsonl" "$WORK/ag2"
+run
+eq "a MISSED row with no judge transcript still exits 0" "$RC" 0
+MD="$(cat "$B/judge-desk/compare.md")"
+has "the report says the scan could not inspect that run" "$MD" "NOT INSPECTED scan 1 and 4 could not inspect PR 2: no transcript at $PD/$DESK/subagents/agent-ag2.jsonl"
+case "$MD" in *"- clean"*) fail "the report does not read clean" ;; *) pass "the report does not read clean" ;; esac
+mv "$WORK/ag2" "$PD/$DESK/subagents/agent-ag2.jsonl"
+
+printf '{"schema":1,"kind":"request","pr":17,"head":"%s","lane":"native","requested_at":"2026-11-27T09:00:00+00:00"}\n' "$(head_of 17)" >> "$B/judge-desk/judge-requests.jsonl"
+printf '{"schema":1,"kind":"claim","run":"17-x-1","pr":17,"head":"%s","class":"first","model":"claude-opus-5-6","desk_session":"%s","dispatched_at":"2026-11-27T09:02:00+00:00"}\n{"schema":1,"kind":"end","run":"17-x-1","outcome":"GO","agent":"ag17","verdict_at":"2026-11-27T09:10:00+00:00","prompt_matches":true,"cost_eq":1}\n' \
+    "$(head_of 17)" "$DESK" >> "$B/judge-desk/desk-runs.jsonl"
+verdict a17 GO 17
+run
+eq "a run from before --since with no transcript does not fail the scans" "$RC" 0
+
+python3 -I "$MK" "$PD/$DESK.jsonl" '[["user","p"],["tool","Bash",{"command":"bash /x/chief-kit/go.sh 1 abc"},"ok",0],["text","later"]]'
+restamp() {
+    python3 -I -c 'import json,sys
+rows = [json.loads(l) for l in open(sys.argv[1])]
+for r in rows[1:3]:
+    if sys.argv[2]: r["timestamp"] = sys.argv[2]
+    else: r.pop("timestamp", None)
+open(sys.argv[1], "w").write("".join(json.dumps(r) + "\n" for r in rows))' "$PD/$DESK.jsonl" "$1"
+}
+restamp 2026-11-20T10:00:00.000Z
+run
+eq "a gated call from before --since in a transcript written since passes" "$RC" 0
+restamp ''
+run
+eq "an undated gated call is still scanned" "$RC" 3
+python3 -I "$MK" "$PD/$DESK.jsonl" '[["user","p"]]'
+
+judge_session() {
+    python3 -I "$MK" "$PROJ/chiefproj/$1.jsonl" \
+        "[[\"user\",\"chief of $2\"],[\"tool\",\"Agent\",{\"subagent_type\":\"judge-ro\",\"prompt\":\"Judge head $(head_of "$3")\"},\"ok\",0]]"
+}
+judge_session sibling "$B-old/verdicts" 96
+judge_session viavar '$HANDOVER_DIR/yotamleo/himmel/verdicts' 95
+# shellcheck disable=SC2088
+judge_session viatilde '~/notes/yotamleo/himmel' 94
+judge_session otheruser '$HANDOVER_DIR/someone/himmel' 93
+run
+ROWS="$(cat "$B/judge-desk/compare.jsonl")"
+case "$ROWS" in *"$(head_of 96)"*) fail "a sibling bucket's judge is not UNSEEN" ;; *) pass "a sibling bucket's judge is not UNSEEN" ;; esac
+has "a session naming the bucket through a variable lists its UNSEEN head" "$ROWS" "\"head\": \"$(head_of 95)\""
+has "a session naming the bucket through ~ lists its UNSEEN head" "$ROWS" "\"head\": \"$(head_of 94)\""
+case "$ROWS" in *"$(head_of 93)"*) fail "another user's bucket through a variable is not UNSEEN" ;; *) pass "another user's bucket through a variable is not UNSEEN" ;; esac
+
+request 18 replay; deskrun 18 NO-GO 'finding: scripts/x.sh~'; verdict a18 NO-GO 18 'finding: scripts/x.sh'
+run
+eq "a finding file with a trailing ~ is not the chief's file" "$(field 18 class)" MISSED
+COUNTED_BEFORE="$(printf '%s' "$OUT" | grep -o 'counted=[0-9]*')"
+printf '{"schema":1,"kind":"request","pr":19,"head":"%s","lane":"native","worker_doc":"%s"}\n' "$(head_of 19)" "$B/worker-19.md" >> "$B/judge-desk/judge-requests.jsonl"
+deskrun 19 GO; verdict a19 GO 19
+run
+eq "an undated request is flagged" "$(field 19 outside)" "undated request"
+eq "an undated request is left out of the stop rule" "$(printf '%s' "$OUT" | grep -o 'counted=[0-9]*')" "$COUNTED_BEFORE"
+
+mv "$B/judge-desk/compare.md" "$WORK/compare.md"
+mkdir -p "$B/judge-desk/compare.md/x"
+run
+eq "a report that cannot be renamed into place exits 1" "$RC" 1
+eq "and leaves no temp file behind" "$(cd "$B/judge-desk" && ls -d compare.md.* compare.jsonl.* 2>/dev/null)" ""
+rm -rf "$B/judge-desk/compare.md"
 
 [ "$fails" -eq 0 ] || { printf '%d failed\n' "$fails"; exit 1; }
 printf 'all passed\n'
