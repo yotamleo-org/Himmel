@@ -441,9 +441,15 @@ def own_path(f):
 
 
 def own_dir_filter(files, text):
-    return ([f for f in files if not own_path(f)],
-            "".join(ln for ln in text.splitlines(True)
-                    if not any(own_path(s) for s in re.findall(r"\[src=([^\s\]]+)", ln))))
+    kept, dropping = [], False
+    for ln in text.splitlines(True):
+        if any(own_path(s) for s in re.findall(r"\[src=([^\s\]]+)", ln)):
+            dropping = True
+        elif dropping and ln.startswith(("NODE ", "EDGE ")):
+            dropping = False
+        if not dropping:
+            kept.append(ln)
+    return [f for f in files if not own_path(f)], "".join(kept)
 
 
 def qmd_requests(args):
