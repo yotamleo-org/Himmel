@@ -323,20 +323,6 @@ function jsonRows(file) {
 }
 const dayRows = () => jsonRows(DAYS).filter((r) => typeof r.day === "string" && Array.isArray(r.gaps));
 
-function withDayLock(fn) {
-  const lock = DAYS + ".lock", wait = new Int32Array(new SharedArrayBuffer(4));
-  for (let i = 0; i < 100; i++) {
-    try { fs.mkdirSync(lock); } catch (e) {
-      if (e.code !== "EEXIST") throw e;
-      try { if (Date.now() - fs.statSync(lock).mtimeMs > 30000) fs.rmdirSync(lock); } catch {}
-      Atomics.wait(wait, 0, 0, 20);
-      continue;
-    }
-    try { return fn(); } finally { fs.rmdirSync(lock); }
-  }
-  throw Object.assign(new Error("locked"), { code: "LOCKED" });
-}
-
 function addPass() {
   const tmp = DAYS + ".tmp-" + process.pid;
   try {
@@ -361,12 +347,10 @@ function addPass() {
 }
 
 function recordPass() {
-  try {
+  import(require("url").pathToFileURL(E.CA_DIRLOCK)).then((lib) => {
     mkdir(STATE);
-    withDayLock(addPass);
-  } catch (e) {
-    console.error("config-audit: WARN: the day record was not written: " + (e && e.code ? e.code : "error"));
-  }
+    lib.withDirLock(DAYS + ".lock", { waitMs: 5000, crashAfterS: 1 }, addPass);
+  }).catch((e) => console.error("config-audit: WARN: the day record was not written: " + (e && e.code ? e.code : "error")));
 }
 
 function week() {
@@ -794,7 +778,7 @@ try {
   else process.exit(2);
 } catch (e) {
   console.error(`config-audit: ${verb} failed: ${e && e.code ? e.code : "error"} ${e && e.message ? e.message.replace(/\n.*/s, "") : ""}`);
-  process.exit(1);
+  process.exitCode = 1;
 }
 '
 

@@ -788,14 +788,16 @@ has "20h a watcher that stopped shows as a gap up to now" "gap 2026-03-02T00:00:
 
 new_station; put_station "$V1"
 at 2026-03-01T00:00:00Z
-mkdir "$DAYS.lock"
+mkdir "$DAYS.lock"; printf '%s\n' "$$" > "$DAYS.lock.pid"
+touch -t 202001010000 "$DAYS.lock"
 err=$(HIMMEL_CONFIG_AUDIT_NOW=2026-03-01T00:01:00Z st watch 2>&1); rc=$?
 eq "20j a pass that finds the row locked exits 0" 0 "$rc"
 has "20j and says the record was not written" "the day record was not written" "$err"
 eq "20j and does not write under the other pass" 1 "$(day 2026-03-01 '.runs')"
-touch -t 202001010000 "$DAYS.lock"
+true & dead=$!; wait "$dead"
+printf '%s\n' "$dead" > "$DAYS.lock.pid"
 at 2026-03-01T00:02:00Z
-eq "20j a lock left by a dead pass is taken over" 2 "$(day 2026-03-01 '.runs')"
+eq "20j a lock just left by a killed pass is taken over" 2 "$(day 2026-03-01 '.runs')"
 eq "20j and released" absent "$([ -e "$DAYS.lock" ] && echo present || echo absent)"
 
 new_station; put_station "$V1"
