@@ -713,11 +713,15 @@ tcc_arm() {
     FLEET_CAP_OK=1 ARM_WITH_LIVE_WORKERS=1 env PATH="$TCC:$MACBIN:$PATH" OSTYPE="darwin23" ARM_TERMINAL_APP=none ARM_RUNNER_DIR="$TCC_RUNNERS" bash "$ARM" --time "$(future_time)" --handover "$HO_T" >/dev/null 2>&1
 }
 tcc_fire() { env PATH="$TCC:$PATH" HIMMEL_FLOW_RUNS_LEDGER="$HIMMEL_FLOW_RUNS_LEDGER" /bin/sh "$TCC_RUNNERS/$TCC_TASK.sh" 2>&1; }
-tcc_runs() { grep -c STUB-CLAUDE-INVOKED "$TMP/claude-invoked" 2>/dev/null || true; }
+tcc_runs() { if [ -f "$TMP/claude-invoked" ]; then grep -c STUB-CLAUDE-INVOKED "$TMP/claude-invoked"; else echo 0; fi; }
 tcc_arm
 assert_rc "t: PRECONDITION the arm succeeds" 0 "$?"
 TCC_TASK=$(task_name_from_entry "$(grep -F '# HIMMEL-Resume-' "$CRON_STORE" | head -1)")
 touch "$TCC_FLAG"
+chmod 555 "$TCC_RUNNERS"
+tcc_fire >/dev/null
+chmod 700 "$TCC_RUNNERS"
+assert_eq "t: no launch when the entry can be neither removed nor marked" "0" "$(tcc_runs)"
 tcc_out=$(tcc_fire)
 assert_eq "t: the first fire launches even when the entry cannot be removed" "1" "$(tcc_runs)"
 assert_contains "t: the failed removal is reported" "could not remove" "$tcc_out"

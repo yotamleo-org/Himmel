@@ -2807,12 +2807,17 @@ $headed_launch_body"
     local self_clean="_scl=\$(crontab -l 2>/dev/null)
 _scr=\$?
 if [ \$_scr -eq 0 ]; then
-    if ! ( set -C; : > $q_fired ) 2>/dev/null; then
-        echo \"ERR arm-resume-runner: this arm already fired, or its .fired marker cannot be written -- not launching; remove the '# ${TASK_NAME}' line with crontab -e\" | tee -a $q_log_file >&2
+    if [ -e $q_fired ]; then
+        echo \"ERR arm-resume-runner: this arm already fired -- not launching; remove the '# ${TASK_NAME}' line with crontab -e\" | tee -a $q_log_file >&2
         exit 1
     fi
-    printf '%s\\n' \"\$_scl\" | grep -vE '# ${TASK_NAME}\$' | crontab - ||
+    printf '%s\\n' \"\$_scl\" | grep -vE '# ${TASK_NAME}\$' | crontab - || {
+        : > $q_fired || {
+            echo \"ERR arm-resume-runner: could not remove the '# ${TASK_NAME}' crontab entry or write its .fired marker -- not launching; remove it with crontab -e\" | tee -a $q_log_file >&2
+            exit 1
+        }
         echo \"ERR arm-resume-runner: could not remove the '# ${TASK_NAME}' crontab entry (on macOS grant cron Full Disk Access) -- it will not launch again; remove it with crontab -e\" | tee -a $q_log_file >&2
+    }
 else
     echo \"ERR arm-resume-runner: crontab -l failed (rc=\$_scr) at fire time -- refusing to self-clean or launch this tick; entry stays armed for the next one\" >&2
     exit 1
