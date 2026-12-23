@@ -12,22 +12,23 @@ cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 
 tmp="$(mktemp -d "${TMPDIR:?}/ev-watch-days.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'find "$tmp" -delete 2>/dev/null' EXIT
-mkdir -p "$tmp/home/.himmel" "$tmp/clone"
+station="$tmp/station"
+mkdir -p "$tmp/user" "$station" "$tmp/clone"
 canary="ev-value-13279"
 : > "$tmp/alerts"
 printf '#!/usr/bin/env bash\nprintf "alert\\n" >> "%s"\n' "$tmp/alerts" > "$tmp/alert-cmd"
 chmod +x "$tmp/alert-cmd"
-printf '{"policy":{"HIMMEL_FLEET_CAP":"%s"}}\n' "$canary" > "$tmp/home/.himmel/config.json"
-printf 'JIRA_PROJECT_KEY=HIMMEL\n' > "$tmp/clone/.env"
+printf '{"policy":{"HIMMEL_FLEET_CAP":"%s"}}\n' "$canary" > "$station/config.json"
+printf 'PLAIN_SETTING=1\n' > "$tmp/clone/env-fixture"
 
 ca() {
     local at="$1"; shift
-    env -u HIMMEL_CONFIG_AUDIT_DIR HOME="$tmp/home" HIMMEL_CONFIG_DIR="$tmp/home/.himmel" \
-        HIMMEL_CONFIG_AUDIT_ENV_FILE="$tmp/clone/.env" HIMMELCTL_CACHE_DIR="$tmp/no-cache" \
+    env -u HIMMEL_CONFIG_AUDIT_DIR HOME="$tmp/user" HIMMEL_CONFIG_DIR="$station" \
+        HIMMEL_CONFIG_AUDIT_ENV_FILE="$tmp/clone/env-fixture" HIMMELCTL_CACHE_DIR="$tmp/no-cache" \
         HIMMEL_CONFIG_ALERT_CMD="$tmp/alert-cmd" HIMMEL_CONFIG_AUDIT_REREAD_MS=0 \
         HIMMEL_CONFIG_AUDIT_NOW="$at" HIMMEL_TEST_FIXTURE=1 bash scripts/lib/config-audit.sh "$@" 2>/dev/null
 }
-days="$tmp/home/.himmel/state/config-audit/watch-days.jsonl"
+days="$station/state/config-audit/watch-days.jsonl"
 
 echo "1. two quiet passes, one after a long stop"
 ca 2026-03-01T12:00:00Z watch || fail "a quiet pass did not succeed"
@@ -36,7 +37,7 @@ ca 2026-03-01T13:00:00Z watch || fail "the second quiet pass did not succeed"
 grep -q '"runs":2' "$days" || fail "the passes were not counted"
 
 echo "2. a real loss still alerts and is counted"
-printf '{"version":1}\n' > "$tmp/home/.himmel/config.json"
+printf '{"version":1}\n' > "$station/config.json"
 ca 2026-03-01T13:01:00Z watch || fail "the pass with a loss did not succeed"
 [ -s "$tmp/alerts" ] || fail "a removed key raised no alert"
 grep -q '"alerts":1' "$days" || fail "the alert was not counted"
