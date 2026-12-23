@@ -217,6 +217,24 @@ case "$out" in
     *) ok "a fenced example of a heading is not taken for the section" ;;
 esac
 
+echo "== a line put above the Live state while the hook runs does not lose the state =="
+real_awk="$(command -v awk)"
+mkdir -p "$TMP/bin"
+cat > "$TMP/bin/awk" <<STUB
+#!/usr/bin/env bash
+"$real_awk" "\$@"; rc=\$?
+{ echo "a new first line"; cat "$DOC1G"; } > "$TMP/grown" && cat "$TMP/grown" > "$DOC1G"
+exit "\$rc"
+STUB
+chmod 755 "$TMP/bin/awk"
+long_doc 5 > "$DOC1G"
+out="$(sc_env env PATH="$TMP/bin:$PATH" HIMMEL_CONSOLE_DOC="$DOC1G" bash "$HOOK")"
+if [ "$(sed -n 1p "$DOC1G")" = "a new first line" ]; then ok "the fixture doc did change during the run"; else bad "the fixture doc did not change, so this row proves nothing"; fi
+case "$out" in
+    '## Live state'*'LAST-LIVE-LINE'*'Carry the queue forward.'*) ok "both sections arrive whole" ;;
+    *) bad "an edit during the run lost a section - got: $out" ;;
+esac
+
 echo "== an unterminated fence before the Live state does not hide it =="
 printf '%s\n' "# Some Chief" "" '```text' "never closed" "" "## Live state" "" "workers: N1 token-abc" "" "## Results" "" "- LIVE 09:00" > "$DOC1G"
 out="$(sc_env env HIMMEL_CONSOLE_DOC="$DOC1G" bash "$HOOK" 2>/dev/null)"

@@ -148,44 +148,44 @@ FENCE_FUNCS='
 '
 
 section_start() {
-    local heading="$1" doc="$2"
-    awk -v want="$heading" "$FENCE_FUNCS"'
+    local heading="$1"
+    printf '%s\n' "$DOC_TEXT" | awk -v want="$heading" "$FENCE_FUNCS"'
         $0 == want && !fenced_or_not { fenced_or_not = NR }
         infence { if (fence_close($0)) infence = 0; next }
         fence_open($0) { infence = 1; next }
         $0 == want { start = NR; exit }
         END { if (fenced_or_not) print (start ? start : fenced_or_not) }
-    ' "$doc"
+    '
 }
 
 extract_section() {
-    local heading="$1" doc="$2" first stuck
-    first="$(section_start "$heading" "$doc")"
+    local heading="$1" first stuck
+    first="$(section_start "$heading")"
     [ -n "$first" ] || return 0
-    stuck="$(awk -v first="$first" "$FENCE_FUNCS"'
+    stuck="$(printf '%s\n' "$DOC_TEXT" | awk -v first="$first" "$FENCE_FUNCS"'
         NR == first { f = 1; next }
         f && infence { if (fence_close($0)) infence = 0; next }
         f && !infence && fence_open($0) { infence = 1; next }
         f && /^##+ / { exit }
         f { next }
         END { if (f) print infence + 0 }
-    ' "$doc")"
+    ')"
 
     if [ "$stuck" = "1" ]; then
-        printf 'chief-compact-reinject: %s — unterminated fence in "%s", falling back to the plain heading boundary.\n' "$doc" "$heading" >&2
-        awk -v first="$first" '
+        printf 'chief-compact-reinject: %s — unterminated fence in "%s", falling back to the plain heading boundary.\n' "$DOC" "$heading" >&2
+        printf '%s\n' "$DOC_TEXT" | awk -v first="$first" '
             NR == first { f = 1; print; next }
             f && /^##+ / { exit }
             f { print }
-        ' "$doc"
+        '
     else
-        awk -v first="$first" "$FENCE_FUNCS"'
+        printf '%s\n' "$DOC_TEXT" | awk -v first="$first" "$FENCE_FUNCS"'
             NR == first { f = 1; print; next }
             f && infence { if (fence_close($0)) infence = 0; print; next }
             f && !infence && fence_open($0) { infence = 1; print; next }
             f && /^##+ / { exit }
             f { print }
-        ' "$doc"
+        '
     fi
 }
 
@@ -197,9 +197,10 @@ if [ "$_rc" -ne 0 ]; then
 fi
 DOC="$_RESOLVED_DOC"
 [ -n "$DOC" ] || exit 0
+DOC_TEXT="$(cat "$DOC")"
 
-LIVE_STATE="$(extract_section "## Live state" "$DOC")"
-COMPACT_INSTR="$(extract_section "## Compact instructions" "$DOC")"
+LIVE_STATE="$(extract_section "## Live state")"
+COMPACT_INSTR="$(extract_section "## Compact instructions")"
 
 if [ -z "$LIVE_STATE" ]; then
     printf 'chief-compact-reinject: %s has no "## Live state" section — nothing to re-inject.\n' "$DOC"
@@ -219,7 +220,7 @@ fi
 read_line() {
     local heading="$1" text="$2" first count
     [ -n "$text" ] || return 0
-    first="$(section_start "$heading" "$DOC")"
+    first="$(section_start "$heading")"
     count="$(printf '%s\n' "$text" | wc -l)"
     printf -- '- %s: offset %d, limit %d (%s, lines %d to %d)\n' "$DOC" "$first" "$count" "$heading" "$first" "$((first + count - 1))"
 }
@@ -227,6 +228,6 @@ printf 'You have just compacted. Your Live state is too long for this message, s
 printf 'Before any other action, read these lines whole with the Read tool:\n'
 read_line "## Live state" "$LIVE_STATE"
 read_line "## Compact instructions" "$COMPACT_INSTR"
-printf 'If a read stops early, read on from the next line until you have the last one.\n'
+printf 'If a read stops early, read on from the next line until you have the last one. If it does not start with the heading, the doc has changed: find the heading and read its section.\n'
 # shellcheck disable=SC2016  # literal backtick-quoted token name, not an expansion
 printf 'Then your first action is the `COMPACTED` bullet, copied from the Live state.\n'
