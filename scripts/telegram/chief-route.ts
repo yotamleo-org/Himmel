@@ -2322,12 +2322,13 @@ function closureWriterPaths(specs: string, key: string, files: string[], rows: R
   }
   const homes = [dirs[0], dirs[3]].filter(d => editable.some(p => dirname(p) === d)), estimateSources = new Set(editable.map(p => basename(p).replace(/(?:-plan)?\.md$/, ".estimate.json")));
   const estimatesIn = (d: string) => files.filter(p => dirname(p) === d && p.endsWith(".estimate.json"));
-  const onlyOrNamed = (found: string[]) => found.filter(p => found.length === 1 || estimateSources.has(basename(p)));
-  if (homes.length) editable.push(...homes.flatMap(d => onlyOrNamed(estimatesIn(d))));
-  else {
+  if (homes.length) {
+    const inHomes = homes.map(estimatesIn), named = inHomes.flat().filter(p => estimateSources.has(basename(p)));
+    editable.push(...(named.length ? named : inHomes.filter(found => found.length === 1).flat()));
+  } else {
     const found = [dirs[0], dirs[3]].flatMap(estimatesIn);
     const named = found.filter((p, i) => estimateSources.has(basename(p)) && found.findIndex(q => basename(q) === basename(p)) === i);
-    editable.push(...(named.length ? named : onlyOrNamed(found)));
+    editable.push(...(named.length ? named : found.length === 1 ? found : []));
   }
   const keyEstimate = join(specs, key, "estimate.json");
   if (editable.some(p => dirname(p) === dirname(keyEstimate)) && files.includes(keyEstimate)) editable.push(keyEstimate);

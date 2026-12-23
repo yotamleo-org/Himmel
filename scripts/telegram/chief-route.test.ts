@@ -4367,12 +4367,13 @@ for (const [title, inDesigns] of [["the plan's name in both folders takes design
   expect([...keyScope(t).editable].sort()).toEqual([plan, inDesigns === "a" ? first : second].sort());
 });
 
-test("S2-12545 specs sealed in both design folders keep each folder's lone estimate", async () => {
+for (const [title, matched] of [["keep each folder's lone estimate", false], ["and one name match keep only the match", true]] as const) test(`S2-12545 specs sealed in both design folders ${title}`, async () => {
   const t = specsTree(); expect((await routeCli("round-seed", "--all", t.specs)).code).toBe(0);
+  const suffix = (d: string) => matched && d === "design" ? "" : "-size";
   const [a, b] = ["design", "designs"].map(d => {
     mkdirSync(join(t.specs, d), { recursive: true });
     const spec = join(t.specs, d, `${CAP_KEY}-${d}.md`); writeFileSync(spec, front(CAP_KEY, `# ${d}\n`));
-    writeFileSync(join(t.specs, d, `${CAP_KEY}-${d}-size.estimate.json`), "{}\n");
+    writeFileSync(join(t.specs, d, `${CAP_KEY}-${d}${suffix(d)}.estimate.json`), "{}\n");
     return spec;
   });
   for (const n of [1, 2, 3, 4, 5]) {
@@ -4380,7 +4381,7 @@ test("S2-12545 specs sealed in both design folders keep each folder's lone estim
     expect((await sealOn(`${a}.critic-spec-r${n}.md`, [a, b], verdictFor("SPEC", s), ...s)).err).toBe("");
   }
   expect((await s2Pack(t, "--writer")).err).toBe("");
-  const estimates = [a, b].map(p => p.replace(/\.md$/, "-size.estimate.json"));
+  const estimates = matched ? [s2Estimate({ a })] : [a, b].map(p => p.replace(/\.md$/, "-size.estimate.json"));
   expect([...keyScope(t).editable].sort()).toEqual([a, b, ...estimates].sort());
 });
 
