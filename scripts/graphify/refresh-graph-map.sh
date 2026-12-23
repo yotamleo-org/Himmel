@@ -275,7 +275,7 @@ if [ "$DO_EXTRACT" -eq 1 ]; then
     exit 2
   fi
   if [ -n "$PHI_POLICY_UNREADABLE" ]; then
-    echo "refresh-graph-map: a PHI root list under $HOME/.config/claude-glm is unreadable or its folder cannot be proven (fail-closed)" >&2
+    echo "refresh-graph-map: a PHI root list under $HOME/.config/claude-glm is not readable, or its folder cannot be proven (fail-closed)" >&2
     exit 2
   fi
   unset CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_VERTEX CLAUDE_CODE_USE_FOUNDRY
