@@ -187,7 +187,7 @@ go_gate() {
 _go_gate_nogo() (
     LC_ALL=C
     unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_CEILING_DIRECTORIES GIT_CONFIG GIT_OBJECT_DIRECTORY
-    pr="$1" sha="$2" root="$3" nwo="$4" ng_lib="$_GO_GATE_DIR"
+    pr="$1" sha="$2" root="$3" nwo="$4" ng_lib="$_GO_GATE_DIR" ng_nwo=""
     refuse() {
         printf 'PR #%s at %s: %s, so a judge NO-GO at this head cannot be ruled out; fix that and re-run, or send BLOCKED to your chief.\n' "$pr" "$sha" "$1"
         exit 2
@@ -219,10 +219,11 @@ _go_gate_nogo() (
             || refuse "$nwo is not the origin of $ng_anchor but the head is a commit there, so himmel cannot be told from an adopted repository"
         scope=$(go_verdict_scope "$ng_anchor" "$nwo") || scope=""
         at="${cwd_repo:-$ng_anchor}"
+        ng_nwo=$nwo
     fi
     [ -n "$scope" ] || refuse "the verdict scope for $nwo cannot be resolved"
     rc=0
-    why=$(go_head_nogo "$root/$scope/verdicts" "$pr" "$at" "$sha" "$scope") || rc=$?
+    why=$(go_nogo_pair "$root" "$scope" "$pr" "$at" "$sha" "$ng_anchor" "$ng_nwo") || rc=$?
     case "$rc" in
         0) return 0 ;;
         1) printf 'PR #%s at %s: %s — the GO does not stand over a judge NO-GO; send READY to your chief for a new judge round.\n' "$pr" "$sha" "$why"

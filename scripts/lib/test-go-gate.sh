@@ -2047,12 +2047,12 @@ ng_reset() { rm -r "$LN_G"; mkdir -p "$LN_G/.locks/go"; ng_go 7 "$NH"; }
 FOREIGN=2222222222222222222222222222222222222222
 ng_run() {
     local lib="${NG_LIB:-$GO_GATE_SRC}" nwo="${NG_NWO:-o/r}" head="${NG_HEAD:-$NH}"
-    rc=0; out=$(cd "$ROOT" && bash -c 'eval "$6"; . "$1"; go_gate 7 "$2" "$3" "$4"' _ "$lib" "$head" "$LN_G" "$nwo" x "${NG_PRE:-}" 2>/dev/null) || rc=$?
+    rc=0; out=$(cd "${NG_CWD:-$ROOT}" && bash -c 'eval "$6"; . "$1"; go_gate 7 "$2" "$3" "$4"' _ "$lib" "$head" "$LN_G" "$nwo" x "${NG_PRE:-}" 2>/dev/null) || rc=$?
 }
 allowed() { ng_run; { [ "$rc" -eq 0 ] && [ -z "$out" ]; } || fail "$1 (rc=$rc): $out"; }
 refused() { ng_run; case "$rc:$out" in "2:"*"$2"*) ;; *) fail "$1 (rc=$rc): $out" ;; esac; }
 T1=2026-01-01T00:00:00Z; T2=2026-01-02T00:00:00Z
-NG_LIB='' NG_NWO='' NG_HEAD='' NG_PRE=''
+NG_LIB='' NG_NWO='' NG_HEAD='' NG_PRE='' NG_CWD=''
 
 ng_reset
 allowed "10b: a GO with no verdicts was not allowed with empty stdout"
@@ -2072,10 +2072,23 @@ allowed "10c: a NO-GO a newer signed GO names still refused"
 
 ng_reset
 ng_rec "$HSCOPE" K NO-GO "$OLD" 7 "$T1" "nogo-cause: defect"
-allowed "10d: a NO-GO at an older ancestor head refused (merge-on-green allows it)"
+refused "10d: an uncovered NO-GO at an earlier head did not refuse and name the verdict" "verdict K holds a NO-GO for the earlier head"
+ng_rec "$HSCOPE" K2 GO "$NH" 7 "$T2" $'model: claude-opus-5-5\neffort: high'
+allowed "10d: a later signed judge GO did not cover the earlier NO-GO"
+ng_reset
+ng_rec "$HSCOPE" K NO-GO "$OLD" 7 "$T1" "nogo-cause: defect"
+ng_rec "$HSCOPE" K2 GO "$NEWER" 7 "$T2" $'model: claude-opus-5-5\neffort: high'
+refused "10d: a judge GO past the merged head covered the earlier NO-GO" "for the earlier head"
+ng_reset
+ng_rec "$HSCOPE" K NO-GO "$FOREIGN" 7 "$T1" "nogo-cause: defect"
+refused "10d: a NO-GO at a commit missing from the checkout did not refuse" "cannot tell whether the NO-GO of K"
+ng_reset
+ng_rec "$HSCOPE" K NO-GO "$OLD" 7 "$T1" "nogo-cause: defect"
+mkdir "$LN_G/$HSCOPE/verdicts/K/judge-bad.md"
+refused "10d: an unreadable record beside an earlier NO-GO did not refuse" "cannot"
 ng_reset
 ng_rec "$HSCOPE" K NO-GO "$NEWER" 7 "$T1" "nogo-cause: defect"
-refused "10d: a NO-GO at a descendant head did not refuse" "at or after"
+refused "10d: a NO-GO at a descendant head did not refuse" "after the judged head"
 
 ng_reset
 ng_rec "$HSCOPE" K NO-GO "$NH" 8 "$T1" "nogo-cause: defect"
@@ -2146,6 +2159,21 @@ allowed "10g: himmel's NO-GO refused an adopted repository's merge"
 ng_rec u/acme--widget A NO-GO "$FOREIGN" 7 "$T1" "nogo-cause: defect"
 refused "10g: an adopted repository's own NO-GO did not refuse" "verdict A holds a NO-GO"
 NG_NWO=''; NG_HEAD=''
+
+LN_A="$ROOT/ng-adopted"
+agit() { git -C "$LN_A" -c user.name=t -c user.email=t@t "$@"; }
+git init -q "$LN_A"
+agit commit -q --allow-empty -m a1; AX=$(agit rev-parse HEAD)
+agit commit -q --allow-empty -m a2; AY=$(agit rev-parse HEAD)
+ng_reset
+NG_NWO=acme/widget; NG_HEAD=$AY; NG_CWD=$LN_A; ng_go 7 "$AY" acme/widget
+ng_rec "$HSCOPE" K NO-GO "$AX" 7 "$T1" "nogo-cause: defect"
+allowed "10p: himmel's earlier NO-GO refused an adopted repository's merge"
+ng_rec u/acme--widget A NO-GO "$AX" 7 "$T1" "nogo-cause: defect"
+refused "10p: an adopted repository's own earlier NO-GO did not refuse" "verdict A holds a NO-GO for the earlier head"
+ng_rec u/acme--widget A2 GO "$AY" 7 "$T2" $'model: claude-opus-5-5\neffort: high\nrepo: acme/widget'
+allowed "10p: an adopted repository's own judge GO did not cover its earlier NO-GO"
+NG_NWO=''; NG_HEAD=''; NG_CWD=''
 
 ng_reset
 ngit remote set-url origin https://github.com/o/old-name.git
