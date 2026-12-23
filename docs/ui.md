@@ -272,7 +272,7 @@ line under the heading gives the age of the Jira copy.
 ledger where the chief has written what you should do, why it has to be you and by when. A card can also name what
 else is open on the same ticket. An item that is marked for you but is not ready is not counted. The bell lists the
 ready items you have not marked as seen; **Mark as seen** removes one from the bell only, and it comes back if its
-words or its date change or it becomes overdue. **Fleet health**, a closed line under the heading of the four views,
+title, its step or its date changes or it becomes overdue. **Fleet health**, a closed line under the heading of the four views,
 holds what is the chief's to act on, such as failing checks or an open pull request that no ticket, thread or bot
 has, and the items that are not ready yet, each group with the reason. None of it is counted. When the ledger cannot
 be read the page says so and keeps the last good cards.

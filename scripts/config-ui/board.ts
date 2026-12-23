@@ -407,7 +407,7 @@ export function ledgerItems(rows: LedgerRow[]): (OwedItem & { id: string; text: 
       act: actor === "chief" ? "the chief acts on what the row names" : r.kind === "proof" ? "run the proof" : "do what the row names" };
   });
 }
-function newestChiefDoc(env: Env): string | undefined {
+export function newestChiefDoc(env: Env): string | undefined {
   if (env.HIMMEL_CHIEF_DOC) return env.HIMMEL_CHIEF_DOC;
   if (!env.HANDOVER_DIR) return undefined;
   let best: { p: string; t: number } | undefined;

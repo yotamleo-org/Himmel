@@ -179,6 +179,14 @@ test("13230: a machine with no ledger says so", async () => {
   expect([ids(n), n.owed.state, typeof n.owed.reason]).toEqual([[], "absent", "string"]);
 });
 
+test("13230: without a ledger, what waits outside it is still listed as not ready", async () => {
+  const { needs, file, src } = withLedger();
+  rmSync(file);
+  writeFileSync(join(src!.bucket, "x-HANDOFF.md"), "## Open operator items\n\n- PROJ-4: choose the name\n");
+  const n = await needs();
+  expect([ids(n), n.notReady.map((i) => i.text), n.owed]).toEqual([[], ["Choose the name"], { state: "absent", reason: "there is no owed ledger on this machine" }]);
+});
+
 test("13230: places that only do not exist leave the list complete", async () => {
   const chief = join(scratch(), "none-chief.md");
   const { needs } = withLedger({ env: { HIMMEL_CHIEF_DOC: chief } });

@@ -119,15 +119,42 @@ test("13230: the bar shows a question mark for a failed read, and no number when
   expect(numbers(barTools({ open: 0, asks: 2 }))).toEqual([null, "2"]);
 });
 
-test("13230: the bar counts from what it was given, and keeps the last good list over a failed read", () => {
+function mountBar(storage: ReturnType<typeof kept>) {
   const listen = { addEventListener() {}, removeEventListener() {} };
   let click = (_: object) => {};
   const tools = { addEventListener: (_: string, fn: (e: object) => void) => { click = fn; }, removeEventListener() {}, innerHTML: "", contains: () => false }, pop = { children: [] as El[], replaceChildren(...kids: El[]) { this.children = kids; } };
   page.document = { createElement: (tag: string) => new El(tag), activeElement: null, visibilityState: "hidden", getElementById: () => null, ...listen };
   const real = { add: globalThis.addEventListener, remove: globalThis.removeEventListener };
   Object.assign(globalThis, { addEventListener() {}, removeEventListener() {} });
-  const storage = kept();
   const bar = barControls({ icons: { innerHTML: "" }, tools, pop, storage, token: () => "t", notes: { newAsks, loadNeeds, bellPanel, settingsPanel } });
+  const stop = () => {
+    bar.stop();
+    Object.assign(globalThis, { addEventListener: real.add, removeEventListener: real.remove });
+  };
+  return { bar, tools, pop, stop, press: (id: string) => click({ target: { closest: () => ({ id }) } }) };
+}
+
+test("13230: an open bell panel shows a seen item again when it becomes late, although the answer is the same", () => {
+  const realNow = Date.now, storage = kept(), given = needs({ asks: [ask("o1", { due: "2026-01-15" })] }), { bar, tools, pop, stop, press } = mountBar(storage);
+  const shown = () => pop.children[0].all("li").map((li) => li.dataset.ask);
+  try {
+    Date.now = () => Date.parse("2026-01-15T12:00:00Z");
+    bar.set(given);
+    press("w21-bell");
+    pop.children[0].press("Mark as seen");
+    bar.set(given);
+    expect([numbers(tools.innerHTML), shown()]).toEqual([[null, "1"], []]);
+    Date.now = () => Date.parse("2026-01-16T12:00:00Z");
+    bar.set(given);
+    expect([numbers(tools.innerHTML), shown()]).toEqual([["1", "1"], ["o1"]]);
+  } finally {
+    Date.now = realNow;
+    stop();
+  }
+});
+
+test("13230: the bar counts from what it was given, and keeps the last good list over a failed read", () => {
+  const storage = kept(), { bar, tools, pop, stop, press } = mountBar(storage);
   try {
     expect(numbers(tools.innerHTML)).toEqual([null, null]);
     bar.set(needs({ asks: [ask("o1"), ask("o2")], notes: fixture.model.notes }));
@@ -137,7 +164,7 @@ test("13230: the bar counts from what it was given, and keeps the last good list
     expect(numbers(tools.innerHTML)).toEqual(["1", "1"]);
     bar.set(needs({ owed: { state: "failed" } }));
     expect(numbers(tools.innerHTML)).toEqual(["?", "?"]);
-    click({ target: { closest: () => ({ id: "w21-bell" }) } });
+    press("w21-bell");
     expect(pop.children[0].all("li").map((li) => li.dataset.ask)).toEqual(["o1"]);
     expect(pop.children[0].textContent).toContain("These are from the last good read.");
     bar.set(needs({ owed: { state: "absent" } }));
@@ -145,8 +172,7 @@ test("13230: the bar counts from what it was given, and keeps the last good list
     bar.set(needs());
     expect(numbers(tools.innerHTML)).toEqual([null, "0"]);
   } finally {
-    bar.stop();
-    Object.assign(globalThis, { addEventListener: real.add, removeEventListener: real.remove });
+    stop();
   }
 });
 

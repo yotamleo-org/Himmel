@@ -127,10 +127,10 @@ export function barControls({ icons, tools, pop, storage, here = "console", toke
   };
   const set = (given) => {
     const next = given.owed.state === "failed" && !given.asks.length && needs?.asks.length ? { ...needs, owed: given.owed } : given;
-    const changed = JSON.stringify(next) !== JSON.stringify(needs);
+    const changed = JSON.stringify(next) !== JSON.stringify(needs), before = drawn;
     needs = next;
     draw();
-    if (changed && panel === "w21-bell") show(panel);
+    if ((changed || drawn !== before) && panel === "w21-bell") show(panel);
   };
   const read = async () => {
     if (document.visibilityState !== "visible" || onStatus()) return;

@@ -3,7 +3,7 @@ import { execFile } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { t3Nodes, t3StoreFile } from "./agui/fleet";
-import { inHandoverRoot, readLedger, readPrs, repoSlug, type OwedItem } from "./board";
+import { inHandoverRoot, newestChiefDoc, readLedger, readPrs, repoSlug, type OwedItem } from "./board";
 import { runningVersion } from "./roadmap";
 import { readDbFacts } from "./status-db";
 import { readGithub } from "./status-github";
@@ -28,7 +28,7 @@ const PRIVATE_CHAIN = "specs/status/chain-w21.private.json";
 const FLEET = join(import.meta.dir, "fleet.sh"), ASKS = join(import.meta.dir, "status-asks.ts");
 const ASKS_ENV = ["PATH", "HOME", "HANDOVER_DIR", "HIMMEL_BUCKET_DIR", "HIMMEL_CHIEF_DOC", "HIMMEL_JIRA_MIRROR", "JIRA_PROJECT_KEY", "HIMMEL_CONFIG_DIR", "TICK_STATE_DIR", "TICKET_STATUS_STATE_DIR"];
 /** A read: its value, the time of its data, and why it is not complete. null value = the source is not on this machine. */
-type OwedRead = { rows: Facts["owed"] & {}; questions: OwedItem[] | null; outsideMissing: boolean };
+type OwedRead = { rows: Facts["owed"]; questions: OwedItem[] | null; outsideMissing: boolean };
 type Questions = { items: OwedItem[]; missing: string[] };
 type Got<T> = { value: T | null; at?: string | null; reason?: string; state?: Src["state"] };
 
@@ -141,18 +141,21 @@ export function createStatusReader(o: ReaderOpts): StatusReader {
     const { env, slug } = settings(), r = await readGithub(env, slug), at = new Date(o.now()).toISOString();
     return "prs" in r ? { value: r.prs, at } : { value: null, reason: r.absent };
   });
+  async function readOutside(): Promise<Pick<OwedRead, "questions" | "outsideMissing">> {
+    try {
+      const { items, missing } = (await readQuestions()).value!;
+      return { questions: items, outsideMissing: missing.length > 0 };
+    } catch { return { questions: null, outsideMissing: true }; }
+  }
   async function readOwed(env: Env): Promise<Got<OwedRead>> {
     const bucket = bucketWith(env, "owed.jsonl");
-    if (!bucket) return { value: null, reason: "there is no owed ledger on this machine" };
+    if (!bucket) {
+      const outside = env.HIMMEL_BUCKET_DIR || newestChiefDoc(env) ? { rows: null, ...await readOutside() } : null;
+      return { value: outside, at: null, state: "absent", reason: "there is no owed ledger on this machine" };
+    }
     const { rows, damaged } = readLedger(bucket);
     if (damaged) throw new Error(`${damaged} ${damaged === 1 ? "line" : "lines"} of the owed ledger cannot be read`);
-    let questions: OwedItem[] | null = null, outsideMissing = true;
-    try {
-      const got = (await readQuestions()).value!;
-      questions = got.items;
-      outsideMissing = got.missing.length > 0;
-    } catch { }
-    return { value: { questions, outsideMissing, rows: rows.map((r) => ({
+    return { value: { ...await readOutside(), rows: rows.map((r) => ({
       ...r, id: noPaths(o.redact(r.id)), text: noPaths(o.redact(String(r.text ?? r.id))), ...(typeof r.next_action === "string" ? { next_action: o.redact(r.next_action) } : {}),
     })) } };
   }

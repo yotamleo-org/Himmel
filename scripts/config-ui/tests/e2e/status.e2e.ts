@@ -121,15 +121,7 @@ const status = (page: Page) => page.locator("#w21-status");
 const stage = (page: Page, id: string) => page.locator(`.w21-sh[data-stage="${id}"] b`);
 const listed = (page: Page, key: string) => page.locator(`.w21-cols[data-ticket="${key}"]`);
 const allTickets = (page: Page) => address(page, "promise=0&group=area:No area");
-const bell = (page: Page) => page.locator(OWN ? "[data-needs-badge]" : "#w21-bell");
-async function openBell(page: Page) {
-  if (!OWN) return page.locator("#w21-bell").click();
-  await page.evaluate(async () => {
-    const [{ bellPanel }, needs] = [await import("/status-notes.js" as string), await (await fetch("/api/status")).json()];
-    document.body.append(bellPanel(needs, localStorage, () => {}));
-  });
-}
-const closeBell = async (page: Page) => { if (!OWN) await page.locator("#w21-bell").click(); };
+const bell = (page: Page) => page.locator("#w21-bell");
 const notes = (page: Page) => page.locator(".w21-panel li.w21-note");
 const openHealth = (page: Page) => page.locator("details[data-health] > summary").click();
 const chiefLines = (page: Page) => page.locator("details[data-health] li.w21-note");
@@ -380,11 +372,11 @@ test("resolving in the bell lowers the count on another page", async ({ page }) 
   await open(page, "jira");
   const count = bell(page).locator("b"), needed = page.locator("#w21-needs b");
   await expect(count).toHaveText("1");
-  await openBell(page);
+  await bell(page).click();
   await page.locator('.w21-panel li[data-ask="o-1"]').getByRole("button", { name: "Mark as seen" }).click();
   await expect(notes(page)).toHaveCount(0);
   await expect(count).toHaveCount(0);
-  await closeBell(page);
+  await bell(page).click();
   await page.evaluate(() => { location.hash = "#/board"; });
   await expect(status(page)).toHaveCount(0);
   await expect(count).toHaveCount(0);
