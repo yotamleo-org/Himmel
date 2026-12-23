@@ -2,6 +2,7 @@
 # evidence: the Cost page's routing table shows each rule's share of helper calls over 100,000 prompt tokens and its Haiku-only share, and marks a rule whose Haiku share is over 20%.
 # verify: feature
 # mutate: scripts/config-ui/public/cost.js::pct(l.haikuShare == null
+# not-shown: a real browser painting the table (the Playwright journey, https://playwright.dev) and the bun-side buildRouteSection that computes the shares
 set -u
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
