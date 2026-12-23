@@ -108,6 +108,7 @@ _CA_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 _ca_usage() {
     sed -n 's/^#   config-audit.sh/config-audit.sh/p' "${BASH_SOURCE[0]}" >&2
+    echo "config-audit.sh week                             read-only: the watch passes and gaps of the last seven days (UTC)" >&2
     exit 2
 }
 
