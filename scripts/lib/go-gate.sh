@@ -186,7 +186,7 @@ go_gate() {
 
 _go_gate_nogo() (
     LC_ALL=C
-    unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_CEILING_DIRECTORIES
+    unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_CEILING_DIRECTORIES GIT_CONFIG GIT_OBJECT_DIRECTORY
     pr="$1" sha="$2" root="$3" nwo="$4" ng_lib="$_GO_GATE_DIR"
     refuse() {
         printf 'PR #%s at %s: %s, so a judge NO-GO at this head cannot be ruled out; fix that and re-run, or send BLOCKED to your chief.\n' "$pr" "$sha" "$1"

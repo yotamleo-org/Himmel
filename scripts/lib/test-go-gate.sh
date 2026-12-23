@@ -1927,9 +1927,16 @@ NG_HEAD=$FOREIGN; ng_go 7 "$FOREIGN" up/repo
 # shellcheck disable=SC2016
 NG_PRE='tr() { local i; i=$(cat); case $i in *remote.*) return 1 ;; esac; printf %s "$i" | command tr "$@"; }'
 refused "10m: a failed lower-casing of the remotes did not refuse" "cannot be lower-cased"
+printf '[remote "origin"]\n\turl = https://github.com/o/r.git\n' > "$ROOT/ng-gitconfig"
+NG_PRE="export GIT_CONFIG='$ROOT/ng-gitconfig'"
+refused "10n: a caller's GIT_CONFIG hid a non-origin remote of the harness" "not its origin"
 NG_HEAD='' NG_PRE=''
-NG_NWO=''
 ngit remote remove upstream
+ng_go 7 "$NH" up/repo
+mkdir "$ROOT/ng-objects"
+NG_PRE="export GIT_OBJECT_DIRECTORY='$ROOT/ng-objects'"
+refused "10o: a caller's GIT_OBJECT_DIRECTORY hid the harness head" "the head is a commit there"
+NG_PRE='' NG_NWO=''
 
 ng_reset
 NG_NWO=acme/widget; NG_HEAD=$FOREIGN; ng_go 7 "$FOREIGN" acme/widget
