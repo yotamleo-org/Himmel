@@ -31,16 +31,24 @@ for suite in "$current" "$dropped"; do
 done
 
 put_back() {
-    local suite="$1" row="$2" want="$3" opens="$4"
+    local suite="$1" row="$2" opens="$3" want
+    shift 3
     cp "$suite" "$tmp/kept" || fail "the suite was not saved"
     ROW="$row" OPENS="$opens" awk '{ print } index($0, ENVIRON["OPENS"]) == 1 { print ENVIRON["ROW"] }' "$tmp/kept" > "$suite"
     if bash "$suite" > "$tmp/out" 2>&1; then fail "$suite passes with the old row put back"; fi
-    grep -q "$want" "$tmp/out" || fail "$suite fails for another reason with the old row put back"
+    [ "$(grep -c '^not ok' "$tmp/out")" = 1 ] || { grep '^not ok' "$tmp/out"; fail "$suite has not exactly one failed check with the old row put back"; }
+    for want in "$@"; do
+        grep -q -F -x -- "$want" "$tmp/out" || { grep '^not ok' "$tmp/out"; fail "$suite fails for another reason with the old row put back"; }
+    done
     echo "fails with the old row put back: $suite"
     cp "$tmp/kept" "$suite" || fail "the suite was not restored"
 }
 
-put_back "$current" 'getting-started.md' 'getting-started\.md is clean now' "PENDING='"
-put_back "$dropped" "docs/getting-started.md${tab}install profile lands, the Windows caveat, and the adaptation checklist for a" 'ALLOW entries no line carries' "IFS= read -r -d '' ALLOW"
+put_back "$current" 'getting-started.md' "PENDING='" \
+    'not ok - docs/getting-started.md is clean now: remove it from PENDING'
+row="docs/getting-started.md${tab}install profile lands, the Windows caveat, and the adaptation checklist for a"
+put_back "$dropped" "$row" "IFS= read -r -d '' ALLOW" \
+    "$row" \
+    'not ok - ALLOW entries no line carries any more (listed above): drop or update them'
 
 echo "EVIDENCE-CLAIM holds"
