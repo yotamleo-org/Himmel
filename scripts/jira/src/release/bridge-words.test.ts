@@ -271,6 +271,17 @@ describe('release operator bridge-words', () => {
     expect(out.lines).toEqual([`BRIDGE-WORDS ACME-3 update ${UPDATE} would be recorded (dry run)`]);
   });
 
+  it('refuses in a dry run the second ticket citing one update, as the live run does', async () => {
+    filed({}, 'ACME-9');
+    const dry = await run(deps(), true);
+    expect(records()).toEqual([]);
+    const live = await run();
+    expect(dry.lines).toHaveLength(2);
+    expect(dry.lines[1]).toMatch(/^BRIDGE-WORDS-REFUSED ACME-9 update \d+: .*no newer than a line this run would use/);
+    expect(live.lines[1]).toMatch(/^BRIDGE-WORDS-REFUSED ACME-9 /);
+    expect([dry.refused, live.refused]).toEqual([1, 1]);
+  });
+
   it('does not let an invalid older row of the ticket hide the valid one', async () => {
     const ts = new Date((nowS - 400) * 1000).toISOString();
     filed({ ts, version: 'v9' }, KEY, UPDATE + 1);

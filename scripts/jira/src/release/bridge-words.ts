@@ -117,12 +117,15 @@ export async function bridgeWords(ctx: Ctx, o: { max: number; dryRun?: boolean }
   const l = loadOrThrow(ctx);
   checkLease(ctx, l);
   const out: BridgeWordsOut = { lines: [], refused: 0 };
+  let planned = -Infinity;
   for (const c of wordsCandidates(l, readAdmissionsTolerant(), ctx.now()).slice(0, o.max)) {
     try {
       const line = d.verify(c.update);
       bind(ctx, loadOrThrow(ctx), c, line);
       scan(c, line, d);
       if (o.dryRun) {
+        if (!(line.ts > planned)) throw new Error(`update ${c.update} is no newer than a line this run would use for another ticket`);
+        planned = line.ts;
         out.lines.push(`BRIDGE-WORDS ${c.key} update ${c.update} would be recorded (dry run)`);
         continue;
       }
