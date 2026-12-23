@@ -133,7 +133,8 @@ const sha = (b) => b === null ? null : crypto.createHash("sha256").update(b).dig
 const read = (p) => { try { return fs.readFileSync(p); } catch { return null; } };
 const opt = (name, dflt) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : dflt; };
 const mkdir = (d) => { fs.mkdirSync(d, { recursive: true, mode: 0o700 }); };
-const now = () => (E.HIMMEL_CONFIG_AUDIT_NOW ? new Date(E.HIMMEL_CONFIG_AUDIT_NOW) : new Date()).toISOString().replace(/\.\d+Z$/, "Z");
+const now = () => new Date().toISOString().replace(/\.\d+Z$/, "Z");
+const dayNow = () => E.HIMMEL_CONFIG_AUDIT_NOW ? new Date(E.HIMMEL_CONFIG_AUDIT_NOW).toISOString().replace(/\.\d+Z$/, "Z") : now();
 const clean = (s) => String(s).replace(/[\x00-\x1f\x7f]/g, "?");
 const say = (line) => console.log(clean(line));
 
@@ -326,7 +327,7 @@ const dayRows = () => jsonRows(DAYS).filter((r) => typeof r.day === "string" && 
 function addPass() {
   const tmp = DAYS + ".tmp-" + process.pid;
   try {
-    const ts = now(), day = ts.slice(0, 10);
+    const ts = dayNow(), day = ts.slice(0, 10);
     const rows = dayRows().filter((r) => r.day >= dayBefore(day, KEEP_DAYS - 1));
     let r = rows.find((x) => x.day === day);
     if (!r) rows.push(r = { v: 1, ts, host: require("os").hostname(), source: "config-audit", kind: "watch-day", day,
@@ -354,7 +355,7 @@ function recordPass() {
 }
 
 function week() {
-  const at = now(), today = at.slice(0, 10), from = dayBefore(today, 6) + "T00:00:00Z";
+  const at = dayNow(), today = at.slice(0, 10), from = dayBefore(today, 6) + "T00:00:00Z";
   const rows = dayRows(), gaps = [], clock = (t) => t.slice(11);
   const gap = (a, b) => { if (Date.parse(b) - Date.parse(a) > GAP_MS) gaps.push([a, b]); };
   say(`watch passes, last seven days (UTC), up to ${at}`);

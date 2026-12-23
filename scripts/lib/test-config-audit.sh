@@ -811,6 +811,18 @@ printf '{"version":1}\n' > "$S10/.himmel/config.json"
 st watch 2>/dev/null; rc=$?
 eq "20i a loss with an unwritable record exits 0" 0 "$rc"
 eq "20i and still alerts" 1 "$(wc -l < "$ALERTS" | tr -d ' ')"
+
+new_station; put_station "$V1"
+start=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+at 2001-02-03T04:05:06Z
+printf '{"version":1}\n' > "$S10/.himmel/config.json"
+at 2001-02-03T04:06:06Z
+HIMMEL_CONFIG_AUDIT_NOW=2001-02-03T04:07:06Z st denied "$S10/.himmel/config.json" write --script probe 2>/dev/null
+real_time() { if [[ ! "$2" < "$start" ]]; then pass "$1"; else fail "$1 — got '$2', before $start"; fi; }
+real_time "20k an alert row carries the real time" "$(jq -r .ts "$S10_STATE/alerts.jsonl" | tail -n 1)"
+real_time "20k an audit row carries the real time" "$(jq -r 'select(.denied == true) | .ts' "$S10_STATE/audit.jsonl" | tail -n 1)"
+real_time "20k a backup carries the real time" "$(cat "$S10_STATE"/backups/*/manifest.json | jq -r .ts | sort | head -n 1)"
+eq "20k the day row carries the given time" "2001-02-03T04:06:06Z" "$(day 2001-02-03 .last)"
 rm -rf "$S10"
 
 S16="$TMP/s16"
