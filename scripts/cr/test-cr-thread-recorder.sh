@@ -175,7 +175,7 @@ check "no token value reaches the output" "$(grep -c 'tokB-secret' <<< "$out" | 
 
 mkpr 116 feat/x116 MERGED 400 "$FAR" "$T_OPEN"
 mkpr 117 feat/x117 MERGED 4000 "$FAR" "$T_OPEN"
-floor_tok() { : > "$SHIM_LOG"; env "$@" CR_RECORDER_GH_TOKENS="tokB-secret" bash "$SUT" 116 117 >/dev/null 2>&1; sed -n 's/.*num=117 .*tok=//p' "$SHIM_LOG"; }
+floor_tok() { : > "$SHIM_LOG"; env "$@" CR_RECORDER_GH_TOKENS="tokB-secret" bash "$SUT" 116 117 >/dev/null 2>&1 || echo "recorder rc=$?"; sed -n 's/.*num=117 .*tok=//p' "$SHIM_LOG"; }
 check "116-117: a token at 400 is parked under the shared GraphQL floor (500)" "$(floor_tok A=1)" "tokB-secret"
 check "116-117: GH_BUDGET_FLOOR moves that floor" "$(floor_tok GH_BUDGET_FLOOR=300)" "ambient"
 

@@ -239,7 +239,7 @@ if [ "$rc" -eq 0 ] && [ ! -s "$CASE_DIR/sleeps.log" ]; then pass "4h GH_BUDGET_F
 new_case
 echo 400 > "$CASE_DIR/rl_gql"
 cic_init "" ; cic_get 60 2>/dev/null; rc=$?
-if [ "$rc" -eq 0 ] && [ ! -s "$CASE_DIR/sleeps.log" ]; then pass "4i the fallback from REST keeps CHECK_CI_API_FLOOR (300): GraphQL at 400 is still used"; else fail "4i fallback floor" "rc=$rc sleeps=$(sleeps)"; fi
+if [ "$rc" -eq 0 ] && [ ! -s "$CASE_DIR/sleeps.log" ] && [ "$(fetches)" -eq 1 ]; then pass "4i the fallback from REST keeps CHECK_CI_API_FLOOR (300): GraphQL at 400 is still used"; else fail "4i fallback floor" "rc=$rc sleeps=$(sleeps)"; fi
 
 new_case
 echo rl-once > "$CASE_DIR/mode"
