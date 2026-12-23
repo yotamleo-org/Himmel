@@ -79,6 +79,8 @@ const READ_ONLY = [
   'scripts/handover/chief-kit/chain-render.py',
   'scripts/handover/chief-kit/chain-state.mjs',
   'scripts/handover/chief-kit/core-check-batch-cases/suite.sh',
+  'scripts/evidence/drivers/himmel/13085.sh',
+  'scripts/handover/chief-kit/fill_order.py',
   'scripts/handover/chief-kit/intake-backfill.sh',
   'scripts/handover/chief-kit/next-dispatchable.sh',
   'scripts/handover/chief-kit/priority-prune.sh',
