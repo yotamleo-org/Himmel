@@ -1005,8 +1005,10 @@ T3CODE_ROOT_REAL=""
 t3_tree() {
     case "$1" in */.t3/worktrees/*) return 0 ;; esac
     [ -z "${T3CODE_HOME:-}" ] || case "$1" in "${T3CODE_HOME%/}"/worktrees/*) return 0 ;; esac
-    [ -z "$T3_ROOT_REAL" ] || case "$1" in "$T3_ROOT_REAL"/*) return 0 ;; esac
-    [ -z "$T3CODE_ROOT_REAL" ] || case "$1" in "$T3CODE_ROOT_REAL"/*) return 0 ;; esac
+    local real
+    real="$(cd "$1" 2>/dev/null && pwd -P)" || real="$1"
+    [ -z "$T3_ROOT_REAL" ] || case "$real" in "$T3_ROOT_REAL"/*) return 0 ;; esac
+    [ -z "$T3CODE_ROOT_REAL" ] || case "$real" in "$T3CODE_ROOT_REAL"/*) return 0 ;; esac
     return 1
 }
 
