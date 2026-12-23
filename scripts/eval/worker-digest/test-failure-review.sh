@@ -389,7 +389,7 @@ check "a SKIPPED-BANK night digests nothing either" '[ ! -s "$BFLOG" ]'
 echo "8r. the run log keeps seven runs under a runner that keeps only .prev"
 C8r="$TMP/c8r"; mkdir -p "$C8r"; RLOG="$C8r/failure-review-cadence.log"
 printf '#!/usr/bin/env bash\necho SKIPPED-BANK\n' >"$STUB/preflight-skip"; chmod +x "$STUB/preflight-skip"
-kept_runs() { cat "$RLOG" "$RLOG".[2-9] 2>/dev/null | sed -n 's/^\[run \([0-9]*\)\]$/\1/p' | tr '\n' ' '; }
+kept_runs() { cat "$RLOG" "$RLOG".[2-9] 2>/dev/null | sed -n 's/^\[run \([0-9]*\)\]$/\1/p' | tr '\n' ' '; } # read-sink-ok: the fixture log this block writes under $TMP
 for i in 1 2 3 4 5 6 7 8 9; do
   [ ! -f "$RLOG" ] || mv -f "$RLOG" "$RLOG.prev"
   echo "[run $i]" >"$RLOG"
