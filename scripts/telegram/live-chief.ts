@@ -9,12 +9,12 @@ const PART = "[A-Za-z0-9_.%-]+";
 export const T3_THREAD_ID = new RegExp(`^(?=.{1,512}$)(?:${UUID}|mcp:(?:${UUID}|launch:[0-9a-f]{64})|import:[A-Za-z0-9]+:${UUID}|thread:(?:mcp|project|delegated-task)(?::${PART})+)$`);
 const CHIEF_PROFILE = /(^|_)chief$/;
 const T3_CLI_KILL_MS = 90_000;
-const REFRESH_EVERY_MS = 120_000;
 
 export type LiveChief = { project: string; thread: string; name: string; since: string };
 export type T3Cli = (args: string[]) => Promise<string>;
 
 const projectPath = (): string => process.env.T3_SEND_PROJECT || resolve(import.meta.dir, "../..");
+const projectName = (): string => basename(projectPath()).toLowerCase();
 export const liveChiefPath = (root: string): string => join(root, "consoles", "live-chief.json");
 
 function t3Command(): { cmd: string[]; env: Record<string, string | undefined> } {
@@ -38,7 +38,7 @@ export async function readLiveChief(root: string): Promise<{ chief: LiveChief; a
   try {
     const file = liveChiefPath(root);
     const chief = JSON.parse(await readFile(file, "utf8"));
-    if (typeof chief?.thread !== "string" || !T3_THREAD_ID.test(chief.thread) || typeof chief.name !== "string" || typeof chief.project !== "string") return null;
+    if (typeof chief?.thread !== "string" || !T3_THREAD_ID.test(chief.thread) || typeof chief.name !== "string" || chief.project !== projectName()) return null;
     return { chief, ageMs: Date.now() - (await stat(file)).mtimeMs };
   } catch { return null; }
 }
@@ -59,7 +59,7 @@ async function derive(cli: T3Cli): Promise<Omit<LiveChief, "since"> | null> {
   for (const t of chiefs) {
     if (await retired(cli, t.threadId)) continue;
     const name = String(t.title ?? "").replace(/\s+/g, " ").trim().slice(0, 60) || t.threadId.slice(0, 8);
-    return { project: basename(project).toLowerCase(), thread: t.threadId, name };
+    return { project: projectName(), thread: t.threadId, name };
   }
   return null;
 }
@@ -81,14 +81,6 @@ export function refreshLiveChief(root: string, cli: T3Cli = spawnT3Cli): Promise
   })().finally(() => inflight.delete(root));
   inflight.set(root, run);
   return run;
-}
-
-export function keepLiveChiefFresh(root: string, cli: T3Cli = spawnT3Cli, everyMs = REFRESH_EVERY_MS): () => void {
-  const tick = () => { refreshLiveChief(root, cli).catch((e) => console.error(`[live-chief] refresh failed: ${e instanceof Error ? e.message : e}`)); };
-  tick();
-  const timer = setInterval(tick, everyMs);
-  timer.unref?.();
-  return () => clearInterval(timer);
 }
 
 if (import.meta.main) {

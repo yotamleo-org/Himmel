@@ -353,11 +353,15 @@ export const spawnT3Send = async (threadId: string, text: string, killMs = T3_SE
 
 const lastLinePath = (root: string, thread: string) => join(root, "consoles", "t3-last", `${thread}.json`);
 
-async function noteLastLine(root: string, thread: string, chat: number, message?: number): Promise<void> {
+async function noteLastLine(root: string, thread: string, chat: number, message?: number): Promise<() => Promise<void>> {
+  const file = lastLinePath(root, thread);
   try {
-    await mkdir(dirname(lastLinePath(root, thread)), { recursive: true });
-    await atomicWrite(lastLinePath(root, thread), JSON.stringify({ chat, ...(Number.isSafeInteger(message) && message! > 0 ? { message_id: message } : {}) }));
+    const before = await readFile(file, "utf8").catch(() => null);
+    await mkdir(dirname(file), { recursive: true });
+    await atomicWrite(file, JSON.stringify({ chat, ...(Number.isSafeInteger(message) && message! > 0 ? { message_id: message } : {}) }));
+    return async () => { await (before === null ? rm(file, { force: true }) : atomicWrite(file, before)).catch(e => console.error(`[chief-route] last line not restored: ${e}`)); };
   } catch (e) { console.error(`[chief-route] last line not recorded: ${e instanceof Error ? e.message : e}`); }
+  return async () => {};
 }
 
 export async function ackLastLine(root: string, thread: string): Promise<void> {
@@ -478,14 +482,20 @@ export async function routeToConsole(
     const quoteText = await bridgeQuote(root, msg);
     const tag = (msg.reply_to_message_id == null ? "" : ` reply_to=${msg.reply_to_message_id}`) + (quoteText ? ` quote=${JSON.stringify(foldLine(quoteText).replace(/\]/g, ")"))}` : "");
     const bound = await bindAsk(root, msg, [thread, ...aliases]);
+    const unnote = await noteLastLine(root, thread, msg.chat_id, msg.message_id);
     const sent = await t3Send(thread, `[telegram from=${msg.from} chat=${msg.chat_id}${tag}${bound.tag}] ${foldLine(body)}`);
     const done = async () => {
-      if (sent.retired && cli) refreshBehind(root, cli);
-      await noteLastLine(root, thread, msg.chat_id, msg.message_id);
+      if (sent.retired && cli) later(root, async () => {
+        const next = await refreshLiveChief(root, cli);
+        if (!next || next.thread === thread) return;
+        const out = await sendTo(next.thread, next.name, body);
+        await (out.sent.ok ? out.done() : out.failed());
+      });
       await noteScopeAsk(root, msg.chat_id, thread, body);
       try { await bound.close(); } catch (e) { console.error(`[chief-route] ask not closed: ${e instanceof Error ? e.message : e}`); }
       await say(`→ T3 chief ${label}`, thread);
     };
+    if (!sent.ok && !/WRITE_STATE: unknown/.test(sent.detail)) await unnote();
     const failed = () => say(`⚠️ T3 chief "${label}" did not take the message (${sent.detail || "send failed"})${/WRITE_STATE: unknown/.test(sent.detail) ? " — it may have arrived, check the thread" : " — nothing was sent"}.`);
     return { sent, done, failed };
   };

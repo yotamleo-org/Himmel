@@ -164,6 +164,22 @@ describe("routing follows the live chief", () => {
     expect((await readLiveChief(r))?.chief.thread).toBe(NEW);
   });
 
+  test("a line that reached a RETIRED chief also goes to the successor", async () => {
+    const r = root(); const { cli, threads } = fakeT3([thread(OLD)]);
+    await refreshLiveChief(r, cli);
+    threads[0].last = "RETIRED: handed over"; threads.push(thread(NEW));
+    const sent: string[] = [];
+    await route(r, cli, async (to) => { sent.push(to); return { ok: true, detail: "", retired: to === OLD }; }, plain("hi"));
+    expect(sent).toEqual([OLD, NEW]);
+  });
+
+  test("a pointer of another project is not used", async () => {
+    const r = root(); const { cli } = fakeT3([thread(OLD)]);
+    await refreshLiveChief(r, cli);
+    process.env.T3_SEND_PROJECT = "/x/elsewhere";
+    try { expect(await readLiveChief(r)).toBeNull(); } finally { delete process.env.T3_SEND_PROJECT; }
+  });
+
   test("a settled target with no successor says so and keeps the ask open", async () => {
     const r = root(); const { cli, threads } = fakeT3([thread(OLD)]);
     await refreshLiveChief(r, cli);
@@ -210,6 +226,14 @@ describe("routing follows the live chief", () => {
 
 describe("ack", () => {
   const outbox = (r: string) => join(r, "sessions", "__chat__", "outbox.jsonl");
+
+  test("an ack made while the send is still running marks that message, and a failed send leaves the earlier one", async () => {
+    const r = root(); const { cli } = fakeT3([thread(OLD)]);
+    await route(r, cli, async () => { await ackLastLine(r, OLD); return { ok: true, detail: "" }; }, plain("one"), { message_id: 40 });
+    await route(r, cli, sender({ [OLD]: { ok: false, detail: "boom" } }).send, plain("two"), { message_id: 41 });
+    await ackLastLine(r, OLD);
+    expect(readFileSync(outbox(r), "utf8")).toBe('{"reaction":"👌","message_id":40}\n'.repeat(2));
+  });
 
   test("queues one reaction line for the last line the thread received, and no text", async () => {
     const r = root(); const { cli } = fakeT3([thread(OLD)]); const { send } = sender();
