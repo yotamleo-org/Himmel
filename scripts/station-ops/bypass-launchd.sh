@@ -73,7 +73,8 @@ if [ -n "$MANAGED" ]; then
     unset POSIXLY_CORRECT TMOUT LOCPATH GCONV_PATH BYPASSD_LAUNCHER BYPASSD_SEND BYPASSD_POLL BYPASSD_SETTLE BYPASSD_TTL BYPASSD_CALL_TIMEOUT \
         BYPASSD_WATCHDOG_SECS BYPASSD_WATCHDOG_TICK BYPASSD_CHILD_PASS TELEGRAM_ACCESS_PATH BRIDGE_ROOT HANDOVER_DIR HIMMEL_CONFIG_DIR \
         HIMMEL_ROUTE_GRANTS HIMMEL_TEST_FIXTURE BYPASSD_T3_BIN BYPASSD_T3_PROJECT BYPASSD_T3_SETTLE BYPASSD_T3_TIMEOUT T3M_DB T3CODE_HOME \
-        HIMMEL_PROFILE_SETTINGS_DIR BYPASSD_RESTART_WAIT
+        HIMMEL_PROFILE_SETTINGS_DIR BYPASSD_RESTART_WAIT \
+        RESOLVE_NODE_PROBE_DIRS RESOLVE_NODE_NVM_ROOT FNM_DIR
     set +o posix
     if [ "$(uname -s)" = Darwin ]; then unset XDG_RUNTIME_DIR; else XDG_RUNTIME_DIR="/run/user/$(id -u)"; export XDG_RUNTIME_DIR; fi
 fi
@@ -199,7 +200,7 @@ MODEL_IDS=''
 if [ -n "$MODELS_REL" ] && SM_SRC=$(gitd cat-file blob "$HEAD_SHA:$READER_REL" 2>/dev/null); then
     MODEL_IDS=$(gitd cat-file blob "$HEAD_SHA:$MODELS_REL" 2>/dev/null | sm_reader ids) || MODEL_IDS=''
 fi
-model_ok() { [ -n "$model" ] && grep -qxF -- "$model" <<<"$MODEL_IDS"; }
+model_ok() { [[ "$model" =~ ^claude-(haiku|sonnet|opus)-[0-9][a-z0-9.-]*$ ]] && grep -qxF -- "$model" <<<"$MODEL_IDS"; }
 REG_JSON=$(gitd cat-file blob "$L_REG" 2>/dev/null) || die "cannot read $REG_REL at HEAD"
 REG_NAMES=$(jq -r '.flags[].name' <<<"$REG_JSON" 2>/dev/null)
 [ -n "$REG_NAMES" ] || die "cannot read $REG_REL at HEAD: no flags"

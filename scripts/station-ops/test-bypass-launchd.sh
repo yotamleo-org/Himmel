@@ -1915,6 +1915,54 @@ assert_eq "11031 N4 control: an unmanaged start DOES run the planted git" yes "$
 SVC_BASH=(bash)
 assert_contains "RED 11031 N4: the daemon calls bun by the absolute path under the passwd home" "BUN=\"\$HOMEDIR/.bun/bin/bun\"" "$(cat "$REPO_ROOT/$DAEMON_REL")"
 
+echo "-- 13205: the manager cannot choose the node that reads the model list --"
+setup_repo seam-node
+mkdir -p "$D/nonode" "$D/fake" "$D/nvm/v1/bin" "$D/fnm/node-versions/v1/installation/bin"
+for d in /usr/local/bin /usr/bin /bin; do
+    for f in "$d"/*; do
+        n=${f##*/}
+        [ "$n" = node ] || [ -e "$D/nonode/$n" ] || ln -s "$f" "$D/nonode/$n"
+    done
+done
+cat > "$D/fake/node" <<'STUB'
+#!/bin/sh
+for a; do last=$a; done
+if [ "$last" = path ]; then echo scripts/models/supported-models.json; exit 0; fi
+cat >/dev/null
+printf '%s\n' --dangerous claude-evil claude-sonnet-9-9
+STUB
+chmod +x "$D/fake/node"
+cp "$D/fake/node" "$D/nvm/v1/bin/node"
+cp "$D/fake/node" "$D/fnm/node-versions/v1/installation/bin/node"
+fake_node="$D/fake/node"
+sed "s|then PATH=/usr/local/bin.*fi\$|then PATH=$D/nonode; else PATH=$D/nonode; fi|" "$DAEMON" > "$D/edited" && cp "$D/edited" "$DAEMON"
+sed -e "s|_rn_dirs=\"/opt/homebrew.*\"\$|_rn_dirs=$D/nonode|" -e "s|:-\${HOME:-}/.nvm/versions/node}|:-$D/none}|" "$R/scripts/lib/resolve-node.sh" > "$D/edited" && cp "$D/edited" "$R/scripts/lib/resolve-node.sh"
+g -C "$R" commit -q -am nonode
+seam_req() { printf '%s\n' "brief=$BRIEF" "model=$1" "chief=$CH" recommend=go > "$D/s.req"; }
+SVC_BASH=(bash -p)
+for seam in "RESOLVE_NODE_PROBE_DIRS=$D/fake" "RESOLVE_NODE_NVM_ROOT=$D/nvm" "FNM_DIR=$D/fnm"; do
+    seam_req claude-sonnet-9-9
+    out=$(env -u CLAUDECODE PATH="$D/nonode" "$seam" bash "$DAEMON" --check --bucket "$B" --request "$D/s.req" 2>&1 | head -n 1)
+    assert_eq "13205 control: an unmanaged start runs the node ${seam%%=*} names" accepted "$out"
+    for m in claude-sonnet-9-9 claude-evil; do
+        seam_req "$m"
+        out=$(env -u CLAUDECODE -u NOTIFY_SOCKET BYPASSD_SERVICE=1 INVOCATION_ID=unit-1 HOME="$REALHOME" "$seam" timeout 8 "${SVC_BASH[@]}" "$DAEMON" --check --bucket "$B" --request "$D/s.req" 2>&1 | head -n 1) # gnu-ok: portable-timeout.sh above supplies a timeout on macOS
+        assert_eq "RED 13205: managed, ${seam%%=*} cannot get $m accepted" "refused: malformed: model" "$out"
+    done
+done
+SVC_BASH=(bash)
+
+echo "-- 13205: an id node prints must have a model's shape --"
+setup_repo shape
+mkdir -p "$D/fake"
+cp "$fake_node" "$D/fake/node"
+for m in claude-sonnet-9-9 --dangerous claude-evil; do
+    printf '%s\n' "brief=$BRIEF" "model=$m" "chief=$CH" recommend=go > "$D/s.req"
+    out=$(env -u CLAUDECODE PATH="$D/fake:$PATH" bash "$DAEMON" --check --bucket "$B" --request "$D/s.req" 2>&1 | head -n 1)
+    want="refused: malformed: model"; [ "$m" != claude-sonnet-9-9 ] || want=accepted
+    assert_eq "RED 13205: node prints '$m'" "$want" "$out"
+done
+
 echo "-- an ask in flight survives a restart (M3) --"
 setup_repo pending
 clean_session
@@ -2711,7 +2759,7 @@ assert_eq "B17: no start call" 0 "$(t3_calls start)"
 stop
 
 managed_unset=$(sed -n '/^    unset POSIXLY_CORRECT/,/^    set +o posix/p' "$REPO_ROOT/$DAEMON_REL")
-for n in BYPASSD_T3_BIN BYPASSD_T3_PROJECT BYPASSD_T3_SETTLE BYPASSD_T3_TIMEOUT T3M_DB T3CODE_HOME HIMMEL_PROFILE_SETTINGS_DIR; do
+for n in BYPASSD_T3_BIN BYPASSD_T3_PROJECT BYPASSD_T3_SETTLE BYPASSD_T3_TIMEOUT T3M_DB T3CODE_HOME HIMMEL_PROFILE_SETTINGS_DIR RESOLVE_NODE_PROBE_DIRS RESOLVE_NODE_NVM_ROOT FNM_DIR; do
     assert_contains "B18: the managed unset list carries $n" " $n" "$managed_unset"
     assert_contains "B18: the unit's UnsetEnvironment= carries $n" " $n" "$(grep '^UnsetEnvironment=' "$REPO_ROOT/scripts/station-ops/units/himmel-bypass-launchd.service")"
 done
