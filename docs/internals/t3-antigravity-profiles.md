@@ -18,7 +18,7 @@ Optional registry fields per profile:
   names stay; a name that matches nothing is noted on stderr. Pinned and local skills are not filtered.
 - `excludeSkills`: a list of skill names dropped from the plugin skills (applied after `skillAllow`, so a
   name in both is dropped). Both exist because agy lists a limited number of skills per thread: the
-  manifest test `scripts/t3/test-antigravity-design-manifest.sh` holds every profile at 22 or fewer.
+  manifest test `scripts/t3/test-antigravity-design-manifest.sh` holds the four hand profiles at 22 or fewer.
 - `localSkills`: `[{"path": "<repo-relative dir>", "include": ["<skill>", ...]}]`: skills that live in this
   repo, resolved against the checkout that runs the script (no `..`, no absolute path; each skill needs a
   `SKILL.md`, else rc 2). Re-run `--apply` from the primary checkout after a merge, because a skill path
@@ -111,6 +111,31 @@ The bar for a pin is nothing above LOW. The `cook` exception applies only to tha
 
 Start a creative thread the same way as a design one: `antigravity_creative` with `gemini-4-neon`. Provision
 with `bash scripts/t3/antigravity-profiles.sh --apply --profile creative`, then `--smoke --profile creative`.
+
+## Generated profiles
+
+Every other Claude launch profile that can run on Antigravity has an entry with `"generated": true`.
+`node scripts/lanes/profile-matrix.mjs --write` owns those entries: change the role in
+`scripts/lanes/plugin-profiles.json` or the decision in `scripts/lanes/profile-matrix.json` and
+regenerate, never edit one by hand (`--check` fails in CI). [profiles-matrix.md](../profiles-matrix.md)
+lists what each cell does not load.
+
+- `resolve`: `role` (base minus drop, plus enable, plus floor) or `addon` (enable only). The entry
+  decides, never its name; an entry without the key is `addon`.
+- `allowPluginSkills`: plugin ids whose skills pass the `skillAllow` filter. A generated role entry copies
+  the `worker` entry's `skillAllow` and names its role's own plugins here.
+- `generated`: marks the entry as the generator's. It must carry `fromProfiles` and `resolve`.
+
+The plugin, skill, pinned-checkout and root-skill link resolution lives in
+`scripts/t3/lib/profile-skills.sh`; the script sources it.
+
+### Launch sweep
+
+`scripts/t3/profile-launch-sweep.sh` (`--help` lists the flags) proves each cell with one live T3 thread
+per instance, on a test VM only, from the primary checkout or its worktree at the same commit. It writes
+`sweep.jsonl` and `launch-matrix.md`, and with `--write-proof` records each cell in
+`scripts/lanes/profile-launch-proof.json`. The checklists and reply schema are in `scripts/t3/sweep/`.
+`--operator-chief` is for the operator only; without it the sweep never starts `antigravity_chief`.
 
 ## The chief profile
 

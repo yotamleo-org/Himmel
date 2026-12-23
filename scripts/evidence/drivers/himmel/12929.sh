@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# evidence: a generated Antigravity role profile resolves the role plugin set and appears in the registry the hook adapter reads
+# verify: feature
+# mutate: scripts/t3/lib/profile-skills.sh::mode="$(jq -r --arg p "$p"
+# not-shown: the live T3 launch on the VM, still owed after the generator of https://github.com/yotamleo-org/Himmel/pull/7832
+set -u
+
+fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
+
+repo="$(cd "${EVIDENCE_REPO:-.}" && pwd)" || fail "no checkout"
+w="$(mktemp -d "${TMPDIR:?}/ev-12929.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
+trap 'rm -rf "$w"' EXIT
+t="$w/tree"
+mkdir -p "$t/scripts/lanes" "$t/scripts/t3" "$t/scripts/codex" "$t/scripts/docs" "$t/scripts/verify" "$t/scripts/hooks" "$t/scripts/antigravity" "$t/.codex" "$t/.agents" "$t/docs" "$w/home" || fail "no scratch tree"
+copy() { cp "$repo/$1" "$t/$1" || fail "cannot copy $1"; }
+for f in scripts/lanes/plugin-profiles.json scripts/lanes/lanes.json scripts/lanes/profile-matrix.json scripts/lanes/profile-matrix.mjs \
+    scripts/lanes/profile-launch-proof.json scripts/t3/antigravity-profiles.json scripts/t3/antigravity-profiles.sh scripts/codex/codex-profiles.json \
+    scripts/verify/t3code-on-vm.sh scripts/docs/gen-profiles-catalog.sh scripts/hooks/antigravity-hook-adapter.sh .codex/hooks.json .codex/run-hook.sh \
+    .codex/codex-hook-adapter.sh scripts/antigravity/install-antigravity-backstop.sh scripts/chokepoints.json docs/profiles-matrix.md docs/profiles-catalog.md .agents/skills.json; do
+    copy "$f"
+done
+for d in scripts/lib scripts/t3/agy-skills .agents/skills; do
+    cp -R "$repo/$d" "$t/$d" || fail "cannot copy $d"
+done
+if [ -f "$repo/scripts/t3/lib/profile-skills.sh" ]; then
+    mkdir -p "$t/scripts/t3/lib" && copy scripts/t3/lib/profile-skills.sh
+fi
+export HOME="$w/home" T3CODE_HOME="$w/t3"
+cd "$t" || fail "no scratch tree"
+step() { "$@" >"$w/out" 2>"$w/err" || { cat "$w/err"; fail "$* exited non-zero"; }; }
+
+echo "1. profile-matrix.mjs --check"
+step node scripts/lanes/profile-matrix.mjs --check
+cat "$w/out"
+echo "2. antigravity-profiles.sh --list"
+step bash scripts/t3/antigravity-profiles.sh --list
+cat "$w/out"
+grep -qx worker-docs "$w/out" || fail "no generated Antigravity profile"
+
+echo "3. antigravity-profiles.sh --dry-run --profile worker-docs"
+step bash scripts/t3/antigravity-profiles.sh --dry-run --profile worker-docs
+got="$(sed -n "s/.*skip plugin '\([^']*\)': not installed.*/\1/p" "$w/err" | LC_ALL=C sort)"
+want="$(jq -r '. as $d | $d.profiles["worker-docs"] as $r | ((($d.base // []) - ($r.drop // [])) + ($r.enable // []) + ($d.floor // [])) | unique | .[]' scripts/lanes/plugin-profiles.json | LC_ALL=C sort)"
+printf '%s\n' "$got"
+[ -n "$want" ] && [ "$got" = "$want" ] || fail "worker-docs does not resolve its role plugin set"
+
+echo "EVIDENCE-CLAIM holds"
