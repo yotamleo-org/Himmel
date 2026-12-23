@@ -327,11 +327,11 @@ done
 
 SB="$(make_sandbox)"
 : > "$SB/vault/sessions"
-ERR="$(run_hook "$SB" 2>&1 >/dev/null)"
-if printf '%s\n' "$ERR" | grep -F 'session note was NOT saved' >/dev/null; then
-    pass "a failed disk write warns on stderr"
+RC="$(run_hook "$SB" 2>"$SB/err")"
+if [ "$RC" = "0" ] && grep -F 'session note was NOT saved' "$SB/err" >/dev/null; then
+    pass "a failed disk write warns on stderr and still exits 0"
 else
-    fail "a failed disk write was silent (stderr: $ERR)"
+    fail "a failed disk write: rc $RC, stderr: $(cat "$SB/err")"
 fi
 rm -rf "$SB"
 
