@@ -121,3 +121,52 @@ rc=0
 (cd "$tmp" && BUN_STUB_MODE=ok BUN_STUB_COUNT="$tmp/stub-count" SUITE_LIVE_EXEMPT='' PATH="$tmp/stubbin:$PATH" bash "$RUNNER" fx fx --path-ignore-patterns='fx/*.mjs' --reporter=junit --reporter-outfile="$tmp/out.xml" > "$tmp/output" 2>&1) || rc=$?
 { [ "$rc" -ne 0 ] && [ ! -e "$tmp/out.xml" ] && grep -q 'could not merge the bucket JUnit reports' "$tmp/output" && ! grep -q '\[PASS\]' "$tmp/output"; } || { printf 'FAIL: a bucket that writes no JUnit report must fail the suite (rc=%s)\n' "$rc"; exit 1; }
 printf 'PASS: a missing bucket JUnit report fails the suite instead of merging a partial one\n'
+
+# shellcheck source=scripts/lib/portable-timeout.sh
+. "$ROOT/scripts/lib/portable-timeout.sh" || exit 1
+mkdir -p "$tmp/hang" "$tmp/near" || exit 1
+export BUN_HANG_PID="$tmp/child.pid"
+printf 'import { test } from "bun:test";\ntest("ok", () => {});\n' > "$tmp/hang/a-quick.test.ts"
+cat > "$tmp/hang/b-blocks.test.ts" <<'TS'
+import { test } from "bun:test";
+import { spawn } from "node:child_process";
+import { appendFileSync } from "node:fs";
+test("never ends", () => {
+  if (process.env.BUN_HANG_DEAF) process.on("SIGTERM", () => {});
+  appendFileSync(process.env.BUN_HANG_PID!, spawn("sleep", ["300"], { stdio: "ignore" }).pid + "\n");
+  console.log("output before the wait");
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
+});
+TS
+hang() {
+  rm -f "$BUN_HANG_PID"
+  rc=0
+  (cd "$tmp" && timeout -k 5 90 bash "$RUNNER" hang "$@" > "$tmp/output" 2>&1) || rc=$?
+}
+stopped() {
+  local pid
+  { [ "$rc" -eq "$2" ] &&
+    [ "$(grep -c '^\[TIMEOUT\] hang — attempt [12]: .* last test file started: .*hang/b-blocks\.test\.ts$' "$tmp/output")" -eq 2 ] &&
+    grep -q "^\[FAIL\] hang — failed both attempts (first rc=$2, retry rc=$2)\$" "$tmp/output" &&
+    grep -q 'output before the wait' "$tmp/output" &&
+    grep -q '^live-witness: on, bun:hang, 0 hits' "$tmp/output"; } || { printf 'FAIL: %s (rc=%s)\n' "$1" "$rc"; cat "$tmp/output"; exit 1; }
+  [ "$(wc -l < "$BUN_HANG_PID")" -eq 2 ] || { printf 'FAIL: %s: the blocking test did not run twice\n' "$1"; exit 1; }
+  while IFS= read -r pid; do
+    ! kill -0 "$pid" 2>/dev/null || { kill "$pid"; printf 'FAIL: %s: a child of the stopped process lived on\n' "$1"; exit 1; }
+  done < "$BUN_HANG_PID"
+}
+BUN_TEST_LIMIT_S=5 hang hang
+stopped 'several processes at the limit' 124
+printf 'PASS: with several processes a blocked one is stopped at the limit, named, printed and failed\n'
+
+BUN_HANG_DEAF=1 BUN_TEST_JOBS=1 BUN_TEST_LIMIT_S=5 BUN_TEST_TOTAL_S=18 hang hang
+stopped 'one process at the limit' 137
+{ grep -q 'attempt 1: a bun process reached the 5 s limit' "$tmp/output" && grep -q 'attempt 2: a bun process reached the [1-3] s limit' "$tmp/output"; } ||
+  { printf 'FAIL: the rerun must get what is left of the total\n'; cat "$tmp/output"; exit 1; }
+printf 'PASS: with one process SIGKILL ends a deaf one, and the rerun gets what is left of the total\n'
+
+printf 'import { test } from "bun:test";\ntest("ends in time", () => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 3000); });\n' > "$tmp/near/n.test.ts"
+rc=0
+(cd "$tmp" && BUN_TEST_LIMIT_S=5 timeout -k 5 90 bash "$RUNNER" near near > "$tmp/output" 2>&1) || rc=$?
+{ [ "$rc" -eq 0 ] && grep -q '^\[PASS\] near$' "$tmp/output" && ! grep -q 'TIMEOUT' "$tmp/output"; } || { printf 'FAIL: a process ending inside the limit must pass (rc=%s)\n' "$rc"; cat "$tmp/output"; exit 1; }
+printf 'PASS: a process that ends just inside the limit is not stopped\n'
