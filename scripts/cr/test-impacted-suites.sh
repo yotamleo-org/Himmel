@@ -686,6 +686,8 @@ git -C "$FX" commit -q -m "chore: add nolock fixture package"
 out="$( cd "$FX" && bash "$IS" --run pkg-nolock/test-nolock.sh 2>&1 )"; rc=$?
 if [ "$rc" -eq 2 ] && grepq "$out" 'no lockfile' && grepq "$out" 'pkg-nolock'; then pass "--run: missing lockfile is a hard FAIL naming the package dir (rc2), never a SKIP"; else fail "--run missing-lockfile: rc=$rc out=$out"; fi
 if ! grepq "$out" 'should-not-run'; then pass "--run: the suite itself never ran after a failed install"; else fail "suite ran despite a missing lockfile: $out"; fi
+err="$( cd "$FX" && bash "$IS" --run pkg-nolock/test-nolock.sh 2>&1 >/dev/null )"
+if grepq "$err" '^impacted-suites: FAIL_INSTALL pkg-nolock/test-nolock\.sh '; then pass "--run: FAIL_INSTALL reaches stderr, where knockout-gate.sh reads it"; else fail "--run FAIL_INSTALL not on stderr: $err"; fi
 
 rm -f "$FX/package.json"
 mkf scripts/test-no-deps.sh 'echo unaffected'
