@@ -20,11 +20,9 @@ QUIET_RUN="$REPO_ROOT/scripts/quiet-run.sh"
 FAILED=0
 SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/test-quiet-run.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 export HIMMEL_SUITE_SEMAPHORE_DIR="$SCRATCH/slots"
-KEYRING_ABS=""
 # shellcheck disable=SC2329,SC2317
 cleanup() {
     rm -rf "$SCRATCH"
-    [ -n "$KEYRING_ABS" ] && rm -f "$KEYRING_ABS"
 }
 trap cleanup EXIT
 
@@ -457,7 +455,7 @@ else
     echo "SKIP 17: python3 not found"
 fi
 
-KEYRING_ABS="$REPO_ROOT/test-quiet-run-keyring-$$.sh"
+KEYRING_ABS="$NEWREPO/test-keyring.sh"
 # shellcheck disable=SC2016  # the fixture expands the variable, not this printf
 printf '#!/usr/bin/env bash\necho "keyring=${HIMMEL_SECRETS_KEYRING-unset}"\n' > "$KEYRING_ABS"
 chmod +x "$KEYRING_ABS"
@@ -466,7 +464,7 @@ KEYRING_RC=0
 run_keyring() {
     local label="$1"
     KEYRING_RC=0
-    (cd "$REPO_ROOT" && env -u HIMMEL_SECRETS_KEYRING TMPDIR="$SCRATCH" bash "$QUIET_RUN" "$label" -- bash "$KEYRING_REL" >/dev/null 2>&1) || KEYRING_RC=$?
+    (cd "$NEWREPO" && env -u HIMMEL_SECRETS_KEYRING TMPDIR="$SCRATCH" bash "$QUIET_RUN" "$label" -- bash "$KEYRING_REL" >/dev/null 2>&1) || KEYRING_RC=$?
     KEYRING_OUT=$(grep -h '^keyring=' "$SCRATCH"/quiet-run-"$label"-*.log)
 }
 run_keyring suite
@@ -481,18 +479,18 @@ assert_eq "negative control: a non-suite label leaves it unset" "keyring=unset" 
 # shellcheck disable=SC2016  # the fixture expands the variable, not this printf
 printf '#!/usr/bin/env bash\necho "keyring=cpuslice=${HEADED_ARM_CPUSLICE-unset}"\n' > "$KEYRING_ABS"
 rm -f "$SCRATCH"/quiet-run-*.log
-(cd "$REPO_ROOT" && env -u HEADED_ARM_CPUSLICE TMPDIR="$SCRATCH" bash "$QUIET_RUN" suite -- bash "$KEYRING_REL" >/dev/null 2>&1)
+(cd "$NEWREPO" && env -u HEADED_ARM_CPUSLICE TMPDIR="$SCRATCH" bash "$QUIET_RUN" suite -- bash "$KEYRING_REL" >/dev/null 2>&1)
 OUT=$(grep -h '^keyring=' "$SCRATCH"/quiet-run-suite-*.log)
 assert_eq "suite label exports HEADED_ARM_CPUSLICE=off to the suite" "keyring=cpuslice=off" "$OUT"
 rm -f "$SCRATCH"/quiet-run-*.log
-(cd "$REPO_ROOT" && env -u HEADED_ARM_CPUSLICE TMPDIR="$SCRATCH" bash "$QUIET_RUN" other -- bash "$KEYRING_REL" >/dev/null 2>&1)
+(cd "$NEWREPO" && env -u HEADED_ARM_CPUSLICE TMPDIR="$SCRATCH" bash "$QUIET_RUN" other -- bash "$KEYRING_REL" >/dev/null 2>&1)
 OUT=$(grep -h '^keyring=' "$SCRATCH"/quiet-run-other-*.log)
 assert_eq "negative control: a non-suite label leaves HEADED_ARM_CPUSLICE unset" "keyring=cpuslice=unset" "$OUT"
 
 # shellcheck disable=SC2016  # the fixture expands the variable, not this printf
 printf '#!/usr/bin/env bash\necho "keyring=quota=${HIMMEL_QUOTA_DIR-unset} dir=$([ -d "${HIMMEL_QUOTA_DIR:-/nonexistent}" ] && echo yes)"\n' > "$KEYRING_ABS"
 rm -f "$SCRATCH"/quiet-run-suite-*.log
-(cd "$REPO_ROOT" && env -u HIMMEL_QUOTA_DIR TMPDIR="$SCRATCH" HIMMEL_TMP_ROOT="$SCRATCH" bash "$QUIET_RUN" suite -- bash "$KEYRING_REL" >/dev/null 2>&1)
+(cd "$NEWREPO" && env -u HIMMEL_QUOTA_DIR TMPDIR="$SCRATCH" HIMMEL_TMP_ROOT="$SCRATCH" bash "$QUIET_RUN" suite -- bash "$KEYRING_REL" >/dev/null 2>&1)
 OUT=$(grep -h '^keyring=' "$SCRATCH"/quiet-run-suite-*.log)
 QDIR=$(printf '%s' "$OUT" | sed -n 's/^keyring=quota=\([^ ]*\) .*/\1/p')
 case "$QDIR" in
@@ -501,7 +499,7 @@ case "$QDIR" in
 esac
 assert_eq "the scratch quota dir is removed after the run" "gone" "$([ -n "$QDIR" ] && [ ! -e "$QDIR" ] && echo gone)"
 rm -f "$SCRATCH"/quiet-run-suite-*.log
-(cd "$REPO_ROOT" && HIMMEL_QUOTA_DIR="$SCRATCH/mine" TMPDIR="$SCRATCH" bash "$QUIET_RUN" suite -- bash "$KEYRING_REL" >/dev/null 2>&1)
+(cd "$NEWREPO" && HIMMEL_QUOTA_DIR="$SCRATCH/mine" TMPDIR="$SCRATCH" bash "$QUIET_RUN" suite -- bash "$KEYRING_REL" >/dev/null 2>&1)
 OUT=$(grep -h '^keyring=' "$SCRATCH"/quiet-run-suite-*.log)
 assert_eq "a caller's own HIMMEL_QUOTA_DIR is kept" "keyring=quota=$SCRATCH/mine dir=" "$OUT"
 
