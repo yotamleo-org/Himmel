@@ -11,7 +11,7 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 w="$(mktemp -d "${TMPDIR:?}/ev-13291.XXXXXX")" || fail "no scratch directory" # prim-ok: the driver runs alone in the sandbox, without the shared lib
 trap 'rm -rf "$w"' EXIT
 
-setting="$(grep -oE "e\.HIMMEL_SECRETS_[A-Z]+ = 'off'" scripts/lib/resolve-secrets.mjs | sed "s/^e\.//; s/ = .*//" | head -n 1)"
+setting="$(grep -oE "HIMMEL_SECRETS_[A-Z]+ = 'off'" scripts/lib/resolve-secrets.mjs | sed 's/ = .*//' | head -n 1)"
 [ -n "$setting" ] || fail "no setting turns the key store off"
 
 echo "1. scan a driver that turns the key store off, and one that turns it on"
