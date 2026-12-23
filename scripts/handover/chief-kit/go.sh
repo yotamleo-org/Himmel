@@ -425,6 +425,20 @@ _go_term() {
 if [ -z "${_GO_ARMED:-}" ]; then
     gd_s="${GO_DEADLINE:-570}"
     case "$gd_s" in ''|*[!0-9]*) gd_s=570 ;; esac
+    gd_lim="deadline (GO_DEADLINE)"
+    case "${_CHIEF_RELAY_UNTIL:-}" in
+        ''|*[!0-9]*) ;;
+        *)
+            gd_left=$((10#$_CHIEF_RELAY_UNTIL - $(date +%s)))
+            if [ "$gd_left" -gt -10 ]; then
+                gd_left=$((gd_left - 30))
+                if [ "$gd_left" -le 0 ]; then
+                    echo "go: no verdict within the chief waiter's relay, it has no time left for a GO. Nothing was judged, no GO written; run it again." >&2
+                    exit 11
+                fi
+                if [ "$gd_s" -eq 0 ] || [ "$gd_left" -lt "$gd_s" ]; then gd_s="$gd_left"; gd_lim="left in the chief waiter's relay"; fi
+            fi ;;
+    esac
     if [ "$gd_s" -gt 0 ]; then
         _TIMEOUT_BIN=""
         # shellcheck source=scripts/lib/timeout-bin.sh
@@ -448,7 +462,7 @@ if [ -z "${_GO_ARMED:-}" ]; then
                         exit 0
                     fi
                     rm -f "$gd_sent"
-                    echo "go: no verdict within the ${gd_s} s deadline (GO_DEADLINE); no GitHub read had timed out, so the local work was slow or hung. Nothing was judged, no GO written; run it again when the station is quieter." >&2
+                    echo "go: no verdict within the ${gd_s} s ${gd_lim}; no GitHub read had timed out, so the local work was slow or hung. Nothing was judged, no GO written; run it again when the station is quieter." >&2
                     exit 11 ;;
             esac
             rm -f "$gd_sent"

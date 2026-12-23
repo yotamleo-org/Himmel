@@ -3316,7 +3316,7 @@ r0_relay() {
         r0_attempted=1
         heartbeat sampling
         h0="$(date +%s%N)"  # gnu-ok: Linux-only kit (%N)
-        out="$(printf '%s\n' "$line" | timeout -k 5 240 bash "$leg_event_cmd" --doc "$console_doc" --fleet "$legs_from" - 2>&1 9>&-)"; rc=$?  # gnu-ok: Linux-only kit
+        out="$(printf '%s\n' "$line" | _CHIEF_RELAY_UNTIL=$(($(date +%s) + 240)) timeout -k 5 240 bash "$leg_event_cmd" --doc "$console_doc" --fleet "$legs_from" - 2>&1 9>&-)"; rc=$?  # gnu-ok: Linux-only kit
         h1="$(date +%s%N)"  # gnu-ok: Linux-only kit (%N)
         r0_log_attempt "$label" "$marker" "$event_line" "$h0" "$h1" "$rc"
         out="$(printf '%s\n' "$out" | r0_scrub)"

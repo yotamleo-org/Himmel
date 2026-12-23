@@ -2,7 +2,7 @@
 # evidence: local work that is slower than the old 150 s limit still gets its verdict from ready-check.sh, a GitHub read that timed out ends the run at once and is named, and a run cut by the limit no longer blames a GitHub read.
 # verify: fix
 # mutate: scripts/handover/chief-kit/ready-check.sh::rcd_s="${READY_CHECK_DEADLINE:-
-# not-shown: real minutes and a real station load; the timeout stand-in runs 15 times as fast (https://www.gnu.org/software/coreutils/manual/html_node/timeout-invocation.html)
+# not-shown: real minutes and a real station load; the timeout stand-in runs 15 times as fast (https://www.gnu.org/software/coreutils/timeout)
 # shellcheck disable=SC2015
 set -u
 
@@ -26,7 +26,8 @@ case "$WORK" in
     hang) sleep 40 ;;
 esac
 EOF
-real="$(command -v timeout)"
+real="$(command -v timeout || command -v gtimeout)"
+[ -n "$real" ] || fail "no GNU timeout"
 cat > "$w/bin/timeout" <<EOF
 #!/usr/bin/env bash
 [ "\$1" = -k ] || exec "$real" "\$@"

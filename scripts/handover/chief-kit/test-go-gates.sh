@@ -665,6 +665,21 @@ printf '#!/usr/bin/env bash\ncase " $* " in *"/go.sh "*) printf "%%s\\n" "$3" >>
 chmod +x "$S31/tbin/timeout"
 rc=0; out=$(PATH="$S31/tbin:$PATH" go31 77 "$SHA") || rc=$?
 check    "11402: the default bound is 570 s, ready-check's 450 s and 120 s more" "$rc|$(cat "$S31/tbin/bounds" 2>/dev/null)" "0|570"
+fresh31; rm -f "$S31/tbin/bounds"
+rc=0; out=$(_CHIEF_RELAY_UNTIL="$(($(date +%s) + 240))" PATH="$S31/tbin:$PATH" go31 77 "$SHA") || rc=$?
+gd_seen=$(cat "$S31/tbin/bounds" 2>/dev/null)
+check    "11402 F2: in the waiter's relay go.sh ends 30 s before it" "$rc $([ "${gd_seen:-0}" -ge 200 ] && [ "${gd_seen:-0}" -le 210 ] && echo inside || echo "bound $gd_seen")" "0 inside"
+fresh31
+rc=0; out=$(_CHIEF_RELAY_UNTIL="$(($(date +%s) + 34))" STUB_RC_SLEEP=12 go31 77 "$SHA") || rc=$?
+check    "11402 F2: no GO is written in the last 30 s of a relay" "$rc $(gofiles31)" "11 0"
+contains "11402 F2: and nothing was judged" "$out" "left in the chief waiter's relay; no GitHub read had timed out, so the local work was slow or hung. Nothing was judged, no GO written"
+fresh31
+relay31=$(($(date +%s) + 60))
+rc=0; out=$(_CHIEF_RELAY_UNTIL="$relay31" STUB_WV_SLEEP=70 go31 77 "$SHA") || rc=$?
+check    "11402 F2: after a written GO go.sh returns with time left to deliver it" "$rc $(gofiles31) $([ $((relay31 - $(date +%s))) -ge 15 ] && echo left || echo none)" "0 1 left"
+fresh31
+rc=0; out=$(_CHIEF_RELAY_UNTIL="$(($(date +%s) + 20))" go31 77 "$SHA") || rc=$?
+check    "11402 F2: a relay with no time left writes no GO" "$rc $(gofiles31)" "11 0"
 fresh31
 rc=0; out=$(STUB_WV_SLEEP=60 GO_DEADLINE=8 go31 77 "$SHA") || rc=$?
 check    "9479: GO_DEADLINE cut after the mv -> exit 0" "$rc" "0"

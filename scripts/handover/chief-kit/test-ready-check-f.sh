@@ -453,6 +453,10 @@ contains "19 T11t newest cancelled, the next run succeeded: that run is accepted
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"; S17_ROLLUP="[$S17_NC_CANC,$S17_NC_RUNS]"; STUB_RUN_CONC="802=cancelled 801=cancelled 800=success"
 s17_at "$S17_H1"
 contains "19 T11u two cancelled runs, then a success: the success is accepted" "$(line17 "$out")" "[PASS] 19. suite evidence: 2 impacted, 2 from CI run 800, 0 local"
+s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"; S17_ROLLUP="[$S17_LIVE_FAIL]"; STUB_RUN_CONC="42975581119=failure"
+# shellcheck disable=SC2329  # called by opt_read
+s17_opt() { s17_at "$S17_H1"; printf '%s\n' "$out"; return "$rc"; }
+opt_read "the CI failure ledger, the head of a failed run" 'actions/runs/42975581119 --jq \.head_sha' same s17_opt
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"; S17_ROLLUP="[$S17_LIVE_FAIL,$S17_LIVE_SKIP]"; STUB_RUN_CONC="$S17_LIVE_CONC"; STUB_RUN_SLEEP=10; READY_CHECK_ITEM19_BOUND=2
 s17_at "$S17_H1"
 contains "19 T11q a stalled run read on the FAILURE row: the verdict names the stalled read" "$(line17 "$out")" "gh api actions/runs/42975581119 timed out after 2s"

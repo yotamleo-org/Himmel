@@ -476,7 +476,8 @@ Retained wake rows/blocks still govern replay and `GAP` reconciliation.
     with both `--doc` and `--workers-from`, the waiter is the script relay (R0): a
     worker whose `tails=` turns `WRAPPED` or whose `acts=` turns `MERGED` is
     wrapped by `timeout -k 5 240 worker-event.sh --doc --fleet` on a line built from
-    that worker's bullet, with no wake. The 240 s bound allows a slow close and
+    that worker's bullet, with no wake. The relay hands its end down: a merge check
+    stops 40 s before it, `go.sh` 30 s before it. The 240 s bound allows a slow close and
     refresh without exceeding heartbeat consumers' limits; tracker/focus work
     that exceeds it escalates. WRAPPED workers with a PR take the wrap path too.
     A Telegram line waits for at most one relay attempt (including a retryable
