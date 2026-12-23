@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# evidence: boat-pool.sh reuses one sandbox for three commands, pushes the plain files but no secret path (bots.env and secrets.json included), deletes the sandbox at its idle TTL and sends no start while extra starts are not set to fail, all against a fake boat CLI; check-hooks-on-pr-range.sh --attest passes an attested branch whose tip merged origin/main forward, still fails an unattested one, and still reads a PR merge ref as HEAD^1..HEAD^2.
-# verify: fix
-# mutate: scripts/ci/check-hooks-on-pr-range.sh::--is-ancestor 'HEAD^2'::+1
+# evidence: boat-pool.sh runs a command over a payload folder in a sandbox no worktree run shares, reuses it after exit 0 and deletes it after exit 7; it reuses one sandbox for three commands, pushes the plain files but no secret path (bots.env and secrets.json included), deletes the sandbox at its idle TTL and sends no start while extra starts are not set to fail, all against a fake boat CLI; check-hooks-on-pr-range.sh --attest passes an attested branch whose tip merged origin/main forward, still fails an unattested one, and still reads a PR merge ref as HEAD^1..HEAD^2.
+# verify: feature
+# mutate: scripts/vm/boat/boat-pool.sh::|| SPOILED=1
 # not-shown: a live boat.dev account, real sandboxes, their own TTL stop and billing (https://docs.boat.dev/cli-reference.md)
+# not-shown: a payload run that is interrupted, killed or outlives its lease, which the pool suite covers (https://github.com/yotamleo-org/Himmel)
 # not-shown: the prepublish reuse of passed suites and its evidence step ahead of the suites, which the prepublish suite covers (https://github.com/yotamleo-org/Himmel)
 # not-shown: the GitHub Actions run itself (a real refs/pull/<N>/merge checkout), set here through GITHUB_REF on a local fixture (https://docs.github.com/en/actions)
 # not-shown: the other file names the pool filter newly refuses, which the pool suite covers (https://github.com/yotamleo-org/Himmel)
@@ -84,6 +85,24 @@ limits wallet
 pool run --billed --worktree "$wt" -- true
 echo "extra starts on the wallet: exit $rc, $(grep -o 'admission refused: .*' "$case_dir/err"), starts sent $(starts)"
 [ "$rc" = 125 ] && grep -q 'extra-starts-not-fail' "$case_dir/err" && [ "$(starts)" = 1 ] || fail start-sent-without-extra-starts-fail
+
+limits fail
+mkdir "$case_dir/payload" || fail setup-payload
+echo delta >"$case_dir/payload/p.txt"
+payload() { pool run --billed --payload "$case_dir/payload" -- "$@"; }
+leased() { grep -oE '(started|reused) bx_[a-z0-9]+' "$case_dir/err"; }
+pool run --billed --worktree "$wt" -- true
+[ "$rc" = 0 ] || fail "worktree-run-exit-$rc"
+payload sh -c 'cat p.txt'
+echo "payload run 1 beside an idle worktree sandbox: exit $rc, printed $(cat "$case_dir/out"), $(leased)"
+[ "$rc" = 0 ] && [ "$(cat "$case_dir/out")" = delta ] && [ "$(leased)" = 'started bx_fake3' ] || fail "payload-run-1-exit-$rc"
+payload sh -c 'exit 7'
+echo "payload run 2: exit $rc, $(leased)"
+[ "$rc" = 7 ] && [ "$(leased)" = 'reused bx_fake3' ] || fail "payload-run-2-exit-$rc"
+payload true
+echo "payload run 3 after exit 7: exit $rc, $(leased), $(tail -n 1 "$fake/ended.log")"
+[ "$rc" = 0 ] && [ "$(leased)" = 'started bx_fake4' ] || fail failed-payload-sandbox-reused
+grep -qx 'delete bx_fake3' "$fake/ended.log" || fail failed-payload-sandbox-not-deleted
 
 range_check="$PWD/scripts/ci/check-hooks-on-pr-range.sh"
 export HOME="$case_dir/home" GIT_CONFIG_NOSYSTEM=1
