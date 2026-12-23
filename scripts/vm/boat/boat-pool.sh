@@ -343,7 +343,7 @@ manifest() {
 }
 
 IFS= read -r -d '' TREE_PY <<'PY' || true
-import hashlib, json, os, shutil, stat, sys
+import hashlib, json, os, shutil, stat, sys, tempfile
 
 ME = os.getuid()
 
@@ -386,7 +386,6 @@ def expected(root, listing):
     return entries
 
 def walk(root, prefix, entries):
-    os.chmod(root, stat.S_IMODE(os.lstat(root).st_mode) | 0o700)
     for name in os.listdir(root):
         full, rel = os.path.join(root, name), prefix + name
         if rel == b".git":
@@ -410,37 +409,52 @@ def reuse(src, dst, entry):
     st = os.lstat(src)
     if not stat.S_ISREG(st.st_mode):
         return False
-    os.chmod(src, 0o600)
-    shutil.copy2(src, dst)
+    shutil.copyfile(src, dst)
+    os.utime(dst, ns=(st.st_atime_ns, st.st_mtime_ns))
     os.chmod(dst, int(entry[1], 8))
     return blob(dst, os.lstat(dst).st_size) == entry[2]
 
+def extra(path, prefix, want):
+    os.chmod(path, 0o700)
+    found = 0
+    for name in os.listdir(path):
+        full, rel = os.path.join(path, name), prefix + name
+        if rel == b".git":
+            continue
+        if stat.S_ISDIR(os.lstat(full).st_mode):
+            found += extra(full, rel + b"/", want)
+        elif rel not in want:
+            found += 1
+    return found
+
 def rebuild(root, want):
-    old = root + b".old"
-    if os.path.lexists(old):
-        wipe(old)
+    hold = tempfile.mkdtemp(prefix=b".pool-old-", dir=os.path.dirname(root))
+    old = os.path.join(hold, b"tree")
     os.rename(root, old)
     os.mkdir(root)
-    have = set()
+    have, real = set(), {b""}
     for rel in sorted(want):
         entry, src, dst = want[rel], os.path.join(old, rel), os.path.join(root, rel)
+        inside = os.path.dirname(rel) in real
         if entry[0] == "d":
             os.mkdir(dst)
+            if inside and os.path.isdir(src) and not os.path.islink(src):
+                real.add(rel)
         elif entry[0] == "l":
-            if os.path.islink(src) and text(os.readlink(src)) == entry[1]:
+            if inside and os.path.islink(src) and text(os.readlink(src)) == entry[1]:
                 os.symlink(os.readlink(src), dst)
                 have.add(rel)
         else:
             try:
-                good = reuse(src, dst, entry)
+                good = inside and reuse(src, dst, entry)
             except OSError:
                 good = False
             if good:
                 have.add(rel)
             elif os.path.lexists(dst):
                 os.unlink(dst)
-    removed = sum(1 for k, v in walk(old, b"", {}).items() if v[0] != "d" and k not in want)
-    wipe(old)
+    removed = extra(old, b"", want)
+    wipe(hold)
     return have, removed
 
 def kept(listing):
@@ -521,7 +535,7 @@ sync_difference() {
 }
 sync_whole() {
     local id="$1" wt="$2" w="$SCRATCH/sync.$1" p n=0
-    boat_cli exec "$id" --timeout 120 -- rm -rf "$DEST" "$DEST.old" </dev/null >/dev/null 2>&1 || { log "cannot clear the checkout on $id"; return 1; }
+    boat_cli exec "$id" --timeout 120 -- rm -rf "$DEST" </dev/null >/dev/null 2>&1 || { log "cannot clear the checkout on $id"; return 1; }
     while IFS= read -r -d '' p; do printf './%s\0' "$p" || return 1; n=$((n + 1)); done <"$w.paths" >"$w.all"
     send_files "$id" "$wt" "$w.all" || return 1
     record_checkout "$id" || return 1

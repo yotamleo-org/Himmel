@@ -529,10 +529,18 @@ differences() {
     check "a full copy keeps the file outside the checkout too" test -f "$(box_dir)/../outside"
 
     two_trees "writer-$1"
-    run -- sh -c 'exec 9>>b.txt; (n=0; while [ ! -e ../go ] && [ $n -lt 600 ]; do sleep 0.05; n=$((n + 1)); done; echo late >&9; : >../wrote) >/dev/null 2>&1 &'
+    run -- sh -c 'exec 9>>b.txt; p=$(cd .. && pwd); (n=0; while [ ! -e "$p/go" ] && [ $n -lt 600 ]; do sleep 0.05; n=$((n + 1)); done; echo late >&9 && : >"$p/wrote") >/dev/null 2>&1 &'
     other -- sh -c ': >../go; n=0; while [ ! -e ../wrote ] && [ $n -lt 600 ]; do sleep 0.05; n=$((n + 1)); done; test -e ../wrote && cat b.txt'
     check "a writer the last run left open: it wrote" rc_is 0
     check "a writer the last run left open: it cannot change this checkout" test "$(cat "$CASE/out")" = beta
+
+    two_trees "outward-$1"
+    run -- sh -c 'mv "sub dir" ../moved && ln -s ../moved "sub dir" && chmod 755 "../moved/a file" && chmod 755 b.txt && ln b.txt ../held &&
+        mkdir ../himmel-wt.old && echo x >../himmel-wt.old/mine && echo x >z.log && chmod 000 z.log'
+    check "links that lead outside: planted" rc_is 0
+    other -- sh -c 'test ! -L "sub dir" && test ! -e z.log && test -x "../moved/a file" || exit 31; test -x ../held || exit 32; test -f ../himmel-wt.old/mine || exit 33'
+    check "a linked folder, a hard link and a folder beside the checkout: nothing outside is changed" rc_is 0
+    check "a file nobody can read: no full copy" not_said "copying the whole checkout"
 
     two_trees "linked-root-$1"
     run -- sh -c 'cd .. && mv himmel-wt moved && ln -s moved himmel-wt'
