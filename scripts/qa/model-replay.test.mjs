@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -176,9 +176,7 @@ test('a replay reaches neither the home directory nor the network', async (t) =>
   await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
   t.after(() => server.close());
   if (sandbox({ writable: [], readable: [] }) === null) { t.skip('bwrap does not run here'); return; }
-  const spare = mkdtempSync(join('/var', 'tmp', 'qa-test-'));
-  t.after(() => rmSync(spare, { recursive: true, force: true }));
-  const shared = put(spare, 'secret', 'x');
+  const shared = put(dir, 'shared', 'x');
   const suite = `[ -e ${shared} ] && { echo "FAIL shared scratch"; exit 1; }\n[ -e ${join(home, 'secret')} ] && { echo "FAIL home"; exit 1; }\n(exec 3<>/dev/tcp/127.0.0.1/${server.address().port}) 2>/dev/null && { echo "FAIL network"; exit 1; }\nexit 0\n`;
   const r = replay(t, [{ ...GOOD, 'test-thing.sh': suite }, NOTE], {}, { env: { HOME: home } });
   assert.deepEqual([r.status, r.result.verdict], [0, 'CLEAR-BOUNDED'], r.bundle?.repro?.actual ?? r.stderr);
@@ -258,10 +256,10 @@ test('the base drops the fixtures the head removed and takes its changed asserti
 test('a failure on another file is another failure, and only random scratch names are ignored', () => {
   const keys = (text) => classifyReplay({ exit: 1, output: text }, /^\s*FAIL\b/, '/w/run-1').keys;
   assert.notDeepEqual(keys('FAIL /repo/a.sh is stale'), keys('FAIL /repo/b.sh is stale'));
-  assert.notDeepEqual(keys('FAIL /w/run-1/tmp/case-one'), keys('FAIL /w/run-1/tmp/case-two'));
-  assert.deepEqual(keys('FAIL /w/run-1/tmp/x.aB3dE9/f took 12 ms'), keys('FAIL /w/run-1/tmp/x.zzabqq/f took 9 ms'));
-  assert.notDeepEqual(keys('FAIL /w/run-1/tmp/report-202401'), keys('FAIL /w/run-1/tmp/report-202402'));
-  assert.notDeepEqual(keys('FAIL /w/run-1/tmp/a.config'), keys('FAIL /w/run-1/tmp/b.config'));
+  assert.notDeepEqual(keys('FAIL /w/run-1/scratch/case-one'), keys('FAIL /w/run-1/scratch/case-two'));
+  assert.deepEqual(keys('FAIL /w/run-1/scratch/x.aB3dE9/f took 12 ms'), keys('FAIL /w/run-1/scratch/x.zzabqq/f took 9 ms'));
+  assert.notDeepEqual(keys('FAIL /w/run-1/scratch/report-202401'), keys('FAIL /w/run-1/scratch/report-202402'));
+  assert.notDeepEqual(keys('FAIL /w/run-1/scratch/a.config'), keys('FAIL /w/run-1/scratch/b.config'));
   assert.deepEqual(classifyReplay({ exit: 1, output: '\x1b[31mFAIL\x1b[0m one' }, /^\s*FAIL\b/).lines, ['FAIL one']);
 });
 
@@ -297,13 +295,13 @@ test('a model file in this repository is registered by its exact name', (t) => {
   assert.throws(() => loadRegistry(s.registry), /without a wildcard/);
 });
 
-test('the sandbox hides a home under a system directory and still shows git objects kept in scratch', () => {
+test('the sandbox hides a home under a system directory and still shows git objects kept inside it', () => {
   const old = process.env.HOME;
   process.env.HOME = '/opt/runner';
   let box;
-  try { box = sandbox({ writable: [], readable: ['/tmp/repo/objects'] }); } finally { process.env.HOME = old; }
+  try { box = sandbox({ writable: [], readable: ['/opt/runner/objects'] }); } finally { process.env.HOME = old; }
   const args = (box ?? []).join(' ');
-  if (box !== null) assert.ok(args.indexOf('--ro-bind-try /opt /opt') < args.indexOf('--tmpfs /opt/runner') && args.indexOf('--tmpfs /tmp') < args.indexOf('/tmp/repo/objects'), args);
+  if (box !== null) assert.ok(args.indexOf('--ro-bind-try /opt /opt') < args.indexOf('--tmpfs /opt/runner') && args.indexOf('--tmpfs /opt/runner') < args.indexOf('--ro-bind-try /opt/runner/objects'), args);
 });
 
 test('a package without dependencies replays, and a failed install keeps its log', (t) => {

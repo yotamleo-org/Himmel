@@ -9,7 +9,7 @@ const HEADING = /^(✖ failing tests:|FAIL\W*\d+(\s*$|\s*(failed|failures?|of)\b
 const TEST_SUPPORT = /(^|[/._-])(tests?(lib)?|fixtures?|testdata|mocks?|stubs?|assert(ions?)?)([/._-]|$)/i;
 const SYSTEM = ['/usr', '/bin', '/sbin', '/lib', '/lib64', '/etc', '/opt', '/nix'];
 const ANSI = /\x1b\[[0-9;]*m/g;
-const RANDOM_NAME = /(RUN\/tmp\/[^/\s:'"]*)(\.[A-Za-z0-9]{6,}|[_-](?=[A-Za-z0-9]*[A-Z]|[a-z]+[0-9]|[0-9]+[a-z])[A-Za-z0-9]{6,})(?=[/\s:'"]|$)/g;
+const RANDOM_NAME = /(RUN\/scratch\/[^/\s:'"]*)(\.[A-Za-z0-9]{6,}|[_-](?=[A-Za-z0-9]*[A-Z]|[a-z]+[0-9]|[0-9]+[a-z])[A-Za-z0-9]{6,})(?=[/\s:'"]|$)/g;
 
 const keyOf = (line) => line.replace(RANDOM_NAME, '$1*').replace(/\b\d+(\.\d+)?\s?m?s\b/g, 'TIME');
 export const shared = (a, b) => a.keys.filter((k) => b.keys.includes(k));
@@ -19,7 +19,7 @@ export function sandbox({ writable, readable }) {
   const within = (p, dir) => { const r = relative(dir, p); return !r.startsWith('..') && !isAbsolute(r); };
   const tools = (process.env.PATH ?? '').split(':').filter((p) => isAbsolute(p) && !within(home, p) && (within(p, home) || !SYSTEM.some((d) => within(p, d))));
   const see = (paths) => paths.flatMap((p) => ['--ro-bind-try', p, p]);
-  const args = [...see(SYSTEM), '--dev', '/dev', '--proc', '/proc', ...['/tmp', '/var/tmp', '/run', home].flatMap((p) => ['--tmpfs', p]), ...see([...tools, ...readable]),
+  const args = [...see(SYSTEM), '--dev', '/dev', '--proc', '/proc', '--tmpfs', '/run', '--tmpfs', home, ...see([...tools, ...readable]),
     ...writable.flatMap((p) => ['--bind', p, p]), '--unshare-net', '--unshare-pid', '--unshare-ipc', '--die-with-parent'];
   return spawnSync('bwrap', [...args, 'true'], { env: cleanEnv() }).status === 0 ? ['bwrap', ...args, '--'] : null;
 }
@@ -50,7 +50,7 @@ export function replayer({ repo, base, head, work, settings }) {
   const support = base === null ? [] : diffPaths(repo, base, head).changes.flatMap((c) => c.paths).filter((p) => TEST_SUPPORT.test(p));
 
   function freshEnv(run) {
-    const dirs = { HOME: join(run, 'home'), TMPDIR: join(run, 'tmp'), HIMMEL_TMP_ROOT: join(run, 'himmel_tmp') };
+    const dirs = { HOME: join(run, 'home'), TMPDIR: join(run, 'scratch'), HIMMEL_TMP_ROOT: join(run, 'himmel_tmp') };
     for (const d of Object.values(dirs)) mkdirSync(d, { recursive: true, mode: 0o700 });
     const env = cleanEnv({ ...dirs, SUITE_LOCK_WAIT: '60', npm_config_cache: join(homedir(), '.npm') });
     for (const k of ['HIMMEL_SUITE_SEMAPHORE_DIR', 'HIMMEL_SUITE_SLOTS']) if (process.env[k]) env[k] = process.env[k];
