@@ -42,7 +42,7 @@ url=$(git -C "$PWD" config --local --get remote.origin.url) || url=https://githu
 
 (
     cd "$scratch/repo" || exit 1
-    git init -q -b main && git -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -q --allow-empty -m init \
+    git init -q -b main && git -c user.name=t -c user.email=t -c commit.gpgsign=false commit -q --allow-empty -m init \
         && git checkout -q -b handover/x-slug && git remote add origin "$url"
 ) || fail "the scratch repository could not be built"
 
