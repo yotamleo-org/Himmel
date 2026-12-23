@@ -155,10 +155,11 @@ printf '%s %s\n' "$holder" "$start" > "$DIR/.holder" 2>/dev/null || die "cannot 
 [ -s "$DIR/.holder" ] || die "holder file empty: $DIR/.holder"
 if [ -n "$HEAD_SHA" ]; then
     unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+    rm -f "$DIR/no-tree.txt" || die "cannot clear $DIR/no-tree.txt"
     no_tree() {
         rm -rf "$DIR/tree" "$DIR/.index"
         [ ! -e "$DIR/tree" ] && [ ! -L "$DIR/tree" ] || die "$1, and cannot clear the partial $DIR/tree; run judge-dir.sh $PR <suffix> without --head for a dir"
-        printf '%s\n' "$1" > "$DIR/no-tree.txt" || die "$1, and cannot write $DIR/no-tree.txt"
+        (set -C; printf '%s\n' "$1" > "$DIR/no-tree.txt") || die "$1, and cannot write $DIR/no-tree.txt"
         printf '%s\n' "$DIR"
         die "$1; no tree/, but the dir above is yours: save a NO-GO there" 3
     }

@@ -144,7 +144,7 @@ check "11. an unfetched head exits 3 and still prints the dir" "$rc:$out" "3:$T/
 check "11. the dir is there for a NO-GO, with no tree" "$([ -d "$out" ] && [ ! -e "$out/tree" ] && echo yes)" "yes"
 check "11. and says to fetch" "$(grep -c 'run git fetch origin' "$T/nohead.err")" 1
 
-printf '1 stale\n' > "$T/head/claude-$UID_NOW/j9820/.holder"
+printf '1 stale\n' > "$T/head/claude-$UID_NOW/j9820/.holder" || exit 1
 held="$(cat "$T/head/claude-$UID_NOW/j9820/.holder")"
 d="$(jd HIMMEL_TMP_ROOT="$T/head" bash "$R/scripts/judge-dir.sh" 9820 --head "$head" 2>"$T/skip.err")"; rc=$?
 check "11b. the skipped dir keeps its own holder" "$(cat "$T/head/claude-$UID_NOW/j9820/.holder")" "$held"
@@ -166,12 +166,20 @@ d2="$(jd HIMMEL_TMP_ROOT="$T/head" bash "$R/scripts/judge-dir.sh" 9826 --head "$
 check "11c. two judges with an unfetched head get their own dirs too" "${d1##*/}:${d2##*/}" "j9826:j9826a"
 rm -f "$T/sessions/$$.json"
 
+mkdir "$T/head/claude-$UID_NOW/j9829" && chmod 700 "$T/head/claude-$UID_NOW/j9829" && printf 'keep\n' > "$T/outside" \
+    && ln -s "$T/outside" "$T/head/claude-$UID_NOW/j9829/no-tree.txt" || exit 1
+out="$(jd HIMMEL_TMP_ROOT="$T/head" bash "$R/scripts/judge-dir.sh" 9829 --head "$nohead" 2>/dev/null)"; rc=$?
+check "11g. a note is never written through a link" "$rc:$(cat "$T/outside"):$([ -L "$out/no-tree.txt" ] && echo link)" "3:keep:"
+rm -f "$out/.holder"
+d="$(jd HIMMEL_TMP_ROOT="$T/head" bash "$R/scripts/judge-dir.sh" 9829 --head "$head" 2>/dev/null)"; rc=$?
+check "11g. a later good unpack clears the old note" "$rc:${d##*/}:$([ -e "$d/no-tree.txt" ] && echo note)" "0:j9829:"
+
 mkdir "$T/shim" || exit 1
 printf '#!/bin/sh\ncase " $* " in *" checkout-index "*) exit 1 ;; esac\nexec "%s" "$@"\n' "$(command -v git)" > "$T/shim/git"
 chmod +x "$T/shim/git"
 out="$(jd PATH="$T/shim:$PATH" HIMMEL_TMP_ROOT="$T/head" bash "$R/scripts/judge-dir.sh" 9827 --head "$head" 2>/dev/null)"; rc=$?
 check "11f. a failed unpack exits 3 with no tree" "$rc:${out##*/}:$([ -e "$out/tree" ] && echo tree)" "3:j9827:"
-printf '#!/bin/sh\nexit 1\n' > "$T/shim/rm"; chmod +x "$T/shim/rm"
+printf '#!/bin/sh\ncase "$*" in "-rf "*) exit 1 ;; esac\nexec "%s" "$@"\n' "$(command -v rm)" > "$T/shim/rm"; chmod +x "$T/shim/rm"
 out="$(jd PATH="$T/shim:$PATH" HIMMEL_TMP_ROOT="$T/head" bash "$R/scripts/judge-dir.sh" 9828 --head "$head" 2>/dev/null)"; rc=$?
 check "11f. a partial tree that cannot be cleared is not called absent" "$rc:$out" "1:"
 
