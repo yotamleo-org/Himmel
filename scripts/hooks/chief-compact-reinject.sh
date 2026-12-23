@@ -122,34 +122,48 @@ EOF
     return 1
 }
 
+# shellcheck disable=SC2016  # literal awk source, no shell expansion wanted
+FENCE_FUNCS='
+    function fence_open(line,    rest, c, n) {
+        match(line, /^[[:space:]]*/)
+        rest = substr(line, RLENGTH + 1)
+        c = substr(rest, 1, 1)
+        if (c != "`" && c != "~") return 0
+        n = 0
+        while (substr(rest, n + 1, 1) == c) n++
+        if (n < 3) return 0
+        if (c == "`" && index(substr(rest, n + 1), "`") > 0) return 0
+        fencechar = c
+        fencelen = n
+        return 1
+    }
+    function fence_close(line,    rest, n) {
+        match(line, /^[[:space:]]*/)
+        rest = substr(line, RLENGTH + 1)
+        n = 0
+        while (substr(rest, n + 1, 1) == fencechar) n++
+        if (n < fencelen) return 0
+        return substr(rest, n + 1) ~ /^[[:space:]]*$/
+    }
+'
+
+section_start() {
+    local heading="$1" doc="$2"
+    awk -v want="$heading" "$FENCE_FUNCS"'
+        $0 == want && !fenced_or_not { fenced_or_not = NR }
+        infence { if (fence_close($0)) infence = 0; next }
+        fence_open($0) { infence = 1; next }
+        $0 == want { start = NR; exit }
+        END { if (fenced_or_not) print (start ? start : fenced_or_not) }
+    ' "$doc"
+}
+
 extract_section() {
-    local heading="$1" doc="$2" stuck
-    # shellcheck disable=SC2016  # literal awk source, no shell expansion wanted
-    local fence_funcs='
-        function fence_open(line,    rest, c, n) {
-            match(line, /^[[:space:]]*/)
-            rest = substr(line, RLENGTH + 1)
-            c = substr(rest, 1, 1)
-            if (c != "`" && c != "~") return 0
-            n = 0
-            while (substr(rest, n + 1, 1) == c) n++
-            if (n < 3) return 0
-            if (c == "`" && index(substr(rest, n + 1), "`") > 0) return 0
-            fencechar = c
-            fencelen = n
-            return 1
-        }
-        function fence_close(line,    rest, n) {
-            match(line, /^[[:space:]]*/)
-            rest = substr(line, RLENGTH + 1)
-            n = 0
-            while (substr(rest, n + 1, 1) == fencechar) n++
-            if (n < fencelen) return 0
-            return substr(rest, n + 1) ~ /^[[:space:]]*$/
-        }
-    '
-    stuck="$(awk -v want="$heading" "$fence_funcs"'
-        $0 == want { f = 1; next }
+    local heading="$1" doc="$2" first stuck
+    first="$(section_start "$heading" "$doc")"
+    [ -n "$first" ] || return 0
+    stuck="$(awk -v first="$first" "$FENCE_FUNCS"'
+        NR == first { f = 1; next }
         f && infence { if (fence_close($0)) infence = 0; next }
         f && !infence && fence_open($0) { infence = 1; next }
         f && /^##+ / { exit }
@@ -159,14 +173,14 @@ extract_section() {
 
     if [ "$stuck" = "1" ]; then
         printf 'chief-compact-reinject: %s — unterminated fence in "%s", falling back to the plain heading boundary.\n' "$doc" "$heading" >&2
-        awk -v want="$heading" '
-            $0 == want { f = 1; print; next }
+        awk -v first="$first" '
+            NR == first { f = 1; print; next }
             f && /^##+ / { exit }
             f { print }
         ' "$doc"
     else
-        awk -v want="$heading" "$fence_funcs"'
-            $0 == want { f = 1; print; next }
+        awk -v first="$first" "$FENCE_FUNCS"'
+            NR == first { f = 1; print; next }
             f && infence { if (fence_close($0)) infence = 0; print; next }
             f && !infence && fence_open($0) { infence = 1; print; next }
             f && /^##+ / { exit }
@@ -205,7 +219,7 @@ fi
 read_line() {
     local heading="$1" text="$2" first count
     [ -n "$text" ] || return 0
-    first="$(grep -nxF -m 1 -- "$heading" "$DOC" | cut -d: -f1)"
+    first="$(section_start "$heading" "$DOC")"
     count="$(printf '%s\n' "$text" | wc -l)"
     printf -- '- %s: offset %d, limit %d (%s, lines %d to %d)\n' "$DOC" "$first" "$count" "$heading" "$first" "$((first + count - 1))"
 }

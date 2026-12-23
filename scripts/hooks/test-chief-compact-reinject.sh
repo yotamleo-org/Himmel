@@ -176,7 +176,8 @@ echo "== a Live state over 10 KB is not cut: the short output names the lines of
 DOC1G="$TMP/some-chief.md"
 long_doc() {
     local filler_lines="$1"
-    printf '%s\n' "# Some Chief" "" "## Live state" "" "workers: N1 token-abc" '```text' "## Fenced heading" '```'
+    printf '%s\n' "# Some Chief" "" '```text' "## Compact instructions" "" "an example" '```' ""
+    printf '%s\n' "## Live state" "" "workers: N1 token-abc" '```text' "## Fenced heading" '```'
     awk -v n="$filler_lines" 'BEGIN { for (i = 1; i <= n; i++) printf "queue-note-%03d: a line that only fills the section up to its size.\n", i }'
     printf '%s\n' "LAST-LIVE-LINE lock-tok-END" "" "## Compact instructions" "" "Carry the queue forward." "" "## Results" "" "- LIVE 09:00"
 }
@@ -203,13 +204,25 @@ for lines in 200 4000; do
     if [ "$(doc_lines_named_for '## Compact instructions')" = "$want" ]; then ok "the named lines are the whole Compact instructions"; else bad "the named lines are not the whole Compact instructions"; fi
 done
 
-echo "== control: a Live state under 10 KB still arrives whole =="
+echo "== control: sections under the 9,000-byte cutoff still arrive whole =="
 long_doc 120 > "$DOC1G"
 out="$(sc_env env HIMMEL_CONSOLE_DOC="$DOC1G" bash "$HOOK")"
 size="$(printf '%s' "$out" | wc -c | tr -d ' ')"
 case "$out" in
     '## Live state'*'queue-note-120'*'LAST-LIVE-LINE'*'Carry the queue forward.'*COMPACTED*) ok "a Live state of $size bytes is printed whole" ;;
     *) bad "a Live state under the cap was not printed whole" ;;
+esac
+case "$out" in
+    *'an example'*) bad "a fenced example of a heading was taken for the section" ;;
+    *) ok "a fenced example of a heading is not taken for the section" ;;
+esac
+
+echo "== an unterminated fence before the Live state does not hide it =="
+printf '%s\n' "# Some Chief" "" '```text' "never closed" "" "## Live state" "" "workers: N1 token-abc" "" "## Results" "" "- LIVE 09:00" > "$DOC1G"
+out="$(sc_env env HIMMEL_CONSOLE_DOC="$DOC1G" bash "$HOOK" 2>/dev/null)"
+case "$out" in
+    '## Live state'*'token-abc'*) ok "the Live state is still found" ;;
+    *) bad "an unterminated fence above it hid the Live state - got: $out" ;;
 esac
 
 echo "== doc has no ## Live state section -> one-line warning, still rc 0, no COMPACTED promise =="
