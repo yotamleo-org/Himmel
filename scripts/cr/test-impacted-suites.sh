@@ -4214,6 +4214,37 @@ out="$(mt_is "$mt_range")"
 if ! grepq "$out" -Fx "$MT_SUITE"; then pass "mutate target: unrelated file not selected"; else fail "mutate target: unrelated file: $out"; fi
 rm -rf "$MT"
 
+LL="$(fixture_mktemp_dir)" || exit 1
+(
+    fixture_enter_git_init_dir "$LL" || exit 1
+    git init -q
+    git config user.email t@e
+    git config user.name t
+    mkdir -p scripts
+    echo '# t' > scripts/many-target.sh
+    i=0
+    while [ "$i" -lt 50 ]; do
+        i=$((i + 1))
+        echo 'bash "$d/many-target.sh"' > "scripts/test-many-$i.sh"
+    done
+    git add -A && git commit -q -m base
+    echo '# x' >> scripts/many-target.sh
+    git commit -q -am change
+) || fail "long listing: fixture setup failed"
+ll_hint='bash scripts/cr/impacted-suites.sh --plan HEAD~1..HEAD'
+ll_run() { ( cd "$LL" && bash "$IS" "$@" 'HEAD~1..HEAD' 2>"$LL/.err" > "$LL/.out" ); ll_rc=$?; }
+ll_run
+if [ "$ll_rc" -eq 0 ] && [ "$(wc -l < "$LL/.out" | tr -d ' ')" = 50 ] && ! grep -q 'suites listed' "$LL/.err"; then pass "long listing: 50 suites print no hint"; else fail "long listing: 50 suites: rc=$ll_rc err=$(cat "$LL/.err")"; fi
+echo 'bash "$d/many-target.sh"' > "$LL/scripts/test-many-51.sh"
+git -C "$LL" add -A && git -C "$LL" commit -q -m more && echo '# y' >> "$LL/scripts/many-target.sh" && git -C "$LL" commit -q -am change2
+ll_run
+if [ "$ll_rc" -eq 0 ] && [ "$(wc -l < "$LL/.out" | tr -d ' ')" = 51 ] && grep -Fq "51 suites listed" "$LL/.err" && grep -Fq "$ll_hint" "$LL/.err" && ! grep -q 'suites listed' "$LL/.out"; then pass "long listing: 51 suites print the --plan hint on stderr only"; else fail "long listing: 51 suites: rc=$ll_rc err=$(cat "$LL/.err")"; fi
+ll_run --shell
+if [ "$ll_rc" -eq 0 ] && ! grep -q 'suites listed' "$LL/.err" "$LL/.out"; then pass "long listing: --shell prints no hint"; else fail "long listing: --shell: rc=$ll_rc err=$(cat "$LL/.err")"; fi
+ll_run --plan
+if ! grep -q 'suites listed' "$LL/.err" "$LL/.out"; then pass "long listing: --plan prints no hint"; else fail "long listing: --plan: err=$(cat "$LL/.err")"; fi
+rm -rf "$LL"
+
 echo
 if [ "$failures" -eq 0 ]; then echo "OK: all cases passed"; exit 0; fi
 echo "FAIL: $failures case(s) failed"

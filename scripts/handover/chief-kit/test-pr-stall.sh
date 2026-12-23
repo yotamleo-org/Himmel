@@ -106,6 +106,47 @@ run --notify > /dev/null
 check "--notify twice sends once (2887 only; 9003 has no worker)" "1" "$(wc -l < "$WORK/sent.log" | tr -d ' ')"
 has "notify targets the worker and names the action" '^ACME-5969-N2362-succession-wake-once-2026-10-16 .*merge' "$(cat "$WORK/sent.log")"
 
+F="$WORK/failing"; mkdir -p "$F"; cp "$FIX/run-list.json" "$F/"
+chk() { jq -n --arg n "$1" --arg s "$2" --arg c "$3" --arg at "2026-10-17T00:$4:00Z" \
+    '{__typename:"CheckRun",workflowName:"CI",name:$n,status:$s,conclusion:$c,startedAt:$at}'; }
+mkpr() {
+    local n="$1" m="$2" ms="$3"; shift 3
+    printf '%s\n' "$@" | jq -s --argjson n "$n" --arg m "$m" --arg ms "$ms" --slurpfile base "$FIX/pr-9001.json" \
+        '. as $r | $base[0] | .number=$n | .headRefName="feat/stall-\($n)" | .mergeable=$m | .mergeStateStatus=$ms
+         | .updatedAt="2026-10-17T01:00:00Z" | .statusCheckRollup=$r' > "$F/pr-$n.json"
+}
+mkpr 9101 MERGEABLE UNSTABLE "$(chk lint COMPLETED FAILURE 10)" "$(chk plan COMPLETED SUCCESS 10)"
+mkpr 9102 MERGEABLE CLEAN "$(chk lint COMPLETED SUCCESS 10)" "$(chk gone COMPLETED CANCELLED 10)" "$(chk skip COMPLETED SKIPPED 10)"
+mkpr 9103 MERGEABLE UNSTABLE "$(chk lint COMPLETED FAILURE 10)" "$(chk plan IN_PROGRESS '' 50)"
+mkpr 9104 MERGEABLE CLEAN "$(chk lint COMPLETED SUCCESS 40)" "$(chk lint COMPLETED FAILURE 10)"
+mkpr 9105 CONFLICTING DIRTY "$(chk lint COMPLETED FAILURE 10)"
+frun() { STUB_FIX="$F" run "$@"; }
+
+out="$(frun)"
+has "failed check on a mergeable PR is failing" '^STALL 9101 failing - 1 check\(s\) failed: lint ' "$out"
+hasnt "passing, cancelled and skipped checks are not failing" '^STALL 9102' "$out"
+hasnt "a failure with a check still running is not failing" '^STALL 9103' "$out"
+hasnt "failed then passed on rerun is not failing" '^STALL 9104' "$out"
+has "conflict comes before failing" '^STALL 9105 conflict - .* also=failing$' "$out"
+
+rm -f "$XDG_RUNTIME_DIR/himmel-chief/pr-stall.sent"
+: > "$WORK/sent.log"
+frun --notify > /dev/null
+check "unmapped without --chief sends nothing" "0" "$(wc -l < "$WORK/sent.log" | tr -d ' ')"
+frun --notify --chief chief-x > /dev/null
+check "--chief sends once per unmapped conflict and failing PR" "2" "$(grep -c '^chief-x ' "$WORK/sent.log")"
+has "--chief names the failing PR" '^chief-x PR 9101 is stuck \(failing\)' "$(cat "$WORK/sent.log")"
+frun --notify --chief chief-x > /dev/null
+check "--chief second run sends nothing" "2" "$(wc -l < "$WORK/sent.log" | tr -d ' ')"
+
+mkpr 2887 CONFLICTING DIRTY "$(chk lint COMPLETED SUCCESS 10)"
+jq '.headRefName="feat/acme-5969-succession-wake-once-b"' "$F/pr-2887.json" > "$F/t" && mv "$F/t" "$F/pr-2887.json"
+rm -f "$XDG_RUNTIME_DIR/himmel-chief/pr-stall.sent"
+: > "$WORK/sent.log"
+frun --notify --chief chief-x > /dev/null
+has "a mapped PR still goes to its worker" '^ACME-5969-N2362-[^ ]+ PR 2887 ' "$(cat "$WORK/sent.log")"
+hasnt "a mapped PR is not sent to the chief" '^chief-x PR 2887 ' "$(cat "$WORK/sent.log")"
+
 mkdir -p "$WORK/noflock"
 for cmd in bash cat cut date dirname grep jq mkdir rm rmdir sed sleep stat; do
     ln -s "$(command -v "$cmd")" "$WORK/noflock/$cmd"

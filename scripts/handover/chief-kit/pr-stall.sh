@@ -19,11 +19,12 @@ if [ "$GH_READ_BIN" != gh ]; then
 fi
 
 usage() {
-    printf 'usage: pr-stall.sh [--repo owner/name] [--manifest fleet.json] [--conflict-min N] [--noci-min N] [--slow-min M] [--idle-h H] [--notify]\n' >&2
+    printf 'usage: pr-stall.sh [--repo owner/name] [--manifest fleet.json] [--conflict-min N] [--noci-min N] [--slow-min M] [--idle-h H] [--notify] [--chief session]\n' >&2
     exit 2
 }
 
 repo="yotamleo/Himmel"; manifest=""; noci_min=10; slow_min=45; idle_h=3; notify=0
+chief=""
 num() { case "$1" in ''|*[!0-9]*) usage ;; esac; }
 while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -34,6 +35,7 @@ while [ "$#" -gt 0 ]; do
         --slow-min) [ "$#" -ge 2 ] || usage; num "$2"; slow_min=$((10#$2)); shift 2 ;;
         --idle-h) [ "$#" -ge 2 ] || usage; num "$2"; idle_h=$((10#$2)); shift 2 ;;
         --notify) notify=1; shift ;;
+        --chief) [ "$#" -ge 2 ] && [ -n "$2" ] || usage; chief="$2"; shift 2 ;;
         *) usage ;;
     esac
 done
@@ -86,8 +88,13 @@ def conflicting: .mergeable == "CONFLICTING" or .mergeStateStatus == "DIRTY";
 | (($now - $upd) / 60 | floor) as $age_min
 | [ $runs[] | select(.status == "IN_PROGRESS" or .status == "QUEUED")
     | (($now - (secs(.startedAt) // $upd)) / 60 | floor) ] as $busy
+| ($runs | if any(.[]; .status != "COMPLETED") then []
+    else group_by([.workflowName, .name]) | map(max_by(.startedAt // ""))
+      | map(select(.conclusion | IN("FAILURE", "TIMED_OUT", "STARTUP_FAILURE")) | .name | tostring | gsub("[[:cntrl:]=]"; " "))
+    end) as $failed
 | [
     (if conflicting then ["conflict", "mergeStateStatus=\(.mergeStateStatus) head=\(.headRefOid[0:9]) action=merge origin/main (merge commit, no rebase, no force-push)"] else empty end),
+    (if ($failed | length) > 0 then ["failing", "\($failed | length) check(s) failed: \($failed | join(", ")) head=\(.headRefOid[0:9]) action=read the failed job log, then fix and push or rerun the job"] else empty end),
     (if ($runs | length) == 0 and (conflicting | not) and .mergeable != "UNKNOWN" and $age_min >= $noci then ["no-ci", "0 check runs \($age_min)m after the push head=\(.headRefOid[0:9]) action=empty re-push or workflow re-run"] else empty end),
     (if ($busy | length) > 0 and ($busy | max) >= $slow then ["ci-slow", "\($busy | length) check(s) in flight, oldest \($busy | max)m queue=\($queue)"] else empty end),
     (if $age_min >= ($idle * 60) then ["idle", "no update for \($age_min / 60 | floor)h"] else empty end)
@@ -177,8 +184,14 @@ for n in $numbers; do
     stuck=$((stuck + 1))
     printf 'STALL %s %s %s %s%s\n' "$n" "$class" "$label" "$detail" "$also"
 
-    [ "$notify" = 1 ] && [ -n "$session" ] || continue
-    case "$class" in conflict|no-ci) ;; *) continue ;; esac
+    [ "$notify" = 1 ] || continue
+    if [ -n "$worker" ]; then
+        case "$class" in conflict|no-ci) ;; *) continue ;; esac
+    else
+        session="$chief"
+        case "$class" in conflict|no-ci|failing) ;; *) continue ;; esac
+    fi
+    [ -n "$session" ] || continue
     key="$repo $n $class $head"
     grep -qxF -- "$key" "$sent_file" 2>/dev/null && continue
     action="${detail#*action=}"

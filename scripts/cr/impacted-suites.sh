@@ -3225,6 +3225,10 @@ fi
 
 if [ "$check" -eq 0 ]; then
     cat "$impacted" || io_fail "listing the impacted suites"
+    if [ "$shell_only" -eq 0 ]; then
+        n_listed=$(wc -l < "$impacted" | tr -d ' ')
+        [ "$n_listed" -le 50 ] || echo "impacted-suites: ${n_listed} suites listed; for the ones to run locally: bash scripts/cr/impacted-suites.sh --plan ${range}" >&2
+    fi
     exit 0
 fi
 
