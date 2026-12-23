@@ -2,7 +2,7 @@
 # shellcheck shell=bash extended-analysis=false
 # shellcheck disable=SC2015,SC2154  # SC2015: A && B || C is intentional in check()/contains()/ends_with()/not_contains(), as in scripts/handover/test-headed-arm.sh; the rest: assigned in the sourced testlib
 # scripts/handover/chief-kit/test-headed-arm-worker-c.sh - the third part of the
-# headed-arm-worker.sh suite (see test-headed-arm-worker.sh for the four parts and
+# headed-arm-worker.sh suite (see test-headed-arm-worker.sh for the parts and
 # testlib-headed-arm-worker.sh for what they share): sections 42 to 53 and 17r - a resume_cwd that
 # names a missing worktree, the session uuid, folder pre-trust, the himmel-bus register and env scrub,
 # the bus-idle-waker, the per-worker memory cap, registered adopter repos, Remote Control, the

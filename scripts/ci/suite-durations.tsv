@@ -63,6 +63,11 @@ scripts/security/test-security-audit-cadence.sh	8
 #   Refresh other rows off by at least 180s (absent = 3s median) using the
 #   rounded mean from main runs 49129696723, 49100387817 and 49098421058.
 #   Keep Case 22w's historical fixture weights as in the December 5 refresh.
+#   2026-12-23: the headed-arm-worker b and c rows carry the rounded mean of main
+#   runs 51099766275, 51189781753, 51221310780 and 51274661147. The d and e rows are
+#   estimates from station timings after the split into part e, until CI has measured
+#   them. The two in the Case 22w fixture (-worker.sh, -env.sh) keep their historical
+#   weights.
 # The quarantined suites (SKIP_LIST) have no measured row.
 #
 # Read by scripts/ci/run-shell-tests.sh to assign --shard <i>/<n> by a greedy
@@ -487,9 +492,10 @@ scripts/handover/chief-kit/test-grant-round.sh	14
 scripts/handover/chief-kit/test-handoff-facts.sh	1
 scripts/handover/chief-kit/test-headed-arm-worker-env.sh	18
 scripts/handover/chief-kit/test-headed-arm-worker.sh	289
-scripts/handover/chief-kit/test-headed-arm-worker-b.sh	335
-scripts/handover/chief-kit/test-headed-arm-worker-c.sh	209
-scripts/handover/chief-kit/test-headed-arm-worker-d.sh	205
+scripts/handover/chief-kit/test-headed-arm-worker-b.sh	208
+scripts/handover/chief-kit/test-headed-arm-worker-c.sh	236
+scripts/handover/chief-kit/test-headed-arm-worker-d.sh	194
+scripts/handover/chief-kit/test-headed-arm-worker-e.sh	245
 scripts/handover/chief-kit/test-himmel-gate.sh	1
 scripts/handover/chief-kit/test-hook-copy-reaper.sh	0
 scripts/handover/chief-kit/test-inbox-audit.sh	0
