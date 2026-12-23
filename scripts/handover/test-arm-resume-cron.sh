@@ -727,6 +727,7 @@ assert_eq "t: the first fire launches even when the entry cannot be removed" "1"
 assert_contains "t: the failed removal is reported" "could not remove" "$tcc_out"
 assert_contains "t: the failed removal is recorded in the arm log" "could not remove" "$(cat "$ARM_RESUME_LOG_DIR/$TCC_TASK.log" 2>/dev/null)"
 tcc_out=$(tcc_fire)
+assert_rc "t: the refused re-launch exits 0" 0 "$?"
 assert_eq "t: the next day's fire does not launch again" "1" "$(tcc_runs)"
 assert_contains "t: the refused re-launch says why" "already fired" "$tcc_out"
 rm -f "$TCC_FLAG"

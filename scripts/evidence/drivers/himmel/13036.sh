@@ -51,8 +51,10 @@ echo "2. two fires while crontab refuses the rewrite"
 : > "$STUB_DENY"
 for day in 1 2; do
     env PATH="$w/bin:$PATH" /bin/sh "$runner" > "$w/fire.out" 2>&1
-    echo "   fire $day: exit $?, launches so far $(grep -c launched "$STUB_RUNS")"
+    rc=$?
+    echo "   fire $day: exit $rc, launches so far $(grep -c launched "$STUB_RUNS")"
 done
+[ "$rc" -eq 0 ] || fail "the refused second fire exited $rc, not 0"
 [ "$(grep -c launched "$STUB_RUNS")" -eq 1 ] || fail "expected one launch over two fires, got $(grep -c launched "$STUB_RUNS")"
 
 echo "3. a failed usage probe names its reason"

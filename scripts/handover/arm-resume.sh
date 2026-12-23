@@ -2809,7 +2809,7 @@ _scr=\$?
 if [ \$_scr -eq 0 ]; then
     if [ -e $q_fired ]; then
         echo \"ERR arm-resume-runner: this arm already fired -- not launching; remove the '# ${TASK_NAME}' line with crontab -e\" | tee -a $q_log_file >&2
-        exit 1
+        exit 0
     fi
     printf '%s\\n' \"\$_scl\" | grep -vE '# ${TASK_NAME}\$' | crontab - || {
         : > $q_fired || {
