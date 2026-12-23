@@ -21,7 +21,7 @@ unset "${!HIMMEL_UPDATE_C@}" "${!HIMMEL_UPDATE_L@}" "${!HIMMEL_UPDATE_V@}"
 mkdir -p "$HOME" "$CLAUDE_CONFIG_DIR" "$HIMMELCTL_CACHE_DIR"
 
 export SCRIPT="$repo/scripts/himmel-update.sh"
-.scripts/lib/himmel-update-fixtures.sh || fail "no fixtures at this ref"
+. scripts/lib/himmel-update-fixtures.sh || fail "no fixtures at this ref"
 make_repo_channel
 co="$CHECKOUT_DIR"
 mkdir -p "$co/scripts/setup"
