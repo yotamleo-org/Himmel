@@ -29,9 +29,11 @@ luna runs one loop: capture, ingest, link, recall.
    written. Pages you clip in the browser or send from Telegram land in
    the inbox, and the [clip pipeline](compounding.md) files them as
    notes too.
-3. **Link.** The vault-lint skill reports notes that no other note links
-   to and links that point nowhere; it only reports and changes no note.
-   Once you schedule the vault graph
+3. **Link.** Once the [clip pipeline](compounding.md) is scheduled,
+   triage adds related notes to each new clip, and synthesis writes pages
+   about themes that repeat across clips. The vault-lint skill reports
+   notes that no other note links to and links that point nowhere. It
+   changes no note. Once you schedule the vault graph
    (`bash scripts/luna/graphmap-cadence.sh arm --luna-only`), graphify redraws the map of
    those links daily, at no model cost, and once a week also reads the
    notes for meaning.
@@ -75,9 +77,9 @@ it needs your notes.
 
 Pick the `luna` profile when you [install himmel](../setup/install.md).
 It adds the vault folders, the session-note hook, the qmd index and
-graphify to your project. The scheduled jobs, the vault-lint run and
-the daily re-index and map, run only from a himmel clone today;
-bringing them to your project is planned.
+graphify to your project. The scheduled jobs run only from a himmel
+clone today: the clip pipeline with its vault-lint run, the re-index and
+the map. Bringing them to your project is planned.
 
 The vault archive has two halves: `40-Archive/personal/` holds station,
 hardware and life records, and `40-Archive/himmel/` holds himmel project

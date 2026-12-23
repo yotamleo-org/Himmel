@@ -1169,16 +1169,14 @@ restart.
 ### 4.3 Autonomy — what can act without you
 
 Ordered from least to most autonomous. Every rung has an off switch; all are
-opt-in except the cap watchdogs (rung 2), which are on by default in a himmel
-checkout (a project install does not wire them):
+opt-in except the cap watchdogs (rung 2), which ship enabled with the hooks:
 
 1. **Initiative directive** (`HIMMEL_INITIATIVE`) — the session drives
    *finished* work through review/PR/ticket/handover on its own. Warn-only;
    gates still apply. ([§4.1 grammar](#41-env--the-file-based-config))
 2. **Cap watchdogs** (`auto-arm-on-cap`) — on approaching a usage cap, arm a
-   scheduled relaunch and force a handover. The one default-on rung, but only in
-   a himmel checkout: it is wired in the checkout's own `.claude/settings.json`,
-   and the installer does not add it to a project. Kill with `AUTO_ARM_DISABLE=1`.
+   scheduled relaunch and force a handover. The one default-on rung (it ships
+   with the hooks); kill with `AUTO_ARM_DISABLE=1`.
 3. **Arming** (`arm-resume.sh`, `/handover-arm-resume`, Telegram `/arm`) — a
    scheduled task relaunches `claude` with a handover at a chosen time.
 4. **Armed auto-merge** (`ARMAUTOMERGE=1` + `merge-on-green.sh`) — merges a

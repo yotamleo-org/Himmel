@@ -1478,7 +1478,7 @@ or verified, or a bulk `lean`/`full` had any write refused (floor) or failed;
 it (`neededBy`). Four have a toggle effect worth knowing:
 
 - Disabling `claude-obsidian@himmel` or `telegram-himmel@himmel` is what disables their
-  `obsidian-vault` / `telegram` MCP (the `telegram` one sits behind `/telegram-clip` and the
+  `obsidian-vault` / `telegram` MCP (behind `/obsidian-health`, `/telegram-clip` and the
   Telegram connector parts).
 - `codex@openai-codex` must be **installed**, never enabled: the codex worker lanes resolve
   its cached companion by glob.

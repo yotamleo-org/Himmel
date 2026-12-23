@@ -17,7 +17,7 @@
 #       claude --model <routed> "/harvest-clips ... then /triage-clips ... then /ig-media-enrich ..." < /dev/null
 #   HIMMEL-Pipeline-Synthesize  daily   (default 03:00, model: routed)
 #       claude --model <routed> "/synthesize-clips … then /archive-clips …" < /dev/null
-#   HIMMEL-Pipeline-Health      daily   (default 04:00, model: routed)
+#   HIMMEL-Pipeline-Health      weekly  (default Sunday 04:00, model: routed)
 #       claude --model <routed> "vault-lint (obsidian-triage:vault-lint) …" < /dev/null
 #
 # Three more steps make no model call and run inside those runners, each bounded
@@ -42,9 +42,8 @@
 # cheap enough to run nightly once pinned to a cheap model, so cross-clip
 # themes surface without a week's lag (archive only graduates clips
 # synthesis has wikilinked, so it follows synth in the SAME session);
-# health DAILY at 04:00 (the weekly cadence meant vault
-# drift was only visible once a week, and the cheap routed model makes nightly
-# affordable); machine assumed awake. Every worker
+# health WEEKLY on Sunday at 04:00 (the finding count barely moves week to
+# week; --health-day daily runs it every night); machine assumed awake. Every worker
 # launches with an explicit --model from route.mjs (draft for harvest/synth,
 # extract for health) so the cadence never inherits the operator's saved
 # default (the scarcest tier) — the cheap pins are what make the higher
@@ -173,7 +172,7 @@ Arm the OS scheduler with the recurring clip-pipeline cadence:
 daily no-LLM source fetch-health probes,
 daily /harvest-clips (+ /triage-clips and
 /ig-media-enrich chained after in the same session), daily
-/synthesize-clips (+ /archive-clips chained after) and daily
+/synthesize-clips (+ /archive-clips chained after) and weekly
 vault-lint (obsidian-triage:vault-lint), run against the
 luna vault as interactive bounded claude sessions. Each worker launches
 with an explicit cheap --model pin so the cadence never

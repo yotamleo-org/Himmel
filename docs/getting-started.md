@@ -49,7 +49,7 @@ sudo apt-get update
 sudo apt-get install -y nodejs npm git jq python3 curl
 curl -fsSL https://claude.ai/install.sh | bash
 
-# macOS with Homebrew; the python3 macOS ships is too old, and a newer bash is optional
+# macOS with Homebrew; the bash and python3 macOS ships are too old for some scripts
 brew install node git jq python bash uv
 curl -fsSL https://claude.ai/install.sh | bash
 uv tool install pre-commit
