@@ -3097,5 +3097,163 @@ fi
 launch_cmd "$WW" "$WO" "$WSID" "$WW" 'printf harmless' "$CACHE30/run-hook-with-bash.js" ${scope30[@]+"${scope30[@]}"} "$WW/scripts/hooks/g.sh"
 expect_rc "R13149-30: the foreign runner denies an ordinary command" 2
 
+REAL_GIT="$(command -v git)"
+SLOW_BIN="$T/r10047-slow"
+mkdir -p "$SLOW_BIN"
+printf '#!/bin/sh\nsleep 0.06\nexec "%s" "$@"\n' "$REAL_GIT" > "$SLOW_BIN/git"
+chmod +x "$SLOW_BIN/git"
+
+par_hooks() {
+  local bin="$1" sid="$2" pids="" p i=0 h
+  shift 2
+  for h in "$@"; do
+    i=$((i + 1))
+    printf '{"session_id":"%s","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"printf harmless"}}' "$sid" \
+      | PATH="$bin:$PATH" CLAUDE_PROJECT_DIR="$FX_PROJ" HIMMEL_HOOK_INTEGRITY_DIR="$FX_OUT" \
+        node "$LAUNCHER" --optional "$h" >"$FX/par.$i.out" 2>"$FX/par.$i.err" &
+    pids="$pids $!"
+  done
+  PAR_ALLOWED=0
+  PAR_DENIED=""
+  i=0
+  for p in $pids; do
+    i=$((i + 1))
+    if wait "$p"; then PAR_ALLOWED=$((PAR_ALLOWED + 1)); else PAR_DENIED="$PAR_DENIED $i"; fi
+  done
+}
+
+twenty() {
+  fixture "$1"
+  local i pairs=()
+  HOOKS47=()
+  for i in $(seq 1 20); do guard_write "$FX_PROJ/scripts/hooks/h$i.sh" one; HOOKS47+=("$FX_PROJ/scripts/hooks/h$i.sh"); done
+  git -C "$FX_PROJ" add -A; git -C "$FX_PROJ" commit -q -m c1
+  A47="$(git -C "$FX_PROJ" rev-parse HEAD)"
+  for i in $(seq 1 20); do pairs+=("scripts/hooks/h$i.sh" "$(fx_blob "scripts/hooks/h$i.sh")"); done
+  for i in $(seq 1 20); do guard_write "$FX_PROJ/scripts/hooks/h$i.sh" two; done
+  git -C "$FX_PROJ" commit -q -a -m c2
+  B47="$(git -C "$FX_PROJ" rev-parse HEAD)"; fx_publish "$B47"
+  R47="$FX_OUT/s47.json"
+  write_record "$FX_OUT" s47 "$A47" "$FX_REF" "$FX_GIT" "${pairs[@]}"
+}
+
+pins_current() {
+  local i n=0
+  for i in $(seq 1 20); do
+    if [ "$(record_pin "$R47" "scripts/hooks/h$i.sh")" = "$(git -C "$FX_PROJ" rev-parse "$B47:scripts/hooks/h$i.sh")" ]; then
+      n=$((n + 1))
+    fi
+  done
+  printf '%s' "$n"
+}
+
+twenty r47
+par_hooks "$SLOW_BIN" s47 "${HOOKS47[@]}"
+if [ "$PAR_ALLOWED" -eq 20 ] && [ "$(pins_current)" -eq 20 ] && [ "$(record_anchor "$R47")" = "$B47" ]; then
+  ok "R10047-1: 20 hooks at once under slowed git are all allowed and all 20 pins are kept"
+else
+  bad "R10047-1: allowed=$PAR_ALLOWED pins=$(pins_current) denied:$PAR_DENIED $(cat "$FX"/par.*.err | head -3)"
+fi
+
+twenty r47t
+printf '# tampered\n' >> "$FX_PROJ/scripts/hooks/h7.sh"
+OLD7="$(record_pin "$R47" scripts/hooks/h7.sh)"
+par_hooks "$SLOW_BIN" s47 "${HOOKS47[@]}"
+if [ "$PAR_ALLOWED" -eq 19 ] && [ "$PAR_DENIED" = " 7" ] && grep -qF 'first-parent anchor line' "$FX/par.7.err" \
+  && [ "$(pins_current)" -eq 19 ] && [ "$(record_pin "$R47" scripts/hooks/h7.sh)" = "$OLD7" ]; then
+  ok "R10047-2: among 20 at once only the tampered hook is denied, for its bytes, and its pin is unchanged"
+else
+  bad "R10047-2: allowed=$PAR_ALLOWED pins=$(pins_current) denied:$PAR_DENIED h7=$(cat "$FX/par.7.err")"
+fi
+
+moving() {
+  fixture "$1"
+  A47="$(fx_commit A c1)"; fx_publish "$A47"; BLOB_A47="$(fx_blob)"
+  B47="$(fx_commit B c2)"; fx_publish "$B47"; BLOB_B47="$(fx_blob)"
+  C47="$(fx_commit_path scripts/hooks/other.sh C c3)"
+  R47="$FX_OUT/s47.json"
+  write_record "$FX_OUT" s47 "$A47" "$FX_REF" "$FX_GIT" "$REL" "$BLOB_A47"
+  mkdir -p "$FX/bin"
+  printf '#!/bin/sh\ncase "$*" in *"merge-base --is-ancestor"*) sh "%s" ;; esac\nexec "%s" "$@"\n' \
+    "$FX/move.sh" "$REAL_GIT" > "$FX/bin/git"
+  chmod +x "$FX/bin/git"
+  cat > "$FX/rec.sh" <<EOF
+rec_set() {
+  chmod 600 "$R47"
+  jq --arg a "\$1" --arg k "$REL2" '.anchor=\$a | .pins[\$k]="2222222222222222222222222222222222222222"' "$R47" > "$R47.next"
+  mv -f "$R47.next" "$R47"
+}
+EOF
+}
+
+launch_moving() {
+  local keep="$PATH"
+  PATH="$FX/bin:$PATH"
+  launch "$FX_PROJ" "$FX_OUT" s47 "$LAUNCHER" --optional "$FX_PROJ/$REL"
+  PATH="$keep"
+}
+
+moving r47m
+cat > "$FX/move.sh" <<EOF
+[ -e "$FX/moved" ] && exit 0
+: > "$FX/moved"
+. "$FX/rec.sh"
+"$REAL_GIT" -C "$FX_PROJ" update-ref "$FX_REF" "$C47"
+rec_set "$C47"
+EOF
+launch_moving
+if [ "$LAST_RC" -eq 0 ] && [ "$(record_anchor "$R47")" = "$C47" ] && [ "$(record_pin "$R47" "$REL")" = "$BLOB_B47" ] \
+  && [ "$(record_pin "$R47" "$REL2")" = 2222222222222222222222222222222222222222 ]; then
+  ok "R10047-3: an anchor moving during the reads is re-read: allowed, anchor not moved back, both pins kept"
+else
+  bad "R10047-3: rc=$LAST_RC anchor=$(record_anchor "$R47") want=$C47 record=$(cat "$R47") err=$(cat "$T/last.err")"
+fi
+
+moving r47x
+cat > "$FX/move.sh" <<EOF
+. "$FX/rec.sh"
+if [ -e "$FX/odd" ]; then rm "$FX/odd"; rec_set "$A47"; else : > "$FX/odd"; rec_set "$B47"; fi
+EOF
+launch_moving
+expect_deny "R10047-4: a record that never stops moving is denied after bounded retries" 'kept changing while it was being verified'
+expect_pin "$R47" "$REL" "$BLOB_A47" "R10047-4: nothing was written for the denied hook"
+
+fixture r47s
+A47="$(fx_commit A c1)"; fx_publish "$A47"; BLOB_A47="$(fx_blob)"
+B47="$(fx_commit B c2)"; fx_publish "$B47"; BLOB_B47="$(fx_blob)"
+R47="$FX_OUT/s47.json"
+write_record "$FX_OUT" s47 "$A47" "$FX_REF" "$FX_GIT" "$REL" "$BLOB_A47"
+par_hooks "$SLOW_BIN" s47 "$FX_PROJ/$REL" "$FX_PROJ/$REL"
+if [ "$PAR_ALLOWED" -eq 2 ] && [ "$(record_pin "$R47" "$REL")" = "$BLOB_B47" ]; then
+  ok "R10047-5: two processes on the same file are both allowed"
+else
+  bad "R10047-5: allowed=$PAR_ALLOWED denied:$PAR_DENIED $(cat "$FX"/par.*.err)"
+fi
+
+fixture r47a
+HOOKS47=()
+for i in $(seq 1 5); do
+  # shellcheck disable=SC2016
+  printf '#!/usr/bin/env bash\n. "$(dirname "${BASH_SOURCE[0]}")/dep%s.sh"\nexit 0\n' "$i" > "$FX_PROJ/scripts/hooks/s$i.sh"
+  printf 'dep%s=1\n' "$i" > "$FX_PROJ/scripts/hooks/dep$i.sh"
+  HOOKS47+=("$FX_PROJ/scripts/hooks/s$i.sh")
+done
+git -C "$FX_PROJ" add -A; git -C "$FX_PROJ" commit -q -m libs
+A47="$(git -C "$FX_PROJ" rev-parse HEAD)"; fx_publish "$A47"
+R47="$FX_OUT/s47.json"
+pairs47=()
+for i in $(seq 1 5); do pairs47+=("scripts/hooks/s$i.sh" "$(fx_blob "scripts/hooks/s$i.sh")"); done
+write_record "$FX_OUT" s47 "$A47" "$FX_REF" "$FX_GIT" "${pairs47[@]}"
+par_hooks "$SLOW_BIN" s47 "${HOOKS47[@]}"
+n47=0
+for i in $(seq 1 5); do
+  if [ "$(record_pin "$R47" "scripts/hooks/dep$i.sh")" = "$(fx_blob "scripts/hooks/dep$i.sh")" ]; then n47=$((n47 + 1)); fi
+done
+if [ "$PAR_ALLOWED" -eq 5 ] && [ "$n47" -eq 5 ]; then
+  ok "R10047-6: unpinned libs adopted at once are all allowed and all pinned"
+else
+  bad "R10047-6: allowed=$PAR_ALLOWED pins=$n47 denied:$PAR_DENIED $(cat "$FX"/par.*.err)"
+fi
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
