@@ -6,7 +6,7 @@ import { applyTheme, barControls, drawIcons, fleetDot, openArea, railMarkup, scr
 // @ts-expect-error: plain ES module shared with the chief (no types).
 import { renderHeader } from "../../public/render.js";
 // @ts-expect-error: plain ES module shared with the chief (no types).
-import { bellPanel, loadNeeds, openNotes, settingsPanel } from "../../public/status-notes.js";
+import { bellPanel, loadNeeds, newAsks, settingsPanel } from "../../public/status-notes.js";
 import type { FleetState } from "./Fleet";
 import { isRagEvalHash } from "./rag-eval-model";
 
@@ -44,7 +44,7 @@ export function Shell({ token, run, fleet, children }: { token: string | null; r
   useLayoutEffect(() => { drawIcons(icons.current); }, []);
   useEffect(() => {
     if (!token) return;
-    const bar = barControls({ icons: icons.current, tools: tools.current, pop: pop.current, storage: themeStore, here: "agui", token: () => token, notes: { openNotes, loadNeeds, bellPanel, settingsPanel } });
+    const bar = barControls({ icons: icons.current, tools: tools.current, pop: pop.current, storage: themeStore, here: "agui", token: () => token, notes: { newAsks, loadNeeds, bellPanel, settingsPanel } });
     return () => bar.stop();
   }, [token]);
   const [feed, setFeed] = useState<{ himmel?: unknown; generatedAt?: string; target?: { scope?: string } } | null>(null);

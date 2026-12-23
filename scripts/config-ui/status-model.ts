@@ -5,7 +5,7 @@ import type { LedgerRow, OwedItem, PrRead } from "./board";
 import CHAIN from "./public/chain-w21.json";
 import UI from "./public/ui-names.json";
 import { bucketOf, isOpen, versionOf, type Ver } from "./roadmap";
-import { asksOf } from "./status-asks";
+import { operatorItems } from "./status-asks";
 import type { DbFacts } from "./status-db";
 import type { GhPr } from "./status-github";
 import type { Base, Closed, MergedPr, Note, Outside, Pr, Session, Src, SrcId, StatusModel, StepId, Ticket, TicketMore } from "./status-types";
@@ -26,7 +26,8 @@ export type Facts = {
   promises: { list: StatusModel["promises"]; of: Map<string, number> } | null;
   owed: LedgerRow[] | null;
   /** What the Shift page finds for the operator outside the ledger. */
-  questions?: OwedItem[];
+  questions?: OwedItem[] | null;
+  outsideMissing?: boolean;
   /** The open pull requests of slug, as GitHub gave them. */
   github: Map<number, GhPr> | null;
   /** The tickets of the planned chain steps, from the private chain file. */
@@ -228,6 +229,11 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
   const tag = createHash("sha256").update(JSON.stringify(closed)).digest("hex").slice(0, 16);
   const outsideSessions = [...sessions].filter(([k]) => !shown.has(k)).flatMap(([, s]) => s.filter((x) => x.kind !== "chief"));
   const isMerged = (key: string) => { const i = issues.get(key); return f.jira ? !!i && bucketOf(i) === "done" : isClosed.has(key); };
+  const needs = operatorItems(f.owed ?? [], f.questions ?? null, (key) => issues.get(key)?.title);
+  const ledger = f.sources.owed, owed: StatusModel["owed"] = {
+    state: ledger.state === "error" ? "failed" : ledger.state === "absent" ? "absent" : "ok",
+    ...(ledger.reason ? { reason: ledger.reason } : {}), ...(f.outsideMissing ? { outsideMissing: true as const } : {}),
+  };
   const model: StatusModel = {
     generatedAt: new Date(now).toISOString(), closedTag: tag, jiraBase: null, prBase: f.slug ? `https://github.com/${f.slug}` : null,
     version: name === null ? null : { name, released: released(name) },
@@ -243,7 +249,7 @@ export function buildStatus(f: Facts, version: string | null, now: number): { mo
     promises: f.promises?.list ?? [], tickets, outside,
     loosePrs: prs.filter((p) => !p.ticket || isClosed.has(p.ticket)),
     notes: notesOf(f, prs, { closed: (k) => (f.jira ? !isOpenKey(k) : isClosed.has(k)), merged: isMerged }, owedOf, now),
-    asks: asksOf(f.owed ?? [], f.questions ?? [], (key) => issues.get(key)?.title),
+    asks: needs.ready, notReady: needs.notReady, owed,
   };
   return { model, closed: { tag, tickets: closed } };
 }

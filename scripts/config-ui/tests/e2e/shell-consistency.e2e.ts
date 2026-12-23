@@ -163,12 +163,13 @@ test("three areas hold every page, and each opens its first one", async ({ page 
   }
 });
 
-const note = (id: string) => ({ id, tone: "warn", text: `note ${id}`, target: { view: "breakdown" } });
-async function serveNeeds(page: Page, notes: object[]) {
-  const served = { notes, asks: [{ key: "ACME-1" }], reads: 0 };
+const ready = (id: string) => ({ id, key: "ACME-1", text: `ask ${id}`, due: "2030-01-01", todo: "Send the message", why: "Only your own account can do it.", covers: [], also: [] });
+const answer = (...ids: string[]) => ({ asks: ids.map(ready), notReady: [], notes: [], owed: { state: "ok" } });
+async function serveNeeds(page: Page, ids: string[]) {
+  const served = { ids, reads: 0 };
   await page.context().route((u) => u.pathname === "/api/status" && u.searchParams.get("part") === "needs", (route) => {
     served.reads++;
-    return route.fulfill({ json: { notes: served.notes, asks: served.asks } });
+    return route.fulfill({ json: answer(...served.ids) });
   });
   return served;
 }
@@ -177,15 +178,15 @@ const bell = (page: Page) => page.locator("#w21-bell b");
 for (const at of ["console", "agui"] as const) {
   test(`the bell on another page follows a change without a reload (${at === "console" ? "/" : "/agui/"})`, async ({ page }) => {
     const urls = await bootBoth();
-    const served = await serveNeeds(page, [note("a"), note("b")]);
+    const served = await serveNeeds(page, ["a", "b"]);
     await page.clock.install();
     let loads = 0;
     page.on("load", () => { loads++; });
     await page.goto(urls[at]);
     await expect(bell(page)).toHaveText("2");
-    await expect(page.locator("#w21-needs b")).toHaveText("1");
+    await expect(page.locator("#w21-needs b")).toHaveText("2");
     const reads = served.reads;
-    served.notes = [note("a"), note("b"), note("c")];
+    served.ids = ["a", "b", "c"];
     await page.clock.runFor(59_000);
     expect(served.reads, "no read before the minute is over").toBe(reads);
     await expect(bell(page)).toHaveText("2");
@@ -198,12 +199,12 @@ for (const at of ["console", "agui"] as const) {
 
 test("the bell shows the same count on / and /agui/", async ({ page, context }) => {
   const urls = await bootBoth();
-  await serveNeeds(page, [note("a"), note("b"), note("c")]);
+  await serveNeeds(page, ["a", "b", "c"]);
   const other = await context.newPage();
   await Promise.all([page.goto(urls.console), other.goto(urls.agui)]);
   await expect(bell(page)).toHaveText("3");
   await expect(bell(other)).toHaveText("3");
-  await expect(other.locator("#w21-needs b")).toHaveText("1");
+  await expect(other.locator("#w21-needs b")).toHaveText("3");
 });
 
 test("an answer for the old token never reaches the bar of the new one", async ({ page }) => {
@@ -213,7 +214,7 @@ test("an answer for the old token never reaches the bar of the new one", async (
     const json = Response.prototype.json;
     Response.prototype.json = async function () {
       const body = await json.call(this);
-      if (body?.notes?.length === 3) setTimeout(() => { document.documentElement.dataset.lateRead = "yes"; });
+      if (body?.asks?.length === 3)setTimeout(() => { document.documentElement.dataset.lateRead = "yes"; });
       return body;
     };
   });
@@ -222,7 +223,7 @@ test("an answer for the old token never reaches the bar of the new one", async (
   await page.route((u) => u.pathname === "/api/status" && u.searchParams.get("part") === "needs", async (route) => {
     const late = route.request().headers()["x-himmel-token"] === old;
     if (late) { asked++; await held; }
-    await route.fulfill({ json: { notes: late ? [note("a"), note("b"), note("c")] : [note("a")], asks: [] } });
+    await route.fulfill({ json: late ? answer("a", "b", "c") : answer("a") });
   });
   await page.goto(agui);
   await expect.poll(() => asked, "the old token's request is on its way").toBeGreaterThan(0);
