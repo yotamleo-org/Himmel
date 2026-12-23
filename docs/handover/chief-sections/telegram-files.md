@@ -247,8 +247,8 @@ candidate build, a ceilings entry (`scripts/ledger/ceiling-add.sh`) and a full p
 and of new normal headed launches; that pause is not a per-family filter. Its stop list held eight consumers,
 and none is accepted as display-only. Six of them (`next-dispatchable.sh`, `gen-briefs.py`, `brief-lint.sh`, `roadmap.ts` and the
 manual `jira release spec-check` and `jira roadmap get`) check a record's `capped_carry` through the primary dist.
-`tracker.py` (`operator_owed`) and `board.ts` (`specItems`) still read `release/<version>/operator.jsonl` directly and
-count any `kind: spec` row as signed without checking it.
+`board.ts` (`specItems`) reads `release/<version>/operator.jsonl` directly and counts any `kind: spec` row as signed
+without checking it. `tracker.py` (`operator_owed`) does run `release spec-check`, but does not show `SPEC-STALE` or `NO-SPEC`.
 
 **7. The signing rules.** `lintSpec` and both minerva scripts load from the primary checkout, found through the git
 common directory, even when the engine runs from a candidate worktree: only the citation root is selectable. A gate-(B)
