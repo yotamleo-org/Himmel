@@ -2670,6 +2670,7 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
       it('the command signs, pins and prints every named return with its last line, and the signature stands', async () => {
         const l = later(); const keys = l.f.keys!; const named = [entry(l.spec), entry(l.planned)];
         expect(() => v2Sign(l.f), 'without the option it refuses as before').toThrow(/ambiguous or unaccounted latest return/);
+        expect(() => specSign.signCheck({ keys, spec: l.f.spec, plan: l.f.plan, verdicts: l.f.verdicts }), 'sign-check refuses, so sign-launch starts no signer').toThrow(/ambiguous or unaccounted latest return/);
         vi.stubEnv('HIMMEL_CONSOLE', '1');
         writeFileSync(join(root, 'verbatim.txt'), `approve 1-5\nread ${named.join('\nread ')}\n`);
         const out: string[] = [];
