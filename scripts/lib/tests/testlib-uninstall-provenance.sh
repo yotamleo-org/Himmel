@@ -102,6 +102,8 @@ case "${1:-}" in
 esac
 CRONTAB_STUB_EOF
 chmod 755 "$FAKE_CRONTAB"
+printf '#!/bin/sh\nexit 0\n' > "$SUITE_TMP/bin/atq"
+chmod 755 "$SUITE_TMP/bin/atq"
 
 REAL_JQ="$(command -v jq)"
 FAKE_JQ="$SUITE_TMP/bin/jq"
@@ -198,6 +200,18 @@ _red_seed_git_fork() {
   git -C "$dir" remote add origin "$bare"
   git -C "$dir" push -q origin HEAD:refs/heads/main
 }
+
+_red38_seed() {
+  new_case "$1"
+  CASE_QMD_FORK_DIR="$CASE_DIR/.himmel/qmd-fork"
+  _red_seed_git_fork "$CASE_QMD_FORK_DIR"
+  ( prov_begin --writer install.sh -- "seed-$1" >/dev/null
+    prov_record create file "$CASE_QMD_FORK_DIR/.himmel-build-ok" --pre-absent --post-file "$CASE_QMD_FORK_DIR/.himmel-build-ok" \
+      --scope machine --class code --row qmd-fork --writer qmd-bin.sh --field preexisted=false >/dev/null
+    prov_end ok >/dev/null )
+}
+_red38_there() { [ -e "$CASE_QMD_FORK_DIR" ] && echo yes || echo no; }
+_red38_asked() { printf '%s\n' "$1" | grep -c 'Remove the qmd search tool himmel installed at'; }
 
 seed_modified_unit() {
   local dest="$1" snap
