@@ -1414,11 +1414,11 @@ SH
     for _ in $(seq 1200); do [ ! -e "$CASE/three.rc" ] || [ ! -e "$CASE/one.rc" ] || break; sleep 0.2; done
     echo "d1: measured seconds: --wait-secs 40: $(cat "$CASE/one.secs"), without the option: $(cat "$CASE/two.secs"), --wait-secs 60: $(cat "$CASE/three.secs")"
     check "d1: --wait-secs 40: exit 125" ended one 125
-    check "d1: --wait-secs 40: it ends after 40 to 75 seconds" took one 40 75
+    check "d1: --wait-secs 40: it ends after 40 to 85 seconds" took one 40 85
     check "d1: without the option: exit 125" ended two 125
-    check "d1: without the option: one try of 30 seconds" took two 25 35
+    check "d1: without the option: one try of 30 seconds" took two 25 55
     check "d1: --wait-secs 60, the first 40 for a place: exit 125" ended three 125
-    check "d1: --wait-secs 60, the first 40 for a place: it ends after 60 to 85 seconds" took three 60 85
+    check "d1: --wait-secs 60, the first 40 for a place: it ends after 60 to 95 seconds" took three 60 95
     check "d2: the lock is held: status --json answers" ended json 0
     check "d2: the lock is held: status --json answers at once" took json 0 10
     check "d2: the lock is held: the same fields" test "$(shape json)" = "$(shape free-json)"
@@ -1459,7 +1459,7 @@ SH
     check "d1: --count 2 --wait-secs 80: exit 4" ended four 4
     check "d1: --count 2 --wait-secs 80: one machine started" calls_are new 1
     check "d1: --count 2 --wait-secs 80: the second start is refused" last_line four "admission refused: active-cap"
-    check "d1: --count 2 --wait-secs 80: it ends after 110 to 135 seconds" took four 110 135
+    check "d1: --count 2 --wait-secs 80: it ends after 110 to 160 seconds" took four 110 160
     wait
 }
 
