@@ -45,8 +45,8 @@
  * already applied reports no-new-text and is not rewritten. One failed clip
  * never aborts the run.
  *
- * Exit: 0 done, 1 bad usage, 3 a guarded write was reverted or a directory was
- * unreadable (its clips were not seen).
+ * Exit: 0 done, 1 bad usage, 3 a guarded write was reverted, or a directory or,
+ * with --needs-thread, a clip was unreadable (not seen).
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
@@ -105,6 +105,14 @@ for (let i = 0; i < argv.length; i++) {
   else if (a === "-h" || a === "--help") usage(0);
   else { console.error(`unknown arg: ${a}`); usage(1); }
 }
+if (args.needsThread && args.resumeAfter) {
+  console.error("--resume-after follows file names and --needs-thread follows age; run --needs-thread again instead, it takes the longest unchecked first");
+  usage(1);
+}
+if (args.needsThread && (args.parents || args.follow)) {
+  console.error("--needs-thread records each thread check, which --parents and --follow do not; run one of them at a time");
+  usage(1);
+}
 if (!args.vault || (args.parents && args.follow)) usage(1);
 if (!existsSync(args.vault)) { console.error(`x-thread-backfill: vault not found: ${args.vault}`); process.exit(1); }
 
@@ -121,7 +129,10 @@ function threadQueue(all) {
   const rows = [];
   for (const c of all) {
     let head;
-    try { head = readFileSync(c.p, "utf-8").replace(/\r\n/g, "\n").match(/^---\n([\s\S]*?)\n---/); } catch { continue; }
+    try { head = readFileSync(c.p, "utf-8").replace(/\r\n/g, "\n").match(/^---\n([\s\S]*?)\n---/); } catch (e) {
+      walkErrors.push(`${c.rel}: ${e.code || e.message}`);
+      continue;
+    }
     if (!head) continue;
     const field = (k) => (head[1].match(new RegExp(`^${k}:[ \\t]*"?([^"\\n]*?)"?[ \\t]*$`, "m")) || [])[1] || "";
     if (field("needs_thread") !== "true" || field("enrichment_state") === "degraded_terminal") continue;
@@ -160,8 +171,8 @@ for (const [index, { p: clip, rel }] of queue.entries()) {
 console.log(`non-x skipped: ${skippedNonX}`);
 if (writeFailed) console.log(`write-failed: ${writeFailed}`);
 if (flagsCleared) console.log(`thread flags ${args.apply ? "cleared" : "to clear"}: ${flagsCleared}`);
-for (const w of walkErrors) console.error(`unreadable directory (its clips were NOT seen): ${w}`);
+for (const w of walkErrors) console.error(`unreadable (not seen by this run): ${w}`);
 console.log(`mode: ${args.apply ? "apply" : "dry-run"}`);
-const tail = args.needsThread ? ` terminal=${terminal} waiting=${queue.length} not-started=${notStarted}` : "";
+const tail = args.needsThread ? ` terminal=${terminal} waiting=${queue.length} not-started=${notStarted}` : args.budgetS > 0 ? ` not-started=${notStarted}` : "";
 console.log(`summary: seen=${counts.seen} adds-text=${counts["adds-text"]} no-new-text=${counts["no-new-text"]} fetch-failed=${counts["fetch-failed"]}${tail}`);
 process.exit(writeFailed || walkErrors.length ? 3 : 0);

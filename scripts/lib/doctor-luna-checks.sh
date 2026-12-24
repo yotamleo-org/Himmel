@@ -95,9 +95,11 @@ _luna_pending_scan() {
                 /^pending_stages: *[^[ ]/ { p = 1 }
                 /^pending_stages: *\[ *[^] ]/ { p = 1 }
                 /^pending_stages: *$/ { inps = 1; next }
-                inps && /^[ ]*- / { p = 1; next }
+                /^terminal_reason: *"?thread_unreadable/ { unread = 1 }
+                inps && /^[ ]*- / { p = 1; if (/thread/) th = 1; if (/media/) me = 1; next }
                 /^[^ ]/ { inps = 0 }
-                END { if (p && !dead) print f "\t" (th ? "t" : "") (me ? "m" : "") "-\t" (t != "" ? t : d) }' "$f"
+                END { if (dead && unread && me) { dead = 0; th = 0 }
+                      if (p && !dead) print f "\t" (th ? "t" : "") (me ? "m" : "") "-\t" (t != "" ? t : d) }' "$f"
         done
 }
 
@@ -143,7 +145,7 @@ EOF_ROWS
     fi
     queues="thread queue $threads, media queue $media"
     case "$oldest_kind" in
-        *t*) remedy="node $REPO_ROOT/marketplace/plugins/obsidian-triage/tools/x-thread-backfill.mjs --vault $vault --needs-thread --apply --limit 40   # the thread queue is stuck" ;;
+        *t*) remedy="node $(printf '%q' "$REPO_ROOT/marketplace/plugins/obsidian-triage/tools/x-thread-backfill.mjs") --vault $(printf '%q' "$vault") --needs-thread --apply --limit 40   # the thread queue is stuck" ;;
         *m*) remedy="bash ~/.claude/pipeline-cadence/pipeline-harvest.sh   # the media queue is stuck; log: ~/.claude/pipeline-cadence/pipeline-harvest.log" ;;
         *) remedy="bash $REPO_ROOT/scripts/luna/pipeline-cadence.sh status   # then run ~/.claude/pipeline-cadence/pipeline-harvest.sh" ;;
     esac

@@ -290,9 +290,10 @@ def _reserve_oldest(cands: list, limit: int) -> list:
     taken = {c[0] for c in oldest}
     rest = [c for c in cands if c[0] not in taken]
     head = rest[:limit - len(oldest)]
+    first, second = (oldest, head) if head and head[0][3] else (head, oldest)
     out = []
-    for i in range(max(len(head), len(oldest))):
-        out += head[i:i + 1] + oldest[i:i + 1]
+    for i in range(max(len(first), len(second))):
+        out += first[i:i + 1] + second[i:i + 1]
     return out + rest[len(head):]
 
 
@@ -1507,12 +1508,15 @@ def is_selected(fm: dict, fm_raw: str, body: str):
 def is_probe_candidate(fm: dict, fm_raw: str, body: str):
     """An X clip with no media_enriched_at, no twimg body reference
     and no media_probe_at yet - one fxtwitter call decides whether it has a video.
-    Once stamped (video or no-video) it is never probed again."""
+    Once stamped it is never probed again, except a clip stamped "gone" that is
+    still flagged pending: one more call makes it terminal."""
     x = is_x_source(fm.get("source", ""))
     if (not x or _source_gone(fm) or already_media_enriched(fm_raw)
             or _has_twimg_media(body)):
         return None
-    if fm.get("media_probe_at"):
+    left_pending = (fm.get("media_probe_result") == "gone"
+                    and str(fm.get("x_media_pending", "")).strip().lower() == "true")
+    if fm.get("media_probe_at") and not left_pending:
         return None
     return x
 

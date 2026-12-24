@@ -36,7 +36,7 @@ if [ "$count" = 0 ] || { [ -n "$prev" ] && [ "$count" -lt "$prev" ]; }; then
 elif [ -n "$prev" ]; then
     nights=$((nights + 1))
 fi
-if ! { mkdir -p "$(dirname "$state")" && printf '%s %s %s\n' "$count" "$nights" "$today" > "$state"; }; then
+if ! { mkdir -p "$(dirname "$state")" && printf '%s %s %s\n' "$count" "$nights" "$today" > "$state.$$" && mv -f "$state.$$" "$state"; }; then
     echo "[enrich-queue] could not write $state" >&2
     exit 1
 fi

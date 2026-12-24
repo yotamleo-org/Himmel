@@ -993,7 +993,7 @@ cmd_arm() {
   $TASK_HEALTH   $HEALTH_CADENCE_LABEL   [model: $HEALTH_MODEL]   -> vault-lint (obsidian-triage:vault-lint)
   No-model steps inside them, one log line each:
     [nightly-feeds]    before the harvest: feed pull, at most $FEED_CAP new clips per feed
-    [nightly-threads]  before the harvest: missing X threads, at most $THREAD_LIMIT clips in $THREAD_BUDGET_S s
+    [nightly-threads]  before the harvest: missing X threads, at most $THREAD_LIMIT clips, none started after $THREAD_BUDGET_S s
     [nightly-promote]  after the synthesis: subject promotion, at most $PROMOTE_LIMIT pages
     [nightly-actions]  after the promotion: daily-note actions, at most $ACTIONS_LIMIT
   Vault: $VAULT

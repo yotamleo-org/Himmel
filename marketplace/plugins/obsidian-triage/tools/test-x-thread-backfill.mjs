@@ -3,10 +3,10 @@
 // Run: node test-x-thread-backfill.mjs (needs no network).
 import assert from "node:assert";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { renderThreadSection } from "./fxtwitter-enrich.mjs";
 
 const TOOL = join(dirname(fileURLToPath(import.meta.url)), "x-thread-backfill.mjs");
@@ -136,6 +136,35 @@ try {
     q.sweep();
     assert.match(q.read("a"), /^thread_tries: 3$/m);
     assert.match(q.read("a"), /^terminal_reason: thread_unreadable$/m);
+  });
+  test("--resume-after is refused together with --needs-thread, whose order is by age", () => {
+    const q = queueRun("resume", { a: "date_clipped: 2026-11-01\n", b: "date_clipped: 2026-01-01\n" }, { extra: ["--resume-after", "Clippings/b.md"] });
+    const r = q.sweep();
+    assert.equal(r.status, 1, r.stdout);
+    assert.match(r.stderr, /--resume-after/);
+    assert.match(q.read("a"), /^needs_thread: true$/m);
+  });
+  test("an unreadable clip fails the queue sweep instead of vanishing from it", () => {
+    if (process.getuid?.() === 0) return;
+    const q = queueRun("locked", { a: "", b: "" });
+    chmodSync(join(root, "locked", "Clippings", "b.md"), 0o000);
+    const r = q.sweep();
+    assert.equal(r.status, 3, r.stdout);
+    assert.match(r.stderr, /b\.md/);
+    assert.match(r.stdout, /^summary: seen=1 /m);
+  });
+  test("a plain sweep cut by its budget says how many clips it did not start", () => {
+    const vault = join(root, "budget");
+    mkdirSync(join(vault, "Clippings"), { recursive: true });
+    for (const f of ["a", "b", "c"]) writeFileSync(join(vault, "Clippings", `${f}.md`), clipText(""));
+    writeFileSync(join(vault, "thread.json"), JSON.stringify(alone));
+    const clock = join(vault, "clock.mjs");
+    writeFileSync(clock, "let t = 0; Date.now = () => (t += 600);\n");
+    const env = { ...process.env, FXT_THREAD_FIXTURE: join(vault, "thread.json"), LUNA_STATE_DIR: join(vault, "state") };
+    delete env.FXT_FIXTURE;
+    delete env.FXT_THREAD_FIXTURE_DIR;
+    const r = spawnSync(process.execPath, ["--import", pathToFileURL(clock).href, TOOL, "--vault", vault, "--budget-s", "1"], { env, encoding: "utf-8" });
+    assert.match(r.stdout, /^summary: .* not-started=[1-3]$/m, r.stdout + r.stderr);
   });
   console.log(`test-x-thread-backfill: ${pass} pass`);
 } finally {

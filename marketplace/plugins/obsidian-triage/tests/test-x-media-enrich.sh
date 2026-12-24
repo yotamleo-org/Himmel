@@ -1170,6 +1170,17 @@ PYTHONUTF8=1 uv run --python 3.12 python "$tmp/zero-share/x-media-fetch.py" "$VO
 plans="$(sed -n 's/^PLAN Clippings\/\([a-z-]*\)\.md.*/\1/p' "$tmp/zero.out" | tr '\n' ' ')"
 assert "control: with the reserved share at zero the oldest clip is not taken" "e-newest d-new " "$plans"
 
+VF="$tmp/vault-one-untried"; mkdir -p "$VF/Clippings"
+for row in r-new:821:2026-11-03 r-mid:822:2026-11-02 r-old:823:2026-11-01; do
+  IFS=: read -r name id date <<< "$row"
+  printf -- '---\ntitle: "%s"\nsource: "https://x.com/u/status/%s"\ntype: tweet\ndate_clipped: %s\nmedia_enrichment_status: deferred\nmedia_last_error: scrapling:download_timeout\nx_media_pending: true\n---\n# %s\n%s\n' \
+    "$name" "$id" "$date" "$name" "$VIDEO_MEDIA" > "$VF/Clippings/$name.md"
+done
+printf -- '---\ntitle: "fresh"\nsource: "https://x.com/u/status/824"\ntype: tweet\ndate_clipped: 2026-10-01\n---\n# fresh\n%s\n' "$VIDEO_MEDIA" > "$VF/Clippings/fresh.md"
+run_tool "$VF" --dry-run --limit 2 >"$tmp/fresh.out" 2>"$tmp/fresh.err"
+plans="$(sed -n 's/^PLAN Clippings\/\([a-z-]*\)\.md.*/\1/p' "$tmp/fresh.out" | tr '\n' ' ')"
+assert "the only untried clip starts before every retry" "fresh r-new " "$plans"
+
 echo "Test 23d: a deleted post goes terminal and is not selected again"
 grep -q '^enrichment_state: degraded_terminal$' "$VR/Clippings/clip.md" && a=ok || a=no
 assert "removed post is degraded_terminal" ok "$a"
@@ -1183,6 +1194,19 @@ grep -q '^terminal_reason: source_gone$' "$VG/Clippings/gone.md" && a=ok || a=no
 assert "a probe that finds the post gone goes terminal" ok "$a"
 grep -q '^x_media_pending:' "$VG/Clippings/gone.md" && a=present || a=absent
 assert "and leaves the media queue" absent "$a"
+VS="$tmp/vault-stamped"; mkdir -p "$VS/Clippings"
+printf -- '---\ntitle: "stamped"\nsource: "https://x.com/u/status/813"\ntype: tweet\nmedia_probe_at: 2026-11-01T00:00:00Z\nmedia_probe_result: gone\nx_media_pending: true\n---\ntext only\n' > "$VS/Clippings/stamped.md"
+X_TEST_FXT_JSON="$tmp/fxt-gone.json" run_tool "$VS" >"$tmp/stamped.out" 2>&1
+grep -q '^terminal_reason: source_gone$' "$VS/Clippings/stamped.md" && a=ok || a=no
+assert "a clip an older run stamped as gone and left pending goes terminal too" ok "$a"
+grep -q '^x_media_pending:' "$VS/Clippings/stamped.md" && a=present || a=absent
+assert "and leaves the media queue as well" absent "$a"
+VT="$tmp/vault-terminal"; mkdir -p "$VT/Clippings"
+printf -- '---\ntitle: "open"\nsource: "https://x.com/u/status/814"\ntype: tweet\n---\n%s\n' "$VIDEO_MEDIA" > "$VT/Clippings/open.md"
+printf -- '---\ntitle: "gone"\nsource: "https://x.com/u/status/815"\ntype: tweet\nenrichment_state: degraded_terminal\nterminal_reason: source_gone\n---\n%s\n' "$VIDEO_MEDIA" > "$VT/Clippings/gone.md"
+run_tool "$VT" --dry-run --limit 0 >"$tmp/terminal.out" 2>&1
+plans="$(sed -n 's/^PLAN Clippings\/\([a-z-]*\)\.md.*/\1/p' "$tmp/terminal.out" | tr '\n' ' ')"
+assert "a clip that is terminal as gone is not selected, the open one is" "open " "$plans"
 VN="$tmp/vault-neterr"; mkdir -p "$VN/Clippings"
 printf -- '---\ntitle: "net"\nsource: "https://x.com/u/status/812"\ntype: tweet\n---\n# net\n%s\n' "$VIDEO_MEDIA" > "$VN/Clippings/net.md"
 fail_gallery_dl "network is unreachable"

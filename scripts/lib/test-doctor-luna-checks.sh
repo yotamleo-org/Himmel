@@ -85,6 +85,22 @@ rm -f "$LUNA_VAULT_PATH/Clippings/f.md"
 clip m 30 "x_media_pending: true"
 contains "4 an old note waiting for media points at the media queue" "$(doctor C136)" "the media queue is stuck"
 rm -f "$LUNA_VAULT_PATH/Clippings/m.md"
+clip n 30 "pending_stages:
+  - media"
+contains "4 a media stage in a block list points at the media queue" "$(doctor C136)" "the media queue is stuck"
+contains "4 and is counted there" "$(doctor C136)" "thread queue 1, media queue 2"
+rm -f "$LUNA_VAULT_PATH/Clippings/n.md"
+clip k 30 "needs_thread: true
+x_media_pending: true
+enrichment_state: degraded_terminal
+terminal_reason: thread_unreadable"
+contains "4 an unreadable thread does not hide media that still waits" "$(doctor C136)" "thread queue 1, media queue 2"
+rm -f "$LUNA_VAULT_PATH/Clippings/k.md"
+clip q 30 "needs_thread: true"
+mv "$LUNA_VAULT_PATH" "$W/my vault"
+contains "4 the printed command survives a space in the vault path" "$(LUNA_VAULT_PATH="$W/my vault" doctor C136)" 'my\ vault --needs-thread'
+mv "$W/my vault" "$LUNA_VAULT_PATH"
+rm -f "$LUNA_VAULT_PATH/Clippings/q.md"
 
 night_vault="$W/night-vault"; mkdir -p "$night_vault/Clippings"
 night_sends="$W/night-sends"; : > "$night_sends"
