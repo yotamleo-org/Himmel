@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: under run-shell-tests.sh the standalone bundle suite passes without one call to the scheduler of the computer, because its stand-ins answer, and a suite at that path that does call the scheduler fails the run.
 # verify: fix
-# mutate: scripts/himmelctl/test/test-standalone-bundle.sh::chmod +x "$stubbin/crontab"
+# mutate: scripts/ci/run-shell-tests.sh::live_hard_standalone=" */scripts/himmelctl/test/test-standalone-bundle.sh"
 # not-shown: the other suites of the ticket (https://github.com/yotamleo-org/Himmel)
 set -uo pipefail
 
@@ -19,7 +19,7 @@ export HIMMEL_TMP_ROOT="$T/runs"
 tar --exclude=./.git -cf - . | tar -C "$T/tree" -xf - || fail "cannot copy the tree"
 cd "$T/tree" || fail "no copy of the tree"
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
-if ! { git init -q . && git config gc.auto 0 && git config maintenance.auto false && git add -A && git -c core.hooksPath=/dev/null -c commit.gpgsign=false commit -q -m tree; }; then fail "cannot commit the copy"; fi
+if ! { git init -q . && git config gc.auto 0 && git config maintenance.auto false && git add -A && git -c commit.gpgsign=false commit -q -m tree; }; then fail "cannot commit the copy"; fi
 
 bad=""
 
