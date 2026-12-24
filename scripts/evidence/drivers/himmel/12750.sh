@@ -54,7 +54,7 @@ probe() {
     mode="$3"
     dir="$4"
     shift 4
-    printf 'FF=%s/%s\nFAKE_MODE=%s\n' "$w/floor" requirements.toml "$mode" > "$w/bin/fake.conf"
+    printf 'FF=%q/%q\nFAKE_MODE=%q\n' "$w/floor" requirements.toml "$mode" > "$w/bin/fake.conf"
     echo
     echo "\$ verify-codex-floor-live.sh $* # fake codex: ${mode:-enforcing}, floor: $(basename "$dir")"
     env -i HOME="$w/home" PATH="$w/bin:$PATH" HIMMEL_TMP_ROOT="$w/tmp" HIMMEL_CODEX_FLOOR_DIR="$dir" bash "$p" "$@" >"$w/out" 2>&1

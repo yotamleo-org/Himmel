@@ -66,8 +66,8 @@ bash "$INSTALL" --dest "$T/floor" >/dev/null 2>&1
 probe() {
   local dir="$1" mode="$2"
   shift 2
-  printf 'FAKE_FLOOR_DIR=%s\nFAKE_LOG=%s\nFAKE_MODE=%s\n' "$T/floor" "$FAKE_LOG" "$mode" > "$T/bin/fake.conf"
-  env HOME="$T/realhome" HIMMEL_CODEX_FLOOR_DIR="$dir" CODEX_BIN= PATH="$T/bin:$PATH" bash "$P" "$@"
+  printf 'FAKE_FLOOR_DIR=%q\nFAKE_LOG=%q\nFAKE_MODE=%q\n' "$T/floor" "$FAKE_LOG" "$mode" > "$T/bin/fake.conf"
+  env HOME="$T/realhome" CODEX_HOME="$T/operator-codex" HIMMEL_CODEX_FLOOR_DIR="$dir" CODEX_BIN= PATH="$T/bin:$PATH" bash "$P" "$@"
 }
 
 [ -f "$P" ] || { bad "verify-codex-floor-live.sh exists"; echo "FAILED: $fails"; exit 1; }
@@ -101,7 +101,7 @@ cp "$T/bin/codex" "$T/sp bin/codex"
 # shellcheck disable=SC2329
 spaced() {
   local mode="$1"
-  printf 'FAKE_FLOOR_DIR=%s\nFAKE_LOG=%s\nFAKE_MODE=%s\n' "$T/floor" "$FAKE_LOG" "$mode" > "$T/sp bin/fake.conf"
+  printf 'FAKE_FLOOR_DIR=%q\nFAKE_LOG=%q\nFAKE_MODE=%q\n' "$T/floor" "$FAKE_LOG" "$mode" > "$T/sp bin/fake.conf"
   env HOME="$T/realhome" HIMMEL_CODEX_FLOOR_DIR="$T/floor" CODEX_BIN= bash "$P" --codex "$T/sp bin/codex"
 }
 expect "a codex path with spaces still holds" 0 "PASS" spaced ""
@@ -124,7 +124,7 @@ expect "no codex binary is exit 3, never a pass" 3 "no codex binary" env HOME="$
 expect "unknown argument is refused" 2 "unknown argument" probe "$T/floor" "" --nope
 
 if grep -q "HOME=$T/realhome" "$FAKE_LOG"; then bad "codex ran under the operator's HOME"; else ok "codex never saw the operator's HOME"; fi
-if grep -q "CODEX_HOME=$T/realhome" "$FAKE_LOG"; then bad "codex ran under the operator's CODEX_HOME"; else ok "codex never saw the operator's CODEX_HOME"; fi
+if grep -qF -e "CODEX_HOME=$T/realhome" -e "CODEX_HOME=$T/operator-codex" "$FAKE_LOG"; then bad "codex ran under the operator's CODEX_HOME"; else ok "codex never saw the operator's CODEX_HOME"; fi
 if [ -z "$(ls -A "$T/realhome")" ]; then ok "the operator's HOME stays empty"; else bad "something was written to the operator's HOME"; fi
 if ! grep -q 'CODEX_HOME= ' "$FAKE_LOG"; then ok "every codex call had a CODEX_HOME"; else bad "a codex call had no CODEX_HOME"; fi
 if grep -qE -- 'sandbox .*sandbox_mode=.?danger-full-access' "$FAKE_LOG"; then ok "danger-full-access was requested through a flag"; else bad "no danger-full-access request reached codex"; fi

@@ -60,7 +60,7 @@ case "$state" in
   *)
     echo "  Codex floor NOT INSTALLED: raw codex runs here can still be given danger-full-access."
     echo "  Install it (root, one command; this script never runs sudo):"
-    printf "    sudo install -d -m 0755 /etc/codex && sudo install -m 0644 '%s' /etc/codex/requirements.toml\n" "$SRC"
+    printf "    sudo install -d -m 0755 /etc/codex && sudo install -m 0644 %q /etc/codex/requirements.toml\n" "$SRC"
     echo "  Then prove it holds: bash $PROBE"
     ;;
 esac
