@@ -23,6 +23,7 @@ mkdir -p "$P/scripts/cleanup" "$P/scripts/luna" "$P/scripts/lib"
 git init -q "$P"
 cp "$DIR/steering-cull-cadence.sh" "$P/scripts/cleanup/" 2>/dev/null || true
 cp "$REAL_ROOT/scripts/luna/cadence-alert.sh" "$P/scripts/luna/"
+cp "$REAL_ROOT/scripts/luna/cadence-preflight.sh" "$P/scripts/luna/"
 cp "$REAL_ROOT/scripts/lib/llm-backend.sh" "$P/scripts/lib/"
 cp "$REAL_ROOT/scripts/lib/cadence-format.sh" "$P/scripts/lib/"
 printf '# project rules\n' > "$P/CLAUDE.md"
