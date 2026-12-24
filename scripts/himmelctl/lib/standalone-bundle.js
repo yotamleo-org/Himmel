@@ -15,6 +15,7 @@ const BUNDLE_FILES_POSIX = [
   'scripts/lib/provenance.sh',
   'scripts/lib/canon-path.sh',
   'scripts/lib/config-audit.sh',
+  'scripts/lib/env-copy-scope.cjs',
   'scripts/lib/load-dotenv.sh',
   'scripts/lib/qmd-bin.sh',
   'scripts/lib/qmd-bounded.sh',
