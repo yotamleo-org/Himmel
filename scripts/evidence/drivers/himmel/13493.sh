@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: With a step picked in the Status page's Breakdown view, the board keeps its rows and the list below is split by the same field, in the same order, each group with its name and count, the counts add up to the list's, and the cell of the step's column says how many of its tickets are in the step.
+# evidence: With a step picked in the Status page's Breakdown view, the board keeps its rows and the list below is split by the same field, in the same order, each group with its name and count, the counts add up to the list's, the cell of the step's column says how many of its tickets are in the step, and what all of a group's tickets share stands once in the list's head.
 # verify: fix
 # mutate: scripts/config-ui/public/status-breakdown.js::g.append(head);
 set -u
@@ -41,8 +41,10 @@ console.log("rows:", el.cls("w21-rowg").map((r) => r.dataset.row).join(" ") || "
 console.log("list:", list.cls("w21-cap")[0].children[1], "tickets,", list.cls("w21-tk w21-cols").length, "lines");
 console.log("groups:", list.cls("w21-grp").map((g) => {
   const [head] = g.cls("w21-fold");
-  return head ? `${head.textContent}(${g.cls("w21-tk w21-cols").length})` : "unnamed";
+  return head ? `${head.children.find((c) => c.tag === "b").textContent}${head.children.find((c) => typeof c === "string" && c !== "")}(${g.cls("w21-tk w21-cols").length})` : "unnamed";
 }).join(" ") || "none");
+console.log("shared:", list.cls("w21-same")[0]?.textContent ?? "nothing");
+console.log("rows repeat it:", list.cls("w21-stp").length ? "yes" : "no");
 EOF
 
 out="$(node "$d/draw.mjs" "$view" "$model" 2>&1)" || { printf '%s\n' "$out"; fail "the view did not draw"; }
@@ -50,6 +52,8 @@ printf '%s\n' "$out"
 want='cell: 2 of 3
 rows: Highest High Medium Low
 list: 10 tickets, 10 lines
-groups: Highest1(1) High2(2) Medium3(3) Low4(4)'
+groups: Highest1(1) High2(2) Medium3(3) Low4(4)
+shared:  · Needs a design · To Do · waiting on a design · Calendar
+rows repeat it: no'
 [ "$out" = "$want" ] || fail "the picked step's list is not split the way the board is"
 echo "EVIDENCE-CLAIM holds"

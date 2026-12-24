@@ -194,7 +194,7 @@ const rowsIn = (el: El) => el.find((e) => e.className === "w21-rowg").map((r) =>
 const ticketsIn = (el: El) => el.find((e) => e.className === "w21-tk w21-cols").map((r) => r.dataset.ticket.replace("PROJ-", "")).sort();
 const foldOf = (g: El) => g.find((e) => e.className === "w21-fold")[0];
 const listCount = (el: El) => el.find((e) => e.className === "w21-list")[0].find((e) => e.className === "w21-cap")[0].children[1];
-const groupsIn = (el: El) => el.find((e) => e.className === "w21-grp").map((g) => [foldOf(g).tags("b")[0].textContent, foldOf(g).children.at(-1), ...ticketsIn(g)]);
+const groupsIn = (el: El) => el.find((e) => e.className === "w21-grp").map((g) => [foldOf(g).tags("b")[0].textContent, foldOf(g).children.find((c) => typeof c === "string" && c !== ""), ...ticketsIn(g)]);
 const moreIn = (el: El) => el.find((e) => e.className === "w21-grp").flatMap((g) => g.find((e) => e.className === "w21-more"));
 const many = (n: number) => ({ ...model, tickets: Array.from({ length: n }, (_, i) => ({ ...model.tickets[1], key: `PROJ-${500 + i}`, priority: i % 2 ? "Highest" : "Low" })) });
 
@@ -286,4 +286,77 @@ test("13493: a cell of the picked step's column says how many of its tickets are
   const share = draw({ by: "prio", step: "todo/design", prefs: { look: "fill", bar: "row", pct: true, per: 0 } }).el;
   expect(cellOf(share, "High", "todo").textContent).toEndWith("%");
   expect(cellOf(draw({ by: "prio" }).el, "High", "todo").textContent).toBe("3");
+});
+
+const headsIn = (el: El) => el.find((e) => e.className === "w21-grp").map((g) => g.attrs["aria-label"]);
+const leadOf = (el: El) => el.find((e) => e.className === "w21-list")[0].find((e) => e.className === "w21-cap")[0].find((e) => e.className === "w21-same").map((e) => e.textContent).join("");
+const colsIn = (el: El) => el.find((e) => e.className === "w21-tkh")[0].children.map((c) => (c as El).textContent).filter(Boolean);
+const rowOf = (el: El, key: number | string) => el.marked("ticket", `PROJ-${key}`)[0];
+const textsIn = (row: El, cls: string) => row.find((e) => e.className.split(" ")[0] === cls).map((e) => e.textContent);
+const like = (n: number, change: (i: number) => object = () => ({})) => ({ ...model, tickets: Array.from({ length: n }, (_, i) => ({ ...model.tickets[1], key: `PROJ-${500 + i}`, priority: i % 2 ? "Highest" : "Low", jira: "Backlog", ...change(i) })) });
+const DESIGN = { by: "prio", step: "todo/design" };
+
+test("13493: what every group shares stands once in the list's head, and its column is gone", () => {
+  const { el } = draw(DESIGN, like(12));
+  expect(leadOf(el)).toBe(" · Needs a design · Backlog · waiting on a design · Calendar");
+  expect(headsIn(el)).toEqual(["Highest 6 of 12", "Low 6 of 12"]);
+  expect(foldOf(el.marked("group", "Low")[0]).textContent).toBe("Low6");
+  expect(el.marked("group", "Low")[0].attrs.role).toBe("group");
+  expect(colsIn(el)).toEqual(["Ticket", "Pull request", "Age", "Jira"]);
+  for (const cls of ["w21-stp", "w21-jst", "w21-won", "w21-ms", "w21-wh"]) expect([cls, textsIn(rowOf(el, 500), cls)]).toEqual([cls, []]);
+  expect(el.find((e) => e.className === "w21-list")[0].styles["--tk"]).toBe("9px 62px minmax(0,4.95fr) 86px 44px 104px");
+});
+
+test("13493: a group's heading has its share of the list as a bar beside its number", () => {
+  const { el } = draw(DESIGN, like(8, (i) => ({ priority: i ? "High" : "Low" })));
+  const bars = el.find((e) => e.className === "w21-share").map((e) => [e.attrs["aria-hidden"], e.tags("i")[0].styles.width]);
+  expect(bars).toEqual([["true", "88%"], ["true", "13%"]]);
+  expect(headsIn(el)).toEqual(["High 7 of 8", "Low 1 of 8"]);
+});
+
+test("13493: one ticket beyond the fifth that differs keeps the column filled for its whole group", () => {
+  const { el } = draw(DESIGN, like(24, (i) => (i === 22 ? { jira: "Selected" } : {})));
+  expect(leadOf(el)).toBe(" · Needs a design · waiting on a design · Calendar");
+  expect(headsIn(el)).toEqual(["Highest 12 of 24 · Backlog", "Low 12 of 24"]);
+  expect(colsIn(el)).toEqual(["Ticket", "Jira status", "Pull request", "Age", "Jira"]);
+  expect(textsIn(rowOf(el, 500), "w21-jst")).toEqual(["Backlog"]);
+  expect(textsIn(rowOf(el, 501), "w21-jst")).toEqual([""]);
+  expect(ticketsIn(el)).not.toContain("522");
+});
+
+test("13493: groups that disagree keep their columns, and only what differs stands in a group's heading", () => {
+  const { el } = draw({ by: "prio", step: "todo/design,todo/ready" }, like(12, (i) => (i % 2 ? {} : { step: i % 4 ? "todo/ready" : "todo/design" })));
+  expect(leadOf(el)).toBe(" · Backlog · Calendar");
+  expect(headsIn(el)).toEqual(["Highest 6 of 12 · Needs a design · waiting on a design", "Low 6 of 12"]);
+  expect(colsIn(el)).toEqual(["Ticket", "Step", "Waiting on", "Pull request", "Age", "Jira"]);
+  expect([textsIn(rowOf(el, 501), "w21-stp"), textsIn(rowOf(el, 501), "w21-ms")]).toEqual([[""], []]);
+  expect([textsIn(rowOf(el, 500), "w21-stp"), textsIn(rowOf(el, 500), "w21-ms")]).toEqual([["Needs a design"], ["Needs a design"]]);
+});
+
+test("13493: the place line leaves out the group's own name", () => {
+  const promises = draw({ step: "todo/design,todo/signed,go/queue" }).el;
+  expect([textsIn(rowOf(promises, 2), "w21-wh"), textsIn(rowOf(promises, 12), "w21-wh")]).toEqual([["Calendar that people use every day"], ["Platform"]]);
+  const inside = draw({ promise: "1", step: "todo/design,go/queue" }).el;
+  expect([textsIn(rowOf(inside, 2), "w21-wh"), textsIn(rowOf(inside, 12), "w21-wh")]).toEqual([[], []]);
+});
+
+test("13493: a link to a blocker stays in its row", () => {
+  const { el } = draw(DESIGN, like(4, () => ({ blockedBy: ["PROJ-503"] })));
+  expect(textsIn(rowOf(el, 500), "w21-won")).toEqual(["PROJ-503"]);
+  expect(leadOf(el)).not.toContain("waiting");
+});
+
+test("13493: the sentence about the bars goes while a status is open", () => {
+  const hints = (ui: Patch) => draw(ui).el.find((e) => e.className === "w21-hint").map((e) => e.textContent).join(" ");
+  expect(hints({ by: "prio" })).toContain("share of its row");
+  expect(hints(DESIGN)).not.toContain("share of");
+});
+
+test("13493: a flat list repeats everything in every row, as before (control)", () => {
+  for (const ui of [{ by: "prio", prio: "Low", promise: "1", step: "todo/design" }, { by: "prio", prio: "Low", promise: "1" }]) {
+    const { el } = draw(ui, like(12));
+    expect(colsIn(el)).toEqual(["Ticket", "Step", "Jira status", "Waiting on", "Pull request", "Age", "Jira"]);
+    expect([textsIn(rowOf(el, 500), "w21-stp"), textsIn(rowOf(el, 500), "w21-jst"), textsIn(rowOf(el, 500), "w21-won")]).toEqual([["Needs a design"], ["Backlog"], ["A design"]]);
+    expect(leadOf(el)).toBe("");
+  }
 });

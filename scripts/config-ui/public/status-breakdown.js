@@ -197,18 +197,22 @@ export function emptyNote(model, ui, go) {
 }
 
 const WAITS = { "todo/design": "A design", "agent/building": "The agent", "review/open": "A reviewer", "review/conflict": "A fix", "checks/running": "CI", "checks/failing": "A fix", "go/green": "The chief’s go", "go/queue": "Its turn" };
+/** The open tickets that hold one up, else what it waits on in words; a note is the ticket's own words. */
+function waitOf(model, t) {
+  const open = openBlockers(model, t);
+  if (open.length && stageOf(t.step) === "todo") return { open };
+  if (t.step === "todo/waits" && t.note) return { text: t.note, note: true };
+  return { text: WAITS[t.step] ?? (t.owed > 0 ? "A proof" : "") };
+}
 function waitingOn(model, t, go) {
-  const open = openBlockers(model, t), cell = make("span", "w21-won");
-  if (open.length && stageOf(t.step) === "todo") {
+  const { open, text } = waitOf(model, t), cell = make("span", "w21-won");
+  if (open) {
     const [first] = open;
     cell.append(tip(btn("w21-lnk", first, () => go({ t: first })), titleOf(model, first), true));
     if (open.length > 1) cell.append(` and ${fmt(open.length - 1)} more`);
-  } else if (t.step === "todo/waits" && t.note) cell.textContent = t.note;
-  else if (WAITS[t.step]) cell.textContent = WAITS[t.step];
-  else if (t.owed > 0) cell.textContent = "A proof";
-  else {
-    cell.textContent = "–";
-    cell.className += " w21-dim";
+  } else {
+    cell.textContent = text || "–";
+    if (!text) cell.className += " w21-dim";
   }
   return cell;
 }
@@ -224,9 +228,43 @@ const whereOf = (model, t, ui) => {
   return depth(ui) === 2 ? "" : byPrio(ui) ? promise : has(ui.promise) ? group : `${promise} › ${group}`;
 };
 
+/** The place line inside a group, without the group's own name. */
+function placeIn(model, t, ui, under) {
+  const where = whereOf(model, t, ui);
+  if (under === undefined || where !== under) return under !== undefined && where.startsWith(`${under} › `) ? where.slice(under.length + 3) : where;
+  return "";
+}
+
+/** What a group's heading can say for its rows. Null is never the same: a link to a blocker stays in its row. */
+function factsOf(model, t, ui, under) {
+  const { open, text, note } = waitOf(model, t);
+  return {
+    step: stepLabel(model, t.step), jira: jiraOf(t), where: placeIn(model, t, ui, under),
+    won: open ? null : note || !text ? text : `waiting on ${/^.[a-z ]/.test(text) ? text[0].toLowerCase() + text.slice(1) : text}`,
+  };
+}
+const SAID = ["step", "jira", "won", "where"];
+/** The facts that every ticket of a group shares, over all of them and not only the lines shown. */
+function sharedBy(facts) {
+  const [first] = facts;
+  return Object.fromEntries(SAID.filter((k) => first[k] !== null && facts.every((f) => f[k] === first[k])).map((k) => [k, { text: first[k] }]));
+}
+
+/** Shared facts as short labels, each said once; nothing when there is none left to say. */
+function sameLine(said, heard, step) {
+  const line = make("span", "w21-same");
+  for (const k of SAID) {
+    const text = said[k]?.text;
+    if (!text || heard.has(text.toLowerCase())) continue;
+    heard.add(text.toLowerCase());
+    line.append(" · ", make("span", k === "step" && STOP.has(step) ? "w21-stop" : "", text));
+  }
+  return line.textContent ? line : null;
+}
+
 /** A ticket as a line. With opts.model it fills the columns of the list; without it, it is the key, the title and the step. */
 export function ticketRow(ticket, opts, go) {
-  const { model, ui = {}, label } = opts ?? {}, stop = STOP.has(ticket.step) ? " w21-stop" : "";
+  const { model, ui = {}, label, said = {}, gone = [], under } = opts ?? {}, stop = STOP.has(ticket.step) ? " w21-stop" : "";
   const row = make("div", model ? "w21-tk w21-cols" : "w21-tk"), name = btn("w21-nm", ticket.title, () => go({ t: ticket.key }));
   const step = label ?? (model ? stepLabel(model, ticket.step) : ticket.step);
   row.dataset.ticket = ticket.key;
@@ -235,21 +273,29 @@ export function ticketRow(ticket, opts, go) {
     row.append(make("span", "w21-key", ticket.key), name, make("span", `w21-stp${stop}`, step));
     return row;
   }
-  const now = Date.parse(model.generatedAt), where = whereOf(model, ticket, ui), created = dayOf(ticket.created, now), changed = dayOf(ticket.changed, now);
-  name.append(make("small", `w21-ms${stop}`, step));
+  const now = Date.parse(model.generatedAt), where = said.where ? "" : placeIn(model, ticket, ui, under), created = dayOf(ticket.created, now), changed = dayOf(ticket.changed, now);
+  if (!said.step) name.append(make("small", `w21-ms${stop}`, step));
   if (where) name.append(make("small", "w21-wh", where));
   if (ui.sort === "changed" && changed) name.append(make("small", "", `changed ${changed}`));
+  const column = (key, cls, draw) => (gone.includes(key) ? "" : said[key] ? make("span", cls) : draw());
   row.append(
-    sw(stageOf(ticket.step)), typeChip(ticket.type), name, make("span", `w21-stp${stop}`, step), make("span", "w21-jst", jiraOf(ticket)), waitingOn(model, ticket, go), pullRequests(model, ticket),
+    sw(stageOf(ticket.step)), typeChip(ticket.type), name, column("step", "w21-stp", () => make("span", `w21-stp${stop}`, step)),
+    column("jira", "w21-jst", () => make("span", "w21-jst", jiraOf(ticket))), column("won", "w21-won", () => waitingOn(model, ticket, go)), pullRequests(model, ticket),
     tip(make("span", "w21-age", daysOld(ticket.created, now)), created && `Created ${created}, last changed ${changed}.`, true), jiraLink(model, ticket.key),
   );
   return row;
 }
 
-export function listHead() {
+const COLUMNS = [["9px", ""], ["62px", ""], ["2.1", "Ticket"], ["1.05", "Step", "step"], [".8", "Jira status", "jira"], ["1", "Waiting on", "won"], ["86px", "Pull request"], ["44px", "Age"], ["104px", "Jira"]];
+export function listHead(gone = []) {
   const h = make("div", "w21-tkh");
-  for (const [text, cls] of [["", ""], ["", ""], ["Ticket", ""], ["Step", ""], ["Jira status", ""], ["Waiting on", ""], ["Pull request", ""], ["Age", ""], ["Jira", ""]]) h.append(make("span", cls, text));
+  for (const [, text, key] of COLUMNS) if (!gone.includes(key)) h.append(make("span", "", text));
   return h;
+}
+/** The list's columns without the dropped ones, whose width goes to the title. */
+function widths(gone) {
+  const spare = COLUMNS.reduce((n, [width, , key]) => n + (gone.includes(key) ? Number(width) : 0), 0);
+  return COLUMNS.filter(([, , key]) => !gone.includes(key)).map(([width, text]) => (width.endsWith("px") ? width : `minmax(0,${+(Number(width) + (text === "Ticket" ? spare : 0)).toFixed(2)}fr)`)).join(" ");
 }
 
 const FAR = ["go", "checks", "review", "built", "agent", "todo", "done"];
@@ -273,35 +319,53 @@ function groups(model, ui, go, board, tickets, opts) {
     if (!split.has(v)) split.set(v, []);
     split.get(v).push(t);
   }
-  return [...new Set([...board.map((r) => r.value), ...split.keys()])].filter((v) => split.has(v)).map((v) => {
+  const all = [...new Set([...board.map((r) => r.value), ...split.keys()])].filter((v) => split.has(v)).map((v) => {
+    const under = nameOf(model, field, v);
+    return { v, under, said: sharedBy(split.get(v).map((t) => factsOf(model, t, ui, under))) };
+  });
+  const gone = ["step", "jira", "won"].filter((k) => all.every((x) => x.said[k]));
+  const whole = Object.fromEntries(SAID.filter((k) => all.every((x) => x.said[k] && x.said[k].text === all[0].said[k]?.text)).map((k) => [k, all[0].said[k]]));
+  const heard = new Set(), lead = sameLine(whole, heard, tickets[0].step), one = new Set(tickets.map((t) => stageOf(t.step))).size === 1;
+  return { gone, lead, list: all.map(({ v, under, said }) => {
     const g = make("div", "w21-grp"), head = make("div", "w21-cap"), mine = split.get(v), state = ui.shown?.[v] ?? {}, shown = state.rows ?? GROUP_FIRST;
     const keep = (patch) => go({ shown: { ...ui.shown, [v]: { ...state, ...patch } } });
     const fold = btn("w21-fold", "", () => keep({ shut: !state.shut }));
     g.dataset.group = v;
     fold.setAttribute("aria-expanded", String(!state.shut));
-    fold.append(chev(), make("b", "", nameOf(model, field, v)), fmt(mine.length));
+    const own = Object.fromEntries(Object.entries(said).filter(([k]) => !whole[k])), same = sameLine(own, new Set([...heard, under.toLowerCase()]), mine[0].step);
+    const share = make("span", "w21-share"), bar = make("i");
+    share.setAttribute("aria-hidden", "true");
+    if (one) paint(bar, stageOf(mine[0].step));
+    bar.style.setProperty("width", `${Math.max(2, Math.round((100 * mine.length) / tickets.length))}%`);
+    share.append(bar);
+    fold.append(chev(), make("b", "", under), fmt(mine.length), share, ...(same ? [same] : []));
+    g.setAttribute("role", "group");
+    g.setAttribute("aria-label", `${under} ${fmt(mine.length)} of ${fmt(tickets.length)}${same?.textContent ?? ""}`);
     head.append(fold);
     g.append(head);
     if (state.shut) return g;
-    g.append(...mine.slice(0, shown).map((t) => ticketRow(t, opts, go)));
+    g.append(...mine.slice(0, shown).map((t) => ticketRow(t, { ...opts, said, gone, under }, go)));
     if (mine.length > shown) g.append(btn("w21-more", `Show more · ${fmt(mine.length - shown)} left`, () => keep({ rows: shown + step })));
     return g;
-  });
+  }) };
 }
 
 export function ticketList(model, ui, go, label, tickets, board) {
   const f = make("section", "w21-list"), right = make("span", "w21-right"), sort = Object.hasOwn(SORTS, ui.sort ?? "") ? ui.sort : "step", per = ui.prefs?.per ?? 0;
   right.append(make("span", "w21-lbl", "Sort"), pick("Sort", SORT_NAMES, sort, (v) => go({ sort: v, page: 0 })));
-  f.append(cap(label, tickets.length, right));
   if (!tickets.length) {
-    f.append(emptyNote(model, ui, go));
+    f.append(cap(label, 0, right), emptyNote(model, ui, go));
     return f;
   }
   const rows = [...tickets].sort((a, b) => SORTS[sort](a, b) || SORTS.changed(a, b)), opts = { model, ui };
   if (board) {
-    f.append(listHead(), ...groups(model, ui, go, board, rows, opts));
+    const { gone, lead, list: parts } = groups(model, ui, go, board, rows, opts);
+    f.append(cap(label, tickets.length, ...(lead ? [lead] : []), right));
+    if (gone.length) f.style.setProperty("--tk", widths(gone));
+    f.append(listHead(gone), ...parts);
     return f;
   }
+  f.append(cap(label, tickets.length, right));
   const shown = ui.shown ?? FIRST, pages = per ? Math.ceil(rows.length / per) : 1, page = Math.min(ui.page ?? 0, pages - 1);
   f.append(listHead(), ...(per ? rows.slice(page * per, (page + 1) * per) : rows.slice(0, shown)).map((t) => ticketRow(t, opts, go)));
   if (!per && rows.length > shown) f.append(btn("w21-more", `Show more · ${fmt(rows.length - shown)} left`, () => go({ shown: shown + NEXT })));
@@ -464,6 +528,7 @@ function board(model, ui, go, rows, unread) {
     grid.append(row);
   }
   if (quiet) f.append(btn("w21-more", `Show ${fmt(quiet)} more with everything merged`, () => go({ quiet: true })));
+  if (ui.step) return f;
   const mark = look === "heat" ? "shade" : "bar";
   f.append(make("div", "w21-hint", look === "stack" ? "Each bar is one row, split by step."
     : column ? `A ${mark} is a cell’s share of its column: the number in the header above it. Hover a number to see both shares.`
