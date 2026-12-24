@@ -49,7 +49,7 @@ const step = (name, fn, read) => {
   const out = fn();
   const { user, system } = process.cpuUsage(t0);
   const ms = Math.round((user + system) / 1000);
-  console.log(`${name}: ${read(out)}; ${ms < 1500 ? 'quick' : 'SLOW'} (${ms} ms of computing)`);
+  console.log(`${name}: ${read(out)}; ${ms < 1500 ? 'quick' : 'SLOW'}`);
 };
 const same = ledger(0, [], twice), changed = ledger(0, [ruling(7, 'void')], twice), owed = ledger(1_500, []);
 step('void, unchanged', () => voidedRequests(same), (r) => `[${r.map((q) => q.req)}]`);
