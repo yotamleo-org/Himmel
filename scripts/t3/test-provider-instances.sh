@@ -13,6 +13,8 @@ for v in $(compgen -e); do case "$v" in GIT_*) unset "$v" ;; esac; done
 export HIMMEL_TMP_ROOT="$T/disk"
 mkdir -p "$T/home/.himmel"
 export HOME="$T/home"
+unset HANDOVER_DIR HIMMEL_CONFIG_DIR HIMMEL_PROFILE
+export HIMMELCTL_CACHE_DIR="$T/cache"; mkdir -p "$HIMMELCTL_CACHE_DIR"; : > "$HIMMELCTL_CACHE_DIR/.env"
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); echo "ok   $1"; }
 bad() { FAIL=$((FAIL+1)); echo "FAIL $1"; }
@@ -1492,6 +1494,271 @@ done
 pin_reset
 env HIMMEL_REPO= T3_PI_RESOLVER= PLUGIN_PROFILES_REGISTRY= HIMMEL_PROFILE_SETTINGS_DIR= T3_PI_EMPTY_OK= CODEX_HOME= T3_PI_PROFILES=alpha,beta bash "$GEN" --apply --settings-file "$PF" >/dev/null 2>&1; rc=$?
 expect_eq "C2 empty values are accepted as unset" "$rc|$(cmp -s "$PF" "$T/c1.json" && echo same)" "0|same"
+STATE_PY="$HERE/fixtures/t3-state.py"
+W="$T/w/userdata"; WS="$W/settings.json"; HOLD=""
+t3_stop() { [ -z "$HOLD" ] || { kill -9 "$HOLD"; wait "$HOLD"; } 2>/dev/null; HOLD=""; }
+t3_start() {
+    local i=0
+    rm -f "$T/w/ready"
+    python3 -I "$STATE_PY" hold "$W" "$T/w/ready" & HOLD=$!
+    while [ ! -s "$T/w/ready" ] && [ "$i" -lt 200 ]; do sleep 0.1; i=$((i+1)); done
+    [ -s "$T/w/ready" ]
+}
+trap 't3_stop; rm -rf "$T"' EXIT
+w_fresh() {
+    t3_stop
+    rm -rf "$T/w" "$T/wdisk"; mkdir -p "$W"
+    printf '%s\n' '{"providerInstances":{"claudeAgent_alpha":{"driver":"claudeAgent","enabled":true,"config":{"launchArgs":"--settings /old/alpha.json"}}}}' > "$WS"
+    cp "$WS" "$T/w/orig"
+    python3 -I "$STATE_PY" make "$W" "$1" || bad "W fixture state $1"
+}
+w_reset() { cp "$T/w/orig" "$WS"; rm -rf "$W"/settings.json.* "$T/wdisk"; python3 -I "$STATE_PY" make "$W" "$1" || bad "W fixture state $1"; }
+# shellcheck disable=SC2016
+printf '#!/bin/sh\n[ "$1" != --purposes ] || echo "{}"\n' > "$T/no-profiles.sh"
+w_run() { env HIMMEL_TMP_ROOT="$T/wdisk" T3_PI_AGY_PROFILES="$T/no-profiles.sh" T3_PI_PROFILES=alpha,beta bash "$GEN" --settings-file "$WS" "$@" 2>&1; }
+w_baks() { find "$W" -name 'settings.json.bak.*' | wc -l | tr -d ' '; }
+w_is() { jq -c --arg id "$1" '.providerInstances[$id] // "none"' "$2"; }
+w_says() { expect_ok "$1: says [$2]" grep -qF -- "$2" <<<"$out"; }
+w_kept() { local id n="$1"; shift; for id in "$@"; do expect_eq "$n: $id keeps its old entry" "$(w_is "$id" "$WS")" "$(w_is "$id" "$T/w/orig")"; done; }
+w_new() { local id n="$1"; shift; for id in "$@"; do expect_ok "$n: $id is written" test "$(w_is "$id" "$WS")" != "$(w_is "$id" "$T/w/orig")"; done; }
+w_dirs() { find "$T/wdisk" -maxdepth 1 -name 'session.t3-*' 2>/dev/null | sed 's/.*session\.t3-//' | sort | tr '\n' ' '; }
+w_waits() {
+    expect_eq "$1: rc 5" "$rc" 5
+    expect_ok "$1: the settings file is byte for byte the same" cmp -s "$WS" "$T/w/orig"
+    expect_eq "$1: no backup" "$(w_baks)" 0
+    expect_fail "$1: no temp folder for a profile" compgen -G "$T/wdisk/session.t3-*"
+    w_says "$1" "$2"
+}
+w_applied() {
+    expect_eq "$1: rc 0" "$rc" 0
+    expect_eq "$1: the profile is added" "$(jq -r '.providerInstances | has("claudeAgent_beta")' "$WS")" true
+    expect_eq "$1: one backup" "$(w_baks)" 1
+}
+w_part() {
+    local n="$1" want="$2"; shift 2
+    expect_eq "$n: rc 5" "$rc" 5
+    expect_eq "$n: one backup" "$(w_baks)" 1
+    w_says "$n" "$want"
+    w_kept "$n" "$@"
+}
+w_three() {
+    jq -cn '{providerInstances: ([("", "_alpha", "_beta") | {("claudeAgent" + .): {driver: "claudeAgent", enabled: true, config: {launchArgs: (if . == "" then "" else "--settings /old/\(.[1:]).json" end)}}}] | add)}' > "$T/w/orig"
+}
+
+w_fresh working; t3_start || bad "Wa owner lock"
+out="$(w_run --apply)"; rc=$?
+w_part "Wa a working session, one old profile and two new" "2 profiles are written: claudeAgent, claudeAgent_beta. 1 waits, because its sessions work: claudeAgent_alpha (1). The next update tries again. To apply it now and close those sessions: bash " claudeAgent_alpha
+expect_ok "Wa the command names the option, the profile and the settings file" grep -qF -- "/provider-instances.sh --apply --close-working-sessions --only claudeAgent_alpha --settings-file $(printf '%q' "$(cd "$W" && pwd)/settings.json")" <<<"$out"
+expect_ok "Wa the changes are printed" grep -q '^+.*claudeAgent_beta' <<<"$out"
+w_reset working
+out="$(w_run)"; rc=$?
+expect_eq "Wa a dry run exits 0" "$rc" 0
+w_says "Wa a dry run" "2 profiles would be written: claudeAgent, claudeAgent_beta. 1 would wait, because its sessions work: claudeAgent_alpha (1)."
+expect_fail "Wa a dry run lists no temp folder for the profile that waits" grep -q 'would make .*session.t3-claudeAgent_alpha$' <<<"$out"
+expect_ok "Wa a dry run writes nothing" cmp -s "$WS" "$T/w/orig"
+w_reset two
+out="$(w_run --apply)"; rc=$?
+w_part "Wa a running and a queued session of two projects" "because its sessions work: claudeAgent_alpha (2)." claudeAgent_alpha
+w_reset settled-run
+out="$(w_run --apply)"; rc=$?
+w_part "Wb3 a settled thread with an open run" "because its sessions work: claudeAgent_alpha (1)." claudeAgent_alpha
+w_reset working@claudeAgent
+out="$(w_run --apply)"; rc=$?
+w_part "Wk the built-in profile has no entry yet and works" "2 profiles are written: claudeAgent_alpha, claudeAgent_beta. 1 waits, because its sessions work: claudeAgent (1)." claudeAgent
+
+w_three
+w_reset working
+out="$(w_run --apply)"; rc=$?
+w_part "Wm-a three change, one works" "2 profiles are written: claudeAgent, claudeAgent_beta. 1 waits, because its sessions work: claudeAgent_alpha (1)." claudeAgent_alpha
+w_new "Wm-a" claudeAgent claudeAgent_beta
+expect_eq "Wm-a temp folders only for the profiles that are written" "$(w_dirs)" "claudeAgent claudeAgent_beta "
+cp "$WS" "$T/w/part"
+out="$(w_run --apply)"; rc=$?
+expect_eq "Wm-h only the one that waits is left: rc 5" "$rc" 5
+expect_ok "Wm-h no write" cmp -s "$WS" "$T/w/part"
+expect_eq "Wm-h no second backup" "$(w_baks)" 1
+w_says "Wm-h" "No profile is written. 1 waits, because its sessions work: claudeAgent_alpha (1)."
+python3 -I "$STATE_PY" make "$W" idle
+out="$(w_run --apply)"; rc=$?
+expect_eq "Wm-g the session has ended: rc 0" "$rc" 0
+w_new "Wm-g" claudeAgent_alpha
+expect_eq "Wm-g the others stay as the first run wrote them" "$(jq -cS 'del(.providerInstances.claudeAgent_alpha)' "$WS")" "$(jq -cS 'del(.providerInstances.claudeAgent_alpha)' "$T/w/part")"
+cp "$WS" "$T/w/full"
+
+w_reset background
+out="$(w_run --apply)"; rc=$?
+w_part "Wm-b a session waits for a background run" "1 waits, because its sessions work: claudeAgent_alpha (1)." claudeAgent_alpha
+w_new "Wm-b" claudeAgent claudeAgent_beta
+for c in "child:1 waits, because its sessions work: claudeAgent_alpha (1).:claudeAgent_alpha:claudeAgent claudeAgent_beta" \
+    "child-beta:2 wait, because their sessions work: claudeAgent_alpha (1), claudeAgent_beta (1).:claudeAgent_alpha claudeAgent_beta:claudeAgent" \
+    "native-child:1 waits, because its sessions work: claudeAgent_alpha (1).:claudeAgent_alpha:claudeAgent claudeAgent_beta" \
+    "remote-child:1 waits, because its sessions work: claudeAgent_alpha (1).:claudeAgent_alpha:claudeAgent claudeAgent_beta" \
+    "switched:2 wait, because their sessions work: claudeAgent_alpha (1), claudeAgent_beta (1).:claudeAgent_alpha claudeAgent_beta:claudeAgent" \
+    "switched-background:2 wait, because their sessions work: claudeAgent_alpha (1), claudeAgent_beta (1).:claudeAgent_alpha claudeAgent_beta:claudeAgent"; do
+    st="${c%%:*}"; rest="${c#*:}"; ids="${rest##*:}"; rest="${rest%:*}"; held="${rest##*:}"
+    w_reset "$st"
+    out="$(w_run --apply)"; rc=$?
+    # shellcheck disable=SC2086
+    w_part "Wm state $st" "${rest%:*}" $held
+    # shellcheck disable=SC2086
+    w_new "Wm state $st" $ids
+done
+for c in nameless nameless-run nameless-background; do
+    w_reset "$c"
+    out="$(w_run --apply)"; rc=$?
+    w_waits "Wm-f state $c" "No profile is written. 3 wait, because 1 working session does not say which profile it uses: claudeAgent, claudeAgent_alpha"
+done
+w_reset nameless
+out="$(env HIMMEL_TMP_ROOT="$T/wdisk" T3_PI_AGY_PROFILES="$T/no-profiles.sh" T3_PI_PROFILES=alpha,beta,gamma bash "$GEN" --settings-file "$WS" --apply 2>&1)"; rc=$?
+w_part "Wm-c a new profile, the others may all work" "1 profile is written: claudeAgent_gamma. 3 wait, because" claudeAgent claudeAgent_alpha claudeAgent_beta
+w_new "Wm-c" claudeAgent_gamma
+
+w_reset working
+out="$(w_run --apply)"; rc=$?
+cmd="$(sed -n 's/^provider-instances: .* close those sessions: //p' <<<"$out")"
+cp "$WS" "$T/w/part"
+env HIMMEL_TMP_ROOT="$T/wdisk" T3_PI_AGY_PROFILES="$T/no-profiles.sh" T3_PI_PROFILES=alpha,beta bash -c "$cmd" >/dev/null 2>&1; rc=$?
+expect_eq "Wm-i the printed command ends with 0" "$rc" 0
+expect_eq "Wm-i it applies exactly the profile that waited" "$(jq -cS . "$WS")" "$(jq -cS --slurpfile f "$T/w/full" '.providerInstances.claudeAgent_alpha = $f[0].providerInstances.claudeAgent_alpha' "$T/w/part")"
+
+cp "$T/w/full" "$WS"; rm -f "$W"/settings.json.bak.*
+w_order() { env -u CLAUDECODE HIMMEL_TMP_ROOT="$T/wdisk" T3_PI_AGY_PROFILES="$T/no-profiles.sh" T3_PI_PROFILES=alpha,beta bash "$GEN" --settings-file "$WS" --apply --maintainer-hooks 2>&1; }
+out="$(w_order)"; rc=$?
+expect_eq "Wm-o a new maintainer profile while another works: rc 0" "$rc" 0
+cp "$WS" "$T/w/ordered"
+jq '.providerInstances |= ({"claudeAgent_maintainer-hooks"} + .)' "$T/w/ordered" > "$WS"
+out="$(w_order)"; rc=$?
+expect_eq "Wm-o only the order differs and a session works: rc 0" "$rc" 0
+expect_eq "Wm-o the order is written" "$(jq -c '.providerInstances | keys_unsorted' "$WS")" "$(jq -c '.providerInstances | keys_unsorted' "$T/w/ordered")"
+
+mkdir -p "$T/tree/scripts/t3"
+for f in "$HERE"/../*; do [ "${f##*/}" = t3 ] || ln -s "$f" "$T/tree/scripts/"; done
+for f in "$HERE"/*; do [ "${f##*/}" = provider-instances.sh ] || ln -s "$f" "$T/tree/scripts/t3/"; done
+awk '/^jq -S .\.. "\$FILE" > "\$WORK\/before\.json"$/ { print "NEW=\"$(printf %s \"$NEW\" | jq \"del(.providerInstances.gone, .providerInstances.gone2)\")\"" } { print }' "$GEN" > "$T/tree/scripts/t3/provider-instances.sh"
+expect_eq "Wm-d the copy that removes two profiles differs in one line" "$(diff "$GEN" "$T/tree/scripts/t3/provider-instances.sh" | grep -c '^[<>]')" 1
+jq -c '.providerInstances += {gone: {driver: "codex", enabled: true}, gone2: {driver: "codex", enabled: true}}' "$T/w/orig" > "$T/w/orig2" && mv "$T/w/orig2" "$T/w/orig"
+w_reset working@gone
+out="$(env HIMMEL_TMP_ROOT="$T/wdisk" T3_PI_AGY_PROFILES="$T/no-profiles.sh" T3_PI_PROFILES=alpha,beta bash "$T/tree/scripts/t3/provider-instances.sh" --settings-file "$WS" --apply 2>&1)"; rc=$?
+w_part "Wm-d a profile would be removed and works" "1 waits, because its sessions work: gone (1)." gone
+expect_eq "Wm-d the idle one is removed" "$(w_is gone2 "$WS")" '"none"'
+
+w_three
+w_reset broken
+out="$(w_run --apply)"; rc=$?
+w_waits "Wd T3 runs and its state is unreadable" "Nothing is written. 3 profiles wait, because it cannot be told whether a T3 session is working (thread-list: thread-list census database: DatabaseError"
+expect_eq "Wd no id is offered for the narrow list when nothing is written" "$(narrow_part "$out")" ""
+w_reset working
+out="$(w_run --apply --close-working-sessions)"; rc=$?
+w_applied "We the explicit option with a working session"
+w_new "We" claudeAgent claudeAgent_alpha claudeAgent_beta
+cp "$WS" "$T/w/after"
+out="$(w_run --apply)"; rc=$?
+expect_eq "Wi nothing to change and a working session: rc 0" "$rc" 0
+expect_ok "Wi says no change" grep -q '(no change)' <<<"$out"
+expect_ok "Wi the file is untouched" cmp -s "$WS" "$T/w/after"
+for c in idle watch; do
+    w_reset "$c"
+    out="$(w_run --apply)"; rc=$?
+    w_applied "Wc T3 runs, state $c"
+done
+w_reset working; t3_stop
+out="$(w_run --apply)"; rc=$?
+w_applied "Wf a killed T3 whose old row says running"
+w_reset working
+printf '{"pid":%s,"startedAt":"2001-01-01T00:00:00.000Z"}\n' "$$" > "$W/server-runtime.json"
+out="$(w_run --apply)"; rc=$?
+w_applied "Wf2 a runtime record whose pid now belongs to a younger process"
+w_reset working
+python3 -I -c 'import sys; open(sys.argv[1], "w").write("not a database\n" * 300)' "$W/server-owner.sqlite"
+out="$(w_run --apply)"; rc=$?
+w_applied "Wf4 an unreadable owner lock, and the runtime record says T3 ended"
+w_reset working; rm -f "$W/server-runtime.json"
+out="$(w_run --apply)"; rc=$?
+w_waits "Wf5 an unreadable owner lock and no runtime record" "server-owner.sqlite cannot be read, so it is not known whether T3 runs"
+rm -f "$W/server-owner.sqlite"
+python3 -I -c 'import os, sys, time
+pid = os.fork()
+if pid == 0:
+    os._exit(0)
+print(pid, flush=True)
+time.sleep(600)' > "$T/w/ended" & ZPARENT=$!
+i=0; while ! ps -o stat= -p "$(cat "$T/w/ended")" 2>/dev/null | grep -q '^Z' && [ "$i" -lt 200 ]; do sleep 0.1; i=$((i+1)); done
+expect_ok "Wf6 the made-up process has ended and is still listed" grep -q '^Z' <<<"$(ps -o stat= -p "$(cat "$T/w/ended")")"
+w_reset working
+printf '{"pid":%s,"startedAt":"2099-01-01T00:00:00.000Z"}\n' "$(cat "$T/w/ended")" > "$W/server-runtime.json"
+out="$(w_run --apply)"; rc=$?
+w_applied "Wf6 a runtime record whose process has ended and was not collected"
+{ kill -9 "$ZPARENT"; wait "$ZPARENT"; } 2>/dev/null
+w_reset working
+printf '{"pid":%s,"startedAt":"2099-01-01T00:00:00.000Z"}\n' "$$" > "$W/server-runtime.json"
+out="$(w_run --apply)"; rc=$?
+w_part "Wf3 an older T3 without the owner lock, alive by its runtime record" "1 waits, because its sessions work: claudeAgent_alpha (1)." claudeAgent_alpha
+
+G="$T/g"; mkdir -p "$G/off" "$G/home/.himmel" "$G/repo/handovers" "$G/cache"
+git init -q "$G/repo"
+touch "$G/off/.context-defaults-off"
+: > "$G/cache/.env"
+printf '%s' '{"profiles":{"operator":null,"alpha":{"contextMode":"standard"}},"t3ClaudeAutocompact":{"window":400000,"profiles":["alpha"]}}' > "$G/registry.json"
+g_run() { ( cd "$G/repo" && env -u HANDOVER_DIR HOME="$G/home" HIMMELCTL_CACHE_DIR="$G/cache" PLUGIN_PROFILES_REGISTRY="$G/registry.json" T3_PI_AGY_PROFILES="$T/no-profiles.sh" T3_PI_PROFILES=alpha "$@" bash "$GEN" --apply --settings-file "$G/s.json" 2>&1 ); }
+g_turns() {
+    local sums="" _i
+    g_run HANDOVER_DIR="$G/off" >/dev/null
+    cp "$G/s.json" "$G/first"
+    for _i in 1 2 3; do
+        g_run >/dev/null; sums="$sums$(cmp -s "$G/s.json" "$G/first" && echo same || echo changed) "
+        g_run HANDOVER_DIR="$G/off" >/dev/null; sums="$sums$(cmp -s "$G/s.json" "$G/first" && echo same || echo changed) "
+    done
+    expect_eq "$1: three turns without and with HANDOVER_DIR never change the file" "$sums" "same same same same same same "
+    expect_eq "$1: and the limit is absent" "$(env_of "$G/s.json" claudeAgent_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
+}
+printf '{"providerInstances":{}}' > "$G/s.json"
+g_turns "Wg the folder is recorded nowhere"
+out="$(g_run)"
+expect_ok "Wg an unknown folder is said" grep -q 'the handover folder is not known, so the compaction limit stays' <<<"$out"
+g_run HANDOVER_DIR="$G/repo/handovers" >/dev/null
+expect_eq "Wg2 a known folder without the switch adds the limit" "$(env_of "$G/s.json" claudeAgent_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW)" 400000
+g_run >/dev/null; g_run HANDOVER_DIR="$G/gone" >/dev/null
+expect_eq "Wg2 an unknown or missing folder does not take it away" "$(env_of "$G/s.json" claudeAgent_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW)" 400000
+printf 'HANDOVER_DIR=%s\n' "$G/off" > "$G/home/.himmel/himmel.conf"
+g_run >/dev/null
+expect_eq "Wg3 a run from cron finds the configured folder and its switch" "$(env_of "$G/s.json" claudeAgent_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
+g_turns "Wg3 the folder is configured"
+rm -f "$G/home/.himmel/himmel.conf"
+g_run HANDOVER_DIR="$G/repo/handovers" >/dev/null
+expect_eq "Wg4 the limit is back before the .env run" "$(env_of "$G/s.json" claudeAgent_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW)" 400000
+printf 'HANDOVER_DIR=%s\n' "$G/off" > "$G/cache/.env"
+g_run >/dev/null
+expect_eq "Wg4 a folder named only in .env is found with its switch" "$(env_of "$G/s.json" claudeAgent_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
+g_turns "Wg4 the folder is named only in .env"
+mkdir -p "$G/tree/scripts/t3" "$G/tree/handovers" "$G/home/.claude" "$G/profile"
+for f in "$HERE"/../*; do [ "${f##*/}" = t3 ] || ln -s "$f" "$G/tree/scripts/"; done
+for f in "$HERE"/*; do [ "${f##*/}" = provider-instances.sh ] || ln -s "$f" "$G/tree/scripts/t3/"; done
+cp "$GEN" "$G/tree/scripts/t3/provider-instances.sh"
+git init -q "$G/tree"
+: > "$G/cache/.env"
+printf '{"handover":{"mode":"inline"}}' > "$G/cache/install-profile.json"
+g_inline() {
+    printf '{"providerInstances":{}}' > "$G/s.json"
+    ( GEN="$G/tree/scripts/t3/provider-instances.sh"; g_run "$@" >/dev/null ) || { echo "apply failed"; return; }
+    env_of "$G/s.json" claudeAgent_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW
+}
+expect_eq "Wg5 the recorded inline folder counts when no Claude settings file exists" "$(g_inline CLAUDE_CONFIG_DIR="$G/profile")" 400000
+printf '{"env":{"HANDOVER_DIR":"/elsewhere"}}' > "$G/profile/settings.json"
+expect_eq "Wg5 not when the active Claude settings name another folder" "$(g_inline CLAUDE_CONFIG_DIR="$G/profile")" none
+mkdir -p "$G/repo/relative" "$G/dangling"
+printf '{"env":{"HANDOVER_DIR":"/elsewhere"}}' > "$G/repo/relative/settings.json"
+expect_eq "Wg5 nor when they are in a folder given relative to the caller" "$(g_inline CLAUDE_CONFIG_DIR=relative)" none
+ln -s "$G/not-mounted/settings.json" "$G/dangling/settings.json"
+expect_eq "Wg5 nor when they are a link whose target is away" "$(g_inline CLAUDE_CONFIG_DIR="$G/dangling")" none
+ln -s "$G/not-mounted" "$G/away"
+expect_eq "Wg5 nor when their folder is a link whose target is away" "$(g_inline CLAUDE_CONFIG_DIR="$G/away")" none
+expect_eq "Wg5 a folder that never existed counts as no settings" "$(g_inline CLAUDE_CONFIG_DIR="$G/never/made")" 400000
+printf 'null\n' > "$G/profile/settings.json"
+expect_eq "Wg5 nor when they hold no object" "$(g_inline CLAUDE_CONFIG_DIR="$G/profile")" none
+printf '{"env":{"HANDOVER_DIR":"/elsewhere"}}\n{}\n' > "$G/profile/settings.json"
+expect_eq "Wg5 nor when a second object hides the folder" "$(g_inline CLAUDE_CONFIG_DIR="$G/profile")" none
+printf '{"env":' > "$G/home/.claude/settings.json"
+expect_eq "Wg5 nor when Claude's settings cannot be read" "$(g_inline CLAUDE_CONFIG_DIR="$G/home/.claude")" none
 
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" = 0 ]

@@ -5,7 +5,7 @@ Read on demand from `chief-template.md` `## Live state`. Moved verbatim from the
 > **Authority-bearing state — not a summary.** Per-worker RETASK nonces, lock
 > release tokens, the held queue and the last GO live HERE, on disk, not only
 > in this context window: `SessionStart:compact` re-injects
-> exactly this section after an autocompact, and `<kit>/tick.sh` flags
+> exactly this section after an autocompact (when it and `## Compact instructions` together are over 9,000 bytes, it names the lines to read instead), and `<kit>/tick.sh` flags
 > `livestate=DRIFT:<worker>[,…]` when it disagrees with the worker locks actually
 > held (and `livestate=MALFORMED:<worker>[,…]` for a malformed entry, below). Update this section on every dispatch, ruling, wrap and GO — not only
 > at handover; `chief.sh next` seeds its `workers:` block, `queue:`, `last GO:` and
