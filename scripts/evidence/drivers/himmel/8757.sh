@@ -61,7 +61,7 @@ write_graph "$o/graph.json" 7
 run "$CHECK" --out "$o" > "$w/cut.log" 2>&1
 rc=$?
 echo "cut: exit=$rc"
-sed "s|$w|<scratch>|g" "$w/cut.log" | grep -E 'SHRUNK|accept-size|OK' | sed "s|$PWD|<repo>|g"
+sed -e "s|$w|<scratch>|g" -e 's/recorded [0-9TZ:-]*/recorded <time>/' "$w/cut.log" | grep -E 'SHRUNK|accept-size|OK' | sed "s|$PWD|<repo>|g"
 [ "$rc" -eq 1 ] && grep -q 'SHRUNK .* 7 nodes.* 100' "$w/cut.log" || bad="$bad cut-not-reported"
 run "$CHECK" --out "$o" --accept-size >/dev/null 2>&1
 run "$CHECK" --out "$o" > "$w/after.log" 2>&1
