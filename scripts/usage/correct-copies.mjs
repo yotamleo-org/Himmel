@@ -179,7 +179,13 @@ async function planLosses(projects, holders) {
   const original = new Map();
   for (const [state, keys] of wanted) {
     await letSignalsIn();
-    for (const key of ownCalls(projects, state, keys)) if (!original.has(key) || madeFirst(state.rank, original.get(key).rank)) original.set(key, state);
+    let own;
+    try { own = ownCalls(projects, state, keys); } catch (e) {
+      if (e.code !== 'ENOENT') throw e;
+      state.rel = undefined;
+      continue;
+    }
+    for (const key of own) if (!original.has(key) || madeFirst(state.rank, original.get(key).rank)) original.set(key, state);
   }
   const losses = new Map();
   const byName = new Set();

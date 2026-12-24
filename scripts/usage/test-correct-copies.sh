@@ -169,6 +169,19 @@ fs.renameSync = (from, to) => {
 };
 require('node:module').syncBuiltinESMExports();
 JS
+cat > "$ROOT/gone.cjs" <<'JS'
+const fs = require('node:fs');
+const open = fs.openSync;
+fs.openSync = (path, ...rest) => {
+  if (String(path).endsWith('records.jsonl')) fs.rmSync(process.env.GONE, { force: true });
+  return open(path, ...rest);
+};
+require('node:module').syncBuiltinESMExports();
+JS
+copy q; Q="$ROOT/q"
+GONE="$Q/projects/slug/a.jsonl" node --require "$ROOT/gone.cjs" "$HERE/correct-copies.mjs" --store "$Q/store" --projects "$Q/projects" --apply > /dev/null; rc=$?
+check "a session file that disappears during the run counts as gone: 9 calls, it keeps its 3" "0/no/9/3" "$rc/$([ -e "$Q/projects/slug/a.jsonl" ] && echo yes || echo no)/$(total "$Q/store")/$(session_calls "$Q/store" a)"
+
 stopped() { STOP_AFTER="$2" STOP_SIGNAL="$3" node --require "$ROOT/stop.cjs" "$HERE/correct-copies.mjs" --store "$1" --projects "$P" --apply > /dev/null 2>&1; }
 unlock() { rm -f "$1/.lock/pid"; rmdir "$1/.lock"; }
 for at in Z:apply /.commit:apply /.commit:collector .json:apply build-checkpoint.json:collector .commit.done:apply; do
