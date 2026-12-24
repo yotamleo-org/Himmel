@@ -3,7 +3,7 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-tmp="$(mktemp -d "${TMPDIR:-/tmp}/pending-events-test.XXXXXX")" || exit 1
+tmp="$(. "$HERE/../../lib/himmel-tmp.sh" && himmel_tmp_mkdir pending-events-test)" || exit 1
 trap 'rm -rf "$tmp"' EXIT
 
 fails=0

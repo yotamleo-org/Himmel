@@ -907,7 +907,7 @@ for fail_next in no yes; do
         probe_add "$fail_next"
         scan
         check "16. $path publishes a complete ask row (fail next write: $fail_next)" 'atomic1 ask pending:0' "$(ask_fields "$ADD_SNAPSHOT")"
-        check "16. $path attempts the next write" 't3 set' "$(head -n 1 "$ADD_FOLLOWUP" 2>/dev/null)"
+        check "16. $path attempts the next write" 't3 set' "$(head -n 1 "$ADD_FOLLOWUP" 2>/dev/null)" # read-sink-ok: the file probe_add names under $T
         notice=sent
         [ "$fail_next" = no ] || notice=pending:0
         check "16. $path keeps the ask row classified (fail next write: $fail_next)" "atomic1 ask $notice" "$(ask_fields "$M")"

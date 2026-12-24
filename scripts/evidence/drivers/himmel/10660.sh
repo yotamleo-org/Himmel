@@ -27,7 +27,8 @@ for marker in MERGED WRAPPED; do
 done
 
 mkdir -p "$tmp/u/himmel" || fail "no notes folder"
-doc="$tmp/u/himmel/T3ASK-one-2026-12-24.md"
+day=2026-12-24
+doc="$tmp/u/himmel/T3ASK-one-$day.md"
 printf '# ask\n\n## Results\n- READY #1 h1\n' > "$doc"
 bash "$kit/fleet-manifest.sh" add "$tmp/u/himmel/chief.fleet.json" "$doc" --lane t3 --lockless --thread one --kind ask --notice pending:0 > "$tmp/add.out" 2>&1 \
   || fail "a row cannot be added together with its kind"
