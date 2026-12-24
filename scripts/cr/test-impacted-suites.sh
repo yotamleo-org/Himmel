@@ -647,11 +647,12 @@ out2="$( cd "$FX" && bash "$IS" --run pkg-npm/test-uses-dep.sh 2>&1 )"; rc2=$?
 if [ "$rc2" -eq 0 ] && ! grepq "$out2" 'installing deps'; then pass "--run is idempotent: no reinstall once node_modules exists"; else fail "--run second run: rc=$rc2 out=$out2"; fi
 
 mkdir -p "$FX/pkg-bun"
+cp "$FX/pkg-npm/picocolors.tgz" "$FX/pkg-bun/picocolors.tgz"
 cat > "$FX/pkg-bun/package.json" <<'JSON'
 {
   "name": "fixture-bun",
   "version": "1.0.0",
-  "dependencies": { "picocolors": "1.1.1" }
+  "dependencies": { "picocolors": "file:picocolors.tgz" }
 }
 JSON
 cat > "$FX/pkg-bun/bun.lock" <<'LOCK'
@@ -662,12 +663,12 @@ cat > "$FX/pkg-bun/bun.lock" <<'LOCK'
     "": {
       "name": "fixture-bun",
       "dependencies": {
-        "picocolors": "1.1.1",
+        "picocolors": "file:picocolors.tgz",
       },
     },
   },
   "packages": {
-    "picocolors": ["picocolors@1.1.1", "", {}, "sha512-xceH2snhtb5M9liqDsmEw56le376mTZkEX/jEb/RxNFyegNul7eNslCXP9FDj/Lcu0X8KEyMceP2ntpaHrDEVA=="],
+    "picocolors": ["picocolors@picocolors.tgz", {}],
   }
 }
 LOCK
@@ -685,7 +686,7 @@ chmod +x "$FX/pkg-bun/test-uses-dep.sh"
 git -C "$FX" add -A
 git -C "$FX" commit -q -m "chore: add bun fixture package"
 
-out="$( cd "$FX" && bash "$IS" --run pkg-bun/test-uses-dep.sh 2>&1 )"; rc=$?
+out="$( cd "$FX" && BUN_INSTALL_CACHE_DIR="$FX/.git/bun-cache" bash "$IS" --run pkg-bun/test-uses-dep.sh 2>&1 )"; rc=$?
 out_plain="$(printf '%s' "$out" | sed $'s/\x1b\\[[0-9;]*m//g')"
 if [ "$rc" -eq 0 ] && grepq "$out_plain" '^ok-bun$'; then pass "--run installs a bun.lock package via bun then runs the suite"; else fail "--run bun install+run: rc=$rc out=$out"; fi
 if [ -d "$FX/pkg-bun/node_modules/picocolors" ]; then pass "--run left node_modules installed from bun.lock"; else fail "--run did not install bun node_modules"; fi
