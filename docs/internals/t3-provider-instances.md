@@ -323,7 +323,7 @@ line per variable, never its value, rc 2, nothing written, in `--dry-run` too.
 | `HIMMEL_CONFIG_DIR` | `$HOME/.himmel` |
 | `HIMMEL_FLAGS_TSV` | `<P>/scripts/lib/flags.tsv` |
 | `HIMMEL_PROFILE_GC_DAYS`, `HIMMEL_PROFILE_GC_REF_FILES` | unset |
-| `CODEX_HOME` | `$HOME/.codex`, or a Codex thread's own home: a folder under `$HOME/.himmel/codex-profiles`, or one named `userdata/providers/codex/codex_*` (no home is then refreshed under it, and no child sees it) |
+| `CODEX_HOME` | `$HOME/.codex`, or a Codex thread's own home: a folder under `$HOME/.himmel/codex-profiles`, or one named `userdata/providers/codex/codex_*` or below it (no home is then refreshed under it, and no child sees it) |
 
 `$HOME/.jq` is refused as well: jq loads it as code into every filter. Every `GIT_*` variable is
 dropped before any child runs, and no child reads a global or system git config file.
@@ -331,7 +331,8 @@ dropped before any child runs, and no child reads a global or system git config 
 Read as given: `T3_PI_PROFILES` (names fewer profiles), `T3_PI_BUILTIN_RELAY`,
 `T3_PI_MAX_BACKUPS`, `HOME`, `T3CODE_HOME`, `CLAUDE_CONFIG_DIR`, `TMPDIR`, `HIMMEL_TMP_ROOT`
 (where instance temp folders go) and `HANDOVER_DIR` (the context-defaults switch; unset, it is the
-primary checkout's `handovers`, not the caller's folder).
+`handovers` of the git checkout that holds the primary tree, not of the caller's folder; a release
+install does not read its own, and outside any checkout the window is off).
 
 An account that moved its Codex home or its himmel config folder gets rc 2 from this script, so
 the `t3_providers` step cannot run there.
