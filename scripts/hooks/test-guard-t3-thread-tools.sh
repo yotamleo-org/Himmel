@@ -434,7 +434,7 @@ printf '{"providerInstances":{}}\n' > "$PIS"
 N=$((N+1))
 if ! command -v node >/dev/null 2>&1; then
     echo "FAIL S8: node is not on PATH, so the real emitter cannot run"; FAIL=$((FAIL+1))
-elif ! env -u T3_PI_RESOLVER -u T3_PI_EMPTY_OK -u T3_PI_AGY_PROFILES -u HIMMEL_PROFILE_SETTINGS_DIR -u HIMMEL_REPO -u HIMMEL_CONFIG_DIR HOME="$PIH" T3_PI_PROFILES=worker-impl,worker-docs,operator \
+elif ! env -u T3_PI_RESOLVER -u T3_PI_EMPTY_OK -u T3_PI_AGY_PROFILES -u HIMMEL_PROFILE_SETTINGS_DIR -u HIMMEL_REPO -u HIMMEL_CONFIG_DIR -u HIMMELCTL_CACHE_DIR -u HIMMEL_PROFILE HOME="$PIH" T3_PI_PROFILES=worker-impl,worker-docs,operator \
         bash "$HOOKS/../t3/provider-instances.sh" --apply --settings-file "$PIS" >"$TMP/pi.out" 2>&1; then
     echo "FAIL S8: the real emitter failed: $(tail -n 3 "$TMP/pi.out")"; FAIL=$((FAIL+1))
 elif ! jq -e '[.providerInstances[] | select(.driver == "claudeAgent") | .config.launchArgs | select(test("--mcp-config"))] | length > 0' "$PIS" >/dev/null 2>&1; then

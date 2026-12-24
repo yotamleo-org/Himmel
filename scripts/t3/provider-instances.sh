@@ -150,6 +150,8 @@ pin T3_CP_AGY_PROFILES "$P/scripts/t3/antigravity-profiles.sh" "its scripts/t3/a
 pin HIMMEL_CODEX_PROFILE_ROOT "$CODEX_PROFILE_ROOT" "its default, .himmel/codex-profiles under HOME"
 pin HIMMEL_CONFIG_DIR "$HOME/.himmel" "its default, .himmel under HOME"
 pin HIMMEL_FLAGS_TSV "$P/scripts/lib/flags.tsv" "its scripts/lib/flags.tsv"
+pin HIMMELCTL_CACHE_DIR "$HOME/.claude/himmel" "its default, .claude/himmel under HOME"
+pin HIMMEL_PROFILE "" "the profile that himmel.conf.local names"
 pin HIMMEL_PROFILE_GC_DAYS "" "the collector's own default"
 pin HIMMEL_PROFILE_GC_REF_FILES "" "the collector's own default"
 [ -z "$CALLER_CODEX_HOME" ] || [ "$CALLER_CODEX_HOME" = "$HOME/.codex" ] || codex_thread_home "$CODEX_PROFILE_ROOT" \
@@ -544,9 +546,9 @@ AC_NAME=CLAUDE_CODE_AUTO_COMPACT_WINDOW
 ac_switch() (
     claude="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
     case "$claude" in /*) ;; *) claude="$PWD/$claude" ;; esac
+    cd "$HERE/../.." || return 2
     if [ -z "${HANDOVER_DIR:-}" ]; then
         unset HANDOVER_DIR
-        cd "$HERE/../.." || return 2
         # shellcheck source=scripts/lib/load-dotenv.sh
         . "$HERE/../lib/load-dotenv.sh" || return 2
         load_dotenv HANDOVER_DIR 2>/dev/null || return 2

@@ -12,7 +12,7 @@ export USERPROFILE=''
 export HOME="$TMP/home"
 export CLAUDE_CONFIG_DIR="$TMP/no-claude-config"
 export HERMES_HOME="$TMP/no-hermes"
-export HIMMELCTL_CACHE_DIR="$TMP/himmelctl-cache"
+export HIMMELCTL_CACHE_DIR="$HOME/.claude/himmel"
 mkdir -p "$HOME" "$HIMMELCTL_CACHE_DIR" || exit 1
 unset HIMMEL_UPDATE_CHANNEL HANDOVER_DIR HIMMEL_PROFILE T3CODE_HOME HIMMEL_CONFIG_DIR HIMMEL_FLAG_AGY_DESIGN_PROFILE HIMMEL_FLAGS_TSV
 unset CODEX_HOME T3_PI_RESOLVER T3_PI_AGY_PROFILES T3_PI_CODEX_PROFILES T3_PI_EMPTY_OK PLUGIN_PROFILES_REGISTRY PLUGIN_PROFILES_ADAPTERS HIMMEL_PROFILE_REPO HIMMEL_REPO HIMMEL_PROFILE_SETTINGS_DIR T3_AP_REGISTRY T3_AP_PLUGIN_PROFILES T3_AP_ADAPTER T3_AP_BACKSTOP HIMMEL_AGY_SKILL_CACHE T3_CP_REGISTRY T3_CP_AGY_PROFILES HIMMEL_CODEX_PROFILE_ROOT HIMMEL_PROFILE_GC_DAYS HIMMEL_PROFILE_GC_REF_FILES
@@ -360,7 +360,7 @@ printf '{"env":{"HANDOVER_DIR":"/elsewhere"}}\n' > "$HOME/.claude/settings.json"
 touch "$CLONE/handovers/.context-defaults-off"
 run --only t3_providers
 check_eq  "Claude's settings name another folder: left as it is" 400000 "$(win)"
-rm -rf "$CLONE/handovers" "$HIMMELCTL_CACHE_DIR/install-profile.json" "$HOME/.claude"
+rm -rf "$CLONE/handovers" "$HIMMELCTL_CACHE_DIR/install-profile.json" "$HOME/.claude/settings.json"
 
 echo "usage and unknown-item texts name t3_providers"
 run --help

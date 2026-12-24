@@ -8,13 +8,13 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 T="$(himmel_tmp_mkdir t3pi)" || exit 1
 trap 'rm -rf "$T"' EXIT
 T="$(cd "$T" && pwd -P)" || exit 1
-unset CODEX_HOME T3_PI_RESOLVER T3_PI_AGY_PROFILES T3_PI_CODEX_PROFILES T3_PI_EMPTY_OK PLUGIN_PROFILES_REGISTRY PLUGIN_PROFILES_ADAPTERS HIMMEL_PROFILE_REPO HIMMEL_REPO HIMMEL_PROFILE_SETTINGS_DIR T3_AP_REGISTRY T3_AP_PLUGIN_PROFILES T3_AP_ADAPTER T3_AP_BACKSTOP HIMMEL_AGY_SKILL_CACHE T3_CP_REGISTRY T3_CP_AGY_PROFILES HIMMEL_CODEX_PROFILE_ROOT HIMMEL_CONFIG_DIR HIMMEL_FLAGS_TSV HIMMEL_PROFILE_GC_DAYS HIMMEL_PROFILE_GC_REF_FILES
+unset CODEX_HOME T3_PI_RESOLVER T3_PI_AGY_PROFILES T3_PI_CODEX_PROFILES T3_PI_EMPTY_OK PLUGIN_PROFILES_REGISTRY PLUGIN_PROFILES_ADAPTERS HIMMEL_PROFILE_REPO HIMMEL_REPO HIMMEL_PROFILE_SETTINGS_DIR T3_AP_REGISTRY T3_AP_PLUGIN_PROFILES T3_AP_ADAPTER T3_AP_BACKSTOP HIMMEL_AGY_SKILL_CACHE T3_CP_REGISTRY T3_CP_AGY_PROFILES HIMMEL_CODEX_PROFILE_ROOT HIMMEL_CONFIG_DIR HIMMEL_FLAGS_TSV HIMMEL_PROFILE_GC_DAYS HIMMEL_PROFILE_GC_REF_FILES HIMMELCTL_CACHE_DIR CLAUDE_CONFIG_DIR
 for v in $(compgen -e); do case "$v" in GIT_*) unset "$v" ;; esac; done
 export HIMMEL_TMP_ROOT="$T/disk"
 mkdir -p "$T/home/.himmel"
 export HOME="$T/home"
 unset HANDOVER_DIR HIMMEL_CONFIG_DIR HIMMEL_PROFILE
-export HIMMELCTL_CACHE_DIR="$T/cache"; mkdir -p "$HIMMELCTL_CACHE_DIR"; : > "$HIMMELCTL_CACHE_DIR/.env"
+mkdir -p "$HOME/.claude/himmel"; : > "$HOME/.claude/himmel/.env"
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); echo "ok   $1"; }
 bad() { FAIL=$((FAIL+1)); echo "FAIL $1"; }
@@ -1459,6 +1459,7 @@ HIMMEL_PROFILE_GC_REF_FILES="" PI_STUB=5 T3_PI_PROFILES=alpha bash "$GEN" --appl
 expect_eq "PIN16 an empty reference list is not handed to the collector's caller" "$rc|$(sort -u "$T/gc-env")" "0|unset"
 
 mkdir -p "$REPO/handovers" "$AC/away/handovers"; : > "$AC/away/handovers/.context-defaults-off"
+printf '{"handover":{"mode":"inline"}}' > "$HOME/.claude/himmel/install-profile.json"
 git init -q "$AC/away" || bad "cannot build the caller's checkout"
 AC7="$T/ac7.json"
 for d in "$REPO" "$AC/away" "$AC/handover-on"; do
@@ -1466,6 +1467,10 @@ for d in "$REPO" "$AC/away" "$AC/handover-on"; do
     ( cd "$d" && with_registry "$AC/registry.json" env -u HANDOVER_DIR T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$AC7" ) >/dev/null 2>&1; rc=$?
     expect_eq "PIN17 from ${d##*/} the primary checkout's context switch counts" "$rc|$(env_of "$AC7" claudeAgent_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW)" "0|400000"
 done
+printf '%s' "$AC_INST" > "$AC7"
+( cd "$AC/away" && with_registry "$AC/registry.json" env HANDOVER_DIR=handovers T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$AC7" ) >/dev/null 2>&1; rc=$?
+expect_eq "PIN17b a relative HANDOVER_DIR is read in the primary checkout, not in the caller's folder" "$rc|$(env_of "$AC7" claudeAgent_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW)" "0|400000"
+rm -f "$HOME/.claude/himmel/install-profile.json"
 rmdir "$REPO/handovers"
 
 pin_reset
@@ -1494,6 +1499,14 @@ done
 pin_reset
 env HIMMEL_REPO= T3_PI_RESOLVER= PLUGIN_PROFILES_REGISTRY= HIMMEL_PROFILE_SETTINGS_DIR= T3_PI_EMPTY_OK= CODEX_HOME= T3_PI_PROFILES=alpha,beta bash "$GEN" --apply --settings-file "$PF" >/dev/null 2>&1; rc=$?
 expect_eq "C2 empty values are accepted as unset" "$rc|$(cmp -s "$PF" "$T/c1.json" && echo same)" "0|same"
+for pair in "HIMMELCTL_CACHE_DIR=$T/VALMARK-cache-dir" "HIMMEL_PROFILE=VALMARK"; do
+    for m in --apply --dry-run; do
+        pin_refused "PIN18 $m ${pair%%=*}" "${pair%%=*}" "${pair#*=}" "$m"
+    done
+done
+pin_reset
+env HIMMELCTL_CACHE_DIR="$HOME/.claude/himmel" HIMMEL_PROFILE= T3_PI_PROFILES=alpha,beta bash "$GEN" --apply --settings-file "$PF" >/dev/null 2>&1; rc=$?
+expect_eq "PIN18 control: the default cache folder and an empty profile name are accepted" "$rc|$(cmp -s "$PF" "$T/c1.json" && echo same)" "0|same"
 STATE_PY="$HERE/fixtures/t3-state.py"
 W="$T/w/userdata"; WS="$W/settings.json"; HOLD=""
 t3_stop() { [ -z "$HOLD" ] || { kill -9 "$HOLD"; wait "$HOLD"; } 2>/dev/null; HOLD=""; }
@@ -1515,7 +1528,14 @@ w_fresh() {
 w_reset() { cp "$T/w/orig" "$WS"; rm -rf "$W"/settings.json.* "$T/wdisk"; python3 -I "$STATE_PY" make "$W" "$1" || bad "W fixture state $1"; }
 # shellcheck disable=SC2016
 printf '#!/bin/sh\n[ "$1" != --purposes ] || echo "{}"\n' > "$T/no-profiles.sh"
-w_run() { env HIMMEL_TMP_ROOT="$T/wdisk" T3_PI_AGY_PROFILES="$T/no-profiles.sh" T3_PI_PROFILES=alpha,beta bash "$GEN" --settings-file "$WS" "$@" 2>&1; }
+SREPO="$T/srepo"
+mk_repo "$SREPO" || bad "cannot build the session checkout"
+cp "$T/resolver.sh" "$SREPO/scripts/lanes/profile-settings.sh"
+cp "$T/codex-stub.sh" "$SREPO/scripts/codex/codex-profiles.sh"
+cp "$T/no-profiles.sh" "$SREPO/scripts/t3/antigravity-profiles.sh"
+commit_repo "$SREPO" || bad "cannot commit the session checkout"
+SGEN="$SREPO/scripts/t3/provider-instances.sh"
+w_run() { env HIMMEL_TMP_ROOT="$T/wdisk" T3_PI_PROFILES=alpha,beta bash "$SGEN" --settings-file "$WS" "$@" 2>&1; }
 w_baks() { find "$W" -name 'settings.json.bak.*' | wc -l | tr -d ' '; }
 w_is() { jq -c --arg id "$1" '.providerInstances[$id] // "none"' "$2"; }
 w_says() { expect_ok "$1: says [$2]" grep -qF -- "$2" <<<"$out"; }
@@ -1609,7 +1629,7 @@ for c in nameless nameless-run nameless-background; do
     w_waits "Wm-f state $c" "No profile is written. 3 wait, because 1 working session does not say which profile it uses: claudeAgent, claudeAgent_alpha"
 done
 w_reset nameless
-out="$(env HIMMEL_TMP_ROOT="$T/wdisk" T3_PI_AGY_PROFILES="$T/no-profiles.sh" T3_PI_PROFILES=alpha,beta,gamma bash "$GEN" --settings-file "$WS" --apply 2>&1)"; rc=$?
+out="$(env HIMMEL_TMP_ROOT="$T/wdisk" T3_PI_PROFILES=alpha,beta,gamma bash "$SGEN" --settings-file "$WS" --apply 2>&1)"; rc=$?
 w_part "Wm-c a new profile, the others may all work" "1 profile is written: claudeAgent_gamma. 3 wait, because" claudeAgent claudeAgent_alpha claudeAgent_beta
 w_new "Wm-c" claudeAgent_gamma
 
@@ -1617,12 +1637,12 @@ w_reset working
 out="$(w_run --apply)"; rc=$?
 cmd="$(sed -n 's/^provider-instances: .* close those sessions: //p' <<<"$out")"
 cp "$WS" "$T/w/part"
-env HIMMEL_TMP_ROOT="$T/wdisk" T3_PI_AGY_PROFILES="$T/no-profiles.sh" T3_PI_PROFILES=alpha,beta bash -c "$cmd" >/dev/null 2>&1; rc=$?
+env HIMMEL_TMP_ROOT="$T/wdisk" T3_PI_PROFILES=alpha,beta bash -c "$cmd" >/dev/null 2>&1; rc=$?
 expect_eq "Wm-i the printed command ends with 0" "$rc" 0
 expect_eq "Wm-i it applies exactly the profile that waited" "$(jq -cS . "$WS")" "$(jq -cS --slurpfile f "$T/w/full" '.providerInstances.claudeAgent_alpha = $f[0].providerInstances.claudeAgent_alpha' "$T/w/part")"
 
 cp "$T/w/full" "$WS"; rm -f "$W"/settings.json.bak.*
-w_order() { env -u CLAUDECODE HIMMEL_TMP_ROOT="$T/wdisk" T3_PI_AGY_PROFILES="$T/no-profiles.sh" T3_PI_PROFILES=alpha,beta bash "$GEN" --settings-file "$WS" --apply --maintainer-hooks 2>&1; }
+w_order() { env -u CLAUDECODE HIMMEL_TMP_ROOT="$T/wdisk" T3_PI_PROFILES=alpha,beta bash "$SGEN" --settings-file "$WS" --apply --maintainer-hooks 2>&1; }
 out="$(w_order)"; rc=$?
 expect_eq "Wm-o a new maintainer profile while another works: rc 0" "$rc" 0
 cp "$WS" "$T/w/ordered"
@@ -1632,13 +1652,13 @@ expect_eq "Wm-o only the order differs and a session works: rc 0" "$rc" 0
 expect_eq "Wm-o the order is written" "$(jq -c '.providerInstances | keys_unsorted' "$WS")" "$(jq -c '.providerInstances | keys_unsorted' "$T/w/ordered")"
 
 mkdir -p "$T/tree/scripts/t3"
-for f in "$HERE"/../*; do [ "${f##*/}" = t3 ] || ln -s "$f" "$T/tree/scripts/"; done
-for f in "$HERE"/*; do [ "${f##*/}" = provider-instances.sh ] || ln -s "$f" "$T/tree/scripts/t3/"; done
-awk '/^jq -S .\.. "\$FILE" > "\$WORK\/before\.json"$/ { print "NEW=\"$(printf %s \"$NEW\" | jq \"del(.providerInstances.gone, .providerInstances.gone2)\")\"" } { print }' "$GEN" > "$T/tree/scripts/t3/provider-instances.sh"
-expect_eq "Wm-d the copy that removes two profiles differs in one line" "$(diff "$GEN" "$T/tree/scripts/t3/provider-instances.sh" | grep -c '^[<>]')" 1
+for f in "$SREPO"/scripts/*; do [ "${f##*/}" = t3 ] || ln -s "$f" "$T/tree/scripts/"; done
+for f in "$SREPO"/scripts/t3/*; do [ "${f##*/}" = provider-instances.sh ] || ln -s "$f" "$T/tree/scripts/t3/"; done
+awk '/^jq -S .\.. "\$FILE" > "\$WORK\/before\.json"$/ { print "NEW=\"$(printf %s \"$NEW\" | jq \"del(.providerInstances.gone, .providerInstances.gone2)\")\"" } { print }' "$SGEN" > "$T/tree/scripts/t3/provider-instances.sh"
+expect_eq "Wm-d the copy that removes two profiles differs in one line" "$(diff "$SGEN" "$T/tree/scripts/t3/provider-instances.sh" | grep -c '^[<>]')" 1
 jq -c '.providerInstances += {gone: {driver: "codex", enabled: true}, gone2: {driver: "codex", enabled: true}}' "$T/w/orig" > "$T/w/orig2" && mv "$T/w/orig2" "$T/w/orig"
 w_reset working@gone
-out="$(env HIMMEL_TMP_ROOT="$T/wdisk" T3_PI_AGY_PROFILES="$T/no-profiles.sh" T3_PI_PROFILES=alpha,beta bash "$T/tree/scripts/t3/provider-instances.sh" --settings-file "$WS" --apply 2>&1)"; rc=$?
+out="$(env HIMMEL_TMP_ROOT="$T/wdisk" T3_PI_PROFILES=alpha,beta bash "$T/tree/scripts/t3/provider-instances.sh" --settings-file "$WS" --apply 2>&1)"; rc=$?
 w_part "Wm-d a profile would be removed and works" "1 waits, because its sessions work: gone (1)." gone
 expect_eq "Wm-d the idle one is removed" "$(w_is gone2 "$WS")" '"none"'
 
@@ -1694,12 +1714,37 @@ printf '{"pid":%s,"startedAt":"2099-01-01T00:00:00.000Z"}\n' "$$" > "$W/server-r
 out="$(w_run --apply)"; rc=$?
 w_part "Wf3 an older T3 without the owner lock, alive by its runtime record" "1 waits, because its sessions work: claudeAgent_alpha (1)." claudeAgent_alpha
 
-G="$T/g"; mkdir -p "$G/off" "$G/home/.himmel" "$G/repo/handovers" "$G/cache"
+SWT="$T/swt"
+git -C "$SREPO" worktree add -q "$SWT" || bad "cannot add the session worktree"
+printf '#!/usr/bin/env bash\n: > %q\necho %q\n' "$T/wt-threads.ran" '{"working":0,"unnamed":0,"instances":{}}' > "$SWT/scripts/t3/thread-list.sh"
+w_wt() { env HIMMEL_TMP_ROOT="$T/wdisk" T3_PI_PROFILES=alpha,beta bash "$SWT/scripts/t3/provider-instances.sh" --settings-file "$WS" --apply 2>&1; }
+w_fresh working; t3_start || bad "Ww owner lock"
+out="$(w_wt)"; rc=$?
+w_part "Ww a linked worktree's writer leaves a working profile waiting" "2 profiles are written: claudeAgent, claudeAgent_beta. 1 waits, because its sessions work: claudeAgent_alpha (1)." claudeAgent_alpha
+expect_fail "Ww the worktree's own thread list is not run" test -e "$T/wt-threads.ran"
+w_says "Ww the command names the primary checkout's writer" "close those sessions: bash $(printf '%q' "$SGEN") --apply"
+w_reset idle
+out="$(w_wt)"; rc=$?
+w_applied "Ww control: the same worktree with no working session"
+w_reset working
+out="$(export T3_USERDATA="$T/VALMARK-ud" T3_SEND_PROJECT="$T/VALMARK-project" T3_SEND_BIN="$T/VALMARK-bin" T3_ACP_MCP_NODE="$T/VALMARK-node" T3_ACP_MCP_ENTRYPOINT="$T/VALMARK-entry" T3_PROC="$T/VALMARK-proc" T3_LIST_SHOW_TIMEOUT=VALMARK THREAD_LIST_SHOW_JOBS=VALMARK; w_run --apply)"; rc=$?
+w_part "Wv the thread list's own variables do not move the working answer" "1 waits, because its sessions work: claudeAgent_alpha (1)." claudeAgent_alpha
+t3_stop
+
+G="$T/g"; mkdir -p "$G/off" "$G/home/.himmel" "$G/repo/handovers" "$G/home/.claude/himmel"
 git init -q "$G/repo"
 touch "$G/off/.context-defaults-off"
-: > "$G/cache/.env"
+: > "$G/home/.claude/himmel/.env"
 printf '%s' '{"profiles":{"operator":null,"alpha":{"contextMode":"standard"}},"t3ClaudeAutocompact":{"window":400000,"profiles":["alpha"]}}' > "$G/registry.json"
-g_run() { ( cd "$G/repo" && env -u HANDOVER_DIR HOME="$G/home" HIMMELCTL_CACHE_DIR="$G/cache" PLUGIN_PROFILES_REGISTRY="$G/registry.json" T3_PI_AGY_PROFILES="$T/no-profiles.sh" T3_PI_PROFILES=alpha "$@" bash "$GEN" --apply --settings-file "$G/s.json" 2>&1 ); }
+GREPO="$T/grepo"
+mk_repo "$GREPO" || bad "cannot build the limit checkout"
+cp "$SREPO/scripts/lanes/profile-settings.sh" "$GREPO/scripts/lanes/profile-settings.sh"
+cp "$T/codex-stub.sh" "$GREPO/scripts/codex/codex-profiles.sh"
+cp "$T/no-profiles.sh" "$GREPO/scripts/t3/antigravity-profiles.sh"
+cp "$G/registry.json" "$GREPO/scripts/lanes/plugin-profiles.json"
+commit_repo "$GREPO" || bad "cannot commit the limit checkout"
+GGEN="$GREPO/scripts/t3/provider-instances.sh"
+g_run() { ( cd "$G/repo" && env -u HANDOVER_DIR HOME="$G/home" T3_PI_PROFILES=alpha "$@" bash "$GGEN" --apply --settings-file "$G/s.json" 2>&1 ); }
 g_turns() {
     local sums="" _i
     g_run HANDOVER_DIR="$G/off" >/dev/null
@@ -1726,20 +1771,20 @@ g_turns "Wg3 the folder is configured"
 rm -f "$G/home/.himmel/himmel.conf"
 g_run HANDOVER_DIR="$G/repo/handovers" >/dev/null
 expect_eq "Wg4 the limit is back before the .env run" "$(env_of "$G/s.json" claudeAgent_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW)" 400000
-printf 'HANDOVER_DIR=%s\n' "$G/off" > "$G/cache/.env"
+printf 'HANDOVER_DIR=%s\n' "$G/off" > "$G/home/.claude/himmel/.env"
 g_run >/dev/null
 expect_eq "Wg4 a folder named only in .env is found with its switch" "$(env_of "$G/s.json" claudeAgent_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW)" none
 g_turns "Wg4 the folder is named only in .env"
 mkdir -p "$G/tree/scripts/t3" "$G/tree/handovers" "$G/home/.claude" "$G/profile"
-for f in "$HERE"/../*; do [ "${f##*/}" = t3 ] || ln -s "$f" "$G/tree/scripts/"; done
-for f in "$HERE"/*; do [ "${f##*/}" = provider-instances.sh ] || ln -s "$f" "$G/tree/scripts/t3/"; done
-cp "$GEN" "$G/tree/scripts/t3/provider-instances.sh"
+for f in "$GREPO"/scripts/*; do [ "${f##*/}" = t3 ] || ln -s "$f" "$G/tree/scripts/"; done
+for f in "$GREPO"/scripts/t3/*; do [ "${f##*/}" = provider-instances.sh ] || ln -s "$f" "$G/tree/scripts/t3/"; done
+cp "$GGEN" "$G/tree/scripts/t3/provider-instances.sh"
 git init -q "$G/tree"
-: > "$G/cache/.env"
-printf '{"handover":{"mode":"inline"}}' > "$G/cache/install-profile.json"
+: > "$G/home/.claude/himmel/.env"
+printf '{"handover":{"mode":"inline"}}' > "$G/home/.claude/himmel/install-profile.json"
 g_inline() {
     printf '{"providerInstances":{}}' > "$G/s.json"
-    ( GEN="$G/tree/scripts/t3/provider-instances.sh"; g_run "$@" >/dev/null ) || { echo "apply failed"; return; }
+    ( GGEN="$G/tree/scripts/t3/provider-instances.sh"; g_run "$@" >/dev/null ) || { echo "apply failed"; return; }
     env_of "$G/s.json" claudeAgent_alpha CLAUDE_CODE_AUTO_COMPACT_WINDOW
 }
 expect_eq "Wg5 the recorded inline folder counts when no Claude settings file exists" "$(g_inline CLAUDE_CONFIG_DIR="$G/profile")" 400000

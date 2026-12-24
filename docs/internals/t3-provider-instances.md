@@ -294,8 +294,8 @@ The script writes what the primary checkout's files define, whatever the caller 
 variables of the table below; those under "Read as given" still count. It finds
 that checkout from its own tree: a tree with no `.git` (a release install) is its own; otherwise it
 is the parent of the git common directory, read with no caller environment. From a linked worktree
-it then runs the primary checkout's resolver, registry, Antigravity and Codex scripts, never the
-worktree's. A tree that is not a worktree the primary lists is refused (rc 2).
+it then runs the primary checkout's resolver, registry, Antigravity, Codex and thread list scripts,
+never the worktree's. A tree that is not a worktree the primary lists is refused (rc 2).
 
 Each variable here must be unset, empty, or hold exactly the value shown (`<P>` is the primary
 checkout). Anything else is refused with `provider-instances: REFUSED - <NAME> is set, ...`, one
@@ -323,6 +323,8 @@ line per variable, never its value, rc 2, nothing written, in `--dry-run` too.
 | `HIMMEL_CONFIG_DIR` | `$HOME/.himmel` |
 | `HIMMEL_FLAGS_TSV` | `<P>/scripts/lib/flags.tsv` |
 | `HIMMEL_PROFILE_GC_DAYS`, `HIMMEL_PROFILE_GC_REF_FILES` | unset |
+| `HIMMELCTL_CACHE_DIR` | `$HOME/.claude/himmel` |
+| `HIMMEL_PROFILE` | unset; `himmel.conf.local` still names the profile |
 | `CODEX_HOME` | `$HOME/.codex`, or a Codex thread's own home: `$HOME/.himmel/codex-profiles` or a folder under it, or one named `userdata/providers/codex/codex_*` or below it (no home is then refreshed under it, and no child sees it) |
 
 `$HOME/.jq` is refused as well: jq loads it as code into every filter. Every `GIT_*` variable is
@@ -330,12 +332,15 @@ dropped before any child runs, and no child reads a global or system git config 
 
 Read as given: `T3_PI_PROFILES` (names fewer profiles), `T3_PI_BUILTIN_RELAY`,
 `T3_PI_MAX_BACKUPS`, `HOME`, `T3CODE_HOME`, `CLAUDE_CONFIG_DIR`, `TMPDIR`, `HIMMEL_TMP_ROOT`
-(where instance temp folders go) and `HANDOVER_DIR` (the context-defaults switch; unset, it is the
-`handovers` of the git checkout that holds the primary tree, not of the caller's folder; a release
-install does not read its own, and outside any checkout the window is off).
+(where instance temp folders go) and `HANDOVER_DIR` (the context-defaults switch; see "Where the
+compaction limit's switch is read"). The thread list also reads `T3_SEND_BIN`, `T3_SEND_PROJECT`,
+`T3_USERDATA`, `T3_PROC`, `T3_ACP_MCP_NODE`, `T3_ACP_MCP_ENTRYPOINT`, `T3_LIST_SHOW_TIMEOUT` and
+`THREAD_LIST_SHOW_JOBS`; its `--working` answer, the only one this script asks for, uses none of them
+and takes the userdata folder from `--settings-file`.
 
-An account that moved its Codex home or its himmel config folder gets rc 2 from this script, so
-the `t3_providers` step cannot run there.
+An account that moved its Codex home, its himmel config folder or its himmelctl cache folder, or that
+selects its profile with `HIMMEL_PROFILE`, gets rc 2 from this script, so the `t3_providers` step
+cannot run there.
 
 Not covered: a caller that edits the code it runs, or sets a variable that makes bash, node or the
 loader run other code (`PATH`, `NODE_OPTIONS`, `BASH_ENV`).
@@ -396,15 +401,19 @@ step, and the next update tries again.
 
 The 400K compaction limit (`CLAUDE_CODE_AUTO_COMPACT_WINDOW`) is off while `.context-defaults-off` lies in the
 handover folder. A run from cron does not have `HANDOVER_DIR` in its environment, so the script loads it from the
-himmel configuration or `.env` first, from its own checkout, whatever the current folder is.
+himmel configuration or `.env` first, from the primary checkout, whatever the current folder is. A
+relative `HANDOVER_DIR` is read from the primary checkout too.
 
 - The folder is known when `HANDOVER_DIR` names an existing folder.
-- With no `HANDOVER_DIR`, the repo's own `handovers/` counts only when somebody recorded that choice: an empty
+- With no `HANDOVER_DIR`, the primary checkout's own `handovers/` counts only when somebody recorded that choice: an empty
   `HANDOVER_DIR=` line in `.env` (`/handover-setup`, inline) or `handover.mode` `inline` in the installer's saved
   answers. The folder must exist, and no `settings.json` of Claude may name another `HANDOVER_DIR` or be
   unreadable: neither the one in `~/.claude` nor the one in `CLAUDE_CONFIG_DIR`.
 - In every other case the folder is not known. The script says so, and the limit stays in every profile as it is:
   neither added nor removed.
+- A release install with no `.git` is different with no `HANDOVER_DIR`: its own `handovers/` must exist for
+  the recorded choice to count, but the switch is then looked for in the `handovers/` of a git checkout that
+  holds the tree, not in its own. With no such folder the limit is off.
 
 ## Test
 
