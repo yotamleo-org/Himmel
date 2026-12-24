@@ -113,7 +113,9 @@ class World:
         return write(os.path.join(self.tickets, f'{K.upper()}-{number}.md'), text)
 
     def list_root(self, config, name, root):
-        with open(write(os.path.join(self.home, '.config', *config, name)), 'a') as f:
+        path = os.path.join(self.home, '.config', *config, name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'a') as f:
             f.write(f'# made up\n{root}\n')
 
     def worktree(self, name, root=None, main=None):
