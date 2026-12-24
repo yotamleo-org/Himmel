@@ -27,9 +27,11 @@ Python:   taken, left = select('numbers', ['2026-12-20', '2026-12-22']); print(r
           Call still_ok(session id, files) directly before you open a session: it reads the marks again.
 Command:  python3 -I scripts/lib/session_pick.py --use numbers --from DAY --to DAY [--main-checkout] [--files OUT]
           Prints the report, which holds numbers only. --files writes the paths of the files that may be opened, one per line, into a new
-          file that only you can read. Exit 0, or 2 when no session may be opened at all: the reason stands on stderr.
+          file that only you can read. Beside it a file <OUT>.<random letters> can stay behind when it cannot be deleted.
+          Exit 0, or 2 when no session may be opened at all: the reason stands on stderr.
 """
 import argparse
+import contextlib
 import importlib.util
 import os
 import re
@@ -421,7 +423,8 @@ def write_new(out, taken):
     except OSError:
         raise Stop('the list could not be written in full, its name is taken, or the drive gives no file a second name') from None
     finally:
-        os.unlink(mine)
+        with contextlib.suppress(OSError):
+            os.unlink(mine)
 
 
 class Parser(argparse.ArgumentParser):
