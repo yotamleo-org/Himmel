@@ -9,7 +9,7 @@ fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
 cd "${EVIDENCE_REPO:-.}" || fail "no checkout"
 
 echo "1. node --test the judge disposition row"
-out="$(node --test --test-name-pattern='asks the route verifier for the branch-scoped API judge GO' scripts/cr/coderabbit-local.test.mjs 2>&1)"
+out="$(node --test --test-reporter=spec --test-name-pattern='asks the route verifier for the branch-scoped API judge GO' scripts/cr/coderabbit-local.test.mjs 2>&1)"
 rc=$?
 printf '%s\n' "$out" | grep -E '^(✔|✖) the judge disposition'
 echo "   exit $rc"

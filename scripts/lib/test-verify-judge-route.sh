@@ -214,12 +214,12 @@ disp() {
         --model gemini-4-carbon --provider gemini --effort high --repo "${DREPO:-$NWO}" --bound-from branch/judge.md --branch-disposition true 2>&1 )
 }
 out=$(DREPO=github.com/nobody/other disp); check 'the disposition refuses another repo' "$?" 2
-has 'other repo reason' "$out" 'repo or PR does not match'
+has 'other repo reason' "$out" 'origin does not match its launch record'
 out=$(DBRANCH=feat/gemini-work disp); check 'the disposition refuses another branch' "$?" 2
 has 'other branch reason' "$out" 'branch'
 cp "$src" "$TMP/src.bak"; echo x >> "$src"
 out=$(disp); check 'the disposition refuses an edited verdict' "$?" 2
-has 'edited verdict reason' "$out" 'digest'
+has 'edited verdict reason' "$out" 'recorded is missing or was changed'
 cp "$TMP/src.bak" "$src"
 cp "$LOGS/judge-question-branch.txt" "$TMP/q.bak"; echo x >> "$LOGS/judge-question-branch.txt"
 out=$(disp); check 'the disposition refuses an edited question' "$?" 2
@@ -227,7 +227,7 @@ has 'edited question reason' "$out" 'question is missing or was changed'
 cp "$TMP/q.bak" "$LOGS/judge-question-branch.txt"
 sign_record "${v2/scope=branch pr=- head=$SHA branch=feat\/codex-work base=main/scope=pr pr=201 head=$SHA branch=feat\/codex-work base=-}" 2
 out=$(disp); check 'the disposition refuses a PR-scoped record' "$?" 2
-has 'PR-scoped reason' "$out" 'repo or PR does not match'
+has 'PR-scoped reason' "$out" 'artifact pr does not match its launch record'
 sign_record "$v2" 2
 out=$(disp); check 'the restored branch record verifies' "$?" 0
 out=$(cd "$FX" && node "$VERIFY" --bind-check "$ROUTE" "$SHA" 201 "$NWO" feat/codex-work main "$src")
@@ -390,6 +390,7 @@ has "26b. names bound-from" "$out" "bound-from"
 out="$(route_check "$PSNAP")"; rc=$?
 check "27. without the disposition mode it stays refused" "$rc" 2
 printf 'VETO-FIXTURE: rule.\n' > "$TMP/qveto.md"
+rm -f "$LOGS/api-judge-prepr.log"
 VPREPR="$(mk_route "$SHA")"
 out="$(cd "$FX" && PATH="$TMP/bin:$PATH" bash "$JUDGE_CALL" --qid prepr-veto --base main --head "$SHA" --question-file "$TMP/qveto.md" \
     --model gemini-4-carbon --max-budget-usd 0.10 --effort high --branch feat/codex-work --route-id "$VPREPR" 2>&1)"; rc=$?
