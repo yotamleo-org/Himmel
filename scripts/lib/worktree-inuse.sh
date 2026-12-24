@@ -330,6 +330,9 @@ for tid, payload in rows:
     record = json.loads(payload)
     if not isinstance(record, dict) or "worktreePath" not in record:
         sys.exit(1)
+    folder = record["worktreePath"]
+    if folder not in (None, "") and not (isinstance(folder, str) and folder.startswith("/") and "\n" not in folder):
+        sys.exit(1)
     for text in texts(record):
         if text.startswith("/") and "\n" not in text:
             print("%s\t%s" % (tid, os.path.realpath(text)))
