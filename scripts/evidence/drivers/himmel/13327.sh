@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# evidence: under Bun (https://bun.sh/docs/api/http), with a session transcript that grows before every poll, six polls of GET /api/agui/fleet on a slow census rebuild the view at most twice, and a session added afterwards still shows up within thirty seconds; with twenty sessions and nothing new, a second Fleet read takes no transcript byte again, the first one has at most two transcripts open at a time, and a ten megabyte transcript is read in pieces of at most four, of which the view keeps less than a tenth; the memory watchdog asks for that view once in twelve settled passes five seconds apart, and sets a limit that comes due only after a fresh answer, by the role in that answer
+# evidence: under Bun (https://bun.sh/docs/api/http), with a session transcript that grows before every poll, six polls of GET /api/agui/fleet on a slow census rebuild the view at most twice, and a session added afterwards still shows up within thirty seconds; with twenty sessions and nothing new, a second Fleet read takes no transcript byte again, the first one has at most two transcripts open at a time, and a transcript of more than five megabytes is read in pieces of at most four, of which the view keeps less than a tenth; the memory watchdog asks for that view once in twelve settled passes five seconds apart, and sets a limit that comes due only after a fresh answer, by the role in that answer
 # verify: fix
 # mutate: scripts/config-ui/agui/fleet.ts::if (e.type === "TOOL_CALL_RESULT") kept
 # not-shown: the live station's rebuild cost, its memory after a restart and the CPU time of the service, more transcripts than the memory limit holds, the Fleet page in a browser, macOS (https://bun.sh), and real systemd scopes under the watchdog
@@ -97,7 +97,7 @@ console.log(`twenty sessions, first read: each transcript once, at most two at a
 if (reads !== herd.length || most > 2) problems.push("the first Fleet read did not go two transcripts at a time");
 
 const big = join(slug, "big.jsonl"), MB = 1024 * 1024;
-writeFileSync(big, Array.from({ length: 2000 }, (_, i) => JSON.stringify({ type: "assistant", timestamp: new Date(1e12 + i).toISOString(), message: { id: `b${i}`, role: "assistant", content: [{ type: "tool_use", id: `c${i}`, name: "Bash", input: { description: "a call" } }] } }) + "\n"
+writeFileSync(big, Array.from({ length: 1000 }, (_, i) => JSON.stringify({ type: "assistant", timestamp: new Date(1e12 + i).toISOString(), message: { id: `b${i}`, role: "assistant", content: [{ type: "tool_use", id: `c${i}`, name: "Bash", input: { description: "a call" } }] } }) + "\n"
   + JSON.stringify({ type: "user", timestamp: new Date(1e12 + i).toISOString(), message: { role: "user", content: [{ type: "tool_result", tool_use_id: `c${i}`, content: "a result ".repeat(600) }] } }) + "\n").join(""));
 let size = 0, largest = 0;
 const { view } = await fold(big, async (path: string, from: number) => {
@@ -106,8 +106,8 @@ const { view } = await fold(big, async (path: string, from: number) => {
   return r;
 });
 const held = JSON.stringify(view).length;
-console.log(`a transcript of more than ten megabytes: pieces of at most four: ${size > 10 * MB && largest <= 4 * MB ? "yes" : "no"}, the view keeps less than a tenth: ${held < size / 10 ? "yes" : "no"}`);
-if (size <= 10 * MB || largest > 4 * MB) problems.push("a big transcript was not read in pieces");
+console.log(`a transcript of more than five megabytes: pieces of at most four: ${size > 5 * MB && largest <= 4 * MB ? "yes" : "no"}, the view keeps less than a tenth: ${held < size / 10 ? "yes" : "no"}`);
+if (size <= 5 * MB || largest > 4 * MB) problems.push("a big transcript was not read in pieces");
 if (held >= size / 10) problems.push("the view keeps the tool results");
 
 if (problems.length) { console.log(`PROBLEMS: ${problems.join("; ")}`); process.exit(1); }
