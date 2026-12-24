@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# verify: feature
+# verify: fix
 # evidence: worktree.sh prune keeps a merged worktree that a T3 thread neither settled nor archived has, or that holds ignored files somebody may need, and still removes a merged worktree with neither.
 # mutate: scripts/lib/worktree-inuse.sh::case "$path/" in "$real"/*) WORKTREE_KEEP_REASON="owned by T3 thread $tid"; return 0 ;; esac
 set -u
