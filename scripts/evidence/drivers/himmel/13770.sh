@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# evidence: the real tmp-reap-cadence.sh arm leaves a crontab whose temp cleanup line is commented out byte for byte as it was, exits 2 with a line saying it is paused, and status says paused.
+# evidence: the real tmp-reap-cadence.sh arm leaves a crontab whose temp cleanup line is commented out byte for byte as it was, exits 2 with a line saying it is paused, and status says paused (crontab and disk-check stand-ins answer; not shown: the full update around this step, macOS).
+# verify: fix
 # mutate: scripts/luna/tmp-reap-cadence.sh::paused() { [
-# not-shown: the system cron daemon and a real disk check (file-backed crontab and stat stand-ins answer), the full update around this step, macOS
 set -u
 
 repo="$PWD"
