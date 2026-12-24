@@ -50,17 +50,15 @@ test("fresh telemetry preserves legacy tool rows, avoids the worker, and falls b
     expect(imported.status).toBe(0);
     const scans = t3ToolScans();
     const ordered = (values: unknown[] | null) => values?.map(v => JSON.stringify(v)).sort();
-    const marked = (by: number) => expected!.map((r) => ({ ...r, n: r.n + by }));
+    db.exec("INSERT INTO orchestration_v2_projection_turn_items SELECT 'k',thread_id,run_id,provider_thread_id,3,type,status,updated_at,payload_json FROM orchestration_v2_projection_turn_items WHERE turn_item_id='j'");
+    expect(ordered(readT3ToolRows(env))).not.toEqual(ordered(expected));
     for (let n = 1; n <= 5; n++) {
       const dir = join(root, `cold-${n}`);
       mkdirSync(dir, { mode: 0o700 });
       const dest = join(dir, "himmel-telemetry.db");
       copyFileSync(join(env.HIMMEL_TELEMETRY_DB_DIR, "himmel-telemetry.db"), dest);
       chmodSync(dest, 0o600);
-      const store = new Database(dest);
-      store.exec(`UPDATE t3_thread_tool_rollups SET live_n = live_n + ${n}`);
-      store.close();
-      expect(ordered(await readT3ToolRowsAsync({ ...env, HIMMEL_TELEMETRY_DB_DIR: dir }))).toEqual(ordered(marked(n)));
+      expect(ordered(await readT3ToolRowsAsync({ ...env, HIMMEL_TELEMETRY_DB_DIR: dir }))).toEqual(ordered(expected));
     }
     expect(t3ToolScans()).toBe(scans);
     expect(ordered(await readT3ToolRowsAsync(env))).toEqual(ordered(expected));
