@@ -444,7 +444,7 @@ def own_dir_filter(files, text):
     kept, dropping = [], False
     for ln in text.splitlines(True):
         own = any(own_path(s) for s in re.findall(r"\[src=([^\s\]]+)", ln))
-        if re.match(r"NODE .*\[src=|EDGE .*--> ", ln):
+        if re.match(r"NODE .*\[src=|EDGE .+ --\S* \[[^\]]*\]--> ", ln):
             dropping = own
         if not (dropping or own):
             kept.append(ln)
