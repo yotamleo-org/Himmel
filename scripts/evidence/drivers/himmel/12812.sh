@@ -46,7 +46,7 @@ echo "three signed NO-GOs on scripts/x.sh are recorded for PR 501"
 
 printf 'Is scripts/x.sh sound?\n' > "$base/q.md"
 call=(scripts/api-lane/judge-call.sh --qid n4 --pr 501 --head "$(printf '4%.0s' {1..40})" --question-file "$base/q.md"
-    --model claude-opus-5-5 --max-budget-usd 0.10)
+    --model opus --max-budget-usd 0.10)
 out="$(run "${call[@]}" 2>&1)"; rc=$?
 echo "   fourth call: exit $rc, $(printf '%s\n' "$out" | grep -o 'JUDGE-REPEAT-ALERT.*' | head -n 1 | cut -c1-120)"
 { [ "$rc" -eq 2 ] && grep -q JUDGE-REPEAT-ALERT <<< "$out"; } || fail "the fourth call was not stopped by the repeat alert"
