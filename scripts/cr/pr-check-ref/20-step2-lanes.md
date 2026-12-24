@@ -22,7 +22,7 @@
 
    Treat any `[ACCURACY|DEAD-LINK|STALE|EXAMPLE]` finding as a blocking Critical for the step 5/6 decision (`[CONSISTENCY]` is Important).
 
-   **The lane's cross-model critic path lives in `scripts/cr/docs-audit-panel.sh`** (arguments, streams, `CR_PROFILE=none` precedence and exit codes: its header, `:1-62`). Findings go to stdout and the `panel-availability:` lines to stderr; step 4.5 reads those rows off stderr. Exit 7 aborts and never degrades to claude-only. Substitute step 0's printed `head=` and `branch=` literals:
+   **The lane's cross-model critic path lives in `scripts/cr/docs-audit-panel.sh`** (arguments, streams, `CR_PROFILE=none` precedence and exit codes: its header, `:1-69`). Findings go to stdout and the `panel-availability:` lines to stderr; step 4.5 reads those rows off stderr. **Its runs are counted rounds, as at step 3.0:** the same `review-round.sh` counter, three-round cap, increment review on a later round (printed as `docs-audit: ...` on stderr), one delta round past the cap, give-back of a round that reviewed nothing, and `review-round.sh judge-go` afterwards (`30-step3-panel.md`); it runs only on the branch checked out in this directory. Exit 7 aborts and never degrades to claude-only; exit 8 (cap or scope-growth breaker) and exit 10 (REPEAT-STOP) review nothing and go to the chief. Substitute step 0's printed `head=` and `branch=` literals:
    ```bash
    bash "<himmel_dir>/scripts/cr/docs-audit-panel.sh" --head <head> --branch '<branch>'
    ```

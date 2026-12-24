@@ -45,6 +45,7 @@ root="$tmp/root"
 mkdir -p "$root/scripts/cr" "$root/scripts/lib" "$root/scripts/guardrails"
 cp "$SUT_SRC" "$root/scripts/cr/docs-audit-panel.sh"
 cp "$DIR/anchor-handoff.sh" "$DIR/base-resolver.sh" "$root/scripts/cr/"
+printf '#!/usr/bin/env bash\ncase "$*" in start*) echo 1 ;; *--unanswered*) exit 8 ;; abort*) echo "0 none" ;; esac\n' > "$root/scripts/cr/review-round.sh"
 cp "$DIR/../lib/load-dotenv.sh" "$DIR/../lib/chokepoint-seam-guard.sh" "$root/scripts/lib/"
 cp "$DIR/../guardrails/lib.sh" "$root/scripts/guardrails/lib.sh"
 SUT="$root/scripts/cr/docs-audit-panel.sh"
@@ -115,7 +116,8 @@ export STUB_OUT="[docsaudit-1] some finding" STUB_ERR="panel-availability: fake 
 rc=$(run_sut --head "$head_feat" --branch feat)
 check "$rc" "0" "T3 rc"
 check "$(cat "$stdout_file")" "[docsaudit-1] some finding" "T3 stdout carries the findings"
-check "$(cat "$stderr_file")" "panel-availability: fake ok" "T3 stderr carries the availability line"
+check "$(cat "$stderr_file")" "docs-audit: round 1 of 3 on feat
+panel-availability: fake ok" "T3 stderr carries the round and the availability line"
 [ -e "$STUB_MARKER" ] || { echo "FAIL: T3 the critic must run with the policy unset"; fail=1; }
 
 set_policy 0
@@ -250,10 +252,12 @@ export STUB_RC=7 STUB_OUT="should-be-discarded" STUB_ERR="panel-availability: fa
 rc=$(run_sut --head "$head_feat" --branch feat)
 check "$rc" "7" "T6 rc"
 check "$(cat "$stdout_file")" "" "T6 stdout"
-expect_abort="/pr-check ABORT - docs-audit critic-panel.sh exit 7: the checkout moved since
+expect_abort="docs-audit: round 1 of 3 on feat
+/pr-check ABORT - docs-audit critic-panel.sh exit 7: the checkout moved since
 step 1, or the captured diff base is not on the base branch's history, so the
 review inputs no longer match the branch/SHA/base the ledger would stamp. Nothing
-was reviewed and nothing was recorded. Re-run /pr-check from step 1."
+was reviewed and nothing was recorded. Re-run /pr-check from step 1.
+docs-audit-panel: the aborted round was given back (round, reviewed head: 0 none)"
 check "$(cat "$stderr_file")" "$expect_abort" "T6 stderr exact ABORT block"
 [ -e "$STUB_MARKER" ] || { echo "FAIL: T6 stub was never invoked"; fail=1; }
 
@@ -356,7 +360,8 @@ export STUB_RC=0 STUB_OUT="[docsaudit-1] some finding" STUB_ERR="panel-availabil
 rc=$(run_sut --head "$head_feat" --branch feat)
 check "$rc" "0" "T8 rc"
 check "$(cat "$stdout_file")" "[docsaudit-1] some finding" "T8 stdout carries the findings"
-check "$(cat "$stderr_file")" "panel-availability: fake ok" "T8 stderr carries the availability line"
+check "$(cat "$stderr_file")" "docs-audit: round 1 of 3 on feat
+panel-availability: fake ok" "T8 stderr carries the round and the availability line"
 not_contains "$(cat "$stdout_file")" "panel-availability" "T8 stdout must not carry the availability line"
 not_contains "$(cat "$stderr_file")" "docsaudit-1" "T8 stderr must not carry the findings"
 [ -e "$STUB_MARKER" ] || { echo "FAIL: T8 stub was never invoked"; fail=1; }
@@ -392,5 +397,213 @@ else
 fi
 
 unset STUB_RC STUB_OUT STUB_ERR CR_REQUIRE_CROSS_MODEL CR_PROFILE 2>/dev/null || true
+
+fx="$tmp/fx"
+mkdir -p "$fx/scripts/cr" "$fx/scripts/lib" "$fx/scripts/guardrails" "$fx/scripts/handover/chief-kit" "$tmp/gh-bin"
+find "$DIR" -maxdepth 1 -type f ! -name 'test-*' ! -name critic-panel.sh -exec cp {} "$fx/scripts/cr/" \;
+find "$DIR/../lib" -maxdepth 1 -type f ! -name 'test-*' -exec cp {} "$fx/scripts/lib/" \;
+cp "$DIR/../guardrails/lib.sh" "$fx/scripts/guardrails/lib.sh"
+cp "$DIR/../chokepoints.json" "$fx/scripts/chokepoints.json"
+cp "$DIR/../handover/chief-kit/write-verdict.sh" "$DIR/../handover/chief-kit/delta-class.sh" "$fx/scripts/handover/chief-kit/"
+git -C "$fx" -c init.defaultBranch=main init -q --separate-git-dir="$tmp/fx.git"
+# shellcheck source=../lib/himmel-tmp.sh
+# shellcheck disable=SC1091
+. "$DIR/../lib/himmel-tmp.sh"
+jroot="$(himmel_judge_scratch_root)" || exit 1
+mkdir -p "$jroot" && chmod 700 "$jroot" || exit 1
+jev="$(mktemp -d "$jroot/docs-audit-panel.XXXXXX")" || exit 1
+trap 'rm -rf "$tmp" "$jev"' EXIT
+
+cat > "$fx/scripts/cr/critic-panel.sh" <<'PANELEOF'
+#!/usr/bin/env bash
+if [ -n "${STUB_STDIN:-}" ]; then cat > "$STUB_STDIN"; else cat >/dev/null; fi
+b="" h="" prev=""
+for a in "$@"; do
+    case "$prev" in
+        --branch) b="$a" ;;
+        --head) h="$a" ;;
+        --context-file) [ -z "${STUB_CTX:-}" ] || cp "$a" "$STUB_CTX" ;;
+    esac
+    prev="$a"
+done
+printf '%s\n' "${CR_REVIEW_ROUND:-none}" >> "$STUB_CALLS"
+row() { CR_LEDGER="$(git rev-parse --git-common-dir)/cr-critic-scores.jsonl" bash "$(dirname "$0")/ledger-append.sh" avail --branch "$b" --head "$h" --model codex --status "$@" >/dev/null 2>&1; }
+case "${STUB_MODE:-ok}" in
+    ok) row ok; echo "panel-availability: codex ok" >&2 ;;
+    finding) row ok; echo "panel-availability: codex ok" >&2
+        CR_LEDGER="$(git rev-parse --git-common-dir)/cr-critic-scores.jsonl" bash "$(dirname "$0")/ledger-append.sh" finding --branch "$b" --head "$h" --model codex --id codex-1 --severity imp --file delta.md --line 1 >/dev/null 2>&1 ;;
+    pin) exit 7 ;;
+    down) row unavailable --reason timeout; echo "panel-availability: codex unavailable (rc=1) reason=timeout" >&2; exit 1 ;;
+    quiet) row unavailable --reason timeout; echo "panel-availability: codex unavailable (rc=1) reason=timeout" >&2 ;;
+    nobody) echo "panel-availability: codex unavailable (not started) reason=same-family-skipped" >&2; exit 9 ;;
+    lost) exit 5 ;;
+esac
+PANELEOF
+export STUB_CALLS="$tmp/panel-calls"
+
+cat > "$tmp/gh-bin/gh" <<'GHEOF'
+#!/usr/bin/env bash
+if [ "${1:-}" = api ]; then
+    case "${2:-}" in
+        'repos/{owner}/{repo}') printf 'main\n'; exit 0 ;;
+        'repos/{owner}/{repo}/compare/'*) printf 'ahead\n'; exit 0 ;;
+        --paginate) exit 0 ;;
+    esac
+fi
+if [ "${1:-}" = pr ] && [ "${2:-}" = list ]; then
+    for a in "$@"; do [ "$a" != number ] || { echo 1; exit 0; }; done
+    exit 0
+fi
+printf 'unexpected gh: %s\n' "$*" >&2
+exit 1
+GHEOF
+chmod +x "$tmp/gh-bin/gh"
+for tool in node jq; do ln -s "$(command -v "$tool")" "$tmp/gh-bin/$tool"; done
+
+export HIMMEL_VERDICT_MODEL=claude-opus-5-5 HIMMEL_VERDICT_EFFORT=high HIMMEL_SECRETS_KEYRING=off
+export HANDOVER_DIR="$tmp/handover" USER_SLUG=tuser
+unset HIMMEL_REPO CR_LEDGER CR_PROFILE CR_REQUIRE_CROSS_MODEL GH_TOKEN GITHUB_TOKEN CLAUDECODE 2>/dev/null || true
+set_policy ""
+mkdir -p "$HANDOVER_DIR" "$HOME/.config/himmel"
+printf '%064d\n' 7 > "$HOME/.config/himmel/go-hmac.key"
+chmod 600 "$HOME/.config/himmel/go-hmac.key"
+
+work="$tmp/round work"
+git init -q -b main "$work"
+git -C "$work" config user.email t@t
+git -C "$work" config user.name t
+git -C "$work" config commit.gpgsign false
+echo base > "$work/README.md"
+git -C "$work" add README.md
+git -C "$work" commit -q -m init
+git init -q --bare "$tmp/round-origin.git"
+git -C "$work" remote add origin "$tmp/round-origin.git"
+git -C "$work" push -q origin main
+
+docs_commit() {
+    printf '%s\n' "$1" >> "$work/$2"
+    git -C "$work" add -A
+    git -C "$work" commit -q -m "$1"
+    head_now="$(git -C "$work" rev-parse HEAD)"
+}
+docs_branch() {
+    rb="$1"
+    git -C "$work" checkout -q -b "$rb" main
+    docs_commit "$rb one" "$(basename "$rb").md"
+}
+panel() {
+    ( cd "$work" && PATH="$tmp/gh-bin:$SAFE_PATH" STUB_MODE="${1:-ok}" bash "$fx/scripts/cr/docs-audit-panel.sh" --head "$head_now" --branch "$rb" ) >"$stdout_file" 2>"$stderr_file"
+    rc=$?
+}
+rounds() { cat "$work/.git/cr-review-rounds/$rb.round" 2>/dev/null || echo 0; }
+calls() { if [ -f "$STUB_CALLS" ]; then wc -l < "$STUB_CALLS" | tr -d ' '; else echo 0; fi; }
+rr() { ( cd "$work" && PATH="$tmp/gh-bin:$SAFE_PATH" bash "$fx/scripts/cr/review-round.sh" "$@" ) >"$stdout_file" 2>"$stderr_file"; rc=$?; }
+
+docs_branch docs/count
+panel
+check "$rc" "0" "R-a rc"
+check "$(rounds)" "1" "R-a one panel run counts one round"
+check "$(tail -n 1 "$STUB_CALLS")" "1" "R-a the panel is told the round"
+contains "$(cat "$stderr_file")" "docs-audit: round 1 of 3 on docs/count" "R-a names the round"
+panel
+check "$(rounds)" "1" "R-a a second run at the same head reuses the round"
+
+rr judge-go --branch "$rb" --head "$head_now"
+check "$rc" "1" "R-c control: below the cap the judge GO is refused"
+contains "$(cat "$stderr_file")" "has run 1 of 3 full rounds" "R-c control names the count"
+
+docs_commit "count two" two.md
+export STUB_STDIN="$tmp/inc-diff" STUB_CTX="$tmp/inc-ctx"
+panel
+check "$rc" "0" "R-b round 2 rc"
+check "$(rounds)" "2" "R-b round 2 counted"
+contains "$(cat "$tmp/inc-diff" 2>/dev/null)" "+count two" "R-b round 2 reviews the new lines"
+not_contains "$(cat "$tmp/inc-diff" 2>/dev/null)" "+docs/count one" "R-b round 2 reviews only the increment"
+contains "$(cat "$tmp/inc-ctx" 2>/dev/null)" "+docs/count one" "R-b round 2 carries the whole branch as context"
+contains "$(cat "$tmp/inc-ctx" 2>/dev/null)" '{"range":["count.md",1,1]}' "R-b the context names the citable lines"
+unset STUB_STDIN STUB_CTX
+docs_commit "count three" three.md
+panel
+check "$(rounds)" "3" "R-b round 3 counted"
+docs_commit "count four" four.md
+before="$(calls)"
+panel
+check "$rc" "8" "R-b a fourth round is refused"
+contains "$(cat "$stderr_file")" "new product work after three rounds" "R-b review-round's own refusal reaches the caller"
+contains "$(cat "$stderr_file")" "the three-round /pr-check cap refused another round on docs/count (see the reason above). Nothing was reviewed." "R-b the words of a code branch"
+check "$(calls)" "$before" "R-b the panel is not run past the cap"
+
+ev="$jev/ruling.md"
+echo ruling > "$ev"
+( cd "$work" && PATH="$tmp/gh-bin:$SAFE_PATH" env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_RELAY CLAUDE_CODE_SESSION_ID=judge-sess \
+    bash "$fx/scripts/handover/chief-kit/write-verdict.sh" docsj1 GO "$head_now" --pr 1 --evidence-file "$ev" ) >/dev/null 2>"$stderr_file" \
+    || { echo "FAIL: R-c fixture verdict: $(cat "$stderr_file")"; fail=1; }
+rr judge-go --branch "$rb" --head "$head_now"
+check "$rc" "0" "R-c after the cap a judge GO at the head is accepted"
+contains "$(cat "$stdout_file")" "docsj1/" "R-c names the record"
+
+docs_branch docs/pin
+panel pin
+check "$rc" "7" "R-d pin mismatch still aborts"
+check "$(rounds)" "0" "R-d a panel that read nothing counts no round"
+contains "$(cat "$stderr_file")" "the aborted round was given back" "R-d says it was given back"
+
+docs_branch docs/outage
+panel down
+check "$rc" "0" "R-d outage degrades"
+check "$(rounds)" "0" "R-d no critic answered: no round counted"
+contains "$(cat "$stderr_file")" "no external critic answered" "R-d says why"
+docs_branch docs/quiet
+panel quiet
+check "$(rounds)" "0" "R-d a panel that exits 0 with no answer counts no round"
+
+docs_branch docs/nobody
+panel nobody
+check "$rc" "0" "R-d no cross-family critic degrades"
+check "$(rounds)" "0" "R-d no critic dispatched: no round counted"
+contains "$(cat "$stderr_file")" "no cross-family critic was dispatched" "R-d says none was dispatched"
+
+docs_branch docs/lost
+panel lost
+check "$rc" "5" "R-d a panel that cannot record still aborts"
+check "$(rounds)" "1" "R-d exit 5 keeps the round, as on a code branch"
+[ ! -e "$work/.git/cr-review-rounds/$rb.start.bak" ] || { echo "FAIL: R-d the counted round was not settled"; fail=1; }
+
+docs_branch docs/detached
+git -C "$work" checkout -q --detach
+before="$(calls)"
+panel
+check "$rc" "2" "R-d a branch that is not checked out is refused"
+check "$(calls)" "$before" "R-d no panel without a counted round"
+
+docs_branch docs/delta
+panel
+docs_commit "delta two" delta-two.md
+panel
+docs_commit "delta three" delta.md
+reviewed="$head_now"
+panel finding
+docs_commit "delta four" delta-four.md
+panel
+check "$rc" "0" "R-b past the cap a finding at the reviewed head buys a delta round"
+contains "$(cat "$stderr_file")" "docs-audit: delta round 4 on docs/delta (from $reviewed) - blocking set: Critical or escape-class only" "R-b names the delta round"
+
+docs_branch docs/carry
+panel
+git -C "$work" checkout -q main
+docs_commit "base moves" base-moves.md
+git -C "$work" push -q origin main
+git -C "$work" checkout -q "$rb"
+git -C "$work" merge -q --no-edit main >/dev/null
+head_now="$(git -C "$work" rev-parse HEAD)"
+before="$(calls)"
+panel
+check "$rc" "0" "R-b a clean merge of the base is carried"
+contains "$(cat "$stderr_file")" "docs-audit: round 1 carried on docs/carry" "R-b says it was carried"
+check "$(calls)|$(rounds)" "$before|1" "R-b no panel and no new round on a carried head"
+
+docs_branch feat/code
+rr start --branch "$rb" --head "$head_now" --base-sha "$(git -C "$work" rev-parse main)"
+check "$(cat "$stdout_file")|$(rounds)" "1|1" "R-e control: a code branch counts as before"
 
 [ "$fail" -eq 0 ] && echo "PASS test-docs-audit-panel" || exit 1
