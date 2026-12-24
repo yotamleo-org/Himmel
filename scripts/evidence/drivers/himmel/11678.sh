@@ -6,6 +6,7 @@ set -u
 # not-shown: the real chief fleet sidecar and the real worker spawn, replaced by a fixture sidecar and a sleeping child process read through procfs (https://en.wikipedia.org/wiki/Procfs).
 
 fail() { echo "EVIDENCE-CLAIM fails: $1"; exit 1; }
+show() { printf '%s\n' "${1//"$w"/scratch}" | sed -E 's|[^ ]*/[^ ]*|(path)|g'; }
 
 [ -r /proc/self/stat ] || fail "needs procfs to read a live owner identity"
 ROOT="${EVIDENCE_REPO:-$(pwd)}"
@@ -32,18 +33,20 @@ PY
 
 held() { python3 -I "$ROOT/scripts/lib/fleet_runtime.py" key-held "$1" --bucket "$w"; }
 
-out="$(held "$key")"
+out="$(held "$key" 2>&1)"
 rc=$?
+[ "$rc" = 0 ] || show "$out"
 [ "$rc" = 0 ] || fail "a live owner did not hold the key (rc=$rc)"
 case "$out" in *"\"pid\": $child"*) ;; *) fail "the holder line did not name the owner pid" ;; esac
 echo "live owner: held"
 
 ln -s "$w" "$w.link" || fail "could not link the bucket"
 for bucket in "$w.link" "${w##*/}"; do
-    out="$(cd "${w%/*}" && python3 -I "$ROOT/scripts/lib/fleet_runtime.py" key-held "$key" --bucket "$bucket")"
+    out="$(cd "${w%/*}" && python3 -I "$ROOT/scripts/lib/fleet_runtime.py" key-held "$key" --bucket "$bucket" 2>&1)"
     rc=$?
-    [ "$rc" = 0 ] || fail "a live owner did not hold the key through --bucket $bucket (rc=$rc)"
-    case "$out" in *"\"pid\": $child"*) ;; *) fail "the holder line did not name the owner pid through --bucket $bucket" ;; esac
+    [ "$rc" = 0 ] || show "$out"
+    [ "$rc" = 0 ] || fail "a live owner did not hold the key through --bucket $(show "$bucket") (rc=$rc)"
+    case "$out" in *"\"pid\": $child"*) ;; *) fail "the holder line did not name the owner pid through --bucket $(show "$bucket")" ;; esac
 done
 echo "linked and relative bucket: held"
 
