@@ -24,7 +24,10 @@ launch() {
 }
 
 why='the diff touches the CR scorer and needs the deeper model'
-while read -r kind profile model effort; do
+while read -r kind profile; do
+    route=$(node "$root/scripts/lanes/route.mjs" ask --kind "$kind" --no-lanes </dev/null) || fail "no route for $kind"
+    model=$(jq -er .model <<<"$route") || fail "the $kind route names no model"
+    effort=$(jq -er .effort <<<"$route") || fail "the $kind route names no effort"
     for inst in claudeAgent ''; do
         launch "$kind" "$inst" "$model" "$effort" "$why"
         [ "$rc" = 2 ] || fail "$kind on ${inst:-no instance} was not refused (exit $rc)"
@@ -39,11 +42,11 @@ while read -r kind profile model effort; do
     [ "$rc" = 0 ] || fail "$kind on $profile was refused (exit $rc)"
     echo "$kind on $profile: allowed"
 done <<'EOF'
-build claudeAgent_worker-impl claude-sonnet-5-5 high
-spec claudeAgent_worker-docs claude-opus-5-5 high
-judge claudeAgent_console-judge claude-opus-5-5 high
-audit claudeAgent_auditor claude-opus-5-5 high
-critic-plan claudeAgent_lane-review claude-sonnet-5-5 high
+build claudeAgent_worker-impl
+spec claudeAgent_worker-docs
+judge claudeAgent_console-judge
+audit claudeAgent_auditor
+critic-plan claudeAgent_lane-review
 EOF
 
 echo "EVIDENCE-CLAIM holds"
