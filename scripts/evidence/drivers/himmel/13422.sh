@@ -19,10 +19,10 @@ head="$(printf '%040d' 1)"
 long="$(awk 'BEGIN { for (i = 0; i < 4000; i++) printf "Evidence line %04d, long enough to make the record far larger than any pipe holds.\n", i }')"
 [ "${#long}" -gt 300000 ] || setup "the long text is too short"
 record() {
-    local f="$w/v/q/$1.md" mac
-    printf '## Verdict\n\n%s\n\nbranch: feat/%s\n\n%s\n' "$2" "$1" "$3" > "$f" || setup "cannot write $1"
-    mac="$(go_verdict_mac scope q "$1" < "$f")" || setup "cannot sign $1"
-    printf 'mac: %s\n' "$mac" >> "$f"
+    local text mac
+    text="$(printf '## Verdict\n\n%s\n\nbranch: feat/%s\n\n%s' "$2" "$1" "$3")"
+    mac="$(printf '%s\n' "$text" | go_verdict_mac scope q "$1")" && [ -n "$mac" ] || setup "cannot sign $1"
+    printf '%s\nmac: %s\n' "$text" "$mac" > "$w/v/q/$1.md" || setup "cannot write $1"
 }
 record short "**NO-GO** for head \`$head\`." "Evidence."
 record long "**NO-GO** for head \`$head\`." "$long"
@@ -30,9 +30,14 @@ record unruled "No ruling yet." "$long"
 
 bad=""
 row() {
-    local want="$1" name="$2" rc=0 got=refused
+    local want="$1" name="$2" rc=0 file=no got
     go_import_branch_nogos "$w/v" 7 "feat/$name" scope "" "$w/v/q/$name.md" 2>/dev/null || rc=$?
-    [ "$rc" -ne 0 ] || [ ! -f "$w/v/q/import-pr7-$name.md" ] || got=imported
+    [ ! -e "$w/v/q/import-pr7-$name.md" ] || file=yes
+    case "$rc $file" in
+        "0 yes") got=imported ;;
+        [1-9]*" no") got=refused ;;
+        *) got="neither (code $rc, file $file)" ;;
+    esac
     echo "   $name: $got"
     [ "$got" = "$want" ] || bad="$bad $name"
 }
