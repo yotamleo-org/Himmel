@@ -129,9 +129,19 @@ async function readRows(p) {
   return { latest, copiedRoutes };
 }
 
+function markMovedFiles(states) {
+  const sameFile = new Map();
+  for (const s of states) add(sameFile, `${s.unit}|${s.session}`, s);
+  for (const same of sameFile.values()) {
+    const gone = same.filter((s) => !s.rel).sort((a, b) => b.off - a.off);
+    for (const s of gone.length < same.length ? gone : gone.slice(1)) s.closed = true;
+  }
+}
+
 function markClosedStates(states, latest) {
+  markMovedFiles(states);
   const bySession = new Map();
-  for (const s of states) add(bySession, s.session, s);
+  for (const s of states) if (!s.closed) add(bySession, s.session, s);
   const inRows = new Map();
   for (const line of latest.values()) {
     const r = JSON.parse(line);

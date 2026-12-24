@@ -247,7 +247,9 @@ counts in several states keeps one of them: the one whose transcript holds the r
 `forkedFrom`; if several do, a session's own file before a helper's, then the transcript whose
 first own call is the earliest, then the older file, then the smaller path; if none does, the state with the smallest name, one without a transcript first.
 In the last case the sums are right and the session may be the wrong one; the output counts
-these as "decided by name". A state whose rows were closed because its transcript is gone is
+these as "decided by name". When T3 moves a session file to another folder, the states of its
+older places are left out: only the one at the present place counts, or the longest if none is
+left. A state whose rows were closed because its transcript is gone is
 left out of all this. A call without any id cannot be matched and stays.
 
 The corrected totals are appended as new rows (`scripts/usage/phase-emit.jq`, the collector's own

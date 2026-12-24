@@ -139,6 +139,19 @@ check "two files without a mark: the one with the earlier first call keeps it, t
   "$(session_calls "$T/store" ta)/$(session_calls "$T/store" tb)/$(session_calls "$T/store" tc)/$(session_calls "$T/store" td)"
 check "a state in the old format is named and keeps its call" "1/1" "$(grep -c '^states in the old format, left as they are: 1$' "$ROOT/apply")/$(session_calls "$T/store" te)"
 
+V="$ROOT/v"; mkdir -p "$V/projects/one" "$V/projects/two" "$V/projects/three"
+call 04T10:00:01 v1 "$TEXT" > "$V/projects/one/va.jsonl"
+settle "$V/projects"; collect "$V/store" "$V/projects"
+{ cat "$V/projects/one/va.jsonl"; call 04T10:00:02 v2 "$TEXT"; } > "$V/projects/two/va.jsonl"
+rm "$V/projects/one/va.jsonl"
+call 04T10:00:03 v3 "$TEXT" > "$V/projects/two/vb.jsonl"
+settle "$V/projects"; collect "$V/store" "$V/projects"
+mv "$V/projects/two/va.jsonl" "$V/projects/three/va.jsonl"
+fix --store "$V/store" --projects "$V/projects" > "$ROOT/dry"
+check "a session file that moved twice is no copy: nothing to do" "1/3" "$(grep -c 'nothing to do' "$ROOT/dry")/$(total "$V/store")"
+collect "$V/store" "$V/projects"
+check "and the collector counts its calls once at the new place" "3" "$(total "$V/store")"
+
 copy r; R="$ROOT/r/store"; before="$(bytes "$R")"
 mkdir "$ROOT/empty"
 refused() { fix "$@" > /dev/null 2> "$ROOT/err"; echo "$?/$(bytes "$R")"; }
