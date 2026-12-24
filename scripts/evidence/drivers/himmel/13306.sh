@@ -73,7 +73,8 @@ refused "4. a made-up source" "is missing or unreadable" alone --bound-from q9/j
 cp "$src" "$w/save" || fail "record copy"
 echo edit >> "$src"
 refused "5. the branch GO was changed" "no valid mac" merge_check
-refused "6. the same, the verifier alone" "carries no valid mac" alone --repo github.com/yotamleo-org/himmel --bound-from q1/judge.md  # env-literal-ok: fixture identity of the harness repo
+nwo=$(bash -c '. scripts/lib/go-gate.sh && go_origin_slug "$1" --qualified' _ "$own") || fail "fixture origin name"
+refused "6. the same, the verifier alone" "carries no valid mac" alone --repo "$nwo" --bound-from q1/judge.md
 cp "$w/save" "$src" || fail "record restore"
 launch --pr 8
 refused "7. the launch names PR 8" "launch binding PR does not match" bind_go
