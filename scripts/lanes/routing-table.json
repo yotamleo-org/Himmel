@@ -299,7 +299,9 @@
       "why": "chief judgement and operator talk on Opus at medium once the chief split has landed",
       "today": { "class": "deep", "effort": "medium", "review": false, "agent_type": null, "top_rung": "deep:high" },
       "proposed": { "class": "deep", "effort": "medium", "review": false, "agent_type": null, "top_rung": "deep:high" },
-      "pending": { "class": "ticket 11258" }, "ruling": {} },
+      "pending": { "class": "ticket 11258" }, "ruling": {} }
+  ],
+  "site_rows": [
     { "id": "O1", "kinds": ["dependabot-judge"], "family": "site", "chain": "api",
       "why": "dependabot-judge: scripts/cr/dependabot-go.sh --sweep asks one tool-free judge question per bump on the API lane; Sonnet at medium",
       "today": { "class": "standard", "effort": "medium", "review": false, "agent_type": null, "top_rung": "standard:high" },

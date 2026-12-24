@@ -38,6 +38,8 @@ export function loadTable(path = TABLE_PATH) {
   return { ...table, ...modelData?.derivedRungs() };
 }
 
+export const withSites = (table) => ({ ...table, rows: [...table.rows, ...(table.site_rows ?? [])] });
+
 const loadRegistry = () => applyLanePolicy(loadBaseRegistry());
 const present = (v) => v !== undefined && v !== null && v !== '';
 const own = (object, key) => (object && typeof key === 'string' && Object.hasOwn(object, key) ? object[key] : undefined);
@@ -2020,22 +2022,23 @@ export function main(argv) {
         if (!flags.kind) { fail('ask needs --kind'); return 2; }
         const ask = askFromFlags(flags);
         deps.registry = loadRegistry();
-        const snapshot = collect(ask, { lanes: !flags['no-lanes'], table, deps });
-        const answer = settle(path, snapshot, ask, who, (snap) => withShadowPick(table, snap, ask, decide(table, snap, ask, deps.registry), deps.registry),
-          (a) => ledgerRows(table, ask, a, who, Boolean(flags.record)));
+        const all = withSites(table);
+        const snapshot = collect(ask, { lanes: !flags['no-lanes'], table: all, deps });
+        const answer = settle(path, snapshot, ask, who, (snap) => withShadowPick(all, snap, ask, decide(all, snap, ask, deps.registry), deps.registry),
+          (a) => ledgerRows(all, ask, a, who, Boolean(flags.record)));
         print(answer);
         return answer.refusal ? 3 : 0;
       }
       case 'verify': return verifyCommand(table, flags, path, who);
       case 'table': {
         if (flags['check-resilience']) {
-          const gaps = resilienceGaps(table, loadRegistry());
+          const gaps = resilienceGaps(withSites(table), loadRegistry());
           for (const g of gaps) fail(g);
           if (gaps.length === 0) process.stdout.write(`table resilience: ok (${table.version}, every slot keeps >= ${table.resilience.min_families ?? 2} vendor families after any one provider is removed)\n`);
           return gaps.length === 0 ? 0 : 1;
         }
         if (!flags.lint) { fail('table needs --lint or --check-resilience'); return 2; }
-        const gaps = lintTable(table, lintInputs());
+        const gaps = lintTable(withSites(table), lintInputs());
         for (const g of gaps) fail(g);
         for (const note of modelData?.ladderNotes(loadRegistry()) ?? []) process.stdout.write(`table lint: note: ${note}\n`);
         if (gaps.length === 0) process.stdout.write(`table lint: ok (${table.version})\n`);
