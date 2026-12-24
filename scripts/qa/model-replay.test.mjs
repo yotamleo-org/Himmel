@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createConnection, createServer } from 'node:net';
+import { homedir } from 'node:os';
 import { join, relative } from 'node:path';
 import { test } from 'node:test';
 import { put, repoWith, scratch, station } from './qa-fixtures.mjs';
@@ -71,7 +72,7 @@ test('every TLC infrastructure fault is INCONCLUSIVE with exit 2 and is never a 
     ['tlc-timeout', { main: 'hangs', timeoutS: 1 }], ['tlc-error', { main: 'dies' }], ['tlc-incomplete', { main: 'short' }],
   ];
   for (const [infra, options, how] of cases) {
-    const r = replay(t, [GOOD, BAD], options, how);
+    const r = replay(t, [GOOD, NOTE], options, how);
     assert.deepEqual([r.status, r.result?.verdict, r.bundle?.infra], [2, 'INCONCLUSIVE', infra], r.stderr);
   }
 });
@@ -197,6 +198,8 @@ test('a model kept in the repository is read from the selected head', (t) => {
   const first = run(head);
   assert.equal(first.verdict, 'CLEAR-BOUNDED', first.reason);
   assert.equal(run(later).infra, 'model-mismatch');
+  const [broken] = repoWith(repo, [{ ...BAD, 'scripts/m/M.cfg': 'dies\n' }]);
+  assert.equal(run(broken).verdict, 'CONFIRMED');
 });
 
 test('the report script confirms the direct TLC run and never replaces its rule names', () => {
@@ -589,3 +592,96 @@ test('an install that leaves node_modules as a link is refused and the suite doe
   const [step] = await direct(t, { repo, base: null, head, work, settings: { breach: '^FAIL', timeout_s: 60 } }, { replay: [{ cmd: ['true'], npm: true }] });
   assert.deepEqual([step.outcome, step.infra, step.lines], ['error', 'replay-error', ['node_modules is not a plain directory after the install']]);
 });
+
+test('--budget-s ends the whole run: a slow model or suite is INCONCLUSIVE with its fault, never CONFIRMED and never finished', (t) => {
+  const run = (budget, options, commits = [GOOD, NOTE]) => {
+    const started = Date.now();
+    const r = replayWith(t, commits, { timeoutS: 25, ...options }, ['--budget-s', String(budget)]);
+    assert.ok(Date.now() - started < 12000, `took ${Date.now() - started} ms`);
+    return [r.models[0].verdict, r.models[0].infra, /broke once/.test(r.models[0].reason)];
+  };
+  const slow = { 'test-thing.sh': 'sleep 4; test "$(bash thing.sh)" = good || { echo "FAIL thing is not good"; exit 1; }\n' };
+  const both = { ...GOOD, 'test-old.sh': 'echo FAIL always; exit 1\n', 'test-thing.sh': 'sleep 25\n' };
+  assert.deepEqual(run(3, { main: 'hangs' }), ['INCONCLUSIVE', 'tlc-timeout', false]);
+  assert.deepEqual(run(3, { replay: [{ cmd: ['sleep', '25'] }] }), ['INCONCLUSIVE', 'replay-timeout', false]);
+  assert.deepEqual(run(7, {}, [{ ...GOOD, ...slow }, BAD]), ['INCONCLUSIVE', 'replay-timeout', true]);
+  const two = { replay: [{ cmd: ['bash', 'test-old.sh'] }, { cmd: ['bash', 'test-thing.sh'] }] };
+  assert.deepEqual(run(4, two, [both, NOTE]), ['PREEXISTING', 'replay-timeout', false]);
+  const baseCut = { ...both, 'test-thing.sh': 'test "$(bash thing.sh)" = good && sleep 25; sleep 1; echo FAIL thing is not good; exit 1\n' };
+  assert.deepEqual(run(8, two, [baseCut, BAD]), ['PREEXISTING', 'replay-timeout', false]);
+});
+
+test('real code that breaks is CONFIRMED also when the model cannot run', (t) => {
+  const r = replay(t, [GOOD, BAD], {}, { env: { JAVA: '/nonexistent' } });
+  assert.deepEqual([r.status, r.result.verdict, r.bundle.model.status], [1, 'CONFIRMED', 'infra'], r.stderr);
+});
+
+test('a stopped run leaves no process and no folder behind', async (t) => {
+  const dir = scratch(t);
+  const repo = join(dir, 'repo');
+  const shas = repoWith(repo, [GOOD, NOTE]);
+  const s = station(dir, { main: 'hangs', timeoutS: 25 });
+  const [started, held] = ['started', 'held'].map((n) => join(dir, n));
+  spawnSync('mkfifo', [started, held]);
+  const tmp = join(dir, 'tmp');
+  mkdirSync(tmp);
+  put(dir, 'bin/java', `#!/bin/sh\n[ "$1" = -version ] && exit 0\nexec 3> ${held}\necho up > ${started}\nsleep 10\necho outlived >&3\n`);
+  const said = readFile(held, 'utf8');
+  const child = spawn(process.execPath, [join(HERE, 'qa-model-replay.mjs'), '--base', shas[0], '--head', shas[1], '--repo', repo, '--registry', s.registry, '--bucket', s.bucket], { env: { ...s.env, TMPDIR: tmp }, stdio: 'ignore' });
+  const ended = new Promise((ok) => child.once('exit', ok));
+  await readFile(started, 'utf8');
+  child.kill('SIGTERM');
+  assert.deepEqual([await ended, await said], [143, '']);
+  assert.deepEqual(readdirSync(tmp), []);
+});
+
+test('a boxed suite has a private home at its usual path and a short scratch folder, and a random name does not make its failure look new', async (t) => {
+  if (sandbox({ writable: [], readable: [] }) === null) { t.skip('bwrap does not run here'); return; }
+  const dir = scratch(t);
+  const repo = join(dir, 'repo');
+  const mark = `seen-${process.pid}`;
+  const [head] = repoWith(repo, [{ 'test-tmp.sh': `[ "$TMPDIR $HOME" = "${side.SCRATCH} ${homedir()}" ] && touch "$HOME/${mark}" "$TMPDIR/${mark}" || exit 3; d=$(mktemp -d "$TMPDIR/x.XXXXXX"); echo "FAIL $d/a is wrong"; exit 1\n` }]);
+  const work = join(dir, 'work');
+  mkdirSync(work);
+  const [step] = await direct(t, { repo, base: null, head, work, settings: { breach: '^FAIL', timeout_s: 60 } }, { replay: [{ cmd: ['bash', 'test-tmp.sh'] }] });
+  assert.equal(step.outcome, 'breach', step.lines.join());
+  for (const d of [side.SCRATCH, homedir()]) assert.ok(!existsSync(join(d, mark)), d);
+});
+
+test('without TMPDIR the replay works in the disk scratch root of the station and leaves nothing there', (t) => {
+  const root = join(scratch(t), 'root');
+  const r = replay(t, [{ ...GOOD, 'test-thing.sh': 'echo "at $HIMMEL_TMP_ROOT"\n' }, NOTE], {}, { env: { TMPDIR: undefined, HIMMEL_TMP_ROOT: root } });
+  assert.equal(r.status, 0, r.stderr);
+  const log = r.bundle.artifacts.map((a) => readFileSync(join(r.dir, 'out/thing', a.path), 'utf8')).find((x) => x.startsWith('at '));
+  assert.ok(log?.startsWith(`at ${root}/qa-work-`), log);
+  assert.deepEqual(readdirSync(root), []);
+});
+
+test('a checkout keeps the address of its repository without any login in it, and cannot push there', (t) => {
+  const dir = scratch(t);
+  const repo = join(dir, 'repo');
+  const [head] = repoWith(repo, [GOOD]);
+  const plain = 'https://example.invalid/acme/widget.git';
+  const cases = [
+    [null, repo], [plain, plain], ['git@example.invalid:acme/widget.git', 'git@example.invalid:acme/widget.git'],
+    ['https://user:word@example.invalid/acme/widget.git', plain], ['https://user:w@rd@example.invalid/acme/widget.git', plain],
+    ['HTTPS://word@example.invalid/acme/widget.git?token=word#word', plain], ['ssh://git:word@example.invalid/acme/widget.git', 'ssh://example.invalid/acme/widget.git'],
+    ['git:word@example.invalid:acme/widget.git', 'git@example.invalid:acme/widget.git'], ['https://user:wo/rd@example.invalid/acme/widget.git', repo],
+  ];
+  git(repo, ['config', 'url.https://word@rewritten.invalid/.insteadOf', 'https://example.invalid/']);
+  for (const [i, [origin, want]] of cases.entries()) {
+    if (origin) git(repo, ['config', 'remote.origin.url', origin]);
+    const made = side.checkoutSide(repo, head, join(dir, `made-${i}`));
+    assert.deepEqual([[], ['--push']].map((a) => git(made, ['remote', 'get-url', ...a, 'origin'])), [want, 'no-push-from-a-replay'], origin ?? 'no origin');
+    assert.doesNotMatch(readFileSync(join(made, '.git/config'), 'utf8'), /w[o@]\/?rd/);
+  }
+});
+
+function replayWith(t, commits, options, args) {
+  const dir = scratch(t);
+  const repo = join(dir, 'repo');
+  const shas = repoWith(repo, commits);
+  const s = station(dir, { blob: blobOf(repo, shas[1], 'thing.sh'), ...options });
+  const r = spawnSync(process.execPath, [join(HERE, 'qa-model-replay.mjs'), '--base', shas[0], '--head', shas[1], '--repo', repo, '--registry', s.registry, '--bucket', s.bucket, '--out', join(dir, 'out'), '--json', ...args], { encoding: 'utf8', env: s.env });
+  return JSON.parse(r.stdout || assert.fail(r.stderr));
+}
