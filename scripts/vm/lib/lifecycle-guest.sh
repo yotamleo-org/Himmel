@@ -62,7 +62,7 @@ lc_stage_origin() {
     grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' <<<"$tag" || { echo "stage-origin: VERSION gives '$tag', not a stable release tag" >&2; return 2; }
     git init -q --bare -b main "$origin" || { echo "stage-origin: git init --bare failed" >&2; return 2; }
     ( cd "$stage" && git init -q -b main && git add -A -f \
-        && git -c user.name=lc -c user.email=lc@invalid commit -qm "lc $sha" ) >/dev/null || { echo "stage-origin: stage commit failed" >&2; return 2; }
+        && git -c user.name=fixture -c user.email=fixture commit -qm "lc $sha" ) >/dev/null || { echo "stage-origin: stage commit failed" >&2; return 2; }
     dropped=$(git -C "$stage" status --porcelain --ignored | wc -l)
     git -C "$stage" tag "$tag" || { echo "stage-origin: git tag $tag failed" >&2; return 2; }
     git -C "$stage" push -q "$origin" main "refs/tags/$tag" || { echo "stage-origin: git push failed" >&2; return 2; }

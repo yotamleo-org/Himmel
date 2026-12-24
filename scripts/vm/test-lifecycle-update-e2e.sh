@@ -201,7 +201,7 @@ OUT=$(HOME=/h bash "$GUEST" idem "$U3/inv-S" "$U3/nope" 2>&1); RC=$?
 expect "U3: a missing inventory is rc 2" "$RC" 2
 
 U4="$WORK/u4"; rm -rf "$U4"; mkdir -p "$U4/src/scripts" "$U4/home/.himmel/logs" "$U4/wk"
-git -C "$U4/src" init -q -b main && git -C "$U4/src" -c user.name=t -c user.email=t@invalid commit -q --allow-empty -m init
+git -C "$U4/src" init -q -b main && git -C "$U4/src" -c user.name=fixture -c user.email=fixture commit -q --allow-empty -m init
 printf '#!/usr/bin/env bash\nmkdir -p "$HOME/.himmel/logs"\nprintf "    pull           up-to-date     already at v1.1.2 (stable)\\n    marketplace    updated        re-synced\\n    jira_cli       failed\\n" >"$HOME/.himmel/logs/himmel-update-latest.log"\necho "ERROR: boom"\nexit "${FAKE_RC:-0}"\n' >"$U4/src/scripts/himmel-update.sh"
 touch -d '2001-01-01 00:00:00' "$U4/home/.himmel/logs/himmel-update-latest.log"
 upd() { OUT=$(HOME="$U4/home" LC_GUEST_PATH="$PATH" bash "$GUEST" update 1 "$U4/src" "$U4/wk" 60 2>&1); RC=$?; }
@@ -223,8 +223,8 @@ has "U4: a log the run did not write is stale (-nt)" '^LC-LOG stale$'
 rm -f "$U4/home/.himmel/logs/himmel-update-latest.log"; upd
 has "U4: no log at all is absent" '^LC-LOG absent$'
 has "U4: no log reads pull absent" '^LC-PULL absent$'
-printf '#!/usr/bin/env bash\ngit -C "$PWD" -c user.name=t -c user.email=t@invalid commit -q --allow-empty -m moved\nexit 3\n' >"$U4/src/scripts/himmel-update.sh"
-echo dirt >"$U4/src/tracked"; git -C "$U4/src" add tracked; git -C "$U4/src" -c user.name=t -c user.email=t@invalid commit -qm t; echo more >>"$U4/src/tracked"
+printf '#!/usr/bin/env bash\ngit -C "$PWD" -c user.name=fixture -c user.email=fixture commit -q --allow-empty -m moved\nexit 3\n' >"$U4/src/scripts/himmel-update.sh"
+echo dirt >"$U4/src/tracked"; git -C "$U4/src" add tracked; git -C "$U4/src" -c user.name=fixture -c user.email=fixture commit -qm t; echo more >>"$U4/src/tracked"
 upd
 has "U4: a non-zero update exit is reported, not swallowed" '^LC-RC 3$'
 has "U4: a modified tracked file is counted dirty" '^LC-DIRTY 1$'
@@ -305,7 +305,7 @@ chmod +x "$FAKEBIN/VBoxManage" "$FAKEBIN/fakepy" "$FAKEBIN/ssh"
 
 git -C "$SCR" init -q -b main
 printf '1.1.2\n' >"$SCR/VERSION"; echo env >"$SCR/.env.example"; echo hello >"$SCR/README.md"
-git -C "$SCR" add -A && git -C "$SCR" -c user.name=t -c user.email=t@invalid commit -qm scratch
+git -C "$SCR" add -A && git -C "$SCR" -c user.name=fixture -c user.email=fixture commit -qm scratch
 MODECFG="$LCW/mode.json"; printf '{"vm":{"mode":"local"}}' >"$MODECFG"
 
 upd_fx() {
