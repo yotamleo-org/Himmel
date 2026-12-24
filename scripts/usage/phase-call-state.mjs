@@ -5,6 +5,7 @@
 import { readFileSync, openSync, readSync, closeSync, statSync } from 'node:fs';
 import { loadPrices, priceFor, foldUsageCall, UsageError } from '../lanes/model-price.mjs';
 import { isMain } from '../lib/is-main.mjs';
+import { isCopied } from './copied-calls.mjs';
 
 export class InputError extends Error {
   constructor(exit, code, detail) {
@@ -47,8 +48,6 @@ function lastToolPhase(content) {
   const tools = content.filter((b) => b && b.type === 'tool_use');
   return tools.length ? toolPhase(tools.at(-1)) : null;
 }
-
-export const isCopied = (record) => (record.forkedFrom ?? null) !== null;
 
 const titleClass = (t) => (/-N[0-9]+[a-z]?-/.test(t) ? 'worker' : /console/i.test(t) || /-chief$/.test(t) ? 'chief' : /^HIMMEL-[0-9]+/.test(t) ? 'worker' : 'other');
 

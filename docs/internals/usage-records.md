@@ -221,7 +221,9 @@ answer and `refused` counts it. A tool block in a later streaming row still move
 cursor. Dollars are integer nanodollars from `model-prices.tsv`, never floating sums.
 
 **Copied calls.** When a thread is continued in a new session file, that file starts with the
-old records again, and each of them carries a top-level `forkedFrom`. Such a record is a copy:
+old records again, and each of them carries a top-level `forkedFrom`. Such a record
+is a copy (`scripts/usage/copied-calls.mjs`, the one rule for the
+collector, the correction below and `reread-report.sh`):
 its call counts in the transcript it was first written to and nowhere else, in the phase-cost
 rows, in the ticket totals (main and helper files) and in the `route-call` rows (a copied Agent
 or Task call is no new helper call). A copied tool block still moves the last-tool cursor, so
@@ -237,10 +239,13 @@ node scripts/usage/correct-copies.mjs --store DIR --projects DIR --apply    # ma
 node scripts/usage/correct-copies.mjs --store DIR --undo DIR/before-copies-<UTC time>
 ```
 
+Run `usage-compute.sh` directly before it: a copy may already be stored while the original's
+last lines are not yet read, and such a call is decided by name.
+
 It works from the states, since they outlive their transcripts. A message or request id that
 counts in several states keeps one of them: the one whose transcript holds the record without
-`forkedFrom`; if several do, the transcript whose first own call is the earliest, then the
-smaller path; if none does, the state with the smallest name, one without a transcript first.
+`forkedFrom`; if several do, a session's own file before a helper's, then the transcript whose
+first own call is the earliest, then the older file, then the smaller path; if none does, the state with the smallest name, one without a transcript first.
 In the last case the sums are right and the session may be the wrong one; the output counts
 these as "decided by name". A state whose rows were closed because its transcript is gone is
 left out of all this. A call without any id cannot be matched and stays.

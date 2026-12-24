@@ -5,7 +5,8 @@ import { existsSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSy
 import { basename, dirname, join } from 'node:path';
 import { loadPrices } from '../lanes/model-price.mjs';
 import { isMain } from '../lib/is-main.mjs';
-import { InputError, applyChunk, chunkLines, dayFormatter, isCopied, loadIntervals, loadState } from './phase-call-state.mjs';
+import { isCopied } from './copied-calls.mjs';
+import { InputError, applyChunk, chunkLines, dayFormatter, loadIntervals, loadState } from './phase-call-state.mjs';
 
 const NEWLINE = 10;
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);

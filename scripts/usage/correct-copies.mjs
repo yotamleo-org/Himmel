@@ -8,7 +8,8 @@ import { appendFileSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSy
 import { basename, dirname, join, resolve } from 'node:path';
 import { isMain } from '../lib/is-main.mjs';
 import { collectionLock } from '../where-are-we/lib/runtime.mjs';
-import { chunkLines, isCopied, uncount } from './phase-call-state.mjs';
+import { callRank, isCopied, madeFirst } from './copied-calls.mjs';
+import { chunkLines, uncount } from './phase-call-state.mjs';
 import { posixCksum } from './window-pass.mjs';
 
 const EMIT_JQ = readFileSync(new URL('./phase-emit.jq', import.meta.url), 'utf8');
@@ -148,15 +149,16 @@ function markClosedStates(states, latest) {
 function ownCalls(projects, state, wanted) {
   const path = join(projects, state.rel);
   const held = new Set();
-  state.firstCall = '~';
+  let first = Infinity;
   for (const [line] of chunkLines(path, Math.min(sizeOf(path), state.off))) {
     if (!line.includes('"type":"assistant"')) continue;
     const r = parsed(line);
     if (r?.type !== 'assistant' || isCopied(r) || !r.message?.usage) continue;
-    if (typeof r.timestamp === 'string' && r.timestamp < state.firstCall) state.firstCall = r.timestamp;
+    first = Math.min(first, Date.parse(r.timestamp) || Infinity);
     const key = r.message.id ? `m:${r.message.id}` : `r:${r.requestId}`;
     if (wanted.has(key)) held.add(key);
   }
+  state.rank = callRank({ copy: false, sub: state.parent !== null, first, born: statSync(path).birthtimeMs, path });
   return held;
 }
 
@@ -165,10 +167,9 @@ async function planLosses(projects, holders) {
   const shared = [...holders].map(([key, list]) => [key, list.filter((s) => !s.closed)]).filter(([, list]) => list.length > 1);
   for (const [key, list] of shared) for (const s of list) if (s.rel) wanted.set(s, (wanted.get(s) ?? new Set()).add(key));
   const original = new Map();
-  const earlier = (a, b) => a.firstCall < b.firstCall || (a.firstCall === b.firstCall && a.rel < b.rel);
   for (const [state, keys] of wanted) {
     await letSignalsIn();
-    for (const key of ownCalls(projects, state, keys)) if (!original.has(key) || earlier(state, original.get(key))) original.set(key, state);
+    for (const key of ownCalls(projects, state, keys)) if (!original.has(key) || madeFirst(state.rank, original.get(key).rank)) original.set(key, state);
   }
   const losses = new Map();
   const byName = new Set();
