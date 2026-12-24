@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tools: bun
 # verify: fix
-# mutate: scripts/config-ui/cost.ts::const haikuMiss = haikuMisses(
+# mutate: scripts/config-ui/cost.ts::if (from && dayOf(from) === picked) stepped++;
 # evidence: one Haiku ask stepped up under another route id, the router's own shape, is counted as one miss (https://www.anthropic.com/claude/haiku)
 # not-shown: real calls to Haiku, replaced by ledger rows the router writes into a scratch folder (https://www.anthropic.com/claude/haiku)
 set -u

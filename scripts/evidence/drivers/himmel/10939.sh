@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tools: bun
 # verify: fix
-# mutate: scripts/config-ui/cost.ts::const full = mine.some(
+# mutate: scripts/config-ui/cost.ts::if (partial && (count(u!.inputTokens) > 0
 # evidence: the cost page's T3 Code day total includes a partial turn, and the full total adds a Claude session the phase table already counts (https://github.com/pingdotgg/t3code)
 # not-shown: the live T3 database, T3 Code's own totals and the rendered page; the turns are rows in a scratch Bun SQLite database (https://bun.sh/docs/runtime/sqlite)
 set -u

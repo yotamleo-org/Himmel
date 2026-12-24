@@ -223,7 +223,8 @@ export function readT3Turns(env: Env): T3Turn[] | null {
       let u: Record<string, unknown> | null = null;
       try { u = r.usage ? JSON.parse(r.usage) : null; } catch { u = null; }
       const partial = u?.usageStatus === "partial";
-      const avail = !!u && (u.usageStatus === "complete" || (partial && (count(u.inputTokens) > 0 || count(u.outputTokens) > 0)));
+      let avail = u?.usageStatus === "complete";
+      if (partial && (count(u!.inputTokens) > 0 || count(u!.outputTokens) > 0)) avail = true;
       const input = avail ? count(u!.inputTokens) : 0, cached = avail ? count(u!.cachedInputTokens) : 0, written = avail ? count(u!.cacheCreationTokens) : 0;
       let fresh = Math.max(0, input - cached - written), read = cached, wrote = written, out = avail ? count(u!.outputTokens) : 0;
       const other = (avail ? u!.otherUsage : null) as { inputTokens?: unknown; outputTokens?: unknown } | null | undefined;
@@ -243,7 +244,7 @@ export function readT3Turns(env: Env): T3Turn[] | null {
   } catch { return null; } finally { db?.close(); }
 }
 
-type Priced = T3Turn & { usd: number | null; full: number | null;unpriced: boolean; inphase: boolean };
+type Priced = T3Turn & { usd: number | null; full: number | null; unpriced: boolean; inphase: boolean };
 const T3_RANK: Record<Mark, number> = { counted: 0, derived: 0, inphase: 1, unpriced: 1, nocount: 2 };
 
 function t3Line(id: string, name: string, ts: Priced[], total: number | null, extra: string[]): T3Line {
