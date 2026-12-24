@@ -15,7 +15,7 @@ vi.mock('./breadcrumb.js', () => ({ writeJiraBreadcrumb: vi.fn() }));
 
 import { request } from './client.js';
 import { markdownToAdf } from './adf.js';
-import { lintPlainBlock, lintPlainBlockAdf } from './plain-block.js';
+import { bodyDiagnostics } from './plain-block.js';
 import { registerCreate } from './commands/create.js';
 import { registerEdit } from './commands/edit.js';
 import { registerMove } from './commands/move.js';
@@ -175,8 +175,8 @@ describe.each(cases)('corpus $id', (c) => {
   });
 
   it('markdown and ADF name the same fields', () => {
-    const a = lintPlainBlock(md, c.labels ?? []);
-    const b = lintPlainBlockAdf(markdownToAdf(md), c.labels ?? []);
+    const a = bodyDiagnostics({ format: 'markdown', body: md }, c.type, c.labels).map((d) => d.message);
+    const b = bodyDiagnostics({ format: 'adf', body: markdownToAdf(md) }, c.type, c.labels).map((d) => d.message);
     expect(a.length === 0).toBe(c.expect.length === 0);
     expect(names(a.join('; ')), a.join('; ')).toBe(true);
     expect(b).toEqual(a);

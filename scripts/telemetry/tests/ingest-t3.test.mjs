@@ -14,6 +14,7 @@ const schema = readFileSync(new URL('./fixtures/t3-schema.sql', import.meta.url)
 const now = new Date('2026-12-10T12:00:00Z');
 const minute = 60_000;
 const t3 = 'orchestration_v2_projection_';
+const GATE_MAX_KEY_READS = 300;
 const scalar = (db, sql) => Object.values(db.prepare(sql).get())[0];
 
 function world(t) {
@@ -81,16 +82,32 @@ test('lock-free gate uses source PKs on 750,000 turn items and bypasses every wr
   const storeOpenMs = performance.now() - storeStarted;
   try {
     const paths = { source: w.path, store: w.store };
-    for (let i = 0; i < 50; i++) assert.ok(checkT3Gate(tele, w.db, paths, +now));
-    const samples = [];
-    for (let i = 0; i < 1000; i++) {
-      const start = performance.now();
-      assert.ok(checkT3Gate(tele, w.db, paths, +now));
-      samples.push(performance.now() - start);
-    }
-    samples.sort((a, b) => a - b);
-    t.diagnostic(`gate p50=${samples[499].toFixed(3)} ms p95=${samples[949].toFixed(3)} ms, store open=${storeOpenMs.toFixed(3)} ms`);
-    assert.ok(samples[949] < 0.2);
+    const keyRead = w.db.prepare(T3_ANCHOR_SQL);
+    const inKeyReads = (source, count) => {
+      const reads = [], gates = [];
+      const time = (into, fn) => {
+        const start = performance.now();
+        assert.ok(fn());
+        into.push(performance.now() - start);
+      };
+      for (let i = 0; i < count; i++) {
+        time(reads, () => keyRead.get(1));
+        time(gates, () => checkT3Gate(tele, source, paths, +now));
+      }
+      const median = list => list.sort((a, b) => a - b)[count >> 1];
+      return median(gates) / median(reads);
+    };
+    const scanning = { exec: sql => w.db.exec(sql), prepare: sql => {
+      const read = w.db.prepare(sql);
+      if (sql !== T3_ANCHOR_SQL) return read;
+      const scan = w.db.prepare(`SELECT count(*) FROM ${t3}turn_items WHERE +status='running'`);
+      return { get: (...args) => { scan.get(); return read.get(...args); } };
+    } };
+    inKeyReads(w.db, 50);
+    const gate = inKeyReads(w.db, 1000), gateWithScan = inKeyReads(scanning, 20);
+    t.diagnostic(`gate=${gate.toFixed(1)} key reads, with a table scan=${gateWithScan.toFixed(1)}, store open=${storeOpenMs.toFixed(3)} ms`);
+    assert.ok(gate < GATE_MAX_KEY_READS, `the gate took as long as ${gate.toFixed(1)} key reads`);
+    assert.ok(gateWithScan > GATE_MAX_KEY_READS, 'the limit does not catch a gate that scans the table');
   } finally { tele.close(); }
   const before = createHash('sha256').update(readFileSync(w.store)).digest('hex');
   const forbidden = () => assert.fail('skip attempted a writer or ingest lock');

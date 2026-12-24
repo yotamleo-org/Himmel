@@ -131,7 +131,6 @@ docs/internals/enforcement.md	The GLM lane is currently **dropped**; that is rec
 docs/internals/enforcement.md	   and the GLM-lane shape matchers (round 5).
 docs/internals/harness-compat.md	> **Platform tier:** Windows is dropped and its PowerShell twins are
 docs/internals/harness-compat.md	> target bash (still bash 3.2-safe, for macOS). Windows
-docs/internals/harness-compat.md	| `codex-replay` | **unavailable**: it needs the hook-replay probe, which was Windows-only and is removed with Windows. It was the positive control that every project hook **executes** (separating "clean" from "never fired") |
 docs/internals/harness-compat.md	stubbed `claude`/`codex`/`pwsh` — it never spends a token.
 docs/internals/harness-compat.md	  Windows-runner subsection below for the two traps that follow. A hook entry may
 docs/internals/harness-compat.md	  carry `commandWindows` (alias `command_windows`) as a per-platform override.

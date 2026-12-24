@@ -22,7 +22,7 @@ import { ActionError, buildTable, loadRegistries, resolveAction, type Resolved }
 // @ts-ignore plain browser ES module, no types
 import { shellLine } from "./public/render.js";
 import { acquireLock, runChild, type Lock } from "./lock";
-import { readBank, readLegs, readMode, readMonitoring, readStateHealth, readToolHealthAsync } from "./health-sources";
+import { readBank, readLegs, readMode, readMonitoring, readStateHealth } from "./health-sources";
 import { readRagEvalRows } from "./rag-eval";
 import { readQuota } from "./quota-sources";
 import { boardProjects, loadFeed, readProjects, saveFeed, summarize } from "./projects";
@@ -37,10 +37,10 @@ import { chiefPresent, layersOf } from "./layers";
 import { readSoaks, spawnStateCli } from "./soaks";
 import { UnknownVersion } from "./status-model";
 import { createStatusReader } from "./status-reader";
-import { readT3ToolRowsAsync } from "./t3-tool-health";
+import { toolHealthRunner } from "./tool-health-runner";
 import { fileReader, liveBoards, readActiveChief, readMerged, type Live, type Lock, type Span, readShifts, redactShift, shiftsFile, tick as tickShifts, viewOf } from "./shift";
 import { readReviewers } from "./reviewers";
-import { eligibleFromInventory, readToolInventory } from "./tool-inventory";
+import { readToolInventory } from "./tool-inventory";
 import { scanAgentSetup } from "./agent-setup-scan";
 import { findDoc, readBoardFile, readSectionsFile, scrub, validName } from "./agui/board";
 import { sectionsPathOf } from "../handover/chief-kit/board-section.mjs";
@@ -68,7 +68,7 @@ const DEFAULT_IDLE_MS = 30 * 60 * 1000;
 const FEED_TIMEOUT_MS = 300_000;
 const FEED_WAIT_MS = 8_000;
 const FEED_CACHE_MS = 30_000;
-const FLEET_TTL_MS = 3_000, FLEET_MAX_AGE_MS = 30_000, SNAPSHOTS_KEPT = 16, LOOKUP_TTL_MS = 5 * 60_000, LOOKUPS_KEPT = 2_000;
+const FLEET_TTL_MS = 3_000, FLEET_MAX_AGE_MS = 30_000, FLEET_REST_PER_BUILD = 4, SNAPSHOTS_KEPT = 16, LOOKUP_TTL_MS = 5 * 60_000, LOOKUPS_KEPT = 2_000;
 const LITERALS_TTL_MS = 5_000;
 const LITERALS_WAIT_MS = 1_500;
 const SECRET_NAMES = [...secretsManifest.secrets, ...secretsManifest.stationSecrets].map((s: { name: string }) => s.name);
@@ -720,20 +720,26 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
     }));
     return paths.sort();
   };
-  type FleetSnap = { fleet: Fleet; paths: string[]; stamp: string; at: number; checked: number };
+  type FleetSnap = { fleet: Fleet; paths: string[]; stamp: string; at: number; checked: number; restUntil: number; asOf: number };
   let fleetSnap: FleetSnap | null = null;
   let fleetSnapRun: Promise<FleetSnap> | null = null;
   const readSnapshot = async (): Promise<FleetSnap> => {
     const held = fleetSnap, t = performance.now();
     if (held && t - held.checked < (opts.fleetTtlMs ?? FLEET_TTL_MS)) return held;
-    if (held && held.stamp && t - held.at < (opts.fleetMaxAgeMs ?? FLEET_MAX_AGE_MS) && (await stampOf(held.paths)) === held.stamp) {
+    const checkedAt = now();
+    const same = !!held?.stamp && (await stampOf(held.paths)) === held.stamp;
+    if (held && same && t - held.at < (opts.fleetMaxAgeMs ?? FLEET_MAX_AGE_MS)) {
       held.checked = t;
+      held.asOf = checkedAt;
       return held;
     }
+    if (held && !same && t < held.restUntil) return held;
     const started = Date.now() - 1;
     const fleet = await fleetOnce();
     const paths = await fleetPaths(fleet);
-    const snap = { fleet, paths, stamp: await stampOf(paths, started), at: t, checked: performance.now() };
+    const stamp = await stampOf(paths, started), done = performance.now();
+    const rest = Math.min(FLEET_REST_PER_BUILD * (done - t), FLEET_MAX_AGE_MS);
+    const snap = { fleet, paths, stamp, at: t, checked: done, restUntil: rest > FLEET_TTL_MS ? done + rest : 0, asOf: fleet.generatedAt };
     fleetSnap = fleet.census === "unavailable" ? null : snap;
     return snap;
   };
@@ -741,7 +747,7 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
   const fleetServed = new Map<string, Served>();
   async function fleetRoute(req: Request, part: "rows" | "edges"): Promise<Response> {
     const url = new URL(req.url);
-    const { fleet } = await (fleetSnapRun ??= readSnapshot().finally(() => { fleetSnapRun = null; }));
+    const { fleet, asOf } = await (fleetSnapRun ??= readSnapshot().finally(() => { fleetSnapRun = null; }));
     const from = part === "rows" ? fleet : fleet.edges, key = `${part}\0${url.search}`;
     let hit = fleetServed.get(key);
     if (!hit || hit.from !== from || hit.redaction !== redaction()) {
@@ -750,7 +756,9 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       hit = remember(fleetServed, key, { from, redaction: redaction(), body, etag: weakEtag(url, body.replace(`"generatedAt":${fleet.generatedAt}`, "")) });
     }
     const { etag, body } = hit;
-    return cached(req, etag, () => body);
+    const res = cached(req, etag, () => body);
+    if (part === "rows") res.headers.set("x-himmel-age-ms", String(now() - asOf));
+    return res;
   }
   const boardServed = new Map<string, Served & { stamp: string }>();
   async function boardRoute(req: Request, doc: string): Promise<Response> {
@@ -839,9 +847,8 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
       }
       if (path === "/api/tool-health") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
-        const scanEnv = env.HIMMEL_REPO ? env : { ...env, HIMMEL_REPO: stationRoot(root) };
-        const t3 = await readT3ToolRowsAsync(env, { stale: true });
-        return json(redactOut(await readToolHealthAsync(env, new URL(req.url).searchParams, now(), { eligible: eligibleFromInventory(readToolInventory(scanEnv, now())), repoRoot: scanEnv.HIMMEL_REPO, t3 })));
+        const { status, body } = await toolHealthRunner.read(env, env.HIMMEL_REPO || stationRoot(root), new URL(req.url).searchParams, now());
+        return json(redactOut(body), status);
       }
       if (path === "/api/agent-setup") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });
@@ -882,13 +889,16 @@ export function startServer(opts: ServerOpts = {}): { server: import("bun").Serv
         const mergedIn = (a: number, b: number) => { const k = `${a}:${b}`; if (!memo.has(k)) memo.set(k, readMerged(env, root, a, b)); return memo.get(k)!; };
         const rs = readReports();
         const opts = "report_day" in rs.body ? optsOf(rs.body) : undefined;
-        const snap = await tickShifts({ root: handover, file, now: at, opts, readOnly, chief: readActiveChief(env), merged: mergedIn, boards: shiftBoards(handover) });
+        let t3At: number | undefined;
+        const t3Tree = async () => existsSync(t3StoreFile(env)) ? await (fleetSnapRun ??= readSnapshot().finally(() => { fleetSnapRun = null; })).then((s) => { t3At = s.asOf; return s.fleet.t3Tree; }, () => null) : undefined;
+        const snap = await tickShifts({ root: handover, file, now: at, opts, readOnly, chief: readActiveChief(env), merged: mergedIn, boards: shiftBoards(handover), t3: t3Tree });
         const rows = readShifts(file);
         const win = id === null ? null : rows.find((r) => r.id === id);
         const from = win ? Date.parse(win.opened) : snap.state.open?.opened ?? (rows.length ? Date.parse(rows[rows.length - 1].opened) : at - 86_400_000);
         const merged = await mergedIn(from, win ? Date.parse(win.closed) : at + 60_000);
+        const t3 = id === null ? await t3Tree() : undefined;
         const live = id === null ? await shiftBoards(handover)(snap.locks, snap.spans) : { boards: [], missing: [], error: [] };
-        return json(redactShift(viewOf({ now: at, rows, snap, id, merged, boards: live.boards, boardMissing: live.missing, boardError: live.error, opts, owed: id === null ? readOwed(env) : undefined }), redactOut));
+        return json(redactShift(viewOf({ now: at, rows, snap, id, merged, boards: live.boards, boardMissing: live.missing, boardError: live.error, opts, owed: id === null ? readOwed(env) : undefined, t3, t3At }), redactOut));
       }
       if (path === "/api/reports") {
         if (req.method !== "GET") return new Response("method not allowed", { status: 405 });

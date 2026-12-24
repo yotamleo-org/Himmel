@@ -103,9 +103,21 @@ A route's model column is its resolved class (leaf, standard, deep, top); severa
 | ui-implement | route | standard | medium | - | - | - | `node scripts/lanes/route.mjs ask --kind ui-implement` |
 | vault-enrich | route | leaf | medium | - | - | - | `node scripts/lanes/route.mjs ask --kind vault-enrich` |
 | chief | antigravity | - | - | fromProfiles: chief | - | - | `bash scripts/t3/antigravity-profiles.sh --apply --profile chief` |
+| code-ui | antigravity | - | - | fromProfiles: code-ui | - | - | `bash scripts/t3/antigravity-profiles.sh --apply --profile code-ui` |
 | creative | antigravity | - | - | fromProfiles: design, design-imagegen, design-motion, design-3d, design-diagram, design-slides | context7, shadcn, playwright | - | `bash scripts/t3/antigravity-profiles.sh --apply --profile creative` |
 | design | antigravity | - | - | fromProfiles: design, design-imagegen, design-diagram, design-slides | context7, shadcn, playwright | - | `bash scripts/t3/antigravity-profiles.sh --apply --profile design` |
+| design-a11y | antigravity | - | - | fromProfiles: design-a11y | - | - | `bash scripts/t3/antigravity-profiles.sh --apply --profile design-a11y` |
+| design-reference | antigravity | - | - | fromProfiles: design-reference | - | - | `bash scripts/t3/antigravity-profiles.sh --apply --profile design-reference` |
+| design-trial | antigravity | - | - | fromProfiles: design-trial | - | - | `bash scripts/t3/antigravity-profiles.sh --apply --profile design-trial` |
+| lane-content | antigravity | - | - | fromProfiles: lane-content | - | - | `bash scripts/t3/antigravity-profiles.sh --apply --profile lane-content` |
+| lane-impl | antigravity | - | - | fromProfiles: lane-impl | - | - | `bash scripts/t3/antigravity-profiles.sh --apply --profile lane-impl` |
 | worker | antigravity | - | - | fromProfiles: worker-impl | - | - | `bash scripts/t3/antigravity-profiles.sh --apply --profile worker` |
+| worker-bus | antigravity | - | - | fromProfiles: worker-bus | - | - | `bash scripts/t3/antigravity-profiles.sh --apply --profile worker-bus` |
+| worker-docs | antigravity | - | - | fromProfiles: worker-docs | - | - | `bash scripts/t3/antigravity-profiles.sh --apply --profile worker-docs` |
+| worker-e2e | antigravity | - | - | fromProfiles: worker-e2e | - | - | `bash scripts/t3/antigravity-profiles.sh --apply --profile worker-e2e` |
+| worker-eval | antigravity | - | - | fromProfiles: worker-eval | - | - | `bash scripts/t3/antigravity-profiles.sh --apply --profile worker-eval` |
+| worker-gcp | antigravity | - | - | fromProfiles: worker-gcp | - | - | `bash scripts/t3/antigravity-profiles.sh --apply --profile worker-gcp` |
+| worker-vm | antigravity | - | - | fromProfiles: worker-vm | - | - | `bash scripts/t3/antigravity-profiles.sh --apply --profile worker-vm` |
 
 ## Near-duplicates (no pruning)
 
@@ -162,8 +174,20 @@ UI-only instances are for UI/UX and visual or creative work, not for Minerva spe
 | `claudeAgent_worker-impl` | Claude | worker-impl | no | Code builds, bugfixes & test suites |
 | `claudeAgent_worker-vm` | Claude | worker-vm | no | Test-VM & infrastructure verification builds |
 | `antigravity_chief` | Antigravity | chief | no | Fleet workflow chief (operator-started only) |
+| `antigravity_code-ui` | Antigravity | code-ui | no | Playwright browser MCP add-on |
 | `antigravity_creative` | Antigravity | creative | yes | Art director: 3D, motion, Remotion video & slides — NOT Minerva specs |
 | `antigravity_design` | Antigravity | design | yes | UI/UX, web, brand & visual design only — NOT Minerva specs |
+| `antigravity_design-a11y` | Antigravity | design-a11y | yes | Platform accessibility & UI polish add-on — NOT Minerva specs |
+| `antigravity_design-reference` | Antigravity | design-reference | yes | UI reference & taste exploration add-on — NOT Minerva specs |
+| `antigravity_design-trial` | Antigravity | design-trial | yes | Experimental UI hallmark trial add-on — NOT Minerva specs |
+| `antigravity_lane-content` | Antigravity | lane-content | no | Vault & content lane worker |
+| `antigravity_lane-impl` | Antigravity | lane-impl | no | Dispatched lane implementation worker |
 | `antigravity_worker` | Antigravity | worker | no | Code builds, Minerva software specs/plans, critics & research |
+| `antigravity_worker-bus` | Antigravity | worker-bus | no | Himmel-bus integration builds |
+| `antigravity_worker-docs` | Antigravity | worker-docs | no | Minerva software specs, implementation plans & docs |
+| `antigravity_worker-e2e` | Antigravity | worker-e2e | no | Headless browser & E2E verification builds |
+| `antigravity_worker-eval` | Antigravity | worker-eval | no | Evaluation & benchmark runs |
+| `antigravity_worker-gcp` | Antigravity | worker-gcp | no | GCP live microVM & cloud-worker verification builds |
+| `antigravity_worker-vm` | Antigravity | worker-vm | no | Test-VM & infrastructure verification builds |
 | `codex_creative` | Codex | creative | yes | Art director: 3D, motion, Remotion video & slides — NOT Minerva specs (use plain Codex) |
 | `codex_design` | Codex | design | yes | UI/UX, web, brand & visual design only — NOT Minerva specs (use plain Codex) |
