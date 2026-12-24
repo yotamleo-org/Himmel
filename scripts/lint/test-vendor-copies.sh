@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Promise: a file that the comment gate leaves out as a byte-identical copy equals its source, or this suite fails and names it.
 set -uo pipefail
 
 SELF_DIR="$(cd "$(dirname "$0")" && pwd)"
