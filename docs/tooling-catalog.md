@@ -1427,10 +1427,7 @@ signalled it. Same runner/scheduler split as the graphify pair above.
 - `scripts/luna/qmd-cadence.sh` — the scheduler that arms it. Deterministic-script
   shape (the graphmap sibling, NOT a pipeline-cadence job): no claude session, no
   NUL stdin, no `--settings` fragment, so the Claude invocation billing rule does not apply at all.
-  `arm`/`status`/`disarm` cover TWO tasks: the hourly `HIMMEL-Qmd-Mirror`
-  (`jira mirror`, at `--time`'s minute; quiet while there is no Jira mirror, not
-  armed without `node`; an already-armed station gets it on `arm --force`), and
-  the daily `HIMMEL-Qmd-Reindex`
+  `arm`/`status`/`disarm` register ONE daily task, `HIMMEL-Qmd-Reindex`
   (default 05:00 local — AFTER the pipeline jobs that WRITE to the vault
   (Harvest 02:00, Synthesize 03:00, Health 04:00) so the reindex picks up what
   they wrote instead of racing them, and clear of the graphmap slots 13:00/13:20).

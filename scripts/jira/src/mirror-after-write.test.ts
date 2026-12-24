@@ -4,8 +4,16 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { Command } from 'commander';
 import { request } from './client.js';
+import { registerAttach } from './commands/attach.js';
 import { registerComment } from './commands/comment.js';
 import { registerLink } from './commands/link.js';
+import { registerMove } from './commands/move.js';
+import { runCreate } from './operations/create.js';
+
+vi.mock('./operations/create.js', async (original) => ({
+  ...(await original<typeof import('./operations/create.js')>()),
+  runCreate: vi.fn(),
+}));
 
 const root = join(homedir(), '.himmel', 'state', 'jira-mirror', 'ACME');
 const cursorText = '{"lastSync":"2026-12-01T00:00:00.000Z","total":2,"project":"ACME"}\n';
@@ -28,15 +36,22 @@ const fakeJira = async (input: RequestInfo | URL, init?: RequestInit): Promise<R
     if (url.searchParams.get('fields') === 'issuelinks') {
       return answer({ fields: { issuelinks: [{ id: '7', type: { name: 'Blocks', inward: 'is blocked by', outward: 'blocks' }, outwardIssue: { key: 'ACME-2' } }] } });
     }
-    if (url.searchParams.get('fields')?.startsWith('summary,')) {
+    if (url.searchParams.get('fields')?.startsWith('summary,status')) {
       if (refresh === 'fail') return answer({}, 500);
       if (refresh === 'hang') {
         return new Promise((_, reject) => init?.signal?.addEventListener('abort', () => reject(new Error('aborted'))));
       }
       return answer({ key: got, fields: { summary: `fresh ${got}`, comment: { comments: [], total: 0 } } });
     }
+    if (url.searchParams.get('fields') === 'summary,issuetype,description') {
+      return answer({ key: got, fields: { summary: 's', issuetype: { name: 'Task' }, description: null } });
+    }
     return answer({ key: got, fields: { fixVersions: [], labels: [] } });
   }
+  if (method === 'GET' && path.endsWith('/comment')) {
+    return answer({ comments: [{ id: '1', author: { displayName: 'Ann' }, created: '2026-12-01T00:00:00.000Z', body: { type: 'doc', version: 1, content: [] } }] });
+  }
+  if (method === 'GET' && path.endsWith('/transitions')) return answer({ transitions: [{ id: '31', name: 'Done' }] });
   if (method === 'POST' && path === '/issue') return answer({ key: 'ACME-9' });
   return answer({});
 };
@@ -90,6 +105,28 @@ describe('a write refreshes the mirror file', () => {
     await run(registerLink, ['unlink', 'ACME-1', 'ACME-2']);
     expect(file('ACME-1')).toContain('fresh ACME-1');
     expect(file('ACME-2')).toContain('fresh ACME-2');
+    expect(readFileSync(join(root, '.cursor.json'), 'utf8')).toBe(cursorText);
+  });
+
+  it('attach rewrites the ticket', async () => {
+    const upload = join(root, 'note.txt');
+    writeFileSync(upload, 'x');
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await run(registerAttach, ['attach', 'ACME-1', upload]);
+    expect(calls).toContain('POST /issue/ACME-1/attachments');
+    expect(file('ACME-1')).toContain('fresh ACME-1');
+    expect(readFileSync(join(root, '.cursor.json'), 'utf8')).toBe(cursorText);
+  });
+
+  it('move rewrites the source and the new ticket', async () => {
+    vi.mocked(runCreate).mockImplementation(async () => {
+      const { key } = await request<{ key: string }>('POST', '/issue', { fields: {} });
+      return { disposition: 'created', key } as Awaited<ReturnType<typeof runCreate>>;
+    });
+    await run(registerMove, ['move', 'ACME-1', '--to-project', 'ACME']);
+    expect(calls).toContain('POST /issue/ACME-1/transitions');
+    expect(file('ACME-1')).toContain('fresh ACME-1');
+    expect(file('ACME-9')).toContain('fresh ACME-9');
     expect(readFileSync(join(root, '.cursor.json'), 'utf8')).toBe(cursorText);
   });
 

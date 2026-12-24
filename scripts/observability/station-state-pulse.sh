@@ -14,7 +14,7 @@ CRONTAB_BIN="${PULSE_CRONTAB:-crontab}"
 TO="${PULSE_TIMEOUT:-timeout}"
 ALERT="${PULSE_ALERT:-$HERE/../luna/cadence-alert.sh}"
 LOG="$STATE_DIR/state-pulse.log"
-STEPS="node_health station_sync station_heal owe_spool usage chief_load focus_state board_json"
+STEPS="node_health station_sync station_heal jira_copy owe_spool usage chief_load board_json"
 PATH_RE='^/[A-Za-z0-9._/@+-]+$'
 
 # shellcheck source=../lib/state-health.sh
@@ -90,6 +90,8 @@ step_run() {
 }
 
 step_skip() { step_done "$1" 0 "skipped:$2"; }
+
+step_no_doc() { state_health_skip "$HEALTH_DIR" "$1" || FAILED="${FAILED:+$FAILED; }$1 skip-unwritable"; }
 
 step_node() {
     local repo="$1" pkg="$1/package.json" why="" out rc
@@ -170,13 +172,38 @@ step_station() {
     case "$FAILED" in *"station_sync rc="*) ;; *) write_cursor "$head" || cursor_fail ;; esac
 }
 
+step_jira_copy() {
+    local repo="$1" key dir jira out rc tmp
+    jira=(node "$repo/scripts/jira/dist/index.js")
+    [ -z "${PULSE_JIRA:-}" ] || jira=("$PULSE_JIRA")
+    key="$(. "$repo/scripts/lib/jira-project.sh" >/dev/null 2>&1; jira_project_key 2>/dev/null)"
+    dir="$(. "$repo/scripts/lib/jira-project.sh" >/dev/null 2>&1; jira_mirror_dir 2>/dev/null)"
+    if [ ! -f "$dir/.cursor.json" ]; then step_skip jira_copy "no-copy"; return 0; fi
+    if [ -z "${PULSE_JIRA:-}" ] && [ ! -f "$repo/scripts/jira/dist/index.js" ]; then step_skip jira_copy "no-jira-command"; return 0; fi
+    out="$(JIRA_PROJECT_KEY="$key" "$TO" 180 "${jira[@]}" mirror --root "$dir" 2>&1 </dev/null)"; rc=$?
+    if [ "$rc" -eq 0 ]; then
+        if tmp="$(mktemp "$dir.versions.tsv.XXXXXX")"; then
+            out="$(JIRA_PROJECT_KEY="$key" "$TO" 60 "${jira[@]}" versions 2>&1 >"$tmp" </dev/null)"; rc=$?
+            if [ "$rc" -ne 0 ]; then out="versions: $out"
+            elif [ ! -s "$tmp" ]; then rc=1; out="versions answered nothing, the old list is kept"
+            elif ! mv -f "$tmp" "$dir.versions.tsv"; then rc=1; out="cannot replace $dir.versions.tsv" # prim-ok: a rename inside one directory, so a reader sees the old or the new list
+            fi
+            rm -f "$tmp"
+        else
+            rc=1; out="cannot write beside $dir"
+        fi
+    fi
+    { printf '== %s jira_copy rc=%s\n' "$(date -u +%FT%TZ)" "$rc"; printf '%s\n' "$out" | tail -n 40; } >> "$LOG" 2>/dev/null
+    step_done jira_copy "$rc" "$(printf '%s' "$out" | tail -n 5)"
+}
+
 step_spool() {
     local repo="$1" bucket="$2" stem="$3" key root owed sweep rc=0 out
     owed=(python3 -I "$repo/scripts/handover/chief-kit/owed-events.py")
     [ -z "${PULSE_OWED:-}" ] || owed=("$PULSE_OWED")
     sweep=(bash "$repo/scripts/handover/chief-kit/close-sweep.sh" --drain)
     [ -z "${PULSE_SWEEP:-}" ] || sweep=("$PULSE_SWEEP")
-    if [ -z "$bucket" ]; then step_skip owe_spool "no-chief-doc"; return 0; fi
+    if [ -z "$bucket" ]; then step_no_doc owe_spool; return 0; fi
     key="$(. "$repo/scripts/lib/jira-project.sh" >/dev/null 2>&1; jira_project_key 2>/dev/null)"
     root="$(. "$repo/scripts/lib/handover-path.sh" >/dev/null 2>&1; handover_root 2>/dev/null)"
     out="$(printf '[]' | PROOF_WAKE_BUDGET=40 "$TO" 120 "${owed[@]}" --bucket "$bucket" --now "$(date -u +%FT%TZ)" --stale-seconds "${OWED_STALE_SECS:-14400}" \
@@ -202,18 +229,15 @@ step_chief_load() {
     local repo="$1" bucket="$2" cl
     cl=(bash "$repo/scripts/handover/chief-kit/chief-load-row.sh")
     [ -z "${PULSE_CHIEF_LOAD:-}" ] || cl=("$PULSE_CHIEF_LOAD")
-    if [ -z "$bucket" ]; then step_skip chief_load "no-chief-doc"; return 0; fi
+    if [ -z "$bucket" ]; then step_no_doc chief_load; return 0; fi
     step_run chief_load 120 "${cl[@]}" --bucket "$bucket" --live-checkpoint
 }
 
-step_focus_board() {
-    local repo="$1" doc="$2" focus board
-    focus=(bash "$repo/scripts/handover/chief-kit/focus-refresh.sh")
-    [ -z "${PULSE_FOCUS:-}" ] || focus=("$PULSE_FOCUS")
+step_board() {
+    local repo="$1" doc="$2" board
     board=(node "$repo/scripts/handover/chief-kit/board.mjs")
     [ -z "${PULSE_BOARD:-}" ] || board=("$PULSE_BOARD")
-    if [ -z "$doc" ]; then step_skip focus_state "no-chief-doc"; step_skip board_json "no-chief-doc"; return 0; fi
-    step_run focus_state 300 "${focus[@]}" --doc "$doc"
+    if [ -z "$doc" ]; then step_no_doc board_json; return 0; fi
     step_run board_json 120 "${board[@]}" --doc "$doc"
 }
 
@@ -254,10 +278,11 @@ run_body() {
     step_node "$repo"
     step_station "$repo" "$bucket" "$stem"
     heal_refresh
+    step_jira_copy "$repo"
     step_spool "$repo" "$bucket" "$stem"
     step_usage "$repo"
     step_chief_load "$repo" "$bucket"
-    step_focus_board "$repo" "$doc"
+    step_board "$repo" "$doc"
     if [ -n "$FAILED" ]; then
         echo "station-state-pulse: FAILED $FAILED" >&2
         alert_fail "$FAILED"

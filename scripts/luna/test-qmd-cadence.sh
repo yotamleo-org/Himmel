@@ -129,15 +129,9 @@ chmod +x "$FAKE_CRONTAB"
 
 CRON_DIR="$TMP_ROOT/cron-runners"
 
-NODE_DIR="$TMP_ROOT/node-bin"
-mkdir -p "$NODE_DIR"
-# shellcheck disable=SC2016  # the stub expands these at run time
-printf '#!/bin/sh\necho "$*" >> "$HOME/node-calls"\nexit "${STUB_NODE_RC:-0}"\n' > "$NODE_DIR/node"
-chmod +x "$NODE_DIR/node"
-
 run_cron() {
     env OSTYPE=linux-gnu QMD_CADENCE_CRONTAB="$FAKE_CRONTAB" \
-        QMD_CADENCE_BAT_DIR="$CRON_DIR" PATH="$TMP_ROOT/bin:$NODE_DIR:$QMD_BIN_DIR_PATH:$PATH" \
+        QMD_CADENCE_BAT_DIR="$CRON_DIR" PATH="$TMP_ROOT/bin:$QMD_BIN_DIR_PATH:$PATH" \
         "$REAL_BASH" "$SCRIPT" "$@"
 }
 
@@ -205,7 +199,7 @@ fi
 
 echo "TEST: --hourly emits an hourly cron entry (fixed minute, every hour)"
 out=$(run_cron arm --hourly --dry-run)
-assert_contains "hourly dry-run entry uses the anchor's minute, every hour" "00 * * * *" "$(grep -v -i 'qmd-mirror' <<<"$out")"
+assert_contains "hourly dry-run entry uses the anchor's minute, every hour" "00 * * * *" "$out"
 assert_not_contains "hourly dry-run entry is not the daily shape" "00 05 * * *" "$out"
 assert_contains "hourly dry-run still marker-tagged" "# HIMMEL-Qmd-Reindex" "$out"
 
@@ -217,14 +211,14 @@ assert_not_contains "hourly entry ignores --time's hour" "42 03 * * *" "$out"
 echo "TEST: without --hourly the cadence stays daily (regression guard)"
 out=$(run_cron arm --dry-run)
 assert_contains "default cadence unchanged" "00 05 * * *" "$out"
-assert_not_contains "default cadence carries no hourly shape" "00 * * * *" "$(grep -v -i 'qmd-mirror' <<<"$out")"
+assert_not_contains "default cadence carries no hourly shape" "00 * * * *" "$out"
 
 echo "TEST: cron arm --hourly installs the hourly entry for real"
 out=$(run_cron arm --hourly)
 assert_contains "hourly arm banner" "QMD REINDEX CADENCE ARMED" "$out"
 assert_contains "hourly arm banner describes itself as hourly" "hourly" "$out"
 tab=$(cat "$CSTATE/crontab" 2>/dev/null || echo MISSING)
-assert_contains "installed entry is hourly (fixed minute, every hour)" "00 * * * *" "$(grep -F 'HIMMEL-Qmd-Reindex' <<<"$tab")"
+assert_contains "installed entry is hourly (fixed minute, every hour)" "00 * * * *" "$tab"
 assert_not_contains "installed entry is not the daily shape" "00 05 * * *" "$tab"
 assert_contains "installed entry still marker-tagged" "# HIMMEL-Qmd-Reindex" "$tab"
 run_cron disarm >/dev/null
@@ -575,38 +569,9 @@ else
     assert_contains "and the payload runs again" "PAYLOAD-RAN" "$(cat "$lock_log" 2>/dev/null || echo MISSING)"
 fi
 
-echo "TEST: arm writes the hourly mirror job beside the reindex job"
-mirror_line=$(grep -F '# HIMMEL-Qmd-Mirror' "$CSTATE/crontab" || true)
-assert_contains "mirror entry is hourly" "00 * * * *" "$mirror_line"
-assert_contains "mirror entry fires its own runner" "qmd-mirror.sh" "$mirror_line"
-if [ -x "$CRON_DIR/qmd-mirror.sh" ]; then pass "mirror runner executable"; else fail "mirror runner missing"; fi
-mirror_sh="$TMP_ROOT/mirror-run.sh"
-sed "s@$TMP_ROOT/bin:@@g" "$CRON_DIR/qmd-mirror.sh" 2>/dev/null > "$mirror_sh" || true
-fire_mirror() {
-    : > "$1/node-calls"
-    env HOME="$1" STUB_NODE_RC="$2" sh "$mirror_sh" >/dev/null 2>&1
-}
-no_jira="$TMP_ROOT/home-no-jira"
-with_jira="$TMP_ROOT/home-with-jira"
-mkdir -p "$no_jira" "$with_jira/.himmel/state/jira-mirror/ACME"
-: > "$with_jira/.himmel/state/jira-mirror/ACME/.cursor.json"
-got_rc=0; fire_mirror "$no_jira" 1 || got_rc=$?
-assert_rc "no Jira mirror: the run ends quietly" 0 "$got_rc"
-assert_rc "no Jira mirror: the CLI is not started" 0 "$(wc -l < "$no_jira/node-calls" | tr -d ' ')"
-if [ -e "$no_jira/.himmel/state/cadence-alerts.log" ]; then fail "no Jira mirror: no alert"; else pass "no Jira mirror: no alert"; fi
-got_rc=0; fire_mirror "$with_jira" 3 || got_rc=$?
-assert_rc "a failed mirror run keeps its rc" 3 "$got_rc"
-assert_contains "the run is jira mirror" "scripts/jira/dist/index.js mirror" "$(cat "$with_jira/node-calls")"
-assert_contains "a failed run alerts through cadence-alert" "qmd-mirror rc-3" "$(cat "$with_jira/.himmel/state/cadence-alerts.log" 2>/dev/null || echo MISSING)"
-assert_rc "the alert is remembered" 1 "$(find "$with_jira/.himmel/state/cadence-alert-sent" -name 'qmd-mirror.*' 2>/dev/null | wc -l | tr -d ' ')"
-got_rc=0; fire_mirror "$with_jira" 0 || got_rc=$?
-assert_rc "a good mirror run exits 0" 0 "$got_rc"
-assert_rc "a good run clears the alert" 0 "$(find "$with_jira/.himmel/state/cadence-alert-sent" -name 'qmd-mirror.*' 2>/dev/null | wc -l | tr -d ' ')"
-
 echo "TEST: cron status reflects the armed entry"
 out=$(run_cron status)
 assert_contains "cron reindex armed" "ARMED      HIMMEL-Qmd-Reindex" "$out"
-assert_contains "cron mirror armed" "ARMED      HIMMEL-Qmd-Mirror" "$out"
 assert_contains "cron status surfaces run log state" "run log" "$out"
 assert_not_contains "a single cron entry is not flagged duplicate" "DUPLICATE" "$out"
 
@@ -621,7 +586,7 @@ echo "TEST: cron re-arm without --force blocked (rc 3)"
 rc=0; out=$(run_cron arm 2>&1) || rc=$?
 assert_rc "cron dedup block rc 3" 3 "$rc"
 assert_contains "cron dedup message names the existing entry" "HIMMEL-Qmd-Reindex" "$out"
-if [ "$(grep -c 'HIMMEL-Qmd-' "$CSTATE/crontab")" -eq 2 ]; then
+if [ "$(grep -c 'HIMMEL-Qmd-' "$CSTATE/crontab")" -eq 1 ]; then
     pass "no duplicate entry after blocked re-arm (idempotent)"
 else
     fail "entry count changed on blocked re-arm" "$(cat "$CSTATE/crontab")"
@@ -633,7 +598,7 @@ tab=$(cat "$CSTATE/crontab" 2>/dev/null || echo MISSING)
 assert_contains "cron daily override" "15 01 * * *" "$tab"
 assert_not_contains "old 05:00 entry replaced" "00 05 * * *" "$tab"
 assert_contains "unrelated entry survives --force re-arm" "keep-me" "$tab"
-if [ "$(grep -c 'HIMMEL-Qmd-' "$CSTATE/crontab")" -eq 2 ]; then
+if [ "$(grep -c 'HIMMEL-Qmd-' "$CSTATE/crontab")" -eq 1 ]; then
     pass "still exactly one entry after --force re-arm"
 else
     fail "duplicate entries after --force re-arm" "$(cat "$CSTATE/crontab")"
@@ -643,7 +608,7 @@ echo "TEST: cron dry-run disarm prints DRY tail, touches nothing"
 out=$(run_cron disarm --dry-run)
 assert_contains "cron dry disarm lists removals" "would remove crontab entry" "$out"
 assert_contains "cron dry disarm closing summary" "no changes made" "$out"
-if [ "$(grep -c 'HIMMEL-Qmd-' "$CSTATE/crontab")" -eq 2 ]; then
+if [ "$(grep -c 'HIMMEL-Qmd-' "$CSTATE/crontab")" -eq 1 ]; then
     pass "dry-run disarm removed no entries"
 else
     fail "dry-run disarm changed crontab state" "$(cat "$CSTATE/crontab")"
@@ -659,7 +624,6 @@ out=$(run_cron disarm)
 assert_contains "cron disarm reports" "cadence disarmed" "$out"
 tab=$(cat "$CSTATE/crontab" 2>/dev/null || echo MISSING)
 assert_not_contains "cadence entry removed" "HIMMEL-Qmd-" "$tab"
-if [ ! -f "$CRON_DIR/qmd-mirror.sh" ]; then pass "mirror runner removed"; else fail "mirror runner left after disarm"; fi
 assert_contains "unrelated entry survives disarm" "keep-me" "$tab"
 if [ ! -f "$CRON_DIR/qmd-reindex.sh" ]; then
     pass "runner .sh removed"
@@ -736,7 +700,7 @@ touch "$CSTATE/fail-write"
 rc=0; out=$(run_cron disarm 2>&1) || rc=$?
 assert_rc "cron disarm install failure rc 4" 4 "$rc"
 assert_contains "disarm install failure surfaces stderr" "error writing new crontab" "$out"
-if [ "$(grep -c 'HIMMEL-Qmd-' "$CSTATE/crontab")" -eq 2 ]; then
+if [ "$(grep -c 'HIMMEL-Qmd-' "$CSTATE/crontab")" -eq 1 ]; then
     pass "entry still in crontab after failed disarm install"
 else
     fail "entry lost despite failed disarm install" "$(cat "$CSTATE/crontab")"
