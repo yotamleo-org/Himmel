@@ -43,6 +43,7 @@ case "${1:-} ${2:-}" in
             sleep 0.3
         fi
         cat "$STUB_LIST" ;;
+    "thread show") jq -c --arg k "$3" '{thread: ([.[] | select(.threadId == $k)] | first), messages: []}' "$STUB_LIST" ;;
     "thread send") cat > "$STUB_DIR/t3.body"; echo "SEND $3" >> "$STUB_DIR/t3.log" ;;
 esac
 STUB
