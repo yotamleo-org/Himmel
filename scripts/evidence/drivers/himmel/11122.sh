@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # evidence: a thread with no worktree path lists the process ids of its resumed Claude session and of its Antigravity server in scripts/t3/thread-list.sh, both matched through the T3 database's native ids
 # verify: fix
-# mutate: scripts/t3/thread-list.sh::--session-id --resume)"
+# mutate: scripts/t3/thread-list.sh::sid="$FLAG"
 # not-shown: a live T3 server and database; a fake process tree, a stub CLI and a two-table SQLite fixture stand in (https://github.com/pingdotgg/t3code)
 set -u
 

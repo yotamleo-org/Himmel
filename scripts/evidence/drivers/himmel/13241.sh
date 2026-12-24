@@ -10,9 +10,15 @@ fail() { echo "EVIDENCE-CLAIM fails:$1"; exit 1; }
 cd "${EVIDENCE_REPO:-.}" || fail " no checkout"
 command -v python3 >/dev/null 2>&1 || { echo "setup: no python3"; exit 2; }
 w="$(mktemp -d "${TMPDIR:?}/ev-13241.XXXXXX")" || { echo "setup: no scratch directory"; exit 2; } # prim-ok: the driver runs alone in the sandbox, without the shared lib
-trap 'rm -rf "$w"' EXIT
+holder=""
+trap '[ -z "$holder" ] || kill "$holder" 2>/dev/null; rm -rf "$w"' EXIT
 mkdir -p "$w/userdata" "$w/proj"
-printf '{"version":1,"pid":%s,"serverVersion":"0.1.18-nightly.20261223.6701"}\n' "$$" > "$w/userdata/server-runtime.json"
+printf '{"version":1,"pid":%s,"ownerId":"o-1","serverVersion":"0.1.18-nightly.20261223.6701"}\n' "$$" > "$w/userdata/server-runtime.json"
+python3 -I -c 'import sqlite3, sys, time
+c = sqlite3.connect(sys.argv[1]); c.execute("CREATE TABLE owner (id TEXT)"); c.commit(); c.execute("BEGIN EXCLUSIVE"); open(sys.argv[2], "w").close(); time.sleep(200)' "$w/userdata/server-owner.sqlite" "$w/held" >/dev/null 2>&1 &
+holder=$!
+for _ in $(seq 1 100); do [ -e "$w/held" ] && break; sleep 0.1; done
+[ -e "$w/held" ] || { echo "setup: no ownership lock"; exit 2; }
 
 python3 -I - "$w/userdata/statev2.sqlite" "$w/proj" <<'PY' || { echo "setup: no database"; exit 2; }
 import json

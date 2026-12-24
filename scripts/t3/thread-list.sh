@@ -10,19 +10,19 @@
 #              latestRunId (the list's id of the thread's latest run, or null), snoozed (true only when the list says so),
 #              worktreePath (unsettled threads only: the `thread show` worktree path, or null when it names none, the
 #              show timed out, or --no-procs skipped the show; a settled thread has no such key)
-#   owned[]:   pid, thread (the thread id, or null when no thread, or several threads, have the process's cwd as their worktree)
+#   owned[]:   pid, thread (the thread id, or null when none of the matches below finds exactly one)
 # State: settled; else blockedOnThreadWait = waiting on a thread; else a run status of error/failed/blocked = blocked,
 # running/starting/active = running, anything else (idle, completed, interrupted, cancelled) = waiting on a reply.
-# Never settles, sends to or starts a thread. The default and --no-procs lists are read from statev2.sqlite (read-only, python3), with the threads, order and values this script prints from `thread list`, under the rules of the T3 versions list_rules_known names; `thread list` answers instead, which is slower (one stderr line), when server-runtime.json names another T3 version or none, names no live pid, or names an owner while no lock on server-owner.sqlite is held, the database, a table or a column cannot be read, no project holds the path or its place in the primary checkout, or the database lists no thread; also, with no such line, for a T3_SEND_BIN given without T3_USERDATA. After each T3 update the list is slow again until someone reads T3's list rules at the new version, carries the changes into this script, records the list with them and adds the version to list_rules_known.
+# Never settles, sends to or starts a thread. The default and --no-procs lists are read from statev2.sqlite (read-only, python3), with the threads, order and values this script prints from `thread list`, under the rules of the T3 versions list_rules_known names; `thread list` answers instead, which is slower (one stderr line), when server-runtime.json names another T3 version or none, names no owner or no live pid, no lock on server-owner.sqlite is held, the database, a table or a column cannot be read, no project holds the path or its place in the primary checkout, or the database lists no thread; also, with no such line, for a T3_SEND_BIN given without T3_USERDATA. After each T3 update the list is slow again until someone reads T3's list rules at the new version, carries the changes into this script, records the list with them and adds the version to list_rules_known.
 # rc 0 printed; rc 2 the thread list could not be read (no database answer, and the CLI is missing, failed or printed no JSON array) or a bad argument;
 # rc 3 (--no-procs, --census) the T3 CLI is not installed; rc 4: no census flags and no readable statev2.sqlite to answer from (read-only).
 # A `thread show` that takes longer than T3_LIST_SHOW_TIMEOUT seconds (default 5) drops only that thread's worktree path.
-# A process gets a thread by cwd = exactly one thread's worktree, else a registry processes[].threadId, else the native id
-# (--session-id/--resume, passing a non-UUID that names none, or an agy --log-file) in statev2.sqlite or a provider log. Each also covers descendants.
+# A process gets a thread by its own cwd = exactly one thread's worktree, else a registry processes[].threadId, else the native id
+# (--session-id/--resume, passing a non-UUID that names none, or an agy --log-file) in statev2.sqlite or a provider log. The registry and native-id matches also cover descendants.
 # Every string in the output has high-precision secret shapes replaced by [REDACTED] (scripts/lib/redact.sh); it stays valid JSON.
 # Env seams: T3_SEND_BIN, T3_SEND_PROJECT (as t3-send.sh), T3_USERDATA (default ${T3CODE_HOME:-$HOME/.t3}/userdata), T3_PROC (default /proc),
 # T3_LIST_SHOW_TIMEOUT, THREAD_LIST_SHOW_JOBS (concurrent `thread show` calls, default 6).
-# Platform: bash 3.2+, jq; the process half reads /proc (Linux) and is empty elsewhere.
+# Platform: bash 3.2+, jq, python3 for the database; the process half reads /proc (Linux) and is empty elsewhere.
 set -u
 NOPROCS=0; PRINT_PROJECT=0; CENSUS=0; ALSO=""
 case "${1:-}" in
@@ -488,6 +488,18 @@ def census(con, project, also):
     return out
 
 
+def pairs(con, mode, ids_file):
+    if mode == "native":
+        return con.execute(
+            "SELECT DISTINCT json_extract(payload_json, '$.nativeThreadRef.nativeId') AS native, thread_id "
+            "FROM orchestration_v2_projection_provider_threads WHERE native <> ''")
+    with open(ids_file, encoding="utf-8") as handle:
+        ids = json.dumps(handle.read().split())
+    return con.execute(
+        "SELECT thread_id, coalesce(json_extract(payload_json, '$.worktreePath'), '') "
+        "FROM orchestration_v2_projection_threads WHERE " + IN_IDS, (ids,))
+
+
 def main(argv):
     db, project = argv[1], argv[2]
     also = [i for i in argv[3].split(",") if i]
@@ -497,6 +509,10 @@ def main(argv):
     try:
         con.execute("PRAGMA query_only=ON")
         con.execute("BEGIN")
+        if argv[4] in ("native", "worktrees"):
+            for row in pairs(con, argv[4], argv[3]):
+                sys.stdout.buffer.write(("%s\t%s\n" % row).encode("utf-8"))
+            return
         found = listing(con, project) if argv[4] == "list" else census(con, project, also)
         if argv[4] == "list" and not found:
             raise ValueError("the database lists no thread")
@@ -539,14 +555,14 @@ list_rules_known() {
     return 1
 }
 server_alive() {
-    local pid owner
-    pid="$(jq -r '.pid | numbers' "$USERDATA/server-runtime.json" 2>/dev/null)" || pid=""
+    local owner
+    SERVER_PID="$(jq -r '.pid | numbers' "$USERDATA/server-runtime.json" 2>/dev/null)" || SERVER_PID=""
     owner="$(jq -r '.ownerId // empty' "$USERDATA/server-runtime.json" 2>/dev/null)" || owner=""
-    case "$pid" in
+    case "$SERVER_PID" in
         ''|*[!0-9]*|0*) ;;
-        *) if kill -0 "$pid" 2>/dev/null && { [ -z "$owner" ] || owner_lock_held; }; then return 0; fi ;;
+        *) if [ -n "$owner" ] && kill -0 "$SERVER_PID" 2>/dev/null && owner_lock_held; then return 0; fi ;;
     esac
-    echo "thread-list list database: server-runtime.json names no live T3 server"
+    echo "thread-list list database: server-runtime.json names no live T3 server that owns server-owner.sqlite"
     return 1
 }
 if [ "$CENSUS" = 1 ]; then
@@ -565,11 +581,12 @@ elif ! LIST="$(server_alive && list_rules_known && census_db "$USERDATA/statev2.
     LIST="$(list_threads)" || die 2 "thread list failed: $LIST"
 fi
 printf '%s' "$LIST" | jq -e 'type == "array"' >/dev/null 2>&1 || die 2 "thread list did not print a JSON array"
-SHOWDIR="$(tmpdir)" || die 2 "mktemp failed"
-trap 'rm -rf "$SHOWDIR"' EXIT
-: > "$SHOWDIR/wt"
+WTFILE=/dev/null
 
 if [ "$NOPROCS" != 1 ]; then
+    SHOWDIR="$(tmpdir)" || die 2 "mktemp failed"
+    trap 'rm -rf "$SHOWDIR"' EXIT
+    WTFILE="$SHOWDIR/wt"
     BOOT="$(cat "$PROC/sys/kernel/random/boot_id" 2>/dev/null || true)"
     same_process() {
         local line rest st
@@ -596,6 +613,7 @@ if [ "$NOPROCS" != 1 ]; then
 $(jq -r '.processes[]? | select(.pid != null and .startTime != null and ((.threadId // "") | type == "string") and (.threadId // "") != "") | [.pid, .startTime, .threadId] | @tsv' "$f" 2>/dev/null)
 EOF
     done
+    if server_alive >/dev/null; then SERVERS="$SERVERS$SERVER_PID "; fi
     PAIRS=""
     PARENT=()
     AGYPROCS=""
@@ -648,18 +666,29 @@ EOF
     }
 
     flag_value() {
-        { tr '\0' '\n' < "$PROC/$1/cmdline" | awk -v a="$2" -v b="${3:-}" '
-            function keep(f, x) { if (!(f in v)) v[f] = x }
-            p != "" { f = p; p = ""; if ($0 !~ /^-/) { keep(f, $0); next } }
-            $0 == a || (b != "" && $0 == b) { p = $0; next }
-            { i = index($0, "="); if (i) { f = substr($0, 1, i - 1); if (f == a || f == b) keep(f, substr($0, i + 1)) } }
-            END { print (a in v) ? v[a] : v[b] }'; } 2>/dev/null
+        local a p="" one two
+        unset one two
+        while IFS= read -r -d '' a || [ -n "$a" ]; do
+            if [ -n "$p" ]; then
+                case "$a" in
+                    -*) p="" ;;
+                    *) if [ "$p" = "$2" ]; then : "${one=$a}"; else : "${two=$a}"; fi; p=""; continue ;;
+                esac
+            fi
+            case "$a" in
+                "$2"|"${3:-$2}") p="$a" ;;
+                "$2="*) : "${one=${a#*=}}" ;;
+                "${3:-$2}="*) : "${two=${a#*=}}" ;;
+            esac
+        done 2>/dev/null < "$PROC/$1/cmdline"
+        FLAG="${one-${two-}}"
     }
 
     agy_thread() {
         local log one
         [ -s "$SHOWDIR/agy-ids" ] || return 0
-        log="$(flag_value "$1" --log-file)"
+        flag_value "$1" --log-file
+        log="$FLAG"
         case "$log" in /*) [ -f "$log" ] || return 0 ;; *) return 0 ;; esac
         one="$(grep -a -o -F -f "$SHOWDIR/agy-ids" "$log" 2>/dev/null | awk -F '\t' '
             NR == FNR { t[$1] = t[$1] "\n" $2; next }
@@ -683,14 +712,6 @@ EOF
         done < <(grep -l -F -e "\"sessionId\":\"$sid\"" "$USERDATA"/logs/provider/events.*.log 2>/dev/null)
     }
 
-    names_session() {
-        local a
-        while IFS= read -r -d '' a || [ -n "$a" ]; do
-            case "$a" in *--session-id*|*--resume*) return 0 ;; esac
-        done < "$PROC/$1/cmdline"
-        return 1
-    }
-
     SESSION_OF=()
     session_thread() {
         local cur="$1" n=0 sid tid walked=""
@@ -701,7 +722,8 @@ EOF
             walked="$walked $cur"
             case "$AGY" in *" $cur "*) FOUND="$(agy_thread "$cur")"; break ;; esac
             sid=""
-            { names_session "$cur" && sid="$(flag_value "$cur" --session-id --resume)"; } 2>/dev/null
+            flag_value "$cur" --session-id --resume
+            sid="$FLAG"
             case "$sid" in -*|*[!0-9A-Za-z-]*) sid="" ;; esac
             if [ -n "$sid" ]; then
                 tid="$(awk -F '\t' -v s="$sid" '$1 == s { print $2 }' "$SHOWDIR/native")"
@@ -719,21 +741,15 @@ EOF
         for cur in $walked; do SESSION_OF[cur]="$FOUND"; done
     }
 
-    : > "$SHOWDIR/native"
     printf '%s' "$LIST" | jq -r '.[].threadId' > "$SHOWDIR/listed"
-    if [ -f "$USERDATA/statev2.sqlite" ] && command -v sqlite3 >/dev/null 2>&1; then
-        sqlite3 -readonly -cmd ".timeout 2000" -separator "$(printf '\t')" "$USERDATA/statev2.sqlite" \
-            "SELECT DISTINCT json_extract(payload_json, '\$.nativeThreadRef.nativeId') AS native, thread_id FROM orchestration_v2_projection_provider_threads WHERE native <> ''" \
-            > "$SHOWDIR/native" 2>/dev/null || : > "$SHOWDIR/native"
-    fi
+    census_db "$USERDATA/statev2.sqlite" "" "" native > "$SHOWDIR/native" 2>/dev/null || : > "$SHOWDIR/native"
     cut -f1 "$SHOWDIR/native" > "$SHOWDIR/agy-ids"
     WT=""
     SEEN=" "
     IDS="$(printf '%s' "$LIST" | jq -r '.[] | select(.settled != true) | .threadId')"
-    if [ -n "$IDS" ] && [ -f "$USERDATA/statev2.sqlite" ] && command -v sqlite3 >/dev/null 2>&1; then
-        INLIST="$(printf '%s\n' "$IDS" | sed "s/'/''/g; s/^/'/; s/\$/'/" | paste -sd, -)"
-        DBROWS="$(sqlite3 -readonly -cmd ".timeout 2000" -separator "$(printf '\t')" "$USERDATA/statev2.sqlite" \
-            "SELECT thread_id, coalesce(json_extract(payload_json, '\$.worktreePath'), '') FROM orchestration_v2_projection_threads WHERE thread_id IN ($INLIST)" 2>/dev/null)" || DBROWS=""
+    if [ -n "$IDS" ]; then
+        printf '%s\n' "$IDS" > "$SHOWDIR/open"
+        DBROWS="$(census_db "$USERDATA/statev2.sqlite" "" "$SHOWDIR/open" worktrees 2>/dev/null)" || DBROWS=""
         while IFS="$(printf '\t')" read -r id p; do
             [ -n "$id" ] || continue
             SEEN="$SEEN$id "
@@ -788,10 +804,9 @@ EOF
         | {pid: (.[0] | tonumber), thread: (if (.[1] // "") == "" then null else .[1] end)})')"
 else
     OWNJ="[]"
-    WT=""
 fi
 
-OUT="$(printf '%s' "$LIST" | jq -c --argjson owned "$OWNJ" --rawfile wt "$SHOWDIR/wt" --argjson census "$CENSUS" '
+OUT="$(printf '%s' "$LIST" | jq -c --argjson owned "$OWNJ" --rawfile wt "$WTFILE" --argjson census "$CENSUS" '
     ($wt | split("\n") | map(select(length > 0) | split("\t") | {key: .[0], value: (.[1:] | join("\t"))}) | from_entries) as $paths
     | {threads: [.[] | . as $t
         | (if .settled == true then "settled"

@@ -187,6 +187,10 @@ printf 'x: provider-session:i:claudeAgent:thread:t-reply:0 {"sessionId":"%s"}\n'
 cuse 244 claude --resume --verbose
 cuse 245 claude "--resume=$UB" --fork-session "--session-id=$UC"
 cuse 246 claude "--resume=$UA"
+mkproc 248 claude 100 /elsewhere
+mkproc 249 claude 100 /elsewhere
+cuse 248 claude -p "$(printf 'read the log\n--resume=%s\nthen stop' "$UB")"
+cuse 249 claude -p "$(printf 'one\ntwo')" "--resume=$UB"
 for p in 250 252 253 254 255; do mkproc "$p" agy 100 /elsewhere; done
 mkproc 251 node 250 /elsewhere
 mkproc 260 agy 1 /elsewhere
@@ -206,7 +210,7 @@ cuse 260 agy "--log-file=$T/agy-one.log"
 cuse 261 agy "--log-file=$T/agy-one.log"
 mkdir -p "$T/userdata4/provider-processes"
 recs=""
-for p in 240 241 242 243 244 245 246; do recs="$recs${recs:+,}{\"pid\":$p,\"startTime\":\"boot-1:$p\",\"pgid\":$p}"; done
+for p in 240 241 242 243 244 245 246 248 249; do recs="$recs${recs:+,}{\"pid\":$p,\"startTime\":\"boot-1:$p\",\"pgid\":$p}"; done
 echo "{\"version\":1,\"instanceId\":\"r\",\"owner\":{\"pid\":100,\"startTime\":\"boot-1:100\"},\"processes\":[$recs]}" > "$T/userdata4/provider-processes/r.json"
 cp "$T/userdata/provider-processes/reused.json" "$T/userdata4/provider-processes/reused.json"
 python3 -I -c 'import json, sqlite3, sys
@@ -236,6 +240,16 @@ owner_of "R5 a log naming two threads gives null" 253 '[null]'
 owner_of "R5 a log also naming a thread that is not listed gives null" 255 '[null]'
 expect_jq "R6 an agy process not under a live T3 server is not owned" '[.owned[].pid | select(. == 250 or . == 260 or . == 261)]' '[250]'
 expect_jq "R7 the thread lists the resumed and Antigravity pids" '.threads[1].pids | sort' '[240,247,250,251]'
+owner_of "M1 a --resume line inside a prompt of several lines is not an argument" 248 '[null]'
+owner_of "M1 the real flag after such a prompt names its thread" 249 '["t-reply"]'
+
+mkdir -p "$T/nosqlite"
+printf '#!/usr/bin/env bash\nexit 127\n' > "$T/nosqlite/sqlite3"; chmod +x "$T/nosqlite/sqlite3"
+rm -f "$T/showlog"
+PATH="$T/nosqlite:$PATH" STUB_SHOWLOG="$T/showlog" T3_USERDATA="$T/userdata4" expect_rc "Y1 with a sqlite3 command that fails it lists" 0 bash "$LIST"
+owner_of "Y1 the database still names a resumed session's thread" 240 '["t-wait"]'
+expect_jq "Y1 the database still gives the worktree path" '.threads[0].worktreePath' '"/wt/run"'
+if [ ! -s "$T/showlog" ]; then ok "Y1 no thread show runs for a thread the database holds"; else bad "Y1 thread show calls: $(tr '\n' ' ' < "$T/showlog")"; fi
 
 rm "$T/userdata4/statev2.sqlite"
 printf 'x: provider-session:i:claudeAgent:thread:t-reply:0 {"sessionId":"%s"}\n' "$UA" > "$T/userdata4/logs/provider/events.t-reply.log"
@@ -307,6 +321,11 @@ expect_jq "C2 a default list carries no census fields" '.threads[-1] | [has("rel
 CENSUS_HOST=no-also T3_SEND_BIN="$T/census-t3" expect_rc "C3 a host without --also is refused, never asked without the bound ids" 4 bash "$LIST" --census --also a
 CENSUS_HOST=old T3_SEND_BIN="$T/census-t3" expect_rc "C4 a host without the census flags is refused" 4 bash "$LIST" --census --also a
 CENSUS_HOST=new T3_SEND_BIN="$T/census-t3" expect_rc "C5 --also without --census is a usage error" 2 bash "$LIST" --also a
+
+TMPDIR="$T/no-such-dir" expect_rc "Z1 --no-procs needs no scratch folder" 0 bash "$LIST" --no-procs
+TMPDIR="$T/no-such-dir" CENSUS_HOST=new STUB_LIST="$T/census.json" T3_SEND_BIN="$T/census-t3" expect_rc "Z1 --census needs no scratch folder" 0 bash "$LIST" --census
+TMPDIR="$T/no-such-dir" expect_rc "Z1 the full list needs one" 2 bash "$LIST"
+if grep -q 'mktemp failed' "$T/err"; then ok "Z1 the full list says why"; else bad "Z1 stderr: $(cat "$T/err")"; fi
 
 mkdir -p "$T/proj" "$T/db"
 cat > "$T/fixture.py" <<'PY'
@@ -529,7 +548,16 @@ else:
 c.commit()
 PY
 mkdir -p "$T/listdb/provider-processes" "$T/cli-only"
-live() { printf '{"version":1,"pid":%s,"serverVersion":"%s"}\n' "$$" "${2:-$KNOWN}" > "$1/server-runtime.json"; }
+python3 -I -c 'import sqlite3, sys, time
+c = sqlite3.connect(sys.argv[1]); c.execute("CREATE TABLE owner (id TEXT)"); c.commit(); c.execute("BEGIN EXCLUSIVE"); open(sys.argv[2], "w").close(); time.sleep(900)' "$T/held.sqlite" "$T/held.ready" >/dev/null 2>&1 &
+held=$!
+trap 'kill "$held" 2>/dev/null; rm -rf "$T"' EXIT
+for _ in $(seq 1 100); do [ -e "$T/held.ready" ] && break; sleep 0.1; done
+[ -e "$T/held.ready" ] || bad "the shared ownership lock holder never reported ready"
+live() {
+    ln -sf "$T/held.sqlite" "$1/server-owner.sqlite"
+    printf '{"version":1,"pid":%s,"ownerId":"o-1","serverVersion":"%s"}\n' "$$" "${2:-$KNOWN}" > "$1/server-runtime.json"
+}
 live "$T/listdb"; live "$T/cli-only"
 cp "$T/userdata/provider-processes/a.json" "$T/listdb/provider-processes/a.json"
 python3 -I "$T/listdb.py" "$T/listdb/statev2.sqlite" "$T/proj"
@@ -569,7 +597,7 @@ python3 -I -c 'import sqlite3, sys, time
 c = sqlite3.connect(sys.argv[1]); c.execute("BEGIN EXCLUSIVE"); open(sys.argv[2], "w").close(); time.sleep(60)' "$T/locked/statev2.sqlite" "$T/locked.ready" &
 holder=$!
 for _ in $(seq 1 100); do [ -e "$T/locked.ready" ] && break; sleep 0.1; done
-fallback "F2 with a locked database" "$T/locked"
+if [ -e "$T/locked.ready" ]; then fallback "F2 with a locked database" "$T/locked"; else bad "F2 the lock holder never reported ready"; fi
 kill "$holder" 2>/dev/null; wait "$holder" 2>/dev/null
 python3 -I -c 'import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); c.execute("ALTER TABLE orchestration_v2_projection_runs RENAME COLUMN completed_at TO ended_at"); c.commit()' "$T/column/statev2.sqlite"
 fallback "F3 with a missing column" "$T/column"
@@ -606,18 +634,18 @@ from_db() {
 
 printf '#!/usr/bin/env bash\necho "server is not running" >&2\nexit 1\n' > "$T/down-t3"; chmod +x "$T/down-t3"
 dbcopy stopped
-printf '{"version":1,"pid":%s,"serverVersion":"%s"}\n' "$(sh -c 'echo $$')" "$KNOWN" > "$T/stopped/server-runtime.json"
+printf '{"version":1,"pid":%s,"ownerId":"o-1","serverVersion":"%s"}\n' "$(sh -c 'echo $$')" "$KNOWN" > "$T/stopped/server-runtime.json"
 T3_SEND_BIN="$T/down-t3" T3_SEND_PROJECT="$T/proj" T3_USERDATA="$T/stopped" expect_rc "SR1 a stopped server with a run left running is left to the CLI, which refuses" 2 bash "$LIST" --no-procs
 dbcopy nothreads
 sql nothreads "DELETE FROM orchestration_v2_projection_threads"
 fallback "SR2 with an empty thread table" "$T/nothreads"
 dbcopy noruntime; rm "$T/noruntime/server-runtime.json"
 fallback "SR3 with no runtime file" "$T/noruntime"
-dbcopy halfruntime; printf '{"version":1,"serverVersion":"%s","pid":%s' "$KNOWN" "$$" > "$T/halfruntime/server-runtime.json"
+dbcopy halfruntime; printf '{"version":1,"ownerId":"o-1","serverVersion":"%s","pid":%s' "$KNOWN" "$$" > "$T/halfruntime/server-runtime.json"
 fallback "SR4 with a half-written runtime file" "$T/halfruntime"
-dbcopy textpid; printf '{"version":1,"pid":"%s","serverVersion":"%s"}\n' "$$" "$KNOWN" > "$T/textpid/server-runtime.json"
+dbcopy textpid; printf '{"version":1,"pid":"%s","ownerId":"o-1","serverVersion":"%s"}\n' "$$" "$KNOWN" > "$T/textpid/server-runtime.json"
 fallback "SR5 with a pid that is no number" "$T/textpid"
-dbcopy owned; printf '{"version":1,"pid":%s,"ownerId":"o-1","serverVersion":"%s"}\n' "$$" "$KNOWN" > "$T/owned/server-runtime.json"
+dbcopy owned; rm "$T/owned/server-owner.sqlite"
 fallback "SR6 with a live pid and no ownership file" "$T/owned"
 python3 -I -c 'import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); c.execute("CREATE TABLE owner (id TEXT)"); c.commit()' "$T/owned/server-owner.sqlite"
 fallback "SR7 with a live pid and a free ownership lock" "$T/owned"
@@ -628,6 +656,8 @@ holder=$!
 for _ in $(seq 1 100); do [ -e "$T/owned.ready" ] && break; sleep 0.1; done
 from_db "SR9 a held ownership lock lists from the database" "$T/proj" owned
 kill "$holder" 2>/dev/null; wait "$holder" 2>/dev/null
+dbcopy noowner; printf '{"version":1,"pid":%s,"port":1,"startedAt":"2026-12-12T00:00:00.000Z","serverVersion":"%s"}\n' "$$" "$KNOWN" > "$T/noowner/server-runtime.json"
+T3_SEND_BIN="$T/down-t3" T3_SEND_PROJECT="$T/proj" T3_USERDATA="$T/noowner" expect_rc "SR10 a live pid in a record that names no owner is left to the CLI, even with the lock held" 2 bash "$LIST" --no-procs
 
 says() { if grep -q "$2" "$T/err"; then ok "$1"; else bad "$1: $(cat "$T/err")"; fi; }
 dbcopy known
@@ -635,12 +665,12 @@ from_db "V1 a T3 version whose list rules are held lists from the database" "$T/
 dbcopy unknown; live "$T/unknown" 0.1.18-nightly.20261224.6720
 fallback "V2 with another T3 version" "$T/unknown"
 says "V2 the line names the version and says the command is slower" 'T3 version 0.1.18-nightly.20261224.6720.*slower'
-dbcopy noversion; printf '{"version":1,"pid":%s}\n' "$$" > "$T/noversion/server-runtime.json"
+dbcopy noversion; printf '{"version":1,"pid":%s,"ownerId":"o-1"}\n' "$$" > "$T/noversion/server-runtime.json"
 fallback "V3 with no T3 version" "$T/noversion"
 says "V3 the line says no version is named and the command is slower" 'names no T3 version.*slower'
 
 git init -q "$T/repo"
-git -C "$T/repo" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m init
+git -C "$T/repo" -c user.name=fixture -c user.email=fixture commit -q --allow-empty -m init
 git -C "$T/repo" worktree add -q -b wt "$T/wt-out" >/dev/null 2>&1
 dbcopy outside
 sql outside "UPDATE projection_projects SET workspace_root = ?" "$T/repo"
@@ -663,10 +693,20 @@ sql aliases "UPDATE projection_projects SET workspace_root = ?" "$T/link-a"
 sql aliases "INSERT INTO projection_projects VALUES ('empty', ?, NULL)" "$T/link-b"
 fallback "L7 with two other names registered and a third asked" "$T/aliases" "$T/link-c"
 
+mkdir -p "$T/noreg"
+live "$T/noreg"
+mkproc 262 agy "$$" /elsewhere
+T3_USERDATA="$T/noreg" expect_rc "A1 a server named only by server-runtime.json lists" 0 bash "$LIST"
+expect_jq "A1 an Antigravity process under that server is owned" '[.owned[].pid]' '[262]'
+rm "$T/noreg/server-owner.sqlite"
+T3_USERDATA="$T/noreg" expect_rc "A1 the same record with no ownership lock lists" 0 bash "$LIST"
+expect_jq "A1 a process under a server that is not shown live is not owned" '[.owned[].pid]' '[]'
+rm -rf "$T/proc/262"
+
 mkdir -p "$T/scratch"
-TMPDIR="$T/scratch" db_list --no-procs >/dev/null 2>&1
-TMPDIR="$T/scratch" db_list >/dev/null 2>&1
-if [ -z "$(ls -A "$T/scratch")" ]; then ok "K1 no scratch folder is left behind"; else bad "K1 left: $(ls -A "$T/scratch")"; fi
+TMPDIR="$T/scratch" db_list --no-procs >/dev/null 2>&1; rc_short=$?
+TMPDIR="$T/scratch" db_list >/dev/null 2>&1; rc_full=$?
+if [ "$rc_short $rc_full" = "0 0" ] && [ -z "$(ls -A "$T/scratch")" ]; then ok "K1 no scratch folder is left behind"; else bad "K1 rc=$rc_short,$rc_full left: $(ls -A "$T/scratch")"; fi
 
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
